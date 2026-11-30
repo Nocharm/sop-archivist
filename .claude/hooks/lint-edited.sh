@@ -8,8 +8,13 @@ set -u
 file=$(python3 -c 'import json, sys; print(json.load(sys.stdin).get("tool_input", {}).get("file_path", ""))')
 [ -n "$file" ] && [ -f "$file" ] || exit 0
 root=$(git -C "$(dirname "$file")" rev-parse --show-toplevel 2>/dev/null) || exit 0
+# Only this repository and its worktrees: a file in another clone would make us run that clone's eslint/ruff binaries.
+common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || exit 0
+[ -n "${CLAUDE_PROJECT_DIR:-}" ] || exit 0
+project_common=$(git -C "$CLAUDE_PROJECT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || exit 0
+[ "$common" = "$project_common" ] || exit 0
 # The main checkout owns node_modules and the venv; extra worktrees usually have neither.
-main=$(dirname "$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)")
+main=$(dirname "$common")
 
 case "$file" in
   "$root"/frontend/*.ts | "$root"/frontend/*.tsx | "$root"/frontend/*.mjs)

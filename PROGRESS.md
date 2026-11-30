@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v1.6.50(2026-11-27 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-11-30 — 편집 lint hook을 이 저장소 파일로 한정
+
+- `.claude/hooks/lint-edited.sh`가 편집한 파일 쪽 git 루트의 eslint·ruff를 돌려, 다른 클론 파일을 고치면 그 클론의 실행 파일이 돌았다(자동 보안 검토 MEDIUM, bpm b2ee9659와 같은 수정) — 파일의 git common dir가 `$CLAUDE_PROJECT_DIR`의 것과 같을 때만 lint, 워크트리는 그대로 됨.
+
 ## 2026-11-30 — frontend 세션에 AGENTS.md 싣기
 
 - `frontend/AGENTS.md`(Next.js 16 바뀐 점 경고 · 저장소 함정 다섯)는 `next dev`가 만든 파일인데 Claude Code가 읽지 않아 쓰이지 않았다 — `frontend/CLAUDE.md` 끝에 `@AGENTS.md`를 불러 frontend 세션마다 실림.
