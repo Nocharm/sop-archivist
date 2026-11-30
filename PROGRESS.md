@@ -261,3 +261,7 @@
 
 - 사용자 넷 + 후속: 단추 줄 호버 진동(`:has(:hover)`가 형제를 접고 올린 단추는 240px에 묶여 포인터에서 빠짐 → 호버는 색만, 이름은 툴팁, 소스 검사 "hover never re-lays out siblings"), 우클릭 메뉴 동안 줄 유지(줄이 이미 떠 있던 박스만 — 다른 박스는 메뉴 덮침 때문에 그대로) · ⋯ 바로 열기, 삭제 줄 포커스의 Space(`data-space-pick`), 연습 안내형(결정 D25~D27), 맥 안내 제외.
 - 하위 에이전트 넷(opus 셋 · sonnet 하나, 워크트리마다) → 모음에서 vitest · 연습 · Assign 스모크. 준비 커밋 내용을 v1.6.50으로 다시 맞춤.
+
+## 2026-11-30 — frontend 세션에 AGENTS.md 싣기
+
+- `frontend/AGENTS.md`(Next.js 16 바뀐 점 경고 · 저장소 함정 다섯)는 `next dev`가 만든 파일인데 Claude Code가 읽지 않아 쓰이지 않았다 — `frontend/CLAUDE.md` 끝에 `@AGENTS.md`를 불러 frontend 세션마다 실림.

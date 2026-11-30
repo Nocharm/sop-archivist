@@ -45,3 +45,4 @@ frontend(Next.js) 세부 구조와 frontend에만 걸리는 체크리스트. 루
 
 @../rules/languages/typescript.md
 @../rules/frontend/identifiers.md
+@AGENTS.md
