@@ -8,7 +8,7 @@
 
 from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException
@@ -92,7 +92,7 @@ class _Loaded:
     mates: Mapping[int, int]  # 단위 → 짝 id
     pair_members: Mapping[int, Collection[int]]  # 짝 id → 단위들
     snapshots: Mapping[int, Mapping[str, Any]]  # 작업 id → input_snapshot(분류의 단위 해시)
-    partners: Mapping[int, TargetSentence]  # 제안의 새 문장 → 같은 New 문서의 한/영 짝 상대 문장(짝째 잇기가 상대 Old를 싣는 곳)
+    partners: Mapping[int, TargetSentence] = field(default_factory=dict)  # 제안의 새 문장 → 같은 New 문서의 한/영 짝 상대 문장(짝째 잇기가 상대 Old를 싣는 곳)
 
 
 def get_shape(suggestion: AiSuggestion) -> str:
