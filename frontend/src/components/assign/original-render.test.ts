@@ -360,6 +360,80 @@ describe("renderOriginal", () => {
     expect([...body.querySelectorAll("tr.sopa-ov-head-row")].map((tr) => tr.textContent)).toEqual(["Head"]);
     expect(styles.querySelector("style")).not.toBeNull();
   });
+
+  it("counts headings of one abstract list on one numId like Word (F19)", async () => {
+    const { default: JSZip } = await import("jszip");
+    const { openOriginalRoot, renderOriginal } = await import("./original-render");
+    const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const zip = new JSZip();
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        `<Relationship Id="rId1" Type="${REL}/officeDocument" Target="word/document.xml"/></Relationships>`,
+    );
+    zip.file(
+      "word/_rels/document.xml.rels",
+      '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        `<Relationship Id="rId1" Type="${REL}/styles" Target="styles.xml"/>` +
+        `<Relationship Id="rId2" Type="${REL}/numbering" Target="numbering.xml"/></Relationships>`,
+    );
+    const lvl = (level: number, text: string, style: string) =>
+      `<w:lvl w:ilvl="${level}"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:pStyle w:val="${style}"/><w:lvlText w:val="${text}"/></w:lvl>`;
+    zip.file(
+      "word/numbering.xml",
+      `<?xml version="1.0"?><w:numbering xmlns:w="${W}"><w:abstractNum w:abstractNumId="0">` +
+        lvl(0, "%1.", "Heading1") +
+        lvl(1, "%1.%2.", "Heading2") +
+        lvl(2, "%1.%2.%3.", "Heading3") +
+        '</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="8"><w:abstractNumId w:val="0"/></w:num></w:numbering>',
+    );
+    const style = (id: string, numId: string, level: number) =>
+      `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${id}"/><w:pPr><w:numPr><w:ilvl w:val="${level}"/><w:numId w:val="${numId}"/></w:numPr></w:pPr></w:style>`;
+    zip.file(
+      "word/styles.xml",
+      `<?xml version="1.0"?><w:styles xmlns:w="${W}">${style("Heading1", "8", 0)}${style("Heading2", "8", 1)}${style("Heading3", "1", 2)}</w:styles>`,
+    );
+    const p = (styleId: string, text: string) => `<w:p><w:pPr><w:pStyle w:val="${styleId}"/></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
+    zip.file(
+      "word/document.xml",
+      `<?xml version="1.0"?><w:document xmlns:w="${W}"><w:body>` +
+        p("Heading1", "One") +
+        p("Heading2", "One.One") +
+        p("Heading3", "Step A") +
+        p("Heading3", "Step B") +
+        p("Heading2", "One.Two") +
+        p("Heading3", "Step C") +
+        // 2수준 바탕 문단이 numId 1을 직접 적은 꼴(실사례에서 1수준 카운터가 끝까지 커졌다)
+        `<w:p><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Direct</w:t></w:r></w:p>` +
+        `<w:sectPr/></w:body></w:document>`,
+    );
+    const file = await zip.generateAsync({ type: "blob" });
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    const { styles, body } = openOriginalRoot(host);
+    await renderOriginal(file, {}, body, styles);
+
+    // 그리개는 카운터를 numId마다 따로 센다 - 한 목록의 문단이 모두 대표 numId 1의 수준 클래스를 달아야 1.1.1 · 1.1.2 · 1.2.1로 센다
+    const numberClass = (text: string) =>
+      [...([...body.querySelectorAll("p")].find((el) => el.textContent === text)?.classList ?? [])].find((name) => name.startsWith("sopa-ov-num-"));
+    expect(["One", "One.One", "Step A", "Step B", "One.Two", "Step C", "Direct"].map(numberClass)).toEqual([
+      "sopa-ov-num-1-0",
+      "sopa-ov-num-1-1",
+      "sopa-ov-num-1-2",
+      "sopa-ov-num-1-2",
+      "sopa-ov-num-1-1",
+      "sopa-ov-num-1-2",
+      "sopa-ov-num-1-1",
+    ]);
+  });
 });
 
 describe("scopeRenderedStyles", () => {

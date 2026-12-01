@@ -1,9 +1,13 @@
 // 원본 DOCX를 그리고 그린 DOM을 다듬는 React 없는 모듈 - 표지 심은 부분 파일로 다시 묶어 docx-preview로 그린 뒤
 // 위험한 링크를 지우고, 종이 높이로 쪽을 나누고, 쪽 번호를 채우고, EMF·WMF 그림은 emf-converter로 PNG를 그리고 못 그린 것만 빗금 상자로 바꾼다.
+// 다시 묶을 때 목록 인스턴스를 abstractNum 기준으로 맞춘 뒤 그린다(lib/original-numbering-model) - backend docx_reader 카운터와 같은 뜻.
 // 그리개(docx-preview · jszip)는 원본 탭을 처음 열 때 import()로만 불러온다 - 첫 화면 번들에 넣지 않는다.
 // 설계 2026-11-27-original-view(docs/architecture/decisions.md) §5.2·§5.3·§5.5
 
+import type JSZip from "jszip";
+
 import type { OriginalPlace } from "@/lib/api-sop";
+import { buildListInstanceMap, findNumberingPart, rewriteNumIds } from "@/lib/original-numbering-model";
 import { PAGE_SLACK_PX, planPageBreaks, planRowBreaks, readCssLength, type FlowBox } from "@/lib/original-page-model";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -22,6 +26,8 @@ const SAFE_HREF_RE = /^(https?:|#)/i;
 const METAFILE_SRC_RE = /^data:(?:image\/(?:x-)?(?:emf|wmf)|application\/x-msmetafile)[;,]|\.(?:emf|wmf)(?:[?#]|$)/i;
 const METAFILE_PART_RE = /^word\/media\/.+\.(?:emf|wmf)$/i;
 const HEADER_FOOTER_PART_RE = /^word\/(?:header|footer)\d*\.xml$/;
+// 목록 번호(w:numPr)를 적을 수 있는 부분 - 본문 · 스타일 · 머리말 · 꼬리말 · 각주 · 미주
+const NUMBERED_PART_RE = /^word\/(?:document|styles|header\d*|footer\d*|footnotes|endnotes)\.xml$/;
 
 const partPath = (key: string) => `word/${key}.xml`;
 
@@ -60,6 +66,7 @@ export async function renderOriginal(file: Blob, parts: Record<string, string>, 
     const marked = fillPageDefaults(body.includes("tblHeader") ? markHeaderRows(body) : body);
     if (marked !== body) zip.file(partPath("document"), marked);
   }
+  await alignListInstances(zip);
   const repacked = await zip.generateAsync({ type: "blob" });
   // 그리개 <style>은 올린 문서에서 만든 글이다 - 문서에 붙이기 전에(붙이면 @import · url()을 바로 받으러 간다) 떼어 둔 곳에 그려 거른다
   const staging = host.ownerDocument.createElement("div");
@@ -82,6 +89,24 @@ export async function renderOriginal(file: Blob, parts: Record<string, string>, 
     mark.closest("tr")?.classList.add(HEAD_ROW_CLASS);
     mark.remove();
   }
+}
+
+/** 같은 abstractNum을 가리키는 w:num들을 대표 numId 하나로 바꿔 쓴다 - 그리개는 카운터를 numId마다 따로 세서 Word와 번호가 달랐다(F19) */
+async function alignListInstances(zip: JSZip): Promise<void> {
+  const rels = (await zip.file("word/_rels/document.xml.rels")?.async("string")) ?? null;
+  const numbering = await zip.file(findNumberingPart(rels))?.async("string");
+  if (numbering === undefined) return;
+  const map = buildListInstanceMap(numbering);
+  if (map.size === 0) return;
+  await Promise.all(
+    Object.keys(zip.files)
+      .filter((name) => NUMBERED_PART_RE.test(name))
+      .map(async (name) => {
+        const xml = await zip.files[name].async("string");
+        const rewritten = rewriteNumIds(xml, map);
+        if (rewritten !== xml) zip.file(name, rewritten);
+      }),
+  );
 }
 
 // 장 설정에 종이 크기 · 여백이 없을 때 Word가 쓰는 값(한국어 Word 기본 A4, 위아래 · 좌우 2.54cm) - 단위 twip(1/1440인치)
