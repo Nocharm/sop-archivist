@@ -41,6 +41,14 @@ export function planNewUpload(code: string, docs: readonly ListedDoc[], usedDocI
   return { kind: "attach", code };
 }
 
+// WI 낱말 - 영숫자가 아닌 것(밑줄 포함)이 경계다: 정규식 \b는 밑줄을 낱말 글자로 봐서 "SYNTHETIC_WI-XX"의 WI를 놓친다
+const WI_NAME_RE = /(?<![A-Za-z0-9])(?:WI|Work\s+Instruction)(?![A-Za-z0-9])|작업지침/i;
+
+/** 종류 드롭다운의 처음 값 - 이름에 WI · Work Instruction · 작업지침이 있으면 WI, 아니면 SOP (사람이 바꿀 수 있다) */
+export function guessDocType(fileName: string): TargetDocType {
+  return WI_NAME_RE.test(fileName.normalize("NFC")) ? "wi" : "sop";
+}
+
 /** 고른 파일 한 줄 - side가 null이면 앱이 고른 쪽을 쓴다(사람이 누르거나 끌거나 묶음에 놓으면 그 값) */
 export interface PickedFile {
   id: string;
@@ -55,7 +63,7 @@ export function addPickedFiles(picked: readonly PickedFile[], files: readonly Fi
   const next = [...picked];
   for (const file of files) {
     if (next.some((item) => item.file.name === file.name && item.file.size === file.size)) continue;
-    next.push({ id: makeId(), file, side, docType: "sop", parentCode: "" });
+    next.push({ id: makeId(), file, side, docType: guessDocType(file.name), parentCode: "" });
   }
   return next;
 }
