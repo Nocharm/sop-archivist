@@ -184,7 +184,7 @@ describe("pressOldRow (F3-R1)", () => {
   });
 
   it("starts over from the active row once the picks were cleared elsewhere (a stale anchor is not used)", () => {
-    const stale: OldPicks = { checked: new Set(), anchor: "e", base: new Set(["e"]), skipped: new Set(["c"]) };
+    const stale: OldPicks = { checked: new Set(), anchor: "e", anchorBox: null, base: new Set(["e"]), skipped: new Set(["c"]) };
     const picks = pressOldRow(stale, "b", "range", at("a"));
     expect([keys(picks), skipped(picks)]).toEqual(["ab", ""]);
   });
@@ -195,9 +195,37 @@ describe("pressOldRow (F3-R1)", () => {
 });
 
 describe("listRangeRows", () => {
-  it("walks the rows in screen order, a pair row once at its first box, and leaves out what is not a row", () => {
+  it("keeps one place per box in screen order - a pair row stands at each of its boxes - and leaves out what is not a row", () => {
     const rows = new Map([["p", { documentId: 1 }], ["q", { documentId: 1 }], ["r", { documentId: 2 }]]);
-    expect(listRangeRows(["p", "q", "p", null, "r"], rows)).toEqual([{ key: "p", docId: 1 }, { key: "q", docId: 1 }, { key: "r", docId: 2 }]);
+    const walk = [{ key: "p", boxId: 1 }, { key: "q", boxId: 2 }, { key: "p", boxId: 3 }, { key: null, boxId: null }, { key: "r", boxId: 4 }, { key: "gone", boxId: 5 }];
+    expect(listRangeRows(walk, rows)).toEqual([{ key: "p", docId: 1, boxId: 1 }, { key: "q", docId: 1, boxId: 2 }, { key: "p", docId: 1, boxId: 3 }, { key: "r", docId: 2, boxId: 4 }]);
+  });
+});
+
+// 한/영 따로 문서 - 한글 반쪽 뒤에 영어 반쪽. 화면 차례(박스마다): KO P1(1) · KO 외톨이 K(2) · KO P2(3) · EN P1(11) · EN 외톨이 E(12) · EN P2(13)
+describe("pressOldRow - a range runs between the boxes that were pressed (KO/EN separate layout)", () => {
+  const rowOfBox = new Map([[1, "P1"], [2, "K"], [3, "P2"], [11, "P1"], [12, "E"], [13, "P2"]]);
+  const rows = new Map(["P1", "K", "P2", "E"].map((key) => [key, { documentId: 1 }]));
+  const order = listRangeRows([...rowOfBox].map(([boxId, key]) => ({ key, boxId })), rows);
+  const press = (picks: OldPicks, key: string, boxId: number, activeBoxId: number | null) => pressOldRow(picks, key, "range", { active: activeBoxId === null ? null : (rowOfBox.get(activeBoxId) ?? null), activeBoxId, boxId, order, isSettled: () => false });
+
+  it("Shift between the English boxes of two pair rows picks what lies between them on screen - the English loner, not the Korean one far above", () => {
+    expect(keys(press(NO_OLD_PICKS, "P2", 13, 11))).toBe(["E", "P1", "P2"].sort().join(""));
+  });
+
+  it("from the Korean box of the first pair to the English box of the second it is everything in between", () => {
+    expect(keys(press(NO_OLD_PICKS, "P2", 13, 1))).toBe(["E", "K", "P1", "P2"].sort().join(""));
+  });
+
+  it("a second Shift press keeps the box it started from", () => {
+    const wide = press(NO_OLD_PICKS, "P2", 13, 11);
+    const narrow = press(wide, "E", 12, 1);
+    expect([wide.anchorBox, keys(narrow)]).toEqual([11, ["E", "P1"].sort().join("")]);
+  });
+
+  it("Ctrl on a box makes that box the start of the next range", () => {
+    const first = pressOldRow(NO_OLD_PICKS, "E", "toggle", { active: null, boxId: 12, order, isSettled: () => false });
+    expect(keys(press(first, "P2", 13, null))).toBe(["E", "P2"].sort().join(""));
   });
 });
 

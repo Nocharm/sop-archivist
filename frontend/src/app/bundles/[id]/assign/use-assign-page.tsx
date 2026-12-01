@@ -2075,11 +2075,12 @@ export function useAssignPage() {
    * Old 줄을 여럿 고름에 넣는다(F3-R1) - Shift+클릭은 마지막에 고른 줄부터의 범위(같은 문서, J/K가 밟는 화면 차례), Ctrl/⌘+클릭 · ⇧G는 하나 더하기 · 빼기.
    * 글쇠(⇧G)는 그 줄만이다(지금 줄을 함께 넣지 않는다). Old · New 여럿 고름은 함께 두지 않아 New 쪽을 비운다(쪼개기 먼저 계획 4 정한 것 1)
    */
-  function pressOldChecked(key: string, press: Exclude<OldPress, "one">, via: "click" | "key") {
-    const order = press === "range" ? listRangeRows(listWalkKeys().map((navKey) => { const unitId = readUnitNavKey(navKey); return unitId === null ? navKey : (rowOfUnit.get(unitId) ?? null); }), rowMap) : [];
-    const next = pressOldRow({ ...oldPickMeta, checked }, key, press, { active: via === "key" ? null : activeKey, order, isSettled: isSettledRow });
+  function pressOldChecked(key: string, press: Exclude<OldPress, "one">, via: "click" | "key", boxId: number | null = null) {
+    // 범위는 누른 박스에서 박스까지다 - 줄 이동 차례의 자리(박스)를 그대로 넘긴다(짝 줄은 박스마다 한 자리, 한/영 따로 문서에서는 떨어져 있다)
+    const order = press === "range" ? listRangeRows(listWalkKeys().map((navKey) => { const unitId = readUnitNavKey(navKey); return { key: unitId === null ? navKey : (rowOfUnit.get(unitId) ?? null), boxId: unitId }; }), rowMap) : [];
+    const next = pressOldRow({ ...oldPickMeta, checked }, key, press, { active: via === "key" ? null : activeKey, activeBoxId: via === "key" ? null : pickedBoxId, boxId, order, isSettled: isSettledRow });
     setChecked(new Set(next.checked));
-    setOldPickMeta({ anchor: next.anchor, base: next.base, skipped: next.skipped });
+    setOldPickMeta({ anchor: next.anchor, anchorBox: next.anchorBox, base: next.base, skipped: next.skipped });
     setCheckedNew((prev) => (prev.size === 0 ? prev : new Set()));
   }
 
@@ -4898,7 +4899,7 @@ export function useAssignPage() {
     // Shift = 범위, Ctrl/⌘ = 하나 더하기 · 빼기(F3-R1) - 그냥 누르면 그 줄 하나로 바뀐다. 범위는 Assign 용지에서만이고 Pair view의 Shift+클릭은 지금처럼 하나씩 넣고 뺀다
     const press = readOldPress(keys, { canEdit, isPairView });
     if (press !== "one") {
-      pressOldChecked(key, press, "click");
+      pressOldChecked(key, press, "click", resolveBoxUnit(unitId, viewUnitMap));
       return;
     }
     setChecked(new Set());
@@ -5310,7 +5311,7 @@ export function useAssignPage() {
         // 마지막으로 누른 쪽의 고른 박스를 넣거나 뺀다 - 한 단으로 연 New 문서에는 줄 목록이 없다
         if (isSolo) showToast(t("assign.key.why.noRow"), "info");
         else if (isNewEdit && newUnitId !== null) toggleNewChecked(newUnitId);
-        else if (activeKey !== null) pressOldChecked(activeKey, "toggle", "key");
+        else if (activeKey !== null) pressOldChecked(activeKey, "toggle", "key", pickedBoxId);
         return true;
       case "merge_next":
       case "merge_prev":
