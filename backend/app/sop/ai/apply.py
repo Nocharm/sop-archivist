@@ -161,7 +161,8 @@ def decide_ai_change_type(
     """
     source_ids = [source.id for source in sources]
     lang_of = {source.id: source.lang for source in sources}
-    if count_change_sources(source_ids, pair_of or {}, lang_of) >= 2:
+    # 짝 정보가 없으면 출처 수 그대로다 — 저장 전 단위(id 없음)도 센다
+    if len(sources) >= 2 and (not pair_of or count_change_sources(source_ids, pair_of, lang_of) >= 2):
         return "merged"
     if sentence_count >= 2:
         return "split"
