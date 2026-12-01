@@ -33,7 +33,7 @@ import { listBulkActions, listLinkKeys, listNewRows, listRangeRows, planBulkClea
 import { findSplitBlock, readSplitOffsets } from "@/lib/split-ai-tabs-model";
 import { pickPairPiece, planPairLanguages, type JoinKind, type JoinPlan } from "@/lib/split-menu-model";
 import { listAppliedSuggestions, requestAi, setSuggestionAdoption, type AiKind, type AiScope } from "@/lib/api-manage";
-import { addToBeDoc, addWiStep, acceptSuggestions, MAX_ACCEPT, bulkDecide, confirmPair, createPair, deletePair, editUnits, clearDecisions, confirmMatchesInBulk, getComposedDoc, getDocumentView, getGroupByTarget, getUnitRef, getGroupByUnit, getTableCounterpart, getToBe, listDocuments, listIdenticalCandidates, listNewCandidates, listSuggestions, listWrittenSentences, redoDecision, listOpenTranslations, removeToBeDoc, removeWiStep, resetAssignments, saveGroup, setTableCounterpart, undoDecision, updateCaptionRef, type AcceptKind, type AiSuggestion, type ComposedDoc, type ComposedItem, type DecisionStepResult, type DocumentView, type EditOp, type EditResult, type Group, type GroupSaveInput, type NewCandidate, type OpenTranslation, type TableCounterpart, type ToBe, type UndoMeta, type UnitRefDetail, type UnitRow, type ViewUnit, type WrittenSentence } from "@/lib/api-sop";
+import { addToBeDoc, addWiStep, acceptSuggestions, MAX_ACCEPT, bulkDecide, confirmPair, createPair, createPairs, deletePair, editUnits, clearDecisions, confirmMatchesInBulk, getComposedDoc, getDocumentView, getGroupByTarget, getUnitRef, getGroupByUnit, getTableCounterpart, getToBe, listDocuments, listIdenticalCandidates, listNewCandidates, listSuggestions, listWrittenSentences, redoDecision, listOpenTranslations, removeToBeDoc, removeWiStep, resetAssignments, saveGroup, setTableCounterpart, undoDecision, updateCaptionRef, type AcceptKind, type AiSuggestion, type ComposedDoc, type ComposedItem, type DecisionStepResult, type DocumentView, type EditOp, type EditResult, type Group, type GroupSaveInput, type NewCandidate, type OpenTranslation, type PairFollow, type PairFollowChoice, type TableCounterpart, type ToBe, type UndoMeta, type UnitRefDetail, type UnitRow, type ViewUnit, type WrittenSentence } from "@/lib/api-sop";
 import { listRefCandidates } from "@/lib/caption-ref-model";
 import { isBundleKind, isCaptionGate, listCaptionPendingRowKeys, makeIsLinkedToWritten, type CaptionUnit } from "@/lib/caption-model";
 import { buildBlockPlaces, getCaptionMotion, isCaptionableText, listCaptionHolders, resolveCaptionDetach, resolveCaptionDrop, type CaptionDetach, type CaptionDrop } from "@/lib/caption-slot-model";
@@ -82,6 +82,8 @@ import { useLeaveGuard } from "@/lib/leave-guard";
 import { navigate } from "@/lib/nav-buffer";
 import { buildNewOverlay, hasStrayUnit, readUnlinkableKey } from "@/lib/new-overlay-model";
 import { planPairLink } from "@/lib/pair-link-model";
+import { readPairFollowOptions, readReleasedKey } from "@/lib/pair-follow-model";
+import { listPairSuggestions, type PairSuggestion } from "@/lib/pair-suggest-model";
 import { buildPickBar, PICK_TOOL_LABEL_KEYS, readManyNumbers, resolveEnter, type PickLink, type PickMoreId, type PickToolId } from "@/lib/pick-bar-model";
 import { buildLinkSave } from "@/lib/link-save-model";
 import { buildMultiLinkSave, listPlanPairs, listPlanTargets, planMultiLink, readSaveOverflow, type MultiLinkNew, type MultiLinkOld, type MultiLinkPlan } from "@/lib/multi-link-model";
@@ -1303,6 +1305,10 @@ export function useAssignPage() {
   // 배정이 걸린 문장을 자르거나 합치려 할 때 - 서버가 409 confirm_required로 물으면 확인을 받아 배정을 풀며 다시 보낸다(원문 고치기와 같은 규칙, 설계 2026-11-15 §3.5)
   // 다시 보낼 일은 함수가 아니라 값으로 둔다 - 확인하면 큐가 같은 명령을 그 자리에서 다시 보낸다. askId가 null이면 보내기 전에 물은 것이라 새로 세운다
   const [editConfirm, setEditConfirm] = useState<{ ask: EditAsk; command: ConfirmableCommand; askId: string | null } | null>(null);
+  // 이음이 다른 두 문장을 짝으로 맺을 때 - 서버가 409 pair_fates_differ로 고를 따르기를 알리면 창이 묻고 고른 대로 같은 맺기를 다시 보낸다(F2-R2 · R6)
+  const [pairFollowAsk, setPairFollowAsk] = useState<{ askId: string; options: PairFollow[]; resend: (choice: PairFollowChoice) => WriteCommand } | null>(null);
+  // 끌어 맺기(묶음 전체 명령)를 따르기를 실어 다시 세우는 법 - 보낸 명령 그대로를 열쇠로(큐는 묶음 전체 명령을 바꿔 싣지 않는다)
+  const pairDropResends = useRef(new WeakMap<WriteCommand, (choice: PairFollowChoice) => WriteCommand>());
   // 되돌리기 기록은 이 화면을 연 동안만 - 세션 키가 서버 기록을 가른다(설계 2026-11-13-assign-undo §5.1, docs/architecture/decisions.md)
   const undoSession = useRef(genId());
   const [undoState, setUndoState] = useState({ canUndo: false, canRedo: false });
@@ -2206,11 +2212,17 @@ export function useAssignPage() {
     const view = readLiveView(docId) ?? pressedView;
     // 보낼 revision은 sendDocWrite가 앞 쓰기의 응답으로 이어 준다. revision이 그대로면 서버가 아무것도 쓰지 않아 단계도 없다
     const sentRevision = pickDocRevision(docId, view.document.revision);
-    const { document_revision } = await write(view.document.revision, buildUndo({ focus_unit_id: followId }));
+    const result = await write(view.document.revision, buildUndo({ focus_unit_id: followId }));
+    const { document_revision } = result;
     writeLog.noteAll();
-    if (document_revision !== sentRevision) markRecorded();
+    const isRecorded = document_revision !== sentRevision;
+    if (isRecorded) markRecorded();
     // 짝이 바뀌면 줄이 다시 묶인다 - 고름은 두고(다시 받는 동안 옛 줄은 묶음을 부르지 않는다), 받은 뒤 그 문장의 줄을 고른다
-    showToast(okText);
+    // 풀기가 번역 이음에서 다른 언어를 뺐으면 그 말과 되돌리기를 함께 알린다(F2-R3)
+    const released = "released_unit_ids" in result && Array.isArray(result.released_unit_ids) ? (result.released_unit_ids as number[]) : [];
+    const releasedKey = readReleasedKey(released, (unitId) => liveRef.current.unitMap.get(unitId)?.lang);
+    if (releasedKey !== null) showToast(t(releasedKey), "ok", isRecorded ? { action: buildUndoAction() } : undefined);
+    else showToast(okText);
     focusCtl.succeed(ctx.id, { docId, revision: null, pickUnitId: followId });
     const ask = buildReloadAsk(planReload({ kind: "pair", docId }, { aiOn }), oldDocIds);
     ctx.respond(ask.solo);
@@ -3520,11 +3532,38 @@ export function useAssignPage() {
       await runCommand(command, ctx);
       return "done";
     } catch (err) {
+      const follows = readPairFollowOptions(err);
+      const resend = follows === null ? null : readPairResend(command);
+      if (follows !== null && resend !== null) {
+        setPairFollowAsk({ askId: ctx.id, options: follows, resend });
+        return "asking";
+      }
       const ask = readEditAsk(err);
       if (ask === null || !("confirm" in command) || command.confirm) throw err;
       setEditConfirm({ ask, command, askId: ctx.id });
       return "asking";
     }
+  }
+
+  /** 짝 맺기를 따르기를 실어 다시 세우는 법 - 맺는 명령(짝 줄 · 틈 · 짝 고르기 · 메뉴)과 끌어 맺기만. 따르기를 이미 실은 맺기는 서버가 다시 묻지 않는다 */
+  function readPairResend(command: WriteCommand): ((choice: PairFollowChoice) => WriteCommand) | null {
+    if (command.kind === "global") return pairDropResends.current.get(command) ?? null;
+    if (command.kind !== "pair" || command.pairKind !== "pair") return null;
+    return (choice) => ({ ...command, write: (revision, undo) => createPair(bundleId, command.docId, revision, [...command.unitIds], undo, choice) });
+  }
+
+  /** 따르기 창의 답 - 같은 맺기를 고른 따르기로 그 자리에서 다시 보낸다(한 요청 · 되돌리기 한 단계) */
+  function answerPairFollow(choice: PairFollowChoice) {
+    if (pairFollowAsk === null) return;
+    setPairFollowAsk(null);
+    commands.resume(pairFollowAsk.askId, pairFollowAsk.resend(choice));
+  }
+
+  /** 따르기 창 취소 - 맺지 않고, 물은 것과 그 뒤에 쌓인 것을 버린다(편집 확인창과 같다) */
+  function cancelPairFollow() {
+    const askId = pairFollowAsk?.askId ?? null;
+    setPairFollowAsk(null);
+    commands.cancelAsk(askId);
   }
 
   function runCommand(command: WriteCommand, ctx: SendContext): Promise<void> {
@@ -4723,15 +4762,18 @@ export function useAssignPage() {
   // 손잡이는 용지가 손질 표(lineGrip)를 따라 그린다 - 한 단으로 연 New에도 서므로 Old 끌기(isOldDrag)와 따로 켠다
   useBoxDrag(panesBoxRef, canEdit && mode === "old" && !(pairSource !== null && pairFrom !== null) && ready && !isPairView ? unwrapGripConfig : null);
 
-  /** 놓아서 맺기·확정 - 바로 저장하고 Undo가 든 알림을 띄운다 */
+  /** 놓아서 맺기·확정 - 바로 저장하고 Undo가 든 알림을 띄운다. 이음이 다른 두 문장이면 서버가 묻고 따르기 창이 뜬다(F2-R6, choice를 실어 다시 세운다) */
   function runPairDrop(drop: Extract<PairDrop, { kind: "pair" | "confirm" }>) {
-    if (!oldView) return;
+    if (oldView) commands.enqueue(buildPairDropCommand(drop, oldView));
+  }
+
+  function buildPairDropCommand(drop: Extract<PairDrop, { kind: "pair" | "confirm" }>, docView: DocumentView, choice?: PairFollowChoice): WriteCommand {
     // 문서와 revision은 보던 Old 문서에서 - 양 단에서 New 문장을 다듬는 중이면 shapeView는 New 문서다
-    const doc = oldView.document;
+    const doc = docView.document;
     const unitIds = drop.kind === "pair" ? drop.unitIds : [...(paperModel?.units.values() ?? [])].filter((unit) => unit.pair_id === drop.pairId).map((unit) => unit.id);
     // 놓은 것은 Old 조각을 누른 것이다 - Old 쪽을 마지막에 누른 쪽으로 세워, 따라간 짝 줄이 오른쪽 칸에 서고 New 다듬기는 닫힌다(New 고름은 남는다)
-    if (unitIds.length > 0) pickOld({ kind: "unit", docId: doc.id, unitId: unitIds[0] });
-    commands.enqueue({
+    if (unitIds.length > 0 && choice === undefined) pickOld({ kind: "unit", docId: doc.id, unitId: unitIds[0] });
+    const command: WriteCommand = {
       kind: "global",
       label: drop.kind === "pair" ? "assign.step.pair" : "assign.step.confirm_pair",
       pending: { kind: "pair", docId: doc.id, unitIds, place: unitIds.length > 0 ? { at: "box", unitId: unitIds[0] } : NO_PLACE, isGlobal: false },
@@ -4739,7 +4781,7 @@ export function useAssignPage() {
         const undo = buildUndo({ focus_unit_id: unitIds[0] });
         const revision = (readLiveView(doc.id)?.document ?? doc).revision;
         const sentRevision = pickDocRevision(doc.id, revision);
-        const { pair, document_revision } = drop.kind === "pair" ? await createPair(bundleId, doc.id, revision, drop.unitIds, undo) : await confirmPair(bundleId, doc.id, drop.pairId, revision, undo);
+        const { pair, document_revision } = drop.kind === "pair" ? await createPair(bundleId, doc.id, revision, drop.unitIds, undo, choice) : await confirmPair(bundleId, doc.id, drop.pairId, revision, undo);
         writeLog.noteAll();
         if (pair !== null) {
           // 이미 확정이던 짝의 확정은 서버가 아무것도 쓰지 않아 되돌릴 단계가 없다 - Undo를 주지 않는다(주면 앞 단계를 되돌린다)
@@ -4750,6 +4792,41 @@ export function useAssignPage() {
           showToast(t(drop.kind === "pair" ? "assign.pairDrag.done" : "assign.pairDrag.confirmed", { ids }), "ok", isRecorded ? { action: buildUndoAction() } : undefined);
           focusCtl.succeed(ctx.id, { docId: doc.id, revision: null, pickUnitId: pair.unit_ids[0] });
         }
+        ctx.respond();
+        await placeReload(buildReloadAsk(planReload({ kind: "pair", docId: doc.id }, { aiOn }), oldDocIds), ctx);
+      },
+    };
+    if (drop.kind === "pair" && choice === undefined) pairDropResends.current.set(command, (next) => buildPairDropCommand(drop, docView, next));
+    return command;
+  }
+
+  /**
+   * 짝 제안 맺기(F2-R4 · R5) - 칩 하나는 그 짝을, '한 번에 맺기'는 연 문서의 제안 모두를 한 요청 · 되돌리기 한 단계로.
+   * 제안은 이음이 갈리지 않는 줄만이라 따르기를 묻지 않는다(그 사이 바뀌었으면 서버가 거절하고 알린다)
+   */
+  function acceptPairSuggestions(list: readonly PairSuggestion[]) {
+    const shapeAt = shapeOf("old");
+    if (!canEdit || !shapeAt || list.length === 0) return;
+    if (list.length === 1) {
+      const ids = [...list[0].unitIds];
+      runPairChange(shapeAt, (docId, revision, undo) => createPair(bundleId, docId, revision, ids, undo), t("split.didJoin"), ids[0], "pair", ids);
+      return;
+    }
+    const doc = shapeAt.view.document;
+    const groups = list.map((item) => [...item.unitIds]);
+    const unitIds = groups.flat();
+    commands.enqueue({
+      kind: "global",
+      label: "assign.pairSuggest.all",
+      pending: { kind: "pair", docId: doc.id, unitIds, place: { at: "box", unitId: unitIds[0] }, isGlobal: false },
+      run: async (ctx) => {
+        const revision = (readLiveView(doc.id)?.document ?? doc).revision;
+        const sentRevision = pickDocRevision(doc.id, revision);
+        const { document_revision, pairs } = await createPairs(bundleId, doc.id, revision, groups, buildUndo({ focus_unit_id: unitIds[0] }));
+        writeLog.noteAll();
+        const isRecorded = document_revision !== sentRevision;
+        if (isRecorded) markRecorded();
+        showToast(t("assign.pairSuggest.didAll", { n: pairs.length }), "ok", isRecorded ? { action: buildUndoAction() } : undefined);
         ctx.respond();
         await placeReload(buildReloadAsk(planReload({ kind: "pair", docId: doc.id }, { aiOn }), oldDocIds), ctx);
       },
@@ -5390,6 +5467,8 @@ export function useAssignPage() {
   const canUndoNow = undoState.canUndo || listUnsettled(commands.state).some(isDecisionCommand);
 
   const error = docs.error ?? docViews.error ?? tobe.error ?? writtenList.error;
+  // 짝 제안(F2-R4) - 연 Old 문서 안에서만(R5), 혼자 연 New 문서와 New 모드에는 없다. 읽을 때 계산하고 저장하지 않는다(R6)
+  const pairSuggestions = canEdit && mode === "old" && !isSolo && oldView ? listPairSuggestions({ units: oldView.units, written, hasDraft: (unitId) => hasUnitDraft({ id: unitId }) }) : NO_PAIR_SUGGESTIONS;
 
   return {
     t, bundleId, bundle, canEdit, docs, oldDocs, oldDocIds, docViews, unitsKey, reloadData, tobe, tobeData, writtenList, identical,
@@ -5420,8 +5499,10 @@ export function useAssignPage() {
     pickTemplateLine, fillTemplateMissing, isTemplateDrag, isOldDrag, finishPairPick, handleOldClick, handlePrimary, startEdit,
     pickRecommendation, handleFramePress, primaryPlan, markRecHover, revealPick, setRevealPick, progress, renderPlaceLabel, listDestinationEls,
     canClear, isRowDeleted, error, figureTab, composedCut, setComposedCutAt, handleComposedDoubleClick, dragComposedCut, splitComposedAtCut, planComposedGap, joinComposed,
-    oldTableFold, newTableFold,
+    oldTableFold, newTableFold, pairFollowAsk, answerPairFollow, cancelPairFollow, pairSuggestions, acceptPairSuggestions,
   };
 }
+
+const NO_PAIR_SUGGESTIONS: readonly PairSuggestion[] = [];
 
 export type AssignPageState = ReturnType<typeof useAssignPage>;

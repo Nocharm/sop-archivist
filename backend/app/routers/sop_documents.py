@@ -99,10 +99,14 @@ from app.sop.pairs import (
     PairIn,
     PairResult,
     PairRevisionIn,
+    PairsIn,
+    PairsResult,
     PairUndoIn,
+    UnpairResult,
     build_pair_out,
     confirm_pair,
     create_pair,
+    create_pairs,
     delete_pair,
 )
 from app.sop.refs import RefState, build_ref_text, is_proposing_version, load_proposing_extractions, read_ref_state
@@ -1000,9 +1004,28 @@ async def create_unit_pair(
 ) -> PairResult:
     document = await _lock_editable_document(session, ctx, doc_id, body.revision)
     pair = await record_snapshot_step(
-        session, ctx.bundle, ctx.login_id, body.undo, "pair", lambda: create_pair(session, document, body.unit_ids, ctx.login_id)
+        session, ctx.bundle, ctx.login_id, body.undo, "pair",
+        lambda: create_pair(session, document, body.unit_ids, ctx.login_id, body.follow, body.reason),
     )
     result = PairResult(document_revision=document.revision, pair=await build_pair_out(session, pair))
+    await session.commit()
+    return result
+
+
+@router.post("/{bundle_id}/documents/{doc_id}/pairs/batch", response_model=PairsResult, status_code=201)
+async def create_unit_pairs(
+    body: PairsIn,
+    doc_id: IdPath,
+    ctx: BundleContext = Depends(_require_author),
+    session: AsyncSession = Depends(get_session),
+) -> PairsResult:
+    """짝 제안 '한 번에 맺기'(F2-R5) — 연 문서의 여러 짝을 한 요청 · 되돌리기 한 단계로."""
+    document = await _lock_editable_document(session, ctx, doc_id, body.revision)
+    pairs = await record_snapshot_step(
+        session, ctx.bundle, ctx.login_id, body.undo, "pair",
+        lambda: create_pairs(session, document, body.groups, ctx.login_id),
+    )
+    result = PairsResult(document_revision=document.revision, pairs=[await build_pair_out(session, pair) for pair in pairs])
     await session.commit()
     return result
 
@@ -1024,7 +1047,7 @@ async def confirm_unit_pair(
     return result
 
 
-@router.delete("/{bundle_id}/documents/{doc_id}/pairs/{pair_id}", response_model=PairResult)
+@router.delete("/{bundle_id}/documents/{doc_id}/pairs/{pair_id}", response_model=UnpairResult)
 async def delete_unit_pair(
     doc_id: IdPath,
     pair_id: IdPath,
@@ -1032,14 +1055,14 @@ async def delete_unit_pair(
     body: PairUndoIn | None = None,
     ctx: BundleContext = Depends(_require_author),
     session: AsyncSession = Depends(get_session),
-) -> PairResult:
+) -> UnpairResult:
     # 짝을 풀어도 문서 revision이 오르므로 204 대신 새 revision을 돌려준다
     document = await _lock_editable_document(session, ctx, doc_id, revision)
-    await record_snapshot_step(
+    released = await record_snapshot_step(
         session, ctx.bundle, ctx.login_id, body.undo if body else None, "unpair",
         lambda: delete_pair(session, document, pair_id, ctx.login_id),
     )
-    result = PairResult(document_revision=document.revision, pair=None)
+    result = UnpairResult(document_revision=document.revision, pair=None, released_unit_ids=released)
     await session.commit()
     return result
 

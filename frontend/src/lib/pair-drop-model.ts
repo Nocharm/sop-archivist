@@ -15,7 +15,7 @@ export interface PairDropContext {
   hasDraft: (unit: PairPiece) => boolean;
 }
 
-export type PairRefusal = "ref_line" | "no_language" | "same_lang" | "paired" | "suggested_pair" | "assigned" | "other_assigned" | "unsaved" | "other_unsaved";
+export type PairRefusal = "ref_line" | "no_language" | "same_lang" | "paired" | "suggested_pair" | "unsaved" | "other_unsaved";
 
 /** 모두 이미 있는 문구다 - 새 문구를 만들지 않는다 */
 export const PAIR_REFUSAL_KEYS: Record<PairRefusal, string> = {
@@ -24,8 +24,6 @@ export const PAIR_REFUSAL_KEYS: Record<PairRefusal, string> = {
   same_lang: "assign.pairPickSameLang",
   paired: "rule.unit_already_paired",
   suggested_pair: "split.menu.why.alreadyPaired",
-  assigned: "assign.ctx.why.assigned",
-  other_assigned: "assign.ctx.why.neighborAssigned",
   unsaved: "assign.ctx.why.unsaved",
   other_unsaved: "assign.ctx.why.neighborUnsaved",
 };
@@ -76,8 +74,7 @@ export function resolvePairDrop(sources: readonly PairPiece[], target: PairPiece
   if (draggedPair?.status === "confirmed" || targetPair?.status === "confirmed") return refuse("paired");
   if ((draggedPair || targetPair) && draggedPair?.id !== targetPair?.id) return refuse("suggested_pair");
 
-  if (ctx.isDecided(dragged)) return refuse("assigned");
-  if (ctx.isDecided(target)) return refuse("other_assigned");
+  // 배정된 문장도 맺는다(F2-R1) - 이음이 다르면 서버가 409로 따를 쪽을 묻고 화면이 창을 띄운다(R6, Pair view 끌기도)
   if (ctx.hasDraft(dragged)) return refuse("unsaved");
   if (ctx.hasDraft(target)) return refuse("other_unsaved");
 

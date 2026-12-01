@@ -16,12 +16,15 @@ import type {
   GroupTarget,
   GroupUnit,
   NewCandidate,
+  PairFollowChoice,
   PairResult,
+  PairsResult,
   RecentRemark,
   SopDocument,
   ToBe,
   UndoMeta,
   UnitRow,
+  UnpairResult,
   ViewNumber,
   ViewPair,
   ViewTable,
@@ -686,15 +689,41 @@ export function applyEdit(state: PracticeState, docId: number, body: EditBody): 
 
 // ── 짝 ──
 
-export function createPair(state: PracticeState, docId: number, body: { revision: number; unit_ids: number[]; undo?: UndoMeta }): PairResult {
+/** 맺기 - 운명 검사(pair_fates_differ)는 서버 규칙이라 흉내 내지 않는다(D5): 연습 자료는 맺을 두 줄이 갈리지 않아 따르기(follow)를 묻지 않고, 실어 와도 그대로 맺는다 */
+export function createPair(state: PracticeState, docId: number, body: { revision: number; unit_ids: number[]; undo?: UndoMeta } & Partial<PairFollowChoice>): PairResult {
   const view = findView(state, docId);
   for (const id of body.unit_ids) findUnitIndex(view, id);
   recordStep(state, body.undo, "pair");
-  dissolvePairs(state, view, body.unit_ids);
-  const pair: ViewPair = { id: takeId(state), status: "confirmed", source: "human", unit_ids: [...body.unit_ids] };
+  return { document_revision: bumpDocRevision(state, docId), pair: clone(addPair(state, view, body.unit_ids)) };
+}
+
+function addPair(state: PracticeState, view: DocumentView, unitIds: number[]): ViewPair {
+  dissolvePairs(state, view, unitIds);
+  const pair: ViewPair = { id: takeId(state), status: "confirmed", source: "human", unit_ids: [...unitIds] };
   view.pairs.push(pair);
-  for (const unit of view.units) if (body.unit_ids.includes(unit.id)) unit.pair_id = pair.id;
-  return { document_revision: bumpDocRevision(state, docId), pair: clone(pair) };
+  for (const unit of view.units) if (unitIds.includes(unit.id)) unit.pair_id = pair.id;
+  return pair;
+}
+
+/** 한 번에 맺기(F2-R5) - 여러 짝을 되돌리기 한 단계로 */
+export function createPairs(state: PracticeState, docId: number, body: { revision: number; groups: number[][]; undo?: UndoMeta }): PairsResult {
+  const view = findView(state, docId);
+  for (const id of body.groups.flat()) findUnitIndex(view, id);
+  recordStep(state, body.undo, "pair");
+  const pairs = body.groups.map((unitIds) => clone(addPair(state, view, unitIds)));
+  return { document_revision: bumpDocRevision(state, docId), pairs };
+}
+
+/** 짝 전체가 같은 New들(같은 언어)에 붙어 있으면 그 New와 언어가 다른 구성원 - 풀 때 이음에서 뺀다(F2-R3, 백엔드 pair_follow.find_translation_riders) */
+function listTranslationRiders(state: PracticeState, view: DocumentView, unitIds: readonly number[]): number[] {
+  const linked = unitIds.map((id) => listLinkedTargets(state, id));
+  const keys = new Set(linked.map((targets) => targets.map((target) => target.id).join(",")));
+  const langs = new Set(linked.flat().map((target) => target.lang));
+  if (keys.size !== 1 || linked[0].length === 0 || langs.size !== 1) return [];
+  const [lang] = langs;
+  const members = view.units.filter((unit) => unitIds.includes(unit.id));
+  if ((lang !== "ko" && lang !== "en") || !members.some((unit) => unit.lang === lang)) return [];
+  return members.filter((unit) => (unit.lang === "ko" || unit.lang === "en") && unit.lang !== lang).map((unit) => unit.id);
 }
 
 function findPair(view: DocumentView, pairId: number): ViewPair {
@@ -703,12 +732,14 @@ function findPair(view: DocumentView, pairId: number): ViewPair {
   return pair;
 }
 
-export function deletePair(state: PracticeState, docId: number, pairId: number, undo?: UndoMeta): PairResult {
+export function deletePair(state: PracticeState, docId: number, pairId: number, undo?: UndoMeta): UnpairResult {
   const view = findView(state, docId);
   const pair = findPair(view, pairId);
   recordStep(state, undo, "unpair");
+  const riders = listTranslationRiders(state, view, pair.unit_ids);
   dissolvePairs(state, view, pair.unit_ids);
-  return { document_revision: bumpDocRevision(state, docId), pair: null };
+  for (const unitId of riders) resetDecision(state, unitId);
+  return { document_revision: bumpDocRevision(state, docId), pair: null, released_unit_ids: riders };
 }
 
 export function confirmPair(state: PracticeState, docId: number, pairId: number, undo?: UndoMeta): PairResult {

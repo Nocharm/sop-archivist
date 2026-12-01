@@ -13,8 +13,8 @@
 | 1-E | `fix/original-list-numbering` | 합침 | v1.7.4 · `649ca3e1` | vitest 2949 · lint · tsc · build OK · Space preview · Original 88 | 회사 PC 실사례 확인(F19-AC3) — lvlOverride가 있으면 처방이 안 걸림 |
 | G1 | 1단계 큰 게이트 | 합침 | v1.7.4 · `77df3ceb` | 대비 감사 ALL PASS(라이트 · 다크) · 짝 풀기 주입 측정 라이트 6.33 · 다크 8.33/9.33 · 꺼진 항목 4.6 | 사용자 답 "계속" |
 | 2-A | `fix/link-pair-together` | 합침 | v1.7.5 · `3f87f7bc` | pytest 3870 · vitest 3003 · lint · tsc · ruff · build OK · 스모크 pair · link · practice · outputs 521/523(grip 단계는 dev에서도 같은 차례 의존 실패) | 검토 막음 1 고침 · 재검토 막음 0 |
-| 2-B | `feat/multi-link-1-save` | 대기 |  |  | 모음 `feat/multi-link` |
-| 2-C | `feat/pair-rules` | 대기 |  |  |  |
+| 2-B | `feat/multi-link-1-save` | 진행 |  |  | 모음 `feat/multi-link` |
+| 2-C | `feat/pair-rules` | 합침 | v1.7.6 · `a98e7ae8` | pytest 3879 · vitest 3013 · lint · tsc · ruff · build OK · 스모크 pair · Pair view · practice 396 | 검토 막음 1('둘 다'가 1:2 짝을 곧바로 풂) 고침 · 재검토 막음 0 · 따르기 창 · 칩 · 한 번에 맺기를 누르는 스모크 단계 없음 |
 | 2-D | `feat/multi-link-2-keys` | 대기 |  |  | 끝나면 모음을 dev에 |
 | G2 | 2단계 큰 게이트 | 대기 |  |  | FULL 스모크 + 감사 넷 |
 | 3-A | `fix/caption-names` | 대기 |  |  |  |
@@ -43,6 +43,7 @@
 - 2026-12-01: 1단계 다섯 브랜치 dev(v1.7.0~1.7.4), G1 대비 감사 통과. **G1에서 사용자 답을 기다림** — "계속"이면 2단계 2-A `fix/link-pair-together`(opus)부터 차례로.
 - 1-B: `smoke/assign.mjs` 'a far pair on screen…' — 괄호선이 보일 때 안내 줄 0 → 1(F14-R2), 둘째 절반은 `data-dir=down`을 기다림(check 수 그대로)
 - 2-A: `smoke/assign.mjs` 'a one-language link on a KO/EN pair row …' — 짝을 풀던 동작이 짝째 잇기로 바뀌어 같은 11 check으로(두 단위 싣고 풀지 않음 · 짝 유지 · merged 아님 · Ctrl+Z 한 번), 후보는 다른 출처 없는 New만
+- 2-C: `smoke/assign.mjs:10830-10831` 배정된 조각 끌어 짝 — `expectRefused` 둘 → `expectOffered` 둘(F2-R2가 배정된 줄 맺기를 전제, 4 check 그대로)
 
 ## 아침에 볼 것
 - 기존 스모크 차례 의존: 'a language change merges a neighbour pair…' 뒤에 'the grip reorders a pair card…'를 돌리면 손잡이 끌기 안내가 안 뜬다 — dev(3207754d)에서도 재현, 단독이면 통과. G2 FULL 스모크에서 다시 볼 것

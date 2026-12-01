@@ -42,3 +42,8 @@
 
 - 잇기가 짝 한쪽을 `release_unit_ids`로 풀던 것을 공용 계약 C1(`planPairLink` · 서버 `plan_pair_link` · `count_change_sources`)로 바꿨다. 같은 짝은 출처 하나로 세되 짝 안 같은 언어는 따로(`lang_of`, 문단 짝 KO2+EN2), 변경 종류 판정과 AI 사본(`decide_ai_change_type` · `_get_group_shape`)이 같은 함수를 쓴다. 사본 대조 `rule-cases.json` `pair_link` · `pair_plan` · `unit_change_type`.
 - 검토 막음(결과물 A · Excel에서 짝의 다른 언어 줄이 '그대로')은 읽을 때만 기존 값 `translated`로(저장 행 불변). 일괄 수락은 짝 상대 문장이 이미 차 있으면 사람 몫으로. 연습 서버에는 규칙 사본을 두지 않는다(D5).
+
+## 2026-12-01 — F2 짝 맺기 · 풀기 · 제안 (v1.6.50 피드백 2-C)
+
+- `create_pair`에 `follow`(ko · en · both)와 `reason`, 409 `pair_fates_differ`에 `follow_options`, 새 경로 `POST …/pairs/batch`. '둘 다'는 짝의 모든 구성원을 이음이 닿은 새 문서마다 한 번씩 잇고(놓을 자리 C1), 저장 뒤 짝이 풀려 있으면 409로 전체를 물린다. 따를 쪽이 보류면 보류 그대로. R3는 사람 경로 `delete_pair`에만(`dissolve_pair` 그대로).
+- 명세 R2가 배정된 줄끼리의 짝 맺기를 전제해 화면 막음(`isDecided`)을 풀었다 — 스모크의 거절 둘이 제안 둘로(같은 4 check). 짝 제안은 화면 계산(1:1만).

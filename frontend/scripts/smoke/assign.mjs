@@ -10815,8 +10815,21 @@ await runStep("assign: Pair view - drag a piece onto its partner to pair or conf
     units: body.units.map((unit) => (unit.id === d2.id ? { ...unit, lang: "ref", ref: { state: "confirmed", number: "SOP-ABC-1016" } } : unit)),
   });
   await reopen();
-  await expectRefused("onto an assigned piece (c → c′)", c.id, c2.id, "The sentence on that side is assigned. Clear its assignment first.");
-  await expectRefused("dragging an assigned piece (c′ → c)", c2.id, c.id, "This sentence is assigned. Clear the assignment first.");
+  // 배정된 조각도 맺는다(F2-R1 - 전에는 "먼저 배정을 지우라"며 막았다). 놓기 전까지는 Pair with이고, 제자리로 되돌려 놓으면 아무것도 쓰지 않는다
+  // (c는 미배정이라 놓으면 이음 그대로 맺는다 - 이음이 갈린 두 조각이면 놓을 때 따르기 창이 뜬다, R6)
+  const expectOffered = async (label, fromId, toUnit) => {
+    const before = { requests: pairRequests.length, pairs: JSON.stringify((await readView()).pairs) };
+    await startDrag(fromId);
+    await moveOnto(toUnit.id);
+    const card = await readCard();
+    await moveOnto(fromId);
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    check(`${label}: the card offers Pair with the other piece`, !card.refused && card.note === `Pair with ${toUnit.display_id}` && card.dest === "→ pair", JSON.stringify(card));
+    check(`${label}: letting go on itself writes nothing`, pairRequests.length === before.requests && JSON.stringify((await readView()).pairs) === before.pairs, String(pairRequests.length - before.requests));
+  };
+  await expectOffered("onto an assigned piece (c → c′)", c.id, c2);
+  await expectOffered("dragging an assigned piece (c′ → c)", c2.id, c);
   await expectRefused("onto a reference line (d → d′)", d.id, d2.id, "A reference line has no language. Choose Not a reference first.");
   const refPoint = await pointOn(d2.id);
   await page.mouse.move(refPoint.x, refPoint.y);

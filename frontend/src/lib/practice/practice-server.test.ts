@@ -82,7 +82,7 @@ async function catchApiError(promise: Promise<unknown>): Promise<ApiError> {
 
 describe("practice requests never reach the real server", () => {
   it("answers every read Assign makes on the practice bundle", async () => {
-    expect(PRACTICE_ROUTE_COUNT).toBe(26);
+    expect(PRACTICE_ROUTE_COUNT).toBe(27);
     expect((await getBundle(B)).my_role).toBe("author");
     expect((await listDocuments(B)).map((doc) => doc.id)).toEqual([TEST_OLD_DOC, 900002]);
     expect((await getDocumentView(B, TEST_OLD_DOC)).units.length).toBe(12);
