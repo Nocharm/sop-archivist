@@ -465,3 +465,22 @@ def test_a_pair_the_follow_could_not_settle_is_refused_whole(client: TestClient,
     assert _code(response) == (409, "pair_follow_unavailable")
     assert _pair_members(client, fx, ko) == []
     assert (_linked_docs(client, fx, ko), _linked_docs(client, fx, en)) == ({fx.sop_id}, {fx.wi_id})
+
+
+def test_follow_both_links_a_member_once_per_new_document(client: TestClient) -> None:
+    """'둘 다' — 한글 SOP 문장 S1, 영어1 SOP의 다른 문장 S2 · WI, 영어2 미배정이면 영어2는 SOP에 한 번(S1)만, WI에 한 번 이어진다(한 문서 안 중복 없음)."""
+    fx = _setup_decisions(client)
+    ko, en1, en2 = find_unit(fx.view, "합성 장비를 5분간 예열한다."), find_unit(fx.view, WARM_UP_EN), find_unit(fx.view, RECORDS_EN)
+    for pair in fx.view["pairs"]:
+        if set(pair["unit_ids"]) & set(_ids(ko, en1, en2)):
+            assert _delete(client, _as_pair_fixture(fx), pair["id"]).status_code == 200
+    _link(client, fx, ko, _target("ko", fx.sop_id, [ko], slot_key="general_requirements.work"))
+    en1_targets = [_target("e1", fx.sop_id, [en1], slot_key="purpose"), _target("e2", fx.wi_id, [en1], wi_step=1, wi_part="instruction")]
+    en1_in = _unit_in(en1, revision=_decision(client, fx, en1)["revision"], reason=FOLLOW_REASON)
+    assert save_group(client, fx.bundle_id, _body([en1_in], en1_targets)).status_code == 200
+
+    response = _create_with(client, fx, [ko, en1, en2], follow="both", reason=FOLLOW_REASON)
+
+    assert response.status_code == 201, response.text
+    assert sorted(doc_id for doc_id, _ in _linked(client, fx, en2)) == sorted([fx.sop_id, fx.wi_id])
+    assert _pair_members(client, fx, ko) == sorted(_ids(ko, en1, en2))

@@ -180,11 +180,16 @@ async def _save_followers(
         doc_of = {row.id: row.target_doc_id for row in sentences} | {
             partner.id: partner.target_doc_id for partner in partners.values()
         }
+        # 이 쪽에서 더한 새 문서 - 쪽을 다 돈 뒤 docs_of에 올린다. 쪽 안에서는 따를 단위의 모양(한 문서 안 여러 New)을 그대로 따르고,
+        # 다음 쪽('둘 다'의 다른 언어)이 같은 문서의 다른 New에 또 잇지 않게 한다(한 문서 안 중복 이음)
+        placed: list[tuple[int, int]] = []
         for target_id, planned in plan.sources_by_target.items():
-            adds[target_id] += [
+            taken = [
                 unit_id for unit_id in planned
                 if unit_id in followers and unit_id not in adds[target_id] and is_new_doc_for(unit_id, doc_of[target_id])
             ]
+            adds[target_id] += taken
+            placed += [(unit_id, doc_of[target_id]) for unit_id in taken]
         for row in rows:
             heading_followers = [unit_id for unit_id in followers if is_new_doc_for(unit_id, row.target_doc_id)]
             if row.kind == SLOT_HEADING and heading_followers:
@@ -192,6 +197,9 @@ async def _save_followers(
                     key=f"h{len(headings)}", target_doc_id=row.target_doc_id, slot_key=row.slot_key,
                     wi_step=row.wi_step, wi_part=row.wi_part, kind=SLOT_HEADING, source_unit_ids=heading_followers,
                 ))
+                placed += [(unit_id, row.target_doc_id) for unit_id in heading_followers]
+        for unit_id, doc_id in placed:
+            docs_of[unit_id].add(doc_id)
     followers_all = {unit_id for _, followers in sides for unit_id in followers}
     group = await build_group_out(session, unit_ids=followers_all, target_ids=list(adds))
     targets: list[TargetIn] = []
