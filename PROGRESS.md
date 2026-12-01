@@ -29,3 +29,7 @@
 ## 2026-12-01 — F13 J/K 큰 표 (v1.6.50 피드백 1-A)
 
 - 원인은 `revealElement` · `revealFarElement` · `revealNewUnit`의 `scrollIntoView` 가운데/가까이 맞춤이었다. `pickRevealBlock`(칸보다 크면 start)을 기존 rAF 안에서 쓰고, `scrollToUnit`은 `findUnitElementId`로 표 조각(`-piece-`)도 찾는다. 양 단 New 경로는 검토에서 찾아 같이 고쳤다.
+
+## 2026-12-01 — F15 업로드 종류 추측 (v1.6.50 피드백 1-D)
+
+- `guessDocType`은 화면 순수 함수, 경계는 `\b` 대신 영숫자가 아닌 것(밑줄 포함)이라 `SYNTHETIC_WI-…`는 WI, `Wiring`은 SOP. 이미 고른 줄은 덮지 않는다. 'SOP-WI-연계'처럼 SOP 이름 속 WI도 WI로 잡히는 것은 명세 문자 그대로라 두었다.

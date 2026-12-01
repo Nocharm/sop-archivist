@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { addPickedFiles, formatFileSize, guessUploadSide, listUploadOrder, planNewUpload, readFileCode, resolveSideDrop } from "./upload-model";
+import { addPickedFiles, formatFileSize, guessDocType, guessUploadSide, listUploadOrder, planNewUpload, readFileCode, resolveSideDrop } from "./upload-model";
 
 describe("readFileCode (the number in a file name, read the way the server reads it)", () => {
   it("takes the first document number", () => {
@@ -73,4 +73,22 @@ describe("the picked list of the upload window", () => {
   });
   it("uploads the Old group first, each group in picked order", () => expect(listUploadOrder(["new", "old", "old", "new"])).toEqual([1, 2, 0, 3]));
   it("writes a size in KB or MB", () => expect([formatFileSize(0), formatFileSize(188416), formatFileSize(2202010)]).toEqual(["1 KB", "184 KB", "2.1 MB"]));
+});
+
+describe("guessDocType (the first value of the type dropdown)", () => {
+  it.each([
+    ["SYNTHETIC_WI-XX-0102_x.docx", "wi"],
+    ["SYNTHETIC_Line Work Instruction.docx", "wi"],
+    ["SYNTHETIC_작업지침_A.docx", "wi"],
+    ["SYNTHETIC_SOP-XX-0007.docx", "sop"],
+    ["SYNTHETIC_Wiring guide.docx", "sop"],
+    ["synthetic_wi-xx-1.docx", "wi"],
+  ])("%s -> %s", (name, expected) => {
+    expect(guessDocType(name)).toBe(expected);
+  });
+
+  it("starts each added file with the guess", () => {
+    const made = addPickedFiles([], [new File(["x"], "SYNTHETIC_WI-XX-1.docx"), new File(["x"], "SYNTHETIC_SOP-XX-1.docx")], null, () => "i");
+    expect(made.map((item) => item.docType)).toEqual(["wi", "sop"]);
+  });
 });
