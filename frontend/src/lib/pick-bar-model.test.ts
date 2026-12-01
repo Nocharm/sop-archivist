@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { buildPickBar, isMoreOnlyTools, resolveMoreClick, type PickBar, type PickBarState, type PickTool } from "./pick-bar-model";
+import { MESSAGES } from "./i18n-messages";
+import { buildPickBar, PICK_TOOL_LABEL_KEYS, type PickToolId, isMoreOnlyTools, resolveMoreClick, type PickBar, type PickBarState, type PickTool } from "./pick-bar-model";
 
 const TOOLS: PickTool[] = [{ id: "split", reasonKey: null }, { id: "merge_prev", reasonKey: null }, { id: "merge_next", reasonKey: null }, { id: "pair", reasonKey: null }];
 const s = 61;
@@ -87,5 +88,19 @@ describe("resolveMoreClick", () => {
     expect(resolveMoreClick(["tools"], ["pair"])).toBe("list");
     expect(resolveMoreClick(["show_linked", "tools"], [])).toBe("list");
     expect(isMoreOnlyTools(buildPickBar(state(linked([t]), null, { last: "old" })).more)).toBe(false);
+  });
+});
+
+describe("PICK_TOOL_LABEL_KEYS", () => {
+  const ids = Object.keys(PICK_TOOL_LABEL_KEYS) as PickToolId[];
+  it.each(["split", "merge_prev", "merge_next", "pair"] as PickToolId[])("%s has a label in en and ko", (id) => {
+    const key = PICK_TOOL_LABEL_KEYS[id];
+    const how = `add \`${id}\` to PICK_TOOL_LABEL_KEYS and its en/ko messages`;
+    expect(key, how).toBeTruthy();
+    expect(MESSAGES.en[key], how).toBeTruthy();
+    expect(MESSAGES.ko[key], how).toBeTruthy();
+  });
+  it("covers exactly the tool ids", () => {
+    expect(ids.sort()).toEqual(["merge_next", "merge_prev", "pair", "split"]);
   });
 });
