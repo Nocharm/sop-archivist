@@ -4,7 +4,6 @@
 
 import type {
   Bundle,
-  ChangeType,
   CoverStatus,
   Decision,
   DecisionStepResult,
@@ -29,7 +28,6 @@ import type {
   ViewUnit,
   WrittenSentence,
 } from "../api-sop";
-import { countChangeSources } from "../pair-link-model";
 
 /** 표 하나의 한 모습 - 표 줄과 그 표의 Unit들 · 그 Unit끼리의 짝(D7: 백엔드가 벗기기 전 · 뒤를 찍어 둔다, 벗기면 칸 Unit이 새 짝으로 맺어진다) */
 export interface PracticeTableLook {
@@ -248,12 +246,12 @@ export function listUnitRows(state: PracticeState, documentId?: number): UnitRow
   return rows.map((item) => item.row);
 }
 
-/** GET …/written-sentences - 자료의 목록에 새 문장의 출처 · 상태 · 변경 종류 · revision을 덮어 쓴다 */
+/** GET …/written-sentences - 자료의 목록에 새 문장의 출처 · 상태 · revision을 덮어 쓴다 */
 export function listWritten(state: PracticeState): WrittenSentence[] {
   return state.fixture.written.map((sentence) => {
     const target = state.board.targets[sentence.target_id];
     if (!target) return clone(sentence);
-    return { ...clone(sentence), source_unit_ids: [...target.source_unit_ids], status: target.status, change_type: target.change_type, revision: target.revision };
+    return { ...clone(sentence), source_unit_ids: [...target.source_unit_ids], status: target.status, revision: target.revision };
   });
 }
 
@@ -433,25 +431,6 @@ function findUnitView(state: PracticeState, unitId: number): DocumentView | null
 
 export type GroupSaveBody = GroupSaveInput & { undo?: UndoMeta };
 
-const LANGUAGES: ReadonlySet<string> = new Set(["ko", "en"]);
-
-/**
- * 저장한 새 문장의 변경 종류 - 서버 decisions._decide_change_type의 잇기 몫만(D5의 예외: 짝째 잇기 F1이 실제 서버와 같은 종류를 보이게).
- * 같은 짝의 출처는 하나로 세고(pair-link-model countChangeSources = 서버 pair_link.count_change_sources) 같은 언어 출처와 글을 견준다.
- * 연습 New는 이미 쓴 문서 문장이라 칸 제목 · 신규 · 나눔은 오지 않는다
- */
-function decideChangeType(state: PracticeState, target: GroupTarget): ChangeType | null {
-  const sources = target.source_unit_ids.map((id) => findUnitView(state, id)?.units.find((unit) => unit.id === id)).filter((unit): unit is ViewUnit => unit !== undefined);
-  if (sources.length === 0) return null;
-  if (target.kind === "table" || target.kind === "figure") return "as_is";
-  const pairOf = new Map(sources.flatMap((unit) => (unit.pair_id === null ? [] : [[unit.id, unit.pair_id] as const])));
-  if (countChangeSources(sources.map((unit) => unit.id), pairOf, new Map(sources.map((unit) => [unit.id, unit.lang]))) >= 2) return "merged";
-  const main = sources.find((unit) => unit.lang === target.lang) ?? sources[0];
-  if (main.lang !== target.lang && LANGUAGES.has(main.lang) && LANGUAGES.has(target.lang)) return "translated";
-  const text = target.confirmed_text.replace(/[\r\n]+/g, " ");
-  return [main.text, main.text.slice(main.number?.content_start ?? 0)].includes(text) ? "as_is" : "rewritten";
-}
-
 /** POST …/groups/save - 판단 · 새 문장의 출처를 받은 그대로(§6.3). 새 id 없는 새 문장 만들기는 숨긴 기능이라 안 됨 */
 export function saveGroup(state: PracticeState, body: GroupSaveBody): Group {
   if (body.targets.some((target) => target.id === undefined || !(target.id in state.board.targets))) {
@@ -475,7 +454,6 @@ export function saveGroup(state: PracticeState, body: GroupSaveBody): Group {
     const target = state.board.targets[input.id as number];
     target.source_unit_ids = [...input.source_unit_ids];
     target.status = input.source_unit_ids.length > 0 ? status : "unassigned";
-    target.change_type = decideChangeType(state, target);
     if (input.remark !== undefined) target.remark = input.remark;
     target.revision += 1;
   }
@@ -484,10 +462,8 @@ export function saveGroup(state: PracticeState, body: GroupSaveBody): Group {
     if (!target) continue;
     target.source_unit_ids = [];
     target.status = "unassigned";
-    target.change_type = null;
     target.revision += 1;
   }
-  // 화면의 잇기는 짝을 풀지 않는다(F1 - release_unit_ids를 보내지 않는다). 실제 서버가 받는 꼴이라 남겨 둔다
   const dissolved: number[] = [];
   for (const unitId of body.release_unit_ids ?? []) {
     const view = findUnitView(state, unitId);

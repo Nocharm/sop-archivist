@@ -35,7 +35,7 @@ from tests.ai_fixtures import (
 )
 from tests.docx_factory import p, tbl
 from tests.fake_ai import FakeAi
-from tests.sop_helpers import AUTHOR, REVIEWER, get_group_by_unit
+from tests.sop_helpers import AUTHOR, REVIEWER, get_group_by_unit, save_group
 
 pytestmark = pytest.mark.usefixtures("clean_sop", "clean_ai_jobs", "clean_embedding_cache")
 
@@ -350,9 +350,9 @@ def test_one_side_of_a_pair_is_matched_and_the_pair_released_like_use(client: Te
     assert (read_decision(ko).status, read_decision(en).status) == ("confirmed", "confirmed")
 
 
-def _setup_match_pair(client: TestClient) -> tuple[MatchBundle, int, int, int]:
-    """한/영 짝인 옛 문서와 한/영 New 문서에 묶기 계획을 돌린 묶음 — (묶음, 한글, 영어, 한글 쪽 묶기 제안 id)."""
-    bundle = make_match_bundle(client, p(MATCH_OLD) + p(MATCH_OLD_EN), p(MATCH_NEW) + p(MATCH_NEW_EN))
+def _setup_match_pair(client: TestClient, extra_old: str = "") -> tuple[MatchBundle, int, int, int]:
+    """한/영 짝인 옛 문서와 한/영 New 문서에 묶기 계획을 돌린 묶음 — (묶음, 한글, 영어, 한글 쪽 묶기 제안 id). extra_old는 옛 문서 끝에 더할 문단."""
+    bundle = make_match_bundle(client, p(MATCH_OLD) + p(MATCH_OLD_EN) + extra_old, p(MATCH_NEW) + p(MATCH_NEW_EN))
     ko, en = read_old_ids(client, bundle, MATCH_OLD, MATCH_OLD_EN)
     assert request_match(client, bundle.id).status_code == 200
     run_jobs()
@@ -405,6 +405,26 @@ def test_a_deleted_mate_is_not_brought_back(client: TestClient, fake_ai: FakeAi)
     assert response.json() == {"accepted": 1, "skipped": 0}
     assert not any(unit_id == en for _, unit_id in read_links())
     assert (read_decision(ko).status, read_decision(en).disposition) == ("confirmed", "delete")
+
+
+def test_a_mate_whose_new_partner_is_taken_goes_to_a_person(client: TestClient, fake_ai: FakeAi) -> None:
+    # 상대가 갈 New 짝 문장이 이미 다른 Old 줄을 출처로 가지면 받기가 그 묶음을 닫을 수 없다 — 미리보기 · 받기 모두 사람 몫(manual)이다
+    bundle, ko, _, suggestion_id = _setup_match_pair(client, p(LONE_OLD))
+    (lone,) = read_old_ids(client, bundle, LONE_OLD)
+    (partner,) = [row for row in read_rows(TargetSentence) if row.confirmed_text == MATCH_NEW_EN]
+    body = {
+        "action": "confirm", "units": [{"unit_id": lone, "revision": read_decision(lone).revision, "disposition": "assigned"}],
+        "targets": [{"key": "t", "id": partner.id, "revision": partner.revision, "source_unit_ids": [lone]}],
+    }
+    assert save_group(client, bundle.id, body).status_code == 200
+
+    out = preview(client, bundle.id, "match", bundle.old_document_id)
+    response = accept(client, bundle.id, "match", [suggestion_id])
+
+    assert suggestion_id not in [item["suggestion_id"] for item in out["items"]] and out["excluded_manual"] >= 1
+    assert response.status_code == 200, response.text
+    assert response.json() == {"accepted": 0, "skipped": 1}
+    assert read_decision(ko).status == "unassigned"
 
 
 # --- 채택 판정의 1:1 (사용자 결정 2026-11-19) ---

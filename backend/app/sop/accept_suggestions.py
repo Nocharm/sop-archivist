@@ -92,6 +92,7 @@ class _Loaded:
     mates: Mapping[int, int]  # 단위 → 짝 id
     pair_members: Mapping[int, Collection[int]]  # 짝 id → 단위들
     snapshots: Mapping[int, Mapping[str, Any]]  # 작업 id → input_snapshot(분류의 단위 해시)
+    partners: Mapping[int, TargetSentence]  # 제안의 새 문장 → 같은 New 문서의 한/영 짝 상대 문장(짝째 잇기가 상대 Old를 싣는 곳)
 
 
 def get_shape(suggestion: AiSuggestion) -> str:
@@ -128,10 +129,12 @@ async def _load(session: AsyncSession, suggestions: Sequence[AiSuggestion]) -> _
         row.id: row
         for (row,) in await select_in_chunks(session, lambda chunk: select(TargetSentence).where(TargetSentence.id.in_(chunk)), target_ids)
     }
+    partners = await load_partner_targets(session, targets.values())
     sourced = {
         target_id
         for (target_id,) in await select_in_chunks(
-            session, lambda chunk: select(TargetSource.target_id).where(TargetSource.target_id.in_(chunk)), target_ids
+            session, lambda chunk: select(TargetSource.target_id).where(TargetSource.target_id.in_(chunk)),
+            target_ids | {partner.id for partner in partners.values()},
         )
     }
     mates = {
@@ -166,7 +169,7 @@ async def _load(session: AsyncSession, suggestions: Sequence[AiSuggestion]) -> _
             {suggestion.job_id for suggestion in suggestions},
         )
     }
-    return _Loaded(decisions, units, children, targets, sourced, mates, pair_members, snapshots)
+    return _Loaded(decisions, units, children, targets, sourced, mates, pair_members, snapshots, partners)
 
 
 def _is_open_unit(unit_id: int, loaded: _Loaded) -> bool:
@@ -179,9 +182,9 @@ def _is_open_unit(unit_id: int, loaded: _Loaded) -> bool:
     )
 
 
-def _is_open_target(target_id: int, loaded: _Loaded) -> bool:
-    """출처 없는 미배정 입구 2 새 문장."""
-    target = loaded.targets.get(target_id)
+def _is_open_target(target_id: int, loaded: _Loaded, target: TargetSentence | None = None) -> bool:
+    """출처 없는 미배정 입구 2 새 문장 — target을 주면 제안 밖 문장(짝 상대)을 본다."""
+    target = target or loaded.targets.get(target_id)
     return (
         target is not None and target.origin == ORIGIN_NEW_DOC and target.status == UNASSIGNED
         and target_id not in loaded.sourced_target_ids
@@ -205,11 +208,19 @@ def _is_dead_unit(unit_id: int, loaded: _Loaded) -> bool:
     return decision is not None and decision.disposition in _DEAD_DISPOSITIONS
 
 
-def _has_settled_mate(unit_ids: Collection[int], loaded: _Loaded) -> bool:
-    """짝 상대가 이미 다른 곳으로 정해졌나 — 잇기는 그 이음을 이번 New로 옮겨야 해서(F1-R4) 사람이 하나씩 받는다."""
-    return any(
-        mate in loaded.units and not _is_open_unit(mate, loaded) and not _is_dead_unit(mate, loaded)
-        for mate in _list_left_mates(unit_ids, loaded)
+def _has_settled_mate(unit_ids: Collection[int], target_ids: Collection[int], loaded: _Loaded) -> bool:
+    """짝째 잇기를 서버가 혼자 끝낼 수 없나 — 사람이 하나씩 받는다.
+
+    짝 상대가 이미 다른 곳으로 정해졌으면 그 이음을 이번 New로 옮겨야 하고(F1-R4), 상대가 갈 New 짝 문장이 이미 다른 Old 줄을 출처로
+    가지면 그 묶음까지 닫아 보내야 한다(받기는 출처 없는 새 문장에만 잇는다).
+    """
+    mates = [mate for mate in _list_left_mates(unit_ids, loaded) if mate in loaded.units]
+    if any(not _is_open_unit(mate, loaded) and not _is_dead_unit(mate, loaded) for mate in mates):
+        return True
+    has_open_mate = any(_is_open_unit(mate, loaded) for mate in mates)
+    return has_open_mate and any(
+        target_id in loaded.partners and not _is_open_target(loaded.partners[target_id].id, loaded, loaded.partners[target_id])
+        for target_id in target_ids
     )
 
 
@@ -230,7 +241,9 @@ def _needs_person(suggestion: AiSuggestion, loaded: _Loaded) -> bool:
     docs ={loaded.targets[target_id].target_doc_id for target_id in content.get("target_ids", ())}
     if content.get("shape") == "split" and len(docs) >= 2:
         return True
-    return not is_delete_shape(get_shape(suggestion)) and _has_settled_mate(content.get("unit_ids", ()), loaded)
+    return not is_delete_shape(get_shape(suggestion)) and _has_settled_mate(
+        content.get("unit_ids", ()), content.get("target_ids", ()), loaded
+    )
 
 
 def find_skip_reason(suggestion: AiSuggestion, loaded: _Loaded) -> str | None:
@@ -341,9 +354,7 @@ async def _build_classify_targets(session: AsyncSession, suggestion: AiSuggestio
     return targets
 
 
-async def _build_match_targets(
-    session: AsyncSession, suggestion: AiSuggestion, loaded: _Loaded, mates: Sequence[int]
-) -> list[TargetIn]:
+def _build_match_targets(suggestion: AiSuggestion, loaded: _Loaded, mates: Sequence[int]) -> list[TargetIn]:
     """묶기 제안의 이미 쓴 새 문장 — 글·자리는 잠겨 있고 출처(links)만 보낸다. 변경 종류는 저장이 글·표 모양으로 정한다.
 
     mates는 함께 싣는 짝 상대(짝째 잇기, F1) — pair_link.plan_pair_link가 화면과 같은 규칙으로 언어끼리(New 짝 상대가 있으면 그 문장),
@@ -355,7 +366,8 @@ async def _build_match_targets(
         sources[target_id].append(unit_id)
     rows = {target_id: loaded.targets[target_id] for target_id in content["target_ids"]}
     if mates:
-        partners = await load_partner_targets(session, rows.values())
+        # 짝 상대 문장은 출처 없는 문장일 때만 이 길에 온다(_has_settled_mate)
+        partners = loaded.partners
         pair_of = {unit_id: pair_id for pair_id, members in loaded.pair_members.items() for unit_id in members}
         olds = [
             PairLinkOld(unit_id, loaded.units[unit_id].lang, pair_of.get(unit_id), loaded.decisions[unit_id].disposition)
@@ -410,7 +422,7 @@ async def build_save(
     elif suggestion.kind == "classify":
         targets = await _build_classify_targets(session, suggestion, loaded)
     else:
-        targets = await _build_match_targets(session, suggestion, loaded, mates)
+        targets = _build_match_targets(suggestion, loaded, mates)
     return GroupSaveIn(action="confirm", units=units, targets=targets, suggestion_id=suggestion.id)
 
 
