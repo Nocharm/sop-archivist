@@ -8846,6 +8846,9 @@ await runStep("assign: drag an Old piece between two sentences of a New · from 
   await page.reload();
   await wait(page, "assign-bar");
   const centre = (selector) => page.locator(selector).first().evaluate((el) => el.scrollIntoView({ block: "center" }));
+  // New 칸의 줄 들고 남(new-pane useRowPresence - 접고 펴기 240ms, 빠진 줄은 300ms 뒤 걷힌다)이 끝나기를 기다린다 - 놓을 자리는 그 뒤에 잰다.
+  // 재고 나서 끄는 사이(pointInUnit의 150ms) 줄 높이가 바뀌면 잰 자리가 낡는다
+  const waitNewRowsSettled = () => page.waitForFunction(() => document.querySelectorAll('[data-pane="new"] .new-item:is([data-leave], [data-enter])').length === 0, null, { timeout: T });
   // 2걸음 단계의 도우미와 같다 - 조각 글의 첫 글줄 위 한 점, New 칸의 문서 바꾸기
   const pointInUnit = async (id) => {
     await centre(`[data-testid="assign-paper-piece-${id}"]`);
@@ -9025,6 +9028,7 @@ await runStep("assign: drag an Old piece between two sentences of a New · from 
   await showOldUnit(unitY);
   await pieceOf(unitY.unit_id).waitFor({ timeout: T });
   await centre(`[data-testid="assign-new-slot-${slotE}"]`);
+  await waitNewRowsSettled();
   const slotBox = await page.locator(`[data-testid="assign-new-slot-${slotE}"]`).boundingBox();
   await dragThrough(page, await pointInUnit(unitY.unit_id), [{ x: slotBox.x + Math.min(60, slotBox.width / 2), y: slotBox.y + slotBox.height / 2 }]);
   await page.waitForTimeout(100);
@@ -9042,6 +9046,8 @@ await runStep("assign: drag an Old piece between two sentences of a New · from 
   // 저장 뒤 다음 줄로 옮겨 New 칸이 그 줄의 문서로 갔을 수 있다
   await openNewDoc(sop.id);
   await centre(`[data-testid="assign-new-slot-${slotN}"]`);
+  // 방금 Y를 E에 저장해 E의 새 문장이 펴지고 빈 자리 표시가 접히는 중이다 - 그 도중에 재면 끝난 뒤 N/A 칸이 올라가 포인터가 칸 밖에 선다
+  await waitNewRowsSettled();
   const naBox = await page.locator(`[data-testid="assign-new-slot-${slotN}"]`).boundingBox();
   await dragThrough(page, await pointInUnit(unitY.unit_id), [{ x: naBox.x + Math.min(60, naBox.width / 2), y: naBox.y + naBox.height / 2 }]);
   await page.waitForTimeout(100);
