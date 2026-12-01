@@ -2606,8 +2606,13 @@ await runStep("assign: multi-link - Shift picks a range, three Old rows link to 
   await band.waitFor({ timeout: T });
   const allHere = { plan: await band.getAttribute("data-plan"), text: await bandText(), bulk: await page.locator('[data-testid="assign-bulk"]').count(), bar: await page.locator('[data-testid="assign-pick-bar"]').count() };
   check("with three Old rows and one New the band previews all here, and no bar is drawn under a box", allHere.plan === "all_here" && allHere.text.includes("Old 3") && allHere.text.includes("(all here)") && allHere.bulk === 1 && allHere.bar === 0, JSON.stringify(allHere));
+  // New를 마지막에 눌러 오른쪽 칸은 New 쪽(확정 단추 없음)이다. "Old n 고름 · 결정 보기"로 Old 줄의 결정 칸으로 돌아가면 여럿 고름 · New 고름은 그대로이고
+  // 맨 아래 확정 단추가 보인다 - Enter처럼 세 줄을 잇는 단추라 글도 그 줄의 Confirm이 아니라 띠의 단추와 같아야 한다
+  await page.locator('[data-testid="assign-old-kept"]').click();
   const primary = page.locator('[data-testid="assign-primary"]');
-  check("the primary button says what Enter does", (await primary.getAttribute("data-state")) === "link_many" && (await primary.innerText()).includes("Link 3 rows"), `${await primary.getAttribute("data-state")} ${await primary.innerText()}`);
+  await primary.waitFor({ timeout: T });
+  const kept = { state: await primary.getAttribute("data-state"), text: (await primary.innerText()).replace(/\s+/g, " ").trim(), plan: await band.getAttribute("data-plan"), bulk: await getText(page, "assign-bulk") };
+  check("back on the Old row's panel the primary button says what Enter does - link the three rows", kept.state === "link_many" && kept.text.includes("Link 3 rows") && kept.plan === "all_here" && kept.bulk.includes("3 rows picked"), JSON.stringify(kept));
 
   // 4. 개수 다름(3:2) - New를 Ctrl로 하나 더하면 띠가 두 수를 말하고 Enter는 아무것도 보내지 않는다. 박스에는 문서 순서의 번호
   const saves = [];
