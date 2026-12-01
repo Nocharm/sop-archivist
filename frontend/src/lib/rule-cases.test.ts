@@ -9,6 +9,7 @@ import type { NumberStyle, UnitLang } from "./api-sop";
 import { buildBlockPlaces, readCaptionHead } from "./caption-slot-model";
 import { planContinue } from "./continue-number-model";
 import { MAX_NUMBER_CHARS, planFollow } from "./number-model";
+import { countChangeSources } from "./pair-link-model";
 import cases from "./rule-cases.json";
 import { getRowLevels, MAX_LEVEL } from "./strip-pill-model";
 import { BULLET_SYMBOLS, getSectionDepths, MAX_BULLET_LEVEL, MAX_INDENT_LEVEL, NUMBER_STYLES, numberLines } from "./section-number";
@@ -61,6 +62,12 @@ describe("rule cases shared with the backend", () => {
     const levelRows = rows.map((row, index) => ({ key: String(index), part: "body", sectionLabel: row.label, shift: row.shift, hasCell: row.has_cell, pairTopOf: row.pair_top === null ? null : String(row.pair_top) }));
     const shown = getRowLevels(levelRows);
     expect(levelRows.map((row) => shown.get(row.key)?.level)).toEqual(levels);
+  });
+
+  it.each(cases.pair_link.map((c, i) => ({ ...c, i })))("countChangeSources case $i matches pair_link.count_change_sources", ({ sources, pair_of, lang_of, count }) => {
+    const pairOf = new Map(Object.entries(pair_of).map(([unitId, pairId]) => [Number(unitId), pairId]));
+    const langOf = lang_of === null ? undefined : new Map(Object.entries(lang_of).map(([unitId, lang]) => [Number(unitId), lang as UnitLang]));
+    expect(countChangeSources(sources, pairOf, langOf)).toBe(count);
   });
 
   it.each(cases.unwrap_order.map((c, i) => ({ ...c, i })))("orderUnwrapped case $i matches unwrap_order.order_unwrapped", ({ lines, order }) => {

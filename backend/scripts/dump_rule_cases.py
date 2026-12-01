@@ -16,6 +16,7 @@ from app.sop import constants
 from app.sop.caption_slot import PlaceBlock, build_block_places
 from app.sop.numbering import MAX_NUMBER_CHARS, MAX_ROW_LEVEL, FlowLine, LevelRow, build_row_levels, plan_continue, plan_follow
 from app.sop.outputs import get_bullet_depths, number_lines
+from app.sop.pair_link import count_change_sources
 from app.sop.renumber import FIGURE_CAPTION_RE, TABLE_CAPTION_RE
 from app.sop.unwrap_order import order_unwrapped, order_unwrapped_lines
 
@@ -111,6 +112,21 @@ ROW_LEVEL_INPUTS: list[list[tuple[str, int, bool, int | None]]] = [
     [("", 0, True, None), ("○", 0, True, None), ("▪", 2, True, None), ("", 1, True, None), ("", 0, False, None)],
     [("3", 0, True, None), ("가.", 0, True, None), ("", 2, True, None), ("4", 0, True, None), ("", 0, True, 3), ("•", 9, True, None)],
     [("1.2.3.4.5.6.7.8.9", 0, True, None), ("•", 0, True, None), ("", -9, True, None), ("2", 5, True, None)],
+]
+
+# Change-type source count (pair_link.count_change_sources, F1): (source unit ids, unit → pair id, unit → lang or None).
+# A pair counts once; given languages, units of one language inside a pair count apart (a paragraph pair's two KO sentences merge).
+PAIR_LINK_INPUTS: list[tuple[list[int], dict[int, int], dict[int, str] | None]] = [
+    ([10], {}, None),
+    ([10, 20], {10: 7, 20: 7}, None),  # a KO/EN pair on one New sentence
+    ([10, 20], {10: 7, 20: 7}, {10: "ko", 20: "en"}),
+    ([10, 20], {}, None),  # two unpaired sources merge
+    ([10, 20, 11], {10: 7, 20: 7, 11: 8}, {10: "ko", 20: "en", 11: "ko"}),  # a pair and a sentence of another pair
+    ([10, 11, 20], {10: 7, 11: 7, 20: 7}, None),
+    ([10, 11, 20], {10: 7, 11: 7, 20: 7}, {10: "ko", 11: "ko", 20: "en"}),  # two KO sentences of one paragraph pair
+    ([10, 20, 30], {10: 7}, {10: "ko", 20: "en", 30: "ko"}),
+    ([10, 10], {}, None),
+    ([], {}, None),
 ]
 
 # Blank-text judgment must match segment.is_blank_char: Python str.isspace() plus INVISIBLE_CHARS.
@@ -211,6 +227,15 @@ def build_rule_cases() -> dict[str, Any]:
                 "order": [line[0] for line in order_unwrapped(lines, lambda line: line[1], lambda line: (line[2],))],
             }
             for lines in UNWRAP_ORDER_INPUTS
+        ],
+        "pair_link": [
+            {
+                "sources": sources,
+                "pair_of": {str(unit_id): pair_id for unit_id, pair_id in sorted(pair_of.items())},
+                "lang_of": None if lang_of is None else {str(unit_id): lang for unit_id, lang in sorted(lang_of.items())},
+                "count": count_change_sources(sources, pair_of, lang_of),
+            }
+            for sources, pair_of, lang_of in PAIR_LINK_INPUTS
         ],
         "unwrap_lines": [
             {

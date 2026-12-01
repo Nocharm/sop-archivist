@@ -55,6 +55,7 @@ from app.sop.models import (
     Unit,
     UnitDecision,
 )
+from app.sop.pair_link import count_change_sources, load_pair_of
 from app.sop.segment import has_visible_char
 from app.sop.units import UNIT_ACTIVE
 
@@ -513,9 +514,14 @@ async def _plan_figures(
     return writes
 
 
-def _get_group_shape(unit_ids: Sequence[int], target_ids: Sequence[int]) -> str:
-    """그룹은 한쪽이 늘 하나다 — 합침이 먼저인 순서는 decide_ai_change_type과 같다. 새 문서 둘에 걸친 1:N도 split이고 종류만 새 문장마다 따로다."""
-    if len(unit_ids) >= 2:
+def _get_group_shape(
+    unit_ids: Sequence[int], target_ids: Sequence[int], pair_of: Mapping[int, int], lang_of: Mapping[int, str]
+) -> str:
+    """그룹은 한쪽이 늘 하나다 — 합침이 먼저인 순서는 decide_ai_change_type과 같다. 새 문서 둘에 걸친 1:N도 split이고 종류만 새 문장마다 따로다.
+
+    같은 짝의 단위는 하나로 센다(pair_link.count_change_sources).
+    """
+    if count_change_sources(unit_ids, pair_of, lang_of) >= 2:
         return "merged"
     return "split" if len(target_ids) >= 2 else "one_to_one"
 
@@ -526,18 +532,20 @@ def _plan_sentence(
     olds: Mapping[int, _Entry],
     news: Mapping[int, _Entry],
     targets: Mapping[int, TargetSentence],
+    pair_of: Mapping[int, int],
 ) -> _Write:
     """문장 묶음 — 변경 종류는 구조와 글이 정한다(사람 저장과 같은 규칙, 설계 2026-11-20-change-type-two D2). sources는 문서 순서다."""
     per_document = Counter(news[target_id].document_id for target_id in group.target_ids)  # 나눔은 같은 새 문서 안에서만이다
     change_types = {
         target_id: decide_ai_change_type(
-            sources, news[target_id].item.text, sentence_count=per_document[news[target_id].document_id]
+            sources, news[target_id].item.text, sentence_count=per_document[news[target_id].document_id],
+            pair_of=pair_of, lang=news[target_id].item.lang,
         )
         for target_id in group.target_ids
     }
     old_texts = [source.text for source in sources]
     return _Write(
-        olds[group.old_ids[0]], _get_group_shape(group.old_ids, group.target_ids),
+        olds[group.old_ids[0]], _get_group_shape(group.old_ids, group.target_ids, pair_of, {source.id: source.lang for source in sources}),
         max(change_types.values(), key=_CHANGE_ORDER.index), unit_ids=group.old_ids,
         targets=tuple(
             _TargetWrite(targets[target_id], change_types[target_id], check_sentence(old_texts, news[target_id].item.text))
@@ -558,9 +566,11 @@ async def _plan_sentences(
     units = await load_units(session, {unit_id for group in groups for unit_id in group.old_ids})
     position = {unit.id: index for index, unit in enumerate(units)}
     by_id = {unit.id: unit for unit in units}
+    pair_of = await load_pair_of(session, by_id)
     return [
         _plan_sentence(
-            group, [by_id[unit_id] for unit_id in sorted(group.old_ids, key=position.__getitem__)], olds, news, targets
+            group, [by_id[unit_id] for unit_id in sorted(group.old_ids, key=position.__getitem__)], olds, news, targets,
+            pair_of,
         )
         for group in groups
     ]

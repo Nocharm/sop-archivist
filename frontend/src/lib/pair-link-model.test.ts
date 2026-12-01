@@ -78,4 +78,10 @@ describe("countChangeSources", () => {
     expect(countChangeSources([10, 20], new Map())).toBe(2);
     expect(countChangeSources([10, 20, 11], new Map([[10, 7], [20, 7], [11, 8]]))).toBe(2);
   });
+
+  it("counts two sentences of one language inside a pair apart when it knows the languages", () => {
+    const pairOf = new Map([[10, 7], [11, 7], [20, 7]]);
+    expect(countChangeSources([10, 20], pairOf, new Map([[10, "ko"], [20, "en"]]))).toBe(1);
+    expect(countChangeSources([10, 11, 20], pairOf, new Map([[10, "ko"], [11, "ko"], [20, "en"]]))).toBe(2);
+  });
 });

@@ -1525,6 +1525,133 @@
       ]
     }
   ],
+  "pair_link": [
+    {
+      "sources": [
+        10
+      ],
+      "pair_of": {},
+      "lang_of": null,
+      "count": 1
+    },
+    {
+      "sources": [
+        10,
+        20
+      ],
+      "pair_of": {
+        "10": 7,
+        "20": 7
+      },
+      "lang_of": null,
+      "count": 1
+    },
+    {
+      "sources": [
+        10,
+        20
+      ],
+      "pair_of": {
+        "10": 7,
+        "20": 7
+      },
+      "lang_of": {
+        "10": "ko",
+        "20": "en"
+      },
+      "count": 1
+    },
+    {
+      "sources": [
+        10,
+        20
+      ],
+      "pair_of": {},
+      "lang_of": null,
+      "count": 2
+    },
+    {
+      "sources": [
+        10,
+        20,
+        11
+      ],
+      "pair_of": {
+        "10": 7,
+        "11": 8,
+        "20": 7
+      },
+      "lang_of": {
+        "10": "ko",
+        "11": "ko",
+        "20": "en"
+      },
+      "count": 2
+    },
+    {
+      "sources": [
+        10,
+        11,
+        20
+      ],
+      "pair_of": {
+        "10": 7,
+        "11": 7,
+        "20": 7
+      },
+      "lang_of": null,
+      "count": 1
+    },
+    {
+      "sources": [
+        10,
+        11,
+        20
+      ],
+      "pair_of": {
+        "10": 7,
+        "11": 7,
+        "20": 7
+      },
+      "lang_of": {
+        "10": "ko",
+        "11": "ko",
+        "20": "en"
+      },
+      "count": 2
+    },
+    {
+      "sources": [
+        10,
+        20,
+        30
+      ],
+      "pair_of": {
+        "10": 7
+      },
+      "lang_of": {
+        "10": "ko",
+        "20": "en",
+        "30": "ko"
+      },
+      "count": 3
+    },
+    {
+      "sources": [
+        10,
+        10
+      ],
+      "pair_of": {},
+      "lang_of": null,
+      "count": 1
+    },
+    {
+      "sources": [],
+      "pair_of": {},
+      "lang_of": null,
+      "count": 0
+    }
+  ],
   "unwrap_lines": [
     {
       "items": [

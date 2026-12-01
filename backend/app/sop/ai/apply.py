@@ -13,6 +13,7 @@ from app.sop.detach import UNASSIGNED
 from app.sop.groups import select_in_chunks
 from app.sop.models import AiJob, AiSuggestion, Unit, UnitDecision
 from app.sop.numbering import is_source_text
+from app.sop.pair_link import count_change_sources, pick_change_source
 from app.sop.units import UNIT_ACTIVE
 
 SUGGESTION_APPLIED = "applied"
@@ -150,15 +151,22 @@ def add_suggestion(
     return suggestion
 
 
-def decide_ai_change_type(sources: Sequence[Unit], text: str, *, sentence_count: int) -> str:
+def decide_ai_change_type(
+    sources: Sequence[Unit], text: str, *, sentence_count: int, pair_of: Mapping[int, int] | None = None, lang: str | None = None
+) -> str:
     """AI 새 문장의 변경 종류 — 구조에서 나오는 합침·나눔이 먼저, 그다음 글자 비교다(사람 저장 decisions._decide_change_type과 같은 규칙).
 
     글자가 원문(번호를 뺀 내용 포함)과 같으면 그대로, 다르면 고침이다 — AI가 고르지 않는다(설계 2026-11-20-change-type-two D2).
+    같은 짝(pair_of: 단위 → 짝 id)의 출처는 하나로 세고 새 문장 언어(lang)와 같은 출처와 견준다(F1 pair_link).
     """
-    if len(sources) >= 2:
+    source_ids = [source.id for source in sources]
+    lang_of = {source.id: source.lang for source in sources}
+    if count_change_sources(source_ids, pair_of or {}, lang_of) >= 2:
         return "merged"
     if sentence_count >= 2:
         return "split"
-    if is_source_text(text, sources[0]):
+    by_id = {source.id: source for source in sources}
+    source_id = pick_change_source(source_ids, lang or sources[0].lang, lang_of)
+    if is_source_text(text, by_id[source_id]):
         return "as_is"
     return "rewritten"

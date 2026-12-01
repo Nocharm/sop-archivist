@@ -1,5 +1,6 @@
 """관계 묶음 저장·일괄 처분·배정 지우기·문서 삭제의 떼어 내기, 단위 목록과 묶음 읽기 — To-Be와 합성 DOCX를 올린 묶음으로 본다."""
 
+from types import SimpleNamespace
 from typing import NamedTuple
 
 import httpx2
@@ -8,8 +9,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.sop.ai.apply import decide_ai_change_type
+from app.sop.ai.classify import _derive_change_type
 from app.sop.constants import STATUSES, SYSTEM_HOLD_RELATED_CHANGED
 from app.sop.models import Bundle, TargetSentence, TargetSource, TargetTextHistory, UnitDecisionHistory
+from app.sop.pair_link import count_change_sources
 from tests.access_helpers import run_in_session, update_row
 from tests.docx_factory import TINY_PNG, build_docx, make_drawing_run, p, tbl
 from tests.fake_ai import FakeAi
@@ -369,6 +373,55 @@ def _upload_match_doc(client: TestClient, fx: Fixture, text: str) -> dict:
     assert response.status_code == 200, response.text
     (written,) = [row for row in response.json() if row["text"] == text]
     return written
+
+
+def test_count_change_sources_counts_a_pair_once() -> None:
+    ko, en, other = 10, 20, 11
+
+    assert count_change_sources([ko, en], {ko: 7, en: 7}) == 1
+    assert count_change_sources([ko, en], {}) == 2
+    assert count_change_sources([ko, en, other], {ko: 7, en: 7, other: 8}) == 2
+    # 언어를 주면 한 짝 안의 같은 언어 문장은 따로 센다 — 문단 짝의 한글 두 문장을 한 New에 이으면 합침이다
+    assert count_change_sources([ko, en], {ko: 7, en: 7}, {ko: "ko", en: "en"}) == 1
+    assert count_change_sources([ko, other, en], {ko: 7, other: 7, en: 7}, {ko: "ko", other: "ko", en: "en"}) == 2
+
+
+def test_a_pair_linked_to_a_one_language_new_sentence_stays_a_pair(client: TestClient) -> None:
+    """짝째 잇기(F1-R3) — 한/영 짝을 한글만 있는 New 문장 하나에 한 요청으로 이으면 합침이 아니고 짝이 남으며, 되돌리기 한 번에 둘 다 돌아간다."""
+    fx = _setup(client)
+    ko, en = find_unit(fx.view, "1. 목적"), find_unit(fx.view, "1. Purpose")
+    (pair,) = [pair for pair in fx.view["pairs"] if ko["id"] in pair["unit_ids"]]
+    assert set(pair["unit_ids"]) == {ko["id"], en["id"]}
+    written = _upload_match_doc(client, fx, "목적")
+    target = {"key": "t", "id": written["target_id"], "revision": written["revision"], "source_unit_ids": [ko["id"], en["id"]]}
+
+    response = save_group(client, fx.bundle_id, _body([_unit_in(ko), _unit_in(en)], [target], undo={"session": "pair-link"}))
+
+    assert response.status_code == 200, response.text
+    (saved,) = [item for item in response.json()["targets"] if item["id"] == written["target_id"]]
+    assert (saved["lang"], saved["change_type"], sorted(saved["source_unit_ids"])) == ("ko", "as_is", sorted([ko["id"], en["id"]]))
+    assert response.json()["pairs_dissolved"] == []
+    view = get_view(client, fx.bundle_id, fx.doc["id"])
+    assert [set(item["unit_ids"]) for item in view["pairs"] if item["id"] == pair["id"]] == [{ko["id"], en["id"]}]
+    undone = client.post(f"/api/bundles/{fx.bundle_id}/decisions/undo", json={"session": "pair-link"}, headers=AUTHOR)
+    assert undone.status_code == 200, undone.text
+    rows = {row["unit_id"]: row["status"] for row in _list_units(client, fx.bundle_id, limit=1000)["items"]}
+    assert (rows[ko["id"]], rows[en["id"]]) == ("unassigned", "unassigned")
+
+
+def test_ai_change_type_counts_a_pair_once() -> None:
+    """AI 쪽 사본도 같은 짝의 출처를 하나로 센다 — 같은 언어 출처와 글을 견준다(사람 저장 _decide_change_type과 같은 값)."""
+    shape = {"number_set": None, "number_len": 0}
+    ko = SimpleNamespace(id=10, lang="ko", text="1. 목적", kind="heading", pos_seq=0, pos_start=0, **shape)
+    en = SimpleNamespace(id=20, lang="en", text="1. Purpose", kind="heading", pos_seq=1, pos_start=0, **shape)
+    other = SimpleNamespace(id=11, lang="ko", text="합성 기록은 보관한다.", kind="sentence", pos_seq=2, pos_start=0, **shape)
+
+    assert decide_ai_change_type([ko, en], "1. 목적", sentence_count=1, pair_of={10: 7, 20: 7}, lang="ko") == "as_is"
+    assert decide_ai_change_type([ko, en], "1. Purpose", sentence_count=1, pair_of={10: 7, 20: 7}, lang="en") == "as_is"
+    assert decide_ai_change_type([ko, en], "1. 목적", sentence_count=1) == "merged"
+    assert decide_ai_change_type([ko, other], "1. 목적", sentence_count=1, pair_of={10: 7}, lang="ko") == "merged"
+    # 분류 제안은 언어마다 견주어 짝을 이미 하나로 본다
+    assert _derive_change_type([ko, en], {"ko": ["1. 목적"], "en": ["1. Purpose"]}) == "as_is"
 
 
 def test_a_target_in_another_language_is_translated(client: TestClient) -> None:

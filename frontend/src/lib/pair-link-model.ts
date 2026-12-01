@@ -111,9 +111,21 @@ export function planPairLink(input: PairLinkInput): PairLinkPlan {
 }
 
 /**
- * 변경 종류가 세는 출처 수 - 같은 짝의 단위는 하나로 센다(한/영 짝을 한 New에 이어도 합침이 아니다). pairOf는 단위 → 짝 id.
- * 서버 pair_link.count_change_sources의 사본(rule-cases.json pair_link)
+ * 변경 종류가 세는 출처 수 - 같은 짝(pairOf: 단위 → 짝 id)의 단위는 하나로 센다(한/영 짝을 한 New에 이어도 합침이 아니다).
+ * langOf를 주면 한 짝 안의 같은 언어 단위는 따로 센다(문단 짝의 한글 두 문장을 한 New에 이으면 합침). 서버 pair_link.count_change_sources의 사본(rule-cases.json pair_link)
  */
-export function countChangeSources(sourceUnitIds: readonly number[], pairOf: ReadonlyMap<number, number>): number {
-  return new Set(sourceUnitIds.map((id) => { const pair = pairOf.get(id); return pair === undefined ? `u${id}` : `p${pair}`; })).size;
+export function countChangeSources(sourceUnitIds: readonly number[], pairOf: ReadonlyMap<number, number>, langOf?: ReadonlyMap<number, UnitLang>): number {
+  const sides = new Map<string, number>();
+  for (const id of new Set(sourceUnitIds)) {
+    const pair = pairOf.get(id);
+    // 언어를 모르면 짝 안의 단위마다 따로 칸을 두어 짝 하나를 1로 센다
+    const side = pair === undefined ? `u${id}|` : `p${pair}|${langOf === undefined ? `u${id}` : (langOf.get(id) ?? "")}`;
+    sides.set(side, (sides.get(side) ?? 0) + 1);
+  }
+  const widest = new Map<string, number>();
+  for (const [side, count] of sides) {
+    const group = side.slice(0, side.indexOf("|"));
+    widest.set(group, Math.max(widest.get(group) ?? 0, count));
+  }
+  return [...widest.values()].reduce((sum, count) => sum + count, 0);
 }
