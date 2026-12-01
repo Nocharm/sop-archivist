@@ -44,7 +44,6 @@ import { BundleLoadError } from "@/components/bundle-load-error";
 import { flashElement, Truncate } from "@/components/ui/motion";
 import { formatGapLabel, PLACE_REFUSAL_KEYS, readGapKey, type Placement, type PlaceSpot } from "@/lib/place-spot-model";
 import { listAckWarnings } from "@/lib/missing-warnings-model";
-import { listPlanPairs } from "@/lib/multi-link-model";
 import { type ChangeType, type DocumentView, type EditOp } from "@/lib/api-sop";
 import { formatAssignKey } from "@/lib/assign-keymap";
 import { isBundleCaptionNeeded } from "@/lib/caption-model";
@@ -62,6 +61,7 @@ import { buildDeletedFolds } from "@/lib/deleted-fold-model";
 import type { IndentChange } from "@/lib/indent-model";
 import { hasTocLineIn, listPartSheets } from "@/lib/paper-model";
 import { isPairHintShown, listPairMates, type BracketTold } from "@/lib/pair-bracket-model";
+import { readManyButton } from "@/lib/pick-bar-model";
 import { getNewDocumentsHref, getStageHref } from "@/lib/stages";
 import { toggleTocOpen } from "@/lib/toc-block-model";
 import { type SelectOption } from "@/components/ui/select";
@@ -430,8 +430,7 @@ export default function AssignPage() {
         {many.skipped > 0 && many.note.key !== "assign.multi.allSkipped" && <span className="text-ink-3" data-testid="assign-multi-link-skipped"> · {t("assign.multi.skipped", { n: many.skipped })}</span>}
       </span>
       <button type="button" className="btn pri h-7 flex-none" data-testid="assign-multi-link-run" aria-disabled={many.isEnter ? undefined : "true"} disabled={busy} onClick={pressLinkMany}>
-        {/* 막힌 계획은 이을 줄이 없다 - 줄 수 없이 "잇기"만(누르면 까닭을 알린다) */}
-        {listPlanPairs(many.plan).length > 0 ? t("assign.multi.link", { n: listPlanPairs(many.plan).length }) : t("assign.pick.link")} <kbd>↵</kbd>
+        {t(readManyButton(many).key, readManyButton(many).vars)} <kbd>↵</kbd>
       </button>
     </div>
   ) : null;

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { MESSAGES } from "./i18n-messages";
 import { planMultiLink, type MultiLinkNew, type MultiLinkOld } from "./multi-link-model";
-import { buildPickBar, PICK_TOOL_LABEL_KEYS, type PickToolId, isMoreOnlyTools, readManyNumbers, resolveEnter, resolveMoreClick, type PickBar, type PickBarState, type PickTool } from "./pick-bar-model";
+import { buildPickBar, PICK_TOOL_LABEL_KEYS, type PickToolId, isMoreOnlyTools, readManyButton, readManyNumbers, resolveEnter, resolveMoreClick, type PickBar, type PickBarState, type PickTool } from "./pick-bar-model";
 
 const TOOLS: PickTool[] = [{ id: "split", reasonKey: null }, { id: "merge_prev", reasonKey: null }, { id: "merge_next", reasonKey: null }, { id: "pair", reasonKey: null }];
 const s = 61;
@@ -167,6 +167,14 @@ describe("buildPickBar - several Old rows picked (F3)", () => {
   it("Enter is the multi link, whatever the primary button would do", () => {
     expect(resolveEnter(buildPickBar(many([1, 2, 3], [1])), { kind: "confirm" })).toEqual({ kind: "link_many" });
     expect(resolveEnter(buildPickBar(many([1, 2, 3], [1, 2])), { kind: "confirm" }).kind).toBe("noop");
+  });
+});
+
+describe("readManyButton", () => {
+  it("names the button by what a press does - the band button and the primary button read the same", () => {
+    expect(readManyButton(buildPickBar(many([1, 2, 3], [1])).many!)).toEqual({ key: "assign.multi.link", vars: { n: 3 } });
+    expect(readManyButton(buildPickBar(many([1, 2], [1, 2])).many!)).toEqual({ key: "assign.multi.link", vars: { n: 2 } });
+    expect(readManyButton(buildPickBar(many([1, 2, 3], [1, 2])).many!)).toEqual({ key: "assign.pick.link" });
   });
 });
 

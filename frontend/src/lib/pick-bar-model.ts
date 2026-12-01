@@ -115,6 +115,15 @@ function buildMany(many: NonNullable<PickBarState["many"]>): PickBar {
 }
 
 /**
+ * 여러 줄 잇기 단추의 이름 - 띠의 단추와 결정 칸 맨 아래 확정 단추가 같은 글을 쓴다(누르면 하는 일이 같다). 이을 줄이 있으면 "n줄 잇기",
+ * 막힌 계획은 줄 수 없이 "잇기"(누르면 까닭을 알린다)
+ */
+export function readManyButton(many: Pick<PickMany, "plan">): PickNote {
+  const count = many.plan.kind === "all_here" ? many.plan.olds.length : many.plan.kind === "in_order" ? many.plan.pairs.length : 0;
+  return count > 0 ? { key: "assign.multi.link", vars: { n: count } } : { key: "assign.pick.link" };
+}
+
+/**
  * 박스에 붙일 작은 번호(F3-R2 · R4) - New를 둘 이상 골랐을 때 Old 줄과 New 박스에 문서 순서로 1부터. 한/영 짝 New의 두 박스는 같은 번호다.
  * New가 하나면(모두 여기) 번호가 없다
  */
