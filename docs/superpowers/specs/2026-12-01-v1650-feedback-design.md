@@ -22,7 +22,7 @@
 | D6 | F6 짧은 글 | **고정 규칙 + 관리자 목록**: 정규화 뒤 4자 이하이거나 숫자 · 기호뿐이면 '같은 글' 제안을 하지 않는다(코드 상수). 그 밖의 문구('해당 없음' · 'Not applicable' 등)는 관리자 화면 목록에서 더하고 뺀다(새 표 + 관리자 판, Alembic 더하기). 손으로 잇기는 그대로 |
 | D7 | F11 | **명세의 양식을 확정본으로 보고 6단계로 진행**, T/F 메일 회신이 오면 따로 고친다 |
 | D8 | 오른쪽 인스펙터 재활용 | 사용자 제안: 지금 단계에서 인스펙터가 쓰이지 않는 때가 많으니 F6 판 · F18 판 · F7 찾기 결과 같은 "줄 목록 + 미리보기"를 인스펙터 자리에 담는 방향. **3단계 끝 큰 게이트에서 시안(Assign 지금/시안, 영향받는 화면 전부)을 보고 정한다** — 시안은 지휘 세션이 3단계 동안 만든다. 4단계는 그 결정을 따른다. F3의 여러 줄 미리보기 띠는 명세대로 띠로 만들고, 인스펙터로 옮기기로 하면 4단계에서 함께 옮긴다 |
-| D9 | 방식 | 지휘 세션 하나 + 하위 에이전트(§6). 지난 패치의 도구 `~/Documents/sop-orchestration/`(지침 `brief-impl.md` · `brief-review.md`, `gate.sh` · `merge.py` · `ship.sh` · `wmerge.py`)를 그대로 쓴다 |
+| D9 | 방식 | 지휘 세션 하나 + 하위 에이전트(§6). 지난 패치의 도구 `~/Documents/sop-orchestration/`(이번 실행용 지침 `brief-impl-v1650.md` · `brief-review-v1650.md`, `gate.sh` · `merge.py` · `ship.sh` · `wmerge.py`)를 그대로 쓴다 |
 | D10 | F9 숨긴 구역에만 이어진 Old 줄 | **다시 할 일로 센다**(읽을 때 — 보이는 목적지가 없으니 미배정처럼: 진행 수가 줄고 검토 요청이 막힌다). 이음은 지우지 않고, 숨김을 풀면 원래대로. 숨기기 확인 창(R4)은 "이음 n개가 있습니다 — 숨기면 그 Old 줄은 다시 할 일이 됩니다"로 |
 | D11 | F8-R3 '제외(제목)'의 범위 | **운영의 이미 있는 묶음에도 적용**(사람이 정하지 않은 1수준 제목만, 읽을 때 계산 — 저장 행 불변, 다 정한 묶음은 영향 없음). 새/옛 묶음을 가르는 조건을 사본에 넣지 않는다. CHANGELOG 배포 메모에 "진행 숫자 · Excel이 달라질 수 있음" |
 | D12 | F17 이미 저장된 상위 값 | **그대로 둔다** — 화면에는 안 보이고 지금처럼 `effective_parent_ids`가 읽는다(옛 묶음 결과물 불변). 고칠 길은 만들지 않는다. 까닭(사용자): 상하위는 결과물 차례 · 'SOP의 관련 WI 목록' · AI 참고 힌트에만 쓰이고, 문서 사이 참조 분포를 보는 정도(Map)면 충분하다 |
@@ -163,7 +163,7 @@
 
 ## 5. 단계 · 브랜치
 
-브랜치마다 dev에서 따고 dev에 합친다(G1). 크기는 §3 보정 뒤. 모델 = 구현 에이전트(검토 에이전트는 크기 소 → sonnet, 중 이상 → opus). 같은 단계의 '함께'는 동시에 2개까지.
+브랜치마다 dev에서 따고 dev에 합친다(G1). 크기는 §3 보정 뒤. 모델 = 구현 에이전트 — 소 sonnet · 중~중대 opus · **대 fable**(사본 여럿 · 여러 층의 뜻을 맞추는 일, 사용자 허락 2026-12-01 "최대 Fable까지"). 검토 에이전트도 같은 줄: 소 sonnet · 중~중대 opus · 대 fable. 같은 단계의 '함께'는 동시에 2개까지.
 
 | 단계 | 브랜치 | 기능 | 크기 | 구현 모델 | 차례 |
 |---|---|---|---|---|---|
@@ -173,36 +173,36 @@
 | | `feat/upload-type-guess` | F15 | 소 | sonnet | 함께 |
 | | `fix/original-list-numbering` | F19 | 소 | opus | 함께 |
 | 2 잇기 기반 | `fix/link-pair-together` | F1 | 중~대 | opus | 1 |
-| | `feat/multi-link-1-save` (모음 `feat/multi-link`) | F3 R1~R9 | 대 | opus | 2 |
+| | `feat/multi-link-1-save` (모음 `feat/multi-link`) | F3 R1~R9 | 대 | fable | 2 |
 | | `feat/pair-rules` | F2 | 중 | opus | 3 (F3-1과 같은 파일이 적으면 함께) |
 | | `feat/multi-link-2-keys` | F3 R10 | 중 | opus | 4 → 모음을 dev에 |
 | 3 이름 · 숨김 | `fix/caption-names` | F10 | 중 | opus | 함께 |
-| | `feat/tobe-hide-sections` | F9 (+0042) | 대 | opus | 함께 |
+| | `feat/tobe-hide-sections` | F9 (+0042) | 대 | fable | 함께 |
 | | (지휘 세션) 인스펙터 시안 | D8 | — | — | 3단계 동안 |
 | 4 추천 · 찾기 | `fix/candidates-table-cells` | F5 | 중 | opus | 1 |
-| | `feat/identical-normalize` | F6 (+0043, 관리자 목록) | 대 | opus | 2 |
+| | `feat/identical-normalize` | F6 (+0043, 관리자 목록) | 대 | fable | 2 |
 | | `feat/link-whole-table` | F4 | 중~대 | opus | 3 |
 | | `feat/assign-find` | F7 | 중 | opus | 3 (F4와 함께) |
-| | `feat/follow-children-link` | F18 | 대 | opus | 4 |
-| 5 구조 · 속도 | `feat/new-headings` | F8 | 대 | opus | 함께 |
+| | `feat/follow-children-link` | F18 | 대 | fable | 4 |
+| 5 구조 · 속도 | `feat/new-headings` | F8 | 대 | fable | 함께 |
 | | `perf/space-preview` | F12 | 중~대 | opus | 함께 |
 | | `feat/drop-parent-sop-1-upload-info` | F17 | 중 | sonnet | 다음 |
 | | `feat/drop-parent-sop-2-list` | F17 | 중 | sonnet | 그다음 |
-| 6 결과물 | `feat/excel-attachment` | F11 (+F4-R5) | 대 | opus | — |
+| 6 결과물 | `feat/excel-attachment` | F11 (+F4-R5) | 대 | fable | — |
 
 - 4단계의 판 모양(F6 · F18 · F7)은 D8 결정을 따른다. D8에서 F3 띠를 옮기기로 하면 4단계에 작은 브랜치 하나를 더한다.
 - 번호(G2): 이 실행의 첫 dev 푸시 = `1.7.0`, 그다음 PATCH. 모음 브랜치는 dev에 합칠 때 번호 하나.
 
 ## 6. 지휘 규칙
 
-**지휘 세션**(Opus)은 계획 · 장부 · 게이트 · 스모크 · 검토 판단을 맡고, 구현 · 검토는 하위 에이전트에게 맡긴다. 하위 에이전트는 서버 · 브라우저를 띄우지 않는다(G15, `brief-impl.md`).
+**지휘 세션**(Opus)은 계획 · 장부 · 게이트 · 스모크 · 검토 판단을 맡고, 구현 · 검토는 하위 에이전트에게 맡긴다. 하위 에이전트는 서버 · 브라우저를 띄우지 않는다(G15, `brief-impl-v1650.md`).
 
 **작은 게이트 — 멈추지 않고 잇는다** (브랜치마다)
 1. 워크트리: `scripts/dev-worktree.sh new <branch>`(모음 스텝은 모음 브랜치에서).
-2. 구현 에이전트(§5 모델) — `brief-impl.md` + 계획의 그 절 + 이 문서 §3 그 기능 + `Fxx`.
+2. 구현 에이전트(§5 모델) — `brief-impl-v1650.md` + 계획의 그 절 + 이 문서 §3 그 기능 + `Fxx`.
 3. `gate.sh <wt> be fe build`(고친 쪽만) — 실패는 같은 에이전트에 돌려 고침.
 4. 지휘 세션이 고친 화면의 스모크(`QUIET=1 ONLY="<화면>:"`, 실패하면 `reset` → `ONLY_FAILED=1`).
-5. 검토 에이전트(`brief-review.md`, 브랜치 diff 전체 한 번). 막음은 고치고, 고침이 크면 짧은 재검토.
+5. 검토 에이전트(`brief-review-v1650.md`, 브랜치 diff 전체 한 번, 모델은 §5 크기 줄). 막음은 고치고, 고침이 크면 짧은 재검토.
 6. `merge.py`(번호 · CHANGELOG · PROGRESS 요약 · 장부 줄) → `ship.sh`(origin/dev 푸시 → :4444 자동 배포, 워크트리 정리).
 
 **큰 게이트 — 멈추고 묻는다** (단계 끝)
