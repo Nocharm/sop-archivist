@@ -1,0 +1,46 @@
+# v1.6.50 피드백 — 장부
+
+지휘 세션이 브랜치를 시작 · 끝낼 때마다 고친다(`merge.py`의 `ledger_path`가 이 파일). 압축되거나 새 세션이면 이 파일 → `git log --oneline origin/dev` → 계획 [`2026-12-01-v1650-feedback.md`](2026-12-01-v1650-feedback.md) → 설계 [`../specs/2026-12-01-v1650-feedback-design.md`](../specs/2026-12-01-v1650-feedback-design.md) 차례로 읽는다.
+
+상태: 대기 · 진행 · 합침 · 세움(사람을 기다림) · 건너뜀
+
+| # | 브랜치 | 상태 | 버전 · 커밋 | 게이트(pytest · vitest · build · 스모크) | 남은 것 · 물음 |
+|---|---|---|---|---|---|
+| 1-A | `fix/assign-jk-tall-box` | 대기 |  |  |  |
+| 1-B | `fix/unpair-tone` | 대기 |  |  |  |
+| 1-C | `fix/assign-tool-labels` | 대기 |  |  |  |
+| 1-D | `feat/upload-type-guess` | 대기 |  |  |  |
+| 1-E | `fix/original-list-numbering` | 대기 |  |  | 회사 PC 실사례 확인(F19-AC3) |
+| G1 | 1단계 큰 게이트 | 대기 |  |  | 대비 감사(F14) |
+| 2-A | `fix/link-pair-together` | 대기 |  |  |  |
+| 2-B | `feat/multi-link-1-save` | 대기 |  |  | 모음 `feat/multi-link` |
+| 2-C | `feat/pair-rules` | 대기 |  |  |  |
+| 2-D | `feat/multi-link-2-keys` | 대기 |  |  | 끝나면 모음을 dev에 |
+| G2 | 2단계 큰 게이트 | 대기 |  |  | FULL 스모크 + 감사 넷 |
+| 3-A | `fix/caption-names` | 대기 |  |  |  |
+| 3-B | `feat/tobe-hide-sections` | 대기 |  |  | Alembic 0042 |
+| 3-C | 인스펙터 시안(D8) | 대기 |  |  | 지휘 세션이 만듦 |
+| G3 | 3단계 큰 게이트 | 대기 |  |  | D8 결정을 계획 4단계 머리에 |
+| 4-A | `fix/candidates-table-cells` | 대기 |  |  | 배포 메모: 계획 다시 세워야 칸 제안 |
+| 4-B | `feat/identical-normalize` | 대기 |  |  | Alembic 0043 · 관리자 목록 |
+| 4-C | `feat/link-whole-table` | 대기 |  |  |  |
+| 4-D | `feat/assign-find` | 대기 |  |  |  |
+| 4-E | `feat/follow-children-link` | 대기 |  |  |  |
+| G4 | 4단계 큰 게이트 | 대기 |  |  | FULL 스모크 + 감사 넷 |
+| 5-A | `feat/new-headings` | 대기 |  |  | 배포 메모: 제외(제목)로 진행 숫자 달라짐(D11) |
+| 5-B | `perf/space-preview` | 대기 |  |  | 전후 숫자 PROGRESS에 |
+| 5-C | `feat/drop-parent-sop-1-upload-info` | 대기 |  |  |  |
+| 5-D | `feat/drop-parent-sop-2-list` | 대기 |  |  | 스모크 상위 단계 삭제(D2 승인) |
+| G5 | 5단계 큰 게이트 | 대기 |  |  |  |
+| 6-A | `feat/excel-attachment` | 대기 |  |  | T/F 메일 회신 뒤 고칠 수 있음(D7) |
+| G6 | 6단계 큰 게이트 | 대기 |  |  | 다음은 사용자 `/release` |
+
+## 이어 가기
+
+(지휘 세션이 세션 끝 · 큰 게이트마다 여기를 지금으로 고친다 — 다음 할 일, 세운 것, 사용자에게 물은 것.)
+
+- 2026-12-01: 설계 · 계획 · 장부 커밋. 1단계 시작 전.
+
+## 아침에 볼 것
+
+## 사용자 답 (큰 게이트)

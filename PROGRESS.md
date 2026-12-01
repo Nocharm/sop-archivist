@@ -10,3 +10,8 @@
 ## 2026-11-30 — frontend 세션에 AGENTS.md 싣기
 
 - `frontend/AGENTS.md`(Next.js 16 바뀐 점 경고 · 저장소 함정 다섯)는 `next dev`가 만든 파일인데 Claude Code가 읽지 않아 쓰이지 않았다 — `frontend/CLAUDE.md` 끝에 `@AGENTS.md`를 불러 frontend 세션마다 실림.
+
+## 2026-12-01 — v1.6.50 피드백 19가지 설계 · 계획
+
+- T/F 피드백 작업 묶음(F1~F19)을 dev 코드와 대조해(검토 에이전트 셋) 틀린 사실 셋 · 이미 있는 기능 둘 · 과소 추정 다섯을 바로잡고, 사용자 결정 D1~D12(6단계 끝마다 멈추는 지휘, F17 상위 전부 없앰, New 숨김은 HIDDEN 하나로, F6 제외 문구는 관리자 목록 등)를 설계에 넣었다.
+- 구현 계획은 단계를 건너 쓰는 이름(C1~C7)을 먼저 박고 22브랜치로 나눴다. 지휘는 저장소 밖 `~/Documents/sop-orchestration/v1650-orchestrate.md`로 다음 세션에서.

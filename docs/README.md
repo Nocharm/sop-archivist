@@ -16,6 +16,8 @@
 | 문서 | 내용 |
 |------|------|
 | [superpowers/specs/2026-11-05-sop-restructuring-e2e-design.md](superpowers/specs/2026-11-05-sop-restructuring-e2e-design.md) | 제품 설계: SOP 재구성 End-to-End(쪼개기 → 분류·제안 → 결과물 A·B·C, 두 입구, 데이터 모델, AI 경계, 화면 인수인계) |
+| [superpowers/specs/2026-12-01-v1650-feedback-design.md](superpowers/specs/2026-12-01-v1650-feedback-design.md) | v1.6.50 T/F 피드백 19가지(F1~F19) 설계 — 명세(같은 폴더 `2026-12-01-v1650-feedback/`)를 코드와 대조해 바로잡은 것 · 사용자 결정 D1~D12 · 6단계 · 지휘 규칙. 설계가 명세보다 먼저 |
+| [superpowers/plans/2026-12-01-v1650-feedback.md](superpowers/plans/2026-12-01-v1650-feedback.md) | 위 설계의 구현 계획(공용 계약 C1~C7 · 22브랜치)과 장부 [`…-ledger.md`](superpowers/plans/2026-12-01-v1650-feedback-ledger.md). 끝나 main에 합치면 지운다 |
 | [superpowers/plans/2026-11-25-split-first-ledger.md](superpowers/plans/2026-11-25-split-first-ledger.md) | 쪼개기 먼저 · 연습 페이지 장부(넘김 문서) — 브랜치별 결과와 "아침에 볼 것". v1.6.43 정식 업데이트를 main에 합친 뒤 지운다 |
 | [superpowers/specs/2026-11-23-assign-feedback-2.md](superpowers/specs/2026-11-23-assign-feedback-2.md) | T/F 피드백 2차 명세 원문(17개 항목): 요구 · 문구 · 수용 기준 · 시나리오. v1.6.43까지 모두 끝났고 **F2-R1~R5(To-Be 문서로 이동 · 새 문서 추가 ⇧D)만 보류** — 숨긴 새 문서 기능을 다시 켤 때 함께. 겹치는 곳의 결정은 `architecture/decisions.md` `## 2026-11-25-split-first` 11-1절 |
 | [superpowers/handoff/2026-11-19-paragraph-split-requests.md](superpowers/handoff/2026-11-19-paragraph-split-requests.md) | 문서 문단 분리 · 문단 엑셀 개선 요청(사용자, 2026-11-19, 사진에서 옮김) 16항목 + 공통 요구(제로베이스 통일 설계)와 시안 1 · 2 결정. 작은 것 · 시안 1(v1.2.11) · 시안 2(v1.2.12~v1.3.2) 됨 — 남은 것은 끝 "다음 순서"의 4번 2차(매핑 · 비교 엑셀) |
