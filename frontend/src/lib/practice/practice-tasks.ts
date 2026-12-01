@@ -73,8 +73,8 @@ const isLinkOrConfirm = (entry: PracticeLogEntry): entry is WriteEntry => isWrit
 export const PRACTICE_TASKS: readonly PracticeTask[] = [
   // 양 단 - Old와 New를 나란히. 목적 머리 짝 - 아무 줄이나 되지만 목차 아래 첫 상자를 가리킨다
   buildTask("pick", { chapter: "two", anchor: "assign", keys: ["move_next", "move_prev"], target: { unit: 11 } }, (entry) => "act" in entry && "key" in entry.act && (entry.act.key === "move_next" || entry.act.key === "move_prev")),
-  // 단추 줄의 잇기 대신 양쪽을 고른 채 Enter로도 잇는다(pick-bar-model) - 그래서 Enter가 통한다
-  buildTask("link", { chapter: "two", anchor: "assign-destination", keys: [], allow: ["confirm"], target: { unit: 13 } }, (entry) => isWrite(entry) && entry.route === "groups/save" && entry.undoOp === "link" && entry.focusTargetId !== undefined),
+  // 단추 줄의 잇기 대신 양쪽을 고른 채 Enter로도 잇는다(pick-bar-model) - 그래서 Enter가 통한다. 여러 줄을 한 번에 이을 때의 ⇧G 범위 고르기(F3-R10)도 이 길이다
+  buildTask("link", { chapter: "two", anchor: "assign-destination", keys: [], allow: ["confirm", "multi_pick"], target: { unit: 13 } }, (entry) => isWrite(entry) && entry.route === "groups/save" && entry.undoOp === "link" && entry.focusTargetId !== undefined),
   buildTask("unassign", { chapter: "two", anchor: "assign-confirm", keys: ["clear"], target: { lastLinked: true } }, (entry) => isWrite(entry) && (entry.route === "decisions/clear" || (entry.route === "decisions/bulk" && entry.action === "clear"))),
   // 보기 바꾸기 - V나 위쪽 줄의 보기 단추(연습 틀이 바뀐 보기를 적는다)
   buildTask("view_one", { chapter: "view", anchor: "assign", keys: ["view"], switchTo: "one", target: { testId: "assign-view-one" } }, (entry) => isViewAct(entry, "one")),

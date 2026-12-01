@@ -29,7 +29,7 @@ import { useBoxDrag } from "@/lib/use-box-drag";
 import { findLastStep } from "@/lib/destination-manage-model";
 import { buildDocTools } from "@/lib/doc-tools-model";
 import { describeNewTableAsk, readEditAsk, type EditAsk } from "@/lib/edit-ask-model";
-import { listBulkActions, listLinkKeys, listNewRows, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, pressOldRow, readOldPress, NO_OLD_PICKS, type MultiRow, type OldPicks, type OldPress } from "@/lib/multi-pick-model";
+import { isKeyRangeLive, listBulkActions, listLinkKeys, listNewRows, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, pressOldRow, readOldPress, startNewKeyRange, startOldKeyRange, stepNewKeyRange, stepOldKeyRange, NO_OLD_PICKS, type KeyRange, type MultiRow, type OldPicks, type OldPress } from "@/lib/multi-pick-model";
 import { findSplitBlock, readSplitOffsets } from "@/lib/split-ai-tabs-model";
 import { pickPairPiece, planPairLanguages, type JoinKind, type JoinPlan } from "@/lib/split-menu-model";
 import { listAppliedSuggestions, requestAi, setSuggestionAdoption, type AiKind, type AiScope } from "@/lib/api-manage";
@@ -784,6 +784,10 @@ export function useAssignPage() {
   const [oldPickMeta, setOldPickMeta] = useState<Omit<OldPicks, "checked">>(NO_OLD_PICKS);
   // New에서 Shift+클릭으로 여럿 고른 박스 - 위쪽 바는 "n줄 고름"과 합치기 · 표 벗기기(bulkMerge · bulkUnwrap)
   const [checkedNew, setCheckedNew] = useState<ReadonlySet<number>>(() => new Set());
+  // ⇧G 범위 고르기(F3-R10) - 켜진 동안 J/K가 기준점부터 지금 박스까지를 고른다. 그 쪽 고름이 비었거나(Esc · 잇기 · 그냥 클릭) 다른 쪽을 고르면(New를 고르면) 끝난다 - 고름은 남는다
+  const [keyRangeState, setKeyRange] = useState<KeyRange | null>(null);
+  const keyRange = isKeyRangeLive(keyRangeState, { side: isSolo ? null : isNewEdit ? "new" : "old", oldCount: checked.size, newCount: checkedNew.size }) ? keyRangeState : null;
+  if (keyRangeState !== null && keyRange === null) setKeyRange(null);
   const [selNew, setSelNew] = useState<number | null>(null);
   // 출처 없는 New 문장마다 적는 중인 Remark - 없으면 저장된 값을 보인다
   const [newRemarks, setNewRemarks] = useState<Record<number, string>>({});
@@ -1645,6 +1649,8 @@ export function useAssignPage() {
       for (let at = from + step; at >= 0 && at < order.length; at += step) {
         if (held.has(order[at])) continue;
         goToUnit(order[at]);
+        // ⇧G 범위 고르기 중이면 기준점부터 간 박스까지(F3-R10)
+        if (keyRange?.side === "new") setCheckedNew(stepNewKeyRange(keyRange, order, order[at]));
         return;
       }
       return;
@@ -1657,7 +1663,11 @@ export function useAssignPage() {
     const nextUnit = next === null ? null : readUnitNavKey(next);
     const nextRow = nextUnit === null ? next : (rowOfUnit.get(nextUnit) ?? null);
     if (block) selectToc(block.docId, block.key, null);
-    else if (nextRow !== null && tocKey === null) selectRow(nextRow, true, nextUnit ?? undefined);
+    else if (nextRow !== null && tocKey === null) {
+      const boxId = selectRow(nextRow, true, nextUnit ?? undefined);
+      // ⇧G 범위 고르기 중이면 기준점부터 간 박스까지 - 되돌아가면 줄어든다(F3-R10)
+      if (keyRange?.side === "old") applyOldPicks(stepOldKeyRange({ ...oldPickMeta, checked }, nextRow, boxId, { order: listRangeOrder(), isSettled: isSettledRow }));
+    }
   }
 
   /** 줄 이동(J/K)이 밟는 자리 - 지금 거르기 · 탭에서 보이는 박스(와 목차 블록)를 화면 차례로. Shift 범위 고르기도 이 차례를 밟는다(F3-R1) */
@@ -2071,20 +2081,29 @@ export function useAssignPage() {
     return item !== undefined && (item.status === "confirmed" || item.unitIds.every((id) => isDeletedUnit(unitMap.get(id))));
   }
 
-  /**
-   * Old 줄을 여럿 고름에 넣는다(F3-R1) - Shift+클릭은 마지막에 고른 줄부터의 범위(같은 문서, J/K가 밟는 화면 차례), Ctrl/⌘+클릭 · ⇧G는 하나 더하기 · 빼기.
-   * 글쇠(⇧G)는 그 줄만이다(지금 줄을 함께 넣지 않는다). Old · New 여럿 고름은 함께 두지 않아 New 쪽을 비운다(쪼개기 먼저 계획 4 정한 것 1)
-   */
-  function pressOldChecked(key: string, press: Exclude<OldPress, "one">, via: "click" | "key", boxId: number | null = null) {
-    // 범위는 누른 박스에서 박스까지다 - 줄 이동 차례의 자리(박스)를 그대로 넘긴다(짝 줄은 박스마다 한 자리, 한/영 따로 문서에서는 떨어져 있다)
-    const order = press === "range" ? listRangeRows(listWalkKeys().map((navKey) => { const unitId = readUnitNavKey(navKey); return { key: unitId === null ? navKey : (rowOfUnit.get(unitId) ?? null), boxId: unitId }; }), rowMap) : [];
-    const next = pressOldRow({ ...oldPickMeta, checked }, key, press, { active: via === "key" ? null : activeKey, activeBoxId: via === "key" ? null : pickedBoxId, boxId, order, isSettled: isSettledRow });
+  /** 범위가 밟는 자리 - 줄 이동 차례의 박스를 그대로(짝 줄은 박스마다 한 자리, 한/영 따로 문서에서는 떨어져 있다). Shift+클릭과 ⇧G 범위의 J/K가 함께 쓴다 */
+  function listRangeOrder() {
+    return listRangeRows(listWalkKeys().map((navKey) => { const unitId = readUnitNavKey(navKey); return { key: unitId === null ? navKey : (rowOfUnit.get(unitId) ?? null), boxId: unitId }; }), rowMap);
+  }
+
+  /** Old 여럿 고름을 바꾼다 - Old · New 여럿 고름은 함께 두지 않아 New 쪽을 비운다(쪼개기 먼저 계획 4 정한 것 1) */
+  function applyOldPicks(next: OldPicks) {
     setChecked(new Set(next.checked));
     setOldPickMeta({ anchor: next.anchor, anchorBox: next.anchorBox, base: next.base, skipped: next.skipped });
     setCheckedNew((prev) => (prev.size === 0 ? prev : new Set()));
   }
 
-  /** New 박스를 여럿 고름에 넣거나 뺀다(Shift+누르기 · ⇧G) - Old 쪽을 비운다 */
+  /**
+   * Old 줄을 눌러 여럿 고름에 넣는다(F3-R1) - Shift+클릭은 마지막에 고른 박스부터의 범위(같은 문서, J/K가 밟는 화면 차례), Ctrl/⌘+클릭은 하나 더하기 · 빼기.
+   * 마우스로 고르면 ⇧G 범위 고르기는 끝난다 - 다음 J/K가 누른 줄부터 범위를 다시 재지 않게(고름은 남는다)
+   */
+  function pressOldChecked(key: string, press: Exclude<OldPress, "one">, boxId: number | null) {
+    const order = press === "range" ? listRangeOrder() : [];
+    applyOldPicks(pressOldRow({ ...oldPickMeta, checked }, key, press, { active: activeKey, activeBoxId: pickedBoxId, boxId, order, isSettled: isSettledRow }));
+    setKeyRange(null);
+  }
+
+  /** New 박스를 여럿 고름에 넣거나 뺀다(Shift+누르기) - Old 쪽을 비우고, ⇧G 범위 고르기는 끝난다 */
   function toggleNewChecked(unitId: number) {
     setCheckedNew((prev) => {
       const next = new Set(prev);
@@ -2092,6 +2111,25 @@ export function useAssignPage() {
       return next;
     });
     setChecked((prev) => (prev.size === 0 ? prev : new Set()));
+    setKeyRange(null);
+  }
+
+  /**
+   * ⇧G(F3-R10) - 범위 고르기를 켜거나 끈다. 켜면 지금 박스가 기준점이고 앞 고름에 더한다, 끄면 고름은 남는다.
+   * 마지막으로 누른 쪽의 박스 - 한 단으로 연 New 문서에는 줄 목록이 없다
+   */
+  function toggleKeyRange() {
+    if (isSolo) showToast(t("assign.key.why.noRow"), "info");
+    else if (keyRange !== null) setKeyRange(null);
+    else if (isNewEdit && newUnitId !== null) {
+      const started = startNewKeyRange(checkedNew, newUnitId);
+      setCheckedNew(started.checked);
+      setChecked((prev) => (prev.size === 0 ? prev : new Set()));
+      setKeyRange(started.range);
+    } else if (activeKey !== null) {
+      applyOldPicks(startOldKeyRange({ ...oldPickMeta, checked }, activeKey, pickedBoxId, isSettledRow));
+      setKeyRange({ side: "old" });
+    }
   }
 
   /** 위쪽 바의 배정 취소 - 누른 순간의 배정된 줄을 잡고 고름을 비운다(Old만). 일괄 삭제와 같은 판단 명령이라 앞 저장 뒤에 차례대로 간다 */
@@ -4899,7 +4937,7 @@ export function useAssignPage() {
     // Shift = 범위, Ctrl/⌘ = 하나 더하기 · 빼기(F3-R1) - 그냥 누르면 그 줄 하나로 바뀐다. 범위는 Assign 용지에서만이고 Pair view의 Shift+클릭은 지금처럼 하나씩 넣고 뺀다
     const press = readOldPress(keys, { canEdit, isPairView });
     if (press !== "one") {
-      pressOldChecked(key, press, "click", resolveBoxUnit(unitId, viewUnitMap));
+      pressOldChecked(key, press, resolveBoxUnit(unitId, viewUnitMap));
       return;
     }
     setChecked(new Set());
@@ -5308,10 +5346,7 @@ export function useAssignPage() {
         else if (orderTableId !== null) shapeUnwrapAi.onAsk(orderTableId);
         return true;
       case "multi_pick":
-        // 마지막으로 누른 쪽의 고른 박스를 넣거나 뺀다 - 한 단으로 연 New 문서에는 줄 목록이 없다
-        if (isSolo) showToast(t("assign.key.why.noRow"), "info");
-        else if (isNewEdit && newUnitId !== null) toggleNewChecked(newUnitId);
-        else if (activeKey !== null) pressOldChecked(activeKey, "toggle", "key", pickedBoxId);
+        toggleKeyRange();
         return true;
       case "merge_next":
       case "merge_prev":
@@ -5490,7 +5525,7 @@ export function useAssignPage() {
     oldPaneRef, undoState, bulk, setBulk, runBulkDelete, bulkMerge, bulkUnwrap, runBulkMerge, runBulkUnwrap, bulkClear, bulkLangKo, bulkLangEn, bulkActions, runBulkClear, runBulkLang, runReset, confirmRemark, closeRemark, confirmingIdentical, setConfirmingIdentical,
     resetScope, setResetScope, accOpen, toggleAcc, saveUnits, slots, aiUnfilled, draftPlace, draftSectionKey, draftPosition, newDraft,
     draftSlotKey, placeResolved, canPlaceClick, pickedSpotKey, setCarvePick, carve, carveText, clearCarve, togglePairViewByButton,
-    pairFrom, setPairFrom, mergeArm, setRefEntryId, pairSource, isLeftPairPick, isRightPairPick, captionPickBundle, setCaptionPick, startCaptionPick, selectToc, selectRow, openNewCtxMenu, openSolo, goToUnit, moveRow, hasUnitDraft,
+    pairFrom, setPairFrom, mergeArm, keyRange, setRefEntryId, pairSource, isLeftPairPick, isRightPairPick, captionPickBundle, setCaptionPick, startCaptionPick, selectToc, selectRow, openNewCtxMenu, openSolo, goToUnit, moveRow, hasUnitDraft,
     isFixedCaption, ctxSections, ctxSide, readCtxReach, rowViewUnits, rowSplitUnit, rowSplit, splitBlocked, rowRefUnit, refBlocked, isCaptionGateOn,
     confirmBlockKey, rowCaptionRefs, refCandidates, shapeLines, shapeFirstId, slotPlaces, slotCellTables, shapeMode, headingBack, rewrap, bandBack,
     stepBase, refPendingIds, bundleRefPending, isLinkedToWritten, captionPendingKeys, docDashboard, refDetail, refInfo, openCtxMenu, runUnitEdit,

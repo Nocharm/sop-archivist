@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ASSIGN_KEYS, findAssignKey, formatAssignKey, resolveAssignKey, routeKey, type AssignKeyContext, type AssignKeyId } from "./assign-keymap";
+import { ASSIGN_KEYS, findAssignKey, formatAssignKey, formatMainKey, resolveAssignKey, routeKey, type AssignKeyContext, type AssignKeyId } from "./assign-keymap";
 import { buildPickBar, resolveEnter, type PickBarState } from "./pick-bar-model";
 
 type Press = Parameters<typeof findAssignKey>[0];
@@ -36,6 +36,13 @@ describe("the Assign key table", () => {
     expect(findAssignKey(press("G", { shiftKey: true }))).toMatchObject({ kind: "run", entry: { id: "multi_pick", when: "box" } });
     expect(readId("g")).toBe("run go_pair");
     expect(formatAssignKey("multi_pick")).toBe("⇧G");
+  });
+  it("Shift+G turns the range pick on and off while J/K stay moves, and Shift+J/K still merge (F3-R10)", () => {
+    expect(findAssignKey(press("G", { shiftKey: true }))).toMatchObject({ kind: "run", entry: { id: "multi_pick" } });
+    expect([readId("j"), readId("k")]).toEqual(["run move_next", "run move_prev"]);
+    expect([readId("J", { shiftKey: true }), readId("K", { shiftKey: true })]).toEqual(["run merge_next", "run merge_prev"]);
+    // 범위 띠는 글쇠마다 첫 글쇠 하나만 적는다 - "J/K로 늘리기 · ⇧G로 끝"
+    expect([formatMainKey("move_next"), formatMainKey("move_prev"), formatMainKey("multi_pick")]).toEqual(["J", "K", "⇧G"]);
   });
   it("has no duplicate key and shift", () => {
     const presses = ASSIGN_KEYS.map((entry) => `${entry.key}${entry.shift ? "+shift" : ""}`);

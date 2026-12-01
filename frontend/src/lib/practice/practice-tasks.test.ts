@@ -250,8 +250,8 @@ describe("the keys a task lets through", () => {
   });
 
   it("lets the keys on the way to the task through though the card does not draw them", () => {
-    // 잇기는 양쪽을 고른 Enter, 나누기는 선 옮기기 ← →, 합치기는 뒤 조각에서 ⇧K
-    expect(allowed("link", "two")).toEqual(["confirm", "escape", "move_next", "move_prev"]);
+    // 잇기는 양쪽을 고른 Enter와 여러 줄을 고르는 ⇧G 범위(F3-R10), 나누기는 선 옮기기 ← →, 합치기는 뒤 조각에서 ⇧K
+    expect(allowed("link", "two")).toEqual(["confirm", "escape", "move_next", "move_prev", "multi_pick"]);
     expect(allowed("split", "one")).toEqual(["cut_left", "cut_right", "escape", "move_next", "move_prev", "split"]);
     expect(allowed("merge", "one")).toEqual(["escape", "merge_next", "merge_prev", "move_next", "move_prev"]);
   });

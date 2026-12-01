@@ -5,7 +5,7 @@
 // 상태 · 데이터 · 동작은 use-assign-page.tsx의 useAssignPage()에 있고, 이 파일은 그리기만 한다(쪼개기 1단계).
 "use client";
 
-import { FileCheck2, FileUp, FolderOutput, Inbox, Link2, MousePointerClick, Sparkles, SquarePlus, Trash2, TriangleAlert, X } from "lucide-react";
+import { FileCheck2, FileUp, FolderOutput, Inbox, Link2, ListChecks, MousePointerClick, Sparkles, SquarePlus, Trash2, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { AssignContextMenu } from "@/components/assign/assign-context-menu";
@@ -45,7 +45,7 @@ import { flashElement, Truncate } from "@/components/ui/motion";
 import { formatGapLabel, PLACE_REFUSAL_KEYS, readGapKey, type Placement, type PlaceSpot } from "@/lib/place-spot-model";
 import { listAckWarnings } from "@/lib/missing-warnings-model";
 import { type ChangeType, type DocumentView, type EditOp } from "@/lib/api-sop";
-import { formatAssignKey } from "@/lib/assign-keymap";
+import { formatAssignKey, formatMainKey } from "@/lib/assign-keymap";
 import { isBundleCaptionNeeded } from "@/lib/caption-model";
 import { countJoinedLines } from "@/lib/join-sentence-model";
 import type { CEdit } from "@/lib/c-edit-model";
@@ -93,7 +93,7 @@ export default function AssignPage() {
     templateTitles, linkPairs, view, changeView, zoomPane, setPanes, remarkEdit, setRemarkEdit, focusAfterRef, busy, isAnyPending, isGlobalPending, paperPending, pendingDeletes, expectedNumbers, editConfirm,
     oldPaneRef, bulk, setBulk, confirmingIdentical,
     setConfirmingIdentical, resetScope, setResetScope, slots, newDraft, draftSlotKey, placeResolved, canPlaceClick, pickedSpotKey,
-    setCarvePick, carve, carveText, clearCarve, togglePairViewByButton, pairFrom, setPairFrom, mergeArm, pairSource, isLeftPairPick, isRightPairPick, captionPickBundle, setCaptionPick, selectToc, openNewCtxMenu,
+    setCarvePick, carve, carveText, clearCarve, togglePairViewByButton, pairFrom, setPairFrom, mergeArm, keyRange, pairSource, isLeftPairPick, isRightPairPick, captionPickBundle, setCaptionPick, selectToc, openNewCtxMenu,
     openSolo, goToUnit, ctxSections, ctxSide, readCtxReach, bundleRefPending, isLinkedToWritten, captionPendingKeys, docDashboard, openCtxMenu, runUnitEdit,
     rewrapTable, unwrapTable, unwrapAi, newUnwrapAi, tableFollow, leftTools, rightTools, rightShape, describeEditConfirm, pairGrip, clearNoise, openNoiseReason, splitAtCut, handleOldDoubleClick, handleNewDoubleClick, carveShape,
     runCtx, revertHeadings, planJoinIn, joinIn, renderOldActions, confirmIdenticalAll, acceptAll,
@@ -419,6 +419,14 @@ export default function AssignPage() {
       <span className="min-w-0 flex-1 text-ink">{t(mergeArm.kind === "merge" ? "assign.key.mergeArmedMerge" : "assign.key.mergeArmedPair", { key: formatAssignKey(mergeArm.dir === 1 ? "merge_next" : "merge_prev") })}</span>
     </div>
   ) : null;
+  // ⇧G 범위 고르기의 안내 한 줄(F3-R10) - 켠 쪽 칸 머리 아래. 켜진 동안은 여러 줄 잇기 띠보다 앞이다(끝나면 그 띠가 보인다)
+  const keyRangeBanner = (side: "old" | "new") =>
+    keyRange?.side === side ? (
+      <div className="flex items-center gap-2 border-b border-line bg-accent-tint px-3 py-1.5 text-xs" role="status" data-testid="assign-key-range">
+        <ListChecks size={14} strokeWidth={1.5} className="flex-none text-ink-2" aria-hidden />
+        <span className="min-w-0 flex-1 text-ink">{t("assign.key.rangeOn", { move: `${formatMainKey("move_next")}/${formatMainKey("move_prev")}`, key: formatMainKey("multi_pick") })}</span>
+      </div>
+    ) : null;
   // 여러 줄 잇기의 미리보기 띠(F3-R4) - Old 줄을 여럿 고른 채 New를 골랐을 때 Old 칸 머리 아래. 어디로 이어질지(또는 막는 까닭)와 건너뛴 줄 수, Enter와 같은 잇기 단추
   const many = pickBar.many;
   const multiLinkBanner = many ? (
@@ -434,7 +442,7 @@ export default function AssignPage() {
       </button>
     </div>
   ) : null;
-  const oldBanner = linkWaitBanner("old") ?? (isRightPairPick ? null : (pairBanner ?? captionBanner ?? (isNewEdit ? null : mergeBanner) ?? multiLinkBanner));
+  const oldBanner = linkWaitBanner("old") ?? (isRightPairPick ? null : (pairBanner ?? captionBanner ?? (isNewEdit ? null : mergeBanner) ?? keyRangeBanner("old") ?? multiLinkBanner));
   /** 번호 칸 - 원문 글자는 그대로 두고 번호 범위만 바꾸는 쪼개기 편집이라 줄의 배정은 그대로다. 고치는 문서는 그 용지의 문서(Old · New) */
   function buildNumberCell(paperShape: DocShape | null): PaperNumberCell {
     return {
@@ -881,7 +889,7 @@ export default function AssignPage() {
                           {newAiChip}
                         </>
                       }
-                      banner={linkWaitBanner("new") ?? (isRightPairPick ? pairBanner : ((isNewEdit ? mergeBanner : null) ?? (carveShape !== null && carveShape === rightShape ? carveBanner : null) ?? newAiBanner))}
+                      banner={linkWaitBanner("new") ?? (isRightPairPick ? pairBanner : ((isNewEdit ? mergeBanner : null) ?? keyRangeBanner("new") ?? (carveShape !== null && carveShape === rightShape ? carveBanner : null) ?? newAiBanner))}
                       linesOn={view.lines}
                       onToggleLines={() => changeView({ lines: !view.lines })}
                       onWide={newFileId !== null ? () => openSolo(newFileId) : undefined}

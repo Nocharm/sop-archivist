@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { UnitRow, ViewTable, ViewUnit } from "@/lib/api-sop";
 
-import { type MultiRow, type OldPicks, type RangeRow, NO_OLD_PICKS, listBulkActions, listLinkKeys, listNewRows, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, pressOldRow, readOldPress, toggleChecked } from "./multi-pick-model";
+import { type MultiRow, type OldPicks, type RangeRow, NO_OLD_PICKS, isKeyRangeLive, listBulkActions, listLinkKeys, listNewRows, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, pressOldRow, readOldPress, startNewKeyRange, startOldKeyRange, stepNewKeyRange, stepOldKeyRange, toggleChecked } from "./multi-pick-model";
 
 function u(id: number, over: Partial<ViewUnit> = {}): ViewUnit {
   return {
@@ -241,4 +241,89 @@ describe("readOldPress (F3-R1)", () => {
     expect(readOldPress({ shiftKey: true }, { canEdit: false, isPairView: false })).toBe("one");
     expect(readOldPress({ shiftKey: false, additive: true }, { canEdit: false, isPairView: false })).toBe("one");
   });
+});
+
+// ⇧G 범위 고르기(F3-R10) - 문서 1의 줄 a~e(c는 확정), 문서 2의 줄 x · y. 켜진 동안 J/K로 간 박스까지 기준점부터 고른다(Excel Shift+화살표)
+describe("the key range - Shift+G then J/K (F3-R10)", () => {
+  const step = (picks: OldPicks, key: string) => stepOldKeyRange(picks, key, null, { order: ORDER, isSettled: (item) => SETTLED.has(item) });
+  const start = (picks: OldPicks, key: string) => startOldKeyRange(picks, key, null, (item) => SETTLED.has(item));
+
+  it("Shift+G picks the box it starts on, J J reach three rows and K takes one back", () => {
+    const on = start(NO_OLD_PICKS, "a");
+    const two = step(on, "b");
+    const three = step(two, "c");
+    const back = step(three, "b");
+    expect([keys(on), on.anchor, keys(two), keys(three), keys(back), back.anchor]).toEqual(["a", "a", "ab", "abc", "ab", "a"]);
+  });
+
+  it("going back past the start runs the range the other way from the same start", () => {
+    const up = step(step(start(NO_OLD_PICKS, "c"), "b"), "a");
+    expect([keys(up), up.anchor]).toEqual(["abc", "c"]);
+  });
+
+  it("confirmed and deleted rows the range runs over are picked but skipped for linking, as with a Shift+click range", () => {
+    const picks = step(start(NO_OLD_PICKS, "b"), "d");
+    expect([keys(picks), skipped(picks), listLinkKeys(picks).join("")]).toEqual(["bcd", "c", "bd"]);
+    // 확정한 줄에서 켜도 같다 - 그 줄은 사람이 Ctrl로 콕 집은 줄이 아니다
+    expect(skipped(start(NO_OLD_PICKS, "c"))).toBe("c");
+  });
+
+  it("a second Shift+G elsewhere adds a new range to what the first one left", () => {
+    const first = step(start(NO_OLD_PICKS, "a"), "b");
+    const again = step(start(first, "d"), "e");
+    const shrink = step(again, "d");
+    expect([keys(again), keys(shrink), shrink.anchor]).toEqual(["abde", "abd", "d"]);
+  });
+
+  it("does not use a stale anchor once the picks were cleared elsewhere", () => {
+    const stale: OldPicks = { checked: new Set(), anchor: "e", anchorBox: null, base: new Set(["e"]), skipped: new Set(["c"]) };
+    const on = start(stale, "b");
+    expect([keys(on), skipped(on), keys(step(on, "d"))]).toEqual(["b", "", "bcd"]);
+  });
+
+  it("does not reach into another document - J onto another document's row adds that row alone and starts there", () => {
+    const crossed = step(step(start(NO_OLD_PICKS, "d"), "e"), "x");
+    expect([keys(crossed), crossed.anchor, keys(step(crossed, "y"))]).toEqual(["dex", "x", "dexy"]);
+  });
+
+  it("keeps the box it started on, so a pair row's start does not jump to its other box", () => {
+    expect(startOldKeyRange(NO_OLD_PICKS, "P1", 11, () => false).anchorBox).toBe(11);
+  });
+});
+
+describe("the key range on New boxes (F3-R10)", () => {
+  const order = [1, 2, 3, 4, 5, 6];
+  const ids = (checked: ReadonlySet<number>) => [...checked].sort((a, b) => a - b).join(",");
+
+  it("Shift+G picks the box, J J reach three boxes and K takes one back", () => {
+    const on = startNewKeyRange(new Set(), 2);
+    expect([ids(on.checked), ids(stepNewKeyRange(on.range, order, 4)), ids(stepNewKeyRange(on.range, order, 3)), ids(stepNewKeyRange(on.range, order, 1))]).toEqual(["2", "2,3,4", "2,3", "1,2"]);
+  });
+
+  it("adds a new range to the boxes picked before it", () => {
+    const on = startNewKeyRange(new Set([6]), 2);
+    expect([ids(on.checked), ids(stepNewKeyRange(on.range, order, 3))]).toEqual(["2,6", "2,3,6"]);
+  });
+
+  it("a box the walk does not know is added alone", () => {
+    expect(ids(stepNewKeyRange(startNewKeyRange(new Set(), 2).range, order, 9))).toBe("2,9");
+  });
+});
+
+describe("when the key range is over (F3-R10)", () => {
+  const now = (side: "old" | "new" | null, oldCount: number, newCount = 0) => ({ side, oldCount, newCount });
+
+  it("stays on while its side is the one being worked on and something is picked there", () => {
+    expect(isKeyRangeLive({ side: "old" }, now("old", 2))).toBe(true);
+    expect(isKeyRangeLive(startNewKeyRange(new Set(), 1).range, now("new", 0, 1))).toBe(true);
+  });
+
+  it("ends when a New is picked - the picks stay for the link", () => expect(isKeyRangeLive({ side: "old" }, now("new", 3))).toBe(false));
+
+  it("ends when the picks were cleared - Esc, a link, a plain click", () => {
+    expect(isKeyRangeLive({ side: "old" }, now("old", 0))).toBe(false);
+    expect(isKeyRangeLive(startNewKeyRange(new Set(), 1).range, now("new", 0, 0))).toBe(false);
+  });
+
+  it("is off when it was never started", () => expect(isKeyRangeLive(null, now("old", 2))).toBe(false));
 });
