@@ -10,7 +10,7 @@
 | 1-B | `fix/unpair-tone` | 합침 | v1.7.1 · `d7321dc4` | vitest 2935 · lint · tsc · build OK · 짝 스모크 282 · 괄호선 단계 14×2 | 검토 막음 1(꺼진 메뉴 항목 주황) 고침 · 대비 감사는 G1 |
 | 1-C | `fix/assign-tool-labels` | 합침 | v1.7.0 · `20ff15cb` | vitest 2940 · lint · tsc · build OK · 스모크 37 | 검토 막음 0 |
 | 1-D | `feat/upload-type-guess` | 합침 | v1.7.3 · `4b8da26a` | vitest 2947 · lint · tsc · build OK · documents: 365 | 검토 막음 0 · SOP 이름 속 WI 오탐(명세대로) |
-| 1-E | `fix/original-list-numbering` | 대기 |  |  | 회사 PC 실사례 확인(F19-AC3) |
+| 1-E | `fix/original-list-numbering` | 합침 | v1.7.4 · `649ca3e1` | vitest 2949 · lint · tsc · build OK · Space preview · Original 88 | 회사 PC 실사례 확인(F19-AC3) — lvlOverride가 있으면 처방이 안 걸림 |
 | G1 | 1단계 큰 게이트 | 대기 |  |  | 대비 감사(F14) |
 | 2-A | `fix/link-pair-together` | 대기 |  |  |  |
 | 2-B | `feat/multi-link-1-save` | 대기 |  |  | 모음 `feat/multi-link` |

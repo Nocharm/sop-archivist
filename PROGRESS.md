@@ -33,3 +33,7 @@
 ## 2026-12-01 — F15 업로드 종류 추측 (v1.6.50 피드백 1-D)
 
 - `guessDocType`은 화면 순수 함수, 경계는 `\b` 대신 영숫자가 아닌 것(밑줄 포함)이라 `SYNTHETIC_WI-…`는 WI, `Wiring`은 SOP. 이미 고른 줄은 덮지 않는다. 'SOP-WI-연계'처럼 SOP 이름 속 WI도 WI로 잡히는 것은 명세 문자 그대로라 두었다.
+
+## 2026-12-01 — F19 원본 보기 문단 번호 (v1.6.50 피드백 1-E)
+
+- docx-preview는 numId마다 카운터를 따로 세서 같은 abstractNum의 num이 갈리면 번호가 어긋났다. 그리기 전에 zip의 document · styles · 머리말 · 꼬리말 · 각주 · 미주의 numId를 대표 하나로 바꿔 쓴다(`original-numbering-model.ts`). lvlOverride가 있는 num · numStyleLink로 이어진 abstractNum은 묶지 않는다. 실사례(회사 PC) 확인이 남음.
