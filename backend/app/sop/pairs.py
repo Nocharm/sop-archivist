@@ -2,8 +2,9 @@
 
 from collections import Counter, defaultdict
 from collections.abc import Collection, Mapping, Sequence
+from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,10 +18,13 @@ from app.sop.editing import PAIR_LANGS, TEXT_KINDS, ensure_not_noise, ensure_uni
 from app.sop.errors import raise_rule
 from app.sop.events import record_event
 from app.sop.models import Document, TargetSource, Unit, UnitPair, UnitPairMember
+from app.sop.pair_follow import PairFollow, find_translation_riders, follow_links, list_follow_options, release_riders
+from app.sop.schemas import NO_NUL
 from app.sop.pair_settle import has_diverging_fates, load_decided_fates, settle_pairs
 from app.sop.units import PAIR_SUGGESTED, get_latest_extraction_id
 
 PAIR_SOURCE_AI = "ai"
+MAX_PAIRS_AT_ONCE = 500  # 한 번에 맺기 요청 하나의 짝 수 상한 — 짝마다 검사 · 기록이라 요청 한 번의 시간을 막는다
 
 
 class PairUndoIn(BaseModel):
@@ -32,6 +36,19 @@ class PairIn(PairUndoIn):
     revision: int = Field(ge=1)
     # 한쪽 MAX_PAIR_SIDE 이하는 업무 규칙(422 pair_side_too_large)이 본다 — 여기는 입력 크기 상한
     unit_ids: list[DbId] = Field(min_length=2, max_length=2 * MAX_PAIR_SIDE)
+    # 이음이 다른 두 문장을 맺을 때 어느 쪽 이음을 따를지(F2-R2) — 없으면 갈린 운명은 409 pair_fates_differ{follow_options}
+    follow: PairFollow | None = None
+    # follow "both"의 중복 배정 사유 — 짝이 새 문서 둘 이상에 가므로 있어야 한다(없으면 422 invalid_group duplicate_without_reason)
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000), NO_NUL] = ""
+
+
+class PairsIn(PairUndoIn):
+    """여러 짝을 한 요청으로(F2-R5 '한 번에 맺기') — 따르기 없이 맺을 수 있는 짝만, 하나라도 거절되면 아무것도 맺지 않는다."""
+
+    revision: int = Field(ge=1)
+    groups: list[Annotated[list[DbId], Field(min_length=2, max_length=2 * MAX_PAIR_SIDE)]] = Field(
+        min_length=1, max_length=MAX_PAIRS_AT_ONCE
+    )
 
 
 class PairRevisionIn(PairUndoIn):
@@ -50,12 +67,30 @@ class PairResult(BaseModel):
     pair: PairOut | None  # 푼 짝은 None
 
 
-async def create_pair(session: AsyncSession, document: Document, unit_ids: Sequence[int], actor: str) -> UnitPair:
+class UnpairResult(PairResult):
+    # 짝을 풀며 번역 이음에서 뺀 단위(F2-R3) — 미배정으로 돌아갔다. 화면이 "EN은 이음에서 빠졌습니다"를 알린다
+    released_unit_ids: list[int]
+
+
+class PairsResult(BaseModel):
+    document_revision: int
+    pairs: list[PairOut]
+
+
+async def create_pair(
+    session: AsyncSession,
+    document: Document,
+    unit_ids: Sequence[int],
+    actor: str,
+    follow: PairFollow | None = None,
+    reason: str = "",
+) -> UnitPair:
     """같은 문서의 활성 글자 단위로 사람이 짝을 만든다 — 확정·출처 human. 제안 짝에 든 단위면 그 제안 짝을 먼저 지운다.
 
     한글·영어가 모두 있고 한쪽 MAX_PAIR_SIDE 이하여야 한다. 다른 확정 짝에 든 단위가 있으면 409 unit_already_paired,
-    이미 서로 다른 곳으로 보낸 단위들이면(운명이 갈림, pair_settle) 409 pair_fates_differ — 한 줄의 처분은 늘 하나다(제품 명세 §6.5).
-    저절로 삭제된 줄은 짝을 맺지 않는다(422 toc_line_locked).
+    이미 서로 다른 곳으로 보낸 단위들이면(운명이 갈림, pair_settle) 409 pair_fates_differ{follow_options} — 한 줄의 처분은 늘 하나다(제품 명세 §6.5).
+    follow를 주면 그 쪽 이음에 맞추고 맺는다(F2-R2, pair_follow.follow_links — 같은 요청 · 되돌리기 한 단계). 고를 수 없는 follow는
+    409 pair_follow_unavailable. 운명이 갈리지 않았으면 follow는 보지 않는다(이은 것은 이은 대로, R1). 저절로 삭제된 줄은 짝을 맺지 않는다(422 toc_line_locked).
     지우는 AI 제안 짝은 채택을 남긴다 — 사람이 같은 단위 집합으로 다시 만들면 그대로, 아니면 버림이다.
     """
     ensure_unique_units(unit_ids)
@@ -81,8 +116,13 @@ async def create_pair(session: AsyncSession, document: Document, unit_ids: Seque
     if taken:
         raise_rule(409, "unit_already_paired", unit_ids=taken)
     fates = await load_decided_fates(session, unit_ids)
-    if has_diverging_fates(fates, unit_ids):
-        raise_rule(409, "pair_fates_differ", unit_ids=sorted(fates))
+    is_diverging = has_diverging_fates(fates, unit_ids)
+    if is_diverging:
+        options = list_follow_options(units, fates)
+        if follow is None:
+            raise_rule(409, "pair_fates_differ", unit_ids=sorted(fates), follow_options=options)
+        if follow not in options:
+            raise_rule(409, "pair_follow_unavailable", follow=follow, follow_options=options)
     suggested = sorted({pair_id for _, pair_id, _, _ in current})
     if suggested:
         await _record_replaced_adoption(
@@ -97,10 +137,21 @@ async def create_pair(session: AsyncSession, document: Document, unit_ids: Seque
     session.add_all(UnitPairMember(pair_id=pair.id, unit_id=unit_id) for unit_id in sorted(unit_ids))
     _record(session, document, "pair.create", pair.id, actor)
     await session.flush()
+    if is_diverging and follow is not None:
+        # 짝 행이 먼저 있어야 따르는 쪽을 같은 New에 실은 저장이 짝을 하나로 세어 번역 이음이 된다(count_change_sources)
+        await follow_links(session, document.bundle_id, units, fates, follow, actor, reason)
     await sweep_paired_translations(session, document.bundle_id, unit_ids)
-    # 확정 짝이라 settle_pairs가 다시 확정하거나 쓸지 않는다 — 운명은 위에서 막았다. 짝을 맺는 모든 길이 같은 끝을 지나게 부른다
+    # 확정 짝이라 settle_pairs가 다시 확정하거나 쓸지 않는다 — 운명은 위에서 막거나 맞췄다. 짝을 맺는 모든 길이 같은 끝을 지나게 부른다
     await settle_pairs(session, document.bundle_id, unit_ids, actor)
     return pair
+
+
+async def create_pairs(
+    session: AsyncSession, document: Document, groups: Sequence[Sequence[int]], actor: str
+) -> list[UnitPair]:
+    """여러 짝을 차례로 맺는다(따르기 없이, F2-R5) — 하나라도 거절되면 예외가 요청 전체를 물린다. 같은 단위가 두 짝에 들면 422 duplicate_units."""
+    ensure_unique_units([unit_id for group in groups for unit_id in group])
+    return [await create_pair(session, document, group, actor) for group in groups]
 
 
 async def sweep_paired_translations(session: AsyncSession, bundle_id: int, unit_ids: Collection[int]) -> None:
@@ -144,9 +195,21 @@ async def confirm_pair(session: AsyncSession, document: Document, pair_id: int, 
     return pair
 
 
-async def delete_pair(session: AsyncSession, document: Document, pair_id: int, actor: str) -> None:
-    """짝을 푼다(제안·확정 모두) — 단위는 짝 없이 남는다."""
-    await dissolve_pair(session, document, await _get_pair(session, document, pair_id), actor)
+async def delete_pair(session: AsyncSession, document: Document, pair_id: int, actor: str) -> list[int]:
+    """사람이 짝을 푼다(제안·확정 모두) — 단위는 짝 없이 남는다. 뺀 단위 id를 돌려준다.
+
+    짝 전체가 한 New에 붙어 있었으면(번역 이음) 그 New와 언어가 다른 단위를 이음에서 빼 미배정으로 돌린다(F2-R3,
+    pair_follow.find_translation_riders). 서버가 푸는 길(pair_settle → dissolve_pair)은 이음을 건드리지 않는다.
+    """
+    pair = await _get_pair(session, document, pair_id)
+    unit_ids = list(await session.scalars(select(UnitPairMember.unit_id).where(UnitPairMember.pair_id == pair.id)))
+    riders = await find_translation_riders(session, unit_ids)
+    await dissolve_pair(session, document, pair, actor)
+    if riders:
+        await release_riders(session, document.bundle_id, riders, actor)
+    # 이음을 바꾼 길의 끝 — 짝이 없어 지금은 할 일이 없지만 판단을 쓰는 길은 같은 끝을 지난다(불변식 12.7)
+    await settle_pairs(session, document.bundle_id, unit_ids, actor)
+    return riders
 
 
 async def mark_pair_confirmed(session: AsyncSession, document: Document, pair: UnitPair, actor: str) -> None:

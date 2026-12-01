@@ -8,10 +8,14 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop.models import Bundle, BundleEvent
+from app.sop.models import Bundle, BundleEvent, Document, UnitPair
+from app.sop.pairs import dissolve_pair
 from tests.access_helpers import run_in_session, update_row
 from tests.docx_factory import build_docx, p, tbl
-from tests.sop_helpers import AUTHOR, REVIEWER, create_bundle, find_unit, get_view, set_members, upload
+from tests.sop_helpers import AUTHOR, REVIEWER, create_bundle, find_unit, get_group_by_unit, get_view, save_group, set_members, upload
+from tests.test_sop_decisions import Fixture as DecisionFixture
+from tests.test_sop_decisions import _body, _reason, _target, _unit_in, _upload_match_doc
+from tests.test_sop_decisions import _setup as _setup_decisions
 
 pytestmark = pytest.mark.usefixtures("clean_sop", "legacy_split_rule")
 
@@ -111,7 +115,7 @@ def test_create_confirm_delete_pair(client: TestClient) -> None:
     deleted = _delete(client, fx, pair["id"])
 
     assert deleted.status_code == 200, deleted.text
-    assert deleted.json() == {"document_revision": 4, "pair": None}
+    assert deleted.json() == {"document_revision": 4, "pair": None, "released_unit_ids": []}
     assert [item["id"] for item in get_view(client, fx.bundle_id, fx.doc["id"])["pairs"]] == [first["id"]]
     assert _load_pair_events(fx.bundle_id) == [
         ("pair.confirm", "pair", [first["id"]]), ("pair.create", "pair", [pair["id"]]),
@@ -183,3 +187,210 @@ def test_retired_unit_leaves_pair(client: TestClient) -> None:
     _split(en_both, len("Load the sample "))
 
     assert get_view(client, fx.bundle_id, fx.doc["id"])["pairs"] == []
+
+
+# ── 짝 맺기 · 풀기의 이음 맞추기(F2) ─────────────────────────────────────────
+
+KO_HEAD, EN_HEAD = "1. 목적", "1. Purpose"
+FOLLOW_REASON = "Synthetic: not needed"
+
+
+def _setup_unpaired(client: TestClient) -> tuple[DecisionFixture, dict, dict]:
+    """To-Be(SOP · WI)가 있는 묶음에서 한/영 제목의 제안 짝을 풀어 둔다 — 두 제목은 짝 없이 따로 줄이다."""
+    fx = _setup_decisions(client)
+    ko, en = find_unit(fx.view, KO_HEAD), find_unit(fx.view, EN_HEAD)
+    (pair,) = [pair for pair in fx.view["pairs"] if ko["id"] in pair["unit_ids"]]
+    assert _delete(client, _as_pair_fixture(fx), pair["id"]).status_code == 200
+    return fx, ko, en
+
+
+def _as_pair_fixture(fx: DecisionFixture) -> Fixture:
+    return Fixture(fx.bundle_id, fx.doc, fx.view)
+
+
+def _link(client: TestClient, fx: DecisionFixture, unit: dict, target: dict) -> None:
+    response = save_group(client, fx.bundle_id, _body([_unit_in(unit, revision=_decision(client, fx, unit)["revision"])], [target]))
+    assert response.status_code == 200, response.text
+
+
+def _decision(client: TestClient, fx: DecisionFixture, unit: dict) -> dict:
+    group = get_group_by_unit(client, fx.bundle_id, unit["id"])
+    return next(item["decision"] for item in group["units"] if item["unit_id"] == unit["id"])
+
+
+def _linked(client: TestClient, fx: DecisionFixture, unit: dict) -> list[tuple[int, list[int]]]:
+    """단위를 출처로 둔 새 문장 — (새 문서, 출처 단위들)."""
+    group = get_group_by_unit(client, fx.bundle_id, unit["id"])
+    return sorted(
+        (target["target_doc_id"], sorted(target["source_unit_ids"]))
+        for target in group["targets"] if unit["id"] in target["source_unit_ids"]
+    )
+
+
+def _create_with(client: TestClient, fx: DecisionFixture, units: list[dict], **fields: object) -> httpx2.Response:
+    pair_fx = _as_pair_fixture(fx)
+    body = {"revision": _revision(client, pair_fx), "unit_ids": _ids(*units), **fields}
+    return client.post(_base(pair_fx), json=body, headers=AUTHOR)
+
+
+def _link_apart(client: TestClient, fx: DecisionFixture, ko: dict, en: dict) -> None:
+    """한글은 SOP, 영어는 WI로 — 새 문서가 달라 운명이 갈린다."""
+    _link(client, fx, ko, _target("ko", fx.sop_id, [ko], slot_key="purpose"))
+    _link(client, fx, en, _target("en", fx.wi_id, [en], wi_step=1, wi_part="instruction"))
+
+
+def test_pairing_apart_lines_asks_which_side_to_follow(client: TestClient) -> None:
+    """F2-R2 — 이음이 다른 두 문장은 follow 없이 409 pair_fates_differ와 고를 수 있는 따르기 셋을 알린다."""
+    fx, ko, en = _setup_unpaired(client)
+    _link_apart(client, fx, ko, en)
+
+    response = _create_with(client, fx, [ko, en])
+
+    assert _code(response) == (409, "pair_fates_differ")
+    assert response.json()["detail"]["follow_options"] == ["ko", "en", "both"]
+
+
+def test_follow_ko_moves_the_english_link_onto_the_korean_new_in_one_undo_step(client: TestClient) -> None:
+    """KO 따르기 — 영어의 WI 이음을 떼고 한글의 SOP 새 문장에 번역 이음으로 싣고 짝을 맺는다. 되돌리기 한 번에 모두 돌아간다."""
+    fx, ko, en = _setup_unpaired(client)
+    _link_apart(client, fx, ko, en)
+
+    response = _create_with(client, fx, [ko, en], follow="ko", undo={"session": "follow"})
+
+    assert response.status_code == 201, response.text
+    assert response.json()["pair"]["status"] == "confirmed"
+    assert _linked(client, fx, ko) == _linked(client, fx, en) == [(fx.sop_id, sorted(_ids(ko, en)))]
+    (target,) = [item for item in get_group_by_unit(client, fx.bundle_id, ko["id"])["targets"] if item["kind"] == "sentence"]
+    assert target["change_type"] != "merged"
+    assert (_decision(client, fx, en)["status"], _decision(client, fx, en)["disposition"]) == ("confirmed", "assigned")
+    undone = client.post(f"/api/bundles/{fx.bundle_id}/decisions/undo", json={"session": "follow"}, headers=AUTHOR)
+    assert undone.status_code == 200, undone.text
+    assert _linked(client, fx, ko) == [(fx.sop_id, [ko["id"]])]
+    assert _linked(client, fx, en) == [(fx.wi_id, [en["id"]])]
+    assert [pair for pair in get_view(client, fx.bundle_id, fx.doc["id"])["pairs"] if ko["id"] in pair["unit_ids"]] == []
+
+
+def test_follow_en_moves_the_korean_link_onto_the_english_new(client: TestClient) -> None:
+    fx, ko, en = _setup_unpaired(client)
+    _link_apart(client, fx, ko, en)
+
+    response = _create_with(client, fx, [ko, en], follow="en")
+
+    assert response.status_code == 201, response.text
+    assert _linked(client, fx, ko) == _linked(client, fx, en) == [(fx.wi_id, sorted(_ids(ko, en)))]
+
+
+def test_follow_both_gives_both_links_to_both_lines(client: TestClient) -> None:
+    """둘 다 — 아무것도 떼지 않고 서로의 New에 더한다. 새 문서 둘에 가는 중복 배정이라 사유가 있어야 하고, 두 줄의 운명이 같아져 짝이 남는다."""
+    fx, ko, en = _setup_unpaired(client)
+    _link_apart(client, fx, ko, en)
+    assert _reason(_create_with(client, fx, [ko, en], follow="both")) == "duplicate_without_reason"
+
+    response = _create_with(client, fx, [ko, en], follow="both", reason=FOLLOW_REASON)
+
+    assert response.status_code == 201, response.text
+    both = [(fx.sop_id, sorted(_ids(ko, en))), (fx.wi_id, sorted(_ids(ko, en)))]
+    assert _linked(client, fx, ko) == _linked(client, fx, en) == sorted(both)
+    assert [set(pair["unit_ids"]) for pair in get_view(client, fx.bundle_id, fx.doc["id"])["pairs"] if ko["id"] in pair["unit_ids"]] == [
+        {ko["id"], en["id"]}
+    ]
+    assert (_decision(client, fx, ko)["reason"], _decision(client, fx, en)["reason"]) == (FOLLOW_REASON, FOLLOW_REASON)
+
+
+def test_follow_a_deleted_side_deletes_the_other_and_both_is_not_offered(client: TestClient) -> None:
+    """한쪽이 삭제면 '둘 다'는 고를 수 없다(409 pair_follow_unavailable). EN(삭제) 따르기는 한글도 같은 사유로 삭제한다."""
+    fx, ko, en = _setup_unpaired(client)
+    _link(client, fx, ko, _target("ko", fx.sop_id, [ko], slot_key="purpose"))
+    deleted = client.post(
+        f"/api/bundles/{fx.bundle_id}/decisions/bulk",
+        json={"action": "delete", "reason": FOLLOW_REASON, "units": [{"unit_id": en["id"], "revision": _decision(client, fx, en)["revision"]}]},
+        headers=AUTHOR,
+    )
+    assert deleted.status_code == 200, deleted.text
+    assert _create_with(client, fx, [ko, en]).json()["detail"]["follow_options"] == ["ko", "en"]
+    refused = _create_with(client, fx, [ko, en], follow="both")
+    assert _code(refused) == (409, "pair_follow_unavailable")
+
+    response = _create_with(client, fx, [ko, en], follow="en")
+
+    assert response.status_code == 201, response.text
+    decision = _decision(client, fx, ko)
+    assert (decision["disposition"], decision["reason"], decision["status"]) == ("delete", FOLLOW_REASON, "confirmed")
+    assert _linked(client, fx, ko) == []
+
+
+def test_unpairing_a_pair_on_one_new_sentence_leaves_only_that_language(client: TestClient) -> None:
+    """F2-R3 — 짝 전체가 한글 New 문장 하나에 붙어 있으면(번역 이음) 풀 때 영어는 미배정으로, 한글 이음은 그대로 확정으로 남는다."""
+    fx = _setup_decisions(client)
+    ko, en = find_unit(fx.view, KO_HEAD), find_unit(fx.view, EN_HEAD)
+    (pair,) = [pair for pair in fx.view["pairs"] if ko["id"] in pair["unit_ids"]]
+    written = _upload_match_doc(client, fx, "목적")
+    target = {"key": "t", "id": written["target_id"], "revision": written["revision"], "source_unit_ids": _ids(ko, en)}
+    assert save_group(client, fx.bundle_id, _body([_unit_in(ko), _unit_in(en)], [target])).status_code == 200
+
+    response = _delete(client, _as_pair_fixture(fx), pair["id"])
+
+    assert response.status_code == 200, response.text
+    assert response.json()["released_unit_ids"] == [en["id"]]
+    assert _decision(client, fx, en)["disposition"] == "unassigned"
+    assert (_decision(client, fx, ko)["status"], _decision(client, fx, ko)["disposition"]) == ("confirmed", "assigned")
+    (kept,) = [item for item in get_group_by_unit(client, fx.bundle_id, ko["id"])["targets"] if item["id"] == written["target_id"]]
+    assert (kept["source_unit_ids"], kept["status"]) == ([ko["id"]], "confirmed")
+
+
+def test_unpairing_keeps_links_when_each_language_has_its_own_new(client: TestClient) -> None:
+    """언어끼리 다른 New에 이어져 있으면 풀어도 이음은 그대로다."""
+    fx = _setup_decisions(client)
+    ko, en = find_unit(fx.view, KO_HEAD), find_unit(fx.view, EN_HEAD)
+    (pair,) = [pair for pair in fx.view["pairs"] if ko["id"] in pair["unit_ids"]]
+    targets = [_target("ko", fx.sop_id, [ko], slot_key="purpose"), _target("en", fx.sop_id, [en], slot_key="purpose")]
+    assert save_group(client, fx.bundle_id, _body([_unit_in(ko), _unit_in(en)], targets)).status_code == 200
+
+    response = _delete(client, _as_pair_fixture(fx), pair["id"])
+
+    assert response.json()["released_unit_ids"] == []
+    assert _linked(client, fx, ko) == [(fx.sop_id, [ko["id"]])]
+    assert _linked(client, fx, en) == [(fx.sop_id, [en["id"]])]
+
+
+def test_system_dissolve_does_not_release_a_translation_link(client: TestClient) -> None:
+    """서버가 푸는 길(dissolve_pair)은 R3를 타지 않는다 — 번역 이음은 그대로다."""
+    fx = _setup_decisions(client)
+    ko, en = find_unit(fx.view, KO_HEAD), find_unit(fx.view, EN_HEAD)
+    (pair,) = [pair for pair in fx.view["pairs"] if ko["id"] in pair["unit_ids"]]
+    written = _upload_match_doc(client, fx, "목적")
+    target = {"key": "t", "id": written["target_id"], "revision": written["revision"], "source_unit_ids": _ids(ko, en)}
+    assert save_group(client, fx.bundle_id, _body([_unit_in(ko), _unit_in(en)], [target])).status_code == 200
+
+    async def _dissolve(session: AsyncSession) -> None:
+        document = await session.get(Document, fx.doc["id"])
+        await dissolve_pair(session, document, await session.get(UnitPair, pair["id"]), "qa.system")
+        await session.commit()
+
+    run_in_session(_dissolve)
+
+    assert _linked(client, fx, en) == [(_linked(client, fx, ko)[0][0], sorted(_ids(ko, en)))]
+
+
+def test_create_pairs_in_one_request_and_one_undo_step(client: TestClient) -> None:
+    """F2-R5 — 여러 짝을 한 요청으로 맺고, 하나라도 거절되면 아무것도 맺지 않으며, 되돌리기 한 번에 모두 돌아간다."""
+    fx = _setup(client, p(KO_ON) + p(EN_ON) + p(f"{KO_LOAD} {KO_KEEP}") + p(EN_BOTH))
+    ko_on, en_on, ko_load, en_both = (find_unit(fx.view, text) for text in (KO_ON, EN_ON, KO_LOAD, EN_BOTH))
+    url = f"{_base(fx)}/batch"
+    groups = [_ids(ko_on, en_on), _ids(ko_load, en_both)]
+    overlap = client.post(url, json={"revision": _revision(client, fx), "groups": [*groups, _ids(ko_on, en_both)]}, headers=AUTHOR)
+    assert _code(overlap) == (422, "duplicate_units")
+    # 두 번째 짝이 한글뿐이라 거절 — 첫 짝도 맺지 않는다
+    one_bad = client.post(url, json={"revision": _revision(client, fx), "groups": [groups[0], _ids(ko_load, find_unit(fx.view, KO_KEEP))]}, headers=AUTHOR)
+    assert _code(one_bad) == (422, "missing_language")
+    assert all(pair["status"] == "suggested" for pair in get_view(client, fx.bundle_id, fx.doc["id"])["pairs"])
+
+    response = client.post(url, json={"revision": _revision(client, fx), "groups": groups, "undo": {"session": "batch"}}, headers=AUTHOR)
+
+    assert response.status_code == 201, response.text
+    assert [(pair["status"], pair["source"], pair["unit_ids"]) for pair in response.json()["pairs"]] == [
+        ("confirmed", "human", _ids(ko_on, en_on)), ("confirmed", "human", _ids(ko_load, en_both)),
+    ]
+    undone = client.post(f"/api/bundles/{fx.bundle_id}/decisions/undo", json={"session": "batch"}, headers=AUTHOR)
+    assert undone.status_code == 200, undone.text
+    assert all(pair["source"] == "code" for pair in get_view(client, fx.bundle_id, fx.doc["id"])["pairs"])
