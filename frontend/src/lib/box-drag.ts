@@ -18,6 +18,8 @@ const DRAG_BOX_SELECTOR = "[data-drag-box]";
 
 export interface DragPoint { x: number; y: number } // clientX·clientY
 export interface DragCard { id: string; text: string; count: string | null } // count는 이미 번역한 글("3 lines")
+/** 끄는 도중 누르고 있는 글쇠 - add는 Ctrl 또는 ⌘(맥에서 Ctrl+누름은 우클릭이라 끌기가 시작되지 않는다). 놓기의 뜻을 바꾸는 화면이 읽는다(Assign: 더해 잇기) */
+export interface DragKeys { add: boolean }
 /**
  * state "ok" = 놓을 수 있음, "refused" = 못 놓음(note가 이유), "none" = 놓을 자리 밖. note는 상태 글로만 간다.
  * dest는 표 끝에 짧게 보일 갈 곳("→ 5.2 · indent", "→ link") - ok일 때만 그린다. 거절 이유는 표에 적지 않는다(놓으면 알림).
@@ -31,15 +33,15 @@ export interface BoxDragConfig<S> {
   getCard: (source: S) => DragCard;
   getScrollers: () => readonly HTMLElement[]; // 출발 칸과 다른 스크롤 칸도 넣을 수 있다 - 포인터가 든 칸만 민다
   onStart?: (source: S, start: DragPoint) => void; // 문턱을 넘은 뒤 한 번
-  onMove: (source: S, point: DragPoint, start: DragPoint) => DragHover; // pointermove마다, 자동 스크롤로 밀린 뒤에도
-  onDrop: (source: S, point: DragPoint, start: DragPoint) => void; // 놓았을 때만(취소는 부르지 않는다)
+  onMove: (source: S, point: DragPoint, start: DragPoint, keys: DragKeys) => DragHover; // pointermove마다, 자동 스크롤로 밀린 뒤에도, 끄는 도중 Ctrl · ⌘를 누르고 뗄 때도
+  onDrop: (source: S, point: DragPoint, start: DragPoint, keys: DragKeys) => void; // 놓았을 때만(취소는 부르지 않는다)
   onEnd?: (source: S, cancelled: boolean) => void; // 놓기·취소 뒤 한 번 - 표시 치우기
   onRefusedDrop?: (note: string) => void; // 못 놓는 자리(이유가 있는 refused)에 놓았을 때 한 번 - useBoxDrag가 알림을 붙인다
 }
 
-export function canStartDrag(press: Pick<PointerEvent, "button" | "altKey" | "ctrlKey" | "pointerType">, isGuarded: boolean): boolean {
-  // Alt는 글자 긁기, Ctrl+클릭은 macOS 우클릭, 터치는 스크롤과 겹쳐 끌지 않는다
-  return press.button === 0 && !press.altKey && !press.ctrlKey && press.pointerType === "mouse" && !isGuarded;
+export function canStartDrag(press: Pick<PointerEvent, "button" | "altKey" | "ctrlKey" | "metaKey" | "pointerType">, isGuarded: boolean): boolean {
+  // Alt는 글자 긁기, Ctrl+클릭은 macOS 우클릭, 터치는 스크롤과 겹쳐 끌지 않는다. ⌘도 Ctrl과 같은 뜻이라(하나 더하기 · 빼기의 누름, 끄는 도중이면 더하기) 누른 채로는 시작하지 않는다
+  return press.button === 0 && !press.altKey && !press.ctrlKey && !press.metaKey && press.pointerType === "mouse" && !isGuarded;
 }
 
 /** 가로로 넘치는 상자(넓은 표 등)의 가로 스크롤 막대를 눌렀나 - 막대 누름은 그 상자가 target이고 자리는 글 상자(client) 아래다. 막대만 빼고 상자 안은 그대로 끈다 */
@@ -237,6 +239,8 @@ export function attachBoxDrag<S>(root: HTMLElement, config: BoxDragConfig<S>): (
   function startSession(source: S, start: DragPoint): Session {
     let last = start;
     let on = false;
+    // 끄는 도중의 Ctrl · ⌘ - 포인터 이벤트가 실어 온 값이 기준이고, 포인터를 멈춘 채 누르고 떼는 것은 글쇠 이벤트로 따라간다(시작 때의 Ctrl은 canStartDrag가 막는다)
+    let keys: DragKeys = { add: false };
     let view: CardView | null = null;
     let hoverTarget: HTMLElement | null = null;
     let lastHover: DragHover | null = null;
@@ -248,7 +252,7 @@ export function attachBoxDrag<S>(root: HTMLElement, config: BoxDragConfig<S>): (
 
     function render(): void {
       if (!view) return;
-      lastHover = config.onMove(source, last, start);
+      lastHover = config.onMove(source, last, start, keys);
       hoverTarget = applyHover(view, lastHover, hoverTarget);
       if (lastHover.line) (line ??= createDropLine(root)).show(lastHover.line);
       else line?.hide();
@@ -270,6 +274,7 @@ export function attachBoxDrag<S>(root: HTMLElement, config: BoxDragConfig<S>): (
 
     function handleMove(event: PointerEvent): void {
       last = { x: event.clientX, y: event.clientY };
+      keys = { add: event.ctrlKey || event.metaKey };
       if (!on) {
         if (!hasPassedThreshold(last.x - start.x, last.y - start.y)) return;
         on = true;
@@ -286,8 +291,17 @@ export function attachBoxDrag<S>(root: HTMLElement, config: BoxDragConfig<S>): (
     }
 
     function handleKey(event: KeyboardEvent): void {
+      // 끄는 도중 Ctrl · ⌘를 누르고 뗌 - 포인터가 멈춰 있어도 놓을 자리의 뜻(표 끝 글)을 바로 다시 읽는다. 글쇠는 삼키지 않는다
+      if (on && (event.key === "Control" || event.key === "Meta")) {
+        const add = event.type === "keydown";
+        if (keys.add !== add) {
+          keys = { add };
+          render();
+        }
+        return;
+      }
       // 아직 끌기가 아닌 누름에서는 Esc를 건드리지 않는다 - 줄의 Esc(고름 놓기)·메뉴 닫기가 그대로 받고, 누름은 끌기나 클릭이 될 수 있다
-      if (event.key !== "Escape" || !on) return;
+      if (event.type !== "keydown" || event.key !== "Escape" || !on) return;
       event.preventDefault();
       event.stopPropagation();
       stop(true);
@@ -295,6 +309,7 @@ export function attachBoxDrag<S>(root: HTMLElement, config: BoxDragConfig<S>): (
 
     const handleUp = (event: PointerEvent) => {
       last = { x: event.clientX, y: event.clientY }; // 놓은 자리가 마지막 move와 다를 수 있다
+      keys = { add: event.ctrlKey || event.metaKey };
       stop(false);
     };
     const handleCancel = () => stop(true);
@@ -310,6 +325,7 @@ export function attachBoxDrag<S>(root: HTMLElement, config: BoxDragConfig<S>): (
       window.removeEventListener("blur", handleCancel);
       document.removeEventListener("visibilitychange", handleHide);
       window.removeEventListener("keydown", handleKey, true);
+      window.removeEventListener("keyup", handleKey, true);
       window.removeEventListener("selectstart", block, true);
       window.removeEventListener("dragstart", block, true);
       window.cancelAnimationFrame(raf);
@@ -336,7 +352,7 @@ export function attachBoxDrag<S>(root: HTMLElement, config: BoxDragConfig<S>): (
       const refusal = !cancelled && lastHover?.state === "refused" ? lastHover.note : undefined;
       // onDrop이 던져도 표시는 치운다 - 오류는 그대로 올라간다
       try {
-        if (!cancelled) config.onDrop(source, last, start);
+        if (!cancelled) config.onDrop(source, last, start, keys);
         if (refusal) config.onRefusedDrop?.(refusal);
       } finally {
         config.onEnd?.(source, cancelled);
@@ -349,6 +365,7 @@ export function attachBoxDrag<S>(root: HTMLElement, config: BoxDragConfig<S>): (
     window.addEventListener("blur", handleCancel);
     document.addEventListener("visibilitychange", handleHide);
     window.addEventListener("keydown", handleKey, true);
+    window.addEventListener("keyup", handleKey, true);
     window.addEventListener("selectstart", block, true);
     window.addEventListener("dragstart", block, true);
     return { abort: () => stop(true) };

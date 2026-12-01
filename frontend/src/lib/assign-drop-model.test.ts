@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MESSAGES } from "./i18n-messages";
 import {
   buildDropSections,
   buildOldDragCard,
@@ -6,6 +7,11 @@ import {
   findAssignDrop,
   findDropBlock,
   getSectionKey,
+  isLinkOnlyDrag,
+  LINK_DROP_DEST_KEYS,
+  REFUSAL_KEYS,
+  pickDragRows,
+  readLinkDropMode,
   isPositionLive,
   listDraftLines,
   readSectionDestination,
@@ -40,6 +46,52 @@ describe("buildOldDragCard", () => {
   });
   it("returns an empty card for a row whose units are gone", () => {
     expect(buildOldDragCard([], label)).toEqual({ id: "", text: "", count: null });
+  });
+  it("says how many rows when several picked rows are dragged together - a pair row counts once (F3-R7)", () => {
+    const units = [{ display_id: "OLD-3", text: "장갑을 낀다." }, { display_id: "OLD-4", text: "Wear gloves." }, { display_id: "OLD-7", text: "Dry it." }, { display_id: "OLD-9", text: "Store it." }];
+    expect(buildOldDragCard(units, label, { count: 3, label: (count) => `${count} rows` })).toEqual({ id: "OLD-3", text: "장갑을 낀다.", count: "3 rows" });
+    expect(buildOldDragCard(units.slice(0, 2), label, { count: 1, label: (count) => `${count} rows` }).count).toBe("2 units");
+  });
+});
+
+describe("pickDragRows (F3-R7)", () => {
+  const order = (key: string) => ["a", "b", "c", "d"].indexOf(key);
+  it("a press inside the picked rows drags them all, in document order", () => {
+    expect(pickDragRows("b", new Set(["c", "a", "b"]), order)).toEqual({ rowKeys: ["a", "b", "c"], keepsPick: false });
+  });
+  it("a press outside the picked rows drags that row alone and the picks stay", () => {
+    expect(pickDragRows("d", new Set(["a", "b", "c"]), order)).toEqual({ rowKeys: ["d"], keepsPick: true });
+  });
+  it("with nothing picked it is that row, as before", () => expect(pickDragRows("b", new Set(), order)).toEqual({ rowKeys: ["b"], keepsPick: true }));
+  it("a single picked row dragged by itself is still that row - the pick is used up by the drop", () => {
+    expect(pickDragRows("b", new Set(["b"]), order)).toEqual({ rowKeys: ["b"], keepsPick: false });
+  });
+});
+
+describe("isLinkOnlyDrag - only a drag of several picked rows narrows the drop places (F3-R7)", () => {
+  const order = (key: string) => ["a", "b", "c", "d"].indexOf(key);
+  it("a one-row drag still reads every place - an N/A section refuses it with its reason", () => {
+    // 고른 것이 없을 때, 고른 줄 밖의 줄을 끌 때, 고른 줄이 그 줄 하나일 때 모두 한 줄 끌기다
+    for (const picked of [new Set<string>(), new Set(["a", "c"]), new Set(["b"])]) expect(isLinkOnlyDrag(pickDragRows("b", picked, order).rowKeys)).toBe(false);
+    const drop = resolveSlotDrop(SCOPE_NA);
+    expect(drop).toEqual({ kind: "refused", reason: "na_slot" });
+    expect(MESSAGES.en[REFUSAL_KEYS.na_slot]).toBe("That section is N/A in the To-Be list.");
+  });
+  it("several picked rows dragged together land on New sentences only", () => expect(isLinkOnlyDrag(pickDragRows("b", new Set(["a", "b", "c"]), order).rowKeys)).toBe(true));
+});
+
+describe("readLinkDropMode (F3-R8)", () => {
+  it("a row with no link yet simply links, with or without Ctrl", () => {
+    expect(readLinkDropMode(false, false)).toBe("link");
+    expect(readLinkDropMode(false, true)).toBe("link");
+  });
+  it("a row that is already linked is replaced by a plain drop and added to while Ctrl is held", () => {
+    expect(readLinkDropMode(true, false)).toBe("replace");
+    expect(readLinkDropMode(true, true)).toBe("add");
+  });
+  it("names each on the card end, in both languages", () => {
+    expect((["link", "replace", "add"] as const).map((mode) => MESSAGES.en[LINK_DROP_DEST_KEYS[mode]])).toEqual(["→ link", "→ replace", "+ add"]);
+    expect((["link", "replace", "add"] as const).map((mode) => MESSAGES.ko[LINK_DROP_DEST_KEYS[mode]])).toEqual(["→ 잇기", "→ 바꾸기", "+ 더하기"]);
   });
 });
 

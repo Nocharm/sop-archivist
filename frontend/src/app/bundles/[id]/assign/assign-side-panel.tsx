@@ -35,6 +35,7 @@ import { formatKst } from "@/lib/datetime";
 import { collectPairUnits, planPairLink } from "@/lib/pair-link-model";
 import { findNearestCut } from "@/lib/paper-model";
 import { getNewDocumentsHref } from "@/lib/stages";
+import { readManyButton } from "@/lib/pick-bar-model";
 import { describePrimary } from "@/lib/primary-model";
 import { readRefAdvice } from "@/lib/ref-model";
 import { describeTocParts, readNoiseReason, toggleTocOpen } from "@/lib/toc-block-model";
@@ -60,7 +61,7 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
     shapeMode, headingBack, rewrap, bandBack, stepBase, refPendingIds, refDetail, refInfo, runUnitEdit, clearNoise, openNoiseReason, noisePick, runCaptionRefChange,
     keptOldId, showKeptOld, unitMap: keptUnitMap,
     switchShapeMode, applySplitSuggestion, dismissSplitSuggestion, selectNextSplit, selectNextRef, runUnitAction, readReasonNeed, runSave,
-    runClear, markNew, placeManage, pickDestination, pickNewSentence, isTemplateDrag, pressEnter, primaryLink, primaryLinkLabel, primaryPlan, startEdit,
+    runClear, markNew, placeManage, pickDestination, pickNewSentence, isTemplateDrag, pressEnter, primaryLink, primaryLinkLabel, primaryPlan, pickBar, startEdit,
     pickRecommendation, markRecHover, renderPlaceLabel, listDestinationEls, canClear, isRowDeleted,
   } = state;
 
@@ -552,7 +553,17 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
   // 확정 단추(= ↵) - 결정 칸 맨 아래 늘 같은 자리의 가장 큰 단추. 할 일 · 막는 까닭은 글쇠와 같은 답(primaryPlan)이고, 막히면 흐리게 두고 까닭은 툴팁(누르면 알림)
   const primaryLabel = describePrimary(primaryPlan, primaryPlan.kind === "confirm" ? readPrimaryPlace(primaryPlan.destination) : "");
   const primaryState = primaryPlan.kind === "apply_order" ? "order" : destination ? (editing ? "save" : "confirm") : primaryPlan.kind === "confirm" ? "choose" : "blocked";
-  const confirmButton = (
+  // Old 줄을 여럿 고른 채 New를 골랐으면 이 단추도 Enter처럼 여러 줄 잇기다(F3) - 글도 띠의 단추와 같게("n줄 잇기"), 막는 까닭은 툴팁. 지금 줄의 확정 글을 두면 보는 글과 하는 일이 달라진다
+  const many = pickBar.many;
+  const manyButton = many === null ? null : readManyButton(many);
+  const confirmButton = many !== null && manyButton !== null ? (
+    <Tooltip label={many.reason !== null ? t(many.reason.key, many.reason.vars) : ""} suppressed={many.reason === null || !canEdit}>
+      <button type="button" className="btn pri assign-confirm" data-testid="assign-primary" data-state="link_many" disabled={!canEdit || busy} aria-disabled={many.reason !== null || undefined} data-link="" onClick={() => void pressEnter()}>
+        <span className="min-w-0 truncate">{t(manyButton.key, manyButton.vars)}</span>
+        <kbd>{formatAssignKey("confirm")}</kbd>
+      </button>
+    </Tooltip>
+  ) : (
     <Tooltip label={primaryPlan.kind === "blocked" ? t(primaryPlan.reasonKey) : ""} suppressed={primaryPlan.kind !== "blocked" || (!row && noisePick === null) || !canEdit}>
       <button
         type="button"

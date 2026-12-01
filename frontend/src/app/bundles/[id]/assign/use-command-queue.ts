@@ -11,6 +11,7 @@ import type { Destination } from "@/lib/classify-model";
 import { createCommandQueue, isBarrier, isIdle, listUnsettled, mustDefer, shouldHalt, type QueuedCommand, type QueueState } from "@/lib/command-queue";
 import { enqueueDocWrite } from "@/lib/doc-write-queue";
 import { genId } from "@/lib/id";
+import type { MultiLinkPlan } from "@/lib/multi-link-model";
 
 import type { EditToast, PageDraft } from "./use-assign-page";
 
@@ -62,6 +63,11 @@ export type WriteCommand =
       seen: SeenRevisions;
       nextKey: string | null;
     }
+  /**
+   * 여러 줄 잇기(F3, 공용 계약 C3) - 누른 때의 계획(고른 줄들과 New들)을 잡아 groups/save 한 요청으로 보낸다. 명령 하나 = 요청 하나 = 되돌리기 한 번이고,
+   * 줄 하나라도 낡았으면 서버가 통째 409라 일부만 이어지지 않는다. 묶음은 보낼 때 새로 읽는다. rows는 계획의 줄(문서 순서), boxId는 실패 알림이 가리킬 박스
+   */
+  | { kind: "link_many"; plan: MultiLinkPlan; rows: ReadonlyArray<{ rowKey: string; docId: number; unitIds: readonly number[] }>; boxId: number; seen: SeenRevisions }
   | { kind: "clear"; docId: number; rowKey: string; unitIds: readonly number[]; boxId: number; seen: SeenRevisions; draft: PageDraft | null; newDocId: number | null; toggleKey: string }
   | { kind: "bulk"; action: "delete" | "clear"; rows: ReadonlyArray<{ rowKey: string; unitIds: readonly number[] }>; seen: SeenRevisions; reason: string; skipped: number; drafts?: ReadonlyArray<{ rowKey: string; draft: PageDraft }> }
   | { kind: "figure"; unitId: number; unitIds: readonly number[]; seen: SeenRevisions; reason: string }
@@ -430,13 +436,13 @@ export function useCommandQueue(env: CommandEnv, describePending: DescribePendin
     },
     discard: () => dropAll(1),
     /** 나가기 전 - 아직 끝나지 않은 저장이 실은 초안은 버려지지 않는다(멈춘 것은 나가지 못한다) */
-    listSavingRows: () => (queue.getState().halted !== null ? [] : listUnsettled(queue.getState()).flatMap(({ payload }) => (payload.kind === "save" || payload.kind === "link" ? [payload.rowKey] : []))),
+    listSavingRows: () => (queue.getState().halted !== null ? [] : listUnsettled(queue.getState()).flatMap(({ payload }) => (payload.kind === "save" || payload.kind === "link" ? [payload.rowKey] : payload.kind === "link_many" ? payload.rows.map((item) => item.rowKey) : []))),
   };
 }
 
 /** 같은 줄에 같은 판단을 또 눌렀나 - 그 줄에 마지막으로 선 것이 같은 초안 · 사유의 같은 저장이고 아직 끝나지 않았으면 되돌리기 단계만 하나 더 는다 */
 export function isRepeatedSave(unsettled: ReadonlyArray<{ payload: AssignCommand }>, next: Extract<WriteCommand, { kind: "save" }>): boolean {
-  const last = unsettled.map(({ payload }) => payload).filter((payload) => (payload.kind === "save" || payload.kind === "clear" || payload.kind === "link" ? payload.rowKey === next.rowKey : payload.kind === "bulk" && payload.rows.some((item) => item.rowKey === next.rowKey))).at(-1);
+  const last = unsettled.map(({ payload }) => payload).filter((payload) => (payload.kind === "save" || payload.kind === "clear" || payload.kind === "link" ? payload.rowKey === next.rowKey : (payload.kind === "bulk" || payload.kind === "link_many") && payload.rows.some((item) => item.rowKey === next.rowKey))).at(-1);
   return last?.kind === "save" && last.action === next.action && last.reason === next.reason && last.isPick === next.isPick && (next.isPick || last.draft === next.draft);
 }
 

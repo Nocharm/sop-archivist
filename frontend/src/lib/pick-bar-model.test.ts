@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { MESSAGES } from "./i18n-messages";
-import { buildPickBar, PICK_TOOL_LABEL_KEYS, type PickToolId, isMoreOnlyTools, resolveMoreClick, type PickBar, type PickBarState, type PickTool } from "./pick-bar-model";
+import { planMultiLink, type MultiLinkNew, type MultiLinkOld } from "./multi-link-model";
+import { buildPickBar, PICK_TOOL_LABEL_KEYS, type PickToolId, isMoreOnlyTools, readManyButton, readManyNumbers, resolveEnter, resolveMoreClick, type PickBar, type PickBarState, type PickTool } from "./pick-bar-model";
 
 const TOOLS: PickTool[] = [{ id: "split", reasonKey: null }, { id: "merge_prev", reasonKey: null }, { id: "merge_next", reasonKey: null }, { id: "pair", reasonKey: null }];
 const s = 61;
@@ -102,5 +103,96 @@ describe("PICK_TOOL_LABEL_KEYS", () => {
   });
   it("covers exactly the tool ids", () => {
     expect(ids.sort()).toEqual(["merge_next", "merge_prev", "pair", "split"]);
+  });
+});
+
+// 여러 줄 잇기(F3-R3 · R4) - Old 줄 r1 · r2 · r3, New 박스 C-1 · C-2 · C-3(문서 순서)
+const manyOld = (n: number): MultiLinkOld => ({ rowKey: `r${n}`, order: n, units: [{ id: n, lang: "ko", pair_id: null }] });
+const manyNew = (n: number): MultiLinkNew => ({ order: n, targets: [{ key: 70 + n, lang: "ko", partner_target_id: null }], boxIds: [700 + n] });
+const labelOf = (target: MultiLinkNew) => `C-${target.order}`;
+function many(olds: number[], news: number[], over: Partial<NonNullable<PickBarState["many"]>> = {}): PickBarState {
+  const rows = olds.map(manyOld);
+  const boxes = news.map(manyNew);
+  return state(open(), sentence(), { isMultiPick: true, last: "old", many: { plan: planMultiLink(rows, boxes), labelOf, blockKey: null, whyKey: null, skipped: 0, ...over } });
+}
+const enterOf = (bar: PickBar) => (bar.enter.kind === "noop" ? `noop ${bar.enter.noticeKey} ${JSON.stringify(bar.enter.vars ?? {})}` : bar.enter.kind);
+
+describe("buildPickBar - several Old rows picked (F3)", () => {
+  it("one New - Enter links them all there, and the band says so", () => {
+    const bar = buildPickBar(many([1, 2, 3], [1]));
+    expect([enterOf(bar), bar.many?.isEnter, bar.many?.note, bar.many?.reason, bar.holdsEnter, bar.at, bar.link]).toEqual(["link_many", true, { key: "assign.multi.allHere", vars: { n: 3, to: "C-1" } }, null, true, null, null]);
+  });
+
+  it("the same number of New - Enter links one by one in document order", () => {
+    const bar = buildPickBar(many([3, 1, 2], [2, 3, 1]));
+    expect([enterOf(bar), bar.many?.note]).toEqual(["link_many", { key: "assign.multi.inOrder", vars: { list: "1→C-1 · 2→C-2 · 3→C-3" } }]);
+  });
+
+  it("a different number - Enter is stopped and the band says both counts", () => {
+    const bar = buildPickBar(many([1, 2, 3], [1, 2]));
+    const note = { key: "assign.multi.mismatch", vars: { old: 3, new: 2 } };
+    expect([enterOf(bar), bar.many?.isEnter, bar.many?.note, bar.many?.reason]).toEqual([`noop assign.multi.mismatch ${JSON.stringify(note.vars)}`, false, note, note]);
+  });
+
+  it("a long in-order list is cut short with the number left", () => {
+    const ids = Array.from({ length: 9 }, (_, index) => index + 1);
+    expect(buildPickBar(many(ids, ids)).many?.note.vars?.list).toBe("1→C-1 · 2→C-2 · 3→C-3 · 4→C-4 · 5→C-5 · 6→C-6 · +3");
+  });
+
+  it("more than one request can carry - Enter is stopped with the limit", () => {
+    const bar = buildPickBar(state(open(), sentence(), { isMultiPick: true, last: "old", many: { plan: { kind: "too_many", of: "units", limit: 500, count: 501 }, labelOf, blockKey: null, whyKey: null, skipped: 0 } }));
+    expect([enterOf(bar), bar.many?.note]).toEqual([`noop assign.multi.tooManyUnits ${JSON.stringify({ n: 500 })}`, { key: "assign.multi.tooManyUnits", vars: { n: 500 } }]);
+    const crowded = buildPickBar(state(open(), sentence(), { isMultiPick: true, last: "old", many: { plan: { kind: "too_many", of: "sources", limit: 200, count: 201 }, labelOf, blockKey: null, whyKey: null, skipped: 0 } }));
+    expect(crowded.many?.note).toEqual({ key: "assign.multi.tooManySources", vars: { n: 200 } });
+  });
+
+  it("a row that cannot be confirmed yet, or a New that cannot be linked, stops Enter but keeps the preview", () => {
+    const blocked = buildPickBar(many([1, 2], [1], { blockKey: "assign.ref.checkFirst" }));
+    expect([enterOf(blocked), blocked.many?.note.key, blocked.many?.reason]).toEqual(["noop assign.ref.checkFirst {}", "assign.multi.allHere", { key: "assign.ref.checkFirst" }]);
+    const heading = buildPickBar(many([1, 2], [], { whyKey: "assign.newPaper.why.heading" }));
+    expect([enterOf(heading), heading.many?.reason]).toEqual(["noop assign.newPaper.why.heading {}", { key: "assign.newPaper.why.heading" }]);
+  });
+
+  it("carries how many confirmed or deleted rows the range skipped, and says so when nothing is left to link", () => {
+    expect(buildPickBar(many([1, 2], [1], { skipped: 2 })).many?.skipped).toBe(2);
+    const none = buildPickBar(many([], [1], { skipped: 3 }));
+    expect([enterOf(none), none.many?.note]).toEqual(["noop assign.multi.allSkipped {}", { key: "assign.multi.allSkipped" }]);
+  });
+
+  it("with no New picked yet the bar stays as before - the bulk bar and the primary button have it", () => {
+    expect(summary(buildPickBar(state(open(), null, { isMultiPick: true, last: "old", many: null })))).toEqual(want(null, null, null, 0, "none"));
+    expect(buildPickBar(state(open(), null, { isMultiPick: true, last: "old" })).many).toBeNull();
+  });
+
+  it("a pair or caption pick in progress comes first", () => expect(buildPickBar({ ...many([1, 2], [1]), isPicking: true }).many).toBeNull());
+
+  it("Enter is the multi link, whatever the primary button would do", () => {
+    expect(resolveEnter(buildPickBar(many([1, 2, 3], [1])), { kind: "confirm" })).toEqual({ kind: "link_many" });
+    expect(resolveEnter(buildPickBar(many([1, 2, 3], [1, 2])), { kind: "confirm" }).kind).toBe("noop");
+  });
+});
+
+describe("readManyButton", () => {
+  it("names the button by what a press does - the band button and the primary button read the same", () => {
+    expect(readManyButton(buildPickBar(many([1, 2, 3], [1])).many!)).toEqual({ key: "assign.multi.link", vars: { n: 3 } });
+    expect(readManyButton(buildPickBar(many([1, 2], [1, 2])).many!)).toEqual({ key: "assign.multi.link", vars: { n: 2 } });
+    expect(readManyButton(buildPickBar(many([1, 2, 3], [1, 2])).many!)).toEqual({ key: "assign.pick.link" });
+  });
+});
+
+describe("readManyNumbers (F3-R2 · R4)", () => {
+  it("numbers the Old rows and the New boxes in document order once more than one New is picked", () => {
+    const numbers = readManyNumbers([3, 1, 2].map(manyOld), [2, 1].map(manyNew));
+    expect([[...numbers.olds], [...numbers.news]]).toEqual([[["r1", 1], ["r2", 2], ["r3", 3]], [[701, 1], [702, 2]]]);
+  });
+
+  it("gives every box of a KO/EN New pair the same number", () => {
+    const pair: MultiLinkNew = { order: 2, targets: [{ key: 80, lang: "ko", partner_target_id: 81 }, { key: 81, lang: "en", partner_target_id: 80 }], boxIds: [800, 801] };
+    expect([...readManyNumbers([1, 2].map(manyOld), [manyNew(1), pair]).news]).toEqual([[701, 1], [800, 2], [801, 2]]);
+  });
+
+  it("puts no numbers while a single New takes them all", () => {
+    const numbers = readManyNumbers([1, 2].map(manyOld), [manyNew(1)]);
+    expect([numbers.olds.size, numbers.news.size]).toEqual([0, 0]);
   });
 });

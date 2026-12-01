@@ -47,3 +47,8 @@
 
 - `create_pair`에 `follow`(ko · en · both)와 `reason`, 409 `pair_fates_differ`에 `follow_options`, 새 경로 `POST …/pairs/batch`. '둘 다'는 짝의 모든 구성원을 이음이 닿은 새 문서마다 한 번씩 잇고(놓을 자리 C1), 저장 뒤 짝이 풀려 있으면 409로 전체를 물린다. 따를 쪽이 보류면 보류 그대로. R3는 사람 경로 `delete_pair`에만(`dissolve_pair` 그대로).
 - 명세 R2가 배정된 줄끼리의 짝 맺기를 전제해 화면 막음(`isDecided`)을 풀었다 — 스모크의 거절 둘이 제안 둘로(같은 4 check). 짝 제안은 화면 계산(1:1만).
+
+## 2026-12-02 — F3 여러 줄 잇기 · ⇧G 범위 (v1.6.50 피드백 2-B · 2-D, 모음 feat/multi-link)
+
+- 새 저장 경로 없이 `groups/save` 한 요청에 여러 줄 · 여러 대상(C3 `planMultiLink` · `buildMultiLinkSave`, 명령 `link_many`). 짝은 C1. 상한은 단위 500 · 대상 2000 · 문장당 출처 200을 화면에서 먼저 막는다. Shift 범위는 박스 차례로 자르고(한/영 따로 문서), Pair view · 여백 자르기의 Shift는 그대로. 끌기 엔진에 키 상태(`DragKeys`), ⌘로도 끌기 시작을 막는다.
+- ⇧G는 하나 켜고 끄기 → 범위 고르기(J/K로 늘리고 줄임, 범위 중 목차 · 표지 · 이력 블록은 건너뜀). 새 스모크 단계 둘('assign: multi-link - …' · 'assign: Shift+G range pick - …').

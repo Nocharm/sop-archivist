@@ -835,24 +835,24 @@ await runStep("assign: legend first, place, delete without a reason, edit, clear
   await page.waitForFunction(() => document.querySelector('[data-testid="assign-row-status"]')?.textContent?.includes("Unassigned"), null, { timeout: T });
   check("U clears the unit", true);
   check("Unassign hides once nothing is assigned", (await page.locator('[data-testid="assign-clear"]').count()) === 0);
-  // 일괄 - Shift+클릭으로 여럿(All이라 용지 전부 - 필터를 걸면 맞지 않는 조각은 접힌다)
+  // 일괄 - Ctrl(맥 ⌘)+클릭으로 떨어진 줄 여럿(All이라 용지 전부 - 필터를 걸면 맞지 않는 조각은 접힌다). Shift+클릭은 범위라 사이 줄까지 든다(F3-R1)
   await page.locator('[data-testid="assign-filter-all"]').click();
   const units = page.locator('[data-testid^="assign-paper-unit-"]');
-  await units.nth(4).click({ modifiers: ["Shift"] });
-  await units.nth(6).click({ modifiers: ["Shift"] });
+  await units.nth(4).click({ modifiers: [PICK_MULTI] });
+  await units.nth(6).click({ modifiers: [PICK_MULTI] });
   await wait(page, "assign-bulk");
-  // 떨어진 줄은 덩어리마다 꼬리표 하나(11-25 명세 §9) - 첫 Shift+클릭은 지금 고른 줄도 더하므로 셋(고른 줄 둘 + 지금 줄), 서로 떨어져 꼬리표마다 한 줄
+  // 떨어진 줄은 덩어리마다 꼬리표 하나(11-25 명세 §9) - 첫 Ctrl+클릭은 지금 고른 줄도 더하므로 셋(고른 줄 둘 + 지금 줄), 서로 떨어져 꼬리표마다 한 줄
   const checkTags = await page.locator('[data-testid^="assign-check-run-"]').allTextContents();
-  check("the active row and two rows picked apart with Shift get one tag each", checkTags.length === 3 && checkTags.every((text) => text === "1 rows picked"), JSON.stringify(checkTags));
+  check("the active row and two rows picked apart with Ctrl get one tag each", checkTags.length === 3 && checkTags.every((text) => text === "1 rows picked"), JSON.stringify(checkTags));
   await page.locator('[data-testid="assign-bulk-delete"]').click();
   await page.locator('[data-testid="assign-bulk-reason"]').fill("Header text");
   await page.locator('[data-testid="assign-bulk-confirm"]').click();
   await page.locator('[data-testid="toast-ok"]').first().waitFor({ timeout: T });
-  check("bulk delete with Shift+click", true);
+  check("bulk delete with Ctrl+click", true);
   await takeShot("sop-assign.png");
 });
 
-// ⇧G로 여럿 고르기(쪼개기 먼저 §9, 명세 G1 S6) - 두 줄을 확정해 두고 ⇧G · J로 고른 뒤 위쪽 바 Unassign 한 번(요청 하나)으로 둘 다 비우고,
+// ⇧G로 여럿 고르기(쪼개기 먼저 §9, 명세 G1 S6 · F3-R10 범위 고르기) - 두 줄을 확정해 두고 ⇧G로 범위를 켜 J로 둘째 줄까지 늘리고 ⇧G로 끝낸 뒤 위쪽 바 Unassign 한 번(요청 하나)으로 둘 다 비우고,
 // Ctrl+Z 한 번에 둘 다 돌아오며, Esc가 고름을 푼다. 끝에 Ctrl+Z로 확정 둘도 돌려 다른 단계의 자료를 그대로 둔다
 await runStep("assign: Shift+G picks rows, Unassign clears them in one step and Ctrl+Z brings both back, Esc drops the picks", { drafting: true, allowConsoleErrors: true }, async ({ page }) => {
   await page.goto(`${BASE}/bundles/${halfBundleId}/assign`);
@@ -872,11 +872,11 @@ await runStep("assign: Shift+G picks rows, Unassign clears them in one step and 
   await selectRowById(page, picked[0].split(" · ")[0]);
   await page.keyboard.press("Shift+G");
   await wait(page, "assign-bulk");
-  check("Shift+G adds only the picked row", (await getText(page, "assign-bulk")).includes("1"), await getText(page, "assign-bulk"));
+  check("Shift+G starts a range on the picked row alone", (await getText(page, "assign-bulk")).includes("1"), await getText(page, "assign-bulk"));
   for (let step = 0; step < 400 && (await rowIds(page)) !== picked[1]; step += 1) await page.keyboard.press("j");
   await page.keyboard.press("Shift+G");
   await page.waitForFunction(() => (document.querySelector('[data-testid="assign-bulk"]')?.textContent ?? "").includes("2"), null, { timeout: T });
-  check("J and Shift+G again make two picked", (await getText(page, "assign-bulk")).includes("2"), await getText(page, "assign-bulk"));
+  check("J extends the range to the second row and Shift+G ends it with both picked", (await getText(page, "assign-bulk")).includes("2"), await getText(page, "assign-bulk"));
   const barIds = await page.locator('[data-testid="assign-bulk"] button').evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-testid")));
   check("the Old bar lists Delete, Unassign, the two languages and Merge in order, with no move button", JSON.stringify(barIds.slice(0, 5)) === JSON.stringify(["assign-bulk-delete", "assign-bulk-unassign", "assign-bulk-lang-ko", "assign-bulk-lang-en", "assign-bulk-merge"]) && barIds.every((id) => id !== "assign-bulk-move"), JSON.stringify(barIds));
   await page.keyboard.press("Escape");
@@ -2519,6 +2519,177 @@ await runStep("assign: drag an Old piece onto a written New sentence, it links l
   // 남겨 두면 뒤 단계(한/영 짝 추천 등)가 이 문장에 출처가 붙은 자료를 본다
   const cUndo = await page.request.post(`${BASE}/api/bundles/${halfBundleId}/decisions/undo`, { headers, data: { session: cUndoSession } });
   check("the step leaves the dropped line unassigned", cUndo.ok() && (await readUnits()).find((unit) => unit.unit_id === cId)?.status === "unassigned", String(cUndo.status()));
+});
+
+// 여러 줄 잇기(F3) - Shift는 누른 박스 사이의 줄을 범위로, Ctrl(맥 ⌘)은 하나씩 더한다. Old 셋을 고른 채 New 하나를 고르면 Old 칸 머리 아래 띠가 "모두 여기"를
+// 미리 보이고 Enter 한 번이 groups/save 요청 하나로 셋을 잇는다. New를 둘 고르면(3:2) 띠가 개수를 말하고 Enter는 아무것도 보내지 않는다. Ctrl+Z 한 번에 셋 다 돌아온다
+await runStep("assign: multi-link - Shift picks a range, three Old rows link to one New in one request, unequal counts stop Enter, one Ctrl+Z takes all back", {}, async ({ page }) => {
+  const headers = { "X-Dev-User": "qa.member" };
+  const api = `${BASE}/api/bundles/${halfBundleId}`;
+  const readUnits = async () => (await (await page.request.get(`${api}/units?limit=1000`, { headers })).json()).items;
+  const readWritten = async () => (await page.request.get(`${api}/written-sentences`, { headers })).json();
+  const writtenDocIds = [...new Set((await readWritten()).map((row) => row.target_doc_id))];
+  const allUnits = await readUnits();
+  const rowOf = new Map(allUnits.map((unit) => [unit.unit_id, unit.pair_id === null ? `u${unit.unit_id}` : `p${unit.pair_id}`]));
+  // 짝 없는 미배정 문장 - 줄 하나가 Unit 하나다
+  const loose = new Map(allUnits.filter((unit) => unit.status === "unassigned" && unit.kind === "sentence" && unit.pair_id === null).map((unit) => [unit.unit_id, unit]));
+  await page.goto(`${BASE}/bundles/${halfBundleId}/assign`);
+  await wait(page, "assign-bar");
+  await page.locator('[data-testid="assign-filter-all"]').click();
+  await page.locator('[data-testid="assign-view-two"]').click();
+  await openLooseOldDoc(page, halfBundleId);
+  // 화면 차례의 박스(접힌 삭제 줄 포함) - 범위는 이 차례의 박스 사이다
+  const listBoxes = () => page.locator('[data-pane="old"] :is(.strip, .deleted-line)[data-strip-unit]').evaluateAll((els) => els.map((el) => ({ id: Number(el.dataset.stripUnit), checked: el.hasAttribute("data-check") })));
+  const shown = (await listBoxes()).map((box) => box.id).filter((id) => loose.has(id));
+  // 같은 언어의 줄 셋 - 한 언어 New 문장에 모두 같은 언어 출처로 실린다
+  const sameLang = shown.filter((id) => loose.get(id).lang === loose.get(shown[0]).lang);
+  const [aId, bId, cId] = sameLang;
+  check("the Old paper shows three loose unassigned sentences of one language", cId !== undefined, JSON.stringify(sameLang.slice(0, 3)));
+  if (cId === undefined) return;
+  const unit = (id) => page.locator(`[data-testid="assign-paper-unit-${id}"]`).first();
+  const piece = (id) => page.locator(`[data-testid="assign-paper-piece-${id}"]`);
+  const band = page.locator('[data-testid="assign-multi-link"]');
+  const bandText = () => getText(page, "assign-multi-link-text");
+  const statusOf = async (ids) => { const units = await readUnits(); return ids.map((id) => units.find((item) => item.unit_id === id)?.status); };
+  const waitStatus = async (ids, status) => {
+    for (let tries = 0; tries < 60; tries += 1) {
+      if ((await statusOf(ids)).every((value) => value === status)) return true;
+      await page.waitForTimeout(250);
+    }
+    return false;
+  };
+  const sourcesOf = async (targetId) => (await readWritten()).find((row) => row.target_id === targetId)?.source_unit_ids ?? [];
+
+  // 1. Shift 범위 - a를 고르고 c를 Shift+클릭하면 그 사이 박스의 줄이 모두 든다(짝은 한 줄)
+  await unit(aId).click();
+  await piece(aId).and(page.locator("[data-sel]")).waitFor({ timeout: T });
+  await unit(cId).click({ modifiers: ["Shift"] });
+  await wait(page, "assign-bulk");
+  const ranged = await listBoxes();
+  const [from, to] = [ranged.findIndex((box) => box.id === aId), ranged.findIndex((box) => box.id === cId)];
+  const between = ranged.slice(Math.min(from, to), Math.max(from, to) + 1);
+  const betweenRows = new Set(between.map((box) => rowOf.get(box.id)).filter((key) => key !== undefined));
+  const rowCount = betweenRows.size;
+  // 범위 밖에서 칠해진 박스는 범위 안 짝 줄의 다른 쪽 박스뿐이다(짝은 한 줄)
+  const strays = ranged.filter((box) => box.checked && !betweenRows.has(rowOf.get(box.id)));
+  check("Shift+click picks every row between the two pressed boxes and nothing outside", rowCount >= 3 && between.every((box) => box.checked) && strays.length === 0, JSON.stringify({ rowCount, between: between.length, unchecked: between.filter((box) => !box.checked).map((box) => box.id), strays: strays.map((box) => box.id) }));
+  check("the top bar counts the rows of the range", (await getText(page, "assign-bulk")).includes(`${rowCount} rows picked`), await getText(page, "assign-bulk"));
+  await page.keyboard.press("Escape");
+  await page.locator('[data-testid="assign-bulk"]').waitFor({ state: "detached", timeout: T });
+
+  // 2. Ctrl(맥 ⌘)로 셋 - 첫 Ctrl+클릭은 고르고 있던 a도 함께 넣는다
+  await unit(aId).click();
+  await piece(aId).and(page.locator("[data-sel]")).waitFor({ timeout: T });
+  await unit(bId).click({ modifiers: [PICK_MULTI] });
+  await unit(cId).click({ modifiers: [PICK_MULTI] });
+  await page.waitForFunction(() => (document.querySelector('[data-testid="assign-bulk"]')?.textContent ?? "").includes("3 rows picked"), null, { timeout: T });
+  check("Ctrl+click adds one row at a time - three rows picked", (await getText(page, "assign-bulk")).includes("3 rows picked"), await getText(page, "assign-bulk"));
+
+  // 3. New 하나 - 이미 쓴 문서의 문장. 띠가 "모두 여기"를 미리 보이고 확정 단추도 같은 일을 말한다
+  const newPane = page.locator('[data-testid="assign-new"]');
+  await newPane.waitFor({ timeout: T });
+  const shownDoc = Number(await newPane.getAttribute("data-doc"));
+  if (!writtenDocIds.includes(shownDoc)) {
+    await page.locator('[data-testid="assign-new-doc"]').click();
+    await page.locator(`[data-testid="assign-new-doc-option-${writtenDocIds[0]}"]`).click();
+    await page.waitForFunction((id) => document.querySelector('[data-testid="assign-new"]')?.getAttribute("data-doc") === String(id), writtenDocIds[0], { timeout: T });
+  }
+  const lines = await page.locator('[data-testid="assign-new"] .pg:not([data-read-only]) .new-line[data-target]').evaluateAll((els) => els.map((el) => ({ id: Number(el.dataset.target), group: el.dataset.pairGroup ?? null })));
+  const t1 = lines[0];
+  // 둘째 New는 첫째의 한/영 짝이 아닌 문장 - 짝 New의 두 박스는 한 자리로 센다
+  const t2 = lines.find((line) => line.id !== t1?.id && (line.group === null || line.group !== t1?.group));
+  check("the written New document shows two sentences that are not one KO/EN pair", t1 !== undefined && t2 !== undefined, JSON.stringify(lines.slice(0, 4)));
+  if (t1 === undefined || t2 === undefined) return;
+  const newText = (id) => page.locator(`[data-testid="assign-new-pick-${id}"]`).first();
+  const before = await sourcesOf(t1.id);
+  await newText(t1.id).click();
+  await band.waitFor({ timeout: T });
+  const allHere = { plan: await band.getAttribute("data-plan"), text: await bandText(), bulk: await page.locator('[data-testid="assign-bulk"]').count(), bar: await page.locator('[data-testid="assign-pick-bar"]').count() };
+  check("with three Old rows and one New the band previews all here, and no bar is drawn under a box", allHere.plan === "all_here" && allHere.text.includes("Old 3") && allHere.text.includes("(all here)") && allHere.bulk === 1 && allHere.bar === 0, JSON.stringify(allHere));
+  // New를 마지막에 눌러 오른쪽 칸은 New 쪽(확정 단추 없음)이다. "Old n 고름 · 결정 보기"로 Old 줄의 결정 칸으로 돌아가면 여럿 고름 · New 고름은 그대로이고
+  // 맨 아래 확정 단추가 보인다 - Enter처럼 세 줄을 잇는 단추라 글도 그 줄의 Confirm이 아니라 띠의 단추와 같아야 한다
+  await page.locator('[data-testid="assign-old-kept"]').click();
+  const primary = page.locator('[data-testid="assign-primary"]');
+  await primary.waitFor({ timeout: T });
+  const kept = { state: await primary.getAttribute("data-state"), text: (await primary.innerText()).replace(/\s+/g, " ").trim(), plan: await band.getAttribute("data-plan"), bulk: await getText(page, "assign-bulk") };
+  check("back on the Old row's panel the primary button says what Enter does - link the three rows", kept.state === "link_many" && kept.text.includes("Link 3 rows") && kept.plan === "all_here" && kept.bulk.includes("3 rows picked"), JSON.stringify(kept));
+
+  // 4. 개수 다름(3:2) - New를 Ctrl로 하나 더하면 띠가 두 수를 말하고 Enter는 아무것도 보내지 않는다. 박스에는 문서 순서의 번호
+  const saves = [];
+  page.on("request", (request) => { if (request.method() === "POST" && request.url().includes("/groups/save")) saves.push(request.url()); });
+  await newText(t2.id).click({ modifiers: [PICK_MULTI] });
+  await page.waitForFunction(() => document.querySelector('[data-testid="assign-multi-link"]')?.getAttribute("data-plan") === "count_mismatch", null, { timeout: T });
+  const numbers = { old: await page.locator('[data-testid^="assign-paper-check-no-"]').allTextContents(), next: await page.locator('[data-testid^="assign-new-link-no-"]').allTextContents() };
+  check("three Old rows and two New - the band says both counts", (await bandText()).includes("Old 3 · New 2"), await bandText());
+  check("the picked Old rows and New boxes carry order numbers", JSON.stringify([...numbers.old].sort()) === JSON.stringify(["1", "2", "3"]) && JSON.stringify([...numbers.next].sort()) === JSON.stringify(["1", "2"]), JSON.stringify(numbers));
+  await page.keyboard.press("Enter");
+  await page.locator('[data-testid="toast-info"]', { hasText: "match the counts" }).first().waitFor({ timeout: T });
+  await page.waitForTimeout(400);
+  check("Enter with unequal counts tells why and saves nothing", saves.length === 0 && (await statusOf([aId, bId, cId])).every((value) => value === "unassigned"), JSON.stringify(saves));
+  // 둘째 New를 Ctrl로 다시 눌러 뺀다 - 다시 "모두 여기"
+  await newText(t2.id).click({ modifiers: [PICK_MULTI] });
+  await page.waitForFunction(() => document.querySelector('[data-testid="assign-multi-link"]')?.getAttribute("data-plan") === "all_here", null, { timeout: T });
+
+  // 5. Enter 한 번 = groups/save 요청 하나, 세 줄 모두 그 New의 출처
+  await page.keyboard.press("Enter");
+  const linked = await waitStatus([aId, bId, cId], "confirmed");
+  const after = await sourcesOf(t1.id);
+  check("one Enter confirms all three rows", linked, JSON.stringify(await statusOf([aId, bId, cId])));
+  check("the three rows are sources of that one New sentence, next to what it already had", [aId, bId, cId].every((id) => after.includes(id)) && before.every((id) => after.includes(id)), JSON.stringify({ before, after }));
+  check("the link went out as one groups/save request", saves.length === 1, JSON.stringify(saves));
+  await band.waitFor({ state: "detached", timeout: T });
+  check("the multi-pick and the band are gone after the link", (await page.locator('[data-testid="assign-bulk"]').count()) === 0);
+
+  // 6. Ctrl+Z 한 번에 셋 다 미배정으로 - 그 New의 출처도 처음대로
+  await page.keyboard.press("ControlOrMeta+z");
+  const undone = await waitStatus([aId, bId, cId], "unassigned");
+  const restored = await sourcesOf(t1.id);
+  check("one Ctrl+Z takes all three links back", undone && JSON.stringify([...restored].sort()) === JSON.stringify([...before].sort()), JSON.stringify({ status: await statusOf([aId, bId, cId]), restored }));
+});
+
+// ⇧G 범위 고르기(F3-R10) - 고른 박스에서 ⇧G를 누르면 범위가 켜져 띠가 뜨고, J J로 세 줄 · K로 두 줄(되돌아가면 줄어든다), ⇧G로 끝나면 띠가 사라지고 고름은 남으며
+// 그 뒤의 J는 옮기기만 한다. 자료를 바꾸지 않는다(끝에 Esc로 고름을 푼다)
+await runStep("assign: Shift+G range pick - J J reach three rows, K takes one back, Shift+G ends it and the picks stay", {}, async ({ page }) => {
+  const headers = { "X-Dev-User": "qa.member" };
+  const allUnits = (await (await page.request.get(`${BASE}/api/bundles/${halfBundleId}/units?limit=1000`, { headers })).json()).items;
+  // 짝 없는 미배정 문장 - 줄 하나가 박스 하나라 J 한 번이 줄 하나다
+  const loose = new Set(allUnits.filter((unit) => unit.status === "unassigned" && unit.kind === "sentence" && unit.pair_id === null).map((unit) => unit.unit_id));
+  await page.goto(`${BASE}/bundles/${halfBundleId}/assign`);
+  await wait(page, "assign-bar");
+  await page.locator('[data-testid="assign-filter-all"]').click();
+  await openLooseOldDoc(page, halfBundleId);
+  const listBoxes = () => page.locator('[data-pane="old"] :is(.strip, .deleted-line)[data-strip-unit]').evaluateAll((els) => els.map((el) => ({ id: Number(el.dataset.stripUnit), checked: el.hasAttribute("data-check") })));
+  const boxes = await listBoxes();
+  // 화면 차례로 이웃한 짝 없는 미배정 문장 셋 - J가 차례로 밟는다
+  const at = boxes.findIndex((_, index) => [0, 1, 2].every((delta) => loose.has(boxes[index + delta]?.id)));
+  check("the Old paper shows three loose sentences next to each other", at >= 0, JSON.stringify(boxes.slice(0, 8)));
+  if (at < 0) return;
+  const [aId, bId, cId] = [boxes[at].id, boxes[at + 1].id, boxes[at + 2].id];
+  const checkedIds = async () => (await listBoxes()).filter((box) => box.checked).map((box) => box.id).sort((x, y) => x - y).join(",");
+  const waitPicked = (n) => page.waitForFunction((text) => (document.querySelector('[data-testid="assign-bulk"]')?.textContent ?? "").includes(text), `${n} rows picked`, { timeout: T });
+  const band = page.locator('[data-testid="assign-key-range"]');
+  await page.locator(`[data-testid="assign-paper-unit-${aId}"]`).first().click();
+  await page.locator(`[data-testid="assign-paper-piece-${aId}"]`).and(page.locator("[data-sel]")).waitFor({ timeout: T });
+  await page.keyboard.press("Shift+G");
+  await band.waitFor({ timeout: T });
+  await waitPicked(1);
+  const bandText = (await band.innerText()).replace(/\s+/g, " ").trim();
+  check("Shift+G starts a range on the picked box and the band says J/K extend it and Shift+G finishes it", bandText.includes("J/K") && bandText.includes("⇧G") && (await checkedIds()) === String(aId), JSON.stringify({ bandText, checked: await checkedIds() }));
+  await page.keyboard.press("j");
+  await page.keyboard.press("j");
+  await waitPicked(3);
+  check("J J pick from the start to the box reached - three rows", (await checkedIds()) === [aId, bId, cId].sort((x, y) => x - y).join(","), await checkedIds());
+  await page.keyboard.press("k");
+  await waitPicked(2);
+  check("K goes back and the range shrinks to two rows", (await checkedIds()) === [aId, bId].sort((x, y) => x - y).join(","), await checkedIds());
+  await page.keyboard.press("Shift+G");
+  await band.waitFor({ state: "detached", timeout: T });
+  check("Shift+G again ends the range - the band goes and the two rows stay picked", (await getText(page, "assign-bulk")).includes("2 rows picked") && (await checkedIds()) === [aId, bId].sort((x, y) => x - y).join(","), await getText(page, "assign-bulk"));
+  await page.keyboard.press("j");
+  await page.locator(`[data-testid="assign-paper-piece-${cId}"]`).and(page.locator("[data-sel]")).waitFor({ timeout: T });
+  check("after the range ends J only moves - the picks do not grow", (await getText(page, "assign-bulk")).includes("2 rows picked") && (await band.count()) === 0, await getText(page, "assign-bulk"));
+  await page.keyboard.press("Escape");
+  await page.locator('[data-testid="assign-bulk"]').waitFor({ state: "detached", timeout: T });
 });
 
 // 숨긴 도구 - 아직 쓰지 않은 문서(New · from Assign)의 문장 위에 놓기(위 단계에서 떼었다)
@@ -8102,7 +8273,8 @@ await runStep("assign: two tables unwrap together from the bar", {}, async ({ pa
   await piece(ko.id).click();
   await wait(page, "assign-shape");
   await piece(en.id).scrollIntoViewIfNeeded();
-  await piece(en.id).click({ modifiers: ["Shift"] });
+  // Ctrl(맥 ⌘)+클릭 - 두 표만 고른다. Shift+클릭은 범위라 두 표 사이의 줄까지 들어 표 벗기기가 뜨지 않는다(F3-R1)
+  await piece(en.id).click({ modifiers: [PICK_MULTI] });
   const unwrap = page.locator('[data-testid="assign-bulk-unwrap"]');
   await unwrap.waitFor({ timeout: T });
   check("two tables picked together offer Unwrap tables next to Merge", (await unwrap.getAttribute("aria-disabled")) === null && (await page.locator('[data-testid="assign-bulk-merge"]').count()) === 1);
@@ -8719,6 +8891,9 @@ await runStep("assign: drag an Old piece between two sentences of a New · from 
   await page.reload();
   await wait(page, "assign-bar");
   const centre = (selector) => page.locator(selector).first().evaluate((el) => el.scrollIntoView({ block: "center" }));
+  // New 칸의 줄 들고 남(new-pane useRowPresence - 접고 펴기 240ms, 빠진 줄은 300ms 뒤 걷힌다)이 끝나기를 기다린다 - 놓을 자리는 그 뒤에 잰다.
+  // 재고 나서 끄는 사이(pointInUnit의 150ms) 줄 높이가 바뀌면 잰 자리가 낡는다
+  const waitNewRowsSettled = () => page.waitForFunction(() => document.querySelectorAll('[data-pane="new"] .new-item:is([data-leave], [data-enter])').length === 0, null, { timeout: T });
   // 2걸음 단계의 도우미와 같다 - 조각 글의 첫 글줄 위 한 점, New 칸의 문서 바꾸기
   const pointInUnit = async (id) => {
     await centre(`[data-testid="assign-paper-piece-${id}"]`);
@@ -8898,6 +9073,7 @@ await runStep("assign: drag an Old piece between two sentences of a New · from 
   await showOldUnit(unitY);
   await pieceOf(unitY.unit_id).waitFor({ timeout: T });
   await centre(`[data-testid="assign-new-slot-${slotE}"]`);
+  await waitNewRowsSettled();
   const slotBox = await page.locator(`[data-testid="assign-new-slot-${slotE}"]`).boundingBox();
   await dragThrough(page, await pointInUnit(unitY.unit_id), [{ x: slotBox.x + Math.min(60, slotBox.width / 2), y: slotBox.y + slotBox.height / 2 }]);
   await page.waitForTimeout(100);
@@ -8915,6 +9091,8 @@ await runStep("assign: drag an Old piece between two sentences of a New · from 
   // 저장 뒤 다음 줄로 옮겨 New 칸이 그 줄의 문서로 갔을 수 있다
   await openNewDoc(sop.id);
   await centre(`[data-testid="assign-new-slot-${slotN}"]`);
+  // 방금 Y를 E에 저장해 E의 새 문장이 펴지고 빈 자리 표시가 접히는 중이다 - 그 도중에 재면 끝난 뒤 N/A 칸이 올라가 포인터가 칸 밖에 선다
+  await waitNewRowsSettled();
   const naBox = await page.locator(`[data-testid="assign-new-slot-${slotN}"]`).boundingBox();
   await dragThrough(page, await pointInUnit(unitY.unit_id), [{ x: naBox.x + Math.min(60, naBox.width / 2), y: naBox.y + naBox.height / 2 }]);
   await page.waitForTimeout(100);

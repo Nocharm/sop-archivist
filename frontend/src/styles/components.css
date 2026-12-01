@@ -1657,6 +1657,8 @@
   .strip-check { display: inline-flex; flex: none; color: var(--accent); }
   .strip-marks .strip-check .pmark { color: var(--accent); }
   .deleted-line > .strip-check { margin-left: auto; }
+  /* 여러 줄 잇기의 차례 번호(F3-R4) - 체크 자리의 작은 숫자 딱지. Old 줄과 New 박스(.new-link-no)가 같은 꼴이라 1 ↔ 1로 읽힌다 */
+  :is(.strip-check-no, .new-link-no) { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-1); background: var(--accent); color: var(--on-accent); font: 600 var(--fs-micro) / 16px var(--font-ui); font-variant-numeric: tabular-nums; }
   /* 고른 박스의 짝(data-mate) - 고른 것이 아니라 곁에 딸린 것이라 흐린 점선 테두리만(설계 2026-11-20 D3). 고른 박스와 한 카드면 위 카드 테두리가 이긴다 */
   .pg[data-strips] .strip-lead + .strip[data-mate]::after { content: ""; position: absolute; inset: -2px; border: 1px dashed var(--accent-line); border-radius: calc(var(--r-1) + 2px); pointer-events: none; }
   .cell-piece[data-mate] { outline: 1px dashed var(--accent-line); outline-offset: -1px; }

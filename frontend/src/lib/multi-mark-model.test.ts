@@ -25,6 +25,11 @@ describe("buildCheckMarks", () => {
     expect(readCheckKey(all([1]), ["a"])).not.toBe(readCheckKey(all([]), ["a"]));
     expect(readCheckKey(all([4]), ["a"])).toBe(readCheckKey(all([]), ["a"]));
   });
+  it("the chunk key changes with the link number on a card (F3-R4) - a far chunk does not keep a stale number", () => {
+    const numbered = (no: number | null) => new Map([["a", { edge: "only" as const, count: 1, no }]]);
+    expect(readCheckKey(numbered(2), ["a"])).not.toBe(readCheckKey(numbered(null), ["a"]));
+    expect(readCheckKey(numbered(2), ["a"])).not.toBe(readCheckKey(numbered(3), ["a"]));
+  });
 });
 
 describe("readRowEdge", () => {

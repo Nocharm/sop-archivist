@@ -62,6 +62,8 @@ function createScreen() {
       screenRevision = serverRevision;
     },
     enqueueBulk: (unitIds: number[]) => act(async () => screen.commands.enqueue({ kind: "bulk", action: "delete", rows: unitIds.map((id) => ({ rowKey: `u${id}`, unitIds: [id] })), seen: new Map(unitIds.map((id) => [id, screenRevision])), reason: "", skipped: 0 })),
+    /** 여러 줄 잇기 - 줄마다 Unit 하나, 한 명령 */
+    enqueueLinkMany: (unitIds: number[]) => act(async () => screen.commands.enqueue({ kind: "link_many", plan: { kind: "count_mismatch", oldCount: unitIds.length, newCount: 1 }, rows: unitIds.map((id) => ({ rowKey: `u${id}`, docId: 1, unitIds: [id] })), boxId: unitIds[0], seen: new Map(unitIds.map((id) => [id, screenRevision])) })),
     remark: () => isRemarkOpen,
     closeRemark: () => {
       isRemarkOpen = null;
@@ -108,6 +110,16 @@ function createScreen() {
         return hold(responses).then(() => {
           if (sent.some((revision) => revision !== serverRevision)) throw new Error("409");
           serverRevision += 1;
+        });
+      }
+      if (command.kind === "link_many") {
+        // 여러 줄이 한 요청 - 하나라도 낡았으면 서버가 통째 409, 아무것도 바뀌지 않는다
+        const sent = command.rows.flatMap((item) => item.unitIds.map((id) => command.seen.get(id)));
+        log.push(`link_many ${sent.join(",")}`);
+        return hold(responses).then(() => {
+          if (sent.some((revision) => revision !== serverRevision)) throw new Error("409");
+          serverRevision += 1;
+          steps.push({ retired: -1, made: -1 });
         });
       }
       if (command.kind !== "step") throw new Error(`unexpected ${command.kind}`);
@@ -163,7 +175,7 @@ function createScreen() {
           reloads += 1;
         },
       },
-      (command) => (command.kind === "global" ? command.pending : command.kind === "step" ? { kind: "undo", docId: null, unitIds: [], place: NO_PLACE, isGlobal: true } : buildDecisionPending(command.kind === "bulk" ? "bulk" : "save", 1, command.kind === "bulk" ? command.rows.flatMap((item) => item.unitIds) : [])),
+      (command) => (command.kind === "global" ? command.pending : command.kind === "step" ? { kind: "undo", docId: null, unitIds: [], place: NO_PLACE, isGlobal: true } : buildDecisionPending(command.kind === "bulk" || command.kind === "link_many" ? "bulk" : "save", 1, command.kind === "bulk" || command.kind === "link_many" ? command.rows.flatMap((item) => item.unitIds) : [])),
     );
 
     function enqueue(kind: PendingKind, name: string, unitIds: number[], send: (ctx: SendContext) => Promise<void>, isGlobal = false) {
@@ -737,6 +749,34 @@ describe("leaving the screen", () => {
   });
 });
 
+describe("a multi-row link (F3-R4)", () => {
+  it("goes out as one command and one request, and one Undo takes it back", async () => {
+    const screen = await open();
+    await screen.enqueueLinkMany([7, 8, 9]);
+    expect(screen.pending.map((item) => [item.kind, item.unitIds])).toEqual([["bulk", [7, 8, 9]]]);
+    expect(screen.commands.listSavingRows()).toEqual(["u7", "u8", "u9"]);
+    await drain(screen);
+    await press(screen, "undo");
+    await drain(screen);
+    expect(screen.log).toEqual(["link_many 1,1,1", "undo"]);
+    expect(screen.commands.state).toEqual({ waiting: [], running: null, halted: null, asking: null });
+  });
+  it("someone else got ahead - the whole request is refused and the line stops, no row is linked in part; Retry goes through once the screen was read again (Review Focus 3)", async () => {
+    const screen = await open();
+    screen.changeElsewhere();
+    await screen.enqueueLinkMany([7, 8, 9]);
+    await drain(screen);
+    expect(screen.log).toEqual(["link_many 1,1,1"]);
+    expect(screen.commands.state.halted).toMatchObject({ reason: "409" });
+    expect(screen.pending).toEqual([]);
+    screen.reread();
+    await act(async () => screen.commands.retry());
+    await drain(screen);
+    expect(screen.log).toEqual(["link_many 1,1,1", "link_many 2,2,2"]);
+    expect(screen.commands.state).toEqual({ waiting: [], running: null, halted: null, asking: null });
+  });
+});
+
 describe("isRepeatedFollow", () => {
   const follow = (tableId: number) => ({ kind: "edit", op: { type: "follow_table", table_id: tableId, items: [{ unit_ids: [1] }], order: null } }) as unknown as AssignCommand;
   it("is a second Korean table follow on the same table before the first answers (stale plan)", () => {
@@ -766,6 +806,9 @@ describe("isRepeatedSave", () => {
   });
   it("is not when the row was linked in between - Del, link, Del deletes again", () => {
     expect(isRepeatedSave(queued(save({ isPick: true }), { kind: "link", rowKey: "u1" } as AssignCommand), save({ isPick: true }))).toBe(false);
+  });
+  it("is not when the row was linked together with other rows in between", () => {
+    expect(isRepeatedSave(queued(save({ isPick: true }), { kind: "link_many", rows: [{ rowKey: "u0" }, { rowKey: "u1" }] } as unknown as AssignCommand), save({ isPick: true }))).toBe(false);
   });
   it("counts a second Delete on the same row as repeated", () => {
     expect(isRepeatedSave(queued(save({ isPick: true })), save({ isPick: true, draft: { ...draft } }))).toBe(true);

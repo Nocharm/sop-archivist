@@ -122,6 +122,12 @@ export function formatAssignKey(id: AssignKeyId): string {
   return ASSIGN_KEYS.filter((entry) => entry.id === id).map(formatKeyPress).join(" · ");
 }
 
+/** 그 일의 첫 글쇠 하나 - 안내 띠처럼 짧게 적을 때("J/K로 늘리기 · ⇧G로 끝") */
+export function formatMainKey(id: AssignKeyId): string {
+  const entry = ASSIGN_KEYS.find((item) => item.id === id);
+  return entry === undefined ? "" : formatKeyPress(entry);
+}
+
 /** 지금 자리 - 까닭(reasonKey)은 단추 · 우클릭 메뉴가 보이는 것과 같은 답이다 */
 export interface AssignKeyContext {
   /** Old의 배정 줄을 골랐다 */
@@ -171,7 +177,7 @@ function findRefusal({ id, when }: AssignKey, ctx: AssignKeyContext): string | n
   if (!ctx.hasBox) return why("noRow");
   if (when === "ai") return ctx.hasAi ? null : why("noAi");
   // 들여쓰기는 저장 중인 값에서 이어 센다 - 이어 누른 Tab을 버리지 않는다
-  // ⇧G(여럿 고름)는 고른 박스만 있으면 된다 - 번호 칸은 들여쓰기의 조건
+  // ⇧G(범위 고르기, F3-R10)는 고른 박스만 있으면 된다 - 번호 칸은 들여쓰기의 조건
   if (when === "box") return id === "multi_pick" || ctx.hasNumberCell ? null : why("noNumber");
   if (ctx.isLocked) return why("busy");
   // 합치기는 이웃과 막는 까닭을 누를 때 따로 잰다(merge-arm-model) - 여기서는 고른 박스만 본다

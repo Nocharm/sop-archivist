@@ -14,13 +14,15 @@ import {
   pickUnderPoint,
   type BoxDragConfig,
   type DragHover,
+  type DragKeys,
+  type DragPoint,
 } from "@/lib/box-drag";
 
 describe("drag decisions", () => {
-  const press = { button: 0, altKey: false, ctrlKey: false, pointerType: "mouse" };
+  const press = { button: 0, altKey: false, ctrlKey: false, metaKey: false, pointerType: "mouse" };
   it("canStartDrag: only a plain left mouse press outside guarded children", () => {
     expect(canStartDrag(press, false)).toBe(true);
-    for (const bad of [{ button: 2 }, { ctrlKey: true }, { altKey: true }, { pointerType: "touch" }]) expect(canStartDrag({ ...press, ...bad }, false)).toBe(false);
+    for (const bad of [{ button: 2 }, { ctrlKey: true }, { metaKey: true }, { altKey: true }, { pointerType: "touch" }]) expect(canStartDrag({ ...press, ...bad }, false)).toBe(false);
     expect(canStartDrag(press, true)).toBe(false);
   });
   it("hasPassedThreshold: a drag from 4px of travel", () => {
@@ -331,7 +333,7 @@ describe("attachBoxDrag", () => {
     move(30, 10);
     release(31, 12);
     expect(config.onDrop).toHaveBeenCalledTimes(1);
-    expect(config.onDrop).toHaveBeenCalledWith("src", { x: 31, y: 12 }, { x: 10, y: 10 });
+    expect(config.onDrop).toHaveBeenCalledWith("src", { x: 31, y: 12 }, { x: 10, y: 10 }, { add: false });
     expect(config.onEnd).toHaveBeenCalledWith("src", false);
     box.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     expect(clicks).toHaveBeenCalledTimes(0);
@@ -367,6 +369,42 @@ describe("attachBoxDrag", () => {
     expect(target.hasAttribute("data-drop")).toBe(false);
     expect(status()!.textContent).toBe("");
     target.remove();
+  });
+
+  it("tells every move and the drop whether Ctrl or Cmd is held - pressed mid-drag it re-reads the place without a mouse move (F3-R8)", () => {
+    const onMove = vi.fn((_source: string, _point: DragPoint, _start: DragPoint, keys: DragKeys): DragHover => ({ state: "ok", dest: keys.add ? "+ add" : "→ replace" }));
+    const config = attach({ onMove });
+    const dest = () => card()!.querySelector(".drag-card-dest")!.textContent;
+    press(box);
+    move(30, 10);
+    expect([onMove.mock.lastCall?.[3], dest()]).toEqual([{ add: false }, "→ replace"]);
+    key("keydown", "Control");
+    expect([onMove.mock.lastCall?.[3], dest()]).toEqual([{ add: true }, "+ add"]);
+    key("keyup", "Control");
+    expect(dest()).toBe("→ replace");
+    key("keydown", "Meta");
+    expect(dest()).toBe("+ add");
+    window.dispatchEvent(mouse("pointerup", 30, 10, { metaKey: true }));
+    expect(config.onDrop).toHaveBeenCalledWith("src", { x: 30, y: 10 }, { x: 10, y: 10 }, { add: true });
+  });
+
+  it("reads the key from the pointer events too, and a drag never starts with Ctrl or Cmd already down", () => {
+    type Args = [source: string, point: DragPoint, start: DragPoint, keys: DragKeys];
+    const onMove = vi.fn<(...args: Args) => DragHover>(() => ({ state: "ok" }));
+    const onDrop = vi.fn<(...args: Args) => void>();
+    const config = attach({ onMove, onDrop });
+    for (const held of [{ ctrlKey: true }, { metaKey: true }]) {
+      press(box, 10, 10, held);
+      move(30, 10);
+      expect(config.onStart).not.toHaveBeenCalled();
+      release(30, 10);
+    }
+    press(box);
+    move(30, 10);
+    window.dispatchEvent(mouse("pointermove", 31, 10, { ctrlKey: true }));
+    expect(onMove.mock.lastCall?.[3]).toEqual({ add: true });
+    window.dispatchEvent(mouse("pointerup", 31, 10, { ctrlKey: false }));
+    expect(onDrop.mock.lastCall?.[3]).toEqual({ add: false });
   });
 
   it("keeps one status text while attached and removes it with the last detach", () => {

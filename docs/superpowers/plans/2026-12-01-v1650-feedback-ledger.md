@@ -13,9 +13,9 @@
 | 1-E | `fix/original-list-numbering` | 합침 | v1.7.4 · `649ca3e1` | vitest 2949 · lint · tsc · build OK · Space preview · Original 88 | 회사 PC 실사례 확인(F19-AC3) — lvlOverride가 있으면 처방이 안 걸림 |
 | G1 | 1단계 큰 게이트 | 합침 | v1.7.4 · `77df3ceb` | 대비 감사 ALL PASS(라이트 · 다크) · 짝 풀기 주입 측정 라이트 6.33 · 다크 8.33/9.33 · 꺼진 항목 4.6 | 사용자 답 "계속" |
 | 2-A | `fix/link-pair-together` | 합침 | v1.7.5 · `3f87f7bc` | pytest 3870 · vitest 3003 · lint · tsc · ruff · build OK · 스모크 pair · link · practice · outputs 521/523(grip 단계는 dev에서도 같은 차례 의존 실패) | 검토 막음 1 고침 · 재검토 막음 0 |
-| 2-B | `feat/multi-link-1-save` | 진행 |  |  | 모음 `feat/multi-link` |
+| 2-B | `feat/multi-link-1-save` | 합침 | v1.7.7 · `b3952cd5`(모음) | pytest 3872 · vitest 3088 · build OK · 'multi-link' 23 · assign/practice/documents/order 2267 | 검토 막음 0 · 권함 3 고침 |
 | 2-C | `feat/pair-rules` | 합침 | v1.7.6 · `a98e7ae8` | pytest 3879 · vitest 3013 · lint · tsc · ruff · build OK · 스모크 pair · Pair view · practice 396 | 검토 막음 1('둘 다'가 1:2 짝을 곧바로 풂) 고침 · 재검토 막음 0 · 따르기 창 · 칩 · 한 번에 맺기를 누르는 스모크 단계 없음 |
-| 2-D | `feat/multi-link-2-keys` | 대기 |  |  | 끝나면 모음을 dev에 |
+| 2-D | `feat/multi-link-2-keys` | 합침 | v1.7.7 · `e9959152`(모음) | vitest 3105 · lint · tsc · build OK · ⇧G · multi-link · practice 124 → 40 | 검토 막음 0 · 권함 2 고침(목차 블록에서 고름 사라짐 · 설명서 New Ctrl) |
 | G2 | 2단계 큰 게이트 | 대기 |  |  | FULL 스모크 + 감사 넷 |
 | 3-A | `fix/caption-names` | 대기 |  |  |  |
 | 3-B | `feat/tobe-hide-sections` | 대기 |  |  | Alembic 0042 |
@@ -44,10 +44,14 @@
 - 1-B: `smoke/assign.mjs` 'a far pair on screen…' — 괄호선이 보일 때 안내 줄 0 → 1(F14-R2), 둘째 절반은 `data-dir=down`을 기다림(check 수 그대로)
 - 2-A: `smoke/assign.mjs` 'a one-language link on a KO/EN pair row …' — 짝을 풀던 동작이 짝째 잇기로 바뀌어 같은 11 check으로(두 단위 싣고 풀지 않음 · 짝 유지 · merged 아님 · Ctrl+Z 한 번), 후보는 다른 출처 없는 New만
 - 2-C: `smoke/assign.mjs:10830-10831` 배정된 조각 끌어 짝 — `expectRefused` 둘 → `expectOffered` 둘(F2-R2가 배정된 줄 맺기를 전제, 4 check 그대로)
+- 2-B: `smoke/assign.mjs:841-851 · 8106` Shift+클릭 → `PICK_MULTI`(Ctrl/⌘) — Shift가 이제 범위라 사이 줄까지 들어옴(check 수 그대로). 'drag an Old piece between two sentences of a New …' 7 · 8번에 New 줄 들고 남이 끝나기를 기다림(경주)
+- 2-D: `smoke/assign.mjs:875 · 879` ⇧G 단계 check 이름 둘(하나 켜기 → 범위 시작 · J로 늘리고 ⇧G로 끝), 기준 그대로
 
 ## 아침에 볼 것
 - 기존 스모크 차례 의존: 'a language change merges a neighbour pair…' 뒤에 'the grip reorders a pair card…'를 돌리면 손잡이 끌기 안내가 안 뜬다 — dev(3207754d)에서도 재현, 단독이면 통과. G2 FULL 스모크에서 다시 볼 것
 - 2-A 재검토 참고: 한 Old 줄이 같은 New 문서의 번역 이음 문장과 제 언어 문장 둘로 가면 결과물 A가 `split`으로 적을 수 있음(실제로 생기는 꼴인지 미확인)
+
+- 2-B 확인 중 찾은 기존 스모크 문제(dev에서도 재현): 'drag an Old piece between two sentences of a New · from Assign …'의 N/A 칸 재기가 저장 직후 줄 들고 남 움직임과 경주(2-B에서 기다림을 더해 고침), 'drag a box onto its same-language neighbour to merge…'의 'a one-language document has three free sentences in a row'는 앞 단계가 자료를 써 버리면 실패(차례 의존). G2 FULL 스모크에서 다시 볼 것
 
 ## 사용자 답 (큰 게이트)
 

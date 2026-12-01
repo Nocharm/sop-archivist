@@ -49,6 +49,8 @@ interface OldPaneProps {
   pickedIds: ReadonlySet<number>;
   /** 여럿 고른 줄(Shift) - Unit → 줄 키. 짝 고르기의 pickedIds와 따로, 덩어리 표시로 그린다 */
   checkedRows?: ReadonlyMap<number, string>;
+  /** 여러 줄 잇기의 차례 번호(F3-R4) - Unit → 번호 */
+  checkNumbers?: ReadonlyMap<number, number>;
   /** 확인이 남은 누락 의심 경고가 걸린 문단 - 그 줄에 경고 표시가 붙는다 */
   warnBlockIds: ReadonlySet<number>;
   statusOf: (unitId: number) => ViewUnit["status"] | undefined;
@@ -87,7 +89,8 @@ interface OldPaneProps {
   pickWholeBundle: boolean;
   /** Shift는 일괄 고르기 */
   /** isMargin - 문단 상자의 글 밖(여백·앞머리)을 눌렀다 */
-  onUnitClick: (unitId: number, keys: { shiftKey: boolean }, isMargin: boolean) => void;
+  /** additive - Ctrl 또는 ⌘를 누른 채 눌렀다(맥의 Ctrl+클릭은 우클릭이다) */
+  onUnitClick: (unitId: number, keys: { shiftKey: boolean; additive?: boolean }, isMargin: boolean) => void;
   /** 우클릭·메뉴 글쇠 - 누른 자리와 글자 자리 */
   onUnitContextMenu?: (unitId: number, at: { x: number; y: number }, caret: { blockId: number; offset: number } | null) => void;
   /** 번호 칸 손잡이 - 주면 번호 칸을 눌러 문단 번호를 고친다(작성자만, 쪼개기 편집이라 Ctrl+Z로 되돌린다) */
@@ -156,9 +159,10 @@ export function OldPane({ paneRef, ...props }: OldPaneProps) {
       scope: props.scope,
       pickedIds: props.pickedIds,
       checkedRows: props.checkedRows,
+      checkNumbers: props.checkNumbers,
       held: props.held,
       warnBlockIds: props.warnBlockIds,
-      onUnitClick: (unitId, _at, event) => props.onUnitClick(unitId, { shiftKey: event.shiftKey }, !(event.target as HTMLElement).closest(".su[data-unit]")),
+      onUnitClick: (unitId, _at, event) => props.onUnitClick(unitId, { shiftKey: event.shiftKey, additive: event.ctrlKey || event.metaKey }, !(event.target as HTMLElement).closest(".su[data-unit]")),
       onUnitContextMenu: props.onUnitContextMenu,
       shiftClickPicks: true,
       pickWholeBundle: props.pickWholeBundle,
@@ -181,9 +185,10 @@ export function OldPane({ paneRef, ...props }: OldPaneProps) {
         scope={props.scope}
         pickedIds={props.pickedIds}
         checkedRows={props.checkedRows}
+        checkNumbers={props.checkNumbers}
         held={props.held}
         warnBlockIds={props.warnBlockIds}
-        onUnitClick={(unitId, _at, event) => props.onUnitClick(unitId, { shiftKey: event.shiftKey }, !(event.target as HTMLElement).closest(".su[data-unit]"))}
+        onUnitClick={(unitId, _at, event) => props.onUnitClick(unitId, { shiftKey: event.shiftKey, additive: event.ctrlKey || event.metaKey }, !(event.target as HTMLElement).closest(".su[data-unit]"))}
         onUnitContextMenu={props.onUnitContextMenu}
         onUnitDoubleClick={props.onUnitDoubleClick}
         onRangeSelect={props.onRangeSelect}

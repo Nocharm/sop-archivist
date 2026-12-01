@@ -249,6 +249,8 @@ interface PaperProps {
   pickedIds?: ReadonlySet<number>;
   /** 여럿 고른 줄(Shift) - Unit → 판단 줄 키. 이어진 카드마다 테 하나와 "n줄 고름" 꼬리표, 줄마다 칠 · 왼쪽 막대 · 오른쪽 체크(11-25 명세 §9) */
   checkedRows?: ReadonlyMap<number, string>;
+  /** 여러 줄 잇기의 차례 번호(F3-R4) - Unit → 번호. 여럿 고른 줄의 오른쪽 체크 자리에 숫자로 보인다 */
+  checkNumbers?: ReadonlyMap<number, number>;
   /** 먼저 고른 쪽의 용지다 - 다른 문서를 마지막에 눌렀다. 뿌리 표시 하나(data-held)라 덩어리를 다시 그리지 않는다 */
   held?: boolean;
   /** 나눌 자리 미리 보기(고른 단위 안) */
@@ -430,6 +432,7 @@ export function Paper({
   partnerIds,
   pickedIds,
   checkedRows,
+  checkNumbers,
   held = false,
   cut,
   warnBlockIds,
@@ -617,11 +620,11 @@ export function Paper({
       for (const card of cards) {
         const mark = cardMarks.get(card[0].key);
         if (!mark) continue;
-        card.forEach((row, index) => result.set(row.key, { edge: readRowEdge(mark.edge, index, card.length), count: index === 0 ? mark.count : null, firstUnitId: readRowUnitId(card[0]) ?? -1 }));
+        card.forEach((row, index) => result.set(row.key, { edge: readRowEdge(mark.edge, index, card.length), count: index === 0 ? mark.count : null, firstUnitId: readRowUnitId(card[0]) ?? -1, no: checkNumbers?.get(readRowUnitId(row) ?? -1) ?? null }));
       }
     }
     return result;
-  }, [checkedRows, cardGroups, hasNoise, model]);
+  }, [checkedRows, checkNumbers, cardGroups, hasNoise, model]);
   // 접기 칸 - 부분마다 문서 순서로, 이웃한 짝 카드는 한 칸(첫 줄 key)
   const hasFold = strips?.fold !== undefined;
   const foldCells = useMemo(() => {
@@ -1202,7 +1205,12 @@ export function Paper({
   }
 
   /** 조각 끝 아이콘 표시 - 고른 조각의 것만 Tab으로 닿는다(수천 개가 Tab 순서에 들지 않게). 짝 카드 안이면 짝 표시는 카드가 대신한다 */
-  function renderMarks(unit: ViewUnit | undefined, hasWarn: boolean, className: string, inPairCard = false, isChecked = false): ReactNode {
+  /** 여럿 고른 줄의 표시 이름 - 여러 줄 잇기의 차례 번호가 있으면 그 번호까지 */
+  function readCheckLabel(checkNo: number | null | undefined): string {
+    return checkNo == null ? t("paper.checked") : t("paper.checkedNo", { n: checkNo });
+  }
+
+  function renderMarks(unit: ViewUnit | undefined, hasWarn: boolean, className: string, inPairCard = false, isChecked = false, checkNo: number | null = null): ReactNode {
     if (!strips) return null;
     const marks = new Set<PaperMark>();
     if (unit) {
@@ -1214,8 +1222,9 @@ export function Paper({
       <span className={className}>
         {/* 여럿 고른 줄의 오른쪽 체크 - 끝 아이콘의 첫 자리라 따로 띄우지 않는다 */}
         {isChecked && (
-          <span className="pmark-host strip-check" role="img" aria-label={t("paper.checked")} data-tip={t("paper.checked")} data-testid={`${testId}-check-${unit?.id ?? "x"}`}>
-            <Check size={14} strokeWidth={2} className="pmark" aria-hidden />
+          <span className="pmark-host strip-check" role="img" aria-label={readCheckLabel(checkNo)} data-tip={readCheckLabel(checkNo)} data-testid={`${testId}-check-${unit?.id ?? "x"}`}>
+            {/* 여러 줄 잇기의 차례 번호가 있으면 체크 대신 그 숫자(F3-R4) */}
+            {checkNo === null ? <Check size={14} strokeWidth={2} className="pmark" aria-hidden /> : <span className="strip-check-no" data-testid={`${testId}-check-no-${unit?.id ?? "x"}`}>{checkNo}</span>}
           </span>
         )}
         {MARK_ORDER.filter((mark) => marks.has(mark)).map((mark) => {
@@ -1676,7 +1685,7 @@ export function Paper({
           {renderPendingPills((place) => (place.at === "box" && place.unitId === unitId) || (place.at === "table" && row.type === "table" && place.tableId === row.item.table.id))}
           {renderWaitChip(unitId)}
           {pills}
-          {renderMarks(unit, hasWarn, "strip-marks", inPairCard, rowChecks.has(row.key))}
+          {renderMarks(unit, hasWarn, "strip-marks", inPairCard, rowChecks.has(row.key), rowChecks.get(row.key)?.no ?? null)}
           {row.type === "piece" && renderLang(unit)}
       </StripBox>
     );
@@ -1917,8 +1926,8 @@ export function Paper({
           <span className="deleted-text">{[line.kind, line.text].filter((part) => part !== null && part !== "").join(" · ")}</span>
           {renderWaitChip(unitId)}
           {rowChecks.has(rows[0].key) && (
-            <span className="strip-check" role="img" aria-label={t("paper.checked")} data-tip={t("paper.checked")}>
-              <Check size={14} strokeWidth={2} aria-hidden />
+            <span className="strip-check" role="img" aria-label={readCheckLabel(rowChecks.get(rows[0].key)?.no)} data-tip={readCheckLabel(rowChecks.get(rows[0].key)?.no)}>
+              {rowChecks.get(rows[0].key)?.no == null ? <Check size={14} strokeWidth={2} aria-hidden /> : <span className="strip-check-no">{rowChecks.get(rows[0].key)?.no}</span>}
             </span>
           )}
         </button>

@@ -323,7 +323,7 @@ export function hasDraftChange(draft: Pick<RowDraft, "destination" | "texts" | "
   return [draft.texts, draft.captionTexts ?? {}].some((map) => Object.keys(map).length > 0);
 }
 
-interface SourceUnit {
+export interface SourceUnit {
   id: number;
   kind: string;
   lang: ViewUnit["lang"];
@@ -358,11 +358,18 @@ export function listJoinedTargetIds(destination: Destination | null): number[] {
   return destination?.kind === "join" ? [destination.targetId] : [];
 }
 
+/** 잇기의 짝째 계획 - units는 이번 저장이 잇는 줄 단위, sourcesOf는 고른 새 문장이 이어 받을 줄 단위, translationIds는 번역 이음이 되는 새 문장 */
+export interface RowLinkPlan<T extends SourceUnit = SourceUnit> {
+  units: T[];
+  sourcesOf: (targetId: number) => number[] | undefined;
+  translationIds: ReadonlySet<number>;
+}
+
 /**
  * 잇기의 짝째 계획(F1) - 줄 단위(짝이면 모두)와 고른 새 문장(묶음에 온 것만)으로 pair-link-model을 부른다. units는 이번 저장의 줄 단위,
  * sourcesOf는 고른 새 문장이 이어 받을 줄 단위. 짝을 풀지 않는다 - 한 언어뿐인 New에는 짝 둘 다 잇는다(번역 이음).
  */
-export function planRowLink<T extends SourceUnit>(destination: Destination | null, context: { units: readonly T[]; group: Group | null }): { units: T[]; sourcesOf: (targetId: number) => number[] | undefined; translationIds: ReadonlySet<number> } {
+export function planRowLink<T extends SourceUnit>(destination: Destination | null, context: { units: readonly T[]; group: Group | null }): RowLinkPlan<T> {
   const decided = new Map((context.group?.units ?? []).map((unit) => [unit.unit_id, unit.decision.disposition]));
   const olds = context.units.map((unit) => ({ ...unit, pair_id: unit.pair_id ?? null, disposition: decided.get(unit.id) }));
   const units = new Set(collectPairUnits(olds).map((unit) => unit.id));
@@ -588,15 +595,16 @@ export function echoTarget(target: GroupTarget, sources: number[] = target.sourc
  * 보낼 곳은 바꾸기다: 줄의 칸 새 문장(과 번역)은 새 자리로 바뀌거나 지우고, 이미 쓴 문서(입구 2) 문장에서는 줄 단위를 출처에서 뺀다
  * (줄만 출처였던 문장은 removed로 보내 서버가 미배정으로 돌린다). 보낼 곳이 link · join이면 짝째 잇는다(planRowLink - 같은 언어 문장이 있으면
  * 언어끼리, 없는 언어의 줄 단위는 고른 문장 모두에). 변경 종류는 싣지 않는다(서버가 정한다). 짝은 잇기 때문에 풀리지 않는다(F1-R5).
+ * linkPlan - 여러 줄을 한 요청으로 잇는 쪽(multi-link-model)이 줄마다 세운 짝째 계획을 합쳐 넘긴다. 없으면 context.units를 한 줄로 보고 여기서 세운다.
  */
-export function buildGroupSave(draft: RowDraft, context: SaveContext, action: "confirm" | "hold", holdReason = ""): GroupSaveInput {
+export function buildGroupSave(draft: RowDraft, context: SaveContext, action: "confirm" | "hold", holdReason = "", linkPlan?: RowLinkPlan): GroupSaveInput {
   const { destination } = draft;
   if (!destination && action !== "hold") throw new Error("destination required");
   const existing = context.group?.targets ?? [];
   const picked = new Set(listJoinedTargetIds(destination));
   const isJoining = destination?.kind === "link" || destination?.kind === "join";
   // 짝째 잇기 - 짝 안의 삭제 · 이동한 단위는 이번 저장의 줄이 아니다(묶음의 다른 단위처럼 지금 그대로 싣는다)
-  const link = isJoining ? planRowLink(destination, context) : null;
+  const link = isJoining ? (linkPlan ?? planRowLink(destination, context)) : null;
   const active = link?.units ?? context.units;
   const rowIds = new Set(active.map((unit) => unit.id));
   const units: GroupSaveInput["units"] = active.map((unit) => ({

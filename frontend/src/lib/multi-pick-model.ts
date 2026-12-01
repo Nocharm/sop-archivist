@@ -1,4 +1,4 @@
-// 여럿 고른 줄의 합치기 · 표 벗기기 · 배정 취소 · 언어 바꾸기 계획과 ⇧G 고름(쪼개기 먼저 설계 §9, 명세 G1) - 이웃 검사와 막는 까닭만 화면이 본다(합치기와 같다).
+// 여럿 고른 줄의 합치기 · 표 벗기기 · 배정 취소 · 언어 바꾸기 계획과 Old 여럿 고르기(클릭 하나 · Shift 범위 · Ctrl/⌘ 더하기, F3-R1) - 이웃 검사와 막는 까닭만 화면이 본다(합치기와 같다).
 // 언어마다 합치기 · 짝 다시 맺기 · 표마다의 벗기기는 서버 편집 merge_rows · set_layout_tables가 한 편집으로 한다.
 import type { UnitRow, ViewTable, ViewUnit } from "@/lib/api-sop";
 import { MERGE_BLOCKER_KEYS, getMergeBlocker } from "@/lib/paper-model";
@@ -73,12 +73,152 @@ export function listNewRows(unitIds: readonly number[], units: ReadonlyMap<numbe
   return [...rows.values()];
 }
 
-/** 줄 키 하나를 고름에 넣거나 뺀다. 클릭은 처음 고를 때 고르고 있던 줄도 넣고(Shift+클릭의 규칙), 글쇠(⇧G)는 그 줄만 */
+/** 줄 키 하나를 고름에 넣거나 뺀다. 클릭은 처음 고를 때 고르고 있던 줄도 넣고(Ctrl+클릭의 규칙), key는 그 줄만 */
 export function toggleChecked(checked: ReadonlySet<string>, key: string, active: string | null, via: "click" | "key"): Set<string> {
   const next = new Set(checked);
   if (!next.delete(key)) next.add(key);
   if (via === "click" && active !== null && checked.size === 0 && active !== key) next.add(active);
   return next;
+}
+
+/**
+ * Old 여럿 고름(F3-R1). checked는 고른 줄 키, anchor는 마지막에 고른 줄(Shift 범위의 기준) · anchorBox는 그때 누른 박스(짝 줄은 박스가 둘이라 어느 쪽에서 시작했는지), base는 지금 범위를 얹기 전의 고름,
+ * skipped는 범위에 쓸려 든 확정 · 삭제 줄 - 고른 표시와 일괄 삭제 · 배정 취소에는 들지만 잇기에서는 건너뛴다(확정을 덮어쓰지 않는다, 띠에 "n줄 건너뜀").
+ * checked가 비면(다른 곳에서 비웠다) 나머지는 낡은 값이라 읽지 않는다.
+ */
+export interface OldPicks {
+  checked: ReadonlySet<string>;
+  anchor: string | null;
+  anchorBox: number | null;
+  base: ReadonlySet<string>;
+  skipped: ReadonlySet<string>;
+}
+
+export const NO_OLD_PICKS: OldPicks = { checked: new Set(), anchor: null, anchorBox: null, base: new Set(), skipped: new Set() };
+
+/**
+ * 범위가 밟는 자리 - 화면 차례(J/K가 밟는 차례)의 박스 하나. 짝 줄은 박스마다 한 자리라 같은 key가 두 번 나온다(한/영 따로 문서에서는 멀리 떨어져).
+ * boxId를 모르면(Pair view의 줄 자리) 그 줄의 첫 자리로 친다
+ */
+export interface RangeRow {
+  key: string;
+  docId: number;
+  boxId?: number | null;
+}
+
+/** one = 그냥 클릭, range = Shift+클릭 · ⇧G 범위의 J/K, toggle = Ctrl/⌘+클릭 */
+export type OldPress = "one" | "range" | "toggle";
+
+export interface OldPressContext {
+  /** 지금 고른 줄 - 아직 여럿 고르지 않았을 때 범위의 기준이고 첫 Ctrl+클릭이 함께 넣는다. ⇧G 범위의 J/K는 null(기준점은 OldPicks에) */
+  active: string | null;
+  /** 지금 고른 박스와 이번에 누른 박스(그 줄의 Unit) - 범위는 박스에서 박스까지다. 모르면 그 줄의 첫 자리 */
+  activeBoxId?: number | null;
+  boxId?: number | null;
+  order: readonly RangeRow[];
+  /** 확정 · 삭제 줄인가 - 사람이 Ctrl로 콕 집은 줄이 아니면 잇기에서 건너뛴다 */
+  isSettled: (key: string) => boolean;
+}
+
+/**
+ * Old 박스를 누른 뜻(F3-R1) - Shift = 범위, Ctrl/⌘(additive) = 하나 더하기 · 빼기, 아니면 그 줄 하나. 고칠 수 없으면 늘 그 줄 하나다.
+ * 범위는 Assign 용지에서만이다 - Pair view의 Shift+클릭은 지금처럼 하나씩 넣고 뺀다(한 줄에 두 언어가 나란해 줄 차례가 용지와 다르다)
+ */
+export function readOldPress(keys: { shiftKey: boolean; additive?: boolean }, context: { canEdit: boolean; isPairView: boolean }): OldPress {
+  if (!context.canEdit || !(keys.shiftKey || keys.additive === true)) return "one";
+  return keys.shiftKey && !context.isPairView ? "range" : "toggle";
+}
+
+/** 줄 이동 차례(박스마다 한 자리)에서 범위가 밟을 자리 - 박스마다 그대로 두고(짝 줄은 두 번), 줄이 아닌 자리(목차 블록)는 뺀다 */
+export function listRangeRows(walk: readonly { key: string | null; boxId: number | null }[], rows: ReadonlyMap<string, { documentId: number }>): RangeRow[] {
+  return walk.flatMap(({ key, boxId }) => {
+    const row = key === null ? undefined : rows.get(key);
+    return key === null || row === undefined ? [] : [{ key, docId: row.documentId, boxId }];
+  });
+}
+
+/** 그 박스의 자리 - 박스를 모르거나 차례에 없으면 그 줄의 첫 자리 */
+function findRangePlace(order: readonly RangeRow[], key: string | null, boxId: number | null | undefined): number {
+  const at = boxId == null ? -1 : order.findIndex((row) => row.boxId === boxId && row.key === key);
+  return at >= 0 ? at : order.findIndex((row) => row.key === key);
+}
+
+/**
+ * Old 줄을 눌렀다(F3-R1). 그냥 = 그 줄 하나(여럿 고름은 비운다), Shift = 마지막에 고른 박스부터 누른 박스까지 화면에서 그 사이에 놓인 줄(같은 문서, 화면 차례 -
+ * 같은 기준에서 다시 누르면 범위를 바꾼다. 줄이 아니라 박스로 자른다 - 한/영 따로 문서의 짝 줄은 두 박스가 멀리 떨어져 있다), Ctrl/⌘ = 하나 더하기 · 빼기. 다른 문서의 줄은 범위로 잡지 않는다 - 누른 줄 하나만 더하고 그 줄이 새 기준이 된다(Ctrl로는 문서를 넘어 더한다).
+ */
+export function pressOldRow(picks: OldPicks, key: string, press: OldPress, context: OldPressContext): OldPicks {
+  const pressedBox = context.boxId ?? null;
+  if (press === "one") return { ...NO_OLD_PICKS, anchor: key, anchorBox: pressedBox };
+  const live = picks.checked.size > 0 ? picks : NO_OLD_PICKS;
+  if (press === "toggle") {
+    const checked = toggleChecked(live.checked, key, context.active, "click");
+    // 함께 딸려 든 지금 줄은 사람이 콕 집은 것이 아니다 - 확정 · 삭제 줄이면 잇기에서 건너뛴다
+    const swept = [...checked].filter((item) => item !== key && !live.checked.has(item) && context.isSettled(item));
+    return { checked, anchor: key, anchorBox: pressedBox, base: checked, skipped: new Set([...live.skipped, ...swept].filter((item) => item !== key && checked.has(item))) };
+  }
+  // 기준 - 여럿 고르는 중이면 마지막에 고른 박스, 아니면 지금 고른 박스
+  const [anchor, anchorBox] = live.anchor !== null ? [live.anchor, live.anchorBox] : [context.active, context.activeBoxId ?? null];
+  const from = findRangePlace(context.order, anchor, anchorBox);
+  const to = findRangePlace(context.order, key, pressedBox);
+  const isOneDoc = from >= 0 && to >= 0 && context.order[from].docId === context.order[to].docId;
+  // 기준이 없거나 다른 문서 - 지금 고름에 누른 줄만 더하고 거기서 다시 시작한다
+  const base = isOneDoc ? live.base : live.checked;
+  const span = isOneDoc ? [...new Set(context.order.slice(Math.min(from, to), Math.max(from, to) + 1).map((row) => row.key))] : [key];
+  const swept = span.filter((item) => !base.has(item) && context.isSettled(item));
+  return { checked: new Set([...base, ...span]), anchor: isOneDoc ? anchor : key, anchorBox: isOneDoc ? anchorBox : pressedBox, base, skipped: new Set([...[...live.skipped].filter((item) => base.has(item)), ...swept]) };
+}
+
+/**
+ * ⇧G 범위 고르기(F3-R10) - 켠 쪽. 켜진 동안 J/K로 간 박스까지 기준점부터 고른다(Excel Shift+화살표 - 되돌아가면 줄어든다).
+ * Old의 기준점 · 앞 고름은 OldPicks(anchor · anchorBox · base)에 두고, New는 여기에 둔다(기준 박스 · 범위를 얹기 전 고름)
+ */
+export type KeyRange = { side: "old" } | NewKeyRange;
+
+export interface NewKeyRange {
+  side: "new";
+  anchor: number;
+  base: ReadonlySet<number>;
+}
+
+/** ⇧G - Old 범위를 켠다. 지금 박스가 기준점이고 앞 고름(끝난 범위 · Ctrl로 넣은 줄)에 지금 줄을 더한다. 확정 · 삭제 줄이면 범위의 줄처럼 잇기에서 건너뛴다 */
+export function startOldKeyRange(picks: OldPicks, key: string, boxId: number | null, isSettled: (key: string) => boolean): OldPicks {
+  const live = picks.checked.size > 0 ? picks : NO_OLD_PICKS;
+  const swept = !live.checked.has(key) && isSettled(key) ? [key] : [];
+  return { checked: new Set([...live.checked, key]), anchor: key, anchorBox: boxId, base: live.checked, skipped: new Set([...live.skipped, ...swept]) };
+}
+
+/** 켜진 동안 J/K로 간 박스 - 기준점부터 그 박스까지. Shift+클릭 범위와 같은 셈이다(같은 문서, 화면 차례, 다른 문서면 그 줄부터 다시) */
+export function stepOldKeyRange(picks: OldPicks, key: string, boxId: number | null, context: Pick<OldPressContext, "order" | "isSettled">): OldPicks {
+  return pressOldRow(picks, key, "range", { active: null, boxId, ...context });
+}
+
+/** ⇧G - New 범위를 켠다. 지금 박스가 기준점이고 앞 고름에 더한다 */
+export function startNewKeyRange(checked: ReadonlySet<number>, unitId: number): { range: NewKeyRange; checked: ReadonlySet<number> } {
+  return { range: { side: "new", anchor: unitId, base: checked }, checked: new Set([...checked, unitId]) };
+}
+
+/** 켜진 동안 J/K로 간 New 박스 - 기준점부터 그 박스까지(order는 J/K가 밟는 박스 차례). 차례에 없는 박스면 기준점과 그 박스만 */
+export function stepNewKeyRange(range: NewKeyRange, order: readonly number[], unitId: number): Set<number> {
+  const [from, to] = [order.indexOf(range.anchor), order.indexOf(unitId)];
+  const span = from < 0 || to < 0 ? [range.anchor, unitId] : order.slice(Math.min(from, to), Math.max(from, to) + 1);
+  return new Set([...range.base, ...span]);
+}
+
+/** J/K가 밟을 차례 - Old 범위 고르기 동안은 목차 · 표지 · 개정 이력 블록을 건너뛴다(블록에 서면 줄 고름이 비어 그때까지 고른 줄을 잃는다) */
+export function listKeyWalk(walk: readonly string[], isRanging: boolean, isBlock: (key: string) => boolean): readonly string[] {
+  return isRanging ? walk.filter((key) => !isBlock(key)) : walk;
+}
+
+/** 범위 고르기가 아직 켜져 있나 - 그 쪽 고름이 비었거나(Esc · 잇기 · 그냥 클릭) 다른 쪽을 골랐으면(New를 고르면) 끝났다. 고름은 남는다 */
+export function isKeyRangeLive(range: KeyRange | null, now: { side: "old" | "new" | null; oldCount: number; newCount: number }): boolean {
+  if (range === null || range.side !== now.side) return false;
+  return (range.side === "old" ? now.oldCount : now.newCount) > 0;
+}
+
+/** 잇기에 실을 줄 - 고른 줄에서 범위에 쓸려 든 확정 · 삭제 줄을 뺀다 */
+export function listLinkKeys(picks: OldPicks): string[] {
+  return [...picks.checked].filter((key) => !picks.skipped.has(key));
 }
 
 /** 고른 줄 중 이미 배정된 것을 뺀 배정 취소 대상 - 남은 것이 없으면 까닭. 짝 줄은 구성원 모두 */

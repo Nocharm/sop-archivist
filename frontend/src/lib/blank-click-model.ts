@@ -18,6 +18,14 @@ export interface BlankClickState {
   isPicking: boolean;
 }
 
+/**
+ * 나눌 선이 놓인 문단 상자의 글 밖(여백 · 앞머리)을 눌렀나 - 그러면 선을 거둔다(선을 풀 길이 Esc · 취소 단추뿐이라 어려웠다, 사용자 보고 2026-11-19).
+ * Shift를 누른 채면 거두지 않는다 - 여럿 고르기의 누름이다(범위 고르기가 들어와도 그대로, F3)
+ */
+export function isCutMarginClick(press: { isMargin: boolean; shiftKey: boolean }, cut: { hasLine: boolean; isSameRow: boolean }): boolean {
+  return press.isMargin && cut.hasLine && !press.shiftKey && cut.isSameRow;
+}
+
 export function resolveBlankClick(state: BlankClickState): "none" | "clear_cut" | "end_mode" | "clear_all" {
   if (!state.isSheetArea || state.isOnBox || state.hasTextSelection || state.isDragging) return "none";
   if (state.hasCut) return "clear_cut";

@@ -1,5 +1,6 @@
 // 고름 두 겹(11-23 명세 C1) - 누른 조각은 진하게(data-sel), 그것이 든 짝 카드 · 표는 얇은 테(data-group)와 꼬리표 하나
-import { createElement } from "react";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
@@ -12,6 +13,13 @@ import { buildPickScope } from "@/lib/pick-scope-model";
 import { Paper } from "./paper";
 
 type PaperProps = Parameters<typeof Paper>[0];
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof ResizeObserver;
 
 function block(id: number, text: string, extra: Partial<ViewBlock> = {}): ViewBlock {
   return {
@@ -121,5 +129,33 @@ describe("rows picked together on the paper", () => {
   it("marks a folded deleted line the same way", () => {
     const h = html({ ...deletedCellPick, selectedId: null, scope: null, checkedRows: new Map([[1, "u1"]]) });
     expect(h).toMatch(/class="deleted-line"[^>]*data-check="only"/);
+  });
+});
+
+describe("several picked rows (F3)", () => {
+  it("shows the link order number in the check slot of a numbered row, and the plain check on a row without one", () => {
+    const h = html({ model: pairModel, checkedRows: new Map([[5, "r5"], [6, "r5"], [8, "r8"]]), checkNumbers: new Map([[8, 2]]) });
+    expect(h).toMatch(/data-testid="assign-paper-check-no-8">2</);
+    expect(h).toMatch(/aria-label="Link order 2"[^>]*data-testid="assign-paper-check-8"/);
+    expect(h).toMatch(/aria-label="Picked together"[^>]*data-testid="assign-paper-check-5"/);
+    expect(h).not.toContain("assign-paper-check-no-5");
+  });
+
+  it("still stops the browser's own Shift+mousedown on a box where Shift+click picks rows - a plain, Ctrl or Cmd press is left alone", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const props: PaperProps = { model: pairModel, selectedId: null, onUnitClick: () => undefined, testId: "assign-paper", strips: {}, shiftClickPicks: true };
+    act(() => root.render(createElement(LangProvider, null, createElement(Paper, props))));
+    const text = host.querySelector('.su[data-unit="8"]');
+    const isStopped = (init: MouseEventInit) => {
+      const event = new MouseEvent("mousedown", { bubbles: true, cancelable: true, detail: 1, ...init });
+      text?.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(text).not.toBeNull();
+    expect([isStopped({ shiftKey: true }), isStopped({}), isStopped({ ctrlKey: true }), isStopped({ metaKey: true })]).toEqual([true, false, false, false]);
+    act(() => root.unmount());
+    host.remove();
   });
 });
