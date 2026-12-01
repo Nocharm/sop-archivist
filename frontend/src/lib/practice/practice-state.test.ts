@@ -93,6 +93,26 @@ describe("groups/save", () => {
     expect(readGroup(state, [], [TEST_TARGETS.aPrime]).units.map((unit) => unit.unit_id)).toEqual([U.pairAKo, U.pairAEn]);
   });
 
+  it("links several rows to several written sentences in one request, and one Undo takes them all back (F3-AC5 · AC7)", () => {
+    const state = setUp();
+    const unit = (unit_id: number) => ({ unit_id, revision: 1, disposition: "assigned" as const, move_target_code: "", reason: "" });
+    const group = saveGroup(state, {
+      action: "confirm",
+      hold_reason: "",
+      units: [unit(U.pairAKo), unit(U.pairAEn), unit(U.pairBKo), unit(U.pairBEn)],
+      targets: [{ key: "a", id: TEST_TARGETS.aPrime, revision: 1, source_unit_ids: [U.pairAKo, U.pairAEn] }, { key: "b", id: TEST_TARGETS.bPrime, revision: 1, source_unit_ids: [U.pairBKo, U.pairBEn] }],
+      removed_target_ids: [],
+      undo: { session: SESSION, op: "link", focus_unit_id: U.pairAKo, focus_target_id: TEST_TARGETS.aPrime },
+    });
+    expect(group.targets.map((target) => [target.id, target.source_unit_ids, target.status])).toEqual([[TEST_TARGETS.aPrime, [U.pairAKo, U.pairAEn], "confirmed"], [TEST_TARGETS.bPrime, [U.pairBKo, U.pairBEn], "confirmed"]]);
+    expect(group.pairs_dissolved).toEqual([]);
+    expect([U.pairAKo, U.pairAEn, U.pairBKo, U.pairBEn].map((id) => findRow(state, id).status)).toEqual(["confirmed", "confirmed", "confirmed", "confirmed"]);
+    expect(state.undo).toHaveLength(1);
+    stepDecision(state, "undo");
+    expect([U.pairAKo, U.pairAEn, U.pairBKo, U.pairBEn].map((id) => findRow(state, id).status)).toEqual(["unassigned", "unassigned", "unassigned", "unassigned"]);
+    expect(listWritten(state).filter((item) => item.source_unit_ids.length > 0)).toEqual([]);
+  });
+
   it("holds with a reason and remembers the reason", () => {
     const state = setUp();
     saveGroup(state, buildLink([U.twoSentences], 0, "hold", "hold"));

@@ -435,6 +435,68 @@ def test_outputs_read_the_other_language_of_a_pair_link_as_translated(client: Te
     assert "Translated" in en_row and "Translated" not in ko_row
 
 
+def _upload_match_sentences(client: TestClient, fx: Fixture, texts: list[str]) -> list[dict]:
+    """입구 2 새 문서 하나에 문단 여럿을 올리고 그 새 문장들(written-sentences)을 texts 순서로 돌려준다."""
+    body = "".join(p(text) for text in texts)
+    _upload_ready(client, fx.bundle_id, build_docx(body), "SYNTHETIC_SOP-M_Match.docx", side="new", doc_type="sop")
+    response = client.get(f"/api/bundles/{fx.bundle_id}/written-sentences", headers=AUTHOR)
+    assert response.status_code == 200, response.text
+    rows = {row["text"]: row for row in response.json()}
+    return [rows[text] for text in texts]
+
+
+def _link(written: dict, sources: list[dict], key: str) -> dict:
+    return {"key": key, "id": written["target_id"], "revision": written["revision"], "source_unit_ids": [unit["id"] for unit in sources]}
+
+
+def test_several_rows_link_to_several_new_sentences_in_one_request(client: TestClient) -> None:
+    """여러 줄 잇기(F3-R4) — 서로 이어지지 않은 줄 여럿과 새 문장 여럿을 기존 groups/save 한 요청으로 잇고, 되돌리기 한 번에 모두 돌아간다.
+
+    새 저장 경로가 없다: 한/영 짝 줄 → 첫 문장, 외톨이 줄 → 둘째 문장(문서 순서로 하나씩)이 관계 묶음 둘인 채 한 트랜잭션으로 저장된다.
+    """
+    fx = _setup(client)
+    ko, en, storage = find_unit(fx.view, "1. 목적"), find_unit(fx.view, "1. Purpose"), find_unit(fx.view, STORAGE)
+    first, second = _upload_match_sentences(client, fx, ["목적", "합성 시료 보관"])
+    targets = [_link(first, [ko, en], "a"), _link(second, [storage], "b")]
+
+    response = save_group(
+        client, fx.bundle_id, _body([_unit_in(ko), _unit_in(en), _unit_in(storage)], targets, undo={"session": "multi-link", "op": "link"})
+    )
+
+    assert response.status_code == 200, response.text
+    saved = {item["id"]: sorted(item["source_unit_ids"]) for item in response.json()["targets"]}
+    assert saved == {first["target_id"]: sorted([ko["id"], en["id"]]), second["target_id"]: [storage["id"]]}
+    assert {item["status"] for item in response.json()["targets"]} == {"confirmed"}
+    assert response.json()["pairs_dissolved"] == []
+    rows = {row["unit_id"]: row["status"] for row in _list_units(client, fx.bundle_id, limit=1000)["items"]}
+    assert [rows[unit["id"]] for unit in (ko, en, storage)] == ["confirmed"] * 3
+    undone = client.post(f"/api/bundles/{fx.bundle_id}/decisions/undo", json={"session": "multi-link"}, headers=AUTHOR)
+    assert undone.status_code == 200, undone.text
+    rows = {row["unit_id"]: row["status"] for row in _list_units(client, fx.bundle_id, limit=1000)["items"]}
+    assert [rows[unit["id"]] for unit in (ko, en, storage)] == ["unassigned"] * 3
+    assert _count_rows(TargetSource, target_id=first["target_id"]) == 0
+    assert _count_rows(TargetSource, target_id=second["target_id"]) == 0
+
+
+def test_a_multi_row_link_with_one_stale_row_changes_nothing(client: TestClient) -> None:
+    """여러 줄 한 요청의 409(Review Focus 3) — 줄 하나만 낡아도 요청 전체가 거절되고 다른 줄 · 새 문장은 그대로다."""
+    fx = _setup(client)
+    ko, en, storage = find_unit(fx.view, "1. 목적"), find_unit(fx.view, "1. Purpose"), find_unit(fx.view, STORAGE)
+    first, second = _upload_match_sentences(client, fx, ["목적", "합성 시료 보관"])
+    # 다른 사람이 먼저 외톨이 줄을 삭제로 확정했다 — 그 줄의 revision이 오른다
+    assert save_group(client, fx.bundle_id, _body([_unit_in(storage, disposition="delete")], [])).status_code == 200
+    targets = [_link(first, [ko, en], "a"), _link(second, [storage], "b")]
+
+    response = save_group(client, fx.bundle_id, _body([_unit_in(ko), _unit_in(en), _unit_in(storage)], targets))
+
+    assert (response.status_code, response.json()["detail"]["code"]) == (409, "revision_conflict")
+    assert [item["id"] for item in response.json()["detail"]["conflicts"]] == [storage["id"]]
+    rows = {row["unit_id"]: row for row in _list_units(client, fx.bundle_id, limit=1000)["items"]}
+    assert [rows[unit["id"]]["status"] for unit in (ko, en)] == ["unassigned", "unassigned"]
+    assert rows[storage["id"]]["decision"]["disposition"] == "delete"
+    assert _count_rows(TargetSource, target_id=first["target_id"]) == 0
+
+
 def test_ai_change_type_counts_a_pair_once() -> None:
     """AI 쪽 사본도 같은 짝의 출처를 하나로 센다 — 같은 언어 출처와 글을 견준다(사람 저장 _decide_change_type과 같은 값)."""
     shape = {"number_set": None, "number_len": 0}

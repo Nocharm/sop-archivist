@@ -84,6 +84,7 @@ import { buildNewOverlay, hasStrayUnit, readUnlinkableKey } from "@/lib/new-over
 import { planPairLink } from "@/lib/pair-link-model";
 import { buildPickBar, PICK_TOOL_LABEL_KEYS, resolveEnter, type PickLink, type PickMoreId, type PickToolId } from "@/lib/pick-bar-model";
 import { buildLinkSave } from "@/lib/link-save-model";
+import { buildMultiLinkSave, listPlanPairs, listPlanTargets, readSaveOverflow } from "@/lib/multi-link-model";
 import { buildIdenticalBatches } from "@/lib/match-model";
 import { EMPTY_FOLD_OPEN, type FoldOpen } from "@/lib/paper-fold-model";
 import { buildPaperModel, buildPaperTabs, findNearestCut, isBandHeading, listFigureTabUnitIds, listTabKeys, resolvePickUnit, shouldRecenter, type PaperTabKey } from "@/lib/paper-model";
@@ -150,6 +151,8 @@ export const EMPTY_DRAFT: PageDraft = { destination: null, texts: {}, reason: nu
 export const NO_NUMBERS: ReadonlySet<number> = new Set();
 
 // 고름 · 처리 중 · 따라가기는 assign-focus-model(설계 2026-11-20 D1) - 편집 중에도 고름은 그대로다
+
+const GROUP_BATCH = 8; // 여러 줄 잇기가 관계 묶음을 한 번에 받는 요청 수 - 브라우저의 호스트당 동시 연결(6) 둘레, 키우면 줄 수백 개일 때 요청이 한꺼번에 선다
 
 // New 문서의 문장에서 연 우클릭 메뉴의 줄 키 자리 - New에는 배정 줄이 없다
 export const SOLO_ROW_KEY = "solo";
@@ -270,6 +273,8 @@ function readCommandLabel(command: WriteCommand, t: Translate): string {
       return t("classify.clear");
     case "link":
       return t(command.link === "unlink" ? "assign.step.unlink" : "assign.step.link");
+    case "link_many":
+      return t("assign.step.link");
     case "bulk":
       return command.action === "clear" ? t("classify.clear") : t("assign.step.delete");
     case "figure":
@@ -360,7 +365,7 @@ function isSentDraft(draft: PageDraft | undefined, sent: PageDraft, reason: stri
 
 /** 누른 판단(확정 · 보류 · 삭제 · 배정 취소 · 일괄)인가 */
 function isDecisionCommand({ payload }: { payload: AssignCommand }): boolean {
-  return payload.kind === "save" || payload.kind === "clear" || payload.kind === "bulk" || payload.kind === "link";
+  return payload.kind === "save" || payload.kind === "clear" || payload.kind === "bulk" || payload.kind === "link" || payload.kind === "link_many";
 }
 
 /** 아직 응답이 오지 않은 판단이 줄을 어떻게 만드나 - 다음 박스를 고를 때 이미 된 것으로 세고, 삭제는 용지가 바로 접는다 */
@@ -375,6 +380,7 @@ function readPendingOutcomes(unsettled: ReadonlyArray<{ payload: AssignCommand }
     }
     else if (payload.kind === "save") outcomes.set(payload.rowKey, payload.action === "hold" ? "held" : payload.destination?.kind === "delete" ? "deleted" : "confirmed");
     else if (payload.kind === "link") outcomes.set(payload.rowKey, "confirmed");
+    else if (payload.kind === "link_many") for (const item of payload.rows) outcomes.set(item.rowKey, "confirmed");
     else if (payload.kind === "clear") outcomes.delete(payload.rowKey);
   }
   return outcomes;
@@ -2958,6 +2964,55 @@ export function useAssignPage() {
     requestReload(askAll(false));
   }
 
+  /**
+   * 여러 줄 잇기에 실을 관계 묶음 - 계획의 모든 줄 단위와 새 문장의 것을 합친다(닫힘). 이미 받은 묶음에 든 단위 · 문장은 다시 받지 않고,
+   * 한 번에 GROUP_BATCH개씩만 받는다(줄 수백 개를 한꺼번에 부르지 않게). 새 문장의 revision은 앞 응답의 것으로 잠근다
+   */
+  async function loadManyGroup(unitIds: readonly number[], targetIds: readonly number[]): Promise<Group> {
+    let whole: Group = { units: [], targets: [] };
+    const load = async <T,>(ids: readonly T[], isKnown: (id: T) => boolean, fetchOne: (id: T) => Promise<Group>) => {
+      for (let at = 0; at < ids.length; at += GROUP_BATCH) {
+        const batch = ids.slice(at, at + GROUP_BATCH).filter((id) => !isKnown(id));
+        if (batch.length > 0) whole = mergeGroups([whole, ...(await Promise.all(batch.map(fetchOne)))]);
+      }
+    };
+    await load(unitIds, (id) => whole.units.some((unit) => unit.unit_id === id), (id) => getGroupByUnit(bundleId, id));
+    await load(targetIds, (id) => whole.targets.some((target) => target.id === id), (id) => getGroupByTarget(bundleId, id));
+    return { ...whole, targets: writeLog.lockTargets(whole.targets, []) };
+  }
+
+  /**
+   * 여러 줄 잇기의 보내기(F3-R4) - 계획의 줄들과 새 문장들의 묶음을 보낼 때 새로 읽어 groups/save 한 요청으로. 판단 revision은 앞 응답의 것이 이긴다.
+   * 하나라도 낡았으면 서버가 통째 409 - 아무 줄도 이어지지 않고 화면은 다시 읽는다(readCommandFailure). 상한을 넘으면 보내지 않는다(일부 저장 없음)
+   */
+  async function sendLinkMany(command: Extract<WriteCommand, { kind: "link_many" }>) {
+    const { plan, rows: sent } = command;
+    const unitIds = sent.flatMap((item) => [...item.unitIds]);
+    const targetIds = listPlanTargets(plan);
+    const group = await loadManyGroup(unitIds, targetIds);
+    const units = unitIds.flatMap((id) => {
+      const unit = liveRef.current.unitMap.get(id);
+      if (!unit) return [];
+      const fresh = group.units.find((item) => item.unit_id === id)?.decision ?? unit.decision;
+      return [{ id, kind: unit.kind, lang: unit.lang, text: unit.text, content_start: unit.content_start, revision: writeLog.resolveRevision(id, command.seen, fresh.revision), pair_id: unit.pair_id }];
+    });
+    const tables = new Map(sent.flatMap((item) => [...buildTables(item.docId, item.unitIds)]));
+    const body = buildMultiLinkSave(plan, { units, group, tables });
+    const over = readSaveOverflow(body);
+    if (over !== null) throw new CommandRefusal(t("assign.multi.tooMany", { n: over.limit }));
+    const focusTarget = listPlanPairs(plan)[0]?.target.targets[0]?.key;
+    const saved = await saveGroup(bundleId, body, buildUndo({ op: "link", focus_unit_id: unitIds[0], ...(focusTarget === undefined ? {} : { focus_target_id: focusTarget }) }));
+    noteSaved(saved);
+    markRecorded();
+    showToast(t("assign.multi.linked", { n: sent.length }));
+    for (const item of sent) {
+      const savedRow = liveRef.current.rowMap.get(item.rowKey);
+      if (savedRow !== undefined) applyPairSettle(savedRow, saved);
+    }
+    if (sent[0] !== undefined) showSent(unitIds, { kind: "link", targetIds }, saved, sent[0].rowKey, null);
+    requestReload(askAll(false));
+  }
+
   /** 단추 줄의 ⋯ 메뉴 - 이은 줄 보기(반대쪽 용지를 옮기기만, 고름 그대로) · 끊기 · 그 밖의 손질(우클릭 메뉴) */
   function runPickMore(id: PickMoreId) {
     const at = pickBar.at;
@@ -3118,7 +3173,7 @@ export function useAssignPage() {
     if (!row) return;
     const isDecided = rowUnits.some((unit) => unit.decision.disposition !== "unassigned" || unit.status !== "unassigned");
     // 방금 누른 판단이 아직 저장 중인 줄도 취소할 것이 있다
-    const isSaving = commands.listUnsettled().some(({ payload, unitIds }) => (payload.kind === "save" || payload.kind === "bulk" || payload.kind === "figure" || payload.kind === "link") && unitIds.some((id) => row.unitIds.includes(id)));
+    const isSaving = commands.listUnsettled().some(({ payload, unitIds }) => (payload.kind === "save" || payload.kind === "bulk" || payload.kind === "figure" || payload.kind === "link" || payload.kind === "link_many") && unitIds.some((id) => row.unitIds.includes(id)));
     if (!isDecided && !isSaving) return;
     commands.enqueue({ kind: "clear", docId: row.documentId, rowKey: row.key, unitIds: row.unitIds, boxId: pickedBoxId ?? row.unitIds[0], seen: readSeen(row.unitIds), draft: drafts[row.key] ?? null, newDocId: isComposedDoc ? newDocId : null, toggleKey });
   }
@@ -3283,6 +3338,7 @@ export function useAssignPage() {
       case "link":
         return buildDecisionPending("save", command.docId, command.unitIds);
       case "bulk":
+      case "link_many":
         return buildDecisionPending("bulk", null, command.rows.flatMap((item) => item.unitIds));
       case "figure":
         return { kind: "figure", docId: null, unitIds: command.unitIds, place: { at: "box", unitId: command.unitId }, isGlobal: false };
@@ -3315,6 +3371,7 @@ export function useAssignPage() {
       case "save":
       case "clear":
       case "link":
+      case "link_many":
         return command.boxId;
       case "figure":
         return command.unitId;
@@ -3354,6 +3411,8 @@ export function useAssignPage() {
         return sendClear(command);
       case "link":
         return sendLink(command);
+      case "link_many":
+        return sendLinkMany(command);
       case "bulk":
         return sendBulk(command);
       case "figure":
