@@ -6,7 +6,7 @@
 """
 
 from collections import defaultdict
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Literal
 
 from sqlalchemy import select
@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.sop.ai.adoption import reject_suggestions
 from app.sop.constants import SLOT_HEADING
 from app.sop.decisions import ORIGIN_UNITS, GroupSaveIn, TargetIn, UnitDecisionIn, check_group, save_group
-from app.sop.detach import detach_units
+from app.sop.detach import ON_HOLD, detach_units
 from app.sop.events import record_event
 from app.sop.groups import build_group_out, collect_component, select_in_chunks
 from app.sop.models import Bundle, TargetSentence, TargetSource, Unit, UnitDecision
@@ -32,7 +32,8 @@ _PLANNED_PAIR = 0
 def list_follow_options(units: Mapping[int, Unit], fates: Mapping[int, Fate]) -> list[PairFollow]:
     """이 짝에 고를 수 있는 따르기 — 한 언어 쪽은 그 쪽의 운명이 하나일 때, '둘 다'는 정한 단위가 모두 이음(배정)일 때다.
 
-    삭제 · 이동과 이음을 둘 다 가질 수는 없다(한 줄의 처분은 늘 하나). 화면은 409 pair_fates_differ의 follow_options로 고를 단추만 켠다.
+    삭제 · 이동과 이음을 둘 다 가질 수는 없다(한 줄의 처분은 늘 하나). '둘 다'는 구성원 모두를 이음이 닿은 새 문서 모두에 실어 운명을
+    하나로 만든다(미배정 구성원도 — 1:2 짝의 빈 쪽이 남아 짝이 풀리지 않게). 화면은 409 pair_fates_differ의 follow_options로 고를 단추만 켠다.
     """
     options: list[PairFollow] = [
         lang for lang in _PAIR_SIDES
@@ -56,14 +57,18 @@ async def follow_links(
 
     ko · en: 다른 언어 단위의 지금 판단을 떼고(detach_units — 그 관계 묶음의 나머지는 보류) 따를 쪽의 운명으로 — 삭제 · 이동이면 같은 처분 · 사유,
     이음이면 따를 쪽 New에 언어끼리(짝째 잇기 계획). 따를 쪽이 아직 정하지 않았으면 떼기만 한다.
-    both: 아무것도 떼지 않고 언어마다 상대 쪽 New에 더한다 — 두 이음을 둘 다에. 그러면 짝의 단위가 새 문서 둘 이상에 가는 중복 배정이라
-    사유(reason)가 있어야 한다(없으면 관계 묶음 저장이 422 invalid_group duplicate_without_reason). ko · en은 따를 쪽의 사유를 따른다.
+    both: 아무것도 떼지 않고 구성원 모두를 이음이 닿은 새 문서마다 그 문서의 New에 더한다(이미 그 문서에 이은 단위는 그대로) — 두 이음을
+    둘 다에, 미배정 구성원까지 같은 운명으로. 그러면 짝의 단위가 새 문서 둘 이상에 가는 중복 배정이라 사유(reason)가 있어야 한다(없으면 관계
+    묶음 저장이 422 invalid_group duplicate_without_reason). ko · en은 따를 쪽의 사유를 따른다.
+    따를 쪽 판단이 보류면 저장도 보류(그 사유 그대로)다 — 짝만 맺었는데 확정으로 바뀌거나 보류 사유가 지워지지 않게.
     """
     bundle = await session.get(Bundle, bundle_id)
     by_lang = {lang: [unit_id for unit_id, unit in units.items() if unit.lang == lang] for lang in _PAIR_SIDES}
     if follow == "both":
-        sides = [(by_lang["ko"], by_lang["en"]), (by_lang["en"], by_lang["ko"])]
-        await _save_followers(session, bundle, units, sides, actor, reason)
+        members = list(units)
+        sides = [(by_lang["ko"], members), (by_lang["en"], members)]
+        hold = _read_hold((await _load_decisions(session, [unit_id for unit_id in members if unit_id in fates])).values())
+        await _save_followers(session, bundle, units, sides, actor, reason, hold)
         return
     leaders = by_lang[follow]
     followers = [unit_id for unit_id in units if unit_id not in leaders]
@@ -73,12 +78,13 @@ async def follow_links(
         return
     fate = fates[leader]
     reason = (await _load_decisions(session, [leader]))[leader].reason
+    hold = _read_hold((await _load_decisions(session, [unit_id for unit_id in leaders if unit_id in fates])).values())
     if fate[0] == _ASSIGNED:
-        await _save_followers(session, bundle, units, [(leaders, followers)], actor, reason)
+        await _save_followers(session, bundle, units, [(leaders, followers)], actor, reason, hold)
         return
     decisions = await _load_decisions(session, followers)
     payload = GroupSaveIn(
-        action="confirm", targets=[],
+        action="hold" if hold is not None else "confirm", hold_reason=hold or "", targets=[],
         units=[
             UnitDecisionIn(
                 unit_id=unit_id, revision=decisions[unit_id].revision, disposition=fate[0],
@@ -88,6 +94,11 @@ async def follow_links(
         ],
     )
     await save_group(session, bundle, await check_group(session, bundle, payload), actor)
+
+
+def _read_hold(decisions: Iterable[UnitDecision]) -> str | None:
+    """따를 판단의 보류 사유 — 보류(사유 있음)가 하나라도 있으면 그 사유, 아니면 None(확정으로 저장)."""
+    return next((row.hold_reason for row in decisions if row.status == ON_HOLD and row.hold_reason.strip()), None)
 
 
 async def _detach(session: AsyncSession, bundle_id: int, unit_ids: Sequence[int], actor: str) -> None:
@@ -133,15 +144,30 @@ async def _save_followers(
     sides: Sequence[tuple[Sequence[int], Sequence[int]]],
     actor: str,
     reason: str,
+    hold: str | None,
 ) -> None:
     """(따를 단위들, 따르는 단위들)마다 따를 단위의 New에 따르는 단위를 더해 관계 묶음 저장 한 번으로 쓴다.
 
     따르는 단위를 놓는 New는 짝째 잇기 계획(plan_pair_link)이 정한다. 칸 제목은 칸마다 언어별 한 행이라 같은 칸의 칸 제목으로 보낸다(서버가
     출처 언어의 행에 잇는다). 닫힘(not_closed)을 지키려고 더할 New에서 닿는 관계 묶음 전체를 지금 모습 그대로 함께 싣는다.
-    따르는 단위의 사유는 reason(비면 제 사유) — 새 문서가 둘 이상이 되면 중복 배정 사유다.
+    따르는 단위의 사유는 reason(비면 제 사유) — 새 문서가 둘 이상이 되면 중복 배정 사유다. 따르는 단위는 이미 이음이 있는 새 문서의
+    New에는 더하지 않는다(그 문서 안의 이음은 그대로 — 운명은 새 문서까지만 본다). hold가 있으면 보류 저장(그 사유)이다.
     """
     adds: dict[int, list[int]] = defaultdict(list)
     headings: list[TargetIn] = []
+    docs_of: dict[int, set[int]] = defaultdict(set)
+    for unit_id, doc_id in await select_in_chunks(
+        session,
+        lambda chunk: select(TargetSource.unit_id, TargetSentence.target_doc_id)
+        .join(TargetSentence, TargetSentence.id == TargetSource.target_id)
+        .where(TargetSource.unit_id.in_(chunk)),
+        {unit_id for _, followers in sides for unit_id in followers},
+    ):
+        docs_of[unit_id].add(doc_id)
+
+    def is_new_doc_for(unit_id: int, doc_id: int) -> bool:
+        return doc_id not in docs_of[unit_id]
+
     for leaders, followers in sides:
         rows = await _load_linked_targets(session, leaders)
         sentences = [row for row in rows if row.kind != SLOT_HEADING]
@@ -151,15 +177,21 @@ async def _save_followers(
             PairLinkNew(row.id, row.lang, partners[row.id].id if row.id in partners else None) for row in sentences
         ]
         plan = plan_pair_link(olds, news)
+        doc_of = {row.id: row.target_doc_id for row in sentences} | {
+            partner.id: partner.target_doc_id for partner in partners.values()
+        }
         for target_id, planned in plan.sources_by_target.items():
-            adds[target_id] += [unit_id for unit_id in planned if unit_id in followers and unit_id not in adds[target_id]]
-        headings += [
-            TargetIn(
-                key=f"h{len(headings) + index}", target_doc_id=row.target_doc_id, slot_key=row.slot_key,
-                wi_step=row.wi_step, wi_part=row.wi_part, kind=SLOT_HEADING, source_unit_ids=list(followers),
-            )
-            for index, row in enumerate(row for row in rows if row.kind == SLOT_HEADING)
-        ]
+            adds[target_id] += [
+                unit_id for unit_id in planned
+                if unit_id in followers and unit_id not in adds[target_id] and is_new_doc_for(unit_id, doc_of[target_id])
+            ]
+        for row in rows:
+            heading_followers = [unit_id for unit_id in followers if is_new_doc_for(unit_id, row.target_doc_id)]
+            if row.kind == SLOT_HEADING and heading_followers:
+                headings.append(TargetIn(
+                    key=f"h{len(headings)}", target_doc_id=row.target_doc_id, slot_key=row.slot_key,
+                    wi_step=row.wi_step, wi_part=row.wi_part, kind=SLOT_HEADING, source_unit_ids=heading_followers,
+                ))
     followers_all = {unit_id for _, followers in sides for unit_id in followers}
     group = await build_group_out(session, unit_ids=followers_all, target_ids=list(adds))
     targets: list[TargetIn] = []
@@ -172,7 +204,8 @@ async def _save_followers(
             source_unit_ids=sources, parent_key=f"t{target.parent_target_id}" if is_owned_child else None,
         ))
     payload = GroupSaveIn(
-        action="confirm",
+        action="hold" if hold is not None else "confirm",
+        hold_reason=hold or "",
         units=[
             UnitDecisionIn(
                 unit_id=unit.unit_id, revision=unit.decision.revision,

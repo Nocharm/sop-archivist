@@ -394,3 +394,74 @@ def test_create_pairs_in_one_request_and_one_undo_step(client: TestClient) -> No
     undone = client.post(f"/api/bundles/{fx.bundle_id}/decisions/undo", json={"session": "batch"}, headers=AUTHOR)
     assert undone.status_code == 200, undone.text
     assert all(pair["source"] == "code" for pair in get_view(client, fx.bundle_id, fx.doc["id"])["pairs"])
+
+
+WARM_UP_EN, RECORDS_EN = "Warm up the synthetic unit for 5 minutes.", "Synthetic records are kept."
+
+
+def _setup_one_to_two(client: TestClient) -> tuple[DecisionFixture, dict, dict, dict]:
+    """1:2 짝이 될 세 줄 — 한글은 SOP, 영어 하나는 WI, 다른 영어는 미배정(운명이 갈림). 시드 짝은 먼저 푼다."""
+    fx = _setup_decisions(client)
+    ko, en1, en2 = find_unit(fx.view, "합성 장비를 5분간 예열한다."), find_unit(fx.view, WARM_UP_EN), find_unit(fx.view, RECORDS_EN)
+    for pair in fx.view["pairs"]:
+        if set(pair["unit_ids"]) & set(_ids(ko, en1, en2)):
+            assert _delete(client, _as_pair_fixture(fx), pair["id"]).status_code == 200
+    _link(client, fx, ko, _target("ko", fx.sop_id, [ko], slot_key="general_requirements.work"))
+    _link(client, fx, en1, _target("en", fx.wi_id, [en1], wi_step=1, wi_part="instruction"))
+    return fx, ko, en1, en2
+
+
+def _pair_members(client: TestClient, fx: DecisionFixture, unit: dict) -> list[int]:
+    return next((sorted(pair["unit_ids"]) for pair in get_view(client, fx.bundle_id, fx.doc["id"])["pairs"] if unit["id"] in pair["unit_ids"]), [])
+
+
+def _linked_docs(client: TestClient, fx: DecisionFixture, unit: dict) -> set[int]:
+    return {doc_id for doc_id, _ in _linked(client, fx, unit)}
+
+
+@pytest.mark.parametrize("follow", ["ko", "en", "both"])
+def test_follow_keeps_a_one_to_two_pair_with_an_unassigned_member(client: TestClient, follow: str) -> None:
+    """1:2 짝(한글 SOP · 영어1 WI · 영어2 미배정) — 어느 따르기든 맺은 짝이 같은 요청 끝에서 풀리지 않는다. both는 미배정 영어2도 두 문서에."""
+    fx, ko, en1, en2 = _setup_one_to_two(client)
+    assert _create_with(client, fx, [ko, en1, en2]).json()["detail"]["follow_options"] == ["ko", "en", "both"]
+
+    response = _create_with(client, fx, [ko, en1, en2], follow=follow, reason=FOLLOW_REASON)
+
+    assert response.status_code == 201, response.text
+    assert sorted(response.json()["pair"]["unit_ids"]) == sorted(_ids(ko, en1, en2))
+    assert _pair_members(client, fx, ko) == sorted(_ids(ko, en1, en2))
+    expected = {"ko": [{fx.sop_id}] * 3, "en": [{fx.wi_id}, {fx.wi_id}, set()], "both": [{fx.sop_id, fx.wi_id}] * 3}[follow]
+    assert [_linked_docs(client, fx, unit) for unit in (ko, en1, en2)] == expected
+
+
+def test_follow_keeps_the_hold_of_the_followed_side(client: TestClient) -> None:
+    """따를 쪽이 보류면 따르기 저장도 보류 — 짝만 맺었는데 확정으로 바뀌거나 사유가 지워지지 않고, 같은 New에 합쳐진 다른 줄도 보류 그대로다."""
+    fx, ko, en = _setup_unpaired(client)
+    other = find_unit(fx.view, "합성 시료는 4 ℃에서 보관한다.")
+    merged = _target("ko", fx.sop_id, [ko, other], slot_key="general_requirements.work", text="합성 목적과 시료 보관.")
+    held = save_group(client, fx.bundle_id, _body([_unit_in(ko, revision=_decision(client, fx, ko)["revision"]), _unit_in(other)], [merged], action="hold", hold_reason="Synthetic: check"))
+    assert held.status_code == 200, held.text
+    _link(client, fx, en, _target("en", fx.wi_id, [en], wi_step=1, wi_part="instruction"))
+
+    response = _create_with(client, fx, [ko, en], follow="ko")
+
+    assert response.status_code == 201, response.text
+    states = [(_decision(client, fx, unit)["status"], _decision(client, fx, unit)["hold_reason"]) for unit in (ko, other, en)]
+    assert states == [("on_hold", "Synthetic: check")] * 3
+    assert _linked_docs(client, fx, en) == {fx.sop_id}
+
+
+def test_a_pair_the_follow_could_not_settle_is_refused_whole(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """안전망 — 따르기 뒤에도 운명이 갈려 settle_pairs가 방금 맺은 짝을 풀면 201이 아니라 409이고 아무것도 바뀌지 않는다."""
+    fx, ko, en = _setup_unpaired(client)
+    _link_apart(client, fx, ko, en)
+
+    async def _skip_follow(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr("app.sop.pairs.follow_links", _skip_follow)
+    response = _create_with(client, fx, [ko, en], follow="ko")
+
+    assert _code(response) == (409, "pair_follow_unavailable")
+    assert _pair_members(client, fx, ko) == []
+    assert (_linked_docs(client, fx, ko), _linked_docs(client, fx, en)) == ({fx.sop_id}, {fx.wi_id})

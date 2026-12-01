@@ -143,6 +143,10 @@ async def create_pair(
     await sweep_paired_translations(session, document.bundle_id, unit_ids)
     # 확정 짝이라 settle_pairs가 다시 확정하거나 쓸지 않는다 — 운명은 위에서 막거나 맞췄다. 짝을 맺는 모든 길이 같은 끝을 지나게 부른다
     await settle_pairs(session, document.bundle_id, unit_ids, actor)
+    # 안전망 — 따르기 저장 끝의 settle_pairs가 방금 맺은 짝을 풀었으면(맞춘 뒤에도 운명이 갈림) 성공처럼 돌려주지 않고 요청 전체를 물린다
+    pair_id = pair.id
+    if await session.scalar(select(UnitPair.id).where(UnitPair.id == pair_id)) is None:
+        raise_rule(409, "pair_follow_unavailable", follow=follow, follow_options=list_follow_options(units, fates))
     return pair
 
 
