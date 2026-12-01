@@ -64,6 +64,8 @@ export interface NewPaperProps {
   pickedUnitIds: ReadonlySet<number>;
   /** Shift로 더한 New 박스 - Unit → 줄 키(박스마다 한 줄). 덩어리 표시로 그린다 */
   checkedRows?: ReadonlyMap<number, string>;
+  /** 여러 줄 잇기의 차례 번호(F3-R2) - 고른 New 박스(Unit) → 번호. 박스 위 칩 줄 맨 앞의 작은 숫자 */
+  linkNumbers?: ReadonlyMap<number, number>;
   pending?: PaperPending;
   /** ⇧J ⇧J · ⇧K ⇧K로 무장한 합치기의 두 박스 - 점선 미리보기 */
   mergeArm?: { fromId: number; toId: number } | null;
@@ -166,7 +168,7 @@ export function NewPaper(props: NewPaperProps) {
       const cell = box.kind === "cell" ? [props.cellPickable, props.cellDroppable, props.onUnlink !== undefined, props.selectedUnitId === id ? readCellTag(box) : ""] : [];
       const links = tableLinks.get(id);
       const head = links ? [links.linked, links.total, props.onUnwrapTable !== undefined] : [];
-      return [[id, ...box.sourceIds.map(props.sourceLabel), openSources.has(box.targetId), ...noteLabels, ...cell, ...head].join(",")];
+      return [[id, ...box.sourceIds.map(props.sourceLabel), openSources.has(box.targetId), ...noteLabels, ...cell, ...head, props.linkNumbers?.get(id) ?? ""].join(",")];
     });
     return `${readOverlayKey(boxes, ids)}/${own.join(";")}`;
   }
@@ -255,10 +257,12 @@ export function NewPaper(props: NewPaperProps) {
     }
     const { onUnlink } = props;
     const tag = box.kind === "cell" && props.selectedUnitId === box.unitId ? readCellTag(box) : "";
-    const isEmpty = box.sourceIds.length === 0 && tag === "" && (box.kind === "cell" || (!box.isMarkedNew && box.refRow === null));
+    const linkNo = props.linkNumbers?.get(box.unitId);
+    const isEmpty = box.sourceIds.length === 0 && tag === "" && linkNo === undefined && (box.kind === "cell" || (!box.isMarkedNew && box.refRow === null));
     if (isEmpty) return null;
     return (
       <span className="new-srcs">
+        {linkNo !== undefined && <span className="new-link-no" role="img" aria-label={t("paper.checkedNo", { n: linkNo })} data-testid={`assign-new-link-no-${box.targetId}`}>{linkNo}</span>}
         {tag !== "" && <span className="new-cell-tag" data-testid={`assign-new-cell-tag-${box.targetId}`}>{tag}</span>}
         {renderChips(box.targetId, box.sourceIds, box.isAi, box.kind === "cell" && onUnlink ? (unitId) => onUnlink(box.targetId, unitId) : undefined)}
         {box.kind === "sentence" && box.isMarkedNew && <span className="new-src is-new">{t("assign.markedNew")}</span>}

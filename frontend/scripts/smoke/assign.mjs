@@ -835,20 +835,20 @@ await runStep("assign: legend first, place, delete without a reason, edit, clear
   await page.waitForFunction(() => document.querySelector('[data-testid="assign-row-status"]')?.textContent?.includes("Unassigned"), null, { timeout: T });
   check("U clears the unit", true);
   check("Unassign hides once nothing is assigned", (await page.locator('[data-testid="assign-clear"]').count()) === 0);
-  // 일괄 - Shift+클릭으로 여럿(All이라 용지 전부 - 필터를 걸면 맞지 않는 조각은 접힌다)
+  // 일괄 - Ctrl(맥 ⌘)+클릭으로 떨어진 줄 여럿(All이라 용지 전부 - 필터를 걸면 맞지 않는 조각은 접힌다). Shift+클릭은 범위라 사이 줄까지 든다(F3-R1)
   await page.locator('[data-testid="assign-filter-all"]').click();
   const units = page.locator('[data-testid^="assign-paper-unit-"]');
-  await units.nth(4).click({ modifiers: ["Shift"] });
-  await units.nth(6).click({ modifiers: ["Shift"] });
+  await units.nth(4).click({ modifiers: [PICK_MULTI] });
+  await units.nth(6).click({ modifiers: [PICK_MULTI] });
   await wait(page, "assign-bulk");
-  // 떨어진 줄은 덩어리마다 꼬리표 하나(11-25 명세 §9) - 첫 Shift+클릭은 지금 고른 줄도 더하므로 셋(고른 줄 둘 + 지금 줄), 서로 떨어져 꼬리표마다 한 줄
+  // 떨어진 줄은 덩어리마다 꼬리표 하나(11-25 명세 §9) - 첫 Ctrl+클릭은 지금 고른 줄도 더하므로 셋(고른 줄 둘 + 지금 줄), 서로 떨어져 꼬리표마다 한 줄
   const checkTags = await page.locator('[data-testid^="assign-check-run-"]').allTextContents();
-  check("the active row and two rows picked apart with Shift get one tag each", checkTags.length === 3 && checkTags.every((text) => text === "1 rows picked"), JSON.stringify(checkTags));
+  check("the active row and two rows picked apart with Ctrl get one tag each", checkTags.length === 3 && checkTags.every((text) => text === "1 rows picked"), JSON.stringify(checkTags));
   await page.locator('[data-testid="assign-bulk-delete"]').click();
   await page.locator('[data-testid="assign-bulk-reason"]').fill("Header text");
   await page.locator('[data-testid="assign-bulk-confirm"]').click();
   await page.locator('[data-testid="toast-ok"]').first().waitFor({ timeout: T });
-  check("bulk delete with Shift+click", true);
+  check("bulk delete with Ctrl+click", true);
   await takeShot("sop-assign.png");
 });
 
@@ -8102,7 +8102,8 @@ await runStep("assign: two tables unwrap together from the bar", {}, async ({ pa
   await piece(ko.id).click();
   await wait(page, "assign-shape");
   await piece(en.id).scrollIntoViewIfNeeded();
-  await piece(en.id).click({ modifiers: ["Shift"] });
+  // Ctrl(맥 ⌘)+클릭 - 두 표만 고른다. Shift+클릭은 범위라 두 표 사이의 줄까지 들어 표 벗기기가 뜨지 않는다(F3-R1)
+  await piece(en.id).click({ modifiers: [PICK_MULTI] });
   const unwrap = page.locator('[data-testid="assign-bulk-unwrap"]');
   await unwrap.waitFor({ timeout: T });
   check("two tables picked together offer Unwrap tables next to Merge", (await unwrap.getAttribute("aria-disabled")) === null && (await page.locator('[data-testid="assign-bulk-merge"]').count()) === 1);

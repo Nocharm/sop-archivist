@@ -3,10 +3,11 @@
 
 export type CheckEdge = "only" | "top" | "middle" | "bottom";
 
-/** 카드의 덩어리 안 자리 - count는 덩어리 첫 카드에만(그 덩어리의 줄 수, 짝 카드는 한 줄), 나머지는 null */
+/** 카드의 덩어리 안 자리 - count는 덩어리 첫 카드에만(그 덩어리의 줄 수, 짝 카드는 한 줄), 나머지는 null. no는 여러 줄 잇기의 차례 번호(F3-R4, 체크 자리에 숫자로) */
 export interface CheckMark {
   edge: CheckEdge;
   count: number | null;
+  no?: number | null;
 }
 
 /** cards는 문서 순서 - key는 카드 첫 줄 key. rowKeyOf는 Unit → 판단 줄 키(짝 카드의 두 Unit은 한 줄) */
@@ -45,6 +46,6 @@ export function readRowEdge(edge: CheckEdge, index: number, size: number): Check
 export function readCheckKey(marks: ReadonlyMap<string, CheckMark>, cardKeys: readonly string[]): string {
   return cardKeys.flatMap((key) => {
     const mark = marks.get(key);
-    return mark ? [`${key}:${mark.edge}:${mark.count ?? ""}`] : [];
+    return mark ? [`${key}:${mark.edge}:${mark.count ?? ""}:${mark.no ?? ""}`] : [];
   }).join("|");
 }

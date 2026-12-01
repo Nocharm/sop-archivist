@@ -42,6 +42,7 @@ import { BundleLoadError } from "@/components/bundle-load-error";
 import { flashElement, Truncate } from "@/components/ui/motion";
 import { formatGapLabel, PLACE_REFUSAL_KEYS, readGapKey, type Placement, type PlaceSpot } from "@/lib/place-spot-model";
 import { listAckWarnings } from "@/lib/missing-warnings-model";
+import { listPlanPairs } from "@/lib/multi-link-model";
 import { type ChangeType, type DocumentView, type EditOp } from "@/lib/api-sop";
 import { formatAssignKey } from "@/lib/assign-keymap";
 import { isBundleCaptionNeeded } from "@/lib/caption-model";
@@ -96,7 +97,7 @@ export default function AssignPage() {
     runCtx, revertHeadings, planJoinIn, joinIn, renderOldActions, confirmIdenticalAll, acceptAll,
     pressNewBox, renderPickBar, showNewDoc, jump, handleJoinPick, readJoinAfter, pickJoinMenu, handleFramePress, pickPlaceSpot, pickOwnAiLine, jumpToNew, openNewDoc,
     showInNew, jumpToOld, pickTemplateLine, fillTemplateMissing, isOldDrag, finishPairPick, handleOldClick, markRecHover, revealPick,
-    setRevealPick, progress, renderPlaceLabel, listDestinationEls, error,
+    setRevealPick, progress, renderPlaceLabel, listDestinationEls, error, pickBar, pressLinkMany, manyNumbers,
   } = state;
 
 
@@ -366,6 +367,9 @@ export default function AssignPage() {
   // 용지의 data-pick은 짝 고르기만, Shift로 여럿 고른 줄은 덩어리 표시(Unit → 줄 키) - 일괄 삭제는 위 pickedOld를 그대로 쓴다
   const pairPickedOld = new Set(isLeftPairPick ? (pairFrom?.picked ?? []) : []);
   const checkedOldRows = new Map([...checked].flatMap((key) => (rowMap.get(key)?.unitIds ?? []).map((unitId) => [unitId, key] as const)));
+  // 여러 줄 잇기의 차례 번호(F3-R2 · R4) - New를 둘 이상 골랐을 때 Old 줄의 체크 자리와 New 박스에 문서 순서로
+  const checkNumbers = manyNumbers !== null && manyNumbers.olds.size > 0 ? new Map([...manyNumbers.olds].flatMap(([key, no]) => (rowMap.get(key)?.unitIds ?? []).map((unitId) => [unitId, no] as const))) : undefined;
+  const newLinkNumbers = manyNumbers !== null && manyNumbers.news.size > 0 ? manyNumbers.news : undefined;
   // 짝 고르는 중의 안내 한 줄 - 고르는 문장이 있는 칸의 머리 아래에 둔다(Old 용지, 또는 양 단에서 New 문장을 다듬는 중이면 New 칸)
   const pairBanner = pairSource ? (
     <div className="flex items-center gap-2 border-b border-line bg-accent-tint px-3 py-1.5 text-xs" role="status" data-testid="assign-pair-pick">
@@ -411,7 +415,22 @@ export default function AssignPage() {
       <span className="min-w-0 flex-1 text-ink">{t(mergeArm.kind === "merge" ? "assign.key.mergeArmedMerge" : "assign.key.mergeArmedPair", { key: formatAssignKey(mergeArm.dir === 1 ? "merge_next" : "merge_prev") })}</span>
     </div>
   ) : null;
-  const oldBanner = linkWaitBanner("old") ?? (isRightPairPick ? null : (pairBanner ?? captionBanner ?? (isNewEdit ? null : mergeBanner)));
+  // 여러 줄 잇기의 미리보기 띠(F3-R4) - Old 줄을 여럿 고른 채 New를 골랐을 때 Old 칸 머리 아래. 어디로 이어질지(또는 막는 까닭)와 건너뛴 줄 수, Enter와 같은 잇기 단추
+  const many = pickBar.many;
+  const multiLinkBanner = many ? (
+    <div className="flex items-center gap-2 border-b border-line bg-accent-tint px-3 py-1.5 text-xs" role="status" data-testid="assign-multi-link" data-plan={many.plan.kind}>
+      <Link2 size={14} strokeWidth={1.5} className="flex-none text-ink-2" aria-hidden />
+      <span className="min-w-0 flex-1 text-ink" data-testid="assign-multi-link-text">
+        {t(many.note.key, many.note.vars)}
+        {many.reason !== null && many.reason.key !== many.note.key && <span className="text-warn"> · {t(many.reason.key, many.reason.vars)}</span>}
+        {many.skipped > 0 && many.note.key !== "assign.multi.allSkipped" && <span className="text-ink-3" data-testid="assign-multi-link-skipped"> · {t("assign.multi.skipped", { n: many.skipped })}</span>}
+      </span>
+      <button type="button" className="btn pri h-7 flex-none" data-testid="assign-multi-link-run" aria-disabled={many.isEnter ? undefined : "true"} disabled={busy} onClick={pressLinkMany}>
+        {t("assign.multi.link", { n: listPlanPairs(many.plan).length })} <kbd>↵</kbd>
+      </button>
+    </div>
+  ) : null;
+  const oldBanner = linkWaitBanner("old") ?? (isRightPairPick ? null : (pairBanner ?? captionBanner ?? (isNewEdit ? null : mergeBanner) ?? multiLinkBanner));
   /** 번호 칸 - 원문 글자는 그대로 두고 번호 범위만 바꾸는 쪼개기 편집이라 줄의 배정은 그대로다. 고치는 문서는 그 용지의 문서(Old · New) */
   function buildNumberCell(paperShape: DocShape | null): PaperNumberCell {
     return {
@@ -658,6 +677,7 @@ export default function AssignPage() {
                 deleted={leftTools.deleted ? { folds: deletedFolds } : undefined}
                 pickedIds={pairPickedOld}
                 checkedRows={checkedOldRows}
+                checkNumbers={checkNumbers}
                 warnBlockIds={warnBlockIds}
                 statusOf={readMarkStatus}
                 renderNote={placeOf}
@@ -860,6 +880,7 @@ export default function AssignPage() {
                       selectedUnitId={newSelectedId}
                       pickedUnitIds={newMates}
                       checkedRows={newChecks}
+                      linkNumbers={newLinkNumbers}
                       held={panel.side === "old" && newUnitId !== null}
                       showUnitIds={showUnitIds}
                       pending={mode === "old" ? paperPending : undefined}
