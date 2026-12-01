@@ -29,7 +29,7 @@ import { useBoxDrag } from "@/lib/use-box-drag";
 import { findLastStep } from "@/lib/destination-manage-model";
 import { buildDocTools } from "@/lib/doc-tools-model";
 import { describeNewTableAsk, readEditAsk, type EditAsk } from "@/lib/edit-ask-model";
-import { isKeyRangeLive, listBulkActions, listLinkKeys, listNewRows, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, pressOldRow, readOldPress, startNewKeyRange, startOldKeyRange, stepNewKeyRange, stepOldKeyRange, NO_OLD_PICKS, type KeyRange, type MultiRow, type OldPicks, type OldPress } from "@/lib/multi-pick-model";
+import { isKeyRangeLive, listBulkActions, listKeyWalk, listLinkKeys, listNewRows, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, pressOldRow, readOldPress, startNewKeyRange, startOldKeyRange, stepNewKeyRange, stepOldKeyRange, NO_OLD_PICKS, type KeyRange, type MultiRow, type OldPicks, type OldPress } from "@/lib/multi-pick-model";
 import { findSplitBlock, readSplitOffsets } from "@/lib/split-ai-tabs-model";
 import { pickPairPiece, planPairLanguages, type JoinKind, type JoinPlan } from "@/lib/split-menu-model";
 import { listAppliedSuggestions, requestAi, setSuggestionAdoption, type AiKind, type AiScope } from "@/lib/api-manage";
@@ -1655,7 +1655,8 @@ export function useAssignPage() {
       }
       return;
     }
-    const walk = listWalkKeys();
+    // ⇧G 범위 고르기 동안은 블록을 건너뛴다 - 블록에 서면(selectToc) 고른 줄이 모두 풀린다
+    const walk = listKeyWalk(listWalkKeys(), keyRange?.side === "old", (key) => readTocNavKey(key) !== null);
     const current = noisePick !== null ? toTocNavKey(noisePick.block.key) : isPairView ? activeKey : pickScope !== null ? toUnitNavKey(readNavUnit(pickScope)) : null;
     const next = stepInList(navKeys, walk, current, step);
     const tocKey = next === null ? null : readTocNavKey(next);

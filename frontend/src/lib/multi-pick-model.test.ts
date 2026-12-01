@@ -2,8 +2,9 @@
 import { describe, expect, it } from "vitest";
 
 import type { UnitRow, ViewTable, ViewUnit } from "@/lib/api-sop";
+import { stepInList } from "@/lib/classify-model";
 
-import { type MultiRow, type OldPicks, type RangeRow, NO_OLD_PICKS, isKeyRangeLive, listBulkActions, listLinkKeys, listNewRows, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, pressOldRow, readOldPress, startNewKeyRange, startOldKeyRange, stepNewKeyRange, stepOldKeyRange, toggleChecked } from "./multi-pick-model";
+import { type MultiRow, type OldPicks, type RangeRow, NO_OLD_PICKS, isKeyRangeLive, listBulkActions, listKeyWalk, listLinkKeys, listNewRows, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, pressOldRow, readOldPress, startNewKeyRange, startOldKeyRange, stepNewKeyRange, stepOldKeyRange, toggleChecked } from "./multi-pick-model";
 
 function u(id: number, over: Partial<ViewUnit> = {}): ViewUnit {
   return {
@@ -326,4 +327,19 @@ describe("when the key range is over (F3-R10)", () => {
   });
 
   it("is off when it was never started", () => expect(isKeyRangeLive(null, now("old", 2))).toBe(false));
+});
+
+describe("J/K while the Old key range is on (F3-R10)", () => {
+  // 화면 차례 - 줄 a · 목차 블록 · 줄 b. 블록에 서면 고름이 비므로 범위 동안은 블록을 건너뛴다
+  const walk = ["u:1", "toc:5", "u:2"];
+  const isBlock = (key: string) => key.startsWith("toc:");
+
+  it("steps over a contents, cover or history block so the picks are kept", () => {
+    expect(stepInList(walk, listKeyWalk(walk, true, isBlock), "u:1", 1)).toBe("u:2");
+    expect(stepInList(walk, listKeyWalk(walk, true, isBlock), "u:2", -1)).toBe("u:1");
+  });
+
+  it("still stops on the block when no range is on", () => {
+    expect(stepInList(walk, listKeyWalk(walk, false, isBlock), "u:1", 1)).toBe("toc:5");
+  });
 });

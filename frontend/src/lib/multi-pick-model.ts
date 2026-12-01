@@ -205,6 +205,11 @@ export function stepNewKeyRange(range: NewKeyRange, order: readonly number[], un
   return new Set([...range.base, ...span]);
 }
 
+/** J/K가 밟을 차례 - Old 범위 고르기 동안은 목차 · 표지 · 개정 이력 블록을 건너뛴다(블록에 서면 줄 고름이 비어 그때까지 고른 줄을 잃는다) */
+export function listKeyWalk(walk: readonly string[], isRanging: boolean, isBlock: (key: string) => boolean): readonly string[] {
+  return isRanging ? walk.filter((key) => !isBlock(key)) : walk;
+}
+
 /** 범위 고르기가 아직 켜져 있나 - 그 쪽 고름이 비었거나(Esc · 잇기 · 그냥 클릭) 다른 쪽을 골랐으면(New를 고르면) 끝났다. 고름은 남는다 */
 export function isKeyRangeLive(range: KeyRange | null, now: { side: "old" | "new" | null; oldCount: number; newCount: number }): boolean {
   if (range === null || range.side !== now.side) return false;
