@@ -5,9 +5,10 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { NumberStyle, UnitLang } from "./api-sop";
+import type { ChangeType, NumberStyle, UnitLang } from "./api-sop";
 import { buildBlockPlaces, readCaptionHead } from "./caption-slot-model";
 import { planContinue } from "./continue-number-model";
+import { readUnitChangeType } from "./classify-model";
 import { MAX_NUMBER_CHARS, planFollow } from "./number-model";
 import { countChangeSources, planPairLink, type PairLinkOld } from "./pair-link-model";
 import cases from "./rule-cases.json";
@@ -68,6 +69,10 @@ describe("rule cases shared with the backend", () => {
     const pairOf = new Map(Object.entries(pair_of).map(([unitId, pairId]) => [Number(unitId), pairId]));
     const langOf = lang_of === null ? undefined : new Map(Object.entries(lang_of).map(([unitId, lang]) => [Number(unitId), lang as UnitLang]));
     expect(countChangeSources(sources, pairOf, langOf)).toBe(count);
+  });
+
+  it.each(cases.unit_change_type)("readUnitChangeType($change_type, $lang, $unit_lang) matches outputs.read_unit_change_type", ({ change_type, lang, unit_lang, read }) => {
+    expect(readUnitChangeType({ change_type: change_type as ChangeType | null, lang: lang as UnitLang }, unit_lang as UnitLang) ?? null).toBe(read);
   });
 
   it.each(cases.pair_plan.map((c, i) => ({ ...c, i })))("planPairLink case $i matches pair_link.plan_pair_link", ({ olds, pool, news, links, sources_by_target, translation_targets, moved }) => {

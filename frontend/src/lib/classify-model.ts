@@ -372,6 +372,16 @@ export function planRowLink<T extends SourceUnit>(destination: Destination | nul
   return { units: context.units.filter((unit) => units.has(unit.id)), sourcesOf: (targetId) => plan.sourcesByTarget.get(targetId), translationIds: plan.translationTargets };
 }
 
+/**
+ * Old 줄 하나가 보는 새 문장의 변경 종류 - 한/영 짝을 한 언어뿐인 New 문장에 이으면(F1-R3) 문장은 같은 언어 출처와 견준 "=" / "수정"이고
+ * 다른 언어 Old 줄에는 번역 이음이라 translated로 읽는다(저장 값은 그대로). 서버 outputs.read_unit_change_type의 사본(rule-cases.json unit_change_type)
+ */
+export function readUnitChangeType(target: { change_type: ChangeType | null; lang: ViewUnit["lang"] }, unitLang: ViewUnit["lang"]): ChangeType | null {
+  const isPairLang = (lang: ViewUnit["lang"]) => lang === "ko" || lang === "en";
+  if ((target.change_type === "as_is" || target.change_type === "rewritten") && isPairLang(unitLang) && isPairLang(target.lang) && unitLang !== target.lang) return "translated";
+  return target.change_type;
+}
+
 /** 글자 비교로 정하는 변경 종류 - "=" 그대로 · "수정" 고침. 나눔·합침·번역은 서버가 구조에서 정한다 */
 export type TextChangeType = Extract<ChangeType, "as_is" | "rewritten">;
 

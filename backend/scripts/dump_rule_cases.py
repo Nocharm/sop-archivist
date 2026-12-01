@@ -15,7 +15,7 @@ from typing import Any
 from app.sop import constants
 from app.sop.caption_slot import PlaceBlock, build_block_places
 from app.sop.numbering import MAX_NUMBER_CHARS, MAX_ROW_LEVEL, FlowLine, LevelRow, build_row_levels, plan_continue, plan_follow
-from app.sop.outputs import get_bullet_depths, number_lines
+from app.sop.outputs import get_bullet_depths, number_lines, read_unit_change_type
 from app.sop.pair_link import PairLinkNew, PairLinkOld, count_change_sources, plan_pair_link
 from app.sop.renumber import FIGURE_CAPTION_RE, TABLE_CAPTION_RE
 from app.sop.unwrap_order import order_unwrapped, order_unwrapped_lines
@@ -164,6 +164,12 @@ def _pair_plan_case(olds: list[PairLinkOld], pool: list[PairLinkOld], news: list
     }
 
 
+# What an Old row reads as the change type of its New sentence (outputs.read_unit_change_type, F1-R3): (stored type, sentence lang, unit lang).
+UNIT_CHANGE_TYPE_INPUTS: list[tuple[str | None, str, str]] = [
+    ("as_is", "ko", "en"), ("rewritten", "en", "ko"), ("as_is", "ko", "ko"), ("merged", "ko", "en"), ("translated", "ko", "en"),
+    ("as_is", "ko", "ref"), ("as_is", "neutral", "en"), (None, "ko", "en"), ("split", "en", "ko"),
+]
+
 # Blank-text judgment must match segment.is_blank_char: Python str.isspace() plus INVISIBLE_CHARS.
 BLANK_SAMPLES = ["", " ", "\t\n", "　", " ", "​", "﻿", "⁠", "\x1c", "\x85", "᠎", "a", " ​가"]
 
@@ -271,6 +277,13 @@ def build_rule_cases() -> dict[str, Any]:
                 "count": count_change_sources(sources, pair_of, lang_of),
             }
             for sources, pair_of, lang_of in PAIR_LINK_INPUTS
+        ],
+        "unit_change_type": [
+            {
+                "change_type": change_type, "lang": lang, "unit_lang": unit_lang,
+                "read": read_unit_change_type(SimpleNamespace(change_type=change_type, lang=lang), unit_lang) or None,
+            }
+            for change_type, lang, unit_lang in UNIT_CHANGE_TYPE_INPUTS
         ],
         "pair_plan": [_pair_plan_case(*case) for case in PAIR_PLAN_INPUTS],
         "unwrap_lines": [

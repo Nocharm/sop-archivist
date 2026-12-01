@@ -1,11 +1,13 @@
 """관계 묶음 저장·일괄 처분·배정 지우기·문서 삭제의 떼어 내기, 단위 목록과 묶음 읽기 — To-Be와 합성 DOCX를 올린 묶음으로 본다."""
 
+from io import BytesIO
 from types import SimpleNamespace
 from typing import NamedTuple
 
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -407,6 +409,30 @@ def test_a_pair_linked_to_a_one_language_new_sentence_stays_a_pair(client: TestC
     assert undone.status_code == 200, undone.text
     rows = {row["unit_id"]: row["status"] for row in _list_units(client, fx.bundle_id, limit=1000)["items"]}
     assert (rows[ko["id"]], rows[en["id"]]) == ("unassigned", "unassigned")
+
+
+def test_outputs_read_the_other_language_of_a_pair_link_as_translated(client: TestClient) -> None:
+    """F1-R3 — 한/영 짝을 한글만 있는 New 문장에 이으면 문장은 같은 언어와 견준 그대로이고, 결과물 A · Excel의 영어 줄은 번역으로 읽는다(저장 값 불변)."""
+    fx = _setup(client)
+    ko, en = find_unit(fx.view, "1. 목적"), find_unit(fx.view, "1. Purpose")
+    written = _upload_match_doc(client, fx, "목적")
+    target = {"key": "t", "id": written["target_id"], "revision": written["revision"], "source_unit_ids": [ko["id"], en["id"]]}
+    assert save_group(client, fx.bundle_id, _body([_unit_in(ko), _unit_in(en)], [target])).status_code == 200
+
+    response = client.get(f"/api/bundles/{fx.bundle_id}/outputs/a", params={"lang": "en"}, headers=AUTHOR)
+
+    assert response.status_code == 200, response.text
+    rows = {row["unit_id"]: row for row in response.json() if row["unit_id"] in (ko["id"], en["id"])}
+    assert (rows[ko["id"]]["change_type"], rows[en["id"]]["change_type"]) == ("as_is", "translated")
+    assert _count_rows(TargetSentence, id=written["target_id"]) == 1
+    (saved,) = [item for item in get_group_by_unit(client, fx.bundle_id, en["id"])["targets"] if item["id"] == written["target_id"]]
+    assert saved["change_type"] == "as_is"  # 읽을 때만 고친다
+    excel = client.get(f"/api/bundles/{fx.bundle_id}/export.xlsx", params={"lang": "en"}, headers=AUTHOR)
+    assert excel.status_code == 200, excel.text
+    sheet = load_workbook(BytesIO(excel.content))["A Comparison"]
+    (en_row,) = [cells for cells in sheet.iter_rows(values_only=True) if en["display_id"] in cells]
+    (ko_row,) = [cells for cells in sheet.iter_rows(values_only=True) if ko["display_id"] in cells]
+    assert "Translated" in en_row and "Translated" not in ko_row
 
 
 def test_ai_change_type_counts_a_pair_once() -> None:

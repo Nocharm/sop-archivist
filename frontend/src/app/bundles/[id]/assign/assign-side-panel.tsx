@@ -29,7 +29,7 @@ import { buildCaptionSlot, type CaptionCandidate } from "@/lib/caption-slot-mode
 import { countJoinedLines } from "@/lib/join-sentence-model";
 import { canMakeOtherLanguage, isRecommendationPicked, listCoConfirmed, listSiblingPlaces, pickNearby, type Recommendation } from "@/lib/assign-model";
 import { readRewrites } from "@/lib/ai-suggestion-model";
-import { getDestinationId, hasRowLanguage, isHeadingSourceUnit, isPlaceOption, listTreeOptions, listTreeRows, isSentenceUnit, isTranslationOf, listJoinedTargetIds, previewLinkChange, previewSlotChange, readCheckKey, readSlotKind, type Destination, type DestinationOption } from "@/lib/classify-model";
+import { getDestinationId, hasRowLanguage, isHeadingSourceUnit, isPlaceOption, listTreeOptions, listTreeRows, isSentenceUnit, isTranslationOf, listJoinedTargetIds, previewLinkChange, previewSlotChange, readCheckKey, readUnitChangeType, readSlotKind, type Destination, type DestinationOption } from "@/lib/classify-model";
 import { readSectionNumber } from "@/lib/composed-model";
 import { formatKst } from "@/lib/datetime";
 import { collectPairUnits, planPairLink } from "@/lib/pair-link-model";
@@ -424,7 +424,9 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
     const isLinking = destination.kind === "link" || destination.kind === "join";
     const rowOlds = rowUnits.map((unit) => ({ id: unit.unit_id, lang: unit.lang, pair_id: unit.pair_id, disposition: unit.decision.disposition }));
     const linkedNews = (destination.kind === "join" && joinItem ? [joinItem] : pickedRows).map((item) => ({ key: item.target_id, lang: item.lang, partner_target_id: null }));
-    const translationLinkIds = isLinking ? new Set([...planPairLink({ olds: rowOlds, news: linkedNews }).translationTargets].filter((id) => !translatedIds.has(id))) : new Set<number>();
+    // 저장 뒤에는 결과물과 같은 규칙(readUnitChangeType - 줄의 다른 언어 Unit이 출처인 "=" / "수정" 문장)으로도 읽는다
+    const savedTranslationIds = pickedRows.filter((item) => rowUnits.some((unit) => item.source_unit_ids.includes(unit.unit_id) && readUnitChangeType(item, unit.lang) === "translated" && item.change_type !== "translated")).map((item) => item.target_id);
+    const translationLinkIds = isLinking ? new Set([...planPairLink({ olds: rowOlds, news: linkedNews }).translationTargets, ...savedTranslationIds].filter((id) => !translatedIds.has(id))) : new Set<number>();
     const savedRowIds = isLinking ? collectPairUnits(rowOlds).map((unit) => unit.id) : (row?.unitIds ?? []);
     const coConfirmed = saveGroupData ? listCoConfirmed(saveGroupData, savedRowIds, listJoinedTargetIds(destination)) : [];
     const spansDocs = new Set(pickedRows.map((item) => item.target_doc_id)).size > 1;

@@ -2698,7 +2698,8 @@ await runStep("assign: a text selection does not deaden clicks on Old pieces, Al
 await runStep("assign: a one-language link on a KO/EN pair row links both sentences and keeps the pair", {}, async ({ page, takeShot }) => {
   const headers = { "X-Dev-User": "qa.member" };
   const getJson = async (path) => (await page.request.get(`${BASE}/api/bundles/${halfBundleId}${path}`, { headers })).json();
-  // 둘 다 판단이 없는 한/영 짝 가운데 한 언어에만 New 후보가 있고, 그 New 문장에 다른 언어 짝이 없는 것
+  // 둘 다 판단이 없는 한/영 짝 가운데 한 언어에만 New 후보가 있고, 그 New 문장에 다른 언어 짝도 다른 출처도 없는 것 -
+  // 앞 단계가 다른 줄을 이어 둔 문장이면 짝 둘을 더해 진짜 합침이 된다(이 단계가 보는 것은 짝 둘만 이은 종류)
   const written = new Map((await getJson("/written-sentences")).map((row) => [row.target_id, row]));
   let found = null;
   for (const doc of (await getJson("/documents")).filter((item) => item.side === "old" && item.status === "ready")) {
@@ -2708,7 +2709,7 @@ await runStep("assign: a one-language link on a KO/EN pair row links both senten
       const members = pair.unit_ids.map((id) => unitOf.get(id));
       if (members.length !== 2 || members.some((unit) => !unit || unit.status !== "unassigned")) continue;
       const candidates = [];
-      for (const unit of members) candidates.push((await getJson(`/units/${unit.id}/new-candidates`)).filter((item) => written.get(item.target_id)?.partner_target_id == null));
+      for (const unit of members) candidates.push((await getJson(`/units/${unit.id}/new-candidates`)).filter((item) => written.get(item.target_id)?.partner_target_id == null && (written.get(item.target_id)?.source_unit_ids ?? []).length === 0));
       const linkedAt = candidates.findIndex((list) => list.length > 0);
       if (linkedAt === -1 || candidates[1 - linkedAt].length > 0) continue;
       found = { docId: doc.id, pairId: pair.id, linked: members[linkedAt], other: members[1 - linkedAt], targetId: candidates[linkedAt][0].target_id };

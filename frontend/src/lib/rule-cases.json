@@ -1652,6 +1652,62 @@
       "count": 0
     }
   ],
+  "unit_change_type": [
+    {
+      "change_type": "as_is",
+      "lang": "ko",
+      "unit_lang": "en",
+      "read": "translated"
+    },
+    {
+      "change_type": "rewritten",
+      "lang": "en",
+      "unit_lang": "ko",
+      "read": "translated"
+    },
+    {
+      "change_type": "as_is",
+      "lang": "ko",
+      "unit_lang": "ko",
+      "read": "as_is"
+    },
+    {
+      "change_type": "merged",
+      "lang": "ko",
+      "unit_lang": "en",
+      "read": "merged"
+    },
+    {
+      "change_type": "translated",
+      "lang": "ko",
+      "unit_lang": "en",
+      "read": "translated"
+    },
+    {
+      "change_type": "as_is",
+      "lang": "ko",
+      "unit_lang": "ref",
+      "read": "as_is"
+    },
+    {
+      "change_type": "as_is",
+      "lang": "neutral",
+      "unit_lang": "en",
+      "read": "as_is"
+    },
+    {
+      "change_type": null,
+      "lang": "ko",
+      "unit_lang": "en",
+      "read": null
+    },
+    {
+      "change_type": "split",
+      "lang": "en",
+      "unit_lang": "ko",
+      "read": "split"
+    }
+  ],
   "pair_plan": [
     {
       "olds": [
