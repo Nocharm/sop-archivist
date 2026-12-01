@@ -43,6 +43,14 @@ export function pickDragRows(pressedKey: string, checked: ReadonlySet<string>, o
   return { rowKeys: [...checked].sort((a, b) => orderOf(a) - orderOf(b)), keepsPick: false };
 }
 
+/**
+ * 끄는 동안 놓을 곳이 New 문장으로 좁아지나 - 고른 줄 여럿을 함께 끌 때만이다(모두 여기, F3-R7).
+ * 한 줄 끌기는 지금처럼 모든 놓을 곳을 본다: 캡션 자리 · 옆 패널 나무 · 합치기 · 짝 맺기 · 템플릿 자리 · 보내기와 그 거절(N/A 칸 · 받지 않는 절 · 같은 칸 · 이미 쓴 문서)
+ */
+export function isLinkOnlyDrag(rowKeys: readonly string[]): boolean {
+  return rowKeys.length > 1;
+}
+
 /** 이은 줄을 New 문장에 놓는 뜻(F3-R8) - 아직 이음이 없으면 잇기, 있으면 그냥 놓기 = 바꾸기 · 끄는 도중 Ctrl(⌘) = 더하기 */
 export type LinkDropMode = "link" | "replace" | "add";
 

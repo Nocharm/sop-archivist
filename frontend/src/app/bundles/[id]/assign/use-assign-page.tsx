@@ -20,7 +20,7 @@ import { showToast } from "@/components/ui/toast";
 import { findUnitElementId, pickRevealBlock } from "@/lib/reveal-scroll";
 import { ApiError } from "@/lib/api";
 import { humanizeApiError } from "@/lib/api-errors";
-import { LINK_DROP_DEST_KEYS, LINK_DROP_NOTE_KEYS, buildDropSections, buildOldDragCard, canDragOld, pickDragRows, readLinkDropMode, findAssignDrop, findDropBlock, getSectionKey, isPositionLive, listDraftLines, readSectionDestination, REFUSAL_KEYS, resolveGapDrop, resolveSlotDrop, resolveTreeDrop, type AssignDrop, type DraftLine, type DropSection, type SendDrop, type TreeDrop } from "@/lib/assign-drop-model";
+import { LINK_DROP_DEST_KEYS, LINK_DROP_NOTE_KEYS, isLinkOnlyDrag, buildDropSections, buildOldDragCard, canDragOld, pickDragRows, readLinkDropMode, findAssignDrop, findDropBlock, getSectionKey, isPositionLive, listDraftLines, readSectionDestination, REFUSAL_KEYS, resolveGapDrop, resolveSlotDrop, resolveTreeDrop, type AssignDrop, type DraftLine, type DropSection, type SendDrop, type TreeDrop } from "@/lib/assign-drop-model";
 import { buildGapBlocks, buildPlaceSections, findPlaceBlock, formatPlacement, formatPlacementDest, isSpotOpen, listGapSpots, PLACE_REFUSAL_KEYS, readFixedSpot, readObjectParticle, readPlacePosition, resolvePlaceSpot, type Placement, type PlaceSection, type PlaceSpot } from "@/lib/place-spot-model";
 import { findUnderPoint, type BoxDragConfig, type DragHover, type DragPoint } from "@/lib/box-drag";
 import { DROP_LINE_HALF_PX, type DropLineAt } from "@/lib/drop-line";
@@ -4469,7 +4469,7 @@ export function useAssignPage() {
       dragLineRef.current = createDragLinkLine(root);
       dropSectionsRef.current = null;
       placeSectionsRef.current = null;
-      if (rowKeys.length === 1 && lightTemplateSpots(root, unitIds)) setTemplateDrag(true);
+      if (!isLinkOnlyDrag(rowKeys) && lightTemplateSpots(root, unitIds)) setTemplateDrag(true);
     },
     onMove: ({ unitIds, captionId, rowKeys }, point, _start, keys) => {
       // 출발 → 포인터 점선은 New 문장에 잇는 자리에서만 - 놓은 뒤 남는 이음 선과 같은 뜻이라서(설계 2026-11-20 D7). 그 밖의 자리에서는 감춘다
@@ -4496,7 +4496,7 @@ export function useAssignPage() {
         return { state: "ok", note: t(LINK_DROP_NOTE_KEYS[mode]), dest: t(LINK_DROP_DEST_KEYS[mode]), target: line };
       };
       // 고른 줄 여럿을 함께 끌면 놓을 곳은 New 문장뿐이다(모두 여기, F3-R7) - 캡션 · 보내기 · 합치기 · 짝 맺기는 한 줄씩 한다
-      if (rowKeys.length > 1) {
+      if (isLinkOnlyDrag(rowKeys)) {
         const many = readDropAt(point);
         return many.drop.kind === "link" && many.line !== null ? linkHover(many.line) : unlinked({ state: "none" });
       }
@@ -4531,7 +4531,7 @@ export function useAssignPage() {
         return;
       }
       // 고른 줄 여럿 - New 문장에 놓으면 모두 거기에(요청 하나), 그 밖의 곳에 놓으면 아무 일도 없다
-      if (rowKeys.length > 1) {
+      if (isLinkOnlyDrag(rowKeys)) {
         const many = readDropAt(point);
         if (many.drop.kind === "link" && many.line !== null) dropLinkMany(rowKeys, many.drop.targetId, keys.add);
         return;

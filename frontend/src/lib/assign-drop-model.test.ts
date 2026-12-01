@@ -7,7 +7,9 @@ import {
   findAssignDrop,
   findDropBlock,
   getSectionKey,
+  isLinkOnlyDrag,
   LINK_DROP_DEST_KEYS,
+  REFUSAL_KEYS,
   pickDragRows,
   readLinkDropMode,
   isPositionLive,
@@ -64,6 +66,18 @@ describe("pickDragRows (F3-R7)", () => {
   it("a single picked row dragged by itself is still that row - the pick is used up by the drop", () => {
     expect(pickDragRows("b", new Set(["b"]), order)).toEqual({ rowKeys: ["b"], keepsPick: false });
   });
+});
+
+describe("isLinkOnlyDrag - only a drag of several picked rows narrows the drop places (F3-R7)", () => {
+  const order = (key: string) => ["a", "b", "c", "d"].indexOf(key);
+  it("a one-row drag still reads every place - an N/A section refuses it with its reason", () => {
+    // 고른 것이 없을 때, 고른 줄 밖의 줄을 끌 때, 고른 줄이 그 줄 하나일 때 모두 한 줄 끌기다
+    for (const picked of [new Set<string>(), new Set(["a", "c"]), new Set(["b"])]) expect(isLinkOnlyDrag(pickDragRows("b", picked, order).rowKeys)).toBe(false);
+    const drop = resolveSlotDrop(SCOPE_NA);
+    expect(drop).toEqual({ kind: "refused", reason: "na_slot" });
+    expect(MESSAGES.en[REFUSAL_KEYS.na_slot]).toBe("That section is N/A in the To-Be list.");
+  });
+  it("several picked rows dragged together land on New sentences only", () => expect(isLinkOnlyDrag(pickDragRows("b", new Set(["a", "b", "c"]), order).rowKeys)).toBe(true));
 });
 
 describe("readLinkDropMode (F3-R8)", () => {
