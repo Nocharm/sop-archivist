@@ -8506,7 +8506,9 @@ await runStep("assign: a far pair on screen gets a bracket in Old and New, the h
     results[side] = { bracket: isShown && (await bracket.getAttribute("data-units")) === `${pair.ko.id},${pair.en.id}` && (await hint.count()) === 1 };
     // 사이 줄을 늘여 짝을 화면 밖으로 민다 - 괄호선이 사라지고 아래를 가리키는 안내 줄
     await pushApart(side, pair.mid.id);
-    const isHint = await hint.waitFor({ timeout: T }).then(() => true, () => false);
+    // 안내 줄이 괄호선과 함께 이미 떠 있다(F14-R2) - 줄이 나타나기가 아니라 방향이 아래로 바뀌고 괄호선이 떼어지기를 기다린다
+    const isHint = await page.locator(`[data-testid="${hintId}"][data-dir="down"]`).waitFor({ timeout: T }).then(() => true, () => false);
+    await bracket.waitFor({ state: "detached", timeout: T }).catch(() => undefined);
     results[side].hint = isHint && (await hint.getAttribute("data-dir")) === "down" && (await bracket.count()) === 0;
   }
   check("Old: with both ends on screen one bracket joins the pair and the hint stays", results.old.bracket);
