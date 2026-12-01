@@ -17,3 +17,14 @@ export function getRevealScrollTop(view: VerticalBox, box: VerticalBox, scrollTo
   if (box.top < view.top || box.bottom - box.top > view.bottom - view.top) return scrollTop + (box.top - view.top);
   return scrollTop + (box.bottom - view.bottom);
 }
+
+/** 단위 상자의 testid - 글 조각(unit)이 먼저, 표로 그려진 줄은 조각 상자(piece)뿐이다. has는 그 testid가 화면에 있는지 */
+export function findUnitElementId(unitId: number, has: (id: string) => boolean): string | null {
+  for (const id of [`assign-paper-unit-${unitId}`, `assign-paper-piece-${unitId}`]) if (has(id)) return id;
+  return null;
+}
+
+/** 이동해 간 상자를 칸에 맞추는 자리 - 칸보다 큰 상자(큰 표)는 가운데로 맞추면 위끝이 잘리니 위끝(start), 아니면 fitBlock(기본 가운데, New 칸은 지금처럼 nearest) */
+export function pickRevealBlock(boxHeight: number, frameHeight: number, fitBlock: "center" | "nearest" = "center"): "start" | "center" | "nearest" {
+  return boxHeight > frameHeight ? "start" : fitBlock;
+}

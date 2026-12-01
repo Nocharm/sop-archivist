@@ -1,7 +1,7 @@
 // 상자를 스크롤 칸 안에 보이게 하는 scrollTop - 이미 보이면 그대로(null), 위로 나갔으면 위에, 아래로 나갔으면 아래에 맞춘다(scrollIntoView "nearest"와 같은 규칙).
 import { describe, expect, it } from "vitest";
 
-import { getRevealScrollTop, readUntransformedBox } from "./reveal-scroll";
+import { findUnitElementId, getRevealScrollTop, pickRevealBlock, readUntransformedBox } from "./reveal-scroll";
 
 const view = { top: 44, bottom: 720 };
 
@@ -20,5 +20,24 @@ describe("readUntransformedBox", () => {
     // 줄이 옛 자리(400px 위)에서 미끄러져 오는 중 - 지금 보이는 자리에서 그만큼을 되돌린 곳이 줄의 진짜 자리다
     expect(readUntransformedBox({ top: 100, bottom: 156 }, -400)).toEqual({ top: 500, bottom: 556 });
     expect(readUntransformedBox({ top: 100, bottom: 156 }, 0)).toEqual({ top: 100, bottom: 156 });
+  });
+});
+
+describe("findUnitElementId", () => {
+  const has = (ids: string[]) => (id: string) => ids.includes(id);
+  it("prefers the text unit box", () => expect(findUnitElementId(7, has(["assign-paper-unit-7", "assign-paper-piece-7"]))).toBe("assign-paper-unit-7"));
+  it("falls back to the table piece box", () => expect(findUnitElementId(7, has(["assign-paper-piece-7"]))).toBe("assign-paper-piece-7"));
+  it("returns null when neither is drawn", () => expect(findUnitElementId(7, has([]))).toBeNull());
+});
+
+describe("pickRevealBlock", () => {
+  it("aligns a box taller than the pane to its top edge", () => expect(pickRevealBlock(800, 676)).toBe("start"));
+  it("keeps centering a box that fits", () => {
+    expect(pickRevealBlock(676, 676)).toBe("center");
+    expect(pickRevealBlock(56, 676)).toBe("center");
+  });
+  it("keeps the given fit block for a box that fits, start for a tall one", () => {
+    expect(pickRevealBlock(56, 676, "nearest")).toBe("nearest");
+    expect(pickRevealBlock(800, 676, "nearest")).toBe("start");
   });
 });

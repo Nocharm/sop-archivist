@@ -25,3 +25,7 @@
 
 - 짝 풀기를 `--warn-*` 토큰의 `caution` 톤으로(꺼진 항목은 `aria-disabled`로 빼 흐린 회색 그대로). `isPairHintShown`이 괄호선 여부를 보지 않아 안내 줄이 늘 둘째 줄에 남는다.
 - 스모크 'a far pair on screen…'은 같은 check 넷으로 '안내 줄 0 → 1', 둘째 절반은 안내 줄이 이미 떠 있어 `data-dir=down` · 괄호선 떨어짐을 기다리게 고쳤다(경합).
+
+## 2026-12-01 — F13 J/K 큰 표 (v1.6.50 피드백 1-A)
+
+- 원인은 `revealElement` · `revealFarElement` · `revealNewUnit`의 `scrollIntoView` 가운데/가까이 맞춤이었다. `pickRevealBlock`(칸보다 크면 start)을 기존 rAF 안에서 쓰고, `scrollToUnit`은 `findUnitElementId`로 표 조각(`-piece-`)도 찾는다. 양 단 New 경로는 검토에서 찾아 같이 고쳤다.

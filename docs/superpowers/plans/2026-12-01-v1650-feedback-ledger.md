@@ -6,7 +6,7 @@
 
 | # | 브랜치 | 상태 | 버전 · 커밋 | 게이트(pytest · vitest · build · 스모크) | 남은 것 · 물음 |
 |---|---|---|---|---|---|
-| 1-A | `fix/assign-jk-tall-box` | 진행 |  |  |  |
+| 1-A | `fix/assign-jk-tall-box` | 합침 | v1.7.2 · `ef275472` | vitest 2941 · lint · tsc · build OK · assign: 전체 1551/1553(흔들림 1단계, 단독 76 통과) · J/K 단계 186 | 검토 고침 권함 1(양 단 New) 고침 · 큰 표 위끝은 화면으로 G1에서 |
 | 1-B | `fix/unpair-tone` | 합침 | v1.7.1 · `d7321dc4` | vitest 2935 · lint · tsc · build OK · 짝 스모크 282 · 괄호선 단계 14×2 | 검토 막음 1(꺼진 메뉴 항목 주황) 고침 · 대비 감사는 G1 |
 | 1-C | `fix/assign-tool-labels` | 합침 | v1.7.0 · `20ff15cb` | vitest 2940 · lint · tsc · build OK · 스모크 37 | 검토 막음 0 |
 | 1-D | `feat/upload-type-guess` | 대기 |  |  |  |
