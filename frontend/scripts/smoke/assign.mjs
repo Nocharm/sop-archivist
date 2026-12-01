@@ -7978,13 +7978,13 @@ await runStep("assign: counterpart table - each table unwraps on its own with no
   await page.keyboard.press("g");
   await piece(korean.id).and(page.locator("[data-sel]")).waitFor({ timeout: T });
   check("G goes to the pair and back", (await hintOf(korean.id).getAttribute("data-dir")) === "down");
-  // 사이 줄을 되돌리고 창을 높여 두 절반이 한 화면에 들면 괄호선 하나가 둘을 잇고 안내 줄은 숨는다(E1-AC1)
+  // 사이 줄을 되돌리고 창을 높여 두 절반이 한 화면에 들면 괄호선 하나가 둘을 잇고 안내 줄도 남는다(E1-AC1, F14-R2)
   await pushApart(false);
   await page.setViewportSize({ width: VIEWPORT.width, height: 1400 });
   await piece(korean.id).evaluate((el) => el.scrollIntoView({ block: "start" }));
   const oldBracket = page.locator('.pair-bracket[data-side="old"] [data-testid="assign-pair-bracket"]');
   const isBracketShown = await oldBracket.waitFor({ timeout: T }).then(() => true, () => false);
-  check("with both halves on screen one bracket joins them and the hint hides", isBracketShown && (await oldBracket.getAttribute("data-units")) === `${korean.id},${english.id}` && (await hintOf(korean.id).count()) === 0);
+  check("with both halves on screen one bracket joins them and the hint stays", isBracketShown && (await oldBracket.getAttribute("data-units")) === `${korean.id},${english.id}` && (await hintOf(korean.id).count()) === 1);
   await takeShot("sop-assign-counterpart.png");
   await page.setViewportSize(VIEWPORT);
   await pushApart(true);
@@ -8433,13 +8433,13 @@ await runStep("assign: the pair panel never moves the picked box up or down", {}
   check("the seed bundle is left as found", (await waitView((view) => view.tables.every((table) => !table.is_layout))) !== null);
 });
 
-// 떨어진 짝 괄호선(11-23 명세 E1 · S14) - 고른 박스의 떨어진 짝이 모두 그 칸 화면 안이면 번호 칸 왼쪽에 괄호선 하나가 둘을 잇고 안내 줄은 숨는다.
+// 떨어진 짝 괄호선(11-23 명세 E1 · S14) - 고른 박스의 떨어진 짝이 모두 그 칸 화면 안이면 번호 칸 왼쪽에 괄호선 하나가 둘을 잇고 안내 줄도 남는다(F14-R2).
 // 하나가 화면 밖으로 나가면(사이 줄을 길게 늘여 민다) 괄호선이 사라지고 안내 줄이 선다. Old와 양 단 New가 같다.
 // 시드에 기대지 않는다 - 합성 docx 둘(같은 본문, 한글 문장과 세 줄 건너 영어 문장)을 새 묶음에 올려 그 둘을 API로 짝 맺고 끝에 묶음을 지운다
 const BRACKET_KO = "합성 탱크를 비운다.";
 const BRACKET_EN = "Empty the synthetic tank.";
 const BRACKET_GAP = ["합성 밸브를 잠근다.", "합성 압력계를 읽는다.", "합성 기록지를 정리한다."];
-await runStep("assign: a far pair on screen gets a bracket in Old and New, the hint hides", { devUser: "dev.admin" }, async ({ page }) => {
+await runStep("assign: a far pair on screen gets a bracket in Old and New, the hint stays", { devUser: "dev.admin" }, async ({ page }) => {
   const headers = { "X-Dev-User": "dev.admin" };
   const backend = resolve(SCRIPT_DIR, "../../../backend");
   const oldFile = resolve(SHOT_DIR, "SYNTHETIC_OLD-92_far_pair.docx");
@@ -8503,15 +8503,15 @@ await runStep("assign: a far pair on screen gets a bracket in Old and New, the h
     await page.locator(`[data-pane="${side}"] .pane-body .strip[data-strip-unit="${pair.ko.id}"][data-sel]`).waitFor({ timeout: T });
     await box.evaluate((el) => el.scrollIntoView({ block: "start" }));
     const isShown = await bracket.waitFor({ timeout: T }).then(() => true, () => false);
-    results[side] = { bracket: isShown && (await bracket.getAttribute("data-units")) === `${pair.ko.id},${pair.en.id}` && (await hint.count()) === 0 };
+    results[side] = { bracket: isShown && (await bracket.getAttribute("data-units")) === `${pair.ko.id},${pair.en.id}` && (await hint.count()) === 1 };
     // 사이 줄을 늘여 짝을 화면 밖으로 민다 - 괄호선이 사라지고 아래를 가리키는 안내 줄
     await pushApart(side, pair.mid.id);
     const isHint = await hint.waitFor({ timeout: T }).then(() => true, () => false);
     results[side].hint = isHint && (await hint.getAttribute("data-dir")) === "down" && (await bracket.count()) === 0;
   }
-  check("Old: with both ends on screen one bracket joins the pair and the hint hides", results.old.bracket);
+  check("Old: with both ends on screen one bracket joins the pair and the hint stays", results.old.bracket);
   check("Old: when the pair leaves the screen the bracket goes and the hint points down", results.old.hint);
-  check("New: with both ends on screen one bracket joins the pair and the hint hides", results.new.bracket);
+  check("New: with both ends on screen one bracket joins the pair and the hint stays", results.new.bracket);
   check("New: when the pair leaves the screen the bracket goes and the hint points down", results.new.hint);
 
   // 늘인 줄 · 창 크기를 되돌리고 묶음을 지운다
