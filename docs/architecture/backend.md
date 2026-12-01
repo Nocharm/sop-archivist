@@ -287,6 +287,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로(계획 1). AI 층은 아�
 
 - 한/영 짝의 확정·풀기는 판단을 쓰는 길 끝에서 이 함수 하나가 한다(관계 묶음 저장 `save_group` — `release_unit_ids` 포함, `dispose_units`, `match.confirm_in_bulk`, 짝 만들기 `create_pair`·AI 짝·`refresh_code_pairs`).
 - 운명 판정은 `get_decided_fate`·`load_decided_fates`·`has_diverging_fates` 한 벌이고(사람 짝 만들기의 409 `pair_fates_differ`도 이것), 짝 확정과 그때의 번역 쓸기는 `pairs.mark_pair_confirmed` 한 곳이다.
+- 사람이 짝을 맺고 푸는 길의 이음 맞추기는 `pair_follow.py`(F2): 맺기의 `follow`(`follow_links` — 떼기는 `detach_units`, 잇기는 관계 묶음 저장, 놓을 자리는 `pair_link.plan_pair_link`)와 풀기의 번역 이음 빼기(`find_translation_riders` · `release_riders`, 사람 경로 `delete_pair`에서만 — `dissolve_pair`는 이음을 건드리지 않는다). 둘 다 끝에 `settle_pairs`를 지난다.
 - **판단이나 짝을 쓰는 새 길을 만들면 그 끝에서 `settle_pairs`를 부른다** — 빠뜨리면 한 줄(짝)에 처분 둘이 남는다(제품 명세 §6.5 "짝은 한 곳으로 간다"). 시스템이 떼어 내는 길(문서 삭제·쪼개기 편집)은 부르지 않는다.
 
 ### 12.8 경계 확인은 없다(v1.0.18)

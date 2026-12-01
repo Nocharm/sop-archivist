@@ -83,22 +83,21 @@ describe("resolvePairDrop", () => {
     expect(resolvePairDrop([KO1], EN2, ctx(SUGGESTED))).toEqual(refused("suggested_pair"));
     expect(resolvePairDrop([KO2], EN1, ctx(SUGGESTED))).toEqual(refused("suggested_pair"));
   });
-  it("refuses a decided unit, then an unsaved pick - the dragged end first", () => {
+  it("pairs a decided unit (the server asks which link to follow, F2-R2) but refuses an unsaved pick - the dragged end first", () => {
     const decided = (...ids: number[]) => ({ isDecided: (unit: PairPiece) => ids.includes(unit.id) });
     const drafted = (...ids: number[]) => ({ hasDraft: (unit: PairPiece) => ids.includes(unit.id) });
-    expect(resolvePairDrop([KO1], EN1, ctx(undefined, decided(1, 11)))).toEqual(refused("assigned"));
-    expect(resolvePairDrop([KO1], EN1, ctx(undefined, decided(11)))).toEqual(refused("other_assigned"));
-    expect(resolvePairDrop([KO1], EN1, ctx(undefined, { ...decided(11), ...drafted(1) }))).toEqual(refused("other_assigned"));
+    expect(resolvePairDrop([KO1], EN1, ctx(undefined, decided(1, 11)))).toEqual({ kind: "pair", unitIds: [1, 11] });
+    expect(resolvePairDrop([KO1], EN1, ctx(undefined, decided(11)))).toEqual({ kind: "pair", unitIds: [1, 11] });
+    expect(resolvePairDrop([KO1], EN1, ctx(undefined, { ...decided(11), ...drafted(1) }))).toEqual(refused("unsaved"));
     expect(resolvePairDrop([KO1], EN1, ctx(undefined, drafted(1, 11)))).toEqual(refused("unsaved"));
     expect(resolvePairDrop([KO1], EN1, ctx(undefined, drafted(11)))).toEqual(refused("other_unsaved"));
-    expect(resolvePairDrop([KO2], EN2, ctx(SUGGESTED, decided(12)))).toEqual(refused("other_assigned"));   // 제안 확정도 같은 규칙
+    expect(resolvePairDrop([KO2], EN2, ctx(SUGGESTED, decided(12)))).toEqual({ kind: "confirm", pairId: SUGGESTED.id });   // 제안 확정도 같은 규칙
     expect(resolvePairDrop([KO1], EN2, ctx(CONFIRMED, decided(1)))).toEqual(refused("paired"));             // 짝이 배정보다 앞
   });
   it("names an existing message for every reason, in both languages", () => {
     expect(PAIR_REFUSAL_KEYS).toEqual({
       ref_line: "assign.ctx.why.refLang", no_language: "split.menu.why.noLanguage", same_lang: "assign.pairPickSameLang",
       paired: "rule.unit_already_paired", suggested_pair: "split.menu.why.alreadyPaired",
-      assigned: "assign.ctx.why.assigned", other_assigned: "assign.ctx.why.neighborAssigned",
       unsaved: "assign.ctx.why.unsaved", other_unsaved: "assign.ctx.why.neighborUnsaved",
     });
     for (const key of Object.values(PAIR_REFUSAL_KEYS)) expect([typeof MESSAGES.en[key], typeof MESSAGES.ko[key]]).toEqual(["string", "string"]);
@@ -208,7 +207,6 @@ describe("resolvePairDrop never pairs what the pair menu blocks (getPairPickBloc
     ["a reference line", viewUnit(1, { lang: "ref" }), {}, refused("ref_line") as PairDrop, refused("ref_line") as PairDrop],
     ["not text - a table", viewUnit(1, { kind: "table", lang: "neutral" }), {}, { kind: "none" }, { kind: "none" }],
     ["not text - a figure", viewUnit(1, { kind: "figure", lang: "neutral" }), {}, { kind: "none" }, { kind: "none" }],
-    ["decided", viewUnit(1), { isDecided: only(1) }, refused("assigned") as PairDrop, refused("other_assigned") as PairDrop],
     ["an unsaved pick", viewUnit(1), { hasDraft: only(1) }, refused("unsaved") as PairDrop, refused("other_unsaved") as PairDrop],
   ];
   it.each(cases)("%s: the menu blocks it and a drop refuses it from either end", (_, blocked, over, asSource, asTarget) => {
@@ -238,7 +236,7 @@ describe("resolvePairDrop never pairs what the pair menu blocks (getPairPickBloc
         expect(["pair", "confirm"], `${kind}/${lang}/decided=${decided}/draft=${draft} -> ${JSON.stringify(drop)}`).not.toContain(drop.kind);
       }
     }
-    // 80칸 중 메뉴가 받는 것은 글 종류 셋 × 한/영 둘 × 배정·고름 없음 하나뿐
-    expect(blockedCount).toBe(80 - 6);
+    // 80칸 중 메뉴가 받는 것은 글 종류 셋 × 한/영 둘 × 배정 둘(배정돼도 맺는다, F2-R1) × 고름 없음 하나
+    expect(blockedCount).toBe(80 - 12);
   });
 });

@@ -21,6 +21,8 @@ import { DocDashboard } from "@/components/assign/doc-dashboard";
 import { OldPane } from "@/components/assign/old-pane";
 import { PairColumn, PairViewToggle } from "@/components/assign/pair-column";
 import { PairBracket } from "@/components/assign/pair-bracket";
+import { PairFollowModal } from "@/components/assign/pair-follow-modal";
+import { PairSuggestAll, PairSuggestChip } from "@/components/assign/pair-suggest";
 import { PairLines } from "@/components/assign/pair-lines";
 import { PaneDivider } from "@/components/assign/pane-divider";
 import { RecentRemarks, REMARK_MAX_LENGTH, RemarkModal } from "@/components/assign/remark-modal";
@@ -96,7 +98,7 @@ export default function AssignPage() {
     runCtx, revertHeadings, planJoinIn, joinIn, renderOldActions, confirmIdenticalAll, acceptAll,
     pressNewBox, renderPickBar, showNewDoc, jump, handleJoinPick, readJoinAfter, pickJoinMenu, handleFramePress, pickPlaceSpot, pickOwnAiLine, jumpToNew, openNewDoc,
     showInNew, jumpToOld, pickTemplateLine, fillTemplateMissing, isOldDrag, finishPairPick, handleOldClick, markRecHover, revealPick,
-    setRevealPick, progress, renderPlaceLabel, listDestinationEls, error,
+    setRevealPick, progress, renderPlaceLabel, listDestinationEls, error, pairFollowAsk, pairSuggestions, acceptPairSuggestions,
   } = state;
 
 
@@ -109,6 +111,8 @@ export default function AssignPage() {
   const oldSelectedId = (isNewEdit ? null : cutUnit?.id) ?? (isSolo ? soloUnit?.id : pickedId) ?? null;
   const newSelectedId = (isNewEdit ? cutUnit?.id : null) ?? newUnitId;
   const oldMateIds = useMemo(() => (paperModel ? listPairMates(paperModel.units, oldSelectedId) : []), [paperModel, oldSelectedId]);
+  // 짝 제안(F2-R4) - Unit → 그 Unit이 든 제안(두 박스 모두에 칩)
+  const pairSuggestionOf = new Map(pairSuggestions.flatMap((item) => item.unitIds.map((unitId) => [unitId, item] as const)));
   const newMateIds = useMemo(() => (newModel ? listPairMates(newModel.units, newSelectedId) : []), [newModel, newSelectedId]);
   function showBracket(side: "old" | "new", unitId: number | null, shown: boolean) {
     setBracketFor((prev) => (prev[side]?.unitId === unitId && prev[side]?.shown === shown ? prev : { ...prev, [side]: { unitId, shown } }));
@@ -697,7 +701,17 @@ export default function AssignPage() {
                 paneRef={oldPaneRef}
                 renderPills={(unitId) => {
                   const targets = linkedTargets.get(unitId);
-                  return targets ? <LinkBadge unitId={unitId} targets={targets} currentDocId={newDocId} onJump={(_unitId, targetId) => showInNew(targetId)} /> : null;
+                  const badge = targets ? <LinkBadge unitId={unitId} targets={targets} currentDocId={newDocId} onJump={(_unitId, targetId) => showInNew(targetId)} /> : null;
+                  // 짝 제안 칩(F2-R4) - 두 박스 모두에, 누르면 그 짝 하나를 맺는다
+                  const suggestion = pairSuggestionOf.get(unitId);
+                  if (!suggestion) return badge;
+                  const mateId = suggestion.koId === unitId ? suggestion.enId : suggestion.koId;
+                  return (
+                    <>
+                      {badge}
+                      <PairSuggestChip suggestion={suggestion} mateLabel={unitMap.get(mateId)?.display_id ?? String(mateId)} disabled={isGlobalPending} onPair={(item) => acceptPairSuggestions([item])} />
+                    </>
+                  );
                 }}
                 partKeys={partKeys}
                 activePart={activePart}
@@ -722,7 +736,14 @@ export default function AssignPage() {
                 zoom={view.zoomOld}
                 onZoom={(dir) => zoomPane("old", dir)}
                 dragBoxes={isOldDrag}
-                headExtra={canPairView ? <PairViewToggle on={false} onToggle={togglePairViewByButton} /> : undefined}
+                headExtra={
+                  canPairView || pairSuggestions.length > 0 ? (
+                    <>
+                      <PairSuggestAll suggestions={pairSuggestions} disabled={isGlobalPending} onPairAll={() => acceptPairSuggestions(pairSuggestions)} />
+                      {canPairView && <PairViewToggle on={false} onToggle={togglePairViewByButton} />}
+                    </>
+                  ) : undefined
+                }
                 figures={state.figureTab}
                 tableFold={state.oldTableFold}
               />
@@ -958,6 +979,7 @@ export default function AssignPage() {
           onClose={() => setAcceptKind(null)}
         />
       )}
+      {pairFollowAsk && <PairFollowModal options={pairFollowAsk.options} onPick={state.answerPairFollow} onClose={state.cancelPairFollow} />}
       {editConfirm && (
         <ConfirmModal
           {...describeEditConfirm(editConfirm)}

@@ -13,6 +13,7 @@ import {
   clearDecision,
   confirmPair,
   createPair,
+  createPairs,
   createPracticeState,
   deletePair,
   listCandidates,
@@ -179,8 +180,20 @@ describe("edits", () => {
     expect(pair).toMatchObject({ status: "confirmed", source: "human", unit_ids: [U.pairAKo, U.pairAEn] });
     expect(findRow(state, U.pairAEn).pair_id).toBe(pair?.id);
     expect(confirmPair(state, TEST_OLD_DOC, 702).pair?.status).toBe("confirmed");
-    expect(deletePair(state, TEST_OLD_DOC, 702)).toEqual({ document_revision: 9, pair: null });
+    expect(deletePair(state, TEST_OLD_DOC, 702)).toEqual({ document_revision: 9, pair: null, released_unit_ids: [] });
     expect(findRow(state, U.pairBKo).pair_id).toBeNull();
+  });
+
+  it("unpairing a pair that rides one New sentence takes the other language out (F2-R3), and pairs many in one step (F2-R5)", () => {
+    const state = setUp();
+    saveGroup(state, buildLink([U.pairAKo, U.pairAEn], TEST_TARGETS.aPrime, "confirm", "link"));
+
+    expect(deletePair(state, TEST_OLD_DOC, 701).released_unit_ids).toEqual([U.pairAEn]);
+    expect([findRow(state, U.pairAEn).decision.disposition, findRow(state, U.pairAEn).target_ids]).toEqual(["unassigned", []]);
+    expect([findRow(state, U.pairAKo).decision.disposition, findRow(state, U.pairAKo).target_ids]).toEqual(["assigned", [TEST_TARGETS.aPrime]]);
+    const { pairs } = createPairs(state, TEST_OLD_DOC, { revision: 1, groups: [[U.pairAKo, U.pairAEn]], undo: { session: SESSION } });
+    expect(pairs.map((pair) => pair.unit_ids)).toEqual([[U.pairAKo, U.pairAEn]]);
+    expect(findRow(state, U.pairAEn).pair_id).toBe(pairs[0].id);
   });
 
   it("set_layout_table switches between the two looks the backend took", () => {
