@@ -17,6 +17,7 @@ import { type ResetScope } from "@/components/assign/reset-modal";
 import { type AiAskItem } from "@/components/manage/ai-ask-menu";
 import { flashElement, useUnwrapMotion, type UnwrapHandle, type UnwrapRunOptions } from "@/components/ui/motion";
 import { showToast } from "@/components/ui/toast";
+import { findUnitElementId, pickRevealBlock } from "@/lib/reveal-scroll";
 import { ApiError } from "@/lib/api";
 import { humanizeApiError } from "@/lib/api-errors";
 import { buildDropSections, buildOldDragCard, canDragOld, findAssignDrop, findDropBlock, getSectionKey, isPositionLive, listDraftLines, readSectionDestination, REFUSAL_KEYS, resolveGapDrop, resolveSlotDrop, resolveTreeDrop, type AssignDrop, type DraftLine, type DropSection, type SendDrop, type TreeDrop } from "@/lib/assign-drop-model";
@@ -201,7 +202,7 @@ export function revealElement(el: HTMLElement) {
   if (!pane) return;
   const box = el.getBoundingClientRect();
   const frame = pane.getBoundingClientRect();
-  if (shouldRecenter(box.top, box.bottom, frame.top, frame.bottom)) el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  if (shouldRecenter(box.top, box.bottom, frame.top, frame.bottom)) el.scrollIntoView({ block: pickRevealBlock(box.height, frame.height), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 }
 
 /** 칸(.pane-body) 안의 조각을 보이게 - Old 용지와 Pair view 칸이 같이 쓴다. 조각은 그려지기 전 높이를 어림하므로(content-visibility), 멀리 부드럽게 굴리면
@@ -217,7 +218,7 @@ export function revealFarElement(el: HTMLElement) {
     revealElement(el);
     return;
   }
-  el.scrollIntoView({ block: "center" });
+  el.scrollIntoView({ block: pickRevealBlock(box.height, frame.height) });
   let frames = 0;
   let held = 0;
   const check = () => {
@@ -227,7 +228,7 @@ export function revealFarElement(el: HTMLElement) {
     if (top >= now.top && top < now.bottom) held += 1;
     else {
       held = 0;
-      el.scrollIntoView({ block: "center" });
+      el.scrollIntoView({ block: pickRevealBlock(el.getBoundingClientRect().height, now.height) });
     }
     if (held < 2 && ++frames < 10) requestAnimationFrame(check);
   };
@@ -1382,7 +1383,8 @@ export function useAssignPage() {
   /** onlyHidden - 칸에 조금이라도 보이면 그대로 둔다(보던 자리를 지키는 편집 뒤) */
   function scrollToUnit(unitId: number, onlyHidden = false) {
     requestAnimationFrame(() => {
-      const target = document.querySelector<HTMLElement>(`[data-testid="assign-paper-unit-${unitId}"]`);
+      const id = findUnitElementId(unitId, (testId) => document.querySelector(`[data-testid="${testId}"]`) !== null);
+      const target = id === null ? null : document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
       if (target && !(onlyHidden && isElementInPane(target))) revealFarElement(target);
     });
   }
