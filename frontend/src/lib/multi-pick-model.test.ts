@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { UnitRow, ViewTable, ViewUnit } from "@/lib/api-sop";
 
-import { type MultiRow, listBulkActions, listNewRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, toggleChecked } from "./multi-pick-model";
+import { type MultiRow, type OldPicks, type RangeRow, NO_OLD_PICKS, listBulkActions, listLinkKeys, listNewRows, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, pressOldRow, toggleChecked } from "./multi-pick-model";
 
 function u(id: number, over: Partial<ViewUnit> = {}): ViewUnit {
   return {
@@ -120,5 +120,83 @@ describe("listBulkActions", () => {
     expect(listBulkActions("new", rows)).toEqual(["merge", "lang_ko", "lang_en"]);
     expect(listBulkActions("old", [tableRow(10), tableRow(11)])).toContain("unwrap");
     expect(listBulkActions("new", [tableRow(10), tableRow(11)])).toEqual(["merge", "unwrap", "lang_ko", "lang_en"]);
+  });
+});
+
+// 문서 1의 줄 a~e(c는 확정, 화면 차례), 문서 2의 줄 x · y
+const ORDER: RangeRow[] = [..."abcde"].map((key) => ({ key, docId: 1 })).concat([{ key: "x", docId: 2 }, { key: "y", docId: 2 }]);
+const SETTLED = new Set(["c"]);
+const at = (active: string | null) => ({ active, order: ORDER, isSettled: (key: string) => SETTLED.has(key) });
+const keys = (picks: OldPicks) => [...picks.checked].sort().join("");
+const skipped = (picks: OldPicks) => [...picks.skipped].sort().join("");
+
+describe("pressOldRow (F3-R1)", () => {
+  it("a plain click picks that row alone - the multi-pick is dropped and the row becomes the range anchor", () => {
+    const picks = pressOldRow({ ...NO_OLD_PICKS, checked: new Set(["a", "b"]), anchor: "a" }, "d", "one", at("a"));
+    expect([keys(picks), picks.anchor, skipped(picks)]).toEqual(["", "d", ""]);
+  });
+
+  it("Shift picks from the row picked last to the pressed row, in screen order, either direction", () => {
+    expect(keys(pressOldRow(NO_OLD_PICKS, "b", "range", at("a")))).toBe("ab");
+    expect(keys(pressOldRow(NO_OLD_PICKS, "a", "range", at("b")))).toBe("ab");
+  });
+
+  it("Shift again from the same anchor replaces the range - it grows and shrinks like a spreadsheet", () => {
+    const wide = pressOldRow(NO_OLD_PICKS, "e", "range", at("a"));
+    const narrow = pressOldRow(wide, "b", "range", at("a"));
+    expect([keys(wide), keys(narrow), narrow.anchor]).toEqual(["abcde", "ab", "a"]);
+  });
+
+  it("confirmed and deleted rows inside a range are picked but skipped for linking, and counted", () => {
+    const picks = pressOldRow(NO_OLD_PICKS, "e", "range", at("a"));
+    expect([keys(picks), skipped(picks), listLinkKeys(picks).join("")]).toEqual(["abcde", "c", "abde"]);
+  });
+
+  it("Ctrl adds one row and takes it out again, and a row added with Ctrl is not skipped even when confirmed", () => {
+    const added = pressOldRow(NO_OLD_PICKS, "c", "toggle", at("a"));
+    expect([keys(added), skipped(added), added.anchor]).toEqual(["ac", "", "c"]);
+    expect(keys(pressOldRow(added, "c", "toggle", at("a")))).toBe("a");
+  });
+
+  it("the active row that the first Ctrl+click brings along is skipped for linking when it is already confirmed", () => {
+    const picks = pressOldRow(NO_OLD_PICKS, "a", "toggle", at("c"));
+    expect([keys(picks), skipped(picks)]).toEqual(["ac", "c"]);
+  });
+
+  it("Ctrl then Shift adds the range from the Ctrl-picked row to what was picked", () => {
+    const first = pressOldRow(NO_OLD_PICKS, "e", "toggle", at(null));
+    const ranged = pressOldRow(pressOldRow(first, "a", "toggle", at(null)), "b", "range", at(null));
+    expect([keys(ranged), ranged.anchor]).toEqual(["abe", "a"]);
+  });
+
+  it("Ctrl on a row a range skipped makes it a picked row for linking", () => {
+    const ranged = pressOldRow(NO_OLD_PICKS, "d", "range", at("b"));
+    const off = pressOldRow(ranged, "c", "toggle", at("b"));
+    const on = pressOldRow(off, "c", "toggle", at("b"));
+    expect([skipped(ranged), keys(off), keys(on), skipped(on)]).toEqual(["c", "bd", "bcd", ""]);
+  });
+
+  it("a range never reaches into another document - the pressed row alone is added and becomes the anchor, Ctrl still adds across documents", () => {
+    const ranged = pressOldRow(NO_OLD_PICKS, "x", "range", at("b"));
+    expect([keys(ranged), ranged.anchor]).toEqual(["x", "x"]);
+    expect(keys(pressOldRow(ranged, "y", "range", at("b")))).toBe("xy");
+    expect(keys(pressOldRow(NO_OLD_PICKS, "x", "toggle", at("b")))).toBe("bx");
+  });
+
+  it("starts over from the active row once the picks were cleared elsewhere (a stale anchor is not used)", () => {
+    const stale: OldPicks = { checked: new Set(), anchor: "e", base: new Set(["e"]), skipped: new Set(["c"]) };
+    const picks = pressOldRow(stale, "b", "range", at("a"));
+    expect([keys(picks), skipped(picks)]).toEqual(["ab", ""]);
+  });
+
+  it("the key (no active row given) toggles only that row", () => {
+    expect(keys(pressOldRow(NO_OLD_PICKS, "b", "toggle", { ...at(null) }))).toBe("b");
+  });
+});
+
+describe("listRangeRows", () => {
+  it("walks the rows in screen order, a pair row once at its first box, and leaves out what is not a row", () => {
+    const rows = new Map([["p", { documentId: 1 }], ["q", { documentId: 1 }], ["r", { documentId: 2 }]]);
+    expect(listRangeRows(["p", "q", "p", null, "r"], rows)).toEqual([{ key: "p", docId: 1 }, { key: "q", docId: 1 }, { key: "r", docId: 2 }]);
   });
 });

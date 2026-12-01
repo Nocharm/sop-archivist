@@ -1,4 +1,4 @@
-// 여럿 고른 줄의 합치기 · 표 벗기기 · 배정 취소 · 언어 바꾸기 계획과 ⇧G 고름(쪼개기 먼저 설계 §9, 명세 G1) - 이웃 검사와 막는 까닭만 화면이 본다(합치기와 같다).
+// 여럿 고른 줄의 합치기 · 표 벗기기 · 배정 취소 · 언어 바꾸기 계획과 Old 여럿 고르기(클릭 하나 · Shift 범위 · Ctrl/⌘ 더하기, F3-R1) - 이웃 검사와 막는 까닭만 화면이 본다(합치기와 같다).
 // 언어마다 합치기 · 짝 다시 맺기 · 표마다의 벗기기는 서버 편집 merge_rows · set_layout_tables가 한 편집으로 한다.
 import type { UnitRow, ViewTable, ViewUnit } from "@/lib/api-sop";
 import { MERGE_BLOCKER_KEYS, getMergeBlocker } from "@/lib/paper-model";
@@ -79,6 +79,77 @@ export function toggleChecked(checked: ReadonlySet<string>, key: string, active:
   if (!next.delete(key)) next.add(key);
   if (via === "click" && active !== null && checked.size === 0 && active !== key) next.add(active);
   return next;
+}
+
+/**
+ * Old 여럿 고름(F3-R1). checked는 고른 줄 키, anchor는 마지막에 고른 줄(Shift 범위의 기준), base는 지금 범위를 얹기 전의 고름,
+ * skipped는 범위에 쓸려 든 확정 · 삭제 줄 - 고른 표시와 일괄 삭제 · 배정 취소에는 들지만 잇기에서는 건너뛴다(확정을 덮어쓰지 않는다, 띠에 "n줄 건너뜀").
+ * checked가 비면(다른 곳에서 비웠다) 나머지는 낡은 값이라 읽지 않는다.
+ */
+export interface OldPicks {
+  checked: ReadonlySet<string>;
+  anchor: string | null;
+  base: ReadonlySet<string>;
+  skipped: ReadonlySet<string>;
+}
+
+export const NO_OLD_PICKS: OldPicks = { checked: new Set(), anchor: null, base: new Set(), skipped: new Set() };
+
+/** 범위가 밟는 줄 - 화면 차례(J/K가 밟는 차례) */
+export interface RangeRow {
+  key: string;
+  docId: number;
+}
+
+/** one = 그냥 클릭, range = Shift+클릭, toggle = Ctrl/⌘+클릭 · ⇧G */
+export type OldPress = "one" | "range" | "toggle";
+
+export interface OldPressContext {
+  /** 지금 고른 줄 - 아직 여럿 고르지 않았을 때 범위의 기준이고 첫 Ctrl+클릭이 함께 넣는다. 글쇠(⇧G)는 null(그 줄만) */
+  active: string | null;
+  order: readonly RangeRow[];
+  /** 확정 · 삭제 줄인가 - 사람이 Ctrl로 콕 집은 줄이 아니면 잇기에서 건너뛴다 */
+  isSettled: (key: string) => boolean;
+}
+
+/** 줄 이동 차례(박스마다 한 자리)에서 범위가 밟을 줄 - 짝 줄은 첫 박스 자리에 한 번, 줄이 아닌 자리(목차 블록)는 뺀다 */
+export function listRangeRows(walk: readonly (string | null)[], rows: ReadonlyMap<string, { documentId: number }>): RangeRow[] {
+  const seen = new Set<string>();
+  return walk.flatMap((key) => {
+    const row = key === null ? undefined : rows.get(key);
+    if (key === null || row === undefined || seen.has(key)) return [];
+    seen.add(key);
+    return [{ key, docId: row.documentId }];
+  });
+}
+
+/**
+ * Old 줄을 눌렀다(F3-R1). 그냥 = 그 줄 하나(여럿 고름은 비운다), Shift = 마지막에 고른 줄부터 그 줄까지(같은 문서, 화면 차례 - 같은 기준에서 다시 누르면
+ * 범위를 바꾼다), Ctrl/⌘ = 하나 더하기 · 빼기. 다른 문서의 줄은 범위로 잡지 않는다 - 누른 줄 하나만 더하고 그 줄이 새 기준이 된다(Ctrl로는 문서를 넘어 더한다).
+ */
+export function pressOldRow(picks: OldPicks, key: string, press: OldPress, context: OldPressContext): OldPicks {
+  if (press === "one") return { ...NO_OLD_PICKS, anchor: key };
+  const live = picks.checked.size > 0 ? picks : NO_OLD_PICKS;
+  if (press === "toggle") {
+    const checked = toggleChecked(live.checked, key, context.active, "click");
+    // 함께 딸려 든 지금 줄은 사람이 콕 집은 것이 아니다 - 확정 · 삭제 줄이면 잇기에서 건너뛴다
+    const swept = [...checked].filter((item) => item !== key && !live.checked.has(item) && context.isSettled(item));
+    return { checked, anchor: key, base: checked, skipped: new Set([...live.skipped, ...swept].filter((item) => item !== key && checked.has(item))) };
+  }
+  const anchor = live.anchor ?? context.active;
+  const from = context.order.findIndex((row) => row.key === anchor);
+  const to = context.order.findIndex((row) => row.key === key);
+  const isOneDoc = from >= 0 && to >= 0 && context.order[from].docId === context.order[to].docId;
+  // 기준이 없거나 다른 문서 - 지금 고름에 누른 줄만 더하고 거기서 다시 시작한다
+  const base = isOneDoc ? live.base : live.checked;
+  const span = isOneDoc ? context.order.slice(Math.min(from, to), Math.max(from, to) + 1).map((row) => row.key) : [key];
+  const swept = span.filter((item) => !base.has(item) && context.isSettled(item));
+  return { checked: new Set([...base, ...span]), anchor: isOneDoc ? anchor : key, base, skipped: new Set([...[...live.skipped].filter((item) => base.has(item)), ...swept]) };
+}
+
+/** 잇기에 실을 줄 - 고른 줄에서 범위에 쓸려 든 확정 · 삭제 줄을 뺀다 */
+export function listLinkKeys(picks: OldPicks): string[] {
+  return [...picks.checked].filter((key) => !picks.skipped.has(key));
 }
 
 /** 고른 줄 중 이미 배정된 것을 뺀 배정 취소 대상 - 남은 것이 없으면 까닭. 짝 줄은 구성원 모두 */
