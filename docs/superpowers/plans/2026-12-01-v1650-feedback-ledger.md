@@ -11,7 +11,7 @@
 | 1-C | `fix/assign-tool-labels` | 합침 | v1.7.0 · `20ff15cb` | vitest 2940 · lint · tsc · build OK · 스모크 37 | 검토 막음 0 |
 | 1-D | `feat/upload-type-guess` | 합침 | v1.7.3 · `4b8da26a` | vitest 2947 · lint · tsc · build OK · documents: 365 | 검토 막음 0 · SOP 이름 속 WI 오탐(명세대로) |
 | 1-E | `fix/original-list-numbering` | 합침 | v1.7.4 · `649ca3e1` | vitest 2949 · lint · tsc · build OK · Space preview · Original 88 | 회사 PC 실사례 확인(F19-AC3) — lvlOverride가 있으면 처방이 안 걸림 |
-| G1 | 1단계 큰 게이트 | 대기 |  |  | 대비 감사(F14) |
+| G1 | 1단계 큰 게이트 | 세움 | v1.7.4 · `77df3ceb` | 대비 감사 ALL PASS(라이트 · 다크) · 짝 풀기 주입 측정 라이트 6.33 · 다크 8.33/9.33 · 꺼진 항목 4.6 | 사용자 답 기다림 |
 | 2-A | `fix/link-pair-together` | 대기 |  |  |  |
 | 2-B | `feat/multi-link-1-save` | 대기 |  |  | 모음 `feat/multi-link` |
 | 2-C | `feat/pair-rules` | 대기 |  |  |  |
@@ -40,6 +40,7 @@
 (지휘 세션이 세션 끝 · 큰 게이트마다 여기를 지금으로 고친다 — 다음 할 일, 세운 것, 사용자에게 물은 것.)
 
 - 2026-12-01: 설계 · 계획 · 장부 커밋. 1단계 시작 전.
+- 2026-12-01: 1단계 다섯 브랜치 dev(v1.7.0~1.7.4), G1 대비 감사 통과. **G1에서 사용자 답을 기다림** — "계속"이면 2단계 2-A `fix/link-pair-together`(opus)부터 차례로.
 - 1-B: `smoke/assign.mjs` 'a far pair on screen…' — 괄호선이 보일 때 안내 줄 0 → 1(F14-R2), 둘째 절반은 `data-dir=down`을 기다림(check 수 그대로)
 
 ## 아침에 볼 것
