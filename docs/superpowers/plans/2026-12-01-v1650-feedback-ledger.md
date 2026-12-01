@@ -46,7 +46,7 @@
 - 2-C: `smoke/assign.mjs:10830-10831` 배정된 조각 끌어 짝 — `expectRefused` 둘 → `expectOffered` 둘(F2-R2가 배정된 줄 맺기를 전제, 4 check 그대로)
 - 2-B: `smoke/assign.mjs:841-851 · 8106` Shift+클릭 → `PICK_MULTI`(Ctrl/⌘) — Shift가 이제 범위라 사이 줄까지 들어옴(check 수 그대로). 'drag an Old piece between two sentences of a New …' 7 · 8번에 New 줄 들고 남이 끝나기를 기다림(경주)
 - 2-D: `smoke/assign.mjs:875 · 879` ⇧G 단계 check 이름 둘(하나 켜기 → 범위 시작 · J로 늘리고 ⇧G로 끝), 기준 그대로
-- 2026-12-02: 2단계 네 브랜치 dev(v1.7.5~1.7.7) + G2 스모크 고침(`fcb9f2ee`), FULL · 감사 넷 통과. **G2에서 사용자 답을 기다림** — "계속"이면 3단계 3-A `fix/caption-names`(opus) · 3-B `feat/tobe-hide-sections`(fable) 함께, 지휘 세션은 D8 인스펙터 시안.
+- 2026-12-02: 2단계 네 브랜치 dev(v1.7.5~1.7.7) + G2 스모크 고침(`fcb9f2ee`), FULL · 감사 넷 통과. **G2에서 사용자 검토를 기다림**(1·2단계 확인표 — 결과는 아티팩트 db `checks`를 `ArtifactData list`로 읽는다) — 검토 뒤 "계속"이면 3단계 3-A `fix/caption-names`(opus) · 3-B `feat/tobe-hide-sections`(fable) 함께, 지휘 세션은 D8 인스펙터 시안.
 
 ## 아침에 볼 것
 - 기존 스모크 차례 의존: 'a language change merges a neighbour pair…' 뒤에 'the grip reorders a pair card…'를 돌리면 손잡이 끌기 안내가 안 뜬다 — dev(3207754d)에서도 재현, 단독이면 통과. G2 FULL 스모크에서 다시 볼 것
@@ -57,3 +57,4 @@
 ## 사용자 답 (큰 게이트)
 
 - G1 (2026-12-01): "계속" — 2단계 착수.
+- G2 (2026-12-02): "1단계, 2단계 같이 검토 한 번 할 테니 HTML 체크리스트" — 확인표 아티팩트 https://claude.ai/artifact/V731URuzfXKhTcdQWYe94d (db `checks`에 항목마다 state · note). 3단계는 사용자가 확인표를 마치고 답할 때까지 시작하지 않음.
