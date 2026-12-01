@@ -16,7 +16,7 @@
 | 2-B | `feat/multi-link-1-save` | 합침 | v1.7.7 · `b3952cd5`(모음) | pytest 3872 · vitest 3088 · build OK · 'multi-link' 23 · assign/practice/documents/order 2267 | 검토 막음 0 · 권함 3 고침 |
 | 2-C | `feat/pair-rules` | 합침 | v1.7.6 · `a98e7ae8` | pytest 3879 · vitest 3013 · lint · tsc · ruff · build OK · 스모크 pair · Pair view · practice 396 | 검토 막음 1('둘 다'가 1:2 짝을 곧바로 풂) 고침 · 재검토 막음 0 · 따르기 창 · 칩 · 한 번에 맺기를 누르는 스모크 단계 없음 |
 | 2-D | `feat/multi-link-2-keys` | 합침 | v1.7.7 · `e9959152`(모음) | vitest 3105 · lint · tsc · build OK · ⇧G · multi-link · practice 124 → 40 | 검토 막음 0 · 권함 2 고침(목차 블록에서 고름 사라짐 · 설명서 New Ctrl) |
-| G2 | 2단계 큰 게이트 | 진행 | `629d8ad5` | FULL 2660/2663 → 고침 뒤 assign: 1600/1600(2단계 전 v1.7.4 assign: 1577/1577) | 감사 넷 남음 |
+| G2 | 2단계 큰 게이트 | 세움 | v1.7.7 · `fcb9f2ee` | FULL 스모크 2675 ALL PASS(첫 실행 2660/2663 → ⇧G 스모크 고침) · 대비 ALL PASS · 겹침 84 ALL PASS · 배치(DS=worst) 196 ALL PASS | 사용자 답 기다림 |
 | 3-A | `fix/caption-names` | 대기 |  |  |  |
 | 3-B | `feat/tobe-hide-sections` | 대기 |  |  | Alembic 0042 |
 | 3-C | 인스펙터 시안(D8) | 대기 |  |  | 지휘 세션이 만듦 |
@@ -46,6 +46,7 @@
 - 2-C: `smoke/assign.mjs:10830-10831` 배정된 조각 끌어 짝 — `expectRefused` 둘 → `expectOffered` 둘(F2-R2가 배정된 줄 맺기를 전제, 4 check 그대로)
 - 2-B: `smoke/assign.mjs:841-851 · 8106` Shift+클릭 → `PICK_MULTI`(Ctrl/⌘) — Shift가 이제 범위라 사이 줄까지 들어옴(check 수 그대로). 'drag an Old piece between two sentences of a New …' 7 · 8번에 New 줄 들고 남이 끝나기를 기다림(경주)
 - 2-D: `smoke/assign.mjs:875 · 879` ⇧G 단계 check 이름 둘(하나 켜기 → 범위 시작 · J로 늘리고 ⇧G로 끝), 기준 그대로
+- 2026-12-02: 2단계 네 브랜치 dev(v1.7.5~1.7.7) + G2 스모크 고침(`fcb9f2ee`), FULL · 감사 넷 통과. **G2에서 사용자 답을 기다림** — "계속"이면 3단계 3-A `fix/caption-names`(opus) · 3-B `feat/tobe-hide-sections`(fable) 함께, 지휘 세션은 D8 인스펙터 시안.
 
 ## 아침에 볼 것
 - 기존 스모크 차례 의존: 'a language change merges a neighbour pair…' 뒤에 'the grip reorders a pair card…'를 돌리면 손잡이 끌기 안내가 안 뜬다 — dev(3207754d)에서도 재현, 단독이면 통과. G2 FULL 스모크에서 다시 볼 것
