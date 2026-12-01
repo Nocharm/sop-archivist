@@ -1530,7 +1530,11 @@ export function useAssignPage() {
   function revealNewUnit(unitId: number) {
     const targetId = written.find((item) => item.new_unit_id === unitId)?.target_id;
     const testId = targetId === undefined ? `assign-new-paper-piece-${unitId}` : `assign-new-${targetId}`;
-    requestAnimationFrame(() => document.querySelector(`[data-testid="${testId}"]`)?.scrollIntoView({ block: "nearest" }));
+    requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+      const frame = el?.closest(".pane-body")?.getBoundingClientRect();
+      if (el) el.scrollIntoView({ block: frame ? pickRevealBlock(el.getBoundingClientRect().height, frame.height, "nearest") : "nearest" });
+    });
   }
 
   /** New 칸의 그 문장을 고른다 - 원문의 Unit을 모르는 문장(원문 없이 만든 것)은 고르지 않는다 */

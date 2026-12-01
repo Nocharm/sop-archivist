@@ -36,4 +36,8 @@ describe("pickRevealBlock", () => {
     expect(pickRevealBlock(676, 676)).toBe("center");
     expect(pickRevealBlock(56, 676)).toBe("center");
   });
+  it("keeps the given fit block for a box that fits, start for a tall one", () => {
+    expect(pickRevealBlock(56, 676, "nearest")).toBe("nearest");
+    expect(pickRevealBlock(800, 676, "nearest")).toBe("start");
+  });
 });

@@ -24,7 +24,7 @@ export function findUnitElementId(unitId: number, has: (id: string) => boolean):
   return null;
 }
 
-/** 이동해 간 상자를 칸에 맞추는 자리 - 칸보다 큰 상자(큰 표)는 가운데로 맞추면 위끝이 잘리니 위끝(start), 아니면 가운데 */
-export function pickRevealBlock(boxHeight: number, frameHeight: number): "start" | "center" {
-  return boxHeight > frameHeight ? "start" : "center";
+/** 이동해 간 상자를 칸에 맞추는 자리 - 칸보다 큰 상자(큰 표)는 가운데로 맞추면 위끝이 잘리니 위끝(start), 아니면 fitBlock(기본 가운데, New 칸은 지금처럼 nearest) */
+export function pickRevealBlock(boxHeight: number, frameHeight: number, fitBlock: "center" | "nearest" = "center"): "start" | "center" | "nearest" {
+  return boxHeight > frameHeight ? "start" : fitBlock;
 }
