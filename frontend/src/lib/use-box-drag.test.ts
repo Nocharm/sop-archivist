@@ -81,6 +81,15 @@ describe("useBoxDrag", () => {
     expectCleanEnd(config);
   });
 
+  it("hands the held Ctrl/Cmd state through to the screen's move and drop (F3-R8)", () => {
+    const config = makeConfig();
+    mountAndStartDrag(config);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Control", bubbles: true }));
+    expect(config.onMove).toHaveBeenLastCalledWith("src", { x: 30, y: 10 }, { x: 10, y: 10 }, { add: true });
+    window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, button: 0, clientX: 30, clientY: 10, pointerType: "mouse", ctrlKey: true }));
+    expect(config.onDrop).toHaveBeenCalledWith("src", { x: 30, y: 10 }, { x: 10, y: 10 }, { add: true });
+  });
+
   it("a drop on a refused place shows its reason as one info toast", () => {
     const config = { ...makeConfig(), onMove: vi.fn(() => ({ state: "refused" as const, note: "Already under this SOP" })) };
     mountAndStartDrag(config);

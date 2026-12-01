@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { UnitRow, ViewTable, ViewUnit } from "@/lib/api-sop";
 
-import { type MultiRow, type OldPicks, type RangeRow, NO_OLD_PICKS, listBulkActions, listLinkKeys, listNewRows, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, pressOldRow, toggleChecked } from "./multi-pick-model";
+import { type MultiRow, type OldPicks, type RangeRow, NO_OLD_PICKS, listBulkActions, listLinkKeys, listNewRows, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, pressOldRow, readOldPress, toggleChecked } from "./multi-pick-model";
 
 function u(id: number, over: Partial<ViewUnit> = {}): ViewUnit {
   return {
@@ -198,5 +198,19 @@ describe("listRangeRows", () => {
   it("walks the rows in screen order, a pair row once at its first box, and leaves out what is not a row", () => {
     const rows = new Map([["p", { documentId: 1 }], ["q", { documentId: 1 }], ["r", { documentId: 2 }]]);
     expect(listRangeRows(["p", "q", "p", null, "r"], rows)).toEqual([{ key: "p", docId: 1 }, { key: "q", docId: 1 }, { key: "r", docId: 2 }]);
+  });
+});
+
+describe("readOldPress (F3-R1)", () => {
+  const paper = { canEdit: true, isPairView: false };
+  it("a click is one row, Shift a range, Ctrl or Cmd one more or less", () => {
+    expect(readOldPress({ shiftKey: false }, paper)).toBe("one");
+    expect(readOldPress({ shiftKey: true }, paper)).toBe("range");
+    expect(readOldPress({ shiftKey: false, additive: true }, paper)).toBe("toggle");
+  });
+  it("Pair view keeps its Shift+click - one row in or out, never a range", () => expect(readOldPress({ shiftKey: true }, { canEdit: true, isPairView: true })).toBe("toggle"));
+  it("a reader cannot multi-pick", () => {
+    expect(readOldPress({ shiftKey: true }, { canEdit: false, isPairView: false })).toBe("one");
+    expect(readOldPress({ shiftKey: false, additive: true }, { canEdit: false, isPairView: false })).toBe("one");
   });
 });

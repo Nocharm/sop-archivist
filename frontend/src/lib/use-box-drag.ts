@@ -32,8 +32,9 @@ export function useBoxDrag<S>(rootRef: RefObject<HTMLElement | null>, config: Bo
       getCard: (source) => current().getCard(source),
       getScrollers: () => current().getScrollers(),
       onStart: (source, start) => current().onStart?.(source, start),
-      onMove: (source, point, start) => current().onMove(source, point, start),
-      onDrop: (source, point, start) => current().onDrop(source, point, start),
+      // keys - 끄는 도중의 Ctrl · ⌘(엔진이 포인터 · 글쇠 이벤트로 따라간다). 놓기의 뜻을 바꾸는 화면이 읽는다(F3-R8)
+      onMove: (source, point, start, keys) => current().onMove(source, point, start, keys),
+      onDrop: (source, point, start, keys) => current().onDrop(source, point, start, keys),
       onEnd: (source, cancelled) => current().onEnd?.(source, cancelled),
       onRefusedDrop: (note) => showToast(note, "info"),
     });

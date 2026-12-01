@@ -112,6 +112,15 @@ export interface OldPressContext {
   isSettled: (key: string) => boolean;
 }
 
+/**
+ * Old 박스를 누른 뜻(F3-R1) - Shift = 범위, Ctrl/⌘(additive) = 하나 더하기 · 빼기, 아니면 그 줄 하나. 고칠 수 없으면 늘 그 줄 하나다.
+ * 범위는 Assign 용지에서만이다 - Pair view의 Shift+클릭은 지금처럼 하나씩 넣고 뺀다(한 줄에 두 언어가 나란해 줄 차례가 용지와 다르다)
+ */
+export function readOldPress(keys: { shiftKey: boolean; additive?: boolean }, context: { canEdit: boolean; isPairView: boolean }): OldPress {
+  if (!context.canEdit || !(keys.shiftKey || keys.additive === true)) return "one";
+  return keys.shiftKey && !context.isPairView ? "range" : "toggle";
+}
+
 /** 줄 이동 차례(박스마다 한 자리)에서 범위가 밟을 줄 - 짝 줄은 첫 박스 자리에 한 번, 줄이 아닌 자리(목차 블록)는 뺀다 */
 export function listRangeRows(walk: readonly (string | null)[], rows: ReadonlyMap<string, { documentId: number }>): RangeRow[] {
   const seen = new Set<string>();

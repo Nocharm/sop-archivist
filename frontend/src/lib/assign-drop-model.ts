@@ -21,15 +21,39 @@ export interface DragUnit {
   text: string;
 }
 
-/** 표 한 장 - 줄 첫 Unit의 ID와 글, Unit이 둘 이상이면 countLabel(개수). 긴 문단이 한 줄로 남게 공백을 접는다 */
-export function buildOldDragCard(units: readonly DragUnit[], countLabel: (count: number) => string): DragCard {
+/**
+ * 표 한 장 - 줄 첫 Unit의 ID와 글, Unit이 둘 이상이면 countLabel(개수). 긴 문단이 한 줄로 남게 공백을 접는다.
+ * 고른 줄 여럿을 함께 끌면(rows.count가 둘 이상) Unit 수 대신 줄 수다("3줄", F3-R7 - 짝 줄은 한 줄)
+ */
+export function buildOldDragCard(units: readonly DragUnit[], countLabel: (count: number) => string, rows?: { count: number; label: (count: number) => string }): DragCard {
   if (units.length === 0) return { id: "", text: "", count: null };
   return {
     id: units[0].display_id,
     text: units[0].text.replace(/\s+/g, " ").trim(),
-    count: units.length > 1 ? countLabel(units.length) : null,
+    count: rows !== undefined && rows.count > 1 ? rows.label(rows.count) : units.length > 1 ? countLabel(units.length) : null,
   };
 }
+
+/**
+ * 끌 줄(F3-R7) - 고른 줄 안을 눌러 끌면 고른 줄 모두(문서 순서), 밖을 누르면 그 줄 하나다. keepsPick - 고른 줄 밖을 끌었다:
+ * 놓은 뒤에도 여럿 고름이 그대로 남는다(안을 끌었으면 그 줄들을 이은 것이라 고름을 푼다)
+ */
+export function pickDragRows(pressedKey: string, checked: ReadonlySet<string>, orderOf: (key: string) => number): { rowKeys: string[]; keepsPick: boolean } {
+  if (!checked.has(pressedKey)) return { rowKeys: [pressedKey], keepsPick: true };
+  return { rowKeys: [...checked].sort((a, b) => orderOf(a) - orderOf(b)), keepsPick: false };
+}
+
+/** 이은 줄을 New 문장에 놓는 뜻(F3-R8) - 아직 이음이 없으면 잇기, 있으면 그냥 놓기 = 바꾸기 · 끄는 도중 Ctrl(⌘) = 더하기 */
+export type LinkDropMode = "link" | "replace" | "add";
+
+export function readLinkDropMode(hasLinks: boolean, isAdding: boolean): LinkDropMode {
+  if (!hasLinks) return "link";
+  return isAdding ? "add" : "replace";
+}
+
+/** 끌려가는 표 끝의 짧은 글("→ 잇기" · "→ 바꾸기" · "+ 더하기")과 화면 밖 상태 글의 문구 키 */
+export const LINK_DROP_DEST_KEYS: Record<LinkDropMode, string> = { link: "assign.drag.dest.link", replace: "assign.drag.dest.replace", add: "assign.drag.dest.add" };
+export const LINK_DROP_NOTE_KEYS: Record<LinkDropMode, string> = { link: "assign.drag.link", replace: "assign.drag.replace", add: "assign.drag.add" };
 
 /**
  * 포인터 밑에서 읽은 것 - isReadOnly는 New 칸의 data-read-only(엮은 문서), isLinkable은 이을 수 있는 박스(data-linkable)나 이미 쓴 문서 표의 칸 상자(data-drop="cell", 시안 2 D5)인가

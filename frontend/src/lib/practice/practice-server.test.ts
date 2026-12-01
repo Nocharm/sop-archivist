@@ -7,6 +7,7 @@ import { buildRecommendations, mergeGroups } from "../assign-model";
 import { buildGroupSave } from "../classify-model";
 import { pickSaveOp } from "../decision-step-model";
 import { buildLinkSave } from "../link-save-model";
+import { buildMultiLinkSave, planMultiLink, type MultiLinkNew, type MultiLinkOld } from "../multi-link-model";
 import { planPrimary } from "../primary-model";
 import {
   clearDecisions,
@@ -196,6 +197,30 @@ describe("link and card confirm land as different tasks (D22)", () => {
     const log = readPracticeSnapshot().log;
     expect([...listAchieved(log.slice(0, 1))]).toEqual(["link"]);
     expect([...listAchieved(log.slice(1))]).toEqual(["confirm"]);
+  });
+
+  it("a multi-row link is one groups/save in practice too - in document order, the Link task done, one Undo for all (F3-AC7)", async () => {
+    const units = await listAllUnits(B, TEST_OLD_DOC);
+    const written = await listWrittenSentences(B);
+    const rowA: number[] = [U.pairAKo, U.pairAEn];
+    const rowB: number[] = [U.pairBKo, U.pairBEn];
+    const toOld = (rowKey: string, order: number, ids: number[]): MultiLinkOld => ({ rowKey, order, units: units.filter((unit) => ids.includes(unit.unit_id)).map((unit) => ({ id: unit.unit_id, lang: unit.lang, pair_id: unit.pair_id })) });
+    const toNew = (order: number, targetId: number): MultiLinkNew => ({ order, targets: [{ key: targetId, lang: written.find((item) => item.target_id === targetId)?.lang ?? "neutral", partner_target_id: null }] });
+    // 고른 차례와 상관없이 문서 순서로 하나씩 - 짝 A → A′, 짝 B → B′. 묶음은 줄과 새 문장의 것을 모두 합쳐 싣는다(sendLinkMany와 같은 꼴)
+    const plan = planMultiLink([toOld("b", 2, rowB), toOld("a", 1, rowA)], [toNew(2, TEST_TARGETS.bPrime), toNew(1, TEST_TARGETS.aPrime)]);
+    const loaded = mergeGroups(await Promise.all([getGroupByUnit(B, U.pairAKo), getGroupByUnit(B, U.pairBKo), getGroupByTarget(B, TEST_TARGETS.aPrime), getGroupByTarget(B, TEST_TARGETS.bPrime)]));
+    // 손으로 지은 시험 자료의 origin("written")은 실제 값이 아니다 - 이미 쓴 문서의 문장은 서버 · 연습 자료(practice-fixture.json) 모두 "new_doc"이고, 잇기는 그 문장에만 출처를 싣는다
+    const group = { ...loaded, targets: loaded.targets.map((target) => ({ ...target, origin: "new_doc" })) };
+    const body = buildMultiLinkSave(plan, { units: units.filter((unit) => [...rowA, ...rowB].includes(unit.unit_id)).map((unit) => ({ ...toSource(unit), pair_id: unit.pair_id })), group, tables: new Map() });
+    await saveGroup(B, body, { session: SESSION, op: "link", focus_unit_id: rowA[0], focus_target_id: TEST_TARGETS.aPrime });
+
+    expect(listWrites().map(({ route, undoOp, unitIds }) => [route, undoOp, unitIds])).toEqual([["groups/save", "link", [...rowA, ...rowB]]]);
+    const sourcesOf = async (targetId: number) => (await listWrittenSentences(B)).find((item) => item.target_id === targetId)?.source_unit_ids;
+    expect([await sourcesOf(TEST_TARGETS.aPrime), await sourcesOf(TEST_TARGETS.bPrime)]).toEqual([rowA, rowB]);
+    expect([...listAchieved(readPracticeSnapshot().log)]).toEqual(["link"]);
+    await undoDecision(B, SESSION);
+    expect([await sourcesOf(TEST_TARGETS.aPrime), await sourcesOf(TEST_TARGETS.bPrime)]).toEqual([[], []]);
+    expect((await listAllUnits(B, TEST_OLD_DOC)).filter((unit) => [...rowA, ...rowB].includes(unit.unit_id)).map((unit) => unit.status)).toEqual(["unassigned", "unassigned", "unassigned", "unassigned"]);
   });
 
   it("marks the Shift+P join of a pair so it is not the Merge task", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { BLANK_STOPS, resolveBlankClick, type BlankClickState } from "./blank-click-model";
+import { BLANK_STOPS, isCutMarginClick, resolveBlankClick, type BlankClickState } from "./blank-click-model";
 
 const blank = (over: Partial<BlankClickState>): BlankClickState => ({ isSheetArea: true, isOnBox: false, hasTextSelection: false, isDragging: false, hasCut: false, isPicking: false, ...over });
 function el(className: string): Element {
@@ -32,5 +32,16 @@ describe("resolveBlankClick", () => {
       parent.appendChild(child);
       expect(child.closest(BLANK_STOPS), `${name}=${value}`).not.toBeNull();
     }
+  });
+});
+
+describe("isCutMarginClick", () => {
+  const cut = { hasLine: true, isSameRow: true };
+  it("a press on the margin of the box that holds the cut line takes the line away", () => expect(isCutMarginClick({ isMargin: true, shiftKey: false }, cut)).toBe(true));
+  it("Shift on that margin still does not - it is a multi-pick press, as before the range pick (F3)", () => expect(isCutMarginClick({ isMargin: true, shiftKey: true }, cut)).toBe(false));
+  it("does nothing on the text, without a line or on another row", () => {
+    expect(isCutMarginClick({ isMargin: false, shiftKey: false }, cut)).toBe(false);
+    expect(isCutMarginClick({ isMargin: true, shiftKey: false }, { hasLine: false, isSameRow: true })).toBe(false);
+    expect(isCutMarginClick({ isMargin: true, shiftKey: false }, { hasLine: true, isSameRow: false })).toBe(false);
   });
 });

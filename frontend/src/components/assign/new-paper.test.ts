@@ -93,6 +93,13 @@ describe("NewPaper", () => {
     expect(h).toMatch(/data-target="5"[^>]*data-linkable=""/);
   });
 
+  it("puts the link order number on the picked New boxes - a sentence with no source chips and a cell alike (F3-R2)", () => {
+    const h = html({ linkNumbers: new Map([[52, 1], [60, 2]]) });
+    expect(h).toMatch(/data-target="6"[\s\S]*?<span class="new-link-no" role="img" aria-label="Link order 1" data-testid="assign-new-link-no-6">1<\/span>/);
+    expect(h).toMatch(/data-testid="assign-new-link-no-7">2</);
+    expect(html()).not.toContain("new-link-no");
+  });
+
   it("draws the cells as boxes of their own and gives a table no target", () => {
     const h = html({ cellPickable: true, cellDroppable: true });
     expect(h).toMatch(/class="cell-piece new-cell"[^>]*data-cell-target="7"[^>]*data-pickable=""[^>]*data-drop="cell"[^>]*data-testid="assign-new-cell-7"[^>]*>\s*<span class="new-srcs"/);
