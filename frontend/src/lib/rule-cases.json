@@ -1652,6 +1652,387 @@
       "count": 0
     }
   ],
+  "pair_plan": [
+    {
+      "olds": [
+        {
+          "id": 10,
+          "lang": "ko",
+          "pair_id": 7,
+          "disposition": null
+        },
+        {
+          "id": 20,
+          "lang": "en",
+          "pair_id": 7,
+          "disposition": null
+        }
+      ],
+      "pool": [],
+      "news": [
+        {
+          "key": 50,
+          "lang": "ko",
+          "partner_target_id": null
+        }
+      ],
+      "links": {},
+      "sources_by_target": {
+        "50": [
+          10,
+          20
+        ]
+      },
+      "translation_targets": [
+        50
+      ],
+      "moved": []
+    },
+    {
+      "olds": [
+        {
+          "id": 10,
+          "lang": "ko",
+          "pair_id": 7,
+          "disposition": null
+        },
+        {
+          "id": 20,
+          "lang": "en",
+          "pair_id": 7,
+          "disposition": null
+        }
+      ],
+      "pool": [],
+      "news": [
+        {
+          "key": 30,
+          "lang": "ko",
+          "partner_target_id": 31
+        },
+        {
+          "key": 31,
+          "lang": "en",
+          "partner_target_id": 30
+        }
+      ],
+      "links": {},
+      "sources_by_target": {
+        "30": [
+          10
+        ],
+        "31": [
+          20
+        ]
+      },
+      "translation_targets": [],
+      "moved": []
+    },
+    {
+      "olds": [
+        {
+          "id": 10,
+          "lang": "ko",
+          "pair_id": 7,
+          "disposition": null
+        },
+        {
+          "id": 20,
+          "lang": "en",
+          "pair_id": 7,
+          "disposition": null
+        }
+      ],
+      "pool": [],
+      "news": [
+        {
+          "key": 30,
+          "lang": "ko",
+          "partner_target_id": 31
+        }
+      ],
+      "links": {},
+      "sources_by_target": {
+        "30": [
+          10
+        ],
+        "31": [
+          20
+        ]
+      },
+      "translation_targets": [],
+      "moved": []
+    },
+    {
+      "olds": [
+        {
+          "id": 20,
+          "lang": "en",
+          "pair_id": 7,
+          "disposition": null
+        }
+      ],
+      "pool": [
+        {
+          "id": 10,
+          "lang": "ko",
+          "pair_id": 7,
+          "disposition": null
+        },
+        {
+          "id": 20,
+          "lang": "en",
+          "pair_id": 7,
+          "disposition": null
+        },
+        {
+          "id": 11,
+          "lang": "ko",
+          "pair_id": 8,
+          "disposition": null
+        }
+      ],
+      "news": [
+        {
+          "key": 50,
+          "lang": "ko",
+          "partner_target_id": null
+        }
+      ],
+      "links": {},
+      "sources_by_target": {
+        "50": [
+          10,
+          20
+        ]
+      },
+      "translation_targets": [
+        50
+      ],
+      "moved": []
+    },
+    {
+      "olds": [
+        {
+          "id": 10,
+          "lang": "ko",
+          "pair_id": 7,
+          "disposition": null
+        },
+        {
+          "id": 20,
+          "lang": "en",
+          "pair_id": 7,
+          "disposition": null
+        }
+      ],
+      "pool": [],
+      "news": [
+        {
+          "key": 30,
+          "lang": "ko",
+          "partner_target_id": null
+        }
+      ],
+      "links": {
+        "20": [
+          70
+        ]
+      },
+      "sources_by_target": {
+        "30": [
+          10,
+          20
+        ]
+      },
+      "translation_targets": [
+        30
+      ],
+      "moved": [
+        {
+          "unit_id": 20,
+          "from": 70,
+          "to": 30
+        }
+      ]
+    },
+    {
+      "olds": [
+        {
+          "id": 10,
+          "lang": "ko",
+          "pair_id": 7,
+          "disposition": null
+        },
+        {
+          "id": 20,
+          "lang": "en",
+          "pair_id": 7,
+          "disposition": null
+        }
+      ],
+      "pool": [],
+      "news": [
+        {
+          "key": 30,
+          "lang": "ko",
+          "partner_target_id": 31
+        },
+        {
+          "key": 31,
+          "lang": "en",
+          "partner_target_id": 30
+        }
+      ],
+      "links": {
+        "10": [
+          30
+        ],
+        "20": [
+          31
+        ]
+      },
+      "sources_by_target": {
+        "30": [
+          10
+        ],
+        "31": [
+          20
+        ]
+      },
+      "translation_targets": [],
+      "moved": []
+    },
+    {
+      "olds": [
+        {
+          "id": 10,
+          "lang": "ko",
+          "pair_id": 7,
+          "disposition": null
+        },
+        {
+          "id": 20,
+          "lang": "en",
+          "pair_id": 7,
+          "disposition": "delete"
+        }
+      ],
+      "pool": [],
+      "news": [
+        {
+          "key": 50,
+          "lang": "ko",
+          "partner_target_id": null
+        }
+      ],
+      "links": {},
+      "sources_by_target": {
+        "50": [
+          10
+        ]
+      },
+      "translation_targets": [],
+      "moved": []
+    },
+    {
+      "olds": [
+        {
+          "id": 10,
+          "lang": "ko",
+          "pair_id": 7,
+          "disposition": "delete"
+        },
+        {
+          "id": 20,
+          "lang": "en",
+          "pair_id": 7,
+          "disposition": "delete"
+        }
+      ],
+      "pool": [],
+      "news": [
+        {
+          "key": 50,
+          "lang": "ko",
+          "partner_target_id": null
+        }
+      ],
+      "links": {},
+      "sources_by_target": {
+        "50": [
+          10,
+          20
+        ]
+      },
+      "translation_targets": [
+        50
+      ],
+      "moved": []
+    },
+    {
+      "olds": [
+        {
+          "id": 12,
+          "lang": "ko",
+          "pair_id": null,
+          "disposition": null
+        }
+      ],
+      "pool": [],
+      "news": [
+        {
+          "key": 30,
+          "lang": "ko",
+          "partner_target_id": 31
+        },
+        {
+          "key": 31,
+          "lang": "en",
+          "partner_target_id": 30
+        }
+      ],
+      "links": {},
+      "sources_by_target": {
+        "30": [
+          12
+        ],
+        "31": [
+          12
+        ]
+      },
+      "translation_targets": [
+        31
+      ],
+      "moved": []
+    },
+    {
+      "olds": [
+        {
+          "id": 13,
+          "lang": "neutral",
+          "pair_id": null,
+          "disposition": null
+        }
+      ],
+      "pool": [],
+      "news": [
+        {
+          "key": 60,
+          "lang": "neutral",
+          "partner_target_id": null
+        }
+      ],
+      "links": {},
+      "sources_by_target": {
+        "60": [
+          13
+        ]
+      },
+      "translation_targets": [],
+      "moved": []
+    }
+  ],
   "unwrap_lines": [
     {
       "items": [

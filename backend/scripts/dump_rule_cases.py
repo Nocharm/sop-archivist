@@ -16,7 +16,7 @@ from app.sop import constants
 from app.sop.caption_slot import PlaceBlock, build_block_places
 from app.sop.numbering import MAX_NUMBER_CHARS, MAX_ROW_LEVEL, FlowLine, LevelRow, build_row_levels, plan_continue, plan_follow
 from app.sop.outputs import get_bullet_depths, number_lines
-from app.sop.pair_link import count_change_sources
+from app.sop.pair_link import PairLinkNew, PairLinkOld, count_change_sources, plan_pair_link
 from app.sop.renumber import FIGURE_CAPTION_RE, TABLE_CAPTION_RE
 from app.sop.unwrap_order import order_unwrapped, order_unwrapped_lines
 
@@ -129,6 +129,41 @@ PAIR_LINK_INPUTS: list[tuple[list[int], dict[int, int], dict[int, str] | None]] 
     ([], {}, None),
 ]
 
+# Pair link plan (pair_link.plan_pair_link = frontend planPairLink, F1): olds, pool, news, current links per unit.
+# Old pair 7 = KO 10 · EN 20; New pair KO 30 · EN 31, KO-only 50, EN 70, neutral 60.
+_KO, _EN = PairLinkOld(10, "ko", 7), PairLinkOld(20, "en", 7)
+_C3_KO, _C3_EN, _C5 = PairLinkNew(30, "ko", 31), PairLinkNew(31, "en", 30), PairLinkNew(50, "ko")
+PAIR_PLAN_INPUTS: list[tuple[list[PairLinkOld], list[PairLinkOld], list[PairLinkNew], dict[int, list[int]]]] = [
+    ([_KO, _EN], [], [_C5], {}),  # one-language New: both, a translation link
+    ([_KO, _EN], [], [_C3_KO, _C3_EN], {}),  # New pair: language to language
+    ([_KO, _EN], [], [_C3_KO], {}),  # the New partner comes along
+    ([_EN], [_KO, _EN, PairLinkOld(11, "ko", 8)], [_C5], {}),  # the Old partner comes from the pool
+    ([_KO, _EN], [], [PairLinkNew(30, "ko")], {20: [70]}),  # the partner's link moves
+    ([_KO, _EN], [], [_C3_KO, _C3_EN], {20: [31], 10: [30]}),
+    ([_KO, PairLinkOld(20, "en", 7, "delete")], [], [_C5], {}),  # a deleted partner stays deleted
+    ([PairLinkOld(10, "ko", 7, "delete"), PairLinkOld(20, "en", 7, "delete")], [], [_C5], {}),  # a deleted pair is re-decided
+    ([PairLinkOld(12, "ko", None)], [], [_C3_KO, _C3_EN], {}),  # an unpaired row: the other language is a translation
+    ([PairLinkOld(13, "neutral", None)], [], [PairLinkNew(60, "neutral")], {}),
+]
+
+
+def _old_case(unit: PairLinkOld) -> dict[str, Any]:
+    return {"id": unit.id, "lang": unit.lang, "pair_id": unit.pair_id, "disposition": unit.disposition}
+
+
+def _pair_plan_case(olds: list[PairLinkOld], pool: list[PairLinkOld], news: list[PairLinkNew], links: dict[int, list[int]]) -> dict[str, Any]:
+    plan = plan_pair_link(olds, news, pool, links)
+    return {
+        "olds": [_old_case(unit) for unit in olds],
+        "pool": [_old_case(unit) for unit in pool],
+        "news": [{"key": item.key, "lang": item.lang, "partner_target_id": item.partner_target_id} for item in news],
+        "links": {str(unit_id): keys for unit_id, keys in sorted(links.items())},
+        "sources_by_target": {str(key): ids for key, ids in plan.sources_by_target.items()},
+        "translation_targets": sorted(plan.translation_targets),
+        "moved": [{"unit_id": move.unit_id, "from": move.from_key, "to": move.to_key} for move in plan.moved],
+    }
+
+
 # Blank-text judgment must match segment.is_blank_char: Python str.isspace() plus INVISIBLE_CHARS.
 BLANK_SAMPLES = ["", " ", "\t\n", "　", " ", "​", "﻿", "⁠", "\x1c", "\x85", "᠎", "a", " ​가"]
 
@@ -237,6 +272,7 @@ def build_rule_cases() -> dict[str, Any]:
             }
             for sources, pair_of, lang_of in PAIR_LINK_INPUTS
         ],
+        "pair_plan": [_pair_plan_case(*case) for case in PAIR_PLAN_INPUTS],
         "unwrap_lines": [
             {
                 "items": [{"id": item_id, "line": line, "block": block} for item_id, line, block in items],

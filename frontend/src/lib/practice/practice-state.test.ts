@@ -93,6 +93,14 @@ describe("groups/save", () => {
     expect(readGroup(state, [], [TEST_TARGETS.aPrime]).units.map((unit) => unit.unit_id)).toEqual([U.pairAKo, U.pairAEn]);
   });
 
+  it("counts a KO/EN pair as one source like the server (F1)", () => {
+    const state = setUp();
+    saveGroup(state, buildLink([U.pairAKo, U.pairAEn], TEST_TARGETS.aPrime, "confirm", "link"));
+    expect(["as_is", "rewritten"]).toContain(listWritten(state).find((item) => item.target_id === TEST_TARGETS.aPrime)?.change_type);
+    saveGroup(state, buildLink([U.pairAKo, U.pairBKo], TEST_TARGETS.bPrime, "confirm", "link"));
+    expect(listWritten(state).find((item) => item.target_id === TEST_TARGETS.bPrime)?.change_type).toBe("merged");
+  });
+
   it("holds with a reason and remembers the reason", () => {
     const state = setUp();
     saveGroup(state, buildLink([U.twoSentences], 0, "hold", "hold"));

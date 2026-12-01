@@ -9,7 +9,7 @@ import type { NumberStyle, UnitLang } from "./api-sop";
 import { buildBlockPlaces, readCaptionHead } from "./caption-slot-model";
 import { planContinue } from "./continue-number-model";
 import { MAX_NUMBER_CHARS, planFollow } from "./number-model";
-import { countChangeSources } from "./pair-link-model";
+import { countChangeSources, planPairLink, type PairLinkOld } from "./pair-link-model";
 import cases from "./rule-cases.json";
 import { getRowLevels, MAX_LEVEL } from "./strip-pill-model";
 import { BULLET_SYMBOLS, getSectionDepths, MAX_BULLET_LEVEL, MAX_INDENT_LEVEL, NUMBER_STYLES, numberLines } from "./section-number";
@@ -68,6 +68,20 @@ describe("rule cases shared with the backend", () => {
     const pairOf = new Map(Object.entries(pair_of).map(([unitId, pairId]) => [Number(unitId), pairId]));
     const langOf = lang_of === null ? undefined : new Map(Object.entries(lang_of).map(([unitId, lang]) => [Number(unitId), lang as UnitLang]));
     expect(countChangeSources(sources, pairOf, langOf)).toBe(count);
+  });
+
+  it.each(cases.pair_plan.map((c, i) => ({ ...c, i })))("planPairLink case $i matches pair_link.plan_pair_link", ({ olds, pool, news, links, sources_by_target, translation_targets, moved }) => {
+    // JSON widens lang and disposition to string; the backend wrote only real values. null disposition means unknown
+    const toOld = (unit: (typeof olds)[number]): PairLinkOld => ({ id: unit.id, lang: unit.lang as UnitLang, pair_id: unit.pair_id, ...(unit.disposition === null ? {} : { disposition: unit.disposition as PairLinkOld["disposition"] }) });
+    const plan = planPairLink({
+      olds: olds.map(toOld),
+      pool: pool.map(toOld),
+      news: news.map((item) => ({ key: item.key, lang: item.lang as UnitLang, partner_target_id: item.partner_target_id })),
+      links: new Map(Object.entries(links).map(([unitId, keys]) => [Number(unitId), keys])),
+    });
+    expect(toRecord(plan.sourcesByTarget)).toEqual(sources_by_target);
+    expect([...plan.translationTargets].sort((a, b) => a - b)).toEqual(translation_targets);
+    expect(plan.moved.map((move) => ({ unit_id: move.unitId, from: move.from, to: move.to }))).toEqual(moved);
   });
 
   it.each(cases.unwrap_order.map((c, i) => ({ ...c, i })))("orderUnwrapped case $i matches unwrap_order.order_unwrapped", ({ lines, order }) => {
