@@ -426,7 +426,8 @@ export default function AssignPage() {
         {many.skipped > 0 && many.note.key !== "assign.multi.allSkipped" && <span className="text-ink-3" data-testid="assign-multi-link-skipped"> · {t("assign.multi.skipped", { n: many.skipped })}</span>}
       </span>
       <button type="button" className="btn pri h-7 flex-none" data-testid="assign-multi-link-run" aria-disabled={many.isEnter ? undefined : "true"} disabled={busy} onClick={pressLinkMany}>
-        {t("assign.multi.link", { n: listPlanPairs(many.plan).length })} <kbd>↵</kbd>
+        {/* 막힌 계획은 이을 줄이 없다 - 줄 수 없이 "잇기"만(누르면 까닭을 알린다) */}
+        {listPlanPairs(many.plan).length > 0 ? t("assign.multi.link", { n: listPlanPairs(many.plan).length }) : t("assign.pick.link")} <kbd>↵</kbd>
       </button>
     </div>
   ) : null;
