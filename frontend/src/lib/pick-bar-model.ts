@@ -1,6 +1,6 @@
 // 고름 → 박스 아래 단추 줄 · 더보기 · Enter의 뜻(쪼개기 먼저 §8). 화면 · 글쇠 · 확정 단추가 이 한 곳의 답을 함께 읽는다.
 import type { PickSide } from "./doc-shape-model";
-import type { MultiLinkNew, MultiLinkOld, MultiLinkPlan } from "./multi-link-model";
+import { MULTI_LINK_OVERFLOW_KEYS, type MultiLinkNew, type MultiLinkOld, type MultiLinkPlan } from "./multi-link-model";
 
 export type PickToolId = "split" | "merge_prev" | "merge_next" | "pair";
 
@@ -98,7 +98,7 @@ function readManyNote(plan: MultiLinkPlan, labelOf: (target: MultiLinkNew) => st
     const rest = plan.pairs.length - shown.length;
     return { key: "assign.multi.inOrder", vars: { list: [...shown, ...(rest > 0 ? [`+${rest}`] : [])].join(" · ") } };
   }
-  if (plan.kind === "too_many") return { key: "assign.multi.tooMany", vars: { n: plan.limit } };
+  if (plan.kind === "too_many") return { key: MULTI_LINK_OVERFLOW_KEYS[plan.of], vars: { n: plan.limit } };
   // 고른 줄이 모두 범위에 쓸려 든 확정 · 삭제 줄이다 - 이을 줄이 없다
   if (plan.oldCount === 0 && skipped > 0) return { key: "assign.multi.allSkipped" };
   return { key: "assign.multi.mismatch", vars: { old: plan.oldCount, new: plan.newCount } };

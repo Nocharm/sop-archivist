@@ -141,7 +141,9 @@ describe("buildPickBar - several Old rows picked (F3)", () => {
 
   it("more than one request can carry - Enter is stopped with the limit", () => {
     const bar = buildPickBar(state(open(), sentence(), { isMultiPick: true, last: "old", many: { plan: { kind: "too_many", of: "units", limit: 500, count: 501 }, labelOf, blockKey: null, whyKey: null, skipped: 0 } }));
-    expect([enterOf(bar), bar.many?.note]).toEqual([`noop assign.multi.tooMany ${JSON.stringify({ n: 500 })}`, { key: "assign.multi.tooMany", vars: { n: 500 } }]);
+    expect([enterOf(bar), bar.many?.note]).toEqual([`noop assign.multi.tooManyUnits ${JSON.stringify({ n: 500 })}`, { key: "assign.multi.tooManyUnits", vars: { n: 500 } }]);
+    const crowded = buildPickBar(state(open(), sentence(), { isMultiPick: true, last: "old", many: { plan: { kind: "too_many", of: "sources", limit: 200, count: 201 }, labelOf, blockKey: null, whyKey: null, skipped: 0 } }));
+    expect(crowded.many?.note).toEqual({ key: "assign.multi.tooManySources", vars: { n: 200 } });
   });
 
   it("a row that cannot be confirmed yet, or a New that cannot be linked, stops Enter but keeps the preview", () => {

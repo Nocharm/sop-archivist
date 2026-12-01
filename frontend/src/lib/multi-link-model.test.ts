@@ -2,8 +2,9 @@
 import { describe, expect, it } from "vitest";
 
 import type { Group, GroupTarget } from "./api-sop";
+import { MESSAGES } from "./i18n-messages";
 import type { SaveContext, SourceUnit } from "./classify-model";
-import { MULTI_LINK_MAX_TARGETS, MULTI_LINK_MAX_UNITS, buildMultiLinkSave, listPlanPairs, planMultiLink, readSaveOverflow, type MultiLinkNew, type MultiLinkOld } from "./multi-link-model";
+import { MULTI_LINK_MAX_SOURCES, MULTI_LINK_MAX_TARGETS, MULTI_LINK_MAX_UNITS, MULTI_LINK_OVERFLOW_KEYS, buildMultiLinkSave, listPlanPairs, planMultiLink, readSaveOverflow, type MultiLinkNew, type MultiLinkOld } from "./multi-link-model";
 
 /** Old 줄 - 단위 하나(ko), en을 주면 한/영 짝 줄 */
 function old(order: number, ko: number, en?: number, over: Partial<MultiLinkOld> = {}): MultiLinkOld {
@@ -47,6 +48,24 @@ describe("planMultiLink (F3-R3)", () => {
     expect(planMultiLink(pairs, [next(1, 9000)])).toMatchObject({ kind: "too_many", of: "units", count: MULTI_LINK_MAX_UNITS + 2 });
     const wide: MultiLinkNew = { order: 1, targets: Array.from({ length: MULTI_LINK_MAX_TARGETS + 1 }, (_, index) => ({ key: index + 1, lang: "ko" as const, partner_target_id: null })) };
     expect(planMultiLink([old(1, 11)], [wide])).toEqual({ kind: "too_many", of: "targets", limit: MULTI_LINK_MAX_TARGETS, count: MULTI_LINK_MAX_TARGETS + 1 });
+  });
+
+  it("refuses more Old units on one New sentence than the server takes (200) - counted per sentence, with what is already linked there", () => {
+    const rows = (count: number) => Array.from({ length: count }, (_, index) => old(index, index + 1));
+    expect(planMultiLink(rows(MULTI_LINK_MAX_SOURCES), [next(1, 9000)]).kind).toBe("all_here");
+    expect(planMultiLink(rows(MULTI_LINK_MAX_SOURCES + 1), [next(1, 9000)])).toEqual({ kind: "too_many", of: "sources", limit: MULTI_LINK_MAX_SOURCES, count: MULTI_LINK_MAX_SOURCES + 1 });
+    // 한/영 짝 150줄(Unit 300)을 한/영 짝 New에 - 문장마다 150이라 된다. 한 언어뿐인 New면 한 문장에 300이라 막는다
+    const pairs = Array.from({ length: 150 }, (_, index) => old(index, index * 2 + 1, index * 2 + 2));
+    expect(planMultiLink(pairs, [next(1, 9000, 9001)]).kind).toBe("all_here");
+    expect(planMultiLink(pairs, [next(1, 9000)])).toMatchObject({ kind: "too_many", of: "sources", count: 300 });
+    // 그 New에 이미 이어진 다른 Old 60개 + 고른 150줄 = 210. 고른 줄이 이미 그 New에 이어져 있던 것은 두 번 세지 않는다
+    const taken: MultiLinkNew = { ...next(1, 9000), linked: new Map([[9000, [1, 2, ...Array.from({ length: 60 }, (_, index) => 5000 + index)]]]) };
+    expect(planMultiLink(rows(150), [taken])).toEqual({ kind: "too_many", of: "sources", limit: MULTI_LINK_MAX_SOURCES, count: 210 });
+    expect(planMultiLink(rows(140), [taken]).kind).toBe("all_here");
+  });
+
+  it("has a message for each limit that says what is counted, in both languages", () => {
+    for (const key of Object.values(MULTI_LINK_OVERFLOW_KEYS)) expect([MESSAGES.en[key], MESSAGES.ko[key]].every((text) => text?.includes("{n}"))).toBe(true);
   });
 });
 
@@ -146,5 +165,7 @@ describe("readSaveOverflow", () => {
     const body = { action: "confirm" as const, hold_reason: "", units: Array.from({ length: MULTI_LINK_MAX_UNITS + 1 }, (_, index) => ({ unit_id: index + 1, revision: 1, disposition: "assigned" as const, move_target_code: "", reason: "" })), targets: [], removed_target_ids: [] };
     expect(readSaveOverflow(body)).toEqual({ of: "units", limit: MULTI_LINK_MAX_UNITS, count: MULTI_LINK_MAX_UNITS + 1 });
     expect(readSaveOverflow({ ...body, units: [] })).toBeNull();
+    const wide = { key: "t1", id: 1, source_unit_ids: Array.from({ length: MULTI_LINK_MAX_SOURCES + 1 }, (_, index) => index + 1) };
+    expect(readSaveOverflow({ units: [], targets: [{ key: "t2", id: 2, source_unit_ids: [1] }, wide] })).toEqual({ of: "sources", limit: MULTI_LINK_MAX_SOURCES, count: MULTI_LINK_MAX_SOURCES + 1 });
   });
 });

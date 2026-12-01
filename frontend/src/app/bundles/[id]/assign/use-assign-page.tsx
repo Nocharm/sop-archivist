@@ -86,7 +86,7 @@ import { readPairFollowOptions, readReleasedKey } from "@/lib/pair-follow-model"
 import { listPairSuggestions, type PairSuggestion } from "@/lib/pair-suggest-model";
 import { buildPickBar, PICK_TOOL_LABEL_KEYS, readManyNumbers, resolveEnter, type PickLink, type PickMoreId, type PickToolId } from "@/lib/pick-bar-model";
 import { buildLinkSave } from "@/lib/link-save-model";
-import { buildMultiLinkSave, listPlanPairs, listPlanTargets, planMultiLink, readSaveOverflow, type MultiLinkNew, type MultiLinkOld, type MultiLinkPlan } from "@/lib/multi-link-model";
+import { MULTI_LINK_OVERFLOW_KEYS, buildMultiLinkSave, listPlanPairs, listPlanTargets, planMultiLink, readSaveOverflow, type MultiLinkNew, type MultiLinkOld, type MultiLinkPlan } from "@/lib/multi-link-model";
 import { buildIdenticalBatches } from "@/lib/match-model";
 import { EMPTY_FOLD_OPEN, type FoldOpen } from "@/lib/paper-fold-model";
 import { buildPaperModel, buildPaperTabs, findNearestCut, isBandHeading, listFigureTabUnitIds, listTabKeys, resolvePickUnit, shouldRecenter, type PaperTabKey } from "@/lib/paper-model";
@@ -2868,7 +2868,9 @@ export function useAssignPage() {
   /** 그 새 문장을 New 하나로 - 한/영 짝 문장은 함께 한 자리다(하나로 센다) */
   function buildManyNew(targetId: number, order: number, boxIds: readonly number[]): MultiLinkNew {
     const targets = addPartnerTargets([targetId], writtenMap).map((id) => ({ key: id, lang: readTargetLang(id) ?? ("neutral" as const), partner_target_id: writtenMap.get(id)?.partner_target_id ?? null }));
-    return { order, targets, boxIds };
+    // 그 문장에 지금 이어진 Old - 문장당 출처 상한(200)을 셀 때 더한다
+    const readSources = (id: number) => writtenMap.get(id)?.source_unit_ids ?? cellOwners.get(id)?.table?.cells.find((cell) => cell.target_id === id)?.source_unit_ids ?? [];
+    return { order, targets, boxIds, linked: new Map(targets.map((target) => [target.key, readSources(target.key)])) };
   }
   /** 확정을 막는 줄의 까닭(참조 번호 · 이동한 줄) - 한 줄 잇기의 blockKey와 같은 규칙을 줄마다 본다. 없으면 null */
   function readManyBlockKey(rowKeys: readonly string[]): string | null {
@@ -3062,7 +3064,7 @@ export function useAssignPage() {
     }
     const plan = planMultiLink(olds, [target]);
     if (plan.kind === "too_many") {
-      showToast(t("assign.multi.tooMany", { n: plan.limit }), "error");
+      showToast(t(MULTI_LINK_OVERFLOW_KEYS[plan.of], { n: plan.limit }), "error");
       return;
     }
     runLinkMany(plan, "drop");
@@ -3135,7 +3137,7 @@ export function useAssignPage() {
     const tables = new Map(sent.flatMap((item) => [...buildTables(item.docId, item.unitIds)]));
     const body = buildMultiLinkSave(plan, { units, group, tables });
     const over = readSaveOverflow(body);
-    if (over !== null) throw new CommandRefusal(t("assign.multi.tooMany", { n: over.limit }));
+    if (over !== null) throw new CommandRefusal(t(MULTI_LINK_OVERFLOW_KEYS[over.of], { n: over.limit }));
     const focusTarget = listPlanPairs(plan)[0]?.target.targets[0]?.key;
     const saved = await saveGroup(bundleId, body, buildUndo({ op: "link", focus_unit_id: unitIds[0], ...(focusTarget === undefined ? {} : { focus_target_id: focusTarget }) }));
     noteSaved(saved);

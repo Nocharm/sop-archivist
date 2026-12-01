@@ -6,6 +6,7 @@ import { collectPairUnits, planPairLink, type PairLinkNew, type PairLinkOld, typ
 
 export const MULTI_LINK_MAX_UNITS = 500; // groups/save 한 요청의 단위 수 상한(backend GroupSaveIn.units) - 넘으면 서버가 422로 통째 거절한다
 export const MULTI_LINK_MAX_TARGETS = 2000; // 같은 요청의 새 문장 수 상한(backend GroupSaveIn.targets)
+export const MULTI_LINK_MAX_SOURCES = 200; // 새 문장 하나의 출처 단위 수 상한(backend TargetIn.source_unit_ids) - '모두 여기'로 한 문장에 몰리면 넘는다
 
 /** 고른 Old 줄 하나 - 한/영 짝은 한 줄로 센다 */
 export interface MultiLinkOld {
@@ -25,6 +26,8 @@ export interface MultiLinkNew {
   targets: readonly PairLinkNew[];
   /** 화면에서 번호를 붙일 New 박스(Unit) - 화면이 아닌 쪽은 비운다 */
   boxIds?: readonly number[];
+  /** 그 새 문장에 지금 이어진 Old 단위 - 문장당 출처 상한을 셀 때 고른 줄 밖의 것을 더한다(F3-R5로 출처가 쌓인다). 모르면 비운다(지은 요청을 readSaveOverflow가 다시 센다) */
+  linked?: ReadonlyMap<TargetKey, readonly number[]>;
 }
 
 export interface MultiLinkPair {
@@ -32,11 +35,15 @@ export interface MultiLinkPair {
   target: MultiLinkNew;
 }
 
+/** 넘은 상한 - units = 한 요청의 Old 단위, targets = 한 요청의 새 문장, sources = 새 문장 하나의 출처 단위 */
 export interface MultiLinkOverflow {
-  of: "units" | "targets";
+  of: "units" | "targets" | "sources";
   limit: number;
   count: number;
 }
+
+/** 상한 알림의 문구 - 무엇을 세는지 말한다({n} = 그 상한) */
+export const MULTI_LINK_OVERFLOW_KEYS: Record<MultiLinkOverflow["of"], string> = { units: "assign.multi.tooManyUnits", targets: "assign.multi.tooManyTargets", sources: "assign.multi.tooManySources" };
 
 /** all_here = New가 하나라 고른 Old 모두를 거기에, in_order = 개수가 같아 문서 순서로 하나씩, count_mismatch = 개수가 달라 막음, too_many = 한 요청 상한을 넘어 막음 */
 export type MultiLinkPlan =
@@ -49,7 +56,7 @@ const byOrder = (a: { order: number }, b: { order: number }) => a.order - b.orde
 
 /**
  * 여러 줄 잇기의 계획(F3-R3). New가 하나면 모두 여기, 개수가 같으면 문서 순서로 하나씩, 다르면 막는다. 고른 차례는 보지 않는다(문서 순서).
- * 한 요청 상한을 넘으면 일부만 저장하지 않고 통째로 막는다(Review Focus 5) - 여기서는 고른 것만 세고, 닫힌 묶음까지 센 것은 readSaveOverflow가 본다.
+ * 한 요청 상한(단위 500 · 새 문장 2000 · 문장당 출처 200)을 넘으면 일부만 저장하지 않고 통째로 막는다(Review Focus 5) - 여기서는 고른 것과 아는 이음만 세고, 닫힌 묶음까지 센 것은 readSaveOverflow가 본다.
  */
 export function planMultiLink(olds: readonly MultiLinkOld[], news: readonly MultiLinkNew[]): MultiLinkPlan {
   const unitCount = olds.reduce((sum, row) => sum + row.units.length, 0);
@@ -58,9 +65,27 @@ export function planMultiLink(olds: readonly MultiLinkOld[], news: readonly Mult
   if (targetCount > MULTI_LINK_MAX_TARGETS) return { kind: "too_many", of: "targets", limit: MULTI_LINK_MAX_TARGETS, count: targetCount };
   const rows = [...olds].sort(byOrder);
   const targets = [...news].sort(byOrder);
-  if (targets.length === 1 && rows.length > 0) return { kind: "all_here", target: targets[0], olds: rows };
-  if (rows.length > 0 && targets.length === rows.length) return { kind: "in_order", pairs: rows.map((row, index) => ({ old: row, target: targets[index] })) };
-  return { kind: "count_mismatch", oldCount: rows.length, newCount: targets.length };
+  const plan: MultiLinkPlan | null = targets.length === 1 && rows.length > 0 ? { kind: "all_here", target: targets[0], olds: rows } : rows.length > 0 && targets.length === rows.length ? { kind: "in_order", pairs: rows.map((row, index) => ({ old: row, target: targets[index] })) } : null;
+  if (plan === null) return { kind: "count_mismatch", oldCount: rows.length, newCount: targets.length };
+  const crowded = findCrowdedTarget(listPlanPairs(plan));
+  return crowded === null ? plan : { kind: "too_many", ...crowded };
+}
+
+/**
+ * 한 새 문장에 출처가 상한보다 많이 몰리나 - 줄마다 짝째 계획(C1)이 그 문장에 실을 단위와, 그 문장에 이미 이어진 고른 줄 밖의 단위(linked)를 함께 센다.
+ * 서버는 문장당 200을 넘으면 요청을 422로 통째 거절한다 - '모두 여기'로 한 문장에 몰 때 먼저 막는다
+ */
+function findCrowdedTarget(pairs: readonly MultiLinkPair[]): MultiLinkOverflow | null {
+  const sources = new Map<TargetKey, Set<number>>();
+  const add = (key: TargetKey, unitIds: readonly number[]) => {
+    const held = sources.get(key) ?? new Set<number>();
+    for (const id of unitIds) held.add(id);
+    sources.set(key, held);
+  };
+  for (const { old, target } of pairs) for (const [key, unitIds] of planPairLink({ olds: old.units, news: target.targets }).sourcesByTarget) add(key, unitIds);
+  for (const target of new Set(pairs.map((pair) => pair.target))) for (const [key, unitIds] of target.linked ?? []) add(key, unitIds);
+  const count = Math.max(0, ...[...sources.values()].map((held) => held.size));
+  return count > MULTI_LINK_MAX_SOURCES ? { of: "sources", limit: MULTI_LINK_MAX_SOURCES, count } : null;
 }
 
 /** 계획이 잇는 줄과 New - 막힌 계획은 빈 목록 */
@@ -106,5 +131,7 @@ export function buildMultiLinkSave(plan: MultiLinkPlan, context: SaveContext): G
 /** 지은 요청이 서버 상한을 넘나 - 고른 줄과 합쳐져 있던 다른 줄 · 문장까지 실려야 닫히므로 지은 뒤에 한 번 더 센다. 넘으면 보내지 않는다 */
 export function readSaveOverflow(body: Pick<GroupSaveInput, "units" | "targets">): MultiLinkOverflow | null {
   if (body.units.length > MULTI_LINK_MAX_UNITS) return { of: "units", limit: MULTI_LINK_MAX_UNITS, count: body.units.length };
-  return body.targets.length > MULTI_LINK_MAX_TARGETS ? { of: "targets", limit: MULTI_LINK_MAX_TARGETS, count: body.targets.length } : null;
+  if (body.targets.length > MULTI_LINK_MAX_TARGETS) return { of: "targets", limit: MULTI_LINK_MAX_TARGETS, count: body.targets.length };
+  const widest = Math.max(0, ...body.targets.map((target) => target.source_unit_ids.length));
+  return widest > MULTI_LINK_MAX_SOURCES ? { of: "sources", limit: MULTI_LINK_MAX_SOURCES, count: widest } : null;
 }
