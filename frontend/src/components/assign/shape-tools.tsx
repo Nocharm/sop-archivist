@@ -70,7 +70,7 @@ export function ShapeTools({ lines, cutUnitId, busy, onAction, mode, onMode, hea
       <Tooltip key={item.action} label={reason ?? label} align="end">
         <button
           type="button"
-          className="btn ghost icon h-6 w-6"
+          className={item.action === "unpair" ? "btn ghost icon caution h-6 w-6" : "btn ghost icon h-6 w-6"}
           data-on={isCutting ? "" : undefined}
           aria-disabled={isOff ? "true" : undefined}
           aria-label={label}

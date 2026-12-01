@@ -52,9 +52,9 @@ export interface BracketTold {
 }
 
 /**
- * 고른 박스 아래 안내 줄을 그릴까 - 괄호선 층이 지금 고름을 재고 "괄호선 없음"이라 알린 뒤에만. 그 전(새 고름의 첫 렌더)과 괄호선이 보이는 동안은
+ * 고른 박스 아래 안내 줄을 그릴까 - 괄호선 층이 지금 고름을 잰 뒤에는 괄호선이 보여도 늘(F14-R2). 그 전(새 고름의 첫 렌더)은
  * 용지가 안내 줄 자리만 비워 둔다(Paper strips.pairHint.isHidden) - 한 프레임 뒤 재고 나서 아래 내용이 밀렸다 올라오지 않게
  */
 export function isPairHintShown(told: BracketTold | null, pickedId: number | null): boolean {
-  return told !== null && told.unitId === pickedId && !told.shown;
+  return told !== null && told.unitId === pickedId;
 }

@@ -103,8 +103,8 @@ export default function AssignPage() {
 
   // AI 거르기에서 띠를 눌러 펼친 칸(이미 쓴 New 문서) - key가 지금 것일 때만 산다
   const [aiOpen, setAiOpen] = useState<{ key: string; sections: ReadonlySet<string> }>({ key: "", sections: NO_SECTIONS });
-  // 떨어진 짝 괄호선(11-23 명세 E1) - 괄호선 층이 알린 것(그때 고른 박스 · 보임). 안내 줄은 지금 고름을 잰 뒤 괄호선이 없을 때만 서고(lib/pair-bracket-model isPairHintShown),
-  // 그 전 · 괄호선이 보이는 동안은 자리만 비워 둬 고를 때 아래 내용이 밀렸다 올라오지 않는다
+  // 떨어진 짝 괄호선(11-23 명세 E1) - 괄호선 층이 알린 것(그때 고른 박스 · 보임). 안내 줄은 지금 고름을 잰 뒤에는 괄호선이 보여도 늘 서고(lib/pair-bracket-model isPairHintShown),
+  // 그 전은 자리만 비워 둬 고를 때 아래 내용이 밀렸다 올라오지 않는다
   const [bracketFor, setBracketFor] = useState<{ old: BracketTold | null; new: BracketTold | null }>({ old: null, new: null });
   const oldSelectedId = (isNewEdit ? null : cutUnit?.id) ?? (isSolo ? soloUnit?.id : pickedId) ?? null;
   const newSelectedId = (isNewEdit ? cutUnit?.id : null) ?? newUnitId;

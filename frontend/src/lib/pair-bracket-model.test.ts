@@ -73,8 +73,8 @@ describe("when the hint under a picked box shows", () => {
     expect(isPairHintShown(null, 4)).toBe(false);
     expect(isPairHintShown({ unitId: 8, shown: false }, 4)).toBe(false);
   });
-  it("shows the hint once this pick has no bracket, hides it while the bracket shows", () => {
+  it("shows the hint once this pick is measured - also while the bracket shows (F14-R2)", () => {
     expect(isPairHintShown({ unitId: 4, shown: false }, 4)).toBe(true);
-    expect(isPairHintShown({ unitId: 4, shown: true }, 4)).toBe(false);
+    expect(isPairHintShown({ unitId: 4, shown: true }, 4)).toBe(true);
   });
 });
