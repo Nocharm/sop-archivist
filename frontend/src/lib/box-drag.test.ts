@@ -19,10 +19,10 @@ import {
 } from "@/lib/box-drag";
 
 describe("drag decisions", () => {
-  const press = { button: 0, altKey: false, ctrlKey: false, pointerType: "mouse" };
+  const press = { button: 0, altKey: false, ctrlKey: false, metaKey: false, pointerType: "mouse" };
   it("canStartDrag: only a plain left mouse press outside guarded children", () => {
     expect(canStartDrag(press, false)).toBe(true);
-    for (const bad of [{ button: 2 }, { ctrlKey: true }, { altKey: true }, { pointerType: "touch" }]) expect(canStartDrag({ ...press, ...bad }, false)).toBe(false);
+    for (const bad of [{ button: 2 }, { ctrlKey: true }, { metaKey: true }, { altKey: true }, { pointerType: "touch" }]) expect(canStartDrag({ ...press, ...bad }, false)).toBe(false);
     expect(canStartDrag(press, true)).toBe(false);
   });
   it("hasPassedThreshold: a drag from 4px of travel", () => {
@@ -388,15 +388,17 @@ describe("attachBoxDrag", () => {
     expect(config.onDrop).toHaveBeenCalledWith("src", { x: 30, y: 10 }, { x: 10, y: 10 }, { add: true });
   });
 
-  it("reads the key from the pointer events too, and a drag never starts with Ctrl already down", () => {
+  it("reads the key from the pointer events too, and a drag never starts with Ctrl or Cmd already down", () => {
     type Args = [source: string, point: DragPoint, start: DragPoint, keys: DragKeys];
     const onMove = vi.fn<(...args: Args) => DragHover>(() => ({ state: "ok" }));
     const onDrop = vi.fn<(...args: Args) => void>();
     const config = attach({ onMove, onDrop });
-    press(box, 10, 10, { ctrlKey: true });
-    move(30, 10);
-    expect(config.onStart).not.toHaveBeenCalled();
-    release(30, 10);
+    for (const held of [{ ctrlKey: true }, { metaKey: true }]) {
+      press(box, 10, 10, held);
+      move(30, 10);
+      expect(config.onStart).not.toHaveBeenCalled();
+      release(30, 10);
+    }
     press(box);
     move(30, 10);
     window.dispatchEvent(mouse("pointermove", 31, 10, { ctrlKey: true }));

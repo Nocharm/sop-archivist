@@ -39,9 +39,9 @@ export interface BoxDragConfig<S> {
   onRefusedDrop?: (note: string) => void; // 못 놓는 자리(이유가 있는 refused)에 놓았을 때 한 번 - useBoxDrag가 알림을 붙인다
 }
 
-export function canStartDrag(press: Pick<PointerEvent, "button" | "altKey" | "ctrlKey" | "pointerType">, isGuarded: boolean): boolean {
-  // Alt는 글자 긁기, Ctrl+클릭은 macOS 우클릭, 터치는 스크롤과 겹쳐 끌지 않는다
-  return press.button === 0 && !press.altKey && !press.ctrlKey && press.pointerType === "mouse" && !isGuarded;
+export function canStartDrag(press: Pick<PointerEvent, "button" | "altKey" | "ctrlKey" | "metaKey" | "pointerType">, isGuarded: boolean): boolean {
+  // Alt는 글자 긁기, Ctrl+클릭은 macOS 우클릭, 터치는 스크롤과 겹쳐 끌지 않는다. ⌘도 Ctrl과 같은 뜻이라(하나 더하기 · 빼기의 누름, 끄는 도중이면 더하기) 누른 채로는 시작하지 않는다
+  return press.button === 0 && !press.altKey && !press.ctrlKey && !press.metaKey && press.pointerType === "mouse" && !isGuarded;
 }
 
 /** 가로로 넘치는 상자(넓은 표 등)의 가로 스크롤 막대를 눌렀나 - 막대 누름은 그 상자가 target이고 자리는 글 상자(client) 아래다. 막대만 빼고 상자 안은 그대로 끈다 */
