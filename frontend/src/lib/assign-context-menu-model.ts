@@ -115,6 +115,16 @@ function getEditBlocker(ctx: AssignMenuContext, unit: ViewUnit): string | null {
   return ctx.hasDraft(unit) ? why("unsaved") : null;
 }
 
+/**
+ * 짝을 맺고 푸는 것을 막는 까닭 - 판단이 있어도 막지 않는다(F2-R1: 이은 것은 이은 대로 맺고, 이음이 다르면 서버가 따를 쪽을 묻는다 -
+ * 풀 때 번역 이음이면 다른 언어가 빠진다, R3). 막는 것은 읽기 전용 · 글이 아님 · 저장하지 않은 고름뿐이다
+ */
+function getPairBlocker(ctx: AssignMenuContext, unit: ViewUnit): string | null {
+  if (ctx.readOnly) return why("readOnly");
+  if (!EDITABLE_KINDS.has(unit.kind)) return why("notText");
+  return ctx.hasDraft(unit) ? why("unsaved") : null;
+}
+
 /** 한글 문장과 영어 문장인가 - 이런 이웃은 합치지 않고 한/영 짝으로 맺는다 */
 function isOtherLanguage(a: ViewUnit, b: ViewUnit): boolean {
   return (a.lang === "ko" && b.lang === "en") || (a.lang === "en" && b.lang === "ko");
@@ -126,15 +136,14 @@ function buildJoin(ctx: AssignMenuContext, neighbor: ViewUnit | null, side: "pre
   const action: AssignMenuAction = isPair ? `pair_${side}` : `merge_${side}`;
   // 어느 한쪽이 이미 짝이면 배정을 풀어도 맺을 수 없다 - 먼저 할 일(배정·저장)보다 이 까닭이 앞선다(자기 짝과의 단추가 "배정됨"으로 보이던 것)
   if (isPair && (ctx.target.pair_id !== null || neighbor.pair_id !== null)) return build(action, "split.menu.why.alreadyPaired");
-  // 합치기는 두 문장을 새 문장 하나로 바꾸니 배정이 있어도 묻고 한다. 짝은 제자리에서 맺어 배정이 있으면 막는다
-  const own = (isPair ? getEditBlocker(ctx, ctx.target) : getRetireBlocker(ctx, ctx.target)) ?? (ctx.target.noise_kind ? why("tocLine") : null);
+  // 합치기는 두 문장을 새 문장 하나로 바꾸니 배정이 있어도 묻고 한다. 짝도 배정이 있어도 맺는다(이음이 다르면 서버가 따를 쪽을 묻는다, F2-R2)
+  const own = (isPair ? getPairBlocker(ctx, ctx.target) : getRetireBlocker(ctx, ctx.target)) ?? (ctx.target.noise_kind ? why("tocLine") : null);
   if (own !== null) return build(action, own);
   if (neighbor === null) return build(action, why("noNeighbor"));
   // 저절로 삭제된 줄과는 합치지도 짝 맺지도 않는다(서버 toc_line_locked)
   if (neighbor.noise_kind) return build(action, MERGE_BLOCKER_KEYS.toc);
   // 캡션은 묶음에 딸린 글이라 이웃 문장과 합치거나 짝 맺지 않는다(떼고 나서)
   if (!EDITABLE_KINDS.has(neighbor.kind) || neighbor.kind === "caption") return build(action, why("neighborNotText"));
-  if (isPair && ctx.isDecided(neighbor)) return build(action, why("neighborAssigned"));
   if (ctx.hasDraft(neighbor)) return build(action, why("neighborUnsaved"));
   const plan = planJoin([ctx.target, neighbor], true);
   return build(action, plan.kind === (isPair ? "pair" : "merge") ? null : (plan.reasonKey ?? why("cannotMerge")));
@@ -251,6 +260,7 @@ export function buildAssignMenu(ctx: AssignMenuContext): AssignMenuGroups {
   // 삭제된 줄 - 삭제를 푸는 것은 배정 취소와 같은 일이라 이름만 "삭제 취소"(단축키 U 그대로), 이미 삭제라 삭제 항목은 숨긴다
   const assign = ctx.isDeleted ? [{ ...build("clear", clearReason), labelKey: "assign.ctx.undoDelete" }] : ctx.isLegacyMove ? [build("clear", clearReason)] : [build("clear", clearReason), decide];
   const editReason = getEditBlocker(ctx, ctx.target);
+  const pairReason = getPairBlocker(ctx, ctx.target);
   const retireReason = getRetireBlocker(ctx, ctx.target);
   const splitItem = build("split", retireReason ?? (ctx.canSplit ? null : why("nothingToSplit")));
   // 문장 수는 화면이 세지 않는다(서버 규칙의 사본을 만들지 않는다) - 한 문장이면 서버가 거절하고 그 문구를 알린다
@@ -282,9 +292,9 @@ export function buildAssignMenu(ctx: AssignMenuContext): AssignMenuGroups {
       buildJoin(ctx, ctx.prev, "prev"),
       buildJoin(ctx, ctx.next, "next"),
       // 떨어져 있는 문장과 짝 맺기 - 짝이 없는 한글·영어 문장에서만. 누르면 다른 문장을 하나 고른다
-      ...(ctx.target.pair_id === null && (ctx.target.lang === "ko" || ctx.target.lang === "en") ? [build("pair_pick", editReason ?? (ctx.target.noise_kind ? why("tocLine") : null))] : []),
+      ...(ctx.target.pair_id === null && (ctx.target.lang === "ko" || ctx.target.lang === "en") ? [build("pair_pick", pairReason ?? (ctx.target.noise_kind ? why("tocLine") : null))] : []),
       // 짝 풀기는 짝인 문장에서만 보인다
-      ...(ctx.target.pair_id !== null ? [build("unpair", editReason)] : []),
+      ...(ctx.target.pair_id !== null ? [build("unpair", pairReason)] : []),
       // 참조 줄은 언어가 없다 - 언어를 주려면 먼저 "참조 아님"으로 돌린다
       langItem,
       ...buildPieceItems(ctx, retireReason),
@@ -308,14 +318,12 @@ function buildBodyStartItems(ctx: AssignMenuContext): AssignMenuItem[] {
 
 /**
  * 조각 사이 붙이기 단추의 계획 - 묶는 규칙은 원문 고치기와 같고(planJoin) Assign의 막는 까닭을 더한다:
- * 저장 전 고름이 있는 문장은 막고, 한/영 짝은 배정이 있으면 막는다(합치기는 서버가 묻고 배정을 풀어 준다).
+ * 저장 전 고름이 있는 문장은 막는다. 배정이 있어도 막지 않는다 - 합치기는 서버가 묻고 배정을 풀어 주고, 짝은 이음이 다르면 따를 쪽을 묻는다(F2-R2).
  */
 export function planAssignJoin(first: ViewUnit | undefined, second: ViewUnit | undefined, state: Pick<AssignMenuContext, "isDecided" | "hasDraft">): JoinPlan {
   if (first === undefined || second === undefined) return { kind: null };
   if (state.hasDraft(first) || state.hasDraft(second)) return { kind: null, reasonKey: why("unsaved") };
-  const plan = planJoin([first, second], true);
-  if (plan.kind === "pair" && (state.isDecided(first) || state.isDecided(second))) return { kind: null, reasonKey: why("assigned") };
-  return plan;
+  return planJoin([first, second], true);
 }
 
 /** 떨어진 문장 짝 고르기에 그 문장을 넣을 수 없는 까닭의 문구 키 - 넣을 수 있으면 null. 언어 조합은 다 고른 뒤에 본다(getPairSetBlocker) */
@@ -324,7 +332,7 @@ export function getPairPickBlocker(unit: ViewUnit, state: Pick<AssignMenuContext
   if (unit.noise_kind) return why("tocLine");
   if (unit.lang !== "ko" && unit.lang !== "en") return "split.menu.why.noLanguage";
   if (unit.pair_id !== null) return "split.menu.why.alreadyPaired";
-  if (state.isDecided(unit)) return why("neighborAssigned");
+  // 배정된 문장도 넣는다(F2-R1) - 이음이 다르면 맺을 때 서버가 따를 쪽을 묻는다
   return state.hasDraft(unit) ? why("neighborUnsaved") : null;
 }
 

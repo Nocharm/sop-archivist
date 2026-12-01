@@ -147,13 +147,14 @@ describe("KO/EN pairing from the Assign menu", () => {
     const locked = ctx({ next: makeUnit(3, { lang: "en" }), readOnly: true });
 
     expect(find(paired, "pair_next").reasonKey).toBe("split.menu.why.alreadyPaired");
-    expect(find(assigned, "pair_next").reasonKey).toBe("assign.ctx.why.neighborAssigned");
+    // 배정된 이웃도 맺는다(F2-R1) - 이음이 다르면 서버가 따를 쪽을 묻는다
+    expect(find(assigned, "pair_next").enabled).toBe(true);
     expect(find(locked, "pair_next").reasonKey).toBe("assign.ctx.why.readOnly");
   });
 
   it("offers picking a far-away partner only on an unpaired KO or EN sentence", () => {
     expect(find(ctx(), "pair_pick").enabled).toBe(true);
-    expect(find(ctx({ isDecided: (unit) => unit.id === 2 }), "pair_pick").reasonKey).toBe("assign.ctx.why.assigned");
+    expect(find(ctx({ isDecided: (unit) => unit.id === 2 }), "pair_pick").enabled).toBe(true);
     expect(buildAssignMenu(ctx({ target: makeUnit(2, { pair_id: 7 }) })).edit.some((item) => item.action === "pair_pick")).toBe(false);
     expect(buildAssignMenu(ctx({ target: makeUnit(2, { lang: "none" as ViewUnit["lang"] }) })).edit.some((item) => item.action === "pair_pick")).toBe(false);
   });
@@ -164,7 +165,8 @@ describe("KO/EN pairing from the Assign menu", () => {
     expect(buildAssignMenu(ctx()).edit.some((item) => item.action === "unpair")).toBe(false);
     expect(buildAssignMenu(paired).edit.map((item) => item.action)).toEqual(["split", "split_sentences", "merge_prev", "pair_next", "unpair", "lang", "ref_mark", "to_heading"]);
     expect(find(paired, "unpair").enabled).toBe(true);
-    expect(find({ ...paired, isDecided: (unit) => unit.id === 2 }, "unpair").reasonKey).toBe("assign.ctx.why.assigned");
+    // 배정된 짝도 푼다(F2-R3) - 번역 이음이면 서버가 다른 언어를 이음에서 뺀다
+    expect(find({ ...paired, isDecided: (unit) => unit.id === 2 }, "unpair").enabled).toBe(true);
   });
 });
 
@@ -330,10 +332,10 @@ describe("planAssignJoin (the button between two pieces)", () => {
     expect(planAssignJoin(ko, undefined, free).kind).toBeNull();
   });
 
-  it("merges an assigned sentence (the screen asks first) but will not pair one", () => {
+  it("merges an assigned sentence (the screen asks first) and pairs one (the server asks which link to follow, F2-R2)", () => {
     const decided = { isDecided: (unit: ViewUnit) => unit.id === 1, hasDraft: () => false };
     expect(planAssignJoin(ko, koNext, decided).kind).toBe("merge");
-    expect(planAssignJoin(ko, en, decided)).toEqual({ kind: null, reasonKey: "assign.ctx.why.assigned" });
+    expect(planAssignJoin(ko, en, decided).kind).toBe("pair");
   });
 
   it("waits for an unsaved choice on either sentence", () => {
@@ -354,7 +356,8 @@ describe("pairing sentences that are apart", () => {
     expect(getPairPickBlocker(makeUnit(1, { kind: "table" }), free)).toBe("assign.ctx.why.notText");
     expect(getPairPickBlocker(makeUnit(1, { lang: "neutral" }), free)).toBe("split.menu.why.noLanguage");
     expect(getPairPickBlocker(makeUnit(1, { pair_id: 3 }), free)).toBe("split.menu.why.alreadyPaired");
-    expect(getPairPickBlocker(makeUnit(1), { ...free, isDecided: () => true })).toBe("assign.ctx.why.neighborAssigned");
+    // 배정된 문장은 막지 않는다(F2-R1) - 이음이 다르면 맺을 때 서버가 따를 쪽을 묻는다
+    expect(getPairPickBlocker(makeUnit(1), { ...free, isDecided: () => true })).toBeNull();
     expect(getPairPickBlocker(makeUnit(1), { ...free, hasDraft: () => true })).toBe("assign.ctx.why.neighborUnsaved");
   });
 

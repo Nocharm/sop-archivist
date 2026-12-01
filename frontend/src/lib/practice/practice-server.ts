@@ -14,6 +14,7 @@ import {
   clearDecision,
   confirmPair,
   createPair,
+  createPairs,
   createPracticeState,
   deletePair,
   hasDocument,
@@ -48,6 +49,7 @@ export type PracticeWriteRoute =
   | "edits"
   | "pairs"
   | "pairs/delete"
+  | "pairs/batch"
   | "pairs/confirm";
 
 /** 한 일 기록 한 줄 - 과제 판정이 읽는다. append-only라 되돌려도 줄지 않는다(D9) */
@@ -229,6 +231,14 @@ const ROUTES: Route[] = [
   },
   {
     method: "POST",
+    pattern: new RegExp(String.raw`^${BUNDLE}/documents/(\d+)/pairs/batch$`),
+    handle: ({ state, match, body }) => {
+      const input = body as Parameters<typeof createPairs>[2];
+      return { status: 200, body: createPairs(state, readId(match, 2), input), entry: { route: "pairs/batch", undoOp: input.undo?.op, unitIds: input.groups.flat() } };
+    },
+  },
+  {
+    method: "POST",
     pattern: new RegExp(String.raw`^${BUNDLE}/documents/(\d+)/pairs/(\d+)/confirm$`),
     handle: ({ state, match, body }) => {
       const { undo } = body as Pick<EditBody, "undo">;
@@ -245,7 +255,7 @@ const ROUTES: Route[] = [
   },
 ];
 
-/** 가짜 서버가 흉내 내는 경로 수 - 시험이 설계 §5의 25 + 원본 자리 1(원본 보기 설계 §5.7)과 맞춘다 */
+/** 가짜 서버가 흉내 내는 경로 수 - 시험이 설계 §5의 25 + 원본 자리 1(원본 보기 설계 §5.7) + 한 번에 맺기 1(F2-R5)과 맞춘다 */
 export const PRACTICE_ROUTE_COUNT = ROUTES.length;
 
 /** 합칠 Unit 모두가 같은 짝이다 */

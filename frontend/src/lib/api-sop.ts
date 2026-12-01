@@ -610,6 +610,26 @@ export interface PairResult {
   pair: ViewPair | null;
 }
 
+/** 짝 풀기 - 짝 전체가 한 New에 붙어 있었으면(번역 이음) 그 New와 언어가 다른 Unit을 이음에서 빼 미배정으로 돌린 목록(F2-R3) */
+export interface UnpairResult extends PairResult {
+  released_unit_ids: number[];
+}
+
+/** 한 번에 맺기(F2-R5) - 맺은 짝들 */
+export interface PairsResult {
+  document_revision: number;
+  pairs: ViewPair[];
+}
+
+/** 이음이 다른 두 문장을 짝으로 맺을 때 따를 쪽(F2-R2) - both는 두 이음을 둘 다에(새 문서 둘에 가는 중복 배정이라 사유가 있어야 한다) */
+export type PairFollow = "ko" | "en" | "both";
+
+export interface PairFollowChoice {
+  follow: PairFollow;
+  /** both의 중복 배정 사유 */
+  reason?: string;
+}
+
 export function getDocumentView(bundleId: number, docId: number): Promise<DocumentView> {
   return apiFetch<DocumentView>(`/bundles/${bundleId}/documents/${docId}/view`);
 }
@@ -706,9 +726,17 @@ export function redoEdit(bundleId: number, docId: number, revision: number, conf
   return sendDocWrite(docId, revision, (rev) => apiFetch<EditStepResult>(`${buildDocPath(bundleId, docId)}/edits/redo`, { method: "POST", body: JSON.stringify({ revision: rev, confirm }) }));
 }
 
-/** undo - Assign에서 맺으면 그 화면의 되돌리기 기록에 한 단계로 남는다(B6) */
-export function createPair(bundleId: number, docId: number, revision: number, unitIds: number[], undo?: UndoMeta): Promise<PairResult> {
-  return sendDocWrite(docId, revision, (rev) => apiFetch<PairResult>(`${buildDocPath(bundleId, docId)}/pairs`, { method: "POST", body: JSON.stringify({ revision: rev, unit_ids: unitIds, undo }) }));
+/**
+ * undo - Assign에서 맺으면 그 화면의 되돌리기 기록에 한 단계로 남는다(B6). 이미 다른 곳으로 보낸 두 문장이면 서버가 409 pair_fates_differ
+ * (follow_options)로 따를 쪽을 묻고, choice를 실어 다시 보내면 그 쪽 이음에 맞추고 맺는다(F2-R2, 같은 요청 · 되돌리기 한 단계)
+ */
+export function createPair(bundleId: number, docId: number, revision: number, unitIds: number[], undo?: UndoMeta, choice?: PairFollowChoice): Promise<PairResult> {
+  return sendDocWrite(docId, revision, (rev) => apiFetch<PairResult>(`${buildDocPath(bundleId, docId)}/pairs`, { method: "POST", body: JSON.stringify({ revision: rev, unit_ids: unitIds, undo, ...choice }) }));
+}
+
+/** 여러 짝을 한 요청으로(짝 제안 '한 번에 맺기', F2-R5) - 하나라도 거절되면 아무것도 맺지 않는다. 되돌리기 한 단계 */
+export function createPairs(bundleId: number, docId: number, revision: number, groups: number[][], undo?: UndoMeta): Promise<PairsResult> {
+  return sendDocWrite(docId, revision, (rev) => apiFetch<PairsResult>(`${buildDocPath(bundleId, docId)}/pairs/batch`, { method: "POST", body: JSON.stringify({ revision: rev, groups, undo }) }));
 }
 
 /** 제안 짝(코드·AI)을 그대로 확정한다 - 이미 확정이면 서버는 아무것도 쓰지 않는다 */
@@ -716,8 +744,8 @@ export function confirmPair(bundleId: number, docId: number, pairId: number, rev
   return sendDocWrite(docId, revision, (rev) => apiFetch<PairResult>(`${buildDocPath(bundleId, docId)}/pairs/${pairId}/confirm`, { method: "POST", body: JSON.stringify({ revision: rev, undo }) }));
 }
 
-export function deletePair(bundleId: number, docId: number, pairId: number, revision: number, undo?: UndoMeta): Promise<PairResult> {
-  return sendDocWrite(docId, revision, (rev) => apiFetch<PairResult>(`${buildDocPath(bundleId, docId)}/pairs/${pairId}?revision=${rev}`, { method: "DELETE", body: JSON.stringify({ undo }) }));
+export function deletePair(bundleId: number, docId: number, pairId: number, revision: number, undo?: UndoMeta): Promise<UnpairResult> {
+  return sendDocWrite(docId, revision, (rev) => apiFetch<UnpairResult>(`${buildDocPath(bundleId, docId)}/pairs/${pairId}?revision=${rev}`, { method: "DELETE", body: JSON.stringify({ undo }) }));
 }
 
 /** 표·그림 참조를 떼거나 다시 잇는다 - target_unit_id를 주면 그 묶음에 잇는다(state 생략 = linked) */
