@@ -8,7 +8,7 @@
 
 from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal
 
 from fastapi import HTTPException
@@ -36,6 +36,7 @@ from app.sop.groups import TABLE_UNIT_KINDS, select_in_chunks
 from app.sop.match import MAX_BULK_MATCH, NEW_SHAPE, BulkMatchIn, NewItemIn, confirm_in_bulk
 from app.sop.membership import ensure_editable, lock_bundle
 from app.sop.models import AiJob, AiSuggestion, Bundle, TargetSentence, TargetSource, Unit, UnitDecision, UnitPairMember
+from app.sop.pair_link import PairLinkNew, PairLinkOld, load_partner_targets, plan_pair_link
 from app.sop.schemas import NO_NUL
 from app.sop.units import UNIT_ACTIVE
 
@@ -83,14 +84,15 @@ class AcceptOut(BaseModel):
 class _Loaded:
     """제안을 받을지 가리는 데 쓰는 지금 모습 — 판단·단위(칸·캡션 포함)·새 문장·출처·짝·작업 스냅숏."""
 
-    decisions: Mapping[int, UnitDecision]
-    units: Mapping[int, Unit]
+    decisions: Mapping[int, UnitDecision]  # 제안 단위와 그 짝 상대의 판단
+    units: Mapping[int, Unit]  # 제안 단위와 그 짝 상대(활성)
     children: Mapping[int, Sequence[Unit]]  # 표·그림 단위 → 묶인 칸 문장·캡션
     targets: Mapping[int, TargetSentence]
     sourced_target_ids: Collection[int]
     mates: Mapping[int, int]  # 단위 → 짝 id
     pair_members: Mapping[int, Collection[int]]  # 짝 id → 단위들
     snapshots: Mapping[int, Mapping[str, Any]]  # 작업 id → input_snapshot(분류의 단위 해시)
+    partners: Mapping[int, TargetSentence] = field(default_factory=dict)  # 제안의 새 문장 → 같은 New 문서의 한/영 짝 상대 문장(짝째 잇기가 상대 Old를 싣는 곳)
 
 
 def get_shape(suggestion: AiSuggestion) -> str:
@@ -127,10 +129,12 @@ async def _load(session: AsyncSession, suggestions: Sequence[AiSuggestion]) -> _
         row.id: row
         for (row,) in await select_in_chunks(session, lambda chunk: select(TargetSentence).where(TargetSentence.id.in_(chunk)), target_ids)
     }
+    partners = await load_partner_targets(session, targets.values())
     sourced = {
         target_id
         for (target_id,) in await select_in_chunks(
-            session, lambda chunk: select(TargetSource.target_id).where(TargetSource.target_id.in_(chunk)), target_ids
+            session, lambda chunk: select(TargetSource.target_id).where(TargetSource.target_id.in_(chunk)),
+            target_ids | {partner.id for partner in partners.values()},
         )
     }
     mates = {
@@ -146,6 +150,18 @@ async def _load(session: AsyncSession, suggestions: Sequence[AiSuggestion]) -> _
         set(mates.values()),
     ):
         pair_members[pair_id].add(unit_id)
+    # 짝째 잇기(F1) — 제안 밖 짝 상대의 언어와 판단도 읽는다
+    mate_ids = {unit_id for members in pair_members.values() for unit_id in members} - set(units)
+    for (unit,) in await select_in_chunks(
+        session, lambda chunk: select(Unit).where(Unit.id.in_(chunk), Unit.status == UNIT_ACTIVE), mate_ids
+    ):
+        units[unit.id] = unit
+    decisions.update(
+        (row.unit_id, row)
+        for (row,) in await select_in_chunks(
+            session, lambda chunk: select(UnitDecision).where(UnitDecision.unit_id.in_(chunk)), mate_ids & set(units)
+        )
+    )
     snapshots = {
         job_id: snapshot or {}
         for job_id, snapshot in await select_in_chunks(
@@ -153,7 +169,7 @@ async def _load(session: AsyncSession, suggestions: Sequence[AiSuggestion]) -> _
             {suggestion.job_id for suggestion in suggestions},
         )
     }
-    return _Loaded(decisions, units, children, targets, sourced, mates, pair_members, snapshots)
+    return _Loaded(decisions, units, children, targets, sourced, mates, pair_members, snapshots, partners)
 
 
 def _is_open_unit(unit_id: int, loaded: _Loaded) -> bool:
@@ -166,9 +182,9 @@ def _is_open_unit(unit_id: int, loaded: _Loaded) -> bool:
     )
 
 
-def _is_open_target(target_id: int, loaded: _Loaded) -> bool:
-    """출처 없는 미배정 입구 2 새 문장."""
-    target = loaded.targets.get(target_id)
+def _is_open_target(target_id: int, loaded: _Loaded, target: TargetSentence | None = None) -> bool:
+    """출처 없는 미배정 입구 2 새 문장 — target을 주면 제안 밖 문장(짝 상대)을 본다."""
+    target = target or loaded.targets.get(target_id)
     return (
         target is not None and target.origin == ORIGIN_NEW_DOC and target.status == UNASSIGNED
         and target_id not in loaded.sourced_target_ids
@@ -181,6 +197,31 @@ def _list_left_mates(unit_ids: Collection[int], loaded: _Loaded) -> list[int]:
     return sorted({
         mate for unit_id in wanted if unit_id in loaded.mates for mate in loaded.pair_members[loaded.mates[unit_id]]
     } - wanted)
+
+
+_DEAD_DISPOSITIONS = frozenset({"delete", "move_external"})
+
+
+def _is_dead_unit(unit_id: int, loaded: _Loaded) -> bool:
+    """삭제·이동한 짝 상대 — 짝째 잇기가 되살리지 않는다(pair_link.collect_pair_units)."""
+    decision = loaded.decisions.get(unit_id)
+    return decision is not None and decision.disposition in _DEAD_DISPOSITIONS
+
+
+def _has_settled_mate(unit_ids: Collection[int], target_ids: Collection[int], loaded: _Loaded) -> bool:
+    """짝째 잇기를 서버가 혼자 끝낼 수 없나 — 사람이 하나씩 받는다.
+
+    짝 상대가 이미 다른 곳으로 정해졌으면 그 이음을 이번 New로 옮겨야 하고(F1-R4), 상대가 갈 New 짝 문장이 이미 다른 Old 줄을 출처로
+    가지면 그 묶음까지 닫아 보내야 한다(받기는 출처 없는 새 문장에만 잇는다).
+    """
+    mates = [mate for mate in _list_left_mates(unit_ids, loaded) if mate in loaded.units]
+    if any(not _is_open_unit(mate, loaded) and not _is_dead_unit(mate, loaded) for mate in mates):
+        return True
+    has_open_mate = any(_is_open_unit(mate, loaded) for mate in mates)
+    return has_open_mate and any(
+        target_id in loaded.partners and not _is_open_target(loaded.partners[target_id].id, loaded, loaded.partners[target_id])
+        for target_id in target_ids
+    )
 
 
 def _needs_person(suggestion: AiSuggestion, loaded: _Loaded) -> bool:
@@ -198,7 +239,11 @@ def _needs_person(suggestion: AiSuggestion, loaded: _Loaded) -> bool:
             for unit_id in content["unit_ids"]
         )
     docs ={loaded.targets[target_id].target_doc_id for target_id in content.get("target_ids", ())}
-    return content.get("shape") == "split" and len(docs) >= 2
+    if content.get("shape") == "split" and len(docs) >= 2:
+        return True
+    return not is_delete_shape(get_shape(suggestion)) and _has_settled_mate(
+        content.get("unit_ids", ()), content.get("target_ids", ()), loaded
+    )
 
 
 def find_skip_reason(suggestion: AiSuggestion, loaded: _Loaded) -> str | None:
@@ -309,42 +354,76 @@ async def _build_classify_targets(session: AsyncSession, suggestion: AiSuggestio
     return targets
 
 
-def _build_match_targets(suggestion: AiSuggestion, loaded: _Loaded) -> list[TargetIn]:
-    """묶기 제안의 이미 쓴 새 문장 — 글·자리는 잠겨 있고 출처(links)만 보낸다. 변경 종류는 저장이 글·표 모양으로 정한다."""
+def _build_match_targets(suggestion: AiSuggestion, loaded: _Loaded, mates: Sequence[int]) -> list[TargetIn]:
+    """묶기 제안의 이미 쓴 새 문장 — 글·자리는 잠겨 있고 출처(links)만 보낸다. 변경 종류는 저장이 글·표 모양으로 정한다.
+
+    mates는 함께 싣는 짝 상대(짝째 잇기, F1) — pair_link.plan_pair_link가 화면과 같은 규칙으로 언어끼리(New 짝 상대가 있으면 그 문장),
+    없으면 제안의 New 모두에(번역 이음) 놓는다.
+    """
     content = suggestion.content
     sources: dict[int, list[int]] = defaultdict(list)
     for target_id, unit_id in content.get("links", ()):
         sources[target_id].append(unit_id)
-    targets: list[TargetIn] = []
-    for target_id in content["target_ids"]:
-        row = loaded.targets[target_id]
-        targets.append(TargetIn(
-            key=f"t{target_id}", id=target_id, revision=row.revision, kind=row.kind, source_unit_ids=sources[target_id],
-        ))
-    return targets
+    rows = {target_id: loaded.targets[target_id] for target_id in content["target_ids"]}
+    if mates:
+        # 짝 상대 문장은 출처 없는 문장일 때만 이 길에 온다(_has_settled_mate)
+        partners = loaded.partners
+        pair_of = {unit_id: pair_id for pair_id, members in loaded.pair_members.items() for unit_id in members}
+        olds = [
+            PairLinkOld(unit_id, loaded.units[unit_id].lang, pair_of.get(unit_id), loaded.decisions[unit_id].disposition)
+            for unit_id in (*content["unit_ids"], *mates)
+        ]
+        news = [
+            PairLinkNew(target_id, row.lang, partners[target_id].id if target_id in partners else None)
+            for target_id, row in rows.items()
+        ]
+        plan = plan_pair_link(olds, news)
+        for partner in partners.values():
+            if partner.id in plan.sources_by_target and partner.id not in rows:
+                rows[partner.id] = partner
+        for target_id, planned in plan.sources_by_target.items():
+            sources[target_id] += [unit_id for unit_id in planned if unit_id in mates and unit_id not in sources[target_id]]
+    return [
+        TargetIn(key=f"t{target_id}", id=target_id, revision=row.revision, kind=row.kind, source_unit_ids=sources[target_id])
+        for target_id, row in rows.items()
+        if target_id in content["target_ids"] or sources[target_id]
+    ]
 
 
-async def build_save(session: AsyncSession, suggestion: AiSuggestion, loaded: _Loaded, delete_reason: str) -> GroupSaveIn:
+def _list_carried_mates(unit_ids: Collection[int], loaded: _Loaded, covered: Collection[int]) -> list[int]:
+    """묶기 제안과 함께 실을 짝 상대 — 아직 미배정인 활성 상대 가운데 같은 요청의 다른 제안이 받지 않는 것.
+
+    묶기 계획은 언어마다 따로 묶어 짝의 한쪽만 담는다. 예전에는 남는 쪽을 release_unit_ids로 풀었지만 잇기는 짝을 풀지 않는다(F1-R5) —
+    상대 쪽 제안도 같은 요청에 있으면 그 저장이 상대를 받고(같은 New 문서면 짝이 남는다), 없으면 이 저장이 짝째 잇는다.
+    삭제·이동한 상대는 싣지 않는다(지금처럼 settle_pairs가 운명을 본다).
+    """
+    return [
+        mate for mate in _list_left_mates(unit_ids, loaded)
+        if mate not in covered and _is_open_unit(mate, loaded)
+    ]
+
+
+async def build_save(
+    session: AsyncSession, suggestion: AiSuggestion, loaded: _Loaded, delete_reason: str, covered: Collection[int] = ()
+) -> GroupSaveIn:
     """제안 하나를 사람이 Use로 받아 확정한 것과 같은 관계 묶음 저장 요청으로 — 신규는 이 길이 아니다(confirm_in_bulk)."""
     unit_ids = suggestion.content["unit_ids"]
     is_delete = is_delete_shape(get_shape(suggestion))
+    mates = [] if is_delete or suggestion.kind != "match" else _list_carried_mates(unit_ids, loaded, covered)
     units = [
         UnitDecisionIn(
             unit_id=unit_id, revision=loaded.decisions[unit_id].revision,
             disposition="delete" if is_delete else "assigned", reason=delete_reason if is_delete else "",
         )
-        for unit_id in unit_ids
+        for unit_id in (*unit_ids, *mates)
     ]
     if is_delete:
         targets: list[TargetIn] = []
     elif suggestion.kind == "classify":
         targets = await _build_classify_targets(session, suggestion, loaded)
     else:
-        targets = _build_match_targets(suggestion, loaded)
-    # 묶기는 언어마다 따로 묶어 짝의 한쪽만 담을 수 있다 — 화면 Use처럼 남는 쪽을 따로 줄로 풀어 보낸다(classify-model listLinkLeftovers).
-    # 상대 쪽 제안도 같은 요청에 있으면 그 저장이 제 줄로 받는다(이미 풀린 짝의 release는 settle_pairs가 지나친다)
-    release = _list_left_mates(unit_ids, loaded) if suggestion.kind == "match" else []
-    return GroupSaveIn(action="confirm", units=units, targets=targets, release_unit_ids=release, suggestion_id=suggestion.id)
+        targets = _build_match_targets(suggestion, loaded, mates)
+    return GroupSaveIn(action="confirm", units=units, targets=targets, suggestion_id=suggestion.id)
 
 
 # --- 받기 ---
@@ -370,9 +449,13 @@ async def accept_suggestions(session: AsyncSession, bundle: Bundle, payload: Acc
     loaded = await _load(session, suggestions)
     accepted = 0
     new_batches: list[list[NewItemIn]] = [[]]
-    for suggestion in suggestions:
-        if find_skip_reason(suggestion, loaded) is not None:
-            continue
+    # 같은 요청의 묶기 제안이 받을 단위 — 그 짝 상대는 다른 제안이 제 New로 받으므로 함께 싣지 않는다(짝째 잇기, F1)
+    taking = [suggestion for suggestion in suggestions if find_skip_reason(suggestion, loaded) is None]
+    claimed = {
+        unit_id for suggestion in taking if suggestion.kind == "match" and not is_delete_shape(get_shape(suggestion))
+        for unit_id in suggestion.content.get("unit_ids", ())
+    }
+    for suggestion in taking:
         if get_shape(suggestion) == NEW_SHAPE:
             items = [NewItemIn(target_id=target_id, revision=loaded.targets[target_id].revision) for target_id in suggestion.content["target_ids"]]
             if len(items) > MAX_BULK_MATCH:
@@ -384,7 +467,8 @@ async def accept_suggestions(session: AsyncSession, bundle: Bundle, payload: Acc
             accepted += 1
             continue
         try:
-            checked = await check_group(session, bundle, await build_save(session, suggestion, loaded, payload.delete_reason))
+            body = await build_save(session, suggestion, loaded, payload.delete_reason, covered=claimed)
+            checked = await check_group(session, bundle, body)
         except HTTPException:
             continue  # 검사는 쓰지 않으니 거절된 제안은 아무것도 바꾸지 않았다
         await save_group(session, bundle, checked, actor)

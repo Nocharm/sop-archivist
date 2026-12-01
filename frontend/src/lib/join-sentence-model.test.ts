@@ -80,14 +80,14 @@ describe("applyJoinedSources", () => {
 
 describe("shouldAdvanceAfterSave", () => {
   it("advances after an ordinary confirm", () => {
-    expect(shouldAdvanceAfterSave({ action: "confirm", destinationKind: "slot", isSplit: false })).toBe(true);
-    expect(shouldAdvanceAfterSave({ action: "confirm", destinationKind: "link", isSplit: false })).toBe(true);
+    expect(shouldAdvanceAfterSave({ action: "confirm", destinationKind: "slot" })).toBe(true);
+    expect(shouldAdvanceAfterSave({ action: "confirm", destinationKind: "link" })).toBe(true);
   });
   it("stays on the line after joining a placed sentence so it can be rewritten", () => {
-    expect(shouldAdvanceAfterSave({ action: "confirm", destinationKind: "join", isSplit: false })).toBe(false);
+    expect(shouldAdvanceAfterSave({ action: "confirm", destinationKind: "join" })).toBe(false);
   });
-  it("does not advance after a hold or a pair split", () => {
-    expect(shouldAdvanceAfterSave({ action: "hold", destinationKind: null, isSplit: false })).toBe(false);
-    expect(shouldAdvanceAfterSave({ action: "confirm", destinationKind: "slot", isSplit: true })).toBe(false);
+  it("does not advance after a hold", () => {
+    expect(shouldAdvanceAfterSave({ action: "hold", destinationKind: null })).toBe(false);
+    expect(shouldAdvanceAfterSave({ action: "hold", destinationKind: "link" })).toBe(false);
   });
 });

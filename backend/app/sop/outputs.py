@@ -1135,9 +1135,24 @@ def _format_locations(index: _Index, doc: TargetDocInfo, targets: list[TargetInf
     return locations[0] if len(set(locations)) == 1 else _number_lines(locations)
 
 
+_PAIR_LANGS = frozenset({"ko", "en"})
+
+
+def read_unit_change_type(target: TargetInfo, unit_lang: str) -> str:
+    """Old 줄 하나가 보는 새 문장의 변경 종류 — 저장 값을 읽을 때만 고친다(저장 행 불변).
+
+    한/영 짝을 한 언어뿐인 New 문장에 이으면(F1-R3) 문장의 종류는 같은 언어 출처와 견준 그대로·고침이고, 다른 언어 Old 줄에는 번역 이음이라
+    이미 있는 translated로 적는다. 화면 사본 classify-model readUnitChangeType.
+    """
+    change_type = target.change_type or ""
+    if change_type in ("as_is", "rewritten") and {unit_lang, target.lang} <= _PAIR_LANGS and unit_lang != target.lang:
+        return TRANSLATED
+    return change_type
+
+
 def _describe_dest(
     index: _Index, doc: TargetDocInfo, targets: list[TargetInfo], is_own: bool, labels: OutputLabels,
-    number_of: NumberOf, texts: Mapping[int, str],
+    number_of: NumberOf, texts: Mapping[int, str], unit_lang: str,
 ) -> _Dest:
     if is_own:
         # 사람이 쓴 다른 언어 문장(변경 종류 translated)은 같은 묶음의 번역 줄로 뺀다 — 단위 줄의 ①②는 자기 언어(중립)·합침 새 문장만
@@ -1151,7 +1166,7 @@ def _describe_dest(
     number = _number_lines([number_of(target) for target in targets])
     if not is_own:
         return _Dest(doc.doc_type, doc.code, doc.title, location, number, False, "", "", targets[0].change_type or "", [])
-    change_types = {target.change_type or "" for target in targets}
+    change_types = {read_unit_change_type(target, unit_lang) for target in targets}
     # 한 새 문서 안에서 여러 새 문장으로 간 것은 나눔이다(스펙 §6.9) — 합침과 섞이면 나눔으로 적는다
     change_type = change_types.pop() if len(change_types) == 1 else "split"
     shown_texts = [_get_shown_texts(target, texts) for target in targets]
@@ -1213,7 +1228,7 @@ def _build_unit_rows(
     document = snap.documents[unit.document_id]
     # 칸 제목은 같은 새 문서의 문장과 ①②로 섞지 않고 따로 한 줄이다(변경 종류 Slot heading, 제품 명세 §7.13 칸 제목)
     dests = [
-        _describe_dest(index, doc, part, is_own, ctx.labels, ctx.number_of, ctx.texts)
+        _describe_dest(index, doc, part, is_own, ctx.labels, ctx.number_of, ctx.texts, unit.lang)
         for doc, targets, is_own in _group_dests(index, unit)
         for part in (
             [target for target in targets if target.kind == SLOT_HEADING],

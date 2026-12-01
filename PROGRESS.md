@@ -37,3 +37,8 @@
 ## 2026-12-01 — F19 원본 보기 문단 번호 (v1.6.50 피드백 1-E)
 
 - docx-preview는 numId마다 카운터를 따로 세서 같은 abstractNum의 num이 갈리면 번호가 어긋났다. 그리기 전에 zip의 document · styles · 머리말 · 꼬리말 · 각주 · 미주의 numId를 대표 하나로 바꿔 쓴다(`original-numbering-model.ts`). lvlOverride가 있는 num · numStyleLink로 이어진 abstractNum은 묶지 않는다. 실사례(회사 PC) 확인이 남음.
+
+## 2026-12-01 — F1 짝째 잇기 (v1.6.50 피드백 2-A)
+
+- 잇기가 짝 한쪽을 `release_unit_ids`로 풀던 것을 공용 계약 C1(`planPairLink` · 서버 `plan_pair_link` · `count_change_sources`)로 바꿨다. 같은 짝은 출처 하나로 세되 짝 안 같은 언어는 따로(`lang_of`, 문단 짝 KO2+EN2), 변경 종류 판정과 AI 사본(`decide_ai_change_type` · `_get_group_shape`)이 같은 함수를 쓴다. 사본 대조 `rule-cases.json` `pair_link` · `pair_plan` · `unit_change_type`.
+- 검토 막음(결과물 A · Excel에서 짝의 다른 언어 줄이 '그대로')은 읽을 때만 기존 값 `translated`로(저장 행 불변). 일괄 수락은 짝 상대 문장이 이미 차 있으면 사람 몫으로. 연습 서버에는 규칙 사본을 두지 않는다(D5).

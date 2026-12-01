@@ -61,11 +61,11 @@ from app.sop.models import (
     TargetTextHistory,
     Unit,
     UnitDecision,
-    UnitPairMember,
     WiStep,
 )
 from app.sop.numbering import get_content_start, get_hidden_len, is_source_text, strip_number
 from app.sop.outline import DocOutline, load_doc_outlines
+from app.sop.pair_link import count_change_sources, load_pair_of, pick_change_source
 from app.sop.pair_settle import settle_pairs
 from app.sop.refs import REF_LANG
 from app.sop.schemas import NO_NUL, NoNulStr
@@ -490,16 +490,7 @@ async def _load_state(session: AsyncSession, bundle_id: int, payload: GroupSaveI
         docs=docs, outlines=await load_doc_outlines(session, docs), na_slots=na_slots, steps=steps,
         table_shapes=await load_table_shapes(session, [units[unit_id] for unit_id in bundle_unit_ids if units[unit_id].kind in TABLE_UNIT_KINDS]),
         cell_positions=await load_cell_positions(session, [units[cell_id] for ids in cells.values() for cell_id in ids]),
-        pair_of={
-            unit_id: pair_id
-            for unit_id, pair_id in await select_in_chunks(
-                session,
-                lambda chunk: select(UnitPairMember.unit_id, UnitPairMember.pair_id).where(
-                    UnitPairMember.unit_id.in_(chunk)
-                ),
-                units,
-            )
-        },
+        pair_of=await load_pair_of(session, units),
         slot_headings=slot_headings, slot_heading_sources=slot_heading_sources,
         slot_heading_decisions=slot_heading_decisions, anchors=anchors,
         shared_captioned=await _find_shared_captioned(session, units.values()),
@@ -911,9 +902,11 @@ def _decide_change_type(plan: _Plan, spread: Counter[tuple[int, int]], state: _S
         return "new"
     if plan.item.kind in ("table", "figure"):
         return "as_is"
-    if len(plan.sources) >= 2:
+    # 같은 짝의 출처는 하나다 — 짝 KO+EN을 한 New에 이으면 같은 언어 출처와 견주고 다른 언어는 번역 이음이다(F1-R3)
+    lang_of = {unit_id: state.units[unit_id].lang for unit_id in plan.sources}
+    if count_change_sources(plan.sources, state.pair_of, lang_of) >= 2:
         return "merged"
-    source_id = plan.sources[0]
+    source_id = pick_change_source(plan.sources, plan.lang, lang_of)
     source_lang = state.units[source_id].lang
     # 참조 줄(REF)은 언어가 아니다 — 영어로 적힌 새 문서의 문장에 이어도 번역이 아니다
     if plan.lang != source_lang and not {NEUTRAL, REF_LANG} & {plan.lang, source_lang}:
@@ -1857,12 +1850,7 @@ async def list_units(
         for unit_id, target_id, target_doc_id in links:
             target_ids[unit_id].append(target_id)
             target_doc_ids[unit_id].add(target_doc_id)
-    pair_rows = await select_in_chunks(
-        session,
-        lambda chunk: select(UnitPairMember.unit_id, UnitPairMember.pair_id).where(UnitPairMember.unit_id.in_(chunk)),
-        [unit.id for unit, *_ in rows],
-    )
-    pair_ids = {unit_id: pair_id for unit_id, pair_id in pair_rows}
+    pair_ids = await load_pair_of(session, [unit.id for unit, *_ in rows])
     captioned = await find_captioned_units(session, [unit.id for unit, *_ in rows])
     items = []
     for unit, document, decision, group in rows:

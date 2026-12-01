@@ -15,7 +15,7 @@ export interface LinkRequest {
   tables?: Map<number, { rows: number; cols: number; cells: CellSource[] }>;
 }
 
-export type LinkSave = { kind: "save"; body: GroupSaveInput; released: number[] } | { kind: "clear"; units: { unit_id: number; revision: number }[] };
+export type LinkSave = { kind: "save"; body: GroupSaveInput } | { kind: "clear"; units: { unit_id: number; revision: number }[] };
 
 export function buildLinkSave({ row, units, groups, result, reason, tables }: LinkRequest): LinkSave {
   const own = units.filter((unit) => row.unitIds.includes(unit.unit_id));
@@ -24,10 +24,10 @@ export function buildLinkSave({ row, units, groups, result, reason, tables }: Li
     return { kind: "clear", units: decided.map((unit) => ({ unit_id: unit.unit_id, revision: unit.decision.revision })) };
   }
   const context = {
-    units: own.map((unit) => ({ id: unit.unit_id, kind: unit.kind, lang: unit.lang, text: unit.text, content_start: unit.content_start, revision: unit.decision.revision })),
+    units: own.map((unit) => ({ id: unit.unit_id, kind: unit.kind, lang: unit.lang, text: unit.text, content_start: unit.content_start, revision: unit.decision.revision, pair_id: unit.pair_id })),
     group: mergeGroups([...groups]),
     tables: tables ?? new Map(),
   };
   const body = buildGroupSave({ destination: { kind: "link", targetIds: [...result] }, texts: {}, reason, moveCode: "" }, context, "confirm");
-  return { kind: "save", body, released: body.release_unit_ids ?? [] };
+  return { kind: "save", body };
 }

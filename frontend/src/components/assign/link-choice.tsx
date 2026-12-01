@@ -16,6 +16,8 @@ interface LinkChoiceProps {
   rows: WrittenSentence[];
   /** 줄에 없는 언어의 문장 - 서버가 번역으로 정한다 */
   translatedIds: ReadonlySet<number>;
+  /** 한 언어뿐인 문장에 한/영 짝 둘 다 잇는다 - 같은 언어는 "=" / "수정", 다른 언어는 번역 이음(F1-R3). 없으면 빈 집합 */
+  translationLinkIds?: ReadonlySet<number>;
   /** 문장마다 "=" / "수정" 미리 보기(previewLinkChange) */
   changes: Record<number, TextChangeType>;
   auto: "split" | "merged" | null;
@@ -24,7 +26,7 @@ interface LinkChoiceProps {
   renderNote?: (row: WrittenSentence) => ReactNode;
 }
 
-export function LinkChoice({ rows, translatedIds, changes, auto, mergedWith, renderNote }: LinkChoiceProps) {
+export function LinkChoice({ rows, translatedIds, translationLinkIds, changes, auto, mergedWith, renderNote }: LinkChoiceProps) {
   const { t } = useI18n();
   return (
     <div className="grid gap-1.5">
@@ -40,6 +42,7 @@ export function LinkChoice({ rows, translatedIds, changes, auto, mergedWith, ren
             ) : (
               auto === null && <ChangeKindChip kind={changes[row.target_id]} testId={`assign-change-${row.target_id}`} />
             )}
+            {translationLinkIds?.has(row.target_id) && <ChangeKindChip kind="translated" testId={`assign-change-${row.target_id}-translation-link`} />}
           </div>
           {renderNote?.(row)}
         </Fragment>

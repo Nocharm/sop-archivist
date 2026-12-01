@@ -30,7 +30,7 @@ SOP 화면: `api-sop.ts`(SOP API 호출·응답 타입), 화면 규칙은 순수
 - `tobe-draft`(To-Be 초안, 하위 항목은 줄 키에 묶고 단계 번호는 다시 매기지 않는다).
 - `classify-model`(Assign 줄·보낼 곳·저장 요청):
   - 새 문장 칸 단위로 AI 나눔·합침 보존, 이미 쓴 문서 문장에 잇는 `link`는 닫힌 관계 묶음 전체를 보낸다.
-  - 단 한/영 짝 줄을 한 언어만 이을 때 판단 없는 다른 언어 Unit은 확정 저장에서 빼고(`listLinkLeftovers` — 실으면 서버가 422 `hold_required`) 남는 단위를 같은 저장의 `release_unit_ids`로 보낸다 — 짝은 서버가 그 저장 안에서 풀고(`pair_settle`) 화면은 응답의 `pairs_dissolved`로 줄을 나눈다.
+  - 잇기(`link` · `join`)는 짝째다(F1, 공용 계약 C1): `planRowLink`가 `lib/pair-link-model.ts` `planPairLink`를 불러 짝의 살아 있는 Unit 모두를 싣고, New에 같은 언어 문장이 있으면 언어끼리, 없는 언어의 Unit은 고른 문장 모두에 잇는다(번역 이음 — 고른 곳 상자 `LinkChoice`의 **Translated** 칩, 단추 줄 아래 `assign-pick-bar-note`는 함께 옮기는 짝의 이음). 잇기는 `release_unit_ids`를 보내지 않는다 — 짝을 푸는 길은 짝 풀기뿐이다. 클릭 Enter · 끌기 · 추천 카드 · 여러 줄 잇기(F3 · F4 · F6 · F18)가 모두 이 함수를 지난다. 서버는 같은 짝의 출처를 하나로 센다(`pair_link.count_change_sources`, 화면 사본 `countChangeSources`).
   - 줄은 서버 진행 숫자·검토 조건과 같은 규칙이다(`buildRows`, `backend/CLAUDE.md` 줄 기준 숫자).
   - 진행 숫자는 `lib/progress-model.ts` 하나다(개요 · 목록 · Assign 위쪽 · 문서 대시보드) — 정한 줄을 처분별 칸(`listProgressParts`, 색 `PROGRESS_PART_FILL`)으로 가르고 그림 줄(`isFigureRow`)은 따로 센다. 상태 칩의 수는 거르는 줄 수라 그림을 센다. AI 제안 대기는 `ai-suggestion-model.countWaitingSuggestions`(서버 `tidy.py`와 같은 규칙).
 - `assign-model`(묶음 합치기·함께 확정·New 짝 함께 고르기 `addPartnerTargets`·추천 섞기·추천 고른 표시(짝 포함 비교)·이음 선·확대/폭 범위).

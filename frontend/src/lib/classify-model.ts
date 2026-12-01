@@ -21,6 +21,7 @@ import type {
 import { listCaptionChildren, planCaptions } from "./caption-model";
 import type { CaptionUnit } from "./caption-model";
 import { getContent } from "./number-model";
+import { collectPairUnits, planPairLink } from "./pair-link-model";
 
 export interface ClassifyRow {
   key: string;
@@ -330,6 +331,8 @@ interface SourceUnit {
   /** text에서 내용이 시작하는 자리(문단 번호 뒤) - 새 문장의 원문은 번호를 뺀 내용이다. 없으면 0 */
   content_start?: number;
   revision: number;
+  /** 한/영 짝 - 짝 안에 살아 있는 단위가 있으면 삭제 · 이동한 단위는 잇기에 싣지 않는다(pair-link-model). 모르면 짝 없음으로 본다 */
+  pair_id?: number | null;
 }
 
 export interface CellSource {
@@ -349,15 +352,6 @@ export interface SaveContext {
   captions?: Map<number, CaptionUnit[]>;
 }
 
-/**
- * 잇기에서 이번 저장의 줄 단위 - 이은 문장의 언어인 단위. 그런 단위가 없으면(한 언어 줄을 다른 언어 문장에만 이음) 줄의 단위 모두가
- * 출처라 번역이 된다(제품 명세 §7.7). 나머지는 이은 문장이 없는 언어의 짝 단위다.
- */
-export function pickLinkUnits<T extends { lang: ViewUnit["lang"] }>(units: T[], pickedLangs: ReadonlySet<string>): T[] {
-  const same = units.filter((unit) => pickedLangs.has(unit.lang));
-  return same.length > 0 ? same : units;
-}
-
 /** 이 보낼 곳이 출처로 이어 받는 기존 새 문장들 - 이미 쓴 문서의 문장(link)이거나 놓인 새 문장(join) */
 export function listJoinedTargetIds(destination: Destination | null): number[] {
   if (destination?.kind === "link") return destination.targetIds;
@@ -365,18 +359,27 @@ export function listJoinedTargetIds(destination: Destination | null): number[] {
 }
 
 /**
- * 이미 쓴 문장을 한 언어만 이을 때 줄에 남는 단위 - 이은 문장이 없는 언어이고 아직 판단이 없는(처분 unassigned) 줄 단위.
- * 확정 저장은 판단 없는 단위를 받지 않아(서버 hold_required) 요청에서 빼고 release_unit_ids로 실어 서버가 같은 저장 안에서 짝을 푼다(제품 명세 §6.5).
+ * 잇기의 짝째 계획(F1) - 줄 단위(짝이면 모두)와 고른 새 문장(묶음에 온 것만)으로 pair-link-model을 부른다. units는 이번 저장의 줄 단위,
+ * sourcesOf는 고른 새 문장이 이어 받을 줄 단위. 짝을 풀지 않는다 - 한 언어뿐인 New에는 짝 둘 다 잇는다(번역 이음).
  */
-export function listLinkLeftovers(destination: Destination | null, context: Pick<SaveContext, "units" | "group">): number[] {
-  if (destination?.kind !== "link" && destination?.kind !== "join") return [];
+export function planRowLink<T extends SourceUnit>(destination: Destination | null, context: { units: readonly T[]; group: Group | null }): { units: T[]; sourcesOf: (targetId: number) => number[] | undefined; translationIds: ReadonlySet<number> } {
+  const decided = new Map((context.group?.units ?? []).map((unit) => [unit.unit_id, unit.decision.disposition]));
+  const olds = context.units.map((unit) => ({ ...unit, pair_id: unit.pair_id ?? null, disposition: decided.get(unit.id) }));
+  const units = new Set(collectPairUnits(olds).map((unit) => unit.id));
   const picked = new Set(listJoinedTargetIds(destination));
-  const pickedLangs = new Set((context.group?.targets ?? []).filter((target) => picked.has(target.id)).map((target) => target.lang));
-  // 고른 문장의 묶음이 아직 오지 않았으면 어느 언어가 남는지 모른다
-  if (pickedLangs.size === 0) return [];
-  const linked = new Set(pickLinkUnits(context.units, pickedLangs).map((unit) => unit.id));
-  const undecided = new Set((context.group?.units ?? []).filter((unit) => unit.decision.disposition === "unassigned").map((unit) => unit.unit_id));
-  return context.units.filter((unit) => !linked.has(unit.id) && undecided.has(unit.id)).map((unit) => unit.id);
+  const news = (context.group?.targets ?? []).filter((target) => picked.has(target.id)).map((target) => ({ key: target.id, lang: target.lang, partner_target_id: null }));
+  const plan = planPairLink({ olds, news });
+  return { units: context.units.filter((unit) => units.has(unit.id)), sourcesOf: (targetId) => plan.sourcesByTarget.get(targetId), translationIds: plan.translationTargets };
+}
+
+/**
+ * Old 줄 하나가 보는 새 문장의 변경 종류 - 한/영 짝을 한 언어뿐인 New 문장에 이으면(F1-R3) 문장은 같은 언어 출처와 견준 "=" / "수정"이고
+ * 다른 언어 Old 줄에는 번역 이음이라 translated로 읽는다(저장 값은 그대로). 서버 outputs.read_unit_change_type의 사본(rule-cases.json unit_change_type)
+ */
+export function readUnitChangeType(target: { change_type: ChangeType | null; lang: ViewUnit["lang"] }, unitLang: ViewUnit["lang"]): ChangeType | null {
+  const isPairLang = (lang: ViewUnit["lang"]) => lang === "ko" || lang === "en";
+  if ((target.change_type === "as_is" || target.change_type === "rewritten") && isPairLang(unitLang) && isPairLang(target.lang) && unitLang !== target.lang) return "translated";
+  return target.change_type;
 }
 
 /** 글자 비교로 정하는 변경 종류 - "=" 그대로 · "수정" 고침. 나눔·합침·번역은 서버가 구조에서 정한다 */
@@ -583,8 +586,8 @@ export function echoTarget(target: GroupTarget, sources: number[] = target.sourc
  * 줄 하나의 묶음 저장 요청. 짝이면 두 단위를 함께 저장한다. 서버는 닫힌 관계 묶음 전체를 받아야 저장하므로 묶음의 다른 단위·문장도
  * 지금 값 그대로 싣는다(확정 한 번이 그것들도 확정한다 - 화면이 "함께 확정되는 것"으로 보인다).
  * 보낼 곳은 바꾸기다: 줄의 칸 새 문장(과 번역)은 새 자리로 바뀌거나 지우고, 이미 쓴 문서(입구 2) 문장에서는 줄 단위를 출처에서 뺀다
- * (줄만 출처였던 문장은 removed로 보내 서버가 미배정으로 돌린다). 보낼 곳이 link면 고른 문장에 같은 언어 줄 단위를, 없으면 줄 단위
- * 모두를 출처로 더한다. 변경 종류는 싣지 않는다(서버가 정한다). 확정에서 남는 짝 단위는 release_unit_ids로 싣는다.
+ * (줄만 출처였던 문장은 removed로 보내 서버가 미배정으로 돌린다). 보낼 곳이 link · join이면 짝째 잇는다(planRowLink - 같은 언어 문장이 있으면
+ * 언어끼리, 없는 언어의 줄 단위는 고른 문장 모두에). 변경 종류는 싣지 않는다(서버가 정한다). 짝은 잇기 때문에 풀리지 않는다(F1-R5).
  */
 export function buildGroupSave(draft: RowDraft, context: SaveContext, action: "confirm" | "hold", holdReason = ""): GroupSaveInput {
   const { destination } = draft;
@@ -592,9 +595,9 @@ export function buildGroupSave(draft: RowDraft, context: SaveContext, action: "c
   const existing = context.group?.targets ?? [];
   const picked = new Set(listJoinedTargetIds(destination));
   const isJoining = destination?.kind === "link" || destination?.kind === "join";
-  // 이은 문장이 없는 언어의 줄 단위는 이번 저장의 줄이 아니다(설계 §5) - 판단이 있으면 묶음의 다른 단위처럼 지금 그대로 싣고, 없으면 뺀다(아래)
-  const pickedLangs = new Set(existing.filter((target) => picked.has(target.id)).map((target) => target.lang));
-  const active = isJoining ? pickLinkUnits(context.units, pickedLangs) : context.units;
+  // 짝째 잇기 - 짝 안의 삭제 · 이동한 단위는 이번 저장의 줄이 아니다(묶음의 다른 단위처럼 지금 그대로 싣는다)
+  const link = isJoining ? planRowLink(destination, context) : null;
+  const active = link?.units ?? context.units;
   const rowIds = new Set(active.map((unit) => unit.id));
   const units: GroupSaveInput["units"] = active.map((unit) => ({
     unit_id: unit.id,
@@ -689,14 +692,12 @@ export function buildGroupSave(draft: RowDraft, context: SaveContext, action: "c
     const touchesRow = target.source_unit_ids.some((id) => rowIds.has(id)) || (target.translation_source_unit_id !== null && rowIds.has(target.translation_source_unit_id));
     // 놓인 새 문장에 잇기 - 그 문장은 글·자리 그대로 출처만 더한다(출처가 둘 이상이라 종류는 서버가 합침으로 정한다)
     if (destination?.kind === "join" && target.id === destination.targetId) {
-      targets.push(echoTarget(target, [...new Set([...target.source_unit_ids, ...active.map((unit) => unit.id)])]));
+      targets.push(echoTarget(target, [...new Set([...target.source_unit_ids, ...(link?.sourcesOf(target.id) ?? active.map((unit) => unit.id))])]));
       continue;
     }
     if (target.origin === "new_doc") {
       const others = target.source_unit_ids.filter((id) => !rowIds.has(id));
-      const sameLang = active.filter((unit) => unit.lang === target.lang);
-      // 같은 언어 단위가 없으면 줄 전체가 출처다
-      const added = picked.has(target.id) ? (sameLang.length === 0 ? active : sameLang).map((unit) => unit.id) : [];
+      const added = picked.has(target.id) ? (link?.sourcesOf(target.id) ?? []) : [];
       const sources = [...others, ...added];
       if (sources.length === 0) {
         // 줄만 출처였던 문장은 서버가 미배정으로 되돌린다. 원래 출처가 없던 문장은 묶음에 따라온 것이라 그대로 되보낸다
@@ -722,12 +723,10 @@ export function buildGroupSave(draft: RowDraft, context: SaveContext, action: "c
   }
   // 묶음의 다른 단위(합쳐진 다른 출처, 이번에 잇지 않는 언어의 짝 단위 등)도 지금 판단 그대로 실어야 닫힌다. 표의 칸 단위는 표를 따른다
   const cellUnits = new Set((context.group?.units ?? []).flatMap((unit) => unit.cell_unit_ids));
-  // 판단 없이 남는 짝 단위는 다른 것과 이어진 데가 없어 빼도 닫혀 있다. 보류 저장은 판단 없는 단위도 받으므로 그대로 싣는다
-  const leftovers = new Set(action === "confirm" ? listLinkLeftovers(destination, context) : []);
   const others = (context.group?.units ?? [])
-    .filter((unit) => !rowIds.has(unit.unit_id) && !cellUnits.has(unit.unit_id) && !leftovers.has(unit.unit_id))
+    .filter((unit) => !rowIds.has(unit.unit_id) && !cellUnits.has(unit.unit_id))
     .map((unit) => ({ unit_id: unit.unit_id, revision: unit.decision.revision, disposition: unit.decision.disposition, move_target_code: unit.decision.move_target_code, reason: unit.decision.reason }));
-  return { action, hold_reason: holdReason, units: [...units, ...others], targets, removed_target_ids: removed, release_unit_ids: [...leftovers] };
+  return { action, hold_reason: holdReason, units: [...units, ...others], targets, removed_target_ids: removed };
 }
 
 /** 확정하면 다음 미확정 줄로 - 지금 줄 뒤에서 먼저 찾고 없으면 앞에서 */

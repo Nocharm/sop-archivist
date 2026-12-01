@@ -45,8 +45,6 @@ export type WriteCommand =
       isChecked: boolean;
       /** 삭제 단추 · 글쇠(그린 초안 대신 고른 삭제) */
       isPick: boolean;
-      /** 남는 쪽 짝을 푸는 저장 - 결과 박스가 응답 뒤에 정해지는 장벽이다 */
-      isSplit: boolean;
       nextKey: string | null;
       placedNote: string | null;
     }
@@ -62,8 +60,6 @@ export type WriteCommand =
       link: "link" | "replace" | "add" | "unlink";
       remark: string | null;
       seen: SeenRevisions;
-      /** 한 언어만 이어 짝이 풀리는 저장 - 결과 박스가 응답 뒤에 정해지는 장벽이다 */
-      isSplit: boolean;
       nextKey: string | null;
     }
   | { kind: "clear"; docId: number; rowKey: string; unitIds: readonly number[]; boxId: number; seen: SeenRevisions; draft: PageDraft | null; newDocId: number | null; toggleKey: string }
@@ -365,10 +361,8 @@ export function useCommandQueue(env: CommandEnv, describePending: DescribePendin
     if (isReplay(payload)) put({ id, kind: "key", isGlobal: false, payload, unitIds: [] });
     else {
       const pending = describePending(payload);
-      // 짝을 푸는 저장은 처리 중 표시로는 저장이고 줄에서는 장벽이다
-      const kind = (payload.kind === "save" || payload.kind === "link") && payload.isSplit ? "unpair" : pending.kind;
       env.start({ ...pending, id }, payload);
-      put({ id, kind, isGlobal: pending.isGlobal, payload, unitIds: pending.unitIds });
+      put({ id, kind: pending.kind, isGlobal: pending.isGlobal, payload, unitIds: pending.unitIds });
     }
     // 비어 있던 줄이면 누른 그 자리에서 보낸다 - 커밋을 한 번 더 기다리지도, 그리지도 않게. 떠난 화면은 커밋이 없다
     if (wasIdle || !live.current.isMounted) pump();

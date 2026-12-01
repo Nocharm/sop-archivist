@@ -35,7 +35,7 @@ from tests.ai_fixtures import (
 )
 from tests.docx_factory import p, tbl
 from tests.fake_ai import FakeAi
-from tests.sop_helpers import AUTHOR, REVIEWER, get_group_by_unit
+from tests.sop_helpers import AUTHOR, REVIEWER, get_group_by_unit, save_group
 
 pytestmark = pytest.mark.usefixtures("clean_sop", "clean_ai_jobs", "clean_embedding_cache")
 
@@ -334,7 +334,7 @@ def test_new_and_delete_candidates_ride_the_match_accept(client: TestClient, fak
 
 
 def test_one_side_of_a_pair_is_matched_and_the_pair_released_like_use(client: TestClient, fake_ai: FakeAi) -> None:
-    # 묶기 계획은 언어마다 따로 묶는다 — 화면 Use처럼 남는 쪽을 제 줄로 풀어 받고, 상대 쪽 제안도 같은 요청에서 받는다
+    # 묶기 계획은 언어마다 따로 묶는다 — 상대 쪽 제안도 같은 요청에서 받는다(짝은 풀지 않는다, F1 — 이름은 옛 동작의 것)
     bundle = make_match_bundle(client, p(MATCH_OLD) + p(MATCH_OLD_EN), p(MATCH_NEW) + p(MATCH_NEW_EN))
     ko, en = read_old_ids(client, bundle, MATCH_OLD, MATCH_OLD_EN)
     pair_of = {row.unit_id: row.pair_id for row in read_rows(UnitPairMember)}
@@ -348,6 +348,83 @@ def test_one_side_of_a_pair_is_matched_and_the_pair_released_like_use(client: Te
     assert (len(out["items"]), out["excluded_changed"]) == (2, 0)
     assert result == {"accepted": 2, "skipped": 0}
     assert (read_decision(ko).status, read_decision(en).status) == ("confirmed", "confirmed")
+
+
+def _setup_match_pair(client: TestClient, extra_old: str = "") -> tuple[MatchBundle, int, int, int]:
+    """한/영 짝인 옛 문서와 한/영 New 문서에 묶기 계획을 돌린 묶음 — (묶음, 한글, 영어, 한글 쪽 묶기 제안 id). extra_old는 옛 문서 끝에 더할 문단."""
+    bundle = make_match_bundle(client, p(MATCH_OLD) + p(MATCH_OLD_EN) + extra_old, p(MATCH_NEW) + p(MATCH_NEW_EN))
+    ko, en = read_old_ids(client, bundle, MATCH_OLD, MATCH_OLD_EN)
+    assert request_match(client, bundle.id).status_code == 200
+    run_jobs()
+    (suggestion,) = [row for row in read_rows(AiSuggestion) if row.kind == "match" and row.content.get("unit_ids") == [ko]]
+    return bundle, ko, en, suggestion.id
+
+
+def _read_pair_ids() -> dict[int, int]:
+    return {row.unit_id: row.pair_id for row in read_rows(UnitPairMember)}
+
+
+def test_both_sides_of_a_pair_matched_in_one_request_keep_the_pair(client: TestClient, fake_ai: FakeAi) -> None:
+    # 짝째 잇기(F1) — 상대 쪽 제안도 같은 요청에 있으면 그 제안이 상대를 받고, 짝은 풀지 않는다
+    bundle, ko, en, _ = _setup_match_pair(client)
+
+    result = accept_all(client, bundle.id, "match", bundle.old_document_id)
+
+    assert result == {"accepted": 2, "skipped": 0}
+    pairs = _read_pair_ids()
+    assert ko in pairs and pairs[ko] == pairs.get(en)
+
+
+def test_one_side_of_a_pair_is_matched_and_the_mate_comes_along(client: TestClient, fake_ai: FakeAi) -> None:
+    # 한쪽 제안만 받아도 짝째 잇는다 — New도 한/영 짝이면 상대는 짝 New 문장으로(언어끼리), release_unit_ids로 풀지 않는다
+    bundle, ko, en, suggestion_id = _setup_match_pair(client)
+    pair_before = _read_pair_ids()[ko]
+
+    response = accept(client, bundle.id, "match", [suggestion_id])
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"accepted": 1, "skipped": 0}
+    targets = {row.confirmed_text: row.id for row in read_rows(TargetSentence)}
+    links = read_links()
+    assert (targets[MATCH_NEW], ko) in links
+    en_targets = {target_id for target_id, unit_id in links if unit_id == en}
+    assert en_targets == {targets[MATCH_NEW_EN]}
+    assert (read_decision(ko).status, read_decision(en).status) == ("confirmed", "confirmed")
+    assert _read_pair_ids().get(en) == pair_before
+
+
+def test_a_deleted_mate_is_not_brought_back(client: TestClient, fake_ai: FakeAi) -> None:
+    # 짝 안의 지운 문장은 다시 살리지 않는다(Review Focus 1) — 제안 쪽만 잇고 상대는 삭제 그대로
+    bundle, ko, en, suggestion_id = _setup_match_pair(client)
+    body = {"action": "delete", "reason": DELETE_REASON, "units": [{"unit_id": en, "revision": read_decision(en).revision}]}
+    assert client.post(f"/api/bundles/{bundle.id}/decisions/bulk", json=body, headers=AUTHOR).status_code == 200
+
+    response = accept(client, bundle.id, "match", [suggestion_id])
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"accepted": 1, "skipped": 0}
+    assert not any(unit_id == en for _, unit_id in read_links())
+    assert (read_decision(ko).status, read_decision(en).disposition) == ("confirmed", "delete")
+
+
+def test_a_mate_whose_new_partner_is_taken_goes_to_a_person(client: TestClient, fake_ai: FakeAi) -> None:
+    # 상대가 갈 New 짝 문장이 이미 다른 Old 줄을 출처로 가지면 받기가 그 묶음을 닫을 수 없다 — 미리보기 · 받기 모두 사람 몫(manual)이다
+    bundle, ko, _, suggestion_id = _setup_match_pair(client, p(LONE_OLD))
+    (lone,) = read_old_ids(client, bundle, LONE_OLD)
+    (partner,) = [row for row in read_rows(TargetSentence) if row.confirmed_text == MATCH_NEW_EN]
+    body = {
+        "action": "confirm", "units": [{"unit_id": lone, "revision": read_decision(lone).revision, "disposition": "assigned"}],
+        "targets": [{"key": "t", "id": partner.id, "revision": partner.revision, "source_unit_ids": [lone]}],
+    }
+    assert save_group(client, bundle.id, body).status_code == 200
+
+    out = preview(client, bundle.id, "match", bundle.old_document_id)
+    response = accept(client, bundle.id, "match", [suggestion_id])
+
+    assert suggestion_id not in [item["suggestion_id"] for item in out["items"]] and out["excluded_manual"] >= 1
+    assert response.status_code == 200, response.text
+    assert response.json() == {"accepted": 0, "skipped": 1}
+    assert read_decision(ko).status == "unassigned"
 
 
 # --- 채택 판정의 1:1 (사용자 결정 2026-11-19) ---

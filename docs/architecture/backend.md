@@ -147,7 +147,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로(계획 1). AI 층은 아�
 - 무효 답은 `invalid` 제안 행뿐이다(단위를 보류하지 않는다).
 - 사람이 받지 않고 확정한 줄의 살아 있는 분류·묶기 제안은 그 저장이 정리한다 — 관계 묶음 확정·일괄 처분은 `adoption.judge_unused_suggestions`(저장이 제안과 다르면 채택 "버림", 같으면 채택 없이 stale — 설계 §5 2-7), 입구 2 한 번에 확정(`match.confirm_in_bulk`)은 신규로 확정하는 새 문장을 모두 덮는 살아 있는 신규 제안을 그대로 받은 것으로 남기고(설계 §5 3-5) 나머지는 `apply.close_unused_suggestions`(stale)다.
 - **종류별 일괄 수락**(`app/sop/accept_suggestions.py`, 사람의 저장 경로라 `ai/` 밖)은 제안마다 `check_group` → `save_group`을 `suggestion_id`를 실어 부르고(신규는 `confirm_in_bulk`) 라우터가 한 되돌리기 단계(`accept_ai`)로 감싼다 — 저장 요청은 채택 판정과 같은 모양(`adoption.build_rewrite_shapes`)이라 받으면 "그대로"다.
-  - 경고·AI가 본 뒤 바뀐 제안(활성·미배정이 아니거나 분류의 단위 해시가 다름, 분류가 짝의 한쪽만)·사람이 사유나 캡션을 적어야 하는 제안은 받지 않고, 짝의 한쪽만 담은 묶기는 화면 Use처럼 남는 쪽을 `release_unit_ids`로 푼다.
+  - 경고·AI가 본 뒤 바뀐 제안(활성·미배정이 아니거나 분류의 단위 해시가 다름, 분류가 짝의 한쪽만)·사람이 사유나 캡션을 적어야 하는 제안은 받지 않고, 짝의 한쪽만 담은 묶기는 짝째 잇는다(F1) — 같은 요청의 다른 제안이 받지 않는 미배정 짝 상대를 `pair_link.plan_pair_link`(화면 `planPairLink`의 사본, `rule-cases.json` `pair_plan`)로 언어끼리(New 짝 상대 문장, `load_partner_targets`) 또는 제안의 New에(번역 이음) 함께 싣고 `release_unit_ids`는 보내지 않는다. 지운 상대는 싣지 않고, 다른 곳에 정해진 상대가 있으면 사람이 받는다(manual).
   - `check_group` 거절은 그 제안만 건너뛴다(검사는 쓰지 않는다). 남기면 나중에 지운 줄을 문서 범위 분류가 `already_suggested`로 건너뛴다.
 - 묶기 제안은 옛 문서를 가로지를 수 있어(제안의 문서는 첫 옛 단위의 것) 분류가 묶기 제안을 볼 때는 문서로 좁히지 않는다.
 - 응답은 정해진 JSON 필드로만 읽고 후보 밖이면 그 단위만 보류한다. 응답의 모든 글자는 `replace_unstorable_chars`를 거치고, 무효 제안에는 응답 원문을 남기지 않는다.
@@ -240,6 +240,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로(계획 1). AI 층은 아�
 - 구조 종류(번역·칸 제목·신규·합침·나눔)가 먼저, 글자 비교는 둘뿐이다 — 문장은 출처 글(번호를 뺀 내용 포함)과 같으면 `as_is`, 다르면 `rewritten`.
 - 표는 원문 모양(R27: 격자, 칸 새 문장의 칸 자리, 묶인 칸 문장마다 칸 새 문장 하나)을 지키면 `as_is`, 아니면 `rewritten`이고 사유는 선택, 그림은 늘 `as_is`.
 - AI 제안 쪽 사본은 `apply.decide_ai_change_type`(문장)·`match_jobs._plan_table`(표)·`classify._derive_change_type`(기록용)이라 규칙을 바꾸면 함께 고친다 — 어긋나면 입구 2 채택 판정(`adoption`, 짝 하나·표는 종류까지 견준다)이 틀린다.
+- 합침을 가르는 출처 수는 `pair_link.count_change_sources` 하나로 센다(F1 짝째 잇기): 같은 한/영 짝의 다른 언어 단위는 하나다(한 짝 안의 같은 언어 단위는 따로 — 문단 짝의 한글 두 문장은 합침). 하나로 센 새 문장은 같은 언어 출처(`pick_change_source`)와 견주고 다른 언어 짝은 번역 이음이다. 사람 저장 · `decide_ai_change_type` · `match_jobs._get_group_shape`이 이것을 부르고(`_plan_table`은 표 하나, `_derive_change_type`은 언어마다 견주어 짝을 이미 하나로 본다), 화면 사본 `pair-link-model.ts` `countChangeSources`는 `rule-cases.json` `pair_link`로 대조한다.
 
 ### 12.2 SOP 칸 = 문서 골격 사본 `outline.py`
 
