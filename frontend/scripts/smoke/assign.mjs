@@ -852,7 +852,7 @@ await runStep("assign: legend first, place, delete without a reason, edit, clear
   await takeShot("sop-assign.png");
 });
 
-// ⇧G로 여럿 고르기(쪼개기 먼저 §9, 명세 G1 S6 · F3-R10 범위 고르기) - 두 줄을 확정해 두고 ⇧G로 범위를 켜 J로 둘째 줄까지 늘리고 ⇧G로 끝낸 뒤 위쪽 바 Unassign 한 번(요청 하나)으로 둘 다 비우고,
+// ⇧G로 여럿 고르기(쪼개기 먼저 §9, 명세 G1 S6 · F3-R10 범위 고르기) - 떨어진 두 줄을 확정해 두고 첫 줄에서 ⇧G ⇧G, J로 둘째 줄까지 옮겨 ⇧G ⇧G(앞 고름에 더함)로 두 줄만 고른 뒤 위쪽 바 Unassign 한 번(요청 하나)으로 둘 다 비우고,
 // Ctrl+Z 한 번에 둘 다 돌아오며, Esc가 고름을 푼다. 끝에 Ctrl+Z로 확정 둘도 돌려 다른 단계의 자료를 그대로 둔다
 await runStep("assign: Shift+G picks rows, Unassign clears them in one step and Ctrl+Z brings both back, Esc drops the picks", { drafting: true, allowConsoleErrors: true }, async ({ page }) => {
   await page.goto(`${BASE}/bundles/${halfBundleId}/assign`);
@@ -869,23 +869,35 @@ await runStep("assign: Shift+G picks rows, Unassign clears them in one step and 
     await page.waitForFunction((done) => Number(document.querySelector('[data-testid="assign-progress"]')?.textContent?.split("/")[0]) === done, start + n + 1, { timeout: T });
   }
   check("two rows are confirmed to pick later", picked.length === 2 && picked[0] !== picked[1], JSON.stringify(picked));
+  // ⇧G ⇧G = 지금 줄 하나를 고르고 범위를 끈다(F3-R10). 범위가 꺼진 채 J/K는 옮기기만 하고, 다른 줄에서 ⇧G ⇧G는 앞 고름에 그 줄을 더한다 -
+  // 두 줄 사이에 다른 줄이 있어도 정확히 두 줄이다(범위를 켠 채 J로 가면 사이 줄까지 든다)
+  const band = page.locator('[data-testid="assign-key-range"]');
+  const pickAlone = async () => {
+    await page.keyboard.press("Shift+G");
+    await band.waitFor({ timeout: T });
+    await page.keyboard.press("Shift+G");
+    await band.waitFor({ state: "detached", timeout: T });
+  };
+  const readPicked = async () => (await getText(page, "assign-bulk")).match(/(\d+) rows picked/)?.[1] ?? "";
+  const waitPicked = (n) => page.waitForFunction((count) => (document.querySelector('[data-testid="assign-bulk"]')?.textContent ?? "").match(/(\d+) rows picked/)?.[1] === String(count), n, { timeout: T });
   await selectRowById(page, picked[0].split(" · ")[0]);
-  await page.keyboard.press("Shift+G");
-  await wait(page, "assign-bulk");
-  check("Shift+G starts a range on the picked row alone", (await getText(page, "assign-bulk")).includes("1"), await getText(page, "assign-bulk"));
+  await pickAlone();
+  await waitPicked(1);
+  check("Shift+G Shift+G picks the first row alone and ends the range", (await readPicked()) === "1", await getText(page, "assign-bulk"));
   for (let step = 0; step < 400 && (await rowIds(page)) !== picked[1]; step += 1) await page.keyboard.press("j");
-  await page.keyboard.press("Shift+G");
-  await page.waitForFunction(() => (document.querySelector('[data-testid="assign-bulk"]')?.textContent ?? "").includes("2"), null, { timeout: T });
-  check("J extends the range to the second row and Shift+G ends it with both picked", (await getText(page, "assign-bulk")).includes("2"), await getText(page, "assign-bulk"));
+  await pickAlone();
+  await waitPicked(2);
+  check("J moves with the range off and Shift+G Shift+G on the second row adds it - exactly two picked", (await readPicked()) === "2", await getText(page, "assign-bulk"));
   const barIds = await page.locator('[data-testid="assign-bulk"] button').evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-testid")));
   check("the Old bar lists Delete, Unassign, the two languages and Merge in order, with no move button", JSON.stringify(barIds.slice(0, 5)) === JSON.stringify(["assign-bulk-delete", "assign-bulk-unassign", "assign-bulk-lang-ko", "assign-bulk-lang-en", "assign-bulk-merge"]) && barIds.every((id) => id !== "assign-bulk-move"), JSON.stringify(barIds));
   await page.keyboard.press("Escape");
   await page.locator('[data-testid="assign-bulk"]').waitFor({ state: "detached", timeout: T });
   check("Esc drops the picks", true);
-  await page.keyboard.press("Shift+G");
-  await wait(page, "assign-bulk");
+  await pickAlone();
+  await waitPicked(1);
   for (let step = 0; step < 400 && (await rowIds(page)) !== picked[0]; step += 1) await page.keyboard.press("k");
-  await page.keyboard.press("Shift+G");
+  await pickAlone();
+  await waitPicked(2);
   const unassign = page.locator('[data-testid="assign-bulk-unassign"]');
   await unassign.waitFor({ timeout: T });
   check("Unassign is on while an assigned row is picked", (await unassign.getAttribute("aria-disabled")) === null);
@@ -2648,48 +2660,71 @@ await runStep("assign: multi-link - Shift picks a range, three Old rows link to 
 });
 
 // ⇧G 범위 고르기(F3-R10) - 고른 박스에서 ⇧G를 누르면 범위가 켜져 띠가 뜨고, J J로 세 줄 · K로 두 줄(되돌아가면 줄어든다), ⇧G로 끝나면 띠가 사라지고 고름은 남으며
-// 그 뒤의 J는 옮기기만 한다. 자료를 바꾸지 않는다(끝에 Esc로 고름을 푼다)
-await runStep("assign: Shift+G range pick - J J reach three rows, K takes one back, Shift+G ends it and the picks stay", {}, async ({ page }) => {
-  const headers = { "X-Dev-User": "qa.member" };
-  const allUnits = (await (await page.request.get(`${BASE}/api/bundles/${halfBundleId}/units?limit=1000`, { headers })).json()).items;
-  // 짝 없는 미배정 문장 - 줄 하나가 박스 하나라 J 한 번이 줄 하나다
-  const loose = new Set(allUnits.filter((unit) => unit.status === "unassigned" && unit.kind === "sentence" && unit.pair_id === null).map((unit) => unit.unit_id));
-  await page.goto(`${BASE}/bundles/${halfBundleId}/assign`);
-  await wait(page, "assign-bar");
-  await page.locator('[data-testid="assign-filter-all"]').click();
-  await openLooseOldDoc(page, halfBundleId);
-  const listBoxes = () => page.locator('[data-pane="old"] :is(.strip, .deleted-line)[data-strip-unit]').evaluateAll((els) => els.map((el) => ({ id: Number(el.dataset.stripUnit), checked: el.hasAttribute("data-check") })));
-  const boxes = await listBoxes();
-  // 화면 차례로 이웃한 짝 없는 미배정 문장 셋 - J가 차례로 밟는다
-  const at = boxes.findIndex((_, index) => [0, 1, 2].every((delta) => loose.has(boxes[index + delta]?.id)));
-  check("the Old paper shows three loose sentences next to each other", at >= 0, JSON.stringify(boxes.slice(0, 8)));
-  if (at < 0) return;
-  const [aId, bId, cId] = [boxes[at].id, boxes[at + 1].id, boxes[at + 2].id];
-  const checkedIds = async () => (await listBoxes()).filter((box) => box.checked).map((box) => box.id).sort((x, y) => x - y).join(",");
-  const waitPicked = (n) => page.waitForFunction((text) => (document.querySelector('[data-testid="assign-bulk"]')?.textContent ?? "").includes(text), `${n} rows picked`, { timeout: T });
-  const band = page.locator('[data-testid="assign-key-range"]');
-  await page.locator(`[data-testid="assign-paper-unit-${aId}"]`).first().click();
-  await page.locator(`[data-testid="assign-paper-piece-${aId}"]`).and(page.locator("[data-sel]")).waitFor({ timeout: T });
-  await page.keyboard.press("Shift+G");
-  await band.waitFor({ timeout: T });
-  await waitPicked(1);
-  const bandText = (await band.innerText()).replace(/\s+/g, " ").trim();
-  check("Shift+G starts a range on the picked box and the band says J/K extend it and Shift+G finishes it", bandText.includes("J/K") && bandText.includes("⇧G") && (await checkedIds()) === String(aId), JSON.stringify({ bandText, checked: await checkedIds() }));
-  await page.keyboard.press("j");
-  await page.keyboard.press("j");
-  await waitPicked(3);
-  check("J J pick from the start to the box reached - three rows", (await checkedIds()) === [aId, bId, cId].sort((x, y) => x - y).join(","), await checkedIds());
-  await page.keyboard.press("k");
-  await waitPicked(2);
-  check("K goes back and the range shrinks to two rows", (await checkedIds()) === [aId, bId].sort((x, y) => x - y).join(","), await checkedIds());
-  await page.keyboard.press("Shift+G");
-  await band.waitFor({ state: "detached", timeout: T });
-  check("Shift+G again ends the range - the band goes and the two rows stay picked", (await getText(page, "assign-bulk")).includes("2 rows picked") && (await checkedIds()) === [aId, bId].sort((x, y) => x - y).join(","), await getText(page, "assign-bulk"));
-  await page.keyboard.press("j");
-  await page.locator(`[data-testid="assign-paper-piece-${cId}"]`).and(page.locator("[data-sel]")).waitFor({ timeout: T });
-  check("after the range ends J only moves - the picks do not grow", (await getText(page, "assign-bulk")).includes("2 rows picked") && (await band.count()) === 0, await getText(page, "assign-bulk"));
-  await page.keyboard.press("Escape");
-  await page.locator('[data-testid="assign-bulk"]').waitFor({ state: "detached", timeout: T });
+// 그 뒤의 J는 옮기기만 한다. 앞 단계들이 시드 묶음의 외톨이 문장을 써 버려도 흔들리지 않게 합성 docx 둘(짝 없는 한글 문장 여섯)을 새 묶음에 올려 보고 끝에 묶음을 지운다
+await runStep("assign: Shift+G range pick - J J reach three rows, K takes one back, Shift+G ends it and the picks stay", { devUser: "dev.admin" }, async ({ page }) => {
+  const headers = { "X-Dev-User": "dev.admin" };
+  const backend = resolve(SCRIPT_DIR, "../../../backend");
+  const oldFile = resolve(SHOT_DIR, "SYNTHETIC_OLD-97_key_range.docx");
+  const newFile = resolve(SHOT_DIR, "SYNTHETIC_SOP-97_key_range.docx");
+  const build = [
+    "import sys",
+    "from tests.docx_factory import build_docx, p",
+    "body = p('5. 절차', 'Heading1') + p('탱크를 비운다.') + p('밸브를 닫는다.') + p('펌프를 끈다.') + p('압력을 확인한다.') + p('온도를 기록한다.') + p('합성 장비를 끈다.')",
+    "open(sys.argv[1], 'wb').write(build_docx(body))",
+    "open(sys.argv[2], 'wb').write(build_docx(body, headers=[p('합성 새 문서')]))",
+  ].join("\n");
+  execFileSync(findBackendPython(), ["-c", build, oldFile, newFile], { cwd: backend, stdio: "inherit" });
+  const created = await (await page.request.post(`${BASE}/api/bundles`, { headers, data: { title: "SYNTHETIC Shift+G range pick", is_synthetic: true } })).json();
+  const api = `${BASE}/api/bundles/${created.id}`;
+  try {
+    const mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    await page.request.post(`${api}/documents`, { headers, multipart: { side: "old", file: { name: "SYNTHETIC_OLD-97_key_range.docx", mimeType: mime, buffer: readFileSync(oldFile) } } });
+    await page.request.post(`${api}/documents`, { headers, multipart: { side: "new", doc_type: "sop", file: { name: "SYNTHETIC_SOP-97_key_range.docx", mimeType: mime, buffer: readFileSync(newFile) } } });
+    const allUnits = (await (await page.request.get(`${api}/units?limit=1000`, { headers })).json()).items;
+    // 짝 없는 미배정 문장 - 줄 하나가 박스 하나라 J 한 번이 줄 하나다
+    const loose = new Set(allUnits.filter((unit) => unit.status === "unassigned" && unit.kind === "sentence" && unit.pair_id === null).map((unit) => unit.unit_id));
+    await page.goto(`${BASE}/bundles/${created.id}/assign`);
+    await wait(page, "assign-bar");
+    await page.locator('[data-testid="assign-filter-all"]').click();
+    await page.locator('[data-pane="old"] .strip[data-strip-unit]').first().waitFor({ timeout: T });
+    const listBoxes = () => page.locator('[data-pane="old"] :is(.strip, .deleted-line)[data-strip-unit]').evaluateAll((els) => els.map((el) => ({ id: Number(el.dataset.stripUnit), checked: el.hasAttribute("data-check") })));
+    const boxes = await listBoxes();
+    // 화면 차례로 이웃한 짝 없는 미배정 문장 셋 - J가 차례로 밟는다
+    const at = boxes.findIndex((_, index) => [0, 1, 2].every((delta) => loose.has(boxes[index + delta]?.id)));
+    check("the Old paper shows three loose sentences next to each other", at >= 0, JSON.stringify(boxes.slice(0, 8)));
+    if (at < 0) return;
+    const [aId, bId, cId] = [boxes[at].id, boxes[at + 1].id, boxes[at + 2].id];
+    const checkedIds = async () => (await listBoxes()).filter((box) => box.checked).map((box) => box.id).sort((x, y) => x - y).join(",");
+    const waitPicked = (n) => page.waitForFunction((text) => (document.querySelector('[data-testid="assign-bulk"]')?.textContent ?? "").includes(text), `${n} rows picked`, { timeout: T });
+    const band = page.locator('[data-testid="assign-key-range"]');
+    await page.locator(`[data-testid="assign-paper-unit-${aId}"]`).first().click();
+    await page.locator(`[data-testid="assign-paper-piece-${aId}"]`).and(page.locator("[data-sel]")).waitFor({ timeout: T });
+    await page.keyboard.press("Shift+G");
+    await band.waitFor({ timeout: T });
+    await waitPicked(1);
+    const bandText = (await band.innerText()).replace(/\s+/g, " ").trim();
+    check("Shift+G starts a range on the picked box and the band says J/K extend it and Shift+G finishes it", bandText.includes("J/K") && bandText.includes("⇧G") && (await checkedIds()) === String(aId), JSON.stringify({ bandText, checked: await checkedIds() }));
+    await page.keyboard.press("j");
+    await page.keyboard.press("j");
+    await waitPicked(3);
+    check("J J pick from the start to the box reached - three rows", (await checkedIds()) === [aId, bId, cId].sort((x, y) => x - y).join(","), await checkedIds());
+    await page.keyboard.press("k");
+    await waitPicked(2);
+    check("K goes back and the range shrinks to two rows", (await checkedIds()) === [aId, bId].sort((x, y) => x - y).join(","), await checkedIds());
+    await page.keyboard.press("Shift+G");
+    await band.waitFor({ state: "detached", timeout: T });
+    check("Shift+G again ends the range - the band goes and the two rows stay picked", (await getText(page, "assign-bulk")).includes("2 rows picked") && (await checkedIds()) === [aId, bId].sort((x, y) => x - y).join(","), await getText(page, "assign-bulk"));
+    await page.keyboard.press("j");
+    await page.locator(`[data-testid="assign-paper-piece-${cId}"]`).and(page.locator("[data-sel]")).waitFor({ timeout: T });
+    check("after the range ends J only moves - the picks do not grow", (await getText(page, "assign-bulk")).includes("2 rows picked") && (await band.count()) === 0, await getText(page, "assign-bulk"));
+    await page.keyboard.press("Escape");
+    await page.locator('[data-testid="assign-bulk"]').waitFor({ state: "detached", timeout: T });
+  } finally {
+    // 검사 수를 늘리지 않게 지우기는 검사 대신 실패를 던진다(removeShapeBundle은 검사 하나를 더한다)
+    const bundle = await (await page.request.get(api, { headers })).json();
+    const removed = await page.request.delete(`${api}?revision=${bundle.revision}`, { headers });
+    if (!removed.ok()) throw new Error(`synthetic bundle ${created.id} not removed: ${removed.status()}`);
+  }
 });
 
 // 숨긴 도구 - 아직 쓰지 않은 문서(New · from Assign)의 문장 위에 놓기(위 단계에서 떼었다)

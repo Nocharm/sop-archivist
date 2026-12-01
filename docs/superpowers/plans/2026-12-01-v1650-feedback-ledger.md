@@ -16,7 +16,7 @@
 | 2-B | `feat/multi-link-1-save` | 합침 | v1.7.7 · `b3952cd5`(모음) | pytest 3872 · vitest 3088 · build OK · 'multi-link' 23 · assign/practice/documents/order 2267 | 검토 막음 0 · 권함 3 고침 |
 | 2-C | `feat/pair-rules` | 합침 | v1.7.6 · `a98e7ae8` | pytest 3879 · vitest 3013 · lint · tsc · ruff · build OK · 스모크 pair · Pair view · practice 396 | 검토 막음 1('둘 다'가 1:2 짝을 곧바로 풂) 고침 · 재검토 막음 0 · 따르기 창 · 칩 · 한 번에 맺기를 누르는 스모크 단계 없음 |
 | 2-D | `feat/multi-link-2-keys` | 합침 | v1.7.7 · `e9959152`(모음) | vitest 3105 · lint · tsc · build OK · ⇧G · multi-link · practice 124 → 40 | 검토 막음 0 · 권함 2 고침(목차 블록에서 고름 사라짐 · 설명서 New Ctrl) |
-| G2 | 2단계 큰 게이트 | 대기 |  |  | FULL 스모크 + 감사 넷 |
+| G2 | 2단계 큰 게이트 | 진행 | `629d8ad5` | FULL 2660/2663 → 고침 뒤 assign: 1600/1600(2단계 전 v1.7.4 assign: 1577/1577) | 감사 넷 남음 |
 | 3-A | `fix/caption-names` | 대기 |  |  |  |
 | 3-B | `feat/tobe-hide-sections` | 대기 |  |  | Alembic 0042 |
 | 3-C | 인스펙터 시안(D8) | 대기 |  |  | 지휘 세션이 만듦 |
