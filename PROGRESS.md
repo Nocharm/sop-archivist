@@ -20,3 +20,8 @@
 ## 2026-12-01 — F16 단추 이름 (v1.6.50 피드백 1-C)
 
 - 고름 막대 단추는 그 자리에 메뉴 항목이 없으면(이웃 없음 등) `action: null`이라 id(`merge_next`)로 떨어졌다. `PICK_TOOL_LABEL_KEYS`(PickToolId → 있는 문구 키)를 두고 시험이 모든 id의 en · ko를 본다.
+
+## 2026-12-01 — F14 짝 풀기 주황 · 짝 안내 유지 (v1.6.50 피드백 1-B)
+
+- 짝 풀기를 `--warn-*` 토큰의 `caution` 톤으로(꺼진 항목은 `aria-disabled`로 빼 흐린 회색 그대로). `isPairHintShown`이 괄호선 여부를 보지 않아 안내 줄이 늘 둘째 줄에 남는다.
+- 스모크 'a far pair on screen…'은 같은 check 넷으로 '안내 줄 0 → 1', 둘째 절반은 안내 줄이 이미 떠 있어 `data-dir=down` · 괄호선 떨어짐을 기다리게 고쳤다(경합).

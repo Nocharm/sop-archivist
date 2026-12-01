@@ -98,7 +98,7 @@ export interface NewPaperProps {
   onUnwrapTable?: (tableId: number) => void;
   /** 접은 본문 표(11-23 명세 E2) - 접힌 표 한 줄에 이은 칸 수가 붙는다. 없으면 접지 않는다 */
   tableFold?: FoldedTables;
-  /** 고른 박스 아래 떨어진 짝 안내 줄(Old와 같다) - 누르면 짝으로 간다. 없거나 isHidden(괄호선이 보임)이면 그리지 않는다 */
+  /** 고른 박스 아래 떨어진 짝 안내 줄(Old와 같다) - 누르면 짝으로 간다. 없거나 isHidden(아직 재지 않음)이면 그리지 않는다 */
   pairHint?: { onGo: (unitId: number) => void; isHidden?: boolean };
 }
 

@@ -7,7 +7,7 @@
 | # | 브랜치 | 상태 | 버전 · 커밋 | 게이트(pytest · vitest · build · 스모크) | 남은 것 · 물음 |
 |---|---|---|---|---|---|
 | 1-A | `fix/assign-jk-tall-box` | 진행 |  |  |  |
-| 1-B | `fix/unpair-tone` | 진행 |  |  |  |
+| 1-B | `fix/unpair-tone` | 합침 | v1.7.1 · `d7321dc4` | vitest 2935 · lint · tsc · build OK · 짝 스모크 282 · 괄호선 단계 14×2 | 검토 막음 1(꺼진 메뉴 항목 주황) 고침 · 대비 감사는 G1 |
 | 1-C | `fix/assign-tool-labels` | 합침 | v1.7.0 · `20ff15cb` | vitest 2940 · lint · tsc · build OK · 스모크 37 | 검토 막음 0 |
 | 1-D | `feat/upload-type-guess` | 대기 |  |  |  |
 | 1-E | `fix/original-list-numbering` | 대기 |  |  | 회사 PC 실사례 확인(F19-AC3) |
@@ -40,6 +40,7 @@
 (지휘 세션이 세션 끝 · 큰 게이트마다 여기를 지금으로 고친다 — 다음 할 일, 세운 것, 사용자에게 물은 것.)
 
 - 2026-12-01: 설계 · 계획 · 장부 커밋. 1단계 시작 전.
+- 1-B: `smoke/assign.mjs` 'a far pair on screen…' — 괄호선이 보일 때 안내 줄 0 → 1(F14-R2), 둘째 절반은 `data-dir=down`을 기다림(check 수 그대로)
 
 ## 아침에 볼 것
 

@@ -1089,6 +1089,10 @@
 
   .user-menu-who { padding: 6px 8px 8px; margin-bottom: 4px; border-bottom: 1px solid var(--line); max-width: 260px; }
   .menu-sep { height: 1px; margin: 4px; background: var(--line); }
+  .menu-item.caution:not([aria-disabled="true"]) { color: var(--warn-ink); }
+  .menu-item.caution:not(:disabled):not([aria-disabled="true"]):hover, .menu-item.caution:not([aria-disabled="true"]):focus-visible { background: var(--warn-tint); box-shadow: inset 2px 0 0 var(--warn-fill); }
+  .btn.ghost.caution:not([aria-disabled="true"]) { color: var(--warn-ink); }
+  .btn.ghost.caution:not(:disabled):not([aria-disabled="true"]):hover { background: var(--warn-tint); color: var(--warn-ink); }
   .menu-item.danger { color: var(--danger-ink); }
   .menu-item.danger:not(:disabled):hover, .menu-item.danger:focus-visible { background: var(--danger-tint); box-shadow: inset 2px 0 0 var(--danger-fill); }
   .menu-item[data-flyout-open] { background: var(--menu-hover); box-shadow: inset 2px 0 0 var(--accent); border-radius: 0 var(--r-1) var(--r-1) 0; }
