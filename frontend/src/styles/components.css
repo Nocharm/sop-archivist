@@ -1325,6 +1325,8 @@
      표 칸 안은 열 폭이 눌리므로 컨테이너로 재지 않고 이을 상대를 늘 접는다 */
   .pick-bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; min-height: 30px; padding-top: 4px; }
   .pick-sep { flex: none; width: 1px; height: 18px; margin-inline: 2px; background: var(--line-2); }
+  /* 단추 줄 아래 한 줄 알림(짝째 잇기가 함께 옮기는 이음, F1-R4) - 넘치면 줄임표, 전체 글은 툴팁 */
+  .pick-note { min-width: 0; padding-top: 2px; font-size: 12px; line-height: 16px; color: var(--ink-2); }
   .pick-tools { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 2px; container-type: inline-size; }
   .cell-piece .pick-tools { container-type: normal; }
   .pick-tools > .mbtn {

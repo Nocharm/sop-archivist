@@ -8,6 +8,7 @@ import { Combine, Ellipsis, Link2, ListTree, Scissors, Spline, Unlink, ArrowDown
 import { useRef, useState, type MouseEvent } from "react";
 
 import { Menu } from "@/components/ui/menu";
+import { Truncate } from "@/components/ui/motion";
 import { isMousePress } from "@/lib/assign-key-target";
 import { useI18n } from "@/lib/i18n";
 import type { PickSide } from "@/lib/doc-shape-model";
@@ -20,6 +21,8 @@ export interface PickBarProps {
   keyOf: (id: PickToolId | "link") => string | null;
   busy: boolean;
   testId: string;
+  /** 단추 줄 아래 한 줄 알림 - 짝째 잇기가 함께 옮기는 이음("짝 EN도 옮김: C-7 → C-3", F1-R4). 비면 그리지 않는다 */
+  note?: string;
   onLink: () => void;
   onStartLink: (to: PickSide) => void;
   onTool: (id: PickToolId) => void;
@@ -35,7 +38,7 @@ function returnFocus(event: MouseEvent<HTMLElement>) {
   if (isMousePress(event)) event.currentTarget.closest<HTMLElement>(".pane-body")?.focus({ preventScroll: true });
 }
 
-export function PickBar({ bar, toolLabel, keyOf, busy, testId, onLink, onStartLink, onTool, onMore }: PickBarProps) {
+export function PickBar({ bar, toolLabel, keyOf, busy, testId, note = "", onLink, onStartLink, onTool, onMore }: PickBarProps) {
   const { t } = useI18n();
   const moreRef = useRef<HTMLButtonElement>(null);
   const toolsRef = useRef<HTMLSpanElement>(null);
@@ -59,98 +62,105 @@ export function PickBar({ bar, toolLabel, keyOf, busy, testId, onLink, onStartLi
   const linkKey = keyOf("link");
   const isLinkOff = busy || link?.reasonKey != null;
   return (
-    <div className="pick-bar" role="group" aria-label={t("assign.pick.bar")} data-testid={testId}>
-      {link && (
-        <button
-          type="button"
-          className="btn pri h-7 pick-link"
-          data-part="link"
-          data-kind={link.kind}
-          data-testid={`${testId}-link`}
-          aria-disabled={isLinkOff ? "true" : undefined}
-          data-tip={link.reasonKey ? t(link.reasonKey) : undefined}
-          onClick={(event) => {
-            returnFocus(event);
-            if (!isLinkOff) onLink();
-          }}
-        >
-          {link.kind === "unlink" ? <Unlink size={14} strokeWidth={1.5} aria-hidden /> : <Link2 size={14} strokeWidth={1.5} aria-hidden />}
-          {t(LINK_KEYS[link.kind])}
-          {link.isEnter ? <kbd>↵</kbd> : linkKey !== null && <kbd>{linkKey}</kbd>}
-        </button>
-      )}
-      {link && tools.length > 0 && <span className="pick-sep" data-part="sep" aria-hidden />}
-      {(tools.length > 0 || startLink || more.length > 0) && (
-        <span ref={toolsRef} className="pick-tools">
-          {tools.map((tool) => {
-            const Icon = TOOL_ICONS[tool.id];
-            const key = keyOf(tool.id);
-            const name = `${toolLabel(tool.id)}${key ? ` ${key}` : ""}`;
-            const reason = tool.reasonKey ? t(tool.reasonKey) : null;
-            const isOff = busy || tool.reasonKey !== null;
-            return (
-              <button
-                key={tool.id}
-                type="button"
-                className="mbtn"
-                data-part={tool.id}
-                data-testid={`${testId}-tool-${tool.id}`}
-                aria-disabled={isOff ? "true" : undefined}
-                aria-label={reason ?? name}
-                data-tip={reason ?? name}
-                onClick={(event) => {
-                  returnFocus(event);
-                  if (!isOff) onTool(tool.id);
-                }}
-              >
-                <Icon size={15} strokeWidth={1.5} aria-hidden />
+    <>
+      <div className="pick-bar" role="group" aria-label={t("assign.pick.bar")} data-testid={testId}>
+        {link && (
+          <button
+            type="button"
+            className="btn pri h-7 pick-link"
+            data-part="link"
+            data-kind={link.kind}
+            data-testid={`${testId}-link`}
+            aria-disabled={isLinkOff ? "true" : undefined}
+            data-tip={link.reasonKey ? t(link.reasonKey) : undefined}
+            onClick={(event) => {
+              returnFocus(event);
+              if (!isLinkOff) onLink();
+            }}
+          >
+            {link.kind === "unlink" ? <Unlink size={14} strokeWidth={1.5} aria-hidden /> : <Link2 size={14} strokeWidth={1.5} aria-hidden />}
+            {t(LINK_KEYS[link.kind])}
+            {link.isEnter ? <kbd>↵</kbd> : linkKey !== null && <kbd>{linkKey}</kbd>}
+          </button>
+        )}
+        {link && tools.length > 0 && <span className="pick-sep" data-part="sep" aria-hidden />}
+        {(tools.length > 0 || startLink || more.length > 0) && (
+          <span ref={toolsRef} className="pick-tools">
+            {tools.map((tool) => {
+              const Icon = TOOL_ICONS[tool.id];
+              const key = keyOf(tool.id);
+              const name = `${toolLabel(tool.id)}${key ? ` ${key}` : ""}`;
+              const reason = tool.reasonKey ? t(tool.reasonKey) : null;
+              const isOff = busy || tool.reasonKey !== null;
+              return (
+                <button
+                  key={tool.id}
+                  type="button"
+                  className="mbtn"
+                  data-part={tool.id}
+                  data-testid={`${testId}-tool-${tool.id}`}
+                  aria-disabled={isOff ? "true" : undefined}
+                  aria-label={reason ?? name}
+                  data-tip={reason ?? name}
+                  onClick={(event) => {
+                    returnFocus(event);
+                    if (!isOff) onTool(tool.id);
+                  }}
+                >
+                  <Icon size={15} strokeWidth={1.5} aria-hidden />
+                  <span className="mbtn-label" aria-hidden>
+                    {name}
+                  </span>
+                </button>
+              );
+            })}
+            {startLink && tools.length > 0 && <span className="pick-sep" data-part="sep" aria-hidden />}
+            {startLink && (
+              <button type="button" className="mbtn" data-part="start" data-testid={`${testId}-start`} aria-label={t("assign.pick.start")} data-tip={t("assign.pick.start")} onClick={(event) => {
+                returnFocus(event);
+                onStartLink(startLink);
+              }}>
+                <Spline size={15} strokeWidth={1.5} aria-hidden />
                 <span className="mbtn-label" aria-hidden>
-                  {name}
+                  {t("assign.pick.start")}
                 </span>
               </button>
-            );
-          })}
-          {startLink && tools.length > 0 && <span className="pick-sep" data-part="sep" aria-hidden />}
-          {startLink && (
-            <button type="button" className="mbtn" data-part="start" data-testid={`${testId}-start`} aria-label={t("assign.pick.start")} data-tip={t("assign.pick.start")} onClick={(event) => {
-              returnFocus(event);
-              onStartLink(startLink);
-            }}>
-              <Spline size={15} strokeWidth={1.5} aria-hidden />
-              <span className="mbtn-label" aria-hidden>
-                {t("assign.pick.start")}
-              </span>
-            </button>
-          )}
-          {more.length > 0 && (
-            <button ref={moreRef} type="button" className="mbtn" data-part="more" data-testid={`${testId}-more`} aria-label={moreLabel} data-tip={moreLabel} aria-haspopup="menu" aria-expanded={hidden !== null} onClick={openMore}>
-              <Ellipsis size={15} strokeWidth={1.5} aria-hidden />
-            </button>
-          )}
-        </span>
+            )}
+            {more.length > 0 && (
+              <button ref={moreRef} type="button" className="mbtn" data-part="more" data-testid={`${testId}-more`} aria-label={moreLabel} data-tip={moreLabel} aria-haspopup="menu" aria-expanded={hidden !== null} onClick={openMore}>
+                <Ellipsis size={15} strokeWidth={1.5} aria-hidden />
+              </button>
+            )}
+          </span>
+        )}
+        {hidden !== null && (
+          <Menu anchorRef={moreRef} onClose={() => setHidden(null)} testId={`${testId}-more-list`} align="end" label={t("assign.pick.more")}>
+            {tools.filter((tool) => hidden.includes(tool.id)).map((tool) => (
+              <button key={tool.id} type="button" role="menuitem" className="menu-item" aria-disabled={busy || tool.reasonKey !== null ? "true" : undefined} data-testid={`${testId}-more-${tool.id}`} onClick={() => {
+                if (busy || tool.reasonKey !== null) return;
+                setHidden(null);
+                onTool(tool.id);
+              }}>
+                {tool.reasonKey ? t(tool.reasonKey) : toolLabel(tool.id)}
+              </button>
+            ))}
+            {more.map((id) => (
+              <button key={id} type="button" role="menuitem" className="menu-item" data-testid={`${testId}-more-${id}`} onClick={() => {
+                setHidden(null);
+                onMore(id);
+              }}>
+                {id === "show_linked" ? <ListTree size={14} strokeWidth={1.5} aria-hidden /> : id === "unlink" ? <Unlink size={14} strokeWidth={1.5} aria-hidden /> : null}
+                {t(MORE_KEYS[id])}
+              </button>
+            ))}
+          </Menu>
+        )}
+      </div>
+      {link && link.kind !== "unlink" && note && (
+        <p className="pick-note" data-testid={`${testId}-note`}>
+          <Truncate text={note} />
+        </p>
       )}
-      {hidden !== null && (
-        <Menu anchorRef={moreRef} onClose={() => setHidden(null)} testId={`${testId}-more-list`} align="end" label={t("assign.pick.more")}>
-          {tools.filter((tool) => hidden.includes(tool.id)).map((tool) => (
-            <button key={tool.id} type="button" role="menuitem" className="menu-item" aria-disabled={busy || tool.reasonKey !== null ? "true" : undefined} data-testid={`${testId}-more-${tool.id}`} onClick={() => {
-              if (busy || tool.reasonKey !== null) return;
-              setHidden(null);
-              onTool(tool.id);
-            }}>
-              {tool.reasonKey ? t(tool.reasonKey) : toolLabel(tool.id)}
-            </button>
-          ))}
-          {more.map((id) => (
-            <button key={id} type="button" role="menuitem" className="menu-item" data-testid={`${testId}-more-${id}`} onClick={() => {
-              setHidden(null);
-              onMore(id);
-            }}>
-              {id === "show_linked" ? <ListTree size={14} strokeWidth={1.5} aria-hidden /> : id === "unlink" ? <Unlink size={14} strokeWidth={1.5} aria-hidden /> : null}
-              {t(MORE_KEYS[id])}
-            </button>
-          ))}
-        </Menu>
-      )}
-    </div>
+    </>
   );
 }

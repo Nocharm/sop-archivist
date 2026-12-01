@@ -29,9 +29,10 @@ import { buildCaptionSlot, type CaptionCandidate } from "@/lib/caption-slot-mode
 import { countJoinedLines } from "@/lib/join-sentence-model";
 import { canMakeOtherLanguage, isRecommendationPicked, listCoConfirmed, listSiblingPlaces, pickNearby, type Recommendation } from "@/lib/assign-model";
 import { readRewrites } from "@/lib/ai-suggestion-model";
-import { getDestinationId, hasRowLanguage, isHeadingSourceUnit, isPlaceOption, listTreeOptions, listTreeRows, isSentenceUnit, isTranslationOf, listJoinedTargetIds, listLinkLeftovers, pickLinkUnits, previewLinkChange, previewSlotChange, readCheckKey, readSlotKind, type Destination, type DestinationOption } from "@/lib/classify-model";
+import { getDestinationId, hasRowLanguage, isHeadingSourceUnit, isPlaceOption, listTreeOptions, listTreeRows, isSentenceUnit, isTranslationOf, listJoinedTargetIds, previewLinkChange, previewSlotChange, readCheckKey, readSlotKind, type Destination, type DestinationOption } from "@/lib/classify-model";
 import { readSectionNumber } from "@/lib/composed-model";
 import { formatKst } from "@/lib/datetime";
+import { collectPairUnits, planPairLink } from "@/lib/pair-link-model";
 import { findNearestCut } from "@/lib/paper-model";
 import { getNewDocumentsHref } from "@/lib/stages";
 import { describePrimary } from "@/lib/primary-model";
@@ -51,9 +52,9 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
     t, bundleId, canEdit, unitsKey, reloadData, docViews, tobeData, aiJobs, aiOn, aiBusy, suggestions, invalidUnitIds, unitMap, written,
     writtenMap, rowOfUnit, options, isDrafting, hiddenPlace, legacyMove, openTranslations, translationBlocked, settleTranslations, mode, activeKey, row, isNewEdit, hasSolo, tocOpen, setTocOpen, newRemarks,
     setNewRemarks, cutUnitId, focusNew, groupData, draft, editing, savedDestination, destination, rowUnits, rowLangs, firstDecision,
-    systemHold, reasonNow, setDraft, rowLive, aiDest, aiWhy, recommendations, linkIds, pickedGroups, saveGroupData,
+    systemHold, reasonNow, setDraft, rowLive, aiDest, aiWhy, recommendations, linkIds, saveGroupData,
     viewOf, oldView, splitByUnit, shape, shapeView, shapeModel, soloUnits, cutLine, writtenDocs, composedDoc, view, changeView, askAiScope,
-    setRemarkEdit, firstTextRef, busy, isAnyPending, accOpen, toggleAcc, saveUnits, slots, aiUnfilled, draftPlace, draftSectionKey, draftPosition,
+    setRemarkEdit, firstTextRef, busy, isAnyPending, accOpen, toggleAcc, slots, aiUnfilled, draftPlace, draftSectionKey, draftPosition,
     placeResolved, setRefEntryId, moveRow, hasUnitDraft, isFixedCaption, rowViewUnits, rowSplitUnit, rowSplit, splitBlocked, rowRefUnit,
     refBlocked, isCaptionGateOn, rowCaptionRefs, refCandidates, shapeLines, shapeFirstId, slotPlaces, slotCellTables, startCaptionPick,
     shapeMode, headingBack, rewrap, bandBack, stepBase, refPendingIds, refDetail, refInfo, runUnitEdit, clearNoise, openNoiseReason, noisePick, runCaptionRefChange,
@@ -419,12 +420,13 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
     for (const item of pickedRows) if (!translatedIds.has(item.target_id)) byLang.set(item.lang, (byLang.get(item.lang) ?? 0) + 1);
     const mergedWith = [...new Set(pickedRows.flatMap((item) => item.source_unit_ids).filter((id) => !row?.unitIds.includes(id)))].map((id) => unitMap.get(id)?.display_id ?? String(id));
     const auto = [...byLang.values()].some((count) => count > 1) ? "split" : mergedWith.length > 0 ? "merged" : null;
-    // 잇지 않는 언어의 짝 조각은 판단이 있으면 지금 그대로 함께 저장된다 - 줄이 아니라 함께 확정되는 쪽으로 보인다.
-    // 판단이 없으면 저장에서 빠지고 서버가 같은 저장 안에서 짝을 풀어 제 줄로 남긴다(아래 알림)
-    const linkedLangs = new Set(destination.kind === "join" && joinItem ? [joinItem.lang] : pickedRows.map((item) => item.lang));
-    const savedRowIds = destination.kind === "link" || destination.kind === "join" ? pickLinkUnits(rowUnits, linkedLangs).map((unit) => unit.unit_id) : (row?.unitIds ?? []);
-    const leftovers = pickedGroups.isLoading ? [] : listLinkLeftovers(destination, { units: saveUnits, group: saveGroupData });
-    const coConfirmed = saveGroupData ? listCoConfirmed(saveGroupData, [...savedRowIds, ...leftovers], listJoinedTargetIds(destination)) : [];
+    // 짝째 잇기(F1) - 짝 둘 다 잇는다. 한 언어뿐인 New에 함께 실리는 다른 언어는 번역 이음으로 보인다. 짝 안의 삭제한 조각은 함께 확정되는 쪽이다
+    const isLinking = destination.kind === "link" || destination.kind === "join";
+    const rowOlds = rowUnits.map((unit) => ({ id: unit.unit_id, lang: unit.lang, pair_id: unit.pair_id, disposition: unit.decision.disposition }));
+    const linkedNews = (destination.kind === "join" && joinItem ? [joinItem] : pickedRows).map((item) => ({ key: item.target_id, lang: item.lang, partner_target_id: null }));
+    const translationLinkIds = isLinking ? new Set([...planPairLink({ olds: rowOlds, news: linkedNews }).translationTargets].filter((id) => !translatedIds.has(id))) : new Set<number>();
+    const savedRowIds = isLinking ? collectPairUnits(rowOlds).map((unit) => unit.id) : (row?.unitIds ?? []);
+    const coConfirmed = saveGroupData ? listCoConfirmed(saveGroupData, savedRowIds, listJoinedTargetIds(destination)) : [];
     const spansDocs = new Set(pickedRows.map((item) => item.target_doc_id)).size > 1;
     return (
       <Refresh key={shapeFirstId ?? ""} token={chosenToken} className="chosen-box" testId="assign-chosen">
@@ -444,6 +446,7 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
           <LinkChoice
             rows={pickedRows}
             translatedIds={translatedIds}
+            translationLinkIds={translationLinkIds}
             changes={Object.fromEntries(pickedRows.map((item) => [item.target_id, previewLinkChange({ kind: item.kind, lang: item.lang, confirmed_text: item.text, change_type: item.change_type, source_unit_ids: item.source_unit_ids }, rowUnits, row?.unitIds ?? [])]))}
             auto={auto}
             mergedWith={mergedWith}
@@ -482,11 +485,6 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
           </p>
         )}
         {spansDocs && <p className="text-xs text-ink-2">{t("assign.duplicateReason")}</p>}
-        {leftovers.length > 0 && (
-          <p className="text-xs text-ink-2" data-testid="assign-link-leftover">
-            {t("assign.leftover.note", { ids: leftovers.map((id) => unitMap.get(id)?.display_id ?? String(id)).join(", ") })}
-          </p>
-        )}
         {coConfirmed.length > 0 && (
           <div className="grid gap-0.5" data-testid="assign-co-confirmed">
             <span className="text-[11px] font-semibold text-ink-3">{t("assign.coConfirmed")}</span>

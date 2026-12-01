@@ -53,7 +53,7 @@ import { resolveLineParam } from "@/lib/assign-line-param";
 import { readAssignView, writeAssignView } from "@/lib/assign-view-prefs";
 import { loadBundle, useBundle } from "@/lib/bundle-store";
 import { describeDecisionStep, getAssignUndoKey, IN_PLACE_EDIT_OPS, isUnitEditStep, pickSaveOp, shouldDropSelectionOnStep } from "@/lib/decision-step-model";
-import { buildCellOwners, buildDestinationOptions, buildGroupSave, buildRows, buildSentenceSlots, describeLegacyMove, findSystemHold, getDestinationId, hasDraftChange, isSentenceUnit, listJoinedTargetIds, listLinkLeftovers, listPickOptions, listUnpairedKeys, readDestination, readHiddenPlace, readHumanReason, stepInList, type CellSource, type ClassifyFilter, type ClassifyRow, type Destination, type DestinationOption, type DropPosition, type RowDraft } from "@/lib/classify-model";
+import { buildCellOwners, buildDestinationOptions, buildGroupSave, buildRows, buildSentenceSlots, describeLegacyMove, findSystemHold, getDestinationId, hasDraftChange, isSentenceUnit, listJoinedTargetIds, listPickOptions, listUnpairedKeys, readDestination, readHiddenPlace, readHumanReason, stepInList, type CellSource, type ClassifyFilter, type ClassifyRow, type Destination, type DestinationOption, type DropPosition, type RowDraft } from "@/lib/classify-model";
 import { buildDocDashboard } from "@/lib/doc-dashboard-model";
 import { isDecisionKind, listEditUnitIds, listTableUnitIds, NO_PICK, NO_PLACE, planReload, readEditKind, readEditPlace, readNewUnit, readPendingLabelKey, toggleNewPick, type NewPick, type OldPick, type Pending, type PendingPlace, type SidePick } from "@/lib/assign-focus-model";
 import { readEditLabelKey, readKeyLabelKey, trimReason } from "@/lib/command-label";
@@ -81,6 +81,7 @@ import { buildTranslationDecision, isTranslationBlocked, listRowTranslations } f
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { navigate } from "@/lib/nav-buffer";
 import { buildNewOverlay, hasStrayUnit, readUnlinkableKey } from "@/lib/new-overlay-model";
+import { planPairLink } from "@/lib/pair-link-model";
 import { buildPickBar, PICK_TOOL_LABEL_KEYS, resolveEnter, type PickLink, type PickMoreId, type PickToolId } from "@/lib/pick-bar-model";
 import { buildLinkSave } from "@/lib/link-save-model";
 import { buildIdenticalBatches } from "@/lib/match-model";
@@ -2568,16 +2569,14 @@ export function useAssignPage() {
   /**
    * 묶음 저장 응답의 짝 정리를 화면에 반영한다 - 짝은 서버가 같은 저장 안에서 확정하거나 푼다(제품 명세 §6.5).
    * 푼 짝이 있을 때만 원문 보기를 다시 받는다 - 줄은 보기의 짝에서 나온다. 확정만 됐으면 줄이 그대로이고 이 화면은 짝 상태도 문서 revision도 쓰지 않는다.
-   * 이 줄의 짝이 풀렸으면 거르기 자리의 짝 줄을 풀린 줄들로 바꾸고 true - 남은 문장이 목록에서 사라지지 않게.
+   * 이 줄의 짝이 풀렸으면(짝 안의 삭제한 단위 등 - 잇기는 짝을 풀지 않는다, F1) 거르기 자리의 짝 줄을 풀린 줄들로 바꾼다 - 남은 문장이 목록에서 사라지지 않게.
    */
-  function applyPairSettle(savedRow: ClassifyRow, saved: Group, leftovers: number[]): boolean {
+  function applyPairSettle(savedRow: ClassifyRow, saved: Group) {
     const dissolved = saved.pairs_dissolved ?? [];
     if (dissolved.length > 0) requestReload({ ...NO_RELOAD_ASK, docs: "all" });
-    if (savedRow.pairId === null || !dissolved.includes(savedRow.pairId)) return false;
+    if (savedRow.pairId === null || !dissolved.includes(savedRow.pairId)) return;
     setSnapshot((prev) => prev && { ...prev, keys: prev.keys.flatMap((key) => (key === savedRow.key ? listUnpairedKeys(savedRow) : [key])) });
-    const ids = leftovers.map((id) => liveRef.current.unitMap.get(id)?.display_id ?? String(id)).join(", ");
-    showToast(leftovers.length > 0 ? t("assign.leftover.split", { ids }) : t("assign.pairDissolved"));
-    return true;
+    showToast(t("assign.pairDissolved"));
   }
 
   /** 이 저장에 사유가 꼭 있어야 하는 까닭 - 없으면 null. 삭제·이동은 선택이다(비면 결과물이 "삭제"·"이동"으로 적는다, 요청서 4번) */
@@ -2639,15 +2638,12 @@ export function useAssignPage() {
       return;
     }
     const saveRow = row;
-    // 한 언어만 이어 짝이 풀리는 저장은 남은 문장으로 간다 - 결과 박스가 응답 뒤에 정해지는 장벽이다. 묶음을 아직 모르면 풀릴 수 있다고 본다
     // 고르지 않은 카드의 문장이 든 묶음은 아직 부르지 않았다 - 나갈 때 받아 전제를 본다
     const isGroupKnown = isLoaded && (pick?.kind !== "card" || listJoinedTargetIds(target).every((id) => knownTargets.has(id)));
     const groups = isGroupKnown && groupData !== null ? [groupData, ...(pickedGroups.data ?? [])] : null;
-    const isLinking = action === "confirm" && saveRow.pairId !== null && (target?.kind === "link" || target?.kind === "join");
-    const isSplit = isLinking && (groups === null || listLinkLeftovers(target, { units: saveUnits, group: saveGroupData }).length > 0);
     const isDelete = target !== null ? target.kind === "delete" : isRowDeleted;
-    // 다음 미확정 줄로 - 지금 줄은 거르기 자리에 남는다. 놓인 문장에 잇기는 그 줄에 머문다(MD 1 F12 E4)
-    const next = shouldAdvanceAfterSave({ action, destinationKind: target?.kind ?? null, isSplit }) ? pickNextAfterSave(saveRow, isDelete ? "below" : "open") : null;
+    // 다음 미확정 줄로 - 지금 줄은 거르기 자리에 남는다. 놓인 문장에 잇기는 그 줄에 머문다(MD 1 F12 E4). 짝째 잇기는 짝을 풀지 않아 장벽이 없다(F1)
+    const next = shouldAdvanceAfterSave({ action, destinationKind: target?.kind ?? null }) ? pickNextAfterSave(saveRow, isDelete ? "below" : "open") : null;
     const command: Extract<WriteCommand, { kind: "save" }> = {
       kind: "save",
       action,
@@ -2663,7 +2659,6 @@ export function useAssignPage() {
       groups,
       isChecked: isGroupKnown,
       isPick: isDeletePick,
-      isSplit,
       nextKey: next?.key ?? null,
       // 엮은 문서의 칸에 놓는 확정은 어디 몇 번이 되는지 알리고 되돌리기를 단다(MD 2 S3) - 저장 전 자리로 센다
       placedNote: action === "confirm" && !pick ? formatPlacedToast() : null,
@@ -2691,7 +2686,7 @@ export function useAssignPage() {
     const revisionOf = (unit: UnitRow) => writeLog.resolveRevision(unit.unit_id, command.seen, group.units.find((item) => item.unit_id === unit.unit_id)?.decision.revision ?? unit.decision.revision);
     // 고친 칸만 글을 보낸다 - 손대지 않은 AI 제안은 글·종류를 비워 보내 제안 그대로 받는다
     const context = {
-      units: units.map((unit) => ({ id: unit.unit_id, kind: unit.kind, lang: unit.lang, text: unit.text, content_start: unit.content_start, revision: revisionOf(unit) })),
+      units: units.map((unit) => ({ id: unit.unit_id, kind: unit.kind, lang: unit.lang, text: unit.text, content_start: unit.content_start, revision: revisionOf(unit), pair_id: unit.pair_id })),
       group,
       tables: buildTables(docId, unitIds),
       captions: buildCaptions(docId, unitIds),
@@ -2699,7 +2694,6 @@ export function useAssignPage() {
     const body = buildGroupSave({ ...draft, destination, reason }, context, action, action === "hold" ? reason.trim() : "");
     // Use로 받은 제안을 싣는다 - 서버가 판단에 잇고 채택(그대로·고침·버림)을 남긴다
     if (draft.suggestionId) body.suggestion_id = draft.suggestionId;
-    const leftovers = body.release_unit_ids ?? [];
     // 끌어 놓은 자리를 실은 저장이면 미리 고침도 그 자리에 넣는다 - 끝에 넣으면 다시 읽을 때 줄이 뛴다
     const sectionKey = getSectionKey(destination);
     const at = draft.position && sectionKey !== null && body.targets.some((target) => target.position !== undefined) ? { sectionKey, after: draft.position.after } : null;
@@ -2711,19 +2705,11 @@ export function useAssignPage() {
     if (command.placedNote !== null) showToast(command.placedNote, "ok", { action: { label: t("common.undo"), run: () => undoStepRef.current("undo") } });
     else showToast(action === "hold" ? t("classify.held") : t("classify.confirmed"));
     const savedRow = liveRef.current.rowMap.get(rowKey);
-    const isSplit = savedRow !== undefined && applyPairSettle(savedRow, saved, leftovers) && leftovers.length > 0;
-    if (action === "confirm" && destination?.kind === "join" && !isSplit && liveRef.current.activeKey === rowKey) setEditFocus({ key: rowKey });
+    if (savedRow !== undefined) applyPairSettle(savedRow, saved);
+    if (action === "confirm" && destination?.kind === "join" && liveRef.current.activeKey === rowKey) setEditFocus({ key: rowKey });
     if (action === "confirm" && !isPick && destination !== null) showSent(unitIds, destination, saved, command.nextKey ?? rowKey, at);
     dropSentDraft(rowKey, draft, reason);
-    // 장벽이면 줄은 아래에서 곧바로 받는다
-    requestReload(command.isSplit ? { ...askAll(false), units: [] } : askAll(false));
-    if (!command.isSplit) return;
-    // 한 언어만 이어 짝을 풀었으면 남은 문장의 줄로 옮긴다 - 다시 받아 그 줄이 생긴 뒤, 그 사이 다른 줄을 고르지 않았을 때. 풀리지 않았으면 다음 줄
-    const next = savedRow !== undefined && shouldAdvanceAfterSave({ action, destinationKind: destination?.kind ?? null, isSplit }) ? pickNextAfterSave(savedRow, "open") : null;
-    const follow = isSplit ? leftovers[0] : (next?.unitId ?? null);
-    focusCtl.succeed(ctx.id, { docId, revision: null, pickUnitId: follow });
-    ctx.respond();
-    await placeReload({ ...NO_RELOAD_ASK, docs: "all", units: "all" }, ctx);
+    requestReload(askAll(false));
   }
 
   /** 저장에 실을 관계 묶음 - 줄의 Unit과 고른 문장들의 것. seen은 누른 때 보고 있던 묶음이라 새 문장의 revision은 그것으로 잠근다 */
@@ -2840,6 +2826,19 @@ export function useAssignPage() {
     tools: barTools,
   });
   const barLink = pickBar.link;
+  /** 이은 New 문장(칸 문장 포함)의 언어 - 목록에 아직 없으면 undefined */
+  function readTargetLang(targetId: number): ViewUnit["lang"] | undefined {
+    return writtenMap.get(targetId)?.lang ?? cellOwners.get(targetId)?.table?.cells.find((cell) => cell.target_id === targetId)?.lang;
+  }
+  // 짝째 잇기가 옮기는 짝의 다른 이음(F1-R4) - 띠에 "짝 EN도 C-7 → C-3"으로 미리 보이고 Enter가 함께 옮긴다. 고른 박스 자신의 바꿔 잇기는 단추가 말한다
+  const barLangs = barLink !== null && barLink.kind !== "unlink" ? barLink.result.map(readTargetLang) : [];
+  const pairMoves = barLink === null || barLangs.length === 0 || barLangs.some((lang) => lang === undefined) ? [] : planPairLink({
+    olds: rowUnits.map((unit) => ({ id: unit.unit_id, lang: unit.lang, pair_id: unit.pair_id, disposition: unit.decision.disposition })),
+    news: barLink.result.map((id, index) => ({ key: id, lang: barLangs[index] ?? "neutral", partner_target_id: null })),
+    links: new Map(rowUnits.map((unit) => [unit.unit_id, listRowLinks([unit.unit_id])])),
+  }).moved.filter((move) => move.unitId !== pickedId);
+  const formatTargetLabel = (targetId: number) => { const target = findWrittenRow(targetId); return target ? `${target.doc_code} ${target.section_path || target.order_index}` : String(targetId); };
+  const pairMoveNote = pairMoves.map((move) => t("assign.pick.pairMoves", { lang: (unitMap.get(move.unitId)?.lang ?? "").toUpperCase(), from: formatTargetLabel(move.from), to: formatTargetLabel(move.to) })).join(" · ");
   // 확정 단추가 잇기다 - 양쪽을 고른 채 박스를 눌렀을 때(이름 "잇기 → New n", ↵ 표시는 단추 줄에)
   const primaryLink = barLink !== null && barLink.kind !== "unlink" && pickBar.enter.kind !== "confirm" ? barLink : null;
   const primaryLinkLabel = primaryLink === null ? "" : (() => { const target = findWrittenRow(primaryLink.targetIds[0] ?? -1); return target ? `${target.doc_code} ${target.section_path || target.order_index}` : ""; })();
@@ -2857,14 +2856,6 @@ export function useAssignPage() {
     blockKey: destination !== null ? confirmBlockKey : readConfirmBlockKey({ isRefGate, isCaptionGate: isCaptionGateFor(primaryCards[0]?.destination ?? null), isHiddenPlace: hiddenPlace !== null, isLegacyMove: legacyMove !== null }),
     orderPreviewTableId: orderPreview !== null && !orderPreview.isSame ? orderPreview.tableId : null,
   });
-
-  /** 이 줄의 이음 결과에 없는 언어가 남나 - 한 언어만 이어 짝이 풀리면 결과 박스가 응답 뒤에 정해진다(장벽). 언어를 모르면 풀린다고 본다 */
-  function isLinkSplit(linkRow: ClassifyRow, result: readonly number[]): boolean {
-    if (linkRow.pairId === null || result.length === 0) return false;
-    const langs = new Set(result.map((id) => written.find((item) => item.target_id === id)?.lang ?? written.flatMap((item) => item.table?.cells ?? []).find((cell) => cell.target_id === id)?.lang));
-    if (langs.has(undefined)) return true;
-    return linkRow.unitIds.some((id) => { const lang = unitMap.get(id)?.lang; return (lang === "ko" || lang === "en") && !langs.has(lang); });
-  }
 
   /**
    * 잇기 · 바꿔 잇기 · 더해 잇기 · 끊기 - 누른 순간의 줄과 문장을 잡아 줄에 세우고 즉시 다음 박스로(판단 저장과 같은 규칙). 잇고 나면 New 고름을 비운다.
@@ -2886,14 +2877,13 @@ export function useAssignPage() {
       setRemarkEdit({ kind: "row", need: "duplicate", then: "link", link, askId: commands.openAsk() });
       return;
     }
-    const isSplit = isLinkSplit(linkRow, link.result);
-    const next = isUnlink || isSplit || keepPicks || mode === "unsourced" ? null : pickNextAfterSave(linkRow, "open");
+    const next = isUnlink || keepPicks || mode === "unsourced" ? null : pickNextAfterSave(linkRow, "open");
     const pending = drafts[linkRow.key];
     if (pending !== undefined && hasDraftChange(pending)) {
       dropDraft(linkRow.key);
       showToast(t("assign.pick.linkedDropDraft"), "info");
     }
-    commands.enqueue({ kind: "link", docId: linkRow.documentId, rowKey: linkRow.key, unitIds: linkRow.unitIds, boxId: resolveBoxUnit(link.unitId, viewUnitMap), targetIds: link.targetIds, result: link.result, link: link.kind, remark: remark ?? (linkRow.key === activeKey && draft.reason !== null ? draft.reason : null), seen: readSeen(linkRow.unitIds), isSplit, nextKey: next?.key ?? null });
+    commands.enqueue({ kind: "link", docId: linkRow.documentId, rowKey: linkRow.key, unitIds: linkRow.unitIds, boxId: resolveBoxUnit(link.unitId, viewUnitMap), targetIds: link.targetIds, result: link.result, link: link.kind, remark: remark ?? (linkRow.key === activeKey && draft.reason !== null ? draft.reason : null), seen: readSeen(linkRow.unitIds), nextKey: next?.key ?? null });
     if (keepPicks) return;
     if (mode === "unsourced") {
       // 출처 없는 New는 New가 이끈다 - 다음 출처 없는 문장을 고른다(누른 것이 아니라 Enter는 아직 잇기가 아니다)
@@ -2928,7 +2918,7 @@ export function useAssignPage() {
     if (bar.enter.kind === "noop") showToast(t(bar.enter.noticeKey), bar.link.kind === "unlink" ? "info" : "error");
     else runLink(bar.link, null, true);
     if (bar.enter.kind !== "noop") {
-      const next = isLinkSplit(dropRow, bar.link.result) ? null : pickNextAfterSave(dropRow, "open");
+      const next = pickNextAfterSave(dropRow, "open");
       if (next !== null) {
         focusCtl.pick({ side: "old", pick: { kind: "unit", docId: dropRow.documentId, unitId: next.unitId } }, true);
         scrollToUnit(next.unitId);
@@ -2937,7 +2927,7 @@ export function useAssignPage() {
   }
 
   /** 잇기 · 끊기의 보내기 - 그 줄과 결과 문장의 묶음을 보낼 때 새로 읽는다(줄 묶음을 기다리지 않는다), 판단 revision은 앞 응답의 것이 이긴다 */
-  async function sendLink(command: Extract<WriteCommand, { kind: "link" }>, ctx: SendContext) {
+  async function sendLink(command: Extract<WriteCommand, { kind: "link" }>) {
     const { docId, rowKey, result, targetIds, remark } = command;
     const unitIds = [...command.unitIds];
     const group = await loadSaveGroup(unitIds, { kind: "link", targetIds: [...result] }, []);
@@ -2951,7 +2941,6 @@ export function useAssignPage() {
     const save = buildLinkSave({ row: { unitIds }, units, groups: [group], result, reason, tables: buildTables(docId, unitIds) });
     const focus = targetIds[0] === undefined ? { focus_unit_id: unitIds[0] } : { focus_unit_id: unitIds[0], focus_target_id: targetIds[0] };
     const savedRow = liveRef.current.rowMap.get(rowKey);
-    let released: number[] = [];
     if (save.kind === "clear") {
       if (save.units.length > 0) {
         writeLog.noteUnknown([...unitIds, ...(await clearDecisions(bundleId, save.units, buildUndo({ step_key: genId(), ...focus })))]);
@@ -2963,16 +2952,10 @@ export function useAssignPage() {
       noteSaved(saved);
       markRecorded();
       showToast(t(command.link === "unlink" ? "assign.cellLink.unlinked" : "match.linked"));
-      released = save.released;
-      if (savedRow !== undefined) applyPairSettle(savedRow, saved, released);
+      if (savedRow !== undefined) applyPairSettle(savedRow, saved);
       if (command.link !== "unlink") showSent(unitIds, { kind: "link", targetIds: [...result] }, saved, command.nextKey ?? rowKey, null);
     }
-    requestReload(command.isSplit ? { ...askAll(false), units: [] } : askAll(false));
-    if (!command.isSplit) return;
-    // 한 언어만 이어 짝을 풀었으면 남은 문장의 줄로 옮긴다 - 다시 받아 그 줄이 생긴 뒤, 그 사이 다른 줄을 고르지 않았을 때
-    focusCtl.succeed(ctx.id, { docId, revision: null, pickUnitId: released[0] ?? null });
-    ctx.respond();
-    await placeReload({ ...NO_RELOAD_ASK, docs: "all", units: "all" }, ctx);
+    requestReload(askAll(false));
   }
 
   /** 단추 줄의 ⋯ 메뉴 - 이은 줄 보기(반대쪽 용지를 옮기기만, 고름 그대로) · 끊기 · 그 밖의 손질(우클릭 메뉴) */
@@ -3058,6 +3041,7 @@ export function useAssignPage() {
         keyOf={(toolId) => (toolId === "split" ? formatAssignKey("split") : null)}
         busy={busy}
         testId="assign-pick-bar"
+        note={pairMoveNote}
         onLink={() => barLink && runLink(barLink)}
         onStartLink={startLinkWait}
         onTool={runPickTool}
@@ -3369,7 +3353,7 @@ export function useAssignPage() {
       case "clear":
         return sendClear(command);
       case "link":
-        return sendLink(command, ctx);
+        return sendLink(command);
       case "bulk":
         return sendBulk(command);
       case "figure":

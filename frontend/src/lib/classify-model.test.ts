@@ -23,10 +23,10 @@ import {
   isSentenceUnit,
   isTranslationOf,
   listJoinedTargetIds,
-  listLinkLeftovers,
   listUnpairedKeys,
   readCheckKey,
   pickRowStatus,
+  planRowLink,
   previewLinkChange,
   previewSlotChange,
   describeLegacyMove,
@@ -650,12 +650,12 @@ describe("link destination saves the whole closed group", () => {
     expect(body.targets[0]).toMatchObject({ id: 73, source_unit_ids: [11, 10] });
   });
 
-  it("saves only the language that has a written sentence", () => {
+  it("saves both units of a pair on a written sentence that has one language (F1-R1, R3)", () => {
     const pairUnits = [ONE_UNIT[0], { id: 20, kind: "sentence", lang: "en" as const, text: "Source", revision: 2 }];
     const english = makeTarget({ id: 75, origin: "new_doc", target_doc_id: 9, slot_key: null, lang: "en", status: "unassigned", change_type: null, source_unit_ids: [] });
     const body = buildGroupSave(makeDraft({ destination: { kind: "link", targetIds: [75] } }), { units: pairUnits, group: { units: [], targets: [english] }, tables: new Map() }, "confirm");
-    expect(body.units.map((unit) => unit.unit_id)).toEqual([20]);
-    expect(body.targets[0]).toMatchObject({ id: 75, source_unit_ids: [20] });
+    expect(body.units.map((unit) => unit.unit_id)).toEqual([10, 20]);
+    expect(body.targets[0]).toMatchObject({ id: 75, source_unit_ids: [20, 10] });
   });
 
   it("previews as-is when the written sentence has the same text, otherwise rewritten", () => {
@@ -708,7 +708,7 @@ describe("leaving a link and links next to other placements", () => {
     expect(body.units.map((unit) => [unit.unit_id, unit.disposition])).toEqual([[10, "delete"], [11, "assigned"]]);
   });
 
-  it("linking one language of a placed pair leaves the other language placed", () => {
+  it("linking a placed pair to a one-language sentence moves both languages there (F1-R4)", () => {
     const pairUnits = [ONE_UNIT[0], { id: 20, kind: "sentence", lang: "en" as const, text: "Source", revision: 2 }];
     const koSlot = makeTarget({ id: 80, source_unit_ids: [10], status: "confirmed" });
     const enSlot = makeTarget({ id: 81, lang: "en", source_unit_ids: [20], status: "confirmed" });
@@ -718,8 +718,8 @@ describe("leaving a link and links next to other placements", () => {
       { units: pairUnits, group: { units: [unitOf(10, "ko"), unitOf(20, "en")], targets: [koSlot, enSlot, koWritten] }, tables: new Map() },
       "confirm",
     );
-    expect(body.removed_target_ids).toEqual([80]);
-    expect(body.targets).toContainEqual(expect.objectContaining({ id: 81, source_unit_ids: [20], slot_key: "scope", target_doc_id: 6 }));
+    expect(body.removed_target_ids).toEqual([80, 81]);
+    expect(body.targets).toEqual([expect.objectContaining({ id: 75, source_unit_ids: [10, 20] })]);
     expect(body.units.map((unit) => unit.unit_id)).toEqual([10, 20]);
   });
 
@@ -734,8 +734,8 @@ describe("leaving a link and links next to other placements", () => {
   });
 });
 
-describe("a one-language link on a pair row leaves the other language open", () => {
-  const pairUnits = [ONE_UNIT[0], { id: 20, kind: "sentence", lang: "en" as const, text: "Source", revision: 2 }];
+describe("a one-language link on a pair row links the whole pair (F1)", () => {
+  const pairUnits = [{ ...ONE_UNIT[0], pair_id: 7 }, { id: 20, kind: "sentence", lang: "en" as const, text: "Source", revision: 2, pair_id: 7 }];
   const english = makeTarget({ id: 75, origin: "new_doc", target_doc_id: 9, slot_key: null, lang: "en", status: "unassigned", change_type: null, source_unit_ids: [] });
   const groupUnit = (id: number, lang: "ko" | "en", disposition: Decision["disposition"], status: Decision["status"]): Group["units"][number] => ({
     unit_id: id, display_id: `OLD-1-0${id}`, document_id: 1, kind: "sentence", lang, text: `원문 ${id}`, group_id: null, cell_unit_ids: [],
@@ -747,50 +747,50 @@ describe("a one-language link on a pair row leaves the other language open", () 
   const open = contextOf(groupUnit(10, "ko", "unassigned", "unassigned"));
   const link: Destination = { kind: "link", targetIds: [75] };
 
-  it("leaves the undecided other-language unit out of a confirm save", () => {
+  it("puts both units on the one-language sentence in a confirm save", () => {
     const body = buildGroupSave(makeDraft({ destination: link }), open, "confirm");
-    expect(body.units.map((unit) => unit.unit_id)).toEqual([20]);
+    expect(body.units.map((unit) => [unit.unit_id, unit.disposition])).toEqual([[10, "assigned"], [20, "assigned"]]);
+    expect(body.targets).toEqual([expect.objectContaining({ id: 75, source_unit_ids: [20, 10] })]);
+  });
+
+  it("never releases a pair unit", () => {
+    // 짝을 푸는 길은 짝 풀기 하나다(F1-R5) - 잇기 저장은 release_unit_ids를 싣지 않는다
+    expect(buildGroupSave(makeDraft({ destination: link }), open, "confirm")).not.toHaveProperty("release_unit_ids");
+  });
+
+  it("carries both as assigned in a hold save", () => {
+    const body = buildGroupSave(makeDraft({ destination: link }), open, "hold", "나중에");
+    expect(body.units.map((unit) => [unit.unit_id, unit.disposition])).toEqual([[10, "assigned"], [20, "assigned"]]);
+    expect(body).not.toHaveProperty("release_unit_ids");
+  });
+
+  it("marks the one-language sentence as a translation link", () => {
+    expect([...planRowLink(link, open).translationIds]).toEqual([75]);
+  });
+
+  it("keeps both units while the picked sentence's group has not arrived", () => {
+    const unloaded = { units: pairUnits, group: { units: open.group.units, targets: [] } };
+    expect(planRowLink(link, unloaded).units.map((unit) => unit.id)).toEqual([10, 20]);
+  });
+
+  it("links a unit held without a destination together with its pair", () => {
+    const held = contextOf(groupUnit(10, "ko", "unassigned", "on_hold"));
+    expect(buildGroupSave(makeDraft({ destination: link }), held, "confirm").units.map((unit) => [unit.unit_id, unit.disposition])).toEqual([[10, "assigned"], [20, "assigned"]]);
+  });
+
+  it("does not bring back a deleted partner (Review Focus 1)", () => {
+    const decided = contextOf(groupUnit(10, "ko", "delete", "confirmed"));
+    const body = buildGroupSave(makeDraft({ destination: link }), decided, "confirm");
+    expect(body.units.map((unit) => [unit.unit_id, unit.disposition])).toEqual([[20, "assigned"], [10, "delete"]]);
     expect(body.targets).toEqual([expect.objectContaining({ id: 75, source_unit_ids: [20] })]);
   });
 
-  it("releases the leftover unit in the same save", () => {
-    // 한/영 짝 줄을 영어 새 문장 하나에만 잇는다 - 서버가 같은 저장 안에서 짝을 푼다
-    expect(buildGroupSave(makeDraft({ destination: link }), open, "confirm").release_unit_ids).toEqual([10]);
-  });
-
-  it("still carries it in a hold save, which the server takes undecided", () => {
-    const body = buildGroupSave(makeDraft({ destination: link }), open, "hold", "나중에");
-    expect(body.units.map((unit) => [unit.unit_id, unit.disposition])).toEqual([[20, "assigned"], [10, "unassigned"]]);
-    expect(body.release_unit_ids).toEqual([]);
-  });
-
-  it("lists the unit the link leaves behind", () => {
-    expect(listLinkLeftovers(link, open)).toEqual([10]);
-  });
-
-  it("leaves nothing behind while the picked sentence's group has not arrived", () => {
-    const unloaded = { units: pairUnits, group: { units: open.group.units, targets: [] } };
-    expect(listLinkLeftovers(link, unloaded)).toEqual([]);
-  });
-
-  it("counts a unit held without a destination as left behind", () => {
-    const held = contextOf(groupUnit(10, "ko", "unassigned", "on_hold"));
-    expect(listLinkLeftovers(link, held)).toEqual([10]);
-    expect(buildGroupSave(makeDraft({ destination: link }), held, "confirm").units.map((unit) => unit.unit_id)).toEqual([20]);
-  });
-
-  it("leaves nothing behind when the other language already has a decision", () => {
-    const decided = contextOf(groupUnit(10, "ko", "delete", "confirmed"));
-    expect(listLinkLeftovers(link, decided)).toEqual([]);
-    expect(buildGroupSave(makeDraft({ destination: link }), decided, "confirm").units.map((unit) => unit.unit_id)).toEqual([20, 10]);
-  });
-
-  it("leaves nothing behind for a slot or when both languages are linked", () => {
+  it("links language to language when both languages are linked", () => {
     const korean = makeTarget({ id: 76, origin: "new_doc", target_doc_id: 9, slot_key: null, lang: "ko", status: "unassigned", change_type: null, source_unit_ids: [] });
     const both = { ...open, group: { units: open.group.units, targets: [english, korean] } };
-    expect(listLinkLeftovers(SCOPE, open)).toEqual([]);
-    expect(listLinkLeftovers(null, open)).toEqual([]);
-    expect(listLinkLeftovers({ kind: "link", targetIds: [75, 76] }, both)).toEqual([]);
+    const body = buildGroupSave(makeDraft({ destination: { kind: "link", targetIds: [75, 76] } }), both, "confirm");
+    expect(body.targets.map((target) => [target.id, target.source_unit_ids])).toEqual([[75, [20]], [76, [10]]]);
+    expect(planRowLink({ kind: "link", targetIds: [75, 76] }, both).translationIds.size).toBe(0);
   });
 });
 
@@ -816,12 +816,12 @@ describe("links across languages are translations", () => {
     expect(korean).not.toHaveProperty("change_type");
     expect(body.targets.find((target) => target.id === 72)).toMatchObject({ source_unit_ids: [20] });
     expect(body.targets.find((target) => target.id === 72)).not.toHaveProperty("change_type");
-    expect(body.release_unit_ids).toEqual([]);
+    expect(body).not.toHaveProperty("release_unit_ids");
   });
 
   it("leaves nothing behind when a one-language row links only the other language", () => {
     const korean: Destination = { kind: "link", targetIds: [71] };
-    expect(listLinkLeftovers(korean, contextOf(english))).toEqual([]);
+    expect(planRowLink(korean, contextOf(english)).units.map((unit) => unit.id)).toEqual([20]);
     const body = buildGroupSave(makeDraft({ destination: korean }), contextOf(english), "confirm");
     expect(body.units.map((unit) => unit.unit_id)).toEqual([20]);
     expect(body.targets.find((target) => target.id === 71)).toMatchObject({ source_unit_ids: [20] });
@@ -1087,11 +1087,12 @@ describe("join destination adds the row as a source of a placed sentence", () =>
     expect(body.targets[0].source_unit_ids).toEqual([11, 10]);
   });
 
-  it("leaves the other language of a pair open like a link does", () => {
+  it("joins the whole pair like a link does (F1)", () => {
     const pairUnits = [ONE_UNIT[0], { id: 20, kind: "sentence", lang: "en" as const, text: "Source", revision: 2 }];
     const body = buildGroupSave(makeDraft({ destination: join }), { units: pairUnits, group: { units: [first, { ...first, unit_id: 20, lang: "en", decision: { ...first.decision, disposition: "unassigned", status: "unassigned" } }], targets: [placed] }, tables: new Map() }, "confirm");
-    expect(body.units.map((unit) => unit.unit_id)).toEqual([10, 11]);
-    expect(body.release_unit_ids).toEqual([20]);
+    expect(body.units.map((unit) => unit.unit_id)).toEqual([10, 20, 11]);
+    expect(body.targets[0]).toMatchObject({ id: 60, source_unit_ids: [11, 10, 20] });
+    expect(body).not.toHaveProperty("release_unit_ids");
   });
 
   it("has its own destination id and lists the joined target", () => {

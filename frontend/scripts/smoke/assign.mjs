@@ -2693,9 +2693,9 @@ await runStep("assign: a text selection does not deaden clicks on Old pieces, Al
   check("dragging a table cell piece drags the whole table row", tableDrag.card === table.unit.display_id && tableDrag.src && tableDrag.over === 1 && tableDrag.line, JSON.stringify(tableDrag));
 });
 
-// 한 언어만 잇기(v0.11.1) - Old는 한/영 짝인데 쓴 New에는 한 언어만 있는 예외. 있는 언어만 이어 확정하면 서버가 같은 저장 안에서
-// 짝을 풀고(release_unit_ids - 화면이 짝 풀기를 따로 부르지 않는다) 남은 문장이 제 줄이 되어 사람이 삭제(Remark)나 보류로 끝낸다
-await runStep("assign: a one-language link on a KO/EN pair row unpairs it and leaves the other sentence open", {}, async ({ page, takeShot }) => {
+// 짝째 잇기(F1, v0.11.1의 한 언어 잇기를 바꿈) - Old는 한/영 짝인데 쓴 New에는 한 언어만 있는 경우. 짝의 어느 쪽을 골라 이어도 두 문장이
+// 모두 그 New 문장에 이어지고(번역 이음) 짝은 그대로다 - 잇기는 release_unit_ids를 보내지 않는다. 종류는 합침이 아니고, Ctrl+Z 한 번에 둘 다 돌아간다
+await runStep("assign: a one-language link on a KO/EN pair row links both sentences and keeps the pair", {}, async ({ page, takeShot }) => {
   const headers = { "X-Dev-User": "qa.member" };
   const getJson = async (path) => (await page.request.get(`${BASE}/api/bundles/${halfBundleId}${path}`, { headers })).json();
   // 둘 다 판단이 없는 한/영 짝 가운데 한 언어에만 New 후보가 있고, 그 New 문장에 다른 언어 짝이 없는 것
@@ -2711,7 +2711,7 @@ await runStep("assign: a one-language link on a KO/EN pair row unpairs it and le
       for (const unit of members) candidates.push((await getJson(`/units/${unit.id}/new-candidates`)).filter((item) => written.get(item.target_id)?.partner_target_id == null));
       const linkedAt = candidates.findIndex((list) => list.length > 0);
       if (linkedAt === -1 || candidates[1 - linkedAt].length > 0) continue;
-      found = { docId: doc.id, pairId: pair.id, linked: members[linkedAt], leftover: members[1 - linkedAt], targetId: candidates[linkedAt][0].target_id };
+      found = { docId: doc.id, pairId: pair.id, linked: members[linkedAt], other: members[1 - linkedAt], targetId: candidates[linkedAt][0].target_id };
       break;
     }
     if (found) break;
@@ -2721,14 +2721,14 @@ await runStep("assign: a one-language link on a KO/EN pair row unpairs it and le
   await page.goto(`${BASE}/bundles/${halfBundleId}/assign`);
   await wait(page, "assign-pick-prompt");
   await selectRowById(page, found.linked.display_id);
-  check("the row holds both languages", (await rowIds(page)).includes(found.leftover.display_id), await rowIds(page));
+  check("the row holds both languages", (await rowIds(page)).includes(found.other.display_id), await rowIds(page));
   const line = page.locator(`[data-testid="assign-new-pick-${found.targetId}"]`);
   await line.waitFor({ timeout: T });
-  // New를 누르면 고르기만 한다(쪼개기 먼저 §8) - 그 박스 아래 단추 줄의 잇기가 이음과 확정을 한 번에 한다. 잇지 않는 문장은 저장 뒤 알림이 이름을 댄다
+  // New를 누르면 고르기만 한다(쪼개기 먼저 §8) - 그 박스 아래 단추 줄의 잇기가 짝 둘 다 잇고 확정한다
   await line.click();
   const linkButton = page.locator(`[data-testid="assign-new-${found.targetId}"] [data-testid="assign-pick-bar-link"]`);
   await linkButton.waitFor({ timeout: T });
-  await takeShot("sop-assign-link-leftover.png");
+  await takeShot("sop-assign-link-pair-one-language.png");
   const saved = page.waitForResponse((response) => response.url().includes("/groups/save"), { timeout: T });
   const pairDeletes = [];
   const countPairDelete = (request) => {
@@ -2738,35 +2738,34 @@ await runStep("assign: a one-language link on a KO/EN pair row unpairs it and le
   await linkButton.click();
   const savedResponse = await saved;
   check("the one-language link saves", savedResponse.ok(), savedResponse.ok() ? "" : (await savedResponse.text()).slice(0, 300));
-  const toldLeftover = await page.locator('[data-testid^="toast-"]', { hasText: found.leftover.display_id }).first().waitFor({ timeout: T }).then(() => true, () => false);
-  check("the link names the sentence it leaves out", toldLeftover);
+  const sent = JSON.parse(savedResponse.request().postData() ?? "{}");
+  const sentUnits = (sent.units ?? []).map((unit) => unit.unit_id);
+  check("the save carries both sentences of the pair and releases none", sentUnits.includes(found.linked.id) && sentUnits.includes(found.other.id) && (sent.release_unit_ids ?? []).length === 0, JSON.stringify({ units: sentUnits, release: sent.release_unit_ids }));
   const savedBody = savedResponse.ok() ? await savedResponse.json() : {};
-  check("the save sends the leftover and the server dissolves the pair", JSON.parse(savedResponse.request().postData() ?? "{}").release_unit_ids?.includes(found.leftover.id) && (savedBody.pairs_dissolved ?? []).includes(found.pairId), JSON.stringify(savedBody.pairs_dissolved));
-  // 남은 문장이 제 줄로 골라진다 - 다음 줄로 넘어가지 않는다
-  await page.waitForFunction((id) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.trim() === id, found.leftover.display_id, { timeout: T });
-  check("the leftover sentence is picked as its own open row", (await rowStatus(page)) === "Unassigned", await rowStatus(page));
+  check("the server keeps the pair", !(savedBody.pairs_dissolved ?? []).includes(found.pairId), JSON.stringify(savedBody.pairs_dissolved));
+  await page.waitForLoadState("networkidle");
+  const after = new Map((await getJson("/written-sentences")).map((row) => [row.target_id, row]));
+  const sources = after.get(found.targetId)?.source_unit_ids ?? [];
+  check("the New sentence takes both Old sentences as sources", sources.includes(found.linked.id) && sources.includes(found.other.id), JSON.stringify(sources));
   page.off("request", countPairDelete);
   check("the screen sends no separate unpair request", pairDeletes.length === 0, pairDeletes.join(", "));
-  await takeShot("sop-assign-link-leftover-row.png");
+  await takeShot("sop-assign-link-pair-one-language-saved.png");
   const readUnits = async () => new Map((await getJson("/units?limit=1000")).items.map((unit) => [unit.unit_id, unit]));
   let units = await readUnits();
   const stateOf = (unit) => `${units.get(unit.id)?.status}/${units.get(unit.id)?.pair_id}`;
-  check("the linked sentence is confirmed and the other stays open, both unpaired", stateOf(found.linked) === "confirmed/null" && stateOf(found.leftover) === "unassigned/null", `${stateOf(found.linked)} ${stateOf(found.leftover)}`);
+  check("both sentences are confirmed and still paired", stateOf(found.linked) === `confirmed/${found.pairId}` && stateOf(found.other) === `confirmed/${found.pairId}`, `${stateOf(found.linked)} ${stateOf(found.other)}`);
   const events = await getJson("/events?limit=5");
-  check("history records the unpair", events.some((event) => event.action === "pair.delete" && event.target_ids.includes(found.pairId)));
-  // 사람이 삭제(사유)로 끝낸다
-  if ((await page.locator('[data-testid="assign-pick-delete"]').count()) === 0) await page.locator('[data-testid="assign-acc-move"]').click();
-  await page.locator('[data-testid="assign-pick-delete"]').click();
-  await page.locator('[data-testid="assign-reason-edit"]').click();
-  await page.locator('[data-testid="assign-remark-modal-text"]').fill("No counterpart in the new document");
-  await page.locator('[data-testid="assign-remark-modal-confirm"]').click();
-  const closed = page.waitForResponse((response) => response.url().includes("/groups/save"), { timeout: T });
-  await page.locator('[data-testid="assign-primary"]').click();
-  const closedResponse = await closed;
-  check("the leftover closes with Deleted and a reason", closedResponse.ok(), closedResponse.ok() ? "" : (await closedResponse.text()).slice(0, 300));
+  check("history records no unpair", !events.some((event) => event.action === "pair.delete" && event.target_ids.includes(found.pairId)));
+  // 한 언어 New 문장 하나에 짝 둘 - 같은 짝의 출처는 하나로 세어 합침이 아니다(다른 언어는 번역 이음)
+  check("the change type is not merged", ["as_is", "rewritten"].includes(after.get(found.targetId)?.change_type), after.get(found.targetId)?.change_type);
+  // Ctrl+Z 한 번에 둘 다 돌아간다(F1-AC4)
+  await page.locator('[data-testid="assign-undo"]:not([disabled])').waitFor({ timeout: T });
+  const undone = page.waitForResponse((response) => response.request().method() === "POST" && response.url().includes("/decisions/undo"), { timeout: T });
+  await page.keyboard.press("Control+z");
+  const undoneOk = (await undone).ok();
   await page.waitForLoadState("networkidle");
   units = await readUnits();
-  check("the leftover sentence is confirmed", units.get(found.leftover.id)?.status === "confirmed", units.get(found.leftover.id)?.status);
+  check("one Ctrl+Z brings both sentences back", undoneOk && units.get(found.linked.id)?.status === "unassigned" && units.get(found.other.id)?.status === "unassigned", `${stateOf(found.linked)} ${stateOf(found.other)}`);
 });
 
 // 그 자리 메뉴·고른 표시(v0.13) - 한/영 짝 줄에서 추천을 누르면(New도 한/영 짝이면 짝 문장까지 골라져) 카드에 고른 표시와 "저장 안 됨"이 보이고,
