@@ -80,7 +80,7 @@ import { buildTranslationDecision, isTranslationBlocked, listRowTranslations } f
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { navigate } from "@/lib/nav-buffer";
 import { buildNewOverlay, hasStrayUnit, readUnlinkableKey } from "@/lib/new-overlay-model";
-import { buildPickBar, resolveEnter, type PickLink, type PickMoreId, type PickToolId } from "@/lib/pick-bar-model";
+import { buildPickBar, PICK_TOOL_LABEL_KEYS, resolveEnter, type PickLink, type PickMoreId, type PickToolId } from "@/lib/pick-bar-model";
 import { buildLinkSave } from "@/lib/link-save-model";
 import { buildIdenticalBatches } from "@/lib/match-model";
 import { EMPTY_FOLD_OPEN, type FoldOpen } from "@/lib/paper-fold-model";
@@ -3048,7 +3048,7 @@ export function useAssignPage() {
     return (
       <PickBar
         bar={pickBar}
-        toolLabel={(toolId) => { const action = barTools.find((item) => item.id === toolId)?.action; return action && action in ASSIGN_ACTION_LABELS ? t(ASSIGN_ACTION_LABELS[action as keyof typeof ASSIGN_ACTION_LABELS]) : toolId; }}
+        toolLabel={(toolId) => { const action = barTools.find((item) => item.id === toolId)?.action; return t(action && action in ASSIGN_ACTION_LABELS ? ASSIGN_ACTION_LABELS[action as keyof typeof ASSIGN_ACTION_LABELS] : PICK_TOOL_LABEL_KEYS[toolId]); }}
         keyOf={(toolId) => (toolId === "split" ? formatAssignKey("split") : null)}
         busy={busy}
         testId="assign-pick-bar"

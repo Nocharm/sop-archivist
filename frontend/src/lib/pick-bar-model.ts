@@ -3,6 +3,9 @@ import type { PickSide } from "./doc-shape-model";
 
 export type PickToolId = "split" | "merge_prev" | "merge_next" | "pair";
 
+/** 손질 단추 이름의 문구 키 - 메뉴에 항목이 없어(action: null) 이름을 메뉴에서 못 읽을 때도 id가 아닌 이름을 보인다 */
+export const PICK_TOOL_LABEL_KEYS: Record<PickToolId, string> = { split: "split.cutHere", merge_prev: "assign.ctx.mergePrev", merge_next: "assign.ctx.mergeNext", pair: "assign.ctx.pairPick" };
+
 /** 손질 하나 - reasonKey가 있으면 못 하는 까닭(단추는 남고 누름은 무시된다) */
 export interface PickTool {
   id: PickToolId;
