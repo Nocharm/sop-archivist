@@ -69,6 +69,7 @@ backend(FastAPI) 세부 구조와 backend에만 걸리는 체크리스트. 루�
   - **업무 규칙 거절** `errors.raise_rule(status, code, **context)`: `app/sop`·`routers/sop_*`에서 `HTTPException`을 직접 던지지 않는다(검사 `test_invariants.py`). revision 충돌은 `check_revision`(409 `revision_conflict`). → 12.18
   - **결과물** `outputs.py`: 스냅숏만 받는 순수 함수다. 검토 조건은 `outputs.build_review_facts`를 쓰고 다시 계산하지 않는다. 칸 글·모양 판정은 `sheet_model.py`에만(미리보기와 xlsx가 같은 모델). Excel C 시트는 `SHOW_C_SHEET`로 숨겨 두었다(시트 이름은 `get_sheet_names()`, 켜는 시험은 `c_sheet_on`).
     - 프런트 사본 `section-number.numberLines`(← `outputs.number_lines`)를 함께 고친다. 새 줄 배치는 `target_placement.arrange_new_targets` 하나. Excel의 모든 글 칸은 `write_text_cell` 하나(수식 방지). → 12.19
+  - **표 · 그림 이름** `table_labels.build_table_labels`: 문서 보기 `ViewTable.label`과 결과물 위치 · 원문 칸이 함께 쓰고 화면 사본은 없다 — 표 순번(`table_index + 1`)으로 이름을 새로 짓지 않는다. 겹침 " (2)"는 화면만, 결과물은 `text` 그대로. → 12.20
 - **SOP 데모·E2E는 한 벌의 몰이를 쓴다**: `scripts/sop_demo_driver.py`를 `tests/test_sop_e2e.py`와 `scripts/seed_sop_demo.py`가 함께 쓰고 정답은 `scripts/synthetic_sop.py`의 `SYNTHETIC_expected.json`이다. SOP API 모양이나 규칙을 바꾸면 드라이버·정답과 두 소비자를 함께 확인한다. 시드는 로컬 전용(운영 DB 금지). → 13
 
 ## 규칙 — backend에서 불러오는 것

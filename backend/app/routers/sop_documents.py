@@ -5,6 +5,7 @@ import asyncio
 import logging
 import zipfile
 from collections.abc import Iterable, Sequence
+from dataclasses import asdict
 from io import BytesIO
 from typing import Annotated, Literal, Self
 from urllib.parse import quote
@@ -79,6 +80,7 @@ from app.sop.models import (
     ExtractionWarning,
     SourceBlock,
     SourceTable,
+    TableCounterpart,
     Unit,
     UnitDecision,
     UnitEdit,
@@ -125,6 +127,7 @@ from app.sop.table_follow import (
     load_follow_inputs,
     save_counterpart,
 )
+from app.sop.table_labels import build_table_labels, collect_table_infos
 from app.sop.tobe import MAX_DB_INT, release_match_doc, rename_match_doc, temp_match_code
 from app.sop.units import (
     UNIT_ACTIVE,
@@ -245,6 +248,15 @@ class ViewTableAnchorOut(BaseModel):
     at: int
 
 
+class ViewTableLabelOut(BaseModel):
+    """표 이름(F10, table_labels.TableLabel) — 화면은 받은 글을 그대로 쓰고, duplicate_index가 2 이상이면 " (2)"를, 1 이상이면 겹침 점을 붙인다."""
+
+    kind: Literal["table", "figure"]
+    number: str | None
+    text: str
+    duplicate_index: int
+
+
 class ViewTableOut(BaseModel):
     id: int
     table_index: int
@@ -259,6 +271,8 @@ class ViewTableOut(BaseModel):
     anchor: ViewTableAnchorOut | None
     # 칸 줄 언어가 많은 쪽 — "ko" | "en" | None(두 언어 표 · 빈 표). 한/영 따로 문서의 대응 표 판정에 쓴다(F8a)
     lang: str | None = None
+    # 문서의 캡션 번호 이름 "Table 5" · "번호 없는 표 1"(F10) — 머리 줄 · 확인창 · 메뉴 · 고름 꼬리표가 이것만 쓴다(화면 사본 없음)
+    label: ViewTableLabelOut
 
 
 class ViewFigureAnchorOut(BaseModel):
@@ -475,10 +489,21 @@ async def _build_view_tables(
 ) -> list[ViewTableOut]:
     """표 목록 — 안쪽 표는 바깥 칸 블록의 문단 시작 자리(블록 신호 paras)로 놓인 글자 자리를 함께 싣는다(F2).
 
-    표마다 칸 줄 언어도 싣는다(F8a) — 단위는 이미 읽은 활성 단위다(쿼리를 더하지 않는다).
+    표마다 칸 줄 언어도 싣는다(F8a) — 단위는 이미 읽은 활성 단위다(쿼리를 더하지 않는다). 표 이름(F10)은 캡션 단위와 사람이 정한
+    한/영 짝 표(table_counterparts, 쿼리 한 번)로 센다.
     """
     facts = build_table_facts(tables, count_table_langs((unit.table_id, unit.lang) for unit in units))
     lang_by_table = {table.id: table.lang for table in facts}
+    counterparts = dict(
+        (
+            await session.execute(
+                select(TableCounterpart.table_id, TableCounterpart.source_table_id).where(
+                    TableCounterpart.extraction_id == extraction_id, TableCounterpart.source_table_id.is_not(None)
+                )
+            )
+        ).tuples().all()
+    )
+    labels = build_table_labels(collect_table_infos([table.id for table in tables], units), counterparts)
     places = {table.id: place for table in tables if (place := read_table_place(table.signals)) is not None}
     parents = {table.parent_table_id for table in tables if table.id in places}
     cells: dict[tuple[int, int, int], tuple[int, dict | None]] = {}
@@ -505,6 +530,7 @@ async def _build_view_tables(
                 id=table.id, table_index=table.table_index, parent_table_id=table.parent_table_id, part=table.part,
                 n_rows=table.n_rows, n_cols=table.n_cols, is_layout=table.is_layout,
                 is_band=is_band_table(table.signals), anchor=anchor, lang=lang_by_table[table.id],
+                label=ViewTableLabelOut.model_validate(asdict(labels[table.id])),
             )
         )
     return out

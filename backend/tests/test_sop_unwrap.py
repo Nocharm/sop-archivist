@@ -176,12 +176,12 @@ def test_output_a_places_unwrapped_lines_by_cell_and_the_summary_counts_them(cli
     summary = _get(client, bundle_id, "summary")
 
     second = find_unit(view, PREP[1])
-    assert ko[second["id"]]["location"]["place"] == "표 1 · 2행 2열"  # 지금 dev 꼴 그대로(§11-6)
-    assert en[second["id"]]["location"]["place"] == "Table 1 · R 2 C 2"
+    assert ko[second["id"]]["location"]["place"] == "번호 없는 표 1 · 2행 2열"  # 캡션 없는 표는 번호 없는 이름(F10)
+    assert en[second["id"]]["location"]["place"] == "번호 없는 표 1 · R 2 C 2"
     # 번호 칸을 받은 줄은 내용 칸을 가리키고, 원문 칸은 번호를 뺀 내용이다
     joined = ko[find_unit(view, f"A {STEP_A}")["id"]]
-    assert (joined["location"]["place"], joined["source_text"]) == ("표 3 · 1행 2열", STEP_A)
-    assert ko[find_unit(view, "7")["id"]]["location"]["place"] == "표 3 · 3행 1열"
+    assert (joined["location"]["place"], joined["source_text"]) == ("번호 없는 표 3 · 1행 2열", STEP_A)
+    assert ko[find_unit(view, "7")["id"]]["location"]["place"] == "번호 없는 표 3 · 3행 1열"
     unwrapped = len(_table_lines(view, 0)) + len(_table_lines(view, 2))
     assert summary["unwrapped_rows"] == unwrapped == 12
     assert summary["old_rows"] == unwrapped + 4  # 제목 · 앞 문장 · 표 2를 가리키는 문장 · 값 표 한 줄

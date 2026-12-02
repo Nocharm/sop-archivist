@@ -277,6 +277,12 @@
 "id":1,
 "is_band":false,
 "is_layout":true,
+"label":{
+"duplicate_index":0,
+"kind":"table",
+"number":null,
+"text":"번호 없는 표 1"
+},
 "lang":"ko",
 "n_cols":2,
 "n_rows":3,
@@ -552,6 +558,12 @@
 "id":1,
 "is_band":false,
 "is_layout":false,
+"label":{
+"duplicate_index":0,
+"kind":"table",
+"number":null,
+"text":"번호 없는 표 1"
+},
 "lang":"ko",
 "n_cols":2,
 "n_rows":3,
@@ -3189,6 +3201,12 @@
 "id":1,
 "is_band":false,
 "is_layout":false,
+"label":{
+"duplicate_index":0,
+"kind":"table",
+"number":null,
+"text":"번호 없는 표 1"
+},
 "lang":"ko",
 "n_cols":2,
 "n_rows":3,

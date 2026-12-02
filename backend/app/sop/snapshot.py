@@ -3,8 +3,9 @@
 """
 
 from collections import defaultdict
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, replace
+from dataclasses import field as dataclass_field
 from datetime import datetime
 from typing import Any
 
@@ -27,6 +28,7 @@ from app.sop.models import (
     ExtractionWarning,
     SourceBlock,
     SourceTable,
+    TableCounterpart,
     TargetDoc,
     TargetDocNaSlot,
     TargetSentence,
@@ -84,6 +86,7 @@ class TableInfo:
     n_cols: int
     parent_id: int | None = None  # 칸 안의 표면 바깥 표
     place: tuple[int, int] | None = None  # 안쪽 표가 놓인 바깥 칸 (행, 격자 열)(0부터, 신호 place — 옛 추출은 None)
+    document_id: int = 0  # 그 표가 든 문서 — 표 이름(table_labels)을 문서마다 센다. 손으로 만든 시험 스냅숏은 0(한 문서)
 
 
 @dataclass(frozen=True)
@@ -227,6 +230,8 @@ class BundleSnapshot:
     targets: dict[int, TargetInfo]
     target_docs: dict[int, TargetDocInfo]
     caption_refs: tuple[CaptionRefInfo, ...] = ()  # 옛·새 문서 최신 추출의 참조 전부(떼어 낸 것 포함), 블록·시작 순
+    # 사람이 정한 한/영 짝 표(table_counterparts) — 영어 표 id → 한글 표 id, "짝 없음"은 뺀다. 짝 표는 이름 하나를 함께 쓴다(F10)
+    table_counterparts: Mapping[int, int] = dataclass_field(default_factory=dict)
 
 
 def select_latest_extractions(*conditions: ColumnElement[bool]) -> Select[Any]:
@@ -268,14 +273,26 @@ async def load_bundle_snapshot(session: AsyncSession, bundle_id: int, *, include
     extraction_ids = list(document_by_extraction)
 
     tables = {
-        table_id: TableInfo(table_id, table_index, n_rows, n_cols, parent_id=parent_id)
-        for table_id, table_index, n_rows, n_cols, parent_id in await session.execute(
+        table_id: TableInfo(
+            table_id, table_index, n_rows, n_cols, parent_id=parent_id,
+            document_id=document_by_extraction[extraction_id].id,
+        )
+        for table_id, table_index, n_rows, n_cols, parent_id, extraction_id in await session.execute(
             select(
                 SourceTable.id, SourceTable.table_index, SourceTable.n_rows, SourceTable.n_cols,
-                SourceTable.parent_table_id,
+                SourceTable.parent_table_id, SourceTable.extraction_id,
             ).where(SourceTable.extraction_id.in_(extraction_ids))
         )
     }
+    table_counterparts = dict(
+        (
+            await session.execute(
+                select(TableCounterpart.table_id, TableCounterpart.source_table_id).where(
+                    TableCounterpart.extraction_id.in_(extraction_ids), TableCounterpart.source_table_id.is_not(None)
+                )
+            )
+        ).tuples().all()
+    )
     # 안쪽 표가 놓인 바깥 칸(신호 place) — 안쪽 표가 있을 때만 신호를 읽는다(결과물 A 위치의 앞붙이, F2)
     inner_ids = [table.id for table in tables.values() if table.parent_id is not None]
     if inner_ids:
@@ -380,6 +397,7 @@ async def load_bundle_snapshot(session: AsyncSession, bundle_id: int, *, include
         targets=await _load_targets(session, bundle_id, units.keys(), include_text, referring_unit_ids),
         target_docs=await load_target_docs(session, bundle_id),
         caption_refs=caption_refs,
+        table_counterparts=table_counterparts,
     )
 
 

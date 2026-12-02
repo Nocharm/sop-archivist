@@ -982,13 +982,13 @@ def test_a_table_row_says_its_size(client: TestClient) -> None:
     assert [(row["location"]["place"], row["source_text"]) for row in front] == [
         ("본문 앞부분 · 한글 · 1행", TITLE),
         ("본문 앞부분 · 영어 · 1행", EN_TITLE),
-        ("본문 앞부분 · 한글 · 2행", "표 1 (2×2)"),
+        ("본문 앞부분 · 한글 · 2행", "번호 없는 표 1 (2×2)"),
         ("본문 앞부분 · 한글 · 3행", "[Figure]"),
         ("본문 앞부분 · 한글 · 4행", "[Figure]"),
         ("본문 앞부분 · 영어 · 2행", "Summary of Changes"),
     ]
     assert [(row["location"]["place"], row["source_text"]) for row in history][-1] == (
-        "Change history · Korean · line 3", "Table 3 (2×2)"
+        "Change history · Korean · line 3", "번호 없는 표 3 (2×2)"
     )
 
 
