@@ -24,7 +24,7 @@
 | 3-A | `fix/caption-names` | 합침 | v1.7.12 · `69f472b0` | pytest 3908 · seed 15 · vitest 3151 · lint · tsc · ruff · build OK · 스모크 two-level · front matter · nested · tables tab · unwrap · 짝 표 · figures · outputs 241 | 검토 막음 0 · 권함 3 고침(번호 없는 이름 언어 · 그림 이름 · 짝 고른 뒤 다시 읽기) · `format_cell_place`의 '행 n'은 한글 그대로 — F5 · F11 · F18이 결과물에 쓸 때 언어 볼 것 |
 | 3-B | `feat/tobe-hide-sections` | 합침 | v1.7.13 · `10d7f4ed` | pytest 3941 · seed 15 · vitest 3182 · lint · tsc · ruff · build OK · 스모크 assign: · outputs · drafting hidden · practice: · new documents: 1974 | 검토 막음 1(Order 422) · 권함 4 고침 · 재검토 막음 0 · 참고: `GET /ai/status` adoption.pending은 숨김을 거르지 않음 · 숨긴 표가 '번호 없는 표 1'이면 결과물엔 2만 보임 |
 | 3-C | 인스펙터 시안(D8) | 세움 | https://claude.ai/artifact/Loq5k9SyBZooKpR4DQ3gdQ |  | 사용자 선택 기다림(db `answers`: d8 · band · chevron). 시안 추천 ③ 섞기 — 목록 판은 인스펙터, 묻는 띠는 박스 아래, 찾기는 용지 위 띠 |
-| G3 | 3단계 큰 게이트 | 대기 |  |  | D8 결정을 계획 4단계 머리에 |
+| G3 | 3단계 큰 게이트 | 세움 | v1.7.13 · `64b2f7aa` | 고친 화면 스모크: 3-A 241 · 3-B(3-A 합친 뒤) 1974 ALL PASS | D8 답 기다림 — 답이 오면 계획 4단계 머리에 적고 4-A부터 |
 | 4-A | `fix/candidates-table-cells` | 대기 |  |  | 배포 메모: 계획 다시 세워야 칸 제안 |
 | 4-B | `feat/identical-normalize` | 대기 |  |  | Alembic 0043 · 관리자 목록 |
 | 4-C | `feat/link-whole-table` | 대기 |  |  |  |
@@ -62,6 +62,11 @@
 
 - 3-A: 영어 결과물 시험 기대 글 `번호 없는 표 n` → `Unnumbered table n`(`test_sop_outputs.py:320·321·766·767·791` · `test_sop_front_matter.py:991` · `test_sop_cell_link.py:169` · `test_sop_unwrap.py:180` · `test_sop_unwrap_nested.py:227`), `test_table_labels.py:222` 보기 `text`는 늘 한글 기본값, 스모크 `smoke/assign.mjs:30-37` `readTableName`이 화면(en)과 같게 짓는다(단계 수 그대로)
 - 3-B: `test_hidden_sections.py` 숨길 때 제안을 stale로 밀던 시험 → 밀지 않고 읽기에서 빠짐 · 풀면 돌아옴(설계 F9 '읽을 때 거른다'), `paper-noise.test.ts:114` 표 모형에 3-A `label` 칸
+- **2026-12-02 리셋 지점(3단계 끝, D8 기다림)**. dev `64b2f7aa`(v1.7.13) — 3-A F10(v1.7.12) · 3-B F9(v1.7.13, Alembic 0042) 합침, 진행 중 워크트리 없음, 서버 모두 내림.
+  - 다음: D8 답을 `ArtifactData list`(url https://claude.ai/artifact/Loq5k9SyBZooKpR4DQ3gdQ, collection `answers`: 문서 `d8` · `band` · chevron, 필드 `choice` · `note`)로 먼저 읽는다. 있으면 계획 4단계 절 머리 · '사용자 답'에 적고 4-A `fix/candidates-table-cells`(opus)부터 차례로. 없으면 4단계는 기다리고, D8과 무관한 일만(예: 5-C · 5-D F17 sonnet — 단 단계 순서를 바꾸는 것이니 장부에 까닭을 적는다).
+  - 뒤 기능이 볼 것(3단계 검토 참고): `format_cell_place`의 '행 n'은 한글 고정 — F5 · F11 · F18이 결과물에 쓸 때 결과물 언어로(`format_label_text`와 같이). 숨긴 구역(C4)은 F5 · F6 · F7 · F18이 처음부터 거른다(설계 §3 F9). `GET /ai/status` adoption.pending은 숨김을 거르지 않음(화면 미사용).
+  - ship.sh의 pytest 인자는 `backend/` 기준 경로(`tests/…`) — `backend/tests/…`로 주면 'no tests ran'으로 멈춘다(푸시 전이라 무해).
+  - 검토 에이전트가 게이트와 같은 워크트리에서 pytest를 돌리면 시험 DB가 부딪혀 수백 errors — 게이트 중에는 검토에 'pytest 금지'를 적는다.
 
 ## 아침에 볼 것
 - 기존 스모크 차례 의존: 'a language change merges a neighbour pair…' 뒤에 'the grip reorders a pair card…'를 돌리면 손잡이 끌기 안내가 안 뜬다 — dev(3207754d)에서도 재현, 단독이면 통과. G2 FULL 스모크에서 다시 볼 것
