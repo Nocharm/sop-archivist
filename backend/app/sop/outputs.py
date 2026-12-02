@@ -1430,9 +1430,22 @@ def _split_new_targets(
     return added, groups
 
 
-def _build_a_groups(index: _Index, labels: OutputLabels, people: Mapping[str, str]) -> list[list[ARow]]:
-    """결과물 A의 묶음 — 의미 묶음 순서(output_rows)의 옛 문서 줄, 그 뒤 고아 번역, 끝에 입구 2 신규 묶음. 요약의 번역 숫자도 이것을 센다."""
+def _build_a_groups(
+    index: _Index, labels: OutputLabels, people: Mapping[str, str], document_id: int | None = None
+) -> list[list[ARow]]:
+    """결과물 A의 묶음 — 의미 묶음 순서(output_rows)의 옛 문서 줄, 그 뒤 고아 번역, 끝에 입구 2 신규 묶음. 요약의 번역 숫자도 이것을 센다.
+
+    document_id를 주면 그 옛 문서의 단위가 없는 옛 문서 묶음은 줄을 짓지 않고 Row 번호만 센다(Assign 미리보기, F12-R4) — 남는 묶음의
+    Row 번호 · 번호 매김은 한 벌과 같다. 고아 번역 · 신규 묶음은 그대로 짓는다(부르는 쪽이 문서로 거른다).
+    """
     snap = index.snap
+
+    def is_elsewhere(unit_ids: Sequence[int]) -> bool:
+        if document_id is None:
+            return False
+        ids = [*unit_ids, *(cell.id for unit_id in unit_ids for cell in index.cells.get(unit_id, []))]
+        return all(snap.units[unit_id].document_id != document_id for unit_id in ids)
+
     numbers = {**number_bullets(index, labels), **number_targets(index, labels)}
 
     def get_number(target: TargetInfo) -> str:
@@ -1442,6 +1455,7 @@ def _build_a_groups(index: _Index, labels: OutputLabels, people: Mapping[str, st
     texts = build_renumbering(index, labels).texts
     ctx = _AContext(index, labels, get_number, people, _index_translations(snap), added, texts)
     groups: list[list[ARow]] = []
+    row_no = 0  # 짓지 않은 묶음도 센다 — Row 번호가 한 벌과 같게
     placed: set[int] = set()
     noise_units = list_noise_units(snap)
     noise_numbers = _number_noise_lines(index, noise_units)
@@ -1452,29 +1466,40 @@ def _build_a_groups(index: _Index, labels: OutputLabels, people: Mapping[str, st
     entries += [(unit.order_key, unit) for unit in noise_units]
     entries.sort(key=lambda entry: entry[0])
     for _, entry in entries:
+        row_no += 1
         if isinstance(entry, UnitInfo):
-            groups.append([_build_noise_row(ctx, entry, *noise_numbers[entry.id], len(groups) + 1)])
+            if not is_elsewhere([entry.id]):
+                groups.append([_build_noise_row(ctx, entry, *noise_numbers[entry.id], row_no)])
             placed.add(entry.id)
             continue
-        groups.append(_build_old_group(ctx, entry, len(groups) + 1))
+        if not is_elsewhere(entry.unit_ids):
+            groups.append(_build_old_group(ctx, entry, row_no))
         placed.update(entry.unit_ids)
         placed.update(cell.id for unit_id in entry.unit_ids for cell in index.cells.get(unit_id, []))
     # 출처 단위가 쪼개기 편집으로 은퇴한 번역(보류) — 줄 자리가 없어도 사람이 볼 수 있게 한 줄짜리 묶음으로 둔다
     for unit_id in sorted(ctx.translations.keys() - placed):
         for target in ctx.translations[unit_id]:
-            slot = _GroupSlot(len(groups) + 1, "")
+            row_no += 1
+            slot = _GroupSlot(row_no, "")
             groups.append([_build_target_row(ctx, target, "translation", unit_id, target.change_type or "", slot)])
     for targets in new_groups.values():
-        slot = _GroupSlot(len(groups) + 1, _join_remarks(target.remark for target in targets))
+        row_no += 1
+        slot = _GroupSlot(row_no, _join_remarks(target.remark for target in targets))
         groups.append([_build_target_row(ctx, target, "new", None, target.change_type or "", slot) for target in targets])
     for group in groups:
         group[0].is_group_start = True
     return groups
 
 
-def build_output_a(snap: BundleSnapshot, lang: Lang, people: Mapping[str, str]) -> list[ARow]:
-    """결과물 A 한 벌(제품 명세 §7.13 A) — lang은 위치 표기·변경 종류 같은 라벨 언어만, people(로그인 ID → 이름)은 확정한 사람 표시용."""
-    return [row for group in _build_a_groups(_build_index(snap), LABELS[lang], people) for row in group]
+def build_output_a(
+    snap: BundleSnapshot, lang: Lang, people: Mapping[str, str], *, document_id: int | None = None
+) -> list[ARow]:
+    """결과물 A 한 벌(제품 명세 §7.13 A) — lang은 위치 표기·변경 종류 같은 라벨 언어만, people(로그인 ID → 이름)은 확정한 사람 표시용.
+
+    document_id를 주면 다른 옛 문서만의 묶음은 짓지 않는다(Assign 미리보기) — 그 문서로 거른 결과는 한 벌을 거른 것과 같다.
+    """
+    groups = _build_a_groups(_build_index(snap), LABELS[lang], people, document_id)
+    return [row for group in groups for row in group]
 
 
 # --- B ---
