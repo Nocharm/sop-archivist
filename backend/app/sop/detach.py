@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop.constants import SLOT_HEADING, SYSTEM_HOLD_RELATED_CHANGED
+from app.sop.constants import SLOT_HEADING, SYSTEM_HOLD_RELATED_CHANGED, TEXT_TARGET_KINDS
 from app.sop.groups import collect_component, iter_chunks, select_in_chunks
 from app.sop.models import (
     AiSuggestion, TargetSentence, TargetSource, Unit, UnitDecision, UnitDecisionHistory, UnitPairMember,
@@ -317,7 +317,7 @@ async def count_new_table_links(session: AsyncSession, unit_ids: Collection[int]
             session, lambda chunk: select(TargetSource.target_id).where(TargetSource.target_id.in_(chunk)), target_ids
         )
     }
-    linked = sum(1 for target_id, kind in rows if kind == "sentence" and target_id in sourced)
+    linked = sum(1 for target_id, kind in rows if kind in TEXT_TARGET_KINDS and target_id in sourced)
     component_units, _ = await collect_component(session, unit_ids=(), target_ids=target_ids)
     held = await select_in_chunks(
         session,

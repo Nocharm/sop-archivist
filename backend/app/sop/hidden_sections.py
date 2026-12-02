@@ -255,14 +255,17 @@ async def _load_target_ids(
 
 
 async def load_hidden_targets(session: AsyncSession, bundle_ids: Collection[int]) -> frozenset[int]:
-    """묶음들의 손으로 숨긴 새 문장 id — 묶음 여럿을 한 번에 읽는 진행 숫자용(새 문장 id는 묶음을 넘어 겹치지 않는다)."""
+    """묶음들의 손으로 숨긴 새 문장 id — 묶음 여럿을 한 번에 읽는 진행 숫자용(새 문장 id는 묶음을 넘어 겹치지 않는다).
+
+    숨긴 제목 자신의 새 문장(새로 올린 문서의 제목, F8)도 든다 — 화면이 제목까지 한 줄로 접으니 그 제목만 후보 · 결과물에 남지 않게.
+    """
     sections = await _load_bundle_sections(session, bundle_ids)
-    unit_ids = {unit_id for section in sections for unit_id in section.unit_ids}
+    unit_ids = {unit_id for section in sections for unit_id in (section.heading_unit_id, *section.unit_ids)}
     return await _load_target_ids(session, bundle_ids, unit_ids) if unit_ids else frozenset()
 
 
 async def load_hidden_target_ids(session: AsyncSession, bundle_id: int) -> frozenset[int]:
-    """손으로 숨긴 제목 아래(같은 수준 이하) 문장의 새 문장 id — 숨김 행이 없는 묶음은 질의 한 번으로 빈 집합이다(공용 계약 C4)."""
+    """손으로 숨긴 제목과 그 아래(같은 수준 이하) 문장의 새 문장 id — 숨김 행이 없는 묶음은 질의 한 번으로 빈 집합이다(공용 계약 C4)."""
     return await load_hidden_targets(session, [bundle_id])
 
 
@@ -372,9 +375,8 @@ async def hide_section(
     found = find_section_units(rows, [heading_unit_id])
     if heading_unit_id not in found:
         raise_rule(422, "not_a_section_heading", unit_id=heading_unit_id)
-    target_ids = (
-        await _load_target_ids(session, [document.bundle_id], found[heading_unit_id]) if found[heading_unit_id] else frozenset()
-    )
+    # 제목 자신의 새 문장(새로 올린 문서의 제목, F8)에 걸린 이음도 함께 센다 — 숨기면 그 Old 줄도 다시 할 일이 된다
+    target_ids = await _load_target_ids(session, [document.bundle_id], [heading_unit_id, *found[heading_unit_id]])
     link_count = await _count_links(session, target_ids)
     existing = await session.scalar(
         select(TargetHiddenSection.id).where(

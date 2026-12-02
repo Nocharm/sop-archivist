@@ -187,6 +187,9 @@ class WarningOut(BaseModel):
 class ExtractionOut(BaseModel):
     id: int
     aux_status: str
+    # 이 추출의 쪼개기 규칙 번호(extractions.split_rule) — 3부터 New 문서의 제목도 이을 새 문장을 갖는다(F8). 화면이 옛 규칙 문서의
+    # 제목에 "다시 올린 문서부터 제목을 이을 수 있습니다"를 알린다
+    split_rule: int
     warnings: list[WarningOut]
 
 
@@ -479,7 +482,8 @@ async def build_documents_out(session: AsyncSession, documents: Sequence[Documen
             DocumentOut(
                 **DocumentBase.model_validate(document).model_dump(),
                 extraction=None if extraction is None else ExtractionOut(
-                    id=extraction.id, aux_status=extraction.aux_status, warnings=warnings[extraction.id]
+                    id=extraction.id, aux_status=extraction.aux_status, split_rule=extraction.split_rule,
+                    warnings=warnings[extraction.id],
                 ),
                 ai_meta=None if ai_meta is None else AiMetaOut.model_validate(ai_meta),
                 equis=build_equis_out(

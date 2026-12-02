@@ -39,7 +39,7 @@ from app.sop.ai.schemas import SkippedOut
 from app.sop.ai.similarity import cosine_matrix
 from app.sop.captions import CAPTION_KIND, is_caption_target
 from app.sop.checks import check_sentence
-from app.sop.constants import AI_PRIORITY_PLAN
+from app.sop.constants import AI_PRIORITY_PLAN, TEXT_TARGET_KINDS
 from app.sop.decisions import load_cell_positions, load_table_shapes
 from app.sop.detach import ORIGIN_NEW_DOC, UNASSIGNED
 from app.sop.errors import raise_rule
@@ -165,6 +165,11 @@ def _get_match_kind(unit_kind: str) -> str:
     return _FIGURE if unit_kind == _FIGURE else _SENTENCE
 
 
+def _get_target_match_kind(target_kind: str) -> str:
+    """새 문장 종류를 견주는 종류로 — 새로 올린 New 문서의 제목 새 문장(F8)도 옛 제목처럼 글자를 견주는 문장이다."""
+    return _SENTENCE if target_kind in TEXT_TARGET_KINDS else target_kind
+
+
 def _join_cell_texts(rows: Iterable[Row[Any]]) -> dict[int, str]:
     """(표, 칸 글) 행 → 표 글 — 표 단위·표 새 문장에는 자기 글이 없다. 행은 칸 순서로 온다."""
     texts: dict[int, list[str]] = defaultdict(list)
@@ -268,7 +273,8 @@ async def _load_new_entries(session: AsyncSession, bundle_id: int) -> tuple[dict
     caption_texts = _join_cell_texts(captions)  # 그림 단위 → 캡션 글(새 추출은 그림 단위 글이 비었다)
     news = {
         row.id: _build_entry(
-            row, row.kind, table_texts.get(row.id) or caption_texts.get(row.unit_id) or row.confirmed_text or row.unit_text
+            row, _get_target_match_kind(row.kind),
+            table_texts.get(row.id) or caption_texts.get(row.unit_id) or row.confirmed_text or row.unit_text,
         )
         for row in open_rows
     }

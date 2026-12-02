@@ -421,6 +421,14 @@ AI 없이 사람이 끝까지 가는 결정적 경로(계획 1). AI 층은 아�
 - **확정은 사람의 저장이다**: 화면의 모아 확정 판은 켠 줄을 관계 묶음 저장(`groups/save`) 한 요청으로 보낸다 — 변경 종류는 `decisions._decide_change_type`이 글을 견주어 정한다(번호만 다른 글은 `is_source_text`로 그대로, 글머리 · 따옴표가 다르면 고쳐 씀, 1:다는 나눔, 다:1은 합침). `match.confirm_in_bulk`의 같은 글자 짝(`identical[]`)은 글자가 정확히 같은 1:1만 받는 그대로다 — 변경 종류 `as_is`를 직접 쓰는 길이라 정규화한 짝을 받지 않는다(데모 몰이 `sop_demo_driver` · AI 신규 일괄 수락이 쓴다).
 - AI 쪽: 계획(`ai/match_jobs.MatchPlanHandler.load`)과 미리 분류(`ai/prepare.queue_prepare`)는 같은 글 후보인 단위 · 새 문장을 빼고 본다 — 정규화로 후보가 늘어난 만큼 AI가 보는 줄이 준다(사람이 판에서 먼저 정한다).
 
+### 12.23 제목 새 문장과 제외(제목) (v1.6.50 피드백 F8, Alembic 없음)
+
+- **New 제목 새 문장(F8-R1 · R2)**: 쪼개기 규칙 3(`segment.RULE_HEADING_TARGET` — 쪼개기는 규칙 2와 같다, `ingest.NEW_SPLIT_RULE`)으로 올린 New 문서는 본문 제목 단위도 입구 2 새 문장을 갖는다(`match._plan_targets`, 종류 `heading` — `constants.TARGET_KINDS`). 규칙 1 · 2로 올린 문서는 편집 뒤 `sync_new_doc_targets`가 다시 맞춰도 제목 새 문장이 생기지 않는다 — 생기면 뒤 문장의 `order_index`가 밀린다(운영 문서 불변). 머리말 · 꼬리말의 제목과 저절로 삭제된 줄은 만들지 않는다.
+- 제목 새 문장의 절 경로는 **그 제목까지**다(`1. 준비 › 1.1 장비`의 제목 `1.1 장비`는 그 경로) — 결과물 C의 절 칸에서 제목이 그 절의 첫 줄에 선다. 경로에 들지 않는 제목(단계 있는 문서의 단계 없는 조항 번호 줄)은 문장처럼 지금 경로다.
+- 제목 새 문장은 문장과 같은 길을 간다 — 문장만 고르던 거름은 `constants.TEXT_TARGET_KINDS`("sentence" · "heading")로 본다: 저장(`decisions` — 종류 검사 · 언어 · 글 · 문장 검사 · 나눔 세기), 같은 글 후보 · 모아 확정(`match`), 비슷한 후보(`written.list_new_candidates`), AI 계획(`ai/match_jobs._get_target_match_kind` — 견줄 때는 문장), 번역 대상(`ai/translate`), 표 바꾸기 전 이음 수(`detach`). 저장 요청의 `kind: "heading"`은 이미 있는 제목 새 문장을 가리킬 때만 받는다(새로 만들면 422 `invalid_group` `kind_locked`). 캡션 판정(`captions.is_caption_target`)은 부모가 있는 `sentence`뿐이라 그대로다.
+- 숨긴 구역(12.21)은 숨긴 제목 자신의 새 문장도 숨긴다(`hidden_sections.load_hidden_targets` · 숨기기의 `link_count`) — 화면이 제목까지 한 줄로 접는다.
+- 문서 응답의 `extraction.split_rule`이 그 추출의 규칙 번호다 — 화면이 규칙 3 미만 문서의 제목에 "다시 올린 문서부터 제목을 이을 수 있습니다"를 알린다(F8-R6, 화면 사본 `target-kind.ts` `RULE_HEADING_TARGET`, `rule-cases.json` constants).
+
 
 ## 13. SOP 데모·E2E는 한 벌의 몰이를 쓴다
 

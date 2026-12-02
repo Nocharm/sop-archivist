@@ -17,7 +17,7 @@ from app.sop.ai.adoption import judge_unused_suggestions, record_group_adoption,
 from app.sop.ai.apply import OFFERED_KINDS
 from app.sop.captions import CAPTION_KIND
 from app.sop.checks import check_sentence
-from app.sop.constants import SLOT_HEADING
+from app.sop.constants import HEADING_TARGET, SLOT_HEADING, TEXT_TARGET_KINDS
 from app.sop.decision_steps import UndoMetaIn
 from app.sop.detach import (
     CONFIRMED,
@@ -138,7 +138,8 @@ class TargetIn(BaseModel):
     slot_key: str | None = Field(None, max_length=100)
     wi_step: DbId | None = None
     wi_part: Literal["instruction", "why"] | None = None
-    kind: Literal["sentence", "table", "figure", "slot_heading"] = "sentence"
+    # heading은 이미 있는 입구 2 제목 새 문장(새로 올린 New 문서의 제목, F8)을 가리킬 때만 — 새로 만들 수는 없다(_plan_target)
+    kind: Literal["sentence", "heading", "table", "figure", "slot_heading"] = "sentence"
     lang: Literal["ko", "en", "ref", "neutral"] | None = None
     text: Annotated[str, StringConstraints(max_length=20000), NO_NUL] | None = None
     # 사람이 적는 메모 — None이면 지금 값을 둔다(출처 없는 새 문장에도 적을 수 있다)
@@ -727,7 +728,9 @@ def _check_source_kinds(item: TargetIn, state: _State, *, is_caption: bool, orig
         if not is_caption or len(kinds) > 1 or any(kind not in caption_sources for kind in kinds):
             raise_rule(422, "invalid_caption_target", keys=[item.key])
         return
-    text_kinds = {"sentence": SENTENCE_SOURCE_KINDS, SLOT_HEADING: SLOT_HEADING_SOURCE_KINDS}.get(item.kind)
+    text_kinds = {
+        "sentence": SENTENCE_SOURCE_KINDS, HEADING_TARGET: SENTENCE_SOURCE_KINDS, SLOT_HEADING: SLOT_HEADING_SOURCE_KINDS,
+    }.get(item.kind)
     if text_kinds is not None:
         if any(kind not in text_kinds for kind in kinds):
             _reject("kind_mismatch", keys=[item.key])
@@ -751,7 +754,7 @@ def _resolve_lang(item: TargetIn, row: TargetSentence | None, state: _State, tex
         if len(langs) != 1:
             _reject("slot_heading_mixed_langs", keys=[item.key])
         return langs.pop()
-    if item.kind != "sentence":
+    if item.kind not in TEXT_TARGET_KINDS:
         return NEUTRAL
     if row is not None and row.origin in (ORIGIN_NEW_DOC, ORIGIN_TRANSLATION):
         return row.lang
@@ -779,7 +782,7 @@ def _resolve_text(item: TargetIn, row: TargetSentence | None, doc: TargetDoc, st
         if item.text and item.text != label:
             _reject("slot_heading_text_locked", keys=keys)
         return label
-    if item.kind != "sentence":
+    if item.kind not in TEXT_TARGET_KINDS:
         if item.text:
             _reject(f"invalid_{item.kind}_target", keys=keys)
         return row.confirmed_text if row is not None else ""
@@ -816,6 +819,8 @@ def _plan_target(item: TargetIn, state: _State) -> _Plan:
     origin = row.origin if row is not None else ORIGIN_UNITS
     if row is not None and item.kind != row.kind:
         _reject("match_target_locked" if origin == ORIGIN_NEW_DOC else "kind_locked", keys=keys)
+    if row is None and item.kind == HEADING_TARGET:  # 제목 새 문장은 새로 올린 New 문서의 제목에서만 생긴다(match._plan_targets)
+        _reject("kind_locked", keys=keys)
     doc_id = item.target_doc_id if item.target_doc_id is not None else (row.target_doc_id if row is not None else None)
     if doc_id is None:
         _reject("target_doc_required", keys=keys)
@@ -1228,7 +1233,7 @@ def _apply_plan(
         target.remark = plan.item.remark.strip()
     check_texts = _list_check_texts(plan, state)
     # 참조 줄(REF)은 번호를 지금 번호로 바꿔 쓰는 글이라 숫자 불일치 검사를 하지 않는다
-    is_checked = plan.item.kind == "sentence" and plan.lang != REF_LANG and bool(check_texts)
+    is_checked = plan.item.kind in TEXT_TARGET_KINDS and plan.lang != REF_LANG and bool(check_texts)
     target.warnings = _check_against_sources(plan, state, check_texts) if is_checked else []
     _set_human_status(target, action, hold_reason, actor, stamp)
     target.revision += 1
@@ -1589,7 +1594,7 @@ async def check_group(session: AsyncSession, bundle: Bundle, payload: GroupSaveI
     # 나눔은 한 단위가 같은 새 문서에 자기와 같은 언어의 새 문장 둘 이상을 낼 때다 — 다른 언어 문장은 번역이다(제품 명세 §6.7)
     spread = Counter(
         (unit_id, plan.doc.id)
-        for plan in plans if plan.item.kind == "sentence" and not plan.is_cell
+        for plan in plans if plan.item.kind in TEXT_TARGET_KINDS and not plan.is_cell
         for unit_id in plan.sources if state.units[unit_id].lang == plan.lang
     )
     for plan in plans:

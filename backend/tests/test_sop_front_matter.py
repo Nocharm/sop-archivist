@@ -388,10 +388,9 @@ def test_front_lines_leave_the_rows_and_make_no_new_sentences(client: TestClient
     written = _setup(client, side="new")
     noise = _noise(written.view)
     assert _texts(written.view, NOISE_FRONT) == FRONT_TEXTS and _texts(written.view, NOISE_HISTORY) == HISTORY_TEXTS
-    # 제목은 절 경로가 될 뿐 새 문장을 만들지 않는다
-    assert sorted(_load_written_units()) == sorted(
-        unit["id"] for unit in written.view["units"] if unit["id"] not in noise and unit["kind"] != "heading"
-    )
+    # 새로 올린 문서는 본문의 제목도 새 문장을 갖는다(v1.6.50 F8-R1) — 저절로 삭제된 줄만 만들지 않는다
+    assert sorted(_load_written_units()) == sorted(unit["id"] for unit in written.view["units"] if unit["id"] not in noise)
+    assert {unit["kind"] for unit in written.view["units"] if unit["id"] not in noise} >= {"heading"}
 
 
 def test_header_and_footer_are_never_front(client: TestClient) -> None:

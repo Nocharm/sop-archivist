@@ -22,6 +22,7 @@ from app.sop.ai.constants import CANDIDATE_MIN_EMBED, CANDIDATE_MIN_TEXT, CANDID
 from app.sop.ai.embeddings import load_cached_vectors
 from app.sop.ai.similarity import build_text_bigrams, compare_bigrams
 from app.sop.captions import is_caption_target, join_caption_texts
+from app.sop.constants import TEXT_TARGET_KINDS
 from app.sop.cell_places import load_cell_places
 from app.sop.table_labels import CellPlaceOut
 from app.sop.errors import raise_rule
@@ -376,7 +377,7 @@ async def _find_partner_targets(session: AsyncSession, target_of_unit: dict[int,
 
 
 async def list_new_candidates(session: AsyncSession, bundle_id: int, unit_id: int) -> list[NewCandidateOut]:
-    """Old 단위 하나와 같은 언어의 이미 쓴 문서 문장과 표 칸 새 문장(F5) 중 가까운 것 — 출처가 있는 문장도 낸다(합침이 될 수 있다).
+    """Old 단위 하나와 같은 언어의 이미 쓴 문서 문장 · 제목(F8)과 표 칸 새 문장(F5) 중 가까운 것 — 출처가 있는 문장도 낸다(합침이 될 수 있다).
 
     점수 기준 · 하한(CANDIDATE_MIN_EMBED · CANDIDATE_MIN_TEXT)은 문장과 같다 — 합성 자료로 잡은 값이라 실제 자료로 다시 정한다.
     """
@@ -396,7 +397,7 @@ async def list_new_candidates(session: AsyncSession, bundle_id: int, unit_id: in
         # 숨긴 구역의 문장은 후보가 아니다(F9-R3) — 숨긴 표의 칸도 함께 빠진다
         if row.is_hidden:
             continue
-        if row.kind == "sentence" and row.lang == unit.lang:
+        if row.kind in TEXT_TARGET_KINDS and row.lang == unit.lang:  # 문장과, 새로 올린 문서의 제목(F8)
             by_id[row.target_id] = (row, row.text)
         # New 표 칸 새 문장도 후보다(F5-R1) — 화면 New 목록(list_written_sentences)은 그대로 두고 여기서만 편다
         for cell in row.table.cells if row.table is not None else ():

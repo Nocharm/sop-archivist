@@ -17,7 +17,7 @@ from app.sop.ai.apply import close_unused_suggestions, find_covering, load_live_
 from app.sop.captions import CAPTION_KIND
 from app.sop.cell_places import load_cell_places
 from app.sop.checks import check_sentence
-from app.sop.constants import REPEATED_PARTS, TRAILING_PARTS
+from app.sop.constants import HEADING_TARGET, REPEATED_PARTS, TEXT_TARGET_KINDS, TRAILING_PARTS
 from app.sop.decision_steps import UndoMetaIn
 from app.sop.decisions import NEUTRAL, SENTENCE_SOURCE_KINDS, DbId
 from app.sop.detach import (
@@ -54,7 +54,7 @@ from app.sop.models import (
 )
 from app.sop.numbering import get_hidden_len
 from app.sop.pair_settle import settle_pairs
-from app.sop.segment import RULE_PARAGRAPH, read_heading_level
+from app.sop.segment import RULE_HEADING_TARGET, RULE_PARAGRAPH, read_heading_level
 from app.sop.table_labels import CellPlaceOut
 from app.sop.units import UNIT_ACTIVE, get_latest_extraction_id
 
@@ -137,11 +137,13 @@ class _Want:
 def _build_want(row: Row[Any], rank: int, path: str, targeted: set[int]) -> _Want:
     """표·그림은 언어 중립에 글자 없음, 묶인 칸 문장은 칸 자리를, 캡션은 칸 좌표 없이 부모만 갖는다(captions.is_caption_target).
 
-    그룹 단위가 새 문장을 갖지 않으면 보통 문장이다.
+    그룹 단위가 새 문장을 갖지 않으면 보통 문장이다. 제목 단위(규칙 3부터, _plan_targets)는 제목 새 문장 — 글 · 언어는 문장처럼 원문 그대로다.
     """
     kind, lang, text, grid = "sentence", row.lang, row.text, None
     group_unit_id = cell_row = cell_col = None
-    if row.kind in TABLE_UNIT_KINDS:
+    if row.kind == "heading":
+        kind = HEADING_TARGET
+    elif row.kind in TABLE_UNIT_KINDS:
         # 관계 묶음 저장의 "그대로" 표 모양(R27)과 같다
         kind, lang, text, grid = "table", NEUTRAL, "", {"rows": row.n_rows, "cols": row.n_cols}
     elif row.kind == "figure":
@@ -158,8 +160,16 @@ def _read_heading_level(row: Row[Any]) -> int | None:
     return read_heading_level(row.heading_level, row.band_signals)
 
 
+def _is_heading_targeted(row: Row[Any]) -> bool:
+    """제목 단위가 새 문장을 갖는가 — 규칙 3 이상으로 올린 문서만(F8-R1). 이미 올린 문서(규칙 1 · 2)는 편집 뒤에도 갖지 않는다."""
+    return row.kind == "heading" and row.split_rule >= RULE_HEADING_TARGET
+
+
 def _plan_targets(rows: Sequence[Row[Any]]) -> list[_Want]:
-    """정렬 키 순 활성 단위 → 새 문장을 가져야 할 단위와 그 모습(머리말·꼬리말과 제목은 새 문장이 없다).
+    """정렬 키 순 활성 단위 → 새 문장을 가져야 할 단위와 그 모습(머리말·꼬리말은 새 문장이 없고, 제목은 규칙 3 이상의 문서만 갖는다).
+
+    제목 새 문장의 절 경로는 그 제목까지다("1. 준비 › 1.1 장비"의 제목 "1.1 장비"는 그 경로) — 결과물 C의 절 칸에서 제목이 그 절의 첫 줄로
+    제자리에 선다. 경로에 들지 않는 제목(단계 있는 문서의 단계 없는 조항 번호 줄 · 본문 흐름 밖)은 문장처럼 지금 경로다.
 
     절 경로는 본문 흐름(본문과 그 안의 글 상자)의 제목을 단계로 쌓아 " › "로 이은 것이다. 추출기는 본문 → 머리말·꼬리말 →
     각주·미주 순으로 블록을 내므로 본문 뒤 부분이 처음 나오면 흐름이 끝나고, 각주·미주는 마지막 본문 절을 물려받지 않고 빈
@@ -175,25 +185,24 @@ def _plan_targets(rows: Sequence[Row[Any]]) -> list[_Want]:
         is_body and row.kind == "heading" and _read_heading_level(row) is not None
         for row, is_body in zip(rows, in_flow, strict=True)
     )
-    targeted = {row.id for row in rows if row.part not in REPEATED_PARTS and row.kind != "heading"}
+    targeted = {
+        row.id for row in rows if row.part not in REPEATED_PARTS and (row.kind != "heading" or _is_heading_targeted(row))
+    }
     # 묶음 단위가 새 문장을 갖지 않는 캡션은 만들지 않는다 — 최상위 캡션 새 문장은 어디에도 없다(캡션은 늘 묶음의 자식)
     targeted -= {row.id for row in rows if row.kind == CAPTION_KIND and row.group_unit_id not in targeted}
     stack: list[tuple[int, str]] = []
     wants: list[_Want] = []
     for row, is_body in zip(rows, in_flow, strict=True):
+        if row.kind == "heading" and is_body:
+            level = _read_heading_level(row)
+            if level is not None or not has_levels:
+                level = level if level is not None else 1
+                while stack and stack[-1][0] >= level:
+                    stack.pop()
+                stack.append((level, row.text))
         if row.id in targeted:
             path = SECTION_SEPARATOR.join(text for _, text in stack) if is_body else ""
             wants.append(_build_want(row, len(wants), path, targeted))
-            continue
-        if row.kind != "heading" or not is_body:
-            continue
-        level = _read_heading_level(row)
-        if level is None and has_levels:
-            continue
-        level = level if level is not None else 1
-        while stack and stack[-1][0] >= level:
-            stack.pop()
-        stack.append((level, row.text))
     return wants
 
 
@@ -208,6 +217,7 @@ async def _load_wants(session: AsyncSession, document: Document) -> list[_Want]:
                 Unit.id, Unit.kind, Unit.text, Unit.lang, Unit.group_unit_id,
                 SourceBlock.part, SourceBlock.heading_level, SourceBlock.row_index.label("block_row_index"),
                 SourceBlock.col_index.label("block_col_index"), SourceTable.n_rows, SourceTable.n_cols,
+                Extraction.split_rule,
                 # 띠 표 단계는 New의 띠 표가 제목 줄로 올라오는 규칙 2부터 본다 — 이미 올린 New(규칙 1)의 절 경로를 바꾸지 않는다
                 case(
                     ((Unit.kind == "heading") & (Extraction.split_rule >= RULE_PARAGRAPH), SourceTable.signals)
@@ -392,7 +402,7 @@ def _read_group(old: Row[Any], new: Row[Any], shape: IdenticalShape) -> tuple[st
 
 
 async def list_identical_candidates(session: AsyncSession, bundle_id: int) -> list[IdenticalCandidate]:
-    """옛 미배정·새 문장 없는 단위와 출처 없는 미배정 입구 2 문장 새 문장 중 같은 글(F6) — 옛 단위 순, 짝마다 한 줄.
+    """옛 미배정·새 문장 없는 단위와 출처 없는 미배정 입구 2 문장 · 제목 새 문장 중 같은 글(F6 · F8) — 옛 단위 순, 짝마다 한 줄.
 
     두 번에 맺는다. ① (언어, 글자)가 양쪽에 하나씩인 것은 그 둘이 1:1이다(전부터의 규칙) — 앞머리만 다른 문장이 서로 섞이지 않게 먼저 뺀다.
     ② 남은 것은 (언어, identity_text.normalize_identity)로 묶는다 — 번호 · 글머리 · 공백 · 따옴표와 대시 모양 · 끝 마침표만 다르면 같은 글이고,
@@ -437,7 +447,7 @@ async def list_identical_candidates(session: AsyncSession, bundle_id: int) -> li
             .outerjoin(new_unit, new_unit.id == TargetSentence.new_unit_id)
             .where(
                 TargetSentence.bundle_id == bundle_id, TargetSentence.origin == ORIGIN_NEW_DOC,
-                TargetSentence.kind == "sentence", TargetSentence.status == UNASSIGNED,
+                TargetSentence.kind.in_(TEXT_TARGET_KINDS), TargetSentence.status == UNASSIGNED,
                 ~select(TargetSource.target_id).where(TargetSource.target_id == TargetSentence.id).exists(),
             )
             .order_by(TargetSentence.id)
@@ -608,7 +618,7 @@ def _is_identical_pair(item: IdenticalItemIn, state: _BulkState, new_ids: Collec
     )
     is_closed = target.parent_target_id is None or (target.cell_row is not None and target.parent_target_id in new_ids)
     is_free_target = (
-        target.origin == ORIGIN_NEW_DOC and target.kind == "sentence" and is_closed
+        target.origin == ORIGIN_NEW_DOC and target.kind in TEXT_TARGET_KINDS and is_closed
         and target.status == UNASSIGNED and target.id not in state.sourced_target_ids
     )
     return is_free_unit and is_free_target and (unit.lang, unit.text) == (target.lang, target.confirmed_text)

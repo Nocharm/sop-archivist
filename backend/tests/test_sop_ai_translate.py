@@ -726,7 +726,8 @@ def test_translation_of_a_match_target_keeps_its_section(client: TestClient, fak
         client, bundle.id, build_docx(p("1. 합성 절", "Heading1") + p(LONE_KO)), NEW_FILE, side="new", doc_type="sop",
     )
     assert uploaded.status_code == 201 and uploaded.json()["status"] == "ready", uploaded.text
-    (source,) = [row for row in read_rows(TargetSentence) if row.origin == "new_doc"]
+    # 새로 올린 문서는 제목도 새 문장이다(v1.6.50 F8) — 이을 것은 그 아래 문장
+    (source,) = [row for row in read_rows(TargetSentence) if row.origin == "new_doc" and row.kind == "sentence"]
     response = save_group(client, bundle.id, {
         "action": "confirm",
         "units": [{"unit_id": unit["id"], "revision": 1, "disposition": "assigned"}],
@@ -740,8 +741,8 @@ def test_translation_of_a_match_target_keeps_its_section(client: TestClient, fak
     confirmed = save_translation(client, bundle.id, target)
     assert confirmed.status_code == 200, confirmed.text
     (doc,) = [doc for doc in get_output_c(client, bundle.id, "en")["docs"] if doc["target_doc_id"] == source.target_doc_id]
-    # 한 벌 — 입구 2 새 문장 바로 뒤에 그 번역
-    assert [item["text"] for section in doc["sections"] for item in section["items"]] == [LONE_KO, TRANSLATED]
+    # 한 벌 — 절의 첫 줄은 그 제목(제목 새 문장), 입구 2 새 문장 바로 뒤에 그 번역
+    assert [item["text"] for section in doc["sections"] for item in section["items"]] == ["1. 합성 절", LONE_KO, TRANSLATED]
 
 
 # --- 사람 확정 ---
