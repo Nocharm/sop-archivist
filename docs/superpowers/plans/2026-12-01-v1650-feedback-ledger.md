@@ -79,7 +79,7 @@
   - 그다음 차례: 4-B `feat/identical-normalize`(fable, Alembic 0043, 관리자 판 — 4-A 검토 참고: 판에서 칸을 체크하면 표와 형제 칸을 `new`로 함께 보내야 일괄 확정이 받음, 칸 미리보기 부품은 판 줄 · 고른 추천 카드 아래 둘 다에 씀(D8 ③)) → 4-C(opus) · 4-D(opus) 함께 → 4-E(fable) → G4 FULL 스모크 + 감사 넷 → 5-A(fable) · 5-B(opus) 함께 → G5 → 6-A(fable) → 확인표 아티팩트.
   - 4-A가 바꾼 계약: `format_cell_place(..., labels)`(결과물 언어), `load_cell_places`(`backend/app/sop/cell_places.py`), `/written-sentences` 칸 줄에 `place` — F11 · F18이 칸 자리 이름에 쓴다.
   - 디버그 팁: 한 Old 줄을 New 두 문서에 이으면 Remark 창이 뜬다(스모크가 저장 응답을 기다리다 멈추면 이것부터).
-- **밤샘 진행(지금)**: dev `66371998`(v1.7.23). 마지막 5-A `../sop-wt-new-headings`(`5c73a632`, dev 합침 · 검토 막음 0 · 권함 1) — 게이트 pytest 1 실패(문서 보기 질의 수 22→23) · FULL 2669/2674(같은 글 단계 groups/save 422, 제목 이유 단계, TOC 남은 수, Pair view 나가기 둘 — 단독 재현) → 에이전트 고치는 중 → 게이트 · 실패 단계 · assign: 다시 → 합치기 → 확인표 아티팩트 · 아침 보고. 아침 메모 초안 `~/Documents/sop-orchestration/v1650-morning-draft.md`, 확인표 초안 `~/Documents/sop-orchestration/v17-stage3-6-checks.html`.
+- **밤샘 진행(지금)**: dev `88ea9ce7`(v1.7.24 — 22브랜치 모두 합침). 끝 확인(G5 · G6, 워크트리 `../sop-wt-g6-check` 로컬 전용): FULL 2682/2683(Join 단계 흔들림, 단독 13 통과) · 대비 · 겹침 84 통과 · 배치 196/198 — 결과물 A 상태 칩 `EXCLUDED (HEADING)`이 틀 밖(5-A 회귀) → 작은 고침 `fix/excluded-chip-fit`(sonnet, `../sop-wt-excluded-chip-fit`) 중 → 배치 감사 A4 다시 → 합치기(patch) → 아침 보고. 확인표 https://claude.ai/artifact/MRTcnTHpFWNmewuWPFhTxH 올림, 아침에 볼 것은 아래 밤샘 절.
 - 4-F: `smoke/assign.mjs` 여러 줄 잇기 · ⇧G check 둘에 '띠가 박스 안' 조건을 더함(check 수 그대로), 새 단계 'a row linked into two New documents lists them beside its link badge'(제 묶음을 올려 쓰고 지움)
 - 4-B: `test_sop_match.py:405` 유일 짝 시험 → 1:다 · 다:1 후보(F6-R2), 기대 줄에 `shape` · `loose`, `test_hidden_sections.py:39` 4자 이하 글 제외로 시험 글 늘림, `match-model.test.ts` 일괄 확정 나누기 → 판 모델, `assign-model.test.ts:115` 카드 순서 동일 → AI → 비슷, 스모크 `assign.mjs:2161-2175` 더보기 메뉴 + 확인 창 → 판 `assign-identical-panel` · `assign-identical-confirm`(check 수 그대로)
 - 4-D: `keyboard-map-model.test.ts:55` Ctrl 조합 `← → Z ⇧Z` → `… F`(Ctrl+F가 글쇠 표에), `practice-tasks.test.ts:247-265` 허용 글쇠에 find · find_blank, 새 스모크 단계 'assign: find - F and Ctrl+F …'
@@ -93,6 +93,30 @@
 - 2-A 재검토 참고: 한 Old 줄이 같은 New 문서의 번역 이음 문장과 제 언어 문장 둘로 가면 결과물 A가 `split`으로 적을 수 있음(실제로 생기는 꼴인지 미확인)
 
 - 2-B 확인 중 찾은 기존 스모크 문제(dev에서도 재현): 'drag an Old piece between two sentences of a New · from Assign …'의 N/A 칸 재기가 저장 직후 줄 들고 남 움직임과 경주(2-B에서 기다림을 더해 고침), 'drag a box onto its same-language neighbour to merge…'의 'a one-language document has three free sentences in a row'는 앞 단계가 자료를 써 버리면 실패(차례 의존). G2 FULL 스모크에서 다시 볼 것
+
+### 밤샘(2026-12-02 밤 ~ 12-03) 뒤 — 확인표 https://claude.ai/artifact/MRTcnTHpFWNmewuWPFhTxH (db `checks`: 항목마다 state ok · bad · skip, 물음 넷은 state a1 · a2 · a3)
+- 5-B 가정: Space를 닫아 둔 동안 미리 받기는 이 화면에서 한 번 연 뒤에만(서버 부하 — 극단 시드 ~205ms/회, 단일 워커). 처음 여는 사람은 전처럼 열 때 받는다.
+- 4-B: 같은 글 판이 열린 동안 Enter는 늘 '판 확정'(줄을 눌러 고른 뒤 단추 줄에 '잇기 ↵'가 떠도) — ↵ 표시가 두 곳. 되돌리기 한 번이라 자료 위험은 없음.
+- 4-B: 1:다가 New 문서 둘(SOP · WI)에 걸치면 판에서 잠김(서버가 Remark 없이 거절) — 실제 1:다 대부분이 이 꼴일 수 있음. 카드로 하나씩 + Remark.
+- 4-B: 다:1은 카드로 하나씩 이으면 첫 줄 뒤 나머지 '같은 글' 카드가 사라짐 — 사실상 판에서만 끝까지.
+- 4-B: 연습 화면 '같은 글' 후보는 빈 답 그대로(연습 과제가 '비슷' 카드 기준이라).
+- 4-B: 번호만 다시 매긴 1:다 · 다:1(Old `5.1 X` · `5.2 X` → New `X`)도 앞 번호 · 라벨이 달라 기본 체크 꺼짐(설비 번호 `T-101` · `T-102` 같은 오탐과 가를 수 없어 안전한 쪽).
+- 4-D: 찾기 띠가 접은 표 안 칸을 걸면 그 표를 펴 보인다 — 펴 보인 표에서 접기 단추를 누르면 펼침으로 저장돼 띠를 닫아도 펼친 채.
+- 4-C: 결과물 A — 표째로 이은 표는 다음 내보내기부터 한 줄(그 표 안에만 이어진 Old 칸 줄 · 번역 줄이 빠짐, Row No. 불변). F11 '바뀐 칸 수' 전까지는 '수정' 표의 어느 칸이 바뀌었는지 A에서 안 보임. 표 종류(칸 글 비교)는 운영 표를 다시 저장할 때만 바뀜.
+- 4-C: 표 박스의 칸이 아닌 곳(머리 줄 · 캡션 · 칸 사이 틈)에 놓으면 표째 — 칸을 노리다 틈에 놓을 수 있음(미리보기 글로 보임).
+- 4-E: 하위 따라 잇기 띠는 이은 New 박스가 그려질 때만 그 아래 — 찾기로 접혔거나 다른 부분 탭이면 띠가 안 보임(우클릭 'Follow children…'은 남음). 연습 화면은 늘 빈 계획(띠 없음). 번호 끝 마디만 견줘 7.1.2.1 ↔ 2.1.7.1도 '번호'로 켜짐(명세대로).
+- 4-B: '같은 글' 알약은 tone `ref`(파랑 계열)로 — 다르게 원하면 `assign-bar.tsx` tone 한 낱말.
+- 6-A: 운영 사용자가 받는 Excel 양식이 바뀜 — 첫 시트 이름 · 열(20 → 9), 시트 수 4 → 5, B Flow 둘째 → 셋째. 옛 파일을 열 이름 · 시트 자리로 읽던 쪽이 있으면 맞춰야. Step No. 없는 문단은 `Note of 7.8`(D7 — T/F 메일 회신 뒤 바뀔 수 있음, 상수 한 곳). 제목에만 번호가 있는 문서는 본문이 거의 다 `Note of n`.
+- 6-A: 파일에는 As-is / To-be 띠 줄이 없어 `Step No.` 머리가 한 줄에 둘(띠는 미리보기에만).
+- 범위 밖으로 찾은 것(안 고침): `outputs._keep_document_groups`가 출처가 은퇴한 고아 번역 줄에서 KeyError가 날 수 있어 보임(재현 안 함) — 따로 브랜치 거리.
+- 4-C에서 렌더 중 TDZ(`liveRef` 초기화 전 접근)로 화면이 죽던 것을 스모크가 잡음 — `docs/lessons/react-ts-patterns.md`의 TDZ와 같은 종류, 두 번째면 `/harden` 거리(소스 검사로 막을 수 있는지).
+- **물음(6-A F11)**: Excel 파일 머리에 As-is / To-be 띠 줄을 쓸까? 지금은 화면 미리보기에만 띠가 있고 xlsx에는 `Step No.`가 두 번 나와 SOP No. / Doc No. 말고는 어느 쪽인지 가를 것이 없음. 길: ① 파일에도 띠 줄(머리 두 줄, freeze 바뀜) ② 머리 글을 `As-is Step No.` · `To-be Step No.`로 ③ 그대로(D7 메일 회신 뒤 함께). 추천 ① — 명세 수용 기준 '슬라이드 6과 같은 모양'.
+- 6-A: 파일에서 확정한 New 글 · Destination 종류 · Place · No. 열이 사라짐(명세대로) — 'Modified' 줄이 무엇으로 바뀌었는지 파일에 없음(C 시트도 숨김). 첫 시트와 Tracking은 행 자리로만 맞음(정렬하면 어긋남).
+- 지휘 도구: `wmerge.py`(낱말 합치기)가 충돌이 남는 자리에서 낱말을 엉뚱한 문단에 끼워 넣음(5-A 설명서 856줄 근처 — 에이전트가 줄 단위로 다시 합침). 충돌 0으로 끝난 합치기(4-B · 4-C · 4-D · 4-E · 6-A의 feature-map · 설명서 · frontend.md)는 괜찮을 것으로 보지만, `/release` 전 설명서를 한 번 훑어볼 것. wmerge에 '충돌이 있으면 줄 단위로 되돌림'을 넣을 거리.
+- 5-A(F8): `get_cover_status` SQL 사본 둘(단위 목록 `?status=` 거르기 · 같은 글 후보)은 제외(제목)을 모름 — 제외 제목이 미배정으로 걸림(검토 판단은 장부 5-A 줄).
+- 5-A: Shift · ⇧G 범위에 쓸려 든 제외(제목) 줄은 미배정 줄처럼 함께 이어짐(건너뛸지 정하지 않음). 개요 AI 제안 대기 수 · 문단 Excel은 제외 미반영.
+- 5-A: **새 일거리** — 새로 올린 New 문서는 제목 새 문장마다 잇거나 Mark as new 해야 검토 요청(`targets_unassigned`)이 풀림(명세 '제목도 문장처럼'대로). 결과물 C에 제목이 절 머리와 그 절 첫 줄에 두 번(설계대로).
+- 5-A: 묶음 목록 진행 숫자가 정하지 않은 제목이 있는 Old 추출마다 `source_blocks`를 훑음 — postgres에서 묶음이 많으면 목록이 느려질 수 있음, :4444에서 목록 응답 시간 한 번 볼 것(인덱스는 이번 Alembic 범위 밖).
 
 ## 사용자 답 (큰 게이트)
 
