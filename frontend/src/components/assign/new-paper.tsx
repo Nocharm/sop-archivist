@@ -155,7 +155,8 @@ export function NewPaper(props: NewPaperProps) {
     const box = model.units.get(resolveBoxUnit(unitId, model.units));
     const pairId = box?.pair_id ?? null;
     const rowIds = pairId === null ? [box?.id ?? unitId] : [...model.units.values()].filter((unit) => unit.pair_id === pairId).map((unit) => unit.id);
-    return buildPickScope(unitId, rowIds, model.units, model.tables, t);
+    // 표 머리 줄을 누르면 표 전체가 고름이다(F4-R1) - 칸은 지금처럼 칸
+    return buildPickScope(unitId, rowIds, model.units, model.tables, t, true);
   }
   const scope = readScope();
 
@@ -167,7 +168,7 @@ export function NewPaper(props: NewPaperProps) {
       const noteLabels = box.notes.flatMap((note) => [...note.sourceIds.map(props.sourceLabel), openSources.has(note.targetId)]);
       const cell = box.kind === "cell" ? [props.cellPickable, props.cellDroppable, props.onUnlink !== undefined, props.selectedUnitId === id ? readCellTag(box) : ""] : [];
       const links = tableLinks.get(id);
-      const head = links ? [links.linked, links.total, props.onUnwrapTable !== undefined] : [];
+      const head = [...(links ? [links.linked, links.total, props.onUnwrapTable !== undefined] : []), ...(box.isWholeTable ? [props.cellDroppable] : [])];
       return [[id, ...box.sourceIds.map(props.sourceLabel), openSources.has(box.targetId), ...noteLabels, ...cell, ...head, props.linkNumbers?.get(id) ?? ""].join(",")];
     });
     return `${readOverlayKey(boxes, ids)}/${own.join(";")}`;
@@ -192,7 +193,11 @@ export function NewPaper(props: NewPaperProps) {
         testId: `assign-new-cell-${box.targetId}`,
       };
     }
-    if (box.kind === "bundle") return { attrs: { "data-state": box.state }, testId: `assign-new-${box.targetId}` };
+    // 이미 쓴 New 표 - 끈 Old 표를 머리 줄(칸 밖)에 놓으면 표째 잇기(F4-R8, data-drop="table"), 칸에 놓으면 그 칸
+    if (box.kind === "bundle") {
+      const isTable = box.isWholeTable && props.cellDroppable;
+      return { attrs: { "data-state": box.state, "data-table-target": box.isWholeTable ? box.targetId : undefined, "data-drop": isTable ? "table" : undefined }, testId: `assign-new-${box.targetId}` };
+    }
     return {
       className: "new-line",
       attrs: { "data-target": box.targetId, "data-lang": box.lang, "data-state": box.state, "data-pair-group": model?.units.get(box.unitId)?.pair_id ?? undefined, "data-linkable": "" },

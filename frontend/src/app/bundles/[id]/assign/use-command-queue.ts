@@ -12,6 +12,7 @@ import { createCommandQueue, isBarrier, isIdle, listUnsettled, mustDefer, should
 import { enqueueDocWrite } from "@/lib/doc-write-queue";
 import { genId } from "@/lib/id";
 import type { MultiLinkPlan } from "@/lib/multi-link-model";
+import type { TableLinkSave } from "@/lib/table-link-model";
 
 import type { EditToast, PageDraft } from "./use-assign-page";
 
@@ -62,6 +63,8 @@ export type WriteCommand =
       remark: string | null;
       seen: SeenRevisions;
       nextKey: string | null;
+      /** 표째 잇기(F4) - 같은 요청에 실을 칸 ↔ 칸 이음과 걷을 Old 칸 이음. 표째가 아니면 없다 */
+      table?: TableLinkSave | null;
     }
   /**
    * 여러 줄 잇기(F3, 공용 계약 C3) - 누른 때의 계획(고른 줄들과 New들)을 잡아 groups/save 한 요청으로 보낸다. 명령 하나 = 요청 하나 = 되돌리기 한 번이고,

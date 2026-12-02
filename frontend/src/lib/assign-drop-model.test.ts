@@ -109,6 +109,14 @@ describe("findAssignDrop", () => {
     expect(findAssignDrop(hit({ targetId: 41 }))).toEqual({ kind: "link", targetId: 41 });
     expect(findAssignDrop(hit({ targetId: 41, isReadOnly: true }))).toEqual({ kind: "none" });
   });
+  it("links an Old table as a whole on the head row of a written table, and a cell on the cell (F4-R8)", () => {
+    expect(findAssignDrop(hit({ targetId: 40, isTable: true }), true)).toEqual({ kind: "link_table", targetId: 40 });
+    expect(findAssignDrop(hit({ targetId: 41 }), true)).toEqual({ kind: "link", targetId: 41 });
+  });
+  it("does not take a sentence on the head row - a sentence goes into a cell", () => {
+    expect(findAssignDrop(hit({ targetId: 40, isTable: true }))).toEqual({ kind: "none" });
+    expect(findAssignDrop(hit({ targetId: 40, isTable: true, isReadOnly: true }), true)).toEqual({ kind: "none" });
+  });
 });
 
 const PURPOSE: DropSection = { key: "purpose", isNa: false, isAssignable: true, items: [

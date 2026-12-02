@@ -155,7 +155,10 @@ describe("readUnlinkableKey", () => {
     // 각주 · 미주는 꼬리말 탭에 있지만 이을 New 문장이 있다
     expect(readUnlinkableKey(unit({}), build([sentence(5, 50)]).boxes.get(50), "footer")).toBeNull();
     expect(readUnlinkableKey(unit({ kind: "caption" }), undefined, "body")).toBe("assign.newPaper.why.caption");
-    expect(readUnlinkableKey(unit({ kind: "table" }), build([table([])]).boxes.get(900), "body")).toBe("assign.newPaper.why.bundle");
+    // 이미 쓴 New 표는 머리 줄을 눌러 표째로 잇는다(F4-R1) - Old 쪽 조건은 table-link-model readWholeTableWhy가 본다. 새 문장이 없는 표는 그대로 막힌다
+    expect(readUnlinkableKey(unit({ kind: "table" }), build([table([])]).boxes.get(900), "body")).toBeNull();
+    expect(build([table([])]).boxes.get(900)?.isWholeTable).toBe(true);
+    expect(readUnlinkableKey(unit({ kind: "table" }), undefined, "body")).toBe("assign.newPaper.why.bundle");
     expect(readUnlinkableKey(unit({ kind: "figure" }), undefined, "figures")).toBe("assign.newPaper.why.bundle");
     expect(readUnlinkableKey(unit({}), undefined, "body")).toBe("assign.newPaper.why.noTarget");
   });

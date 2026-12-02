@@ -60,6 +60,8 @@ export interface PickLink {
   result: readonly number[];
   reasonKey: string | null;
   isEnter: boolean;
+  /** 통째로 고른 New 표에 잇는다(F4 표째) - Old 표 + New 표 → Enter. 표째가 아니면 없다 */
+  isTable?: true;
 }
 
 /** link_many = 여러 줄 잇기(F3), noop = 아무것도 하지 않고 까닭을 알린다(vars는 그 문구의 값) */
@@ -111,8 +113,11 @@ export interface PickBarState {
   act: "pick" | "destination" | null;
   /** 보이는 Old 고름(그 줄) - savedTargetIds는 줄을 고른 즉시 아는 저장된 이음, blockKey는 확정을 막는 까닭 */
   old: { rowKey: string; unitId: number; isConfirmed: boolean; savedTargetIds: readonly number[]; blockKey: string | null } | null;
-  /** 보이는 New 고름 - targetIds는 짝까지 편 New 문장, hasSources는 그 박스에 출처가 있나, whyKey는 이을 수 없는 까닭 */
-  new: { unitId: number; targetIds: readonly number[]; additive: boolean; hasSources: boolean; whyKey: string | null } | null;
+  /**
+   * 보이는 New 고름 - targetIds는 짝까지 편 New 문장, hasSources는 그 박스에 출처가 있나, whyKey는 이을 수 없는 까닭.
+   * isTable이면 머리 줄을 눌러 통째로 고른 New 표다(F4-R1) - Old 표면 Enter가 표째 잇기, 아니면 whyKey가 까닭이다(table-link-model readWholeTableWhy)
+   */
+  new: { unitId: number; targetIds: readonly number[]; additive: boolean; hasSources: boolean; whyKey: string | null; isTable?: boolean } | null;
   /** 마지막 박스의 손질(buildUnitMenu의 edit에서) */
   tools: readonly PickTool[];
   /**
@@ -207,7 +212,7 @@ export function buildPickBar(state: PickBarState): PickBar {
     // New가 마지막이면 아무것도 하지 않는다 - New 쪽 오른쪽 칸에는 확정 단추가 없고, 저절로 고른 New에 바꿔 잇지 않는다
     const isPress = state.act === "pick";
     const enter: PickEnter = !isPress ? (last === "old" && state.mode === "old" ? { kind: "confirm" } : { kind: "none" }) : kind === "unlink" ? { kind: "noop", noticeKey: "assign.pick.alreadyLinked" } : reasonKey !== null ? { kind: "noop", noticeKey: reasonKey } : { kind: "link" };
-    const link: PickLink = { kind, rowKey: old.rowKey, unitId: old.unitId, targetIds: next.targetIds, result: readResult(kind, old.savedTargetIds, next.targetIds), reasonKey, isEnter: enter.kind === "link" };
+    const link: PickLink = { kind, rowKey: old.rowKey, unitId: old.unitId, targetIds: next.targetIds, result: readResult(kind, old.savedTargetIds, next.targetIds), reasonKey, isEnter: enter.kind === "link", ...(next.isTable ? { isTable: true as const } : {}) };
     const hasLinks = last === "old" ? old.savedTargetIds.length > 0 : next.hasSources;
     return { at, link, startLink: null, tools, more: [...(hasLinks ? (["show_linked"] as const) : []), ...extra], enter, holdsEnter: true, many: null };
   }
