@@ -79,6 +79,7 @@
   - 그다음 차례: 4-B `feat/identical-normalize`(fable, Alembic 0043, 관리자 판 — 4-A 검토 참고: 판에서 칸을 체크하면 표와 형제 칸을 `new`로 함께 보내야 일괄 확정이 받음, 칸 미리보기 부품은 판 줄 · 고른 추천 카드 아래 둘 다에 씀(D8 ③)) → 4-C(opus) · 4-D(opus) 함께 → 4-E(fable) → G4 FULL 스모크 + 감사 넷 → 5-A(fable) · 5-B(opus) 함께 → G5 → 6-A(fable) → 확인표 아티팩트.
   - 4-A가 바꾼 계약: `format_cell_place(..., labels)`(결과물 언어), `load_cell_places`(`backend/app/sop/cell_places.py`), `/written-sentences` 칸 줄에 `place` — F11 · F18이 칸 자리 이름에 쓴다.
   - 디버그 팁: 한 Old 줄을 New 두 문서에 이으면 Remark 창이 뜬다(스모크가 저장 응답을 기다리다 멈추면 이것부터).
+- **밤샘 진행(지금)**: dev `19500757`(v1.7.16, 4-A 합침). 진행 중: 4-F `../sop-wt-multi-link-band-near-box` — origin/dev 합침 → gate fe build → 스모크 → 합치기. 4-B `../sop-wt-identical-normalize` 구현 에이전트(fable) 도는 중(이 세션 시작 때 띄움). 다음: 4-B 게이트 · 스모크 · 검토 → 4-C · 4-D 함께 → 4-E → G4.
 
 ## 아침에 볼 것
 - 기존 스모크 차례 의존: 'a language change merges a neighbour pair…' 뒤에 'the grip reorders a pair card…'를 돌리면 손잡이 끌기 안내가 안 뜬다 — dev(3207754d)에서도 재현, 단독이면 통과. G2 FULL 스모크에서 다시 볼 것
