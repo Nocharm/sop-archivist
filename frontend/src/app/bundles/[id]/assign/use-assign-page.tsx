@@ -91,7 +91,8 @@ import { buildLinkSave } from "@/lib/link-save-model";
 import { MULTI_LINK_OVERFLOW_KEYS, buildMultiLinkSave, listPlanPairs, listPlanTargets, planLinkPairs, planMultiLink, readSaveOverflow, type MultiLinkNew, type MultiLinkOld, type MultiLinkPlan } from "@/lib/multi-link-model";
 import { buildPlacePreview } from "@/lib/place-preview-model";
 import { buildIdenticalLines, buildIdenticalView, countIdentical, isIdenticalLineOn, listIdenticalTargets, listStaleLines, toggleIdenticalGroup, toggleIdenticalLine } from "@/lib/match-model";
-import { EMPTY_FOLD_OPEN, type FoldOpen } from "@/lib/paper-fold-model";
+import { EMPTY_FOLD_OPEN, mapFindMatches, type FoldOpen } from "@/lib/paper-fold-model";
+import { findInNewDocs, listDocHits, stepFindHit, type FindHit } from "@/lib/assign-find-model";
 import { buildPaperModel, buildPaperTabs, findNearestCut, isBandHeading, listFigureTabUnitIds, listTabKeys, resolvePickUnit, shouldRecenter, type PaperTabKey } from "@/lib/paper-model";
 import { buildPickScope, buildShapeTargets, pickShapeScope, readNavUnit, readRowKeyOf, resolveBoxUnit } from "@/lib/pick-scope-model";
 import { findUnitTable, isTableWalkUnit, readStepTab } from "@/lib/table-tab-model";
@@ -2970,7 +2971,33 @@ export function useAssignPage() {
   }
   // --- 박스 아래 단추 줄(lib/pick-bar-model) - 단추 줄 · Enter · 확정 단추가 같은 답을 읽는다(쪼개기 먼저 §8) ---
   // 이미 쓴 New 문서의 박스 - 누른 Unit의 새 문장 · 칸인지 · 출처(덩이 모양은 용지의 얹기 층과 같은 규칙)
-  const newBoxes = useMemo(() => buildNewOverlay({ rows: isComposedDoc ? [] : written.filter((item) => item.target_doc_id === newDocId), candidateIds: NO_NUMBERS, pickedIds: NO_NUMBERS, focusId: focusNew, aiFilter: null, openAiSections: NO_SECTION_KEYS }).boxes, [isComposedDoc, written, newDocId, focusNew]);
+  const newOverlayBase = useMemo(() => buildNewOverlay({ rows: isComposedDoc ? [] : written.filter((item) => item.target_doc_id === newDocId), candidateIds: NO_NUMBERS, pickedIds: NO_NUMBERS, focusId: focusNew, aiFilter: null, openAiSections: NO_SECTION_KEYS }), [isComposedDoc, written, newDocId, focusNew]);
+  const newBoxes = newOverlayBase.boxes;
+
+  // --- 같은 문장 찾기(F7, lib/assign-find-model) - New 칸 위 띠와 인스펙터 보낼 곳의 한 줄. 화면에 받은 New 문장 목록에서 거르고 서버에 묻지 않는다 ---
+  // at은 Enter · Shift+Enter로 밟은 찾은 곳(아직이면 null). 띠를 닫으면 null - New 용지가 원래 보기로 돌아간다
+  const [find, setFind] = useState<{ query: string; at: number | null } | null>(null);
+  // 찾기로 접은 New 용지의 펼침 - 글을 바꾸거나 다시 열면 모두 접힌다(Old 필터 접기와 같은 손잡이)
+  const [findFoldOpen, setFindFoldOpen] = useState<FoldOpen>(EMPTY_FOLD_OPEN);
+  const findInputRef = useRef<HTMLInputElement | null>(null);
+  // 찾을 New 문서 - 문장 목록 그대로(숨긴 줄 포함, 거르기는 모델이 is_hidden · 숨긴 id로), 문서 차례는 New 칸 문서 고르개와 같다
+  const findDocs = useMemo(() => {
+    const byDoc = new Map<number, { docId: number; code: string; rows: WrittenSentence[] }>();
+    for (const item of writtenList.data ?? []) {
+      const doc = byDoc.get(item.target_doc_id) ?? { docId: item.target_doc_id, code: item.doc_code, rows: [] };
+      doc.rows.push(item);
+      byDoc.set(item.target_doc_id, doc);
+    }
+    return [...byDoc.values()];
+  }, [writtenList.data]);
+  const findQuery = find?.query ?? null;
+  const findResult = useMemo(() => (findQuery === null ? null : findInNewDocs(findQuery, findDocs, hiddenTargetIds)), [findQuery, findDocs, hiddenTargetIds]);
+  // 연 New 문서의 걸린 박스 - 걸린 것이 없으면 접지 않는다(빈 용지 대신 원문, 띠가 "이 문서에는 없음"을 알린다). 엮은 문서는 찾지 않는다
+  const findMatch = useMemo(() => {
+    if (findResult === null || isComposedDoc) return null;
+    const unitIds = mapFindMatches(listDocHits(findResult, newDocId), newOverlayBase.unitOfTarget);
+    return unitIds.size > 0 ? unitIds : null;
+  }, [findResult, isComposedDoc, newDocId, newOverlayBase]);
   /** 그 Old 줄에 이어진 새 문장(칸 문장 포함) - 묶음을 받기 전에 New 문장 목록에서 바로 안다 */
   function listRowLinks(unitIds: readonly number[]): number[] {
     const ids = new Set<number>();
@@ -4351,6 +4378,62 @@ export function useAssignPage() {
     setJump({ side: "new", id: targetId });
   }
 
+  /** F · Ctrl+F - 찾기 띠를 연다(열려 있으면 글을 바꾸고 칸에 포커스). 글이 있으면 바로 첫 찾은 곳으로 간다(연 문서에 있으면 거기서) */
+  function openFind(query: string) {
+    if (isPairView) closePairView();
+    // New 칸이 보여야 띠와 걸러 보이기가 보인다 - 한 단이면 양 단으로(한 단으로 연 New 문서도 닫힌다)
+    if (view.single) changeView({ single: false });
+    const result = findInNewDocs(query, findDocs, hiddenTargetIds);
+    const at = stepFindHit(result, null, 1, newDocId);
+    setFind({ query, at });
+    setFindFoldOpen(EMPTY_FOLD_OPEN);
+    if (at !== null) goToFindHit(result.hits[at]);
+    // 이미 열린 띠 - 새로 그리지 않아 autoFocus가 다시 돌지 않는다
+    findInputRef.current?.focus();
+    findInputRef.current?.select();
+  }
+
+  /** F - 고른 Old 박스의 글(표 · 그림 박스는 글이 아니라 빈 띠) */
+  function readFindText(): string {
+    const unit = oldPick.kind === "unit" ? viewUnitMap.get(oldPick.unitId) : undefined;
+    return unit && unit.kind !== "table" && unit.kind !== "figure" ? unit.text : "";
+  }
+
+  /** 띠의 글을 고침 - 걸러 보이기가 바로 따라오고, 밟은 차례와 펼침은 처음부터 */
+  function changeFindQuery(query: string) {
+    setFind({ query, at: null });
+    setFindFoldOpen(EMPTY_FOLD_OPEN);
+  }
+
+  /** Enter(1) · Shift+Enter(-1) · 띠의 ↑↓ · 보낼 곳의 문서 줄 - 다른 문서의 찾은 곳이면 그 문서를 연다 */
+  function stepFind(step: 1 | -1) {
+    if (find === null || findResult === null) return;
+    const at = stepFindHit(findResult, find.at, step, newDocId);
+    if (at === null) return;
+    setFind({ query: find.query, at });
+    goToFindHit(findResult.hits[at]);
+  }
+
+  /** 보낼 곳의 '찾기' 문서 줄 - 그 문서의 첫 찾은 곳으로 */
+  function goToFindDoc(docId: number) {
+    if (find === null || findResult === null) return;
+    const at = findResult.hits.findIndex((hit) => hit.docId === docId);
+    if (at < 0) return;
+    setFind({ query: find.query, at });
+    goToFindHit(findResult.hits[at]);
+  }
+
+  /** 찾은 곳을 New 칸에 들이고 번쩍인다 - 고름은 그대로(눌러 잇거나 끌어 놓는 것은 사람이) */
+  function goToFindHit(hit: FindHit) {
+    showInNew(hit.targetId);
+  }
+
+  /** Esc · 띠의 × - 띠를 닫고 New 용지를 원래 보기로 */
+  function closeFind() {
+    setFind(null);
+    setFindFoldOpen(EMPTY_FOLD_OPEN);
+  }
+
   /**
    * New 문장의 "← 출처" 칩을 누름 - 그 출처 줄을 고르고(다른 Old 문서면 그 문서로) Old의 그 조각으로 간다.
    * keep.docId는 엮은 문서(템플릿 보기)에서 그대로 둘 New 문서, keep.quiet면 그 New 문장은 고르지 않는다(출처 줄만 고른다)
@@ -5327,6 +5410,12 @@ export function useAssignPage() {
       if (!event.repeat && !isPairView) changePart(stepPart(partKeys, activePart, hit.entry.id === "part_next" ? 1 : -1));
       return;
     }
+    // Ctrl+F(⌘F) - Assign 안에서는 브라우저 찾기 대신 빈 찾기 띠(F7-R1). 글 칸 · 층이 열려 있으면 위에서 이미 돌아갔다
+    if (hit?.kind === "run" && hit.entry.id === "find_blank") {
+      event.preventDefault();
+      if (!event.repeat) openFind("");
+      return;
+    }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     // 고쳐 쓰기(E)는 숨긴 기능이라 글쇠 목록에 없다
     const id: PressId | null = hit === null ? (isDrafting && key === "e" && !event.shiftKey ? "edit" : null) : hit.kind === "run" ? hit.entry.id : null;
@@ -5500,6 +5589,12 @@ export function useAssignPage() {
         else if (checkedNew.size > 0) dropNewPicks();
         else if (isNewShown && !isSolo) focusCtl.clear("new");
         else setChecked(new Set());
+        return true;
+      case "find":
+        openFind(readFindText());
+        return true;
+      case "find_blank":
+        openFind("");
         return true;
       case "view":
         // Pair view 동안은 보기를 바꾸지 않고 Pair view만 끈다 - 켜기 전 보기로 돌아간다
@@ -5776,6 +5871,7 @@ export function useAssignPage() {
     canClear, isRowDeleted, error, figureTab, composedCut, setComposedCutAt, handleComposedDoubleClick, dragComposedCut, splitComposedAtCut, planComposedGap, joinComposed,
     oldTableFold, newTableFold, pairFollowAsk, answerPairFollow, cancelPairFollow, pairSuggestions, acceptPairSuggestions,
     hiddenLabels, unhideDocSection, hideAsk, answerHideAsk, cancelHideAsk,
+    find, findResult, findMatch, findFoldOpen, setFindFoldOpen, findInputRef, changeFindQuery, stepFind, goToFindDoc, closeFind,
   };
 }
 

@@ -1,7 +1,7 @@
 // Assign 화면의 한 부분 - page.tsx의 그리기에서 글자 그대로 옮겼다(쪼개기, 신뢰 기반 계획 스텝 4). 상태와 동작은 useAssignPage()가 준다.
 "use client";
 
-import { ArrowDown, ArrowUp, Check, Columns2, FilePen, Link2, ListTree, Locate, MapPin, RefreshCw, Sparkles, Trash2, TriangleAlert, Undo2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Columns2, FilePen, Link2, ListTree, Locate, MapPin, RefreshCw, Search, Sparkles, Trash2, TriangleAlert, Undo2 } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { DestCard } from "@/components/assign/dest-card";
 import { PlacePreview } from "@/components/assign/place-preview";
@@ -45,6 +45,9 @@ import { describeTocParts, readNoiseReason, toggleTocOpen } from "@/lib/toc-bloc
 
 import { type AssignPageState, SYSTEM_HOLDS } from "./use-assign-page";
 
+/** 보낼 곳 '찾기' 줄 머리에 적는 글의 최대 글자 수 - 넘으면 말줄임(띠에는 전체 글) */
+const FIND_TITLE_MAX = 24;
+
 /** 고른 박스를 맨 앞으로(나머지는 그 순서대로) - 머리의 Unit 번호가 Shape 줄과 같은 차례로 읽힌다(설계 D3) */
 function putFirst<T>(items: readonly T[], isFirst: (item: T) => boolean): T[] {
   return [...items.filter(isFirst), ...items.filter((item) => !isFirst(item))];
@@ -65,7 +68,7 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
     keptOldId, showKeptOld, unitMap: keptUnitMap,
     switchShapeMode, applySplitSuggestion, dismissSplitSuggestion, selectNextSplit, selectNextRef, runUnitAction, readReasonNeed, runSave,
     runClear, markNew, placeManage, pickDestination, pickNewSentence, isTemplateDrag, pressEnter, primaryLink, primaryLinkLabel, primaryPlan, pickBar, startEdit,
-    pickRecommendation, markRecHover, renderPlaceLabel, listDestinationEls, canClear, isRowDeleted,
+    pickRecommendation, markRecHover, renderPlaceLabel, listDestinationEls, canClear, isRowDeleted, find, findResult, goToFindDoc, newDocId,
   } = state;
 
 
@@ -224,7 +227,32 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
     ));
   }
 
+  // 같은 문장 찾기(F7) - 띠에 글이 있는 동안 보낼 곳 맨 위에 '찾기 '<글>' n' 한 줄, 펼치면 문서마다 수(누르면 그 문서의 첫 찾은 곳)
+  const findLabel = find === null ? "" : find.query.trim();
+  const findSection: AccordionSection[] =
+    findResult === null || findLabel === ""
+      ? []
+      : [
+          {
+            key: "find",
+            icon: Search,
+            title: t("assign.find.acc", { q: findLabel.length > FIND_TITLE_MAX ? `${findLabel.slice(0, FIND_TITLE_MAX)}…` : findLabel }),
+            count: findResult.hits.length,
+            body:
+              findResult.docs.length === 0 ? (
+                <p className="text-xs text-ink-3">{t("assign.find.none")}</p>
+              ) : (
+                findResult.docs.map((doc) => (
+                  <button key={doc.docId} type="button" className="tree-leaf" aria-current={doc.docId === newDocId ? "true" : undefined} data-testid={`assign-find-doc-${doc.docId}`} onClick={() => goToFindDoc(doc.docId)}>
+                    <span className="mr-1.5 font-mono text-[11px] text-ink-3">{doc.code}</span>
+                    {t("assign.find.found", { n: doc.targetIds.length })}
+                  </button>
+                ))
+              ),
+          },
+        ];
   const accSections: AccordionSection[] = [
+    ...findSection,
     { key: "rec", icon: Sparkles, title: t("assign.acc.rec"), count: recommendations.length, body: recommendations.length === 0 ? <p className="text-xs text-ink-3">{t("assign.acc.none")}</p> : recommendations.map(renderRecommendation) },
     { key: "near", icon: Locate, title: t("assign.acc.near"), count: nearLinks.length + nearPlaces.length, body: renderNearby() },
     { key: "all", icon: ListTree, title: t("assign.acc.all"), count: written.length + options.filter(isPlaceOption).length, body: <DestinationTree written={written} rows={isDrafting && tobeData ? listTreeRows(tobeData, treeOptions) : []} tobeHref={getNewDocumentsHref(bundleId)} onPickLink={pickNewSentence} onPickPlace={pickDestination} manage={placeManage} /> },
