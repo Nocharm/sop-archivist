@@ -10,6 +10,7 @@ import zipfile
 from datetime import UTC, datetime
 from io import BytesIO
 from math import floor
+from types import SimpleNamespace
 from typing import NamedTuple
 from urllib.parse import quote, unquote
 
@@ -35,7 +36,7 @@ from app.sop.excel_export import (
 from app.sop.flow_image import KIND_COLORS, MAX_COLUMN_NODES, _limit_nodes, draw_flow_png
 from app.sop.models import Bundle, BundleEvent, SourceBlock, TargetSentence, Unit
 from app.sop.output_labels import STEP_NOTE_TEMPLATE
-from app.sop.outputs import FlowGraph, FlowNode, LocationOut, build_output_a
+from app.sop.outputs import ARow, DestStep, FlowGraph, FlowNode, LocationOut, build_output_a
 from app.sop.snapshot import BundleSnapshot, load_bundle_snapshot
 from app.sop.sheet_model import (
     R_COLUMN_KEYS,
@@ -1390,3 +1391,56 @@ def test_tracking_sheet_lines_up_with_the_first_sheet(client: TestClient) -> Non
     )
     assert merge_row["confirmed_by"] == "QA Member (qa.member)" and re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", merge_row["confirmed_at"])
     assert {row["status"] for row in rows} == {"Confirmed", "Unassigned", "On hold"}
+
+
+# ── 줄 접기(순수 함수) — API로는 만들기 어려운 묶음 모양 ─────────────────────
+
+
+def _a_row(kind: str, unit_id: int | None, lang: str, *, dest_kind: str = "", code: str = "", steps: tuple[DestStep, ...] = (), status: str = "confirmed", start: bool = False) -> ARow:
+    """손으로 지은 결과물 A 줄 — 글은 "text <단위>", 표시 ID는 "U<단위>"."""
+    return ARow(
+        row_no=1, is_group_start=start, row_kind=kind, old_doc_code="OLD-1", old_doc_version="1.0",
+        location=LocationOut(section="5", place="Paragraph", page=1, page_basis="exact"), unit_id=unit_id,
+        display_id=f"U{unit_id}" if kind != "translation" else "", source_text="", dest_kind=dest_kind, dest_doc_code=code,
+        dest_doc_title="", dest_location="", dest_number="", dest_is_note=False, confirmed_text="", ai_text="", change_type="",
+        remark="", status=status, confirmed_by=None, confirmed_at=None, group_id=None, warnings=[], lang=lang, step_no="7.8",
+        description=f"text {unit_id}" if kind != "translation" else "", dest_steps=list(steps),
+    )
+
+
+def _fold_lines(group: list[ARow]) -> list[sheet_model._Line]:
+    return [line for index, item in enumerate(sheet_model._fold_group(group)) for line in sheet_model._build_item_lines(item, index == 0)]
+
+
+def test_each_row_of_a_pair_sent_apart_carries_only_its_own_half() -> None:
+    # 짝의 영어 줄은 확정 삭제, 한글 줄은 새 문서로 — 삭제 행에는 영어 글만(취소선), 이은 행에는 한글 글만. 서로의 글을 되풀이하지 않는다
+    step = DestStep(step_no="3.1", change_type="as_is")
+    deleted, linked = _fold_lines([
+        _a_row("unit", 1, "en", dest_kind="delete", start=True), _a_row("unit", 2, "ko", dest_kind="sop", code="NEW-1", steps=(step,)),
+    ])
+    description, change, unit_id = R_COLUMN_KEYS.index("description"), R_COLUMN_KEYS.index("change"), len(R_COLUMN_KEYS) + T_COLUMN_KEYS.index("unit_id")
+
+    assert (deleted.texts[description], deleted.texts[change], deleted.texts[unit_id], deleted.strike) == ("text 1", "Deleted", "U1", True)
+    assert (linked.texts[description], linked.texts[change], linked.texts[unit_id], linked.strike) == ("text 2", "=", "U2", False)
+    # 같은 자리로 간 짝은 지금처럼 한 행에 두 언어
+    (together,) = _fold_lines([
+        _a_row("unit", 2, "ko", dest_kind="sop", code="NEW-1", steps=(step,), start=True), _a_row("unit", 1, "en", dest_kind="sop", code="NEW-1", steps=(step,)),
+    ])
+    assert (together.texts[description], together.texts[unit_id]) == ("text 1\ntext 2", "U1\nU2")
+    # 한쪽만 아직 미배정이면 그 줄은 To-be가 빈 제 행 — 삭제 행의 취소선이 풀리지도, 미배정 글에 그어지지도 않는다
+    struck, idle = _fold_lines([_a_row("unit", 1, "en", dest_kind="delete", start=True), _a_row("unit", 2, "ko", status="unassigned")])
+    assert [(line.texts[description], line.strike, line.meta.status) for line in (struck, idle)] == [
+        ("text 1", True, "confirmed"), ("text 2", False, "unassigned"),
+    ]
+    # 고른 줄 칠하기는 덩이 전체 — 어느 행이든 짝의 두 단위를 싣는다
+    assert {(line.unit_id, tuple(line.unit_ids)) for line in (deleted, linked, struck, idle)} == {(1, (1, 2))}
+
+
+def test_assign_preview_survives_a_translation_whose_source_unit_retired() -> None:
+    # 출처 단위가 쪼개기 편집으로 은퇴한 번역 줄은 단위 id만 남는다(스냅숏에 없다) — 문서로 거를 때 죽지 않고 그 묶음을 뺀다
+    snap = SimpleNamespace(units={1: SimpleNamespace(document_id=7)})
+    kept_row = _a_row("unit", 1, "ko", start=True)
+    orphan = _a_row("translation", 99, "en", dest_kind="sop", code="NEW-1", steps=(DestStep(step_no="4", change_type="translated"),), start=True)
+
+    assert sheet_model._keep_document_groups(snap, [kept_row, orphan], 7) == [kept_row]
+    assert sheet_model._keep_document_groups(snap, [orphan], 7) == []

@@ -369,7 +369,7 @@ class _Item:
 
     units: list[ARow] = dataclass_field(default_factory=list)  # 단위마다 첫 줄(원문 순) — As-is 칸과 Tracking의 Unit ID · Location
     folded_ids: list[int] = dataclass_field(default_factory=list)  # 이 행에 접혀 든 캡션 단위
-    entries: dict[tuple[str, str, str], _Entry] = dataclass_field(default_factory=dict)
+    entries: dict[tuple[str, str, str, str], _Entry] = dataclass_field(default_factory=dict)  # (종류, 문서 번호, 제목, Step No.)
     idle: list[ARow] = dataclass_field(default_factory=list)  # 보낸 곳이 없는 단위 줄(미배정) — 상태를 덩이의 첫 행에 싣는다
 
     def add(self, row: ARow) -> None:
@@ -384,7 +384,9 @@ class _Item:
 
     def _enter(self, row: ARow, step: DestStep | None) -> None:
         step_no = step.step_no if step is not None else ""
-        entry = self.entries.setdefault((row.dest_kind, row.dest_doc_code, step_no), _Entry(row, step_no))
+        # 번호를 아직 안 적은 새 문서 둘이 한 행으로 합쳐지지 않게 제목까지 본다
+        key = (row.dest_kind, row.dest_doc_code, row.dest_doc_title, step_no)
+        entry = self.entries.setdefault(key, _Entry(row, step_no))
         entry.sources.append((row, step))
 
 
@@ -446,41 +448,50 @@ class _Line:
 
 
 def _build_item_lines(item: _Item, starts: bool) -> list[_Line]:
-    """As-is 덩이 하나 → To-be 행마다 한 줄(F11 [B] — 한 줄이 여러 곳으로 가면 같은 Row 번호로 To-be 행 여럿). 보낸 곳이 없으면 To-be가 빈 한 줄."""
+    """As-is 덩이 하나 → To-be 행마다 한 줄(F11 [B] — 한 줄이 여러 곳으로 가면 같은 Row 번호로 To-be 행 여럿). 보낸 곳이 없으면 To-be가 빈 한 줄.
+
+    행의 As-is 칸(과 Tracking의 Unit ID · Location)은 그 행으로 간 단위의 것만 싣는다 — 짝의 두 언어가 같은 자리로 가면 한 행에 둘 다,
+    서로 다른 곳으로 가면(한쪽만 삭제 · 한쪽만 미배정) 행마다 제 언어다. 그래서 취소선도 삭제된 쪽 글에만 그어진다.
+    """
     units = sorted(item.units, key=lambda unit: get_step_lang_rank(unit.lang))  # 안정 정렬 — 같은 언어는 원문 순
     first = units[0] if units else next(iter(item.entries.values())).row
-    asis = [
-        _join_unique(unit.old_doc_code for unit in units) or first.old_doc_code,
-        _join_unique(unit.old_doc_version for unit in units) or first.old_doc_version,
-        _join_unique(unit.step_no for unit in units) or first.step_no,
-        _join_unique(unit.description for unit in units),
-    ]
-    unit_texts = [
-        _join_unique(unit.display_id for unit in units) or first.display_id,
-        _join_unique(_format_location(unit.location) for unit in units) or _format_location(first.location),
-    ]
     unit_ids = list(dict.fromkeys([*(unit.unit_id for unit in item.units if unit.unit_id is not None), *item.folded_ids]))
+    entries = [_Entry(entry.row, entry.step_no, list(entry.sources)) for entry in item.entries.values()]
+    # 보낸 곳이 없는 단위 줄 — 그 단위가 든 To-be 행(그 단위의 번역 줄)이 있으면 그 행이 상태를 함께 싣고, 없으면 To-be가 빈 제 행이다
+    loose: list[ARow] = []
+    for row in item.idle:
+        home = next((entry for entry in entries if any(source.unit_id == row.unit_id for source, _ in entry.sources)), None)
+        if home is None:
+            loose.append(row)
+        else:
+            home.sources.append((row, None))
+    if loose or not entries:
+        blank = loose or units
+        entries.append(_Entry(blank[0] if blank else first, "", [(unit, None) for unit in blank]))
     lines: list[_Line] = []
-    entries = list(item.entries.values()) or [_Entry(first, "", [(unit, None) for unit in units])]
     for index, entry in enumerate(entries):
-        # 보낸 곳이 없는 단위 줄(짝의 한쪽만 미배정)의 상태는 첫 행이 함께 싣는다 — 어느 행에도 없으면 Tracking에서 사라진다
-        sources = [*entry.sources, *((row, None) for row in item.idle)] if index == 0 and item.entries else entry.sources
+        sources = entry.sources
         rows = list({id(row): row for row, _ in sources}.values())
+        sent = {row.unit_id for row in rows}
+        own = [unit for unit in units if unit.unit_id in sent] or units  # 신규 · 캡션 번역 줄은 제 단위가 없다 — 덩이 전체
         states = [read_line_state(row, step) for row, step in sources]
         steps = [step for _, step in sources if step is not None]
         dest = entry.row
         is_move = dest.dest_kind == "move_external"
         statuses = list(dict.fromkeys(row.status for row in rows))
-        todo = [
+        texts = [
+            _join_unique(unit.old_doc_code for unit in own) or first.old_doc_code,
+            _join_unique(unit.old_doc_version for unit in own) or first.old_doc_version,
+            _join_unique(unit.step_no for unit in own) or first.step_no,
+            _join_unique(unit.description for unit in own),
             dest.dest_doc_code if steps or is_move else "",
             dest.dest_doc_title if steps else "",
             entry.step_no,
             _join_unique((state.change for state in states), CHANGE_JOINER),
             dest.remark,
-        ]
-        tracking = [
             str(dest.row_no),
-            *unit_texts,
+            _join_unique(unit.display_id for unit in own) or first.display_id,
+            _join_unique(_format_location(unit.location) for unit in own) or _format_location(first.location),
             _join_unique(step.ai_text for step in steps),
             _join_unique(_LABELS.statuses.get(status, status) for status in statuses),
             _join_unique(row.confirmed_by or "" for row in rows),
@@ -491,9 +502,10 @@ def _build_item_lines(item: _Item, starts: bool) -> list[_Line]:
             ),
         ]
         lines.append(_Line(
-            starts=starts and index == 0, texts=[*asis, *todo, *tracking],
+            starts=starts and index == 0, texts=texts,
             strike=bool(states) and all(state.strike for state in states),
             is_note=bool(steps) and all(row.dest_is_note for row in rows),
+            # 고른 줄 칠하기 · 가운데 맞추기는 덩이 전체 — 짝의 어느 쪽을 골라도 그 짝의 행이 모두 칠해진다
             unit_id=unit_ids[0] if unit_ids else first.unit_id, unit_ids=unit_ids if len(unit_ids) > 1 else [],
             noise_kind=first.noise_kind,
             meta=RowMeta(
@@ -510,7 +522,11 @@ def _keep_document_groups(snap: BundleSnapshot, a_rows: list[ARow], document_id:
     group: list[ARow] = []
     for a_row in [*a_rows, None]:
         if a_row is None or a_row.is_group_start:
-            if any(row.unit_id is not None and snap.units[row.unit_id].document_id == document_id for row in group):
+            # 출처가 은퇴한 번역 줄은 단위 id만 남고 스냅숏에 없다(outputs._build_target_row) — 옛 문서를 알 수 없으니 빠진다
+            if any(
+                (unit := snap.units.get(row.unit_id)) is not None and unit.document_id == document_id
+                for row in group if row.unit_id is not None
+            ):
                 kept.extend(group)
             group = []
         if a_row is not None:
