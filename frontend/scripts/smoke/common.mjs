@@ -229,7 +229,8 @@ export function findRemovableChapter(tobe, sop) {
   const index = tops.slice(0, -1).findIndex((item) => item.origin === "standard" && item.is_required && !hasNa(item.key) && !held(item.key));
   return index < 0 ? null : { target: tops[index], next: tops[index + 1] };
 }
-export const rowIds = async (page) => (await getText(page, "assign-row-id")).trim();
+// 머리는 고른 박스의 번호 하나만 보이고 짝의 나머지는 "+1" 칩이다 - 짝의 번호 전부(" · "로 이음)는 data-ids가 갖는다
+export const rowIds = async (page) => ((await page.locator('[data-testid="assign-row-id"]').first().getAttribute("data-ids")) ?? "").trim();
 
 // --- 목차 블록(MD 1 F6) - 시드 7번 묶음 "SYNTHETIC 7 목차": 목차 스타일 줄 7(한글 4 · 영어 3)과 그 뒤 점 끌기 보통 줄 1이 목차로 잡히고 본문 4줄(띠 표 제목 줄 하나 포함) ---
 export const TOC_TITLE = "SYNTHETIC 7 목차";

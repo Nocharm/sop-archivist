@@ -65,6 +65,8 @@ export function AssignBar({ state }: { state: AssignPageState }) {
               onClick={() => applyFilter(item)}
               testId={`assign-filter-${item}`}
               icon={FILTER_ICON[item]}
+              // 도구 줄이 좁으면(1120 창) 이름을 숨겨 아이콘 + 수 + 툴팁 - 오른쪽 묶음이 두 번째 줄로 내려가지 않게(components.css @container assign-bar)
+              shrinks
             />
           );
         })}

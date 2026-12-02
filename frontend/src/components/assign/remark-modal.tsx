@@ -75,7 +75,7 @@ interface RemarkLineProps {
 
 /**
  * 결정 칸의 Remark 한 줄 - 이름 · 지금 글(두 줄까지, 넘치면 올렸을 때 전체, 오른쪽 위 연필은 올리거나 포커스일 때) ·
- * 맨 끝 최근 Remark 단추(맨 앞 글을 바로 채우고, 옆 화살표로 이전 것을 고른다). 글을 새로 쓰는 일은 창에서 한다.
+ * 맨 끝 최근 Remark 단추(아이콘만, 맨 앞 글을 바로 채우고 그 글은 툴팁 · 옆 화살표로 이전 것을 고른다). 글을 새로 쓰는 일은 창에서 한다.
  */
 export function RemarkLine({ text, emptyLabel, needMessage, canEdit, disabled = false, onEdit, onPick, reloadKey, testId, editTestId }: RemarkLineProps) {
   const { t } = useI18n();
@@ -113,10 +113,10 @@ export function RemarkLine({ text, emptyLabel, needMessage, canEdit, disabled = 
       </div>
       {canEdit && latest !== undefined && (
         <div className="remark-recent-split">
-          <Tooltip label={t("remark.pickRecent", { text: latest })} align="end" suppressed={isListOpen} shrinks>
-            <button type="button" className="btn h-7 min-w-0 gap-1 rounded-r-none px-2 text-xs font-normal" data-testid={`${testId}-recent`} disabled={disabled} onClick={() => onPick(latest)}>
-              <History size={13} strokeWidth={1.5} className="flex-none" aria-hidden />
-              <span className="truncate">{latest}</span>
+          {/* 아이콘만 - 글을 단추에 넣으면 결정 칸 폭(1120에서 약 70px)에 한두 글자만 남아 무엇을 채우는지 읽을 수 없었다. 채울 글은 툴팁과 이름이 말한다 */}
+          <Tooltip label={t("remark.pickRecent", { text: latest })} align="end" suppressed={isListOpen}>
+            <button type="button" className="btn h-7 w-7 justify-center rounded-r-none p-0" aria-label={t("remark.pickRecent", { text: latest })} data-testid={`${testId}-recent`} disabled={disabled} onClick={() => onPick(latest)}>
+              <History size={13} strokeWidth={1.5} aria-hidden />
             </button>
           </Tooltip>
           <Tooltip label={t("remark.history")} align="end" suppressed={isListOpen}>

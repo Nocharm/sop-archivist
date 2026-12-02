@@ -1,6 +1,6 @@
 // Assign 우클릭 메뉴 - 표 밖 문장은 위 배정(배정 취소·삭제 - 삭제는 구분선으로 떼어 경고색)과 아래 문장 고치기, 표 칸 · 벗긴 표의 줄은 "이 칸" 위 "이 표" 아래(lib/menu-section-model). 항목에 올리면 닿는 칸이 칠해진다(ReachPaint).
 // 항목의 가능/불가는 순수 모델(assign-context-menu-model)이 정한다. 꺼진 항목은 숨기지 않고 흐리게, 까닭은 data-tip 툴팁이다.
-// 자리는 그 자리 메뉴와 같은 규칙(placeLinkMenu) - 그 줄의 조각들(한/영 짝이면 둘 다) 아래(모자라면 위)에 놓아 다룰 문장을 가리지 않는다.
+// 자리는 그 자리 메뉴와 같은 규칙(placeLinkMenu) - 그 줄의 조각들(한/영 짝이면 둘 다) 아래(모자라면 위)에 놓아 다룰 문장을 가리지 않는다. 표 칸은 표 상자 옆(placeCellMenu).
 "use client";
 
 import { ArrowDownFromLine, ArrowDownToLine, ArrowUpToLine, BookMarked, BookX, CaptionsOff, Eraser, EyeOff, Heading, Image as ImageIcon, LayoutList, Link2, ListTree, MousePointerClick, PanelBottom, PanelTop, Pilcrow, RotateCcw, Scissors, Sparkles, SplitSquareVertical, Table2, Trash2, Unlink, type LucideIcon } from "lucide-react";
@@ -13,7 +13,7 @@ import { ReachPaint } from "@/components/assign/reach-paint";
 import type { AssignMenuAction, AssignMenuItem } from "@/lib/assign-context-menu-model";
 import { formatAssignKey } from "@/lib/assign-keymap";
 import { useI18n } from "@/lib/i18n";
-import { placeLinkMenu } from "@/lib/link-menu-place";
+import { placeCellMenu, placeLinkMenu } from "@/lib/link-menu-place";
 import type { MenuReach } from "@/lib/menu-reach-model";
 import type { MenuSection } from "@/lib/menu-section-model";
 
@@ -119,9 +119,14 @@ export function AssignContextMenu({ anchor, readCover, click, sections, side, re
   });
 
   function place(rect: DOMRect, size: { width: number; height: number }) {
-    const boxes = readCover().filter((el) => el.isConnected).map((el) => el.getBoundingClientRect());
+    const covers = readCover().filter((el) => el.isConnected);
+    const boxes = covers.map((el) => el.getBoundingClientRect());
     const row = boxes.length === 0 ? rect : { top: Math.min(...boxes.map((box) => box.top)), bottom: Math.max(...boxes.map((box) => box.bottom)), left: Math.min(...boxes.map((box) => box.left)), right: Math.max(...boxes.map((box) => box.right)) };
-    return placeLinkMenu(row, click?.x ?? null, size, { width: window.innerWidth, height: window.innerHeight }, click?.y ?? null);
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    // 표 칸을 눌렀으면 그 표 상자(머리 줄까지)를 피해 옆에 - 칸 위 · 아래는 같은 표의 다른 행이다
+    const table = [anchor, ...covers].map((el) => el.closest(".ptbl")?.closest<HTMLElement>('[data-kind="table"]')).find((el) => el != null);
+    if (table) return placeCellMenu(row, table.getBoundingClientRect(), click?.x ?? null, size, viewport, click?.y ?? null);
+    return placeLinkMenu(row, click?.x ?? null, size, viewport, click?.y ?? null);
   }
 
   const firstHolder = sections.flatMap((section) => section.items).find((item) => item.action === "caption_of");

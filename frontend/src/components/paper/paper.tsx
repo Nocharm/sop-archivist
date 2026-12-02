@@ -16,7 +16,7 @@ import { StripBox, type StripAttrs } from "@/components/paper/strip-box";
 import { StripLead, STRIP_LEAD_EXTRA } from "@/components/paper/strip-lead";
 import { UnitStatusChip } from "@/components/status";
 import { getMorphClassName } from "@/components/ui/morph-button";
-import { Collapse } from "@/components/ui/motion";
+import { Collapse, Truncate } from "@/components/ui/motion";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { Select } from "@/components/ui/select";
 import type { FollowItem, TableCounterpart, TableLabel, ViewBlock, ViewUnit } from "@/lib/api-sop";
@@ -1496,9 +1496,10 @@ export function Paper({
     const isSelected = unit.id === selectedId || scope?.boxId === unit.id || (highlightIds?.has(unit.id) ?? false) || captions.some((piece) => piece.unitId !== null && piece.unitId === selectedId);
     const header = getBundleHeader(row, model);
     if (row.type === "table") {
+      // 이름은 좁은 용지에서 말줄임(잘리면 툴팁) - 줄지 않으면 줄 끝 접기 단추가 상자 밖으로 밀려 "Coll"로 잘렸다(1120 Old 칸)
       const name = (
         <>
-          {getTableName(row.item.table, t)}
+          <Truncate text={getTableName(row.item.table, t)} />
           {renderNameRepeat(row.item.table.label, `table-repeat-${row.item.table.id}`)}
         </>
       );
@@ -1520,7 +1521,7 @@ export function Paper({
     const figureLabel = unit.figure_label;
     const figureName = figureLabel ? (
       <>
-        {formatLabelName(figureLabel, t)}
+        <Truncate text={formatLabelName(figureLabel, t)} />
         {renderNameRepeat(figureLabel, `figure-repeat-${unit.id}`)}
       </>
     ) : undefined;

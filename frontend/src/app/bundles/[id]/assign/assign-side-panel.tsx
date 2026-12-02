@@ -695,7 +695,16 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
       </span>
       <span className="assign-meta-item min-w-0">
         <span className="flex-none text-ink-3">{t("classify.confirmedBy")}</span>
-        <Truncate className="text-ink-2" text={firstDecision?.confirmed_by ? `${firstDecision.confirmed_by} · ${formatKst(firstDecision.confirmed_at)}` : "–"} testId="assign-confirmed-by" />
+        {/* 좁은 칸(1120)에서 시각이 잘렸다 - 말줄임 대신 시각이 통째로 다음 줄로 간다 */}
+        <span className="min-w-0 text-ink-2 [overflow-wrap:anywhere]" data-testid="assign-confirmed-by">
+          {firstDecision?.confirmed_by ? (
+            <>
+              {firstDecision.confirmed_by} · <span className="whitespace-nowrap">{formatKst(firstDecision.confirmed_at)}</span>
+            </>
+          ) : (
+            "–"
+          )}
+        </span>
       </span>
       {systemHold !== null && (
         <span className="assign-meta-item">
@@ -707,6 +716,30 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
       )}
     </div>
   );
+
+  /**
+   * 머리의 Unit 번호 - 고른 박스의 번호 하나를 통째로 보이고(구별되는 꼬리 011이 잘리지 않게), 짝의 나머지는 "+1" 칩과 툴팁으로.
+   * 번호와 상태 칩이 한 줄에 안 들면 상태 칩이 번호 아래 줄로 내려간다(앞 · 다음 단추는 제자리). 아주 긴 번호는 말줄임 대신 줄을 바꾼다.
+   * 짝의 번호 전부는 data-ids에 - 스모크가 읽는다(scripts/smoke/common.mjs rowIds)
+   */
+  function renderRowIds(ids: readonly string[], fallback: string, after: ReactNode) {
+    const all = ids.join(" · ");
+    return (
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="min-w-0 font-mono text-sm font-semibold [overflow-wrap:anywhere]" data-testid="assign-row-id" data-ids={all}>
+          {ids[0] ?? fallback}
+        </span>
+        {ids.length > 1 && (
+          <Tooltip label={all}>
+            <span className="row-id-more" tabIndex={0} aria-label={all} data-testid="assign-row-id-more">
+              +{ids.length - 1}
+            </span>
+          </Tooltip>
+        )}
+        {after}
+      </div>
+    );
+  }
 
   function renderStep(n: number, label: string) {
     return (
@@ -998,9 +1031,12 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
       return (
         <div className="assign-side-body" data-testid="assign-solo">
           <div className="assign-side-head">
-            <div className="flex items-center gap-2">
-              <Truncate className="min-w-0 flex-1 font-mono text-sm font-semibold" text={putFirst(soloUnits, (unit) => unit.id === shapeFirstId).map((unit) => unit.display_id).join(" · ") || (shapeView?.document.doc_code ?? "–")} testId="assign-row-id" />
-              <span className="tag flex-none">{t("assign.writtenTag")}</span>
+            <div className="flex items-start gap-2">
+              {renderRowIds(
+                putFirst(soloUnits, (unit) => unit.id === shapeFirstId).map((unit) => unit.display_id),
+                shapeView?.document.doc_code ?? "–",
+                <span className="tag flex-none">{t("assign.writtenTag")}</span>,
+              )}
               <span className="flex flex-none gap-0.5">
                 <Tooltip label={t("assign.rowPrev")} align="end">
                   <button type="button" className="btn ghost icon h-6 w-6" aria-label={t("assign.rowPrev")} data-testid="assign-row-prev" onClick={() => moveRow(-1)}>
@@ -1054,11 +1090,14 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
     return (
       <div className="assign-side-body">
         <div className="assign-side-head">
-          <div className="flex items-center gap-2">
-            <Truncate className="min-w-0 flex-1 font-mono text-sm font-semibold" text={putFirst(rowUnits, (unit) => unit.unit_id === shapeFirstId).map((unit) => unit.display_id).join(" · ") || "–"} testId="assign-row-id" />
-            <span className="flex-none">
-              <UnitStatusChip status={row.status} testId="assign-row-status" />
-            </span>
+          <div className="flex items-start gap-2">
+            {renderRowIds(
+              putFirst(rowUnits, (unit) => unit.unit_id === shapeFirstId).map((unit) => unit.display_id),
+              "–",
+              <span className="flex-none">
+                <UnitStatusChip status={row.status} testId="assign-row-status" />
+              </span>,
+            )}
             {/* 앞·다음 줄 - 손이 오른쪽 칸에 있을 때 원문까지 가지 않고 넘긴다(글쇠 K·J와 같다) */}
             <span className="flex flex-none gap-0.5">
               <Tooltip label={t("assign.rowPrev")} align="end">

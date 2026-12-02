@@ -18,6 +18,17 @@ export function getRevealScrollTop(view: VerticalBox, box: VerticalBox, scrollTo
   return scrollTop + (box.bottom - view.bottom);
 }
 
+/** 고른 박스 아래에 펼쳐질 단추 줄 자리(px) - .pick-bar 최소 높이 30 + 위 여백 4 + 칸 끝과 띄울 8. 누른 직후에는 줄이 펼치는 중(0px)이라 잴 수 없어 미리 잡는다 */
+export const PICK_BAR_ROOM = 42;
+
+/** 누른 박스 아래 끝(+ room)이 칸 아래로 나가면 모자란 만큼만 올린 scrollTop - 박스 위끝이 칸 위로 나가지 않는 데까지만. 이미 들어 있거나 올릴 수 없으면 null */
+export function getRoomScrollTop(view: VerticalBox, box: VerticalBox, scrollTop: number, room: number): number | null {
+  const short = box.bottom + room - view.bottom;
+  if (short <= 0) return null;
+  const shift = Math.min(short, box.top - view.top);
+  return shift > 0 ? scrollTop + shift : null;
+}
+
 /** 단위 상자의 testid - 글 조각(unit)이 먼저, 표로 그려진 줄은 조각 상자(piece)뿐이다. has는 그 testid가 화면에 있는지 */
 export function findUnitElementId(unitId: number, has: (id: string) => boolean): string | null {
   for (const id of [`assign-paper-unit-${unitId}`, `assign-paper-piece-${unitId}`]) if (has(id)) return id;

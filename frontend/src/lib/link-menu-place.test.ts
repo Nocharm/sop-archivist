@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { placeLinkMenu } from "./link-menu-place";
+import { MENU_EDGE, MENU_GAP, placeCellMenu, placeLinkMenu } from "./link-menu-place";
 
 const MENU = { width: 180, height: 70 };
 const VIEW = { width: 1000, height: 700 };
@@ -56,3 +56,32 @@ describe("placeLinkMenu", () => {
   });
 });
 
+
+describe("placeCellMenu", () => {
+  const TALL = { width: 215, height: 320 };
+  const SCREEN = { width: 1120, height: 720 };
+  // 2026-12-03 검토 장면: New 표(258-425) R2C1 칸(365-415) - 아래도 위도 모자라 칸 위로 뒤집혀 1행과 칸 머리를 덮었다
+  const table = { top: 258, bottom: 425, left: 507, right: 806 };
+  const cell = { top: 365, bottom: 415, left: 525, right: 637 };
+
+  it("puts the menu right of the whole table at the cell's top, so no row of that table is covered", () => {
+    const pos = placeCellMenu(cell, table, 600, TALL, SCREEN, 390);
+    expect(pos).toEqual({ top: 365, left: 806 + MENU_GAP });
+    expect(pos.left >= table.right).toBe(true);
+  });
+
+  it("goes left of the table when the right side has no room", () => {
+    const wide = { ...table, left: 600, right: 1000 };
+    expect(placeCellMenu(cell, wide, null, TALL, SCREEN).left).toBe(600 - MENU_GAP - TALL.width);
+  });
+
+  it("keeps the menu inside the screen when the cell is near the bottom", () => {
+    const low = { ...cell, top: 600, bottom: 650 };
+    expect(placeCellMenu(low, table, null, TALL, SCREEN).top).toBe(SCREEN.height - MENU_EDGE - TALL.height);
+  });
+
+  it("falls back to above or below the whole table when neither side fits", () => {
+    const full = { top: 100, bottom: 200, left: 10, right: 1110 };
+    expect(placeCellMenu(cell, full, null, MENU, SCREEN).top).toBe(200 + MENU_GAP);
+  });
+});

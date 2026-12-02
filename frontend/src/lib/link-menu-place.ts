@@ -42,3 +42,23 @@ export function placeLinkMenu(
   }
   return { top: Math.min(Math.max(top, MENU_EDGE), Math.max(MENU_EDGE, viewport.height - MENU_EDGE - menu.height)), left };
 }
+
+/**
+ * 표 칸의 메뉴 - 칸 상자 위 · 아래에 두면 같은 표의 다른 행과 칸 머리("0 of 4 cells linked", 칸 머리 탭)를 덮었다(2026-12-03 검토).
+ * 표 상자 오른쪽(모자라면 왼쪽)에 칸의 위끝 높이로 붙인다. 양옆 모두 모자라면 표 상자 전체를 줄 상자로 보고 아래 · 위(placeLinkMenu)
+ */
+export function placeCellMenu(
+  cell: RowBox,
+  table: Required<RowBox>,
+  clickX: number | null,
+  menu: { width: number; height: number },
+  viewport: { width: number; height: number },
+  clickY: number | null = null,
+): { top: number; left: number } {
+  const rightFits = table.right + MENU_GAP + menu.width <= viewport.width - MENU_EDGE;
+  const leftFits = table.left - MENU_GAP - menu.width >= MENU_EDGE;
+  if (!rightFits && !leftFits) return placeLinkMenu(table, clickX, menu, viewport, clickY);
+  const left = rightFits ? table.right + MENU_GAP : table.left - MENU_GAP - menu.width;
+  const top = Math.min(Math.max(cell.top, MENU_EDGE), Math.max(MENU_EDGE, viewport.height - MENU_EDGE - menu.height));
+  return { top, left };
+}

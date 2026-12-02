@@ -22,6 +22,12 @@ export interface FindBandProps {
   onClose: () => void;
 }
 
+/** 글을 모두 고르되 앞머리가 보이게 - 끝으로 고르면(기본) 좁은 칸에 미리 채운 문장의 꼬리만 보였다. 뒤로 고르면 커서가 앞에 서서 칸이 앞으로 굴러간다 */
+function selectFromStart(input: HTMLInputElement) {
+  input.setSelectionRange(0, input.value.length, "backward");
+  input.scrollLeft = 0;
+}
+
 export function FindBand({ query, at, total, inDoc, inputRef, onQuery, onStep, onClose }: FindBandProps) {
   const { t } = useI18n();
 
@@ -37,12 +43,13 @@ export function FindBand({ query, at, total, inDoc, inputRef, onQuery, onStep, o
     } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
       // 열린 띠에서 Ctrl+F - 브라우저 찾기 대신 글을 모두 골라 새로 치게
       event.preventDefault();
-      event.currentTarget.select();
+      selectFromStart(event.currentTarget);
     }
   }
 
   const status = query.trim() === "" ? "" : total === 0 ? t("assign.find.none") : at !== null && at < total ? t("assign.find.count", { at: at + 1, n: total }) : inDoc === 0 ? t("assign.find.notHere") : t("assign.find.found", { n: total });
   return (
+    // 입력 칸이 남는 폭을 다 쓴다 - 결과 글은 문장 글꼴(식별자 글꼴 mono는 번호에만), 앞 · 다음 · 닫기는 붙여 둔다(1120 칸에서 입력 칸 약 145px → 약 170px)
     <div className="flex items-center gap-2 border-b border-line bg-surface px-3 py-1.5 text-xs" role="search" data-testid="assign-find">
       <Search size={14} strokeWidth={1.5} className="flex-none text-ink-3" aria-hidden />
       <input
@@ -56,28 +63,30 @@ export function FindBand({ query, at, total, inDoc, inputRef, onQuery, onStep, o
         autoFocus
         spellCheck={false}
         data-testid="assign-find-input"
-        onFocus={(event) => event.currentTarget.select()}
+        onFocus={(event) => selectFromStart(event.currentTarget)}
         onChange={(event) => onQuery(event.target.value)}
         onKeyDown={handleKeyDown}
       />
-      <span className="flex-none whitespace-nowrap font-mono text-[11px] text-ink-3" role="status" data-testid="assign-find-count">
+      <span className="flex-none whitespace-nowrap text-[11px] tabular-nums text-ink-3" role="status" data-testid="assign-find-count">
         {status}
       </span>
-      <Tooltip label={`${t("assign.find.prev")} ⇧↵`}>
-        <button type="button" className="pane-toggle" aria-label={t("assign.find.prev")} disabled={total === 0} data-testid="assign-find-prev" onClick={() => onStep(-1)}>
-          <ChevronUp size={14} strokeWidth={1.5} aria-hidden />
-        </button>
-      </Tooltip>
-      <Tooltip label={`${t("assign.find.next")} ↵`}>
-        <button type="button" className="pane-toggle" aria-label={t("assign.find.next")} disabled={total === 0} data-testid="assign-find-next" onClick={() => onStep(1)}>
-          <ChevronDown size={14} strokeWidth={1.5} aria-hidden />
-        </button>
-      </Tooltip>
-      <Tooltip label={`${t("assign.find.close")} Esc`}>
-        <button type="button" className="pane-toggle" aria-label={t("assign.find.close")} data-testid="assign-find-close" onClick={onClose}>
-          <X size={14} strokeWidth={1.5} aria-hidden />
-        </button>
-      </Tooltip>
+      <span className="flex flex-none items-center gap-0.5">
+        <Tooltip label={`${t("assign.find.prev")} ⇧↵`}>
+          <button type="button" className="pane-toggle" aria-label={t("assign.find.prev")} disabled={total === 0} data-testid="assign-find-prev" onClick={() => onStep(-1)}>
+            <ChevronUp size={14} strokeWidth={1.5} aria-hidden />
+          </button>
+        </Tooltip>
+        <Tooltip label={`${t("assign.find.next")} ↵`}>
+          <button type="button" className="pane-toggle" aria-label={t("assign.find.next")} disabled={total === 0} data-testid="assign-find-next" onClick={() => onStep(1)}>
+            <ChevronDown size={14} strokeWidth={1.5} aria-hidden />
+          </button>
+        </Tooltip>
+        <Tooltip label={`${t("assign.find.close")} Esc`}>
+          <button type="button" className="pane-toggle" aria-label={t("assign.find.close")} data-testid="assign-find-close" onClick={onClose}>
+            <X size={14} strokeWidth={1.5} aria-hidden />
+          </button>
+        </Tooltip>
+      </span>
     </div>
   );
 }
