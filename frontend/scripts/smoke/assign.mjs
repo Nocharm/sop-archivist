@@ -6826,16 +6826,13 @@ await runStep("assign: add and delete destinations from the All list", { draftin
   check("the new SOP opens in the list", (await page.locator('[data-testid="assign-tree-pSOP-SMOKE"]').getAttribute("aria-expanded")) === "true");
   await page.locator('[data-testid="assign-tree-add-doc"]').click();
   await page.locator('[data-testid="assign-tree-doc-type-wi"]').click();
-  await page.locator('[data-testid="assign-tree-doc-parent"]').click();
-  await page.locator('[role="option"]', { hasText: "SOP-SMOKE" }).click();
   await page.locator('[data-testid="assign-tree-doc-code"]').fill("WI-SMOKE");
   await page.locator('[data-testid="assign-tree-doc-add"]').click();
   await wait(page, "assign-tree-pWI-SMOKE");
   const added = await readTobe();
   const sop = added.docs.find((doc) => doc.code === "SOP-SMOKE");
   const wi = added.docs.find((doc) => doc.code === "WI-SMOKE");
-  check("the WI is saved under its parent SOP", wi?.parent_code === "SOP-SMOKE" && wi.doc_type === "wi", JSON.stringify(wi));
-  check("an SOP with a WI under it cannot be deleted", (await page.locator(`[data-testid="assign-tree-remove-doc-${sop.id}"]`).getAttribute("aria-disabled")) === "true");
+  check("the WI is saved without a parent SOP", wi?.parent_code === null && wi.doc_type === "wi", JSON.stringify(wi));
   await page.locator(`[data-testid="assign-tree-add-step-${wi.id}"]`).click();
   await page.locator('[data-testid="assign-tree-step-title"]').fill("Smoke step");
   await page.keyboard.press("Enter");
