@@ -89,6 +89,16 @@ def test_a_phrase_that_cannot_be_stored_is_refused(client: TestClient, phrase: s
 
 
 @pytest.mark.usefixtures("restore_stop_phrases")
+def test_a_phrase_that_grows_past_the_column_when_case_folded_is_refused(client: TestClient) -> None:
+    # "ß" folds to "ss" — 200 characters in, 400 to store
+    response = client.post(STOP_PHRASES, json={"phrase": "\u00df" * 200}, headers=ADMIN)
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == {"code": "stop_phrase_too_long", "max_chars": 200}
+    assert _read_phrases() == SEEDED
+
+
+@pytest.mark.usefixtures("restore_stop_phrases")
 def test_a_phrase_can_be_removed_and_added_back(client: TestClient) -> None:
     # Arrange
     listed = client.get(STOP_PHRASES, headers=ADMIN).json()

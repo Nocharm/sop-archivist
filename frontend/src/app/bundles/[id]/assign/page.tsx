@@ -59,7 +59,7 @@ import { navigate } from "@/lib/nav-buffer";
 import { mapNewChecks, pickBandBox } from "@/lib/multi-pick-model";
 import { buildNewAiFilter, listNewAiLinks, readNewAiPill } from "@/lib/new-ai-filter-model";
 import { buildNewOverlay } from "@/lib/new-overlay-model";
-import { buildSheetDraft, isSpaceEnabled, pickSpaceSheet } from "@/lib/space-preview-model";
+import { buildSheetDraft, formatSpaceReloadKey, isSpaceEnabled, pickSpaceSheet } from "@/lib/space-preview-model";
 import { buildDeletedFolds } from "@/lib/deleted-fold-model";
 import type { IndentChange } from "@/lib/indent-model";
 import { hasTocLineIn, listPartSheets } from "@/lib/paper-model";
@@ -84,7 +84,7 @@ export default function AssignPage() {
   // 엮은 문서 순서 저장 응답의 라벨 언어 - 엮은 문서를 받는 언어와 같게(화면 언어)
   const { lang: uiLang } = useI18n();
   const {
-    t, bundleId, bundle, canEdit, docs, oldDocs, docViews, unitsKey, tobe, tobeData, writtenList,
+    t, bundleId, bundle, canEdit, docs, oldDocs, docViews, unitsKey, reloadSeq, tobe, tobeData, writtenList,
     readMarkStatus, readAiPlace, suggestedTargetUnits, unitMap, written, writtenMap, rows, rowMap, rowOfUnit, labelOptions, ready, showSkeleton, unsourced,
     mode, foldOpen, setFoldOpen, foldMatch, clearRowPick, activeKey, row, pickedId, pickScope, spaceUnitIds, spaceOriginalIds, spaceOriginalNumbers, spaceNewOriginal, spacePickSeq, newUnitId, panel, soloDocId, setSoloDocId, isSolo, isNewEdit, tocOpen, setTocOpen,
     tocPick, checked, newRemarks, setNewRemarks, joinMenu, setJoinMenu, ctxMenu, setCtxMenu, focusNew,
@@ -613,7 +613,7 @@ export default function AssignPage() {
           enabled={isSpaceEnabled(pickSpaceSheet(view.single), { hasDoc: oldView !== null, unitCount: oldView?.units.length ?? 0, rowCount: rows.length })}
           docId={oldDocId}
           docCode={oldView?.document.doc_code || oldView?.document.file_name || ""}
-          reloadKey={`${unitsKey}:${oldView?.document.revision ?? ""}`}
+          reloadKey={formatSpaceReloadKey(unitsKey, reloadSeq, oldView?.document.revision ?? null)}
           unitIds={spaceUnitIds}
           pickSeq={spacePickSeq}
           picked={row && rowUnits.length > 0 ? { id: rowUnits[0].display_id, text: rowUnits.map((unit) => unit.text).join(" ") } : null}

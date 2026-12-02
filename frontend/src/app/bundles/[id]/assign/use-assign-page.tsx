@@ -435,6 +435,8 @@ export function useAssignPage() {
   // 판단 저장 · AI 작업 끝 · 일괄 일 뒤에 오른다 - 아래 목록이 모두 다시 받는다(무효 제안과 Remark 최근 목록은 이때만, 분류 · 묶기 제안은 편집 뒤 planReload가 고르면 키만 올라 다시 받는다).
   // 편집 뒤에는 오르지 않고 planReload가 고른 목록의 키만 오른다
   const [unitsKey, setUnitsKey] = useState(0);
+  // 다시 읽기마다 오른다(무엇을 받든) - Space 미리보기 캐시의 판. 편집 뒤 다시 읽기는 unitsKey를 올리지 않는다(F12-R5)
+  const [reloadSeq, setReloadSeq] = useState(0);
   const dataKey = `${bundleId}:${unitsKey}`;
   const [reloadKeys, setReloadKeys] = useState(NO_RELOAD_KEYS);
   const tobeKey = `${dataKey}:${reloadKeys.tobe}`;
@@ -483,6 +485,7 @@ export function useAssignPage() {
     const ask = reloadAskRef.current;
     if (isEmptyReload(ask)) return;
     reloadAskRef.current = NO_RELOAD_ASK;
+    setReloadSeq((seq) => seq + 1);
     const at = writeLog.now();
     if (isDocReload(ask)) void docViews.reload({ docs: ask.docs, units: ask.units }).then((isPlaced) => (isPlaced && ask.units === "all" ? writeLog.settle(at) : undefined));
     if (ask.solo) setSoloKey((key) => key + 1);
@@ -1381,15 +1384,18 @@ export function useAssignPage() {
     return buildIdenticalLines(identical.data ?? [], (unitId) => rowOf.get(unitId));
   }, [identical.data, rows]);
   const identicalToggled = identicalPanel?.toggled ?? null;
-  // 판에서 확정할 수 없는 줄 - 꺼진 채 잠기고 켠 수에서 빠진다. ① 참조 번호 확인 전 · 이동한 줄(여러 줄 잇기와 같은 판정, readManyBlockKey)
-  // ② 한 단위의 같은 글이 New 문서 둘에 걸친 줄 - 서버가 Remark 없이는 받지 않는다(duplicate_without_reason). 판은 사유 창을 열지 않으니 그 줄의 추천 카드로 잇는다
-  const identicalDocs = new Map<number, Set<number>>();
-  for (const item of identicalLines.length > 0 ? (identical.data ?? []) : []) {
-    const docId = findWrittenRow(item.target_id)?.target_doc_id;
-    if (docId !== undefined) identicalDocs.set(item.unit_id, (identicalDocs.get(item.unit_id) ?? new Set<number>()).add(docId));
+  // 판에서 확정할 수 없는 줄 - 꺼진 채 잠기고 켠 수에서 빠진다. 까닭은 줄에 적는다(그 줄은 추천 카드로 잇는다)
+  // ① 참조 번호 확인 전 · 이동한 줄(여러 줄 잇기와 같은 판정, readManyBlockKey)
+  // ② 줄의 한쪽이 이미 정해진 줄 - 잇기는 짝째라 미배정 쪽만 후보여도 정해 둔 짝 상대의 이음을 걷어 옮긴다(Review Focus 2)
+  // ③ 갈 New가 문서 둘에 걸친 줄 - 서버가 Remark 없이는 받지 않고 요청 전체를 거절한다(duplicate_without_reason). 짝 New가 더해진 뒤의 문서로 센다(짝 줄은 두 단위가 모든 New에 실릴 수 있다)
+  function isIdenticalRowOpen(rowKey: string): boolean {
+    const unitIds = rowMap.get(rowKey)?.unitIds ?? [];
+    return unitIds.length > 0 && unitIds.every((id) => unitMap.get(id)?.status === "unassigned");
   }
   const identicalBlocked = new Map(identicalLines.flatMap((line) => {
-    const blockKey = readManyBlockKey([line.rowKey]) ?? (line.unitIds.some((id) => (identicalDocs.get(id)?.size ?? 0) > 1) ? "assign.identical.twoDocs" : null);
+    // New 문장 목록이 아직 오지 않은 문장은 세지 않는다 - 모르는 문서를 문서 하나로 세면 목록이 늦게 오는 동안 잠깐 잘못 잠긴다
+    const docCount = new Set(addPartnerTargets([...line.targetIds], writtenMap).map((id) => findWrittenRow(id)?.target_doc_id).filter((docId) => docId !== undefined)).size;
+    const blockKey = readManyBlockKey([line.rowKey]) ?? (!isIdenticalRowOpen(line.rowKey) ? "assign.identical.rowDecided" : docCount > 1 ? "assign.identical.twoDocs" : null);
     return blockKey === null ? [] : [[line.rowKey, blockKey] as const];
   }));
   // 판에 그릴 묶음 - 열려 있을 때만 짓는다(줄마다 자리 미리보기를 New 문장 목록에서 읽는다)
@@ -4000,7 +4006,7 @@ export function useAssignPage() {
     const picked = identicalLines.filter((line) => !identicalBlocked.has(line.rowKey) && isIdenticalLineOn(line, identicalPanel.toggled));
     if (picked.length === 0) return;
     const readSources = (targetId: number) => writtenMap.get(targetId)?.source_unit_ids ?? cellOwners.get(targetId)?.table?.cells.find((cell) => cell.target_id === targetId)?.source_unit_ids;
-    const stale = new Set(listStaleLines(picked, (unitId) => unitMap.get(unitId)?.status === "unassigned", (targetId) => readSources(targetId)?.length === 0).map((line) => line.rowKey));
+    const stale = new Set(listStaleLines(picked, isIdenticalRowOpen, (targetId) => readSources(targetId)?.length === 0).map((line) => line.rowKey));
     const live = picked.filter((line) => !stale.has(line.rowKey));
     const skipped = picked.length - live.length;
     const olds = new Map(listManyOlds(live.map((line) => line.rowKey)).map((old) => [old.rowKey, old]));
@@ -5838,7 +5844,7 @@ export function useAssignPage() {
   const pairSuggestions = canEdit && mode === "old" && !isSolo && oldView ? listPairSuggestions({ units: oldView.units, written, hasDraft: (unitId) => hasUnitDraft({ id: unitId }) }) : NO_PAIR_SUGGESTIONS;
 
   return {
-    t, bundleId, bundle, canEdit, docs, oldDocs, oldDocIds, docViews, unitsKey, reloadData, tobe, tobeData, writtenList, identical,
+    t, bundleId, bundle, canEdit, docs, oldDocs, oldDocIds, docViews, unitsKey, reloadSeq, reloadData, tobe, tobeData, writtenList, identical,
     aiJobs, aiOn, aiBusy, suggestions, invalidUnitIds, readMarkStatus, readAiPlace, suggestedTargetUnits, unitMap, written, writtenMap, rows, rowMap,
     rowOfUnit, options, labelOptions, isDrafting, hiddenPlace, legacyMove, leftovers, isLeftoverOpen, setLeftoverSheet, openTranslations, translationBlocked, settleTranslations, goToTranslation, ready, showSkeleton, unsourced, mode, setMode, filter, counts, foldOpen, setFoldOpen, applyFilter, foldMatch,
     clearRowPick, activeKey, row, pickedId, pickScope, keptOldId: panel.keptOldId, showKeptOld, enterUnsourced, spaceUnitIds, spaceOriginalIds, spaceOriginalNumbers, spaceNewOriginal, spacePickSeq, picks, newPick, newUnitId, panel, soloDocId, setSoloDocId, isSolo, isNewEdit, hasSolo, tocOpen, setTocOpen, tocPick, tocBlocks, checked,
