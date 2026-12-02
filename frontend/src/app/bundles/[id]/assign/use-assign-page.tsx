@@ -3120,7 +3120,7 @@ export function useAssignPage() {
   }
 
   /**
-   * 표째 잇기(F4) - Old 줄의 표(짝 표면 둘 다, C1)를 고른 New 표에 통째로 이을 때의 판정과 같은 요청에 실을 칸 이음. 고른 것에 이미 쓴 New 표가 없거나 Old 줄에 표가 없으면 null.
+   * 표째 잇기(F4) - Old 줄의 표를 고른 New 표에 통째로 이을 때의 판정과 같은 요청에 실을 칸 이음. 표 단위는 짝이 없어(언어 중립, 짝 맺기가 거절) 줄의 표는 하나다(F4-R6 해당 없음). 고른 것에 이미 쓴 New 표가 없거나 Old 줄에 표가 없으면 null.
    * 판정은 서버 table_link.plan_table_link의 사본이고, dropped는 표째로 바꾸면 걷힐 칸 이음 수(R7 묻는 창)
    */
   function planWholeTable(docId: number, unitIds: readonly number[], targetIds: readonly number[]): { plan: TableLinkPlan; save: TableLinkSave; dropped: number } | null {
@@ -3131,7 +3131,7 @@ export function useAssignPage() {
     if (news.length === 0 || olds.length === 0) return null;
     const plans = olds.flatMap((old) => news.map((next) => planTableLink(old, next)));
     const taken = new Set<number>();
-    // 한 New 칸에는 Old 칸 하나 - 짝 표 둘이 같은 New 칸 자리를 바라면 먼저 것(서버도 표의 첫 출처로 모양을 본다)
+    // 한 New 칸에는 Old 칸 하나 - 고른 New 표가 여럿이어도 같은 칸을 두 번 싣지 않는다
     const cellLinks = plans.flatMap((plan) => plan.cellLinks).filter(([targetId]) => !taken.has(targetId) && taken.add(targetId));
     const save: TableLinkSave = { cellLinks, oldCellIds: olds.flatMap((old) => old.cells.map((cell) => cell.id)) };
     const plan = plans.find((item) => item.changeType === "rewritten") ?? plans[0];

@@ -252,3 +252,21 @@ def test_a_new_table_takes_one_old_table_only(client: TestClient) -> None:
 
     assert response.status_code == 422, response.text
     assert response.json()["detail"]["reason"] == "invalid_table_target"
+
+
+def test_a_table_never_has_a_pair_so_the_whole_table_link_carries_one_old_table(client: TestClient) -> None:
+    """F4-R6 "Old 표 짝은 둘 다 같은 New 표에"는 일어나지 않는다 — 표 단위는 언어 중립이라 저절로 짝지어지지 않고(units._find_code_pairs ·
+    ai.pairing은 글 단위만), 사람이 맺으려 해도 422다(pairs.create_pair TEXT_KINDS). 그래서 표째 잇기는 늘 Old 표 하나를 싣는다(R28과 맞다)."""
+    english = [["Item", "Value"], ["Pressure", "Result"]]
+    bundle = make_match_bundle(client, p("합성 장비를 점검한다.") + tbl(CELLS) + p("Inspect the synthetic unit.") + tbl(english), tbl(CELLS))
+    view = get_view(client, bundle.id, bundle.old_document_id)
+    tables = [unit for unit in view["units"] if unit["kind"] == "table"]
+    assert len(tables) == 2 and all(table["pair_id"] is None and table["lang"] == "neutral" for table in tables), tables
+
+    response = client.post(
+        f"/api/bundles/{bundle.id}/documents/{bundle.old_document_id}/pairs",
+        json={"revision": view["document"]["revision"], "unit_ids": [table["id"] for table in tables]}, headers=AUTHOR,
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"]["code"] == "invalid_unit_kind"

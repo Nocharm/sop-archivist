@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 
 import type { GroupSaveInput, TargetInput } from "./api-sop";
 import { MESSAGES } from "./i18n-messages";
-import { planPairLink } from "./pair-link-model";
 import { applyTableLinkSave, countDroppedCellLinks, isCellTextSame, planTableLink, readNewTableSide, readTableLinkNote, readWholeTableWhy, type TableLinkSide } from "./table-link-model";
 
 const cell = (id: number, row: number, col: number, text: string) => ({ id, row, col, lang: "ko", text });
@@ -84,12 +83,5 @@ describe("readNewTableSide", () => {
       { target_id: 42, row: 0, col: 0, lang: "en", text: "Item", status: "unassigned", source_unit_ids: [], new_unit_id: null },
     ] });
     expect(side.cells.map((item) => item.id)).toEqual([41]);
-  });
-});
-
-describe("an Old table pair (C1)", () => {
-  it("goes onto the same New table, both halves", () => {
-    const plan = planPairLink({ olds: [{ id: 9, lang: "neutral", pair_id: 3 }, { id: 10, lang: "neutral", pair_id: 3 }], news: [{ key: 40, lang: "neutral", partner_target_id: null }] });
-    expect(plan.sourcesByTarget.get(40)).toEqual([9, 10]);
   });
 });
