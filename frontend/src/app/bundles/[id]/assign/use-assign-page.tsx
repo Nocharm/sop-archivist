@@ -29,7 +29,7 @@ import { useBoxDrag } from "@/lib/use-box-drag";
 import { findLastStep } from "@/lib/destination-manage-model";
 import { buildDocTools } from "@/lib/doc-tools-model";
 import { describeNewTableAsk, readEditAsk, type EditAsk } from "@/lib/edit-ask-model";
-import { isKeyRangeLive, listBulkActions, listKeyWalk, listLinkKeys, listNewRows, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, pressNewPick, pressOldRow, readNewFocus, readOldPress, startNewKeyRange, startOldKeyRange, stepNewKeyRange, stepOldKeyRange, NO_NEW_PICKS, NO_OLD_PICKS, type KeyRange, type MultiRow, type NewPicks, type OldPicks, type OldPress } from "@/lib/multi-pick-model";
+import { isKeyRangeLive, listBulkActions, listKeyWalk, listLinkKeys, listNewRows, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, pressNewPick, pressOldRow, readNewChecks, readNewFocus, readOldPress, startNewKeyRange, startOldKeyRange, stepNewKeyRange, stepOldKeyRange, NO_NEW_PICKS, NO_OLD_PICKS, type KeyRange, type MultiRow, type NewPicks, type OldPicks, type OldPress } from "@/lib/multi-pick-model";
 import { findSplitBlock, readSplitOffsets } from "@/lib/split-ai-tabs-model";
 import { pickPairPiece, planPairLanguages, type JoinKind, type JoinPlan } from "@/lib/split-menu-model";
 import { listAppliedSuggestions, requestAi, setSuggestionAdoption, type AiKind, type AiScope } from "@/lib/api-manage";
@@ -783,10 +783,12 @@ export function useAssignPage() {
   // Old 여럿 고름의 나머지(F3-R1) - Shift 범위의 기준 줄 · 범위를 얹기 전 고름 · 범위에 쓸려 든 확정/삭제 줄. checked를 다른 곳에서 비우면 낡은 값이라 모델이 읽지 않는다
   const [oldPickMeta, setOldPickMeta] = useState<Omit<OldPicks, "checked">>(NO_OLD_PICKS);
   // New 여럿 고름 - Old와 같은 손짓(Shift 범위 · Ctrl/⌘ 더하기 · ⇧G, 한 단으로 연 New도)이고 곧 이을 New 여럿이다(Old n : New n). 위쪽 바(합치기 · 언어)도 이것.
-  // 보이는 New 문서에 New 고름이 있을 때만 센다 - New 고름이 풀리면(Esc · 잇기 · 빈 곳 · 다른 문서) 함께 비운다. Old 여럿 고름과 함께 둔다
+  // 보이는 New 문서에 그 문서의 New 고름이 있을 때만 센다 - New 고름이 풀리거나 다른 문서로 가면(Esc · 잇기 · 빈 곳 · 이동) 함께 비운다. Old 여럿 고름과 함께 둔다.
+  // 장벽 뒤에 고름이 쌓인 동안은 비우지 않는다 - 방금 Ctrl · Shift로 넣은 고름의 New 고름이 아직 오지 않았다(그동안은 readNewChecks가 가린다)
   const [newPicks, setNewPicks] = useState<NewPicks>(NO_NEW_PICKS);
-  if (newPicks.checked.size > 0 && newPick.kind === "none") setNewPicks(NO_NEW_PICKS);
-  const checkedNew = isNewShown ? newPicks.checked : NO_NEW_PICKS.checked;
+  const newPickDoc = newPick.kind === "unit" ? newPick.docId : null;
+  if (newPicks.checked.size > 0 && newPicks.docId !== newPickDoc && !commands.isPickQueued()) setNewPicks(NO_NEW_PICKS);
+  const checkedNew = readNewChecks(newPicks, newPickDoc, isNewShown);
   // ⇧G 범위 고르기(F3-R10) - 켜진 동안 J/K가 기준점부터 지금 박스까지를 고른다. 그 쪽 고름이 비었거나(Esc · 잇기 · 그냥 클릭) 다른 쪽을 고르면(New를 고르면) 끝난다 - 고름은 남는다
   const [keyRangeState, setKeyRange] = useState<KeyRange | null>(null);
   const keyRange = isKeyRangeLive(keyRangeState, { side: hasSolo ? "new" : "old", oldCount: checked.size, newCount: checkedNew.size }) ? keyRangeState : null;
@@ -1562,6 +1564,8 @@ export function useAssignPage() {
 
   /** New 칸의 그 문장을 고른다 - 원문의 Unit을 모르는 문장(원문 없이 만든 것)은 고르지 않는다 */
   function selectNewSentence(targetId: number): boolean {
+    // 이동(연결 배지 · 출처 칩 · 출처 없는 New)은 New 여럿 고름을 푼다 - 남으면 단추 줄은 간 문장 아래인데 잇기 대상은 체크해 둔 박스들이다
+    dropNewPicks();
     const item = writtenMap.get(targetId);
     const docId = item ? ((tobeData?.docs ?? []).find((doc) => doc.id === item.target_doc_id)?.document_id ?? null) : null;
     return selectNewUnit(docId, item?.new_unit_id ?? null);
@@ -2122,7 +2126,8 @@ export function useAssignPage() {
    */
   function pressNewPicks(docId: number | null, unitId: number, keys: { shiftKey: boolean; additive: boolean }) {
     const press = readOldPress(keys, { canEdit, isPairView: false });
-    const next = pressNewPick({ ...newPicks, checked: checkedNew }, unitId, press, { active: newUnitId, order: press === "range" ? listNewWalk() : [] });
+    if (docId === null) return;
+    const next = pressNewPick({ ...newPicks, checked: checkedNew }, unitId, press, { docId, active: newUnitId, order: press === "range" ? listNewWalk() : [] });
     setNewPicks(next);
     setKeyRange(null);
     const focus = readNewFocus(next, unitId, press);
@@ -2149,7 +2154,7 @@ export function useAssignPage() {
     if (keyRange !== null) setKeyRange(null);
     else if (hasSolo && newUnitId !== null) {
       const started = startNewKeyRange(checkedNew, newUnitId);
-      setNewPicks({ checked: started.checked, anchor: started.range.anchor, base: started.range.base });
+      setNewPicks({ docId: newPickDoc, checked: started.checked, anchor: started.range.anchor, base: started.range.base });
       setKeyRange(started.range);
     } else if (activeKey !== null) {
       applyOldPicks(startOldKeyRange({ ...oldPickMeta, checked }, activeKey, pickedBoxId, isSettledRow));
@@ -3036,6 +3041,8 @@ export function useAssignPage() {
     }
     commands.enqueue({ kind: "link", docId: linkRow.documentId, rowKey: linkRow.key, unitIds: linkRow.unitIds, boxId: resolveBoxUnit(link.unitId, viewUnitMap), targetIds: link.targetIds, result: link.result, link: link.kind, remark: remark ?? (linkRow.key === activeKey && draft.reason !== null ? draft.reason : null), seen: readSeen(linkRow.unitIds), nextKey: next?.key ?? null });
     if (keepPicks) return;
+    // 이은 New 여럿 고름은 다 썼다 - 출처 없는 New는 다음 문장을 같은 문서에서 고르니 New 고름이 풀리기를 기다리지 않는다
+    dropNewPicks();
     if (mode === "unsourced") {
       // 출처 없는 New는 New가 이끈다 - 다음 출처 없는 문장을 고른다(누른 것이 아니라 Enter는 아직 잇기가 아니다)
       const after = unsourced.find((item) => !link.targetIds.includes(item.target_id));

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { UnitRow, ViewTable, ViewUnit } from "@/lib/api-sop";
 import { stepInList } from "@/lib/classify-model";
 
-import { type MultiRow, type NewPicks, type OldPicks, type RangeRow, NO_NEW_PICKS, NO_OLD_PICKS, isKeyRangeLive, listBulkActions, listKeyWalk, listLinkKeys, listNewRows, mapNewChecks, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, pressNewPick, pressOldRow, readNewFocus, readOldPress, startNewKeyRange, startOldKeyRange, stepNewKeyRange, stepOldKeyRange, toggleChecked } from "./multi-pick-model";
+import { type MultiRow, type NewPicks, type OldPicks, type RangeRow, NO_NEW_PICKS, NO_OLD_PICKS, isKeyRangeLive, listBulkActions, listKeyWalk, listLinkKeys, listNewRows, mapNewChecks, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, pressNewPick, pressOldRow, readNewChecks, readNewFocus, readOldPress, startNewKeyRange, startOldKeyRange, stepNewKeyRange, stepOldKeyRange, toggleChecked } from "./multi-pick-model";
 
 function u(id: number, over: Partial<ViewUnit> = {}): ViewUnit {
   return {
@@ -321,7 +321,7 @@ describe("the key range on New boxes (F3-R10)", () => {
 describe("pressNewPick - New boxes take the same clicks as Old rows (F3-R1 · R2)", () => {
   const order = [1, 2, 3, 4, 5, 6];
   const ids = (picks: NewPicks) => [...picks.checked].sort((a, b) => a - b).join(",");
-  const at = (active: number | null) => ({ active, order });
+  const at = (active: number | null, docId = 1) => ({ docId, active, order });
 
   it("a plain click drops the New multi-pick - the pressed box alone is the New pick", () => {
     const picked = pressNewPick(NO_NEW_PICKS, 2, "toggle", at(1));
@@ -349,8 +349,13 @@ describe("pressNewPick - New boxes take the same clicks as Old rows (F3-R1 · R2
   });
 
   it("does not use a stale start once the picks were cleared elsewhere", () => {
-    const stale: NewPicks = { checked: new Set(), anchor: 6, base: new Set([6]) };
+    const stale: NewPicks = { docId: 1, checked: new Set(), anchor: 6, base: new Set([6]) };
     expect(ids(pressNewPick(stale, 3, "range", at(2)))).toBe("2,3");
+  });
+
+  it("picks made in another New document are stale - they are not counted there and a press starts over", () => {
+    const picked = pressNewPick(NO_NEW_PICKS, 4, "range", at(2));
+    expect([ids(picked), [...readNewChecks(picked, 1, true)].length, [...readNewChecks(picked, 2, true)].length, [...readNewChecks(picked, 1, false)].length, ids(pressNewPick(picked, 5, "toggle", at(3, 2)))]).toEqual(["2,3,4", 3, 0, 0, "3,5"]);
   });
 
   it("the New pick follows the pressed box - a box taken out with Ctrl hands it to the last one left, or to none", () => {

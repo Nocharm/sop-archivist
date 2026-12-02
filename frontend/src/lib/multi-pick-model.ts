@@ -177,33 +177,41 @@ export function pressOldRow(picks: OldPicks, key: string, press: OldPress, conte
 /**
  * New 여럿 고름 - Old와 같은 손짓이다(그냥 클릭 하나 · Shift 범위 · Ctrl/⌘ 더하기 · 빼기). checked는 고른 박스(Unit), anchor는 범위의 기준 박스, base는 지금 범위를 얹기 전 고름.
  * New 여럿 고름이 곧 이을 New 여럿이다(F3-R2 · R3 - Old n : New n은 문서 순서로 하나씩, Old 하나면 모두 그 줄에) - 합치기 · 언어 같은 위쪽 바도 같은 고름을 쓴다.
- * checked가 비면(다른 곳에서 비웠다) 나머지는 낡은 값이라 읽지 않는다
+ * checked가 비었거나 docId(고른 New 문서 - 파일의 문서 id)가 지금 New 고름의 문서와 다르면 낡은 값이라 읽지 않는다(다른 문서로 가면 테가 없는데 수와 잇기 대상만 남았다)
  */
 export interface NewPicks {
+  docId: number | null;
   checked: ReadonlySet<number>;
   anchor: number | null;
   base: ReadonlySet<number>;
 }
 
-export const NO_NEW_PICKS: NewPicks = { checked: new Set(), anchor: null, base: new Set() };
+export const NO_NEW_PICKS: NewPicks = { docId: null, checked: new Set(), anchor: null, base: new Set() };
+
+/** 지금 셀 New 여럿 고름 - New 고름이 보이고(isShown) 그 문서에서 고른 것만. 아니면 빈 고름(용지에 테가 없는데 위 줄 수 · 잇기 대상이 남지 않게) */
+export function readNewChecks(picks: NewPicks, pickDocId: number | null, isShown: boolean): ReadonlySet<number> {
+  return isShown && pickDocId !== null && picks.docId === pickDocId ? picks.checked : NO_NEW_PICKS.checked;
+}
 
 /**
  * New 박스를 눌렀다 - 그냥 = 여럿 고름을 비운다(그 박스 하나는 New 고름이 맡는다), Shift = 기준 박스부터 누른 박스까지 J/K가 밟는 차례(order)로(같은 기준에서 다시 누르면 범위를 바꾼다),
- * Ctrl/⌘ = 하나 더하기 · 빼기(처음 더할 때는 지금 고른 박스 active도 함께 - Old의 Ctrl+클릭과 같다). 기준이 없거나 차례에 없는 박스면 누른 박스만 더하고 거기서 다시 시작한다
+ * Ctrl/⌘ = 하나 더하기 · 빼기(처음 더할 때는 지금 고른 박스 active도 함께 - Old의 Ctrl+클릭과 같다). 기준이 없거나 차례에 없는 박스면 누른 박스만 더하고 거기서 다시 시작한다.
+ * 다른 문서(docId)의 고름은 낡은 값이라 그 문서에서 새로 시작한다
  */
-export function pressNewPick(picks: NewPicks, unitId: number, press: OldPress, context: { active: number | null; order: readonly number[] }): NewPicks {
+export function pressNewPick(picks: NewPicks, unitId: number, press: OldPress, context: { docId: number; active: number | null; order: readonly number[] }): NewPicks {
+  const { docId } = context;
   if (press === "one") return NO_NEW_PICKS;
-  const live = picks.checked.size > 0 ? picks : NO_NEW_PICKS;
+  const live = picks.checked.size > 0 && picks.docId === docId ? picks : NO_NEW_PICKS;
   if (press === "toggle") {
     const checked = new Set(live.checked);
     if (!checked.delete(unitId)) checked.add(unitId);
     if (live.checked.size === 0 && context.active !== null && context.active !== unitId) checked.add(context.active);
-    return { checked, anchor: unitId, base: checked };
+    return { docId, checked, anchor: unitId, base: checked };
   }
   const anchor = live.anchor ?? context.active;
   const [from, to] = [anchor === null ? -1 : context.order.indexOf(anchor), context.order.indexOf(unitId)];
-  if (anchor === null || from < 0 || to < 0) return { checked: new Set([...live.checked, unitId]), anchor: unitId, base: live.checked };
-  return { checked: new Set([...live.base, ...context.order.slice(Math.min(from, to), Math.max(from, to) + 1)]), anchor, base: live.base };
+  if (anchor === null || from < 0 || to < 0) return { docId, checked: new Set([...live.checked, unitId]), anchor: unitId, base: live.checked };
+  return { docId, checked: new Set([...live.base, ...context.order.slice(Math.min(from, to), Math.max(from, to) + 1)]), anchor, base: live.base };
 }
 
 /** 누른 뒤의 New 고름(단추 줄 · Space · 잇기가 붙는 박스) - 누른 박스. Ctrl로 그 박스를 뺐으면 남은 것의 마지막, 다 뺐으면 없다 */
