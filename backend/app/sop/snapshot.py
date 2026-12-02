@@ -284,6 +284,7 @@ async def load_bundle_snapshot(session: AsyncSession, bundle_id: int, *, include
             ).where(SourceTable.extraction_id.in_(extraction_ids))
         )
     }
+    # 표가 없는 묶음은 짝 표도 없다 — 읽지 않는다(질의 하나를 아끼고, 표 없는 옛 스키마 자료를 head 코드로 읽는 이행 시험도 지난다)
     table_counterparts = dict(
         (
             await session.execute(
@@ -292,7 +293,7 @@ async def load_bundle_snapshot(session: AsyncSession, bundle_id: int, *, include
                 )
             )
         ).tuples().all()
-    )
+    ) if tables else {}
     # 안쪽 표가 놓인 바깥 칸(신호 place) — 안쪽 표가 있을 때만 신호를 읽는다(결과물 A 위치의 앞붙이, F2)
     inner_ids = [table.id for table in tables.values() if table.parent_id is not None]
     if inner_ids:

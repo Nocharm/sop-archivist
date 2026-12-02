@@ -502,7 +502,7 @@ async def _build_view_tables(
                 )
             )
         ).tuples().all()
-    )
+    ) if tables else {}
     labels = build_table_labels(collect_table_infos([table.id for table in tables], units), counterparts)
     places = {table.id: place for table in tables if (place := read_table_place(table.signals)) is not None}
     parents = {table.parent_table_id for table in tables if table.id in places}
