@@ -25,7 +25,9 @@ from tests.ai_fixtures import (
     make_match_bundle,
 )
 from tests.docx_factory import TINY_PNG, make_drawing_run, p, tbl
+from tests.fake_ai import FakeAi
 from tests.sop_helpers import AUTHOR, REVIEWER, find_unit, get_view
+from tests.test_sop_ai_translate import translate
 
 pytestmark = pytest.mark.usefixtures("clean_sop")
 
@@ -676,3 +678,34 @@ def test_single_language_leaves_out_the_caption_of_a_figure_linked_only_to_a_hid
     assert assigned == (before[0] + 1, before[0] + 1)
     assert _read_single_language(client, bundle) == before
 
+
+
+# --- 숨긴 문장의 번역 ---
+
+
+@pytest.mark.usefixtures("clean_ai_jobs")
+def test_the_translation_of_a_hidden_sentence_hides_with_it(client: TestClient, fake_ai: FakeAi) -> None:
+    # 최상위 문장의 AI 번역은 부모가 없는 제 줄이다 — 출처 문장을 숨기면 결과물 · 요약 · 검토 조건 · 열린 번역 목록에서 함께 빠진다
+    bundle = make_match_bundle(client, OLD_BODY, NEW_BODY)
+    _confirm_identical(client, bundle)
+    unit_id = find_unit(get_view(client, bundle.id, bundle.old_document_id), SUMMARY_LINE)["id"]
+    translation = translate(client, fake_ai, bundle.id, unit_id)
+    assert (translation.origin, translation.parent_target_id, translation.status) == ("translation", None, "ai_suggested")
+
+    def read() -> tuple[bool, int, bool, list[int]]:
+        blockers = {item["code"] for item in _get_json(client, bundle, "/review/readiness")["blockers"]}
+        return (
+            translation.id in {item["target_id"] for item in _read_c_items(client, bundle)},
+            _get_json(client, bundle, "/summary")["translated"],
+            "targets_ai_suggested" in blockers,
+            [row["id"] for row in _get_json(client, bundle, "/translations/open")],
+        )
+
+    before = read()
+    hidden_id = _hide_summary(client, bundle)
+    hidden = read()
+    assert _delete(client, bundle, hidden_id).status_code == 204
+
+    assert before == (True, 1, True, [translation.id])
+    assert hidden == (False, 0, False, [])
+    assert read() == before

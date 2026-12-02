@@ -17,11 +17,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.clock import now
 from app.sop.ai.apply import close_unused_suggestions
 from app.sop.constants import TRAILING_PARTS
-from app.sop.detach import CONFIRMED, ORIGIN_NEW_DOC
+from app.sop.detach import CONFIRMED, ORIGIN_NEW_DOC, ORIGIN_TRANSLATION, TRANSLATED_TARGET_ID
 from app.sop.errors import raise_rule
 from app.sop.events import record_event
 from app.sop.groups import select_in_chunks
 from app.sop.models import (
+    AiSuggestion,
     Document,
     Extraction,
     SourceBlock,
@@ -215,8 +216,14 @@ async def _load_bundle_sections(session: AsyncSession, bundle_ids: Collection[in
     return await _build_sections(session, marks)
 
 
-async def _load_target_ids(session: AsyncSession, unit_ids: Collection[int]) -> frozenset[int]:
-    """그 New 단위들의 입구 2 새 문장과 그 아래 새 문장(칸 번역 · 써 넣은 캡션) — 표가 숨으면 딸린 것도 함께 숨는다."""
+async def _load_target_ids(
+    session: AsyncSession, bundle_ids: Collection[int], unit_ids: Collection[int]
+) -> frozenset[int]:
+    """그 New 단위들의 입구 2 새 문장과 거기 딸린 새 문장 — 아래 새 문장(칸 번역 · 써 넣은 캡션)과 그 문장을 옮긴 번역.
+
+    표가 숨으면 딸린 것도 함께 숨는다. 최상위 문장의 번역은 부모 없는 제 줄이라(출처는 제안 기록 `detach.TRANSLATED_TARGET_ID`)
+    따로 찾는다 — 빠뜨리면 숨긴 문장의 번역이 결과물에 남고, 확정하지 않은 번역이 보이지 않는 채 검토 요청을 막는다.
+    """
     found = {
         row[0]
         for row in await select_in_chunks(
@@ -227,17 +234,21 @@ async def _load_target_ids(session: AsyncSession, unit_ids: Collection[int]) -> 
             unit_ids,
         )
     }
+    # 번역 출처는 JSON 식이라 색인이 없다 — 묶음의 번역 줄로 먼저 좁힌다
+    translations = (
+        select(TargetSentence.id)
+        .join(AiSuggestion, AiSuggestion.id == TargetSentence.suggestion_id)
+        .where(TargetSentence.bundle_id.in_(list(bundle_ids)), TargetSentence.origin == ORIGIN_TRANSLATION)
+    )
     frontier = set(found)
     while frontier:
-        children = {
-            row[0]
-            for row in await select_in_chunks(
-                session,
-                lambda chunk: select(TargetSentence.id).where(TargetSentence.parent_target_id.in_(chunk)),
-                frontier,
-            )
-        }
-        frontier = children - found
+        children = await select_in_chunks(
+            session, lambda chunk: select(TargetSentence.id).where(TargetSentence.parent_target_id.in_(chunk)), frontier
+        )
+        translated = await select_in_chunks(
+            session, lambda chunk: translations.where(TRANSLATED_TARGET_ID.in_(chunk)), frontier
+        )
+        frontier = {row[0] for row in (*children, *translated)} - found
         found |= frontier
     return frozenset(found)
 
@@ -246,7 +257,7 @@ async def load_hidden_targets(session: AsyncSession, bundle_ids: Collection[int]
     """묶음들의 손으로 숨긴 새 문장 id — 묶음 여럿을 한 번에 읽는 진행 숫자용(새 문장 id는 묶음을 넘어 겹치지 않는다)."""
     sections = await _load_bundle_sections(session, bundle_ids)
     unit_ids = {unit_id for section in sections for unit_id in section.unit_ids}
-    return await _load_target_ids(session, unit_ids) if unit_ids else frozenset()
+    return await _load_target_ids(session, bundle_ids, unit_ids) if unit_ids else frozenset()
 
 
 async def load_hidden_target_ids(session: AsyncSession, bundle_id: int) -> frozenset[int]:
@@ -334,7 +345,9 @@ async def hide_section(
     found = find_section_units(rows, [heading_unit_id])
     if heading_unit_id not in found:
         raise_rule(422, "not_a_section_heading", unit_id=heading_unit_id)
-    target_ids = await _load_target_ids(session, found[heading_unit_id]) if found[heading_unit_id] else frozenset()
+    target_ids = (
+        await _load_target_ids(session, [document.bundle_id], found[heading_unit_id]) if found[heading_unit_id] else frozenset()
+    )
     link_count = await _count_links(session, target_ids)
     existing = await session.scalar(
         select(TargetHiddenSection.id).where(
