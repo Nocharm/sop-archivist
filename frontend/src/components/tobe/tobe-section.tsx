@@ -88,8 +88,6 @@ function isRevisionConflict(err: unknown): boolean {
 /** 등록 미리 보기 문구의 값 */
 function readPreviewVars(preview: Exclude<AddPreview, { kind: "none" }>): Record<string, string | number> {
   switch (preview.kind) {
-    case "wi":
-      return { code: preview.code, parent: preview.parent };
     case "many":
       return { n: preview.n };
     default:
@@ -457,11 +455,8 @@ export function ToBeSection({ bundleId, documents, onUpload, file }: ToBeSection
       void saveDoc(doc, { doc_type: "sop" });
       return;
     }
-    // WI는 상위 SOP가 있어야 한다 - 목록의 첫 SOP(자기 자신 말고) 아래로 두고, 사람이 옆 칸에서 바꾼다
-    const parent = sops.find((sop) => sop.key !== doc.key);
-    if (!parent) showToast(t("tobe.needSop"), "error");
-    // 장비 SOP 표시는 SOP에만 있다 - 켜진 채 WI로 바꾸면 서버가 거절하므로 함께 끈다
-    else void saveDoc(doc, { doc_type: "wi", parent_code: parent.code, ...(doc.is_equipment_sop ? { is_equipment_sop: false } : {}) });
+    // 장비 SOP 표시는 SOP에만 있다 - 켜진 채 WI로 바꾸면 서버가 거절하므로 함께 끈다. 상위 SOP는 보내지 않는다(저장된 값은 그대로, F17)
+    void saveDoc(doc, { doc_type: "wi", ...(doc.is_equipment_sop ? { is_equipment_sop: false } : {}) });
   }
 
   async function handleEquisRefresh(code: string) {
@@ -493,7 +488,7 @@ export function ToBeSection({ bundleId, documents, onUpload, file }: ToBeSection
     }
     let added = 0;
     for (const row of plan.rows) {
-      // 하나가 거절되면 거기서 멈춘다 - 뒤의 WI가 그 SOP 아래로 갈 수 있다
+      // 하나가 거절되면 거기서 멈춘다
       if (!(await runWrite(() => addToBeDoc(bundleId, row)))) break;
       added += 1;
     }
@@ -765,7 +760,6 @@ export function ToBeSection({ bundleId, documents, onUpload, file }: ToBeSection
                           doc={doc}
                           tobe={tobe}
                           saved={saved}
-                          sops={sops}
                           steps={steps}
                           written={written}
                           // EQUIS가 아는 값 - 줄과 다를 때만 뜨고, 눌러야 들어간다
@@ -823,7 +817,6 @@ export function ToBeSection({ bundleId, documents, onUpload, file }: ToBeSection
       {isReading && tobe !== null && (
         <ListReader
           bundleId={bundleId}
-          tobe={tobe}
           proposal={proposal.data}
           stoppedJobs={stoppedReadJobs}
           onClose={() => setIsReading(false)}

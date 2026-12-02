@@ -96,7 +96,6 @@ export function UploadModal({ bundleId, initialFiles = [], onClose, onUploaded, 
   const newCodes = new Set(listed.map((doc) => doc.code));
   const oldCodes = new Set(latest.filter((doc) => doc.side === "old" && doc.doc_code).map((doc) => doc.doc_code));
   const usedDocIds = new Set((tobe.data?.sentence_counts ?? []).map((place) => place.target_doc_id));
-  const sopCodes = listed.filter((doc) => doc.doc_type === "sop").map((doc) => doc.code);
 
   const plans = picked.map((item) => {
     const code = readFileCode(item.file.name);
@@ -247,13 +246,12 @@ export function UploadModal({ bundleId, initialFiles = [], onClose, onUploaded, 
       const item = queue[index];
       setRows((prev) => prev?.map((row, i) => (i === index ? { ...row, state: "uploading" } : row)) ?? null);
       try {
-        // 목록 줄에 붙는 파일은 종류·상위 SOP가 그 줄의 것이라 보내지 않는다
+        // 목록 줄에 붙는 파일은 종류가 그 줄의 것이라 보내지 않는다
         const isCreating = item.side === "new" && item.plan?.kind === "create";
         const document = await uploadDocument(bundleId, {
           file: item.file,
           side: item.side,
           docType: isCreating ? item.docType : undefined,
-          parentCode: isCreating && item.docType === "wi" ? item.parentCode : undefined,
         });
         setRows((prev) => prev?.map((row, i) => (i === index ? { ...row, state: "done", document, sources: document.prefill_sources ?? {} } : row)) ?? null);
         onUploaded();
@@ -333,23 +331,9 @@ export function UploadModal({ bundleId, initialFiles = [], onClose, onUploaded, 
             { value: "sop", label: "SOP" },
             { value: "wi", label: "WI" },
           ]}
-          onChange={(docType) => patchPicked(item.id, { docType, parentCode: docType === "wi" ? item.parentCode : "" })}
+          onChange={(docType) => patchPicked(item.id, { docType })}
         />
         {code !== "" && <span className="font-mono text-xs text-ink">{code}</span>}
-        {item.docType === "wi" && (
-          <>
-            <span className="text-xs text-ink-3">· {t("upload.under")}</span>
-            <Select
-              testId={`upload-parent-${index}`}
-              ariaLabel={t("documents.parentCode")}
-              size="sm"
-              mono={item.parentCode !== ""}
-              value={item.parentCode}
-              options={[{ value: "", label: t("tobe.parentNone") }, ...sopCodes.map((sop) => ({ value: sop, label: sop }))]}
-              onChange={(parentCode) => patchPicked(item.id, { parentCode })}
-            />
-          </>
-        )}
       </span>
     );
   }

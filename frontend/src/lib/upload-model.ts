@@ -55,7 +55,6 @@ export interface PickedFile {
   file: File;
   side: UploadSide | null;
   docType: TargetDocType;
-  parentCode: string;
 }
 
 /** 고른 목록에 파일을 더한다 - 이름과 크기가 같은 파일은 다시 더하지 않는다(더하는 파일끼리도). 있던 줄은 그대로다 */
@@ -63,7 +62,7 @@ export function addPickedFiles(picked: readonly PickedFile[], files: readonly Fi
   const next = [...picked];
   for (const file of files) {
     if (next.some((item) => item.file.name === file.name && item.file.size === file.size)) continue;
-    next.push({ id: makeId(), file, side, docType: guessDocType(file.name), parentCode: "" });
+    next.push({ id: makeId(), file, side, docType: guessDocType(file.name) });
   }
   return next;
 }

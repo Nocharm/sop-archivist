@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { TargetDoc, ToBe } from "./api-sop";
-import { checkNewDoc, findLastStep, getDocRemoveBlock, getStepCount, getStepRemoveBlock, listParentCodes } from "./destination-manage-model";
+import { checkNewDoc, findLastStep, getDocRemoveBlock, getStepCount, getStepRemoveBlock } from "./destination-manage-model";
 
 function makeDoc(id: number, code: string, patch: Partial<TargetDoc> = {}): TargetDoc {
   return { id, code, title: "", doc_type: "sop", parent_code: null, entrance: "assign", is_equipment_sop: false, order_index: id, document_id: null, ref_parent_codes: [], ...patch };
@@ -51,23 +51,18 @@ describe("getStepRemoveBlock", () => {
 
 describe("checkNewDoc", () => {
   it("needs a number that is not in the list yet", () => {
-    expect(checkNewDoc(tobe, { code: "  ", docType: "sop", parentCode: null })).toBe("codeRequired");
-    expect(checkNewDoc(tobe, { code: " SOP-A ", docType: "sop", parentCode: null })).toBe("codeTaken");
-    expect(checkNewDoc(tobe, { code: "SOP-C", docType: "sop", parentCode: null })).toBeNull();
+    expect(checkNewDoc(tobe, { code: "  ", docType: "sop" })).toBe("codeRequired");
+    expect(checkNewDoc(tobe, { code: " SOP-A ", docType: "sop" })).toBe("codeTaken");
+    expect(checkNewDoc(tobe, { code: "SOP-C", docType: "sop" })).toBeNull();
   });
 
-  it("needs a parent SOP for a WI", () => {
-    expect(checkNewDoc(tobe, { code: "WI-B", docType: "wi", parentCode: null })).toBe("parentRequired");
-    expect(checkNewDoc(tobe, { code: "WI-B", docType: "wi", parentCode: "WI-A" })).toBe("parentRequired");
-    expect(checkNewDoc(tobe, { code: "WI-B", docType: "wi", parentCode: "SOP-B" })).toBeNull();
+  it("lets a WI in without a parent SOP (F17)", () => {
+    expect(checkNewDoc(tobe, { code: "WI-B", docType: "wi" })).toBeNull();
+    expect(checkNewDoc(tobe, { code: "WI-A", docType: "wi" })).toBe("codeTaken");
   });
 });
 
-describe("listParentCodes and findLastStep", () => {
-  it("lists SOPs in list order, uploaded ones too", () => {
-    expect(listParentCodes(tobe)).toEqual(["SOP-A", "SOP-B", "SOP-UP"]);
-  });
-
+describe("findLastStep", () => {
   it("reads the highest step number of a WI", () => {
     expect(findLastStep(tobe, "WI-A")).toBe(3);
     expect(findLastStep(tobe, "SOP-A")).toBeNull();

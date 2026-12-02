@@ -1,4 +1,4 @@
-// New 문서 목록에 번호로 줄을 더하는 규칙 - 한 번에 여러 번호(붙여 넣은 줄들)를 받아 이미 있는 번호를 가르고, 새 줄의 종류와 상위 SOP를 정한다.
+// New 문서 목록에 번호로 줄을 더하는 규칙 - 한 번에 여러 번호(붙여 넣은 줄들)를 받아 이미 있는 번호를 가르고, 새 줄의 종류를 정한다.
 // 그리고 EQUIS가 아는 값으로 줄의 칸을 채우자는 제안(자동으로 바꾸지 않고 사람이 누른다).
 import type { EquisInfo, TargetDoc, TargetDocType } from "./api-sop";
 
@@ -48,13 +48,12 @@ export function readTypeFromCode(code: string): TargetDocType | null {
 }
 
 /**
- * 더할 줄들. 종류는 번호가 말하면 그대로(SOP-…, WI-…), 아니면 목록에 SOP가 있으면 WI, 없으면 SOP.
- * WI의 상위 SOP는 그 앞에서 가장 가까운 SOP(같이 더하는 줄 포함), 없으면 목록의 마지막 SOP. 둘 다 없으면 그 WI는 SOP로 더한다
- * (상위 없는 WI는 서버가 받지 않는다 - 줄을 만든 뒤 종류를 고친다).
+ * 더할 줄들. 종류는 번호가 말하면 그대로(SOP-…, WI-…), 아니면 목록(같이 더하는 줄 포함)에 SOP가 있으면 WI, 없으면 SOP.
+ * WI는 상위 SOP 없이 더한다(parent_code는 늘 null - 상위 SOP를 고르는 길을 없앴다, F17. 읽을 때 참조로 찾는다).
  */
 export function planAddRows(codes: readonly string[], listed: readonly Listed[]): AddPlan {
   const taken = new Set(listed.map((doc) => doc.code));
-  let lastSop = [...listed].reverse().find((doc) => doc.doc_type === "sop")?.code ?? null;
+  let hasSop = listed.some((doc) => doc.doc_type === "sop");
   const rows: NewRow[] = [];
   const skipped: string[] = [];
   for (const code of codes) {
@@ -63,12 +62,9 @@ export function planAddRows(codes: readonly string[], listed: readonly Listed[])
       continue;
     }
     taken.add(code);
-    const wanted = readTypeFromCode(code) ?? (lastSop === null ? "sop" : "wi");
-    if (wanted === "wi" && lastSop !== null) rows.push({ code, doc_type: "wi", parent_code: lastSop });
-    else {
-      rows.push({ code, doc_type: "sop", parent_code: null });
-      lastSop = code;
-    }
+    const docType = readTypeFromCode(code) ?? (hasSop ? "wi" : "sop");
+    if (docType === "sop") hasSop = true;
+    rows.push({ code, doc_type: docType, parent_code: null });
   }
   return { rows, skipped };
 }
@@ -76,8 +72,7 @@ export function planAddRows(codes: readonly string[], listed: readonly Listed[])
 export type AddPreview =
   | { kind: "none" } // 적은 번호가 없다
   | { kind: "sop"; code: string }
-  | { kind: "wi"; code: string; parent: string }
-  | { kind: "sopFallback"; code: string } // 번호는 WI인데 목록에 SOP가 없어 SOP로 더한다
+  | { kind: "wi"; code: string }
   | { kind: "taken"; code: string } // 더할 줄이 없다 - 첫 번호가 이미 있다
   | { kind: "many"; n: number }; // 더할 줄이 둘 이상
 
@@ -89,16 +84,12 @@ export function describeAdd(text: string, listed: readonly Listed[]): AddPreview
   if (rows.length === 0) return { kind: "taken", code: codes[0] };
   if (rows.length > 1) return { kind: "many", n: rows.length };
   const [row] = rows;
-  if (row.doc_type === "wi" && row.parent_code !== null) return { kind: "wi", code: row.code, parent: row.parent_code };
-  // 번호가 WI라고 말하는데 SOP로 들어간 줄만 알린다 - 번호만으론 종류를 모르는 줄은 처음부터 SOP다
-  if (readTypeFromCode(row.code) === "wi") return { kind: "sopFallback", code: row.code };
-  return { kind: "sop", code: row.code };
+  return { kind: row.doc_type, code: row.code };
 }
 
 export const ADD_PREVIEW_KEYS: Readonly<Record<Exclude<AddPreview["kind"], "none">, string>> = {
   sop: "tobe.add.sop",
   wi: "tobe.add.wi",
-  sopFallback: "tobe.add.sopFallback",
   taken: "tobe.add.taken",
   many: "tobe.add.many",
 };

@@ -22,25 +22,25 @@ describe("planAddRows", () => {
   it("skips numbers already on the list and says which", () => {
     const plan = planAddRows(["WI-01", "WI-09"], listed);
     expect(plan.skipped).toEqual(["WI-01"]);
-    expect(plan.rows).toEqual([{ code: "WI-09", doc_type: "wi", parent_code: "SOP-CF" }]);
+    expect(plan.rows).toEqual([{ code: "WI-09", doc_type: "wi", parent_code: null }]);
   });
 
-  it("takes the kind from the number, and puts a WI under the nearest SOP before it", () => {
+  it("takes the kind from the number, and never names a parent SOP (F17)", () => {
     const plan = planAddRows(["SOP-QC-2", "WI-QC-21", "WI-QC-22"], listed);
     expect(plan.rows).toEqual([
       { code: "SOP-QC-2", doc_type: "sop", parent_code: null },
-      { code: "WI-QC-21", doc_type: "wi", parent_code: "SOP-QC-2" },
-      { code: "WI-QC-22", doc_type: "wi", parent_code: "SOP-QC-2" },
+      { code: "WI-QC-21", doc_type: "wi", parent_code: null },
+      { code: "WI-QC-22", doc_type: "wi", parent_code: null },
     ]);
   });
 
-  it("makes a WI under the last SOP when the number does not say, and an SOP on an empty list", () => {
-    expect(planAddRows(["QC-00012"], listed).rows).toEqual([{ code: "QC-00012", doc_type: "wi", parent_code: "SOP-CF" }]);
+  it("makes a WI when the number does not say and the list has an SOP, and an SOP on an empty list", () => {
+    expect(planAddRows(["QC-00012"], listed).rows).toEqual([{ code: "QC-00012", doc_type: "wi", parent_code: null }]);
     expect(planAddRows(["QC-00012"], []).rows).toEqual([{ code: "QC-00012", doc_type: "sop", parent_code: null }]);
   });
 
-  it("adds a WI as an SOP when there is no SOP to put it under", () =>
-    expect(planAddRows(["WI-01"], []).rows).toEqual([{ code: "WI-01", doc_type: "sop", parent_code: null }]));
+  it("adds a WI number as a WI even when the list has no SOP", () =>
+    expect(planAddRows(["WI-01"], []).rows).toEqual([{ code: "WI-01", doc_type: "wi", parent_code: null }]));
 });
 
 describe("listEquisHints (what EQUIS knows that the row does not say yet)", () => {
@@ -69,13 +69,13 @@ describe("listEquisHints (what EQUIS knows that the row does not say yet)", () =
 describe("describeAdd (what the add field will do)", () => {
   const listed = [{ code: "SOP-PH", doc_type: "sop" as const }, { code: "WI-04", doc_type: "wi" as const }];
   it("says nothing for an empty field", () => expect(describeAdd("  ", listed)).toEqual({ kind: "none" }));
-  it("names the SOP or the WI and its parent", () => {
+  it("names the SOP or the WI", () => {
     expect(describeAdd("SOP-MX", listed)).toEqual({ kind: "sop", code: "SOP-MX" });
-    expect(describeAdd(" WI-09 ", listed)).toEqual({ kind: "wi", code: "WI-09", parent: "SOP-PH" });
-    expect(describeAdd("QC-0400", listed)).toEqual({ kind: "wi", code: "QC-0400", parent: "SOP-PH" });
+    expect(describeAdd(" WI-09 ", listed)).toEqual({ kind: "wi", code: "WI-09" });
+    expect(describeAdd("QC-0400", listed)).toEqual({ kind: "wi", code: "QC-0400" });
   });
-  it("says a WI number becomes an SOP when the list has no SOP, and only then", () => {
-    expect(describeAdd("WI-09", [])).toEqual({ kind: "sopFallback", code: "WI-09" });
+  it("keeps a WI number a WI on an empty list, and a plain number an SOP", () => {
+    expect(describeAdd("WI-09", [])).toEqual({ kind: "wi", code: "WI-09" });
     expect(describeAdd("QC-0400", [])).toEqual({ kind: "sop", code: "QC-0400" });
   });
   it("says a number is already on the list", () => {
