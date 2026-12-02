@@ -2545,7 +2545,7 @@ await runStep("assign: drag an Old piece onto a written New sentence, it links l
   check("the step leaves the dropped line unassigned", cUndo.ok() && (await readUnits()).find((unit) => unit.unit_id === cId)?.status === "unassigned", String(cUndo.status()));
 });
 
-// 여러 줄 잇기(F3) - Shift는 누른 박스 사이의 줄을 범위로, Ctrl(맥 ⌘)은 하나씩 더한다. Old 셋을 고른 채 New 하나를 고르면 Old 칸 머리 아래 띠가 "모두 여기"를
+// 여러 줄 잇기(F3) - Shift는 누른 박스 사이의 줄을 범위로, Ctrl(맥 ⌘)은 하나씩 더한다. Old 셋을 고른 채 New 하나를 고르면 마지막에 고른 Old 박스 바로 아래 띠가 "모두 여기"를
 // 미리 보이고 Enter 한 번이 groups/save 요청 하나로 셋을 잇는다. New를 둘 고르면(3:2) 띠가 개수를 말하고 Enter는 아무것도 보내지 않는다. Ctrl+Z 한 번에 셋 다 돌아온다
 await runStep("assign: multi-link - Shift picks a range, three Old rows link to one New in one request, unequal counts stop Enter, one Ctrl+Z takes all back", {}, async ({ page }) => {
   const headers = { "X-Dev-User": "qa.member" };
@@ -2628,8 +2628,9 @@ await runStep("assign: multi-link - Shift picks a range, three Old rows link to 
   const before = await sourcesOf(t1.id);
   await newText(t1.id).click();
   await band.waitFor({ timeout: T });
-  const allHere = { plan: await band.getAttribute("data-plan"), text: await bandText(), bulk: await page.locator('[data-testid="assign-bulk"]').count(), bar: await page.locator('[data-testid="assign-pick-bar"]').count() };
-  check("with three Old rows and one New the band previews all here, and no bar is drawn under a box", allHere.plan === "all_here" && allHere.text.includes("Old 3") && allHere.text.includes("(all here)") && allHere.bulk === 1 && allHere.bar === 0, JSON.stringify(allHere));
+  // 띠는 마지막에 Ctrl로 더한 c 박스 바로 아래(그 박스의 단추 줄 자리, v1.6.50 D8 band=box) - Old 칸 머리에는 없다
+  const allHere = { plan: await band.getAttribute("data-plan"), text: await bandText(), bulk: await page.locator('[data-testid="assign-bulk"]').count(), bar: await page.locator('[data-testid="assign-pick-bar"]').count(), inBox: await piece(cId).locator('[data-testid="assign-multi-link"]').count(), all: await band.count() };
+  check("with three Old rows and one New the band previews all here right under the last picked Old box, and no bar is drawn under a box", allHere.plan === "all_here" && allHere.text.includes("Old 3") && allHere.text.includes("(all here)") && allHere.bulk === 1 && allHere.bar === 0 && allHere.inBox === 1 && allHere.all === 1, JSON.stringify(allHere));
   // New를 마지막에 눌러 오른쪽 칸은 New 쪽(확정 단추 없음)이다. "Old n 고름 · 결정 보기"로 Old 줄의 결정 칸으로 돌아가면 여럿 고름 · New 고름은 그대로이고
   // 맨 아래 확정 단추가 보인다 - Enter처럼 세 줄을 잇는 단추라 글도 그 줄의 Confirm이 아니라 띠의 단추와 같아야 한다
   await page.locator('[data-testid="assign-old-kept"]').click();
@@ -2715,11 +2716,14 @@ await runStep("assign: Shift+G range pick - J J reach three rows, K takes one ba
     await band.waitFor({ timeout: T });
     await waitPicked(1);
     const bandText = (await band.innerText()).replace(/\s+/g, " ").trim();
-    check("Shift+G starts a range on the picked box and the band says J/K extend it and Shift+G finishes it", bandText.includes("J/K") && bandText.includes("⇧G") && (await checkedIds()) === String(aId), JSON.stringify({ bandText, checked: await checkedIds() }));
+    // 띠는 지금 박스 바로 아래(v1.6.50 D8 band=box) - J/K로 가면 따라간다
+    const bandIn = (id) => page.locator(`[data-testid="assign-paper-piece-${id}"] [data-testid="assign-key-range"]`).count();
+    check("Shift+G starts a range on the picked box and the band under that box says J/K extend it and Shift+G finishes it", bandText.includes("J/K") && bandText.includes("⇧G") && (await checkedIds()) === String(aId) && (await bandIn(aId)) === 1, JSON.stringify({ bandText, checked: await checkedIds(), inBox: await bandIn(aId) }));
     await page.keyboard.press("j");
     await page.keyboard.press("j");
     await waitPicked(3);
-    check("J J pick from the start to the box reached - three rows", (await checkedIds()) === [aId, bId, cId].sort((x, y) => x - y).join(","), await checkedIds());
+    await page.locator(`[data-testid="assign-paper-piece-${cId}"] [data-testid="assign-key-range"]`).waitFor({ timeout: T });
+    check("J J pick from the start to the box reached - three rows, the band follows to that box", (await checkedIds()) === [aId, bId, cId].sort((x, y) => x - y).join(",") && (await bandIn(cId)) === 1 && (await band.count()) === 1, await checkedIds());
     await page.keyboard.press("k");
     await waitPicked(2);
     check("K goes back and the range shrinks to two rows", (await checkedIds()) === [aId, bId].sort((x, y) => x - y).join(","), await checkedIds());
