@@ -11,9 +11,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select } from "@/components/ui/select";
 import { showToast } from "@/components/ui/toast";
 import { humanizeApiError } from "@/lib/api-errors";
-import { closeToBeRead, getToBe, putToBe, requestToBeRead, type TargetDocType, type ToBe, type ToBeProposal } from "@/lib/api-sop";
+import { closeToBeRead, getToBe, putToBe, requestToBeRead, type TargetDocType, type ToBeProposal } from "@/lib/api-sop";
 import { useI18n } from "@/lib/i18n";
-import { buildProposalInput, buildProposalRows, decideProposalAdoption, decideReadWait, findProposalProblem, listParentChoices, orderProposalWrites, type ProposalRow, type ReadWait } from "@/lib/tobe-proposal-model";
+import { buildProposalInput, buildProposalRows, decideProposalAdoption, decideReadWait, findProposalProblem, orderProposalWrites, type ProposalRow, type ReadWait } from "@/lib/tobe-proposal-model";
 import { INPUT_FIELD } from "@/lib/ui-classes";
 
 // 제안이 왔는지 다시 보는 간격(ms) - 읽기는 보통 몇 초다
@@ -22,8 +22,6 @@ const ACCEPT = ".xlsx,.docx,.txt,.csv,.md";
 
 interface ListReaderProps {
   bundleId: number;
-  /** 지금 목록 - 상위 SOP로 고를 수 있는 번호를 안다 */
-  tobe: ToBe;
   /** 아직 정하지 않은 제안 - 있으면 미리 보기로 연다 */
   proposal: ToBeProposal | null;
   /** 이 묶음에서 멈춘 읽기 작업 수(실패·반영 안 됨·취소) - 기다리는 동안 늘면 이번 읽기가 실패한 것이다 */
@@ -37,7 +35,7 @@ interface ListReaderProps {
   onRequested: () => void;
 }
 
-export function ListReader({ bundleId, tobe, proposal, stoppedJobs, onClose, onListChanged, onProposalChanged, onRequested }: ListReaderProps) {
+export function ListReader({ bundleId, proposal, stoppedJobs, onClose, onListChanged, onProposalChanged, onRequested }: ListReaderProps) {
   const { t } = useI18n();
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -53,9 +51,7 @@ export function ListReader({ bundleId, tobe, proposal, stoppedJobs, onClose, onL
   const isWaiting = waitState === "waiting";
   const shown = !isWaiting && !isAskingAgain ? proposal : null;
   const rows = shown === null ? null : edit?.id === shown.suggestion_id ? edit.rows : buildProposalRows(shown);
-  const listedSops = tobe.docs.filter((doc) => doc.doc_type === "sop").map((doc) => doc.code);
-  const problem = rows === null ? null : findProposalProblem(rows, listedSops);
-  const parentChoices = rows === null ? [] : listParentChoices(rows, listedSops);
+  const problem = rows === null ? null : findProposalProblem(rows);
   const pickedCount = rows?.filter((row) => row.isPicked).length ?? 0;
 
   const pollProposal = useEffectEvent(() => onProposalChanged());
@@ -71,8 +67,8 @@ export function ListReader({ bundleId, tobe, proposal, stoppedJobs, onClose, onL
   }
 
   function changeType(row: ProposalRow, next: TargetDocType) {
-    // 종류가 바뀌면 그 종류에 없는 값은 비운다(SOP에는 상위·단계가 없고 WI에는 장비 SOP 표시가 없다)
-    patchRow(row.code, next === "sop" ? { doc_type: "sop", parent_code: null, steps: [] } : { doc_type: "wi", is_equipment_sop: false, parent_code: row.parent_code ?? parentChoices.find((code) => code !== row.code) ?? null });
+    // 종류가 바뀌면 그 종류에 없는 값은 비운다(SOP에는 단계가 없고 WI에는 장비 SOP 표시가 없다)
+    patchRow(row.code, next === "sop" ? { doc_type: "sop", steps: [] } : { doc_type: "wi", is_equipment_sop: false });
   }
 
   async function handleRead() {
@@ -242,7 +238,6 @@ export function ListReader({ bundleId, tobe, proposal, stoppedJobs, onClose, onL
                 <th className="w-40 min-w-[136px]">{t("tobe.colCode")}</th>
                 <th className="min-w-[180px]">{t("tobe.colTitle")}</th>
                 <th className="w-24">{t("tobe.colType")}</th>
-                <th className="w-40">{t("tobe.colParent")}</th>
                 <th className="w-20 whitespace-normal">{t("tobe.colEquipment")}</th>
                 <th className="w-14">{t("tobe.read.colSteps")}</th>
               </tr>
@@ -282,23 +277,6 @@ export function ListReader({ bundleId, tobe, proposal, stoppedJobs, onClose, onL
                       />
                     </td>
                     <td>
-                      {row.doc_type === "wi" ? (
-                        <Select
-                          testId={`${prefix}-parent`}
-                          ariaLabel={t("tobe.colParent")}
-                          size="sm"
-                          mono
-                          className="w-full"
-                          value={row.parent_code ?? ""}
-                          disabled={isOff || busy}
-                          options={[...(row.parent_code === null ? [{ value: "", label: t("upload.pickParent") }] : []), ...parentChoices.filter((code) => code !== row.code).map((code) => ({ value: code, label: code }))]}
-                          onChange={(next) => next !== "" && patchRow(row.code, { parent_code: next })}
-                        />
-                      ) : (
-                        <span className="text-ink-4">–</span>
-                      )}
-                    </td>
-                    <td>
                       {row.doc_type === "sop" ? (
                         <Checkbox testId={`${prefix}-equipment`} ariaLabel={t("tobe.colEquipment")} checked={row.is_equipment_sop} disabled={isOff || busy} onChange={(next) => patchRow(row.code, { is_equipment_sop: next })} />
                       ) : (
@@ -314,7 +292,7 @@ export function ListReader({ bundleId, tobe, proposal, stoppedJobs, onClose, onL
           </div>
           {problem !== null && (
             <p className="text-xs text-danger" data-testid="tobe-read-problem">
-              {problem.kind === "none" ? t("tobe.read.problemNone") : t(problem.kind === "type" ? "tobe.read.problemType" : "tobe.read.problemParent", { code: problem.code })}
+              {problem.kind === "none" ? t("tobe.read.problemNone") : t("tobe.read.problemType", { code: problem.code })}
             </p>
           )}
         </div>

@@ -30,8 +30,6 @@ interface ToBePanelProps {
   tobe: ToBe;
   /** 저장된 줄 - 없으면(있어서는 안 된다) 단계의 문장 수를 0으로 읽는다 */
   saved: TargetDoc | undefined;
-  /** 상위 SOP로 고를 수 있는 줄 - 목록 순서 */
-  sops: readonly DraftDoc[];
   steps: readonly DraftStep[];
   written: SopDocument | null;
   /** EQUIS가 아는 값의 제안 - 고칠 수 있을 때만 온다 */
@@ -62,16 +60,13 @@ interface ToBePanelProps {
   sections: ReactNode;
 }
 
-export function ToBePanel({ doc, tobe, saved, sops, steps, written, hints, isTitleLocked, canEdit, saving, saveDoc, changeType, onAddStep, onRenameStep, onRemoveStep, onAddOutline, onPatchOutline, onRemoveOutline, file, canDeclare, canAddStep, sections }: ToBePanelProps) {
+export function ToBePanel({ doc, tobe, saved, steps, written, hints, isTitleLocked, canEdit, saving, saveDoc, changeType, onAddStep, onRenameStep, onRemoveStep, onAddOutline, onPatchOutline, onRemoveOutline, file, canDeclare, canAddStep, sections }: ToBePanelProps) {
   const { t } = useI18n();
   const prefix = `tobe-${doc.key}`;
   // 쓴 파일이 붙은 줄의 번호와 종류는 그 파일의 것이다
   const isMatch = doc.entrance === "match";
   const typeHint = hints.find((hint) => hint.kind === "type");
   const equipmentHint = hints.find((hint) => hint.kind === "equipment");
-  // 직접 부모가 없으면 "없음 - 참조로 찾기"(올린 SOP의 참조 줄이 찾은 상위는 줄의 칩이 보인다)
-  const parent = sops.find((sop) => sop.key === doc.parent_key);
-  const parentCode = parent === undefined ? t("tobe.parentNone") : parent.code.trim() || t("tobe.noCode");
   const readStepCount = (stepNo: number) => (saved ? getStepCount(tobe, saved.id, stepNo) : 0);
 
   return (
@@ -144,30 +139,7 @@ export function ToBePanel({ doc, tobe, saved, sops, steps, written, hints, isTit
             )}
           </span>
 
-          {doc.doc_type === "wi" ? (
-            <>
-              <span className="doc-field-label">{t("tobe.colParent")}</span>
-              {canEdit ? (
-                <Select
-                  testId={`${prefix}-parent`}
-                  ariaLabel={t("tobe.colParent")}
-                  size="sm"
-                  mono
-                  width={180}
-                  value={doc.parent_key ?? ""}
-                  options={[
-                    { value: "", label: t("tobe.parentNone") },
-                    ...sops.map((sop) => ({ value: sop.key, label: sop.code.trim() || t("tobe.noCode"), tip: sop.code.trim() || t("tobe.noCode") })),
-                  ]}
-                  onChange={(next) => void saveDoc({ parent_code: sops.find((sop) => sop.key === next)?.code ?? null })}
-                />
-              ) : (
-                <span className="doc-field-text font-mono" data-testid={`${prefix}-parent`}>
-                  {parentCode}
-                </span>
-              )}
-            </>
-          ) : (
+          {doc.doc_type !== "wi" && (
             <>
               <span className="doc-field-label">{t("tobe.colEquipment")}</span>
               <span className="flex min-w-0 flex-wrap items-center gap-1.5">

@@ -306,19 +306,17 @@ export interface UploadInput {
   file: File;
   side: DocSide;
   docType?: TargetDocType;
-  parentCode?: string;
 }
 
 export function listDocuments(bundleId: number): Promise<SopDocument[]> {
   return apiFetch<SopDocument[]>(`/bundles/${bundleId}/documents`);
 }
 
-export function uploadDocument(bundleId: number, { file, side, docType, parentCode }: UploadInput): Promise<SopDocument> {
+export function uploadDocument(bundleId: number, { file, side, docType }: UploadInput): Promise<SopDocument> {
   const form = new FormData();
   form.append("file", file);
   form.append("side", side);
   if (side === "new" && docType) form.append("doc_type", docType);
-  if (side === "new" && parentCode) form.append("parent_code", parentCode);
   return apiFetch<SopDocument>(`/bundles/${bundleId}/documents`, { method: "POST", body: form });
 }
 
@@ -930,7 +928,8 @@ export function putToBe(bundleId: number, body: ToBeInput): Promise<ToBe> {
 export interface NewToBeDoc {
   code: string;
   doc_type: TargetDocType;
-  parent_code: string | null;
+  /** 화면은 보내지 않는다(F17) - 서버가 계속 받는다 */
+  parent_code?: string | null;
 }
 
 export function addToBeDoc(bundleId: number, body: NewToBeDoc): Promise<ToBe> {

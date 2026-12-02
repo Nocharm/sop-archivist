@@ -21,33 +21,23 @@ export function buildProposalRows(proposal: ToBeProposal): ProposalRow[] {
   return proposal.docs.map((doc) => ({ ...doc, steps: [...doc.steps], isPicked: !listed.has(doc.code), isListed: listed.has(doc.code) }));
 }
 
-/** 상위 SOP로 고를 수 있는 번호 - 고른 줄 가운데 SOP와, 이미 목록에 있는 SOP */
-export function listParentChoices(rows: readonly ProposalRow[], listedSops: readonly string[]): string[] {
-  const picked = rows.filter((row) => row.isPicked && row.doc_type === "sop").map((row) => row.code);
-  return [...new Set([...listedSops, ...picked])];
-}
-
 export type ProposalProblem =
   /** 고른 줄이 없다 */
   | { kind: "none" }
   /** 종류를 고르지 않은 줄 */
-  | { kind: "type"; code: string }
-  /** 상위 SOP가 없거나, 고른 상위가 더해지지 않는 줄을 가리키는 WI */
-  | { kind: "parent"; code: string };
+  | { kind: "type"; code: string };
 
 /** 더하기 전에 걸리는 첫 문제 - 없으면 null. 서버도 같은 것을 거절하지만 어느 줄인지 먼저 알린다 */
-export function findProposalProblem(rows: readonly ProposalRow[], listedSops: readonly string[]): ProposalProblem | null {
+export function findProposalProblem(rows: readonly ProposalRow[]): ProposalProblem | null {
   const picked = rows.filter((row) => row.isPicked);
   if (picked.length === 0) return { kind: "none" };
-  const parents = new Set(listParentChoices(rows, listedSops));
   for (const row of picked) {
     if (row.doc_type === null) return { kind: "type", code: row.code };
-    if (row.doc_type === "wi" && (row.parent_code === null || !parents.has(row.parent_code))) return { kind: "parent", code: row.code };
   }
   return null;
 }
 
-/** 저장할 순서 - SOP를 먼저(그 아래 WI가 상위를 찾게), 그다음 WI. 같은 종류 안에서는 제안의 순서 */
+/** 저장할 순서 - SOP를 먼저, 그다음 WI. 같은 종류 안에서는 제안의 순서 */
 export function orderProposalWrites(rows: readonly ProposalRow[]): ProposalRow[] {
   const picked = rows.filter((row) => row.isPicked && row.doc_type !== null);
   return [...picked.filter((row) => row.doc_type === "sop"), ...picked.filter((row) => row.doc_type === "wi")];
@@ -65,7 +55,7 @@ export function buildProposalInput(tobe: ToBe, rows: readonly ProposalRow[]): To
     if (row.doc_type === null) continue;
     order += 1;
     const isWi = row.doc_type === "wi";
-    docs.push({ code: row.code, title: row.title, doc_type: row.doc_type, parent_code: isWi ? row.parent_code : null, is_equipment_sop: !isWi && row.is_equipment_sop, order_index: order });
+    docs.push({ code: row.code, title: row.title, doc_type: row.doc_type, parent_code: null, is_equipment_sop: !isWi && row.is_equipment_sop, order_index: order });
     if (isWi) steps.push(...row.steps.map((title, index) => ({ code: row.code, step_no: index + 1, title })));
   }
   return { revision: tobe.revision, docs, na_slots: tobe.na_slots, wi_steps: steps };

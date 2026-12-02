@@ -486,7 +486,7 @@ await runStep("new documents: nested rows, N/A detail, each cell saves as you le
   await page.keyboard.press("Enter");
   await settleToBe(page);
   const added = (await readToBe(page, halfBundleId)).docs.find((doc) => doc.code === "WI-99");
-  check("a number and Enter add a saved row, as a WI under the SOP", added !== undefined && added.doc_type === "wi" && added.parent_code === "SOP-CF");
+  check("a number and Enter add a saved row, as a WI with no parent SOP", added !== undefined && added.doc_type === "wi" && added.parent_code === null);
   // 이미 있는 번호는 더하지 않고 알린다
   await page.locator('[data-testid="tobe-add-code"]').fill("WI-99");
   await page.keyboard.press("Enter");
@@ -1243,12 +1243,12 @@ await runStep("new documents: rows read in two lines, a click or Enter opens a r
   } finally {
     await narrow.evaluate((tag) => tag.remove());
   }
-  // 8. 펼친 곳에서 고친다 - WI의 상위 SOP와 종류, 쓴 파일이 붙은 줄은 번호와 종류가 잠긴다
+  // 8. 펼친 곳에서 고친다 - WI의 종류, 쓴 파일이 붙은 줄은 번호와 종류가 잠긴다(상위 SOP 칸은 없다 - F17)
   const wi = expected.find(({ doc }) => doc.doc_type === "wi" && doc.entrance === "assign").doc;
   const wiPrefix = `tobe-id-${wi.id}`;
   await toggleOf(wiPrefix).click();
-  await wait(page, `${wiPrefix}-parent`);
-  check("an open WI shows its parent SOP and its type", (await getText(page, `${wiPrefix}-parent`)).includes(wi.parent_code) && (await page.locator(`[data-testid="${wiPrefix}-type-wi"]`).getAttribute("aria-pressed")) === "true");
+  await wait(page, `${wiPrefix}-type-wi`);
+  check("an open WI shows its type and no parent SOP field", (await page.locator(`[data-testid="${wiPrefix}-type-wi"]`).getAttribute("aria-pressed")) === "true" && (await page.locator(`[data-testid="${wiPrefix}-parent"]`).count()) === 0);
   const writtenDoc = tobe.docs.find((doc) => doc.entrance === "match");
   if (writtenDoc) {
     const writtenPrefix = `tobe-id-${writtenDoc.id}`;
@@ -1285,9 +1285,9 @@ await runStep("new documents: a reviewer reads the rows and the section table, n
   check("the section table has no N/A buttons", (await page.locator(`[data-testid="${sopPrefix}-slots"]`).locator('button[data-testid$="-mark"], button[data-testid$="-edit"], button[data-testid$="-restore"]').count()) === 0);
   check("no add field", (await page.locator('[data-testid="tobe-add-row"]').count()) === 0);
   check(
-    "number, title, type and parent read as text",
-    (await getText(page, `${wiPrefix}-code`)).trim() === wi.code && (await getText(page, `${wiPrefix}-title`)).trim() === wi.title.trim() && (await getText(page, `${wiPrefix}-type`)).trim() === "WI" && (await getText(page, `${wiPrefix}-parent`)).trim() === sop.code,
-    `${await getText(page, `${wiPrefix}-code`)} | ${await getText(page, `${wiPrefix}-type`)} | ${await getText(page, `${wiPrefix}-parent`)}`,
+    "number, title and type read as text",
+    (await getText(page, `${wiPrefix}-code`)).trim() === wi.code && (await getText(page, `${wiPrefix}-title`)).trim() === wi.title.trim() && (await getText(page, `${wiPrefix}-type`)).trim() === "WI",
+    `${await getText(page, `${wiPrefix}-code`)} | ${await getText(page, `${wiPrefix}-type`)}`,
   );
 });
 
@@ -1301,14 +1301,14 @@ await runStep("new documents: the add field says what it will add, a row shows i
   const addBox = await getBox(page, "tobe-add-row");
   const firstRowBox = await page.locator(TOBE_ROWS).first().boundingBox();
   check("the add field sits above the first row", addBox !== null && firstRowBox !== null && addBox.y < firstRowBox.y, `${addBox?.y} vs ${firstRowBox?.y}`);
-  // 2. 미리 보기 - 적는 동안 무엇이 더해질지(종류 · 어느 SOP 아래), 이미 있는 번호면 Add가 꺼진다
+  // 2. 미리 보기 - 적는 동안 무엇이 더해질지(종류), 이미 있는 번호면 Add가 꺼진다
   const input = page.locator('[data-testid="tobe-add-code"]');
   const readPreview = async () => ((await page.locator('[data-testid="tobe-add-preview"]').textContent()) ?? "").trim();
   const previewIs = (text) =>
     page.waitForFunction((want) => (document.querySelector('[data-testid="tobe-add-preview"]')?.textContent ?? "").trim() === want, text, { timeout: 2000 }).then(() => true, () => false);
   check("the preview speaks politely to screen readers", (await page.locator('[data-testid="tobe-add-preview"]').getAttribute("aria-live")) === "polite");
   await input.fill("WI-77");
-  check("a WI number says which SOP it goes under", await previewIs("Adds WI WI-77 under SOP-CF"), await readPreview());
+  check("a WI number says it adds a WI", await previewIs("Adds WI WI-77"), await readPreview());
   await input.fill("SOP-77");
   check("an SOP number says it adds an SOP", await previewIs("Adds SOP SOP-77"), await readPreview());
   const firstWi = tobe.docs.find((doc) => doc.doc_type === "wi");
@@ -1319,7 +1319,7 @@ await runStep("new documents: the add field says what it will add, a row shows i
   check("several numbers are counted", await previewIs("Adds 2 documents"), await readPreview());
   await input.fill("");
   check("an empty field shows the hint", await previewIs("Type a number and press Enter. Paste several lines to add them all."), await readPreview());
-  // 3. 더하면 그 줄이 SOP-CF 아래에 생겨 잠깐 강조되고 화면 안에 있다. 포커스는 비운 칸에 남는다
+  // 3. 더하면 그 줄이 상위 없이 목록 끝(No parent SOP 묶음)에 생겨 잠깐 강조되고 화면 안에 있다. 포커스는 비운 칸에 남는다
   let added = null;
   try {
     await input.fill("WI-77");
@@ -1332,12 +1332,10 @@ await runStep("new documents: the add field says what it will add, a row shows i
       .then(() => true, () => false);
     check("the added row flashes", flashed);
     const shown = await page.locator('[data-testid="tobe-list"] [data-testid$="-code-text"]').evaluateAll((els) => els.map((el) => (el.textContent ?? "").trim()));
-    const sopAt = shown.indexOf("SOP-CF");
-    const addedAt = shown.indexOf("WI-77");
-    const between = shown.slice(sopAt + 1, addedAt);
+    // 상위 없는 새 WI는 상위(직접 · 참조)가 없어 들여쓰기 없이 목록 끝 No parent SOP 묶음에 선다
     check(
-      "it sits under SOP-CF as a nested WI",
-      added.parent_code === "SOP-CF" && sopAt >= 0 && addedAt > sopAt && (await addedRow.getAttribute("data-child")) !== null && between.every((code) => tobe.docs.find((doc) => doc.code === code)?.doc_type === "wi"),
+      "it has no parent SOP and sits last on the list, not nested",
+      added.parent_code === null && shown.at(-1) === "WI-77" && (await addedRow.getAttribute("data-child")) === null && (await page.locator(`[data-testid="tobe-id-${added.id}-no-parent"]`).count()) === 1,
       shown.join(","),
     );
     const inView = await page
@@ -1466,7 +1464,7 @@ await runStep("new documents: the add field says what it will add, a row shows i
       (await page.locator(`[data-testid="${busyPrefix}-step-${quietStep.step_no}-count"]`).count()) === 0 && (await page.locator(`[data-testid="${busyPrefix}-remove-step-${quietStep.step_no}"]`).count()) === 1,
     );
   } else check("the busy WI has a step without sentences", false, busySteps.map((step) => step.step_no).join(","));
-  // 7. 부모를 못 찾은 WI(있어서는 안 되는 자료) - 목록 끝 No parent SOP 묶음에 서고, 펼친 곳의 Parent SOP로 고칠 수 있다
+  // 7. 부모를 못 찾은 WI(있어서는 안 되는 자료) - 목록 끝 No parent SOP 묶음에 선다(펼친 곳의 Parent SOP 칸은 없앴다 - F17)
   const ghost = tobe.docs.find((doc) => doc.doc_type === "wi" && doc.entrance === "assign");
   const tobeRoute = "**/api/bundles/*/tobe";
   await page.route(tobeRoute, async (route) => {
@@ -1483,24 +1481,6 @@ await runStep("new documents: the add field says what it will add, a row shows i
     const last = await page.locator(TOBE_ROWS).last().getAttribute("data-testid");
     check("that row is the last on the list", last === `tobe-id-${ghost.id}-row`, last);
     check("it carries a No parent SOP pill", (await page.locator(`[data-testid="tobe-id-${ghost.id}-no-parent"]`).count()) === 1);
-    await page.locator(`[data-testid="tobe-id-${ghost.id}-toggle"]`).click();
-    await wait(page, `tobe-id-${ghost.id}-parent`);
-    check("opening it offers Parent SOP to fix it", (await page.locator(`[data-testid="tobe-id-${ghost.id}-parent"]`).count()) === 1);
-    // 고칠 수 있는 고르기 칸이고 목록의 SOP를 모두 보인다
-    const parentPick = page.locator(`[data-testid="tobe-id-${ghost.id}-parent"]`);
-    const isPicker = (await parentPick.getAttribute("role")) === "combobox" && (await parentPick.isEnabled());
-    await parentPick.click();
-    await wait(page, `tobe-id-${ghost.id}-parent-list`);
-    // 항목 값은 줄 키(id-<줄 id>), 글은 번호
-    const sopDocs = tobe.docs.filter((doc) => doc.doc_type === "sop");
-    const offered = await Promise.all(
-      sopDocs.map(async (doc) => {
-        const option = page.locator(`[data-testid="tobe-id-${ghost.id}-parent-option-id-${doc.id}"]`);
-        return (await option.count()) === 1 && ((await option.textContent()) ?? "").includes(doc.code) ? 1 : 0;
-      }),
-    );
-    check("Parent SOP is an editable pick list of the SOPs", isPicker && offered.every((count) => count === 1), `${isPicker} ${offered.join(",")}`);
-    await page.keyboard.press("Escape");
   } finally {
     await page.unroute(tobeRoute);
   }
@@ -1782,17 +1762,6 @@ await runStep("new documents: drag a WI onto another SOP to change its parent, U
       JSON.stringify(patches.at(-1)),
     );
 
-    // 8. 같은 일을 하는 길(G12) - 펼친 곳의 Parent SOP
-    await openRows();
-    await page.locator(`[data-testid="tobe-id-${w.id}-toggle"]`).click();
-    await wait(page, `tobe-id-${w.id}-parent`);
-    const picked = waitPatch(w.id);
-    await page.locator(`[data-testid="tobe-id-${w.id}-parent"]`).click();
-    await page.locator(`[data-testid="tobe-id-${w.id}-parent-option-id-${sopDrag.id}"]`).click();
-    await picked;
-    await settleToBe(page);
-    check("Parent SOP in the open row still moves it", (await parentOf(w.id)) === "SOP-DRAG");
-    await setParent(w.id, "SOP-CF");
     await openRows();
 
     // 9. Alt는 글자 긁기
@@ -2137,23 +2106,20 @@ await runStep("documents: one upload window takes Old and New files", { devUser:
   const pressed = async (index) => ((await page.locator(`[data-testid="upload-side-${index}-new"]`).getAttribute("aria-pressed")) === "true" ? "new" : "old");
   check("the app picks New for a number on the New list and Old for the rest", (await pressed(0)) === "old" && (await pressed(1)) === "new" && (await pressed(2)) === "old");
   check("it says which row the New file attaches to", (await getText(page, "upload-note-1")).includes("WI-05"));
-  // 사람이 뒤집는다 - 목록에 없는 번호라 줄이 새로 생긴다. WI의 상위 SOP는 비워도 올릴 수 있다(B13 - 올린 SOP의 참조 줄이 찾는다)
+  // 사람이 뒤집는다 - 목록에 없는 번호라 줄이 새로 생긴다. WI는 상위 SOP 없이 올라간다(올린 SOP의 참조 줄이 찾는다 - F17)
   await page.locator('[data-testid="upload-side-2-new"]').click();
   await page.locator('[data-testid="upload-kind-2"]').click();
   await page.locator('[data-testid="upload-kind-2-option-wi"]').click();
   check(
-    "a WI that makes a new row may leave its parent to be found by reference",
-    !(await page.locator('[data-testid="upload-submit"]').isDisabled()) && (await getText(page, "upload-parent-2")).includes("None — find by reference"),
-    await getText(page, "upload-parent-2"),
+    "a WI that makes a new row uploads with no parent SOP field",
+    !(await page.locator('[data-testid="upload-submit"]').isDisabled()) && (await page.locator('[data-testid="upload-parent-2"]').count()) === 0,
   );
-  await page.locator('[data-testid="upload-parent-2"]').click();
-  await page.locator('[data-testid="upload-parent-2-option-SOP-01"]').click();
   await takeShot("sop-upload-one-window.png");
   await page.locator('[data-testid="upload-submit"]').click();
   await page.locator('[data-testid="upload-done"]:not([disabled])').waitFor({ timeout: 120000 });
   const rows = Object.fromEntries((await readTobe()).map((doc) => [doc.code, doc]));
   check("the New file attached to its listed row", rows["WI-05"]?.entrance === "match" && rows["WI-05"]?.document_id !== null && rows["WI-05"]?.parent_code === "SOP-01");
-  check("the other New file made a row under the SOP picked in the window", rows["WI-04"]?.entrance === "match" && rows["WI-04"]?.doc_type === "wi" && rows["WI-04"]?.parent_code === "SOP-01");
+  check("the other New file made a WI row with no parent SOP", rows["WI-04"]?.entrance === "match" && rows["WI-04"]?.doc_type === "wi" && rows["WI-04"]?.parent_code === null);
   const documents = await (await page.request.get(`${BASE}/api/bundles/${created.id}/documents`, { headers })).json();
   check("the Old file became an Old document", documents.some((doc) => doc.side === "old" && doc.doc_code === "OLD-6" && doc.status === "ready"));
   await page.locator('[data-testid="upload-done"]').click();
@@ -2305,13 +2271,10 @@ await runStep("documents: the upload window sorts files into Old and New groups,
     const focused = await page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? null);
     check("pressing New from the keyboard keeps focus on that button in the moved row", focused === "upload-side-2-new", String(focused));
 
-    // 6. 새 줄이 생기는 WI는 상위 SOP를 비워도 올린다(B13 - 올린 SOP의 참조 줄이 찾는다). 골라도 그대로 켜져 있다
+    // 6. 새 줄이 생기는 WI는 상위 SOP 없이 올린다(올린 SOP의 참조 줄이 찾는다 - F17)
     await page.locator('[data-testid="upload-kind-2"]').click();
     await page.locator('[data-testid="upload-kind-2-option-wi"]').click();
     check("a WI that makes a new row keeps Upload on with its parent left to references", await waitSubmit("on"));
-    await page.locator('[data-testid="upload-parent-2"]').click();
-    await page.locator('[data-testid="upload-parent-2-option-SOP-01"]').click();
-    check("picking the parent SOP keeps Upload on", await waitSubmit("on"));
     await dragTo(2, "old");
     check("dragging that row to the Old group keeps Upload on", (await submit.isEnabled()) && (await note(2)) === "Adds WI-04 to Old documents", await note(2));
 
@@ -2551,7 +2514,7 @@ await runStep("documents: AI reads a free-form list into New rows", { drafting: 
   await page.waitForLoadState("networkidle");
   const after = await readTobe();
   const byCode = Object.fromEntries(after.docs.map((doc) => [doc.code, doc]));
-  check("the picked rows are on the New list with kind, parent and title", after.docs.length === 4 && byCode["WI-QC-0301"]?.parent_code === "SOP-QC-0300" && byCode["QC-0400"]?.doc_type === "sop" && byCode["SOP-QC-0300"]?.title === "Synthetic cold storage", JSON.stringify(after.docs.map((doc) => [doc.code, doc.doc_type, doc.parent_code])));
+  check("the picked rows are on the New list with kind and title, and no parent SOP", after.docs.length === 4 && byCode["WI-QC-0301"]?.parent_code === null && byCode["QC-0400"]?.doc_type === "sop" && byCode["SOP-QC-0300"]?.title === "Synthetic cold storage", JSON.stringify(after.docs.map((doc) => [doc.code, doc.doc_type, doc.parent_code])));
   check("the WI's steps came with it", after.wi_steps.filter((item) => item.code === "WI-QC-0301").length > 0);
   // 목록은 창이 닫힌 뒤 다시 받는다 - 넷째 줄이 그려질 때까지 기다린다
   await page.locator('[data-testid^="tobe-id-"][data-testid$="-code-text"]').nth(3).waitFor({ timeout: T });

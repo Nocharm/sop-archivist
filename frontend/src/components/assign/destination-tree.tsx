@@ -8,11 +8,10 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { Truncate } from "@/components/ui/motion";
-import { Select } from "@/components/ui/select";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { TargetDoc, TargetDocType, ToBe, WrittenSentence } from "@/lib/api-sop";
 import { getDestinationId, isPlaceOption, type Destination, type TreeRow } from "@/lib/classify-model";
-import { checkNewDoc, getDocRemoveBlock, getStepRemoveBlock, listParentCodes, type NewDocDraft } from "@/lib/destination-manage-model";
+import { checkNewDoc, getDocRemoveBlock, getStepRemoveBlock, type NewDocDraft } from "@/lib/destination-manage-model";
 import { useDraftingOn } from "@/lib/drafting";
 import { useI18n } from "@/lib/i18n";
 
@@ -104,17 +103,15 @@ export function DestinationTree({ written, rows: treeRows, tobeHref, onPickLink,
 
   const tobe = manage?.tobe ?? null;
   const docByCode = new Map((tobe?.docs ?? []).map((doc) => [doc.code, doc]));
-  const parentCodes = tobe ? listParentCodes(tobe) : [];
   const docProblem = tobe && docDraft ? checkNewDoc(tobe, docDraft) : null;
 
   function openDocForm() {
     setStepDraft(null);
-    setDocDraft({ code: "", docType: "sop", parentCode: null });
+    setDocDraft({ code: "", docType: "sop" });
   }
 
   function setDocType(docType: TargetDocType) {
-    // WI로 바꾸면 부모를 미리 고른다 - SOP가 하나뿐이면 더 고를 것이 없다
-    setDocDraft((prev) => prev && { ...prev, docType, parentCode: docType === "wi" ? (prev.parentCode ?? parentCodes[0] ?? null) : null });
+    setDocDraft((prev) => prev && { ...prev, docType });
   }
 
   async function submitDoc() {
@@ -181,7 +178,7 @@ export function DestinationTree({ written, rows: treeRows, tobeHref, onPickLink,
       <div className="tree-form" data-testid="assign-tree-doc-form" onKeyDown={(event) => handleFormKey(event, () => void submitDoc(), () => setDocDraft(null))}>
         <div className="flex items-center gap-1">
           {(["sop", "wi"] as const).map((docType) => (
-            <button key={docType} type="button" className="mini-chip" aria-pressed={docDraft.docType === docType} disabled={docType === "wi" && parentCodes.length === 0} data-testid={`assign-tree-doc-type-${docType}`} onClick={() => setDocType(docType)}>
+            <button key={docType} type="button" className="mini-chip" aria-pressed={docDraft.docType === docType} data-testid={`assign-tree-doc-type-${docType}`} onClick={() => setDocType(docType)}>
               {docType === "sop" ? "SOP" : "WI"}
             </button>
           ))}
@@ -197,21 +194,6 @@ export function DestinationTree({ written, rows: treeRows, tobeHref, onPickLink,
             onChange={(event) => setDocDraft({ ...docDraft, code: event.target.value })}
           />
         </div>
-        {docDraft.docType === "wi" && (
-          <label className="flex items-center gap-1.5 text-xs text-ink-3">
-            {t("assign.tree.parent")}
-            <Select
-              value={docDraft.parentCode ?? ""}
-              options={parentCodes.map((code) => ({ value: code, label: code }))}
-              onChange={(parentCode) => setDocDraft({ ...docDraft, parentCode })}
-              testId="assign-tree-doc-parent"
-              ariaLabel={t("assign.tree.parent")}
-              size="sm"
-              mono
-              className="min-w-0 flex-1"
-            />
-          </label>
-        )}
         <div className="flex items-center gap-1">
           <span className="min-w-0 flex-1 text-xs text-st-hold" role="status" data-testid="assign-tree-doc-problem">
             {problem !== null && t(`assign.tree.problem.${problem}`)}

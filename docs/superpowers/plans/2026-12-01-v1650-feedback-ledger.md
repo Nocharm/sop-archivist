@@ -25,7 +25,7 @@
 | 3-B | `feat/tobe-hide-sections` | 합침 | v1.7.13 · `10d7f4ed` | pytest 3941 · seed 15 · vitest 3182 · lint · tsc · ruff · build OK · 스모크 assign: · outputs · drafting hidden · practice: · new documents: 1974 | 검토 막음 1(Order 422) · 권함 4 고침 · 재검토 막음 0 · 참고: `GET /ai/status` adoption.pending은 숨김을 거르지 않음 · 숨긴 표가 '번호 없는 표 1'이면 결과물엔 2만 보임 |
 | 3-C | 인스펙터 시안(D8) | 세움 | https://claude.ai/artifact/Loq5k9SyBZooKpR4DQ3gdQ |  | 사용자 선택 기다림(db `answers`: d8 · band · chevron). 시안 추천 ③ 섞기 — 목록 판은 인스펙터, 묻는 띠는 박스 아래, 찾기는 용지 위 띠 |
 | G3 | 3단계 큰 게이트 | 세움 | v1.7.13 · `64b2f7aa` | 고친 화면 스모크: 3-A 241 · 3-B(3-A 합친 뒤) 1974 ALL PASS | D8 답 기다림 — 답이 오면 계획 4단계 머리에 적고 4-A부터 |
-| 4-A | `fix/candidates-table-cells` | 대기 |  |  | 배포 메모: 계획 다시 세워야 칸 제안 |
+| 4-A | `fix/candidates-table-cells` | 진행 |  |  | 배포 메모: 계획 다시 세워야 칸 제안 |
 | 4-B | `feat/identical-normalize` | 대기 |  |  | Alembic 0043 · 관리자 목록 |
 | 4-C | `feat/link-whole-table` | 대기 |  |  |  |
 | 4-D | `feat/assign-find` | 대기 |  |  |  |
@@ -33,7 +33,7 @@
 | G4 | 4단계 큰 게이트 | 대기 |  |  | FULL 스모크 + 감사 넷 |
 | 5-A | `feat/new-headings` | 대기 |  |  | 배포 메모: 제외(제목)로 진행 숫자 달라짐(D11) |
 | 5-B | `perf/space-preview` | 대기 |  |  | 전후 숫자 PROGRESS에 |
-| 5-C | `feat/drop-parent-sop-1-upload-info` | 대기 |  |  |  |
+| 5-C | `feat/drop-parent-sop-1-upload-info` | 합침 | v1.7.14 · `f777c2ab` | vitest 3181 · lint · tsc · build OK · 스모크 documents: · new documents: · 'add and delete destinations' 372 + 19 ALL PASS(AI 목록 읽기 단계는 AI 꺼져 건너뜀) | 검토 막음 0 · 참고 3: 지운 SOP 지우기 막음 check 되살림 · `tobe.colParent` 미사용(5-D에서 지움) · 옛 WI 상위 보존은 기존 시험이 간접으로만 |
 | 5-D | `feat/drop-parent-sop-2-list` | 대기 |  |  | 스모크 상위 단계 삭제(D2 승인) |
 | G5 | 5단계 큰 게이트 | 대기 |  |  |  |
 | 6-A | `feat/excel-attachment` | 대기 |  |  | T/F 메일 회신 뒤 고칠 수 있음(D7) |
@@ -67,6 +67,8 @@
   - 뒤 기능이 볼 것(3단계 검토 참고): `format_cell_place`의 '행 n'은 한글 고정 — F5 · F11 · F18이 결과물에 쓸 때 결과물 언어로(`format_label_text`와 같이). 숨긴 구역(C4)은 F5 · F6 · F7 · F18이 처음부터 거른다(설계 §3 F9). `GET /ai/status` adoption.pending은 숨김을 거르지 않음(화면 미사용).
   - ship.sh의 pytest 인자는 `backend/` 기준 경로(`tests/…`) — `backend/tests/…`로 주면 'no tests ran'으로 멈춘다(푸시 전이라 무해).
   - 검토 에이전트가 게이트와 같은 워크트리에서 pytest를 돌리면 시험 DB가 부딪혀 수백 errors — 게이트 중에는 검토에 'pytest 금지'를 적는다.
+- 2026-12-02 새 지휘 세션: D8 답 없음(db `answers` 비어 있음). 4단계 중 D8과 무관한 4-A F5(opus, 판 · 인스펙터 자리는 4-B 몫)와 5-C F17(sonnet, 4단계와 파일이 겹치지 않음)을 먼저 함께 시작 — 단계 순서를 바꾼 까닭: D8을 기다리는 동안 일을 잇기 위해. 4-B · 4-C(C2에 기댐) · 4-D · 4-E는 D8 답 뒤.
+- 5-C: `documents.mjs` 상위 check 지움 4(펼친 곳 Parent SOP 둘 · 펼친 곳으로 옮기기 · 업로드 상위 고름 — D2), 같은 수로 바꿈: 1250 문서 정보 상위 칸 없음 · 1289 읽기 전용 · 489 · 2146 · 2519 `parent_code === null` · 1311 미리보기 'Adds WI WI-77' · 1335 상위 없는 새 WI는 목록 끝 · 알약(5-D에서 알약 check 손볼 것), `assign.mjs` 새 문서 WI 상위 클릭 지움 · 'saved without a parent SOP', 'an SOP with a WI under it cannot be deleted'는 API로 상위를 저장해 같은 기준으로 유지
 
 ## 아침에 볼 것
 - 기존 스모크 차례 의존: 'a language change merges a neighbour pair…' 뒤에 'the grip reorders a pair card…'를 돌리면 손잡이 끌기 안내가 안 뜬다 — dev(3207754d)에서도 재현, 단독이면 통과. G2 FULL 스모크에서 다시 볼 것
