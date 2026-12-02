@@ -33,7 +33,7 @@
 | 4-F | `fix/multi-link-band-near-box` | 합침 | v1.7.17 · `7770db61` | vitest 3184 · lint · tsc · build OK(4-A 합친 뒤) · 스모크 multi-link · ⇧G · a row linked into two New · New boxes · Space preview 132 ALL PASS (F2 단계 단독 13) | 검토 막음 0 · 참고 고침 2(`b3f1f356`) |
 | G4 | 4단계 큰 게이트 | 대기 |  |  | FULL 스모크 + 감사 넷 |
 | 5-A | `feat/new-headings` | 대기 |  |  | 배포 메모: 제외(제목)로 진행 숫자 달라짐(D11) |
-| 5-B | `perf/space-preview` | 진행 |  |  | 전후 숫자 PROGRESS에 · 4-B를 기다리는 동안 먼저 시작(파일이 겹치지 않음, 2026-12-02 밤) — 워크트리 `../sop-wt-space-preview` |
+| 5-B | `perf/space-preview` | 합침 | v1.7.18 · `f36b06fe` | pytest 3951 · seed 15 · ruff · vitest 3195 · lint · tsc · build OK · 스모크 Space preview 84 ALL PASS · 전후 서버 ~250 → ~210ms | 검토 막음 1(편집 뒤 낡은 캐시) 고침 · 가정: 닫힌 동안 미리 받기는 한 번 연 뒤에만 · `send_ms` → `serialize_ms` |
 | 5-C | `feat/drop-parent-sop-1-upload-info` | 합침 | v1.7.14 · `f777c2ab` | vitest 3181 · lint · tsc · build OK · 스모크 documents: · new documents: · 'add and delete destinations' 372 + 19 ALL PASS(AI 목록 읽기 단계는 AI 꺼져 건너뜀) | 검토 막음 0 · 참고 3: 지운 SOP 지우기 막음 check 되살림 · `tobe.colParent` 미사용(5-D에서 지움) · 옛 WI 상위 보존은 기존 시험이 간접으로만 |
 | 5-D | `feat/drop-parent-sop-2-list` | 합침 | v1.7.15 · `89c1b08a` | vitest 3171 · lint · tsc · build OK · 스모크 documents: · new documents: 323 ALL PASS(+ 첫 실행에 'add and delete destinations' 포함 333) | 검토 막음 0 · 권함 1 고침(죽은 flipKey · data-doc) · 일반 Undo check 둘 옮김 |
 | G5 | 5단계 큰 게이트 | 대기 |  |  |  |
