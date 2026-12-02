@@ -3366,6 +3366,12 @@ await runStep("assign: a row linked into two New documents lists them beside its
       await page.locator(`[data-testid="assign-pick-bar-link"][data-kind="${kind}"]`).waitFor({ state: "visible", timeout: T });
       const response = page.waitForResponse((item) => item.url().includes("/groups/save") && item.request().method() === "POST", { timeout: T });
       await link.click();
+      // 둘째 문서로 더하면(1:다 여러 문서) Remark가 필요하다 - 창이 뜨면 사유를 적어 저장한다
+      if (kind === "add") {
+        await wait(page, "assign-remark-modal");
+        await page.locator('[data-testid="assign-remark-modal-text"]').fill("Smoke: the same step in two documents");
+        await page.locator('[data-testid="assign-remark-modal-confirm"]').click();
+      }
       await response;
       await page.waitForLoadState("networkidle");
     };
