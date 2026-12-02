@@ -79,7 +79,7 @@
   - 그다음 차례: 4-B `feat/identical-normalize`(fable, Alembic 0043, 관리자 판 — 4-A 검토 참고: 판에서 칸을 체크하면 표와 형제 칸을 `new`로 함께 보내야 일괄 확정이 받음, 칸 미리보기 부품은 판 줄 · 고른 추천 카드 아래 둘 다에 씀(D8 ③)) → 4-C(opus) · 4-D(opus) 함께 → 4-E(fable) → G4 FULL 스모크 + 감사 넷 → 5-A(fable) · 5-B(opus) 함께 → G5 → 6-A(fable) → 확인표 아티팩트.
   - 4-A가 바꾼 계약: `format_cell_place(..., labels)`(결과물 언어), `load_cell_places`(`backend/app/sop/cell_places.py`), `/written-sentences` 칸 줄에 `place` — F11 · F18이 칸 자리 이름에 쓴다.
   - 디버그 팁: 한 Old 줄을 New 두 문서에 이으면 Remark 창이 뜬다(스모크가 저장 응답을 기다리다 멈추면 이것부터).
-- **밤샘 진행(지금)**: **디자인 버그 고침 진행(2026-12-03, 사용자: "버그성 디자인은 고쳐")** dev `15d7dc8b`(v1.7.25). 검토 48건 중 버그성 20건을 브랜치 넷으로: `fix/assign-clipping`(opus, Assign 11건) · `fix/outputs-text-fit`(sonnet, 미리보기 · 결과물 6건) · `fix/assigned-count-labels`(opus, Assigned 수 · 라벨) 구현 중, `fix/misc-clipping`(sonnet, Documents 칩 간격 · Roles 열 · AI 작업 제목)은 다음. 확인: 게이트 → 장면 다시 찍기(`~/Documents/sop-orchestration/design-review-2026-12-03/_design-shots.mjs`) → 배치 · 겹침 · 대비 감사 → 고친 화면 스모크 → 합치기. 취향 항목은 사용자 답(디자인 검토 db `design`) 뒤.
+- **밤샘 진행(지금)**: **이 세션 끝(2026-12-03 오전)** dev `fe7d0561`(v1.7.29) — 22브랜치(v1.7.0~1.7.24) + 칩 고침(v1.7.25) + 디자인 버그 고침 넷(v1.7.26 미리보기 · 결과물 글, v1.7.27 Assigned 라벨, v1.7.28 Assign 잘림 · 겹침, v1.7.29 Documents · 관리 · AI 작업). 진행 중 워크트리 · 서버 · 에이전트 없음. 다음 세션: ① 기능 확인표 https://claude.ai/artifact/MRTcnTHpFWNmewuWPFhTxH (db `checks`, 물음 넷 `ask-*`) ② 디자인 검토 https://claude.ai/artifact/AZFVXvR7MKjwwzk6wE6bs6 (db `design`, 21건은 지휘 세션이 fix로 표시 — note가 "이미 고침"인 것) 두 db를 `ArtifactData list`로 읽어 문제 · 물음 답 · 고칠 디자인을 브랜치로 묶어 고친다 → `/release`.
 - 4-F: `smoke/assign.mjs` 여러 줄 잇기 · ⇧G check 둘에 '띠가 박스 안' 조건을 더함(check 수 그대로), 새 단계 'a row linked into two New documents lists them beside its link badge'(제 묶음을 올려 쓰고 지움)
 - 4-B: `test_sop_match.py:405` 유일 짝 시험 → 1:다 · 다:1 후보(F6-R2), 기대 줄에 `shape` · `loose`, `test_hidden_sections.py:39` 4자 이하 글 제외로 시험 글 늘림, `match-model.test.ts` 일괄 확정 나누기 → 판 모델, `assign-model.test.ts:115` 카드 순서 동일 → AI → 비슷, 스모크 `assign.mjs:2161-2175` 더보기 메뉴 + 확인 창 → 판 `assign-identical-panel` · `assign-identical-confirm`(check 수 그대로)
 - 4-D: `keyboard-map-model.test.ts:55` Ctrl 조합 `← → Z ⇧Z` → `… F`(Ctrl+F가 글쇠 표에), `practice-tasks.test.ts:247-265` 허용 글쇠에 find · find_blank, 새 스모크 단계 'assign: find - F and Ctrl+F …'
@@ -119,6 +119,7 @@
 - 5-A: Shift · ⇧G 범위에 쓸려 든 제외(제목) 줄은 미배정 줄처럼 함께 이어짐(건너뛸지 정하지 않음). 개요 AI 제안 대기 수 · 문단 Excel은 제외 미반영.
 - 5-A: **새 일거리** — 새로 올린 New 문서는 제목 새 문장마다 잇거나 Mark as new 해야 검토 요청(`targets_unassigned`)이 풀림(명세 '제목도 문장처럼'대로). 결과물 C에 제목이 절 머리와 그 절 첫 줄에 두 번(설계대로).
 - 5-A: 묶음 목록 진행 숫자가 정하지 않은 제목이 있는 Old 추출마다 `source_blocks`를 훑음 — postgres에서 묶음이 많으면 목록이 느려질 수 있음, :4444에서 목록 응답 시간 한 번 볼 것(인덱스는 이번 Alembic 범위 밖).
+- 디자인 검토 고침(2026-12-03, 사용자 '버그성 디자인은 고쳐'): 48건 중 21건을 v1.7.26~1.7.29로 — 검토표 db `design`에 state fix · note '이미 고침'으로 표시해 둠(지휘 세션이 씀, 사용자 답 아님). 남은 27건은 취향 · 일관성 거리. Excel `B Flow` 요약 이름 'Assigned' · 'Confirmed rate'는 파일 양식이라 그대로 — 화면 라벨과 맞출지 사용자 결정. assign-06은 Old 박스 클릭만 고침(New 박스 클릭 단추 줄 잘림은 남음).
 
 ## 사용자 답 (큰 게이트)
 
