@@ -10,6 +10,7 @@ import { Fragment, useMemo, type CSSProperties, type HTMLAttributes, type MouseE
 import { DeviationMark, EmptyRequiredMark } from "@/components/tobe/deviation-mark";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { useI18n } from "@/lib/i18n";
+import { isTextTarget } from "@/lib/target-kind";
 import {
   buildTemplateLayout,
   CATEGORY_HEADS,
@@ -102,7 +103,8 @@ export function TemplateView<T extends TemplateItem>({ doc, titles, selectedIds 
       );
     }
     const item = line.item;
-    const isSentence = item.kind === "sentence";
+    // 제목 새 문장도 글 줄이다(F8) - 표 · 그림처럼 블록으로 그리지 않고 문장처럼 고른다
+    const isSentence = isTextTarget(item.kind);
     const attrs = {
       ...spotProps?.({ kind: "line", sectionKey, targetId: item.target_id }),
       className: `tpl-line${isSentence ? "" : " is-block"}`,
