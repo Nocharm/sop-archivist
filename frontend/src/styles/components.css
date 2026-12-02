@@ -1708,7 +1708,20 @@
   .lbadge[data-ai]:not([data-dir="otherDoc"]):is(:hover, [data-link-hot]) { outline-style: solid; }
   .lbadge[data-ai][data-dir="otherDoc"] { color: var(--st-ai-ink); }
   /* 한 줄 조각에 끝 표시(오른쪽 위)와 배지가 함께면 겹치지 않게 높이를 둔다 */
-  .pg[data-strips] .strip:has(> .lbadge):has(> .strip-marks) { min-height: 56px; }
+  .pg[data-strips] .strip:has(> :is(.lbadge, .lbadge-set)):has(> .strip-marks) { min-height: 56px; }
+  /* 고른 조각이 New 문서 둘 이상에 이어졌으면 배지 옆 'n ⌄'(F2 · D8 장면 F′ ①) - 둘을 한 묶음으로 같은 모서리에 둔다. 폭 한도는 배지 혼자일 때(다른 문서 글자)와 같아
+     오른쪽 여백(--pg-pad-r) 밖의 글을 덮지 않고, 다른 문서 글자는 그 안에서 말줄임(전체는 툴팁) */
+  .lbadge-set { position: absolute; right: 4px; bottom: 4px; z-index: 2; display: inline-flex; align-items: center; gap: 2px; max-width: calc(var(--pg-pad-r) - 8px); }
+  .lbadge-set > .lbadge { position: static; flex: 0 1 auto; min-width: 20px; overflow: hidden; }
+  .lbadge-set > .lbadge[data-dir="otherDoc"] { max-width: none; }
+  .lbadge-more { display: inline-flex; flex: none; align-items: center; height: 20px; padding: 0 1px 0 5px; border-radius: var(--r-1); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--st-ok-ink) 45%, transparent); color: var(--st-ok-ink); cursor: pointer; font: 600 10px / 20px var(--font-mono); }
+  .lbadge-more:is(:hover, [aria-expanded="true"]) { background: var(--st-ok-tint); box-shadow: inset 0 0 0 1px var(--st-ok-ink); }
+  /* 이은 New 문서 목록의 줄 - 위는 문서 번호 · 자리(열린 문서면 끝에 '열림'), 아래는 그 문장 첫머리 */
+  .menu-item.link-docs-item { flex-direction: column; align-items: stretch; gap: 1px; height: auto; padding-block: 5px; }
+  .link-docs-place { display: flex; align-items: baseline; min-width: 0; font: 500 var(--fs-micro) / var(--lh-micro) var(--font-mono); color: var(--ink-2); white-space: nowrap; }
+  .link-docs-code { color: var(--ink); }
+  .link-docs-open { margin-left: auto; padding-left: 12px; color: var(--accent); }
+  .link-docs-text { max-width: 320px; overflow: hidden; color: var(--ink-3); font-size: var(--fs-micro); line-height: var(--lh-micro); text-overflow: ellipsis; white-space: nowrap; }
 
   /* 종이 오른쪽 끝 아이콘 표시 */
   .strip-marks { position: absolute; right: 9px; top: 11px; display: flex; gap: 5px; align-items: center; }

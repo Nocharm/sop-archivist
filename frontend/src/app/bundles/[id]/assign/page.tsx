@@ -13,7 +13,7 @@ import { AssignHelp } from "@/components/assign/assign-help";
 import { LinkLines } from "@/components/assign/link-lines";
 import { JoinMenu } from "@/components/assign/join-menu";
 import { getSpotAttrs, PlaceGap, type PlaceSpotView, type SpotAttrs } from "@/components/assign/place-spot";
-import { LinkBadge } from "@/components/assign/link-badge";
+import { LinkBadge, type LinkDocsOptions } from "@/components/assign/link-badge";
 import { NewBundle } from "@/components/assign/new-bundle";
 import { NewPaper } from "@/components/assign/new-paper";
 import { NewPane, NewPaneEmpty, type NewPlaceSpots } from "@/components/assign/new-pane";
@@ -460,6 +460,8 @@ export default function AssignPage() {
   const bandUnitId = bandBoxId !== null && !isPairView && !isFoldEmpty && paperModel?.units.has(bandBoxId) === true && isInPart(bandBoxId) ? bandBoxId : null;
   const oldBanner = headBanner ?? (bandUnitId === null ? leftBand(false) : null);
   const nearBand = bandUnitId === null ? null : leftBand(true);
+  // 고른 Old 박스의 이은 New 문서 목록(F2) - 문서 차례는 New 칸 문서 고르개와 같고, 고르면 배지와 같은 길로 New 칸이 그 문서 그 문장으로 간다
+  const linkDocs: LinkDocsOptions = { order: writtenDocs.map(([docId]) => docId), onPick: showInNew };
 
   /** 번호 칸 - 원문 글자는 그대로 두고 번호 범위만 바꾸는 쪼개기 편집이라 줄의 배정은 그대로다. 고치는 문서는 그 용지의 문서(Old · New) */
   function buildNumberCell(paperShape: DocShape | null): PaperNumberCell {
@@ -752,7 +754,8 @@ export default function AssignPage() {
                 paneRef={oldPaneRef}
                 renderPills={(unitId) => {
                   const targets = linkedTargets.get(unitId);
-                  const badge = targets ? <LinkBadge unitId={unitId} targets={targets} currentDocId={newDocId} onJump={(_unitId, targetId) => showInNew(targetId)} /> : null;
+                  // 이은 New 문서 목록 'n ⌄'(F2)는 고른 박스에만 - 다른 박스의 배지는 그대로
+                  const badge = targets ? <LinkBadge unitId={unitId} targets={targets} currentDocId={newDocId} onJump={(_unitId, targetId) => showInNew(targetId)} docs={unitId === oldSelectedId ? linkDocs : null} /> : null;
                   // 짝 제안 칩(F2-R4) - 두 박스 모두에, 누르면 그 짝 하나를 맺는다
                   const suggestion = pairSuggestionOf.get(unitId);
                   if (!suggestion) return badge;

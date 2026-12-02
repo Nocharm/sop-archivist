@@ -3299,6 +3299,74 @@ await runStep("assign: link replaces, adds with Ctrl and unlinks from the bar", 
   check("unlinking the last link clears the decision", cleared.ok && cleared.ids.length === 0 && (await ctx.readUnit(a))?.status === "unassigned", JSON.stringify(cleared));
 });
 
+// 이은 New 문서 목록(v1.6.50 F2 · D8 장면 F′ ①) - 고른 Old 줄이 New 문서 둘에 이어지면 그 박스의 연결 배지 옆에만 'n ⌄'가 서고, 누르면 이은 문서 목록(문서 차례,
+// 지금 열린 문서는 '열림')이 열린다. 목록에서 고르면 New 칸이 그 문서 그 문장으로 가고, Esc는 목록만 닫는다(고름은 남는다). 끝에 두 잇기를 그 저장의 되돌리기로 거둔다
+await runStep("assign: a row linked into two New documents lists them beside its link badge - picking one opens that document, Esc closes only the list", {}, async ({ page }) => {
+  const headers = { "X-Dev-User": "qa.member" };
+  const api = `${BASE}/api/bundles/${halfBundleId}`;
+  const ctx = await openPickPanes(page, 1);
+  const [a] = ctx.oldIds;
+  const [t1] = ctx.newIds;
+  const written = await (await page.request.get(`${api}/written-sentences`, { headers })).json();
+  const firstDoc = written.find((row) => row.target_id === t1)?.target_doc_id;
+  // 다른 이미 쓴 New 문서의 짝 없는 문장 하나 - Ctrl로 더해 잇는다
+  const other = written.find((row) => row.kind === "sentence" && row.partner_target_id == null && row.new_unit_id != null && row.target_doc_id !== firstDoc);
+  check("the panes show a loose Old sentence and free sentences in two written New documents", a !== undefined && t1 !== undefined && other !== undefined, JSON.stringify({ a, t1, other: other?.target_id }));
+  if (a === undefined || t1 === undefined || other === undefined) return;
+  const sessions = [];
+  const pressLink = async (kind) => {
+    await ctx.waitLink(kind);
+    const response = page.waitForResponse((item) => item.url().includes("/groups/save") && item.request().method() === "POST", { timeout: T });
+    await ctx.link.click();
+    const saved = await response;
+    sessions.push(saved.request().postDataJSON()?.undo?.session);
+    await page.waitForLoadState("networkidle");
+  };
+  const showNewDoc = async (docId) => {
+    if ((await page.locator('[data-testid="assign-new"]').getAttribute("data-doc")) === String(docId)) return;
+    await page.locator('[data-testid="assign-new-doc"]').click();
+    await page.locator(`[data-testid="assign-new-doc-option-${docId}"]`).click();
+    await page.waitForFunction((id) => document.querySelector('[data-testid="assign-new"]')?.getAttribute("data-doc") === String(id), docId, { timeout: T });
+  };
+  try {
+    await ctx.clickOld(a);
+    await ctx.clickNew(t1);
+    await pressLink("link");
+    await showNewDoc(other.target_doc_id);
+    await ctx.clickOld(a);
+    await ctx.clickNew(other.target_id, [PICK_MULTI]);
+    await pressLink("add");
+    await ctx.clickOld(a);
+    const more = page.locator(`[data-testid="assign-link-docs-${a}"]`);
+    await more.waitFor({ timeout: T });
+    // 'n ⌄'는 고른 박스에만 - 다른 박스의 배지는 그대로다
+    const beside = { text: (await more.innerText()).trim(), all: await page.locator('[data-testid^="assign-link-docs-"]').count(), badge: await page.locator(`[data-testid="assign-paper-piece-${a}"] [data-testid="assign-link-badge-${a}"]`).count(), tip: await more.getAttribute("data-tip") };
+    check("linked into a second New document, the picked row's link badge gets '2 ⌄' beside it - only on that box", beside.text === "2" && beside.all === 1 && beside.badge === 1 && (beside.tip ?? "").includes("2"), JSON.stringify(beside));
+    await more.click();
+    const list = page.locator(`[data-testid="assign-link-docs-list-${a}"]`);
+    await list.waitFor({ timeout: T });
+    // 문서 차례 = New 칸 문서 고르개의 차례(이미 쓴 문장 목록에 처음 나온 차례)
+    const order = [...new Set(written.map((row) => row.target_doc_id))].filter((docId) => docId === firstDoc || docId === other.target_doc_id);
+    const items = await list.locator('[data-testid^="assign-link-docs-item-"]').evaluateAll((els) => els.map((el) => ({ doc: Number(el.dataset.testid.replace("assign-link-docs-item-", "")), open: el.hasAttribute("data-open") })));
+    check("the list shows both New documents in document order and marks the one open now", JSON.stringify(items.map((item) => item.doc)) === JSON.stringify(order) && items.filter((item) => item.open).map((item) => item.doc).join(",") === String(other.target_doc_id), JSON.stringify({ items, order }));
+    await list.locator(`[data-testid="assign-link-docs-item-${firstDoc}"]`).click();
+    await page.waitForFunction((id) => document.querySelector('[data-testid="assign-new"]')?.getAttribute("data-doc") === String(id), firstDoc, { timeout: T });
+    await page.locator(`[data-pane="new"] .new-line[data-target="${t1}"]`).waitFor({ timeout: T });
+    check("picking a document in the list opens it in New at the linked sentence and closes the list", (await list.count()) === 0 && (await page.locator('[data-testid="assign-new"]').getAttribute("data-doc")) === String(firstDoc), String(await list.count()));
+    await more.click();
+    await list.waitFor({ timeout: T });
+    await page.keyboard.press("Escape");
+    await list.waitFor({ state: "detached", timeout: T });
+    check("Esc closes only the list - the Old row stays picked", (await page.locator(`[data-testid="assign-paper-piece-${a}"][data-sel]`).count()) === 1);
+  } finally {
+    // 뒷정리 - 두 잇기를 그 저장의 되돌리기 세션으로 뒤에서부터 거둔다(배정 지우기는 New 문장의 다른 출처를 보류로 돌릴 수 있어 쓰지 않는다). 검사 수를 늘리지 않게 실패는 던진다
+    for (const session of [...sessions].reverse()) {
+      const undone = await page.request.post(`${api}/decisions/undo`, { headers, data: { session } });
+      if (!undone.ok()) throw new Error(`link undo failed: ${undone.status()}`);
+    }
+  }
+});
+
 // Enter의 뜻 하나(쪼개기 먼저 §8) - 양쪽을 고른 채 박스를 눌렀으면 잇기(↵ 표시는 단추 줄에), 오른쪽 칸에서 보낼 곳을 고른 뒤면 확정(↵ 표시는 확정 단추에). 둘 다 Ctrl+Z로 거둔다
 await runStep("assign: Enter links while both are picked, confirms after choosing a destination", {}, async ({ page }) => {
   const ctx = await openPickPanes(page, 1);
