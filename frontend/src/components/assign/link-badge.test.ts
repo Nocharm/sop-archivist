@@ -50,6 +50,15 @@ describe("listLinkedDocs", () => {
     expect(rows[1]).toMatchObject({ docId: 20, targetId: 9, count: 1 });
   });
 
+  it("marks a document whose pointed link is an unconfirmed AI suggestion and still counts it", () => {
+    const ai = { ...sentence(4, 20, "WI-07", 1), status: "ai_suggested" } as WrittenSentence;
+    const rows = listLinkedDocs([{ ...sentence(3, 10, "WI-04", 1), status: "confirmed" } as WrittenSentence, ai], [10, 20], 10);
+    expect(rows.map((row) => [row.docId, row.isAi])).toEqual([
+      [10, false],
+      [20, true],
+    ]);
+  });
+
   it("puts documents missing from the order after the known ones, by code", () => {
     const rows = listLinkedDocs([sentence(1, 40, "SOP-09", 1), sentence(2, 50, "SOP-01", 1), sentence(3, 10, "WI-04", 1)], [10], 10);
     expect(rows.map((row) => row.code)).toEqual(["WI-04", "SOP-01", "SOP-09"]);

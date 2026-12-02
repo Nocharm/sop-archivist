@@ -54,7 +54,7 @@ import { buildComposedRows, buildComposedStrips } from "@/lib/composed-model";
 import { useI18n } from "@/lib/i18n";
 import { useComposedOrder } from "@/lib/use-composed-order";
 import { navigate } from "@/lib/nav-buffer";
-import { mapNewChecks } from "@/lib/multi-pick-model";
+import { mapNewChecks, pickBandBox } from "@/lib/multi-pick-model";
 import { buildNewAiFilter, listNewAiLinks, readNewAiPill } from "@/lib/new-ai-filter-model";
 import { buildNewOverlay } from "@/lib/new-overlay-model";
 import { buildSheetDraft, isSpaceEnabled, pickSpaceSheet } from "@/lib/space-preview-model";
@@ -455,8 +455,8 @@ export default function AssignPage() {
   // 지금까지처럼 칸 머리 아래라 띠가 사라지지 않는다
   const headBanner = linkWaitBanner("old") ?? (isRightPairPick ? null : (pairBanner ?? captionBanner ?? (isNewEdit ? null : mergeBanner)));
   const leftBand = (near: boolean) => (headBanner !== null || isRightPairPick ? null : (keyRangeBanner(isSolo ? "new" : "old", near) ?? multiLinkBanner(near)));
-  // 마지막에 누른 박스를 Ctrl로 뺐으면 지금 고른 박스 아래
-  const bandBoxId = isSolo ? oldSelectedId : checked.size === 0 ? null : lastOldPress !== null && checkedOldRows.has(lastOldPress) ? lastOldPress : oldSelectedId;
+  // 마지막에 누른 박스를 Ctrl로 뺐으면 지금 고른 박스, 그것도 고름 밖이면 남은 고름의 문서 차례 마지막 박스 아래(lib/multi-pick-model pickBandBox)
+  const bandBoxId = isSolo ? oldSelectedId : checked.size === 0 ? null : pickBandBox(lastOldPress, oldSelectedId, checkedOldRows, paperModel?.order ?? []);
   const bandUnitId = bandBoxId !== null && !isPairView && !isFoldEmpty && paperModel?.units.has(bandBoxId) === true && isInPart(bandBoxId) ? bandBoxId : null;
   const oldBanner = headBanner ?? (bandUnitId === null ? leftBand(false) : null);
   const nearBand = bandUnitId === null ? null : leftBand(true);

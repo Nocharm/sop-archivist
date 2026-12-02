@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { UnitRow, ViewTable, ViewUnit } from "@/lib/api-sop";
 import { stepInList } from "@/lib/classify-model";
 
-import { type MultiRow, type NewPicks, type OldPicks, type RangeRow, NO_NEW_PICKS, NO_OLD_PICKS, isKeyRangeLive, listBulkActions, listKeyWalk, listLinkKeys, listNewRows, mapNewChecks, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, listNewLinkIds, pressNewPick, pressOldRow, readNewChecks, readNewFocus, readOldPress, startNewKeyRange, startNewPickRange, startOldKeyRange, stepNewKeyRange, stepOldKeyRange, toggleChecked } from "./multi-pick-model";
+import { type MultiRow, type NewPicks, type OldPicks, type RangeRow, NO_NEW_PICKS, NO_OLD_PICKS, isKeyRangeLive, listBulkActions, listKeyWalk, listLinkKeys, listNewRows, mapNewChecks, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, listNewLinkIds, pickBandBox, pressNewPick, pressOldRow, readNewChecks, readNewFocus, readOldPress, startNewKeyRange, startNewPickRange, startOldKeyRange, stepNewKeyRange, stepOldKeyRange, toggleChecked } from "./multi-pick-model";
 
 function u(id: number, over: Partial<ViewUnit> = {}): ViewUnit {
   return {
@@ -425,5 +425,20 @@ describe("J/K while the Old key range is on (F3-R10)", () => {
 
   it("still stops on the block when no range is on", () => {
     expect(stepInList(walk, listKeyWalk(walk, false, isBlock), "u:1", 1)).toBe("toc:5");
+  });
+});
+
+describe("pickBandBox", () => {
+  const picked = new Set([2, 3, 5]);
+  const order = [1, 2, 3, 4, 5, 6];
+
+  it("uses the box that joined the picks last, then the picked box", () => {
+    expect(pickBandBox(3, 5, picked, order)).toBe(3);
+    expect(pickBandBox(4, 2, picked, order)).toBe(2);
+  });
+
+  it("falls back to the last picked box in document order when both left the picks (A, Ctrl+B, Ctrl+A)", () => {
+    expect(pickBandBox(1, 1, picked, order)).toBe(5);
+    expect(pickBandBox(null, null, new Set([9]), order)).toBeNull();
   });
 });

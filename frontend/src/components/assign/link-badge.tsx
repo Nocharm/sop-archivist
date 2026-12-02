@@ -8,6 +8,7 @@ import { useRef, useState } from "react";
 
 import { placeBelow, type FloatingPos } from "@/components/ui/floating";
 import { Menu } from "@/components/ui/menu";
+import { Tooltip } from "@/components/ui/tooltip";
 import type { WrittenSentence } from "@/lib/api-sop";
 import { useI18n } from "@/lib/i18n";
 
@@ -41,6 +42,8 @@ export interface LinkedDoc {
   isOpen: boolean;
   /** 그 문서에 이은 문장 수 */
   count: number;
+  /** 가리키는 문장의 이음이 아직 확정 전인 AI 제안 - 배지의 AI 모양과 같은 표시(수에는 그대로 든다) */
+  isAi: boolean;
 }
 
 /** 배지가 가리키는 문장 - 지금 열린 문서의 첫 문장, 없으면 첫 문장 */
@@ -61,7 +64,7 @@ export function listLinkedDocs(targets: readonly WrittenSentence[], order: reado
   const rank = new Map(order.map((docId, index) => [docId, index]));
   const rows = [...byDoc].map(([docId, items]): LinkedDoc => {
     const first = items.reduce((best, item) => (item.order_index < best.order_index ? item : best));
-    return { docId, code: first.doc_code, targetId: first.target_id, place: first.section_path, text: first.text, isOpen: docId === currentDocId, count: items.length };
+    return { docId, code: first.doc_code, targetId: first.target_id, place: first.section_path, text: first.text, isOpen: docId === currentDocId, count: items.length, isAi: first.status === "ai_suggested" };
   });
   return rows.sort((a, b) => (rank.get(a.docId) ?? order.length) - (rank.get(b.docId) ?? order.length) || a.code.localeCompare(b.code));
 }
@@ -162,6 +165,13 @@ function LinkDocs({ unitId, docs, onPick }: { unitId: number; docs: readonly Lin
                 <span className="link-docs-code">{doc.code}</span>
                 {doc.place !== "" && <span className="link-docs-path"> · {doc.place}</span>}
                 {doc.count > 1 && <span className="link-docs-count"> · {t("assign.linkDocs.count", { n: doc.count })}</span>}
+                {doc.isAi && (
+                  <Tooltip label={t("assign.linkBadge.ai")}>
+                    <span className="link-docs-ai" data-testid={`assign-link-docs-ai-${doc.docId}`}>
+                      {t("assign.linkDocs.ai")}
+                    </span>
+                  </Tooltip>
+                )}
                 {doc.isOpen && <span className="link-docs-open">{t("assign.linkDocs.opened")}</span>}
               </span>
               <span className="link-docs-text">{doc.text}</span>

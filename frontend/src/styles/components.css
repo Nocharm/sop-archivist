@@ -1721,6 +1721,8 @@
   .link-docs-place { display: flex; align-items: baseline; min-width: 0; font: 500 var(--fs-micro) / var(--lh-micro) var(--font-mono); color: var(--ink-2); white-space: nowrap; }
   .link-docs-code { color: var(--ink); }
   .link-docs-open { margin-left: auto; padding-left: 12px; color: var(--accent); }
+  /* 아직 확정 전인 AI 제안 이음 - 배지의 AI 모양(.lbadge[data-ai])과 같은 점선 테 · AI 색 */
+  .link-docs-ai { margin-left: 6px; padding: 0 4px; border-radius: var(--r-1); background: var(--st-ai-tint); color: var(--st-ai-ink); outline: 1px dashed var(--st-ai-ink); outline-offset: -1px; }
   .link-docs-text { max-width: 320px; overflow: hidden; color: var(--ink-3); font-size: var(--fs-micro); line-height: var(--lh-micro); text-overflow: ellipsis; white-space: nowrap; }
 
   /* 종이 오른쪽 끝 아이콘 표시 */
