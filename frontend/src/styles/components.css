@@ -340,20 +340,6 @@
   .doc-row[data-child][data-ref]::after { height: 0; background: none; border-top: 1px dashed var(--line-2); }
   /* 올림 바탕 - 끄는 동안은 끈다(다음 계획의 끌기) */
   :where(html:not([data-box-drag])) .doc-row:not([data-fixed]):hover { background: var(--hover); }
-  /* WI 줄을 SOP 줄에 끌기(Documents 화면 설계 §7, tobe-section.tsx). 끌 수 있는 줄만 올리면 살짝 들린다(끌어다 놓기 G9 - Order 줄과 같은 고리라 줄 높이가 변하지 않는다) */
-  @media (hover: hover) {
-    html:not([data-box-drag]):not([data-box-select]) .doc-row[data-drag-box]:hover { box-shadow: 0 0 0 1px var(--line-2), var(--shadow-1); }
-  }
-  .doc-row[data-drag-box] { transition: box-shadow var(--dur-fast); }
-  @media (prefers-reduced-motion: reduce) {
-    .doc-row[data-drag-box] { transition: none; }
-  }
-  /* 끄는 동안(G10)은 줄 끝 단추와 줄 안의 단추·링크·입력을 끈다 - 줄 상자는 놓을 곳이라 받는다. 위의 보이기 규칙보다 특이도가 높아야 한다 */
-  html[data-box-drag] .doc-list :is(.doc-acts, .doc-more) { opacity: 0; pointer-events: none; }
-  html[data-box-drag] .doc-list :is(button, a, input, select) { pointer-events: none; }
-  /* 화면 틀의 data-parent-drag - SOP 줄 말고 전부(Old 목록 · WI 줄 · 펼친 곳 · 등록 칸)를 흐린다(Order와 같은 0.35). 거절 테두리(점선)가 걸린 줄은 또렷하게 남긴다.
-     Old 목록은 묶음(.docs-old)째 한 번만 흐린다 - 그 안의 줄 · 펼친 곳까지 흐리면 0.35 × 0.35가 된다 */
-  [data-parent-drag] :is(.docs-old, .doc-row:not([data-kind="sop"], [data-kind="old"], [data-drop]), .doc-row:not([data-kind="old"]) + .doc-panel, .doc-add) { opacity: .35; }
   .doc-chev { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--r-1); background: none; color: var(--ink-3); cursor: pointer; }
   .doc-chev:hover { background: var(--hover); color: var(--ink); }
   .doc-chev > svg { transition: transform var(--dur-base); }
@@ -418,8 +404,6 @@
   .slot-bar > i[data-child] { height: 8px; }
   .slot-bar > i[data-state="empty"] { background: none; box-shadow: inset 0 0 0 1px var(--line-2); }
   .slot-bar > i:is([data-state="na"], [data-state="covered"]) { background: repeating-linear-gradient(-45deg, var(--ink-4) 0 1px, transparent 1px 3px); box-shadow: inset 0 0 0 1px var(--ink-4); }
-  /* 부모를 못 찾은 WI 묶음의 머리 - 목록 끝 */
-  .doc-loose { display: flex; align-items: center; gap: 8px; padding: 8px var(--pad) 4px calc(var(--pad) + 34px); border-bottom: 1px solid var(--line); font-size: var(--fs-cap); line-height: var(--lh-cap); font-weight: 600; color: var(--ink-2); }
   .doc-step-count { font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-3); white-space: nowrap; }
   .file-name { display: inline-flex; min-width: 0; max-width: 100%; font-family: var(--font-mono); }
   .file-name-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
