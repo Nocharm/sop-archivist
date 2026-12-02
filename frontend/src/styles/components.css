@@ -1093,6 +1093,9 @@
   .menu-item.caution:not(:disabled):not([aria-disabled="true"]):hover, .menu-item.caution:not([aria-disabled="true"]):focus-visible { background: var(--warn-tint); box-shadow: inset 2px 0 0 var(--warn-fill); }
   .btn.ghost.caution:not([aria-disabled="true"]) { color: var(--warn-ink); }
   .btn.ghost.caution:not(:disabled):not([aria-disabled="true"]):hover { background: var(--warn-tint); color: var(--warn-ink); }
+  /* 끊기 · 배정 취소 단추 - 삭제 메뉴 항목과 같은 위험 잉크. 꺼진 것은 흐린 회색 그대로(.btn.ghost.caution과 같은 꼴) */
+  .btn.danger-soft:not([aria-disabled="true"]) { color: var(--danger-ink); border-color: color-mix(in oklab, var(--danger-fill) 45%, var(--surface)); }
+  .btn.danger-soft:not(:disabled):not([aria-disabled="true"]):hover { background: var(--danger-tint); color: var(--danger-ink); border-color: var(--danger-ink); }
   .menu-item.danger { color: var(--danger-ink); }
   .menu-item.danger:not(:disabled):hover, .menu-item.danger:focus-visible { background: var(--danger-tint); box-shadow: inset 2px 0 0 var(--danger-fill); }
   .menu-item[data-flyout-open] { background: var(--menu-hover); box-shadow: inset 2px 0 0 var(--accent); border-radius: 0 var(--r-1) var(--r-1) 0; }
@@ -1771,6 +1774,9 @@
   .strip-act[data-tone="quiet"]:not(:disabled):hover { border-color: var(--ink-3); background: var(--hover); color: var(--ink); }
   .strip-act[data-tone="pair"] { border-color: var(--st-ai-line); color: var(--st-ai-ink); }
   .strip-act[data-tone="pair"]:not(:disabled):hover { border-color: var(--st-ai-ink); background: var(--st-ai-tint); }
+  /* 짝 풀기 - 주의 톤(.menu-item.caution · .btn.ghost.caution과 같은 색) */
+  .strip-act[data-tone="caution"] { border-color: color-mix(in oklab, var(--warn-fill) 45%, var(--surface)); color: var(--warn-ink); }
+  .strip-act[data-tone="caution"]:not(:disabled):hover { border-color: var(--warn-ink); background: var(--warn-tint); }
   /* 확인 취소를 한 번 누른 상태 - 경고 색으로 두 번째 누름을 기다린다 */
   .strip-act[data-armed], .strip-act[data-armed]:not(:disabled):hover { border-color: var(--danger-ink); background: var(--danger-tint); color: var(--danger-ink); }
 
