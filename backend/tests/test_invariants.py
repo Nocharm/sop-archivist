@@ -212,3 +212,28 @@ def test_waiting_kinds_are_the_offered_kinds_the_frontend_does_not_hide() -> Non
     hidden = set(re.findall(r'"([^"]+)"', found.group(1)))
 
     assert set(WAITING_KINDS) == set(OFFERED_KINDS) - hidden
+
+
+# Words a field name would use for a closeness number — a suggestion read tells the reason by name (basis) only
+SCORE_WORDS = ("score", "similarity", "distance", "confidence", "cosine")
+
+
+def test_suggestion_reads_carry_no_score() -> None:
+    """추천 읽기(비슷 후보 · 같은 글 · 하위 따라 잇기 계획)의 응답에는 점수 칸이 없다 — 근거는 이름(basis)과 켬(checked)으로만 낸다.
+
+    How to fix: drop the score-like field from the response model and keep the number inside the server (order the rows,
+    or set `checked`, before the response is built). A new suggestion read model goes into the list below.
+    """
+    from app.sop.children_plan import ChildPairOut
+    from app.sop.match import IdenticalCandidate
+    from app.sop.written import NewCandidateOut
+
+    leaked = [
+        f"{model.__name__}.{name}"
+        for model in (NewCandidateOut, IdenticalCandidate, ChildPairOut)
+        for name in model.model_fields
+        if any(word in name.lower() for word in SCORE_WORDS)
+    ]
+
+    assert leaked == []
+    assert set(ChildPairOut.model_fields) == {"old_unit_id", "target_id", "basis", "checked", "already_linked"}

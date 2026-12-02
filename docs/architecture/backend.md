@@ -421,6 +421,14 @@ AI 없이 사람이 끝까지 가는 결정적 경로(계획 1). AI 층은 아�
 - AI 쪽: 계획(`ai/match_jobs.MatchPlanHandler.load`)과 미리 분류(`ai/prepare.queue_prepare`)는 같은 글 후보인 단위 · 새 문장을 빼고 본다 — 정규화로 후보가 늘어난 만큼 AI가 보는 줄이 준다(사람이 판에서 먼저 정한다).
 
 
+### 12.23 하위 따라 잇기 계획 `children_plan.py`(v1.6.50 피드백 F18, 공용 계약 C6, Alembic 없음)
+
+- 읽기뿐이다(`POST /match/children-plan`, `routers/sop_decisions.py` — 본문이 있어 POST, 묶음을 잠그지 않는다). 계획은 제안이고 저장하지 않는다: 사람이 판에서 켠 줄만 화면이 관계 묶음 저장 한 요청(여러 줄 잇기, C3)으로 잇는다.
+- **바로 아래 한 단계** `find_children(lines, parent_id)`(순수): 줄은 그 추출의 본문 흐름 활성 줄(정렬 키 순, 잡음 표시 줄 제외, 본문 뒤 부분이 나오면 끝 — `match._plan_targets` · `hidden_sections.find_section_units`와 같은 흐름). 절을 여는 줄은 숫자 번호 줄(깊이 = `numbering.get_section_level`의 마디 수)과 제목(숫자 번호가 없으면 제목 단계, 단계도 없으면 가장 깊은 `LEAF_DEPTH`)이다. 부모 아래에서 같은 깊이 이하의 절이 열리면 끝나고, 절을 여는 줄은 제 위에 열린 절이 부모뿐일 때(건너뛴 7 아래 7.1.1도), 절을 열지 않는 줄(번호 없는 문장 · 점 기호 · `a)` · `5-003`)은 가장 가까운 위 절이 부모일 때 하위다. 묶인 칸 문장과 사람이 고치지 않은 숫자 칸 번호(`number_source = cell`)는 절을 열지 않는다(표의 `1` `2` 칸이 7.1을 닫지 않게). 부모가 한글 · 영어 줄이면 다른 쪽 언어 줄은 건너뛴다 — 번갈아 나오는 문서에서 영어 `7.1`이 한글 `7.1`의 구역을 닫지 않게. 부모의 한/영 짝 상대(`unit_pair_members`)도 제 언어의 하위를 낸다.
+- **짝 짓기** `pair_children(olds, news, similar_rank, *, stop_phrases)`(순수, F18-R3): 언어끼리만. ① 번호 끝 마디(`numbering.get_number_tail` — `7.1.3` → `3`, 점 기호는 번호가 아니다)가 같은 줄 → ② `identity_text.get_identity_key`가 같은 줄(`is_identity_too_weak`는 근거가 아니다) → ③ `similar_rank`가 낸 줄을 가까운 짝부터(점수는 이 함수 안에서 차례를 정하는 데만 쓴다 — 응답 · 로그에 없다, `test_invariants.test_suggestion_reads_carry_no_score`) → ④ 남은 줄은 차례대로. ①②③은 `checked`, ④는 꺼 둔다. 열린 줄 수가 `ORDER_MAX_RATIO`(2)배를 넘게 다르면 ④를 세우지 않는다(F18-R9). 이미 이은 Old 줄은 `already_linked` 줄로만 실린다(F18-R6).
+- 서비스 `plan_children`: New 부모는 이은 새 문장이 온 New 단위(`new_unit_id`)이거나 고른 절의 제목 단위다 — New 제목은 새 문장이 없어(F8 이전) 이을 수 없으므로 절을 골라 그 아래를 하위로 삼는다(F18-R2). New 번호는 새 문장이 아니라 그 New 단위의 번호 열이다(`section_path`는 제목 글을 이은 것이라 번호가 아니다). Old 하위는 `SENTENCE_SOURCE_KINDS`의 묶이지 않은 단위 — 보이는 새 문장에 이은 줄은 `already_linked`, 이음 없이 정한 줄(삭제 · 이동 · 보류)은 뺀다(Review Focus 2), 숨긴 구역에만 이은 줄은 다시 할 일이라 열린 줄이다(D10). New 하위는 출처 없는 미확정 문장 · 표 칸 새 문장(F5), 캡션 · 숨긴 구역(`load_hidden_target_ids`)은 뺀다. 비슷은 `written.rank_new_candidates`(임베딩 캐시만 읽고 없으면 글자 2-gram, 하한 그대로)를 다시 쓴다.
+- 화면 사본은 없다 — 화면은 받은 줄을 Old 줄(한/영 짝은 한 줄)로 묶어 그리기만 한다(`frontend/src/lib/children-plan-model.ts`).
+
 ## 13. SOP 데모·E2E는 한 벌의 몰이를 쓴다
 
 - `backend/scripts/sop_demo_driver.py`(API로 업로드→편집→배정→검토까지 모는 쪽)를 E2E 테스트(`tests/test_sop_e2e.py`)와 데모 시드(`scripts/seed_sop_demo.py`)가 함께 쓴다.
