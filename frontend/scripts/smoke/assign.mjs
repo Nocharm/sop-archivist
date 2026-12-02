@@ -935,7 +935,7 @@ await runStep("assign: H holds a unit without a destination, with a reason typed
   await unit.click();
   await wait(page, "assign-row-id");
   // 짝 줄이면 번호가 둘이다 - 첫 번호로 다시 찾는다
-  const heldId = (await getText(page, "assign-row-id")).trim().split(" · ")[0];
+  const heldId = (await rowIds(page)).trim().split(" · ")[0];
   await page.waitForLoadState("networkidle");
   await page.keyboard.press("Shift+H");
   await wait(page, "assign-remark-modal");
@@ -3689,7 +3689,7 @@ await runStep("assign: New table - picking an Old line then a New cell links it,
   check("a cell is pickable even before an Old line is picked", (await cellBox.getAttribute("data-pickable")) !== null && (await page.locator(`[data-testid="assign-new-cell-pick-${cell.target_id}"]`).count()) === 1);
   const piece = page.locator(`[data-testid="assign-paper-piece-${unit.id}"]`);
   await piece.click();
-  await page.waitForFunction((want) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.includes(want), unit.display_id, { timeout: T });
+  await page.waitForFunction((want) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.includes(want), unit.display_id, { timeout: T });
   await page.locator(`[data-testid="assign-new-cell-${cell.target_id}"][data-pickable]`).waitFor({ timeout: T });
   check("with an Old line picked the cell stays a pickable box", true);
   await page.locator(`[data-testid="assign-new-cell-pick-${cell.target_id}"]`).click();
@@ -3754,7 +3754,7 @@ await runStep("assign: link a whole table - the head row picks the New table, En
   const oldPiece = page.locator(`[data-testid="assign-paper-piece-${oldTable.id}"]`);
   await oldPiece.scrollIntoViewIfNeeded({ timeout: T });
   await oldPiece.click();
-  await page.waitForFunction((want) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.includes(want), oldTable.display_id, { timeout: T });
+  await page.waitForFunction((want) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.includes(want), oldTable.display_id, { timeout: T });
   // 머리 줄(칸 밖 - 이은 칸 수 줄)을 누르면 표 전체가 고름이다 - 표 박스에 고름과 표 묶음 꼬리표
   const head = page.locator(`[data-testid="assign-new-table-links-${before.new_unit_id}"]`);
   await head.scrollIntoViewIfNeeded({ timeout: T });
@@ -4545,9 +4545,9 @@ await runStep("assign: enter - it is the confirm button wherever the focus is, a
   await wait(page, "assign-dash-panel");
   const beforeKey = await rowIds(page);
   await page.keyboard.press("j");
-  await page.waitForFunction((text) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.trim() !== text, beforeKey, { timeout: T });
+  await page.waitForFunction((text) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.trim() !== text, beforeKey, { timeout: T });
   await page.keyboard.press("k");
-  await page.waitForFunction((text) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.trim() === text, beforeKey, { timeout: T });
+  await page.waitForFunction((text) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.trim() === text, beforeKey, { timeout: T });
   await page.mouse.move(5, 5);
   await page.locator('[data-testid="assign-dash-panel"]').waitFor({ state: "detached", timeout: T });
   await pickFirstPlace(page);
@@ -5213,7 +5213,7 @@ await runStep("assign: Space preview - Space sheet: Original paints the picked p
       .waitForFunction((sel) => [...(document.querySelector(sel)?.shadowRoot?.querySelectorAll(".is-ov-picked") ?? [])].some((node) => node.tagName === "TABLE"), ORIGINAL_HOST("space-original"), { timeout: T })
       .then(() => true)
       .catch(() => false);
-    check("a picked table box paints the whole table", tablePainted, (await getText(page, "assign-row-id")).trim());
+    check("a picked table box paints the whole table", tablePainted, (await rowIds(page)).trim());
     await page.keyboard.press("Escape");
   }
   await page.evaluate((key) => localStorage.removeItem(key), SPACE_TAB_KEY);
@@ -5494,9 +5494,9 @@ await runStep("assign: AI split suggestions - ask for the whole document, apply 
     sawLocked = true;
     const next = page.locator('[data-testid="assign-split-next"]');
     if ((await next.count()) === 0) break;
-    const row = (await getText(page, "assign-row-id")).trim();
+    const row = (await rowIds(page)).trim();
     await next.click();
-    await page.waitForFunction((before) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.trim() !== before, row, { timeout: T });
+    await page.waitForFunction((before) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.trim() !== before, row, { timeout: T });
     await wait(page, "assign-split-suggestion");
   }
   if (sawLocked) check("a sentence with an unsaved choice keeps Apply split locked", true);
@@ -5504,12 +5504,12 @@ await runStep("assign: AI split suggestions - ask for the whole document, apply 
     console.log("  (every suggested sentence is assigned - apply and undo not exercised)");
     return;
   }
-  const rowBefore = (await getText(page, "assign-row-id")).trim();
+  const rowBefore = (await rowIds(page)).trim();
   await applyButton.click();
   // 배정된 문장이면 한 번 묻는다(v1.0.21) - 확인하고 적용한다
   const confirmEdit = page.locator('[data-testid="assign-edit-confirm-confirm"]');
   if (await confirmEdit.waitFor({ timeout: 2500 }).then(() => true, () => false)) await confirmEdit.click();
-  await page.waitForFunction((before) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.trim() !== before && document.querySelector('[data-testid="assign-undo"]')?.disabled === false, rowBefore, { timeout: T });
+  await page.waitForFunction((before) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.trim() !== before && document.querySelector('[data-testid="assign-undo"]')?.disabled === false, rowBefore, { timeout: T });
   check("Apply split cuts the sentence and moves to the new piece", true);
   await page.locator('[data-testid="assign-undo"]').click();
   await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="toast-ok"]')].some((toast) => toast.textContent?.includes("Split")), null, { timeout: T });
@@ -5540,11 +5540,11 @@ await runStep("assign: the inspector walks Shape, Where it goes, Decide", {}, as
   await page.keyboard.press("Escape");
   await page.locator('[data-testid="assign-cut-run"]').waitFor({ state: "detached", timeout: T });
   // 앞·다음 줄 단추
-  const rowBefore = (await getText(page, "assign-row-id")).trim();
+  const rowBefore = (await rowIds(page)).trim();
   await page.locator('[data-testid="assign-row-next"]').click();
-  await page.waitForFunction((before) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.trim() !== before, rowBefore, { timeout: T });
+  await page.waitForFunction((before) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.trim() !== before, rowBefore, { timeout: T });
   await page.locator('[data-testid="assign-row-prev"]').click();
-  await page.waitForFunction((before) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.trim() === before, rowBefore, { timeout: T });
+  await page.waitForFunction((before) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.trim() === before, rowBefore, { timeout: T });
   check("the head's arrows move to the next row and back", true);
 });
 
@@ -5580,7 +5580,7 @@ await runStep("assign: a written New document opens on its own with the same too
   const piece = page.locator(`[data-testid="assign-paper-piece-${unit.id}"], [data-testid="assign-paper-unit-${unit.id}"]`).first();
   await piece.waitFor({ timeout: T });
   await piece.click();
-  await page.waitForFunction((id) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.trim() === id, unit.display_id, { timeout: T });
+  await page.waitForFunction((id) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.trim() === id, unit.display_id, { timeout: T });
   check("clicking a sentence picks it and offers its Shape line only", (await page.locator(`[data-testid="assign-shape-line-${unit.id}"]`).count()) === 1 && (await page.locator('[data-testid="assign-decide"]').count()) === 0);
   await takeShot("sop-assign-solo.png");
   // 우클릭 메뉴에는 고치기 항목만 있다(보낼 곳이 없는 문서다)
@@ -5594,7 +5594,7 @@ await runStep("assign: a written New document opens on its own with the same too
   const confirmEdit = page.locator('[data-testid="assign-edit-confirm-confirm"]');
   if (await confirmEdit.waitFor({ timeout: 2000 }).then(() => true, () => false)) await confirmEdit.click();
   check("Split here cuts the New sentence in two", await waitCount(before.length + 1));
-  await page.waitForFunction((id) => { const now = document.querySelector('[data-testid="assign-row-id"]')?.textContent?.trim(); return now !== undefined && now !== "" && now !== id; }, unit.display_id, { timeout: T });
+  await page.waitForFunction((id) => { const now = document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.trim(); return now !== undefined && now !== "" && now !== id; }, unit.display_id, { timeout: T });
   check("the screen follows to the new piece", true);
   await page.waitForLoadState("networkidle");
   await page.locator('[data-testid="assign-undo"]:not([disabled])').click();
@@ -5768,7 +5768,7 @@ await runStep("assign: unwrapping a New table with linked cells asks with both n
   if ((await page.locator('[data-testid="assign-new"]').count()) === 0) await page.locator('[data-testid="assign-view-two"]').click();
   for (const [at, unit] of olds.entries()) {
     await page.locator(`[data-testid="assign-paper-piece-${unit.id}"], [data-testid="assign-paper-unit-${unit.id}"]`).first().click();
-    await page.waitForFunction((want) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.includes(want), unit.display_id, { timeout: T });
+    await page.waitForFunction((want) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.includes(want), unit.display_id, { timeout: T });
     const cellBox = page.locator(`[data-testid="assign-new-cell-${targets[at].target_id}"]`);
     await cellBox.scrollIntoViewIfNeeded({ timeout: T });
     await page.locator(`[data-testid="assign-new-cell-pick-${targets[at].target_id}"]`).click();
@@ -5861,7 +5861,7 @@ await runStep("assign: header and footer sheets say where they are used", {}, as
   // 설명 줄이 붙어도 그 장의 문장은 전처럼 골라진다
   await page.locator('[data-testid="assign-old"] [data-testid^="assign-paper-unit-"]').first().click();
   await wait(page, "assign-row-id");
-  check("a sentence on the header sheet is still picked as a row", (await getText(page, "assign-row-id")).trim().length > 0);
+  check("a sentence on the header sheet is still picked as a row", (await rowIds(page)).trim().length > 0);
 });
 
 // 한 문장 ↔ 한/영 짝 바꾸기(v1.0.24) - 전에는 원문 고치기 화면에만 있었다. 짝인 줄을 한 문장으로 합치고, 합친 문장을 다시 짝으로 돌린다(풀기 + 짝 맺기를 한 번에)
@@ -6966,7 +6966,7 @@ await runStep("assign: separate and pair KO/EN from the right-click menu", {}, a
   const separated = page.waitForResponse((response) => response.request().method() === "DELETE" && /\/pairs\/\d+/.test(response.url()), { timeout: T });
   await page.locator('[data-testid="assign-ctx-unpair"]').click();
   check("Separate saves", (await separated).ok());
-  await page.waitForFunction((id) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.trim() === id, ko.display_id, { timeout: T });
+  await page.waitForFunction((id) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.trim() === id, ko.display_id, { timeout: T });
   check("the two sentences are no longer a pair", (await readPairs([ko.id, en.id])).every((pairId) => pairId === null));
   await piece.click({ button: "right" });
   await wait(page, "assign-ctx-pair_next");
@@ -6975,7 +6975,7 @@ await runStep("assign: separate and pair KO/EN from the right-click menu", {}, a
   const joined = page.waitForResponse((response) => response.request().method() === "POST" && /\/pairs$/.test(response.url()), { timeout: T });
   await page.locator('[data-testid="assign-ctx-pair_next"]').click();
   check("Pair with next saves", (await joined).ok());
-  await page.waitForFunction((ids) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.includes(ids[1]), [ko.display_id, en.display_id], { timeout: T });
+  await page.waitForFunction((ids) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.includes(ids[1]), [ko.display_id, en.display_id], { timeout: T });
   const again = await readPairs([ko.id, en.id]);
   check("the two sentences are a pair again and share a row", again[0] !== null && again[0] === again[1]);
   // 떨어진 문장과 짝 맺기 - 다시 풀고, 메뉴에서 시작해 영어 문장을 눌러 맺는다. 같은 문장·같은 언어는 맺지 않는다
@@ -6984,7 +6984,7 @@ await runStep("assign: separate and pair KO/EN from the right-click menu", {}, a
   const separatedAgain = page.waitForResponse((response) => response.request().method() === "DELETE" && /\/pairs\/\d+/.test(response.url()), { timeout: T });
   await page.locator('[data-testid="assign-ctx-unpair"]').click();
   await separatedAgain;
-  await page.waitForFunction((id) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.trim() === id, ko.display_id, { timeout: T });
+  await page.waitForFunction((id) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.trim() === id, ko.display_id, { timeout: T });
   await piece.click({ button: "right" });
   await wait(page, "assign-ctx-pair_pick");
   await page.locator('[data-testid="assign-ctx-pair_pick"]').click();
@@ -7013,7 +7013,7 @@ await runStep("assign: separate and pair KO/EN from the right-click menu", {}, a
     const gone = page.waitForResponse((response) => response.request().method() === "DELETE" && /\/pairs\/\d+/.test(response.url()), { timeout: T });
     await page.locator('[data-testid="assign-ctx-unpair"]').click();
     await gone;
-    await page.waitForFunction((id) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.trim() === id, ko.display_id, { timeout: T });
+    await page.waitForFunction((id) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.trim() === id, ko.display_id, { timeout: T });
     await page.waitForLoadState("networkidle");
   };
   await unpair();
@@ -7032,7 +7032,7 @@ await runStep("assign: separate and pair KO/EN from the right-click menu", {}, a
   await page.waitForFunction(() => document.querySelector('[data-testid="assign-pair-pick"]') === null, null, { timeout: T });
   const trio = await readPairs([ko.id, en.id, third.id]);
   check("the three sentences share one pair", trio[0] !== null && trio.every((pairId) => pairId === trio[0]), trio.join(","));
-  await page.waitForFunction((id) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.includes(id), ko.display_id, { timeout: T });
+  await page.waitForFunction((id) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.includes(id), ko.display_id, { timeout: T });
   await page.waitForLoadState("networkidle");
   await unpair();
   await piece.click({ button: "right" });
@@ -9155,7 +9155,7 @@ await runStep("assign: the side panel detaches below 1440px, drags inside the wi
   await piece.and(page.locator("[data-sel]")).waitFor({ timeout: T });
   const idBefore = await rowIds(page);
   await page.keyboard.press("j");
-  await page.waitForFunction((before) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.trim() !== before, idBefore, { timeout: T }).catch(() => {});
+  await page.waitForFunction((before) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.trim() !== before, idBefore, { timeout: T }).catch(() => {});
   check("J moves to the next row with the panel floating", (await rowIds(page)) !== idBefore, idBefore);
   await piece.click();
   await piece.and(page.locator("[data-sel]")).waitFor({ timeout: T });
@@ -10558,7 +10558,7 @@ await runStep("assign: Pair view opens a KO | EN document in two columns and giv
 
   const has = async (testId, attr) => (await page.locator(`[data-testid="${testId}"]`).first().getAttribute(attr)) !== null;
   const count = (selector) => page.locator(selector).count();
-  const rowIdIs = (id) => page.waitForFunction((want) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.trim() === want, id, { timeout: T });
+  const rowIdIs = (id) => page.waitForFunction((want) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.trim() === want, id, { timeout: T });
   const columnIds = (side) => page.locator(`[data-testid="assign-pair-${side}"] [data-testid^="assign-pair-piece-"]`).evaluateAll((els) => els.map((el) => Number(el.getAttribute("data-unit"))));
   const panesHave = (attr) => page.locator(".assign-panes").evaluate((el, name) => el.hasAttribute(name), attr);
   const pairPiece = (id) => page.locator(`[data-testid="assign-pair-piece-${id}"]`);
@@ -10593,7 +10593,7 @@ await runStep("assign: Pair view opens a KO | EN document in two columns and giv
   // 2. 켜기 전을 적어 둔다
   await page.locator(`[data-testid="assign-paper-piece-${a.id}"]`).click();
   await rowIdIs(a.display_id);
-  const before = { rowId: (await getText(page, "assign-row-id")).trim(), newDoc: await page.locator('[data-testid="assign-new"]').getAttribute("data-doc"), two: await page.locator('[data-testid="assign-view-two"]').getAttribute("aria-pressed") };
+  const before = { rowId: (await rowIds(page)).trim(), newDoc: await page.locator('[data-testid="assign-new"]').getAttribute("data-doc"), two: await page.locator('[data-testid="assign-view-two"]').getAttribute("aria-pressed") };
 
   // 3. 켠다 - Old·New 칸과 이음 선 자리에 KO 칸 | 세로선 | EN 칸
   await turnOn();
@@ -10605,15 +10605,15 @@ await runStep("assign: Pair view opens a KO | EN document in two columns and giv
   const enShown = await columnIds("en");
   check("the KO column lists the Korean units in source order", JSON.stringify(koShown) === JSON.stringify(koIds), JSON.stringify(koShown));
   check("the EN column lists the English units in source order", JSON.stringify(enShown) === JSON.stringify(enIds), JSON.stringify(enShown));
-  check("the picked row stays picked and the side panel keeps it", (await has(`assign-pair-piece-${a.id}`, "data-sel")) && (await getText(page, "assign-row-id")).trim() === before.rowId);
+  check("the picked row stays picked and the side panel keeps it", (await has(`assign-pair-piece-${a.id}`, "data-sel")) && (await rowIds(page)).trim() === before.rowId);
 
   // 4. 고르기 - 조각을 누르면 그 줄, J는 다음 줄
   await pairPiece(b2.id).click();
   await rowIdIs(b2.display_id);
   check("clicking an EN piece picks its row", await has(`assign-pair-piece-${b2.id}`, "data-sel"));
   await page.keyboard.press("j");
-  await page.waitForFunction((was) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.trim() !== was, b2.display_id, { timeout: T });
-  const nextId = (await getText(page, "assign-row-id")).trim();
+  await page.waitForFunction((was) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.trim() !== was, b2.display_id, { timeout: T });
+  const nextId = (await rowIds(page)).trim();
   const selAfterJ = await page.locator(".pair-piece[data-sel] .pair-piece-id").allInnerTexts();
   check("J moves the picked piece to the next row", JSON.stringify(selAfterJ) === JSON.stringify([nextId]) && !(await has(`assign-pair-piece-${b2.id}`, "data-sel")), `${nextId} ${JSON.stringify(selAfterJ)}`);
 
@@ -10706,7 +10706,7 @@ await runStep("assign: Pair view opens a KO | EN document in two columns and giv
     const frame = el.closest(".pane-body").getBoundingClientRect();
     return box.top >= frame.top && box.top < frame.bottom;
   });
-  const after = { rowId: (await getText(page, "assign-row-id")).trim(), newDoc: await page.locator('[data-testid="assign-new"]').getAttribute("data-doc"), two: await page.locator('[data-testid="assign-view-two"]').getAttribute("aria-pressed") };
+  const after = { rowId: (await rowIds(page)).trim(), newDoc: await page.locator('[data-testid="assign-new"]').getAttribute("data-doc"), two: await page.locator('[data-testid="assign-view-two"]').getAttribute("aria-pressed") };
   check("turning it off gives back the New document, the view and the row", JSON.stringify(after) === JSON.stringify(before), `${JSON.stringify(after)} vs ${JSON.stringify(before)}`);
   check("the picked piece is picked and in view on the Old paper", (await has(`assign-paper-piece-${a.id}`, "data-sel")) && inView);
   check("the link lines are back", (await count('[data-testid="assign-link-lines"]')) === 1);
@@ -10780,7 +10780,7 @@ await runStep("assign: every way out of Pair view shows the picked piece or the 
   // 1. 고른 줄이 용지 아래쪽 - Two documents로 끄면 그 조각이 보인다
   await paperPiece.evaluate((el) => el.scrollIntoView({ block: "center" }));
   await paperPiece.click();
-  await page.waitForFunction((want) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.trim() === want, far.display_id, { timeout: T });
+  await page.waitForFunction((want) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.trim() === want, far.display_id, { timeout: T });
   const farBelow = await paperPiece.evaluate((el) => {
     const pane = el.closest(".pane-body");
     return el.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop - pane.clientHeight;
@@ -10825,7 +10825,7 @@ await runStep("assign: every way out of Pair view shows the picked piece or the 
     await page.locator(`[data-testid="assign-old-doc-option-${docId}"]`).click();
     await page.waitForFunction((id) => document.querySelector('[data-testid="assign-old-doc"]')?.getAttribute("data-value") === String(id), docId, { timeout: T });
   }
-  await page.waitForFunction(() => (document.querySelector('[data-testid="assign-row-id"]')?.textContent?.trim() ?? "–") === "–", null, { timeout: T });
+  await page.waitForFunction(() => (document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.trim() ?? "–") === "–", null, { timeout: T });
   await page.locator('[data-pane="old"] .pane-body').evaluate((el) => { el.scrollTop = el.scrollHeight; });
   await page.waitForTimeout(200);
   const before = await oldScroll();
@@ -10870,7 +10870,7 @@ await runStep("assign: every way out of Pair view shows the picked piece or the 
   const unitsBefore = await countUnits();
   await paperPiece.evaluate((el) => el.scrollIntoView({ block: "center" }));
   await paperPiece.click();
-  await page.waitForFunction((want) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.trim() === want, far.display_id, { timeout: T });
+  await page.waitForFunction((want) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.trim() === want, far.display_id, { timeout: T });
   await turnOn();
   await page.locator(`[data-testid="assign-shape-line-${far.id}"]`).hover();
   await page.locator(`[data-testid="assign-shape-split-${far.id}"]`).click();
@@ -10916,7 +10916,7 @@ await runStep("assign: leaving Pair view on a long document shows a piece picked
   await piece.evaluate((el) => el.scrollIntoView({ block: "center" }));
   await page.waitForTimeout(300);
   await piece.click();
-  await page.waitForFunction((want) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.includes(want), far.display_id, { timeout: T });
+  await page.waitForFunction((want) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.includes(want), far.display_id, { timeout: T });
   // 움직임이 멈출 때까지 기다렸다가 그 조각이 Old 칸 화면 안인가
   const settledInView = async () => {
     let last = -1;
@@ -11399,7 +11399,7 @@ await runStep("assign: Pair view - drag a piece onto its partner to pair or conf
   check("the pieces of a free sentence are drag boxes", (await pairPiece(a.id).getAttribute("data-drag-box")) === "" && (await pairPiece(a2.id).getAttribute("data-drag-box")) === "");
   // 다른 줄(h)을 골라 둔 채 끈다 - 놓은 뒤 고른 줄은 놓기가 고른 짝 줄이고, 놓은 자리의 click은 끌기 층이 삼켜 두 칸에 닿지 않는다
   await pairPiece(h.id).click();
-  await page.waitForFunction((want) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.trim() === want, h.display_id, { timeout: T });
+  await page.waitForFunction((want) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.trim() === want, h.display_id, { timeout: T });
   await installPanesClickCounter(page);
 
   // 1. 끄는 동안 - 표의 메모·놓을 조각의 테두리·출발 조각·따라오는 선 하나. 두 칸의 조각 위를 지나도 React는 다시 그리지 않는다(G11)
@@ -11446,9 +11446,9 @@ await runStep("assign: Pair view - drag a piece onto its partner to pair or conf
   const afterDrop = pairOf(await readView(), a.id);
   check("a and a′ are one confirmed pair made by a person", afterDrop !== null && afterDrop.unit_ids.includes(a2.id) && afterDrop.status === "confirmed" && afterDrop.source === "human", JSON.stringify(afterDrop));
   await page.locator(`[data-testid="assign-pair-lines"] g[data-pair-link="${a.id}:${a2.id}"][data-status="confirmed"]`).waitFor({ timeout: T });
-  await page.waitForFunction((want) => want.every((id) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.includes(id)), [a.display_id, a2.display_id], { timeout: T });
+  await page.waitForFunction((want) => want.every((id) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.includes(id)), [a.display_id, a2.display_id], { timeout: T });
   check("the pair line is drawn, the pair row is picked and the drag marks are gone", JSON.stringify(await readMarks()) === NO_MARKS, JSON.stringify(await readMarks()));
-  const pickedAfterDrop = (await getText(page, "assign-row-id")).trim();
+  const pickedAfterDrop = (await rowIds(page)).trim();
   check("the click after the drop is swallowed and h is no longer the picked row", pairDropClicks === 0 && !pickedAfterDrop.includes(h.display_id), `${pairDropClicks} clicks, row ${pickedAfterDrop}`);
   // Undo는 강조색 글(.btn.ghost보다 앞서야 한다)
   const undoColour = await undoIn(paired.toast).evaluate((el) => {
@@ -11804,7 +11804,7 @@ await runStep("assign: drag an Old piece onto a nearby piece in the other langua
 
   // 다른 줄(q 카드)을 골라 둔 채 끈다 - 놓은 뒤 고른 줄은 놓기가 고른 짝 줄이고 놓은 자리의 click은 Old 칸에 닿지 않는다
   await pieceOf(q.id).click();
-  await page.waitForFunction((want) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.includes(want), q.display_id, { timeout: T });
+  await page.waitForFunction((want) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.includes(want), q.display_id, { timeout: T });
   await installPanesClickCounter(page);
 
   // 1. 끄는 동안 - x를 x′ 위로. Old 조각들 위를 지나도 React는 다시 그리지 않는다(G11)
@@ -11838,8 +11838,8 @@ await runStep("assign: drag an Old piece onto a nearby piece in the other langua
   await page.evaluate(() => { window.__panesClicks = 0; });
   const paired = await dropAndSave(`Paired ${idsOf(x, x2)}`);
   const nearDropClicks = await page.evaluate(() => window.__panesClicks);
-  const pickedPairRow = await page.waitForFunction((want) => want.every((id) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.includes(id)), [x.display_id, x2.display_id], { timeout: T }).then(() => true, () => false);
-  const pickedAfterNear = (await getText(page, "assign-row-id")).trim();
+  const pickedPairRow = await page.waitForFunction((want) => want.every((id) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.includes(id)), [x.display_id, x2.display_id], { timeout: T }).then(() => true, () => false);
+  const pickedAfterNear = (await rowIds(page)).trim();
   check("after the drop the new pair row is picked, not q's, and the click after it is swallowed", pickedPairRow && !pickedAfterNear.includes(q.display_id) && nearDropClicks === 0, `${nearDropClicks} clicks, row ${pickedAfterNear}`);
   check("the drop posts the pair [x, x′] and gets 201", paired.response.status() === 201 && JSON.stringify(JSON.parse(pairRequests.at(-1).body).unit_ids) === JSON.stringify([x.id, x2.id]), `${paired.response.status()} ${pairRequests.at(-1).body}`);
   check("the toast carries Undo", (await undoIn(paired.toast).innerText()).trim() === "Undo");
@@ -11928,8 +11928,8 @@ await runStep("assign: drag an Old piece onto a nearby piece in the other langua
   await startDrag(y.id);
   await moveOnto(y2.id);
   const shapedDrop = await dropAndSave(`Paired ${idsOf(y, y2)}`);
-  const pickedAfterShape = await page.waitForFunction((ids) => ids.every((id) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.includes(id)), [y.display_id, y2.display_id], { timeout: T }).then(() => true, () => false);
-  check("a pair dropped while a New sentence is shaped in place picks the pair row and closes the shaping", pickedAfterShape && (await page.locator('[data-testid="assign-solo"]').count()) === 0, await page.evaluate(() => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.trim() ?? "no row"));
+  const pickedAfterShape = await page.waitForFunction((ids) => ids.every((id) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.includes(id)), [y.display_id, y2.display_id], { timeout: T }).then(() => true, () => false);
+  check("a pair dropped while a New sentence is shaped in place picks the pair row and closes the shaping", pickedAfterShape && (await page.locator('[data-testid="assign-solo"]').count()) === 0, await page.evaluate(() => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.trim() ?? "no row"));
   // 짝은 API로 푼다(위 확인이 실패해 기다린 사이 알림이 사라졌어도 뒤 단계가 돈다)
   check("the API separates y and y′ again", shapedDrop.response.status() === 201 && (await unpair(pairOf(await readView(), y.id).id)).ok());
   await page.waitForLoadState("networkidle");
@@ -12233,7 +12233,7 @@ await runStep("assign: merge keys - Shift+J twice pairs the neighbour of the oth
   const separated = page.waitForResponse((response) => response.request().method() === "DELETE" && /\/pairs\/\d+/.test(response.url()), { timeout: T });
   await page.locator('[data-testid="assign-ctx-unpair"]').click();
   await separated;
-  await page.waitForFunction((id) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.trim() === id, ko.display_id, { timeout: T });
+  await page.waitForFunction((id) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.trim() === id, ko.display_id, { timeout: T });
   await page.waitForLoadState("networkidle");
   await piece.click();
   await page.keyboard.press("Shift+J");

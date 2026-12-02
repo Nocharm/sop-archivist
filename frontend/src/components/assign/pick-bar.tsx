@@ -73,6 +73,7 @@ export function PickBar({ bar, toolLabel, keyOf, busy, testId, note = "", onLink
             data-testid={`${testId}-link`}
             aria-disabled={isLinkOff ? "true" : undefined}
             data-tip={link.reasonKey ? t(link.reasonKey) : undefined}
+            data-tip-side="below"
             onClick={(event) => {
               returnFocus(event);
               if (!isLinkOff) onLink();
@@ -102,6 +103,7 @@ export function PickBar({ bar, toolLabel, keyOf, busy, testId, note = "", onLink
                   aria-disabled={isOff ? "true" : undefined}
                   aria-label={reason ? `${name}: ${reason}` : name}
                   data-tip={reason ? `${name}: ${reason}` : name}
+                  data-tip-side="below"
                   onClick={(event) => {
                     returnFocus(event);
                     // 까닭이 있어 흐린 단추도 부른다 - 화면이 그 까닭을 알린다(busy는 무시)
@@ -117,7 +119,7 @@ export function PickBar({ bar, toolLabel, keyOf, busy, testId, note = "", onLink
             })}
             {startLink && tools.length > 0 && <span className="pick-sep" data-part="sep" aria-hidden />}
             {startLink && (
-              <button type="button" className="mbtn" data-part="start" data-testid={`${testId}-start`} aria-label={t("assign.pick.start")} data-tip={t("assign.pick.start")} onClick={(event) => {
+              <button type="button" className="mbtn" data-part="start" data-testid={`${testId}-start`} aria-label={t("assign.pick.start")} data-tip={t("assign.pick.start")} data-tip-side="below" onClick={(event) => {
                 returnFocus(event);
                 onStartLink(startLink);
               }}>
@@ -128,7 +130,7 @@ export function PickBar({ bar, toolLabel, keyOf, busy, testId, note = "", onLink
               </button>
             )}
             {more.length > 0 && (
-              <button ref={moreRef} type="button" className="mbtn" data-part="more" data-testid={`${testId}-more`} aria-label={moreLabel} data-tip={moreLabel} aria-haspopup="menu" aria-expanded={hidden !== null} onClick={openMore}>
+              <button ref={moreRef} type="button" className="mbtn" data-part="more" data-testid={`${testId}-more`} aria-label={moreLabel} data-tip={moreLabel} data-tip-side="below" aria-haspopup="menu" aria-expanded={hidden !== null} onClick={openMore}>
                 <Ellipsis size={15} strokeWidth={1.5} aria-hidden />
               </button>
             )}

@@ -1,7 +1,7 @@
 // 상자를 스크롤 칸 안에 보이게 하는 scrollTop - 이미 보이면 그대로(null), 위로 나갔으면 위에, 아래로 나갔으면 아래에 맞춘다(scrollIntoView "nearest"와 같은 규칙).
 import { describe, expect, it } from "vitest";
 
-import { findUnitElementId, getRevealScrollTop, pickRevealBlock, readUntransformedBox } from "./reveal-scroll";
+import { findUnitElementId, getRevealScrollTop, getRoomScrollTop, pickRevealBlock, PICK_BAR_ROOM, readUntransformedBox } from "./reveal-scroll";
 
 const view = { top: 44, bottom: 720 };
 
@@ -39,5 +39,19 @@ describe("pickRevealBlock", () => {
   it("keeps the given fit block for a box that fits, start for a tall one", () => {
     expect(pickRevealBlock(56, 676, "nearest")).toBe("nearest");
     expect(pickRevealBlock(800, 676, "nearest")).toBe("start");
+  });
+});
+
+describe("getRoomScrollTop", () => {
+  it("leaves a picked box when its pick bar will fit below it", () => {
+    expect(getRoomScrollTop(view, { top: 500, bottom: 720 - PICK_BAR_ROOM }, 900, PICK_BAR_ROOM)).toBeNull();
+  });
+  it("lifts a box at the pane bottom only by what the pick bar is short", () => {
+    // 아래 끝 700 + 42 - 720 = 22px 모자라다
+    expect(getRoomScrollTop(view, { top: 560, bottom: 700 }, 900, PICK_BAR_ROOM)).toBe(922);
+  });
+  it("never lifts the top of the box above the pane", () => {
+    expect(getRoomScrollTop(view, { top: 60, bottom: 760 }, 900, PICK_BAR_ROOM)).toBe(916);
+    expect(getRoomScrollTop(view, { top: 30, bottom: 760 }, 900, PICK_BAR_ROOM)).toBeNull();
   });
 });

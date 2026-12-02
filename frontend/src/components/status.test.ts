@@ -41,4 +41,13 @@ describe("FilterChip", () => {
     expect(onClick).toHaveBeenCalledTimes(1);
     unmount();
   });
+
+  it("shrinks: the name is a hideable data-clip label and the button keeps its name for screen readers", () => {
+    const { host, unmount } = render(createElement(FilterChip, { tone: "unassigned", label: "Unassigned", count: 49, selected: false, onClick: vi.fn(), testId: "f-un", icon: ListFilter, shrinks: true }));
+    const btn = host.querySelector<HTMLButtonElement>('[data-testid="f-un"]');
+    expect(btn?.querySelector(".schip-l[data-clip]")?.textContent).toBe("Unassigned");
+    expect(btn?.getAttribute("aria-label")).toBe("Unassigned 49");
+    expect(btn?.querySelector(".schip-n")?.textContent).toBe("49");
+    unmount();
+  });
 });

@@ -18,9 +18,17 @@ interface TooltipProps {
   suppressed?: boolean;
   /** 감싼 것이 줄 안에서 폭으로 줄어든다(가운데를 줄이는 파일 이름) - 기본은 줄지 않는다 */
   shrinks?: boolean;
+  /** 감싼 것 안의 `data-clip` 글이 숨었거나(좁은 머리에서 아이콘 · 수만 남은 칩) 잘렸을 때만 띄운다 - 다 보이면 같은 말을 또 띄우지 않는다 */
+  whenClipped?: boolean;
 }
 
-export function Tooltip({ label, children, align = "center", suppressed = false, shrinks = false }: TooltipProps) {
+/** `data-clip` 글이 그려지지 않았거나(display: none) 말줄임으로 잘렸나 */
+function hasClippedText(host: HTMLElement | null): boolean {
+  if (!host) return false;
+  return [...host.querySelectorAll<HTMLElement>("[data-clip]")].some((el) => el.getClientRects().length === 0 || el.scrollWidth > el.clientWidth);
+}
+
+export function Tooltip({ label, children, align = "center", suppressed = false, shrinks = false, whenClipped = false }: TooltipProps) {
   const hostRef = useRef<HTMLSpanElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<number | null>(null);
@@ -44,6 +52,7 @@ export function Tooltip({ label, children, align = "center", suppressed = false,
 
   function show() {
     if (isBoxDragActive()) return;
+    if (whenClipped && !hasClippedText(hostRef.current)) return;
     if (timerRef.current !== null) window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(() => setOpen(true), SHOW_DELAY_MS);
   }

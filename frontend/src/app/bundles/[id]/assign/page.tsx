@@ -234,10 +234,15 @@ export default function AssignPage() {
   const openAiSections = aiOpen.key === aiOpenKey ? aiOpen.sections : NO_SECTIONS;
   const newAiChip = (
     <>
-      <button type="button" className="schip schip-btn new-ai-chip" data-tone="ai_suggested" aria-pressed={view.newAiOnly} data-testid="assign-new-ai-only" onClick={() => changeView({ newAiOnly: !view.newAiOnly })}>
-        <Sparkles size={13} strokeWidth={1.75} className="flex-none" aria-hidden />
-        <Truncate text={t("assign.newAi.only")} revealOnFocus />
-      </button>
+      {/* 칸 머리가 좁으면 이름(.schip-l)이 통째로 숨고 아이콘만 남는다 - 그때만 툴팁(FilterChip shrinks와 같다) */}
+      <Tooltip label={t("assign.newAi.only")} whenClipped>
+        <button type="button" className="schip schip-btn new-ai-chip" data-tone="ai_suggested" aria-pressed={view.newAiOnly} aria-label={t("assign.newAi.only")} data-testid="assign-new-ai-only" onClick={() => changeView({ newAiOnly: !view.newAiOnly })}>
+          <Sparkles size={13} strokeWidth={1.75} className="flex-none" aria-hidden />
+          <span className="schip-l" data-clip="">
+            {t("assign.newAi.only")}
+          </span>
+        </button>
+      </Tooltip>
       {view.newAiOnly && newAiFilter === null && (
         <span className="pane-sub new-ai-hint" data-testid="assign-new-ai-hint">
           {t("assign.newAi.pick")}

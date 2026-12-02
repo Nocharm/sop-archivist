@@ -579,32 +579,32 @@ export function OutputsWorkspace({ mode }: { mode: OutputsMode }) {
             </div>
           ) : tab === "c" && viewC ? (
             <>
-              {/* 앞서 받은 C를 보이는 채 다시 받기가 실패했다 - 위에 붙어 스크롤해도 보이고, 멈춘 저장은 다시 시도로 받은 C 위에서 나간다 */}
-              {outC.error !== null && (
-                <p
-                  className="sticky top-0 z-[2] flex flex-wrap items-center gap-3 border-b border-line bg-surface px-[var(--pad)] py-2 text-[13px] text-ink-2"
-                  role="alert"
-                  data-testid="output-c-reload-error"
-                >
-                  <span>
-                    {`${t("outputs.c.reloadFailed")} ${humanizeApiError(outC.error, t)}${pendingSave === "held" ? ` ${t("outputs.c.waitingReload")}` : ""}`}
-                  </span>
-                  <button type="button" className="btn" data-testid="output-c-reload-retry" onClick={outC.reload}>
-                    <RefreshCw size={14} strokeWidth={1.5} aria-hidden />
-                    {t("common.retry")}
-                  </button>
-                </p>
-              )}
-              <OutputCView
-                data={viewC}
-                resetKey={`c:${key}:${isOrder ? (orderDoc?.target_doc_id ?? 0) : "all"}`}
-                onMove={canEditC ? (docId, locationKey, targetId, dir) => editC(docId, { kind: "move", locationKey, targetId, dir }) : undefined}
-                onIndent={canEditC ? (docId, targetId, depth) => editC(docId, { kind: "indent", targetId, depth }) : undefined}
-                onMark={canEditC ? (docId, targetId, style) => editC(docId, { kind: "style", targetId, style }) : undefined}
-                onPlace={canEditC ? (docId, edit) => editC(docId, edit) : undefined}
-                tobeHref={canEdit ? getNewDocumentsHref(bundleId) : undefined}
-                equis={equisByNode}
-                template={orderTemplateProps} />
+                {/* 앞서 받은 C를 보이는 채 다시 받기가 실패했다 - 위에 붙어 스크롤해도 보이고, 멈춘 저장은 다시 시도로 받은 C 위에서 나간다 */}
+                {outC.error !== null && (
+                  <p
+                    className="sticky top-0 z-[2] flex flex-wrap items-center gap-3 border-b border-line bg-surface px-[var(--pad)] py-2 text-[13px] text-ink-2"
+                    role="alert"
+                    data-testid="output-c-reload-error"
+                  >
+                    <span>
+                      {`${t("outputs.c.reloadFailed")} ${humanizeApiError(outC.error, t)}${pendingSave === "held" ? ` ${t("outputs.c.waitingReload")}` : ""}`}
+                    </span>
+                    <button type="button" className="btn" data-testid="output-c-reload-retry" onClick={outC.reload}>
+                      <RefreshCw size={14} strokeWidth={1.5} aria-hidden />
+                      {t("common.retry")}
+                    </button>
+                  </p>
+                )}
+                <OutputCView
+                  data={viewC}
+                  resetKey={`c:${key}:${isOrder ? (orderDoc?.target_doc_id ?? 0) : "all"}`}
+                  onMove={canEditC ? (docId, locationKey, targetId, dir) => editC(docId, { kind: "move", locationKey, targetId, dir }) : undefined}
+                  onIndent={canEditC ? (docId, targetId, depth) => editC(docId, { kind: "indent", targetId, depth }) : undefined}
+                  onMark={canEditC ? (docId, targetId, style) => editC(docId, { kind: "style", targetId, style }) : undefined}
+                  onPlace={canEditC ? (docId, edit) => editC(docId, edit) : undefined}
+                  tobeHref={canEdit ? getNewDocumentsHref(bundleId) : undefined}
+                  equis={equisByNode}
+                  template={orderTemplateProps} />
             </>
           ) : null}
         </div>
@@ -617,6 +617,7 @@ export function OutputsWorkspace({ mode }: { mode: OutputsMode }) {
         <section className="side-box grid gap-2" data-testid="outputs-summary">
           <h2 className="side-box-title">{t("outputs.summary")}</h2>
           {sum ? (
+            <>
             <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 tabular-nums">
               {SUMMARY_ITEMS.filter((item) => !OPTIONAL_SUMMARY_ITEMS.has(item) || sum[item] > 0).map((item) => (
                 <div key={item} className="contents">
@@ -628,6 +629,9 @@ export function OutputsWorkspace({ mode }: { mode: OutputsMode }) {
               {/* 서버·Excel과 같은 반올림(floor(rate*100 + 0.5)) */}
               <dd className="text-right" data-testid="outputs-sum-rate">{Math.floor(sum.confirmed_rate * 100 + 0.5)}%</dd>
             </dl>
+            {/* Overview 진행 숫자는 그림을 따로 세고 저절로 삭제한 줄을 세지 않는다 - 두 화면의 전체 수가 왜 다른지 밝힌다 */}
+            <p className="text-xs text-ink-3" data-testid="outputs-sum-note">{t("outputs.sumNote")}</p>
+            </>
           ) : (
             <span className="sk h-32 w-full" />
           )}
