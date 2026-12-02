@@ -216,4 +216,20 @@ describe("table names (F10)", () => {
   });
 
   it("folds a repeated table into a line with the same name", () => expect(render({ tables: fold([2]) })).toContain("▸ Table 5 (2) · 배양 조건 · 4 x 2"));
+
+  // 번호 없는 이름은 앱 라벨이라 화면 언어로 - 영어 화면에 서버의 한글 기본값("번호 없는 표 1")이 보이지 않는다
+  it("writes an unnumbered table and figure in the screen language on their heads", () => {
+    const unnumbered = { kind: "table" as const, number: null, text: "번호 없는 표 1", duplicate_index: 0, unnumbered_index: 1 };
+    const figureLabel = { kind: "figure" as const, number: "3", text: "Figure 3", duplicate_index: 0 };
+    const named = buildPaperModel({
+      ...view,
+      blocks: [...view.blocks, block(18, "", { kind: "figure" })],
+      units: [...view.units, unit(40, "", { kind: "figure", block_id: 18, pos_seq: 18, figure_label: figureLabel })],
+      tables: [table(2, 1, 4, 2, { label: unnumbered }), view.tables[1]],
+    });
+    const h = renderToStaticMarkup(createElement(LangProvider, null, createElement(Paper, { model: named, items: named.body, selectedId: null, onUnitClick: noop, testId: "assign-paper", strips: {} })));
+    expect(h).toMatch(/data-testid="assign-paper-table-name-20"[^>]*>Unnumbered table 1</);
+    expect(h).not.toContain("번호 없는 표");
+    expect(h).toMatch(/data-testid="assign-paper-figure-name-40"[^>]*>Figure 3</);
+  });
 });

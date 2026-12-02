@@ -24,15 +24,16 @@ export function readMenuPlace(
   unwrappedTable: ViewTable | null,
   blocks: ReadonlyMap<number, ViewBlock>,
   tables: ReadonlyMap<number, ViewTable>,
+  t: (key: string, vars?: Record<string, string | number>) => string,
 ): MenuPlace {
   const block = blocks.get(target.block_id);
   const row = block && block.row_index !== null ? block.row_index + 1 : null;
   const col = block && block.col_index !== null ? block.col_index + 1 : null;
   if (table !== null && table.table_id !== null && (target.kind === "table" || target.kind === "cell_sentence")) {
     const holder = tables.get(table.table_id);
-    if (holder) return target.kind === "table" ? { kind: "table", table: getTableName(holder), row: null, col: null } : { kind: "cell", table: getTableName(holder), row, col };
+    if (holder) return target.kind === "table" ? { kind: "table", table: getTableName(holder, t), row: null, col: null } : { kind: "cell", table: getTableName(holder, t), row, col };
   }
-  if (unwrappedTable !== null && target.kind === "cell_sentence" && target.group_unit_id === null) return { kind: "unwrapped", table: getTableName(unwrappedTable), row, col };
+  if (unwrappedTable !== null && target.kind === "cell_sentence" && target.group_unit_id === null) return { kind: "unwrapped", table: getTableName(unwrappedTable, t), row, col };
   return { kind: "text" };
 }
 

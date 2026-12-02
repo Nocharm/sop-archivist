@@ -26,11 +26,13 @@ import {
   findTocBundle,
 } from "./common.mjs";
 
-/** 화면이 그리는 표 이름 - 서버가 센 캡션 번호 이름(view tables[].label, F10), 같은 이름의 둘째부터 " (2)"(unwrap-model.getTableName과 같다) */
+/** 화면(en)이 그리는 표 이름 - 서버가 센 캡션 번호 이름(view tables[].label, F10), 번호 없는 이름은 화면 언어(i18n paper.unnumberedTable),
+ *  같은 이름의 둘째부터 " (2)"(unwrap-model.formatLabelName과 같다) */
 function readTableName(table) {
   const label = table?.label;
   if (!label) return "";
-  return label.duplicate_index >= 2 ? `${label.text} (${label.duplicate_index})` : label.text;
+  const base = label.number === null && typeof label.unnumbered_index === "number" ? `Unnumbered ${label.kind} ${label.unnumbered_index}` : label.text;
+  return label.duplicate_index >= 2 ? `${base} (${label.duplicate_index})` : base;
 }
 
 async function showLinkCardDoc(page) {
@@ -1372,7 +1374,7 @@ await runStep("assign: two-level pick - a pair half, a table cell and Del delete
     const view = await getJson(`/documents/${docId}/view`);
     const units = view.units;
     const table = units.find((unit) => unit.kind === "table");
-    // 꼬리표의 표 이름은 서버가 센 이름(F10) - 캡션 없는 이 표는 "번호 없는 표 1"
+    // 꼬리표의 표 이름은 서버가 센 이름(F10) - 캡션 없는 이 표는 영어 화면에서 "Unnumbered table 1"
     const tableName = readTableName(view.tables.find((item) => item.id === table?.table_id));
     return { pair: units.filter((unit) => unit.kind === "sentence" && unit.pair_id !== null), table, tableName, cell: units.find((unit) => unit.kind === "cell_sentence" && unit.group_unit_id === table?.id && unit.text === "합성 온도") };
   };
@@ -4306,7 +4308,7 @@ await runStep("assign: nested table - Output A locates an inner table line from 
   }
   const rows = await (await page.request.get(`${nested.api}/outputs/a?lang=ko`, { headers: nested.headers })).json();
   const row = rows.find((item) => item.source_text === "관리자");
-  // 표 이름은 서버가 센 캡션 번호 이름(F10) - 결과물 A도 view label의 글 그대로(겹침 " (2)"는 화면만)
+  // 표 이름은 서버가 센 캡션 번호 이름(F10) - ko 결과물 A는 view label의 글 그대로(번호 없는 이름의 text는 한글 기본값, 겹침 " (2)"는 화면만)
   check("its place starts at the outer cell", row?.location.place === `${outer.label.text} · 3행 2열 › ${access.label.text} · 2행 1열`, JSON.stringify(row?.location));
   await nested.undo(2);
 });

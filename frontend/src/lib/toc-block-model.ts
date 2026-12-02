@@ -78,7 +78,7 @@ export function readNoiseReason(block: Pick<NoiseBlock, "kind" | "reason">, t: T
 export function describeNoiseUnit(unit: Pick<ViewUnit, "kind" | "text" | "table_id">, tables: ReadonlyMap<number, ViewTable>, t: Translate): string {
   if (unit.kind === "figure") return "[Figure]";
   const table = unit.kind === "table" && unit.table_id !== null ? tables.get(unit.table_id) : undefined;
-  return table ? t("assign.noise.table", { n: getTableName(table), rows: table.n_rows, cols: table.n_cols }) : unit.text;
+  return table ? t("assign.noise.table", { n: getTableName(table, t), rows: table.n_rows, cols: table.n_cols }) : unit.text;
 }
 
 /** 줄 묶기 - 바로 앞 칸도 같은 종류의 삭제된 줄이면 같은 블록에 잇는다(짝 카드와 같은 자리에서 판단) */

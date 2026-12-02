@@ -3,7 +3,7 @@
 // 표 안 표(F2): 벗긴 바깥 표의 칸 사이에 놓인 안쪽 표 줄(아직 표인 것)은 바깥 묶음에 든다. 안쪽 표도 벗기면 제 묶음 · 제 "다시 표로"다(겹마다 따로).
 // 명세: 2026-11-18-1-unwrap-standardize.md F1 · F2 · F12
 
-import type { ViewTable, ViewUnit } from "./api-sop";
+import type { TableLabel, ViewTable, ViewUnit } from "./api-sop";
 import { isBandHeading, type PaperModel, type PaperRow } from "./paper-model";
 import { orderUnwrappedLines } from "./unwrap-order-model";
 
@@ -83,13 +83,26 @@ export function listUnwrapScopes(tables: ReadonlyMap<number, ViewTable>, tableId
   return [tableId, ...bands].map((id) => `t${id}`);
 }
 
-/** 표 이름 - 서버가 센 문서의 캡션 번호 이름(label.text, 결과물 A 위치 칸과 같다), 같은 이름의 둘째부터 " (2)"(F10 - 화면만, Excel은 text 그대로) */
-export function getTableName(table: ViewTable): string {
-  const { text, duplicate_index: index } = table.label;
-  return index >= 2 ? `${text} (${index})` : text;
+type Translate = (key: string, vars?: Record<string, string | number>) => string;
+
+/** 겹침 표시 없는 이름 - 캡션 번호 이름은 서버가 읽은 문서 글(label.text) 그대로, 번호 없는 이름은 앱 라벨이라 화면 언어로(F10) */
+export function formatLabelBase(label: TableLabel, t: Translate): string {
+  if (label.number !== null || typeof label.unnumbered_index !== "number") return label.text;
+  return t(label.kind === "figure" ? "paper.unnumberedFigure" : "paper.unnumberedTable", { n: label.unnumbered_index });
 }
 
-/** 문서에 같은 이름의 표가 또 있다 - 이름 옆 점과 툴팁(F10-R4) */
-export function isTableNameRepeated(table: ViewTable): boolean {
-  return table.label.duplicate_index > 0;
+/** 표 · 그림 이름 - 같은 이름의 둘째부터 " (2)"(F10-R4 - 화면만, 결과물은 겹침 표시 없이) */
+export function formatLabelName(label: TableLabel, t: Translate): string {
+  const base = formatLabelBase(label, t);
+  return label.duplicate_index >= 2 ? `${base} (${label.duplicate_index})` : base;
+}
+
+/** 표 이름 - 서버가 센 문서의 캡션 번호 이름(결과물 A 위치 칸과 같은 이름) */
+export function getTableName(table: ViewTable, t: Translate): string {
+  return formatLabelName(table.label, t);
+}
+
+/** 문서에 같은 이름의 표 · 그림이 또 있다 - 이름 옆 점과 툴팁(F10-R4) */
+export function isLabelRepeated(label: TableLabel): boolean {
+  return label.duplicate_index > 0;
 }

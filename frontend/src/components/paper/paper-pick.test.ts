@@ -6,11 +6,15 @@ import { describe, expect, it } from "vitest";
 
 import type { DocumentView, ViewBlock, ViewUnit } from "@/lib/api-sop";
 import type { DeletedFold } from "@/lib/deleted-fold-model";
-import { LangProvider } from "@/lib/i18n";
+import { interpolateMessage, LangProvider } from "@/lib/i18n";
+import { MESSAGES } from "@/lib/i18n-messages";
 import { buildPaperModel } from "@/lib/paper-model";
 import { buildPickScope } from "@/lib/pick-scope-model";
 
 import { Paper } from "./paper";
+
+/** 화면 문구(en) - 꼬리표의 표 이름이 i18n을 거친다(F10) */
+const t = (key: string, vars?: Record<string, string | number>) => interpolateMessage(MESSAGES.en[key] ?? key, vars);
 
 type PaperProps = Parameters<typeof Paper>[0];
 
@@ -52,9 +56,9 @@ const pairModel = buildPaperModel(view(
 ));
 const tableFold: DeletedFold = { rowKey: "u1", remark: "", kind: "table", lang: "neutral", text: "온도" };
 
-const cellPick: Partial<PaperProps> = { model: tableModel, selectedId: 2, highlightIds: new Set([1]), scope: buildPickScope(2, [1], tableModel.units, tableModel.tables) };
-const pairPick: Partial<PaperProps> = { model: pairModel, selectedId: 5, highlightIds: new Set([5, 6]), scope: buildPickScope(5, [5, 6], pairModel.units, pairModel.tables) };
-const lonePick: Partial<PaperProps> = { model: pairModel, selectedId: 8, highlightIds: new Set([8]), scope: buildPickScope(8, [8], pairModel.units, pairModel.tables) };
+const cellPick: Partial<PaperProps> = { model: tableModel, selectedId: 2, highlightIds: new Set([1]), scope: buildPickScope(2, [1], tableModel.units, tableModel.tables, t) };
+const pairPick: Partial<PaperProps> = { model: pairModel, selectedId: 5, highlightIds: new Set([5, 6]), scope: buildPickScope(5, [5, 6], pairModel.units, pairModel.tables, t) };
+const lonePick: Partial<PaperProps> = { model: pairModel, selectedId: 8, highlightIds: new Set([8]), scope: buildPickScope(8, [8], pairModel.units, pairModel.tables, t) };
 const deletedCellPick: Partial<PaperProps> = { ...cellPick, strips: { deleted: { folds: new Map([[1, tableFold]]) } } };
 
 function html(over: Partial<PaperProps>): string {

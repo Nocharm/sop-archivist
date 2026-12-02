@@ -30,12 +30,18 @@ export function readNavUnit(scope: PickScope): number {
 }
 
 /** 누른 조각 → 두 겹 고름. 묶인 칸 문장은 표 묶음, 같은 짝이 둘 이상인 줄은 짝 묶음, 그 밖(표 머리를 누른 표 · 벗긴 줄 · 그림 · 외톨이)은 묶음 없음 */
-export function buildPickScope(unitId: number, rowUnitIds: readonly number[], units: ReadonlyMap<number, ViewUnit>, tables: ReadonlyMap<number, ViewTable>): PickScope {
+export function buildPickScope(
+  unitId: number,
+  rowUnitIds: readonly number[],
+  units: ReadonlyMap<number, ViewUnit>,
+  tables: ReadonlyMap<number, ViewTable>,
+  t: (key: string, vars?: Record<string, string | number>) => string,
+): PickScope {
   const boxId = resolveBoxUnit(unitId, units);
   if (units.get(unitId)?.kind === "cell_sentence" && boxId !== unitId) {
     const tableId = units.get(boxId)?.table_id ?? null;
     const table = tableId === null ? undefined : tables.get(tableId);
-    return { unitId, boxId, group: { kind: "table", unitIds: rowUnitIds, table: table ? getTableName(table) : null } };
+    return { unitId, boxId, group: { kind: "table", unitIds: rowUnitIds, table: table ? getTableName(table, t) : null } };
   }
   const pairId = units.get(boxId)?.pair_id ?? null;
   const mates = pairId === null ? [] : rowUnitIds.filter((id) => units.get(id)?.pair_id === pairId);

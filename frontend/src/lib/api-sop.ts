@@ -351,13 +351,16 @@ export type CoverStatus = "unassigned" | "ai_suggested" | "confirmed" | "on_hold
 /** (블록 id, 시작, 끝) - 끝은 포함하지 않는다 */
 export type UnitSpan = [number, number, number];
 
-/** 표 이름(F10) - 서버가 문서의 캡션 번호로 센다(table_labels.py). 화면은 text를 그대로 쓰고 사본을 두지 않는다.
- *  duplicate_index - 0은 문서에 같은 이름이 없음, 1부터는 같은 이름 가운데 차례(둘째부터 " (2)", 겹친 것 모두 점) */
+/** 표 · 그림 이름(F10) - 서버가 문서의 캡션 번호로 센다(table_labels.py). 화면은 text를 그대로 쓰고 사본을 두지 않는다(unwrap-model.formatLabelName).
+ *  duplicate_index - 0은 문서에 같은 이름이 없음, 1부터는 같은 이름 가운데 차례(둘째부터 " (2)", 겹친 것 모두 점)
+ *  unnumbered_index - 캡션 번호가 없을 때(number null)의 차례 - 화면이 제 언어로 "Unnumbered table n" · "번호 없는 표 n"을 짓는다(text는 한글 기본값).
+ *  서버는 늘 싣는다(시험 자료가 줄여 쓰게 선택 칸) */
 export interface TableLabel {
   kind: "table" | "figure";
   number: string | null;
   text: string;
   duplicate_index: number;
+  unnumbered_index?: number | null;
 }
 
 export interface ViewTable {
@@ -477,6 +480,8 @@ export interface ViewUnit {
   from_heading?: boolean;
   /** 캡션 하나를 같이 쓰는 그림 묶음(F7 ⑥)의 첫 그림 - 이 그림이 그 그림의 캡션을 같이 쓴다. 첫 그림 자신·묶이지 않은 단위는 null. 편집 group_figures·ungroup_figures가 오간다 */
   caption_figure_id?: number | null;
+  /** 그림 단위만 - 캡션 번호 이름 "Figure 3" · 번호 없는 그림(F10), 그림이 아니면 null. 서버는 늘 싣는다(시험 자료가 줄여 쓰게 선택 칸) */
+  figure_label?: TableLabel | null;
   /** 짝 카드 안 순서(lib/pair-order-model orderPairCard) - 편집 reorder_pair가 매긴다. 바꾼 적 없으면 null(원문 순서) */
   pair_seq?: number | null;
   /** 벗긴 표 덩이 안 줄 순서(lib/unwrap-order-model orderUnwrapped) - 편집 reorder_unwrapped가 매기고 다시 표로가 비운다. 없으면 원문 앞 줄의 값을 빌린다 */

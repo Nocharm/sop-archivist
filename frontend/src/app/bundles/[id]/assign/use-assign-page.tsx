@@ -47,7 +47,7 @@ import { buildAssignMenu, buildUnwrappedTableItems, getPairPickBlocker, getPairS
 import { listHeadingBackUnits } from "@/lib/heading-shift-model";
 import { readMenuReach, type MenuReach } from "@/lib/menu-reach-model";
 import { buildMenuSections, readMenuPlace, type MenuPlace, type MenuSection } from "@/lib/menu-section-model";
-import { countDecidedLines, getTableName, getUnitUnwrapTable, listUnwrapScopes } from "@/lib/unwrap-model";
+import { countDecidedLines, formatLabelBase, getTableName, getUnitUnwrapTable, listUnwrapScopes } from "@/lib/unwrap-model";
 import { isOnScreen } from "@/lib/unwrap-motion";
 import { resolveLineParam } from "@/lib/assign-line-param";
 import { readAssignView, writeAssignView } from "@/lib/assign-view-prefs";
@@ -943,7 +943,7 @@ export function useAssignPage() {
   useRegisterAiAcceptOffer(canEdit ? { bundleId, counts: acceptCounts } : null, setAcceptKind);
   const paperModel = useMemo(() => (oldView ? buildPaperModel(oldView) : null), [oldView]);
   // 두 겹 고름 - 용지가 진한 쪽(누른 조각)과 묶음(짝 카드 · 표의 얇은 테 · 꼬리표)을 그리고 J/K가 박스에서 걷는다
-  const pickScope = pickedId !== null && row !== null && paperModel ? buildPickScope(pickedId, row.unitIds, paperModel.units, paperModel.tables) : null;
+  const pickScope = pickedId !== null && row !== null && paperModel ? buildPickScope(pickedId, row.unitIds, paperModel.units, paperModel.tables, t) : null;
   // 처리 중인 일의 알약 · 쉬머 · 잠금 - 같은 목록이면 같은 값이라 용지의 먼 덩어리를 다시 그리지 않는다
   const pendingList = focusCtl.pending;
   const queueState = commands.state;
@@ -1033,8 +1033,12 @@ export function useAssignPage() {
         answers: counterparts.data ?? NO_COUNTERPARTS,
         plan: followPlan,
         onPick: (tableId: number, sourceTableId: number | null) => {
+          // 짝 표는 이름 하나를 함께 쓴다(F10) - 고름 뒤 그 문서 보기도 다시 읽어 머리 줄 · 꼬리표가 새 이름이 된다
           setTableCounterpart(bundleId, oldDocId, tableId, sourceTableId).then(
-            () => counterparts.reload(),
+            () => {
+              counterparts.reload();
+              requestReload({ ...NO_RELOAD_ASK, docs: [oldDocId] });
+            },
             (err: unknown) => showToast(humanizeApiError(err, t), "error"),
           );
         },
@@ -1820,7 +1824,7 @@ export function useAssignPage() {
   // 우클릭 메뉴의 구역(C2) - 표 칸이면 이 칸 위 · 이 표 아래, 벗긴 표의 줄이면 이 칸 아래 다시 표로 · AI 순서, 그 밖은 지금 두 묶음
   const ctxTable = findTableOf(ctxFound?.shape ?? null, ctxTarget);
   const ctxUnwrapped = ctxFound && ctxTarget && ctxTarget.kind === "cell_sentence" && ctxTarget.group_unit_id === null && ctxTarget.table_id !== null ? (ctxFound.shape.model.unwrapped.get(ctxTarget.table_id) ?? null) : null;
-  const ctxPlace: MenuPlace = ctxFound && ctxTarget ? readMenuPlace(ctxTarget, ctxTable, ctxUnwrapped, new Map(ctxFound.shape.view.blocks.map((block) => [block.id, block])), ctxFound.shape.model.tables) : { kind: "text" };
+  const ctxPlace: MenuPlace = ctxFound && ctxTarget ? readMenuPlace(ctxTarget, ctxTable, ctxUnwrapped, new Map(ctxFound.shape.view.blocks.map((block) => [block.id, block])), ctxFound.shape.model.tables, t) : { kind: "text" };
   // 칠은 문서 쪽이 아니라 그린 용지로 - 한 단에서 연 New 문서도 왼쪽 용지(data-pane="old")에 그려진다
   const ctxSide: "old" | "new" = ctxFound?.shape === rightShape ? "new" : "old";
   // New 문서의 단위에는 보낼 곳이 없다 - 고치기 묶음만(양 단 · 한 단 어느 용지든 같은 구역)
@@ -2212,8 +2216,8 @@ export function useAssignPage() {
     }
     const tableOp = op?.type === "set_layout_table" ? op : null;
     const table = tableOp ? [...(viewList ?? []), ...(newView ? [newView] : [])].flatMap((view) => view.tables).find((item) => item.id === tableOp.table_id) : undefined;
-    // 표 이름은 서버가 센 문서의 캡션 번호(F10) - ko 을/를은 이름 끝 번호의 소리, 이름을 모르면 그냥 "표"
-    const tableNumber = table ? { n: getTableName(table), p: readObjectParticle(table.label.text) } : { n: t("split.table"), p: "를" };
+    // 표 이름은 서버가 센 문서의 캡션 번호(F10) - ko 을/를은 겹침 표시 " (2)" 앞 이름 끝 번호의 소리, 이름을 모르면 그냥 "표"
+    const tableNumber = table ? { n: getTableName(table, t), p: readObjectParticle(formatLabelBase(table.label, t)) } : { n: t("split.table"), p: "를" };
     const newAsk = tableOp ? describeNewTableAsk(ask) : null;
     if (tableOp && newAsk) {
       return {

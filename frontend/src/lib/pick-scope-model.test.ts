@@ -2,9 +2,14 @@
 import { describe, expect, it } from "vitest";
 
 import type { ViewTable, ViewUnit } from "@/lib/api-sop";
+import { interpolateMessage } from "@/lib/i18n";
+import { MESSAGES } from "@/lib/i18n-messages";
 import { resolvePickUnit } from "@/lib/paper-model";
 
 import { buildPickScope, buildShapeTargets, pickShapeScope, readNavUnit, readRowKeyOf, resolveBoxUnit } from "./pick-scope-model";
+
+/** 화면 문구(en) - 표 이름의 번호 없는 이름이 i18n을 거친다(F10) */
+const t = (key: string, vars?: Record<string, string | number>) => interpolateMessage(MESSAGES.en[key] ?? key, vars);
 
 function u(id: number, over: Partial<ViewUnit> = {}): ViewUnit {
   return {
@@ -30,21 +35,21 @@ const unwrappedUnits = toMap(unitList.map((unit) => (unit.id === 2 ? { ...unit, 
 const tables = new Map<number, ViewTable>([[10, { id: 10, table_index: 1, label: { kind: "table", number: "2", text: "Table 2", duplicate_index: 0 }, parent_table_id: null, part: "body", n_rows: 3, n_cols: 3, is_layout: false, is_band: false, anchor: null }]]);
 
 describe("buildPickScope", () => {
-  it("a table cell is the picked unit and its table is the box", () => expect(buildPickScope(2, [1], units, tables)).toEqual({ unitId: 2, boxId: 1, group: { kind: "table", unitIds: [1], table: "Table 2" } }));
+  it("a table cell is the picked unit and its table is the box", () => expect(buildPickScope(2, [1], units, tables, t)).toEqual({ unitId: 2, boxId: 1, group: { kind: "table", unitIds: [1], table: "Table 2" } }));
 
-  it("a pair half keeps itself as the box and names the pair", () => expect(buildPickScope(5, [5, 6], units, tables)).toEqual({ unitId: 5, boxId: 5, group: { kind: "pair", unitIds: [5, 6], table: null } }));
+  it("a pair half keeps itself as the box and names the pair", () => expect(buildPickScope(5, [5, 6], units, tables, t)).toEqual({ unitId: 5, boxId: 5, group: { kind: "pair", unitIds: [5, 6], table: null } }));
 
   it("a whole table, a figure and a lone line have no group", () => {
-    for (const id of [1, 7, 8]) expect(buildPickScope(id, [id], units, tables).group).toBeNull();
+    for (const id of [1, 7, 8]) expect(buildPickScope(id, [id], units, tables, t).group).toBeNull();
   });
 
-  it("an unwrapped cell line is its own box", () => expect(buildPickScope(9, [9], units, tables)).toMatchObject({ boxId: 9, group: null }));
+  it("an unwrapped cell line is its own box", () => expect(buildPickScope(9, [9], units, tables, t)).toMatchObject({ boxId: 9, group: null }));
 
-  it("keeps the cell when its table is unwrapped", () => expect(buildPickScope(2, [2], unwrappedUnits, tables)).toMatchObject({ unitId: 2, boxId: 2 }));
+  it("keeps the cell when its table is unwrapped", () => expect(buildPickScope(2, [2], unwrappedUnits, tables, t)).toMatchObject({ unitId: 2, boxId: 2 }));
 });
 
 describe("readNavUnit", () => {
-  it("J and K walk from the box, not from the cell", () => expect(readNavUnit(buildPickScope(2, [1], units, tables))).toBe(1));
+  it("J and K walk from the box, not from the cell", () => expect(readNavUnit(buildPickScope(2, [1], units, tables, t))).toBe(1));
 });
 
 describe("readRowKeyOf", () => {
@@ -64,8 +69,8 @@ describe("resolvePickUnit and resolveBoxUnit", () => {
 
 describe("buildShapeTargets", () => {
   const at = (id: number) => units.get(id) as ViewUnit;
-  const cellScope = buildPickScope(2, [1], units, tables);
-  const pairScope = (id: number) => buildPickScope(id, [5, 6], units, tables);
+  const cellScope = buildPickScope(2, [1], units, tables, t);
+  const pairScope = (id: number) => buildPickScope(id, [5, 6], units, tables, t);
 
   it("puts the pressed cell first and keeps Unwrap on the table line only", () => {
     const targets = buildShapeTargets(cellScope, [at(1)], at(2));
@@ -78,7 +83,7 @@ describe("buildShapeTargets", () => {
 });
 
 describe("pickShapeScope", () => {
-  const cellScope = buildPickScope(2, [1], units, tables);
+  const cellScope = buildPickScope(2, [1], units, tables, t);
 
   it("orders by the pressed New piece, not by the Old pick, when Shape is on the New side", () => {
     const scope = pickShapeScope(cellScope, 6, true);

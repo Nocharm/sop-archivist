@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import type { ViewBlock, ViewTable, ViewUnit } from "./api-sop";
+import { interpolateMessage } from "./i18n";
+import { MESSAGES } from "./i18n-messages";
 import { buildAssignMenu, type AssignMenuAction, type AssignMenuContext, type AssignMenuGroups, type AssignMenuItem } from "./assign-context-menu-model";
 import { buildMenuSections, readMenuPlace, type MenuPlace, type MenuSection } from "./menu-section-model";
+
+/** 화면 문구(en) - 표 이름의 번호 없는 이름이 i18n을 거친다(F10) */
+const t = (key: string, vars?: Record<string, string | number>) => interpolateMessage(MESSAGES.en[key] ?? key, vars);
 
 function item(action: AssignMenuAction, over: Partial<AssignMenuItem> = {}): AssignMenuItem {
   return { action, enabled: true, ...over };
@@ -81,24 +86,24 @@ describe("readMenuPlace", () => {
   const cell = unit(2, { kind: "cell_sentence", group_unit_id: 10, table_id: 7 });
 
   it("reads row and column from the cell block, and the table number", () => {
-    expect(readMenuPlace(cell, tableUnit, null, blocks, tables)).toEqual({ kind: "cell", table: "Table 5", row: 2, col: 2 });
+    expect(readMenuPlace(cell, tableUnit, null, blocks, tables, t)).toEqual({ kind: "cell", table: "Table 5", row: 2, col: 2 });
   });
 
   it("reads a table head as the table", () => {
-    expect(readMenuPlace(tableUnit, tableUnit, null, blocks, tables)).toEqual({ kind: "table", table: "Table 5", row: null, col: null });
+    expect(readMenuPlace(tableUnit, tableUnit, null, blocks, tables, t)).toEqual({ kind: "table", table: "Table 5", row: null, col: null });
   });
 
   it("reads an unwrapped cell line", () => {
     const line = unit(2, { kind: "cell_sentence", table_id: 7 });
-    expect(readMenuPlace(line, null, tables.get(7) ?? null, blocks, tables)).toEqual({ kind: "unwrapped", table: "Table 5", row: 2, col: 2 });
+    expect(readMenuPlace(line, null, tables.get(7) ?? null, blocks, tables, t)).toEqual({ kind: "unwrapped", table: "Table 5", row: 2, col: 2 });
   });
 
   it("keeps a caption of a table as plain text", () => {
-    expect(readMenuPlace(unit(3, { kind: "caption", group_unit_id: 10 }), tableUnit, null, blocks, tables)).toEqual({ kind: "text" });
+    expect(readMenuPlace(unit(3, { kind: "caption", group_unit_id: 10 }), tableUnit, null, blocks, tables, t)).toEqual({ kind: "text" });
   });
 
   it("keeps a sentence outside tables as plain text", () => {
-    expect(readMenuPlace(unit(4, {}), null, null, blocks, tables)).toEqual({ kind: "text" });
+    expect(readMenuPlace(unit(4, {}), null, null, blocks, tables, t)).toEqual({ kind: "text" });
   });
 });
 
@@ -113,7 +118,7 @@ describe("New table menus (two-pane and one-pane alike)", () => {
   // Old 줄이 확정이어도 New 메뉴에는 배정 항목이 없다
   const menuOf = (target: ViewUnit, over: Partial<AssignMenuContext> = {}) =>
     buildAssignMenu({ target, prev: target === cell ? full(1, { kind: "cell_sentence", group_unit_id: 10, table_id: 7 }) : null, next: null, readOnly: false, rowStatus: "confirmed", isDecided: () => true, hasDraft: () => false, canSplit: true, table, ...over });
-  const sectionsOf = (target: ViewUnit, over: Partial<AssignMenuContext> = {}) => buildMenuSections(menuOf(target, over), readMenuPlace(target, table, null, blocks, tables), [], "new");
+  const sectionsOf = (target: ViewUnit, over: Partial<AssignMenuContext> = {}) => buildMenuSections(menuOf(target, over), readMenuPlace(target, table, null, blocks, tables, t), [], "new");
   const all = (sections: MenuSection[]) => sections.flatMap(actions);
 
   it("gives a New cell this cell then this table, without assignment items", () => {
