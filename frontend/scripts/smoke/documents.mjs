@@ -486,7 +486,7 @@ await runStep("new documents: nested rows, N/A detail, each cell saves as you le
   await page.keyboard.press("Enter");
   await settleToBe(page);
   const added = (await readToBe(page, halfBundleId)).docs.find((doc) => doc.code === "WI-99");
-  check("a number and Enter add a saved row, as a WI under the SOP", added !== undefined && added.doc_type === "wi" && added.parent_code === "SOP-CF");
+  check("a number and Enter add a saved row, as a WI with no parent SOP", added !== undefined && added.doc_type === "wi" && added.parent_code === null);
   // 이미 있는 번호는 더하지 않고 알린다
   await page.locator('[data-testid="tobe-add-code"]').fill("WI-99");
   await page.keyboard.press("Enter");
@@ -1301,14 +1301,14 @@ await runStep("new documents: the add field says what it will add, a row shows i
   const addBox = await getBox(page, "tobe-add-row");
   const firstRowBox = await page.locator(TOBE_ROWS).first().boundingBox();
   check("the add field sits above the first row", addBox !== null && firstRowBox !== null && addBox.y < firstRowBox.y, `${addBox?.y} vs ${firstRowBox?.y}`);
-  // 2. 미리 보기 - 적는 동안 무엇이 더해질지(종류 · 어느 SOP 아래), 이미 있는 번호면 Add가 꺼진다
+  // 2. 미리 보기 - 적는 동안 무엇이 더해질지(종류), 이미 있는 번호면 Add가 꺼진다
   const input = page.locator('[data-testid="tobe-add-code"]');
   const readPreview = async () => ((await page.locator('[data-testid="tobe-add-preview"]').textContent()) ?? "").trim();
   const previewIs = (text) =>
     page.waitForFunction((want) => (document.querySelector('[data-testid="tobe-add-preview"]')?.textContent ?? "").trim() === want, text, { timeout: 2000 }).then(() => true, () => false);
   check("the preview speaks politely to screen readers", (await page.locator('[data-testid="tobe-add-preview"]').getAttribute("aria-live")) === "polite");
   await input.fill("WI-77");
-  check("a WI number says which SOP it goes under", await previewIs("Adds WI WI-77 under SOP-CF"), await readPreview());
+  check("a WI number says it adds a WI", await previewIs("Adds WI WI-77"), await readPreview());
   await input.fill("SOP-77");
   check("an SOP number says it adds an SOP", await previewIs("Adds SOP SOP-77"), await readPreview());
   const firstWi = tobe.docs.find((doc) => doc.doc_type === "wi");
@@ -1319,7 +1319,7 @@ await runStep("new documents: the add field says what it will add, a row shows i
   check("several numbers are counted", await previewIs("Adds 2 documents"), await readPreview());
   await input.fill("");
   check("an empty field shows the hint", await previewIs("Type a number and press Enter. Paste several lines to add them all."), await readPreview());
-  // 3. 더하면 그 줄이 SOP-CF 아래에 생겨 잠깐 강조되고 화면 안에 있다. 포커스는 비운 칸에 남는다
+  // 3. 더하면 그 줄이 상위 없이 목록 끝(No parent SOP 묶음)에 생겨 잠깐 강조되고 화면 안에 있다. 포커스는 비운 칸에 남는다
   let added = null;
   try {
     await input.fill("WI-77");
@@ -1332,12 +1332,10 @@ await runStep("new documents: the add field says what it will add, a row shows i
       .then(() => true, () => false);
     check("the added row flashes", flashed);
     const shown = await page.locator('[data-testid="tobe-list"] [data-testid$="-code-text"]').evaluateAll((els) => els.map((el) => (el.textContent ?? "").trim()));
-    const sopAt = shown.indexOf("SOP-CF");
-    const addedAt = shown.indexOf("WI-77");
-    const between = shown.slice(sopAt + 1, addedAt);
+    // 상위 없는 새 WI는 상위(직접 · 참조)가 없어 들여쓰기 없이 목록 끝 No parent SOP 묶음에 선다
     check(
-      "it sits under SOP-CF as a nested WI",
-      added.parent_code === "SOP-CF" && sopAt >= 0 && addedAt > sopAt && (await addedRow.getAttribute("data-child")) !== null && between.every((code) => tobe.docs.find((doc) => doc.code === code)?.doc_type === "wi"),
+      "it has no parent SOP and sits last on the list, not nested",
+      added.parent_code === null && shown.at(-1) === "WI-77" && (await addedRow.getAttribute("data-child")) === null && (await page.locator(`[data-testid="tobe-id-${added.id}-no-parent"]`).count()) === 1,
       shown.join(","),
     );
     const inView = await page
@@ -2516,7 +2514,7 @@ await runStep("documents: AI reads a free-form list into New rows", { drafting: 
   await page.waitForLoadState("networkidle");
   const after = await readTobe();
   const byCode = Object.fromEntries(after.docs.map((doc) => [doc.code, doc]));
-  check("the picked rows are on the New list with kind, parent and title", after.docs.length === 4 && byCode["WI-QC-0301"]?.parent_code === "SOP-QC-0300" && byCode["QC-0400"]?.doc_type === "sop" && byCode["SOP-QC-0300"]?.title === "Synthetic cold storage", JSON.stringify(after.docs.map((doc) => [doc.code, doc.doc_type, doc.parent_code])));
+  check("the picked rows are on the New list with kind and title, and no parent SOP", after.docs.length === 4 && byCode["WI-QC-0301"]?.parent_code === null && byCode["QC-0400"]?.doc_type === "sop" && byCode["SOP-QC-0300"]?.title === "Synthetic cold storage", JSON.stringify(after.docs.map((doc) => [doc.code, doc.doc_type, doc.parent_code])));
   check("the WI's steps came with it", after.wi_steps.filter((item) => item.code === "WI-QC-0301").length > 0);
   // 목록은 창이 닫힌 뒤 다시 받는다 - 넷째 줄이 그려질 때까지 기다린다
   await page.locator('[data-testid^="tobe-id-"][data-testid$="-code-text"]').nth(3).waitFor({ timeout: T });
