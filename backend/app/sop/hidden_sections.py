@@ -2,7 +2,8 @@
 
 숨김은 표시 한 행(`target_hidden_sections`)뿐이다 — 새 문장 · 이음은 지우지 않고 범위도 저장하지 않는다. 숨긴 구역을 빼야 하는 읽기
 (추천 후보 · 같은 글 · AI 계획 · 결과물 · 진행 수)는 모두 `load_hidden_target_ids`를 부르고, 범위 규칙을 다시 쓰지 않는다.
-저절로 숨긴 줄(잡음 표시)은 새 문장이 없어 여기 들지 않는다.
+저절로 숨긴 줄(잡음 표시)은 새 문장이 없어 여기 들지 않는다. 숨긴 문장으로 잇자는 AI 제안도 행은 그대로 두고 읽을 때 거른다
+(`load_unseen_suggestion_ids`).
 """
 
 from collections import defaultdict
@@ -15,7 +16,7 @@ from sqlalchemy import ColumnElement, case, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
-from app.sop.ai.apply import close_unused_suggestions
+from app.sop.ai.apply import OFFERED_KINDS, find_covering, load_live_suggestions
 from app.sop.constants import TRAILING_PARTS
 from app.sop.detach import CONFIRMED, ORIGIN_NEW_DOC, ORIGIN_TRANSLATION, TRANSLATED_TARGET_ID
 from app.sop.errors import raise_rule
@@ -265,6 +266,32 @@ async def load_hidden_target_ids(session: AsyncSession, bundle_id: int) -> froze
     return await load_hidden_targets(session, [bundle_id])
 
 
+async def load_unseen_suggestion_ids(session: AsyncSession, bundle_id: int) -> frozenset[int]:
+    """숨긴 새 문장으로 잇자는 살아 있는 분류 · 묶기 제안 — 숨긴 동안 사람이 볼 수 없는 제안이다(F9-R3 "읽을 때 거른다").
+
+    숨기기는 제안 행을 바꾸지 않는다(풀면 그대로 돌아온다). 사람에게 내는 읽기(제안 목록 · 한꺼번에 받기 · 개요의 대기 수)가 이것을 빼고,
+    받지 않고 다르게 정한 줄의 정리(`adoption.judge_unused_suggestions`)는 이것을 버림으로 세지 않는다. AI 쪽(분류 · 계획)은 거르지 않는다 —
+    그 줄에 살아 있는 제안이 하나라는 것은 그대로여야 하고, Match를 다시 누르면 계획이 보이는 문장만으로 다시 써 이 제안을 밀어낸다.
+    숨긴 것이 없는 묶음은 질의 한 번이다.
+    """
+    hidden = await load_hidden_target_ids(session, bundle_id)
+    if not hidden:
+        return frozenset()
+    live = await load_live_suggestions(session, bundle_id, OFFERED_KINDS)
+    return frozenset(suggestion.id for suggestion in find_covering(live, target_ids=hidden))
+
+
+async def load_seen_suggestions(
+    session: AsyncSession, bundle_id: int, kinds: Collection[str], *, document_id: int | None = None
+) -> list[AiSuggestion]:
+    """사람에게 낼 살아 있는 제안 — `ai.apply.load_live_suggestions`에서 숨긴 새 문장으로 잇자는 것을 뺀다."""
+    live = await load_live_suggestions(session, bundle_id, kinds, document_id=document_id)
+    if not live:
+        return live
+    unseen = await load_unseen_suggestion_ids(session, bundle_id)
+    return [suggestion for suggestion in live if suggestion.id not in unseen]
+
+
 async def load_reopened_unit_ids(
     session: AsyncSession, bundle_ids: Collection[int], hidden_target_ids: Collection[int] | None = None
 ) -> frozenset[int]:
@@ -338,8 +365,8 @@ async def hide_section(
     """New 문서의 본문 제목 하나와 그 아래를 숨긴다 — 표시 한 행만 쓰고 새 문장 · 이음은 그대로 둔다. 잠금 · 커밋은 호출부가 한다.
 
     본문 제목이 아니면 422 not_a_section_heading. 숨길 문장에 이음이 있으면 confirm 없이는 409 hidden_section_has_links{link_count}로
-    화면이 먼저 묻는다(F9-R4). 이미 숨긴 제목이면 그 행을 그대로 돌려준다(두 번 눌러도 한 행). 숨긴 문장을 덮는 살아 있는 분류 · 묶기
-    제안은 밀어낸다(stale) — 풀어도 돌아오지 않으니 필요하면 Match를 다시 누른다.
+    화면이 먼저 묻는다(F9-R4). 이미 숨긴 제목이면 그 행을 그대로 돌려준다(두 번 눌러도 한 행). 숨긴 문장으로 잇자는 살아 있는 AI 제안은
+    건드리지 않는다 — 읽는 쪽이 거르고(`load_unseen_suggestion_ids`) 풀면 그대로 돌아온다.
     """
     rows = (await _load_section_rows(session, [document.id])).get(document.id, []) if document.side == "new" else []
     found = find_section_units(rows, [heading_unit_id])
@@ -363,8 +390,6 @@ async def hide_section(
         session.add(mark)
         await session.flush()
         existing = mark.id
-        # 숨긴 문장으로 잇자는 살아 있는 AI 제안은 추천에서 뺀다(F9-R3) — 받은 것이 아니라 채택은 남기지 않는다. 되돌리면 단계가 되살린다
-        await close_unused_suggestions(session, document.bundle_id, target_ids=target_ids)
         record_event(
             session, bundle_id=document.bundle_id, actor=actor, action="section.hide", target_type="unit",
             target_ids=[heading_unit_id], detail={"document_id": document.id, "link_count": link_count},

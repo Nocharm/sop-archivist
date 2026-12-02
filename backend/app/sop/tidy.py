@@ -13,12 +13,12 @@ from sqlalchemy import Row, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
-from app.sop.ai.apply import load_live_suggestions
 from app.sop.ai.constants import WAITING_KINDS
 from app.sop.captions import CAPTION_KIND
 from app.sop.decisions import find_captioned_units
 from app.sop.detach import UNASSIGNED
 from app.sop.groups import TABLE_UNIT_KINDS, select_in_chunks
+from app.sop.hidden_sections import load_seen_suggestions
 from app.sop.models import TargetDoc, TargetSentence, TargetSource, Unit, UnitDecision, UnitRef
 from app.sop.refs import REF_KINDS, load_proposing_extractions, read_ref_state
 from app.sop.snapshot import FIGURE_KIND, ROW_KEY, select_judged_units
@@ -108,9 +108,9 @@ async def _find_linked_to_written(session: AsyncSession, unit_ids: list[int]) ->
 async def _count_waiting(session: AsyncSession, bundle_id: int, units: Sequence[Row[Any]]) -> int:
     """살아 있는 제안 가운데 덮는 단위가 모두 활성이고 그 줄이 안 정함인 것 — 프런트 `countWaitingSuggestions`와 같은 규칙.
 
-    Old 단위가 없는 제안(신규)은 안 정한 줄이 없어 세지 않는다.
+    Old 단위가 없는 제안(신규)은 안 정한 줄이 없어 세지 않는다. 숨긴 New 구역으로 잇자는 제안은 화면에 없어 세지 않는다(F9).
     """
-    live = await load_live_suggestions(session, bundle_id, WAITING_KINDS)
+    live = await load_seen_suggestions(session, bundle_id, WAITING_KINDS)
     if not live:
         return 0
     statuses: dict[int, list[str]] = defaultdict(list)

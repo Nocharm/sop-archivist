@@ -17,7 +17,6 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sop.ai.adoption import build_rewrite_shapes
-from app.sop.ai.apply import load_live_suggestions
 from app.sop.ai.classify import hash_unit
 from app.sop.decision_steps import UndoMetaIn
 from app.sop.decisions import (
@@ -33,6 +32,7 @@ from app.sop.decisions import (
 from app.sop.detach import ORIGIN_NEW_DOC, UNASSIGNED
 from app.sop.errors import raise_rule
 from app.sop.groups import TABLE_UNIT_KINDS, select_in_chunks
+from app.sop.hidden_sections import load_seen_suggestions
 from app.sop.match import MAX_BULK_MATCH, NEW_SHAPE, BulkMatchIn, NewItemIn, confirm_in_bulk
 from app.sop.membership import ensure_editable, lock_bundle
 from app.sop.models import AiJob, AiSuggestion, Bundle, TargetSentence, TargetSource, Unit, UnitDecision, UnitPairMember
@@ -276,7 +276,8 @@ async def preview_accept(
     session: AsyncSession, bundle_id: int, kind: AcceptKind, document_id: int | None
 ) -> AcceptPreviewOut:
     """지금 받을 수 있는 제안 — 문서 범위는 그 Old 문서의 제안만(신규는 Old 문서가 없어 Bundle 범위에만 든다)."""
-    suggestions = await load_live_suggestions(session, bundle_id, (kind,), document_id=document_id)
+    # 숨긴 구역으로 잇자는 제안은 창에 내지 않는다(F9) — 뺀 수에도 들지 않는다
+    suggestions = await load_seen_suggestions(session, bundle_id, (kind,), document_id=document_id)
     loaded = await _load(session, suggestions)
     items: list[AcceptItemOut] = []
     excluded: dict[str, int] = defaultdict(int)
@@ -430,9 +431,9 @@ async def build_save(
 
 
 async def _load_requested(session: AsyncSession, bundle_id: int, payload: AcceptIn) -> list[AiSuggestion]:
-    """보낸 id 가운데 지금도 살아 있는 그 종류의 제안 — 다른 묶음·종류·이미 정한 제안은 건너뛴 것으로 센다."""
+    """보낸 id 가운데 지금도 살아 있는 그 종류의 제안 — 다른 묶음·종류·이미 정한 제안과 숨긴 구역으로 잇자는 제안은 건너뛴 것으로 센다."""
     wanted = set(payload.suggestion_ids)
-    live = await load_live_suggestions(session, bundle_id, (payload.kind,))
+    live = await load_seen_suggestions(session, bundle_id, (payload.kind,))
     return [suggestion for suggestion in live if suggestion.id in wanted]
 
 

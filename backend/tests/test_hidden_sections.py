@@ -26,7 +26,7 @@ from tests.ai_fixtures import (
 )
 from tests.docx_factory import TINY_PNG, make_drawing_run, p, tbl
 from tests.fake_ai import FakeAi
-from tests.sop_helpers import AUTHOR, REVIEWER, find_unit, get_view
+from tests.sop_helpers import AUTHOR, REVIEWER, find_unit, get_view, save_group
 from tests.test_sop_ai_translate import translate
 
 pytestmark = pytest.mark.usefixtures("clean_sop")
@@ -481,7 +481,7 @@ def _add_match_suggestion(bundle: MatchBundle, unit_id: int, new_text: str) -> i
         await session.flush()
         suggestion = AiSuggestion(
             job_id=job.id, bundle_id=bundle.id, kind="match", document_id=bundle.old_document_id, result="applied",
-            content={"unit_ids": [unit_id], "target_ids": [target_id]},
+            content={"shape": "one_to_one", "change_type": "as_is", "unit_ids": [unit_id], "target_ids": [target_id]},
         )
         session.add(suggestion)
         await session.commit()
@@ -499,23 +499,68 @@ def _read_results(suggestion_ids: Sequence[int]) -> list[str]:
     return run_in_session(_read)
 
 
+def _read_adoptions(suggestion_ids: Sequence[int]) -> list[tuple[str, str | None]]:
+    async def _read(session: AsyncSession) -> list[tuple[str, str | None]]:
+        rows = await session.execute(
+            select(AiSuggestion.id, AiSuggestion.result, AiSuggestion.adoption).where(AiSuggestion.id.in_(list(suggestion_ids)))
+        )
+        found = {suggestion_id: (result, adoption) for suggestion_id, result, adoption in rows}
+        return [found[suggestion_id] for suggestion_id in suggestion_ids]
+
+    return run_in_session(_read)
+
+
 @pytest.mark.usefixtures("clean_ai_jobs")
-def test_hiding_takes_back_live_suggestions_into_the_section_and_undo_returns_them(client: TestClient) -> None:
-    # 숨긴 문장으로 잇자는 살아 있는 AI 제안은 추천에서 빠진다(F9-R3) — 보이는 문장으로의 제안은 그대로, 되돌리면 돌아온다
+def test_suggestions_into_a_hidden_section_are_left_out_of_every_read_and_come_back_on_unhide(client: TestClient) -> None:
+    # 숨긴 문장으로 잇자는 살아 있는 AI 제안은 밀지 않고 읽을 때 거른다(F9) — 목록 · 한꺼번에 받기 · 개요의 대기 수. 풀면 그대로 돌아온다
     bundle = make_match_bundle(client, OLD_BODY, NEW_BODY)
     old_view = get_view(client, bundle.id, bundle.old_document_id)
     into_hidden = _add_match_suggestion(bundle, find_unit(old_view, SUMMARY_LINE)["id"], SUMMARY_LINE)
     into_visible = _add_match_suggestion(bundle, find_unit(old_view, BODY_LINE)["id"], BODY_LINE)
     heading_id = find_unit(get_view(client, bundle.id, bundle.new_document_id), SUMMARY)["id"]
 
-    assert _post(client, bundle, heading_id, undo={"session": SESSION}).status_code == 201
+    def read() -> tuple[list[int], int, int, int]:
+        page = _get_json(client, bundle, "/ai/suggestions?kind=match&result=applied")
+        preview = _get_json(client, bundle, "/ai/accept-preview?kind=match")
+        offered = len(preview["items"]) + sum(preview[key] for key in ("excluded_warnings", "excluded_changed", "excluded_manual"))
+        return [item["id"] for item in page["items"]], page["total"], offered, _get_json(client, bundle, "")["tidy"]["ai_waiting"]
 
-    assert _read_results([into_hidden, into_visible]) == ["stale", "applied"]
+    before = read()
+    hidden_id = _post(client, bundle, heading_id).json()["id"]
+    hidden = read()
+    accepted = client.post(
+        f"/api/bundles/{bundle.id}/ai/accept", json={"kind": "match", "suggestion_ids": [into_hidden]}, headers=AUTHOR
+    )
 
-    _step(client, bundle, "undo")
-
+    assert before == ([into_hidden, into_visible], 2, 2, 2)
+    assert hidden == ([into_visible], 1, 1, 1)
+    # 받으려 해도 받지 않고, 제안 행은 그대로다
+    assert accepted.status_code == 200 and accepted.json() == {"accepted": 0, "skipped": 1}, accepted.text
     assert _read_results([into_hidden, into_visible]) == ["applied", "applied"]
 
+    assert _delete(client, bundle, hidden_id).status_code == 204
+
+    assert read() == before
+
+
+@pytest.mark.usefixtures("clean_ai_jobs")
+def test_deciding_a_line_otherwise_drops_its_unseen_suggestion_without_counting_a_rejection(client: TestClient) -> None:
+    # 보이는 제안을 두고 다르게 정하면 버린 것(채택률에 든다)이지만, 숨긴 구역으로의 제안은 본 적이 없어 밀려나기만 한다
+    bundle = make_match_bundle(client, OLD_BODY, NEW_BODY)
+    old_view = get_view(client, bundle.id, bundle.old_document_id)
+    unseen_unit, seen_unit = find_unit(old_view, SUMMARY_LINE), find_unit(old_view, BODY_LINE)
+    unseen = _add_match_suggestion(bundle, unseen_unit["id"], SUMMARY_LINE)
+    seen = _add_match_suggestion(bundle, seen_unit["id"], BODY_LINE)
+    _post(client, bundle, find_unit(get_view(client, bundle.id, bundle.new_document_id), SUMMARY)["id"])
+
+    for unit in (unseen_unit, seen_unit):
+        response = save_group(client, bundle.id, {
+            "action": "confirm", "targets": [],
+            "units": [{"unit_id": unit["id"], "revision": 1, "disposition": "delete", "reason": "Synthetic: not needed"}],
+        })
+        assert response.status_code == 200, response.text
+
+    assert _read_adoptions([unseen, seen]) == [("stale", None), ("applied", "rejected")]
 
 # --- 숨긴 구역이 있는 문서의 순서 저장 ---
 
