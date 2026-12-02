@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildFoldPlan, EMPTY_FOLD_OPEN, type FoldItem } from "./paper-fold-model";
+import { buildFoldPlan, EMPTY_FOLD_OPEN, mapFindMatches, type FoldItem } from "./paper-fold-model";
 
 let nextId = 1;
 function it_(key: string, ids?: number[], section = ""): FoldItem {
@@ -145,5 +145,34 @@ describe("buildFoldPlan", () => {
       took = Math.min(took, performance.now() - t0);
     }
     expect(took).toBeLessThan(1500);
+  });
+});
+
+describe("New paper find fold (F7)", () => {
+  // 새 문장 id → 용지 Unit(new-overlay-model unitOfTarget) - 81은 원문 조각이 없는 칸 번역이라 같은 칸 조각 80에 얹힌다
+  const unitOfTarget = new Map([[7, 70], [8, 80], [81, 80], [9, 90]]);
+
+  it("maps hit sentences to their paper boxes and drops sentences not on this paper", () => {
+    expect([...mapFindMatches([7, 81, 404], unitOfTarget)]).toEqual([70, 80]);
+    expect(mapFindMatches([], unitOfTarget).size).toBe(0);
+  });
+
+  it("shows hit boxes whole, one dim line above and below, and folds the rest into a run", () => {
+    // Arrange - 칸 조각 80은 표 줄의 item이라 표째 맞음이 된다
+    const items: FoldItem[] = [it_("a", [10]), it_("b", [20]), it_("c", [30]), it_("hit", [70]), it_("d", [40]), it_("e", [50]), it_("table", [60, 80]), it_("f", [95]), it_("g", [96]), it_("h", [97])];
+
+    // Act
+    const plan = buildFoldPlan(items, mapFindMatches([7, 81], unitOfTarget), EMPTY_FOLD_OPEN);
+
+    // Assert
+    expect(kinds(plan)).toEqual(["run:a", "line:c", "full:hit", "line:d", "line:e", "full:table", "line:f", "run:g"]);
+    expect(plan[0]).toMatchObject({ kind: "run", count: 2 });
+  });
+
+  it("gives folded lines and runs no box - only full entries are drawn as boxes you can drop on", () => {
+    // 접힌 줄(.fold-line) · 묶음 줄(.fold-run)은 단추라 New 줄(.new-line[data-target])이 아니다 - 끌어 놓기가 찾지 않는다(F7-R6)
+    const items = ["a", "b", "M", "c", "d"].map((k) => it_(k));
+    const plan = buildFoldPlan(items, ids(items, "M"), EMPTY_FOLD_OPEN);
+    expect(plan.filter((entry) => entry.kind === "full" || entry.kind === "peek").map((entry) => ("key" in entry ? entry.key : ""))).toEqual(["M"]);
   });
 });

@@ -27,7 +27,7 @@ router = APIRouter(prefix="/api/admin/identity-stop-phrases", tags=["sop-stop-ph
 # 새 권한을 두지 않고 AI 지침과 같은 권한을 쓴다(설계 §3 F6 — 같은 사람이 제안의 기준을 고친다)
 _require_guideline_manage = require_permission("guideline.manage")
 
-MAX_PHRASE_CHARS = 200  # identity_stop_phrases.phrase 열 길이 — 정규화는 글을 늘리지 않는다
+MAX_PHRASE_CHARS = 200  # identity_stop_phrases.phrase 열 길이 — 넣은 글과 저장 꼴 둘 다 이 안이어야 한다(대소문자 접기는 글을 늘릴 수 있다: ß → ss)
 PhraseIdPath = Annotated[int, Path(ge=1, le=MAX_DB_INT)]
 # 공백만인 문구는 막고 앞뒤 공백은 걷는다. NO_NUL은 StringConstraints 뒤에 둔다 — 앞에 두면 길이를 공백을 걷기 전에 잰다
 PhraseText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_PHRASE_CHARS), NO_NUL]
@@ -63,6 +63,8 @@ async def create_stop_phrase(
     phrase = normalize_stop_phrase(body.phrase)
     if not phrase:  # 보이지 않는 글자뿐인 문구
         raise_rule(422, "stop_phrase_empty")
+    if len(phrase) > MAX_PHRASE_CHARS:  # sqlite는 열 길이를 보지 않지만 Postgres는 저장에서 500이 된다
+        raise_rule(422, "stop_phrase_too_long", max_chars=MAX_PHRASE_CHARS)
     if await session.scalar(select(IdentityStopPhrase.id).where(IdentityStopPhrase.phrase == phrase)) is not None:
         raise_rule(409, "stop_phrase_exists", phrase=phrase)
     row = IdentityStopPhrase(phrase=phrase, created_by=login_id)

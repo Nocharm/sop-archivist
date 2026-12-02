@@ -1,4 +1,4 @@
-// Assign Old 용지 필터 접기의 순수 모델 - 맞음은 제 모양, 곁은 한 줄 판, 먼 구간은 묶음 한 줄로 접는 계획을 만든다.
+// Assign 용지 접기의 순수 모델 - 맞음은 제 모양, 곁은 한 줄 판, 먼 구간은 묶음 한 줄로 접는 계획을 만든다. Old는 필터, New는 같은 문장 찾기(F7)가 쓴다.
 
 /** 접기 계산의 한 칸 - 짝 두 줄은 unitIds 둘인 한 item */
 export interface FoldItem {
@@ -91,4 +91,17 @@ export function buildFoldPlan(
     }
   }
   return plan;
+}
+
+/**
+ * New 용지 접기의 맞음(F7 찾기) - 걸린 새 문장 id를 그 문장이 얹힌 용지 Unit으로(new-overlay-model unitOfTarget). 접기는 Unit 열쇠라
+ * 칸에 걸리면 그 칸 조각이, 원문 조각이 없는 칸 번역은 같은 칸 조각이 맞음이다. 용지에 없는 문장(다른 문서 · 원문 없이 만든 것)은 뺀다
+ */
+export function mapFindMatches(targetIds: Iterable<number>, unitOfTarget: ReadonlyMap<number, number>): Set<number> {
+  const unitIds = new Set<number>();
+  for (const targetId of targetIds) {
+    const unitId = unitOfTarget.get(targetId);
+    if (unitId !== undefined) unitIds.add(unitId);
+  }
+  return unitIds;
 }

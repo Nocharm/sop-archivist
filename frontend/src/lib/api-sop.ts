@@ -1346,6 +1346,8 @@ export interface IdenticalCandidate {
   place?: CellPlace | null;
   /** 시험 자료가 줄여 쓰게 선택 칸 - 없으면 1:1 */
   shape?: IdenticalShape;
+  /** 앞머리(번호 · "T-101" 같은 라벨)를 떼야만 같은 묶음(1:다 · 다:1, 글자가 같은 형제가 먼저 짝을 맺고 남은 1:1) - 다른 문장일 수 있어 판이 기본으로 끈다(match-model.isIdenticalLineOn) */
+  loose?: boolean;
 }
 
 /** 이미 쓴 문서(입구 2)의 최상위 문장 - Assign 화면의 New 원문 */
@@ -1797,15 +1799,15 @@ export function getExportPreview(bundleId: number): Promise<WorkbookPreview> {
 }
 
 /** Assign Space 미리보기 - Old 문서 하나의 A 시트를 고른 단위를 가운데로 500줄 창까지(파일과 같은 줄) */
-export function getAssignSheetPreview(bundleId: number, docId: number, aroundUnitId: number | null): Promise<PreviewSheet> {
+export function getAssignSheetPreview(bundleId: number, docId: number, aroundUnitId: number | null, signal?: AbortSignal): Promise<PreviewSheet> {
   const around = aroundUnitId !== null ? `&around_unit_id=${aroundUnitId}` : "";
-  return apiFetch<PreviewSheet>(`/bundles/${bundleId}/export/preview/a?doc_id=${docId}${around}`);
+  return apiFetch<PreviewSheet>(`/bundles/${bundleId}/export/preview/a?doc_id=${docId}${around}`, { signal });
 }
 
 /** Assign Space 미리보기(한 단 보기) - 문서 하나(Old · 이미 쓴 New)의 문단 Excel 시트를 고른 단위를 가운데로 500줄 창까지(받을 파일과 같은 줄, 표 포함) */
-export function getParagraphSheetPreview(bundleId: number, docId: number, aroundUnitId: number | null): Promise<PreviewSheet> {
+export function getParagraphSheetPreview(bundleId: number, docId: number, aroundUnitId: number | null, signal?: AbortSignal): Promise<PreviewSheet> {
   const around = aroundUnitId !== null ? `&around=${aroundUnitId}` : "";
-  return apiFetch<PreviewSheet>(`/bundles/${bundleId}/documents/${docId}/paragraphs/preview?tables=true${around}`);
+  return apiFetch<PreviewSheet>(`/bundles/${bundleId}/documents/${docId}/paragraphs/preview?tables=true${around}`, { signal });
 }
 
 /** 묶음당 파일 하나 - 판(lang)이 없다. 저장 이름은 서버가 짓는다(Content-Disposition) */

@@ -48,6 +48,21 @@ describe("the Assign key table", () => {
     const presses = ASSIGN_KEYS.map((entry) => `${entry.key}${entry.shift ? "+shift" : ""}`);
     expect(presses.filter((item, index) => presses.indexOf(item) !== index)).toEqual([]);
   });
+  it("F finds in New and Ctrl+F (or Cmd+F) opens the empty find band, anywhere in Assign (F7-R1)", () => {
+    expect(readId("f")).toBe("run find");
+    expect(readId("f", { ctrlKey: true })).toBe("run find_blank");
+    expect(readId("f", { metaKey: true })).toBe("run find_blank");
+    // Shift+F는 글쇠가 아니다(F는 Shift 없이)
+    expect(readId("F", { shiftKey: true })).toBeNull();
+    expect([formatAssignKey("find"), formatAssignKey("find_blank")]).toEqual(["F", "Ctrl+F"]);
+    // 찾기는 어느 쪽 박스와도 상관없다 - 고른 줄이 없어도, 읽기 전용이어도 연다
+    const ctx = { hasRow: false, hasBox: false, isDeletedLine: false, canEdit: false } as AssignKeyContext;
+    for (const id of ["find", "find_blank"] as const) {
+      const entry = ASSIGN_KEYS.find((item) => item.id === id);
+      expect(entry && resolveAssignKey(entry, ctx)).toEqual({ run: id });
+    }
+    expect(routeKey("f", { last: "old", focusIn: "paper" })).toEqual({ side: null, id: "find" });
+  });
   it("reads Ctrl and Cmd the same", () => {
     for (const mod of [{ ctrlKey: true }, { metaKey: true }]) {
       expect(readId("ArrowRight", mod)).toBe("run part_next");

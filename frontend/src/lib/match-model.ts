@@ -14,6 +14,8 @@ export interface IdenticalLine {
   shape: IdenticalShape;
   /** New 표 칸이 섞였다 - 칸 하나만 확정하면 표를 반만 정하게 되어 기본으로 끈다(F5 · 사용자 결정 D5) */
   hasCell: boolean;
+  /** 앞머리(번호 · 라벨)를 떼야만 같은 묶음이다(1:다 · 다:1, 형제가 먼저 짝을 맺고 남은 1:1 - 서버 loose) - 설비 번호만 다른 다른 문장일 수 있어 기본으로 끈다 */
+  isLoose: boolean;
 }
 
 // 한 줄에 모양이 다른 후보가 섞이면(짝의 한글은 1:1, 영어는 1:다) 더 넓은 쪽을 적는다
@@ -26,19 +28,25 @@ export function buildIdenticalLines(candidates: readonly IdenticalCandidate[], r
     const rowKey = rowKeyOf(item.unit_id);
     if (rowKey === undefined) continue;
     const shape = item.shape ?? "one_to_one";
-    const line = lines.get(rowKey) ?? { rowKey, unitIds: [], targetIds: [], shape, hasCell: false };
+    const line = lines.get(rowKey) ?? { rowKey, unitIds: [], targetIds: [], shape, hasCell: false, isLoose: false };
     if (!line.unitIds.includes(item.unit_id)) line.unitIds.push(item.unit_id);
     if (!line.targetIds.includes(item.target_id)) line.targetIds.push(item.target_id);
     if (SHAPE_RANK[shape] > SHAPE_RANK[line.shape]) line.shape = shape;
     line.hasCell = line.hasCell || item.parent_target_id != null;
+    line.isLoose = line.isLoose || item.loose === true;
     lines.set(rowKey, line);
   }
   return [...lines.values()];
 }
 
-/** 그 줄을 켰나 - 기본은 문장 줄 켬 · 표 칸 줄 끔(D5), toggled는 사람이 기본을 뒤집은 줄 */
+/** 기본으로 꺼 두는 줄 - 표 칸 줄(D5)과 앞머리만 다른 줄(loose). 사람이 일부러 켤 때만 담는다 */
+function startsOff(line: IdenticalLine): boolean {
+  return line.hasCell || line.isLoose;
+}
+
+/** 그 줄을 켰나 - 기본은 startsOff가 아닌 줄만 켬, toggled는 사람이 기본을 뒤집은 줄 */
 export function isIdenticalLineOn(line: IdenticalLine, toggled: ReadonlySet<string>): boolean {
-  return toggled.has(line.rowKey) ? line.hasCell : !line.hasCell;
+  return toggled.has(line.rowKey) ? startsOff(line) : !startsOff(line);
 }
 
 /** 줄 하나의 체크를 뒤집는다 */
@@ -53,8 +61,8 @@ export function toggleIdenticalGroup(lines: readonly IdenticalLine[], toggled: R
   const turnOn = !lines.every((line) => isIdenticalLineOn(line, toggled));
   const next = new Set(toggled);
   for (const line of lines) {
-    // 켜려면 - 기본이 꺼진 줄(칸)만 뒤집힌 채여야 한다. 끄려면 그 반대
-    if (line.hasCell === turnOn) next.add(line.rowKey);
+    // 켜려면 - 기본이 꺼진 줄만 뒤집힌 채여야 한다. 끄려면 그 반대
+    if (startsOff(line) === turnOn) next.add(line.rowKey);
     else next.delete(line.rowKey);
   }
   return next;
@@ -99,10 +107,11 @@ export function listIdenticalTargets(candidates: readonly IdenticalCandidate[], 
 }
 
 /**
- * 확정을 누른 때 이미 낡은 줄(Review Focus 2) - 판을 연 뒤 그 Old 단위를 정했거나 New 문장에 출처가 생겼다. 그 줄은 건너뛰고 수를 알린다(확정을 덮어쓰지 않는다)
+ * 확정을 누른 때 이미 낡은 줄(Review Focus 2) - 판을 연 뒤 그 Old 줄(짝이면 두 쪽 모두 - 잇기는 짝째라 정해 둔 짝 상대의 이음까지 옮긴다)을 정했거나 New 문장에 출처가 생겼다.
+ * 그 줄은 건너뛰고 수를 알린다(확정을 덮어쓰지 않는다)
  */
-export function listStaleLines(lines: readonly IdenticalLine[], isUnitOpen: (unitId: number) => boolean, isTargetFree: (targetId: number) => boolean): IdenticalLine[] {
-  return lines.filter((line) => !line.unitIds.every(isUnitOpen) || !line.targetIds.every(isTargetFree));
+export function listStaleLines(lines: readonly IdenticalLine[], isRowOpen: (rowKey: string) => boolean, isTargetFree: (targetId: number) => boolean): IdenticalLine[] {
+  return lines.filter((line) => !isRowOpen(line.rowKey) || !line.targetIds.every(isTargetFree));
 }
 
 /** 판이 그리는 한 줄 */
@@ -115,13 +124,14 @@ export interface IdenticalLineView {
   places: string[];
   shape: IdenticalShape;
   hasCell: boolean;
+  isLoose: boolean;
   isOn: boolean;
   /** 지금 확정할 수 없는 줄의 까닭(참조 번호 확인 등, 문구 열쇠) - 체크가 꺼진 채 잠긴다. 아니면 null */
   blockKey: string | null;
   /** 한/영 짝 줄이면 함께 이어지는 다른 언어("KO" · "EN"), 아니면 null */
   mate: string | null;
-  /** 첫 New 자리의 미리보기 */
-  preview: PlacePreview | null;
+  /** 갈 New 자리마다의 미리보기(places와 같은 차례, 목록에 없는 자리는 뺀다) - 1:다면 그 글을 모두 보인다(앞머리만 다른 글이 섞였는지 눈으로 본다) */
+  previews: Array<{ place: string; preview: PlacePreview }>;
 }
 
 export interface IdenticalGroupView {
@@ -154,20 +164,25 @@ export function buildIdenticalView(lines: readonly IdenticalLine[], toggled: Rea
       const unit = read.unitOf(line.unitIds[0] ?? -1);
       // 짝 상대 - 그 줄에서 후보가 아닌 다른 언어 단위. 잇기는 짝째라 함께 이어진다(F1)
       const mate = read.rowUnitsOf(line.rowKey).filter((id) => !line.unitIds.includes(id)).map((id) => read.unitOf(id)?.lang).find((lang) => lang !== undefined && PAIR_LANGS.has(lang));
+      const places = line.targetIds.map((targetId) => {
+        const at = read.placeOf(targetId);
+        return at === undefined ? `#${targetId}` : at.place === "" ? at.docCode : `${at.docCode} · ${at.place}`;
+      });
       return {
         rowKey: line.rowKey,
         oldText: unit?.text ?? "",
         lang: unit?.lang ?? "neutral",
-        places: line.targetIds.map((targetId) => {
-          const at = read.placeOf(targetId);
-          return at === undefined ? `#${targetId}` : at.place === "" ? at.docCode : `${at.docCode} · ${at.place}`;
-        }),
+        places,
         shape: line.shape,
         hasCell: line.hasCell,
+        isLoose: line.isLoose,
         isOn: read.blockOf(line.rowKey) === null && isIdenticalLineOn(line, toggled),
         blockKey: read.blockOf(line.rowKey),
         mate: mate === undefined ? null : mate.toUpperCase(),
-        preview: read.previewOf(line.targetIds[0] ?? -1),
+        previews: line.targetIds.flatMap((targetId, index) => {
+          const preview = read.previewOf(targetId);
+          return preview === null ? [] : [{ place: places[index] ?? "", preview }];
+        }),
       };
     }),
   }));

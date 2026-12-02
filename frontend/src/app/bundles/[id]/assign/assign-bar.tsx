@@ -4,7 +4,7 @@
 import { BookMarked, Captions, Columns2, Combine, Image as FigureIcon, Languages, LayoutList, Link2, Redo2, Square, Trash2, Undo2, WandSparkles, XCircle } from "lucide-react";
 import { MissingWarnings } from "@/components/assign/missing-warnings";
 import { AssignMoreMenu } from "@/components/assign/more-menu";
-import { PendingCount } from "@/components/assign/pending-count";
+import { PendingCount, PendingTrigger } from "@/components/assign/pending-count";
 import { ReadOnlyNote } from "@/components/read-only-note";
 import { FilterChip } from "@/components/status";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -153,20 +153,20 @@ export function AssignBar({ state }: { state: AssignPageState }) {
             testId="assign-caption-pending"
           />
         )}
-        {/* 같은 글 n건(F6-R4) - 누르면 오른쪽 칸 자리에 모아 확정 판이 열린다(다시 누르면 닫힌다). data-ready는 기본으로 켜지는 줄(표 칸 줄을 뺀 것) - 스모크가 읽는다 */}
+        {/* 같은 글 n건(F6-R4) - 누르면 오른쪽 칸 자리에 모아 확정 판이 열린다(다시 누르면 닫힌다). 확인할 것들과 같은 아이콘 + 수 알약이다 -
+            글 단추는 위쪽 줄을 채워, 옆 알약이 호버로 이름을 펼칠 때 줄이 흔들렸다. data-ready는 기본으로 켜지는 줄(꺼진 채 열리는 줄 · 잠긴 줄을 뺀 것) - 스모크가 읽는다 */}
         {canEdit && identicalCounts.total > 0 && (
-          <button
-            type="button"
-            className="btn h-7"
-            aria-pressed={identicalPanel !== null}
-            data-testid="assign-identical"
-            data-count={identicalCounts.total}
-            data-ready={identicalCounts.on}
+          <PendingTrigger
+            icon={Link2}
+            tone="ref"
+            count={identicalCounts.total}
+            words={t("assign.src.identical")}
+            label={t("assign.identical", { n: identicalCounts.total })}
+            pressed={identicalPanel !== null}
+            data={{ "data-count": identicalCounts.total, "data-ready": identicalCounts.on }}
             onClick={() => (identicalPanel === null ? openIdentical() : closeIdentical())}
-          >
-            <Link2 size={14} strokeWidth={1.5} aria-hidden />
-            {t("assign.identical", { n: identicalCounts.total })}
-          </button>
+            testId="assign-identical"
+          />
         )}
         {/* 남은 AI 번역 - 숨긴 기능의 자료가 있을 때만. 검토 요청을 막아 여기서 정한다 */}
         {canEdit && leftovers.length > 0 && (

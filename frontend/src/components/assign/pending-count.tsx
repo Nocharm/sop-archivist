@@ -14,10 +14,24 @@ export interface PendingItem {
   text: string;
 }
 
+interface PendingTriggerProps {
+  icon: LucideIcon;
+  tone: "ai" | "ref" | "warn";
+  count: number;
+  words: string;
+  label: string;
+  onClick: () => void;
+  testId: string;
+  /** 누르면 판을 열고 닫는 알약(같은 글 모아 확정) - 열려 있나. 창을 여는 알약은 비운다 */
+  pressed?: boolean;
+  /** 덧붙이는 data 속성(스모크가 읽는 수 등) */
+  data?: Record<`data-${string}`, string | number>;
+}
+
 /** 아이콘 + 수 단추 - 이름(words)은 올리거나 포커스할 때 ::after로 펼쳐져 글자 수(innerText)에는 들지 않는다 */
-export function PendingTrigger({ icon: Icon, tone, count, words, label, onClick, testId }: { icon: LucideIcon; tone: "ai" | "ref" | "warn"; count: number; words: string; label: string; onClick: () => void; testId: string }) {
+export function PendingTrigger({ icon: Icon, tone, count, words, label, onClick, testId, pressed, data }: PendingTriggerProps) {
   return (
-    <button type="button" className={`pill ${tone} pending-count`} aria-label={label} data-words={words} data-testid={testId} onClick={onClick}>
+    <button type="button" className={`pill ${tone} pending-count`} aria-label={label} aria-pressed={pressed} data-words={words} data-testid={testId} {...data} onClick={onClick}>
       <Icon size={13} strokeWidth={1.6} aria-hidden />
       <span className="tabular-nums">{count}</span>
     </button>

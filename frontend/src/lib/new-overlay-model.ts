@@ -69,6 +69,8 @@ export interface NewOverlayInput {
   openAiSections: ReadonlySet<string>;
   /** Unit이 놓인 탭(PaperTabs.tabOf) - 없으면 모두 한 탭으로 친다 */
   tabOf?: ReadonlyMap<number, string>;
+  /** AI 거르기가 접지 않을 새 문장(같은 문장 찾기 F7의 걸린 곳) - 그 줄(표면 표째)은 거르기 표시가 남아도 접히지 않는다 */
+  keepTargetIds?: ReadonlySet<number>;
 }
 
 /** 그리기 전의 박스 - 같은 Unit에 새 문장이 둘이면 하나만 남긴 뒤 모양을 정한다 */
@@ -161,9 +163,11 @@ export function buildNewOverlay(input: NewOverlayInput): NewOverlay {
   // 접힌 박스는 칸 · 탭마다 띠 하나 - 띠가 다른 탭에 있으면 이 탭에서 펼칠 길이 없다
   const foldOf = new Map<number, { section: string; group: string }>();
   const foldCounts = new Map<string, number>();
+  const keep = input.keepTargetIds;
+  const isKept = (row: WrittenSentence) => keep !== undefined && (keep.has(row.target_id) || (row.table?.cells ?? []).some((cell) => keep.has(cell.target_id)));
   for (const box of held.values()) {
     const section = readNewAiSectionKey(box.row.section_path);
-    if (readAiMark(box, input) !== "other_ai" || input.openAiSections.has(section)) continue;
+    if (readAiMark(box, input) !== "other_ai" || input.openAiSections.has(section) || isKept(box.row)) continue;
     const group = `${input.tabOf?.get(box.unitId) ?? ""}:${section}`;
     foldOf.set(box.unitId, { section, group });
     foldCounts.set(group, (foldCounts.get(group) ?? 0) + 1);

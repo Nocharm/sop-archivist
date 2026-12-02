@@ -91,12 +91,13 @@ import { buildLinkSave } from "@/lib/link-save-model";
 import { MULTI_LINK_OVERFLOW_KEYS, buildMultiLinkSave, listPlanPairs, listPlanTargets, planLinkPairs, planMultiLink, readSaveOverflow, type MultiLinkNew, type MultiLinkOld, type MultiLinkPlan } from "@/lib/multi-link-model";
 import { buildPlacePreview } from "@/lib/place-preview-model";
 import { buildIdenticalLines, buildIdenticalView, countIdentical, isIdenticalLineOn, listIdenticalTargets, listStaleLines, toggleIdenticalGroup, toggleIdenticalLine } from "@/lib/match-model";
-import { EMPTY_FOLD_OPEN, type FoldOpen } from "@/lib/paper-fold-model";
+import { EMPTY_FOLD_OPEN, mapFindMatches, type FoldOpen } from "@/lib/paper-fold-model";
+import { buildFindDocs, findInNewDocs, listDocHits, stepFindHit, type FindHit } from "@/lib/assign-find-model";
 import { buildPaperModel, buildPaperTabs, findNearestCut, isBandHeading, listFigureTabUnitIds, listTabKeys, resolvePickUnit, shouldRecenter, type PaperTabKey } from "@/lib/paper-model";
 import { buildPickScope, buildShapeTargets, pickShapeScope, readNavUnit, readRowKeyOf, resolveBoxUnit } from "@/lib/pick-scope-model";
 import { applyTableLinkSave, countDroppedCellLinks, planTableLink, readNewTableSide, readTableLinkNote, readWholeTableWhy, type TableLinkPlan, type TableLinkSave } from "@/lib/table-link-model";
 import { findUnitTable, isTableWalkUnit, readStepTab } from "@/lib/table-tab-model";
-import { useFoldedTables } from "@/lib/use-folded-tables";
+import { useFoldedTables, type FoldedTables } from "@/lib/use-folded-tables";
 import { findPairTarget } from "@/lib/pair-hint-model";
 import { readPartState, stepPart, withPartState } from "@/lib/part-history";
 import { isSameOrder, movePairMember, orderPairCard, readPairSlot } from "@/lib/pair-order-model";
@@ -435,6 +436,8 @@ export function useAssignPage() {
   // 판단 저장 · AI 작업 끝 · 일괄 일 뒤에 오른다 - 아래 목록이 모두 다시 받는다(무효 제안과 Remark 최근 목록은 이때만, 분류 · 묶기 제안은 편집 뒤 planReload가 고르면 키만 올라 다시 받는다).
   // 편집 뒤에는 오르지 않고 planReload가 고른 목록의 키만 오른다
   const [unitsKey, setUnitsKey] = useState(0);
+  // 다시 읽기마다 오른다(무엇을 받든) - Space 미리보기 캐시의 판. 편집 뒤 다시 읽기는 unitsKey를 올리지 않는다(F12-R5)
+  const [reloadSeq, setReloadSeq] = useState(0);
   const dataKey = `${bundleId}:${unitsKey}`;
   const [reloadKeys, setReloadKeys] = useState(NO_RELOAD_KEYS);
   const tobeKey = `${dataKey}:${reloadKeys.tobe}`;
@@ -483,6 +486,7 @@ export function useAssignPage() {
     const ask = reloadAskRef.current;
     if (isEmptyReload(ask)) return;
     reloadAskRef.current = NO_RELOAD_ASK;
+    setReloadSeq((seq) => seq + 1);
     const at = writeLog.now();
     if (isDocReload(ask)) void docViews.reload({ docs: ask.docs, units: ask.units }).then((isPlaced) => (isPlaced && ask.units === "all" ? writeLog.settle(at) : undefined));
     if (ask.solo) setSoloKey((key) => key + 1);
@@ -1385,15 +1389,18 @@ export function useAssignPage() {
     return buildIdenticalLines(identical.data ?? [], (unitId) => rowOf.get(unitId));
   }, [identical.data, rows]);
   const identicalToggled = identicalPanel?.toggled ?? null;
-  // 판에서 확정할 수 없는 줄 - 꺼진 채 잠기고 켠 수에서 빠진다. ① 참조 번호 확인 전 · 이동한 줄(여러 줄 잇기와 같은 판정, readManyBlockKey)
-  // ② 한 단위의 같은 글이 New 문서 둘에 걸친 줄 - 서버가 Remark 없이는 받지 않는다(duplicate_without_reason). 판은 사유 창을 열지 않으니 그 줄의 추천 카드로 잇는다
-  const identicalDocs = new Map<number, Set<number>>();
-  for (const item of identicalLines.length > 0 ? (identical.data ?? []) : []) {
-    const docId = findWrittenRow(item.target_id)?.target_doc_id;
-    if (docId !== undefined) identicalDocs.set(item.unit_id, (identicalDocs.get(item.unit_id) ?? new Set<number>()).add(docId));
+  // 판에서 확정할 수 없는 줄 - 꺼진 채 잠기고 켠 수에서 빠진다. 까닭은 줄에 적는다(그 줄은 추천 카드로 잇는다)
+  // ① 참조 번호 확인 전 · 이동한 줄(여러 줄 잇기와 같은 판정, readManyBlockKey)
+  // ② 줄의 한쪽이 이미 정해진 줄 - 잇기는 짝째라 미배정 쪽만 후보여도 정해 둔 짝 상대의 이음을 걷어 옮긴다(Review Focus 2)
+  // ③ 갈 New가 문서 둘에 걸친 줄 - 서버가 Remark 없이는 받지 않고 요청 전체를 거절한다(duplicate_without_reason). 짝 New가 더해진 뒤의 문서로 센다(짝 줄은 두 단위가 모든 New에 실릴 수 있다)
+  function isIdenticalRowOpen(rowKey: string): boolean {
+    const unitIds = rowMap.get(rowKey)?.unitIds ?? [];
+    return unitIds.length > 0 && unitIds.every((id) => unitMap.get(id)?.status === "unassigned");
   }
   const identicalBlocked = new Map(identicalLines.flatMap((line) => {
-    const blockKey = readManyBlockKey([line.rowKey]) ?? (line.unitIds.some((id) => (identicalDocs.get(id)?.size ?? 0) > 1) ? "assign.identical.twoDocs" : null);
+    // New 문장 목록이 아직 오지 않은 문장은 세지 않는다 - 모르는 문서를 문서 하나로 세면 목록이 늦게 오는 동안 잠깐 잘못 잠긴다
+    const docCount = new Set(addPartnerTargets([...line.targetIds], writtenMap).map((id) => findWrittenRow(id)?.target_doc_id).filter((docId) => docId !== undefined)).size;
+    const blockKey = readManyBlockKey([line.rowKey]) ?? (!isIdenticalRowOpen(line.rowKey) ? "assign.identical.rowDecided" : docCount > 1 ? "assign.identical.twoDocs" : null);
     return blockKey === null ? [] : [[line.rowKey, blockKey] as const];
   }));
   // 판에 그릴 묶음 - 열려 있을 때만 짓는다(줄마다 자리 미리보기를 New 문장 목록에서 읽는다)
@@ -2975,7 +2982,29 @@ export function useAssignPage() {
   }
   // --- 박스 아래 단추 줄(lib/pick-bar-model) - 단추 줄 · Enter · 확정 단추가 같은 답을 읽는다(쪼개기 먼저 §8) ---
   // 이미 쓴 New 문서의 박스 - 누른 Unit의 새 문장 · 칸인지 · 출처(덩이 모양은 용지의 얹기 층과 같은 규칙)
-  const newBoxes = useMemo(() => buildNewOverlay({ rows: isComposedDoc ? [] : written.filter((item) => item.target_doc_id === newDocId), candidateIds: NO_NUMBERS, pickedIds: NO_NUMBERS, focusId: focusNew, aiFilter: null, openAiSections: NO_SECTION_KEYS }).boxes, [isComposedDoc, written, newDocId, focusNew]);
+  const newOverlayBase = useMemo(() => buildNewOverlay({ rows: isComposedDoc ? [] : written.filter((item) => item.target_doc_id === newDocId), candidateIds: NO_NUMBERS, pickedIds: NO_NUMBERS, focusId: focusNew, aiFilter: null, openAiSections: NO_SECTION_KEYS }), [isComposedDoc, written, newDocId, focusNew]);
+  const newBoxes = newOverlayBase.boxes;
+
+  // --- 같은 문장 찾기(F7, lib/assign-find-model) - New 칸 위 띠와 인스펙터 보낼 곳의 한 줄. 화면에 받은 New 문장 목록에서 거르고 서버에 묻지 않는다 ---
+  // at은 Enter · Shift+Enter로 밟은 찾은 곳(아직이면 null). 띠를 닫으면 null - New 용지가 원래 보기로 돌아간다
+  const [find, setFind] = useState<{ query: string; at: number | null } | null>(null);
+  // 찾기로 접은 New 용지의 펼침 - 글을 바꾸거나 다시 열면 모두 접힌다(Old 필터 접기와 같은 손잡이)
+  const [findFoldOpen, setFindFoldOpen] = useState<FoldOpen>(EMPTY_FOLD_OPEN);
+  const findInputRef = useRef<HTMLInputElement | null>(null);
+  // 찾을 New 문서 - 문장 목록이 바뀔 때만 문서마다 묶고 글을 미리 정규화한다(숨긴 줄은 모델이 뺀다), 문서 차례는 New 칸 문서 고르개와 같다
+  const findDocs = useMemo(() => buildFindDocs(writtenList.data ?? []), [writtenList.data]);
+  const findQuery = find?.query ?? null;
+  const findResult = useMemo(() => (findQuery === null ? null : findInNewDocs(findQuery, findDocs, hiddenTargetIds)), [findQuery, findDocs, hiddenTargetIds]);
+  // 연 New 문서의 걸린 박스 - 걸린 것이 없으면 접지 않는다(빈 용지 대신 원문, 띠가 "이 문서에는 없음"을 알린다). 엮은 문서는 찾지 않는다
+  // 연 New 문서의 걸린 새 문장 - New 용지의 AI 거르기가 이 줄들은 접지 않는다(new-overlay-model keepTargetIds)
+  const findDocHits = useMemo(() => (findResult === null || isComposedDoc ? NO_FIND_HITS : new Set(listDocHits(findResult, newDocId))), [findResult, isComposedDoc, newDocId]);
+  const findMatch = useMemo(() => {
+    const unitIds = mapFindMatches(findDocHits, newOverlayBase.unitOfTarget);
+    return unitIds.size > 0 ? unitIds : null;
+  }, [findDocHits, newOverlayBase]);
+  // 찾는 동안 걸린 칸이 든 접은 표는 펴서 그린다 - 그리는 값만이라 접힘 기억(table-fold-prefs)은 그대로, 띠를 닫으면 다시 접혀 보인다. 다른 문서로 가도 그 문서를 받으면 같은 셈
+  const findOpenTables = findMatch === null || newModel === null || newTableFold.folded.size === 0 ? null : new Set([...findMatch].flatMap((unitId) => findUnitTable(newModel.tableBlocks, unitId, newModel.units) ?? []).filter((tableId) => newTableFold.folded.has(tableId)));
+  const newTableFoldShown: FoldedTables = findOpenTables === null || findOpenTables.size === 0 ? newTableFold : { ...newTableFold, folded: new Set([...newTableFold.folded].filter((tableId) => !findOpenTables.has(tableId))) };
   /** 그 Old 줄에 이어진 새 문장(칸 문장 포함) - 묶음을 받기 전에 New 문장 목록에서 바로 안다 */
   function listRowLinks(unitIds: readonly number[]): number[] {
     const ids = new Set<number>();
@@ -4037,7 +4066,7 @@ export function useAssignPage() {
     const picked = identicalLines.filter((line) => !identicalBlocked.has(line.rowKey) && isIdenticalLineOn(line, identicalPanel.toggled));
     if (picked.length === 0) return;
     const readSources = (targetId: number) => writtenMap.get(targetId)?.source_unit_ids ?? cellOwners.get(targetId)?.table?.cells.find((cell) => cell.target_id === targetId)?.source_unit_ids;
-    const stale = new Set(listStaleLines(picked, (unitId) => unitMap.get(unitId)?.status === "unassigned", (targetId) => readSources(targetId)?.length === 0).map((line) => line.rowKey));
+    const stale = new Set(listStaleLines(picked, isIdenticalRowOpen, (targetId) => readSources(targetId)?.length === 0).map((line) => line.rowKey));
     const live = picked.filter((line) => !stale.has(line.rowKey));
     const skipped = picked.length - live.length;
     const olds = new Map(listManyOlds(live.map((line) => line.rowKey)).map((old) => [old.rowKey, old]));
@@ -4409,6 +4438,62 @@ export function useAssignPage() {
     if (docId !== undefined) showNewDoc(docId);
     if (view.single) changeView({ single: false });
     setJump({ side: "new", id: targetId });
+  }
+
+  /** F · Ctrl+F - 찾기 띠를 연다(열려 있으면 글을 바꾸고 칸에 포커스). 글이 있으면 바로 첫 찾은 곳으로 간다(연 문서에 있으면 거기서) */
+  function openFind(query: string) {
+    if (isPairView) closePairView();
+    // New 칸이 보여야 띠와 걸러 보이기가 보인다 - 한 단이면 양 단으로(한 단으로 연 New 문서도 닫힌다)
+    if (view.single) changeView({ single: false });
+    const result = findInNewDocs(query, findDocs, hiddenTargetIds);
+    const at = stepFindHit(result, null, 1, newDocId);
+    setFind({ query, at });
+    setFindFoldOpen(EMPTY_FOLD_OPEN);
+    if (at !== null) goToFindHit(result.hits[at]);
+    // 이미 열린 띠 - 새로 그리지 않아 autoFocus가 다시 돌지 않는다
+    findInputRef.current?.focus();
+    findInputRef.current?.select();
+  }
+
+  /** F - 고른 Old 박스의 글(표 · 그림 박스는 글이 아니라 빈 띠) */
+  function readFindText(): string {
+    const unit = oldPick.kind === "unit" ? viewUnitMap.get(oldPick.unitId) : undefined;
+    return unit && unit.kind !== "table" && unit.kind !== "figure" ? unit.text : "";
+  }
+
+  /** 띠의 글을 고침 - 걸러 보이기가 바로 따라오고, 밟은 차례와 펼침은 처음부터 */
+  function changeFindQuery(query: string) {
+    setFind({ query, at: null });
+    setFindFoldOpen(EMPTY_FOLD_OPEN);
+  }
+
+  /** Enter(1) · Shift+Enter(-1) · 띠의 ↑↓ · 보낼 곳의 문서 줄 - 다른 문서의 찾은 곳이면 그 문서를 연다 */
+  function stepFind(step: 1 | -1) {
+    if (find === null || findResult === null) return;
+    const at = stepFindHit(findResult, find.at, step, newDocId);
+    if (at === null) return;
+    setFind({ query: find.query, at });
+    goToFindHit(findResult.hits[at]);
+  }
+
+  /** 보낼 곳의 '찾기' 문서 줄 - 그 문서의 첫 찾은 곳으로 */
+  function goToFindDoc(docId: number) {
+    if (find === null || findResult === null) return;
+    const at = findResult.hits.findIndex((hit) => hit.docId === docId);
+    if (at < 0) return;
+    setFind({ query: find.query, at });
+    goToFindHit(findResult.hits[at]);
+  }
+
+  /** 찾은 곳을 New 칸에 들이고 번쩍인다 - 고름은 그대로(눌러 잇거나 끌어 놓는 것은 사람이) */
+  function goToFindHit(hit: FindHit) {
+    showInNew(hit.targetId);
+  }
+
+  /** Esc · 띠의 × - 띠를 닫고 New 용지를 원래 보기로 */
+  function closeFind() {
+    setFind(null);
+    setFindFoldOpen(EMPTY_FOLD_OPEN);
   }
 
   /**
@@ -5412,6 +5497,13 @@ export function useAssignPage() {
       if (!event.repeat && !isPairView) changePart(stepPart(partKeys, activePart, hit.entry.id === "part_next" ? 1 : -1));
       return;
     }
+    // Ctrl+F(⌘F) - Assign 안에서는 브라우저 찾기 대신 빈 찾기 띠(F7-R1). 글 칸 · 층이 열려 있으면 위에서 이미 돌아갔다
+    // New 문서가 없으면 가로채지 않는다(띠를 보일 New 칸이 없다) - 브라우저 찾기 그대로
+    if (hit?.kind === "run" && hit.entry.id === "find_blank" && newDocId !== null) {
+      event.preventDefault();
+      if (!event.repeat) openFind("");
+      return;
+    }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     // 고쳐 쓰기(E)는 숨긴 기능이라 글쇠 목록에 없다
     const id: PressId | null = hit === null ? (isDrafting && key === "e" && !event.shiftKey ? "edit" : null) : hit.kind === "run" ? hit.entry.id : null;
@@ -5585,6 +5677,12 @@ export function useAssignPage() {
         else if (checkedNew.size > 0) dropNewPicks();
         else if (isNewShown && !isSolo) focusCtl.clear("new");
         else setChecked(new Set());
+        return true;
+      case "find":
+      case "find_blank":
+        // New 문서가 없으면 아무 일도 하지 않는다(띠를 보일 New 칸이 없다)
+        if (newDocId === null) return false;
+        openFind(id === "find" ? readFindText() : "");
         return true;
       case "view":
         // Pair view 동안은 보기를 바꾸지 않고 Pair view만 끈다 - 켜기 전 보기로 돌아간다
@@ -5831,7 +5929,7 @@ export function useAssignPage() {
   const pairSuggestions = canEdit && mode === "old" && !isSolo && oldView ? listPairSuggestions({ units: oldView.units, written, hasDraft: (unitId) => hasUnitDraft({ id: unitId }) }) : NO_PAIR_SUGGESTIONS;
 
   return {
-    t, bundleId, bundle, canEdit, docs, oldDocs, oldDocIds, docViews, unitsKey, reloadData, tobe, tobeData, writtenList, identical,
+    t, bundleId, bundle, canEdit, docs, oldDocs, oldDocIds, docViews, unitsKey, reloadSeq, reloadData, tobe, tobeData, writtenList, identical,
     aiJobs, aiOn, aiBusy, suggestions, invalidUnitIds, readMarkStatus, readAiPlace, suggestedTargetUnits, unitMap, written, writtenMap, rows, rowMap,
     rowOfUnit, options, labelOptions, isDrafting, hiddenPlace, legacyMove, leftovers, isLeftoverOpen, setLeftoverSheet, openTranslations, translationBlocked, settleTranslations, goToTranslation, ready, showSkeleton, unsourced, mode, setMode, filter, counts, foldOpen, setFoldOpen, applyFilter, foldMatch,
     clearRowPick, activeKey, row, pickedId, pickScope, keptOldId: panel.keptOldId, showKeptOld, enterUnsourced, spaceUnitIds, spaceOriginalIds, spaceOriginalNumbers, spaceNewOriginal, spacePickSeq, picks, newPick, newUnitId, panel, soloDocId, setSoloDocId, isSolo, isNewEdit, hasSolo, tocOpen, setTocOpen, tocPick, tocBlocks, checked,
@@ -5861,10 +5959,12 @@ export function useAssignPage() {
     canClear, isRowDeleted, error, figureTab, composedCut, setComposedCutAt, handleComposedDoubleClick, dragComposedCut, splitComposedAtCut, planComposedGap, joinComposed,
     oldTableFold, newTableFold, pairFollowAsk, answerPairFollow, cancelPairFollow, pairSuggestions, acceptPairSuggestions,
     hiddenLabels, unhideDocSection, hideAsk, answerHideAsk, cancelHideAsk, tableAsk, answerTableAsk, cancelTableAsk,
+    find, findResult, findMatch, findDocHits, newTableFoldShown, findFoldOpen, setFindFoldOpen, findInputRef, changeFindQuery, stepFind, goToFindDoc, closeFind,
   };
 }
 
 const NO_PAIR_SUGGESTIONS: readonly PairSuggestion[] = [];
+const NO_FIND_HITS: ReadonlySet<number> = new Set();
 const NO_HIDDEN_LABELS: ReadonlyMap<number, HiddenSectionLabel> = new Map();
 
 export type AssignPageState = ReturnType<typeof useAssignPage>;

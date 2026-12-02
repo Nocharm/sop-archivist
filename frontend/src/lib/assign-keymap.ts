@@ -5,7 +5,7 @@ export type AssignKeyId =
   | "move_next" | "move_prev" | "confirm" | "escape" | "delete" | "clear" | "clear_block" | "remark" | "remark_block"
   | "split" | "split_sentences" | "cut_left" | "cut_right" | "view" | "preview" | "go_pair"
   | "hold" | "lang" | "shape_mode" | "number" | "use_ai" | "ask_order" | "table" | "indent" | "outdent"
-  | "merge_next" | "merge_prev" | "multi_pick" | "part_prev" | "part_next" | "undo" | "redo" | "help";
+  | "merge_next" | "merge_prev" | "multi_pick" | "part_prev" | "part_next" | "undo" | "redo" | "help" | "find" | "find_blank";
 
 /** 그 글쇠가 바라는 것 - 어긋나면 resolveAssignKey가 까닭을 준다 */
 export type AssignKeyWhen = "always" | "row" | "cut" | "pair" | "text" | "sentence" | "shape" | "number" | "ai" | "unwrapped" | "table" | "box" | "join";
@@ -52,11 +52,14 @@ export const ASSIGN_KEYS: readonly AssignKey[] = [
   { id: "table", key: "t", shift: true, when: "table", labelKey: "assign.key.table" },
   { id: "ask_order", key: "o", shift: true, when: "unwrapped", labelKey: "assign.key.askOrder" },
   { id: "view", key: "v", shift: false, when: "always", labelKey: "assign.key.view" },
+  // 같은 문장 찾기(F7) - F는 고른 Old 글이 든 띠(고른 글이 없으면 빈 띠), Ctrl+F는 Assign 안에서 브라우저 찾기 대신 빈 띠
+  { id: "find", key: "f", shift: false, when: "always", labelKey: "assign.key.find" },
   { id: "preview", key: " ", shift: false, when: "always", labelKey: "assign.key.preview" },
   { id: "part_prev", key: "ctrl+arrowleft", shift: false, when: "always", labelKey: "assign.key.partPrev" },
   { id: "part_next", key: "ctrl+arrowright", shift: false, when: "always", labelKey: "assign.key.partNext" },
   { id: "undo", key: "ctrl+z", shift: false, when: "always", labelKey: "assign.key.undo" },
   { id: "redo", key: "ctrl+z", shift: true, when: "always", labelKey: "assign.key.redo" },
+  { id: "find_blank", key: "ctrl+f", shift: false, when: "always", labelKey: "assign.key.findBlank" },
   { id: "escape", key: "escape", shift: false, when: "always", labelKey: "assign.key.escape" },
   { id: "help", key: "?", shift: true, when: "always", labelKey: "assign.key.help" },
 ];
@@ -195,8 +198,8 @@ function findRefusal({ id, when }: AssignKey, ctx: AssignKeyContext): string | n
 const MOVE_IDS: ReadonlySet<AssignKeyId> = new Set<AssignKeyId>(["move_next", "move_prev", "go_pair"]);
 /** 늘 Old 줄에 작용하는 판단 글쇠(쪼개기 먼저 §8) - 나머지 손질 글쇠와 J · K는 마지막으로 누른 쪽에 */
 const JUDGE_IDS: ReadonlySet<AssignKeyId> = new Set<AssignKeyId>(["confirm", "delete", "clear", "clear_block", "remark", "remark_block", "hold", "use_ai"]);
-/** 어느 쪽 박스와도 상관없는 글쇠 - 보기 · 미리보기 · 탭 · 되돌리기 · 거두기 · 도움말 */
-const FREE_IDS: ReadonlySet<AssignKeyId> = new Set<AssignKeyId>(["view", "preview", "part_prev", "part_next", "undo", "redo", "escape", "help"]);
+/** 어느 쪽 박스와도 상관없는 글쇠 - 보기 · 미리보기 · 탭 · 되돌리기 · 거두기 · 도움말 · 찾기 */
+const FREE_IDS: ReadonlySet<AssignKeyId> = new Set<AssignKeyId>(["view", "preview", "part_prev", "part_next", "undo", "redo", "escape", "help", "find", "find_blank"]);
 
 /** 글쇠의 종류 - 이동 · 판단(늘 Old) · 손질(마지막으로 누른 쪽) · 보기(어느 쪽과도 상관없음). 키보드 그림의 색 */
 export type AssignKeyKind = "move" | "judge" | "shape" | "free";

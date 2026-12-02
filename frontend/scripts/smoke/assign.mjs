@@ -4787,6 +4787,60 @@ await runStep("assign: New-side AI filter keeps only the picked line's suggestio
   check("off means nothing is hidden or dimmed", (await page.locator('[data-testid^="assign-new-ai-hidden-"], [data-pane="new"] .strip-row[data-ai-view]').count()) === 0);
 });
 
+await runStep("assign: find - F and Ctrl+F open the find band over New, matches fold the New paper, Enter steps, Esc restores (F7)", {}, async ({ page, takeShot }) => {
+  await page.goto(`${BASE}/`);
+  const fresh = page.locator('[data-testid^="bundles-row-"]', { hasText: "쪼개기 직후" });
+  const freshId = Number((await fresh.getAttribute("data-testid")).replace("bundles-row-", ""));
+  const headers = { "X-Dev-User": "qa.member" };
+  const written = await (await page.request.get(`${BASE}/api/bundles/${freshId}/written-sentences`, { headers })).json();
+  const visible = written.filter((item) => !item.is_hidden);
+  check("the fresh bundle has written New sentences", visible.length > 0);
+  if (visible.length === 0) return;
+  await page.goto(`${BASE}/bundles/${freshId}/assign`);
+  await wait(page, "assign-bar");
+  await page.waitForLoadState("networkidle");
+  // 지금 연 New 문서의 문장 하나 - 그 글의 가운데 낱말 셋으로 찾는다(부분 일치)
+  const openDoc = Number(await page.locator('[data-testid="assign-new"]').getAttribute("data-doc"));
+  const target = visible.find((item) => item.target_doc_id === openDoc && item.kind === "sentence" && item.text.trim().split(/\s+/).length >= 5) ?? visible.find((item) => item.kind === "sentence" && item.text.trim().split(/\s+/).length >= 5);
+  check("a New sentence long enough to search for", target !== undefined);
+  if (target === undefined) return;
+  const query = target.text.trim().split(/\s+/).slice(1, 4).join(" ");
+  // Ctrl+F - 브라우저 찾기 대신 빈 띠, 칸에 포커스
+  await page.keyboard.press("Control+f");
+  await wait(page, "assign-find");
+  check("Ctrl+F opens an empty find band with the focus in it", (await page.locator('[data-testid="assign-find-input"]').inputValue()) === "" && (await page.evaluate(() => document.activeElement?.getAttribute("data-testid"))) === "assign-find-input");
+  await page.keyboard.type(query);
+  await page.waitForFunction(() => /\d/.test(document.querySelector('[data-testid="assign-find-count"]')?.textContent ?? ""), null, { timeout: T });
+  check("the band counts the matches", /\d/.test(await getText(page, "assign-find-count")));
+  // ↵ - 첫 찾은 곳으로(다른 문서면 그 문서가 열린다), 걸린 박스는 제 모양 · 나머지는 접힌 줄
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => /\d+ \/ \d+/.test(document.querySelector('[data-testid="assign-find-count"]')?.textContent ?? ""), null, { timeout: T });
+  check("Enter goes to a match and the band shows k / n", /^\d+ \/ \d+$/.test((await getText(page, "assign-find-count")).trim()));
+  await page.locator(`[data-pane="new"] [data-testid="assign-new-${target.target_id}"], [data-pane="new"] [data-testid="assign-new-cell-${target.target_id}"]`).first().waitFor({ timeout: T });
+  const folded = await page.locator('[data-pane="new"] [data-testid^="assign-new-paper-fold-run-"], [data-pane="new"] [data-testid^="assign-new-paper-fold-line-"]').count();
+  const total = Number((await getText(page, "assign-find-count")).trim().split("/")[1]);
+  console.log(`  (query "${query}", ${total} matches, ${folded} folded lines and runs)`);
+  check("the New paper folds around the matches", folded > 0 || visible.filter((item) => item.target_doc_id === openDoc).length <= total + 2);
+  check("folded lines are not drop targets", (await page.locator('[data-pane="new"] .fold-line .new-line, [data-pane="new"] .fold-run .new-line').count()) === 0);
+  // Shift+↵ - 이전(하나뿐이면 같은 곳), 띠의 글은 그대로
+  await page.keyboard.press("Shift+Enter");
+  check("Shift+Enter keeps the band and its text", (await page.locator('[data-testid="assign-find-input"]').inputValue()) === query);
+  await takeShot("sop-assign-find.png");
+  // Esc - 띠를 닫고 원래 보기(접힌 줄이 사라진다)
+  await page.keyboard.press("Escape");
+  await page.locator('[data-testid="assign-find"]').waitFor({ state: "detached", timeout: T });
+  check("Esc closes the band and unfolds the New paper", (await page.locator('[data-pane="new"] [data-testid^="assign-new-paper-fold-run-"], [data-pane="new"] [data-testid^="assign-new-paper-fold-line-"]').count()) === 0);
+  // F - 고른 Old 박스의 글이 든 띠(고른 것이 글 박스가 아니면 빈 띠)
+  await page.keyboard.press("j");
+  await page.keyboard.press("f");
+  await wait(page, "assign-find");
+  const prefilled = await page.locator('[data-testid="assign-find-input"]').inputValue();
+  console.log(`  (F filled the band with ${prefilled.length} characters)`);
+  check("F opens the band with the focus in it", (await page.evaluate(() => document.activeElement?.getAttribute("data-testid"))) === "assign-find-input");
+  await page.locator('[data-testid="assign-find-close"]').click();
+  check("the close button closes the band", (await page.locator('[data-testid="assign-find"]').count()) === 0);
+});
+
 await runStep("assign: Space preview - hold shows the sheet, drag moves it, release closes", {}, async ({ page, takeShot }) => {
   // 양 단 보기 - 비교 Excel A
   await openFirstAssign(page, "two");

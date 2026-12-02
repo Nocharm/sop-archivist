@@ -5,7 +5,11 @@ import logging
 
 TIMING_LOGGER = "app.timing"
 # 허용한 숫자 키만 찍는다 — 모르는 extra·이름·원문이 섞여 나가지 않게
-TIMING_KEYS = ("bundle_id", "total_ms", "dump_ms", "run_ms", "unit_count", "target_count")
+TIMING_KEYS = (
+    "bundle_id", "total_ms", "dump_ms", "run_ms", "unit_count", "target_count",
+    # Space 미리보기(F12-R1): 스냅숏 읽기 · 시트 짓기 · JSON 만들기(serialize_ms — 네트워크 전송은 들지 않는다)와 그 문서 · 줄 수
+    "document_id", "row_count", "load_ms", "build_ms", "serialize_ms",
+)
 
 
 class TimingFormatter(logging.Formatter):
