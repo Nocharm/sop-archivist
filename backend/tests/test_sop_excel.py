@@ -791,10 +791,10 @@ def test_assign_preview_logs_load_build_and_send_times(client: TestClient, caplo
     (record,) = [r for r in caplog.records if r.message == "space preview timed"]
     assert record.bundle_id == fx.bundle_id and record.document_id == doc_id
     assert record.row_count == len(response.json()["rows"])
-    for key in ("load_ms", "build_ms", "send_ms"):
+    for key in ("load_ms", "build_ms", "serialize_ms"):
         assert 0 <= getattr(record, key) <= record.total_ms
     shown = json.loads(TimingFormatter().format(record))
-    assert {"load_ms", "build_ms", "send_ms", "document_id", "row_count"} <= shown.keys()
+    assert {"load_ms", "build_ms", "serialize_ms", "document_id", "row_count"} <= shown.keys()
     assert MERGED not in str(record.__dict__)  # 원문은 싣지 않는다
 
 

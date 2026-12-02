@@ -37,6 +37,7 @@ import {
   isShownSheet,
   isTabFlip,
   nextSheetRequest,
+  pickLoadKey,
   PREFETCH_DWELL_MS,
   readDragHeight,
   SHEET_HEIGHT_MAX,
@@ -69,7 +70,7 @@ export interface SpacePreviewProps {
   enabled: boolean;
   docId: number | null;
   docCode: string;
-  /** 판단 저장이나 그 문서 편집(보기 revision)이 일어나면 바뀐다 - 연 동안이면 다시 불러온다 */
+  /** 다시 읽기가 있을 때마다 바뀐다(formatSpaceReloadKey - 판단 저장 · 어느 문서의 편집이든) - 받아 둔 시트의 열쇠라 바뀌면 낡은 것을 보이지 않는다 */
   reloadKey: string;
   /** 고른 줄의 단위들 - 가운데 맞출 단위가 맨 앞(누른 박스, 시트에 없으면 가까운 위 단위) */
   unitIds: readonly number[];
@@ -109,6 +110,8 @@ export function SpacePreview({ bundleId, sheet: sheetKind, enabled, docId, docCo
   const [reopened, setReopened] = useState(false);
   // J · K 같은 글쇠를 꾹 누른 반복 중 - 원본 따라가기가 움직임 없이 바로 간다(D8)
   const [repeating, setRepeating] = useState(false);
+  // 이 화면에서 시트를 한 번이라도 열었다 - 그 뒤로만 닫힌 동안 미리 받는다(F12-R3)
+  const [hasOpened, setHasOpened] = useState(false);
 
   // 보낼 곳이 없어지면(New 문서 한 단 고치기 · 문서 없음) 닫는다 - 렌더 중 상태 맞추기
   if (!enabled && space.phase !== "closed") setSpace(SPACE_CLOSED);
@@ -116,13 +119,14 @@ export function SpacePreview({ bundleId, sheet: sheetKind, enabled, docId, docCo
   const isKept = isSpaceKept(space);
   const isClosing = space.phase === "closing";
   if (isOpen && tab === "original" && !originalSeen) setOriginalSeen(true);
+  if (isOpen && !hasOpened) setHasOpened(true);
   if (!isOpen && (originalSeen || reopened || repeating)) {
     setOriginalSeen(false);
     setReopened(false);
     setRepeating(false);
   }
 
-  // 받기(F12) - 닫혀 있어도 고른 자리에 0.3초 머물면 미리 받고, 열려 있으면 바로. 열쇠(문서 · 자리 · 저장 판)마다 남겨 다시 열면 바로 뜨고,
+  // 받기(F12) - 열려 있으면 바로, 닫혀 있으면 이 화면에서 연 적이 있을 때 고른 자리에 0.3초 머문 뒤 미리 받는다. 열쇠(문서 · 자리 · 저장 판)마다 남겨 다시 열면 바로 뜨고,
   // 열쇠가 바뀌면 받던 것을 끊는다(한 번에 하나). 늦게 온 응답은 useLoaded가 버린다
   const requestKey = request ? formatSheetRequestKey(bundleId, request) : null;
   const dwelled = useDelayedFlag(enabled && requestKey !== null, PREFETCH_DWELL_MS, requestKey ?? "");
@@ -132,7 +136,7 @@ export function SpacePreview({ bundleId, sheet: sheetKind, enabled, docId, docCo
       const loaded = request.sheet === "paragraphs" ? getParagraphSheetPreview(bundleId, request.docId, request.around, signal) : getAssignSheetPreview(bundleId, request.docId, request.around, signal);
       return { request, sheet: await loaded };
     },
-    enabled && (isOpen || dwelled) ? requestKey : null,
+    pickLoadKey(requestKey, { enabled, isOpen, hasOpened, dwelled }),
     { cacheSize: SHEET_CACHE_SIZE },
   );
   // 같은 시트 종류 · 문서 · 저장 판의 것만 보인다(R5) - 다른 문서로 옮겼거나 저장한 뒤에는 새 시트가 올 때까지 틀만 그린다

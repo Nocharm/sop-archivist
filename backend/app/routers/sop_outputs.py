@@ -252,7 +252,7 @@ async def get_export_preview_a(
     """Assign Space 미리보기 — 옛 문서 하나의 A 시트(받을 파일과 같은 줄)를 고른 단위를 가운데로 MAX_PREVIEW_ROWS줄까지.
 
     B 그림·C·Info·Documents와 다른 옛 문서만의 묶음은 짓지 않는다. 작업 기록은 남기지 않는다. 이 묶음의 옛 문서가 아니면 404
-    document_not_found. 읽기 · 짓기 · JSON 만들기를 따로 재 "space preview timed"로 남긴다(F12-R1) — JSON을 여기서 만들어 보내기를 잰다.
+    document_not_found. 읽기 · 짓기 · JSON 만들기를 따로 재 "space preview timed"로 남긴다(F12-R1) — JSON을 여기서 만들어 그 시간을 잰다(serialize_ms, 네트워크 전송은 아니다).
     """
     started = time.perf_counter()
     snap = await load_bundle_snapshot(session, ctx.bundle.id)
@@ -270,12 +270,12 @@ async def get_export_preview_a(
         _raise_export_failed(ctx.bundle.id, error)
     built = time.perf_counter()
     content = await asyncio.to_thread(sheet.model_dump_json)
-    sent = time.perf_counter()
+    serialized = time.perf_counter()
     # 원문·이름·로그인 ID 없이 숫자만 — 느린 까닭을 스냅숏 읽기 · 시트 짓기 · JSON 만들기로 가른다
     timing_logger.info("space preview timed", extra={
         "bundle_id": ctx.bundle.id, "document_id": doc_id, "row_count": len(sheet.rows),
-        "total_ms": _to_ms(sent - started), "load_ms": _to_ms(loaded - started),
-        "build_ms": _to_ms(built - loaded), "send_ms": _to_ms(sent - built),
+        "total_ms": _to_ms(serialized - started), "load_ms": _to_ms(loaded - started),
+        "build_ms": _to_ms(built - loaded), "serialize_ms": _to_ms(serialized - built),
     })
     return Response(content=content, media_type="application/json")
 

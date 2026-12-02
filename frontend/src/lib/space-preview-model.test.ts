@@ -2,11 +2,15 @@
 import { describe, expect, it } from "vitest";
 
 import type { PreviewCell, PreviewRow, PreviewSheet } from "@/lib/api-sop";
+import { planReload, type ReloadCause } from "@/lib/assign-focus-model";
+import { buildReloadAsk, isEmptyReload } from "@/lib/reload-ask-model";
 
 import {
   buildSheetDraft,
   buildSheetFrame,
   formatSheetRequestKey,
+  formatSpaceReloadKey,
+  pickLoadKey,
   isShownSheet,
   nextSheetRequest,
   type SpaceSheetRequest,
@@ -291,5 +295,40 @@ describe("sheet requests · frame (F12)", () => {
     expect(frame.rows[1].cells.map((c) => c.text)).toEqual(["Row", "Old text"]);
     expect(frame.rows.slice(2).every((row) => row.unit_id === null && row.cells.length === 2 && row.cells.every((c) => c.text === ""))).toBe(true);
     expect([frame.truncated, frame.offset, frame.total_rows, frame.widths, frame.column_keys]).toEqual([false, 0, 6, [6, 30], ["row", "old_text"]]);
+  });
+});
+
+describe("preview version and when to fetch (F12 R3 · R5)", () => {
+  const ai = { aiOn: false };
+  const causes: ReloadCause[] = [
+    { kind: "new_edit", docId: 9, isReleased: false },
+    { kind: "old_edit", docId: 2, isInPlace: false, isReleased: false },
+    { kind: "pair", docId: 2 },
+    { kind: "caption_ref", docId: 2 },
+    { kind: "edit_undo", docId: null },
+  ];
+
+  it("moves the preview version on every reload - also the edits that leave unitsKey and this document's revision alone", () => {
+    const before = formatSpaceReloadKey(4, 10, 7);
+    for (const cause of causes) {
+      const ask = buildReloadAsk(planReload(cause, ai), [1, 2]);
+      expect(ask.lists).toBe(false); // unitsKey는 오르지 않는다
+      expect(isEmptyReload(ask)).toBe(false); // flushReload가 판 카운터를 올린다
+
+      const after = formatSpaceReloadKey(4, 11, 7);
+
+      const request = { sheet: "comparison", docId: 1, around: 10 } as const;
+      expect(formatSheetRequestKey(3, { ...request, reloadKey: after })).not.toBe(formatSheetRequestKey(3, { ...request, reloadKey: before }));
+    }
+  });
+
+  it("fetches at once while open, and while closed only after a dwell once Space was opened on this screen", () => {
+    const base = { enabled: true, isOpen: false, hasOpened: false, dwelled: true };
+    expect(pickLoadKey("k", base)).toBeNull(); // 한 번도 열지 않았으면 미리 받지 않는다
+    expect(pickLoadKey("k", { ...base, hasOpened: true })).toBe("k");
+    expect(pickLoadKey("k", { ...base, hasOpened: true, dwelled: false })).toBeNull();
+    expect(pickLoadKey("k", { ...base, isOpen: true, dwelled: false })).toBe("k");
+    expect(pickLoadKey("k", { ...base, isOpen: true, enabled: false })).toBeNull();
+    expect(pickLoadKey(null, { ...base, isOpen: true })).toBeNull();
   });
 });

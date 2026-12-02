@@ -172,6 +172,30 @@ export function nextSheetRequest(prev: SpaceSheetRequest | null, want: SpaceShee
   return isOutside ? want : null;
 }
 
+/**
+ * 미리보기의 저장 판(SpacePreview reloadKey) - 다시 읽기마다 오르는 수(reloadSeq)까지 넣는다. 편집 뒤 다시 읽기는 unitsKey를 올리지 않고
+ * revision은 지금 Old 문서 것뿐이라, 이것이 없으면 다른 문서 · New 문장 편집 뒤에도 받아 둔 낡은 시트가 열쇠에 맞는다(R5)
+ */
+export function formatSpaceReloadKey(unitsKey: number, reloadSeq: number, revision: number | null): string {
+  return `${unitsKey}:${reloadSeq}:${revision ?? ""}`;
+}
+
+export interface LoadGate {
+  /** Space를 쓸 수 있는 화면인가 */
+  enabled: boolean;
+  isOpen: boolean;
+  /** 이 화면에서 시트를 한 번이라도 열었다 - 안 쓰는 사람의 고름마다 서버가 짓지 않게, 미리 받기는 연 적이 있을 때만 */
+  hasOpened: boolean;
+  /** 지금 열쇠에 PREFETCH_DWELL_MS 넘게 머물렀다 */
+  dwelled: boolean;
+}
+
+/** 지금 받을 열쇠 - 열려 있으면 바로, 닫혀 있으면 이 화면에서 연 적이 있고 고른 자리에 머문 뒤에만(R3). null이면 받지 않는다(받던 것도 끊는다) */
+export function pickLoadKey(requestKey: string | null, gate: LoadGate): string | null {
+  if (requestKey === null || !gate.enabled) return null;
+  return gate.isOpen || (gate.hasOpened && gate.dwelled) ? requestKey : null;
+}
+
 /** 받은 시트를 보여도 되는가 - 같은 시트 종류 · 문서 · 저장 판일 때만(자리만 다르면 새 창이 올 때까지 둔다). 저장으로 판이 바뀌면 낡은 줄을 보이지 않는다(R5) */
 export function isShownSheet(request: SpaceSheetRequest, now: Pick<SpaceSheetRequest, "sheet" | "docId" | "reloadKey">): boolean {
   return request.sheet === now.sheet && request.docId === now.docId && request.reloadKey === now.reloadKey;
