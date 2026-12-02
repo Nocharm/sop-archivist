@@ -2888,7 +2888,7 @@ export function useAssignPage() {
   const lastBoxId = hasSolo ? newUnitId : pickedId;
   const lastUnit = lastBoxId === null ? undefined : shape?.model.units.get(lastBoxId);
   const lastMenu = lastUnit ? buildUnitMenu(shape, lastUnit) : null;
-  const barTools = lastMenu ? readPickTools(lastMenu.edit) : [];
+  const barTools = lastMenu ? readPickTools(lastMenu.edit, lastUnit?.kind) : [];
   /** 이은 New 문장(칸 문장 포함)의 언어 - 목록에 아직 없으면 undefined */
   function readTargetLang(targetId: number): ViewUnit["lang"] | undefined {
     return writtenMap.get(targetId)?.lang ?? cellOwners.get(targetId)?.table?.cells.find((cell) => cell.target_id === targetId)?.lang;
@@ -3223,6 +3223,11 @@ export function useAssignPage() {
   /** 손질 단추 - 다듬기 메뉴의 그 일 */
   function runPickTool(id: PickToolId) {
     const tool = barTools.find((item) => item.id === id);
+    // 흐린 단추를 눌러도 까닭을 알린다 - 호버 툴팁을 못 보는 터치 · 키보드도 같은 문장을 읽는다
+    if (tool?.reasonKey) {
+      showToast(t(tool.reasonKey), "info");
+      return;
+    }
     if (tool?.action && lastUnit) runUnitAction(shape, lastUnit, tool.action);
   }
 

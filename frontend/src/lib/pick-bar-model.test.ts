@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { MESSAGES } from "./i18n-messages";
 import { planMultiLink, type MultiLinkNew, type MultiLinkOld } from "./multi-link-model";
-import { buildPickBar, PICK_TOOL_LABEL_KEYS, type PickToolId, isMoreOnlyTools, readManyButton, readManyNumbers, resolveEnter, resolveMoreClick, type PickBar, type PickBarState, type PickTool } from "./pick-bar-model";
+import { MERGE_BLOCKER_KEYS } from "./paper-model";
+import { buildPickBar, PICK_REASON_KEYS, PICK_TOOL_LABEL_KEYS, readPickReasonKey, type PickToolId, isMoreOnlyTools, readManyButton, readManyNumbers, resolveEnter, resolveMoreClick, type PickBar, type PickBarState, type PickTool } from "./pick-bar-model";
 
 const TOOLS: PickTool[] = [{ id: "split", reasonKey: null }, { id: "merge_prev", reasonKey: null }, { id: "merge_next", reasonKey: null }, { id: "pair", reasonKey: null }];
 const s = 61;
@@ -194,5 +196,42 @@ describe("readManyNumbers (F3-R2 · R4)", () => {
   it("puts no numbers while a single New takes them all", () => {
     const numbers = readManyNumbers([1, 2].map(manyOld), [manyNew(1)]);
     expect([numbers.olds.size, numbers.news.size]).toEqual([0, 0]);
+  });
+});
+
+// 흐린 손질 단추의 까닭 - 메뉴 판정이 아는 사유가 표에 모두 있어야 한다
+describe("PICK_REASON_KEYS", () => {
+  /** 네 손질(나누기 · 위/아래 합치기 · 짝)이 닿을 수 없는 사유 - 언어 · 참조 · 캡션 떼기 · 배정 · 조각 언어 쪽 항목만 쓴다 */
+  const UNREACHABLE = new Set([
+    "assign.ctx.why.assigned", "assign.ctx.why.bundleUnsaved", "assign.ctx.why.captionExists", "assign.ctx.why.captionInFigure", "assign.ctx.why.captionNoRef",
+    "assign.ctx.why.middlePiece", "assign.ctx.why.notAssigned", "assign.ctx.why.refLang", "split.menu.why.oneLanguage",
+  ]);
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const found = (source: string, prefix: string) => [...source.matchAll(/\bwhy\("(\w+)"\)/g)].map((match) => `${prefix}${match[1]}`);
+  const sources = new Set([
+    ...found(read("./assign-context-menu-model.ts"), "assign.ctx.why."),
+    ...found(read("./split-menu-model.ts"), "split.menu.why."),
+    ...[...read("./assign-context-menu-model.ts").matchAll(/"(split\.menu\.why\.\w+)"/g)].map((match) => match[1]),
+    ...Object.values(MERGE_BLOCKER_KEYS),
+  ]);
+  it("finds the reasons in the sources", () => {
+    expect(sources.size).toBeGreaterThan(10);
+  });
+  it.each([...sources].filter((key) => !UNREACHABLE.has(key)))("%s has a pick bar phrase", (key) => {
+    expect(PICK_REASON_KEYS[key], `add \`${key}\` to PICK_REASON_KEYS (or to UNREACHABLE if the four tools cannot reach it)`).toBeTruthy();
+  });
+  it("every phrase exists in en and ko", () => {
+    for (const [source, row] of Object.entries(PICK_REASON_KEYS)) {
+      for (const key of Object.values(row)) {
+        expect(MESSAGES.en[key], `add the en message \`${key}\` for \`${source}\``).toBeTruthy();
+        expect(MESSAGES.ko[key], `add the ko message \`${key}\` for \`${source}\``).toBeTruthy();
+      }
+    }
+  });
+  it("tells above from below and keeps unknown reasons as they are", () => {
+    expect(readPickReasonKey("merge_prev", "assign.ctx.why.noNeighbor")).toBe("assign.pick.why.noPrev");
+    expect(readPickReasonKey("merge_next", "assign.ctx.why.noNeighbor")).toBe("assign.pick.why.noNext");
+    expect(readPickReasonKey("split", "assign.ctx.why.nothingToSplit")).toBe("assign.ctx.why.nothingToSplit");
+    expect(readPickReasonKey("pair", "x.unknown")).toBe("x.unknown");
   });
 });
