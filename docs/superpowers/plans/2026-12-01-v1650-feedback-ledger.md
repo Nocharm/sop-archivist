@@ -31,7 +31,7 @@
 | 4-D | `feat/assign-find` | 합침 | v1.7.20 · `efcd675a` | vitest 3283 · lint · tsc · build OK(4-B 합친 뒤) · 스모크 find · practice: · Space preview · 같은 글 166 ALL PASS(첫 실행 find · practice: 78) | 검토 막음 0 · 권함 1 · 참고 5 고침(`66bfcd6a`) |
 | 4-E | `feat/follow-children-link` | 합침 | v1.7.22 · `6ae93daf` | pytest 4079 · seed 15 · ruff · vitest 3323 · lint · tsc · build OK(4-C 합친 뒤) · 스모크 assign: · practice: 1709 ALL PASS | 검토 막음 0 · 권함 3 고침(`384669d6`) |
 | 4-F | `fix/multi-link-band-near-box` | 합침 | v1.7.17 · `7770db61` | vitest 3184 · lint · tsc · build OK(4-A 합친 뒤) · 스모크 multi-link · ⇧G · a row linked into two New · New boxes · Space preview 132 ALL PASS (F2 단계 단독 13) | 검토 막음 0 · 참고 고침 2(`b3f1f356`) |
-| G4 | 4단계 큰 게이트 | 대기 |  |  | FULL 스모크 + 감사 넷 |
+| G4 | 4단계 큰 게이트 | 합침 | v1.7.22 · `b11867ff` | FULL 스모크 2680/2682(실패 둘 다 'keys pressed during a slow save' — 알려진 부하 흔들림, 단독 32 ALL PASS) · 대비 ALL PASS · 겹침 84 ALL PASS · 배치(DS=worst, 51 묶음) 198 ALL PASS | 밤샘 — '계속'을 기다리지 않음 |
 | 5-A | `feat/new-headings` | 진행 |  |  | 배포 메모: 제외(제목)로 진행 숫자 달라짐(D11) |
 | 5-B | `perf/space-preview` | 합침 | v1.7.18 · `f36b06fe` | pytest 3951 · seed 15 · ruff · vitest 3195 · lint · tsc · build OK · 스모크 Space preview 84 ALL PASS · 전후 서버 ~250 → ~210ms | 검토 막음 1(편집 뒤 낡은 캐시) 고침 · 가정: 닫힌 동안 미리 받기는 한 번 연 뒤에만 · `send_ms` → `serialize_ms` |
 | 5-C | `feat/drop-parent-sop-1-upload-info` | 합침 | v1.7.14 · `f777c2ab` | vitest 3181 · lint · tsc · build OK · 스모크 documents: · new documents: · 'add and delete destinations' 372 + 19 ALL PASS(AI 목록 읽기 단계는 AI 꺼져 건너뜀) | 검토 막음 0 · 참고 3: 지운 SOP 지우기 막음 check 되살림 · `tobe.colParent` 미사용(5-D에서 지움) · 옛 WI 상위 보존은 기존 시험이 간접으로만 |
@@ -79,7 +79,7 @@
   - 그다음 차례: 4-B `feat/identical-normalize`(fable, Alembic 0043, 관리자 판 — 4-A 검토 참고: 판에서 칸을 체크하면 표와 형제 칸을 `new`로 함께 보내야 일괄 확정이 받음, 칸 미리보기 부품은 판 줄 · 고른 추천 카드 아래 둘 다에 씀(D8 ③)) → 4-C(opus) · 4-D(opus) 함께 → 4-E(fable) → G4 FULL 스모크 + 감사 넷 → 5-A(fable) · 5-B(opus) 함께 → G5 → 6-A(fable) → 확인표 아티팩트.
   - 4-A가 바꾼 계약: `format_cell_place(..., labels)`(결과물 언어), `load_cell_places`(`backend/app/sop/cell_places.py`), `/written-sentences` 칸 줄에 `place` — F11 · F18이 칸 자리 이름에 쓴다.
   - 디버그 팁: 한 Old 줄을 New 두 문서에 이으면 Remark 창이 뜬다(스모크가 저장 응답을 기다리다 멈추면 이것부터).
-- **밤샘 진행(지금)**: dev `b11867ff`(v1.7.22 — 4단계 다섯 + 4-F · 5-B 합침). G4 도는 중: 고정 워크트리 `../sop-wt-g4-check`(브랜치 `chore/g4-check`, 로컬 전용 — 끝나면 지움) :3797에서 FULL 스모크 → 대비 · 겹침 → worst 시드 얹어 배치(DS=worst). 5-A `../sop-wt-new-headings` · 6-A `../sop-wt-excel-attachment`(fable) 구현 중. 다음: G4 숫자 장부에 → 5-A · 6-A 게이트 · 스모크 · 검토 → 합치기 → G5 · G6 → 확인표 아티팩트.
+- **밤샘 진행(지금)**: dev `b11867ff`(v1.7.22). G4 끝(FULL 2680/2682 흔들림 · 감사 넷 통과). 5-A `../sop-wt-new-headings` · 6-A `../sop-wt-excel-attachment`(fable) 구현 중. 다음: 게이트 · 스모크(5-A assign: · outputs: / 6-A outputs: · assign: Space preview) · 검토(fable) → 합치기(먼저 끝난 쪽부터, 둘째는 dev 합쳐 Excel 겹침 맞춤) → G5 · G6 고친 화면 스모크 → 확인표 아티팩트 · 아침 보고.
 - 4-F: `smoke/assign.mjs` 여러 줄 잇기 · ⇧G check 둘에 '띠가 박스 안' 조건을 더함(check 수 그대로), 새 단계 'a row linked into two New documents lists them beside its link badge'(제 묶음을 올려 쓰고 지움)
 - 4-B: `test_sop_match.py:405` 유일 짝 시험 → 1:다 · 다:1 후보(F6-R2), 기대 줄에 `shape` · `loose`, `test_hidden_sections.py:39` 4자 이하 글 제외로 시험 글 늘림, `match-model.test.ts` 일괄 확정 나누기 → 판 모델, `assign-model.test.ts:115` 카드 순서 동일 → AI → 비슷, 스모크 `assign.mjs:2161-2175` 더보기 메뉴 + 확인 창 → 판 `assign-identical-panel` · `assign-identical-confirm`(check 수 그대로)
 - 4-D: `keyboard-map-model.test.ts:55` Ctrl 조합 `← → Z ⇧Z` → `… F`(Ctrl+F가 글쇠 표에), `practice-tasks.test.ts:247-265` 허용 글쇠에 find · find_blank, 새 스모크 단계 'assign: find - F and Ctrl+F …'
