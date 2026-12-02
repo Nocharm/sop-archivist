@@ -3780,7 +3780,9 @@ await runStep("assign: link a whole table - the head row picks the New table, En
 
 // 같은 용지(쪼개기 먼저 §8 4-1) - 양 단의 이미 쓴 New 문서도 Old와 같은 용지라 머리말 · 꼬리말 · 그림 탭과 제목 줄이 보이고, 이을 수 없는 박스는 올리면 까닭이 뜬다.
 // 머리말 · 꼬리말 · 그림이 다 든 이미 쓴 New 문서가 시드에 없어 합성 docx 둘을 새 묶음에 올려 보고 끝에 묶음을 지운다
-await runStep("assign: The New paper has header, footer and figure tabs and tells why a heading cannot be linked", { devUser: "dev.admin" }, async ({ page, takeShot }) => {
+// 새로 올린 New 문서는 제목도 이을 New 문장이다(v1.6.50 F8-R1 · R2) - 전에는 제목 줄에 "이을 수 없는 까닭"을 보던 단계였다.
+// 이미 올린 문서(쪼개기 규칙 1 · 2)의 제목에 뜨는 "다시 올린 문서부터…" 까닭은 스모크가 그런 문서를 올릴 길이 없어 new-overlay-model.test.ts가 본다
+await runStep("assign: The New paper has header, footer and figure tabs and links a heading like a sentence", { devUser: "dev.admin" }, async ({ page, takeShot }) => {
   const headers = { "X-Dev-User": "dev.admin" };
   const backend = resolve(SCRIPT_DIR, "../../../backend");
   const oldFile = resolve(SHOT_DIR, "SYNTHETIC_OLD-89_new_paper.docx");
@@ -3803,30 +3805,40 @@ await runStep("assign: The New paper has header, footer and figure tabs and tell
   check("an Old document and a written New document with a header, a footer and a figure are uploaded", oldUp.status() === 201 && newUp.status() === 201 && oldDoc.status === "ready" && newDoc.status === "ready", `${oldUp.status()} ${newUp.status()}`);
   const newUnits = (await getJson(`/documents/${newDoc.id}/view`)).units;
   const heading = newUnits.find((unit) => unit.kind === "heading");
-  const sentence = (await getJson("/written-sentences")).find((row) => row.kind === "sentence");
+  const written = await getJson("/written-sentences");
+  const sentence = written.find((row) => row.kind === "sentence");
+  // 제목 줄의 New 문장 - 문장 줄과 같은 목록에 종류 heading으로 온다
+  const headingRow = written.find((row) => row.kind === "heading" && row.new_unit_id === heading?.id);
   const oldUnit = (await getJson(`/documents/${oldDoc.id}/view`)).units.find((unit) => unit.kind === "sentence");
-  check("the New document has a heading and a sentence to link", Boolean(heading && sentence && oldUnit));
-  if (!heading || !sentence || !oldUnit) return;
+  check("the New document has a heading and a sentence to link", Boolean(heading && headingRow && sentence && oldUnit));
+  if (!heading || !headingRow || !sentence || !oldUnit) return;
   await page.goto(`${BASE}/bundles/${created.id}/assign`);
   await wait(page, "assign-bar");
   if ((await page.locator('[data-testid="assign-new"]').count()) === 0) await page.locator('[data-testid="assign-view-two"]').click();
-  // 본문 - 제목 줄이 보이고 이을 New 문장이 없다, 올리면 까닭
-  const headingBox = page.locator(`[data-testid="assign-new-paper-piece-${heading.id}"]`);
+  // 본문 - 제목 줄이 문장과 같은 박스다: 제 New 문장을 가리키고(data-target) 이을 수 있다(data-linkable)
+  const headingBox = page.locator(`[data-testid="assign-new-${headingRow.target_id}"]`);
   await headingBox.waitFor({ timeout: T });
-  check("the heading is on the New paper with no New sentence", (await headingBox.getAttribute("data-target")) === null && (await headingBox.innerText()).includes("합성 절"));
-  await headingBox.hover();
-  const tip = page.locator(".tip", { hasText: "A heading can't be linked" });
-  check("hovering the heading tells why it cannot be linked", await tip.waitFor({ timeout: T }).then(() => true, () => false));
+  check("the heading is on the New paper as a line of its own New sentence", (await headingBox.getAttribute("data-target")) === String(headingRow.target_id) && (await headingBox.getAttribute("data-linkable")) !== null && (await headingBox.innerText()).includes("합성 절"));
   await takeShot("sop-assign-new-paper.png");
-  // Old 줄을 고른 채 누르면 제목을 고르기만 하고 Old 줄은 남는다(쪼개기 먼저 §8) - 단추 줄의 잇기는 꺼져 까닭을 달고, Enter는 잇지 않고 까닭을 알린다
+  // Old 줄을 고른 채 제목을 누르면 문장처럼 고르기만 하고, 그 박스 아래 단추 줄이 잇기를 내민다(쪼개기 먼저 §8) - 꺼져 있지 않고 까닭도 없다
   await page.locator(`[data-testid="assign-paper-piece-${oldUnit.id}"]`).click();
   await wait(page, "assign-decide");
-  await headingBox.click();
+  // 줄 가운데를 누르면 오른쪽 출처 칩에 닿을 수 있다 - 문장 줄처럼 글을 누른다
+  await page.locator(`[data-testid="assign-new-pick-${headingRow.target_id}"]`).click();
   const headingLink = headingBox.locator('[data-testid="assign-pick-bar-link"]');
   await headingLink.waitFor({ timeout: T });
+  check("pressing the heading with an Old line picked offers Link under it", (await page.locator('[role="menu"]').count()) === 0 && (await page.locator('[data-testid="assign-old-kept"]').count()) === 1 && (await headingLink.getAttribute("data-kind")) === "link" && (await headingLink.getAttribute("aria-disabled")) === null);
+  // Enter는 그 Old 줄을 제목에 잇고 확정한다 - 문장에 이을 때와 같은 저장
+  const headingSaved = page.waitForResponse((item) => item.url().includes("/groups/save") && item.request().method() === "POST", { timeout: T });
   await page.keyboard.press("Enter");
-  await page.locator('[data-testid="toast-info"]', { hasText: "A heading can't be linked" }).waitFor({ timeout: T });
-  check("pressing the heading with an Old line picked only tells why", (await page.locator('[role="menu"]').count()) === 0 && (await page.locator('[data-testid="assign-old-kept"]').count()) === 1 && (await headingLink.getAttribute("aria-disabled")) === "true" && ((await headingLink.getAttribute("data-tip")) ?? "").includes("A heading can't be linked"));
+  const headingSavedOk = (await headingSaved).ok();
+  const readHeadingSources = async () => ((await getJson("/written-sentences")).find((row) => row.target_id === headingRow.target_id)?.source_unit_ids ?? []);
+  let headingSources = await readHeadingSources();
+  for (let tries = 0; tries < 30 && !headingSources.includes(oldUnit.id); tries += 1) {
+    await page.waitForTimeout(250);
+    headingSources = await readHeadingSources();
+  }
+  check("Enter links the Old line to the heading like a sentence", headingSavedOk && headingSources.includes(oldUnit.id), JSON.stringify({ ok: headingSavedOk, sources: headingSources }));
   // 탭 - 머리말 · 꼬리말 · 그림
   const tabs = await page.locator('[data-testid^="assign-new-tab-"]').evaluateAll((els) => els.map((el) => el.dataset.testid.replace("assign-new-tab-", "")));
   check("the New paper has header, footer and figure tabs", JSON.stringify(tabs) === JSON.stringify(["body", "header", "footer", "figures"]), tabs.join(","));
@@ -4123,7 +4135,10 @@ await runStep("assign: TOC block folds the contents, Restore returns one line an
   check("the folded head says deleted and why", headText.includes("DELETED") && headText.includes("Reason: The app builds the new contents"), headText);
   check("no contents line is drawn as a normal piece while folded", (await page.locator('[data-testid^="assign-paper-noise-line-"]').count()) === 0);
   const before = await readAllCount(page);
-  check("the remaining count leaves the contents lines out", before === toc.progress.total && before === 4, `${before} | ${toc.progress.total}`);
+  // All은 용지의 줄 전부다 - 아무도 정하지 않은 1수준 제목(제외(제목), F8-R3)은 All에는 보이고 진행 숫자에는 들지 않는다.
+  // 그래서 All 수 = 진행 숫자의 줄 수 + 제외(제목) 줄 수이고, 목차 줄은 어느 쪽에도 없다
+  const excludedRows = await page.locator('[data-testid^="assign-excluded-note-"]').count();
+  check("the remaining count leaves the contents lines out", before === toc.progress.total + excludedRows && before === 4, `${before} | ${toc.progress.total} + ${excludedRows}`);
 
   await head.click();
   await page.waitForFunction((testId) => document.querySelector(`[data-testid="${testId}"]`)?.getAttribute("aria-expanded") === "true", `assign-paper-noise-head-${key}`, { timeout: T });

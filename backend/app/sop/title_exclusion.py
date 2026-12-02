@@ -37,11 +37,15 @@ def is_top_level(level: int | None, part: str) -> bool:
     return level == TOP_LEVEL and part not in TRAILING_PARTS
 
 
-async def find_top_heading_ids(session: AsyncSession, rows: Sequence[Row[Any]]) -> frozenset[int]:
+async def find_top_heading_ids(
+    session: AsyncSession, rows: Sequence[Row[Any]], extraction_ids: Collection[int] | None = None
+) -> frozenset[int]:
     """제목 단위 줄(TITLE_COLUMNS) 가운데 1수준 제목의 id — 질의는 많아야 둘(제목 스타일 블록 · 띠 표), 줄이 없으면 없다.
 
     제목 스타일 줄은 자리 블록(`pos_seq`)의 단계, 벗긴 띠 표의 제목 줄(표를 가리키는 제목 단위)은 그 표 신호의 단계다. 추출마다 1수준 블록만
     읽으므로 제목 단위 수 × 블록 수로 커지지 않는다.
+    extraction_ids를 주면 제목 줄이 있든 없든 그 추출들의 1수준 블록을 읽는다 — 문서 보기의 질의 수가 문서 내용(제목이 있나)에 따라
+    달라지지 않게(`load_top_heading_ids`). 띠 표 질의는 벗긴 띠 표 제목이 있을 때만 하나 는다.
     """
     styled = [row for row in rows if row.table_id is None]
     band = [row for row in rows if row.table_id is not None]
@@ -52,7 +56,7 @@ async def find_top_heading_ids(session: AsyncSession, rows: Sequence[Row[Any]]) 
             lambda chunk: select(SourceBlock.extraction_id, SourceBlock.seq, SourceBlock.part).where(
                 SourceBlock.extraction_id.in_(chunk), SourceBlock.heading_level == TOP_LEVEL
             ),
-            {row.extraction_id for row in styled},
+            {row.extraction_id for row in styled} if extraction_ids is None else extraction_ids,
         )
         if is_top_level(TOP_LEVEL, part)
     }
@@ -78,7 +82,7 @@ async def load_top_heading_ids(session: AsyncSession, extraction_ids: Collection
         lambda chunk: select(*TITLE_COLUMNS).where(Unit.extraction_id.in_(chunk), *TITLE_CONDITIONS),
         extraction_ids,
     )
-    return await find_top_heading_ids(session, rows)
+    return await find_top_heading_ids(session, rows, extraction_ids)
 
 
 def exclude_status(

@@ -139,7 +139,8 @@ class TargetIn(BaseModel):
     slot_key: str | None = Field(None, max_length=100)
     wi_step: DbId | None = None
     wi_part: Literal["instruction", "why"] | None = None
-    # heading은 이미 있는 입구 2 제목 새 문장(새로 올린 New 문서의 제목, F8)을 가리킬 때만 — 새로 만들 수는 없다(_plan_target)
+    # heading은 이미 있는 입구 2 제목 새 문장(새로 올린 New 문서의 제목, F8)을 가리킬 때만 — 새로 만들 수는 없다(_plan_target).
+    # 이미 있는 제목 새 문장을 가리키며 이 칸을 비우면(기본값) 제목으로 읽는다
     kind: Literal["sentence", "heading", "table", "figure", "slot_heading"] = "sentence"
     lang: Literal["ko", "en", "ref", "neutral"] | None = None
     text: Annotated[str, StringConstraints(max_length=20000), NO_NUL] | None = None
@@ -821,6 +822,10 @@ def _plan_target(item: TargetIn, state: _State) -> _Plan:
     keys = [item.key]
     row = state.existing[item.id] if item.id is not None else None
     origin = row.origin if row is not None else ORIGIN_UNITS
+    if row is not None and row.kind == HEADING_TARGET and "kind" not in item.model_fields_set:
+        # 종류를 싣지 않고 가리킨 제목 새 문장은 그 새 문장 그대로다 — 제목은 문장처럼 잇고(F8-R2) 신규로 표시하므로, 문장 새 문장을
+        # id · 출처만 실어 보내던 요청(신규 표시 · 여러 줄 잇기 · 하위 따라 잇기 · 낡은 화면)이 제목에도 그대로 된다. 종류를 실었으면 맞아야 한다
+        item.kind = HEADING_TARGET
     if row is not None and item.kind != row.kind:
         _reject("match_target_locked" if origin == ORIGIN_NEW_DOC else "kind_locked", keys=keys)
     if row is None and item.kind == HEADING_TARGET:  # 제목 새 문장은 새로 올린 New 문서의 제목에서만 생긴다(match._plan_targets)

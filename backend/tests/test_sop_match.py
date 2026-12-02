@@ -440,6 +440,27 @@ def test_a_new_heading_links_like_a_sentence(client: TestClient) -> None:
 
 
 @pytest.mark.usefixtures("heading_split_rule")
+def test_a_heading_saves_without_its_kind_like_a_sentence(client: TestClient) -> None:
+    """종류를 싣지 않은 요청(화면의 신규 표시 · 여러 줄 잇기가 문장에 보내던 꼴)도 제목 새 문장에 그대로 된다 — 종류를 틀리게 실으면 잠김."""
+    fx = _setup(client, LINK_OLD_BODY, LINK_NEW_BODY + p("2. 합성 새 절", "Heading1"))
+    targets = _load_targets(fx.new_doc["target_doc_id"])
+    linked, fresh, old_heading = _find_target(targets, LINK_HEADING), _find_target(targets, "2. 합성 새 절"), find_unit(fx.old_view, LINK_HEADING)
+
+    wrong = save_group(client, fx.bundle_id, {"action": "confirm", "units": [], "targets": [_link("n", fresh, [], kind="sentence")]})
+    marked = save_group(client, fx.bundle_id, {"action": "confirm", "units": [], "targets": [_link("n", fresh, [])]})
+    joined = save_group(client, fx.bundle_id, {
+        "action": "confirm", "units": [_assigned(old_heading)], "targets": [_link("h", linked, [old_heading])],
+    })
+
+    assert (wrong.status_code, wrong.json()["detail"]["reason"]) == (422, "match_target_locked")
+    assert (marked.status_code, joined.status_code) == (200, 200), (marked.text, joined.text)
+    after = _load_targets(fx.new_doc["target_doc_id"])
+    assert [(t["kind"], t["status"], t["change_type"]) for t in (_find_target(after, "2. 합성 새 절"), _find_target(after, LINK_HEADING))] == [
+        ("heading", "confirmed", "new"), ("heading", "confirmed", "as_is"),
+    ]
+
+
+@pytest.mark.usefixtures("heading_split_rule")
 def test_a_heading_target_cannot_be_made_by_a_save(client: TestClient) -> None:
     """제목 새 문장은 새로 올린 New 문서의 제목에서만 생긴다 — 입구 1 문서에 heading 종류로 새로 만들 수 없다."""
     fx = _setup(client, LINK_OLD_BODY, LINK_NEW_BODY)
