@@ -145,6 +145,8 @@
   .adm-matrix th.name, .adm-matrix td.name { min-width: 200px; max-width: 320px; padding-left: 16px; }
   .adm-matrix td.cell { text-align: center; }
   .adm-matrix td.act, .adm-matrix th.act { width: 90px; padding-right: 12px; }
+  /* Grants 열은 옆으로 밀어도 늘 보인다 - 스크롤바가 숨는 맥에서 마지막 열이 반쯤 잘려 보이던 것(1120). 짝수 줄·호버 칠이 이 바탕을 덮으니 밑으로 지나가는 칸이 비치지 않는다 */
+  .adm-matrix td.act, .adm-matrix th.act { position: sticky; right: 0; z-index: 1; background: var(--surface); border-left: 1px solid var(--line); }
   .adm-matrix tbody tr:last-child td { border-bottom: 0; }
   .adm-matrix tbody tr:nth-child(even) td { background: var(--sunken); }
   .adm-matrix tbody tr:hover td, .adm-matrix tbody tr:nth-child(even):hover td { background: var(--hover); }

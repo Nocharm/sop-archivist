@@ -217,8 +217,8 @@ export function AiJobsPopover({ anchorRef, snapshot, onClose }: AiJobsPopoverPro
               </span>
             </Tooltip>
           )}
-          {documentName && <Truncate text={documentName} className="min-w-0 text-ink-2" />}
-          <span className="flex-1" />
+          {/* flex-1: 남는 폭을 제목이 다 가진다(빈 칸 span이 폭을 나눠 가져 제목이 먼저 잘리던 것) */}
+          {documentName ? <Truncate text={documentName} className="min-w-0 flex-1 text-ink-2" /> : <span className="flex-1" />}
           <Tooltip label={t("aiJobs.progressTip", { done: progress.done, total: progress.total })} align="end">
             <span className="shrink-0 font-mono text-[12px] tabular-nums text-ink-2" tabIndex={0} data-testid={`${testId}-progress`}>
               {progress.done} / {progress.total}

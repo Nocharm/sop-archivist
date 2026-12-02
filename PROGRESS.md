@@ -145,3 +145,7 @@
 ## 2026-12-03 — 디자인 검토 고침 — Assign 잘림 · 겹침
 
 - 칩은 글자 단위 말줄임 대신 container query 문턱에서 이름을 통째로 숨기고(`Tooltip whenClipped`), 오른쪽 칸 머리는 첫 ID만 글로 — 스모크는 머리 글 대신 `data-ids`를 읽게 바꿨다(같은 check 수, 짝 단계 넷이 이것 때문에 처음 실패).
+
+## 2026-12-03 — 디자인 검토 고침 — Documents · 관리 · AI 작업
+
+- `.doc-state` 간격 6px, Roles Grants 열 sticky(불투명 토큰 바탕), AI 팝오버 폭 440 → 520px와 제목 `flex-1` — 완료 줄 한 줄(≤36px)은 배치 감사로 확인.
