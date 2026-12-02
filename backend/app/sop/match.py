@@ -15,6 +15,7 @@ from app.clock import now
 from app.sop.ai.adoption import adopt_suggestions
 from app.sop.ai.apply import close_unused_suggestions, find_covering, load_live_suggestions
 from app.sop.captions import CAPTION_KIND
+from app.sop.cell_places import load_cell_places
 from app.sop.checks import check_sentence
 from app.sop.constants import REPEATED_PARTS, TRAILING_PARTS
 from app.sop.decision_steps import UndoMetaIn
@@ -47,6 +48,7 @@ from app.sop.models import (
 )
 from app.sop.pair_settle import settle_pairs
 from app.sop.segment import RULE_PARAGRAPH, read_heading_level
+from app.sop.table_labels import CellPlaceOut
 from app.sop.units import UNIT_ACTIVE, get_latest_extraction_id
 
 SECTION_SEPARATOR = " › "
@@ -66,6 +68,9 @@ class IdenticalCandidate(BaseModel):
     # 한 번에 확정 요청에 그대로 싣는 revision — 화면이 후보마다 묶음을 다시 부르지 않아도 된다
     unit_revision: int
     target_revision: int
+    # New 표 칸 새 문장이면 그 표 새 문장(F5) — 칸만 한 번에 확정하면 표를 반만 정하게 되어 모아 확정은 이 줄을 기본으로 담지 않는다(D5)
+    parent_target_id: int | None = None
+    place: CellPlaceOut | None = None  # 칸이면 자리 이름 재료("Table 2 · C-3"), 문장이면 null
 
 
 class IdenticalItemIn(BaseModel):
@@ -347,8 +352,9 @@ async def sync_new_doc_targets(
 async def list_identical_candidates(session: AsyncSession, bundle_id: int) -> list[IdenticalCandidate]:
     """옛 미배정·새 문장 없는 단위와 출처 없는 미배정 입구 2 문장 새 문장 중 (언어, 글자)가 양쪽에 딱 하나씩인 짝 — 옛 단위 순.
 
-    묶인 칸 문장과 칸 새 문장도 같은 글자 수를 세지만(어느 쪽인지 모호하면 빠진다) 후보로는 내지 않는다 — 표의 한 칸만
-    확정하면 표를 반만 확정하게 된다. 질의는 두 번이다.
+    New 표 칸 새 문장은 후보다(F5-R1, 사용자 결정 D5 — 카드에서 하나씩 잇거나, 모아 확정에 사람이 일부러 담는다). 묶인 Old 칸
+    문장과 캡션 새 문장은 같은 글자 수를 세지만(어느 쪽인지 모호하면 빠진다) 후보로 내지 않는다 — 표 ↔ 표는 표째 잇기(F4) 몫이다.
+    질의는 두 번(과 칸 후보가 있을 때 자리 이름 재료)이다.
     """
     group_decision = aliased(UnitDecision)
     old_rows = (
@@ -373,7 +379,7 @@ async def list_identical_candidates(session: AsyncSession, bundle_id: int) -> li
         await session.execute(
             select(
                 TargetSentence.id, TargetSentence.lang, TargetSentence.confirmed_text, TargetSentence.parent_target_id,
-                TargetSentence.revision,
+                TargetSentence.cell_row, TargetSentence.revision,
             )
             .where(
                 TargetSentence.bundle_id == bundle_id, TargetSentence.origin == ORIGIN_NEW_DOC,
@@ -392,20 +398,24 @@ async def list_identical_candidates(session: AsyncSession, bundle_id: int) -> li
     news: dict[tuple[str, str], list[Row[Any]]] = defaultdict(list)
     for row in new_rows:
         news[(row.lang, row.confirmed_text)].append(row)
-    candidates = []
+    pairs: list[tuple[Row[Any], Row[Any]]] = []
     for (lang, text), old_matches in olds.items():
         new_matches = news.get((lang, text), [])
         if len(old_matches) != 1 or len(new_matches) != 1:
             continue
         old, new = old_matches[0], new_matches[0]
-        if old.group_unit_id is None and new.parent_target_id is None:
-            candidates.append(
-                IdenticalCandidate(
-                    unit_id=old.id, target_id=new.id, lang=lang, text=text,
-                    unit_revision=old.revision, target_revision=new.revision,
-                )
-            )
-    return candidates
+        # 칸 새 문장은 칸 좌표가 있는 것만 — 캡션 새 문장(부모만 있고 좌표 없음)은 표 · 그림의 이름이다
+        if old.group_unit_id is None and (new.parent_target_id is None or new.cell_row is not None):
+            pairs.append((old, new))
+    places = await load_cell_places(session, [new.id for _, new in pairs if new.parent_target_id is not None])
+    return [
+        IdenticalCandidate(
+            unit_id=old.id, target_id=new.id, lang=new.lang, text=new.confirmed_text,
+            unit_revision=old.revision, target_revision=new.revision,
+            parent_target_id=new.parent_target_id, place=places.get(new.id),
+        )
+        for old, new in pairs
+    ]
 
 
 # --- 한 번에 확정 ---
@@ -491,10 +501,11 @@ def _check_bulk_revisions(payload: BulkMatchIn, state: _BulkState) -> None:
         raise_rule(409, "revision_conflict", conflicts=conflicts)
 
 
-def _is_identical_pair(item: IdenticalItemIn, state: _BulkState) -> bool:
+def _is_identical_pair(item: IdenticalItemIn, state: _BulkState, new_ids: Collection[int]) -> bool:
     """옛 단위는 미배정·새 문장 없음, 새 문장은 출처 없는 미배정 입구 2 문장, (언어, 글자)가 정확히 같다.
 
-    칸 문장·칸 새 문장은 표와 한 관계 묶음이라 1:1로 확정하지 않는다(표를 반만 확정하게 된다).
+    Old 칸 문장은 표와 한 관계 묶음이라 1:1로 확정하지 않는다. New 칸 새 문장(F5)은 그 표 새 문장이 같은 요청의 신규(new_ids)에
+    있을 때만 받는다 — 표와 칸이 한 묶음이라(닫힘) 칸 하나만 확정하면 표를 반만 정하게 된다. 나머지 칸은 신규 검사가 함께 담게 한다.
     """
     loaded, target = state.units.get(item.unit_id), state.targets.get(item.target_id)
     if loaded is None or target is None:
@@ -504,19 +515,24 @@ def _is_identical_pair(item: IdenticalItemIn, state: _BulkState) -> bool:
         unit.kind in SENTENCE_SOURCE_KINDS and unit.group_unit_id is None and is_unassigned(decision)
         and unit.id not in state.sourced_unit_ids
     )
+    is_closed = target.parent_target_id is None or (target.cell_row is not None and target.parent_target_id in new_ids)
     is_free_target = (
-        target.origin == ORIGIN_NEW_DOC and target.kind == "sentence" and target.parent_target_id is None
+        target.origin == ORIGIN_NEW_DOC and target.kind == "sentence" and is_closed
         and target.status == UNASSIGNED and target.id not in state.sourced_target_ids
     )
     return is_free_unit and is_free_target and (unit.lang, unit.text) == (target.lang, target.confirmed_text)
 
 
 def _check_bulk_items(payload: BulkMatchIn, state: _BulkState) -> None:
-    """같은 글자 짝은 422 not_identical, 신규는 출처 없는 입구 2 새 문장이 아니거나 표·칸을 반만 담으면 422 not_new — 첫 항목."""
+    """같은 글자 짝은 422 not_identical, 신규는 출처 없는 입구 2 새 문장이 아니거나 표·칸을 반만 담으면 422 not_new — 첫 항목.
+
+    표의 칸은 신규 또는 같은 글자 짝(F5 — 칸 새 문장)으로 담겨야 표가 닫힌다.
+    """
+    new_ids = {item.target_id for item in payload.new}
     for item in payload.identical:
-        if not _is_identical_pair(item, state):
+        if not _is_identical_pair(item, state, new_ids):
             raise_rule(422, "not_identical", unit_id=item.unit_id, target_id=item.target_id)
-    listed = {item.target_id for item in payload.new}
+    listed = new_ids | {item.target_id for item in payload.identical}
     for item in payload.new:
         target = state.targets.get(item.target_id)
         # 표·그림과 그 칸·캡션은 한 관계 묶음이라 함께 담아야 한다(관계 묶음 저장의 닫힘과 같은 이유)

@@ -41,7 +41,7 @@ import { buildBlockPlaces, getCaptionMotion, isCaptionableText, listCaptionHolde
 import { applyJoinedSources, listJoinableIds, shouldAdvanceAfterSave } from "@/lib/join-sentence-model";
 import { buildComposedMerge, buildComposedSplit, canEditComposed, findComposedCut, planComposedJoin, stepComposedCut } from "@/lib/composed-ops-model";
 import { applySavedTargets, buildComposedRows, isWrittenRow, listHeadingNotes, listSectionMarks, readSectionHead, removeClearedUnits, type NewPaneRow } from "@/lib/composed-model";
-import { addPartnerTargets, buildLinkPairs, buildRecommendations, dropHiddenRecommendations, listLinkableRows, listUnsourced, mergeGroups, readConfirmBlockKey, stepZoom, type Recommendation } from "@/lib/assign-model";
+import { addPartnerTargets, buildCellPlaces, buildLinkPairs, buildRecommendations, dropHiddenRecommendations, listLinkableRows, listUnsourced, mergeGroups, readConfirmBlockKey, readLinkCardTarget, readPickedRow, stepZoom, type Recommendation } from "@/lib/assign-model";
 import { countLiveOffer, splitAcceptIds } from "@/lib/ai-accept-model";
 import { buildUseDraft, filterAiItems, findRowSuggestion, indexLiveSuggestions, readSuggestedDestination, readSuggestionPlace } from "@/lib/ai-suggestion-model";
 import { buildAssignMenu, buildUnwrappedTableItems, getPairPickBlocker, getPairSetBlocker, planAssignJoin, planLanguageChange, planShapeMode, type AssignMenuAction, type AssignMenuGroups } from "@/lib/assign-context-menu-model";
@@ -89,7 +89,7 @@ import { listPairSuggestions, type PairSuggestion } from "@/lib/pair-suggest-mod
 import { buildPickBar, PICK_TOOL_LABEL_KEYS, readManyNumbers, resolveEnter, type PickLink, type PickMoreId, type PickToolId } from "@/lib/pick-bar-model";
 import { buildLinkSave } from "@/lib/link-save-model";
 import { MULTI_LINK_OVERFLOW_KEYS, buildMultiLinkSave, listPlanPairs, listPlanTargets, planMultiLink, readSaveOverflow, type MultiLinkNew, type MultiLinkOld, type MultiLinkPlan } from "@/lib/multi-link-model";
-import { buildIdenticalBatches } from "@/lib/match-model";
+import { buildIdenticalBatches, listBulkIdentical } from "@/lib/match-model";
 import { EMPTY_FOLD_OPEN, type FoldOpen } from "@/lib/paper-fold-model";
 import { buildPaperModel, buildPaperTabs, findNearestCut, isBandHeading, listFigureTabUnitIds, listTabKeys, resolvePickUnit, shouldRecenter, type PaperTabKey } from "@/lib/paper-model";
 import { buildPickScope, buildShapeTargets, pickShapeScope, readNavUnit, readRowKeyOf, resolveBoxUnit } from "@/lib/pick-scope-model";
@@ -842,6 +842,10 @@ export function useAssignPage() {
     // 후보는 New 문장 목록에서 고른다 - 그 목록을 다시 받으면(판단 저장 · 판단을 푼 편집) 후보도
     `${rowKey}:${written.length > 0}:${writtenKey}`,
   );
+  // 표 칸의 자리 이름(F5-R2) - New 목록의 칸이 실어 온 재료로, 카드(AI 제안 포함) · 띠 · 확정 단추 · 고른 곳이 칸을 "문서 Table 2 · C-3"으로 적는다(칸은 New 목록에 줄이 없다)
+  const cellPlaces = useMemo(() => buildCellPlaces(written.flatMap((item) => item.table?.cells ?? []), t), [written, t]);
+  const readLinkCard = (targetId: number) => readLinkCardTarget(targetId, writtenMap, cellOwners, cellPlaces);
+  const readPicked = (targetId: number) => readPickedRow(targetId, writtenMap, cellOwners);
   const [drafts, setDrafts] = useState<Record<string, PageDraft>>({});
   const draft = (activeKey && drafts[activeKey]) || EMPTY_DRAFT;
   const editing = draft.editing;
@@ -2958,7 +2962,7 @@ export function useAssignPage() {
   function readTargetLang(targetId: number): ViewUnit["lang"] | undefined {
     return writtenMap.get(targetId)?.lang ?? cellOwners.get(targetId)?.table?.cells.find((cell) => cell.target_id === targetId)?.lang;
   }
-  const formatTargetLabel = (targetId: number) => { const target = findWrittenRow(targetId); return target ? `${target.doc_code} ${target.section_path || target.order_index}` : String(targetId); };
+  const formatTargetLabel = (targetId: number) => { const target = findWrittenRow(targetId); return target ? `${target.doc_code} ${cellPlaces.get(targetId) ?? (target.section_path || target.order_index)}` : String(targetId); };
   // --- 여러 줄 잇기(F3) - Old 줄을 여럿 고른 채 New를 골랐을 때의 계획. 띠 · Enter · 끌어 놓기가 같은 계획을 쓴다(lib/multi-link-model, 공용 계약 C3) ---
   /** 그 줄들을 잇기에 실을 꼴로 - 문서 순서의 자리와 줄 단위(짝이면 모두). keepLinks면 지금 이음을 남긴다(더해 잇기) */
   function listManyOlds(rowKeys: readonly string[], keepLinks = false): MultiLinkOld[] {
@@ -3040,7 +3044,7 @@ export function useAssignPage() {
   ].join(" · ");
   // 확정 단추가 잇기다 - 양쪽을 고른 채 박스를 눌렀을 때(이름 "잇기 → New n", ↵ 표시는 단추 줄에)
   const primaryLink = barLink !== null && barLink.kind !== "unlink" && pickBar.enter.kind !== "confirm" ? barLink : null;
-  const primaryLinkLabel = primaryLink === null ? "" : (() => { const target = findWrittenRow(primaryLink.targetIds[0] ?? -1); return target ? `${target.doc_code} ${target.section_path || target.order_index}` : ""; })();
+  const primaryLinkLabel = primaryLink === null || !findWrittenRow(primaryLink.targetIds[0] ?? -1) ? "" : formatTargetLabel(primaryLink.targetIds[0] ?? -1);
   const draftLinkIds = barLink !== null && barLink.kind !== "unlink" ? barLink.targetIds : draft.destination?.kind === "link" ? draft.destination.targetIds : null;
   const linkPairs = buildLinkPairs(listLinkableRows(newRows.filter(isWrittenRow)), oldUnitIds, draftLinkIds !== null ? { units: rowUnits.map((unit) => ({ id: unit.unit_id, lang: unit.lang })), targetIds: [...draftLinkIds] } : null);
   const primaryPlan = planPrimary({
@@ -3883,7 +3887,8 @@ export function useAssignPage() {
   }
 
   function confirmIdenticalAll() {
-    const items = identical.data ?? [];
+    // 표 칸 후보는 담지 않는다 - 카드에서 하나씩(F5 · D5, listBulkIdentical)
+    const items = listBulkIdentical(identical.data ?? []);
     // 서버 상한(1000)씩 차례로 - revision은 후보 목록에 실려 온다
     if (items.length > 0) {
       // 나눠 보낸 요청 모두가 같은 step_key - Ctrl+Z 한 번에 한꺼번에 되돌아간다
@@ -5654,7 +5659,7 @@ export function useAssignPage() {
     clearRowPick, activeKey, row, pickedId, pickScope, keptOldId: panel.keptOldId, showKeptOld, enterUnsourced, spaceUnitIds, spaceOriginalIds, spaceOriginalNumbers, spaceNewOriginal, spacePickSeq, picks, newPick, newUnitId, panel, soloDocId, setSoloDocId, isSolo, isNewEdit, hasSolo, tocOpen, setTocOpen, tocPick, tocBlocks, checked,
     setChecked, newRemarks, setNewRemarks, joinMenu, setJoinMenu, ctxMenu, setCtxMenu, cutUnitId, focusNew,
     groupData, setDrafts, draft, editing, groupPending, savedDestination, destination, rowUnits, rowLangs, firstDecision, systemHold,
-    reasonNow, setDraft, unsavedCount, leaveTo, setLeaveTo, rowLive, aiDest, aiWhy, isAiRow, recommendations, linkIds,
+    reasonNow, setDraft, unsavedCount, leaveTo, setLeaveTo, rowLive, aiDest, aiWhy, isAiRow, recommendations, readLinkCard, readPicked, linkIds,
     pickedGroups, saveGroupData, candidateIds, viewOf, setManualOldDoc, oldView, acceptKind, setAcceptKind, acceptDoc,
     paperModel, canPairView, isPairView, pairColumns, pairLinks, partKeys, oldDocId, splitByUnit, shape, leftShape, shapeView, shapeModel, soloUnit,
     soloUnits, cutUnit, cutLine, linkedTargets, registerNumberHandle, setManualPart, changePart, activePart, isInPart, lastOldPress, isFoldEmpty, foldElsewhere, writtenDocs, composedDocs,

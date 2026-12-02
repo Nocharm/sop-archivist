@@ -135,6 +135,15 @@ def test_format_cell_place_uses_first_cell_or_row_number() -> None:
     assert format_cell_place(label, "", 2) == "Table 2 · 행 3"
 
 
+def test_format_cell_place_follows_the_output_language() -> None:
+    """번호 없는 표 이름과 '행 n'은 앱 라벨이라 결과물 언어로, 캡션 번호 이름 · 첫 칸 글은 문서 글 그대로(F5-R2)."""
+    unnumbered = _label("번호 없는 표 1", unnumbered_index=1)
+
+    assert format_cell_place(unnumbered, " 　", 0, LABELS["en"]) == "Unnumbered table 1 · Row 1"
+    assert format_cell_place(unnumbered, "", 0, LABELS["ko"]) == "번호 없는 표 1 · 행 1"
+    assert format_cell_place(_label("표 2", "2"), "C-3", 4, LABELS["en"]) == "표 2 · C-3"
+
+
 @dataclass(frozen=True)
 class _Unit:
     id: int

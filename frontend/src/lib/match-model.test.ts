@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { IdenticalCandidate } from "./api-sop";
-import { buildIdenticalBatches, MAX_BULK_MATCH } from "./match-model";
+import { buildIdenticalBatches, listBulkIdentical, MAX_BULK_MATCH } from "./match-model";
 
 function makeCandidate(id: number): IdenticalCandidate {
   return { unit_id: id, target_id: 10_000 + id, lang: "ko", text: `문장 ${id}`, unit_revision: 2, target_revision: 3 };
@@ -24,5 +24,13 @@ describe("identical batches", () => {
 
   it("sends nothing for no candidates", () => {
     expect(buildIdenticalBatches([])).toEqual([]);
+  });
+});
+
+describe("bulk identical", () => {
+  it("leaves New table cell candidates to their cards - one cell alone would decide half a table (F5 · D5)", () => {
+    const cell = { ...makeCandidate(2), parent_target_id: 900, place: { label: { kind: "table" as const, number: "2", text: "Table 2", duplicate_index: 0 }, row_head: "C-3", row: 0 } };
+    const sentence = { ...makeCandidate(3), parent_target_id: null, place: null };
+    expect(listBulkIdentical([makeCandidate(1), cell, sentence])).toEqual([makeCandidate(1), sentence]);
   });
 });

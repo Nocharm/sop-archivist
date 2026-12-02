@@ -9,6 +9,7 @@ import { ReadOnlyNote } from "@/components/read-only-note";
 import { FilterChip } from "@/components/status";
 import { Tooltip } from "@/components/ui/tooltip";
 import { loadBundle } from "@/lib/bundle-store";
+import { listBulkIdentical } from "@/lib/match-model";
 import type { BulkAction } from "@/lib/multi-pick-model";
 
 import { type AssignPageState, FILTERS, FILTER_ICON } from "./use-assign-page";
@@ -51,7 +52,8 @@ export function AssignBar({ state }: { state: AssignPageState }) {
     );
   };
 
-  const identicalCount = identical.data?.length ?? 0;
+  // 표 칸 후보는 모아 확정에 담지 않는다(F5 · D5) - 메뉴의 수도 담는 것만
+  const identicalCount = listBulkIdentical(identical.data ?? []).length;
   const bar = (
     <div className="assign-bar" data-testid="assign-bar">
       <div className="flex flex-wrap gap-1" role="tablist" data-testid="assign-filters">

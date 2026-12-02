@@ -45,6 +45,7 @@ MAX_ACCEPT = 2000  # 한 번에 받는 제안 수 상한 — 제안마다 관계
 DELETE_SHAPE = "delete"  # 분류의 삭제 처분 — 묶기의 삭제 후보(delete_candidate)와 함께 확인 창에서 따로 체크한다(§5 3-4)
 _DELETE_CANDIDATE = "delete_candidate"
 _ASSIGNED_SHAPE = "assigned"  # 분류가 고른 칸·WI 단계에 놓기
+_BUNDLE_SHAPES = ("table", "figure", NEW_SHAPE)  # 묶기 제안 가운데 표 · 그림을 칸 · 캡션까지 통째로 덮는 모양
 # 받지 않는 까닭 — 확인 창이 따로 센다(§5 3-3). changed는 AI가 본 뒤 단위·새 문장·짝이 바뀌어 사람이 다시 볼 몫이고,
 # manual은 받으려면 사람이 더 적어야 하는 제안이다(두 New 문서에 걸친 나눔의 사유, 캡션 없는 표·그림의 캡션)
 SKIP_WARNINGS, SKIP_CHANGED, SKIP_MANUAL = "warnings", "changed", "manual"
@@ -240,6 +241,11 @@ def _needs_person(suggestion: AiSuggestion, loaded: _Loaded) -> bool:
         )
     docs ={loaded.targets[target_id].target_doc_id for target_id in content.get("target_ids", ())}
     if content.get("shape") == "split" and len(docs) >= 2:
+        return True
+    # 표 칸 새 문장으로 잇자는 문장 제안(F5)은 저장이 표 묶음 전체를 닫아야 해(not_closed) 표의 나머지 칸까지 정하게 된다 — 사람이 카드에서 하나씩
+    if content.get("shape") not in _BUNDLE_SHAPES and any(
+        loaded.targets[target_id].parent_target_id is not None for target_id in content.get("target_ids", ())
+    ):
         return True
     return not is_delete_shape(get_shape(suggestion)) and _has_settled_mate(
         content.get("unit_ids", ()), content.get("target_ids", ()), loaded

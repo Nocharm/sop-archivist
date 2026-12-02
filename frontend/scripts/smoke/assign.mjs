@@ -3019,7 +3019,8 @@ await runStep("assign: a one-language link on a KO/EN pair row links both senten
       const members = pair.unit_ids.map((id) => unitOf.get(id));
       if (members.length !== 2 || members.some((unit) => !unit || unit.status !== "unassigned")) continue;
       const candidates = [];
-      for (const unit of members) candidates.push((await getJson(`/units/${unit.id}/new-candidates`)).filter((item) => written.get(item.target_id)?.partner_target_id == null && (written.get(item.target_id)?.source_unit_ids ?? []).length === 0));
+      // 표 칸 후보(F5, place가 있음)는 New 목록에 줄이 없다 - 이 단계는 문장 줄만 본다
+      for (const unit of members) candidates.push((await getJson(`/units/${unit.id}/new-candidates`)).filter((item) => item.place == null && written.get(item.target_id)?.partner_target_id == null && (written.get(item.target_id)?.source_unit_ids ?? []).length === 0));
       const linkedAt = candidates.findIndex((list) => list.length > 0);
       if (linkedAt === -1 || candidates[1 - linkedAt].length > 0) continue;
       found = { docId: doc.id, pairId: pair.id, linked: members[linkedAt], other: members[1 - linkedAt], targetId: candidates[linkedAt][0].target_id };
@@ -3097,7 +3098,7 @@ await runStep("assign: KO/EN pair - recommendation shows picked, in-place menu c
       if (members.length !== 2 || members.some((unit) => !unit || unit.status !== "unassigned")) continue;
       const langs = new Set(members.map((unit) => unit.lang));
       const tops = [];
-      for (const unit of members) tops.push((await getJson(`/units/${unit.id}/new-candidates`))[0]?.target_id ?? null);
+      for (const unit of members) tops.push((await getJson(`/units/${unit.id}/new-candidates`)).find((item) => item.place == null)?.target_id ?? null);
       for (const [index, unit] of members.entries()) {
         const targetId = tops[index];
         if (targetId === null) continue;

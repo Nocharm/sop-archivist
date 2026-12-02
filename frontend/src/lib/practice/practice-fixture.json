@@ -57,6 +57,7 @@
 {
 "basis":"text",
 "doc_code":"NEW-900002",
+"place":null,
 "section_path":"연습용 새 SOP",
 "target_doc_id":1,
 "target_id":1,
@@ -65,6 +66,7 @@
 {
 "basis":"text",
 "doc_code":"NEW-900002",
+"place":null,
 "section_path":"연습용 새 SOP",
 "target_doc_id":1,
 "target_id":5,
@@ -73,6 +75,7 @@
 {
 "basis":"text",
 "doc_code":"NEW-900002",
+"place":null,
 "section_path":"연습용 새 SOP",
 "target_doc_id":1,
 "target_id":3,
@@ -83,6 +86,7 @@
 {
 "basis":"text",
 "doc_code":"NEW-900002",
+"place":null,
 "section_path":"연습용 새 SOP",
 "target_doc_id":1,
 "target_id":2,
@@ -91,6 +95,7 @@
 {
 "basis":"text",
 "doc_code":"NEW-900002",
+"place":null,
 "section_path":"연습용 새 SOP",
 "target_doc_id":1,
 "target_id":4,
@@ -99,6 +104,7 @@
 {
 "basis":"text",
 "doc_code":"NEW-900002",
+"place":null,
 "section_path":"연습용 새 SOP",
 "target_doc_id":1,
 "target_id":6,
@@ -109,6 +115,7 @@
 {
 "basis":"text",
 "doc_code":"NEW-900002",
+"place":null,
 "section_path":"연습용 새 SOP",
 "target_doc_id":1,
 "target_id":3,
@@ -119,6 +126,7 @@
 {
 "basis":"text",
 "doc_code":"NEW-900002",
+"place":null,
 "section_path":"연습용 새 SOP",
 "target_doc_id":1,
 "target_id":4,
@@ -129,6 +137,7 @@
 {
 "basis":"text",
 "doc_code":"NEW-900002",
+"place":null,
 "section_path":"연습용 새 SOP",
 "target_doc_id":1,
 "target_id":5,
@@ -137,6 +146,7 @@
 {
 "basis":"text",
 "doc_code":"NEW-900002",
+"place":null,
 "section_path":"연습용 새 SOP",
 "target_doc_id":1,
 "target_id":1,
@@ -147,6 +157,7 @@
 {
 "basis":"text",
 "doc_code":"NEW-900002",
+"place":null,
 "section_path":"연습용 새 SOP",
 "target_doc_id":1,
 "target_id":2,
@@ -157,6 +168,7 @@
 {
 "basis":"text",
 "doc_code":"NEW-900002",
+"place":null,
 "section_path":"연습용 새 SOP",
 "target_doc_id":1,
 "target_id":5,
@@ -165,6 +177,7 @@
 {
 "basis":"text",
 "doc_code":"NEW-900002",
+"place":null,
 "section_path":"연습용 새 SOP",
 "target_doc_id":1,
 "target_id":1,
@@ -180,6 +193,7 @@
 {
 "basis":"text",
 "doc_code":"NEW-900002",
+"place":null,
 "section_path":"연습용 새 SOP",
 "target_doc_id":1,
 "target_id":4,
@@ -188,6 +202,7 @@
 {
 "basis":"text",
 "doc_code":"NEW-900002",
+"place":null,
 "section_path":"연습용 새 SOP",
 "target_doc_id":1,
 "target_id":2,

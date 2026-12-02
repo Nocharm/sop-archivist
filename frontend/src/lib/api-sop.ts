@@ -1335,6 +1335,10 @@ export interface IdenticalCandidate {
   text: string;
   unit_revision: number;
   target_revision: number;
+  /** New 표 칸 새 문장이면 그 표 새 문장(F5) - 모아 확정은 칸 줄을 기본으로 담지 않는다(D5, match-model.listBulkIdentical). 시험 자료가 줄여 쓰게 선택 칸 */
+  parent_target_id?: number | null;
+  /** 칸이면 자리 이름 재료(formatCellPlace), 문장이면 null */
+  place?: CellPlace | null;
 }
 
 export interface BulkMatchInput {
@@ -1399,6 +1403,8 @@ export interface BundleCell {
   new_unit_id?: number | null;
   /** 이미 쓴 문서의 칸만 - "new"면 사람이 신규로 판단한 칸이라 출처 없음으로 치지 않는다 */
   change_type?: ChangeType | null;
+  /** 이미 쓴 문서의 칸만 - 칸 자리 이름 재료(F5-R2). 카드 · 띠 · 고른 곳 · 함께 확정이 칸과 그 표를 이 이름으로 적는다 */
+  place?: CellPlace | null;
 }
 
 /** New 칸이 그리는 표 - 격자 크기와 칸 새 문장(행·열 순) */
@@ -1414,14 +1420,25 @@ export interface BundleFigure {
   block_id: number;
 }
 
-/** Old 단위 하나에 가까운 이미 쓴 문서 문장 - 유사도는 확률로 보이지 않는다 */
+/** New 표 칸 새 문장의 자리 이름 재료(F5-R2, 서버 cell_places.py) - 화면이 formatCellPlace로 "Table 2 · C-3"을 짓는다
+ *  row_head - 그 행 첫 칸의 글(비면 "" - 화면이 "Row n"), row - 칸의 행(0부터) */
+export interface CellPlace {
+  label: TableLabel;
+  row_head: string;
+  row: number;
+}
+
+/** Old 단위 하나에 가까운 이미 쓴 문서 문장과 New 표 칸 새 문장(F5) - 유사도는 확률로 보이지 않는다 */
 export interface NewCandidate {
   target_id: number;
   target_doc_id: number;
   doc_code: string;
+  /** 칸이면 그 칸이 든 표 줄의 절 */
   section_path: string;
   text: string;
   basis: "embedding" | "text";
+  /** 칸이면 자리 이름 재료, 문장이면 null(시험 자료가 줄여 쓰게 선택 칸) */
+  place?: CellPlace | null;
 }
 
 export function listWrittenSentences(bundleId: number): Promise<WrittenSentence[]> {
