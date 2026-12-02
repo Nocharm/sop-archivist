@@ -22,6 +22,13 @@ export function countOpenRows(blockers: readonly ReadinessIssue[]): { rows: numb
   return { rows: units.reduce((sum, blocker) => sum + (blocker.count ?? 0), 0), figures: units.reduce((sum, blocker) => sum + (blocker.figures ?? 0), 0) };
 }
 
+/** 정하지 않은 줄 조건의 문구 - 다음 할 일 제목처럼 그림을 줄 수에서 빼고 따로 말한다(한 화면에 "줄 46개와 그림 3개"와 "49줄, 그 가운데 그림 3"이 함께 보이지 않게) */
+export function pickOpenRowsLabel(open: { rows: number; figures: number }): { key: string; vars: Record<string, number> } {
+  const rows = open.rows - open.figures;
+  if (open.figures === 0) return open.rows === 0 ? { key: "gate.unitsOk", vars: {} } : { key: "gate.units", vars: { n: open.rows } };
+  return rows === 0 ? { key: "gate.figures", vars: { f: open.figures } } : { key: "gate.unitsFigures", vars: { n: rows, f: open.figures } };
+}
+
 export interface GateSplit<T> {
   fail: T[];
   pass: T[];

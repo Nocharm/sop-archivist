@@ -1011,7 +1011,7 @@ AI가 꺼져 있어도 빠진 언어를 직접 채울 수 있습니다. 칸에 �
 | 항목 | 세는 것 |
 |---|---|
 | **Old rows** | 옛 줄 수. **Overview** 진행 숫자의 전체에 그림을 더한 수와 같다(저절로 삭제된 줄이 있으면 그 수만큼 더 많다) |
-| **Assigned** | 갈 곳이 정해진 줄(삭제·이동·저절로 삭제 포함) |
+| **Has a destination (incl. deleted)** | 갈 곳이 정해진 줄(삭제·이동·저절로 삭제 포함, 보낼 곳을 둔 보류도 든다). **Overview** 의 **Assigned**(확정하고 New로 보낸 줄)와 다른 숫자다 |
 | **No destination** | 아직 갈 곳이 없는 줄. 갈 곳 없이 보류한 줄과 구성 문장 일부만 판단한 줄도 든다 |
 | **Duplicated** | 두 문서 이상으로 보낸 줄 |
 | **Deleted** · **Moved** | 사람이 지운 줄, 다른 문서로 옮긴 줄 |
@@ -1021,7 +1021,9 @@ AI가 꺼져 있어도 빠진 언어를 직접 채울 수 있습니다. 칸에 �
 | **New** | 이미 쓴 New 문서에서 옛 문장과 맞춰지지 않은 신규 문장(짝은 하나로 셈) |
 | **Translated** | 번역 줄(**Translated · Added** 포함)이 든 묶음 수 |
 | **One language only** | 한 언어 문장만 있는 줄. 참고용이다 |
-| **Confirmed** | 확정된 줄의 비율. '28%'처럼 적는다 |
+| **Decided (incl. figures)** | 정한(확정한) 줄의 비율. '28%'처럼 적는다. 그림 줄까지 센다 — **Overview** 의 **Decided** 는 그림을 빼고 세므로 그림이 남았으면 조금 다를 수 있다 |
+
+표 아래 흐린 한 줄("Old rows here include figures and auto-deleted rows. Overview counts figures apart.")이 이 차이를 알립니다 — **Overview** 의 진행 숫자는 그림을 따로 세고 저절로 삭제된 줄을 세지 않습니다.
 
 **No destination** 은 **Overview** 와 **Assign** 의 **Unassigned** 와 다른 숫자입니다. **Unassigned** 는 판단 상태로 세고(보류한 줄은 **On hold** 로 따로 셈), **No destination** 은 갈 곳이 없는지로 세므로 갈 곳 없이 보류한 줄까지 듭니다.
 
@@ -1078,7 +1080,7 @@ AI가 꺼져 있어도 빠진 언어를 직접 채울 수 있습니다. 칸에 �
 |---|---|
 | **Documents loaded** | 문서가 한 편 이상 있고 **Rejected**·**Failed** 인 문서가 없다 |
 | **All versions filled** | **Documents** 에서 읽은 Old 문서마다 버전을 적었다. 적은 그대로 Excel에 나간다 |
-| **All rows decided** | 모든 줄이 **Confirmed** 다(그림 포함). 미배정·보류가 남아 있지 않다. 그림이 남았으면 줄 수 옆에 그 가운데 그림 수를 적는다. **Excluded (heading)** 줄(아무도 정하지 않은 Old 1수준 제목)은 세지 않는다 |
+| **All rows decided** | 모든 줄이 **Confirmed** 다(그림 포함). 미배정·보류가 남아 있지 않다. 그림이 남았으면 **Next action** 제목처럼 그림을 줄 수에서 빼고 따로 적는다("46 rows and 3 figures still open"). **Excluded (heading)** 줄(아무도 정하지 않은 Old 1수준 제목)은 세지 않는다 |
 | **All new sentences decided** | 모든 새 문장이 확정됐다. 출처 없는 새 문장이 남아 있지 않다. 새로 올린 New 문서는 제목 줄도 새 문장이라 잇거나 **Mark as new** 로 정해야 한다 |
 | **Missing-text warnings closed** | **Assign** 의 경고 표시에서 누락 의심 경고를 모두 확인했다 |
 | **Reasons filled** | 지우기·두 문서로 보내기에 사유를 적었다 |
