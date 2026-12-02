@@ -97,6 +97,7 @@ import { EMPTY_FOLD_OPEN, mapFindMatches, type FoldOpen } from "@/lib/paper-fold
 import { buildFindDocs, findInNewDocs, listDocHits, stepFindHit, type FindHit } from "@/lib/assign-find-model";
 import { buildPaperModel, buildPaperTabs, findNearestCut, isBandHeading, listFigureTabUnitIds, listTabKeys, resolvePickUnit, shouldRecenter, type PaperTabKey } from "@/lib/paper-model";
 import { buildPickScope, buildShapeTargets, pickShapeScope, readNavUnit, readRowKeyOf, resolveBoxUnit } from "@/lib/pick-scope-model";
+import { applyTableLinkSave, countDroppedCellLinks, planTableLink, readNewTableSide, readTableLinkNote, readWholeTableWhy, type TableLinkPlan, type TableLinkSave } from "@/lib/table-link-model";
 import { findUnitTable, isTableWalkUnit, readStepTab } from "@/lib/table-tab-model";
 import { useFoldedTables, type FoldedTables } from "@/lib/use-folded-tables";
 import { findPairTarget } from "@/lib/pair-hint-model";
@@ -866,6 +867,8 @@ export function useAssignPage() {
   const savedDestination = readDestination(groupData, row?.unitIds ?? []);
   const destination: Destination | null = draft.destination ?? savedDestination;
   const rowUnits: UnitRow[] = (row?.unitIds ?? []).map((id) => unitMap.get(id)).filter((unit): unit is UnitRow => unit !== undefined);
+  // 고른 Old 줄이 표다 - 통째로 고른 New 표에 표째로 이을 수 있다(F4)
+  const isOldTableRow = rowUnits.some((unit) => unit.kind === "table");
   const rowLangs = rowUnits.map((unit) => unit.lang);
   const firstDecision = rowUnits[0]?.decision;
   // system: 코드는 사람 사유가 아니다 - 사유 칸에 넣지 않고 아래에 사람 말로 보인다(넣으면 삭제가 실제 사유 없이 통과한다)
@@ -1353,6 +1356,8 @@ export function useAssignPage() {
   const [pairFollowAsk, setPairFollowAsk] = useState<{ askId: string; options: PairFollow[]; resend: (choice: PairFollowChoice) => WriteCommand } | null>(null);
   // 숨길 구역에 이음이 있을 때 - 서버가 409 hidden_section_has_links로 그 수를 알리면 창이 묻고, 확인하면 같은 숨기기를 confirm을 실어 그 자리에서 다시 보낸다(F9-R4 · D10)
   const [hideAsk, setHideAsk] = useState<{ askId: string; linkCount: number; resend: () => WriteCommand } | null>(null);
+  // 칸 단위로 이은 Old 표를 표째로 이을 때 묻는 창(F4-R7) - 바꾸면 칸 이음을 지운다(한 요청이라 되돌리기 한 번). askId는 되살린 글쇠의 창 자리(commands.openAsk)
+  const [tableAsk, setTableAsk] = useState<{ askId: string | null; count: number; link: PickLink; remark: string | null; keepPicks: boolean } | null>(null);
   const hideResends = useRef(new WeakMap<WriteCommand, () => WriteCommand>());
   // 끌어 맺기(묶음 전체 명령)를 따르기를 실어 다시 세우는 법 - 보낸 명령 그대로를 열쇠로(큐는 묶음 전체 명령을 바꿔 싣지 않는다)
   const pairDropResends = useRef(new WeakMap<WriteCommand, (choice: PairFollowChoice) => WriteCommand>());
@@ -2783,8 +2788,12 @@ export function useAssignPage() {
   }
 
   function buildTables(docId: number, unitIds: readonly number[]): Map<number, { rows: number; cols: number; cells: CellSource[] }> {
+    return buildTablesOf(readLiveView(docId), unitIds);
+  }
+
+  /** 그 보기의 표 단위 → 칸 문장과 표 크기 - 렌더 중에 부를 때는 그려진 보기(viewOf)를 넘긴다(liveRef는 아래에서 만든다) */
+  function buildTablesOf(source: DocumentView | null, unitIds: readonly number[]): Map<number, { rows: number; cols: number; cells: CellSource[] }> {
     const tables = new Map<number, { rows: number; cols: number; cells: CellSource[] }>();
-    const source = readLiveView(docId);
     if (!source) return tables;
     for (const unitId of unitIds) {
       const unit = source.units.find((item) => item.id === unitId);
@@ -3071,9 +3080,10 @@ export function useAssignPage() {
     }
     return [...ids];
   }
-  /** 그 New 박스를 지금 이을 수 없는 까닭(제목 · 머리말 …) - 없으면 null */
+  /** 그 New 박스를 지금 이을 수 없는 까닭(제목 · 머리말 …) - 없으면 null. 통째로 고른 New 표는 Old 표 한 줄만 잇는다(F4) */
   function readNewWhy(unitId: number): string | null {
     const unit = newModel?.units.get(unitId);
+    if (newBoxes.get(unitId)?.isWholeTable) return readWholeTableWhy({ isOldTable: isOldTableRow, isMany: checked.size > 0 || checkedNew.size > 0 });
     return unit ? readUnlinkableKey(unit, newBoxes.get(unitId), newTabs?.tabOf.get(unitId) ?? "body") : null;
   }
   // 이을 New - New 여럿 고름이 있으면 그것(Shift · Ctrl · ⇧G), 없으면 New 고름 하나. 범위에 쓸려 든 지금 이을 수 없는 박스는 건너뛰고 센다(모두 그렇다면 막는다)
@@ -3082,7 +3092,7 @@ export function useAssignPage() {
   const pickedNewUnits = checkedNew.size > 0 ? newLink.ids : isNewShown && newPick.kind === "unit" ? newPick.unitIds : [];
   const pressedTargets = pickedNewUnits.flatMap((id) => {
     const box = newBoxes.get(id);
-    return box?.isLinkable ? [box.targetId] : [];
+    return box?.isLinkable || box?.isWholeTable ? [box.targetId] : [];
   });
   const rowLinks = row ? listRowLinks(row.unitIds) : [];
   const newWhy = pickedNewUnits.map(readNewWhy).find((key) => key !== null) ?? null;
@@ -3162,7 +3172,7 @@ export function useAssignPage() {
     last: checked.size > 0 ? "old" : isSolo ? (newUnitId !== null ? "new" : null) : panel.side,
     act: picks.act,
     old: row !== null && pickedId !== null ? { rowKey: row.key, unitId: pickedId, isConfirmed: row.status === "confirmed", savedTargetIds: rowLinks, blockKey: readConfirmBlockKey({ isRefGate, isCaptionGate: false, isLegacyMove: legacyMove !== null }) } : null,
-    new: newUnitId !== null ? { unitId: newUnitId, targetIds: readLinkTargets(pressedTargets, rowLinks, writtenMap), additive: checkedNew.size > 0, hasSources: pickedNewUnits.some((id) => (newBoxes.get(id)?.sourceIds.length ?? 0) > 0), whyKey: newWhy } : null,
+    new: newUnitId !== null ? { unitId: newUnitId, targetIds: readLinkTargets(pressedTargets, rowLinks, writtenMap), additive: checkedNew.size > 0, hasSources: pickedNewUnits.some((id) => (newBoxes.get(id)?.sourceIds.length ?? 0) > 0), whyKey: newWhy, isTable: newBoxes.get(newUnitId)?.isWholeTable ?? false } : null,
     tools: barTools,
   });
   const barLink = pickBar.link;
@@ -3173,8 +3183,11 @@ export function useAssignPage() {
     news: barLink.result.map((id, index) => ({ key: id, lang: barLangs[index] ?? "neutral", partner_target_id: null })),
     links: new Map(rowUnits.map((unit) => [unit.unit_id, listRowLinks([unit.unit_id])])),
   }).moved.filter((move) => move.unitId !== pickedId);
-  // 단추 줄의 한 줄 알림 - 짝째 잇기가 함께 옮기는 이음과, New 범위에서 건너뛴 이을 수 없는 박스 수
+  // 표째 잇기의 미리보기(F4-R3) - "표째 · 변경 없음" · "표째 · 수정 · 칸 n개 다름" · "격자가 다름(3x2 → 4x2)"
+  const barTable = barLink?.isTable && barLink.kind !== "unlink" && row !== null ? planWholeTable(row.documentId, row.unitIds, barLink.targetIds) : null;
+  // 단추 줄의 한 줄 알림 - 표째 잇기의 미리보기, 짝째 잇기가 함께 옮기는 이음과, New 범위에서 건너뛴 이을 수 없는 박스 수
   const pairMoveNote = [
+    ...(barTable === null ? [] : [t(readTableLinkNote(barTable.plan).key, readTableLinkNote(barTable.plan).vars)]),
     ...pairMoves.map((move) => t("assign.pick.pairMoves", { lang: (unitMap.get(move.unitId)?.lang ?? "").toUpperCase(), from: formatTargetLabel(move.from), to: formatTargetLabel(move.to) })),
     ...(barLink !== null && barLink.kind !== "unlink" && newSkipped > 0 ? [t("assign.multi.skippedNew", { n: newSkipped })] : []),
   ].join(" · ");
@@ -3196,11 +3209,36 @@ export function useAssignPage() {
     orderPreviewTableId: orderPreview !== null && !orderPreview.isSame ? orderPreview.tableId : null,
   });
 
+  /** New 문장(칸 포함)마다 그 출처 - 표째 잇기가 걷을 Old 칸 이음을 센다 */
+  function listWrittenLinks(): Array<{ targetId: number; sourceIds: readonly number[] }> {
+    return written.flatMap((item) => [{ targetId: item.target_id, sourceIds: item.source_unit_ids }, ...(item.table?.cells ?? []).map((cell) => ({ targetId: cell.target_id, sourceIds: cell.source_unit_ids }))]);
+  }
+
+  /**
+   * 표째 잇기(F4) - Old 줄의 표를 고른 New 표에 통째로 이을 때의 판정과 같은 요청에 실을 칸 이음. 표 단위는 짝이 없어(언어 중립, 짝 맺기가 거절) 줄의 표는 하나다(F4-R6 해당 없음). 고른 것에 이미 쓴 New 표가 없거나 Old 줄에 표가 없으면 null.
+   * 판정은 서버 table_link.plan_table_link의 사본이고, dropped는 표째로 바꾸면 걷힐 칸 이음 수(R7 묻는 창)
+   */
+  function planWholeTable(docId: number, unitIds: readonly number[], targetIds: readonly number[]): { plan: TableLinkPlan; save: TableLinkSave; dropped: number } | null {
+    // 번호 칸 번호 뒤 자리 - New 칸은 제 New 단위가 그 칸 글과 같을 때만(서버 load_new_cell_starts), Old 칸은 제 번호 열
+    const newStartOf = (cell: { new_unit_id?: number | null; text: string }) => { const unit = cell.new_unit_id == null ? undefined : newModel?.units.get(cell.new_unit_id); return unit && unit.text === cell.text ? (unit.number?.content_start ?? 0) : 0; };
+    const news = targetIds.flatMap((id) => { const target = writtenMap.get(id); return target?.kind === "table" && target.table ? [readNewTableSide(target.table, newStartOf)] : []; });
+    // 렌더 중(단추 줄 미리보기)에도 부른다 - 그려진 보기에서 읽는다(buildTables의 liveRef는 이 아래에서 만들어져 렌더 중에는 아직 없다)
+    const olds = [...buildTablesOf(viewOf(docId), unitIds).values()].map((old) => ({ ...old, cells: old.cells.map((cell) => ({ ...cell, content_start: viewUnitMap.get(cell.id)?.number?.content_start ?? 0 })) }));
+    if (news.length === 0 || olds.length === 0) return null;
+    const plans = olds.flatMap((old) => news.map((next) => planTableLink(old, next)));
+    const taken = new Set<number>();
+    // 한 New 칸에는 Old 칸 하나 - 고른 New 표가 여럿이어도 같은 칸을 두 번 싣지 않는다
+    const cellLinks = plans.flatMap((plan) => plan.cellLinks).filter(([targetId]) => !taken.has(targetId) && taken.add(targetId));
+    const save: TableLinkSave = { cellLinks, oldCellIds: olds.flatMap((old) => old.cells.map((cell) => cell.id)) };
+    const plan = plans.find((item) => item.changeType === "rewritten") ?? plans[0];
+    return { plan, save, dropped: countDroppedCellLinks(save, listWrittenLinks()) };
+  }
+
   /**
    * 잇기 · 바꿔 잇기 · 더해 잇기 · 끊기 - 누른 순간의 줄과 문장을 잡아 줄에 세우고 즉시 다음 박스로(판단 저장과 같은 규칙). 잇고 나면 New 고름을 비운다.
    * 그 줄의 저장 안 한 초안은 버리고 알린다. 다른 New 문서 둘에 걸치면 사유 창을 거친다. keepPicks면 고름을 옮기지 않는다(칸 칩 × · 더보기의 끊기 · 끌어 놓기의 고른 줄)
    */
-  function runLink(link: PickLink, remark: string | null = null, keepPicks = false) {
+  function runLink(link: PickLink, remark: string | null = null, keepPicks = false, isTableAsked = false) {
     if (!keepPicks && commands.isDeferring()) {
       commands.enqueue({ kind: "press", act: "link" });
       return;
@@ -3216,13 +3254,22 @@ export function useAssignPage() {
       setRemarkEdit({ kind: "row", need: "duplicate", then: "link", link, askId: commands.openAsk() });
       return;
     }
+    // 표째 잇기(F4) - 칸 ↔ 칸 이음을 같은 요청에 싣는다. 칸 단위로 이은 것이 있으면 묻고(R7), 표째를 끊으면 Old 칸 이음도 함께 걷는다
+    const table = link.isTable ? planWholeTable(linkRow.documentId, linkRow.unitIds, isUnlink ? link.targetIds : link.result) : null;
+    if (table !== null && !isUnlink && !isTableAsked && table.dropped > 0) {
+      setTableAsk({ askId: commands.openAsk(), count: table.dropped, link, remark, keepPicks });
+      return;
+    }
+    // 표째 끊기 - 남는 이음(link.result)에 표째로 이은 New 표가 또 있으면 그 칸 이음은 다시 싣는다(그 밖의 Old 칸 이음만 걷는다)
+    const kept = isUnlink && table !== null ? planWholeTable(linkRow.documentId, linkRow.unitIds, link.result) : null;
+    const tableSave = table === null ? null : isUnlink ? { cellLinks: kept?.save.cellLinks ?? [], oldCellIds: table.save.oldCellIds } : table.save;
     const next = isUnlink || keepPicks || mode === "unsourced" ? null : pickNextAfterSave(linkRow, "open");
     const pending = drafts[linkRow.key];
     if (pending !== undefined && hasDraftChange(pending)) {
       dropDraft(linkRow.key);
       showToast(t("assign.pick.linkedDropDraft"), "info");
     }
-    commands.enqueue({ kind: "link", docId: linkRow.documentId, rowKey: linkRow.key, unitIds: linkRow.unitIds, boxId: resolveBoxUnit(link.unitId, viewUnitMap), targetIds: link.targetIds, result: link.result, link: link.kind, remark: remark ?? (linkRow.key === activeKey && draft.reason !== null ? draft.reason : null), seen: readSeen(linkRow.unitIds), nextKey: next?.key ?? null });
+    commands.enqueue({ kind: "link", docId: linkRow.documentId, rowKey: linkRow.key, unitIds: linkRow.unitIds, boxId: resolveBoxUnit(link.unitId, viewUnitMap), targetIds: link.targetIds, result: link.result, link: link.kind, remark: remark ?? (linkRow.key === activeKey && draft.reason !== null ? draft.reason : null), seen: readSeen(linkRow.unitIds), nextKey: next?.key ?? null, table: tableSave });
     if (keepPicks) return;
     // 이은 New 여럿 고름은 다 썼다 - 출처 없는 New는 다음 문장을 같은 문서에서 고르니 New 고름이 풀리기를 기다리지 않는다
     dropNewPicks();
@@ -3274,7 +3321,7 @@ export function useAssignPage() {
   }
 
   /** 끌어 놓아 잇기 - 놓는 즉시 잇고 확정한다(1.2.0 피드백). 이미 이은 문장이면 알리기만, 막는 까닭이 있으면 알린다 */
-  function dropLinkOn(rowKey: string, targetId: number, isAdding = false) {
+  function dropLinkOn(rowKey: string, targetId: number, isAdding = false, isTable = false) {
     const dropRow = rowMap.get(rowKey);
     if (!dropRow) return;
     const saved = listRowLinks(dropRow.unitIds);
@@ -3283,7 +3330,8 @@ export function useAssignPage() {
       canEdit, mode: "old", isPicking: false, isMultiPick: false, isCell: false, last: "new", act: "pick",
       old: { rowKey, unitId: dropRow.unitIds[0], isConfirmed: dropRow.status === "confirmed", savedTargetIds: saved, blockKey: readConfirmBlockKey({ isRefGate: isRefBlocked, isCaptionGate: false, isLegacyMove: describeLegacyMove(dropRow.unitIds.flatMap((id) => unitMap.get(id) ?? [])) !== null }) },
       // 끄는 도중 Ctrl(⌘)을 누른 채 놓았으면 있던 이음에 더한다(F3-R8) - 단추 줄의 Ctrl+클릭 "더해 잇기"와 같은 판단
-      new: { unitId: -1, targetIds: readLinkTargets([targetId], saved, writtenMap), additive: isAdding, hasSources: false, whyKey: null },
+      // New 표 머리 줄에 놓았으면 표째(F4-R8) - 클릭과 같은 판단(isTable)
+      new: { unitId: -1, targetIds: readLinkTargets([targetId], saved, writtenMap), additive: isAdding, hasSources: false, whyKey: null, isTable },
       tools: [],
     });
     selectRow(rowKey, false);
@@ -3336,7 +3384,9 @@ export function useAssignPage() {
       return [{ ...unit, decision: { ...fresh, revision: writeLog.resolveRevision(id, command.seen, fresh.revision) } }];
     });
     const reason = remark ?? units.map((unit) => readHumanReason(unit.decision)).find(Boolean) ?? "";
-    const save = buildLinkSave({ row: { unitIds }, units, groups: [group], result, reason, tables: buildTables(docId, unitIds) });
+    const built = buildLinkSave({ row: { unitIds }, units, groups: [group], result, reason, tables: buildTables(docId, unitIds) });
+    // 표째 잇기(F4) - 칸 ↔ 칸 이음을 싣고 Old 칸의 다른 이음을 걷는다(같은 요청 = 되돌리기 한 번)
+    const save = built.kind === "save" && command.table ? { ...built, body: applyTableLinkSave(built.body, command.table) } : built;
     const focus = targetIds[0] === undefined ? { focus_unit_id: unitIds[0] } : { focus_unit_id: unitIds[0], focus_target_id: targetIds[0] };
     const savedRow = liveRef.current.rowMap.get(rowKey);
     if (save.kind === "clear") {
@@ -3754,6 +3804,21 @@ export function useAssignPage() {
   function cancelHideAsk() {
     const askId = hideAsk?.askId ?? null;
     setHideAsk(null);
+    commands.cancelAsk(askId);
+  }
+
+  /** 표째 잇기 묻는 창의 답(F4-R7) - 칸 이음을 걷고 표째로 잇는다(요청 하나 · 되돌리기 한 번) */
+  function answerTableAsk() {
+    if (tableAsk === null) return;
+    const { askId, link, remark, keepPicks } = tableAsk;
+    setTableAsk(null);
+    commands.answerAsk(askId, () => runLink(link, remark, keepPicks, true));
+  }
+
+  /** 표째 잇기 묻는 창 취소 - 잇지 않고 칸 이음을 그대로 둔다 */
+  function cancelTableAsk() {
+    const askId = tableAsk?.askId ?? null;
+    setTableAsk(null);
     commands.cancelAsk(askId);
   }
 
@@ -4918,11 +4983,15 @@ export function useAssignPage() {
     setDropPlace({ rowKey, destination, position: null, menu: false });
   }
   const isOldDrag = canDragOld({ canEdit, mode, isPairPicking: pairSource !== null && pairFrom !== null, isSolo });
-  /** 포인터 밑의 New 줄과 거기 놓으면 할 일 - 이미 쓴 문서의 이을 수 있는 문장과 표 칸만 받는다 */
-  function readDropAt(point: DragPoint): { line: HTMLElement | null; drop: AssignDrop } {
+  /**
+   * 포인터 밑의 New 줄과 거기 놓으면 할 일 - 이미 쓴 문서의 이을 수 있는 문장과 표 칸만 받는다. 표의 칸 밖(머리 줄, data-drop="table")은 끄는 줄이 Old 표면 표째 잇기(F4-R8)
+   */
+  function readDropAt(point: DragPoint, isOldTable = false): { line: HTMLElement | null; drop: AssignDrop } {
     // 이미 쓴 문서 표의 칸 상자(data-drop="cell")도 문장처럼 받는다(시안 2 D5)
     const cell = findUnderPoint(point, '[data-pane="new"] [data-drop="cell"][data-cell-target]');
     if (cell) return { line: cell, drop: findAssignDrop({ targetId: Number(cell.dataset.cellTarget), isReadOnly: false, isLinkable: true }) };
+    const head = findUnderPoint(point, '[data-pane="new"] [data-drop="table"][data-table-target]');
+    if (head) return { line: head, drop: findAssignDrop({ targetId: Number(head.dataset.tableTarget), isReadOnly: false, isLinkable: true, isTable: true }, isOldTable) };
     const line = findUnderPoint(point, '[data-pane="new"] .new-line[data-target]');
     const hit = line ? { targetId: Number(line.dataset.target), isReadOnly: line.closest(".pg[data-read-only]") !== null, isLinkable: line.dataset.linkable !== undefined } : null;
     return { line, drop: findAssignDrop(hit) };
@@ -4951,6 +5020,10 @@ export function useAssignPage() {
   }
   // 끄는 줄 가운데 이미 이은 줄이 있나 - 끌기 시작 때 한 번 읽는다(포인터가 움직일 때마다 새 문장 목록을 훑지 않는다). 놓기의 뜻(바꾸기 · 더하기)이 이것에 달렸다(F3-R8)
   const dragHasLinksRef = useRef(false);
+  // 표째로 놓을 New 표의 미리보기 글(F4-R8) - 같은 표 위에서 움직이는 동안 판정을 다시 하지 않는다
+  const tableHoverRef = useRef<{ targetId: number; note: string } | null>(null);
+  /** 끄는 줄이 Old 표 한 줄인가 - New 표 머리 줄에 놓으면 표째다 */
+  const isTableDragRow = (rowKeys: readonly string[]) => rowKeys.length === 1 && (rowMap.get(rowKeys[0])?.unitIds ?? []).some((id) => unitMap.get(id)?.kind === "table");
   /** rowKey는 누른 줄, rowKeys는 끄는 줄(고른 줄 안을 눌렀으면 고른 줄 모두 - 문서 순서, F3-R7), unitIds는 그 줄들의 Unit, keepsPick이면 놓은 뒤에도 여럿 고름을 둔다 */
   const dragConfig: BoxDragConfig<{ rowKey: string; rowKeys: string[]; unitIds: number[]; captionId: number | null; keepsPick: boolean }> = {
     pick: (event) => {
@@ -4976,7 +5049,13 @@ export function useAssignPage() {
       const unitIds = rowKeys.flatMap((rowKey) => rowMap.get(rowKey)?.unitIds ?? []);
       return unitIds.length > 0 && !unitIds.some(focusCtl.isUnitLocked) ? { rowKey: key, rowKeys, unitIds, captionId: null, keepsPick } : null;
     },
-    getCard: ({ unitIds, rowKeys }) => buildOldDragCard(unitIds.flatMap((id) => unitMap.get(id) ?? []), (count) => t("assign.drag.units", { count }), { count: rowKeys.length, label: (count) => t("assign.drag.rows", { count }) }),
+    getCard: ({ unitIds, rowKeys }) => {
+      const card = buildOldDragCard(unitIds.flatMap((id) => unitMap.get(id) ?? []), (count) => t("assign.drag.units", { count }), { count: rowKeys.length, label: (count) => t("assign.drag.rows", { count }) });
+      // 끄는 표에 격자 크기(F4-R8) - New 표 머리 줄에 놓으면 표째로 잇는다
+      const tableId = rowKeys.length === 1 ? unitIds.map((id) => paperModel?.units.get(id)).find((unit) => unit?.kind === "table")?.table_id : null;
+      const grid = tableId == null ? undefined : paperModel?.tables.get(tableId);
+      return grid && card.count === null ? { ...card, count: t("assign.tableLink.grid", { grid: `${grid.n_rows}x${grid.n_cols}` }) } : card;
+    },
     // 옆 패널(두 문서 틀 밖)의 스크롤 칸도 넣는다 - 긴 나무가 끄는 동안 가장자리에서 스스로 스크롤하게
     getScrollers: () => [...(panesBoxRef.current?.querySelectorAll<HTMLElement>(".pane-body") ?? []), ...document.querySelectorAll<HTMLElement>(".assign-side :is(.assign-side-body, .assign-pick)")],
     onStart: ({ unitIds, rowKeys }) => {
@@ -5035,8 +5114,18 @@ export function useAssignPage() {
         const note = tree.option ? `→ ${tree.option.docCode} · ${tree.option.label}` : undefined;
         return unlinked({ state: "ok", note, dest: note, target: tree.row });
       }
-      const { line, drop } = readDropAt(point);
+      const { line, drop } = readDropAt(point, isTableDragRow(rowKeys));
       if (drop.kind === "link" && line !== null) return linkHover(line);
+      // New 표 머리 줄 - 표째 잇기와 그 미리보기 "→ 표째 · 변경 없음"(F4-R8)
+      if (drop.kind === "link_table" && line !== null) {
+        const hover = linkHover(line);
+        const held = tableHoverRef.current;
+        const docId = rowMap.get(rowKeys[0])?.documentId;
+        const plan = held?.targetId === drop.targetId || docId === undefined ? null : planWholeTable(docId, unitIds, [drop.targetId]);
+        const note = held?.targetId === drop.targetId ? held.note : plan === null ? "" : t(readTableLinkNote(plan.plan).key, readTableLinkNote(plan.plan).vars);
+        tableHoverRef.current = { targetId: drop.targetId, note };
+        return { ...hover, note: t("assign.tableLink.drop"), dest: t("assign.tableLink.dest", { note }) };
+      }
       // Old 박스 위면 같은 언어 이웃은 합치기, 한/영 두 언어 문서의 다른 언어는 짝 맺기(B6, 틈의 Join과 같은 규칙)
       const box = readBoxAt(point, unitIds);
       if (box.drop.kind !== "none") return unlinked(readBoxHover(box.drop, box.target, box.el));
@@ -5067,8 +5156,8 @@ export function useAssignPage() {
       const tree = readTreeAt(point).drop;
       if (tree.kind === "place") applyTreeDrop(rowKey, tree.destination);
       if (tree.kind !== "none") return;
-      const { line, drop } = readDropAt(point);
-      if (drop.kind !== "link" || line === null) {
+      const { line, drop } = readDropAt(point, isTableDragRow(rowKeys));
+      if ((drop.kind !== "link" && drop.kind !== "link_table") || line === null) {
         // 합치기 · 짝 맺기는 줄을 고르지 않는다 - 저장 뒤 따라가기가 합친 박스 · 새 짝 줄을 고른다. 거절이면 아무 일도 없다
         const box = readBoxAt(point, unitIds).drop;
         if (box.kind === "merge") runUnitEdit(shapeOf("old"), { type: "merge", unit_ids: box.unitIds }, t("split.didMerge"), null, false, null, { at: "box", unitId: box.unitIds[0] });
@@ -5089,9 +5178,10 @@ export function useAssignPage() {
       // 다른 줄을 골라도 New 칸은 놓은 문서에 둔다 - "→ 간 곳"과 같이(그 줄의 추천 문서로 넘어갔다 돌아오지 않게)
       const docId = findWrittenRow(drop.targetId)?.target_doc_id;
       if (docId !== undefined) setManualNewDoc({ key: rowKey, docId });
-      dropLinkOn(rowKey, drop.targetId, keys.add);
+      dropLinkOn(rowKey, drop.targetId, keys.add, drop.kind === "link_table");
     },
     onEnd: () => {
+      tableHoverRef.current = null;
       for (const el of panesBoxRef.current?.querySelectorAll("[data-drag-src]") ?? []) el.removeAttribute("data-drag-src");
       dragLineRef.current?.remove();
       dragLineRef.current = null;
@@ -6049,7 +6139,7 @@ export function useAssignPage() {
     pickRecommendation, handleFramePress, primaryPlan, markRecHover, revealPick, setRevealPick, progress, renderPlaceLabel, listDestinationEls,
     canClear, isRowDeleted, error, figureTab, composedCut, setComposedCutAt, handleComposedDoubleClick, dragComposedCut, splitComposedAtCut, planComposedGap, joinComposed,
     oldTableFold, newTableFold, pairFollowAsk, answerPairFollow, cancelPairFollow, pairSuggestions, acceptPairSuggestions,
-    hiddenLabels, unhideDocSection, hideAsk, answerHideAsk, cancelHideAsk,
+    hiddenLabels, unhideDocSection, hideAsk, answerHideAsk, cancelHideAsk, tableAsk, answerTableAsk, cancelTableAsk,
     childPanel, childBand, openChildren, closeChildren, toggleChildRow, showChildLine, openChildSwap, swapChild, openChildSections, pickChildSection, confirmChildren,
     find, findResult, findMatch, findDocHits, newTableFoldShown, findFoldOpen, setFindFoldOpen, findInputRef, changeFindQuery, stepFind, goToFindDoc, closeFind,
   };

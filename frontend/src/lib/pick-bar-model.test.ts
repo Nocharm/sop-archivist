@@ -76,6 +76,15 @@ describe("buildPickBar", () => {
   });
   it("keeps the other tools in the more menu of a cell", () => expect(buildPickBar(state(open(), sentence(), { isCell: true })).more).toEqual(["tools"]));
   it("does not stop unlinking for a blocked row", () => expect(buildPickBar(state(linked([t], { blockKey: "assign.ref.checkFirst" }), sentence())).link?.reasonKey).toBeNull());
+  it("links an Old table to a New table picked by its head row as a whole on Enter (F4-R2)", () => {
+    const table = buildPickBar(state(open(), sentence({ targetIds: [t], isTable: true })));
+    expect(table.enter).toEqual({ kind: "link" });
+    expect(table.link).toMatchObject({ kind: "link", result: [t], isEnter: true, isTable: true });
+    expect(buildPickBar(state(open(), sentence())).link?.isTable).toBeUndefined();
+    // Old가 표가 아니면 부르는 쪽이 까닭을 싣는다(readWholeTableWhy) - Enter는 알리기만
+    const sentenceOld = buildPickBar(state(open(), sentence({ isTable: true, whyKey: "assign.tableLink.whyNotTable" })));
+    expect(sentenceOld.enter).toEqual({ kind: "noop", noticeKey: "assign.tableLink.whyNotTable" });
+  });
   it("puts the bar under the box pressed last", () => {
     expect(buildPickBar(state(open(), sentence(), { last: "old" })).at).toEqual({ side: "old", unitId: 3 });
     expect(buildPickBar(state(open(), sentence())).at).toEqual({ side: "new", unitId: 700 });
