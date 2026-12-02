@@ -358,7 +358,8 @@ export default function AssignPage() {
   // 고른 New 문장 - 이을 문장, 또는 양 단에서 New 문장의 짝을 고르는 중이면 모은 문장
   const pickedNew = new Set(isRightPairPick ? (pairFrom?.picked ?? []).flatMap((unitId) => written.find((item) => item.new_unit_id === unitId)?.target_id ?? []) : [...linkIds, ...(destination?.kind === "join" ? [destination.targetId] : [])]);
   // 이미 쓴 New 문서의 박스 위에 얹을 것 - 렌더마다 다시 짓되 박스마다의 key가 글이라 용지의 먼 덩어리는 제 것이 바뀔 때만 다시 그린다
-  const newOverlay = buildNewOverlay({ rows: isComposedDoc ? [] : written.filter((item) => item.target_doc_id === newDocId), candidateIds, pickedIds: pickedNew, focusId: focusNew, aiFilter: newAiFilter, openAiSections, tabOf: newTabs?.tabOf });
+  // 찾기(F7)로 걸린 줄은 AI 거르기가 접지 않는다(keepTargetIds) - 거르기 상태는 그대로
+  const newOverlay = buildNewOverlay({ rows: isComposedDoc ? [] : written.filter((item) => item.target_doc_id === newDocId), candidateIds, pickedIds: pickedNew, focusId: focusNew, aiFilter: newAiFilter, openAiSections, tabOf: newTabs?.tabOf, keepTargetIds: state.findDocHits });
   // New 용지에 보여야 할 박스 - 이동해 갈 곳, 누른 추천의 곳, 출처 없는 New의 고른 문장(각주 · 미주면 꼬리말 탭)
   const readNewUnit = (targetId: number | null | undefined) => (targetId == null ? null : (newOverlay.unitOfTarget.get(targetId) ?? null));
   const showUnitIds = [readNewUnit(jump?.side === "new" ? jump.id : null), readNewUnit(revealPick?.destination.kind === "link" ? revealPick.destination.targetIds[0] : null), readNewUnit(focusNew)];
@@ -987,7 +988,7 @@ export default function AssignPage() {
                       onRangeSelect={rightTools.carve && newView ? (range) => pickCarve(newView, range) : undefined}
                       onUnitDoubleClick={rightTools.split ? handleNewDoubleClick : undefined}
                       onUnwrapTable={rightTools.unwrap && rightShape ? (tableId) => unwrapTable(rightShape, tableId) : undefined}
-                      tableFold={state.newTableFold}
+                      tableFold={state.newTableFoldShown}
                       // 떨어진 짝 안내 줄 - Old와 같다(누르면 짝으로 가 그 박스를 고른다)
                       pairHint={mode === "old" ? { onGo: goToUnit, isHidden: !isPairHintShown(bracketFor.new, newSelectedId) } : undefined}
                       // 같은 문장 찾기(F7) - 걸린 박스만 제 모양, 곁은 흐린 줄, 나머지는 묶음 줄

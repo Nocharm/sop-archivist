@@ -3,12 +3,18 @@
 import type { WrittenSentence } from "@/lib/api-sop";
 import { normalizeIdentity } from "@/lib/identity-text";
 
-/** 찾을 New 문서 하나 - rows는 그 문서의 최상위 새 문장(문서 순서), 표 줄은 칸 새 문장을 table.cells에 싣는다 */
+/** 찾을 문장 하나 - needle은 미리 정규화해 둔 글(글자를 칠 때마다 모든 문장을 다시 정규화하지 않게) */
+export interface FindEntry {
+  targetId: number;
+  needle: string;
+}
+
+/** 찾을 New 문서 하나 - entries는 문서 순서(문장 줄, 표 줄이면 그 칸들 행 → 열), 숨긴 줄과 그 칸은 이미 빠졌다. buildFindDocs가 만든다 */
 export interface NewDocView {
   docId: number;
   /** 문서 번호(SOP-0300 …) - 보낼 곳의 문서마다 줄 */
   code: string;
-  rows: readonly Pick<WrittenSentence, "target_id" | "kind" | "text" | "is_hidden" | "table">[];
+  entries: readonly FindEntry[];
 }
 
 /** 걸린 문장 하나 - 문서 순서 */
@@ -38,23 +44,30 @@ function toNeedle(text: string): string {
 }
 
 /**
- * New 문서들에서 글을 찾는다 - 문장 줄의 글과 표 칸 글을 보고, 그림 · 표 줄 자체의 글은 보지 않는다(표는 칸이 걸린다).
- * hidden은 숨긴 구역의 새 문장 id(classify-model collectHiddenTargetIds) - 숨긴 줄의 칸까지 빠진다
+ * New 문장 목록(written-sentences, 문서 차례 · 문서 순서)을 문서마다 찾을 꼴로 - 문장 줄의 글과 표 칸 글을 보고, 그림 · 표 줄 자체의 글은 보지 않는다
+ * (표는 칸이 걸린다). 사람이 숨긴 줄(is_hidden)은 칸까지 뺀다. 목록이 바뀔 때만 부른다(화면은 memo)
  */
+export function buildFindDocs(rows: readonly Pick<WrittenSentence, "target_doc_id" | "doc_code" | "target_id" | "kind" | "text" | "is_hidden" | "table">[]): NewDocView[] {
+  const byDoc = new Map<number, { docId: number; code: string; entries: FindEntry[] }>();
+  for (const row of rows) {
+    const doc = byDoc.get(row.target_doc_id) ?? { docId: row.target_doc_id, code: row.doc_code, entries: [] };
+    byDoc.set(row.target_doc_id, doc);
+    if (row.is_hidden) continue;
+    if (row.kind === "sentence") doc.entries.push({ targetId: row.target_id, needle: toNeedle(row.text) });
+    // 칸은 행 → 열 차례(같은 칸의 번역은 받은 차례)
+    const cells = [...(row.table?.cells ?? [])].sort((a, b) => a.row - b.row || a.col - b.col);
+    for (const cell of cells) doc.entries.push({ targetId: cell.target_id, needle: toNeedle(cell.text) });
+  }
+  return [...byDoc.values()];
+}
+
+/** New 문서들에서 글을 찾는다(정규화 + 부분 일치). hidden은 숨긴 구역의 새 문장 id(classify-model collectHiddenTargetIds) - 숨긴 줄의 칸까지 빠진다 */
 export function findInNewDocs(query: string, docs: readonly NewDocView[], hidden: ReadonlySet<number>): FindResult {
   const needle = toNeedle(query);
   if (needle === "") return { needle, docs: [], hits: [] };
-  const isHit = (targetId: number, text: string) => !hidden.has(targetId) && toNeedle(text).includes(needle);
   const found: FindDocHits[] = [];
   for (const doc of docs) {
-    const targetIds: number[] = [];
-    for (const row of doc.rows) {
-      if (row.is_hidden) continue;
-      if (row.kind === "sentence" && isHit(row.target_id, row.text)) targetIds.push(row.target_id);
-      // 칸은 행 → 열 차례(같은 칸의 번역은 받은 차례)
-      const cells = [...(row.table?.cells ?? [])].sort((a, b) => a.row - b.row || a.col - b.col);
-      for (const cell of cells) if (isHit(cell.target_id, cell.text)) targetIds.push(cell.target_id);
-    }
+    const targetIds = doc.entries.filter((entry) => !hidden.has(entry.targetId) && entry.needle.includes(needle)).map((entry) => entry.targetId);
     if (targetIds.length > 0) found.push({ docId: doc.docId, code: doc.code, targetIds });
   }
   return { needle, docs: found, hits: found.flatMap((doc) => doc.targetIds.map((targetId) => ({ docId: doc.docId, targetId }))) };

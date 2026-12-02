@@ -93,6 +93,20 @@ describe("buildNewOverlay", () => {
     expect(open.boxes.get(60)?.band).toBeNull();
   });
 
+  it("does not fold a find hit into the AI band, and counts the band without it (F7)", () => {
+    // Arrange
+    const rows = [sentence(5, 50, { source_unit_ids: [1] }), sentence(6, 60, { source_unit_ids: [2], status: "ai_suggested" }), sentence(7, 70, { source_unit_ids: [3], status: "ai_suggested" })];
+    const aiFilter = buildNewAiFilter(true, [1], rows);
+
+    // Act
+    const o = build(rows, { aiFilter, keepTargetIds: new Set([6]) });
+
+    // Assert - 거르기 표시는 남고 접힘만 빠진다
+    expect([60, 70].map((id) => o.boxes.get(id)?.isAiFolded)).toEqual([false, true]);
+    expect(o.boxes.get(60)?.ai).toBe("other_ai");
+    expect(o.boxes.get(70)?.band?.count).toBe(1);
+  });
+
   it("keeps the band when the first folded row lost its box to another sentence of the unit", () => {
     // 5는 6에 밀려 박스가 없다 - 띠는 그 칸의 다음 접힌 박스에
     const rows = [sentence(5, 50, { status: "ai_suggested" }), sentence(6, 50, { status: "ai_suggested", source_unit_ids: [2] }), sentence(7, 70, { status: "ai_suggested", source_unit_ids: [3] })];

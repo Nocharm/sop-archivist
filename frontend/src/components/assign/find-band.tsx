@@ -41,7 +41,7 @@ export function FindBand({ query, at, total, inDoc, inputRef, onQuery, onStep, o
     }
   }
 
-  const status = query.trim() === "" ? "" : total === 0 ? t("assign.find.none") : at !== null ? t("assign.find.count", { at: at + 1, n: total }) : inDoc === 0 ? t("assign.find.notHere") : t("assign.find.found", { n: total });
+  const status = query.trim() === "" ? "" : total === 0 ? t("assign.find.none") : at !== null && at < total ? t("assign.find.count", { at: at + 1, n: total }) : inDoc === 0 ? t("assign.find.notHere") : t("assign.find.found", { n: total });
   return (
     <div className="flex items-center gap-2 border-b border-line bg-surface px-3 py-1.5 text-xs" role="search" data-testid="assign-find">
       <Search size={14} strokeWidth={1.5} className="flex-none text-ink-3" aria-hidden />

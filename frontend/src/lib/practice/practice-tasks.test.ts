@@ -244,16 +244,16 @@ describe("the undo meta the link and confirm judgment leans on", () => {
 describe("the keys a task lets through", () => {
   const allowed = (id: PracticeTaskId | null, pane: "one" | "two" | null = null) => [...(listAllowedKeys(id, pane) ?? [])].sort();
 
-  it("lets the task's keys, moving and Escape through - nothing else", () => {
-    expect(allowed("hold", "one")).toEqual(["escape", "hold", "move_next", "move_prev"]);
-    expect(allowed("pick", "two")).toEqual(["escape", "move_next", "move_prev"]);
+  it("lets the task's keys, moving, Escape and find through - nothing else", () => {
+    expect(allowed("hold", "one")).toEqual(["escape", "find", "find_blank", "hold", "move_next", "move_prev"]);
+    expect(allowed("pick", "two")).toEqual(["escape", "find", "find_blank", "move_next", "move_prev"]);
   });
 
   it("lets the keys on the way to the task through though the card does not draw them", () => {
     // 잇기는 양쪽을 고른 Enter와 여러 줄을 고르는 ⇧G 범위(F3-R10), 나누기는 선 옮기기 ← →, 합치기는 뒤 조각에서 ⇧K
-    expect(allowed("link", "two")).toEqual(["confirm", "escape", "move_next", "move_prev", "multi_pick"]);
-    expect(allowed("split", "one")).toEqual(["cut_left", "cut_right", "escape", "move_next", "move_prev", "split"]);
-    expect(allowed("merge", "one")).toEqual(["escape", "merge_next", "merge_prev", "move_next", "move_prev"]);
+    expect(allowed("link", "two")).toEqual(["confirm", "escape", "find", "find_blank", "move_next", "move_prev", "multi_pick"]);
+    expect(allowed("split", "one")).toEqual(["cut_left", "cut_right", "escape", "find", "find_blank", "move_next", "move_prev", "split"]);
+    expect(allowed("merge", "one")).toEqual(["escape", "find", "find_blank", "merge_next", "merge_prev", "move_next", "move_prev"]);
   });
 
   it("lets V through only for a view task or when the view is not the task's", () => {
@@ -263,7 +263,7 @@ describe("the keys a task lets through", () => {
     expect(allowed("link", "one")).toContain("view");
     // 보기를 모르면(읽는 중 · Pair view) 어긋난 것으로 보지 않는다
     expect(allowed("link", null)).not.toContain("view");
-    expect(allowed("undo", "one")).toEqual(["escape", "move_next", "move_prev", "undo"]);
+    expect(allowed("undo", "one")).toEqual(["escape", "find", "find_blank", "move_next", "move_prev", "undo"]);
   });
 
   it("blocks nothing once every task is done", () => {

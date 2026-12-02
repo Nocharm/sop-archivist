@@ -116,8 +116,8 @@ export function readTaskTarget(task: PracticeTask, paneNow: PaneView | null): Pr
   return isPaneOff(task, paneNow) && task.pane !== null ? { testId: `assign-view-${task.pane}` } : task.target;
 }
 
-/** 과제가 열려 있어도 늘 통하는 글쇠 - 과제의 줄에 닿는 옮기기(J · K · 화살표 · Tab)와 창 · 선 · 고름을 거두는 Esc */
-const ALWAYS_KEYS: readonly AssignKeyId[] = ["move_next", "move_prev", "escape"];
+/** 과제가 열려 있어도 늘 통하는 글쇠 - 과제의 줄에 닿는 옮기기(J · K · 화살표 · Tab), 창 · 선 · 고름을 거두는 Esc, 같은 문장 찾기 F · Ctrl+F(읽기만, 막으면 브라우저 찾기까지 잃는다) */
+const ALWAYS_KEYS: readonly AssignKeyId[] = ["move_next", "move_prev", "escape", "find", "find_blank"];
 
 /**
  * 지금 과제에서 통하는 Assign 글쇠(2026-11-27 안내형) - 과제의 글쇠 · 그 길에 닿는 글쇠 · 늘 통하는 글쇠, 보기가 어긋났으면 V.

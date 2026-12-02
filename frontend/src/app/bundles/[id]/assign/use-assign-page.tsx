@@ -92,11 +92,11 @@ import { MULTI_LINK_OVERFLOW_KEYS, buildMultiLinkSave, listPlanPairs, listPlanTa
 import { buildPlacePreview } from "@/lib/place-preview-model";
 import { buildIdenticalLines, buildIdenticalView, countIdentical, isIdenticalLineOn, listIdenticalTargets, listStaleLines, toggleIdenticalGroup, toggleIdenticalLine } from "@/lib/match-model";
 import { EMPTY_FOLD_OPEN, mapFindMatches, type FoldOpen } from "@/lib/paper-fold-model";
-import { findInNewDocs, listDocHits, stepFindHit, type FindHit } from "@/lib/assign-find-model";
+import { buildFindDocs, findInNewDocs, listDocHits, stepFindHit, type FindHit } from "@/lib/assign-find-model";
 import { buildPaperModel, buildPaperTabs, findNearestCut, isBandHeading, listFigureTabUnitIds, listTabKeys, resolvePickUnit, shouldRecenter, type PaperTabKey } from "@/lib/paper-model";
 import { buildPickScope, buildShapeTargets, pickShapeScope, readNavUnit, readRowKeyOf, resolveBoxUnit } from "@/lib/pick-scope-model";
 import { findUnitTable, isTableWalkUnit, readStepTab } from "@/lib/table-tab-model";
-import { useFoldedTables } from "@/lib/use-folded-tables";
+import { useFoldedTables, type FoldedTables } from "@/lib/use-folded-tables";
 import { findPairTarget } from "@/lib/pair-hint-model";
 import { readPartState, stepPart, withPartState } from "@/lib/part-history";
 import { isSameOrder, movePairMember, orderPairCard, readPairSlot } from "@/lib/pair-order-model";
@@ -2980,24 +2980,20 @@ export function useAssignPage() {
   // 찾기로 접은 New 용지의 펼침 - 글을 바꾸거나 다시 열면 모두 접힌다(Old 필터 접기와 같은 손잡이)
   const [findFoldOpen, setFindFoldOpen] = useState<FoldOpen>(EMPTY_FOLD_OPEN);
   const findInputRef = useRef<HTMLInputElement | null>(null);
-  // 찾을 New 문서 - 문장 목록 그대로(숨긴 줄 포함, 거르기는 모델이 is_hidden · 숨긴 id로), 문서 차례는 New 칸 문서 고르개와 같다
-  const findDocs = useMemo(() => {
-    const byDoc = new Map<number, { docId: number; code: string; rows: WrittenSentence[] }>();
-    for (const item of writtenList.data ?? []) {
-      const doc = byDoc.get(item.target_doc_id) ?? { docId: item.target_doc_id, code: item.doc_code, rows: [] };
-      doc.rows.push(item);
-      byDoc.set(item.target_doc_id, doc);
-    }
-    return [...byDoc.values()];
-  }, [writtenList.data]);
+  // 찾을 New 문서 - 문장 목록이 바뀔 때만 문서마다 묶고 글을 미리 정규화한다(숨긴 줄은 모델이 뺀다), 문서 차례는 New 칸 문서 고르개와 같다
+  const findDocs = useMemo(() => buildFindDocs(writtenList.data ?? []), [writtenList.data]);
   const findQuery = find?.query ?? null;
   const findResult = useMemo(() => (findQuery === null ? null : findInNewDocs(findQuery, findDocs, hiddenTargetIds)), [findQuery, findDocs, hiddenTargetIds]);
   // 연 New 문서의 걸린 박스 - 걸린 것이 없으면 접지 않는다(빈 용지 대신 원문, 띠가 "이 문서에는 없음"을 알린다). 엮은 문서는 찾지 않는다
+  // 연 New 문서의 걸린 새 문장 - New 용지의 AI 거르기가 이 줄들은 접지 않는다(new-overlay-model keepTargetIds)
+  const findDocHits = useMemo(() => (findResult === null || isComposedDoc ? NO_FIND_HITS : new Set(listDocHits(findResult, newDocId))), [findResult, isComposedDoc, newDocId]);
   const findMatch = useMemo(() => {
-    if (findResult === null || isComposedDoc) return null;
-    const unitIds = mapFindMatches(listDocHits(findResult, newDocId), newOverlayBase.unitOfTarget);
+    const unitIds = mapFindMatches(findDocHits, newOverlayBase.unitOfTarget);
     return unitIds.size > 0 ? unitIds : null;
-  }, [findResult, isComposedDoc, newDocId, newOverlayBase]);
+  }, [findDocHits, newOverlayBase]);
+  // 찾는 동안 걸린 칸이 든 접은 표는 펴서 그린다 - 그리는 값만이라 접힘 기억(table-fold-prefs)은 그대로, 띠를 닫으면 다시 접혀 보인다. 다른 문서로 가도 그 문서를 받으면 같은 셈
+  const findOpenTables = findMatch === null || newModel === null || newTableFold.folded.size === 0 ? null : new Set([...findMatch].flatMap((unitId) => findUnitTable(newModel.tableBlocks, unitId, newModel.units) ?? []).filter((tableId) => newTableFold.folded.has(tableId)));
+  const newTableFoldShown: FoldedTables = findOpenTables === null || findOpenTables.size === 0 ? newTableFold : { ...newTableFold, folded: new Set([...newTableFold.folded].filter((tableId) => !findOpenTables.has(tableId))) };
   /** 그 Old 줄에 이어진 새 문장(칸 문장 포함) - 묶음을 받기 전에 New 문장 목록에서 바로 안다 */
   function listRowLinks(unitIds: readonly number[]): number[] {
     const ids = new Set<number>();
@@ -5411,7 +5407,8 @@ export function useAssignPage() {
       return;
     }
     // Ctrl+F(⌘F) - Assign 안에서는 브라우저 찾기 대신 빈 찾기 띠(F7-R1). 글 칸 · 층이 열려 있으면 위에서 이미 돌아갔다
-    if (hit?.kind === "run" && hit.entry.id === "find_blank") {
+    // New 문서가 없으면 가로채지 않는다(띠를 보일 New 칸이 없다) - 브라우저 찾기 그대로
+    if (hit?.kind === "run" && hit.entry.id === "find_blank" && newDocId !== null) {
       event.preventDefault();
       if (!event.repeat) openFind("");
       return;
@@ -5591,10 +5588,10 @@ export function useAssignPage() {
         else setChecked(new Set());
         return true;
       case "find":
-        openFind(readFindText());
-        return true;
       case "find_blank":
-        openFind("");
+        // New 문서가 없으면 아무 일도 하지 않는다(띠를 보일 New 칸이 없다)
+        if (newDocId === null) return false;
+        openFind(id === "find" ? readFindText() : "");
         return true;
       case "view":
         // Pair view 동안은 보기를 바꾸지 않고 Pair view만 끈다 - 켜기 전 보기로 돌아간다
@@ -5871,11 +5868,12 @@ export function useAssignPage() {
     canClear, isRowDeleted, error, figureTab, composedCut, setComposedCutAt, handleComposedDoubleClick, dragComposedCut, splitComposedAtCut, planComposedGap, joinComposed,
     oldTableFold, newTableFold, pairFollowAsk, answerPairFollow, cancelPairFollow, pairSuggestions, acceptPairSuggestions,
     hiddenLabels, unhideDocSection, hideAsk, answerHideAsk, cancelHideAsk,
-    find, findResult, findMatch, findFoldOpen, setFindFoldOpen, findInputRef, changeFindQuery, stepFind, goToFindDoc, closeFind,
+    find, findResult, findMatch, findDocHits, newTableFoldShown, findFoldOpen, setFindFoldOpen, findInputRef, changeFindQuery, stepFind, goToFindDoc, closeFind,
   };
 }
 
 const NO_PAIR_SUGGESTIONS: readonly PairSuggestion[] = [];
+const NO_FIND_HITS: ReadonlySet<number> = new Set();
 const NO_HIDDEN_LABELS: ReadonlyMap<number, HiddenSectionLabel> = new Map();
 
 export type AssignPageState = ReturnType<typeof useAssignPage>;
