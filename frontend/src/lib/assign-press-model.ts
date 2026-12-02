@@ -5,8 +5,8 @@ import { findAssignKey, type AssignKeyId } from "./assign-keymap";
 /** edit - 고쳐 쓰기(E). 숨긴 기능이라 글쇠 목록에 없다 */
 export type PressId = AssignKeyId | "edit";
 
-// 대상이나 차례가 걸리지 않은 것 - 보기 · 탭 · 거두기는 바로 하고 되돌리기는 제 길로 쌓인다
-const LIVE_IDS: ReadonlySet<PressId> = new Set<PressId>(["view", "preview", "escape", "help", "part_prev", "part_next", "undo", "redo"]);
+// 대상이나 차례가 걸리지 않은 것 - 보기 · 탭 · 거두기 · 찾기는 바로 하고 되돌리기는 제 길로 쌓인다
+const LIVE_IDS: ReadonlySet<PressId> = new Set<PressId>(["view", "preview", "escape", "help", "part_prev", "part_next", "undo", "redo", "find", "find_blank"]);
 // 누르고 있어도 되는 것 - 줄 이동과 나눌 선 옮기기
 const REPEAT_IDS: ReadonlySet<PressId> = new Set<PressId>(["move_next", "move_prev", "cut_left", "cut_right"]);
 // 누르면 늘 글 칸(번호 칸 · 사유 창)이 열리는 것

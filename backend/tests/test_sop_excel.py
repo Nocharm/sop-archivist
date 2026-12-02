@@ -4,6 +4,7 @@
 합성 옛 문서 하나(To-Be는 SOP 하나)로 묶음을 만들고, 내보낸 파일을 openpyxl로 다시 읽어 칸을 단언한다.
 """
 
+import json
 import re
 import zipfile
 from datetime import UTC, datetime
@@ -33,7 +34,8 @@ from app.sop.excel_export import (
 )
 from app.sop.flow_image import KIND_COLORS, MAX_COLUMN_NODES, _limit_nodes, draw_flow_png
 from app.sop.models import Bundle, BundleEvent, SourceBlock, Unit
-from app.sop.outputs import FlowGraph, FlowNode, LocationOut
+from app.sop.outputs import FlowGraph, FlowNode, LocationOut, build_output_a
+from app.sop.snapshot import BundleSnapshot, load_bundle_snapshot
 from app.sop.sheet_model import (
     A_COLUMN_KEYS,
     A_HEADERS,
@@ -42,6 +44,7 @@ from app.sop.sheet_model import (
     format_rate,
     get_sheet_names,
 )
+from app.timing_log import TIMING_LOGGER, TimingFormatter
 from tests.access_helpers import run_in_session, update_row
 from tests.docx_factory import build_docx, p, tbl
 from tests.sop_helpers import (
@@ -757,6 +760,42 @@ def test_assign_preview_lists_only_that_old_documents_groups(client: TestClient)
     assert all(keep_place(row) in data for row in sheet["rows"])
     assert sheet["total_rows"] == len(sheet["rows"])
     assert _load_events(fx.bundle_id, "export") == []  # 미리보기는 기록을 남기지 않는다
+
+
+def test_assign_preview_builds_only_that_document_with_the_same_rows(client: TestClient) -> None:
+    """한 문서만 지어도 묶음 전체를 지어 거른 줄과 같다 — Row 번호 · 흐림 · 번역 줄까지(F12-R4)."""
+    fx = _setup_outputs_bundle(client)  # OLD-1·OLD-2, 합침 묶음 하나가 두 문서에 걸친다
+
+    async def _load(session: AsyncSession) -> BundleSnapshot:
+        return await load_bundle_snapshot(session, fx.bundle_id)
+
+    snap = run_in_session(_load)
+    full = build_output_a(snap, "en", {})
+    for document_id in (fx.old1["document"]["id"], fx.old2["document"]["id"]):
+        expected = sheet_model._keep_document_groups(snap, full, document_id)
+
+        built = build_output_a(snap, "en", {}, document_id=document_id)
+
+        assert expected and sheet_model._keep_document_groups(snap, built, document_id) == expected
+        assert len(built) < len(full)  # 다른 문서의 묶음은 짓지 않는다
+
+
+def test_assign_preview_logs_load_build_and_send_times(client: TestClient, caplog: pytest.LogCaptureFixture) -> None:
+    fx = _setup_outputs_bundle(client)
+    doc_id = fx.old1["document"]["id"]
+
+    with caplog.at_level("INFO", logger=TIMING_LOGGER):
+        response = _get_a_preview(client, fx.bundle_id, doc_id)
+
+    assert response.status_code == 200, response.text
+    (record,) = [r for r in caplog.records if r.message == "space preview timed"]
+    assert record.bundle_id == fx.bundle_id and record.document_id == doc_id
+    assert record.row_count == len(response.json()["rows"])
+    for key in ("load_ms", "build_ms", "serialize_ms"):
+        assert 0 <= getattr(record, key) <= record.total_ms
+    shown = json.loads(TimingFormatter().format(record))
+    assert {"load_ms", "build_ms", "serialize_ms", "document_id", "row_count"} <= shown.keys()
+    assert MERGED not in str(record.__dict__)  # 원문은 싣지 않는다
 
 
 def test_assign_preview_drops_paragraph_and_figure_places() -> None:

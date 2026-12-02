@@ -104,6 +104,8 @@ export interface NewPaperProps {
   tableFold?: FoldedTables;
   /** 고른 박스 아래 떨어진 짝 안내 줄(Old와 같다) - 누르면 짝으로 간다. 없거나 isHidden(아직 재지 않음)이면 그리지 않는다 */
   pairHint?: { onGo: (unitId: number) => void; isHidden?: boolean };
+  /** 같은 문장 찾기(F7)의 걸러 보이기 - 걸린 박스(Unit)만 제 모양, 위아래 한 줄은 흐린 줄, 나머지는 묶음 줄. 본문 탭에서 본문에 걸린 것이 있을 때만 접는다 */
+  fold?: NonNullable<ComponentProps<typeof Paper>["strips"]>["fold"];
 }
 
 // 눌러도 박스를 누른 것이 아닌 자리 - 박스 아래 단추 줄의 빈자리, 칸에 딸린 읽기 전용 글, 왼쪽 번호 칸
@@ -142,6 +144,9 @@ export function NewPaper(props: NewPaperProps) {
   }
   const tabKeys = model ? listTabKeys(model) : [];
   const activeTab = tabKeys.includes(tab.key) ? tab.key : (tabKeys[0] ?? "body");
+  // 찾기로 접는 것은 본문 탭에서 본문에 걸린 박스가 있을 때만(표 칸의 탭도 본문이다) - 걸린 것이 없는 용지를 접으면 빈 용지가 된다
+  const { fold } = props;
+  const bodyFold = fold && [...fold.matchIds].some((id) => (props.tabs?.tabOf.get(id) ?? "body") === "body") ? fold : undefined;
   // 문서를 바꾸면 새 문서가 옆에서 들어온다 - 문서 목록에서 뒤 문서면 오른쪽에서, 앞 문서면 왼쪽에서(렌더 중 상태 맞추기)
   const [slide, setSlide] = useState<{ docId: string; dir: "next" | "prev" | null }>({ docId: props.docId, dir: null });
   if (slide.docId !== props.docId) {
@@ -356,7 +361,7 @@ export function NewPaper(props: NewPaperProps) {
         renderAtCut={props.cut ? props.renderAtCut : undefined}
         figureSource={{ bundleId: props.bundleId, docId: props.fileId }}
         // 이미 쓴 문서는 캡션을 요구하지 않는다(입구 2)
-        strips={{ isCaptionNeeded: () => false, pending: props.pending, mergeArm: props.mergeArm, overlay: paperOverlay, noise: props.noise, headingShift: props.headingShift, unwrap: props.unwrap, join: props.join, pairHint: figureRows === "only" ? undefined : props.pairHint, tables: props.tableFold && { folded: props.tableFold.folded, onToggle: props.tableFold.toggle, links: foldLinks } }}
+        strips={{ isCaptionNeeded: () => false, fold: activeTab === "body" ? bodyFold : undefined, pending: props.pending, mergeArm: props.mergeArm, overlay: paperOverlay, noise: props.noise, headingShift: props.headingShift, unwrap: props.unwrap, join: props.join, pairHint: figureRows === "only" ? undefined : props.pairHint, tables: props.tableFold && { folded: props.tableFold.folded, onToggle: props.tableFold.toggle, links: foldLinks } }}
         testId="assign-new-paper"
       />
     );

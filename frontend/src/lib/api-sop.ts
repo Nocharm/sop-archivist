@@ -1822,15 +1822,15 @@ export function getExportPreview(bundleId: number): Promise<WorkbookPreview> {
 }
 
 /** Assign Space 미리보기 - Old 문서 하나의 A 시트를 고른 단위를 가운데로 500줄 창까지(파일과 같은 줄) */
-export function getAssignSheetPreview(bundleId: number, docId: number, aroundUnitId: number | null): Promise<PreviewSheet> {
+export function getAssignSheetPreview(bundleId: number, docId: number, aroundUnitId: number | null, signal?: AbortSignal): Promise<PreviewSheet> {
   const around = aroundUnitId !== null ? `&around_unit_id=${aroundUnitId}` : "";
-  return apiFetch<PreviewSheet>(`/bundles/${bundleId}/export/preview/a?doc_id=${docId}${around}`);
+  return apiFetch<PreviewSheet>(`/bundles/${bundleId}/export/preview/a?doc_id=${docId}${around}`, { signal });
 }
 
 /** Assign Space 미리보기(한 단 보기) - 문서 하나(Old · 이미 쓴 New)의 문단 Excel 시트를 고른 단위를 가운데로 500줄 창까지(받을 파일과 같은 줄, 표 포함) */
-export function getParagraphSheetPreview(bundleId: number, docId: number, aroundUnitId: number | null): Promise<PreviewSheet> {
+export function getParagraphSheetPreview(bundleId: number, docId: number, aroundUnitId: number | null, signal?: AbortSignal): Promise<PreviewSheet> {
   const around = aroundUnitId !== null ? `&around=${aroundUnitId}` : "";
-  return apiFetch<PreviewSheet>(`/bundles/${bundleId}/documents/${docId}/paragraphs/preview?tables=true${around}`);
+  return apiFetch<PreviewSheet>(`/bundles/${bundleId}/documents/${docId}/paragraphs/preview?tables=true${around}`, { signal });
 }
 
 /** 묶음당 파일 하나 - 판(lang)이 없다. 저장 이름은 서버가 짓는다(Content-Disposition) */

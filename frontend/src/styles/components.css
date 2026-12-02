@@ -2406,6 +2406,8 @@
   .pending-count { height: 28px; cursor: pointer; white-space: nowrap; }
   .pending-count::after { content: attr(data-words); display: inline-block; max-width: 0; margin-left: -4px; overflow: hidden; vertical-align: bottom; opacity: 0; transition: max-width var(--dur-base) var(--ease-move), opacity var(--dur-base); }
   .pending-count:hover::after, .pending-count:focus-visible::after { max-width: 14em; margin-left: 0; opacity: 1; }
+  /* 판을 열어 둔 알약(같은 글 모아 확정) - 제 색의 안쪽 테두리로 눌린 것을 알린다 */
+  .pending-count[aria-pressed="true"] { box-shadow: inset 0 0 0 1px currentColor; }
   .pending-row { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 6px 8px; border-radius: var(--r-1); text-align: left; font-size: 13px; line-height: 19px; }
   .pending-row:hover, .pending-row:focus-visible { background: var(--menu-hover); box-shadow: inset 2px 0 0 var(--accent); border-radius: 0 var(--r-1) var(--r-1) 0; outline: none; }
   /* 변경 종류 표시("=" · 수정 · 나눔 · 합침 · 번역) - 읽기만, 종류는 서버가 정한다 */

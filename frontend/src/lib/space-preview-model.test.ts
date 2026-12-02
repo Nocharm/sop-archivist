@@ -1,10 +1,19 @@
 // Space 미리보기의 셈 - 누름 · 뗌 · 짧게 탁 · 끌고 뗌 · 열어 둔 뒤 탁 · Esc, Space를 받는 포커스, 창 밖 줄 수, 확정 전 덮어 그리기 값.
 import { describe, expect, it } from "vitest";
 
-import type { PreviewRow } from "@/lib/api-sop";
+import type { PreviewCell, PreviewRow, PreviewSheet } from "@/lib/api-sop";
+import { planReload, type ReloadCause } from "@/lib/assign-focus-model";
+import { buildReloadAsk, isEmptyReload } from "@/lib/reload-ask-model";
 
 import {
   buildSheetDraft,
+  buildSheetFrame,
+  formatSheetRequestKey,
+  formatSpaceReloadKey,
+  pickLoadKey,
+  isShownSheet,
+  nextSheetRequest,
+  type SpaceSheetRequest,
   clampSheetHeight,
   readDragHeight,
   countDataRows,
@@ -237,5 +246,89 @@ describe("sheet height", () => {
     expect(readDragHeight(100, 1000, 1000)).toBe(0.9);
     expect(readDragHeight(990, 1000, 1000)).toBe(0.3);
     expect(readDragHeight(500, 1000, 0)).toBe(0.7);
+  });
+});
+
+describe("sheet requests · frame (F12)", () => {
+  const cell = (text: string): PreviewCell => ({ text, faint: false, italic: false, bold: false, head: false, numeric: false, indent: 0, strike: false, tone: null });
+  const line = (kind: PreviewRow["kind"], texts: string[], unitId: number | null = null): PreviewRow => ({ kind, wrap: true, cells: texts.map(cell), unit_id: unitId, group_id: null, toc: false, deleted: false, unit_ids: [] });
+  const loadedSheet = (truncated: boolean, unitIds: number[]): PreviewSheet => ({
+    name: "A Comparison", widths: [6, 30], rows: [line("status", ["12 / 40 confirmed", ""]), line("header", ["Row", "Old text"]), ...unitIds.map((id) => line("group_start", [String(id), `Synthetic line ${id}`], id))],
+    freeze: "A3", filter_columns: 2, image_png: null, image_row: null, total_rows: 2 + unitIds.length, truncated, offset: 0, fit_widths: null, bands: [], column_keys: ["row", "old_text"],
+  });
+  const ask = (patch: Partial<SpaceSheetRequest> = {}): SpaceSheetRequest => ({ sheet: "comparison", docId: 1, around: 10, reloadKey: "r1", ...patch });
+
+  it("keys a request by document, place and reload key", () => {
+    expect(formatSheetRequestKey(7, ask())).toBe("7:comparison:1:10:r1");
+    expect(formatSheetRequestKey(7, ask({ around: null, reloadKey: "r2" }))).toBe("7:comparison:1::r2");
+  });
+
+  it("asks again for another document, sheet or saved version", () => {
+    const prev = ask();
+    expect(nextSheetRequest(null, prev, null, false)).toEqual(prev);
+    expect(nextSheetRequest(prev, ask({ docId: 2 }), null, false)).toEqual(ask({ docId: 2 }));
+    expect(nextSheetRequest(prev, ask({ sheet: "paragraphs" }), null, false)).toEqual(ask({ sheet: "paragraphs" }));
+    expect(nextSheetRequest(prev, ask({ reloadKey: "r2" }), loadedSheet(false, [10]), true)).toEqual(ask({ reloadKey: "r2" }));
+  });
+
+  it("keeps the request for another pick in the same sheet - unless it is outside a loaded window", () => {
+    const prev = ask();
+    expect(nextSheetRequest(prev, ask({ around: 11 }), null, false)).toBeNull(); // 아직 받는 중이면 받던 것을 끊지 않는다
+    expect(nextSheetRequest(prev, ask({ around: 11 }), loadedSheet(false, [10]), false)).toBeNull(); // 문서 전체가 실렸다
+    expect(nextSheetRequest(prev, ask({ around: 11 }), loadedSheet(true, [10, 11]), true)).toBeNull();
+    expect(nextSheetRequest(prev, ask({ around: 90 }), loadedSheet(true, [10, 11]), false)).toEqual(ask({ around: 90 }));
+  });
+
+  it("shows a loaded sheet only for the same sheet, document and saved version - never an old one after a save (R5)", () => {
+    const now = { sheet: "comparison", docId: 1, reloadKey: "r2" } as const;
+    expect(isShownSheet(ask({ reloadKey: "r2", around: 99 }), now)).toBe(true);
+    expect(isShownSheet(ask({ reloadKey: "r1" }), now)).toBe(false);
+    expect(isShownSheet(ask({ reloadKey: "r2", docId: 2 }), now)).toBe(false);
+    expect(isShownSheet(ask({ reloadKey: "r2", sheet: "paragraphs" }), now)).toBe(false);
+  });
+
+  it("draws the frame from a sheet's head with empty rows - no data and no stale status numbers", () => {
+    const frame = buildSheetFrame(loadedSheet(true, [10, 11]), 4);
+
+    expect(frame.rows.map((row) => row.kind)).toEqual(["status", "header", "plain", "plain", "plain", "plain"]);
+    expect(frame.rows[0].cells.map((c) => c.text)).toEqual(["", ""]);
+    expect(frame.rows[1].cells.map((c) => c.text)).toEqual(["Row", "Old text"]);
+    expect(frame.rows.slice(2).every((row) => row.unit_id === null && row.cells.length === 2 && row.cells.every((c) => c.text === ""))).toBe(true);
+    expect([frame.truncated, frame.offset, frame.total_rows, frame.widths, frame.column_keys]).toEqual([false, 0, 6, [6, 30], ["row", "old_text"]]);
+  });
+});
+
+describe("preview version and when to fetch (F12 R3 · R5)", () => {
+  const ai = { aiOn: false };
+  const causes: ReloadCause[] = [
+    { kind: "new_edit", docId: 9, isReleased: false },
+    { kind: "old_edit", docId: 2, isInPlace: false, isReleased: false },
+    { kind: "pair", docId: 2 },
+    { kind: "caption_ref", docId: 2 },
+    { kind: "edit_undo", docId: null },
+  ];
+
+  it("moves the preview version on every reload - also the edits that leave unitsKey and this document's revision alone", () => {
+    const before = formatSpaceReloadKey(4, 10, 7);
+    for (const cause of causes) {
+      const ask = buildReloadAsk(planReload(cause, ai), [1, 2]);
+      expect(ask.lists).toBe(false); // unitsKey는 오르지 않는다
+      expect(isEmptyReload(ask)).toBe(false); // flushReload가 판 카운터를 올린다
+
+      const after = formatSpaceReloadKey(4, 11, 7);
+
+      const request = { sheet: "comparison", docId: 1, around: 10 } as const;
+      expect(formatSheetRequestKey(3, { ...request, reloadKey: after })).not.toBe(formatSheetRequestKey(3, { ...request, reloadKey: before }));
+    }
+  });
+
+  it("fetches at once while open, and while closed only after a dwell once Space was opened on this screen", () => {
+    const base = { enabled: true, isOpen: false, hasOpened: false, dwelled: true };
+    expect(pickLoadKey("k", base)).toBeNull(); // 한 번도 열지 않았으면 미리 받지 않는다
+    expect(pickLoadKey("k", { ...base, hasOpened: true })).toBe("k");
+    expect(pickLoadKey("k", { ...base, hasOpened: true, dwelled: false })).toBeNull();
+    expect(pickLoadKey("k", { ...base, isOpen: true, dwelled: false })).toBe("k");
+    expect(pickLoadKey("k", { ...base, isOpen: true, enabled: false })).toBeNull();
+    expect(pickLoadKey(null, { ...base, isOpen: true })).toBeNull();
   });
 });

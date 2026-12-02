@@ -52,7 +52,7 @@ describe("keyboard map model", () => {
   });
 
   it("lists the Ctrl combinations on the Ctrl key", () => {
-    expect(byCode("ControlLeft")).toMatchObject({ kind: "free", combo: "← → Z ⇧Z" });
+    expect(byCode("ControlLeft")).toMatchObject({ kind: "free", combo: "← → Z ⇧Z F" });
   });
 
   it("places every key-list entry on the keyboard (except Delete, which Backspace stands for, and Ctrl combos)", () => {

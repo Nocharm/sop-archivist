@@ -1,6 +1,7 @@
-// Assign Space 미리보기의 순수 셈 - 누르고 있기 · 짧게 탁 · 끌기 상태 기계, Space를 화면이 받을 포커스인가, 창 밖 줄 수, 확정 전 덮어 그리기 값.
+// Assign Space 미리보기의 순수 셈 - 누르고 있기 · 짧게 탁 · 끌기 상태 기계, Space를 화면이 받을 포커스인가, 창 밖 줄 수, 확정 전 덮어 그리기 값,
+// 받기 열쇠 · 다시 받을 때 · 받기 전 틀(F12).
 // 화면은 components/assign/space-preview.tsx. 설계: MD 2 §3 S2(2026-11-18-2-followups.md)
-import type { ChangeType, PreviewSheet, TargetDocType } from "@/lib/api-sop";
+import type { ChangeType, PreviewRow, PreviewSheet, TargetDocType } from "@/lib/api-sop";
 import { getFrozenCount, type SheetDraft } from "@/lib/sheet-view-model";
 
 export const TAP_MS = 250; // 이보다 짧게 누르고 그사이 끌지 않았으면 "짧게 탁" - 열어 두거나(닫힌 데서) 닫는다(열어 둔 데서)
@@ -142,6 +143,73 @@ export function pickSheetAnchor(unitIds: readonly number[], pickedId: number | n
   if (isInSheet(first)) return first;
   for (let at = docOrder.indexOf(first) - 1; at >= 0; at -= 1) if (isInSheet(docOrder[at])) return docOrder[at];
   return null;
+}
+
+export const PREFETCH_DWELL_MS = 300; // 박스를 고르고 이만큼 머물면 닫혀 있어도 그 자리 미리보기를 받아 둔다(F12-R3) - 줄이면 J · K로 지나가는 줄마다 서버가 짓는다
+export const SHEET_CACHE_SIZE = 8; // 받아 둔 미리보기 수(문서 · 자리 · 저장 판마다 하나) - 판이 바뀐 것은 열쇠가 달라 다시 쓰지 않는다(R5)
+export const FRAME_ROWS = 12; // 받기 전 틀의 빈 줄 수(R2) - 시트 높이를 다 채울 만큼이면 되고, 받으면 시트로 바뀐다
+
+/** 미리보기 한 번 받기 - 문서 · 자리(가운데 맞출 단위) · 저장 판(reloadKey)이 열쇠다 */
+export interface SpaceSheetRequest {
+  sheet: SpaceSheet;
+  docId: number;
+  around: number | null;
+  reloadKey: string;
+}
+
+/** 받은 것을 남기고 찾는 열쇠 - 묶음 · 시트 종류 · 문서 · 자리 · 저장 판 */
+export function formatSheetRequestKey(bundleId: number, request: SpaceSheetRequest): string {
+  return `${bundleId}:${request.sheet}:${request.docId}:${request.around ?? ""}:${request.reloadKey}`;
+}
+
+/**
+ * 지금 고름(want)에 맞춰 새로 받을 것 - 그대로 두면 null. 시트 종류 · 문서 · 저장 판이 바뀌면 새로. 같은 시트에서 다른 줄만 골랐으면 받던 것을
+ * 끊지 않고(J · K로 지나가며 끊기를 되풀이하지 않게), 다 받은 창(loaded)이 잘렸는데 고른 줄이 그 밖일 때만(pickedInSheet가 거짓) 그 줄을 가운데로 다시.
+ */
+export function nextSheetRequest(prev: SpaceSheetRequest | null, want: SpaceSheetRequest, loaded: PreviewSheet | null, pickedInSheet: boolean): SpaceSheetRequest | null {
+  if (prev === null || prev.sheet !== want.sheet || prev.docId !== want.docId || prev.reloadKey !== want.reloadKey) return want;
+  const isOutside = loaded !== null && loaded.truncated && want.around !== null && want.around !== prev.around && !pickedInSheet;
+  return isOutside ? want : null;
+}
+
+/**
+ * 미리보기의 저장 판(SpacePreview reloadKey) - 다시 읽기마다 오르는 수(reloadSeq)까지 넣는다. 편집 뒤 다시 읽기는 unitsKey를 올리지 않고
+ * revision은 지금 Old 문서 것뿐이라, 이것이 없으면 다른 문서 · New 문장 편집 뒤에도 받아 둔 낡은 시트가 열쇠에 맞는다(R5)
+ */
+export function formatSpaceReloadKey(unitsKey: number, reloadSeq: number, revision: number | null): string {
+  return `${unitsKey}:${reloadSeq}:${revision ?? ""}`;
+}
+
+export interface LoadGate {
+  /** Space를 쓸 수 있는 화면인가 */
+  enabled: boolean;
+  isOpen: boolean;
+  /** 이 화면에서 시트를 한 번이라도 열었다 - 안 쓰는 사람의 고름마다 서버가 짓지 않게, 미리 받기는 연 적이 있을 때만 */
+  hasOpened: boolean;
+  /** 지금 열쇠에 PREFETCH_DWELL_MS 넘게 머물렀다 */
+  dwelled: boolean;
+}
+
+/** 지금 받을 열쇠 - 열려 있으면 바로, 닫혀 있으면 이 화면에서 연 적이 있고 고른 자리에 머문 뒤에만(R3). null이면 받지 않는다(받던 것도 끊는다) */
+export function pickLoadKey(requestKey: string | null, gate: LoadGate): string | null {
+  if (requestKey === null || !gate.enabled) return null;
+  return gate.isOpen || (gate.hasOpened && gate.dwelled) ? requestKey : null;
+}
+
+/** 받은 시트를 보여도 되는가 - 같은 시트 종류 · 문서 · 저장 판일 때만(자리만 다르면 새 창이 올 때까지 둔다). 저장으로 판이 바뀌면 낡은 줄을 보이지 않는다(R5) */
+export function isShownSheet(request: SpaceSheetRequest, now: Pick<SpaceSheetRequest, "sheet" | "docId" | "reloadKey">): boolean {
+  return request.sheet === now.sheet && request.docId === now.docId && request.reloadKey === now.reloadKey;
+}
+
+/**
+ * 받기 전에 바로 그리는 틀(R2) - 같은 종류 시트의 머리(열 너비 · 띠 · 열 머리)에 빈 줄 rows개. 열 머리 말고 고정 줄(A의 상태 줄)은 다른 판의 숫자라 글을 비운다.
+ * 자료 줄이 없어 고른 줄 칠하기 · 가운데 맞추기가 돌지 않는다.
+ */
+export function buildSheetFrame(shape: PreviewSheet, rows = FRAME_ROWS): PreviewSheet {
+  const head = shape.rows.slice(0, getFrozenCount(shape.freeze)).map((row) => (row.kind === "header" ? row : { ...row, cells: row.cells.map((cell) => ({ ...cell, text: "", tone: null })) }));
+  const blankCells = shape.widths.map(() => ({ text: "", faint: false, italic: false, bold: false, head: false, numeric: false, indent: 0, strike: false, tone: null }));
+  const blank = Array.from({ length: rows }, (): PreviewRow => ({ kind: "plain", wrap: false, cells: blankCells, unit_id: null, group_id: null, toc: false, deleted: false, unit_ids: [] }));
+  return { ...shape, rows: [...head, ...blank], total_rows: head.length + rows, truncated: false, offset: 0, image_png: null, image_row: null };
 }
 
 /** 고른 줄의 단위 가운데 시트에 줄이 있는 첫 단위의 줄 대표(unit_id) - 짝 줄은 A에서 한 단위로, 한 줄로 묶은 문단 Excel 줄은 첫 단위로 적힌다 */
