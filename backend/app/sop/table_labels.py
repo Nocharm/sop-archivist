@@ -4,6 +4,8 @@
 그대로 쓴다 — 화면 사본은 없다. 한/영 짝 표(사람이 정한 table_counterparts)는 한 이름 "Table 5 / 표 5"를 함께 쓴다.
 같은 이름이 한 문서에 둘 이상이면 duplicate_index로 차례를 알린다 — 화면만 "Table 5 (2)"와 점을 붙이고 Excel은 text 그대로다.
 이름을 고치는 칸은 없다(F10-R5) — 틀리면 문서를 고쳐 다시 올린다.
+캡션 번호 이름은 문서 글이라 그대로 쓰고, 번호 없는 이름은 앱 라벨이라 결과물은 format_label_text(결과물 언어), 화면은 i18n으로
+unnumbered_index에서 다시 쓴다 — text의 번호 없는 이름은 한글 기본값이다.
 """
 
 import re
@@ -13,8 +15,8 @@ from dataclasses import dataclass
 from typing import Literal, Protocol
 
 from app.sop.captions import CAPTION_KIND
-from app.sop.counterparts import count_table_langs, read_table_lang
 from app.sop.groups import TABLE_UNIT_KINDS
+from app.sop.output_labels import LABELS, OutputLabels
 from app.sop.renumber import FIGURE_CAPTION_RE, TABLE_CAPTION_RE, find_caption_number
 from app.sop.segment import trim_blank_range
 from app.sop.snapshot import BundleSnapshot, UnitInfo
@@ -28,11 +30,7 @@ _KOREAN_WORD_RE = re.compile(r"(?:표|그림)\s*[.\-]?\s*$")
 _NAME_WORDS: dict[tuple[LabelKind, str], str] = {
     ("table", "ko"): "표", ("table", "en"): "Table", ("figure", "ko"): "그림", ("figure", "en"): "Figure",
 }
-# 캡션이 없는 표 · 그림 — 표의 칸 줄 언어가 영어일 때만 영어(두 언어 · 빈 표 · 모름은 한글), n은 문서 안 캡션 없는 것 가운데 차례
-_UNNUMBERED: dict[tuple[LabelKind, str], str] = {
-    ("table", "ko"): "번호 없는 표 {n}", ("table", "en"): "Unnumbered table {n}",
-    ("figure", "ko"): "번호 없는 그림 {n}", ("figure", "en"): "Unnumbered figure {n}",
-}
+_TEXT_LABELS = LABELS["ko"]  # TableLabel.text의 번호 없는 이름(기본값) — 결과물 · 화면은 제 언어로 다시 쓴다
 PAIR_SEPARATOR = " / "  # 짝 표 · 두 언어 캡션의 이름 사이 — 영어 이름이 앞(Table 5 / 표 5)
 ROW_PLACE_TEMPLATE = "행 {n}"  # 칸 자리에서 행 첫 칸이 비었을 때(1부터)
 PLACE_SEPARATOR = " · "
@@ -43,13 +41,12 @@ class TableInfo:
     """이름을 셀 표 · 그림 하나 — snapshot.TableInfo와 다르다. 한 문서 안의 것을 문서 차례로 받는다.
 
     id는 표면 원문 표 id, 그림이면 부르는 쪽이 정한 id(그림 단위 id 등) — 한 번 부를 때 겹치면 안 된다. captions는 그 묶음에 달린
-    캡션 단위 글(원문 차례), lang은 표의 칸 줄 언어(counterparts.read_table_lang — 번호 없는 이름의 말만 정한다).
+    캡션 단위 글(원문 차례).
     """
 
     id: int
     kind: LabelKind = "table"
     captions: tuple[str, ...] = ()
-    lang: str | None = None
 
 
 @dataclass(frozen=True)
@@ -58,12 +55,15 @@ class TableLabel:
 
     number는 첫 이름의 문서 번호("5" · "3-1"), 캡션 번호가 없으면 None. duplicate_index는 0이면 문서에 같은 이름이 없고, 1부터면 같은
     이름 가운데 차례다 — 화면이 둘째부터 " (2)"를 붙이고 겹친 것 모두에 점을 단다. Excel은 text만 쓴다.
+    unnumbered_index는 캡션 번호가 없을 때만 그 종류의 캡션 없는 것 가운데 차례(1부터) — 결과물은 format_label_text로, 화면은 i18n으로
+    제 언어의 "Unnumbered table n" · "번호 없는 표 n"을 짓는다(text는 한글 기본값).
     """
 
     kind: LabelKind
     number: str | None
     text: str
     duplicate_index: int
+    unnumbered_index: int | None = None
 
 
 @dataclass(frozen=True)
@@ -125,7 +125,7 @@ def build_table_labels(tables: Sequence[TableInfo], counterparts: Mapping[int, i
     by_id = {table.id: table for table in tables}
     partner = _pair_tables(tables, counterparts)
     english_first = set(counterparts)  # 짝의 영어 쪽 — 이름이 앞에 온다
-    groups: list[tuple[LabelKind, str | None, str, tuple[int, ...]]] = []  # (종류, 번호, 이름, 구성원 id)
+    groups: list[tuple[LabelKind, str | None, int | None, str, tuple[int, ...]]] = []  # (종류, 번호, 번호 없는 차례, 이름, 구성원 id)
     unnumbered: Counter[LabelKind] = Counter()
     done: set[int] = set()
     for table in tables:
@@ -137,22 +137,32 @@ def build_table_labels(tables: Sequence[TableInfo], counterparts: Mapping[int, i
         done.update(member.id for member in members)
         names = _read_names(members)
         if names:
-            groups.append((table.kind, names[0].number, PAIR_SEPARATOR.join(name.format(table.kind) for name in names),
+            groups.append((table.kind, names[0].number, None, PAIR_SEPARATOR.join(name.format(table.kind) for name in names),
                            tuple(member.id for member in members)))
             continue
         unnumbered[table.kind] += 1
-        lang = "en" if all(member.lang == "en" for member in members) else "ko"
-        groups.append((table.kind, None, _UNNUMBERED[(table.kind, lang)].format(n=unnumbered[table.kind]),
-                       tuple(member.id for member in members)))
-    totals = Counter((kind, text) for kind, _, text, _ in groups)
+        n = unnumbered[table.kind]
+        groups.append((table.kind, None, n, _format_unnumbered(table.kind, n, _TEXT_LABELS), tuple(member.id for member in members)))
+    totals = Counter((kind, text) for kind, _, _, text, _ in groups)
     seen: Counter[tuple[LabelKind, str]] = Counter()
     labels: dict[int, TableLabel] = {}
-    for kind, number, text, members in groups:
+    for kind, number, unnumbered_index, text, members in groups:
         seen[(kind, text)] += 1
         duplicate_index = seen[(kind, text)] if totals[(kind, text)] > 1 else 0
-        label = TableLabel(kind=kind, number=number, text=text, duplicate_index=duplicate_index)
+        label = TableLabel(kind=kind, number=number, text=text, duplicate_index=duplicate_index, unnumbered_index=unnumbered_index)
         labels.update(dict.fromkeys(members, label))
     return labels
+
+
+def _format_unnumbered(kind: LabelKind, n: int, labels: OutputLabels) -> str:
+    return (labels.unnumbered_table_template if kind == "table" else labels.unnumbered_figure_template).format(n=n)
+
+
+def format_label_text(label: TableLabel, labels: OutputLabels) -> str:
+    """결과물에 쓸 이름 — 캡션 번호 이름은 문서 글(text) 그대로, 번호 없는 이름은 결과물 언어(labels = LABELS[lang])로."""
+    if label.unnumbered_index is None:
+        return label.text
+    return _format_unnumbered(label.kind, label.unnumbered_index, labels)
 
 
 def format_cell_place(label: TableLabel, row_first_cell_text: str, row_index: int) -> str:
@@ -172,8 +182,6 @@ class _LabelUnitShape(Protocol):
     @property
     def text(self) -> str: ...
     @property
-    def lang(self) -> str: ...
-    @property
     def group_unit_id(self) -> int | None: ...
     @property
     def table_id(self) -> int | None: ...
@@ -190,11 +198,41 @@ def collect_table_infos(table_ids: Sequence[int], units: Iterable[_LabelUnitShap
     for unit in units:
         if unit.kind == CAPTION_KIND and unit.group_unit_id in table_of_unit:
             captions.setdefault(table_of_unit[unit.group_unit_id], []).append(unit.text)
-    langs = count_table_langs((unit.table_id, unit.lang) for unit in units)  # 문서 보기 ViewTable.lang과 같은 셈
-    return [
-        TableInfo(id=table_id, kind="table", captions=tuple(captions.get(table_id, ())), lang=read_table_lang(langs.get(table_id, {})))
-        for table_id in table_ids
+    return [TableInfo(id=table_id, kind="table", captions=tuple(captions.get(table_id, ()))) for table_id in table_ids]
+
+
+class _FigureUnitShape(Protocol):
+    """그림 이름을 셀 ORM Unit 행의 칸 — 그림 단위 · 그 캡션 단위 · 캡션을 같이 쓰는 그림의 첫 그림."""
+
+    @property
+    def id(self) -> int: ...
+    @property
+    def kind(self) -> str: ...
+    @property
+    def text(self) -> str: ...
+    @property
+    def group_unit_id(self) -> int | None: ...
+    @property
+    def caption_figure_id(self) -> int | None: ...
+
+
+def build_figure_labels(units: Iterable[_FigureUnitShape]) -> dict[int, TableLabel]:
+    """한 문서의 활성 단위(원문 차례) → 그림 단위 id마다 이름. 캡션은 그림에 묶인 캡션 단위, 첫 그림의 캡션을 같이 쓰는 그림(F7 ⑥
+    caption_figure_id)은 첫 그림의 이름을 함께 쓰고 번호 없는 차례에 따로 세지 않는다. 묶음 없이 문단으로만 남은 캡션은 세지 않는다."""
+    units = list(units)
+    figure_ids = {unit.id for unit in units if unit.kind == "figure"}
+    captions: dict[int, list[str]] = {}
+    for unit in units:
+        if unit.kind == CAPTION_KIND and unit.group_unit_id in figure_ids:
+            captions.setdefault(unit.group_unit_id, []).append(unit.text)
+    figures = [unit for unit in units if unit.kind == "figure"]
+    heads = [
+        TableInfo(id=unit.id, kind="figure", captions=tuple(captions.get(unit.id, ())))
+        for unit in figures if unit.caption_figure_id not in figure_ids
     ]
+    head_labels = build_table_labels(heads, {})
+    # 첫 그림이 이 문서의 활성 그림이 아니면 제 캡션으로 센 머리다(head_labels에 제 id), 아니면 첫 그림의 이름(caption_figure_id는 늘 머리를 가리킨다)
+    return {unit.id: head_labels[unit.id] if unit.id in head_labels else head_labels[unit.caption_figure_id] for unit in figures}
 
 
 def build_snapshot_table_labels(snap: BundleSnapshot) -> dict[int, TableLabel]:

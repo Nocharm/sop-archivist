@@ -222,9 +222,9 @@ def test_output_a_locates_inner_table_lines_from_the_outside_in(client: TestClie
     )
 
     admin = find_unit(view, "관리자")["id"]
-    # 안쪽 표도 문서 안 표 이름(캡션이 없으면 번호 없는 차례, F10)을 그대로 쓰고, 바깥 칸부터 적는다(§11-6)
+    # 안쪽 표도 문서 안 표 이름(캡션이 없으면 결과물 언어의 번호 없는 차례, F10)을 그대로 쓰고, 바깥 칸부터 적는다(§11-6)
     assert ko[admin] == "번호 없는 표 4 · 3행 2열 › 번호 없는 표 6 · 2행 1열"
-    assert en[admin] == "번호 없는 표 4 · R 3 C 2 › 번호 없는 표 6 · R 2 C 1"
+    assert en[admin] == "Unnumbered table 4 · R 3 C 2 › Unnumbered table 6 · R 2 C 1"
     assert ko[_table_unit(view, 2)["id"]] == "번호 없는 표 1 · 3행 2열 › 번호 없는 표 3"  # 벗기지 않은 안쪽 값 표 한 줄
     assert ko[find_unit(view, f"7.2 {ACCESS}")["id"]] == "번호 없는 표 4 · 1행 1열 › 띠 표"
     assert ko[find_unit(view, CHECK[0])["id"]] == "번호 없는 표 1 · 2행 2열"  # 바깥 표의 줄은 지금 꼴 그대로

@@ -988,7 +988,7 @@ def test_a_table_row_says_its_size(client: TestClient) -> None:
         ("본문 앞부분 · 영어 · 2행", "Summary of Changes"),
     ]
     assert [(row["location"]["place"], row["source_text"]) for row in history][-1] == (
-        "Change history · Korean · line 3", "번호 없는 표 3 (2×2)"
+        "Change history · Korean · line 3", "Unnumbered table 3 (2×2)"
     )
 
 

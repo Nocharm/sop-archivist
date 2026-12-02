@@ -26,6 +26,9 @@ class OutputLabels:
     table_caption_template: str  # 다른 표의 칸 줄이 된 캡션의 위치 — 칸 좌표가 아니라 캡션 자리(B10), {table}(표 이름)
     figure_caption: str  # 같은 경우의 그림 캡션 위치
     table_source_template: str  # 결과물 A 표 줄의 원문 칸 — {table}(표 이름) {rows} {cols}
+    # 캡션 없는 표 · 그림의 이름 — {n}은 문서 안 캡션 없는 것 가운데 차례(table_labels.format_label_text). 캡션 번호 이름은 문서 글 그대로
+    unnumbered_table_template: str
+    unnumbered_figure_template: str
     read_number_template: str  # 번호를 고친 줄의 절 — {number}는 고친 번호, {read}는 추출기가 읽은 값
     wi_step_template: str  # {step} {part}
     wi_unstepped_template: str  # {part}
@@ -64,6 +67,8 @@ LABELS = {
         table_caption_template="{table} 캡션",
         figure_caption="그림 캡션",
         table_source_template="[{table}, {rows}×{cols}]",
+        unnumbered_table_template="번호 없는 표 {n}",
+        unnumbered_figure_template="번호 없는 그림 {n}",
         read_number_template="{number} (읽은 값 {read})",
         wi_step_template="{step}단계 · {part}",
         wi_unstepped_template="단계 없음 · {part}",
@@ -107,6 +112,8 @@ LABELS = {
         table_caption_template="{table} caption",
         figure_caption="Figure caption",
         table_source_template="[{table}, {rows}×{cols}]",
+        unnumbered_table_template="Unnumbered table {n}",
+        unnumbered_figure_template="Unnumbered figure {n}",
         read_number_template="{number} (read as {read})",
         wi_step_template="Step {step} · {part}",
         wi_unstepped_template="No step · {part}",

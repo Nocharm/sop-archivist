@@ -166,7 +166,7 @@ def test_clearing_a_cell_link_leaves_the_other_cells_alone(client: TestClient) -
     assert unit["decision"]["status"] == "confirmed"
 
 
-@pytest.mark.parametrize(("lang", "place"), [("ko", "1. 합성 절 · 번호 없는 표 1 · 2행 1열"), ("en", "1. 합성 절 · 번호 없는 표 1 · R 2 C 1")])
+@pytest.mark.parametrize(("lang", "place"), [("ko", "1. 합성 절 · 번호 없는 표 1 · 2행 1열"), ("en", "1. 합성 절 · Unnumbered table 1 · R 2 C 1")])
 def test_output_a_place_names_the_linked_cell(client: TestClient, lang: str, place: str) -> None:
     bundle, view = _make_bundle(client)
     unit_id = _find_unit_id(view, OLD_ONE)

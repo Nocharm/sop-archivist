@@ -1,18 +1,31 @@
-"""표 · 그림 이름(F10, table_labels) — 캡션 번호 · 번호 없는 차례 · 짝 표 · 겹침 · 옛 꼴 · 칸 자리."""
+"""표 · 그림 이름(F10, table_labels) — 캡션 번호 · 번호 없는 차례(결과물 언어) · 짝 표 · 겹침 · 옛 꼴 · 칸 자리 · 그림."""
 
 from dataclasses import dataclass
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.sop.table_labels import TableInfo, TableLabel, build_table_labels, collect_table_infos, format_cell_place
-from tests.docx_factory import build_docx, p
+from app.sop.output_labels import LABELS
+from app.sop.table_labels import (
+    TableInfo,
+    TableLabel,
+    build_figure_labels,
+    build_table_labels,
+    collect_table_infos,
+    format_cell_place,
+    format_label_text,
+)
+from tests.docx_factory import TINY_PNG, build_docx, make_drawing_run, p
 from tests.sop_helpers import AUTHOR, create_bundle, get_view, upload
 from tests.test_sop_table_follow import EN_STEPS, EN_TRAINING, KO_STEPS, KO_TRAINING, OLD_NAME, _grid
 
 
-def _label(text: str, number: str | None = None, duplicate_index: int = 0, kind: str = "table") -> TableLabel:
-    return TableLabel(kind=kind, number=number, text=text, duplicate_index=duplicate_index)  # type: ignore[arg-type]
+def _label(
+    text: str, number: str | None = None, duplicate_index: int = 0, kind: str = "table", unnumbered_index: int | None = None
+) -> TableLabel:
+    return TableLabel(
+        kind=kind, number=number, text=text, duplicate_index=duplicate_index, unnumbered_index=unnumbered_index  # type: ignore[arg-type]
+    )
 
 
 def test_caption_number_wins_over_document_order() -> None:
@@ -43,20 +56,36 @@ def test_in_text_number_and_compound_head_are_read_as_written() -> None:
 
 def test_tables_without_caption_count_among_themselves() -> None:
     # Arrange — 캡션 없는 표 둘 사이에 캡션 있는 표
-    tables = [TableInfo(1), TableInfo(2, captions=("Table 1.",)), TableInfo(3, lang="en"), TableInfo(4, kind="figure")]
+    tables = [TableInfo(1), TableInfo(2, captions=("Table 1.",)), TableInfo(3), TableInfo(4, kind="figure")]
 
     # Act
     labels = build_table_labels(tables, {})
 
-    # Assert — n은 캡션 없는 것 가운데 차례(종류마다), 칸 줄이 영어인 표만 영어 이름
-    assert labels[1] == _label("번호 없는 표 1")
-    assert labels[3] == _label("Unnumbered table 2")
-    assert labels[4] == _label("번호 없는 그림 1", kind="figure")
+    # Assert — n은 캡션 없는 것 가운데 차례(종류마다). 글은 앱 라벨이라 문서 언어와 상관없이 한 벌(결과물 · 화면이 제 언어로 다시 쓴다)
+    assert labels[1] == _label("번호 없는 표 1", unnumbered_index=1)
+    assert labels[3] == _label("번호 없는 표 2", unnumbered_index=2)
+    assert labels[4] == _label("번호 없는 그림 1", kind="figure", unnumbered_index=1)
+
+
+@pytest.mark.parametrize(
+    ("label", "lang", "expected"),
+    [
+        (_label("번호 없는 표 2", unnumbered_index=2), "en", "Unnumbered table 2"),
+        (_label("번호 없는 표 2", unnumbered_index=2), "ko", "번호 없는 표 2"),
+        (_label("번호 없는 그림 1", kind="figure", unnumbered_index=1), "en", "Unnumbered figure 1"),
+        (_label("번호 없는 그림 1", kind="figure", unnumbered_index=1), "ko", "번호 없는 그림 1"),
+        # 캡션이 있는 이름은 문서 글 그대로 — 결과물 언어로 바꾸지 않는다
+        (_label("표 5", "5"), "en", "표 5"),
+        (_label("Table 5 / 표 5", "5"), "ko", "Table 5 / 표 5"),
+    ],
+)
+def test_unnumbered_name_follows_the_output_language(label: TableLabel, lang: str, expected: str) -> None:
+    assert format_label_text(label, LABELS[lang]) == expected
 
 
 def test_paired_tables_share_one_name() -> None:
     # Arrange — 영어 표 2의 짝이 한글 표 1(table_counterparts)
-    tables = [TableInfo(1, captions=("표 5. 조건",), lang="ko"), TableInfo(2, captions=("Table 5. Conditions",), lang="en")]
+    tables = [TableInfo(1, captions=("표 5. 조건",)), TableInfo(2, captions=("Table 5. Conditions",))]
 
     # Act
     labels = build_table_labels(tables, {2: 1})
@@ -66,12 +95,12 @@ def test_paired_tables_share_one_name() -> None:
 
 
 def test_paired_tables_without_captions_count_once() -> None:
-    tables = [TableInfo(1, lang="ko"), TableInfo(2, lang="en"), TableInfo(3, lang="ko")]
+    tables = [TableInfo(1), TableInfo(2), TableInfo(3)]
 
     labels = build_table_labels(tables, {2: 1})
 
-    assert labels[1] == labels[2] == _label("번호 없는 표 1")
-    assert labels[3] == _label("번호 없는 표 2")
+    assert labels[1] == labels[2] == _label("번호 없는 표 1", unnumbered_index=1)
+    assert labels[3] == _label("번호 없는 표 2", unnumbered_index=2)
 
 
 def test_counterpart_outside_the_document_is_ignored() -> None:
@@ -131,7 +160,35 @@ def test_collect_reads_bound_captions_and_tolerates_old_paragraph_captions() -> 
 
     # Assert
     assert labels[10] == _label("Table 4", "4")
-    assert labels[11] == _label("번호 없는 표 1")
+    assert labels[11] == _label("번호 없는 표 1", unnumbered_index=1)
+
+
+@dataclass(frozen=True)
+class _FigureUnit:
+    id: int
+    kind: str
+    text: str = ""
+    group_unit_id: int | None = None
+    caption_figure_id: int | None = None
+
+
+def test_figure_labels_read_captions_and_share_the_head_caption() -> None:
+    # Arrange — 그림 1은 "Figure 3." 캡션, 그림 3은 캡션 없음, 그림 4는 그림 1의 캡션을 같이 쓴다(caption_figure_id)
+    units = [
+        _FigureUnit(1, "figure"),
+        _FigureUnit(2, "caption", "Figure 3. Synthetic flow", group_unit_id=1),
+        _FigureUnit(3, "figure"),
+        _FigureUnit(4, "figure", caption_figure_id=1),
+        _FigureUnit(5, "sentence", "Figure 9. Loose paragraph"),
+    ]
+
+    # Act
+    labels = build_figure_labels(units)
+
+    # Assert
+    assert labels[1] == labels[4] == _label("Figure 3", "3", kind="figure")
+    assert labels[3] == _label("번호 없는 그림 1", kind="figure", unnumbered_index=1)
+    assert set(labels) == {1, 3, 4}
 
 
 def _view_labels(client: TestClient, bundle_id: int, doc_id: int) -> list[dict]:
@@ -162,6 +219,30 @@ def test_view_tables_carry_caption_names_and_pairs_share_one(client: TestClient)
     after = _view_labels(client, bundle_id, doc_id)
 
     # Assert
-    assert [label["text"] for label in before] == ["표 5", "번호 없는 표 1", "Table 5", "Unnumbered table 2"]
-    assert before[0] == {"kind": "table", "number": "5", "text": "표 5", "duplicate_index": 0}
+    assert [label["text"] for label in before] == ["표 5", "번호 없는 표 1", "Table 5", "번호 없는 표 2"]
+    assert before[0] == {"kind": "table", "number": "5", "text": "표 5", "duplicate_index": 0, "unnumbered_index": None}
+    assert before[3]["unnumbered_index"] == 2
     assert [label["text"] for label in after] == ["Table 5 / 표 5", "번호 없는 표 1", "Table 5 / 표 5", "번호 없는 표 1"]
+
+
+@pytest.mark.usefixtures("clean_sop")
+def test_view_figures_carry_caption_names(client: TestClient) -> None:
+    # Arrange — "Figure 3." 캡션이 달린 그림과 캡션 없는 그림
+    body = (
+        p("1. Scope", "Heading1") + f"<w:p>{make_drawing_run('image1.png')}</w:p>" + p("Figure 3. Synthetic flow", "Caption")
+        + p("Synthetic text between figures.") + f"<w:p>{make_drawing_run('image1.png')}</w:p>"
+    )
+    bundle_id = create_bundle(client, is_synthetic=True)["id"]
+    response = upload(client, bundle_id, build_docx(body, media={"image1.png": TINY_PNG}), OLD_NAME)
+    assert response.status_code == 201 and response.json()["status"] == "ready", response.text
+
+    # Act
+    units = get_view(client, bundle_id, response.json()["id"])["units"]
+
+    # Assert — 그림 단위만 이름을 싣는다
+    figures = [unit["figure_label"] for unit in units if unit["kind"] == "figure"]
+    assert figures == [
+        {"kind": "figure", "number": "3", "text": "Figure 3", "duplicate_index": 0, "unnumbered_index": None},
+        {"kind": "figure", "number": None, "text": "번호 없는 그림 1", "duplicate_index": 0, "unnumbered_index": 1},
+    ]
+    assert all(unit["figure_label"] is None for unit in units if unit["kind"] != "figure")

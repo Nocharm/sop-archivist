@@ -127,7 +127,7 @@ from app.sop.table_follow import (
     load_follow_inputs,
     save_counterpart,
 )
-from app.sop.table_labels import build_table_labels, collect_table_infos
+from app.sop.table_labels import build_figure_labels, build_table_labels, collect_table_infos
 from app.sop.tobe import MAX_DB_INT, release_match_doc, rename_match_doc, temp_match_code
 from app.sop.units import (
     UNIT_ACTIVE,
@@ -249,12 +249,14 @@ class ViewTableAnchorOut(BaseModel):
 
 
 class ViewTableLabelOut(BaseModel):
-    """표 이름(F10, table_labels.TableLabel) — 화면은 받은 글을 그대로 쓰고, duplicate_index가 2 이상이면 " (2)"를, 1 이상이면 겹침 점을 붙인다."""
+    """표 · 그림 이름(F10, table_labels.TableLabel) — 화면은 받은 글을 그대로 쓰고, duplicate_index가 2 이상이면 " (2)"를, 1 이상이면
+    겹침 점을 붙인다. number가 없으면 화면이 unnumbered_index로 제 언어의 "Unnumbered table n" · "번호 없는 표 n"을 짓는다(text는 한글 기본값)."""
 
     kind: Literal["table", "figure"]
     number: str | None
     text: str
     duplicate_index: int
+    unnumbered_index: int | None
 
 
 class ViewTableOut(BaseModel):
@@ -381,6 +383,8 @@ class ViewUnitOut(BaseModel):
     from_heading: bool = False
     # 캡션 하나를 같이 쓰는 그림 묶음(F7 ⑥)의 첫 그림 — 이 그림이 그 그림의 캡션을 같이 쓴다. 첫 그림 자신·묶이지 않은 단위는 null
     caption_figure_id: int | None = None
+    # 그림 단위만 — 캡션 번호 이름 "Figure 3" · "번호 없는 그림 1"(F10, table_labels.build_figure_labels). 그림이 아니면 null
+    figure_label: ViewTableLabelOut | None = None
     # 짝 카드 안 순서(pair_order.py, 편집 reorder_pair) — 바꾼 적 없으면 null(원문 순서)
     pair_seq: int | None = None
     # 벗긴 표 덩이 안 줄 순서(unwrap_order.py, 편집 reorder_unwrapped) — 바꾼 적 없으면 null(원문 앞 줄의 값을 빌린다)
@@ -634,6 +638,7 @@ async def build_document_view(session: AsyncSession, document: Document) -> Docu
     for ref_id, unit_id in find_covering_unit_ids(ref_rows, units).items():
         refs_by_unit.setdefault(unit_id, []).append(ref_outs[ref_id])
     extractor_version = await session.scalar(select(Extraction.extractor_version).where(Extraction.id == extraction.id)) or ""
+    figure_labels = build_figure_labels(units)  # 그림 이름(F10) — 이미 읽은 활성 단위로 센다(쿼리를 더하지 않는다)
     return DocumentViewOut(
         document=document_out,
         extraction=extraction,
@@ -676,6 +681,7 @@ async def build_document_view(session: AsyncSession, document: Document) -> Docu
                 noise_reason=unit.noise_reason,
                 from_heading=unit.from_heading,
                 caption_figure_id=unit.caption_figure_id,
+                figure_label=ViewTableLabelOut.model_validate(asdict(figure_labels[unit.id])) if unit.id in figure_labels else None,
                 pair_seq=unit.pair_seq,
                 unwrap_seq=unit.unwrap_seq,
                 indent_shift=unit.indent_shift,

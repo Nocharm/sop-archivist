@@ -65,7 +65,7 @@ from app.sop.snapshot import (
     UnitInfo,
 )
 from app.sop.status import get_cover_status
-from app.sop.table_labels import TableLabel, build_snapshot_table_labels
+from app.sop.table_labels import TableLabel, build_snapshot_table_labels, format_label_text
 
 Lang = Literal["ko", "en"]  # 라벨 언어
 NumberOf = Callable[[TargetInfo], str]  # 새 문장 → 섹션 번호(없으면 빈 글)
@@ -1005,6 +1005,11 @@ def _format_target_location(index: _Index, doc: TargetDocInfo, target: TargetInf
     return " · ".join(piece for piece in (target.section_path, cell) if piece)
 
 
+def _format_table_name(index: _Index, table_id: int, labels: OutputLabels) -> str:
+    """원문 표 이름 — 캡션 번호 이름은 문서 글 그대로, 번호 없는 이름은 결과물 언어(F10, table_labels.format_label_text)."""
+    return format_label_text(index.table_labels[table_id], labels)
+
+
 def _format_new_cell(index: _Index, target: TargetInfo, labels: OutputLabels) -> str:
     """입구 2 표의 칸 새 문장이면 그 칸 자리 "표 5 · r행 c열" — 표 이름은 새 문서 안 캡션 번호(table_labels, 표 새 문장이 온 새 문서 단위의 표).
 
@@ -1017,7 +1022,7 @@ def _format_new_cell(index: _Index, target: TargetInfo, labels: OutputLabels) ->
     table = index.snap.tables.get(unit.table_id) if unit is not None and unit.table_id is not None else None
     if table is None:
         return ""
-    return labels.cell_template.format(table=index.table_labels[table.id].text, row=target.cell_row + 1, col=target.cell_col + 1)
+    return labels.cell_template.format(table=_format_table_name(index, table.id, labels), row=target.cell_row + 1, col=target.cell_col + 1)
 
 
 def _format_outer_cells(index: _Index, table_id: int | None, labels: OutputLabels) -> str:
@@ -1027,7 +1032,7 @@ def _format_outer_cells(index: _Index, table_id: int | None, labels: OutputLabel
     table = index.snap.tables.get(table_id) if table_id is not None else None
     while table is not None and table.parent_id is not None:
         parent = index.snap.tables[table.parent_id]
-        name = index.table_labels[parent.id].text
+        name = _format_table_name(index, parent.id, labels)
         outer.append(
             name if table.place is None else labels.cell_template.format(table=name, row=table.place[0] + 1, col=table.place[1] + 1)
         )
@@ -1041,7 +1046,7 @@ def _format_place(index: _Index, unit: UnitInfo, labels: OutputLabels) -> str:
     block = index.snap.blocks[unit.spans[1][0] if has_number_cell else unit.block_id]
     pieces = [labels.parts[block.part]] if block.part in labels.parts else []
     if unit.kind in TABLE_UNIT_KINDS:
-        name = index.table_labels[unit.table_id].text  # 표 단위는 늘 원문 표를 가리킨다
+        name = _format_table_name(index, unit.table_id, labels)  # 표 단위는 늘 원문 표를 가리킨다
         pieces.append(_format_outer_cells(index, unit.table_id, labels) + name)
         return " · ".join(pieces)
     if is_band_heading(unit.kind, unit.table_id):
@@ -1053,7 +1058,7 @@ def _format_place(index: _Index, unit: UnitInfo, labels: OutputLabels) -> str:
         if bundle is not None and bundle.table_id != block.table_id:
             # 다른 표의 칸 줄이 캡션이 됐으면(칸 안 캡션 · 벗긴 표 줄, B10) 칸 좌표가 아니라 그 묶음의 캡션 자리다
             if bundle.kind in TABLE_UNIT_KINDS and bundle.table_id is not None:
-                pieces.append(labels.table_caption_template.format(table=index.table_labels[bundle.table_id].text))
+                pieces.append(labels.table_caption_template.format(table=_format_table_name(index, bundle.table_id, labels)))
             else:
                 pieces.append(labels.figure_caption)
             return " · ".join(pieces)
@@ -1061,7 +1066,7 @@ def _format_place(index: _Index, unit: UnitInfo, labels: OutputLabels) -> str:
         pieces.append(
             _format_outer_cells(index, block.table_id, labels)
             + labels.cell_template.format(
-                table=index.table_labels[block.table_id].text, row=block.row_index + 1, col=block.col_index + 1
+                table=_format_table_name(index, block.table_id, labels), row=block.row_index + 1, col=block.col_index + 1
             )
         )
     # 캡션은 제 문단 블록(새 추출)에도, 이행한 옛 그림 블록(0020)에도 있다 — 어느 쪽이든 문단으로 적는다
@@ -1082,7 +1087,7 @@ def _format_source_text(index: _Index, unit: UnitInfo, labels: OutputLabels) -> 
     table = index.snap.tables[unit.table_id]
     if caption:
         return f"{caption} [{table.n_rows}×{table.n_cols}]"
-    return labels.table_source_template.format(table=index.table_labels[table.id].text, rows=table.n_rows, cols=table.n_cols)
+    return labels.table_source_template.format(table=_format_table_name(index, table.id, labels), rows=table.n_rows, cols=table.n_cols)
 
 
 def _get_shown_texts(target: TargetInfo, texts: Mapping[int, str]) -> tuple[str, str]:
@@ -1364,7 +1369,7 @@ def _format_noise_text(index: _Index, unit: UnitInfo, labels: OutputLabels) -> s
     if unit.kind not in TABLE_UNIT_KINDS:
         return unit.text
     table = index.snap.tables[unit.table_id]
-    return labels.noise_table_template.format(table=index.table_labels[table.id].text, rows=table.n_rows, cols=table.n_cols)
+    return labels.noise_table_template.format(table=_format_table_name(index, table.id, labels), rows=table.n_rows, cols=table.n_cols)
 
 
 def _build_noise_row(ctx: _AContext, unit: UnitInfo, lang: str, number: int, row_no: int) -> ARow:
