@@ -8,6 +8,7 @@
 import { FileCheck2, FileUp, FolderOutput, Inbox, Link2, ListChecks, MousePointerClick, Sparkles, SquarePlus, Trash2, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
+import { FindBand } from "@/components/assign/find-band";
 import { IdenticalPanel } from "@/components/assign/identical-panel";
 import { AssignContextMenu } from "@/components/assign/assign-context-menu";
 import { AssignHelp } from "@/components/assign/assign-help";
@@ -357,7 +358,8 @@ export default function AssignPage() {
   // 고른 New 문장 - 이을 문장, 또는 양 단에서 New 문장의 짝을 고르는 중이면 모은 문장
   const pickedNew = new Set(isRightPairPick ? (pairFrom?.picked ?? []).flatMap((unitId) => written.find((item) => item.new_unit_id === unitId)?.target_id ?? []) : [...linkIds, ...(destination?.kind === "join" ? [destination.targetId] : [])]);
   // 이미 쓴 New 문서의 박스 위에 얹을 것 - 렌더마다 다시 짓되 박스마다의 key가 글이라 용지의 먼 덩어리는 제 것이 바뀔 때만 다시 그린다
-  const newOverlay = buildNewOverlay({ rows: isComposedDoc ? [] : written.filter((item) => item.target_doc_id === newDocId), candidateIds, pickedIds: pickedNew, focusId: focusNew, aiFilter: newAiFilter, openAiSections, tabOf: newTabs?.tabOf });
+  // 찾기(F7)로 걸린 줄은 AI 거르기가 접지 않는다(keepTargetIds) - 거르기 상태는 그대로
+  const newOverlay = buildNewOverlay({ rows: isComposedDoc ? [] : written.filter((item) => item.target_doc_id === newDocId), candidateIds, pickedIds: pickedNew, focusId: focusNew, aiFilter: newAiFilter, openAiSections, tabOf: newTabs?.tabOf, keepTargetIds: state.findDocHits });
   // New 용지에 보여야 할 박스 - 이동해 갈 곳, 누른 추천의 곳, 출처 없는 New의 고른 문장(각주 · 미주면 꼬리말 탭)
   const readNewUnit = (targetId: number | null | undefined) => (targetId == null ? null : (newOverlay.unitOfTarget.get(targetId) ?? null));
   const showUnitIds = [readNewUnit(jump?.side === "new" ? jump.id : null), readNewUnit(revealPick?.destination.kind === "link" ? revealPick.destination.targetIds[0] : null), readNewUnit(focusNew)];
@@ -461,6 +463,21 @@ export default function AssignPage() {
   const bandUnitId = bandBoxId !== null && !isPairView && !isFoldEmpty && paperModel?.units.has(bandBoxId) === true && isInPart(bandBoxId) ? bandBoxId : null;
   const oldBanner = headBanner ?? (bandUnitId === null ? leftBand(false) : null);
   const nearBand = bandUnitId === null ? null : leftBand(true);
+  // 같은 문장 찾기 띠(F7) - New 칸 위, 다른 안내 띠보다 먼저(함께 열려도 찾기는 사람이 연 것이라 남는다)
+  const { find, findResult } = state;
+  const findBand = find !== null ? (
+    <FindBand
+      query={find.query}
+      at={find.at}
+      total={findResult?.hits.length ?? 0}
+      inDoc={findResult?.docs.find((doc) => doc.docId === newDocId)?.targetIds.length ?? 0}
+      inputRef={state.findInputRef}
+      onQuery={state.changeFindQuery}
+      onStep={state.stepFind}
+      onClose={state.closeFind}
+    />
+  ) : null;
+  const withFindBand = (banner: ReactNode): ReactNode => (findBand === null ? banner : <>{findBand}{banner}</>);
   // 고른 Old 박스의 이은 New 문서 목록(F2) - 문서 차례는 New 칸 문서 고르개와 같고, 고르면 배지와 같은 길로 New 칸이 그 문서 그 문장으로 간다
   const linkDocs: LinkDocsOptions = { order: writtenDocs.map(([docId]) => docId), onPick: showInNew };
 
@@ -832,7 +849,7 @@ export default function AssignPage() {
                         if (flash) flashElement(el);
                       }}
                       pickedIds={pickedNew}
-                      banner={newAiBanner}
+                      banner={withFindBand(newAiBanner)}
                       sourceLabel={readSourceLabel}
                       onJumpSource={jumpToOld}
                       zoom={view.zoomNew}
@@ -917,7 +934,7 @@ export default function AssignPage() {
                           {newAiChip}
                         </>
                       }
-                      banner={linkWaitBanner("new") ?? (isRightPairPick ? pairBanner : ((isNewEdit ? mergeBanner : null) ?? keyRangeBanner("new") ?? (carveShape !== null && carveShape === rightShape ? carveBanner : null) ?? newAiBanner))}
+                      banner={withFindBand(linkWaitBanner("new") ?? (isRightPairPick ? pairBanner : ((isNewEdit ? mergeBanner : null) ?? keyRangeBanner("new") ?? (carveShape !== null && carveShape === rightShape ? carveBanner : null) ?? newAiBanner)))}
                       linesOn={view.lines}
                       onToggleLines={() => changeView({ lines: !view.lines })}
                       onWide={newFileId !== null ? () => openSolo(newFileId) : undefined}
@@ -971,9 +988,11 @@ export default function AssignPage() {
                       onRangeSelect={rightTools.carve && newView ? (range) => pickCarve(newView, range) : undefined}
                       onUnitDoubleClick={rightTools.split ? handleNewDoubleClick : undefined}
                       onUnwrapTable={rightTools.unwrap && rightShape ? (tableId) => unwrapTable(rightShape, tableId) : undefined}
-                      tableFold={state.newTableFold}
+                      tableFold={state.newTableFoldShown}
                       // 떨어진 짝 안내 줄 - Old와 같다(누르면 짝으로 가 그 박스를 고른다)
                       pairHint={mode === "old" ? { onGo: goToUnit, isHidden: !isPairHintShown(bracketFor.new, newSelectedId) } : undefined}
+                      // 같은 문장 찾기(F7) - 걸린 박스만 제 모양, 곁은 흐린 줄, 나머지는 묶음 줄
+                      fold={state.findMatch ? { matchIds: state.findMatch, open: state.findFoldOpen, onOpenChange: state.setFindFoldOpen } : undefined}
                     />
                   )}
                   {!isComposedDoc && <PairBracket side="new" pickedId={mode === "old" ? newSelectedId : null} mateIds={newMateIds} onShown={(shown) => showBracket("new", newSelectedId, shown)} />}
