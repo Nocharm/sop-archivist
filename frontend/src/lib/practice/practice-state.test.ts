@@ -152,6 +152,25 @@ describe("decisions/bulk and decisions/clear", () => {
   });
 });
 
+// 제외(제목)(F8-R3) - 자료의 1수준 제목은 처음엔 제외이고, 사람이 정하면 풀리고 되돌려 미배정이 되면 다시 제외다(백엔드 status.is_title_excluded)
+describe("excluded headings", () => {
+  it("lifts the exclusion while a person's decision stands and restores it when cleared", () => {
+    const fixture = realFixture as unknown as PracticeFixture;
+    const state = createPracticeState(fixture);
+    const heading = fixture.units.find((unit) => unit.title_excluded);
+    const target = fixture.written.find((row) => row.kind === "heading");
+    if (!heading || !target) throw new Error("the practice fixture has no excluded heading or no heading sentence");
+    const isExcluded = () => [findRow(state, heading.unit_id).title_excluded, readView(state, heading.document_id).units.find((unit) => unit.id === heading.unit_id)?.title_excluded];
+    expect([findRow(state, heading.unit_id).status, ...isExcluded()]).toEqual(["unassigned", true, true]);
+
+    saveGroup(state, buildLink([heading.unit_id], target.target_id, "confirm", "link"));
+    expect([findRow(state, heading.unit_id).status, ...isExcluded()]).toEqual(["confirmed", false, false]);
+
+    clearDecision(state, { unit_id: heading.unit_id, revision: 2 });
+    expect([findRow(state, heading.unit_id).status, ...isExcluded()]).toEqual(["unassigned", true, true]);
+  });
+});
+
 describe("edits", () => {
   it("splits a two-sentence box into two new units", () => {
     const state = setUp();

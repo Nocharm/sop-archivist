@@ -4,9 +4,8 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { UnitStatusChip } from "@/components/status";
+import { UnitStatusChip, type UnitChipStatus } from "@/components/status";
 import { Tooltip } from "@/components/ui/tooltip";
-import type { CoverStatus } from "@/lib/api-sop";
 import { readCheckKey } from "@/lib/classify-model";
 import { formatKst } from "@/lib/datetime";
 import { useI18n } from "@/lib/i18n";
@@ -21,7 +20,7 @@ interface OutputARowViewProps {
   destKindLabel: string;
   /** 변경 종류 문구 */
   changeLabel: string | null;
-  status: CoverStatus;
+  status: UnitChipStatus;
 }
 
 export function OutputARowView({ line, index, destKindLabel, changeLabel, status }: OutputARowViewProps) {

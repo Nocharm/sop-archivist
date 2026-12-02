@@ -164,8 +164,9 @@ def test_toc_lines_are_marked_one_unit_per_line_and_leave_the_rows(client: TestC
         json={"revision": fx.view["document"]["revision"], "op": {"type": "set_number", "unit_id": toc[0]["id"], "number": "1"}},
     )
     assert (refused.status_code, refused.json()["detail"]["code"]) == (422, "invalid_unit_kind")
-    # 남은 수(진행 숫자)는 목차 줄을 세지 않는다 — 제목과 본문 문장 두 줄
-    assert _total(client, fx) == len(fx.view["units"]) - len(TOC_TEXTS) == 2
+    # 남은 수(진행 숫자)는 목차 줄을 세지 않는다 — 제목과 본문 문장 두 줄 가운데, 아무도 정하지 않은 1수준 제목은
+    # 제외(제목)이라 세지 않는다(v1.6.50 F8-R3 · D11) — 본문 문장 한 줄
+    assert _total(client, fx) == len(fx.view["units"]) - len(TOC_TEXTS) - 1 == 1
 
 
 # --- 목차 아님 · 되돌리기 ---
@@ -182,11 +183,11 @@ def test_not_toc_on_one_line_returns_only_that_line_and_undo_puts_it_back(client
     view = get_view(client, fx.bundle_id, fx.doc_id)
     assert _unit(view, AFTER)["noise_kind"] is None
     assert len(_toc_units(view)) == len(TOC_TEXTS) - 1
-    assert _total(client, fx) == 3  # 30 → 31처럼 남은 수에 다시 든다
+    assert _total(client, fx) == 2  # 30 → 31처럼 남은 수에 다시 든다(1수준 제목은 제외(제목)이라 빠져 있다)
 
     assert _step(client, fx, "undo").json()["op"] == "clear_noise"
     assert _unit(get_view(client, fx.bundle_id, fx.doc_id), AFTER)["noise_kind"] == NOISE_TOC
-    assert _total(client, fx) == 2
+    assert _total(client, fx) == 1
 
     assert _step(client, fx, "redo").status_code == 200
     assert _unit(get_view(client, fx.bundle_id, fx.doc_id), AFTER)["noise_kind"] is None
@@ -201,7 +202,7 @@ def test_all_not_toc_clears_the_block_in_one_edit(client: TestClient) -> None:
     assert _clear(client, fx, *ids, body["id"]).status_code == 200
 
     assert _toc_units(get_view(client, fx.bundle_id, fx.doc_id)) == []
-    assert _total(client, fx) == 2 + len(ids)
+    assert _total(client, fx) == 1 + len(ids)  # 본문 문장 + 되돌아온 목차 줄(1수준 제목은 제외(제목))
     assert _step(client, fx, "undo").status_code == 200
     assert len(_toc_units(get_view(client, fx.bundle_id, fx.doc_id))) == len(ids)
 
@@ -280,8 +281,9 @@ def test_summary_and_flow_count_toc_lines_as_automatic_deletes(client: TestClien
     graph = _get(client, fx, "outputs/b")
 
     assert summary["toc_deleted"] == len(TOC_TEXTS)
-    assert summary["old_rows"] == len(TOC_TEXTS) + 2
-    assert (summary["assigned"], summary["no_destination"], summary["deleted"]) == (len(TOC_TEXTS), 2, 0)
+    # 판단 줄은 본문 문장 하나 — 아무도 정하지 않은 1수준 제목은 제외(제목)이라 요약 · 흐름도에 세지 않는다(F8-R3 · D11)
+    assert summary["old_rows"] == len(TOC_TEXTS) + 1
+    assert (summary["assigned"], summary["no_destination"], summary["deleted"]) == (len(TOC_TEXTS), 1, 0)
     delete = next(node for node in graph["nodes"] if node["id"] == "delete")
     assert delete["count"] == summary["deleted"] + summary["toc_deleted"]
 

@@ -4,10 +4,11 @@
 // 영어 줄과 한글 줄을 차례로 맞대어 "거울 줄"로 묶고, 그 줄은 두 절반에서 같은 자리에 그려지며 하나를 고르면 둘이 함께 칠해진다.
 // 번호: 줄 자기 C 번호(표시)를 쓴다. 자기 표시가 생략인 줄(짝으로 함께 놓인 한글 줄)만 같은 거울 줄 상대의 표시를 빌린다 - 그래서 짝은 두 절반이 같은 번호다.
 // 반대 언어 줄이 하나도 없는 묶음의 줄은 반대 절반에 "번역 없음" 자리를 둔다. 반대 언어가 있지만 수가 다르면(1:2) 남는 줄은 자기 C 표시 그대로 한쪽에만 선다.
-// 표·그림 줄과 언어가 없는 줄(neutral·ref)은 짝을 맞추지 않고 두 절반에 같이 그린다.
+// 표·그림 줄과 언어가 없는 줄(neutral·ref)은 짝을 맞추지 않고 두 절반에 같이 그린다. 제목 줄(새로 올린 New 문서의 제목 새 문장, F8)은 글 줄이라 문장과 같이 제 언어 절반에 선다.
 import type { AutoItem, NumberStyle, OutlineKind, ToBe } from "./api-sop";
 import { formatSectionPath } from "./composed-model";
 import { getSectionDepths, readBulletSymbol } from "./section-number";
+import { isTextTarget } from "./target-kind";
 
 /** 템플릿 보기가 읽는 줄 - 결과물 C 항목(OutputCItem)과 엮은 문서 항목(ComposedItem) 둘 다 이 꼴을 갖는다 */
 export interface TemplateItem {
@@ -145,7 +146,7 @@ export function buildTemplateTitles(tobe: Pick<ToBe, "outline_items" | "wi_steps
 }
 
 function isHalfLine(item: TemplateItem): item is TemplateItem & { lang: HalfLang } {
-  return item.kind === "sentence" && (item.lang === "en" || item.lang === "ko");
+  return isTextTarget(item.kind) && (item.lang === "en" || item.lang === "ko");
 }
 
 function readOwnMarker(item: TemplateItem, depth: number): TemplateMarker {

@@ -17,7 +17,7 @@ from app.sop.ai.adoption import judge_unused_suggestions, record_group_adoption,
 from app.sop.ai.apply import OFFERED_KINDS
 from app.sop.captions import CAPTION_KIND
 from app.sop.checks import check_sentence
-from app.sop.constants import SLOT_HEADING
+from app.sop.constants import HEADING_TARGET, SLOT_HEADING, TEXT_TARGET_KINDS
 from app.sop.decision_steps import UndoMetaIn
 from app.sop.detach import (
     CONFIRMED,
@@ -71,7 +71,8 @@ from app.sop.pair_settle import settle_pairs
 from app.sop.refs import REF_LANG
 from app.sop.schemas import NO_NUL, NoNulStr
 from app.sop.segment import detect_language, has_visible_char
-from app.sop.status import get_cover_status
+from app.sop.status import get_cover_status, split_excluded
+from app.sop.title_exclusion import load_top_heading_ids
 from app.sop.table_link import is_cell_text_same, load_new_cell_starts, read_unit_content_start
 from app.sop.target_placement import (
     Arranged,
@@ -138,7 +139,9 @@ class TargetIn(BaseModel):
     slot_key: str | None = Field(None, max_length=100)
     wi_step: DbId | None = None
     wi_part: Literal["instruction", "why"] | None = None
-    kind: Literal["sentence", "table", "figure", "slot_heading"] = "sentence"
+    # heading은 이미 있는 입구 2 제목 새 문장(새로 올린 New 문서의 제목, F8)을 가리킬 때만 — 새로 만들 수는 없다(_plan_target).
+    # 이미 있는 제목 새 문장을 가리키며 이 칸을 비우면(기본값) 제목으로 읽는다
+    kind: Literal["sentence", "heading", "table", "figure", "slot_heading"] = "sentence"
     lang: Literal["ko", "en", "ref", "neutral"] | None = None
     text: Annotated[str, StringConstraints(max_length=20000), NO_NUL] | None = None
     # 사람이 적는 메모 — None이면 지금 값을 둔다(출처 없는 새 문장에도 적을 수 있다)
@@ -235,8 +238,11 @@ class UnitRowOut(BaseModel):
     group_unit_id: int | None
     # 한/영 짝 — /documents/{id}/view의 units[].pair_id와 같은 뜻(제안·확정 짝 모두), 짝이 없으면 None
     pair_id: int | None
-    # 커버 상태 — 묶인 칸 문장은 그룹 단위의 상태(get_cover_status)
+    # 커버 상태 — 묶인 칸 문장은 그룹 단위의 상태(get_cover_status). 제외(제목)도 여기서는 unassigned다(아래 title_excluded)
     status: str
+    # 제외(제목) — 사람이 정하지 않은 1수준 제목(F8-R3 · D11, status.is_title_excluded). 화면이 이 값으로 표시와 진행 수를 가른다.
+    # status를 네 값 그대로 두는 것은 화면의 "미배정이면 …" 판정(고르기 · 잇기 · 지우기)이 그대로 돌게 하려는 것이다(status.split_excluded)
+    title_excluded: bool = False
     # 단위 자신의 판단 행 — 묶인 칸 문장의 판단 행은 늘 미배정이다(처분은 그룹 단위가 담는다)
     decision: DecisionOut
     target_ids: list[int]
@@ -727,7 +733,9 @@ def _check_source_kinds(item: TargetIn, state: _State, *, is_caption: bool, orig
         if not is_caption or len(kinds) > 1 or any(kind not in caption_sources for kind in kinds):
             raise_rule(422, "invalid_caption_target", keys=[item.key])
         return
-    text_kinds = {"sentence": SENTENCE_SOURCE_KINDS, SLOT_HEADING: SLOT_HEADING_SOURCE_KINDS}.get(item.kind)
+    text_kinds = {
+        "sentence": SENTENCE_SOURCE_KINDS, HEADING_TARGET: SENTENCE_SOURCE_KINDS, SLOT_HEADING: SLOT_HEADING_SOURCE_KINDS,
+    }.get(item.kind)
     if text_kinds is not None:
         if any(kind not in text_kinds for kind in kinds):
             _reject("kind_mismatch", keys=[item.key])
@@ -751,7 +759,7 @@ def _resolve_lang(item: TargetIn, row: TargetSentence | None, state: _State, tex
         if len(langs) != 1:
             _reject("slot_heading_mixed_langs", keys=[item.key])
         return langs.pop()
-    if item.kind != "sentence":
+    if item.kind not in TEXT_TARGET_KINDS:
         return NEUTRAL
     if row is not None and row.origin in (ORIGIN_NEW_DOC, ORIGIN_TRANSLATION):
         return row.lang
@@ -779,7 +787,7 @@ def _resolve_text(item: TargetIn, row: TargetSentence | None, doc: TargetDoc, st
         if item.text and item.text != label:
             _reject("slot_heading_text_locked", keys=keys)
         return label
-    if item.kind != "sentence":
+    if item.kind not in TEXT_TARGET_KINDS:
         if item.text:
             _reject(f"invalid_{item.kind}_target", keys=keys)
         return row.confirmed_text if row is not None else ""
@@ -814,8 +822,14 @@ def _plan_target(item: TargetIn, state: _State) -> _Plan:
     keys = [item.key]
     row = state.existing[item.id] if item.id is not None else None
     origin = row.origin if row is not None else ORIGIN_UNITS
+    if row is not None and row.kind == HEADING_TARGET and "kind" not in item.model_fields_set:
+        # 종류를 싣지 않고 가리킨 제목 새 문장은 그 새 문장 그대로다 — 제목은 문장처럼 잇고(F8-R2) 신규로 표시하므로, 문장 새 문장을
+        # id · 출처만 실어 보내던 요청(신규 표시 · 여러 줄 잇기 · 하위 따라 잇기 · 낡은 화면)이 제목에도 그대로 된다. 종류를 실었으면 맞아야 한다
+        item.kind = HEADING_TARGET
     if row is not None and item.kind != row.kind:
         _reject("match_target_locked" if origin == ORIGIN_NEW_DOC else "kind_locked", keys=keys)
+    if row is None and item.kind == HEADING_TARGET:  # 제목 새 문장은 새로 올린 New 문서의 제목에서만 생긴다(match._plan_targets)
+        _reject("kind_locked", keys=keys)
     doc_id = item.target_doc_id if item.target_doc_id is not None else (row.target_doc_id if row is not None else None)
     if doc_id is None:
         _reject("target_doc_required", keys=keys)
@@ -1228,7 +1242,7 @@ def _apply_plan(
         target.remark = plan.item.remark.strip()
     check_texts = _list_check_texts(plan, state)
     # 참조 줄(REF)은 번호를 지금 번호로 바꿔 쓰는 글이라 숫자 불일치 검사를 하지 않는다
-    is_checked = plan.item.kind == "sentence" and plan.lang != REF_LANG and bool(check_texts)
+    is_checked = plan.item.kind in TEXT_TARGET_KINDS and plan.lang != REF_LANG and bool(check_texts)
     target.warnings = _check_against_sources(plan, state, check_texts) if is_checked else []
     _set_human_status(target, action, hold_reason, actor, stamp)
     target.revision += 1
@@ -1589,7 +1603,7 @@ async def check_group(session: AsyncSession, bundle: Bundle, payload: GroupSaveI
     # 나눔은 한 단위가 같은 새 문서에 자기와 같은 언어의 새 문장 둘 이상을 낼 때다 — 다른 언어 문장은 번역이다(제품 명세 §6.7)
     spread = Counter(
         (unit_id, plan.doc.id)
-        for plan in plans if plan.item.kind == "sentence" and not plan.is_cell
+        for plan in plans if plan.item.kind in TEXT_TARGET_KINDS and not plan.is_cell
         for unit_id in plan.sources if state.units[unit_id].lang == plan.lang
     )
     for plan in plans:
@@ -1839,7 +1853,8 @@ async def list_units(
     group_decision = aliased(UnitDecision)
     # 숨긴 New 문장에만 이어진 줄은 다시 할 일로 읽는다(D10)
     reopened = await load_reopened_unit_ids(session, [bundle_id])
-    # 상태로 거르려면 SQL이 커버 상태를 알아야 한다 — get_cover_status와 같은 규칙(그룹 단위 판단이 먼저)
+    # 상태로 거르려면 SQL이 커버 상태를 알아야 한다 — get_cover_status와 같은 규칙(그룹 단위 판단이 먼저).
+    # 제외(제목)은 응답의 status처럼 미배정으로 거른다(따로 싣는 title_excluded가 가른다)
     cover_status = reopen_status(
         func.coalesce(group_decision.status, UnitDecision.status), func.coalesce(Unit.group_unit_id, Unit.id), reopened
     )
@@ -1884,9 +1899,14 @@ async def list_units(
             target_doc_ids[unit_id].add(target_doc_id)
     pair_ids = await load_pair_of(session, [unit.id for unit, *_ in rows])
     captioned = await find_captioned_units(session, [unit.id for unit, *_ in rows])
+    # 1수준 제목(제외(제목)의 재료) — 이 쪽의 제목 단위가 든 추출만 읽는다
+    top_headings = await load_top_heading_ids(
+        session, {unit.extraction_id for unit, *_ in rows if unit.kind == "heading"}
+    )
     items = []
     for unit, document, decision, group in rows:
         decisions = {unit.id: decision} if group is None else {unit.id: decision, group.unit_id: group}
+        status, title_excluded = split_excluded(get_cover_status(unit, decisions, reopened, top_headings))
         items.append(
             UnitRowOut(
                 unit_id=unit.id, document_id=document.id, display_id=compute_display_id(document, unit),
@@ -1894,7 +1914,7 @@ async def list_units(
                 content_start=get_content_start(unit.text, get_hidden_len(unit)), table_id=unit.table_id,
                 row_index=unit.row_index,
                 group_unit_id=unit.group_unit_id, pair_id=pair_ids.get(unit.id),
-                status=get_cover_status(unit, decisions, reopened),
+                status=status, title_excluded=title_excluded,
                 decision=DecisionOut.model_validate(decision), target_ids=target_ids.get(unit.id, []),
                 target_doc_ids=sorted(target_doc_ids.get(unit.id, ())),
                 has_caption_target=unit.id in captioned,

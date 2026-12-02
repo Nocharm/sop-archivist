@@ -1,6 +1,7 @@
 // New 문장 자리 미리보기(F6 같은 글 판의 줄 · F5 고른 추천 카드 아래) - 그 문장을 앞뒤 줄 사이에, 표 칸이면 머리 행 아래 제 행으로 보인다.
 // 재료는 화면이 이미 받은 New 문장 목록(written-sentences)뿐이다 - 새 읽기 경로를 만들지 않는다. 그리기는 components/assign/place-preview.tsx.
 import type { BundleCell, BundleTable, WrittenSentence } from "./api-sop";
+import { isTextTarget } from "./target-kind";
 
 export const PREVIEW_MAX_COLS = 5; // 미리보기 표의 열 수 상한 - 오른쪽 칸 폭(280~420px)에 넘으면 글이 한 글자씩 꺾인다
 
@@ -32,7 +33,7 @@ export function buildPlacePreview(targetId: number, written: readonly WrittenSen
   if (line) {
     const doc = written.filter((row) => row.target_doc_id === line.target_doc_id).sort((a, b) => a.order_index - b.order_index);
     const at = doc.indexOf(line);
-    const textOf = (row: WrittenSentence | undefined) => (row?.kind === "sentence" && row.text !== "" ? row.text : null);
+    const textOf = (row: WrittenSentence | undefined) => (row !== undefined && isTextTarget(row.kind) && row.text !== "" ? row.text : null);
     return { kind: "lines", before: textOf(doc[at - 1]), text: line.text, after: textOf(doc[at + 1]) };
   }
   for (const owner of written) {

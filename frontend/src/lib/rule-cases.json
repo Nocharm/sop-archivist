@@ -15,7 +15,12 @@
       "bullet"
     ],
     "MAX_NUMBER_CHARS": 40,
-    "MAX_ROW_LEVEL": 8
+    "MAX_ROW_LEVEL": 8,
+    "RULE_HEADING_TARGET": 3,
+    "TEXT_TARGET_KINDS": [
+      "sentence",
+      "heading"
+    ]
   },
   "number_lines": [
     {
@@ -2279,6 +2284,136 @@
         10,
         11
       ]
+    }
+  ],
+  "title_excluded": [
+    {
+      "units": [
+        {
+          "is_top_heading": true,
+          "status": "unassigned"
+        }
+      ],
+      "excluded": [
+        true
+      ],
+      "row_status": "excluded"
+    },
+    {
+      "units": [
+        {
+          "is_top_heading": true,
+          "status": "unassigned"
+        },
+        {
+          "is_top_heading": true,
+          "status": "unassigned"
+        }
+      ],
+      "excluded": [
+        true,
+        true
+      ],
+      "row_status": "excluded"
+    },
+    {
+      "units": [
+        {
+          "is_top_heading": true,
+          "status": "unassigned"
+        },
+        {
+          "is_top_heading": false,
+          "status": "unassigned"
+        }
+      ],
+      "excluded": [
+        true,
+        false
+      ],
+      "row_status": "unassigned"
+    },
+    {
+      "units": [
+        {
+          "is_top_heading": true,
+          "status": "unassigned"
+        },
+        {
+          "is_top_heading": true,
+          "status": "confirmed"
+        }
+      ],
+      "excluded": [
+        true,
+        false
+      ],
+      "row_status": "confirmed"
+    },
+    {
+      "units": [
+        {
+          "is_top_heading": true,
+          "status": "unassigned"
+        },
+        {
+          "is_top_heading": false,
+          "status": "on_hold"
+        }
+      ],
+      "excluded": [
+        true,
+        false
+      ],
+      "row_status": "on_hold"
+    },
+    {
+      "units": [
+        {
+          "is_top_heading": true,
+          "status": "on_hold"
+        }
+      ],
+      "excluded": [
+        false
+      ],
+      "row_status": "on_hold"
+    },
+    {
+      "units": [
+        {
+          "is_top_heading": true,
+          "status": "confirmed"
+        }
+      ],
+      "excluded": [
+        false
+      ],
+      "row_status": "confirmed"
+    },
+    {
+      "units": [
+        {
+          "is_top_heading": false,
+          "status": "unassigned"
+        }
+      ],
+      "excluded": [
+        false
+      ],
+      "row_status": "unassigned"
+    },
+    {
+      "units": [
+        {
+          "is_top_heading": true,
+          "status": "ai_suggested"
+        }
+      ],
+      "excluded": [
+        false
+      ],
+      "row_status": "ai_suggested"
     }
   ],
   "identity_text": [

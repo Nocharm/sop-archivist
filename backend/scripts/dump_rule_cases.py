@@ -20,6 +20,8 @@ from app.sop.numbering import MAX_NUMBER_CHARS, MAX_ROW_LEVEL, FlowLine, LevelRo
 from app.sop.outputs import get_bullet_depths, number_lines, read_unit_change_type
 from app.sop.pair_link import PairLinkNew, PairLinkOld, count_change_sources, plan_pair_link
 from app.sop.renumber import FIGURE_CAPTION_RE, TABLE_CAPTION_RE
+from app.sop.segment import RULE_HEADING_TARGET
+from app.sop.status import EXCLUDED_STATUS, is_title_excluded, pick_row_status
 from app.sop.table_link import TableCell, TableSide, plan_table_link
 from app.sop.unwrap_order import order_unwrapped, order_unwrapped_lines
 
@@ -170,6 +172,32 @@ HIDDEN_LINK_INPUTS: list[tuple[list[_HiddenUnit], list[int]]] = [
 ]
 
 
+# Excluded headings (status.is_title_excluded · pick_row_status, F8-R3 · D11): one row's units as (is a level-1 heading, stored
+# decision status) → each unit's flag and the row status. A row is excluded only when every unit in it is.
+TITLE_EXCLUDED_INPUTS: list[list[tuple[bool, str]]] = [
+    [(True, "unassigned")],  # an untouched level-1 heading: excluded
+    [(True, "unassigned"), (True, "unassigned")],  # a ko/en pair of them: one excluded row
+    [(True, "unassigned"), (False, "unassigned")],  # paired with a plain line: the row is still to-do
+    [(True, "unassigned"), (True, "confirmed")],  # one side linked: the row reads as the decided side
+    [(True, "unassigned"), (False, "on_hold")],
+    [(True, "on_hold")],  # a person held it: their decision wins
+    [(True, "confirmed")],
+    [(False, "unassigned")],  # a lower heading or a sentence stays to-do
+    [(True, "ai_suggested")],
+]
+
+
+def _title_excluded_case(units: list[tuple[bool, str]]) -> dict[str, Any]:
+    flags = [is_title_excluded(is_top, status) for is_top, status in units]
+    return {
+        "units": [{"is_top_heading": is_top, "status": status} for is_top, status in units],
+        "excluded": flags,
+        "row_status": pick_row_status(
+            EXCLUDED_STATUS if flag else status for flag, (_, status) in zip(flags, units, strict=True)
+        ),
+    }
+
+
 def _hidden_link_case(units: list[_HiddenUnit], hidden: list[int]) -> dict[str, Any]:
     links = [(group_id or unit_id, target_id) for unit_id, group_id, _, _, target_ids in units for target_id in target_ids]
     decided = {
@@ -310,6 +338,8 @@ def build_rule_cases() -> dict[str, Any]:
             "NUMBER_STYLES": list(constants.NUMBER_STYLES),
             "MAX_NUMBER_CHARS": MAX_NUMBER_CHARS,
             "MAX_ROW_LEVEL": MAX_ROW_LEVEL,
+            "RULE_HEADING_TARGET": RULE_HEADING_TARGET,
+            "TEXT_TARGET_KINDS": list(constants.TEXT_TARGET_KINDS),
         },
         "number_lines": [
             {"base": base, "depths": depths, "numbers": number_lines(base, depths)} for base, depths in NUMBER_LINES_INPUTS
@@ -384,6 +414,7 @@ def build_rule_cases() -> dict[str, Any]:
         ],
         "pair_plan": [_pair_plan_case(*case) for case in PAIR_PLAN_INPUTS],
         "hidden_links": [_hidden_link_case(*case) for case in HIDDEN_LINK_INPUTS],
+        "title_excluded": [_title_excluded_case(case) for case in TITLE_EXCLUDED_INPUTS],
         "identity_text": [{"text": text, "normalized": normalize_identity(text)} for text in IDENTITY_SAMPLES],
         "table_link": [_table_link_case(old, new) for old, new in TABLE_LINK_INPUTS],
         "unwrap_lines": [

@@ -34,6 +34,8 @@ import {
   describeLegacyMove,
   readDestination,
   readHumanReason,
+  isStatusRow,
+  readRowState,
   readSlotKind,
   reopenHiddenUnits,
   stepInList,
@@ -128,6 +130,20 @@ describe("rows", () => {
     expect(rows[0].status).toBe("unassigned");
     expect(rows[0].pairStatus).toBe("suggested");
     expect(rows.map((row) => row.pairId)).toEqual([5, null]);
+  });
+
+  // 제외(제목)(F8-R3) - 줄의 단위가 모두 사람이 정하지 않은 1수준 제목일 때만 줄이 제외다. status는 unassigned 그대로(고르기 · 잇기 판정이 그대로 돈다)
+  it("marks a row excluded only when every unit in it is an excluded heading", () => {
+    const excluded = (id: number) => ({ ...makeUnitRow(id, "unassigned"), title_excluded: true });
+    const both = buildRows([VIEW], new Map([[10, excluded(10)], [11, excluded(11)], [12, makeUnitRow(12, "unassigned")]]));
+    expect(both.map((row) => [row.status, row.excluded ?? false])).toEqual([["unassigned", true], ["unassigned", false]]);
+    // 짝의 한쪽을 이으면 줄은 이은 쪽의 상태다 - 남은 쪽이 제외라 덜 끝난 쪽으로 끌려가지 않는다
+    const linked = buildRows([VIEW], new Map([[10, makeUnitRow(10, "confirmed")], [11, excluded(11)], [12, excluded(12)]]));
+    expect(linked.map((row) => [row.status, row.excluded ?? false])).toEqual([["confirmed", false], ["unassigned", true]]);
+    expect(readRowState([{ status: "unassigned", title_excluded: true }, { status: "on_hold" }])).toEqual({ status: "on_hold", excluded: false });
+    expect(readRowState([])).toEqual({ status: "confirmed", excluded: false });
+    // 상태 거르기와 그 수에는 들지 않는다(All에만 보인다)
+    expect(both.map((row) => isStatusRow(row, "unassigned"))).toEqual([false, true]);
   });
 
   it("names the rows a pair row becomes once its pair is dissolved", () => {

@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sop.models import Extraction
-from app.sop.segment import RULE_PARAGRAPH
+from app.sop.segment import RULE_HEADING_TARGET
 from app.sop.units import verify_document_coverage
 from tests.access_helpers import run_in_session
 from tests.docx_factory import build_docx, make_grid_table, make_row, p
@@ -76,7 +76,7 @@ def test_old_and_new_give_the_same_boxes(client: TestClient, key: str) -> None:
     assert read_boxes(old) == read_boxes(new)
 
 
-def test_new_uploads_record_rule_2(client: TestClient) -> None:
+def test_new_uploads_record_rule_3(client: TestClient) -> None:
     bundle_id = create_bundle(client, is_synthetic=True)["id"]
 
     doc_ids = [_upload(client, bundle_id, CASES["G01"], side)["document"]["id"] for side in SIDES]
@@ -85,7 +85,7 @@ def test_new_uploads_record_rule_2(client: TestClient) -> None:
         rows = await session.scalars(select(Extraction.split_rule).where(Extraction.document_id.in_(doc_ids)))
         return list(rows)
 
-    assert run_in_session(_read) == [RULE_PARAGRAPH, RULE_PARAGRAPH] == [2, 2]
+    assert run_in_session(_read) == [RULE_HEADING_TARGET, RULE_HEADING_TARGET] == [3, 3]
 
 
 LEGACY_BOXES = {

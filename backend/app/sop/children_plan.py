@@ -15,7 +15,7 @@ from sqlalchemy import Row, case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sop.ai.embeddings import load_cached_vectors
-from app.sop.constants import TRAILING_PARTS
+from app.sop.constants import TEXT_TARGET_KINDS, TRAILING_PARTS
 from app.sop.decisions import SENTENCE_SOURCE_KINDS, DbId
 from app.sop.detach import ORIGIN_NEW_DOC, UNASSIGNED
 from app.sop.errors import raise_rule
@@ -449,7 +449,7 @@ async def _build_olds(session: AsyncSession, rows: Sequence[Row[Any]], hidden: C
 async def _build_news(
     session: AsyncSession, bundle_id: int, rows: Sequence[Row[Any]], hidden: Collection[int]
 ) -> list[ChildNew]:
-    """New 하위 줄의 열린 새 문장 — 문장과 표 칸 새 문장(F5), New 문서 순. 출처가 있거나 확정한 문장 · 캡션 · 숨긴 구역(F9)은 뺀다."""
+    """New 하위 줄의 열린 새 문장 — 문장 · 새로 올린 문서의 제목(F8)과 표 칸 새 문장(F5), New 문서 순. 출처가 있거나 확정한 문장 · 캡션 · 숨긴 구역(F9)은 뺀다."""
     row_of = {row.id: (at, row) for at, row in enumerate(rows)}
     targets = await select_in_chunks(
         session,
@@ -458,7 +458,7 @@ async def _build_news(
             TargetSentence.parent_target_id,
         ).where(
             TargetSentence.new_unit_id.in_(chunk), TargetSentence.bundle_id == bundle_id,
-            TargetSentence.origin == ORIGIN_NEW_DOC, TargetSentence.kind == "sentence",
+            TargetSentence.origin == ORIGIN_NEW_DOC, TargetSentence.kind.in_(TEXT_TARGET_KINDS),
             TargetSentence.status == UNASSIGNED,
             # 캡션 새 문장(부모만 있고 칸 좌표 없음)은 표 · 그림의 이름이라 잇는 줄이 아니다
             TargetSentence.parent_target_id.is_(None) | TargetSentence.cell_row.is_not(None),

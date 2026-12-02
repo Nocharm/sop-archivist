@@ -26,7 +26,7 @@ from app.sop.ai.llm import AiStr, build_messages, call_llm, parse_reply
 from app.sop.ai.runner import AiCallFailed
 from app.sop.ai.schemas import SkippedOut, SkipReason
 from app.sop.checks import check_sentence
-from app.sop.constants import NUMBER_OMITTED
+from app.sop.constants import NUMBER_OMITTED, TEXT_TARGET_KINDS
 from app.sop.detach import (
     AI_SUGGESTED,
     CONFIRMED,
@@ -105,7 +105,7 @@ async def _load_paired_units(session: AsyncSession, unit_ids: Collection[int], t
 async def _load_unit_targets(
     session: AsyncSession, unit_ids: Collection[int], to_lang: str
 ) -> tuple[dict[int, dict[int, set[int]]], set[int]]:
-    """(단위 → {번역할 문장 새 문장: 그 새 문장의 출처 단위들}, 도착 언어 새 문장을 이미 출처로 둔 단위들).
+    """(단위 → {번역할 문장 · 제목 새 문장: 그 새 문장의 출처 단위들}, 도착 언어 새 문장을 이미 출처로 둔 단위들).
 
     합친 새 문장은 어느 출처로 물어도 같은 번역이라 출처 전부가 필요하다. 언어 잠금이 없어 단위가 다른 언어 새 문장(사람이 쓴
     Write English, 입구 2 짝)을 출처로 둘 수 있다 — 그 문장은 번역할 것이 아니라 이미 도착 언어로 쓰인 것이라 따로 돌려준다.
@@ -117,7 +117,7 @@ async def _load_unit_targets(
         lambda chunk: select(TargetSource.unit_id, TargetSource.target_id, mate.unit_id, TargetSentence.lang)
         .join(mate, mate.target_id == TargetSource.target_id)
         .join(TargetSentence, TargetSentence.id == TargetSource.target_id)
-        .where(TargetSource.unit_id.in_(chunk), TargetSentence.kind == "sentence"),
+        .where(TargetSource.unit_id.in_(chunk), TargetSentence.kind.in_(TEXT_TARGET_KINDS)),
         unit_ids,
     )
     targets: dict[int, dict[int, set[int]]] = defaultdict(lambda: defaultdict(set))

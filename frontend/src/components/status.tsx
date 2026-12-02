@@ -1,7 +1,7 @@
 // 상태 표시 - 라벨은 화면 언어와 상관없이 영어(디자인 문서 10절). 아이콘·선 모양·라벨을 함께 써서 색만으로 구분하지 않는다.
 "use client";
 
-import { Circle, CircleCheck, CircleDashed, CirclePause, CircleX, Clock, type LucideIcon } from "lucide-react";
+import { Circle, CircleCheck, CircleDashed, CirclePause, CircleSlash, CircleX, Clock, type LucideIcon } from "lucide-react";
 
 import type { BundleStatus, CoverStatus, MemberRole } from "@/lib/api-sop";
 import { translateOrRaw } from "@/lib/admin-format";
@@ -35,11 +35,15 @@ export function RoleTag({ role, testId }: { role: MemberRole; testId?: string })
   );
 }
 
-const UNIT_STATUS: Record<CoverStatus, { Icon: typeof Circle }> = {
+/** 칩이 그리는 상태 - 저장하는 네 값과, 읽을 때만 보이는 제외(제목)(사람이 정하지 않은 Old 1수준 제목, 결과물 A의 줄 상태 excluded) */
+export type UnitChipStatus = CoverStatus | "excluded";
+
+const UNIT_STATUS: Record<UnitChipStatus, { Icon: typeof Circle }> = {
   unassigned: { Icon: Circle },
   ai_suggested: { Icon: CircleDashed },
   confirmed: { Icon: CircleCheck },
   on_hold: { Icon: CirclePause },
+  excluded: { Icon: CircleSlash },
 };
 
 // 줄 머리 아이콘 색 - 확정은 주 버튼 색, 나머지는 의미 채움색
@@ -53,7 +57,7 @@ const UNIT_ICON_COLOR: Record<CoverStatus, string> = {
 // Unit 상태 칩 - 줄 상태·결과물 A·용지 보류·Assign 필터가 한 벌(.schip). 글자는 영어 상태 이름 그대로, 대문자는 CSS만
 export type ChipTone = CoverStatus | "all" | "danger";
 
-export function UnitStatusChip({ status, size = "md", testId }: { status: CoverStatus; size?: "md" | "sm"; testId?: string }) {
+export function UnitStatusChip({ status, size = "md", testId }: { status: UnitChipStatus; size?: "md" | "sm"; testId?: string }) {
   const { t } = useI18n();
   const { Icon } = UNIT_STATUS[status];
   return (

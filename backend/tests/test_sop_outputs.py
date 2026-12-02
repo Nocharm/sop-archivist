@@ -32,6 +32,7 @@ from app.sop.outputs import (
     build_renumbering,
     get_bullet_depths,
 )
+from app.sop.segment import RULE_HEADING_TARGET
 from app.sop.snapshot import BundleSnapshot, load_bundle_snapshot
 from tests.access_helpers import run_in_session
 from tests.docx_factory import TINY_PNG, build_docx, make_drawing_run, p, tbl
@@ -1003,6 +1004,49 @@ def test_output_c_one_list_per_slot(client: TestClient) -> None:
     ko = _get_output(client, fx.bundle_id, "outputs/c", "ko")
     assert _section_items(ko["docs"][1]["sections"][0]) == [(SPLIT_A, "split", "confirmed", "← OLD-1 §5.1 (나눔)")]
     assert (ko["deleted"], ko["moved"]) == (output["deleted"], output["moved"])
+
+
+@pytest.fixture
+def heading_split_rule(legacy_split_rule: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """지금 올리는 문서의 규칙(3) — New 제목도 새 문장을 갖는다(F8)."""
+    monkeypatch.setattr("app.sop.ingest.NEW_SPLIT_RULE", RULE_HEADING_TARGET)
+
+
+@pytest.mark.usefixtures("heading_split_rule")
+def test_new_heading_targets_stand_in_place_in_b_and_c(client: TestClient) -> None:
+    """새로 올린 New 문서의 제목 새 문장은 결과물 C에서 제 절의 첫 줄이고(표 번호 다시 매기기도 그 순서), 이은 Old 제목은 B에 한 줄로 센다."""
+    bundle_id = create_bundle(client, is_synthetic=True)["id"]
+    title, check = "1. 합성 라벨 붙이기", "2. 합성 라벨 확인"
+    old_doc = _upload_ready(client, bundle_id, build_docx(p(title, "Heading1") + p(LABEL)), OLD1_NAME)
+    body = (
+        p(title, "Heading1") + p(LABEL) + p(check, "Heading1") + p(NEW_SENTENCE)
+        + p("표 7 합성 기록", "Caption") + tbl([["항목", "Item"]])
+    )
+    new_doc = _upload_ready(client, bundle_id, build_docx(body), NEW_NAME, side="new", doc_type="sop")
+    old = get_view(client, bundle_id, old_doc["id"])
+    targets = {target["text"]: target for target in _load_targets(new_doc["target_doc_id"])}
+    for text, kind in ((title, "heading"), (LABEL, "sentence")):
+        unit = find_unit(old, text)
+        _save(client, bundle_id, [_unit_in(unit)], [
+            {"key": "t", "id": targets[text]["id"], "revision": targets[text]["revision"], "kind": kind,
+             "source_unit_ids": [unit["id"]]},
+        ])
+
+    c = _get_output(client, bundle_id, "outputs/c")
+    graph = _get_output(client, bundle_id, "outputs/b")
+    snap, renum = _renumber(bundle_id)
+
+    (match,) = c["docs"]
+    assert [(section["label"], [(item["kind"], item["text"], item["change_type"]) for item in section["items"]])
+            for section in match["sections"]] == [
+        (title, [("heading", title, "as_is"), ("sentence", LABEL, "as_is")]),
+        (check, [("heading", check, None), ("sentence", NEW_SENTENCE, None), ("table", "", None)]),
+    ]
+    assert {item["number"] for section in match["sections"] for item in section["items"]} == {None}
+    table_id = next(target.id for target in snap.targets.values() if target.kind == "table")
+    assert (renum.numbers, renum.changes) == ({table_id: 1}, {table_id: ("표 7", "표 1")})
+    (edge,) = graph["edges"]
+    assert (edge["target"], edge["count"]) == (f"target:{new_doc['target_doc_id']}", 2)
 
 
 def test_output_c_pair_lines_share_a_meaning_and_one_disposal_line(client: TestClient) -> None:

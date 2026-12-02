@@ -35,7 +35,7 @@ import type {
   ViewUnit,
   WrittenSentence,
 } from "../api-sop";
-import { collectHiddenTargetIds } from "../classify-model";
+import { collectHiddenTargetIds, isTitleExcluded } from "../classify-model";
 
 /** 표 하나의 한 모습 - 표 줄과 그 표의 Unit들 · 그 Unit끼리의 짝(D7: 백엔드가 벗기기 전 · 뒤를 찍어 둔다, 벗기면 칸 Unit이 새 짝으로 맺어진다) */
 export interface PracticeTableLook {
@@ -188,6 +188,14 @@ function readCoverStatus(state: PracticeState, unit: ViewUnit): CoverStatus {
   return getDecision(state, unit.group_unit_id ?? unit.id).status;
 }
 
+/**
+ * 제외(제목)(F8-R3) - 자료는 아무도 정하지 않은 처음 상태라 보기의 title_excluded가 곧 1수준 제목 표시다. 사람이 정하면 풀리고
+ * 되돌려 미배정이 되면 다시 제외다(백엔드 status.is_title_excluded)
+ */
+function readTitleExcluded(state: PracticeState, unit: ViewUnit): boolean {
+  return isTitleExcluded(unit.title_excluded === true, getDecision(state, unit.id).status);
+}
+
 function findView(state: PracticeState, docId: number): DocumentView {
   const view = state.board.views[docId];
   if (!view) throw new PracticeUnsupportedError(`document ${docId}`);
@@ -212,7 +220,10 @@ export function readView(state: PracticeState, docId: number): DocumentView {
   const view = clone(findView(state, docId));
   view.document.revision = state.docRevision[docId] ?? view.document.revision;
   if (isOldView(view)) {
-    for (const unit of view.units) unit.status = readCoverStatus(state, unit);
+    for (const unit of view.units) {
+      unit.status = readCoverStatus(state, unit);
+      if (unit.title_excluded) unit.title_excluded = readTitleExcluded(state, unit);
+    }
   }
   view.edits = { can_undo: state.undo.length > 0, can_redo: state.redo.length > 0 };
   return view;
@@ -243,6 +254,7 @@ function buildUnitRow(state: PracticeState, docId: number, unit: ViewUnit): Unit
     row_index: unit.row_index,
     group_unit_id: unit.group_unit_id,
     status: readCoverStatus(state, unit),
+    title_excluded: readTitleExcluded(state, unit),
     decision: clone(getDecision(state, unit.id)),
     target_ids: linked.map((target) => target.id),
     target_doc_ids: [...new Set(linked.map((target) => target.target_doc_id))].sort((a, b) => a - b),
@@ -265,9 +277,9 @@ export function listUnitRows(state: PracticeState, documentId?: number): UnitRow
   return rows.map((item) => item.row);
 }
 
-/** 사람이 숨긴 구역의 New 단위(제목 아래) - 모든 New 문서 */
+/** 사람이 숨긴 구역의 New 단위(제목과 그 아래) - 모든 New 문서. 제목 자신의 새 문장(새로 올린 문서의 제목, F8)도 숨는다(백엔드 hidden_sections.load_hidden_targets) */
 function listHiddenUnitIds(state: PracticeState): Set<number> {
-  return new Set(Object.values(state.board.views).flatMap((view) => (view.hidden_sections ?? []).flatMap((section) => section.unit_ids)));
+  return new Set(Object.values(state.board.views).flatMap((view) => (view.hidden_sections ?? []).flatMap((section) => [section.heading_unit_id, ...section.unit_ids])));
 }
 
 /** GET …/written-sentences - 자료의 목록에 새 문장의 출처 · 상태 · revision과 숨김(F9)을 덮어 쓴다 */
@@ -822,7 +834,8 @@ export function hideSection(state: PracticeState, docId: number, body: { heading
   const view = findView(state, docId);
   const below = listSectionUnits(view, body.heading_unit_id);
   if (below === null) throw new PracticeRuleError(422, { code: "not_a_section_heading", unit_id: body.heading_unit_id });
-  const unitIds = new Set(below.map((unit) => unit.id));
+  // 제목 자신의 새 문장에 걸린 이음도 센다(백엔드 hide_section)
+  const unitIds = new Set([body.heading_unit_id, ...below.map((unit) => unit.id)]);
   const linkCount = state.fixture.written
     .filter((sentence) => sentence.new_unit_id != null && unitIds.has(sentence.new_unit_id))
     .reduce((sum, sentence) => sum + (state.board.targets[sentence.target_id]?.source_unit_ids.length ?? 0), 0);

@@ -22,6 +22,7 @@ import { listCaptionChildren, planCaptions } from "./caption-model";
 import type { CaptionUnit } from "./caption-model";
 import { getContent } from "./number-model";
 import { collectPairUnits, planPairLink } from "./pair-link-model";
+import { isTextTarget } from "./target-kind";
 
 export interface ClassifyRow {
   key: string;
@@ -32,6 +33,8 @@ export interface ClassifyRow {
   pairStatus: "suggested" | "confirmed" | null;
   /** 줄이 한/영 짝이면 그 짝 - 한 언어만 이으면 화면이 이 짝을 푼다 */
   pairId: number | null;
+  /** 제외(제목) 줄(F8-R3) - 줄의 단위가 모두 사람이 정하지 않은 1수준 제목이다. 진행 수 · 거르기 · 다음 줄 찾기에서 빠지고, 이으면 풀린다. status는 unassigned 그대로 */
+  excluded?: boolean;
 }
 
 // 덜 끝난 쪽이 줄 상태다 - 앞일수록 덜 끝났다
@@ -39,6 +42,26 @@ const STATUS_RANK: Record<CoverStatus, number> = { unassigned: 0, ai_suggested: 
 
 export function pickRowStatus(statuses: CoverStatus[]): CoverStatus {
   return statuses.reduce<CoverStatus>((worst, status) => (STATUS_RANK[status] < STATUS_RANK[worst] ? status : worst), "confirmed");
+}
+
+/** 제외(제목)인가 - 1수준 제목이고 사람이 정하지 않았다(F8-R3). 서버 status.is_title_excluded의 사본(rule-cases.json title_excluded) */
+export function isTitleExcluded(isTopHeading: boolean, storedStatus: CoverStatus): boolean {
+  return isTopHeading && storedStatus === "unassigned";
+}
+
+/**
+ * 줄의 상태와 제외(제목) - 서버 줄 상태(status.pick_row_status, 제외가 순서의 맨 뒤)의 사본. 단위가 모두 제외면 줄이 제외이고,
+ * 남은 쪽이 있으면 그 단위들 가운데 덜 끝난 상태가 줄의 상태다(짝의 한쪽만 이은 1수준 제목 줄은 이은 쪽의 상태)
+ */
+export function readRowState(units: readonly { status: CoverStatus; title_excluded?: boolean }[]): { status: CoverStatus; excluded: boolean } {
+  const counted = units.filter((unit) => !unit.title_excluded);
+  const excluded = units.length > 0 && counted.length === 0;
+  return { status: pickRowStatus((excluded ? units : counted).map((unit) => unit.status)), excluded };
+}
+
+/** 상태 거르기(Unassigned · On hold · Confirmed)와 그 수에 드는 줄인가 - 제외(제목) 줄은 할 일도 정한 일도 아니라 어느 상태에도 들지 않는다(All에만 보인다) */
+export function isStatusRow(row: Pick<ClassifyRow, "status" | "excluded">, status: string): boolean {
+  return !row.excluded && row.status === status;
 }
 
 /** 판단을 받는 단위 - 데이터 표에 묶인 칸 문장은 표 단위를 따르므로 따로 줄이 없다(레이아웃 표의 칸 문장은 묶이지 않아 줄이 있다) */
@@ -51,7 +74,7 @@ export function isNoiseUnit(unit: Pick<ViewUnit, "noise_kind">): boolean {
   return unit.noise_kind != null;
 }
 
-/** 문서 보기들(짝·원문 순서)과 단위 목록(상태)으로 줄을 만든다. 문서 순서 → 원문 순서. 목차 줄은 줄이 없다(서버 진행 숫자와 같은 규칙) */
+/** 문서 보기들(짝·원문 순서)과 단위 목록(상태)으로 줄을 만든다. 문서 순서 → 원문 순서. 목차 줄은 줄이 없다(서버 진행 숫자와 같은 규칙). 제외(제목) 줄은 줄은 있되 excluded다 */
 export function buildRows(views: DocumentView[], unitRows: Map<number, UnitRow>): ClassifyRow[] {
   const rows: ClassifyRow[] = [];
   for (const view of views) {
@@ -66,13 +89,15 @@ export function buildRows(views: DocumentView[], unitRows: Map<number, UnitRow>)
       const pair = pairOf.get(unit.id);
       const ids = (pair ? pair.unit_ids : [unit.id]).filter((id) => unitRows.has(id) && !seen.has(id));
       for (const id of ids) seen.add(id);
+      const state = readRowState(ids.map((id) => unitRows.get(id) ?? { status: "unassigned" }));
       rows.push({
         key: `u${ids[0]}`,
         documentId: view.document.id,
         unitIds: ids,
-        status: pickRowStatus(ids.map((id) => unitRows.get(id)?.status ?? "unassigned")),
+        status: state.status,
         pairStatus: pair?.status ?? null,
         pairId: pair?.id ?? null,
+        ...(state.excluded ? { excluded: true } : {}),
       });
     }
   }
@@ -620,7 +645,7 @@ export function previewLinkChange(
   rowUnitIds: readonly number[],
 ): TextChangeType {
   if (isTextChangeType(target.change_type) && target.source_unit_ids.some((id) => rowUnitIds.includes(id))) return target.change_type;
-  if (target.kind !== "sentence") return "as_is";
+  if (!isTextTarget(target.kind)) return "as_is";
   const same = units.find((unit) => unit.lang === target.lang);
   // 번호를 뺀 내용과 같아도 그대로다
   return same && [same.text.trim(), getContent(same).trim()].includes(target.confirmed_text.trim()) ? "as_is" : "rewritten";

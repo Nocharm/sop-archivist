@@ -124,7 +124,8 @@ from app.sop.original_places import load_original_places
 from app.sop.schemas import NO_NUL, NoNulStr, OriginalPlaces
 from app.sop.segment import find_anchor_offset, is_band_table, read_figure_inline, read_table_place
 from app.sop.sheet_model import Sheet
-from app.sop.status import get_cover_status
+from app.sop.status import get_cover_status, split_excluded
+from app.sop.title_exclusion import load_top_heading_ids
 from app.sop.table_follow import (
     CounterpartOut,
     FollowOut,
@@ -187,6 +188,9 @@ class WarningOut(BaseModel):
 class ExtractionOut(BaseModel):
     id: int
     aux_status: str
+    # 이 추출의 쪼개기 규칙 번호(extractions.split_rule) — 3부터 New 문서의 제목도 이을 새 문장을 갖는다(F8). 화면이 옛 규칙 문서의
+    # 제목에 "다시 올린 문서부터 제목을 이을 수 있습니다"를 알린다
+    split_rule: int
     warnings: list[WarningOut]
 
 
@@ -367,6 +371,8 @@ class ViewUnitOut(BaseModel):
     group_unit_id: int | None
     # 커버 단위 상태(get_cover_status) — 판단이 없는 새 문서 단위는 null
     status: str | None
+    # 제외(제목) — 사람이 정하지 않은 Old 문서의 1수준 제목(F8-R3 · D11). status는 unassigned 그대로이고 화면이 이 값으로 표시와 진행 수를 가른다
+    title_excluded: bool = False
     pair_id: int | None
     # 사람이 나누거나 합쳐 생긴 단위(되돌리지 않은 편집이 만든 단위) — Split 종이의 "나눔·합침" 표시
     is_edited: bool
@@ -479,7 +485,8 @@ async def build_documents_out(session: AsyncSession, documents: Sequence[Documen
             DocumentOut(
                 **DocumentBase.model_validate(document).model_dump(),
                 extraction=None if extraction is None else ExtractionOut(
-                    id=extraction.id, aux_status=extraction.aux_status, warnings=warnings[extraction.id]
+                    id=extraction.id, aux_status=extraction.aux_status, split_rule=extraction.split_rule,
+                    warnings=warnings[extraction.id],
                 ),
                 ai_meta=None if ai_meta is None else AiMetaOut.model_validate(ai_meta),
                 equis=build_equis_out(
@@ -607,7 +614,9 @@ async def build_document_view(session: AsyncSession, document: Document) -> Docu
     )).all()
     decisions: dict[int, UnitDecision] = {}
     reopened: frozenset[int] = frozenset()
+    top_headings: frozenset[int] = frozenset()
     if document.side == "old":
+        top_headings = await load_top_heading_ids(session, [extraction.id])
         rows = await session.scalars(
             select(UnitDecision).join(Unit, Unit.id == UnitDecision.unit_id).where(Unit.extraction_id == extraction.id)
         )
@@ -680,7 +689,8 @@ async def build_document_view(session: AsyncSession, document: Document) -> Docu
                 table_id=unit.table_id,
                 row_index=unit.row_index,
                 group_unit_id=unit.group_unit_id,
-                status=get_cover_status(unit, decisions, reopened) if document.side == "old" else None,
+                status=cover[0] if cover else None,
+                title_excluded=cover[1] if cover else False,
                 pair_id=pair_by_unit.get(unit.id),
                 is_edited=unit.id in edited_ids,
                 can_unmerge=unit.id in merged_ids,
@@ -700,6 +710,10 @@ async def build_document_view(session: AsyncSession, document: Document) -> Docu
                 indent_shift=unit.indent_shift,
             )
             for unit in units
+            # 응답의 status는 네 값 그대로, 제외(제목)은 따로(status.split_excluded)
+            for cover in [
+                split_excluded(get_cover_status(unit, decisions, reopened, top_headings)) if document.side == "old" else None
+            ]
         ],
         pairs=pairs,
         edits=edits,

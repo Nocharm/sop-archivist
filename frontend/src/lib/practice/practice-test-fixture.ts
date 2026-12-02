@@ -85,7 +85,7 @@ function buildRow(docId: number, unit: ViewUnit): UnitRow {
   return {
     unit_id: unit.id, document_id: docId, display_id: unit.display_id, kind: unit.kind, lang: unit.lang, text: unit.text,
     content_start: unit.number?.content_start ?? 0, table_id: unit.table_id, row_index: unit.row_index, group_unit_id: unit.group_unit_id,
-    status: "unassigned", decision: { ...DECISION }, target_ids: [], target_doc_ids: [], pair_id: unit.pair_id,
+    status: "unassigned", title_excluded: false, decision: { ...DECISION }, target_ids: [], target_doc_ids: [], pair_id: unit.pair_id,
     has_caption_target: false, caption_figure_id: null,
   };
 }

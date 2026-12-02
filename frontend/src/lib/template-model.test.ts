@@ -121,6 +121,19 @@ describe("buildTemplateLayout - SOP", () => {
     expect(readLines(en, "procedures.p1")[2].marker).toEqual({ kind: "note" });
   });
 
+  it("puts a heading sentence on its own language half like a sentence, not in both halves like a table", () => {
+    // 새로 올린 New 문서의 제목 새 문장(kind heading, F8) - 한글 제목은 한글 절반에만 서고 영어 절반에는 번역 없음 자리
+    const doc = makeSop();
+    const section = doc.sections.find((item) => item.location_key === "procedures.p1");
+    section?.items.push(makeItem(17, "ko", "numbered", "6.1.5", { kind: "heading", meaning_key: "old:17" }), ...makePair(18, 19, "6.1.6").map((item): ComposedItem => ({ ...item, kind: "heading" })));
+    const [enHalf, koHalf] = buildTemplateLayout(doc, NO_TITLES).halves;
+    const tail = (half: TemplateHalf<ComposedItem>) => readLines(half, "procedures.p1").slice(-2).map((line) => line.key);
+    expect(tail(enHalf)).toEqual(["miss:17", "t:18"]);
+    expect(tail(koHalf)).toEqual(["t:17", "t:19"]);
+    // 짝인 제목은 문장 짝처럼 영어 번호를 빌린다
+    expect(readLines(koHalf, "procedures.p1").at(-1)?.marker).toEqual({ kind: "number", text: "6.1.6" });
+  });
+
   it("draws bullets by depth and borrows the bullet for the omitted Korean partner", () => {
     const safety = (half: TemplateHalf<ComposedItem>) => findBlocks(half, "categories")[0].rows[0].lines;
     expect(safety(en).map((line) => line.marker)).toEqual([{ kind: "bullet", symbol: "•" }, { kind: "bullet", symbol: "○" }]);

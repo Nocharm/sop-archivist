@@ -377,9 +377,10 @@ def test_front_lines_leave_the_rows_and_make_no_new_sentences(client: TestClient
     fx = _setup(client)
     assert (_texts(fx.view, NOISE_FRONT), _texts(fx.view, NOISE_HISTORY)) == (FRONT_TEXTS, HISTORY_TEXTS)
     assert _texts(fx.view, NOISE_TOC) == TOC_TEXTS
-    # 판단 줄은 본문의 제목 둘 · 문장 둘 · 표 하나 · 그림 하나뿐이다(진행은 그림을 따로 센다)
+    # 판단 줄은 본문의 제목 둘 · 문장 둘 · 표 하나 · 그림 하나뿐이다(진행은 그림을 따로 센다).
+    # 아무도 정하지 않은 1수준 제목 둘은 제외(제목)이라 진행 숫자에 들지 않는다(v1.6.50 F8-R3 · D11)
     progress = get_bundle(client, fx.bundle_id)["progress"]
-    assert (progress["total"], progress["figures_total"]) == (5, 1)
+    assert (progress["total"], progress["figures_total"]) == (3, 1)
     title = find_unit(fx.view, TITLE)
     body = {"action": "delete", "reason": "합성", "units": [{"unit_id": title["id"], "revision": 1}]}
     refused = client.post(f"/api/bundles/{fx.bundle_id}/decisions/bulk", json=body, headers=AUTHOR)
@@ -388,10 +389,9 @@ def test_front_lines_leave_the_rows_and_make_no_new_sentences(client: TestClient
     written = _setup(client, side="new")
     noise = _noise(written.view)
     assert _texts(written.view, NOISE_FRONT) == FRONT_TEXTS and _texts(written.view, NOISE_HISTORY) == HISTORY_TEXTS
-    # 제목은 절 경로가 될 뿐 새 문장을 만들지 않는다
-    assert sorted(_load_written_units()) == sorted(
-        unit["id"] for unit in written.view["units"] if unit["id"] not in noise and unit["kind"] != "heading"
-    )
+    # 새로 올린 문서는 본문의 제목도 새 문장을 갖는다(v1.6.50 F8-R1) — 저절로 삭제된 줄만 만들지 않는다
+    assert sorted(_load_written_units()) == sorted(unit["id"] for unit in written.view["units"] if unit["id"] not in noise)
+    assert {unit["kind"] for unit in written.view["units"] if unit["id"] not in noise} >= {"heading"}
 
 
 def test_header_and_footer_are_never_front(client: TestClient) -> None:
@@ -999,7 +999,8 @@ def test_summary_counts_each_kind(client: TestClient) -> None:
 
     counts = {name: summary[name] for name in ("toc_deleted", "front_deleted", "history_deleted", "deleted")}
     assert counts == {"toc_deleted": 2, "front_deleted": 6, "history_deleted": 3, "deleted": 0}
-    assert (summary["old_rows"], summary["assigned"], summary["no_destination"]) == (6 + 11, 11, 6)
+    # 판단 줄 여섯 가운데 아무도 정하지 않은 1수준 제목 둘은 제외(제목)이라 요약에 세지 않는다(v1.6.50 F8-R3 · D11)
+    assert (summary["old_rows"], summary["assigned"], summary["no_destination"]) == (4 + 11, 11, 4)
     assert next(node["count"] for node in graph["nodes"] if node["id"] == "delete") == sum(counts.values())
     assert _read_sheet_pairs(client, fx) >= {
         ("Contents · auto-deleted", "2"), ("Front matter · auto-deleted", "6"), ("Change history · auto-deleted", "3"),

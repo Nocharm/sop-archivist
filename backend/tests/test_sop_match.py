@@ -25,7 +25,7 @@ from app.sop.models import (
     TargetSource,
     Unit,
 )
-from app.sop.segment import RULE_PARAGRAPH
+from app.sop.segment import RULE_HEADING_TARGET, RULE_PARAGRAPH
 from tests.access_helpers import run_in_session, update_row
 from tests.docx_factory import TINY_PNG, build_docx, make_band_table, make_drawing_run, p, tbl
 from tests.sop_helpers import (
@@ -246,7 +246,7 @@ def test_caption_of_a_bundle_without_a_target_gets_none() -> None:
     """묶음 단위가 새 문장을 갖지 않으면(머리말의 그림) 그 캡션도 새 문장이 없다 — 최상위 캡션 새 문장으로 떨어지지 않는다."""
     base = {
         "text": "", "lang": "neutral", "group_unit_id": None, "unit_row_index": None, "heading_level": None,
-        "block_row_index": None, "block_col_index": None, "n_rows": None, "n_cols": None,
+        "block_row_index": None, "block_col_index": None, "n_rows": None, "n_cols": None, "split_rule": 1,
     }
     figure = SimpleNamespace(**{**base, "id": 1, "kind": "figure", "part": "header"})
     caption = SimpleNamespace(**{
@@ -368,6 +368,196 @@ def test_rule_1_new_documents_keep_their_headings(client: TestClient) -> None:
         assert response.status_code == 200, response.text
     assert [(t["confirmed_text"], t["section_path"]) for t in _load_targets(band["target_doc_id"])] == [
         ("탱크를 비운다.", "5 절차"), ("밸브를 닫는다.", "5.1 준비"),
+    ]
+
+
+# ── 새로 올린 New 문서의 제목 새 문장(v1.6.50 F8) ─────────────────────────────
+
+HEADED_BODY = (
+    p("1. 준비", "Heading1") + p("1.1 장비", "Heading2") + p("합성 장비를 켠다.")
+    + p("2. 기록", "Heading1") + p("합성 기록을 남긴다.")
+)
+
+
+@pytest.fixture
+def heading_split_rule(legacy_split_rule: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """지금 올리는 문서의 규칙(3) — New 제목도 새 문장을 갖는다."""
+    monkeypatch.setattr("app.sop.ingest.NEW_SPLIT_RULE", RULE_HEADING_TARGET)
+
+
+@pytest.mark.usefixtures("heading_split_rule")
+def test_headings_of_a_newly_uploaded_document_are_targets(client: TestClient) -> None:
+    """규칙 3으로 올린 New 문서는 제목도 새 문장이다(F8-R1) — 문서 순서 그대로, 절 경로는 그 제목까지. 머리말의 제목은 만들지 않는다."""
+    bundle = create_bundle(client, is_synthetic=True)
+
+    new_doc = _upload_new(client, bundle["id"], HEADED_BODY, headers=[p("합성 머리말", "Heading1")])
+
+    view = get_view(client, bundle["id"], new_doc["id"])
+    assert view["extraction"]["split_rule"] == RULE_HEADING_TARGET == 3
+    targets = _load_targets(new_doc["target_doc_id"])
+    assert [(t["kind"], t["confirmed_text"], t["section_path"]) for t in targets] == [
+        ("heading", "1. 준비", "1. 준비"),
+        ("heading", "1.1 장비", "1. 준비 › 1.1 장비"),
+        ("sentence", "합성 장비를 켠다.", "1. 준비 › 1.1 장비"),
+        ("heading", "2. 기록", "2. 기록"),
+        ("sentence", "합성 기록을 남긴다.", "2. 기록"),
+    ]
+    assert [t["order_index"] for t in targets] == [0, 1, 2, 3, 4]
+    assert [t["new_unit_id"] for t in targets] == [find_unit(view, t["confirmed_text"])["id"] for t in targets]
+    assert {(t["lang"], t["status"], t["origin"], t["parent_target_id"]) for t in targets} == {("ko", "unassigned", "new_doc", None)}
+
+
+# 같은 글 후보는 정규화 뒤 5자부터다(D6) — 번호를 뗀 제목이 그보다 길어야 후보에 나온다
+LINK_HEADING = "1. 합성 장비 준비 절차"
+LINK_OLD_BODY = p(LINK_HEADING, "Heading1") + p("합성 장비를 켠다.")
+LINK_NEW_BODY = p(LINK_HEADING, "Heading1") + p("합성 장비를 켜고 기록한다.")
+
+
+@pytest.mark.usefixtures("heading_split_rule")
+def test_a_new_heading_links_like_a_sentence(client: TestClient) -> None:
+    """제목 새 문장은 문장과 같은 길로 잇는다(F8-R2) — 같은 글 후보 · 비슷한 후보에 나오고, 저장하면 그대로, 글을 다르게 보내면 잠김."""
+    fx = _setup(client, LINK_OLD_BODY, LINK_NEW_BODY)
+    targets = _load_targets(fx.new_doc["target_doc_id"])
+    heading, old_heading = _find_target(targets, LINK_HEADING), find_unit(fx.old_view, LINK_HEADING)
+
+    candidates = _get_candidates(client, fx.bundle_id)
+    nearby = client.get(f"/api/bundles/{fx.bundle_id}/units/{old_heading['id']}/new-candidates", headers=AUTHOR)
+
+    assert (old_heading["id"], heading["id"]) in {(c["unit_id"], c["target_id"]) for c in candidates}
+    assert nearby.status_code == 200, nearby.text
+    assert heading["id"] in {candidate["target_id"] for candidate in nearby.json()}
+    locked = save_group(client, fx.bundle_id, {
+        "action": "confirm", "units": [_assigned(old_heading)],
+        "targets": [_link("h", heading, [old_heading], kind="heading", text="1. 합성 장비 준비물")],
+    })
+    assert (locked.status_code, locked.json()["detail"]["reason"]) == (422, "match_target_locked")
+    response = save_group(client, fx.bundle_id, {
+        "action": "confirm", "units": [_assigned(old_heading)], "targets": [_link("h", heading, [old_heading], kind="heading")],
+    })
+    assert response.status_code == 200, response.text
+    saved = _find_target(_load_targets(fx.new_doc["target_doc_id"]), LINK_HEADING)
+    assert (saved["kind"], saved["status"], saved["change_type"], saved["lang"]) == ("heading", "confirmed", "as_is", "ko")
+
+
+@pytest.mark.usefixtures("heading_split_rule")
+def test_a_heading_saves_without_its_kind_like_a_sentence(client: TestClient) -> None:
+    """종류를 싣지 않은 요청(화면의 신규 표시 · 여러 줄 잇기가 문장에 보내던 꼴)도 제목 새 문장에 그대로 된다 — 종류를 틀리게 실으면 잠김."""
+    fx = _setup(client, LINK_OLD_BODY, LINK_NEW_BODY + p("2. 합성 새 절", "Heading1"))
+    targets = _load_targets(fx.new_doc["target_doc_id"])
+    linked, fresh, old_heading = _find_target(targets, LINK_HEADING), _find_target(targets, "2. 합성 새 절"), find_unit(fx.old_view, LINK_HEADING)
+
+    wrong = save_group(client, fx.bundle_id, {"action": "confirm", "units": [], "targets": [_link("n", fresh, [], kind="sentence")]})
+    marked = save_group(client, fx.bundle_id, {"action": "confirm", "units": [], "targets": [_link("n", fresh, [])]})
+    joined = save_group(client, fx.bundle_id, {
+        "action": "confirm", "units": [_assigned(old_heading)], "targets": [_link("h", linked, [old_heading])],
+    })
+
+    assert (wrong.status_code, wrong.json()["detail"]["reason"]) == (422, "match_target_locked")
+    assert (marked.status_code, joined.status_code) == (200, 200), (marked.text, joined.text)
+    after = _load_targets(fx.new_doc["target_doc_id"])
+    assert [(t["kind"], t["status"], t["change_type"]) for t in (_find_target(after, "2. 합성 새 절"), _find_target(after, LINK_HEADING))] == [
+        ("heading", "confirmed", "new"), ("heading", "confirmed", "as_is"),
+    ]
+
+
+@pytest.mark.usefixtures("heading_split_rule")
+def test_a_heading_target_cannot_be_made_by_a_save(client: TestClient) -> None:
+    """제목 새 문장은 새로 올린 New 문서의 제목에서만 생긴다 — 입구 1 문서에 heading 종류로 새로 만들 수 없다."""
+    fx = _setup(client, LINK_OLD_BODY, LINK_NEW_BODY)
+    old_heading = find_unit(fx.old_view, LINK_HEADING)
+
+    response = save_group(client, fx.bundle_id, {
+        "action": "confirm", "units": [_assigned(old_heading)],
+        "targets": [{
+            "key": "h", "target_doc_id": fx.sop_id, "slot_key": "purpose", "kind": "heading", "lang": "ko",
+            "source_unit_ids": [old_heading["id"]],
+        }],
+    })
+
+    assert (response.status_code, response.json()["detail"]["reason"]) == (422, "kind_locked")
+
+
+@pytest.mark.usefixtures("heading_split_rule")
+def test_bulk_confirm_takes_an_identical_heading_pair(client: TestClient) -> None:
+    """같은 글 모아 확정도 제목 짝을 받는다(4-B의 길에 제목 포함)."""
+    fx = _setup(client, LINK_OLD_BODY, LINK_NEW_BODY)
+    heading = _find_target(_load_targets(fx.new_doc["target_doc_id"]), LINK_HEADING)
+    (candidate,) = [c for c in _get_candidates(client, fx.bundle_id) if c["target_id"] == heading["id"]]
+
+    response = _bulk_confirm(client, fx.bundle_id, {"identical": [_identical_in(candidate)]})
+
+    assert response.status_code == 200, response.text
+    saved = _find_target(_load_targets(fx.new_doc["target_doc_id"]), LINK_HEADING)
+    assert (saved["kind"], saved["status"], saved["change_type"]) == ("heading", "confirmed", "as_is")
+
+
+@pytest.mark.usefixtures("paragraph_split_rule")
+def test_editing_an_old_rule_document_never_makes_heading_targets(client: TestClient) -> None:
+    """이미 올린 New 문서(규칙 2)는 편집해 새 문장을 다시 맞춰도 제목 새 문장이 생기지 않고 차례가 밀리지 않는다(F8-R1 · Review Focus 4)."""
+    bundle = create_bundle(client, is_synthetic=True)
+    new_doc = _upload_new(client, bundle["id"], HEADED_BODY)
+    view = get_view(client, bundle["id"], new_doc["id"])
+    assert view["extraction"]["split_rule"] == RULE_PARAGRAPH
+    before = _load_targets(new_doc["target_doc_id"])
+    assert [(t["kind"], t["confirmed_text"], t["order_index"]) for t in before] == [
+        ("sentence", "합성 장비를 켠다.", 0), ("sentence", "합성 기록을 남긴다.", 1),
+    ]
+
+    # 편집 길(제목 → 문장 → 제목, 편집마다 sync_new_doc_targets)과, 아무것도 바꾸지 않고 다시 맞추기
+    def _set_heading(text: str, heading: bool) -> None:
+        now = get_view(client, bundle["id"], new_doc["id"])
+        response = client.post(
+            f"/api/bundles/{bundle['id']}/documents/{new_doc['id']}/edits",
+            json={
+                "revision": now["document"]["revision"],
+                "op": {"type": "set_heading", "unit_ids": [find_unit(now, text)["id"]], "heading": heading},
+            },
+            headers=AUTHOR,
+        )
+        assert response.status_code == 200, response.text
+
+    _set_heading("1.1 장비", False)
+    shifted = _load_targets(new_doc["target_doc_id"])
+    assert [(t["kind"], t["confirmed_text"], t["order_index"]) for t in shifted] == [
+        ("sentence", "1.1 장비", 0), ("sentence", "합성 장비를 켠다.", 1), ("sentence", "합성 기록을 남긴다.", 2),
+    ]
+    _set_heading("1.1 장비", True)
+
+    async def _nothing(session: AsyncSession) -> Edit:
+        return Edit([], [])
+
+    _sync_after(new_doc["id"], _nothing)
+
+    after = _load_targets(new_doc["target_doc_id"])
+    assert [(t["id"], t["kind"], t["order_index"], t["section_path"]) for t in after] == [
+        (t["id"], "sentence", t["order_index"], t["section_path"]) for t in before
+    ]
+
+
+@pytest.mark.usefixtures("heading_split_rule")
+def test_turning_a_heading_into_sentences_swaps_its_target(client: TestClient) -> None:
+    """규칙 3 문서의 제목을 문장으로 바꾸면 제목 새 문장이 문장 새 문장으로 바뀌고 차례는 단위 순서 그대로다."""
+    bundle = create_bundle(client, is_synthetic=True)
+    new_doc = _upload_new(client, bundle["id"], HEADED_BODY)
+    view = get_view(client, bundle["id"], new_doc["id"])
+
+    response = client.post(
+        f"/api/bundles/{bundle['id']}/documents/{new_doc['id']}/edits",
+        json={
+            "revision": view["document"]["revision"],
+            "op": {"type": "set_heading", "unit_ids": [find_unit(view, "1.1 장비")["id"]], "heading": False},
+        },
+        headers=AUTHOR,
+    )
+
+    assert response.status_code == 200, response.text
+    targets = _load_targets(new_doc["target_doc_id"])
+    assert [(t["kind"], t["confirmed_text"], t["section_path"], t["order_index"]) for t in targets] == [
+        ("heading", "1. 준비", "1. 준비", 0),
+        ("sentence", "1.1 장비", "1. 준비", 1),
+        ("sentence", "합성 장비를 켠다.", "1. 준비", 2),
+        ("heading", "2. 기록", "2. 기록", 3),
+        ("sentence", "합성 기록을 남긴다.", "2. 기록", 4),
     ]
 
 

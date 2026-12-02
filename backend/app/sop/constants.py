@@ -18,7 +18,11 @@ COVER_KINDS = ("sentence", "heading", "figure", "cell_sentence", "caption")
 LANGS = ("ko", "en", "neutral")
 DISPOSITIONS = ("unassigned", "assigned", "delete", "move_external")
 STATUSES = ("unassigned", "ai_suggested", "confirmed", "on_hold")
-TARGET_KINDS = ("sentence", "table", "figure", "slot_heading")
+TARGET_KINDS = ("sentence", "heading", "table", "figure", "slot_heading")
+# 글을 지닌 새 문장 — 문장과, 새로 올린 New 문서의 제목(v1.6.50 F8, 입구 2에만 있다). 제목 새 문장은 잇기 · 후보 · 같은 글 · AI 계획 ·
+# 변경 종류에서 문장과 같은 길을 간다 — 문장만 고르던 거름은 이 튜플로 본다
+TEXT_TARGET_KINDS = ("sentence", "heading")
+HEADING_TARGET = "heading"
 # 새 SOP 칸 제목에 이은 옛 제목(제품 명세 §7.13 칸 제목) — 칸·언어마다 하나, 글은 칸 이름, 번호를 세지 않고 다른 문서의 같은 제목은 출처만 더한다
 SLOT_HEADING = "slot_heading"
 ORIGINS = ("units", "translation", "new_doc")

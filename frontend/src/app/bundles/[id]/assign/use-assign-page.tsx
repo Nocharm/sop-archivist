@@ -55,7 +55,7 @@ import { resolveLineParam } from "@/lib/assign-line-param";
 import { readAssignView, writeAssignView } from "@/lib/assign-view-prefs";
 import { loadBundle, useBundle } from "@/lib/bundle-store";
 import { describeDecisionStep, getAssignUndoKey, IN_PLACE_EDIT_OPS, isUnitEditStep, pickSaveOp, shouldDropSelectionOnStep } from "@/lib/decision-step-model";
-import { buildCellOwners, buildDestinationOptions, buildGroupSave, buildRows, buildSentenceSlots, collectHiddenTargetIds, describeLegacyMove, findSystemHold, getDestinationId, hasDraftChange, isSentenceUnit, listJoinedTargetIds, listPickOptions, listUnpairedKeys, readDestination, readHiddenPlace, readHumanReason, reopenHiddenUnits, stepInList, type CellSource, type ClassifyFilter, type ClassifyRow, type Destination, type DestinationOption, type DropPosition, type RowDraft } from "@/lib/classify-model";
+import { buildCellOwners, buildDestinationOptions, buildGroupSave, buildRows, buildSentenceSlots, collectHiddenTargetIds, describeLegacyMove, isStatusRow, findSystemHold, getDestinationId, hasDraftChange, isSentenceUnit, listJoinedTargetIds, listPickOptions, listUnpairedKeys, readDestination, readHiddenPlace, readHumanReason, reopenHiddenUnits, stepInList, type CellSource, type ClassifyFilter, type ClassifyRow, type Destination, type DestinationOption, type DropPosition, type RowDraft } from "@/lib/classify-model";
 import { buildDocDashboard } from "@/lib/doc-dashboard-model";
 import { isDecisionKind, listEditUnitIds, listTableUnitIds, NO_PICK, NO_PLACE, planReload, readEditKind, readEditPlace, readNewUnit, readPendingLabelKey, toggleNewPick, type NewPick, type OldPick, type Pending, type PendingPlace, type SidePick } from "@/lib/assign-focus-model";
 import { readEditLabelKey, readKeyLabelKey, trimReason } from "@/lib/command-label";
@@ -83,7 +83,8 @@ import { buildTranslationDecision, isTranslationBlocked, listRowTranslations } f
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { navigate } from "@/lib/nav-buffer";
 import { readUnitNumbers } from "@/lib/original-numbering-model";
-import { buildNewOverlay, hasStrayUnit, readUnlinkableKey } from "@/lib/new-overlay-model";
+import { buildNewOverlay, hasStrayUnit, HEADING_WHY_KEY, readUnlinkableKey } from "@/lib/new-overlay-model";
+import { canLinkHeadings } from "@/lib/target-kind";
 import { planPairLink } from "@/lib/pair-link-model";
 import { readPairFollowOptions, readReleasedKey } from "@/lib/pair-follow-model";
 import { listPairSuggestions, type PairSuggestion } from "@/lib/pair-suggest-model";
@@ -172,9 +173,11 @@ export const SOLO_ROW_KEY = "solo";
 // Pair view를 끈 뒤 스크롤 자리 맞추기를 멈추는 사람의 입력 - 굴림(휠·스크롤 막대 누름)·글쇠가 이긴다
 export const PAIR_RESTORE_STOPS = ["wheel", "pointerdown", "keydown", "touchstart"] as const;
 
-/** 거르기 - "AI 추천"은 상태가 아니라 미배정이면서 살아 있는 제안이 있는 줄이다(설계 §5 2-3) */
-export function matchesFilter(item: { unitIds: number[]; status: string }, next: Filter, liveIndex: ReadonlyMap<number, AiSuggestion>): boolean {
-  return next === "all" || (next === "ai_suggested" ? findRowSuggestion(item.unitIds, item.status, liveIndex) !== null : item.status === next);
+/** 거르기 - "AI 추천"은 상태가 아니라 미배정이면서 살아 있는 제안이 있는 줄이다(설계 §5 2-3). 제외(제목) 줄은 할 일이 아니라 상태 거르기(Unassigned …)에 들지 않는다(F8-R3) */
+export function matchesFilter(item: Pick<ClassifyRow, "unitIds" | "status" | "excluded">, next: Filter, liveIndex: ReadonlyMap<number, AiSuggestion>): boolean {
+  if (next === "all") return true;
+  if (next === "ai_suggested") return findRowSuggestion(item.unitIds, item.status, liveIndex) !== null;
+  return isStatusRow(item, next);
 }
 
 /** 줄의 단위마다 그룹을 불러 합친다 - 짝의 두 쪽이 서로 다른 관계 묶음일 수 있다 */
@@ -223,18 +226,23 @@ export function revealElement(el: HTMLElement) {
 
 /** 칸(.pane-body) 안의 조각을 보이게 - Old 용지와 Pair view 칸이 같이 쓴다. 조각은 그려지기 전 높이를 어림하므로(content-visibility), 멀리 부드럽게 굴리면
  *  지나가며 그려진 조각이 자라 목표가 밀려 화면 밖에서 멈춘다(잰 값, 극단 자료 OLD-90: Pair view 칸 5,000px, Pair view를 끈 뒤 Old 용지 11,000px 모자랐다).
- *  한 화면 안이면 지금처럼(부드럽게), 더 멀면 바로 옮기고 조각 윗변이 칸 안에 두 프레임 버틸 때까지(길어도 10프레임) 다시 맞춘다 - 다시 그려진 용지는 몇 프레임에 걸쳐 자란다 */
-export function revealFarElement(el: HTMLElement) {
+ *  한 화면 안이면 지금처럼(부드럽게), 더 멀면 바로 옮기고 조각 윗변이 칸 안에 두 프레임 버틸 때까지(길어도 10프레임) 다시 맞춘다 - 다시 그려진 용지는 몇 프레임에 걸쳐 자란다.
+ *  isFresh - 방금 다시 그려진 용지(Pair view를 끈 뒤)다. 줄이 아직 모두 어림 높이(46px)라 가까워 보여도 부드럽게 굴리지 않는다: 굴릴 끝이 어림 높이의 끝에 걸리고,
+ *  그 뒤 줄이 제 높이로 자라면(두 줄 문장 · 제외(제목) 알림 줄) 용지 끝의 조각이 칸 아래로 밀려 나간다. 바로 옮기고 같은 되맞춤을 돈다 */
+export function revealFarElement(el: HTMLElement, isFresh = false) {
   const pane = el.closest(".pane-body");
   if (!pane) return;
   const box = el.getBoundingClientRect();
   const frame = pane.getBoundingClientRect();
-  if (!shouldRecenter(box.top, box.bottom, frame.top, frame.bottom)) return;
-  if (box.bottom > frame.top - frame.height && box.top < frame.bottom + frame.height) {
-    revealElement(el);
-    return;
+  const isOff = shouldRecenter(box.top, box.bottom, frame.top, frame.bottom);
+  if (!isFresh) {
+    if (!isOff) return;
+    if (box.bottom > frame.top - frame.height && box.top < frame.bottom + frame.height) {
+      revealElement(el);
+      return;
+    }
   }
-  el.scrollIntoView({ block: pickRevealBlock(box.height, frame.height) });
+  if (isOff) el.scrollIntoView({ block: pickRevealBlock(box.height, frame.height) });
   let frames = 0;
   let held = 0;
   const check = () => {
@@ -590,7 +598,7 @@ export function useAssignPage() {
   const [snapshot, setSnapshot] = useState<{ filter: Filter; keys: string[] } | null>(null);
   const counts: Record<Filter, number> = { unassigned: 0, ai_suggested: 0, on_hold: 0, confirmed: 0, all: rows.length };
   for (const row of rows) {
-    counts[row.status] += 1;
+    if (isStatusRow(row, row.status)) counts[row.status] += 1;
     if (matchesFilter(row, "ai_suggested", liveIndex)) counts.ai_suggested += 1;
   }
   const listKeys = useMemo(() => {
@@ -1542,12 +1550,12 @@ export function useAssignPage() {
   const [spotPick, setSpotPick] = useState<{ rowKey: string; key: string; placeId: string; after: number | null | "none" } | null>(null);
   const pickedSpotKey = spotPick !== null && spotPick.rowKey === activeKey && draftPlace !== null && getDestinationId(draftPlace) === spotPick.placeId && (draftPosition ? draftPosition.after : "none") === spotPick.after ? spotPick.key : null;
 
-  /** onlyHidden - 칸에 조금이라도 보이면 그대로 둔다(보던 자리를 지키는 편집 뒤) */
-  function scrollToUnit(unitId: number, onlyHidden = false) {
+  /** onlyHidden - 칸에 조금이라도 보이면 그대로 둔다(보던 자리를 지키는 편집 뒤). isFresh - 용지가 방금 다시 그려졌다(revealFarElement) */
+  function scrollToUnit(unitId: number, onlyHidden = false, isFresh = false) {
     requestAnimationFrame(() => {
       const id = findUnitElementId(unitId, (testId) => document.querySelector(`[data-testid="${testId}"]`) !== null);
       const target = id === null ? null : document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-      if (target && !(onlyHidden && isElementInPane(target))) revealFarElement(target);
+      if (target && !(onlyHidden && isElementInPane(target))) revealFarElement(target, isFresh);
     });
   }
 
@@ -1578,7 +1586,7 @@ export function useAssignPage() {
   function closePairView(unitId: number | undefined = pickedBoxId ?? undefined) {
     setPairViewDoc(null);
     if (unitId !== undefined) {
-      scrollToUnit(unitId);
+      scrollToUnit(unitId, false, true);
       return;
     }
     // 다시 그려진 용지는 몇 프레임에 걸쳐 높이가 자란다(첫 프레임에 맞추면 그때의 끝에 걸린다, 잰 값) - 자리가 두 프레임 버틸 때까지(길어도 30프레임) 다시 맞춘다.
@@ -3084,7 +3092,7 @@ export function useAssignPage() {
   function readNewWhy(unitId: number): string | null {
     const unit = newModel?.units.get(unitId);
     if (newBoxes.get(unitId)?.isWholeTable) return readWholeTableWhy({ isOldTable: isOldTableRow, isMany: checked.size > 0 || checkedNew.size > 0 });
-    return unit ? readUnlinkableKey(unit, newBoxes.get(unitId), newTabs?.tabOf.get(unitId) ?? "body") : null;
+    return unit ? readUnlinkableKey(unit, newBoxes.get(unitId), newTabs?.tabOf.get(unitId) ?? "body", canLinkHeadings(newView)) : null;
   }
   // 이을 New - New 여럿 고름이 있으면 그것(Shift · Ctrl · ⇧G), 없으면 New 고름 하나. 범위에 쓸려 든 지금 이을 수 없는 박스는 건너뛰고 센다(모두 그렇다면 막는다)
   const newLink = listNewLinkIds(newPicks, checkedNew, readNewWhy);
@@ -4996,6 +5004,14 @@ export function useAssignPage() {
     const hit = line ? { targetId: Number(line.dataset.target), isReadOnly: line.closest(".pg[data-read-only]") !== null, isLinkable: line.dataset.linkable !== undefined } : null;
     return { line, drop: findAssignDrop(hit) };
   }
+  /** 이미 올린 New 문서의 제목 위에 놓았나(F8-R6) - 놓이지 않고 "다시 올린 문서부터 제목을 이을 수 있습니다"를 알린다. 새로 올린 문서의 제목은 문장처럼 받는다(readDropAt) */
+  function warnHeadingDrop(point: DragPoint): boolean {
+    const box = findUnderPoint(point, '[data-pane="new"] :is([data-strip-unit], .su[data-unit])');
+    const unitId = Number(box?.dataset.stripUnit ?? box?.dataset.unit);
+    if (!Number.isFinite(unitId) || readNewWhy(unitId) !== HEADING_WHY_KEY) return false;
+    showToast(t(HEADING_WHY_KEY), "info");
+    return true;
+  }
   /** 포인터 밑의 Old 캡션 자리(표 머리 줄 · 그림 아래)와 끈 줄을 거기 놓으면 할 일(F7 - 캡션이 될 수 있는 글 한 줄이면 붙인다, 거리 제한 없음) */
   function readCaptionDropAt(point: DragPoint, unitIds: readonly number[]): { drop: CaptionDrop; el: HTMLElement } | null {
     const el = findUnderPoint(point, '[data-pane="old"] [data-caption-slot]');
@@ -5146,6 +5162,7 @@ export function useAssignPage() {
       if (isLinkOnlyDrag(rowKeys)) {
         const many = readDropAt(point);
         if (many.drop.kind === "link" && many.line !== null) dropLinkMany(rowKeys, many.drop.targetId, keys.add);
+        else warnHeadingDrop(point);
         return;
       }
       const slot = readCaptionDropAt(point, unitIds);
@@ -5158,6 +5175,7 @@ export function useAssignPage() {
       if (tree.kind !== "none") return;
       const { line, drop } = readDropAt(point, isTableDragRow(rowKeys));
       if ((drop.kind !== "link" && drop.kind !== "link_table") || line === null) {
+        if (warnHeadingDrop(point)) return;
         // 합치기 · 짝 맺기는 줄을 고르지 않는다 - 저장 뒤 따라가기가 합친 박스 · 새 짝 줄을 고른다. 거절이면 아무 일도 없다
         const box = readBoxAt(point, unitIds).drop;
         if (box.kind === "merge") runUnitEdit(shapeOf("old"), { type: "merge", unit_ids: box.unitIds }, t("split.didMerge"), null, false, null, { at: "box", unitId: box.unitIds[0] });

@@ -184,7 +184,8 @@ def test_output_a_places_unwrapped_lines_by_cell_and_the_summary_counts_them(cli
     assert ko[find_unit(view, "7")["id"]]["location"]["place"] == "번호 없는 표 3 · 3행 1열"
     unwrapped = len(_table_lines(view, 0)) + len(_table_lines(view, 2))
     assert summary["unwrapped_rows"] == unwrapped == 12
-    assert summary["old_rows"] == unwrapped + 4  # 제목 · 앞 문장 · 표 2를 가리키는 문장 · 값 표 한 줄
+    # 앞 문장 · 표 2를 가리키는 문장 · 값 표 한 줄 — 아무도 정하지 않은 1수준 제목은 제외(제목)이라 세지 않는다(v1.6.50 F8-R3 · D11)
+    assert summary["old_rows"] == unwrapped + 3
 
 
 def test_two_document_undos_after_a_confirmed_back_to_table_restore_the_first_table(client: TestClient) -> None:

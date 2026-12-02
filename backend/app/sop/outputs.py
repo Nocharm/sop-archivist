@@ -55,6 +55,7 @@ from app.sop.output_rows import (
     count_single_language,
     get_meaning_key,
     get_new_meaning_key,
+    list_counted_rows,
     list_noise_units,
 )
 from app.sop.renumber import (
@@ -75,7 +76,7 @@ from app.sop.snapshot import (
     TargetInfo,
     UnitInfo,
 )
-from app.sop.status import get_cover_status
+from app.sop.status import EXCLUDED_STATUS, get_cover_status
 from app.sop.table_labels import (
     CellPlaceOut,
     TableLabel,
@@ -93,6 +94,8 @@ ORIGIN_NEW_DOC = "new_doc"
 TRANSLATED = "translated"
 # 입구 2 한쪽만 맞춘 짝의 출처 없는 쪽(제품 명세 §7.13 줄 규칙 (4)) — 저장하지 않는 표시 전용 변경 종류
 TRANSLATED_ADDED = "translated_added"
+# 제외(제목) 줄의 표시 전용 변경 종류(F8-R4) — 사람이 정하지 않은 Old 1수준 제목. 저장하지 않는다(판단 행은 미배정 그대로)
+HEADING_EXCLUDED = "heading_excluded"
 # 나눔 문장 번호 — 스무 개를 넘으면 "(21)" 꼴로 이어 간다
 CIRCLED_NUMBERS = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
 DISPOSITION_NODES = {"delete": "delete", "move_external": "move_external"}  # 그 밖(미배정)은 "unassigned"
@@ -150,9 +153,10 @@ class ARow(BaseModel):
     dest_is_note: bool
     confirmed_text: str
     ai_text: str
-    change_type: str  # 저장한 변경 종류, 그리고 표시 전용 translated_added
+    change_type: str  # 저장한 변경 종류, 그리고 표시 전용 translated_added · heading_excluded(제외(제목) 줄)
     remark: str  # 묶음의 Remark — 묶음의 모든 줄에 같은 값
-    status: str  # 옛 단위 줄은 커버 상태, 번역·신규 줄은 새 문장 상태, 저절로 삭제된 줄은 STATUS_DELETED
+    # 옛 단위 줄은 커버 상태(제외(제목)은 status.EXCLUDED_STATUS), 번역·신규 줄은 새 문장 상태, 저절로 삭제된 줄은 STATUS_DELETED
+    status: str
     confirmed_by: str | None  # "이름 (ID)", 디렉터리에 없거나 퇴직이면 ID만(format_confirmer)
     confirmed_at: KstDatetime | None
     group_id: str | None
@@ -1001,8 +1005,14 @@ def _list_row_units(index: _Index, meaning: MeaningRow) -> list[UnitInfo]:
 
 
 def _get_row_disposition(snap: BundleSnapshot, meaning: MeaningRow) -> str:
-    """줄의 처분 — 구성 판단 단위의 처분이 모두 같으면 그 값, 아니면 미배정(일부만 판단한 줄은 갈 곳 없음, 제품 명세 §7.13 요약 숫자)."""
-    dispositions = {snap.decisions[unit_id].disposition for unit_id in meaning.unit_ids}
+    """줄의 처분 — 구성 판단 단위의 처분이 모두 같으면 그 값, 아니면 미배정(일부만 판단한 줄은 갈 곳 없음, 제품 명세 §7.13 요약 숫자).
+
+    줄에 섞인 제외(제목) 단위(사람이 정하지 않은 1수준 제목, F8-R3)는 보지 않는다 — 짝의 다른 쪽이 정한 처분이 줄의 처분이다.
+    """
+    dispositions = {
+        snap.decisions[unit_id].disposition for unit_id in meaning.unit_ids
+        if get_cover_status(snap.units[unit_id], snap.decisions, top_headings=snap.top_heading_ids) != EXCLUDED_STATUS
+    }
     return dispositions.pop() if len(dispositions) == 1 else "unassigned"
 
 
@@ -1474,12 +1484,15 @@ def _build_unit_rows(
         )
         if part
     ]
+    status = get_cover_status(unit, snap.decisions, top_headings=snap.top_heading_ids)
     if not dests:
         dest_kind = DISPOSITION_NODES.get(decision.disposition, "")
+        # 제외(제목) 줄은 보낸 곳 없이 변경 종류만 '제외(제목)' — 삭제가 아니라 취소선을 긋지 않는다(F8-R4)
+        change_type = "deleted" if dest_kind == "delete" else HEADING_EXCLUDED if status == EXCLUDED_STATUS else ""
         dests = [
             _Dest(
                 dest_kind, decision.move_target_code if dest_kind == "move_external" else "", "", "", "", False, "", "",
-                "deleted" if dest_kind == "delete" else "", [],
+                change_type, [],
             )
         ]
     return [
@@ -1490,7 +1503,7 @@ def _build_unit_rows(
             dest_kind=dest.kind, dest_doc_code=dest.doc_code, dest_doc_title=dest.doc_title,
             dest_location=dest.location, dest_number=dest.number, dest_is_note=dest.is_note,
             confirmed_text=dest.confirmed_text, ai_text=dest.ai_text, change_type=dest.change_type, remark=slot.remark,
-            status=get_cover_status(unit, snap.decisions), confirmed_by=format_confirmer(decision.confirmed_by, ctx.people),
+            status=status, confirmed_by=format_confirmer(decision.confirmed_by, ctx.people),
             confirmed_at=decision.confirmed_at, group_id=index.unit_groups.get(decision_unit_id), warnings=dest.warnings,
             lang=unit.lang, step_no=ctx.steps.steps.get(unit.id, ""), description=_format_description(index, unit),
             dest_steps=list(dest.steps),
@@ -1782,7 +1795,7 @@ def build_output_b(snap: BundleSnapshot, lang: Lang) -> FlowGraph:
     for unit in list_noise_units(snap):
         old_counts[unit.document_id] += 1
         edge_counts[(unit.document_id, DISPOSITION_NODES["delete"])] += 1
-    for meaning in build_meaning_rows(snap):
+    for meaning in list_counted_rows(snap):  # 제외(제목) 줄은 흐르지 않는다 — 진행 숫자 · 요약과 같은 줄
         document_id = snap.units[meaning.unit_ids[0]].document_id
         old_counts[document_id] += 1
         disposition = _get_row_disposition(snap, meaning)
@@ -2188,9 +2201,10 @@ def build_summary(snap: BundleSnapshot) -> Summary:
 
     저절로 삭제된 줄은 결과물 A의 줄처럼 old_rows·assigned에 더하고 종류마다 따로 센다(Summary 참고).
     확정률은 판단 줄의 상태 기준(소수 넷째 자리, 줄이 없으면 0). 번역은 결과물 A 묶음 짓기를 그대로 센다.
+    제외(제목) 줄은 진행 숫자처럼 어느 숫자에도 들지 않는다(F8-R3 · D11) — 결과물 A에만 '제외(제목)' 줄로 남는다.
     """
     index = _build_index(snap)
-    rows = build_meaning_rows(snap)
+    rows = list_counted_rows(snap)
     dispositions = Counter(_get_row_disposition(snap, meaning) for meaning in rows)
     confirmed = sum(meaning.status == "confirmed" for meaning in rows)
     noise_counts = Counter(unit.noise_kind for unit in list_noise_units(snap))
@@ -2228,7 +2242,9 @@ def _is_unwrapped_cell(unit: UnitInfo) -> bool:
 
 @dataclass(frozen=True)
 class ReviewFacts:
-    row_status_counts: Counter[str]  # 줄 상태 → 줄 수 (진행 숫자와 같은 줄 규칙 — 짝 하나·짝 없는 단위 하나가 한 줄. 그림까지 센다)
+    # 줄 상태 → 줄 수 (진행 숫자와 같은 줄 규칙 — 짝 하나·짝 없는 단위 하나가 한 줄. 그림까지 센다). 제외(제목) 줄은 "excluded"로 세어
+    # 미배정 · 보류에 들지 않는다 — 검토 요청을 막지 않는다(F8-R3)
+    row_status_counts: Counter[str]
     figure_status_counts: Counter[str]  # 그 가운데 그림 줄 — 진행 숫자는 그림을 따로 세므로 막는 이유가 그림 수를 함께 말한다
     duplicate_unit_ids: list[int]  # 서로 다른 새 문서 둘 이상으로 간 판단 단위(칸 문장은 표 단위로 접는다), id 순
     caption_ref_warnings: tuple[CaptionRefWarning, ...] = ()  # 표·그림 참조 경고(build_renumbering) — 막지 않는다

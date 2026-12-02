@@ -77,7 +77,7 @@ def _list_expected_c_items(expected: dict) -> list[tuple]:
         for spec in specs.values()
     ]
     items += [
-        (spec["doc"], f"path:{spec['section_path']}", "sentence", _mask_numbers(spec["text"]), "new")
+        (spec["doc"], f"path:{spec['section_path']}", spec.get("kind", "sentence"), _mask_numbers(spec["text"]), "new")
         for spec in expected["match"]["new_texts"]
     ]
     return sorted(items)

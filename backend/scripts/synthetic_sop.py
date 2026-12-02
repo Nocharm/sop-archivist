@@ -34,6 +34,7 @@ expected.json 형식:
     출처 없는 캡션 — 써 넣은 캡션, 변경 종류 new)를 갖는다. 배정한 표·그림은 캡션이 있어야 확정되므로 표·그림 답마다 캡션 새 문장이 있다.
   - `demo_unassigned`(true면 데모 시드의 "분류 절반" 묶음에서 저장하지 않고 미배정으로 둔다 — 캡션 없는 표가 화면 스모크에 남게).
 - `match`: 입구 2. `identical_count`(같은 글자 후보 수), `new_texts`([{doc, text, lang, section_path}] — 짝 없는 새 문장, 신규).
+  새 문서의 제목도 새 문장이라(v1.6.50 F8, `kind`가 "heading", 절 경로는 그 제목까지) 옛 문서에 짝이 없는 제목은 여기에 신규로 든다.
 - `omitted`: {doc, text, occurrence} — 일부러 남기는 누락. answers에도 들어 있고(혼자인 group) 검토 요청 거절을 본 뒤 저장한다.
 
 요약 숫자·결과물 B의 기대값은 싣지 않는다 — 줄(짝 하나·짝 없는 단위 하나)로 세는데 짝은 서버가 업로드 때 맺어 생성기가 미리
@@ -45,6 +46,7 @@ import json
 import re
 import zipfile
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from io import BytesIO
@@ -731,12 +733,17 @@ def _build_old_7(sheet: _AnswerSheet) -> tuple[bytes, list[dict]]:
     return _save_docx(document), edits
 
 
-def _build_wi_05() -> bytes:
+def _list_new_headings(doc: str, headings: Iterable[tuple[str, str]]) -> list[dict]:
+    """입구 2 새 문서의 제목 새 문장(v1.6.50 F8) — 옛 문서에 짝이 없어 신규로 확정한다(안 하면 미배정 새 문장이 검토 요청을 막는다)."""
+    return [{"doc": doc, "text": text, "lang": lang, "section_path": text, "kind": "heading"} for text, lang in headings]
+
+
+def _build_wi_05() -> tuple[bytes, list[dict]]:
     """WI-05 Hanil 세척 — 입구 2 새 문서(한/영 연달아). 한/영 절 제목 한 쌍 아래 한/영 짝 문장 두 쌍."""
     document = _new_docx(PAIR_MATCH_CODE, "Hanil Centrifuge Cleaning")
     _add_paragraphs(document, WI05_HEADING_KO, WI05_HEADING_EN, style="Heading 1")
     _add_paragraphs(document, ROTOR_CLEAN[1][0], ROTOR_CLEAN[1][1], RING_CHECK[1][0], RING_CHECK[1][1])
-    return _save_docx(document)
+    return _save_docx(document), _list_new_headings(PAIR_MATCH_CODE, ((WI05_HEADING_KO, "ko"), (WI05_HEADING_EN, "en")))
 
 
 def _build_wi_04() -> tuple[bytes, list[dict]]:
@@ -750,7 +757,10 @@ def _build_wi_04() -> tuple[bytes, list[dict]]:
     for heading, texts in sections:
         document.add_paragraph(heading, style="Heading 1")
         _add_paragraphs(document, *texts)
-    new_texts = [{"doc": MATCH_CODE, "text": LOGBOOK, "lang": "en", "section_path": WI04_AFTER_USE}]
+    new_texts = [
+        *_list_new_headings(MATCH_CODE, ((heading, "en") for heading, _ in sections)),
+        {"doc": MATCH_CODE, "text": LOGBOOK, "lang": "en", "section_path": WI04_AFTER_USE},
+    ]
     return _save_docx(document), new_texts
 
 
@@ -785,6 +795,8 @@ def build_synthetic_bundle(out_dir: Path) -> SyntheticBundle:
     old_6 = _build_old_6(sheet)
     old_7, caption_edits = _build_old_7(sheet)
     wi_04, new_texts = _build_wi_04()
+    wi_05, wi_05_headings = _build_wi_05()
+    new_texts = [*new_texts, *wi_05_headings]
     files = (
         # (파일 이름, 바이트, 쪽, 언어 배치, 새 문서 종류, 부모 번호)
         ("SYNTHETIC_OLD-1_Eppendorf_Centrifuge_and_Microcentrifuge.docx", old_1, "old", "interleaved", None, None),
@@ -795,7 +807,7 @@ def build_synthetic_bundle(out_dir: Path) -> SyntheticBundle:
         ("SYNTHETIC_WI-04_Labogene_Centrifuge_Operation.docx", wi_04, "new", "en_only", "wi", SOP_CODE),
         # 기존 문서 뒤에 둔다 — 앞 문서의 업로드 순서·답 순서(group 번호)가 그대로여야 데모·스모크가 같은 줄을 본다
         ("SYNTHETIC_OLD-6_Hanil_Centrifuge_Cleaning.docx", old_6, "old", "interleaved", None, None),
-        ("SYNTHETIC_WI-05_Hanil_Centrifuge_Cleaning.docx", _build_wi_05(), "new", "interleaved", "wi", SOP_CODE),
+        ("SYNTHETIC_WI-05_Hanil_Centrifuge_Cleaning.docx", wi_05, "new", "interleaved", "wi", SOP_CODE),
         ("SYNTHETIC_OLD-7_Tables_Figures_Captions.docx", old_7, "old", "interleaved", None, None),
     )
     documents = []

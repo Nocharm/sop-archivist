@@ -64,11 +64,14 @@ def test_written_sentences_lists_match_doc_sentences_in_order(client: TestClient
     rows = _list_written(client, bundle_id)
 
     assert [row["target_id"] for row in rows] == top_level
-    assert [row["text"] for row in rows] == ["합성 장비를 켠다.", "합성 라벨을 붙인다."]
+    # 새로 올린 문서는 제목도 이을 수 있는 줄이다(F8) — 제 절의 첫 줄
+    assert [(row["kind"], row["text"]) for row in rows] == [
+        ("heading", "1. 준비"), ("sentence", "합성 장비를 켠다."), ("sentence", "합성 라벨을 붙인다."),
+    ]
     assert {row["section_path"] for row in rows} == {"1. 준비"}
     assert len({row["target_doc_id"] for row in rows}) == 1
     assert rows[0]["target_doc_id"] == new_doc["target_doc_id"]
-    assert all(row["source_unit_ids"] == [] and row["kind"] == "sentence" for row in rows)
+    assert all(row["source_unit_ids"] == [] for row in rows)
 
 
 def test_written_sentences_carry_table_cells_and_figure_block(client: TestClient) -> None:

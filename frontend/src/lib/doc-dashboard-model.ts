@@ -41,7 +41,8 @@ export function buildDocDashboard(
   const rowsByDoc = new Map<number, number>();
   let total = 0;
   for (const row of rows) {
-    if (row.documentId !== docId) continue;
+    // 제외(제목) 줄은 진행 수처럼 세지 않는다(F8-R3)
+    if (row.documentId !== docId || row.excluded) continue;
     const isDecided = row.status === "confirmed";
     if (isFigureRow(row, unitMap)) {
       figures.total += 1;

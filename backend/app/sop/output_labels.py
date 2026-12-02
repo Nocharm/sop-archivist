@@ -56,9 +56,12 @@ LABELS = {
             # 그대로는 두 언어 모두 "=" — 읽는 사람에게 필요한 것은 원문 그대로인가 아닌가뿐이다(설계 2026-11-20-change-type-two D3)
             "as_is": "=", "rewritten": "수정", "split": "나눔", "merged": "합침",
             "translated": "번역", "deleted": "삭제", "new": "신규",
-            "translated_added": "번역 · 추가", "heading": "칸 제목",
+            "translated_added": "번역 · 추가", "heading": "칸 제목", "heading_excluded": "제외(제목)",
         },
-        statuses={"unassigned": "미배정", "ai_suggested": "AI 제안", "confirmed": "확정", "on_hold": "보류", "deleted": "삭제"},
+        statuses={
+            "unassigned": "미배정", "ai_suggested": "AI 제안", "confirmed": "확정", "on_hold": "보류", "deleted": "삭제",
+            "excluded": "제외(제목)",
+        },
         dest_kinds={"sop": "새 SOP", "wi": "WI", "delete": "삭제", "move_external": "다른 문서로 이동"},
         unassigned="미배정",
         parts={"header": "머리말", "footer": "꼬리말", "footnote": "각주", "endnote": "미주", "textbox": "텍스트 상자"},
@@ -99,11 +102,11 @@ LABELS = {
         change_types={
             "as_is": "=", "rewritten": "Modified", "split": "Split", "merged": "Merged",
             "translated": "Translated", "deleted": "Deleted", "new": "New",
-            "translated_added": "Translated · Added", "heading": "Slot heading",
+            "translated_added": "Translated · Added", "heading": "Slot heading", "heading_excluded": "Excluded (heading)",
         },
         statuses={
             "unassigned": "Unassigned", "ai_suggested": "AI suggested", "confirmed": "Confirmed", "on_hold": "On hold",
-            "deleted": "Deleted",
+            "deleted": "Deleted", "excluded": "Excluded (heading)",
         },
         dest_kinds={"sop": "New SOP", "wi": "WI", "delete": "Deleted", "move_external": "Moved to another document"},
         unassigned="Unassigned",

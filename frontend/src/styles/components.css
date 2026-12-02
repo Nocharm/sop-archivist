@@ -1887,6 +1887,8 @@
   .schip[data-tone="on_hold"] { --sc-ink: var(--st-hold-ink); --sc-tint: var(--st-hold-tint); }
   .schip[data-tone="confirmed"] { --sc-ink: var(--accent); --sc-tint: var(--accent-tint); }
   .schip[data-tone="all"] { --sc-ink: var(--ink-2); --sc-tint: var(--sunken); }
+  /* 제외(제목) - 할 일도 정한 일도 아니라 미배정보다 조용하게(테두리 없음) */
+  .schip[data-tone="excluded"] { --sc-ink: var(--st-none-ink); --sc-tint: var(--sunken); }
   .schip[data-tone="danger"] { --sc-ink: var(--danger-ink); --sc-tint: var(--danger-tint); }
   .schip-btn { height: 26px; gap: 5px; padding: 0 8px 0 7px; cursor: pointer; transition: background var(--dur-fast), color var(--dur-fast); }
   .schip-btn:hover { background: color-mix(in oklab, var(--sc-ink) 14%, var(--sc-tint)); }
@@ -2053,6 +2055,8 @@
   /* 확정한 조각의 간 곳 - 이어진 문장이면 단추(누르면 New 문서의 그 문장으로) */
   .strip-note { display: flex; align-items: center; gap: 4px; margin-top: 2px; font: 600 var(--fs-micro) / 16px var(--font-mono); color: var(--st-ok-ink); text-align: left; }
   .strip-note.is-delete { color: var(--danger-ink); }
+  /* 제외(제목) 줄 - 사람이 정하지 않은 1수준 제목(진행 수에서 빠진다). 간 곳(초록) · 삭제(빨강)와 달리 조용한 회색 */
+  .strip-note.is-excluded { color: var(--st-none-ink); }
   /* AI 추천 간 곳 - 사람이 정한 간 곳과 같은 자리, 보라 점선으로 아직 제안임을 */
   .strip-note.is-ai { color: var(--st-ai-ink); }
   .strip-note.is-ai > .strip-note-text { border-bottom: 1px dashed currentColor; }

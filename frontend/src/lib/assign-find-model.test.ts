@@ -30,6 +30,12 @@ describe("buildFindDocs", () => {
     expect(DOCS.map((doc) => [doc.code, doc.entries.map((entry) => entry.targetId)])).toEqual([["SOP-0100", [11, 12, 13]], ["WI-0200", [21, 22]], ["WI-0300", [31]]]);
     expect(DOCS[0].entries[0].needle).toBe("record the room temperature");
   });
+
+  // 새로 올린 New 문서의 제목 줄(F8)도 찾기에 걸린다 - 그림 줄은 글이 없어 보지 않는다
+  it("lists a heading line like a sentence line", () => {
+    const docs = buildFindDocs([sentence(1, 11, "5. Cleaning procedure", { kind: "heading" }), sentence(1, 12, "", { kind: "figure" })]);
+    expect(docs[0].entries.map((entry) => [entry.targetId, entry.needle])).toEqual([[11, "cleaning procedure"]]);
+  });
 });
 
 describe("findInNewDocs", () => {

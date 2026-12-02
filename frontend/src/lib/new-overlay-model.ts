@@ -4,6 +4,7 @@ import type { BundleCell, ChangeType, UnitLang, ViewUnit, WrittenSentence } from
 import { getNewRowKey } from "@/lib/composed-model";
 import { readNewAiSectionKey, type NewAiBand, type NewAiFilter, type NewAiMark } from "@/lib/new-ai-filter-model";
 import { readWrittenRefMark } from "@/lib/ref-model";
+import { isTextTarget } from "@/lib/target-kind";
 
 /** 박스의 모양 - 출처 없는 New에서 고른 것, 이은 곳(간 곳), 이을 후보, 출처 없음 */
 export type NewBoxState = "focus" | "picked" | "candidate" | "unsourced";
@@ -21,6 +22,7 @@ export interface NewCellNote {
 export interface NewBox {
   unitId: number;
   targetId: number;
+  /** sentence는 글을 지닌 최상위 줄 - 문장과, 새로 올린 문서의 제목(F8) */
   kind: "sentence" | "cell" | "bundle";
   lang: UnitLang;
   /** 이은 Old 단위(출처 순서) */
@@ -98,7 +100,7 @@ function listRawBoxes(rows: readonly WrittenSentence[]): RawBox[] {
     const own: RawBox[] =
       row.new_unit_id == null
         ? []
-        : [{ row, unitId: row.new_unit_id, targetId: row.target_id, kind: row.kind === "sentence" ? "sentence" : "bundle", lang: row.lang, sourceIds: row.source_unit_ids, isAi: row.status === "ai_suggested", isOpen: row.status !== "confirmed", changeType: row.change_type, place: null, cellAt: null }];
+        : [{ row, unitId: row.new_unit_id, targetId: row.target_id, kind: isTextTarget(row.kind) ? "sentence" : "bundle", lang: row.lang, sourceIds: row.source_unit_ids, isAi: row.status === "ai_suggested", isOpen: row.status !== "confirmed", changeType: row.change_type, place: null, cellAt: null }];
     const cells = (row.table?.cells ?? []).flatMap((cell): RawBox[] =>
       cell.new_unit_id == null
         ? []
@@ -200,13 +202,20 @@ export function readOverlayKey(boxes: ReadonlyMap<number, NewBox>, unitIds: Read
   return [...unitIds].flatMap((id) => boxes.get(id) ? `${id}:${boxes.get(id)?.key}` : []).join(";");
 }
 
-/** 이 박스에 Old 줄을 이을 수 없는 까닭(문구 키) - 이을 수 있으면 null. part는 그 박스가 놓인 탭(본문 · 머리말 · 꼬리말 · 그림) */
-export function readUnlinkableKey(unit: ViewUnit, box: NewBox | undefined, part: string): string | null {
+/** 이미 올린 New 문서의 제목에 이으려 할 때의 까닭(F8-R6) - 끌어 놓았을 때는 이 까닭만 알림으로도 띄운다(use-assign-page warnHeadingDrop) */
+export const HEADING_WHY_KEY = "assign.newPaper.why.heading";
+
+/**
+ * 이 박스에 Old 줄을 이을 수 없는 까닭(문구 키) - 이을 수 있으면 null. part는 그 박스가 놓인 탭(본문 · 머리말 · 꼬리말 · 그림).
+ * linksHeadings - 그 문서가 제목도 새 문장을 갖는 규칙으로 올라갔나(target-kind canLinkHeadings). 새로 올린 문서의 제목은 박스가 있어 문장처럼
+ * 이어지고(F8-R2), 이미 올린 문서의 제목은 "다시 올린 문서부터"를 알린다(F8-R6)
+ */
+export function readUnlinkableKey(unit: ViewUnit, box: NewBox | undefined, part: string, linksHeadings = false): string | null {
   // 통째로 고른 New 표는 Old 표를 표째로 잇는다(F4) - Old 쪽 조건은 부르는 쪽이 본다(table-link-model readWholeTableWhy)
   if (box?.isLinkable || box?.isWholeTable) return null;
   if (unit.noise_kind) return "assign.newPaper.why.noise";
   if (part === "header" || part === "footer") return "assign.newPaper.why.repeated";
-  if (unit.kind === "heading") return "assign.newPaper.why.heading";
+  if (unit.kind === "heading") return linksHeadings ? "assign.newPaper.why.noTarget" : HEADING_WHY_KEY;
   if (unit.kind === "caption") return "assign.newPaper.why.caption";
   if (box !== undefined || unit.kind === "table" || unit.kind === "figure") return "assign.newPaper.why.bundle";
   return "assign.newPaper.why.noTarget";

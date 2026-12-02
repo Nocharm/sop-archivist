@@ -8,13 +8,14 @@ import { describe, expect, it } from "vitest";
 import type { ChangeType, CoverStatus, Disposition, NumberStyle, UnitLang } from "./api-sop";
 import { buildBlockPlaces, readCaptionHead } from "./caption-slot-model";
 import { planContinue } from "./continue-number-model";
-import { findReopenedUnitIds, readUnitChangeType } from "./classify-model";
+import { findReopenedUnitIds, isTitleExcluded, readRowState, readUnitChangeType } from "./classify-model";
 import { normalizeIdentity } from "./identity-text";
 import { MAX_NUMBER_CHARS, planFollow } from "./number-model";
 import { countChangeSources, planPairLink, type PairLinkOld } from "./pair-link-model";
 import cases from "./rule-cases.json";
 import { getRowLevels, MAX_LEVEL } from "./strip-pill-model";
 import { planTableLink } from "./table-link-model";
+import { RULE_HEADING_TARGET, TEXT_TARGET_KINDS } from "./target-kind";
 import { BULLET_SYMBOLS, getSectionDepths, MAX_BULLET_LEVEL, MAX_INDENT_LEVEL, NUMBER_STYLES, numberLines } from "./section-number";
 import { orderUnwrapped, orderUnwrappedLines } from "./unwrap-order-model";
 
@@ -28,6 +29,8 @@ describe("rule cases shared with the backend", () => {
       BULLET_SYMBOLS: [...BULLET_SYMBOLS],
       MAX_NUMBER_CHARS,
       MAX_ROW_LEVEL: MAX_LEVEL,
+      RULE_HEADING_TARGET,
+      TEXT_TARGET_KINDS: [...TEXT_TARGET_KINDS],
     }).toEqual({ ...cases.constants, NUMBER_STYLES: undefined });
     // The frontend orders styles for its buttons; the set of values must match.
     expect([...NUMBER_STYLES].sort()).toEqual([...cases.constants.NUMBER_STYLES].sort());
@@ -94,6 +97,14 @@ describe("rule cases shared with the backend", () => {
   it.each(cases.hidden_links.map((c, i) => ({ ...c, i })))("findReopenedUnitIds case $i matches hidden_sections.find_reopened_unit_ids", ({ units, hidden, reopened }) => {
     const rows = units.map((unit) => ({ unit_id: unit.unit_id, group_unit_id: unit.group_unit_id, status: unit.status as CoverStatus, target_ids: unit.target_ids, decision: { disposition: unit.disposition as Disposition } }));
     expect([...findReopenedUnitIds(rows, new Set(hidden))].sort((a, b) => a - b)).toEqual(reopened);
+  });
+
+  it.each(cases.title_excluded.map((c, i) => ({ ...c, i })))("excluded heading case $i matches status.is_title_excluded and the row status", ({ units, excluded, row_status }) => {
+    const flags = units.map((unit) => isTitleExcluded(unit.is_top_heading, unit.status as CoverStatus));
+    expect(flags).toEqual(excluded);
+    // The backend row status puts "excluded" last; the screen keeps the four stored statuses and carries the exclusion as a flag.
+    const row = readRowState(units.map((unit, index) => ({ status: unit.status as CoverStatus, title_excluded: flags[index] })));
+    expect(row.excluded ? "excluded" : row.status).toBe(row_status);
   });
 
   it.each(cases.identity_text.map((c, i) => ({ ...c, i })))("normalizeIdentity case $i matches identity_text.normalize_identity", ({ text, normalized }) => {

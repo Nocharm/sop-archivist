@@ -161,8 +161,8 @@ def test_hidden_targets_are_the_sentences_and_table_cells_under_the_heading(clie
     hidden = run_in_session(lambda session: load_hidden_target_ids(session, bundle.id))
     sections = run_in_session(lambda session: load_hidden_sections(session, [bundle.new_document_id]))
 
-    # 표 단위의 글은 비었다 — 표 새 문장도 숨긴 것에 든다
-    assert _load_target_units(bundle.id, sorted(hidden)) - {""} == {SUMMARY_LINE, SUB_LINE, *CELLS[0], *CELLS[1]}
+    # 표 단위의 글은 비었다 — 표 새 문장도 숨긴 것에 든다. 새로 올린 문서는 제목도 새 문장이라(F8) 숨긴 제목과 그 아래 제목까지 든다
+    assert _load_target_units(bundle.id, sorted(hidden)) - {""} == {SUMMARY, SUMMARY_LINE, SUB, SUB_LINE, *CELLS[0], *CELLS[1]}
     (section,) = sections
     assert (section.id, section.heading_unit_id, section.sentence_count) == (hidden_id, find_unit(view, SUMMARY)["id"], 6)
     assert find_unit(view, BODY_LINE)["id"] not in section.unit_ids and find_unit(view, SUB)["id"] in section.unit_ids
@@ -175,7 +175,7 @@ def test_a_lower_heading_hides_only_its_own_section(client: TestClient) -> None:
 
     hidden = run_in_session(lambda session: load_hidden_target_ids(session, bundle.id))
 
-    assert _load_target_units(bundle.id, sorted(hidden)) - {""} == {SUB_LINE, *CELLS[0], *CELLS[1]}
+    assert _load_target_units(bundle.id, sorted(hidden)) - {""} == {SUB, SUB_LINE, *CELLS[0], *CELLS[1]}
 
 
 def test_the_view_lists_hidden_sections_of_a_new_document(client: TestClient) -> None:
@@ -592,6 +592,20 @@ def _read_c_items(client: TestClient, bundle: MatchBundle) -> list[dict]:
     return [item for section in doc["sections"] for item in section["items"]]
 
 
+def _load_stored_order(bundle: MatchBundle) -> list[int]:
+    """그 새 문서 최상위 줄의 저장된 차례(order_index) — 결과물 C는 절마다 다시 모아 보이므로 끼운 자리는 이것으로 본다."""
+
+    async def _load(session: AsyncSession) -> list[int]:
+        rows = await session.scalars(
+            select(TargetSentence.id)
+            .where(TargetSentence.target_doc_id == bundle.target_doc_id, TargetSentence.parent_target_id.is_(None))
+            .order_by(TargetSentence.order_index, TargetSentence.id)
+        )
+        return list(rows)
+
+    return run_in_session(_load)
+
+
 def _put_order(client: TestClient, bundle: MatchBundle, target_ids: Sequence[int]):
     revision = _get_json(client, bundle, "")["revision"]
     return client.put(
@@ -651,7 +665,7 @@ def test_reordering_keeps_a_hidden_sentence_behind_the_shown_one_it_followed(cli
     expected = []
     for target_id in shown[::-1]:
         expected += [target_id, *hidden] if target_id == anchor else [target_id]
-    assert [item["target_id"] for item in _read_c_items(client, bundle)] == expected
+    assert _load_stored_order(bundle) == expected
 
 
 def test_a_hidden_sentence_sent_in_the_order_is_unknown(client: TestClient) -> None:

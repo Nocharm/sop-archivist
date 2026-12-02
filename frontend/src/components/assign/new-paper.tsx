@@ -21,6 +21,7 @@ import { readOverlayKey, readTableLinks, readUnlinkableKey, type NewBox, type Ne
 import { listPartSheets, listTabKeys, type FigureRowMode, type PaperItem, type PaperModel, type PaperTabKey, type PaperTabs } from "@/lib/paper-model";
 import { buildPickScope, resolveBoxUnit, type PickScope } from "@/lib/pick-scope-model";
 import { findUnitTable, isAllFolded } from "@/lib/table-tab-model";
+import { canLinkHeadings } from "@/lib/target-kind";
 import type { FoldedTables } from "@/lib/use-folded-tables";
 
 export interface NewPaperProps {
@@ -323,7 +324,7 @@ export function NewPaper(props: NewPaperProps) {
     },
     readWhy: (id) => {
       const unit = model?.units.get(id);
-      const key = unit ? readUnlinkableKey(unit, boxes.get(id), activeTab) : null;
+      const key = unit ? readUnlinkableKey(unit, boxes.get(id), activeTab, canLinkHeadings(props.view)) : null;
       return key === null ? null : t(key);
     },
   };
