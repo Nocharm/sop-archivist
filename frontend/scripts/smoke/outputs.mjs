@@ -113,12 +113,12 @@ await runStep("outputs: A, B, C and the Excel preview", { drafting: true }, asyn
   await page.locator('[data-testid="outputs-tab-b"]').click();
   await wait(page, "output-b");
   check("B shows flows from old documents", (await getText(page, "output-b")).includes("OLD-1"));
-  // Export Excel은 미리보기 창을 먼저 연다 - 파일과 같은 시트 네 장(C는 숨겨 두었다), 받기는 창에서
+  // Export Excel은 미리보기 창을 먼저 연다 - 파일과 같은 시트 다섯 장(Restructuring · Tracking · B · Info · Documents, C는 숨겨 두었다), 받기는 창에서
   await page.locator('[data-testid="outputs-export-open"]').click();
   await wait(page, "export-preview");
   await wait(page, "export-preview-sheet");
   const tabs = await page.locator('[data-testid^="export-preview-tab-"]').allInnerTexts();
-  check("the preview has the four sheet tabs in file order", JSON.stringify(tabs.map((name) => name.trim())) === JSON.stringify(["A Comparison", "B Flow", "Info", "Documents"]), JSON.stringify(tabs));
+  check("the preview has the five sheet tabs in file order", JSON.stringify(tabs.map((name) => name.trim())) === JSON.stringify(["Restructuring", "Tracking", "B Flow", "Info", "Documents"]), JSON.stringify(tabs));
   await takeShot("sop-outputs-preview.png");
   const download = page.waitForEvent("download", { timeout: T });
   await page.locator('[data-testid="export-preview-download"]').click();
@@ -146,7 +146,7 @@ await runStep("outputs: export preview folds TOC rows and Output A keeps them as
   await page.locator('[data-testid="outputs-export-open"]').click();
   await wait(page, "export-preview-sheet");
   const folded = page.locator('[data-testid^="export-preview-toc-"][data-toc="folded"]');
-  check("the A sheet folds the contents rows into one line", (await folded.count()) === 1 && (await folded.innerText()).includes(`${TOC_LINES} lines`), await folded.first().innerText());
+  check("the Restructuring sheet folds the contents rows into one line", (await folded.count()) === 1 && (await folded.innerText()).includes(`${TOC_LINES} lines`), await folded.first().innerText());
   const rowsBefore = await page.locator('[data-testid="export-preview-body"] tr').count();
   await folded.click();
   await page.locator('[data-testid^="export-preview-toc-"][data-toc="open"]').waitFor({ timeout: T });
@@ -159,8 +159,8 @@ await runStep("outputs: export preview folds TOC rows and Output A keeps them as
   await page.locator('[data-testid="export-preview"]').waitFor({ state: "detached", timeout: T });
 });
 
-// 시트 보기(MD 2 S1) - 폭에 맞춘 한 장이라 20번째 열 머리까지 틀 안에 보이고, 스크롤바 없이 끌면 본문 transform이 바뀐다.
-// 높이가 낮은 창(560px)에서 본다 - 반쯤 한 묶음의 A 시트가 창 높이에 다 들어가면 옮길 것이 없어 끌기를 확인할 수 없다. 목차 줄 펼침은 위 "outputs: export preview folds TOC rows …"가 본다.
+// 시트 보기(MD 2 S1) - 폭에 맞춘 한 장이라 마지막(9번째) 열 머리까지 틀 안에 보이고, 스크롤바 없이 끌면 본문 transform이 바뀐다.
+// 높이가 낮은 창(560px)에서 본다 - 반쯤 한 묶음의 Restructuring 시트가 창 높이에 다 들어가면 옮길 것이 없어 끌기를 확인할 수 없다. 목차 줄 펼침은 위 "outputs: export preview folds TOC rows …"가 본다.
 await runStep("outputs: export preview fits the sheet, drags and switches tabs", {}, async ({ page, takeShot }) => {
   await page.setViewportSize({ width: 1280, height: 560 });
   await page.goto(`${BASE}/bundles/${halfBundleId}/outputs`);
@@ -179,11 +179,11 @@ await runStep("outputs: export preview fits the sheet, drags and switches tabs",
       scrollbars: [...document.querySelectorAll('[data-testid="export-preview-sheet"], [data-testid="export-preview-sheet"] *')].some((el) => ["auto", "scroll"].includes(getComputedStyle(el).overflowY) || ["auto", "scroll"].includes(getComputedStyle(el).overflowX)),
     };
   });
-  check("the preview draws all 20 column heads", fit.count === 20, JSON.stringify(fit));
-  check("the 20th column head (Checks) shows inside the sheet", fit.inside && fit.lastText === "Checks", JSON.stringify(fit));
+  check("the preview draws all 9 column heads", fit.count === 9, JSON.stringify(fit));
+  check("the 9th column head (Justification) shows inside the sheet", fit.inside && fit.lastText === "Justification", JSON.stringify(fit));
   check("the preview has no horizontal page overflow", !fit.pageOverflow);
   check("the sheet has no scroll box", !fit.scrollbars);
-  check("the A sheet carries the column bands", (await page.locator('[data-testid="export-preview-head"] .sv-band').count()) === 4);
+  check("the Restructuring sheet carries the As-is and To-be bands", (await page.locator('[data-testid="export-preview-head"] .sv-band').count()) === 2);
   const frame = page.locator('[data-testid="export-preview-sheet"]');
   check("the sheet is movable in a low window", (await frame.getAttribute("data-movable")) !== null);
   const body = page.locator('[data-testid="export-preview-body"]');
@@ -200,9 +200,10 @@ await runStep("outputs: export preview fits the sheet, drags and switches tabs",
   await page.waitForFunction(() => document.querySelector('[data-testid="export-preview-body"]')?.style.transform === "translate(0px, 0px)", null, { timeout: T });
   check("the wheel scrolls back to the top", true);
   await takeShot("sop-outputs-preview-fit.png");
-  await page.locator('[data-testid="export-preview-tab-1"]').click();
-  await page.waitForFunction(() => document.querySelector('[data-testid="export-preview-tab-1"]')?.getAttribute("aria-pressed") === "true", null, { timeout: T });
-  check("switching to B Flow drops the A bands", (await page.locator('[data-testid="export-preview-head"] .sv-band').count()) === 0);
+  // 탭 차례는 Restructuring · Tracking · B Flow … - B Flow는 셋째(index 2)
+  await page.locator('[data-testid="export-preview-tab-2"]').click();
+  await page.waitForFunction(() => document.querySelector('[data-testid="export-preview-tab-2"]')?.getAttribute("aria-pressed") === "true", null, { timeout: T });
+  check("switching to B Flow drops the Restructuring bands", (await page.locator('[data-testid="export-preview-head"] .sv-band').count()) === 0);
   await page.keyboard.press("Escape");
   await page.locator('[data-testid="export-preview"]').waitFor({ state: "detached", timeout: T });
 });

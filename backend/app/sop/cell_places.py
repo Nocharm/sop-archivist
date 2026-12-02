@@ -18,23 +18,12 @@ from app.sop.table_labels import (
     TableLabel,
     build_table_labels,
     collect_table_infos,
-    read_row_head,
+    pick_row_heads,
     to_label_out,
 )
 from app.sop.units import UNIT_ACTIVE
 
 _CELL_BLOCK = "table_cell"
-
-
-def _pick_row_heads(blocks: Collection[tuple[int, int, int, int, str]]) -> dict[tuple[int, int], str]:
-    """(표, 행) → 그 행 첫 칸의 글 — 행을 덮는 칸(세로 병합은 위 행의 칸이 덮는다) 가운데 가장 왼쪽 칸이다."""
-    first: dict[tuple[int, int], tuple[int, str]] = {}
-    for table_id, row_index, col_index, row_span, text in blocks:
-        for row in range(row_index, row_index + max(row_span, 1)):
-            known = first.get((table_id, row))
-            if known is None or col_index < known[0]:
-                first[(table_id, row)] = (col_index, text)
-    return {key: read_row_head(text) for key, (_, text) in first.items()}
 
 
 async def load_cell_places(session: AsyncSession, target_ids: Collection[int]) -> dict[int, CellPlaceOut]:
@@ -103,7 +92,7 @@ async def load_cell_places(session: AsyncSession, target_ids: Collection[int]) -
         ).where(SourceBlock.table_id.in_(chunk), SourceBlock.kind == _CELL_BLOCK),
         {table_id for table_id, _ in tables.values()},
     )
-    heads = _pick_row_heads([tuple(row) for row in blocks if row.row_index is not None and row.col_index is not None])
+    heads = pick_row_heads([tuple(row) for row in blocks if row.row_index is not None and row.col_index is not None])
     places: dict[int, CellPlaceOut] = {}
     for row in cells:
         table = tables.get(row.parent_target_id)

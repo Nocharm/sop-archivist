@@ -172,6 +172,20 @@ def read_row_head(row_first_cell_text: str) -> str:
     return "" if trimmed is None else row_first_cell_text[trimmed[0]:trimmed[1]]
 
 
+def pick_row_heads(blocks: Iterable[tuple[int, int, int, int, str]]) -> dict[tuple[int, int], str]:
+    """(표, 행) → 그 행 첫 칸의 글 — 행을 덮는 칸(세로 병합은 위 행의 칸이 덮는다) 가운데 가장 왼쪽 칸이다.
+
+    blocks는 칸마다 (표, 행, 열, 덮는 행 수, 글) — 추천 후보(cell_places)는 칸 블록 글을, 결과물(outputs)은 스냅숏의 칸 단위 글을 넘긴다.
+    """
+    first: dict[tuple[int, int], tuple[int, str]] = {}
+    for table_id, row_index, col_index, row_span, text in blocks:
+        for row in range(row_index, row_index + max(row_span, 1)):
+            known = first.get((table_id, row))
+            if known is None or col_index < known[0]:
+                first[(table_id, row)] = (col_index, text)
+    return {key: read_row_head(text) for key, (_, text) in first.items()}
+
+
 def format_cell_place(label: TableLabel, row_first_cell_text: str, row_index: int, labels: OutputLabels = _TEXT_LABELS) -> str:
     """표 칸 자리 이름 "Table 2 · C-3" — 그 행 첫 칸의 글(read_row_head), 첫 칸이 비면 "Table 2 · 행 3"(row_index는 0부터).
 

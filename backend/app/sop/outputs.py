@@ -23,6 +23,7 @@ from app.sop.caption_ref_rules import (
 )
 from app.sop.captions import CAPTION_KIND, get_caption_lang_rank, is_caption_target, join_caption_texts
 from app.sop.constants import (
+    BULLET_SYMBOLS,
     COVER_KINDS,
     MAX_BULLET_LEVEL,
     NUMBER_BULLET,
@@ -33,11 +34,21 @@ from app.sop.constants import (
     NumberStyle,
     OutlineKind,
 )
-from app.sop.groups import TABLE_UNIT_KINDS, build_group_ids, collapse_table_members
+from app.sop.groups import BUNDLE_UNIT_KINDS, TABLE_UNIT_KINDS, build_group_ids, collapse_table_members
 from app.sop.noise import NOISE_FRONT, NOISE_HISTORY, NOISE_TOC
-from app.sop.numbering import NUMBER_CELL, SECTION_KIND, is_number_fixed, normalize_number, strip_number
+from app.sop.numbering import (
+    NUMBER_CELL,
+    SECTION_KIND,
+    build_section_numbers,
+    get_content_start,
+    get_hidden_len,
+    get_number,
+    is_number_fixed,
+    normalize_number,
+    strip_number,
+)
 from app.sop.outline import KIND_AUTO_LIST, DocOutline, get_parent_key, list_emitted_keys, number_outline
-from app.sop.output_labels import FIGURE_MARKER, LABELS, OutputLabels
+from app.sop.output_labels import FIGURE_MARKER, LABELS, STEP_NOTE_TEMPLATE, OutputLabels
 from app.sop.output_rows import (
     MeaningRow,
     build_meaning_rows,
@@ -66,7 +77,16 @@ from app.sop.snapshot import (
     UnitInfo,
 )
 from app.sop.status import EXCLUDED_STATUS, get_cover_status
-from app.sop.table_labels import CellPlaceOut, TableLabel, build_snapshot_table_labels, format_label_text
+from app.sop.table_labels import (
+    CellPlaceOut,
+    TableLabel,
+    build_figure_labels,
+    build_snapshot_table_labels,
+    format_cell_place,
+    format_label_text,
+    pick_row_heads,
+)
+from app.sop.table_link import TableCell, TableSide, plan_table_link
 
 Lang = Literal["ko", "en"]  # 라벨 언어
 NumberOf = Callable[[TargetInfo], str]  # 새 문장 → 섹션 번호(없으면 빈 글)
@@ -82,6 +102,8 @@ DISPOSITION_NODES = {"delete": "delete", "move_external": "move_external"}  # �
 TAIL_NODES = ("delete", "move_external", "unassigned")  # 흐름도 오른쪽 열에서 새 문서들 뒤에 오는 노드
 # 잡음 표시 줄(목차)의 상태 — 결정 행이 아니라 코드 규칙으로 지운 줄이라 판단 상태(미배정·확정 …)를 쓰지 않는다(MD 1 F6·F11)
 STATUS_DELETED = "deleted"
+TABLE_MARKER = "[Table]"  # 캡션 없는 표 줄의 Simple Description — 그림은 FIGURE_MARKER
+_CELL_BLOCK = "table_cell"  # 표 칸 블록의 kind(cell_places와 같다) — 칸 자리 이름의 행 첫 칸을 찾는다
 
 
 # --- 출력 모양 ---
@@ -92,6 +114,17 @@ class LocationOut(BaseModel):
     place: str  # 문단 · 표 n · r행 c열 · 그림 · 머리말 …
     page: int | None
     page_basis: str
+
+
+class DestStep(BaseModel):
+    """보낸 새 문장 하나의 자리와 변경 — Excel Restructuring 시트가 To-be 한 행으로 쓴다(F11, 한 줄이 여러 곳으로 가면 행 여럿)."""
+
+    step_no: str  # To-be Step No.(F11-R10) — 번호 칸 값 · 표 이름 · 칸 자리 이름("Table 2 · C-3"), 엮는 문서는 섹션 번호나 칸 라벨
+    change_type: str  # 그 새 문장의 변경 종류(옛 줄의 언어로 읽은 값, read_unit_change_type)
+    ai_text: str = ""
+    warnings: list[dict[str, str]] = []
+    is_whole_table: bool = False  # 표째로 이은 표(F4 — 이미 쓴 New 문서의 표 새 문장)
+    changed_cells: int = 0  # 그 표가 '수정'일 때 글이 바뀐 칸 수(F4-R5, table_link.plan_table_link)
 
 
 class ARow(BaseModel):
@@ -116,7 +149,7 @@ class ARow(BaseModel):
     dest_location: str
     # 새 문서 안 섹션 번호(결과물 C와 같은 값) — 여러 새 문장이면 "① 6.1.1\n② 6.1.2", 번호가 없는 자리(입구 2 문서·단계 없는 WI)는 빈 글
     dest_number: str
-    # 보낸 새 문장이 모두 주석 줄(번호 없이 기울임)인가 — Excel A가 확정·AI 제안 문장 칸을 기울여 쓴다
+    # 보낸 새 문장이 모두 주석 줄(번호 없이 기울임)인가 — Excel Tracking 시트가 AI suggestion 칸을 기울여 쓴다
     dest_is_note: bool
     confirmed_text: str
     ai_text: str
@@ -130,6 +163,11 @@ class ARow(BaseModel):
     warnings: list[dict[str, str]]
     # 잡음 표시(noise.NOISE_KINDS) — 저절로 삭제된 줄(보낸 곳 Deleted). 시트 미리보기가 연달아 오는 같은 종류의 줄을 한 줄로 접는다
     noise_kind: str | None = None
+    # 아래 넷은 Excel Restructuring 시트(첨부 9열, F11)가 읽는다 — 파싱 자리(§ · 문단 · 행열 · 쪽) 대신 사람이 문서에서 찾을 수 있는 값
+    lang: str = ""  # 옛 단위의 언어(번역 · 신규 줄은 새 문장의 언어) — 짝을 한 행에 EN↵KO로 적는 차례
+    step_no: str = ""  # As-is Step No. — 번호 칸 값, 번호 없는 문단은 가장 가까운 위 번호(STEP_NOTE_TEMPLATE), 표 · 그림은 그 이름
+    description: str = ""  # Simple Description — 원문 그대로(번호 칸으로 간 번호는 Step No.에), 표 · 그림은 캡션(영 · 한 순 줄바꿈)
+    dest_steps: list[DestStep] = []  # 이 줄이 보낸 새 문장마다 하나(①② 순서) — 삭제 · 이동 · 미배정 줄은 빈다
 
 
 class FlowNode(BaseModel):
@@ -1120,6 +1158,7 @@ class _Dest:
     ai_text: str
     change_type: str
     warnings: list[dict[str, str]]
+    steps: tuple[DestStep, ...] = ()  # 보낸 새 문장마다 하나 — Excel Restructuring 시트의 To-be 행(F11)
 
 
 def _get_number_style(index: _Index, target: TargetInfo) -> str:
@@ -1168,10 +1207,8 @@ def read_unit_change_type(target: TargetInfo, unit_lang: str) -> str:
     return change_type
 
 
-def _describe_dest(
-    index: _Index, doc: TargetDocInfo, targets: list[TargetInfo], is_own: bool, labels: OutputLabels,
-    number_of: NumberOf, texts: Mapping[int, str], unit_lang: str,
-) -> _Dest:
+def _describe_dest(ctx: "_AContext", doc: TargetDocInfo, targets: list[TargetInfo], is_own: bool, unit: UnitInfo) -> _Dest:
+    index, labels = ctx.index, ctx.labels
     if is_own:
         # 사람이 쓴 다른 언어 문장(변경 종류 translated)은 같은 묶음의 번역 줄로 뺀다 — 단위 줄의 ①②는 자기 언어(중립)·합침 새 문장만
         shown = [target for target in targets if target.change_type != TRANSLATED]
@@ -1181,18 +1218,21 @@ def _describe_dest(
         targets = shown
     location = _format_locations(index, doc, targets, labels)
     # 번호는 새 문장마다 다르므로 여러 새 문장이면 확정 문장 칸과 같은 ①② 순서로 적는다
-    number = _number_lines([number_of(target) for target in targets])
+    number = _number_lines([ctx.number_of(target) for target in targets])
     if not is_own:
-        return _Dest(doc.doc_type, doc.code, doc.title, location, number, False, "", "", targets[0].change_type or "", [])
-    change_types = {read_unit_change_type(target, unit_lang) for target in targets}
+        change_type = targets[0].change_type or ""
+        steps = (DestStep(step_no=_format_target_step(ctx, doc, targets[0]), change_type=change_type),)
+        return _Dest(doc.doc_type, doc.code, doc.title, location, number, False, "", "", change_type, [], steps)
+    change_types = {read_unit_change_type(target, unit.lang) for target in targets}
     # 한 새 문서 안에서 여러 새 문장으로 간 것은 나눔이다(스펙 §6.9) — 합침과 섞이면 나눔으로 적는다
     change_type = change_types.pop() if len(change_types) == 1 else "split"
-    shown_texts = [_get_shown_texts(target, texts) for target in targets]
+    shown_texts = [_get_shown_texts(target, ctx.texts) for target in targets]
     return _Dest(
         doc.doc_type, doc.code, doc.title, location, number, all(_is_note(index, target) for target in targets),
         _number_lines([confirmed for confirmed, _ in shown_texts]),
         _number_lines([ai for _, ai in shown_texts]),
         change_type, [warning for target in targets for warning in target.warnings],
+        tuple(_build_dest_step(ctx, doc, target, unit, ai) for target, (_, ai) in zip(targets, shown_texts, strict=True)),
     )
 
 
@@ -1222,6 +1262,196 @@ class _AContext:
     # 옛 단위 → 그 줄 뒤의 Translated · Added 새 문장(입구 2 한쪽만 맞춘 짝의 출처 없는 쪽)
     added: dict[int, list[TargetInfo]]
     texts: Mapping[int, str]  # 다시 매긴 글(Renumbering.texts) — 새 문장 칸만 쓴다, 옛 문서 칸은 원문 번호 그대로
+    steps: "_StepIndex"  # 단위 → Step No.와 표 행의 첫 칸 글(Excel Restructuring 시트, F11)
+
+
+# 한 행에 두 언어를 적는 차례 — 영어 위, 한글 아래(F11-R3 "EN↵KO", 캡션도 같다). 결과물 C의 캡션(captions.join_caption_texts)은 한 · 영 순 그대로다
+STEP_LANG_ORDER = ("en", "ko")
+
+
+def get_step_lang_rank(lang: str) -> int:
+    """Excel Restructuring 시트 한 행 안의 언어 차례 — 영어 0, 한글 1, 그 밖(중립 · REF) 2."""
+    return STEP_LANG_ORDER.index(lang) if lang in STEP_LANG_ORDER else len(STEP_LANG_ORDER)
+
+
+@dataclass(frozen=True)
+class _StepLine:
+    """번호를 물려받는 줄 하나(numbering.SectionLine)."""
+
+    lang: str
+    number: str | None
+    blocks: tuple[int, ...]
+    is_cell_number: bool
+
+
+@dataclass(frozen=True)
+class _StepIndex:
+    """단위 → Step No.와 (표, 행) → 그 행 첫 칸의 글 — 결과물 A 한 번 계산에 한 번 센다."""
+
+    steps: dict[int, str]
+    row_heads: dict[tuple[int, int], str]
+
+
+def _read_own_number(unit: UnitInfo) -> str | None:
+    """번호 칸의 값(사람이 고친 값이 먼저) — 끝 점을 뗀 꼴("7.8." = "7.8"). 점 기호는 번호가 아니다."""
+    number = get_number(unit)
+    return (normalize_number(number) or None) if number and number not in BULLET_SYMBOLS else None
+
+
+def _list_table_chain(snap: BundleSnapshot, table_id: int | None) -> tuple[int, ...]:
+    """그 표와 그 표가 든 바깥 표들(바깥 → 안쪽)."""
+    chain: list[int] = []
+    while table_id is not None and table_id in snap.tables:
+        chain.append(table_id)
+        table_id = snap.tables[table_id].parent_id
+    return tuple(reversed(chain))
+
+
+def _format_cell_step(
+    index: _Index, row_heads: Mapping[tuple[int, int], str], table_id: int | None, row: int | None, labels: OutputLabels
+) -> str:
+    """표 칸의 자리 이름 "Table 2 · C-3"(F5-R2, table_labels.format_cell_place) — 표나 행을 모르면 빈 글."""
+    label = index.table_labels.get(table_id) if table_id is not None else None
+    if table_id is None or label is None or row is None:
+        return ""
+    return format_cell_place(label, row_heads.get((table_id, row), ""), row, labels)
+
+
+def _build_step_index(index: _Index, labels: OutputLabels) -> _StepIndex:
+    """문서마다(옛 · 새 문서 모두) 단위의 Step No.를 센다(F11-R2 · R4 · R10) — 사람이 문서에서 찾을 수 있는 값이고 파싱 자리(문단 n · 행열 · 쪽)가 아니다.
+
+    - 번호 칸 값이 있으면 그 값. 한/영 짝의 한쪽에만 번호가 있으면 다른 쪽도 그 번호다(한 행에 번호 하나).
+    - 번호 없는 문단 · 점 기호 줄은 가장 가까운 위 번호를 STEP_NOTE_TEMPLATE 꼴로. 물려받기는 문단 Excel의 Section No.와 같은 셈이다
+      (numbering.build_section_numbers — 같은 언어 목록의 앞 번호가 먼저, 표 안 줄의 칸 번호는 그 표 밖으로 새지 않는다). 위에 번호가 없으면 빈 글.
+      스냅숏은 표를 벗겼는지 모르므로, 묶이지 않은 채 표 칸 블록에 놓인 줄(벗긴 표의 줄 · 띠 표 제목)을 그 표 안의 줄로 본다.
+    - 표 · 그림은 그 이름(table_labels, F10), 묶인 캡션은 제 표 · 그림의 이름, 표에 묶인 칸 문장은 제 번호나 칸 자리 이름(_format_cell_step).
+    - 본문이 아닌 부분(머리말 · 각주 …)의 줄은 번호가 없으면 그 부분 이름, 저절로 삭제된 줄은 번호 칸이 없어 빈 글이다.
+    """
+    snap = index.snap
+    by_doc: dict[int, list[UnitInfo]] = defaultdict(list)
+    for unit in sorted(snap.units.values(), key=lambda unit: unit.order_key):
+        by_doc[unit.document_id].append(unit)
+    members: dict[int, list[int]] = defaultdict(list)  # 짝 → 구성 단위(문서 순)
+    for units in by_doc.values():
+        for unit in units:
+            if unit.id in snap.pair_of:
+                members[snap.pair_of[unit.id]].append(unit.id)
+    pair_mates = {unit_id: [mate for mate in mates if mate != unit_id] for mates in members.values() for unit_id in mates}
+    steps: dict[int, str] = {}
+    cell_texts: dict[int, list[str]] = defaultdict(list)  # 칸 블록 → 그 칸에서 시작하는 단위 글(문서 순)
+    for units in by_doc.values():
+        figure_labels = build_figure_labels(units)
+        flow: list[UnitInfo] = []
+        lines: list[_StepLine] = []
+        for unit in units:
+            block = snap.blocks[unit.block_id]
+            if unit.kind in TABLE_UNIT_KINDS:
+                steps[unit.id] = _format_table_name(index, unit.table_id, labels)
+                continue
+            if unit.kind == FIGURE_KIND:
+                steps[unit.id] = format_label_text(figure_labels[unit.id], labels)
+                continue
+            if block.kind == _CELL_BLOCK:
+                cell_texts[block.id].append(unit.text)
+            if unit.noise_kind is not None:
+                steps[unit.id] = ""
+            elif unit.group_unit_id is not None:
+                continue  # 묶인 캡션 · 칸 문장은 표 이름과 행 첫 칸을 다 센 뒤 아래에서
+            elif block.part in labels.parts:
+                steps[unit.id] = _read_own_number(unit) or labels.parts[block.part]
+            else:
+                flow.append(unit)
+                lines.append(_StepLine(
+                    unit.lang, _read_own_number(unit),
+                    _list_table_chain(snap, block.table_id if block.table_id is not None else unit.table_id),
+                    unit.number_source == NUMBER_CELL and unit.number_set is None and unit.kind != SECTION_KIND,
+                ))
+        own = {unit.id: line.number for unit, line in zip(flow, lines, strict=True) if line.number}
+        for unit, line, nearest in zip(flow, lines, build_section_numbers(lines), strict=True):
+            # 한/영 짝은 한 행이다 — 한쪽에만 번호가 있으면(영어 줄이 번호 없는 문단) 다른 쪽도 그 번호다
+            number = line.number or next((own[mate] for mate in pair_mates.get(unit.id, ()) if mate in own), None)
+            steps[unit.id] = number or (STEP_NOTE_TEMPLATE.format(number=nearest) if nearest else "")
+    row_heads = pick_row_heads(
+        (block.table_id, block.row_index, block.col_index, block.row_span, " ".join(cell_texts.get(block.id, ())))
+        for block in snap.blocks.values()
+        if block.kind == _CELL_BLOCK and block.table_id is not None and block.row_index is not None and block.col_index is not None
+    )
+    for unit in snap.units.values():
+        if unit.group_unit_id is None or unit.id in steps:
+            continue
+        if unit.kind == CAPTION_KIND:
+            steps[unit.id] = steps.get(unit.group_unit_id, "")
+            continue
+        block = snap.blocks[unit.block_id]
+        steps[unit.id] = _read_own_number(unit) or _format_cell_step(index, row_heads, block.table_id, block.row_index, labels)
+    return _StepIndex(steps, row_heads)
+
+
+def _format_target_step(ctx: _AContext, doc: TargetDocInfo, target: TargetInfo) -> str:
+    """새 문장의 To-be Step No.(F11-R10) — 이미 쓴 New 문서의 문장은 그 New 단위의 Step No.(번호 칸 값 · 표 이름 …), 그 표의 칸은 칸 자리 이름
+    ("Table 2 · C-3"). 앱에서 엮는 문서(입구 1)는 결과물 C와 같은 섹션 번호, 번호가 없는 자리는 자리 이름(칸 라벨 · WI 단계)이다."""
+    index = ctx.index
+    snap = index.snap
+    parent = snap.targets.get(target.parent_target_id) if target.parent_target_id is not None else None
+    if parent is not None and target.cell_row is not None and target.cell_col is not None:
+        table_unit = snap.units.get(parent.new_unit_id) if parent.new_unit_id is not None else None
+        table_id = table_unit.table_id if table_unit is not None else None
+        if place := _format_cell_step(index, ctx.steps.row_heads, table_id, target.cell_row, ctx.labels):
+            return place
+    for holder in (target, parent):
+        if holder is not None and holder.new_unit_id is not None and (step := ctx.steps.steps.get(holder.new_unit_id, "")):
+            return step
+    number = ctx.number_of(target) or (ctx.number_of(parent) if parent is not None else "")
+    return number or _format_target_location(index, doc, target, ctx.labels)
+
+
+def _count_changed_cells(index: _Index, unit: UnitInfo, target: TargetInfo) -> int:
+    """표째로 이은 표에서 글이 바뀐 칸 수(F4-R5) — 판정은 사람의 저장 · AI 계획과 같은 table_link.plan_table_link 하나다.
+
+    번호 칸으로 간 번호는 원문 칸은 제 번호 열로, 이미 쓴 New 칸은 글이 New 단위 글 그대로일 때 그 단위의 번호 열로 뗀다(decisions._has_changed_cell과 같다).
+    칸 번역은 견주지 않는다(원문 칸에 맞댈 글이 아니다).
+    """
+    snap = index.snap
+    table = snap.tables[unit.table_id]
+    olds = [
+        TableCell(cell.id, block.row_index, block.col_index, cell.lang, cell.text, get_content_start(cell.text, get_hidden_len(cell)))
+        for cell in index.cells.get(unit.id, ())
+        if cell.kind != CAPTION_KIND
+        and (block := snap.blocks[cell.block_id]).row_index is not None and block.col_index is not None
+    ]
+    news: list[TableCell] = []
+    for child in index.children.get(target.id, ()):
+        if child.cell_row is None or child.cell_col is None or child.translation_source_unit_id is not None:
+            continue
+        new_unit = snap.units.get(child.new_unit_id) if child.new_unit_id is not None else None
+        is_untouched = new_unit is not None and new_unit.text == child.confirmed_text
+        start = get_content_start(new_unit.text, get_hidden_len(new_unit)) if new_unit is not None and is_untouched else 0
+        news.append(TableCell(child.id, child.cell_row, child.cell_col, child.lang, child.confirmed_text, start))
+    grid = target.grid or {}
+    plan = plan_table_link(TableSide(table.n_rows, table.n_cols, olds), TableSide(grid.get("rows", -1), grid.get("cols", -1), news))
+    return len(plan.changed_cells)
+
+
+def _build_dest_step(ctx: _AContext, doc: TargetDocInfo, target: TargetInfo, unit: UnitInfo, ai_text: str) -> DestStep:
+    change_type = read_unit_change_type(target, unit.lang)
+    is_whole_table = unit.kind in TABLE_UNIT_KINDS and target.kind == "table" and target.origin == ORIGIN_NEW_DOC
+    return DestStep(
+        step_no=_format_target_step(ctx, doc, target), change_type=change_type, ai_text=ai_text, warnings=list(target.warnings),
+        is_whole_table=is_whole_table,
+        changed_cells=_count_changed_cells(ctx.index, unit, target) if is_whole_table and change_type == "rewritten" else 0,
+    )
+
+
+def _format_description(index: _Index, unit: UnitInfo) -> str:
+    """Simple Description(F11-R4 · R5) — 표 · 그림은 묶인 원문 캡션(영 · 한 순 줄바꿈, 없으면 [Table] · [Figure]), 그 밖은 원문 글에서
+    번호 칸으로 간 번호만 뺀 내용이다(번호는 Step No. 칸에). 표 크기 같은 파싱 값은 붙이지 않는다(F11-R7)."""
+    if unit.kind not in BUNDLE_UNIT_KINDS:
+        return strip_number(unit.text, unit)
+    captions = sorted(
+        (member for member in index.cells.get(unit.id, ()) if member.kind == CAPTION_KIND),
+        key=lambda member: get_step_lang_rank(member.lang),
+    )
+    return "\n".join(member.text for member in captions) or (TABLE_MARKER if unit.kind in TABLE_UNIT_KINDS else FIGURE_MARKER)
 
 
 @dataclass(frozen=True)
@@ -1246,7 +1476,7 @@ def _build_unit_rows(
     document = snap.documents[unit.document_id]
     # 칸 제목은 같은 새 문서의 문장과 ①②로 섞지 않고 따로 한 줄이다(변경 종류 Slot heading, 제품 명세 §7.13 칸 제목)
     dests = [
-        _describe_dest(index, doc, part, is_own, ctx.labels, ctx.number_of, ctx.texts, unit.lang)
+        _describe_dest(ctx, doc, part, is_own, unit)
         for doc, targets, is_own in _group_dests(index, unit)
         for part in (
             [target for target in targets if target.kind == SLOT_HEADING],
@@ -1275,6 +1505,8 @@ def _build_unit_rows(
             confirmed_text=dest.confirmed_text, ai_text=dest.ai_text, change_type=dest.change_type, remark=slot.remark,
             status=status, confirmed_by=format_confirmer(decision.confirmed_by, ctx.people),
             confirmed_at=decision.confirmed_at, group_id=index.unit_groups.get(decision_unit_id), warnings=dest.warnings,
+            lang=unit.lang, step_no=ctx.steps.steps.get(unit.id, ""), description=_format_description(index, unit),
+            dest_steps=list(dest.steps),
         )
         for dest in dests
     ]
@@ -1305,6 +1537,13 @@ def _build_target_row(
         change_type=change_type, remark=slot.remark, status=target.status,
         confirmed_by=format_confirmer(target.confirmed_by, ctx.people), confirmed_at=target.confirmed_at,
         group_id=index.target_groups.get(target.parent_target_id or target.id), warnings=list(target.warnings),
+        lang=target.lang, step_no=ctx.steps.steps.get(unit.id, "") if unit else "",
+        dest_steps=[
+            DestStep(
+                step_no=_format_target_step(ctx, doc, target), change_type=change_type, ai_text=ai_text,
+                warnings=list(target.warnings),
+            )
+        ],
     )
 
 
@@ -1401,6 +1640,13 @@ def _format_noise_text(index: _Index, unit: UnitInfo, labels: OutputLabels) -> s
     return labels.noise_table_template.format(table=_format_table_name(index, table.id, labels), rows=table.n_rows, cols=table.n_cols)
 
 
+def _format_noise_description(index: _Index, unit: UnitInfo, labels: OutputLabels) -> str:
+    """저절로 삭제된 줄의 Simple Description — 표는 그 이름만(크기는 파싱 값이라 싣지 않는다, F11-R7), 그림은 "[Figure]", 글은 원문 그대로."""
+    if unit.kind in TABLE_UNIT_KINDS:
+        return _format_table_name(index, unit.table_id, labels)
+    return FIGURE_MARKER if unit.kind == FIGURE_KIND else unit.text
+
+
 def _build_noise_row(ctx: _AContext, unit: UnitInfo, lang: str, number: int, row_no: int) -> ARow:
     """저절로 삭제된 줄 하나 — 보낸 곳 Deleted, 비고는 적은 사유, 없으면 종류마다 정한 문구. 결정 행이 아니라 표시라 상태도
     판단 상태가 아닌 STATUS_DELETED이고 확정한 사람이 없다(사람이 확정한 것처럼 꾸미지 않는다, MD 1 §11-2)."""
@@ -1418,7 +1664,7 @@ def _build_noise_row(ctx: _AContext, unit: UnitInfo, lang: str, number: int, row
         dest_kind="delete", dest_doc_code="", dest_doc_title="", dest_location="", dest_number="", dest_is_note=False,
         confirmed_text="", ai_text="", change_type="deleted",
         remark=unit.noise_reason or labels.noise_remarks[unit.noise_kind], status=STATUS_DELETED, confirmed_by=None, confirmed_at=None,
-        group_id=None, warnings=[], noise_kind=unit.noise_kind,
+        group_id=None, warnings=[], noise_kind=unit.noise_kind, lang=lang, description=_format_noise_description(ctx.index, unit, labels),
     )
 
 
@@ -1477,12 +1723,12 @@ def _build_a_groups(
 
     numbers = {**number_bullets(index, labels), **number_targets(index, labels)}
 
-    def get_number(target: TargetInfo) -> str:
+    def get_target_number(target: TargetInfo) -> str:
         return numbers.get(target.id, "")
 
     added, new_groups = _split_new_targets(snap, _list_new_targets(index, labels))
     texts = build_renumbering(index, labels).texts
-    ctx = _AContext(index, labels, get_number, people, _index_translations(snap), added, texts)
+    ctx = _AContext(index, labels, get_target_number, people, _index_translations(snap), added, texts, _build_step_index(index, labels))
     groups: list[list[ARow]] = []
     row_no = 0  # 짓지 않은 묶음도 센다 — Row 번호가 한 벌과 같게
     placed: set[int] = set()

@@ -37,6 +37,8 @@
   .sv-chip[data-tone="ai"] { color: var(--sheet-ai); background: color-mix(in oklab, var(--sheet-ai) 10%, var(--sheet-paper)); }
   .sv-chip[data-tone="del"] { color: var(--sheet-faint); }
   .sv-chip[data-tone="un"] { color: var(--sheet-warn); background: color-mix(in oklab, var(--sheet-warn) 10%, var(--sheet-paper)); }
+  /* 줄의 상태 칩(화면 정보 meta) - 첫 시트에는 Status 열이 없어 Change summary 칸의 글 아래 제 줄에 얹는다. 글이 없는 칸(미배정)은 칩만 */
+  .sv-status { display: block; }
   .sv-pending { display: block; margin-top: 2px; color: var(--sheet-accent); font-style: italic; }
 
   /* 확정 전에 고른 곳 - 기울임 + accent + 점선 밑줄 */

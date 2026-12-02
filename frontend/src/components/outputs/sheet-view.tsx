@@ -1,4 +1,5 @@
 // Excel 시트 한 장을 폭에 맞춘 한 장으로 그린다 - 서버 시트 모델(kind·wrap·head·faint·italic·bold·numeric·indent·tone·bands)을 그대로 옮기고 모양을 다시 판정하지 않는다(제품 명세 §7.14 시트 모델).
+// 칸은 받을 파일과 같다(Restructuring은 첨부 9열). 첫 시트에 열이 없는 줄 상태 · 관계 묶음 · 확정 전은 줄의 화면 정보(meta)로만 그린다 - 상태 칩은 Change summary 칸에 얹는다.
 // 스크롤바 없이 끌기·휠·글쇠로 옮긴다(lib/sheet-pan.ts). 결과물 Export 미리보기와 Assign Space 미리보기가 같이 쓴다 - 고른 줄·확정 전 덮어 그리기는 Assign만 준다.
 // 종이와 표시 색은 테마와 무관한 --sheet-* 토큰이다(styles/sheet.css).
 "use client";
@@ -16,12 +17,15 @@ import {
   getFoldMark,
   getFrozenCount,
   getRowMark,
+  isDraftCell,
+  isFoldLabelCell,
   listBandTones,
   listSheetItems,
-  PARAGRAPH_TEXT_COLUMN,
   listShownItems,
   readDraftText,
+  readStatusChip,
   spanCells,
+  STATUS_CHIP_KEY,
   toColumnPercents,
   type SheetDraft,
   type SheetRowMark,
@@ -52,17 +56,18 @@ function getCellStyle(cell: PreviewCell, row: PreviewRow): CSSProperties {
   return style;
 }
 
-/** 칸 하나의 글 - 확정 전 값이 있으면 덮어 그리고, tone이 있으면 색 칩 */
-function renderCellText(cell: PreviewCell, draftText: string | undefined): ReactNode {
+/** 칸 하나의 글 - 확정 전에 고른 값이 있으면 덮어 그리고, 확정 전 줄의 보낸 곳(isDraft)도 같은 점선 글, tone이 있으면 색 칩 */
+function renderCellText(cell: PreviewCell, draftText: string | undefined, isDraft: boolean): ReactNode {
   if (draftText !== undefined) return <span className="sv-draft">{draftText}</span>;
   if (cell.tone) return <span className="sv-chip" data-tone={cell.tone}>{cell.text}</span>;
+  if (isDraft) return <span className="sv-draft">{cell.text}</span>;
   return cell.text;
 }
 
 /** 목차 줄을 눌러 펼치고 접는 줄의 몫 */
 export interface SheetTocToggle {
   expanded: boolean;
-  /** Location 칸 끝에 붙는 글(펼친 무리 첫 줄의 "▾ 접기") */
+  /** 안내 글 칸(Restructuring의 Simple Description · Tracking의 Location · 문단 Excel의 Text) 끝에 붙는 글(펼친 무리 첫 줄의 "▾ 접기") */
   locationSuffix?: string;
   onToggle: () => void;
   testId: string;
@@ -107,11 +112,17 @@ function SheetRowView({ row, cells, rowNumber, columnCount, columnKeys, bandTone
     >
       {spans.map(({ cell, column, span }) => {
         const key = columnKeys[column];
+        const chip = readStatusChip(row, key);
         return (
           <td key={column} colSpan={span > 1 ? span : undefined} data-head={cell.head ? "" : undefined} data-band={bandTones?.[column] ?? undefined} style={getCellStyle(cell, row)}>
-            {renderCellText(cell, readDraftText(draft, key))}
-            {(key === "location" || (columnKeys.length === 0 && column === PARAGRAPH_TEXT_COLUMN)) && toc?.locationSuffix && <span className="sv-toc-toggle"> {toc.locationSuffix}</span>}
-            {key === "status" && pendingLabel && <span className="sv-pending">{pendingLabel}</span>}
+            {renderCellText(cell, readDraftText(draft, key), isDraftCell(row, key, cell))}
+            {isFoldLabelCell(columnKeys, column) && toc?.locationSuffix && <span className="sv-toc-toggle"> {toc.locationSuffix}</span>}
+            {chip && (
+              <span className="sv-status">
+                <span className="sv-chip" data-tone={chip.tone ?? undefined}>{chip.label}</span>
+              </span>
+            )}
+            {key === STATUS_CHIP_KEY && pendingLabel && <span className="sv-pending">{pendingLabel}</span>}
           </td>
         );
       })}
@@ -131,7 +142,7 @@ function ColumnGroup({ percents }: { percents: readonly number[] }) {
 
 export interface SheetViewProps {
   sheet: PreviewSheet;
-  /** 고른 단위 - 그 줄을 칠하고 같은 Group ID 줄을 옅게 칠하며, 열 때와 바뀔 때 세로 가운데에 둔다(Assign 미리보기) */
+  /** 고른 단위 - 그 줄을 칠하고 같은 관계 묶음(줄의 meta.group_id) 줄을 옅게 칠하며, 열 때와 바뀔 때 세로 가운데에 둔다(Assign 미리보기) */
   selectedUnitId?: number | null;
   /** 바뀌면 고른 줄을 다시 가운데로 - 같은 박스를 다시 눌러도(끌어 둔 시트를 되돌린다) */
   centreKey?: number;
@@ -161,7 +172,7 @@ export function SheetView({ sheet, selectedUnitId = null, centreKey = 0, draft, 
   const columnKeys = sheet.column_keys ?? [];
   const pickedGroup = findPickedGroup(sheet.rows, selectedUnitId);
   const draftRow = findDraftRow(sheet.rows, selectedUnitId, draft);
-  // 접을 줄(toc)은 서버가 단 시트(A · 문단 Excel)에만 있다 - 열의 뜻을 모르는 문단 Excel은 Text 칸에 한 줄로 접는다
+  // 접을 줄(toc)은 서버가 단 시트(Restructuring · Tracking · 문단 Excel)에만 있다 - 열의 뜻을 모르는 문단 Excel은 Text 칸에 한 줄로 접는다
   const items = listShownItems(listSheetItems(sheet.rows, frozenCount, openTocs, true), selectedUnitId);
   const isLineFold = sheet.column_keys === null;
   const hasHead = frozenCount > 0 || sheet.bands.length > 0;
@@ -216,12 +227,12 @@ export function SheetView({ sheet, selectedUnitId = null, centreKey = 0, draft, 
       imagePlaced = true;
     }
     if (item.type === "fold") {
-      const texts = { label: t(isLineFold ? "outputs.sheet.tocFoldedLine" : getFoldLabelKey(item.rows), { n: item.rows.length }), more: t("outputs.sheet.tocMore", { n: item.rows.length - 1 }) };
+      const label = t(isLineFold ? "outputs.sheet.tocFoldedLine" : getFoldLabelKey(item.rows), { n: item.rows.length });
       bodyRows.push(
         <SheetRowView
           key={`toc-${item.start}`}
           row={item.rows[0]}
-          cells={buildFoldedCells(item.rows, columnKeys, texts)}
+          cells={buildFoldedCells(item.rows, columnKeys, label)}
           rowNumber={item.start + 1}
           columnCount={columnCount}
           columnKeys={columnKeys}

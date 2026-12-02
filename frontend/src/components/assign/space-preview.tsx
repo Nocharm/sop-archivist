@@ -1,4 +1,4 @@
-// Assign Space 미리보기 - Space를 누르고 있는 동안 아래에서 올라오는 시트에 양 단 보기면 지금 Old 문서의 Excel A, 한 단 보기면 그 문서의 문단 Excel을 보인다
+// Assign Space 미리보기 - Space를 누르고 있는 동안 아래에서 올라오는 시트에 양 단 보기면 지금 Old 문서의 Excel Restructuring 시트(첨부 9열), 한 단 보기면 그 문서의 문단 Excel을 보인다
 // (1.2.0 피드백 7번, MD 2 §3 S2, 시안 2 D4).
 // 짧게 탁 누르면 열어 두고(Space 탁 · Esc로 닫음), 끌었으면 떼는 순간 닫는다. 읽기만 하고, 시트 보기는 결과물 Export 미리보기와 같은 SheetView다.
 // 상태 기계 · 셈은 lib/space-preview-model.ts. role="dialog"를 쓰지 않는다 - 열어 둔 동안에도 Assign 단축키(↵ 확정 등)가 그대로 돈다.
@@ -24,6 +24,7 @@ import { saveBlob } from "@/lib/save-file";
 import { isDragMove, type SheetDraft } from "@/lib/sheet-view-model";
 import {
   buildSheetFrame,
+  COMPARISON_SHEET_NAME,
   countDataRows,
   DOUBLE_TAP_MS,
   findSheetUnit,
@@ -64,7 +65,7 @@ function isLayerOpen(): boolean {
 
 export interface SpacePreviewProps {
   bundleId: number;
-  /** paragraphs = 한 단 보기의 그 문서 문단 Excel, comparison = 양 단 보기의 Old 문서 Excel A(시안 2 D4) */
+  /** paragraphs = 한 단 보기의 그 문서 문단 Excel, comparison = 양 단 보기의 Old 문서 Excel Restructuring 시트(시안 2 D4 · F11) */
   sheet: SpaceSheet;
   /** 보낼 시트가 있을 때만(lib/space-preview-model.ts isSpaceEnabled) */
   enabled: boolean;
@@ -335,7 +336,7 @@ export function SpacePreview({ bundleId, sheet: sheetKind, enabled, docId, docCo
           </div>
           {tab === "result" && (
             <>
-              <span className="space-sheet-tab">{sheet?.name ?? (isParagraphs ? docCode : "A Comparison")}</span>
+              <span className="space-sheet-tab">{sheet?.name ?? (isParagraphs ? docCode : COMPARISON_SHEET_NAME)}</span>
               <span className="flex-none" data-testid="assign-space-preview-scope">
                 {t("assign.spacePreview.scope", { doc: docCode, n: sheet ? countDataRows(sheet) : "…" })}
               </span>

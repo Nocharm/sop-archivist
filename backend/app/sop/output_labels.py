@@ -6,6 +6,9 @@ from app.sop.noise import NOISE_FRONT, NOISE_HISTORY, NOISE_TOC
 
 FIGURE_MARKER = "[Figure]"  # 글이 없는 그림 줄의 글 — 두 언어 모두
 WI_PART_LABELS = {"instruction": "Instruction", "why": "Why"}
+# 번호 없는 문단의 Step No. — 가장 가까운 위 번호를 이 꼴로 적는다(Excel Restructuring 시트, F11-R2). 첨부 양식의 말이라 두 언어 모두 같다.
+# 꼴은 T/F 메일 회신으로 바뀔 수 있다(설계 D7) — 바꿀 때는 이 한 줄만 고친다
+STEP_NOTE_TEMPLATE = "Note of {number}"
 
 
 @dataclass(frozen=True)

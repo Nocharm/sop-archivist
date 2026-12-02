@@ -2844,8 +2844,12 @@ def test_excel_a_sheet_has_the_translation_row(client: TestClient, fake_ai: Fake
 
     assert response.status_code == 200, response.text
     workbook = load_workbook(BytesIO(response.content))
-    (row,) = [cells for cells in workbook["A Comparison"].iter_rows(values_only=True) if TRANSLATED in cells]
-    assert source_display_id in row and "Translated" in row and "AI suggested" in row
+    # AI 번역 글과 상태는 Tracking 시트에, 그 줄의 변경 종류는 같은 행의 첫 시트 Change summary에
+    (found,) = [cells for cells in workbook["Tracking"].iter_rows() if TRANSLATED in [cell.value for cell in cells]]
+    row = [cell.value for cell in found]
+    assert source_display_id in row and any("AI suggested" in str(value).split("\n") for value in row)
+    changes = [str(cell.value).split(" · ") for cell in workbook["Restructuring"][found[0].row] if cell.value]
+    assert any("Translated" in change for change in changes)
     (summary,) = [cells for cells in workbook["B Flow"].iter_rows(values_only=True) if cells[0] == "Translated"]
     assert summary[1] == 1
 

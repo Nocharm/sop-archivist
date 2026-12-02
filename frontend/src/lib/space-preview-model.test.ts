@@ -26,7 +26,6 @@ import {
   isSpaceKept,
   isSpaceOpen,
   isTabFlip,
-  NO_NUMBER,
   pickSpaceSheet,
   SPACE_CLOSED,
   stepSpace,
@@ -144,7 +143,7 @@ describe("isOwnSpaceTarget", () => {
 });
 
 describe("sheet window", () => {
-  const mergedRow = (unitId: number | null, unitIds: number[]): PreviewRow => ({ kind: "group_start", wrap: true, cells: [], unit_id: unitId, group_id: null, toc: false, deleted: false, unit_ids: unitIds });
+  const mergedRow = (unitId: number | null, unitIds: number[]): PreviewRow => ({ kind: "group_start", wrap: true, cells: [], unit_id: unitId, meta: null, toc: false, deleted: false, unit_ids: unitIds });
   const row = (unitId: number | null): PreviewRow => mergedRow(unitId, []);
 
   it("counts the rows left out above and below a centred window", () => {
@@ -218,18 +217,10 @@ describe("pickSpaceSheet · isSpaceEnabled", () => {
 });
 
 describe("buildSheetDraft", () => {
-  it("writes the not-yet-confirmed place in the Excel A labels", () => {
-    const draft = buildSheetDraft({ docType: "sop", docCode: "SOP-PW", docTitle: "Synthetic SOP", place: "Procedure", texts: ["First.", "Second."], changes: ["as_is", "rewritten", "as_is"] });
-    expect(draft).toEqual({
-      destination: "New SOP",
-      new_doc: "SOP-PW",
-      new_doc_title: "Synthetic SOP",
-      place: "Procedure",
-      number: NO_NUMBER,
-      new_text: "First.\nSecond.",
-      change: "= · Modified",
-    });
-    expect(buildSheetDraft({ docType: "wi", docCode: "WI-1", docTitle: "", place: "1 Step · Instruction", texts: [], changes: ["heading"] })).toMatchObject({ destination: "WI", change: "Slot heading" });
+  it("writes the not-yet-confirmed place into the To-be columns in the Excel labels", () => {
+    const draft = buildSheetDraft({ docCode: "SOP-PW", docTitle: "Synthetic SOP", place: "Procedure", changes: ["as_is", "rewritten", "as_is"] });
+    expect(draft).toEqual({ doc_no: "SOP-PW", title: "Synthetic SOP", to_step_no: "Procedure", change: "= · Modified" });
+    expect(buildSheetDraft({ docCode: "WI-1", docTitle: "", place: "1 Step · Instruction", changes: ["heading"] })).toMatchObject({ to_step_no: "1 Step · Instruction", change: "Slot heading" });
   });
 });
 
@@ -251,10 +242,10 @@ describe("sheet height", () => {
 
 describe("sheet requests · frame (F12)", () => {
   const cell = (text: string): PreviewCell => ({ text, faint: false, italic: false, bold: false, head: false, numeric: false, indent: 0, strike: false, tone: null });
-  const line = (kind: PreviewRow["kind"], texts: string[], unitId: number | null = null): PreviewRow => ({ kind, wrap: true, cells: texts.map(cell), unit_id: unitId, group_id: null, toc: false, deleted: false, unit_ids: [] });
+  const line = (kind: PreviewRow["kind"], texts: string[], unitId: number | null = null): PreviewRow => ({ kind, wrap: true, cells: texts.map(cell), unit_id: unitId, meta: null, toc: false, deleted: false, unit_ids: [] });
   const loadedSheet = (truncated: boolean, unitIds: number[]): PreviewSheet => ({
-    name: "A Comparison", widths: [6, 30], rows: [line("status", ["12 / 40 confirmed", ""]), line("header", ["Row", "Old text"]), ...unitIds.map((id) => line("group_start", [String(id), `Synthetic line ${id}`], id))],
-    freeze: "A3", filter_columns: 2, image_png: null, image_row: null, total_rows: 2 + unitIds.length, truncated, offset: 0, fit_widths: null, bands: [], column_keys: ["row", "old_text"],
+    name: "Restructuring", widths: [6, 30], rows: [line("status", ["12 / 40 confirmed", ""]), line("header", ["Step No.", "Simple Description"]), ...unitIds.map((id) => line("group_start", [String(id), `Synthetic line ${id}`], id))],
+    freeze: "A3", filter_columns: 2, image_png: null, image_row: null, total_rows: 2 + unitIds.length, truncated, offset: 0, fit_widths: null, bands: [], column_keys: ["step_no", "description"],
   });
   const ask = (patch: Partial<SpaceSheetRequest> = {}): SpaceSheetRequest => ({ sheet: "comparison", docId: 1, around: 10, reloadKey: "r1", ...patch });
 
@@ -292,9 +283,9 @@ describe("sheet requests · frame (F12)", () => {
 
     expect(frame.rows.map((row) => row.kind)).toEqual(["status", "header", "plain", "plain", "plain", "plain"]);
     expect(frame.rows[0].cells.map((c) => c.text)).toEqual(["", ""]);
-    expect(frame.rows[1].cells.map((c) => c.text)).toEqual(["Row", "Old text"]);
-    expect(frame.rows.slice(2).every((row) => row.unit_id === null && row.cells.length === 2 && row.cells.every((c) => c.text === ""))).toBe(true);
-    expect([frame.truncated, frame.offset, frame.total_rows, frame.widths, frame.column_keys]).toEqual([false, 0, 6, [6, 30], ["row", "old_text"]]);
+    expect(frame.rows[1].cells.map((c) => c.text)).toEqual(["Step No.", "Simple Description"]);
+    expect(frame.rows.slice(2).every((row) => row.unit_id === null && row.meta === null && row.cells.length === 2 && row.cells.every((c) => c.text === ""))).toBe(true);
+    expect([frame.truncated, frame.offset, frame.total_rows, frame.widths, frame.column_keys]).toEqual([false, 0, 6, [6, 30], ["step_no", "description"]]);
   });
 });
 

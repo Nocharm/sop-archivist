@@ -4,6 +4,8 @@
 
 import type {
   Bundle,
+  ChildPair,
+  ChildrenPlanAsk,
   CoverStatus,
   Decision,
   DecisionStepResult,
@@ -297,6 +299,16 @@ export function listCandidates(state: PracticeState, unitId: number): NewCandida
   // 숨긴 표의 칸 후보(F5)도 함께 빠진다 - 화면 · 서버와 같은 셈(collectHiddenTargetIds)
   const hidden = collectHiddenTargetIds(listWritten(state));
   return clone((state.fixture.candidates[String(unitId)] ?? []).filter((candidate) => !hidden.has(candidate.target_id)));
+}
+
+/**
+ * POST …/match/children-plan(F18) - 연습에서는 늘 빈 계획이다. 하위 찾기와 짝 짓기는 서버 규칙(backend children_plan.py)이라 여기에 둘째 구현을 두지 않고,
+ * 연습 자료에도 번호 줄 ↔ 번호 줄 과제가 없다. 번호 줄을 이은 뒤 화면이 이 읽기를 부르므로 길은 있어야 한다(없으면 Not available) - 빈 계획이면 띠가 뜨지 않고,
+ * 우클릭으로 연 판은 "이을 줄 없음"을 보인다. 모르는 Old Unit은 실제 서버처럼 404
+ */
+export function planChildren(state: PracticeState, ask: ChildrenPlanAsk): ChildPair[] {
+  if (!state.fixture.units.some((unit) => unit.unit_id === ask.old_unit_id)) throw new PracticeRuleError(404, { code: "unit_not_found", unit_ids: [ask.old_unit_id] });
+  return [];
 }
 
 export function listRemarks(state: PracticeState, limit: number): RecentRemark[] {

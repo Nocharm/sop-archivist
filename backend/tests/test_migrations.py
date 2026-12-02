@@ -386,7 +386,7 @@ def _read_outputs(db_path: pathlib.Path) -> tuple[Any, list[Any], list[list[str]
     from app.sop.excel_export import ExportMeta
     from app.sop.outputs import build_output_c
     from app.sop.review import evaluate_readiness
-    from app.sop.sheet_model import SHEET_NAMES, build_workbook_model
+    from app.sop.sheet_model import SHEET_NEW_DOCS, build_workbook_model
     from app.sop.models import CaptionRef, TargetDocOutlineItem, TargetHiddenSection
     from app.sop.snapshot import load_bundle_snapshot
 
@@ -430,7 +430,7 @@ def _read_outputs(db_path: pathlib.Path) -> tuple[Any, list[Any], list[list[str]
     readiness = evaluate_readiness(snap, semantic_checks={}, unacked_missing_text=0, reviewer_count=1)
     items = [item for doc in build_output_c(snap, "ko").docs for section in doc.sections for item in section.items]
     meta = ExportMeta(exported_by="qa.member", exported_at=datetime(2026, 11, 16, tzinfo=UTC), guideline_version="")
-    sheet = next(sheet for sheet in build_workbook_model(snap, meta, {}).sheets if sheet.name == SHEET_NAMES[2])
+    sheet = next(sheet for sheet in build_workbook_model(snap, meta, {}).sheets if sheet.name == SHEET_NEW_DOCS)
     return readiness, items, [[cell.text for cell in row.cells] for row in sheet.rows]
 
 

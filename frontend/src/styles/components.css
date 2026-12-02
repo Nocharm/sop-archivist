@@ -2488,6 +2488,31 @@
   .idn-chip { padding: 0 5px; border: 1px solid var(--line-2); border-radius: var(--r-1); font-weight: 600; color: var(--ink-2); white-space: nowrap; }
   .idn-why { font-size: var(--fs-micro); line-height: var(--lh-micro); color: var(--st-hold-ink); }
   .idn-foot { padding-top: 10px; }
+  /* 하위 따라 잇기 판(components/assign/children-panel.tsx, F18 · D8) - 같은 글 판의 줄(.idn-line) 위에: 근거 칩(색은 글자 · 테두리만 - 채우지 않는다), 누르는 Old 글과 New 글,
+     짝을 바꿀 자리 목록, 고를 New 절. 이미 이은 줄은 가라앉은 바탕에 흐린 글 */
+  .chd-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
+  .chd-clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chd-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; }
+  .chd-old { min-width: 0; border-radius: var(--r-1); text-align: left; cursor: pointer; }
+  .chd-old:hover .idn-old { color: var(--accent); }
+  .chd-new { display: flex; align-items: baseline; gap: 6px; min-width: 0; border-radius: var(--r-1); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--ink-2); text-align: left; }
+  button.chd-new { cursor: pointer; }
+  button.chd-new:disabled { cursor: default; }
+  button.chd-new:not(:disabled):hover .chd-new-text, button.chd-new[aria-expanded="true"] .chd-new-text { color: var(--accent); }
+  .chd-new-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; min-width: 0; color: var(--ink); transition: color var(--dur-fast); }
+  .idn-line:not([data-on]) .chd-new-text { color: var(--ink-3); }
+  .idn-line[data-linked] { background: var(--sunken); }
+  .chd-basis[data-basis="number"] { border-color: var(--ink-3); color: var(--ink); }
+  .chd-basis[data-basis="identical"] { border-color: color-mix(in oklab, var(--accent) 45%, var(--surface)); color: var(--accent); }
+  .chd-basis[data-basis="similar"] { border-color: color-mix(in oklab, var(--st-ai-ink) 45%, var(--surface)); color: var(--st-ai-ink); }
+  .chd-basis[data-basis="order"] { border-color: color-mix(in oklab, var(--warn-ink) 45%, var(--surface)); color: var(--warn-ink); }
+  .chd-choices { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 2px; border: 1px solid var(--line-2); border-left: 3px solid var(--accent); border-radius: 0 var(--r-1) var(--r-1) 0; background: var(--surface); }
+  .chd-choice { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 5px 8px; font-size: var(--fs-ui); line-height: var(--lh-ui); text-align: left; cursor: pointer; }
+  .chd-choice + .chd-choice { border-top: 1px solid var(--line); }
+  .chd-choice:hover { background: var(--sunken); }
+  .chd-choice .chd-new-text { flex: 1 1 0; }
+  .chd-section { display: block; width: 100%; padding: 8px var(--pad); border-bottom: 1px solid var(--line); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--ink); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+  .chd-section:hover { background: var(--sunken); color: var(--accent); }
   /* New 문장 자리 미리보기(components/assign/place-preview.tsx) - 용지 조각: 앞뒤 줄은 흐리게 한 줄씩, 그 문장은 밑줄, 표 칸은 안쪽 테두리. 색은 용지 토큰(다크에서도 용지 색을 따른다) */
   .place-pv { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; padding: 5px 8px 6px; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--paper); color: var(--paper-ink); font-family: var(--font-source); font-size: var(--fs-micro); line-height: var(--lh-micro); font-weight: 400; text-align: left; }
   .place-pv-label { font-family: var(--font-mono); color: color-mix(in oklab, var(--paper-ink) 62%, var(--paper)); }

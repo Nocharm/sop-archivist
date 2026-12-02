@@ -1013,20 +1013,23 @@ def test_summary_counts_each_kind(client: TestClient) -> None:
 
 def _read_sheet_pairs(client: TestClient, fx: Fixture) -> set[tuple[str, str]]:
     """Excel B 시트의 앞 두 칸."""
-    b_sheet = _get(client, fx, "export/preview")["sheets"][1]
+    b_sheet = next(sheet for sheet in _get(client, fx, "export/preview")["sheets"] if sheet["name"] == "B Flow")
     return {(row["cells"][0]["text"], row["cells"][1]["text"]) for row in b_sheet["rows"]}
 
 
 def test_preview_folds_by_kind(client: TestClient) -> None:
     fx = _setup(client)
 
-    a_sheet = _get(client, fx, "export/preview")["sheets"][0]
+    a_sheet, tracking = _get(client, fx, "export/preview")["sheets"][:2]
 
     marks = [(row["toc"], row["noise"]) for row in a_sheet["rows"] if row["unit_id"] is not None]
     assert marks[:8] == [(True, NOISE_FRONT)] * 6 + [(True, NOISE_TOC)] * 2
     assert set(marks[8:-3]) == {(False, None)} and marks[-3:] == [(True, NOISE_HISTORY)] * 3
-    status = a_sheet["column_keys"].index("status")
-    assert {(row["cells"][status]["text"], row["cells"][status]["tone"]) for row in a_sheet["rows"] if row["noise"]} == {
+    # 첫 시트에는 Status 열이 없다 — 상태는 줄의 화면 정보(meta)에, 칩 색은 같은 줄의 Tracking Status 칸에. 두 시트가 같은 줄을 접는다
+    assert {row["meta"]["status"] for row in a_sheet["rows"] if row["noise"]} == {"deleted"}
+    assert [(row["toc"], row["noise"]) for row in tracking["rows"]] == [(row["toc"], row["noise"]) for row in a_sheet["rows"]]
+    status = tracking["column_keys"].index("status")
+    assert {(row["cells"][status]["text"], row["cells"][status]["tone"]) for row in tracking["rows"] if row["noise"]} == {
         ("Deleted", "del")
     }
 
