@@ -2522,6 +2522,8 @@ const en = {
   "event.decision.redo": "Redid an assignment change",
   "event.unit.redo": "Redid a boundary edit",
   "event.unit.check_all": "Checked all remaining boundaries",
+  "event.section.hide": "Hid a section of a New document",
+  "event.section.unhide": "Unhid a section of a New document",
 };
 
 type MessageKey = keyof typeof en;
@@ -5046,6 +5048,8 @@ const ko: Record<MessageKey, string> = {
   "event.decision.redo": "배정 변경 다시 함",
   "event.unit.redo": "경계 편집 다시 함",
   "event.unit.check_all": "남은 경계 모두 확인",
+  "event.section.hide": "New 문서 구역 숨김",
+  "event.section.unhide": "New 문서 구역 숨김 풂",
 };
 
 export const MESSAGES: Record<Lang, Record<string, string>> = { en, ko };
