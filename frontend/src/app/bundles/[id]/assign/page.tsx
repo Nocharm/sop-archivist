@@ -60,6 +60,7 @@ import { buildNewOverlay } from "@/lib/new-overlay-model";
 import { buildSheetDraft, isSpaceEnabled, pickSpaceSheet } from "@/lib/space-preview-model";
 import { buildDeletedFolds } from "@/lib/deleted-fold-model";
 import type { IndentChange } from "@/lib/indent-model";
+import { listBulkIdentical } from "@/lib/match-model";
 import { hasTocLineIn, listPartSheets } from "@/lib/paper-model";
 import { isPairHintShown, listPairMates, type BracketTold } from "@/lib/pair-bracket-model";
 import { readManyButton } from "@/lib/pick-bar-model";
@@ -994,7 +995,7 @@ export default function AssignPage() {
       {confirmingIdentical && (
         <ConfirmModal
           title={t("assign.identicalTitle")}
-          summary={t("assign.identicalBody", { n: identical.data?.length ?? 0 })}
+          summary={t("assign.identicalBody", { n: listBulkIdentical(identical.data ?? []).length })}
           confirmLabel={t("assign.identicalConfirm")}
           confirmIcon={Link2}
           testId="assign-identical-modal"

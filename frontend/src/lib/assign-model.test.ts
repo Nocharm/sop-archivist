@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Decision, Group, GroupTarget, GroupUnit, NewCandidate, WrittenSentence } from "./api-sop";
 import {
   addPartnerTargets,
+  buildCellPlaces,
   buildLinkPairs,
   listLinkableRows,
   buildRecommendations,
@@ -22,10 +23,14 @@ import {
   mergeGroups,
   pickDrawnLinks,
   pickNearby,
+  readLinkCardTarget,
   stepZoom,
   type Recommendation,
 } from "./assign-model";
 import type { Destination, DestinationOption } from "./classify-model";
+import { buildCellOwners } from "./classify-model";
+import { interpolateMessage } from "./i18n";
+import { MESSAGES } from "./i18n-messages";
 
 function makeDecision(status: Decision["status"]): Decision {
   return { disposition: "assigned", move_target_code: "", reason: "", status, hold_reason: "", confirmed_by: null, confirmed_at: null, revision: 1 };
@@ -359,5 +364,24 @@ describe("readConfirmBlockKey", () => {
     expect(readConfirmBlockKey({ isRefGate: true, isCaptionGate: true })).toBe("assign.ref.checkFirst");
     expect(readConfirmBlockKey({ isRefGate: false, isCaptionGate: true })).toBe("assign.caption.needed");
     expect(readConfirmBlockKey({ isRefGate: false, isCaptionGate: false })).toBeNull();
+  });
+});
+
+describe("table cell candidates (F5)", () => {
+  const t = (key: string, vars?: Record<string, string | number>) => interpolateMessage(MESSAGES.en[key] ?? key, vars);
+  const tableRow = makeWritten(90, { kind: "table", text: "", section_path: "3. 점검", table: { rows: 1, cols: 2, cells: [{ target_id: 7, row: 0, col: 1, lang: "ko", text: "합성 점검 결과를 남긴다.", status: "unassigned", source_unit_ids: [], revision: 1, new_unit_id: 70, change_type: null }] } });
+  const written = new Map([[5, makeWritten(5)], [90, tableRow]]);
+  const owners = buildCellOwners([...written.values()]);
+
+  it("names only the candidates that point at a cell", () => {
+    const place = { label: { kind: "table" as const, number: "2", text: "Table 2", duplicate_index: 0 }, row_head: "C-3", row: 0 };
+    expect([...buildCellPlaces([{ target_id: 5, place: null }, { target_id: 7, place }, { target_id: 8 }], t)]).toEqual([[7, "Table 2 · C-3"]]);
+  });
+
+  it("reads a cell card from the table row that holds it - the cell has no row of its own in the New list", () => {
+    const places = new Map([[7, "Table 2 · C-3"]]);
+    expect(readLinkCardTarget(7, written, owners, places)).toEqual({ docCode: "WI-04", section: "3. 점검", text: "합성 점검 결과를 남긴다.", place: "Table 2 · C-3" });
+    expect(readLinkCardTarget(5, written, owners, places)).toEqual({ docCode: "WI-04", section: "1. 준비", text: "문장 5", place: null });
+    expect(readLinkCardTarget(404, written, owners, places)).toBeNull();
   });
 });

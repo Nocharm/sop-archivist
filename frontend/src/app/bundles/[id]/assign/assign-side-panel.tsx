@@ -53,7 +53,7 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
     t, bundleId, canEdit, unitsKey, reloadData, docViews, tobeData, aiJobs, aiOn, aiBusy, suggestions, invalidUnitIds, unitMap, written,
     writtenMap, rowOfUnit, options, isDrafting, hiddenPlace, legacyMove, openTranslations, translationBlocked, settleTranslations, mode, activeKey, row, isNewEdit, hasSolo, tocOpen, setTocOpen, newRemarks,
     setNewRemarks, cutUnitId, focusNew, groupData, draft, editing, savedDestination, destination, rowUnits, rowLangs, firstDecision,
-    systemHold, reasonNow, setDraft, rowLive, aiDest, aiWhy, recommendations, linkIds, saveGroupData,
+    systemHold, reasonNow, setDraft, rowLive, aiDest, aiWhy, recommendations, readLinkCard, linkIds, saveGroupData,
     viewOf, oldView, splitByUnit, shape, shapeView, shapeModel, soloUnits, cutLine, writtenDocs, composedDoc, view, changeView, askAiScope,
     setRemarkEdit, firstTextRef, busy, isAnyPending, accOpen, toggleAcc, slots, aiUnfilled, draftPlace, draftSectionKey, draftPosition,
     placeResolved, setRefEntryId, moveRow, hasUnitDraft, isFixedCaption, rowViewUnits, rowSplitUnit, rowSplit, splitBlocked, rowRefUnit,
@@ -88,9 +88,10 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
   /** 확정 단추에 적을 갈 곳의 짧은 이름 - 이미 쓴 문장은 절 번호(없으면 문서 번호), 칸은 칸 이름 */
   function readPrimaryPlace(dest: Destination): string {
     if (dest.kind === "link") {
-      const target = writtenMap.get(dest.targetIds[0]);
-      const section = readSectionNumber(target?.section_path ?? "");
-      return section ? `§${section}` : (target?.doc_code ?? "");
+      // 표 칸이면 칸 자리 이름(F5-R2), 아니면 절 번호
+      const target = readLinkCard(dest.targetIds[0] ?? -1);
+      const section = readSectionNumber(target?.section ?? "");
+      return target?.place ?? (section ? `§${section}` : (target?.docCode ?? ""));
     }
     if (dest.kind === "join") return (tobeData?.docs ?? []).find((doc) => doc.id === dest.docId)?.code ?? "";
     return renderPlaceLabel(dest).text;
@@ -102,8 +103,10 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
     const chip = <span className="dest-chip" data-source={rec.source}>{t(`assign.src.${rec.source}`)}</span>;
     const why = rec.why ? <span className="dest-card-why">{rec.why}</span> : null;
     if (rec.destination.kind === "link") {
-      const targets = rec.destination.targetIds.map((id) => writtenMap.get(id)).filter((item): item is WrittenSentence => item !== undefined);
-      const section = targets[0]?.section_path;
+      // 표 칸은 New 목록에 줄이 없다 - 그 칸이 든 표 줄의 문서와 칸 글, 자리는 칸 자리 이름(F5-R2)
+      const targets = rec.destination.targetIds.map(readLinkCard).filter((item) => item !== null);
+      const section = targets[0]?.section;
+      const place = targets[0]?.place;
       return (
         <DestCard
           key={rec.key}
@@ -111,13 +114,13 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
           tone="link"
           title={
             <>
-              <b>{targets[0]?.doc_code}</b> · {t("assign.chosen.link")}
+              <b>{targets[0]?.docCode}</b> · {t("assign.chosen.link")}
             </>
           }
           text={targets.map((item) => item.text).join(" / ")}
           foot={
             <>
-              {section && <span className="dest-card-sec">§ {section}</span>}
+              {place ? <span className="dest-card-sec" data-testid={`assign-rec-place-${index}`}>{place}</span> : section && <span className="dest-card-sec">§ {section}</span>}
               {chip}
               {why}
             </>

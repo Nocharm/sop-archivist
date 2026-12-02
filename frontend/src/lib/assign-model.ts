@@ -2,7 +2,8 @@
 // 저장 요청은 classify-model의 buildGroupSave(보낼 곳 link 포함)가 만들고, 여기는 묶음 합치기·함께 확정·짝 자동·추천 섞기·범위 규칙이다.
 
 import { getDestinationId, type Destination, type DestinationOption } from "./classify-model";
-import type { Group, NewCandidate, UnitLang, WrittenSentence } from "./api-sop";
+import type { CellPlace, Group, NewCandidate, UnitLang, WrittenSentence } from "./api-sop";
+import { formatCellPlace } from "./unwrap-model";
 
 /** 연결 저장 전에 줄 묶음과 고른 문장들의 묶음을 하나로 - 서버는 닫힌 묶음 전체를 받아야 저장한다 */
 export function mergeGroups(groups: Group[]): Group {
@@ -88,6 +89,36 @@ export function buildRecommendations(input: RecommendInput, expandLink: (targetI
   ].map((rec) => ({ ...rec, key: keyOf(rec.destination) }));
   const seen = new Set<string>();
   return all.filter((rec) => !seen.has(rec.key) && seen.add(rec.key)).slice(0, MAX_RECOMMENDATIONS);
+}
+
+type Translate = (key: string, vars?: Record<string, string | number>) => string;
+
+/** 후보(동일 · 비슷)가 실어 온 칸 자리 이름 - 새 문장 id → "Table 2 · C-3"(F5-R2). 문장 후보는 넣지 않는다 */
+export function buildCellPlaces(candidates: ReadonlyArray<{ target_id: number; place?: CellPlace | null }>, t: Translate): Map<number, string> {
+  return new Map(candidates.flatMap((item) => (item.place ? [[item.target_id, formatCellPlace(item.place, t)] as const] : [])));
+}
+
+/** 추천 카드 · 확정 단추가 적을 New 하나 - place는 칸 자리 이름(모르면 null) */
+export interface LinkCardTarget {
+  docCode: string;
+  section: string;
+  text: string;
+  place: string | null;
+}
+
+/** 이을 New 하나를 카드 글로 - 문장 줄은 그 줄, 칸 새 문장은 그 칸이 든 표 줄의 문서 · 절과 칸의 글(F5 - 칸은 목록에 줄이 없다). 모르면 null */
+export function readLinkCardTarget(
+  targetId: number,
+  written: ReadonlyMap<number, WrittenSentence>,
+  cellOwners: ReadonlyMap<number, WrittenSentence>,
+  places: ReadonlyMap<number, string>,
+): LinkCardTarget | null {
+  const row = written.get(targetId);
+  if (row) return { docCode: row.doc_code, section: row.section_path, text: row.text, place: places.get(targetId) ?? null };
+  const owner = cellOwners.get(targetId);
+  const cell = owner?.table?.cells.find((item) => item.target_id === targetId);
+  if (!owner || !cell) return null;
+  return { docCode: owner.doc_code, section: owner.section_path, text: cell.text, place: places.get(targetId) ?? null };
 }
 
 /** 아직 쓰지 않은 문서(숨긴 기능)로 보내라는 추천을 뺀다 - 잇기 · 삭제만 남는다. 칸 추천에 앞세운 칸 제목 자리도 함께 빠진다 */
