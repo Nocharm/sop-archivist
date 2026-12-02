@@ -43,6 +43,12 @@ describe("buildPickScope", () => {
     for (const id of [1, 7, 8]) expect(buildPickScope(id, [id], units, tables, t).group).toBeNull();
   });
 
+  it("on the New paper the head row of a table picks the whole table (F4-R1) - its cells stay their own picks", () => {
+    expect(buildPickScope(1, [1], units, tables, t, true)).toEqual({ unitId: 1, boxId: 1, group: { kind: "table", unitIds: [1], table: "Table 2" } });
+    expect(buildPickScope(2, [1], units, tables, t, true)).toEqual(buildPickScope(2, [1], units, tables, t));
+    expect(buildPickScope(7, [7], units, tables, t, true).group).toBeNull();
+  });
+
   it("an unwrapped cell line is its own box", () => expect(buildPickScope(9, [9], units, tables, t)).toMatchObject({ boxId: 9, group: null }));
 
   it("keeps the cell when its table is unwrapped", () => expect(buildPickScope(2, [2], unwrappedUnits, tables, t)).toMatchObject({ unitId: 2, boxId: 2 }));

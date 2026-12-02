@@ -42,6 +42,8 @@ export interface NewBox {
   band: NewAiBand | null;
   /** Old 줄을 이을 수 있나 - 문장과 표 칸만(표 · 그림은 아니다) */
   isLinkable: boolean;
+  /** 이미 쓴 New 표 박스 - 머리 줄을 누르면 표 전체가 골라지고 Old 표를 표째로 잇는다(F4) */
+  isWholeTable: boolean;
   /** 표 칸의 자리(0부터) - 고른 칸의 꼬리표 "r행 c열". 문장 · 묶음은 null */
   cellAt: { row: number; col: number } | null;
   /** 이 박스를 그리는 값 전부를 이은 글 */
@@ -185,6 +187,7 @@ export function buildNewOverlay(input: NewOverlayInput): NewOverlay {
     boxes.set(box.unitId, {
       unitId: box.unitId, targetId: box.targetId, kind: box.kind, lang: box.lang, sourceIds: box.sourceIds, isAi: box.isAi, isMarkedNew, isOpen: box.isOpen, notes, refRow, state, ai, isAiFolded, band,
       isLinkable: box.kind !== "bundle",
+      isWholeTable: box.kind === "bundle" && box.row.kind === "table",
       cellAt: box.cellAt,
       key: [box.targetId, box.kind, box.cellAt ? `${box.cellAt.row}:${box.cellAt.col}` : "", box.lang, box.sourceIds.join(","), box.isAi, isMarkedNew, box.isOpen, refRow ? readWrittenRefMark(refRow) : "", state ?? "", ai ?? "", isAiFolded, band?.count ?? "", notes.length > 0 ? JSON.stringify(notes) : ""].join("|"),
     });
@@ -199,7 +202,8 @@ export function readOverlayKey(boxes: ReadonlyMap<number, NewBox>, unitIds: Read
 
 /** 이 박스에 Old 줄을 이을 수 없는 까닭(문구 키) - 이을 수 있으면 null. part는 그 박스가 놓인 탭(본문 · 머리말 · 꼬리말 · 그림) */
 export function readUnlinkableKey(unit: ViewUnit, box: NewBox | undefined, part: string): string | null {
-  if (box?.isLinkable) return null;
+  // 통째로 고른 New 표는 Old 표를 표째로 잇는다(F4) - Old 쪽 조건은 부르는 쪽이 본다(table-link-model readWholeTableWhy)
+  if (box?.isLinkable || box?.isWholeTable) return null;
   if (unit.noise_kind) return "assign.newPaper.why.noise";
   if (part === "header" || part === "footer") return "assign.newPaper.why.repeated";
   if (unit.kind === "heading") return "assign.newPaper.why.heading";

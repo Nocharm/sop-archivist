@@ -3720,6 +3720,64 @@ await runStep("assign: New table - picking an Old line then a New cell links it,
   check("the cell-link bundle is removed", (await page.request.delete(`${api}?revision=${bundle.revision}`, { headers })).ok());
 });
 
+// 표째 잇기(F4) - New 표 머리 줄을 누르면 표 전체가 고름이고, Old 표와 함께 Enter면 표 → 표와 칸 ↔ 칸이 한 요청으로 이어진다(같은 표 → 변경 없음).
+// Ctrl+Z 한 번에 모두 돌아온다. 합성 docx 둘(같은 2x2 표)을 새 묶음에 올려 보고 끝에 묶음을 지운다
+await runStep("assign: link a whole table - the head row picks the New table, Enter links the table and its cells, one Ctrl+Z", { devUser: "dev.admin" }, async ({ page }) => {
+  const headers = { "X-Dev-User": "dev.admin" };
+  const backend = resolve(SCRIPT_DIR, "../../../backend");
+  const oldFile = resolve(SHOT_DIR, "SYNTHETIC_OLD-87_whole_table.docx");
+  const newFile = resolve(SHOT_DIR, "SYNTHETIC_SOP-87_whole_table.docx");
+  const build = [
+    "import sys",
+    "from tests.docx_factory import build_docx, p, tbl",
+    "body = tbl([['합성 항목', '합성 값'], ['합성 압력', '합성 결과']])",
+    "open(sys.argv[1], 'wb').write(build_docx(p('합성 머리 문장을 적는다.') + body))",
+    "open(sys.argv[2], 'wb').write(build_docx(p('1. 합성 절', 'Heading1') + body, headers=[p('합성 새 문서')]))",
+  ].join("\n");
+  execFileSync(findBackendPython(), ["-c", build, oldFile, newFile], { cwd: backend, stdio: "inherit" });
+  const created = await (await page.request.post(`${BASE}/api/bundles`, { headers, data: { title: "SYNTHETIC whole table link", is_synthetic: true } })).json();
+  const api = `${BASE}/api/bundles/${created.id}`;
+  const getJson = async (path) => (await page.request.get(`${api}${path}`, { headers })).json();
+  const mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  const oldUp = await page.request.post(`${api}/documents`, { headers, multipart: { side: "old", file: { name: "SYNTHETIC_OLD-87_whole_table.docx", mimeType: mime, buffer: readFileSync(oldFile) } } });
+  const newUp = await page.request.post(`${api}/documents`, { headers, multipart: { side: "new", doc_type: "sop", file: { name: "SYNTHETIC_SOP-87_whole_table.docx", mimeType: mime, buffer: readFileSync(newFile) } } });
+  const oldDoc = await oldUp.json();
+  check("an Old document and a written New document with the same 2x2 table are uploaded", oldUp.status() === 201 && newUp.status() === 201 && oldDoc.status === "ready" && (await newUp.json()).status === "ready", `${oldUp.status()} ${newUp.status()}`);
+  const oldTable = (await getJson(`/documents/${oldDoc.id}/view`)).units.find((unit) => unit.kind === "table");
+  const readTable = async () => (await getJson("/written-sentences")).find((row) => row.kind === "table");
+  const before = await readTable();
+  check("the written New table has four cells and no source yet", Boolean(oldTable) && before?.table?.cells.length === 4 && before.source_unit_ids.length === 0, JSON.stringify(before?.table?.cells.length));
+  if (!oldTable || !before?.new_unit_id) return;
+  await page.goto(`${BASE}/bundles/${created.id}/assign`);
+  await wait(page, "assign-bar");
+  if ((await page.locator('[data-testid="assign-new"]').count()) === 0) await page.locator('[data-testid="assign-view-two"]').click();
+  const oldPiece = page.locator(`[data-testid="assign-paper-piece-${oldTable.id}"]`);
+  await oldPiece.scrollIntoViewIfNeeded({ timeout: T });
+  await oldPiece.click();
+  await page.waitForFunction((want) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.includes(want), oldTable.display_id, { timeout: T });
+  // 머리 줄(칸 밖 - 이은 칸 수 줄)을 누르면 표 전체가 고름이다 - 표 박스에 고름과 표 묶음 꼬리표
+  const head = page.locator(`[data-testid="assign-new-table-links-${before.new_unit_id}"]`);
+  await head.scrollIntoViewIfNeeded({ timeout: T });
+  await head.click();
+  const note = page.locator('[data-testid="assign-pick-bar-note"]');
+  await note.waitFor({ timeout: T });
+  check("the head row picks the whole New table and the bar previews Whole table · no change", (await note.innerText()).includes("Whole table · no change") && (await page.locator(`[data-testid="assign-new-group-${before.new_unit_id}"]`).count()) === 1, await note.innerText());
+  const saved = page.waitForResponse((response) => response.request().method() === "POST" && response.url().includes("/groups/save"), { timeout: T });
+  await page.keyboard.press("Enter");
+  check("Enter saves the whole-table link in one request", (await saved).ok());
+  const linked = await readTable();
+  const oldCells = (await getJson(`/documents/${oldDoc.id}/view`)).units.filter((unit) => unit.group_unit_id === oldTable.id && unit.kind === "cell_sentence").map((unit) => unit.id);
+  const cellSources = (linked?.table?.cells ?? []).map((cell) => cell.source_unit_ids);
+  check("the New table takes the Old table and each cell takes its Old cell, unchanged", JSON.stringify(linked?.source_unit_ids) === JSON.stringify([oldTable.id]) && linked?.change_type === "as_is" && cellSources.every((ids) => ids.length === 1 && oldCells.includes(ids[0])) && new Set(cellSources.flat()).size === 4, JSON.stringify([linked?.source_unit_ids, linked?.change_type, cellSources]));
+  const undone = page.waitForResponse((response) => response.request().method() === "POST" && response.url().includes("/decisions/undo"), { timeout: T });
+  await page.keyboard.press("ControlOrMeta+z");
+  check("one Ctrl+Z undoes it", (await undone).ok());
+  const back = await readTable();
+  check("the table and all its cells are back to no source", back?.source_unit_ids.length === 0 && (back?.table?.cells ?? []).every((cell) => cell.source_unit_ids.length === 0), JSON.stringify(back?.table?.cells.map((cell) => cell.source_unit_ids)));
+  const bundle = await (await page.request.get(api, { headers })).json();
+  check("the whole-table bundle is removed", (await page.request.delete(`${api}?revision=${bundle.revision}`, { headers })).ok());
+});
+
 // 같은 용지(쪼개기 먼저 §8 4-1) - 양 단의 이미 쓴 New 문서도 Old와 같은 용지라 머리말 · 꼬리말 · 그림 탭과 제목 줄이 보이고, 이을 수 없는 박스는 올리면 까닭이 뜬다.
 // 머리말 · 꼬리말 · 그림이 다 든 이미 쓴 New 문서가 시드에 없어 합성 docx 둘을 새 묶음에 올려 보고 끝에 묶음을 지운다
 await runStep("assign: The New paper has header, footer and figure tabs and tells why a heading cannot be linked", { devUser: "dev.admin" }, async ({ page, takeShot }) => {

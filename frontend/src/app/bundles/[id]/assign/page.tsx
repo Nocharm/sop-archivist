@@ -98,7 +98,7 @@ export default function AssignPage() {
     resetScope, setResetScope, slots, newDraft, draftSlotKey, placeResolved, canPlaceClick, pickedSpotKey,
     setCarvePick, carve, carveText, clearCarve, togglePairViewByButton, pairFrom, setPairFrom, mergeArm, keyRange, pairSource, isLeftPairPick, isRightPairPick, captionPickBundle, setCaptionPick, selectToc, openNewCtxMenu,
     openSolo, goToUnit, ctxSections, ctxSide, readCtxReach, bundleRefPending, isLinkedToWritten, captionPendingKeys, docDashboard, openCtxMenu, runUnitEdit,
-    rewrapTable, unwrapTable, unwrapAi, newUnwrapAi, tableFollow, leftTools, rightTools, rightShape, describeEditConfirm, pairGrip, clearNoise, openNoiseReason, hiddenLabels, unhideDocSection, hideAsk, splitAtCut, handleOldDoubleClick, handleNewDoubleClick, carveShape,
+    rewrapTable, unwrapTable, unwrapAi, newUnwrapAi, tableFollow, leftTools, rightTools, rightShape, describeEditConfirm, pairGrip, clearNoise, openNoiseReason, hiddenLabels, unhideDocSection, hideAsk, tableAsk, splitAtCut, handleOldDoubleClick, handleNewDoubleClick, carveShape,
     runCtx, revertHeadings, planJoinIn, joinIn, renderOldActions, acceptAll,
     pressNewBox, renderPickBar, showNewDoc, jump, handleJoinPick, readJoinAfter, pickJoinMenu, handleFramePress, pickPlaceSpot, pickOwnAiLine, jumpToNew, openNewDoc,
     showInNew, jumpToOld, pickTemplateLine, fillTemplateMissing, isOldDrag, finishPairPick, handleOldClick, markRecHover, revealPick,
@@ -1073,6 +1073,16 @@ export default function AssignPage() {
           testId="assign-hide-confirm"
           onConfirm={state.answerHideAsk}
           onClose={state.cancelHideAsk}
+        />
+      )}
+      {tableAsk && (
+        <ConfirmModal
+          title={t("assign.tableLink.askTitle")}
+          summary={t("assign.tableLink.askBody", { n: tableAsk.count })}
+          confirmLabel={t("assign.tableLink.askConfirm")}
+          testId="assign-table-link-confirm"
+          onConfirm={state.answerTableAsk}
+          onClose={state.cancelTableAsk}
         />
       )}
       {editConfirm && (

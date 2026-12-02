@@ -452,8 +452,9 @@ def test_blank_confirm_after_holding_a_used_table_keeps_a_rewritten_cell(client:
     save_ok(client, bundle.id, build_group_body(client, bundle.id, table, disposition="assigned"))
 
     assert (read_target(changed_cell).status, read_target(changed_cell).change_type) == ("confirmed", "rewritten")
+    # 이은 칸 하나의 글이 달라 표는 고침이다(F4-R3) — 제안도 같은 판정(table_link.plan_table_link)이라 종류가 같아 그대로 채택이다
     (table_target,) = [row for row in read_rows(TargetSentence) if row.kind == "table"]
-    assert table_target.change_type == "as_is"
+    assert table_target.change_type == "rewritten"
     (suggestion,) = read_suggestions("table")
     assert suggestion.adoption == "as_is"
 
@@ -490,8 +491,9 @@ def test_hand_made_pair_gets_its_type_from_the_text(client: TestClient, fake_ai:
 
 
 def test_restructuring_an_as_is_table_records_edited(client: TestClient, fake_ai: FakeAi) -> None:
-    # 칸 연결을 하나 떼면 원문 표 모양이 아니라 표가 고침이 된다 — 제안(그대로)과 종류가 달라 고친 것이다
-    bundle = make_match_bundle(client, tbl(CELLS), tbl(CHANGED_CELLS))
+    # 칸 연결을 하나 떼면 원문 표 모양이 아니라 표가 고침이 된다 — 제안(그대로)과 종류가 달라 고친 것이다.
+    # 제안이 그대로이려면 칸 글도 같아야 한다(F4-R3) — 같은 표끼리 맞춘다
+    bundle = make_match_bundle(client, tbl(CELLS), tbl(CELLS))
     table = find_kind(get_view(client, bundle.id, bundle.old_document_id), "table")["id"]
     pair_up(client, bundle.id)
     suggestion = find_live(unit_id=table)

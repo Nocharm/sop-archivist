@@ -14,6 +14,7 @@ import { MAX_NUMBER_CHARS, planFollow } from "./number-model";
 import { countChangeSources, planPairLink, type PairLinkOld } from "./pair-link-model";
 import cases from "./rule-cases.json";
 import { getRowLevels, MAX_LEVEL } from "./strip-pill-model";
+import { planTableLink } from "./table-link-model";
 import { BULLET_SYMBOLS, getSectionDepths, MAX_BULLET_LEVEL, MAX_INDENT_LEVEL, NUMBER_STYLES, numberLines } from "./section-number";
 import { orderUnwrapped, orderUnwrappedLines } from "./unwrap-order-model";
 
@@ -97,6 +98,11 @@ describe("rule cases shared with the backend", () => {
 
   it.each(cases.identity_text.map((c, i) => ({ ...c, i })))("normalizeIdentity case $i matches identity_text.normalize_identity", ({ text, normalized }) => {
     expect(normalizeIdentity(text)).toBe(normalized);
+  });
+
+  it.each(cases.table_link.map((c, i) => ({ ...c, i })))("planTableLink case $i matches table_link.plan_table_link", ({ old, new: next, change_type, cell_links, changed_cells, grid_change }) => {
+    const plan = planTableLink(old, next);
+    expect({ change_type: plan.changeType, cell_links: plan.cellLinks, changed_cells: plan.changedCells, grid_change: plan.gridChange }).toEqual({ change_type, cell_links, changed_cells, grid_change });
   });
 
   it.each(cases.unwrap_order.map((c, i) => ({ ...c, i })))("orderUnwrapped case $i matches unwrap_order.order_unwrapped", ({ lines, order }) => {

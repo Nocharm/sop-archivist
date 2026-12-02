@@ -70,13 +70,17 @@ export interface NewHit {
   targetId: number;
   isReadOnly: boolean;
   isLinkable: boolean;
+  /** 이미 쓴 New 표의 머리 줄(칸 밖, data-drop="table") - 거기 놓으면 표째 잇기(F4-R8) */
+  isTable?: boolean;
 }
 
-export type AssignDrop = { kind: "link"; targetId: number } | { kind: "none" };
+/** link = 문장 · 칸에 잇기, link_table = New 표에 표째 잇기(Old 표 한 줄만, F4) */
+export type AssignDrop = { kind: "link"; targetId: number } | { kind: "link_table"; targetId: number } | { kind: "none" };
 
-/** 놓이는 곳은 이미 쓴 문서의 이을 수 있는 문장 박스와 표 칸 - 칸에 놓기도 문장에 놓기와 같은 잇기다 */
-export function findAssignDrop(hit: NewHit | null): AssignDrop {
+/** 놓이는 곳은 이미 쓴 문서의 이을 수 있는 문장 박스와 표 칸 - 칸에 놓기도 문장에 놓기와 같은 잇기다. 표 머리 줄은 표째, 끄는 것이 Old 표가 아니면 놓이지 않는다 */
+export function findAssignDrop(hit: NewHit | null, isOldTable = false): AssignDrop {
   if (hit === null || hit.isReadOnly || !hit.isLinkable) return { kind: "none" };
+  if (hit.isTable) return isOldTable ? { kind: "link_table", targetId: hit.targetId } : { kind: "none" };
   return { kind: "link", targetId: hit.targetId };
 }
 
