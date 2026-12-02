@@ -15,7 +15,7 @@ from app.clock import now
 from app.sop.ai.adoption import adopt_suggestions
 from app.sop.ai.apply import close_unused_suggestions, find_covering, load_live_suggestions
 from app.sop.captions import CAPTION_KIND
-from app.sop.cell_places import CellPlaceOut, load_cell_places
+from app.sop.cell_places import load_cell_places
 from app.sop.checks import check_sentence
 from app.sop.constants import REPEATED_PARTS, TRAILING_PARTS
 from app.sop.decision_steps import UndoMetaIn
@@ -48,6 +48,7 @@ from app.sop.models import (
 )
 from app.sop.pair_settle import settle_pairs
 from app.sop.segment import RULE_PARAGRAPH, read_heading_level
+from app.sop.table_labels import CellPlaceOut
 from app.sop.units import UNIT_ACTIVE, get_latest_extraction_id
 
 SECTION_SEPARATOR = " › "

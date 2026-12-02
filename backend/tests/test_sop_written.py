@@ -231,6 +231,8 @@ def test_new_candidates_include_table_cells_with_their_place(client: TestClient)
         "place": {"label": label, "row_head": "C-3", "row": 0},
     }
     assert by_id[second["target_id"]]["place"] == {"label": label, "row_head": "", "row": 1}
+    # 목록의 칸도 같은 재료를 싣는다 — AI 제안 카드 · 고른 곳이 칸을 같은 이름으로 적는다
+    assert (first["place"], second["place"]) == ({"label": label, "row_head": "C-3", "row": 0}, {"label": label, "row_head": "", "row": 1})
     assert all(row["kind"] != "sentence" or row["text"] != first["text"] for row in written)
 
 

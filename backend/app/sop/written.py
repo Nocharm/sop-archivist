@@ -22,7 +22,8 @@ from app.sop.ai.constants import CANDIDATE_MIN_EMBED, CANDIDATE_MIN_TEXT, CANDID
 from app.sop.ai.embeddings import load_cached_vectors
 from app.sop.ai.similarity import build_text_bigrams, compare_bigrams
 from app.sop.captions import is_caption_target, join_caption_texts
-from app.sop.cell_places import CellPlaceOut, load_cell_places
+from app.sop.cell_places import load_cell_places
+from app.sop.table_labels import CellPlaceOut
 from app.sop.errors import raise_rule
 from app.sop.groups import select_in_chunks
 from app.sop.hidden_sections import load_hidden_target_ids
@@ -255,6 +256,11 @@ async def _load_bundle_children(
             source_unit_ids=cell_sources.get(row.id, []), revision=row.revision,
             new_unit_id=row.new_unit_id, change_type=row.change_type,
         ))
+    # 칸 자리 이름 재료(F5-R2) — 카드 · 띠 · 고른 곳이 AI 제안이 가리킨 칸까지 같은 이름으로 적는다
+    places = await load_cell_places(session, [cell.target_id for items in cells.values() for cell in items])
+    for items in cells.values():
+        for cell in items:
+            cell.place = places.get(cell.target_id)
     tables = {target.id: build_bundle_table(target.grid, cells[target.id]) for target in bundle_targets if target.kind == "table"}
     joined = {target_id: join_caption_texts(texts) for target_id, texts in captions.items()}
     return tables, {target_id: text for target_id, text in joined.items() if text is not None}, caption_ids
@@ -385,6 +391,7 @@ async def list_new_candidates(session: AsyncSession, bundle_id: int, unit_id: in
     if unit is None:
         raise_rule(404, "unit_not_found")
     by_id: dict[int, tuple[WrittenSentenceOut, str]] = {}  # 후보 새 문장 id → (그 줄 · 견줄 글)
+    places: dict[int, CellPlaceOut | None] = {}  # 칸 후보의 자리 이름 재료 — 목록이 이미 실었다
     for row in await list_written_sentences(session, bundle_id):
         # 숨긴 구역의 문장은 후보가 아니다(F9-R3) — 숨긴 표의 칸도 함께 빠진다
         if row.is_hidden:
@@ -395,10 +402,10 @@ async def list_new_candidates(session: AsyncSession, bundle_id: int, unit_id: in
         for cell in row.table.cells if row.table is not None else ():
             if cell.lang == unit.lang and has_visible_char(cell.text):
                 by_id[cell.target_id] = (row, cell.text)
+                places[cell.target_id] = cell.place
     rows = [WrittenRow(target_id=target_id, lang=unit.lang, kind="sentence", text=text) for target_id, (_, text) in by_id.items()]
     vectors = await load_cached_vectors([unit.text, *(row.text for row in rows)])
     ranked = rank_new_candidates(unit.text, vectors.get(unit.text), rows, vectors)
-    places = await load_cell_places(session, [target_id for target_id, _, _ in ranked if by_id[target_id][0].target_id != target_id])
     return [
         NewCandidateOut(
             target_id=target_id,

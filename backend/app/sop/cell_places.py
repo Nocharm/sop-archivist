@@ -7,44 +7,23 @@
 
 from collections import defaultdict
 from collections.abc import Collection
-from typing import Literal
-
-from pydantic import BaseModel
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sop.captions import CAPTION_KIND
 from app.sop.groups import TABLE_UNIT_KINDS, select_in_chunks
 from app.sop.models import SourceBlock, SourceTable, TableCounterpart, TargetSentence, Unit
-from app.sop.table_labels import TableLabel, build_table_labels, collect_table_infos, read_row_head
+from app.sop.table_labels import (
+    CellPlaceOut,
+    TableLabel,
+    build_table_labels,
+    collect_table_infos,
+    read_row_head,
+    to_label_out,
+)
 from app.sop.units import UNIT_ACTIVE
 
 _CELL_BLOCK = "table_cell"
-
-
-class TableLabelOut(BaseModel):
-    """표 이름(table_labels.TableLabel) — 화면은 unwrap-model.formatLabelName으로 문서 보기의 표 이름과 같게 쓴다."""
-
-    kind: Literal["table", "figure"]
-    number: str | None
-    text: str
-    duplicate_index: int
-    unnumbered_index: int | None
-
-
-class CellPlaceOut(BaseModel):
-    """칸 자리 이름 재료 — 화면이 "{표 이름} · {row_head}", row_head가 비면 "{표 이름} · Row {row + 1}"로 짓는다."""
-
-    label: TableLabelOut
-    row_head: str  # 그 행 첫 칸의 글(앞뒤 빈 글자를 뺀 것), 비었으면 ""
-    row: int  # 칸의 행(0부터, 칸 새 문장의 cell_row)
-
-
-def _to_out(label: TableLabel) -> TableLabelOut:
-    return TableLabelOut(
-        kind=label.kind, number=label.number, text=label.text, duplicate_index=label.duplicate_index,
-        unnumbered_index=label.unnumbered_index,
-    )
 
 
 def _pick_row_heads(blocks: Collection[tuple[int, int, int, int, str]]) -> dict[tuple[int, int], str]:
@@ -131,6 +110,6 @@ async def load_cell_places(session: AsyncSession, target_ids: Collection[int]) -
         if table is None or table[0] not in labels:
             continue
         places[row.id] = CellPlaceOut(
-            label=_to_out(labels[table[0]]), row_head=heads.get((table[0], row.cell_row), ""), row=row.cell_row,
+            label=to_label_out(labels[table[0]]), row_head=heads.get((table[0], row.cell_row), ""), row=row.cell_row,
         )
     return places

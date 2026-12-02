@@ -1404,6 +1404,8 @@ export interface BundleCell {
   new_unit_id?: number | null;
   /** 이미 쓴 문서의 칸만 - "new"면 사람이 신규로 판단한 칸이라 출처 없음으로 치지 않는다 */
   change_type?: ChangeType | null;
+  /** 이미 쓴 문서의 칸만 - 칸 자리 이름 재료(F5-R2). 카드 · 띠 · 고른 곳 · 함께 확정이 칸과 그 표를 이 이름으로 적는다 */
+  place?: CellPlace | null;
 }
 
 /** New 칸이 그리는 표 - 격자 크기와 칸 새 문장(행·열 순) */

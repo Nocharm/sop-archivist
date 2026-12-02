@@ -27,7 +27,7 @@ import { isMousePress } from "@/lib/assign-key-target";
 import { isBundleKind, listCaptionFields } from "@/lib/caption-model";
 import { buildCaptionSlot, type CaptionCandidate } from "@/lib/caption-slot-model";
 import { countJoinedLines } from "@/lib/join-sentence-model";
-import { canMakeOtherLanguage, isRecommendationPicked, listCoConfirmed, listSiblingPlaces, pickNearby, type Recommendation } from "@/lib/assign-model";
+import { canMakeOtherLanguage, isRecommendationPicked, listCoConfirmed, listSiblingPlaces, pickNearby, readTableLabel, type Recommendation } from "@/lib/assign-model";
 import { readRewrites } from "@/lib/ai-suggestion-model";
 import { getDestinationId, hasRowLanguage, isHeadingSourceUnit, isPlaceOption, listTreeOptions, listTreeRows, isSentenceUnit, isTranslationOf, listJoinedTargetIds, previewLinkChange, previewSlotChange, readCheckKey, readUnitChangeType, readSlotKind, type Destination, type DestinationOption } from "@/lib/classify-model";
 import { readSectionNumber } from "@/lib/composed-model";
@@ -35,6 +35,7 @@ import { formatKst } from "@/lib/datetime";
 import { collectPairUnits, planPairLink } from "@/lib/pair-link-model";
 import { findNearestCut } from "@/lib/paper-model";
 import { getNewDocumentsHref } from "@/lib/stages";
+import { formatLabelName } from "@/lib/unwrap-model";
 import { readManyButton } from "@/lib/pick-bar-model";
 import { describePrimary } from "@/lib/primary-model";
 import { readRefAdvice } from "@/lib/ref-model";
@@ -53,7 +54,7 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
     t, bundleId, canEdit, unitsKey, reloadData, docViews, tobeData, aiJobs, aiOn, aiBusy, suggestions, invalidUnitIds, unitMap, written,
     writtenMap, rowOfUnit, options, isDrafting, hiddenPlace, legacyMove, openTranslations, translationBlocked, settleTranslations, mode, activeKey, row, isNewEdit, hasSolo, tocOpen, setTocOpen, newRemarks,
     setNewRemarks, cutUnitId, focusNew, groupData, draft, editing, savedDestination, destination, rowUnits, rowLangs, firstDecision,
-    systemHold, reasonNow, setDraft, rowLive, aiDest, aiWhy, recommendations, readLinkCard, linkIds, saveGroupData,
+    systemHold, reasonNow, setDraft, rowLive, aiDest, aiWhy, recommendations, readLinkCard, readPicked, linkIds, saveGroupData,
     viewOf, oldView, splitByUnit, shape, shapeView, shapeModel, soloUnits, cutLine, writtenDocs, composedDoc, view, changeView, askAiScope,
     setRemarkEdit, firstTextRef, busy, isAnyPending, accOpen, toggleAcc, slots, aiUnfilled, draftPlace, draftSectionKey, draftPosition,
     placeResolved, setRefEntryId, moveRow, hasUnitDraft, isFixedCaption, rowViewUnits, rowSplitUnit, rowSplit, splitBlocked, rowRefUnit,
@@ -95,6 +96,13 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
     }
     if (dest.kind === "join") return (tobeData?.docs ?? []).find((doc) => doc.id === dest.docId)?.code ?? "";
     return renderPlaceLabel(dest).text;
+  }
+
+  /** 함께 확정되는 표 한 줄 - 표 이름(서버가 센 이름, 화면 언어)과 함께 확정되는 나머지 칸 수(F5) */
+  function formatCoTable(tableId: number, cells: number): string {
+    const label = readTableLabel(writtenMap.get(tableId));
+    const table = label ? formatLabelName(label, t) : t("assign.coTableUnnamed");
+    return cells > 0 ? t("assign.coTableCells", { table, n: cells }) : table;
   }
 
   function renderRecommendation(rec: Recommendation, index: number) {
@@ -417,7 +425,10 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
     // 여러 Old 줄이 한 New 문장으로 합쳐진 곳(잇기로 이은 문장) - 머리가 "Old n줄 → New 1문장 · 고쳐 씀"
     const mergedLines = isPlace ? Math.max(0, ...slots.filter((slot) => slot.target !== null && slot.sourceIds.length > 1).map((slot) => countJoinedLines(slot.sourceIds, activeKey ?? "", (unitId) => rowOfUnit.get(unitId)))) : 0;
     const isConfirmedView = row?.status === "confirmed" && draft.destination === null;
-    const pickedRows = linkIds.map((id) => writtenMap.get(id)).filter((item): item is WrittenSentence => item !== undefined);
+    // 표 칸도 고른 곳의 한 줄이다(F5) - 칸은 New 목록에 줄이 없어 그 칸이 든 표 줄로 읽는다
+    const pickedRows = linkIds.map(readPicked).filter((item) => item !== null);
+    // 머리의 이은 곳 - 칸이면 문서 뒤에 칸 자리 이름("WI-04 Table 2 · C-3")
+    const pickedPlaces = [...new Set(pickedRows.map((item) => [item.doc_code, readLinkCard(item.target_id)?.place].filter(Boolean).join(" ")))];
     // 줄에 없는 언어의 문장은 번역이다 - 나눔도 같은 언어 문장끼리만 센다(제품 명세 §6.7)
     const translatedIds = new Set(pickedRows.filter((item) => isTranslationOf(item.lang, rowLangs)).map((item) => item.target_id));
     const byLang = new Map<string, number>();
@@ -439,7 +450,7 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
         <span className="chosen-label">
           {isConfirmedView && <Check size={13} strokeWidth={2} className="flex-none" aria-hidden />}
           <Truncate
-            text={`${isConfirmedView ? `${t("assign.chosen.confirmed")} · ` : ""}${destination.kind === "link" ? `${t("assign.chosen.link")} · ${[...new Set(pickedRows.map((item) => item.doc_code))].join(", ")}` : destination.kind === "join" ? t("assign.chosen.join") : destination.kind === "slot_heading" ? t("assign.slotHeading") : isPlace ? (mergedLines >= 2 ? t("assign.chosen.merged", { n: mergedLines }) : t("assign.chosen.place")) : t("assign.acc.move")}`}
+            text={`${isConfirmedView ? `${t("assign.chosen.confirmed")} · ` : ""}${destination.kind === "link" ? `${t("assign.chosen.link")} · ${pickedPlaces.join(", ")}` : destination.kind === "join" ? t("assign.chosen.join") : destination.kind === "slot_heading" ? t("assign.slotHeading") : isPlace ? (mergedLines >= 2 ? t("assign.chosen.merged", { n: mergedLines }) : t("assign.chosen.place")) : t("assign.acc.move")}`}
           />
         </span>
         {destination.kind === "delete" && (
@@ -495,8 +506,8 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
           <div className="grid gap-0.5" data-testid="assign-co-confirmed">
             <span className="text-[11px] font-semibold text-ink-3">{t("assign.coConfirmed")}</span>
             {coConfirmed.map((item) => (
-              <span key={`${item.kind}-${item.id}`} className="truncate text-xs text-ink-2">
-                {item.kind === "unit" ? <span className="font-mono">{item.label}</span> : item.label}
+              <span key={`${item.kind}-${item.id}`} className="truncate text-xs text-ink-2" data-testid={item.kind === "table" ? `assign-co-confirmed-table-${item.id}` : undefined}>
+                {item.kind === "unit" ? <span className="font-mono">{item.label}</span> : item.kind === "table" ? formatCoTable(item.id, item.cells ?? 0) : item.label}
               </span>
             ))}
           </div>

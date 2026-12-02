@@ -41,7 +41,7 @@ import { buildBlockPlaces, getCaptionMotion, isCaptionableText, listCaptionHolde
 import { applyJoinedSources, listJoinableIds, shouldAdvanceAfterSave } from "@/lib/join-sentence-model";
 import { buildComposedMerge, buildComposedSplit, canEditComposed, findComposedCut, planComposedJoin, stepComposedCut } from "@/lib/composed-ops-model";
 import { applySavedTargets, buildComposedRows, isWrittenRow, listHeadingNotes, listSectionMarks, readSectionHead, removeClearedUnits, type NewPaneRow } from "@/lib/composed-model";
-import { addPartnerTargets, buildCellPlaces, buildLinkPairs, buildRecommendations, dropHiddenRecommendations, listLinkableRows, listUnsourced, mergeGroups, readConfirmBlockKey, readLinkCardTarget, stepZoom, type Recommendation } from "@/lib/assign-model";
+import { addPartnerTargets, buildCellPlaces, buildLinkPairs, buildRecommendations, dropHiddenRecommendations, listLinkableRows, listUnsourced, mergeGroups, readConfirmBlockKey, readLinkCardTarget, readPickedRow, stepZoom, type Recommendation } from "@/lib/assign-model";
 import { countLiveOffer, splitAcceptIds } from "@/lib/ai-accept-model";
 import { buildUseDraft, filterAiItems, findRowSuggestion, indexLiveSuggestions, readSuggestedDestination, readSuggestionPlace } from "@/lib/ai-suggestion-model";
 import { buildAssignMenu, buildUnwrappedTableItems, getPairPickBlocker, getPairSetBlocker, planAssignJoin, planLanguageChange, planShapeMode, type AssignMenuAction, type AssignMenuGroups } from "@/lib/assign-context-menu-model";
@@ -839,9 +839,10 @@ export function useAssignPage() {
     // 후보는 New 문장 목록에서 고른다 - 그 목록을 다시 받으면(판단 저장 · 판단을 푼 편집) 후보도
     `${rowKey}:${written.length > 0}:${writtenKey}`,
   );
-  // 후보가 표 칸을 가리키면 그 자리 이름(F5-R2) - 카드 · 띠 · 확정 단추가 칸을 "문서 Table 2 · C-3"으로 적는다(칸은 New 목록에 줄이 없다)
-  const cellPlaces = useMemo(() => buildCellPlaces([...(identical.data ?? []), ...(similar.data?.items ?? [])], t), [identical.data, similar.data, t]);
+  // 표 칸의 자리 이름(F5-R2) - New 목록의 칸이 실어 온 재료로, 카드(AI 제안 포함) · 띠 · 확정 단추 · 고른 곳이 칸을 "문서 Table 2 · C-3"으로 적는다(칸은 New 목록에 줄이 없다)
+  const cellPlaces = useMemo(() => buildCellPlaces(written.flatMap((item) => item.table?.cells ?? []), t), [written, t]);
   const readLinkCard = (targetId: number) => readLinkCardTarget(targetId, writtenMap, cellOwners, cellPlaces);
+  const readPicked = (targetId: number) => readPickedRow(targetId, writtenMap, cellOwners);
   const [drafts, setDrafts] = useState<Record<string, PageDraft>>({});
   const draft = (activeKey && drafts[activeKey]) || EMPTY_DRAFT;
   const editing = draft.editing;
@@ -5650,7 +5651,7 @@ export function useAssignPage() {
     clearRowPick, activeKey, row, pickedId, pickScope, keptOldId: panel.keptOldId, showKeptOld, enterUnsourced, spaceUnitIds, spaceOriginalIds, spaceOriginalNumbers, spaceNewOriginal, spacePickSeq, picks, newPick, newUnitId, panel, soloDocId, setSoloDocId, isSolo, isNewEdit, hasSolo, tocOpen, setTocOpen, tocPick, tocBlocks, checked,
     setChecked, newRemarks, setNewRemarks, joinMenu, setJoinMenu, ctxMenu, setCtxMenu, cutUnitId, focusNew,
     groupData, setDrafts, draft, editing, groupPending, savedDestination, destination, rowUnits, rowLangs, firstDecision, systemHold,
-    reasonNow, setDraft, unsavedCount, leaveTo, setLeaveTo, rowLive, aiDest, aiWhy, isAiRow, recommendations, readLinkCard, linkIds,
+    reasonNow, setDraft, unsavedCount, leaveTo, setLeaveTo, rowLive, aiDest, aiWhy, isAiRow, recommendations, readLinkCard, readPicked, linkIds,
     pickedGroups, saveGroupData, candidateIds, viewOf, setManualOldDoc, oldView, acceptKind, setAcceptKind, acceptDoc,
     paperModel, canPairView, isPairView, pairColumns, pairLinks, partKeys, oldDocId, splitByUnit, shape, leftShape, shapeView, shapeModel, soloUnit,
     soloUnits, cutUnit, cutLine, linkedTargets, registerNumberHandle, setManualPart, changePart, activePart, isFoldEmpty, foldElsewhere, writtenDocs, composedDocs,

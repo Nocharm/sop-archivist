@@ -14,6 +14,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
+from pydantic import BaseModel
+
 from app.sop.captions import CAPTION_KIND
 from app.sop.groups import TABLE_UNIT_KINDS
 from app.sop.output_labels import LABELS, OutputLabels
@@ -174,10 +176,36 @@ def format_cell_place(label: TableLabel, row_first_cell_text: str, row_index: in
     """표 칸 자리 이름 "Table 2 · C-3" — 그 행 첫 칸의 글(read_row_head), 첫 칸이 비면 "Table 2 · 행 3"(row_index는 0부터).
 
     번호 없는 표 이름과 "행 n"은 앱 라벨이라 labels(LABELS[결과물 언어])의 말로 쓴다 — 기본은 한글(format_label_text와 같은 방식).
-    화면은 서버가 실은 이름 재료(cell_places.CellPlaceOut)로 i18n을 써서 같은 꼴을 짓는다.
+    화면은 서버가 실은 이름 재료(CellPlaceOut, cell_places.load_cell_places)로 i18n을 써서 같은 꼴을 짓는다.
     """
     row = read_row_head(row_first_cell_text) or labels.row_place_template.format(n=row_index + 1)
     return f"{format_label_text(label, labels)}{PLACE_SEPARATOR}{row}"
+
+
+class TableLabelOut(BaseModel):
+    """표 이름(table_labels.TableLabel) — 화면은 unwrap-model.formatLabelName으로 문서 보기의 표 이름과 같게 쓴다."""
+
+    kind: Literal["table", "figure"]
+    number: str | None
+    text: str
+    duplicate_index: int
+    unnumbered_index: int | None
+
+
+class CellPlaceOut(BaseModel):
+    """칸 자리 이름 재료 — 화면이 "{표 이름} · {row_head}", row_head가 비면 "{표 이름} · Row {row + 1}"로 짓는다."""
+
+    label: TableLabelOut
+    row_head: str  # 그 행 첫 칸의 글(앞뒤 빈 글자를 뺀 것), 비었으면 ""
+    row: int  # 칸의 행(0부터, 칸 새 문장의 cell_row)
+
+
+def to_label_out(label: TableLabel) -> TableLabelOut:
+    """응답에 싣는 표 이름 — 문서 보기 · 칸 자리(cell_places)가 같은 꼴."""
+    return TableLabelOut(
+        kind=label.kind, number=label.number, text=label.text, duplicate_index=label.duplicate_index,
+        unnumbered_index=label.unnumbered_index,
+    )
 
 
 class _LabelUnitShape(Protocol):
