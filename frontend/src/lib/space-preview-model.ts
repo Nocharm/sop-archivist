@@ -1,7 +1,7 @@
 // Assign Space 미리보기의 순수 셈 - 누르고 있기 · 짧게 탁 · 끌기 상태 기계, Space를 화면이 받을 포커스인가, 창 밖 줄 수, 확정 전 덮어 그리기 값,
 // 받기 열쇠 · 다시 받을 때 · 받기 전 틀(F12).
 // 화면은 components/assign/space-preview.tsx. 설계: MD 2 §3 S2(2026-11-18-2-followups.md)
-import type { ChangeType, PreviewRow, PreviewSheet, TargetDocType } from "@/lib/api-sop";
+import type { ChangeType, PreviewRow, PreviewSheet } from "@/lib/api-sop";
 import { getFrozenCount, type SheetDraft } from "@/lib/sheet-view-model";
 
 export const TAP_MS = 250; // 이보다 짧게 누르고 그사이 끌지 않았으면 "짧게 탁" - 열어 두거나(닫힌 데서) 닫는다(열어 둔 데서)
@@ -107,10 +107,11 @@ export function countDataRows(sheet: Pick<PreviewSheet, "total_rows" | "freeze">
   return Math.max(sheet.total_rows - getFrozenCount(sheet.freeze), 0);
 }
 
-/** paragraphs = 그 문서의 문단 Excel, comparison = Old 문서의 Excel A(시안 2 D4) */
+/** paragraphs = 그 문서의 문단 Excel, comparison = Old 문서의 Excel Restructuring 시트(시안 2 D4 · F11) */
 export type SpaceSheet = "paragraphs" | "comparison";
+export const COMPARISON_SHEET_NAME = "Restructuring"; // 받기 전 틀의 탭 글 - 서버 시트 이름(backend sheet_model.SHEET_RESTRUCTURING)과 같다
 
-/** 한 단 보기(쪼개기를 보는 자리)는 문단 Excel, 양 단 보기는 지금처럼 비교 Excel A */
+/** 한 단 보기(쪼개기를 보는 자리)는 문단 Excel, 양 단 보기는 비교 Excel(Restructuring 시트) */
 export function pickSpaceSheet(single: boolean): SpaceSheet {
   return single ? "paragraphs" : "comparison";
 }
@@ -125,7 +126,7 @@ export interface SpaceEnableInput {
 }
 
 /**
- * Space가 켜지는가 - 문단 Excel은 단위가 있는 문서면, 비교 Excel A는 Old 줄이 있으면. 양 단에서 New 박스를 골라도 켜 둔다 -
+ * Space가 켜지는가 - 문단 Excel은 단위가 있는 문서면, 비교 Excel은 Old 줄이 있으면. 양 단에서 New 박스를 골라도 켜 둔다 -
  * Old 용지와 고른 Old 줄은 그대로 보이고 원본 탭이 New 고름을 따라간다(꺼 버리면 열어 둔 시트가 닫히고 Space가 용지 스크롤로 샌다)
  */
 export function isSpaceEnabled(sheet: SpaceSheet, input: SpaceEnableInput): boolean {
@@ -208,11 +209,11 @@ export function isShownSheet(request: SpaceSheetRequest, now: Pick<SpaceSheetReq
 export function buildSheetFrame(shape: PreviewSheet, rows = FRAME_ROWS): PreviewSheet {
   const head = shape.rows.slice(0, getFrozenCount(shape.freeze)).map((row) => (row.kind === "header" ? row : { ...row, cells: row.cells.map((cell) => ({ ...cell, text: "", tone: null })) }));
   const blankCells = shape.widths.map(() => ({ text: "", faint: false, italic: false, bold: false, head: false, numeric: false, indent: 0, strike: false, tone: null }));
-  const blank = Array.from({ length: rows }, (): PreviewRow => ({ kind: "plain", wrap: false, cells: blankCells, unit_id: null, group_id: null, toc: false, deleted: false, unit_ids: [] }));
+  const blank = Array.from({ length: rows }, (): PreviewRow => ({ kind: "plain", wrap: false, cells: blankCells, unit_id: null, meta: null, toc: false, deleted: false, unit_ids: [] }));
   return { ...shape, rows: [...head, ...blank], total_rows: head.length + rows, truncated: false, offset: 0, image_png: null, image_row: null };
 }
 
-/** 고른 줄의 단위 가운데 시트에 줄이 있는 첫 단위의 줄 대표(unit_id) - 짝 줄은 A에서 한 단위로, 한 줄로 묶은 문단 Excel 줄은 첫 단위로 적힌다 */
+/** 고른 줄의 단위 가운데 시트에 줄이 있는 첫 단위의 줄 대표(unit_id) - 한 줄에 여러 단위가 들면(Restructuring의 짝 한 행 · 표와 캡션, 문단 Excel의 이어진 줄) 그 첫 단위로 적힌다 */
 export function findSheetUnit(sheet: Pick<PreviewSheet, "rows">, unitIds: readonly number[]): number | null {
   for (const id of unitIds) {
     const row = sheet.rows.find((candidate) => candidate.unit_id === id || candidate.unit_ids.includes(id));
@@ -221,32 +222,20 @@ export function findSheetUnit(sheet: Pick<PreviewSheet, "rows">, unitIds: readon
   return unitIds[0] ?? null;
 }
 
-// Excel A의 칸 글과 같은 영어 값(backend output_labels.py en) - 시트는 늘 영어다
-const DEST_LABELS: Record<TargetDocType, string> = { sop: "New SOP", wi: "WI" };
+// Excel의 칸 글과 같은 영어 값(backend output_labels.py en) - 시트는 늘 영어다
 const CHANGE_LABELS: Partial<Record<ChangeType, string>> = { as_is: "=", rewritten: "Modified", split: "Split", merged: "Merged", translated: "Translated", heading: "Slot heading" };
-export const NO_NUMBER = "—"; // 아직 번호를 셀 수 없는 확정 전 자리
 
 export interface SheetDraftInput {
-  docType: TargetDocType;
   docCode: string;
   docTitle: string;
+  /** 고른 자리의 이름(새 SOP 칸 · WI 단계) - 아직 번호를 셀 수 없어 To-be Step No. 칸에 이것을 적는다 */
   place: string;
-  /** 새 문장마다 지금 글(사람이 고친 글, 없으면 칸의 지금 글) */
-  texts: readonly string[];
   /** 새 문장마다 변경 종류(글자 비교 종류는 화면의 미리 보기) */
   changes: readonly ChangeType[];
 }
 
-/** 확정 전에 고른 곳 → 고른 줄에 덮어 그릴 칸 값. 여러 문장은 줄을 바꿔 잇고, 변경 종류는 겹치지 않게 모은다 */
+/** 확정 전에 고른 곳 → 고른 줄의 보낸 곳 칸(Doc No. · Title · Step No. · Change summary)에 덮어 그릴 값. 변경 종류는 겹치지 않게 모은다 */
 export function buildSheetDraft(input: SheetDraftInput): SheetDraft {
   const changes = [...new Set(input.changes.map((change) => CHANGE_LABELS[change] ?? change))];
-  return {
-    destination: DEST_LABELS[input.docType],
-    new_doc: input.docCode,
-    new_doc_title: input.docTitle,
-    place: input.place,
-    number: NO_NUMBER,
-    new_text: input.texts.join("\n"),
-    change: changes.join(" · "),
-  };
+  return { doc_no: input.docCode, title: input.docTitle, to_step_no: input.place, change: changes.join(" · ") };
 }

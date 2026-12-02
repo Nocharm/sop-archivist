@@ -245,7 +245,7 @@ function watchGroupLoads(page) {
   };
 }
 
-// Space 미리보기(1.2.0 피드백 7번, MD 2 S2) - 누르는 동안 아래 시트에 양 단이면 지금 Old 문서의 Excel A, 한 단이면 그 문서의 문단 Excel(시안 2 D4),
+// Space 미리보기(1.2.0 피드백 7번, MD 2 S2) - 누르는 동안 아래 시트에 양 단이면 지금 Old 문서의 Excel Restructuring 시트(첨부 9열, F11), 한 단이면 그 문서의 문단 Excel(시안 2 D4),
 // 짧게 탁이면 열어 둠, Esc · 탁으로 닫힘, 끌고 떼면 닫힘. view("one" | "two")를 주면 그 보기로 놓고 시작한다(보기는 다음 단계까지 기억된다)
 async function openFirstAssign(page, view = null) {
   await page.goto(`${BASE}/`);
@@ -4842,7 +4842,7 @@ await runStep("assign: find - F and Ctrl+F open the find band over New, matches 
 });
 
 await runStep("assign: Space preview - hold shows the sheet, drag moves it, release closes", {}, async ({ page, takeShot }) => {
-  // 양 단 보기 - 비교 Excel A
+  // 양 단 보기 - 비교 Excel(Restructuring 시트)
   await openFirstAssign(page, "two");
   const sheet = page.locator('[data-testid="assign-space-preview"]');
   console.log(`  (small hint shown: ${(await page.locator('[data-testid="assign-space-hint"]').count()) > 0})`);
@@ -4861,7 +4861,7 @@ await runStep("assign: Space preview - hold shows the sheet, drag moves it, rele
   await wait(page, "assign-space-preview");
   check("holding Space shows the sheet", (await sheet.getAttribute("data-state")) === "held");
   await wait(page, "assign-space-preview-body");
-  check("in two panes the sheet is Excel A", (await sheet.getAttribute("data-sheet")) === "comparison" && (await sheet.locator(".space-sheet-tab").innerText()) === "A Comparison");
+  check("in two panes the sheet is the Excel Restructuring sheet", (await sheet.getAttribute("data-sheet")) === "comparison" && (await sheet.locator(".space-sheet-tab").innerText()) === "Restructuring");
   check("the picked line is painted", (await page.locator('[data-testid="assign-space-preview-body"] tr[data-mark="picked"]').count()) > 0);
   check("the sheet stays inside the window", await sheet.evaluate((el) => el.getBoundingClientRect().right <= window.innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1));
   await takeShot("sop-assign-space-preview.png");

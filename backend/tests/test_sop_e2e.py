@@ -4,6 +4,8 @@
 scripts.sop_demo_driver다.
 """
 
+import json
+import os
 import zipfile
 from io import BytesIO
 from pathlib import Path
@@ -17,6 +19,7 @@ from app.settings import settings
 from app.sop.constants import COVER_KINDS
 from app.sop.coverage import find_coverage_problems
 from app.sop.renumber import find_number_tokens, read_caption_number
+from app.sop.sheet_model import SHEET_RESTRUCTURING, SHEET_TRACKING, T_COLUMN_KEYS
 from scripts.sop_demo_driver import SyntheticDriver, find_unit_by_text, iter_c_items
 from scripts.synthetic_sop import (
     FIXED_ZIP_TIME,
@@ -105,6 +108,22 @@ def _normalize_flow(flow: dict) -> dict:
             {**edge, "source": labels[edge["source"]], "target": labels[edge["target"]]} for edge in flow["edges"]
         ],
     }
+
+
+# 합성 묶음의 Excel 두 시트(Restructuring · Tracking) 칸 값 — 첨부 양식의 꼴을 고정한다(F11). 꼴을 일부러 바꿨으면
+# `UPDATE_GOLDEN=1 .venv/bin/python -m pytest tests/test_sop_e2e.py -k golden -p no:xdist`로 다시 뽑고 diff를 읽는다
+GOLDEN_SHEETS = Path(__file__).parent / "golden" / "SYNTHETIC_restructuring.json"
+MASKED_TIME = "<confirmed at>"  # 확정 시각은 실행마다 다르다 — 있고 없음만 견준다
+
+
+def _read_golden_sheets(sheets: dict[str, list[list[str]]]) -> dict[str, list[list[str]]]:
+    """두 시트의 칸 글(빈 칸은 "") — Tracking의 Confirmed at만 가린다."""
+    time_column = T_COLUMN_KEYS.index("confirmed_at")
+    tracking = [
+        [MASKED_TIME if column == time_column and text and index >= 2 else text for column, text in enumerate(row)]
+        for index, row in enumerate(sheets[SHEET_TRACKING])
+    ]
+    return {SHEET_RESTRUCTURING: sheets[SHEET_RESTRUCTURING], SHEET_TRACKING: tracking}
 
 
 # --- 테스트 ---
@@ -397,3 +416,30 @@ def test_ai_off_still_finishes_the_human_path(client: TestClient, synthetic: Syn
     assert body["status"] == "in_review"
     assert _list_c_items(run.get("/outputs/c")) == _list_expected_c_items(synthetic.expected)
 
+
+def test_restructuring_and_tracking_sheets_match_the_golden_file(client: TestClient, synthetic: SyntheticBundle) -> None:
+    """합성 묶음을 정답대로 모두 판단한 뒤의 Excel 첫 두 시트 — 미리보기도 받는 파일과 같은 칸이다(F11-R11)."""
+    run = SyntheticDriver(client, synthetic, AUTHOR)
+    run.start()
+    run.save_answers(skip_omitted=False)
+
+    response = client.get(f"/api/bundles/{run.bundle_id}/export.xlsx", headers=AUTHOR)
+    assert response.status_code == 200, response.text
+    workbook = load_workbook(BytesIO(response.content))
+    file_sheets = {
+        name: [["" if value is None else str(value) for value in row] for row in workbook[name].iter_rows(values_only=True)]
+        for name in (SHEET_RESTRUCTURING, SHEET_TRACKING)
+    }
+    preview = run.get("/export/preview")
+    preview_sheets = {
+        sheet["name"]: [[cell["text"] for cell in row["cells"]] for row in sheet["rows"]]
+        for sheet in preview["sheets"] if sheet["name"] in file_sheets
+    }
+
+    assert not any(sheet["truncated"] for sheet in preview["sheets"])
+    assert preview_sheets == file_sheets
+    values = _read_golden_sheets(file_sheets)
+    if os.environ.get("UPDATE_GOLDEN"):
+        GOLDEN_SHEETS.parent.mkdir(exist_ok=True)
+        GOLDEN_SHEETS.write_text(json.dumps(values, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    assert values == json.loads(GOLDEN_SHEETS.read_text(encoding="utf-8"))

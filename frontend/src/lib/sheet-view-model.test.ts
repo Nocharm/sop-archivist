@@ -18,11 +18,13 @@ import {
   getRailMark,
   getRailThumb,
   getRowMark,
+  isDraftCell,
   isDragMove,
   listBandTones,
   listSheetItems,
   listShownItems,
   readDraftText,
+  readStatusChip,
   readWheelMove,
   spanCells,
   toColumnPercents,
@@ -31,7 +33,7 @@ import {
 
 const EXTENT: SheetExtent = { viewWidth: 1000, viewHeight: 400, contentWidth: 1180, contentHeight: 2000 };
 const cell = (text: string, extra: Partial<PreviewCell> = {}): PreviewCell => ({ text, faint: false, italic: false, bold: false, head: false, numeric: false, indent: 0, strike: false, tone: null, ...extra });
-const row = (texts: string[], extra: Partial<PreviewRow> = {}): PreviewRow => ({ kind: "group_start", wrap: true, cells: texts.map((text) => cell(text)), unit_id: null, group_id: null, toc: false, deleted: false, unit_ids: [], ...extra });
+const row = (texts: string[], extra: Partial<PreviewRow> = {}): PreviewRow => ({ kind: "group_start", wrap: true, cells: texts.map((text) => cell(text)), unit_id: null, meta: null, toc: false, deleted: false, unit_ids: [], ...extra });
 
 describe("move range", () => {
   it("runs from 0 to content minus view, and is 0 when everything shows", () => {
@@ -139,13 +141,15 @@ describe("spanCells", () => {
 });
 
 describe("contents fold", () => {
-  const KEYS = ["row", "location", "unit_id", "old_text", "destination"];
+  // Restructuring 꼴(SOP No. · Step No. · Simple Description · Doc No. · Change summary)과 Tracking 꼴(Row · Unit ID · Location · Status)
+  const KEYS = ["sop_no", "step_no", "description", "doc_no", "change"];
+  const TRACKING_KEYS = ["row", "unit_id", "location", "status"];
   const ROWS = [
-    row(["Row"], { kind: "header" }),
-    row(["1", "§1", "OLD-1-001", "1. Purpose ... 3", "Deleted"], { toc: true, unit_id: 1 }),
-    row(["2", "§1", "OLD-1-002", "2. Scope ... 4", "Deleted"], { toc: true, unit_id: 2 }),
-    row(["3", "§2", "OLD-1-003", "Body", "New SOP"], { unit_id: 3 }),
-    row(["4", "§3", "OLD-1-004", "Lone", "Deleted"], { toc: true, unit_id: 4 }),
+    row(["SOP No."], { kind: "header" }),
+    row(["OLD-1", "", "1. Purpose ... 3", "", "Deleted"], { toc: true, unit_id: 1 }),
+    row(["OLD-1", "", "2. Scope ... 4", "", "Deleted"], { toc: true, unit_id: 2 }),
+    row(["OLD-1", "5.1", "Body", "SOP-A", "="], { unit_id: 3 }),
+    row(["OLD-1", "", "Lone", "", "Deleted"], { toc: true, unit_id: 4 }),
   ];
 
   it("folds a run of two or more contents rows into one item and leaves a lone one alone", () => {
@@ -180,26 +184,35 @@ describe("contents fold", () => {
 
   it("puts the folded label in the Text column when the sheet has no column keys", () => {
     const rows = [row(["", "목차 하나", "", "", "x"], { toc: true, noise: "toc" }), row(["", "목차 둘"], { toc: true, noise: "toc" })];
-    expect(buildFoldedCells(rows, [], { label: "▸ 목차 2줄", more: "" }).map((item) => item.text)).toEqual(["", "▸ 목차 2줄", "", "", "x"]);
+    expect(buildFoldedCells(rows, [], "▸ 목차 2줄").map((item) => item.text)).toEqual(["", "▸ 목차 2줄", "", "", "x"]);
   });
 
-  it("writes the row range, the label, the unit ellipsis and the more-lines tail onto the first row", () => {
-    const cells = buildFoldedCells(ROWS.slice(1, 3), KEYS, { label: "Contents · 2 lines", more: "+ 1 more lines" });
-    expect(cells.map((item) => item.text)).toEqual(["1-2", "Contents · 2 lines", "OLD-1-001 …", "1. Purpose ... 3 + 1 more lines", "Deleted"]);
+  it("writes the label into the Simple Description cell of the first row and keeps the rest", () => {
+    const cells = buildFoldedCells(ROWS.slice(1, 3), KEYS, "Contents · 2 lines");
+    expect(cells.map((item) => item.text)).toEqual(["OLD-1", "", "Contents · 2 lines", "", "Deleted"]);
   });
 
-  it("keeps the strike on a folded row", () => {
-    const struck = ROWS.slice(1, 3).map((item) => ({ ...item, cells: item.cells.map((c, column) => (column === 3 ? { ...c, strike: true } : c)) }));
-    expect(buildFoldedCells(struck, KEYS, { label: "Contents · 2 lines", more: "+ 1 more lines" })[3].strike).toBe(true);
+  it("writes the row range, the unit ellipsis and the label onto the first Tracking row", () => {
+    const rows = [row(["1", "OLD-1-001", "Contents · Korean · line 1", "Deleted"], { toc: true }), row(["2", "OLD-1-002", "Contents · Korean · line 2", "Deleted"], { toc: true })];
+    expect(buildFoldedCells(rows, TRACKING_KEYS, "Contents · 2 lines").map((item) => item.text)).toEqual(["1-2", "OLD-1-001 …", "Contents · 2 lines", "Deleted"]);
+  });
+
+  it("does not strike the folded label - it stands in for the struck text of the deleted rows", () => {
+    // 저절로 삭제된 줄의 Simple Description은 취소선이다 - 접힌 줄은 그 글 대신 안내 글을 놓으니 긋지 않는다(펼치면 줄마다 다시 그어진다)
+    const struck = ROWS.slice(1, 3).map((item) => ({ ...item, cells: item.cells.map((c, column) => (column === 2 ? { ...c, strike: true } : { ...c, faint: column === 0 })) }));
+    const cells = buildFoldedCells(struck, KEYS, "Contents · 2 lines");
+    expect([cells[2].text, cells[2].strike]).toEqual(["Contents · 2 lines", false]);
+    expect(cells[0].faint).toBe(true); // 나머지 칸의 모양은 첫 줄 그대로
   });
 });
 
 describe("picked row, group and draft", () => {
+  const meta = (groupId: string | null, status = "confirmed", isDraft = false) => ({ status, group_id: groupId, is_draft: isDraft });
   const ROWS = [
-    row(["1"], { unit_id: 1, group_id: "G-1" }),
-    row(["2"], { unit_id: 2, group_id: "G-1" }),
-    row([""], { unit_id: 2, group_id: "G-1" }), // 이어진 줄
-    row(["3"], { unit_id: 3, group_id: "G-2" }),
+    row(["1"], { unit_id: 1, meta: meta("G-1") }),
+    row(["2"], { unit_id: 2, meta: meta("G-1") }),
+    row([""], { unit_id: 2, meta: meta("G-1") }), // 이어진 줄
+    row(["3"], { unit_id: 3, meta: meta("G-2") }),
   ];
 
   it("finds the picked unit's group and marks picked and same-group rows by ids only", () => {
@@ -227,11 +240,34 @@ describe("picked row, group and draft", () => {
   });
 
   it("overlays the draft on the picked unit's first row only, and only in draft columns", () => {
-    expect(findDraftRow(ROWS, 2, { new_doc: "WI-1" })).toBe(1);
+    expect(findDraftRow(ROWS, 2, { doc_no: "WI-1" })).toBe(1);
     expect(findDraftRow(ROWS, 2, undefined)).toBe(-1);
     expect(findDraftRow(ROWS, 9, {})).toBe(-1);
-    expect(readDraftText({ new_doc: "WI-1" }, "new_doc")).toBe("WI-1");
-    expect(readDraftText({ new_doc: "WI-1" }, "old_text")).toBeUndefined();
-    expect(readDraftText(undefined, "new_doc")).toBeUndefined();
+    expect(readDraftText({ doc_no: "WI-1" }, "doc_no")).toBe("WI-1");
+    expect(readDraftText({ doc_no: "WI-1" }, "description")).toBeUndefined();
+    expect(readDraftText(undefined, "doc_no")).toBeUndefined();
+  });
+
+  it("reads the status chip from the row's meta - only in the Change summary column", () => {
+    const chips = ["confirmed", "ai_suggested", "unassigned", "on_hold", "deleted"].map((status) => readStatusChip(row(["x"], { meta: meta(null, status) }), "change"));
+    expect(chips).toEqual([
+      { label: "Confirmed", tone: "ok" },
+      { label: "AI suggested", tone: "ai" },
+      { label: "Unassigned", tone: "un" },
+      { label: "On hold", tone: null }, // 보류는 색이 없다
+      { label: "Deleted", tone: "del" },
+    ]);
+    expect(readStatusChip(ROWS[0], "description")).toBeNull();
+    expect(readStatusChip(ROWS[0], undefined)).toBeNull();
+    expect(readStatusChip(row(["x"]), "change")).toBeNull(); // 머리 줄 · Tracking · 문단 Excel 줄에는 화면 정보가 없다
+    expect(readStatusChip(row(["x"], { meta: meta(null, "excluded_heading") }), "change")).toEqual({ label: "excluded_heading", tone: null }); // 모르는 상태는 코드 그대로
+  });
+
+  it("draws a not-yet-confirmed row's To-be cells as draft, never its As-is cells or an empty cell", () => {
+    const draft = row(["OLD-1", "text", "SOP-A", "", "="], { meta: meta(null, "ai_suggested", true) });
+    const keys = ["sop_no", "description", "doc_no", "to_step_no", "change"];
+    expect(keys.map((key, column) => isDraftCell(draft, key, draft.cells[column]))).toEqual([false, false, true, false, true]);
+    expect(isDraftCell(ROWS[0], "doc_no", cell("SOP-A"))).toBe(false);
+    expect(isDraftCell(row(["x"]), "doc_no", cell("SOP-A"))).toBe(false);
   });
 });
