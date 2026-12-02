@@ -10,9 +10,9 @@
   .sv-head { flex: none; position: relative; z-index: 1; background: var(--sheet-paper); }
   .sv-clip { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; }
 
-  /* 표 - 열 폭은 비율(%), 보이는 폭이 1,180px보다 좁으면 가로로도 끌어 본다 */
-  .sv-t { table-layout: fixed; width: 100%; min-width: 1180px; border-collapse: separate; border-spacing: 0; will-change: transform; }
-  .sv-t td { padding: 3px 5px; font-size: 11px; line-height: 15px; vertical-align: top; white-space: pre-wrap; overflow-wrap: break-word; }
+  /* 표 - 열 폭은 비율(%), 보이는 폭이 1,000px보다 좁으면 가로로도 끌어 본다 */
+  .sv-t { table-layout: fixed; width: 100%; min-width: 1000px; border-collapse: separate; border-spacing: 0; will-change: transform; }
+  .sv-t td { padding: 3px 5px; font-size: 11px; line-height: 15px; vertical-align: top; white-space: pre-wrap; overflow-wrap: break-word; word-break: keep-all; }
   /* 머리 글은 띄어쓰기에서만 감는다 - 낱말 가운데서 끊지 않는다 */
   .sv-t td[data-head] { font-size: 10px; line-height: 12px; white-space: normal; word-break: keep-all; overflow-wrap: normal; }
   .sv-t td[data-band="tobe"]:not([data-head]) { background: var(--sheet-tobe); }
