@@ -55,6 +55,7 @@ from app.sop.ai.doc_meta_job import build_ai_meta, enqueue_doc_meta, load_open_d
 from app.sop.ai.match_jobs import PLAN_ORIGIN_UPLOAD, enqueue_auto_plan
 from app.sop.ai.split import load_open_split_suggestion_ids
 from app.sop.filename import parse_file_name
+from app.sop.hidden_sections import HiddenSectionOut, load_hidden_sections
 from app.sop.errors import check_revision, raise_rule
 from app.sop.excel_export import build_export_file_name
 from app.sop.extract.drawing import SIGNAL_DRAWING, list_drawing_texts
@@ -419,6 +420,8 @@ class DocumentViewOut(BaseModel):
     units: list[ViewUnitOut]
     pairs: list[ViewPairOut]
     edits: ViewEditsOut
+    # 사람이 숨긴 구역(F9, New 문서만) — 제목과 그 아래 단위. 화면이 `HIDDEN · 제목 · n문장` 한 줄로 접는다. 숨긴 것이 없으면 빈 목록
+    hidden_sections: list[HiddenSectionOut] = []
 
 
 async def build_documents_out(session: AsyncSession, documents: Sequence[Document]) -> list[DocumentOut]:
@@ -658,6 +661,13 @@ async def build_document_view(session: AsyncSession, document: Document) -> Docu
         ],
         pairs=pairs,
         edits=edits,
+        hidden_sections=[
+            HiddenSectionOut(
+                id=section.id, heading_unit_id=section.heading_unit_id, sentence_count=section.sentence_count,
+                unit_ids=list(section.unit_ids),
+            )
+            for section in (await load_hidden_sections(session, [document.id]) if document.side == "new" else [])
+        ],
     )
 
 

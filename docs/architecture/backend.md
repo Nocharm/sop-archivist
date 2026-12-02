@@ -385,6 +385,12 @@ AI 없이 사람이 끝까지 가는 결정적 경로(계획 1). AI 층은 아�
 - 저장의 자리 받기(`TargetIn.position`, 문장 사이에 놓기)는 문서를 지금 보이는 순서로 굳힌 뒤(`target_placement.freeze_order` — 라우터가 되돌리기 단계 밖에서 불러 되돌려도 굳힌 순서는 남는다) 그 자리에 끼우고, 한 자리에 여럿이면 `arrange_new_targets` 순서(짝은 영어 먼저)다.
 - Excel의 모든 글 칸은 `write_text_cell` 하나로 쓴다(수식 방지).
 
+### 12.20 New 구역 숨기기 `hidden_sections.py`(v1.6.50 피드백 F9, Alembic `0042`)
+
+- 사람이 숨긴 New 문서 구역은 표시 한 행(`target_hidden_sections`: 문서 · 제목 단위)뿐이다 — 새 문장 · 이음을 지우지 않고 범위도 저장하지 않는다. 저절로 숨긴 줄(잡음 표시 `noise_kind`)은 새 문장이 없어 여기 들지 않는다(손 숨김을 잡음 표시로 하지 않는 까닭: 편집 뒤 `sync_new_doc_targets`가 새 문장을 떼어 지운다).
+- 범위는 읽을 때 지금 단위로 셈한다(`find_section_units`): 제목 아래 다음 같은 · 높은 수준 제목 전까지(표 · 칸 문장 포함), 본문 흐름 안에서만. 단계와 흐름의 끝은 절 경로(`match._plan_targets`)와 같은 것을 쓴다(`segment.read_heading_level`, `constants.TRAILING_PARTS`). 제목 단위가 편집으로 은퇴하거나 문장이 되면 그 행은 읽지 않는다(숨김이 풀린 셈).
+- **숨긴 새 문장을 빼야 하는 읽기는 `load_hidden_target_ids(session, bundle_id)` 하나를 부른다**(공용 계약 C4, 숨김 행이 없는 묶음은 질의 한 번으로 빈 집합) — 범위 규칙을 다른 곳에 다시 쓰지 않는다. 문서 보기는 `load_hidden_sections`로 구역마다 `{id, heading_unit_id, sentence_count, unit_ids}`를 싣는다.
+
 ## 13. SOP 데모·E2E는 한 벌의 몰이를 쓴다
 
 - `backend/scripts/sop_demo_driver.py`(API로 업로드→편집→배정→검토까지 모는 쪽)를 E2E 테스트(`tests/test_sop_e2e.py`)와 데모 시드(`scripts/seed_sop_demo.py`)가 함께 쓴다.

@@ -1,0 +1,283 @@
+"""New 문서 구역 숨기기(F9, 공용 계약 C4) — 사람이 숨긴 제목 아래의 단위 · 새 문장을 읽을 때 셈하고, 숨긴 곳에만 이어진 Old 줄을 다시 할 일로 가른다(D10).
+
+숨김은 표시 한 행(`target_hidden_sections`)뿐이다 — 새 문장 · 이음은 지우지 않고 범위도 저장하지 않는다. 숨긴 구역을 빼야 하는 읽기
+(추천 후보 · 같은 글 · AI 계획 · 결과물 · 진행 수)는 모두 `load_hidden_target_ids`를 부르고, 범위 규칙을 다시 쓰지 않는다.
+저절로 숨긴 줄(잡음 표시)은 새 문장이 없어 여기 들지 않는다.
+"""
+
+from collections import defaultdict
+from collections.abc import Collection, Iterable, Sequence
+from dataclasses import dataclass
+from typing import Annotated, Any
+
+from pydantic import BaseModel, Field
+from sqlalchemy import case, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.sop.constants import TRAILING_PARTS
+from app.sop.detach import CONFIRMED, ORIGIN_NEW_DOC
+from app.sop.groups import select_in_chunks
+from app.sop.models import (
+    Document,
+    Extraction,
+    SourceBlock,
+    SourceTable,
+    TargetHiddenSection,
+    TargetSentence,
+    TargetSource,
+    Unit,
+    UnitDecision,
+)
+from app.sop.segment import RULE_PARAGRAPH, read_heading_level
+from app.sop.units import UNIT_ACTIVE
+
+HEADING_KIND = "heading"
+# 단계가 있는 문서의 단계 없는 제목(조항 번호만 있는 줄) — 가장 낮은 수준이라 다음 어떤 제목에서도 끝난다
+LEAF_LEVEL = 99
+# "n문장"에 세는 단위 — 글이 있는 줄(문장 · 표 칸 문장 · 캡션). 표 · 그림 자체와 하위 제목은 세지 않는다
+SENTENCE_KINDS = ("sentence", "cell_sentence", "caption")
+ASSIGNED = "assigned"
+
+
+@dataclass(frozen=True)
+class SectionRow:
+    """문서의 활성 단위 한 줄(정렬 키 순) — 구역의 끝을 정하는 데 필요한 것만."""
+
+    id: int
+    kind: str
+    part: str
+    level: int | None  # 제목 단위의 단계(segment.read_heading_level), 제목이 아니거나 단계가 없으면 None
+    noise_kind: str | None
+
+
+@dataclass(frozen=True)
+class HiddenSection:
+    id: int
+    document_id: int
+    heading_unit_id: int
+    unit_ids: tuple[int, ...]  # 제목 아래 숨긴 단위(제목 자신은 빼고), 문서 순
+    sentence_count: int
+
+
+class HiddenSectionOut(BaseModel):
+    """문서 보기의 숨긴 구역 하나 — 화면은 제목과 unit_ids를 `HIDDEN · 제목 · n문장` 한 줄로 접는다(범위 규칙의 사본을 두지 않는다)."""
+
+    id: int
+    heading_unit_id: int
+    sentence_count: int
+    unit_ids: list[int]
+
+
+class HiddenSectionIn(BaseModel):
+    heading_unit_id: Annotated[int, Field(ge=1)]
+
+
+# --- 범위(순수) ---
+
+
+def find_section_units(rows: Sequence[SectionRow], heading_ids: Collection[int]) -> dict[int, tuple[int, ...]]:
+    """정렬 키 순 활성 단위에서 제목마다 그 아래 단위(다음 같은 · 높은 수준 제목 전까지, 표 · 칸 문장 포함) — 제목 자신은 뺀다.
+
+    본문 흐름의 제목만 구역을 연다: 흐름은 본문 뒤 부분(머리말 · 꼬리말 · 각주)이 처음 나오면 끝나고(`match._plan_targets`의 절 경로와
+    같은 규칙), 구역도 거기서 끝난다. 단계는 제목 스타일 · 띠 표 번호의 단계이고, 단계가 하나도 없는 문서는 모든 제목이 1단계, 단계가 있는
+    문서의 단계 없는 제목은 가장 낮은 수준이다. 본문 제목이 아닌 id(문장으로 바뀐 제목 · 은퇴한 단위 · 잡음 표시가 붙은 제목)는 결과에 없다.
+    """
+    wanted = set(heading_ids)
+    flow_end = next((index for index, row in enumerate(rows) if row.part in TRAILING_PARTS), len(rows))
+    flow = rows[:flow_end]
+    has_levels = any(row.kind == HEADING_KIND and row.level is not None for row in flow)
+
+    def read_level(row: SectionRow) -> int:
+        if row.level is not None:
+            return row.level
+        return LEAF_LEVEL if has_levels else 1
+
+    found: dict[int, tuple[int, ...]] = {}
+    for index, row in enumerate(flow):
+        if row.id not in wanted or row.kind != HEADING_KIND or row.noise_kind is not None:
+            continue
+        level = read_level(row)
+        below = []
+        for other in flow[index + 1:]:
+            if other.kind == HEADING_KIND and read_level(other) <= level:
+                break
+            below.append(other.id)
+        found[row.id] = tuple(below)
+    return found
+
+
+def find_reopened_unit_ids(
+    links: Iterable[tuple[int, int]], *, hidden_target_ids: Collection[int], decided_unit_ids: Collection[int]
+) -> frozenset[int]:
+    """숨긴 새 문장에**만** 이어진 판단 단위(D10) — 보이는 목적지가 없어 다시 할 일로 센다(미배정처럼). 이음은 그대로다.
+
+    links는 (판단 단위, 이은 새 문장) — 판단 단위는 묶인 칸 문장 · 캡션이면 그 표 · 그림 단위다(`status.get_cover_status`와 같은 규칙).
+    decided_unit_ids(배정으로 확정한 판단 단위) 밖은 다시 열 것이 없다: 보류 · 미배정은 이미 할 일이고 삭제 · 이동은 이음이 없다.
+    """
+    targets_of: dict[int, set[int]] = defaultdict(set)
+    for unit_id, target_id in links:
+        targets_of[unit_id].add(target_id)
+    hidden = hidden_target_ids if isinstance(hidden_target_ids, (set, frozenset)) else set(hidden_target_ids)
+    return frozenset(
+        unit_id for unit_id, target_ids in targets_of.items() if unit_id in decided_unit_ids and target_ids <= hidden
+    )
+
+
+# --- 읽기 ---
+
+
+async def _load_section_rows(session: AsyncSession, document_ids: Collection[int]) -> dict[int, list[SectionRow]]:
+    """문서마다 최신 추출의 활성 단위(정렬 키 순) — 질의 한 번. 띠 표 단계는 규칙 2부터 읽는다(`match._load_wants`와 같다)."""
+    latest = (
+        select(func.max(Extraction.id))
+        .where(Extraction.document_id.in_(list(document_ids)))
+        .group_by(Extraction.document_id)
+    )
+    rows = await session.execute(
+        select(
+            Extraction.document_id, Unit.id, Unit.kind, Unit.noise_kind, SourceBlock.part, SourceBlock.heading_level,
+            case(
+                ((Unit.kind == HEADING_KIND) & (Extraction.split_rule >= RULE_PARAGRAPH), SourceTable.signals)
+            ).label("band_signals"),
+        )
+        .join(SourceBlock, (SourceBlock.extraction_id == Unit.extraction_id) & (SourceBlock.seq == Unit.pos_seq))
+        .join(Extraction, Extraction.id == Unit.extraction_id)
+        .outerjoin(SourceTable, SourceTable.id == Unit.table_id)
+        .where(Unit.extraction_id.in_(latest), Unit.status == UNIT_ACTIVE)
+        .order_by(Extraction.document_id, Unit.pos_seq, Unit.pos_start, Unit.id)
+    )
+    by_document: dict[int, list[SectionRow]] = defaultdict(list)
+    for row in rows:
+        level = read_heading_level(row.heading_level, row.band_signals) if row.kind == HEADING_KIND else None
+        by_document[row.document_id].append(SectionRow(row.id, row.kind, row.part, level, row.noise_kind))
+    return by_document
+
+
+async def _build_sections(session: AsyncSession, marks: Sequence[Any]) -> list[HiddenSection]:
+    """숨김 행(id, document_id, heading_unit_id) → 지금 단위로 셈한 구역. 제목이 더는 본문 제목이 아닌 행은 뺀다(숨김이 풀린 셈)."""
+    if not marks:
+        return []
+    rows_by_document = await _load_section_rows(session, {mark.document_id for mark in marks})
+    sections = []
+    for document_id, rows in rows_by_document.items():
+        own = [mark for mark in marks if mark.document_id == document_id]
+        found = find_section_units(rows, [mark.heading_unit_id for mark in own])
+        countable = {row.id for row in rows if row.kind in SENTENCE_KINDS and row.noise_kind is None}
+        for mark in own:
+            unit_ids = found.get(mark.heading_unit_id)
+            if unit_ids is not None:
+                count = sum(1 for unit_id in unit_ids if unit_id in countable)
+                sections.append(HiddenSection(mark.id, document_id, mark.heading_unit_id, unit_ids, count))
+    return sorted(sections, key=lambda section: section.id)
+
+
+_MARK_COLUMNS = (TargetHiddenSection.id, TargetHiddenSection.document_id, TargetHiddenSection.heading_unit_id)
+
+
+async def load_hidden_sections(session: AsyncSession, document_ids: Collection[int]) -> list[HiddenSection]:
+    """문서들의 숨긴 구역(행 id 순) — 숨김 행이 없으면 질의 한 번으로 빈 목록이다."""
+    if not document_ids:
+        return []
+    marks = (
+        await session.execute(select(*_MARK_COLUMNS).where(TargetHiddenSection.document_id.in_(list(document_ids))))
+    ).all()
+    return await _build_sections(session, marks)
+
+
+async def _load_bundle_sections(session: AsyncSession, bundle_ids: Collection[int]) -> list[HiddenSection]:
+    if not bundle_ids:
+        return []
+    marks = (
+        await session.execute(
+            select(*_MARK_COLUMNS)
+            .join(Document, Document.id == TargetHiddenSection.document_id)
+            .where(Document.bundle_id.in_(list(bundle_ids)))
+        )
+    ).all()
+    return await _build_sections(session, marks)
+
+
+async def _load_target_ids(session: AsyncSession, unit_ids: Collection[int]) -> frozenset[int]:
+    """그 New 단위들의 입구 2 새 문장과 그 아래 새 문장(칸 번역 · 써 넣은 캡션) — 표가 숨으면 딸린 것도 함께 숨는다."""
+    found = {
+        row[0]
+        for row in await select_in_chunks(
+            session,
+            lambda chunk: select(TargetSentence.id).where(
+                TargetSentence.new_unit_id.in_(chunk), TargetSentence.origin == ORIGIN_NEW_DOC
+            ),
+            unit_ids,
+        )
+    }
+    frontier = set(found)
+    while frontier:
+        children = {
+            row[0]
+            for row in await select_in_chunks(
+                session,
+                lambda chunk: select(TargetSentence.id).where(TargetSentence.parent_target_id.in_(chunk)),
+                frontier,
+            )
+        }
+        frontier = children - found
+        found |= frontier
+    return frozenset(found)
+
+
+async def load_hidden_targets(session: AsyncSession, bundle_ids: Collection[int]) -> frozenset[int]:
+    """묶음들의 손으로 숨긴 새 문장 id — 묶음 여럿을 한 번에 읽는 진행 숫자용(새 문장 id는 묶음을 넘어 겹치지 않는다)."""
+    sections = await _load_bundle_sections(session, bundle_ids)
+    unit_ids = {unit_id for section in sections for unit_id in section.unit_ids}
+    return await _load_target_ids(session, unit_ids) if unit_ids else frozenset()
+
+
+async def load_hidden_target_ids(session: AsyncSession, bundle_id: int) -> frozenset[int]:
+    """손으로 숨긴 제목 아래(같은 수준 이하) 문장의 새 문장 id — 숨김 행이 없는 묶음은 질의 한 번으로 빈 집합이다(공용 계약 C4)."""
+    return await load_hidden_targets(session, [bundle_id])
+
+
+async def load_reopened_unit_ids(
+    session: AsyncSession, bundle_ids: Collection[int], hidden_target_ids: Collection[int] | None = None
+) -> frozenset[int]:
+    """숨긴 새 문장에만 이어져 다시 할 일이 된 판단 단위(D10) — 진행 숫자 · 단위 목록 · 문서 보기가 함께 쓴다.
+
+    hidden_target_ids를 이미 읽었으면 넘긴다(다시 읽지 않는다). 숨긴 것이 없으면 질의를 더 하지 않는다.
+    """
+    hidden = await load_hidden_targets(session, bundle_ids) if hidden_target_ids is None else frozenset(hidden_target_ids)
+    if not hidden:
+        return frozenset()
+    # 판단 단위 — 묶인 칸 문장 · 캡션의 이음은 그 표 · 그림 단위의 것으로 센다
+    decision_unit = func.coalesce(Unit.group_unit_id, Unit.id)
+    touched = {
+        row[0]
+        for row in await select_in_chunks(
+            session,
+            lambda chunk: select(decision_unit)
+            .select_from(TargetSource)
+            .join(Unit, Unit.id == TargetSource.unit_id)
+            .where(TargetSource.target_id.in_(chunk))
+            .distinct(),
+            hidden,
+        )
+    }
+    if not touched:
+        return frozenset()
+    links = await select_in_chunks(
+        session,
+        lambda chunk: select(decision_unit, TargetSource.target_id)
+        .select_from(TargetSource)
+        .join(Unit, Unit.id == TargetSource.unit_id)
+        .where(decision_unit.in_(chunk)),
+        touched,
+    )
+    decided = await select_in_chunks(
+        session,
+        lambda chunk: select(UnitDecision.unit_id).where(
+            UnitDecision.unit_id.in_(chunk), UnitDecision.status == CONFIRMED, UnitDecision.disposition == ASSIGNED
+        ),
+        touched,
+    )
+    return find_reopened_unit_ids(
+        ((unit_id, target_id) for unit_id, target_id in links), hidden_target_ids=hidden,
+        decided_unit_ids={row[0] for row in decided},
+    )

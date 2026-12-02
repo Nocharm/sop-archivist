@@ -607,6 +607,24 @@ class TargetSource(Base):
     seq: Mapped[int] = mapped_column(Integer)
 
 
+class TargetHiddenSection(Base):
+    """사람이 숨긴 New 문서 구역(F9) — 제목 단위 하나가 한 행이고, 그 제목 아래(다음 같은 · 높은 수준 제목 전까지) 문장을 읽을 때 거른다.
+
+    새 문장 · 이음은 지우지 않는다(풀면 원래대로). 범위는 저장하지 않고 읽을 때 지금 단위로 셈한다(hidden_sections.py) —
+    제목 단위가 편집으로 은퇴하면 그 행은 읽지 않는다(숨김이 풀린 셈).
+    """
+
+    __tablename__ = "target_hidden_sections"
+    __table_args__ = (UniqueConstraint("document_id", "heading_unit_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # 유일 제약의 첫 열이라 문서 쪽 조회 · 삭제 캐스케이드가 그 인덱스를 탄다
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
+    heading_unit_id: Mapped[int] = mapped_column(ForeignKey("units.id", ondelete="CASCADE"), index=True)
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class TargetTextHistory(Base):
     """확정 글이 바뀌기 직전 글 — 누가 언제 바꿨는지와 함께 남긴다."""
 
