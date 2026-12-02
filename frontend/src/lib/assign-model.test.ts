@@ -191,6 +191,12 @@ describe("listUnsourced", () => {
     ];
     expect(listUnsourced(rows).map((row) => row.target_id)).toEqual([1]);
   });
+
+  // 새로 올린 New 문서의 제목 새 문장(F8)도 문장처럼 출처가 없으면 남은 일이다
+  it("counts a heading sentence like a sentence", () => {
+    const rows = [makeWritten(1, { kind: "heading" }), makeWritten(2, { kind: "heading", change_type: "new" }), makeWritten(3, { kind: "figure" })];
+    expect(listUnsourced(rows).map((row) => row.target_id)).toEqual([1]);
+  });
 });
 
 describe("zoom and split ranges", () => {

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { BundleCell, ViewUnit, WrittenSentence } from "@/lib/api-sop";
 import { buildNewAiFilter } from "@/lib/new-ai-filter-model";
 
-import { buildNewOverlay, hasStrayUnit, readOverlayKey, readTableLinks, readUnlinkableKey, type NewBox, type NewOverlayInput } from "./new-overlay-model";
+import { buildNewOverlay, hasStrayUnit, HEADING_WHY_KEY, readOverlayKey, readTableLinks, readUnlinkableKey, type NewBox, type NewOverlayInput } from "./new-overlay-model";
 
 const NONE: ReadonlySet<number> = new Set();
 
@@ -30,6 +30,13 @@ describe("buildNewOverlay", () => {
     expect(o.boxes.get(70)).toMatchObject({ targetId: 7, kind: "cell", isLinkable: true });
     expect(o.boxes.get(900)).toMatchObject({ targetId: 90, kind: "bundle", isLinkable: false });
     expect(o.unitOfTarget.get(7)).toBe(70);
+  });
+
+  // 새로 올린 New 문서의 제목 새 문장(F8-R2) - 문장과 같은 박스라 고르기 · 끌어 놓기 · 여러 줄 · 찾기가 그대로 받는다
+  it("draws a heading sentence as a linkable line", () => {
+    const o = build([sentence(5, 50, { kind: "heading", text: "1. 준비" })]);
+    expect(o.boxes.get(50)).toMatchObject({ targetId: 5, kind: "sentence", isLinkable: true, isWholeTable: false, state: "unsourced" });
+    expect(readUnlinkableKey(unit({ kind: "heading" }), o.boxes.get(50), "body", true)).toBeNull();
   });
 
   it("keeps one sentence per unit, the sourced one first", () => {
@@ -162,6 +169,13 @@ describe("hasStrayUnit", () => {
 
 describe("readUnlinkableKey", () => {
   it("tells why a heading cannot be linked", () => expect(readUnlinkableKey(unit({ kind: "heading" }), undefined, "body")).toBe("assign.newPaper.why.heading"));
+
+  // F8-R6 - 이미 올린 문서의 제목은 "다시 올린 문서부터", 새로 올린 문서에서 새 문장이 없는 제목(숨긴 구역의 제목 등)은 이을 문장이 없다는 까닭
+  it("names the re-upload only for a heading of a document uploaded before headings could be linked", () => {
+    expect(readUnlinkableKey(unit({ kind: "heading" }), undefined, "body", false)).toBe(HEADING_WHY_KEY);
+    expect(readUnlinkableKey(unit({ kind: "heading" }), undefined, "body", true)).toBe("assign.newPaper.why.noTarget");
+    expect(readUnlinkableKey(unit({ kind: "heading" }), undefined, "header", true)).toBe("assign.newPaper.why.repeated");
+  });
 
   it("tells why the other boxes cannot be linked", () => {
     expect(readUnlinkableKey(unit({ noise_kind: "toc" }), undefined, "body")).toBe("assign.newPaper.why.noise");

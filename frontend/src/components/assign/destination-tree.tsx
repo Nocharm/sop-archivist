@@ -14,6 +14,7 @@ import { getDestinationId, isPlaceOption, type Destination, type TreeRow } from 
 import { checkNewDoc, getDocRemoveBlock, getStepRemoveBlock, type NewDocDraft } from "@/lib/destination-manage-model";
 import { useDraftingOn } from "@/lib/drafting";
 import { useI18n } from "@/lib/i18n";
+import { isTextTarget } from "@/lib/target-kind";
 
 /** 지우기 단추를 한 번 누른 뒤 다시 누르기를 기다리는 시간(ms) - 지나면 처음으로 돌아간다 */
 const REMOVE_ARM_MS = 3000;
@@ -266,7 +267,7 @@ export function DestinationTree({ written, rows: treeRows, tobeHref, onPickLink,
   }
 
   const writtenDocs = groupBy(
-    written.filter((row) => row.kind === "sentence"),
+    written.filter((row) => isTextTarget(row.kind)),
     (row) => String(row.target_doc_id),
   );
   const placeDocs = groupBy(treeRows, (row) => (row.kind === "place" ? row.option.docCode : row.docCode));

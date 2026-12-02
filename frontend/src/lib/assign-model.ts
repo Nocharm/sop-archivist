@@ -4,6 +4,7 @@
 import { getDestinationId, type Destination, type DestinationOption } from "./classify-model";
 import type { CellPlace, Group, NewCandidate, TableLabel, UnitLang, WrittenSentence } from "./api-sop";
 import { formatCellPlace } from "./unwrap-model";
+import { isTextTarget } from "./target-kind";
 
 /** 연결 저장 전에 줄 묶음과 고른 문장들의 묶음을 하나로 - 서버는 닫힌 묶음 전체를 받아야 저장한다 */
 export function mergeGroups(groups: Group[]): Group {
@@ -253,9 +254,9 @@ export function listUnlinkRemainder(targetIds: number[], targetId: number, writt
   return targetIds.filter((id) => id !== targetId && id !== partner);
 }
 
-/** 출처가 없고 신규로도 표시하지 않은 New 문장 - 검토 요청을 막는다. 표·그림은 이번 화면에서 잇지 않는다(설계 §2) */
+/** 출처가 없고 신규로도 표시하지 않은 New 문장(새로 올린 문서는 제목도, F8) - 검토 요청을 막는다. 표·그림은 이번 화면에서 잇지 않는다(설계 §2) */
 export function listUnsourced(rows: WrittenSentence[]): WrittenSentence[] {
-  return rows.filter((row) => row.kind === "sentence" && row.source_unit_ids.length === 0 && row.change_type !== "new");
+  return rows.filter((row) => isTextTarget(row.kind) && row.source_unit_ids.length === 0 && row.change_type !== "new");
 }
 
 const ZOOM_MIN = 0.7;
@@ -290,7 +291,7 @@ export function clampSplit(ratio: number): number {
 export function pickNearby(rows: WrittenSentence[], targetIds: number[], span = 1): WrittenSentence[] {
   const anchor = rows.find((row) => targetIds.includes(row.target_id));
   if (!anchor) return [];
-  const doc = rows.filter((row) => row.target_doc_id === anchor.target_doc_id && row.kind === "sentence");
+  const doc = rows.filter((row) => row.target_doc_id === anchor.target_doc_id && isTextTarget(row.kind));
   const positions = doc.map((row, index) => (targetIds.includes(row.target_id) ? index : -1)).filter((index) => index >= 0);
   const from = Math.min(...positions) - span;
   const to = Math.max(...positions) + span;

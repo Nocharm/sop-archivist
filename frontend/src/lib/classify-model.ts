@@ -22,6 +22,7 @@ import { listCaptionChildren, planCaptions } from "./caption-model";
 import type { CaptionUnit } from "./caption-model";
 import { getContent } from "./number-model";
 import { collectPairUnits, planPairLink } from "./pair-link-model";
+import { isTextTarget } from "./target-kind";
 
 export interface ClassifyRow {
   key: string;
@@ -644,7 +645,7 @@ export function previewLinkChange(
   rowUnitIds: readonly number[],
 ): TextChangeType {
   if (isTextChangeType(target.change_type) && target.source_unit_ids.some((id) => rowUnitIds.includes(id))) return target.change_type;
-  if (target.kind !== "sentence") return "as_is";
+  if (!isTextTarget(target.kind)) return "as_is";
   const same = units.find((unit) => unit.lang === target.lang);
   // 번호를 뺀 내용과 같아도 그대로다
   return same && [same.text.trim(), getContent(same).trim()].includes(target.confirmed_text.trim()) ? "as_is" : "rewritten";

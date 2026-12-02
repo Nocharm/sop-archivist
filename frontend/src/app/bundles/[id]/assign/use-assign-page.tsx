@@ -82,7 +82,8 @@ import { buildTranslationDecision, isTranslationBlocked, listRowTranslations } f
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { navigate } from "@/lib/nav-buffer";
 import { readUnitNumbers } from "@/lib/original-numbering-model";
-import { buildNewOverlay, hasStrayUnit, readUnlinkableKey } from "@/lib/new-overlay-model";
+import { buildNewOverlay, hasStrayUnit, HEADING_WHY_KEY, readUnlinkableKey } from "@/lib/new-overlay-model";
+import { canLinkHeadings } from "@/lib/target-kind";
 import { planPairLink } from "@/lib/pair-link-model";
 import { readPairFollowOptions, readReleasedKey } from "@/lib/pair-follow-model";
 import { listPairSuggestions, type PairSuggestion } from "@/lib/pair-suggest-model";
@@ -3024,7 +3025,7 @@ export function useAssignPage() {
   function readNewWhy(unitId: number): string | null {
     const unit = newModel?.units.get(unitId);
     if (newBoxes.get(unitId)?.isWholeTable) return readWholeTableWhy({ isOldTable: isOldTableRow, isMany: checked.size > 0 || checkedNew.size > 0 });
-    return unit ? readUnlinkableKey(unit, newBoxes.get(unitId), newTabs?.tabOf.get(unitId) ?? "body") : null;
+    return unit ? readUnlinkableKey(unit, newBoxes.get(unitId), newTabs?.tabOf.get(unitId) ?? "body", canLinkHeadings(newView)) : null;
   }
   // 이을 New - New 여럿 고름이 있으면 그것(Shift · Ctrl · ⇧G), 없으면 New 고름 하나. 범위에 쓸려 든 지금 이을 수 없는 박스는 건너뛰고 센다(모두 그렇다면 막는다)
   const newLink = listNewLinkIds(newPicks, checkedNew, readNewWhy);
@@ -4829,6 +4830,14 @@ export function useAssignPage() {
     const hit = line ? { targetId: Number(line.dataset.target), isReadOnly: line.closest(".pg[data-read-only]") !== null, isLinkable: line.dataset.linkable !== undefined } : null;
     return { line, drop: findAssignDrop(hit) };
   }
+  /** 이미 올린 New 문서의 제목 위에 놓았나(F8-R6) - 놓이지 않고 "다시 올린 문서부터 제목을 이을 수 있습니다"를 알린다. 새로 올린 문서의 제목은 문장처럼 받는다(readDropAt) */
+  function warnHeadingDrop(point: DragPoint): boolean {
+    const box = findUnderPoint(point, '[data-pane="new"] :is([data-strip-unit], .su[data-unit])');
+    const unitId = Number(box?.dataset.stripUnit ?? box?.dataset.unit);
+    if (!Number.isFinite(unitId) || readNewWhy(unitId) !== HEADING_WHY_KEY) return false;
+    showToast(t(HEADING_WHY_KEY), "info");
+    return true;
+  }
   /** 포인터 밑의 Old 캡션 자리(표 머리 줄 · 그림 아래)와 끈 줄을 거기 놓으면 할 일(F7 - 캡션이 될 수 있는 글 한 줄이면 붙인다, 거리 제한 없음) */
   function readCaptionDropAt(point: DragPoint, unitIds: readonly number[]): { drop: CaptionDrop; el: HTMLElement } | null {
     const el = findUnderPoint(point, '[data-pane="old"] [data-caption-slot]');
@@ -4979,6 +4988,7 @@ export function useAssignPage() {
       if (isLinkOnlyDrag(rowKeys)) {
         const many = readDropAt(point);
         if (many.drop.kind === "link" && many.line !== null) dropLinkMany(rowKeys, many.drop.targetId, keys.add);
+        else warnHeadingDrop(point);
         return;
       }
       const slot = readCaptionDropAt(point, unitIds);
@@ -4991,6 +5001,7 @@ export function useAssignPage() {
       if (tree.kind !== "none") return;
       const { line, drop } = readDropAt(point, isTableDragRow(rowKeys));
       if ((drop.kind !== "link" && drop.kind !== "link_table") || line === null) {
+        if (warnHeadingDrop(point)) return;
         // 합치기 · 짝 맺기는 줄을 고르지 않는다 - 저장 뒤 따라가기가 합친 박스 · 새 짝 줄을 고른다. 거절이면 아무 일도 없다
         const box = readBoxAt(point, unitIds).drop;
         if (box.kind === "merge") runUnitEdit(shapeOf("old"), { type: "merge", unit_ids: box.unitIds }, t("split.didMerge"), null, false, null, { at: "box", unitId: box.unitIds[0] });

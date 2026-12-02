@@ -2,6 +2,7 @@
 // 맞춤은 같은 글 정규화(identity-text normalizeIdentity, 공용 계약 C2) 뒤 부분 일치, 표 칸 문장도 찾고 숨긴 구역(F9)의 문장은 뺀다.
 import type { WrittenSentence } from "@/lib/api-sop";
 import { normalizeIdentity } from "@/lib/identity-text";
+import { isTextTarget } from "./target-kind";
 
 /** 찾을 문장 하나 - needle은 미리 정규화해 둔 글(글자를 칠 때마다 모든 문장을 다시 정규화하지 않게) */
 export interface FindEntry {
@@ -44,7 +45,7 @@ function toNeedle(text: string): string {
 }
 
 /**
- * New 문장 목록(written-sentences, 문서 차례 · 문서 순서)을 문서마다 찾을 꼴로 - 문장 줄의 글과 표 칸 글을 보고, 그림 · 표 줄 자체의 글은 보지 않는다
+ * New 문장 목록(written-sentences, 문서 차례 · 문서 순서)을 문서마다 찾을 꼴로 - 문장 줄(새로 올린 문서는 제목 줄도, F8)의 글과 표 칸 글을 보고, 그림 · 표 줄 자체의 글은 보지 않는다
  * (표는 칸이 걸린다). 사람이 숨긴 줄(is_hidden)은 칸까지 뺀다. 목록이 바뀔 때만 부른다(화면은 memo)
  */
 export function buildFindDocs(rows: readonly Pick<WrittenSentence, "target_doc_id" | "doc_code" | "target_id" | "kind" | "text" | "is_hidden" | "table">[]): NewDocView[] {
@@ -53,7 +54,7 @@ export function buildFindDocs(rows: readonly Pick<WrittenSentence, "target_doc_i
     const doc = byDoc.get(row.target_doc_id) ?? { docId: row.target_doc_id, code: row.doc_code, entries: [] };
     byDoc.set(row.target_doc_id, doc);
     if (row.is_hidden) continue;
-    if (row.kind === "sentence") doc.entries.push({ targetId: row.target_id, needle: toNeedle(row.text) });
+    if (isTextTarget(row.kind)) doc.entries.push({ targetId: row.target_id, needle: toNeedle(row.text) });
     // 칸은 행 → 열 차례(같은 칸의 번역은 받은 차례)
     const cells = [...(row.table?.cells ?? [])].sort((a, b) => a.row - b.row || a.col - b.col);
     for (const cell of cells) doc.entries.push({ targetId: cell.target_id, needle: toNeedle(cell.text) });
