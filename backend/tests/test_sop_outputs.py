@@ -313,11 +313,12 @@ def test_output_a_rows_follow_line_rules(client: TestClient) -> None:
     assert (moved["remark"], moved["confirmed_text"], moved["status"]) == (MOVE_REASON, "", "confirmed")
     table_row = _pick_row(rows, table)
     assert (table_row["source_text"], table_row["location"]["place"], table_row["confirmed_text"]) == (
-        "[표 1, 2×2]", "표 1", "",
+        "[번호 없는 표 1, 2×2]", "번호 없는 표 1", "",
     )
-    assert _pick_row(rows, d1("합성 값"))["location"]["place"] == "표 1 · 2행 1열"
-    assert _pick_row(en, d1("Item"))["location"]["place"] == "Table 1 · R 1 C 2"
-    assert _pick_row(en, table)["source_text"] == "[Table 1, 2×2]"
+    # 캡션 없는 표의 이름은 앱 라벨이라 결과물 언어를 따른다(F10)
+    assert _pick_row(rows, d1("합성 값"))["location"]["place"] == "번호 없는 표 1 · 2행 1열"
+    assert _pick_row(en, d1("Item"))["location"]["place"] == "Unnumbered table 1 · R 1 C 2"
+    assert _pick_row(en, table)["source_text"] == "[Unnumbered table 1, 2×2]"
     # 그림 줄은 한 번, 보류 상태 그대로
     figure_row = _pick_row(rows, figure)
     assert (figure_row["status"], figure_row["source_text"]) == ("on_hold", CAPTION)
@@ -754,20 +755,46 @@ def test_output_a_table_lines_for_empty_tables_and_dropped_cells(client: TestCli
         ]
 
     assert _shape(rows) == [
-        (1, "table", empty_table["display_id"], "[표 1, 1×2]", "표 1", "", "", ""),
-        (2, "table", table["display_id"], "[표 2, 2×2]", "표 2", "SOP-NEW", "rewritten", ""),
+        (1, "table", empty_table["display_id"], "[번호 없는 표 1, 1×2]", "번호 없는 표 1", "", "", ""),
+        (2, "table", table["display_id"], "[번호 없는 표 2, 2×2]", "번호 없는 표 2", "SOP-NEW", "rewritten", ""),
         # 칸 문장 줄의 변경 종류는 자기 칸 새 문장의 것, 칸 새 문장이 빠진 칸은 표의 것(구성을 바꿔 고침)을 글 없이
-        (2, "cell", d("합성 값 하나."), "합성 값 하나.", "표 2 · 1행 1열", "SOP-NEW", "as_is", "합성 값 하나."),
-        (2, "cell", d("Value one."), "Value one.", "표 2 · 1행 2열", "SOP-NEW", "rewritten", ""),
-        (2, "cell", d("합성 값 둘."), "합성 값 둘.", "표 2 · 2행 1열", "SOP-NEW", "as_is", "합성 값 둘."),
-        (2, "cell", d("Value two."), "Value two.", "표 2 · 2행 2열", "SOP-NEW", "rewritten", ""),
+        (2, "cell", d("합성 값 하나."), "합성 값 하나.", "번호 없는 표 2 · 1행 1열", "SOP-NEW", "as_is", "합성 값 하나."),
+        (2, "cell", d("Value one."), "Value one.", "번호 없는 표 2 · 1행 2열", "SOP-NEW", "rewritten", ""),
+        (2, "cell", d("합성 값 둘."), "합성 값 둘.", "번호 없는 표 2 · 2행 1열", "SOP-NEW", "as_is", "합성 값 둘."),
+        (2, "cell", d("Value two."), "Value two.", "번호 없는 표 2 · 2행 2열", "SOP-NEW", "rewritten", ""),
     ]
-    assert _pick_row(en, d("Value two."))["location"]["place"] == "Table 2 · R 2 C 2"
-    assert _pick_row(en, table["display_id"])["source_text"] == "[Table 2, 2×2]"
+    assert _pick_row(en, d("Value two."))["location"]["place"] == "Unnumbered table 2 · R 2 C 2"
+    assert _pick_row(en, table["display_id"])["source_text"] == "[Unnumbered table 2, 2×2]"
     assert {r["remark"] for r in rows if r["row_no"] == 2} == {"Synthetic: drop the English cells"}
     # 요약은 줄로 센다 — 표 둘이 두 줄이고 칸 문장은 따로 세지 않는다
     summary = _get_output(client, bundle_id, "summary")
     assert summary["old_rows"] == get_bundle(client, bundle_id)["progress"]["total"] == 2
+
+
+def test_output_a_names_tables_by_caption_number(client: TestClient) -> None:
+    """표 이름은 나온 차례가 아니라 문서의 캡션 번호(F10) — 캡션 없는 표는 결과물 언어로 "Unnumbered table n" · "번호 없는 표 n",
+    같은 번호 둘도 Excel 글은 문서 번호 그대로, 캡션 번호 이름은 결과물 언어와 상관없이 문서 글 그대로."""
+    bundle_id = create_bundle(client, is_synthetic=True)["id"]
+    body = (
+        tbl([["합성 첫 칸.", "합성 둘째 칸."]]) + p("Table 5. Synthetic limits", "Caption") + tbl([["Limit one.", "Value one."]])
+        + p("Table 5. Synthetic again", "Caption") + tbl([["Limit two.", "Value two."]])
+    )
+    doc = _upload_ready(client, bundle_id, build_docx(body), OLD1_NAME)
+    view = get_view(client, bundle_id, doc["id"])
+    first, second, third = [unit for unit in view["units"] if unit["kind"] == "table"]
+    d = partial(_display, view)
+
+    en = _get_output(client, bundle_id, "outputs/a", "en")
+    ko = _get_output(client, bundle_id, "outputs/a", "ko")
+
+    places = {row["display_id"]: (row["source_text"], row["location"]["place"]) for row in en}
+    assert places[first["display_id"]] == ("[Unnumbered table 1, 1×2]", "Unnumbered table 1")
+    assert places[second["display_id"]] == ("Table 5. Synthetic limits [1×2]", "Table 5")
+    assert places[third["display_id"]] == ("Table 5. Synthetic again [1×2]", "Table 5")
+    assert places[d("Value one.")] == ("Value one.", "Table 5 · R 1 C 2")
+    ko_places = {row["display_id"]: (row["source_text"], row["location"]["place"]) for row in ko}
+    assert ko_places[first["display_id"]] == ("[번호 없는 표 1, 1×2]", "번호 없는 표 1")
+    assert ko_places[d("Value one.")] == ("Value one.", "Table 5 · 1행 2열")
 
 
 def test_output_a_defaults_to_english_labels_and_needs_membership(client: TestClient) -> None:

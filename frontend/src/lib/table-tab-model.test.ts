@@ -21,7 +21,7 @@ function unit(id: number, text: string, extra: Partial<ViewUnit> = {}): ViewUnit
   };
 }
 function table(id: number, index: number, rows: number, cols: number, extra: Partial<ViewTable> = {}): ViewTable {
-  return { id, table_index: index, parent_table_id: null, part: "body", n_rows: rows, n_cols: cols, is_layout: false, is_band: false, anchor: null, ...extra };
+  return { id, table_index: index, label: { kind: "table", number: String(index + 1), text: `Table ${index + 1}`, duplicate_index: 0 }, parent_table_id: null, part: "body", n_rows: rows, n_cols: cols, is_layout: false, is_band: false, anchor: null, ...extra };
 }
 function makeView(blocks: ViewBlock[], units: ViewUnit[], tables: ViewTable[]): DocumentView {
   return { document: {} as DocumentView["document"], extraction: null, has_number_ranges: false, tables, blocks, units, pairs: [], part_groups: [], edits: { can_undo: false, can_redo: false } };

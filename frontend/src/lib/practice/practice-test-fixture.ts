@@ -146,7 +146,7 @@ export function buildPracticeTestFixture(): PracticeFixture {
     ...cells,
   ];
   const wrappedTable: ViewTable = {
-    id: TEST_TABLE, table_index: 0, parent_table_id: null, part: "body", n_rows: 1, n_cols: 2, is_layout: false, is_band: false, anchor: null, lang: null,
+    id: TEST_TABLE, table_index: 0, label: { kind: "table", number: "1", text: "Table 1", duplicate_index: 0 }, parent_table_id: null, part: "body", n_rows: 1, n_cols: 2, is_layout: false, is_band: false, anchor: null, lang: null,
   };
   // 실제 백엔드처럼 벗기면 표 Unit은 물러나고 칸 Unit은 같은 id로 묶음을 벗어나 새 짝으로 맺어진다
   const unwrapped = cells.map((cell) => ({ ...cell, group_unit_id: null, pair_id: 703 }));

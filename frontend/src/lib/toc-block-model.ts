@@ -2,7 +2,7 @@
 // 접는다(MD 1 F6, 쪼개기 먼저 설계 §7 R3). 배정 줄이 아니다(classify-model isNoiseUnit) - 블록은 줄과 수, 사유, 한/영 사이 점선 자리만 계산한다.
 
 import type { ViewTable, ViewUnit } from "./api-sop";
-import { getTableNumber } from "./unwrap-model";
+import { getTableName } from "./unwrap-model";
 
 /** hidden - 사람이 숨긴 New 구역(F9). 서버 값이 아니라 화면이 단다(hidden-section-model markHiddenSections) */
 export type NoiseKind = "toc" | "front" | "history" | "hidden";
@@ -82,7 +82,7 @@ export function readNoiseReason(block: Pick<NoiseBlock, "kind" | "reason">, t: T
 export function describeNoiseUnit(unit: Pick<ViewUnit, "kind" | "text" | "table_id">, tables: ReadonlyMap<number, ViewTable>, t: Translate): string {
   if (unit.kind === "figure") return "[Figure]";
   const table = unit.kind === "table" && unit.table_id !== null ? tables.get(unit.table_id) : undefined;
-  return table ? t("assign.noise.table", { n: getTableNumber(table), rows: table.n_rows, cols: table.n_cols }) : unit.text;
+  return table ? t("assign.noise.table", { n: getTableName(table, t), rows: table.n_rows, cols: table.n_cols }) : unit.text;
 }
 
 /** 블록을 가르는 값 - 종류, 사람이 숨긴 구역이면 그 구역까지(이웃한 두 구역은 두 블록이다). 삭제된 줄이 아니면 null */

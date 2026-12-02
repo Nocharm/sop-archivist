@@ -155,7 +155,7 @@ export function NewPaper(props: NewPaperProps) {
     const box = model.units.get(resolveBoxUnit(unitId, model.units));
     const pairId = box?.pair_id ?? null;
     const rowIds = pairId === null ? [box?.id ?? unitId] : [...model.units.values()].filter((unit) => unit.pair_id === pairId).map((unit) => unit.id);
-    return buildPickScope(unitId, rowIds, model.units, model.tables);
+    return buildPickScope(unitId, rowIds, model.units, model.tables, t);
   }
   const scope = readScope();
 

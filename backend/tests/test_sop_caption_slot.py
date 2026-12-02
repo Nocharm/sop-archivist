@@ -247,8 +247,9 @@ def test_output_a_places_a_cell_caption_at_its_tables_caption_slot(client: TestC
         for lang in ("ko", "en")
     }
 
-    assert (places["ko"][caption["id"]], places["en"][caption["id"]]) == ("표 2 캡션", "Table 2 caption")
-    assert places["ko"][find_unit(fx.view, LAST_LINE)["id"]] == "표 1 · 1행 2열"  # 바깥 칸의 다른 줄은 그대로
+    # 표 이름은 안쪽 표 캡션의 번호 "표 1"(나온 차례 2가 아니다, F10), 캡션 없는 바깥 표는 번호 없는 이름
+    assert (places["ko"][caption["id"]], places["en"][caption["id"]]) == ("표 1 캡션", "표 1 caption")
+    assert places["ko"][find_unit(fx.view, LAST_LINE)["id"]] == "번호 없는 표 1 · 1행 2열"  # 바깥 칸의 다른 줄은 그대로
 
 
 def test_a_cell_caption_goes_back_to_the_outer_cell_when_detached_or_its_table_unwraps(client: TestClient) -> None:
