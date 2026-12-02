@@ -199,9 +199,7 @@ export function ToBeRow({ doc, isChild, tobe, saved, written, equis, stepCount, 
       }
       actions={actions}
       panel={panel}
-      // data-doc은 끌기가 놓을 자리(줄 상자)를 찾는 키, flipKey는 상위 SOP가 바뀐 뒤 줄과 펼친 곳이 함께 미끄러지는 키
-      rowData={{ "data-doc": doc.key, "data-ref": refParents.length > 0 ? "" : undefined }}
-      flipKey={doc.key}
+      rowData={{ "data-ref": refParents.length > 0 ? "" : undefined }}
     />
   );
 }

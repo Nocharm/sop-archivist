@@ -326,7 +326,7 @@ export function ToBeSection({ bundleId, documents, onUpload, file }: ToBeSection
     });
   }
 
-  // 알림은 화면을 넘어 남는다 - 콜백이 그 렌더의 함수를 붙들지 않게 가장 최근의 것을 미러한다(use-box-drag의 최신 config와 같은 짜임)
+  // Restore 알림은 화면을 넘어 남는다 - 알림의 Undo가 그 렌더의 낡은 함수를 붙들지 않게 가장 최근의 undoRestore를 ref에 둔다
   const naUndoRef = useRef(undoRestore);
   useEffect(() => {
     naUndoRef.current = undoRestore;
