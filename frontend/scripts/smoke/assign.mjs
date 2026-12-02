@@ -10930,6 +10930,130 @@ await runStep("assign: leaving Pair view on a long document shows a piece picked
   check("the long-document bundle is removed", (await page.request.delete(`${api}?revision=${bundle.revision}`, { headers })).ok());
 });
 
+// 하위 따라 잇기(v1.6.50 피드백 F18 · D8) - Old 7.1을 New 2.1에 이으면 이은 New 박스 아래 띠가 두 수(Old 4 · New 4)를 묻고, [Preview]가 오른쪽 칸 자리에 판을 연다.
+// 판의 짝은 근거 차례(번호 → 같은 글 → 비슷 → 차례)이고 앞 셋만 켜져 있다. [Link 3 lines]는 groups/save 한 요청이고 Ctrl+Z 한 번에 셋이 모두 풀린다(7.1의 이음은 남는다).
+// New 제목은 이을 대상이 아니라 Old 제목은 우클릭 Follow children…에서 New 절을 골라 연다(F18-R2). 합성 docx 둘(tests.docx_factory)을 새 묶음에 올리고 끝에 지운다.
+// 검증 스택은 임베딩이 꺼져 있어 비슷은 글자 2-gram으로 맺는다 - 차례 짝이 될 줄(7.1.4 ↔ 2.1.7)은 글자가 거의 겹치지 않게 썼다
+await runStep("assign: follow children - the band asks after a numbered line is linked, the panel links the checked lines in one request, one Undo", { devUser: "dev.admin" }, async ({ page }) => {
+  const headers = { "X-Dev-User": "dev.admin" };
+  const backend = resolve(SCRIPT_DIR, "../../../backend");
+  const oldFile = resolve(SHOT_DIR, "SYNTHETIC_OLD-92_follow_children.docx");
+  const newFile = resolve(SHOT_DIR, "SYNTHETIC_SOP-92_follow_children.docx");
+  const build = [
+    "import sys",
+    "from tests.docx_factory import build_docx, p",
+    "old = p('7. 합성 운전', 'Heading1') + p('7.1 합성 운전을 준비한다.') + p('7.1.1 합성 로터를 장착한다.') + p('7.1.2 합성 뚜껑을 닫는다.') + p('7.1.3 합성 운전 프로그램을 고른다.') + p('7.1.4 원심분리 개시') + p('7.2 합성 운전을 마친다.') + p('7.2.1 합성 전원을 끈다.')",
+    "new = p('2. 합성 운전 절차', 'Heading1') + p('2.1 합성 운전을 준비한다.') + p('2.1.1 합성 로터를 본체에 장착한다.') + p('2.1.5 합성 뚜껑을 닫는다') + p('2.1.6 합성 운전 프로그램을 선택한다.') + p('2.1.7 단추를 길게 누름') + p('2.2 합성 운전을 마친다.') + p('2.2.1 합성 전원을 끈다.')",
+    "open(sys.argv[1], 'wb').write(build_docx(old))",
+    "open(sys.argv[2], 'wb').write(build_docx(new, headers=[p('합성 새 문서')]))",
+  ].join("\n");
+  execFileSync(findBackendPython(), ["-c", build, oldFile, newFile], { cwd: backend, stdio: "inherit" });
+  const created = await (await page.request.post(`${BASE}/api/bundles`, { headers, data: { title: "SYNTHETIC follow children", is_synthetic: true } })).json();
+  const api = `${BASE}/api/bundles/${created.id}`;
+  const getJson = async (path) => (await page.request.get(`${api}${path}`, { headers })).json();
+  const mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  const oldUp = await page.request.post(`${api}/documents`, { headers, multipart: { side: "old", file: { name: "SYNTHETIC_OLD-92_follow_children.docx", mimeType: mime, buffer: readFileSync(oldFile) } } });
+  const newUp = await page.request.post(`${api}/documents`, { headers, multipart: { side: "new", doc_type: "sop", file: { name: "SYNTHETIC_SOP-92_follow_children.docx", mimeType: mime, buffer: readFileSync(newFile) } } });
+  const oldDoc = await oldUp.json();
+  const newDoc = await newUp.json();
+  const oldUnits = (await getJson(`/documents/${oldDoc.id}/view`)).units ?? [];
+  const newUnits = (await getJson(`/documents/${newDoc.id}/view`)).units ?? [];
+  const findUnit = (units, text) => units.find((unit) => unit.text === text);
+  const oldParent = findUnit(oldUnits, "7.1 합성 운전을 준비한다.");
+  const newParent = findUnit(newUnits, "2.1 합성 운전을 준비한다.");
+  const oldHeading = findUnit(oldUnits, "7. 합성 운전");
+  const newHeading = findUnit(newUnits, "2. 합성 운전 절차");
+  const children = ["7.1.1 합성 로터를 장착한다.", "7.1.2 합성 뚜껑을 닫는다.", "7.1.3 합성 운전 프로그램을 고른다.", "7.1.4 원심분리 개시"].map((text) => findUnit(oldUnits, text));
+  const isReady = oldUp.status() === 201 && newUp.status() === 201 && [oldParent, newParent, oldHeading, newHeading, ...children].every((unit) => unit !== undefined);
+  check("an Old and a written New document with numbered lines three levels deep are uploaded", isReady, `${oldUp.status()} ${newUp.status()} ${oldUnits.length} ${newUnits.length}`);
+  if (!isReady) {
+    await removeShapeBundle(page, { api, headers });
+    return;
+  }
+  /** Old 단위들의 줄 상태(서버) - 단위 id → status */
+  const readStatuses = async () => new Map((await getJson(`/units?limit=1000&offset=0&document_id=${oldDoc.id}`)).items.map((item) => [item.unit_id, item.status]));
+  const saves = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname.endsWith(`/api/bundles/${created.id}/groups/save`)) saves.push(request.url());
+  });
+  const isPlan = (response) => response.request().method() === "POST" && new URL(response.url()).pathname.endsWith(`/api/bundles/${created.id}/match/children-plan`);
+  await page.goto(`${BASE}/bundles/${created.id}/assign`);
+  await wait(page, "assign-bar");
+  if ((await page.locator('[data-testid="assign-new"]').count()) === 0) await page.locator('[data-testid="assign-view-two"]').click();
+  await wait(page, "assign-new");
+  const pressText = async (testId) => {
+    const text = page.locator(`[data-testid="${testId}"]`).first();
+    await text.scrollIntoViewIfNeeded({ timeout: T });
+    await text.click();
+  };
+  // ① 7.1 ↔ 2.1을 잇는다 - 번호 줄이라 계획을 읽고, 양쪽에 열린 하위가 있어 이은 New 박스 아래 띠가 묻는다
+  await pressText(`assign-paper-unit-${oldParent.id}`);
+  await pressText(`assign-new-paper-unit-${newParent.id}`);
+  const link = page.locator('[data-testid="assign-pick-bar-link"][data-kind="link"]');
+  await link.waitFor({ state: "visible", timeout: T });
+  const planned = page.waitForResponse(isPlan, { timeout: T });
+  await link.click();
+  const planRows = await (await planned).json();
+  const band = page.locator('[data-testid="assign-children-band"]');
+  await band.waitFor({ state: "visible", timeout: T });
+  check("linking a numbered line asks about the lines right below with both counts", (await band.getAttribute("data-old")) === "4" && (await band.getAttribute("data-new")) === "4", `${await band.getAttribute("data-old")} ${await band.getAttribute("data-new")}`);
+  check("the band sits under the New box that was just linked", (await page.locator(`[data-pane="new"] .strip[data-strip-unit="${newParent.id}"] [data-testid="assign-children-band"]`).count()) === 1);
+  check("the plan carries reasons and checks but no score", planRows.length === 4 && planRows.every((row) => Object.keys(row).sort().join() === "already_linked,basis,checked,old_unit_id,target_id"), JSON.stringify(planRows[0] ?? null));
+  // ② [Preview] - 오른쪽 칸 자리에 판. 근거 차례대로, 앞 셋만 켜진 채
+  await page.locator('[data-testid="assign-children-preview"]').click();
+  const panel = page.locator('[data-testid="assign-children-panel"]');
+  await panel.waitFor({ state: "visible", timeout: T });
+  const lines = panel.locator('[data-testid^="assign-children-line-"]');
+  await lines.first().waitFor({ timeout: T });
+  const bases = await panel.locator('[data-testid^="assign-children-basis-"]').evaluateAll((els) => els.map((el) => el.dataset.basis));
+  const ons = await lines.evaluateAll((els) => els.map((el) => el.hasAttribute("data-on")));
+  check("the panel pairs by number, same text, similar, then in order", bases.join() === "number,identical,similar,order", bases.join());
+  check("only the pairs with a reason start checked", ons.join() === "true,true,true,false", ons.join());
+  check("the panel replaces the inspector and the band is gone while it is open", (await band.count()) === 0 && (await page.locator('[data-testid="assign-children-counts"]').getAttribute("data-old")) === "4");
+  const confirm = page.locator('[data-testid="assign-children-confirm"]');
+  check("the confirm button counts the checked lines", (await confirm.innerText()).includes("Link 3 lines"), await confirm.innerText());
+  // ③ [Link 3 lines] - 요청 하나, 켠 셋만 이어진다
+  const savesBefore = saves.length;
+  const saved = page.waitForResponse((response) => response.request().method() === "POST" && response.url().includes("/groups/save"), { timeout: T });
+  await confirm.click();
+  const savedOk = (await saved).ok();
+  await panel.waitFor({ state: "detached", timeout: T });
+  await page.waitForFunction(async ([path, ids, user]) => {
+    const items = (await (await fetch(path, { headers: { "X-Dev-User": user } })).json()).items;
+    return ids.every((id) => items.some((item) => item.unit_id === id && item.status === "confirmed"));
+  }, [`/api/bundles/${created.id}/units?limit=1000&offset=0&document_id=${oldDoc.id}`, children.slice(0, 3).map((unit) => unit.id), "dev.admin"], { timeout: T }).catch(() => {});
+  let statuses = await readStatuses();
+  check("the checked lines are linked in one request and the unchecked line is left alone", savedOk && saves.length - savesBefore === 1 && children.slice(0, 3).every((unit) => statuses.get(unit.id) === "confirmed") && statuses.get(children[3].id) === "unassigned", `${saves.length - savesBefore} ${children.map((unit) => statuses.get(unit.id)).join()}`);
+  // ④ Ctrl+Z 한 번 - 셋이 모두 풀리고 7.1의 이음은 남는다(앞 단계다)
+  await page.locator('[data-testid="assign-old"] .pane-body').first().focus();
+  const undone = page.waitForResponse((response) => response.request().method() === "POST" && response.url().includes("/decisions/undo"), { timeout: T });
+  await page.keyboard.press("ControlOrMeta+z");
+  const undoneOk = (await undone).ok();
+  statuses = await readStatuses();
+  check("one Undo takes all three links back and keeps the parent link", undoneOk && children.every((unit) => statuses.get(unit.id) === "unassigned") && statuses.get(oldParent.id) === "confirmed", `${children.map((unit) => statuses.get(unit.id)).join()} ${statuses.get(oldParent.id)}`);
+  // ⑤ Old 제목은 New 제목에 이을 수 없다 - 우클릭 Follow children…이 New 절 목록부터 연다(F18-R2)
+  await page.waitForLoadState("networkidle");
+  // 제목 줄은 조각 상자(piece)로 찾는다 - 글 조각 testid는 문장의 것이다
+  const headingPiece = page.locator(`[data-testid="assign-paper-piece-${oldHeading.id}"]`).first();
+  await headingPiece.evaluate((node) => node.scrollIntoView({ block: "center" }));
+  await headingPiece.click({ button: "right" });
+  await wait(page, "assign-ctx-menu");
+  const menuItem = page.locator('[data-testid="assign-ctx-follow_children"]');
+  await menuItem.waitFor({ state: "visible", timeout: T });
+  await menuItem.click();
+  await page.locator('[data-testid="assign-children-sections"]').waitFor({ state: "visible", timeout: T });
+  const replanned = page.waitForResponse(isPlan, { timeout: T });
+  await page.locator(`[data-testid="assign-children-section-${newHeading.id}"]`).click();
+  await replanned;
+  await lines.first().waitFor({ timeout: T });
+  const sectionLines = await lines.evaluateAll((els) => els.map((el) => [el.hasAttribute("data-linked"), el.hasAttribute("data-on")].join(":")));
+  // 7.1은 이미 이은 줄(회색, 꺼짐), 7.2 ↔ 2.2는 번호 짝(켜짐)
+  check("picking a New section pairs the lines under the Old heading and greys the linked one", sectionLines.join() === "true:false,false:true" && (await panel.locator('[data-testid^="assign-children-linked-"]').count()) === 1, sectionLines.join());
+  await page.locator('[data-testid="assign-children-close"]').click();
+  check("closing the panel gives the inspector back", await panel.waitFor({ state: "detached", timeout: T }).then(() => true, () => false));
+  await removeShapeBundle(page, { api, headers });
+});
+
 // 짝 표 고르기(11-23 명세 D2-R3) - 한/영 따로 문서에 같은 토큰(10 mL · 4 °C)의 같은 꼴 한글 표가 둘이면 벗긴 영어 표 머리가 짝을 묻는다.
 // 고르면 바로 저장(PUT)하고 다시 읽은 답(GET)이 고른 표를 보이며, 새로고침 뒤에도 그대로다. 합성 docx(tests.docx_factory)를 새 묶음에 올리고 끝에 지운다
 await runStep("assign: an English table asks for its Korean table when two look alike", { devUser: "dev.admin" }, async ({ page }) => {

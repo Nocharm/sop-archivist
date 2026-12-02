@@ -16,6 +16,7 @@ import {
   fetchOriginalPlaces,
   getAiStatus,
   getBundle,
+  getChildrenPlan,
   getDocumentView,
   getGroupByTarget,
   getGroupByUnit,
@@ -130,7 +131,7 @@ describe("hiding a New section in practice", () => {
 
 describe("practice requests never reach the real server", () => {
   it("answers every read Assign makes on the practice bundle", async () => {
-    expect(PRACTICE_ROUTE_COUNT).toBe(29);
+    expect(PRACTICE_ROUTE_COUNT).toBe(30);
     expect((await getBundle(B)).my_role).toBe("author");
     expect((await listDocuments(B)).map((doc) => doc.id)).toEqual([TEST_OLD_DOC, 900002]);
     expect((await getDocumentView(B, TEST_OLD_DOC)).units.length).toBe(12);
@@ -143,6 +144,8 @@ describe("practice requests never reach the real server", () => {
     expect((await getAiStatus(B)).ai_enabled).toBe(false);
     expect(await listSuggestions(B, "classify")).toEqual([]);
     expect(await listIdenticalCandidates(B)).toEqual([]);
+    // 하위 따라 잇기 계획(F18) - 번호 줄을 이은 뒤 화면이 부른다. 연습에서는 늘 빈 계획이라 띠가 뜨지 않는다
+    expect(await getChildrenPlan(B, { old_unit_id: U.title, new_target_id: TEST_TARGETS.aPrime })).toEqual([]);
     expect(await listOpenTranslations(B)).toEqual([]);
     expect((await getTableCounterpart(B, TEST_OLD_DOC, TEST_TABLE)).source_table_id).toBeNull();
     expect((await getUnitRef(B, TEST_OLD_DOC, U.title)).state).toBeNull();

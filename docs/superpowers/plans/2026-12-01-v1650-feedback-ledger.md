@@ -29,7 +29,7 @@
 | 4-B | `feat/identical-normalize` | 합침 | v1.7.19 · `2285d2d2` | pytest 4035 · seed 15 · ruff · vitest 3255 · lint · tsc · build OK · 스모크 assign: · practice: 1664/1665(캡션 단계 — 새 단추가 위쪽 줄을 채워 알약 호버가 흔들림, 알약으로 고침 `18ac2384`) → 캡션 · 같은 글 30 · dev 합친 뒤 Space preview · 캡션 · 같은 글 107 ALL PASS | 검토 막음 1(정규화 묶음) 고침 · 재검토 막음 0 · 권함 2 고침 · 아침에 볼 것 4줄 |
 | 4-C | `feat/link-whole-table` | 합침 | v1.7.21 · `e43ad791` | pytest(게이트 2 실패 → 시험 뜻 고침 `b3e83d3c`, ai_match_pair · table_link 64) · seed 15 · ruff · vitest 3307 · lint · tsc · build OK · 스모크 assign: · practice: · outputs 1743/1745 → TDZ 고침 뒤 실패 단계 + New table 52 ALL PASS | 검토 막음 1(칸 번호 비대칭) · 권함 3 고침 · 아침에 볼 것 2줄 |
 | 4-D | `feat/assign-find` | 합침 | v1.7.20 · `efcd675a` | vitest 3283 · lint · tsc · build OK(4-B 합친 뒤) · 스모크 find · practice: · Space preview · 같은 글 166 ALL PASS(첫 실행 find · practice: 78) | 검토 막음 0 · 권함 1 · 참고 5 고침(`66bfcd6a`) |
-| 4-E | `feat/follow-children-link` | 진행 |  |  | 4-B 끝(`256896eb`) 위에서 시작 — `../sop-wt-follow-children-link` |
+| 4-E | `feat/follow-children-link` | 합침 | v1.7.22 · `6ae93daf` | pytest 4079 · seed 15 · ruff · vitest 3323 · lint · tsc · build OK(4-C 합친 뒤) · 스모크 assign: · practice: 1709 ALL PASS | 검토 막음 0 · 권함 3 고침(`384669d6`) |
 | 4-F | `fix/multi-link-band-near-box` | 합침 | v1.7.17 · `7770db61` | vitest 3184 · lint · tsc · build OK(4-A 합친 뒤) · 스모크 multi-link · ⇧G · a row linked into two New · New boxes · Space preview 132 ALL PASS (F2 단계 단독 13) | 검토 막음 0 · 참고 고침 2(`b3f1f356`) |
 | G4 | 4단계 큰 게이트 | 대기 |  |  | FULL 스모크 + 감사 넷 |
 | 5-A | `feat/new-headings` | 진행 |  |  | 배포 메모: 제외(제목)로 진행 숫자 달라짐(D11) |
@@ -84,6 +84,7 @@
 - 4-B: `test_sop_match.py:405` 유일 짝 시험 → 1:다 · 다:1 후보(F6-R2), 기대 줄에 `shape` · `loose`, `test_hidden_sections.py:39` 4자 이하 글 제외로 시험 글 늘림, `match-model.test.ts` 일괄 확정 나누기 → 판 모델, `assign-model.test.ts:115` 카드 순서 동일 → AI → 비슷, 스모크 `assign.mjs:2161-2175` 더보기 메뉴 + 확인 창 → 판 `assign-identical-panel` · `assign-identical-confirm`(check 수 그대로)
 - 4-D: `keyboard-map-model.test.ts:55` Ctrl 조합 `← → Z ⇧Z` → `… F`(Ctrl+F가 글쇠 표에), `practice-tasks.test.ts:247-265` 허용 글쇠에 find · find_blank, 새 스모크 단계 'assign: find - F and Ctrl+F …'
 - 4-C: `test_sop_ai_match_plan.py:699,703` · `test_sop_ai_match_pair.py:456` as_is → rewritten(이은 칸 글이 다름 — F4-R3), `test_sop_ai_match_pair.py:491` 시작 표를 같은 칸 표로(그대로 제안에서 시작해야 하는 시험), `new-overlay-model.test.ts:158` 이미 쓴 New 표도 표째 잇기, `table-link-model.test.ts` 짝 표 블록 지움(표는 짝을 맺지 않음 — 서버 시험으로 대신), 새 스모크 단계 'assign: link a whole table …'
+- 4-E: `practice-server.test.ts:134` `PRACTICE_ROUTE_COUNT` 29 → 30(children-plan 읽기), `test_children_plan.py` 언어로 거르던 시험 → 부모 쌍둥이만 건너뜀 · 칸 짝 checked False, 새 스모크 단계 'assign: follow children …'
 
 ## 아침에 볼 것
 - 기존 스모크 차례 의존: 'a language change merges a neighbour pair…' 뒤에 'the grip reorders a pair card…'를 돌리면 손잡이 끌기 안내가 안 뜬다 — dev(3207754d)에서도 재현, 단독이면 통과. G2 FULL 스모크에서 다시 볼 것

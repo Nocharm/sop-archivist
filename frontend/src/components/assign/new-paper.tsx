@@ -81,6 +81,8 @@ export interface NewPaperProps {
   renderAtCut?: () => ReactNode;
   /** 고른 박스의 글 아래 단추 줄(박스 아래 단추 줄) */
   renderUnitActions?: (unitId: number) => ReactNode;
+  /** 박스 하나의 단추 줄 자리 아래 띠 - 하위 따라 잇기의 묻는 띠(방금 이은 New 박스 아래, F18 · D8) */
+  band?: ComponentProps<typeof Paper>["band"];
   // 손질(lib/doc-tools-model) - Old 용지와 같은 부품 · 같은 문구 · 같은 되돌리기(쪼개기 먼저 §8 4-3). 없으면 그 손질이 없다
   /** 저절로 삭제된 줄의 블록과 사유 쓰기 · 삭제 취소 */
   noise?: NonNullable<ComponentProps<typeof Paper>["strips"]>["noise"];
@@ -342,6 +344,7 @@ export function NewPaper(props: NewPaperProps) {
         checkedRows={props.checkedRows}
         held={props.held}
         renderUnitActions={props.renderUnitActions}
+        band={props.band}
         // 표는 칸마다 고르고 잇는다
         pickWholeBundle={false}
         shiftClickPicks

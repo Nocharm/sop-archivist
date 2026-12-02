@@ -5,9 +5,10 @@
 // 상태 · 데이터 · 동작은 use-assign-page.tsx의 useAssignPage()에 있고, 이 파일은 그리기만 한다(쪼개기 1단계).
 "use client";
 
-import { FileCheck2, FileUp, FolderOutput, Inbox, Link2, ListChecks, MousePointerClick, Sparkles, SquarePlus, Trash2, TriangleAlert, X } from "lucide-react";
+import { FileCheck2, FileUp, FolderOutput, Inbox, Link2, ListChecks, ListTree, MousePointerClick, Sparkles, SquarePlus, Trash2, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
+import { ChildrenPanel } from "@/components/assign/children-panel";
 import { FindBand } from "@/components/assign/find-band";
 import { IdenticalPanel } from "@/components/assign/identical-panel";
 import { AssignContextMenu } from "@/components/assign/assign-context-menu";
@@ -68,6 +69,7 @@ import { readManyButton } from "@/lib/pick-bar-model";
 import { getNewDocumentsHref, getStageHref } from "@/lib/stages";
 import { toggleTocOpen } from "@/lib/toc-block-model";
 import { type SelectOption } from "@/components/ui/select";
+import { Tooltip } from "@/components/ui/tooltip";
 import { AssignSidePanel } from "./assign-side-panel";
 
 import { AssignBar } from "./assign-bar";
@@ -453,6 +455,22 @@ export default function AssignPage() {
       </button>
     </div>
   ) : null;
+  // 하위 따라 잇기의 묻는 띠(F18-R1, D8) - 번호 줄을 이은 직후, 양쪽에 아직 잇지 않은 바로 아래 줄이 있을 때. [미리 보기]는 오른쪽 칸 자리에 판을 연다
+  const childBand = state.childBand;
+  const childBanner = (near: boolean) => childBand ? (
+    <div className={bandClass(near)} role="status" data-testid="assign-children-band" data-old={childBand.oldCount} data-new={childBand.newCount} {...bandProps(near)}>
+      <ListTree size={14} strokeWidth={1.5} className="flex-none text-ink-2" aria-hidden />
+      <span className="min-w-0 flex-1 text-ink" data-testid="assign-children-band-text">{t("assign.children.ask", { old: childBand.oldCount, new: childBand.newCount })}</span>
+      <button type="button" className="btn pri h-7 flex-none" data-testid="assign-children-preview" onClick={state.openChildren}>
+        {t("assign.children.preview")}
+      </button>
+      <Tooltip label={t("assign.children.dismiss")} align="end">
+        <button type="button" className="btn ghost icon h-6 w-6 flex-none" aria-label={t("assign.children.dismiss")} data-testid="assign-children-dismiss" onClick={state.closeChildren}>
+          <X size={13} strokeWidth={1.6} aria-hidden />
+        </button>
+      </Tooltip>
+    </div>
+  ) : null;
   // 왼쪽 칸의 띠 - 기다림 · 짝 · 캡션 · 합치기 안내는 칸 머리 아래, ⇧G 범위 · 여러 줄 잇기 띠는 여럿 고름에 마지막으로 든 박스(누른 박스 · ⇧G로 간 박스, 한 단 New는 지금 박스)
   // 바로 아래 그 박스의 단추 줄 자리(D8 band=box) - 박스와 함께 스크롤한다. 그 박스를 왼쪽 용지가 그리지 않으면(Pair view · 다른 부분 탭 · 거르기로 빈 용지 · 다른 문서)
   // 지금까지처럼 칸 머리 아래라 띠가 사라지지 않는다
@@ -461,8 +479,13 @@ export default function AssignPage() {
   // 마지막에 누른 박스를 Ctrl로 뺐으면 지금 고른 박스, 그것도 고름 밖이면 남은 고름의 문서 차례 마지막 박스 아래(lib/multi-pick-model pickBandBox)
   const bandBoxId = isSolo ? oldSelectedId : checked.size === 0 ? null : pickBandBox(lastOldPress, oldSelectedId, checkedOldRows, paperModel?.order ?? []);
   const bandUnitId = bandBoxId !== null && !isPairView && !isFoldEmpty && paperModel?.units.has(bandBoxId) === true && isInPart(bandBoxId) ? bandBoxId : null;
-  const oldBanner = headBanner ?? (bandUnitId === null ? leftBand(false) : null);
   const nearBand = bandUnitId === null ? null : leftBand(true);
+  // 묻는 띠의 자리 - 이은 New 박스 바로 아래(오른쪽 용지가 그 박스를 그릴 때), 아니면(한 단 · 다른 New 문서 · 표 칸) 이은 Old 박스 아래, 그 박스도 왼쪽 용지에 없으면 칸 머리 아래.
+  // 여러 줄 잇기 · ⇧G 띠가 왼쪽에 떠 있으면 그 띠가 먼저다(지금 하는 일) - 묻는 띠는 그동안 New 박스 아래에만 남는다
+  const childNewUnitId = childBand !== null && childBand.newUnitId !== null && !isSolo && mode === "old" && !isComposedDoc && newModel?.units.has(childBand.newUnitId) === true ? childBand.newUnitId : null;
+  const isLeftBandFree = headBanner === null && !isRightPairPick && leftBand(false) === null;
+  const childOldUnitId = childBand !== null && childNewUnitId === null && isLeftBandFree && !isPairView && !isFoldEmpty && paperModel?.units.has(childBand.unitId) === true && isInPart(childBand.unitId) ? childBand.unitId : null;
+  const oldBanner = headBanner ?? (bandUnitId === null ? leftBand(false) : null) ?? (childNewUnitId === null && childOldUnitId === null && isLeftBandFree ? childBanner(false) : null);
   // 같은 문장 찾기 띠(F7) - New 칸 위, 다른 안내 띠보다 먼저(함께 열려도 찾기는 사람이 연 것이라 남는다)
   const { find, findResult } = state;
   const findBand = find !== null ? (
@@ -804,7 +827,7 @@ export default function AssignPage() {
                 renderAtCut={() => <CutPop busy={busy} onRun={splitAtCut} onCancel={cutLine.clear} testIdPrefix="assign" />}
                 join={leftTools.join ? { busy: isGlobalPending, plan: (firstId, secondId) => planJoinIn(leftShape, firstId, secondId), onJoin: (firstId, secondId, kind) => joinIn(leftShape, firstId, secondId, kind) } : undefined}
                 renderUnitActions={renderOldActions}
-                band={bandUnitId !== null && nearBand !== null ? { unitId: bandUnitId, node: nearBand } : null}
+                band={bandUnitId !== null && nearBand !== null ? { unitId: bandUnitId, node: nearBand } : childOldUnitId !== null ? { unitId: childOldUnitId, node: childBanner(true) } : null}
                 figureSource={oldView ? { bundleId, docId: oldView.document.id } : undefined}
                 zoom={view.zoomOld}
                 onZoom={(dir) => zoomPane("old", dir)}
@@ -967,6 +990,8 @@ export default function AssignPage() {
                       onCutNudge={canEdit && isNewEdit ? cutLine.nudge : undefined}
                       renderAtCut={() => <CutPop busy={busy} onRun={splitAtCut} onCancel={cutLine.clear} testIdPrefix="assign" />}
                       renderUnitActions={(unitId) => renderPickBar("new", unitId)}
+                      // 하위 따라 잇기의 묻는 띠 - 방금 이은 New 박스 바로 아래(F18-R1, D8)
+                      band={childNewUnitId !== null ? { unitId: childNewUnitId, node: childBanner(true) } : null}
                       // 손질(lib/doc-tools-model) - Old 용지와 같은 부품, 고치는 문서는 이 New 문서(쪼개기 먼저 §8 4-3). 블록 고름은 Old만이라 New 블록은 접고 펴기와 단추만
                       noise={rightTools.noise && newView ? {
                         canEdit,
@@ -1010,7 +1035,29 @@ export default function AssignPage() {
           {(headEnd) => (
             <>
               {/* 같은 글 모아 확정 판은 오른쪽 칸 자리에 뜬다(D8) - 연 동안 두 용지는 가려지지 않는다 */}
-              {state.identicalPanel !== null ? (
+              {state.childPanel !== null ? (
+                // 하위 따라 잇기 판도 같은 자리다(F18, D8) - 두 판은 함께 열리지 않는다
+                <ChildrenPanel
+                  view={state.childPanel.view}
+                  hasError={state.childPanel.hasError}
+                  oldLabel={state.childPanel.oldLabel}
+                  newLabel={state.childPanel.newLabel}
+                  sections={state.childPanel.sections}
+                  canEdit={canEdit}
+                  busy={isAnyPending}
+                  currentKey={state.childPanel.currentKey}
+                  swapKey={state.childPanel.swapKey}
+                  headEnd={headEnd}
+                  onToggleLine={state.toggleChildRow}
+                  onShow={state.showChildLine}
+                  onOpenSwap={state.openChildSwap}
+                  onSwap={state.swapChild}
+                  onOpenSections={state.openChildSections}
+                  onPickSection={state.pickChildSection}
+                  onConfirm={state.confirmChildren}
+                  onClose={state.closeChildren}
+                />
+              ) : state.identicalPanel !== null ? (
                 <IdenticalPanel
                   groups={state.identicalGroups}
                   counts={state.identicalCounts}
