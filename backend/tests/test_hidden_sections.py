@@ -469,6 +469,25 @@ def test_hidden_sentences_are_not_offered_as_candidates(client: TestClient) -> N
     assert [row["is_hidden"] for row in hidden_tables] == [True]
 
 
+def test_hidden_table_cells_are_not_offered_as_candidates(client: TestClient) -> None:
+    """New 표 칸 새 문장은 동일 · 비슷 후보지만(F5-R1) 숨긴 구역의 표 칸은 처음부터 빠진다(F5-R4)."""
+    cell_text = CELLS[1][0]
+    bundle = make_match_bundle(client, OLD_BODY + p(cell_text), NEW_BODY)
+    old_unit = find_unit(get_view(client, bundle.id, bundle.old_document_id), cell_text)["id"]
+
+    def read_offers() -> tuple[set[str], set[str]]:
+        identical = {item["text"] for item in _get_json(client, bundle, "/match/identical-candidates")}
+        similar = {item["text"] for item in _get_json(client, bundle, f"/units/{old_unit}/new-candidates")}
+        return identical, similar
+
+    before = read_offers()
+    _hide_summary(client, bundle)
+    after = read_offers()
+
+    assert cell_text in before[0] and cell_text in before[1]
+    assert cell_text not in after[0] and cell_text not in after[1]
+
+
 def _add_match_suggestion(bundle: MatchBundle, unit_id: int, new_text: str) -> int:
     """Old 단위를 그 글의 New 문장에 잇자는 살아 있는 묶기 제안을 DB에 직접 둔다(AI는 판단을 쓰지 않는다)."""
 

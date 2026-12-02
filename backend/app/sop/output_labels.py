@@ -21,6 +21,7 @@ class OutputLabels:
     figure: str
     band_table: str  # 띠 표 제목 줄의 위치(자리) — 번호는 절 칸에, 원문 칸은 제목만(F4 · F11)
     cell_template: str  # {table}(표 이름 "Table 5" — table_labels) {row} {col}
+    row_place_template: str  # 칸 자리 이름에서 행 첫 칸이 비었을 때(table_labels.format_cell_place) — {n}은 1부터
     nested_separator: str  # 안쪽 표 위치의 앞붙이 — 바깥 칸과 안쪽 자리 사이(F2 · F11, "표 3 · 1행 1열 › 표 4 · 2행 1열")
     table_template: str  # {table} — 다시 매긴 새 번호(outputs._format_bundle_label). 원문 표의 이름은 table_labels가 센다
     table_caption_template: str  # 다른 표의 칸 줄이 된 캡션의 위치 — 칸 좌표가 아니라 캡션 자리(B10), {table}(표 이름)
@@ -62,6 +63,7 @@ LABELS = {
         figure="그림",
         band_table="띠 표",
         cell_template="{table} · {row}행 {col}열",
+        row_place_template="행 {n}",
         nested_separator=" › ",
         table_template="표 {table}",
         table_caption_template="{table} 캡션",
@@ -107,6 +109,7 @@ LABELS = {
         figure="Figure",
         band_table="Band table",
         cell_template="{table} · R {row} C {col}",
+        row_place_template="Row {n}",
         nested_separator=" › ",
         table_template="Table {table}",
         table_caption_template="{table} caption",

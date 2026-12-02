@@ -587,6 +587,72 @@ def test_unmatched_new_table_takes_its_cells_along(client: TestClient, fake_ai: 
         assert_target_untouched(cell)
 
 
+CELL_OLD = "합성 점검 결과를 기록지에 남긴다."
+CELL_NEW = "합성 점검 결과를 기록지에 반드시 남긴다."
+
+
+def read_cells(table: TargetSentence) -> list[TargetSentence]:
+    return [row for row in read_rows(TargetSentence) if row.parent_target_id == table.id]
+
+
+def test_plan_suggests_an_old_sentence_into_a_cell_of_an_unpaired_new_table(client: TestClient, fake_ai: FakeAi) -> None:
+    """짝 없는 New 표의 칸도 다시 세운 계획이 제안한다(F5-R1) — 칸 하나로 잇는 문장 제안, 그 표는 신규로 제안하지 않는다(겹침 없음)."""
+    bundle = make_match_bundle(client, p(CELL_OLD), tbl([["C-3", CELL_NEW], ["C-4", "합성 압력"]]))
+    (old,) = read_old_ids(client, bundle, CELL_OLD)
+
+    plan(client, bundle.id)
+
+    (table,) = read_kind("table")
+    cell = read_target(CELL_NEW)
+    assert cell.parent_target_id == table.id
+    assert read_groups() == {(old,): [cell.id]}
+    suggestion = find_live(unit_id=old)
+    assert read_suggested_links(suggestion) == {(cell.id, old)}
+    assert read_suggested_types(suggestion) == {cell.id: "rewritten"}
+    assert [row for row in read_rows(AiSuggestion) if row.content["shape"] in ("new", "delete_candidate")] == []
+    assert_only_suggestions_written()
+
+
+def test_an_identical_cell_is_left_to_its_card_and_its_table_is_not_suggested_new(client: TestClient, fake_ai: FakeAi) -> None:
+    """같은 글자 후보인 칸(F5)은 계획이 다루지 않는다 — 그 Old 줄은 삭제 후보가 아니고, 표는 신규로 제안하지 않는다."""
+    bundle = make_match_bundle(client, p(CELL_OLD), tbl([["C-3", CELL_OLD]]))
+    (old,) = read_old_ids(client, bundle, CELL_OLD)
+
+    plan(client, bundle.id)
+
+    assert [row for row in read_rows(AiSuggestion) if row.kind == "match"] == []
+    assert_untouched(read_decision(old))
+    candidates = client.get(f"/api/bundles/{bundle.id}/match/identical-candidates", headers=AUTHOR).json()
+    assert [(candidate["unit_id"], candidate["target_id"]) for candidate in candidates] == [(old, read_target(CELL_OLD).id)]
+
+
+def test_a_paired_table_keeps_its_cells_out_of_sentence_suggestions(client: TestClient, fake_ai: FakeAi) -> None:
+    """표째 짝이 난 표의 칸은 둘째 짝에 들지 않는다 — 한 칸을 표째 제안과 문장 제안이 함께 덮지 않는다."""
+    bundle = make_match_bundle(client, tbl(CELLS) + p("합성 압력 결과값"), tbl(CELLS))
+
+    plan(client, bundle.id)
+
+    (table,) = read_kind("table")
+    assert read_groups() == {}
+    covered = [
+        target_id for row in read_rows(AiSuggestion)
+        if row.kind == "match" and row.result == "applied" for target_id in row.content["target_ids"]
+    ]
+    assert sorted(covered) == sorted([table.id, *(cell.id for cell in read_cells(table))])
+    assert read_suggestion("table").content["target_ids"][0] == table.id
+
+
+def test_bulk_accept_leaves_a_cell_suggestion_to_a_person(client: TestClient, fake_ai: FakeAi) -> None:
+    """칸으로 잇는 문장 제안은 받으면 표의 나머지 칸까지 정하게 되어(닫힘) 일괄 수락이 빼고 '사람 몫'으로 센다."""
+    bundle = make_match_bundle(client, p(CELL_OLD), tbl([["C-3", CELL_NEW], ["C-4", "합성 압력"]]))
+    plan(client, bundle.id)
+
+    response = client.get(f"/api/bundles/{bundle.id}/ai/accept-preview?kind=match", headers=AUTHOR)
+
+    assert response.status_code == 200, response.text
+    assert (response.json()["items"], response.json()["excluded_manual"]) == ([], 1)
+
+
 def test_new_rows_left_by_the_plan_can_be_confirmed_in_bulk(client: TestClient, fake_ai: FakeAi) -> None:
     """신규 제안이 덮은 새 문장은 미배정 그대로라 같은 글자·신규 일괄 확정이 받는다.
 

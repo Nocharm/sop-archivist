@@ -145,10 +145,17 @@ class _Entry:
 
 
 class _Candidates(NamedTuple):
-    """{단위 id: 후보}, {새 문장 id: 후보} — compute는 세션 없이 이 값만 본다."""
+    """{단위 id: 후보}, {새 문장 id: 후보}, {칸 새 문장 id: 후보}(F5) — compute는 세션 없이 이 값만 본다.
+
+    칸은 표가 짝 없이 남을 때만 둘째 짝 맞추기에 든다(표째 제안과 겹치지 않게). cell_tables는 칸 → 그 표 새 문장,
+    held_tables는 칸 하나가 같은 글자 후보라 신규로 제안하지 않을 표(사람이 그 칸을 하나씩 잇는다).
+    """
 
     olds: dict[int, _Entry]
     news: dict[int, _Entry]
+    cells: dict[int, _Entry]
+    cell_tables: dict[int, int]
+    held_tables: frozenset[int] = frozenset()
 
 
 def _get_match_kind(unit_kind: str) -> str:
@@ -213,9 +220,10 @@ async def _load_old_entries(session: AsyncSession, bundle_id: int) -> dict[int, 
     }
 
 
-async def _load_new_entries(session: AsyncSession, bundle_id: int) -> dict[int, _Entry]:
-    """AI가 쓸 수 있는 최상위 입구 2 새 문장(미배정) — 칸 새 문장은 표가 대신한다. 그림은 글이 비어 있어 캡션을 새 단위(캡션 단위,
-    예전 추출은 그림 단위 글)에서 읽는다."""
+async def _load_new_entries(session: AsyncSession, bundle_id: int) -> tuple[dict[int, _Entry], dict[int, _Entry], dict[int, int]]:
+    """AI가 쓸 수 있는 최상위 입구 2 새 문장(미배정)과, 그 표들의 미배정 칸 새 문장(F5 — 칸 → 표도 함께). 표째 짝에서는 칸 새 문장을
+    표가 대신하고(칸 글을 이은 표 글), 칸 하나하나는 표가 짝 없이 남을 때 둘째 짝 맞추기가 쓴다. 그림은 글이 비어 있어 캡션을
+    새 단위(캡션 단위, 예전 추출은 그림 단위 글)에서 읽는다."""
     statement = (
         select(
             TargetSentence.id, TargetSentence.kind, TargetSentence.lang, TargetSentence.confirmed_text,
@@ -237,7 +245,10 @@ async def _load_new_entries(session: AsyncSession, bundle_id: int) -> dict[int, 
     open_rows = [row for row in rows if row.status == UNASSIGNED and row.id not in hidden]
     cells = await select_in_chunks(
         session,
-        lambda chunk: select(TargetSentence.parent_target_id, TargetSentence.confirmed_text)
+        lambda chunk: select(
+            TargetSentence.id, TargetSentence.parent_target_id, TargetSentence.confirmed_text, TargetSentence.lang,
+            TargetSentence.status, TargetSentence.revision,
+        )
         .where(
             # 표의 캡션 새 문장(칸 좌표 없음)은 옛 쪽처럼 표 글에 넣지 않는다
             TargetSentence.parent_target_id.in_(chunk), TargetSentence.origin == ORIGIN_NEW_DOC,
@@ -246,7 +257,7 @@ async def _load_new_entries(session: AsyncSession, bundle_id: int) -> dict[int, 
         .order_by(TargetSentence.cell_row, TargetSentence.cell_col, TargetSentence.order_index, TargetSentence.id),
         [row.id for row in open_rows if row.kind == _TABLE],
     )
-    table_texts = _join_cell_texts(cells)
+    table_texts = _join_cell_texts((cell.parent_target_id, cell.confirmed_text) for cell in cells)
     captions = await select_in_chunks(
         session,
         lambda chunk: select(Unit.group_unit_id, Unit.text)
@@ -255,16 +266,28 @@ async def _load_new_entries(session: AsyncSession, bundle_id: int) -> dict[int, 
         [row.unit_id for row in open_rows if row.kind == _FIGURE],
     )
     caption_texts = _join_cell_texts(captions)  # 그림 단위 → 캡션 글(새 추출은 그림 단위 글이 비었다)
-    return {
+    news = {
         row.id: _build_entry(
             row, row.kind, table_texts.get(row.id) or caption_texts.get(row.unit_id) or row.confirmed_text or row.unit_text
         )
         for row in open_rows
     }
+    # 칸 후보는 표 줄의 문서에 붙인다 — 칸 새 문장 하나도 제 문서 · 원문 해시는 그 표와 같다
+    tables = {row.id: row for row in open_rows if row.kind == _TABLE}
+    open_cells = [cell for cell in cells if cell.status == UNASSIGNED and cell.id not in hidden]
+    cell_entries = {
+        cell.id: _Entry(
+            MatchItem(cell.id, cell.lang, _SENTENCE, cell.confirmed_text), cell.revision,
+            tables[cell.parent_target_id].document_id, news[cell.parent_target_id].input_refs,
+        )
+        for cell in open_cells
+    }
+    return news, cell_entries, {cell.id: cell.parent_target_id for cell in open_cells}
 
 
 async def _load_candidates(session: AsyncSession, bundle_id: int) -> _Candidates:
-    return _Candidates(await _load_old_entries(session, bundle_id), await _load_new_entries(session, bundle_id))
+    news, cells, cell_tables = await _load_new_entries(session, bundle_id)
+    return _Candidates(await _load_old_entries(session, bundle_id), news, cells, cell_tables)
 
 
 def _build_snapshot(olds: Mapping[int, _Entry], news: Mapping[int, _Entry]) -> dict[str, dict[str, int]]:
@@ -293,6 +316,8 @@ def _keep_plannable(entries: Mapping[int, _Entry], identical: Collection[int]) -
 class _Plan(NamedTuple):
     proposal: MatchProposal
     retrieval: Retrieval
+    # 둘째 짝 맞추기(F5) — 첫 짝에서 남은 Old 문장과, 짝 없이 남은 표의 칸 새 문장. 표째 짝을 먼저 해 표째 제안과 겹치지 않는다
+    cell_proposal: MatchProposal = MatchProposal((), (), ())
 
 
 def _list_items(entries: Mapping[int, _Entry]) -> list[MatchItem]:
@@ -536,12 +561,18 @@ def _plan_sentence(
     news: Mapping[int, _Entry],
     targets: Mapping[int, TargetSentence],
     pair_of: Mapping[int, int],
+    cell_ids: Collection[int] = frozenset(),
 ) -> _Write:
-    """문장 묶음 — 변경 종류는 구조와 글이 정한다(사람 저장과 같은 규칙, 설계 2026-11-20-change-type-two D2). sources는 문서 순서다."""
-    per_document = Counter(news[target_id].document_id for target_id in group.target_ids)  # 나눔은 같은 새 문서 안에서만이다
+    """문장 묶음 — 변경 종류는 구조와 글이 정한다(사람 저장과 같은 규칙, 설계 2026-11-20-change-type-two D2). sources는 문서 순서다.
+
+    칸 새 문장(cell_ids, F5)은 나눔으로 세지 않는다 — 사람 저장도 칸은 나눔을 보지 않는다(decisions._decide_change_type의 is_cell).
+    """
+    # 나눔은 같은 새 문서 안에서만이다
+    per_document = Counter(news[target_id].document_id for target_id in group.target_ids if target_id not in cell_ids)
     change_types = {
         target_id: decide_ai_change_type(
-            sources, news[target_id].item.text, sentence_count=per_document[news[target_id].document_id],
+            sources, news[target_id].item.text,
+            sentence_count=1 if target_id in cell_ids else per_document[news[target_id].document_id],
             pair_of=pair_of, lang=news[target_id].item.lang,
         )
         for target_id in group.target_ids
@@ -564,8 +595,11 @@ async def _plan_sentences(
     olds: Mapping[int, _Entry],
     news: Mapping[int, _Entry],
     targets: Mapping[int, TargetSentence],
+    cell_ids: Collection[int] = frozenset(),
 ) -> list[_Write]:
-    """문장 묶음마다 제안 — 출처는 문서 순서다(load_units). 사람이 받으면 그 순서대로 출처가 걸린다."""
+    """문장 묶음마다 제안 — 출처는 문서 순서다(load_units). 사람이 받으면 그 순서대로 출처가 걸린다. cell_ids는 칸 새 문장(F5)."""
+    if not groups:
+        return []
     units = await load_units(session, {unit_id for group in groups for unit_id in group.old_ids})
     position = {unit.id: index for index, unit in enumerate(units)}
     by_id = {unit.id: unit for unit in units}
@@ -573,7 +607,7 @@ async def _plan_sentences(
     return [
         _plan_sentence(
             group, [by_id[unit_id] for unit_id in sorted(group.old_ids, key=position.__getitem__)], olds, news, targets,
-            pair_of,
+            pair_of, cell_ids,
         )
         for group in groups
     ]
@@ -653,54 +687,82 @@ class MatchPlanHandler:
     """묶음 전체 — 후보를 읽어 짝을 고르고, 낡지 않은 항목만 쓴다. 바뀐 행 하나가 나머지를 막지 않는다."""
 
     async def load(self, session: AsyncSession, job: AiJob) -> _Candidates:
-        """계획이 다룰 후보를 읽고 revision을 적는다."""
+        """계획이 다룰 후보를 읽고 revision을 적는다. 같은 글자 후보인 칸(F5)은 빼고 그 표는 신규로 제안하지 않는다."""
         candidates = await _load_candidates(session, job.bundle_id)
         identical = await list_identical_candidates(session, job.bundle_id)
+        identical_targets = {candidate.target_id for candidate in identical}
         olds = _keep_plannable(candidates.olds, {candidate.unit_id for candidate in identical})
-        news = _keep_plannable(candidates.news, {candidate.target_id for candidate in identical})
-        job.input_snapshot = _build_snapshot(olds, news)
-        return _Candidates(olds, news)
+        news = _keep_plannable(candidates.news, identical_targets)
+        cells = _keep_plannable(candidates.cells, identical_targets)
+        held = frozenset(candidates.cell_tables[target_id] for target_id in identical_targets & candidates.cell_tables.keys())
+        job.input_snapshot = _build_snapshot(olds, {**news, **cells})  # 새 문장 id는 표 · 칸을 건너 겹치지 않는다
+        return _Candidates(olds, news, cells, candidates.cell_tables, held)
 
     async def compute(self, job: AiJob, loaded: _Candidates) -> _Plan:
         # 계획은 LLM을 부르지 않지만 요청(require_ai_enabled)처럼 AI가 꺼지면 멈춘다 — 꺼진 뒤 줄에 남은 계획이 묶음 전체를 임베딩하지 않게
         ensure_llm_enabled()
-        olds, news = _list_items(loaded.olds), _list_items(loaded.news)
+        olds, news, cells = _list_items(loaded.olds), _list_items(loaded.news), _list_items(loaded.cells)
         threshold, retrieval = MATCH_EMBED_THRESHOLD, "embedding"
+        score: Callable[[Sequence[MatchItem], Sequence[MatchItem]], np.ndarray]
         try:
-            vectors = await embed_texts(sorted({item.text for item in (*olds, *news)}), login_id=job.requested_by)
+            vectors = await embed_texts(sorted({item.text for item in (*olds, *news, *cells)}), login_id=job.requested_by)
         except EmbeddingUnavailable as unavailable:
             threshold, retrieval = MATCH_TEXT_THRESHOLD, RETRIEVAL_OF_UNAVAILABLE[unavailable.reason]
-            scores = await asyncio.to_thread(build_text_scores, olds, news)
+            score = build_text_scores
         else:
-            scores = await asyncio.to_thread(_build_embedding_scores, olds, news, vectors)
-        return _Plan(await asyncio.to_thread(propose_groups, olds, news, scores, threshold), retrieval)
+            def score(left: Sequence[MatchItem], right: Sequence[MatchItem]) -> np.ndarray:
+                return _build_embedding_scores(left, right, vectors)
+        proposal = await asyncio.to_thread(propose_groups, olds, news, await asyncio.to_thread(score, olds, news), threshold)
+        # 둘째 짝(F5) — 첫 짝에서 남은 Old 문장과, 짝 없이 남은 표의 칸. 짝이 생긴 표는 표째 제안이라 그 칸은 넣지 않는다
+        lone_tables = set(proposal.unmatched_target_ids)
+        lone_olds = [loaded.olds[unit_id].item for unit_id in proposal.unmatched_old_ids if loaded.olds[unit_id].item.kind == _SENTENCE]
+        lone_cells = [entry.item for cell_id, entry in loaded.cells.items() if loaded.cell_tables[cell_id] in lone_tables]
+        cell_scores = await asyncio.to_thread(score, lone_olds, lone_cells)
+        cell_proposal = await asyncio.to_thread(propose_groups, lone_olds, lone_cells, cell_scores, threshold)
+        return _Plan(proposal, retrieval, cell_proposal)
 
     async def apply(self, session: AsyncSession, job: AiJob, loaded: _Candidates, computed: _Plan) -> str:
         current = await _load_candidates(session, job.bundle_id)
         fresh_olds = _list_fresh(loaded.olds, current.olds, job.input_snapshot["unit_revisions"])
         fresh_news = _list_fresh(loaded.news, current.news, job.input_snapshot["target_revisions"])
-        proposal, retrieval = computed
+        fresh_cells = _list_fresh(loaded.cells, current.cells, job.input_snapshot["target_revisions"])
+        proposal, retrieval, cell_proposal = computed
         groups = [
             group for group in proposal.groups
             if fresh_olds.issuperset(group.old_ids) and fresh_news.issuperset(group.target_ids)
         ]
-        lone_olds = [unit_id for unit_id in proposal.unmatched_old_ids if unit_id in fresh_olds]
+        cell_groups = [
+            group for group in cell_proposal.groups
+            if fresh_olds.issuperset(group.old_ids) and fresh_cells.issuperset(group.target_ids)
+        ]
+        # 칸과 짝이 된 Old 문장은 삭제 후보가 아니고(낡아 빠진 칸 짝도 — 첫 짝의 낡은 묶음처럼 미배정으로 남는다), 칸이 짝이 됐거나
+        # 같은 글자 후보인 표는 신규로 제안하지 않는다 — 신규 표 제안은 칸까지 덮어 칸 제안과 겹친다
+        cell_matched = {unit_id for group in cell_proposal.groups for unit_id in group.old_ids}
+        linked_tables = loaded.held_tables | {
+            loaded.cell_tables[target_id] for group in cell_proposal.groups for target_id in group.target_ids
+        }
+        lone_olds = [unit_id for unit_id in proposal.unmatched_old_ids if unit_id in fresh_olds and unit_id not in cell_matched]
         lone_news = [target_id for target_id in proposal.unmatched_target_ids if target_id in fresh_news]
 
-        unit_ids = {*lone_olds, *(unit_id for group in groups for unit_id in group.old_ids)}
+        unit_ids = {*lone_olds, *(unit_id for group in (*groups, *cell_groups) for unit_id in group.old_ids)}
+        # 신규로 제안하지 않는 표도 읽는다 — 그 표의 살아 있는 신규 제안을 아래에서 밀어낸다
         targets = await _load_targets(
-            session, {*lone_news, *(target_id for group in groups for target_id in group.target_ids)}
+            session, {*lone_news, *(target_id for group in (*groups, *cell_groups) for target_id in group.target_ids)}
         )
 
         by_kind: dict[str, list[MatchGroup]] = defaultdict(list)
         for group in groups:
             by_kind[loaded.olds[group.old_ids[0]].item.kind].append(group)
         sentences = await _plan_sentences(session, by_kind[_SENTENCE], loaded.olds, loaded.news, targets)
+        cell_sentences = await _plan_sentences(
+            session, cell_groups, loaded.olds, {**loaded.news, **loaded.cells}, targets, cell_ids=loaded.cells.keys(),
+        )
         writes = [
             *sentences,
+            *cell_sentences,
             *await _plan_tables(session, by_kind[_TABLE], loaded.olds, targets),
             *await _plan_figures(session, by_kind[_FIGURE], loaded.olds, targets),
-            *await _plan_new(session, lone_news, loaded.news, targets),
+            *await _plan_new(session, [target_id for target_id in lone_news if target_id not in linked_tables], loaded.news, targets),
         ]
         # 입구 1이 있으면 분류가 받도록 미배정으로 남긴다(설계 §7.10). PLAN_DELETES를 끈 동안은 새로 쓰지 않으니(아래) 늘 견줘, 이미 있는
         # 삭제 후보가 숨긴 빈 문서의 유무에 따라 밀려나지 않게 한다

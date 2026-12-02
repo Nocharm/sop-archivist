@@ -32,7 +32,6 @@ _NAME_WORDS: dict[tuple[LabelKind, str], str] = {
 }
 _TEXT_LABELS = LABELS["ko"]  # TableLabel.text의 번호 없는 이름(기본값) — 결과물 · 화면은 제 언어로 다시 쓴다
 PAIR_SEPARATOR = " / "  # 짝 표 · 두 언어 캡션의 이름 사이 — 영어 이름이 앞(Table 5 / 표 5)
-ROW_PLACE_TEMPLATE = "행 {n}"  # 칸 자리에서 행 첫 칸이 비었을 때(1부터)
 PLACE_SEPARATOR = " · "
 
 
@@ -165,11 +164,20 @@ def format_label_text(label: TableLabel, labels: OutputLabels) -> str:
     return _format_unnumbered(label.kind, label.unnumbered_index, labels)
 
 
-def format_cell_place(label: TableLabel, row_first_cell_text: str, row_index: int) -> str:
-    """표 칸 자리 이름 "Table 2 · C-3" — 그 행 첫 칸의 글(앞뒤 빈 글자를 뺀다), 첫 칸이 비면 "Table 2 · 행 3"(row_index는 0부터)."""
+def read_row_head(row_first_cell_text: str) -> str:
+    """칸 자리 이름의 행 이름 — 그 행 첫 칸의 글(앞뒤 빈 글자를 뺀다), 비면 빈 글(부르는 쪽이 제 언어의 "행 n"을 쓴다)."""
     trimmed = trim_blank_range(row_first_cell_text, 0, len(row_first_cell_text))
-    row = row_first_cell_text[trimmed[0]:trimmed[1]] if trimmed is not None else ROW_PLACE_TEMPLATE.format(n=row_index + 1)
-    return f"{label.text}{PLACE_SEPARATOR}{row}"
+    return "" if trimmed is None else row_first_cell_text[trimmed[0]:trimmed[1]]
+
+
+def format_cell_place(label: TableLabel, row_first_cell_text: str, row_index: int, labels: OutputLabels = _TEXT_LABELS) -> str:
+    """표 칸 자리 이름 "Table 2 · C-3" — 그 행 첫 칸의 글(read_row_head), 첫 칸이 비면 "Table 2 · 행 3"(row_index는 0부터).
+
+    번호 없는 표 이름과 "행 n"은 앱 라벨이라 labels(LABELS[결과물 언어])의 말로 쓴다 — 기본은 한글(format_label_text와 같은 방식).
+    화면은 서버가 실은 이름 재료(cell_places.CellPlaceOut)로 i18n을 써서 같은 꼴을 짓는다.
+    """
+    row = read_row_head(row_first_cell_text) or labels.row_place_template.format(n=row_index + 1)
+    return f"{format_label_text(label, labels)}{PLACE_SEPARATOR}{row}"
 
 
 class _LabelUnitShape(Protocol):
