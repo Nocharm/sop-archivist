@@ -18,7 +18,7 @@ import { type ResetScope } from "@/components/assign/reset-modal";
 import { type AiAskItem } from "@/components/manage/ai-ask-menu";
 import { flashElement, useUnwrapMotion, type UnwrapHandle, type UnwrapRunOptions } from "@/components/ui/motion";
 import { showToast } from "@/components/ui/toast";
-import { findUnitElementId, pickRevealBlock } from "@/lib/reveal-scroll";
+import { findUnitElementId, getRoomScrollTop, pickRevealBlock, PICK_BAR_ROOM } from "@/lib/reveal-scroll";
 import { ApiError } from "@/lib/api";
 import { humanizeApiError } from "@/lib/api-errors";
 import { LINK_DROP_DEST_KEYS, LINK_DROP_NOTE_KEYS, isLinkOnlyDrag, buildDropSections, buildOldDragCard, canDragOld, pickDragRows, readLinkDropMode, findAssignDrop, findDropBlock, getSectionKey, isPositionLive, listDraftLines, readSectionDestination, REFUSAL_KEYS, resolveGapDrop, resolveSlotDrop, resolveTreeDrop, type AssignDrop, type DraftLine, type DropSection, type SendDrop, type TreeDrop } from "@/lib/assign-drop-model";
@@ -222,6 +222,14 @@ export function revealElement(el: HTMLElement) {
   const box = el.getBoundingClientRect();
   const frame = pane.getBoundingClientRect();
   if (shouldRecenter(box.top, box.bottom, frame.top, frame.bottom)) el.scrollIntoView({ block: pickRevealBlock(box.height, frame.height), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+
+/** 누른 박스 아래에 펼쳐질 단추 줄까지 칸 안에 - 누른 박스는 포인터 밑이라 가운데로 옮기지 않고 아래가 모자란 만큼만 올린다(칸 아래 끝에서 단추 줄 · "Assigned"가 잘린 채 멈췄다) */
+function revealPickRoom(el: HTMLElement) {
+  const pane = el.closest<HTMLElement>(".pane-body");
+  if (!pane) return;
+  const top = getRoomScrollTop(pane.getBoundingClientRect(), el.getBoundingClientRect(), pane.scrollTop, PICK_BAR_ROOM);
+  if (top !== null) pane.scrollTo({ top, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 }
 
 /** 칸(.pane-body) 안의 조각을 보이게 - Old 용지와 Pair view 칸이 같이 쓴다. 조각은 그려지기 전 높이를 어림하므로(content-visibility), 멀리 부드럽게 굴리면
@@ -1550,9 +1558,15 @@ export function useAssignPage() {
   const [spotPick, setSpotPick] = useState<{ rowKey: string; key: string; placeId: string; after: number | null | "none" } | null>(null);
   const pickedSpotKey = spotPick !== null && spotPick.rowKey === activeKey && draftPlace !== null && getDestinationId(draftPlace) === spotPick.placeId && (draftPosition ? draftPosition.after : "none") === spotPick.after ? spotPick.key : null;
 
-  /** onlyHidden - 칸에 조금이라도 보이면 그대로 둔다(보던 자리를 지키는 편집 뒤). isFresh - 용지가 방금 다시 그려졌다(revealFarElement) */
-  function scrollToUnit(unitId: number, onlyHidden = false, isFresh = false) {
+  /** onlyHidden - 칸에 조금이라도 보이면 그대로 둔다(보던 자리를 지키는 편집 뒤). isFresh - 용지가 방금 다시 그려졌다(revealFarElement).
+   *  pickRoom - 누른 박스(포인터 밑)라 옮기지 않고, 박스 상자(글 · 단추 줄 · 간 곳 줄)의 아래에 단추 줄 자리만 남긴다(revealPickRoom) */
+  function scrollToUnit(unitId: number, onlyHidden = false, isFresh = false, pickRoom = false) {
     requestAnimationFrame(() => {
+      if (pickRoom) {
+        const box = document.querySelector<HTMLElement>(`[data-testid="assign-paper-piece-${unitId}"]`);
+        if (box) revealPickRoom(box);
+        return;
+      }
       const id = findUnitElementId(unitId, (testId) => document.querySelector(`[data-testid="${testId}"]`) !== null);
       const target = id === null ? null : document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
       if (target && !(onlyHidden && isElementInPane(target))) revealFarElement(target, isFresh);
@@ -5537,8 +5551,9 @@ export function useAssignPage() {
     setChecked(new Set());
     setCtxMenu(null);
     setSpacePickSeq((seq) => seq + 1);
-    // 누른 박스를 고른다 - 짝의 아래 박스를 눌러도 위 박스가 잡히지 않는다(설계 D3)
-    selectRow(key, false, findBoxId(key, unitId));
+    // 누른 박스를 고른다 - 짝의 아래 박스를 눌러도 위 박스가 잡히지 않는다(설계 D3). 칸 아래 끝의 박스면 펼쳐질 단추 줄 자리만큼 올린다
+    const boxId = selectRow(key, false, findBoxId(key, unitId));
+    if (boxId !== null) scrollToUnit(boxId, false, false, true);
   }
 
   /** 그림 탭 카드의 삭제 확정 - 그 그림 줄(캡션 포함)을 삭제로(Remark 선택, 한 번에 삭제와 같은 저장 - 되돌리기로 돌린다, 시안 2 D3) */

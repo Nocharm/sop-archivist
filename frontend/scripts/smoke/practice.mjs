@@ -2,7 +2,7 @@
 // The practice screen writes nothing to the server, so these steps need no seed reset.
 // Step bodies sit at column 0 inside run() on purpose, like the other screen files.
 
-import { BASE, T, check, runStep, wait, getText, getBox } from "./common.mjs";
+import { BASE, T, check, runStep, wait, getText, getBox, rowIds } from "./common.mjs";
 
 
 // Real requests allowed on /practice (practice-route.ts REAL_ON_PRACTICE plus the sign-in mode probe) - anything under /api/bundles/ or any other path is a leak
@@ -327,7 +327,7 @@ await runStep("practice: reload starts over", {}, async ({ page }) => {
   await unit.waitFor({ timeout: T });
   await unit.click();
   await wait(page, "assign-row-id");
-  const heldId = (await getText(page, "assign-row-id")).trim().split(" · ")[0];
+  const heldId = (await rowIds(page)).trim().split(" · ")[0];
   await page.waitForLoadState("networkidle");
   // ⇧H is only let through on the Hold task - its dot first (the focus goes back to the paper)
   await dot(page, "hold").click();
@@ -345,7 +345,7 @@ await runStep("practice: reload starts over", {}, async ({ page }) => {
   const again = page.locator(PRACTICE_UNIT).nth(2);
   await again.click();
   await wait(page, "assign-row-id");
-  check("the same unit is back after Start over", (await getText(page, "assign-row-id")).trim().split(" · ")[0] === heldId, await getText(page, "assign-row-id"));
+  check("the same unit is back after Start over", (await rowIds(page)).trim().split(" · ")[0] === heldId, await rowIds(page));
   check("it is unassigned again - no reason and no destination", (await page.locator('[data-testid="assign-reason"]').textContent()) === "–" && (await page.locator('[data-testid="assign-chosen"].is-empty').count()) === 1);
 });
 

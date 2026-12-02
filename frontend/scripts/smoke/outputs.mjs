@@ -422,7 +422,8 @@ await runStep("drafting hidden: rail, documents, assign and outputs show no draf
   await page.goto(`${BASE}/bundles/${halfBundleId}/assign?doc=${unit.document_id}&unit=${unit.unit_id}`);
   await wait(page, "assign-hidden-place");
   const shown = await getText(page, "assign-hidden-place");
-  check("the inspector names the hidden place", shown.includes(sop.code) && shown.includes("hidden feature"), shown);
+  // 사용자 화면에 내부 말 "(hidden feature)"를 보이지 않는다(2026-12-03 검토) - 그 자리를 말하는 문구 머리로 본다
+  check("the inspector names the hidden place", shown.includes(sop.code) && shown.includes("Placed in a new document") && !shown.includes("hidden feature"), shown);
   check("the hidden place cannot be confirmed or rewritten", (await page.locator('[data-testid="assign-primary"]').isDisabled()) && (await count("assign-edit", "^=")) === 0);
   if ((await page.locator('[data-testid="assign-acc-all"]').getAttribute("aria-expanded")) !== "true") await page.locator('[data-testid="assign-acc-all"]').click();
   check("the All list has no place in an unwritten document", (await count("assign-tree-place-", "^=")) + (await count("assign-tree-add-doc")) === 0);

@@ -208,9 +208,10 @@ describe("table names (F10)", () => {
   const repeated = buildPaperModel({ ...view, tables: [table(2, 1, 4, 2, { label: { kind: "table", number: "5", text: "Table 5", duplicate_index: 2 } }), view.tables[1]] });
   const render = (strips: Strips = {}) => renderToStaticMarkup(createElement(LangProvider, null, createElement(Paper, { model: repeated, items: repeated.body, selectedId: null, onUnitClick: noop, testId: "assign-paper", strips })));
 
+  // 이름은 좁은 용지에서 말줄임하는 Truncate 안에 있다(접기 단추가 상자 밖으로 밀리지 않게)
   it("puts the server name on the table head with a dot for a repeated number", () => {
     const h = render();
-    expect(h).toMatch(/data-testid="assign-paper-table-name-20"[^>]*>Table 5 \(2\)<span[^>]*data-tip="Another table in the document has the same number"/);
+    expect(h).toMatch(/data-testid="assign-paper-table-name-20"[^>]*><span[^>]*>Table 5 \(2\)<\/span><span[^>]*data-tip="Another table in the document has the same number"/);
     expect(h).toContain('data-testid="assign-paper-table-repeat-2"');
     expect(h).not.toContain('data-testid="assign-paper-table-repeat-5"');
   });
@@ -228,8 +229,8 @@ describe("table names (F10)", () => {
       tables: [table(2, 1, 4, 2, { label: unnumbered }), view.tables[1]],
     });
     const h = renderToStaticMarkup(createElement(LangProvider, null, createElement(Paper, { model: named, items: named.body, selectedId: null, onUnitClick: noop, testId: "assign-paper", strips: {} })));
-    expect(h).toMatch(/data-testid="assign-paper-table-name-20"[^>]*>Unnumbered table 1</);
+    expect(h).toMatch(/data-testid="assign-paper-table-name-20"[^>]*><span[^>]*>Unnumbered table 1</);
     expect(h).not.toContain("번호 없는 표");
-    expect(h).toMatch(/data-testid="assign-paper-figure-name-40"[^>]*>Figure 3</);
+    expect(h).toMatch(/data-testid="assign-paper-figure-name-40"[^>]*><span[^>]*>Figure 3</);
   });
 });

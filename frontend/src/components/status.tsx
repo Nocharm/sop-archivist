@@ -6,7 +6,6 @@ import { Circle, CircleCheck, CircleDashed, CirclePause, CircleSlash, CircleX, C
 import type { BundleStatus, CoverStatus, MemberRole } from "@/lib/api-sop";
 import { translateOrRaw } from "@/lib/admin-format";
 import { useI18n } from "@/lib/i18n";
-import { Truncate } from "@/components/ui/motion";
 import { Tooltip } from "@/components/ui/tooltip";
 
 // 진하기로 단계를 보인다(components.css .pill 3단): 진행 중은 연한 파랑, 검토 대기는 다른 사람 차례라 연한 호박, 끝난 일은 꽉 찬 회색
@@ -71,14 +70,28 @@ export function UnitStatusChip({ status, size = "md", testId }: { status: UnitCh
   return status === "excluded" ? <Tooltip label={t("status.unit.excluded.title")}>{chip}</Tooltip> : chip;
 }
 
-// 필터 단추 - 누르는 칩(26px), 고르면 꽉 찬 색. 수는 뒤에 옅게. shrinks면 좁은 머리에서 이름이 말줄임으로 줄고(아이콘 · 수는 남는다) 잘린 이름은 툴팁
+// 필터 단추 - 누르는 칩(26px), 고르면 꽉 찬 색. 수는 뒤에 옅게. shrinks면 놓인 머리가 좁을 때 CSS(@container)가 이름(.schip-l)을 통째로 숨겨 아이콘 · 수만 남고,
+// 이름은 그때만 툴팁으로 - 글자 몇 개와 …만 남는 어중간한 칩을 만들지 않는다. 숨어도 단추 이름은 aria-label이 갖는다
 export function FilterChip({ tone, label, count, selected, onClick, testId, icon: Icon, shrinks = false }: { tone: ChipTone; label: string; count: number; selected: boolean; onClick: () => void; testId: string; icon: LucideIcon; shrinks?: boolean }) {
-  return (
-    <button type="button" role="tab" aria-selected={selected} className="schip schip-btn" data-tone={tone} data-testid={testId} onClick={onClick}>
+  const chip = (
+    <button type="button" role="tab" aria-selected={selected} aria-label={shrinks ? `${label} ${count}` : undefined} className="schip schip-btn" data-tone={tone} data-testid={testId} onClick={onClick}>
       <Icon size={13} strokeWidth={1.75} className="flex-none" aria-hidden />
-      {shrinks ? <Truncate text={label} revealOnFocus /> : label}
+      {shrinks ? (
+        <span className="schip-l" data-clip="">
+          {label}
+        </span>
+      ) : (
+        label
+      )}
       <span className="schip-n">{count}</span>
     </button>
+  );
+  return shrinks ? (
+    <Tooltip label={label} whenClipped>
+      {chip}
+    </Tooltip>
+  ) : (
+    chip
   );
 }
 

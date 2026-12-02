@@ -145,6 +145,9 @@
   --accent-tint: color-mix(in oklab, var(--accent) 9%, var(--surface));
   --accent-line: color-mix(in oklab, var(--accent) 28%, var(--surface));
   --accent-hover: color-mix(in oklab, var(--accent) 88%, var(--ink));
+  /* 꺼진 주 버튼(.btn.pri:disabled, 위에 opacity .5) - 라이트는 켜진 색 그대로라 흐려지면 옅은 파랑이 된다. 다크는 아래에서 바꾼다 */
+  --pri-off-fill: var(--accent);
+  --pri-off-ink: var(--on-accent);
   --hover: color-mix(in oklab, var(--ink) 5%, var(--surface));
   /* 떠 있는 목록의 호버 행 - 다크에서도 보이게 accent를 섞는다(--sel-mix가 테마마다 다르다) */
   --menu-hover: color-mix(in oklab, var(--accent) calc(var(--sel-mix) + 4%), var(--raised));
@@ -229,6 +232,9 @@
 
   --accent: oklch(.78 .11 235);
   --on-accent: oklch(.2 .02 255);
+  /* 다크의 밝은 accent는 흐려도 중간 파랑 바탕에 어두운 글이라 켜진 보조 단추처럼 읽혔다(2026-12-03 검토) - 바탕은 옅은 accent 띠, 글은 흐린 ink로 */
+  --pri-off-fill: var(--accent-line);
+  --pri-off-ink: var(--ink-3);
 
   --chrome: oklch(.16 .006 260);
   --sel-mix: 16%;
