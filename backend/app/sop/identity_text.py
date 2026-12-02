@@ -7,6 +7,10 @@ frontend lib/identity-text.ts normalizeIdentity(사례 rule-cases.json identity_
 
 import re
 
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.sop.models import IdentityStopPhrase
 from app.sop.numbering import get_content_start
 from app.sop.segment import INVISIBLE_CHARS, TYPED_NUMBER_RE, is_blank_char
 
@@ -85,3 +89,7 @@ def is_identity_too_weak(normalized: str, stop_phrases: frozenset[str]) -> bool:
         return True
     return normalized.casefold() in stop_phrases
 
+
+async def load_identity_stop_phrases(session: AsyncSession) -> frozenset[str]:
+    """관리자가 넣은 제외 문구(저장 꼴 그대로, 표 identity_stop_phrases) — 묶음과 상관없는 전역 목록이다. 질의 한 번."""
+    return frozenset(await session.scalars(select(IdentityStopPhrase.phrase)))

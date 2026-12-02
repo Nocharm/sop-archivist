@@ -84,6 +84,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로(계획 1). AI 층은 아�
 - 최근 AI 요청 목록(상단 바, 멤버인 묶음만·요청 단위 집계·이름 없음)은 `recent.py`, 수치는 `constants.py`, 지침·프롬프트 버전은 `guidelines.py`와 `seeds/`, 요청·응답 모양은 `schemas.py`다.
 - 문서 정보 제안(`doc_meta_job.py`, v0.9.0)은 사람이 요청하지 않고 업로드 때 규칙이 비운 번호·버전만 묻는다(AI가 켜져 있을 때) — 값은 제안 행으로만 남고 문서 목록에서 사람이 눌러야 저장된다(시험의 공용 가짜 AI는 이 자동 작업을 끄고, `test_sop_ai_doc_meta`만 켠다).
 - 지침 관리는 `routers/sop_guidelines.py`(`guideline.manage`).
+- 같은 글 제외 문구 관리는 `routers/sop_stop_phrases.py`(같은 `guideline.manage` — 새 권한을 두지 않는다, 12.22).
 - 프런트와 맞춘 API 계약은 `docs/architecture/api-contract.md`다(계획 2의 "API 계약" 블록을 옮겼다).
 
 ## 7. 떼어 내기는 한 함수군
@@ -407,12 +408,13 @@ AI 없이 사람이 끝까지 가는 결정적 경로(계획 1). AI 층은 아�
 - 쓰기는 `hide_section` · `unhide_section` 둘뿐이고 표시 행 말고는 아무 행도 쓰지 않는다. 라우트(`sop_documents.py` `POST/DELETE …/hidden-sections`)가 `record_snapshot_step`으로 감싸 Assign 되돌리기 한 단계가 된다 — `decision_steps.TRACKED_TABLES`에 이 표가 들어 있어 되돌리기 엔진이 행을 넣고 지운다(이 표가 없던 때의 단계는 그 키가 없어 빈 것으로 읽는다). 숨길 문장에 이음이 있으면 `confirm` 없이는 409 `hidden_section_has_links`.
 - **숨긴 문장으로 잇자는 살아 있는 AI 제안은 밀지 않고 읽을 때 거른다**(설계 §3 F9): 숨기기는 제안 행을 바꾸지 않아 풀면 그대로 돌아온다. `load_unseen_suggestion_ids`(숨긴 새 문장을 덮는 살아 있는 분류 · 묶기 제안)를 사람에게 내는 읽기가 뺀다 — 제안 목록 `ai/adoption.list_suggestions`(`total`도), 한꺼번에 받기 `accept_suggestions.preview_accept` · `_load_requested`, 개요의 대기 수 `tidy._count_waiting`(뒤 둘은 `load_seen_suggestions`). 그 줄을 사람이 다르게 정하면 `adoption.judge_unused_suggestions`가 버림으로 세지 않고 stale로만 둔다(본 적 없는 제안은 채택률에 들지 않는다). **AI 쪽(분류의 `already_suggested` · 계획의 견주기)은 거르지 않는다** — 줄마다 살아 있는 제안이 하나라는 것을 지키려는 것이고, 숨긴 동안 Match를 다시 누르면 계획이 보이는 문장만으로(`_load_new_entries`) 다시 써 그 제안을 밀어낸다(그때는 풀어도 돌아오지 않는다).
 
-### 12.22 같은 글 정규화 `identity_text.py`(v1.6.50 피드백 F6, 공용 계약 C2)
+### 12.22 같은 글 정규화 `identity_text.py`(v1.6.50 피드백 F6, 공용 계약 C2, Alembic `0043`)
 
 - `normalize_identity(text, number_len=0)`이 견줄 글을 짓는다: ① 번호 칸으로 간 앞 번호(`number_len` = `numbering.get_hidden_len`, `strip_number`와 같은 뜻 — 번호 뒤에 내용이 없으면 떼지 않는다) ② 따옴표 · 대시 모양(굽은 따옴표 → 곧은 따옴표, `‐ ‑ ‒ – — ― −` → `-`) ③ 앞뒤 · 겹친 빈 글자(`is_blank_char`, 보이지 않는 글자 `INVISIBLE_CHARS`는 틈이 아니라 없는 글자) ④ 글 앞의 글머리 기호(`• · ■ ▪ ◦ ● ○ □ ◆ ※ *`, 줄표는 띄어쓰기가 뒤따를 때만 — `-5 °C`는 부호)와 타자 번호를 남지 않을 때까지 ⑤ 끝 마침표 하나. 대소문자는 접지 않는다. 떼면 아무것도 남지 않는 번호 · 기호는 그대로 둔다(`5.1`과 `5.2`만 든 두 칸이 같은 빈 글이 되지 않게).
 - 타자 번호는 `segment.TYPED_NUMBER_RE`(`1.1` · `1.`)를 그대로 쓰고, 그 정규식이 읽지 않는 꼴(`C-1` · `a)` · `(1)` · `가)` · `①`)은 이 모듈의 **견주기 전용** 패턴 `_LEAD_LABEL_RE`가 뗀다 — 번호 칸 · 쪼개기는 이 꼴을 번호로 읽지 않는다(`TYPED_NUMBER_RE`를 넓히면 올린 문서의 번호 칸과 문장 경계가 바뀐다, 12.11). 대문자 머리만 받고(`pH-7 buffer`의 `pH`는 낱말) 글자 + 점(`A. Smith`)은 받지 않는다.
 - 언어끼리만 견준다 — 열쇠는 `get_identity_key(lang, text, number_len)`.
 - `is_identity_too_weak(normalized, stop_phrases)`(사용자 결정 D6): 정규화한 글의 보이는 글자가 `IDENTITY_MIN_CHARS`(5)보다 적거나, 글자 없이 숫자 · 기호뿐이거나, 제외 문구(`normalize_stop_phrase` = 정규화 뒤 대소문자 접기)면 같은 글 제안을 하지 않는다. 손으로 잇기는 막지 않는다.
+- 제외 문구는 전역 표 `identity_stop_phrases`(Alembic `0043` — 더하기만, 처음 문구 `n/a` · `해당 없음` · `not applicable` · `없음`): `phrase`는 저장 꼴이고 유일하다. 읽기는 `load_identity_stop_phrases(session) -> frozenset[str]` 하나(질의 한 번), 쓰기는 관리 API `GET/POST/DELETE /api/admin/identity-stop-phrases`(`routers/sop_stop_phrases.py`, `guideline.manage`)뿐이다 — 같은 저장 꼴을 또 넣으면 409 `stop_phrase_exists`. 글 전체가 문구와 같을 때만 뺀다(부분 일치가 아니다).
 - 화면 사본 `frontend/src/lib/identity-text.ts` `normalizeIdentity(text)`(번호 칸 길이 없이 글만) — `rule-cases.json` `identity_text`가 대조한다.
 
 

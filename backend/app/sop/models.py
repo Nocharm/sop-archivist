@@ -625,6 +625,20 @@ class TargetHiddenSection(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class IdentityStopPhrase(Base):
+    """같은 글 제안에서 빼는 문구 하나(F6, 사용자 결정 D6) — 관리자가 더하고 빼는 전역 목록이다(묶음과 무관).
+
+    phrase는 저장 꼴(identity_text.normalize_stop_phrase — 정규화한 글의 대소문자를 접은 것)이라 같은 문구는 한 번만 든다.
+    """
+
+    __tablename__ = "identity_stop_phrases"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    phrase: Mapped[str] = mapped_column(String(200), unique=True)
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class TargetTextHistory(Base):
     """확정 글이 바뀌기 직전 글 — 누가 언제 바꿨는지와 함께 남긴다."""
 
