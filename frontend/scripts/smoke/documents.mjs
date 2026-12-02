@@ -1608,6 +1608,36 @@ await runStep("new documents: the list menu, a pressed row opens, Restore's Undo
     const put = naCalls.filter((call) => call.method === "PUT").at(-1);
     const back = (await readToBe(page, halfBundleId)).na_slots.find((na) => na.code === "SOP-CF" && na.slot_key === "procedures.troubleshooting");
     check("Undo saves the N/A again with the reason it had", seedReason !== "" && put !== undefined && JSON.parse(put.body).reason === seedReason && back?.reason === seedReason, `${put?.body} | ${back?.reason}`);
+
+    // 글쇠로 Undo - 알림의 단추에 포커스를 두고 Enter(위 두 check는 단추를 누른다)
+    const restoreAgain = async () => {
+      await slotRow.scrollIntoViewIfNeeded();
+      await slotRow.hover();
+      const gone = page.waitForResponse((response) => response.request().method() === "DELETE" && decodeURIComponent(response.url()).endsWith("/na/procedures.troubleshooting"), { timeout: T });
+      await page.locator(`[data-testid="${prefix}-na-procedures.troubleshooting-restore"]`).click();
+      await gone;
+      await restoredToast.waitFor({ timeout: T });
+    };
+    await restoreAgain();
+    const enterSaved = page.waitForResponse((response) => response.request().method() === "PUT" && decodeURIComponent(response.url()).endsWith("/na/procedures.troubleshooting"), { timeout: T });
+    await restoredToast.locator('[data-testid^="toast-action-"]').focus();
+    await page.keyboard.press("Enter");
+    await enterSaved;
+    const enterBack = (await readToBe(page, halfBundleId)).na_slots.find((na) => na.code === "SOP-CF" && na.slot_key === "procedures.troubleshooting");
+    check("Enter on Undo puts the N/A back with its reason", enterBack?.reason === seedReason, String(enterBack?.reason));
+
+    // 알림은 다른 화면으로 가도 남고, 거기서 Undo해도 저장된다(놓은 Bundle을 알림이 들고 간다)
+    const pageErrors = [];
+    page.on("pageerror", (error) => pageErrors.push(String(error)));
+    await restoreAgain();
+    await page.locator('[data-testid="stage-nav-outputs"]').click();
+    await page.waitForURL(/\/outputs/, { timeout: T });
+    const elsewhereSaved = page.waitForResponse((response) => response.request().method() === "PUT" && decodeURIComponent(response.url()).endsWith("/na/procedures.troubleshooting"), { timeout: T });
+    await restoredToast.locator('[data-testid^="toast-action-"]').click();
+    await elsewhereSaved;
+    await page.waitForTimeout(500);
+    const elsewhereBack = (await readToBe(page, halfBundleId)).na_slots.find((na) => na.code === "SOP-CF" && na.slot_key === "procedures.troubleshooting");
+    check("Undo from another screen puts the N/A back with its reason", elsewhereBack?.reason === seedReason && pageErrors.length === 0, `${elsewhereBack?.reason} | ${pageErrors.join(" | ")}`);
   } finally {
     const now = await readToBe(page, halfBundleId);
     if (seedReason !== "" && !now.na_slots.some((na) => na.code === "SOP-CF" && na.slot_key === "procedures.troubleshooting")) {
