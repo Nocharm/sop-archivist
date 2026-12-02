@@ -439,6 +439,7 @@ export default function AssignPage() {
         {t(many.note.key, many.note.vars)}
         {many.reason !== null && many.reason.key !== many.note.key && <span className="text-warn"> · {t(many.reason.key, many.reason.vars)}</span>}
         {many.skipped > 0 && many.note.key !== "assign.multi.allSkipped" && <span className="text-ink-3" data-testid="assign-multi-link-skipped"> · {t("assign.multi.skipped", { n: many.skipped })}</span>}
+        {state.newSkipped > 0 && <span className="text-ink-3" data-testid="assign-multi-link-skipped-new"> · {t("assign.multi.skippedNew", { n: state.newSkipped })}</span>}
       </span>
       <button type="button" className="btn pri h-7 flex-none" data-testid="assign-multi-link-run" aria-disabled={many.isEnter ? undefined : "true"} disabled={busy} onClick={pressLinkMany}>
         {t(readManyButton(many).key, readManyButton(many).vars)} <kbd>↵</kbd>

@@ -29,7 +29,7 @@ import { useBoxDrag } from "@/lib/use-box-drag";
 import { findLastStep } from "@/lib/destination-manage-model";
 import { buildDocTools } from "@/lib/doc-tools-model";
 import { describeNewTableAsk, readEditAsk, type EditAsk } from "@/lib/edit-ask-model";
-import { isKeyRangeLive, listBulkActions, listKeyWalk, listLinkKeys, listNewRows, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, pressNewPick, pressOldRow, readNewChecks, readNewFocus, readOldPress, startNewKeyRange, startOldKeyRange, stepNewKeyRange, stepOldKeyRange, NO_NEW_PICKS, NO_OLD_PICKS, type KeyRange, type MultiRow, type NewPicks, type OldPicks, type OldPress } from "@/lib/multi-pick-model";
+import { isKeyRangeLive, listBulkActions, listKeyWalk, listLinkKeys, listNewLinkIds, listNewRows, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, pressNewPick, pressOldRow, readNewChecks, readNewFocus, readOldPress, startNewPickRange, startOldKeyRange, stepOldKeyRange, NO_NEW_PICKS, NO_OLD_PICKS, type KeyRange, type MultiRow, type NewPicks, type OldPicks, type OldPress } from "@/lib/multi-pick-model";
 import { findSplitBlock, readSplitOffsets } from "@/lib/split-ai-tabs-model";
 import { pickPairPiece, planPairLanguages, type JoinKind, type JoinPlan } from "@/lib/split-menu-model";
 import { listAppliedSuggestions, requestAi, setSuggestionAdoption, type AiKind, type AiScope } from "@/lib/api-manage";
@@ -1656,7 +1656,7 @@ export function useAssignPage() {
         if (held.has(order[at])) continue;
         goToUnit(order[at]);
         // ⇧G 범위 고르기 중이면 기준점부터 간 박스까지(F3-R10)
-        if (keyRange?.side === "new") setNewPicks((prev) => ({ ...prev, checked: stepNewKeyRange(keyRange, order, order[at]) }));
+        if (keyRange?.side === "new") setNewPicks((prev) => (prev.docId === null ? prev : pressNewPick(prev, order[at], "range", { docId: prev.docId, active: null, order })));
         return;
       }
       return;
@@ -2152,10 +2152,10 @@ export function useAssignPage() {
    */
   function toggleKeyRange() {
     if (keyRange !== null) setKeyRange(null);
-    else if (hasSolo && newUnitId !== null) {
-      const started = startNewKeyRange(checkedNew, newUnitId);
-      setNewPicks({ docId: newPickDoc, checked: started.checked, anchor: started.range.anchor, base: started.range.base });
-      setKeyRange(started.range);
+    else if (hasSolo && newUnitId !== null && newPickDoc !== null) {
+      const started = startNewPickRange({ ...newPicks, checked: checkedNew }, newUnitId, newPickDoc);
+      setNewPicks(started);
+      setKeyRange({ side: "new", anchor: newUnitId, base: started.base });
     } else if (activeKey !== null) {
       applyOldPicks(startOldKeyRange({ ...oldPickMeta, checked }, activeKey, pickedBoxId, isSettledRow));
       setKeyRange({ side: "old" });
@@ -2903,14 +2903,21 @@ export function useAssignPage() {
     }
     return [...ids];
   }
-  // 이을 New - New 여럿 고름이 있으면 그것(Shift · Ctrl · ⇧G), 없으면 New 고름 하나
-  const pickedNewUnits = checkedNew.size > 0 ? [...checkedNew] : isNewShown && newPick.kind === "unit" ? newPick.unitIds : [];
+  /** 그 New 박스를 지금 이을 수 없는 까닭(제목 · 머리말 …) - 없으면 null */
+  function readNewWhy(unitId: number): string | null {
+    const unit = newModel?.units.get(unitId);
+    return unit ? readUnlinkableKey(unit, newBoxes.get(unitId), newTabs?.tabOf.get(unitId) ?? "body") : null;
+  }
+  // 이을 New - New 여럿 고름이 있으면 그것(Shift · Ctrl · ⇧G), 없으면 New 고름 하나. 범위에 쓸려 든 지금 이을 수 없는 박스는 건너뛰고 센다(모두 그렇다면 막는다)
+  const newLink = listNewLinkIds(newPicks, checkedNew, readNewWhy);
+  const newSkipped = checkedNew.size > 0 ? newLink.skipped : 0;
+  const pickedNewUnits = checkedNew.size > 0 ? newLink.ids : isNewShown && newPick.kind === "unit" ? newPick.unitIds : [];
   const pressedTargets = pickedNewUnits.flatMap((id) => {
     const box = newBoxes.get(id);
     return box?.isLinkable ? [box.targetId] : [];
   });
   const rowLinks = row ? listRowLinks(row.unitIds) : [];
-  const newWhy = pickedNewUnits.map((id) => { const unit = newModel?.units.get(id); return unit ? readUnlinkableKey(unit, newBoxes.get(id), newTabs?.tabOf.get(id) ?? "body") : null; }).find((key) => key !== null) ?? null;
+  const newWhy = pickedNewUnits.map(readNewWhy).find((key) => key !== null) ?? null;
   const lastBoxId = hasSolo ? newUnitId : pickedId;
   const lastUnit = lastBoxId === null ? undefined : shape?.model.units.get(lastBoxId);
   const lastMenu = lastUnit ? buildUnitMenu(shape, lastUnit) : null;
@@ -2994,7 +3001,11 @@ export function useAssignPage() {
     news: barLink.result.map((id, index) => ({ key: id, lang: barLangs[index] ?? "neutral", partner_target_id: null })),
     links: new Map(rowUnits.map((unit) => [unit.unit_id, listRowLinks([unit.unit_id])])),
   }).moved.filter((move) => move.unitId !== pickedId);
-  const pairMoveNote = pairMoves.map((move) => t("assign.pick.pairMoves", { lang: (unitMap.get(move.unitId)?.lang ?? "").toUpperCase(), from: formatTargetLabel(move.from), to: formatTargetLabel(move.to) })).join(" · ");
+  // 단추 줄의 한 줄 알림 - 짝째 잇기가 함께 옮기는 이음과, New 범위에서 건너뛴 이을 수 없는 박스 수
+  const pairMoveNote = [
+    ...pairMoves.map((move) => t("assign.pick.pairMoves", { lang: (unitMap.get(move.unitId)?.lang ?? "").toUpperCase(), from: formatTargetLabel(move.from), to: formatTargetLabel(move.to) })),
+    ...(barLink !== null && barLink.kind !== "unlink" && newSkipped > 0 ? [t("assign.multi.skippedNew", { n: newSkipped })] : []),
+  ].join(" · ");
   // 확정 단추가 잇기다 - 양쪽을 고른 채 박스를 눌렀을 때(이름 "잇기 → New n", ↵ 표시는 단추 줄에)
   const primaryLink = barLink !== null && barLink.kind !== "unlink" && pickBar.enter.kind !== "confirm" ? barLink : null;
   const primaryLinkLabel = primaryLink === null ? "" : (() => { const target = findWrittenRow(primaryLink.targetIds[0] ?? -1); return target ? `${target.doc_code} ${target.section_path || target.order_index}` : ""; })();
@@ -5559,7 +5570,7 @@ export function useAssignPage() {
     rewrapTable, unwrapTable, unwrapAi, newUnwrapAi, tableFollow, leftTools, rightTools, rightShape, describeEditConfirm, pairGrip, clearNoise, openNoiseReason, confirmNoiseReason, closeNoiseReason, noisePick, runCaptionRefChange, switchShapeMode, switchToPair,
     applySplitSuggestion, dismissSplitSuggestion, splitPendingIds, readPendingItem, selectNextSplit, selectNextRef, selectNextCaption,
     splitAtCut, handleOldDoubleClick, handleNewDoubleClick, carveShape, runCtx, runUnitAction, revertHeadings, planJoinIn, joinIn, renderOldActions, readReasonNeed,
-    runSave, runClear, runUndoStep, confirmIdenticalAll, acceptAll, markNew, placeManage, pickDestination, pickNewSentence, pressNewBox, showNewDoc, jump, unlinkCell, pickBar, renderPickBar, linkWait, setLinkWait, handleBlankClick, checkedNew, bulkSide, pressEnter, primaryLink, primaryLinkLabel, pressLinkMany, manyNumbers,
+    runSave, runClear, runUndoStep, confirmIdenticalAll, acceptAll, markNew, placeManage, pickDestination, pickNewSentence, pressNewBox, showNewDoc, jump, unlinkCell, pickBar, renderPickBar, linkWait, setLinkWait, handleBlankClick, checkedNew, newSkipped, bulkSide, pressEnter, primaryLink, primaryLinkLabel, pressLinkMany, manyNumbers,
     handleJoinPick, readJoinAfter, pickJoinMenu, pickPlaceSpot, pickOwnAiLine, jumpToNew, openNewDoc, showInNew, jumpToOld,
     pickTemplateLine, fillTemplateMissing, isTemplateDrag, isOldDrag, finishPairPick, handleOldClick, handlePrimary, startEdit,
     pickRecommendation, handleFramePress, primaryPlan, markRecHover, revealPick, setRevealPick, progress, renderPlaceLabel, listDestinationEls,

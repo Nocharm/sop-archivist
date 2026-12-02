@@ -184,9 +184,11 @@ export interface NewPicks {
   checked: ReadonlySet<number>;
   anchor: number | null;
   base: ReadonlySet<number>;
+  /** 범위(Shift · ⇧G)에 쓸려 든 박스 - Ctrl로 콕 집은 박스가 아니다. 이 가운데 지금 이을 수 없는 것만 잇기에서 건너뛴다(listNewLinkIds) */
+  swept: ReadonlySet<number>;
 }
 
-export const NO_NEW_PICKS: NewPicks = { docId: null, checked: new Set(), anchor: null, base: new Set() };
+export const NO_NEW_PICKS: NewPicks = { docId: null, checked: new Set(), anchor: null, base: new Set(), swept: new Set() };
 
 /** 지금 셀 New 여럿 고름 - New 고름이 보이고(isShown) 그 문서에서 고른 것만. 아니면 빈 고름(용지에 테가 없는데 위 줄 수 · 잇기 대상이 남지 않게) */
 export function readNewChecks(picks: NewPicks, pickDocId: number | null, isShown: boolean): ReadonlySet<number> {
@@ -205,13 +207,37 @@ export function pressNewPick(picks: NewPicks, unitId: number, press: OldPress, c
   if (press === "toggle") {
     const checked = new Set(live.checked);
     if (!checked.delete(unitId)) checked.add(unitId);
-    if (live.checked.size === 0 && context.active !== null && context.active !== unitId) checked.add(context.active);
-    return { docId, checked, anchor: unitId, base: checked };
+    // 함께 딸려 든 지금 박스는 콕 집은 것이 아니다(Old의 Ctrl+클릭과 같다), Ctrl로 누른 박스는 쓸려 든 것에서 빠진다
+    const brought = live.checked.size === 0 && context.active !== null && context.active !== unitId ? [context.active] : [];
+    for (const id of brought) checked.add(id);
+    const swept = new Set([...live.swept, ...brought].filter((id) => id !== unitId && checked.has(id)));
+    return { docId, checked, anchor: unitId, base: checked, swept };
   }
   const anchor = live.anchor ?? context.active;
   const [from, to] = [anchor === null ? -1 : context.order.indexOf(anchor), context.order.indexOf(unitId)];
-  if (anchor === null || from < 0 || to < 0) return { docId, checked: new Set([...live.checked, unitId]), anchor: unitId, base: live.checked };
-  return { docId, checked: new Set([...live.base, ...context.order.slice(Math.min(from, to), Math.max(from, to) + 1)]), anchor, base: live.base };
+  const isSpan = anchor !== null && from >= 0 && to >= 0;
+  // 기준이 없거나 차례에 없는 박스 - 지금 고름에 누른 박스만 더하고 거기서 다시 시작한다
+  const base = isSpan ? live.base : live.checked;
+  const span = isSpan ? context.order.slice(Math.min(from, to), Math.max(from, to) + 1) : [unitId];
+  const swept = new Set([...[...live.swept].filter((id) => base.has(id)), ...span.filter((id) => !base.has(id))]);
+  return { docId, checked: new Set([...base, ...span]), anchor: isSpan ? anchor : unitId, base, swept };
+}
+
+/** ⇧G - New 범위를 켠다(F3-R10). 지금 박스가 기준점이고 앞 고름(같은 문서)에 더한다 - 켜진 동안의 J/K는 pressNewPick의 범위(active 없이)다 */
+export function startNewPickRange(picks: NewPicks, unitId: number, docId: number): NewPicks {
+  const live = picks.checked.size > 0 && picks.docId === docId ? picks : NO_NEW_PICKS;
+  const { range, checked } = startNewKeyRange(live.checked, unitId);
+  return { docId, checked, anchor: range.anchor, base: range.base, swept: live.checked.has(unitId) ? live.swept : new Set([...live.swept, unitId]) };
+}
+
+/**
+ * 이을 New - 범위에 쓸려 든 박스 가운데 지금 이을 수 없는 것(whyOf가 까닭을 준다 - 제목 · 머리말 …)은 건너뛰고 수를 센다(Old의 확정 · 삭제 줄과 같다).
+ * '지금 이을 수 있는가'를 그대로 읽어, 그런 박스가 이을 수 있게 되면 저절로 건너뜀에서 빠진다. 모두 건너뛸 박스면 건너뛰지 않는다 - 잇기가 그 까닭으로 막힌다
+ */
+export function listNewLinkIds(picks: NewPicks, checked: ReadonlySet<number>, whyOf: (unitId: number) => string | null): { ids: number[]; skipped: number } {
+  const all = [...checked];
+  const skipped = new Set(all.filter((id) => picks.swept.has(id) && whyOf(id) !== null));
+  return skipped.size === all.length ? { ids: all, skipped: 0 } : { ids: all.filter((id) => !skipped.has(id)), skipped: skipped.size };
 }
 
 /** 누른 뒤의 New 고름(단추 줄 · Space · 잇기가 붙는 박스) - 누른 박스. Ctrl로 그 박스를 뺐으면 남은 것의 마지막, 다 뺐으면 없다 */
