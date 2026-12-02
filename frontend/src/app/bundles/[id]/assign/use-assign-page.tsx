@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { type DestinationManage } from "@/components/assign/destination-tree";
 import { type CaptionRefEntry } from "@/components/assign/caption-ref-list";
+import { type ChildrenSection } from "@/components/assign/children-panel";
 import { type ShapeLine } from "@/components/assign/shape-tools";
 import { SplitUnitActions } from "@/components/split/split-unit-actions";
 import { type PendingItem } from "@/components/assign/pending-count";
@@ -34,7 +35,7 @@ import { isKeyRangeLive, listBulkActions, listKeyWalk, listLinkKeys, listNewLink
 import { findSplitBlock, readSplitOffsets } from "@/lib/split-ai-tabs-model";
 import { pickPairPiece, planPairLanguages, type JoinKind, type JoinPlan } from "@/lib/split-menu-model";
 import { listAppliedSuggestions, requestAi, setSuggestionAdoption, type AiKind, type AiScope } from "@/lib/api-manage";
-import { addToBeDoc, addWiStep, acceptSuggestions, MAX_ACCEPT, bulkDecide, confirmPair, createPair, createPairs, deletePair, editUnits, clearDecisions, getComposedDoc, getDocumentView, getGroupByTarget, getUnitRef, getGroupByUnit, getTableCounterpart, getToBe, hideSection, listDocuments, listIdenticalCandidates, listNewCandidates, listSuggestions, listWrittenSentences, redoDecision, listOpenTranslations, removeToBeDoc, removeWiStep, resetAssignments, saveGroup, setTableCounterpart, undoDecision, unhideSection, updateCaptionRef, type AcceptKind, type AiSuggestion, type ComposedDoc, type ComposedItem, type DecisionStepResult, type DocumentView, type EditOp, type EditResult, type Group, type GroupSaveInput, type NewCandidate, type OpenTranslation, type PairFollow, type PairFollowChoice, type TableCounterpart, type ToBe, type UndoMeta, type UnitRefDetail, type UnitRow, type ViewUnit, type WrittenSentence } from "@/lib/api-sop";
+import { addToBeDoc, addWiStep, acceptSuggestions, MAX_ACCEPT, bulkDecide, confirmPair, createPair, createPairs, deletePair, editUnits, clearDecisions, getChildrenPlan, getComposedDoc, getDocumentView, getGroupByTarget, getUnitRef, getGroupByUnit, getTableCounterpart, getToBe, hideSection, listDocuments, listIdenticalCandidates, listNewCandidates, listSuggestions, listWrittenSentences, redoDecision, listOpenTranslations, removeToBeDoc, removeWiStep, resetAssignments, saveGroup, setTableCounterpart, undoDecision, unhideSection, updateCaptionRef, type AcceptKind, type AiSuggestion, type ChildPair, type ChildrenPlanAsk, type ComposedDoc, type ComposedItem, type DecisionStepResult, type DocumentView, type EditOp, type EditResult, type Group, type GroupSaveInput, type NewCandidate, type OpenTranslation, type PairFollow, type PairFollowChoice, type TableCounterpart, type ToBe, type UndoMeta, type UnitRefDetail, type UnitRow, type ViewUnit, type WrittenSentence } from "@/lib/api-sop";
 import { listRefCandidates } from "@/lib/caption-ref-model";
 import { isBundleKind, isCaptionGate, listCaptionPendingRowKeys, makeIsLinkedToWritten, type CaptionUnit } from "@/lib/caption-model";
 import { buildBlockPlaces, getCaptionMotion, isCaptionableText, listCaptionHolders, resolveCaptionDetach, resolveCaptionDrop, type CaptionDetach, type CaptionDrop } from "@/lib/caption-slot-model";
@@ -91,6 +92,7 @@ import { buildLinkSave } from "@/lib/link-save-model";
 import { MULTI_LINK_OVERFLOW_KEYS, buildMultiLinkSave, listPlanPairs, listPlanTargets, planLinkPairs, planMultiLink, readSaveOverflow, type MultiLinkNew, type MultiLinkOld, type MultiLinkPlan } from "@/lib/multi-link-model";
 import { buildPlacePreview } from "@/lib/place-preview-model";
 import { buildIdenticalLines, buildIdenticalView, countIdentical, isIdenticalLineOn, listIdenticalTargets, listStaleLines, toggleIdenticalGroup, toggleIdenticalLine } from "@/lib/match-model";
+import { NO_CHILD_PICKS, buildChildPlan, buildChildrenView, countChildren, isSectionOpener, listStaleChildLines, resolveChildLines, swapChildMate, toggleChildLine, type ChildPicks } from "@/lib/children-plan-model";
 import { EMPTY_FOLD_OPEN, type FoldOpen } from "@/lib/paper-fold-model";
 import { buildPaperModel, buildPaperTabs, findNearestCut, isBandHeading, listFigureTabUnitIds, listTabKeys, resolvePickUnit, shouldRecenter, type PaperTabKey } from "@/lib/paper-model";
 import { buildPickScope, buildShapeTargets, pickShapeScope, readNavUnit, readRowKeyOf, resolveBoxUnit } from "@/lib/pick-scope-model";
@@ -158,6 +160,8 @@ const NO_ROW_KEYS: ReadonlySet<string> = new Set();
 
 // 고름 · 처리 중 · 따라가기는 assign-focus-model(설계 2026-11-20 D1) - 편집 중에도 고름은 그대로다
 
+const CHILD_ORDER_STEP = 100_000; // 하위 판의 New 자리 차례 - 문서 줄 순번 사이에 그 표의 칸(행 · 열)을 끼울 간격. 한 표의 칸 수보다 커야 다음 줄과 뒤섞이지 않는다
+const CHILD_ROW_STEP = 300; // 같은 표 안 행 사이 간격 - 한 행의 열 수보다 커야 한다
 const GROUP_BATCH = 8; // 여러 줄 잇기가 관계 묶음을 한 번에 받는 요청 수 - 브라우저의 호스트당 동시 연결(6) 둘레, 키우면 줄 수백 개일 때 요청이 한꺼번에 선다
 
 // New 문서의 문장에서 연 우클릭 메뉴의 줄 키 자리 - New에는 배정 줄이 없다
@@ -1354,10 +1358,19 @@ export function useAssignPage() {
   function buildUndo(extra: Omit<UndoMeta, "session"> = {}): UndoMeta {
     return { session: undoSession.current, ...extra };
   }
+  // 하위 따라 잇기(F18 · D8) - 물을 것 하나: 방금 이은 번호 줄(이은 박스 아래 띠가 묻는다) 또는 우클릭 메뉴로 연 줄. panel이 있으면 오른쪽 칸 자리에 판이 뜬다(같은 글 판과 한 자리 - 하나만 열린다).
+  // childSeq는 같은 줄을 다시 물어도 지난 계획을 보이지 않게 물을 때마다 올리는 번호
+  const [childFollow, setChildFollow] = useState<ChildFollow | null>(null);
+  const childSeq = useRef(0);
+  /** 띠의 물음은 방금 이은 그 저장의 것이다 - 다른 저장 · 되돌리기가 끼면 거둔다(열어 둔 판은 그대로 - 잇기를 누를 때 낡은 줄을 건너뛴다) */
+  function dropChildBand() {
+    setChildFollow((prev) => (prev?.panel ? prev : null));
+  }
   /** 기록된 저장이 끝남 - 새 단계가 생겼으니 다시 하기 줄은 버려진다 */
   function markRecorded() {
     stepTick.current += 1;
     setUndoState({ canUndo: true, canRedo: false });
+    dropChildBand();
   }
   /** 되돌리기 줄이 움직인 횟수(새 단계 · 되돌리기 · 다시 하기) - 알림의 Undo는 제 단계가 아직 맨 끝일 때만 그 단계를 되돌린다 */
   const stepTick = useRef(0);
@@ -1413,6 +1426,50 @@ export function useAssignPage() {
   // 막힌 줄은 그린 뒤에 얹는다 - 막힘은 고름 · 보기마다 달라져 위 묶음(자리 미리보기까지 지은 것)을 다시 짓지 않게
   const identicalGroups = identicalBlocked.size === 0 ? identicalDrawn : identicalDrawn.map((group) => ({ ...group, lines: group.lines.map((line) => { const blockKey = identicalBlocked.get(line.rowKey); return blockKey === undefined ? line : { ...line, isOn: false, blockKey }; }) }));
   const identicalCounts = countIdentical(identicalLines, identicalToggled ?? NO_TOGGLED, (rowKey) => identicalBlocked.has(rowKey));
+  // 하위 따라 잇기의 계획(F18, 공용 계약 C6) - 물을 것이 바뀔 때마다 서버에 읽는다(하위 찾기 · 짝 짓기는 서버에만 있다). 절을 아직 고르지 않았으면 읽지 않는다
+  const childAsk: ChildrenPlanAsk | null =
+    childFollow === null ? null : childFollow.targetId !== null ? { old_unit_id: childFollow.unitId, new_target_id: childFollow.targetId } : childFollow.section !== null ? { old_unit_id: childFollow.unitId, new_heading_unit_id: childFollow.section.unitId } : null;
+  const childLoad = useLoaded(() => (childAsk === null ? Promise.resolve(NO_CHILD_ROWS) : getChildrenPlan(bundleId, childAsk)), `${bundleId}:${childFollow?.seq ?? 0}`);
+  // 그 물음의 응답이 온 뒤에만 읽는다 - 읽는 동안 useLoaded는 앞 물음의 줄을 쥐고 있다
+  const childRows = childAsk !== null && !childLoad.isLoading && childLoad.error === null ? childLoad.data : null;
+  // New 자리 열쇠 - 한/영 짝 New 문장은 한 자리다
+  const childSlotKey = (targetId: number) => Math.min(targetId, writtenMap.get(targetId)?.partner_target_id ?? targetId);
+  const childPlan = childRows === null ? null : buildChildPlan(childRows, (unitId) => rowOfUnit.get(unitId), childSlotKey);
+  /** 그 줄을 지금 이을 수 없는 까닭 - 같은 글 판과 같은 판정(참조 번호 확인 전 · 이동한 줄, 줄의 한쪽이 이미 정해진 줄) */
+  function readChildBlock(rowKey: string): string | null {
+    return readManyBlockKey([rowKey]) ?? (isIdenticalRowOpen(rowKey) ? null : "assign.identical.rowDecided");
+  }
+  /** New 문장(칸 포함)의 글 · 자리 이름 · New 문서 안 차례 - 목록에 아직 없으면 undefined */
+  function readChildTarget(targetId: number): { text: string; place: string; order: number; isCell: boolean } | undefined {
+    const owner = writtenMap.get(targetId) ?? cellOwners.get(targetId);
+    if (!owner) return undefined;
+    const cell = writtenMap.has(targetId) ? undefined : owner.table?.cells.find((item) => item.target_id === targetId);
+    const place = cellPlaces.get(targetId) ?? (owner.section_path.split(" › ").at(-1) ?? "");
+    // 칸은 제 표 줄 안에서 행 · 열 차례 - 한 표의 칸 수보다 넉넉한 간격으로 줄 사이에 끼운다
+    return { text: cell?.text ?? owner.text, place: place === "" ? owner.doc_code : `${owner.doc_code} · ${place}`, order: owner.order_index * CHILD_ORDER_STEP + (cell ? cell.row * CHILD_ROW_STEP + cell.col + 1 : 0), isCell: cell !== undefined };
+  }
+  const childView =
+    childFollow?.panel && childPlan !== null
+      ? buildChildrenView(childPlan, childFollow.panel.picks, { unitOf: (unitId) => unitMap.get(unitId), rowUnitsOf: (rowKey) => rowMap.get(rowKey)?.unitIds ?? [], targetOf: readChildTarget, blockOf: readChildBlock, slotKeyOf: childSlotKey })
+      : null;
+  const childCounts = childPlan === null ? null : countChildren(childPlan);
+  // 띠 - 판을 열지 않은 채, 양쪽에 아직 잇지 않은 바로 아래 줄이 있을 때만 묻는다(F18-R1). newUnitId는 이은 New 박스(그 아래에 띠를 붙인다)
+  const childBand =
+    canEdit && childFollow !== null && childFollow.panel === null && childFollow.targetId !== null && childCounts !== null && childCounts.oldCount > 0 && childCounts.newCount > 0
+      ? { ...childCounts, unitId: childFollow.unitId, newUnitId: writtenMap.get(childFollow.targetId)?.new_unit_id ?? null }
+      : null;
+  // 판에 그릴 것 - 절 고르기가 열려 있으면 줄 대신 보이는 New 문서의 본문 제목(저절로 · 손으로 숨긴 제목은 뺀다, F18-R2)
+  const childPanel = childFollow?.panel
+    ? {
+        view: childView,
+        hasError: childAsk !== null && !childLoad.isLoading && childLoad.error !== null,
+        oldLabel: unitMap.get(childFollow.unitId)?.text ?? "",
+        newLabel: childFollow.targetId !== null ? (readChildTarget(childFollow.targetId)?.text ?? null) : (childFollow.section?.text ?? null),
+        sections: childFollow.panel.isPickingSection ? (newView?.units ?? []).filter((unit) => unit.kind === "heading" && !unit.noise_kind && unit.group_unit_id === null).map((unit) => ({ unitId: unit.id, text: unit.text })) : null,
+        currentKey: childFollow.panel.currentKey,
+        swapKey: childFollow.panel.swapKey,
+      }
+    : null;
   const [resetScope, setResetScope] = useState<ResetScope | null>(null);
   const [openAcc, setOpenAcc] = useState<{ key: string; open: Set<string> }>({ key: "", open: new Set(["rec"]) });
   const accOpen = openAcc.key === toggleKey ? openAcc.open : new Set(["rec"]);
@@ -1870,6 +1927,7 @@ export function useAssignPage() {
       captionBundle: target.kind === "caption" ? findBundleOf(shape, target) : null,
       canStartBody: view.blocks.find((block) => block.id === target.block_id)?.part === "body",
       canHideSection: canHideSection(target, view.blocks.find((block) => block.id === target.block_id)?.part, view.document.side),
+      canFollowChildren: view.document.side === "old" && isSectionOpener(target),
       readOnly: !canEdit,
       rowStatus: row?.status ?? "unassigned",
       isDeleted: isRowDeleted,
@@ -2667,6 +2725,7 @@ export function useAssignPage() {
     else if (action === "to_heading") revertHeadings(shape, [target.id]);
     else if (action === "start_body") runUnitEdit(shape, { type: "start_body", unit_id: target.id }, t("assign.ctx.didStartBody"), target.id);
     else if (action === "hide_section" && shape) hideDocSection(shape.view.document.id, target.id);
+    else if (action === "follow_children") openChildrenOf(target);
   }
 
   /** 벗긴 표의 AI 순서 - ⇧O와 같은 길: 한글 표처럼 하기가 떠 있으면 그것, 놓지 않은 제안이 있으면 알리고, 아니면 AI에 묻는다 */
@@ -2891,6 +2950,8 @@ export function useAssignPage() {
     if (savedRow !== undefined) applyPairSettle(savedRow, saved);
     if (action === "confirm" && destination?.kind === "join" && liveRef.current.activeKey === rowKey) setEditFocus({ key: rowKey });
     if (action === "confirm" && !isPick && destination !== null) showSent(unitIds, destination, saved, command.nextKey ?? rowKey, at);
+    // 추천 카드로 New 문장에 이은 확정도 잇기다 - 번호 줄이면 하위를 묻는다(F18-R1)
+    if (action === "confirm" && !isPick && destination?.kind === "link") askChildren(docId, rowKey, unitIds, destination.targetIds);
     dropSentDraft(rowKey, draft, reason);
     requestReload(askAll(false));
   }
@@ -3264,6 +3325,7 @@ export function useAssignPage() {
       showToast(t(command.link === "unlink" ? "assign.cellLink.unlinked" : "match.linked"));
       if (savedRow !== undefined) applyPairSettle(savedRow, saved);
       if (command.link !== "unlink") showSent(unitIds, { kind: "link", targetIds: [...result] }, saved, command.nextKey ?? rowKey, null);
+      if (command.link !== "unlink") askChildren(docId, rowKey, unitIds, result);
     }
     requestReload(askAll(false));
   }
@@ -3314,6 +3376,8 @@ export function useAssignPage() {
       if (savedRow !== undefined) applyPairSettle(savedRow, saved);
     }
     if (sent[0] !== undefined) showSent(unitIds, { kind: "link", targetIds }, saved, sent[0].rowKey, null);
+    // 한 줄만 이었으면 한 줄 잇기와 같다 - 판에서 하위 하나를 이어도 그 줄에서 다시 묻는다(F18-R7). 여러 줄은 어느 줄에 물을지 정할 수 없어 묻지 않는다(우클릭 메뉴로 연다)
+    if (sent.length === 1) askChildren(sent[0].docId, sent[0].rowKey, sent[0].unitIds, targetIds);
     requestReload(askAll(false));
   }
 
@@ -3883,6 +3947,7 @@ export function useAssignPage() {
     writeLog.noteAll();
     stepTick.current += 1;
     setUndoState({ canUndo: result.can_undo, canRedo: result.can_redo });
+    dropChildBand();
     setCtxMenu(null);
     setChecked(new Set());
     // 되돌린 줄의 초안은 바뀌기 전 판단 위의 고름이다
@@ -3937,6 +4002,8 @@ export function useAssignPage() {
   // --- 같은 글 모아 확정 판(F6-R4, D8) - 오른쪽 칸 자리에 열고, 켠 줄을 여러 줄 잇기 한 요청으로 확정한다(되돌리기 한 번) ---
   function openIdentical() {
     setIdenticalPanel({ toggled: new Set(), currentKey: null });
+    // 두 판은 오른쪽 칸 한 자리를 함께 쓴다 - 하나만 열린다
+    setChildFollow(null);
     setCtxMenu(null);
     unfoldSide();
   }
@@ -3971,6 +4038,10 @@ export function useAssignPage() {
     if (view.single) changeView({ single: false });
     setJump({ side: "new", id: targetId, other: unitId });
   }
+  /** 그 New 문장(칸 포함)에 지금 이어진 Old 단위 - 목록에 아직 없으면 undefined(출처가 없다고 치지 않는다) */
+  function readTargetSources(targetId: number): readonly number[] | undefined {
+    return writtenMap.get(targetId)?.source_unit_ids ?? cellOwners.get(targetId)?.table?.cells.find((cell) => cell.target_id === targetId)?.source_unit_ids;
+  }
   /**
    * 켠 줄을 확정한다 - 여러 줄 잇기와 같은 명령 하나(link_many: groups/save 한 요청 = 되돌리기 한 번, 변경 종류는 서버가 정한다).
    * 판을 연 뒤 이미 정해진 줄은 건너뛰고 수를 알린다(Review Focus 2), 지금 확정할 수 없는 줄(참조 번호 확인 전 등)은 처음부터 담기지 않는다. 한 요청 상한을 넘으면 일부만 보내지 않고 막는다(Review Focus 5)
@@ -3979,8 +4050,7 @@ export function useAssignPage() {
     if (identicalPanel === null || !canEdit) return;
     const picked = identicalLines.filter((line) => !identicalBlocked.has(line.rowKey) && isIdenticalLineOn(line, identicalPanel.toggled));
     if (picked.length === 0) return;
-    const readSources = (targetId: number) => writtenMap.get(targetId)?.source_unit_ids ?? cellOwners.get(targetId)?.table?.cells.find((cell) => cell.target_id === targetId)?.source_unit_ids;
-    const stale = new Set(listStaleLines(picked, isIdenticalRowOpen, (targetId) => readSources(targetId)?.length === 0).map((line) => line.rowKey));
+    const stale = new Set(listStaleLines(picked, isIdenticalRowOpen, (targetId) => readTargetSources(targetId)?.length === 0).map((line) => line.rowKey));
     const live = picked.filter((line) => !stale.has(line.rowKey));
     const skipped = picked.length - live.length;
     const olds = new Map(listManyOlds(live.map((line) => line.rowKey)).map((old) => [old.rowKey, old]));
@@ -3991,6 +4061,104 @@ export function useAssignPage() {
     }
     if (plan.kind === "in_order") runLinkMany(plan, "panel");
     setIdenticalPanel(null);
+    if (skipped > 0) showToast(t("assign.identical.skipped", { n: skipped }), "info");
+  }
+
+  // --- 하위 따라 잇기(F18, D8) - 번호 줄을 이으면 이은 박스 아래 띠가 묻고, 판은 오른쪽 칸 자리에 연다. 켠 줄은 여러 줄 잇기 한 요청으로 잇는다(되돌리기 한 번) ---
+  /**
+   * 이은 뒤 하위를 묻는다(F18-R1 · R7) - 한 줄을 New 문서의 문장에 이었고 그 Old 줄이 번호 줄(제목 · 숫자 번호)일 때만 계획을 읽는다. 하위 줄 하나를 이어도 같은 길이라 한 단계씩 내려간다.
+   * 판이 열려 있으면 그대로 둔다(보던 계획을 바꾸지 않는다). 계획에 양쪽 열린 줄이 있을 때만 띠가 뜬다(childBand)
+   */
+  function askChildren(docId: number, rowKey: string, unitIds: readonly number[], targetIds: readonly number[]) {
+    const opener = unitIds.flatMap((id) => readLiveView(docId)?.units.find((unit) => unit.id === id) ?? []).find(isSectionOpener);
+    const targetId = targetIds.find((id) => writtenMap.get(id)?.new_unit_id != null);
+    if (opener === undefined || targetId === undefined) return;
+    childSeq.current += 1;
+    const seq = childSeq.current;
+    setChildFollow((prev) => (prev?.panel ? prev : { seq, rowKey, unitId: opener.id, targetId, section: null, panel: null }));
+  }
+  /** 우클릭 '하위 따라 잇기…'(F18-R2) - 그 줄이 New 문서의 문장에 이어져 있으면 그 문장의 하위와, 아니면(New 제목은 이을 대상이 아니다) 판에서 New 절을 고른다 */
+  function openChildrenOf(unit: ViewUnit) {
+    const rowKey = rowOfUnit.get(unit.id);
+    if (rowKey === undefined || !canEdit) return;
+    const linked = listRowLinks(rowMap.get(rowKey)?.unitIds ?? []).find((id) => writtenMap.get(id)?.new_unit_id != null);
+    childSeq.current += 1;
+    setIdenticalPanel(null);
+    setChildFollow({ seq: childSeq.current, rowKey, unitId: unit.id, targetId: linked ?? null, section: null, panel: { ...NEW_CHILD_PANEL, isPickingSection: linked === undefined } });
+    setCtxMenu(null);
+    unfoldSide();
+  }
+  /** 띠의 [미리 보기] - 방금 읽은 계획을 판으로 연다 */
+  function openChildren() {
+    setIdenticalPanel(null);
+    setChildFollow((prev) => (prev === null ? prev : { ...prev, panel: { ...NEW_CHILD_PANEL, isPickingSection: false } }));
+    unfoldSide();
+  }
+  function closeChildren() {
+    setChildFollow(null);
+  }
+  function editChildPanel(change: (panel: NonNullable<ChildFollow["panel"]>) => NonNullable<ChildFollow["panel"]>) {
+    setChildFollow((prev) => (prev?.panel ? { ...prev, panel: change(prev.panel) } : prev));
+  }
+  function toggleChildRow(rowKey: string) {
+    editChildPanel((panel) => {
+      const line = childPlan === null ? undefined : resolveChildLines(childPlan, panel.picks).find((item) => item.rowKey === rowKey);
+      return line ? { ...panel, picks: toggleChildLine(panel.picks, line) } : panel;
+    });
+  }
+  /** New 글을 누름 - 그 줄의 짝을 바꿀 자리를 펼친다(다시 누르면 접는다) */
+  function openChildSwap(rowKey: string) {
+    editChildPanel((panel) => ({ ...panel, swapKey: panel.swapKey === rowKey ? null : rowKey }));
+  }
+  function swapChild(rowKey: string, targetIds: readonly number[]) {
+    editChildPanel((panel) => (childPlan === null ? panel : { ...panel, picks: swapChildMate(childPlan, panel.picks, rowKey, targetIds, childSlotKey), swapKey: null }));
+  }
+  function openChildSections() {
+    editChildPanel((panel) => ({ ...panel, isPickingSection: true, swapKey: null }));
+  }
+  /** 고른 New 절의 하위로 계획을 다시 읽는다 - 앞 계획에서 바꾼 것은 버린다 */
+  function pickChildSection(section: ChildrenSection) {
+    childSeq.current += 1;
+    const seq = childSeq.current;
+    setChildFollow((prev) => (prev?.panel ? { ...prev, seq, targetId: null, section, panel: { ...NEW_CHILD_PANEL, isPickingSection: false } } : prev));
+  }
+  /** 판의 Old 글을 누름 - 그 Old 줄을 고르고 양쪽 용지를 그 자리로 보낸다(같은 글 판과 같다 - New 문장은 고르지 않는다, 판을 연 동안 Enter는 판의 잇기다) */
+  function showChildLine(rowKey: string) {
+    const line = childPlan === null || !childFollow?.panel ? undefined : resolveChildLines(childPlan, childFollow.panel.picks).find((item) => item.rowKey === rowKey);
+    const unitId = line?.unitIds[0];
+    if (line === undefined || unitId === undefined) return;
+    editChildPanel((panel) => ({ ...panel, currentKey: rowKey }));
+    setPairViewDoc(null);
+    setMode("old");
+    pickRowKey(rowKey, unitId);
+    setChecked(new Set());
+    setCtxMenu(null);
+    const targetId = line.mateIds[0];
+    if (targetId === undefined) return;
+    const docId = findWrittenRow(targetId)?.target_doc_id;
+    if (docId !== undefined) setManualNewDoc({ key: rowKey, docId });
+    if (view.single) changeView({ single: false });
+    setJump({ side: "new", id: targetId, other: unitId });
+  }
+  /**
+   * 켠 줄을 잇는다(F18-R5) - 여러 줄 잇기와 같은 명령 하나(link_many: groups/save 한 요청 = 되돌리기 한 번, 짝째 · 변경 종류는 서버가 정한다).
+   * 판을 연 뒤 이미 정해진 줄은 건너뛰고 수를 알린다(Review Focus 2), 한 요청 상한을 넘으면 일부만 보내지 않고 막는다(Review Focus 5)
+   */
+  function confirmChildren() {
+    if (!childFollow?.panel || childFollow.panel.isPickingSection || childPlan === null || !canEdit) return;
+    const picked = resolveChildLines(childPlan, childFollow.panel.picks).filter((line) => line.isOn && readChildBlock(line.rowKey) === null);
+    if (picked.length === 0) return;
+    const stale = new Set(listStaleChildLines(picked, isIdenticalRowOpen, (targetId) => readTargetSources(targetId)?.length === 0).map((line) => line.rowKey));
+    const live = picked.filter((line) => !stale.has(line.rowKey));
+    const skipped = picked.length - live.length;
+    const olds = new Map(listManyOlds(live.map((line) => line.rowKey)).map((old) => [old.rowKey, old]));
+    const plan = planLinkPairs(live.flatMap((line, index) => { const old = olds.get(line.rowKey); return old ? [{ old, target: buildManyNewOf(line.mateIds, index, []) }] : []; }));
+    if (plan.kind === "too_many") {
+      showToast(t(MULTI_LINK_OVERFLOW_KEYS[plan.of], { n: plan.limit }), "error");
+      return;
+    }
+    if (plan.kind === "in_order") runLinkMany(plan, "panel");
+    setChildFollow(null);
     if (skipped > 0) showToast(t("assign.identical.skipped", { n: skipped }), "info");
   }
 
@@ -5450,6 +5618,13 @@ export function useAssignPage() {
       else closeIdentical();
       return true;
     }
+    // 하위 따라 잇기 판도 같다 - Enter는 켠 줄 잇기, Esc는 펼친 짝 바꾸기부터 접고 그다음 판을 닫는다
+    if (childFollow?.panel && (hit.entry.id === "confirm" || hit.entry.id === "escape")) {
+      if (hit.entry.id === "confirm") confirmChildren();
+      else if (childFollow.panel.swapKey !== null) openChildSwap(childFollow.panel.swapKey);
+      else closeChildren();
+      return true;
+    }
     // 장벽 뒤에 쌓아 두었다가 되살린 글쇠도 같은 규칙이다 - 합치기 글쇠가 아니면 무장을 푼다
     if (hit.entry.id !== "merge_next" && hit.entry.id !== "merge_prev" && mergeArmRef.current !== null) setMergeArm(null);
     const noise = readNoiseKey(hit.entry.id, noisePick);
@@ -5779,10 +5954,27 @@ export function useAssignPage() {
     canClear, isRowDeleted, error, figureTab, composedCut, setComposedCutAt, handleComposedDoubleClick, dragComposedCut, splitComposedAtCut, planComposedGap, joinComposed,
     oldTableFold, newTableFold, pairFollowAsk, answerPairFollow, cancelPairFollow, pairSuggestions, acceptPairSuggestions,
     hiddenLabels, unhideDocSection, hideAsk, answerHideAsk, cancelHideAsk,
+    childPanel, childBand, openChildren, closeChildren, toggleChildRow, showChildLine, openChildSwap, swapChild, openChildSections, pickChildSection, confirmChildren,
   };
 }
 
 const NO_PAIR_SUGGESTIONS: readonly PairSuggestion[] = [];
+const NO_CHILD_ROWS: readonly ChildPair[] = [];
+// 하위 따라 잇기 판을 막 연 모습 - 사람이 바꾼 것 없음
+const NEW_CHILD_PANEL = { picks: NO_CHILD_PICKS, swapKey: null, currentKey: null };
+
+/**
+ * 하위 따라 잇기(F18)에서 물을 것 하나 - Old 번호 줄과 New 쪽(이은 문장 targetId 또는 고른 절 section). seq는 계획을 읽는 열쇠(물을 때마다 오른다).
+ * panel은 판을 연 동안의 것(켬 · 짝 바꿈 picks, 짝을 바꾸려고 펼친 줄 swapKey, 마지막에 누른 줄 currentKey, 절 고르기) - null이면 띠만 묻는다
+ */
+interface ChildFollow {
+  seq: number;
+  rowKey: string;
+  unitId: number;
+  targetId: number | null;
+  section: ChildrenSection | null;
+  panel: { picks: ChildPicks; swapKey: string | null; currentKey: string | null; isPickingSection: boolean } | null;
+}
 const NO_HIDDEN_LABELS: ReadonlyMap<number, HiddenSectionLabel> = new Map();
 
 export type AssignPageState = ReturnType<typeof useAssignPage>;

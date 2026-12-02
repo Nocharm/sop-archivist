@@ -1467,6 +1467,29 @@ export function listIdenticalCandidates(bundleId: number): Promise<IdenticalCand
   return apiFetch<IdenticalCandidate[]>(`/bundles/${bundleId}/match/identical-candidates`);
 }
 
+/** 하위 따라 잇기 계획의 근거(F18) - 번호 끝이 같음 · 같은 글 · 비슷 · 차례대로. 점수는 오지 않는다 */
+export type ChildBasis = "number" | "identical" | "similar" | "order";
+
+/**
+ * 하위 따라 잇기 계획의 한 줄(서버 children_plan.ChildPairOut, 공용 계약 C6). 짝이면 두 id와 basis가 있다(checked = 서버가 켜 둔 짝: 번호 · 같은 글 · 비슷).
+ * 이미 이은 Old 줄은 already_linked에 지금 이음(target_id)을 적고 basis가 없다. 짝을 못 세운 열린 줄은 한쪽 id만 있다 - 판의 줄은 children-plan-model.buildChildPlan
+ */
+export interface ChildPair {
+  old_unit_id: number | null;
+  target_id: number | null;
+  basis: ChildBasis | null;
+  checked: boolean;
+  already_linked: boolean;
+}
+
+/** 물을 것 - 이은 Old 번호 줄과 New 쪽 하나: 이은 New 문장이거나, New 제목이 이을 대상이 아닌 문서의 절(제목 단위, F18-R2) */
+export type ChildrenPlanAsk = { old_unit_id: number; new_target_id: number } | { old_unit_id: number; new_heading_unit_id: number };
+
+/** 이은 번호 줄의 바로 아래 한 단계 짝 계획 - 읽기뿐이다(본문이 있어 POST). 켠 줄은 화면이 groups/save 한 요청으로 잇는다 */
+export function getChildrenPlan(bundleId: number, ask: ChildrenPlanAsk): Promise<ChildPair[]> {
+  return apiFetch<ChildPair[]>(`/bundles/${bundleId}/match/children-plan`, { method: "POST", body: JSON.stringify(ask) });
+}
+
 /** AI 제안 일괄 수락의 종류 - 분류(칸에 놓기)와 묶기(이미 쓴 New 문장에 잇기·신규)를 따로 받는다(설계 2026-11-19-ai-suggest-only D3) */
 export type AcceptKind = "classify" | "match";
 

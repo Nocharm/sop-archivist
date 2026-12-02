@@ -3,7 +3,7 @@
 // 상태는 이 모듈 변수에만 산다 - 페이지를 새로 읽으면 처음, 앱 안에서 떠났다 돌아오면 이어진다(D11).
 // Assign이 부르는 읽기 · 쓰기를 더하면 여기 경로 표(ROUTES)도 더한다 - 없으면 연습에서 "Not available in practice"가 뜬다.
 
-import type { AiStatus, Bundle, OriginalPlaces, TableCounterpart, UnitRefDetail } from "../api-sop";
+import type { AiStatus, Bundle, ChildrenPlanAsk, OriginalPlaces, TableCounterpart, UnitRefDetail } from "../api-sop";
 import type { AssignKeyId } from "../assign-keymap";
 import { PRACTICE_BUNDLE_ID } from "../practice-route";
 
@@ -24,6 +24,7 @@ import {
   listRemarks,
   listUnitRows,
   listWritten,
+  planChildren,
   readDocuments,
   readGroup,
   readView,
@@ -154,6 +155,8 @@ const ROUTES: Route[] = [
   { method: "GET", pattern: new RegExp(`^${BUNDLE}/ai/status$`), handle: () => ok(EMPTY_AI_STATUS) },
   { method: "GET", pattern: new RegExp(`^${BUNDLE}/ai/suggestions$`), handle: () => ok({ total: 0, items: [] }) },
   { method: "GET", pattern: new RegExp(`^${BUNDLE}/match/identical-candidates$`), handle: () => ok([]) },
+  // 하위 따라 잇기 계획(F18) - 읽기지만 본문이 있어 POST다. 기록에는 남기지 않는다(쓰기가 아니다)
+  { method: "POST", pattern: new RegExp(`^${BUNDLE}/match/children-plan$`), handle: ({ state, body }) => ok(planChildren(state, body as ChildrenPlanAsk)) },
   { method: "GET", pattern: new RegExp(`^${BUNDLE}/translations/open$`), handle: () => ok([]) },
   {
     method: "GET",
@@ -277,7 +280,7 @@ const ROUTES: Route[] = [
   },
 ];
 
-/** 가짜 서버가 흉내 내는 경로 수 - 시험이 설계 §5의 25 + 원본 자리 1(원본 보기 설계 §5.7) + 한 번에 맺기 1(F2-R5) + 구역 숨기기 · 풀기 2(F9)와 맞춘다 */
+/** 가짜 서버가 흉내 내는 경로 수 - 시험이 설계 §5의 25 + 원본 자리 1(원본 보기 설계 §5.7) + 한 번에 맺기 1(F2-R5) + 구역 숨기기 · 풀기 2(F9) + 하위 따라 잇기 계획 1(F18)과 맞춘다 */
 export const PRACTICE_ROUTE_COUNT = ROUTES.length;
 
 /** 합칠 Unit 모두가 같은 짝이다 */
