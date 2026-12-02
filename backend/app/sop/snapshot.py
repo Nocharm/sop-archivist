@@ -109,6 +109,7 @@ class BlockInfo:
     row_index: int | None
     col_index: int | None
     has_image: bool  # 그림 이미지(figures/{block_id})를 받을 수 있는지 — New 칸이 그림을 그릴지 정한다
+    row_span: int = 1  # 표 칸이 아래로 덮는 행 수 — 칸 자리 이름의 행 첫 칸(table_labels.pick_row_heads)이 세로 병합을 따라간다
 
 
 @dataclass(frozen=True)
@@ -134,6 +135,7 @@ class UnitInfo:
     noise_kind: str | None = None  # 잡음 표시(noise.py) — 저절로 삭제된 줄은 판단 줄이 아니라 결과물 A의 삭제 줄이다
     noise_reason: str = ""  # 그 줄에 적은 사유 — 빈 글이면 정한 문구(output_labels.noise_remarks)
     from_heading: bool = False  # 제목에서 바꾼 조항 문장(F8b) — 타자 번호가 처음부터 번호다(numbering)
+    caption_figure_id: int | None = None  # 캡션을 같이 쓰는 그림의 첫 그림(F7 ⑥) — 그림 이름(table_labels.build_figure_labels)이 읽는다
 
 
 @dataclass(frozen=True)
@@ -348,7 +350,8 @@ async def load_bundle_snapshot(
             select(
                 SourceBlock.id, SourceBlock.extraction_id, SourceBlock.seq, SourceBlock.part, SourceBlock.kind,
                 SourceBlock.page, SourceBlock.page_basis, SourceBlock.section_label, SourceBlock.table_id,
-                SourceBlock.row_index, SourceBlock.col_index, SourceBlock.image_part.is_not(None).label("has_image"),
+                SourceBlock.row_index, SourceBlock.col_index, SourceBlock.row_span,
+                SourceBlock.image_part.is_not(None).label("has_image"),
             ).where(SourceBlock.extraction_id.in_(extraction_ids))
         )
     ).all()
@@ -358,6 +361,7 @@ async def load_bundle_snapshot(
             section_label=row.section_label,
             table_index=tables[row.table_id].table_index if row.table_id is not None else None,
             table_id=row.table_id, row_index=row.row_index, col_index=row.col_index, has_image=bool(row.has_image),
+            row_span=row.row_span,
         )
         for row in block_rows
     }
@@ -377,7 +381,7 @@ async def load_bundle_snapshot(
             spans=tuple((block_id, start, end) for block_id, start, end in unit.spans), noise_kind=unit.noise_kind,
             noise_reason=unit.noise_reason,
             number_read=unit.number_read, number_source=unit.number_source, number_len=unit.number_len,
-            number_set=unit.number_set, from_heading=unit.from_heading,
+            number_set=unit.number_set, from_heading=unit.from_heading, caption_figure_id=unit.caption_figure_id,
         )
     caption_refs = tuple(
         CaptionRefInfo(

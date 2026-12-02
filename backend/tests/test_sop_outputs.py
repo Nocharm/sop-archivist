@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import engine
 from app.models import Employee
 from app.sop.models import TargetSentence, TargetSource, UnitDecision, UnitPair, UnitPairMember
-from app.sop.output_labels import LABELS
+from app.sop.output_labels import LABELS, STEP_NOTE_TEMPLATE
 from app.sop.outputs import (
     BundleCellOut,
     CItem,
@@ -1211,6 +1211,46 @@ def test_output_a_table_source_shows_original_caption(client: TestClient) -> Non
     assert [line["row_kind"] for line in figure_group] == ["unit", "caption"]
     assert [line["source_text"] for line in figure_group] == [FIGURE_CAPTION, FIGURE_CAPTION]
     assert figure_group[1]["confirmed_text"] == FIGURE_CAPTION_OUT
+
+
+def test_output_a_rows_carry_the_step_number_and_the_description(client: TestClient) -> None:
+    """Excel 첨부 양식(F11)이 읽는 값 — Step No.는 번호 칸 값 · 가장 가까운 위 번호 · 표와 그림의 이름, 설명은 원문 그대로(표 크기 같은 파싱 값 없음)."""
+    fx = _setup(client)
+
+    rows = {row["display_id"]: row for row in _get_output(client, fx.bundle_id, "outputs/a", "en") if row["row_kind"] in ("unit", "table")}
+
+    heading = rows[_display(fx.old1, OLD1_HEADINGS[1])]  # "5.1 준비" — 번호는 Step No.에, 글에는 내용만
+    assert (heading["step_no"], heading["description"], heading["lang"]) == ("5.1", "준비", "ko")
+    below = rows[_display(fx.old1, DELETED)]  # 번호 없는 문단 — 가장 가까운 위 번호
+    assert (below["step_no"], below["description"], below["dest_steps"]) == (STEP_NOTE_TEMPLATE.format(number="5.1"), DELETED, [])
+    table = rows[_display_of_kind(fx.old1, "table")]  # 캡션 없는 표 — 이름은 결과물 언어, 글은 [Table](크기 꼬리표 없음)
+    assert (table["step_no"], table["description"], table["source_text"]) == (
+        "Unnumbered table 1", "[Table]", "[Unnumbered table 1, 2×2]",
+    )
+    figure = rows[_display_of_kind(fx.old1, "figure")]  # 캡션 있는 그림 — 이름은 캡션 번호, 글은 캡션
+    assert (figure["step_no"], figure["description"]) == ("그림 1", CAPTION)
+
+
+def test_output_a_rows_list_every_sentence_they_were_sent_to(client: TestClient) -> None:
+    """한 줄이 여러 새 문장으로 가면 보낸 곳마다 Step No.와 변경 종류(F11 — Excel은 To-be 행 여럿으로 쓴다). 줄 구성과 ①② 칸은 그대로다."""
+    fx = _setup(client)
+
+    rows = _get_output(client, fx.bundle_id, "outputs/a", "en")
+
+    split = _pick_row(rows, _display(fx.old1, SPLIT_SOURCE))
+    assert split["dest_number"] == "① 1.1\n② 2.1"
+    assert [(step["step_no"], step["change_type"], step["is_whole_table"]) for step in split["dest_steps"]] == [
+        ("1.1", "split", False), ("2.1", "split", False),
+    ]
+    sop_line, wi_line = (row for row in rows if row["display_id"] == _display(fx.old1, DUPLICATE))
+    assert [[step["step_no"] for step in row["dest_steps"]] for row in (sop_line, wi_line)] == [["4"], ["1.2"]]
+    # 이미 쓴 New 문서의 문장은 그 문서 안 번호 — 번호 없는 문단이라 가장 가까운 위 번호("1. 라벨" 아래)
+    label = _pick_row(rows, _display(fx.old2, LABEL))
+    assert [(step["step_no"], step["change_type"]) for step in label["dest_steps"]] == [(STEP_NOTE_TEMPLATE.format(number="1"), "as_is")]
+    (fresh,) = [row for row in rows if row["row_kind"] == "new"]
+    assert (fresh["step_no"], fresh["description"], [step["step_no"] for step in fresh["dest_steps"]]) == (
+        "", "", [STEP_NOTE_TEMPLATE.format(number="1")],
+    )
 
 
 def test_output_c_figure_text_is_its_caption(client: TestClient) -> None:
