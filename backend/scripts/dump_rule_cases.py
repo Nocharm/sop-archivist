@@ -15,6 +15,7 @@ from typing import Any
 from app.sop import constants
 from app.sop.caption_slot import PlaceBlock, build_block_places
 from app.sop.hidden_sections import find_reopened_unit_ids
+from app.sop.identity_text import normalize_identity
 from app.sop.numbering import MAX_NUMBER_CHARS, MAX_ROW_LEVEL, FlowLine, LevelRow, build_row_levels, plan_continue, plan_follow
 from app.sop.outputs import get_bullet_depths, number_lines, read_unit_change_type
 from app.sop.pair_link import PairLinkNew, PairLinkOld, count_change_sources, plan_pair_link
@@ -210,6 +211,17 @@ UNIT_CHANGE_TYPE_INPUTS: list[tuple[str | None, str, str]] = [
 # Blank-text judgment must match segment.is_blank_char: Python str.isspace() plus INVISIBLE_CHARS.
 BLANK_SAMPLES = ["", " ", "\t\n", "　", " ", "​", "﻿", "⁠", "\x1c", "\x85", "᠎", "a", " ​가"]
 
+# Same-text normalization (identity_text.normalize_identity, F6-R1): numbers, bullets, blanks, quote and dash shapes, one closing period.
+IDENTITY_SAMPLES = [
+    "1.1 Record the log.", "7.1.3 Record the log.", "Record the log", "Record the log..", "record the log", "1. Record", "12.5 %",
+    "\u2022 기록한다.", "- 기록한다", "\u00b7 기록한다", "\u25a0 기록한다", "*주의", "-5 \u00b0C or lower", "- ", "-",
+    "C-1 Check", "C-1. Check", "QA-12-3 Check", "pH-7 buffer", "a) Check", "(1) Check", "(a)Check", "가) 점검한다", "a. Check",
+    "\u2460 Check", "\u2460Check", "\u2460", "1.2", "6.1.", "3 times a day", "\uff11.\uff11 전각 번호",
+    "Record   the\tlog", "  Record the log  ", "Record\u3000the log", "Record\u00a0the log", "Rec\u200bord the log",
+    "Record\x1cthe\x85log", "\ufeffRecord the log", "\u201cReady\u201d is shown", "the operator\u2019s log",
+    "2\u20138 \u00b0C", "2\u20148 \u00b0C", "2\u22128", "\u2013 기록한다", "\u2022 1.1 a) \u2460 Record the log.", ".", "", " ",
+]
+
 
 def _place_case(blocks: list[dict[str, Any]], tables: list[dict[str, Any]]) -> dict[str, Any]:
     parent_of = {table["id"]: table["parent_table_id"] for table in tables}
@@ -324,6 +336,7 @@ def build_rule_cases() -> dict[str, Any]:
         ],
         "pair_plan": [_pair_plan_case(*case) for case in PAIR_PLAN_INPUTS],
         "hidden_links": [_hidden_link_case(*case) for case in HIDDEN_LINK_INPUTS],
+        "identity_text": [{"text": text, "normalized": normalize_identity(text)} for text in IDENTITY_SAMPLES],
         "unwrap_lines": [
             {
                 "items": [{"id": item_id, "line": line, "block": block} for item_id, line, block in items],

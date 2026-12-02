@@ -117,7 +117,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로(계획 1). AI 층은 아�
 
 ### 10.3 프런트가 사본을 둔 규칙
 
-- 대상: `number_lines`·`get_bullet_depths`·`plan_follow`·`plan_continue`(벗긴 표 번호 이어 매기기, 프런트 `continue-number-model.ts`)·`build_block_places`·빈 글자 판정·상수.
+- 대상: `number_lines`·`get_bullet_depths`·`plan_follow`·`plan_continue`(벗긴 표 번호 이어 매기기, 프런트 `continue-number-model.ts`)·`build_block_places`·빈 글자 판정·상수·같은 글 정규화 `identity_text.normalize_identity`(프런트 `identity-text.ts` `normalizeIdentity`, 사례 `identity_text`).
 - 바꾸면 `.venv/bin/python -m scripts.dump_rule_cases`로 `frontend/src/lib/rule-cases.json`을 다시 뽑고 프런트 사본이 `npx vitest run src/lib/rule-cases.test.ts`를 통과하게 고친다 — 뽑지 않으면 `tests/test_rule_cases.py`가, 사본이 다르면 vitest가 실패한다. 새 사본을 만들면 사례도 더한다.
 
 ### 10.4 AI 호출
@@ -406,6 +406,14 @@ AI 없이 사람이 끝까지 가는 결정적 경로(계획 1). AI 층은 아�
 - 숨긴 새 문장을 빼는 그 밖의 읽기: 같은 글자 후보(`match.list_identical_candidates` — 글자 수에도 들지 않는다), New 후보(`written.list_new_candidates`), AI 계획의 New 쪽(`ai/match_jobs._load_new_entries`). New 문장 목록(`written.list_written_sentences`)은 숨긴 줄을 빼지 않고 `is_hidden`으로 알린다 — 화면이 숨긴 새 문장 id를 알아야 사본 ④를 셈한다(줄 · 표의 칸 · 표 · 그림 줄의 캡션 새 문장 `caption_target_ids`).
 - 쓰기는 `hide_section` · `unhide_section` 둘뿐이고 표시 행 말고는 아무 행도 쓰지 않는다. 라우트(`sop_documents.py` `POST/DELETE …/hidden-sections`)가 `record_snapshot_step`으로 감싸 Assign 되돌리기 한 단계가 된다 — `decision_steps.TRACKED_TABLES`에 이 표가 들어 있어 되돌리기 엔진이 행을 넣고 지운다(이 표가 없던 때의 단계는 그 키가 없어 빈 것으로 읽는다). 숨길 문장에 이음이 있으면 `confirm` 없이는 409 `hidden_section_has_links`.
 - **숨긴 문장으로 잇자는 살아 있는 AI 제안은 밀지 않고 읽을 때 거른다**(설계 §3 F9): 숨기기는 제안 행을 바꾸지 않아 풀면 그대로 돌아온다. `load_unseen_suggestion_ids`(숨긴 새 문장을 덮는 살아 있는 분류 · 묶기 제안)를 사람에게 내는 읽기가 뺀다 — 제안 목록 `ai/adoption.list_suggestions`(`total`도), 한꺼번에 받기 `accept_suggestions.preview_accept` · `_load_requested`, 개요의 대기 수 `tidy._count_waiting`(뒤 둘은 `load_seen_suggestions`). 그 줄을 사람이 다르게 정하면 `adoption.judge_unused_suggestions`가 버림으로 세지 않고 stale로만 둔다(본 적 없는 제안은 채택률에 들지 않는다). **AI 쪽(분류의 `already_suggested` · 계획의 견주기)은 거르지 않는다** — 줄마다 살아 있는 제안이 하나라는 것을 지키려는 것이고, 숨긴 동안 Match를 다시 누르면 계획이 보이는 문장만으로(`_load_new_entries`) 다시 써 그 제안을 밀어낸다(그때는 풀어도 돌아오지 않는다).
+
+### 12.22 같은 글 정규화 `identity_text.py`(v1.6.50 피드백 F6, 공용 계약 C2)
+
+- `normalize_identity(text, number_len=0)`이 견줄 글을 짓는다: ① 번호 칸으로 간 앞 번호(`number_len` = `numbering.get_hidden_len`, `strip_number`와 같은 뜻 — 번호 뒤에 내용이 없으면 떼지 않는다) ② 따옴표 · 대시 모양(굽은 따옴표 → 곧은 따옴표, `‐ ‑ ‒ – — ― −` → `-`) ③ 앞뒤 · 겹친 빈 글자(`is_blank_char`, 보이지 않는 글자 `INVISIBLE_CHARS`는 틈이 아니라 없는 글자) ④ 글 앞의 글머리 기호(`• · ■ ▪ ◦ ● ○ □ ◆ ※ *`, 줄표는 띄어쓰기가 뒤따를 때만 — `-5 °C`는 부호)와 타자 번호를 남지 않을 때까지 ⑤ 끝 마침표 하나. 대소문자는 접지 않는다. 떼면 아무것도 남지 않는 번호 · 기호는 그대로 둔다(`5.1`과 `5.2`만 든 두 칸이 같은 빈 글이 되지 않게).
+- 타자 번호는 `segment.TYPED_NUMBER_RE`(`1.1` · `1.`)를 그대로 쓰고, 그 정규식이 읽지 않는 꼴(`C-1` · `a)` · `(1)` · `가)` · `①`)은 이 모듈의 **견주기 전용** 패턴 `_LEAD_LABEL_RE`가 뗀다 — 번호 칸 · 쪼개기는 이 꼴을 번호로 읽지 않는다(`TYPED_NUMBER_RE`를 넓히면 올린 문서의 번호 칸과 문장 경계가 바뀐다, 12.11). 대문자 머리만 받고(`pH-7 buffer`의 `pH`는 낱말) 글자 + 점(`A. Smith`)은 받지 않는다.
+- 언어끼리만 견준다 — 열쇠는 `get_identity_key(lang, text, number_len)`.
+- `is_identity_too_weak(normalized, stop_phrases)`(사용자 결정 D6): 정규화한 글의 보이는 글자가 `IDENTITY_MIN_CHARS`(5)보다 적거나, 글자 없이 숫자 · 기호뿐이거나, 제외 문구(`normalize_stop_phrase` = 정규화 뒤 대소문자 접기)면 같은 글 제안을 하지 않는다. 손으로 잇기는 막지 않는다.
+- 화면 사본 `frontend/src/lib/identity-text.ts` `normalizeIdentity(text)`(번호 칸 길이 없이 글만) — `rule-cases.json` `identity_text`가 대조한다.
 
 
 ## 13. SOP 데모·E2E는 한 벌의 몰이를 쓴다

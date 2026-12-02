@@ -2281,6 +2281,200 @@
       ]
     }
   ],
+  "identity_text": [
+    {
+      "text": "1.1 Record the log.",
+      "normalized": "Record the log"
+    },
+    {
+      "text": "7.1.3 Record the log.",
+      "normalized": "Record the log"
+    },
+    {
+      "text": "Record the log",
+      "normalized": "Record the log"
+    },
+    {
+      "text": "Record the log..",
+      "normalized": "Record the log."
+    },
+    {
+      "text": "record the log",
+      "normalized": "record the log"
+    },
+    {
+      "text": "1. Record",
+      "normalized": "Record"
+    },
+    {
+      "text": "12.5 %",
+      "normalized": "%"
+    },
+    {
+      "text": "• 기록한다.",
+      "normalized": "기록한다"
+    },
+    {
+      "text": "- 기록한다",
+      "normalized": "기록한다"
+    },
+    {
+      "text": "· 기록한다",
+      "normalized": "기록한다"
+    },
+    {
+      "text": "■ 기록한다",
+      "normalized": "기록한다"
+    },
+    {
+      "text": "*주의",
+      "normalized": "주의"
+    },
+    {
+      "text": "-5 °C or lower",
+      "normalized": "-5 °C or lower"
+    },
+    {
+      "text": "- ",
+      "normalized": "-"
+    },
+    {
+      "text": "-",
+      "normalized": "-"
+    },
+    {
+      "text": "C-1 Check",
+      "normalized": "Check"
+    },
+    {
+      "text": "C-1. Check",
+      "normalized": "Check"
+    },
+    {
+      "text": "QA-12-3 Check",
+      "normalized": "Check"
+    },
+    {
+      "text": "pH-7 buffer",
+      "normalized": "pH-7 buffer"
+    },
+    {
+      "text": "a) Check",
+      "normalized": "Check"
+    },
+    {
+      "text": "(1) Check",
+      "normalized": "Check"
+    },
+    {
+      "text": "(a)Check",
+      "normalized": "Check"
+    },
+    {
+      "text": "가) 점검한다",
+      "normalized": "점검한다"
+    },
+    {
+      "text": "a. Check",
+      "normalized": "a. Check"
+    },
+    {
+      "text": "① Check",
+      "normalized": "Check"
+    },
+    {
+      "text": "①Check",
+      "normalized": "Check"
+    },
+    {
+      "text": "①",
+      "normalized": "①"
+    },
+    {
+      "text": "1.2",
+      "normalized": "1.2"
+    },
+    {
+      "text": "6.1.",
+      "normalized": "6.1"
+    },
+    {
+      "text": "3 times a day",
+      "normalized": "3 times a day"
+    },
+    {
+      "text": "１.１ 전각 번호",
+      "normalized": "전각 번호"
+    },
+    {
+      "text": "Record   the\tlog",
+      "normalized": "Record the log"
+    },
+    {
+      "text": "  Record the log  ",
+      "normalized": "Record the log"
+    },
+    {
+      "text": "Record　the log",
+      "normalized": "Record the log"
+    },
+    {
+      "text": "Record the log",
+      "normalized": "Record the log"
+    },
+    {
+      "text": "Rec​ord the log",
+      "normalized": "Record the log"
+    },
+    {
+      "text": "Record\u001cthelog",
+      "normalized": "Record the log"
+    },
+    {
+      "text": "﻿Record the log",
+      "normalized": "Record the log"
+    },
+    {
+      "text": "“Ready” is shown",
+      "normalized": "\"Ready\" is shown"
+    },
+    {
+      "text": "the operator’s log",
+      "normalized": "the operator's log"
+    },
+    {
+      "text": "2–8 °C",
+      "normalized": "2-8 °C"
+    },
+    {
+      "text": "2—8 °C",
+      "normalized": "2-8 °C"
+    },
+    {
+      "text": "2−8",
+      "normalized": "2-8"
+    },
+    {
+      "text": "– 기록한다",
+      "normalized": "기록한다"
+    },
+    {
+      "text": "• 1.1 a) ① Record the log.",
+      "normalized": "Record the log"
+    },
+    {
+      "text": ".",
+      "normalized": "."
+    },
+    {
+      "text": "",
+      "normalized": ""
+    },
+    {
+      "text": " ",
+      "normalized": ""
+    }
+  ],
   "unwrap_lines": [
     {
       "items": [
