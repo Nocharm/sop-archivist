@@ -65,7 +65,7 @@ async def queue_prepare(session: AsyncSession, bundle_id: int, actor: str, *, do
     documents = await _list_unprepared_documents(session, bundle_id, document_id)
     if not documents:
         return []
-    # 글이 똑같은 1:1 후보는 사람이 한 번에 확정한다 — 짝이면 어느 쪽이든 후보일 때 줄 전체를 뺀다
+    # 같은 글 후보(정규화한 글이 같은 1:1 · 1:다 · 다:1, F6)는 사람이 판에서 한 번에 확정한다 — 짝이면 어느 쪽이든 후보일 때 줄 전체를 뺀다
     identical = {candidate.unit_id for candidate in await list_identical_candidates(session, bundle_id)}
     items: list[JobItem] = []
     for old_document_id in documents:

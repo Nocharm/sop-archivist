@@ -1,7 +1,7 @@
 // Assign 화면의 한 부분 - page.tsx의 그리기에서 글자 그대로 옮겼다(쪼개기, 신뢰 기반 계획 스텝 4). 상태와 동작은 useAssignPage()가 준다.
 "use client";
 
-import { BookMarked, Captions, Columns2, Combine, Image as FigureIcon, Languages, LayoutList, Redo2, Square, Trash2, Undo2, WandSparkles, XCircle } from "lucide-react";
+import { BookMarked, Captions, Columns2, Combine, Image as FigureIcon, Languages, LayoutList, Link2, Redo2, Square, Trash2, Undo2, WandSparkles, XCircle } from "lucide-react";
 import { MissingWarnings } from "@/components/assign/missing-warnings";
 import { AssignMoreMenu } from "@/components/assign/more-menu";
 import { PendingCount } from "@/components/assign/pending-count";
@@ -9,15 +9,14 @@ import { ReadOnlyNote } from "@/components/read-only-note";
 import { FilterChip } from "@/components/status";
 import { Tooltip } from "@/components/ui/tooltip";
 import { loadBundle } from "@/lib/bundle-store";
-import { listBulkIdentical } from "@/lib/match-model";
 import type { BulkAction } from "@/lib/multi-pick-model";
 
 import { type AssignPageState, FILTERS, FILTER_ICON } from "./use-assign-page";
 
 export function AssignBar({ state }: { state: AssignPageState }) {
   const {
-    t, bundleId, bundle, canEdit, docs, oldDocIds, identical, aiOn, rowMap, rowOfUnit, mode, filter, counts, applyFilter, checked,
-    viewOf, setManualOldDoc, oldView, view, changeView, aiMenuItems, undoState, canUndoNow, queueGlobal, setBulk, setConfirmingIdentical, setResetScope,
+    t, bundleId, bundle, canEdit, docs, oldDocIds, aiOn, rowMap, rowOfUnit, mode, filter, counts, applyFilter, checked,
+    viewOf, setManualOldDoc, oldView, view, changeView, aiMenuItems, undoState, canUndoNow, queueGlobal, setBulk, identicalPanel, identicalCounts, openIdentical, closeIdentical, setResetScope,
     selectRow, goToUnit, refPendingIds, captionPendingKeys, splitPendingIds, readPendingItem, selectNextSplit, selectNextRef,
     selectNextCaption, runUndoStep, progress, leftovers, setLeftoverSheet, bulkMerge, bulkUnwrap, runBulkMerge, runBulkUnwrap, bulkClear, bulkLangKo, bulkLangEn, bulkActions, bulkSide, runBulkClear, runBulkLang,
   } = state;
@@ -52,8 +51,6 @@ export function AssignBar({ state }: { state: AssignPageState }) {
     );
   };
 
-  // 표 칸 후보는 모아 확정에 담지 않는다(F5 · D5) - 메뉴의 수도 담는 것만
-  const identicalCount = listBulkIdentical(identical.data ?? []).length;
   const bar = (
     <div className="assign-bar" data-testid="assign-bar">
       <div className="flex flex-wrap gap-1" role="tablist" data-testid="assign-filters">
@@ -156,6 +153,21 @@ export function AssignBar({ state }: { state: AssignPageState }) {
             testId="assign-caption-pending"
           />
         )}
+        {/* 같은 글 n건(F6-R4) - 누르면 오른쪽 칸 자리에 모아 확정 판이 열린다(다시 누르면 닫힌다). data-ready는 기본으로 켜지는 줄(표 칸 줄을 뺀 것) - 스모크가 읽는다 */}
+        {canEdit && identicalCounts.total > 0 && (
+          <button
+            type="button"
+            className="btn h-7"
+            aria-pressed={identicalPanel !== null}
+            data-testid="assign-identical"
+            data-count={identicalCounts.total}
+            data-ready={identicalCounts.on}
+            onClick={() => (identicalPanel === null ? openIdentical() : closeIdentical())}
+          >
+            <Link2 size={14} strokeWidth={1.5} aria-hidden />
+            {t("assign.identical", { n: identicalCounts.total })}
+          </button>
+        )}
         {/* 남은 AI 번역 - 숨긴 기능의 자료가 있을 때만. 검토 요청을 막아 여기서 정한다 */}
         {canEdit && leftovers.length > 0 && (
           <button type="button" className="btn h-7 text-st-ai" data-testid="assign-leftover-open" onClick={() => setLeftoverSheet(true)}>
@@ -187,8 +199,6 @@ export function AssignBar({ state }: { state: AssignPageState }) {
         />
         <AssignMoreMenu
           canEdit={canEdit}
-          identicalCount={identicalCount}
-          onIdentical={() => setConfirmingIdentical(true)}
           aiItems={aiOn ? aiMenuItems : []}
           resetDocument={oldView ? { id: oldView.document.id, label: oldView.document.doc_code || oldView.document.file_name } : null}
           onReset={setResetScope}

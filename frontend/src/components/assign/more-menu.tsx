@@ -1,8 +1,8 @@
-// Assign 위쪽 줄의 더보기(⋯) - 자주 쓰지 않는 길을 한 메뉴로 모은다: 같은 글 일괄 확정 · AI 요청 · 원문 글꼴 · 초기화(맨 아래 위험색).
+// Assign 위쪽 줄의 더보기(⋯) - 자주 쓰지 않는 길을 한 메뉴로 모은다: AI 요청 · 원문 글꼴 · 초기화(맨 아래 위험색). 같은 글 모아 확정은 위쪽 줄의 '같은 글 n' 단추가 연다(F6).
 // 단추가 많아 위쪽 줄이 넘치던 것을 줄이려는 것(1.2.0 피드백). 글꼴은 같은 메뉴 안에서 한 단계 들어가 고른다.
 "use client";
 
-import { ChevronLeft, ChevronRight, Ellipsis, Link2, RotateCcw, Sparkles, Type } from "lucide-react";
+import { ChevronLeft, ChevronRight, Ellipsis, RotateCcw, Sparkles, Type } from "lucide-react";
 import { useRef, useState } from "react";
 
 import type { ResetScope } from "@/components/assign/reset-modal";
@@ -16,16 +16,13 @@ import { useI18n } from "@/lib/i18n";
 
 interface AssignMoreMenuProps {
   canEdit: boolean;
-  /** 원문이 같은 짝 수 - 0이면 항목이 없다 */
-  identicalCount: number;
-  onIdentical: () => void;
   aiItems: readonly AiAskItem[];
   /** 지금 연 Old 문서 - 없으면 문서 초기화 항목을 막는다 */
   resetDocument: { id: number; label: string } | null;
   onReset: (scope: ResetScope) => void;
 }
 
-export function AssignMoreMenu({ canEdit, identicalCount, onIdentical, aiItems, resetDocument, onReset }: AssignMoreMenuProps) {
+export function AssignMoreMenu({ canEdit, aiItems, resetDocument, onReset }: AssignMoreMenuProps) {
   const { t } = useI18n();
   const anchorRef = useRef<HTMLButtonElement>(null);
   const [view, setView] = useState<"main" | "font" | null>(null);
@@ -79,12 +76,6 @@ export function AssignMoreMenu({ canEdit, identicalCount, onIdentical, aiItems, 
       )}
       {view === "main" && (
         <Menu anchorRef={anchorRef} onClose={close} testId="assign-more-list" align="end" label={label}>
-          {canEdit && identicalCount > 0 && (
-            <button type="button" role="menuitem" className="menu-item" data-testid="assign-identical" onClick={() => pick(onIdentical)}>
-              <Link2 size={14} strokeWidth={1.5} aria-hidden />
-              {t("assign.identical", { n: identicalCount })}
-            </button>
-          )}
           {canEdit && aiItems.length > 0 && (
             // display: contents - 꺼진 AI 항목의 까닭 툴팁 핸들러만 얹고 항목 배치는 Menu 그대로
             <div style={{ display: "contents" }} {...tip.handlers}>

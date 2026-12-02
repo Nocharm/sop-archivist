@@ -150,7 +150,7 @@ const ROUTES: Route[] = [
   { method: "GET", pattern: new RegExp(String.raw`^${BUNDLE}/groups/by-target/(\d+)$`), handle: ({ state, match }) => ok(readGroup(state, [], [readId(match, 2)])) },
   { method: "GET", pattern: new RegExp(String.raw`^${BUNDLE}/units/(\d+)/new-candidates$`), handle: ({ state, match }) => ok(listCandidates(state, readId(match, 2))) },
   { method: "GET", pattern: /^\/sop\/remarks\/recent$/, handle: ({ state, query }) => ok(listRemarks(state, Number(query.get("limit") ?? 10))) },
-  // 빈 답 - AI는 꺼짐, 같은 글자 일괄 · 번역 · 짝 표 · 참조 줄은 자료에 없다
+  // 빈 답 - AI는 꺼짐, 같은 글 후보(F6 - 목록 읽기만 있고 연습 자료에는 같은 글 과제가 없어 판이 뜨지 않는다. 확정은 groups/save라 길은 이미 있다) · 번역 · 짝 표 · 참조 줄은 자료에 없다
   { method: "GET", pattern: new RegExp(`^${BUNDLE}/ai/status$`), handle: () => ok(EMPTY_AI_STATUS) },
   { method: "GET", pattern: new RegExp(`^${BUNDLE}/ai/suggestions$`), handle: () => ok({ total: 0, items: [] }) },
   { method: "GET", pattern: new RegExp(`^${BUNDLE}/match/identical-candidates$`), handle: () => ok([]) },

@@ -1,10 +1,10 @@
-"""입구 2 — 새 문서 단위에서 새 문장 만들기(절 경로·표·그림), 같은 글자 1:1 후보, 같은 글자 짝·신규 한 번에 확정 (스펙 §6.7, §7.7)."""
+"""입구 2 — 새 문서 단위에서 새 문장 만들기(절 경로·표·그림), 같은 글 후보(1:1 · 1:다 · 다:1), 같은 글자 짝·신규 한 번에 확정 (스펙 §6.7, §7.7)."""
 
 from collections import Counter, defaultdict
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Self
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import Row, case, func, insert, select
@@ -33,6 +33,7 @@ from app.sop.errors import raise_rule
 from app.sop.events import record_event
 from app.sop.groups import TABLE_UNIT_KINDS, GroupOut, build_group_out, select_in_chunks
 from app.sop.hidden_sections import load_hidden_target_ids
+from app.sop.identity_text import get_identity_key, is_identity_too_weak, load_identity_stop_phrases
 from app.sop.membership import ensure_editable, lock_bundle
 from app.sop.models import (
     Bundle,
@@ -46,6 +47,7 @@ from app.sop.models import (
     Unit,
     UnitDecision,
 )
+from app.sop.numbering import get_hidden_len
 from app.sop.pair_settle import settle_pairs
 from app.sop.segment import RULE_PARAGRAPH, read_heading_level
 from app.sop.table_labels import CellPlaceOut
@@ -60,17 +62,24 @@ _MATCH_KIND = "match"
 # --- 요청·응답 ---
 
 
+# 같은 글 묶음의 모양 — 1:1, 한 Old가 New 여러 곳(1:다), Old 여럿이 New 한 곳(다:1). 양쪽 모두 여럿(다:다)은 후보가 아니다(F6-R2)
+IdenticalShape = Literal["one_to_one", "one_to_many", "many_to_one"]
+
+
 class IdenticalCandidate(BaseModel):
+    """같은 글 후보의 짝 하나(Old 단위 ↔ New 문장) — 1:다 · 다:1 묶음은 짝마다 한 줄이고 shape가 같다(1:다는 unit_id가, 다:1은 target_id가 같다)."""
+
     unit_id: int
     target_id: int
     lang: str
-    text: str
+    text: str  # New 문장의 글 — Old 글과는 번호 · 글머리 · 공백 모양이 다를 수 있다(identity_text.normalize_identity로 같은 글)
     # 한 번에 확정 요청에 그대로 싣는 revision — 화면이 후보마다 묶음을 다시 부르지 않아도 된다
     unit_revision: int
     target_revision: int
     # New 표 칸 새 문장이면 그 표 새 문장(F5) — 칸만 한 번에 확정하면 표를 반만 정하게 되어 모아 확정은 이 줄을 기본으로 담지 않는다(D5)
     parent_target_id: int | None = None
     place: CellPlaceOut | None = None  # 칸이면 자리 이름 재료("Table 2 · C-3"), 문장이면 null
+    shape: IdenticalShape = "one_to_one"
 
 
 class IdenticalItemIn(BaseModel):
@@ -349,17 +358,32 @@ async def sync_new_doc_targets(
 # --- 같은 글자 후보 ---
 
 
-async def list_identical_candidates(session: AsyncSession, bundle_id: int) -> list[IdenticalCandidate]:
-    """옛 미배정·새 문장 없는 단위와 출처 없는 미배정 입구 2 문장 새 문장 중 (언어, 글자)가 양쪽에 딱 하나씩인 짝 — 옛 단위 순.
+def _read_identical_shape(old_count: int, new_count: int) -> IdenticalShape | None:
+    """같은 글이 양쪽에 몇 번씩 있나 → 묶음의 모양. 한쪽에 없거나 양쪽 모두 여럿이면(다:다 — 어느 것끼리인지는 사람이 본다) None."""
+    if old_count == 1 and new_count == 1:
+        return "one_to_one"
+    if old_count == 1 and new_count > 1:
+        return "one_to_many"
+    if old_count > 1 and new_count == 1:
+        return "many_to_one"
+    return None
 
+
+async def list_identical_candidates(session: AsyncSession, bundle_id: int) -> list[IdenticalCandidate]:
+    """옛 미배정·새 문장 없는 단위와 출처 없는 미배정 입구 2 문장 새 문장 중 같은 글(F6) — 옛 단위 순, 짝마다 한 줄.
+
+    같은 글은 (언어, identity_text.normalize_identity)가 같은 것이다 — 번호 · 글머리 · 공백 · 따옴표와 대시 모양 · 끝 마침표만 다르면 같다.
+    1:1 · 1:다 · 다:1 묶음이 후보이고 다:다는 뺀다(F6-R2). 너무 약한 글(짧은 글 · 숫자와 기호뿐 · 관리자 제외 문구)은 제안하지 않는다(D6).
     New 표 칸 새 문장은 후보다(F5-R1, 사용자 결정 D5 — 카드에서 하나씩 잇거나, 모아 확정에 사람이 일부러 담는다). 묶인 Old 칸
-    문장과 캡션 새 문장은 같은 글자 수를 세지만(어느 쪽인지 모호하면 빠진다) 후보로 내지 않는다 — 표 ↔ 표는 표째 잇기(F4) 몫이다.
-    질의는 두 번(과 칸 후보가 있을 때 자리 이름 재료)이다.
+    문장과 캡션 새 문장은 같은 글의 수를 세지만 후보로 내지 않는다 — 그것이 든 묶음은 통째로 빠진다(표 ↔ 표는 표째 잇기(F4) 몫이다).
+    질의는 세 번(과 칸 후보가 있을 때 자리 이름 재료)이다.
     """
     group_decision = aliased(UnitDecision)
     old_rows = (
         await session.execute(
-            select(Unit.id, Unit.lang, Unit.text, Unit.group_unit_id, UnitDecision.revision)
+            select(
+                Unit.id, Unit.lang, Unit.text, Unit.group_unit_id, Unit.number_set, Unit.number_len, UnitDecision.revision
+            )
             .join(Extraction, Extraction.id == Unit.extraction_id)
             .join(Document, Document.id == Extraction.document_id)
             .join(UnitDecision, UnitDecision.unit_id == Unit.id)
@@ -375,12 +399,17 @@ async def list_identical_candidates(session: AsyncSession, bundle_id: int) -> li
             .order_by(Document.id, Unit.pos_seq, Unit.pos_start, Unit.id)
         )
     ).all()
+    new_unit = aliased(Unit)
     new_rows = (
         await session.execute(
             select(
                 TargetSentence.id, TargetSentence.lang, TargetSentence.confirmed_text, TargetSentence.parent_target_id,
                 TargetSentence.cell_row, TargetSentence.revision,
+                # 새 문장의 글은 제 New 단위의 글이다 — 번호 칸으로 간 번호는 그 단위의 번호 열로 뗀다. 글이 달라졌으면(옛 자료) 번호 열을 믿지 않는다
+                case((new_unit.text == TargetSentence.confirmed_text, new_unit.number_set)).label("number_set"),
+                case((new_unit.text == TargetSentence.confirmed_text, new_unit.number_len), else_=0).label("number_len"),
             )
+            .outerjoin(new_unit, new_unit.id == TargetSentence.new_unit_id)
             .where(
                 TargetSentence.bundle_id == bundle_id, TargetSentence.origin == ORIGIN_NEW_DOC,
                 TargetSentence.kind == "sentence", TargetSentence.status == UNASSIGNED,
@@ -389,32 +418,37 @@ async def list_identical_candidates(session: AsyncSession, bundle_id: int) -> li
             .order_by(TargetSentence.id)
         )
     ).all()
-    # 숨긴 구역의 문장은 같은 글자 수에도 들지 않는다(F9-R3) — 보이는 문장 하나와만 같으면 후보다
+    # 숨긴 구역의 문장은 같은 글의 수에도 들지 않는다(F9-R3) — 보이는 문장 하나와만 같으면 1:1 후보다
     hidden = await load_hidden_target_ids(session, bundle_id)
-    new_rows = [row for row in new_rows if row.id not in hidden]
-    olds: dict[tuple[str, str], list[Row[Any]]] = defaultdict(list)
-    for row in old_rows:
-        olds[(row.lang, row.text)].append(row)
+    stop_phrases = await load_identity_stop_phrases(session)
+    olds: dict[tuple[str, str], list[tuple[int, Row[Any]]]] = defaultdict(list)
+    for index, row in enumerate(old_rows):
+        olds[get_identity_key(row.lang, row.text, get_hidden_len(row))].append((index, row))
     news: dict[tuple[str, str], list[Row[Any]]] = defaultdict(list)
     for row in new_rows:
-        news[(row.lang, row.confirmed_text)].append(row)
-    pairs: list[tuple[Row[Any], Row[Any]]] = []
-    for (lang, text), old_matches in olds.items():
-        new_matches = news.get((lang, text), [])
-        if len(old_matches) != 1 or len(new_matches) != 1:
+        if row.id not in hidden:
+            news[get_identity_key(row.lang, row.confirmed_text, get_hidden_len(row))].append(row)
+    pairs: list[tuple[int, Row[Any], Row[Any], IdenticalShape]] = []
+    for key, old_matches in olds.items():
+        new_matches = news.get(key, [])
+        shape = _read_identical_shape(len(old_matches), len(new_matches))
+        if shape is None or is_identity_too_weak(key[1], stop_phrases):
             continue
-        old, new = old_matches[0], new_matches[0]
         # 칸 새 문장은 칸 좌표가 있는 것만 — 캡션 새 문장(부모만 있고 좌표 없음)은 표 · 그림의 이름이다
-        if old.group_unit_id is None and (new.parent_target_id is None or new.cell_row is not None):
-            pairs.append((old, new))
-    places = await load_cell_places(session, [new.id for _, new in pairs if new.parent_target_id is not None])
+        is_offered = all(old.group_unit_id is None for _, old in old_matches) and all(
+            new.parent_target_id is None or new.cell_row is not None for new in new_matches
+        )
+        if is_offered:
+            pairs.extend((index, old, new, shape) for index, old in old_matches for new in new_matches)
+    pairs.sort(key=lambda pair: (pair[0], pair[2].id))
+    places = await load_cell_places(session, [new.id for _, _, new, _ in pairs if new.parent_target_id is not None])
     return [
         IdenticalCandidate(
             unit_id=old.id, target_id=new.id, lang=new.lang, text=new.confirmed_text,
             unit_revision=old.revision, target_revision=new.revision,
-            parent_target_id=new.parent_target_id, place=places.get(new.id),
+            parent_target_id=new.parent_target_id, place=places.get(new.id), shape=shape,
         )
-        for old, new in pairs
+        for _, old, new, shape in pairs
     ]
 
 

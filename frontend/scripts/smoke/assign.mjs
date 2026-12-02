@@ -2158,21 +2158,18 @@ await runStep("assign: one document wide, then two again", {}, async ({ page, ta
 
 await runStep("assign: written New document - identical, link by clicking, split with Ctrl, zoom, width, mark new", {}, async ({ page, takeShot }) => {
   await page.goto(`${BASE}/bundles/${halfBundleId}/assign`);
-  // 같은 글 일괄 확정은 더보기(⋯) 메뉴 맨 위에 있다
-  await wait(page, "assign-more");
+  // 같은 글 모아 확정은 위쪽 줄의 '같은 글 n' 단추가 오른쪽 칸 자리에 판을 연다(F6 - 전에는 더보기 메뉴의 항목과 확인 창이었다)
+  await wait(page, "assign-identical");
   await page.waitForLoadState("networkidle");
-  await page.locator('[data-testid="assign-more"]').click();
   await page.locator('[data-testid="assign-identical"]').click();
-  // 여러 줄을 한 번에 확정하므로 확인 창을 거친다
-  await page.locator('[data-testid="assign-identical-modal-confirm"]').click();
+  // 문장 줄은 켜진 채 열린다 - 켠 줄을 한 요청으로 확정한다
+  await page.locator('[data-testid="assign-identical-panel"]').waitFor({ timeout: T });
+  await page.locator('[data-testid="assign-identical-confirm"]').click();
   await page.locator('[data-testid="toast-ok"]').first().waitFor({ timeout: T });
-  // 같은 글 목록을 다시 받은 뒤에 메뉴에서 빠진다 - 열어 보고 남아 있으면 잠깐 뒤 다시 연다
+  // 같은 글 목록을 다시 받은 뒤에 단추에서 빠진다 - 기본으로 켜지는 줄(data-ready: 표 칸 줄과 막힌 줄을 뺀 것)이 남지 않을 때까지 잠깐씩 다시 본다
   let identicalLeft = 1;
   for (let step = 0; step < 20 && identicalLeft > 0; step += 1) {
-    await page.locator('[data-testid="assign-more"]').click();
-    await page.locator('[data-testid="assign-more-list"]').waitFor({ timeout: T });
-    identicalLeft = await page.locator('[data-testid="assign-identical"]').count();
-    await page.keyboard.press("Escape");
+    identicalLeft = await page.locator('[data-testid="assign-identical"]').evaluateAll((els) => (els.length === 0 ? 0 : Number(els[0].dataset.ready)));
     if (identicalLeft > 0) await page.waitForTimeout(300);
   }
   check("identical matches confirm together", identicalLeft === 0);

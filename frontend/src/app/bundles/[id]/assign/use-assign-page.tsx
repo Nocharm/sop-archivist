@@ -34,7 +34,7 @@ import { isKeyRangeLive, listBulkActions, listKeyWalk, listLinkKeys, listNewLink
 import { findSplitBlock, readSplitOffsets } from "@/lib/split-ai-tabs-model";
 import { pickPairPiece, planPairLanguages, type JoinKind, type JoinPlan } from "@/lib/split-menu-model";
 import { listAppliedSuggestions, requestAi, setSuggestionAdoption, type AiKind, type AiScope } from "@/lib/api-manage";
-import { addToBeDoc, addWiStep, acceptSuggestions, MAX_ACCEPT, bulkDecide, confirmPair, createPair, createPairs, deletePair, editUnits, clearDecisions, confirmMatchesInBulk, getComposedDoc, getDocumentView, getGroupByTarget, getUnitRef, getGroupByUnit, getTableCounterpart, getToBe, hideSection, listDocuments, listIdenticalCandidates, listNewCandidates, listSuggestions, listWrittenSentences, redoDecision, listOpenTranslations, removeToBeDoc, removeWiStep, resetAssignments, saveGroup, setTableCounterpart, undoDecision, unhideSection, updateCaptionRef, type AcceptKind, type AiSuggestion, type ComposedDoc, type ComposedItem, type DecisionStepResult, type DocumentView, type EditOp, type EditResult, type Group, type GroupSaveInput, type NewCandidate, type OpenTranslation, type PairFollow, type PairFollowChoice, type TableCounterpart, type ToBe, type UndoMeta, type UnitRefDetail, type UnitRow, type ViewUnit, type WrittenSentence } from "@/lib/api-sop";
+import { addToBeDoc, addWiStep, acceptSuggestions, MAX_ACCEPT, bulkDecide, confirmPair, createPair, createPairs, deletePair, editUnits, clearDecisions, getComposedDoc, getDocumentView, getGroupByTarget, getUnitRef, getGroupByUnit, getTableCounterpart, getToBe, hideSection, listDocuments, listIdenticalCandidates, listNewCandidates, listSuggestions, listWrittenSentences, redoDecision, listOpenTranslations, removeToBeDoc, removeWiStep, resetAssignments, saveGroup, setTableCounterpart, undoDecision, unhideSection, updateCaptionRef, type AcceptKind, type AiSuggestion, type ComposedDoc, type ComposedItem, type DecisionStepResult, type DocumentView, type EditOp, type EditResult, type Group, type GroupSaveInput, type NewCandidate, type OpenTranslation, type PairFollow, type PairFollowChoice, type TableCounterpart, type ToBe, type UndoMeta, type UnitRefDetail, type UnitRow, type ViewUnit, type WrittenSentence } from "@/lib/api-sop";
 import { listRefCandidates } from "@/lib/caption-ref-model";
 import { isBundleKind, isCaptionGate, listCaptionPendingRowKeys, makeIsLinkedToWritten, type CaptionUnit } from "@/lib/caption-model";
 import { buildBlockPlaces, getCaptionMotion, isCaptionableText, listCaptionHolders, resolveCaptionDetach, resolveCaptionDrop, type CaptionDetach, type CaptionDrop } from "@/lib/caption-slot-model";
@@ -88,8 +88,9 @@ import { readPairFollowOptions, readReleasedKey } from "@/lib/pair-follow-model"
 import { listPairSuggestions, type PairSuggestion } from "@/lib/pair-suggest-model";
 import { buildPickBar, PICK_TOOL_LABEL_KEYS, readManyNumbers, resolveEnter, type PickLink, type PickMoreId, type PickToolId } from "@/lib/pick-bar-model";
 import { buildLinkSave } from "@/lib/link-save-model";
-import { MULTI_LINK_OVERFLOW_KEYS, buildMultiLinkSave, listPlanPairs, listPlanTargets, planMultiLink, readSaveOverflow, type MultiLinkNew, type MultiLinkOld, type MultiLinkPlan } from "@/lib/multi-link-model";
-import { buildIdenticalBatches, listBulkIdentical } from "@/lib/match-model";
+import { MULTI_LINK_OVERFLOW_KEYS, buildMultiLinkSave, listPlanPairs, listPlanTargets, planLinkPairs, planMultiLink, readSaveOverflow, type MultiLinkNew, type MultiLinkOld, type MultiLinkPlan } from "@/lib/multi-link-model";
+import { buildPlacePreview } from "@/lib/place-preview-model";
+import { buildIdenticalLines, buildIdenticalView, countIdentical, isIdenticalLineOn, listIdenticalTargets, listStaleLines, toggleIdenticalGroup, toggleIdenticalLine } from "@/lib/match-model";
 import { EMPTY_FOLD_OPEN, type FoldOpen } from "@/lib/paper-fold-model";
 import { buildPaperModel, buildPaperTabs, findNearestCut, isBandHeading, listFigureTabUnitIds, listTabKeys, resolvePickUnit, shouldRecenter, type PaperTabKey } from "@/lib/paper-model";
 import { buildPickScope, buildShapeTargets, pickShapeScope, readNavUnit, readRowKeyOf, resolveBoxUnit } from "@/lib/pick-scope-model";
@@ -257,6 +258,8 @@ function isElementInPane(el: HTMLElement): boolean {
 const NO_SECTION_KEYS: ReadonlySet<string> = new Set();
 
 const NO_RELOAD_KEYS = { tobe: 0, written: 0, identical: 0, split: 0, suggestions: 0 };
+// 같은 글 판이 닫혀 있을 때의 뒤집은 줄 - 없다(위쪽 줄의 수는 기본 체크로 센다)
+const NO_TOGGLED: ReadonlySet<string> = new Set();
 
 /** 숨긴 종류의 제안 자리 - 부르지 않고 빈 목록 */
 const NO_SUGGESTIONS: Promise<AiSuggestion[]> = Promise.resolve([]);
@@ -805,7 +808,8 @@ export function useAssignPage() {
   const [newRemarks, setNewRemarks] = useState<Record<number, string>>({});
   // 이동 - 고른 줄·열린 문서가 다시 그려진 뒤에 그 자리를 찾아 보이고 번쩍인다
   const menuSeq = useRef(0);
-  const [jump, setJump] = useState<{ side: "old" | "new"; id: number } | null>(null);
+  // other - 반대쪽 용지에서 함께 보일 것(같은 글 판의 줄: New 문장과 그 Old 줄)
+  const [jump, setJump] = useState<{ side: "old" | "new"; id: number; other?: number } | null>(null);
   // 이을 상대를 기다리는 쪽 - 단추 줄의 "이을 상대 고르기". 반대쪽을 누르거나 Esc로 끝난다
   const [linkWait, setLinkWait] = useState<PickSide | null>(null);
   // 놓인 New 문장을 눌러 연 작은 메뉴(이 문장에 잇기 · 이 줄 다음에 놓기) - 그 문장 줄 상자, 누른 자리. 고른 줄이 바뀌면 닫는다
@@ -908,7 +912,7 @@ export function useAssignPage() {
     else navigate(href, { immediate: true });
   });
 
-  // --- 추천(① 추천 카드) - 저장된 AI 제안 → 같은 글자 → 비슷한 문장 ---
+  // --- 추천(① 추천 카드) - 같은 글 → 저장된 AI 제안 → 비슷한 문장(F6-R3) ---
   // 줄의 AI 추천 - 미배정 줄을 덮는 살아 있는 제안. 카드를 누르거나 ⇧A(Use)로 받으면 초안이 채워지고 확정은 사람이 한다(설계 §5 2-1)
   const rowLive = row ? findRowSuggestion(row.unitIds, row.status, liveIndex) : null;
   const aiDest = rowLive ? readSuggestedDestination(rowLive) : null;
@@ -918,7 +922,7 @@ export function useAssignPage() {
     ? dropHiddenRecommendations(buildRecommendations({
         aiLinks: aiDest?.kind === "link" ? [{ targetIds: aiDest.targetIds, why: aiWhy }] : [],
         aiPlaces: aiDest && aiDest.kind !== "link" ? [{ destination: aiDest, why: aiWhy }] : [],
-        identical: (identical.data ?? []).filter((item) => row.unitIds.includes(item.unit_id)).map((item) => item.target_id),
+        identical: listIdenticalTargets(identical.data ?? [], row.unitIds),
         similar: similar.data?.items ?? [],
         headingPlaces: rowUnits.some(isBandHeading),
       }, (ids) => addPartnerTargets(ids, writtenMap)), isDrafting)
@@ -1365,7 +1369,44 @@ export function useAssignPage() {
     return { label: t("common.undo"), run: () => (stepTick.current === tick && commands.listUnrecorded().length === 0 ? undoStepRef.current("undo") : showToast(t("assign.pairDrag.undoStale"), "info")) };
   }
   const [bulk, setBulk] = useState<"delete" | null>(null);
-  const [confirmingIdentical, setConfirmingIdentical] = useState(false);
+  // 같은 글 모아 확정 판(F6 · D8) - 열려 있으면 오른쪽 칸 자리에 뜬다. toggled는 사람이 기본(문장 줄 켬 · 표 칸 줄 끔)을 뒤집은 줄, currentKey는 마지막에 누른 줄
+  const [identicalPanel, setIdenticalPanel] = useState<{ toggled: ReadonlySet<string>; currentKey: string | null } | null>(null);
+  // 판의 줄 - 서버 후보(짝마다 한 줄)를 Old 줄마다 한 줄로(lib/match-model). 위쪽 줄의 '같은 글 n'과 판이 같은 줄을 센다
+  const identicalLines = useMemo(() => {
+    const rowOf = new Map(rows.flatMap((item) => item.unitIds.map((id) => [id, item.key] as const)));
+    return buildIdenticalLines(identical.data ?? [], (unitId) => rowOf.get(unitId));
+  }, [identical.data, rows]);
+  const identicalToggled = identicalPanel?.toggled ?? null;
+  // 판에서 확정할 수 없는 줄 - 꺼진 채 잠기고 켠 수에서 빠진다. ① 참조 번호 확인 전 · 이동한 줄(여러 줄 잇기와 같은 판정, readManyBlockKey)
+  // ② 한 단위의 같은 글이 New 문서 둘에 걸친 줄 - 서버가 Remark 없이는 받지 않는다(duplicate_without_reason). 판은 사유 창을 열지 않으니 그 줄의 추천 카드로 잇는다
+  const identicalDocs = new Map<number, Set<number>>();
+  for (const item of identicalLines.length > 0 ? (identical.data ?? []) : []) {
+    const docId = findWrittenRow(item.target_id)?.target_doc_id;
+    if (docId !== undefined) identicalDocs.set(item.unit_id, (identicalDocs.get(item.unit_id) ?? new Set<number>()).add(docId));
+  }
+  const identicalBlocked = new Map(identicalLines.flatMap((line) => {
+    const blockKey = readManyBlockKey([line.rowKey]) ?? (line.unitIds.some((id) => (identicalDocs.get(id)?.size ?? 0) > 1) ? "assign.identical.twoDocs" : null);
+    return blockKey === null ? [] : [[line.rowKey, blockKey] as const];
+  }));
+  // 판에 그릴 묶음 - 열려 있을 때만 짓는다(줄마다 자리 미리보기를 New 문장 목록에서 읽는다)
+  const identicalDrawn = useMemo(() => {
+    if (identicalToggled === null) return [];
+    const rowUnits = new Map(rows.map((item) => [item.key, item.unitIds]));
+    return buildIdenticalView(identicalLines, identicalToggled, {
+      unitOf: (unitId) => unitMap.get(unitId),
+      rowUnitsOf: (rowKey) => rowUnits.get(rowKey) ?? [],
+      placeOf: (targetId) => {
+        const owner = writtenMap.get(targetId) ?? cellOwners.get(targetId);
+        // 자리 이름 - 칸이면 칸 자리("Table 2 · C-3"), 문장이면 절 경로의 마지막 마디
+        return owner ? { docId: owner.target_doc_id, docCode: owner.doc_code, place: cellPlaces.get(targetId) ?? (owner.section_path.split(" › ").at(-1) ?? "") } : undefined;
+      },
+      previewOf: (targetId) => buildPlacePreview(targetId, written),
+      blockOf: () => null,
+    });
+  }, [identicalToggled, identicalLines, rows, unitMap, writtenMap, cellOwners, cellPlaces, written]);
+  // 막힌 줄은 그린 뒤에 얹는다 - 막힘은 고름 · 보기마다 달라져 위 묶음(자리 미리보기까지 지은 것)을 다시 짓지 않게
+  const identicalGroups = identicalBlocked.size === 0 ? identicalDrawn : identicalDrawn.map((group) => ({ ...group, lines: group.lines.map((line) => { const blockKey = identicalBlocked.get(line.rowKey); return blockKey === undefined ? line : { ...line, isOn: false, blockKey }; }) }));
+  const identicalCounts = countIdentical(identicalLines, identicalToggled ?? NO_TOGGLED, (rowKey) => identicalBlocked.has(rowKey));
   const [resetScope, setResetScope] = useState<ResetScope | null>(null);
   const [openAcc, setOpenAcc] = useState<{ key: string; open: Set<string> }>({ key: "", open: new Set(["rec"]) });
   const accOpen = openAcc.key === toggleKey ? openAcc.open : new Set(["rec"]);
@@ -2968,7 +3009,11 @@ export function useAssignPage() {
   }
   /** 그 새 문장을 New 하나로 - 한/영 짝 문장은 함께 한 자리다(하나로 센다) */
   function buildManyNew(targetId: number, order: number, boxIds: readonly number[]): MultiLinkNew {
-    const targets = addPartnerTargets([targetId], writtenMap).map((id) => ({ key: id, lang: readTargetLang(id) ?? ("neutral" as const), partner_target_id: writtenMap.get(id)?.partner_target_id ?? null }));
+    return buildManyNewOf([targetId], order, boxIds);
+  }
+  /** 그 새 문장들을 한 줄이 갈 New 하나로 - 같은 글이 New 여러 곳에 있을 때(F6 1:다) 한 줄이 그 모두에 이어진다 */
+  function buildManyNewOf(targetIds: readonly number[], order: number, boxIds: readonly number[]): MultiLinkNew {
+    const targets = addPartnerTargets([...targetIds], writtenMap).map((id) => ({ key: id, lang: readTargetLang(id) ?? ("neutral" as const), partner_target_id: writtenMap.get(id)?.partner_target_id ?? null }));
     // 그 문장에 지금 이어진 Old - 문장당 출처 상한(200)을 셀 때 더한다
     const readSources = (id: number) => writtenMap.get(id)?.source_unit_ids ?? cellOwners.get(id)?.table?.cells.find((cell) => cell.target_id === id)?.source_unit_ids ?? [];
     return { order, targets, boxIds, linked: new Map(targets.map((target) => [target.key, readSources(target.key)])) };
@@ -3102,7 +3147,7 @@ export function useAssignPage() {
    * 여러 줄 잇기(F3-R4) - 누른 순간의 계획을 잡아 명령 하나로 세운다(요청 하나 · 되돌리기 한 번). 이은 뒤 여럿 고름과 New 고름을 비운다.
    * 그 줄들의 저장 안 한 초안은 버리고 알린다(한 줄 잇기와 같다). 앞의 장벽이 고름을 바꿀 수 있으면 ↵를 쌓아 두었다가 그 고름에서 다시 누른다
    */
-  function runLinkMany(plan: MultiLinkPlan, from: "enter" | "drop") {
+  function runLinkMany(plan: MultiLinkPlan, from: "enter" | "drop" | "panel") {
     if (!canEdit) return;
     if (from === "enter" && commands.isDeferring()) {
       if (commands.canQueueKey()) commands.enqueue({ kind: "key", key: "enter", shift: false, ctrl: false });
@@ -3878,27 +3923,64 @@ export function useAssignPage() {
     return t(message.key, { action: t(String(action)), target: label === "" ? "" : ` · ${label}` });
   }
 
-  function confirmIdenticalAll() {
-    // 표 칸 후보는 담지 않는다 - 카드에서 하나씩(F5 · D5, listBulkIdentical)
-    const items = listBulkIdentical(identical.data ?? []);
-    // 서버 상한(1000)씩 차례로 - revision은 후보 목록에 실려 온다
-    if (items.length > 0) {
-      // 나눠 보낸 요청 모두가 같은 step_key - Ctrl+Z 한 번에 한꺼번에 되돌아간다
-      const undo = buildUndo({ step_key: genId() });
-      const out = { n: 0 };
-      const seen = new Set(items.map((item) => `${item.unit_id}:${item.target_id}`));
-      runGlobal("assign.step.confirm_identical", async () => {
-        // 기다리는 사이 앞 명령이 바꾼 줄이 있다 - 창에서 본 것 가운데 지금도 후보인 것만
-        const now = (await listIdenticalCandidates(bundleId)).filter((item) => seen.has(`${item.unit_id}:${item.target_id}`));
-        out.n = now.length;
-        for (const batch of buildIdenticalBatches(now)) {
-          await confirmMatchesInBulk(bundleId, batch, undo);
-          markRecorded();
-        }
-        // 한 번에 확정도 서버가 짝을 정리하지만 어느 짝인지 알려 주지 않는다 - 짝 모양·문서 revision을 다시 받는다
-      }, () => t("match.identicalDone", { n: out.n }), true);
+  // --- 같은 글 모아 확정 판(F6-R4, D8) - 오른쪽 칸 자리에 열고, 켠 줄을 여러 줄 잇기 한 요청으로 확정한다(되돌리기 한 번) ---
+  function openIdentical() {
+    setIdenticalPanel({ toggled: new Set(), currentKey: null });
+    setCtxMenu(null);
+    unfoldSide();
+  }
+  function closeIdentical() {
+    setIdenticalPanel(null);
+  }
+  function toggleIdenticalRow(rowKey: string) {
+    const line = identicalLines.find((item) => item.rowKey === rowKey);
+    if (line) setIdenticalPanel((prev) => (prev === null ? prev : { ...prev, toggled: toggleIdenticalLine(line, prev.toggled) }));
+  }
+  function toggleIdenticalDoc(groupKey: string) {
+    const keys = new Set(identicalGroups.find((group) => group.key === groupKey)?.lines.map((line) => line.rowKey) ?? []);
+    // 잠긴 줄은 묶음 체크로도 켜지지 않는다 - 켤 수 있는 줄만 뒤집는다
+    const lines = identicalLines.filter((line) => keys.has(line.rowKey) && !identicalBlocked.has(line.rowKey));
+    setIdenticalPanel((prev) => (prev === null ? prev : { ...prev, toggled: toggleIdenticalGroup(lines, prev.toggled) }));
+  }
+  /** 판의 줄을 누름 - 그 Old 줄을 고르고 양쪽 용지를 그 자리로 보낸다(New 문장은 고르지 않는다 - 판을 연 동안 Enter는 판의 확정이다) */
+  function showIdenticalLine(rowKey: string) {
+    const line = identicalLines.find((item) => item.rowKey === rowKey);
+    const unitId = line?.unitIds[0];
+    const targetId = line?.targetIds[0];
+    if (unitId === undefined || targetId === undefined) return;
+    setIdenticalPanel((prev) => (prev === null ? prev : { ...prev, currentKey: rowKey }));
+    const docId = findWrittenRow(targetId)?.target_doc_id;
+    setPairViewDoc(null);
+    setMode("old");
+    pickRowKey(rowKey, unitId);
+    setChecked(new Set());
+    setCtxMenu(null);
+    // New 칸은 그 문장의 문서로 - 줄이 바뀌어도 이 문서에 머문다(jumpToOld와 같다)
+    if (docId !== undefined) setManualNewDoc({ key: rowKey, docId });
+    if (view.single) changeView({ single: false });
+    setJump({ side: "new", id: targetId, other: unitId });
+  }
+  /**
+   * 켠 줄을 확정한다 - 여러 줄 잇기와 같은 명령 하나(link_many: groups/save 한 요청 = 되돌리기 한 번, 변경 종류는 서버가 정한다).
+   * 판을 연 뒤 이미 정해진 줄은 건너뛰고 수를 알린다(Review Focus 2), 지금 확정할 수 없는 줄(참조 번호 확인 전 등)은 처음부터 담기지 않는다. 한 요청 상한을 넘으면 일부만 보내지 않고 막는다(Review Focus 5)
+   */
+  function confirmIdentical() {
+    if (identicalPanel === null || !canEdit) return;
+    const picked = identicalLines.filter((line) => !identicalBlocked.has(line.rowKey) && isIdenticalLineOn(line, identicalPanel.toggled));
+    if (picked.length === 0) return;
+    const readSources = (targetId: number) => writtenMap.get(targetId)?.source_unit_ids ?? cellOwners.get(targetId)?.table?.cells.find((cell) => cell.target_id === targetId)?.source_unit_ids;
+    const stale = new Set(listStaleLines(picked, (unitId) => unitMap.get(unitId)?.status === "unassigned", (targetId) => readSources(targetId)?.length === 0).map((line) => line.rowKey));
+    const live = picked.filter((line) => !stale.has(line.rowKey));
+    const skipped = picked.length - live.length;
+    const olds = new Map(listManyOlds(live.map((line) => line.rowKey)).map((old) => [old.rowKey, old]));
+    const plan = planLinkPairs(live.flatMap((line, index) => { const old = olds.get(line.rowKey); return old ? [{ old, target: buildManyNewOf(line.targetIds, index, []) }] : []; }));
+    if (plan.kind === "too_many") {
+      showToast(t(MULTI_LINK_OVERFLOW_KEYS[plan.of], { n: plan.limit }), "error");
+      return;
     }
-    setConfirmingIdentical(false);
+    if (plan.kind === "in_order") runLinkMany(plan, "panel");
+    setIdenticalPanel(null);
+    if (skipped > 0) showToast(t("assign.identical.skipped", { n: skipped }), "info");
   }
 
   /** 고른 AI 추천을 한 번에 받는다 - 서버가 제안마다 사람의 저장 경로로 확정하고 한 되돌리기 단계로 남긴다. 그 사이 바뀐 것은 건너뛴 수로 알린다 */
@@ -4339,19 +4421,24 @@ export function useAssignPage() {
   // 이동한 뒤 - 그 자리가 그려지면 보이게 하고 번쩍인다(다른 문서를 받는 중이면 몇 프레임 기다린다)
   useEffect(() => {
     if (!jump) return;
-    let tries = 0;
+    // 자리마다 따로 기다린다 - 양쪽을 함께 보일 때 한쪽이 늦거나 없어도(거르기로 가려진 Old 줄) 다른 쪽은 제때 보인다
+    const left: Array<{ side: "old" | "new"; id: number; tries: number }> = [{ side: jump.side, id: jump.id, tries: 0 }];
+    if (jump.other !== undefined) left.push({ side: jump.side === "new" ? "old" : "new", id: jump.other, tries: 0 });
     let frame = requestAnimationFrame(function step() {
-      const el = jump.side === "new" ? findNewLine(document, jump.id) : findOldStrip(document, jump.id);
-      if (!el) {
-        // 받는 중인 New 문서는 올 때까지 기다린다
-        if (jump.side !== "new" || !liveRef.current.isNewLoading) tries += 1;
-        if (tries < 60) frame = requestAnimationFrame(step);
-        else setJump(null);
-        return;
+      for (const spot of [...left]) {
+        const el = spot.side === "new" ? findNewLine(document, spot.id) : findOldStrip(document, spot.id);
+        if (el) {
+          revealElement(el);
+          flashElement(el);
+        } else {
+          // 받는 중인 New 문서는 올 때까지 기다린다
+          if (spot.side !== "new" || !liveRef.current.isNewLoading) spot.tries += 1;
+          if (spot.tries < 60) continue;
+        }
+        left.splice(left.indexOf(spot), 1);
       }
-      revealElement(el);
-      flashElement(el);
-      setJump(null);
+      if (left.length === 0) setJump(null);
+      else frame = requestAnimationFrame(step);
     });
     return () => cancelAnimationFrame(frame);
   }, [jump]);
@@ -5346,6 +5433,12 @@ export function useAssignPage() {
       return true;
     }
     if (hit.kind === "hint") return false;
+    // 같은 글 판이 열려 있으면 Enter · Esc는 그 판의 것이다 - 확정 단추가 결정 단추 자리에 있다(D8)
+    if (identicalPanel !== null && (hit.entry.id === "confirm" || hit.entry.id === "escape")) {
+      if (hit.entry.id === "confirm") confirmIdentical();
+      else closeIdentical();
+      return true;
+    }
     // 장벽 뒤에 쌓아 두었다가 되살린 글쇠도 같은 규칙이다 - 합치기 글쇠가 아니면 무장을 푼다
     if (hit.entry.id !== "merge_next" && hit.entry.id !== "merge_prev" && mergeArmRef.current !== null) setMergeArm(null);
     const noise = readNoiseKey(hit.entry.id, noisePick);
@@ -5658,7 +5751,7 @@ export function useAssignPage() {
     setManualNewDoc, toggleKey, liveDoc, isNewDocOpen, newDocId, newAiReturn, setNewAiReturn, isComposedDoc, newFileId, newLoad, newView, newModel, newTabs, composedDoc,
     newRows, headingNotes, sectionMarks, joinableIds, templateTitles, linkPairs, view, changeView, zoomPane, setPanes, askAiScope,
     aiMenuItems, remarkEdit, setRemarkEdit, focusAfterRef, firstTextRef, busy, isAnyPending, isGlobalPending: focusCtl.isGlobalPending, paperPending, pendingDeletes, expectedNumbers, editConfirm, answerEditConfirm, cancelEditConfirm, canUndoNow, queueFailure, queueGlobal, retryCommand: commands.retry, discardCommands: commands.discard,
-    oldPaneRef, undoState, bulk, setBulk, runBulkDelete, bulkMerge, bulkUnwrap, runBulkMerge, runBulkUnwrap, bulkClear, bulkLangKo, bulkLangEn, bulkActions, runBulkClear, runBulkLang, runReset, confirmRemark, closeRemark, confirmingIdentical, setConfirmingIdentical,
+    oldPaneRef, undoState, bulk, setBulk, identicalPanel, identicalGroups, identicalCounts, openIdentical, closeIdentical, toggleIdenticalRow, toggleIdenticalDoc, showIdenticalLine, confirmIdentical, runBulkDelete, bulkMerge, bulkUnwrap, runBulkMerge, runBulkUnwrap, bulkClear, bulkLangKo, bulkLangEn, bulkActions, runBulkClear, runBulkLang, runReset, confirmRemark, closeRemark,
     resetScope, setResetScope, accOpen, toggleAcc, saveUnits, slots, aiUnfilled, draftPlace, draftSectionKey, draftPosition, newDraft,
     draftSlotKey, placeResolved, canPlaceClick, pickedSpotKey, setCarvePick, carve, carveText, clearCarve, togglePairViewByButton,
     pairFrom, setPairFrom, mergeArm, keyRange, setRefEntryId, pairSource, isLeftPairPick, isRightPairPick, captionPickBundle, setCaptionPick, startCaptionPick, selectToc, selectRow, openNewCtxMenu, openSolo, goToUnit, moveRow, hasUnitDraft,
@@ -5668,7 +5761,7 @@ export function useAssignPage() {
     rewrapTable, unwrapTable, unwrapAi, newUnwrapAi, tableFollow, leftTools, rightTools, rightShape, describeEditConfirm, pairGrip, clearNoise, openNoiseReason, confirmNoiseReason, closeNoiseReason, noisePick, runCaptionRefChange, switchShapeMode, switchToPair,
     applySplitSuggestion, dismissSplitSuggestion, splitPendingIds, readPendingItem, selectNextSplit, selectNextRef, selectNextCaption,
     splitAtCut, handleOldDoubleClick, handleNewDoubleClick, carveShape, runCtx, runUnitAction, revertHeadings, planJoinIn, joinIn, renderOldActions, readReasonNeed,
-    runSave, runClear, runUndoStep, confirmIdenticalAll, acceptAll, markNew, placeManage, pickDestination, pickNewSentence, pressNewBox, showNewDoc, jump, unlinkCell, pickBar, renderPickBar, linkWait, setLinkWait, handleBlankClick, checkedNew, newSkipped, bulkSide, pressEnter, primaryLink, primaryLinkLabel, pressLinkMany, manyNumbers,
+    runSave, runClear, runUndoStep, acceptAll, markNew, placeManage, pickDestination, pickNewSentence, pressNewBox, showNewDoc, jump, unlinkCell, pickBar, renderPickBar, linkWait, setLinkWait, handleBlankClick, checkedNew, newSkipped, bulkSide, pressEnter, primaryLink, primaryLinkLabel, pressLinkMany, manyNumbers,
     handleJoinPick, readJoinAfter, pickJoinMenu, pickPlaceSpot, pickOwnAiLine, jumpToNew, openNewDoc, showInNew, jumpToOld,
     pickTemplateLine, fillTemplateMissing, isTemplateDrag, isOldDrag, finishPairPick, handleOldClick, handlePrimary, startEdit,
     pickRecommendation, handleFramePress, primaryPlan, markRecHover, revealPick, setRevealPick, progress, renderPlaceLabel, listDestinationEls,

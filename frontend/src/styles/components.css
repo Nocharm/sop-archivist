@@ -2447,6 +2447,35 @@
   .dest-chip[data-source="identical"] { background: var(--st-ok-tint); color: var(--st-ok-ink); }
   .dest-acc-icon { color: var(--ink-3); flex: none; }
   .dest-card-pending { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; font-size: var(--fs-micro); font-weight: 600; color: var(--st-hold-ink); }
+  /* 같은 글 모아 확정 판(components/assign/identical-panel.tsx, F6 · D8) - 오른쪽 칸 자리의 줄 목록. 줄 = 체크 + 누르는 몸(Old 글 · 갈 곳 · 자리 미리보기).
+     마지막에 누른 줄은 왼쪽 띠(띠 쪽 모서리는 직각), 꺼 둔 줄은 글이 흐리다. 묶음 머리는 목록을 굴려도 위에 붙는다 */
+  .idn-counts { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-2); }
+  .idn-counts b { font-family: var(--font-mono); font-weight: 600; color: var(--ink); }
+  .idn-group { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; min-height: 32px; padding: 4px var(--pad); border-bottom: 1px solid var(--line); background: var(--sunken); font-size: var(--fs-cap); }
+  .idn-line { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; padding: 8px var(--pad) 9px calc(var(--pad) - 3px); border-bottom: 1px solid var(--line); border-left: 3px solid transparent; }
+  .idn-line[data-current] { border-left-color: var(--accent); }
+  .idn-line > .cbx { margin-top: 2px; }
+  .idn-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; border-radius: var(--r-1); text-align: left; cursor: pointer; }
+  .idn-body:hover .idn-place { color: var(--accent); }
+  .idn-old { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--ink); }
+  .idn-line:not([data-on]) .idn-old { color: var(--ink-3); }
+  .idn-to { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; font-size: var(--fs-micro); line-height: var(--lh-micro); color: var(--ink-3); }
+  .idn-place { font-family: var(--font-mono); color: var(--ink-2); transition: color var(--dur-fast); }
+  .idn-chip { padding: 0 5px; border: 1px solid var(--line-2); border-radius: var(--r-1); font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+  .idn-why { font-size: var(--fs-micro); line-height: var(--lh-micro); color: var(--st-hold-ink); }
+  .idn-foot { padding-top: 10px; }
+  /* New 문장 자리 미리보기(components/assign/place-preview.tsx) - 용지 조각: 앞뒤 줄은 흐리게 한 줄씩, 그 문장은 밑줄, 표 칸은 안쪽 테두리. 색은 용지 토큰(다크에서도 용지 색을 따른다) */
+  .place-pv { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; padding: 5px 8px 6px; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--paper); color: var(--paper-ink); font-family: var(--font-source); font-size: var(--fs-micro); line-height: var(--lh-micro); font-weight: 400; text-align: left; }
+  .place-pv-label { font-family: var(--font-mono); color: color-mix(in oklab, var(--paper-ink) 62%, var(--paper)); }
+  .place-pv-far { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: color-mix(in oklab, var(--paper-ink) 62%, var(--paper)); }
+  .place-pv-hit { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; text-decoration: underline 1.5px var(--accent); text-underline-offset: 3px; }
+  .place-pv-grid { display: grid; min-width: 0; border-top: 1px solid var(--tpl-rule); border-left: 1px solid var(--tpl-rule); }
+  .place-pv-grid > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; min-width: 0; padding: 2px 4px; border-right: 1px solid var(--tpl-rule); border-bottom: 1px solid var(--tpl-rule); overflow-wrap: anywhere; }
+  .place-pv-th { font-weight: 700; background: var(--tpl-head); }
+  .place-pv-grid > [data-hit] { outline: 2px solid var(--accent); outline-offset: -2px; }
+  /* 열을 덜어 낸 넓은 표 - 오른쪽 끝을 점선으로 */
+  .place-pv-grid[data-clipped] { border-right: 1px dashed var(--tpl-rule); }
+  .dest-card + .place-pv { margin-top: -2px; }
 
   .dest-tree, .tree-kids { grid-template-columns: minmax(0, 1fr); }
   .dest-tree { display: grid; gap: 1px; }
