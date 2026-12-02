@@ -1,7 +1,7 @@
 // 검토 요청 조건 카드 - Fail을 위, Pass를 아래로 나누고 각각 앞 몇 개만 보인 뒤 나머지 수를 센다.
 import { describe, expect, it } from "vitest";
 
-import { countOpenRows, GATE_STAGE, splitGates } from "./review-gates";
+import { countOpenRows, GATE_STAGE, pickOpenRowsLabel, splitGates } from "./review-gates";
 import { NEXT_ACTION_STAGE } from "./stages";
 
 const gate = (key: string, ok: boolean) => ({ key, ok });
@@ -34,6 +34,22 @@ describe("countOpenRows", () => {
     ];
     expect(countOpenRows(blockers)).toEqual({ rows: 5, figures: 1 });
     expect(countOpenRows([])).toEqual({ rows: 0, figures: 0 });
+  });
+});
+
+describe("pickOpenRowsLabel", () => {
+  it("counts figures apart from rows, like the next action title", () => {
+    // 다음 할 일은 "Decide 46 open rows and 3 figures" - 조건 줄도 같은 46 · 3을 말해야 한다(49가 아니라)
+    expect(pickOpenRowsLabel({ rows: 49, figures: 3 })).toEqual({ key: "gate.unitsFigures", vars: { n: 46, f: 3 } });
+  });
+
+  it("names only the figures when every open row is a figure", () => {
+    expect(pickOpenRowsLabel({ rows: 2, figures: 2 })).toEqual({ key: "gate.figures", vars: { f: 2 } });
+  });
+
+  it("keeps the plain wording without figures and passes when nothing is open", () => {
+    expect(pickOpenRowsLabel({ rows: 5, figures: 0 })).toEqual({ key: "gate.units", vars: { n: 5 } });
+    expect(pickOpenRowsLabel({ rows: 0, figures: 0 })).toEqual({ key: "gate.unitsOk", vars: {} });
   });
 });
 

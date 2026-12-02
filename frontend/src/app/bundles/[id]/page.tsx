@@ -51,7 +51,7 @@ import { useI18n } from "@/lib/i18n";
 import { countFiguresLeft, countPending, getDecidedPercent, listProgressParts, PROGRESS_PART_FILL } from "@/lib/progress-model";
 import { getLeftoverTranslationsHref, getNextActionHref, getStageHref, listStages, NEXT_ACTION_STAGE } from "@/lib/stages";
 import { useDelayedFlag } from "@/lib/use-delayed-flag";
-import { countOpenRows, GATE_STAGE, splitGates, type GateKey } from "@/lib/review-gates";
+import { countOpenRows, GATE_STAGE, pickOpenRowsLabel, splitGates, type GateKey } from "@/lib/review-gates";
 import { useLoaded, type Loaded } from "@/lib/use-loaded";
 
 type TFunc = (key: string, vars?: Record<string, string | number>) => string;
@@ -104,6 +104,7 @@ function buildGateLines(readiness: Readiness, semanticTotal: number, t: TFunc): 
   const noDocs = findIssue(blockers, "no_documents");
   const unresolved = findIssue(blockers, "unresolved_documents");
   const open = countOpenRows(blockers);
+  const openLabel = pickOpenRowsLabel(open);
   const targets = sumCounts(blockers, "targets_");
   const reasons = sumCounts(blockers, "duplicate_without_reason");
   const warnings = findIssue(blockers, "unacked_missing_text");
@@ -125,7 +126,7 @@ function buildGateLines(readiness: Readiness, semanticTotal: number, t: TFunc): 
     {
       key: "units",
       ok: open.rows === 0,
-      label: open.rows === 0 ? t("gate.unitsOk") : open.figures > 0 ? t("gate.unitsFigures", { n: open.rows, f: open.figures }) : t("gate.units", { n: open.rows }),
+      label: t(openLabel.key, openLabel.vars),
     },
     { key: "targets", ok: targets === 0, label: targets ? t("gate.targets", { n: targets }) : t("gate.targetsOk") },
     {
