@@ -386,17 +386,17 @@ def _read_outputs(db_path: pathlib.Path) -> tuple[Any, list[Any], list[list[str]
     from app.sop.outputs import build_output_c
     from app.sop.review import evaluate_readiness
     from app.sop.sheet_model import SHEET_NAMES, build_workbook_model
-    from app.sop.models import CaptionRef, TargetDocOutlineItem
+    from app.sop.models import CaptionRef, TargetDocOutlineItem, TargetHiddenSection
     from app.sop.snapshot import load_bundle_snapshot
 
     async def _load() -> Any:
         engine = create_async_engine(_async_url(db_path))
         try:
-            # 앱 코드는 head 스키마를 읽는다 — 그 표가 생기기 앞 리비전(caption_refs는 0021, 골격 사본은 0023)에서는 빈 표를 잠시 두고 읽은 뒤 지운다
+            # 앱 코드는 head 스키마를 읽는다 — 그 표가 생기기 앞 리비전(caption_refs는 0021, 골격 사본은 0023, 숨긴 구역은 0042)에서는 빈 표를 잠시 두고 읽은 뒤 지운다
             async with engine.begin() as conn:
                 created = [
                     model.__table__
-                    for model in (CaptionRef, TargetDocOutlineItem)
+                    for model in (CaptionRef, TargetDocOutlineItem, TargetHiddenSection)
                     if not await conn.run_sync(lambda sync, name=model.__tablename__: sync.dialect.has_table(sync, name))
                 ]
                 for table in created:
