@@ -119,7 +119,7 @@ function markAutoNumbers(root: HTMLElement, levels: ReadonlyMap<string, string>)
 
 /**
  * Unit과 짝지어진 자동 번호 문단에 Assign 번호 칸과 같은 서버 번호를 건다(data-ov-num, ::before 자리에 그린다). 건 문단 수를 돌려준다.
- * Unit마다 표지(정확히 찾은 문단 · 표 칸) 중 첫 자동 번호 문단 하나 - 한 문단을 나눈 Unit들은 앞 Unit(자리 조회 순서)의 값을 쓴다.
+ * Unit의 첫 표지가 정확히 찾은 문단 · 표 칸이고 그 문단이 자동 번호 문단일 때만 - 한 문단을 나눈 Unit들은 앞 Unit(자리 조회 순서)의 값을 쓴다.
  * 번호 칸이 비었거나(null) 짝이 없는 자동 번호 문단은 번호 없이 둔다. 그려 둔 원본을 다시 붙일 때도 불러 지금 값으로 다시 건다.
  */
 export function applyServerNumbers(root: HTMLElement, marks: ReadonlyMap<number, readonly PlaceMark[]>, numbers: ReadonlyMap<number, string | null>): number {
@@ -129,16 +129,12 @@ export function applyServerNumbers(root: HTMLElement, marks: ReadonlyMap<number,
   const claimed = new Set<HTMLElement>();
   let applied = 0;
   for (const [unitId, unitMarks] of marks) {
-    let target: HTMLElement | null = null;
-    for (const mark of unitMarks) {
-      if (mark.id === "" || !mark.exact || mark.paint === "table") continue;
-      const p = anchors.get(mark.id)?.closest<HTMLElement>("p") ?? null;
-      if (p?.classList.contains(AUTONUM_CLASS)) {
-        target = p;
-        break;
-      }
-    }
-    if (target === null || claimed.has(target)) continue;
+    // 첫 표지 하나만 - 서버는 번호를 Unit의 첫 조각에서 읽는다(numbering read_number_range spans[0]). 첫 조각이 타자 번호 문단이면
+    // 뒤 자동 번호 문단에 그 번호를 붙이지 않는다. 둘째 이후의 자동 번호 문단은 번호 없이 둔다
+    const first = unitMarks[0];
+    if (first === undefined || first.id === "" || !first.exact || first.paint === "table") continue;
+    const target = anchors.get(first.id)?.closest<HTMLElement>("p") ?? null;
+    if (target === null || !target.classList.contains(AUTONUM_CLASS) || claimed.has(target)) continue;
     claimed.add(target);
     const value = numbers.get(unitId)?.trim() ?? "";
     if (value === "") continue;

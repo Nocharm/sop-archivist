@@ -416,12 +416,16 @@ describe("renderOriginal", () => {
         listed("3", "Bullet item") +
         `<w:p><w:r><w:t>Plain</w:t></w:r></w:p>` +
         p("Heading1", "Annex") +
+        `<w:p><w:r><w:t>7.1 Procedure</w:t></w:r></w:p>` +
+        p("Heading2", "Steps") +
         `<w:sectPr/></w:body></w:document>`,
     );
     const file = await zip.generateAsync({ type: "blob" });
     // 목차 문단(p[1])은 짝이 없다. Unit 6은 Purpose 문단을 나눈 뒤 조각이라 앞 조각(Unit 1)의 번호를 따른다
     const at = (n: number) => [{ path: `document/body/p[${n}]`, page: 1 }];
     const places = [1, 2, 3, 4, 5, 6, 7].map((unitId) => ({ unit_id: unitId, blocks: at([2, 3, 4, 5, 6, 2, 7][unitId - 1]) }));
+    // Unit 8 = 타자 번호 문단 + 자동 번호 문단 - 서버는 번호를 첫 조각(타자 번호 7.1)에서 읽는다
+    places.push({ unit_id: 8, blocks: [...at(8), ...at(9)] });
     const numbers = new Map<number, string | null>([
       [1, "1"],
       [2, "1.1"],
@@ -430,6 +434,7 @@ describe("renderOriginal", () => {
       [5, null],
       [6, null],
       [7, null],
+      [8, "7.1"],
     ]);
 
     const planted = plantPlaceMarks(await readPartsToMark(file, places), places);
@@ -449,9 +454,15 @@ describe("renderOriginal", () => {
     expect(read("Bullet item")).toEqual({ auto: false, number: null }); // 글머리표는 그리개 그대로
     expect(read("Plain")).toEqual({ auto: false, number: null });
     expect(read("Annex")).toEqual({ auto: true, number: null }); // 번호 칸이 비면 번호도 없다
-    const shadowCss = [...root.querySelectorAll("style"), ...styles.querySelectorAll("style")].map((el) => el.textContent).join("\n");
-    const adopted = (root.adoptedStyleSheets ?? []).flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText)).join("\n");
-    expect(`${shadowCss}\n${adopted}`).toMatch(/sopa-ov-autonum/);
+    expect(read("7.1 Procedure")).toEqual({ auto: false, number: null });
+    expect(read("Steps")).toEqual({ auto: true, number: null }); // 첫 조각이 아닌 자동 번호 문단에 첫 조각의 번호를 붙이지 않는다
+    // 앱 모양 시트(그림자 뿌리) - 그리개 번호를 끄는 규칙과 서버 번호를 같은 ::before 자리에 그리는 규칙이 각각 있어야 한다
+    const appCss = [
+      ...[...root.children].filter((el) => el.tagName === "STYLE").map((el) => el.textContent ?? ""), // 만든 시트를 못 쓰는 환경(jsdom)의 자리
+      ...(root.adoptedStyleSheets ?? []).flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText)),
+    ].join("\n");
+    expect(appCss).toMatch(/p\.sopa-ov-autonum::before\s*\{\s*content:\s*none\s*!important;?\s*\}/);
+    expect(appCss).toMatch(/p\.sopa-ov-autonum\[data-ov-num\]::before\s*\{\s*content:\s*attr\(data-ov-num\)\s*!important;?\s*\}/);
 
     // 다시 열 때(그려 둔 원본을 옮겨 붙일 때) 지금 번호 칸 값으로 다시 건다
     applyServerNumbers(body, planted.marks, new Map([...numbers, [1, null], [7, "2"]]));
