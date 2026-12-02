@@ -51,8 +51,8 @@ const tableModel = makeModel({
   blocks: (id) => (id === 160 || id === 161 ? { kind: "table_cell", table_id: UNWRAPPED, row_index: id - 160, col_index: 0 } : id === 150 ? { kind: "table_cell", table_id: TABLE, row_index: 0, col_index: 0 } : {}),
   units: (id) => (id === 160 || id === 161 ? { kind: "cell_sentence", table_id: UNWRAPPED, row_index: id - 160 } : id === 150 ? { kind: "table", spans: [], table_id: TABLE } : {}),
   tables: [
-    { id: UNWRAPPED, table_index: 0, parent_table_id: null, part: "body", n_rows: 2, n_cols: 1, is_layout: true, is_band: false, anchor: null },
-    { id: TABLE, table_index: 1, parent_table_id: null, part: "body", n_rows: 1, n_cols: 1, is_layout: false, is_band: false, anchor: null },
+    { id: UNWRAPPED, table_index: 0, label: { kind: "table", number: "1", text: "Table 1", duplicate_index: 0 }, parent_table_id: null, part: "body", n_rows: 2, n_cols: 1, is_layout: true, is_band: false, anchor: null },
+    { id: TABLE, table_index: 1, label: { kind: "table", number: "2", text: "Table 2", duplicate_index: 0 }, parent_table_id: null, part: "body", n_rows: 1, n_cols: 1, is_layout: false, is_band: false, anchor: null },
   ],
 });
 const numberModel = makeModel({ hasNumbers: true, units: (id) => ({ number: { value: String(id), read: String(id), source: "auto", is_set: false, content_start: 0, from_text: false, note: null } as never }) });

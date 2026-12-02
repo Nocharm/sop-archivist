@@ -19,7 +19,7 @@ import { getMorphClassName } from "@/components/ui/morph-button";
 import { Collapse } from "@/components/ui/motion";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { Select } from "@/components/ui/select";
-import type { FollowItem, TableCounterpart, ViewBlock, ViewUnit } from "@/lib/api-sop";
+import type { FollowItem, TableCounterpart, TableLabel, ViewBlock, ViewUnit } from "@/lib/api-sop";
 import { formatAssignKey } from "@/lib/assign-keymap";
 import type { PendingPlace } from "@/lib/assign-focus-model";
 import { getBundleShape, getCaptionScope, isSentenceLike, type BundleShape } from "@/lib/caption-slot-model";
@@ -40,7 +40,7 @@ import { getPairHint, type PairHint, type PairHintUnit } from "@/lib/pair-hint-m
 import type { PickScope } from "@/lib/pick-scope-model";
 import { isDeletedLineOpen, readDeletedLine, type DeletedFold, type DeletedLine } from "@/lib/deleted-fold-model";
 import { buildNoiseBlock, describeNoiseUnit, listNoiseBlocks, readNoiseReason, shouldJoinNoiseCard, type NoiseKind } from "@/lib/toc-block-model";
-import { findUnwrapHeads, getRowUnwrapTable, getTableNumber } from "@/lib/unwrap-model";
+import { findUnwrapHeads, formatLabelName, getRowUnwrapTable, getTableName, isLabelRepeated } from "@/lib/unwrap-model";
 import { isUnwrapSuggestionUnchanged, readUnwrapMoves, type UnwrapLineMove } from "@/lib/unwrap-ai-model";
 import { buildStripRows } from "@/lib/figure-spot-model";
 import { findRowTable, keepFoldedHeads, resolveFolded } from "@/lib/table-tab-model";
@@ -1026,7 +1026,7 @@ export function Paper({
     const group = scope?.group;
     // 여럿 고른 동안은 덩어리 꼬리표(.check-tag)가 같은 자리를 쓴다
     if (!scope || !group || mark === undefined || (mark === "pair" && cardTops.has(unitId)) || rowChecks.size > 0) return null;
-    const label = mark === "pair" ? t("paper.group.pair") : t(groupTag?.isCellBox ? "paper.group.tableCells" : "paper.group.table", { n: group.table ?? "" });
+    const label = mark === "pair" ? t("paper.group.pair") : t(groupTag?.isCellBox ? "paper.group.tableCells" : "paper.group.table", { n: group.table ?? t("split.table") });
     return (
       <span className="group-tag" data-testid={`${groupTag?.testIdPrefix ?? testId}-group-${scope.boxId}`}>
         {label}
@@ -1474,7 +1474,13 @@ export function Paper({
     const isSelected = unit.id === selectedId || scope?.boxId === unit.id || (highlightIds?.has(unit.id) ?? false) || captions.some((piece) => piece.unitId !== null && piece.unitId === selectedId);
     const header = getBundleHeader(row, model);
     if (row.type === "table") {
-      return { head: <BundleHead head={header} selected={isSelected} testId={testId} caption={chips ?? undefined} captionMissing={isMissing} slotId={unit.id} actions={renderTableFoldButton(row.item.table.id)} />, slot: null };
+      const name = (
+        <>
+          {getTableName(row.item.table, t)}
+          {renderNameRepeat(row.item.table.label, `table-repeat-${row.item.table.id}`)}
+        </>
+      );
+      return { head: <BundleHead head={header} selected={isSelected} testId={testId} caption={chips ?? undefined} captionMissing={isMissing} slotId={unit.id} name={name} actions={renderTableFoldButton(row.item.table.id)} />, slot: null };
     }
     const slot = (
       <div
@@ -1488,7 +1494,15 @@ export function Paper({
         {chips ?? shared}
       </div>
     );
-    return { head: <BundleHead head={header} selected={isSelected} testId={testId} captionMissing={isMissing} hidePreview={hasCaption} />, slot };
+    // 그림 이름(F10) - 표 머리 줄과 같은 자리, 서버가 센 캡션 번호 이름
+    const figureLabel = unit.figure_label;
+    const figureName = figureLabel ? (
+      <>
+        {formatLabelName(figureLabel, t)}
+        {renderNameRepeat(figureLabel, `figure-repeat-${unit.id}`)}
+      </>
+    ) : undefined;
+    return { head: <BundleHead head={header} selected={isSelected} testId={testId} captionMissing={isMissing} hidePreview={hasCaption} name={figureName} />, slot };
   }
 
   /** 첫 행에서 올린 캡션(F7 ③)만 남은 표 행 - 표에서 빠져 캡션 자리에 있으니 다시 그리지 않는다 */
@@ -1724,16 +1738,24 @@ export function Paper({
     const table = tableId === undefined ? undefined : model.tables.get(tableId);
     if (!tableFold || !block || !table) return null;
     const links = tableFold.links?.get(block.tableId);
-    const values = { n: getTableNumber(table), caption: block.caption, rows: block.rows, cols: block.cols };
+    const values = { n: getTableName(table, t), caption: block.caption, rows: block.rows, cols: block.cols };
     return (
       <div key={`table-fold-${block.tableId}`} className="strip-row">
         <span className="strip-lead-gap" style={{ width: readTabWidth(row) + STRIP_LEAD_EXTRA }} />
         <button type="button" className="table-fold-line" aria-expanded={false} data-testid={`assign-table-folded-${block.tableId}`} onClick={() => tableFold.onToggle(block.tableId)}>
           <span className="table-fold-text">{t(block.caption === "" ? "assign.tableFold.lineBare" : "assign.tableFold.line", values)}</span>
+          {renderNameRepeat(table.label, `table-repeat-${table.id}`)}
           {links && <span className="table-fold-links">· {t("assign.newTable.links", { m: links.linked, n: links.total })}</span>}
         </button>
       </div>
     );
+  }
+
+  /** 표 · 그림 이름 옆 겹침 점 - 문서에 같은 이름이 또 있다(F10-R4). 툴팁은 용지의 useDelegatedTip이 data-tip으로 띄운다 */
+  function renderNameRepeat(label: TableLabel, testIdTail: string): ReactNode {
+    if (!isLabelRepeated(label)) return null;
+    const tip = t(label.kind === "figure" ? "paper.figureNameRepeated" : "paper.tableNameRepeated");
+    return <span className="table-name-repeat" role="img" aria-label={tip} data-tip={tip} data-testid={`${testId}-${testIdTail}`} />;
   }
 
   /** 표 탭에서 다른 표끼리 맞닿은 틈 - 본문에서는 사이에 글이 있던 두 표라 합치기를 두지 않는다 */
@@ -2001,6 +2023,12 @@ export function Paper({
     );
   }
 
+  /** 짝 표 고르기의 한글 표 이름 - 같은 문서의 표라 용지 표에서 읽는다(F10, 서버가 센 이름) */
+  function readTableName(tableId: number): string {
+    const table = model.tables.get(tableId);
+    return table ? getTableName(table, t) : t("split.table");
+  }
+
   /** 벗긴 영어 표 머리의 짝 표(D2-R3) - 애매하거나 사람이 정했거나 짝이 없다는 답이어도 후보가 있으면 고르기(후보 "표 n" + "짝 없음"), 짝이 정해졌으면 흐린 "표 n과 짝" */
   function renderFollow(tableId: number, isOff: boolean): ReactNode {
     const follow = strips?.unwrap?.follow;
@@ -2011,7 +2039,7 @@ export function Paper({
       const paired = answer.candidates.find((item) => item.table_id === answer.source_table_id);
       return paired ? (
         <span className="unwrap-ai-note follow-head-note" data-testid={`assign-follow-pair-${tableId}`}>
-          {t("assign.follow.paired", { n: paired.table_no })}
+          {t("assign.follow.paired", { n: readTableName(paired.table_id) })}
         </span>
       ) : null;
     }
@@ -2019,7 +2047,7 @@ export function Paper({
     const { value, choices } = listCounterpartChoices(answer);
     const options = [
       ...(value === PICK_VALUE ? [{ value: PICK_VALUE, label: t("assign.follow.pick"), disabled: true }] : []),
-      ...choices.map((choice) => ({ value: choice.value, label: choice.tableNo === null ? t("assign.follow.none") : t("assign.follow.table", { n: choice.tableNo }) })),
+      ...choices.map((choice) => ({ value: choice.value, label: choice.tableId === null ? t("assign.follow.none") : readTableName(choice.tableId) })),
     ];
     return (
       <Select

@@ -385,6 +385,13 @@ AI 없이 사람이 끝까지 가는 결정적 경로(계획 1). AI 층은 아�
 - 저장의 자리 받기(`TargetIn.position`, 문장 사이에 놓기)는 문서를 지금 보이는 순서로 굳힌 뒤(`target_placement.freeze_order` — 라우터가 되돌리기 단계 밖에서 불러 되돌려도 굳힌 순서는 남는다) 그 자리에 끼우고, 한 자리에 여럿이면 `arrange_new_targets` 순서(짝은 영어 먼저)다.
 - Excel의 모든 글 칸은 `write_text_cell` 하나로 쓴다(수식 방지).
 
+### 12.20 표 · 그림 이름 `table_labels.build_table_labels`(F10, Alembic 없음)
+
+- 원문 표 · 그림의 이름("Table 5" · "표 5" · 짝 표 "Table 5 / 표 5" · "Figure 3" · "번호 없는 표 n")은 이 순수 함수 하나가 읽을 때 센다(그림은 `build_figure_labels` — 묶인 캡션, 캡션을 같이 쓰는 그림은 첫 그림의 이름, 문서 보기 `units[].figure_label`에만) — 캡션 번호 읽기는 `renumber.find_caption_number`(머리의 복합 번호만 이 모듈이 문서 그대로 붙인다), 짝은 사람이 정한 `table_counterparts`(점수 짝은 쓰지 않는다 — 읽기마다 임베딩을 부르지 않는다).
+- 문서 보기(`sop_documents._build_view_tables` → `ViewTable.label`)와 결과물(`outputs._Index.table_labels` ← `build_snapshot_table_labels`, 스냅숏의 `TableInfo.document_id` · `table_counterparts`)이 같은 함수를 부른다. 화면은 받은 `label`만 쓰고 사본이 없다(`unwrap-model.getTableName`) — 표 순번 `table_index + 1`로 이름을 새로 짓지 않는다.
+- 겹친 이름은 `duplicate_index`(0 = 하나뿐, 1부터 차례)로만 알린다 — " (2)"와 점은 화면만, 결과물은 겹침 표시 없이. 번호 없는 이름은 문서 글이 아니라 앱 라벨이라 `unnumbered_index`를 싣고 `text`는 한글 기본값이다 — 결과물은 `format_label_text(label, LABELS[lang])`(`outputs._format_table_name`), 화면은 i18n(`unwrap-model.formatLabelName`)으로 제 언어를 짓는다. 한 장에 두 언어가 섞이지 않게 결과물에서 `text`를 바로 쓰지 않는다. 칸 자리 이름 `format_cell_place`("Table 2 · C-3", 첫 칸이 비면 "Table 2 · 행 3")는 뒤 기능(F5 · F11 · F18)이 쓴다.
+- 결과물의 표 틀(`output_labels`의 `cell_template` · `table_caption_template` · `table_source_template` · `noise_table_template`)은 `{table}`에 이름 전체를 받는다. `table_template`("표 {table}")은 다시 매긴 새 번호(`_format_bundle_label`)에만 남았다.
+
 ## 13. SOP 데모·E2E는 한 벌의 몰이를 쓴다
 
 - `backend/scripts/sop_demo_driver.py`(API로 업로드→편집→배정→검토까지 모는 쪽)를 E2E 테스트(`tests/test_sop_e2e.py`)와 데모 시드(`scripts/seed_sop_demo.py`)가 함께 쓴다.

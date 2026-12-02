@@ -26,7 +26,7 @@ const reason = (rows: MultiRow[], order: number[] = [1, 2, 3]) => {
 };
 
 function table(id: number): ViewTable {
-  return { id, table_index: id, parent_table_id: null, part: "body", n_rows: 2, n_cols: 2, is_layout: false, is_band: false, anchor: null };
+  return { id, table_index: id, label: { kind: "table", number: String(id + 1), text: `Table ${id + 1}`, duplicate_index: 0 }, parent_table_id: null, part: "body", n_rows: 2, n_cols: 2, is_layout: false, is_band: false, anchor: null };
 }
 const tables = new Map<number, ViewTable>([[4, table(4)], [5, table(5)]]);
 /** 표 단위 unitId의 줄 - 표 id는 unitId 10 → 4, 11 → 5 */

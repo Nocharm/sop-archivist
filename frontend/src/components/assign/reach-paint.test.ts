@@ -35,7 +35,7 @@ afterEach(() => {
 const item = (action: AssignMenuAction, over: Partial<AssignMenuItem> = {}): AssignMenuItem => ({ action, enabled: true, ...over });
 const cellSections: MenuSection[] = [
   { id: "cell", headKey: "assign.ctx.section.cell", headVars: { r: 2, c: 2 }, items: [item("split")] },
-  { id: "table", headKey: "assign.ctx.section.table", headVars: { n: 2 }, items: [item("clear"), item("table_layout"), item("delete")] },
+  { id: "table", headKey: "assign.ctx.section.table", headVars: { n: "Table 2" }, items: [item("clear"), item("table_layout"), item("delete")] },
 ];
 
 function renderMenu(readReach: (entry: AssignMenuItem) => MenuReach = () => ({ change: [], touch: [], around: [] })) {

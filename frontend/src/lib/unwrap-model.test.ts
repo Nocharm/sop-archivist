@@ -1,9 +1,15 @@
 // 벗긴 표 - 칸이 문단처럼 제자리에 펴지고(행 → 왼쪽부터), 줄이 어느 벗긴 표에 드는지, 묶음 머리 자리, 다듬기의 다시 표로 줄을 못 박는다.
 import { describe, expect, it } from "vitest";
 
-import type { DocumentView, ViewBlock, ViewTable, ViewUnit } from "./api-sop";
+import type { DocumentView, TableLabel, ViewBlock, ViewTable, ViewUnit } from "./api-sop";
+import { interpolateMessage } from "./i18n";
+import { MESSAGES } from "./i18n-messages";
 import { buildPaperModel, buildRows } from "./paper-model";
-import { countDecidedLines, findUnwrapHeads, getRowUnwrapTable, getTableNumber, getUnitUnwrapTable, listUnwrapScopes, orderUnwrappedRows } from "./unwrap-model";
+import { countDecidedLines, findUnwrapHeads, formatLabelBase, formatLabelName, getRowUnwrapTable, getTableName, getUnitUnwrapTable, isLabelRepeated, listUnwrapScopes, orderUnwrappedRows } from "./unwrap-model";
+
+/** 화면 문구 - 번호 없는 이름은 화면 언어로(F10) */
+const tIn = (lang: "en" | "ko") => (key: string, vars?: Record<string, string | number>) => interpolateMessage(MESSAGES[lang][key] ?? key, vars);
+const t = tIn("en");
 
 function makeBlock(id: number, seq: number, text: string, extra: Partial<ViewBlock> = {}): ViewBlock {
   return {
@@ -20,7 +26,7 @@ function makeUnit(id: number, spans: Array<[number, number, number]>, text: stri
 }
 
 function makeTable(id: number, tableIndex: number, isLayout: boolean): ViewTable {
-  return { id, table_index: tableIndex, parent_table_id: null, part: "body", n_rows: 2, n_cols: 2, is_layout: isLayout, is_band: false, anchor: null };
+  return { id, table_index: tableIndex, label: { kind: "table", number: String(tableIndex + 1), text: `Table ${tableIndex + 1}`, duplicate_index: 0 }, parent_table_id: null, part: "body", n_rows: 2, n_cols: 2, is_layout: isLayout, is_band: false, anchor: null };
 }
 
 function cell(id: number, seq: number, text: string, tableId: number, row: number, col: number): ViewBlock {
@@ -73,7 +79,24 @@ describe("unwrapped tables on the paper", () => {
     expect(getUnitUnwrapTable([units.get(21)!], model.unwrapped)).toBe(7);
     expect(getUnitUnwrapTable([units.get(10)!], model.unwrapped)).toBeNull();
     expect(getUnitUnwrapTable([units.get(41)!], model.unwrapped)).toBeNull(); // 표에 묶인 칸 문장
-    expect(getTableNumber(view.tables[1])).toBe(2);
+    expect(getTableName(view.tables[1], t)).toBe("Table 2");
+  });
+
+  it("names a table by the server label and numbers only the repeats after the first (F10)", () => {
+    const named = (text: string, duplicate_index: number): ViewTable => ({ ...makeTable(1, 0, false), label: { kind: "table", number: "5", text, duplicate_index } });
+    expect([getTableName(named("Table 5", 0), t), getTableName(named("Table 5", 1), t), getTableName(named("Table 5", 2), t)]).toEqual(["Table 5", "Table 5", "Table 5 (2)"]);
+    expect([isLabelRepeated(named("표 5", 0).label), isLabelRepeated(named("표 5", 1).label), isLabelRepeated(named("표 5", 2).label)]).toEqual([false, true, true]);
+  });
+
+  // 캡션 번호 이름은 문서 글 그대로, 번호 없는 이름은 앱 라벨이라 화면 언어를 따른다 - 영어 화면에 "번호 없는 표"가 섞이지 않는다
+  it("writes an unnumbered table or figure in the screen language and keeps caption names as written (F10)", () => {
+    const unnumbered: TableLabel = { kind: "table", number: null, text: "번호 없는 표 2", duplicate_index: 0, unnumbered_index: 2 };
+    const figure: TableLabel = { kind: "figure", number: null, text: "번호 없는 그림 1", duplicate_index: 0, unnumbered_index: 1 };
+    const korean: TableLabel = { kind: "table", number: "5", text: "표 5", duplicate_index: 2 };
+    expect([formatLabelName(unnumbered, t), formatLabelName(figure, t), formatLabelName(korean, t)]).toEqual(["Unnumbered table 2", "Unnumbered figure 1", "표 5 (2)"]);
+    expect([formatLabelName(unnumbered, tIn("ko")), formatLabelName(figure, tIn("ko"))]).toEqual(["번호 없는 표 2", "번호 없는 그림 1"]);
+    // 확인창의 ko 을/를은 겹침 표시 앞 이름에서 읽는다
+    expect(formatLabelBase(korean, t)).toBe("표 5");
   });
 
   it("counts the decided lines of an unwrapped table before asking the server", () => {

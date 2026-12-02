@@ -21,7 +21,7 @@
 | G2+b | `fix/assign-caution-tones` | 합침 | v1.7.9 · `20b3f46a` | vitest 3105 · lint · tsc · build OK · assign: 1599/1600(흔들림 1단계 단독 16 통과) · 대비 감사 통과 | 검토 막음 0 · 권함 1 고침(되살리기가 빨강) |
 | G2+c | `fix/pick-bar-reasons` | 합침 | v1.7.8 · `4d90f6b3` | vitest 3131 · lint · tsc · build OK · 고름 막대 스모크 | 검토 막음 0 · 권함 1 고침(이미 짝 · 꺼진 짝일 때 틀린 안내) |
 | G2+d | `fix/original-number-overlay` | 합침 | v1.7.10 · `fed1d908` | vitest 3106 · lint · tsc · build OK · Space preview · Original 88 | 검토 막음 0 · 권함 3 고침 · 회사 PC 실사례 다시 확인 필요 |
-| 3-A | `fix/caption-names` | 진행(구현 끝) | `74e50b2d` (wt `../sop-wt-caption-names`) | 게이트: vitest 3135 · lint · tsc · build · ruff · seed OK, pytest는 0020 1건 실패 → `74e50b2d`로 고침(전체 pytest 다시 필요) | 남은 것: 전체 pytest · 스모크(two-level pick · 표 탭 runTableFold · front matter · nested table Output A · unwrap ↺ Back to table · `outputs:`) · 검토(opus) · 합치기(→1.7.12, 3-B보다 먼저). 걱정: 영어 화면/Excel에도 '번호 없는 표 n'(표 언어 기준) · 그림 이름은 화면 미적용 · 짝 표 고른 직후 다음 로드부터 |
+| 3-A | `fix/caption-names` | 합침 | v1.7.12 · `69f472b0` | pytest 3908 · seed 15 · vitest 3151 · lint · tsc · ruff · build OK · 스모크 two-level · front matter · nested · tables tab · unwrap · 짝 표 · figures · outputs 241 | 검토 막음 0 · 권함 3 고침(번호 없는 이름 언어 · 그림 이름 · 짝 고른 뒤 다시 읽기) · `format_cell_place`의 '행 n'은 한글 그대로 — F5 · F11 · F18이 결과물에 쓸 때 언어 볼 것 |
 | 3-B | `feat/tobe-hide-sections` | 진행(구현 끝) | `f7b019ad` (wt `../sop-wt-tobe-hide-sections`) | 지휘자 게이트 아직(에이전트: vitest 3161 · 고친 범위 pytest) | 남은 것: `scripts/dev-worktree.sh seed`(0042) → 게이트 be fe build · 스모크(shaping tools · written New opens on its own · shape a written New sentence in place · New paper header/footer tabs · TOC block · front matter(Old DELETED 그대로) · `practice:`) · 검토(fable) · 3-A 합친 뒤 dev 합쳐 충돌 풀기(outputs · snapshot · sop_documents 겹침) · 합치기. **검토 때 꼭 볼 것**: 숨긴 구역 있는 New 문서에서 Order `PUT targets/order` 422 `order_mismatch`(버그로 보임), `single_language` 알림 수 · tidy · ref_map · open_translations에 D10 미반영, 숨김 풀기로 stale AI 제안 안 돌아옴, diff 1,139줄 · 28파일 |
 | 3-C | 인스펙터 시안(D8) | 세움 | https://claude.ai/artifact/Loq5k9SyBZooKpR4DQ3gdQ |  | 사용자 선택 기다림(db `answers`: d8 · band · chevron). 시안 추천 ③ 섞기 — 목록 판은 인스펙터, 묻는 띠는 박스 아래, 찾기는 용지 위 띠 |
 | G3 | 3단계 큰 게이트 | 대기 |  |  | D8 결정을 계획 4단계 머리에 |
@@ -59,6 +59,8 @@
   - **진행 방식(사용자 결정 2026-12-02)**: 단계 끝 큰 게이트에서 '계속'을 기다리지 않는다(스모크 · 감사는 그대로), 예외는 D8 선택과 비상 정지. 6단계 뒤 사용자 검토 한 번 — 그때 확인표(1·2단계 표 https://claude.ai/artifact/V731URuzfXKhTcdQWYe94d 꼴)를 3~6단계 + G2 보완 + 지난번 못 본 것(F2 Pair view 끌기 · 짝 제안 칩)으로.
   - 하위 에이전트 id는 새 세션에서 쓸 수 없다 — 새로 띄울 때 `brief-impl-v1650.md` · `brief-review-v1650.md` + 이 표 줄의 남은 것 · 보고 요지를 넘긴다(`Claude-Session` 줄은 새 세션 주소로). merge json은 `~/Documents/sop-orchestration/merge-json/`(g2a.json 등 꼴을 따름).
   - 스모크 흔들림(dev에도 있음, 회귀 아님): 'drag a box onto its same-language neighbour…'의 'three free sentences' 차례 의존, 'keys pressed during a slow save' · 'join two pieces from the gap' 부하 흔들림 — 단독으로 다시 돌려 확인.
+
+- 3-A: 영어 결과물 시험 기대 글 `번호 없는 표 n` → `Unnumbered table n`(`test_sop_outputs.py:320·321·766·767·791` · `test_sop_front_matter.py:991` · `test_sop_cell_link.py:169` · `test_sop_unwrap.py:180` · `test_sop_unwrap_nested.py:227`), `test_table_labels.py:222` 보기 `text`는 늘 한글 기본값, 스모크 `smoke/assign.mjs:30-37` `readTableName`이 화면(en)과 같게 짓는다(단계 수 그대로)
 
 ## 아침에 볼 것
 - 기존 스모크 차례 의존: 'a language change merges a neighbour pair…' 뒤에 'the grip reorders a pair card…'를 돌리면 손잡이 끌기 안내가 안 뜬다 — dev(3207754d)에서도 재현, 단독이면 통과. G2 FULL 스모크에서 다시 볼 것
