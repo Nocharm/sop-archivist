@@ -8,14 +8,16 @@ export type PickToolId = "split" | "merge_prev" | "merge_next" | "pair";
 export const PICK_TOOL_LABEL_KEYS: Record<PickToolId, string> = { split: "split.cutHere", merge_prev: "assign.ctx.mergePrev", merge_next: "assign.ctx.mergeNext", pair: "assign.ctx.pairPick" };
 
 const SAME = (key: string): { "*": string } => ({ "*": key });
-const SIDES = (key: string, base: string): { "*": string; merge_prev: string; merge_next: string } => ({ "*": key, merge_prev: `${base}Prev`, merge_next: `${base}Next` });
+/** 사유를 읽는 단추 - 손질 네 개, 그리고 짝 손질이 위 · 아래 이웃과 맺는 항목(pair_prev · pair_next) */
+export type PickReasonTool = PickToolId | "pair_prev" | "pair_next";
+const SIDES = (key: string, base: string): { "*": string } & Partial<Record<PickReasonTool, string>> => ({ "*": key, merge_prev: `${base}Prev`, merge_next: `${base}Next`, pair_prev: `${base}Prev`, pair_next: `${base}Next` });
 
 /**
  * 손질 단추가 흐린 까닭 - 메뉴 판정(assign-context-menu-model · split-menu-model · paper-model)이 아는 사유 → 단추 줄의 문구 키.
  * "*"는 모든 손질의 문구, 손질 이름이 있으면 그 손질만 다른 글(위 · 아래를 가려 적는다 - 단추 줄에는 "그쪽"이 가리킬 곳이 없다).
  * 새 사유가 메뉴 판정에 생기면 여기에 더한다(pick-bar-model.test.ts가 소스에서 사유를 찾아 빠진 것을 알린다)
  */
-export const PICK_REASON_KEYS: Record<string, { "*": string } & Partial<Record<PickToolId, string>>> = {
+export const PICK_REASON_KEYS: Record<string, { "*": string } & Partial<Record<PickReasonTool, string>>> = {
   "assign.ctx.why.readOnly": SAME("assign.ctx.why.readOnly"),
   "assign.ctx.why.notText": SAME("assign.ctx.why.notText"),
   "assign.ctx.why.tocLine": SAME("assign.ctx.why.tocLine"),
@@ -26,7 +28,7 @@ export const PICK_REASON_KEYS: Record<string, { "*": string } & Partial<Record<P
   "assign.ctx.why.noNeighbor": SIDES("assign.ctx.why.noNeighbor", "assign.pick.why.no"),
   "assign.ctx.why.neighborNotText": SIDES("assign.ctx.why.neighborNotText", "assign.pick.why.neighborNotText"),
   "assign.ctx.why.neighborUnsaved": SIDES("assign.ctx.why.neighborUnsaved", "assign.pick.why.neighborUnsaved"),
-  "split.menu.why.alreadyPaired": SAME("split.menu.why.alreadyPaired"),
+  "split.menu.why.alreadyPaired": { "*": "split.menu.why.alreadyPaired", merge_prev: "assign.pick.why.mergeAlreadyPaired", merge_next: "assign.pick.why.mergeAlreadyPaired" },
   "split.menu.why.noLanguage": SAME("split.menu.why.noLanguage"),
   "split.menu.why.notAdjacent": SAME("split.menu.why.notAdjacent"),
   "split.menu.why.notText": SAME("split.menu.why.notText"),
@@ -36,7 +38,7 @@ export const PICK_REASON_KEYS: Record<string, { "*": string } & Partial<Record<P
 };
 
 /** 메뉴 판정이 낸 사유를 그 손질 단추의 문구 키로 - 표에 없는 사유는 그대로(시험이 표의 빠짐을 잡는다) */
-export function readPickReasonKey(id: PickToolId, reasonKey: string): string {
+export function readPickReasonKey(id: PickReasonTool, reasonKey: string): string {
   const row = PICK_REASON_KEYS[reasonKey];
   return row?.[id] ?? row?.["*"] ?? reasonKey;
 }

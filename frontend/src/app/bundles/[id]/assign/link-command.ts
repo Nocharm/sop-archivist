@@ -29,7 +29,10 @@ function readMissingKey(id: PickToolId, items: readonly AssignMenuItem[], kind: 
   if (kind !== undefined && WHOLE_UNIT_KINDS.has(kind)) return "assign.pick.why.notSentence";
   if (kind === "caption" && (id === "merge_prev" || id === "merge_next" || id === "pair")) return "assign.pick.why.captionNoJoin";
   const other = OTHER_LANG_KEYS[id];
-  return other && items.some((item) => item.action === other.pairAction) ? other.key : MISSING_KEYS[id];
+  const pairItem = other ? items.find((item) => item.action === other.pairAction) : undefined;
+  if (!other || !pairItem) return MISSING_KEYS[id];
+  // 짝 항목이 켜져 있을 때만 "합치지 않고 짝으로" - 꺼졌으면(이미 짝 · 읽기 전용 · 저장 전 고름 …) 그 까닭이 실제 까닭이다
+  return pairItem.enabled ? other.key : readPickReasonKey(id, pairItem.reasonKey ?? other.key);
 }
 
 /** 손질 넷과 각각 할 일 - 다듬기 메뉴(buildUnitMenu의 edit)에서 고른다. 되는 것이 없으면 첫 항목의 까닭, 항목이 없으면 그 까닭(readMissingKey). 까닭은 단추 줄 문구 키(readPickReasonKey) */
@@ -38,6 +41,8 @@ export function readPickTools(items: readonly AssignMenuItem[], kind?: string): 
     const found = TOOL_ACTIONS[id].flatMap((action) => items.filter((item) => item.action === action));
     const item = found.find((candidate) => candidate.enabled) ?? found[0];
     if (!item) return { id, reasonKey: readMissingKey(id, items, kind), action: null };
-    return { id, reasonKey: item.enabled ? null : readPickReasonKey(id, item.reasonKey ?? MISSING_KEYS[id]), action: item.action };
+    // 짝 손질은 위 · 아래 이웃 항목이면 그 쪽의 문구로 읽는다("그쪽"이 가리킬 곳이 단추 줄에는 없다)
+    const reasonTool = item.action === "pair_prev" || item.action === "pair_next" ? item.action : id;
+    return { id, reasonKey: item.enabled ? null : readPickReasonKey(reasonTool, item.reasonKey ?? MISSING_KEYS[id]), action: item.action };
   });
 }
