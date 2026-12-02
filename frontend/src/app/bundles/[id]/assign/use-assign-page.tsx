@@ -2728,8 +2728,12 @@ export function useAssignPage() {
   }
 
   function buildTables(docId: number, unitIds: readonly number[]): Map<number, { rows: number; cols: number; cells: CellSource[] }> {
+    return buildTablesOf(readLiveView(docId), unitIds);
+  }
+
+  /** 그 보기의 표 단위 → 칸 문장과 표 크기 - 렌더 중에 부를 때는 그려진 보기(viewOf)를 넘긴다(liveRef는 아래에서 만든다) */
+  function buildTablesOf(source: DocumentView | null, unitIds: readonly number[]): Map<number, { rows: number; cols: number; cells: CellSource[] }> {
     const tables = new Map<number, { rows: number; cols: number; cells: CellSource[] }>();
-    const source = readLiveView(docId);
     if (!source) return tables;
     for (const unitId of unitIds) {
       const unit = source.units.find((item) => item.id === unitId);
@@ -3156,7 +3160,8 @@ export function useAssignPage() {
     // 번호 칸 번호 뒤 자리 - New 칸은 제 New 단위가 그 칸 글과 같을 때만(서버 load_new_cell_starts), Old 칸은 제 번호 열
     const newStartOf = (cell: { new_unit_id?: number | null; text: string }) => { const unit = cell.new_unit_id == null ? undefined : newModel?.units.get(cell.new_unit_id); return unit && unit.text === cell.text ? (unit.number?.content_start ?? 0) : 0; };
     const news = targetIds.flatMap((id) => { const target = writtenMap.get(id); return target?.kind === "table" && target.table ? [readNewTableSide(target.table, newStartOf)] : []; });
-    const olds = [...buildTables(docId, unitIds).values()].map((old) => ({ ...old, cells: old.cells.map((cell) => ({ ...cell, content_start: viewUnitMap.get(cell.id)?.number?.content_start ?? 0 })) }));
+    // 렌더 중(단추 줄 미리보기)에도 부른다 - 그려진 보기에서 읽는다(buildTables의 liveRef는 이 아래에서 만들어져 렌더 중에는 아직 없다)
+    const olds = [...buildTablesOf(viewOf(docId), unitIds).values()].map((old) => ({ ...old, cells: old.cells.map((cell) => ({ ...cell, content_start: viewUnitMap.get(cell.id)?.number?.content_start ?? 0 })) }));
     if (news.length === 0 || olds.length === 0) return null;
     const plans = olds.flatMap((old) => news.map((next) => planTableLink(old, next)));
     const taken = new Set<number>();
