@@ -65,7 +65,7 @@ from app.sop.snapshot import (
     UnitInfo,
 )
 from app.sop.status import get_cover_status
-from app.sop.table_labels import TableLabel, build_snapshot_table_labels, format_label_text
+from app.sop.table_labels import CellPlaceOut, TableLabel, build_snapshot_table_labels, format_label_text
 
 Lang = Literal["ko", "en"]  # 라벨 언어
 NumberOf = Callable[[TargetInfo], str]  # 새 문장 → 섹션 번호(없으면 빈 글)
@@ -1743,6 +1743,8 @@ class BundleCellOut(BaseModel):
     # 이미 쓴 문서의 칸만 — 새 문서 용지가 칸 조각(Unit)에 이 문장을 얹는 열쇠와 "신규"로 판단했는지. 엮은 문서의 칸은 null
     new_unit_id: int | None = None
     change_type: str | None = None
+    # 이미 쓴 문서의 칸만 — 칸 자리 이름 재료("Table 2 · C-3", F5-R2 · cell_places). 칸은 New 목록에 줄이 없어 카드 · 띠 · 고른 곳이 이것으로 적는다
+    place: CellPlaceOut | None = None
 
 
 class BundleTableOut(BaseModel):

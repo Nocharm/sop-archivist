@@ -397,6 +397,7 @@ def test_identical_candidates_are_unique_pairs(client: TestClient) -> None:
         {
             "unit_id": find_unit(fx.old_view, text)["id"], "target_id": _find_target(targets, text)["id"],
             "lang": "ko", "text": text, "unit_revision": 1, "target_revision": _find_target(targets, text)["revision"],
+            "parent_target_id": None, "place": None,
         }
         for text in ("합성 장비를 켠다.", "합성 기록을 남긴다.")
     ]
@@ -406,26 +407,48 @@ def test_identical_candidates_are_unique_pairs(client: TestClient) -> None:
     assert _get_candidates(client, fx.bundle_id) == expected[:1]
 
 
-def test_table_cells_are_not_identical_candidates(client: TestClient) -> None:
-    """칸 문장·칸 새 문장은 표와 한 관계 묶음이라 1:1 후보로 내지 않고, 한 번에 확정에 담아도 not_identical이다."""
+def test_new_table_cells_are_identical_candidates_but_old_cells_are_not(client: TestClient) -> None:
+    """New 칸 새 문장은 '동일' 후보(자리 이름 재료 포함, F5) — 묶인 Old 칸 문장은 여전히 아니다(표 ↔ 표는 F4).
+
+    한 번에 확정은 칸 짝만 담으면 표를 반만 정해 not_identical이고, 표와 나머지 칸을 신규로 함께 담으면 닫혀 확정된다.
+    """
     fx = _setup(
         client,
         p("합성 장비를 켠다.") + tbl([["합성 값", "Synthetic value"]]),
-        p("합성 값") + tbl([["합성 장비를 켠다.", "Synthetic item"]]),
+        p("합성 값") + p("Table 2. 합성 점검표") + tbl([["C-3", "합성 장비를 켠다."], ["", "Synthetic item"]]),
     )
     old_cell = find_unit(fx.old_view, "합성 값")
-    new_cell = _find_target(_load_targets(fx.new_doc["target_doc_id"]), "합성 장비를 켠다.")
+    targets = _load_targets(fx.new_doc["target_doc_id"])
+    new_cell = _find_target(targets, "합성 장비를 켠다.")
     paragraph = find_unit(fx.old_view, "합성 장비를 켠다.")
+    table = next(target for target in targets if target["kind"] == "table")
+    siblings = [target for target in targets if target["parent_target_id"] == table["id"] and target["id"] != new_cell["id"]]
+    pair = {"unit_id": paragraph["id"], "target_id": new_cell["id"]}
 
     candidates = _get_candidates(client, fx.bundle_id)
-    response = _bulk_confirm(
-        client, fx.bundle_id, {"identical": [_identical_in({"unit_id": paragraph["id"], "target_id": new_cell["id"]})]}
-    )
+    half = _bulk_confirm(client, fx.bundle_id, {"identical": [_identical_in(pair)]})
+    whole = _bulk_confirm(client, fx.bundle_id, {
+        "identical": [_identical_in(pair, target_revision=new_cell["revision"])],
+        "new": [{"target_id": row["id"], "revision": row["revision"]} for row in (table, *siblings)],
+    })
 
-    assert old_cell["group_unit_id"] is not None and new_cell["parent_target_id"] is not None
-    assert candidates == []
-    assert response.status_code == 422, response.text
-    assert response.json()["detail"] == {"code": "not_identical", "unit_id": paragraph["id"], "target_id": new_cell["id"]}
+    assert old_cell["group_unit_id"] is not None and new_cell["parent_target_id"] == table["id"]
+    assert candidates == [{
+        "unit_id": paragraph["id"], "target_id": new_cell["id"], "lang": "ko", "text": "합성 장비를 켠다.",
+        "unit_revision": 1, "target_revision": new_cell["revision"], "parent_target_id": table["id"],
+        "place": {
+            "label": {"kind": "table", "number": "2", "text": "Table 2", "duplicate_index": 0, "unnumbered_index": None},
+            "row_head": "C-3", "row": 0,
+        },
+    }]
+    assert half.status_code == 422, half.text
+    assert half.json()["detail"] == {"code": "not_identical", "unit_id": paragraph["id"], "target_id": new_cell["id"]}
+    assert whole.status_code == 200, whole.text
+    after = {row["id"]: row for row in _load_targets(fx.new_doc["target_doc_id"])}
+    assert (after[new_cell["id"]]["change_type"], after[new_cell["id"]]["status"]) == ("as_is", "confirmed")
+    assert {(after[row["id"]]["change_type"], after[row["id"]]["status"]) for row in (table, *siblings)} == {("new", "confirmed")}
+    group = _get_group_by_target(client, fx.bundle_id, new_cell["id"])
+    assert {target["id"]: target["source_unit_ids"] for target in group["targets"]}[new_cell["id"]] == [paragraph["id"]]
 
 
 # ── 한 번에 확정 ──────────────────────────────────────────────────────────────

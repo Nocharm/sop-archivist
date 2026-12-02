@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.sop.ai.constants import CANDIDATE_MIN_EMBED, CANDIDATE_MIN_TEXT
 from app.sop.models import TargetSentence
 from app.sop.written import WrittenRow, rank_new_candidates
 from tests.access_helpers import run_in_session
@@ -206,6 +207,35 @@ def test_new_candidates_ranks_identical_text_first(client: TestClient) -> None:
     assert (first["text"], first["basis"]) == ("합성 시료는 밀봉하여 보관한다.", "text")
 
 
+def test_new_candidates_include_table_cells_with_their_place(client: TestClient) -> None:
+    """New 표 칸 새 문장도 비슷 후보다(F5-R1) — 자리 이름 재료는 표 이름 · 그 행 첫 칸 글(비면 행 차례), 화면 New 목록은 그대로다."""
+    bundle_id, old_view, _ = _setup(
+        client, p("합성 점검 결과를 기록지에 남긴다."),
+        p("합성 서문이다.") + tbl([["C-3", "합성 점검 결과를 기록지에 남긴다."], ["", "합성 점검 결과를 기록지에 적는다."]]),
+    )
+    unit = find_unit(old_view, "합성 점검 결과를 기록지에 남긴다.")
+    written = _list_written(client, bundle_id)
+    (table,) = [row for row in written if row["kind"] == "table"]
+    cells = {cell["text"]: cell for cell in table["table"]["cells"]}
+
+    response = client.get(f"/api/bundles/{bundle_id}/units/{unit['id']}/new-candidates", headers=AUTHOR)
+
+    assert response.status_code == 200, response.text
+    by_id = {item["target_id"]: item for item in response.json()}
+    first, second = cells["합성 점검 결과를 기록지에 남긴다."], cells["합성 점검 결과를 기록지에 적는다."]
+    assert response.json()[0]["target_id"] == first["target_id"]
+    label = {"kind": "table", "number": None, "text": "번호 없는 표 1", "duplicate_index": 0, "unnumbered_index": 1}
+    assert by_id[first["target_id"]] == {
+        "target_id": first["target_id"], "target_doc_id": table["target_doc_id"], "doc_code": table["doc_code"],
+        "section_path": table["section_path"], "text": "합성 점검 결과를 기록지에 남긴다.", "basis": "text",
+        "place": {"label": label, "row_head": "C-3", "row": 0},
+    }
+    assert by_id[second["target_id"]]["place"] == {"label": label, "row_head": "", "row": 1}
+    # 목록의 칸도 같은 재료를 싣는다 — AI 제안 카드 · 고른 곳이 칸을 같은 이름으로 적는다
+    assert (first["place"], second["place"]) == ({"label": label, "row_head": "C-3", "row": 0}, {"label": label, "row_head": "", "row": 1})
+    assert all(row["kind"] != "sentence" or row["text"] != first["text"] for row in written)
+
+
 def test_new_candidates_hides_bundle_from_non_member(client: TestClient) -> None:
     """멤버가 아니면 묶음이 없는 것처럼 404 — 다른 묶음 읽기와 같은 규칙."""
     bundle_id, old_view, _ = _setup(client, p("합성 장비를 켠다."), p("합성 장비를 켠다."))
@@ -237,6 +267,11 @@ def test_rank_new_candidates_falls_back_to_text_without_vectors() -> None:
     ranked = rank_new_candidates("합성 장비를 켠다.", None, rows, {})
 
     assert [(target_id, basis) for target_id, _, basis in ranked] == [(1, "text")]
+
+
+def test_candidate_floors_stay_the_synthetic_values() -> None:
+    """표 칸을 넣어도 점수 기준 · 하한은 그대로다(F5-R3) — 합성 자료로 잡은 값이라 실제 자료로 다시 정한다(PROGRESS 남은 일)."""
+    assert (CANDIDATE_MIN_EMBED, CANDIDATE_MIN_TEXT) == (0.5, 0.2)
 
 
 def test_unassigned_merge_leaves_tobe_and_written_sentences_alone(client: TestClient) -> None:

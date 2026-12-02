@@ -22,6 +22,8 @@ from app.sop.ai.constants import CANDIDATE_MIN_EMBED, CANDIDATE_MIN_TEXT, CANDID
 from app.sop.ai.embeddings import load_cached_vectors
 from app.sop.ai.similarity import build_text_bigrams, compare_bigrams
 from app.sop.captions import is_caption_target, join_caption_texts
+from app.sop.cell_places import load_cell_places
+from app.sop.table_labels import CellPlaceOut
 from app.sop.errors import raise_rule
 from app.sop.groups import select_in_chunks
 from app.sop.hidden_sections import load_hidden_target_ids
@@ -38,6 +40,7 @@ from app.sop.models import (
     UnitRef,
 )
 from app.sop.outputs import BundleCellOut, BundleFigureOut, BundleTableOut, build_bundle_table
+from app.sop.segment import has_visible_char
 from app.sop.refs import REF_LANG, check_ref_text, find_leading_number, load_proposing_extractions, read_ref_state
 
 Basis = Literal["embedding", "text"]
@@ -88,9 +91,11 @@ class NewCandidateOut(BaseModel):
     target_id: int
     target_doc_id: int
     doc_code: str
-    section_path: str
+    section_path: str  # 칸 새 문장이면 그 칸이 든 표 줄의 절
     text: str
     basis: Basis
+    # New 표 칸 새 문장이면 그 칸의 자리 이름 재료("Table 2 · C-3", F5-R2) — 문장이면 null
+    place: CellPlaceOut | None = None
 
 
 @dataclass(frozen=True)
@@ -251,6 +256,11 @@ async def _load_bundle_children(
             source_unit_ids=cell_sources.get(row.id, []), revision=row.revision,
             new_unit_id=row.new_unit_id, change_type=row.change_type,
         ))
+    # 칸 자리 이름 재료(F5-R2) — 카드 · 띠 · 고른 곳이 AI 제안이 가리킨 칸까지 같은 이름으로 적는다
+    places = await load_cell_places(session, [cell.target_id for items in cells.values() for cell in items])
+    for items in cells.values():
+        for cell in items:
+            cell.place = places.get(cell.target_id)
     tables = {target.id: build_bundle_table(target.grid, cells[target.id]) for target in bundle_targets if target.kind == "table"}
     joined = {target_id: join_caption_texts(texts) for target_id, texts in captions.items()}
     return tables, {target_id: text for target_id, text in joined.items() if text is not None}, caption_ids
@@ -366,7 +376,10 @@ async def _find_partner_targets(session: AsyncSession, target_of_unit: dict[int,
 
 
 async def list_new_candidates(session: AsyncSession, bundle_id: int, unit_id: int) -> list[NewCandidateOut]:
-    """Old 단위 하나와 같은 언어의 이미 쓴 문서 문장(표·그림 제외) 중 가까운 것 — 출처가 있는 문장도 낸다(합침이 될 수 있다)."""
+    """Old 단위 하나와 같은 언어의 이미 쓴 문서 문장과 표 칸 새 문장(F5) 중 가까운 것 — 출처가 있는 문장도 낸다(합침이 될 수 있다).
+
+    점수 기준 · 하한(CANDIDATE_MIN_EMBED · CANDIDATE_MIN_TEXT)은 문장과 같다 — 합성 자료로 잡은 값이라 실제 자료로 다시 정한다.
+    """
     unit = (
         await session.execute(
             select(Unit.id, Unit.lang, Unit.text)
@@ -377,23 +390,32 @@ async def list_new_candidates(session: AsyncSession, bundle_id: int, unit_id: in
     ).one_or_none()
     if unit is None:
         raise_rule(404, "unit_not_found")
-    written = [
-        row for row in await list_written_sentences(session, bundle_id)
-        # 숨긴 구역의 문장은 후보가 아니다(F9-R3)
-        if row.kind == "sentence" and row.lang == unit.lang and not row.is_hidden
-    ]
-    rows = [WrittenRow(target_id=row.target_id, lang=row.lang, kind=row.kind, text=row.text) for row in written]
+    by_id: dict[int, tuple[WrittenSentenceOut, str]] = {}  # 후보 새 문장 id → (그 줄 · 견줄 글)
+    places: dict[int, CellPlaceOut | None] = {}  # 칸 후보의 자리 이름 재료 — 목록이 이미 실었다
+    for row in await list_written_sentences(session, bundle_id):
+        # 숨긴 구역의 문장은 후보가 아니다(F9-R3) — 숨긴 표의 칸도 함께 빠진다
+        if row.is_hidden:
+            continue
+        if row.kind == "sentence" and row.lang == unit.lang:
+            by_id[row.target_id] = (row, row.text)
+        # New 표 칸 새 문장도 후보다(F5-R1) — 화면 New 목록(list_written_sentences)은 그대로 두고 여기서만 편다
+        for cell in row.table.cells if row.table is not None else ():
+            if cell.lang == unit.lang and has_visible_char(cell.text):
+                by_id[cell.target_id] = (row, cell.text)
+                places[cell.target_id] = cell.place
+    rows = [WrittenRow(target_id=target_id, lang=unit.lang, kind="sentence", text=text) for target_id, (_, text) in by_id.items()]
     vectors = await load_cached_vectors([unit.text, *(row.text for row in rows)])
     ranked = rank_new_candidates(unit.text, vectors.get(unit.text), rows, vectors)
-    by_id = {row.target_id: row for row in written}
     return [
         NewCandidateOut(
             target_id=target_id,
-            target_doc_id=by_id[target_id].target_doc_id,
-            doc_code=by_id[target_id].doc_code,
-            section_path=by_id[target_id].section_path,
-            text=by_id[target_id].text,
+            target_doc_id=owner.target_doc_id,
+            doc_code=owner.doc_code,
+            section_path=owner.section_path,
+            text=text,
             basis=basis,
+            place=places.get(target_id),
         )
         for target_id, _, basis in ranked
+        for owner, text in [by_id[target_id]]
     ]

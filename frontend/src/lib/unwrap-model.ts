@@ -3,7 +3,7 @@
 // 표 안 표(F2): 벗긴 바깥 표의 칸 사이에 놓인 안쪽 표 줄(아직 표인 것)은 바깥 묶음에 든다. 안쪽 표도 벗기면 제 묶음 · 제 "다시 표로"다(겹마다 따로).
 // 명세: 2026-11-18-1-unwrap-standardize.md F1 · F2 · F12
 
-import type { TableLabel, ViewTable, ViewUnit } from "./api-sop";
+import type { CellPlace, TableLabel, ViewTable, ViewUnit } from "./api-sop";
 import { isBandHeading, type PaperModel, type PaperRow } from "./paper-model";
 import { orderUnwrappedLines } from "./unwrap-order-model";
 
@@ -95,6 +95,12 @@ export function formatLabelBase(label: TableLabel, t: Translate): string {
 export function formatLabelName(label: TableLabel, t: Translate): string {
   const base = formatLabelBase(label, t);
   return label.duplicate_index >= 2 ? `${base} (${label.duplicate_index})` : base;
+}
+
+/** 표 칸 자리 이름 "Table 2 · C-3" - 표 이름(겹침 표시 포함) · 그 행 첫 칸의 글, 첫 칸이 비면 "Table 2 · Row 3"(F5-R2).
+ *  결과물은 같은 재료를 서버 table_labels.format_cell_place(결과물 언어)로 짓는다 - 사이 글자 " · "도 같다 */
+export function formatCellPlace(place: CellPlace, t: Translate): string {
+  return `${formatLabelName(place.label, t)} · ${place.row_head || t("assign.cellPlace.row", { n: place.row + 1 })}`;
 }
 
 /** 표 이름 - 서버가 센 문서의 캡션 번호 이름(결과물 A 위치 칸과 같은 이름) */

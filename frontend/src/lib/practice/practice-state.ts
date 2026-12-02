@@ -33,6 +33,7 @@ import type {
   ViewUnit,
   WrittenSentence,
 } from "../api-sop";
+import { collectHiddenTargetIds } from "../classify-model";
 
 /** 표 하나의 한 모습 - 표 줄과 그 표의 Unit들 · 그 Unit끼리의 짝(D7: 백엔드가 벗기기 전 · 뒤를 찍어 둔다, 벗기면 칸 Unit이 새 짝으로 맺어진다) */
 export interface PracticeTableLook {
@@ -281,7 +282,8 @@ export function listWritten(state: PracticeState): WrittenSentence[] {
 
 /** GET …/units/{id}/new-candidates - 숨긴 구역의 문장은 후보가 아니다(백엔드 written.list_new_candidates) */
 export function listCandidates(state: PracticeState, unitId: number): NewCandidate[] {
-  const hidden = new Set(listWritten(state).filter((sentence) => sentence.is_hidden).map((sentence) => sentence.target_id));
+  // 숨긴 표의 칸 후보(F5)도 함께 빠진다 - 화면 · 서버와 같은 셈(collectHiddenTargetIds)
+  const hidden = collectHiddenTargetIds(listWritten(state));
   return clone((state.fixture.candidates[String(unitId)] ?? []).filter((candidate) => !hidden.has(candidate.target_id)));
 }
 

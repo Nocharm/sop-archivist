@@ -2,7 +2,8 @@
 // 저장 요청은 classify-model의 buildGroupSave(보낼 곳 link 포함)가 만들고, 여기는 묶음 합치기·함께 확정·짝 자동·추천 섞기·범위 규칙이다.
 
 import { getDestinationId, type Destination, type DestinationOption } from "./classify-model";
-import type { Group, NewCandidate, UnitLang, WrittenSentence } from "./api-sop";
+import type { CellPlace, Group, NewCandidate, TableLabel, UnitLang, WrittenSentence } from "./api-sop";
+import { formatCellPlace } from "./unwrap-model";
 
 /** 연결 저장 전에 줄 묶음과 고른 문장들의 묶음을 하나로 - 서버는 닫힌 묶음 전체를 받아야 저장한다 */
 export function mergeGroups(groups: Group[]): Group {
@@ -16,20 +17,53 @@ export function mergeGroups(groups: Group[]): Group {
 }
 
 export interface CoConfirmed {
-  kind: "unit" | "target";
+  /** table = 표 새 문장(글이 없다) - 화면이 표 이름과 cells(함께 확정되는 나머지 칸 수)로 적는다 */
+  kind: "unit" | "target" | "table";
   id: number;
   label: string;
+  cells?: number;
 }
 
-/** 확정 한 번이 함께 확정하는 것 - 줄 밖 단위와 고르지 않은 문장 중 아직 확정되지 않은 것(사람이 보고 누르게 보여 준다) */
+/**
+ * 확정 한 번이 함께 확정하는 것 - 줄 밖 단위와 고르지 않은 문장 중 아직 확정되지 않은 것(사람이 보고 누르게 보여 준다).
+ * 표 칸 하나를 이으면 표와 칸이 한 묶음이라 그 표와 나머지 칸이 함께 확정된다(F5) - 표는 한 줄로, 칸은 그 줄의 수로 센다.
+ */
 export function listCoConfirmed(group: Group, rowUnitIds: number[], picked: number[]): CoConfirmed[] {
   const units = group.units
     .filter((unit) => !rowUnitIds.includes(unit.unit_id) && unit.decision.status !== "confirmed")
     .map((unit): CoConfirmed => ({ kind: "unit", id: unit.unit_id, label: unit.display_id }));
+  const isOpen = (target: Group["targets"][number]) => !picked.includes(target.id) && target.status !== "confirmed";
   const targets = group.targets
-    .filter((target) => target.parent_target_id === null && !picked.includes(target.id) && target.status !== "confirmed")
-    .map((target): CoConfirmed => ({ kind: "target", id: target.id, label: target.confirmed_text || target.ai_text }));
+    .filter((target) => target.parent_target_id === null && isOpen(target))
+    .map((target): CoConfirmed => {
+      if (target.kind !== "table") return { kind: "target", id: target.id, label: target.confirmed_text || target.ai_text };
+      const cells = group.targets.filter((cell) => cell.parent_target_id === target.id && cell.cell_row !== null && isOpen(cell)).length;
+      return { kind: "table", id: target.id, label: "", cells };
+    });
   return [...units, ...targets];
+}
+
+/** New 표 줄의 표 이름 - 칸이 실어 온 자리 재료의 이름(서버가 문서 보기와 같게 센다). 칸이 없거나 재료가 없으면 null */
+export function readTableLabel(row: Pick<WrittenSentence, "table"> | undefined): TableLabel | null {
+  return row?.table?.cells.find((cell) => cell.place)?.place?.label ?? null;
+}
+
+/** 고른 New 하나를 고른 곳 상자의 줄로 - 문장 줄은 그대로, 칸 새 문장은 그 칸이 든 표 줄의 문서와 칸의 글 · 언어 · 출처(F5). 모르면 null */
+export function readPickedRow(
+  targetId: number,
+  written: ReadonlyMap<number, WrittenSentence>,
+  cellOwners: ReadonlyMap<number, WrittenSentence>,
+): WrittenSentence | null {
+  const row = written.get(targetId);
+  if (row) return row;
+  const owner = cellOwners.get(targetId);
+  const cell = owner?.table?.cells.find((item) => item.target_id === targetId);
+  if (!owner || !cell) return null;
+  return {
+    ...owner, target_id: cell.target_id, kind: "sentence", lang: cell.lang, text: cell.text, status: cell.status,
+    change_type: cell.change_type ?? null, source_unit_ids: cell.source_unit_ids, revision: cell.revision ?? owner.revision,
+    new_unit_id: cell.new_unit_id ?? null, partner_target_id: null, ref: null, ref_issue: null, table: null, figure: null, caption: null, caption_target_ids: [],
+  };
 }
 
 /** 한 언어 문장을 고르면 그 New 짝 문장도 늘 함께 - 줄에 그 언어 Old 조각이 없으면 줄의 조각이 출처가 되어 번역이 된다(제품 명세 §7.7) */
@@ -88,6 +122,36 @@ export function buildRecommendations(input: RecommendInput, expandLink: (targetI
   ].map((rec) => ({ ...rec, key: keyOf(rec.destination) }));
   const seen = new Set<string>();
   return all.filter((rec) => !seen.has(rec.key) && seen.add(rec.key)).slice(0, MAX_RECOMMENDATIONS);
+}
+
+type Translate = (key: string, vars?: Record<string, string | number>) => string;
+
+/** 후보(동일 · 비슷)가 실어 온 칸 자리 이름 - 새 문장 id → "Table 2 · C-3"(F5-R2). 문장 후보는 넣지 않는다 */
+export function buildCellPlaces(candidates: ReadonlyArray<{ target_id: number; place?: CellPlace | null }>, t: Translate): Map<number, string> {
+  return new Map(candidates.flatMap((item) => (item.place ? [[item.target_id, formatCellPlace(item.place, t)] as const] : [])));
+}
+
+/** 추천 카드 · 확정 단추가 적을 New 하나 - place는 칸 자리 이름(모르면 null) */
+export interface LinkCardTarget {
+  docCode: string;
+  section: string;
+  text: string;
+  place: string | null;
+}
+
+/** 이을 New 하나를 카드 글로 - 문장 줄은 그 줄, 칸 새 문장은 그 칸이 든 표 줄의 문서 · 절과 칸의 글(F5 - 칸은 목록에 줄이 없다). 모르면 null */
+export function readLinkCardTarget(
+  targetId: number,
+  written: ReadonlyMap<number, WrittenSentence>,
+  cellOwners: ReadonlyMap<number, WrittenSentence>,
+  places: ReadonlyMap<number, string>,
+): LinkCardTarget | null {
+  const row = written.get(targetId);
+  if (row) return { docCode: row.doc_code, section: row.section_path, text: row.text, place: places.get(targetId) ?? null };
+  const owner = cellOwners.get(targetId);
+  const cell = owner?.table?.cells.find((item) => item.target_id === targetId);
+  if (!owner || !cell) return null;
+  return { docCode: owner.doc_code, section: owner.section_path, text: cell.text, place: places.get(targetId) ?? null };
 }
 
 /** 아직 쓰지 않은 문서(숨긴 기능)로 보내라는 추천을 뺀다 - 잇기 · 삭제만 남는다. 칸 추천에 앞세운 칸 제목 자리도 함께 빠진다 */

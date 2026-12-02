@@ -5,7 +5,7 @@ import type { DocumentView, TableLabel, ViewBlock, ViewTable, ViewUnit } from ".
 import { interpolateMessage } from "./i18n";
 import { MESSAGES } from "./i18n-messages";
 import { buildPaperModel, buildRows } from "./paper-model";
-import { countDecidedLines, findUnwrapHeads, formatLabelBase, formatLabelName, getRowUnwrapTable, getTableName, getUnitUnwrapTable, isLabelRepeated, listUnwrapScopes, orderUnwrappedRows } from "./unwrap-model";
+import { countDecidedLines, findUnwrapHeads, formatCellPlace, formatLabelBase, formatLabelName, getRowUnwrapTable, getTableName, getUnitUnwrapTable, isLabelRepeated, listUnwrapScopes, orderUnwrappedRows } from "./unwrap-model";
 
 /** 화면 문구 - 번호 없는 이름은 화면 언어로(F10) */
 const tIn = (lang: "en" | "ko") => (key: string, vars?: Record<string, string | number>) => interpolateMessage(MESSAGES[lang][key] ?? key, vars);
@@ -97,6 +97,15 @@ describe("unwrapped tables on the paper", () => {
     expect([formatLabelName(unnumbered, tIn("ko")), formatLabelName(figure, tIn("ko"))]).toEqual(["번호 없는 표 2", "번호 없는 그림 1"]);
     // 확인창의 ko 을/를은 겹침 표시 앞 이름에서 읽는다
     expect(formatLabelBase(korean, t)).toBe("표 5");
+  });
+
+  // 칸 자리 이름(F5-R2) - 행 첫 칸 글은 문서 글 그대로, 비면 화면 언어의 행 차례, 표 이름은 formatLabelName과 같다
+  it("names a table cell place by its row head or the row number in the screen language (F5)", () => {
+    const unnumbered: TableLabel = { kind: "table", number: null, text: "번호 없는 표 1", duplicate_index: 0, unnumbered_index: 1 };
+    const repeated: TableLabel = { kind: "table", number: "2", text: "Table 2", duplicate_index: 2 };
+    expect(formatCellPlace({ label: repeated, row_head: "C-3", row: 0 }, t)).toBe("Table 2 (2) · C-3");
+    expect(formatCellPlace({ label: unnumbered, row_head: "", row: 2 }, t)).toBe("Unnumbered table 1 · Row 3");
+    expect(formatCellPlace({ label: unnumbered, row_head: "", row: 2 }, tIn("ko"))).toBe("번호 없는 표 1 · 행 3");
   });
 
   it("counts the decided lines of an unwrapped table before asking the server", () => {

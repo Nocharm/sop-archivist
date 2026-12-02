@@ -25,7 +25,7 @@
 | 3-B | `feat/tobe-hide-sections` | 합침 | v1.7.13 · `10d7f4ed` | pytest 3941 · seed 15 · vitest 3182 · lint · tsc · ruff · build OK · 스모크 assign: · outputs · drafting hidden · practice: · new documents: 1974 | 검토 막음 1(Order 422) · 권함 4 고침 · 재검토 막음 0 · 참고: `GET /ai/status` adoption.pending은 숨김을 거르지 않음 · 숨긴 표가 '번호 없는 표 1'이면 결과물엔 2만 보임 |
 | 3-C | 인스펙터 시안(D8) | 합침 | https://claude.ai/artifact/Loq5k9SyBZooKpR4DQ3gdQ |  | 답 2026-12-02: d8=③ 섞기 · band=box · chevron=다르게(장면 F′로 다시 물음, db `chevron2`) — 계획 4단계 머리에 적음 |
 | G3 | 3단계 큰 게이트 | 세움 | v1.7.13 · `64b2f7aa` | 고친 화면 스모크: 3-A 241 · 3-B(3-A 합친 뒤) 1974 ALL PASS | D8 답 기다림 — 답이 오면 계획 4단계 머리에 적고 4-A부터 |
-| 4-A | `fix/candidates-table-cells` | 진행 | (합치기 전) · `af66d7bf` | pytest 3949 · seed 15 · ruff · vitest 3178 · lint · tsc · build OK(dev 합친 뒤) · 스모크 assign: · practice: 1668 ALL PASS(검토 고침 전) | 검토 막음 0 · 권함 2 고침(`a75bd092`: 함께 확정 표 줄 · 고른 칸 머리, AI 칸 카드 자리 이름 — `/written-sentences` 칸에 `place`) · **남은 것: 스모크 `assign:,practice:,documents:` 다시 → merge.py → ship** · 배포 메모: 이미 AI 짝 계획이 선 묶음은 Match(Ask AI to match)를 다시 실행해야 짝 없는 New 표 칸 AI 제안이 생김(동일 · 비슷 카드의 칸 후보는 업데이트 즉시) · PROGRESS: 하한 0.5 · 0.2는 실제 자료로 다시 정할 일 |
+| 4-A | `fix/candidates-table-cells` | 합침 | v1.7.16 · `af66d7bf` | pytest 3949 · seed 15 · ruff · vitest 3178 · lint · tsc · build OK · 스모크 assign: · practice: · documents: 1984 ALL PASS | 검토 막음 0 · 권함 2 고침(`a75bd092`) · 배포 메모: AI 계획 다시 세워야 칸 AI 제안 |
 | 4-B | `feat/identical-normalize` | 대기 |  |  | 워크트리 준비됨 `../sop-wt-identical-normalize`(4-A 끝 `af66d7bf`에서 땀, 변경 없음) · Alembic 0043 · 관리자 목록 · 판은 D8 ③(인스펙터 자리, 장면 A) + 칸 미리보기 부품을 고른 추천 카드 아래에도(장면 D) |
 | 4-C | `feat/link-whole-table` | 대기 |  |  |  |
 | 4-D | `feat/assign-find` | 대기 |  |  |  |
