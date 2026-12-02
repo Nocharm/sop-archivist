@@ -80,6 +80,7 @@ import { genId } from "@/lib/id";
 import { buildTranslationDecision, isTranslationBlocked, listRowTranslations } from "@/lib/translation-decision";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { navigate } from "@/lib/nav-buffer";
+import { readUnitNumbers } from "@/lib/original-numbering-model";
 import { buildNewOverlay, hasStrayUnit, readUnlinkableKey } from "@/lib/new-overlay-model";
 import { planPairLink } from "@/lib/pair-link-model";
 import { readPairFollowOptions, readReleasedKey } from "@/lib/pair-follow-model";
@@ -1218,7 +1219,10 @@ export function useAssignPage() {
   const spaceOldPick = isSolo ? newUnitId : pickedBoxId;
   const spaceOriginalIds = spaceOldPick !== null && spaceRowIds.includes(spaceOldPick) ? [spaceOldPick, ...spaceRowIds.filter((id) => id !== spaceOldPick)] : spaceRowIds;
   // 양 단 원본 탭의 오른쪽 - New 칸 용지의 올린 파일(엮은 문서면 null = 원본 없음)과 마지막에 누른 New 박스부터의 고름. New 문서가 없으면 null
-  const spaceNewOriginal = newDocId === null ? null : { docId: newDocFile, unitIds: isNewShown && newPick.kind === "unit" ? [...newPick.unitIds].reverse() : [] };
+  // 원본 탭의 자동 번호 - Assign 번호 칸과 같은 서버 값(문서 보기 units[].number.value)만 보인다, 그리개는 세지 않는다
+  const spaceOriginalNumbers = useMemo(() => readUnitNumbers(oldView?.units), [oldView]);
+  const spaceNewNumbers = useMemo(() => readUnitNumbers(newView?.units), [newView]);
+  const spaceNewOriginal = newDocId === null ? null : { docId: newDocFile, unitIds: isNewShown && newPick.kind === "unit" ? [...newPick.unitIds].reverse() : [], numbers: spaceNewNumbers };
   const paneSlide = usePaneSlide(view.single);
   function changeView(patch: Partial<typeof view>) {
     // 보기 단추(한 단·양 단)·세로선 끝까지 접기는 Pair view를 끄고 눌린 보기로 간다 - 다시 그려진 Old 용지는 고른 조각(없으면 켜기 전 자리)을 보인다
@@ -2921,7 +2925,7 @@ export function useAssignPage() {
   const lastBoxId = hasSolo ? newUnitId : pickedId;
   const lastUnit = lastBoxId === null ? undefined : shape?.model.units.get(lastBoxId);
   const lastMenu = lastUnit ? buildUnitMenu(shape, lastUnit) : null;
-  const barTools = lastMenu ? readPickTools(lastMenu.edit) : [];
+  const barTools = lastMenu ? readPickTools(lastMenu.edit, lastUnit?.kind) : [];
   /** 이은 New 문장(칸 문장 포함)의 언어 - 목록에 아직 없으면 undefined */
   function readTargetLang(targetId: number): ViewUnit["lang"] | undefined {
     return writtenMap.get(targetId)?.lang ?? cellOwners.get(targetId)?.table?.cells.find((cell) => cell.target_id === targetId)?.lang;
@@ -3265,6 +3269,11 @@ export function useAssignPage() {
   /** 손질 단추 - 다듬기 메뉴의 그 일 */
   function runPickTool(id: PickToolId) {
     const tool = barTools.find((item) => item.id === id);
+    // 흐린 단추를 눌러도 까닭을 알린다 - 호버 툴팁을 못 보는 터치 · 키보드도 같은 문장을 읽는다
+    if (tool?.reasonKey) {
+      showToast(t(tool.reasonKey), "info");
+      return;
+    }
     if (tool?.action && lastUnit) runUnitAction(shape, lastUnit, tool.action);
   }
 
@@ -5550,7 +5559,7 @@ export function useAssignPage() {
     t, bundleId, bundle, canEdit, docs, oldDocs, oldDocIds, docViews, unitsKey, reloadData, tobe, tobeData, writtenList, identical,
     aiJobs, aiOn, aiBusy, suggestions, invalidUnitIds, readMarkStatus, readAiPlace, suggestedTargetUnits, unitMap, written, writtenMap, rows, rowMap,
     rowOfUnit, options, labelOptions, isDrafting, hiddenPlace, legacyMove, leftovers, isLeftoverOpen, setLeftoverSheet, openTranslations, translationBlocked, settleTranslations, goToTranslation, ready, showSkeleton, unsourced, mode, setMode, filter, counts, foldOpen, setFoldOpen, applyFilter, foldMatch,
-    clearRowPick, activeKey, row, pickedId, pickScope, keptOldId: panel.keptOldId, showKeptOld, enterUnsourced, spaceUnitIds, spaceOriginalIds, spaceNewOriginal, spacePickSeq, picks, newPick, newUnitId, panel, soloDocId, setSoloDocId, isSolo, isNewEdit, hasSolo, tocOpen, setTocOpen, tocPick, tocBlocks, checked,
+    clearRowPick, activeKey, row, pickedId, pickScope, keptOldId: panel.keptOldId, showKeptOld, enterUnsourced, spaceUnitIds, spaceOriginalIds, spaceOriginalNumbers, spaceNewOriginal, spacePickSeq, picks, newPick, newUnitId, panel, soloDocId, setSoloDocId, isSolo, isNewEdit, hasSolo, tocOpen, setTocOpen, tocPick, tocBlocks, checked,
     setChecked, newRemarks, setNewRemarks, joinMenu, setJoinMenu, ctxMenu, setCtxMenu, cutUnitId, focusNew,
     groupData, setDrafts, draft, editing, groupPending, savedDestination, destination, rowUnits, rowLangs, firstDecision, systemHold,
     reasonNow, setDraft, unsavedCount, leaveTo, setLeaveTo, rowLive, aiDest, aiWhy, isAiRow, recommendations, linkIds,

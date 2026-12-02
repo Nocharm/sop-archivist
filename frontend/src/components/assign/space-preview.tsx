@@ -79,13 +79,15 @@ export interface SpacePreviewProps {
   draft?: SheetDraft;
   /** 원본 보기가 따라갈 docId 문서의 Unit들 - 누른 박스가 맨 앞(unitIds와 달리 머리말 · 꼬리말 Unit을 본문 단위로 바꾸지 않는다) */
   originalUnitIds: readonly number[];
-  /** 양 단 보기 원본 탭의 오른쪽 - New 칸 문서(docId null = 앱에서 만든 문서라 원본 파일이 없다)와 New 고름의 Unit들. New 문서가 없으면 null */
-  newOriginal: { docId: number | null; unitIds: readonly number[] } | null;
+  /** docId 문서의 Unit id → Assign 번호 칸 값 - 원본 보기의 자동 번호는 이 값만 보인다 */
+  originalNumbers: ReadonlyMap<number, string | null>;
+  /** 양 단 보기 원본 탭의 오른쪽 - New 칸 문서(docId null = 앱에서 만든 문서라 원본 파일이 없다)와 New 고름의 Unit들 · 번호 칸 값. New 문서가 없으면 null */
+  newOriginal: { docId: number | null; unitIds: readonly number[]; numbers: ReadonlyMap<number, string | null> } | null;
   /** 양 단 원본 두 칸의 폭 비율 - 본 화면 세로선(D6), 시트 안 세로선은 없다 */
   split: number;
 }
 
-export function SpacePreview({ bundleId, sheet: sheetKind, enabled, docId, docCode, reloadKey, unitIds, pickSeq, picked, draft, originalUnitIds, newOriginal, split }: SpacePreviewProps) {
+export function SpacePreview({ bundleId, sheet: sheetKind, enabled, docId, docCode, reloadKey, unitIds, pickSeq, picked, draft, originalUnitIds, originalNumbers, newOriginal, split }: SpacePreviewProps) {
   const { t } = useI18n();
   const [space, setSpace] = useState<SpaceState>(SPACE_CLOSED);
   const [opens, setOpens] = useState(readSpacePreviewOpens);
@@ -381,10 +383,10 @@ export function SpacePreview({ bundleId, sheet: sheetKind, enabled, docId, docCo
             {originalSeen && docId !== null && (
               <div className="space-tab-pane">
                 {isParagraphs ? (
-                  <OriginalView bundleId={bundleId} docId={docId} pickedUnitIds={originalUnitIds} repeating={repeating} testId="space-original" />
+                  <OriginalView bundleId={bundleId} docId={docId} pickedUnitIds={originalUnitIds} repeating={repeating} numbers={originalNumbers} testId="space-original" />
                 ) : (
                   <div className="space-originals" style={{ "--split": `${split * 100}%` }}>
-                    <OriginalView bundleId={bundleId} docId={docId} pickedUnitIds={originalUnitIds} repeating={repeating} testId="space-original-old" />
+                    <OriginalView bundleId={bundleId} docId={docId} pickedUnitIds={originalUnitIds} repeating={repeating} numbers={originalNumbers} testId="space-original-old" />
                     {newOriginal?.docId == null ? (
                       // 그릴 원본이 없는 오른쪽 - 앱에서 만든 New 문서이거나 New 문서가 아직 없다(원본 칸과 같은 책상 · 안내 모양)
                       <div className="ov" data-testid="space-original-new" data-state={newOriginal === null ? "empty" : "none"}>
@@ -393,7 +395,7 @@ export function SpacePreview({ bundleId, sheet: sheetKind, enabled, docId, docCo
                         </div>
                       </div>
                     ) : (
-                      <OriginalView bundleId={bundleId} docId={newOriginal.docId} pickedUnitIds={newOriginal.unitIds} repeating={repeating} testId="space-original-new" />
+                      <OriginalView bundleId={bundleId} docId={newOriginal.docId} pickedUnitIds={newOriginal.unitIds} repeating={repeating} numbers={newOriginal.numbers} testId="space-original-new" />
                     )}
                   </div>
                 )}

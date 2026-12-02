@@ -1,13 +1,15 @@
 // 원본 DOCX를 그리고 그린 DOM을 다듬는 React 없는 모듈 - 표지 심은 부분 파일로 다시 묶어 docx-preview로 그린 뒤
 // 위험한 링크를 지우고, 종이 높이로 쪽을 나누고, 쪽 번호를 채우고, EMF·WMF 그림은 emf-converter로 PNG를 그리고 못 그린 것만 빗금 상자로 바꾼다.
-// 다시 묶을 때 목록 인스턴스를 abstractNum 기준으로 맞춘 뒤 그린다(lib/original-numbering-model) - backend docx_reader 카운터와 같은 뜻.
+// 목록 번호는 그리개의 카운터를 쓰지 않는다 - 번호 형식 수준의 문단은 그리개 번호를 끄고(sopa-ov-autonum), Unit과 짝지어진 문단에만
+// Assign 번호 칸과 같은 서버 값을 같은 ::before 자리에 넣는다(applyServerNumbers). 짝 없는 번호 문단(목차 등)은 번호 없이, 글머리표는 그리개 그대로.
 // 그리개(docx-preview · jszip)는 원본 탭을 처음 열 때 import()로만 불러온다 - 첫 화면 번들에 넣지 않는다.
 // 설계 2026-11-27-original-view(docs/architecture/decisions.md) §5.2·§5.3·§5.5
 
 import type JSZip from "jszip";
 
 import type { OriginalPlace } from "@/lib/api-sop";
-import { buildListInstanceMap, findNumberingPart, rewriteNumIds } from "@/lib/original-numbering-model";
+import { findNumberingPart, readNumberedLevels } from "@/lib/original-numbering-model";
+import { MARK_PREFIX, type PlaceMark } from "@/lib/original-place-model";
 import { PAGE_SLACK_PX, planPageBreaks, planRowBreaks, readCssLength, type FlowBox } from "@/lib/original-page-model";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -26,8 +28,10 @@ const SAFE_HREF_RE = /^(https?:|#)/i;
 const METAFILE_SRC_RE = /^data:(?:image\/(?:x-)?(?:emf|wmf)|application\/x-msmetafile)[;,]|\.(?:emf|wmf)(?:[?#]|$)/i;
 const METAFILE_PART_RE = /^word\/media\/.+\.(?:emf|wmf)$/i;
 const HEADER_FOOTER_PART_RE = /^word\/(?:header|footer)\d*\.xml$/;
-// 목록 번호(w:numPr)를 적을 수 있는 부분 - 본문 · 스타일 · 머리말 · 꼬리말 · 각주 · 미주
-const NUMBERED_PART_RE = /^word\/(?:document|styles|header\d*|footer\d*|footnotes|endnotes)\.xml$/;
+// 번호 형식 수준의 자동 번호 문단 - 그리개 번호(::before)를 끄고, 짝지어진 문단은 data-ov-num(서버 번호 + 번호 뒤 간격)을 같은 자리에 보인다
+const AUTONUM_CLASS = `${OV_CLASS}-autonum`;
+// 그리개가 자동 번호 문단에 다는 클래스 `sopa-ov-num-<numId>-<ilvl>` - 수준이 없는 꼴(-undefined)은 그리개도 그리지 않는다
+const NUM_CLASS_RE = new RegExp(`^${OV_CLASS}-num-(\\d+-\\d+)$`);
 
 const partPath = (key: string) => `word/${key}.xml`;
 
@@ -66,7 +70,7 @@ export async function renderOriginal(file: Blob, parts: Record<string, string>, 
     const marked = fillPageDefaults(body.includes("tblHeader") ? markHeaderRows(body) : body);
     if (marked !== body) zip.file(partPath("document"), marked);
   }
-  await alignListInstances(zip);
+  const levels = await readListLevels(zip);
   const repacked = await zip.generateAsync({ type: "blob" });
   // 그리개 <style>은 올린 문서에서 만든 글이다 - 문서에 붙이기 전에(붙이면 @import · url()을 바로 받으러 간다) 떼어 둔 곳에 그려 거른다
   const staging = host.ownerDocument.createElement("div");
@@ -89,24 +93,55 @@ export async function renderOriginal(file: Blob, parts: Record<string, string>, 
     mark.closest("tr")?.classList.add(HEAD_ROW_CLASS);
     mark.remove();
   }
+  markAutoNumbers(host, levels);
 }
 
-/** 같은 abstractNum을 가리키는 w:num들을 대표 numId 하나로 바꿔 쓴다 - 그리개는 카운터를 numId마다 따로 세서 Word와 번호가 달랐다(F19) */
-async function alignListInstances(zip: JSZip): Promise<void> {
+/** 번호 형식 수준들(lib/original-numbering-model readNumberedLevels) - numbering 부분이 없으면 빈 표 */
+async function readListLevels(zip: JSZip): Promise<Map<string, string>> {
   const rels = (await zip.file("word/_rels/document.xml.rels")?.async("string")) ?? null;
   const numbering = await zip.file(findNumberingPart(rels))?.async("string");
-  if (numbering === undefined) return;
-  const map = buildListInstanceMap(numbering);
-  if (map.size === 0) return;
-  await Promise.all(
-    Object.keys(zip.files)
-      .filter((name) => NUMBERED_PART_RE.test(name))
-      .map(async (name) => {
-        const xml = await zip.files[name].async("string");
-        const rewritten = rewriteNumIds(xml, map);
-        if (rewritten !== xml) zip.file(name, rewritten);
-      }),
-  );
+  return numbering === undefined ? new Map() : readNumberedLevels(numbering);
+}
+
+/** 번호 형식 수준의 자동 번호 문단에 AUTONUM_CLASS와 번호 뒤 간격(data-ov-suff)을 단다 - 이 문단들은 그리개 번호를 숨긴다(OV_SHADOW_CSS) */
+function markAutoNumbers(root: HTMLElement, levels: ReadonlyMap<string, string>): void {
+  if (levels.size === 0) return;
+  for (const p of root.querySelectorAll<HTMLElement>(`p[class*="${OV_CLASS}-num-"]`)) {
+    for (const name of p.classList) {
+      const suffix = levels.get(NUM_CLASS_RE.exec(name)?.[1] ?? "");
+      if (suffix === undefined) continue;
+      p.classList.add(AUTONUM_CLASS);
+      p.dataset.ovSuff = suffix;
+      break;
+    }
+  }
+}
+
+/**
+ * Unit과 짝지어진 자동 번호 문단에 Assign 번호 칸과 같은 서버 번호를 건다(data-ov-num, ::before 자리에 그린다). 건 문단 수를 돌려준다.
+ * Unit의 첫 표지가 정확히 찾은 문단 · 표 칸이고 그 문단이 자동 번호 문단일 때만 - 한 문단을 나눈 Unit들은 앞 Unit(자리 조회 순서)의 값을 쓴다.
+ * 번호 칸이 비었거나(null) 짝이 없는 자동 번호 문단은 번호 없이 둔다. 그려 둔 원본을 다시 붙일 때도 불러 지금 값으로 다시 건다.
+ */
+export function applyServerNumbers(root: HTMLElement, marks: ReadonlyMap<number, readonly PlaceMark[]>, numbers: ReadonlyMap<number, string | null>): number {
+  for (const p of root.querySelectorAll<HTMLElement>(`p.${AUTONUM_CLASS}[data-ov-num]`)) delete p.dataset.ovNum;
+  // 표지는 한 번에 모아 둔다 - Unit마다 querySelector로 찾으면 3천 Unit 문서에서 DOM을 3천 번 훑는다
+  const anchors = new Map([...root.querySelectorAll(`[id^="${MARK_PREFIX}"]`)].map((el) => [el.id, el]));
+  const claimed = new Set<HTMLElement>();
+  let applied = 0;
+  for (const [unitId, unitMarks] of marks) {
+    // 첫 표지 하나만 - 서버는 번호를 Unit의 첫 조각에서 읽는다(numbering read_number_range spans[0]). 첫 조각이 타자 번호 문단이면
+    // 뒤 자동 번호 문단에 그 번호를 붙이지 않는다. 둘째 이후의 자동 번호 문단은 번호 없이 둔다
+    const first = unitMarks[0];
+    if (first === undefined || first.id === "" || !first.exact || first.paint === "table") continue;
+    const target = anchors.get(first.id)?.closest<HTMLElement>("p") ?? null;
+    if (target === null || !target.classList.contains(AUTONUM_CLASS) || claimed.has(target)) continue;
+    claimed.add(target);
+    const value = numbers.get(unitId)?.trim() ?? "";
+    if (value === "") continue;
+    target.dataset.ovNum = `${value}${target.dataset.ovSuff ?? ""}`;
+    applied += 1;
+  }
+  return applied;
 }
 
 // 장 설정에 종이 크기 · 여백이 없을 때 Word가 쓰는 값(한국어 Word 기본 A4, 위아래 · 좌우 2.54cm) - 단위 twip(1/1440인치)
@@ -289,6 +324,9 @@ div.${OV_CLASS}-wrapper { background: transparent; padding: 16px 16px 0; }
 div.${OV_CLASS}-wrapper > section.${OV_CLASS} { background: var(--ov-paper); box-shadow: var(--shadow-1); margin-bottom: 16px; }
 /* 칠은 글자 밖으로 4px 번지고(그림자라 배치 · 쪽 나누기를 흔들지 않는다) 막대는 그 바깥 왼쪽 3px - 안쪽 막대는 첫 글자를 덮었다 */
 .is-ov-picked { background-color: var(--ov-paint) !important; box-shadow: 0 0 0 4px var(--ov-paint), -7px 0 0 0 var(--sheet-accent); }
+/* 자동 번호는 Assign 번호 칸과 같은 서버 값만 - 그리개 번호(카운터)는 끄고 짝지어진 문단만 같은 ::before 자리에 그 값을(그리개의 글꼴 · 들여쓰기는 그대로) */
+p.${AUTONUM_CLASS}::before { content: none !important; }
+p.${AUTONUM_CLASS}[data-ov-num]::before { content: attr(data-ov-num) !important; }
 .is-ov-flash { animation: ov-flash 700ms var(--ease-exit) both; }
 @keyframes ov-flash { 0%, 30% { outline: 3px solid var(--sheet-accent); outline-offset: 9px; } 100% { outline: 3px solid transparent; outline-offset: 9px; } }
 .${UNRENDERABLE_CLASS} { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; overflow: hidden; vertical-align: middle; padding: 2px; border: 1px solid var(--sheet-line-thin); background: repeating-linear-gradient(45deg, transparent 0 6px, var(--sheet-rail) 6px 8px); color: var(--sheet-ink); font: 600 10px / 1.2 var(--font-ui); text-align: center; white-space: normal; }

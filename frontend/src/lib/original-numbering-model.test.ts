@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildListInstanceMap, findNumberingPart, rewriteNumIds } from "./original-numbering-model";
+import { findNumberingPart, readNumberedLevels, readUnitNumbers } from "./original-numbering-model";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const LEVELS =
@@ -10,10 +10,9 @@ const LEVELS =
 
 const numbering = (inner: string) => `<?xml version="1.0"?><w:numbering xmlns:w="${W}">${inner}</w:numbering>`;
 const num = (id: string, abstractId: string, extra = "") => `<w:num w:numId="${id}"><w:abstractNumId w:val="${abstractId}"/>${extra}</w:num>`;
-const numPr = (id: string, level = 0) => `<w:numPr><w:ilvl w:val="${level}"/><w:numId w:val="${id}"/></w:numPr>`;
 
-describe("buildListInstanceMap", () => {
-  it("points every plain num of one abstract list at the smallest numId and leaves startOverride and numId 0 alone", () => {
+describe("readNumberedLevels", () => {
+  it("keys every num and level whose marker is a number, with the suffix after the marker", () => {
     const xml = numbering(
       `<w:abstractNum w:abstractNumId="0">${LEVELS}</w:abstractNum>` +
         num("1", "0") +
@@ -21,78 +20,59 @@ describe("buildListInstanceMap", () => {
         num("9", "0", '<w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride>'),
     );
 
-    const map = buildListInstanceMap(xml);
+    const levels = readNumberedLevels(xml);
 
-    expect(map.get("8")).toBe("1");
-    expect(map.has("1")).toBe(false); // 대표는 제자리
-    expect(map.has("9")).toBe(false); // 다시 세기의 뜻을 지킨다
-    expect(map.has("0")).toBe(false);
-    expect(map.size).toBe(1);
+    // 묶지 않는다 - 서로 다른 numId라도 같은 abstractNum의 수준이면 모두 번호 수준
+    expect([...levels.keys()].sort()).toEqual(["1-0", "1-1", "1-2", "8-0", "8-1", "8-2", "9-0", "9-1", "9-2"]);
+    expect(levels.get("8-2")).toBe("\t"); // suff 없음 = 탭(Word 기본)
   });
 
-  it("does not join nums whose abstract list follows a list style (numStyleLink)", () => {
+  it("leaves bullets, pictures, none and marker text without a level number out", () => {
     const xml = numbering(
-      `<w:abstractNum w:abstractNumId="3"><w:styleLink w:val="OutlineList"/>${LEVELS}</w:abstractNum>` +
-        `<w:abstractNum w:abstractNumId="4"><w:numStyleLink w:val="OutlineList"/></w:abstractNum>` +
-        num("5", "4") +
-        num("6", "4") +
-        num("7", "3"),
+      '<w:abstractNum w:abstractNumId="1">' +
+        '<w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="\u2022"/></w:lvl>' +
+        '<w:lvl w:ilvl="1"><w:numFmt w:val="none"/><w:lvlText w:val="%2"/></w:lvl>' +
+        '<w:lvl w:ilvl="2"><w:numFmt w:val="decimal"/><w:lvlText w:val="Note"/></w:lvl>' +
+        '<w:lvl w:ilvl="3"><w:numFmt w:val="bullet"/><w:lvlText w:val="%4"/></w:lvl>' +
+        '<w:lvl w:ilvl="4"><w:lvlText w:val="%5)"/><w:suff w:val="space"/></w:lvl>' +
+        '<w:lvl w:ilvl="5"><w:numFmt w:val="upperRoman"/><w:lvlText w:val="%6."/><w:suff w:val="nothing"/></w:lvl>' +
+        "</w:abstractNum>" +
+        num("3", "1"),
     );
 
-    const map = buildListInstanceMap(xml);
+    const levels = readNumberedLevels(xml);
 
-    expect(map.has("5")).toBe(false);
-    expect(map.has("6")).toBe(false);
-    expect(map.size).toBe(0);
+    // numFmt이 없으면 Word처럼 decimal
+    expect(Object.fromEntries(levels)).toEqual({ "3-4": "\u00a0", "3-5": "" });
   });
 
-  it("picks the representative among the nums that exist, by number not by text", () => {
+  it("skips lists that follow a list style and nums pointing at missing lists", () => {
     const xml = numbering(
-      `<w:abstractNum w:abstractNumId="2">${LEVELS}</w:abstractNum>` +
-        num("12", "2") +
-        num("10", "2") +
-        num("9", "2") +
-        num("11", "7"), // 없는 abstractNum을 가리키는 num은 묶지 않는다
+      `<w:abstractNum w:abstractNumId="4"><w:numStyleLink w:val="OutlineList"/></w:abstractNum>` + num("5", "4") + num("11", "7"),
     );
 
-    const map = buildListInstanceMap(xml);
-
-    expect(Object.fromEntries(map)).toEqual({ "10": "9", "12": "9" });
-  });
-
-  it("returns an empty map for broken or missing numbering", () => {
-    expect(buildListInstanceMap("<w:numbering").size).toBe(0);
-    expect(buildListInstanceMap("").size).toBe(0);
+    expect(readNumberedLevels(xml).size).toBe(0);
+    expect(readNumberedLevels("<w:numbering").size).toBe(0);
+    expect(readNumberedLevels("").size).toBe(0);
   });
 });
 
-describe("rewriteNumIds", () => {
-  const map = new Map([["8", "1"]]);
+describe("readUnitNumbers", () => {
+  it("reads the number cell value of every unit and null for units without a number cell", () => {
+    const units = [
+      { id: 1, number: { value: "1" } },
+      { id: 2, number: { value: null } },
+      { id: 3, number: null },
+    ];
 
-  it("rewrites numIds in paragraph and style numPr and keeps numId 0 and unmapped ids", () => {
-    const styles =
-      `<?xml version="1.0"?><w:styles xmlns:w="${W}">` +
-      `<w:style w:type="paragraph" w:styleId="Heading1"><w:pPr>${numPr("8")}</w:pPr></w:style>` +
-      `<w:style w:type="paragraph" w:styleId="Heading3"><w:pPr>${numPr("1", 2)}</w:pPr></w:style>` +
-      `<w:style w:type="paragraph" w:styleId="Plain"><w:pPr>${numPr("0")}</w:pPr></w:style></w:styles>`;
-    const body =
-      `<?xml version="1.0"?><w:document xmlns:w="${W}"><w:body>` +
-      `<w:p><w:pPr>${numPr("8", 1)}</w:pPr><w:r><w:t>A</w:t></w:r></w:p>` +
-      `<w:p><w:pPr>${numPr("9")}</w:pPr><w:r><w:t>B</w:t></w:r></w:p>` +
-      `<w:p><w:pPr>${numPr("0")}</w:pPr><w:r><w:t>C</w:t></w:r></w:p></w:body></w:document>`;
-
-    const readIds = (xml: string) =>
-      [...new DOMParser().parseFromString(xml, "application/xml").getElementsByTagNameNS(W, "numId")].map((el) => el.getAttributeNS(W, "val"));
-
-    expect(readIds(rewriteNumIds(styles, map))).toEqual(["1", "1", "0"]);
-    expect(readIds(rewriteNumIds(body, map))).toEqual(["1", "9", "0"]);
-  });
-
-  it("returns the same text when there is nothing to rewrite", () => {
-    const body = `<?xml version="1.0"?><w:document xmlns:w="${W}"><w:body><w:p><w:pPr>${numPr("9")}</w:pPr></w:p></w:body></w:document>`;
-
-    expect(rewriteNumIds(body, map)).toBe(body);
-    expect(rewriteNumIds(body.replace('w:val="9"', 'w:val="8"'), new Map())).toBe(body.replace('w:val="9"', 'w:val="8"'));
+    expect(readUnitNumbers(units)).toEqual(
+      new Map<number, string | null>([
+        [1, "1"],
+        [2, null],
+        [3, null],
+      ]),
+    );
+    expect(readUnitNumbers(undefined).size).toBe(0);
   });
 });
 

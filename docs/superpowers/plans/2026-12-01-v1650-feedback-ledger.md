@@ -17,6 +17,10 @@
 | 2-C | `feat/pair-rules` | 합침 | v1.7.6 · `a98e7ae8` | pytest 3879 · vitest 3013 · lint · tsc · ruff · build OK · 스모크 pair · Pair view · practice 396 | 검토 막음 1('둘 다'가 1:2 짝을 곧바로 풂) 고침 · 재검토 막음 0 · 따르기 창 · 칩 · 한 번에 맺기를 누르는 스모크 단계 없음 |
 | 2-D | `feat/multi-link-2-keys` | 합침 | v1.7.7 · `e9959152`(모음) | vitest 3105 · lint · tsc · build OK · ⇧G · multi-link · practice 124 → 40 | 검토 막음 0 · 권함 2 고침(목차 블록에서 고름 사라짐 · 설명서 New Ctrl) |
 | G2 | 2단계 큰 게이트 | 세움 | v1.7.7 · `fcb9f2ee` | FULL 스모크 2675 ALL PASS(첫 실행 2660/2663 → ⇧G 스모크 고침) · 대비 ALL PASS · 겹침 84 ALL PASS · 배치(DS=worst) 196 ALL PASS | 사용자 답 기다림 |
+| G2+a | `fix/new-multi-pick` | 진행 |  |  | 확인표: New 문서(한 단 · 양 단) 여러 줄 고르기 · ⇧G가 옛 방식 · 한 단은 안 됨 |
+| G2+b | `fix/assign-caution-tones` | 합침 | v1.7.9 · `20b3f46a` | vitest 3105 · lint · tsc · build OK · assign: 1599/1600(흔들림 1단계 단독 16 통과) · 대비 감사 통과 | 검토 막음 0 · 권함 1 고침(되살리기가 빨강) |
+| G2+c | `fix/pick-bar-reasons` | 합침 | v1.7.8 · `4d90f6b3` | vitest 3131 · lint · tsc · build OK · 고름 막대 스모크 | 검토 막음 0 · 권함 1 고침(이미 짝 · 꺼진 짝일 때 틀린 안내) |
+| G2+d | `fix/original-number-overlay` | 합침 | v1.7.10 · `fed1d908` | vitest 3106 · lint · tsc · build OK · Space preview · Original 88 | 검토 막음 0 · 권함 3 고침 · 회사 PC 실사례 다시 확인 필요 |
 | 3-A | `fix/caption-names` | 대기 |  |  |  |
 | 3-B | `feat/tobe-hide-sections` | 대기 |  |  | Alembic 0042 |
 | 3-C | 인스펙터 시안(D8) | 대기 |  |  | 지휘 세션이 만듦 |
@@ -58,3 +62,4 @@
 
 - G1 (2026-12-01): "계속" — 2단계 착수.
 - G2 (2026-12-02): "1단계, 2단계 같이 검토 한 번 할 테니 HTML 체크리스트" — 확인표 아티팩트 https://claude.ai/artifact/V731URuzfXKhTcdQWYe94d (db `checks`에 항목마다 state · note). 3단계는 사용자가 확인표를 마치고 답할 때까지 시작하지 않음.
+- 확인표 결과(2026-12-02): 문제 4(F14 문단 안 주황 · 끊기 빨강, F16 까닭 문구, F19 실제 문서 번호 밀림, F3 New ⇧G), 메모 4(New 고르기 가시성 · 띠 위치 · 확정 단추를 박스 근처에 · F2 문서 목록 쉐브론), 건너뜀 1(짝 제안 칩), 미입력 1(Pair view 끌기). 사용자: "먼저 고치고 3단계" — 보완 G2+a · b · c. 사용자 결정: **F19는 원본 보기에서 Unit과 짝지어진 문단의 자동 번호를 숨기고 Assign 번호 칸(서버 값)을 보인다, 짝 없는 문단(목차 등) 자동 번호는 숨김**(보완 G2+d `fix/original-number-overlay`), **F2 문서 목록 쉐브론 · 잇기 띠/확정 단추를 고른 박스 근처에는 3단계 D8 시안에 함께**.

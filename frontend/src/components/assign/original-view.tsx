@@ -22,12 +22,14 @@ export interface OriginalViewProps {
   pickedUnitIds: readonly number[];
   /** 글쇠를 꾹 누른 반복 중 - 움직임 없이 바로 간다 */
   repeating: boolean;
+  /** Unit id → Assign 번호 칸 값 - 원본의 자동 번호는 그리개가 세지 않고 이 값을 짝지어진 문단에 보인다(lib/original-numbering-model readUnitNumbers) */
+  numbers: ReadonlyMap<number, string | null>;
   testId: string;
 }
 
-export function OriginalView({ bundleId, docId, pickedUnitIds, repeating, testId }: OriginalViewProps) {
+export function OriginalView({ bundleId, docId, pickedUnitIds, repeating, numbers, testId }: OriginalViewProps) {
   const { t } = useI18n();
-  const { state, host, marks, pageCount, renderedDocId, retry } = useOriginalRender(bundleId, docId);
+  const { state, host, marks, pageCount, renderedDocId, retry } = useOriginalRender(bundleId, docId, numbers);
   const scroller = useRef<HTMLDivElement | null>(null);
   const target = pickFollowTarget({ renderedDocId, docId, pickedUnitIds, marks });
   const { page } = useOriginalFollow({ host, scroller, target, repeating, renderedDocId, pageCount });

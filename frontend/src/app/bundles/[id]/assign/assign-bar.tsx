@@ -43,7 +43,7 @@ export function AssignBar({ state }: { state: AssignPageState }) {
     if (plan === null) return null;
     return (
       <Tooltip key={action} label={plan.ok ? "" : t(plan.reasonKey)} suppressed={plan.ok}>
-        <button type="button" className="btn h-7" aria-disabled={plan.ok ? undefined : "true"} data-testid={spec.testId} onClick={() => plan.ok && spec.run()}>
+        <button type="button" className={action === "unassign" ? "btn danger-soft h-7" : "btn h-7"} aria-disabled={plan.ok ? undefined : "true"} data-testid={spec.testId} onClick={() => plan.ok && spec.run()}>
           <Icon size={14} strokeWidth={1.5} aria-hidden />
           {t(spec.label)}
         </button>
