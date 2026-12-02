@@ -186,6 +186,19 @@ def test_old_cells_end_with_the_whole_table_in_progress_and_outputs(client: Test
     assert find_unit(get_view(client, bundle.id, bundle.old_document_id), ELSEWHERE)["id"] in unit_rows
 
 
+@pytest.mark.parametrize(("new_cell", "change_type", "changed"), [("합성 결과", "as_is", 0), (LOOSE, "as_is", 0), (REWRITTEN, "rewritten", 1)])
+def test_output_a_counts_the_changed_cells_of_a_whole_table(client: TestClient, new_cell: str, change_type: str, changed: int) -> None:
+    """결과물 A의 표 줄이 표째로 이었음과 바뀐 칸 수를 싣는다(F4-R5 — Excel Change summary) — 저장과 같은 판정(plan_table_link)이다."""
+    bundle = make_match_bundle(client, tbl(CELLS), tbl([CELLS[0], ["합성 압력", new_cell]]))
+    table_unit, _, _ = link_whole_table(client, bundle)
+
+    (row,) = [row for row in read_json(client, bundle, "/outputs/a") if row["unit_id"] == table_unit]
+
+    (step,) = row["dest_steps"]
+    assert (step["is_whole_table"], step["change_type"], step["changed_cells"]) == (True, change_type, changed)
+    assert step["step_no"] == row["step_no"] == "Unnumbered table 1"  # 양쪽 다 캡션 없는 첫 표 — 이름은 결과물 언어(기본 en)
+
+
 # --- 자동 번호 칸 · 짝 표 ---
 
 GANADA = make_list(0, [("ganada", "%1.")], [1])

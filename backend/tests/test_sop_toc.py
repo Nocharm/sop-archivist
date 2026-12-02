@@ -265,7 +265,7 @@ def test_front_matter_and_contents_rows_are_struck(client: TestClient) -> None:
     fx = _setup(client)
 
     a_sheet = _get(client, fx, "export/preview")["sheets"][0]
-    col = a_sheet["column_keys"].index("old_text")
+    col = a_sheet["column_keys"].index("description")
     toc = [row for row in a_sheet["rows"] if row["toc"]]
     rest = [row for row in a_sheet["rows"][2:] if not row["toc"]]
 
@@ -291,11 +291,14 @@ def test_export_preview_marks_toc_rows_and_the_workbook_counts_them(client: Test
 
     preview = _get(client, fx, "export/preview")
 
-    a_sheet, b_sheet = preview["sheets"][0], preview["sheets"][1]
+    sheets = {sheet["name"]: sheet for sheet in preview["sheets"]}
+    a_sheet, tracking, b_sheet = sheets["Restructuring"], sheets["Tracking"], sheets["B Flow"]
     toc_rows = [row for row in a_sheet["rows"] if row["toc"]]
     assert len(toc_rows) == len(TOC_TEXTS)
-    status_index = a_sheet["column_keys"].index("status")
-    assert {(row["cells"][status_index]["text"], row["cells"][status_index]["tone"]) for row in toc_rows} == {
+    # 첫 시트에는 Status 열이 없다 — 상태는 줄의 화면 정보(meta), 칩 색은 같은 줄의 Tracking Status 칸
+    assert {row["meta"]["status"] for row in toc_rows} == {"deleted"}
+    status_index = tracking["column_keys"].index("status")
+    assert {(row["cells"][status_index]["text"], row["cells"][status_index]["tone"]) for row in tracking["rows"] if row["toc"]} == {
         ("Deleted", "del")
     }
     assert ["Contents · auto-deleted", str(len(TOC_TEXTS))] in [

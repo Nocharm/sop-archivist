@@ -429,10 +429,14 @@ def test_outputs_read_the_other_language_of_a_pair_link_as_translated(client: Te
     assert saved["change_type"] == "as_is"  # 읽을 때만 고친다
     excel = client.get(f"/api/bundles/{fx.bundle_id}/export.xlsx", params={"lang": "en"}, headers=AUTHOR)
     assert excel.status_code == 200, excel.text
-    sheet = load_workbook(BytesIO(excel.content))["A Comparison"]
-    (en_row,) = [cells for cells in sheet.iter_rows(values_only=True) if en["display_id"] in cells]
-    (ko_row,) = [cells for cells in sheet.iter_rows(values_only=True) if ko["display_id"] in cells]
-    assert "Translated" in en_row and "Translated" not in ko_row
+    # Excel은 짝을 한 행에 적는다 — 한글 줄은 그대로(=), 영어 줄은 번역 이음이라 Change summary에 둘 다(옛 줄 순서대로)
+    workbook = load_workbook(BytesIO(excel.content))
+    (pair_row,) = [
+        cells[0].row for cells in workbook["Tracking"].iter_rows(min_row=3)
+        if {ko["display_id"], en["display_id"]} <= {text for cell in cells for text in str(cell.value or "").split("\n")}
+    ]
+    changes = [cell.value for cell in workbook["Restructuring"][pair_row] if cell.value in ("= · Translated", "=", "Translated")]
+    assert changes == ["= · Translated"]
 
 
 def _upload_match_sentences(client: TestClient, fx: Fixture, texts: list[str]) -> list[dict]:

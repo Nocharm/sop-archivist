@@ -134,7 +134,7 @@ SOP 화면: `api-sop.ts`(SOP API 호출·응답 타입), 화면 규칙은 순수
 - 삭제류 아이콘 단추는 `morph-button.tsx` `MorphButton`(평소 아이콘, 호버 때 라벨이 펼쳐짐, `tone="danger"`), 빈 화면은 `empty-state.tsx` `EmptyState`(가운데 박스), 알림은 `toast.tsx`(오른쪽 위, 새 것이 위, 빠질 때 높이 접기, 행동 단추 하나 — `showToast(text, tone, { action })`, 되돌리기용).
 - 창은 `components/modal.tsx` `Modal`의 `size`로 폭을 고른다 — 시선이 좌우로 덜 움직이게 좁게:
   - 확인 창(`ConfirmModal`)·짧은 물음은 `sm`(384), 양식은 `md`(448, 기본), 미리 보기는 `lg`(512), 표가 들어가는 업로드만 `xl`(768).
-  - 시트를 그리는 Excel 미리보기만 `sheet`(뷰포트 가장자리 24px 안쪽 거의 전체 — 시트 보기 `components/outputs/sheet-view.tsx`가 남은 높이를 다 쓰고 스크롤바 없이 끌어 옮긴다 `lib/sheet-pan.ts`, 다음에 올 Assign Space 미리보기도 이 부품을 쓴다).
+  - 시트를 그리는 Excel 미리보기만 `sheet`(뷰포트 가장자리 24px 안쪽 거의 전체 — 시트 보기 `components/outputs/sheet-view.tsx`가 남은 높이를 다 쓰고 스크롤바 없이 끌어 옮긴다 `lib/sheet-pan.ts`, 다음에 올 Assign Space 미리보기도 이 부품을 쓴다). 시트 보기는 받을 파일과 같은 칸을 그린다(첫 시트 `Restructuring`은 첨부 9열, F11) — 첫 시트에 열이 없는 줄 상태 · 관계 묶음 · 확정 전은 서버가 미리보기 줄에만 싣는 `meta: {status, group_id, is_draft}`로 그린다(`lib/sheet-view-model.ts` `readStatusChip`(Change summary 칸의 칩) · `getRowMark`(같은 묶음 칠하기) · `isDraftCell`(보낸 곳 점선 글) — 칸 글을 읽어 판정하지 않는다). 열은 서버 `column_keys`의 이름으로 찾는다(확정 전 덮어 그리기 `DRAFT_KEYS`, 접힌 줄의 안내 글 `FOLD_LABEL_KEYS`).
   - 새 창에 임의 폭 클래스를 쓰지 않는다.
 - 상단 막대는 `user-menu.tsx`(계정·관리·레이아웃 하위 메뉴 — 자리가 없으면 `lib/flyout.ts`로 왼쪽·로그아웃·마지막 로그인)와 `lang-toggle.tsx`(EN|KO).
 - 사람 고르기(`subject-picker.tsx`)는 `lib/directory-cache.ts`가 직원 전체(`/api/directory/all`)를 한 번 받아 `lib/people-order.ts`(bpm `lib/search.ts`·`hangul.ts`를 옮긴 순위 — 이름 > 한글 이름 > 아이디, 부서명으로는 찾지 않음, 비었으면 내 부서 코드 체인 먼저)로 정렬하고 25명씩 이어 그린다.

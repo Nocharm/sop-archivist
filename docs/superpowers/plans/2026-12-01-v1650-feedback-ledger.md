@@ -37,7 +37,7 @@
 | 5-C | `feat/drop-parent-sop-1-upload-info` | 합침 | v1.7.14 · `f777c2ab` | vitest 3181 · lint · tsc · build OK · 스모크 documents: · new documents: · 'add and delete destinations' 372 + 19 ALL PASS(AI 목록 읽기 단계는 AI 꺼져 건너뜀) | 검토 막음 0 · 참고 3: 지운 SOP 지우기 막음 check 되살림 · `tobe.colParent` 미사용(5-D에서 지움) · 옛 WI 상위 보존은 기존 시험이 간접으로만 |
 | 5-D | `feat/drop-parent-sop-2-list` | 합침 | v1.7.15 · `89c1b08a` | vitest 3171 · lint · tsc · build OK · 스모크 documents: · new documents: 323 ALL PASS(+ 첫 실행에 'add and delete destinations' 포함 333) | 검토 막음 0 · 권함 1 고침(죽은 flipKey · data-doc) · 일반 Undo check 둘 옮김 |
 | G5 | 5단계 큰 게이트 | 대기 |  |  |  |
-| 6-A | `feat/excel-attachment` | 진행 |  |  | T/F 메일 회신 뒤 고칠 수 있음(D7) |
+| 6-A | `feat/excel-attachment` | 합침 | v1.7.23 · `72eb5b97` | pytest 4073 · seed 15 · ruff · vitest 3311 · lint · tsc · build OK · 스모크 outputs · Space preview 148 ALL PASS(고친 뒤 다시 148) | 검토 막음 0 · 권함 1 고침(`8df6efb0`) · 물음: 파일 머리 띠 줄 · '제외(제목)' 취소선은 5-A 합칠 때 |
 | G6 | 6단계 큰 게이트 | 대기 |  |  | 다음은 사용자 `/release` |
 
 ## 이어 가기
@@ -85,6 +85,7 @@
 - 4-D: `keyboard-map-model.test.ts:55` Ctrl 조합 `← → Z ⇧Z` → `… F`(Ctrl+F가 글쇠 표에), `practice-tasks.test.ts:247-265` 허용 글쇠에 find · find_blank, 새 스모크 단계 'assign: find - F and Ctrl+F …'
 - 4-C: `test_sop_ai_match_plan.py:699,703` · `test_sop_ai_match_pair.py:456` as_is → rewritten(이은 칸 글이 다름 — F4-R3), `test_sop_ai_match_pair.py:491` 시작 표를 같은 칸 표로(그대로 제안에서 시작해야 하는 시험), `new-overlay-model.test.ts:158` 이미 쓴 New 표도 표째 잇기, `table-link-model.test.ts` 짝 표 블록 지움(표는 짝을 맺지 않음 — 서버 시험으로 대신), 새 스모크 단계 'assign: link a whole table …'
 - 4-E: `practice-server.test.ts:134` `PRACTICE_ROUTE_COUNT` 29 → 30(children-plan 읽기), `test_children_plan.py` 언어로 거르던 시험 → 부모 쌍둥이만 건너뜀 · 칸 짝 checked False, 새 스모크 단계 'assign: follow children …'
+- 6-A: `test_sop_excel.py` A 시트 시험을 두 시트 열쇠로(41 → 56, 지운 것 없음), 시트 이름 · 열을 읽던 시험(`test_sop_band.py:206` · `test_sop_ai_translate.py:2846` · `test_sop_decisions.py:432` · `test_sop_e2e.py:239` · `test_sop_numbering.py:542` · `test_sop_toc.py:268,294` · `test_sop_front_matter.py:1015,1022` · `test_migrations.py:389,433`), 스모크 `outputs.mjs:121,149,182-186,204` · `assign.mjs:4864`, 감사 `pw-overlap-audit.mjs:434` · `pw-layout-audit.mjs:1225`(check 수 그대로 — 탭 4 → 5, 머리 20 → 9, 띠 4 → 2)
 
 ## 아침에 볼 것
 - 기존 스모크 차례 의존: 'a language change merges a neighbour pair…' 뒤에 'the grip reorders a pair card…'를 돌리면 손잡이 끌기 안내가 안 뜬다 — dev(3207754d)에서도 재현, 단독이면 통과. G2 FULL 스모크에서 다시 볼 것

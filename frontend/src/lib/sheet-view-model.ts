@@ -1,7 +1,7 @@
 // 시트 보기의 셈 - 옮기기 범위 · 끌기와 휠 · 글쇠 · 고른 줄 가운데 · 위치 막대 · 열 비율 · 목차 줄 묶기 · 넘쳐 보이는 칸.
 // 화면(components/outputs/sheet-view.tsx)과 옮기기(lib/sheet-pan.ts)가 같이 쓴다. 모양은 서버 시트 모델이 정하고 여기서는 자리만 센다(제품 명세 §7.14 시트 모델).
 
-import type { PreviewBand, PreviewCell, PreviewRow } from "@/lib/api-sop";
+import type { PreviewBand, PreviewCell, PreviewRow, PreviewTone } from "@/lib/api-sop";
 
 /** 옮긴 거리 - 본문 표를 왼쪽 · 위로 민 px(0 이상) */
 export interface SheetOffset {
@@ -155,18 +155,27 @@ export function listSheetItems(rows: readonly PreviewRow[], from: number, openTo
 
 export const PARAGRAPH_TEXT_COLUMN = 1; // 문단 Excel(column_keys 없음)의 Text 열 - 접힌 목차의 한 줄을 놓는다
 
-/** 접힌 무리의 칸 - column_keys가 없는 문단 Excel은 Text 칸에 안내 글 한 줄만 바꾼다. A는 첫 줄의 칸에 Row 범위("1-8") · Location의 안내 글 · Unit ID의 "…" · Old text의 "외 n줄"만 바꾼다. 나머지(보낸 곳 · Remark · Status 칩)는 첫 줄 그대로 */
-export function buildFoldedCells(rows: readonly PreviewRow[], columnKeys: readonly string[], texts: { label: string; more: string }): PreviewCell[] {
+export const FOLD_LABEL_KEYS = ["description", "location"] as const; // 접힌 무리의 안내 글을 놓는 열 - Restructuring은 Simple Description, Tracking은 Location
+
+/** 접힌 무리의 안내 글(펼친 무리 첫 줄의 "▾ 접기")을 놓는 칸인가 - 열의 뜻이 없는 문단 Excel은 Text 칸 */
+export function isFoldLabelCell(columnKeys: readonly string[], column: number): boolean {
+  if (columnKeys.length === 0) return column === PARAGRAPH_TEXT_COLUMN;
+  return FOLD_LABEL_KEYS.some((key) => key === columnKeys[column]);
+}
+
+/**
+ * 접힌 무리의 칸 - 첫 줄의 칸에서 안내 글을 놓는 칸(isFoldLabelCell)만 label로 바꾼다. Tracking은 거기에 Row 범위("1-8")와 Unit ID의 "…"를 더한다.
+ * 나머지(SOP No. · 보낸 곳 · Justification · Status 칩)는 첫 줄 그대로. 안내 글에는 취소선을 긋지 않는다 - 삭제 줄의 그은 글을 대신하는 글이다
+ */
+export function buildFoldedCells(rows: readonly PreviewRow[], columnKeys: readonly string[], label: string): PreviewCell[] {
   const first = rows[0];
   const last = rows[rows.length - 1];
-  if (columnKeys.length === 0) return first.cells.map((cell, column) => (column === PARAGRAPH_TEXT_COLUMN ? { ...cell, text: texts.label } : cell));
   return first.cells.map((cell, column) => {
+    if (isFoldLabelCell(columnKeys, column)) return { ...cell, text: label, strike: false };
     const key = columnKeys[column];
     const lastText = last.cells[column]?.text ?? "";
     if (key === "row") return { ...cell, text: lastText !== "" && lastText !== cell.text ? `${cell.text}-${lastText}` : cell.text };
-    if (key === "location") return { ...cell, text: texts.label };
     if (key === "unit_id") return { ...cell, text: `${cell.text} …` };
-    if (key === "old_text") return { ...cell, text: `${cell.text} ${texts.more}` };
     return cell;
   });
 }
@@ -184,13 +193,13 @@ export type SheetRowMark = "picked" | "group" | "deleted" | null;
 /** 고른 단위의 관계 묶음 - 고른 줄이 없거나 그 줄에 묶음이 없으면 null */
 export function findPickedGroup(rows: readonly PreviewRow[], unitId: number | null): string | null {
   if (unitId === null) return null;
-  return rows.find((row) => row.unit_id === unitId)?.group_id ?? null;
+  return rows.find((row) => row.unit_id === unitId)?.meta?.group_id ?? null;
 }
 
-/** 줄의 칠 - 고른 단위의 줄은 picked(지운 줄이면 deleted), 같은 관계 묶음의 다른 줄은 group. 줄의 unit_id · group_id로만 맞춘다 */
+/** 줄의 칠 - 고른 단위의 줄은 picked(지운 줄이면 deleted), 같은 관계 묶음의 다른 줄은 group. 줄의 unit_id · 화면 정보(meta.group_id)로만 맞춘다 */
 export function getRowMark(row: PreviewRow, unitId: number | null, groupId: string | null): SheetRowMark {
   if (unitId !== null && row.unit_id === unitId) return row.deleted ? "deleted" : "picked";
-  if (groupId !== null && row.group_id === groupId) return "group";
+  if (groupId !== null && row.meta?.group_id === groupId) return "group";
   return null;
 }
 
@@ -205,8 +214,8 @@ export function getFoldMark(rows: readonly PreviewRow[], unitId: number | null, 
   return marks.includes("picked") ? "picked" : marks.includes("group") ? "group" : null;
 }
 
-/** 확정 전에 고른 값을 덮어 그리는 칸 - 서버 column_keys의 이름과 같다 */
-export const DRAFT_KEYS = ["destination", "new_doc", "new_doc_title", "place", "number", "new_text", "change"] as const;
+/** 확정 전 값을 점선 글로 그리는 칸(보낸 곳) - 서버 column_keys(R_COLUMN_KEYS)의 이름과 같다. Justification은 사람이 적은 사유라 아니다 */
+export const DRAFT_KEYS = ["doc_no", "title", "to_step_no", "change"] as const;
 export type SheetDraftKey = (typeof DRAFT_KEYS)[number];
 /** 확정 전에 고른 곳 - 고른 줄의 그 칸에 덮어 그린다. 싣지 않은 칸은 모델 글 그대로 */
 export type SheetDraft = Partial<Record<SheetDraftKey, string>>;
@@ -222,4 +231,34 @@ export function readDraftText(draft: SheetDraft | undefined, columnKey: string |
   if (draft === undefined) return undefined;
   const key = DRAFT_KEYS.find((item) => item === columnKey);
   return key === undefined ? undefined : draft[key];
+}
+
+// --- 줄의 화면 정보(meta) - 첫 시트에 열이 없는 상태를 칩으로, 확정 전 줄의 보낸 곳을 점선 글로 ---
+
+/** 상태 칩 하나 - tone이 null이면 색 없는 칩 */
+export interface SheetChip {
+  label: string;
+  tone: PreviewTone | null;
+}
+
+export const STATUS_CHIP_KEY = "change"; // 줄의 상태 칩을 얹는 열(Restructuring의 Change summary) - 첫 시트에는 Status 열이 없다
+
+// 상태 코드 → 칩의 글과 색. 시트는 늘 영어다(backend output_labels.py en의 statuses · sheet_model._STATUS_TONES와 같은 값). 보류는 색이 없다
+const STATUS_CHIPS: Record<string, SheetChip> = {
+  confirmed: { label: "Confirmed", tone: "ok" },
+  ai_suggested: { label: "AI suggested", tone: "ai" },
+  unassigned: { label: "Unassigned", tone: "un" },
+  on_hold: { label: "On hold", tone: null },
+  deleted: { label: "Deleted", tone: "del" },
+};
+
+/** 그 칸에 얹을 줄의 상태 칩 - 화면 정보가 있는 줄의 Change summary 칸에만. 모르는 상태는 코드 그대로 색 없이 */
+export function readStatusChip(row: PreviewRow, columnKey: string | undefined): SheetChip | null {
+  if (row.meta === null || columnKey !== STATUS_CHIP_KEY) return null;
+  return Object.hasOwn(STATUS_CHIPS, row.meta.status) ? STATUS_CHIPS[row.meta.status] : { label: row.meta.status, tone: null };
+}
+
+/** 점선 글로 그릴 칸인가 - 확정 전 줄(meta.is_draft)의 보낸 곳 칸(DRAFT_KEYS)이고 글이 있을 때 */
+export function isDraftCell(row: PreviewRow, columnKey: string | undefined, cell: PreviewCell): boolean {
+  return row.meta?.is_draft === true && cell.text !== "" && DRAFT_KEYS.some((key) => key === columnKey);
 }

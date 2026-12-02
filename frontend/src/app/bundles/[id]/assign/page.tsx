@@ -610,16 +610,12 @@ export default function AssignPage() {
   const pendingOption = pendingPlace ? labelOptions.find((option) => option.id === getDestinationId(pendingPlace)) : undefined;
   // 문장마다의 변경 종류 - 결정 칸의 표시와 같은 규칙(구조 종류가 먼저, 아니면 글 비교 "=" / "수정")
   const readPendingChange = (slot: (typeof slots)[number]): ChangeType => readSlotKind(slot, slots) ?? previewSlotChange(slot, draft.texts[slot.key]);
-  const isHeadingPick = pendingPlace?.kind === "slot_heading" || slots.length === 0;
   const spaceDraft =
     pendingDoc && pendingOption
       ? buildSheetDraft({
-          docType: pendingDoc.doc_type,
           docCode: pendingDoc.code,
           docTitle: pendingDoc.title,
           place: pendingOption.label,
-          // MD 1 브랜치 3 전에는 지금 글(번호 포함)을 쓴다
-          texts: isHeadingPick ? rowUnits.map((unit) => unit.text) : slots.map((slot) => draft.texts[slot.key] ?? slot.text),
           changes: pendingPlace?.kind === "slot_heading" ? ["heading"] : slots.length === 0 ? ["as_is"] : slots.map(readPendingChange),
         })
       : undefined;

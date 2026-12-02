@@ -1,10 +1,10 @@
-// 결과물 A 옛 위치 표기 - Excel Location 칸(backend sheet_model._format_location)과 같은 글이다.
+// 결과물 A 옛 위치 표기 - Excel Tracking 시트의 Location 칸(backend sheet_model._format_location)과 같은 글이다.
 import { describe, expect, it } from "vitest";
 
 import { formatOutputLocation } from "./output-location";
 
 describe("formatOutputLocation", () => {
-  it("writes section, place and page like the Excel Location cell", () => {
+  it("writes section, place and page like the Excel Tracking sheet's Location cell", () => {
     expect(formatOutputLocation({ section: "5", place: "Paragraph", page: 3, page_basis: "rendered" })).toBe("§5 · Paragraph · p. 3");
   });
 

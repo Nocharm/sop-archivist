@@ -380,7 +380,8 @@ AI 없이 사람이 끝까지 가는 결정적 경로(계획 1). AI 층은 아�
 ### 12.19 결과물 `outputs.py`
 
 - A·B·C·요약 숫자는 스냅숏(`snapshot.py`)만 받는 순수 함수이고 보낸 곳·칸 순서·신규 판정은 한 벌이다.
-- Excel C 시트는 `sheet_model.SHOW_C_SHEET = False`로 숨겨 두었다(시트 넷, 짓는 코드는 남는다) — 시트 이름은 `get_sheet_names()`, `SHEET_NAMES` 다섯은 자리 번호로 읽는다.
+- Excel C 시트는 `sheet_model.SHOW_C_SHEET = False`로 숨겨 두었다(시트 다섯, 짓는 코드는 남는다) — 시트 이름은 `get_sheet_names()`, 시트를 찾을 때는 자리 번호가 아니라 이름 상수(`SHEET_RESTRUCTURING` · `SHEET_TRACKING` · `SHEET_FLOW` · `SHEET_NEW_DOCS` · `SHEET_INFO` · `SHEET_DOCUMENTS`)로.
+- Excel 첫 시트는 T/F 첨부 양식의 9열 `Restructuring`이고 시스템 열은 같은 줄을 같은 자리에 싣는 `Tracking`이다(v1.6.50 피드백 F11). 결과물 A 응답의 줄(단위마다)은 그대로 두고 `sheet_model`이 의미 묶음을 접는다 — `_fold_group`(짝 한 행 · 표와 캡션 한 행 · 칸마다 한 덩이) → `_build_item_lines`(보낸 (문서, Step No.)마다 한 줄 — 행의 As-is 칸은 그 행으로 간 단위만, 두 시트의 칸 글을 함께 지어 이어진 줄도 같이 나뉜다). 재료는 `outputs.ARow`의 `lang` · `step_no` · `description` · `dest_steps`(`_build_step_index` — 번호 칸 값, 번호 없는 문단은 `numbering.build_section_numbers`로 물려받은 가장 가까운 위 번호를 `output_labels.STEP_NOTE_TEMPLATE` 꼴로, 표 · 그림은 `table_labels` 이름, 표 칸은 `format_cell_place`. 표째로 이은 표의 바뀐 칸 수는 `table_link.plan_table_link`). **줄 상태 → Change summary 글 · 취소선 · 확정 전 표시는 `sheet_model.read_line_state` 하나**다(새 상태는 여기에 가지 하나). 첫 시트에 열이 없는 상태 · 관계 묶음 · 확정 전은 미리보기 줄의 `meta`(`RowMeta`, 공용 계약 C7)로만 나가고 파일에는 쓰지 않는다. 합성 묶음의 두 시트 칸 값은 `tests/golden/SYNTHETIC_restructuring.json`이 고정한다(`UPDATE_GOLDEN=1`로 다시 뽑는다).
 - Excel·미리보기의 시트 모델(`sheet_model.py`)은 이 결과를 옮겨 쓰기만 하고(`excel_export.py`는 그 모델을 xlsx로 쓴다), 검토 조건(`review.py`)은 `outputs.build_review_facts`의 단위 재료를 쓴다 — 같은 규칙을 다시 계산하지 않는다.
 - 결과물은 한 벌이고(`?lang=`은 라벨 언어만) 옛 쪽 줄은 `output_rows.build_meaning_rows` 하나, 미리보기와 xlsx는 같은 시트 모델이라 칸 글·모양 판정은 `sheet_model.py`에만 둔다(쓰는 쪽에서 새로 정하면 미리보기와 파일이 어긋난다).
 - 섹션 번호 규칙 `outputs.number_lines`는 프런트 `section-number.numberLines`가 C 순서 바꾸기의 미리 세기에 사본으로 쓰고(직접 놓인 줄을 세지 않는 칸은 문서 골격 사본이 정한다 — `outline.DocOutline.counts_lines` 한 곳, 프런트는 절 응답의 `counts_lines`를 읽을 뿐 다시 정하지 않는다).

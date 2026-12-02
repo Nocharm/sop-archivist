@@ -1762,7 +1762,7 @@ export interface PreviewCell {
   indent: number;
   /** 취소선 - 문단 Excel의 지운 줄 Text 칸(흐림과 함께) */
   strike: boolean;
-  /** 색 칩으로 그리는 칸(A의 Status)의 색 - 확정 · AI 제안 · 삭제(흐림) · 미배정. 칩이 아닌 칸은 null */
+  /** 색 칩으로 그리는 칸(Tracking의 Status)의 색 - 확정 · AI 제안 · 삭제(흐림) · 미배정. 칩이 아닌 칸은 null */
   tone: PreviewTone | null;
 }
 
@@ -1770,20 +1770,31 @@ export type PreviewTone = "ok" | "ai" | "del" | "un";
 
 export type PreviewRowKind = "status" | "header" | "group_start" | "in_group" | "doc" | "section" | "plain";
 
+/** 줄의 화면 정보(서버 sheet_model.RowMeta, 공용 계약 C7) - Restructuring 자료 줄에만 실리고 파일에는 없다. 첫 시트에 열이 없는 시스템 값을 칸 글을 읽지 않고 표시한다 */
+export interface PreviewRowMeta {
+  /** 줄 상태 코드 - unassigned · ai_suggested · on_hold · confirmed · deleted(저절로 삭제). 여러 단위가 든 줄은 가장 덜 끝난 것 */
+  status: string;
+  /** 관계 묶음(Tracking의 Group ID와 같다) - 같은 무리를 칠한다 */
+  group_id: string | null;
+  /** 보낸 곳이 있는데 아직 확정 전(AI 제안 · 보류) - To-be 칸을 점선 글로 그린다 */
+  is_draft: boolean;
+}
+
 export interface PreviewRow {
   kind: PreviewRowKind;
   wrap: boolean;
   cells: PreviewCell[];
-  /** 이 줄의 옛 단위와 관계 묶음(A의 자료 줄에만) - 고른 줄 · 같은 무리를 칸 글이 아니라 이 값으로 맞춘다 */
+  /** 이 줄의 옛 단위(Restructuring · Tracking의 자료 줄에만) - 고른 줄을 칸 글이 아니라 이 값으로 맞춘다 */
   unit_id: number | null;
-  group_id: string | null;
+  /** Restructuring 자료 줄의 화면 정보 - 그 밖의 줄(머리 줄 · Tracking · 다른 시트 · 문단 Excel)은 null */
+  meta: PreviewRowMeta | null;
   /** 저절로 삭제된 줄 - 같은 종류가 연달아 오면 한 줄로 접어 그린다 */
   toc: boolean;
   /** 그 종류("toc" · "front" · "history") - 접기는 종류가 바뀌면 끊는다 */
   noise?: string | null;
   /** 지운 줄(문단 Excel) - 화면은 숨기고, 그 줄을 고른 동안만 빨간 음영으로 보인다 */
   deleted: boolean;
-  /** 한 줄로 묶은 옛 단위 전부(문단 Excel - 이어진 줄이 같은 새 문장 하나로 감). unit_id는 그 첫 단위, 한 단위 줄은 빈 목록 */
+  /** 한 줄에 든 옛 단위 전부(문단 Excel의 이어진 줄, Restructuring의 짝 한 행 · 표와 그 캡션). unit_id는 그 첫 단위, 한 단위 줄은 빈 목록 */
   unit_ids: number[];
 }
 
@@ -1806,7 +1817,7 @@ export interface PreviewSheet {
   truncated: boolean;
   /** 실린 첫 자료 줄 앞에서 뺀 줄 수(머리 줄 다음부터) - Assign 미리보기의 가운데 창만 0보다 크다 */
   offset: number;
-  /** 아래 셋은 미리보기에만 있다(A에만, 파일에는 쓰지 않는다) - 폭에 맞춘 열 비율(null이면 widths가 비율) · 열 무리 띠 · 열의 뜻 */
+  /** 아래 셋은 미리보기에만 있다(파일에는 쓰지 않는다) - 폭에 맞춘 열 비율(Restructuring, null이면 widths가 비율) · 열 무리 띠(Restructuring) · 열의 뜻(Restructuring · Tracking) */
   fit_widths: number[] | null;
   bands: PreviewBand[];
   column_keys: string[] | null;
@@ -1821,7 +1832,7 @@ export function getExportPreview(bundleId: number): Promise<WorkbookPreview> {
   return apiFetch<WorkbookPreview>(`/bundles/${bundleId}/export/preview`);
 }
 
-/** Assign Space 미리보기 - Old 문서 하나의 A 시트를 고른 단위를 가운데로 500줄 창까지(파일과 같은 줄) */
+/** Assign Space 미리보기 - Old 문서 하나의 Restructuring 시트(파일과 같은 9열 · 같은 줄)를 고른 단위를 가운데로 500줄 창까지 */
 export function getAssignSheetPreview(bundleId: number, docId: number, aroundUnitId: number | null, signal?: AbortSignal): Promise<PreviewSheet> {
   const around = aroundUnitId !== null ? `&around_unit_id=${aroundUnitId}` : "";
   return apiFetch<PreviewSheet>(`/bundles/${bundleId}/export/preview/a?doc_id=${docId}${around}`, { signal });
