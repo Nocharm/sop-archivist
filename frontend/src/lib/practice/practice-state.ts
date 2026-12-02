@@ -279,8 +279,10 @@ export function listWritten(state: PracticeState): WrittenSentence[] {
   });
 }
 
+/** GET …/units/{id}/new-candidates - 숨긴 구역의 문장은 후보가 아니다(백엔드 written.list_new_candidates) */
 export function listCandidates(state: PracticeState, unitId: number): NewCandidate[] {
-  return clone(state.fixture.candidates[String(unitId)] ?? []);
+  const hidden = new Set(listWritten(state).filter((sentence) => sentence.is_hidden).map((sentence) => sentence.target_id));
+  return clone((state.fixture.candidates[String(unitId)] ?? []).filter((candidate) => !hidden.has(candidate.target_id)));
 }
 
 export function listRemarks(state: PracticeState, limit: number): RecentRemark[] {

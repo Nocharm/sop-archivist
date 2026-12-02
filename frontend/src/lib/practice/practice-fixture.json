@@ -5057,6 +5057,7 @@
 "written":[
 {
 "caption":null,
+"caption_target_ids":[],
 "change_type":null,
 "doc_code":"NEW-900002",
 "figure":null,
@@ -5080,6 +5081,7 @@
 },
 {
 "caption":null,
+"caption_target_ids":[],
 "change_type":null,
 "doc_code":"NEW-900002",
 "figure":null,
@@ -5103,6 +5105,7 @@
 },
 {
 "caption":null,
+"caption_target_ids":[],
 "change_type":null,
 "doc_code":"NEW-900002",
 "figure":null,
@@ -5126,6 +5129,7 @@
 },
 {
 "caption":null,
+"caption_target_ids":[],
 "change_type":null,
 "doc_code":"NEW-900002",
 "figure":null,
@@ -5149,6 +5153,7 @@
 },
 {
 "caption":null,
+"caption_target_ids":[],
 "change_type":null,
 "doc_code":"NEW-900002",
 "figure":null,
@@ -5172,6 +5177,7 @@
 },
 {
 "caption":null,
+"caption_target_ids":[],
 "change_type":null,
 "doc_code":"NEW-900002",
 "figure":null,

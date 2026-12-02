@@ -754,3 +754,26 @@ def test_the_translation_of_a_hidden_sentence_hides_with_it(client: TestClient, 
     assert before == (True, 1, True, [translation.id])
     assert hidden == (False, 0, False, [])
     assert read() == before
+
+
+# --- 화면이 숨긴 새 문장을 서버와 같게 셈하는 재료 ---
+
+
+def test_written_rows_name_their_caption_sentences_so_the_screen_hides_them_too(client: TestClient) -> None:
+    # 화면은 New 문장 목록으로 숨긴 새 문장을 셈한다(classify-model collectHiddenTargetIds) — 표 · 그림의 캡션 새 문장도 줄에 실려야 서버와 같다
+    new_body = p(SUMMARY, "Heading1") + FIGURE + p(KO_CAPTION, "Caption") + p(BODY, "Heading1") + p(BODY_LINE)
+    bundle = make_match_bundle(client, p(OLD_ONLY), new_body, media={"image1.png": TINY_PNG})
+    _post(client, bundle, find_unit(get_view(client, bundle.id, bundle.new_document_id), SUMMARY)["id"])
+
+    written = _get_json(client, bundle, "/written-sentences")
+    hidden = run_in_session(lambda session: load_hidden_target_ids(session, bundle.id))
+
+    (figure,) = [row for row in written if row["kind"] == "figure"]
+    assert figure["is_hidden"] and len(figure["caption_target_ids"]) == 1
+    assert all(row["caption_target_ids"] == [] for row in written if row["kind"] == "sentence")
+    seen_by_screen = {
+        target_id
+        for row in written if row["is_hidden"]
+        for target_id in (row["target_id"], *row["caption_target_ids"], *(cell["target_id"] for cell in (row["table"] or {"cells": []})["cells"]))
+    }
+    assert seen_by_screen == hidden

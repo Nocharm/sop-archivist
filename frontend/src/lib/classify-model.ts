@@ -81,13 +81,17 @@ export function buildRows(views: DocumentView[], unitRows: Map<number, UnitRow>)
 
 // --- 숨긴 New 구역에만 이어진 줄(F9 · D10) ---
 
-/** 사람이 숨긴 구역의 새 문장 id - 숨긴 줄과 그 표의 칸. New 문장 목록(written-sentences)이 숨긴 줄에 is_hidden을 싣는다 */
-export function collectHiddenTargetIds(written: readonly Pick<WrittenSentence, "target_id" | "is_hidden" | "table">[]): Set<number> {
+/**
+ * 사람이 숨긴 구역의 새 문장 id - 숨긴 줄과 그 줄에 딸린 것(표의 칸, 표 · 그림의 캡션 새 문장). 서버 hidden_sections.load_hidden_target_ids와 같은 집합에서
+ * 이음이 걸릴 수 있는 것 전부다. New 문장 목록(written-sentences)이 숨긴 줄에 is_hidden을, 표 · 그림 줄에 caption_target_ids를 싣는다
+ */
+export function collectHiddenTargetIds(written: readonly Pick<WrittenSentence, "target_id" | "is_hidden" | "table" | "caption_target_ids">[]): Set<number> {
   const hidden = new Set<number>();
   for (const row of written) {
     if (!row.is_hidden) continue;
     hidden.add(row.target_id);
     for (const cell of row.table?.cells ?? []) hidden.add(cell.target_id);
+    for (const id of row.caption_target_ids ?? []) hidden.add(id);
   }
   return hidden;
 }

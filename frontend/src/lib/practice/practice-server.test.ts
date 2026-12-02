@@ -101,12 +101,15 @@ describe("hiding a New section in practice", () => {
     expect((await getDocumentView(B, TEST_NEW_DOC)).hidden_sections).toEqual([{ id: hidden.id, heading_unit_id: NEW_HEADING, sentence_count: 2, unit_ids: [202, 203] }]);
     const written = await listWrittenSentences(B);
     expect(written.map((item) => item.is_hidden)).toEqual([true, true]);
+    // 숨긴 문장은 추천 카드의 후보가 아니다(서버 written.list_new_candidates) - 풀면 돌아온다
+    expect(await listNewCandidates(B, U.pairBKo)).toEqual([]);
     // 이음은 그대로다
     expect(written[0].source_unit_ids).toEqual([U.pairAKo, U.pairAEn]);
     expect(listWrites().at(-1)).toMatchObject({ route: "hidden-sections", unitIds: [NEW_HEADING] });
 
     expect((await undoDecision(B, SESSION)).op).toBe("hide_section");
     expect((await getDocumentView(B, TEST_NEW_DOC)).hidden_sections ?? []).toEqual([]);
+    expect(await listNewCandidates(B, U.pairBKo)).toHaveLength(1);
     expect((await listWrittenSentences(B)).map((item) => item.is_hidden === true)).toEqual([false, false]);
 
     await redoDecision(B, SESSION);

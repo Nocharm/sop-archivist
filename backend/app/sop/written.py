@@ -80,6 +80,8 @@ class WrittenSentenceOut(BaseModel):
     table: BundleTableOut | None = None  # 표 줄이면 칸 새 문장 격자
     figure: BundleFigureOut | None = None  # 그림 줄이고 이 문장이 온 그림에 이미지가 있으면 그 블록
     caption: str | None = None  # 표·그림 줄의 캡션 글(outputs._pick_caption_text와 같은 규칙), 없으면 None
+    # 표·그림 줄의 캡션 새 문장 id — 화면이 숨긴 줄의 새 문장을 서버(hidden_sections.load_hidden_target_ids)와 같게 셈한다(줄 · 칸 · 캡션)
+    caption_target_ids: list[int] = []
 
 
 class NewCandidateOut(BaseModel):
@@ -162,7 +164,7 @@ async def list_written_sentences(session: AsyncSession, bundle_id: int) -> list[
     partners = await _find_partner_targets(session, {target.new_unit_id: target.id for target, _ in rows if target.new_unit_id})
     refs = await _find_refs(session, [target for target, _ in rows], sources)
     lookups = await equis_service.load_lookups(session, [ref.number for ref in refs.values()])
-    tables, captions = await _load_bundle_children(session, [target for target, _ in rows if target.kind in ("table", "figure")])
+    tables, captions, caption_ids = await _load_bundle_children(session, [target for target, _ in rows if target.kind in ("table", "figure")])
     figures = await _find_figure_blocks(session, {
         target.id: [target.new_unit_id] if target.new_unit_id else sources.get(target.id, [])
         for target, _ in rows if target.kind == "figure"
@@ -194,6 +196,7 @@ async def list_written_sentences(session: AsyncSession, bundle_id: int) -> list[
             table=tables.get(target.id),
             figure=figures.get(target.id),
             caption=captions.get(target.id),
+            caption_target_ids=caption_ids.get(target.id, []),
         )
         for target, code in rows
         for ref in [refs.get(target.id)]
@@ -202,14 +205,17 @@ async def list_written_sentences(session: AsyncSession, bundle_id: int) -> list[
 
 async def _load_bundle_children(
     session: AsyncSession, bundle_targets: Sequence[TargetSentence]
-) -> tuple[dict[int, BundleTableOut], dict[int, str]]:
-    """표·그림 새 문장의 자식 — (표 새 문장 id → 칸 새 문장 격자, 표·그림 새 문장 id → 캡션 글). 질의는 표·그림이 있을 때만 칸 한 번 · 칸 출처 한 번이다.
+) -> tuple[dict[int, BundleTableOut], dict[int, str], dict[int, list[int]]]:
+    """표·그림 새 문장의 자식 — (표 새 문장 id → 칸 새 문장 격자, 표·그림 새 문장 id → 캡션 글, 표·그림 새 문장 id → 캡션 새 문장 id).
+
+    질의는 표·그림이 있을 때만 칸 한 번 · 칸 출처 한 번이다.
 
     캡션 새 문장은 칸이 아니라 격자에 넣지 않고 캡션 글로 잇는다(outputs._pick_caption_text와 같은 규칙).
     """
     if not bundle_targets:
-        return {}, {}
+        return {}, {}, {}
     cells: dict[int, list[BundleCellOut]] = defaultdict(list)
+    caption_ids: dict[int, list[int]] = defaultdict(list)
     captions: dict[int, list[tuple[str, str]]] = defaultdict(list)
     cell_rows = await select_in_chunks(
         session,
@@ -238,6 +244,7 @@ async def _load_bundle_children(
         text = row.confirmed_text or row.ai_text
         if is_caption_target(row):
             captions[row.parent_target_id].append((row.lang, text))
+            caption_ids[row.parent_target_id].append(row.id)
             continue
         cells[row.parent_target_id].append(BundleCellOut(
             target_id=row.id, row=row.cell_row or 0, col=row.cell_col or 0, lang=row.lang, text=text, status=row.status,
@@ -246,7 +253,7 @@ async def _load_bundle_children(
         ))
     tables = {target.id: build_bundle_table(target.grid, cells[target.id]) for target in bundle_targets if target.kind == "table"}
     joined = {target_id: join_caption_texts(texts) for target_id, texts in captions.items()}
-    return tables, {target_id: text for target_id, text in joined.items() if text is not None}
+    return tables, {target_id: text for target_id, text in joined.items() if text is not None}, caption_ids
 
 
 async def _find_figure_blocks(session: AsyncSession, units_by_target: dict[int, list[int]]) -> dict[int, BundleFigureOut]:

@@ -1362,6 +1362,8 @@ export interface WrittenSentence {
   figure?: BundleFigure | null;
   /** 표·그림 줄의 캡션 글(여러 언어는 한국어·영어 순 줄바꿈), 없으면 null */
   caption?: string | null;
+  /** 표·그림 줄의 캡션 새 문장 id - 숨긴 줄의 새 문장을 서버와 같게 셈하는 데 쓴다(classify-model collectHiddenTargetIds) */
+  caption_target_ids?: number[];
 }
 
 /** New 칸 표 줄의 칸 새 문장 - 글은 확정 글, 없으면 AI 글 */

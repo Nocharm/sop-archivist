@@ -72,11 +72,21 @@ describe("lines linked only to hidden New sentences", () => {
     const unit = makeUnitRow(id, status);
     return { ...unit, target_ids: targetIds, decision: { ...unit.decision, disposition: "assigned" } };
   };
-  const written = (targetId: number, isHidden: boolean, cellIds: number[] = []): WrittenSentence =>
-    ({ target_id: targetId, is_hidden: isHidden, table: cellIds.length > 0 ? { cells: cellIds.map((id) => ({ target_id: id })) } : null }) as unknown as WrittenSentence;
+  const written = (targetId: number, isHidden: boolean, cellIds: number[] = [], captionIds?: number[]): WrittenSentence =>
+    ({ target_id: targetId, is_hidden: isHidden, table: cellIds.length > 0 ? { cells: cellIds.map((id) => ({ target_id: id })) } : null, caption_target_ids: captionIds }) as unknown as WrittenSentence;
 
   it("collects the hidden sentences and the cells of a hidden table", () => {
     expect([...collectHiddenTargetIds([written(100, true), written(200, false, [201]), written(300, true, [301, 302])])].sort()).toEqual([100, 300, 301, 302]);
+  });
+
+  it("collects the caption sentences of a hidden table or figure like the server does", () => {
+    // 표 · 그림의 캡션 새 문장은 그 줄의 자식이다 - 빠뜨리면 캡션까지 이은 Old 표가 숨긴 곳에만 이어졌는데도 다시 할 일이 되지 않는다
+    const rows = [written(300, true, [301], [309]), written(400, true, [], [409, 410]), written(500, false, [], [509])];
+    const hidden = collectHiddenTargetIds(rows);
+    expect([...hidden].sort()).toEqual([300, 301, 309, 400, 409, 410]);
+    const table = { ...linked(20, [300]), kind: "table" as const };
+    const caption = { ...linked(21, [309]), group_unit_id: 20 };
+    expect([...findReopenedUnitIds([table, caption], hidden)]).toEqual([20]);
   });
 
   it("reads a decided line that goes only to hidden sentences as unassigned and keeps its decision", () => {
