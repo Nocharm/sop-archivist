@@ -13,14 +13,14 @@ from app.sop.snapshot import (
     TargetInfo,
     UnitInfo,
 )
-from app.sop.status import get_cover_status, pick_row_status
+from app.sop.status import EXCLUDED_STATUS, get_cover_status, pick_row_status
 
 
 @dataclass(frozen=True)
 class MeaningRow:
     key: int  # 짝 id, 짝이 없으면 -단위 id(진행 숫자의 row_key와 같은 값)
     unit_ids: tuple[int, ...]  # 판단 단위(묶인 칸 제외) order_key 순
-    status: str  # 구성 단위 중 가장 덜 끝난 상태
+    status: str  # 구성 단위 중 가장 덜 끝난 상태 — 단위가 모두 제외(제목)이면 status.EXCLUDED_STATUS
 
 
 def _list_old_free_units(snap: BundleSnapshot) -> list[UnitInfo]:
@@ -55,10 +55,20 @@ def build_meaning_rows(snap: BundleSnapshot) -> list[MeaningRow]:
         MeaningRow(
             key=key,
             unit_ids=tuple(unit.id for unit in units),
-            status=pick_row_status(get_cover_status(unit, snap.decisions) for unit in units),
+            status=pick_row_status(
+                get_cover_status(unit, snap.decisions, top_headings=snap.top_heading_ids) for unit in units
+            ),
         )
         for key, units in members.items()  # 삽입 순서 = 첫 단위 order_key 순
     ]
+
+
+def list_counted_rows(snap: BundleSnapshot) -> list[MeaningRow]:
+    """숫자에 드는 줄 — 제외(제목) 줄(사람이 정하지 않은 1수준 제목뿐인 줄, F8-R3 · D11)을 뺀 의미 묶음 줄.
+
+    진행 숫자(`load_bundle_progress`)가 그 줄을 세지 않으므로 요약 · 흐름도도 같은 줄만 센다. 결과물 A에는 '제외(제목)' 줄로 남는다.
+    """
+    return [row for row in build_meaning_rows(snap) if row.status != EXCLUDED_STATUS]
 
 
 def _has_other_language_target(unit: UnitInfo, targets: list[TargetInfo]) -> bool:

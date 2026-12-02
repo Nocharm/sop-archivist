@@ -426,7 +426,8 @@ async def list_identical_candidates(session: AsyncSession, bundle_id: int) -> li
             .where(
                 Document.bundle_id == bundle_id, Document.side == "old", Unit.status == UNIT_ACTIVE,
                 Unit.kind.in_(SENTENCE_SOURCE_KINDS), Unit.noise_kind.is_(None),
-                # 묶인 칸 문장은 그룹 단위의 판단을 따른다(get_cover_status와 같은 규칙)
+                # 묶인 칸 문장은 그룹 단위의 판단을 따른다(get_cover_status와 같은 규칙). 저장 상태를 읽으므로 제외(제목)으로 보이는
+                # 1수준 제목(F8-R3)도 후보다 — 사람이 이으면 그 결정이 이긴다
                 func.coalesce(group_decision.status, UnitDecision.status) == UNASSIGNED,
                 func.coalesce(group_decision.disposition, UnitDecision.disposition) == UNASSIGNED,
                 ~select(TargetSource.unit_id).where(TargetSource.unit_id == Unit.id).exists(),

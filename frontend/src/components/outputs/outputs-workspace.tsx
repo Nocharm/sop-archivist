@@ -38,12 +38,12 @@ import {
   putTargetOrder,
   SEMANTIC_CHECK_KEYS,
   type Bundle,
-  type CoverStatus,
   type OutputC,
   type OutputCItem,
   type OutputLang,
   type TargetOrderResult,
 } from "@/lib/api-sop";
+import type { UnitChipStatus } from "@/components/status";
 import { loadBundle, putBundle, readBundleRevision, setBundleRevision, useBundle } from "@/lib/bundle-store";
 import { acceptSaved, addEdit, hasUnsentEdits, rebaseDraft, rejectSaved, sendDraft, startDraft, type CEdit, type DocDraft } from "@/lib/c-edit-model";
 import {
@@ -89,8 +89,9 @@ function labelCode(t: (key: string) => string, prefix: string, code: string): st
   return text === key ? code : text;
 }
 
-function toCoverStatus(status: string): CoverStatus {
-  return status === "confirmed" || status === "on_hold" || status === "ai_suggested" ? status : "unassigned";
+/** 결과물 A 줄의 상태 → 칩 - 제외(제목) 줄(서버 status.EXCLUDED_STATUS)은 제 칩, 모르는 값은 미배정 */
+function toChipStatus(status: string): UnitChipStatus {
+  return status === "confirmed" || status === "on_hold" || status === "ai_suggested" || status === "excluded" ? status : "unassigned";
 }
 
 const NO_DRAFTS: ReadonlyMap<number, DocDraft> = new Map();
@@ -560,7 +561,7 @@ export function OutputsWorkspace({ mode }: { mode: OutputsMode }) {
                     index={index}
                     destKindLabel={line.row.dest_kind ? labelCode(t, "outputs.dest", line.row.dest_kind) : ""}
                     changeLabel={line.row.change_type ? labelCode(t, "change", line.row.change_type) : null}
-                    status={toCoverStatus(line.row.status)}
+                    status={toChipStatus(line.row.status)}
                   />
                 ))}
                 {rowsA.hasMore && <LoadMoreRows sentinelRef={rowsA.sentinelRef} columns={7} testId="output-a-more" />}

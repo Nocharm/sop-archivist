@@ -41,6 +41,7 @@ import { diffRows, getNewRowKey, readSectionNumber, type ComposedHead, type Comp
 import { useComposedGrip } from "@/lib/use-composed-grip";
 import { useI18n } from "@/lib/i18n";
 import { readNewAiSectionKey, type NewAiFilter } from "@/lib/new-ai-filter-model";
+import { isTextTarget } from "@/lib/target-kind";
 import type { JoinKind, JoinPlan } from "@/lib/split-menu-model";
 import { getCardTops, getPairBrackets, getPillWidth, type PairBracket } from "@/lib/strip-pill-model";
 
@@ -584,7 +585,7 @@ export function NewPane(props: NewPaneProps) {
         </div>
       );
     }
-    if (row.kind !== "sentence") {
+    if (!isTextTarget(row.kind)) {
       // 실제 표·그림 - 저장 직후 미리 넣은 표 줄은 칸 격자가 아직 없어 서버를 다시 읽을 때까지 글자 자리 표시
       const block =
         row.kind === "table" && !row.table ? (
@@ -724,7 +725,7 @@ export function NewPane(props: NewPaneProps) {
                         inert={leaving || undefined}
                       >
                         <div className="new-item-inner">
-                          {row.kind !== "empty" && row.kind !== "sentence" && <NewAiTag targetId={row.target_id} mark={aiMark} />}
+                          {row.kind !== "empty" && !isTextTarget(row.kind) && <NewAiTag targetId={row.target_id} mark={aiMark} />}
                           {renderRow(row, isSectionStart, previous)}
                         </div>
                       </div>

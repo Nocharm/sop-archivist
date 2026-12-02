@@ -83,10 +83,11 @@ export interface AssignProgress {
   figuresTotal: number;
 }
 
-/** Assign 위쪽의 진행 - 확정만 정한 것으로 센다(보류는 아직 끝나지 않았다) */
+/** Assign 위쪽의 진행 - 확정만 정한 것으로 센다(보류는 아직 끝나지 않았다). 제외(제목) 줄은 세지 않는다(서버 진행 숫자와 같다, F8-R3) */
 export function buildAssignProgress(rows: readonly ClassifyRow[], unitMap: ReadonlyMap<number, Pick<UnitRow, "kind">>): AssignProgress {
   const progress: AssignProgress = { done: 0, total: 0, figuresDone: 0, figuresTotal: 0 };
   for (const row of rows) {
+    if (row.excluded) continue;
     const isDone = Number(row.status === "confirmed");
     if (isFigureRow(row, unitMap)) {
       progress.figuresTotal += 1;

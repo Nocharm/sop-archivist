@@ -10,7 +10,7 @@ export type PendingOutcome = "deleted" | "confirmed" | "held";
 export interface NextBoxInput {
   /** 줄 이동 차례(buildNavKeys) */
   order: readonly string[];
-  rowMap: ReadonlyMap<string, Pick<ClassifyRow, "key" | "documentId" | "unitIds" | "status">>;
+  rowMap: ReadonlyMap<string, Pick<ClassifyRow, "key" | "documentId" | "unitIds" | "status" | "excluded">>;
   rowOfUnit: ReadonlyMap<number, string>;
   /** 거르기 목록의 줄 */
   listed: ReadonlySet<string>;
@@ -51,7 +51,9 @@ export function pickNextBox(input: NextBoxInput): { key: string; unitId: number 
   const isOpen = (navKey: string): boolean => {
     const key = readRowKey(navKey) ?? "";
     const outcome = pending.get(key);
-    return outcome === undefined ? rowMap.get(key)?.status !== "confirmed" : outcome === "held";
+    // 제외(제목) 줄은 할 일이 아니다 - 다음 미확정을 찾을 때 건너뛴다(F8-R3)
+    const row = rowMap.get(key);
+    return outcome === undefined ? row?.status !== "confirmed" && row?.excluded !== true : outcome === "held";
   };
   const next = findNextAfterSave(order, input.isByRow ? saved.key : toUnitNavKey(fromUnitId), mode, isCandidate, isOpen);
   const key = next === null ? null : readRowKey(next);

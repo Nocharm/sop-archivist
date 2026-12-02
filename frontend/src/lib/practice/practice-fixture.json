@@ -36,8 +36,8 @@
 "moved":0,
 "on_hold":0,
 "single_language":5,
-"total":12,
-"unassigned":12
+"total":8,
+"unassigned":8
 },
 "revision":2,
 "semantic_checks":{},
@@ -361,6 +361,7 @@
 "status":"unassigned",
 "table_id":1,
 "text":"글쇠",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -405,6 +406,7 @@
 "status":"unassigned",
 "table_id":1,
 "text":"뜻",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -449,6 +451,7 @@
 "status":"unassigned",
 "table_id":1,
 "text":"Enter",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -493,6 +496,7 @@
 "status":"unassigned",
 "table_id":1,
 "text":"확정",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -537,6 +541,7 @@
 "status":"unassigned",
 "table_id":1,
 "text":"Ctrl+Z",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -581,6 +586,7 @@
 "status":"unassigned",
 "table_id":1,
 "text":"되돌리기",
+"title_excluded":false,
 "unwrap_seq":null
 }
 ]
@@ -635,6 +641,7 @@
 "status":"unassigned",
 "table_id":1,
 "text":"",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -679,6 +686,7 @@
 "status":"unassigned",
 "table_id":1,
 "text":"글쇠",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -723,6 +731,7 @@
 "status":"unassigned",
 "table_id":1,
 "text":"뜻",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -767,6 +776,7 @@
 "status":"unassigned",
 "table_id":1,
 "text":"Enter",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -811,6 +821,7 @@
 "status":"unassigned",
 "table_id":1,
 "text":"확정",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -855,6 +866,7 @@
 "status":"unassigned",
 "table_id":1,
 "text":"Ctrl+Z",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -899,6 +911,7 @@
 "status":"unassigned",
 "table_id":1,
 "text":"되돌리기",
+"title_excluded":false,
 "unwrap_seq":null
 }
 ]
@@ -1536,6 +1549,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"연습용 SOP — Assign 따라 하기",
+"title_excluded":false,
 "unit_id":2
 },
 {
@@ -1565,6 +1579,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"Practice SOP — Following Assign",
+"title_excluded":false,
 "unit_id":3
 },
 {
@@ -1594,6 +1609,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"목차",
+"title_excluded":false,
 "unit_id":4
 },
 {
@@ -1623,6 +1639,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"1. 목적 ........ 1",
+"title_excluded":false,
 "unit_id":5
 },
 {
@@ -1652,6 +1669,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"1. Purpose ........ 1",
+"title_excluded":false,
 "unit_id":6
 },
 {
@@ -1681,6 +1699,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"2. 연습 ........ 1",
+"title_excluded":false,
 "unit_id":7
 },
 {
@@ -1710,6 +1729,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"2. Practice ........ 1",
+"title_excluded":false,
 "unit_id":8
 },
 {
@@ -1739,6 +1759,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"3. 글쇠 ........ 2",
+"title_excluded":false,
 "unit_id":9
 },
 {
@@ -1768,6 +1789,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"3. Keys ........ 2",
+"title_excluded":false,
 "unit_id":10
 },
 {
@@ -1797,6 +1819,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"1. 목적",
+"title_excluded":true,
 "unit_id":11
 },
 {
@@ -1826,6 +1849,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"1. Purpose",
+"title_excluded":true,
 "unit_id":12
 },
 {
@@ -1855,6 +1879,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"Old Unit마다 새 문서의 어디로 갈지 정하고 확정합니다.",
+"title_excluded":false,
 "unit_id":13
 },
 {
@@ -1884,6 +1909,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"Decide where each Old Unit goes in the new document and confirm it.",
+"title_excluded":false,
 "unit_id":14
 },
 {
@@ -1913,6 +1939,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"추천 카드를 누르면 고르기만 하고, 이어서 Enter로 바로 확정합니다.",
+"title_excluded":false,
 "unit_id":15
 },
 {
@@ -1942,6 +1969,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"Clicking a suggestion card only picks it, and Enter confirms it right away.",
+"title_excluded":false,
 "unit_id":16
 },
 {
@@ -1971,6 +1999,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"정할 수 없는 Unit은 사유를 적어 미룹니다.",
+"title_excluded":false,
 "unit_id":17
 },
 {
@@ -2000,6 +2029,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"Put off a Unit you cannot decide yet and write the reason.",
+"title_excluded":false,
 "unit_id":18
 },
 {
@@ -2029,6 +2059,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"정할 수 없는 Unit은 보류합니다. 보류한 Unit은 On hold에 모입니다.",
+"title_excluded":false,
 "unit_id":19
 },
 {
@@ -2058,6 +2089,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"나누기와 합치기는 확정과 같은 저장이라",
+"title_excluded":false,
 "unit_id":20
 },
 {
@@ -2087,6 +2119,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"한 번에 한 동작씩 되돌립니다.",
+"title_excluded":false,
 "unit_id":21
 },
 {
@@ -2116,6 +2149,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"2. 연습",
+"title_excluded":true,
 "unit_id":22
 },
 {
@@ -2145,6 +2179,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"2. Practice",
+"title_excluded":true,
 "unit_id":23
 },
 {
@@ -2174,6 +2209,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"한/영 짝은 한 문장으로 합치고 다시 짝으로 풉니다.",
+"title_excluded":false,
 "unit_id":24
 },
 {
@@ -2203,6 +2239,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"A Korean–English pair joins into one sentence and splits back into a pair.",
+"title_excluded":false,
 "unit_id":25
 },
 {
@@ -2232,6 +2269,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"3. 글쇠",
+"title_excluded":true,
 "unit_id":26
 },
 {
@@ -2261,6 +2299,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"3. Keys",
+"title_excluded":true,
 "unit_id":27
 },
 {
@@ -2290,6 +2329,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"",
+"title_excluded":false,
 "unit_id":28
 },
 {
@@ -2319,6 +2359,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"글쇠",
+"title_excluded":false,
 "unit_id":29
 },
 {
@@ -2348,6 +2389,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"뜻",
+"title_excluded":false,
 "unit_id":30
 },
 {
@@ -2377,6 +2419,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"Enter",
+"title_excluded":false,
 "unit_id":31
 },
 {
@@ -2406,6 +2449,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"확정",
+"title_excluded":false,
 "unit_id":32
 },
 {
@@ -2435,6 +2479,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"Ctrl+Z",
+"title_excluded":false,
 "unit_id":33
 },
 {
@@ -2464,6 +2509,7 @@
 "target_doc_ids":[],
 "target_ids":[],
 "text":"되돌리기",
+"title_excluded":false,
 "unit_id":34
 }
 ],
@@ -3325,6 +3371,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"연습용 SOP — Assign 따라 하기",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -3361,6 +3408,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"Practice SOP — Following Assign",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -3397,6 +3445,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"목차",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -3433,6 +3482,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"1. 목적 ........ 1",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -3469,6 +3519,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"1. Purpose ........ 1",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -3505,6 +3556,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"2. 연습 ........ 1",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -3541,6 +3593,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"2. Practice ........ 1",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -3577,6 +3630,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"3. 글쇠 ........ 2",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -3613,6 +3667,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"3. Keys ........ 2",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -3657,6 +3712,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"1. 목적",
+"title_excluded":true,
 "unwrap_seq":null
 },
 {
@@ -3701,6 +3757,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"1. Purpose",
+"title_excluded":true,
 "unwrap_seq":null
 },
 {
@@ -3745,6 +3802,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"Old Unit마다 새 문서의 어디로 갈지 정하고 확정합니다.",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -3789,6 +3847,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"Decide where each Old Unit goes in the new document and confirm it.",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -3833,6 +3892,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"추천 카드를 누르면 고르기만 하고, 이어서 Enter로 바로 확정합니다.",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -3877,6 +3937,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"Clicking a suggestion card only picks it, and Enter confirms it right away.",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -3921,6 +3982,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"정할 수 없는 Unit은 사유를 적어 미룹니다.",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -3965,6 +4027,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"Put off a Unit you cannot decide yet and write the reason.",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -4009,6 +4072,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"정할 수 없는 Unit은 보류합니다. 보류한 Unit은 On hold에 모입니다.",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -4053,6 +4117,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"나누기와 합치기는 확정과 같은 저장이라",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -4097,6 +4162,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"한 번에 한 동작씩 되돌립니다.",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -4141,6 +4207,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"2. 연습",
+"title_excluded":true,
 "unwrap_seq":null
 },
 {
@@ -4185,6 +4252,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"2. Practice",
+"title_excluded":true,
 "unwrap_seq":null
 },
 {
@@ -4229,6 +4297,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"한/영 짝은 한 문장으로 합치고 다시 짝으로 풉니다.",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -4273,6 +4342,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"A Korean–English pair joins into one sentence and splits back into a pair.",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -4317,6 +4387,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"3. 글쇠",
+"title_excluded":true,
 "unwrap_seq":null
 },
 {
@@ -4361,6 +4432,7 @@
 "status":"unassigned",
 "table_id":null,
 "text":"3. Keys",
+"title_excluded":true,
 "unwrap_seq":null
 },
 {
@@ -4391,6 +4463,7 @@
 "status":"unassigned",
 "table_id":1,
 "text":"",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -4435,6 +4508,7 @@
 "status":"unassigned",
 "table_id":1,
 "text":"글쇠",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -4479,6 +4553,7 @@
 "status":"unassigned",
 "table_id":1,
 "text":"뜻",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -4523,6 +4598,7 @@
 "status":"unassigned",
 "table_id":1,
 "text":"Enter",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -4567,6 +4643,7 @@
 "status":"unassigned",
 "table_id":1,
 "text":"확정",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -4611,6 +4688,7 @@
 "status":"unassigned",
 "table_id":1,
 "text":"Ctrl+Z",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -4655,6 +4733,7 @@
 "status":"unassigned",
 "table_id":1,
 "text":"되돌리기",
+"title_excluded":false,
 "unwrap_seq":null
 }
 ]
@@ -4918,6 +4997,7 @@
 "status":null,
 "table_id":null,
 "text":"연습용 새 SOP",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -4962,6 +5042,7 @@
 "status":null,
 "table_id":null,
 "text":"Old Unit마다 새 문서에서 갈 곳을 정합니다.",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -5006,6 +5087,7 @@
 "status":null,
 "table_id":null,
 "text":"Decide where each Old Unit goes in the new document.",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -5050,6 +5132,7 @@
 "status":null,
 "table_id":null,
 "text":"추천 카드를 누르면 고르기만 하고, 이어서 Enter로 확정합니다.",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -5094,6 +5177,7 @@
 "status":null,
 "table_id":null,
 "text":"Clicking a suggestion card only picks it, and Enter confirms it.",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -5138,6 +5222,7 @@
 "status":null,
 "table_id":null,
 "text":"보류한 Unit은 검토 요청 전에 풀어야 합니다.",
+"title_excluded":false,
 "unwrap_seq":null
 },
 {
@@ -5182,6 +5267,7 @@
 "status":null,
 "table_id":null,
 "text":"Held Units must be settled before asking for review.",
+"title_excluded":false,
 "unwrap_seq":null
 }
 ]

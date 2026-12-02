@@ -248,7 +248,8 @@ export interface SopDocument {
   target_doc_id: number | null;
   uploaded_by: string;
   uploaded_at: string;
-  extraction: { id: number; aux_status: "ok" | "failed"; warnings: ExtractionWarning[] } | null;
+  /** split_rule - 그 추출의 쪼개기 규칙 번호. 3부터 New 문서의 제목도 이을 새 문장을 갖는다(target-kind canLinkHeadings). 서버는 늘 싣는다(시험 자료가 줄여 쓰게 선택 칸) */
+  extraction: { id: number; aux_status: "ok" | "failed"; split_rule?: number; warnings: ExtractionWarning[] } | null;
   /** 업로드 응답에서만 - 서버가 미리 채운 칸이 어디서 왔는지(파일 이름·본문 첫 장). 목록 조회에서는 빈 객체 */
   prefill_sources?: Partial<Record<"doc_code" | "doc_version" | "language_layout", "file_name" | "content">>;
   /** 비어 있는 번호·버전에 대한 AI 제안(문서에 쓰지 않은 값). 누르면 사람이 저장한다 */
@@ -455,6 +456,8 @@ export interface ViewUnit {
   row_index: number | null;
   group_unit_id: number | null;
   status: CoverStatus | null;
+  /** 제외(제목) - 사람이 정하지 않은 Old 1수준 제목(F8-R3). status는 unassigned 그대로다. 서버는 늘 싣는다(시험 자료가 줄여 쓰게 선택 칸) */
+  title_excluded?: boolean;
   pair_id: number | null;
   pos_seq: number;
   block_id: number;
@@ -1086,6 +1089,8 @@ export interface UnitRow {
   row_index: number | null;
   group_unit_id: number | null;
   status: CoverStatus;
+  /** 제외(제목) - 사람이 정하지 않은 1수준 제목(F8-R3 · D11). status는 unassigned 그대로이고 줄 · 진행 수가 이 값으로 가른다(classify-model buildRows) */
+  title_excluded?: boolean;
   decision: Decision;
   target_ids: number[];
   /** 그 새 문장들이 있는 New 문서(target_docs) - Assign 문서 대시보드가 받는 New 문서를 센다 */
@@ -1119,7 +1124,8 @@ export interface GroupTarget {
   section_path: string;
   order_index: number;
   lang: UnitLang;
-  kind: "sentence" | "table" | "figure" | "slot_heading";
+  /** heading은 새로 올린 New 문서의 제목 새 문장(입구 2에만, F8) - 글을 지닌 종류는 target-kind isTextTarget으로 가른다 */
+  kind: "sentence" | "heading" | "table" | "figure" | "slot_heading";
   confirmed_text: string;
   ai_text: string;
   change_type: ChangeType | null;
@@ -1163,7 +1169,7 @@ export interface TargetInput {
   slot_key?: string | null;
   wi_step?: number | null;
   wi_part?: WiPart | null;
-  kind?: "sentence" | "table" | "figure" | "slot_heading";
+  kind?: "sentence" | "heading" | "table" | "figure" | "slot_heading";
   lang?: UnitLang;
   text?: string;
   /** 비우면(undefined) 지금 값을 둔다 */
@@ -1358,7 +1364,8 @@ export interface WrittenSentence {
   section_path: string;
   order_index: number;
   lang: UnitLang;
-  kind: "sentence" | "table" | "figure";
+  /** heading은 새로 올린 New 문서의 제목(F8) - 문장처럼 잇는다(target-kind isTextTarget) */
+  kind: "sentence" | "heading" | "table" | "figure";
   text: string;
   status: CoverStatus;
   change_type: ChangeType | null;
@@ -1678,7 +1685,7 @@ export function getOutputC(bundleId: number, labelLang: OutputLang): Promise<Out
 /** Assign New 칸의 아직 쓰지 않은 문서 - 결과물 C와 같은 칸·순서에 두 언어 새 문장을 함께(서버 outputs.build_composed_doc) */
 export interface ComposedItem {
   target_id: number;
-  kind: "sentence" | "table" | "figure";
+  kind: "sentence" | "heading" | "table" | "figure";
   lang: UnitLang;
   /** 고쳐 쓴 글, 없으면 AI 글, 그것도 없으면 출처 원문 */
   text: string;

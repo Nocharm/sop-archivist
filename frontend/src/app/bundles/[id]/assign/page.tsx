@@ -5,7 +5,7 @@
 // 상태 · 데이터 · 동작은 use-assign-page.tsx의 useAssignPage()에 있고, 이 파일은 그리기만 한다(쪼개기 1단계).
 "use client";
 
-import { FileCheck2, FileUp, FolderOutput, Inbox, Link2, ListChecks, MousePointerClick, Sparkles, SquarePlus, Trash2, TriangleAlert, X } from "lucide-react";
+import { CircleSlash, FileCheck2, FileUp, FolderOutput, Inbox, Link2, ListChecks, MousePointerClick, Sparkles, SquarePlus, Trash2, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { FindBand } from "@/components/assign/find-band";
@@ -535,6 +535,15 @@ export default function AssignPage() {
     if (!decided) {
       // 아직 정하지 않은 줄의 AI 추천 - 확정 줄과 같은 자리, 보라 점선으로 갈린다
       const aiPlace = readAiPlace(unitIds);
+      // 제외(제목) - 사람이 정하지 않은 1수준 제목. 진행 수에서 빠진 줄임을 삭제 · 간 곳과 같은 자리에 알린다(F8-R3). AI 추천이 있으면 그것이 먼저다
+      if (aiPlace === null && unitIds.length > 0 && unitIds.every((id) => unitMap.get(id)?.title_excluded)) {
+        return (
+          <span className="strip-note is-excluded" data-tip={t("assign.titleExcludedTip")} data-testid={`assign-excluded-note-${unitIds[0]}`}>
+            <CircleSlash size={11} strokeWidth={1.75} aria-hidden />
+            <span className="strip-note-text">{t("assign.titleExcluded")}</span>
+          </span>
+        );
+      }
       return aiPlace === null ? null : (
         <span className="strip-note is-ai" data-testid={`assign-ai-note-${unitIds[0]}`}>
           <Sparkles size={11} strokeWidth={1.75} aria-hidden />

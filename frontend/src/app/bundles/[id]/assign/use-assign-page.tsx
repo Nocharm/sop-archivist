@@ -54,7 +54,7 @@ import { resolveLineParam } from "@/lib/assign-line-param";
 import { readAssignView, writeAssignView } from "@/lib/assign-view-prefs";
 import { loadBundle, useBundle } from "@/lib/bundle-store";
 import { describeDecisionStep, getAssignUndoKey, IN_PLACE_EDIT_OPS, isUnitEditStep, pickSaveOp, shouldDropSelectionOnStep } from "@/lib/decision-step-model";
-import { buildCellOwners, buildDestinationOptions, buildGroupSave, buildRows, buildSentenceSlots, collectHiddenTargetIds, describeLegacyMove, findSystemHold, getDestinationId, hasDraftChange, isSentenceUnit, listJoinedTargetIds, listPickOptions, listUnpairedKeys, readDestination, readHiddenPlace, readHumanReason, reopenHiddenUnits, stepInList, type CellSource, type ClassifyFilter, type ClassifyRow, type Destination, type DestinationOption, type DropPosition, type RowDraft } from "@/lib/classify-model";
+import { buildCellOwners, buildDestinationOptions, buildGroupSave, buildRows, buildSentenceSlots, collectHiddenTargetIds, describeLegacyMove, isStatusRow, findSystemHold, getDestinationId, hasDraftChange, isSentenceUnit, listJoinedTargetIds, listPickOptions, listUnpairedKeys, readDestination, readHiddenPlace, readHumanReason, reopenHiddenUnits, stepInList, type CellSource, type ClassifyFilter, type ClassifyRow, type Destination, type DestinationOption, type DropPosition, type RowDraft } from "@/lib/classify-model";
 import { buildDocDashboard } from "@/lib/doc-dashboard-model";
 import { isDecisionKind, listEditUnitIds, listTableUnitIds, NO_PICK, NO_PLACE, planReload, readEditKind, readEditPlace, readNewUnit, readPendingLabelKey, toggleNewPick, type NewPick, type OldPick, type Pending, type PendingPlace, type SidePick } from "@/lib/assign-focus-model";
 import { readEditLabelKey, readKeyLabelKey, trimReason } from "@/lib/command-label";
@@ -168,9 +168,11 @@ export const SOLO_ROW_KEY = "solo";
 // Pair view를 끈 뒤 스크롤 자리 맞추기를 멈추는 사람의 입력 - 굴림(휠·스크롤 막대 누름)·글쇠가 이긴다
 export const PAIR_RESTORE_STOPS = ["wheel", "pointerdown", "keydown", "touchstart"] as const;
 
-/** 거르기 - "AI 추천"은 상태가 아니라 미배정이면서 살아 있는 제안이 있는 줄이다(설계 §5 2-3) */
-export function matchesFilter(item: { unitIds: number[]; status: string }, next: Filter, liveIndex: ReadonlyMap<number, AiSuggestion>): boolean {
-  return next === "all" || (next === "ai_suggested" ? findRowSuggestion(item.unitIds, item.status, liveIndex) !== null : item.status === next);
+/** 거르기 - "AI 추천"은 상태가 아니라 미배정이면서 살아 있는 제안이 있는 줄이다(설계 §5 2-3). 제외(제목) 줄은 할 일이 아니라 상태 거르기(Unassigned …)에 들지 않는다(F8-R3) */
+export function matchesFilter(item: Pick<ClassifyRow, "unitIds" | "status" | "excluded">, next: Filter, liveIndex: ReadonlyMap<number, AiSuggestion>): boolean {
+  if (next === "all") return true;
+  if (next === "ai_suggested") return findRowSuggestion(item.unitIds, item.status, liveIndex) !== null;
+  return isStatusRow(item, next);
 }
 
 /** 줄의 단위마다 그룹을 불러 합친다 - 짝의 두 쪽이 서로 다른 관계 묶음일 수 있다 */
@@ -586,7 +588,7 @@ export function useAssignPage() {
   const [snapshot, setSnapshot] = useState<{ filter: Filter; keys: string[] } | null>(null);
   const counts: Record<Filter, number> = { unassigned: 0, ai_suggested: 0, on_hold: 0, confirmed: 0, all: rows.length };
   for (const row of rows) {
-    counts[row.status] += 1;
+    if (isStatusRow(row, row.status)) counts[row.status] += 1;
     if (matchesFilter(row, "ai_suggested", liveIndex)) counts.ai_suggested += 1;
   }
   const listKeys = useMemo(() => {

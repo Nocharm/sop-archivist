@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel
-from sqlalchemy import ColumnElement, Select, and_, case, exists, func, or_, select
+from sqlalchemy import ColumnElement, Row, Select, and_, case, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, defer
 
@@ -19,7 +19,7 @@ from app.sop.caption_ref_rules import REF_LINKED, match_covering_units
 from app.sop.captions import CAPTION_KIND
 from app.sop.detach import UNASSIGNED
 from app.sop.errors import raise_rule
-from app.sop.groups import build_unit_order_key, select_in_chunks
+from app.sop.groups import IN_CHUNK_SIZE, build_unit_order_key, select_in_chunks
 from app.sop.hidden_sections import (
     find_reopened_unit_ids,
     load_hidden_target_ids,
@@ -49,7 +49,14 @@ from app.sop.models import (
 from app.sop.outline import DocOutline, load_doc_outlines
 from app.sop.refs import REF_CONFIRMED, REF_LANG, normalize_ref_code
 from app.sop.segment import read_table_place
-from app.sop.status import ROW_DISPOSITION_ORDER, ROW_STATUS_ORDER
+from app.sop.status import EXCLUDED_STATUS, ROW_DISPOSITION_ORDER, ROW_STATUS_ORDER, UNTOUCHED_STATUS
+from app.sop.title_exclusion import (
+    TITLE_COLUMNS,
+    TITLE_CONDITIONS,
+    exclude_status,
+    find_top_heading_ids,
+    load_top_heading_ids,
+)
 from app.sop.units import UNIT_ACTIVE, compute_display_id
 
 NEUTRAL = "neutral"  # 그림·표처럼 언어가 없는 단위·새 문장의 언어 — 다른 언어 새 문장으로 치지 않는다
@@ -241,6 +248,8 @@ class BundleSnapshot:
     hidden_target_ids: frozenset[int] = frozenset()
     # 사람이 정한 한/영 짝 표(table_counterparts) — 영어 표 id → 한글 표 id, "짝 없음"은 뺀다. 짝 표는 이름 하나를 함께 쓴다(F10)
     table_counterparts: Mapping[int, int] = dataclass_field(default_factory=dict)
+    # Old 문서의 1수준 제목 단위(title_exclusion) — 그 가운데 사람이 정하지 않은 것은 제외(제목)으로 읽는다(F8-R3 · D11, get_cover_status)
+    top_heading_ids: frozenset[int] = frozenset()
 
 
 def select_latest_extractions(*conditions: ColumnElement[bool]) -> Select[Any]:
@@ -259,11 +268,12 @@ def select_latest_extractions(*conditions: ColumnElement[bool]) -> Select[Any]:
 
 def _apply_hidden(
     targets: dict[int, TargetInfo], decisions: dict[int, DecisionInfo], units: dict[int, UnitInfo], hidden: frozenset[int]
-) -> tuple[dict[int, TargetInfo], dict[int, DecisionInfo]]:
+) -> tuple[dict[int, TargetInfo], dict[int, DecisionInfo], frozenset[int]]:
     """숨긴 새 문장을 빼고, 그 문장에만 이어진 Old 줄의 판단을 미배정으로 읽는다(D10) — 저장된 행은 그대로다.
 
     결과물 · 검토 조건은 이 스냅숏만 보므로 숨긴 문장은 어디에도 나가지 않고 그 Old 줄은 한 번도 정하지 않은 줄과 같은 모양이 된다.
     판단 단위는 묶인 칸 문장 · 캡션이면 그 표 · 그림 단위다(`hidden_sections.load_reopened_unit_ids`와 같은 규칙).
+    셋째 값은 그렇게 다시 할 일이 된 판단 단위 — 사람이 이은 줄이라 제외(제목)으로 읽지 않는다(load_bundle_snapshot).
     """
     links = [
         (units[unit_id].group_unit_id or unit_id, target.id)
@@ -281,7 +291,7 @@ def _apply_hidden(
         if unit_id in reopened else decision
         for unit_id, decision in decisions.items()
     }
-    return kept, reread
+    return kept, reread, reopened
 
 
 async def load_bundle_snapshot(
@@ -423,8 +433,13 @@ async def load_bundle_snapshot(
             )
     targets = await _load_targets(session, bundle_id, units.keys(), include_text, referring_unit_ids)
     hidden = await load_hidden_target_ids(session, bundle_id)
+    reopened: frozenset[int] = frozenset()
     if hidden and not keep_hidden:
-        targets, decisions = _apply_hidden(targets, decisions, units, hidden)
+        targets, decisions, reopened = _apply_hidden(targets, decisions, units, hidden)
+    # 다시 할 일이 된 제목은 위에서 판단이 미배정으로 읽혀도 사람이 이은 줄이다 — 제외(제목)의 재료에서 뺀다(get_cover_status와 같은 순서)
+    top_heading_ids = await load_top_heading_ids(
+        session, [extraction_id for extraction_id, document in document_by_extraction.items() if document.side == "old"]
+    ) - reopened
     return BundleSnapshot(
         bundle=BundleInfo(**bundle_row._asdict()),
         documents={
@@ -445,6 +460,7 @@ async def load_bundle_snapshot(
         caption_refs=caption_refs,
         hidden_target_ids=hidden,
         table_counterparts=table_counterparts,
+        top_heading_ids=top_heading_ids,
     )
 
 
@@ -622,6 +638,7 @@ class RowProgress(BaseModel):
     """줄(짝 하나·짝 없는 판단 단위 하나) 상태별 수 — 배정 화면의 줄과 같은 규칙. 묶인 칸 문장은 표 줄에 들어 세지 않는다.
 
     confirmed = assigned + deleted + moved(정한 줄의 처분). 그림 줄은 위 모두에서 빠지고 figures_*에만 든다 — 검토 조건은 그림까지 본다.
+    제외(제목) 줄(사람이 정하지 않은 1수준 제목뿐인 줄, F8-R3 · D11)은 어느 칸에도 들지 않는다(total에서도 빠진다).
     single_language는 줄이 아니라 단위 수다 — 두 언어 문서에서 짝도 다른 언어 새 문장도 없는 글(문장·제목, 배정한 묶음의 캡션).
     """
 
@@ -718,10 +735,51 @@ async def _load_hidden_language_unit_ids(session: AsyncSession, hidden: Collecti
     return frozenset(touched - shown)
 
 
+async def _load_excluded_units(session: AsyncSession, bundle_ids: Collection[int]) -> dict[int, set[int]]:
+    """묶음 → 제외(제목)인 단위(F8-R3 · D11) — 사람이 정하지 않은(저장 상태 미배정) 1수준 제목. 없는 묶음은 열쇠가 없다.
+
+    정하지 않은 제목 단위만 읽고(질의 한 번) 그 가운데 1수준을 가린다(`title_exclusion.find_top_heading_ids` — 질의 많아야 둘).
+    다시 할 일이 된 제목(D10)은 저장 상태가 확정이라 들지 않는다.
+    """
+    rows = (
+        await session.execute(
+            select_judged_units(bundle_ids, Document.bundle_id, *TITLE_COLUMNS).where(
+                *TITLE_CONDITIONS, UnitDecision.status == UNTOUCHED_STATUS
+            )
+        )
+    ).all()
+    top = await find_top_heading_ids(session, rows)
+    excluded: dict[int, set[int]] = defaultdict(set)
+    for row in rows:
+        if row.id in top:
+            excluded[row.bundle_id].add(row.id)
+    return excluded
+
+
+def _batch_by_excluded(
+    bundle_ids: Collection[int], excluded: Mapping[int, Collection[int]], limit: int = IN_CHUNK_SIZE
+) -> list[tuple[list[int], list[int]]]:
+    """줄 진행 질의 하나에 실을 (묶음들, 그 묶음들의 제외(제목) 단위) — 제외 단위 id가 한 질의에 limit을 넘지 않게 묶음을 나눈다.
+
+    보통은 한 덩이다. 제외 단위가 아주 많은 묶음 하나는 혼자 한 덩이가 된다(바인드 매개변수 한도 안쪽).
+    """
+    batches: list[tuple[list[int], list[int]]] = []
+    for bundle_id in sorted(bundle_ids):
+        unit_ids = sorted(excluded.get(bundle_id, ()))
+        if batches and len(batches[-1][1]) + len(unit_ids) <= limit:
+            batches[-1][0].append(bundle_id)
+            batches[-1][1].extend(unit_ids)
+        else:
+            batches.append(([bundle_id], unit_ids))
+    return batches
+
+
 async def load_bundle_progress(session: AsyncSession, bundle_ids: Collection[int]) -> dict[int, RowProgress]:
-    """묶음별 줄 진행 숫자 — 묶음 수와 무관하게 질의 두 번에 숨긴 구역 읽기 한 번(묶음 목록·개요·관리 목록이 함께 쓴다).
+    """묶음별 줄 진행 숫자 — 묶음 수와 무관하게 질의 서넛에 숨긴 구역 읽기 한 번(묶음 목록·개요·관리 목록이 함께 쓴다).
 
     숨긴 구역이 있으면 그 문장에 닿은 단위를 더 읽는다(다시 할 일 · 한 언어 숫자, D10) — 숨긴 것이 없는 묶음은 질의가 늘지 않는다.
+    제외(제목)(F8-R3 · D11)은 정하지 않은 제목 단위를 한 번 읽고 그 가운데 1수준을 가려 줄 상태에 얹는다 — 정하지 않은 제목이 없으면
+    질의 하나가 늘 뿐이다.
     """
     progress = {bundle_id: RowProgress() for bundle_id in bundle_ids}
     if not bundle_ids:
@@ -729,35 +787,44 @@ async def load_bundle_progress(session: AsyncSession, bundle_ids: Collection[int
     # 숨긴 New 문장에만 이어진 줄은 다시 할 일이다(D10) — 숨긴 구역이 없으면 질의 한 번이 더 들 뿐이다
     hidden = await load_hidden_targets(session, bundle_ids)
     reopened = await load_reopened_unit_ids(session, bundle_ids, hidden)
-    # 줄의 상태는 구성 단위 중 가장 덜 끝난 것(pick_row_status와 같은 규칙) — 상태 순번의 최솟값으로 고른다
-    status_rank = case(
-        {status: rank for rank, status in enumerate(ROW_STATUS_ORDER)},
-        value=reopen_status(UnitDecision.status, Unit.id, reopened),
-    )
-    # 정한 줄의 처분은 구성 단위 가운데 앞선 것. 정한 단위에는 처분이 있어 else는 정하지 않은 줄에만 걸린다(그 줄의 값은 쓰지 않는다)
+    excluded = await _load_excluded_units(session, bundle_ids)
+    # 정한 줄의 처분은 구성 단위 가운데 앞선 것. 처분이 없는 단위(정하지 않은 줄의 단위, 정한 줄에 섞인 제외(제목) 단위)는 순번이 맨 뒤라
+    # 줄의 처분을 정하지 않는다 — 짝의 한쪽이 제외(제목)이고 다른 쪽을 지웠으면 그 줄은 삭제다(프런트 progress-model pickRowDisposition과 같다)
+    no_disposition = len(ROW_DISPOSITION_ORDER)
     disposition_rank = case(
-        {name: rank for rank, name in enumerate(ROW_DISPOSITION_ORDER)}, value=UnitDecision.disposition, else_=0
+        {name: rank for rank, name in enumerate(ROW_DISPOSITION_ORDER)}, value=UnitDecision.disposition,
+        else_=no_disposition,
     )
-    row_ranks = (
-        select_judged_units(
-            bundle_ids, Document.bundle_id, func.min(status_rank).label("rank"),
-            func.min(disposition_rank).label("disposition"),
-            func.max(case((Unit.kind == FIGURE_KIND, 1), else_=0)).label("is_figure"),
+    counted: list[Row[Any]] = []
+    for batch_ids, batch_excluded in _batch_by_excluded(bundle_ids, excluded):
+        # 줄의 상태는 구성 단위 중 가장 덜 끝난 것(pick_row_status와 같은 규칙) — 상태 순번의 최솟값으로 고른다.
+        # 사람이 정하지 않은 1수준 제목은 제외(제목) — 순번이 맨 뒤라 줄의 단위가 모두 제외일 때만 줄이 제외다(get_cover_status와 같은 규칙)
+        status_rank = case(
+            {status: rank for rank, status in enumerate(ROW_STATUS_ORDER)},
+            value=exclude_status(reopen_status(UnitDecision.status, Unit.id, reopened), Unit.id, batch_excluded),
         )
-        .group_by(Document.bundle_id, ROW_KEY)
-        .subquery()
-    )
-    columns = (row_ranks.c.bundle_id, row_ranks.c.rank, row_ranks.c.disposition, row_ranks.c.is_figure)
-    for bundle_id, rank, disposition, is_figure, count in await session.execute(
-        select(*columns, func.count()).group_by(*columns)
-    ):
+        row_ranks = (
+            select_judged_units(
+                batch_ids, Document.bundle_id, func.min(status_rank).label("rank"),
+                func.min(disposition_rank).label("disposition"),
+                func.max(case((Unit.kind == FIGURE_KIND, 1), else_=0)).label("is_figure"),
+            )
+            .group_by(Document.bundle_id, ROW_KEY)
+            .subquery()
+        )
+        columns = (row_ranks.c.bundle_id, row_ranks.c.rank, row_ranks.c.disposition, row_ranks.c.is_figure)
+        counted.extend((await session.execute(select(*columns, func.count()).group_by(*columns))).all())
+    for bundle_id, rank, disposition, is_figure, count in counted:
         status = ROW_STATUS_ORDER[rank]
+        if status == EXCLUDED_STATUS:  # 제외(제목) 줄은 진행 숫자에 들지 않는다
+            continue
         is_decided = status == "confirmed"
         if is_figure:
             fields = ["figures_total", *(["figures_decided"] if is_decided else [])]
         else:
-            decided_field = _DECIDED_FIELDS[ROW_DISPOSITION_ORDER[disposition]]
-            fields = ["total", status, *([decided_field] if is_decided else [])]
+            # 처분이 하나도 없는 정한 줄은 배정으로 센다(전부터의 규칙)
+            decided = ROW_DISPOSITION_ORDER[disposition if disposition < no_disposition else 0]
+            fields = ["total", status, *([_DECIDED_FIELDS[decided]] if is_decided else [])]
         row_progress = progress[bundle_id]
         for field in fields:
             setattr(row_progress, field, getattr(row_progress, field) + count)

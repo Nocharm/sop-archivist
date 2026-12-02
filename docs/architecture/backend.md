@@ -274,6 +274,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로(계획 1). AI 층은 아�
 - 칸 문장은 묶인 표 단위의 판단을 따른다. view·단위 목록·결과물·검토 조건이 이 함수를 부르고, SQL로 다시 쓴 사본 둘(`coalesce(group_decision.status, UnitDecision.status)` — `decisions` 단위 목록 거르기·`match`)은 규칙을 바꾸면 함께 고친다.
 - **숨긴 New 문장에만 이어진 줄은 미배정으로 읽는다(F9 · D10)**: `get_cover_status(unit, decisions, reopened)`의 셋째 인자가 다시 할 일이 된 판단 단위(`hidden_sections.load_reopened_unit_ids`)이고, SQL 사본은 `hidden_sections.reopen_status`가 같은 규칙을 얹는다(단위 목록 거르기 · 진행 숫자). 저장된 판단 행은 그대로다 → 12.21
 - 배정 화면 한 줄(짝 하나·짝 없는 판단 단위 하나)의 상태는 `status.pick_row_status`(순서 `ROW_STATUS_ORDER` = 프런트 `classify-model.ts` `STATUS_RANK`)이고, `snapshot.load_bundle_progress`가 같은 순서를 SQL 순번으로 쓴다 — 순서를 바꾸면 셋을 함께 고친다.
+- **사람이 정하지 않은 Old 1수준 제목은 제외(제목)으로 읽는다(F8-R3 · D11)**: `get_cover_status(…, top_headings)`의 넷째 인자가 1수준 제목 단위(`title_exclusion.load_top_heading_ids`)이고, 저장 상태가 미배정이면 `status.EXCLUDED_STATUS`("excluded")다 — 저장하는 값이 아니고(`constants.STATUSES`에 없다) `ROW_STATUS_ORDER`의 맨 뒤라 줄의 단위가 모두 제외일 때만 줄이 제외다. 단위 응답(문서 보기 · 단위 목록)의 `status`는 네 값 그대로 두고 `title_excluded`를 따로 싣는다(`status.split_excluded`) → 12.23
 
 ### 12.6 줄 기준 숫자 `snapshot.load_bundle_progress` ↔ `outputs.build_review_facts`
 
@@ -285,6 +286,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로(계획 1). AI 층은 아�
 - 프런트 `classify-model.ts` `buildRows`도 같은 줄이다 — 줄의 뜻을 바꾸면 셋을 함께 고친다(제품 명세 §6.5 커버리지).
 - 숨긴 New 구역에만 이어진 줄은 셋 모두에서 미배정이다(F9 · D10) — 규칙과 사본 넷은 12.21.
 - 결과물 A의 묶음·B의 건수·C의 삭제·이동·요약(`build_summary`)도 같은 줄(`output_rows.build_meaning_rows`)을 쓴다.
+- 제외(제목) 줄(F8-R3 · D11)은 진행 숫자의 어느 칸에도 들지 않는다(`total`에서도 빠진다) — 검토 조건은 `row_status_counts["excluded"]`로 세어 미배정 · 보류에 넣지 않고, 요약 · B는 `output_rows.list_counted_rows`(제외 줄을 뺀 줄)만 센다. 결과물 A에는 줄로 남는다 → 12.23
 
 ### 12.7 짝의 운명 `pair_settle.settle_pairs`
 
@@ -428,6 +430,10 @@ AI 없이 사람이 끝까지 가는 결정적 경로(계획 1). AI 층은 아�
 - 제목 새 문장은 문장과 같은 길을 간다 — 문장만 고르던 거름은 `constants.TEXT_TARGET_KINDS`("sentence" · "heading")로 본다: 저장(`decisions` — 종류 검사 · 언어 · 글 · 문장 검사 · 나눔 세기), 같은 글 후보 · 모아 확정(`match`), 비슷한 후보(`written.list_new_candidates`), AI 계획(`ai/match_jobs._get_target_match_kind` — 견줄 때는 문장), 번역 대상(`ai/translate`), 표 바꾸기 전 이음 수(`detach`). 저장 요청의 `kind: "heading"`은 이미 있는 제목 새 문장을 가리킬 때만 받는다(새로 만들면 422 `invalid_group` `kind_locked`). 캡션 판정(`captions.is_caption_target`)은 부모가 있는 `sentence`뿐이라 그대로다.
 - 숨긴 구역(12.21)은 숨긴 제목 자신의 새 문장도 숨긴다(`hidden_sections.load_hidden_targets` · 숨기기의 `link_count`) — 화면이 제목까지 한 줄로 접는다.
 - 문서 응답의 `extraction.split_rule`이 그 추출의 규칙 번호다 — 화면이 규칙 3 미만 문서의 제목에 "다시 올린 문서부터 제목을 이을 수 있습니다"를 알린다(F8-R6, 화면 사본 `target-kind.ts` `RULE_HEADING_TARGET`, `rule-cases.json` constants).
+- **제외(제목)(F8-R3 · R4 · R5, 사용자 결정 D11 — 모든 묶음에)**: 1수준 제목의 판정은 `title_exclusion.find_top_heading_ids` 하나다 — 본문 흐름의 묶이지 않은 활성 제목 단위(`TITLE_CONDITIONS`)이고 단계가 1(제목 스타일 줄은 자리 블록의 `heading_level`, 벗긴 띠 표의 제목 줄은 그 표 신호의 단계 `segment.read_band_level`). 블록 표를 단위마다 조인하지 않는다 — 제목 단위를 먼저 고르고 그 추출의 1수준 블록 · 띠 표만 따로 읽는다(질의 많아야 둘. 묶음 목록이 여러 묶음의 진행 숫자를 한 번에 읽는다). 지금 단위 기준이라 사람이 제목 ↔ 문장을 바꾸면(편집 `set_heading`) 바뀐 뒤로 보고, 단계가 하나도 없는 문서는 1수준이 없어 판정하지 않는다. 2수준 이하는 그대로다. 새 묶음 · 옛 묶음, 쪼개기 규칙을 가르지 않는다.
+- 같은 값을 내는 곳: ① `status.get_cover_status(…, top_headings)`(문서 보기 · 단위 목록 · 결과물 A 줄 상태 · `output_rows.build_meaning_rows`) ② 진행 숫자 SQL(`snapshot._load_excluded_units`가 정하지 않은 1수준 제목을 읽어 `title_exclusion.exclude_status`로 줄 상태에 얹는다 — 제외 단위 id가 한 질의의 한도 `IN_CHUNK_SIZE`를 넘으면 `_batch_by_excluded`가 묶음을 나눠 센다) ③ 검토 조건 `build_review_facts`(①의 줄) ④ 화면 `classify-model.readRowState` · `isTitleExcluded`(`rule-cases.json` `title_excluded`). 단위 목록의 상태 거르기와 같은 글 후보(`match`)는 저장 상태를 그대로 읽는다 — 제외(제목) 줄도 미배정으로 걸리고 후보에 나온다(이으면 이음이 이긴다).
+- 저장하지 않는다: 판단 행 · `DISPOSITIONS` · `STATUSES` 불변. 사람이 잇거나 지우거나 보류하면 저장 상태가 미배정이 아니라 제외가 풀리고, 배정을 취소하면 다시 제외다. 숨긴 곳에만 이어져 다시 할 일이 된 제목(12.21)은 사람이 이은 줄이라 제외가 아니다.
+- 결과물: A의 제외 줄은 `status: "excluded"` · `change_type: "heading_excluded"`(표시 전용, `outputs.HEADING_EXCLUDED`) · 보낸 곳 없음이고 Excel은 Status · Change 칸에 `Excluded (heading)`, 취소선 없음(취소선은 삭제 확정 줄뿐). 요약 · B는 그 줄을 세지 않는다.
 
 
 ## 13. SOP 데모·E2E는 한 벌의 몰이를 쓴다

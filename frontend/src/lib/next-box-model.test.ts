@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { pickNextBox, type NextBoxInput, type PendingOutcome } from "./next-box-model";
 import { toTocNavKey, toUnitNavKey } from "./toc-block-model";
 
-type Row = { key: string; documentId: number; unitIds: number[]; status: "unassigned" | "ai_suggested" | "on_hold" | "confirmed" };
+type Row = { key: string; documentId: number; unitIds: number[]; status: "unassigned" | "ai_suggested" | "on_hold" | "confirmed"; excluded?: boolean };
 const row = (id: number, over: Partial<Row> = {}): Row => ({ key: `u${id}`, documentId: 1, unitIds: [id], status: "unassigned", ...over });
 function build(rows: Row[], over: Partial<NextBoxInput> = {}): Omit<NextBoxInput, "from" | "mode" | "pending"> {
   return {
@@ -25,6 +25,12 @@ describe("pickNextBox", () => {
     expect(pickNextBox({ ...base, from: "u1", mode: "below", pending: new Map([["u2", "deleted"]]) })).toEqual({ key: "u3", unitId: 3 });
     expect(pickNextBox({ ...base, from: "u1", mode: "open", pending: new Map([["u2", "confirmed"]]) })).toEqual({ key: "u3", unitId: 3 });
     expect(pickNextBox({ ...base, from: "u1", mode: "open", pending: new Map([["u2", "deleted"]]) })).toEqual({ key: "u3", unitId: 3 });
+  });
+  // 제외(제목) 줄(F8-R3)은 할 일이 아니다 - 확정 뒤 다음 미확정을 찾을 때 건너뛰고, 삭제 뒤 바로 아래 박스로는 간다
+  it("an open move skips an excluded heading row", () => {
+    const rows = build([row(1), row(2, { excluded: true }), row(3)]);
+    expect(pickNextBox({ ...rows, from: "u1", mode: "open", pending: none })).toEqual({ key: "u3", unitId: 3 });
+    expect(pickNextBox({ ...rows, from: "u1", mode: "below", pending: none })).toEqual({ key: "u2", unitId: 2 });
   });
   it("does not wrap around", () => {
     expect(pickNextBox({ ...base, from: "u3", mode: "open", pending: new Map() })).toBeNull();

@@ -40,6 +40,15 @@ describe("buildAssignProgress", () => {
   });
 });
 
+describe("buildAssignProgress and excluded headings", () => {
+  // 제외(제목) 줄(F8-R3)은 서버 진행 숫자처럼 세지 않는다 - 이으면 excluded가 풀려 다시 센다
+  it("leaves out a row of level-1 headings nobody decided", () => {
+    const unitMap = new Map([[1, unit("heading")], [2, unit("sentence", "assigned")], [3, unit("heading", "assigned")]]);
+    const rows = [{ ...row("u1", [1], "unassigned"), excluded: true }, row("u2", [2], "confirmed"), row("u3", [3], "confirmed")];
+    expect(buildAssignProgress(rows, unitMap)).toEqual({ done: 2, total: 2, figuresDone: 0, figuresTotal: 0 });
+  });
+});
+
 describe("pickRowDisposition", () => {
   // 서버 status.ROW_DISPOSITION_ORDER와 같은 순서 - 배정 · 삭제 · 이동
   it("takes the first of assigned, deleted, moved among the members", () => {

@@ -58,6 +58,16 @@ describe("buildDocDashboard", () => {
     ]);
   });
 
+  // 제외(제목) 줄(F8-R3)은 문서 대시보드의 줄 수 · 칸에도 들지 않는다(진행 수와 같다)
+  it("leaves out an excluded heading row", () => {
+    const rows = [{ ...row("u1", 1, [1], "unassigned"), excluded: true }, row("u2", 1, [2], "unassigned")];
+    const unitMap = new Map([[1, unit("unassigned", [], "heading")], [2, unit("unassigned")]]);
+
+    const dashboard = buildDocDashboard(rows, 1, unitMap, () => "", []);
+
+    expect([dashboard.total, dashboard.where.unassigned]).toEqual([1, 1]);
+  });
+
   it("counts figures apart but still lists where a decided figure went", () => {
     const rows = [row("u1", 1, [1], "confirmed"), row("u2", 1, [2], "confirmed"), row("u3", 1, [3], "unassigned")];
     const unitMap = new Map([[1, unit("delete")], [2, unit("assigned", [20], "figure")], [3, unit("unassigned", [], "figure")]]);
