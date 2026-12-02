@@ -331,8 +331,8 @@ def _build_a_sheet(
     hide_places = (_LABELS.paragraph, _LABELS.figure) if preview else ()
     rows = [_build_status_row(snap, len(A_HEADERS)), _make_row("header", A_HEADERS)]
     above: SheetRow | None = None
-    a_rows = build_output_a(snap, "en", people)
-    if document_id is not None:
+    a_rows = build_output_a(snap, "en", people, document_id=document_id)
+    if document_id is not None:  # 짓지 않은 묶음 밖에 남는 고아 번역 · 신규 묶음을 거른다
         a_rows = _keep_document_groups(snap, a_rows, document_id)
     for a_row in a_rows:
         italic = A_NOTE_COLUMNS if a_row.dest_is_note else ()
