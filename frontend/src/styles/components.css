@@ -408,6 +408,7 @@
   .file-name { display: inline-flex; min-width: 0; max-width: 100%; font-family: var(--font-mono); }
   .file-name-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .file-name-tail { flex: none; white-space: pre; }
+  .doc-state { display: inline-flex; align-items: center; gap: 6px; }
   .doc-end { display: flex; align-items: center; gap: 8px; min-height: 24px; }
   /* 줄 끝 단추 - 두 모양을 모두 그리고 목록 틀의 폭으로 고른다(좁으면 ⋯ 하나). 숨김은 opacity만 - 줄 안의 단추라 포인터가 닿으면 줄이 이미 올려져 있다.
      문턱 840px: 가장 넓은 SOP 줄(EQUIS 제안 칩 + "Unsaved N/A reason", 줄어드는 단계를 다 쓴 뒤 525px, en)이 묶음 모양에서 목록 틀 827px부터 한 줄에 든다(잰 값 2026-11-17).
@@ -1045,7 +1046,7 @@
     z-index: 55;
     display: flex;
     flex-direction: column;
-    width: min(440px, calc(100vw - 16px));
+    width: min(520px, calc(100vw - 16px)); /* 440 -> 520: 끝난 한 줄 행에서 제목이 열 글자만 남던 것(종류 · 진행 · 상태 · 열기 칸이 고정 폭) */
     max-height: min(600px, calc(100vh - 60px));
     background: var(--raised);
     color: var(--ink);
