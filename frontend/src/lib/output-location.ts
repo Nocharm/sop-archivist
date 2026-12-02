@@ -3,10 +3,15 @@
 // 자리 이름(place)은 서버가 라벨 언어로 지어 보낸다 - 여기서는 이어 붙이기만 한다. 규칙을 바꾸면 두 곳을 함께 고친다.
 import type { OutputLocation } from "./api-sop";
 
-/** "§5 · Paragraph · p. 3" - 빈 조각은 빼고, 추정 쪽 번호는 "~p." */
-export function formatOutputLocation(location: OutputLocation): string {
+/** 위치 조각(§ · 자리 · 쪽) - 빈 조각은 빼고, 추정 쪽 번호는 "~p." */
+export function listOutputLocationPieces(location: OutputLocation): string[] {
   const pieces = location.section ? [`§${location.section}`] : [];
   if (location.place) pieces.push(location.place);
   if (location.page !== null) pieces.push(location.page_basis === "estimated" ? `~p. ${location.page}` : `p. ${location.page}`);
-  return pieces.join(" · ");
+  return pieces;
+}
+
+/** "§5 · Paragraph · p. 3" */
+export function formatOutputLocation(location: OutputLocation): string {
+  return listOutputLocationPieces(location).join(" · ");
 }

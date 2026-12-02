@@ -57,8 +57,6 @@ async function auditPage(page, { fadedWithin = null } = {}) {
       const rect = el.getBoundingClientRect();
       if (rect.width === 0 || style.visibility === "hidden" || Number(style.opacity) === 0) continue;
       if (el.closest("[disabled],[aria-disabled='true'],:disabled,.sk,option,select")) continue;
-      // Excel 미리보기의 되풀이 값은 일부러 흐린 회색(--sheet-faint, 사용자 결정 O6·O7)이다 - 대비는 결과물 보고에 따로 적는다
-      if (el.closest('[data-testid="export-preview-sheet"] td')?.style.color === "var(--sheet-faint)") continue;
       if (Number(getComputedStyle(el.closest("*")).opacity) < 1 || el.closest("button:disabled")) continue;
       let fg = blend(toRgba(style.color), findBackground(el));
       let bg = findBackground(el);
