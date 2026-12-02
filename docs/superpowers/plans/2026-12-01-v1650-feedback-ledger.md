@@ -30,7 +30,7 @@
 | 4-C | `feat/link-whole-table` | 대기 |  |  |  |
 | 4-D | `feat/assign-find` | 대기 |  |  |  |
 | 4-E | `feat/follow-children-link` | 대기 |  |  |  |
-| 4-F | `fix/multi-link-band-near-box` | 진행 | (합치기 전) · `b3f1f356` | vitest 3174 · lint · tsc · build OK(검토 고침 전) · 스모크(3787) multi-link · ⇧G · New boxes · Space preview 127 + 새 F2 단계 13 ALL PASS | 검토 막음 0 · 참고 고침 2(`b3f1f356`: 띠 박스 대체 `pickBandBox`, 목록의 AI 제안 표시) · **남은 것: 4-A 합친 뒤 origin/dev 합침 → gate fe build → 스모크 같은 단계 + 'a row linked into two New' → merge.py → ship** · 띠는 박스 안 단추 줄 자리(아래 줄을 밀어냄), 박스가 용지에 없으면 Old 칸 머리 아래, 오른쪽 New ⇧G 띠는 그대로 |
+| 4-F | `fix/multi-link-band-near-box` | 합침 | v1.7.17 · `7770db61` | vitest 3184 · lint · tsc · build OK(4-A 합친 뒤) · 스모크 multi-link · ⇧G · a row linked into two New · New boxes · Space preview 132 ALL PASS (F2 단계 단독 13) | 검토 막음 0 · 참고 고침 2(`b3f1f356`) |
 | G4 | 4단계 큰 게이트 | 대기 |  |  | FULL 스모크 + 감사 넷 |
 | 5-A | `feat/new-headings` | 대기 |  |  | 배포 메모: 제외(제목)로 진행 숫자 달라짐(D11) |
 | 5-B | `perf/space-preview` | 대기 |  |  | 전후 숫자 PROGRESS에 |
@@ -80,6 +80,7 @@
   - 4-A가 바꾼 계약: `format_cell_place(..., labels)`(결과물 언어), `load_cell_places`(`backend/app/sop/cell_places.py`), `/written-sentences` 칸 줄에 `place` — F11 · F18이 칸 자리 이름에 쓴다.
   - 디버그 팁: 한 Old 줄을 New 두 문서에 이으면 Remark 창이 뜬다(스모크가 저장 응답을 기다리다 멈추면 이것부터).
 - **밤샘 진행(지금)**: dev `19500757`(v1.7.16, 4-A 합침). 진행 중: 4-F `../sop-wt-multi-link-band-near-box` — origin/dev 합침 → gate fe build → 스모크 → 합치기. 4-B `../sop-wt-identical-normalize` 구현 에이전트(fable) 도는 중(이 세션 시작 때 띄움). 다음: 4-B 게이트 · 스모크 · 검토 → 4-C · 4-D 함께 → 4-E → G4.
+- 4-F: `smoke/assign.mjs` 여러 줄 잇기 · ⇧G check 둘에 '띠가 박스 안' 조건을 더함(check 수 그대로), 새 단계 'a row linked into two New documents lists them beside its link badge'(제 묶음을 올려 쓰고 지움)
 
 ## 아침에 볼 것
 - 기존 스모크 차례 의존: 'a language change merges a neighbour pair…' 뒤에 'the grip reorders a pair card…'를 돌리면 손잡이 끌기 안내가 안 뜬다 — dev(3207754d)에서도 재현, 단독이면 통과. G2 FULL 스모크에서 다시 볼 것

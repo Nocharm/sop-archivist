@@ -789,6 +789,9 @@ export function useAssignPage() {
   const [checked, setChecked] = useState<Set<string>>(new Set());
   // Old 여럿 고름의 나머지(F3-R1) - Shift 범위의 기준 줄 · 범위를 얹기 전 고름 · 범위에 쓸려 든 확정/삭제 줄. checked를 다른 곳에서 비우면 낡은 값이라 모델이 읽지 않는다
   const [oldPickMeta, setOldPickMeta] = useState<Omit<OldPicks, "checked">>(NO_OLD_PICKS);
+  // 여럿 고름에 마지막으로 든 Old 박스(누른 박스 · ⇧G로 간 박스) - 여러 줄 잇기 띠 · ⇧G 안내가 그 박스 바로 아래에 붙는다(v1.6.50 D8 band=box).
+  // 고름이 비면 읽지 않는다(낡은 값) - 다음 여럿 고름의 첫 누름이 다시 적는다
+  const [lastOldPress, setLastOldPress] = useState<number | null>(null);
   // New 여럿 고름 - Old와 같은 손짓(Shift 범위 · Ctrl/⌘ 더하기 · ⇧G, 한 단으로 연 New도)이고 곧 이을 New 여럿이다(Old n : New n). 위쪽 바(합치기 · 언어)도 이것.
   // 보이는 New 문서에 그 문서의 New 고름이 있을 때만 센다 - New 고름이 풀리거나 다른 문서로 가면(Esc · 잇기 · 빈 곳 · 이동) 함께 비운다. Old 여럿 고름과 함께 둔다.
   // 장벽 뒤에 고름이 쌓인 동안은 비우지 않는다 - 방금 Ctrl · Shift로 넣은 고름의 New 고름이 아직 오지 않았다(그동안은 readNewChecks가 가린다)
@@ -1696,7 +1699,10 @@ export function useAssignPage() {
     else if (nextRow !== null && tocKey === null) {
       const boxId = selectRow(nextRow, true, nextUnit ?? undefined);
       // ⇧G 범위 고르기 중이면 기준점부터 간 박스까지 - 되돌아가면 줄어든다(F3-R10)
-      if (keyRange?.side === "old") applyOldPicks(stepOldKeyRange({ ...oldPickMeta, checked }, nextRow, boxId, { order: listRangeOrder(), isSettled: isSettledRow }));
+      if (keyRange?.side === "old") {
+        applyOldPicks(stepOldKeyRange({ ...oldPickMeta, checked }, nextRow, boxId, { order: listRangeOrder(), isSettled: isSettledRow }));
+        setLastOldPress(boxId);
+      }
     }
   }
 
@@ -2141,6 +2147,7 @@ export function useAssignPage() {
   function pressOldChecked(key: string, press: Exclude<OldPress, "one">, boxId: number | null) {
     const order = press === "range" ? listRangeOrder() : [];
     applyOldPicks(pressOldRow({ ...oldPickMeta, checked }, key, press, { active: activeKey, activeBoxId: pickedBoxId, boxId, order, isSettled: isSettledRow }));
+    setLastOldPress(boxId);
     setKeyRange(null);
   }
 
@@ -2184,6 +2191,7 @@ export function useAssignPage() {
       setKeyRange({ side: "new", anchor: newUnitId, base: started.base });
     } else if (activeKey !== null) {
       applyOldPicks(startOldKeyRange({ ...oldPickMeta, checked }, activeKey, pickedBoxId, isSettledRow));
+      setLastOldPress(pickedBoxId);
       setKeyRange({ side: "old" });
     }
   }
@@ -5654,7 +5662,7 @@ export function useAssignPage() {
     reasonNow, setDraft, unsavedCount, leaveTo, setLeaveTo, rowLive, aiDest, aiWhy, isAiRow, recommendations, readLinkCard, readPicked, linkIds,
     pickedGroups, saveGroupData, candidateIds, viewOf, setManualOldDoc, oldView, acceptKind, setAcceptKind, acceptDoc,
     paperModel, canPairView, isPairView, pairColumns, pairLinks, partKeys, oldDocId, splitByUnit, shape, leftShape, shapeView, shapeModel, soloUnit,
-    soloUnits, cutUnit, cutLine, linkedTargets, registerNumberHandle, setManualPart, changePart, activePart, isFoldEmpty, foldElsewhere, writtenDocs, composedDocs,
+    soloUnits, cutUnit, cutLine, linkedTargets, registerNumberHandle, setManualPart, changePart, activePart, isInPart, lastOldPress, isFoldEmpty, foldElsewhere, writtenDocs, composedDocs,
     setManualNewDoc, toggleKey, liveDoc, isNewDocOpen, newDocId, newAiReturn, setNewAiReturn, isComposedDoc, newFileId, newLoad, newView, newModel, newTabs, composedDoc,
     newRows, headingNotes, sectionMarks, joinableIds, templateTitles, linkPairs, view, changeView, zoomPane, setPanes, askAiScope,
     aiMenuItems, remarkEdit, setRemarkEdit, focusAfterRef, firstTextRef, busy, isAnyPending, isGlobalPending: focusCtl.isGlobalPending, paperPending, pendingDeletes, expectedNumbers, editConfirm, answerEditConfirm, cancelEditConfirm, canUndoNow, queueFailure, queueGlobal, retryCommand: commands.retry, discardCommands: commands.discard,

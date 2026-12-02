@@ -110,6 +110,8 @@ interface OldPaneProps {
   join?: { busy: boolean; plan: (firstId: number, secondId: number) => JoinPlan; onJoin: (firstId: number, secondId: number, kind: JoinKind) => void };
   /** 고른 조각의 글 아래 단추 줄 - 합친 문장 풀기 */
   renderUnitActions?: (unitId: number) => ReactNode;
+  /** 박스 하나의 단추 줄 자리 아래 띠 - 여러 줄 잇기 · ⇧G 범위 안내(D8 band=box) */
+  band?: { unitId: number; node: ReactNode } | null;
   figureSource?: { bundleId: number; docId: number };
   zoom: number;
   onZoom: (dir: "+" | "-") => void;
@@ -201,6 +203,7 @@ export function OldPane({ paneRef, ...props }: OldPaneProps) {
         figureSource={props.figureSource}
         strips={{ statusOf: props.statusOf, renderNote: props.renderNote, renderPills: props.renderPills, fold: tableRows === "only" ? undefined : props.fold, join: props.join, isCaptionNeeded: props.isCaptionNeeded, noise: props.noise, headingShift: props.headingShift, unwrap: props.unwrap, pairHint, deleted: props.deleted, pending: props.pending, mergeArm: props.mergeArm, pairGrip: props.pairGrip, tables: props.tableFold && { folded: props.tableFold.folded, onToggle: props.tableFold.toggle } }}
         renderUnitActions={props.renderUnitActions}
+        band={props.band}
         dragBoxes={props.dragBoxes}
         numberCell={props.numberCell}
         testId="assign-paper"
