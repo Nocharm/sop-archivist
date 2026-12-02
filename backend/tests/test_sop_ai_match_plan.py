@@ -696,11 +696,11 @@ def test_same_shape_table_links_cells_by_position(client: TestClient, fake_ai: F
         (cells[CELLS[1][1]].id, cell_of[CELLS[1][1]]),
     }
     types = read_suggested_types(suggestion)
-    assert types[table.id] == "as_is"
+    assert types[table.id] == "rewritten"  # 이은 칸 하나의 글이 달라 표는 고침이다(F4-R3, table_link.plan_table_link)
     assert {text: types[row.id] for text, row in cells.items()} == {
         CELLS[0][0]: "as_is", CELLS[0][1]: "as_is", REWRITTEN_CELL: "rewritten", CELLS[1][1]: "as_is",
     }
-    assert (suggestion.content["shape"], suggestion.content["change_type"]) == ("table", "as_is")
+    assert (suggestion.content["shape"], suggestion.content["change_type"]) == ("table", "rewritten")
     assert suggestion.content["unit_ids"] == [table_unit]
     assert set(suggestion.content["target_ids"]) == {table.id, *(row.id for row in cells.values())}
     assert_only_suggestions_written()  # 칸 연결도 사람이 받을 때 걸린다

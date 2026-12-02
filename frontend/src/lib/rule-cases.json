@@ -2475,6 +2475,633 @@
       "normalized": ""
     }
   ],
+  "table_link": [
+    {
+      "old": {
+        "rows": 2,
+        "cols": 2,
+        "cells": [
+          {
+            "id": 1,
+            "row": 0,
+            "col": 0,
+            "lang": "ko",
+            "text": "합성 항목"
+          },
+          {
+            "id": 2,
+            "row": 0,
+            "col": 1,
+            "lang": "ko",
+            "text": "합성 값"
+          },
+          {
+            "id": 3,
+            "row": 1,
+            "col": 0,
+            "lang": "ko",
+            "text": "합성 압력"
+          },
+          {
+            "id": 4,
+            "row": 1,
+            "col": 1,
+            "lang": "ko",
+            "text": "합성 결과"
+          }
+        ]
+      },
+      "new": {
+        "rows": 2,
+        "cols": 2,
+        "cells": [
+          {
+            "id": 11,
+            "row": 0,
+            "col": 0,
+            "lang": "ko",
+            "text": "합성 항목"
+          },
+          {
+            "id": 12,
+            "row": 0,
+            "col": 1,
+            "lang": "ko",
+            "text": "합성 값"
+          },
+          {
+            "id": 13,
+            "row": 1,
+            "col": 0,
+            "lang": "ko",
+            "text": "합성 압력"
+          },
+          {
+            "id": 14,
+            "row": 1,
+            "col": 1,
+            "lang": "ko",
+            "text": "합성 결과"
+          }
+        ]
+      },
+      "change_type": "as_is",
+      "cell_links": [
+        [
+          11,
+          1
+        ],
+        [
+          12,
+          2
+        ],
+        [
+          13,
+          3
+        ],
+        [
+          14,
+          4
+        ]
+      ],
+      "changed_cells": [],
+      "grid_change": null
+    },
+    {
+      "old": {
+        "rows": 2,
+        "cols": 2,
+        "cells": [
+          {
+            "id": 1,
+            "row": 0,
+            "col": 0,
+            "lang": "ko",
+            "text": "합성 항목"
+          },
+          {
+            "id": 2,
+            "row": 0,
+            "col": 1,
+            "lang": "ko",
+            "text": "합성 값"
+          },
+          {
+            "id": 3,
+            "row": 1,
+            "col": 0,
+            "lang": "ko",
+            "text": "합성 압력"
+          },
+          {
+            "id": 4,
+            "row": 1,
+            "col": 1,
+            "lang": "ko",
+            "text": "합성 결과"
+          }
+        ]
+      },
+      "new": {
+        "rows": 2,
+        "cols": 2,
+        "cells": [
+          {
+            "id": 11,
+            "row": 0,
+            "col": 0,
+            "lang": "ko",
+            "text": "1.1 합성 항목"
+          },
+          {
+            "id": 12,
+            "row": 0,
+            "col": 1,
+            "lang": "ko",
+            "text": "합성 값."
+          },
+          {
+            "id": 13,
+            "row": 1,
+            "col": 0,
+            "lang": "ko",
+            "text": "• 합성 압력"
+          },
+          {
+            "id": 14,
+            "row": 1,
+            "col": 1,
+            "lang": "ko",
+            "text": "합성  결과"
+          }
+        ]
+      },
+      "change_type": "as_is",
+      "cell_links": [
+        [
+          11,
+          1
+        ],
+        [
+          12,
+          2
+        ],
+        [
+          13,
+          3
+        ],
+        [
+          14,
+          4
+        ]
+      ],
+      "changed_cells": [],
+      "grid_change": null
+    },
+    {
+      "old": {
+        "rows": 2,
+        "cols": 2,
+        "cells": [
+          {
+            "id": 1,
+            "row": 0,
+            "col": 0,
+            "lang": "ko",
+            "text": "합성 항목"
+          },
+          {
+            "id": 2,
+            "row": 0,
+            "col": 1,
+            "lang": "ko",
+            "text": "합성 값"
+          },
+          {
+            "id": 3,
+            "row": 1,
+            "col": 0,
+            "lang": "ko",
+            "text": "합성 압력"
+          },
+          {
+            "id": 4,
+            "row": 1,
+            "col": 1,
+            "lang": "ko",
+            "text": "합성 결과"
+          }
+        ]
+      },
+      "new": {
+        "rows": 2,
+        "cols": 2,
+        "cells": [
+          {
+            "id": 11,
+            "row": 0,
+            "col": 0,
+            "lang": "ko",
+            "text": "합성 항목"
+          },
+          {
+            "id": 12,
+            "row": 0,
+            "col": 1,
+            "lang": "ko",
+            "text": "합성 값 20"
+          },
+          {
+            "id": 13,
+            "row": 1,
+            "col": 0,
+            "lang": "ko",
+            "text": "합성 압력"
+          },
+          {
+            "id": 14,
+            "row": 1,
+            "col": 1,
+            "lang": "ko",
+            "text": "합성 결과 범위"
+          }
+        ]
+      },
+      "change_type": "rewritten",
+      "cell_links": [
+        [
+          11,
+          1
+        ],
+        [
+          12,
+          2
+        ],
+        [
+          13,
+          3
+        ],
+        [
+          14,
+          4
+        ]
+      ],
+      "changed_cells": [
+        12,
+        14
+      ],
+      "grid_change": null
+    },
+    {
+      "old": {
+        "rows": 2,
+        "cols": 2,
+        "cells": [
+          {
+            "id": 1,
+            "row": 0,
+            "col": 0,
+            "lang": "ko",
+            "text": "합성 항목"
+          },
+          {
+            "id": 2,
+            "row": 0,
+            "col": 1,
+            "lang": "ko",
+            "text": "합성 값"
+          },
+          {
+            "id": 3,
+            "row": 1,
+            "col": 0,
+            "lang": "ko",
+            "text": "합성 압력"
+          },
+          {
+            "id": 4,
+            "row": 1,
+            "col": 1,
+            "lang": "ko",
+            "text": "합성 결과"
+          }
+        ]
+      },
+      "new": {
+        "rows": 3,
+        "cols": 2,
+        "cells": [
+          {
+            "id": 11,
+            "row": 0,
+            "col": 0,
+            "lang": "ko",
+            "text": "합성 항목"
+          }
+        ]
+      },
+      "change_type": "rewritten",
+      "cell_links": [],
+      "changed_cells": [],
+      "grid_change": [
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          2
+        ]
+      ]
+    },
+    {
+      "old": {
+        "rows": 2,
+        "cols": 2,
+        "cells": [
+          {
+            "id": 1,
+            "row": 0,
+            "col": 0,
+            "lang": "ko",
+            "text": "합성 항목"
+          },
+          {
+            "id": 2,
+            "row": 0,
+            "col": 1,
+            "lang": "ko",
+            "text": "합성 값"
+          },
+          {
+            "id": 3,
+            "row": 1,
+            "col": 0,
+            "lang": "ko",
+            "text": "합성 압력"
+          },
+          {
+            "id": 4,
+            "row": 1,
+            "col": 1,
+            "lang": "ko",
+            "text": "합성 결과"
+          }
+        ]
+      },
+      "new": {
+        "rows": 2,
+        "cols": 2,
+        "cells": [
+          {
+            "id": 11,
+            "row": 0,
+            "col": 0,
+            "lang": "ko",
+            "text": "합성 항목"
+          },
+          {
+            "id": 12,
+            "row": 0,
+            "col": 1,
+            "lang": "ko",
+            "text": "합성 값"
+          },
+          {
+            "id": 13,
+            "row": 1,
+            "col": 0,
+            "lang": "ko",
+            "text": "합성 압력"
+          }
+        ]
+      },
+      "change_type": "rewritten",
+      "cell_links": [
+        [
+          11,
+          1
+        ],
+        [
+          12,
+          2
+        ],
+        [
+          13,
+          3
+        ]
+      ],
+      "changed_cells": [],
+      "grid_change": null
+    },
+    {
+      "old": {
+        "rows": 2,
+        "cols": 2,
+        "cells": [
+          {
+            "id": 1,
+            "row": 0,
+            "col": 0,
+            "lang": "ko",
+            "text": "합성 항목"
+          },
+          {
+            "id": 2,
+            "row": 0,
+            "col": 1,
+            "lang": "ko",
+            "text": "합성 값"
+          },
+          {
+            "id": 3,
+            "row": 1,
+            "col": 0,
+            "lang": "ko",
+            "text": "합성 압력"
+          },
+          {
+            "id": 4,
+            "row": 1,
+            "col": 1,
+            "lang": "ko",
+            "text": "합성 결과"
+          }
+        ]
+      },
+      "new": {
+        "rows": 2,
+        "cols": 2,
+        "cells": [
+          {
+            "id": 11,
+            "row": 0,
+            "col": 0,
+            "lang": "ko",
+            "text": "합성 항목"
+          },
+          {
+            "id": 12,
+            "row": 0,
+            "col": 1,
+            "lang": "ko",
+            "text": "합성 값"
+          },
+          {
+            "id": 13,
+            "row": 1,
+            "col": 0,
+            "lang": "ko",
+            "text": "합성 압력"
+          },
+          {
+            "id": 14,
+            "row": 1,
+            "col": 1,
+            "lang": "ko",
+            "text": "합성 결과"
+          },
+          {
+            "id": 15,
+            "row": 1,
+            "col": 1,
+            "lang": "ko",
+            "text": "덧붙인 문장"
+          }
+        ]
+      },
+      "change_type": "as_is",
+      "cell_links": [
+        [
+          11,
+          1
+        ],
+        [
+          12,
+          2
+        ],
+        [
+          13,
+          3
+        ],
+        [
+          14,
+          4
+        ]
+      ],
+      "changed_cells": [],
+      "grid_change": null
+    },
+    {
+      "old": {
+        "rows": 1,
+        "cols": 2,
+        "cells": [
+          {
+            "id": 1,
+            "row": 0,
+            "col": 0,
+            "lang": "ko",
+            "text": "합성 항목"
+          },
+          {
+            "id": 2,
+            "row": 0,
+            "col": 0,
+            "lang": "en",
+            "text": "Item"
+          },
+          {
+            "id": 3,
+            "row": 0,
+            "col": 1,
+            "lang": "ko",
+            "text": "값 하나"
+          },
+          {
+            "id": 4,
+            "row": 0,
+            "col": 1,
+            "lang": "ko",
+            "text": "값 둘"
+          }
+        ]
+      },
+      "new": {
+        "rows": 1,
+        "cols": 2,
+        "cells": [
+          {
+            "id": 11,
+            "row": 0,
+            "col": 0,
+            "lang": "en",
+            "text": "Item"
+          },
+          {
+            "id": 12,
+            "row": 0,
+            "col": 0,
+            "lang": "ko",
+            "text": "합성 항목"
+          },
+          {
+            "id": 13,
+            "row": 0,
+            "col": 1,
+            "lang": "ko",
+            "text": "값 하나"
+          },
+          {
+            "id": 14,
+            "row": 0,
+            "col": 1,
+            "lang": "ko",
+            "text": "값 셋"
+          }
+        ]
+      },
+      "change_type": "rewritten",
+      "cell_links": [
+        [
+          11,
+          2
+        ],
+        [
+          12,
+          1
+        ],
+        [
+          13,
+          3
+        ],
+        [
+          14,
+          4
+        ]
+      ],
+      "changed_cells": [
+        14
+      ],
+      "grid_change": null
+    },
+    {
+      "old": {
+        "rows": 0,
+        "cols": 0,
+        "cells": []
+      },
+      "new": {
+        "rows": 0,
+        "cols": 0,
+        "cells": []
+      },
+      "change_type": "as_is",
+      "cell_links": [],
+      "changed_cells": [],
+      "grid_change": null
+    }
+  ],
   "unwrap_lines": [
     {
       "items": [

@@ -1327,8 +1327,23 @@ def _build_old_remark(index: _Index, added: Mapping[int, list[TargetInfo]], mean
     return remark or labels.disposed_remarks.get(_get_row_disposition(index.snap, meaning), "")
 
 
+def _is_in_whole_table(index: _Index, table_unit_id: int, cell: UnitInfo) -> bool:
+    """표째로 이은 표(F4 — 표 단위가 이미 쓴 New 문서의 표 새 문장에 이어짐)의 칸이고, 그 칸이 그 New 표 안에만(또는 아무 데도) 이어졌나.
+
+    그 칸은 표 줄과 함께 끝나 결과물에 따로 줄을 두지 않는다(F4-R5 '표 한 행') — 표 밖에 이은 칸은 제 줄이 있어야 그 자리가 보인다.
+    """
+    whole = {
+        target.id for target in index.unit_targets.get(table_unit_id, [])
+        if target.kind == "table" and target.origin == ORIGIN_NEW_DOC
+    }
+    return bool(whole) and all(target.parent_target_id in whole for target in index.unit_targets.get(cell.id, []))
+
+
 def _build_old_group(ctx: _AContext, meaning: MeaningRow, row_no: int) -> list[ARow]:
-    """옛 문서 의미 묶음 — 구성 단위마다 단위 줄, 표·그림 단위면 그 뒤에 캡션 줄, 표 단위면 칸 문장 줄. 각 줄 바로 뒤에 그 단위의 번역 줄."""
+    """옛 문서 의미 묶음 — 구성 단위마다 단위 줄, 표·그림 단위면 그 뒤에 캡션 줄, 표 단위면 칸 문장 줄. 각 줄 바로 뒤에 그 단위의 번역 줄.
+
+    표째로 이은 표의 칸(_is_in_whole_table)은 줄을 두지 않는다 — 표 한 줄이다(F4-R5).
+    """
     slot = _GroupSlot(row_no, _build_old_remark(ctx.index, ctx.added, meaning, ctx.labels))
     rows: list[ARow] = []
     for unit_id in meaning.unit_ids:
@@ -1336,7 +1351,8 @@ def _build_old_group(ctx: _AContext, meaning: MeaningRow, row_no: int) -> list[A
         rows += _build_unit_rows(ctx, unit, "table" if unit.kind in TABLE_UNIT_KINDS else "unit", slot)
         rows += _build_after_rows(ctx, unit, slot)
         members = ctx.index.cells.get(unit_id, [])
-        for member in [*(m for m in members if m.kind == CAPTION_KIND), *(m for m in members if m.kind != CAPTION_KIND)]:
+        cells = [m for m in members if m.kind != CAPTION_KIND and not _is_in_whole_table(ctx.index, unit_id, m)]
+        for member in [*(m for m in members if m.kind == CAPTION_KIND), *cells]:
             rows += _build_unit_rows(ctx, member, "caption" if member.kind == CAPTION_KIND else "cell", slot)
             rows += _build_after_rows(ctx, member, slot)
     return rows

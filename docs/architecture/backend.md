@@ -239,7 +239,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로(계획 1). AI 층은 아�
 
 - 사람이 고르지 않고 저장 입력도 받지 않는다(`TargetIn`에 `change_type` 없음 — 옛 화면이 보내면 무시).
 - 구조 종류(번역·칸 제목·신규·합침·나눔)가 먼저, 글자 비교는 둘뿐이다 — 문장은 출처 글(번호를 뺀 내용 포함)과 같으면 `as_is`, 다르면 `rewritten`.
-- 표는 원문 모양(R27: 격자, 칸 새 문장의 칸 자리, 묶인 칸 문장마다 칸 새 문장 하나)을 지키면 `as_is`, 아니면 `rewritten`이고 사유는 선택, 그림은 늘 `as_is`.
+- 표는 원문 모양(R27: 격자, 칸 새 문장의 칸 자리, 묶인 칸 문장마다 칸 새 문장 하나)을 지키고 이은 칸 글이 같으면(같은 글 정규화 뒤, F4-R3) `as_is`, 아니면 `rewritten`이고 사유는 선택, 그림은 늘 `as_is`. 칸 글 비교와 표째 잇기의 칸 ↔ 칸 이음 판정은 `table_link.py` 하나(`plan_table_link` · `is_cell_text_same`) — 저장 `_settle_table_types`와 AI `match_jobs._plan_table`이 함께 쓰고 화면 사본 `table-link-model.ts` `planTableLink`는 `rule-cases.json` `table_link`로 대조한다.
 - AI 제안 쪽 사본은 `apply.decide_ai_change_type`(문장)·`match_jobs._plan_table`(표)·`classify._derive_change_type`(기록용)이라 규칙을 바꾸면 함께 고친다 — 어긋나면 입구 2 채택 판정(`adoption`, 짝 하나·표는 종류까지 견준다)이 틀린다.
 - 합침을 가르는 출처 수는 `pair_link.count_change_sources` 하나로 센다(F1 짝째 잇기): 같은 한/영 짝의 다른 언어 단위는 하나다(한 짝 안의 같은 언어 단위는 따로 — 문단 짝의 한글 두 문장은 합침). 하나로 센 새 문장은 같은 언어 출처(`pick_change_source`)와 견주고 다른 언어 짝은 번역 이음이다. 사람 저장 · `decide_ai_change_type` · `match_jobs._get_group_shape`이 이것을 부르고(`_plan_table`은 표 하나, `_derive_change_type`은 언어마다 견주어 짝을 이미 하나로 본다), 화면 사본 `pair-link-model.ts` `countChangeSources`는 `rule-cases.json` `pair_link`로 대조한다.
 
@@ -387,6 +387,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로(계획 1). AI 층은 아�
 - 새로 놓이는 짝·번역의 기본 표시·순서(O10)는 `target_placement.arrange_new_targets` 하나를 저장(`decisions`)과 AI 분류(`classify`)가 함께 쓴다 — 규칙을 바꾸면 함께 고친다.
 - 저장의 자리 받기(`TargetIn.position`, 문장 사이에 놓기)는 문서를 지금 보이는 순서로 굳힌 뒤(`target_placement.freeze_order` — 라우터가 되돌리기 단계 밖에서 불러 되돌려도 굳힌 순서는 남는다) 그 자리에 끼우고, 한 자리에 여럿이면 `arrange_new_targets` 순서(짝은 영어 먼저)다.
 - Excel의 모든 글 칸은 `write_text_cell` 하나로 쓴다(수식 방지).
+- 표째로 이은 표(F4 — 표 단위가 이미 쓴 New 문서의 표 새 문장에 이어짐)의 칸은 그 New 표 안에만 이어졌으면 A에 칸 줄을 두지 않는다(`outputs._is_in_whole_table`, 표 한 줄, F4-R5). 표 밖에 이은 칸은 제 줄이 남는다.
 
 
 ### 12.20 표 · 그림 이름 `table_labels.build_table_labels`(F10, Alembic 없음)

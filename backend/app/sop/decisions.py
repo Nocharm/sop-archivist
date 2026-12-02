@@ -72,6 +72,7 @@ from app.sop.refs import REF_LANG
 from app.sop.schemas import NO_NUL, NoNulStr
 from app.sop.segment import detect_language, has_visible_char
 from app.sop.status import get_cover_status
+from app.sop.table_link import is_cell_text_same
 from app.sop.target_placement import (
     Arranged,
     NewTarget,
@@ -947,8 +948,24 @@ def _keeps_table_shape(table: _Plan, children: Sequence[_Plan], state: _State) -
     return all(counts[cell_id] == 1 for cell_id in state.cells.get(unit.id, ()))
 
 
+def _has_changed_cell(table: _Plan, children: Sequence[_Plan], state: _State) -> bool:
+    """원문 칸에 이은 칸 새 문장 가운데 글이 다른 것이 있나(F4-R3) — 같은 글 정규화로 견준다(table_link.is_cell_text_same, AI 계획과 같은 판정).
+
+    번호 · 글머리 · 공백 · 따옴표와 대시 모양 · 끝 마침표만 다른 칸은 표를 고침으로 만들지 않는다(그 칸 새 문장의 종류는 제 글로 따로 정한다).
+    """
+    unit_id = table.sources[0]
+    for child in children:
+        if child.is_caption or len(child.sources) != 1 or state.group_of.get(child.sources[0]) != unit_id:
+            continue
+        source = state.units[child.sources[0]]
+        if not is_cell_text_same(source.text, child.text, get_hidden_len(source)):
+            return True
+    return False
+
+
 def _settle_table_types(plans: list[_Plan], by_row_id: dict[int, _Plan], state: _State) -> None:
-    """표 새 문장의 종류 — 원문 표 모양을 지키면 그대로, 칸을 빼거나 옮기거나 격자를 바꿨으면 고침이다(설계 2026-11-20-change-type-two D2).
+    """표 새 문장의 종류 — 원문 표 모양을 지키고 이은 칸 글이 같으면 그대로, 칸을 빼거나 옮기거나 격자를 바꿨거나 칸 글이 다르면 고침이다
+    (설계 2026-11-20-change-type-two D2, F4-R3 — AI 계획 table_link.plan_table_link와 같은 판정).
 
     사유는 선택이다(판단 단위의 Remark). 칸 새 문장의 종류는 제 글로 정한다(_decide_change_type).
     """
@@ -958,8 +975,9 @@ def _settle_table_types(plans: list[_Plan], by_row_id: dict[int, _Plan], state: 
         if parent is not None:
             children[parent.item.key].append(plan)
     for plan in plans:
-        if plan.item.kind == "table" and plan.change_type == "as_is" and not _keeps_table_shape(
-            plan, children[plan.item.key], state
+        if plan.item.kind == "table" and plan.change_type == "as_is" and (
+            not _keeps_table_shape(plan, children[plan.item.key], state)
+            or _has_changed_cell(plan, children[plan.item.key], state)
         ):
             plan.change_type = "rewritten"
 

@@ -20,6 +20,7 @@ from app.sop.numbering import MAX_NUMBER_CHARS, MAX_ROW_LEVEL, FlowLine, LevelRo
 from app.sop.outputs import get_bullet_depths, number_lines, read_unit_change_type
 from app.sop.pair_link import PairLinkNew, PairLinkOld, count_change_sources, plan_pair_link
 from app.sop.renumber import FIGURE_CAPTION_RE, TABLE_CAPTION_RE
+from app.sop.table_link import TableCell, TableSide, plan_table_link
 from app.sop.unwrap_order import order_unwrapped, order_unwrapped_lines
 
 OUT = Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "rule-cases.json"
@@ -223,6 +224,46 @@ IDENTITY_SAMPLES = [
 ]
 
 
+# Whole-table link (table_link.plan_table_link = frontend planTableLink, F4-R3): (Old rows, cols, cells), (New rows, cols, cells).
+# A cell is (id, row, col, lang, text); one cell may hold more than one sentence per language (numbered in the given order).
+_OLD_2X2 = (2, 2, [(1, 0, 0, "ko", "합성 항목"), (2, 0, 1, "ko", "합성 값"), (3, 1, 0, "ko", "합성 압력"), (4, 1, 1, "ko", "합성 결과")])
+TABLE_LINK_INPUTS: list[tuple[tuple[int, int, list[tuple[int, int, int, str, str]]], ...]] = [
+    (_OLD_2X2, (2, 2, [(11, 0, 0, "ko", "합성 항목"), (12, 0, 1, "ko", "합성 값"), (13, 1, 0, "ko", "합성 압력"), (14, 1, 1, "ko", "합성 결과")])),
+    (_OLD_2X2, (2, 2, [(11, 0, 0, "ko", "1.1 합성 항목"), (12, 0, 1, "ko", "합성 값."), (13, 1, 0, "ko", "• 합성 압력"), (14, 1, 1, "ko", "합성  결과")])),
+    (_OLD_2X2, (2, 2, [(11, 0, 0, "ko", "합성 항목"), (12, 0, 1, "ko", "합성 값 20"), (13, 1, 0, "ko", "합성 압력"), (14, 1, 1, "ko", "합성 결과 범위")])),
+    (_OLD_2X2, (3, 2, [(11, 0, 0, "ko", "합성 항목")])),
+    (_OLD_2X2, (2, 2, [(11, 0, 0, "ko", "합성 항목"), (12, 0, 1, "ko", "합성 값"), (13, 1, 0, "ko", "합성 압력")])),
+    (_OLD_2X2, (2, 2, [(11, 0, 0, "ko", "합성 항목"), (12, 0, 1, "ko", "합성 값"), (13, 1, 0, "ko", "합성 압력"), (14, 1, 1, "ko", "합성 결과"), (15, 1, 1, "ko", "덧붙인 문장")])),
+    (
+        (1, 2, [(1, 0, 0, "ko", "합성 항목"), (2, 0, 0, "en", "Item"), (3, 0, 1, "ko", "값 하나"), (4, 0, 1, "ko", "값 둘")]),
+        (1, 2, [(11, 0, 0, "en", "Item"), (12, 0, 0, "ko", "합성 항목"), (13, 0, 1, "ko", "값 하나"), (14, 0, 1, "ko", "값 셋")]),
+    ),
+    ((0, 0, []), (0, 0, [])),
+]
+
+
+def _table_side(side: tuple[int, int, list[tuple[int, int, int, str, str]]]) -> TableSide:
+    rows, cols, cells = side
+    return TableSide(rows, cols, [TableCell(*cell) for cell in cells])
+
+
+def _table_side_case(side: tuple[int, int, list[tuple[int, int, int, str, str]]]) -> dict[str, Any]:
+    rows, cols, cells = side
+    return {"rows": rows, "cols": cols, "cells": [{"id": i, "row": r, "col": c, "lang": lang, "text": text} for i, r, c, lang, text in cells]}
+
+
+def _table_link_case(old: tuple[int, int, list[tuple[int, int, int, str, str]]], new: tuple[int, int, list[tuple[int, int, int, str, str]]]) -> dict[str, Any]:
+    plan = plan_table_link(_table_side(old), _table_side(new))
+    return {
+        "old": _table_side_case(old),
+        "new": _table_side_case(new),
+        "change_type": plan.change_type,
+        "cell_links": [list(link) for link in plan.cell_links],
+        "changed_cells": list(plan.changed_cells),
+        "grid_change": None if plan.grid_change is None else [list(grid) for grid in plan.grid_change],
+    }
+
+
 def _place_case(blocks: list[dict[str, Any]], tables: list[dict[str, Any]]) -> dict[str, Any]:
     parent_of = {table["id"]: table["parent_table_id"] for table in tables}
     places = build_block_places([PlaceBlock(**block) for block in blocks], parent_of)
@@ -337,6 +378,7 @@ def build_rule_cases() -> dict[str, Any]:
         "pair_plan": [_pair_plan_case(*case) for case in PAIR_PLAN_INPUTS],
         "hidden_links": [_hidden_link_case(*case) for case in HIDDEN_LINK_INPUTS],
         "identity_text": [{"text": text, "normalized": normalize_identity(text)} for text in IDENTITY_SAMPLES],
+        "table_link": [_table_link_case(old, new) for old, new in TABLE_LINK_INPUTS],
         "unwrap_lines": [
             {
                 "items": [{"id": item_id, "line": line, "block": block} for item_id, line, block in items],

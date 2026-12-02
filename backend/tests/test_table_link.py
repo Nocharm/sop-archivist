@@ -1,0 +1,177 @@
+"""표째 잇기(F4) — 판정(table_link.plan_table_link)과 사람의 저장이 같은 답을 내는가, 표째로 이은 뒤 진행 수 · 결과물 A에 칸 줄이 없는가."""
+
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.sop.models import TargetSentence
+from app.sop.table_link import TableCell, TableSide, is_cell_text_same, plan_table_link
+from tests.ai_fixtures import MatchBundle, make_match_bundle, read_decision, read_links, read_rows
+from tests.docx_factory import p, tbl
+from tests.sop_helpers import AUTHOR, find_unit, get_view, save_group
+
+pytestmark = pytest.mark.usefixtures("clean_sop", "legacy_split_rule")
+
+CELLS = [["합성 항목", "합성 값"], ["합성 압력", "합성 결과"]]
+LOOSE = "합성 결과."  # 끝 마침표만 다르다 — 같은 글
+REWRITTEN = "합성 결과 범위"
+ELSEWHERE = "합성 표 밖의 문장을 적는다."
+
+
+def side(rows: int, cols: int, *cells: tuple[int, int, int, str]) -> TableSide:
+    return TableSide(rows, cols, [TableCell(cell_id, row, col, "ko", text) for cell_id, row, col, text in cells])
+
+
+OLD_2X2 = side(2, 2, (1, 0, 0, "합성 항목"), (2, 0, 1, "합성 값"), (3, 1, 0, "합성 압력"), (4, 1, 1, "합성 결과"))
+
+
+# --- 판정 ---
+
+
+def test_same_grid_and_same_cell_text_is_as_is_with_every_cell_linked() -> None:
+    new = side(2, 2, (11, 0, 0, "합성 항목"), (12, 0, 1, "합성 값"), (13, 1, 0, "합성 압력"), (14, 1, 1, LOOSE))
+
+    plan = plan_table_link(OLD_2X2, new)
+
+    assert plan.change_type == "as_is"
+    assert plan.cell_links == ((11, 1), (12, 2), (13, 3), (14, 4))
+    assert (plan.changed_cells, plan.grid_change) == ((), None)
+
+
+def test_one_cell_with_other_text_is_rewritten_and_names_that_cell() -> None:
+    new = side(2, 2, (11, 0, 0, "합성 항목"), (12, 0, 1, "합성 값"), (13, 1, 0, "합성 압력"), (14, 1, 1, REWRITTEN))
+
+    plan = plan_table_link(OLD_2X2, new)
+
+    assert (plan.change_type, plan.changed_cells) == ("rewritten", (14,))
+    assert len(plan.cell_links) == 4  # 바뀐 칸도 칸끼리 잇는다
+
+
+def test_other_grid_is_rewritten_with_the_grid_change_and_no_cell_links() -> None:
+    new = side(3, 2, (11, 0, 0, "합성 항목"))
+
+    plan = plan_table_link(OLD_2X2, new)
+
+    assert (plan.change_type, plan.cell_links, plan.changed_cells) == ("rewritten", (), ())
+    assert plan.grid_change == ((2, 2), (3, 2))
+
+
+def test_an_old_cell_without_a_new_cell_is_rewritten_but_an_extra_new_cell_is_not() -> None:
+    fewer = side(2, 2, (11, 0, 0, "합성 항목"), (12, 0, 1, "합성 값"), (13, 1, 0, "합성 압력"))
+    more = side(2, 2, (11, 0, 0, "합성 항목"), (12, 0, 1, "합성 값"), (13, 1, 0, "합성 압력"), (14, 1, 1, "합성 결과"), (15, 1, 1, "덧붙인 칸 문장"))
+
+    assert plan_table_link(OLD_2X2, fewer).change_type == "rewritten"
+    assert plan_table_link(OLD_2X2, more).change_type == "as_is"  # 새 칸 문장은 신규일 뿐 표 모양은 지킨다
+
+
+def test_cell_text_is_compared_after_the_same_text_normalization() -> None:
+    assert is_cell_text_same("1.1 합성 항목을 적는다.", "합성 항목을 적는다")
+    assert is_cell_text_same("“합성” 값 – 10", '"합성" 값 - 10')
+    assert not is_cell_text_same("합성 값 10", "합성 값 20")
+
+
+# --- 사람의 저장 ---
+
+
+def read_tables(client: TestClient, bundle: MatchBundle) -> tuple[int, list[dict], TargetSentence, list[TargetSentence]]:
+    """Old 표 단위와 그 칸 단위(문서 순서), New 표 새 문장과 그 칸 새 문장(행 · 열 순)."""
+    view = get_view(client, bundle.id, bundle.old_document_id)
+    (table_unit,) = [unit["id"] for unit in view["units"] if unit["kind"] == "table"]
+    old_cells = [unit for unit in view["units"] if unit["group_unit_id"] == table_unit and unit["kind"] == "cell_sentence"]
+    rows = read_rows(TargetSentence)
+    (new_table,) = [row for row in rows if row.kind == "table" and row.parent_target_id is None]
+    new_cells = sorted((row for row in rows if row.parent_target_id == new_table.id), key=lambda row: (row.cell_row, row.cell_col))
+    return table_unit, old_cells, new_table, new_cells
+
+
+def build_whole_table_body(table_unit: int, new_table: TargetSentence, cell_sources: dict[int, list[int]]) -> dict[str, Any]:
+    """화면의 표째 잇기와 같은 요청 — Old 표 단위 하나를 New 표에, 칸 단위를 칸 새 문장에(F4-R2)."""
+    rows = read_rows(TargetSentence)
+    (table,) = [row for row in rows if row.id == new_table.id]  # 앞 저장이 올린 revision으로
+    cells = [row for row in rows if row.parent_target_id == new_table.id]
+    return {
+        "action": "confirm",
+        "units": [{"unit_id": table_unit, "revision": read_decision(table_unit).revision, "disposition": "assigned"}],
+        "targets": [
+            {"key": f"t{table.id}", "id": table.id, "revision": table.revision, "kind": "table", "source_unit_ids": [table_unit]},
+            *(
+                {"key": f"t{cell.id}", "id": cell.id, "revision": cell.revision, "kind": "sentence", "source_unit_ids": cell_sources.get(cell.id, [])}
+                for cell in cells
+            ),
+        ],
+    }
+
+
+def link_whole_table(client: TestClient, bundle: MatchBundle) -> tuple[int, list[dict], TargetSentence]:
+    """칸 자리끼리(같은 격자 2x2, 칸마다 한 문장) 이어 확정한다."""
+    table_unit, old_cells, new_table, new_cells = read_tables(client, bundle)
+    sources = {cell.id: [old["id"]] for cell, old in zip(new_cells, old_cells, strict=True)}
+    response = save_group(client, bundle.id, build_whole_table_body(table_unit, new_table, sources))
+    assert response.status_code == 200, response.text
+    return table_unit, old_cells, new_table
+
+
+def read_type(target_id: int) -> str | None:
+    (row,) = [row for row in read_rows(TargetSentence) if row.id == target_id]
+    return row.change_type
+
+
+@pytest.mark.parametrize(("new_cell", "expected"), [("합성 결과", "as_is"), (LOOSE, "as_is"), (REWRITTEN, "rewritten")])
+def test_saving_a_whole_table_settles_the_same_type_as_the_plan(client: TestClient, new_cell: str, expected: str) -> None:
+    bundle = make_match_bundle(client, tbl(CELLS), tbl([CELLS[0], [CELLS[1][0], new_cell]]))
+
+    _, _, new_table = link_whole_table(client, bundle)
+
+    assert read_type(new_table.id) == expected
+
+
+def read_json(client: TestClient, bundle: MatchBundle, path: str) -> Any:
+    response = client.get(f"/api/bundles/{bundle.id}{path}", headers=AUTHOR)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def read_a_units(client: TestClient, bundle: MatchBundle) -> list[int]:
+    return [row["unit_id"] for row in read_json(client, bundle, "/outputs/a") if row["row_kind"] in ("unit", "table", "cell")]
+
+
+def test_a_cell_linked_outside_the_table_keeps_its_row_until_the_ask_removes_that_link(client: TestClient) -> None:
+    """칸 단위로 표 밖에 이은 칸은 표째로 이어도 제 줄이 남는다(그 자리가 보여야 한다) — 화면은 묻고 그 이음을 지운 요청을 보낸다(F4-R7)."""
+    bundle = make_match_bundle(client, tbl(CELLS), tbl(CELLS) + p(ELSEWHERE))
+    table_unit, old_cells, new_table, new_cells = read_tables(client, bundle)
+    first = old_cells[0]["id"]
+    (elsewhere,) = [row for row in read_rows(TargetSentence) if row.confirmed_text == ELSEWHERE]
+    sources = {cell.id: [old["id"]] for cell, old in zip(new_cells, old_cells, strict=True)}
+    body = build_whole_table_body(table_unit, new_table, sources)
+    kept = {"key": f"t{elsewhere.id}", "id": elsewhere.id, "revision": elsewhere.revision, "kind": "sentence", "source_unit_ids": [first]}
+
+    assert save_group(client, bundle.id, {**body, "targets": [*body["targets"], kept]}).status_code == 200
+    assert (elsewhere.id, first) in read_links()
+    assert read_a_units(client, bundle).count(first) == 1
+
+    stripped = build_whole_table_body(table_unit, new_table, sources)
+    stripped["removed_target_ids"] = [elsewhere.id]
+    assert save_group(client, bundle.id, stripped).status_code == 200
+    assert (elsewhere.id, first) not in read_links()
+    assert read_type(new_table.id) == "as_is"
+    assert read_a_units(client, bundle) == [table_unit]
+
+
+def test_old_cells_end_with_the_whole_table_in_progress_and_outputs(client: TestClient) -> None:
+    """표째로 이으면 Old 칸은 따로 잇지 않아도 표와 함께 끝나고(F4-R4), 결과물 A에는 표 한 줄만 있다(F4-R5)."""
+    bundle = make_match_bundle(client, p(ELSEWHERE) + tbl(CELLS), tbl(CELLS))
+
+    def read(path: str) -> Any:
+        return read_json(client, bundle, path)
+
+    before = read("")["progress"]
+    table_unit, old_cells, _ = link_whole_table(client, bundle)
+
+    progress = read("")["progress"]
+    assert (progress["total"], progress["confirmed"], progress["unassigned"]) == (before["total"], 1, before["total"] - 1)
+    rows = read("/outputs/a")
+    unit_rows = [row["unit_id"] for row in rows if row["row_kind"] in ("unit", "table", "cell")]
+    assert table_unit in unit_rows and not {cell["id"] for cell in old_cells} & set(unit_rows)
+    assert not [row for row in rows if row["row_kind"] == "new"]  # 이은 칸 새 문장은 신규 줄로도 나가지 않는다
+    assert find_unit(get_view(client, bundle.id, bundle.old_document_id), ELSEWHERE)["id"] in unit_rows

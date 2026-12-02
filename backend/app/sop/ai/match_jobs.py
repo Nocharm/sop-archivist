@@ -56,8 +56,10 @@ from app.sop.models import (
     Unit,
     UnitDecision,
 )
+from app.sop.numbering import get_hidden_len
 from app.sop.pair_link import count_change_sources, load_pair_of
 from app.sop.segment import has_visible_char
+from app.sop.table_link import TableCell, TableSide, plan_table_link
 from app.sop.units import UNIT_ACTIVE
 
 MATCH_PLAN_KIND = "match_plan"
@@ -74,7 +76,6 @@ PLAN_ORIGIN_UPLOAD = "upload"  # 파일 읽기 끝 — 새 문서 목록이 덜 
 _DELETE_CANDIDATE = "delete_candidate"  # 제안 모양
 
 _CellT = TypeVar("_CellT")
-_CellKey = tuple[int, int, str, int]  # (행, 열, 언어, 칸 안 순서)
 
 
 # --- 요청 ---
@@ -405,16 +406,6 @@ async def _load_cell_units(session: AsyncSession, table_unit_ids: Collection[int
     return cells
 
 
-def _number_cells(cells: Iterable[tuple[int, int, str, _CellT]]) -> dict[_CellKey, _CellT]:
-    """(행, 열, 언어, 칸) → {칸 열쇠: 칸} — 한 칸의 같은 언어 문장은 넘긴 순서대로 번호를 받는다."""
-    seen: Counter[tuple[int, int, str]] = Counter()
-    numbered: dict[_CellKey, _CellT] = {}
-    for row, col, lang, cell in cells:
-        numbered[(row, col, lang, seen[(row, col, lang)])] = cell
-        seen[(row, col, lang)] += 1
-    return numbered
-
-
 def _iter_old_cells(cells: Iterable[Unit], positions: Mapping[int, tuple[int, int]]) -> Iterator[tuple[int, int, str, Unit]]:
     """칸 문장의 칸 자리."""
     for cell in cells:
@@ -467,16 +458,21 @@ def _plan_table(
 ) -> _Write:
     """격자가 같으면 (행, 열, 언어, 칸 안 순서)로 칸을 잇고, 다르면 표끼리만 잇는다. 캡션은 격자와 상관없이 언어마다 잇는다.
 
-    저장은 옛 칸 문장마다 칸 새 문장이 있어야 표를 그대로로 정하므로(decisions._keeps_table_shape) 옛 칸이 남으면 격자가 같아도 고침이다.
+    판정은 사람의 표째 잇기 · 저장과 같은 table_link.plan_table_link다 — 옛 칸이 남거나 이은 칸의 글이 다르면(같은 글 정규화 뒤) 격자가 같아도 고침이다.
     """
-    links: dict[int, Unit] = {}
-    is_as_is = False
-    if grid == target.grid:
-        olds = _number_cells(old_cells)
-        news = _number_cells((cell.cell_row, cell.cell_col, cell.lang, cell) for cell in new_cells)
-        links = {news[key].id: olds[key] for key in olds.keys() & news.keys()}
-        is_as_is = olds.keys() <= news.keys()
-    change_type = "as_is" if is_as_is else "rewritten"
+    old_list = list(old_cells)
+    old_units = {cell.id: cell for _, _, _, cell in old_list}
+    new_grid = target.grid or {}
+    plan = plan_table_link(
+        TableSide(grid["rows"], grid["cols"], [
+            TableCell(cell.id, row, col, lang, cell.text, get_hidden_len(cell)) for row, col, lang, cell in old_list
+        ]),
+        TableSide(new_grid.get("rows", -1), new_grid.get("cols", -1), [
+            TableCell(cell.id, cell.cell_row, cell.cell_col, cell.lang, cell.confirmed_text) for cell in new_cells
+        ]),
+    )
+    links = {target_id: old_units[unit_id] for target_id, unit_id in plan.cell_links}
+    change_type = plan.change_type
     caption_writes, caption_links = captions
     return _Write(
         entry, _TABLE, change_type, unit_ids=(unit.id,),
