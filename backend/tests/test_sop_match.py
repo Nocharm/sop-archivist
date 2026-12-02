@@ -523,6 +523,26 @@ def test_a_group_that_differs_only_in_its_heads_is_loose(client: TestClient) -> 
     assert len(candidates) == 5
 
 
+def test_a_pair_left_over_by_its_exact_siblings_is_loose(client: TestClient) -> None:
+    """글자가 같은 형제(T-101 · T-102)가 먼저 짝을 맺고 남은 "T-103 …" ↔ "T-104 …"는 1:1이어도 loose다 — 다른 탱크이기 쉽다.
+
+    형제 없이 홀로 선 1:1(번호만 다시 매긴 문장)은 loose가 아니다.
+    """
+    old_body = "".join(p(f"T-10{n} 합성 탱크의 밸브를 연다.") for n in (1, 2, 3)) + p("3.1 합성 장비를 켠다.")
+    new_body = "".join(p(f"T-10{n} 합성 탱크의 밸브를 연다.") for n in (1, 2, 4)) + p("4.1 합성 장비를 켠다.")
+    fx = _setup(client, old_body, new_body)
+    units = {unit["id"]: unit["text"] for unit in fx.old_view["units"]}
+
+    candidates = _get_candidates(client, fx.bundle_id)
+
+    assert [(units[candidate["unit_id"]], candidate["text"], candidate["shape"], candidate["loose"]) for candidate in candidates] == [
+        ("T-101 합성 탱크의 밸브를 연다.", "T-101 합성 탱크의 밸브를 연다.", "one_to_one", False),
+        ("T-102 합성 탱크의 밸브를 연다.", "T-102 합성 탱크의 밸브를 연다.", "one_to_one", False),
+        ("T-103 합성 탱크의 밸브를 연다.", "T-104 합성 탱크의 밸브를 연다.", "one_to_one", True),
+        ("3.1 합성 장비를 켠다.", "4.1 합성 장비를 켠다.", "one_to_one", False),
+    ]
+
+
 def test_a_decimal_led_pair_is_not_recorded_as_is(client: TestClient) -> None:
     """소수로 시작하는 문장은 번호 칸이 소수를 번호로 읽어 같은 글 1:1 후보가 된다 — 저장하면 서버가 글을 견주어 '그대로'가 아니라 고쳐 씀으로 적는다."""
     fx = _setup(client, p("12.5 mL를 합성 용기에 가한다."), p("15.0 mL를 합성 용기에 가한다."))

@@ -1389,7 +1389,8 @@ export function useAssignPage() {
     return unitIds.length > 0 && unitIds.every((id) => unitMap.get(id)?.status === "unassigned");
   }
   const identicalBlocked = new Map(identicalLines.flatMap((line) => {
-    const docCount = new Set(addPartnerTargets([...line.targetIds], writtenMap).map((id) => findWrittenRow(id)?.target_doc_id)).size;
+    // New 문장 목록이 아직 오지 않은 문장은 세지 않는다 - 모르는 문서를 문서 하나로 세면 목록이 늦게 오는 동안 잠깐 잘못 잠긴다
+    const docCount = new Set(addPartnerTargets([...line.targetIds], writtenMap).map((id) => findWrittenRow(id)?.target_doc_id).filter((docId) => docId !== undefined)).size;
     const blockKey = readManyBlockKey([line.rowKey]) ?? (!isIdenticalRowOpen(line.rowKey) ? "assign.identical.rowDecided" : docCount > 1 ? "assign.identical.twoDocs" : null);
     return blockKey === null ? [] : [[line.rowKey, blockKey] as const];
   }));

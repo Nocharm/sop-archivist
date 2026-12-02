@@ -1346,7 +1346,7 @@ export interface IdenticalCandidate {
   place?: CellPlace | null;
   /** 시험 자료가 줄여 쓰게 선택 칸 - 없으면 1:1 */
   shape?: IdenticalShape;
-  /** 앞머리(번호 · "T-101" 같은 라벨)를 떼야만 같은 1:다 · 다:1 묶음 - 다른 문장일 수 있어 판이 기본으로 끈다(match-model.isIdenticalLineOn) */
+  /** 앞머리(번호 · "T-101" 같은 라벨)를 떼야만 같은 묶음(1:다 · 다:1, 글자가 같은 형제가 먼저 짝을 맺고 남은 1:1) - 다른 문장일 수 있어 판이 기본으로 끈다(match-model.isIdenticalLineOn) */
   loose?: boolean;
 }
 

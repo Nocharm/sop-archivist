@@ -14,7 +14,7 @@ export interface IdenticalLine {
   shape: IdenticalShape;
   /** New 표 칸이 섞였다 - 칸 하나만 확정하면 표를 반만 정하게 되어 기본으로 끈다(F5 · 사용자 결정 D5) */
   hasCell: boolean;
-  /** 앞머리(번호 · 라벨)를 떼야만 같은 1:다 · 다:1 묶음이다 - 설비 번호만 다른 다른 문장일 수 있어 기본으로 끈다 */
+  /** 앞머리(번호 · 라벨)를 떼야만 같은 묶음이다(1:다 · 다:1, 형제가 먼저 짝을 맺고 남은 1:1 - 서버 loose) - 설비 번호만 다른 다른 문장일 수 있어 기본으로 끈다 */
   isLoose: boolean;
 }
 
@@ -39,7 +39,7 @@ export function buildIdenticalLines(candidates: readonly IdenticalCandidate[], r
   return [...lines.values()];
 }
 
-/** 기본으로 꺼 두는 줄 - 표 칸 줄(D5)과 앞머리만 다른 1:다 · 다:1 줄. 사람이 일부러 켤 때만 담는다 */
+/** 기본으로 꺼 두는 줄 - 표 칸 줄(D5)과 앞머리만 다른 줄(loose). 사람이 일부러 켤 때만 담는다 */
 function startsOff(line: IdenticalLine): boolean {
   return line.hasCell || line.isLoose;
 }

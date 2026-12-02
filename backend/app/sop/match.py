@@ -85,8 +85,9 @@ class IdenticalCandidate(BaseModel):
     parent_target_id: int | None = None
     place: CellPlaceOut | None = None  # 칸이면 자리 이름 재료("Table 2 · C-3"), 문장이면 null
     shape: IdenticalShape = "one_to_one"
-    # 앞머리(번호 · "T-101" 같은 라벨)를 떼야만 같은 1:다 · 다:1 묶음 — 번호만 다시 매긴 같은 문장일 수도, 설비 번호가 다른 문장일 수도 있어
-    # 모아 확정 판이 기본으로 담지 않는다(사람이 일부러 켠다). 글자가 같은 되풀이와 1:1은 false
+    # 앞머리(번호 · "T-101" 같은 라벨)를 떼야만 같은 묶음 — 1:다 · 다:1, 그리고 글자가 같은 형제들이 먼저 짝을 맺고 남은 1:1.
+    # 번호만 다시 매긴 같은 문장일 수도, 설비 번호가 다른 문장일 수도 있어 모아 확정 판이 기본으로 담지 않는다(사람이 일부러 켠다).
+    # 글자가 같은 되풀이와 홀로 선 1:1은 false
     loose: bool = False
 
 
@@ -395,7 +396,8 @@ async def list_identical_candidates(session: AsyncSession, bundle_id: int) -> li
 
     두 번에 맺는다. ① (언어, 글자)가 양쪽에 하나씩인 것은 그 둘이 1:1이다(전부터의 규칙) — 앞머리만 다른 문장이 서로 섞이지 않게 먼저 뺀다.
     ② 남은 것은 (언어, identity_text.normalize_identity)로 묶는다 — 번호 · 글머리 · 공백 · 따옴표와 대시 모양 · 끝 마침표만 다르면 같은 글이고,
-    1:1 · 1:다 · 다:1 묶음이 후보다(다:다는 뺀다, F6-R2). 앞머리(번호 · 라벨)를 떼야만 같은 1:다 · 다:1 묶음은 loose로 알린다(판이 기본으로 담지 않는다).
+    1:1 · 1:다 · 다:1 묶음이 후보다(다:다는 뺀다, F6-R2). 앞머리(번호 · 라벨)를 떼야만 같은 1:다 · 다:1 묶음과, ①이 형제를 빼고 남긴 1:1은
+    loose로 알린다(판이 기본으로 담지 않는다).
     너무 약한 글(짧은 글 · 숫자와 기호뿐 · 관리자 제외 문구)은 제안하지 않는다(D6).
     New 표 칸 새 문장은 후보다(F5-R1, 사용자 결정 D5 — 카드에서 하나씩 잇거나, 모아 확정에 사람이 일부러 담는다). 묶인 Old 칸
     문장과 캡션 새 문장은 같은 글의 수를 세지만 후보로 내지 않는다 — 그것이 든 묶음은 통째로 빠진다(표 ↔ 표는 표째 잇기(F4) 몫이다).
@@ -453,12 +455,15 @@ async def list_identical_candidates(session: AsyncSession, bundle_id: int) -> li
     exact_news = _group_rows(news, lambda row: (row.lang, row.confirmed_text))
     paired_olds: set[int] = set()
     paired_news: set[int] = set()
+    paired_keys: set[tuple[str, str]] = set()  # ①이 짝을 맺은 정규화 열쇠 — 그 열쇠의 남은 것은 제 짝을 잃은 형제다
     for key, old_matches in exact_olds.items():
         new_matches = exact_news.get(key, [])
         if len(old_matches) == 1 and len(new_matches) == 1:
             (index, old), new = old_matches[0], new_matches[0]
             paired_olds.add(old.id)
             paired_news.add(new.id)
+            paired_keys.add(get_identity_key(old.lang, old.text, get_hidden_len(old)))
+            paired_keys.add(get_identity_key(new.lang, new.confirmed_text, get_hidden_len(new)))
             pairs.append((index, old, new, "one_to_one", False))
     # ② 남은 것은 정규화한 글로 묶는다 — 1:1 · 1:다 · 다:1
     loose_olds = _group_rows(
@@ -477,7 +482,9 @@ async def list_identical_candidates(session: AsyncSession, bundle_id: int) -> li
         wordings = {normalize_wording(old.text) for _, old in old_matches} | {
             normalize_wording(new.confirmed_text) for new in new_matches
         }
-        is_loose = shape != "one_to_one" and len(wordings) > 1
+        # 앞머리만 다른 묶음 — 1:다 · 다:1은 늘, 1:1은 ①이 같은 열쇠의 형제를 빼고 남긴 것일 때만("T-101" · "T-102"가 제 짝을 찾고 남은
+        # "T-103 …" ↔ "T-104 …"는 다른 문장이기 쉽다). 홀로 선 1:1(번호만 다시 매긴 문장)은 지금처럼 담는다
+        is_loose = len(wordings) > 1 and (shape != "one_to_one" or key in paired_keys)
         pairs.extend((index, old, new, shape, is_loose) for index, old in old_matches for new in new_matches)
     # 너무 약한 글은 제안하지 않는다. 칸 새 문장은 칸 좌표가 있는 것만 — 캡션 새 문장(부모만 있고 좌표 없음)은 표 · 그림의 이름이고,
     # 묶인 Old 칸 문장과 함께 수는 세되(위에서 짝과 묶음에 들었다) 후보로 내지 않는다 — 그것이 든 묶음은 통째로 빠진다
