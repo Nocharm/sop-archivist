@@ -336,3 +336,13 @@ export function listBulkActions(side: "old" | "new", rows: readonly MultiRow[]):
   const edits: BulkAction[] = isTables ? ["merge", "unwrap"] : ["merge"];
   return side === "old" ? ["delete", "unassign", "lang_ko", "lang_en", ...edits] : [...edits, "lang_ko", "lang_en"];
 }
+
+/**
+ * 여러 줄 잇기 띠 · ⇧G 안내가 붙을 Old 박스(v1.6.50 D8 band=box) - 여럿 고름에 마지막으로 든 박스, 그 박스를 Ctrl로 뺐으면 지금 고른 박스,
+ * 둘 다 고름 밖이면(A 클릭 → Ctrl+B → Ctrl+A) 남은 고름 가운데 문서 차례로 마지막 박스. checkedUnits는 고른 줄의 Unit(짝 · 표 묶음 포함), order는 용지의 문서 차례
+ */
+export function pickBandBox(lastPress: number | null, selected: number | null, checkedUnits: { has: (unitId: number) => boolean }, order: readonly number[]): number | null {
+  if (lastPress !== null && checkedUnits.has(lastPress)) return lastPress;
+  if (selected !== null && checkedUnits.has(selected)) return selected;
+  return order.findLast((unitId) => checkedUnits.has(unitId)) ?? null;
+}

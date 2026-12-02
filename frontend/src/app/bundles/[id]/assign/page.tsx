@@ -14,7 +14,7 @@ import { AssignHelp } from "@/components/assign/assign-help";
 import { LinkLines } from "@/components/assign/link-lines";
 import { JoinMenu } from "@/components/assign/join-menu";
 import { getSpotAttrs, PlaceGap, type PlaceSpotView, type SpotAttrs } from "@/components/assign/place-spot";
-import { LinkBadge } from "@/components/assign/link-badge";
+import { LinkBadge, type LinkDocsOptions } from "@/components/assign/link-badge";
 import { NewBundle } from "@/components/assign/new-bundle";
 import { NewPaper } from "@/components/assign/new-paper";
 import { NewPane, NewPaneEmpty, type NewPlaceSpots } from "@/components/assign/new-pane";
@@ -55,7 +55,7 @@ import { buildComposedRows, buildComposedStrips } from "@/lib/composed-model";
 import { useI18n } from "@/lib/i18n";
 import { useComposedOrder } from "@/lib/use-composed-order";
 import { navigate } from "@/lib/nav-buffer";
-import { mapNewChecks } from "@/lib/multi-pick-model";
+import { mapNewChecks, pickBandBox } from "@/lib/multi-pick-model";
 import { buildNewAiFilter, listNewAiLinks, readNewAiPill } from "@/lib/new-ai-filter-model";
 import { buildNewOverlay } from "@/lib/new-overlay-model";
 import { buildSheetDraft, isSpaceEnabled, pickSpaceSheet } from "@/lib/space-preview-model";
@@ -90,7 +90,7 @@ export default function AssignPage() {
     setDrafts, draft, destination, rowUnits, reasonNow, unsavedCount, leaveTo, setLeaveTo,
     aiDest, isAiRow, recommendations, linkIds, candidateIds, setManualOldDoc, oldView, acceptKind, setAcceptKind, acceptDoc, paperModel,
     canPairView, isPairView, pairColumns, pairLinks, partKeys, oldDocId, leftShape, soloUnit, soloUnits, cutUnit, cutLine, linkedTargets,
-    registerNumberHandle, setManualPart, changePart, activePart, isFoldEmpty, foldElsewhere, writtenDocs, composedDocs, toggleKey, liveDoc, isNewDocOpen,
+    registerNumberHandle, setManualPart, changePart, activePart, isInPart, isFoldEmpty, foldElsewhere, writtenDocs, composedDocs, toggleKey, liveDoc, isNewDocOpen,
     newDocId, newAiReturn, setNewAiReturn, isComposedDoc, newFileId, newLoad, newView, newModel, newTabs, composedDoc, newRows, headingNotes, sectionMarks, joinableIds,
     templateTitles, linkPairs, view, changeView, zoomPane, setPanes, remarkEdit, setRemarkEdit, focusAfterRef, busy, isAnyPending, isGlobalPending, paperPending, pendingDeletes, expectedNumbers, editConfirm,
     oldPaneRef, bulk, setBulk,
@@ -101,7 +101,7 @@ export default function AssignPage() {
     runCtx, revertHeadings, planJoinIn, joinIn, renderOldActions, acceptAll,
     pressNewBox, renderPickBar, showNewDoc, jump, handleJoinPick, readJoinAfter, pickJoinMenu, handleFramePress, pickPlaceSpot, pickOwnAiLine, jumpToNew, openNewDoc,
     showInNew, jumpToOld, pickTemplateLine, fillTemplateMissing, isOldDrag, finishPairPick, handleOldClick, markRecHover, revealPick,
-    setRevealPick, progress, renderPlaceLabel, listDestinationEls, error, pairFollowAsk, pairSuggestions, acceptPairSuggestions, pickBar, pressLinkMany, manyNumbers,
+    setRevealPick, progress, renderPlaceLabel, listDestinationEls, error, pairFollowAsk, pairSuggestions, acceptPairSuggestions, pickBar, pressLinkMany, manyNumbers, lastOldPress,
   } = state;
 
 
@@ -423,18 +423,22 @@ export default function AssignPage() {
       <span className="min-w-0 flex-1 text-ink">{t(mergeArm.kind === "merge" ? "assign.key.mergeArmedMerge" : "assign.key.mergeArmedPair", { key: formatAssignKey(mergeArm.dir === 1 ? "merge_next" : "merge_prev") })}</span>
     </div>
   ) : null;
-  // ⇧G 범위 고르기의 안내 한 줄(F3-R10) - 켠 쪽 칸 머리 아래. 켜진 동안은 여러 줄 잇기 띠보다 앞이다(끝나면 그 띠가 보인다)
-  const keyRangeBanner = (side: "old" | "new") =>
+  // 칸 머리 아래 띠의 모양 - 고른 박스 아래에 붙을 때(near)는 박스 안 단추 줄 자리의 타일(.near-band, D8 band=box)
+  const bandClass = (near: boolean) => (near ? "near-band" : "flex items-center gap-2 border-b border-line bg-accent-tint px-3 py-1.5 text-xs");
+  // 박스 안에 붙은 띠를 눌러도 그 박스를 다시 고르거나 끌지 않는다(용지가 클릭을 위임으로 듣는다)
+  const bandProps = (near: boolean) => (near ? { "data-no-drag": "", onClick: (event: { stopPropagation: () => void }) => event.stopPropagation() } : {});
+  // ⇧G 범위 고르기의 안내 한 줄(F3-R10) - 켠 쪽 칸 머리 아래(왼쪽 용지는 지금 박스 바로 아래). 켜진 동안은 여러 줄 잇기 띠보다 앞이다(끝나면 그 띠가 보인다)
+  const keyRangeBanner = (side: "old" | "new", near = false) =>
     keyRange?.side === side ? (
-      <div className="flex items-center gap-2 border-b border-line bg-accent-tint px-3 py-1.5 text-xs" role="status" data-testid="assign-key-range">
+      <div className={bandClass(near)} role="status" data-testid="assign-key-range" {...bandProps(near)}>
         <ListChecks size={14} strokeWidth={1.5} className="flex-none text-ink-2" aria-hidden />
         <span className="min-w-0 flex-1 text-ink">{t("assign.key.rangeOn", { move: `${formatMainKey("move_next")}/${formatMainKey("move_prev")}`, key: formatMainKey("multi_pick") })}</span>
       </div>
     ) : null;
-  // 여러 줄 잇기의 미리보기 띠(F3-R4) - Old 줄을 여럿 고른 채 New를 골랐을 때 Old 칸 머리 아래. 어디로 이어질지(또는 막는 까닭)와 건너뛴 줄 수, Enter와 같은 잇기 단추
+  // 여러 줄 잇기의 미리보기 띠(F3-R4) - Old 줄을 여럿 고른 채 New를 골랐을 때 마지막에 고른 Old 박스 바로 아래(D8 band=box). 어디로 이어질지(또는 막는 까닭)와 건너뛴 줄 수, Enter와 같은 잇기 단추
   const many = pickBar.many;
-  const multiLinkBanner = many ? (
-    <div className="flex items-center gap-2 border-b border-line bg-accent-tint px-3 py-1.5 text-xs" role="status" data-testid="assign-multi-link" data-plan={many.plan.kind}>
+  const multiLinkBanner = (near: boolean) => many ? (
+    <div className={bandClass(near)} role="status" data-testid="assign-multi-link" data-plan={many.plan.kind} {...bandProps(near)}>
       <Link2 size={14} strokeWidth={1.5} className="flex-none text-ink-2" aria-hidden />
       <span className="min-w-0 flex-1 text-ink" data-testid="assign-multi-link-text">
         {t(many.note.key, many.note.vars)}
@@ -447,7 +451,19 @@ export default function AssignPage() {
       </button>
     </div>
   ) : null;
-  const oldBanner = linkWaitBanner("old") ?? (isRightPairPick ? null : (pairBanner ?? captionBanner ?? (isNewEdit ? null : mergeBanner) ?? keyRangeBanner(isSolo ? "new" : "old") ?? multiLinkBanner));
+  // 왼쪽 칸의 띠 - 기다림 · 짝 · 캡션 · 합치기 안내는 칸 머리 아래, ⇧G 범위 · 여러 줄 잇기 띠는 여럿 고름에 마지막으로 든 박스(누른 박스 · ⇧G로 간 박스, 한 단 New는 지금 박스)
+  // 바로 아래 그 박스의 단추 줄 자리(D8 band=box) - 박스와 함께 스크롤한다. 그 박스를 왼쪽 용지가 그리지 않으면(Pair view · 다른 부분 탭 · 거르기로 빈 용지 · 다른 문서)
+  // 지금까지처럼 칸 머리 아래라 띠가 사라지지 않는다
+  const headBanner = linkWaitBanner("old") ?? (isRightPairPick ? null : (pairBanner ?? captionBanner ?? (isNewEdit ? null : mergeBanner)));
+  const leftBand = (near: boolean) => (headBanner !== null || isRightPairPick ? null : (keyRangeBanner(isSolo ? "new" : "old", near) ?? multiLinkBanner(near)));
+  // 마지막에 누른 박스를 Ctrl로 뺐으면 지금 고른 박스, 그것도 고름 밖이면 남은 고름의 문서 차례 마지막 박스 아래(lib/multi-pick-model pickBandBox)
+  const bandBoxId = isSolo ? oldSelectedId : checked.size === 0 ? null : pickBandBox(lastOldPress, oldSelectedId, checkedOldRows, paperModel?.order ?? []);
+  const bandUnitId = bandBoxId !== null && !isPairView && !isFoldEmpty && paperModel?.units.has(bandBoxId) === true && isInPart(bandBoxId) ? bandBoxId : null;
+  const oldBanner = headBanner ?? (bandUnitId === null ? leftBand(false) : null);
+  const nearBand = bandUnitId === null ? null : leftBand(true);
+  // 고른 Old 박스의 이은 New 문서 목록(F2) - 문서 차례는 New 칸 문서 고르개와 같고, 고르면 배지와 같은 길로 New 칸이 그 문서 그 문장으로 간다
+  const linkDocs: LinkDocsOptions = { order: writtenDocs.map(([docId]) => docId), onPick: showInNew };
+
   /** 번호 칸 - 원문 글자는 그대로 두고 번호 범위만 바꾸는 쪼개기 편집이라 줄의 배정은 그대로다. 고치는 문서는 그 용지의 문서(Old · New) */
   function buildNumberCell(paperShape: DocShape | null): PaperNumberCell {
     return {
@@ -739,7 +755,8 @@ export default function AssignPage() {
                 paneRef={oldPaneRef}
                 renderPills={(unitId) => {
                   const targets = linkedTargets.get(unitId);
-                  const badge = targets ? <LinkBadge unitId={unitId} targets={targets} currentDocId={newDocId} onJump={(_unitId, targetId) => showInNew(targetId)} /> : null;
+                  // 이은 New 문서 목록 'n ⌄'(F2)는 고른 박스에만 - 다른 박스의 배지는 그대로
+                  const badge = targets ? <LinkBadge unitId={unitId} targets={targets} currentDocId={newDocId} onJump={(_unitId, targetId) => showInNew(targetId)} docs={unitId === oldSelectedId ? linkDocs : null} /> : null;
                   // 짝 제안 칩(F2-R4) - 두 박스 모두에, 누르면 그 짝 하나를 맺는다
                   const suggestion = pairSuggestionOf.get(unitId);
                   if (!suggestion) return badge;
@@ -770,6 +787,7 @@ export default function AssignPage() {
                 renderAtCut={() => <CutPop busy={busy} onRun={splitAtCut} onCancel={cutLine.clear} testIdPrefix="assign" />}
                 join={leftTools.join ? { busy: isGlobalPending, plan: (firstId, secondId) => planJoinIn(leftShape, firstId, secondId), onJoin: (firstId, secondId, kind) => joinIn(leftShape, firstId, secondId, kind) } : undefined}
                 renderUnitActions={renderOldActions}
+                band={bandUnitId !== null && nearBand !== null ? { unitId: bandUnitId, node: nearBand } : null}
                 figureSource={oldView ? { bundleId, docId: oldView.document.id } : undefined}
                 zoom={view.zoomOld}
                 onZoom={(dir) => zoomPane("old", dir)}

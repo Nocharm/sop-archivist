@@ -357,6 +357,8 @@ interface PaperProps {
   };
   /** strips에서 고른 조각의 글 바로 아래 줄(확인·짝 풀기 등 단추) - 조각 상자가 펼쳐지며 밀려 내려오고, 고름이 옮겨 가면 접힌다 */
   renderUnitActions?: (unitId: number) => ReactNode;
+  /** 박스 하나의 단추 줄 자리 아래에 붙는 띠(Assign 여러 줄 잇기 · ⇧G 범위 안내, v1.6.50 D8 band=box) - 고른 박스가 아니어도 붙고(여러 줄 고름의 마지막 박스) 그 덩어리는 늘 다시 그린다 */
+  band?: { unitId: number; node: ReactNode } | null;
   /** 나눌 선 자리에 붙는 것(나누기 팝업) - 선을 끄는 동안에는 그리지 않는다 */
   renderAtCut?: () => ReactNode;
   /** 나눌 선을 끌어 옮긴다 - 주면 선에 손잡이가 붙는다 */
@@ -459,6 +461,7 @@ export function Paper({
   pageClassName,
   strips,
   renderUnitActions,
+  band = null,
   renderAtCut,
   onCutDrag,
   onCutNudge,
@@ -734,13 +737,14 @@ export function Paper({
   const numberEditUnitId = numberEdit?.unitId ?? null;
   // 고치는 줄의 연속 번호 값 - 번호 칸 창의 "연속 번호"가 채운다(같은 목록 후보에서 센다, number-kind-model)
   const continuous = useMemo(() => (numberEditUnitId === null ? null : suggestUnitContinuous(numberOrder, numberEditUnitId)), [numberEditUnitId, numberOrder]);
+  const bandUnitId = band?.unitId ?? null;
   const liveChunkIds = useMemo(() => {
     const ids = new Set<number>();
     for (const chunk of chunks) {
-      if ([selectedId, actionIds.previous, numberEditUnitId].some((id) => id !== null && chunk.unitIds.has(id))) for (const index of [chunk.index - 1, chunk.index, chunk.index + 1]) ids.add(index);
+      if ([selectedId, actionIds.previous, numberEditUnitId, bandUnitId].some((id) => id !== null && chunk.unitIds.has(id))) for (const index of [chunk.index - 1, chunk.index, chunk.index + 1]) ids.add(index);
     }
     return ids;
-  }, [chunks, selectedId, actionIds.previous, numberEditUnitId]);
+  }, [chunks, selectedId, actionIds.previous, numberEditUnitId, bandUnitId]);
 
   // 고른 조각 곁 틈을 벌릴 조각 - 이웃한 짝은 한 카드라 고른 줄이 카드 어디에 있든 카드 위아래가 같이 벌어진다
   const selectedBlock = useMemo(() => {
@@ -1216,6 +1220,11 @@ export function Paper({
     );
   }
 
+  /** 단추 줄 자리 아래 띠 - 화면이 정한 박스 하나에만 */
+  function renderBand(unitId: number | undefined): ReactNode {
+    return band !== null && unitId !== undefined && unitId === band.unitId ? band.node : null;
+  }
+
   /** 조각 끝 아이콘 표시 - 고른 조각의 것만 Tab으로 닿는다(수천 개가 Tab 순서에 들지 않게). 짝 카드 안이면 짝 표시는 카드가 대신한다 */
   /** 여럿 고른 줄의 표시 이름 - 여러 줄 잇기의 차례 번호가 있으면 그 번호까지 */
   function readCheckLabel(checkNo: number | null | undefined): string {
@@ -1419,6 +1428,7 @@ export function Paper({
             {renderMarks(unit, false, "cell-marks")}
             {wrapText(unit?.id, <p data-block={cell.id}>{row.parts[0].segments.map((segment, at) => renderSegment(cell, segment, at))}</p>)}
             {renderActions(unit?.id)}
+            {renderBand(unit?.id)}
             {unit !== undefined && overlay?.renderFoot?.(unit.id)}
             {unit !== undefined && renderPendingPills((place) => place.at === "box" && place.unitId === unit.id)}
             {renderWaitChip(unit?.id)}
@@ -1705,6 +1715,7 @@ export function Paper({
                 }))}
           {row.type === "figure" && unit !== undefined && strips?.figureCard?.renderActions(unit.id)}
           {renderActions(unit?.id)}
+          {renderBand(unit?.id)}
           {unit !== undefined && overlay?.renderFoot?.(unit.id)}
           {foot}
           {unit !== undefined && unit.id === selectedId && renderPairHint(unit.id)}
@@ -2266,7 +2277,7 @@ export function Paper({
       <PaperChunk
         key={key}
         live={nearChunks === null || (chunk.index >= nearChunks.from && chunk.index <= nearChunks.to) || liveChunkIds.has(chunk.index)}
-        deps={[...own, t, testId, dragBoxes, pickWholeBundle, strips?.noise?.busy, strips?.noise?.canEdit, strips?.noise?.tone, strips?.noise?.hidden?.labels, shiftGroups, strips?.headingShift?.busy, strips?.headingShift?.canRevert, unwrapHeads, strips?.unwrap?.busy, strips?.unwrap?.canRewrap, strips?.unwrap?.ai?.enabled, strips?.unwrap?.ai?.busy, strips?.unwrap?.follow?.answers, followRows, strips?.unwrap?.follow?.plan?.each, unwrapAiPreviews, unwrapOrders, unwrapAiMoves, strips?.mergeArm, chunkPending[chunk.index], chunkDeleted[chunk.index], chunkNumbers[chunk.index], chunkNoise[chunk.index], overlay ? overlay.keyOf(chunk.unitIds) : "", readCheckKey(rowChecks, chunk.rows.map((row) => row.key))]}
+        deps={[...own, t, testId, dragBoxes, pickWholeBundle, strips?.noise?.busy, strips?.noise?.canEdit, strips?.noise?.tone, strips?.noise?.hidden?.labels, shiftGroups, strips?.headingShift?.busy, strips?.headingShift?.canRevert, unwrapHeads, strips?.unwrap?.busy, strips?.unwrap?.canRewrap, strips?.unwrap?.ai?.enabled, strips?.unwrap?.ai?.busy, strips?.unwrap?.follow?.answers, followRows, strips?.unwrap?.follow?.plan?.each, unwrapAiPreviews, unwrapOrders, unwrapAiMoves, strips?.mergeArm, chunkPending[chunk.index], chunkDeleted[chunk.index], chunkNumbers[chunk.index], chunkNoise[chunk.index], overlay ? overlay.keyOf(chunk.unitIds) : "", readCheckKey(rowChecks, chunk.rows.map((row) => row.key)), bandUnitId !== null && chunk.unitIds.has(bandUnitId)]}
         isFold={hasFold}
         render={render}
       />

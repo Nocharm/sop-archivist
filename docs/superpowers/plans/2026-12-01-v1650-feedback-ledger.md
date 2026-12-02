@@ -25,15 +25,15 @@
 | 3-B | `feat/tobe-hide-sections` | 합침 | v1.7.13 · `10d7f4ed` | pytest 3941 · seed 15 · vitest 3182 · lint · tsc · ruff · build OK · 스모크 assign: · outputs · drafting hidden · practice: · new documents: 1974 | 검토 막음 1(Order 422) · 권함 4 고침 · 재검토 막음 0 · 참고: `GET /ai/status` adoption.pending은 숨김을 거르지 않음 · 숨긴 표가 '번호 없는 표 1'이면 결과물엔 2만 보임 |
 | 3-C | 인스펙터 시안(D8) | 합침 | https://claude.ai/artifact/Loq5k9SyBZooKpR4DQ3gdQ |  | 답 2026-12-02: d8=③ 섞기 · band=box · chevron=다르게(장면 F′로 다시 물음, db `chevron2`) — 계획 4단계 머리에 적음 |
 | G3 | 3단계 큰 게이트 | 세움 | v1.7.13 · `64b2f7aa` | 고친 화면 스모크: 3-A 241 · 3-B(3-A 합친 뒤) 1974 ALL PASS | D8 답 기다림 — 답이 오면 계획 4단계 머리에 적고 4-A부터 |
-| 4-A | `fix/candidates-table-cells` | 진행 |  |  | 배포 메모: 계획 다시 세워야 칸 제안 |
-| 4-B | `feat/identical-normalize` | 대기 |  |  | Alembic 0043 · 관리자 목록 |
+| 4-A | `fix/candidates-table-cells` | 합침 | v1.7.16 · `af66d7bf` | pytest 3949 · seed 15 · ruff · vitest 3178 · lint · tsc · build OK · 스모크 assign: · practice: · documents: 1984 ALL PASS | 검토 막음 0 · 권함 2 고침(`a75bd092`) · 배포 메모: AI 계획 다시 세워야 칸 AI 제안 |
+| 4-B | `feat/identical-normalize` | 진행 |  |  | 워크트리 준비됨 `../sop-wt-identical-normalize`(4-A 끝 `af66d7bf`에서 땀, 변경 없음) · Alembic 0043 · 관리자 목록 · 판은 D8 ③(인스펙터 자리, 장면 A) + 칸 미리보기 부품을 고른 추천 카드 아래에도(장면 D) |
 | 4-C | `feat/link-whole-table` | 대기 |  |  |  |
 | 4-D | `feat/assign-find` | 대기 |  |  |  |
 | 4-E | `feat/follow-children-link` | 대기 |  |  |  |
-| 4-F | `fix/multi-link-band-near-box` | 대기 |  |  | D8 `band`=box로 더한 브랜치 — F3 띠 · 확정 단추를 고른 마지막 박스 아래 + F2 이은 문서 목록(Old 박스 연결 배지 옆 `n ⌄`, 사용자 답 2026-12-02) |
+| 4-F | `fix/multi-link-band-near-box` | 합침 | v1.7.17 · `7770db61` | vitest 3184 · lint · tsc · build OK(4-A 합친 뒤) · 스모크 multi-link · ⇧G · a row linked into two New · New boxes · Space preview 132 ALL PASS (F2 단계 단독 13) | 검토 막음 0 · 참고 고침 2(`b3f1f356`) |
 | G4 | 4단계 큰 게이트 | 대기 |  |  | FULL 스모크 + 감사 넷 |
 | 5-A | `feat/new-headings` | 대기 |  |  | 배포 메모: 제외(제목)로 진행 숫자 달라짐(D11) |
-| 5-B | `perf/space-preview` | 대기 |  |  | 전후 숫자 PROGRESS에 |
+| 5-B | `perf/space-preview` | 진행 |  |  | 전후 숫자 PROGRESS에 · 4-B를 기다리는 동안 먼저 시작(파일이 겹치지 않음, 2026-12-02 밤) — 워크트리 `../sop-wt-space-preview` |
 | 5-C | `feat/drop-parent-sop-1-upload-info` | 합침 | v1.7.14 · `f777c2ab` | vitest 3181 · lint · tsc · build OK · 스모크 documents: · new documents: · 'add and delete destinations' 372 + 19 ALL PASS(AI 목록 읽기 단계는 AI 꺼져 건너뜀) | 검토 막음 0 · 참고 3: 지운 SOP 지우기 막음 check 되살림 · `tobe.colParent` 미사용(5-D에서 지움) · 옛 WI 상위 보존은 기존 시험이 간접으로만 |
 | 5-D | `feat/drop-parent-sop-2-list` | 합침 | v1.7.15 · `89c1b08a` | vitest 3171 · lint · tsc · build OK · 스모크 documents: · new documents: 323 ALL PASS(+ 첫 실행에 'add and delete destinations' 포함 333) | 검토 막음 0 · 권함 1 고침(죽은 flipKey · data-doc) · 일반 Undo check 둘 옮김 |
 | G5 | 5단계 큰 게이트 | 대기 |  |  |  |
@@ -72,6 +72,15 @@
 - 5-C: `documents.mjs` 상위 check 지움 4(펼친 곳 Parent SOP 둘 · 펼친 곳으로 옮기기 · 업로드 상위 고름 — D2), 같은 수로 바꿈: 1250 문서 정보 상위 칸 없음 · 1289 읽기 전용 · 489 · 2146 · 2519 `parent_code === null` · 1311 미리보기 'Adds WI WI-77' · 1335 상위 없는 새 WI는 목록 끝 · 알약(5-D에서 알약 check 손볼 것), `assign.mjs` 새 문서 WI 상위 클릭 지움 · 'saved without a parent SOP', 'an SOP with a WI under it cannot be deleted'는 API로 상위를 저장해 같은 기준으로 유지
 - 5-D: `documents.mjs` 단계 지움 'drag a WI onto another SOP to change its parent…'(32) · 'a WI dragged far down a long list stays in view…'(6), check 지움 'nothing is marked over the section table or the add row' · 'a WI without its parent sits under No parent SOP' · 'it carries a No parent SOP pill'(D2 승인), 옮김 'a press and release without moving opens the row' · 'Enter on Undo…' · 'Undo from another screen…'(Restore Undo 흐름으로), 단계 이름 '…dragging over the section table…' → 'the list menu, a pressed row opens, Restore's Undo', 5-C의 WI-77 check에서 알약 조건만 뺌
 - 2026-12-02 D8 답 받음(d8=③ · band=box · chevron=다르게) → 계획 4단계 머리에 적고 4-F 브랜치를 더함. F2 목록 자리는 시안 장면 F′로 다시 물음(db `chevron2`) — 4-F만 그 답을 기다리고 4-B부터는 잇는다.
+- **2026-12-02 밤 — 밤샘 시작(사용자 잠, 지침 §3-N 밤샘 모드)**. dev `02a5142b`(코드 기준 `b21686d8`)(v1.7.15 — 5-C v1.7.14 · 5-D v1.7.15 합침, D8 답 · F2 자리 계획에 적음). 서버 모두 내림. 진행 중 워크트리 둘:
+  - 4-A `../sop-wt-candidates-table-cells` `af66d7bf`(origin/dev 합침, 깨끗) — `scripts/dev-worktree.sh up` → `reset` → `QUIET=1 ONLY="assign:,practice:,documents:" node scripts/pw-smoke-sop.mjs`(20~30분) → merge json `~/Documents/sop-orchestration/merge-json/4a.json` 새로(bump patch, 위 표 줄의 배포 메모를 changelog에 굵게) → `merge.py` → `ship.sh fix/candidates-table-cells <wt> tests/test_sop_written.py tests/test_sop_match.py`.
+  - 4-F `../sop-wt-multi-link-band-near-box` `b3f1f356`(깨끗, dev는 아직 안 합침) — 4-A 합친 뒤 `git merge origin/dev` → `gate.sh <wt> fe build` → `up 3787` → `BASE_URL=http://localhost:3787 QUIET=1 ONLY="assign: multi-link,assign: Shift+G range pick,assign: a row linked into two New,⇧G,New boxes,Space preview"` → merge → ship.
+  - **4-B는 4-A가 합쳐지기 전에 4-A 끝 위에서 시작해도 된다** — 워크트리 `../sop-wt-identical-normalize`(브랜치 `feat/identical-normalize` = `af66d7bf`, 변경 없음, node_modules · 시드 준비됨)가 이미 있다. 4-A를 합친 뒤 그 워크트리에서 `git merge origin/dev`. 구현 에이전트(fable)에 계획 4-B 절 + 4단계 머리 D8 블록 + 시안 장면 A · D(아티팩트 read) + 아래 4-A 참고를 넘긴다(앞 세션에서 띄웠다가 리셋으로 멈춤 — 커밋 없음).
+  - 그다음 차례: 4-B `feat/identical-normalize`(fable, Alembic 0043, 관리자 판 — 4-A 검토 참고: 판에서 칸을 체크하면 표와 형제 칸을 `new`로 함께 보내야 일괄 확정이 받음, 칸 미리보기 부품은 판 줄 · 고른 추천 카드 아래 둘 다에 씀(D8 ③)) → 4-C(opus) · 4-D(opus) 함께 → 4-E(fable) → G4 FULL 스모크 + 감사 넷 → 5-A(fable) · 5-B(opus) 함께 → G5 → 6-A(fable) → 확인표 아티팩트.
+  - 4-A가 바꾼 계약: `format_cell_place(..., labels)`(결과물 언어), `load_cell_places`(`backend/app/sop/cell_places.py`), `/written-sentences` 칸 줄에 `place` — F11 · F18이 칸 자리 이름에 쓴다.
+  - 디버그 팁: 한 Old 줄을 New 두 문서에 이으면 Remark 창이 뜬다(스모크가 저장 응답을 기다리다 멈추면 이것부터).
+- **밤샘 진행(지금)**: dev `62589a0f`(v1.7.17 — 4-A v1.7.16 · 4-F v1.7.17 합침). 진행 중 에이전트 둘: 4-B `../sop-wt-identical-normalize`(fable) — 돌아오면 origin/dev 합침 → gate be fe build → seed → 스모크 assign: · practice: → 검토(fable) → 합치기. 5-B `../sop-wt-space-preview`(opus, 4-B를 기다리는 동안 먼저) — 돌아오면 gate · 전후 재기 · 스모크 Space preview → 검토(opus). 다음: 4-C · 4-D(opus) 함께 → 4-E(fable) → G4 → 5-A(fable) → G5 → 6-A.
+- 4-F: `smoke/assign.mjs` 여러 줄 잇기 · ⇧G check 둘에 '띠가 박스 안' 조건을 더함(check 수 그대로), 새 단계 'a row linked into two New documents lists them beside its link badge'(제 묶음을 올려 쓰고 지움)
 
 ## 아침에 볼 것
 - 기존 스모크 차례 의존: 'a language change merges a neighbour pair…' 뒤에 'the grip reorders a pair card…'를 돌리면 손잡이 끌기 안내가 안 뜬다 — dev(3207754d)에서도 재현, 단독이면 통과. G2 FULL 스모크에서 다시 볼 것
