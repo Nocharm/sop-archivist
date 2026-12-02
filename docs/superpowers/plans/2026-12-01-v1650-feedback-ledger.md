@@ -26,14 +26,14 @@
 | 3-C | 인스펙터 시안(D8) | 합침 | https://claude.ai/artifact/Loq5k9SyBZooKpR4DQ3gdQ |  | 답 2026-12-02: d8=③ 섞기 · band=box · chevron=다르게(장면 F′로 다시 물음, db `chevron2`) — 계획 4단계 머리에 적음 |
 | G3 | 3단계 큰 게이트 | 세움 | v1.7.13 · `64b2f7aa` | 고친 화면 스모크: 3-A 241 · 3-B(3-A 합친 뒤) 1974 ALL PASS | D8 답 기다림 — 답이 오면 계획 4단계 머리에 적고 4-A부터 |
 | 4-A | `fix/candidates-table-cells` | 합침 | v1.7.16 · `af66d7bf` | pytest 3949 · seed 15 · ruff · vitest 3178 · lint · tsc · build OK · 스모크 assign: · practice: · documents: 1984 ALL PASS | 검토 막음 0 · 권함 2 고침(`a75bd092`) · 배포 메모: AI 계획 다시 세워야 칸 AI 제안 |
-| 4-B | `feat/identical-normalize` | 대기 |  |  | 워크트리 준비됨 `../sop-wt-identical-normalize`(4-A 끝 `af66d7bf`에서 땀, 변경 없음) · Alembic 0043 · 관리자 목록 · 판은 D8 ③(인스펙터 자리, 장면 A) + 칸 미리보기 부품을 고른 추천 카드 아래에도(장면 D) |
-| 4-C | `feat/link-whole-table` | 대기 |  |  |  |
-| 4-D | `feat/assign-find` | 대기 |  |  |  |
+| 4-B | `feat/identical-normalize` | 진행 |  |  | 워크트리 준비됨 `../sop-wt-identical-normalize`(4-A 끝 `af66d7bf`에서 땀, 변경 없음) · Alembic 0043 · 관리자 목록 · 판은 D8 ③(인스펙터 자리, 장면 A) + 칸 미리보기 부품을 고른 추천 카드 아래에도(장면 D) |
+| 4-C | `feat/link-whole-table` | 진행 |  |  | 4-B 끝(`1412003d`) 위에서 시작(C2) — `../sop-wt-link-whole-table` |
+| 4-D | `feat/assign-find` | 진행 |  |  | 4-B 끝(`1412003d`) 위에서 시작(C2) — `../sop-wt-assign-find` |
 | 4-E | `feat/follow-children-link` | 대기 |  |  |  |
 | 4-F | `fix/multi-link-band-near-box` | 합침 | v1.7.17 · `7770db61` | vitest 3184 · lint · tsc · build OK(4-A 합친 뒤) · 스모크 multi-link · ⇧G · a row linked into two New · New boxes · Space preview 132 ALL PASS (F2 단계 단독 13) | 검토 막음 0 · 참고 고침 2(`b3f1f356`) |
 | G4 | 4단계 큰 게이트 | 대기 |  |  | FULL 스모크 + 감사 넷 |
 | 5-A | `feat/new-headings` | 대기 |  |  | 배포 메모: 제외(제목)로 진행 숫자 달라짐(D11) |
-| 5-B | `perf/space-preview` | 대기 |  |  | 전후 숫자 PROGRESS에 |
+| 5-B | `perf/space-preview` | 진행 |  |  | 전후 숫자 PROGRESS에 · 4-B를 기다리는 동안 먼저 시작(파일이 겹치지 않음, 2026-12-02 밤) — 워크트리 `../sop-wt-space-preview` |
 | 5-C | `feat/drop-parent-sop-1-upload-info` | 합침 | v1.7.14 · `f777c2ab` | vitest 3181 · lint · tsc · build OK · 스모크 documents: · new documents: · 'add and delete destinations' 372 + 19 ALL PASS(AI 목록 읽기 단계는 AI 꺼져 건너뜀) | 검토 막음 0 · 참고 3: 지운 SOP 지우기 막음 check 되살림 · `tobe.colParent` 미사용(5-D에서 지움) · 옛 WI 상위 보존은 기존 시험이 간접으로만 |
 | 5-D | `feat/drop-parent-sop-2-list` | 합침 | v1.7.15 · `89c1b08a` | vitest 3171 · lint · tsc · build OK · 스모크 documents: · new documents: 323 ALL PASS(+ 첫 실행에 'add and delete destinations' 포함 333) | 검토 막음 0 · 권함 1 고침(죽은 flipKey · data-doc) · 일반 Undo check 둘 옮김 |
 | G5 | 5단계 큰 게이트 | 대기 |  |  |  |
@@ -79,7 +79,7 @@
   - 그다음 차례: 4-B `feat/identical-normalize`(fable, Alembic 0043, 관리자 판 — 4-A 검토 참고: 판에서 칸을 체크하면 표와 형제 칸을 `new`로 함께 보내야 일괄 확정이 받음, 칸 미리보기 부품은 판 줄 · 고른 추천 카드 아래 둘 다에 씀(D8 ③)) → 4-C(opus) · 4-D(opus) 함께 → 4-E(fable) → G4 FULL 스모크 + 감사 넷 → 5-A(fable) · 5-B(opus) 함께 → G5 → 6-A(fable) → 확인표 아티팩트.
   - 4-A가 바꾼 계약: `format_cell_place(..., labels)`(결과물 언어), `load_cell_places`(`backend/app/sop/cell_places.py`), `/written-sentences` 칸 줄에 `place` — F11 · F18이 칸 자리 이름에 쓴다.
   - 디버그 팁: 한 Old 줄을 New 두 문서에 이으면 Remark 창이 뜬다(스모크가 저장 응답을 기다리다 멈추면 이것부터).
-- **밤샘 진행(지금)**: dev `62589a0f`(v1.7.17 — 4-A v1.7.16 · 4-F v1.7.17 합침). 진행 중: 4-B `../sop-wt-identical-normalize` 구현 에이전트(fable) 도는 중 — 돌아오면 origin/dev 합침 → gate be fe build → seed → 스모크 assign: 같은 글 · practice: → 검토(fable) → 합치기. 다음: 4-C · 4-D(opus) 함께 → 4-E(fable) → G4.
+- **밤샘 진행(지금)**: dev `62589a0f`(v1.7.17). 4-B `../sop-wt-identical-normalize` 구현 끝(`1412003d`, dev 합침 · 시드 다시) — 게이트 → 스모크 assign: · practice: → 검토(fable) → 합치기. 5-B `../sop-wt-space-preview` 검토 막음 1(편집 뒤 캐시 열쇠) 구현 에이전트가 고치는 중 → 다시 gate fe · 스모크 Space preview → 합치기. 4-C · 4-D(opus) 구현 중(4-B 끝 위). 다음: 4-E(fable) → G4 → 5-A(fable) → G5 → 6-A. 가정: 5-B 닫힌 동안 미리 받기는 Space를 한 번 연 뒤에만(서버 부하, 극단 시드 ~205ms/회).
 - 4-F: `smoke/assign.mjs` 여러 줄 잇기 · ⇧G check 둘에 '띠가 박스 안' 조건을 더함(check 수 그대로), 새 단계 'a row linked into two New documents lists them beside its link badge'(제 묶음을 올려 쓰고 지움)
 
 ## 아침에 볼 것
