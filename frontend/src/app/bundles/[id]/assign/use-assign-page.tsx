@@ -2131,7 +2131,9 @@ export function useAssignPage() {
   function pressNewPicks(docId: number | null, unitId: number, keys: { shiftKey: boolean; additive: boolean }) {
     const press = readOldPress(keys, { canEdit, isPairView: false });
     if (docId === null) return;
-    const next = pressNewPick({ ...newPicks, checked: checkedNew }, unitId, press, { docId, active: newUnitId, order: press === "range" ? listNewWalk() : [] });
+    // 장벽 뒤에 고름이 쌓인 동안은 앞 누름의 New 고름이 아직 오지 않아 checkedNew가 가려져 있다 - 가려진 빈 고름 대신 넣어 둔 고름에 이어 누른다(Ctrl 두 번에 첫 고름이 사라지지 않게)
+    const base = commands.isPickQueued() ? newPicks : { ...newPicks, checked: checkedNew };
+    const next = pressNewPick(base, unitId, press, { docId, active: newUnitId, order: press === "range" ? listNewWalk() : [] });
     setNewPicks(next);
     setKeyRange(null);
     const focus = readNewFocus(next, unitId, press);
