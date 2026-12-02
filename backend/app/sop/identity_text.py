@@ -58,6 +58,22 @@ def _drop_lead(text: str) -> str | None:
     return None if label is None else text[label.end():].lstrip(" ")
 
 
+def _drop_closing_period(text: str) -> str:
+    return text[:-1].rstrip(" ") if text.endswith(".") and len(text) > 1 else text
+
+
+def normalize_wording(text: str) -> str:
+    """가벼운 정규화 — 글머리 기호, 앞뒤와 겹친 빈 글자, 따옴표 · 대시 모양, 끝 마침표 하나만 뗀다. 앞 번호 · 라벨은 글의 일부로 둔다.
+
+    normalize_identity로는 같지만 이 글이 다르면 앞머리(번호 · "T-101" 같은 라벨)만 다른 것이다 — 번호를 다시 매긴 같은 문장일 수도,
+    설비 번호가 다른 다른 문장일 수도 있어 1:다 · 다:1 묶음은 기본으로 담지 않는다(match.list_identical_candidates의 loose).
+    """
+    body = _fold_blanks(text.translate(_SHAPES))
+    while body[:1] and (body[:1] in _BULLETS or (body[:1] == "-" and body[1:2] == " ")) and body[1:].lstrip(" "):
+        body = body[1:].lstrip(" ")
+    return _drop_closing_period(body)
+
+
 def normalize_identity(text: str, number_len: int = 0) -> str:
     """견줄 글 — 앞 번호 · 글머리 기호, 앞뒤와 겹친 빈 글자, 따옴표 · 대시 모양, 끝 마침표 하나를 뗀다.
 
@@ -68,7 +84,7 @@ def normalize_identity(text: str, number_len: int = 0) -> str:
     body = _fold_blanks(text[get_content_start(text, number_len):].translate(_SHAPES))
     while rest := _drop_lead(body):
         body = rest
-    return body[:-1].rstrip(" ") if body.endswith(".") and len(body) > 1 else body
+    return _drop_closing_period(body)
 
 
 def get_identity_key(lang: str, text: str, number_len: int = 0) -> tuple[str, str]:

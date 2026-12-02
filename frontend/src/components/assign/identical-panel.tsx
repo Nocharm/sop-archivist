@@ -100,10 +100,14 @@ export function IdenticalPanel({ groups, counts, canEdit, busy, currentKey, head
                       ))}
                       {line.shape !== "one_to_one" && <span className="idn-chip">{t(SHAPE_KEYS[line.shape])}</span>}
                       {line.hasCell && <span className="idn-chip">{t("assign.identical.cell")}</span>}
+                      {line.isLoose && <span className="idn-chip" data-testid={`assign-identical-loose-${line.rowKey}`}>{t("assign.identical.loose")}</span>}
                       {line.mate !== null && <span className="idn-chip">{t("assign.identical.mate", { lang: line.mate })}</span>}
                     </span>
                     {line.blockKey !== null && <span className="idn-why" data-testid={`assign-identical-blocked-${line.rowKey}`}>{t(line.blockKey)}</span>}
-                    {line.preview !== null && <PlacePreview preview={line.preview} testId={`assign-identical-preview-${line.rowKey}`} />}
+                    {/* 갈 곳마다 하나 - 1:다는 그 New 글을 모두 보인다(자리 이름으로 가른다) */}
+                    {line.previews.map((item, index) => (
+                      <PlacePreview key={index} preview={item.preview} label={line.previews.length > 1 ? item.place : undefined} testId={`assign-identical-preview-${line.rowKey}${index === 0 ? "" : `-${index}`}`} />
+                    ))}
                   </button>
                 </div>
               ))}

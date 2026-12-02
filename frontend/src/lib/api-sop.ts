@@ -1346,6 +1346,8 @@ export interface IdenticalCandidate {
   place?: CellPlace | null;
   /** 시험 자료가 줄여 쓰게 선택 칸 - 없으면 1:1 */
   shape?: IdenticalShape;
+  /** 앞머리(번호 · "T-101" 같은 라벨)를 떼야만 같은 1:다 · 다:1 묶음 - 다른 문장일 수 있어 판이 기본으로 끈다(match-model.isIdenticalLineOn) */
+  loose?: boolean;
 }
 
 /** 이미 쓴 문서(입구 2)의 최상위 문장 - Assign 화면의 New 원문 */

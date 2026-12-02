@@ -1,7 +1,7 @@
 """입구 2 — 새 문서 단위에서 새 문장 만들기(절 경로·표·그림), 같은 글 후보(1:1 · 1:다 · 다:1), 같은 글자 짝·신규 한 번에 확정 (스펙 §6.7, §7.7)."""
 
 from collections import Counter, defaultdict
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, Self
@@ -33,7 +33,12 @@ from app.sop.errors import raise_rule
 from app.sop.events import record_event
 from app.sop.groups import TABLE_UNIT_KINDS, GroupOut, build_group_out, select_in_chunks
 from app.sop.hidden_sections import load_hidden_target_ids
-from app.sop.identity_text import get_identity_key, is_identity_too_weak, load_identity_stop_phrases
+from app.sop.identity_text import (
+    get_identity_key,
+    is_identity_too_weak,
+    load_identity_stop_phrases,
+    normalize_wording,
+)
 from app.sop.membership import ensure_editable, lock_bundle
 from app.sop.models import (
     Bundle,
@@ -80,6 +85,9 @@ class IdenticalCandidate(BaseModel):
     parent_target_id: int | None = None
     place: CellPlaceOut | None = None  # 칸이면 자리 이름 재료("Table 2 · C-3"), 문장이면 null
     shape: IdenticalShape = "one_to_one"
+    # 앞머리(번호 · "T-101" 같은 라벨)를 떼야만 같은 1:다 · 다:1 묶음 — 번호만 다시 매긴 같은 문장일 수도, 설비 번호가 다른 문장일 수도 있어
+    # 모아 확정 판이 기본으로 담지 않는다(사람이 일부러 켠다). 글자가 같은 되풀이와 1:1은 false
+    loose: bool = False
 
 
 class IdenticalItemIn(BaseModel):
@@ -369,11 +377,26 @@ def _read_identical_shape(old_count: int, new_count: int) -> IdenticalShape | No
     return None
 
 
+def _group_rows(rows: Sequence[Any], read_key: Callable[[Any], tuple[str, str]]) -> dict[tuple[str, str], list[Any]]:
+    """열쇠 → 그 열쇠의 줄(받은 차례)."""
+    groups: dict[tuple[str, str], list[Any]] = defaultdict(list)
+    for row in rows:
+        groups[read_key(row)].append(row)
+    return groups
+
+
+def _read_group(old: Row[Any], new: Row[Any], shape: IdenticalShape) -> tuple[str, int]:
+    """짝이 든 묶음의 이름 — 1:1 · 1:다는 그 Old 단위, 다:1은 그 New 문장이 묶음 하나다."""
+    return ("new", new.id) if shape == "many_to_one" else ("old", old.id)
+
+
 async def list_identical_candidates(session: AsyncSession, bundle_id: int) -> list[IdenticalCandidate]:
     """옛 미배정·새 문장 없는 단위와 출처 없는 미배정 입구 2 문장 새 문장 중 같은 글(F6) — 옛 단위 순, 짝마다 한 줄.
 
-    같은 글은 (언어, identity_text.normalize_identity)가 같은 것이다 — 번호 · 글머리 · 공백 · 따옴표와 대시 모양 · 끝 마침표만 다르면 같다.
-    1:1 · 1:다 · 다:1 묶음이 후보이고 다:다는 뺀다(F6-R2). 너무 약한 글(짧은 글 · 숫자와 기호뿐 · 관리자 제외 문구)은 제안하지 않는다(D6).
+    두 번에 맺는다. ① (언어, 글자)가 양쪽에 하나씩인 것은 그 둘이 1:1이다(전부터의 규칙) — 앞머리만 다른 문장이 서로 섞이지 않게 먼저 뺀다.
+    ② 남은 것은 (언어, identity_text.normalize_identity)로 묶는다 — 번호 · 글머리 · 공백 · 따옴표와 대시 모양 · 끝 마침표만 다르면 같은 글이고,
+    1:1 · 1:다 · 다:1 묶음이 후보다(다:다는 뺀다, F6-R2). 앞머리(번호 · 라벨)를 떼야만 같은 1:다 · 다:1 묶음은 loose로 알린다(판이 기본으로 담지 않는다).
+    너무 약한 글(짧은 글 · 숫자와 기호뿐 · 관리자 제외 문구)은 제안하지 않는다(D6).
     New 표 칸 새 문장은 후보다(F5-R1, 사용자 결정 D5 — 카드에서 하나씩 잇거나, 모아 확정에 사람이 일부러 담는다). 묶인 Old 칸
     문장과 캡션 새 문장은 같은 글의 수를 세지만 후보로 내지 않는다 — 그것이 든 묶음은 통째로 빠진다(표 ↔ 표는 표째 잇기(F4) 몫이다).
     질의는 세 번(과 칸 후보가 있을 때 자리 이름 재료)이다.
@@ -421,34 +444,61 @@ async def list_identical_candidates(session: AsyncSession, bundle_id: int) -> li
     # 숨긴 구역의 문장은 같은 글의 수에도 들지 않는다(F9-R3) — 보이는 문장 하나와만 같으면 1:1 후보다
     hidden = await load_hidden_target_ids(session, bundle_id)
     stop_phrases = await load_identity_stop_phrases(session)
-    olds: dict[tuple[str, str], list[tuple[int, Row[Any]]]] = defaultdict(list)
-    for index, row in enumerate(old_rows):
-        olds[get_identity_key(row.lang, row.text, get_hidden_len(row))].append((index, row))
-    news: dict[tuple[str, str], list[Row[Any]]] = defaultdict(list)
-    for row in new_rows:
-        if row.id not in hidden:
-            news[get_identity_key(row.lang, row.confirmed_text, get_hidden_len(row))].append(row)
-    pairs: list[tuple[int, Row[Any], Row[Any], IdenticalShape]] = []
-    for key, old_matches in olds.items():
-        new_matches = news.get(key, [])
+    olds = list(enumerate(old_rows))
+    news = [row for row in new_rows if row.id not in hidden]
+    pairs: list[tuple[int, Row[Any], Row[Any], IdenticalShape, bool]] = []
+    # ① 글자가 똑같은 것이 양쪽에 하나씩이면 그 둘이 먼저 1:1이다 — 앞머리만 다른 문장("6.1.3 …" · "6.2.3 …", "T-101 …" · "T-102 …")이
+    #    정규화 열쇠 하나로 섞여 제 짝을 잃거나 남의 짝에 묶이지 않게. 맺은 것은 아래 묶음에 다시 들지 않는다
+    exact_olds = _group_rows(olds, lambda item: (item[1].lang, item[1].text))
+    exact_news = _group_rows(news, lambda row: (row.lang, row.confirmed_text))
+    paired_olds: set[int] = set()
+    paired_news: set[int] = set()
+    for key, old_matches in exact_olds.items():
+        new_matches = exact_news.get(key, [])
+        if len(old_matches) == 1 and len(new_matches) == 1:
+            (index, old), new = old_matches[0], new_matches[0]
+            paired_olds.add(old.id)
+            paired_news.add(new.id)
+            pairs.append((index, old, new, "one_to_one", False))
+    # ② 남은 것은 정규화한 글로 묶는다 — 1:1 · 1:다 · 다:1
+    loose_olds = _group_rows(
+        [item for item in olds if item[1].id not in paired_olds],
+        lambda item: get_identity_key(item[1].lang, item[1].text, get_hidden_len(item[1])),
+    )
+    loose_news = _group_rows(
+        [row for row in news if row.id not in paired_news],
+        lambda row: get_identity_key(row.lang, row.confirmed_text, get_hidden_len(row)),
+    )
+    for key, old_matches in loose_olds.items():
+        new_matches = loose_news.get(key, [])
         shape = _read_identical_shape(len(old_matches), len(new_matches))
-        if shape is None or is_identity_too_weak(key[1], stop_phrases):
+        if shape is None:
             continue
-        # 칸 새 문장은 칸 좌표가 있는 것만 — 캡션 새 문장(부모만 있고 좌표 없음)은 표 · 그림의 이름이다
-        is_offered = all(old.group_unit_id is None for _, old in old_matches) and all(
-            new.parent_target_id is None or new.cell_row is not None for new in new_matches
-        )
-        if is_offered:
-            pairs.extend((index, old, new, shape) for index, old in old_matches for new in new_matches)
+        wordings = {normalize_wording(old.text) for _, old in old_matches} | {
+            normalize_wording(new.confirmed_text) for new in new_matches
+        }
+        is_loose = shape != "one_to_one" and len(wordings) > 1
+        pairs.extend((index, old, new, shape, is_loose) for index, old in old_matches for new in new_matches)
+    # 너무 약한 글은 제안하지 않는다. 칸 새 문장은 칸 좌표가 있는 것만 — 캡션 새 문장(부모만 있고 좌표 없음)은 표 · 그림의 이름이고,
+    # 묶인 Old 칸 문장과 함께 수는 세되(위에서 짝과 묶음에 들었다) 후보로 내지 않는다 — 그것이 든 묶음은 통째로 빠진다
+    dropped = {
+        _read_group(old, new, shape) for _, old, new, shape, _ in pairs
+        if old.group_unit_id is not None or (new.parent_target_id is not None and new.cell_row is None)
+    }
+    pairs = [
+        pair for pair in pairs
+        if _read_group(pair[1], pair[2], pair[3]) not in dropped
+        and not is_identity_too_weak(get_identity_key(pair[1].lang, pair[1].text, get_hidden_len(pair[1]))[1], stop_phrases)
+    ]
     pairs.sort(key=lambda pair: (pair[0], pair[2].id))
-    places = await load_cell_places(session, [new.id for _, _, new, _ in pairs if new.parent_target_id is not None])
+    places = await load_cell_places(session, [new.id for _, _, new, _, _ in pairs if new.parent_target_id is not None])
     return [
         IdenticalCandidate(
             unit_id=old.id, target_id=new.id, lang=new.lang, text=new.confirmed_text,
             unit_revision=old.revision, target_revision=new.revision,
-            parent_target_id=new.parent_target_id, place=places.get(new.id), shape=shape,
+            parent_target_id=new.parent_target_id, place=places.get(new.id), shape=shape, loose=is_loose,
         )
-        for _, old, new, shape in pairs
+        for _, old, new, shape, is_loose in pairs
     ]
 
 

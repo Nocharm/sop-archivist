@@ -8,6 +8,7 @@ from app.sop.identity_text import (
     is_identity_too_weak,
     normalize_identity,
     normalize_stop_phrase,
+    normalize_wording,
 )
 
 STOP_PHRASES = frozenset({"n/a", "해당 없음", "not applicable", "없음"})
@@ -114,3 +115,32 @@ def test_a_listed_phrase_is_weak_in_any_letter_case() -> None:
 def test_stop_phrases_are_stored_normalized_and_case_folded() -> None:
     assert normalize_stop_phrase("  • Not  Applicable. ") == "not applicable"
     assert normalize_stop_phrase("해당 없음.") == "해당 없음"
+
+
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [("\u2022 기록한다.", "기록한다"), ("- Record   the log", "Record the log."), ("\u201cReady\u201d is shown", '"Ready" is shown')],
+)
+def test_wording_ignores_bullets_blanks_shapes_and_the_closing_period(left: str, right: str) -> None:
+    assert normalize_wording(left) == normalize_wording(right)
+
+
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [
+        ("T-101 합성 탱크의 밸브를 연다.", "T-102 합성 탱크의 밸브를 연다."),
+        ("6.1.3 합성 기록서에 기록한다.", "6.2.3 합성 기록서에 기록한다."),
+        ("0.1 N 합성 염산을 가한다.", "0.5 N 합성 염산을 가한다."),
+        ("a) Check", "b) Check"),
+        ("\u2460 Check", "Check"),
+    ],
+)
+def test_wording_keeps_leading_numbers_and_labels(left: str, right: str) -> None:
+    """These pairs are the same text for normalize_identity — only the head differs, which may be a different sentence."""
+    assert normalize_identity(left) == normalize_identity(right)
+    assert normalize_wording(left) != normalize_wording(right)
+
+
+def test_wording_keeps_a_lone_bullet() -> None:
+    assert normalize_wording("-") == "-"
+    assert normalize_wording("\u2022") == "\u2022"

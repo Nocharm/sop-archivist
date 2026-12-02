@@ -1380,15 +1380,17 @@ export function useAssignPage() {
     return buildIdenticalLines(identical.data ?? [], (unitId) => rowOf.get(unitId));
   }, [identical.data, rows]);
   const identicalToggled = identicalPanel?.toggled ?? null;
-  // 판에서 확정할 수 없는 줄 - 꺼진 채 잠기고 켠 수에서 빠진다. ① 참조 번호 확인 전 · 이동한 줄(여러 줄 잇기와 같은 판정, readManyBlockKey)
-  // ② 한 단위의 같은 글이 New 문서 둘에 걸친 줄 - 서버가 Remark 없이는 받지 않는다(duplicate_without_reason). 판은 사유 창을 열지 않으니 그 줄의 추천 카드로 잇는다
-  const identicalDocs = new Map<number, Set<number>>();
-  for (const item of identicalLines.length > 0 ? (identical.data ?? []) : []) {
-    const docId = findWrittenRow(item.target_id)?.target_doc_id;
-    if (docId !== undefined) identicalDocs.set(item.unit_id, (identicalDocs.get(item.unit_id) ?? new Set<number>()).add(docId));
+  // 판에서 확정할 수 없는 줄 - 꺼진 채 잠기고 켠 수에서 빠진다. 까닭은 줄에 적는다(그 줄은 추천 카드로 잇는다)
+  // ① 참조 번호 확인 전 · 이동한 줄(여러 줄 잇기와 같은 판정, readManyBlockKey)
+  // ② 줄의 한쪽이 이미 정해진 줄 - 잇기는 짝째라 미배정 쪽만 후보여도 정해 둔 짝 상대의 이음을 걷어 옮긴다(Review Focus 2)
+  // ③ 갈 New가 문서 둘에 걸친 줄 - 서버가 Remark 없이는 받지 않고 요청 전체를 거절한다(duplicate_without_reason). 짝 New가 더해진 뒤의 문서로 센다(짝 줄은 두 단위가 모든 New에 실릴 수 있다)
+  function isIdenticalRowOpen(rowKey: string): boolean {
+    const unitIds = rowMap.get(rowKey)?.unitIds ?? [];
+    return unitIds.length > 0 && unitIds.every((id) => unitMap.get(id)?.status === "unassigned");
   }
   const identicalBlocked = new Map(identicalLines.flatMap((line) => {
-    const blockKey = readManyBlockKey([line.rowKey]) ?? (line.unitIds.some((id) => (identicalDocs.get(id)?.size ?? 0) > 1) ? "assign.identical.twoDocs" : null);
+    const docCount = new Set(addPartnerTargets([...line.targetIds], writtenMap).map((id) => findWrittenRow(id)?.target_doc_id)).size;
+    const blockKey = readManyBlockKey([line.rowKey]) ?? (!isIdenticalRowOpen(line.rowKey) ? "assign.identical.rowDecided" : docCount > 1 ? "assign.identical.twoDocs" : null);
     return blockKey === null ? [] : [[line.rowKey, blockKey] as const];
   }));
   // 판에 그릴 묶음 - 열려 있을 때만 짓는다(줄마다 자리 미리보기를 New 문장 목록에서 읽는다)
@@ -3977,7 +3979,7 @@ export function useAssignPage() {
     const picked = identicalLines.filter((line) => !identicalBlocked.has(line.rowKey) && isIdenticalLineOn(line, identicalPanel.toggled));
     if (picked.length === 0) return;
     const readSources = (targetId: number) => writtenMap.get(targetId)?.source_unit_ids ?? cellOwners.get(targetId)?.table?.cells.find((cell) => cell.target_id === targetId)?.source_unit_ids;
-    const stale = new Set(listStaleLines(picked, (unitId) => unitMap.get(unitId)?.status === "unassigned", (targetId) => readSources(targetId)?.length === 0).map((line) => line.rowKey));
+    const stale = new Set(listStaleLines(picked, isIdenticalRowOpen, (targetId) => readSources(targetId)?.length === 0).map((line) => line.rowKey));
     const live = picked.filter((line) => !stale.has(line.rowKey));
     const skipped = picked.length - live.length;
     const olds = new Map(listManyOlds(live.map((line) => line.rowKey)).map((old) => [old.rowKey, old]));
