@@ -248,6 +248,11 @@ describe("picked row, group and draft", () => {
     expect(readDraftText(undefined, "doc_no")).toBeUndefined();
   });
 
+  // 제외(제목)(F8-R3) - 서버 줄 상태 excluded는 모르는 코드로 떨어지지 않고 제 이름의 색 없는 칩이다(시트는 늘 영어)
+  it("names the chip of an excluded heading row", () => {
+    expect(readStatusChip(row(["x"], { meta: meta(null, "excluded") }), "change")).toEqual({ label: "Excluded (heading)", tone: null });
+  });
+
   it("reads the status chip from the row's meta - only in the Change summary column", () => {
     const chips = ["confirmed", "ai_suggested", "unassigned", "on_hold", "deleted"].map((status) => readStatusChip(row(["x"], { meta: meta(null, status) }), "change"));
     expect(chips).toEqual([

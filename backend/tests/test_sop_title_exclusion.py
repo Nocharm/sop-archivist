@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.sop.models import UnitDecision
 from app.sop.output_rows import build_meaning_rows, list_counted_rows
 from app.sop.outputs import build_review_facts
-from app.sop.sheet_model import A_COLUMN_KEYS
+from app.sop.sheet_model import R_COLUMN_KEYS, T_COLUMN_KEYS
 from app.sop.snapshot import _batch_by_excluded, load_bundle_snapshot
 from app.sop.status import EXCLUDED_STATUS, ROW_STATUS_ORDER, get_cover_status, is_title_excluded, pick_row_status, split_excluded
 from app.sop.title_exclusion import is_top_level
@@ -357,7 +357,8 @@ def test_a_heading_reopened_by_a_hidden_section_is_to_do_not_excluded(client: Te
 
 
 def test_output_a_and_excel_write_excluded_without_a_strike(client: TestClient) -> None:
-    """제외(제목) 줄은 상태 · 변경 종류가 '제외(제목)'이고 보낸 곳이 비며, 삭제 줄과 달리 취소선이 없다."""
+    """제외(제목) 줄은 상태 · 변경 종류가 '제외(제목)'이고 보낸 곳이 비며, 삭제 줄과 달리 취소선이 없다 —
+    Restructuring의 Change summary와 Tracking의 Status에 같은 행으로 나간다(F11의 두 시트, sheet_model.read_line_state)."""
     bundle_id, _, doc_id = _setup(client)
     view = get_view(client, bundle_id, doc_id)
     deleted = find_unit(view, LINE)
@@ -377,10 +378,16 @@ def test_output_a_and_excel_write_excluded_without_a_strike(client: TestClient) 
     assert (top["status"], top["change_type"], top["dest_kind"], top["confirmed_text"]) == ("excluded", "heading_excluded", "", "")
     assert (sub["status"], sub["change_type"]) == ("unassigned", "")
     assert {row["status"] for row in ko_rows} == {row["status"] for row in rows.values()}  # 코드 값은 언어와 무관하다
-    column = {key: A_COLUMN_KEYS.index(key) for key in ("old_text", "change", "status", "destination")}
-    a_rows = {row["unit_id"]: row["cells"] for row in preview.json()["sheets"][0]["rows"][2:]}
-    excluded, struck = a_rows[find_unit(view, TOP)["id"]], a_rows[deleted["id"]]
-    assert (excluded[column["status"]]["text"], excluded[column["change"]]["text"], excluded[column["destination"]]["text"]) == (
-        "Excluded (heading)", "Excluded (heading)", "",
+    restructuring, tracking = preview.json()["sheets"][:2]
+    column = {key: R_COLUMN_KEYS.index(key) for key in ("description", "doc_no", "to_step_no", "change")}
+    row_at = {row["unit_id"]: index for index, row in enumerate(restructuring["rows"]) if row["unit_id"] is not None}
+    excluded, struck = restructuring["rows"][row_at[find_unit(view, TOP)["id"]]], restructuring["rows"][row_at[deleted["id"]]]
+    cells = excluded["cells"]
+    assert (cells[column["change"]]["text"], cells[column["doc_no"]]["text"], cells[column["to_step_no"]]["text"]) == (
+        "Excluded (heading)", "", "",
     )
-    assert (excluded[column["old_text"]]["strike"], struck[column["old_text"]]["strike"]) == (False, True)
+    assert (cells[column["description"]]["strike"], struck["cells"][column["description"]]["strike"]) == (False, True)
+    # 화면 정보(칩)는 제 상태 코드이고 확정 전 점선이 아니다. Tracking의 같은 행 Status도 같은 글
+    assert (excluded["meta"]["status"], excluded["meta"]["is_draft"]) == ("excluded", False)
+    status_cell = tracking["rows"][row_at[find_unit(view, TOP)["id"]]]["cells"][T_COLUMN_KEYS.index("status")]
+    assert (status_cell["text"], status_cell["tone"]) == ("Excluded (heading)", None)

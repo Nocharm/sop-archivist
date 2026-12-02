@@ -436,7 +436,7 @@ def test_a_decided_child_is_skipped(client: TestClient) -> None:
 
 
 def test_a_new_section_can_stand_in_for_the_new_line(client: TestClient) -> None:
-    """New 제목은 이을 대상이 아니다(F8 이전) — 절(제목 단위)을 골라 그 아래 문장을 하위로 삼는다(F18-R2)."""
+    """이미 올린 New 문서의 제목은 이을 대상이 아니다 — 절(제목 단위)을 골라 그 아래 문장을 하위로 삼는다(F18-R2). 새로 올린 문서도 이 길은 같다."""
     fx = _Fx(client)
     heading = find_unit(fx.new_view, "2. 합성 운전 절차")
 
@@ -447,6 +447,31 @@ def test_a_new_section_can_stand_in_for_the_new_line(client: TestClient) -> None
         fx.row("7.1 합성 운전을 준비한다.", "2.1 합성 운전을 준비한다.", "number", checked=True),
         fx.row("7.2 합성 운전을 마친다.", "2.2 합성 운전을 마친다.", "number", checked=True),
     ]
+
+
+def test_a_new_sub_heading_is_a_child_line(client: TestClient) -> None:
+    """새로 올린 New 문서는 제목도 새 문장이다(F8) — 이은 제목의 하위 제목이 번호로 짝지어지고, 문장처럼 한 요청으로 잇는다."""
+    old_body = p("7. 합성 운전", "Heading1") + p("7.1 합성 운전 준비", "Heading2") + p("7.2 합성 운전 종료", "Heading2")
+    new_body = p("2. 합성 운전 절차", "Heading1") + p("2.1 합성 운전 준비", "Heading2") + p("2.2 합성 운전 마무리", "Heading2")
+    fx = _Fx(client, old_body, new_body)
+
+    rows = fx.plan("7. 합성 운전", "2. 합성 운전 절차")
+
+    assert rows == [
+        fx.row("7.1 합성 운전 준비", "2.1 합성 운전 준비", "number", checked=True),
+        fx.row("7.2 합성 운전 종료", "2.2 합성 운전 마무리", "number", checked=True),
+    ]
+    saved = save_group(client, fx.bundle.id, {
+        "action": "confirm",
+        "units": [{"unit_id": row["old_unit_id"], "revision": 1, "disposition": "assigned"} for row in rows],
+        "targets": [
+            {"key": f"t{index}", "id": row["target_id"], "revision": 1, "kind": "heading", "source_unit_ids": [row["old_unit_id"]]}
+            for index, row in enumerate(rows)
+        ],
+    })
+    assert saved.status_code == 200, saved.text
+    assert {(target["kind"], target["status"]) for target in saved.json()["targets"]} == {("heading", "confirmed")}
+    assert fx.plan("7. 합성 운전", "2. 합성 운전 절차") == []  # 열린 New 하위 줄이 남지 않았다
 
 
 def test_hidden_sections_are_left_out_and_table_cells_are_in(client: TestClient) -> None:
@@ -468,9 +493,12 @@ def test_hidden_sections_are_left_out_and_table_cells_are_in(client: TestClient)
     # 표 칸으로 가는 짝은 근거(같은 글)가 있어도 꺼진 채 온다(D5)
     assert fx.row("합성 압력을 잰다.", "합성 압력을 잰다", "identical", checked=False) in shown and cell["id"] in {row["target_id"] for row in shown}
     assert fx.row("합성 결과를 적는다.", "합성 결과를 적는다.", "identical", checked=True) in shown
-    # 하위 제목 아래 문장은 한 단계 더 아래라 처음부터 하위가 아니다 — 숨겨도 같은 계획이다
+    # 하위 제목 아래 문장은 한 단계 더 아래라 처음부터 하위가 아니다. 새로 올린 문서는 하위 제목 자신이 New 하위 줄이고(F8),
+    # 그 절을 숨기면 제목 새 문장도 숨어 그 줄만 계획에서 빠진다
+    sub = fx.target("4.1 합성 숨길 절")["id"]
     assert fx.target("합성 온도를 잰다.")["id"] not in {row["target_id"] for row in shown}
-    assert after == shown
+    assert sub in {row["target_id"] for row in shown}
+    assert after == [row for row in shown if row["target_id"] != sub]
 
     # 숨긴 절이 바로 그 New 절이면 그 아래 문장은 하위가 아니다
     inner = {"old_unit_id": fx.old("3. 합성 점검")["id"], "new_heading_unit_id": find_unit(fx.new_view, "4.1 합성 숨길 절")["id"]}

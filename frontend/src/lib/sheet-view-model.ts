@@ -250,6 +250,8 @@ const STATUS_CHIPS: Record<string, SheetChip> = {
   unassigned: { label: "Unassigned", tone: "un" },
   on_hold: { label: "On hold", tone: null },
   deleted: { label: "Deleted", tone: "del" },
+  // 제외(제목) - 사람이 정하지 않은 Old 1수준 제목(F8-R3). 할 일도 정한 일도 아니라 보류처럼 색이 없다
+  excluded: { label: "Excluded (heading)", tone: null },
 };
 
 /** 그 칸에 얹을 줄의 상태 칩 - 화면 정보가 있는 줄의 Change summary 칸에만. 모르는 상태는 코드 그대로 색 없이 */

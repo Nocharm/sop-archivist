@@ -23,6 +23,7 @@ from app.sop.excel_export import ExportMeta, build_export_file_name, clean_cell_
 from app.sop.flow_image import draw_flow_png
 from app.sop.output_labels import FIGURE_MARKER, LABELS
 from app.sop.outputs import (
+    HEADING_EXCLUDED,
     STATUS_DELETED,
     ARow,
     CItem,
@@ -37,7 +38,7 @@ from app.sop.outputs import (
     get_step_lang_rank,
 )
 from app.sop.snapshot import BundleSnapshot
-from app.sop.status import ROW_STATUS_ORDER, pick_row_status
+from app.sop.status import EXCLUDED_STATUS, ROW_STATUS_ORDER, pick_row_status
 
 RowKind = Literal["status", "header", "group_start", "in_group", "doc", "section", "plain"]
 CellTone = Literal["ok", "ai", "del", "un"]  # 상태 칩 색 — 확정·AI 제안·삭제(흐림)·미배정
@@ -327,8 +328,9 @@ class LineState:
 def read_line_state(row: ARow, step: DestStep | None) -> LineState:
     """줄의 상태(처분 · 변경 종류 · 줄 상태) → Change summary 글 · 취소선 · 확정 전 표시.
 
-    상태가 칸 글과 모양으로 바뀌는 곳은 여기 하나다 — 새 상태(예: F8 '제외(제목)' = 취소선 없이 제 Change summary)는 여기에 가지 하나를 더한다.
+    상태가 칸 글과 모양으로 바뀌는 곳은 여기 하나다 — 새 상태는 여기에 가지 하나를 더한다.
     삭제는 확정한 줄(과 저절로 삭제된 줄)만 긋는다 — 삭제를 보류한 줄은 아직 아니다.
+    제외(제목)(F8-R4 — 사람이 정하지 않은 Old 1수준 제목)은 지운 줄이 아니라 긋지 않고, 보낸 곳 없이 Change summary에 제 이름만 적는다.
     """
     is_settled = row.status in SETTLED_STATUSES
     if step is not None:
@@ -337,6 +339,8 @@ def read_line_state(row: ARow, step: DestStep | None) -> LineState:
         return LineState(_LABELS.change_types["deleted"], is_settled, not is_settled)
     if row.dest_kind == "move_external":
         return LineState(_LABELS.dest_kinds["move_external"], False, not is_settled)
+    if row.status == EXCLUDED_STATUS:
+        return LineState(_LABELS.change_types[HEADING_EXCLUDED], False, False)
     return LineState("", False, False)  # 미배정, 또는 번역 줄만 있는 보낸 곳(그 번역 줄이 제 행을 낸다)
 
 
