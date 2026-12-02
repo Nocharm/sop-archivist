@@ -72,7 +72,7 @@ from app.sop.refs import REF_LANG
 from app.sop.schemas import NO_NUL, NoNulStr
 from app.sop.segment import detect_language, has_visible_char
 from app.sop.status import get_cover_status
-from app.sop.table_link import is_cell_text_same
+from app.sop.table_link import is_cell_text_same, load_new_cell_starts, read_unit_content_start
 from app.sop.target_placement import (
     Arranged,
     NewTarget,
@@ -288,6 +288,8 @@ class _State:
     anchors: dict[int, TargetSentence]  # 보낸 position.after_target_id가 가리키는 이 묶음의 새 문장 — 없는 id는 빠진다
     # 보낸 그림 중 첫 그림의 캡션을 같이 쓰는 그림(F7 ⑥) — 첫 그림에 활성 캡션 단위가 있으면 제 캡션 새 문장 없이 확정된다
     shared_captioned: set[int] = field(default_factory=set)
+    # 이미 쓴 New 표의 칸 새 문장 → 그 글의 내용 시작 자리(번호 칸 번호 뒤) — 표째 잇기의 칸 글 비교가 읽는다(F4-R3, table_link.load_new_cell_starts)
+    new_cell_starts: dict[int, int] = field(default_factory=dict)
 
 
 class _Place(NamedTuple):
@@ -496,6 +498,9 @@ async def _load_state(session: AsyncSession, bundle_id: int, payload: GroupSaveI
         slot_headings=slot_headings, slot_heading_sources=slot_heading_sources,
         slot_heading_decisions=slot_heading_decisions, anchors=anchors,
         shared_captioned=await _find_shared_captioned(session, units.values()),
+        new_cell_starts=await load_new_cell_starts(
+            session, [row for row in existing.values() if row.origin == ORIGIN_NEW_DOC and row.parent_target_id is not None]
+        ),
     )
 
 
@@ -951,14 +956,18 @@ def _keeps_table_shape(table: _Plan, children: Sequence[_Plan], state: _State) -
 def _has_changed_cell(table: _Plan, children: Sequence[_Plan], state: _State) -> bool:
     """원문 칸에 이은 칸 새 문장 가운데 글이 다른 것이 있나(F4-R3) — 같은 글 정규화로 견준다(table_link.is_cell_text_same, AI 계획과 같은 판정).
 
-    번호 · 글머리 · 공백 · 따옴표와 대시 모양 · 끝 마침표만 다른 칸은 표를 고침으로 만들지 않는다(그 칸 새 문장의 종류는 제 글로 따로 정한다).
+    번호 · 글머리 · 공백 · 따옴표와 대시 모양 · 끝 마침표만 다른 칸, 양쪽에 같은 자동 번호가 붙은 칸은 표를 고침으로 만들지 않는다
+    (번호 칸 번호는 원문 칸은 제 번호 열로, 이미 쓴 New 칸은 제 New 단위의 번호 열로 뗀 내용과도 견준다).
+    표 새 문장의 원문 표 출처는 하나다(R28 — _check_source_kinds가 둘째를 422 invalid_table_target으로 막는다).
     """
     unit_id = table.sources[0]
     for child in children:
         if child.is_caption or len(child.sources) != 1 or state.group_of.get(child.sources[0]) != unit_id:
             continue
         source = state.units[child.sources[0]]
-        if not is_cell_text_same(source.text, child.text, get_hidden_len(source)):
+        # 이미 쓴 New 칸의 번호 열은 글이 보낸 그대로일 때만 믿는다(입구 2 글은 잠겨 있어 늘 같다)
+        new_start = state.new_cell_starts.get(child.row.id, 0) if child.row is not None and child.text == child.row.confirmed_text else 0
+        if not is_cell_text_same(source.text, child.text, read_unit_content_start(source), new_start):
             return True
     return False
 

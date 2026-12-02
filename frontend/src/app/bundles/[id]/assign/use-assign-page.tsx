@@ -3124,8 +3124,10 @@ export function useAssignPage() {
    * 판정은 서버 table_link.plan_table_link의 사본이고, dropped는 표째로 바꾸면 걷힐 칸 이음 수(R7 묻는 창)
    */
   function planWholeTable(docId: number, unitIds: readonly number[], targetIds: readonly number[]): { plan: TableLinkPlan; save: TableLinkSave; dropped: number } | null {
-    const news = targetIds.flatMap((id) => { const target = writtenMap.get(id); return target?.kind === "table" && target.table ? [readNewTableSide(target.table)] : []; });
-    const olds = [...buildTables(docId, unitIds).values()];
+    // 번호 칸 번호 뒤 자리 - New 칸은 제 New 단위가 그 칸 글과 같을 때만(서버 load_new_cell_starts), Old 칸은 제 번호 열
+    const newStartOf = (cell: { new_unit_id?: number | null; text: string }) => { const unit = cell.new_unit_id == null ? undefined : newModel?.units.get(cell.new_unit_id); return unit && unit.text === cell.text ? (unit.number?.content_start ?? 0) : 0; };
+    const news = targetIds.flatMap((id) => { const target = writtenMap.get(id); return target?.kind === "table" && target.table ? [readNewTableSide(target.table, newStartOf)] : []; });
+    const olds = [...buildTables(docId, unitIds).values()].map((old) => ({ ...old, cells: old.cells.map((cell) => ({ ...cell, content_start: viewUnitMap.get(cell.id)?.number?.content_start ?? 0 })) }));
     if (news.length === 0 || olds.length === 0) return null;
     const plans = olds.flatMap((old) => news.map((next) => planTableLink(old, next)));
     const taken = new Set<number>();
@@ -3162,7 +3164,9 @@ export function useAssignPage() {
       setTableAsk({ askId: commands.openAsk(), count: table.dropped, link, remark, keepPicks });
       return;
     }
-    const tableSave = table === null ? null : isUnlink ? { cellLinks: [], oldCellIds: table.save.oldCellIds } : table.save;
+    // 표째 끊기 - 남는 이음(link.result)에 표째로 이은 New 표가 또 있으면 그 칸 이음은 다시 싣는다(그 밖의 Old 칸 이음만 걷는다)
+    const kept = isUnlink && table !== null ? planWholeTable(linkRow.documentId, linkRow.unitIds, link.result) : null;
+    const tableSave = table === null ? null : isUnlink ? { cellLinks: kept?.save.cellLinks ?? [], oldCellIds: table.save.oldCellIds } : table.save;
     const next = isUnlink || keepPicks || mode === "unsourced" ? null : pickNextAfterSave(linkRow, "open");
     const pending = drafts[linkRow.key];
     if (pending !== undefined && hasDraftChange(pending)) {

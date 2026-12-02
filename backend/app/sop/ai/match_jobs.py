@@ -56,10 +56,9 @@ from app.sop.models import (
     Unit,
     UnitDecision,
 )
-from app.sop.numbering import get_hidden_len
 from app.sop.pair_link import count_change_sources, load_pair_of
 from app.sop.segment import has_visible_char
-from app.sop.table_link import TableCell, TableSide, plan_table_link
+from app.sop.table_link import TableCell, TableSide, load_new_cell_starts, plan_table_link, read_unit_content_start
 from app.sop.units import UNIT_ACTIVE
 
 MATCH_PLAN_KIND = "match_plan"
@@ -455,6 +454,7 @@ def _plan_table(
     old_cells: Iterable[tuple[int, int, str, Unit]],
     new_cells: Sequence[TargetSentence],
     captions: tuple[list[_TargetWrite], list[tuple[int, int]]] = ([], []),
+    new_starts: Mapping[int, int] | None = None,
 ) -> _Write:
     """격자가 같으면 (행, 열, 언어, 칸 안 순서)로 칸을 잇고, 다르면 표끼리만 잇는다. 캡션은 격자와 상관없이 언어마다 잇는다.
 
@@ -465,10 +465,11 @@ def _plan_table(
     new_grid = target.grid or {}
     plan = plan_table_link(
         TableSide(grid["rows"], grid["cols"], [
-            TableCell(cell.id, row, col, lang, cell.text, get_hidden_len(cell)) for row, col, lang, cell in old_list
+            TableCell(cell.id, row, col, lang, cell.text, read_unit_content_start(cell)) for row, col, lang, cell in old_list
         ]),
         TableSide(new_grid.get("rows", -1), new_grid.get("cols", -1), [
-            TableCell(cell.id, cell.cell_row, cell.cell_col, cell.lang, cell.confirmed_text) for cell in new_cells
+            TableCell(cell.id, cell.cell_row, cell.cell_col, cell.lang, cell.confirmed_text, (new_starts or {}).get(cell.id, 0))
+            for cell in new_cells
         ]),
     )
     links = {target_id: old_units[unit_id] for target_id, unit_id in plan.cell_links}
@@ -504,6 +505,8 @@ async def _plan_tables(
         target_id: _split_captions(cells, is_caption_target)
         for target_id, cells in (await _load_cell_targets(session, [group.target_ids[0] for group in groups])).items()
     }
+    # 이미 쓴 New 칸의 번호 칸 번호 뒤 자리 — 칸 글 비교가 양쪽 번호를 같은 뜻으로 뗀다(table_link, 사람의 저장과 같다)
+    new_starts = await load_new_cell_starts(session, [cell for cells, _ in children.values() for cell in cells])
     writes = []
     for group in groups:
         unit, target = units[group.old_ids[0]], targets[group.target_ids[0]]
@@ -513,7 +516,7 @@ async def _plan_tables(
         writes.append(_plan_table(
             olds[unit.id], unit, target, grid={"rows": n_rows, "cols": n_cols},
             old_cells=_iter_old_cells(old_cells, positions), new_cells=new_cells,
-            captions=_plan_captions(old_captions, new_captions),
+            captions=_plan_captions(old_captions, new_captions), new_starts=new_starts,
         ))
     return writes
 

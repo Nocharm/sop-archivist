@@ -3,13 +3,14 @@
 import type { BundleTable, GroupSaveInput } from "./api-sop";
 import { normalizeIdentity } from "./identity-text";
 
-/** 칸 문장 하나 - id는 Old면 칸 단위, New면 칸 새 문장 */
+/** 칸 문장 하나 - id는 Old면 칸 단위, New면 칸 새 문장. content_start는 번호 칸으로 간 번호 뒤 내용이 시작하는 자리(모르면 0, 서버 TableCell과 같은 이름) */
 export interface TableLinkCell {
   id: number;
   row: number;
   col: number;
   lang: string;
   text: string;
+  content_start?: number;
 }
 
 /** 표 하나의 격자와 칸 문장(캡션 제외) - 한 칸의 같은 언어 문장은 넘긴 순서(문서 순서)대로 차례를 받는다 */
@@ -49,9 +50,18 @@ function compareKeys(a: CellKey, b: CellKey): number {
   return a[0] - b[0] || a[1] - b[1] || (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0) || a[3] - b[3];
 }
 
-/** 두 칸 글이 같은 글인가 - 같은 글 정규화 뒤에 견준다(화면은 번호 칸 길이를 모른다, 서버 number_len = 0) */
-export function isCellTextSame(oldText: string, newText: string): boolean {
-  return normalizeIdentity(oldText) === normalizeIdentity(newText);
+/** 견줄 글 - 전체 글과 번호 칸 번호를 뗀 내용, 둘 다 같은 글 정규화를 거친다 */
+function readVariants(text: string, start: number): string[] {
+  return [normalizeIdentity(text), normalizeIdentity(text.slice(start))];
+}
+
+/**
+ * 두 칸 글이 같은 글인가 - 같은 글 정규화 뒤에 견주되, 번호 칸 번호("가." · "A."처럼 꼴로는 떼지 않는 자동 번호)를 뗀 내용끼리 · 전체 글끼리 어느 쪽이든 같으면 같다.
+ * start는 그 글의 내용 시작 자리(뷰 number.content_start, 번호 칸이 없으면 0) - 서버 table_link.is_cell_text_same과 같다
+ */
+export function isCellTextSame(oldText: string, newText: string, oldStart = 0, newStart = 0): boolean {
+  const olds = readVariants(oldText, oldStart);
+  return readVariants(newText, newStart).some((text) => olds.includes(text));
 }
 
 /** Old 표를 New 표에 통째로 이을 때의 칸 이음과 변경 종류 - 격자가 다르면 표끼리만 잇고 고침이다 */
@@ -62,14 +72,18 @@ export function planTableLink(oldTable: TableLinkSide, newTable: TableLinkSide):
   const olds = numberCells(oldTable.cells);
   const news = numberCells(newTable.cells);
   const shared = [...olds.keys()].filter((key) => news.has(key)).sort((a, b) => compareKeys(olds.get(a)!.key, olds.get(b)!.key));
-  const changedCells = shared.filter((key) => !isCellTextSame(olds.get(key)!.cell.text, news.get(key)!.cell.text)).map((key) => news.get(key)!.cell.id);
+  const isSame = (key: string) => { const [old, next] = [olds.get(key)!.cell, news.get(key)!.cell]; return isCellTextSame(old.text, next.text, old.content_start ?? 0, next.content_start ?? 0); };
+  const changedCells = shared.filter((key) => !isSame(key)).map((key) => news.get(key)!.cell.id);
   const isAsIs = shared.length === olds.size && changedCells.length === 0;
   return { changeType: isAsIs ? "as_is" : "rewritten", cellLinks: shared.map((key) => [news.get(key)!.cell.id, olds.get(key)!.cell.id]), changedCells, gridChange: null };
 }
 
-/** 이미 쓴 New 표를 판정의 꼴로 - 칸 번역(원문 조각이 없는 칸 문장)은 서버처럼 뺀다(AI 계획도 new_doc 칸만 본다) */
-export function readNewTableSide(table: BundleTable): TableLinkSide {
-  return { rows: table.rows, cols: table.cols, cells: table.cells.filter((cell) => cell.new_unit_id != null).map((cell) => ({ id: cell.target_id, row: cell.row, col: cell.col, lang: cell.lang, text: cell.text })) };
+/**
+ * 이미 쓴 New 표를 판정의 꼴로 - 칸 번역(원문 조각이 없는 칸 문장)은 서버처럼 뺀다(AI 계획도 new_doc 칸만 본다).
+ * startOf는 칸 새 문장의 New 단위가 아는 내용 시작 자리(모르면 0) - 서버 load_new_cell_starts처럼 단위 글이 칸 글과 같을 때만 쓴다
+ */
+export function readNewTableSide(table: BundleTable, startOf: (cell: BundleTable["cells"][number]) => number = () => 0): TableLinkSide {
+  return { rows: table.rows, cols: table.cols, cells: table.cells.filter((cell) => cell.new_unit_id != null).map((cell) => ({ id: cell.target_id, row: cell.row, col: cell.col, lang: cell.lang, text: cell.text, content_start: startOf(cell) })) };
 }
 
 /** 단추 줄 · 끄는 표의 미리보기 글 - "표째 · 변경 없음" / "표째 · 수정 · 칸 n개 다름" / "표째 · 수정 · 격자가 다름(3x2 → 4x2)" */

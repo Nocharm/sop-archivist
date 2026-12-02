@@ -225,9 +225,10 @@ IDENTITY_SAMPLES = [
 
 
 # Whole-table link (table_link.plan_table_link = frontend planTableLink, F4-R3): (Old rows, cols, cells), (New rows, cols, cells).
-# A cell is (id, row, col, lang, text); one cell may hold more than one sentence per language (numbered in the given order).
+# A cell is (id, row, col, lang, text[, content_start]); one cell may hold more than one sentence per language (numbered in the given order).
+# content_start is where the text starts after a number moved to the number cell ("가." · "A." that the shape patterns keep).
 _OLD_2X2 = (2, 2, [(1, 0, 0, "ko", "합성 항목"), (2, 0, 1, "ko", "합성 값"), (3, 1, 0, "ko", "합성 압력"), (4, 1, 1, "ko", "합성 결과")])
-TABLE_LINK_INPUTS: list[tuple[tuple[int, int, list[tuple[int, int, int, str, str]]], ...]] = [
+TABLE_LINK_INPUTS: list[tuple[tuple[int, int, list[tuple[Any, ...]]], ...]] = [
     (_OLD_2X2, (2, 2, [(11, 0, 0, "ko", "합성 항목"), (12, 0, 1, "ko", "합성 값"), (13, 1, 0, "ko", "합성 압력"), (14, 1, 1, "ko", "합성 결과")])),
     (_OLD_2X2, (2, 2, [(11, 0, 0, "ko", "1.1 합성 항목"), (12, 0, 1, "ko", "합성 값."), (13, 1, 0, "ko", "• 합성 압력"), (14, 1, 1, "ko", "합성  결과")])),
     (_OLD_2X2, (2, 2, [(11, 0, 0, "ko", "합성 항목"), (12, 0, 1, "ko", "합성 값 20"), (13, 1, 0, "ko", "합성 압력"), (14, 1, 1, "ko", "합성 결과 범위")])),
@@ -239,20 +240,26 @@ TABLE_LINK_INPUTS: list[tuple[tuple[int, int, list[tuple[int, int, int, str, str
         (1, 2, [(11, 0, 0, "en", "Item"), (12, 0, 0, "ko", "합성 항목"), (13, 0, 1, "ko", "값 하나"), (14, 0, 1, "ko", "값 셋")]),
     ),
     ((0, 0, []), (0, 0, [])),
+    ((1, 2, [(1, 0, 0, "ko", "가. 합성 항목", 3), (2, 0, 1, "ko", "나. 합성 값", 3)]), (1, 2, [(11, 0, 0, "ko", "가. 합성 항목"), (12, 0, 1, "ko", "합성 값")])),
+    ((1, 2, [(1, 0, 0, "ko", "가. 합성 항목", 3), (2, 0, 1, "ko", "A. 합성 값", 3)]), (1, 2, [(11, 0, 0, "ko", "나. 합성 항목", 3), (12, 0, 1, "ko", "B. 합성 값")])),
 ]
 
 
-def _table_side(side: tuple[int, int, list[tuple[int, int, int, str, str]]]) -> TableSide:
+def _table_side(side: tuple[int, int, list[tuple[Any, ...]]]) -> TableSide:
     rows, cols, cells = side
     return TableSide(rows, cols, [TableCell(*cell) for cell in cells])
 
 
-def _table_side_case(side: tuple[int, int, list[tuple[int, int, int, str, str]]]) -> dict[str, Any]:
-    rows, cols, cells = side
-    return {"rows": rows, "cols": cols, "cells": [{"id": i, "row": r, "col": c, "lang": lang, "text": text} for i, r, c, lang, text in cells]}
+def _table_side_case(side: tuple[int, int, list[tuple[Any, ...]]]) -> dict[str, Any]:
+    rows, cols, _ = side
+    cells = [
+        {"id": cell.id, "row": cell.row, "col": cell.col, "lang": cell.lang, "text": cell.text, "content_start": cell.content_start}
+        for cell in _table_side(side).cells
+    ]
+    return {"rows": rows, "cols": cols, "cells": cells}
 
 
-def _table_link_case(old: tuple[int, int, list[tuple[int, int, int, str, str]]], new: tuple[int, int, list[tuple[int, int, int, str, str]]]) -> dict[str, Any]:
+def _table_link_case(old: tuple[int, int, list[tuple[Any, ...]]], new: tuple[int, int, list[tuple[Any, ...]]]) -> dict[str, Any]:
     plan = plan_table_link(_table_side(old), _table_side(new))
     return {
         "old": _table_side_case(old),

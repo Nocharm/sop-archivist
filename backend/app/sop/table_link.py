@@ -3,28 +3,36 @@
 AI 짝 계획(ai.match_jobs._plan_table)과 사람의 저장(decisions._settle_table_types)이 이 판정을 함께 쓴다(backend 12.1 사본 규칙).
 화면 사본은 frontend lib/table-link-model.ts planTableLink(사례 rule-cases.json table_link) — 규칙을 바꾸면 scripts.dump_rule_cases로 다시 뽑는다.
 칸 글 비교는 같은 글 정규화(identity_text.normalize_identity) 하나다 — 번호 · 글머리 · 공백 · 따옴표와 대시 모양 · 끝 마침표만 다른 칸은 같은 칸이다.
+번호 칸으로 간 번호("가." · "A." · "i."처럼 꼴로는 떼지 않는 자동 번호)는 양쪽 모두 그 글의 내용 시작 자리(content_start)로 뗀 글과도 견준다
+(numbering.is_source_text가 원문 전체 글과 번호 뗀 글 둘 다와 견주는 것과 같은 뜻).
 """
 
-from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections import Counter, defaultdict
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.sop.groups import select_in_chunks
 from app.sop.identity_text import normalize_identity
+from app.sop.models import TargetSentence, Unit
+from app.sop.numbering import get_content_start, get_hidden_len
 
 CellKey = tuple[int, int, str, int]  # (행, 열, 언어, 그 칸의 같은 언어 문장 가운데 차례)
 
 
 @dataclass(frozen=True)
 class TableCell:
-    """칸 문장 하나 — id는 Old면 칸 단위, New면 칸 새 문장. number_len은 번호 칸으로 간 글자 수(numbering.get_hidden_len, 모르면 0)."""
+    """칸 문장 하나 — id는 Old면 칸 단위, New면 칸 새 문장. content_start는 번호 칸으로 간 번호 뒤 내용이 시작하는 자리(모르면 0)."""
 
     id: int
     row: int
     col: int
     lang: str
     text: str
-    number_len: int = 0
+    content_start: int = 0
 
 
 @dataclass(frozen=True)
@@ -63,9 +71,42 @@ def number_cells(cells: Iterable[TableCell]) -> dict[CellKey, TableCell]:
     return numbered
 
 
-def is_cell_text_same(old_text: str, new_text: str, old_number_len: int = 0, new_number_len: int = 0) -> bool:
-    """두 칸 글이 같은 글인가 — 같은 글 정규화(C2) 뒤에 견준다. number_len은 그 글의 번호 칸 글자 수(numbering.get_hidden_len)."""
-    return normalize_identity(old_text, old_number_len) == normalize_identity(new_text, new_number_len)
+def _read_variants(text: str, content_start: int) -> set[str]:
+    """견줄 글 — 전체 글과 번호 칸 번호를 뗀 내용, 둘 다 같은 글 정규화를 거친다."""
+    return {normalize_identity(text), normalize_identity(text[content_start:])}
+
+
+def is_cell_text_same(old_text: str, new_text: str, old_start: int = 0, new_start: int = 0) -> bool:
+    """두 칸 글이 같은 글인가 — 같은 글 정규화(C2) 뒤에 견주되 번호 칸 번호를 뗀 내용끼리 · 전체 글끼리 어느 쪽이든 같으면 같다.
+
+    start는 그 글의 내용 시작 자리(번호 칸이 없으면 0) — 양쪽에 같은 자동 번호("가.")가 붙은 칸도, 번호만 다른 칸도 같은 글이다.
+    """
+    return not _read_variants(old_text, old_start).isdisjoint(_read_variants(new_text, new_start))
+
+
+def read_unit_content_start(unit: Unit) -> int:
+    """단위 글의 내용 시작 자리 — 번호 칸으로 간 번호 뒤(numbering.strip_number와 같은 자리)."""
+    return get_content_start(unit.text, get_hidden_len(unit))
+
+
+async def load_new_cell_starts(session: AsyncSession, targets: Collection[TargetSentence]) -> dict[int, int]:
+    """이미 쓴 New 문서의 칸 새 문장 → 그 글의 내용 시작 자리 — 제 New 단위의 번호 열로 읽는다(match.list_identical_candidates와 같다).
+
+    글이 New 단위 글과 다르면(옛 자료) 번호 열을 믿지 않고 0이다. 원문 조각이 없는 칸(칸 번역)도 0.
+    """
+    wanted: dict[int, list[TargetSentence]] = defaultdict(list)
+    for target in targets:
+        if target.new_unit_id is not None:
+            wanted[target.new_unit_id].append(target)
+    if not wanted:
+        return {}
+    units = await select_in_chunks(session, lambda chunk: select(Unit).where(Unit.id.in_(chunk)), sorted(wanted))
+    return {
+        target.id: read_unit_content_start(unit)
+        for (unit,) in units
+        for target in wanted[unit.id]
+        if unit.text == target.confirmed_text
+    }
 
 
 def plan_table_link(old_table: TableSide, new_table: TableSide) -> TableLinkPlan:
@@ -78,7 +119,7 @@ def plan_table_link(old_table: TableSide, new_table: TableSide) -> TableLinkPlan
     shared = sorted(olds.keys() & news.keys())
     changed = tuple(
         news[key].id for key in shared
-        if not is_cell_text_same(olds[key].text, news[key].text, olds[key].number_len, news[key].number_len)
+        if not is_cell_text_same(olds[key].text, news[key].text, olds[key].content_start, news[key].content_start)
     )
     is_as_is = olds.keys() <= news.keys() and not changed
     return TableLinkPlan(

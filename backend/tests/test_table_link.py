@@ -8,8 +8,8 @@ from fastapi.testclient import TestClient
 from app.sop.models import TargetSentence
 from app.sop.table_link import TableCell, TableSide, is_cell_text_same, plan_table_link
 from tests.ai_fixtures import MatchBundle, make_match_bundle, read_decision, read_links, read_rows
-from tests.docx_factory import p, tbl
-from tests.sop_helpers import AUTHOR, find_unit, get_view, save_group
+from tests.docx_factory import make_grid_table, make_list, make_row, numbered, p, tbl
+from tests.sop_helpers import AUTHOR, WRITTEN_CAPTION, find_unit, get_view, save_group
 
 pytestmark = pytest.mark.usefixtures("clean_sop", "legacy_split_rule")
 
@@ -69,6 +69,15 @@ def test_cell_text_is_compared_after_the_same_text_normalization() -> None:
     assert is_cell_text_same("1.1 합성 항목을 적는다.", "합성 항목을 적는다")
     assert is_cell_text_same("“합성” 값 – 10", '"합성" 값 - 10')
     assert not is_cell_text_same("합성 값 10", "합성 값 20")
+
+
+def test_an_automatic_number_in_the_number_cell_is_compared_both_with_and_without_it() -> None:
+    """꼴로는 떼지 않는 자동 번호("가." · "A." · "i.")도 번호 칸 자리(content_start)로 뗀 내용과 견준다 — 원문 그대로 옮긴 칸이 다름이 되지 않게."""
+    assert is_cell_text_same("가. 합성 항목", "가. 합성 항목", 3)  # 원문 그대로 놓은 칸 — New 글은 번호를 품은 원문 글
+    assert is_cell_text_same("가. 합성 항목", "합성 항목", 3)
+    assert is_cell_text_same("가. 합성 항목", "나. 합성 항목", 3, 3)  # 번호만 다르다
+    assert not is_cell_text_same("가. 합성 항목", "나. 합성 항목", 3)  # New 쪽 번호 열을 모르면 다른 글
+    assert not is_cell_text_same("가. 합성 항목", "가. 합성 값", 3, 3)
 
 
 # --- 사람의 저장 ---
@@ -175,3 +184,71 @@ def test_old_cells_end_with_the_whole_table_in_progress_and_outputs(client: Test
     assert table_unit in unit_rows and not {cell["id"] for cell in old_cells} & set(unit_rows)
     assert not [row for row in rows if row["row_kind"] == "new"]  # 이은 칸 새 문장은 신규 줄로도 나가지 않는다
     assert find_unit(get_view(client, bundle.id, bundle.old_document_id), ELSEWHERE)["id"] in unit_rows
+
+
+# --- 자동 번호 칸 · 짝 표 ---
+
+GANADA = make_list(0, [("ganada", "%1.")], [1])
+
+
+def numbered_table(rows: list[list[str]]) -> str:
+    """칸마다 자동 번호("가." · "나." …)가 걸린 표 — 번호는 문서 글에 없고 번호 칸으로 간다."""
+    return make_grid_table(len(rows[0]), "".join(make_row([numbered(text, 1) for text in row]) for row in rows))
+
+
+def test_placing_a_table_with_numbered_cells_as_it_is_stays_as_is(client: TestClient) -> None:
+    """평소 놓기(새 SOP에 Old 표를 그대로)도 칸 글 비교를 지난다 — 화면은 칸 글로 번호를 품은 원문 글을 보내고(buildGroupSave), 그대로면 그대로다."""
+    bundle = make_match_bundle(client, numbered_table(CELLS), p(ELSEWHERE), has_assign=True, numbering=GANADA)
+    view = get_view(client, bundle.id, bundle.old_document_id)
+    table = next(unit for unit in view["units"] if unit["kind"] == "table")
+    cells = [unit for unit in view["units"] if unit["group_unit_id"] == table["id"] and unit["kind"] == "cell_sentence"]
+    assert cells and all(cell["number"] and cell["number"]["content_start"] > 0 for cell in cells), cells  # 번호가 번호 칸에 있다
+    blocks = {block["id"]: block for block in view["blocks"]}
+    place = {"target_doc_id": bundle.sop_id, "slot_key": "purpose"}
+    body = {
+        "action": "confirm",
+        "units": [{"unit_id": table["id"], "revision": read_decision(table["id"]).revision, "disposition": "assigned"}],
+        "targets": [
+            {"key": "t", **place, "kind": "table", "lang": "neutral", "grid": {"rows": 2, "cols": 2}, "source_unit_ids": [table["id"]]},
+            *(
+                {
+                    "key": f"c{cell['id']}", **place, "kind": "sentence", "lang": cell["lang"], "text": cell["text"], "parent_key": "t",
+                    "source_unit_ids": [cell["id"]], "cell_row": blocks[cell["block_id"]]["row_index"], "cell_col": blocks[cell["block_id"]]["col_index"],
+                }
+                for cell in cells
+            ),
+            {"key": "cap", **place, "kind": "sentence", "lang": "en", "text": WRITTEN_CAPTION, "parent_key": "t", "source_unit_ids": []},
+        ],
+    }
+
+    response = save_group(client, bundle.id, body)
+
+    assert response.status_code == 200, response.text
+    (placed,) = [target for target in response.json()["targets"] if target["kind"] == "table"]
+    assert placed["change_type"] == "as_is"
+
+
+def test_a_whole_table_link_with_the_same_numbered_cells_is_as_is(client: TestClient) -> None:
+    """이미 쓴 New 표 칸의 번호는 제 New 단위의 번호 열로 뗀다 — 양쪽에 같은 자동 번호가 붙은 같은 표는 변경 없음이다."""
+    bundle = make_match_bundle(client, numbered_table(CELLS), numbered_table(CELLS), numbering=GANADA)
+
+    _, _, new_table = link_whole_table(client, bundle)
+
+    assert read_type(new_table.id) == "as_is"
+
+
+def test_a_new_table_takes_one_old_table_only(client: TestClient) -> None:
+    """표 새 문장의 원문 표 출처는 하나다(R28) — 그래서 저장의 표 종류 판정(_keeps_table_shape · _has_changed_cell)은 첫 출처만 본다."""
+    english = [["Item", "Value"], ["Pressure", "Result"]]
+    bundle = make_match_bundle(client, tbl(CELLS) + tbl(english), tbl(CELLS))
+    view = get_view(client, bundle.id, bundle.old_document_id)
+    tables = [unit["id"] for unit in view["units"] if unit["kind"] == "table"]
+    (new_table,) = [row for row in read_rows(TargetSentence) if row.kind == "table" and row.parent_target_id is None]
+    body = build_whole_table_body(tables[0], new_table, {})
+    body["units"].append({"unit_id": tables[1], "revision": read_decision(tables[1]).revision, "disposition": "assigned"})
+    body["targets"][0]["source_unit_ids"] = tables
+
+    response = save_group(client, bundle.id, body)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"]["reason"] == "invalid_table_target"

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { GroupSaveInput, TargetInput } from "./api-sop";
 import { MESSAGES } from "./i18n-messages";
 import { planPairLink } from "./pair-link-model";
-import { applyTableLinkSave, countDroppedCellLinks, planTableLink, readNewTableSide, readTableLinkNote, readWholeTableWhy, type TableLinkSide } from "./table-link-model";
+import { applyTableLinkSave, countDroppedCellLinks, isCellTextSame, planTableLink, readNewTableSide, readTableLinkNote, readWholeTableWhy, type TableLinkSide } from "./table-link-model";
 
 const cell = (id: number, row: number, col: number, text: string) => ({ id, row, col, lang: "ko", text });
 const OLD: TableLinkSide = { rows: 2, cols: 2, cells: [cell(1, 0, 0, "합성 항목"), cell(2, 0, 1, "합성 값"), cell(3, 1, 0, "합성 압력"), cell(4, 1, 1, "합성 결과")] };
@@ -15,6 +15,15 @@ describe("planTableLink", () => {
   it("is as_is when the cell text differs only by number, bullet, blank or closing period", () => {
     const loose: TableLinkSide = { rows: 2, cols: 2, cells: [cell(11, 0, 0, "1.1 합성 항목"), cell(12, 0, 1, "합성 값."), cell(13, 1, 0, "• 합성 압력"), cell(14, 1, 1, "합성  결과")] };
     expect(planTableLink(OLD, loose)).toEqual({ changeType: "as_is", cellLinks: [[11, 1], [12, 2], [13, 3], [14, 4]], changedCells: [], gridChange: null });
+  });
+});
+
+describe("isCellTextSame", () => {
+  it("compares an automatic number in the number cell both with and without it, like the server", () => {
+    expect(isCellTextSame("가. 합성 항목", "가. 합성 항목", 3)).toBe(true);
+    expect(isCellTextSame("가. 합성 항목", "합성 항목", 3)).toBe(true);
+    expect(isCellTextSame("가. 합성 항목", "나. 합성 항목", 3, 3)).toBe(true);
+    expect(isCellTextSame("가. 합성 항목", "나. 합성 항목", 3)).toBe(false);
   });
 });
 
