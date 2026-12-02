@@ -46,7 +46,7 @@ describe("buildPaperModel", () => {
       makeBlock(4, 3, "FOOT", { part: "footer" }),
     ];
     const view = makeView(blocks, [makeUnit(20, [], "", { kind: "table", table_id: 7, pos_seq: 1 })]);
-    view.tables = [{ id: 7, table_index: 0, parent_table_id: null, part: "body", n_rows: 1, n_cols: 2, is_layout: false, is_band: false, anchor: null }];
+    view.tables = [{ id: 7, table_index: 0, label: { kind: "table" as const, number: "1", text: "Table 1", duplicate_index: 0 }, parent_table_id: null, part: "body", n_rows: 1, n_cols: 2, is_layout: false, is_band: false, anchor: null }];
     const model = buildPaperModel(view);
     expect(model.header).toHaveLength(1);
     expect(model.footer).toHaveLength(1);
@@ -62,7 +62,7 @@ describe("buildPaperModel", () => {
     const blocks = [cell(1, 0, "7.4"), cell(2, 1, ""), cell(3, 2, "Filter change")];
     const band = makeUnit(30, [[1, 0, 3], [3, 0, 13]], "7.4\nFilter change", { kind: "heading", table_id: 7, row_index: 0 });
     const view = makeView(blocks, [band]);
-    view.tables = [{ id: 7, table_index: 0, parent_table_id: null, part: "body", n_rows: 1, n_cols: 3, is_layout: true, is_band: false, anchor: null }];
+    view.tables = [{ id: 7, table_index: 0, label: { kind: "table" as const, number: "1", text: "Table 1", duplicate_index: 0 }, parent_table_id: null, part: "body", n_rows: 1, n_cols: 3, is_layout: true, is_band: false, anchor: null }];
     const model = buildPaperModel(view);
     expect(model.body.map((item) => (item.type === "block" ? item.block.id : "table"))).toEqual([1, 3]);
     const rows = buildRows(model.body, model.segments);
@@ -266,7 +266,7 @@ describe("getBundleHeader", () => {
     ],
     [makeUnit(20, [], "", { kind: "table", table_id: 7, pos_seq: 0 }), makeUnit(21, [[5, 0, 7]], "그림 1 로터", { kind: "figure" })],
   );
-  view.tables = [{ id: 7, table_index: 0, parent_table_id: null, part: "body", n_rows: 2, n_cols: 2, is_layout: false, is_band: false, anchor: null }];
+  view.tables = [{ id: 7, table_index: 0, label: { kind: "table" as const, number: "1", text: "Table 1", duplicate_index: 0 }, parent_table_id: null, part: "body", n_rows: 2, n_cols: 2, is_layout: false, is_band: false, anchor: null }];
   const model = buildPaperModel(view);
   const rows = buildRows(model.body, model.segments);
   const tableRow = rows.find((row) => row.type === "table")!;
@@ -283,7 +283,7 @@ describe("foldCaptionRows", () => {
     return { type: "piece", key: `u${unitId}`, unitId, parts: [{ block: makeBlock(unitId, unitId, "캡션"), segments: [{ start: 0, end: 2, unitId }] }] };
   }
   function tableRow(unitId: number): PaperRow {
-    const table = { id: 70, table_index: 0, parent_table_id: null, part: "body", n_rows: 0, n_cols: 0, is_layout: false, is_band: false, anchor: null };
+    const table = { id: 70, table_index: 0, label: { kind: "table" as const, number: "1", text: "Table 1", duplicate_index: 0 }, parent_table_id: null, part: "body", n_rows: 0, n_cols: 0, is_layout: false, is_band: false, anchor: null };
     return { type: "table", key: "t70", item: { type: "table", table, rows: [], unitId } };
   }
   function units(spec: Record<number, Partial<ViewUnit>>): Map<number, ViewUnit> {
@@ -321,7 +321,7 @@ describe("foldCaptionRows", () => {
   });
 
   it("reads a caption lifted from the table's first row (a span on a table cell) as the table's caption (F7 ③)", () => {
-    const table = { id: 70, table_index: 0, parent_table_id: null, part: "body", n_rows: 2, n_cols: 1, is_layout: false, is_band: false, anchor: null };
+    const table = { id: 70, table_index: 0, label: { kind: "table" as const, number: "1", text: "Table 1", duplicate_index: 0 }, parent_table_id: null, part: "body", n_rows: 2, n_cols: 1, is_layout: false, is_band: false, anchor: null };
     const cell = makeBlock(3, 0, "표 2. 경보 목록", { kind: "table_cell", table_id: 70, row_index: 0 });
     const row: PaperRow = { type: "table", key: "t70", item: { type: "table", table, rows: [[cell]], unitId: 9 } };
     const [folded] = foldCaptionRows([row], units({ 9: { kind: "table" }, 6: { kind: "caption", group_unit_id: 9, spans: [[3, 0, 9]] } }));
@@ -330,8 +330,8 @@ describe("foldCaptionRows", () => {
 
   it("reads a caption line in an outer table's cell as the inner table's caption, and the outer cell drops that line", () => {
     // 바깥 표 70의 칸(블록 3) 안 "표 1." 줄이 안쪽 표 71(단위 9)의 캡션이다(추출기 8)
-    const outerTable = { id: 70, table_index: 0, parent_table_id: null, part: "body", n_rows: 1, n_cols: 1, is_layout: false, is_band: false, anchor: null };
-    const innerTable = { ...outerTable, id: 71, table_index: 1, parent_table_id: 70 };
+    const outerTable = { id: 70, table_index: 0, label: { kind: "table" as const, number: "1", text: "Table 1", duplicate_index: 0 }, parent_table_id: null, part: "body", n_rows: 1, n_cols: 1, is_layout: false, is_band: false, anchor: null };
+    const innerTable = { ...outerTable, id: 71, table_index: 1, label: { kind: "table" as const, number: "2", text: "Table 2", duplicate_index: 0 }, parent_table_id: 70 };
     const text = "본문이다.\n표 1. 조제 탱크";
     const outerCell = makeBlock(3, 0, text, { kind: "table_cell", table_id: 70, row_index: 0 });
     const innerCell = makeBlock(4, 1, "탱크", { kind: "table_cell", table_id: 71, row_index: 0 });
@@ -559,7 +559,7 @@ describe("figures tab (mockup 2 D3)", () => {
     makeUnit(60, [], "", { kind: "figure", block_id: 10, pos_seq: 9 }),
   ];
   const view = makeView(blocks, units);
-  view.tables = [{ id: 9, table_index: 0, parent_table_id: null, part: "body", n_rows: 1, n_cols: 1, is_layout: false, is_band: false, anchor: null }];
+  view.tables = [{ id: 9, table_index: 0, label: { kind: "table" as const, number: "1", text: "Table 1", duplicate_index: 0 }, parent_table_id: null, part: "body", n_rows: 1, n_cols: 1, is_layout: false, is_band: false, anchor: null }];
   const model = buildPaperModel(view);
 
   it("makes one card per figure group - captions ride along, a shared caption joins its figures, an in-cell figure is its own card", () => {
@@ -615,7 +615,7 @@ describe("tables tab (11-23 E2)", () => {
     makeUnit(21, [[3, 0, 4]], "cell", { kind: "cell_sentence", table_id: 7, group_unit_id: 20 }),
   ];
   const withTable = makeView(blocks, units);
-  withTable.tables = [{ id: 7, table_index: 0, parent_table_id: null, part: "body", n_rows: 1, n_cols: 1, is_layout: false, is_band: false, anchor: null }];
+  withTable.tables = [{ id: 7, table_index: 0, label: { kind: "table" as const, number: "1", text: "Table 1", duplicate_index: 0 }, parent_table_id: null, part: "body", n_rows: 1, n_cols: 1, is_layout: false, is_band: false, anchor: null }];
   const noTable = makeView(blocks.slice(0, 2), units.slice(0, 2));
   const keys = (view: DocumentView) => buildPaperTabs(view, buildPaperModel(view)).tabs.map((tab) => tab.key);
 

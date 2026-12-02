@@ -34,9 +34,9 @@ export function listFollowTableIds(view: DocumentView): number[] {
   return view.tables.filter((table) => table.is_layout && table.lang === "en" && table.part === "body" && !table.is_band).map((table) => table.id);
 }
 
-/** 고르기의 지금 값과 보기 - 후보(점수 차례) 뒤에 "짝 없음". 사람이 정하지 않았으면 값은 PICK_VALUE(자리표시) */
-export function listCounterpartChoices(answer: TableCounterpart): { value: string; choices: { value: string; tableNo: number | null }[] } {
-  const choices = [...answer.candidates.map((item) => ({ value: String(item.table_id), tableNo: item.table_no })), { value: NO_COUNTERPART_VALUE, tableNo: null }];
+/** 고르기의 지금 값과 보기 - 후보(점수 차례) 뒤에 "짝 없음". 사람이 정하지 않았으면 값은 PICK_VALUE(자리표시). 이름은 표 id로 용지 표의 label을 읽는다(F10) */
+export function listCounterpartChoices(answer: TableCounterpart): { value: string; choices: { value: string; tableId: number | null }[] } {
+  const choices = [...answer.candidates.map((item) => ({ value: String(item.table_id), tableId: item.table_id })), { value: NO_COUNTERPART_VALUE, tableId: null }];
   if (!answer.decided) return { value: PICK_VALUE, choices };
   return { value: answer.source_table_id === null ? NO_COUNTERPART_VALUE : String(answer.source_table_id), choices };
 }

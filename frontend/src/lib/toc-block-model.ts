@@ -2,7 +2,7 @@
 // 접는다(MD 1 F6, 쪼개기 먼저 설계 §7 R3). 배정 줄이 아니다(classify-model isNoiseUnit) - 블록은 줄과 수, 사유, 한/영 사이 점선 자리만 계산한다.
 
 import type { ViewTable, ViewUnit } from "./api-sop";
-import { getTableNumber } from "./unwrap-model";
+import { getTableName } from "./unwrap-model";
 
 export type NoiseKind = "toc" | "front" | "history";
 
@@ -78,7 +78,7 @@ export function readNoiseReason(block: Pick<NoiseBlock, "kind" | "reason">, t: T
 export function describeNoiseUnit(unit: Pick<ViewUnit, "kind" | "text" | "table_id">, tables: ReadonlyMap<number, ViewTable>, t: Translate): string {
   if (unit.kind === "figure") return "[Figure]";
   const table = unit.kind === "table" && unit.table_id !== null ? tables.get(unit.table_id) : undefined;
-  return table ? t("assign.noise.table", { n: getTableNumber(table), rows: table.n_rows, cols: table.n_cols }) : unit.text;
+  return table ? t("assign.noise.table", { n: getTableName(table), rows: table.n_rows, cols: table.n_cols }) : unit.text;
 }
 
 /** 줄 묶기 - 바로 앞 칸도 같은 종류의 삭제된 줄이면 같은 블록에 잇는다(짝 카드와 같은 자리에서 판단) */

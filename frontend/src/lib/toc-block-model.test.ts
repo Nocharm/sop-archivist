@@ -29,7 +29,7 @@ describe("buildNoiseBlock", () => {
   });
 
   it("counts a table or figure as one line and hides its cells", () => {
-    const tables = new Map([[9, { id: 9, table_index: 0, n_rows: 2, n_cols: 3 } as ViewTable]]);
+    const tables = new Map([[9, { id: 9, table_index: 0, n_rows: 2, n_cols: 3, label: { kind: "table", number: "4", text: "Table 4", duplicate_index: 0 } } as ViewTable]]);
     const units = [
       line(1, "ko", { noise_kind: "front" }),
       line(2, "neutral", { noise_kind: "front", kind: "table", text: "", table_id: 9 }),
@@ -42,7 +42,7 @@ describe("buildNoiseBlock", () => {
     expect(block?.kind).toBe("front");
     expect(block?.unitIds).toEqual([1, 2, 4]);
     expect(block?.counts.total).toBe(3);
-    expect(block?.lines.map((item) => item.text)).toEqual(["line 1", "assign.noise.table 1 2 3", "[Figure]"]);
+    expect(block?.lines.map((item) => item.text)).toEqual(["line 1", "assign.noise.table Table 4 2 3", "[Figure]"]);
   });
 
   it("shows the written reason, or the set phrase", () => {

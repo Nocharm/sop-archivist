@@ -47,7 +47,7 @@ import { buildAssignMenu, buildUnwrappedTableItems, getPairPickBlocker, getPairS
 import { listHeadingBackUnits } from "@/lib/heading-shift-model";
 import { readMenuReach, type MenuReach } from "@/lib/menu-reach-model";
 import { buildMenuSections, readMenuPlace, type MenuPlace, type MenuSection } from "@/lib/menu-section-model";
-import { countDecidedLines, getTableNumber, getUnitUnwrapTable, listUnwrapScopes } from "@/lib/unwrap-model";
+import { countDecidedLines, getTableName, getUnitUnwrapTable, listUnwrapScopes } from "@/lib/unwrap-model";
 import { isOnScreen } from "@/lib/unwrap-motion";
 import { resolveLineParam } from "@/lib/assign-line-param";
 import { readAssignView, writeAssignView } from "@/lib/assign-view-prefs";
@@ -2185,7 +2185,8 @@ export function useAssignPage() {
     }
     const tableOp = op?.type === "set_layout_table" ? op : null;
     const table = tableOp ? [...(viewList ?? []), ...(newView ? [newView] : [])].flatMap((view) => view.tables).find((item) => item.id === tableOp.table_id) : undefined;
-    const tableNumber = table ? { n: getTableNumber(table), p: readObjectParticle(getTableNumber(table)) } : { n: "", p: "을" };
+    // 표 이름은 서버가 센 문서의 캡션 번호(F10) - ko 을/를은 이름 끝 번호의 소리, 이름을 모르면 그냥 "표"
+    const tableNumber = table ? { n: getTableName(table), p: readObjectParticle(table.label.text) } : { n: t("split.table"), p: "를" };
     const newAsk = tableOp ? describeNewTableAsk(ask) : null;
     if (tableOp && newAsk) {
       return {
@@ -2196,7 +2197,7 @@ export function useAssignPage() {
     }
     if (tableOp && !tableOp.is_layout) {
       return {
-        // ko는 표 번호 끝자리 소리로 을/를(F12 A6 "표 3을 다시 표로 묶을까요?"), en은 {p}를 쓰지 않는다
+        // ko는 표 이름 끝자리 소리로 을/를(F12 A6 "표 3을 다시 표로 묶을까요?"), en은 {p}를 쓰지 않는다
         title: t("assign.unwrap.confirmTitle", tableNumber),
         summary: t("assign.unwrap.confirmBody", { m: count }),
         confirmLabel: t("assign.unwrap.confirmRun"),

@@ -2,13 +2,13 @@
 // 아직 표인 표의 칸을 누르면 칸이 골라지고 줄 · 배정 · 삭제는 표째다. J/K · 저장 뒤 다음 박스는 박스(줄)에서 걷는다
 import type { ViewTable, ViewUnit } from "@/lib/api-sop";
 import type { AssignMenuAction } from "@/lib/assign-context-menu-model";
-import { getTableNumber } from "@/lib/unwrap-model";
+import { getTableName } from "@/lib/unwrap-model";
 
-/** 누른 조각 unitId, 그것이 든 줄의 박스 boxId, 둘레에 그릴 묶음(없으면 null) - table은 꼬리표의 표 번호(1부터) */
+/** 누른 조각 unitId, 그것이 든 줄의 박스 boxId, 둘레에 그릴 묶음(없으면 null) - table은 꼬리표의 표 이름(서버가 센 캡션 번호, F10) */
 export interface PickScope {
   unitId: number;
   boxId: number;
-  group: { kind: "pair" | "table"; unitIds: readonly number[]; table: number | null } | null;
+  group: { kind: "pair" | "table"; unitIds: readonly number[]; table: string | null } | null;
 }
 
 /** 칸 문장 · 캡션 → 그 묶음(표 · 그림) 단위, 아니면 자기 - 끌기 · 줄 찾기가 쓰는 박스 */
@@ -35,7 +35,7 @@ export function buildPickScope(unitId: number, rowUnitIds: readonly number[], un
   if (units.get(unitId)?.kind === "cell_sentence" && boxId !== unitId) {
     const tableId = units.get(boxId)?.table_id ?? null;
     const table = tableId === null ? undefined : tables.get(tableId);
-    return { unitId, boxId, group: { kind: "table", unitIds: rowUnitIds, table: table ? getTableNumber(table) : null } };
+    return { unitId, boxId, group: { kind: "table", unitIds: rowUnitIds, table: table ? getTableName(table) : null } };
   }
   const pairId = units.get(boxId)?.pair_id ?? null;
   const mates = pairId === null ? [] : rowUnitIds.filter((id) => units.get(id)?.pair_id === pairId);

@@ -837,6 +837,11 @@
   .bundle-head[data-sel] .bundle-head-caption { display: block; -webkit-line-clamp: none; overflow: visible; }
   .pg .bundle-head .bundle-head-caption .su:is(:lang(ko), :lang(en)), .pg .bundle-head .bundle-head-caption .su { line-height: inherit; }
   .bundle-head-id { flex: none; margin-left: auto; font-family: var(--font-mono); font-size: var(--fs-micro); color: var(--ink-3); }
+  /* 표 이름(F10) - 표시 ID 앞, 둘이 함께 줄 끝으로 민다 */
+  .bundle-head-name { display: inline-flex; flex: none; align-items: center; gap: 4px; margin-left: auto; font-size: var(--fs-micro); color: var(--ink-3); white-space: nowrap; }
+  .bundle-head-name + .bundle-head-id { margin-left: 0; }
+  /* 문서에 같은 이름의 표가 또 있다는 점(F10-R4) - 풀이는 툴팁 */
+  .table-name-repeat { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--warn-ink); }
   /* 캡션 칩(F7) - 캡션 자리의 캡션 하나. 풀기 전환이 칩을 옮기도록 inline-block(접힌 머리 줄에서는 칩마다 두 줄 말줄임).
      문장 같은 캡션은 테두리만 주황, 써 넣은 캡션(출처 없음)과 첫 그림의 캡션을 같이 쓰는 그림은 점선 */
   .caption-chip { display: inline-block; max-width: 100%; margin-right: 4px; padding: 0 4px; border: 1px solid var(--line-2); border-radius: var(--r-1); vertical-align: top; overflow-wrap: anywhere; }

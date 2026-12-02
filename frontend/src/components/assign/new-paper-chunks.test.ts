@@ -29,7 +29,7 @@ const makeUnit = (id: number, over: Partial<ViewUnit> = {}): ViewUnit => ({
 });
 const view: DocumentView = {
   document: { id: 3 } as DocumentView["document"], extraction: null, has_number_ranges: false, pairs: [], part_groups: [], edits: { can_undo: false, can_redo: false },
-  tables: [{ id: TABLE, table_index: 0, parent_table_id: null, part: "body", n_rows: 1, n_cols: 1, is_layout: false, is_band: false, anchor: null }],
+  tables: [{ id: TABLE, table_index: 0, label: { kind: "table", number: "1", text: "Table 1", duplicate_index: 0 }, parent_table_id: null, part: "body", n_rows: 1, n_cols: 1, is_layout: false, is_band: false, anchor: null }],
   blocks,
   units: [...IDS.map((id) => makeUnit(id, id === CELL ? { kind: "cell_sentence", table_id: TABLE, row_index: 0, group_unit_id: TABLE_UNIT } : {})), makeUnit(TABLE_UNIT, { kind: "table", spans: [], text: "", table_id: TABLE, pos_seq: CELL, block_id: CELL })],
 };

@@ -351,8 +351,18 @@ export type CoverStatus = "unassigned" | "ai_suggested" | "confirmed" | "on_hold
 /** (블록 id, 시작, 끝) - 끝은 포함하지 않는다 */
 export type UnitSpan = [number, number, number];
 
+/** 표 이름(F10) - 서버가 문서의 캡션 번호로 센다(table_labels.py). 화면은 text를 그대로 쓰고 사본을 두지 않는다.
+ *  duplicate_index - 0은 문서에 같은 이름이 없음, 1부터는 같은 이름 가운데 차례(둘째부터 " (2)", 겹친 것 모두 점) */
+export interface TableLabel {
+  kind: "table" | "figure";
+  number: string | null;
+  text: string;
+  duplicate_index: number;
+}
+
 export interface ViewTable {
   id: number;
+  /** 추출 안 순번(0부터) - 차례 셈에만 쓴다. 사람에게 보이는 이름은 label */
   table_index: number;
   parent_table_id: number | null;
   part: string;
@@ -365,6 +375,8 @@ export interface ViewTable {
   anchor: { block_id: number; at: number } | null;
   /** 칸 줄 언어가 많은 쪽 - 두 언어 표 · 빈 표는 null. 서버는 늘 싣는다(시험 자료가 줄여 쓰게 선택 칸) */
   lang?: "ko" | "en" | null;
+  /** 문서의 캡션 번호 이름 "Table 5" · "표 5" · "Table 5 / 표 5" · "번호 없는 표 1"(F10) */
+  label: TableLabel;
 }
 
 export interface ViewBlock {

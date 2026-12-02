@@ -2,15 +2,15 @@
 // 표 밖 문장 · 캡션 · 그림은 지금 두 묶음(배정 · 문장 고치기) 그대로. 항목의 가능/불가는 buildAssignMenu가 이미 정했고, 여기는 그것을 구역으로 나눠 이름에 범위를 붙인다.
 import type { ViewBlock, ViewTable, ViewUnit } from "./api-sop";
 import type { AssignMenuGroups, AssignMenuItem } from "./assign-context-menu-model";
-import { getTableNumber } from "./unwrap-model";
+import { getTableName } from "./unwrap-model";
 
-/** 우클릭한 자리 - table은 표 번호(1부터, 꼬리표 · 확인창과 같은 번호), row · col은 칸 블록의 값 + 1(모르면 null) */
-export type MenuPlace = { kind: "text" } | { kind: "table" | "cell" | "unwrapped"; table: number; row: number | null; col: number | null };
+/** 우클릭한 자리 - table은 표 이름(서버가 센 캡션 번호, 꼬리표 · 확인창과 같은 이름, F10), row · col은 칸 블록의 값 + 1(모르면 null) */
+export type MenuPlace = { kind: "text" } | { kind: "table" | "cell" | "unwrapped"; table: string; row: number | null; col: number | null };
 
 export interface MenuSection {
   id: "assign" | "edit" | "cell" | "table";
   headKey: string;
-  headVars: Record<string, number>;
+  headVars: Record<string, string | number>;
   items: AssignMenuItem[];
 }
 
@@ -30,9 +30,9 @@ export function readMenuPlace(
   const col = block && block.col_index !== null ? block.col_index + 1 : null;
   if (table !== null && table.table_id !== null && (target.kind === "table" || target.kind === "cell_sentence")) {
     const holder = tables.get(table.table_id);
-    if (holder) return target.kind === "table" ? { kind: "table", table: getTableNumber(holder), row: null, col: null } : { kind: "cell", table: getTableNumber(holder), row, col };
+    if (holder) return target.kind === "table" ? { kind: "table", table: getTableName(holder), row: null, col: null } : { kind: "cell", table: getTableName(holder), row, col };
   }
-  if (unwrappedTable !== null && target.kind === "cell_sentence" && target.group_unit_id === null) return { kind: "unwrapped", table: getTableNumber(unwrappedTable), row, col };
+  if (unwrappedTable !== null && target.kind === "cell_sentence" && target.group_unit_id === null) return { kind: "unwrapped", table: getTableName(unwrappedTable), row, col };
   return { kind: "text" };
 }
 

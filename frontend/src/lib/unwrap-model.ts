@@ -83,7 +83,13 @@ export function listUnwrapScopes(tables: ReadonlyMap<number, ViewTable>, tableId
   return [tableId, ...bands].map((id) => `t${id}`);
 }
 
-/** 확인창·알림의 표 번호 - 그 Old 문서 안 표 순번(1부터, 결과물 A 위치 칸의 "표 n"과 같다) */
-export function getTableNumber(table: ViewTable): number {
-  return table.table_index + 1;
+/** 표 이름 - 서버가 센 문서의 캡션 번호 이름(label.text, 결과물 A 위치 칸과 같다), 같은 이름의 둘째부터 " (2)"(F10 - 화면만, Excel은 text 그대로) */
+export function getTableName(table: ViewTable): string {
+  const { text, duplicate_index: index } = table.label;
+  return index >= 2 ? `${text} (${index})` : text;
+}
+
+/** 문서에 같은 이름의 표가 또 있다 - 이름 옆 점과 툴팁(F10-R4) */
+export function isTableNameRepeated(table: ViewTable): boolean {
+  return table.label.duplicate_index > 0;
 }

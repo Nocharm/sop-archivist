@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { DocumentView, ViewBlock, ViewTable, ViewUnit } from "./api-sop";
 import { buildPaperModel, buildRows } from "./paper-model";
-import { countDecidedLines, findUnwrapHeads, getRowUnwrapTable, getTableNumber, getUnitUnwrapTable, listUnwrapScopes, orderUnwrappedRows } from "./unwrap-model";
+import { countDecidedLines, findUnwrapHeads, getRowUnwrapTable, getTableName, getUnitUnwrapTable, isTableNameRepeated, listUnwrapScopes, orderUnwrappedRows } from "./unwrap-model";
 
 function makeBlock(id: number, seq: number, text: string, extra: Partial<ViewBlock> = {}): ViewBlock {
   return {
@@ -20,7 +20,7 @@ function makeUnit(id: number, spans: Array<[number, number, number]>, text: stri
 }
 
 function makeTable(id: number, tableIndex: number, isLayout: boolean): ViewTable {
-  return { id, table_index: tableIndex, parent_table_id: null, part: "body", n_rows: 2, n_cols: 2, is_layout: isLayout, is_band: false, anchor: null };
+  return { id, table_index: tableIndex, label: { kind: "table", number: String(tableIndex + 1), text: `Table ${tableIndex + 1}`, duplicate_index: 0 }, parent_table_id: null, part: "body", n_rows: 2, n_cols: 2, is_layout: isLayout, is_band: false, anchor: null };
 }
 
 function cell(id: number, seq: number, text: string, tableId: number, row: number, col: number): ViewBlock {
@@ -73,7 +73,13 @@ describe("unwrapped tables on the paper", () => {
     expect(getUnitUnwrapTable([units.get(21)!], model.unwrapped)).toBe(7);
     expect(getUnitUnwrapTable([units.get(10)!], model.unwrapped)).toBeNull();
     expect(getUnitUnwrapTable([units.get(41)!], model.unwrapped)).toBeNull(); // 표에 묶인 칸 문장
-    expect(getTableNumber(view.tables[1])).toBe(2);
+    expect(getTableName(view.tables[1])).toBe("Table 2");
+  });
+
+  it("names a table by the server label and numbers only the repeats after the first (F10)", () => {
+    const named = (text: string, duplicate_index: number): ViewTable => ({ ...makeTable(1, 0, false), label: { kind: "table", number: "5", text, duplicate_index } });
+    expect([getTableName(named("Table 5", 0)), getTableName(named("Table 5", 1)), getTableName(named("Table 5", 2))]).toEqual(["Table 5", "Table 5", "Table 5 (2)"]);
+    expect([isTableNameRepeated(named("표 5", 0)), isTableNameRepeated(named("표 5", 1)), isTableNameRepeated(named("표 5", 2))]).toEqual([false, true, true]);
   });
 
   it("counts the decided lines of an unwrapped table before asking the server", () => {

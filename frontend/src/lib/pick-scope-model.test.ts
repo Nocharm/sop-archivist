@@ -27,10 +27,10 @@ const unitList = [
 ];
 const units = toMap(unitList);
 const unwrappedUnits = toMap(unitList.map((unit) => (unit.id === 2 ? { ...unit, group_unit_id: null } : unit)));
-const tables = new Map<number, ViewTable>([[10, { id: 10, table_index: 1, parent_table_id: null, part: "body", n_rows: 3, n_cols: 3, is_layout: false, is_band: false, anchor: null }]]);
+const tables = new Map<number, ViewTable>([[10, { id: 10, table_index: 1, label: { kind: "table", number: "2", text: "Table 2", duplicate_index: 0 }, parent_table_id: null, part: "body", n_rows: 3, n_cols: 3, is_layout: false, is_band: false, anchor: null }]]);
 
 describe("buildPickScope", () => {
-  it("a table cell is the picked unit and its table is the box", () => expect(buildPickScope(2, [1], units, tables)).toEqual({ unitId: 2, boxId: 1, group: { kind: "table", unitIds: [1], table: 2 } }));
+  it("a table cell is the picked unit and its table is the box", () => expect(buildPickScope(2, [1], units, tables)).toEqual({ unitId: 2, boxId: 1, group: { kind: "table", unitIds: [1], table: "Table 2" } }));
 
   it("a pair half keeps itself as the box and names the pair", () => expect(buildPickScope(5, [5, 6], units, tables)).toEqual({ unitId: 5, boxId: 5, group: { kind: "pair", unitIds: [5, 6], table: null } }));
 

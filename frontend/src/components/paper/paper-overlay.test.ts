@@ -25,7 +25,7 @@ function makeUnit(id: number, text: string, extra: Partial<ViewUnit> = {}): View
 }
 const view: DocumentView = {
   document: {} as DocumentView["document"], extraction: null, has_number_ranges: false, pairs: [], part_groups: [], edits: { can_undo: false, can_redo: false },
-  tables: [{ id: TABLE, table_index: 0, parent_table_id: null, part: "body", n_rows: 1, n_cols: 1, is_layout: false, is_band: false, anchor: null }],
+  tables: [{ id: TABLE, table_index: 0, label: { kind: "table", number: "1", text: "Table 1", duplicate_index: 0 }, parent_table_id: null, part: "body", n_rows: 1, n_cols: 1, is_layout: false, is_band: false, anchor: null }],
   blocks: [makeBlock(50, "First"), makeBlock(51, "Second"), makeBlock(52, "Third"), makeBlock(60, "Cell", { kind: "table_cell", table_id: TABLE, row_index: 0, col_index: 0 })],
   units: [makeUnit(50, "First"), makeUnit(51, "Second"), makeUnit(52, "Third"), makeUnit(90, "", { kind: "table", table_id: TABLE, pos_seq: 60, block_id: 60 }), makeUnit(60, "Cell", { kind: "cell_sentence", table_id: TABLE, row_index: 0, group_unit_id: 90 })],
 };

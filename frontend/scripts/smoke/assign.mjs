@@ -26,6 +26,13 @@ import {
   findTocBundle,
 } from "./common.mjs";
 
+/** 화면이 그리는 표 이름 - 서버가 센 캡션 번호 이름(view tables[].label, F10), 같은 이름의 둘째부터 " (2)"(unwrap-model.getTableName과 같다) */
+function readTableName(table) {
+  const label = table?.label;
+  if (!label) return "";
+  return label.duplicate_index >= 2 ? `${label.text} (${label.duplicate_index})` : label.text;
+}
+
 async function showLinkCardDoc(page) {
   const code = await page.locator('.dest-card[data-tone="link"] .dest-card-title b').first().innerText({ timeout: 500 }).catch(() => null);
   const picker = page.locator('[data-testid="assign-new-doc"]');
@@ -728,13 +735,13 @@ async function runTableFold({ page, place, docId, prefix, sideTestId, tabPrefix,
   await pane.locator(`[data-testid="assign-table-fold-${table.id}"]`).click();
   await folded.waitFor({ timeout: T });
   // 접힌 줄은 접는 움직임 동안 글이 비어 읽히거나(innerText는 그려지지 않은 글을 빼다) 표 머리가 아직 남아 있다 - T 안에서 맞을 때까지 다시 읽고, 실패하면 마지막에 본 값을 남긴다(기대값은 그대로)
-  const isFoldLine = (seen) => seen.line.startsWith(`▸ Table ${table.table_index + 1} · `) && seen.line.includes(`${table.n_rows} x ${table.n_cols}`) && seen.heads === 0;
+  const isFoldLine = (seen) => seen.line.startsWith(`▸ ${readTableName(table)} · `) && seen.line.includes(`${table.n_rows} x ${table.n_cols}`) && seen.heads === 0;
   let seen = { line: "", heads: -1 };
   for (const until = Date.now() + T; Date.now() < until; await page.waitForTimeout(100)) {
     seen = { line: (await folded.innerText()).replace(/\s+/g, " ").trim(), heads: await head.count() };
     if (isFoldLine(seen)) break;
   }
-  check(name("Collapse folds the table into one line with its number and size, and its rows leave the page"), isFoldLine(seen), JSON.stringify(seen));
+  check(name("Collapse folds the table into one line with its name and size, and its rows leave the page"), isFoldLine(seen), JSON.stringify(seen));
   await page.reload();
   await reopen();
   await folded.waitFor({ timeout: T });
@@ -1335,7 +1342,7 @@ await runStep("assign: a click on a table cell picks the cell while the table st
 });
 
 // 고름 두 겹(11-23 명세 C1 · S8) - 짝의 한 조각을 누르면 그 조각만 2px이고 카드는 얇은 테 1px와 꼬리표 하나, 표 칸을 누르면 칸이 골라지고 표는 얇은 테와
-// "Group · Table n (assigned as a whole)", Del은 표 전체를 지운다. 양 단의 New도 같은 두 겹이다(칸마다 박스라 꼬리표에 "배정은 표째"가 없다).
+// "Group · <표 이름> (assigned as a whole)", Del은 표 전체를 지운다. 양 단의 New도 같은 두 겹이다(칸마다 박스라 꼬리표에 "배정은 표째"가 없다).
 // 시드에 한/영 짝 카드와 표가 함께 든 Old · New 문서가 없어 합성 docx 둘(같은 본문)을 새 묶음에 올려 보고 끝에 묶음을 지운다
 const TWO_LEVEL_PAIR = "탱크를 비운다. 밸브를 닫는다. Drain the tank completely. Close the outlet valve.";
 await runStep("assign: two-level pick - a pair half, a table cell and Del deletes the whole table", { devUser: "dev.admin" }, async ({ page }) => {
@@ -1362,9 +1369,12 @@ await runStep("assign: two-level pick - a pair half, a table cell and Del delete
   check("an Old and a written New document with a pair card and a table are uploaded", oldUp.status() === 201 && newUp.status() === 201 && oldDoc.status === "ready" && newDoc.status === "ready", `${oldUp.status()} ${newUp.status()}`);
   // 짝 카드의 두 박스와 표 · 그 표의 칸 문장 "합성 온도"
   const readParts = async (docId) => {
-    const units = (await getJson(`/documents/${docId}/view`)).units;
+    const view = await getJson(`/documents/${docId}/view`);
+    const units = view.units;
     const table = units.find((unit) => unit.kind === "table");
-    return { pair: units.filter((unit) => unit.kind === "sentence" && unit.pair_id !== null), table, cell: units.find((unit) => unit.kind === "cell_sentence" && unit.group_unit_id === table?.id && unit.text === "합성 온도") };
+    // 꼬리표의 표 이름은 서버가 센 이름(F10) - 캡션 없는 이 표는 "번호 없는 표 1"
+    const tableName = readTableName(view.tables.find((item) => item.id === table?.table_id));
+    return { pair: units.filter((unit) => unit.kind === "sentence" && unit.pair_id !== null), table, tableName, cell: units.find((unit) => unit.kind === "cell_sentence" && unit.group_unit_id === table?.id && unit.text === "합성 온도") };
   };
   const oldParts = await readParts(oldDoc.id);
   const newParts = await readParts(newDoc.id);
@@ -1398,7 +1408,7 @@ await runStep("assign: two-level pick - a pair half, a table cell and Del delete
     const tablePiece = page.locator(`[data-pane="${pane}"] .strip[data-strip-unit="${parts.table.id}"]`);
     check(`${pane}: a table cell is picked while its table only gets the thin ring and the table tag`, (await tablePiece.getAttribute("data-sel")) === null && (await tablePiece.getAttribute("data-group")) === "table" && (await page.locator(`[data-testid="${groupPrefix}-group-${parts.table.id}"]`).innerText()).trim() === tableTag);
   };
-  await checkPaper({ pane: "old", prefix: "assign-paper", groupPrefix: "assign-paper", parts: oldParts, tableTag: "Group · Table 1 (assigned as a whole)" });
+  await checkPaper({ pane: "old", prefix: "assign-paper", groupPrefix: "assign-paper", parts: oldParts, tableTag: `Group · ${oldParts.tableName} (assigned as a whole)` });
   // Del은 칸이 아니라 표 줄 전체를 지운다(C1-AC3)
   await page.keyboard.press("Delete");
   const isTableDeleted = await page.waitForFunction(async ([path, id, user]) => {
@@ -1406,7 +1416,7 @@ await runStep("assign: two-level pick - a pair half, a table cell and Del delete
     return items.some((item) => item.unit_id === id && item.status === "confirmed" && item.decision.disposition === "delete");
   }, [`/api/bundles/${created.id}/units?limit=1000&offset=0&document_id=${oldDoc.id}`, oldParts.table.id, "dev.admin"], { timeout: T }).then(() => true, () => false);
   check("old: Del with a cell picked deletes the whole table row", isTableDeleted);
-  await checkPaper({ pane: "new", prefix: "assign-new-paper", groupPrefix: "assign-new", parts: newParts, tableTag: "Group · Table 1" });
+  await checkPaper({ pane: "new", prefix: "assign-new-paper", groupPrefix: "assign-new", parts: newParts, tableTag: `Group · ${newParts.tableName}` });
   await page.keyboard.press("Escape");
   await removeShapeBundle(page, { api, headers });
 });
@@ -4083,7 +4093,9 @@ await runStep("assign: front matter - folded blocks with buttons, U and R on a l
     await picked.waitFor({ timeout: T });
   };
   await title.waitFor({ timeout: T });
-  check("the table is one line with its size", (await page.locator(`[data-testid="assign-paper-noise-line-${front[1].id}"]`).innerText()).trim() === "Table 1 (2×2)");
+  // 표 이름은 서버가 센 캡션 번호 이름(F10) - 그 표의 view label
+  const frontTable = before.tables.find((item) => item.id === front[1].table_id);
+  check("the table is one line with its name and size", (await page.locator(`[data-testid="assign-paper-noise-line-${front[1].id}"]`).innerText()).trim() === `${readTableName(frontTable)} (2×2)`);
   await pickTitle();
   await takeShot("sop-assign-front-matter.png");
   // Del은 삭제된 줄에서 아무것도 하지 않고, U는 그 줄만 삭제 취소
@@ -4205,7 +4217,8 @@ await runStep("assign: nested table - Output A locates an inner table line from 
   }
   const rows = await (await page.request.get(`${nested.api}/outputs/a?lang=ko`, { headers: nested.headers })).json();
   const row = rows.find((item) => item.source_text === "관리자");
-  check("its place starts at the outer cell", row?.location.place === "표 1 · 3행 2열 › 표 4 · 2행 1열", JSON.stringify(row?.location));
+  // 표 이름은 서버가 센 캡션 번호 이름(F10) - 결과물 A도 view label의 글 그대로(겹침 " (2)"는 화면만)
+  check("its place starts at the outer cell", row?.location.place === `${outer.label.text} · 3행 2열 › ${access.label.text} · 2행 1열`, JSON.stringify(row?.location));
   await nested.undo(2);
 });
 
@@ -7940,7 +7953,7 @@ await runStep("assign: unwrap table - ↺ Back to table asks once when a line is
   // 다시 표로 - 배정이 있으면 서버에 보내기 전에 확인창이 한 번 묻는다(409 없이). 취소하면 그대로다
   await page.locator(`[data-testid="assign-paper-rewrap-${unit.table_id}"]`).click();
   await wait(page, "assign-edit-confirm");
-  check("the confirm names the table", (await getText(page, "assign-edit-confirm")).includes("Wrap table"), await getText(page, "assign-edit-confirm"));
+  check("the confirm names the table", (await getText(page, "assign-edit-confirm")).includes(`Wrap ${readTableName(unwrapped.tables.find((item) => item.id === unit.table_id))} back`), await getText(page, "assign-edit-confirm"));
   await page.locator('[data-testid="assign-edit-confirm-cancel"]').click();
   await page.locator('[data-testid="assign-edit-confirm"]').waitFor({ state: "detached", timeout: T });
   check("cancelling keeps the table unwrapped", isLayout(await readView(doc.id)));

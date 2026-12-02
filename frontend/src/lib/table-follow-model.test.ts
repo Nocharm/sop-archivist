@@ -6,7 +6,7 @@ import { buildFollowOp, describeCounterpart, describeFollowItem, listCounterpart
 const ASK = { lang: "en", side: "old", isUnwrapped: true, status: "ambiguous" } as const;
 
 function table(id: number, extra: Partial<ViewTable> = {}): ViewTable {
-  return { id, table_index: id - 1, parent_table_id: null, part: "body", n_rows: 4, n_cols: 2, is_layout: true, is_band: false, anchor: null, lang: "en", ...extra };
+  return { id, table_index: id - 1, label: { kind: "table", number: String(id - 1 + 1), text: `Table ${id - 1 + 1}`, duplicate_index: 0 }, parent_table_id: null, part: "body", n_rows: 4, n_cols: 2, is_layout: true, is_band: false, anchor: null, lang: "en", ...extra };
 }
 
 function view(side: "old" | "new", tables: ViewTable[]): DocumentView {
@@ -55,7 +55,7 @@ describe("listFollowTableIds", () => {
 
 describe("listCounterpartChoices", () => {
   it("offers a placeholder until something is chosen, then the candidates and no counterpart", () => {
-    expect(listCounterpartChoices(ANSWER)).toEqual({ value: "pick", choices: [{ value: "3", tableNo: 3 }, { value: "4", tableNo: 4 }, { value: "none", tableNo: null }] });
+    expect(listCounterpartChoices(ANSWER)).toEqual({ value: "pick", choices: [{ value: "3", tableId: 3 }, { value: "4", tableId: 4 }, { value: "none", tableId: null }] });
     expect(listCounterpartChoices({ ...ANSWER, status: "matched", source_table_id: 4, decided: true }).value).toBe("4");
     expect(listCounterpartChoices({ ...ANSWER, status: "none", decided: true }).value).toBe("none");
   });

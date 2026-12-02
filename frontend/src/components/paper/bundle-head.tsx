@@ -22,9 +22,11 @@ interface BundleHeadProps {
   hidePreview?: boolean;
   /** 줄 끝 단추(표 접기) - 감싼 조각 상자의 고르기를 받지 않는다(용지가 단추 누름은 넘긴다) */
   actions?: ReactNode;
+  /** 표 이름 "Table 5" · "번호 없는 표 1"(서버가 센 캡션 번호, F10)과 겹침 점 - 표시 ID 앞 */
+  name?: ReactNode;
 }
 
-export function BundleHead({ head, selected, testId, caption, captionMissing = false, slotId, hidePreview = false, actions }: BundleHeadProps) {
+export function BundleHead({ head, selected, testId, caption, captionMissing = false, slotId, hidePreview = false, actions, name }: BundleHeadProps) {
   const { t } = useI18n();
   const label = t(head.kind === "table" ? "paper.bundleTable" : "paper.bundleFigure");
   return (
@@ -51,6 +53,11 @@ export function BundleHead({ head, selected, testId, caption, captionMissing = f
           )}
           {!hidePreview && <Truncate text={head.preview} className="bundle-head-text" />}
         </>
+      )}
+      {name !== undefined && (
+        <span className="bundle-head-name" data-testid={`${testId}-table-name-${head.unitId}`}>
+          {name}
+        </span>
       )}
       <span className="bundle-head-id">{head.displayId}</span>
       {actions}

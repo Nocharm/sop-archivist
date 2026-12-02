@@ -35,7 +35,7 @@ function makeUnit(id: number, blockId: number, text: string, extra: Partial<View
 // 표지 글 · 표(1×2) | 목차 | 본문 | 개정 이력
 const VIEW: DocumentView = {
   document: {} as DocumentView["document"], extraction: null, has_number_ranges: false, pairs: [], part_groups: [], edits: { can_undo: false, can_redo: false },
-  tables: [{ id: 7, table_index: 0, parent_table_id: null, part: "body", n_rows: 1, n_cols: 2, is_layout: false, is_band: false, anchor: null }],
+  tables: [{ id: 7, table_index: 0, label: { kind: "table", number: "1", text: "Table 1", duplicate_index: 0 }, parent_table_id: null, part: "body", n_rows: 1, n_cols: 2, is_layout: false, is_band: false, anchor: null }],
   blocks: [
     makeBlock(1, "표지"), makeBlock(2, "가", { kind: "table_cell", table_id: 7, row_index: 0, col_index: 0 }), makeBlock(3, "나", { kind: "table_cell", table_id: 7, row_index: 0, col_index: 1 }),
     makeBlock(4, "1. 목적 .... 3"), makeBlock(5, "본문이다."), makeBlock(6, "개정 이력"),

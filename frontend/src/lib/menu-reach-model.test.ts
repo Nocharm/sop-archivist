@@ -5,7 +5,7 @@ import { buildReachCss, readMenuReach, type MenuReachContext } from "./menu-reac
 
 const u = (id: number, over: Partial<ViewUnit> = {}) => ({ id, group_unit_id: null, ...over }) as ViewUnit;
 const ctx: MenuReachContext = { target: u(2), prev: u(1), next: u(3), rowUnitIds: [2], pairIds: [2, 9], place: { kind: "text" }, tableUnitIds: [10] };
-const inCell: MenuReachContext = { ...ctx, place: { kind: "cell", table: 1, row: 1, col: 1 } };
+const inCell: MenuReachContext = { ...ctx, place: { kind: "cell", table: "Table 1", row: 1, col: 1 } };
 const holder = { unitId: 40, kind: "table" as const, displayId: "T1", distance: 1, side: "above" as const };
 
 describe("readMenuReach", () => {

@@ -29,7 +29,7 @@ function unit(id: number, text: string, extra: Partial<ViewUnit> = {}): ViewUnit
   };
 }
 function table(id: number, index: number, rows: number, cols: number, extra: Partial<ViewTable> = {}): ViewTable {
-  return { id, table_index: index, parent_table_id: null, part: "body", n_rows: rows, n_cols: cols, is_layout: false, is_band: false, anchor: null, ...extra };
+  return { id, table_index: index, label: { kind: "table", number: String(index + 1), text: `Table ${index + 1}`, duplicate_index: 0 }, parent_table_id: null, part: "body", n_rows: rows, n_cols: cols, is_layout: false, is_band: false, anchor: null, ...extra };
 }
 
 // 본문 문장 · 캡션 "배양 조건" · 표 2(표 번호 2, 4×2, §5, 아직 표 - 칸 문장 21 · 22) · 다음 문장 · 영어 표 5(3×3, §6, 벗김 - 줄 31 · 32 · 33)
@@ -201,4 +201,19 @@ describe("folding a body table", () => {
     expect(onToggle).not.toHaveBeenCalled();
     expect(shown.querySelector('[data-testid="assign-table-folded-2"]')).not.toBeNull();
   });
+});
+
+describe("table names (F10)", () => {
+  // 표 2의 캡션 번호가 "Table 5"이고 문서에 같은 번호가 또 있다 - 둘째라 " (2)"와 겹침 점
+  const repeated = buildPaperModel({ ...view, tables: [table(2, 1, 4, 2, { label: { kind: "table", number: "5", text: "Table 5", duplicate_index: 2 } }), view.tables[1]] });
+  const render = (strips: Strips = {}) => renderToStaticMarkup(createElement(LangProvider, null, createElement(Paper, { model: repeated, items: repeated.body, selectedId: null, onUnitClick: noop, testId: "assign-paper", strips })));
+
+  it("puts the server name on the table head with a dot for a repeated number", () => {
+    const h = render();
+    expect(h).toMatch(/data-testid="assign-paper-table-name-20"[^>]*>Table 5 \(2\)<span[^>]*data-tip="Another table in the document has the same number"/);
+    expect(h).toContain('data-testid="assign-paper-table-repeat-2"');
+    expect(h).not.toContain('data-testid="assign-paper-table-repeat-5"');
+  });
+
+  it("folds a repeated table into a line with the same name", () => expect(render({ tables: fold([2]) })).toContain("▸ Table 5 (2) · 배양 조건 · 4 x 2"));
 });

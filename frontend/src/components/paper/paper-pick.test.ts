@@ -36,7 +36,7 @@ function u(id: number, text: string, extra: Partial<ViewUnit> = {}): ViewUnit {
 function view(blocks: ViewBlock[], units: ViewUnit[]): DocumentView {
   return {
     document: {} as DocumentView["document"], extraction: null, has_number_ranges: false, pairs: [], part_groups: [], edits: { can_undo: false, can_redo: false },
-    tables: [{ id: 10, table_index: 1, parent_table_id: null, part: "body", n_rows: 1, n_cols: 1, is_layout: false, is_band: false, anchor: null }],
+    tables: [{ id: 10, table_index: 1, label: { kind: "table", number: "2", text: "Table 2", duplicate_index: 0 }, parent_table_id: null, part: "body", n_rows: 1, n_cols: 1, is_layout: false, is_band: false, anchor: null }],
     blocks, units,
   };
 }
