@@ -24,7 +24,7 @@ from tests.ai_fixtures import (
     clean_ai_jobs,  # noqa: F401 -- 픽스처는 usefixtures가 이름으로 찾는다
     make_match_bundle,
 )
-from tests.docx_factory import p, tbl
+from tests.docx_factory import TINY_PNG, make_drawing_run, p, tbl
 from tests.sop_helpers import AUTHOR, REVIEWER, find_unit, get_view
 
 pytestmark = pytest.mark.usefixtures("clean_sop")
@@ -600,3 +600,79 @@ def test_a_hidden_sentence_sent_in_the_order_is_unknown(client: TestClient) -> N
     assert response.status_code == 422, response.text
     detail = response.json()["detail"]
     assert detail["code"] == "order_mismatch" and detail["unknown_target_ids"] == hidden and detail["missing_target_ids"] == []
+
+
+# --- 한 언어 숫자(진행 숫자 SQL ↔ 요약) ---
+
+KO_PAIRED = "밸브를 켠다."
+EN_PAIRED = "Turn on the valve."
+KO_ALONE = "합성 기록을 보관한다."
+EN_NEW = "Keep the synthetic records."
+FIGURE = f"<w:p>{make_drawing_run('image1.png')}</w:p>"
+KO_CAPTION = "그림 1 합성 장비 배치도"
+
+
+def _read_single_language(client: TestClient, bundle: MatchBundle) -> tuple[int, int]:
+    """한 언어 숫자의 사본 둘 — 진행 숫자(SQL)와 요약(스냅숏)."""
+    return _get_json(client, bundle, "")["progress"]["single_language"], _get_json(client, bundle, "/summary")["single_language"]
+
+
+def _link(bundle: MatchBundle, unit_id: int, *, new_unit_id: int, decide: bool = False) -> None:
+    """Old 단위를 그 New 단위의 새 문장에 잇는다 — 사람 저장은 다른 언어 문장에 잇지 못해 DB에 바로 쓴다. decide면 배정으로 확정한다."""
+
+    async def _write(session: AsyncSession) -> None:
+        target_id = await session.scalar(
+            select(TargetSentence.id).where(TargetSentence.bundle_id == bundle.id, TargetSentence.new_unit_id == new_unit_id)
+        )
+        assert target_id is not None
+        session.add(TargetSource(target_id=target_id, unit_id=unit_id, seq=0))
+        if decide:
+            decision = await session.get(UnitDecision, unit_id)
+            assert decision is not None
+            decision.disposition, decision.status = "assigned", "confirmed"
+        await session.commit()
+
+    run_in_session(_write)
+
+
+def test_single_language_counts_a_line_whose_other_language_sentence_is_hidden_in_both_copies(client: TestClient) -> None:
+    # 한국어 줄이 New의 영어 문장에 이어져 한 언어가 아니었다 — 그 문장을 숨기면 미배정처럼 다시 한 언어이고(D10) 두 사본이 같다
+    new_body = p(SUMMARY, "Heading1") + p(EN_NEW) + p(BODY, "Heading1") + p(BODY_LINE)
+    bundle = make_match_bundle(client, p(KO_PAIRED) + p(EN_PAIRED) + p(KO_ALONE), new_body)
+    old_view = get_view(client, bundle.id, bundle.old_document_id)
+    assert old_view["document"]["language_layout"] == "ko_en_interleaved"
+    alone = find_unit(old_view, KO_ALONE)
+    assert alone["pair_id"] is None
+    new_view = get_view(client, bundle.id, bundle.new_document_id)
+    before = _read_single_language(client, bundle)
+    _link(bundle, alone["id"], new_unit_id=find_unit(new_view, EN_NEW)["id"])
+    linked = _read_single_language(client, bundle)
+
+    hidden_id = _post(client, bundle, find_unit(new_view, SUMMARY)["id"], confirm=True).json()["id"]
+    hidden = _read_single_language(client, bundle)
+    assert _delete(client, bundle, hidden_id).status_code == 204
+
+    assert before[0] == before[1] and before[0] >= 1
+    assert linked == (before[0] - 1, before[0] - 1)
+    assert hidden == before
+    assert _read_single_language(client, bundle) == linked
+
+
+def test_single_language_leaves_out_the_caption_of_a_figure_linked_only_to_a_hidden_section(client: TestClient) -> None:
+    # 배정한 그림의 한 언어 캡션은 세지만, 그 그림이 숨긴 곳에만 이어졌으면 미배정처럼 세지 않는다 — 두 사본이 같다
+    old_body = p(KO_PAIRED) + p(EN_PAIRED) + FIGURE + p(KO_CAPTION, "Caption")
+    new_body = p(SUMMARY, "Heading1") + FIGURE + p(BODY, "Heading1") + p(BODY_LINE)
+    bundle = make_match_bundle(client, old_body, new_body, media={"image1.png": TINY_PNG})
+    old_view = get_view(client, bundle.id, bundle.old_document_id)
+    new_view = get_view(client, bundle.id, bundle.new_document_id)
+    figure = next(unit for unit in old_view["units"] if unit["kind"] == "figure")
+    new_figure = next(unit for unit in new_view["units"] if unit["kind"] == "figure")
+    before = _read_single_language(client, bundle)
+    _link(bundle, figure["id"], new_unit_id=new_figure["id"], decide=True)
+    assigned = _read_single_language(client, bundle)
+
+    _post(client, bundle, find_unit(new_view, SUMMARY)["id"], confirm=True)
+
+    assert assigned == (before[0] + 1, before[0] + 1)
+    assert _read_single_language(client, bundle) == before
+
