@@ -180,7 +180,7 @@
   --sheet-line-thick: #202124;
   --sheet-line-medium: #5F6368;
   --sheet-line-thin: #9AA0A6;
-  --sheet-faint: #9AA0A6;
+  --sheet-faint: #62676E;
   /* Sheet view marks - also theme-free, on the white paper. Accent / AI / warn are the light-theme hues so the sheet reads the same in dark mode. */
   --sheet-accent: oklch(.45 .125 250);
   --sheet-ai: oklch(.47 .165 305);

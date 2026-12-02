@@ -50,18 +50,24 @@ export function OutputBCard({ node, nodes, edges, equis }: OutputBCardProps) {
         {shown.map((edge) => {
           const targetNode = nodes.find((item) => item.id === edge.target);
           const code = targetNode?.label ?? edge.target;
-          const short = truncateMiddle(code, CODE_HEAD, CODE_TAIL);
+          // 삭제 · 외부 이동 · 미배정은 문서 번호가 아니라 문장 - 가운데를 자르지 않고 본문 글꼴로 칸 폭에서 끝을 줄인다
+          const isDocCode = targetNode !== undefined && (targetNode.kind === "sop" || targetNode.kind === "wi" || targetNode.kind === "old");
+          const short = isDocCode ? truncateMiddle(code, CODE_HEAD, CODE_TAIL) : code;
           const targetEquis = equis.get(edge.target);
           return (
             <li key={edge.target} className="grid grid-cols-[16px_minmax(140px,40%)_minmax(0,1fr)_40px] items-center gap-2 text-[13px]">
               <ArrowRight size={14} strokeWidth={1.5} className="text-ink-3" aria-hidden />
               {/* 가운데를 줄인 코드는 전체를 툴팁으로(키보드 포커스로도) 보인다 */}
               <span className="flex min-w-0 items-center gap-1.5">
-                <Tooltip label={code} suppressed={short === code} align="start">
-                  <span className="min-w-0 font-mono text-xs" tabIndex={short === code ? undefined : 0}>
-                    {short}
-                  </span>
-                </Tooltip>
+                {isDocCode ? (
+                  <Tooltip label={code} suppressed={short === code} align="start">
+                    <span className="min-w-0 font-mono text-xs" tabIndex={short === code ? undefined : 0}>
+                      {short}
+                    </span>
+                  </Tooltip>
+                ) : (
+                  <Truncate className="text-xs" text={code} />
+                )}
                 {/* 같은 새 문서가 카드마다 나오므로 아이콘만 - 글은 툴팁, 누르면 정보 */}
                 {targetEquis && <EquisStatus equis={targetEquis} testId={`output-b-${node.id}-${edge.target}-equis`} compact canEdit={false} />}
               </span>

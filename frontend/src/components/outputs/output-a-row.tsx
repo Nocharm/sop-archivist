@@ -2,7 +2,7 @@
 // 원문·새 문장·Remark 칸은 6줄까지만 보이고, 줄마다 펼치기 단추로 그 줄만 전부 열면서 확정한 사람·시각·관계 묶음·경고도 보인다(키보드로 닿는다).
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 
 import { UnitStatusChip, type UnitChipStatus } from "@/components/status";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -10,7 +10,7 @@ import { readCheckKey } from "@/lib/classify-model";
 import { formatKst } from "@/lib/datetime";
 import { useI18n } from "@/lib/i18n";
 import type { AScreenLine } from "@/lib/output-groups";
-import { formatOutputLocation } from "@/lib/output-location";
+import { listOutputLocationPieces } from "@/lib/output-location";
 import { truncateMiddle } from "@/lib/truncate-middle";
 
 interface OutputARowViewProps {
@@ -45,7 +45,7 @@ export function OutputARowView({ line, index, destKindLabel, changeLabel, status
   }, [isOpen, row.source_text, row.confirmed_text, row.ai_text, row.remark, showShared]);
 
   const newText = row.confirmed_text || row.ai_text;
-  const location = formatOutputLocation(row.location);
+  const locationPieces = listOutputLocationPieces(row.location);
   const hasDetails = row.confirmed_by !== null || row.confirmed_at !== null || row.group_id !== null || row.warnings.length > 0;
   const destCode = truncateMiddle(row.dest_doc_code, 12, 10);
   const expandId = `output-a-${index}-expand`;
@@ -60,9 +60,15 @@ export function OutputARowView({ line, index, destKindLabel, changeLabel, status
         {row.old_doc_code || row.display_id ? (
           <>
             <span className="block font-mono text-xs">{row.old_doc_code}</span>
-            {location && (
+            {locationPieces.length > 0 && (
               <span className="block text-[11px] text-ink-3" data-testid={`output-a-location-${index}`}>
-                {location}
+                {/* 구분점은 뒤 조각에 붙이고 조각은 안에서 꺾이지 않는다 - 칸이 좁으면 조각 사이에서만 감긴다(글은 "§1 · Paragraph · ~p. 1" 그대로) */}
+                {locationPieces.map((piece, at) => (
+                  <Fragment key={at}>
+                    {at > 0 && " "}
+                    <span className="whitespace-nowrap">{at > 0 ? `· ${piece}` : piece}</span>
+                  </Fragment>
+                ))}
               </span>
             )}
             <span className="block font-mono text-[11px] text-ink-3">{row.display_id}</span>
@@ -82,7 +88,7 @@ export function OutputARowView({ line, index, destKindLabel, changeLabel, status
           </button>
         )}
       </td>
-      <td className="[overflow-wrap:anywhere]" style={{ fontFamily: "var(--font-source)" }}>
+      <td className="[overflow-wrap:anywhere] [word-break:keep-all]" style={{ fontFamily: "var(--font-source)" }}>
         {row.source_text ? (
           <div ref={sourceRef} className={clamp}>
             {row.source_text}
@@ -109,7 +115,7 @@ export function OutputARowView({ line, index, destKindLabel, changeLabel, status
         )}
         {showDest && destKindLabel === "" && !row.dest_location && <span className="text-ink-4">–</span>}
       </td>
-      <td className="[overflow-wrap:anywhere]" style={{ fontFamily: "var(--font-source)" }}>
+      <td className="[overflow-wrap:anywhere] [word-break:keep-all]" style={{ fontFamily: "var(--font-source)" }}>
         {/* 확정 글이 없으면 AI 글을 점선 테두리로(결과물 C와 같은 표시). 보낸 새 문장이 모두 주석 줄이면 C처럼 기울인다 */}
         {newText ? (
           <div
@@ -159,7 +165,7 @@ export function OutputARowView({ line, index, destKindLabel, changeLabel, status
           </dl>
         )}
       </td>
-      <td className="[overflow-wrap:anywhere]">
+      <td className="[overflow-wrap:anywhere] [word-break:keep-all]">
         {showShared && row.remark && (
           <div ref={remarkRef} className={`${clamp} whitespace-pre-line text-xs text-ink-2`}>
             {row.remark}
