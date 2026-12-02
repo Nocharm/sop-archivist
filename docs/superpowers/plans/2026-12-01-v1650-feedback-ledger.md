@@ -29,7 +29,7 @@
 | 4-B | `feat/identical-normalize` | 진행 |  |  | 워크트리 준비됨 `../sop-wt-identical-normalize`(4-A 끝 `af66d7bf`에서 땀, 변경 없음) · Alembic 0043 · 관리자 목록 · 판은 D8 ③(인스펙터 자리, 장면 A) + 칸 미리보기 부품을 고른 추천 카드 아래에도(장면 D) |
 | 4-C | `feat/link-whole-table` | 진행 |  |  | 4-B 끝(`1412003d`) 위에서 시작(C2) — `../sop-wt-link-whole-table` |
 | 4-D | `feat/assign-find` | 진행 |  |  | 4-B 끝(`1412003d`) 위에서 시작(C2) — `../sop-wt-assign-find` |
-| 4-E | `feat/follow-children-link` | 대기 |  |  |  |
+| 4-E | `feat/follow-children-link` | 진행 |  |  | 4-B 끝(`256896eb`) 위에서 시작 — `../sop-wt-follow-children-link` |
 | 4-F | `fix/multi-link-band-near-box` | 합침 | v1.7.17 · `7770db61` | vitest 3184 · lint · tsc · build OK(4-A 합친 뒤) · 스모크 multi-link · ⇧G · a row linked into two New · New boxes · Space preview 132 ALL PASS (F2 단계 단독 13) | 검토 막음 0 · 참고 고침 2(`b3f1f356`) |
 | G4 | 4단계 큰 게이트 | 대기 |  |  | FULL 스모크 + 감사 넷 |
 | 5-A | `feat/new-headings` | 대기 |  |  | 배포 메모: 제외(제목)로 진행 숫자 달라짐(D11) |
@@ -79,7 +79,7 @@
   - 그다음 차례: 4-B `feat/identical-normalize`(fable, Alembic 0043, 관리자 판 — 4-A 검토 참고: 판에서 칸을 체크하면 표와 형제 칸을 `new`로 함께 보내야 일괄 확정이 받음, 칸 미리보기 부품은 판 줄 · 고른 추천 카드 아래 둘 다에 씀(D8 ③)) → 4-C(opus) · 4-D(opus) 함께 → 4-E(fable) → G4 FULL 스모크 + 감사 넷 → 5-A(fable) · 5-B(opus) 함께 → G5 → 6-A(fable) → 확인표 아티팩트.
   - 4-A가 바꾼 계약: `format_cell_place(..., labels)`(결과물 언어), `load_cell_places`(`backend/app/sop/cell_places.py`), `/written-sentences` 칸 줄에 `place` — F11 · F18이 칸 자리 이름에 쓴다.
   - 디버그 팁: 한 Old 줄을 New 두 문서에 이으면 Remark 창이 뜬다(스모크가 저장 응답을 기다리다 멈추면 이것부터).
-- **밤샘 진행(지금)**: dev `7f4996f6`(v1.7.18 — 4-A · 4-F · 5-B 합침). 4-B `../sop-wt-identical-normalize` 검토 막음 1(정규화 묶음 — 글자 그대로 같은 짝 먼저, 1:다 기본 체크) 구현 에이전트 고치는 중, 첫 스모크 1664/1665(캡션 단계 실패, 고친 뒤 다시). 4-D `../sop-wt-assign-find`(4-B 위, 검토 권함 고침 `66bfcd6a`) 스모크 중. 4-C `../sop-wt-link-whole-table`(4-B 위) 게이트 · 검토 중. 차례: 4-B 합치기 → 4-D · 4-C에 origin/dev 합쳐 합치기 → 4-E(fable) → G4 → 5-A(fable) → G5 → 6-A.
+- **밤샘 진행(지금)**: dev `7f4996f6`(v1.7.18). 4-B `../sop-wt-identical-normalize`(`256896eb`, 검토 끝) 마지막 fe 게이트 · 스모크 assign: · practice: 중 → merge json `merge-json/4b.json`(SMOKE_4B 채움) → 합치기. 4-D `../sop-wt-assign-find`(`66bfcd6a`, 검토 끝, 스모크 78 통과) · 4-C `../sop-wt-link-whole-table`(`ee49f280`, 검토 막음 고침 끝, 게이트 아직) — 4-B 합친 뒤 각각 origin/dev 합침 → 게이트 → 스모크 → 합치기. 4-E(fable) 구현 중(4-B 끝 위). 다음: G4 → 5-A(fable) → G5 → 6-A.
 - 4-F: `smoke/assign.mjs` 여러 줄 잇기 · ⇧G check 둘에 '띠가 박스 안' 조건을 더함(check 수 그대로), 새 단계 'a row linked into two New documents lists them beside its link badge'(제 묶음을 올려 쓰고 지움)
 
 ## 아침에 볼 것
