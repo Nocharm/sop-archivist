@@ -592,7 +592,7 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
         {t("classify.hold")} <kbd className="@max-[200px]:hidden">{formatAssignKey("hold")}</kbd>
       </button>
       {canClear && (
-        <button type="button" className="btn assign-alt flex-1" data-testid="assign-clear" disabled={busy} onClick={() => runClear()}>
+        <button type="button" className={isRowDeleted ? "btn assign-alt flex-1" : "btn assign-alt danger-soft flex-1"} data-testid="assign-clear" disabled={busy} onClick={() => runClear()}>
           <Undo2 size={13} strokeWidth={1.5} aria-hidden />
           {t(isRowDeleted ? "assign.ctx.undoDelete" : "classify.clear")} <kbd className="@max-[200px]:hidden">{formatAssignKey("clear")}</kbd>
         </button>

@@ -42,7 +42,7 @@ export function SplitUnitActions(props: SplitUnitActionsProps) {
   return (
     // 줄 자체를 눌러도 그 조각을 고른 채로 둔다(조각 상자 누르기가 다시 고르지 않게)
     <div className="strip-acts-bar" role="group" aria-label={t("split.unitActions")} onClick={(event) => event.stopPropagation()}>
-      {props.canUnpair && renderButton("unpair", t("split.removePair"), <Unlink size={13} strokeWidth={2} aria-hidden />, props.onUnpair, "pair")}
+      {props.canUnpair && renderButton("unpair", t("split.removePair"), <Unlink size={13} strokeWidth={2} aria-hidden />, props.onUnpair, "caution")}
       {props.canUnmerge && renderButton("unmerge", t("split.unmerge"), <UnfoldVertical size={13} strokeWidth={2} aria-hidden />, props.onUnmerge, "quiet")}
     </div>
   );

@@ -67,7 +67,7 @@ export function PickBar({ bar, toolLabel, keyOf, busy, testId, note = "", onLink
         {link && (
           <button
             type="button"
-            className="btn pri h-7 pick-link"
+            className={link.kind === "unlink" ? "btn danger-soft h-7 pick-link" : "btn pri h-7 pick-link"}
             data-part="link"
             data-kind={link.kind}
             data-testid={`${testId}-link`}
@@ -146,7 +146,7 @@ export function PickBar({ bar, toolLabel, keyOf, busy, testId, note = "", onLink
               </button>
             ))}
             {more.map((id) => (
-              <button key={id} type="button" role="menuitem" className="menu-item" data-testid={`${testId}-more-${id}`} onClick={() => {
+              <button key={id} type="button" role="menuitem" className={id === "unlink" ? "menu-item danger" : "menu-item"} data-testid={`${testId}-more-${id}`} onClick={() => {
                 setHidden(null);
                 onMore(id);
               }}>

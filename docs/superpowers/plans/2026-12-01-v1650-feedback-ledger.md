@@ -18,7 +18,7 @@
 | 2-D | `feat/multi-link-2-keys` | 합침 | v1.7.7 · `e9959152`(모음) | vitest 3105 · lint · tsc · build OK · ⇧G · multi-link · practice 124 → 40 | 검토 막음 0 · 권함 2 고침(목차 블록에서 고름 사라짐 · 설명서 New Ctrl) |
 | G2 | 2단계 큰 게이트 | 세움 | v1.7.7 · `fcb9f2ee` | FULL 스모크 2675 ALL PASS(첫 실행 2660/2663 → ⇧G 스모크 고침) · 대비 ALL PASS · 겹침 84 ALL PASS · 배치(DS=worst) 196 ALL PASS | 사용자 답 기다림 |
 | G2+a | `fix/new-multi-pick` | 진행 |  |  | 확인표: New 문서(한 단 · 양 단) 여러 줄 고르기 · ⇧G가 옛 방식 · 한 단은 안 됨 |
-| G2+b | `fix/assign-caution-tones` | 진행 |  |  | 확인표: 문단 안 짝 풀기 단추도 주황, 끊기(배정 취소)는 빨강 |
+| G2+b | `fix/assign-caution-tones` | 합침 | v1.7.9 · `20b3f46a` | vitest 3105 · lint · tsc · build OK · assign: 1599/1600(흔들림 1단계 단독 16 통과) · 대비 감사 통과 | 검토 막음 0 · 권함 1 고침(되살리기가 빨강) |
 | G2+c | `fix/pick-bar-reasons` | 합침 | v1.7.8 · `4d90f6b3` | vitest 3131 · lint · tsc · build OK · 고름 막대 스모크 | 검토 막음 0 · 권함 1 고침(이미 짝 · 꺼진 짝일 때 틀린 안내) |
 | G2+d | `fix/original-number-overlay` | 진행 |  |  | 확인표: F19 실제 문서 번호 밀림 → 서버 번호로 덮기(사용자 결정) |
 | 3-A | `fix/caption-names` | 대기 |  |  |  |

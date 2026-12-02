@@ -198,7 +198,7 @@ export function AssignContextMenu({ anchor, readCover, click, sections, side, re
         key={item.action}
         type="button"
         role="menuitem"
-        className={item.action === "delete" ? "menu-item danger" : item.action === "unpair" ? "menu-item caution" : "menu-item"}
+        className={item.action === "delete" || (item.action === "clear" && !item.labelKey?.endsWith("undoDelete")) ? "menu-item danger" : item.action === "unpair" ? "menu-item caution" : "menu-item"}
         aria-disabled={item.enabled ? undefined : "true"}
         aria-label={reason ? `${label} - ${reason}` : undefined}
         data-tip={reason ?? undefined}
