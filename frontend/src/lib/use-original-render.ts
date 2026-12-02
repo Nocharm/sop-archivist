@@ -1,4 +1,5 @@
-// 원본 보기의 그리기 - 자리 조회 → 원본 파일 → 표지 심기 → 그리기 → 다듬기(링크 · EMF · 쪽 나누기)를 문서마다 한 번.
+// 원본 보기의 그리기 - 자리 조회 → 원본 파일 → 표지 심기 → 그리기 → 다듬기(링크 · EMF · 서버 번호 · 쪽 나누기)를 문서마다 한 번.
+// 자동 번호는 Assign 번호 칸과 같은 서버 값(numbers)을 짝지어진 문단에 건다 - 그려 둔 원본을 다시 붙일 때도 그때의 값으로 다시 건다.
 // host는 React가 자식을 두지 않는 빈 div다 - 그 그림자 뿌리 안에 그린다(그리개 CSS가 앱에 닿지 않게). 같은 문서는 다시 그리지 않는다 - <Activity>로 숨겼다 다시 보여도,
 // 시트를 닫아 부품이 떼어졌다 다시 붙어도(keptRenders, 자리 조회가 같을 때) 그린 DOM을 그대로 옮겨 붙인다.
 // 상태 전이는 순수 함수 reduceOriginalRender(시험). 설계 2026-11-27-original-view(docs/architecture/decisions.md) §5.2·§5.5
@@ -6,7 +7,7 @@
 
 import { useEffect, useEffectEvent, useReducer, useRef, type RefObject } from "react";
 
-import { openOriginalRoot, paginateRendered, readPartsToMark, renderMetafiles, renderOriginal, replaceUnrenderable, stripUnsafeLinks } from "@/components/assign/original-render";
+import { applyServerNumbers, openOriginalRoot, paginateRendered, readPartsToMark, renderMetafiles, renderOriginal, replaceUnrenderable, stripUnsafeLinks } from "@/components/assign/original-render";
 import { fetchOriginalPlaces } from "@/lib/api-sop";
 import { downloadDocumentFile } from "@/lib/api-manage";
 import { useI18n } from "@/lib/i18n";
@@ -67,6 +68,8 @@ function keepRender(key: string, kept: KeptRender): void {
 export function useOriginalRender(
   bundleId: number,
   docId: number,
+  /** Unit id → Assign 번호 칸 값(문서 보기 units[].number.value) - 짝지어진 자동 번호 문단에 보인다 */
+  numbers: ReadonlyMap<number, string | null>,
 ): {
   state: OriginalRenderStatus;
   host: RefObject<HTMLDivElement | null>;
@@ -91,6 +94,7 @@ export function useOriginalRender(
   // 마지막으로 끝까지 그린(또는 못 보임을 확인한) 문서 · 시도 - Activity로 다시 보일 때 같은 것을 다시 그리지 않는다
   const doneRef = useRef("");
   const readEmfLabel = useEffectEvent(() => t("assign.original.emf"));
+  const readNumbers = useEffectEvent(() => numbers);
 
   useEffect(() => {
     const target = host.current;
@@ -102,6 +106,7 @@ export function useOriginalRender(
     if (kept !== undefined) {
       openOriginalRoot(target, kept);
       for (const painted of kept.body.querySelectorAll(".is-ov-picked")) painted.classList.remove("is-ov-picked");
+      applyServerNumbers(kept.body, kept.marks, readNumbers());
       keepRender(key, kept);
       dispatch({ type: "rendered", key, docId, marks: kept.marks, pageCount: kept.pageCount });
     }
@@ -130,6 +135,8 @@ export function useOriginalRender(
       await renderMetafiles(body);
       if (cancelled) return;
       replaceUnrenderable(body, readEmfLabel());
+      // 쪽 나누기 전에 - 번호 글자 폭도 종이 높이 셈에 들고, 복제한 머리말 · 꼬리말이 번호를 함께 가져간다
+      applyServerNumbers(body, planted.marks, readNumbers());
       const pageCount = paginateRendered(body);
       keepRender(key, { styles, body, marks: planted.marks, pageCount, placesSig });
       doneRef.current = runKey;

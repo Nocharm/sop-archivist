@@ -361,9 +361,10 @@ describe("renderOriginal", () => {
     expect(styles.querySelector("style")).not.toBeNull();
   });
 
-  it("counts headings of one abstract list on one numId like Word (F19)", async () => {
+  it("shows the Assign number cell value on paired numbered paragraphs and hides the renderer's own numbers", async () => {
     const { default: JSZip } = await import("jszip");
-    const { openOriginalRoot, renderOriginal } = await import("./original-render");
+    const { plantPlaceMarks } = await import("@/lib/original-place-model");
+    const { applyServerNumbers, openOriginalRoot, readPartsToMark, renderOriginal } = await import("./original-render");
     const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     const zip = new JSZip();
     zip.file(
@@ -384,15 +385,17 @@ describe("renderOriginal", () => {
         `<Relationship Id="rId1" Type="${REL}/styles" Target="styles.xml"/>` +
         `<Relationship Id="rId2" Type="${REL}/numbering" Target="numbering.xml"/></Relationships>`,
     );
-    const lvl = (level: number, text: string, style: string) =>
-      `<w:lvl w:ilvl="${level}"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:pStyle w:val="${style}"/><w:lvlText w:val="${text}"/></w:lvl>`;
+    const lvl = (level: number, text: string, format = "decimal") =>
+      `<w:lvl w:ilvl="${level}"><w:start w:val="1"/><w:numFmt w:val="${format}"/><w:lvlText w:val="${text}"/></w:lvl>`;
+    // 제목 목록(abstract 0)을 numId 8 · 1이 나눠 쓰고, 목차는 다른 목록(numId 5), 글머리표는 numId 3 - 그리개는 numId마다 따로 세서 Word와 달랐다
     zip.file(
       "word/numbering.xml",
-      `<?xml version="1.0"?><w:numbering xmlns:w="${W}"><w:abstractNum w:abstractNumId="0">` +
-        lvl(0, "%1.", "Heading1") +
-        lvl(1, "%1.%2.", "Heading2") +
-        lvl(2, "%1.%2.%3.", "Heading3") +
-        '</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="8"><w:abstractNumId w:val="0"/></w:num></w:numbering>',
+      `<?xml version="1.0"?><w:numbering xmlns:w="${W}">` +
+        `<w:abstractNum w:abstractNumId="0">${lvl(0, "%1.")}${lvl(1, "%1.%2.")}${lvl(2, "%1.%2.%3.")}</w:abstractNum>` +
+        `<w:abstractNum w:abstractNumId="1">${lvl(0, "\u2022", "bullet")}</w:abstractNum>` +
+        `<w:abstractNum w:abstractNumId="2">${lvl(0, "%1")}</w:abstractNum>` +
+        '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="8"><w:abstractNumId w:val="0"/></w:num>' +
+        '<w:num w:numId="3"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="5"><w:abstractNumId w:val="2"/></w:num></w:numbering>',
     );
     const style = (id: string, numId: string, level: number) =>
       `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${id}"/><w:pPr><w:numPr><w:ilvl w:val="${level}"/><w:numId w:val="${numId}"/></w:numPr></w:pPr></w:style>`;
@@ -401,38 +404,60 @@ describe("renderOriginal", () => {
       `<?xml version="1.0"?><w:styles xmlns:w="${W}">${style("Heading1", "8", 0)}${style("Heading2", "8", 1)}${style("Heading3", "1", 2)}</w:styles>`,
     );
     const p = (styleId: string, text: string) => `<w:p><w:pPr><w:pStyle w:val="${styleId}"/></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
+    const listed = (numId: string, text: string) =>
+      `<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="${numId}"/></w:numPr></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
     zip.file(
       "word/document.xml",
       `<?xml version="1.0"?><w:document xmlns:w="${W}"><w:body>` +
-        p("Heading1", "One") +
-        p("Heading2", "One.One") +
+        listed("5", "Contents entry") +
+        p("Heading1", "Purpose") +
+        p("Heading2", "Scope") +
         p("Heading3", "Step A") +
-        p("Heading3", "Step B") +
-        p("Heading2", "One.Two") +
-        p("Heading3", "Step C") +
-        // 2수준 바탕 문단이 numId 1을 직접 적은 꼴(실사례에서 1수준 카운터가 끝까지 커졌다)
-        `<w:p><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Direct</w:t></w:r></w:p>` +
+        listed("3", "Bullet item") +
+        `<w:p><w:r><w:t>Plain</w:t></w:r></w:p>` +
+        p("Heading1", "Annex") +
         `<w:sectPr/></w:body></w:document>`,
     );
     const file = await zip.generateAsync({ type: "blob" });
+    // 목차 문단(p[1])은 짝이 없다. Unit 6은 Purpose 문단을 나눈 뒤 조각이라 앞 조각(Unit 1)의 번호를 따른다
+    const at = (n: number) => [{ path: `document/body/p[${n}]`, page: 1 }];
+    const places = [1, 2, 3, 4, 5, 6, 7].map((unitId) => ({ unit_id: unitId, blocks: at([2, 3, 4, 5, 6, 2, 7][unitId - 1]) }));
+    const numbers = new Map<number, string | null>([
+      [1, "1"],
+      [2, "1.1"],
+      [3, "1.1.1"],
+      [4, "\u2022"],
+      [5, null],
+      [6, null],
+      [7, null],
+    ]);
 
+    const planted = plantPlaceMarks(await readPartsToMark(file, places), places);
     const host = document.createElement("div");
     document.body.append(host);
-    const { styles, body } = openOriginalRoot(host);
-    await renderOriginal(file, {}, body, styles);
+    const { root, styles, body } = openOriginalRoot(host);
+    await renderOriginal(file, planted.parts, body, styles);
+    const applied = applyServerNumbers(body, planted.marks, numbers);
 
-    // 그리개는 카운터를 numId마다 따로 센다 - 한 목록의 문단이 모두 대표 numId 1의 수준 클래스를 달아야 1.1.1 · 1.1.2 · 1.2.1로 센다
-    const numberClass = (text: string) =>
-      [...([...body.querySelectorAll("p")].find((el) => el.textContent === text)?.classList ?? [])].find((name) => name.startsWith("sopa-ov-num-"));
-    expect(["One", "One.One", "Step A", "Step B", "One.Two", "Step C", "Direct"].map(numberClass)).toEqual([
-      "sopa-ov-num-1-0",
-      "sopa-ov-num-1-1",
-      "sopa-ov-num-1-2",
-      "sopa-ov-num-1-2",
-      "sopa-ov-num-1-1",
-      "sopa-ov-num-1-2",
-      "sopa-ov-num-1-1",
-    ]);
+    const paragraph = (text: string) => [...body.querySelectorAll("p")].find((el) => el.textContent === text) as HTMLElement;
+    const read = (text: string) => ({ auto: paragraph(text).classList.contains("sopa-ov-autonum"), number: paragraph(text).dataset.ovNum ?? null });
+    expect(applied).toBe(3);
+    expect(read("Contents entry")).toEqual({ auto: true, number: null }); // 짝 없는 번호 문단 - 번호를 숨긴다
+    expect(read("Purpose")).toEqual({ auto: true, number: "1\t" });
+    expect(read("Scope")).toEqual({ auto: true, number: "1.1\t" });
+    expect(read("Step A")).toEqual({ auto: true, number: "1.1.1\t" }); // 다른 numId여도 번호 칸 값 그대로
+    expect(read("Bullet item")).toEqual({ auto: false, number: null }); // 글머리표는 그리개 그대로
+    expect(read("Plain")).toEqual({ auto: false, number: null });
+    expect(read("Annex")).toEqual({ auto: true, number: null }); // 번호 칸이 비면 번호도 없다
+    const shadowCss = [...root.querySelectorAll("style"), ...styles.querySelectorAll("style")].map((el) => el.textContent).join("\n");
+    const adopted = (root.adoptedStyleSheets ?? []).flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText)).join("\n");
+    expect(`${shadowCss}\n${adopted}`).toMatch(/sopa-ov-autonum/);
+
+    // 다시 열 때(그려 둔 원본을 옮겨 붙일 때) 지금 번호 칸 값으로 다시 건다
+    applyServerNumbers(body, planted.marks, new Map([...numbers, [1, null], [7, "2"]]));
+
+    expect(read("Purpose")).toEqual({ auto: true, number: null });
+    expect(read("Annex")).toEqual({ auto: true, number: "2\t" });
   });
 });
 
