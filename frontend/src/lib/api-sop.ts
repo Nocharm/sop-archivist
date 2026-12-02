@@ -1328,22 +1328,26 @@ export function resetAssignments(bundleId: number, body: { revision: number; doc
 
 // --- 입구 2 짝 맞추기 ---
 
+/** 같은 글 묶음의 모양 - 1:1, 한 Old가 New 여러 곳(1:다), Old 여럿이 New 한 곳(다:1). 다:다는 후보로 오지 않는다(F6-R2) */
+export type IdenticalShape = "one_to_one" | "one_to_many" | "many_to_one";
+
+/** 같은 글 후보의 짝 하나(Old 단위 ↔ New 문장) - 1:다 · 다:1 묶음은 짝마다 한 줄이다(1:다는 unit_id가, 다:1은 target_id가 같다). 판의 줄은 match-model.buildIdenticalLines */
 export interface IdenticalCandidate {
   unit_id: number;
   target_id: number;
   lang: UnitLang;
+  /** New 문장의 글 - Old 글과는 번호 · 글머리 · 공백 모양이 다를 수 있다(서버 identity_text.normalize_identity로 같은 글) */
   text: string;
   unit_revision: number;
   target_revision: number;
-  /** New 표 칸 새 문장이면 그 표 새 문장(F5) - 모아 확정은 칸 줄을 기본으로 담지 않는다(D5, match-model.listBulkIdentical). 시험 자료가 줄여 쓰게 선택 칸 */
+  /** New 표 칸 새 문장이면 그 표 새 문장(F5) - 모아 확정 판은 칸 줄을 기본으로 끈다(D5, match-model.isIdenticalLineOn). 시험 자료가 줄여 쓰게 선택 칸 */
   parent_target_id?: number | null;
   /** 칸이면 자리 이름 재료(formatCellPlace), 문장이면 null */
   place?: CellPlace | null;
-}
-
-export interface BulkMatchInput {
-  identical: Array<{ unit_id: number; unit_revision: number; target_id: number; target_revision: number }>;
-  new: Array<{ target_id: number; revision: number }>;
+  /** 시험 자료가 줄여 쓰게 선택 칸 - 없으면 1:1 */
+  shape?: IdenticalShape;
+  /** 앞머리(번호 · "T-101" 같은 라벨)를 떼야만 같은 묶음(1:다 · 다:1, 글자가 같은 형제가 먼저 짝을 맺고 남은 1:1) - 다른 문장일 수 있어 판이 기본으로 끈다(match-model.isIdenticalLineOn) */
+  loose?: boolean;
 }
 
 /** 이미 쓴 문서(입구 2)의 최상위 문장 - Assign 화면의 New 원문 */
@@ -1461,10 +1465,6 @@ export function listRecentRemarks(limit = 10): Promise<RecentRemark[]> {
 
 export function listIdenticalCandidates(bundleId: number): Promise<IdenticalCandidate[]> {
   return apiFetch<IdenticalCandidate[]>(`/bundles/${bundleId}/match/identical-candidates`);
-}
-
-export function confirmMatchesInBulk(bundleId: number, body: BulkMatchInput, undo?: UndoMeta): Promise<Group> {
-  return apiFetch<Group>(`/bundles/${bundleId}/match/bulk-confirm`, { method: "POST", body: JSON.stringify({ ...body, undo }) });
 }
 
 /** AI 제안 일괄 수락의 종류 - 분류(칸에 놓기)와 묶기(이미 쓴 New 문장에 잇기·신규)를 따로 받는다(설계 2026-11-19-ai-suggest-only D3) */

@@ -80,14 +80,15 @@ export interface Recommendation {
   key: string;
   destination: Destination;
   why: string;
-  /** ai = AI 제안, identical = 글자가 같은 문장, similar = 비슷한 문장(유사도는 확률로 보이지 않는다) */
+  /** ai = AI 제안, identical = 같은 글(번호 · 글머리 · 공백 모양만 다른 문장 포함), similar = 비슷한 문장(유사도는 확률로 보이지 않는다) */
   source: "ai" | "identical" | "similar";
 }
 
 export interface RecommendInput {
   aiLinks: Array<{ targetIds: number[]; why: string }>;
   aiPlaces: Array<{ destination: Destination; why: string }>;
-  identical: number[];
+  /** 같은 글 New - 묶음 하나가 카드 하나다(1:다는 New 여럿, match-model.listIdenticalTargets) */
+  identical: number[][];
   similar: NewCandidate[];
   /** 칸 제목으로 갈 줄(띠 표 제목 줄, F12 G5) - AI가 고른 SOP 칸은 그 칸의 칸 제목 자리를 바로 앞에 함께 권한다 */
   headingPlaces?: boolean;
@@ -104,12 +105,13 @@ function keyOf(destination: Destination): string {
 }
 
 /**
- * ① 추천 - AI 연결 → AI 칸·삭제 → 같은 글자 → 비슷한 문장, 같은 곳은 한 번만, 최대 5. 칸 제목으로 갈 줄은 AI 칸 앞에 그 칸 제목 자리.
+ * ① 추천 - 같은 글 → AI 연결 → AI 칸·삭제 → 비슷한 문장(F6-R3: 글이 같은 곳이 맨 위), 같은 곳은 한 번만, 최대 5. 칸 제목으로 갈 줄은 AI 칸 앞에 그 칸 제목 자리.
  * expandLink는 고를 때 더해질 문장(New 짝, addPartnerTargets)을 미리 더한다 - 짝의 두 문장이 카드 둘로 갈리지 않게.
  */
 export function buildRecommendations(input: RecommendInput, expandLink: (targetIds: number[]) => number[] = (ids) => ids): Recommendation[] {
   const link = (targetIds: number[]): Destination => ({ kind: "link", targetIds: expandLink(targetIds) });
   const all: Recommendation[] = [
+    ...input.identical.map((targetIds): Omit<Recommendation, "key"> => ({ destination: link(targetIds), why: "", source: "identical" })),
     ...input.aiLinks.map((item): Omit<Recommendation, "key"> => ({ destination: link(item.targetIds), why: item.why, source: "ai" })),
     ...input.aiPlaces.flatMap((item): Array<Omit<Recommendation, "key">> => [
       ...(input.headingPlaces && item.destination.kind === "slot"
@@ -117,7 +119,6 @@ export function buildRecommendations(input: RecommendInput, expandLink: (targetI
         : []),
       { destination: item.destination, why: item.why, source: "ai" },
     ]),
-    ...input.identical.map((id): Omit<Recommendation, "key"> => ({ destination: link([id]), why: "", source: "identical" })),
     ...input.similar.map((item): Omit<Recommendation, "key"> => ({ destination: link([item.target_id]), why: "", source: "similar" })),
   ].map((rec) => ({ ...rec, key: keyOf(rec.destination) }));
   const seen = new Set<string>();

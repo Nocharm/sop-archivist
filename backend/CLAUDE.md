@@ -27,6 +27,7 @@ backend(FastAPI) 세부 구조와 backend에만 걸리는 체크리스트. 루�
   - `batch_job_runs`는 백업 사이드카 계약이라 컬럼을 바꾸면 `scripts/db-backup.sh`의 INSERT도 함께 바꾼다.
 - **프런트가 사본을 둔 규칙(`number_lines`·`get_bullet_depths`·`plan_follow`·`plan_continue`·`build_block_places`·빈 글자 판정·상수)을 바꾸면:** → 10.3
   - 사본 목록에 `hidden_sections.find_reopened_unit_ids`(화면 `classify-model.findReopenedUnitIds`)도 든다.
+  - `identity_text.normalize_identity`(화면 `identity-text.normalizeIdentity`, 사례 `identity_text`)도 든다.
   - `.venv/bin/python -m scripts.dump_rule_cases`로 `frontend/src/lib/rule-cases.json`을 다시 뽑고 프런트 사본이 `npx vitest run src/lib/rule-cases.test.ts`를 통과하게 고친다(안 뽑으면 `tests/test_rule_cases.py`가 실패). 새 사본을 만들면 사례도 더한다.
 - **연습 자료** `frontend/src/lib/practice/practice-fixture.json`: 연습 화면(`/practice`) 가짜 서버의 처음 상태 — `scripts/dump_practice_fixture.py`가 합성 Old · New 문서를 임시 sqlite에 올려 화면이 처음 읽는 응답과 표 벗긴 모습을 쓴다. Assign이 읽는 응답 꼴이나 쪼개기 규칙을 바꾸면 `.venv/bin/python -m scripts.dump_practice_fixture`로 다시 뽑고 `npx vitest run src/lib/practice`(안 뽑으면 `tests/test_practice_fixture.py`가 실패하고, 과제 자리가 무너지면 같은 파일의 자리 검사가 알린다).
 - **AI 호출:** → 10.4
@@ -73,6 +74,7 @@ backend(FastAPI) 세부 구조와 backend에만 걸리는 체크리스트. 루�
 
   - **표 · 그림 이름** `table_labels.build_table_labels`: 문서 보기 `ViewTable.label`과 결과물 위치 · 원문 칸이 함께 쓰고 화면 사본은 없다 — 표 순번(`table_index + 1`)으로 이름을 새로 짓지 않는다. 겹침 " (2)"는 화면만. 번호 없는 이름은 결과물이 `format_label_text`(결과물 언어), 화면이 i18n으로 짓는다(`text`를 바로 쓰지 않는다). 칸 자리 이름도 같다 — 결과물은 `format_cell_place(…, labels)`, 추천 후보는 재료(`cell_places.load_cell_places`)를 싣고 화면이 `formatCellPlace`로. → 12.20
   - **New 구역 숨기기** `hidden_sections.py`: 손 숨김은 표시 한 행(`target_hidden_sections`)이고 새 문장 · 이음을 지우지 않는다(잡음 표시로 하지 않는다). 숨긴 새 문장을 빼는 읽기는 `load_hidden_target_ids` 하나를 부르고 범위 규칙(`find_section_units`)을 다시 쓰지 않는다. 숨긴 곳에만 이어진 Old 줄은 다시 할 일(`find_reopened_unit_ids`) — 진행 숫자 SQL · `get_cover_status`와 SQL 사본(`reopen_status`) · 스냅숏(`snapshot._apply_hidden`) · 화면 `findReopenedUnitIds`(`rule-cases.json` `hidden_links`) 넷을 함께 고친다. 숨긴 문장으로 잇자는 살아 있는 AI 제안은 밀지 않고 사람에게 내는 읽기(목록 · 한꺼번에 받기 · 대기 수)만 거른다(`load_unseen_suggestion_ids` · `load_seen_suggestions` — AI 쪽 분류 · 계획은 거르지 않는다). 스냅숏은 기본으로 숨긴 것을 빼고 `keep_hidden`은 순번을 쓰는 길(`freeze_order` · 순서 저장의 `list_stored_order`)만. 순서 저장은 숨긴 문장을 목록 밖으로 보고 `merge_hidden_order`로 제자리에 끼운다. → 12.21
+  - **같은 글 정규화** `identity_text.normalize_identity`(공용 계약 C2): 번호 · 글머리 · 공백 · 따옴표와 대시 모양 · 끝 마침표만 다른 글을 같은 글로 보는 판정은 이 함수 하나다 — 같은 글 후보 · 표 칸 글 비교 · 찾기 · 하위 따라 잇기가 함께 쓰고 둘째 정규화를 만들지 않는다. 번호 칸으로 간 번호는 호출부가 `get_hidden_len`을 넘겨 떼고, 번호 칸이 읽지 않는 타자 꼴(`C-1` · `a)` · `①`)은 이 모듈의 견주기 전용 패턴이 뗀다(`TYPED_NUMBER_RE`를 넓히지 않는다). 너무 약한 글(`is_identity_too_weak`)은 제안만 하지 않는다. → 12.22
 
 - **SOP 데모·E2E는 한 벌의 몰이를 쓴다**: `scripts/sop_demo_driver.py`를 `tests/test_sop_e2e.py`와 `scripts/seed_sop_demo.py`가 함께 쓰고 정답은 `scripts/synthetic_sop.py`의 `SYNTHETIC_expected.json`이다. SOP API 모양이나 규칙을 바꾸면 드라이버·정답과 두 소비자를 함께 확인한다. 시드는 로컬 전용(운영 DB 금지). → 13
 

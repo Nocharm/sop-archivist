@@ -9,6 +9,7 @@ import type { ChangeType, CoverStatus, Disposition, NumberStyle, UnitLang } from
 import { buildBlockPlaces, readCaptionHead } from "./caption-slot-model";
 import { planContinue } from "./continue-number-model";
 import { findReopenedUnitIds, readUnitChangeType } from "./classify-model";
+import { normalizeIdentity } from "./identity-text";
 import { MAX_NUMBER_CHARS, planFollow } from "./number-model";
 import { countChangeSources, planPairLink, type PairLinkOld } from "./pair-link-model";
 import cases from "./rule-cases.json";
@@ -92,6 +93,10 @@ describe("rule cases shared with the backend", () => {
   it.each(cases.hidden_links.map((c, i) => ({ ...c, i })))("findReopenedUnitIds case $i matches hidden_sections.find_reopened_unit_ids", ({ units, hidden, reopened }) => {
     const rows = units.map((unit) => ({ unit_id: unit.unit_id, group_unit_id: unit.group_unit_id, status: unit.status as CoverStatus, target_ids: unit.target_ids, decision: { disposition: unit.disposition as Disposition } }));
     expect([...findReopenedUnitIds(rows, new Set(hidden))].sort((a, b) => a - b)).toEqual(reopened);
+  });
+
+  it.each(cases.identity_text.map((c, i) => ({ ...c, i })))("normalizeIdentity case $i matches identity_text.normalize_identity", ({ text, normalized }) => {
+    expect(normalizeIdentity(text)).toBe(normalized);
   });
 
   it.each(cases.unwrap_order.map((c, i) => ({ ...c, i })))("orderUnwrapped case $i matches unwrap_order.order_unwrapped", ({ lines, order }) => {

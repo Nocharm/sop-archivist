@@ -1,5 +1,6 @@
 // 여러 줄을 한 번에 잇기(F3, 공용 계약 C3) - 고른 Old 줄들과 New들로 계획을 세우고(planMultiLink) 그 계획을 groups/save 한 요청으로 짓는다(buildMultiLinkSave).
 // 클릭 Enter · 끌어 놓기(F3) · 표째 잇기(F4) · 모아 확정(F6) · 하위 따라 잇기(F18)가 같은 두 함수를 쓴다. 짝은 줄마다 pair-link-model(C1)이 다룬다.
+// 줄마다 이을 New가 이미 정해져 온 쪽(F6 같은 글)은 planLinkPairs로 계획을 세운다 - 저장은 같은 buildMultiLinkSave.
 import type { GroupSaveInput } from "./api-sop";
 import { buildGroupSave, readHumanReason, type RowLinkPlan, type SaveContext } from "./classify-model";
 import { collectPairUnits, planPairLink, type PairLinkNew, type PairLinkOld, type TargetKey } from "./pair-link-model";
@@ -59,16 +60,33 @@ const byOrder = (a: { order: number }, b: { order: number }) => a.order - b.orde
  * 한 요청 상한(단위 500 · 새 문장 2000 · 문장당 출처 200)을 넘으면 일부만 저장하지 않고 통째로 막는다(Review Focus 5) - 여기서는 고른 것과 아는 이음만 세고, 닫힌 묶음까지 센 것은 readSaveOverflow가 본다.
  */
 export function planMultiLink(olds: readonly MultiLinkOld[], news: readonly MultiLinkNew[]): MultiLinkPlan {
-  const unitCount = olds.reduce((sum, row) => sum + row.units.length, 0);
-  if (unitCount > MULTI_LINK_MAX_UNITS) return { kind: "too_many", of: "units", limit: MULTI_LINK_MAX_UNITS, count: unitCount };
-  const targetCount = news.reduce((sum, item) => sum + item.targets.length, 0);
-  if (targetCount > MULTI_LINK_MAX_TARGETS) return { kind: "too_many", of: "targets", limit: MULTI_LINK_MAX_TARGETS, count: targetCount };
+  const over = findOverflow(olds, news);
+  if (over !== null) return { kind: "too_many", ...over };
   const rows = [...olds].sort(byOrder);
   const targets = [...news].sort(byOrder);
   const plan: MultiLinkPlan | null = targets.length === 1 && rows.length > 0 ? { kind: "all_here", target: targets[0], olds: rows } : rows.length > 0 && targets.length === rows.length ? { kind: "in_order", pairs: rows.map((row, index) => ({ old: row, target: targets[index] })) } : null;
   if (plan === null) return { kind: "count_mismatch", oldCount: rows.length, newCount: targets.length };
   const crowded = findCrowdedTarget(listPlanPairs(plan));
   return crowded === null ? plan : { kind: "too_many", ...crowded };
+}
+
+/**
+ * 줄마다 이을 New를 이미 아는 계획 - 같은 글 모아 확정(F6)처럼 짝이 정해져 온 것. 받은 짝 그대로 잇는다(한 줄이 New 여러 곳에, 여러 줄이 같은 New에 가도 된다).
+ * 상한은 planMultiLink와 같이 통째로 막는다 - 두 줄이 함께 쓰는 New 문장은 한 번만 센다
+ */
+export function planLinkPairs(pairs: readonly MultiLinkPair[]): MultiLinkPlan {
+  if (pairs.length === 0) return { kind: "count_mismatch", oldCount: 0, newCount: 0 };
+  const shared = new Map<TargetKey, MultiLinkNew["targets"][number]>(pairs.flatMap(({ target }) => target.targets.map((item) => [item.key, item] as const)));
+  const over = findOverflow(pairs.map((pair) => pair.old), [{ order: 0, targets: [...shared.values()] }]) ?? findCrowdedTarget(pairs);
+  return over === null ? { kind: "in_order", pairs } : { kind: "too_many", ...over };
+}
+
+/** 고른 Old 단위 · New 문장이 한 요청 상한을 넘나 */
+function findOverflow(olds: readonly MultiLinkOld[], news: readonly MultiLinkNew[]): MultiLinkOverflow | null {
+  const unitCount = olds.reduce((sum, row) => sum + row.units.length, 0);
+  if (unitCount > MULTI_LINK_MAX_UNITS) return { of: "units", limit: MULTI_LINK_MAX_UNITS, count: unitCount };
+  const targetCount = news.reduce((sum, item) => sum + item.targets.length, 0);
+  return targetCount > MULTI_LINK_MAX_TARGETS ? { of: "targets", limit: MULTI_LINK_MAX_TARGETS, count: targetCount } : null;
 }
 
 /**

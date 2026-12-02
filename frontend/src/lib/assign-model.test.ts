@@ -112,19 +112,28 @@ describe("addPartnerTargets", () => {
 describe("buildRecommendations", () => {
   const similar = (id: number): NewCandidate => ({ target_id: id, target_doc_id: 9, doc_code: "WI-04", section_path: "", text: `문장 ${id}`, basis: "text" });
 
-  it("puts AI links, AI places, identical and similar sentences in that order without repeats", () => {
+  it("puts same-text places first, then AI links and AI places, then similar sentences, without repeats (F6-R3)", () => {
     const recs = buildRecommendations({
       aiLinks: [{ targetIds: [72, 73], why: "나눔" }],
       aiPlaces: [{ destination: { kind: "slot", docId: 6, slotKey: "scope" }, why: "범위" }, { destination: { kind: "delete" }, why: "대응 없음" }],
-      identical: [75],
+      identical: [[75]],
       similar: [similar(75), similar(76)],
     });
     expect(recs.map((rec) => [rec.source, rec.destination])).toEqual([
+      ["identical", { kind: "link", targetIds: [75] }],
       ["ai", { kind: "link", targetIds: [72, 73] }],
       ["ai", { kind: "slot", docId: 6, slotKey: "scope" }],
       ["ai", { kind: "delete" }],
-      ["identical", { kind: "link", targetIds: [75] }],
       ["similar", { kind: "link", targetIds: [76] }],
+    ]);
+  });
+
+  it("makes one card with every New place of a one-to-many same text (F6-R2)", () => {
+    const recs = buildRecommendations({ aiLinks: [{ targetIds: [75, 77], why: "" }], aiPlaces: [], identical: [[75, 77], [79]], similar: [similar(77)] });
+    expect(recs.map((rec) => [rec.source, rec.destination])).toEqual([
+      ["identical", { kind: "link", targetIds: [75, 77] }],
+      ["identical", { kind: "link", targetIds: [79] }],
+      ["similar", { kind: "link", targetIds: [77] }],
     ]);
   });
 

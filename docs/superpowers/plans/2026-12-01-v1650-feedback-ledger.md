@@ -26,7 +26,7 @@
 | 3-C | 인스펙터 시안(D8) | 합침 | https://claude.ai/artifact/Loq5k9SyBZooKpR4DQ3gdQ |  | 답 2026-12-02: d8=③ 섞기 · band=box · chevron=다르게(장면 F′로 다시 물음, db `chevron2`) — 계획 4단계 머리에 적음 |
 | G3 | 3단계 큰 게이트 | 세움 | v1.7.13 · `64b2f7aa` | 고친 화면 스모크: 3-A 241 · 3-B(3-A 합친 뒤) 1974 ALL PASS | D8 답 기다림 — 답이 오면 계획 4단계 머리에 적고 4-A부터 |
 | 4-A | `fix/candidates-table-cells` | 합침 | v1.7.16 · `af66d7bf` | pytest 3949 · seed 15 · ruff · vitest 3178 · lint · tsc · build OK · 스모크 assign: · practice: · documents: 1984 ALL PASS | 검토 막음 0 · 권함 2 고침(`a75bd092`) · 배포 메모: AI 계획 다시 세워야 칸 AI 제안 |
-| 4-B | `feat/identical-normalize` | 진행 |  |  | 워크트리 준비됨 `../sop-wt-identical-normalize`(4-A 끝 `af66d7bf`에서 땀, 변경 없음) · Alembic 0043 · 관리자 목록 · 판은 D8 ③(인스펙터 자리, 장면 A) + 칸 미리보기 부품을 고른 추천 카드 아래에도(장면 D) |
+| 4-B | `feat/identical-normalize` | 합침 | v1.7.19 · `2285d2d2` | pytest 4035 · seed 15 · ruff · vitest 3255 · lint · tsc · build OK · 스모크 assign: · practice: 1664/1665(캡션 단계 — 새 단추가 위쪽 줄을 채워 알약 호버가 흔들림, 알약으로 고침 `18ac2384`) → 캡션 · 같은 글 30 · dev 합친 뒤 Space preview · 캡션 · 같은 글 107 ALL PASS | 검토 막음 1(정규화 묶음) 고침 · 재검토 막음 0 · 권함 2 고침 · 아침에 볼 것 4줄 |
 | 4-C | `feat/link-whole-table` | 진행 |  |  | 4-B 끝(`1412003d`) 위에서 시작(C2) — `../sop-wt-link-whole-table` |
 | 4-D | `feat/assign-find` | 진행 |  |  | 4-B 끝(`1412003d`) 위에서 시작(C2) — `../sop-wt-assign-find` |
 | 4-E | `feat/follow-children-link` | 진행 |  |  | 4-B 끝(`256896eb`) 위에서 시작 — `../sop-wt-follow-children-link` |
@@ -81,6 +81,7 @@
   - 디버그 팁: 한 Old 줄을 New 두 문서에 이으면 Remark 창이 뜬다(스모크가 저장 응답을 기다리다 멈추면 이것부터).
 - **밤샘 진행(지금)**: dev `7f4996f6`(v1.7.18). 4-B `../sop-wt-identical-normalize`(`256896eb`, 검토 끝) 마지막 fe 게이트 · 스모크 assign: · practice: 중 → merge json `merge-json/4b.json`(SMOKE_4B 채움) → 합치기. 4-D `../sop-wt-assign-find`(`66bfcd6a`, 검토 끝, 스모크 78 통과) · 4-C `../sop-wt-link-whole-table`(`ee49f280`, 검토 막음 고침 끝, 게이트 아직) — 4-B 합친 뒤 각각 origin/dev 합침 → 게이트 → 스모크 → 합치기. 4-E(fable) 구현 중(4-B 끝 위). 다음: G4 → 5-A(fable) → G5 → 6-A.
 - 4-F: `smoke/assign.mjs` 여러 줄 잇기 · ⇧G check 둘에 '띠가 박스 안' 조건을 더함(check 수 그대로), 새 단계 'a row linked into two New documents lists them beside its link badge'(제 묶음을 올려 쓰고 지움)
+- 4-B: `test_sop_match.py:405` 유일 짝 시험 → 1:다 · 다:1 후보(F6-R2), 기대 줄에 `shape` · `loose`, `test_hidden_sections.py:39` 4자 이하 글 제외로 시험 글 늘림, `match-model.test.ts` 일괄 확정 나누기 → 판 모델, `assign-model.test.ts:115` 카드 순서 동일 → AI → 비슷, 스모크 `assign.mjs:2161-2175` 더보기 메뉴 + 확인 창 → 판 `assign-identical-panel` · `assign-identical-confirm`(check 수 그대로)
 
 ## 아침에 볼 것
 - 기존 스모크 차례 의존: 'a language change merges a neighbour pair…' 뒤에 'the grip reorders a pair card…'를 돌리면 손잡이 끌기 안내가 안 뜬다 — dev(3207754d)에서도 재현, 단독이면 통과. G2 FULL 스모크에서 다시 볼 것

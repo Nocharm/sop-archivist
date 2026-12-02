@@ -196,6 +196,28 @@ export function activateGuidelineVersion(key: string, version: number): Promise<
   return apiFetch<GuidelineVersion>(`/admin/guidelines/${encodeURIComponent(key)}/versions/${version}/activate`, { method: "POST" });
 }
 
+// ---- 관리자: 같은 글 제외 문구 ------------------------------------------------
+
+/** 같은 글 제안에서 빼는 문구 한 줄 - phrase는 저장 꼴(정규화한 글의 대소문자를 접은 것) */
+export interface StopPhrase {
+  id: number;
+  phrase: string;
+  created_by: string;
+  created_at: string;
+}
+
+export function listStopPhrases(): Promise<StopPhrase[]> {
+  return apiFetch<StopPhrase[]>("/admin/identity-stop-phrases");
+}
+
+export function addStopPhrase(phrase: string): Promise<StopPhrase> {
+  return apiFetch<StopPhrase>("/admin/identity-stop-phrases", { method: "POST", body: JSON.stringify({ phrase }) });
+}
+
+export function removeStopPhrase(id: number): Promise<void> {
+  return apiFetch<void>(`/admin/identity-stop-phrases/${id}`, { method: "DELETE" });
+}
+
 // ---- 관리자: SOP 표준 골격 ---------------------------------------------------
 
 /** 표준 골격의 항목 한 줄 - 순서는 목록에서의 자리이고 위계는 키의 점이다(부모 = 마지막 점 앞) */

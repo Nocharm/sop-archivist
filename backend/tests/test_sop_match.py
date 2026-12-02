@@ -8,13 +8,23 @@ from typing import NamedTuple
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event, func, select
+from sqlalchemy import delete, event, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import engine
 from app.sop.detach import DetachReport
+from app.sop.identity_text import normalize_stop_phrase
 from app.sop.match import MAX_BULK_MATCH, _plan_targets, sync_new_doc_targets
-from app.sop.models import Bundle, BundleEvent, Document, TargetDoc, TargetSentence, TargetSource, Unit
+from app.sop.models import (
+    Bundle,
+    BundleEvent,
+    Document,
+    IdentityStopPhrase,
+    TargetDoc,
+    TargetSentence,
+    TargetSource,
+    Unit,
+)
 from app.sop.segment import RULE_PARAGRAPH
 from tests.access_helpers import run_in_session, update_row
 from tests.docx_factory import TINY_PNG, build_docx, make_band_table, make_drawing_run, p, tbl
@@ -377,34 +387,257 @@ def test_deleting_new_doc_removes_its_unassigned_targets(client: TestClient) -> 
 # ── 같은 글자 후보 ────────────────────────────────────────────────────────────
 
 
-def test_identical_candidates_are_unique_pairs(client: TestClient) -> None:
-    """(언어, 글자)가 양쪽에 딱 하나씩일 때만 후보 — 옛 쪽이 둘(시료)이거나 새 쪽이 둘(뚜껑)이면 빠지고, 배정한 단위도 빠진다."""
+def _candidate(fx: Fixture, targets: list[dict], old_text: str, new_text: str, shape: str, lang: str = "ko") -> dict:
+    """같은 글 후보 한 줄의 기대 모습 — Old 글과 New 글은 모양(번호 · 글머리)이 달라도 된다. 같은 글이 여러 번이면 _pairs_of를 쓴다."""
+    target = _find_target(targets, new_text)
+    return {
+        "unit_id": find_unit(fx.old_view, old_text)["id"], "target_id": target["id"], "lang": lang, "text": new_text,
+        "unit_revision": 1, "target_revision": target["revision"], "parent_target_id": None, "place": None, "shape": shape,
+        "loose": False,
+    }
+
+
+def _pairs_of(fx: Fixture, targets: list[dict], text: str) -> set[tuple[int, int]]:
+    """그 글의 Old 단위 × New 문장 전부 — 1:다 · 다:1 후보는 짝마다 한 줄이다."""
+    unit_ids = [unit["id"] for unit in fx.old_view["units"] if unit["text"] == text]
+    return {(unit_id, target["id"]) for unit_id in unit_ids for target in targets if target["confirmed_text"] == text}
+
+
+def test_identical_candidates_pair_one_to_many_and_many_to_one(client: TestClient) -> None:
+    """같은 글이 한쪽에만 여러 번이면 후보다(F6-R2) — 1:1(장비 · 기록), 다:1(시료), 1:다(뚜껑). 양쪽 모두 여러 번(라벨)은 사람 몫이라 빠진다.
+
+    줄은 Old 단위 × New 문장 짝마다 하나이고 shape가 묶음의 모양을 알린다. 이미 정한 줄은 수에서도 빠진다(Review Focus 2).
+    """
     old_body = (
         p("합성 장비를 켠다.") + p("합성 시료를 넣는다.") + p("합성 시료를 넣는다.")
-        + p("합성 뚜껑을 닫는다.") + p("합성 기록을 남긴다.")
+        + p("합성 뚜껑을 닫는다.") + p("합성 기록을 남긴다.") + p("합성 라벨을 붙인다.") + p("합성 라벨을 붙인다.")
     )
     new_body = (
         p("합성 장비를 켠다.") + p("합성 시료를 넣는다.") + p("합성 뚜껑을 닫는다.") + p("합성 뚜껑을 닫는다.")
-        + p("합성 기록을 남긴다.") + p("합성 라벨을 붙인다.")
+        + p("합성 기록을 남긴다.") + p("합성 라벨을 붙인다.") + p("합성 라벨을 붙인다.") + p("합성 봉인을 확인한다.")
     )
     fx = _setup(client, old_body, new_body)
     targets = _load_targets(fx.new_doc["target_doc_id"])
 
     candidates = _get_candidates(client, fx.bundle_id)
 
-    # 두 revision이 실려 있어 화면이 한 번에 확정 전에 후보마다 묶음을 다시 부르지 않는다
-    expected = [
-        {
-            "unit_id": find_unit(fx.old_view, text)["id"], "target_id": _find_target(targets, text)["id"],
-            "lang": "ko", "text": text, "unit_revision": 1, "target_revision": _find_target(targets, text)["revision"],
-            "parent_target_id": None, "place": None,
-        }
-        for text in ("합성 장비를 켠다.", "합성 기록을 남긴다.")
-    ]
-    assert candidates == expected
+    by_shape: dict[str, set[tuple[int, int]]] = {}
+    for candidate in candidates:
+        by_shape.setdefault(candidate["shape"], set()).add((candidate["unit_id"], candidate["target_id"]))
+    assert by_shape == {
+        "one_to_one": _pairs_of(fx, targets, "합성 장비를 켠다.") | _pairs_of(fx, targets, "합성 기록을 남긴다."),
+        "many_to_one": _pairs_of(fx, targets, "합성 시료를 넣는다."),
+        "one_to_many": _pairs_of(fx, targets, "합성 뚜껑을 닫는다."),
+    }
+    assert [len(pairs) for pairs in by_shape.values()] == [2, 2, 2]
+    assert not any(candidate["loose"] for candidate in candidates)  # 글자가 같은 되풀이는 앞머리만 다른 묶음이 아니다
+    # 옛 단위 순 — 화면이 문서 차례로 읽는다
+    order = [unit["id"] for unit in fx.old_view["units"]]
+    assert [order.index(candidate["unit_id"]) for candidate in candidates] == sorted(
+        order.index(candidate["unit_id"]) for candidate in candidates
+    )
+    # 두 revision이 실려 있어 화면이 확정 전에 후보마다 묶음을 다시 부르지 않는다
+    assert candidates[0] == _candidate(fx, targets, "합성 장비를 켠다.", "합성 장비를 켠다.", "one_to_one")
 
+    # 시료 하나를 정하면 남은 시료 하나와 New 하나는 1:1이 된다. 뚜껑 New 하나에 출처가 생기면 뚜껑도 1:1이다
+    first_sample = next(unit for unit in fx.old_view["units"] if unit["text"] == "합성 시료를 넣는다.")
+    assign_as_is(client, fx.bundle_id, first_sample, fx.sop_id, slot_key="scope")
     assign_as_is(client, fx.bundle_id, find_unit(fx.old_view, "합성 기록을 남긴다."), fx.sop_id, slot_key="scope")
-    assert _get_candidates(client, fx.bundle_id) == expected[:1]
+    after = _get_candidates(client, fx.bundle_id)
+    assert {candidate["text"]: candidate["shape"] for candidate in after} == {
+        "합성 장비를 켠다.": "one_to_one", "합성 시료를 넣는다.": "one_to_one", "합성 뚜껑을 닫는다.": "one_to_many",
+    }
+
+
+def test_identical_candidates_ignore_numbers_bullets_and_shapes(client: TestClient) -> None:
+    """번호 · 글머리 · 겹친 공백 · 따옴표와 대시 모양 · 끝 마침표만 다른 문장은 같은 글이다(F6-R1). 낱말이 다르면 아니다."""
+    old_body = (
+        p("1.1 합성 장비를 켠다.") + p("\u2022 합성 시료를 넣는다") + p("합성 \u201c뚜껑\u201d을  닫는다.")
+        + p("C-1 합성 온도를 2\u20138도로 맞춘다.") + p("합성 기록을 남긴다.")
+    )
+    new_body = (
+        p("7.2 합성 장비를 켠다") + p("합성 시료를 넣는다.") + p('합성 "뚜껑"을 닫는다')
+        + p("\u2460 합성 온도를 2-8도로 맞춘다") + p("합성 기록을 남겼다.")
+    )
+    fx = _setup(client, old_body, new_body)
+    targets = _load_targets(fx.new_doc["target_doc_id"])
+
+    candidates = _get_candidates(client, fx.bundle_id)
+
+    assert candidates == [
+        _candidate(fx, targets, "1.1 합성 장비를 켠다.", "7.2 합성 장비를 켠다", "one_to_one"),
+        _candidate(fx, targets, "\u2022 합성 시료를 넣는다", "합성 시료를 넣는다.", "one_to_one"),
+        _candidate(fx, targets, "합성 \u201c뚜껑\u201d을  닫는다.", '합성 "뚜껑"을 닫는다', "one_to_one"),
+        _candidate(fx, targets, "C-1 합성 온도를 2\u20138도로 맞춘다.", "\u2460 합성 온도를 2-8도로 맞춘다", "one_to_one"),
+    ]
+
+
+def test_exactly_equal_sentences_pair_first(client: TestClient) -> None:
+    """글자가 똑같은 것이 양쪽에 하나씩이면 그 둘이 먼저 1:1이다 — 앞머리(절 번호 · 농도 · 설비 번호)만 다른 문장끼리 섞이지 않는다.
+
+    안 바뀐 문서를 양쪽에 올려도 줄마다 제 짝이 나온다(정규화하면 같은 글이 양쪽에 여럿이라 다:다로 빠지던 것).
+    """
+    lines = (
+        "6.1.3 합성 기록서에 기록한다.", "6.2.3 합성 기록서에 기록한다.", "0.1 N 합성 염산을 가한다.",
+        "0.5 N 합성 염산을 가한다.", "T-101 합성 탱크를 비운다.", "T-102 합성 탱크를 비운다.",
+    )
+    body = "".join(p(line) for line in lines)
+    fx = _setup(client, body, body)
+    targets = _load_targets(fx.new_doc["target_doc_id"])
+
+    candidates = _get_candidates(client, fx.bundle_id)
+
+    assert candidates == [_candidate(fx, targets, line, line, "one_to_one") for line in lines]
+
+
+def test_an_exact_pair_keeps_its_look_alike_out(client: TestClient) -> None:
+    """Old "T-101 …" 하나와 New "T-101 …" · "T-102 …" — 글자가 같은 T-101끼리만 후보다. T-102는 다른 탱크라 1:다로 묶지 않는다."""
+    fx = _setup(
+        client, p("T-101 합성 탱크의 밸브를 연다."), p("T-101 합성 탱크의 밸브를 연다.") + p("T-102 합성 탱크의 밸브를 연다."),
+    )
+    targets = _load_targets(fx.new_doc["target_doc_id"])
+
+    candidates = _get_candidates(client, fx.bundle_id)
+
+    assert candidates == [
+        _candidate(fx, targets, "T-101 합성 탱크의 밸브를 연다.", "T-101 합성 탱크의 밸브를 연다.", "one_to_one"),
+    ]
+
+
+def test_a_group_that_differs_only_in_its_heads_is_loose(client: TestClient) -> None:
+    """앞머리(번호 · 라벨)를 떼야만 같은 1:다 · 다:1 묶음은 loose다 — 제안은 하되 판이 기본으로 담지 않는다. 1:1은 loose가 아니다."""
+    old_body = p("T-100 합성 탱크의 밸브를 연다.") + p("5.1 합성 시료를 넣는다.") + p("5.2 합성 시료를 넣는다.") + p("3.1 합성 장비를 켠다.")
+    new_body = (
+        p("T-101 합성 탱크의 밸브를 연다.") + p("T-102 합성 탱크의 밸브를 연다.") + p("\u2022 합성 시료를 넣는다") + p("4.1 합성 장비를 켠다.")
+    )
+    fx = _setup(client, old_body, new_body)
+
+    candidates = _get_candidates(client, fx.bundle_id)
+
+    assert {(candidate["text"], candidate["shape"], candidate["loose"]) for candidate in candidates} == {
+        ("T-101 합성 탱크의 밸브를 연다.", "one_to_many", True),
+        ("T-102 합성 탱크의 밸브를 연다.", "one_to_many", True),
+        ("\u2022 합성 시료를 넣는다", "many_to_one", True),
+        ("4.1 합성 장비를 켠다.", "one_to_one", False),
+    }
+    assert len(candidates) == 5
+
+
+def test_a_pair_left_over_by_its_exact_siblings_is_loose(client: TestClient) -> None:
+    """글자가 같은 형제(T-101 · T-102)가 먼저 짝을 맺고 남은 "T-103 …" ↔ "T-104 …"는 1:1이어도 loose다 — 다른 탱크이기 쉽다.
+
+    형제 없이 홀로 선 1:1(번호만 다시 매긴 문장)은 loose가 아니다.
+    """
+    old_body = "".join(p(f"T-10{n} 합성 탱크의 밸브를 연다.") for n in (1, 2, 3)) + p("3.1 합성 장비를 켠다.")
+    new_body = "".join(p(f"T-10{n} 합성 탱크의 밸브를 연다.") for n in (1, 2, 4)) + p("4.1 합성 장비를 켠다.")
+    fx = _setup(client, old_body, new_body)
+    units = {unit["id"]: unit["text"] for unit in fx.old_view["units"]}
+
+    candidates = _get_candidates(client, fx.bundle_id)
+
+    assert [(units[candidate["unit_id"]], candidate["text"], candidate["shape"], candidate["loose"]) for candidate in candidates] == [
+        ("T-101 합성 탱크의 밸브를 연다.", "T-101 합성 탱크의 밸브를 연다.", "one_to_one", False),
+        ("T-102 합성 탱크의 밸브를 연다.", "T-102 합성 탱크의 밸브를 연다.", "one_to_one", False),
+        ("T-103 합성 탱크의 밸브를 연다.", "T-104 합성 탱크의 밸브를 연다.", "one_to_one", True),
+        ("3.1 합성 장비를 켠다.", "4.1 합성 장비를 켠다.", "one_to_one", False),
+    ]
+
+
+def test_a_decimal_led_pair_is_not_recorded_as_is(client: TestClient) -> None:
+    """소수로 시작하는 문장은 번호 칸이 소수를 번호로 읽어 같은 글 1:1 후보가 된다 — 저장하면 서버가 글을 견주어 '그대로'가 아니라 고쳐 씀으로 적는다."""
+    fx = _setup(client, p("12.5 mL를 합성 용기에 가한다."), p("15.0 mL를 합성 용기에 가한다."))
+    (target,) = _load_targets(fx.new_doc["target_doc_id"])
+    (unit,) = fx.old_view["units"]
+
+    candidates = _get_candidates(client, fx.bundle_id)
+    saved = save_group(client, fx.bundle_id, {
+        "action": "confirm", "units": [_assigned(unit)], "targets": [_link("t", target, [unit])],
+    })
+
+    assert [(candidate["unit_id"], candidate["target_id"], candidate["shape"]) for candidate in candidates] == [
+        (unit["id"], target["id"], "one_to_one"),
+    ]
+    assert saved.status_code == 200, saved.text
+    assert [(row["confirmed_text"], row["change_type"]) for row in saved.json()["targets"]] == [
+        ("15.0 mL를 합성 용기에 가한다.", "rewritten"),
+    ]
+
+
+def test_identical_candidates_drop_the_number_column(client: TestClient) -> None:
+    """번호 칸으로 간 번호는 꼴이 타자 번호가 아니어도 뗀다(numbering.get_hidden_len) — 사람이 '번호 없음'으로 돌리면 글이라 떼지 않는다."""
+    fx = _setup(client, p("가-3 합성 밸브를 잠근다."), p("합성 밸브를 잠근다."))
+    unit = find_unit(fx.old_view, "가-3 합성 밸브를 잠근다.")
+
+    plain = _get_candidates(client, fx.bundle_id)
+    update_row(Unit, unit["id"], number_read="가-3", number_source="typed", number_len=3)
+    numbered = _get_candidates(client, fx.bundle_id)
+    update_row(Unit, unit["id"], number_set="")
+    unnumbered = _get_candidates(client, fx.bundle_id)
+
+    assert plain == [] and unnumbered == []
+    assert [(candidate["unit_id"], candidate["text"]) for candidate in numbered] == [(unit["id"], "합성 밸브를 잠근다.")]
+
+
+def test_weak_texts_are_not_identical_candidates(client: TestClient) -> None:
+    """정규화 뒤 4자 이하 · 숫자와 기호뿐 · 제외 문구는 같은 글 제안에서 빠진다(D6) — 관리자가 문구를 더하면 다음 읽기부터 따른다."""
+    body = (
+        p("없음") + p("기록한다.") + p("12.5 %") + p("해당 없음") + p("Not applicable.")
+        + p("합성 첨부를 참조한다.") + p("합성 장비를 켠다.")
+    )
+    fx = _setup(client, body, body)
+
+    async def _add(session: AsyncSession) -> None:
+        session.add(IdentityStopPhrase(phrase=normalize_stop_phrase("합성 첨부를 참조한다"), created_by="test"))
+        await session.commit()
+
+    async def _remove(session: AsyncSession) -> None:
+        await session.execute(delete(IdentityStopPhrase).where(IdentityStopPhrase.created_by == "test"))
+        await session.commit()
+
+    before = {candidate["text"] for candidate in _get_candidates(client, fx.bundle_id)}
+    run_in_session(_add)
+    try:
+        listed = {candidate["text"] for candidate in _get_candidates(client, fx.bundle_id)}
+    finally:
+        run_in_session(_remove)
+
+    assert before == {"합성 첨부를 참조한다.", "합성 장비를 켠다."}
+    assert listed == {"합성 장비를 켠다."}
+
+
+def test_same_text_groups_save_in_one_request(client: TestClient) -> None:
+    """모아 확정 판이 보내는 것 — 같은 글 묶음 셋(번호만 다른 1:1 · 1:다 · 다:1)을 관계 묶음 저장 한 요청으로 잇는다(F6-R4).
+
+    변경 종류는 서버가 글을 견주어 정한다(번호만 다르면 그대로, 1:다는 나눔, 다:1은 합침). 한 요청이라 되돌리기도 한 번이다.
+    """
+    old_body = p("1.1 합성 장비를 켠다.") + p("합성 뚜껑을 닫는다.") + p("합성 시료를 넣는다.") + p("합성 시료를 넣는다.")
+    new_body = p("합성 장비를 켠다.") + p("합성 뚜껑을 닫는다.") + p("합성 뚜껑을 닫는다.") + p("합성 시료를 넣는다.")
+    fx = _setup(client, old_body, new_body)
+    targets = {target["id"]: target for target in _load_targets(fx.new_doc["target_doc_id"])}
+    units = {unit["id"]: unit for unit in fx.old_view["units"]}
+    candidates = _get_candidates(client, fx.bundle_id)
+    sources: dict[int, list[dict]] = {}
+    for candidate in candidates:
+        sources.setdefault(candidate["target_id"], []).append(units[candidate["unit_id"]])
+
+    saved = save_group(client, fx.bundle_id, {
+        "action": "confirm",
+        "units": [_assigned(units[unit_id]) for unit_id in sorted({candidate["unit_id"] for candidate in candidates})],
+        "targets": [_link(f"t{target_id}", targets[target_id], linked) for target_id, linked in sources.items()],
+        "undo": {"session": "same-text-panel", "op": "link"},
+    })
+
+    assert {candidate["shape"] for candidate in candidates} == {"one_to_one", "one_to_many", "many_to_one"}
+    assert saved.status_code == 200, saved.text
+    by_text: dict[str, set[str]] = {}
+    for target in saved.json()["targets"]:
+        by_text.setdefault(target["confirmed_text"], set()).add(target["change_type"])
+        assert target["status"] == "confirmed"
+    assert by_text == {"합성 장비를 켠다.": {"as_is"}, "합성 뚜껑을 닫는다.": {"split"}, "합성 시료를 넣는다.": {"merged"}}
+    assert _get_candidates(client, fx.bundle_id) == []
+    undone = client.post(f"/api/bundles/{fx.bundle_id}/decisions/undo", json={"session": "same-text-panel"}, headers=AUTHOR)
+    assert undone.status_code == 200, undone.text
+    assert len(_get_candidates(client, fx.bundle_id)) == len(candidates)
 
 
 def test_new_table_cells_are_identical_candidates_but_old_cells_are_not(client: TestClient) -> None:
@@ -440,6 +673,7 @@ def test_new_table_cells_are_identical_candidates_but_old_cells_are_not(client: 
             "label": {"kind": "table", "number": "2", "text": "Table 2", "duplicate_index": 0, "unnumbered_index": None},
             "row_head": "C-3", "row": 0,
         },
+        "shape": "one_to_one", "loose": False,
     }]
     assert half.status_code == 422, half.text
     assert half.json()["detail"] == {"code": "not_identical", "unit_id": paragraph["id"], "target_id": new_cell["id"]}

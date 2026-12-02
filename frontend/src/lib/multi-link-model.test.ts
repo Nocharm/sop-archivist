@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Group, GroupTarget } from "./api-sop";
 import { MESSAGES } from "./i18n-messages";
 import type { SaveContext, SourceUnit } from "./classify-model";
-import { MULTI_LINK_MAX_SOURCES, MULTI_LINK_MAX_TARGETS, MULTI_LINK_MAX_UNITS, MULTI_LINK_OVERFLOW_KEYS, buildMultiLinkSave, listPlanPairs, planMultiLink, readSaveOverflow, type MultiLinkNew, type MultiLinkOld } from "./multi-link-model";
+import { MULTI_LINK_MAX_SOURCES, MULTI_LINK_MAX_TARGETS, MULTI_LINK_MAX_UNITS, MULTI_LINK_OVERFLOW_KEYS, buildMultiLinkSave, listPlanPairs, planLinkPairs, planMultiLink, readSaveOverflow, type MultiLinkNew, type MultiLinkOld } from "./multi-link-model";
 
 /** Old 줄 - 단위 하나(ko), en을 주면 한/영 짝 줄 */
 function old(order: number, ko: number, en?: number, over: Partial<MultiLinkOld> = {}): MultiLinkOld {
@@ -157,6 +157,39 @@ describe("buildMultiLinkSave - one groups/save request (F3-R4)", () => {
 
   it("refuses a plan that links nothing", () => {
     expect(() => buildMultiLinkSave({ kind: "count_mismatch", oldCount: 3, newCount: 2 }, context([], { units: [], targets: [] }))).toThrow();
+  });
+});
+
+describe("planLinkPairs - rows that already know their New (F6 same-text panel, C3)", () => {
+  it("keeps the pairs as they come and saves one row on two New places and two rows on one New in one request", () => {
+    const both: MultiLinkNew = { order: 1, targets: [{ key: 71, lang: "ko", partner_target_id: null }, { key: 72, lang: "ko", partner_target_id: null }] };
+    const shared = next(2, 73);
+    const plan = planLinkPairs([{ old: old(1, 11), target: both }, { old: old(2, 12), target: shared }, { old: old(3, 13), target: shared }]);
+    expect(plan.kind).toBe("in_order");
+    const body = buildMultiLinkSave(plan, context([sourceUnit(11), sourceUnit(12), sourceUnit(13)], { units: [groupUnit(11), groupUnit(12), groupUnit(13)], targets: [written(71), written(72), written(73)] }));
+    expect(sourcesOf(body)).toEqual({ 71: [11], 72: [11], 73: [12, 13] });
+    expect(body.units.map((unit) => [unit.unit_id, unit.disposition])).toEqual([[11, "assigned"], [12, "assigned"], [13, "assigned"]]);
+  });
+
+  it("refuses more than one request can carry instead of saving a part (Review Focus 5)", () => {
+    const rows = Array.from({ length: MULTI_LINK_MAX_UNITS + 1 }, (_, index) => ({ old: old(index, index + 1), target: next(index, 9000 + index) }));
+    expect(planLinkPairs(rows)).toEqual({ kind: "too_many", of: "units", limit: MULTI_LINK_MAX_UNITS, count: MULTI_LINK_MAX_UNITS + 1 });
+    expect(planLinkPairs(rows.slice(0, MULTI_LINK_MAX_UNITS)).kind).toBe("in_order");
+    const shared = next(1, 9000);
+    const crowded = Array.from({ length: MULTI_LINK_MAX_SOURCES + 1 }, (_, index) => ({ old: old(index, index + 1), target: shared }));
+    expect(planLinkPairs(crowded)).toEqual({ kind: "too_many", of: "sources", limit: MULTI_LINK_MAX_SOURCES, count: MULTI_LINK_MAX_SOURCES + 1 });
+    const wide: MultiLinkNew = { order: 1, targets: Array.from({ length: MULTI_LINK_MAX_TARGETS + 1 }, (_, index) => ({ key: index + 1, lang: "ko" as const, partner_target_id: null })) };
+    expect(planLinkPairs([{ old: old(1, 11), target: wide }])).toEqual({ kind: "too_many", of: "targets", limit: MULTI_LINK_MAX_TARGETS, count: MULTI_LINK_MAX_TARGETS + 1 });
+  });
+
+  it("counts a New that two rows share once", () => {
+    const shared = next(1, 70);
+    const rows = Array.from({ length: 3 }, (_, index) => ({ old: old(index, index + 1), target: shared }));
+    expect(planLinkPairs(rows).kind).toBe("in_order");
+  });
+
+  it("has nothing to plan without rows", () => {
+    expect(planLinkPairs([])).toEqual({ kind: "count_mismatch", oldCount: 0, newCount: 0 });
   });
 });
 

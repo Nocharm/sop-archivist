@@ -4,6 +4,7 @@
 import { ArrowDown, ArrowUp, Check, Columns2, FilePen, Link2, ListTree, Locate, MapPin, RefreshCw, Sparkles, Trash2, TriangleAlert, Undo2 } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { DestCard } from "@/components/assign/dest-card";
+import { PlacePreview } from "@/components/assign/place-preview";
 import { DestinationAccordion, type AccordionSection } from "@/components/assign/destination-accordion";
 import { DestinationTree } from "@/components/assign/destination-tree";
 import { CaptionRefList } from "@/components/assign/caption-ref-list";
@@ -20,6 +21,7 @@ import { ClampText } from "@/components/ui/clamp-text";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Refresh, Truncate } from "@/components/ui/motion";
 import { Tooltip } from "@/components/ui/tooltip";
+import { buildPlacePreview } from "@/lib/place-preview-model";
 import { formatPlacePosition, readPlacePosition } from "@/lib/place-spot-model";
 import { type ViewUnit, type WrittenSentence } from "@/lib/api-sop";
 import { formatAssignKey } from "@/lib/assign-keymap";
@@ -115,30 +117,37 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
       const targets = rec.destination.targetIds.map(readLinkCard).filter((item) => item !== null);
       const section = targets[0]?.section;
       const place = targets[0]?.place;
+      // 같은 글이 New 여러 곳에 있는 카드(F6 1:다)는 글을 한 번만 적고 몇 곳인지 알린다
+      const texts = [...new Set(targets.map((item) => item.text))];
+      // 고른 카드가 표 칸이면 그 칸의 행을 카드 아래에 펼친다(F5, D8 - 고른 카드 하나만)
+      const cellPreview = pressed && place ? buildPlacePreview(rec.destination.targetIds[0] ?? -1, written) : null;
       return (
-        <DestCard
-          key={rec.key}
-          icon={Link2}
-          tone="link"
-          title={
-            <>
-              <b>{targets[0]?.docCode}</b> · {t("assign.chosen.link")}
-            </>
-          }
-          text={targets.map((item) => item.text).join(" / ")}
-          foot={
-            <>
-              {place ? <span className="dest-card-sec" data-testid={`assign-rec-place-${index}`}>{place}</span> : section && <span className="dest-card-sec">§ {section}</span>}
-              {chip}
-              {why}
-            </>
-          }
-          pressed={pressed}
-          pending={pending}
-          testId={`assign-rec-${index}`}
-          onClick={(event) => pickRecommendation(rec, isMousePress(event))}
-          onHover={(on) => markRecHover(on ? listDestinationEls(rec.destination) : [])}
-        />
+        <Fragment key={rec.key}>
+          <DestCard
+            icon={Link2}
+            tone="link"
+            title={
+              <>
+                <b>{targets[0]?.docCode}</b> · {t("assign.chosen.link")}
+              </>
+            }
+            text={texts.join(" / ")}
+            foot={
+              <>
+                {place ? <span className="dest-card-sec" data-testid={`assign-rec-place-${index}`}>{place}</span> : section && <span className="dest-card-sec">§ {section}</span>}
+                {texts.length < targets.length && <span className="dest-card-sec" data-testid={`assign-rec-places-${index}`}>{t("assign.identical.places", { n: targets.length })}</span>}
+                {chip}
+                {why}
+              </>
+            }
+            pressed={pressed}
+            pending={pending}
+            testId={`assign-rec-${index}`}
+            onClick={(event) => pickRecommendation(rec, isMousePress(event))}
+            onHover={(on) => markRecHover(on ? listDestinationEls(rec.destination) : [])}
+          />
+          {cellPreview !== null && <PlacePreview preview={cellPreview} label={`${targets[0]?.docCode ?? ""} · ${place}`} testId={`assign-rec-preview-${index}`} />}
+        </Fragment>
       );
     }
     if (rec.destination.kind === "delete") {

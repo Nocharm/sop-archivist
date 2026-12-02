@@ -8,6 +8,7 @@
 import { FileCheck2, FileUp, FolderOutput, Inbox, Link2, ListChecks, MousePointerClick, Sparkles, SquarePlus, Trash2, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
+import { IdenticalPanel } from "@/components/assign/identical-panel";
 import { AssignContextMenu } from "@/components/assign/assign-context-menu";
 import { AssignHelp } from "@/components/assign/assign-help";
 import { LinkLines } from "@/components/assign/link-lines";
@@ -60,7 +61,6 @@ import { buildNewOverlay } from "@/lib/new-overlay-model";
 import { buildSheetDraft, formatSpaceReloadKey, isSpaceEnabled, pickSpaceSheet } from "@/lib/space-preview-model";
 import { buildDeletedFolds } from "@/lib/deleted-fold-model";
 import type { IndentChange } from "@/lib/indent-model";
-import { listBulkIdentical } from "@/lib/match-model";
 import { hasTocLineIn, listPartSheets } from "@/lib/paper-model";
 import { isPairHintShown, listPairMates, type BracketTold } from "@/lib/pair-bracket-model";
 import { readManyButton } from "@/lib/pick-bar-model";
@@ -83,7 +83,7 @@ export default function AssignPage() {
   // 엮은 문서 순서 저장 응답의 라벨 언어 - 엮은 문서를 받는 언어와 같게(화면 언어)
   const { lang: uiLang } = useI18n();
   const {
-    t, bundleId, bundle, canEdit, docs, oldDocs, docViews, unitsKey, reloadSeq, tobe, tobeData, writtenList, identical,
+    t, bundleId, bundle, canEdit, docs, oldDocs, docViews, unitsKey, reloadSeq, tobe, tobeData, writtenList,
     readMarkStatus, readAiPlace, suggestedTargetUnits, unitMap, written, writtenMap, rows, rowMap, rowOfUnit, labelOptions, ready, showSkeleton, unsourced,
     mode, foldOpen, setFoldOpen, foldMatch, clearRowPick, activeKey, row, pickedId, pickScope, spaceUnitIds, spaceOriginalIds, spaceOriginalNumbers, spaceNewOriginal, spacePickSeq, newUnitId, panel, soloDocId, setSoloDocId, isSolo, isNewEdit, tocOpen, setTocOpen,
     tocPick, checked, newRemarks, setNewRemarks, joinMenu, setJoinMenu, ctxMenu, setCtxMenu, focusNew,
@@ -93,12 +93,12 @@ export default function AssignPage() {
     registerNumberHandle, setManualPart, changePart, activePart, isInPart, isFoldEmpty, foldElsewhere, writtenDocs, composedDocs, toggleKey, liveDoc, isNewDocOpen,
     newDocId, newAiReturn, setNewAiReturn, isComposedDoc, newFileId, newLoad, newView, newModel, newTabs, composedDoc, newRows, headingNotes, sectionMarks, joinableIds,
     templateTitles, linkPairs, view, changeView, zoomPane, setPanes, remarkEdit, setRemarkEdit, focusAfterRef, busy, isAnyPending, isGlobalPending, paperPending, pendingDeletes, expectedNumbers, editConfirm,
-    oldPaneRef, bulk, setBulk, confirmingIdentical,
-    setConfirmingIdentical, resetScope, setResetScope, slots, newDraft, draftSlotKey, placeResolved, canPlaceClick, pickedSpotKey,
+    oldPaneRef, bulk, setBulk,
+    resetScope, setResetScope, slots, newDraft, draftSlotKey, placeResolved, canPlaceClick, pickedSpotKey,
     setCarvePick, carve, carveText, clearCarve, togglePairViewByButton, pairFrom, setPairFrom, mergeArm, keyRange, pairSource, isLeftPairPick, isRightPairPick, captionPickBundle, setCaptionPick, selectToc, openNewCtxMenu,
     openSolo, goToUnit, ctxSections, ctxSide, readCtxReach, bundleRefPending, isLinkedToWritten, captionPendingKeys, docDashboard, openCtxMenu, runUnitEdit,
     rewrapTable, unwrapTable, unwrapAi, newUnwrapAi, tableFollow, leftTools, rightTools, rightShape, describeEditConfirm, pairGrip, clearNoise, openNoiseReason, hiddenLabels, unhideDocSection, hideAsk, splitAtCut, handleOldDoubleClick, handleNewDoubleClick, carveShape,
-    runCtx, revertHeadings, planJoinIn, joinIn, renderOldActions, confirmIdenticalAll, acceptAll,
+    runCtx, revertHeadings, planJoinIn, joinIn, renderOldActions, acceptAll,
     pressNewBox, renderPickBar, showNewDoc, jump, handleJoinPick, readJoinAfter, pickJoinMenu, handleFramePress, pickPlaceSpot, pickOwnAiLine, jumpToNew, openNewDoc,
     showInNew, jumpToOld, pickTemplateLine, fillTemplateMissing, isOldDrag, finishPairPick, handleOldClick, markRecHover, revealPick,
     setRevealPick, progress, renderPlaceLabel, listDestinationEls, error, pairFollowAsk, pairSuggestions, acceptPairSuggestions, pickBar, pressLinkMany, manyNumbers, lastOldPress,
@@ -990,7 +990,24 @@ export default function AssignPage() {
         <SideFloat prefs={view} onChange={changeView}>
           {(headEnd) => (
             <>
-              <AssignSidePanel state={state} headEnd={headEnd} />
+              {/* 같은 글 모아 확정 판은 오른쪽 칸 자리에 뜬다(D8) - 연 동안 두 용지는 가려지지 않는다 */}
+              {state.identicalPanel !== null ? (
+                <IdenticalPanel
+                  groups={state.identicalGroups}
+                  counts={state.identicalCounts}
+                  canEdit={canEdit}
+                  busy={isAnyPending}
+                  currentKey={state.identicalPanel.currentKey}
+                  headEnd={headEnd}
+                  onToggleLine={state.toggleIdenticalRow}
+                  onToggleGroup={state.toggleIdenticalDoc}
+                  onShow={state.showIdenticalLine}
+                  onConfirm={state.confirmIdentical}
+                  onClose={state.closeIdentical}
+                />
+              ) : (
+                <AssignSidePanel state={state} headEnd={headEnd} />
+              )}
               <AssignHelp />
             </>
           )}
@@ -1008,17 +1025,6 @@ export default function AssignPage() {
           readReach={readCtxReach}
           onPick={runCtx}
           onClose={() => setCtxMenu(null)}
-        />
-      )}
-      {confirmingIdentical && (
-        <ConfirmModal
-          title={t("assign.identicalTitle")}
-          summary={t("assign.identicalBody", { n: listBulkIdentical(identical.data ?? []).length })}
-          confirmLabel={t("assign.identicalConfirm")}
-          confirmIcon={Link2}
-          testId="assign-identical-modal"
-          onConfirm={() => confirmIdenticalAll()}
-          onClose={() => setConfirmingIdentical(false)}
         />
       )}
       {state.isLeftoverOpen && (

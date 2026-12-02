@@ -14,6 +14,7 @@ from sqlalchemy import Column, Engine, Integer, MetaData, Table, create_engine, 
 from sqlalchemy.exc import IntegrityError
 
 from app.db import Base, run_migrations
+from app.sop.identity_text import normalize_stop_phrase
 from app.sop.outline import TEMPLATE_OUTLINE, TEMPLATE_SUGGESTIONS, DocOutline, OutlineItemInfo
 
 
@@ -1617,5 +1618,40 @@ def test_0042_adds_only_the_hidden_sections_table_and_leaves_rows_alone(tmp_path
 
         with engine.connect() as conn:
             assert "target_hidden_sections" not in inspect(conn).get_table_names()
+    finally:
+        engine.dispose()
+
+
+def test_0043_adds_only_the_stop_phrases_table_with_its_first_phrases(tmp_path: pathlib.Path) -> None:
+    # 같은 글 제외 문구(F6 · D6) — 새 표와 처음 문구 넷만 더하고 지난 표 · 행은 그대로다. 문구는 정규화한 꼴이고 한 번만 든다
+    db_path = tmp_path / "stop_phrases.db"
+    config = _downgrade_to(db_path, "0042")
+    engine = _create_fk_engine(db_path)
+    watched = ("units", "unit_decisions", "target_sentences", "target_sources", "documents")
+    try:
+        with engine.begin() as conn:
+            _insert_old_bundle(conn)
+            tables = set(inspect(conn).get_table_names())
+            columns = {name: [column["name"] for column in inspect(conn).get_columns(name)] for name in tables}
+            before = {name: conn.execute(text(f"SELECT * FROM {name} ORDER BY 1, 2")).tuples().all() for name in watched}
+
+        command.upgrade(config, "0043")
+
+        with engine.begin() as conn:
+            assert set(inspect(conn).get_table_names()) - tables == {"identity_stop_phrases"}
+            assert {name: [column["name"] for column in inspect(conn).get_columns(name)] for name in tables} == columns
+            assert {name: conn.execute(text(f"SELECT * FROM {name} ORDER BY 1, 2")).tuples().all() for name in watched} == before
+            phrases = conn.execute(text("SELECT phrase FROM identity_stop_phrases ORDER BY id")).scalars().all()
+            assert phrases == ["n/a", "해당 없음", "not applicable", "없음"]
+            assert [normalize_stop_phrase(phrase) for phrase in phrases] == phrases
+            row = {"phrase": "해당 사항 없음", "created_by": "qa.member", "created_at": _NOW}
+            _insert_row(conn, "identity_stop_phrases", **row)
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            _insert_row(conn, "identity_stop_phrases", **row)
+
+        command.downgrade(config, "0042")
+
+        with engine.connect() as conn:
+            assert "identity_stop_phrases" not in inspect(conn).get_table_names()
     finally:
         engine.dispose()
