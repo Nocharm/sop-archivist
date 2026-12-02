@@ -16,6 +16,7 @@ from app.db import get_session
 from app.equis import service as equis_service
 from app.routers.sop_equis import start_lookups
 from app.sop.accept_suggestions import AcceptIn, AcceptKind, AcceptOut, AcceptPreviewOut, accept_suggestions, preview_accept
+from app.sop.children_plan import ChildPairOut, ChildrenPlanIn, plan_children
 from app.sop.constants import MEMBER_ROLES
 from app.sop.decision_steps import DecisionStepIn, DecisionStepResult, record_snapshot_step, redo_step, undo_step
 from app.sop.decisions import (
@@ -197,6 +198,14 @@ async def get_identical_candidates(
     ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
 ) -> list[IdenticalCandidate]:
     return await list_identical_candidates(session, ctx.bundle.id)
+
+
+@router.post("/{bundle_id}/match/children-plan", response_model=list[ChildPairOut])
+async def post_children_plan(
+    body: ChildrenPlanIn, ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+) -> list[ChildPairOut]:
+    """하위 따라 잇기 계획(F18, 공용 계약 C6) — 읽기뿐이라 묶음을 잠그지 않는다(본문이 있어 POST). 점수는 싣지 않는다."""
+    return await plan_children(session, ctx.bundle.id, body)
 
 
 @router.post("/{bundle_id}/match/bulk-confirm", response_model=GroupOut)

@@ -633,3 +633,20 @@ describe("hide this section", () => {
     expect(find(ctx({ target: heading, canHideSection: true, readOnly: true }), "hide_section")).toMatchObject({ enabled: false, reasonKey: "assign.ctx.why.readOnly" });
   });
 });
+
+// 하위 따라 잇기(v1.6.50 F18-R2) - Old 번호 줄에만. 배정 묶음에서 배정 취소와 삭제 사이(삭제는 늘 맨 끝)
+describe("follow children", () => {
+  const assignOf = (over: Partial<AssignMenuContext>) => buildAssignMenu(ctx(over)).assign.map((item) => item.action);
+
+  it("sits between clear and delete on an Old numbered line", () => {
+    expect(assignOf({ canFollowChildren: true })).toEqual(["clear", "follow_children", "delete"]);
+    expect(buildAssignMenu(ctx({ canFollowChildren: true })).assign[1]).toEqual({ action: "follow_children", enabled: true });
+  });
+
+  it("is not offered on other lines, on a deleted or moved line, and is off for a reader", () => {
+    expect(assignOf({})).toEqual(["clear", "delete"]);
+    expect(assignOf({ canFollowChildren: true, isDeleted: true })).toEqual(["clear"]);
+    expect(assignOf({ canFollowChildren: true, isLegacyMove: true })).toEqual(["clear"]);
+    expect(buildAssignMenu(ctx({ canFollowChildren: true, readOnly: true })).assign[1]).toMatchObject({ enabled: false, reasonKey: "assign.ctx.why.readOnly" });
+  });
+});

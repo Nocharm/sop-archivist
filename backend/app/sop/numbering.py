@@ -364,6 +364,15 @@ def _split_parts(number: str) -> list[str] | None:
     return parts if body and all(parts) else None
 
 
+def get_number_tail(number: str | None) -> str | None:
+    """번호의 끝 마디("7.1.3." → "3", "5-003" → "003", "a)" → "a") — 하위 따라 잇기(children_plan)가 다시 매긴 번호끼리 견준다
+    (Old 5.2 ↔ New 2.2). 번호가 없거나 점 기호거나 마디가 비면 None. 대소문자는 접는다."""
+    if not number or number in BULLET_SYMBOLS:
+        return None
+    parts = _split_parts(number)
+    return parts[-1].casefold() if parts else None
+
+
 def _replace_part(number: str, index: int, value: str) -> str:
     """번호의 index번째 마디만 바꾼다 — 사이 글자("." "-")와 끝 글자는 그 줄이 쓰던 그대로다."""
     stripped = number.strip()
