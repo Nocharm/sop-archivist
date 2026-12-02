@@ -15,6 +15,7 @@ from sqlalchemy import ColumnElement, case, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
+from app.sop.ai.apply import close_unused_suggestions
 from app.sop.constants import TRAILING_PARTS
 from app.sop.detach import CONFIRMED, ORIGIN_NEW_DOC
 from app.sop.errors import raise_rule
@@ -310,9 +311,8 @@ def _to_result(section: HiddenSection, link_count: int) -> HiddenSectionResult:
     )
 
 
-async def _count_links(session: AsyncSession, unit_ids: Collection[int]) -> int:
-    """그 New 단위들의 새 문장에 걸린 이음(출처 연결) 수."""
-    target_ids = await _load_target_ids(session, unit_ids) if unit_ids else frozenset()
+async def _count_links(session: AsyncSession, target_ids: Collection[int]) -> int:
+    """그 새 문장들에 걸린 이음(출처 연결) 수."""
     counts = await select_in_chunks(
         session,
         lambda chunk: select(func.count()).select_from(TargetSource).where(TargetSource.target_id.in_(chunk)),
@@ -327,13 +327,15 @@ async def hide_section(
     """New 문서의 본문 제목 하나와 그 아래를 숨긴다 — 표시 한 행만 쓰고 새 문장 · 이음은 그대로 둔다. 잠금 · 커밋은 호출부가 한다.
 
     본문 제목이 아니면 422 not_a_section_heading. 숨길 문장에 이음이 있으면 confirm 없이는 409 hidden_section_has_links{link_count}로
-    화면이 먼저 묻는다(F9-R4). 이미 숨긴 제목이면 그 행을 그대로 돌려준다(두 번 눌러도 한 행).
+    화면이 먼저 묻는다(F9-R4). 이미 숨긴 제목이면 그 행을 그대로 돌려준다(두 번 눌러도 한 행). 숨긴 문장을 덮는 살아 있는 분류 · 묶기
+    제안은 밀어낸다(stale) — 풀어도 돌아오지 않으니 필요하면 Match를 다시 누른다.
     """
     rows = (await _load_section_rows(session, [document.id])).get(document.id, []) if document.side == "new" else []
     found = find_section_units(rows, [heading_unit_id])
     if heading_unit_id not in found:
         raise_rule(422, "not_a_section_heading", unit_id=heading_unit_id)
-    link_count = await _count_links(session, found[heading_unit_id])
+    target_ids = await _load_target_ids(session, found[heading_unit_id]) if found[heading_unit_id] else frozenset()
+    link_count = await _count_links(session, target_ids)
     existing = await session.scalar(
         select(TargetHiddenSection.id).where(
             TargetHiddenSection.document_id == document.id, TargetHiddenSection.heading_unit_id == heading_unit_id
@@ -348,6 +350,8 @@ async def hide_section(
         session.add(mark)
         await session.flush()
         existing = mark.id
+        # 숨긴 문장으로 잇자는 살아 있는 AI 제안은 추천에서 뺀다(F9-R3) — 받은 것이 아니라 채택은 남기지 않는다. 되돌리면 단계가 되살린다
+        await close_unused_suggestions(session, document.bundle_id, target_ids=target_ids)
         record_event(
             session, bundle_id=document.bundle_id, actor=actor, action="section.hide", target_type="unit",
             target_ids=[heading_unit_id], detail={"document_id": document.id, "link_count": link_count},

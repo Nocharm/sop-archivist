@@ -16,9 +16,13 @@ from app.sop.hidden_sections import (
     load_hidden_sections,
     load_hidden_target_ids,
 )
-from app.sop.models import TargetHiddenSection, TargetSentence, TargetSource, Unit, UnitDecision
+from app.sop.models import AiJob, AiSuggestion, TargetHiddenSection, TargetSentence, TargetSource, Unit, UnitDecision
 from tests.access_helpers import run_in_session
-from tests.ai_fixtures import MatchBundle, make_match_bundle
+from tests.ai_fixtures import (
+    MatchBundle,
+    clean_ai_jobs,  # noqa: F401 -- 픽스처는 usefixtures가 이름으로 찾는다
+    make_match_bundle,
+)
 from tests.docx_factory import p, tbl
 from tests.sop_helpers import AUTHOR, REVIEWER, find_unit, get_view
 
@@ -460,3 +464,51 @@ def test_hidden_sentences_are_not_offered_as_candidates(client: TestClient) -> N
     assert written[SUMMARY_LINE] and written[SUB_LINE] and not written[BODY_LINE]
     hidden_tables = [row for row in _get_json(client, bundle, "/written-sentences") if row["kind"] == "table"]
     assert [row["is_hidden"] for row in hidden_tables] == [True]
+
+
+def _add_match_suggestion(bundle: MatchBundle, unit_id: int, new_text: str) -> int:
+    """Old 단위를 그 글의 New 문장에 잇자는 살아 있는 묶기 제안을 DB에 직접 둔다(AI는 판단을 쓰지 않는다)."""
+
+    async def _add(session: AsyncSession) -> int:
+        target_id = await session.scalar(
+            select(TargetSentence.id).where(TargetSentence.bundle_id == bundle.id, TargetSentence.confirmed_text == new_text)
+        )
+        job = AiJob(bundle_id=bundle.id, kind="match", status="done", requested_by="qa.member")
+        session.add(job)
+        await session.flush()
+        suggestion = AiSuggestion(
+            job_id=job.id, bundle_id=bundle.id, kind="match", document_id=bundle.old_document_id, result="applied",
+            content={"unit_ids": [unit_id], "target_ids": [target_id]},
+        )
+        session.add(suggestion)
+        await session.commit()
+        return suggestion.id
+
+    return run_in_session(_add)
+
+
+def _read_results(suggestion_ids: Sequence[int]) -> list[str]:
+    async def _read(session: AsyncSession) -> list[str]:
+        rows = await session.execute(select(AiSuggestion.id, AiSuggestion.result).where(AiSuggestion.id.in_(list(suggestion_ids))))
+        found = dict(rows.tuples().all())
+        return [found[suggestion_id] for suggestion_id in suggestion_ids]
+
+    return run_in_session(_read)
+
+
+@pytest.mark.usefixtures("clean_ai_jobs")
+def test_hiding_takes_back_live_suggestions_into_the_section_and_undo_returns_them(client: TestClient) -> None:
+    # 숨긴 문장으로 잇자는 살아 있는 AI 제안은 추천에서 빠진다(F9-R3) — 보이는 문장으로의 제안은 그대로, 되돌리면 돌아온다
+    bundle = make_match_bundle(client, OLD_BODY, NEW_BODY)
+    old_view = get_view(client, bundle.id, bundle.old_document_id)
+    into_hidden = _add_match_suggestion(bundle, find_unit(old_view, SUMMARY_LINE)["id"], SUMMARY_LINE)
+    into_visible = _add_match_suggestion(bundle, find_unit(old_view, BODY_LINE)["id"], BODY_LINE)
+    heading_id = find_unit(get_view(client, bundle.id, bundle.new_document_id), SUMMARY)["id"]
+
+    assert _post(client, bundle, heading_id, undo={"session": SESSION}).status_code == 201
+
+    assert _read_results([into_hidden, into_visible]) == ["stale", "applied"]
+
+    _step(client, bundle, "undo")
+
+    assert _read_results([into_hidden, into_visible]) == ["applied", "applied"]
