@@ -95,7 +95,7 @@ export default function AssignPage() {
     setConfirmingIdentical, resetScope, setResetScope, slots, newDraft, draftSlotKey, placeResolved, canPlaceClick, pickedSpotKey,
     setCarvePick, carve, carveText, clearCarve, togglePairViewByButton, pairFrom, setPairFrom, mergeArm, keyRange, pairSource, isLeftPairPick, isRightPairPick, captionPickBundle, setCaptionPick, selectToc, openNewCtxMenu,
     openSolo, goToUnit, ctxSections, ctxSide, readCtxReach, bundleRefPending, isLinkedToWritten, captionPendingKeys, docDashboard, openCtxMenu, runUnitEdit,
-    rewrapTable, unwrapTable, unwrapAi, newUnwrapAi, tableFollow, leftTools, rightTools, rightShape, describeEditConfirm, pairGrip, clearNoise, openNoiseReason, splitAtCut, handleOldDoubleClick, handleNewDoubleClick, carveShape,
+    rewrapTable, unwrapTable, unwrapAi, newUnwrapAi, tableFollow, leftTools, rightTools, rightShape, describeEditConfirm, pairGrip, clearNoise, openNoiseReason, hiddenLabels, unhideDocSection, hideAsk, splitAtCut, handleOldDoubleClick, handleNewDoubleClick, carveShape,
     runCtx, revertHeadings, planJoinIn, joinIn, renderOldActions, confirmIdenticalAll, acceptAll,
     pressNewBox, renderPickBar, showNewDoc, jump, handleJoinPick, readJoinAfter, pickJoinMenu, handleFramePress, pickPlaceSpot, pickOwnAiLine, jumpToNew, openNewDoc,
     showInNew, jumpToOld, pickTemplateLine, fillTemplateMissing, isOldDrag, finishPairPick, handleOldClick, markRecHover, revealPick,
@@ -717,6 +717,9 @@ export default function AssignPage() {
                         onPick: (key, unitId) => {
                           if (oldView && !isSolo) selectToc(oldView.document.id, key, unitId, false);
                         },
+                        // 한 단으로 연 New 문서 - 블록은 DELETED가 아니라 HIDDEN이고, 손으로 숨긴 구역도 같은 블록이다(F9 D4). Old 문서는 DELETED 그대로
+                        tone: isSolo ? "hidden" : undefined,
+                        hidden: isSolo && oldView ? { labels: hiddenLabels, onUnhide: (sectionId) => unhideDocSection(oldView.document.id, sectionId) } : undefined,
                       }
                 }
                 // 제목에서 바꾼 조항 묶음 머리(F8b) - Old와 한 단으로 연 New 모두
@@ -933,6 +936,9 @@ export default function AssignPage() {
                         selected: null,
                         onToggle: (key) => setTocOpen((open) => toggleTocOpen(open, key)),
                         onPick: ignoreNoisePick,
+                        // New 문서의 블록은 HIDDEN - 저절로 숨긴 줄과 손으로 숨긴 구역이 같은 모양이다(F9 D4)
+                        tone: "hidden",
+                        hidden: { labels: hiddenLabels, onUnhide: (sectionId) => unhideDocSection(newView.document.id, sectionId) },
                       } : undefined}
                       headingShift={rightTools.headingShift ? { canRevert: canEdit, busy: isGlobalPending, onRevert: (unitIds) => revertHeadings(rightShape, unitIds) } : undefined}
                       unwrap={{ canRewrap: rightTools.unwrap, busy: isGlobalPending, onRewrap: (tableId) => rewrapTable(rightShape, tableId), ai: rightTools.unwrapAi ? newUnwrapAi : undefined, lineGrip: rightTools.lineGrip }}
@@ -1010,6 +1016,16 @@ export default function AssignPage() {
         />
       )}
       {pairFollowAsk && <PairFollowModal options={pairFollowAsk.options} onPick={state.answerPairFollow} onClose={state.cancelPairFollow} />}
+      {hideAsk && (
+        <ConfirmModal
+          title={t("assign.hideSection.askTitle")}
+          summary={t("assign.hideSection.askBody", { n: hideAsk.linkCount })}
+          confirmLabel={t("assign.hideSection.askConfirm")}
+          testId="assign-hide-confirm"
+          onConfirm={state.answerHideAsk}
+          onClose={state.cancelHideAsk}
+        />
+      )}
       {editConfirm && (
         <ConfirmModal
           {...describeEditConfirm(editConfirm)}

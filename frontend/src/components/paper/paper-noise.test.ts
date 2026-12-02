@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 
 import type { DocumentView, ViewBlock, ViewUnit } from "@/lib/api-sop";
+import { listHiddenLabels, markHiddenSections } from "@/lib/hidden-section-model";
 import { LangProvider } from "@/lib/i18n";
 import { buildPaperModel } from "@/lib/paper-model";
 
@@ -51,11 +52,11 @@ const VIEW: DocumentView = {
   ],
 };
 
-function render(over: Partial<Noise> = {}): { host: HTMLElement; noise: Noise } {
+function render(over: Partial<Noise> = {}, view: DocumentView = VIEW): { host: HTMLElement; noise: Noise } {
   const noise: Noise = { canEdit: true, busy: false, onClear: vi.fn(), onReason: vi.fn(), open: new Set(), selected: null, onToggle: vi.fn(), onPick: vi.fn(), ...over };
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const props = { model: buildPaperModel(VIEW), selectedId: null, onUnitClick: vi.fn(), testId: "p", strips: { noise } };
+  const props = { model: buildPaperModel(view), selectedId: null, onUnitClick: vi.fn(), testId: "p", strips: { noise } };
   act(() => createRoot(host).render(createElement(LangProvider, null, createElement(Paper, props))));
   return { host, noise };
 }
@@ -101,5 +102,61 @@ describe("automatically deleted blocks in the paper", () => {
   it("only folds and unfolds for a reader", () => {
     const { host } = render({ canEdit: false, open: new Set([11]) });
     expect(host.querySelectorAll('[data-testid^="p-noise-clear-"], [data-testid^="p-noise-reason-"], [data-testid^="p-noise-unit-"]')).toHaveLength(0);
+  });
+});
+
+// New 문서의 용지(v1.6.50 F9 · D4) - 저절로 숨긴 줄과 손으로 숨긴 구역이 같은 "HIDDEN · 이름 · n문장" 블록이고 둘 다 숨김 풀기. Old는 위의 DELETED 그대로
+describe("hidden blocks in a New paper", () => {
+  // 1장(제목 21 · 문장 22) · 2장(제목 23 · 문장 24 · 표 25와 칸 26) - 2장을 손으로 숨겼다
+  const NEW_VIEW: DocumentView = markHiddenSections({
+    ...VIEW,
+    document: { id: 9, side: "new" } as DocumentView["document"],
+    tables: [{ id: 8, table_index: 0, parent_table_id: null, part: "body", n_rows: 1, n_cols: 1, is_layout: false, is_band: false, anchor: null }],
+    blocks: [
+      makeBlock(1, "목차 .... 1"), makeBlock(2, "1. Purpose", { heading_level: 1 }), makeBlock(3, "본문이다."), makeBlock(4, "2. Summary of Changes", { heading_level: 1 }),
+      makeBlock(5, "요약이다."), makeBlock(6, "칸", { kind: "table_cell", table_id: 8, row_index: 0, col_index: 0 }),
+    ],
+    units: [
+      makeUnit(20, 1, "목차 .... 1", { noise_kind: "toc", status: null }),
+      makeUnit(21, 2, "1. Purpose", { kind: "heading", status: null }), makeUnit(22, 3, "본문이다.", { status: null }),
+      makeUnit(23, 4, "2. Summary of Changes", { kind: "heading", status: null }), makeUnit(24, 5, "요약이다.", { status: null }),
+      makeUnit(25, 6, "", { kind: "table", lang: "neutral", table_id: 8, status: null }), makeUnit(26, 6, "칸", { kind: "cell_sentence", table_id: 8, row_index: 0, group_unit_id: 25, status: null }),
+    ],
+    hidden_sections: [{ id: 70, heading_unit_id: 23, sentence_count: 2, unit_ids: [24, 25, 26] }],
+  });
+  const renderNew = (over: Partial<Noise> = {}) => {
+    const onUnhide = vi.fn();
+    const made = render({ tone: "hidden", hidden: { labels: listHiddenLabels(NEW_VIEW), onUnhide }, ...over }, NEW_VIEW);
+    return { ...made, onUnhide };
+  };
+
+  it("draws the automatic block and the hand-hidden section in the same HIDDEN shape", () => {
+    const { host } = renderNew();
+    const heads = Array.from(host.querySelectorAll('[data-testid^="p-noise-head-"]')).map((el) => el.textContent);
+    expect(heads).toEqual(["HIDDENContents · 1 sentences", "HIDDEN2. Summary of Changes · 2 sentences"]);
+    expect(host.querySelectorAll(".deleted-tag")).toHaveLength(0);
+    // 숨긴 구역의 제목 · 문장 · 표는 박스로 그려지지 않는다(끌어 놓을 자리가 없다) - 보이는 절은 그대로
+    for (const id of [23, 24, 25]) expect(find(host, `p-piece-${id}`)).toBeNull();
+    expect(find(host, "p-piece-22")).not.toBeNull();
+  });
+
+  it("unhides a hand-hidden section as a whole and an automatic block through the same restore edit", () => {
+    const { host, noise, onUnhide } = renderNew({ open: new Set([20, 23]) });
+    expect(find(host, "p-noise-unhide-23")?.textContent).toBe("Unhide");
+    act(() => find(host, "p-noise-unhide-23")?.click());
+    expect(onUnhide).toHaveBeenCalledWith(70);
+    // 손으로 숨긴 구역은 줄 하나만 풀 수 없다 - 줄 끝 단추 · 사유 쓰기가 없다
+    expect(Array.from(host.querySelectorAll('[data-testid^="p-noise-line-"]')).map((el) => el.textContent)).toEqual(["목차 .... 1", "2. Summary of Changes", "요약이다.", "Table 1 (1×1)"]);
+    expect(host.querySelectorAll('[data-testid="p-noise-reason-23"], [data-testid="p-noise-clear-23"], [data-testid="p-noise-unit-clear-24"]')).toHaveLength(0);
+
+    expect(find(host, "p-noise-clear-20")?.textContent).toBe("Unhide");
+    act(() => find(host, "p-noise-clear-20")?.click());
+    expect(noise.onClear).toHaveBeenCalledWith([20]);
+    expect(find(host, "p-noise-unit-clear-20")?.getAttribute("aria-label")).toBe("Unhide");
+  });
+
+  it("gives a reader no Unhide", () => {
+    const { host } = renderNew({ canEdit: false });
+    expect(host.querySelectorAll('[data-testid^="p-noise-unhide-"], [data-testid^="p-noise-clear-"]')).toHaveLength(0);
   });
 });

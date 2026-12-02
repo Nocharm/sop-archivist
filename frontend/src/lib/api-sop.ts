@@ -457,8 +457,11 @@ export interface ViewUnit {
   ref: UnitRefMark | null;
   /** 이 단위의 글이 가리키는 표·그림("표 3"·"아래 표") - 캡션 자기 머리 번호는 빠진다 */
   caption_refs: ViewCaptionRef[];
-  /** 잡음 표시 - 저절로 삭제된 줄(목차 · 본문 앞부분 · 개정 이력): 배정 줄이 없고(남은 수에서 빠짐) Assign 용지가 블록으로 접는다. 편집 clear_noise가 비운다 */
-  noise_kind?: "toc" | "front" | "history" | null;
+  /** 잡음 표시 - 저절로 삭제된 줄(목차 · 본문 앞부분 · 개정 이력): 배정 줄이 없고(남은 수에서 빠짐) Assign 용지가 블록으로 접는다. 편집 clear_noise가 비운다.
+   *  "hidden"은 서버가 보내지 않는다 - 사람이 숨긴 New 구역의 단위에 화면이 단다(hidden-section-model markHiddenSections, 같은 블록으로 접힌다) */
+  noise_kind?: "toc" | "front" | "history" | "hidden" | null;
+  /** 화면이 다는 값 - 이 단위가 든 숨긴 구역(hidden_sections[].id). 서버는 보내지 않는다 */
+  hidden_section_id?: number;
   /** 저절로 삭제된 줄에 적은 사유 - 빈 글이면 종류마다 정한 문구. 편집 set_noise_reason이 쓴다 */
   noise_reason?: string;
   /** 제목 스타일 줄을 문장으로 바꾼 문장(F8b) - Assign의 "제목으로 되돌리기"와 묶음 머리 "[제목 → 문장]". 편집 set_heading이 오간다 */
@@ -524,6 +527,21 @@ export interface DocumentView {
   units: ViewUnit[];
   pairs: ViewPair[];
   edits: { can_undo: boolean; can_redo: boolean };
+  /** 사람이 숨긴 구역(F9, New 문서만) - 제목과 그 아래 단위. 없으면 빈 목록 */
+  hidden_sections?: HiddenSection[];
+}
+
+/** 숨긴 구역 하나 - 범위(unit_ids, 제목은 빼고)와 글 줄 수(sentence_count)는 서버가 정한다 */
+export interface HiddenSection {
+  id: number;
+  heading_unit_id: number;
+  sentence_count: number;
+  unit_ids: number[];
+}
+
+export interface HiddenSectionResult extends HiddenSection {
+  /** 숨긴 문장에 남은 이음 수 - 지우지 않는다(그 Old 줄은 다시 할 일이 된다) */
+  link_count: number;
 }
 
 export type EditOp =
@@ -711,6 +729,19 @@ export function getTableFollow(bundleId: number, docId: number, tableId: number)
 /** 사람이 짝 표를 정한다(null = 짝 없음) - 문서를 바꾸지 않아 revision · 되돌리기 단계가 없다 */
 export function setTableCounterpart(bundleId: number, docId: number, tableId: number, sourceTableId: number | null): Promise<TableCounterpart> {
   return apiFetch<TableCounterpart>(`${buildDocPath(bundleId, docId)}/tables/${tableId}/counterpart`, { method: "PUT", body: JSON.stringify({ source_table_id: sourceTableId }) });
+}
+
+/**
+ * New 문서의 제목 하나와 그 아래를 숨긴다(F9) - 문서를 바꾸지 않아 revision이 없고, undo를 실으면 Assign 되돌리기 한 단계.
+ * 숨길 문장에 이음이 있으면 confirm 없이는 409 hidden_section_has_links{link_count}(화면이 먼저 묻는다)
+ */
+export function hideSection(bundleId: number, docId: number, headingUnitId: number, options: { confirm?: boolean; undo?: UndoMeta } = {}): Promise<HiddenSectionResult> {
+  return apiFetch<HiddenSectionResult>(`${buildDocPath(bundleId, docId)}/hidden-sections`, { method: "POST", body: JSON.stringify({ heading_unit_id: headingUnitId, confirm: options.confirm ?? false, undo: options.undo }) });
+}
+
+/** 숨김을 푼다 - 그 구역의 문장과 이음이 그대로 돌아온다. 되돌리기 한 단계 */
+export function unhideSection(bundleId: number, docId: number, hiddenId: number, undo?: UndoMeta): Promise<void> {
+  return apiFetch<void>(`${buildDocPath(bundleId, docId)}/hidden-sections/${hiddenId}`, { method: "DELETE", body: JSON.stringify({ undo }) });
 }
 
 // 아래 문서 쓰기는 sendDocWrite로 보낸다 - 다시 받기 전에 한 연달은 편집이 낡은 revision으로 409가 나지 않게(doc-revision.ts)

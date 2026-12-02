@@ -15,6 +15,8 @@ import type {
   GroupSaveInput,
   GroupTarget,
   GroupUnit,
+  HiddenSection,
+  HiddenSectionResult,
   NewCandidate,
   PairFollowChoice,
   PairResult,
@@ -70,6 +72,17 @@ export class PracticeUnsupportedError extends Error {
 }
 
 /** 연습에서 판단 · 짝을 만든 사람(자료의 합성 구성원과 같은 값) */
+/** 서버가 업무 규칙으로 거절하는 답 - 화면이 그 답을 받아 이어 가는 길(숨기기 전에 묻기)만 흉내 낸다. 가짜 서버가 그 상태 코드와 detail로 답한다 */
+export class PracticeRuleError extends Error {
+  constructor(
+    readonly status: number,
+    readonly detail: { code: string; [context: string]: unknown },
+  ) {
+    super(`practice rule: ${detail.code}`);
+    this.name = "PracticeRuleError";
+  }
+}
+
 export const PRACTICE_LOGIN = "practice";
 /** 새 Unit · 짝 id의 시작 - 자료의 id(백엔드가 준 작은 수)와 문서 id(900001~)에 겹치지 않는다 */
 export const PRACTICE_FIRST_NEW_ID = 950001;
@@ -249,12 +262,20 @@ export function listUnitRows(state: PracticeState, documentId?: number): UnitRow
   return rows.map((item) => item.row);
 }
 
-/** GET …/written-sentences - 자료의 목록에 새 문장의 출처 · 상태 · revision을 덮어 쓴다 */
+/** 사람이 숨긴 구역의 New 단위(제목 아래) - 모든 New 문서 */
+function listHiddenUnitIds(state: PracticeState): Set<number> {
+  return new Set(Object.values(state.board.views).flatMap((view) => (view.hidden_sections ?? []).flatMap((section) => section.unit_ids)));
+}
+
+/** GET …/written-sentences - 자료의 목록에 새 문장의 출처 · 상태 · revision과 숨김(F9)을 덮어 쓴다 */
 export function listWritten(state: PracticeState): WrittenSentence[] {
+  const hidden = listHiddenUnitIds(state);
   return state.fixture.written.map((sentence) => {
     const target = state.board.targets[sentence.target_id];
-    if (!target) return clone(sentence);
-    return { ...clone(sentence), source_unit_ids: [...target.source_unit_ids], status: target.status, revision: target.revision };
+    // 숨긴 줄에만 얹는다 - 숨긴 것이 없으면 자료 그대로다(첫 응답이 자료와 같다)
+    const mark = sentence.new_unit_id != null && hidden.has(sentence.new_unit_id) ? { is_hidden: true } : {};
+    if (!target) return { ...clone(sentence), ...mark };
+    return { ...clone(sentence), source_unit_ids: [...target.source_unit_ids], status: target.status, revision: target.revision, ...mark };
   });
 }
 
@@ -748,6 +769,71 @@ export function confirmPair(state: PracticeState, docId: number, pairId: number,
   recordStep(state, undo, "pair");
   pair.status = "confirmed";
   return { document_revision: bumpDocRevision(state, docId), pair: clone(pair) };
+}
+
+// ── New 구역 숨기기(v1.6.50 F9) ──
+
+/** 숨긴 구역의 "n문장"에 세는 단위 - 백엔드 hidden_sections.SENTENCE_KINDS */
+const HIDDEN_SENTENCE_KINDS: ReadonlySet<string> = new Set(["sentence", "cell_sentence", "caption"]);
+/** 본문 흐름의 부분 - 그 밖(머리말 · 꼬리말 · 각주)이 나오면 구역이 끝난다 */
+const FLOW_PARTS: ReadonlySet<string> = new Set(["body", "textbox"]);
+/** 단계가 있는 문서의 단계 없는 제목 - 가장 낮은 수준 */
+const LEAF_LEVEL = 99;
+
+/**
+ * 제목 아래 숨길 단위(다음 같은 · 높은 수준 제목 전까지) - 본문 제목이 아니면 null.
+ * 백엔드 hidden_sections.find_section_units의 연습용 간이판이다: 제목 스타일의 단계만 보고 띠 표 번호의 단계는 보지 않는다(연습 자료에 띠 표 제목이 없다)
+ */
+function listSectionUnits(view: DocumentView, headingUnitId: number): ViewUnit[] | null {
+  const blocks = new Map(view.blocks.map((block) => [block.id, block]));
+  const isFlow = (unit: ViewUnit) => FLOW_PARTS.has(blocks.get(unit.block_id)?.part ?? "");
+  const order = [...view.units].sort((a, b) => a.pos_seq - b.pos_seq || (a.spans[0]?.[1] ?? -1) - (b.spans[0]?.[1] ?? -1) || a.id - b.id);
+  const at = order.findIndex((unit) => unit.id === headingUnitId);
+  const heading = order[at];
+  if (view.document.side !== "new" || !heading || heading.kind !== "heading" || heading.noise_kind || !isFlow(heading)) return null;
+  const hasLevels = order.some((unit) => unit.kind === "heading" && isFlow(unit) && (blocks.get(unit.block_id)?.heading_level ?? null) !== null);
+  const readLevel = (unit: ViewUnit) => blocks.get(unit.block_id)?.heading_level ?? (hasLevels ? LEAF_LEVEL : 1);
+  const below: ViewUnit[] = [];
+  for (const unit of order.slice(at + 1)) {
+    if (!isFlow(unit) || (unit.kind === "heading" && readLevel(unit) <= readLevel(heading))) break;
+    below.push(unit);
+  }
+  return below;
+}
+
+/** POST …/hidden-sections - 표시 한 줄만 더한다(새 문장 · 이음은 그대로). 이음이 있으면 confirm 없이는 409로 먼저 묻는다(화면이 확인 창을 연다) */
+export function hideSection(state: PracticeState, docId: number, body: { heading_unit_id: number; confirm?: boolean; undo?: UndoMeta }): HiddenSectionResult {
+  const view = findView(state, docId);
+  const below = listSectionUnits(view, body.heading_unit_id);
+  if (below === null) throw new PracticeRuleError(422, { code: "not_a_section_heading", unit_id: body.heading_unit_id });
+  const unitIds = new Set(below.map((unit) => unit.id));
+  const linkCount = state.fixture.written
+    .filter((sentence) => sentence.new_unit_id != null && unitIds.has(sentence.new_unit_id))
+    .reduce((sum, sentence) => sum + (state.board.targets[sentence.target_id]?.source_unit_ids.length ?? 0), 0);
+  const sections = view.hidden_sections ?? [];
+  let section = sections.find((item) => item.heading_unit_id === body.heading_unit_id);
+  if (!section) {
+    if (linkCount > 0 && !body.confirm) throw new PracticeRuleError(409, { code: "hidden_section_has_links", link_count: linkCount });
+    recordStep(state, body.undo, "hide_section");
+    section = {
+      id: takeId(state),
+      heading_unit_id: body.heading_unit_id,
+      sentence_count: below.filter((unit) => HIDDEN_SENTENCE_KINDS.has(unit.kind) && !unit.noise_kind).length,
+      unit_ids: below.map((unit) => unit.id),
+    } satisfies HiddenSection;
+    view.hidden_sections = [...sections, section];
+  }
+  return { ...clone(section), link_count: linkCount };
+}
+
+/** DELETE …/hidden-sections/{id} - 표시를 지운다. 그 구역의 문장과 이음이 그대로 돌아온다 */
+export function unhideSection(state: PracticeState, docId: number, hiddenId: number, undo?: UndoMeta): number {
+  const view = findView(state, docId);
+  const section = (view.hidden_sections ?? []).find((item) => item.id === hiddenId);
+  if (!section) throw new PracticeRuleError(404, { code: "hidden_section_not_found", hidden_id: hiddenId });
+  recordStep(state, undo, "unhide_section");
+  view.hidden_sections = (view.hidden_sections ?? []).filter((item) => item.id !== hiddenId);
+  return section.heading_unit_id;
 }
 
 // ── 되돌리기 · 다시 하기(D8) ──

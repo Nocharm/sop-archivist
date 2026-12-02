@@ -8,6 +8,7 @@ import type { AssignKeyId } from "../assign-keymap";
 import { PRACTICE_BUNDLE_ID } from "../practice-route";
 
 import {
+  PracticeRuleError,
   PracticeUnsupportedError,
   applyEdit,
   bulkDecide,
@@ -18,6 +19,7 @@ import {
   createPracticeState,
   deletePair,
   hasDocument,
+  hideSection,
   listCandidates,
   listRemarks,
   listUnitRows,
@@ -27,6 +29,7 @@ import {
   readView,
   saveGroup,
   stepDecision,
+  unhideSection,
   type BulkDecideBody,
   type EditBody,
   type GroupSaveBody,
@@ -50,7 +53,9 @@ export type PracticeWriteRoute =
   | "pairs"
   | "pairs/delete"
   | "pairs/batch"
-  | "pairs/confirm";
+  | "pairs/confirm"
+  | "hidden-sections"
+  | "hidden-sections/delete";
 
 /** 한 일 기록 한 줄 - 과제 판정이 읽는다. append-only라 되돌려도 줄지 않는다(D9) */
 export type PracticeLogEntry =
@@ -253,9 +258,26 @@ const ROUTES: Route[] = [
       return { status: 200, body: deletePair(state, readId(match, 2), readId(match, 3), undo), entry: { route: "pairs/delete", undoOp: undo?.op, unitIds: [] } };
     },
   },
+  // New 구역 숨기기 · 풀기(v1.6.50 F9) - 기록의 unitIds는 그 구역의 제목
+  {
+    method: "POST",
+    pattern: new RegExp(String.raw`^${BUNDLE}/documents/(\d+)/hidden-sections$`),
+    handle: ({ state, match, body }) => {
+      const input = body as Parameters<typeof hideSection>[2];
+      return { status: 201, body: hideSection(state, readId(match, 2), input), entry: { route: "hidden-sections", undoOp: input.undo?.op, unitIds: [input.heading_unit_id] } };
+    },
+  },
+  {
+    method: "DELETE",
+    pattern: new RegExp(String.raw`^${BUNDLE}/documents/(\d+)/hidden-sections/(\d+)$`),
+    handle: ({ state, match, body }) => {
+      const undo = (body as Pick<EditBody, "undo"> | undefined)?.undo;
+      return { status: 204, entry: { route: "hidden-sections/delete", undoOp: undo?.op, unitIds: [unhideSection(state, readId(match, 2), readId(match, 3), undo)] } };
+    },
+  },
 ];
 
-/** 가짜 서버가 흉내 내는 경로 수 - 시험이 설계 §5의 25 + 원본 자리 1(원본 보기 설계 §5.7) + 한 번에 맺기 1(F2-R5)과 맞춘다 */
+/** 가짜 서버가 흉내 내는 경로 수 - 시험이 설계 §5의 25 + 원본 자리 1(원본 보기 설계 §5.7) + 한 번에 맺기 1(F2-R5) + 구역 숨기기 · 풀기 2(F9)와 맞춘다 */
 export const PRACTICE_ROUTE_COUNT = ROUTES.length;
 
 /** 합칠 Unit 모두가 같은 짝이다 */
@@ -315,6 +337,8 @@ export async function handlePracticeRequest(method: string, path: string, body?:
     return buildResponse(reply.status, reply.body);
   } catch (err) {
     if (err instanceof PracticeUnsupportedError) return buildUnsupported(err.what);
+    // 실제 서버의 업무 규칙 거절과 같은 꼴 - 화면이 같은 길(확인 창 · 알림)로 받는다
+    if (err instanceof PracticeRuleError) return buildResponse(err.status, { detail: err.detail });
     // 가짜 서버의 버그 - 실제 서버의 500과 같은 길로 화면에 알린다
     console.error("practice server failed", { method, path: url.pathname, err });
     return buildResponse(500, { detail: "practice server error" });

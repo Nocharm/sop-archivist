@@ -22,6 +22,7 @@ import {
   getTableCounterpart,
   getToBe,
   getUnitRef,
+  hideSection,
   listAllUnits,
   listDocuments,
   listIdenticalCandidates,
@@ -31,8 +32,10 @@ import {
   listSuggestions,
   listWrittenSentences,
   resetAssignments,
+  redoDecision,
   saveGroup,
   undoDecision,
+  unhideSection,
   type GroupSaveInput,
   type SaveOp,
   type UnitRow,
@@ -41,7 +44,7 @@ import { PRACTICE_BUNDLE_ID, PRACTICE_PATH } from "../practice-route";
 
 import { PRACTICE_ROUTE_COUNT, handlePracticeRequest, notePracticeAct, readPracticeSnapshot, resetPracticeServer, subscribePractice, type PracticeLogEntry } from "./practice-server";
 import { listAchieved } from "./practice-tasks";
-import { TEST_OLD_DOC, TEST_TABLE, TEST_TARGETS, TEST_UNITS as U, buildPracticeTestFixture } from "./practice-test-fixture";
+import { TEST_NEW_DOC, TEST_OLD_DOC, TEST_TABLE, TEST_TARGETS, TEST_UNITS as U, buildPracticeTestFixture } from "./practice-test-fixture";
 
 const B = PRACTICE_BUNDLE_ID;
 const SESSION = "practice-test";
@@ -80,9 +83,51 @@ async function catchApiError(promise: Promise<unknown>): Promise<ApiError> {
   return err;
 }
 
+// New 구역 숨기기(v1.6.50 F9) - 새 쓰기 경로는 연습에서도 돈다(G13): 이음이 있으면 먼저 묻고, 숨긴 문장은 목록에 숨김으로 실리고, 되돌리기 한 번에 돌아온다
+describe("hiding a New section in practice", () => {
+  const NEW_HEADING = 201;
+
+  it("asks first when the section has links, hides on confirm, and undo, redo and unhide bring it back", async () => {
+    const undo = { session: SESSION };
+    await saveGroup(B, buildSave([U.pairAKo, U.pairAEn], "confirm", TEST_TARGETS.aPrime), { ...undo, op: "link" });
+
+    const asked = await catchApiError(hideSection(B, TEST_NEW_DOC, NEW_HEADING, { undo }));
+    expect(asked.status).toBe(409);
+    expect(asked.rule).toEqual({ code: "hidden_section_has_links", link_count: 2 });
+    expect((await getDocumentView(B, TEST_NEW_DOC)).hidden_sections ?? []).toEqual([]);
+
+    const hidden = await hideSection(B, TEST_NEW_DOC, NEW_HEADING, { confirm: true, undo });
+    expect(hidden).toMatchObject({ heading_unit_id: NEW_HEADING, sentence_count: 2, unit_ids: [202, 203], link_count: 2 });
+    expect((await getDocumentView(B, TEST_NEW_DOC)).hidden_sections).toEqual([{ id: hidden.id, heading_unit_id: NEW_HEADING, sentence_count: 2, unit_ids: [202, 203] }]);
+    const written = await listWrittenSentences(B);
+    expect(written.map((item) => item.is_hidden)).toEqual([true, true]);
+    // 이음은 그대로다
+    expect(written[0].source_unit_ids).toEqual([U.pairAKo, U.pairAEn]);
+    expect(listWrites().at(-1)).toMatchObject({ route: "hidden-sections", unitIds: [NEW_HEADING] });
+
+    expect((await undoDecision(B, SESSION)).op).toBe("hide_section");
+    expect((await getDocumentView(B, TEST_NEW_DOC)).hidden_sections ?? []).toEqual([]);
+    expect((await listWrittenSentences(B)).map((item) => item.is_hidden === true)).toEqual([false, false]);
+
+    await redoDecision(B, SESSION);
+    expect((await getDocumentView(B, TEST_NEW_DOC)).hidden_sections?.map((section) => section.id)).toEqual([hidden.id]);
+
+    await unhideSection(B, TEST_NEW_DOC, hidden.id, undo);
+    expect((await getDocumentView(B, TEST_NEW_DOC)).hidden_sections ?? []).toEqual([]);
+    expect((await undoDecision(B, SESSION)).op).toBe("unhide_section");
+    expect((await listWrittenSentences(B)).map((item) => item.is_hidden)).toEqual([true, true]);
+  });
+
+  it("refuses a line that is not a body heading the way the server does", async () => {
+    const refused = await catchApiError(hideSection(B, TEST_NEW_DOC, 202));
+    expect(refused.status).toBe(422);
+    expect(refused.rule?.code).toBe("not_a_section_heading");
+  });
+});
+
 describe("practice requests never reach the real server", () => {
   it("answers every read Assign makes on the practice bundle", async () => {
-    expect(PRACTICE_ROUTE_COUNT).toBe(27);
+    expect(PRACTICE_ROUTE_COUNT).toBe(29);
     expect((await getBundle(B)).my_role).toBe("author");
     expect((await listDocuments(B)).map((doc) => doc.id)).toEqual([TEST_OLD_DOC, 900002]);
     expect((await getDocumentView(B, TEST_OLD_DOC)).units.length).toBe(12);

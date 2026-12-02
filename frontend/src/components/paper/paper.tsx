@@ -39,7 +39,8 @@ import { buildHeadingShiftGroups, readHeadingShiftHead, type HeadingShiftGroup }
 import { getPairHint, type PairHint, type PairHintUnit } from "@/lib/pair-hint-model";
 import type { PickScope } from "@/lib/pick-scope-model";
 import { isDeletedLineOpen, readDeletedLine, type DeletedFold, type DeletedLine } from "@/lib/deleted-fold-model";
-import { buildNoiseBlock, describeNoiseUnit, listNoiseBlocks, readNoiseReason, shouldJoinNoiseCard, type NoiseKind } from "@/lib/toc-block-model";
+import type { HiddenSectionLabel } from "@/lib/hidden-section-model";
+import { buildNoiseBlock, describeNoiseUnit, listNoiseBlocks, readNoiseJoinKey, readNoiseReason, shouldJoinNoiseCard, type NoiseKind } from "@/lib/toc-block-model";
 import { findUnwrapHeads, getRowUnwrapTable, getTableNumber } from "@/lib/unwrap-model";
 import { isUnwrapSuggestionUnchanged, readUnwrapMoves, type UnwrapLineMove } from "@/lib/unwrap-ai-model";
 import { buildStripRows } from "@/lib/figure-spot-model";
@@ -93,6 +94,12 @@ export interface QueueChip {
 function readNoiseKind(row: PaperRow | undefined, units: ReadonlyMap<number, ViewUnit>): NoiseKind | null {
   const unitId = row === undefined ? null : readRowUnitId(row);
   return unitId === null ? null : (units.get(unitId)?.noise_kind ?? null);
+}
+
+/** 그 줄이 든 블록을 가르는 값(종류 · 사람이 숨긴 구역) - 이웃한 줄을 한 카드로 묶을지 본다 */
+function readNoiseJoin(row: PaperRow | undefined, units: ReadonlyMap<number, ViewUnit>): string | null {
+  const unitId = row === undefined ? null : readRowUnitId(row);
+  return unitId === null ? null : readNoiseJoinKey(units.get(unitId));
 }
 
 /** 접기에서 줄이 맞는지 볼 단위 - 표는 표 단위와 칸 안 문장 단위 모두, 표·그림은 머리 줄의 캡션 단위도 */
@@ -299,6 +306,11 @@ interface PaperProps {
       selected: { key: number; unitId: number | null } | null;
       onToggle: (key: number) => void;
       onPick: (key: number, unitId: number | null) => void;
+      /** New 문서의 용지 - 블록을 "DELETED" 대신 "HIDDEN · 이름 · n문장"으로, 삭제 취소를 "숨김 풀기"로 부른다(v1.6.50 F9 D4: New는 지우는 것이 아니라
+       *  최종 문서에 안 나올 줄을 숨기는 것이다). 저절로 숨긴 줄의 일(사유 · clear_noise)은 그대로다. Old는 주지 않는다(DELETED 그대로) */
+      tone?: "hidden";
+      /** 사람이 숨긴 구역(noise_kind "hidden", lib/hidden-section-model) - 구역마다 같은 모양의 블록 하나, 머리의 단추는 "숨김 풀기"(onUnhide) 하나고 줄에는 단추가 없다 */
+      hidden?: { labels: ReadonlyMap<number, HiddenSectionLabel>; onUnhide: (sectionId: number) => void };
     };
     /** Assign - 제목에서 바꾼 조항 묶음마다 첫 줄 위에 머리 "[제목 → 문장] 제목 n개를 문장 짝 m개로 · ↺ 제목으로"(F8b).
      *  canRevert면 "↺ 제목으로"가 onRevert(묶음의 바꾼 문장들)로 편집 set_heading(제목으로)을 부른다 */
@@ -592,7 +604,7 @@ export function Paper({
       for (const row of section.rows) {
         const last = cards[cards.length - 1];
         // 연달아 오는 같은 종류의 저절로 삭제된 줄은 한 카드(블록) - 덩어리 나누기가 블록을 가르지 않는다
-        const joinsNoise = hasNoise && shouldJoinNoiseCard(readNoiseKind(last?.[last.length - 1], model.units), readNoiseKind(row, model.units));
+        const joinsNoise = hasNoise && shouldJoinNoiseCard(readNoiseJoin(last?.[last.length - 1], model.units), readNoiseJoin(row, model.units));
         if (last && (cardTops.has(readRowUnitId(row) ?? -1) || joinsNoise)) last.push(row);
         else cards.push([row]);
       }
@@ -1808,8 +1820,14 @@ export function Paper({
     const isBusy = noise.busy || block.unitIds.some(isLocked);
     const width = readTabWidth(rows[0]);
     const prefix = `${testId}-noise`;
-    const name = t(`assign.noise.name.${block.kind}`);
-    const reason = readNoiseReason(block, t);
+    // 사람이 숨긴 구역 - 이름은 제목, 수는 서버가 센 문장 수. 풀기는 구역째 하나뿐이다(줄 하나만 풀 수 없다)
+    const section = block.kind === "hidden" && block.sectionId !== undefined ? noise.hidden?.labels.get(block.sectionId) : undefined;
+    const isHand = block.kind === "hidden";
+    const isHiddenTone = noise.tone === "hidden" || isHand;
+    const name = isHand ? (section?.title ?? "") : t(`assign.noise.name.${block.kind}`);
+    const reason = isHand ? t("assign.hideSection.tip") : readNoiseReason(block, t);
+    const headText = isHiddenTone ? t("assign.hideSection.head", { name, n: section?.sentenceCount ?? block.counts.total }) : t("assign.noise.head", { name, n: block.counts.total, reason });
+    const onUnhide = noise.hidden?.onUnhide;
     // 단추가 속한 블록 · 줄을 함께 고른다 - 앞서 고른 줄에 이어 누른 글쇠(↵ · Del · H)가 떨어지지 않게
     const pressAct = (unitId: number | null, run: () => void) => {
       noise.onPick(block.key, unitId);
@@ -1818,7 +1836,7 @@ export function Paper({
     return (
       <div key={`noise-${block.key}`} className="strip-row">
         <span className="strip-lead-gap" style={{ width: width + STRIP_LEAD_EXTRA }} />
-        <div className="toc-block" data-kind={block.kind} data-open={isOpen ? "" : undefined} data-sel={picked !== null && picked.unitId === null ? "" : undefined} data-testid={`${prefix}-${block.key}`}>
+        <div className="toc-block" data-kind={block.kind} data-tone={isHiddenTone ? "hidden" : undefined} data-open={isOpen ? "" : undefined} data-sel={picked !== null && picked.unitId === null ? "" : undefined} data-testid={`${prefix}-${block.key}`}>
           <div className="toc-head-row noise-head-row">
             <button
               type="button"
@@ -1833,16 +1851,23 @@ export function Paper({
               }}
             >
               <ChevronRight size={13} strokeWidth={1.75} className="toc-chevron" aria-hidden />
-              <span className="deleted-tag">{t("paper.deleted.tag")}</span>
-              <span className="toc-head-text">{t("assign.noise.head", { name, n: block.counts.total, reason })}</span>
+              {isHiddenTone ? <span className="hidden-tag">{t("paper.hidden.tag")}</span> : <span className="deleted-tag">{t("paper.deleted.tag")}</span>}
+              <span className="toc-head-text">{headText}</span>
             </button>
-            {noise.canEdit && (
+            {noise.canEdit && isHand && onUnhide && block.sectionId !== undefined && (
+              <span className="noise-acts">
+                <button type="button" className="btn noise-act" disabled={isBusy} data-testid={`${prefix}-unhide-${block.key}`} onClick={() => onUnhide(block.sectionId ?? -1)}>
+                  {t("assign.hideSection.unhide")}
+                </button>
+              </span>
+            )}
+            {noise.canEdit && !isHand && (
               <span className="noise-acts">
                 <button type="button" className="btn noise-act" disabled={isBusy} data-testid={`${prefix}-reason-${block.key}`} onClick={() => pressAct(null, () => noise.onReason(block.unitIds))}>
                   {t("assign.noise.write")}
                 </button>
                 <button type="button" className="btn noise-act" disabled={isBusy} data-testid={`${prefix}-clear-${block.key}`} onClick={() => pressAct(null, () => noise.onClear(block.unitIds))}>
-                  {t("assign.noise.clearAll")}
+                  {t(isHiddenTone ? "assign.hideSection.unhide" : "assign.noise.clearAll")}
                 </button>
               </span>
             )}
@@ -1866,16 +1891,16 @@ export function Paper({
                         {line.text}
                       </button>
                       {block.reason.isMixed && line.reason !== "" && <span className="noise-line-reason" data-tip={line.reason}>{line.reason}</span>}
-                      {noise.canEdit && (
+                      {noise.canEdit && !isHand && (
                         <span className="mbtn-set noise-line-acts">
                           <button type="button" className={getMorphClassName("default", false)} aria-label={t("assign.noise.write")} disabled={isBusy} data-testid={`${prefix}-unit-reason-${line.unitId}`} onClick={() => pressAct(line.unitId, () => noise.onReason([line.unitId]))}>
                             <FilePen size={14} strokeWidth={1.5} aria-hidden />
                             <span className="mbtn-label" aria-hidden>{t("assign.noise.write")}</span>
                           </button>
-                          <button type="button" className={getMorphClassName("default", isPicked)} aria-label={t("assign.noise.clear")} disabled={isBusy} data-testid={`${prefix}-unit-clear-${line.unitId}`} onClick={() => pressAct(line.unitId, () => noise.onClear([line.unitId]))}>
+                          <button type="button" className={getMorphClassName("default", isPicked)} aria-label={t(isHiddenTone ? "assign.hideSection.unhide" : "assign.noise.clear")} disabled={isBusy} data-testid={`${prefix}-unit-clear-${line.unitId}`} onClick={() => pressAct(line.unitId, () => noise.onClear([line.unitId]))}>
                             <Undo2 size={14} strokeWidth={1.5} aria-hidden />
                             <span className="mbtn-label" aria-hidden>
-                              {t("assign.noise.clear")} {isPicked && <kbd>{formatAssignKey("clear")}</kbd>}
+                              {t(isHiddenTone ? "assign.hideSection.unhide" : "assign.noise.clear")} {isPicked && <kbd>{formatAssignKey("clear")}</kbd>}
                             </span>
                           </button>
                         </span>
@@ -2213,7 +2238,7 @@ export function Paper({
       <PaperChunk
         key={key}
         live={nearChunks === null || (chunk.index >= nearChunks.from && chunk.index <= nearChunks.to) || liveChunkIds.has(chunk.index)}
-        deps={[...own, t, testId, dragBoxes, pickWholeBundle, strips?.noise?.busy, strips?.noise?.canEdit, shiftGroups, strips?.headingShift?.busy, strips?.headingShift?.canRevert, unwrapHeads, strips?.unwrap?.busy, strips?.unwrap?.canRewrap, strips?.unwrap?.ai?.enabled, strips?.unwrap?.ai?.busy, strips?.unwrap?.follow?.answers, followRows, strips?.unwrap?.follow?.plan?.each, unwrapAiPreviews, unwrapOrders, unwrapAiMoves, strips?.mergeArm, chunkPending[chunk.index], chunkDeleted[chunk.index], chunkNumbers[chunk.index], chunkNoise[chunk.index], overlay ? overlay.keyOf(chunk.unitIds) : "", readCheckKey(rowChecks, chunk.rows.map((row) => row.key))]}
+        deps={[...own, t, testId, dragBoxes, pickWholeBundle, strips?.noise?.busy, strips?.noise?.canEdit, strips?.noise?.tone, strips?.noise?.hidden?.labels, shiftGroups, strips?.headingShift?.busy, strips?.headingShift?.canRevert, unwrapHeads, strips?.unwrap?.busy, strips?.unwrap?.canRewrap, strips?.unwrap?.ai?.enabled, strips?.unwrap?.ai?.busy, strips?.unwrap?.follow?.answers, followRows, strips?.unwrap?.follow?.plan?.each, unwrapAiPreviews, unwrapOrders, unwrapAiMoves, strips?.mergeArm, chunkPending[chunk.index], chunkDeleted[chunk.index], chunkNumbers[chunk.index], chunkNoise[chunk.index], overlay ? overlay.keyOf(chunk.unitIds) : "", readCheckKey(rowChecks, chunk.rows.map((row) => row.key))]}
         isFold={hasFold}
         render={render}
       />

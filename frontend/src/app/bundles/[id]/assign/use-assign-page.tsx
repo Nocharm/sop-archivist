@@ -29,11 +29,12 @@ import { useBoxDrag } from "@/lib/use-box-drag";
 import { findLastStep } from "@/lib/destination-manage-model";
 import { buildDocTools } from "@/lib/doc-tools-model";
 import { describeNewTableAsk, readEditAsk, type EditAsk } from "@/lib/edit-ask-model";
+import { canHideSection, listHiddenLabels, markHiddenSections, readHiddenLinkCount, type HiddenSectionLabel } from "@/lib/hidden-section-model";
 import { isKeyRangeLive, listBulkActions, listKeyWalk, listLinkKeys, listNewRows, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, pressOldRow, readOldPress, startNewKeyRange, startOldKeyRange, stepNewKeyRange, stepOldKeyRange, NO_OLD_PICKS, type KeyRange, type MultiRow, type OldPicks, type OldPress } from "@/lib/multi-pick-model";
 import { findSplitBlock, readSplitOffsets } from "@/lib/split-ai-tabs-model";
 import { pickPairPiece, planPairLanguages, type JoinKind, type JoinPlan } from "@/lib/split-menu-model";
 import { listAppliedSuggestions, requestAi, setSuggestionAdoption, type AiKind, type AiScope } from "@/lib/api-manage";
-import { addToBeDoc, addWiStep, acceptSuggestions, MAX_ACCEPT, bulkDecide, confirmPair, createPair, createPairs, deletePair, editUnits, clearDecisions, confirmMatchesInBulk, getComposedDoc, getDocumentView, getGroupByTarget, getUnitRef, getGroupByUnit, getTableCounterpart, getToBe, listDocuments, listIdenticalCandidates, listNewCandidates, listSuggestions, listWrittenSentences, redoDecision, listOpenTranslations, removeToBeDoc, removeWiStep, resetAssignments, saveGroup, setTableCounterpart, undoDecision, updateCaptionRef, type AcceptKind, type AiSuggestion, type ComposedDoc, type ComposedItem, type DecisionStepResult, type DocumentView, type EditOp, type EditResult, type Group, type GroupSaveInput, type NewCandidate, type OpenTranslation, type PairFollow, type PairFollowChoice, type TableCounterpart, type ToBe, type UndoMeta, type UnitRefDetail, type UnitRow, type ViewUnit, type WrittenSentence } from "@/lib/api-sop";
+import { addToBeDoc, addWiStep, acceptSuggestions, MAX_ACCEPT, bulkDecide, confirmPair, createPair, createPairs, deletePair, editUnits, clearDecisions, confirmMatchesInBulk, getComposedDoc, getDocumentView, getGroupByTarget, getUnitRef, getGroupByUnit, getTableCounterpart, getToBe, hideSection, listDocuments, listIdenticalCandidates, listNewCandidates, listSuggestions, listWrittenSentences, redoDecision, listOpenTranslations, removeToBeDoc, removeWiStep, resetAssignments, saveGroup, setTableCounterpart, undoDecision, unhideSection, updateCaptionRef, type AcceptKind, type AiSuggestion, type ComposedDoc, type ComposedItem, type DecisionStepResult, type DocumentView, type EditOp, type EditResult, type Group, type GroupSaveInput, type NewCandidate, type OpenTranslation, type PairFollow, type PairFollowChoice, type TableCounterpart, type ToBe, type UndoMeta, type UnitRefDetail, type UnitRow, type ViewUnit, type WrittenSentence } from "@/lib/api-sop";
 import { listRefCandidates } from "@/lib/caption-ref-model";
 import { isBundleKind, isCaptionGate, listCaptionPendingRowKeys, makeIsLinkedToWritten, type CaptionUnit } from "@/lib/caption-model";
 import { buildBlockPlaces, getCaptionMotion, isCaptionableText, listCaptionHolders, resolveCaptionDetach, resolveCaptionDrop, type CaptionDetach, type CaptionDrop } from "@/lib/caption-slot-model";
@@ -680,7 +681,8 @@ export function useAssignPage() {
     return block === null ? null : { docId: tocPick.docId, unitId: tocPick.unitId, block };
   }, [tocPick, viewList, t]);
   const [soloKey, setSoloKey] = useState(0);
-  const newLoad = useLoaded<DocumentView | null>(() => (newDocFile !== null ? getDocumentView(bundleId, newDocFile) : Promise.resolve(null)), `${bundleId}:${newDocFile ?? ""}:${soloKey}`);
+  // 사람이 숨긴 구역의 단위는 받자마자 블록 표시를 단다(F9, markHiddenSections) - 용지 · 메뉴 · 짝 · 나누기가 저절로 숨긴 줄처럼 다룬다
+  const newLoad = useLoaded<DocumentView | null>(() => (newDocFile !== null ? getDocumentView(bundleId, newDocFile).then(markHiddenSections) : Promise.resolve(null)), `${bundleId}:${newDocFile ?? ""}:${soloKey}`);
   // 표 벗기기 · 다시 표로의 풀기 전환(걷기 · 펼치기 · 붙이기, F10) - Old 칸 안에서 바뀌는 표를 찾고 잰다.
   // 큐가 누른 순간 시작하고, 받은 보기를 고름에 알릴 때 따라가기 스크롤을 전환 뒤로 미루므로(B3) 둘보다 먼저 둔다
   const oldPaneRef = useRef<HTMLElement | null>(null);
@@ -932,6 +934,8 @@ export function useAssignPage() {
   const viewOf = (docId: number | undefined) => (viewList ?? []).find((view) => view.document.id === docId) ?? null;
   const [manualOldDoc, setManualOldDoc] = useState<number | null>(null);
   const newView = newDocFile !== null && newLoad.data?.document.id === newDocFile ? newLoad.data : null;
+  // 그 문서의 숨긴 구역 머리(제목 · 문장 수) - 한 단 · 양 단의 New 용지가 같은 것을 그린다
+  const hiddenLabels = useMemo(() => (newView ? listHiddenLabels(newView) : NO_HIDDEN_LABELS), [newView]);
   const soloView = isSolo && newView?.document.id === soloDocId ? newView : null;
   const oldView = isSolo ? soloView : viewOf(row?.documentId ?? manualOldDoc ?? oldDocIds[0]);
   // AI 추천 일괄 수락 - 상단 바 AI 알약 메뉴가 연다(그 알약은 묶음을 몰라 이 화면이 묶음·지금 Old 문서의 건수를 올려 둔다, 설계 §5 3-1)
@@ -1319,6 +1323,9 @@ export function useAssignPage() {
   const [editConfirm, setEditConfirm] = useState<{ ask: EditAsk; command: ConfirmableCommand; askId: string | null } | null>(null);
   // 이음이 다른 두 문장을 짝으로 맺을 때 - 서버가 409 pair_fates_differ로 고를 따르기를 알리면 창이 묻고 고른 대로 같은 맺기를 다시 보낸다(F2-R2 · R6)
   const [pairFollowAsk, setPairFollowAsk] = useState<{ askId: string; options: PairFollow[]; resend: (choice: PairFollowChoice) => WriteCommand } | null>(null);
+  // 숨길 구역에 이음이 있을 때 - 서버가 409 hidden_section_has_links로 그 수를 알리면 창이 묻고, 확인하면 같은 숨기기를 confirm을 실어 그 자리에서 다시 보낸다(F9-R4 · D10)
+  const [hideAsk, setHideAsk] = useState<{ askId: string; linkCount: number; resend: () => WriteCommand } | null>(null);
+  const hideResends = useRef(new WeakMap<WriteCommand, () => WriteCommand>());
   // 끌어 맺기(묶음 전체 명령)를 따르기를 실어 다시 세우는 법 - 보낸 명령 그대로를 열쇠로(큐는 묶음 전체 명령을 바꿔 싣지 않는다)
   const pairDropResends = useRef(new WeakMap<WriteCommand, (choice: PairFollowChoice) => WriteCommand>());
   // 되돌리기 기록은 이 화면을 연 동안만 - 세션 키가 서버 기록을 가른다(설계 2026-11-13-assign-undo §5.1, docs/architecture/decisions.md)
@@ -1790,6 +1797,7 @@ export function useAssignPage() {
       isFixedCaption: (unit) => isFixedCaption(shape, unit),
       captionBundle: target.kind === "caption" ? findBundleOf(shape, target) : null,
       canStartBody: view.blocks.find((block) => block.id === target.block_id)?.part === "body",
+      canHideSection: canHideSection(target, view.blocks.find((block) => block.id === target.block_id)?.part, view.document.side),
       readOnly: !canEdit,
       rowStatus: row?.status ?? "unassigned",
       isDeleted: isRowDeleted,
@@ -2570,6 +2578,7 @@ export function useAssignPage() {
     else if (action === "to_sentence") runUnitEdit(shape, { type: "set_heading", unit_ids: [target.id], heading: false }, t("assign.headingShift.didSentence"), null);
     else if (action === "to_heading") revertHeadings(shape, [target.id]);
     else if (action === "start_body") runUnitEdit(shape, { type: "start_body", unit_id: target.id }, t("assign.ctx.didStartBody"), target.id);
+    else if (action === "hide_section" && shape) hideDocSection(shape.view.document.id, target.id);
   }
 
   /** 벗긴 표의 AI 순서 - ⇧O와 같은 길: 한글 표처럼 하기가 떠 있으면 그것, 놓지 않은 제안이 있으면 알리고, 아니면 AI에 묻는다 */
@@ -3490,6 +3499,64 @@ export function useAssignPage() {
     });
   }
 
+  /** 숨기기 · 풀기의 끝 - 되돌리기 한 단계로 남았고, 줄(다시 할 일이 된 Old 줄) · New 문장 · 그 New 문서 보기를 다시 받는다 */
+  async function finishHiddenChange(ctx: SendContext, okText: string) {
+    writeLog.noteAll();
+    markRecorded();
+    ctx.respond(true);
+    showToast(okText, "ok", { action: buildUndoAction() });
+    await placeReload({ ...askAll(false), solo: true }, ctx);
+  }
+
+  /** New 문서의 구역 숨기기(F9) - 표시 한 행만 쓰는 묶음 전체 일이라 장벽이다(New 문장 목록과 Old 줄의 상태가 함께 바뀐다). 이음이 있으면 서버가 먼저 묻는다 */
+  function buildHideCommand(docId: number, headingUnitId: number, confirm: boolean): WriteCommand {
+    const command: WriteCommand = {
+      kind: "global",
+      label: "assign.step.hide_section",
+      pending: { kind: "bulk", docId: null, unitIds: [], place: NO_PLACE, isGlobal: true },
+      run: async (ctx) => {
+        await hideSection(bundleId, docId, headingUnitId, { confirm, undo: buildUndo() });
+        // 우클릭이 고른 제목은 이제 접힌 블록 안이다 - 그려지지 않는 박스를 고른 채 두지 않는다
+        focusCtl.clear("new");
+        await finishHiddenChange(ctx, t("assign.hideSection.didHide"));
+      },
+    };
+    if (!confirm) hideResends.current.set(command, () => buildHideCommand(docId, headingUnitId, true));
+    return command;
+  }
+
+  function hideDocSection(docId: number, headingUnitId: number) {
+    if (canEdit) commands.enqueue(buildHideCommand(docId, headingUnitId, false));
+  }
+
+  /** 숨김 풀기 - 손으로 숨긴 구역(저절로 숨긴 줄은 편집 clear_noise - clearNoise) */
+  function unhideDocSection(docId: number, hiddenId: number) {
+    if (!canEdit) return;
+    commands.enqueue({
+      kind: "global",
+      label: "assign.step.unhide_section",
+      pending: { kind: "bulk", docId: null, unitIds: [], place: NO_PLACE, isGlobal: true },
+      run: async (ctx) => {
+        await unhideSection(bundleId, docId, hiddenId, buildUndo());
+        await finishHiddenChange(ctx, t("assign.hideSection.didUnhide"));
+      },
+    });
+  }
+
+  /** 숨기기 확인 창의 답 - 같은 숨기기를 그 자리에서 다시 보낸다(한 요청 · 되돌리기 한 단계) */
+  function answerHideAsk() {
+    if (hideAsk === null) return;
+    setHideAsk(null);
+    commands.resume(hideAsk.askId, hideAsk.resend());
+  }
+
+  /** 숨기기 확인 창 취소 - 숨기지 않고, 물은 것과 그 뒤에 쌓인 것을 버린다(편집 확인창과 같다) */
+  function cancelHideAsk() {
+    const askId = hideAsk?.askId ?? null;
+    setHideAsk(null);
+    commands.cancelAsk(askId);
+  }
+
   /** 되돌리기·다시 하기 - 다시 받은 뒤 그 단계의 줄(없으면 New 문장)을 고른다. 거절은 기록을 그대로 두고 이유만 알린다 */
   /** 칸에 놓는 확정의 알림 글 - "확정함 · OLD-7-015 → 6.1. Filter change · 6.1.2"(번호를 세지 않는 칸은 번호 없이). 지금 초안이 열린 엮은 문서의 칸 · step이 아니면 null */
   function formatPlacedToast(): string | null {
@@ -3591,6 +3658,12 @@ export function useAssignPage() {
       const resend = follows === null ? null : readPairResend(command);
       if (follows !== null && resend !== null) {
         setPairFollowAsk({ askId: ctx.id, options: follows, resend });
+        return "asking";
+      }
+      const linkCount = readHiddenLinkCount(err);
+      const resendHide = linkCount === null ? undefined : hideResends.current.get(command);
+      if (linkCount !== null && resendHide !== undefined) {
+        setHideAsk({ askId: ctx.id, linkCount, resend: resendHide });
         return "asking";
       }
       const ask = readEditAsk(err);
@@ -5552,9 +5625,11 @@ export function useAssignPage() {
     pickRecommendation, handleFramePress, primaryPlan, markRecHover, revealPick, setRevealPick, progress, renderPlaceLabel, listDestinationEls,
     canClear, isRowDeleted, error, figureTab, composedCut, setComposedCutAt, handleComposedDoubleClick, dragComposedCut, splitComposedAtCut, planComposedGap, joinComposed,
     oldTableFold, newTableFold, pairFollowAsk, answerPairFollow, cancelPairFollow, pairSuggestions, acceptPairSuggestions,
+    hiddenLabels, unhideDocSection, hideAsk, answerHideAsk, cancelHideAsk,
   };
 }
 
 const NO_PAIR_SUGGESTIONS: readonly PairSuggestion[] = [];
+const NO_HIDDEN_LABELS: ReadonlyMap<number, HiddenSectionLabel> = new Map();
 
 export type AssignPageState = ReturnType<typeof useAssignPage>;

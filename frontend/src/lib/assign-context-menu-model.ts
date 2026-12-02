@@ -13,7 +13,7 @@ export type AssignMenuAction =
   | "ref_mark" | "ref_clear"
   | "table_layout" | "table_rewrap" | "table_ai_order"
   | "caption_attach_prev" | "caption_attach_next" | "caption_of" | "caption_detach"
-  | "to_sentence" | "to_heading" | "start_body";
+  | "to_sentence" | "to_heading" | "start_body" | "hide_section";
 
 export interface AssignMenuItem {
   action: AssignMenuAction;
@@ -46,6 +46,8 @@ export interface AssignMenuContext {
   readOnly: boolean;
   /** Old 문서의 본문(머리말 · 꼬리말 등이 아닌) 단위다 - "여기부터 본문"을 둔다 */
   canStartBody?: boolean;
+  /** New 문서 본문의 제목이다(lib/hidden-section-model canHideSection) - "이 구역 숨기기"를 둔다 */
+  canHideSection?: boolean;
   /** 우클릭한 문장의 줄 상태 */
   rowStatus: CoverStatus;
   /** 우클릭한 줄이 삭제로 확정되어 있다(lib/deleted-fold-model isDeletedUnit) - 배정 취소를 "삭제 취소"로 부르고 삭제 항목을 숨긴다 */
@@ -303,8 +305,16 @@ export function buildAssignMenu(ctx: AssignMenuContext): AssignMenuGroups {
       ...buildTableItems(ctx),
       ...buildTextCaptionItems(ctx),
       ...buildBodyStartItems(ctx),
+      ...buildHideItems(ctx),
     ],
   };
+}
+
+/** 이 구역 숨기기(v1.6.50 F9) - New 문서 본문의 제목에만. 그 제목과 아래(다음 같은 · 높은 수준 제목 전까지)를 접어 진행 수 · 추천 · 결과물에서 뺀다.
+ *  지우지 않으므로 이은 문장이 있어도 막지 않는다 - 서버가 이음 수를 알리고 화면이 한 번 묻는다 */
+function buildHideItems(ctx: AssignMenuContext): AssignMenuItem[] {
+  if (!ctx.canHideSection) return [];
+  return [build("hide_section", ctx.readOnly ? why("readOnly") : null)];
 }
 
 /** 여기부터 본문(쪼개기 먼저 설계 §7 R3) - Old 본문의 표 밖 글 줄(띠 표 제목 포함)에만. 이 줄 앞을 본문 앞부분으로 삭제하고 뒤의 앞부분 표시를 비운다.

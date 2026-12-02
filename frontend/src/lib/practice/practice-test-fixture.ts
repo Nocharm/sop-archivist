@@ -194,7 +194,8 @@ export function buildPracticeTestFixture(): PracticeFixture {
       }],
       na_slots: [], wi_steps: [], outline_items: [], outline_suggestions: {},
     },
-    written: targets.filter((target) => target.kind !== "slot_heading").map(buildWritten),
+    // 새 문장이 온 New 단위(202 · 203) - 구역 숨기기가 숨긴 단위의 문장을 찾는다
+    written: targets.filter((target) => target.kind !== "slot_heading").map((target, index) => ({ ...buildWritten(target), new_unit_id: newUnits[index + 1].id })),
     targets: Object.fromEntries(targets.map((target) => [String(target.id), target])),
     candidates: {
       [u.pairBKo]: [{ target_id: TEST_TARGETS.bPrime, target_doc_id: 401, doc_code: "SOP-NEW-001", section_path: "1. Purpose", text: "추천 카드가 뜨면 Enter로 확정합니다.", basis: "text" }],
