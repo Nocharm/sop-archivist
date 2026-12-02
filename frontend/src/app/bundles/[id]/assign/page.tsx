@@ -54,6 +54,7 @@ import { buildComposedRows, buildComposedStrips } from "@/lib/composed-model";
 import { useI18n } from "@/lib/i18n";
 import { useComposedOrder } from "@/lib/use-composed-order";
 import { navigate } from "@/lib/nav-buffer";
+import { mapNewChecks } from "@/lib/multi-pick-model";
 import { buildNewAiFilter, listNewAiLinks, readNewAiPill } from "@/lib/new-ai-filter-model";
 import { buildNewOverlay } from "@/lib/new-overlay-model";
 import { buildSheetDraft, isSpaceEnabled, pickSpaceSheet } from "@/lib/space-preview-model";
@@ -83,7 +84,7 @@ export default function AssignPage() {
   const {
     t, bundleId, bundle, canEdit, docs, oldDocs, docViews, unitsKey, tobe, tobeData, writtenList, identical,
     readMarkStatus, readAiPlace, suggestedTargetUnits, unitMap, written, writtenMap, rows, rowMap, rowOfUnit, labelOptions, ready, showSkeleton, unsourced,
-    mode, foldOpen, setFoldOpen, foldMatch, clearRowPick, activeKey, row, pickedId, pickScope, spaceUnitIds, spaceOriginalIds, spaceNewOriginal, spacePickSeq, newPick, newUnitId, panel, soloDocId, setSoloDocId, isSolo, isNewEdit, tocOpen, setTocOpen,
+    mode, foldOpen, setFoldOpen, foldMatch, clearRowPick, activeKey, row, pickedId, pickScope, spaceUnitIds, spaceOriginalIds, spaceNewOriginal, spacePickSeq, newUnitId, panel, soloDocId, setSoloDocId, isSolo, isNewEdit, tocOpen, setTocOpen,
     tocPick, checked, newRemarks, setNewRemarks, joinMenu, setJoinMenu, ctxMenu, setCtxMenu, focusNew,
     setDrafts, draft, destination, rowUnits, reasonNow, unsavedCount, leaveTo, setLeaveTo,
     aiDest, isAiRow, recommendations, linkIds, candidateIds, setManualOldDoc, oldView, acceptKind, setAcceptKind, acceptDoc, paperModel,
@@ -182,11 +183,13 @@ export default function AssignPage() {
   const composedOrder = useComposedOrder({ bundleId, doc: isComposedDoc ? composedDoc : null, labelLang: uiLang });
   const shownComposed = composedOrder.doc;
   const composedStrips = useMemo(() => (shownComposed ? buildComposedStrips(shownComposed) : null), [shownComposed]);
-  // Shift+클릭으로 더한 New 박스는 덩어리 테 · 꼬리표(박스마다 한 줄), Ctrl+클릭은 New 고름 한 벌(newPick)이라 data-pick
+  // New 여럿 고름(Shift · Ctrl/⌘ · ⇧G)은 Old 여럿 고름과 같은 덩어리 테 · 꼬리표 - 짝은 한 줄(두 박스 모두), 고른 New 문서의 용지(양 단 New 칸 · 한 단 왼쪽 용지)에
   const { checkedNew } = state;
-  const isNewPickMulti = newPick.kind === "unit" && newPick.unitIds.length > 1;
-  const newMates = useMemo(() => (newPick.kind === "unit" && newPick.unitIds.length > 1 ? new Set(newPick.unitIds) : NO_NUMBERS), [newPick]);
-  const newChecks = useMemo(() => (isNewPickMulti ? undefined : new Map([...checkedNew].map((unitId) => [unitId, String(unitId)] as const))), [isNewPickMulti, checkedNew]);
+  const newCheckModel = isSolo ? paperModel : newModel;
+  const newChecks = useMemo(
+    () => (newCheckModel === null || checkedNew.size === 0 ? undefined : mapNewChecks([...checkedNew], newCheckModel.units)),
+    [newCheckModel, checkedNew],
+  );
   if (!ready) {
     return error !== null ? (
       <BundleLoadError error={error} onRetry={reloadAll} testId="assign" />
@@ -442,7 +445,7 @@ export default function AssignPage() {
       </button>
     </div>
   ) : null;
-  const oldBanner = linkWaitBanner("old") ?? (isRightPairPick ? null : (pairBanner ?? captionBanner ?? (isNewEdit ? null : mergeBanner) ?? keyRangeBanner("old") ?? multiLinkBanner));
+  const oldBanner = linkWaitBanner("old") ?? (isRightPairPick ? null : (pairBanner ?? captionBanner ?? (isNewEdit ? null : mergeBanner) ?? keyRangeBanner(isSolo ? "new" : "old") ?? multiLinkBanner));
   /** 번호 칸 - 원문 글자는 그대로 두고 번호 범위만 바꾸는 쪼개기 편집이라 줄의 배정은 그대로다. 고치는 문서는 그 용지의 문서(Old · New) */
   function buildNumberCell(paperShape: DocShape | null): PaperNumberCell {
     return {
@@ -688,8 +691,9 @@ export default function AssignPage() {
                 // 삭제로 확정한 줄의 접힌 한 줄 - 한 단으로 연 New 문서에는 줄이 없다
                 deleted={leftTools.deleted ? { folds: deletedFolds } : undefined}
                 pickedIds={pairPickedOld}
-                checkedRows={checkedOldRows}
-                checkNumbers={checkNumbers}
+                // 한 단으로 연 New는 New 여럿 고름(Old 줄이 없다)
+                checkedRows={isSolo ? newChecks : checkedOldRows}
+                checkNumbers={isSolo ? undefined : checkNumbers}
                 warnBlockIds={warnBlockIds}
                 statusOf={readMarkStatus}
                 renderNote={placeOf}
@@ -907,7 +911,7 @@ export default function AssignPage() {
                       sourceLabel={readSourceLabel}
                       onJumpSource={jumpToOld}
                       selectedUnitId={newSelectedId}
-                      pickedUnitIds={newMates}
+                      pickedUnitIds={NO_NUMBERS}
                       checkedRows={newChecks}
                       linkNumbers={newLinkNumbers}
                       held={panel.side === "old" && newUnitId !== null}

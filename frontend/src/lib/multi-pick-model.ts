@@ -1,4 +1,4 @@
-// 여럿 고른 줄의 합치기 · 표 벗기기 · 배정 취소 · 언어 바꾸기 계획과 Old 여럿 고르기(클릭 하나 · Shift 범위 · Ctrl/⌘ 더하기, F3-R1) - 이웃 검사와 막는 까닭만 화면이 본다(합치기와 같다).
+// 여럿 고른 줄의 합치기 · 표 벗기기 · 배정 취소 · 언어 바꾸기 계획과 Old · New 여럿 고르기(클릭 하나 · Shift 범위 · Ctrl/⌘ 더하기, F3-R1 · R2) - 이웃 검사와 막는 까닭만 화면이 본다(합치기와 같다).
 // 언어마다 합치기 · 짝 다시 맺기 · 표마다의 벗기기는 서버 편집 merge_rows · set_layout_tables가 한 편집으로 한다.
 import type { UnitRow, ViewTable, ViewUnit } from "@/lib/api-sop";
 import { MERGE_BLOCKER_KEYS, getMergeBlocker } from "@/lib/paper-model";
@@ -71,6 +71,11 @@ export function listNewRows(unitIds: readonly number[], units: ReadonlyMap<numbe
     rows.set(key, { key, docId, units: members.sort((a, b) => a.pos_seq - b.pos_seq || a.id - b.id) });
   }
   return [...rows.values()];
+}
+
+/** New 여럿 고름의 용지 표시(checkedRows) - 박스 → 줄 키. 짝이면 두 박스가 한 줄이다(Old 여럿 고름의 덩어리 테 · 꼬리표와 같은 꼴) */
+export function mapNewChecks(unitIds: readonly number[], units: ReadonlyMap<number, ViewUnit>): Map<number, string> {
+  return new Map(listNewRows(unitIds, units, 0).flatMap((item) => item.units.map((unit) => [unit.id, item.key] as const)));
 }
 
 /** 줄 키 하나를 고름에 넣거나 뺀다. 클릭은 처음 고를 때 고르고 있던 줄도 넣고(Ctrl+클릭의 규칙), key는 그 줄만 */
@@ -167,6 +172,44 @@ export function pressOldRow(picks: OldPicks, key: string, press: OldPress, conte
   const span = isOneDoc ? [...new Set(context.order.slice(Math.min(from, to), Math.max(from, to) + 1).map((row) => row.key))] : [key];
   const swept = span.filter((item) => !base.has(item) && context.isSettled(item));
   return { checked: new Set([...base, ...span]), anchor: isOneDoc ? anchor : key, anchorBox: isOneDoc ? anchorBox : pressedBox, base, skipped: new Set([...[...live.skipped].filter((item) => base.has(item)), ...swept]) };
+}
+
+/**
+ * New 여럿 고름 - Old와 같은 손짓이다(그냥 클릭 하나 · Shift 범위 · Ctrl/⌘ 더하기 · 빼기). checked는 고른 박스(Unit), anchor는 범위의 기준 박스, base는 지금 범위를 얹기 전 고름.
+ * New 여럿 고름이 곧 이을 New 여럿이다(F3-R2 · R3 - Old n : New n은 문서 순서로 하나씩, Old 하나면 모두 그 줄에) - 합치기 · 언어 같은 위쪽 바도 같은 고름을 쓴다.
+ * checked가 비면(다른 곳에서 비웠다) 나머지는 낡은 값이라 읽지 않는다
+ */
+export interface NewPicks {
+  checked: ReadonlySet<number>;
+  anchor: number | null;
+  base: ReadonlySet<number>;
+}
+
+export const NO_NEW_PICKS: NewPicks = { checked: new Set(), anchor: null, base: new Set() };
+
+/**
+ * New 박스를 눌렀다 - 그냥 = 여럿 고름을 비운다(그 박스 하나는 New 고름이 맡는다), Shift = 기준 박스부터 누른 박스까지 J/K가 밟는 차례(order)로(같은 기준에서 다시 누르면 범위를 바꾼다),
+ * Ctrl/⌘ = 하나 더하기 · 빼기(처음 더할 때는 지금 고른 박스 active도 함께 - Old의 Ctrl+클릭과 같다). 기준이 없거나 차례에 없는 박스면 누른 박스만 더하고 거기서 다시 시작한다
+ */
+export function pressNewPick(picks: NewPicks, unitId: number, press: OldPress, context: { active: number | null; order: readonly number[] }): NewPicks {
+  if (press === "one") return NO_NEW_PICKS;
+  const live = picks.checked.size > 0 ? picks : NO_NEW_PICKS;
+  if (press === "toggle") {
+    const checked = new Set(live.checked);
+    if (!checked.delete(unitId)) checked.add(unitId);
+    if (live.checked.size === 0 && context.active !== null && context.active !== unitId) checked.add(context.active);
+    return { checked, anchor: unitId, base: checked };
+  }
+  const anchor = live.anchor ?? context.active;
+  const [from, to] = [anchor === null ? -1 : context.order.indexOf(anchor), context.order.indexOf(unitId)];
+  if (anchor === null || from < 0 || to < 0) return { checked: new Set([...live.checked, unitId]), anchor: unitId, base: live.checked };
+  return { checked: new Set([...live.base, ...context.order.slice(Math.min(from, to), Math.max(from, to) + 1)]), anchor, base: live.base };
+}
+
+/** 누른 뒤의 New 고름(단추 줄 · Space · 잇기가 붙는 박스) - 누른 박스. Ctrl로 그 박스를 뺐으면 남은 것의 마지막, 다 뺐으면 없다 */
+export function readNewFocus(picks: NewPicks, unitId: number, press: OldPress): number | null {
+  if (press === "one" || picks.checked.has(unitId)) return unitId;
+  return [...picks.checked].at(-1) ?? null;
 }
 
 /**

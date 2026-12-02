@@ -18,7 +18,7 @@ export function AssignBar({ state }: { state: AssignPageState }) {
     t, bundleId, bundle, canEdit, docs, oldDocIds, identical, aiOn, rowMap, rowOfUnit, mode, filter, counts, applyFilter, checked,
     viewOf, setManualOldDoc, oldView, view, changeView, aiMenuItems, undoState, canUndoNow, queueGlobal, setBulk, setConfirmingIdentical, setResetScope,
     selectRow, goToUnit, refPendingIds, captionPendingKeys, splitPendingIds, readPendingItem, selectNextSplit, selectNextRef,
-    selectNextCaption, runUndoStep, progress, leftovers, setLeftoverSheet, bulkMerge, bulkUnwrap, runBulkMerge, runBulkUnwrap, bulkClear, bulkLangKo, bulkLangEn, bulkActions, runBulkClear, runBulkLang,
+    selectNextCaption, runUndoStep, progress, leftovers, setLeftoverSheet, bulkMerge, bulkUnwrap, runBulkMerge, runBulkUnwrap, bulkClear, bulkLangKo, bulkLangEn, bulkActions, bulkSide, runBulkClear, runBulkLang,
   } = state;
 
   /** 여럿 고른 줄의 단추 - 차례는 listBulkActions(Old: 삭제 · 배정 취소 · 언어 · 합치기 · 표 벗기기, New: 합치기 · 표 벗기기 · 언어). 못 하는 것은 흐리게 + 까닭 툴팁(쪼개기 먼저 설계 §9, 명세 G1) */
@@ -119,14 +119,14 @@ export function AssignBar({ state }: { state: AssignPageState }) {
             )}
           </span>
         )}
-        {checked.size > 0 && canEdit && (
+        {bulkSide === "old" && canEdit && (
           <span className="flex items-center gap-1.5 text-xs" data-testid="assign-bulk">
             <span className="text-ink-2">{t("classify.pickedCount", { n: checked.size })}</span>
             {bulkActions.map(renderBulkButton)}
           </span>
         )}
-        {/* New에서 Shift · ⇧G로 여럿 고름 - 수와 합치기 · 표 벗기기 · 언어 */}
-        {state.checkedNew.size > 0 && canEdit && (
+        {/* New에서 여럿 고름(Old와 같은 Shift · Ctrl/⌘ · ⇧G, 양 단 · 한 단) - 수와 합치기 · 표 벗기기 · 언어. Old도 여럿 골랐으면 Old 바가 맡는다(New 여럿은 이을 New) */}
+        {bulkSide === "new" && canEdit && (
           <span className="flex items-center gap-1.5 text-xs" data-testid="assign-bulk-new">
             <span className="text-ink-2">{t("classify.pickedCount", { n: state.checkedNew.size })}</span>
             {bulkActions.map(renderBulkButton)}

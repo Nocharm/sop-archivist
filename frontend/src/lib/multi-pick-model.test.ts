@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { UnitRow, ViewTable, ViewUnit } from "@/lib/api-sop";
 import { stepInList } from "@/lib/classify-model";
 
-import { type MultiRow, type OldPicks, type RangeRow, NO_OLD_PICKS, isKeyRangeLive, listBulkActions, listKeyWalk, listLinkKeys, listNewRows, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, pressOldRow, readOldPress, startNewKeyRange, startOldKeyRange, stepNewKeyRange, stepOldKeyRange, toggleChecked } from "./multi-pick-model";
+import { type MultiRow, type NewPicks, type OldPicks, type RangeRow, NO_NEW_PICKS, NO_OLD_PICKS, isKeyRangeLive, listBulkActions, listKeyWalk, listLinkKeys, listNewRows, mapNewChecks, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, pressNewPick, pressOldRow, readNewFocus, readOldPress, startNewKeyRange, startOldKeyRange, stepNewKeyRange, stepOldKeyRange, toggleChecked } from "./multi-pick-model";
 
 function u(id: number, over: Partial<ViewUnit> = {}): ViewUnit {
   return {
@@ -74,6 +74,13 @@ describe("listNewRows", () => {
     expect(listNewRows([70], units, 7)[0].units.map((unit) => unit.id)).toEqual([70, 71]);
     expect(listNewRows([71, 70, 72], units, 7).map((item) => item.units.map((unit) => unit.id))).toEqual([[70, 71], [72]]);
     expect(listNewRows([70], units, 7)[0].docId).toBe(7);
+  });
+});
+
+describe("mapNewChecks", () => {
+  it("marks a picked New box with its row and brings its pair mate along", () => {
+    const units = new Map([1, 2, 3].map((id) => [id, u(id, id === 3 ? {} : { pair_id: 7, lang: id === 1 ? "ko" : "en" })] as const));
+    expect([...mapNewChecks([2, 3], units)]).toEqual([[1, "pair-7"], [2, "pair-7"], [3, "unit-3"]]);
   });
 });
 
@@ -308,6 +315,47 @@ describe("the key range on New boxes (F3-R10)", () => {
 
   it("a box the walk does not know is added alone", () => {
     expect(ids(stepNewKeyRange(startNewKeyRange(new Set(), 2).range, order, 9))).toBe("2,9");
+  });
+});
+
+describe("pressNewPick - New boxes take the same clicks as Old rows (F3-R1 · R2)", () => {
+  const order = [1, 2, 3, 4, 5, 6];
+  const ids = (picks: NewPicks) => [...picks.checked].sort((a, b) => a - b).join(",");
+  const at = (active: number | null) => ({ active, order });
+
+  it("a plain click drops the New multi-pick - the pressed box alone is the New pick", () => {
+    const picked = pressNewPick(NO_NEW_PICKS, 2, "toggle", at(1));
+    expect(ids(pressNewPick(picked, 5, "one", at(2)))).toBe("");
+  });
+
+  it("Shift picks from the box picked last to the pressed box in J/K order, either way, and a second Shift from the same start replaces the range", () => {
+    const down = pressNewPick(NO_NEW_PICKS, 4, "range", at(2));
+    expect([ids(down), ids(pressNewPick(down, 1, "range", at(4))), ids(pressNewPick(NO_NEW_PICKS, 1, "range", at(3)))]).toEqual(["2,3,4", "1,2", "1,2,3"]);
+  });
+
+  it("Ctrl adds one box - the first time together with the box picked now - and takes it out again", () => {
+    const added = pressNewPick(NO_NEW_PICKS, 4, "toggle", at(2));
+    expect([ids(added), ids(pressNewPick(added, 6, "toggle", at(4))), ids(pressNewPick(added, 4, "toggle", at(4)))]).toEqual(["2,4", "2,4,6", "2"]);
+  });
+
+  it("Ctrl then Shift adds the range from the Ctrl-picked box to what was picked", () => {
+    const added = pressNewPick(pressNewPick(NO_NEW_PICKS, 1, "toggle", at(null)), 4, "toggle", at(1));
+    expect(ids(pressNewPick(added, 6, "range", at(4)))).toBe("1,4,5,6");
+  });
+
+  it("with no start or a box the walk does not know, Shift adds the pressed box alone and starts there", () => {
+    const alone = pressNewPick(NO_NEW_PICKS, 3, "range", at(null));
+    expect([ids(alone), ids(pressNewPick(alone, 5, "range", at(3))), ids(pressNewPick(alone, 9, "range", at(3)))]).toEqual(["3", "3,4,5", "3,9"]);
+  });
+
+  it("does not use a stale start once the picks were cleared elsewhere", () => {
+    const stale: NewPicks = { checked: new Set(), anchor: 6, base: new Set([6]) };
+    expect(ids(pressNewPick(stale, 3, "range", at(2)))).toBe("2,3");
+  });
+
+  it("the New pick follows the pressed box - a box taken out with Ctrl hands it to the last one left, or to none", () => {
+    const two = pressNewPick(NO_NEW_PICKS, 4, "toggle", at(2));
+    expect([readNewFocus(two, 4, "toggle"), readNewFocus(pressNewPick(two, 4, "toggle", at(4)), 4, "toggle"), readNewFocus(pressNewPick(pressNewPick(two, 4, "toggle", at(4)), 2, "toggle", at(2)), 2, "toggle"), readNewFocus(NO_NEW_PICKS, 5, "one")]).toEqual([4, 2, null, 5]);
   });
 });
 

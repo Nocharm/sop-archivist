@@ -29,7 +29,7 @@ import { useBoxDrag } from "@/lib/use-box-drag";
 import { findLastStep } from "@/lib/destination-manage-model";
 import { buildDocTools } from "@/lib/doc-tools-model";
 import { describeNewTableAsk, readEditAsk, type EditAsk } from "@/lib/edit-ask-model";
-import { isKeyRangeLive, listBulkActions, listKeyWalk, listLinkKeys, listNewRows, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, pressOldRow, readOldPress, startNewKeyRange, startOldKeyRange, stepNewKeyRange, stepOldKeyRange, NO_OLD_PICKS, type KeyRange, type MultiRow, type OldPicks, type OldPress } from "@/lib/multi-pick-model";
+import { isKeyRangeLive, listBulkActions, listKeyWalk, listLinkKeys, listNewRows, listRangeRows, planBulkClear, planBulkLang, planMultiMerge, planMultiUnwrap, pressNewPick, pressOldRow, readNewFocus, readOldPress, startNewKeyRange, startOldKeyRange, stepNewKeyRange, stepOldKeyRange, NO_NEW_PICKS, NO_OLD_PICKS, type KeyRange, type MultiRow, type NewPicks, type OldPicks, type OldPress } from "@/lib/multi-pick-model";
 import { findSplitBlock, readSplitOffsets } from "@/lib/split-ai-tabs-model";
 import { pickPairPiece, planPairLanguages, type JoinKind, type JoinPlan } from "@/lib/split-menu-model";
 import { listAppliedSuggestions, requestAi, setSuggestionAdoption, type AiKind, type AiScope } from "@/lib/api-manage";
@@ -782,11 +782,14 @@ export function useAssignPage() {
   const [checked, setChecked] = useState<Set<string>>(new Set());
   // Old 여럿 고름의 나머지(F3-R1) - Shift 범위의 기준 줄 · 범위를 얹기 전 고름 · 범위에 쓸려 든 확정/삭제 줄. checked를 다른 곳에서 비우면 낡은 값이라 모델이 읽지 않는다
   const [oldPickMeta, setOldPickMeta] = useState<Omit<OldPicks, "checked">>(NO_OLD_PICKS);
-  // New에서 Shift+클릭으로 여럿 고른 박스 - 위쪽 바는 "n줄 고름"과 합치기 · 표 벗기기(bulkMerge · bulkUnwrap)
-  const [checkedNew, setCheckedNew] = useState<ReadonlySet<number>>(() => new Set());
+  // New 여럿 고름 - Old와 같은 손짓(Shift 범위 · Ctrl/⌘ 더하기 · ⇧G, 한 단으로 연 New도)이고 곧 이을 New 여럿이다(Old n : New n). 위쪽 바(합치기 · 언어)도 이것.
+  // 보이는 New 문서에 New 고름이 있을 때만 센다 - New 고름이 풀리면(Esc · 잇기 · 빈 곳 · 다른 문서) 함께 비운다. Old 여럿 고름과 함께 둔다
+  const [newPicks, setNewPicks] = useState<NewPicks>(NO_NEW_PICKS);
+  if (newPicks.checked.size > 0 && newPick.kind === "none") setNewPicks(NO_NEW_PICKS);
+  const checkedNew = isNewShown ? newPicks.checked : NO_NEW_PICKS.checked;
   // ⇧G 범위 고르기(F3-R10) - 켜진 동안 J/K가 기준점부터 지금 박스까지를 고른다. 그 쪽 고름이 비었거나(Esc · 잇기 · 그냥 클릭) 다른 쪽을 고르면(New를 고르면) 끝난다 - 고름은 남는다
   const [keyRangeState, setKeyRange] = useState<KeyRange | null>(null);
-  const keyRange = isKeyRangeLive(keyRangeState, { side: isSolo ? null : isNewEdit ? "new" : "old", oldCount: checked.size, newCount: checkedNew.size }) ? keyRangeState : null;
+  const keyRange = isKeyRangeLive(keyRangeState, { side: hasSolo ? "new" : "old", oldCount: checked.size, newCount: checkedNew.size }) ? keyRangeState : null;
   if (keyRangeState !== null && keyRange === null) setKeyRange(null);
   const [selNew, setSelNew] = useState<number | null>(null);
   // 출처 없는 New 문장마다 적는 중인 Remark - 없으면 저장된 값을 보인다
@@ -1564,8 +1567,8 @@ export function useAssignPage() {
     return selectNewUnit(docId, item?.new_unit_id ?? null);
   }
 
-  /** New 문서의 그 박스(Unit)를 고른다 - Old 고름은 그대로다. 이을 New 문장이 없는 박스(제목 …)도 고른다. Ctrl이면 더하거나 뺀다 */
-  function selectNewUnit(docId: number | null, unitId: number | null, additive = false): boolean {
+  /** New 문서의 그 박스(Unit)를 고른다 - Old 고름과 New 여럿 고름은 그대로다. 이을 New 문장이 없는 박스(제목 …)도 고른다. 여럿 고르기는 pressNewPicks */
+  function selectNewUnit(docId: number | null, unitId: number | null): boolean {
     if (unitId === null || docId === null) return false;
     if (unitId !== newUnitId || !hasSolo) {
         setCtxMenu(null);
@@ -1573,7 +1576,7 @@ export function useAssignPage() {
       setCutUnitId(null);
       setRefEntryId(null);
     }
-    pickNew(toggleNewPick(newPick, docId, unitId, additive));
+    pickNew(toggleNewPick(newPick, docId, unitId, false));
     return true;
   }
 
@@ -1643,14 +1646,13 @@ export function useAssignPage() {
     if (hasSolo) {
       // 줄이 없는 문서 - 용지 순서로 다음(앞) 박스(제목 포함), 짝은 한 묶음으로, 저절로 삭제된 블록은 한 자리로 건너뛴다
       const held = new Set(soloUnits.map((unit) => unit.id));
-      const blockRest = new Set(listNoiseBlocks(shapeView?.units ?? []).flatMap((block) => block.unitIds.filter((id) => id !== block.key)));
-      const order = (isNewEdit ? (shapeTabs?.order ?? []).filter(isNewTableStep) : (paperTabs?.order ?? []).filter((id) => isInPart(id) && isTableStep(id))).filter((id) => !blockRest.has(id));
+      const order = listNewWalk();
       const from = soloUnits.length === 0 ? (step === 1 ? -1 : order.length) : order.indexOf(step === 1 ? soloUnits[soloUnits.length - 1].id : soloUnits[0].id);
       for (let at = from + step; at >= 0 && at < order.length; at += step) {
         if (held.has(order[at])) continue;
         goToUnit(order[at]);
         // ⇧G 범위 고르기 중이면 기준점부터 간 박스까지(F3-R10)
-        if (keyRange?.side === "new") setCheckedNew(stepNewKeyRange(keyRange, order, order[at]));
+        if (keyRange?.side === "new") setNewPicks((prev) => ({ ...prev, checked: stepNewKeyRange(keyRange, order, order[at]) }));
         return;
       }
       return;
@@ -1669,6 +1671,14 @@ export function useAssignPage() {
       // ⇧G 범위 고르기 중이면 기준점부터 간 박스까지 - 되돌아가면 줄어든다(F3-R10)
       if (keyRange?.side === "old") applyOldPicks(stepOldKeyRange({ ...oldPickMeta, checked }, nextRow, boxId, { order: listRangeOrder(), isSettled: isSettledRow }));
     }
+  }
+
+  /** New 용지에서 J/K가 밟는 박스 차례 - 한 단으로 연 New는 왼쪽 용지(지금 탭), 양 단은 New 칸. 짝은 박스마다, 저절로 삭제된 블록은 첫 자리 하나. Shift 범위 · ⇧G 범위도 이 차례다 */
+  function listNewWalk(): number[] {
+    const newShape = shapeOf("new");
+    const blockRest = new Set(listNoiseBlocks(newShape?.view.units ?? []).flatMap((block) => block.unitIds.filter((id) => id !== block.key)));
+    const order = isSolo ? (paperTabs?.order ?? []).filter((id) => isInPart(id) && isTableStep(id)) : (newTabs?.order ?? []).filter(isNewTableStep);
+    return order.filter((id) => !blockRest.has(id));
   }
 
   /** 줄 이동(J/K)이 밟는 자리 - 지금 거르기 · 탭에서 보이는 박스(와 목차 블록)를 화면 차례로. Shift 범위 고르기도 이 차례를 밟는다(F3-R1) */
@@ -2058,23 +2068,26 @@ export function useAssignPage() {
     else runUnitEdit(shape, op, okText, null);
   }
 
-  // 여럿 고른 줄(위쪽 바, 쪼개기 먼저 설계 §9) - Old는 배정 줄(짝이면 구성원 모두), New는 양 단 New 용지의 박스와 그 짝. 계획은 lib/multi-pick-model
-  const bulkRows: MultiRow[] = checked.size > 0
+  // 여럿 고른 줄(위쪽 바, 쪼개기 먼저 설계 §9) - Old는 배정 줄(짝이면 구성원 모두), New는 New 용지(양 단 · 한 단)의 박스와 그 짝. 계획은 lib/multi-pick-model.
+  // 둘 다 골랐으면 Old 바다(New 여럿은 이을 New로 남는다) - 한 단으로 연 New에서는 Old 줄이 보이지 않아 New 바다
+  const newShape = shapeOf("new");
+  const bulkSide: PickSide | null = checked.size > 0 && !(isSolo && checkedNew.size > 0) ? "old" : checkedNew.size > 0 ? "new" : null;
+  const bulkRows: MultiRow[] = bulkSide === "old"
     ? [...checked].flatMap((key) => {
       const item = rowMap.get(key);
       const units = viewOf(item?.documentId)?.units ?? [];
       return item ? [{ key, docId: item.documentId, units: item.unitIds.flatMap((unitId) => units.find((unit) => unit.id === unitId) ?? []) }] : [];
     })
-    : checkedNew.size > 0 && rightShape ? listNewRows([...checkedNew], rightShape.model.units, rightShape.view.document.id) : [];
+    : bulkSide === "new" && newShape ? listNewRows([...checkedNew], newShape.model.units, newShape.view.document.id) : [];
   const bulkShape = bulkRows.length > 0 ? findShapeOfDoc(shapes, bulkRows[0].docId) : null;
   const bulkMerge = bulkRows.length > 0 ? planMultiMerge(bulkRows, bulkShape?.tabs.order ?? [], hasUnitDraft) : null;
   const bulkUnwrap = bulkShape ? planMultiUnwrap(bulkRows, bulkShape.model.tables) : null;
-  const bulkClear = checked.size > 0 ? planBulkClear(bulkRows, unitMap) : null;
+  const bulkClear = bulkSide === "old" ? planBulkClear(bulkRows, unitMap) : null;
   // 이미 배정된 줄 · 저장 전 고름은 언어를 바꾸지 않는다(우클릭 메뉴의 언어 항목과 같은 까닭)
   const isLangLocked = (unit: ViewUnit) => isUnitDecided(unit) || hasUnitDraft(unit);
   const bulkLangKo = bulkRows.length > 0 ? planBulkLang(bulkRows, "ko", isLangLocked) : null;
   const bulkLangEn = bulkRows.length > 0 ? planBulkLang(bulkRows, "en", isLangLocked) : null;
-  const bulkActions = bulkRows.length > 0 ? listBulkActions(checked.size > 0 ? "old" : "new", bulkRows) : [];
+  const bulkActions = bulkSide !== null && bulkRows.length > 0 ? listBulkActions(bulkSide, bulkRows) : [];
 
   /** 범위에 쓸려 들면 잇기에서 건너뛸 줄 - 확정했거나 삭제한 줄(확정을 덮어쓰지 않는다, F3-R1) */
   function isSettledRow(key: string): boolean {
@@ -2087,11 +2100,10 @@ export function useAssignPage() {
     return listRangeRows(listWalkKeys().map((navKey) => { const unitId = readUnitNavKey(navKey); return { key: unitId === null ? navKey : (rowOfUnit.get(unitId) ?? null), boxId: unitId }; }), rowMap);
   }
 
-  /** Old 여럿 고름을 바꾼다 - Old · New 여럿 고름은 함께 두지 않아 New 쪽을 비운다(쪼개기 먼저 계획 4 정한 것 1) */
+  /** Old 여럿 고름을 바꾼다 - New 여럿 고름은 그대로 둔다(Old n : New n을 차례대로 잇는다, F3-R3) */
   function applyOldPicks(next: OldPicks) {
     setChecked(new Set(next.checked));
     setOldPickMeta({ anchor: next.anchor, anchorBox: next.anchorBox, base: next.base, skipped: next.skipped });
-    setCheckedNew((prev) => (prev.size === 0 ? prev : new Set()));
   }
 
   /**
@@ -2104,28 +2116,40 @@ export function useAssignPage() {
     setKeyRange(null);
   }
 
-  /** New 박스를 여럿 고름에 넣거나 뺀다(Shift+누르기) - Old 쪽을 비우고, ⇧G 범위 고르기는 끝난다 */
-  function toggleNewChecked(unitId: number) {
-    setCheckedNew((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(unitId)) next.add(unitId);
-      return next;
-    });
-    setChecked((prev) => (prev.size === 0 ? prev : new Set()));
+  /**
+   * New 박스를 누른 손짓 - Old와 같다(그냥 = 그 박스 하나, Shift = J/K 차례의 범위, Ctrl/⌘ = 하나 더하기 · 빼기). 양 단 New와 한 단으로 연 New가 함께 쓴다.
+   * New 고름은 누른 박스로 옮기고(Ctrl로 뺐으면 남은 것의 마지막), 마우스로 고르면 ⇧G 범위 고르기는 끝난다. Old 여럿 고름은 그대로다(Old n : New n 잇기, F3-R3)
+   */
+  function pressNewPicks(docId: number | null, unitId: number, keys: { shiftKey: boolean; additive: boolean }) {
+    const press = readOldPress(keys, { canEdit, isPairView: false });
+    const next = pressNewPick({ ...newPicks, checked: checkedNew }, unitId, press, { active: newUnitId, order: press === "range" ? listNewWalk() : [] });
+    setNewPicks(next);
     setKeyRange(null);
+    const focus = readNewFocus(next, unitId, press);
+    if (focus === null) pickNew(NO_PICK);
+    else selectNewUnit(docId, focus);
+  }
+
+  /** New 여럿 고름을 푼다 - New 고름(지금 박스 하나)은 남는다 */
+  function dropNewPicks() {
+    setNewPicks(NO_NEW_PICKS);
+  }
+
+  /** 위쪽 바의 일을 보낼 때 그 바의 고름을 푼다 - Old 바면 Old 여럿 고름만(New 여럿은 이을 New로 남는다), New 바면 New 여럿 고름 */
+  function clearBulkPicks() {
+    if (bulkSide === "new") dropNewPicks();
+    else setChecked(new Set());
   }
 
   /**
    * ⇧G(F3-R10) - 범위 고르기를 켜거나 끈다. 켜면 지금 박스가 기준점이고 앞 고름에 더한다, 끄면 고름은 남는다.
-   * 마지막으로 누른 쪽의 박스 - 한 단으로 연 New 문서에는 줄 목록이 없다
+   * 마지막으로 누른 쪽의 박스 - 한 단으로 연 New 문서도 New 박스 차례로
    */
   function toggleKeyRange() {
-    if (isSolo) showToast(t("assign.key.why.noRow"), "info");
-    else if (keyRange !== null) setKeyRange(null);
-    else if (isNewEdit && newUnitId !== null) {
+    if (keyRange !== null) setKeyRange(null);
+    else if (hasSolo && newUnitId !== null) {
       const started = startNewKeyRange(checkedNew, newUnitId);
-      setCheckedNew(started.checked);
-      setChecked((prev) => (prev.size === 0 ? prev : new Set()));
+      setNewPicks({ checked: started.checked, anchor: started.range.anchor, base: started.range.base });
       setKeyRange(started.range);
     } else if (activeKey !== null) {
       applyOldPicks(startOldKeyRange({ ...oldPickMeta, checked }, activeKey, pickedBoxId, isSettledRow));
@@ -2141,15 +2165,13 @@ export function useAssignPage() {
     const sent = targets.flatMap((item) => (drafts[item.rowKey] ? [{ rowKey: item.rowKey, draft: drafts[item.rowKey] }] : []));
     commands.enqueue({ kind: "bulk", action: "clear", rows: targets, seen: readSeen([...ids]), reason: "", skipped: 0, drafts: sent });
     setChecked(new Set());
-    setCheckedNew(new Set());
   }
 
   /** 위쪽 바의 언어 바꾸기 - 고름을 비우고 set_language 하나(unit_ids 여럿)로, 건너뛴 수는 알림에 */
   function runBulkLang(lang: "ko" | "en") {
     const plan = lang === "ko" ? bulkLangKo : bulkLangEn;
     if (!plan?.ok || !bulkShape) return;
-    setChecked(new Set());
-    setCheckedNew(new Set());
+    clearBulkPicks();
     const { unitIds, skipped } = plan.value;
     runUnitEdit(bulkShape, { type: "set_language", unit_ids: [...unitIds], lang }, t(skipped > 0 ? "assign.bulk.didLangSkipped" : "assign.bulk.didLang", { n: unitIds.length, m: skipped }), null);
   }
@@ -2157,16 +2179,14 @@ export function useAssignPage() {
   /** 위쪽 바의 합치기 - 고름을 비우고 언어마다 합쳐 다시 짝짓는 편집 하나(merge_rows) */
   function runBulkMerge() {
     if (!bulkMerge?.ok || !bulkShape) return;
-    setChecked(new Set());
-    setCheckedNew(new Set());
+    clearBulkPicks();
     runUnitEdit(bulkShape, { type: "merge_rows", unit_ids: [...bulkMerge.value] }, t("assign.bulk.didMerge"), null);
   }
 
   /** 위쪽 바의 표 벗기기 - 고름을 비우고 고른 표 모두를 편집 하나로(set_layout_tables). 확인이 필요하면 서버가 한 번 묻는다 */
   function runBulkUnwrap() {
     if (!bulkUnwrap?.ok || !bulkShape) return;
-    setChecked(new Set());
-    setCheckedNew(new Set());
+    clearBulkPicks();
     runUnitEdit(bulkShape, { type: "set_layout_tables", table_ids: [...bulkUnwrap.value] }, t("assign.bulk.didUnwrap", { n: bulkUnwrap.value.length }), null);
   }
 
@@ -2878,7 +2898,8 @@ export function useAssignPage() {
     }
     return [...ids];
   }
-  const pickedNewUnits = isNewShown && newPick.kind === "unit" ? newPick.unitIds : [];
+  // 이을 New - New 여럿 고름이 있으면 그것(Shift · Ctrl · ⇧G), 없으면 New 고름 하나
+  const pickedNewUnits = checkedNew.size > 0 ? [...checkedNew] : isNewShown && newPick.kind === "unit" ? newPick.unitIds : [];
   const pressedTargets = pickedNewUnits.flatMap((id) => {
     const box = newBoxes.get(id);
     return box?.isLinkable ? [box.targetId] : [];
@@ -2923,11 +2944,13 @@ export function useAssignPage() {
     }
     return null;
   }
+  // 한 단으로 연 New에서는 Old 줄이 보이지 않는다 - 남아 있는 Old 여럿 고름에 잇지 않는다(New 여럿 고름은 위쪽 바의 일만)
+  const isManyOn = checked.size > 0 && !isSolo && pickedNewUnits.length > 0;
   const manyKeys = checked.size > 0 ? listLinkKeys({ ...oldPickMeta, checked }) : [];
   const manySkipped = checked.size - manyKeys.length;
-  const manyOlds = checked.size > 0 && pickedNewUnits.length > 0 ? listManyOlds(manyKeys) : [];
+  const manyOlds = isManyOn ? listManyOlds(manyKeys) : [];
   const manyNews: MultiLinkNew[] = [];
-  if (checked.size > 0) {
+  if (isManyOn) {
     // 문서 순서 - 원문 자리(pos_seq), 한 문단에서 나뉜 문장은 시작 자리로(줄 이동 차례와 같은 기준)
     const placeOf = (unitId: number) => { const unit = newModel?.units.get(unitId); return [unit?.pos_seq ?? 0, unit?.spans[0]?.[1] ?? 0] as const; };
     const ordered = [...pickedNewUnits].sort((a, b) => placeOf(a)[0] - placeOf(b)[0] || placeOf(a)[1] - placeOf(b)[1]);
@@ -2940,13 +2963,14 @@ export function useAssignPage() {
       else manyNews.push(buildManyNew(box.targetId, manyNews.length, [unitId]));
     }
   }
-  const manyPlan = checked.size > 0 && pickedNewUnits.length > 0 ? planMultiLink(manyOlds, manyNews) : null;
+  const manyPlan = isManyOn ? planMultiLink(manyOlds, manyNews) : null;
   const manyNumbers = manyPlan === null ? null : readManyNumbers(manyOlds, manyNews);
   const pickBar = buildPickBar({
     canEdit: canEdit && !isPairView,
     mode,
     isPicking: pairSource !== null || captionPickBundle !== null,
-    isMultiPick: checked.size > 0 || checkedNew.size > 0,
+    // New만 여럿 고른 때도 단추 줄이 없다(위쪽 바가 맡는다) - Old 줄을 하나 골랐으면 그 줄을 고른 New 모두에 잇는 단추 줄이다
+    isMultiPick: checked.size > 0 || (checkedNew.size > 0 && row === null),
     many: manyPlan === null ? null : { plan: manyPlan, labelOf: (target) => formatTargetLabel(target.targets[0]?.key ?? -1), blockKey: readManyBlockKey(manyKeys), whyKey: newWhy, skipped: manySkipped },
     // 칸 박스 - 손질은 더보기로만(칸 안은 폭이 좁다). 아직 표인 표의 칸을 고른 Old도 같다(C1-R3)
     isCell: hasSolo ? newUnitId !== null && newBoxes.get(newUnitId)?.kind === "cell" : panel.side === "old" && pickScope?.group?.kind === "table",
@@ -2954,7 +2978,7 @@ export function useAssignPage() {
     last: checked.size > 0 ? "old" : isSolo ? (newUnitId !== null ? "new" : null) : panel.side,
     act: picks.act,
     old: row !== null && pickedId !== null ? { rowKey: row.key, unitId: pickedId, isConfirmed: row.status === "confirmed", savedTargetIds: rowLinks, blockKey: readConfirmBlockKey({ isRefGate, isCaptionGate: false, isLegacyMove: legacyMove !== null }) } : null,
-    new: newUnitId !== null ? { unitId: newUnitId, targetIds: readLinkTargets(pressedTargets, rowLinks, writtenMap), additive: newPick.kind === "unit" && newPick.additive, hasSources: pickedNewUnits.some((id) => (newBoxes.get(id)?.sourceIds.length ?? 0) > 0), whyKey: newWhy } : null,
+    new: newUnitId !== null ? { unitId: newUnitId, targetIds: readLinkTargets(pressedTargets, rowLinks, writtenMap), additive: checkedNew.size > 0, hasSources: pickedNewUnits.some((id) => (newBoxes.get(id)?.sourceIds.length ?? 0) > 0), whyKey: newWhy } : null,
     tools: barTools,
   });
   const barLink = pickBar.link;
@@ -3257,7 +3281,7 @@ export function useAssignPage() {
     } else if (action === "clear_all") {
       focusCtl.clear("all");
       setChecked(new Set());
-      setCheckedNew(new Set());
+      setNewPicks(NO_NEW_PICKS);
       setCtxMenu(null);
     }
   }
@@ -3924,7 +3948,7 @@ export function useAssignPage() {
     return next.length > 0;
   }
 
-  /** New 용지의 박스를 누름 - 그 쪽 고름만 바꾼다(Old 고름 · 초안은 그대로). 짝 · 캡션 고르는 중이면 그 박스가 짝 · 캡션이 된다. Ctrl이면 더하거나 뺀다 */
+  /** New 용지의 박스를 누름 - 그 쪽 고름만 바꾼다(Old 고름 · 초안은 그대로). 짝 · 캡션 고르는 중이면 그 박스가 짝 · 캡션이 된다. Shift는 범위, Ctrl은 더하거나 뺀다(Old와 같다) */
   function pressNewBox(unitId: number, targetId: number | null, additive: boolean, shiftKey = false) {
     if (isRightPairPick) {
       pickPairUnit(unitId, shiftKey);
@@ -3934,14 +3958,9 @@ export function useAssignPage() {
       pickCaptionUnit(unitId);
       return;
     }
-    if (shiftKey && canEdit) {
-      toggleNewChecked(unitId);
-      return;
-    }
-    setCheckedNew(new Set());
     if (mode === "unsourced" && targetId !== null) setSelNew(targetId);
     if (linkWait === "new") setLinkWait(null);
-    selectNewUnit(newDocFile, unitId, additive);
+    pressNewPicks(newDocFile, unitId, { shiftKey, additive });
   }
 
   /** 놓인 New 문장을 누름(엮은 문서) - 그 줄 옆에 작은 메뉴를 연다. 고르기만 하고 저장은 결정 칸의 Confirm이 한다 */
@@ -4929,8 +4948,9 @@ export function useAssignPage() {
       pickPairUnit(unitId, keys.shiftKey);
       return;
     }
+    // 한 단으로 연 New - 양 단 New와 같은 손짓(Shift 범위 · Ctrl/⌘ 더하기 · 빼기)
     if (isSolo) {
-      selectNewUnit(soloDocId, unitId);
+      pressNewPicks(soloDocId, unitId, { shiftKey: keys.shiftKey, additive: keys.additive === true });
       return;
     }
     const key = findRowKey(unitId);
@@ -5259,11 +5279,10 @@ export function useAssignPage() {
         else if (orderPreview !== null) shapeUnwrapAi.onKeep(orderPreview.tableId, orderPreview.isSame);
         else if (composedCut) setComposedCutAt(null);
         else if (cutLine.at !== null) cutLine.clear();
+        // New 여럿 고름을 먼저 푼다(New 고름은 남는다 - Old의 Esc와 같다), 그다음 양 단의 New 고름, 그다음 Old 여럿 고름
+        else if (checkedNew.size > 0) dropNewPicks();
         else if (isNewShown && !isSolo) focusCtl.clear("new");
-        else {
-          setChecked(new Set());
-          setCheckedNew(new Set());
-        }
+        else setChecked(new Set());
         return true;
       case "view":
         // Pair view 동안은 보기를 바꾸지 않고 Pair view만 끈다 - 켜기 전 보기로 돌아간다
@@ -5533,7 +5552,7 @@ export function useAssignPage() {
     rewrapTable, unwrapTable, unwrapAi, newUnwrapAi, tableFollow, leftTools, rightTools, rightShape, describeEditConfirm, pairGrip, clearNoise, openNoiseReason, confirmNoiseReason, closeNoiseReason, noisePick, runCaptionRefChange, switchShapeMode, switchToPair,
     applySplitSuggestion, dismissSplitSuggestion, splitPendingIds, readPendingItem, selectNextSplit, selectNextRef, selectNextCaption,
     splitAtCut, handleOldDoubleClick, handleNewDoubleClick, carveShape, runCtx, runUnitAction, revertHeadings, planJoinIn, joinIn, renderOldActions, readReasonNeed,
-    runSave, runClear, runUndoStep, confirmIdenticalAll, acceptAll, markNew, placeManage, pickDestination, pickNewSentence, pressNewBox, showNewDoc, jump, unlinkCell, pickBar, renderPickBar, linkWait, setLinkWait, handleBlankClick, checkedNew, setCheckedNew, pressEnter, primaryLink, primaryLinkLabel, pressLinkMany, manyNumbers,
+    runSave, runClear, runUndoStep, confirmIdenticalAll, acceptAll, markNew, placeManage, pickDestination, pickNewSentence, pressNewBox, showNewDoc, jump, unlinkCell, pickBar, renderPickBar, linkWait, setLinkWait, handleBlankClick, checkedNew, bulkSide, pressEnter, primaryLink, primaryLinkLabel, pressLinkMany, manyNumbers,
     handleJoinPick, readJoinAfter, pickJoinMenu, pickPlaceSpot, pickOwnAiLine, jumpToNew, openNewDoc, showInNew, jumpToOld,
     pickTemplateLine, fillTemplateMissing, isTemplateDrag, isOldDrag, finishPairPick, handleOldClick, handlePrimary, startEdit,
     pickRecommendation, handleFramePress, primaryPlan, markRecHover, revealPick, setRevealPick, progress, renderPlaceLabel, listDestinationEls,
