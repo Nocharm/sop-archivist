@@ -23,24 +23,33 @@ import { useI18n } from "@/lib/i18n";
 import { saveBlob } from "@/lib/save-file";
 import { isDragMove, type SheetDraft } from "@/lib/sheet-view-model";
 import {
+  buildSheetFrame,
   countDataRows,
   DOUBLE_TAP_MS,
   findSheetUnit,
+  formatSheetRequestKey,
+  FRAME_ROWS,
   getWindowRest,
   HINT_OPENS,
   isOwnSpaceTarget,
   isSpaceKept,
   isSpaceOpen,
+  isShownSheet,
   isTabFlip,
+  nextSheetRequest,
+  PREFETCH_DWELL_MS,
   readDragHeight,
   SHEET_HEIGHT_MAX,
+  SHEET_CACHE_SIZE,
   SHEET_HEIGHT_MIN,
   SPACE_CLOSED,
   stepSpace,
   type SpaceEvent,
   type SpaceSheet,
+  type SpaceSheetRequest,
   type SpaceState,
 } from "@/lib/space-preview-model";
+import { useDelayedFlag } from "@/lib/use-delayed-flag";
 import { useLoaded } from "@/lib/use-loaded";
 
 const SPACE_TABS: readonly SpaceTab[] = ["result", "original"];
@@ -50,13 +59,6 @@ const CLOSING_ANIMATIONS = new Set(["space-sheet-out", "space-sheet-out-fade"]);
 // 화면의 층(창 · 메뉴 · 고르기 목록)이 떠 있으면 Space · Esc는 그 층의 것이다
 function isLayerOpen(): boolean {
   return document.querySelector(LAYER_SELECTOR) !== null;
-}
-
-interface SheetRequest {
-  sheet: SpaceSheet;
-  docId: number;
-  around: number | null;
-  reloadKey: string;
 }
 
 export interface SpacePreviewProps {
@@ -91,7 +93,7 @@ export function SpacePreview({ bundleId, sheet: sheetKind, enabled, docId, docCo
   const { t } = useI18n();
   const [space, setSpace] = useState<SpaceState>(SPACE_CLOSED);
   const [opens, setOpens] = useState(readSpacePreviewOpens);
-  const [request, setRequest] = useState<SheetRequest | null>(null);
+  const [request, setRequest] = useState<SpaceSheetRequest | null>(null);
   const [press, setPress] = useState<{ x: number; y: number } | null>(null);
   // 시트 높이 비율 - 손잡이를 끌어 바꾸고 떼면 기억한다
   const [height, setHeight] = useState(readSpaceSheetHeight);
@@ -120,25 +122,31 @@ export function SpacePreview({ bundleId, sheet: sheetKind, enabled, docId, docCo
     setRepeating(false);
   }
 
+  // 받기(F12) - 닫혀 있어도 고른 자리에 0.3초 머물면 미리 받고, 열려 있으면 바로. 열쇠(문서 · 자리 · 저장 판)마다 남겨 다시 열면 바로 뜨고,
+  // 열쇠가 바뀌면 받던 것을 끊는다(한 번에 하나). 늦게 온 응답은 useLoaded가 버린다
+  const requestKey = request ? formatSheetRequestKey(bundleId, request) : null;
+  const dwelled = useDelayedFlag(enabled && requestKey !== null, PREFETCH_DWELL_MS, requestKey ?? "");
   const preview = useLoaded(
-    async () => {
+    async (signal) => {
       if (request === null) return null;
-      const loaded = request.sheet === "paragraphs" ? getParagraphSheetPreview(bundleId, request.docId, request.around) : getAssignSheetPreview(bundleId, request.docId, request.around);
-      return { kind: request.sheet, sheet: await loaded };
+      const loaded = request.sheet === "paragraphs" ? getParagraphSheetPreview(bundleId, request.docId, request.around, signal) : getAssignSheetPreview(bundleId, request.docId, request.around, signal);
+      return { request, sheet: await loaded };
     },
-    request ? `${bundleId}:${request.sheet}:${request.docId}:${request.around ?? ""}:${request.reloadKey}` : "",
+    enabled && (isOpen || dwelled) ? requestKey : null,
+    { cacheSize: SHEET_CACHE_SIZE },
   );
-  // 다시 받는 동안 남은 시트는 같은 종류일 때만 - 한 단 ↔ 양 단을 바꾸면 새 시트가 올 때까지 다른 시트를 보이지 않는다
-  const data = preview.data?.kind === sheetKind ? preview.data.sheet : null;
+  // 같은 시트 종류 · 문서 · 저장 판의 것만 보인다(R5) - 다른 문서로 옮겼거나 저장한 뒤에는 새 시트가 올 때까지 틀만 그린다
+  const data = preview.data !== null && isShownSheet(preview.data.request, { sheet: sheetKind, docId: docId ?? -1, reloadKey }) ? preview.data.sheet : null;
   const isParagraphs = sheetKind === "paragraphs";
   const pickedInSheet = data !== null && unitIds.some((id) => data.rows.some((row) => row.unit_id === id || row.unit_ids.includes(id)));
-  // 연 동안만 부른다 - 문서 · 저장이 바뀌었거나, 긴 문서의 창 밖 줄을 골랐으면 그 줄을 가운데로 다시. 닫혀 있는 동안의 저장은 다음에 열 때 부른다
-  if (isOpen && docId !== null) {
-    const around = unitIds[0] ?? null;
-    const isStale = request === null || request.sheet !== sheetKind || request.docId !== docId || request.reloadKey !== reloadKey;
-    const isOutside = !isStale && !preview.isLoading && data !== null && data.truncated && around !== null && around !== request.around && !pickedInSheet;
-    if (isStale || isOutside) setRequest({ sheet: sheetKind, docId, around, reloadKey });
+  // 문서 · 저장이 바뀌었거나, 긴 문서의 창 밖 줄을 골랐으면 그 줄을 가운데로 다시(닫혀 있어도 - 받기는 위에서 머문 뒤에만)
+  if (enabled && docId !== null) {
+    const loaded = !preview.isLoading && preview.data !== null && formatSheetRequestKey(bundleId, preview.data.request) === requestKey ? preview.data.sheet : null;
+    const next = nextSheetRequest(request, { sheet: sheetKind, docId, around: unitIds[0] ?? null, reloadKey }, loaded, pickedInSheet);
+    if (next !== null) setRequest(next);
   }
+  // 받기 전 틀(R2) - 앞서 받은 같은 종류 시트의 머리 + 빈 줄. 처음 여는 것이면 머리를 몰라 줄 모양 스켈레톤
+  const frame = useMemo(() => (data === null && preview.data?.request.sheet === sheetKind ? buildSheetFrame(preview.data.sheet) : null), [data, preview.data, sheetKind]);
 
   // 시트 보기에는 잘림 안내를 끄고 넘긴다 - 이 창은 위 · 아래로 잘린 수를 바닥에 따로 적는다(같은 객체를 넘겨 고른 줄 가운데 맞추기가 렌더마다 돌지 않게)
   const sheet = useMemo(() => (data ? { ...data, truncated: false } : null), [data]);
@@ -371,10 +379,16 @@ export function SpacePreview({ bundleId, sheet: sheetKind, enabled, docId, docCo
                 <SheetView sheet={sheet} selectedUnitId={selectedUnitId} centreKey={pickSeq} draft={isParagraphs ? undefined : draft} testId="assign-space-preview" />
               ) : preview.error != null ? (
                 <LoadError error={preview.error} onRetry={preview.reload} testId="assign-space-preview" />
+              ) : frame ? (
+                <div className="contents" aria-busy="true" data-testid="assign-space-preview-loading">
+                  <SheetView sheet={frame} testId="assign-space-preview-frame" />
+                </div>
               ) : (
-                <div className="grid gap-2" aria-busy="true" data-testid="assign-space-preview-loading">
-                  <span className="sk h-5 w-1/2" />
-                  <span className="sk h-40 w-full" />
+                <div className="grid gap-1.5" aria-busy="true" data-testid="assign-space-preview-loading">
+                  <span className="sk h-6 w-full" />
+                  {Array.from({ length: FRAME_ROWS }, (_, at) => (
+                    <span key={at} className="sk h-4 w-full" />
+                  ))}
                 </div>
               )}
             </div>
