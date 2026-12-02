@@ -18,6 +18,7 @@ from app.sop.ai.schemas import AdoptionStats, SuggestionOut, SuggestionsPageOut
 from app.sop.detach import ORIGIN_NEW_DOC, ORIGIN_TRANSLATION, UNASSIGNED
 from app.sop.errors import raise_rule
 from app.sop.groups import TABLE_UNIT_KINDS, iter_chunks, select_in_chunks
+from app.sop.hidden_sections import load_unseen_suggestion_ids
 from app.sop.models import AiSuggestion, TargetSentence, Unit, UnitDecision, UnitPair
 from app.sop.numbering import strip_number
 from app.sop.units import UNIT_ACTIVE
@@ -270,6 +271,7 @@ async def judge_unused_suggestions(
 
     추천 카드를 보고도 다르게 정한 것은 버린 것이라 채택률에 든다(사용자 결정 2026-11-19, 설계 §5 2-7). 같게 정한 것은 받은 것이
     아니라(Use를 누르지 않았다) 채택으로 세지 않고 stale로만 둔다. 받은 제안은 저장이 이미 채택을 남겨 살아 있지 않다 — 채택 기록 뒤에 부른다.
+    숨긴 New 구역으로 잇자는 제안은 사람이 본 적이 없어 버림으로 세지 않고 stale로만 둔다(F9, `hidden_sections.load_unseen_suggestion_ids`).
     """
     if not dispositions and not target_ids:
         return
@@ -284,11 +286,12 @@ async def judge_unused_suggestions(
         for suggestion in covering
     }
     units = await _load_units_with_cells(session, {unit_id for ids in unit_ids_of.values() for unit_id in ids})
+    unseen = await load_unseen_suggestion_ids(session, bundle_id)
     for suggestion in covering:
         unit_ids = unit_ids_of[suggestion.id]
         suggested = _build_suggested_shape(suggestion, (unit for unit_id in unit_ids for unit in units[unit_id]))
         saved = _build_saved_shape(plans, suggestion, unit_ids, (dispositions[unit_id] for unit_id in unit_ids))
-        if decide_adoption(suggested, saved) == "rejected":
+        if suggestion.id not in unseen and decide_adoption(suggested, saved) == "rejected":
             _set_adoption(suggestion, "rejected", actor, stamp)
         else:
             suggestion.result = "stale"
@@ -474,8 +477,14 @@ async def list_suggestions(
     limit: int,
     offset: int,
 ) -> SuggestionsPageOut:
-    """묶음의 제안 — 쌓인 순서라 작업이 도는 동안에도 쪽이 밀리지 않는다."""
+    """묶음의 제안 — 쌓인 순서라 작업이 도는 동안에도 쪽이 밀리지 않는다.
+
+    숨긴 New 구역으로 잇자는 살아 있는 제안은 싣지 않는다(F9 — 행은 그대로라 숨김을 풀면 다시 나온다). total도 뺀 수다.
+    """
     conditions = [AiSuggestion.bundle_id == bundle_id]
+    unseen = await load_unseen_suggestion_ids(session, bundle_id)
+    if unseen:
+        conditions.append(AiSuggestion.id.not_in(sorted(unseen)))
     if kind is not None:
         conditions.append(AiSuggestion.kind == kind)
     if document_id is not None:

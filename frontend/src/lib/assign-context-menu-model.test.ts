@@ -618,3 +618,18 @@ describe("Split by sentence (§9)", () => {
     expect(items.map((item) => item.action)).toContain("split_sentences");
   });
 });
+
+// 이 구역 숨기기(v1.6.50 F9) - New 문서 본문의 제목에만. 지우는 일이 아니라 이은 문장이 있어도 막지 않는다(서버가 이음 수를 알리고 화면이 묻는다)
+describe("hide this section", () => {
+  const heading = makeUnit(2, { kind: "heading" });
+
+  it("is the last edit item on a New body heading", () => {
+    expect(buildAssignMenu(ctx({ target: heading, canHideSection: true })).edit.at(-1)).toEqual({ action: "hide_section", enabled: true });
+    expect(find(ctx({ target: heading, canHideSection: true, isDecided: () => true }), "hide_section").enabled).toBe(true);
+  });
+
+  it("is not offered elsewhere and is off for a reader", () => {
+    expect(buildAssignMenu(ctx({ target: heading })).edit.some((item) => item.action === "hide_section")).toBe(false);
+    expect(find(ctx({ target: heading, canHideSection: true, readOnly: true }), "hide_section")).toMatchObject({ enabled: false, reasonKey: "assign.ctx.why.readOnly" });
+  });
+});

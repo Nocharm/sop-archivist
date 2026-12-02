@@ -386,17 +386,17 @@ def _read_outputs(db_path: pathlib.Path) -> tuple[Any, list[Any], list[list[str]
     from app.sop.outputs import build_output_c
     from app.sop.review import evaluate_readiness
     from app.sop.sheet_model import SHEET_NAMES, build_workbook_model
-    from app.sop.models import CaptionRef, TargetDocOutlineItem
+    from app.sop.models import CaptionRef, TargetDocOutlineItem, TargetHiddenSection
     from app.sop.snapshot import load_bundle_snapshot
 
     async def _load() -> Any:
         engine = create_async_engine(_async_url(db_path))
         try:
-            # 앱 코드는 head 스키마를 읽는다 — 그 표가 생기기 앞 리비전(caption_refs는 0021, 골격 사본은 0023)에서는 빈 표를 잠시 두고 읽은 뒤 지운다
+            # 앱 코드는 head 스키마를 읽는다 — 그 표가 생기기 앞 리비전(caption_refs는 0021, 골격 사본은 0023, 숨긴 구역은 0042)에서는 빈 표를 잠시 두고 읽은 뒤 지운다
             async with engine.begin() as conn:
                 created = [
                     model.__table__
-                    for model in (CaptionRef, TargetDocOutlineItem)
+                    for model in (CaptionRef, TargetDocOutlineItem, TargetHiddenSection)
                     if not await conn.run_sync(lambda sync, name=model.__tablename__: sync.dialect.has_table(sync, name))
                 ]
                 for table in created:
@@ -1577,5 +1577,45 @@ def test_table_counterparts_start_empty_and_hold_one_row_per_table(tmp_path: pat
 
         with engine.connect() as conn:
             assert "table_counterparts" not in inspect(conn).get_table_names()
+    finally:
+        engine.dispose()
+
+
+def test_0042_adds_only_the_hidden_sections_table_and_leaves_rows_alone(tmp_path: pathlib.Path) -> None:
+    # 사람이 숨긴 New 구역(F9) — 새 표만 더하고 지난 표 · 행은 그대로다. 제목 하나에 한 행, 문서가 지워지면 함께 지워진다
+    db_path = tmp_path / "hidden_sections.db"
+    config = _downgrade_to(db_path, "0041")
+    engine = _create_fk_engine(db_path)
+    watched = ("units", "unit_decisions", "target_sentences", "target_sources", "documents")
+    try:
+        with engine.begin() as conn:
+            ids = _insert_old_bundle(conn)
+            tables = set(inspect(conn).get_table_names())
+            columns = {name: [column["name"] for column in inspect(conn).get_columns(name)] for name in tables}
+            before = {name: conn.execute(text(f"SELECT * FROM {name} ORDER BY 1, 2")).tuples().all() for name in watched}
+
+        command.upgrade(config, "0042")
+
+        with engine.begin() as conn:
+            assert set(inspect(conn).get_table_names()) - tables == {"target_hidden_sections"}
+            assert {name: [column["name"] for column in inspect(conn).get_columns(name)] for name in tables} == columns
+            assert {name: conn.execute(text(f"SELECT * FROM {name} ORDER BY 1, 2")).tuples().all() for name in watched} == before
+            assert conn.execute(text("SELECT count(*) FROM target_hidden_sections")).scalar() == 0
+            document_id = conn.execute(
+                text("SELECT document_id FROM extractions WHERE id = :e"), {"e": ids["extraction_id"]}
+            ).scalar_one()
+            row = {"document_id": document_id, "heading_unit_id": ids["figure_id"], "created_by": "qa.member", "created_at": _NOW}
+            _insert_row(conn, "target_hidden_sections", **row)
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            _insert_row(conn, "target_hidden_sections", **row)
+
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM documents WHERE id = :d"), {"d": document_id})
+            assert conn.execute(text("SELECT count(*) FROM target_hidden_sections")).scalar() == 0
+
+        command.downgrade(config, "0041")
+
+        with engine.connect() as conn:
+            assert "target_hidden_sections" not in inspect(conn).get_table_names()
     finally:
         engine.dispose()

@@ -27,6 +27,7 @@ from app.sop.models import (
     Document,
     TargetDoc,
     TargetDocNaSlot,
+    TargetHiddenSection,
     TargetSentence,
     TargetSource,
     TargetTextHistory,
@@ -77,6 +78,7 @@ _PAIRS = UnitPair.__table__
 _MEMBERS = UnitPairMember.__table__
 _SUGGESTIONS = AiSuggestion.__table__
 _DOCUMENTS = Document.__table__
+_HIDDEN = TargetHiddenSection.__table__
 
 # 덤프·비교 순서. 되쓰기 순서는 write_state가 FK에 맞춰 따로 정한다.
 TRACKED_TABLES: tuple[_TableSpec, ...] = (
@@ -109,6 +111,14 @@ TRACKED_TABLES: tuple[_TableSpec, ...] = (
         lambda query, bundle_id: query.where(_SUGGESTIONS.c.bundle_id == bundle_id),
         columns=("id", "result", "adoption", "adopted_by", "adopted_at"),
         is_update_only=True,
+    ),
+    # 사람이 숨긴 New 구역(F9) — 숨기기 · 풀기가 한 행을 넣고 지운다. 이 표가 없던 때의 단계는 이 이름의 키가 없다(빈 것으로 읽는다)
+    _TableSpec(
+        _HIDDEN,
+        ("id",),
+        lambda query, bundle_id: query.join(_DOCUMENTS, _DOCUMENTS.c.id == _HIDDEN.c.document_id).where(
+            _DOCUMENTS.c.bundle_id == bundle_id
+        ),
     ),
 )
 _SPECS = {spec.name: spec for spec in TRACKED_TABLES}
@@ -214,8 +224,8 @@ async def write_state(
         now = current.get(name, {})
         return [row for key, row in target.get(name, {}).items() if key not in now]
 
-    # 지우기 — 출처·짝 멤버 → 새 문장(칸 문장 먼저) → 짝
-    for name in ("target_sources", "unit_pair_members", "target_sentences", "unit_pairs"):
+    # 지우기 — 출처·짝 멤버 → 새 문장(칸 문장 먼저) → 짝. 숨김 행은 다른 표가 가리키지 않아 차례와 무관하다
+    for name in ("target_hidden_sections", "target_sources", "unit_pair_members", "target_sentences", "unit_pairs"):
         spec = _SPECS[name]
         rows = _list_deletes(name)
         if name == "target_sentences":
@@ -224,7 +234,9 @@ async def write_state(
             await session.execute(delete(spec.table).where(_build_key_condition(spec, row)))
 
     # 넣기 — 짝 → 새 문장(부모 먼저) → 짝 멤버·출처
-    for name in ("unit_decisions", "unit_pairs", "target_sentences", "unit_pair_members", "target_sources"):
+    for name in (
+        "unit_decisions", "unit_pairs", "target_sentences", "unit_pair_members", "target_sources", "target_hidden_sections",
+    ):
         spec = _SPECS[name]
         rows = _list_inserts(name)
         if name == "target_sentences":

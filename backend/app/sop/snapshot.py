@@ -20,6 +20,13 @@ from app.sop.captions import CAPTION_KIND
 from app.sop.detach import UNASSIGNED
 from app.sop.errors import raise_rule
 from app.sop.groups import build_unit_order_key, select_in_chunks
+from app.sop.hidden_sections import (
+    find_reopened_unit_ids,
+    load_hidden_target_ids,
+    load_hidden_targets,
+    load_reopened_unit_ids,
+    reopen_status,
+)
 from app.sop.models import (
     Bundle,
     CaptionRef,
@@ -230,6 +237,8 @@ class BundleSnapshot:
     targets: dict[int, TargetInfo]
     target_docs: dict[int, TargetDocInfo]
     caption_refs: tuple[CaptionRefInfo, ...] = ()  # 옛·새 문서 최신 추출의 참조 전부(떼어 낸 것 포함), 블록·시작 순
+    # 사람이 숨긴 New 구역의 새 문장(F9) — 기본으로는 targets에서 이미 빠져 있다(결과물 · 검토 조건이 보지 않는다, keep_hidden이면 남는다)
+    hidden_target_ids: frozenset[int] = frozenset()
     # 사람이 정한 한/영 짝 표(table_counterparts) — 영어 표 id → 한글 표 id, "짝 없음"은 뺀다. 짝 표는 이름 하나를 함께 쓴다(F10)
     table_counterparts: Mapping[int, int] = dataclass_field(default_factory=dict)
 
@@ -248,8 +257,40 @@ def select_latest_extractions(*conditions: ColumnElement[bool]) -> Select[Any]:
     )
 
 
-async def load_bundle_snapshot(session: AsyncSession, bundle_id: int, *, include_text: bool = True) -> BundleSnapshot:
+def _apply_hidden(
+    targets: dict[int, TargetInfo], decisions: dict[int, DecisionInfo], units: dict[int, UnitInfo], hidden: frozenset[int]
+) -> tuple[dict[int, TargetInfo], dict[int, DecisionInfo]]:
+    """숨긴 새 문장을 빼고, 그 문장에만 이어진 Old 줄의 판단을 미배정으로 읽는다(D10) — 저장된 행은 그대로다.
+
+    결과물 · 검토 조건은 이 스냅숏만 보므로 숨긴 문장은 어디에도 나가지 않고 그 Old 줄은 한 번도 정하지 않은 줄과 같은 모양이 된다.
+    판단 단위는 묶인 칸 문장 · 캡션이면 그 표 · 그림 단위다(`hidden_sections.load_reopened_unit_ids`와 같은 규칙).
+    """
+    links = [
+        (units[unit_id].group_unit_id or unit_id, target.id)
+        for target in targets.values()
+        for unit_id in target.source_unit_ids
+    ]
+    decided = {
+        unit_id for unit_id, decision in decisions.items()
+        if decision.status == "confirmed" and decision.disposition == "assigned"
+    }
+    reopened = find_reopened_unit_ids(links, hidden_target_ids=hidden, decided_unit_ids=decided)
+    kept = {target_id: target for target_id, target in targets.items() if target_id not in hidden}
+    reread = {
+        unit_id: replace(decision, disposition=UNASSIGNED, status=UNASSIGNED, confirmed_by=None, confirmed_at=None)
+        if unit_id in reopened else decision
+        for unit_id, decision in decisions.items()
+    }
+    return kept, reread
+
+
+async def load_bundle_snapshot(
+    session: AsyncSession, bundle_id: int, *, include_text: bool = True, keep_hidden: bool = False
+) -> BundleSnapshot:
     """묶음의 결과물 재료를 읽는다 — DB 표마다 질의 한 번이라 질의 수는 단위·문장 수와 무관하다.
+
+    사람이 숨긴 New 구역의 새 문장은 싣지 않고 그 문장에만 이어진 Old 줄은 미배정으로 읽는다(F9 · D10, `_apply_hidden`).
+    keep_hidden=True는 저장된 그대로 읽는다 — 문서의 순서를 굳히는 길(freeze_order)처럼 모든 새 문장의 자리를 써야 할 때만.
 
     include_text=False면 단위 글자와 새 문장의 확정·AI 글자를 DB에서 읽지 않고 빈 글로 채운다(원문 전체를 싣지 않고 구조·상태만
     필요한 검토 요청 조건용). 그 필드는 미적재 열이라 같은 세션에서 읽으면 안 되므로, 글자가 필요한 결과물은 기본값을 쓴다.
@@ -380,6 +421,10 @@ async def load_bundle_snapshot(session: AsyncSession, bundle_id: int, *, include
                 unit_id=unit.id, disposition=UNASSIGNED, move_target_code="", reason="", status=UNASSIGNED,
                 hold_reason="", confirmed_by=None, confirmed_at=None,
             )
+    targets = await _load_targets(session, bundle_id, units.keys(), include_text, referring_unit_ids)
+    hidden = await load_hidden_target_ids(session, bundle_id)
+    if hidden and not keep_hidden:
+        targets, decisions = _apply_hidden(targets, decisions, units, hidden)
     return BundleSnapshot(
         bundle=BundleInfo(**bundle_row._asdict()),
         documents={
@@ -395,9 +440,10 @@ async def load_bundle_snapshot(session: AsyncSession, bundle_id: int, *, include
         units=units,
         decisions=decisions,
         pair_of=pair_of,
-        targets=await _load_targets(session, bundle_id, units.keys(), include_text, referring_unit_ids),
+        targets=targets,
         target_docs=await load_target_docs(session, bundle_id),
         caption_refs=caption_refs,
+        hidden_target_ids=hidden,
         table_counterparts=table_counterparts,
     )
 
@@ -632,13 +678,62 @@ def _is_other_language(target_lang: ColumnElement[str]) -> ColumnElement[bool]:
     return and_(target_lang != Unit.lang, target_lang != NEUTRAL)
 
 
+def _select_other_language_links() -> tuple[Select[Any], Select[Any]]:
+    """(단위, 그 단위의 다른 언어 새 문장) 질의 둘 — 출처 연결과 번역 출처. load_bundle_progress의 두 exists와 같은 뜻이다."""
+    is_other = _is_other_language(TargetSentence.lang)
+    return (
+        select(Unit.id, TargetSentence.id)
+        .select_from(TargetSource)
+        .join(TargetSentence, TargetSentence.id == TargetSource.target_id)
+        .join(Unit, Unit.id == TargetSource.unit_id)
+        .where(is_other),
+        select(Unit.id, TargetSentence.id)
+        .select_from(TargetSentence)
+        .join(Unit, Unit.id == TargetSentence.translation_source_unit_id)
+        .where(is_other),
+    )
+
+
+async def _load_hidden_language_unit_ids(session: AsyncSession, hidden: Collection[int]) -> frozenset[int]:
+    """다른 언어 새 문장이 모두 숨긴 구역에 있는 단위 — 한 언어 숫자는 그 문장이 없는 것처럼 센다(D10).
+
+    요약(`output_rows.count_single_language`)은 숨긴 문장이 빠진 스냅숏을 보므로 SQL 사본도 같은 값이어야 한다. 숨긴 문장에 닿은
+    단위만 다시 읽어 목록이 짧다 — 숨긴 문장 id 전부를 질의 하나에 싣지 않는다.
+    """
+    if not hidden:
+        return frozenset()
+    statements = _select_other_language_links()
+    touched: set[int] = set()
+    for statement in statements:
+        rows = await select_in_chunks(
+            session, lambda chunk, statement=statement: statement.where(TargetSentence.id.in_(chunk)), hidden
+        )
+        touched.update(row[0] for row in rows)
+    shown: set[int] = set()
+    for statement in statements:
+        rows = await select_in_chunks(
+            session, lambda chunk, statement=statement: statement.where(Unit.id.in_(chunk)), touched
+        )
+        shown.update(unit_id for unit_id, target_id in rows if target_id not in hidden)
+    return frozenset(touched - shown)
+
+
 async def load_bundle_progress(session: AsyncSession, bundle_ids: Collection[int]) -> dict[int, RowProgress]:
-    """묶음별 줄 진행 숫자 — 묶음 수와 무관하게 질의 두 번(묶음 목록·개요·관리 목록이 함께 쓴다)."""
+    """묶음별 줄 진행 숫자 — 묶음 수와 무관하게 질의 두 번에 숨긴 구역 읽기 한 번(묶음 목록·개요·관리 목록이 함께 쓴다).
+
+    숨긴 구역이 있으면 그 문장에 닿은 단위를 더 읽는다(다시 할 일 · 한 언어 숫자, D10) — 숨긴 것이 없는 묶음은 질의가 늘지 않는다.
+    """
     progress = {bundle_id: RowProgress() for bundle_id in bundle_ids}
     if not bundle_ids:
         return progress
+    # 숨긴 New 문장에만 이어진 줄은 다시 할 일이다(D10) — 숨긴 구역이 없으면 질의 한 번이 더 들 뿐이다
+    hidden = await load_hidden_targets(session, bundle_ids)
+    reopened = await load_reopened_unit_ids(session, bundle_ids, hidden)
     # 줄의 상태는 구성 단위 중 가장 덜 끝난 것(pick_row_status와 같은 규칙) — 상태 순번의 최솟값으로 고른다
-    status_rank = case({status: rank for rank, status in enumerate(ROW_STATUS_ORDER)}, value=UnitDecision.status)
+    status_rank = case(
+        {status: rank for rank, status in enumerate(ROW_STATUS_ORDER)},
+        value=reopen_status(UnitDecision.status, Unit.id, reopened),
+    )
     # 정한 줄의 처분은 구성 단위 가운데 앞선 것. 정한 단위에는 처분이 있어 else는 정하지 않은 줄에만 걸린다(그 줄의 값은 쓰지 않는다)
     disposition_rank = case(
         {name: rank for rank, name in enumerate(ROW_DISPOSITION_ORDER)}, value=UnitDecision.disposition, else_=0
@@ -673,11 +768,16 @@ async def load_bundle_progress(session: AsyncSession, bundle_ids: Collection[int
         .where(TargetSource.unit_id == Unit.id, TargetSentence.id == TargetSource.target_id)
         .where(_is_other_language(TargetSentence.lang)),
     )
+    # 숨긴 구역의 새 문장은 다른 언어 새 문장으로 치지 않는다(D10) — 다른 언어 문장이 거기에만 있는 단위는 다시 한 언어다
+    veiled = await _load_hidden_language_unit_ids(session, hidden)
+    lacks_other_language = or_(~has_other_language_target, Unit.id.in_(sorted(veiled))) if veiled else ~has_other_language_target
     # 묶이지 않은 글 단위와, 판단이 배정인 묶음에 딸린 캡션(output_rows.count_single_language와 같은 규칙)
     group_decision = aliased(UnitDecision)
+    # 숨긴 곳에만 이어진 묶음은 미배정으로 읽으므로(reopened) 그 캡션도 세지 않는다
+    is_assigned_group = and_(group_decision.disposition == "assigned", Unit.group_unit_id.not_in(sorted(reopened)))
     is_counted_kind = or_(
         and_(Unit.group_unit_id.is_(None), Unit.kind.in_(SINGLE_LANGUAGE_KINDS)),
-        and_(Unit.kind == CAPTION_KIND, group_decision.disposition == "assigned"),
+        and_(Unit.kind == CAPTION_KIND, is_assigned_group),
     )
     for bundle_id, count in await session.execute(
         _select_old_units(bundle_ids, Document.bundle_id, func.count())
@@ -685,7 +785,7 @@ async def load_bundle_progress(session: AsyncSession, bundle_ids: Collection[int
         .where(
             # 참조 줄(REF)은 한 줄뿐인 글이라 짝이 없어도 세지 않는다
             UnitPairMember.pair_id.is_(None), is_counted_kind, Unit.lang != REF_LANG, Unit.noise_kind.is_(None),
-            Document.language_layout.in_(TWO_LANGUAGE_LAYOUTS), ~has_other_language_target,
+            Document.language_layout.in_(TWO_LANGUAGE_LAYOUTS), lacks_other_language,
         )
         .group_by(Document.bundle_id)
     ):

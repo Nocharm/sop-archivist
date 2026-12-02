@@ -24,6 +24,7 @@ from app.sop.ai.similarity import build_text_bigrams, compare_bigrams
 from app.sop.captions import is_caption_target, join_caption_texts
 from app.sop.errors import raise_rule
 from app.sop.groups import select_in_chunks
+from app.sop.hidden_sections import load_hidden_target_ids
 from app.sop.models import (
     EquisLookup,
     Extraction,
@@ -74,9 +75,13 @@ class WrittenSentenceOut(BaseModel):
     # 참조 줄인데 이 문장의 번호나 이름이 EQUIS와 다르다 — 작은 주의. 참조 줄이 아니거나 견줄 값이 없으면 null
     # (EQUIS가 모르는 번호·폐기한 문서는 여기 싣지 않는다 — ref.equis의 state·retired로 보인다)
     ref_issue: Literal["number", "title"] | None = None
+    # 사람이 숨긴 구역의 문장(F9) — 화면은 이 줄(표면 칸까지)을 후보 · 잇기 · 끌어 놓기에서 빼고, 이 줄에만 이어진 Old 줄을 다시 할 일로 센다
+    is_hidden: bool = False
     table: BundleTableOut | None = None  # 표 줄이면 칸 새 문장 격자
     figure: BundleFigureOut | None = None  # 그림 줄이고 이 문장이 온 그림에 이미지가 있으면 그 블록
     caption: str | None = None  # 표·그림 줄의 캡션 글(outputs._pick_caption_text와 같은 규칙), 없으면 None
+    # 표·그림 줄의 캡션 새 문장 id — 화면이 숨긴 줄의 새 문장을 서버(hidden_sections.load_hidden_target_ids)와 같게 셈한다(줄 · 칸 · 캡션)
+    caption_target_ids: list[int] = []
 
 
 class NewCandidateOut(BaseModel):
@@ -159,11 +164,12 @@ async def list_written_sentences(session: AsyncSession, bundle_id: int) -> list[
     partners = await _find_partner_targets(session, {target.new_unit_id: target.id for target, _ in rows if target.new_unit_id})
     refs = await _find_refs(session, [target for target, _ in rows], sources)
     lookups = await equis_service.load_lookups(session, [ref.number for ref in refs.values()])
-    tables, captions = await _load_bundle_children(session, [target for target, _ in rows if target.kind in ("table", "figure")])
+    tables, captions, caption_ids = await _load_bundle_children(session, [target for target, _ in rows if target.kind in ("table", "figure")])
     figures = await _find_figure_blocks(session, {
         target.id: [target.new_unit_id] if target.new_unit_id else sources.get(target.id, [])
         for target, _ in rows if target.kind == "figure"
     })
+    hidden = await load_hidden_target_ids(session, bundle_id)
     now = clock.now()
     return [
         WrittenSentenceOut(
@@ -186,9 +192,11 @@ async def list_written_sentences(session: AsyncSession, bundle_id: int) -> list[
                 number=ref.number, equis=build_equis_out(ref.number, "new", "", lookups, now)
             ),
             ref_issue=None if ref is None else _check_ref(target.confirmed_text, ref, lookups.get(ref.number), now),
+            is_hidden=target.id in hidden,
             table=tables.get(target.id),
             figure=figures.get(target.id),
             caption=captions.get(target.id),
+            caption_target_ids=caption_ids.get(target.id, []),
         )
         for target, code in rows
         for ref in [refs.get(target.id)]
@@ -197,14 +205,17 @@ async def list_written_sentences(session: AsyncSession, bundle_id: int) -> list[
 
 async def _load_bundle_children(
     session: AsyncSession, bundle_targets: Sequence[TargetSentence]
-) -> tuple[dict[int, BundleTableOut], dict[int, str]]:
-    """표·그림 새 문장의 자식 — (표 새 문장 id → 칸 새 문장 격자, 표·그림 새 문장 id → 캡션 글). 질의는 표·그림이 있을 때만 칸 한 번 · 칸 출처 한 번이다.
+) -> tuple[dict[int, BundleTableOut], dict[int, str], dict[int, list[int]]]:
+    """표·그림 새 문장의 자식 — (표 새 문장 id → 칸 새 문장 격자, 표·그림 새 문장 id → 캡션 글, 표·그림 새 문장 id → 캡션 새 문장 id).
+
+    질의는 표·그림이 있을 때만 칸 한 번 · 칸 출처 한 번이다.
 
     캡션 새 문장은 칸이 아니라 격자에 넣지 않고 캡션 글로 잇는다(outputs._pick_caption_text와 같은 규칙).
     """
     if not bundle_targets:
-        return {}, {}
+        return {}, {}, {}
     cells: dict[int, list[BundleCellOut]] = defaultdict(list)
+    caption_ids: dict[int, list[int]] = defaultdict(list)
     captions: dict[int, list[tuple[str, str]]] = defaultdict(list)
     cell_rows = await select_in_chunks(
         session,
@@ -233,6 +244,7 @@ async def _load_bundle_children(
         text = row.confirmed_text or row.ai_text
         if is_caption_target(row):
             captions[row.parent_target_id].append((row.lang, text))
+            caption_ids[row.parent_target_id].append(row.id)
             continue
         cells[row.parent_target_id].append(BundleCellOut(
             target_id=row.id, row=row.cell_row or 0, col=row.cell_col or 0, lang=row.lang, text=text, status=row.status,
@@ -241,7 +253,7 @@ async def _load_bundle_children(
         ))
     tables = {target.id: build_bundle_table(target.grid, cells[target.id]) for target in bundle_targets if target.kind == "table"}
     joined = {target_id: join_caption_texts(texts) for target_id, texts in captions.items()}
-    return tables, {target_id: text for target_id, text in joined.items() if text is not None}
+    return tables, {target_id: text for target_id, text in joined.items() if text is not None}, caption_ids
 
 
 async def _find_figure_blocks(session: AsyncSession, units_by_target: dict[int, list[int]]) -> dict[int, BundleFigureOut]:
@@ -365,7 +377,11 @@ async def list_new_candidates(session: AsyncSession, bundle_id: int, unit_id: in
     ).one_or_none()
     if unit is None:
         raise_rule(404, "unit_not_found")
-    written = [row for row in await list_written_sentences(session, bundle_id) if row.kind == "sentence" and row.lang == unit.lang]
+    written = [
+        row for row in await list_written_sentences(session, bundle_id)
+        # 숨긴 구역의 문장은 후보가 아니다(F9-R3)
+        if row.kind == "sentence" and row.lang == unit.lang and not row.is_hidden
+    ]
     rows = [WrittenRow(target_id=row.target_id, lang=row.lang, kind=row.kind, text=row.text) for row in written]
     vectors = await load_cached_vectors([unit.text, *(row.text for row in rows)])
     ranked = rank_new_candidates(unit.text, vectors.get(unit.text), rows, vectors)

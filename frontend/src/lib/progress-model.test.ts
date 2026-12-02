@@ -31,6 +31,15 @@ describe("progress-model", () => {
     expect(listProgressParts({ assigned: 0, deleted: 0, moved: 0, on_hold: 0, unassigned: 0 }).map((p) => p.key)).toEqual(["assigned", "deleted", "on_hold", "unassigned"]));
 });
 
+describe("buildAssignProgress", () => {
+  // 숨긴 New 문장에만 이어진 줄(F9 · D10)은 줄 상태가 unassigned로 온다(classify-model reopenHiddenUnits) - 정한 줄에서 빠진다
+  it("does not count a line that goes only to a hidden section as done", () => {
+    const unitMap = new Map([[1, unit("sentence", "assigned")], [2, unit("sentence", "assigned")], [3, unit("figure", "assigned")]]);
+    const rows = [row("u1", [1], "confirmed"), row("u2", [2], "unassigned"), row("u3", [3], "confirmed")];
+    expect(buildAssignProgress(rows, unitMap)).toEqual({ done: 1, total: 2, figuresDone: 1, figuresTotal: 1 });
+  });
+});
+
 describe("pickRowDisposition", () => {
   // 서버 status.ROW_DISPOSITION_ORDER와 같은 순서 - 배정 · 삭제 · 이동
   it("takes the first of assigned, deleted, moved among the members", () => {

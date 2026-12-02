@@ -45,6 +45,7 @@ from app.sop.groups import (
     collect_component,
     select_in_chunks,
 )
+from app.sop.hidden_sections import load_reopened_unit_ids, reopen_status
 from app.sop.membership import ensure_editable, lock_bundle
 from app.sop.models import (
     AiJob,
@@ -1809,8 +1810,12 @@ async def list_units(
 ) -> UnitsPageOut:
     """옛 문서 활성 단위(판단 가능 단위 전부) — 판단·새 문장 id·짝·커버 상태. 정렬 키 순이고 질의는 넷(개수·쪽·새 문장·짝)이다."""
     group_decision = aliased(UnitDecision)
+    # 숨긴 New 문장에만 이어진 줄은 다시 할 일로 읽는다(D10)
+    reopened = await load_reopened_unit_ids(session, [bundle_id])
     # 상태로 거르려면 SQL이 커버 상태를 알아야 한다 — get_cover_status와 같은 규칙(그룹 단위 판단이 먼저)
-    cover_status = func.coalesce(group_decision.status, UnitDecision.status)
+    cover_status = reopen_status(
+        func.coalesce(group_decision.status, UnitDecision.status), func.coalesce(Unit.group_unit_id, Unit.id), reopened
+    )
     conditions = [Document.bundle_id == bundle_id, Document.side == "old", Unit.status == UNIT_ACTIVE]
     if lang is not None:
         conditions.append(Unit.lang == lang)
@@ -1861,7 +1866,8 @@ async def list_units(
                 kind=unit.kind, lang=unit.lang, text=unit.text,
                 content_start=get_content_start(unit.text, get_hidden_len(unit)), table_id=unit.table_id,
                 row_index=unit.row_index,
-                group_unit_id=unit.group_unit_id, pair_id=pair_ids.get(unit.id), status=get_cover_status(unit, decisions),
+                group_unit_id=unit.group_unit_id, pair_id=pair_ids.get(unit.id),
+                status=get_cover_status(unit, decisions, reopened),
                 decision=DecisionOut.model_validate(decision), target_ids=target_ids.get(unit.id, []),
                 target_doc_ids=sorted(target_doc_ids.get(unit.id, ())),
                 has_caption_target=unit.id in captioned,

@@ -4,7 +4,8 @@
 import type { ViewTable, ViewUnit } from "./api-sop";
 import { getTableName } from "./unwrap-model";
 
-export type NoiseKind = "toc" | "front" | "history";
+/** hidden - 사람이 숨긴 New 구역(F9). 서버 값이 아니라 화면이 단다(hidden-section-model markHiddenSections) */
+export type NoiseKind = "toc" | "front" | "history" | "hidden";
 
 export interface TocLine {
   unitId: number;
@@ -25,11 +26,13 @@ export interface TocBlock {
 
 export interface NoiseBlock extends TocBlock {
   kind: NoiseKind;
+  /** 사람이 숨긴 구역의 블록이면 그 구역(hidden_sections[].id) - 저절로 삭제된 줄의 블록에는 없다 */
+  sectionId?: number;
   /** 줄들의 사유 - 모두 같으면 그 글(적지 않았으면 빈 글 = 정한 문구), 갈리면 isMixed */
   reason: { text: string; isWritten: boolean; isMixed: boolean };
 }
 
-type NoiseUnit = Pick<ViewUnit, "id" | "lang" | "text" | "kind" | "group_unit_id" | "noise_kind" | "noise_reason" | "table_id">;
+type NoiseUnit = Pick<ViewUnit, "id" | "lang" | "text" | "kind" | "group_unit_id" | "noise_kind" | "noise_reason" | "table_id" | "hidden_section_id">;
 
 /** 한/영 사이에만 점선 - 중립·참조 줄은 언어가 바뀐 것으로 치지 않는다 */
 const SPLIT_LANGS = new Set(["ko", "en"]);
@@ -62,6 +65,7 @@ export function buildNoiseBlock<T extends NoiseUnit>(units: readonly T[], labelO
       en: own.filter((unit) => unit.lang === "en").length,
     },
     kind: own[0].noise_kind ?? "toc",
+    ...(own[0].hidden_section_id === undefined ? {} : { sectionId: own[0].hidden_section_id }),
     reason: { text, isWritten: text !== "", isMixed: reasons.size > 1 },
   };
 }
@@ -81,8 +85,13 @@ export function describeNoiseUnit(unit: Pick<ViewUnit, "kind" | "text" | "table_
   return table ? t("assign.noise.table", { n: getTableName(table, t), rows: table.n_rows, cols: table.n_cols }) : unit.text;
 }
 
-/** 줄 묶기 - 바로 앞 칸도 같은 종류의 삭제된 줄이면 같은 블록에 잇는다(짝 카드와 같은 자리에서 판단) */
-export function shouldJoinNoiseCard(previous: NoiseKind | null, next: NoiseKind | null): boolean {
+/** 블록을 가르는 값 - 종류, 사람이 숨긴 구역이면 그 구역까지(이웃한 두 구역은 두 블록이다). 삭제된 줄이 아니면 null */
+export function readNoiseJoinKey(unit: Pick<ViewUnit, "noise_kind" | "hidden_section_id"> | undefined): string | null {
+  return unit?.noise_kind == null ? null : `${unit.noise_kind}:${unit.hidden_section_id ?? ""}`;
+}
+
+/** 줄 묶기 - 바로 앞 칸도 같은 블록의 줄이면(readNoiseJoinKey가 같으면) 같은 블록에 잇는다(짝 카드와 같은 자리에서 판단) */
+export function shouldJoinNoiseCard(previous: string | null, next: string | null): boolean {
   return next !== null && previous === next;
 }
 
@@ -103,22 +112,23 @@ export function describeTocParts(langs: readonly string[]): TocPart[] {
 }
 
 /** 문서 하나의 블록 - 용지 순(pos_seq, 첫 범위 시작)으로 이어진 같은 종류의 삭제된 줄 덩어리. 사이에 다른 단위(표·칸 문장 포함)가 끼거나 종류가 바뀌면 끊긴다.
- *  키는 첫 줄 단위 id - Paper가 같은 블록에 붙이는 키와 같다. 표 · 그림은 한 줄이고 그 칸 · 캡션은 세지 않는다 */
+ *  키는 첫 줄 단위 id - Paper가 같은 블록에 붙이는 키와 같다. 표 · 그림은 한 줄이고 그 칸 · 캡션은 세지 않는다. 사람이 숨긴 구역은 구역마다 한 블록(sectionId) */
 export function listNoiseBlocks(
-  units: ReadonlyArray<Pick<ViewUnit, "id" | "kind" | "spans" | "pos_seq" | "noise_kind" | "group_unit_id">>,
-): Array<{ key: number; kind: NoiseKind; unitIds: number[] }> {
+  units: ReadonlyArray<Pick<ViewUnit, "id" | "kind" | "spans" | "pos_seq" | "noise_kind" | "group_unit_id" | "hidden_section_id">>,
+): Array<{ key: number; kind: NoiseKind; sectionId?: number; unitIds: number[] }> {
   const order = units
     .filter(isLine)
     .sort((a, b) => a.pos_seq - b.pos_seq || (a.spans[0]?.[1] ?? 0) - (b.spans[0]?.[1] ?? 0) || a.id - b.id);
-  const blocks: Array<{ key: number; kind: NoiseKind; unitIds: number[] }> = [];
-  let current: { key: number; kind: NoiseKind; unitIds: number[] } | null = null;
+  const blocks: Array<{ key: number; kind: NoiseKind; sectionId?: number; unitIds: number[] }> = [];
+  let current: { key: number; kind: NoiseKind; sectionId?: number; unitIds: number[] } | null = null;
   for (const unit of order) {
     if (unit.noise_kind == null) {
       current = null;
       continue;
     }
-    if (current === null || current.kind !== unit.noise_kind) {
-      current = { key: unit.id, kind: unit.noise_kind, unitIds: [] };
+    const sectionId = unit.hidden_section_id;
+    if (current === null || current.kind !== unit.noise_kind || current.sectionId !== sectionId) {
+      current = { key: unit.id, kind: unit.noise_kind, ...(sectionId === undefined ? {} : { sectionId }), unitIds: [] };
       blocks.push(current);
     }
     current.unitIds.push(unit.id);

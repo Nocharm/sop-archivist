@@ -3145,6 +3145,7 @@
 "warnings":[]
 },
 "has_number_ranges":true,
+"hidden_sections":[],
 "pairs":[
 {
 "id":1,
@@ -4784,6 +4785,7 @@
 "warnings":[]
 },
 "has_number_ranges":true,
+"hidden_sections":[],
 "pairs":[
 {
 "id":7,
@@ -5129,9 +5131,11 @@
 "written":[
 {
 "caption":null,
+"caption_target_ids":[],
 "change_type":null,
 "doc_code":"NEW-900002",
 "figure":null,
+"is_hidden":false,
 "kind":"sentence",
 "lang":"ko",
 "new_unit_id":36,
@@ -5151,9 +5155,11 @@
 },
 {
 "caption":null,
+"caption_target_ids":[],
 "change_type":null,
 "doc_code":"NEW-900002",
 "figure":null,
+"is_hidden":false,
 "kind":"sentence",
 "lang":"en",
 "new_unit_id":37,
@@ -5173,9 +5179,11 @@
 },
 {
 "caption":null,
+"caption_target_ids":[],
 "change_type":null,
 "doc_code":"NEW-900002",
 "figure":null,
+"is_hidden":false,
 "kind":"sentence",
 "lang":"ko",
 "new_unit_id":38,
@@ -5195,9 +5203,11 @@
 },
 {
 "caption":null,
+"caption_target_ids":[],
 "change_type":null,
 "doc_code":"NEW-900002",
 "figure":null,
+"is_hidden":false,
 "kind":"sentence",
 "lang":"en",
 "new_unit_id":39,
@@ -5217,9 +5227,11 @@
 },
 {
 "caption":null,
+"caption_target_ids":[],
 "change_type":null,
 "doc_code":"NEW-900002",
 "figure":null,
+"is_hidden":false,
 "kind":"sentence",
 "lang":"ko",
 "new_unit_id":40,
@@ -5239,9 +5251,11 @@
 },
 {
 "caption":null,
+"caption_target_ids":[],
 "change_type":null,
 "doc_code":"NEW-900002",
 "figure":null,
+"is_hidden":false,
 "kind":"sentence",
 "lang":"en",
 "new_unit_id":41,

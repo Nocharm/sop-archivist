@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.sop.detach import ORIGIN_TRANSLATION, TRANSLATED_TARGET_ID
+from app.sop.hidden_sections import load_hidden_target_ids
 from app.sop.models import AiSuggestion, Document, Extraction, TargetDoc, TargetSentence, Unit
 from app.sop.units import UNIT_ACTIVE, compute_display_id
 
@@ -38,7 +39,10 @@ class OpenTranslationOut(BaseModel):
 
 
 async def list_open_translations(session: AsyncSession, bundle_id: int) -> list[OpenTranslationOut]:
-    """출처 줄이 있는 것이 Old 문서 순서로 먼저, 출처가 은퇴한 것이 끝. 질의는 번역 수와 상관없이 한 번이다."""
+    """출처 줄이 있는 것이 Old 문서 순서로 먼저, 출처가 은퇴한 것이 끝. 질의는 번역 수와 상관없이 한 번이다(열린 번역이 있으면 숨긴 구역 읽기가 더).
+
+    사람이 숨긴 구역의 문장을 옮긴 번역은 싣지 않는다(F9) — 결과물 · 검토 조건에서도 빠져 있어 정할 것이 아니다. 숨김을 풀면 돌아온다.
+    """
     source = aliased(TargetSentence)
     rows = (
         await session.execute(
@@ -55,6 +59,9 @@ async def list_open_translations(session: AsyncSession, bundle_id: int) -> list[
             )
         )
     ).all()
+    if rows:
+        hidden = await load_hidden_target_ids(session, bundle_id)
+        rows = [row for row in rows if row[0].id not in hidden]
 
     def _read_order(row: tuple) -> tuple:
         target, _, _, unit, document = row

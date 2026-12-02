@@ -490,6 +490,11 @@ def read_band_level(signals: Mapping[str, object] | None) -> int | None:
     return int(band["level"]) if isinstance(band, Mapping) else None
 
 
+def read_heading_level(heading_level: int | None, band_signals: Mapping[str, object] | None) -> int | None:
+    """제목 단위의 단계 — 제목 스타일의 단계, 없으면 띠 표 번호의 단계. 절 경로(match)와 숨긴 구역의 끝(hidden_sections)이 함께 쓴다."""
+    return heading_level if heading_level is not None else read_band_level(band_signals)
+
+
 def is_certain_band(signals: Mapping[str, object] | None, parent_table_id: int | None, part: str) -> bool:
     """올리자마자 제목 줄로 만들 띠 표인가(F4 · §11-1) — 띠 표 신호가 있는 본문의 바깥 표. 데이터 표 안의 띠 표는 바깥 표를 벗길 때까지
     표 안에 두고(브랜치 6), 머리말·꼬리말의 띠 표 꼴은 절을 열지 않아 표로 둔다. 표로 둔 띠 표도 사람이 벗기면 제목 줄이 된다."""

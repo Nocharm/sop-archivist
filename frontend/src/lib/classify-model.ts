@@ -79,6 +79,54 @@ export function buildRows(views: DocumentView[], unitRows: Map<number, UnitRow>)
   return rows;
 }
 
+// --- 숨긴 New 구역에만 이어진 줄(F9 · D10) ---
+
+/**
+ * 사람이 숨긴 구역의 새 문장 id - 숨긴 줄과 그 줄에 딸린 것(표의 칸, 표 · 그림의 캡션 새 문장). 서버 hidden_sections.load_hidden_target_ids와 같은 집합에서
+ * 이음이 걸릴 수 있는 것 전부다. New 문장 목록(written-sentences)이 숨긴 줄에 is_hidden을, 표 · 그림 줄에 caption_target_ids를 싣는다
+ */
+export function collectHiddenTargetIds(written: readonly Pick<WrittenSentence, "target_id" | "is_hidden" | "table" | "caption_target_ids">[]): Set<number> {
+  const hidden = new Set<number>();
+  for (const row of written) {
+    if (!row.is_hidden) continue;
+    hidden.add(row.target_id);
+    for (const cell of row.table?.cells ?? []) hidden.add(cell.target_id);
+    for (const id of row.caption_target_ids ?? []) hidden.add(id);
+  }
+  return hidden;
+}
+
+type LinkedUnit = Pick<UnitRow, "unit_id" | "group_unit_id" | "status" | "target_ids"> & { decision: Pick<Decision, "disposition"> };
+
+/**
+ * 숨긴 New 문장에만 이어져 다시 할 일이 된 판단 단위(D10) - 서버 hidden_sections.find_reopened_unit_ids의 사본(rule-cases.json hidden_links).
+ * 배정으로 확정한 판단 단위(묶이지 않은 줄) 가운데 이음이 있고 모두 숨긴 문장인 것. 묶인 칸 문장 · 캡션의 이음은 그 표 · 그림의 것으로 센다.
+ * 보류 · 미배정은 이미 할 일이고 삭제 · 이동은 이음이 없다. 이음은 그대로 둔다(숨김을 풀면 원래대로)
+ */
+export function findReopenedUnitIds(units: Iterable<LinkedUnit>, hiddenTargetIds: ReadonlySet<number>): Set<number> {
+  const reopened = new Set<number>();
+  if (hiddenTargetIds.size === 0) return reopened;
+  const decided = new Set<number>();
+  const linkedOf = new Map<number, number[]>();
+  for (const unit of units) {
+    const decisionUnitId = unit.group_unit_id ?? unit.unit_id;
+    if (unit.group_unit_id === null && unit.status === "confirmed" && unit.decision.disposition === "assigned") decided.add(unit.unit_id);
+    if (unit.target_ids.length > 0) linkedOf.set(decisionUnitId, [...(linkedOf.get(decisionUnitId) ?? []), ...unit.target_ids]);
+  }
+  for (const [unitId, targetIds] of linkedOf) if (decided.has(unitId) && targetIds.every((id) => hiddenTargetIds.has(id))) reopened.add(unitId);
+  return reopened;
+}
+
+/**
+ * 다시 할 일이 된 줄을 미배정으로 읽은 단위 목록 - 커버 상태만 바꾸고 판단(decision) · 이음은 그대로 둔다(서버 status.get_cover_status와 같은 규칙:
+ * 묶인 칸 문장은 그 표를 따른다). 줄(buildRows) · 용지 표시 · 진행 수가 모두 이 목록을 읽어 같은 값이 된다. 바뀐 것이 없으면 받은 목록 그대로
+ */
+export function reopenHiddenUnits(units: readonly UnitRow[], hiddenTargetIds: ReadonlySet<number>): readonly UnitRow[] {
+  const reopened = findReopenedUnitIds(units, hiddenTargetIds);
+  if (reopened.size === 0) return units;
+  return units.map((unit) => (reopened.has(unit.group_unit_id ?? unit.unit_id) && unit.status !== "unassigned" ? { ...unit, status: "unassigned" } : unit));
+}
+
 /** 짝을 풀면 줄 하나가 단위마다 한 줄이 된다 - 그 줄들의 키(buildRows가 단위 하나짜리 줄에 붙이는 키와 같다) */
 export function listUnpairedKeys(row: ClassifyRow): string[] {
   return row.unitIds.map((id) => `u${id}`);

@@ -3,7 +3,7 @@
 // 자리는 그 자리 메뉴와 같은 규칙(placeLinkMenu) - 그 줄의 조각들(한/영 짝이면 둘 다) 아래(모자라면 위)에 놓아 다룰 문장을 가리지 않는다.
 "use client";
 
-import { ArrowDownFromLine, ArrowDownToLine, ArrowUpToLine, BookMarked, BookX, CaptionsOff, Eraser, Heading, Image as ImageIcon, LayoutList, Link2, MousePointerClick, PanelBottom, PanelTop, Pilcrow, RotateCcw, Scissors, Sparkles, SplitSquareVertical, Table2, Trash2, Unlink, type LucideIcon } from "lucide-react";
+import { ArrowDownFromLine, ArrowDownToLine, ArrowUpToLine, BookMarked, BookX, CaptionsOff, Eraser, EyeOff, Heading, Image as ImageIcon, LayoutList, Link2, MousePointerClick, PanelBottom, PanelTop, Pilcrow, RotateCcw, Scissors, Sparkles, SplitSquareVertical, Table2, Trash2, Unlink, type LucideIcon } from "lucide-react";
 import { Fragment, useRef, useState } from "react";
 
 import { Menu } from "@/components/ui/menu";
@@ -44,6 +44,7 @@ export const ASSIGN_ACTION_ICONS: Record<Exclude<AssignMenuAction, "lang" | "pie
   to_sentence: Pilcrow,
   to_heading: Heading,
   start_body: ArrowDownFromLine,
+  hide_section: EyeOff,
 };
 
 export const ASSIGN_ACTION_LABELS: Record<Exclude<AssignMenuAction, "lang" | "piece_lang" | "caption_of">, string> = {
@@ -71,6 +72,7 @@ export const ASSIGN_ACTION_LABELS: Record<Exclude<AssignMenuAction, "lang" | "pi
   to_sentence: "assign.ctx.toSentence",
   to_heading: "assign.ctx.toHeading",
   start_body: "assign.ctx.startBody",
+  hide_section: "assign.ctx.hideSection",
 };
 
 const KEYS: Partial<Record<AssignMenuAction, string>> = {
