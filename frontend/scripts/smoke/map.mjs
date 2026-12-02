@@ -204,7 +204,7 @@ async function checkAssignOnLine(page, bundleId, line, label) {
   await wait(page, "assign-bar");
   await page.waitForURL((url) => url.pathname === `/bundles/${bundleId}/assign` && url.search === "", { timeout: T });
   check(`${label}: the address is left without doc and unit`, true);
-  await page.waitForFunction((id) => document.querySelector('[data-testid="assign-row-id"]')?.textContent?.includes(id), line.display_id, { timeout: T });
+  await page.waitForFunction((id) => document.querySelector('[data-testid="assign-row-id"]')?.dataset.ids?.includes(id), line.display_id, { timeout: T });
   check(`${label}: the row with that line is picked`, (await rowIds(page)).includes(line.display_id), await rowIds(page));
   await page.waitForFunction(
     (id) => {

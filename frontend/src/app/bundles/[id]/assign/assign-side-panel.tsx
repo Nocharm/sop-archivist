@@ -720,13 +720,13 @@ export function AssignSidePanel({ state, headEnd }: { state: AssignPageState; he
   /**
    * 머리의 Unit 번호 - 고른 박스의 번호 하나를 통째로 보이고(구별되는 꼬리 011이 잘리지 않게), 짝의 나머지는 "+1" 칩과 툴팁으로.
    * 번호와 상태 칩이 한 줄에 안 들면 상태 칩이 번호 아래 줄로 내려간다(앞 · 다음 단추는 제자리). 아주 긴 번호는 말줄임 대신 줄을 바꾼다.
-   * 짝의 번호 전부는 data-ids에 - 스모크가 읽는다(scripts/smoke/common.mjs rowIds)
+   * 짝의 번호 전부(" · "로 이음, 없으면 fallback - 예전 머리 글과 같은 값)는 data-ids에 - 스모크가 글 대신 이것을 읽는다(scripts/smoke/common.mjs rowIds)
    */
   function renderRowIds(ids: readonly string[], fallback: string, after: ReactNode) {
     const all = ids.join(" · ");
     return (
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="min-w-0 font-mono text-sm font-semibold [overflow-wrap:anywhere]" data-testid="assign-row-id" data-ids={all}>
+        <span className="min-w-0 font-mono text-sm font-semibold [overflow-wrap:anywhere]" data-testid="assign-row-id" data-ids={ids.length > 0 ? all : fallback}>
           {ids[0] ?? fallback}
         </span>
         {ids.length > 1 && (
