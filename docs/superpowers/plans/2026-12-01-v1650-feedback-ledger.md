@@ -34,7 +34,7 @@
 | 5-A | `feat/new-headings` | 대기 |  |  | 배포 메모: 제외(제목)로 진행 숫자 달라짐(D11) |
 | 5-B | `perf/space-preview` | 대기 |  |  | 전후 숫자 PROGRESS에 |
 | 5-C | `feat/drop-parent-sop-1-upload-info` | 합침 | v1.7.14 · `f777c2ab` | vitest 3181 · lint · tsc · build OK · 스모크 documents: · new documents: · 'add and delete destinations' 372 + 19 ALL PASS(AI 목록 읽기 단계는 AI 꺼져 건너뜀) | 검토 막음 0 · 참고 3: 지운 SOP 지우기 막음 check 되살림 · `tobe.colParent` 미사용(5-D에서 지움) · 옛 WI 상위 보존은 기존 시험이 간접으로만 |
-| 5-D | `feat/drop-parent-sop-2-list` | 대기 |  |  | 스모크 상위 단계 삭제(D2 승인) |
+| 5-D | `feat/drop-parent-sop-2-list` | 합침 | v1.7.15 · `89c1b08a` | vitest 3171 · lint · tsc · build OK · 스모크 documents: · new documents: 323 ALL PASS(+ 첫 실행에 'add and delete destinations' 포함 333) | 검토 막음 0 · 권함 1 고침(죽은 flipKey · data-doc) · 일반 Undo check 둘 옮김 |
 | G5 | 5단계 큰 게이트 | 대기 |  |  |  |
 | 6-A | `feat/excel-attachment` | 대기 |  |  | T/F 메일 회신 뒤 고칠 수 있음(D7) |
 | G6 | 6단계 큰 게이트 | 대기 |  |  | 다음은 사용자 `/release` |
@@ -69,6 +69,7 @@
   - 검토 에이전트가 게이트와 같은 워크트리에서 pytest를 돌리면 시험 DB가 부딪혀 수백 errors — 게이트 중에는 검토에 'pytest 금지'를 적는다.
 - 2026-12-02 새 지휘 세션: D8 답 없음(db `answers` 비어 있음). 4단계 중 D8과 무관한 4-A F5(opus, 판 · 인스펙터 자리는 4-B 몫)와 5-C F17(sonnet, 4단계와 파일이 겹치지 않음)을 먼저 함께 시작 — 단계 순서를 바꾼 까닭: D8을 기다리는 동안 일을 잇기 위해. 4-B · 4-C(C2에 기댐) · 4-D · 4-E는 D8 답 뒤.
 - 5-C: `documents.mjs` 상위 check 지움 4(펼친 곳 Parent SOP 둘 · 펼친 곳으로 옮기기 · 업로드 상위 고름 — D2), 같은 수로 바꿈: 1250 문서 정보 상위 칸 없음 · 1289 읽기 전용 · 489 · 2146 · 2519 `parent_code === null` · 1311 미리보기 'Adds WI WI-77' · 1335 상위 없는 새 WI는 목록 끝 · 알약(5-D에서 알약 check 손볼 것), `assign.mjs` 새 문서 WI 상위 클릭 지움 · 'saved without a parent SOP', 'an SOP with a WI under it cannot be deleted'는 API로 상위를 저장해 같은 기준으로 유지
+- 5-D: `documents.mjs` 단계 지움 'drag a WI onto another SOP to change its parent…'(32) · 'a WI dragged far down a long list stays in view…'(6), check 지움 'nothing is marked over the section table or the add row' · 'a WI without its parent sits under No parent SOP' · 'it carries a No parent SOP pill'(D2 승인), 옮김 'a press and release without moving opens the row' · 'Enter on Undo…' · 'Undo from another screen…'(Restore Undo 흐름으로), 단계 이름 '…dragging over the section table…' → 'the list menu, a pressed row opens, Restore's Undo', 5-C의 WI-77 check에서 알약 조건만 뺌
 
 ## 아침에 볼 것
 - 기존 스모크 차례 의존: 'a language change merges a neighbour pair…' 뒤에 'the grip reorders a pair card…'를 돌리면 손잡이 끌기 안내가 안 뜬다 — dev(3207754d)에서도 재현, 단독이면 통과. G2 FULL 스모크에서 다시 볼 것

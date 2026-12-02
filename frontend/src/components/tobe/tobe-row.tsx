@@ -41,13 +41,9 @@ interface ToBeRowProps {
   hintCount: number;
   /** 쓴 파일이 없는 줄의 "아직 안 씀" 꼬리표를 두는가 */
   showNotWritten: boolean;
-  /** 직접 부모도 참조로 찾은 상위도 없는 WI - 받는 자료지만 7.2 · 결과물 C 머리에 상위가 없다 */
-  noParent: boolean;
   /** 참조로 찾은 상위 SOP 번호(번호 순) - 이 줄이 그 아래 놓였으면 점선 나무 선과 "참조로 연결" 칩. 아니면 빈 목록 */
   refParents: readonly string[];
   canEdit: boolean;
-  /** 끌어 상위 SOP를 바꿀 수 있는 WI 줄 - 줄 상자 전체가 끌 상자가 된다(canDragParent) */
-  draggable: boolean;
   open: boolean;
   onToggle: () => void;
   /** 접어도 남은, 저장하지 않은 편집기 글이 이 줄에 있다 - na는 N/A 사유, outline은 골격 쓰기(이름 · 빼기 · 더하기). 없으면 null */
@@ -57,7 +53,7 @@ interface ToBeRowProps {
   panel: () => ReactNode;
 }
 
-export function ToBeRow({ doc, isChild, tobe, saved, written, equis, stepCount, slots, hintCount, showNotWritten, noParent, refParents, canEdit, draggable, open, onToggle, unsavedEdit, onRemove, onEquisRefresh, panel }: ToBeRowProps) {
+export function ToBeRow({ doc, isChild, tobe, saved, written, equis, stepCount, slots, hintCount, showNotWritten, refParents, canEdit, open, onToggle, unsavedEdit, onRemove, onEquisRefresh, panel }: ToBeRowProps) {
   const { t } = useI18n();
   const prefix = `tobe-${doc.key}`;
   const block = saved ? getDocRemoveBlock(tobe, saved) : null;
@@ -194,11 +190,6 @@ export function ToBeRow({ doc, isChild, tobe, saved, written, equis, stepCount, 
             </button>
           )}
           {refParents.length > 0 && <RefLinkedChip refParents={refParents} testId={`${prefix}-ref-linked`} />}
-          {noParent && (
-            <span className="pill quiet" data-testid={`${prefix}-no-parent`}>
-              {t("tobe.row.noParent")}
-            </span>
-          )}
           {unsavedEdit !== null && (
             <span className="pill warn" data-testid={`${prefix}-unsaved`}>
               {unsavedEdit === "na" ? t("tobe.slots.unsaved") : t("tobe.outline.unsaved")}
@@ -208,9 +199,7 @@ export function ToBeRow({ doc, isChild, tobe, saved, written, equis, stepCount, 
       }
       actions={actions}
       panel={panel}
-      // data-doc은 끌기가 놓을 자리(줄 상자)를 찾는 키, flipKey는 상위 SOP가 바뀐 뒤 줄과 펼친 곳이 함께 미끄러지는 키
-      rowData={{ "data-doc": doc.key, "data-drag-box": draggable ? "" : undefined, "data-ref": refParents.length > 0 ? "" : undefined }}
-      flipKey={doc.key}
+      rowData={{ "data-ref": refParents.length > 0 ? "" : undefined }}
     />
   );
 }
