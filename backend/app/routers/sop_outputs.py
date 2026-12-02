@@ -27,6 +27,7 @@ from app.sop.detach import ORIGIN_NEW_DOC, ORIGIN_TRANSLATION, load_source_targe
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.excel_export import ExportMeta, build_workbook
+from app.sop.hidden_sections import load_hidden_target_ids
 from app.sop.membership import BundleContext, ensure_editable, lock_bundle, require_bundle_role
 from app.sop.models import Bundle, TargetDoc, TargetDocNaSlot, TargetSentence, WiStep
 from app.sop.outline import DocOutline, load_doc_outlines
@@ -46,7 +47,7 @@ from app.sop.outputs import (
 )
 from app.sop.sheet_model import Sheet, WorkbookModel, build_equis_key, build_workbook_model, limit_preview
 from app.sop.snapshot import BundleSnapshot, list_confirmer_ids, load_bundle_snapshot, load_people_names
-from app.sop.target_placement import restyle_moved
+from app.sop.target_placement import list_stored_order, merge_hidden_order, restyle_moved
 from app.sop.tobe import MAX_DB_INT, is_within_slot
 
 logger = logging.getLogger(__name__)
@@ -385,6 +386,8 @@ async def reorder_targets(
     """새 문서 하나의 새 문장 순서(와 WI 단계·SOP 칸·들여쓰기·번호 표시)를 사람이 정한다 — 이후 그 문서는 order_index 순이고 새로 들어오는 새 문장은 끝에 붙는다.
 
     목록은 칸 새 문장이 아닌 새 문장 전부를 한 번씩 담아야 한다(빠진 새 문장의 자리를 지어내지 않게). 검사를 모두 마친 뒤에 쓴다.
+    사람이 숨긴 구역의 새 문장(F9)은 결과물 C에 없어 목록에 없다 — 빠진 것으로 치지 않고(보내면 모르는 새 문장이다), 순번은 지금
+    순서에서 바로 앞에 있던 보이는 줄 뒤에 끼워 매긴다(`target_placement.merge_hidden_order`). 숨김을 풀면 제자리다.
     """
     await lock_bundle(session, bundle)
     check_revision("bundle", bundle.id, payload.revision, bundle.revision)
@@ -397,7 +400,9 @@ async def reorder_targets(
     tops = {row.id: row for row in rows if row.parent_target_id is None and row.kind != SLOT_HEADING}
     sent = [item.target_id for item in payload.items]
     duplicates = sorted(target_id for target_id, count in Counter(sent).items() if count > 1)
-    missing, unknown = sorted(tops.keys() - set(sent)), sorted(set(sent) - tops.keys())
+    hidden = await load_hidden_target_ids(session, bundle.id)
+    shown = tops.keys() - hidden
+    missing, unknown = sorted(shown - set(sent)), sorted(set(sent) - shown)
     if duplicates or missing or unknown:
         raise_rule(
             422, "order_mismatch", missing_target_ids=missing, unknown_target_ids=unknown,
@@ -432,11 +437,16 @@ async def reorder_targets(
             if style != tops[target_id].number_style:
                 number_styles[target_id] = style
 
+    # 숨긴 줄이 있을 때만 지금 순서를 읽는다 — 쓰기 전에(굳히지 않은 문서는 스냅숏이 저장된 값을 읽는다)
+    order = sent if len(shown) == len(tops) else merge_hidden_order(
+        await list_stored_order(session, bundle.id, doc, tops.values()), sent
+    )
+
     cells: dict[int, list[TargetSentence]] = defaultdict(list)
     for row in rows:
         if row.parent_target_id is not None:
             cells[row.parent_target_id].append(row)
-    for order_index, target_id in enumerate(sent):
+    for order_index, target_id in enumerate(order):
         tops[target_id].order_index = order_index
     # 깊이·번호 표시는 번호만 바꾸는 표시라 새 문장 revision을 올리지 않는다(저장 경로는 깊이를 보내지 않아 덮어쓸 일이 없다)
     for target_id, level in indents.items():

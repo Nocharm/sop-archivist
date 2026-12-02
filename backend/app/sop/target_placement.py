@@ -1,7 +1,8 @@
 """새 문장을 문서 안 순서에 끼워 넣는 자리 계산 — 새로 놓이는 짝·번역의 기본 번호 표시와 순서(제품 명세 §7.13 섹션 번호, O10), manual_order 문서에서 번역을 출처 바로 뒤에 둔다."""
 
 import asyncio
-from collections.abc import Sequence
+from collections import defaultdict
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import cast
 
@@ -135,15 +136,50 @@ async def open_gap(session: AsyncSession, target_doc_id: int, at: int, count: in
     )
 
 
+async def _list_computed_order(session: AsyncSession, bundle_id: int, target_doc_id: int) -> list[int]:
+    """순서를 굳히지 않은 문서에서 결과물 C가 보일 순서 — 숨긴 구역의 새 문장도 제자리에 넣어 읽는다(풀면 그 자리로 돌아온다)."""
+    # 글자를 빼고 읽으면(include_text=False) 같은 세션의 단위 글이 미적재 열이 되어 뒤의 저장이 읽지 못한다
+    snap = await load_bundle_snapshot(session, bundle_id, keep_hidden=True)
+    return await asyncio.to_thread(list_target_order, snap, target_doc_id)
+
+
+async def list_stored_order(
+    session: AsyncSession, bundle_id: int, doc: TargetDoc, tops: Collection[TargetSentence]
+) -> list[int]:
+    """그 문서 최상위 새 문장(tops, 숨긴 것 포함)의 지금 순서 — 굳힌 문서는 order_index, 아니면 결과물 C가 보일 순서다.
+
+    쓰기 전에 부른다(스냅숏이 저장된 값을 읽는다). 계산 순서에 없는 줄은 끝에 id 순으로 붙여 하나도 빠지지 않는다.
+    """
+    if doc.manual_order:
+        return [row.id for row in sorted(tops, key=lambda row: (row.order_index, row.id))]
+    computed = await _list_computed_order(session, bundle_id, doc.id)
+    known = {row.id for row in tops}
+    order = [target_id for target_id in computed if target_id in known]
+    return [*order, *sorted(known - set(order))]
+
+
+def merge_hidden_order(current: Sequence[int], shown: Sequence[int]) -> list[int]:
+    """사람이 정한 보이는 줄의 순서(shown)에 숨긴 줄을 끼운다 — 숨긴 줄은 지금 순서(current)에서 바로 앞에 있던 보이는 줄 뒤를 따라간다.
+
+    Order 화면은 숨긴 구역의 문장을 보지 못해 보내지 않는다(F9). 앞에 보이는 줄이 없던 숨긴 줄은 맨 앞에 남는다 — 숨김을 풀면 제자리다.
+    """
+    shown_ids = set(shown)
+    followers: dict[int | None, list[int]] = defaultdict(list)
+    anchor: int | None = None
+    for target_id in current:
+        if target_id in shown_ids:
+            anchor = target_id
+        else:
+            followers[anchor].append(target_id)
+    return [*followers[None], *(member for target_id in shown for member in (target_id, *followers[target_id]))]
+
+
 async def freeze_order(session: AsyncSession, bundle_id: int, doc: TargetDoc, actor: str) -> None:
     """지금 결과물 C가 보이는 순서를 order_index로 굳히고 manual_order를 켠다 — PUT /targets/order와 같은 일(끌어다 놓기 설계 §8).
 
     문서마다 한 번만 도는 길이다(그 뒤로는 manual_order). 칸 제목과 칸 새 문장은 순서가 없어 건드리지 않는다.
     """
-    # 글자를 빼고 읽으면(include_text=False) 같은 세션의 단위 글이 미적재 열이 되어 뒤의 저장이 읽지 못한다
-    # 숨긴 구역의 새 문장도 제 순번을 받아야 한다(풀면 그 자리로 돌아온다) — 저장된 그대로 읽는다
-    snap = await load_bundle_snapshot(session, bundle_id, keep_hidden=True)
-    order = await asyncio.to_thread(list_target_order, snap, doc.id)
+    order = await _list_computed_order(session, bundle_id, doc.id)
     rows = {
         row.id: row
         for row in await session.scalars(

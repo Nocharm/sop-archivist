@@ -16,6 +16,7 @@ from app.sop.hidden_sections import (
     load_hidden_sections,
     load_hidden_target_ids,
 )
+from app.sop.target_placement import merge_hidden_order
 from app.sop.models import AiJob, AiSuggestion, TargetHiddenSection, TargetSentence, TargetSource, Unit, UnitDecision
 from tests.access_helpers import run_in_session
 from tests.ai_fixtures import (
@@ -512,3 +513,90 @@ def test_hiding_takes_back_live_suggestions_into_the_section_and_undo_returns_th
     _step(client, bundle, "undo")
 
     assert _read_results([into_hidden, into_visible]) == ["applied", "applied"]
+
+
+# --- 숨긴 구역이 있는 문서의 순서 저장 ---
+
+
+def _read_c_items(client: TestClient, bundle: MatchBundle) -> list[dict]:
+    """결과물 C의 그 새 문서 최상위 줄(보이는 순서)."""
+    docs = _get_json(client, bundle, "/outputs/c")["docs"]
+    (doc,) = [doc for doc in docs if doc["target_doc_id"] == bundle.target_doc_id]
+    return [item for section in doc["sections"] for item in section["items"]]
+
+
+def _put_order(client: TestClient, bundle: MatchBundle, target_ids: Sequence[int]):
+    revision = _get_json(client, bundle, "")["revision"]
+    return client.put(
+        f"/api/bundles/{bundle.id}/targets/order",
+        json={"revision": revision, "target_doc_id": bundle.target_doc_id, "items": [{"target_id": i} for i in target_ids]},
+        headers=AUTHOR,
+    )
+
+
+def test_hidden_lines_follow_the_shown_line_they_stood_behind() -> None:
+    # 지금 순서 1 [2 3] 4 [5] 6에서 2 · 3 · 5가 숨었다 — 보이는 줄을 6 4 1로 정하면 숨긴 줄은 앞에 있던 보이는 줄을 따라간다
+    assert merge_hidden_order([1, 2, 3, 4, 5, 6], [6, 4, 1]) == [6, 4, 5, 1, 2, 3]
+    # 앞에 보이는 줄이 없던 숨긴 줄은 맨 앞에 남는다
+    assert merge_hidden_order([7, 1, 2], [2, 1]) == [7, 2, 1]
+    assert merge_hidden_order([1, 2], [2, 1]) == [2, 1]
+
+
+def test_the_order_of_a_document_with_a_hidden_section_saves_and_unhiding_returns_the_sentences_in_place(
+    client: TestClient,
+) -> None:
+    # Order 화면은 결과물 C의 목록(숨긴 문장 없음)을 보낸다 — 한 번도 순서를 굳히지 않은 문서도 저장된다
+    bundle = make_match_bundle(client, OLD_BODY, NEW_BODY)
+    before = [item["target_id"] for item in _read_c_items(client, bundle)]
+    heading_id = find_unit(get_view(client, bundle.id, bundle.new_document_id), SUB)["id"]
+    hidden_id = _post(client, bundle, heading_id).json()["id"]
+    shown = [item["target_id"] for item in _read_c_items(client, bundle)]
+    hidden = [target_id for target_id in before if target_id not in shown]
+    assert hidden and len(shown) >= 2
+
+    saved = _put_order(client, bundle, shown)
+
+    assert saved.status_code == 200, saved.text
+    assert [item["target_id"] for item in saved.json()["items"]] == shown
+    assert [item["target_id"] for item in _read_c_items(client, bundle)] == shown
+
+    assert _delete(client, bundle, hidden_id).status_code == 204
+
+    assert [item["target_id"] for item in _read_c_items(client, bundle)] == before
+
+
+def test_reordering_keeps_a_hidden_sentence_behind_the_shown_one_it_followed(client: TestClient) -> None:
+    # 이미 순서를 굳힌 문서 — 보이는 줄을 뒤집어도 숨긴 문장은 바로 앞에 있던 보이는 줄을 따라간다
+    bundle = make_match_bundle(client, OLD_BODY, NEW_BODY)
+    before = [item["target_id"] for item in _read_c_items(client, bundle)]
+    assert _put_order(client, bundle, before).status_code == 200
+    heading_id = find_unit(get_view(client, bundle.id, bundle.new_document_id), SUB)["id"]
+    hidden_id = _post(client, bundle, heading_id).json()["id"]
+    shown = [item["target_id"] for item in _read_c_items(client, bundle)]
+    hidden = [target_id for target_id in before if target_id not in shown]
+    anchor = before[before.index(hidden[0]) - 1]
+    assert anchor in shown
+
+    saved = _put_order(client, bundle, shown[::-1])
+
+    assert saved.status_code == 200, saved.text
+    assert _delete(client, bundle, hidden_id).status_code == 204
+    expected = []
+    for target_id in shown[::-1]:
+        expected += [target_id, *hidden] if target_id == anchor else [target_id]
+    assert [item["target_id"] for item in _read_c_items(client, bundle)] == expected
+
+
+def test_a_hidden_sentence_sent_in_the_order_is_unknown(client: TestClient) -> None:
+    bundle = make_match_bundle(client, OLD_BODY, NEW_BODY)
+    before = [item["target_id"] for item in _read_c_items(client, bundle)]
+    heading_id = find_unit(get_view(client, bundle.id, bundle.new_document_id), SUB)["id"]
+    _post(client, bundle, heading_id)
+    shown = [item["target_id"] for item in _read_c_items(client, bundle)]
+    hidden = sorted(target_id for target_id in before if target_id not in shown)
+
+    response = _put_order(client, bundle, before)
+
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert detail["code"] == "order_mismatch" and detail["unknown_target_ids"] == hidden and detail["missing_target_ids"] == []
