@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ToBe, ToBeProposal } from "./api-sop";
-import { buildProposalInput, buildProposalRows, decideProposalAdoption, decideReadWait, findProposalProblem, listParentChoices, orderProposalWrites } from "./tobe-proposal-model";
+import { buildProposalInput, buildProposalRows, decideProposalAdoption, decideReadWait, findProposalProblem, orderProposalWrites } from "./tobe-proposal-model";
 
 const PROPOSAL: ToBeProposal = {
   suggestion_id: 7,
@@ -31,20 +31,19 @@ describe("buildProposalRows", () => {
 describe("findProposalProblem (what stops Add, before the server says so)", () => {
   const rows = buildProposalRows(PROPOSAL);
 
-  it("names the row whose kind is not chosen", () => expect(findProposalProblem(rows, ["SOP-CF"])).toEqual({ kind: "type", code: "QC-0200" }));
+  it("names the row whose kind is not chosen", () => expect(findProposalProblem(rows)).toEqual({ kind: "type", code: "QC-0200" }));
 
-  it("is clear once every picked row has a kind and a parent that will exist", () => {
-    const fixed = rows.map((row) => (row.code === "QC-0200" ? { ...row, doc_type: "wi" as const, parent_code: "SOP-CF" } : row));
-    expect(findProposalProblem(fixed, ["SOP-CF"])).toBeNull();
-    expect(listParentChoices(fixed, ["SOP-CF"])).toEqual(["SOP-CF", "SOP-QC-0100"]);
+  it("is clear once every picked row has a kind", () => {
+    const fixed = rows.map((row) => (row.code === "QC-0200" ? { ...row, doc_type: "wi" as const } : row));
+    expect(findProposalProblem(fixed)).toBeNull();
   });
 
-  it("names a WI whose parent SOP was unpicked", () => {
-    const withoutSop = rows.map((row) => (row.code === "SOP-QC-0100" ? { ...row, isPicked: false } : row.code === "QC-0200" ? { ...row, isPicked: false } : row));
-    expect(findProposalProblem(withoutSop, ["SOP-CF"])).toEqual({ kind: "parent", code: "WI-QC-0101" });
+  it("does not stop a WI whose parent SOP was unpicked or never named (F17: no parent SOP)", () => {
+    const withoutSop = rows.map((row) => (row.code === "SOP-QC-0100" ? { ...row, isPicked: false } : row.code === "QC-0200" ? { ...row, isPicked: false } : row.code === "WI-QC-0101" ? { ...row, parent_code: null } : row));
+    expect(findProposalProblem(withoutSop)).toBeNull();
   });
 
-  it("says so when nothing is picked", () => expect(findProposalProblem(rows.map((row) => ({ ...row, isPicked: false })), [])).toEqual({ kind: "none" }));
+  it("says so when nothing is picked", () => expect(findProposalProblem(rows.map((row) => ({ ...row, isPicked: false })))).toEqual({ kind: "none" }));
 });
 
 describe("orderProposalWrites", () => {
@@ -102,7 +101,7 @@ describe("buildProposalInput", () => {
       ["SOP-CF", "sop", null, true, 0],
       ["WI-04", "wi", "SOP-CF", false, 3],
       ["SOP-QC-0100", "sop", null, true, 4],
-      ["WI-QC-0101", "wi", "SOP-QC-0100", false, 5],
+      ["WI-QC-0101", "wi", null, false, 5],
     ]);
     expect(input.docs.find((doc) => doc.code === "WI-QC-0101")?.title).toBe("Run");
   });
@@ -118,9 +117,9 @@ describe("buildProposalInput", () => {
     ]);
   });
 
-  it("does not carry an equipment mark onto a WI or a parent onto an SOP", () => {
+  it("does not carry an equipment mark onto a WI, and sends no parent for a new row", () => {
     const rows = buildProposalRows(PROPOSAL).map((row) => ({ ...row, isPicked: row.code === "SOP-QC-0100", doc_type: row.code === "SOP-QC-0100" ? ("wi" as const) : row.doc_type, parent_code: row.code === "SOP-QC-0100" ? "SOP-CF" : row.parent_code }));
-    expect(buildProposalInput(LIST, rows).docs.at(-1)).toMatchObject({ code: "SOP-QC-0100", doc_type: "wi", parent_code: "SOP-CF", is_equipment_sop: false });
+    expect(buildProposalInput(LIST, rows).docs.at(-1)).toMatchObject({ code: "SOP-QC-0100", doc_type: "wi", parent_code: null, is_equipment_sop: false });
   });
 
   it("starts the order at 0 on an empty list", () => {

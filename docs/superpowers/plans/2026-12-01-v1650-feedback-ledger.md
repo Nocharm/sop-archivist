@@ -23,18 +23,19 @@
 | G2+d | `fix/original-number-overlay` | 합침 | v1.7.10 · `fed1d908` | vitest 3106 · lint · tsc · build OK · Space preview · Original 88 | 검토 막음 0 · 권함 3 고침 · 회사 PC 실사례 다시 확인 필요 |
 | 3-A | `fix/caption-names` | 합침 | v1.7.12 · `69f472b0` | pytest 3908 · seed 15 · vitest 3151 · lint · tsc · ruff · build OK · 스모크 two-level · front matter · nested · tables tab · unwrap · 짝 표 · figures · outputs 241 | 검토 막음 0 · 권함 3 고침(번호 없는 이름 언어 · 그림 이름 · 짝 고른 뒤 다시 읽기) · `format_cell_place`의 '행 n'은 한글 그대로 — F5 · F11 · F18이 결과물에 쓸 때 언어 볼 것 |
 | 3-B | `feat/tobe-hide-sections` | 합침 | v1.7.13 · `10d7f4ed` | pytest 3941 · seed 15 · vitest 3182 · lint · tsc · ruff · build OK · 스모크 assign: · outputs · drafting hidden · practice: · new documents: 1974 | 검토 막음 1(Order 422) · 권함 4 고침 · 재검토 막음 0 · 참고: `GET /ai/status` adoption.pending은 숨김을 거르지 않음 · 숨긴 표가 '번호 없는 표 1'이면 결과물엔 2만 보임 |
-| 3-C | 인스펙터 시안(D8) | 세움 | https://claude.ai/artifact/Loq5k9SyBZooKpR4DQ3gdQ |  | 사용자 선택 기다림(db `answers`: d8 · band · chevron). 시안 추천 ③ 섞기 — 목록 판은 인스펙터, 묻는 띠는 박스 아래, 찾기는 용지 위 띠 |
+| 3-C | 인스펙터 시안(D8) | 합침 | https://claude.ai/artifact/Loq5k9SyBZooKpR4DQ3gdQ |  | 답 2026-12-02: d8=③ 섞기 · band=box · chevron=다르게(장면 F′로 다시 물음, db `chevron2`) — 계획 4단계 머리에 적음 |
 | G3 | 3단계 큰 게이트 | 세움 | v1.7.13 · `64b2f7aa` | 고친 화면 스모크: 3-A 241 · 3-B(3-A 합친 뒤) 1974 ALL PASS | D8 답 기다림 — 답이 오면 계획 4단계 머리에 적고 4-A부터 |
-| 4-A | `fix/candidates-table-cells` | 대기 |  |  | 배포 메모: 계획 다시 세워야 칸 제안 |
+| 4-A | `fix/candidates-table-cells` | 진행 |  |  | 배포 메모: 계획 다시 세워야 칸 제안 |
 | 4-B | `feat/identical-normalize` | 대기 |  |  | Alembic 0043 · 관리자 목록 |
 | 4-C | `feat/link-whole-table` | 대기 |  |  |  |
 | 4-D | `feat/assign-find` | 대기 |  |  |  |
 | 4-E | `feat/follow-children-link` | 대기 |  |  |  |
+| 4-F | `fix/multi-link-band-near-box` | 대기 |  |  | D8 `band`=box로 더한 브랜치 — F3 띠 · 확정 단추를 고른 마지막 박스 아래 + F2 이은 문서 목록(Old 박스 연결 배지 옆 `n ⌄`, 사용자 답 2026-12-02) |
 | G4 | 4단계 큰 게이트 | 대기 |  |  | FULL 스모크 + 감사 넷 |
 | 5-A | `feat/new-headings` | 대기 |  |  | 배포 메모: 제외(제목)로 진행 숫자 달라짐(D11) |
 | 5-B | `perf/space-preview` | 대기 |  |  | 전후 숫자 PROGRESS에 |
-| 5-C | `feat/drop-parent-sop-1-upload-info` | 대기 |  |  |  |
-| 5-D | `feat/drop-parent-sop-2-list` | 대기 |  |  | 스모크 상위 단계 삭제(D2 승인) |
+| 5-C | `feat/drop-parent-sop-1-upload-info` | 합침 | v1.7.14 · `f777c2ab` | vitest 3181 · lint · tsc · build OK · 스모크 documents: · new documents: · 'add and delete destinations' 372 + 19 ALL PASS(AI 목록 읽기 단계는 AI 꺼져 건너뜀) | 검토 막음 0 · 참고 3: 지운 SOP 지우기 막음 check 되살림 · `tobe.colParent` 미사용(5-D에서 지움) · 옛 WI 상위 보존은 기존 시험이 간접으로만 |
+| 5-D | `feat/drop-parent-sop-2-list` | 합침 | v1.7.15 · `89c1b08a` | vitest 3171 · lint · tsc · build OK · 스모크 documents: · new documents: 323 ALL PASS(+ 첫 실행에 'add and delete destinations' 포함 333) | 검토 막음 0 · 권함 1 고침(죽은 flipKey · data-doc) · 일반 Undo check 둘 옮김 |
 | G5 | 5단계 큰 게이트 | 대기 |  |  |  |
 | 6-A | `feat/excel-attachment` | 대기 |  |  | T/F 메일 회신 뒤 고칠 수 있음(D7) |
 | G6 | 6단계 큰 게이트 | 대기 |  |  | 다음은 사용자 `/release` |
@@ -67,6 +68,10 @@
   - 뒤 기능이 볼 것(3단계 검토 참고): `format_cell_place`의 '행 n'은 한글 고정 — F5 · F11 · F18이 결과물에 쓸 때 결과물 언어로(`format_label_text`와 같이). 숨긴 구역(C4)은 F5 · F6 · F7 · F18이 처음부터 거른다(설계 §3 F9). `GET /ai/status` adoption.pending은 숨김을 거르지 않음(화면 미사용).
   - ship.sh의 pytest 인자는 `backend/` 기준 경로(`tests/…`) — `backend/tests/…`로 주면 'no tests ran'으로 멈춘다(푸시 전이라 무해).
   - 검토 에이전트가 게이트와 같은 워크트리에서 pytest를 돌리면 시험 DB가 부딪혀 수백 errors — 게이트 중에는 검토에 'pytest 금지'를 적는다.
+- 2026-12-02 새 지휘 세션: D8 답 없음(db `answers` 비어 있음). 4단계 중 D8과 무관한 4-A F5(opus, 판 · 인스펙터 자리는 4-B 몫)와 5-C F17(sonnet, 4단계와 파일이 겹치지 않음)을 먼저 함께 시작 — 단계 순서를 바꾼 까닭: D8을 기다리는 동안 일을 잇기 위해. 4-B · 4-C(C2에 기댐) · 4-D · 4-E는 D8 답 뒤.
+- 5-C: `documents.mjs` 상위 check 지움 4(펼친 곳 Parent SOP 둘 · 펼친 곳으로 옮기기 · 업로드 상위 고름 — D2), 같은 수로 바꿈: 1250 문서 정보 상위 칸 없음 · 1289 읽기 전용 · 489 · 2146 · 2519 `parent_code === null` · 1311 미리보기 'Adds WI WI-77' · 1335 상위 없는 새 WI는 목록 끝 · 알약(5-D에서 알약 check 손볼 것), `assign.mjs` 새 문서 WI 상위 클릭 지움 · 'saved without a parent SOP', 'an SOP with a WI under it cannot be deleted'는 API로 상위를 저장해 같은 기준으로 유지
+- 5-D: `documents.mjs` 단계 지움 'drag a WI onto another SOP to change its parent…'(32) · 'a WI dragged far down a long list stays in view…'(6), check 지움 'nothing is marked over the section table or the add row' · 'a WI without its parent sits under No parent SOP' · 'it carries a No parent SOP pill'(D2 승인), 옮김 'a press and release without moving opens the row' · 'Enter on Undo…' · 'Undo from another screen…'(Restore Undo 흐름으로), 단계 이름 '…dragging over the section table…' → 'the list menu, a pressed row opens, Restore's Undo', 5-C의 WI-77 check에서 알약 조건만 뺌
+- 2026-12-02 D8 답 받음(d8=③ · band=box · chevron=다르게) → 계획 4단계 머리에 적고 4-F 브랜치를 더함. F2 목록 자리는 시안 장면 F′로 다시 물음(db `chevron2`) — 4-F만 그 답을 기다리고 4-B부터는 잇는다.
 
 ## 아침에 볼 것
 - 기존 스모크 차례 의존: 'a language change merges a neighbour pair…' 뒤에 'the grip reorders a pair card…'를 돌리면 손잡이 끌기 안내가 안 뜬다 — dev(3207754d)에서도 재현, 단독이면 통과. G2 FULL 스모크에서 다시 볼 것
@@ -81,3 +86,5 @@
 - 확인표 결과(2026-12-02): 문제 4(F14 문단 안 주황 · 끊기 빨강, F16 까닭 문구, F19 실제 문서 번호 밀림, F3 New ⇧G), 메모 4(New 고르기 가시성 · 띠 위치 · 확정 단추를 박스 근처에 · F2 문서 목록 쉐브론), 건너뜀 1(짝 제안 칩), 미입력 1(Pair view 끌기). 사용자: "먼저 고치고 3단계" — 보완 G2+a · b · c. 사용자 결정: **F19는 원본 보기에서 Unit과 짝지어진 문단의 자동 번호를 숨기고 Assign 번호 칸(서버 값)을 보인다, 짝 없는 문단(목차 등) 자동 번호는 숨김**(보완 G2+d `fix/original-number-overlay`), **F2 문서 목록 쉐브론 · 잇기 띠/확정 단추를 고른 박스 근처에는 3단계 D8 시안에 함께**.
 - 2026-12-02 사용자: "원래 계획대로 하고 다 구현하고 마지막에 검토" — **이제부터 단계 끝 큰 게이트에서 '계속'을 기다리지 않는다**(스모크 · 감사는 그대로 돌림). 예외: 3단계 끝 D8 인스펙터 시안 선택(4단계 모양을 정함)과 비상 정지. 마지막(6단계 뒤)에 사용자 검토 한 번(확인표). New 범위의 이을 수 없는 박스는 F8 전까지 건너뜀 표시. F19 보완의 한 Unit 안 둘째 번호 문단은 숨김 그대로.
 - 2026-12-02 사용자: 오케스트레이션 멈춤 지점을 '컨텍스트 리셋이 이득인 시점'으로 — 브랜치 · 단계를 끝낸 직후 컨텍스트가 무거우면 멈추고 장부 · 메모리를 지금으로 고친 뒤 다음 세션용 프롬프트를 준다(지휘 지침 `v1650-orchestrate.md` §3 · §7, 옛 글은 `.bak-2026-12-02`).
+- D8 (2026-12-02): 판 ③ 섞기, F3 띠 · 확정 단추는 고른 마지막 박스 아래, F2 쉐브론은 "제안한 위치는 잇기 해제가 들어갈 위치 아닌가 — 우측 네비게이션이나 클립 아이콘 옆" → "위치를 다시 시안으로"(장면 F′).
+- F2 목록 자리 (2026-12-02, 장면 F′): "박스 연결 옆 배지로" — ① 배지 옆 `n ⌄`.

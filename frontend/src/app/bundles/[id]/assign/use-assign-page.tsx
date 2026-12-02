@@ -3999,7 +3999,7 @@ export function useAssignPage() {
           tobe: tobeData,
           busy: isPlaceBusy,
           onAddDoc: async (draft) =>
-            (await writePlace(() => addToBeDoc(bundleId, { code: draft.code, doc_type: draft.docType, parent_code: draft.parentCode }), t("assign.tree.added", { name: draft.code }))) !== null,
+            (await writePlace(() => addToBeDoc(bundleId, { code: draft.code, doc_type: draft.docType }), t("assign.tree.added", { name: draft.code }))) !== null,
           onAddStep: async (doc, title) => {
             const next = await writePlace(() => addWiStep(bundleId, doc.id, title), t("assign.tree.added", { name: doc.code }));
             return next ? findLastStep(next, doc.code) : null;

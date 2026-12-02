@@ -5,7 +5,7 @@
 "use client";
 
 import { Download, FileUp, ListTree, MoreHorizontal, Plus, Sparkles, Upload } from "lucide-react";
-import { Fragment, useEffect, useEffectEvent, useRef, useState, type ClipboardEvent } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ClipboardEvent } from "react";
 
 import { BundleLoadError } from "@/components/bundle-load-error";
 import { ListReader } from "@/components/tobe/list-reader";
@@ -17,7 +17,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Menu } from "@/components/ui/menu";
 import { showToast } from "@/components/ui/toast";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
-import { flashElement, useFlip } from "@/components/ui/motion";
+import { flashElement } from "@/components/ui/motion";
 import { Tooltip } from "@/components/ui/tooltip";
 import { ApiError } from "@/lib/api";
 import { humanizeApiError } from "@/lib/api-errors";
@@ -43,7 +43,6 @@ import {
   type ToBe,
   type ToBeDocPatch,
 } from "@/lib/api-sop";
-import { findUnderPoint, type BoxDragConfig, type DragPoint } from "@/lib/box-drag";
 import { getBundleLabel } from "@/lib/bundle-label";
 import { loadBundle, useBundle } from "@/lib/bundle-store";
 import { buildDownloadName } from "@/lib/download-name";
@@ -52,8 +51,6 @@ import { useDraftingOn } from "@/lib/drafting";
 import { useI18n } from "@/lib/i18n";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { navigate } from "@/lib/nav-buffer";
-import { PARENT_REFUSAL_KEYS, buildParentCard, canDragParent, canUndoParentMove, resolveParentDrop } from "@/lib/parent-drop-model";
-import { getRevealScrollTop, readUntransformedBox } from "@/lib/reveal-scroll";
 import { saveBlob } from "@/lib/save-file";
 import {
   buildSlotRows,
@@ -73,7 +70,6 @@ import { NEW_DOCUMENTS_ANCHOR } from "@/lib/stages";
 import { ADD_PREVIEW_KEYS, describeAdd, listEquisHints, listTobeTools, planAddRows, readCodes, type AddPreview } from "@/lib/tobe-add-model";
 import { createDraft, orderDocs, type DraftDoc } from "@/lib/tobe-draft";
 import { useAiJobs } from "@/lib/use-ai-jobs";
-import { useBoxDrag } from "@/lib/use-box-drag";
 import { useDelayedFlag } from "@/lib/use-delayed-flag";
 import { useEquisPolling } from "@/lib/use-equis-polling";
 import { useLoaded } from "@/lib/use-loaded";
@@ -88,8 +84,6 @@ function isRevisionConflict(err: unknown): boolean {
 /** 등록 미리 보기 문구의 값 */
 function readPreviewVars(preview: Exclude<AddPreview, { kind: "none" }>): Record<string, string | number> {
   switch (preview.kind) {
-    case "wi":
-      return { code: preview.code, parent: preview.parent };
     case "many":
       return { n: preview.n };
     default:
@@ -152,11 +146,6 @@ export function ToBeSection({ bundleId, documents, onUpload, file }: ToBeSection
   // 방금 번호로 더한 마지막 줄 - 그려진 뒤 잠깐 강조하고 보이게 한다. seq는 같은 번호를 다시 더해도(빼고 다시) 한 번씩 강조하게
   const [justAdded, setJustAdded] = useState<{ code: string; seq: number } | null>(null);
   const flashedSeqRef = useRef(0);
-  // 끌어 상위 SOP를 바꾼 줄 - 새 자리에 그려진 뒤 잠깐 강조한다. seq는 같은 줄을 다시 옮겨도 한 번씩
-  const [moved, setMoved] = useState<{ key: string; seq: number } | null>(null);
-  const flashedMoveRef = useRef(0);
-  // 상위 SOP가 바뀐 뒤 줄들이 새 자리로 미끄러진다 - 목록 틀이 끌기의 root이자 자리 바꿈의 틀이다
-  const flip = useFlip(listRef);
   // 칸 상태 막대의 눈금 툴팁 - 목록 틀 하나가 맡는다
   const barTip = useDelegatedTip();
   // 가져오기 전에 한 번 묻는다 - 목록이 비어 있지 않으면 파일이 통째로 바꾼다
@@ -172,13 +161,8 @@ export function ToBeSection({ bundleId, documents, onUpload, file }: ToBeSection
 
   const list = tobe ? createDraft(tobe) : null;
   const rows = list ? orderDocs(list.docs) : [];
-  // 부모를 못 찾은 WI - orderDocs가 끝에 모아 둔다
-  const looseCount = rows.filter(({ doc, depth }) => doc.doc_type === "wi" && depth === 0).length;
   const addPreview = describeAdd(adding, tobe?.docs ?? []);
-  const sops = list ? list.docs.filter((doc) => doc.doc_type === "sop") : [];
   const docsByKey = new Map((list?.docs ?? []).map((doc) => [doc.key, doc]));
-  // 줄마다 끌 수 있는지(canDragParent)에 쓰는 값
-  const dragState = { canEdit, saving, sopKeys: sops.map((sop) => sop.key) };
   const savedByCode = new Map((tobe?.docs ?? []).map((doc) => [doc.code, doc]));
   // 다시 받은 목록에서 편집기의 문서가 사라졌거나 SOP가 아니게 됐으면 편집기를 닫는다 - 렌더 중 상태 맞추기
   if (naEdit !== null && tobe !== null && !tobe.docs.some((doc) => `id-${doc.id}` === naEdit.docKey && doc.doc_type === "sop")) setNaEdit(null);
@@ -227,22 +211,6 @@ export function ToBeSection({ bundleId, documents, onUpload, file }: ToBeSection
     row.scrollIntoView({ block: "nearest" });
     addInputRef.current?.focus();
   }, [justAdded, addedId]);
-
-  // 끌어 옮긴 줄이 새 자리에 그려진 뒤(커밋 뒤) 강조하고 창 밖이면 그쪽으로 스크롤한다.
-  // 그 줄은 지금 옛 자리에서 미끄러져 오는 중이라(useFlip의 translateY) scrollIntoView는 옛 자리로 스크롤한다 - 미끄러짐을 되돌린 제자리로 정한다
-  useEffect(() => {
-    if (moved === null || flashedMoveRef.current === moved.seq) return;
-    const row = listRef.current?.querySelector<HTMLElement>(`.doc-row[data-doc="${CSS.escape(moved.key)}"]`);
-    if (!row) return;
-    flashedMoveRef.current = moved.seq;
-    flashElement(row);
-    const scroller = row.closest<HTMLElement>(".frame-view, .overflow-auto, .overflow-y-auto");
-    if (!scroller) return;
-    const transform = getComputedStyle(row.closest("[data-flip-key]") ?? row).transform;
-    const shiftY = transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42;
-    const next = getRevealScrollTop(scroller.getBoundingClientRect(), readUntransformedBox(row.getBoundingClientRect(), shiftY), scroller.scrollTop);
-    if (next !== null) scroller.scrollTop = next;
-  }, [moved]);
 
   /** 줄 쓰기의 결과 - 거절이면 그 오류를 함께 돌려준다(알림과 다시 받기는 이 안에서 한다). beforeApply는 응답을 얹기 바로 전에 한 번(자리 재기) */
   async function runWriteResult(write: () => Promise<ToBe>, options?: { beforeApply?: () => void }): Promise<{ ok: true } | { ok: false; error: unknown }> {
@@ -358,95 +326,11 @@ export function ToBeSection({ bundleId, documents, onUpload, file }: ToBeSection
     });
   }
 
-  /** 놓아서 상위 SOP를 바꾼다 - 바로 저장하고 Undo가 든 알림을 띄운다. 다른 줄 쓰기가 돌면 버린다(그동안은 끌기도 시작되지 않는다) */
-  async function moveParent(doc: DraftDoc, parent: DraftDoc) {
-    if (writesRef.current > 0) return;
-    const docId = readDocId(doc.key);
-    // 되돌릴 앞의 부모 - 직접 부모가 없던 WI(참조로 찾은 것 · 없음)는 되돌릴 부모 번호가 없어 Undo를 주지 않는다
-    const previous = doc.parent_key === null ? null : (docsByKey.get(doc.parent_key)?.code ?? null);
-    const result = await runWriteResult(() => updateToBeDoc(bundleId, docId, { parent_code: parent.code }), {
-      // 옮긴 줄이 첫째라 미끄러지는 동안 이웃 위로 지나간다
-      beforeApply: () => flip.capture([doc.key, ...rows.flatMap((row) => (row.ref === "echo" ? [] : [row.doc.key])).filter((key) => key !== doc.key)]),
-    });
-    if (!result.ok) return;
-    setMoved((prev) => ({ key: doc.key, seq: (prev?.seq ?? 0) + 1 }));
-    // 알림은 같은 글이면 앞의 것을 지운다 - 번호를 적어 잇달아 옮겨도 알림마다 제 Undo가 남게
-    const text = t("tobe.drag.moved", { wi: doc.code, sop: parent.code });
-    const movedIn = bundleId;
-    if (previous === null) showToast(text);
-    else showToast(text, "ok", { action: { label: t("common.undo"), run: () => void parentUndoRef.current(movedIn, docId, doc.code, parent.code, previous) } });
-  }
-
-  /** 알림의 Undo - 다시 읽어 그 줄이 아직 놓았던 SOP 아래의 WI일 때만 앞의 부모로 저장한다. 아니면 쓰지 않고 알린다(남이 바꾼 것을 덮지 않는다).
-   * 알림의 단추는 한 번뿐이라 진행 중인 쓰기로 막지 않는다. forBundle은 놓은 Bundle */
-  function undoParentMove(forBundle: number, docId: number, wiCode: string, movedTo: string, previous: string) {
-    return runUndo(forBundle, async () => {
-      const fresh = await getToBe(forBundle);
-      if (!canUndoParentMove(fresh, docId, movedTo)) {
-        showToast(t("tobe.undoStale"), "info");
-        return;
-      }
-      await updateToBeDoc(forBundle, docId, { parent_code: previous });
-      showToast(t("tobe.drag.moved", { wi: wiCode, sop: previous }));
-    });
-  }
-  // 알림은 화면을 넘어 남는다 - 콜백이 그 렌더의 함수를 붙들지 않게 가장 최근의 것을 미러한다(use-box-drag의 최신 config와 같은 짜임)
-  const parentUndoRef = useRef(undoParentMove);
+  // Restore 알림은 화면을 넘어 남는다 - 알림의 Undo가 그 렌더의 낡은 함수를 붙들지 않게 가장 최근의 undoRestore를 ref에 둔다
   const naUndoRef = useRef(undoRestore);
   useEffect(() => {
-    parentUndoRef.current = undoParentMove;
     naUndoRef.current = undoRestore;
   });
-
-  /** 포인터 아래 New 줄 상자와 그 문서 - 목록 틀 밖(Old 목록 등)이거나 줄 상자가 아니면(펼친 곳 · 등록 칸 · 빈 곳) null */
-  function findDropRow(point: DragPoint): { el: HTMLElement; doc: DraftDoc } | null {
-    const el = findUnderPoint(point, ".doc-row[data-doc]");
-    const doc = el && listRef.current?.contains(el) ? docsByKey.get(el.dataset.doc ?? "") : undefined;
-    return el && doc ? { el, doc } : null;
-  }
-
-  // WI 줄을 SOP 줄에 끈다(설계 §7) - 끄는 동안의 표시는 DOM 속성뿐이다(G11): 끄는 줄 data-drag-src, 화면 틀 data-parent-drag, 놓을 줄은 끌기 층이 다는 data-drop
-  const parentDrag: BoxDragConfig<{ key: string }> = {
-    pick: (event) => {
-      const el = event.target instanceof Element ? event.target.closest<HTMLElement>(".doc-row[data-drag-box]") : null;
-      const doc = el ? docsByKey.get(el.dataset.doc ?? "") : undefined;
-      // 저장이 도는 사이(다시 그리기 전)에도 끌지 않는다 - 응답 순서가 엇갈려 낡은 목록이 얹히지 않게
-      if (!doc || writesRef.current > 0 || !canDragParent(doc, dragState)) return null;
-      return { key: doc.key };
-    },
-    getCard: ({ key }) => buildParentCard(docsByKey.get(key) ?? { code: "", title: "" }, t("tobe.row.noTitle")),
-    // Documents 화면의 스크롤 칸은 앱 틀(main.frame-view)이다
-    getScrollers: () => {
-      const pane = listRef.current?.closest<HTMLElement>(".frame-view, .overflow-auto, .overflow-y-auto");
-      return pane ? [pane] : [];
-    },
-    onStart: ({ key }) => {
-      listRef.current?.querySelector(`.doc-row[data-doc="${CSS.escape(key)}"]`)?.setAttribute("data-drag-src", "");
-      listRef.current?.closest("[data-parent-drag-root]")?.setAttribute("data-parent-drag", "");
-    },
-    onMove: ({ key }, point) => {
-      const source = docsByKey.get(key);
-      const target = findDropRow(point);
-      if (!source || !target) return { state: "none" };
-      const drop = resolveParentDrop(source, target.doc);
-      if (drop.kind === "move") return { state: "ok", note: t("tobe.drag.parent", { code: drop.parentCode }), dest: `→ ${drop.parentCode}`, target: target.el };
-      if (drop.kind === "refused") return { state: "refused", note: t(PARENT_REFUSAL_KEYS[drop.reason]), target: target.el };
-      return { state: "none" };
-    },
-    // 놓은 자리에서 다시 판단한다 - 마지막 move 뒤에 목록이 바뀌었을 수 있다
-    onDrop: ({ key }, point) => {
-      const source = docsByKey.get(key);
-      const target = findDropRow(point);
-      if (source && target && resolveParentDrop(source, target.doc).kind === "move") void moveParent(source, target.doc);
-    },
-    // 취소 때도 - 화면이 사라지며 끊긴 끌기도 치우게 문서 전체에서 찾는다
-    onEnd: () => {
-      for (const el of document.querySelectorAll(".doc-row[data-drag-src]")) el.removeAttribute("data-drag-src");
-      document.querySelector("[data-parent-drag]")?.removeAttribute("data-parent-drag");
-    },
-  };
-  // 끌 수 있는 줄이 하나도 없으면(읽기 전용 · 저장 중 · SOP가 하나뿐) 붙이지 않는다
-  useBoxDrag(listRef, rows.some(({ doc }) => canDragParent(doc, dragState)) ? parentDrag : null);
 
   function saveDoc(doc: DraftDoc, patch: ToBeDocPatch): Promise<boolean> {
     return runWrite(() => updateToBeDoc(bundleId, readDocId(doc.key), patch));
@@ -457,11 +341,8 @@ export function ToBeSection({ bundleId, documents, onUpload, file }: ToBeSection
       void saveDoc(doc, { doc_type: "sop" });
       return;
     }
-    // WI는 상위 SOP가 있어야 한다 - 목록의 첫 SOP(자기 자신 말고) 아래로 두고, 사람이 옆 칸에서 바꾼다
-    const parent = sops.find((sop) => sop.key !== doc.key);
-    if (!parent) showToast(t("tobe.needSop"), "error");
-    // 장비 SOP 표시는 SOP에만 있다 - 켜진 채 WI로 바꾸면 서버가 거절하므로 함께 끈다
-    else void saveDoc(doc, { doc_type: "wi", parent_code: parent.code, ...(doc.is_equipment_sop ? { is_equipment_sop: false } : {}) });
+    // 장비 SOP 표시는 SOP에만 있다 - 켜진 채 WI로 바꾸면 서버가 거절하므로 함께 끈다. 상위 SOP는 보내지 않는다(저장된 값은 그대로, F17)
+    void saveDoc(doc, { doc_type: "wi", ...(doc.is_equipment_sop ? { is_equipment_sop: false } : {}) });
   }
 
   async function handleEquisRefresh(code: string) {
@@ -493,7 +374,7 @@ export function ToBeSection({ bundleId, documents, onUpload, file }: ToBeSection
     }
     let added = 0;
     for (const row of plan.rows) {
-      // 하나가 거절되면 거기서 멈춘다 - 뒤의 WI가 그 SOP 아래로 갈 수 있다
+      // 하나가 거절되면 거기서 멈춘다
       if (!(await runWrite(() => addToBeDoc(bundleId, row)))) break;
       added += 1;
     }
@@ -722,7 +603,7 @@ export function ToBeSection({ bundleId, documents, onUpload, file }: ToBeSection
                     <span />
                   </div>
                 ))
-              : rows.map(({ doc, depth, ref, under }, index) => {
+              : rows.map(({ doc, depth, ref, under }) => {
                   // 참조로 찾은 상위 SOP 번호 - 줄의 칩 툴팁이 어느 SOP가 가리키는지 적는다
                   const refParents = ref === null ? [] : doc.ref_parent_keys.flatMap((key) => docsByKey.get(key)?.code ?? []);
                   // 여러 SOP가 참조한 WI의 둘째 이후 자리 - 읽기 줄만(온전한 줄은 번호 순 첫 SOP 아래)
@@ -736,9 +617,7 @@ export function ToBeSection({ bundleId, documents, onUpload, file }: ToBeSection
                   // SOP 줄의 칸(그 문서 골격의 항목) - 줄과 펼친 곳의 표가 같은 값을 쓴다(줄마다 한 번)
                   const slotRows = tools.has("sections") && saved !== undefined && saved.doc_type === "sop" ? buildSlotRows(tobe, saved) : null;
                   const slots = slotRows === null ? null : { rows: slotRows, summary: summarizeSlots(slotRows) };
-                  const isLoose = doc.doc_type === "wi" && depth === 0;
-                  const isFirstLoose = isLoose && index === rows.length - looseCount;
-                  const row = (
+                  return (
                     <ToBeRow
                       key={doc.key}
                       doc={doc}
@@ -751,10 +630,8 @@ export function ToBeSection({ bundleId, documents, onUpload, file }: ToBeSection
                       slots={slots}
                       hintCount={hints.length}
                       showNotWritten={tools.has("sections")}
-                      noParent={isLoose}
                       refParents={refParents}
                       canEdit={canEdit}
-                      draggable={canDragParent(doc, dragState)}
                       open={open.has(doc.key)}
                       onToggle={() => toggleOpen(doc.key)}
                       unsavedEdit={naEdit?.docKey === doc.key && isNaEditDirty(naEdit) ? ((naEdit.mode ?? "na") === "na" ? "na" : "outline") : null}
@@ -765,7 +642,6 @@ export function ToBeSection({ bundleId, documents, onUpload, file }: ToBeSection
                           doc={doc}
                           tobe={tobe}
                           saved={saved}
-                          sops={sops}
                           steps={steps}
                           written={written}
                           // EQUIS가 아는 값 - 줄과 다를 때만 뜨고, 눌러야 들어간다
@@ -790,18 +666,6 @@ export function ToBeSection({ bundleId, documents, onUpload, file }: ToBeSection
                       )}
                     />
                   );
-                  // 부모를 못 찾은 WI는 목록 끝에 모인다(orderDocs) - 그 첫 줄 앞에 묶음 머리
-                  return isFirstLoose ? (
-                    <Fragment key={doc.key}>
-                      <div className="doc-loose" data-testid="tobe-loose">
-                        {t("tobe.row.noParent")}
-                        <span className="count">{looseCount}</span>
-                      </div>
-                      {row}
-                    </Fragment>
-                  ) : (
-                    row
-                  );
                 })}
           </div>
           {barTip.node}
@@ -823,7 +687,6 @@ export function ToBeSection({ bundleId, documents, onUpload, file }: ToBeSection
       {isReading && tobe !== null && (
         <ListReader
           bundleId={bundleId}
-          tobe={tobe}
           proposal={proposal.data}
           stoppedJobs={stoppedReadJobs}
           onClose={() => setIsReading(false)}

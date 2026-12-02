@@ -21,28 +21,18 @@ export function getStepCount(tobe: ToBe, docId: number, stepNo: number): number 
   return (tobe.sentence_counts ?? []).find((row) => row.target_doc_id === docId && row.wi_step === stepNo)?.count ?? 0;
 }
 
-/** WI의 부모로 고를 수 있는 SOP 번호 - 목록 순서 */
-export function listParentCodes(tobe: ToBe): string[] {
-  return [...tobe.docs]
-    .sort((a, b) => a.order_index - b.order_index || a.id - b.id)
-    .filter((doc) => doc.doc_type === "sop")
-    .map((doc) => doc.code);
-}
-
 export interface NewDocDraft {
   code: string;
   docType: TargetDocType;
-  parentCode: string | null;
 }
 
-export type NewDocProblem = "codeRequired" | "codeTaken" | "parentRequired";
+export type NewDocProblem = "codeRequired" | "codeTaken";
 
-/** 새 문서 입력의 문제 - 없으면 null. 번호는 목록에서 하나뿐이고(앞뒤 공백은 뺀다) WI는 부모 SOP가 있어야 한다 */
+/** 새 문서 입력의 문제 - 없으면 null. 번호는 목록에서 하나뿐이다(앞뒤 공백은 뺀다) */
 export function checkNewDoc(tobe: ToBe, draft: NewDocDraft): NewDocProblem | null {
   const code = draft.code.trim();
   if (code === "") return "codeRequired";
   if (tobe.docs.some((doc) => doc.code === code)) return "codeTaken";
-  if (draft.docType === "wi" && !listParentCodes(tobe).includes(draft.parentCode ?? "")) return "parentRequired";
   return null;
 }
 

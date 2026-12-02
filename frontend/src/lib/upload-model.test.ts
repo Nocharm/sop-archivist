@@ -54,18 +54,18 @@ describe("the picked list of the upload window", () => {
 
   it("adds files, each on the side given or left to the app", () => {
     const picked = addPickedFiles([], [file("a.docx", 1), file("b.docx", 2)], null, ids());
-    expect(picked.map((item) => [item.id, item.file.name, item.side, item.docType, item.parentCode])).toEqual([
-      ["f1", "a.docx", null, "sop", ""],
-      ["f2", "b.docx", null, "sop", ""],
+    expect(picked.map((item) => [item.id, item.file.name, item.side, item.docType])).toEqual([
+      ["f1", "a.docx", null, "sop"],
+      ["f2", "b.docx", null, "sop"],
     ]);
     expect(addPickedFiles(picked, [file("c.docx", 3)], "new", ids()).at(-1)?.side).toBe("new");
   });
   it("does not add a file with the same name and size again, and keeps what was chosen", () => {
-    const first = addPickedFiles([], [file("a.docx", 1)], null, ids()).map((item) => ({ ...item, side: "new" as const, docType: "wi" as const, parentCode: "SOP-01" }));
+    const first = addPickedFiles([], [file("a.docx", 1)], null, ids()).map((item) => ({ ...item, side: "new" as const, docType: "wi" as const }));
     const next = addPickedFiles(first, [file("a.docx", 1), file("a.docx", 2), file("a.docx", 2)], "old", ids());
-    expect(next.map((item) => [item.file.size, item.side, item.docType, item.parentCode])).toEqual([
-      [1, "new", "wi", "SOP-01"],
-      [2, "old", "sop", ""],
+    expect(next.map((item) => [item.file.size, item.side, item.docType])).toEqual([
+      [1, "new", "wi"],
+      [2, "old", "sop"],
     ]);
   });
   it("changes side only on the other group", () => {
