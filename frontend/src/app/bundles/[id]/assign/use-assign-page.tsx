@@ -1462,7 +1462,8 @@ export function useAssignPage() {
     canEdit && childFollow !== null && childFollow.panel === null && childFollow.targetId !== null && childCounts !== null && childCounts.oldCount > 0 && childCounts.newCount > 0
       ? { ...childCounts, unitId: childFollow.unitId, newUnitId: writtenMap.get(childFollow.targetId)?.new_unit_id ?? null }
       : null;
-  // 판에 그릴 것 - 절 고르기가 열려 있으면 줄 대신 보이는 New 문서의 본문 제목(저절로 · 손으로 숨긴 제목은 뺀다, F18-R2)
+  // 판에 그릴 것 - 절 고르기가 열려 있으면 줄 대신 보이는 New 문서의 제목(F18-R2). 저절로 삭제된 제목과 손으로 숨긴 구역의 제목은 뺀다 -
+  // 숨긴 구역은 보기를 받을 때 markHiddenSections가 그 제목과 아래 단위에 noise_kind "hidden"을 달아 두었다
   const childPanel = childFollow?.panel
     ? {
         view: childView,

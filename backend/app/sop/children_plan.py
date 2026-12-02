@@ -33,7 +33,14 @@ from app.sop.models import (
     UnitDecision,
     UnitPairMember,
 )
-from app.sop.numbering import SECTION_KIND, get_hidden_len, get_number, get_number_tail, get_section_level
+from app.sop.numbering import (
+    SECTION_KIND,
+    get_hidden_len,
+    get_number,
+    get_number_tail,
+    get_section_level,
+    normalize_number,
+)
 from app.sop.segment import NUMBER_CELL, RULE_PARAGRAPH, read_heading_level
 from app.sop.units import UNIT_ACTIVE
 from app.sop.written import WrittenRow, rank_new_candidates
@@ -42,9 +49,9 @@ Basis = Literal["number", "identical", "similar", "order"]
 
 # 단계 없는 제목(조항 번호도 숫자가 아닌 줄) — 가장 깊은 절이라 다음 어떤 번호 줄 · 제목에서도 끝난다(hidden_sections.LEAF_LEVEL과 같은 뜻)
 LEAF_DEPTH = 99
-# 열린 하위 줄 수가 이 배수를 넘게 다르면(3 ↔ 10) 차례 짝을 세우지 않는다 — 근거 있는 짝만 남긴다(F18-R9). 올리면 수가 많이 달라도 차례 짝이 선다
+# 같은 언어의 열린 하위 줄 수가 이 배수를 넘게 다르면(3 ↔ 10) 차례 짝을 세우지 않는다 — 근거 있는 짝만 남긴다(F18-R9). 올리면 수가 많이 달라도 차례 짝이 선다
 ORDER_MAX_RATIO = 2
-_LIST_LANGS = ("ko", "en")  # 제 언어 목록이 있는 언어 — 한 · 영이 번갈아 나오는 문서에서 서로의 줄을 건너뛴다
+_LIST_LANGS = ("ko", "en")  # 제 언어 목록이 있는 언어 — 한 · 영이 번갈아 나오는 문서에서 같은 번호를 두 번 적는다
 
 
 # --- 요청 · 응답 ---
@@ -86,7 +93,7 @@ class ChildLine:
     """문서 본문 흐름의 활성 줄 하나(정렬 키 순) — 하위 줄을 찾는 데 필요한 것만.
 
     number는 절을 여는 번호 칸 값이다 — 묶인 칸 문장과 사람이 고치지 않은 숫자 칸 번호("1" "2" 칸)는 절을 열지 않으니 None으로 받는다.
-    level은 제목 단위의 단계(segment.read_heading_level).
+    level은 제목 줄(제목 단위와 제목에서 바꾼 문장 from_heading)의 단계(segment.read_heading_level).
     """
 
     id: int
@@ -94,51 +101,90 @@ class ChildLine:
     lang: str
     number: str | None = None
     level: int | None = None
+    from_heading: bool = False
 
 
-def _read_depth(line: ChildLine) -> int | None:
-    """절을 여는 줄의 깊이 — 숫자 번호는 마디 수("7.1" → 2), 숫자 번호가 없는 제목은 제목 단계. 절을 열지 않는 줄(번호 없는 문장 · 점 기호 ·
-    "a)" 같은 번호)은 None."""
-    depth = get_section_level(line.number or "")
-    if depth > 0:
-        return depth
-    if line.kind == SECTION_KIND:
-        return line.level if line.level is not None else LEAF_DEPTH
-    return None
+def _read_parts(line: ChildLine) -> tuple[int, ...] | None:
+    """숫자 번호의 마디("7.1." → (7, 1)) — 숫자 번호가 아니면(번호 없음 · 점 기호 · "a)" · "5-003") None."""
+    number = (line.number or "").strip()
+    if get_section_level(number) == 0:
+        return None
+    return tuple(int(part) for part in number.rstrip(".").split("."))
 
 
-def find_children(lines: Sequence[ChildLine], parent_id: int) -> tuple[int, ...]:
+def _is_titled(line: ChildLine) -> bool:
+    """제목 줄인가 — 제목 단위와, 제목 스타일의 긴 조항이라 문장이 된 줄(from_heading)."""
+    return line.kind == SECTION_KIND or line.from_heading
+
+
+def _is_opener(line: ChildLine) -> bool:
+    """절을 여는 줄 — 제목 줄과 숫자 번호 줄. 그 아래 줄은 이 줄의 것이다."""
+    return _is_titled(line) or _read_parts(line) is not None
+
+
+def _read_rank(line: ChildLine, has_levels: bool) -> int:
+    """제목 줄끼리 견주는 단계 — 단계가 하나도 없는 문서는 모든 제목이 1단계, 단계가 있는 문서의 단계 없는 제목은 가장 깊다
+    (hidden_sections.find_section_units와 같은 뜻)."""
+    if line.level is not None:
+        return line.level
+    return LEAF_DEPTH if has_levels else 1
+
+
+def _closes(opener: ChildLine, line: ChildLine, has_levels: bool) -> bool:
+    """line이 opener가 연 절을 끝내는가. 번호 마디 수와 제목 단계는 다른 자라 서로 견주지 않는다 — 번호는 번호끼리, 제목은 제목끼리.
+
+    둘 다 숫자 번호면 줄기로 본다: 하위 번호(7.1 아래 7.1.3)는 안이고, 같은 줄기의 같은 · 다음 번호(7.1 뒤 7.2 · 8)는 끝낸다. 다만
+    제목 아래 본문 문단의 한 마디 번호("7." 아래 "8.")는 다시 매긴 목록의 항목일 수 있어 끝내지 않는다 — 제목은 제목이 닫는다.
+    줄기가 다른 번호(7.1 아래 다시 매긴 1. 2.)와 번호 없는 줄은, 그 줄이 제목 줄일 때만 끝낸다: 제목 아래에서는 같은 · 높은 단계의
+    제목이, 번호 문단 아래에서는 어느 제목이든.
+    """
+    own, other = _read_parts(opener), _read_parts(line)
+    if own is not None and other is not None:
+        if len(other) > len(own) and other[:len(own)] == own:
+            return False
+        at = len(other) - 1
+        if len(other) <= len(own) and other[:at] == own[:at] and other[at] >= own[at]:
+            return _is_titled(line) or not _is_titled(opener) or len(other) > 1
+    if not _is_titled(line):
+        return False
+    if not _is_titled(opener):
+        return True
+    return _read_rank(line, has_levels) <= _read_rank(opener, has_levels)
+
+
+def _is_twin(parent: ChildLine, line: ChildLine) -> bool:
+    """부모와 번호가 같은 다른 언어 줄 — 한 · 영이 번갈아 나오는 문서에서 한글 "7.1" 바로 뒤의 영어 "7.1". 부모의 구역을 닫지 않는다."""
+    if not parent.number or parent.lang not in _LIST_LANGS or line.lang not in _LIST_LANGS or line.lang == parent.lang:
+        return False
+    return normalize_number(line.number or "") == normalize_number(parent.number)
+
+
+def find_children(lines: Sequence[ChildLine], parent_id: int, mate_ids: Collection[int] = ()) -> tuple[int, ...]:
     """parent_id 줄의 바로 아래 한 단계 줄(문서 순) — 손자와 옆 절은 아니다(F18-R1 · f18-depth).
 
-    부모는 절을 여는 줄(숫자 번호 줄 · 제목)이어야 한다. 그 아래에서 같은 깊이 이하의 절이 열리면 끝난다. 절을 여는 줄은 제 위에 열린 절이
-    부모뿐일 때(7.1 아래 7.1.1, 건너뛴 7 아래 7.1.1도) 하위이고, 절을 열지 않는 줄은 가장 가까운 위 절이 부모일 때 하위다.
-    부모가 한글 · 영어 줄이면 다른 쪽 언어의 줄은 보지 않는다 — 번갈아 나오는 문서에서 영어 "7.1"이 한글 "7.1"의 구역을 닫지 않게.
+    부모는 절을 여는 줄(제목 줄 · 숫자 번호 줄)이어야 한다. 그 아래에서 부모의 절을 끝내는 줄(_closes)이 나오면 끝난다 — 언어와 상관없이
+    본다(한글 없이 한 번만 적힌 "7.2 HPLC"는 영어로 읽히지만 7.1을 끝낸다). 건너뛰는 것은 부모의 쌍둥이뿐이다: 번호가 같은 다른 언어 줄과
+    mate_ids(부모의 한/영 짝 상대 — 번호 없는 제목의 짝은 번호로 알 수 없다). 그 아래 줄은 제 위에 열린 절이 부모뿐일 때 하위다
+    (7.1 아래 7.1.1, 건너뛴 7 아래 7.1.1도, 번호 없는 문장 · 글머리 줄은 가장 가까운 위 절이 부모일 때).
     """
     index = next((at for at, line in enumerate(lines) if line.id == parent_id), None)
-    if index is None:
+    if index is None or not _is_opener(lines[index]):
         return ()
     parent = lines[index]
-    top = _read_depth(parent)
-    if top is None:
-        return ()
-    skipped = {lang for lang in _LIST_LANGS if parent.lang in _LIST_LANGS and lang != parent.lang}
-    open_depths: list[int] = []  # 부모 아래 지금 열려 있는 절의 깊이(바깥 → 안)
+    has_levels = any(_is_titled(line) and line.level is not None for line in lines)
+    open_lines: list[ChildLine] = []  # 부모 아래 지금 열려 있는 절(바깥 → 안)
     children: list[int] = []
     for line in lines[index + 1:]:
-        if line.lang in skipped:
+        if line.id in mate_ids or _is_twin(parent, line):
             continue
-        depth = _read_depth(line)
-        if depth is None:
-            if not open_depths:
-                children.append(line.id)
-            continue
-        if depth <= top:
+        if _closes(parent, line, has_levels):
             break
-        while open_depths and open_depths[-1] >= depth:
-            open_depths.pop()
-        if not open_depths:
+        while open_lines and _closes(open_lines[-1], line, has_levels):
+            open_lines.pop()
+        if not open_lines:
             children.append(line.id)
-        open_depths.append(depth)
+        if _is_opener(line):
+            open_lines.append(line)
     return tuple(children)
 
 
@@ -160,13 +206,14 @@ class ChildOld:
 
 @dataclass(frozen=True)
 class ChildNew:
-    """New 하위 줄의 열린 새 문장 하나(출처 없음 · 미확정) — 번호는 그 문장이 온 New 단위의 것."""
+    """New 하위 줄의 열린 새 문장 하나(출처 없음 · 미확정) — 번호는 그 문장이 온 New 단위의 것. is_cell은 표 칸 새 문장(F5)."""
 
     target_id: int
     lang: str
     text: str
     number: str | None = None
     number_len: int = 0
+    is_cell: bool = False
 
 
 @dataclass(frozen=True)
@@ -198,7 +245,8 @@ def pair_children(
 
     언어끼리만 맺는다. ① 번호 끝 마디가 같은 줄(7.1.3 ↔ 7.1.3, 다시 매긴 5.2 ↔ 2.2) → ② 정규화한 글이 같은 줄(너무 약한 글은 아니다)
     → ③ 비슷한 줄(similar_rank가 낸 것 가운데 가까운 짝부터) → ④ 남은 줄은 차례대로. ①②③은 켠 채, ④는 꺼 둔다.
-    열린 줄 수가 크게 다르면(ORDER_MAX_RATIO) ④를 세우지 않는다(F18-R9). 이미 이은 Old 줄은 already_linked로만 싣는다(F18-R6).
+    New 표 칸으로 가는 짝은 근거가 있어도 꺼 둔다 — 칸 하나만 이으면 표를 반만 정한다(같은 글 판의 D5와 같다, 사람이 일부러 켠다).
+    그 언어의 열린 줄 수가 크게 다르면(ORDER_MAX_RATIO) ④를 세우지 않는다(F18-R9). 이미 이은 Old 줄은 already_linked로만 싣는다(F18-R6).
     """
     open_olds = [old for old in olds if old.linked_target_id is None]
     mate_of: dict[int, tuple[int, Basis]] = {}  # Old 단위 → (새 문장, 근거)
@@ -241,9 +289,13 @@ def pair_children(
         old = open_olds[at]
         if old.unit_id not in mate_of and target_id not in taken and target_id in new_of:
             link(old, new_of[target_id], "similar")
-    if not _is_far_apart(len(open_olds), len(news)):
-        for old in open_olds:
-            free = list_free(old.lang)
+    # ④ 언어마다 따로 센다 — 한글 줄 수는 맞는데 영어 줄만 많은 문서에서 한글 차례 짝까지 버리지 않게
+    for lang in dict.fromkeys(old.lang for old in open_olds):
+        own = [old for old in open_olds if old.lang == lang]
+        if _is_far_apart(len(own), sum(1 for new in news if new.lang == lang)):
+            continue
+        for old in own:
+            free = list_free(lang)
             if old.unit_id not in mate_of and free:
                 link(old, free[0], "order")
     pairs = []
@@ -252,7 +304,8 @@ def pair_children(
             pairs.append(ChildPair(old.unit_id, old.linked_target_id, None, checked=False, already_linked=True))
             continue
         target_id, basis = mate_of.get(old.unit_id, (None, None))
-        pairs.append(ChildPair(old.unit_id, target_id, basis, checked=basis is not None and basis != "order"))
+        is_cell = target_id is not None and new_of[target_id].is_cell
+        pairs.append(ChildPair(old.unit_id, target_id, basis, checked=basis is not None and basis != "order" and not is_cell))
     pairs.extend(ChildPair(None, new.target_id, None, checked=False) for new in news if new.target_id not in taken)
     return pairs
 
@@ -284,11 +337,17 @@ async def _load_lines(session: AsyncSession, extraction_id: int) -> list[Row[Any
     return list(rows[:flow_end])
 
 
+def _is_cell_number(row: Row[Any]) -> bool:
+    """사람이 고치지 않은 숫자 칸 번호("1" "2" 칸) — 그 표 안의 번호라 문서의 절을 열지도, 번호 근거가 되지도 않는다."""
+    return row.number_source == NUMBER_CELL and row.number_set is None
+
+
 def _to_child_line(row: Row[Any]) -> ChildLine:
-    # 묶인 칸 문장과 사람이 고치지 않은 숫자 칸 번호는 그 표 안의 번호다 — 문서의 절을 열지 않는다
-    is_cell_number = row.group_unit_id is not None or (row.number_source == NUMBER_CELL and row.number_set is None)
-    level = read_heading_level(row.heading_level, row.band_signals) if row.kind == SECTION_KIND else None
-    return ChildLine(row.id, row.kind, row.lang, None if is_cell_number else get_number(row), level)
+    # 묶인 칸 문장의 번호도 그 표 안의 것이다 — 문서의 절을 열지 않는다
+    opens = row.group_unit_id is None and not _is_cell_number(row)
+    is_titled = row.kind == SECTION_KIND or row.from_heading
+    level = read_heading_level(row.heading_level, row.band_signals) if is_titled else None
+    return ChildLine(row.id, row.kind, row.lang, get_number(row) if opens else None, level, bool(row.from_heading))
 
 
 async def _load_pair_mates(session: AsyncSession, unit_id: int) -> list[int]:
@@ -305,9 +364,10 @@ async def _find_children(session: AsyncSession, extraction_id: int, parent_id: i
     """부모 줄(과 짝 상대)의 바로 아래 한 단계 줄 — 문서 순."""
     rows = await _load_lines(session, extraction_id)
     lines = [_to_child_line(row) for row in rows]
+    mates = await _load_pair_mates(session, parent_id)
     wanted: set[int] = set()
-    for unit_id in await _load_pair_mates(session, parent_id):
-        wanted.update(find_children(lines, unit_id))
+    for unit_id in mates:
+        wanted.update(find_children(lines, unit_id, mate_ids=mates))
     return [row for row in rows if row.id in wanted]
 
 
@@ -381,7 +441,8 @@ async def _build_olds(session: AsyncSession, rows: Sequence[Row[Any]], hidden: C
         shown = sorted(target_id for target_id in links.get(row.id, ()) if target_id not in hidden)
         if not shown and not links.get(row.id) and not is_open.get(row.id, False):
             continue
-        olds.append(ChildOld(row.id, row.lang, row.text, get_number(row), get_hidden_len(row), shown[0] if shown else None))
+        number = None if _is_cell_number(row) else get_number(row)
+        olds.append(ChildOld(row.id, row.lang, row.text, number, get_hidden_len(row), shown[0] if shown else None))
     return olds
 
 
@@ -393,7 +454,8 @@ async def _build_news(
     targets = await select_in_chunks(
         session,
         lambda chunk: select(
-            TargetSentence.id, TargetSentence.new_unit_id, TargetSentence.lang, TargetSentence.confirmed_text
+            TargetSentence.id, TargetSentence.new_unit_id, TargetSentence.lang, TargetSentence.confirmed_text,
+            TargetSentence.parent_target_id,
         ).where(
             TargetSentence.new_unit_id.in_(chunk), TargetSentence.bundle_id == bundle_id,
             TargetSentence.origin == ORIGIN_NEW_DOC, TargetSentence.kind == "sentence",
@@ -413,7 +475,8 @@ async def _build_news(
         is_own_text = unit.text == target.confirmed_text
         news.append(ChildNew(
             target.id, target.lang, target.confirmed_text,
-            get_number(unit) if is_own_text else None, get_hidden_len(unit) if is_own_text else 0,
+            get_number(unit) if is_own_text and not _is_cell_number(unit) else None,
+            get_hidden_len(unit) if is_own_text else 0, is_cell=target.parent_target_id is not None,
         ))
     return news
 

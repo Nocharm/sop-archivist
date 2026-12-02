@@ -113,6 +113,8 @@ export function ChildrenPanel({ view, hasError, oldLabel, newLabel, sections, ca
                   {line.basis !== null && <span className="idn-chip chd-basis" data-basis={line.basis} data-testid={`assign-children-basis-${line.rowKey}`}>{t(BASIS_KEYS[line.basis])}</span>}
                   {line.basis === "order" && !line.isOn && <span>{t("assign.children.weak")}</span>}
                   {line.isManual && <span className="idn-chip" data-testid={`assign-children-manual-${line.rowKey}`}>{t("assign.children.manual")}</span>}
+                  {/* 표 칸으로 가는 짝은 근거가 있어도 꺼진 채 온다(같은 글 판의 D5) - 까닭을 같은 말로 적는다 */}
+                  {!line.isLinked && line.mates.some((mate) => mate.isCell) && <span className="idn-chip" data-testid={`assign-children-cell-${line.rowKey}`}>{t("assign.identical.cell")}</span>}
                   {line.mate !== null && <span className="idn-chip">{t("assign.identical.mate", { lang: line.mate })}</span>}
                 </span>
                 {/* Old 글을 누르면 양쪽 용지가 그 자리로 간다 - 체크는 왼쪽 네모만 바꾼다 */}
