@@ -40,8 +40,8 @@ describe("PickBar", () => {
   it("labels an unavailable tool with its name and keeps the reason in the tip and aria-label", () => {
     const markup = html(row(2, { split: "assign.ctx.why.nothingToSplit" }));
     const button = markup.match(/<button[^>]*pick-tool-split"[^>]*>.*?<\/button>/)?.[0] ?? "";
-    expect(button).toContain('aria-label="This sentence is too short to split."');
-    expect(button).toContain('data-tip="This sentence is too short to split."');
+    expect(button).toContain('aria-label="split: This sentence is too short to split."');
+    expect(button).toContain('data-tip="split: This sentence is too short to split."');
     expect(button).toMatch(/class="mbtn-label"[^>]*>split<\/span>/);
   });
   it("gives every folding button its name as a tip - a folded one shows only its icon, hover does not unfold it", () => {

@@ -100,11 +100,12 @@ export function PickBar({ bar, toolLabel, keyOf, busy, testId, note = "", onLink
                   data-part={tool.id}
                   data-testid={`${testId}-tool-${tool.id}`}
                   aria-disabled={isOff ? "true" : undefined}
-                  aria-label={reason ?? name}
-                  data-tip={reason ?? name}
+                  aria-label={reason ? `${name}: ${reason}` : name}
+                  data-tip={reason ? `${name}: ${reason}` : name}
                   onClick={(event) => {
                     returnFocus(event);
-                    if (!isOff) onTool(tool.id);
+                    // 까닭이 있어 흐린 단추도 부른다 - 화면이 그 까닭을 알린다(busy는 무시)
+                    if (!busy) onTool(tool.id);
                   }}
                 >
                   <Icon size={15} strokeWidth={1.5} aria-hidden />
@@ -137,11 +138,11 @@ export function PickBar({ bar, toolLabel, keyOf, busy, testId, note = "", onLink
           <Menu anchorRef={moreRef} onClose={() => setHidden(null)} testId={`${testId}-more-list`} align="end" label={t("assign.pick.more")}>
             {tools.filter((tool) => hidden.includes(tool.id)).map((tool) => (
               <button key={tool.id} type="button" role="menuitem" className="menu-item" aria-disabled={busy || tool.reasonKey !== null ? "true" : undefined} data-testid={`${testId}-more-${tool.id}`} onClick={() => {
-                if (busy || tool.reasonKey !== null) return;
+                if (busy) return;
                 setHidden(null);
                 onTool(tool.id);
               }}>
-                {tool.reasonKey ? t(tool.reasonKey) : toolLabel(tool.id)}
+                {tool.reasonKey ? `${toolLabel(tool.id)}: ${t(tool.reasonKey)}` : toolLabel(tool.id)}
               </button>
             ))}
             {more.map((id) => (

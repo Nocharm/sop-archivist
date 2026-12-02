@@ -2,7 +2,7 @@
 import type { WrittenSentence } from "@/lib/api-sop";
 import { addPartnerTargets } from "@/lib/assign-model";
 import type { AssignMenuAction, AssignMenuItem } from "@/lib/assign-context-menu-model";
-import type { PickTool, PickToolId } from "@/lib/pick-bar-model";
+import { readPickReasonKey, type PickTool, type PickToolId } from "@/lib/pick-bar-model";
 
 /**
  * 이을 문장 - 누른 것이 모두 이미 그 줄에 이어져 있으면 끊을 것(누른 것과 그 짝 가운데 이어진 것만), 아니면 짝까지 편다(addPartnerTargets).
@@ -19,14 +19,25 @@ export function readLinkTargets(pressed: readonly number[], saved: readonly numb
 /** 손질 단추가 하는 일 - 한/영 짝은 앞 · 뒤 · 고르기 가운데 되는 것, 이미 짝이면 풀기 */
 const PAIR_ACTIONS: readonly AssignMenuAction[] = ["pair_prev", "pair_next", "pair_pick", "unpair"];
 const TOOL_ACTIONS: Record<PickToolId, readonly AssignMenuAction[]> = { split: ["split"], merge_prev: ["merge_prev"], merge_next: ["merge_next"], pair: PAIR_ACTIONS };
-const MISSING_KEYS: Record<PickToolId, string> = { split: "assign.ctx.why.nothingToSplit", merge_prev: "assign.ctx.why.noNeighbor", merge_next: "assign.ctx.why.noNeighbor", pair: "assign.key.why.noPair" };
+/** 메뉴에 그 손질의 항목이 아예 없을 때의 까닭 - 위 · 아래가 다른 언어면 합치기 항목 대신 짝 항목이 있다(buildJoin) */
+const MISSING_KEYS: Record<PickToolId, string> = { split: "assign.ctx.why.nothingToSplit", merge_prev: "assign.pick.why.noPrev", merge_next: "assign.pick.why.noNext", pair: "assign.pick.why.pairNeedsLang" };
+const OTHER_LANG_KEYS: Partial<Record<PickToolId, { pairAction: AssignMenuAction; key: string }>> = { merge_prev: { pairAction: "pair_prev", key: "assign.pick.why.otherLangPrev" }, merge_next: { pairAction: "pair_next", key: "assign.pick.why.otherLangNext" } };
+/** 문장이 아닌 대상은 네 손질 모두 항목이 없다 - 이웃 · 길이 탓이 아니라 대상 탓이다 */
+const WHOLE_UNIT_KINDS: ReadonlySet<string> = new Set(["table", "figure"]);
 
-/** 손질 넷과 각각 할 일 - 다듬기 메뉴(buildUnitMenu의 edit)에서 고른다. 되는 것이 없으면 첫 항목의 까닭, 항목이 없으면 정한 까닭 */
-export function readPickTools(items: readonly AssignMenuItem[]): Array<PickTool & { action: AssignMenuAction | null }> {
+function readMissingKey(id: PickToolId, items: readonly AssignMenuItem[], kind: string | undefined): string {
+  if (kind !== undefined && WHOLE_UNIT_KINDS.has(kind)) return "assign.pick.why.notSentence";
+  if (kind === "caption" && (id === "merge_prev" || id === "merge_next" || id === "pair")) return "assign.pick.why.captionNoJoin";
+  const other = OTHER_LANG_KEYS[id];
+  return other && items.some((item) => item.action === other.pairAction) ? other.key : MISSING_KEYS[id];
+}
+
+/** 손질 넷과 각각 할 일 - 다듬기 메뉴(buildUnitMenu의 edit)에서 고른다. 되는 것이 없으면 첫 항목의 까닭, 항목이 없으면 그 까닭(readMissingKey). 까닭은 단추 줄 문구 키(readPickReasonKey) */
+export function readPickTools(items: readonly AssignMenuItem[], kind?: string): Array<PickTool & { action: AssignMenuAction | null }> {
   return (Object.keys(TOOL_ACTIONS) as PickToolId[]).map((id) => {
     const found = TOOL_ACTIONS[id].flatMap((action) => items.filter((item) => item.action === action));
     const item = found.find((candidate) => candidate.enabled) ?? found[0];
-    if (!item) return { id, reasonKey: MISSING_KEYS[id], action: null };
-    return { id, reasonKey: item.enabled ? null : (item.reasonKey ?? MISSING_KEYS[id]), action: item.action };
+    if (!item) return { id, reasonKey: readMissingKey(id, items, kind), action: null };
+    return { id, reasonKey: item.enabled ? null : readPickReasonKey(id, item.reasonKey ?? MISSING_KEYS[id]), action: item.action };
   });
 }
