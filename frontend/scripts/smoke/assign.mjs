@@ -6847,6 +6847,14 @@ await runStep("assign: add and delete destinations from the All list", { draftin
   await removeStep.waitFor({ state: "detached", timeout: T });
   // 고른 곳이 없으면 확정 단추는 추천 첫 카드(choose)이거나 꺼짐(blocked)이다(B1-R2)
   check("deleting the chosen step drops the pick", ["choose", "blocked"].includes(await page.locator('[data-testid="assign-primary"]').getAttribute("data-state")));
+  // 옛 자료에는 저장된 상위가 남아 있다 - 화면은 고르지 않지만 그 SOP의 지우기 막음은 아직 닿는다(서버는 parent_code를 계속 받는다)
+  await page.request.patch(`${BASE}/api/bundles/${halfBundleId}/tobe/docs/${wi.id}`, { headers: { "X-Dev-User": "qa.member", "Content-Type": "application/json" }, data: { parent_code: "SOP-SMOKE" } });
+  await page.reload();
+  await wait(page, "assign-acc-all");
+  await page.locator('[data-testid="assign-acc-all"]').click();
+  await wait(page, `assign-tree-remove-doc-${sop.id}`);
+  check("an SOP with a WI under it cannot be deleted", (await page.locator(`[data-testid="assign-tree-remove-doc-${sop.id}"]`).getAttribute("aria-disabled")) === "true");
+  if ((await page.locator('[data-testid="assign-tree-pSOP-SMOKE"]').getAttribute("aria-expanded")) !== "true") await page.locator('[data-testid="assign-tree-pSOP-SMOKE"]').click();
   for (const doc of [wi, sop]) {
     const remove = page.locator(`[data-testid="assign-tree-remove-doc-${doc.id}"]`);
     await remove.click();
