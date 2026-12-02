@@ -250,7 +250,7 @@ def test_slot_heading_is_not_numbered_and_shows_in_a_and_c(client: TestClient) -
     assert export.status_code == 200, export.text
     workbook = load_workbook(BytesIO(export.content))
     cells = {cell for sheet in workbook.worksheets for row in sheet.iter_rows(values_only=True) for cell in row}
-    assert "Slot heading" in cells  # Excel A의 Change 칸은 변경 종류 heading의 표시 이름이다
+    assert "Slot heading" in cells  # Excel 첫 시트의 Change summary 칸은 변경 종류 heading의 표시 이름이다
 
 
 def test_shared_slot_heading_remark_stays_out_of_old_groups(client: TestClient) -> None:

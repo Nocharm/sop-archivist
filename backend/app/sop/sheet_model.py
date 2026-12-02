@@ -1,13 +1,17 @@
-"""Excel 시트 모델 — 네 시트의 열 머리·폭과 줄마다 칸 글·줄 종류·흐림·기울임을 한 번 지어 xlsx와 미리보기 JSON이 함께 쓴다 (제품 명세 §7.14 시트 모델).
+"""Excel 시트 모델 — 시트마다 열 머리·폭과 줄마다 칸 글·줄 종류·흐림·기울임을 한 번 지어 xlsx와 미리보기 JSON이 함께 쓴다 (제품 명세 §7.14 시트 모델).
 
 계산은 app/sop/outputs.py가 끝냈고 여기서는 그 결과를 칸 글로 옮긴다. 시스템 표시 값은 영어 한 벌이다(Excel·미리보기는 늘 en).
 32,767자 나누기도 여기서 해 미리보기와 파일이 같은 줄이 된다. xlsx 쓰기는 excel_export.build_workbook.
-미리보기 전용 값(A의 fit_widths·bands·column_keys, 줄의 unit_id·group_id·toc·noise, 칸의 tone)은 화면만 읽고 xlsx에는 쓰지 않는다.
+첫 시트 Restructuring은 T/F 첨부 양식의 9열이고(F11), 사람이 문서에서 확인할 수 없는 시스템 값(Unit ID · 파싱 자리 · 상태 · 확정한 사람 …)은
+같은 줄을 같은 자리에 싣는 Tracking 시트로 갔다. 미리보기 전용 값(fit_widths·bands·column_keys, 줄의 unit_id·meta·toc·noise, 칸의 tone)은
+화면만 읽고 xlsx에는 쓰지 않는다.
 """
 
 import base64
 import math
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from typing import Literal
 
 from pydantic import BaseModel
@@ -22,6 +26,7 @@ from app.sop.outputs import (
     STATUS_DELETED,
     ARow,
     CItem,
+    DestStep,
     FlowNode,
     LocationOut,
     build_output_a,
@@ -29,39 +34,60 @@ from app.sop.outputs import (
     build_output_c,
     build_summary,
     get_bullet_depths,
+    get_step_lang_rank,
 )
 from app.sop.snapshot import BundleSnapshot
+from app.sop.status import ROW_STATUS_ORDER, pick_row_status
 
 RowKind = Literal["status", "header", "group_start", "in_group", "doc", "section", "plain"]
 CellTone = Literal["ok", "ai", "del", "un"]  # 상태 칩 색 — 확정·AI 제안·삭제(흐림)·미배정
 BandTone = Literal["asis", "tobe", "decision", "tracking"]
 
-SHEET_NAMES = ("A Comparison", "B Flow", "C New documents", "Info", "Documents")
+SHEET_RESTRUCTURING, SHEET_TRACKING, SHEET_FLOW, SHEET_NEW_DOCS, SHEET_INFO, SHEET_DOCUMENTS = (
+    "Restructuring", "Tracking", "B Flow", "C New documents", "Info", "Documents",
+)
+# 통합 문서의 시트 차례 — 시트를 찾을 때는 자리(index)가 아니라 위 이름 상수로
+SHEET_NAMES = (SHEET_RESTRUCTURING, SHEET_TRACKING, SHEET_FLOW, SHEET_NEW_DOCS, SHEET_INFO, SHEET_DOCUMENTS)
 SHOW_C_SHEET = False  # 새 문서를 만드는 쪽을 숨긴 동안 C 시트를 뺀다(쪼개기 먼저 설계 §14). 짓는 코드는 남기고 시험이 켠다
-A_HEADERS = (
-    "Row", "Old doc", "Ver.", "Location", "Unit ID", "Old text", "Destination", "New doc", "New doc title", "Place",
-    "No.", "New text", "AI suggestion", "Change", "Remark", "Status", "Confirmed by", "Confirmed at", "Group ID",
-    "Checks",
+# Restructuring — T/F 첨부 양식의 9열(F11-R1): As-is 넷 · To-be 다섯. 두 "Step No."는 띠(R_BANDS)가 가른다(띠는 화면만 — 파일은 머리 한 줄)
+R_HEADERS = (
+    "SOP No.", "Ver.", "Step No.", "Simple Description", "Doc No.", "Title", "Step No.", "Change summary", "Justification",
 )
-A_COLUMN_WIDTHS = (8, 12, 8, 26, 14, 50, 14, 14, 26, 28, 12, 50, 40, 18, 28, 12, 24, 18, 14, 40)
-# 미리보기 전용(A) — 아래 넷(A_PREVIEW_WIDTHS·A_BANDS·A_COLUMN_KEYS·A_STATUS_COLUMN)은 시트 보기 화면만 읽는다.
+R_COLUMN_WIDTHS = (14, 8, 16, 60, 16, 30, 20, 26, 40)
+# 미리보기 전용 — 아래 셋(R_PREVIEW_WIDTHS·R_BANDS·R_COLUMN_KEYS)과 T_COLUMN_KEYS는 시트 보기 화면만 읽는다.
 # xlsx(excel_export)는 쓰지 않아 파일 모양은 그대로다(제품 명세 §7.14 시트 모델).
-# 폭에 맞춘 한 장의 열 비율(합 1,610). 1,568px 폭에서 Unit ID·Change·Status 값이 한 줄에 들고 머리 글이 낱말 가운데서 끊기지 않게 시안에서 잰 값
-A_PREVIEW_WIDTHS = (34, 46, 32, 108, 72, 186, 68, 60, 82, 116, 36, 186, 100, 66, 104, 92, 64, 62, 46, 50)
-# 머리 위 열 무리 띠 — (라벨, 열 수, 색 갈래). 열 수의 합은 A_HEADERS 길이와 같다
-A_BANDS = (("As-is", 6, "asis"), ("To-be", 6, "tobe"), ("Decision", 3, "decision"), ("Tracking", 5, "tracking"))
-# 열의 뜻(A_HEADERS 순서) — 화면이 머리 글을 읽지 않고 확정 전 값·목차 접힌 줄을 놓을 열을 찾는다
-A_COLUMN_KEYS = (
-    "row", "old_doc", "version", "location", "unit_id", "old_text", "destination", "new_doc", "new_doc_title", "place",
-    "number", "new_text", "ai_suggestion", "change", "remark", "status", "confirmed_by", "confirmed_at", "group_id",
-    "checks",
+# 폭에 맞춘 한 장의 열 비율 — 글 칸(Simple Description · Justification)에 폭을 몰아 준다
+R_PREVIEW_WIDTHS = (64, 34, 76, 330, 72, 120, 92, 110, 170)
+# 머리 위 열 무리 띠 — (라벨, 열 수, 색 갈래). 열 수의 합은 R_HEADERS 길이와 같다
+R_BANDS = (("As-is", 4, "asis"), ("To-be", 5, "tobe"))
+# 열의 뜻(R_HEADERS 순서) — 화면이 머리 글을 읽지 않고 확정 전 값·접힌 줄·상태 칩을 놓을 열을 찾는다
+R_COLUMN_KEYS = (
+    "sop_no", "version", "step_no", "description", "doc_no", "title", "to_step_no", "change", "justification",
 )
-A_OLD_TEXT_COLUMN = 6  # Old text(1부터) — 확정 삭제 줄에 취소선을 긋는 칸
-A_STATUS_COLUMN = 16  # Status(1부터) — 칩 색(tone)을 싣는 칸
-A_SHARED_COLUMNS = (1, 7, 8, 9, 15)  # Row·Destination·New doc·New doc title·Remark (1부터) — 묶음이 함께 쓰는 칸(제품 명세 §7.13 줄 규칙 (5))
-A_ROW_COLUMN = 1
-A_ID_COLUMN = 5  # Unit ID — 이어진 줄의 이어짐 표시가 들어가는 칸
-A_NOTE_COLUMNS = (12, 13)  # 보낸 새 문장이 주석 줄이면 기울여 쓰는 칸 — New text·AI suggestion
+R_STEP_COLUMN = 3  # As-is Step No.(1부터) — 이어진 줄의 이어짐 표시가 들어가는 칸
+R_DESCRIPTION_COLUMN = 4  # Simple Description — 확정 삭제 줄에 취소선을 긋는 칸
+# 묶음 안에서 바로 윗줄과 같으면 흐리게 쓰는 칸(제품 명세 §7.13 줄 규칙 (5)) — As-is 넷 · Doc No. · Title · Justification.
+# 한 줄이 여러 곳으로 가면 As-is가 행마다 되풀이되고 둘째 행부터 흐리다. To-be Step No. · Change summary는 행마다 제 값이다
+R_SHARED_COLUMNS = (1, 2, 3, 4, 5, 6, 9)
+# Tracking — 첫 시트와 같은 줄을 같은 자리에 싣는 시스템 열(F11-R8). Row는 의미 묶음 번호
+T_HEADERS = (
+    "Row", "Unit ID", "Location", "AI suggestion", "Status", "Confirmed by", "Confirmed at", "Group ID", "Checks",
+)
+T_COLUMN_WIDTHS = (8, 16, 30, 40, 14, 24, 18, 14, 40)
+T_COLUMN_KEYS = (
+    "row", "unit_id", "location", "ai_suggestion", "status", "confirmed_by", "confirmed_at", "group_id", "checks",
+)
+T_ROW_COLUMN = 1
+T_UNIT_COLUMN = 2  # Unit ID — 이어진 줄의 이어짐 표시가 들어가는 칸
+T_AI_COLUMN = 4  # 보낸 새 문장이 주석 줄이면 기울여 쓰는 칸
+T_STATUS_COLUMN = 5  # Status — 칩 색(tone)을 싣는 칸
+T_SHARED_COLUMNS = (1, 2, 3, 8)  # Row · Unit ID · Location · Group ID
+# 두 시트의 칸 글을 한 줄로 이은 것(R 9칸 뒤 T 9칸, 1부터)에서 — 이어진 줄의 이어짐 표시 칸, 이어진 줄에도 되풀이하는 칸
+_CONTINUED_COLUMNS = (R_STEP_COLUMN, len(R_HEADERS) + T_UNIT_COLUMN)
+_REPEATED_COLUMNS = (1, 2, 5, 6, 9, len(R_HEADERS) + T_ROW_COLUMN, len(R_HEADERS) + 8)
+WHOLE_TABLE_NOTE = "whole table"  # 표째로 이은 표의 Change summary 덧말(F4-R5)
+CHANGED_CELLS_NOTE = "cells changed: {n}"  # 그 표가 '수정'일 때 글이 바뀐 칸 수
+CHANGE_JOINER = " · "  # 한 행에 든 변경 종류가 여럿일 때(짝의 두 언어가 서로 다르게 바뀜)
 C_HEADERS = (
     "Document", "Slot", "No.", "Item", "Table cell", "Cell position", "Unit ID", "AI-suggested sentence", "Change type",
     "Status", "Old units", "Differs from standard", "Moved to", "Reason",
@@ -115,6 +141,7 @@ _CAPTION_POSITION = "Caption"  # 캡션 줄의 Cell position 칸 — 칸 줄의 
 _NO_WRAP_KINDS = ("status", "plain")  # 상태 줄·제목·이름 칸은 옆 칸으로 넘쳐 보이게 접지 않는다
 # 상태 코드 → 칩 색. 보류(on_hold)는 명세가 색을 정하지 않아 칩 없이 글로 남고, "del"은 Status가 Deleted로 적히는 줄(저절로 삭제된 줄)
 _STATUS_TONES: dict[str, CellTone] = {"confirmed": "ok", "ai_suggested": "ai", "unassigned": "un", "deleted": "del"}
+SETTLED_STATUSES = ("confirmed", STATUS_DELETED)  # 끝난 줄 — 그 밖(AI 제안 · 보류 · 미배정)의 보낸 곳은 확정 전이다
 
 
 class SheetCell(BaseModel):
@@ -131,19 +158,29 @@ class SheetCell(BaseModel):
     tone: CellTone | None = None  # 미리보기 전용 — 색 칩으로 그리는 칸(A의 Status)의 색. 화면이 글자를 보고 색을 정하지 않는다
 
 
+class RowMeta(BaseModel):
+    """줄의 화면 정보(공용 계약 C7) — Restructuring 미리보기 줄에만 싣고 파일에는 쓰지 않는다. 첫 시트에 열이 없는 시스템 값을
+    화면이 칸 글을 읽지 않고 표시한다: 상태 칩 · 같은 관계 묶음 칠하기 · 확정 전 점선."""
+
+    status: str  # 줄 상태 코드 — unassigned | ai_suggested | on_hold | confirmed | deleted(저절로 삭제), 여러 단위가 든 줄은 가장 덜 끝난 것
+    group_id: str | None  # 관계 묶음(Tracking의 Group ID와 같다)
+    is_draft: bool  # 보낸 곳이 있는데 아직 확정 전(AI 제안 · 보류) — 화면이 To-be 칸을 점선 글로 그린다
+
+
 class SheetRow(BaseModel):
     """줄 하나 — 위 테두리는 kind로 정한다: group_start는 medium #5F6368, in_group은 thin #9AA0A6, 그 밖은 없음."""
 
     kind: RowKind
     wrap: bool  # 칸 글을 칸 폭 안에서 접는다(위 맞춤). False(상태 줄·plain 줄)면 접지 않아 옆 빈 칸으로 넘쳐 보인다
     cells: list[SheetCell]  # 늘 시트 열 수(widths)만큼 — 빈 칸도 싣는다
-    # 아래 셋은 미리보기 전용(A의 자료 줄에만) — 화면이 칸 글을 읽지 않고 고른 줄·같은 무리·저절로 삭제된 줄을 맞춘다
-    unit_id: int | None = None  # 이 줄의 옛 단위(이어진 줄도 같은 값), 번역·신규 줄은 None
-    group_id: str | None = None  # Group ID 칸과 같은 관계 묶음
+    # 아래는 미리보기 전용(Restructuring · Tracking의 자료 줄에만) — 화면이 칸 글을 읽지 않고 고른 줄·같은 무리·저절로 삭제된 줄을 맞춘다
+    unit_id: int | None = None  # 이 줄의 옛 단위(이어진 줄 · 같은 단위의 둘째 To-be 행도 같은 값), 옛 문장 없는 신규 줄은 None
+    meta: RowMeta | None = None  # Restructuring 자료 줄의 화면 정보(C7)
     toc: bool = False  # 저절로 삭제된 줄(ARow.noise_kind) — 화면이 연달아 오는 줄을 한 줄로 접는다
     noise: str | None = None  # 그 종류(noise.NOISE_KINDS) — 접기는 종류가 바뀌면 끊는다
-    # 문단 Excel 미리보기 전용 — 지운 줄(화면은 숨기고 고른 동안만 보인다), 한 줄로 묶은 옛 단위 전부(unit_id는 그 첫 단위, 한 단위 줄은 빈 목록)
+    # 지운 줄(문단 Excel 미리보기 전용 — 화면은 숨기고 고른 동안만 보인다)
     deleted: bool = False
+    # 한 줄에 든 옛 단위 전부 — 문단 Excel의 이어진 줄, Restructuring의 짝(두 언어 한 행) · 표와 그 캡션. unit_id는 그 첫 단위, 한 단위 줄은 빈 목록
     unit_ids: list[int] = []
 
 
@@ -160,7 +197,7 @@ class Sheet(BaseModel):
     widths: list[int]
     rows: list[SheetRow]
     freeze: str | None  # "A3"(A·C — 1행 상태 줄·2행 머리를 고정), 그 밖 None
-    filter_columns: int  # 2행 머리에 자동 필터를 거는 열 수 — A는 20, 나머지 0
+    filter_columns: int  # 2행 머리에 자동 필터를 거는 열 수 — Restructuring · Tracking은 9, 나머지 0
     image_png: str | None  # B 흐름도 PNG base64(파일과 같은 draw_flow_png), 그 밖 None
     image_row: int | None  # 그림을 놓는 줄(1부터)
     total_rows: int  # 자르기 전 줄 수
@@ -168,10 +205,10 @@ class Sheet(BaseModel):
     # 실린 첫 자료 줄 앞에서 뺀 줄 수(머리 줄 다음부터 센다) — Assign 미리보기의 가운데 창만 0보다 크다.
     # 아래로 더 있는 줄 수는 total_rows - offset - len(rows)
     offset: int = 0
-    # 아래 셋은 미리보기 전용(A에만) — xlsx는 widths만 쓴다
-    fit_widths: list[int] | None = None  # 폭에 맞춘 한 장의 열 비율. None이면 화면이 widths를 비율로 쓴다
-    bands: list[SheetBand] = []
-    column_keys: list[str] | None = None  # 열의 뜻(A_COLUMN_KEYS)
+    # 아래 셋은 미리보기 전용 — xlsx는 widths만 쓴다
+    fit_widths: list[int] | None = None  # 폭에 맞춘 한 장의 열 비율(Restructuring). None이면 화면이 widths를 비율로 쓴다
+    bands: list[SheetBand] = []  # Restructuring의 As-is · To-be
+    column_keys: list[str] | None = None  # 열의 뜻(R_COLUMN_KEYS · T_COLUMN_KEYS) — 그 밖의 시트는 None
 
 
 class WorkbookModel(BaseModel):
@@ -212,8 +249,8 @@ def _pad(texts: Sequence[str], width: int) -> list[str]:
     return [*texts, *[""] * (width - len(texts))]
 
 
-def _split_line(texts: Sequence[str], id_column: int, repeated: Collection[int] = ()) -> list[list[str]]:
-    """한 줄의 칸 글을 칸 한계로 나눈 줄들 — 넘는 글은 다음 줄들에 잇고, 이어진 줄의 id_column은 이어짐 표시다.
+def _split_line(texts: Sequence[str], id_columns: Collection[int], repeated: Collection[int] = ()) -> list[list[str]]:
+    """한 줄의 칸 글을 칸 한계로 나눈 줄들 — 넘는 글은 다음 줄들에 잇고, 이어진 줄의 id_columns 칸은 이어짐 표시다.
 
     이어진 줄에서 repeated 칸(한 조각인 함께 쓰는 칸)은 되풀이하고 나머지 칸은 빈다 — 이어진 줄도 묶음 값을 지녀 흐림·거르기가 끊기지 않는다.
     """
@@ -223,7 +260,7 @@ def _split_line(texts: Sequence[str], id_column: int, repeated: Collection[int] 
     for offset in range(1, height):
         line = []
         for column, chunks in enumerate(pieces, start=1):
-            if column == id_column:
+            if column in id_columns:
                 line.append(_LABELS.continued)
             elif offset < len(chunks):
                 line.append(chunks[offset])
@@ -259,51 +296,212 @@ def _make_sheet(
     )
 
 
-# --- A Comparison ---
+# --- Restructuring(첨부 9열) · Tracking ---
 
 
-def _format_location(location: LocationOut, *, hide: Collection[str] = ()) -> str:
-    """위치 칸 — hide에 든 자리 조각("Paragraph" · "Figure")은 뺀다(Assign 미리보기, 파일 · Outputs 미리보기는 그대로)."""
+def _format_location(location: LocationOut) -> str:
+    """Tracking의 Location 칸 — 파싱 자리("§5 · Paragraph · p. 3"). 화면 lib/output-location.ts가 같은 글을 짓는다."""
     pieces = [f"§{location.section}"] if location.section else []
-    place = [piece for piece in location.place.split(PLACE_JOINER) if piece not in hide]
-    if place:
-        pieces.append(PLACE_JOINER.join(place))
+    if location.place:
+        pieces.append(location.place)
     if location.page is not None:
         pieces.append(f"~p. {location.page}" if location.page_basis == "estimated" else f"p. {location.page}")
-    return " · ".join(pieces)
+    return PLACE_JOINER.join(pieces)
 
 
-def _format_warnings(row: ARow) -> str:
+def _format_warnings(warnings: Iterable[Mapping[str, str]]) -> str:
     return "; ".join(
-        f"{warning.get('kind', '')}: {warning.get('source', '')} → {warning.get('target', '')}"
-        for warning in row.warnings
+        f"{warning.get('kind', '')}: {warning.get('source', '')} → {warning.get('target', '')}" for warning in warnings
     )
 
 
-def _list_a_texts(row: ARow, *, hide_places: Collection[str] = ()) -> list[str]:
-    """결과물 A 한 줄의 칸 글(A_HEADERS 순서) — 미배정은 보낸 곳 칸이 빈 채로 보인다."""
-    return [
-        str(row.row_no),
-        row.old_doc_code,
-        row.old_doc_version,
-        _format_location(row.location, hide=hide_places),
-        row.display_id,
-        row.source_text,
-        _LABELS.dest_kinds.get(row.dest_kind, ""),
-        row.dest_doc_code,
-        row.dest_doc_title,
-        row.dest_location,
-        row.dest_number,
-        row.confirmed_text,
-        row.ai_text,
-        _LABELS.change_types.get(row.change_type, row.change_type),
-        row.remark,
-        _LABELS.statuses.get(row.status, row.status),
-        row.confirmed_by or "",
-        format_kst(row.confirmed_at) if row.confirmed_at is not None else "",
-        row.group_id or "",
-        _format_warnings(row),
+@dataclass(frozen=True)
+class LineState:
+    """한 줄(옛 줄 하나가 보낸 곳 하나)의 상태가 시트에서 바뀌는 값."""
+
+    change: str  # Change summary 칸의 글
+    strike: bool  # Simple Description에 취소선을 긋는가
+    is_draft: bool  # 보낸 곳이 있는데 아직 확정 전인가 — 화면만 읽는다(RowMeta.is_draft)
+
+
+def read_line_state(row: ARow, step: DestStep | None) -> LineState:
+    """줄의 상태(처분 · 변경 종류 · 줄 상태) → Change summary 글 · 취소선 · 확정 전 표시.
+
+    상태가 칸 글과 모양으로 바뀌는 곳은 여기 하나다 — 새 상태(예: F8 '제외(제목)' = 취소선 없이 제 Change summary)는 여기에 가지 하나를 더한다.
+    삭제는 확정한 줄(과 저절로 삭제된 줄)만 긋는다 — 삭제를 보류한 줄은 아직 아니다.
+    """
+    is_settled = row.status in SETTLED_STATUSES
+    if step is not None:
+        return LineState(_format_step_change(step), False, not is_settled)
+    if row.dest_kind == "delete":
+        return LineState(_LABELS.change_types["deleted"], is_settled, not is_settled)
+    if row.dest_kind == "move_external":
+        return LineState(_LABELS.dest_kinds["move_external"], False, not is_settled)
+    return LineState("", False, False)  # 미배정, 또는 번역 줄만 있는 보낸 곳(그 번역 줄이 제 행을 낸다)
+
+
+def _format_step_change(step: DestStep) -> str:
+    """보낸 새 문장 하나의 Change summary — 변경 종류, 표째로 이은 표는 그 사실과 '수정'일 때 바뀐 칸 수(F4-R5)."""
+    change = _LABELS.change_types.get(step.change_type, step.change_type)
+    if not step.is_whole_table:
+        return change
+    notes = [WHOLE_TABLE_NOTE, *([CHANGED_CELLS_NOTE.format(n=step.changed_cells)] if step.changed_cells else [])]
+    return f"{change} ({PLACE_JOINER.join(notes)})"
+
+
+def _join_unique(texts: Iterable[str], joiner: str = "\n") -> str:
+    """비지 않은 글을 겹치지 않게 처음 나온 순서로 잇는다."""
+    return joiner.join(dict.fromkeys(text for text in texts if text))
+
+
+@dataclass
+class _Entry:
+    """To-be 한 행 — 한 As-is 덩이가 보낸 (새 문서, Step No.) 하나. 짝의 두 언어가 같은 자리로 가면 한 행이다."""
+
+    row: ARow  # 보낸 곳(종류 · 문서 번호 · 제목)을 읽는 줄
+    step_no: str
+    sources: list[tuple[ARow, DestStep | None]] = dataclass_field(default_factory=list)  # 이 행에 든 (결과물 A 줄, 그 줄의 새 문장)
+
+
+@dataclass
+class _Item:
+    """As-is 한 덩이 — 짝 하나(두 언어 한 행), 표 · 그림 하나(캡션 포함), 표에 묶인 칸 하나, 또는 옛 문장 없는 신규 · 고아 번역."""
+
+    units: list[ARow] = dataclass_field(default_factory=list)  # 단위마다 첫 줄(원문 순) — As-is 칸과 Tracking의 Unit ID · Location
+    folded_ids: list[int] = dataclass_field(default_factory=list)  # 이 행에 접혀 든 캡션 단위
+    entries: dict[tuple[str, str, str], _Entry] = dataclass_field(default_factory=dict)
+    idle: list[ARow] = dataclass_field(default_factory=list)  # 보낸 곳이 없는 단위 줄(미배정) — 상태를 덩이의 첫 행에 싣는다
+
+    def add(self, row: ARow) -> None:
+        """결과물 A 줄 하나를 덩이에 — 보낸 새 문장마다, 또는 삭제 · 이동이면 한 번 To-be 행에 넣는다."""
+        if row.dest_steps:
+            for step in row.dest_steps:
+                self._enter(row, step)
+        elif row.dest_kind in DISPOSED_KINDS:
+            self._enter(row, None)
+        elif row.row_kind in UNIT_ROW_KINDS:
+            self.idle.append(row)
+
+    def _enter(self, row: ARow, step: DestStep | None) -> None:
+        step_no = step.step_no if step is not None else ""
+        entry = self.entries.setdefault((row.dest_kind, row.dest_doc_code, step_no), _Entry(row, step_no))
+        entry.sources.append((row, step))
+
+
+UNIT_ROW_KINDS = ("unit", "table", "cell")  # 옛 단위 하나가 제 줄인 결과물 A 줄 — 번역 · 신규 줄은 새 문장의 줄이다
+DISPOSED_KINDS = ("delete", "move_external")  # 새 문장 없이 끝난 보낸 곳
+
+
+def _fold_group(group: Sequence[ARow]) -> list[_Item]:
+    """의미 묶음(결과물 A의 줄들) → As-is 덩이들(F11-R3 · R4).
+
+    묶음의 판단 단위(짝이면 두 언어)는 한 덩이다 — 캡션 줄은 제 표 · 그림 덩이에 접히고(글은 그 줄의 description에 이미 있다), 표에 묶인
+    칸 줄은 칸마다 제 덩이, 번역 · 신규 줄은 바로 앞 덩이의 To-be 행이다. 옛 문장 없는 묶음(신규 · 고아 번역)은 As-is가 빈 한 덩이다.
+    """
+    items: list[_Item] = []
+    head: _Item | None = None
+    current: _Item | None = None
+    cell_id: int | None = None
+    for row in group:
+        if row.row_kind == "caption" and head is not None and row.unit_id is not None:
+            head.folded_ids.append(row.unit_id)
+            current = head
+            continue
+        if row.row_kind in ("unit", "table", "caption"):
+            if head is None:
+                head = _Item()
+                items.append(head)
+            current = head
+        elif row.row_kind == "cell" and (current is None or current is head or cell_id != row.unit_id):
+            current = _Item()
+            items.append(current)
+            cell_id = row.unit_id
+        elif current is None:
+            current = _Item()
+            items.append(current)
+        if row.row_kind in (*UNIT_ROW_KINDS, "caption") and all(unit.unit_id != row.unit_id for unit in current.units):
+            current.units.append(row)
+        current.add(row)
+    return items
+
+
+def _pick_status(statuses: Collection[str]) -> str:
+    """행의 상태(RowMeta.status) — 든 줄 중 가장 덜 끝난 것. 저절로 삭제된 줄뿐이면 deleted."""
+    judged = [status for status in statuses if status in ROW_STATUS_ORDER]
+    return pick_row_status(judged) if judged else next(iter(statuses), STATUS_DELETED)
+
+
+@dataclass(frozen=True)
+class _Line:
+    """Restructuring과 Tracking이 같은 자리에 싣는 한 줄 — 두 시트의 칸 글을 함께 지어 32,767자를 넘는 글도 같은 줄에서 나뉜다."""
+
+    starts: bool  # 의미 묶음의 첫 줄
+    texts: list[str]  # R_HEADERS 9칸 뒤에 T_HEADERS 9칸
+    strike: bool
+    is_note: bool  # 보낸 새 문장이 주석 줄 — AI suggestion 칸을 기울인다
+    unit_id: int | None
+    unit_ids: list[int]
+    noise_kind: str | None
+    meta: "RowMeta"
+
+
+def _build_item_lines(item: _Item, starts: bool) -> list[_Line]:
+    """As-is 덩이 하나 → To-be 행마다 한 줄(F11 [B] — 한 줄이 여러 곳으로 가면 같은 Row 번호로 To-be 행 여럿). 보낸 곳이 없으면 To-be가 빈 한 줄."""
+    units = sorted(item.units, key=lambda unit: get_step_lang_rank(unit.lang))  # 안정 정렬 — 같은 언어는 원문 순
+    first = units[0] if units else next(iter(item.entries.values())).row
+    asis = [
+        _join_unique(unit.old_doc_code for unit in units) or first.old_doc_code,
+        _join_unique(unit.old_doc_version for unit in units) or first.old_doc_version,
+        _join_unique(unit.step_no for unit in units) or first.step_no,
+        _join_unique(unit.description for unit in units),
     ]
+    unit_texts = [
+        _join_unique(unit.display_id for unit in units) or first.display_id,
+        _join_unique(_format_location(unit.location) for unit in units) or _format_location(first.location),
+    ]
+    unit_ids = list(dict.fromkeys([*(unit.unit_id for unit in item.units if unit.unit_id is not None), *item.folded_ids]))
+    lines: list[_Line] = []
+    entries = list(item.entries.values()) or [_Entry(first, "", [(unit, None) for unit in units])]
+    for index, entry in enumerate(entries):
+        # 보낸 곳이 없는 단위 줄(짝의 한쪽만 미배정)의 상태는 첫 행이 함께 싣는다 — 어느 행에도 없으면 Tracking에서 사라진다
+        sources = [*entry.sources, *((row, None) for row in item.idle)] if index == 0 and item.entries else entry.sources
+        rows = list({id(row): row for row, _ in sources}.values())
+        states = [read_line_state(row, step) for row, step in sources]
+        steps = [step for _, step in sources if step is not None]
+        dest = entry.row
+        is_move = dest.dest_kind == "move_external"
+        statuses = list(dict.fromkeys(row.status for row in rows))
+        todo = [
+            dest.dest_doc_code if steps or is_move else "",
+            dest.dest_doc_title if steps else "",
+            entry.step_no,
+            _join_unique((state.change for state in states), CHANGE_JOINER),
+            dest.remark,
+        ]
+        tracking = [
+            str(dest.row_no),
+            *unit_texts,
+            _join_unique(step.ai_text for step in steps),
+            _join_unique(_LABELS.statuses.get(status, status) for status in statuses),
+            _join_unique(row.confirmed_by or "" for row in rows),
+            _join_unique(format_kst(row.confirmed_at) for row in rows if row.confirmed_at is not None),
+            _join_unique(row.group_id or "" for row in rows),
+            _join_unique(
+                (_format_warnings(step.warnings if step is not None else row.warnings) for row, step in sources), "; "
+            ),
+        ]
+        lines.append(_Line(
+            starts=starts and index == 0, texts=[*asis, *todo, *tracking],
+            strike=bool(states) and all(state.strike for state in states),
+            is_note=bool(steps) and all(row.dest_is_note for row in rows),
+            unit_id=unit_ids[0] if unit_ids else first.unit_id, unit_ids=unit_ids if len(unit_ids) > 1 else [],
+            noise_kind=first.noise_kind,
+            meta=RowMeta(
+                status=_pick_status(statuses), group_id=next((row.group_id for row in rows if row.group_id), None),
+                is_draft=any(state.is_draft for state in states),
+            ),
+        ))
+    return lines
 
 
 def _keep_document_groups(snap: BundleSnapshot, a_rows: list[ARow], document_id: int) -> list[ARow]:
@@ -320,43 +518,75 @@ def _keep_document_groups(snap: BundleSnapshot, a_rows: list[ARow], document_id:
     return kept
 
 
-def _build_a_sheet(
-    snap: BundleSnapshot, people: Mapping[str, str], document_id: int | None = None, *, preview: bool = False
-) -> Sheet:
-    """ARow 하나가 한 줄(넘는 글은 이어진 줄) — 묶음 첫 줄 말고는 함께 쓰는 칸이 바로 윗줄과 같으면 흐리게(제품 명세 §7.14 되풀이 + 흐림, O6).
-
-    흐림은 보이는 글(clean_cell_text를 거친 칸 글)끼리 견준다. 줄의 단위·관계 묶음과 Status 칸의 칩 색은 미리보기만 읽는다.
-    document_id를 주면 그 옛 문서의 묶음만 싣는다(Assign 미리보기). preview면 위치 칸에서 "문단" · "그림" 글자를 뺀다(줄은 남긴다).
-    """
-    hide_places = (_LABELS.paragraph, _LABELS.figure) if preview else ()
-    rows = [_build_status_row(snap, len(A_HEADERS)), _make_row("header", A_HEADERS)]
-    above: SheetRow | None = None
+def _list_a_lines(snap: BundleSnapshot, people: Mapping[str, str], document_id: int | None = None) -> list[_Line]:
+    """결과물 A(의미 묶음) → 두 시트가 함께 쓰는 줄. document_id를 주면 그 옛 문서의 묶음만(Assign 미리보기)."""
     a_rows = build_output_a(snap, "en", people, document_id=document_id)
     if document_id is not None:  # 짓지 않은 묶음 밖에 남는 고아 번역 · 신규 묶음을 거른다
         a_rows = _keep_document_groups(snap, a_rows, document_id)
-    for a_row in a_rows:
-        italic = A_NOTE_COLUMNS if a_row.dest_is_note else ()
-        struck = a_row.dest_kind == "delete" and a_row.status in ("confirmed", STATUS_DELETED)  # 삭제를 보류한 줄은 아직 아님
-        for offset, line in enumerate(_split_line(_list_a_texts(a_row, hide_places=hide_places), A_ID_COLUMN, A_SHARED_COLUMNS)):
-            starts = a_row.is_group_start and offset == 0
-            row = _make_row("group_start" if starts else "in_group", line, italic=italic, numeric=(A_ROW_COLUMN,))
-            row.unit_id, row.group_id = a_row.unit_id, a_row.group_id
-            if struck:
-                row.cells[A_OLD_TEXT_COLUMN - 1].strike = True
-            row.toc, row.noise = a_row.noise_kind is not None, a_row.noise_kind
-            status_cell = row.cells[A_STATUS_COLUMN - 1]
-            if status_cell.text:  # 이어진 줄의 빈 Status 칸에는 칩이 없다
-                status_cell.tone = _STATUS_TONES.get(a_row.status)
+    lines: list[_Line] = []
+    group: list[ARow] = []
+    for a_row in [*a_rows, None]:
+        if (a_row is None or a_row.is_group_start) and group:
+            for index, item in enumerate(_fold_group(group)):
+                lines += _build_item_lines(item, index == 0)
+            group = []
+        if a_row is not None:
+            group.append(a_row)
+    return lines
+
+
+def _build_a_rows(snap: BundleSnapshot, lines: Sequence[_Line], sheet: Literal["restructuring", "tracking"]) -> list[SheetRow]:
+    """줄 → 한 시트의 자료 줄(넘는 글은 이어진 줄). 묶음 첫 줄 말고는 함께 쓰는 칸이 바로 윗줄과 같으면 흐리게(제품 명세 §7.14 되풀이 + 흐림, O6).
+
+    두 시트는 같은 줄을 같은 자리에 싣는다 — 이어진 줄도 두 시트의 칸 글을 함께 나눠 줄 수가 같다. 흐림은 보이는 글(clean_cell_text를 거친
+    칸 글)끼리 견준다. 줄의 단위 · 화면 정보(meta) · Status 칸의 칩 색은 미리보기만 읽는다.
+    """
+    is_first = sheet == "restructuring"
+    width = len(R_HEADERS)
+    columns = slice(0, width) if is_first else slice(width, width + len(T_HEADERS))
+    shared = R_SHARED_COLUMNS if is_first else T_SHARED_COLUMNS
+    rows: list[SheetRow] = []
+    above: SheetRow | None = None
+    for line in lines:
+        for offset, texts in enumerate(_split_line(line.texts, _CONTINUED_COLUMNS, _REPEATED_COLUMNS)):
+            starts = line.starts and offset == 0
+            row = _make_row(
+                "group_start" if starts else "in_group", texts[columns],
+                italic=() if is_first or not line.is_note else (T_AI_COLUMN,), numeric=() if is_first else (T_ROW_COLUMN,),
+            )
+            row.unit_id, row.unit_ids = line.unit_id, list(line.unit_ids)
+            row.toc, row.noise = line.noise_kind is not None, line.noise_kind
+            if is_first:
+                row.meta = line.meta
+                row.cells[R_DESCRIPTION_COLUMN - 1].strike = line.strike
+            else:
+                status_cell = row.cells[T_STATUS_COLUMN - 1]
+                if status_cell.text:  # 이어진 줄의 빈 Status 칸에는 칩이 없다
+                    status_cell.tone = _STATUS_TONES.get(line.meta.status) if "\n" not in status_cell.text else None
             if not starts and above is not None:
-                for column in A_SHARED_COLUMNS:
+                for column in shared:
                     cell = row.cells[column - 1]
                     cell.faint = cell.text == above.cells[column - 1].text
             rows.append(row)
             above = row
-    bands = [SheetBand(label=label, span=span, tone=tone) for label, span, tone in A_BANDS]
+    return rows
+
+
+def _build_a_sheet(snap: BundleSnapshot, lines: Sequence[_Line]) -> Sheet:
+    """첫 시트 Restructuring — T/F 첨부 양식의 9열(F11-R1). 열 무리 띠 · 폭 비율 · 열의 뜻은 화면만 읽는다."""
+    rows = [_build_status_row(snap, len(R_HEADERS)), _make_row("header", R_HEADERS), *_build_a_rows(snap, lines, "restructuring")]
+    bands = [SheetBand(label=label, span=span, tone=tone) for label, span, tone in R_BANDS]
     return _make_sheet(
-        SHEET_NAMES[0], A_COLUMN_WIDTHS, rows, freeze="A3", filter_columns=len(A_HEADERS), fit_widths=A_PREVIEW_WIDTHS,
-        bands=bands, column_keys=A_COLUMN_KEYS,
+        SHEET_RESTRUCTURING, R_COLUMN_WIDTHS, rows, freeze="A3", filter_columns=len(R_HEADERS), fit_widths=R_PREVIEW_WIDTHS,
+        bands=bands, column_keys=R_COLUMN_KEYS,
+    )
+
+
+def _build_tracking_sheet(snap: BundleSnapshot, lines: Sequence[_Line]) -> Sheet:
+    """Tracking — 첫 시트와 같은 줄을 같은 자리에(같은 Excel 행) 싣는 시스템 열(F11-R8). Row는 의미 묶음 번호라 한 줄이 여러 곳으로 가면 같은 값이다."""
+    rows = [_build_status_row(snap, len(T_HEADERS)), _make_row("header", T_HEADERS), *_build_a_rows(snap, lines, "tracking")]
+    return _make_sheet(
+        SHEET_TRACKING, T_COLUMN_WIDTHS, rows, freeze="A3", filter_columns=len(T_HEADERS), column_keys=T_COLUMN_KEYS,
     )
 
 
@@ -409,7 +639,7 @@ def _build_b_sheet(snap: BundleSnapshot) -> Sheet:
     rows.append(_make_row("plain", total, bold=range(1, width + 1), numeric=count_columns))
 
     image = base64.b64encode(draw_flow_png(graph, "en")).decode("ascii")
-    return _make_sheet(SHEET_NAMES[1], widths, rows, image_png=image, image_row=len(rows) + 2)
+    return _make_sheet(SHEET_FLOW, widths, rows, image_png=image, image_row=len(rows) + 2)
 
 
 # --- C New documents ---
@@ -458,7 +688,7 @@ def _append_c_lines(
     rows: list[SheetRow], texts: list[str], starts: bool, italic: Collection[int] = (), indents: Mapping[int, int] | None = None,
 ) -> None:
     """C 한 줄과 그 이어진 줄들 — 이어진 줄은 같은 묶음(in_group)이다."""
-    for offset, line in enumerate(_split_line(texts, C_ID + 1)):
+    for offset, line in enumerate(_split_line(texts, (C_ID + 1,))):
         rows.append(_make_row("group_start" if starts and offset == 0 else "in_group", line, italic=italic, indents=indents))
 
 
@@ -508,7 +738,7 @@ def _build_c_sheet(snap: BundleSnapshot) -> Sheet:
                 C_SOURCE: _format_old_ref(entry.doc_code, entry.section),
             }
             _append_c_lines(rows, _make_c_texts(values), True)
-    return _make_sheet(SHEET_NAMES[2], C_COLUMN_WIDTHS, rows, freeze="A3")
+    return _make_sheet(SHEET_NEW_DOCS, C_COLUMN_WIDTHS, rows, freeze="A3")
 
 
 # --- Info ---
@@ -527,7 +757,7 @@ def _build_info_sheet(snap: BundleSnapshot, meta: ExportMeta) -> Sheet:
         "Yes" if bundle.is_synthetic else "No",
     )
     rows = [_make_row("plain", [name, value], bold=(1,)) for name, value in zip(INFO_NAMES, values, strict=True)]
-    return _make_sheet(SHEET_NAMES[3], INFO_COLUMN_WIDTHS, rows)
+    return _make_sheet(SHEET_INFO, INFO_COLUMN_WIDTHS, rows)
 
 
 # --- Documents ---
@@ -576,15 +806,15 @@ def _build_documents_sheet(snap: BundleSnapshot, equis: Mapping[str, EquisOut]) 
     for target in sorted(snap.target_docs.values(), key=lambda item: (item.order_index, item.id)):
         texts = ["New", target.code, target.title, "", *_list_equis_texts(equis.get(build_equis_key("new", target.id)))]
         rows.append(_make_row("plain", texts))
-    return _make_sheet(SHEET_NAMES[4], DOC_COLUMN_WIDTHS, rows, freeze="A3")
+    return _make_sheet(SHEET_DOCUMENTS, DOC_COLUMN_WIDTHS, rows, freeze="A3")
 
 
 # --- 통합 문서 ---
 
 
 def get_sheet_names() -> tuple[str, ...]:
-    """통합 문서에 싣는 시트 이름 — C를 숨긴 동안 넷."""
-    return SHEET_NAMES if SHOW_C_SHEET else tuple(name for name in SHEET_NAMES if name != SHEET_NAMES[2])
+    """통합 문서에 싣는 시트 이름 — C를 숨긴 동안 다섯."""
+    return SHEET_NAMES if SHOW_C_SHEET else tuple(name for name in SHEET_NAMES if name != SHEET_NEW_DOCS)
 
 
 def build_workbook_model(
@@ -592,7 +822,8 @@ def build_workbook_model(
 ) -> WorkbookModel:
     """Excel 시트(`get_sheet_names`)의 모델과 파일 이름 — 순수 계산이라 이벤트 루프 밖 스레드에서 부른다. people(로그인 ID → 이름)은 Confirmed by용,
     equis(`build_equis_key` → 그 문서의 EQUIS 값)는 문서 목록 시트용이다."""
-    sheets = [_build_a_sheet(snap, people), _build_b_sheet(snap)]
+    lines = _list_a_lines(snap, people)
+    sheets = [_build_a_sheet(snap, lines), _build_tracking_sheet(snap, lines), _build_b_sheet(snap)]
     if SHOW_C_SHEET:
         sheets.append(_build_c_sheet(snap))
     sheets += [_build_info_sheet(snap, meta), _build_documents_sheet(snap, equis or {})]
@@ -609,24 +840,26 @@ def limit_preview(model: WorkbookModel, max_rows: int = MAX_PREVIEW_ROWS) -> Wor
     return model.model_copy(update={"sheets": sheets})
 
 
-A_HEAD_ROWS = 2  # A의 상태 줄 + 머리 줄 — 창을 잘라도 늘 싣는다(freeze "A3")
+A_HEAD_ROWS = 2  # Restructuring의 상태 줄 + 머리 줄 — 창을 잘라도 늘 싣는다(freeze "A3")
 
 
 def build_a_preview(
     snap: BundleSnapshot, people: Mapping[str, str], document_id: int, around_unit_id: int | None,
     max_rows: int = MAX_PREVIEW_ROWS,
 ) -> Sheet:
-    """Assign Space 미리보기 — 옛 문서 하나의 A 시트를 max_rows줄(머리 줄 포함)까지, 고른 단위의 첫 줄을 가운데로 한 창으로 싣는다.
+    """Assign Space 미리보기 — 옛 문서 하나의 Restructuring 시트(받을 파일과 같은 줄 · 같은 9열)를 max_rows줄(머리 줄 포함)까지, 고른 단위의
+    첫 줄을 가운데로 한 창으로 싣는다.
 
     긴 문서에서 고른 줄이 앞 max_rows줄 밖이어도 보이게 한다. 고른 단위가 없거나 시트에 없으면 처음부터다. 뺀 위쪽 줄 수는 offset.
     """
-    return limit_window(_build_a_sheet(snap, people, document_id, preview=True), A_HEAD_ROWS, around_unit_id, max_rows)
+    sheet = _build_a_sheet(snap, _list_a_lines(snap, people, document_id))
+    return limit_window(sheet, A_HEAD_ROWS, around_unit_id, max_rows)
 
 
 def limit_window(sheet: Sheet, head_rows: int, around_unit_id: int | None, max_rows: int = MAX_PREVIEW_ROWS) -> Sheet:
     """Assign Space 미리보기의 창 — 머리 줄 head_rows개는 늘 싣고, 자료 줄은 around_unit_id의 첫 줄을 가운데로 max_rows줄까지.
 
-    Excel A 미리보기와 문단 Excel 미리보기가 같은 계약(truncated · offset)을 쓴다 — 화면의 다시 받기 규칙이 하나다.
+    Restructuring 미리보기와 문단 Excel 미리보기가 같은 계약(truncated · offset)을 쓴다 — 화면의 다시 받기 규칙이 하나다.
     """
     body = sheet.rows[head_rows:]
     room = max_rows - head_rows

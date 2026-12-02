@@ -249,9 +249,9 @@ async def get_export_preview_a(
     ctx: BundleContext = Depends(_require_member),
     session: AsyncSession = Depends(get_session),
 ) -> Response:
-    """Assign Space 미리보기 — 옛 문서 하나의 A 시트(받을 파일과 같은 줄)를 고른 단위를 가운데로 MAX_PREVIEW_ROWS줄까지.
+    """Assign Space 미리보기 — 옛 문서 하나의 첫 시트 Restructuring(받을 파일과 같은 9열 · 같은 줄)을 고른 단위를 가운데로 MAX_PREVIEW_ROWS줄까지.
 
-    B 그림·C·Info·Documents와 다른 옛 문서만의 묶음은 짓지 않는다. 작업 기록은 남기지 않는다. 이 묶음의 옛 문서가 아니면 404
+    Tracking·B 그림·C·Info·Documents와 다른 옛 문서만의 묶음은 짓지 않는다. 작업 기록은 남기지 않는다. 이 묶음의 옛 문서가 아니면 404
     document_not_found. 읽기 · 짓기 · JSON 만들기를 따로 재 "space preview timed"로 남긴다(F12-R1) — JSON을 여기서 만들어 그 시간을 잰다(serialize_ms, 네트워크 전송은 아니다).
     """
     started = time.perf_counter()

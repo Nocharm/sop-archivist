@@ -33,19 +33,24 @@ from app.sop.excel_export import (
     write_text_cell,
 )
 from app.sop.flow_image import KIND_COLORS, MAX_COLUMN_NODES, _limit_nodes, draw_flow_png
-from app.sop.models import Bundle, BundleEvent, SourceBlock, Unit
+from app.sop.models import Bundle, BundleEvent, SourceBlock, TargetSentence, Unit
+from app.sop.output_labels import STEP_NOTE_TEMPLATE
 from app.sop.outputs import FlowGraph, FlowNode, LocationOut, build_output_a
 from app.sop.snapshot import BundleSnapshot, load_bundle_snapshot
 from app.sop.sheet_model import (
-    A_COLUMN_KEYS,
-    A_HEADERS,
-    A_PREVIEW_WIDTHS,
-    A_STATUS_COLUMN,
+    R_COLUMN_KEYS,
+    R_HEADERS,
+    R_PREVIEW_WIDTHS,
+    SHEET_RESTRUCTURING,
+    SHEET_TRACKING,
+    T_COLUMN_KEYS,
+    T_HEADERS,
     format_rate,
     get_sheet_names,
 )
 from app.timing_log import TIMING_LOGGER, TimingFormatter
 from tests.access_helpers import run_in_session, update_row
+from tests.ai_fixtures import make_match_bundle, read_rows
 from tests.docx_factory import build_docx, p, tbl
 from tests.sop_helpers import (
     AUTHOR,
@@ -64,9 +69,13 @@ from tests.sop_helpers import (
 from tests.test_sop_outputs import (
     DUPLICATE,
     DUPLICATE_REASON,
+    FIGURE_CAPTION,
     FIGURE_CAPTION_OUT,
+    MERGE_1,
+    MERGE_2,
     MERGED,
     RECORDS_EN,
+    SPLIT_SOURCE,
     TABLE_CAPTION,
     TABLE_CAPTION_EN_OUT,
     TABLE_CAPTION_OUT,
@@ -79,6 +88,7 @@ from tests.test_sop_outputs import (
     _setup_captions,
 )
 from tests.test_sop_outputs import _setup as _setup_outputs_bundle
+from tests.test_table_link import link_whole_table
 
 pytestmark = pytest.mark.usefixtures("clean_sop", "legacy_split_rule")
 
@@ -96,7 +106,6 @@ HOLD_DROP = "합성 삭제 보류 메모."
 PAIR_KO = "합성 결과를 적는다."
 PAIR_EN = "Record the synthetic result."
 PAIR_REASON = "Synthetic: one meaning in two languages"
-SHARED_HEADERS = ("Row", "Destination", "New doc", "New doc title", "Remark")
 
 
 class Fixture(NamedTuple):
@@ -136,7 +145,7 @@ def _setup(
 
 
 def _setup_pair(client: TestClient, ko: str, en: str, reason: str = PAIR_REASON) -> tuple[Fixture, list[dict]]:
-    """한 문단·영 문단을 사람이 짝으로 잇고 둘 다 SOP '책임' 칸에 원문 그대로 reason과 함께 확정한 묶음 — A에서 두 줄 한 묶음이다."""
+    """한 문단·영 문단을 사람이 짝으로 잇고 둘 다 SOP '책임' 칸에 원문 그대로 reason과 함께 확정한 묶음 — Restructuring에서 한 행이다."""
     fx = _setup(client, [ko, en], assign=False)
     units = [find_unit(fx.view, ko), find_unit(fx.view, en)]
     paired = client.post(
@@ -214,10 +223,12 @@ def _find_column(sheet: Worksheet, header: str, header_row: int = 2) -> int:
     return next(cell.column for cell in sheet[header_row] if cell.value == header)
 
 
-def _find_a_line(sheet: Worksheet, display_id: str) -> tuple[Cell, ...]:
-    """A 시트에서 Unit ID 칸이 display_id인 줄 하나."""
-    (line,) = [row for row in sheet.iter_rows(min_row=3) if row[A_HEADERS.index("Unit ID")].value == display_id]
-    return line
+def _find_file_rows(sheet: Worksheet, tracking: Worksheet, display_id: str) -> list[tuple[Cell, ...]]:
+    """sheet(Restructuring 또는 Tracking)에서 그 단위의 줄들 — Tracking의 Unit ID 칸으로 찾는다(두 시트는 같은 줄이 같은 행이다)."""
+    column = T_COLUMN_KEYS.index("unit_id")
+    return [
+        sheet[row[0].row] for row in tracking.iter_rows(min_row=3) if display_id in str(row[column].value or "").split("\n")
+    ]
 
 
 def _is_faint(cell: Cell) -> bool:
@@ -247,21 +258,22 @@ def test_workbook_sheets_and_headers(client: TestClient, monkeypatch: pytest.Mon
     _bulk(client, fx.bundle_id, "delete", drop, DROP_REASON)
 
     wb = _load(client, fx.bundle_id)
-    assert wb.sheetnames == ["A Comparison", "B Flow", "Info", "Documents"]
-    sheet_a = wb["A Comparison"]
-    assert sheet_a["A1"].value == "Status: In progress"
-    assert [cell.value for cell in sheet_a[2]] == list(A_HEADERS)
-    assert sheet_a.freeze_panes == "A3" and sheet_a.auto_filter.ref.startswith("A2:T")
-    rows = {row[_find_column(sheet_a, "Unit ID") - 1].value: row for row in sheet_a.iter_rows(min_row=3)}
-    by_header = {header: rows[keep["display_id"]][index].value for index, header in enumerate(A_HEADERS)}
-    assert (by_header["Row"], by_header["Old doc"], by_header["Old text"]) == (1, "OLD-1", KEEP)
-    assert (by_header["Destination"], by_header["New doc"], by_header["Place"]) == (
-        "New SOP", "SOP-NEW", "Responsibilities",
-    )
-    assert (by_header["New text"], by_header["Change"], by_header["Status"]) == (KEEP, "=", "Confirmed")
-    dropped = {header: rows[drop["display_id"]][index].value for index, header in enumerate(A_HEADERS)}
-    assert (dropped["Destination"], dropped["Change"], dropped["Remark"]) == ("Deleted", "Deleted", DROP_REASON)
-    assert len(rows) == 4  # 결과물 A가 한 벌이라 영어 문장도 같은 시트에 있다
+    assert wb.sheetnames == ["Restructuring", "Tracking", "B Flow", "Info", "Documents"]
+    sheet_a, tracking = wb["Restructuring"], wb["Tracking"]
+    assert sheet_a["A1"].value == tracking["A1"].value == "Status: In progress"
+    assert [cell.value for cell in sheet_a[2]] == list(R_HEADERS)
+    assert [cell.value for cell in tracking[2]] == list(T_HEADERS)
+    assert sheet_a.freeze_panes == "A3" and sheet_a.auto_filter.ref.startswith("A2:I")
+    assert tracking.freeze_panes == "A3" and tracking.auto_filter.ref.startswith("A2:I")
+    lines = _read_lines(client, fx.bundle_id)
+    ((kept, kept_tracking),) = _find_lines(lines, keep["display_id"])
+    assert (kept_tracking["row"], kept["sop_no"], kept["description"]) == (1, "OLD-1", KEEP)
+    assert (kept["doc_no"], kept["title"], kept["to_step_no"]) == ("SOP-NEW", "Synthetic SOP", "4")
+    assert (kept["change"], kept_tracking["status"]) == ("=", "Confirmed")
+    ((dropped, dropped_tracking),) = _find_lines(lines, drop["display_id"])
+    assert (dropped["doc_no"], dropped["change"], dropped["justification"]) == (None, "Deleted", DROP_REASON)
+    assert dropped_tracking["status"] == "Confirmed"
+    assert len(lines) == 4  # 결과물 A가 한 벌이라 영어 문장도 같은 시트에 있다
 
     summary = client.get(f"/api/bundles/{fx.bundle_id}/summary", headers=AUTHOR).json()
     sheet_b = wb["B Flow"]
@@ -300,7 +312,7 @@ def test_workbook_sheets_and_headers(client: TestClient, monkeypatch: pytest.Mon
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", info["Exported at (KST)"])
 
 
-def test_a_warnings_column_lists_kind_source_and_target(client: TestClient) -> None:
+def test_tracking_checks_column_lists_kind_source_and_target(client: TestClient) -> None:
     source, changed = "합성 시료를 3 mL 넣는다.", "합성 시료를 5 mL 넣는다."
     fx = _setup(client, [source], assign=False)
     unit = find_unit(fx.view, source)
@@ -315,7 +327,7 @@ def test_a_warnings_column_lists_kind_source_and_target(client: TestClient) -> N
     api_rows = client.get(f"/api/bundles/{fx.bundle_id}/outputs/a", headers=AUTHOR).json()
     warnings = api_rows[0]["warnings"]
     assert warnings  # 숫자가 바뀌어 경고가 붙는다
-    sheet = _load(client, fx.bundle_id)["A Comparison"]
+    sheet = _load(client, fx.bundle_id)["Tracking"]  # 점검 결과는 시스템 열이라 Tracking 시트에
     assert sheet.cell(3, _find_column(sheet, "Checks")).value == "; ".join(
         f"{w['kind']}: {w['source']} → {w['target']}" for w in warnings
     )
@@ -365,11 +377,9 @@ def test_sheet_c_indents_docs_slots_items_and_tails(client: TestClient) -> None:
     moved_row = rows[tail + 1]
     assert (moved_row[6], moved_row[12], moved_row[13]) == (dropped["display_id"], "SOP-OTHER-1", moved_reason)
 
-    # 결과물 A의 No. 열은 결과물 A 응답의 dest_number를 옮겨 쓴 값이다
-    sheet_a = workbook["A Comparison"]
-    number_a_col = _find_column(sheet_a, "No.")
-    keep_a = _find_a_line(sheet_a, find_unit(fx.view, KEEP)["display_id"])
-    assert keep_a[number_a_col - 1].value == "4"  # 글머리 기호 줄의 No.는 그 절의 번호
+    # Restructuring의 To-be Step No.는 결과물 A 응답의 dest_number와 같은 값이다(앱에서 엮는 문서)
+    (keep_a,) = _find_file_rows(workbook["Restructuring"], workbook["Tracking"], find_unit(fx.view, KEEP)["display_id"])
+    assert keep_a[R_COLUMN_KEYS.index("to_step_no")].value == "4"  # 글머리 기호 줄의 번호는 그 절의 번호
 
 
 @pytest.mark.usefixtures("c_sheet_on")
@@ -456,54 +466,56 @@ def test_excel_c_uses_renumbered_caption(client: TestClient) -> None:
     assert (rows[table_row + 1][cell_col], rows[table_row + 1][position_col]) == ("표 1. 운전 조건", "Caption")
     assert any(row[item_col] == "그림 1. 로터 장착 위치" for row in rows)
     assert not any(TABLE_CAPTION in (row[item_col], row[cell_col]) for row in rows)
-    sheet_a = workbook["A Comparison"]
+    sheet_a = workbook["Restructuring"]
     texts = {_read_text(cell.value) for row in sheet_a.iter_rows(min_row=3) for cell in row if cell.value}
-    assert TABLE_CAPTION in texts and "표 1. 운전 조건" in texts
+    assert TABLE_CAPTION in texts and "표 1. 운전 조건" not in texts  # 첫 시트에는 새 문장 글 칸이 없다 — 옛 캡션만 원문 번호 그대로
 
 
 # ── 함께 쓰는 칸·테두리·확정률 ───────────────────────────────────────────────
 
 
 def test_shared_cells_repeat_and_fade_from_the_second_line(client: TestClient) -> None:
-    fx, (ko, en) = _setup_pair(client, PAIR_KO, PAIR_EN)
-    sheet = _load(client, fx.bundle_id)["A Comparison"]
-    first, second = _find_a_line(sheet, ko["display_id"]), _find_a_line(sheet, en["display_id"])
-
-    for header in SHARED_HEADERS:
-        column = A_HEADERS.index(header)
-        assert first[column].value == second[column].value and first[column].value not in (None, ""), header
-        assert (_is_faint(first[column]), _is_faint(second[column])) == (False, True), header
-    assert second[A_HEADERS.index("Remark")].value == PAIR_REASON
-    for header in ("Status", "Change", "Unit ID", "Location", "Old doc"):
-        assert not _is_faint(second[A_HEADERS.index(header)]), header  # 줄마다 자기 값이라 흐리지 않는다
-
-    # 중복 배정 묶음 — 둘째 줄은 보낸 새 문서가 달라 그 칸은 흐리지 않고, 같은 Row·Remark만 흐리다
+    # 중복 배정 묶음 — 한 옛 줄이 새 문서 둘로 가 To-be 행이 둘이다. 둘째 행은 As-is와 Justification을 되풀이하되 흐리게,
+    # 보낸 새 문서가 달라 Doc No. · Title · To-be Step No. · Change summary는 제 값 그대로다
     outputs = _setup_outputs_bundle(client)
     duplicate_id = find_unit(outputs.old1, DUPLICATE)["display_id"]
-    sheet = _load(client, outputs.bundle_id)["A Comparison"]
-    lines = [row for row in sheet.iter_rows(min_row=3) if row[A_HEADERS.index("Unit ID")].value == duplicate_id]
-    column = {header: A_HEADERS.index(header) for header in (*SHARED_HEADERS, "Status", "Change")}
-    assert [line[column["New doc"]].value for line in lines] == ["SOP-NEW", "WI-01"]
-    second = lines[1]
-    assert second[column["Remark"]].value == DUPLICATE_REASON
-    assert {header: _is_faint(second[index]) for header, index in column.items()} == {
-        "Row": True, "Destination": False, "New doc": False, "New doc title": False, "Remark": True,
-        "Status": False, "Change": False,
+    workbook = _load(client, outputs.bundle_id)
+    first, second = _find_file_rows(workbook["Restructuring"], workbook["Tracking"], duplicate_id)
+    column = {key: index for index, key in enumerate(R_COLUMN_KEYS)}
+
+    assert [line[column["doc_no"]].value for line in (first, second)] == ["SOP-NEW", "WI-01"]
+    for key in ("sop_no", "step_no", "description", "justification"):
+        assert first[column[key]].value == second[column[key]].value and first[column[key]].value not in (None, ""), key
+    assert second[column["justification"]].value == DUPLICATE_REASON
+    assert {key: _is_faint(second[index]) for key, index in column.items() if second[index].value} == {
+        "sop_no": True, "step_no": True, "description": True, "doc_no": False, "title": False, "to_step_no": False,
+        "change": False, "justification": True,
+    }
+    assert not any(_is_faint(cell) for cell in first)
+    # Tracking도 같은 줄 — Row · Unit ID · Location · Group ID는 되풀이라 흐리고 Status는 줄마다 제 값이다
+    first, second = _find_file_rows(workbook["Tracking"], workbook["Tracking"], duplicate_id)
+    column = {key: index for index, key in enumerate(T_COLUMN_KEYS)}
+    assert first[column["row"]].value == second[column["row"]].value
+    assert {key: _is_faint(second[column[key]]) for key in ("row", "unit_id", "location", "status", "group_id")} == {
+        "row": True, "unit_id": True, "location": True, "status": False, "group_id": True,
     }
 
 
 def test_graphite_borders(client: TestClient) -> None:
-    fx, (ko, en) = _setup_pair(client, PAIR_KO, PAIR_EN)
-    sheet = _load(client, fx.bundle_id)["A Comparison"]
+    fx = _setup_outputs_bundle(client)
+    workbook = _load(client, fx.bundle_id)
+    duplicate_id = find_unit(fx.old1, DUPLICATE)["display_id"]
 
-    for cell in sheet[2]:
-        assert (cell.fill.fill_type, cell.fill.fgColor.rgb) == ("solid", "FF2B2F36")
-        assert (cell.font.b, cell.font.color.rgb) == (True, "FFFFFFFF")
-        assert (cell.border.bottom.style, cell.border.bottom.color.rgb) == ("thick", "FF202124")
-    first, second = _find_a_line(sheet, ko["display_id"]), _find_a_line(sheet, en["display_id"])
-    assert {(cell.border.top.style, cell.border.top.color.rgb) for cell in first} == {("medium", "FF5F6368")}
-    assert {(cell.border.top.style, cell.border.top.color.rgb) for cell in second} == {("thin", "FF9AA0A6")}
-    assert {cell.fill.fill_type for cell in (*first, *second)} == {None}  # 묶음 줄에는 바탕색이 없다
+    for name in ("Restructuring", "Tracking"):
+        sheet = workbook[name]
+        for cell in sheet[2]:
+            assert (cell.fill.fill_type, cell.fill.fgColor.rgb) == ("solid", "FF2B2F36")
+            assert (cell.font.b, cell.font.color.rgb) == (True, "FFFFFFFF")
+            assert (cell.border.bottom.style, cell.border.bottom.color.rgb) == ("thick", "FF202124")
+        first, second = _find_file_rows(sheet, workbook["Tracking"], duplicate_id)  # 묶음의 첫 줄과 그 안의 둘째 줄
+        assert {(cell.border.top.style, cell.border.top.color.rgb) for cell in first} == {("medium", "FF5F6368")}, name
+        assert {(cell.border.top.style, cell.border.top.color.rgb) for cell in second} == {("thin", "FF9AA0A6")}, name
+        assert {cell.fill.fill_type for cell in (*first, *second)} == {None}  # 묶음 줄에는 바탕색이 없다
 
 
 def test_confirmed_rate_is_percent_text(client: TestClient) -> None:
@@ -562,7 +574,7 @@ def test_preview_matches_the_file(client: TestClient) -> None:
     assert {row["kind"]: row["wrap"] for row in b["rows"]} == {"status": False, "header": True, "plain": False}
     assert not wb["B Flow"]["A1"].alignment.wrap_text
     assert {sheet["name"]: sheet["filter_columns"] for sheet in preview["sheets"]} == {
-        "A Comparison": 20, "B Flow": 0, "Info": 0, "Documents": 0,
+        "Restructuring": 9, "Tracking": 9, "B Flow": 0, "Info": 0, "Documents": 0,
     }
 
 
@@ -570,21 +582,23 @@ def test_continued_rows_stay_in_their_group(client: TestClient) -> None:
     long_ko = "가" * 40_000
     fx, (ko, en) = _setup_pair(client, long_ko, PAIR_EN)
     preview = _get_preview(client, fx.bundle_id)
-    (a,) = [sheet for sheet in preview["sheets"] if sheet["name"] == "A Comparison"]
-    unit_id_col, row_col = A_HEADERS.index("Unit ID"), A_HEADERS.index("Row")
+    a, tracking = preview["sheets"][:2]
+    step_col, description_col = R_COLUMN_KEYS.index("step_no"), R_COLUMN_KEYS.index("description")
+    unit_id_col, row_col = T_COLUMN_KEYS.index("unit_id"), T_COLUMN_KEYS.index("row")
 
-    start = next(index for index, row in enumerate(a["rows"]) if row["cells"][unit_id_col]["text"] == ko["display_id"])
-    group = a["rows"][start : start + 3]
-    assert [row["kind"] for row in group] == ["group_start", "in_group", "in_group"]
-    assert [row["cells"][unit_id_col]["text"] for row in group] == [ko["display_id"], "(continued)", en["display_id"]]
+    # 짝은 한 행(영어 위 한글) — 글이 칸 한계를 넘어 이어진 줄 하나가 붙는다. 두 시트가 같은 자리에서 나뉜다
+    assert [row["kind"] for row in a["rows"][2:]] == [row["kind"] for row in tracking["rows"][2:]] == ["group_start", "in_group"]
+    group, tracked = a["rows"][2:], tracking["rows"][2:]
+    assert [row["cells"][unit_id_col]["text"] for row in tracked] == [f"{en['display_id']}\n{ko['display_id']}", "(continued)"]
+    assert [row["cells"][step_col]["text"] for row in group] == ["", "(continued)"]
     # 이어짐 줄도 함께 쓰는 칸을 되풀이해 흐림 판정이 끊기지 않는다
-    assert [row["cells"][row_col]["faint"] for row in group] == [False, True, True]
-    old_text_col = A_HEADERS.index("Old text")
-    assert "".join(row["cells"][old_text_col]["text"] for row in group[:2]) == long_ko
+    assert [row["cells"][row_col]["faint"] for row in tracked] == [False, True]
+    assert [row["cells"][0]["faint"] for row in group] == [False, True]
+    assert "".join(row["cells"][description_col]["text"] for row in group) == f"{PAIR_EN}\n{long_ko}"
 
-    sheet = _load(client, fx.bundle_id)["A Comparison"]
-    assert sheet.max_row == len(a["rows"])
-    continued = sheet[start + 2]  # 미리보기 줄 index는 0부터, 시트 줄은 1부터
+    workbook = _load(client, fx.bundle_id)
+    assert workbook["Restructuring"].max_row == workbook["Tracking"].max_row == len(a["rows"])
+    continued = workbook["Tracking"][4]  # 미리보기 줄 index는 0부터, 시트 줄은 1부터
     assert continued[unit_id_col].value == "(continued)"
     assert {cell.border.top.style for cell in continued} == {"thin"}
 
@@ -596,7 +610,7 @@ def test_preview_caps_rows_per_sheet(client: TestClient, monkeypatch: pytest.Mon
     a = _get_preview(client, fx.bundle_id)["sheets"][0]
 
     assert (len(a["rows"]), a["truncated"], a["total_rows"] > 3) == (3, True, True)
-    assert _load(client, fx.bundle_id)["A Comparison"].max_row == a["total_rows"]  # 파일에는 전체
+    assert _load(client, fx.bundle_id)["Restructuring"].max_row == a["total_rows"]  # 파일에는 전체
 
 
 @pytest.mark.usefixtures("c_sheet_on")
@@ -607,7 +621,8 @@ def test_preview_of_an_empty_bundle(client: TestClient) -> None:
 
     sheets = {sheet["name"]: sheet for sheet in preview["sheets"]}
     assert list(sheets) == list(get_sheet_names())
-    assert [row["kind"] for row in sheets["A Comparison"]["rows"]] == ["status", "header"]
+    assert [row["kind"] for row in sheets["Restructuring"]["rows"]] == ["status", "header"]
+    assert [row["kind"] for row in sheets["Tracking"]["rows"]] == ["status", "header"]
     assert [row["kind"] for row in sheets["C New documents"]["rows"]] == ["status", "header"]
     summary = {row["cells"][0]["text"]: row["cells"][1]["text"] for row in sheets["B Flow"]["rows"]}
     assert (summary["Old rows"], summary["Confirmed rate"]) == ("0", "0%")
@@ -619,49 +634,61 @@ def test_preview_of_an_empty_bundle(client: TestClient) -> None:
 def test_preview_a_carries_fit_widths_bands_and_column_keys(client: TestClient) -> None:
     fx = _setup(client, [KEEP])
 
-    a, *others = _get_preview(client, fx.bundle_id)["sheets"]
+    a, tracking, *others = _get_preview(client, fx.bundle_id)["sheets"]
 
-    assert a["fit_widths"] == list(A_PREVIEW_WIDTHS) and len(a["fit_widths"]) == len(A_HEADERS) == len(a["widths"])
-    assert a["bands"] == [
-        {"label": "As-is", "span": 6, "tone": "asis"}, {"label": "To-be", "span": 6, "tone": "tobe"},
-        {"label": "Decision", "span": 3, "tone": "decision"}, {"label": "Tracking", "span": 5, "tone": "tracking"},
-    ]
-    assert sum(band["span"] for band in a["bands"]) == len(A_HEADERS)
-    assert a["column_keys"] == list(A_COLUMN_KEYS) and len(a["column_keys"]) == len(A_HEADERS)
-    # 띠가 가르는 자리와 열의 뜻이 머리 글과 맞는다 — To-be는 Destination부터 New text까지, 칩은 Status 칸
-    keys = dict(zip(a["column_keys"], A_HEADERS, strict=True))
-    assert (keys["destination"], keys["new_text"], keys["status"]) == ("Destination", "New text", "Status")
-    assert (A_HEADERS[6], A_HEADERS[11], A_HEADERS[A_STATUS_COLUMN - 1]) == ("Destination", "New text", "Status")
-    # 다른 시트는 widths를 비율로 쓴다
+    assert a["fit_widths"] == list(R_PREVIEW_WIDTHS) and len(a["fit_widths"]) == len(R_HEADERS) == len(a["widths"])
+    assert a["bands"] == [{"label": "As-is", "span": 4, "tone": "asis"}, {"label": "To-be", "span": 5, "tone": "tobe"}]
+    assert sum(band["span"] for band in a["bands"]) == len(R_HEADERS)
+    assert a["column_keys"] == list(R_COLUMN_KEYS) and len(a["column_keys"]) == len(R_HEADERS)
+    # 띠가 가르는 자리와 열의 뜻이 머리 글과 맞는다 — 두 "Step No."는 As-is 쪽이 step_no, To-be 쪽이 to_step_no
+    keys = list(zip(a["column_keys"], R_HEADERS, strict=True))
+    assert (keys[2], keys[3], keys[4], keys[6]) == (
+        ("step_no", "Step No."), ("description", "Simple Description"), ("doc_no", "Doc No."), ("to_step_no", "Step No."),
+    )
+    # Tracking은 열의 뜻만 싣고(접힌 줄 · 칩 자리), 다른 시트는 widths를 비율로 쓴다
+    assert (tracking["fit_widths"], tracking["bands"], tracking["column_keys"]) == (None, [], list(T_COLUMN_KEYS))
+    assert dict(zip(T_COLUMN_KEYS, T_HEADERS, strict=True))["status"] == "Status"
     assert [(sheet["fit_widths"], sheet["bands"], sheet["column_keys"]) for sheet in others] == [(None, [], None)] * 4
 
 
-def test_preview_a_rows_carry_unit_group_tone_and_toc(client: TestClient) -> None:
+def test_preview_a_rows_carry_unit_meta_tone_and_toc(client: TestClient) -> None:
     fx = _setup_outputs_bundle(client)  # 확정·미배정·보류 줄과 중복 배정·합침 묶음이 있다
-    a = _get_preview(client, fx.bundle_id)["sheets"][0]
-    column = {header: A_HEADERS.index(header) for header in ("Unit ID", "Status", "Group ID")}
+    a, tracking = _get_preview(client, fx.bundle_id)["sheets"][:2]
+    column = {key: index for index, key in enumerate(T_COLUMN_KEYS)}
     frozen, data = a["rows"][:2], a["rows"][2:]
+    tracked = tracking["rows"][2:]
 
     # 상태 줄·머리 줄에는 싣지 않는다
-    assert [(row["unit_id"], row["group_id"], row["toc"]) for row in frozen] == [(None, None, False)] * 2
-    # 칩 색은 Status 칸에만, 상태마다 한 값 — 보류는 칩이 없다
-    tones = {(row["cells"][column["Status"]]["text"], row["cells"][column["Status"]]["tone"]) for row in data}
+    assert [(row["unit_id"], row["meta"], row["toc"]) for row in frozen] == [(None, None, False)] * 2
+    # 화면 정보(meta)는 Restructuring 자료 줄마다 — 첫 시트에 열이 없는 상태 · 관계 묶음이 Tracking의 그 줄과 같다
+    assert all(set(row["meta"]) == {"status", "group_id", "is_draft"} for row in data)
+    assert {row["meta"]["status"] for row in data} == {"confirmed", "unassigned", "on_hold"}
+    labels = {"confirmed": "Confirmed", "unassigned": "Unassigned", "on_hold": "On hold"}
+    assert [labels[row["meta"]["status"]] for row in data] == [row["cells"][column["status"]]["text"] for row in tracked]
+    assert [row["meta"]["group_id"] for row in data] == [row["cells"][column["group_id"]]["text"] or None for row in tracked]
+    assert all(row["meta"] is None for row in tracked)
+    # 보류한 그림 줄은 보낸 곳이 있는데 확정 전이다 — 확정 · 미배정 줄은 아니다
+    assert {(row["meta"]["status"], row["meta"]["is_draft"]) for row in data} == {
+        ("confirmed", False), ("unassigned", False), ("on_hold", True),
+    }
+    # 칩 색은 Tracking의 Status 칸에만, 상태마다 한 값 — 보류는 칩이 없다
+    tones = {(row["cells"][column["status"]]["text"], row["cells"][column["status"]]["tone"]) for row in tracked}
     assert tones == {("Confirmed", "ok"), ("Unassigned", "un"), ("On hold", None)}
+    assert not any(cell["tone"] for row in a["rows"] for cell in row["cells"])
     assert not any(
-        cell["tone"] for row in a["rows"] for index, cell in enumerate(row["cells"]) if index != column["Status"]
+        cell["tone"] for row in tracking["rows"] for index, cell in enumerate(row["cells"]) if index != column["status"]
     )
-    # 줄의 단위는 Unit ID 칸의 그 단위, 관계 묶음은 Group ID 칸과 같다
+    # 줄의 단위는 Tracking Unit ID 칸의 그 단위 — 두 시트의 같은 줄이 같은 단위를 싣는다
     ids = {unit["display_id"]: unit["id"] for unit in fx.old1["units"]}
-    with_unit = [row for row in data if row["cells"][column["Unit ID"]]["text"] in ids]
-    assert with_unit and all(row["unit_id"] == ids[row["cells"][column["Unit ID"]]["text"]] for row in with_unit)
-    assert all(row["group_id"] == (row["cells"][column["Group ID"]]["text"] or None) for row in data)
+    with_unit = [(row, track) for row, track in zip(data, tracked, strict=True) if track["cells"][column["unit_id"]]["text"] in ids]
+    assert with_unit and all(row["unit_id"] == track["unit_id"] == ids[track["cells"][column["unit_id"]]["text"]] for row, track in with_unit)
     duplicate = [row for row in data if row["unit_id"] == find_unit(fx.old1, DUPLICATE)["id"]]
-    assert len(duplicate) == 2 and len({row["group_id"] for row in duplicate}) == 1 and duplicate[0]["group_id"]
+    assert len(duplicate) == 2 and len({row["meta"]["group_id"] for row in duplicate}) == 1 and duplicate[0]["meta"]["group_id"]
     assert not any(row["toc"] for row in a["rows"])  # 목차가 없는 묶음 — 목차 줄은 test_sop_toc가 본다
 
 
 def _setup_strike(client: TestClient) -> tuple[Fixture, int]:
-    """배정 · 확정 삭제(이어진 줄이 되는 긴 글) · 보류 · 미배정 줄 하나씩 — 취소선은 확정 삭제 줄의 Old 칸만."""
+    """배정 · 확정 삭제(이어진 줄이 되는 긴 글) · 보류 · 미배정 줄 하나씩 — 취소선은 확정 삭제 줄의 Simple Description 칸만."""
     long_drop = "가" * 40_000
     fx = _setup(client, [KEEP, long_drop, HOLD_DROP, OPEN, "Synthetic English line."], assign=False)
     assign_as_is(client, fx.bundle_id, find_unit(fx.view, KEEP), fx.sop_id, slot_key="responsibilities")
@@ -673,17 +700,17 @@ def _setup_strike(client: TestClient) -> tuple[Fixture, int]:
     }
     assert save_group(client, fx.bundle_id, body).status_code == 200  # 삭제를 보류한 줄 — On hold
     assign_as_is(client, fx.bundle_id, find_unit(fx.view, OPEN), fx.sop_id, slot_key="responsibilities", hold_reason="Synthetic: hold")
-    return fx, A_COLUMN_KEYS.index("old_text")
+    return fx, R_COLUMN_KEYS.index("description")
 
 
-def test_deleted_rows_strike_the_old_text(client: TestClient) -> None:
+def test_deleted_rows_strike_the_description(client: TestClient) -> None:
     fx, col = _setup_strike(client)
 
     a_rows = _get_preview(client, fx.bundle_id)["sheets"][0]["rows"][2:]
 
     # 배정 · 확정 삭제(이어진 줄 둘) · 삭제 보류 · 배정 보류 · 미배정
     assert [row["cells"][col]["strike"] for row in a_rows] == [False, True, True, False, False, False]
-    sheet = _load(client, fx.bundle_id)["A Comparison"]
+    sheet = _load(client, fx.bundle_id)["Restructuring"]
     assert [bool(sheet.cell(index, col + 1).font.strike) for index in range(3, 9)] == [False, True, True, False, False, False]
 
 
@@ -699,7 +726,7 @@ def test_other_columns_and_sheets_are_not_struck(client: TestClient) -> None:
         if cell["strike"]
     ]
 
-    assert {(name, column) for name, _, column in struck} == {("A Comparison", col)}
+    assert {(name, column) for name, _, column in struck} == {("Restructuring", col)}
 
 
 def test_preview_only_fields_follow_continued_rows_and_stay_out_of_the_file(client: TestClient) -> None:
@@ -707,22 +734,26 @@ def test_preview_only_fields_follow_continued_rows_and_stay_out_of_the_file(clie
     fx = _setup(client, [long_text])
     unit = find_unit(fx.view, long_text)
 
-    a = _get_preview(client, fx.bundle_id)["sheets"][0]
+    a, tracking = _get_preview(client, fx.bundle_id)["sheets"][:2]
     first, continued = a["rows"][2:4]
-    status_col = A_HEADERS.index("Status")
+    status_col = T_COLUMN_KEYS.index("status")
 
     assert (first["unit_id"], continued["unit_id"]) == (unit["id"], unit["id"])
-    assert first["group_id"] == continued["group_id"]
+    assert first["meta"] == continued["meta"] == {"status": "confirmed", "group_id": None, "is_draft": False}
     # 이어진 줄의 빈 Status 칸에는 칩이 없다
-    assert [(row["cells"][status_col]["text"], row["cells"][status_col]["tone"]) for row in (first, continued)] == [
+    assert [(row["cells"][status_col]["text"], row["cells"][status_col]["tone"]) for row in tracking["rows"][2:4]] == [
         ("Confirmed", "ok"), ("", None),
     ]
-    # 파일은 그대로 — 폭은 Excel 폭, 2행이 머리(띠 줄 없음), Status는 글자뿐
-    sheet = _load(client, fx.bundle_id)["A Comparison"]
-    widths = [sheet.column_dimensions[get_column_letter(index)].width for index in range(1, len(A_HEADERS) + 1)]
+    # 파일은 칸 글과 모양뿐 — 폭은 Excel 폭, 2행이 머리(띠 줄 없음), 화면 정보(meta)의 값은 첫 시트 어디에도 없다
+    workbook = _load(client, fx.bundle_id)
+    sheet = workbook["Restructuring"]
+    widths = [sheet.column_dimensions[get_column_letter(index)].width for index in range(1, len(R_HEADERS) + 1)]
     assert widths == a["widths"] != a["fit_widths"]
-    assert [cell.value for cell in sheet[2]] == list(A_HEADERS)
-    assert (sheet.max_row, sheet.cell(3, status_col + 1).value) == (len(a["rows"]), "Confirmed")
+    assert [cell.value for cell in sheet[2]] == list(R_HEADERS)
+    assert sheet.max_row == len(a["rows"]) and sheet.max_column == len(R_HEADERS)
+    values = {cell.value for row in sheet.iter_rows(min_row=3) for cell in row}
+    assert not values & {"Confirmed", "confirmed"}
+    assert workbook["Tracking"].cell(3, status_col + 1).value == "Confirmed"
 
 
 # ── Assign Space 미리보기(옛 문서 하나의 A) ──────────────────────────────────
@@ -743,21 +774,16 @@ def test_assign_preview_lists_only_that_old_documents_groups(client: TestClient)
 
     assert response.status_code == 200, response.text
     sheet = response.json()
-    assert (sheet["name"], sheet["offset"], sheet["truncated"]) == ("A Comparison", 0, False)
+    assert (sheet["name"], sheet["offset"], sheet["truncated"]) == ("Restructuring", 0, False)
     assert sheet["rows"][:2] == full["rows"][:2] and sheet["column_keys"] == full["column_keys"]
     old1_ids = {unit["id"] for unit in fx.old1["units"]}
     ids = {row["unit_id"] for row in sheet["rows"] if row["unit_id"] is not None}
     full_ids = {row["unit_id"] for row in full["rows"] if row["unit_id"] is not None}
     assert old1_ids & full_ids == ids
     assert full_ids - old1_ids  # 파일에는 OLD-2의 줄이 있는데 빠졌다
-    # 줄은 파일과 같은 값·차례다(묶음째 남겨 흐림·Row 번호가 그대로) — 위치 칸의 "Paragraph" 글자만 미리보기에서 뺀다
-    location = full["column_keys"].index("location")
-
-    def keep_place(row: dict) -> dict:
-        return {**row, "cells": [{**cell, "text": "" if at == location else cell["text"]} for at, cell in enumerate(row["cells"])]}
-
-    data = iter(keep_place(row) for row in full["rows"])
-    assert all(keep_place(row) in data for row in sheet["rows"])
+    # 줄은 파일과 같은 값·차례다(묶음째 남겨 흐림이 그대로) — 같은 9열, 같은 칸 글 · 화면 정보
+    data = iter(full["rows"])
+    assert all(row in data for row in sheet["rows"])
     assert sheet["total_rows"] == len(sheet["rows"])
     assert _load_events(fx.bundle_id, "export") == []  # 미리보기는 기록을 남기지 않는다
 
@@ -798,29 +824,29 @@ def test_assign_preview_logs_load_build_and_send_times(client: TestClient, caplo
     assert MERGED not in str(record.__dict__)  # 원문은 싣지 않는다
 
 
-def test_assign_preview_drops_paragraph_and_figure_places() -> None:
-    hide = (sheet_model._LABELS.paragraph, sheet_model._LABELS.figure)
+def test_tracking_location_is_the_parsing_place() -> None:
+    def place(section: str, text: str, page: int | None, basis: str = "exact") -> LocationOut:
+        return LocationOut(section=section, place=text, page=page, page_basis=basis)
 
-    def place(section: str, text: str, page: int) -> LocationOut:
-        return LocationOut(section=section, place=text, page=page, page_basis="exact")
-
-    assert sheet_model._format_location(place("1", "Paragraph", 2), hide=hide) == "§1 · p. 2"
-    assert sheet_model._format_location(place("5", "Figure", 3), hide=hide) == "§5 · p. 3"
-    assert sheet_model._format_location(place("2", "Table 1", 4), hide=hide) == "§2 · Table 1 · p. 4"
-    assert sheet_model._format_location(place("2", "Header · Paragraph", 4), hide=hide) == "§2 · Header · p. 4"
     assert sheet_model._format_location(place("1", "Paragraph", 2)) == "§1 · Paragraph · p. 2"
+    assert sheet_model._format_location(place("2", "Table 1 · R 1 C 2", 4, "estimated")) == "§2 · Table 1 · R 1 C 2 · ~p. 4"
+    assert sheet_model._format_location(place("", "Header · Paragraph", None)) == "Header · Paragraph"
+    assert sheet_model._format_location(place("", "", None)) == ""
 
 
-def test_export_file_and_outputs_preview_keep_the_place(client: TestClient) -> None:
+def test_assign_preview_is_the_same_nine_columns_without_the_parsing_place(client: TestClient) -> None:
     fx = _setup_outputs_bundle(client)
     doc_id = fx.old1["document"]["id"]
 
-    file_a = _get_preview(client, fx.bundle_id)["sheets"][0]
+    file_a, tracking = _get_preview(client, fx.bundle_id)["sheets"][:2]
     assign_a = _get_a_preview(client, fx.bundle_id, doc_id).json()
-    location = file_a["column_keys"].index("location")
+    location = T_COLUMN_KEYS.index("location")
 
-    assert any("Paragraph" in row["cells"][location]["text"] for row in file_a["rows"][2:])
-    assert not any("Paragraph" in row["cells"][location]["text"] for row in assign_a["rows"][2:])
+    # 파싱 자리("Paragraph" · 쪽)는 받는 파일의 Tracking 시트에만 있다 — Space 미리보기는 첫 시트(같은 9열)라 그 값이 없다(F11-R7 · R11)
+    assert any("Paragraph" in row["cells"][location]["text"] for row in tracking["rows"][2:])
+    assert (assign_a["column_keys"], assign_a["widths"], assign_a["bands"]) == (file_a["column_keys"], file_a["widths"], file_a["bands"])
+    assert assign_a["rows"][1] == file_a["rows"][1] and len(assign_a["rows"][1]["cells"]) == 9
+    assert not any("Paragraph" in cell["text"] for row in assign_a["rows"][2:] for cell in row["cells"])
 
 
 def test_assign_preview_windows_long_documents_around_the_picked_unit(
@@ -871,9 +897,9 @@ def test_export_survives_control_chars_and_formula_text(client: TestClient) -> N
     workbook = load_workbook(BytesIO(response.content))
 
     expected = "=SUM(A1)\N{REPLACEMENT CHARACTER}끝"
-    sheet_a = workbook["A Comparison"]
+    sheet_a = workbook["Restructuring"]
     hits = [cell for row in sheet_a.iter_rows(min_row=3) for cell in row if cell.value == expected]
-    assert len(hits) == 2  # Old text 칸과 New text 칸
+    assert len(hits) == 1  # Simple Description 칸 — 첫 시트에 새 문장 글 칸은 없다
     assert {cell.data_type for cell in hits} == {"s"}
     assert all(cell.quotePrefix for cell in hits)
     assert not [cell for sheet in workbook for row in sheet.iter_rows() for cell in row if cell.data_type == "f"]
@@ -916,19 +942,22 @@ def test_long_text_continues_on_next_row(client: TestClient) -> None:
     fx = _setup(client, [long_text, KEEP])
     long_unit = find_unit(fx.view, long_text)
 
-    sheet = _load(client, fx.bundle_id)["A Comparison"]
-    source_col, confirmed_col = _find_column(sheet, "Old text"), _find_column(sheet, "New text")
-    id_col, status_col = _find_column(sheet, "Unit ID"), _find_column(sheet, "Status")
-    first = next(row[0].row for row in sheet.iter_rows(min_row=3) if row[id_col - 1].value == long_unit["display_id"])
+    workbook = _load(client, fx.bundle_id)
+    sheet, tracking = workbook["Restructuring"], workbook["Tracking"]
+    source_col, step_col = R_COLUMN_KEYS.index("description") + 1, R_COLUMN_KEYS.index("step_no") + 1
+    id_col, status_col = _find_column(tracking, "Unit ID"), _find_column(tracking, "Status")
+    first = next(row[0].row for row in tracking.iter_rows(min_row=3) if row[id_col - 1].value == long_unit["display_id"])
     block = [[cell.value for cell in sheet[first + offset]] for offset in range(4)]
+    tracked = [[cell.value for cell in tracking[first + offset]] for offset in range(4)]
 
-    assert [row[id_col - 1] for row in block[:3]] == [long_unit["display_id"], "(continued)", "(continued)"]
-    assert block[3][id_col - 1] not in (long_unit["display_id"], "(continued)")  # 다음 단위 줄
-    for col in (source_col, confirmed_col):
-        chunks = [row[col - 1] for row in block[:3]]
-        assert [len(chunk) for chunk in chunks] == [CELL_TEXT_LIMIT, CELL_TEXT_LIMIT, 70_000 - 2 * CELL_TEXT_LIMIT]
-        assert "".join(chunks) == long_text
-    assert block[0][status_col - 1] == "Confirmed" and block[1][status_col - 1] is None  # 이어짐 줄은 글만 잇는다
+    # 두 시트가 같은 자리에서 이어진다 — Tracking은 Unit ID에, 첫 시트는 Step No.에 이어짐 표시
+    assert [row[id_col - 1] for row in tracked[:3]] == [long_unit["display_id"], "(continued)", "(continued)"]
+    assert tracked[3][id_col - 1] not in (long_unit["display_id"], "(continued)")  # 다음 단위 줄
+    assert [row[step_col - 1] for row in block] == [None, "(continued)", "(continued)", None]
+    chunks = [row[source_col - 1] for row in block[:3]]
+    assert [len(chunk) for chunk in chunks] == [CELL_TEXT_LIMIT, CELL_TEXT_LIMIT, 70_000 - 2 * CELL_TEXT_LIMIT]
+    assert "".join(chunks) == long_text
+    assert tracked[0][status_col - 1] == "Confirmed" and tracked[1][status_col - 1] is None  # 이어짐 줄은 글만 잇는다
 
 
 def test_split_cell_text_limits() -> None:
@@ -1064,7 +1093,7 @@ def test_export_records_event_and_works_in_review(client: TestClient) -> None:
     update_row(Bundle, fx.bundle_id, status="in_review")
 
     as_author = _load(client, fx.bundle_id)
-    assert as_author["A Comparison"]["A1"].value == "Status: Awaiting review"
+    assert as_author["Restructuring"]["A1"].value == "Status: Awaiting review"
     _export(client, fx.bundle_id, headers=REVIEWER)
     assert _get_preview(client, fx.bundle_id, headers=REVIEWER)["sheets"][0]["rows"][0]["cells"][0]["text"] == (
         "Status: Awaiting review"
@@ -1120,3 +1149,244 @@ def test_c_sheet_has_deviation_reason_column(client: TestClient) -> None:
     terms = next(row for row in rows if row[1] == "Terms")
     assert terms[11] == "Synthetic: house style"
     assert next(row for row in rows if row[1] == "Scope")[11] is None
+
+
+# ── Restructuring(첨부 9열) · Tracking(F11) ──────────────────────────────────
+
+
+def _read_lines(client: TestClient, bundle_id: int) -> list[tuple[dict[str, object], dict[str, object]]]:
+    """두 시트의 자료 줄을 같은 자리끼리 — (Restructuring 칸, Tracking 칸), 열쇠는 열의 뜻(R_COLUMN_KEYS · T_COLUMN_KEYS)."""
+    workbook = _load(client, bundle_id)
+    first, tracking = (
+        [dict(zip(keys, (cell.value for cell in row), strict=True)) for row in workbook[name].iter_rows(min_row=3, max_col=len(keys))]
+        for name, keys in ((SHEET_RESTRUCTURING, R_COLUMN_KEYS), (SHEET_TRACKING, T_COLUMN_KEYS))
+    )
+    assert len(first) == len(tracking)
+    return list(zip(first, tracking, strict=True))
+
+
+def _find_lines(lines: list[tuple[dict[str, object], dict[str, object]]], display_id: str) -> list[tuple[dict[str, object], dict[str, object]]]:
+    """Tracking의 Unit ID 칸에 그 단위가 든 줄들."""
+    return [line for line in lines if display_id in str(line[1]["unit_id"] or "").split("\n")]
+
+
+def test_the_first_sheet_is_the_nine_attachment_columns(client: TestClient) -> None:
+    fx = _setup(client, [KEEP])
+
+    workbook = _load(client, fx.bundle_id)
+
+    assert workbook.sheetnames == ["Restructuring", "Tracking", "B Flow", "Info", "Documents"]
+    sheet = workbook["Restructuring"]
+    assert [cell.value for cell in sheet[2]] == [
+        "SOP No.", "Ver.", "Step No.", "Simple Description", "Doc No.", "Title", "Step No.", "Change summary", "Justification",
+    ]
+    assert sheet["A1"].value == "Status: In progress"
+    assert (sheet.freeze_panes, sheet.auto_filter.ref, sheet.max_column) == ("A3", "A2:I3", 9)
+    ((line, _),) = _read_lines(client, fx.bundle_id)
+    assert line == {
+        "sop_no": "OLD-1", "version": None, "step_no": None, "description": KEEP, "doc_no": "SOP-NEW", "title": "Synthetic SOP",
+        "to_step_no": "4", "change": "=", "justification": None,
+    }
+
+
+def test_step_no_is_the_number_cell_or_the_nearest_number_above(client: TestClient) -> None:
+    numbered_line, note, bullet_free = "7.8 합성 장비를 켠다.", "합성 메모는 지운다.", "C-1 합성 시료를 넣는다."
+    fx = _setup(client, [OPEN, numbered_line, note, bullet_free], assign=False)
+
+    lines = [line for line, _ in _read_lines(client, fx.bundle_id)]
+
+    # 번호 칸으로 간 번호는 Step No.에, 글에는 내용만. 번호 없는 문단은 가장 가까운 위 번호(STEP_NOTE_TEMPLATE), 위에 번호가 없으면 빈다
+    assert [(line["step_no"], line["description"]) for line in lines[:3]] == [
+        (None, OPEN), ("7.8", "합성 장비를 켠다."), ("Note of 7.8", note),
+    ]
+    assert lines[3]["description"] == bullet_free and lines[3]["step_no"] == "Note of 7.8"  # 번호 칸이 읽지 않는 꼴은 글 그대로
+    assert STEP_NOTE_TEMPLATE.format(number="7.8") == "Note of 7.8"
+
+
+def test_a_pair_is_one_row_with_english_over_korean(client: TestClient) -> None:
+    fx, (ko, en) = _setup_pair(client, PAIR_KO, PAIR_EN)
+
+    ((line, tracking),) = _read_lines(client, fx.bundle_id)
+
+    assert line["description"] == f"{PAIR_EN}\n{PAIR_KO}"
+    assert (line["doc_no"], line["change"], line["justification"]) == ("SOP-NEW", "=", PAIR_REASON)  # Justification = Remark
+    assert tracking["unit_id"] == f"{en['display_id']}\n{ko['display_id']}"
+    assert (tracking["row"], tracking["status"], tracking["confirmed_by"]) == (1, "Confirmed", "QA Member (qa.member)")
+
+
+def test_a_pair_shares_the_number_of_its_numbered_half(client: TestClient) -> None:
+    # 한글 줄에만 번호가 있는 한/영 짝(영어 줄은 번호 없는 문단) — 한 행의 Step No.는 그 번호 하나다("Note of 7.8"을 덧붙이지 않는다)
+    fx, _ = _setup_pair(client, "7.8 합성 결과를 적는다.", PAIR_EN)
+
+    ((line, _),) = _read_lines(client, fx.bundle_id)
+
+    assert (line["step_no"], line["description"]) == ("7.8", f"{PAIR_EN}\n합성 결과를 적는다.")
+
+
+def test_a_table_is_one_row_with_its_caption_once(client: TestClient) -> None:
+    fx = _setup_captions(client)
+    table, figure = (next(unit for unit in fx.view["units"] if unit["kind"] == kind) for kind in ("table", "figure"))
+
+    lines = _read_lines(client, fx.bundle_id)
+
+    ((table_line, _),) = _find_lines(lines, table["display_id"])
+    assert (table_line["step_no"], table_line["description"]) == ("표 3", TABLE_CAPTION)
+    ((figure_line, _),) = _find_lines(lines, figure["display_id"])
+    assert (figure_line["step_no"], figure_line["description"]) == ("그림 2", FIGURE_CAPTION)
+    # 캡션 줄이 따로 없다 — 캡션 글은 표 · 그림 줄에만 한 번
+    descriptions = [line["description"] for line, _ in lines]
+    assert descriptions.count(TABLE_CAPTION) == 1 and descriptions.count(FIGURE_CAPTION) == 1
+    # 입구 1에 놓은 표는 칸마다 새 문장이라 칸 줄이 남는다 — 자리는 "표 이름 · 행 첫 칸 글"(R C 좌표가 아니다)
+    cells = [line for line, _ in lines if str(line["step_no"]).startswith("표 3 · ")]
+    assert [(line["step_no"], line["description"]) for line in cells][:4] == [
+        ("표 3 · 항목", "항목"), ("표 3 · 항목", "값"), ("표 3 · 항목", "단위"), ("표 3 · 온도", "온도"),
+    ]
+
+
+def test_a_two_language_caption_goes_english_over_korean(client: TestClient) -> None:
+    english = "Table 3. Operating conditions"
+    fx = _setup(client, [], body_xml=tbl([["항목", "값"]]) + p(TABLE_CAPTION, "Caption") + p(english), assign=False)
+    table = next(unit for unit in fx.view["units"] if unit["kind"] == "table")
+    attached = client.post(
+        f"/api/bundles/{fx.bundle_id}/documents/{fx.doc_id}/edits", headers=AUTHOR,
+        json={
+            "revision": fx.view["document"]["revision"], "confirm": False,
+            "op": {"type": "attach_caption", "unit_id": find_unit(fx.view, english)["id"], "bundle_unit_id": table["id"]},
+        },
+    )
+    assert attached.status_code == 200, attached.text  # 한글 캡션 뒤에 영어 캡션을 붙였다 — 시트는 문서 순서와 무관하게 영 · 한 순
+
+    ((line, _),) = _find_lines(_read_lines(client, fx.bundle_id), table["display_id"])
+
+    assert line["description"] == f"{english}\n{TABLE_CAPTION}"
+    assert line["step_no"] == "Table 3 / 표 3"
+
+
+_PARSING_TAGS = re.compile(r"\[\d+\s*[×x]\s*\d+\]|\bR \d+ C \d+\b|Paragraph|\bp\. ?\d+|\d+행 \d+열")
+
+
+def test_the_first_sheet_has_no_parsing_tags(client: TestClient) -> None:
+    fx = _setup_outputs_bundle(client)  # 나눔·합침·중복 배정·표·그림·입구 2·번역 줄이 모두 있는 묶음
+    display_ids = {unit["display_id"] for view in (fx.old1, fx.old2) for unit in view["units"]}
+
+    lines = _read_lines(client, fx.bundle_id)
+
+    texts = [str(value) for line, _ in lines for value in line.values() if value is not None]
+    assert texts and not [text for text in texts if _PARSING_TAGS.search(text)]
+    assert not [text for text in texts if set(text.split("\n")) & display_ids]  # Unit ID는 Tracking 시트에만
+    assert {text for _, tracking in lines for text in str(tracking["unit_id"] or "").split("\n")} >= {
+        find_unit(fx.old1, DUPLICATE)["display_id"], find_unit(fx.old2, MERGE_2)["display_id"],
+    }
+    assert any("Paragraph" in str(tracking["location"]) for _, tracking in lines)  # 파싱 자리는 Tracking의 Location에
+
+
+def test_one_old_line_sent_to_many_places_repeats_the_row_number(client: TestClient) -> None:
+    fx = _setup_outputs_bundle(client)
+
+    lines = _read_lines(client, fx.bundle_id)
+
+    # 중복 배정(새 문서 둘)과 나눔(한 문서의 두 단계) — To-be 행이 여럿이고 Row 번호가 같다
+    duplicate = _find_lines(lines, find_unit(fx.old1, DUPLICATE)["display_id"])
+    assert [(line["doc_no"], line["to_step_no"]) for line, _ in duplicate] == [("SOP-NEW", "4"), ("WI-01", "1.2")]
+    assert len({tracking["row"] for _, tracking in duplicate}) == 1
+    assert {line["description"] for line, _ in duplicate} == {DUPLICATE}
+    assert {line["justification"] for line, _ in duplicate} == {DUPLICATE_REASON}
+    split = _find_lines(lines, find_unit(fx.old1, SPLIT_SOURCE)["display_id"])
+    assert [(line["doc_no"], line["to_step_no"], line["change"]) for line, _ in split] == [
+        ("WI-01", "1.1", "Split"), ("WI-01", "2.1", "Split"),
+    ]
+    assert len({tracking["row"] for _, tracking in split}) == 1
+
+
+def test_deleted_rows_strike_the_description_and_keep_the_reason(client: TestClient) -> None:
+    fx = _setup(client, [KEEP, DROP, HOLD_DROP, OPEN], assign=False)
+    assign_as_is(client, fx.bundle_id, find_unit(fx.view, KEEP), fx.sop_id, slot_key="responsibilities")
+    _bulk(client, fx.bundle_id, "delete", find_unit(fx.view, DROP), DROP_REASON)
+    held = find_unit(fx.view, HOLD_DROP)
+    body = {
+        "action": "hold", "hold_reason": "Synthetic: not sure", "targets": [],
+        "units": [{"unit_id": held["id"], "revision": 1, "disposition": "delete", "reason": DROP_REASON}],
+    }
+    assert save_group(client, fx.bundle_id, body).status_code == 200  # 삭제를 보류한 줄 — 아직 취소선이 아니다
+
+    sheet = _load(client, fx.bundle_id)["Restructuring"]
+    column = R_COLUMN_KEYS.index("description") + 1
+
+    assert [bool(sheet.cell(index, column).font.strike) for index in range(3, 7)] == [False, True, False, False]
+    lines = [line for line, _ in _read_lines(client, fx.bundle_id)]
+    assert [(line["change"], line["justification"]) for line in lines] == [
+        ("=", None), ("Deleted", DROP_REASON), ("Deleted", DROP_REASON), (None, None),
+    ]
+    struck = [
+        (sheet_out["name"], column_no)
+        for sheet_out in _get_preview(client, fx.bundle_id)["sheets"]
+        for row in sheet_out["rows"]
+        for column_no, cell in enumerate(row["cells"], start=1)
+        if cell["strike"]
+    ]
+    assert set(struck) == {("Restructuring", column)}  # 다른 칸 · 다른 시트에는 긋지 않는다
+
+
+@pytest.mark.parametrize(
+    ("new_cell", "change"),
+    [("합성 결과", "= (whole table)"), ("합성 결과 범위", "Modified (whole table · cells changed: 1)")],
+)
+def test_a_whole_table_link_is_one_row_with_the_changed_cell_count(client: TestClient, new_cell: str, change: str) -> None:
+    cells = [["합성 항목", "합성 값"], ["합성 압력", "합성 결과"]]
+    bundle = make_match_bundle(client, tbl(cells), tbl([cells[0], ["합성 압력", new_cell]]))
+    table_unit, old_cells, _ = link_whole_table(client, bundle)
+
+    lines = _read_lines(client, bundle.id)
+
+    ((line, tracking),) = lines  # 표 한 행 — 칸 행이 없다(F4-R5)
+    assert (line["step_no"], line["description"]) == ("Unnumbered table 1", "[Table]")
+    assert (line["to_step_no"], line["change"]) == ("Unnumbered table 1", change)
+    assert tracking["status"] == "Confirmed"
+
+
+def test_a_sentence_sent_into_a_new_table_cell_names_the_row(client: TestClient) -> None:
+    moved = "합성 점검 결과를 기록지에 적는다."
+    bundle = make_match_bundle(client, p(moved), p("Table 2. Synthetic steps", "Caption") + tbl([["C-1", "합성 준비"], ["C-3", moved]]))
+    unit = find_unit(get_view(client, bundle.id, bundle.old_document_id), moved)
+    targets = read_rows(TargetSentence)  # 표 새 문장과 그 칸 · 캡션 새 문장이 한 묶음이라 함께 싣는다
+    (table,) = [row for row in targets if row.kind == "table"]
+    saved = save_group(client, bundle.id, {
+        "action": "confirm", "units": [{"unit_id": unit["id"], "revision": 1, "disposition": "assigned"}],
+        "targets": [
+            {
+                "key": f"t{row.id}", "id": row.id, "revision": row.revision, "kind": row.kind,
+                "source_unit_ids": [unit["id"]] if row.confirmed_text == moved else [],
+            }
+            for row in targets if row.id == table.id or row.parent_target_id == table.id
+        ],
+    })
+    assert saved.status_code == 200, saved.text
+
+    lines = _find_lines(_read_lines(client, bundle.id), unit["display_id"])
+
+    assert [(line["to_step_no"], line["change"]) for line, _ in lines] == [("Table 2 · C-3", "=")]  # F5-R2 꼴 — R C 좌표가 아니다
+
+
+def test_tracking_sheet_lines_up_with_the_first_sheet(client: TestClient) -> None:
+    fx = _setup_outputs_bundle(client)
+
+    workbook = _load(client, fx.bundle_id)
+    first, tracking = workbook["Restructuring"], workbook["Tracking"]
+
+    assert [cell.value for cell in tracking[2]] == [
+        "Row", "Unit ID", "Location", "AI suggestion", "Status", "Confirmed by", "Confirmed at", "Group ID", "Checks",
+    ]
+    assert (tracking["A1"].value, tracking.freeze_panes, tracking.max_row) == ("Status: In progress", "A3", first.max_row)
+    lines = _read_lines(client, fx.bundle_id)
+    rows = [row for _, row in lines]
+    assert [row["row"] for row in rows] == sorted(row["row"] for row in rows) and rows[0]["row"] == 1
+    # 결과물 A 응답과 같은 값 — 단위 줄의 위치 · 상태 · 확정한 사람 · 관계 묶음
+    api_rows = {row["display_id"]: row for row in _get_output(client, fx.bundle_id, "outputs/a", "en") if row["row_kind"] in ("unit", "table")}
+    merged = find_unit(fx.old1, MERGE_1)
+    ((_, merge_row),) = _find_lines(lines, merged["display_id"])
+    api = api_rows[merged["display_id"]]
+    assert (merge_row["location"], merge_row["status"], merge_row["group_id"]) == (
+        f"§{api['location']['section']} · Paragraph · ~p. {api['location']['page']}", "Confirmed", api["group_id"],
+    )
+    assert merge_row["confirmed_by"] == "QA Member (qa.member)" and re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", merge_row["confirmed_at"])
+    assert {row["status"] for row in rows} == {"Confirmed", "Unassigned", "On hold"}

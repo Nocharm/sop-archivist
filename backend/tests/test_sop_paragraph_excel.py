@@ -248,6 +248,18 @@ def test_preview_windows_the_file_rows_around_the_picked_unit() -> None:
     assert preview.rows[0] == sheet.rows[0] and [row.unit_id for row in preview.rows[1:]] == [13, 14, 15, 16, 17]
 
 
+def test_paragraph_sheet_keeps_its_five_columns_and_carries_no_row_meta() -> None:
+    """결과물 Excel의 첫 시트가 첨부 9열로 바뀌어도(F11) 문단 Excel은 같은 시트 모델의 다섯 열 그대로다 — 줄의 화면 정보(meta) · 열의 뜻 · 띠는 싣지 않는다."""
+    lines = [_line(1, "sentence", "합성 문장 하나.", number="1."), _line(2, "sentence", "합성 문장 둘.")]
+
+    sheet = build_paragraph_preview(lines, ParagraphInclude(), "OLD-1", 2)
+
+    assert _texts(sheet)[0] == list(PARAGRAPH_HEADERS) and len(sheet.widths) == len(PARAGRAPH_HEADERS)
+    assert (sheet.column_keys, sheet.bands, sheet.fit_widths) == (None, [], None)
+    assert [(row.unit_id, row.meta) for row in sheet.rows] == [(None, None), (1, None), (2, None)]
+    assert "group_id" not in sheet.rows[1].model_dump()  # 관계 묶음은 Restructuring 줄의 meta로만 간다
+
+
 def test_sheet_names_drop_forbidden_chars_and_never_repeat() -> None:
     taken: set[str] = set()
 

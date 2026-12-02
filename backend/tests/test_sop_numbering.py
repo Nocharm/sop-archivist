@@ -13,6 +13,7 @@ from openpyxl.worksheet.worksheet import Worksheet
 
 from app.sop.constants import MAX_INDENT_LEVEL
 from app.sop.outputs import number_lines
+from app.sop.sheet_model import R_COLUMN_KEYS
 from tests.docx_factory import build_docx, p
 from tests.sop_helpers import (
     AUTHOR,
@@ -538,14 +539,14 @@ def test_excel_leaves_unnumbered_cells_empty_and_italicizes_notes(client: TestCl
     # 생략 줄 — 번호 칸만 비고 기울이지 않는다
     assert (rows[SPLIT_B][number_col - 1].value, rows[SPLIT_B][item_col - 1].font.i) == (None, False)
 
-    sheet_a = workbook["A Comparison"]
-    dest_code_col, confirmed_col = _find_header(sheet_a, "New doc"), _find_header(sheet_a, "New text")
-    a_number_col = _find_header(sheet_a, "No.")
+    # 첫 시트(Restructuring)에는 새 문장 글 칸이 없다 — To-be Step No.는 섹션 번호, 번호 없는 주석 줄은 그 자리 이름이다
+    sheet_a = workbook["Restructuring"]
+    description_col, dest_code_col, step_col = (R_COLUMN_KEYS.index(key) for key in ("description", "doc_no", "to_step_no"))
     duplicate_rows = [
-        (row[dest_code_col - 1].value, row[a_number_col - 1].value, row[confirmed_col - 1].font.i)
-        for row in sheet_a.iter_rows(min_row=3) if row[confirmed_col - 1].value == DUPLICATE
+        (row[dest_code_col].value, row[step_col].value)
+        for row in sheet_a.iter_rows(min_row=3) if row[description_col].value == DUPLICATE
     ]
-    assert duplicate_rows == [("SOP-NEW", "4", False), ("WI-01", None, True)]
+    assert duplicate_rows == [("SOP-NEW", "4"), ("WI-01", "Step 1 · Why")]
 
 
 def _find_header(sheet: Worksheet, header: str) -> int:

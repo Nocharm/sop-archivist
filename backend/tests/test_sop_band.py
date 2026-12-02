@@ -203,13 +203,13 @@ def test_output_a_locates_the_band_heading_with_the_title_only(client: TestClien
     assert (ko["location"]["section"], ko["location"]["place"], ko["source_text"]) == ("7.4", "띠 표", SECTION)
     assert (en["location"]["section"], en["location"]["place"]) == ("7.4", "Band table")
     assert ko["dest_kind"] == "sop"
-    # Excel A의 위치 칸도 같은 위치다(미리보기 라벨은 영어, 뒤에 쪽)
+    # Excel도 같은 자리다 — 첫 시트는 번호 칸 값을 Step No.에, 파싱 자리는 같은 줄의 Tracking Location에(미리보기 라벨은 영어, 뒤에 쪽)
     preview = client.get(f"/api/bundles/{bundle_id}/export/preview", headers=AUTHOR).json()
-    sheet = next(sheet for sheet in preview["sheets"] if sheet["name"] == "A Comparison")
-    texts = [[cell["text"] for cell in row["cells"]] for row in sheet["rows"]]
-    head = next(row for row in texts if "Location" in row)
-    location, old_text = head.index("Location"), head.index("Old text")
-    assert [row[location] for row in texts if row[old_text] == SECTION] == ["§7.4 · Band table · ~p. 1"]
+    sheets = {sheet["name"]: [[cell["text"] for cell in row["cells"]] for row in sheet["rows"]] for sheet in preview["sheets"]}
+    first, tracking = sheets["Restructuring"], sheets["Tracking"]
+    step, description = first[1].index("Step No."), first[1].index("Simple Description")
+    (line,) = [index for index, row in enumerate(first) if row[description] == SECTION]
+    assert (first[line][step], tracking[line][tracking[1].index("Location")]) == ("7.4", "§7.4 · Band table · ~p. 1")
 
 
 def test_follow_renumbering_reaches_the_next_band_chapter_and_the_lines_under_it(client: TestClient) -> None:

@@ -217,12 +217,16 @@ def test_end_to_end_both_entrances(client: TestClient, synthetic: SyntheticBundl
     response = client.get(f"/api/bundles/{run.bundle_id}/export.xlsx", headers=AUTHOR)
     assert response.status_code == 200, response.text
     workbook = load_workbook(BytesIO(response.content))
-    assert workbook.sheetnames == ["A Comparison", "B Flow", "Info", "Documents"]
+    assert workbook.sheetnames == ["Restructuring", "Tracking", "B Flow", "Info", "Documents"]
     cells = [cell for sheet in workbook for row in sheet.iter_rows() for cell in row]
     assert [cell.coordinate for cell in cells if cell.data_type == "f"] == []
-    sheet_a = workbook["A Comparison"]  # 1행 상태, 2행 머리, 3행부터 데이터
-    data_rows = [row for row in sheet_a.iter_rows(min_row=3, values_only=True) if any(value is not None for value in row)]
-    assert len(data_rows) == len(outputs["a"])
+    # 1행 상태, 2행 머리, 3행부터 데이터 — 두 시트는 같은 줄을 같은 행에 싣고, Tracking의 Row는 결과물 A의 의미 묶음 번호다
+    first, tracking = workbook["Restructuring"], workbook["Tracking"]
+    assert first.max_row == tracking.max_row > 2
+    row_numbers = [row[0] for row in tracking.iter_rows(min_row=3, values_only=True)]
+    assert sorted(set(row_numbers)) == sorted({row["row_no"] for row in outputs["a"]})
+    # 짝은 한 행, 표의 캡션 줄은 표 행에 접혀 결과물 A 응답보다 줄이 적다
+    assert len(row_numbers) < len(outputs["a"])
 
     # 9. 검토자 완료 → 완료 뒤 저장은 409
     completed = run.post("/review/complete", {"revision": run.bundle_revision()}, headers=REVIEWER)
@@ -392,3 +396,4 @@ def test_ai_off_still_finishes_the_human_path(client: TestClient, synthetic: Syn
     assert status_code == 200, body
     assert body["status"] == "in_review"
     assert _list_c_items(run.get("/outputs/c")) == _list_expected_c_items(synthetic.expected)
+
