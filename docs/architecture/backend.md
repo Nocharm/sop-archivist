@@ -390,6 +390,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로(계획 1). AI 층은 아�
 - 사람이 숨긴 New 문서 구역은 표시 한 행(`target_hidden_sections`: 문서 · 제목 단위)뿐이다 — 새 문장 · 이음을 지우지 않고 범위도 저장하지 않는다. 저절로 숨긴 줄(잡음 표시 `noise_kind`)은 새 문장이 없어 여기 들지 않는다(손 숨김을 잡음 표시로 하지 않는 까닭: 편집 뒤 `sync_new_doc_targets`가 새 문장을 떼어 지운다).
 - 범위는 읽을 때 지금 단위로 셈한다(`find_section_units`): 제목 아래 다음 같은 · 높은 수준 제목 전까지(표 · 칸 문장 포함), 본문 흐름 안에서만. 단계와 흐름의 끝은 절 경로(`match._plan_targets`)와 같은 것을 쓴다(`segment.read_heading_level`, `constants.TRAILING_PARTS`). 제목 단위가 편집으로 은퇴하거나 문장이 되면 그 행은 읽지 않는다(숨김이 풀린 셈).
 - **숨긴 새 문장을 빼야 하는 읽기는 `load_hidden_target_ids(session, bundle_id)` 하나를 부른다**(공용 계약 C4, 숨김 행이 없는 묶음은 질의 한 번으로 빈 집합) — 범위 규칙을 다른 곳에 다시 쓰지 않는다. 문서 보기는 `load_hidden_sections`로 구역마다 `{id, heading_unit_id, sentence_count, unit_ids}`를 싣는다.
+- 쓰기는 `hide_section` · `unhide_section` 둘뿐이고 표시 행 말고는 아무 행도 쓰지 않는다. 라우트(`sop_documents.py` `POST/DELETE …/hidden-sections`)가 `record_snapshot_step`으로 감싸 Assign 되돌리기 한 단계가 된다 — `decision_steps.TRACKED_TABLES`에 이 표가 들어 있어 되돌리기 엔진이 행을 넣고 지운다(이 표가 없던 때의 단계는 그 키가 없어 빈 것으로 읽는다). 숨길 문장에 이음이 있으면 `confirm` 없이는 409 `hidden_section_has_links`.
 
 ## 13. SOP 데모·E2E는 한 벌의 몰이를 쓴다
 

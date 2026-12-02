@@ -15,15 +15,14 @@ from app.sop.hidden_sections import (
     load_hidden_sections,
     load_hidden_target_ids,
 )
-from app.sop.models import TargetHiddenSection, TargetSentence, Unit
+from app.sop.models import TargetHiddenSection, TargetSentence, TargetSource, Unit, UnitDecision
 from tests.access_helpers import run_in_session
 from tests.ai_fixtures import MatchBundle, make_match_bundle
 from tests.docx_factory import p, tbl
-from tests.sop_helpers import find_unit, get_view
+from tests.sop_helpers import AUTHOR, REVIEWER, find_unit, get_view
 
 pytestmark = pytest.mark.usefixtures("clean_sop")
 
-OLD_BODY = p("합성 옛 문장 하나.") + p("합성 옛 문장 둘.")
 SUMMARY = "1. 합성 개정 요약"
 SUMMARY_LINE = "합성 요약 문장이다."
 SUB = "1.1 합성 하위 절"
@@ -31,6 +30,10 @@ SUB_LINE = "합성 하위 문장이다."
 CELLS = [["합성 항목", "합성 값"], ["합성 압력", "합성 결과"]]
 BODY = "2. 합성 본문"
 BODY_LINE = "합성 본문 문장이다."
+OLD_ONLY = "합성 옛 문장 하나."
+# Old의 두 문장은 New의 숨길 절 · 남는 절 문장과 글이 같다(같은 글자 확정으로 잇는다)
+OLD_BODY = p(SUMMARY_LINE) + p(BODY_LINE) + p(OLD_ONLY)
+SESSION = "hidden-sections-test"
 NEW_BODY = (
     p(SUMMARY, "Heading1") + p(SUMMARY_LINE) + p(SUB, "Heading2") + p(SUB_LINE) + tbl(CELLS)
     + p(BODY, "Heading1") + p(BODY_LINE)
@@ -177,3 +180,144 @@ def test_the_view_lists_hidden_sections_of_a_new_document(client: TestClient) ->
     assert section["id"] == hidden_id and section["heading_unit_id"] == heading_id and section["sentence_count"] == 5
     texts = {unit["id"]: unit["text"] for unit in view["units"]}
     assert {texts[unit_id] for unit_id in section["unit_ids"]} - {""} == {SUB_LINE, *CELLS[0], *CELLS[1]}
+
+
+# --- 쓰기 ---
+
+
+def _post(client: TestClient, bundle: MatchBundle, heading_unit_id: int, *, document_id: int | None = None, **body: object):
+    doc_id = bundle.new_document_id if document_id is None else document_id
+    return client.post(
+        f"/api/bundles/{bundle.id}/documents/{doc_id}/hidden-sections",
+        json={"heading_unit_id": heading_unit_id, **body}, headers=AUTHOR,
+    )
+
+
+def _delete(client: TestClient, bundle: MatchBundle, hidden_id: int, undo: dict | None = None):
+    return client.request(
+        "DELETE", f"/api/bundles/{bundle.id}/documents/{bundle.new_document_id}/hidden-sections/{hidden_id}",
+        json=None if undo is None else {"undo": undo}, headers=AUTHOR,
+    )
+
+
+def _step(client: TestClient, bundle: MatchBundle, direction: str) -> dict:
+    response = client.post(f"/api/bundles/{bundle.id}/decisions/{direction}", json={"session": SESSION}, headers=AUTHOR)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _confirm_identical(client: TestClient, bundle: MatchBundle) -> int:
+    """글이 같은 Old · New 문장을 모두 이어 확정한다 — 이은 수."""
+    candidates = client.get(f"/api/bundles/{bundle.id}/match/identical-candidates", headers=AUTHOR).json()
+    items = [
+        {key: item[key] for key in ("unit_id", "unit_revision", "target_id", "target_revision")} for item in candidates
+    ]
+    response = client.post(f"/api/bundles/{bundle.id}/match/bulk-confirm", json={"identical": items}, headers=AUTHOR)
+    assert response.status_code == 200, response.text
+    return len(items)
+
+
+def _count_rows(bundle_id: int) -> dict[str, int]:
+    """판단 · 새 문장 · 이음 행 수 — 숨기기가 지우는 행이 없는지 본다."""
+
+    async def _count(session: AsyncSession) -> dict[str, int]:
+        targets = select(TargetSentence.id).where(TargetSentence.bundle_id == bundle_id)
+        return {
+            "targets": len((await session.scalars(targets)).all()),
+            "sources": len((await session.execute(select(TargetSource).where(TargetSource.target_id.in_(targets)))).all()),
+            "decisions": len((await session.scalars(select(UnitDecision).where(UnitDecision.bundle_id == bundle_id))).all()),
+        }
+
+    return run_in_session(_count)
+
+
+def _list_hidden(client: TestClient, bundle: MatchBundle) -> list[dict]:
+    return get_view(client, bundle.id, bundle.new_document_id)["hidden_sections"]
+
+
+def test_hiding_a_heading_adds_one_section_and_twice_is_the_same_row(client: TestClient) -> None:
+    bundle = make_match_bundle(client, OLD_BODY, NEW_BODY)
+    heading_id = find_unit(get_view(client, bundle.id, bundle.new_document_id), SUMMARY)["id"]
+
+    first = _post(client, bundle, heading_id)
+    second = _post(client, bundle, heading_id)
+
+    assert first.status_code == 201, first.text
+    assert first.json()["heading_unit_id"] == heading_id and first.json()["sentence_count"] == 6
+    assert first.json()["link_count"] == 0
+    assert second.status_code == 201 and second.json()["id"] == first.json()["id"]
+    assert [section["id"] for section in _list_hidden(client, bundle)] == [first.json()["id"]]
+
+
+def test_only_a_body_heading_of_a_new_document_can_be_hidden(client: TestClient) -> None:
+    bundle = make_match_bundle(client, OLD_BODY, NEW_BODY)
+    new_view = get_view(client, bundle.id, bundle.new_document_id)
+    old_view = get_view(client, bundle.id, bundle.old_document_id)
+
+    sentence = _post(client, bundle, find_unit(new_view, SUMMARY_LINE)["id"])
+    other_doc = _post(client, bundle, find_unit(old_view, OLD_ONLY)["id"])
+    old_side = _post(client, bundle, find_unit(old_view, OLD_ONLY)["id"], document_id=bundle.old_document_id)
+
+    for response in (sentence, other_doc, old_side):
+        assert response.status_code == 422 and response.json()["detail"]["code"] == "not_a_section_heading", response.text
+    assert _list_hidden(client, bundle) == []
+
+
+def test_a_reviewer_cannot_hide(client: TestClient) -> None:
+    bundle = make_match_bundle(client, OLD_BODY, NEW_BODY)
+    heading_id = find_unit(get_view(client, bundle.id, bundle.new_document_id), SUMMARY)["id"]
+
+    response = client.post(
+        f"/api/bundles/{bundle.id}/documents/{bundle.new_document_id}/hidden-sections",
+        json={"heading_unit_id": heading_id}, headers=REVIEWER,
+    )
+
+    assert response.status_code == 403
+
+
+def test_a_section_with_links_asks_first_and_hiding_deletes_nothing(client: TestClient) -> None:
+    bundle = make_match_bundle(client, OLD_BODY, NEW_BODY)
+    assert _confirm_identical(client, bundle) == 2
+    heading_id = find_unit(get_view(client, bundle.id, bundle.new_document_id), SUMMARY)["id"]
+    before = _count_rows(bundle.id)
+
+    asked = _post(client, bundle, heading_id)
+
+    assert asked.status_code == 409 and asked.json()["detail"] == {"code": "hidden_section_has_links", "link_count": 1}
+    assert _list_hidden(client, bundle) == []
+
+    hidden = _post(client, bundle, heading_id, confirm=True)
+
+    assert hidden.status_code == 201 and hidden.json()["link_count"] == 1
+    assert _count_rows(bundle.id) == before
+
+
+def test_unhiding_removes_the_row_and_an_unknown_id_is_not_found(client: TestClient) -> None:
+    bundle = make_match_bundle(client, OLD_BODY, NEW_BODY)
+    heading_id = find_unit(get_view(client, bundle.id, bundle.new_document_id), SUMMARY)["id"]
+    hidden_id = _post(client, bundle, heading_id).json()["id"]
+
+    assert _delete(client, bundle, hidden_id).status_code == 204
+    assert _list_hidden(client, bundle) == []
+    missing = _delete(client, bundle, hidden_id)
+    assert missing.status_code == 404 and missing.json()["detail"]["code"] == "hidden_section_not_found"
+
+
+def test_hide_and_unhide_are_each_one_undo_step(client: TestClient) -> None:
+    bundle = make_match_bundle(client, OLD_BODY, NEW_BODY)
+    heading_id = find_unit(get_view(client, bundle.id, bundle.new_document_id), SUMMARY)["id"]
+    undo = {"session": SESSION}
+
+    hidden_id = _post(client, bundle, heading_id, undo=undo).json()["id"]
+    undone = _step(client, bundle, "undo")
+
+    assert undone["op"] == "hide_section" and _list_hidden(client, bundle) == []
+
+    redone = _step(client, bundle, "redo")
+
+    # 다시 하면 같은 행이 돌아온다 — 화면이 든 id로 풀 수 있다
+    assert redone["op"] == "hide_section" and [section["id"] for section in _list_hidden(client, bundle)] == [hidden_id]
+
+    assert _delete(client, bundle, hidden_id, undo).status_code == 204
+    assert _step(client, bundle, "undo")["op"] == "unhide_section"
+    assert [section["id"] for section in _list_hidden(client, bundle)] == [hidden_id]

@@ -8,14 +8,17 @@
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Any
 
-from pydantic import BaseModel, Field
-from sqlalchemy import case, func, select
+from pydantic import BaseModel
+from sqlalchemy import case, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.clock import now
 from app.sop.constants import TRAILING_PARTS
 from app.sop.detach import CONFIRMED, ORIGIN_NEW_DOC
+from app.sop.errors import raise_rule
+from app.sop.events import record_event
 from app.sop.groups import select_in_chunks
 from app.sop.models import (
     Document,
@@ -68,8 +71,9 @@ class HiddenSectionOut(BaseModel):
     unit_ids: list[int]
 
 
-class HiddenSectionIn(BaseModel):
-    heading_unit_id: Annotated[int, Field(ge=1)]
+class HiddenSectionResult(HiddenSectionOut):
+    # 숨긴 문장에 걸린 이음 수 — 지우지 않고 그대로 둔다(그 Old 줄은 다시 할 일이 된다, D10)
+    link_count: int
 
 
 # --- 범위(순수) ---
@@ -280,4 +284,78 @@ async def load_reopened_unit_ids(
     return find_reopened_unit_ids(
         ((unit_id, target_id) for unit_id, target_id in links), hidden_target_ids=hidden,
         decided_unit_ids={row[0] for row in decided},
+    )
+
+
+# --- 쓰기 ---
+
+
+def _to_result(section: HiddenSection, link_count: int) -> HiddenSectionResult:
+    return HiddenSectionResult(
+        id=section.id, heading_unit_id=section.heading_unit_id, sentence_count=section.sentence_count,
+        unit_ids=list(section.unit_ids), link_count=link_count,
+    )
+
+
+async def _count_links(session: AsyncSession, unit_ids: Collection[int]) -> int:
+    """그 New 단위들의 새 문장에 걸린 이음(출처 연결) 수."""
+    target_ids = await _load_target_ids(session, unit_ids) if unit_ids else frozenset()
+    counts = await select_in_chunks(
+        session,
+        lambda chunk: select(func.count()).select_from(TargetSource).where(TargetSource.target_id.in_(chunk)),
+        target_ids,
+    )
+    return sum(row[0] for row in counts)
+
+
+async def hide_section(
+    session: AsyncSession, document: Document, heading_unit_id: int, *, confirm: bool, actor: str
+) -> HiddenSectionResult:
+    """New 문서의 본문 제목 하나와 그 아래를 숨긴다 — 표시 한 행만 쓰고 새 문장 · 이음은 그대로 둔다. 잠금 · 커밋은 호출부가 한다.
+
+    본문 제목이 아니면 422 not_a_section_heading. 숨길 문장에 이음이 있으면 confirm 없이는 409 hidden_section_has_links{link_count}로
+    화면이 먼저 묻는다(F9-R4). 이미 숨긴 제목이면 그 행을 그대로 돌려준다(두 번 눌러도 한 행).
+    """
+    rows = (await _load_section_rows(session, [document.id])).get(document.id, []) if document.side == "new" else []
+    found = find_section_units(rows, [heading_unit_id])
+    if heading_unit_id not in found:
+        raise_rule(422, "not_a_section_heading", unit_id=heading_unit_id)
+    link_count = await _count_links(session, found[heading_unit_id])
+    existing = await session.scalar(
+        select(TargetHiddenSection.id).where(
+            TargetHiddenSection.document_id == document.id, TargetHiddenSection.heading_unit_id == heading_unit_id
+        )
+    )
+    if existing is None:
+        if link_count > 0 and not confirm:
+            raise_rule(409, "hidden_section_has_links", link_count=link_count)
+        mark = TargetHiddenSection(
+            document_id=document.id, heading_unit_id=heading_unit_id, created_by=actor, created_at=now()
+        )
+        session.add(mark)
+        await session.flush()
+        existing = mark.id
+        record_event(
+            session, bundle_id=document.bundle_id, actor=actor, action="section.hide", target_type="unit",
+            target_ids=[heading_unit_id], detail={"document_id": document.id, "link_count": link_count},
+        )
+    countable = {row.id for row in rows if row.kind in SENTENCE_KINDS and row.noise_kind is None}
+    unit_ids = found[heading_unit_id]
+    count = sum(1 for unit_id in unit_ids if unit_id in countable)
+    return _to_result(HiddenSection(existing, document.id, heading_unit_id, unit_ids, count), link_count)
+
+
+async def unhide_section(session: AsyncSession, document: Document, hidden_id: int, *, actor: str) -> None:
+    """숨김 한 행을 지운다 — 그 구역의 문장 · 이음이 그대로 돌아온다. 그 문서의 행이 아니면 404. 잠금 · 커밋은 호출부가 한다."""
+    heading_unit_id = await session.scalar(
+        select(TargetHiddenSection.heading_unit_id).where(
+            TargetHiddenSection.id == hidden_id, TargetHiddenSection.document_id == document.id
+        )
+    )
+    if heading_unit_id is None:
+        raise_rule(404, "hidden_section_not_found", hidden_id=hidden_id)
+    await session.execute(delete(TargetHiddenSection).where(TargetHiddenSection.id == hidden_id))
+    record_event(
+        session, bundle_id=document.bundle_id, actor=actor, action="section.unhide", target_type="unit",
+        target_ids=[heading_unit_id], detail={"document_id": document.id},
     )

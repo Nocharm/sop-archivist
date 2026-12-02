@@ -31,7 +31,7 @@ from app.sop.caption_refs import (
 )
 from app.sop.constants import LANGUAGE_LAYOUTS, MEMBER_ROLES
 from app.sop.counterparts import build_table_facts, count_table_langs
-from app.sop.decision_steps import dump_bundle_state, record_snapshot_step, record_unit_edit_step
+from app.sop.decision_steps import UndoMetaIn, dump_bundle_state, record_snapshot_step, record_unit_edit_step
 from app.sop.detach import detach_units, find_units_needing_confirm
 from app.sop.drawing_image import render_drawing_png
 from app.sop.editing import (
@@ -55,7 +55,13 @@ from app.sop.ai.doc_meta_job import build_ai_meta, enqueue_doc_meta, load_open_d
 from app.sop.ai.match_jobs import PLAN_ORIGIN_UPLOAD, enqueue_auto_plan
 from app.sop.ai.split import load_open_split_suggestion_ids
 from app.sop.filename import parse_file_name
-from app.sop.hidden_sections import HiddenSectionOut, load_hidden_sections
+from app.sop.hidden_sections import (
+    HiddenSectionOut,
+    HiddenSectionResult,
+    hide_section,
+    load_hidden_sections,
+    unhide_section,
+)
 from app.sop.errors import check_revision, raise_rule
 from app.sop.excel_export import build_export_file_name
 from app.sop.extract.drawing import SIGNAL_DRAWING, list_drawing_texts
@@ -1075,6 +1081,58 @@ async def delete_unit_pair(
     result = UnpairResult(document_revision=document.revision, pair=None, released_unit_ids=released)
     await session.commit()
     return result
+
+
+class HiddenSectionUndoIn(BaseModel):
+    # Assign의 되돌리기 기록에 한 단계로 남긴다 — 없으면 기록하지 않는다
+    undo: UndoMetaIn | None = None
+
+
+class HiddenSectionIn(HiddenSectionUndoIn):
+    model_config = ConfigDict(extra="forbid")
+
+    heading_unit_id: Annotated[int, Field(ge=1, le=MAX_DB_INT)]
+    # 숨길 문장에 이음이 있어도 숨긴다 — 없으면 409 hidden_section_has_links로 화면이 먼저 묻는다
+    confirm: bool = False
+
+
+@router.post("/{bundle_id}/documents/{doc_id}/hidden-sections", response_model=HiddenSectionResult, status_code=201)
+async def hide_document_section(
+    body: HiddenSectionIn,
+    doc_id: IdPath,
+    ctx: BundleContext = Depends(_require_author),
+    session: AsyncSession = Depends(get_session),
+) -> HiddenSectionResult:
+    """New 문서의 제목 하나와 그 아래를 숨긴다(F9) — 문서를 바꾸지 않아 revision 없이 표시 한 행만 쓰고, 되돌리기 한 단계로 남긴다."""
+    await lock_bundle(session, ctx.bundle)
+    ensure_editable(ctx.bundle)
+    document = await _get_document(session, ctx.bundle.id, doc_id)
+    result = await record_snapshot_step(
+        session, ctx.bundle, ctx.login_id, body.undo, "hide_section",
+        lambda: hide_section(session, document, body.heading_unit_id, confirm=body.confirm, actor=ctx.login_id),
+    )
+    await session.commit()
+    return result
+
+
+@router.delete("/{bundle_id}/documents/{doc_id}/hidden-sections/{hidden_id}", status_code=204)
+async def unhide_document_section(
+    doc_id: IdPath,
+    hidden_id: IdPath,
+    body: HiddenSectionUndoIn | None = None,
+    ctx: BundleContext = Depends(_require_author),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    """숨김을 푼다 — 그 구역의 문장과 이음이 그대로 돌아온다. 되돌리기 한 단계."""
+    await lock_bundle(session, ctx.bundle)
+    ensure_editable(ctx.bundle)
+    document = await _get_document(session, ctx.bundle.id, doc_id)
+    await record_snapshot_step(
+        session, ctx.bundle, ctx.login_id, body.undo if body else None, "unhide_section",
+        lambda: unhide_section(session, document, hidden_id, actor=ctx.login_id),
+    )
+    await session.commit()
+    return Response(status_code=204)
 
 
 class CounterpartIn(BaseModel):
