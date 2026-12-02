@@ -2220,9 +2220,9 @@ await runStep("assign: written New document - identical, link by clicking, split
   const second = page.locator(`[data-testid="${await unpicked.first().getAttribute("data-testid")}"]`);
   const secondLang = await second.getAttribute("data-lang");
   await second.locator(".new-text").click({ modifiers: [multi] });
-  // 더한 박스가 마지막에 누른 것(data-sel)이고 먼저 고른 박스는 여럿 고른 표시(.su[data-pick] - Ctrl은 New 고름 한 벌, Shift로 더한 박스만 data-check 덩어리)로 남는다
+  // 더한 박스가 마지막에 누른 것(data-sel)이고 먼저 고른 박스는 Old 여럿 고름과 같은 덩어리 표시(data-check)로 남는다 - New도 Ctrl · Shift 고름이 한 벌이다
   await page.locator(`[data-testid="${await second.getAttribute("data-testid")}"][data-sel]`).waitFor({ timeout: T });
-  check("Ctrl+click adds a second sentence", (await firstLine.locator(".su[data-pick]").count()) > 0 && (await second.locator('[data-testid="assign-pick-bar-link"]').count()) === 1);
+  check("Ctrl+click adds a second sentence", (await firstLine.getAttribute("data-check")) !== null && (await second.locator('[data-testid="assign-pick-bar-link"]').count()) === 1);
   check(
     "a sentence in another language is not locked",
     !rowLangs.includes(secondLang) && (await second.getAttribute("data-sel")) !== null && (await second.locator('[data-testid="assign-pick-bar-link"]').getAttribute("aria-disabled")) === null,
@@ -2729,6 +2729,94 @@ await runStep("assign: Shift+G range pick - J J reach three rows, K takes one ba
     check("after the range ends J only moves - the picks do not grow", (await getText(page, "assign-bulk")).includes("2 rows picked") && (await band.count()) === 0, await getText(page, "assign-bulk"));
     await page.keyboard.press("Escape");
     await page.locator('[data-testid="assign-bulk"]').waitFor({ state: "detached", timeout: T });
+  } finally {
+    // 검사 수를 늘리지 않게 지우기는 검사 대신 실패를 던진다(removeShapeBundle은 검사 하나를 더한다)
+    const bundle = await (await page.request.get(api, { headers })).json();
+    const removed = await page.request.delete(`${api}?revision=${bundle.revision}`, { headers });
+    if (!removed.ok()) throw new Error(`synthetic bundle ${created.id} not removed: ${removed.status()}`);
+  }
+});
+
+// New 여럿 고르기(F3 보완, 2단계 확인표) - New도 Old와 같은 손짓이다: 그냥 클릭 하나, Shift+클릭 범위(J/K 차례), Ctrl/⌘+클릭 하나 빼기, ⇧G 다음 J/K 범위, Esc는 여럿 고름만 푼다.
+// 한 단으로 연 New에서도 Shift+클릭 범위와 ⇧G가 된다. 떨어진 시드 문장으로는 범위의 수가 정해지지 않아 합성 docx 둘(이웃한 문장 여섯)을 새 묶음에 올려 보고 끝에 묶음을 지운다
+await runStep("assign: New boxes pick like Old rows - Shift+click range, Ctrl takes one out, Shift+G with J/K, and the same in the New document alone", { devUser: "dev.admin" }, async ({ page }) => {
+  const headers = { "X-Dev-User": "dev.admin" };
+  const backend = resolve(SCRIPT_DIR, "../../../backend");
+  const oldFile = resolve(SHOT_DIR, "SYNTHETIC_OLD-96_new_pick.docx");
+  const newFile = resolve(SHOT_DIR, "SYNTHETIC_SOP-96_new_pick.docx");
+  const build = [
+    "import sys",
+    "from tests.docx_factory import build_docx, p",
+    "body = p('5. 절차', 'Heading1') + p('탱크를 비운다.') + p('밸브를 닫는다.') + p('펌프를 끈다.') + p('압력을 확인한다.') + p('온도를 기록한다.') + p('합성 장비를 끈다.')",
+    "open(sys.argv[1], 'wb').write(build_docx(body))",
+    "open(sys.argv[2], 'wb').write(build_docx(body, headers=[p('합성 새 문서')]))",
+  ].join("\n");
+  execFileSync(findBackendPython(), ["-c", build, oldFile, newFile], { cwd: backend, stdio: "inherit" });
+  const created = await (await page.request.post(`${BASE}/api/bundles`, { headers, data: { title: "SYNTHETIC New multi-pick", is_synthetic: true } })).json();
+  const api = `${BASE}/api/bundles/${created.id}`;
+  try {
+    const mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    await page.request.post(`${api}/documents`, { headers, multipart: { side: "old", file: { name: "SYNTHETIC_OLD-96_new_pick.docx", mimeType: mime, buffer: readFileSync(oldFile) } } });
+    await page.request.post(`${api}/documents`, { headers, multipart: { side: "new", doc_type: "sop", file: { name: "SYNTHETIC_SOP-96_new_pick.docx", mimeType: mime, buffer: readFileSync(newFile) } } });
+    await page.goto(`${BASE}/bundles/${created.id}/assign`);
+    await wait(page, "assign-bar");
+    if ((await page.locator('[data-testid="assign-new"]').count()) === 0) await page.locator('[data-testid="assign-view-two"]').click();
+    const picks = page.locator('[data-pane="new"] [data-testid^="assign-new-pick-"]');
+    await picks.first().waitFor({ timeout: T });
+    // 본문의 New 문장 - 화면 차례로 이웃한다(제목 다음 여섯)
+    const targets = await picks.evaluateAll((els) => els.map((el) => Number(el.dataset.testid.replace("assign-new-pick-", ""))));
+    check("the written New document shows six sentences next to each other", targets.length >= 6, JSON.stringify(targets));
+    if (targets.length < 6) return;
+    const [t0, t1, t2, t3, t4] = targets;
+    const pickText = (id) => page.locator(`[data-testid="assign-new-pick-${id}"]`);
+    const checkedNew = async () => (await page.locator('[data-pane="new"] [data-strip-unit][data-check]').evaluateAll((els) => els.map((el) => el.dataset.testid ?? ""))).sort().join(",");
+    const want = (...ids) => ids.map((id) => `assign-new-${id}`).sort().join(",");
+    const waitPicked = (n) => page.waitForFunction((text) => (document.querySelector('[data-testid="assign-bulk-new"]')?.textContent ?? "").includes(text), `${n} rows picked`, { timeout: T });
+    const band = page.locator('[data-testid="assign-key-range"]');
+    await pickText(t0).click();
+    await page.locator(`[data-testid="assign-new-${t0}"][data-sel]`).waitFor({ timeout: T });
+    await pickText(t2).click({ modifiers: ["Shift"] });
+    await waitPicked(3);
+    check("Shift+click on a New box picks from the box picked before to it - three boxes, the top bar counts them and no bar is drawn under a box", (await checkedNew()) === want(t0, t1, t2) && (await page.locator('[data-testid="assign-pick-bar"]').count()) === 0, JSON.stringify({ checked: await checkedNew(), bulk: await getText(page, "assign-bulk-new") }));
+    await pickText(t1).click({ modifiers: [PICK_MULTI] });
+    await waitPicked(2);
+    check("Ctrl+click takes one New box out of the picks", (await checkedNew()) === want(t0, t2), await checkedNew());
+    await page.keyboard.press("Escape");
+    await page.locator('[data-testid="assign-bulk-new"]').waitFor({ state: "detached", timeout: T });
+    check("Esc drops the New multi-pick and keeps the New pick", (await page.locator('[data-pane="new"] [data-strip-unit][data-sel]').count()) === 1 && (await checkedNew()) === "", await checkedNew());
+    await page.keyboard.press("Shift+G");
+    await band.waitFor({ timeout: T });
+    await page.keyboard.press("j");
+    await page.keyboard.press("j");
+    await waitPicked(3);
+    check("Shift+G on a New box starts a range and J J reach three boxes", (await checkedNew()) === want(t2, t3, t4), await checkedNew());
+    await page.keyboard.press("k");
+    await waitPicked(2);
+    await page.keyboard.press("Shift+G");
+    await band.waitFor({ state: "detached", timeout: T });
+    check("K takes one back and Shift+G ends the range - the two boxes stay picked", (await checkedNew()) === want(t2, t3) && (await getText(page, "assign-bulk-new")).includes("2 rows picked"), await checkedNew());
+    await page.keyboard.press("Escape");
+    await page.locator('[data-testid="assign-bulk-new"]').waitFor({ state: "detached", timeout: T });
+    // 한 단으로 연 New - 왼쪽 용지가 그 문서다. 같은 손짓과 ⇧G
+    await page.locator('[data-testid="assign-new-edit-original"]').click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="assign-old-tag"]')?.textContent?.includes("New") ?? false, null, { timeout: T });
+    const soloBoxes = await page.locator('[data-pane="old"] .strip[data-strip-unit]').evaluateAll((els) => els.map((el) => Number(el.dataset.stripUnit)));
+    const soloChecked = async () => (await page.locator('[data-pane="old"] .strip[data-strip-unit][data-check]').evaluateAll((els) => els.map((el) => Number(el.dataset.stripUnit)))).join(",");
+    const [s1, s2, s3, s4] = soloBoxes.slice(-4);
+    await page.locator(`[data-testid="assign-paper-unit-${s1}"]`).first().click();
+    await page.locator(`[data-testid="assign-paper-piece-${s1}"][data-sel]`).waitFor({ timeout: T });
+    await page.locator(`[data-testid="assign-paper-unit-${s3}"]`).first().click({ modifiers: ["Shift"] });
+    await waitPicked(3);
+    check("in the New document opened alone Shift+click picks a range too", soloBoxes.length >= 4 && (await soloChecked()) === [s1, s2, s3].join(","), JSON.stringify({ boxes: soloBoxes, checked: await soloChecked() }));
+    await page.keyboard.press("Escape");
+    await page.locator('[data-testid="assign-bulk-new"]').waitFor({ state: "detached", timeout: T });
+    await page.keyboard.press("Shift+G");
+    await band.waitFor({ timeout: T });
+    await page.keyboard.press("j");
+    await waitPicked(2);
+    check("in the New document opened alone Shift+G and J pick a range as well", (await soloChecked()) === [s3, s4].join(","), await soloChecked());
+    await page.keyboard.press("Shift+G");
+    await page.keyboard.press("Escape");
   } finally {
     // 검사 수를 늘리지 않게 지우기는 검사 대신 실패를 던진다(removeShapeBundle은 검사 하나를 더한다)
     const bundle = await (await page.request.get(api, { headers })).json();
@@ -3264,13 +3352,14 @@ await runStep("assign: a click on blank paper drops both picks, Esc keeps the Ol
   await ctx.link.waitFor({ state: "detached", timeout: T });
   const afterEsc = { newSel: await page.locator(`[data-testid="assign-new-${t1}"]`).getAttribute("data-sel"), oldSel: await page.locator(`[data-testid="assign-paper-piece-${a}"]`).getAttribute("data-sel"), host: await ctx.readBarHost() };
   check("Esc lets the New pick go and keeps the Old pick with its bar", afterEsc.newSel === null && afterEsc.oldSel !== null && afterEsc.host === `assign-paper-piece-${a}`, JSON.stringify(afterEsc));
-  // New에서도 Shift+클릭으로 여럿 고른다 - 위쪽 줄은 수만 보이고 단추 줄은 뜨지 않는다
+  // New에서도 Old처럼 Ctrl(맥 ⌘)+클릭으로 여럿 고른다(처음엔 고르고 있던 박스도 함께) - 위쪽 줄은 수를, 마지막에 누른 박스 아래 단추 줄은 골라 둔 Old 줄을 그 New 모두에 잇는다.
+  // Shift+클릭은 이제 범위라(J/K 차례) 이 시드의 떨어진 문장 셋으로는 수가 정해지지 않는다 - 범위는 합성 문서로 따로 본다("New boxes pick like Old rows")
   await ctx.clickNew(t1);
   await ctx.waitLink("link");
-  await ctx.clickNew(t2, ["Shift"]);
-  await ctx.clickNew(t3, ["Shift"]);
-  await wait(page, "assign-bulk-new");
-  check("Shift+press picks several New boxes, the top bar shows the count and no bar is drawn", (await getText(page, "assign-bulk-new")).includes("2") && (await page.locator('[data-testid="assign-pick-bar"]').count()) === 0, await getText(page, "assign-bulk-new"));
+  await ctx.clickNew(t2, [PICK_MULTI]);
+  await ctx.clickNew(t3, [PICK_MULTI]);
+  await page.waitForFunction(() => (document.querySelector('[data-testid="assign-bulk-new"]')?.textContent ?? "").includes("3 rows picked"), null, { timeout: T });
+  check("Ctrl+press picks several New boxes, the top bar shows the count and the bar under the last box links the Old row to them", (await getText(page, "assign-bulk-new")).includes("3 rows picked") && (await ctx.readBarHost()) === `assign-new-${t3}`, JSON.stringify({ bulk: await getText(page, "assign-bulk-new"), host: await ctx.readBarHost() }));
   const point = await ctx.clickBlank("old");
   await page.locator('[data-testid="assign-bulk-new"]').waitFor({ state: "detached", timeout: T }).catch(() => {});
   const afterBlank = { point, picks: await page.locator(".assign-panes :is(.strip, .cell-piece)[data-sel]").count(), bar: await page.locator('[data-testid="assign-pick-bar"]').count(), bulk: await page.locator('[data-testid="assign-bulk-new"]').count(), prompt: await page.locator('[data-testid="assign-pick-prompt"]').count() };
