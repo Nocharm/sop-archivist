@@ -3118,6 +3118,7 @@
 "warnings":[]
 },
 "has_number_ranges":true,
+"hidden_sections":[],
 "pairs":[
 {
 "id":1,
@@ -4717,6 +4718,7 @@
 "warnings":[]
 },
 "has_number_ranges":true,
+"hidden_sections":[],
 "pairs":[
 {
 "id":7,
@@ -5058,6 +5060,7 @@
 "change_type":null,
 "doc_code":"NEW-900002",
 "figure":null,
+"is_hidden":false,
 "kind":"sentence",
 "lang":"ko",
 "new_unit_id":36,
@@ -5080,6 +5083,7 @@
 "change_type":null,
 "doc_code":"NEW-900002",
 "figure":null,
+"is_hidden":false,
 "kind":"sentence",
 "lang":"en",
 "new_unit_id":37,
@@ -5102,6 +5106,7 @@
 "change_type":null,
 "doc_code":"NEW-900002",
 "figure":null,
+"is_hidden":false,
 "kind":"sentence",
 "lang":"ko",
 "new_unit_id":38,
@@ -5124,6 +5129,7 @@
 "change_type":null,
 "doc_code":"NEW-900002",
 "figure":null,
+"is_hidden":false,
 "kind":"sentence",
 "lang":"en",
 "new_unit_id":39,
@@ -5146,6 +5152,7 @@
 "change_type":null,
 "doc_code":"NEW-900002",
 "figure":null,
+"is_hidden":false,
 "kind":"sentence",
 "lang":"ko",
 "new_unit_id":40,
@@ -5168,6 +5175,7 @@
 "change_type":null,
 "doc_code":"NEW-900002",
 "figure":null,
+"is_hidden":false,
 "kind":"sentence",
 "lang":"en",
 "new_unit_id":41,

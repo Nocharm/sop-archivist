@@ -60,6 +60,7 @@ from app.sop.hidden_sections import (
     HiddenSectionResult,
     hide_section,
     load_hidden_sections,
+    load_reopened_unit_ids,
     unhide_section,
 )
 from app.sop.errors import check_revision, raise_rule
@@ -575,11 +576,14 @@ async def build_document_view(session: AsyncSession, document: Document) -> Docu
         .order_by(Unit.pos_seq, Unit.pos_start, Unit.id)
     )).all()
     decisions: dict[int, UnitDecision] = {}
+    reopened: frozenset[int] = frozenset()
     if document.side == "old":
         rows = await session.scalars(
             select(UnitDecision).join(Unit, Unit.id == UnitDecision.unit_id).where(Unit.extraction_id == extraction.id)
         )
         decisions = {decision.unit_id: decision for decision in rows}
+        # 숨긴 New 문장에만 이어진 줄은 다시 할 일로 보인다(D10)
+        reopened = await load_reopened_unit_ids(session, [document.bundle_id])
     pairs = await _load_view_pairs(session, document.id)
     created_lists = (
         await session.execute(
@@ -645,7 +649,7 @@ async def build_document_view(session: AsyncSession, document: Document) -> Docu
                 table_id=unit.table_id,
                 row_index=unit.row_index,
                 group_unit_id=unit.group_unit_id,
-                status=get_cover_status(unit, decisions) if document.side == "old" else None,
+                status=get_cover_status(unit, decisions, reopened) if document.side == "old" else None,
                 pair_id=pair_by_unit.get(unit.id),
                 is_edited=unit.id in edited_ids,
                 can_unmerge=unit.id in merged_ids,

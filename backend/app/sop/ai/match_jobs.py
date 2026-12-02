@@ -44,6 +44,7 @@ from app.sop.decisions import load_cell_positions, load_table_shapes
 from app.sop.detach import ORIGIN_NEW_DOC, UNASSIGNED
 from app.sop.errors import raise_rule
 from app.sop.groups import BUNDLE_UNIT_KINDS, TABLE_UNIT_KINDS, select_in_chunks
+from app.sop.hidden_sections import load_hidden_target_ids
 from app.sop.match import list_identical_candidates
 from app.sop.models import (
     AiJob,
@@ -231,7 +232,9 @@ async def _load_new_entries(session: AsyncSession, bundle_id: int) -> dict[int, 
         )
     )
     rows = (await session.execute(statement)).all()
-    open_rows = [row for row in rows if row.status == UNASSIGNED]
+    # 사람이 숨긴 구역의 문장은 계획에 넣지 않는다(F9-R3) — 짝 후보도 신규도 아니다
+    hidden = await load_hidden_target_ids(session, bundle_id)
+    open_rows = [row for row in rows if row.status == UNASSIGNED and row.id not in hidden]
     cells = await select_in_chunks(
         session,
         lambda chunk: select(TargetSentence.parent_target_id, TargetSentence.confirmed_text)

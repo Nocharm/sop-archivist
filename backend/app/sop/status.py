@@ -2,7 +2,7 @@
 배정 화면 한 줄(짝 하나·짝 없는 단위 하나)의 상태도 여기서 정한다.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from typing import Protocol
 
 
@@ -27,9 +27,20 @@ class StatusHolder(Protocol):
     def status(self) -> str: ...
 
 
-def get_cover_status(unit: CoverUnit, decisions_by_unit_id: Mapping[int, StatusHolder]) -> str:
-    """옛 문서 단위의 상태. 판단 행이 없으면 KeyError — 옛 문서 단위는 만들 때 판단 행이 함께 생기므로 버그다."""
+REOPENED_STATUS = "unassigned"  # 숨긴 New 문장에만 이어진 줄의 상태 — 다시 할 일이다(D10)
+
+
+def get_cover_status(
+    unit: CoverUnit, decisions_by_unit_id: Mapping[int, StatusHolder], reopened: Collection[int] = ()
+) -> str:
+    """옛 문서 단위의 상태. 판단 행이 없으면 KeyError — 옛 문서 단위는 만들 때 판단 행이 함께 생기므로 버그다.
+
+    reopened는 숨긴 New 문장에만 이어져 다시 할 일이 된 판단 단위(`hidden_sections.load_reopened_unit_ids`) — 저장된 판단은 그대로 두고
+    읽을 때만 미배정으로 본다(D10). SQL 사본은 `hidden_sections.reopen_status`가 같은 규칙을 얹는다.
+    """
     decision_unit_id = unit.group_unit_id if unit.group_unit_id is not None else unit.id
+    if decision_unit_id in reopened:
+        return REOPENED_STATUS
     return decisions_by_unit_id[decision_unit_id].status
 
 

@@ -14,6 +14,7 @@ from typing import Any
 
 from app.sop import constants
 from app.sop.caption_slot import PlaceBlock, build_block_places
+from app.sop.hidden_sections import find_reopened_unit_ids
 from app.sop.numbering import MAX_NUMBER_CHARS, MAX_ROW_LEVEL, FlowLine, LevelRow, build_row_levels, plan_continue, plan_follow
 from app.sop.outputs import get_bullet_depths, number_lines, read_unit_change_type
 from app.sop.pair_link import PairLinkNew, PairLinkOld, count_change_sources, plan_pair_link
@@ -145,6 +146,42 @@ PAIR_PLAN_INPUTS: list[tuple[list[PairLinkOld], list[PairLinkOld], list[PairLink
     ([PairLinkOld(12, "ko", None)], [], [_C3_KO, _C3_EN], {}),  # an unpaired row: the other language is a translation
     ([PairLinkOld(13, "neutral", None)], [], [PairLinkNew(60, "neutral")], {}),
 ]
+
+
+# Old lines linked only to hidden New sentences count as to-do again (hidden_sections.find_reopened_unit_ids = frontend
+# findReopenedUnitIds, F9 · D10): units as (unit id, group unit id, cover status, own disposition, linked target ids), hidden targets.
+# Table 20 holds cells 21 · 22; a cell's links count for its table and its own decision row stays unassigned.
+_HiddenUnit = tuple[int, int | None, str, str, list[int]]
+_TABLE_ROWS: list[_HiddenUnit] = [
+    (20, None, "confirmed", "assigned", [300]), (21, 20, "confirmed", "unassigned", [301]),
+    (22, 20, "confirmed", "unassigned", [302]),
+]
+HIDDEN_LINK_INPUTS: list[tuple[list[_HiddenUnit], list[int]]] = [
+    ([(10, None, "confirmed", "assigned", [100])], [100]),  # only a hidden sentence: to-do again
+    ([(10, None, "confirmed", "assigned", [100, 200])], [100]),  # a visible sentence too: stays decided
+    ([(10, None, "on_hold", "assigned", [100])], [100]),  # on hold is already to-do
+    ([(10, None, "confirmed", "delete", [])], [100]),  # a deleted line has no links
+    ([(10, None, "confirmed", "assigned", [100])], []),  # nothing hidden
+    (_TABLE_ROWS, [300, 301, 302]),  # the whole New table is hidden
+    (_TABLE_ROWS, [300, 301]),  # one cell goes to a visible sentence
+    ([(10, None, "confirmed", "assigned", [100]), (11, None, "confirmed", "assigned", [100, 101])], [100, 101]),
+]
+
+
+def _hidden_link_case(units: list[_HiddenUnit], hidden: list[int]) -> dict[str, Any]:
+    links = [(group_id or unit_id, target_id) for unit_id, group_id, _, _, target_ids in units for target_id in target_ids]
+    decided = {
+        unit_id for unit_id, group_id, status, disposition, _ in units
+        if group_id is None and status == "confirmed" and disposition == "assigned"
+    }
+    return {
+        "units": [
+            {"unit_id": unit_id, "group_unit_id": group_id, "status": status, "disposition": disposition, "target_ids": target_ids}
+            for unit_id, group_id, status, disposition, target_ids in units
+        ],
+        "hidden": hidden,
+        "reopened": sorted(find_reopened_unit_ids(links, hidden_target_ids=hidden, decided_unit_ids=decided)),
+    }
 
 
 def _old_case(unit: PairLinkOld) -> dict[str, Any]:
@@ -286,6 +323,7 @@ def build_rule_cases() -> dict[str, Any]:
             for change_type, lang, unit_lang in UNIT_CHANGE_TYPE_INPUTS
         ],
         "pair_plan": [_pair_plan_case(*case) for case in PAIR_PLAN_INPUTS],
+        "hidden_links": [_hidden_link_case(*case) for case in HIDDEN_LINK_INPUTS],
         "unwrap_lines": [
             {
                 "items": [{"id": item_id, "line": line, "block": block} for item_id, line, block in items],

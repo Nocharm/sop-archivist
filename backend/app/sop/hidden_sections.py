@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel
-from sqlalchemy import case, delete, func, select
+from sqlalchemy import ColumnElement, case, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
@@ -32,6 +32,7 @@ from app.sop.models import (
     UnitDecision,
 )
 from app.sop.segment import RULE_PARAGRAPH, read_heading_level
+from app.sop.status import REOPENED_STATUS
 from app.sop.units import UNIT_ACTIVE
 
 HEADING_KIND = "heading"
@@ -125,6 +126,18 @@ def find_reopened_unit_ids(
     return frozenset(
         unit_id for unit_id, target_ids in targets_of.items() if unit_id in decided_unit_ids and target_ids <= hidden
     )
+
+
+def reopen_status(
+    status: ColumnElement[str], decision_unit: ColumnElement[int], reopened: Collection[int]
+) -> ColumnElement[str]:
+    """커버 상태 SQL에 D10을 얹는다 — 다시 할 일이 된 판단 단위는 미배정(`status.get_cover_status`의 SQL 사본). 없으면 그대로.
+
+    decision_unit은 그 줄의 판단 단위 식(묶인 칸 문장이면 표 단위). 다시 열린 단위는 숨긴 문장에 이은 줄뿐이라 목록이 짧다.
+    """
+    if not reopened:
+        return status
+    return case((decision_unit.in_(sorted(reopened)), REOPENED_STATUS), else_=status)
 
 
 # --- 읽기 ---

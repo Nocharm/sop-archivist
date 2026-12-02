@@ -271,6 +271,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로(계획 1). AI 층은 아�
 ### 12.5 커버 상태 `status.get_cover_status`
 
 - 칸 문장은 묶인 표 단위의 판단을 따른다. view·단위 목록·결과물·검토 조건이 이 함수를 부르고, SQL로 다시 쓴 사본 둘(`coalesce(group_decision.status, UnitDecision.status)` — `decisions` 단위 목록 거르기·`match`)은 규칙을 바꾸면 함께 고친다.
+- **숨긴 New 문장에만 이어진 줄은 미배정으로 읽는다(F9 · D10)**: `get_cover_status(unit, decisions, reopened)`의 셋째 인자가 다시 할 일이 된 판단 단위(`hidden_sections.load_reopened_unit_ids`)이고, SQL 사본은 `hidden_sections.reopen_status`가 같은 규칙을 얹는다(단위 목록 거르기 · 진행 숫자). 저장된 판단 행은 그대로다 → 12.20
 - 배정 화면 한 줄(짝 하나·짝 없는 판단 단위 하나)의 상태는 `status.pick_row_status`(순서 `ROW_STATUS_ORDER` = 프런트 `classify-model.ts` `STATUS_RANK`)이고, `snapshot.load_bundle_progress`가 같은 순서를 SQL 순번으로 쓴다 — 순서를 바꾸면 셋을 함께 고친다.
 
 ### 12.6 줄 기준 숫자 `snapshot.load_bundle_progress` ↔ `outputs.build_review_facts`
@@ -281,6 +282,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로(계획 1). AI 층은 아�
 - **그림 줄은 진행의 모든 숫자에서 빠지고** `figures_total` · `figures_decided`에만 든다(줄 종류 `snapshot.FIGURE_KIND`). 검토 조건(`row_status_counts`)은 그림까지 세고, 막는 이유 `units_*`가 그 가운데 그림 수를 `figures`로 함께 싣는다(0이면 키가 없다, `figure_status_counts`). 결과물의 줄(`build_summary.old_rows` 등)도 그림을 센다 — 진행 숫자와 견줄 때는 `total + figures_total`이다.
 - 개요의 남은 손질 · AI 제안 대기(`tidy.load_tidy_counts`, `BundleOut.tidy`)도 같은 줄(`select_judged_units`)에서 센다. 참조는 화면의 REF 표시, 캡션은 프런트 `caption-model.listCaptionPendingRowKeys`, AI는 `ai-suggestion-model.countWaitingSuggestions`와 같은 규칙이다. 글에서 참조를 제안하는 옛 추출(`load_proposing_extractions`)이 있을 때만 원문 글자를 읽는다 — 개요는 글자를 읽지 않는 것이 기본이다. 세는 종류는 `ai/constants.WAITING_KINDS`(숨긴 종류를 뺀 것)라 숨김을 풀 때 함께 고친다.
 - 프런트 `classify-model.ts` `buildRows`도 같은 줄이다 — 줄의 뜻을 바꾸면 셋을 함께 고친다(제품 명세 §6.5 커버리지).
+- 숨긴 New 구역에만 이어진 줄은 셋 모두에서 미배정이다(F9 · D10) — 규칙과 사본 넷은 12.20.
 - 결과물 A의 묶음·B의 건수·C의 삭제·이동·요약(`build_summary`)도 같은 줄(`output_rows.build_meaning_rows`)을 쓴다.
 
 ### 12.7 짝의 운명 `pair_settle.settle_pairs`
@@ -390,6 +392,9 @@ AI 없이 사람이 끝까지 가는 결정적 경로(계획 1). AI 층은 아�
 - 사람이 숨긴 New 문서 구역은 표시 한 행(`target_hidden_sections`: 문서 · 제목 단위)뿐이다 — 새 문장 · 이음을 지우지 않고 범위도 저장하지 않는다. 저절로 숨긴 줄(잡음 표시 `noise_kind`)은 새 문장이 없어 여기 들지 않는다(손 숨김을 잡음 표시로 하지 않는 까닭: 편집 뒤 `sync_new_doc_targets`가 새 문장을 떼어 지운다).
 - 범위는 읽을 때 지금 단위로 셈한다(`find_section_units`): 제목 아래 다음 같은 · 높은 수준 제목 전까지(표 · 칸 문장 포함), 본문 흐름 안에서만. 단계와 흐름의 끝은 절 경로(`match._plan_targets`)와 같은 것을 쓴다(`segment.read_heading_level`, `constants.TRAILING_PARTS`). 제목 단위가 편집으로 은퇴하거나 문장이 되면 그 행은 읽지 않는다(숨김이 풀린 셈).
 - **숨긴 새 문장을 빼야 하는 읽기는 `load_hidden_target_ids(session, bundle_id)` 하나를 부른다**(공용 계약 C4, 숨김 행이 없는 묶음은 질의 한 번으로 빈 집합) — 범위 규칙을 다른 곳에 다시 쓰지 않는다. 문서 보기는 `load_hidden_sections`로 구역마다 `{id, heading_unit_id, sentence_count, unit_ids}`를 싣는다.
+- **숨긴 곳에만 이어진 Old 줄은 다시 할 일로 센다(D10, 사본 넷이 같은 값)**: 배정으로 확정한 판단 단위 가운데 이음이 모두 숨긴 새 문장인 것(`find_reopened_unit_ids` — 묶인 칸 문장 · 캡션의 이음은 그 표 · 그림의 것, 보이는 문장에 하나라도 이었으면 아니다). ① 진행 숫자 `snapshot.load_bundle_progress`(SQL, `reopen_status`) ② 커버 상태 `status.get_cover_status`와 그 SQL 사본(단위 목록 · Old 문서 보기) ③ 스냅숏 `snapshot._apply_hidden`(숨긴 새 문장을 `targets`에서 빼고 그 줄의 판단을 미배정으로 읽는다 — 결과물 A · B · C · 요약 · Excel · 검토 조건 `outputs.build_review_facts`가 모두 이 스냅숏만 본다) ④ 화면 `classify-model.ts` `findReopenedUnitIds` · `reopenHiddenUnits`(사본, `rule-cases.json` `hidden_links`로 대조). 이음 · 판단 행은 지우지 않아 숨김을 풀면 원래대로다.
+- 스냅숏은 기본으로 숨긴 것을 뺀다. `load_bundle_snapshot(keep_hidden=True)`는 저장된 그대로 — 모든 새 문장의 순번을 쓰는 `target_placement.freeze_order`만 쓴다(숨긴 문장도 제 순번을 받아야 풀었을 때 제자리다).
+- 숨긴 새 문장을 빼는 그 밖의 읽기: 같은 글자 후보(`match.list_identical_candidates` — 글자 수에도 들지 않는다), New 후보(`written.list_new_candidates`), AI 계획의 New 쪽(`ai/match_jobs._load_new_entries`). New 문장 목록(`written.list_written_sentences`)은 숨긴 줄을 빼지 않고 `is_hidden`으로 알린다 — 화면이 숨긴 새 문장 id를 알아야 사본 ④를 셈한다.
 - 쓰기는 `hide_section` · `unhide_section` 둘뿐이고 표시 행 말고는 아무 행도 쓰지 않는다. 라우트(`sop_documents.py` `POST/DELETE …/hidden-sections`)가 `record_snapshot_step`으로 감싸 Assign 되돌리기 한 단계가 된다 — `decision_steps.TRACKED_TABLES`에 이 표가 들어 있어 되돌리기 엔진이 행을 넣고 지운다(이 표가 없던 때의 단계는 그 키가 없어 빈 것으로 읽는다). 숨길 문장에 이음이 있으면 `confirm` 없이는 409 `hidden_section_has_links`.
 
 ## 13. SOP 데모·E2E는 한 벌의 몰이를 쓴다

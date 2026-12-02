@@ -53,7 +53,7 @@ import { resolveLineParam } from "@/lib/assign-line-param";
 import { readAssignView, writeAssignView } from "@/lib/assign-view-prefs";
 import { loadBundle, useBundle } from "@/lib/bundle-store";
 import { describeDecisionStep, getAssignUndoKey, IN_PLACE_EDIT_OPS, isUnitEditStep, pickSaveOp, shouldDropSelectionOnStep } from "@/lib/decision-step-model";
-import { buildCellOwners, buildDestinationOptions, buildGroupSave, buildRows, buildSentenceSlots, describeLegacyMove, findSystemHold, getDestinationId, hasDraftChange, isSentenceUnit, listJoinedTargetIds, listPickOptions, listUnpairedKeys, readDestination, readHiddenPlace, readHumanReason, stepInList, type CellSource, type ClassifyFilter, type ClassifyRow, type Destination, type DestinationOption, type DropPosition, type RowDraft } from "@/lib/classify-model";
+import { buildCellOwners, buildDestinationOptions, buildGroupSave, buildRows, buildSentenceSlots, collectHiddenTargetIds, describeLegacyMove, findSystemHold, getDestinationId, hasDraftChange, isSentenceUnit, listJoinedTargetIds, listPickOptions, listUnpairedKeys, readDestination, readHiddenPlace, readHumanReason, reopenHiddenUnits, stepInList, type CellSource, type ClassifyFilter, type ClassifyRow, type Destination, type DestinationOption, type DropPosition, type RowDraft } from "@/lib/classify-model";
 import { buildDocDashboard } from "@/lib/doc-dashboard-model";
 import { isDecisionKind, listEditUnitIds, listTableUnitIds, NO_PICK, NO_PLACE, planReload, readEditKind, readEditPlace, readNewUnit, readPendingLabelKey, toggleNewPick, type NewPick, type OldPick, type Pending, type PendingPlace, type SidePick } from "@/lib/assign-focus-model";
 import { readEditLabelKey, readKeyLabelKey, trimReason } from "@/lib/command-label";
@@ -536,8 +536,12 @@ export function useAssignPage() {
   }, [liveIndex]);
 
   const unitList = docViews.units;
-  const unitMap = useMemo(() => new Map((unitList ?? []).map((row) => [row.unit_id, row])), [unitList]);
-  const written = useMemo(() => writtenList.data ?? [], [writtenList.data]);
+  // 사람이 숨긴 구역의 New 문장(F9) - 목록에서 빼고(후보 · 잇기 · 끌어 놓기 · 연결선이 모두 written을 읽는다), 그 문장에만 이어진 Old 줄은 다시 할 일로 읽는다(D10).
+  // 숨긴 것이 같으면 같은 Set이라 New 문장 목록을 다시 받아도 줄을 다시 세지 않는다
+  const hiddenKey = useMemo(() => [...collectHiddenTargetIds(writtenList.data ?? [])].sort((a, b) => a - b).join(","), [writtenList.data]);
+  const hiddenTargetIds = useMemo(() => new Set(hiddenKey === "" ? [] : hiddenKey.split(",").map(Number)), [hiddenKey]);
+  const unitMap = useMemo(() => new Map(reopenHiddenUnits(unitList ?? [], hiddenTargetIds).map((row) => [row.unit_id, row])), [unitList, hiddenTargetIds]);
+  const written = useMemo(() => (writtenList.data ?? []).filter((row) => !row.is_hidden), [writtenList.data]);
   // New 원문의 참조 줄 번호는 이 목록을 읽는 요청이 조회한다(한 번에 10개) - 조회 중인 줄이 남은 동안 다시 읽어 표시가 새로 고침 없이 채워지게 한다
   const refLookups = countRefLookups(written);
   useEquisPolling(refLookups > 0, writtenList.reload, refLookups);

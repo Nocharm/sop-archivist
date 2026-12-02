@@ -31,6 +31,7 @@ from app.sop.detach import (
 from app.sop.errors import raise_rule
 from app.sop.events import record_event
 from app.sop.groups import TABLE_UNIT_KINDS, GroupOut, build_group_out, select_in_chunks
+from app.sop.hidden_sections import load_hidden_target_ids
 from app.sop.membership import ensure_editable, lock_bundle
 from app.sop.models import (
     Bundle,
@@ -382,6 +383,9 @@ async def list_identical_candidates(session: AsyncSession, bundle_id: int) -> li
             .order_by(TargetSentence.id)
         )
     ).all()
+    # 숨긴 구역의 문장은 같은 글자 수에도 들지 않는다(F9-R3) — 보이는 문장 하나와만 같으면 후보다
+    hidden = await load_hidden_target_ids(session, bundle_id)
+    new_rows = [row for row in new_rows if row.id not in hidden]
     olds: dict[tuple[str, str], list[Row[Any]]] = defaultdict(list)
     for row in old_rows:
         olds[(row.lang, row.text)].append(row)

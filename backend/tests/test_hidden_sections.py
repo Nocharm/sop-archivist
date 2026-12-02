@@ -1,6 +1,7 @@
 """New 문서 구역 숨기기(F9, 공용 계약 C4) — 숨긴 제목 아래 범위, 숨긴 새 문장 읽기, 숨기기 · 풀기와 되돌리기, 숨긴 곳에만 이어진 Old 줄(D10)."""
 
 from collections.abc import Sequence
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -321,3 +322,141 @@ def test_hide_and_unhide_are_each_one_undo_step(client: TestClient) -> None:
     assert _delete(client, bundle, hidden_id, undo).status_code == 204
     assert _step(client, bundle, "undo")["op"] == "unhide_section"
     assert [section["id"] for section in _list_hidden(client, bundle)] == [hidden_id]
+
+
+# --- 진행 수 · 결과물 (D10) ---
+
+
+def _get_json(client: TestClient, bundle: MatchBundle, path: str) -> Any:
+    response = client.get(f"/api/bundles/{bundle.id}{path}", headers=AUTHOR)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _read_counts(client: TestClient, bundle: MatchBundle) -> dict[str, dict[str, int]]:
+    """줄 상태별 수의 사본 넷 — 진행 숫자(SQL), 단위 목록(커버 상태 SQL · 줄마다), Old 문서 보기, 검토 조건(스냅숏)."""
+    progress = _get_json(client, bundle, "")["progress"]
+    units = _get_json(client, bundle, "/units?limit=500")["items"]
+    filtered = {
+        status: _get_json(client, bundle, f"/units?limit=500&status={status}")["total"]
+        for status in ("unassigned", "confirmed")
+    }
+    view = get_view(client, bundle.id, bundle.old_document_id)
+    blockers = {item["code"]: item.get("count") for item in _get_json(client, bundle, "/review/readiness")["blockers"]}
+    rows = len(units)
+    return {
+        "progress": {"unassigned": progress["unassigned"], "confirmed": progress["confirmed"]},
+        "units": {status: sum(unit["status"] == status for unit in units) for status in ("unassigned", "confirmed")},
+        "units_filter": filtered,
+        "view": {status: sum(unit["status"] == status for unit in view["units"]) for status in ("unassigned", "confirmed")},
+        "review": {
+            "unassigned": blockers.get("units_unassigned", 0),
+            "confirmed": rows - blockers.get("units_unassigned", 0) - blockers.get("units_on_hold", 0),
+        },
+    }
+
+
+def _hide_summary(client: TestClient, bundle: MatchBundle) -> int:
+    heading_id = find_unit(get_view(client, bundle.id, bundle.new_document_id), SUMMARY)["id"]
+    response = _post(client, bundle, heading_id, confirm=True)
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+def test_an_old_line_linked_only_to_a_hidden_section_is_to_do_again_in_every_count(client: TestClient) -> None:
+    # 문장 줄 셋(짝 없음) — 둘을 같은 글로 이어 확정했다. 숨긴 절에만 이어진 한 줄이 다시 할 일이 되고, 풀면 돌아온다
+    bundle = make_match_bundle(client, OLD_BODY, NEW_BODY)
+    _confirm_identical(client, bundle)
+    done = {"unassigned": 1, "confirmed": 2}
+    assert set(map(str, _read_counts(client, bundle).values())) == {str(done)}
+
+    hidden_id = _hide_summary(client, bundle)
+
+    reopened = {"unassigned": 2, "confirmed": 1}
+    assert _read_counts(client, bundle) == dict.fromkeys(("progress", "units", "units_filter", "view", "review"), reopened)
+    old_view = get_view(client, bundle.id, bundle.old_document_id)
+    assert find_unit(old_view, SUMMARY_LINE)["status"] == "unassigned" and find_unit(old_view, BODY_LINE)["status"] == "confirmed"
+
+    assert _delete(client, bundle, hidden_id).status_code == 204
+
+    assert set(map(str, _read_counts(client, bundle).values())) == {str(done)}
+
+
+def test_a_line_that_also_goes_to_a_visible_sentence_stays_decided() -> None:
+    # 보이는 목적지가 하나라도 있으면 다시 열지 않는다(D10 "숨긴 New 문장에만")
+    links = [(1, 100), (1, 200)]
+
+    assert find_reopened_unit_ids(links, hidden_target_ids={100}, decided_unit_ids={1}) == frozenset()
+
+
+def test_review_cannot_be_requested_while_a_line_points_only_at_a_hidden_section(client: TestClient) -> None:
+    bundle = make_match_bundle(client, p(SUMMARY_LINE), NEW_BODY)
+    _confirm_identical(client, bundle)
+    assert "units_unassigned" not in {item["code"] for item in _get_json(client, bundle, "/review/readiness")["blockers"]}
+
+    _hide_summary(client, bundle)
+
+    blockers = {item["code"]: item.get("count") for item in _get_json(client, bundle, "/review/readiness")["blockers"]}
+    assert blockers["units_unassigned"] == 1
+
+
+def test_outputs_leave_out_hidden_sentences_and_show_the_old_line_as_unassigned(client: TestClient) -> None:
+    bundle = make_match_bundle(client, OLD_BODY, NEW_BODY)
+    _confirm_identical(client, bundle)
+    old_view = get_view(client, bundle.id, bundle.old_document_id)
+    never = find_unit(old_view, OLD_ONLY)["id"]
+    reopened = find_unit(old_view, SUMMARY_LINE)["id"]
+
+    def read_a() -> dict[int, dict]:
+        return {row["unit_id"]: row for row in _get_json(client, bundle, "/outputs/a") if row["row_kind"] == "unit"}
+
+    def read_c_texts() -> set[str]:
+        docs = _get_json(client, bundle, "/outputs/c")["docs"]
+        return {item["text"] for doc in docs for section in doc["sections"] for item in section["items"]}
+
+    shape = ("dest_kind", "dest_doc_code", "dest_location", "confirmed_text", "change_type", "status", "confirmed_by")
+    assert read_a()[reopened]["status"] == "confirmed" and SUMMARY_LINE in read_c_texts()
+    before_new = sum(row["row_kind"] == "new" for row in _get_json(client, bundle, "/outputs/a"))
+
+    hidden_id = _hide_summary(client, bundle)
+
+    rows = read_a()
+    # 숨긴 곳에만 이어진 줄은 한 번도 정하지 않은 줄과 같은 모양이다
+    assert [rows[reopened][key] for key in shape] == [rows[never][key] for key in shape]
+    assert rows[reopened]["dest_kind"] == "" and rows[reopened]["status"] == "unassigned"
+    texts = read_c_texts()
+    assert SUMMARY_LINE not in texts and SUB_LINE not in texts and BODY_LINE in texts
+    # 숨긴 절의 출처 없는 새 문장(하위 절 문장 · 표)은 신규 줄로도 나가지 않는다
+    assert sum(row["row_kind"] == "new" for row in _get_json(client, bundle, "/outputs/a")) < before_new
+    summary = _get_json(client, bundle, "/summary")
+    assert summary["no_destination"] == 2
+
+    assert _delete(client, bundle, hidden_id).status_code == 204
+
+    assert read_a()[reopened]["status"] == "confirmed" and SUMMARY_LINE in read_c_texts()
+
+
+def test_hidden_sentences_are_not_offered_as_candidates(client: TestClient) -> None:
+    bundle = make_match_bundle(client, OLD_BODY, NEW_BODY)
+    old_view = get_view(client, bundle.id, bundle.old_document_id)
+    summary_unit = find_unit(old_view, SUMMARY_LINE)["id"]
+
+    def read_identical() -> set[str]:
+        return {item["text"] for item in _get_json(client, bundle, "/match/identical-candidates")}
+
+    def read_candidates() -> set[str]:
+        return {item["text"] for item in _get_json(client, bundle, f"/units/{summary_unit}/new-candidates")}
+
+    def read_written() -> dict[str, bool]:
+        return {row["text"]: row["is_hidden"] for row in _get_json(client, bundle, "/written-sentences") if row["text"]}
+
+    assert read_identical() == {SUMMARY_LINE, BODY_LINE} and SUMMARY_LINE in read_candidates()
+    assert not any(read_written().values())
+
+    _hide_summary(client, bundle)
+
+    assert read_identical() == {BODY_LINE} and SUMMARY_LINE not in read_candidates()
+    written = read_written()
+    assert written[SUMMARY_LINE] and written[SUB_LINE] and not written[BODY_LINE]
+    hidden_tables = [row for row in _get_json(client, bundle, "/written-sentences") if row["kind"] == "table"]
+    assert [row["is_hidden"] for row in hidden_tables] == [True]

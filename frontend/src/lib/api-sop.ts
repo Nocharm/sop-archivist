@@ -1323,6 +1323,8 @@ export interface WrittenSentence {
   ref?: { number: string; equis: EquisInfo | null } | null;
   /** 참조 줄인데 이 문장의 번호(number)나 이름(title)이 EQUIS와 다르다 - 작은 주의. 참조 줄이 아니거나 견줄 것이 없으면 null */
   ref_issue?: "number" | "title" | null;
+  /** 사람이 숨긴 구역의 문장(F9) - 후보 · 잇기 · 끌어 놓기에서 빠지고(표면 칸까지), 이 줄에만 이어진 Old 줄은 다시 할 일이다(classify-model reopenHiddenUnits) */
+  is_hidden?: boolean;
   /** 표 줄이면 칸 새 문장 격자 */
   table?: BundleTable | null;
   /** 그림 줄이고 출처 그림에 이미지가 있으면 그 블록 */

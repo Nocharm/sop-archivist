@@ -26,6 +26,7 @@ backend(FastAPI) 세부 구조와 backend에만 걸리는 체크리스트. 루�
   - `test_models_match_migrations`는 **CHECK 제약 차이를 못 잡는다** — 제약을 건드리면 마이그레이션된 DB에 부딪쳐 보는 테스트를 둔다(`test_migrations.py`).
   - `batch_job_runs`는 백업 사이드카 계약이라 컬럼을 바꾸면 `scripts/db-backup.sh`의 INSERT도 함께 바꾼다.
 - **프런트가 사본을 둔 규칙(`number_lines`·`get_bullet_depths`·`plan_follow`·`plan_continue`·`build_block_places`·빈 글자 판정·상수)을 바꾸면:** → 10.3
+  - 사본 목록에 `hidden_sections.find_reopened_unit_ids`(화면 `classify-model.findReopenedUnitIds`)도 든다.
   - `.venv/bin/python -m scripts.dump_rule_cases`로 `frontend/src/lib/rule-cases.json`을 다시 뽑고 프런트 사본이 `npx vitest run src/lib/rule-cases.test.ts`를 통과하게 고친다(안 뽑으면 `tests/test_rule_cases.py`가 실패). 새 사본을 만들면 사례도 더한다.
 - **연습 자료** `frontend/src/lib/practice/practice-fixture.json`: 연습 화면(`/practice`) 가짜 서버의 처음 상태 — `scripts/dump_practice_fixture.py`가 합성 Old · New 문서를 임시 sqlite에 올려 화면이 처음 읽는 응답과 표 벗긴 모습을 쓴다. Assign이 읽는 응답 꼴이나 쪼개기 규칙을 바꾸면 `.venv/bin/python -m scripts.dump_practice_fixture`로 다시 뽑고 `npx vitest run src/lib/practice`(안 뽑으면 `tests/test_practice_fixture.py`가 실패하고, 과제 자리가 무너지면 같은 파일의 자리 검사가 알린다).
 - **AI 호출:** → 10.4
@@ -69,7 +70,7 @@ backend(FastAPI) 세부 구조와 backend에만 걸리는 체크리스트. 루�
   - **업무 규칙 거절** `errors.raise_rule(status, code, **context)`: `app/sop`·`routers/sop_*`에서 `HTTPException`을 직접 던지지 않는다(검사 `test_invariants.py`). revision 충돌은 `check_revision`(409 `revision_conflict`). → 12.18
   - **결과물** `outputs.py`: 스냅숏만 받는 순수 함수다. 검토 조건은 `outputs.build_review_facts`를 쓰고 다시 계산하지 않는다. 칸 글·모양 판정은 `sheet_model.py`에만(미리보기와 xlsx가 같은 모델). Excel C 시트는 `SHOW_C_SHEET`로 숨겨 두었다(시트 이름은 `get_sheet_names()`, 켜는 시험은 `c_sheet_on`).
     - 프런트 사본 `section-number.numberLines`(← `outputs.number_lines`)를 함께 고친다. 새 줄 배치는 `target_placement.arrange_new_targets` 하나. Excel의 모든 글 칸은 `write_text_cell` 하나(수식 방지). → 12.19
-  - **New 구역 숨기기** `hidden_sections.py`: 손 숨김은 표시 한 행(`target_hidden_sections`)이고 새 문장 · 이음을 지우지 않는다(잡음 표시로 하지 않는다). 숨긴 새 문장을 빼는 읽기는 `load_hidden_target_ids` 하나를 부르고 범위 규칙(`find_section_units`)을 다시 쓰지 않는다. → 12.20
+  - **New 구역 숨기기** `hidden_sections.py`: 손 숨김은 표시 한 행(`target_hidden_sections`)이고 새 문장 · 이음을 지우지 않는다(잡음 표시로 하지 않는다). 숨긴 새 문장을 빼는 읽기는 `load_hidden_target_ids` 하나를 부르고 범위 규칙(`find_section_units`)을 다시 쓰지 않는다. 숨긴 곳에만 이어진 Old 줄은 다시 할 일(`find_reopened_unit_ids`) — 진행 숫자 SQL · `get_cover_status`와 SQL 사본(`reopen_status`) · 스냅숏(`snapshot._apply_hidden`) · 화면 `findReopenedUnitIds`(`rule-cases.json` `hidden_links`) 넷을 함께 고친다. 스냅숏은 기본으로 숨긴 것을 빼고 `keep_hidden`은 `freeze_order`만. → 12.20
 - **SOP 데모·E2E는 한 벌의 몰이를 쓴다**: `scripts/sop_demo_driver.py`를 `tests/test_sop_e2e.py`와 `scripts/seed_sop_demo.py`가 함께 쓰고 정답은 `scripts/synthetic_sop.py`의 `SYNTHETIC_expected.json`이다. SOP API 모양이나 규칙을 바꾸면 드라이버·정답과 두 소비자를 함께 확인한다. 시드는 로컬 전용(운영 DB 금지). → 13
 
 ## 규칙 — backend에서 불러오는 것

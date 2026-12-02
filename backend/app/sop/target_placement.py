@@ -141,7 +141,8 @@ async def freeze_order(session: AsyncSession, bundle_id: int, doc: TargetDoc, ac
     문서마다 한 번만 도는 길이다(그 뒤로는 manual_order). 칸 제목과 칸 새 문장은 순서가 없어 건드리지 않는다.
     """
     # 글자를 빼고 읽으면(include_text=False) 같은 세션의 단위 글이 미적재 열이 되어 뒤의 저장이 읽지 못한다
-    snap = await load_bundle_snapshot(session, bundle_id)
+    # 숨긴 구역의 새 문장도 제 순번을 받아야 한다(풀면 그 자리로 돌아온다) — 저장된 그대로 읽는다
+    snap = await load_bundle_snapshot(session, bundle_id, keep_hidden=True)
     order = await asyncio.to_thread(list_target_order, snap, doc.id)
     rows = {
         row.id: row

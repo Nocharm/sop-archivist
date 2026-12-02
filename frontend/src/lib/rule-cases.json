@@ -2089,6 +2089,198 @@
       "moved": []
     }
   ],
+  "hidden_links": [
+    {
+      "units": [
+        {
+          "unit_id": 10,
+          "group_unit_id": null,
+          "status": "confirmed",
+          "disposition": "assigned",
+          "target_ids": [
+            100
+          ]
+        }
+      ],
+      "hidden": [
+        100
+      ],
+      "reopened": [
+        10
+      ]
+    },
+    {
+      "units": [
+        {
+          "unit_id": 10,
+          "group_unit_id": null,
+          "status": "confirmed",
+          "disposition": "assigned",
+          "target_ids": [
+            100,
+            200
+          ]
+        }
+      ],
+      "hidden": [
+        100
+      ],
+      "reopened": []
+    },
+    {
+      "units": [
+        {
+          "unit_id": 10,
+          "group_unit_id": null,
+          "status": "on_hold",
+          "disposition": "assigned",
+          "target_ids": [
+            100
+          ]
+        }
+      ],
+      "hidden": [
+        100
+      ],
+      "reopened": []
+    },
+    {
+      "units": [
+        {
+          "unit_id": 10,
+          "group_unit_id": null,
+          "status": "confirmed",
+          "disposition": "delete",
+          "target_ids": []
+        }
+      ],
+      "hidden": [
+        100
+      ],
+      "reopened": []
+    },
+    {
+      "units": [
+        {
+          "unit_id": 10,
+          "group_unit_id": null,
+          "status": "confirmed",
+          "disposition": "assigned",
+          "target_ids": [
+            100
+          ]
+        }
+      ],
+      "hidden": [],
+      "reopened": []
+    },
+    {
+      "units": [
+        {
+          "unit_id": 20,
+          "group_unit_id": null,
+          "status": "confirmed",
+          "disposition": "assigned",
+          "target_ids": [
+            300
+          ]
+        },
+        {
+          "unit_id": 21,
+          "group_unit_id": 20,
+          "status": "confirmed",
+          "disposition": "unassigned",
+          "target_ids": [
+            301
+          ]
+        },
+        {
+          "unit_id": 22,
+          "group_unit_id": 20,
+          "status": "confirmed",
+          "disposition": "unassigned",
+          "target_ids": [
+            302
+          ]
+        }
+      ],
+      "hidden": [
+        300,
+        301,
+        302
+      ],
+      "reopened": [
+        20
+      ]
+    },
+    {
+      "units": [
+        {
+          "unit_id": 20,
+          "group_unit_id": null,
+          "status": "confirmed",
+          "disposition": "assigned",
+          "target_ids": [
+            300
+          ]
+        },
+        {
+          "unit_id": 21,
+          "group_unit_id": 20,
+          "status": "confirmed",
+          "disposition": "unassigned",
+          "target_ids": [
+            301
+          ]
+        },
+        {
+          "unit_id": 22,
+          "group_unit_id": 20,
+          "status": "confirmed",
+          "disposition": "unassigned",
+          "target_ids": [
+            302
+          ]
+        }
+      ],
+      "hidden": [
+        300,
+        301
+      ],
+      "reopened": []
+    },
+    {
+      "units": [
+        {
+          "unit_id": 10,
+          "group_unit_id": null,
+          "status": "confirmed",
+          "disposition": "assigned",
+          "target_ids": [
+            100
+          ]
+        },
+        {
+          "unit_id": 11,
+          "group_unit_id": null,
+          "status": "confirmed",
+          "disposition": "assigned",
+          "target_ids": [
+            100,
+            101
+          ]
+        }
+      ],
+      "hidden": [
+        100,
+        101
+      ],
+      "reopened": [
+        10,
+        11
+      ]
+    }
+  ],
   "unwrap_lines": [
     {
       "items": [

@@ -24,6 +24,7 @@ from app.sop.ai.similarity import build_text_bigrams, compare_bigrams
 from app.sop.captions import is_caption_target, join_caption_texts
 from app.sop.errors import raise_rule
 from app.sop.groups import select_in_chunks
+from app.sop.hidden_sections import load_hidden_target_ids
 from app.sop.models import (
     EquisLookup,
     Extraction,
@@ -74,6 +75,8 @@ class WrittenSentenceOut(BaseModel):
     # 참조 줄인데 이 문장의 번호나 이름이 EQUIS와 다르다 — 작은 주의. 참조 줄이 아니거나 견줄 값이 없으면 null
     # (EQUIS가 모르는 번호·폐기한 문서는 여기 싣지 않는다 — ref.equis의 state·retired로 보인다)
     ref_issue: Literal["number", "title"] | None = None
+    # 사람이 숨긴 구역의 문장(F9) — 화면은 이 줄(표면 칸까지)을 후보 · 잇기 · 끌어 놓기에서 빼고, 이 줄에만 이어진 Old 줄을 다시 할 일로 센다
+    is_hidden: bool = False
     table: BundleTableOut | None = None  # 표 줄이면 칸 새 문장 격자
     figure: BundleFigureOut | None = None  # 그림 줄이고 이 문장이 온 그림에 이미지가 있으면 그 블록
     caption: str | None = None  # 표·그림 줄의 캡션 글(outputs._pick_caption_text와 같은 규칙), 없으면 None
@@ -164,6 +167,7 @@ async def list_written_sentences(session: AsyncSession, bundle_id: int) -> list[
         target.id: [target.new_unit_id] if target.new_unit_id else sources.get(target.id, [])
         for target, _ in rows if target.kind == "figure"
     })
+    hidden = await load_hidden_target_ids(session, bundle_id)
     now = clock.now()
     return [
         WrittenSentenceOut(
@@ -186,6 +190,7 @@ async def list_written_sentences(session: AsyncSession, bundle_id: int) -> list[
                 number=ref.number, equis=build_equis_out(ref.number, "new", "", lookups, now)
             ),
             ref_issue=None if ref is None else _check_ref(target.confirmed_text, ref, lookups.get(ref.number), now),
+            is_hidden=target.id in hidden,
             table=tables.get(target.id),
             figure=figures.get(target.id),
             caption=captions.get(target.id),
@@ -365,7 +370,11 @@ async def list_new_candidates(session: AsyncSession, bundle_id: int, unit_id: in
     ).one_or_none()
     if unit is None:
         raise_rule(404, "unit_not_found")
-    written = [row for row in await list_written_sentences(session, bundle_id) if row.kind == "sentence" and row.lang == unit.lang]
+    written = [
+        row for row in await list_written_sentences(session, bundle_id)
+        # 숨긴 구역의 문장은 후보가 아니다(F9-R3)
+        if row.kind == "sentence" and row.lang == unit.lang and not row.is_hidden
+    ]
     rows = [WrittenRow(target_id=row.target_id, lang=row.lang, kind=row.kind, text=row.text) for row in written]
     vectors = await load_cached_vectors([unit.text, *(row.text for row in rows)])
     ranked = rank_new_candidates(unit.text, vectors.get(unit.text), rows, vectors)

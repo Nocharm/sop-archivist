@@ -8,7 +8,9 @@ import {
   buildGroupSave,
   buildRows,
   buildSentenceSlots,
+  collectHiddenTargetIds,
   findNextAfterSave,
+  findReopenedUnitIds,
   findSystemHold,
   getDestinationId,
   hasDraftChange,
@@ -33,6 +35,7 @@ import {
   readDestination,
   readHumanReason,
   readSlotKind,
+  reopenHiddenUnits,
   stepInList,
 } from "./classify-model";
 import type { Destination } from "./classify-model";
@@ -62,6 +65,50 @@ const VIEW = {
   pairs: [{ id: 5, status: "suggested", source: "code", unit_ids: [10, 11] }],
   edits: { can_undo: false, can_redo: false },
 } as unknown as DocumentView;
+
+// 숨긴 New 문장에만 이어진 Old 줄(F9 · D10) - 서버 진행 숫자 · 검토 조건과 같은 값이어야 한다(사본 대조는 rule-cases.test.ts)
+describe("lines linked only to hidden New sentences", () => {
+  const linked = (id: number, targetIds: number[], status: UnitRow["status"] = "confirmed"): UnitRow => {
+    const unit = makeUnitRow(id, status);
+    return { ...unit, target_ids: targetIds, decision: { ...unit.decision, disposition: "assigned" } };
+  };
+  const written = (targetId: number, isHidden: boolean, cellIds: number[] = []): WrittenSentence =>
+    ({ target_id: targetId, is_hidden: isHidden, table: cellIds.length > 0 ? { cells: cellIds.map((id) => ({ target_id: id })) } : null }) as unknown as WrittenSentence;
+
+  it("collects the hidden sentences and the cells of a hidden table", () => {
+    expect([...collectHiddenTargetIds([written(100, true), written(200, false, [201]), written(300, true, [301, 302])])].sort()).toEqual([100, 300, 301, 302]);
+  });
+
+  it("reads a decided line that goes only to hidden sentences as unassigned and keeps its decision", () => {
+    const units = [linked(10, [100]), linked(11, [100, 200]), linked(12, [200])];
+    const reread = reopenHiddenUnits(units, new Set([100]));
+    expect(reread.map((unit) => unit.status)).toEqual(["unassigned", "confirmed", "confirmed"]);
+    expect(reread[0].decision).toBe(units[0].decision);
+    expect(reread[1]).toBe(units[1]);
+  });
+
+  it("returns the same list when nothing is hidden, so nothing redraws", () => {
+    const units = [linked(10, [100])];
+    expect(reopenHiddenUnits(units, new Set())).toBe(units);
+    expect(reopenHiddenUnits(units, new Set([999]))).toBe(units);
+  });
+
+  it("a row with a reopened line is to do again, and comes back when unhidden", () => {
+    const units = [linked(10, [100]), linked(11, [101]), linked(12, [200])];
+    const toMap = (list: readonly UnitRow[]) => new Map(list.map((unit) => [unit.unit_id, unit]));
+    const hiddenRows = buildRows([VIEW], toMap(reopenHiddenUnits(units, new Set([100, 101]))));
+    expect(hiddenRows.map((row) => row.status)).toEqual(["unassigned", "confirmed"]);
+    expect(buildRows([VIEW], toMap(reopenHiddenUnits(units, new Set()))).map((row) => row.status)).toEqual(["confirmed", "confirmed"]);
+  });
+
+  it("a cell line of a reopened table follows its table", () => {
+    const table = { ...linked(20, [300]), kind: "table" as const };
+    const cell = { ...makeUnitRow(21, "confirmed"), group_unit_id: 20, target_ids: [301] };
+    expect([...findReopenedUnitIds([table, cell], new Set([300, 301]))]).toEqual([20]);
+    expect(reopenHiddenUnits([table, cell], new Set([300, 301])).map((unit) => unit.status)).toEqual(["unassigned", "unassigned"]);
+    expect(reopenHiddenUnits([table, cell], new Set([300])).map((unit) => unit.status)).toEqual(["confirmed", "confirmed"]);
+  });
+});
 
 describe("rows", () => {
   it("makes one row per pair and one per lone unit", () => {
