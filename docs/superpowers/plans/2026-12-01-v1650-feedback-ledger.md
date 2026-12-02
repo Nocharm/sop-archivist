@@ -20,7 +20,7 @@
 | G2+a | `fix/new-multi-pick` | 진행 |  |  | 확인표: New 문서(한 단 · 양 단) 여러 줄 고르기 · ⇧G가 옛 방식 · 한 단은 안 됨 |
 | G2+b | `fix/assign-caution-tones` | 합침 | v1.7.9 · `20b3f46a` | vitest 3105 · lint · tsc · build OK · assign: 1599/1600(흔들림 1단계 단독 16 통과) · 대비 감사 통과 | 검토 막음 0 · 권함 1 고침(되살리기가 빨강) |
 | G2+c | `fix/pick-bar-reasons` | 합침 | v1.7.8 · `4d90f6b3` | vitest 3131 · lint · tsc · build OK · 고름 막대 스모크 | 검토 막음 0 · 권함 1 고침(이미 짝 · 꺼진 짝일 때 틀린 안내) |
-| G2+d | `fix/original-number-overlay` | 진행 |  |  | 확인표: F19 실제 문서 번호 밀림 → 서버 번호로 덮기(사용자 결정) |
+| G2+d | `fix/original-number-overlay` | 합침 | v1.7.10 · `fed1d908` | vitest 3106 · lint · tsc · build OK · Space preview · Original 88 | 검토 막음 0 · 권함 3 고침 · 회사 PC 실사례 다시 확인 필요 |
 | 3-A | `fix/caption-names` | 대기 |  |  |  |
 | 3-B | `feat/tobe-hide-sections` | 대기 |  |  | Alembic 0042 |
 | 3-C | 인스펙터 시안(D8) | 대기 |  |  | 지휘 세션이 만듦 |
