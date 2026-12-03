@@ -4,7 +4,8 @@
 두 길 모두 "나온 마디"(_Occurrence)를 문서 차례로 모은 뒤 `_merge_occurrences`가 언어 세트를 합친다 — 국문 · 영문 두 세트에서 경로가
 같으면 한 마디이고 제목은 언어 칸에, 줄은 그 세트의 언어와 함께 둔다. 같은 언어에 같은 경로가 두 번 나오면 둘째에 `#2`가 붙는다.
 
-한 곳에만 두는 판정(제품 명세 §3 G15): 줄의 섹션 `find_section_node`, 섹션 글 `build_section_text`, 화면 라벨 `format_node_label`.
+한 곳에만 두는 판정(제품 명세 §3 G15): 줄의 섹션 `find_section_node`, 섹션 글 `build_section_text`(아래 섹션까지 넓힌 범위
+`list_subtree_nodes`), 화면 라벨 `format_node_label`.
 Excel Step No. 꼴은 여기서 정하지 않는다(결과 Excel 모듈의 `format_step_no`). 원문 글은 로그에 남기지 않는다.
 """
 
@@ -166,6 +167,20 @@ def list_section_nodes(section: NodeT, get_children: Callable[[NodeT], Iterable[
         node = stack.pop()
         found.append(node)
         stack.extend(child for child in get_children(node) if not child.is_section)
+    return found
+
+
+def list_subtree_nodes(node: NodeT, get_children: Callable[[NodeT], Iterable[NodeT]]) -> list[NodeT]:
+    """마디와 그 아래 마디 전부(아래 섹션 포함) — list_section_nodes를 아래 섹션까지 넓힌 범위, 나무 차례(윗마디 다음 아랫마디).
+
+    "바뀌지 않음" 판정과 비교 보기의 To-be 쪽이 쓴다 — 대상이 Chapter면 그 Chapter 전부다. get_children은 문서 차례로 준다.
+    """
+    found: list[NodeT] = []
+    stack = [node]
+    while stack:
+        current = stack.pop()
+        found.append(current)
+        stack.extend(reversed(list(get_children(current))))
     return found
 
 

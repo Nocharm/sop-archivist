@@ -17,6 +17,7 @@ from app.sop.tobe_tree import (
     build_tobe_tree,
     find_section_node,
     format_node_label,
+    list_subtree_nodes,
     pick_tree_reader,
 )
 from tests.docx_factory import (
@@ -629,6 +630,16 @@ def test_build_section_text_of_a_clause_leaves_out_its_sub_clauses() -> None:
     )
 
     assert [line.text for line in found] == ["절차의 글."]
+
+
+def test_list_subtree_nodes_reaches_the_sections_below_in_tree_order() -> None:
+    by_path, children, _ = _index(_tree(WI_FOR_SECTIONS))
+
+    def paths(path: str) -> list[str]:
+        return [node.path for node in list_subtree_nodes(by_path[path], lambda node: children.get(node.path, ()))]
+
+    assert paths("ch1") == ["ch1", "ch1/1.1", "ch1/1.1/A", "ch1/1.1/A/A-1", "ch1/1.1/B", "ch1/1.2", "ch1/1.2/A"]
+    assert paths("ch1/1.1/A") == ["ch1/1.1/A", "ch1/1.1/A/A-1"]
 
 
 def test_format_node_label_by_level() -> None:
