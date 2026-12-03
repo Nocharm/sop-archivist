@@ -1,0 +1,116 @@
+{
+ "Restructuring": [
+  [
+   "SOP-QA-0101",
+   "",
+   "7.4.1",
+   "Check the calibration label on the balance before use.",
+   "WI-QA-0201",
+   "SYNTHETIC tobe",
+   "Chapter 1, 1.1",
+   "",
+   "Synthetic: per-instrument SOPs regrouped."
+  ],
+  [
+   "SOP-QA-0101",
+   "",
+   "7.4.2",
+   "Zero the balance after warm-up.",
+   "WI-QA-0201",
+   "SYNTHETIC tobe",
+   "Chapter 1, 1.2",
+   "",
+   "Synthetic: per-instrument SOPs regrouped."
+  ],
+  [
+   "SOP-QA-0101",
+   "",
+   "7.4.2",
+   "Clean the pan with a soft brush.",
+   "WI-QA-0201",
+   "SYNTHETIC tobe",
+   "Chapter 3",
+   "",
+   "Synthetic: per-instrument SOPs regrouped.\nCleaning moved to Chapter 3."
+  ],
+  [
+   "SOP-QA-0101",
+   "",
+   "7.5",
+   "Record the result in the logbook.",
+   "WI-QA-0201",
+   "SYNTHETIC tobe",
+   "Chapter 2, 2.1",
+   "",
+   "Synthetic: per-instrument SOPs regrouped."
+  ],
+  [
+   "SOP-QA-0101",
+   "",
+   "7.5",
+   "Record the result in the logbook.",
+   "SOP-QA-0101",
+   "SYNTHETIC tobe",
+   "6.1.1",
+   "",
+   "Synthetic: per-instrument SOPs regrouped."
+  ],
+  [
+   "SOP-QA-0101",
+   "",
+   "7.6",
+   "Set up the label printer.",
+   "Deleted",
+   "",
+   "Deleted",
+   "",
+   "Synthetic: per-instrument SOPs regrouped."
+  ],
+  [
+   "SOP-QA-0101",
+   "",
+   "8.1",
+   "Report any deviation to the supervisor.",
+   "",
+   "",
+   "",
+   "",
+   ""
+  ]
+ ],
+ "Documents": [
+  [
+   "As-is",
+   "SOP-QA-0101",
+   "",
+   "SYNTHETIC export",
+   "SOP",
+   "",
+   "",
+   "",
+   ""
+  ],
+  [
+   "To-be",
+   "SOP-QA-0101",
+   "2.0",
+   "SYNTHETIC tobe",
+   "SOP",
+   "",
+   "",
+   "",
+   ""
+  ],
+  [
+   "To-be",
+   "WI-QA-0201",
+   "1.0",
+   "SYNTHETIC tobe",
+   "WI",
+   "",
+   "",
+   "",
+   ""
+  ]
+ ]
+}

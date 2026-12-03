@@ -10,7 +10,7 @@
 - `db.run_migrations`는 `upgrade head` 전에 **옛 v1 DB인지** 본다(`read_schema_state` → `SchemaState.is_v1`): `alembic_version`에 리비전이 찍혀 있고, v1에만 있던 표(`V1_MARKER_TABLE = "unit_decisions"`)가 있거나 v2 기준선의 표(`V2_MARKER_TABLE = "bundles"`)가 없으면 v1이다 → `OldSchemaError`. lifespan은 `old v1 schema found (revision <값>); wipe the database first — docs/deploy/v2-reset.md` 한 줄을 남기고 기동을 멈춘다(DB에는 손대지 않는다). 빈 DB와 v2 DB는 그대로 올린다.
   - **리비전 번호로는 가리지 않는다.** v2 번호(`0001`~)가 옛 번호(`0001`~`0043`)와 겹치고, v2 DB의 리비전이 이 코드보다 앞선 경우(이미지를 되돌림)를 v1으로 읽으면 "DB를 비우라"는 틀린 안내가 나간다 — 그런 DB는 Alembic이 제 오류(`Can't locate revision`)로 멈추게 둔다.
   - 두 표 이름은 가드의 근거다 — v2에 `unit_decisions`라는 표를 만들지 않고 `bundles` 표의 이름을 바꾸지 않는다.
-- 라우터는 `app/routers/`: `auth`·`me`·`directory`·`access`·`admin`과 묶음 `bundles`(`/api/bundles`) · 문서 `documents`(`/api/bundles/{id}/documents` · `/api/documents/{id}`) · As-is `asis`(`/api/bundles/{id}/asis`) · To-be 섹션 나무 `tobe`(`/api/bundles/{id}/tobe` · `/api/tobe-nodes/{id}/lines`). `GET /api/health`.
+- 라우터는 `app/routers/`: `auth`·`me`·`directory`·`access`·`admin`과 묶음 `bundles`(`/api/bundles`) · 문서 `documents`(`/api/bundles/{id}/documents` · `/api/documents/{id}`) · As-is `asis`(`/api/bundles/{id}/asis`) · To-be 섹션 나무 `tobe`(`/api/bundles/{id}/tobe` · `/api/tobe-nodes/{id}/lines`) · 매핑 `mappings`(`/api/bundles/{id}/mappings` · `/api/justification-phrases`) · 결과 Excel `export`(`/api/bundles/{id}/export/preview` · `/export.xlsx`). `GET /api/health`.
 - AI 작업 실행기는 띄우지 않는다 — 작업 표(`ai_jobs`)를 만드는 모듈이 실행 루프와 끊긴 작업 회수를 표와 함께 둔다(6절).
 - 422 응답 본문에는 `type`·`loc`·`msg`만 싣는다(요청 원문을 응답과 로그로 되돌리지 않는다).
 
@@ -97,7 +97,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 | `noise.py` | 목차 · 본문 앞부분 · 개정 이력 줄 찾기(`find_noise_lines`) |
 | `doc_meta.py` · `filename.py` | 머리글 · 첫 장에서 문서 번호 · 버전, 언어 배치, 파일 이름에서 번호 |
 | `identity_text.py` | 같은 글 정규화 `normalize_identity`(화면 사본 `identity-text.ts`, 사례 `rule-cases.json`) |
-| `excel_export.py` · `sheet_model.py` | 수식이 되지 않는 글 칸 쓰기(`write_text_cell`) · 32,767자 나누기 · 파일 이름(`build_export_file_name`) · 시트 모델의 꼴과 첫 시트 9열 머리 · 폭(`R_HEADERS`), `make_row` · `make_sheet`, 미리보기 창(`limit_window`) |
+| `excel_export.py` · `sheet_model.py` | 수식이 되지 않는 글 칸 쓰기(`write_text_cell`) · 32,767자 나누기 · 파일 이름(`build_export_file_name`) · 시트 모델 → xlsx(`build_workbook` — 자동 거름은 고정한 줄의 마지막 줄 = 머리 줄에) · 시트 모델의 꼴과 첫 시트 9열 머리 · 폭(`R_HEADERS`) · 흐리게 그리는 칸(`R_SHARED_COLUMNS`) · 행의 화면 정보(`RowMeta` — group_id · mapping_id · shared_cols), `make_row` · `make_sheet`, 미리보기 창(`limit_window`). 결과 Excel(5.8)이 쓴다 |
 | `errors.py` · `schemas.py` · `bundle_code.py` | `raise_rule` · `check_revision`, 입력 글자 `NO_NUL`, `BND-0001` 꼴 |
 
 ### 5.5 As-is 줄 · 번호 묶음 — `asis_lines.py` · `asis_groups.py` · `refs.py` · `asis.py` · `routers/asis.py`
@@ -135,6 +135,17 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 - **As-is 대상을 지울 때**: 문서 지우기(`documents.delete_document`)는 `delete_document_mappings`를 먼저 부르고(지우기 영향 수는 `count_document_mappings`), 묶음 다시 맞추기(`asis.rebuild_groups`)는 사라지는 묶음의 매핑을 `delete_source_mappings`로 지운다. 줄을 지우는 쓰기를 더하는 모듈은 같은 함수를 부른다.
 - 최악 자료(번호 묶음 1,310개, 로컬 sqlite): 묶음 전부를 한 요청으로 저장 약 0.25초, `GET /mappings` 약 0.03초 · 0.53MB(`test_asis_scale.py`, slow).
 - 사유 목록: `list_phrases`(켜진 것, 최근에 쓴 것부터 200개) · `list_admin_phrases` · `update_phrase`(`reference.manage`). 글은 `identity_text.fold_blanks`로 접어 담는다(둘째 정규화를 만들지 않는다).
+
+### 5.8 결과 Excel — `export_rows.py` · `export.py` · `routers/export.py`
+
+- **`export_rows.py`는 순수 계산이다**(DB 없음, N11-R1). `BundleSnapshot`(문서 · As-is 묶음과 그 줄 전부 · To-be 마디 · 매핑 행 — `export.load_snapshot`이 질의 다섯 번으로 한 번 읽는다)에서 시트 셋을 짓는다.
+  - `resolve_groups`: As-is 읽은 문서(문서 번호 · 없으면 파일 이름 오름차순, 같으면 올린 차례) · 묶음 차례로, 묶음의 내용 줄(`asis_groups.pick_visible_lines` · `is_content_line`)을 줄마다 `mapping_rules.resolve_targets`로 풀어 대상 집합이 같은 줄이 이어진 구간(`Run`)으로 나누고 상태(`read_group_state`)를 낸다 — 물려받기의 둘째 구현을 두지 않는다. 내용 줄이 없는 묶음은 `empty`(행 없음).
+  - `build_restructuring_rows`: 구간마다 대상 하나에 한 행, 대상이 없으면 To-be 칸이 빈 한 행. Simple Description은 구간 첫 줄(`build_simple_description` — 번호 범위(`numbering.get_content_start`)를 떼고 글 속 그림 자리에 `[icon]`, 300자에서 `…`), As-is Step No.는 묶음 열쇠(`(front)` 빈칸), Justification은 묶음 사유 + 줄바꿈 + 덧붙임(`join_justification`). 행 `meta`(화면만)는 `group_id` · `mapping_id` · `shared_cols`(같은 묶음의 윗행과 같은 칸).
+  - **`format_step_no(node, get_parent)` = To-be Step No. 꼴 단일 소스(G15)**: 조항 `6.1.2` · 단계 `Chapter 2, 2.1` · Chapter `Chapter 3` · 줄 마디 `B (Chapter 2, 2.1)` / `B (Chapter 3)` · 부분은 라벨 그대로. `#2` 꼬리는 붙이지 않는다(화면 라벨 `format_node_label`만).
+  - `build_documents_sheet`(경고 → 영어 짧은 말 `WARNING_TEXTS`, 점수 · 공장 · 기기는 그 모듈 전까지 빈칸) · `build_info_sheet`(항목 · 값, 수는 `count_export`).
+- **`export.py`**: `load_snapshot` · `load_export_preview`(남은 일 + 시트마다 앞 500행, `total`은 파일 행 수) · `create_export_file`(xlsx는 `asyncio.to_thread(build_workbook)`, `bundle_events` `export` 한 줄 — revision은 그대로). **남은 일은 항목 하나 = 함수 하나**(`UNRESOLVED_CHECKS`: 미배정 · 일부 배정 묶음 → 배정 화면 `?group=`, 본문 숫자 마디 의심 To-be, 거절 · 실패 문서, 변경 추적 수락 알림) — 모듈이 들어오면 제 항목 함수를 더한다(N10 요약 없음 · N06 아이콘 · N16 차례 튐 · N07 공장 · N05 옛 꼴). 어느 항목도 받기를 막지 않는다.
+- 앱 버전은 backend가 모른다 — 화면이 `?app_version=`으로 실어 `Info`에 적는다(새 env를 두지 않으려고).
+- 최악 자료(번호 묶음 1,310개 · 1,466행, 로컬 sqlite): 미리보기 약 0.18초 · 0.13MB, xlsx 약 0.32초 · 61KB(`test_export_scale.py`, slow).
 
 ## 6. AI 층의 틀 — `app/sop/ai/`
 
@@ -195,7 +206,6 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 | `refs.py` | `find_ref_section_lines` · `list_ref_section_blocks` · `find_leading_number` · `SectionLine` · `SENTENCE_KINDS` · `REF_LANG` — **옮김**(`refs.py`) | As-is 줄 |
 | `written.py` · `children_plan.py` | `rank_new_candidates` · `pair_children` · `find_children` | 섹션 추천 |
 | `ai/runner.py` · `ai/jobs.py` | 실행 루프(`claim_next_job` · `process_job` · `run_ai_worker` · `requeue_running_jobs`), 쌓기(`enqueue_jobs`, `request_id`, `priority`) | AI 보조 순위 |
-| `sheet_model.py` | 줄 접기 · 칸 글 짓기(`_split_line` 등 — 머리 · 폭 · 모델의 꼴은 이미 남아 있다) | 결과 Excel |
 | `paragraph_excel.py` | 문단 Excel 시트 짜기(`build_paragraph_sheet`) | As-is 손질 |
 | `editing.py` | 나누기 · 붙이기의 거절 조건(참고) | As-is 손질 |
 | `scripts/measure_extraction.py` | 실제 문서의 추출 숫자를 재는 로컬 도구 | 필요할 때 |

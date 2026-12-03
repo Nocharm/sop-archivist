@@ -1,0 +1,40 @@
+"""결과 Excel API — 미리보기(남은 일 목록 + 시트 셋)와 .xlsx 받기(N11-R6 · R8). 원문 글이 실리므로 묶음 구성원만 연다(아니면 404)."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import Response
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db import get_session
+from app.sop.constants import EDITOR_ROLE, OWNER_ROLE
+from app.sop.export import ExportPreviewOut, create_export_file, load_export_preview
+from app.sop.membership import BundleContext, require_bundle_role
+
+router = APIRouter(prefix="/api/bundles", tags=["export"])
+
+_require_member = require_bundle_role(OWNER_ROLE, EDITOR_ROLE)
+XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+# 화면 빌드의 앱 버전(상단 바와 같은 값) — Info 시트에 적는다. backend는 앱 버전을 모르므로 화면이 싣는다
+AppVersion = Annotated[str, Query(max_length=20, pattern=r"^[0-9A-Za-z.+-]*$")]
+
+
+@router.get("/{bundle_id}/export/preview", response_model=ExportPreviewOut)
+async def get_export_preview(
+    app_version: AppVersion = "",
+    ctx: BundleContext = Depends(_require_member),
+    session: AsyncSession = Depends(get_session),
+) -> ExportPreviewOut:
+    return await load_export_preview(session, ctx.bundle, actor=ctx.login_id, app_version=app_version)
+
+
+@router.get("/{bundle_id}/export.xlsx")
+async def get_export_file(
+    app_version: AppVersion = "",
+    ctx: BundleContext = Depends(_require_member),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    file_name, data = await create_export_file(session, ctx.bundle, actor=ctx.login_id, app_version=app_version)
+    await session.commit()
+    # 파일 이름은 묶음 코드 · Restructuring · 시각뿐이라 ASCII다(build_export_file_name)
+    return Response(content=data, media_type=XLSX_TYPE, headers={"Content-Disposition": f'attachment; filename="{file_name}"'})
