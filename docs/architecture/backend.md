@@ -157,7 +157,8 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 ## 10. 시드와 시험
 
 - `scripts/reset_db.py`: 로컬 데모 DB를 Alembic base로 내렸다 head로 올리고 dev 디렉터리 · 데모 권한을 시드한다. 옛 v1 DB면(기동 가드와 같은 판정 `SchemaState.is_v1`) 표를 모두 지우고 기준선부터 만든다. HR 직원이 든 postgres는 거절한다(운영 의심).
-- `scripts/seed_v2_demo.py`: 합성 묶음 둘(`SYNTHETIC …`, ko 하나 · en 하나, owner `qa.member` · editor `qa.lead`)과 `qa.member`의 `bundle.create` 부여. 멱등. `AUTH_MODE=dev`가 아니면 거절한다. 서버에서 돌리지 않는다.
-- `scripts/synthetic_docx.py`: python-docx로 합성 DOCX를 만드는 부품(문단 · 표 · 텍스트 상자 · 그림, 같은 입력이면 같은 바이트). `tests/docx_factory.py`는 XML을 직접 짜는 낮은 수준의 팩토리다.
+- `scripts/seed_v2_demo.py`: 합성 묶음 둘(`SYNTHETIC …`, ko 하나 · en 하나, owner `qa.member` · editor `qa.lead`)과 `qa.member`의 `bundle.create` 부여, 묶음마다 데모 문서 셋(`seed_demo_documents` — 앱의 업로드 흐름 `ingest_upload`로 올린다). 멱등.
+- `scripts/demo_docs.py`: 데모 문서 셋(As-is `SOP-QA-0101`(아이콘 0.8cm · 그림 5cm × 3cm) · `SOP-QA-0102`(변경 추적), To-be `WI-QA-0201`)의 합성 DOCX. 화면 스모크가 `python -m scripts.demo_docs <폴더>`로 파일을 쓴다. `AUTH_MODE=dev`가 아니면 거절한다. 서버에서 돌리지 않는다.
+- `scripts/synthetic_docx.py`: python-docx로 합성 DOCX를 만드는 부품(문단 · 표 · 텍스트 상자 · 그림 · 크기 정한 그림 · 변경 추적 문단, 같은 입력이면 같은 바이트). `tests/docx_factory.py`는 XML을 직접 짜는 낮은 수준의 팩토리다(변경 추적 `inserted` · `deleted` · `moved_paragraph` · `format_changed`, 크기 정한 그림 `make_drawing_run(cx, cy, anchor)` · `make_vml_picture_run`).
 - 시험: `tests/conftest.py`의 세션 `client`(lifespan이 마이그레이션 · dev 시드), `clean_bundles` · `clean_directory` · `demo_access` · `enforce` 픽스처. 묶음 시험은 `enforce` + `APP_SYSADMINS=dev.admin`으로 돈다(판정을 끄면 dev 모드는 모두가 `bundle.admin`이라 "구성원만 연다"가 보이지 않는다). 공용 도우미 `tests/sop_helpers.py`(`OWNER` · `EDITOR` · `OUTSIDER` · `ADMIN` 헤더, `create_bundle` · `get_bundle` · `add_member`).
 - 소스 불변식 `tests/test_invariants.py`: `isspace` 금지, `create_all` 금지, `call_ai_recorded` 거치기, `compute`는 세션 없음, `raise_rule`, `app/sop` 로그에 `logger.exception` 금지, `# noqa`에 사유, **`raise_rule`의 코드마다 프런트 `rule.<code>` 문구가 en · ko 둘 다 있는지**(`frontend/src/lib/i18n-messages.ts`를 읽어 대조).

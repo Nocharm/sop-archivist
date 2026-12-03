@@ -44,7 +44,7 @@ v2(섹션 매핑)는 모듈마다 표와 서비스를 더해 간다 — 지금 �
   - **AI는 제안 행에만 쓴다** — 매핑에는 사람의 저장만 남는다. 응답은 정해진 JSON 필드로만 읽고(`llm.parse_reply`), 모든 글자는 `replace_unstorable_chars`를 거친다(`llm.AiStr`).
   - 로그에는 ID·건수·상태 코드·예외 클래스 이름만(`logger.exception` 금지 — `test_invariants.py`, 트레이스백에 값이 실린다). 점수는 사용자 응답과 로그에 싣지 않는다.
   - AI와 임베딩이 꺼져도 모든 화면과 Excel이 돈다.
-- **시드는 로컬 전용**: `scripts/reset_db.py`(옛 v1 로컬 DB면 표를 모두 지우고 기준선부터) → `scripts/seed_v2_demo.py`(합성 묶음 둘 + owner의 `bundle.create`). 모듈이 표를 더하면 시드에 문서 · 매핑을 더하고 `tests/test_seed_v2_demo.py`를 함께 고친다. 합성 DOCX 부품은 `scripts/synthetic_docx.py`(python-docx), 낮은 수준의 XML 팩토리는 `tests/docx_factory.py`. → 10
+- **시드는 로컬 전용**: `scripts/reset_db.py`(옛 v1 로컬 DB면 표를 모두 지우고 기준선부터) → `scripts/seed_v2_demo.py`(합성 묶음 둘 + owner의 `bundle.create` + 묶음마다 데모 문서 셋 `scripts/demo_docs.py`). 모듈이 표를 더하면 시드에 문서 · 매핑을 더하고 `tests/test_seed_v2_demo.py`를 함께 고친다. 합성 DOCX 부품은 `scripts/synthetic_docx.py`(python-docx), 낮은 수준의 XML 팩토리는 `tests/docx_factory.py`. → 10
 
 ## 규칙 — backend에서 불러오는 것
 
