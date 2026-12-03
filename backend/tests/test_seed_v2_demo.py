@@ -1,4 +1,6 @@
-"""scripts.seed_v2_demo — 합성 묶음 둘(ko · en)과 owner의 묶음 만들기 권한, 다시 돌려도 그대로(멱등), 합성 DOCX 부품."""
+"""scripts.seed_v2_demo — 합성 묶음 둘(ko · en)과 owner의 묶음 만들기 권한, 묶음마다 데모 문서 셋, 다시 돌려도 그대로(멱등), 합성 DOCX 부품."""
+
+import pathlib
 
 import pytest
 from fastapi.testclient import TestClient
@@ -6,7 +8,8 @@ from fastapi.testclient import TestClient
 from app.sop.extract.docx_reader import read_docx
 from app.sop.extract.types import ExtractLimits
 from scripts import synthetic_docx
-from scripts.seed_v2_demo import DEMO_BUNDLES, SEED_EDITOR, SEED_OWNER, seed_demo_bundles
+from scripts.demo_docs import DEMO_DOCUMENTS, write_demo_documents
+from scripts.seed_v2_demo import DEMO_BUNDLES, SEED_EDITOR, SEED_OWNER, seed_demo_bundles, seed_demo_documents
 from tests.access_helpers import run_in_session
 from tests.sop_helpers import EDITOR, OUTSIDER, OWNER
 
@@ -59,3 +62,27 @@ def test_synthetic_docx_parts_build_a_readable_document() -> None:
     assert data == synthetic_docx.save_docx(document)  # 같은 입력이면 같은 바이트
     assert "Weigh the sample on Instrument X." in texts and "Tare the balance.\nRecord the value." in texts
     assert synthetic_docx.FILE_PREFIX == "SYNTHETIC_"
+
+
+def test_seed_uploads_the_demo_documents_once(client: TestClient) -> None:
+    bundle_ids = run_in_session(seed_demo_bundles)
+
+    first = run_in_session(lambda session: seed_demo_documents(session, bundle_ids))
+    second = run_in_session(lambda session: seed_demo_documents(session, bundle_ids))
+
+    assert (first, second) == (len(bundle_ids) * len(DEMO_DOCUMENTS), 0)
+    listed = client.get(f"/api/bundles/{bundle_ids[0]}/documents", headers=OWNER).json()["documents"]
+    assert [(row["side"], row["kind"], row["doc_no"], row["status"]) for row in listed] == [
+        ("asis", "SOP", "SOP-QA-0101", "ready"), ("asis", "SOP", "SOP-QA-0102", "ready"), ("tobe", "WI", "WI-QA-0201", "ready"),
+    ]
+    assert [warning["kind"] for warning in listed[1]["warnings"]] == ["tracked_changes_accepted"]
+    assert all(row["file_name"].startswith(synthetic_docx.FILE_PREFIX) for row in listed)
+    bundle = client.get(f"/api/bundles/{bundle_ids[0]}", headers=OWNER).json()
+    assert (bundle["n_asis_docs"], bundle["n_tobe_docs"]) == (2, 1)
+
+
+def test_demo_documents_are_written_for_the_smoke(tmp_path: pathlib.Path) -> None:
+    paths = write_demo_documents(tmp_path / "docs")
+
+    assert [path.name for path in paths] == [demo.file_name for demo in DEMO_DOCUMENTS]
+    assert all(path.read_bytes()[:2] == b"PK" for path in paths)

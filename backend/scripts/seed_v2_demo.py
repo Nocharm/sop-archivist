@@ -1,8 +1,10 @@
-"""로컬 데모 시드 — 합성 사용자로 묶음 둘(출력 언어 ko 하나 · en 하나)을 만든다. 로컬 전용(AUTH_MODE=dev), 서버 실행 금지.
+"""로컬 데모 시드 — 합성 사용자로 묶음 둘(출력 언어 ko 하나 · en 하나)과 묶음마다 합성 문서 셋(As-is 둘 · To-be 하나)을 만든다.
+로컬 전용(AUTH_MODE=dev), 서버 실행 금지.
 
-`scripts.reset_db` 뒤에 돌린다(dev 디렉터리와 데모 권한이 있어야 한다). 다시 돌려도 같은 제목의 묶음을 또 만들지 않는다(멱등).
-`DEV_ENFORCE_PERMISSIONS=true`로 띄운 서버에서 qa.member가 **New bundle**을 쓸 수 있게 `bundle.create`를 직접 부여한다.
-문서 · 매핑은 그 표를 만드는 모듈이 여기에 더해 간다(합성 DOCX 부품은 scripts/synthetic_docx.py).
+`scripts.reset_db` 뒤에 돌린다(dev 디렉터리와 데모 권한이 있어야 한다). 다시 돌려도 같은 제목의 묶음 · 같은 이름의 문서를 또 만들지
+않는다(멱등). `DEV_ENFORCE_PERMISSIONS=true`로 띄운 서버에서 qa.member가 **New bundle**을 쓸 수 있게 `bundle.create`를 직접 부여한다.
+문서는 앱의 업로드 흐름(`ingest.ingest_upload` — 자식 프로세스 추출)으로 올린다(문서 내용은 scripts/demo_docs.py). 매핑은 그 표를
+만드는 모듈이 여기에 더해 간다.
 
 실행 (backend/ 에서):
     bash:       .venv/bin/python -m scripts.seed_v2_demo
@@ -21,7 +23,9 @@ from app.models import AccessGrant, Employee
 from app.settings import settings
 from app.sop.bundles import create_bundle, put_member
 from app.sop.constants import EDITOR_ROLE
-from app.sop.models import Bundle
+from app.sop.ingest import ingest_upload
+from app.sop.models import Bundle, Document
+from scripts.demo_docs import DEMO_DOCUMENTS
 
 SEED_OWNER = "qa.member"  # 묶음의 owner — 화면 스모크가 이 사람으로 본다
 SEED_EDITOR = "qa.lead"
@@ -66,6 +70,30 @@ async def seed_demo_bundles(session: AsyncSession) -> list[int]:
     return bundle_ids
 
 
+async def seed_demo_documents(session: AsyncSession, bundle_ids: list[int]) -> int:
+    """묶음마다 데모 문서 셋을 없을 때만(같은 쪽 · 같은 파일 이름) 올린다. 새로 올린 수를 돌려준다."""
+    uploaded = 0
+    for bundle_id in bundle_ids:
+        for demo in DEMO_DOCUMENTS:
+            taken = await session.scalar(
+                select(Document.id).where(
+                    Document.bundle_id == bundle_id, Document.side == demo.side, Document.file_name == demo.file_name
+                )
+            )
+            if taken is not None:
+                continue
+            bundle = await session.get(Bundle, bundle_id, populate_existing=True)
+            if bundle is None:
+                raise RuntimeError(f"bundle {bundle_id} is missing")
+            result = await ingest_upload(
+                session, bundle=bundle, side=demo.side, file_name=demo.file_name, data=demo.build(), actor=SEED_OWNER
+            )
+            if result.document.status != "ready":
+                raise RuntimeError(f"demo document {demo.file_name} was not read: {result.document.reject_code}")
+            uploaded += 1
+    return uploaded
+
+
 async def main() -> int:
     try:
         if settings.resolved_auth_mode() != "dev":
@@ -73,7 +101,11 @@ async def main() -> int:
             return 1
         async with SessionLocal() as session:
             bundle_ids = await seed_demo_bundles(session)
-        print(f"seeded  bundles={bundle_ids} owner={SEED_OWNER} editor={SEED_EDITOR} grant={SEED_PERMISSION}")
+            documents = await seed_demo_documents(session, bundle_ids)
+        print(
+            f"seeded  bundles={bundle_ids} documents={documents} owner={SEED_OWNER} editor={SEED_EDITOR} "
+            f"grant={SEED_PERMISSION}"
+        )
         return 0
     finally:
         await engine.dispose()
