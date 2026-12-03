@@ -43,9 +43,9 @@ def test_check_runs_end_to_end_on_a_synthetic_answer_sheet(
 
     out = capsys.readouterr().out.splitlines()
     assert out == [
-        "doc01 rows=3 matched=3 counted=3 agree=2 rate=0.667 breaks=0 not_in_doc=1",
-        "doc02 rows=3 matched=3 counted=2 agree=1 rate=0.500 breaks=2 sibling=1",
-        "total docs=2 rows=6 matched=6 counted=5 agree=3 rate=0.600 breaks=2 docs_with_breaks=1 missing_doc_rows=1"
+        "doc01 rows=3 matched=3 counted=3 agree=2 rate=0.667 breaks=0 breaks_any_lang=0 not_in_doc=1",
+        "doc02 rows=3 matched=3 counted=2 agree=1 rate=0.500 breaks=2 breaks_any_lang=2 sibling=1",
+        "total docs=2 rows=6 matched=6 counted=5 agree=3 rate=0.600 breaks=2 docs_with_breaks=1 breaks_any_lang=2 docs_with_breaks_any_lang=1 missing_doc_rows=1"
         " front=0 not_in_doc=1 shallow=0 deeper=0 sibling=1 other_chapter=0 other=0",
     ]
     # 숫자만 — 글 · 문서 번호 · 파일 이름은 찍지 않는다(G11)
