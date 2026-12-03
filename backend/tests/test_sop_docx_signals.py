@@ -7,7 +7,8 @@ from app.sop.extract.docx_reader import read_docx
 from app.sop.extract.types import ExtractResult
 from app.sop.segment import INLINE_SIGNAL, read_figure_inline
 from tests.docx_factory import (
-    TINY_PNG, build_docx, make_drawing_run, make_grid_table, make_list, make_row, make_style, numbered, p,
+    TINY_PNG, build_docx, make_abstract, make_drawing_run, make_grid_table, make_levels, make_list, make_row, make_style, numbered,
+    p,
 )
 from tests.test_sop_docx_reader import LIMITS, TEMPLATE_HEADING_LIST, TEMPLATE_HEADING_STYLES
 
@@ -313,4 +314,30 @@ def test_style_name_is_kept_as_written_on_paragraphs_and_cells() -> None:
         ("모르는 스타일", "Ghost"),  # styles.xml에 없는 스타일은 styleId가 이름이다
         ("\n저울을 켠다\n설명", "SYN_Process Step [Kor]"),
         ("맨 칸", None),
+    ]
+
+
+def test_auto_number_of_an_empty_paragraph_is_kept_as_a_signal_only() -> None:
+    # 추출기 11 — 글 없는 번호 문단은 번호를 글에 붙이지 않고(블록 글 · 차례는 그대로) 번호 글자만 신호로 남긴다.
+    # 칸 안이면 그 칸 블록의 empty_labels, 본문 문단이면 제 블록이 없어 뒤 블록의 labels_before. 글머리표는 남기지 않는다
+    lists = (
+        make_abstract(1, make_levels([("decimal", "Chapter %1.", None, 1), ("decimal", "%1.%2.", None, 1)]), [1])
+        + make_abstract(2, make_levels([("decimal", "Appendix %1.", None, 1)]), [2])
+        + make_list(3, [("bullet", "")], [4])
+    )
+    head = numbered("", 1)
+    step = numbered("", 1, level=1, style="Step") + p("이름 아래 글")
+    body = (
+        make_grid_table(1, make_row([head]) + make_row([step]) + make_row([numbered("", 4) + p("글머리표 아래")]))
+        + numbered("", 2, style="AppT") + numbered("", 4) + p("부록의 글") + p("다음 글")
+    )
+
+    result = _read(body, numbering=lists, styles=make_style("Step", "SYN_Process Step [Kor]") + make_style("AppT", "SYN_Appendix title_Kor"))
+
+    assert _signals(result) == [
+        ("", {"empty_labels": [[0, "Chapter 1.", ""]]}),
+        ("\n이름 아래 글", {"paras": [0, 1], "empty_labels": [[0, "1.1.", "SYN_Process Step [Kor]"]]}),
+        ("\n글머리표 아래", {"paras": [0, 1]}),
+        ("부록의 글", {"labels_before": [["Appendix 1.", "SYN_Appendix title_Kor"]]}),
+        ("다음 글", {}),
     ]

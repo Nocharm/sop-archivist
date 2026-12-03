@@ -46,6 +46,17 @@ describe("getWarningChip", () => {
     expect(getWarningChip(flat, inLang("ko"))?.tip).toBe("번호 제목이나 Chapter 표를 찾지 못해 문서 전체를 섹션 하나로 읽었습니다");
   });
 
+  it("asks to check section numbers that may be ordinary text", () => {
+    const warning: DocumentWarning = { kind: "suspicious_section_number", detail: { count: 2, paths: ["ch1/2.5", "0.5"] } };
+
+    const chip = getWarningChip(warning, inLang("en"));
+
+    expect([chip?.label, chip?.count].join(" · ")).toBe("Check section numbers · 2");
+    expect(chip?.tip).toContain(": ch1/2.5, 0.5");
+    expect(getWarningChip(warning, inLang("ko"))?.label).toBe("섹션 번호 확인");
+    expect(getWarningChip(warning, inLang("ko"))?.tip).toContain("문장 앞의 0.5 같은 숫자): ch1/2.5, 0.5");
+  });
+
   it("draws nothing for a warning it does not know", () => {
     expect(getWarningChip({ kind: "later_module", detail: {} } as never, inLang("en"))).toBeNull();
   });

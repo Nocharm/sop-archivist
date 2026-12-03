@@ -66,6 +66,11 @@ def _upload(
     return response.json()["document"]
 
 
+def _delete(client: TestClient, bundle_id: int, document_id: int) -> None:
+    revision = get_bundle(client, bundle_id)["revision"]
+    assert client.delete(f"/api/documents/{document_id}?revision={revision}", headers=OWNER).status_code == 200
+
+
 def _tobe(client: TestClient, bundle_id: int, headers: dict[str, str] = OWNER) -> list[dict]:
     response = client.get(f"/api/bundles/{bundle_id}/tobe", headers=headers)
     assert response.status_code == 200, response.text
@@ -137,11 +142,16 @@ def test_tree_warnings_join_the_document_warnings(client: TestClient) -> None:
     twice = build_docx(tbl([["Chapter 1. 준비"], ["가"]]) + p("사이 글") + tbl([["Chapter 1. 준비 다시"], ["나"]]))
     plain = build_docx(p("번호 없는 문서다.") + p("둘째 문단."))
 
+    odd = build_docx(p("1. 목적", "Heading1") + p("0.5 M NaOH") + p("용액을 넣는다."), styles=HEADING)
+
     duplicate = _upload(client, bundle["id"], twice, "SYNTHETIC_WI-QA-0301.docx")
     flat = _upload(client, bundle["id"], plain, "SYNTHETIC_SOP-QA-0302.docx")
+    suspicious = _upload(client, bundle["id"], odd, "SYNTHETIC_SOP-QA-0303.docx")
 
     assert duplicate["warnings"] == [{"kind": "duplicate_path", "detail": {"count": 1, "paths": ["ch1#2"]}}]
     assert flat["warnings"] == [{"kind": "no_sections", "detail": {}}]
+    assert suspicious["warnings"] == [{"kind": "suspicious_section_number", "detail": {"count": 1, "paths": ["0.5"]}}]
+    _delete(client, bundle["id"], suspicious["id"])
     trees = _tobe(client, bundle["id"])
     assert [[node["path"] for node in tree["nodes"]] for tree in trees] == [["ch1", "ch1#2"], ["part:doc"]]
     assert [node["label"] for node in trees[0]["nodes"]] == ["Chapter 1", "Chapter 1 #2"]

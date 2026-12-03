@@ -86,7 +86,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 
 | 모듈 | 하는 일 |
 |---|---|
-| `extract/docx_reader.py` · `drawing.py` · `types.py` | DOCX 바이트 → 불변 원문 블록 · 표 · 그림(순수, DB·FastAPI 없음). `renumber.py`의 캡션 머리 정규식을 쓴다. 추출기 10부터 변경 추적을 모두 수락한 나무로 고쳐 읽고(`_accept_revisions` → `RevisionCounts`, 경고 `tracked_changes_accepted`) 그림 블록에 크기 신호 `size`(EMU)를, 결과에 그림 파일 MD5(`ExtractResult.images`)를 남긴다. 추출기 11부터 문단 · 칸 블록에 스타일 이름 신호 `style`(적힌 그대로, 칸은 글이 있는 첫 문단의 것)을 남긴다 — To-be 나무가 읽는다. altChunk는 거절한다 |
+| `extract/docx_reader.py` · `drawing.py` · `types.py` | DOCX 바이트 → 불변 원문 블록 · 표 · 그림(순수, DB·FastAPI 없음). `renumber.py`의 캡션 머리 정규식을 쓴다. 추출기 10부터 변경 추적을 모두 수락한 나무로 고쳐 읽고(`_accept_revisions` → `RevisionCounts`, 경고 `tracked_changes_accepted`) 그림 블록에 크기 신호 `size`(EMU)를, 결과에 그림 파일 MD5(`ExtractResult.images`)를 남긴다. 추출기 11부터 문단 · 칸 블록에 스타일 이름 신호 `style`(적힌 그대로, 칸은 글이 있는 첫 문단의 것)을, 글 없이 자동 번호만 든 문단의 번호 글자를 신호(칸 블록 `empty_labels` `[[자리, 번호, 스타일]]`, 본문 문단은 제 블록이 없어 뒤 블록의 `labels_before` `[[번호, 스타일]]`)로 남긴다 — 블록 글 · 차례는 그대로라 As-is 줄은 달라지지 않고 To-be 나무가 읽는다. altChunk는 거절한다 |
 | `extract/worker.py` | 추출과 보조 변환을 시간·메모리 한도를 건 spawn 자식 프로세스에서 돌린다(`extract_in_subprocess`) |
 | `extract/aux_compare.py` | MarkItDown 보조 변환(DOCX만)과 누락 대조 `find_missing_text` |
 | `segment.py` | 문장 경계 · 언어 판정 · 빈 글자 규칙 · 블록 → 줄 초안(`build_unit_drafts`) · 타자 번호 정규식 `TYPED_NUMBER_RE` |
@@ -116,8 +116,11 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
   - **세트 언어**: WI는 Chapter 표마다 — 단계 칸 스타일 꼬리(`[Kor]` · `[Eng]`) → 그 표의 글 다수결(`segment.detect_language`) → 문서 첫 언어(`lang_layout`이 `en_only`면 en, 아니면 ko). 몸통 밖 부분은 흐름도 · 문서 정보가 뒤 Chapter 표, 부록 · 관계 문서가 앞 Chapter 표를 따른다. 조항 읽기는 세트마다 본문 줄의 다수결(국문 세트도 절 제목은 영어라 제목은 세지 않는다).
   - **합치기**(`_merge_occurrences`): 같은 경로는 한 마디(제목은 언어 칸에, 줄은 세트 언어와 함께), 같은 언어에 두 번이면 둘째부터 `#n`과 `duplicate_path`. 뒤 세트에만 있는 마디는 그 세트에서 바로 앞에 지난 형제 다음에 끼운다. `is_section`: 단계 · 조항 · 부분, 단계가 없는 Chapter.
   - 그림 블록은 글 속 자리 신호(`inline`)가 있고 바로 앞 블록이 줄이 됐으면 그 줄의 `icon_tokens`(`{at, md5}`), 아니면 `figure` 줄이다. 아이콘 판정은 하지 않는다(N06).
+  - **자동 번호뿐인 라벨**: 칸의 첫 문단이 글 없이 자동 번호 `Chapter <n>.` · `<n.m>.`뿐이면 읽기 전에 그 번호를 칸 글 앞에 되살린다(`_restore_head_label` — 그 칸은 줄이 되지 않아 줄 글 · 그림 자리는 그대로). 자동 번호뿐인 부록 제목은 뒤 블록의 `labels_before`에서 읽어 그 블록 앞에서 부록을 연다(`_iter_title_paragraphs`).
+  - **확인할 번호**(`suspicious_section_number`, 경로만): 타자 · 칸 번호 단계의 앞 마디가 Chapter 번호와 다르거나, ⓒ만으로 열린 조항의 앞 마디가 0이거나 윗조항이 없다. 마디는 바꾸지 않는다(적힌 번호를 그대로 쓴다는 요구) — 규칙을 조일지는 사용자 결정 대기.
+  - Chapter 머리 행은 머리 칸이 제목 재료이고, 머리 칸에 제목이 없을 때만 다음 칸이 제목이다 — 제목이 머리 칸에 있으면 같은 행의 다른 칸은 Chapter의 줄이다.
   - **한 곳에만 두는 판정**: `find_section_node(node, get_parent)` · `list_section_nodes` / `build_section_text(section, lang, get_children, get_lines)` · `format_node_label(node)`. 윗마디 · 아랫마디 · 줄을 주는 길을 인자로 받아 DB 행과 초안에 똑같이 쓴다.
-- **`tobe.py`**: `write_tobe_tree(session, document, result)` — 업로드의 쓰기 트랜잭션에서 나무를 지어(스레드) 마디 · 줄을 묶음 INSERT로 쓰고 나무 경고를 `documents.warnings`에 더한다. `list_bundle_tobe`(문서 · 마디 · 줄 질의 셋, 줄 글은 앞머리만 읽는다 — 마디의 줄 수 · 첫 줄은 나무 차례의 거꾸로 한 번 훑어 더한다), `load_node_lines`(`build_section_text`), `count_nodes`(문서 줄의 `counts.nodes`), `require_tobe_node_role`(마디 → 문서 → 묶음 구성원, 404 `tobe_node_not_found`).
+- **`tobe.py`**: `write_tobe_tree(session, document, draft)` — 업로드가 DB 연결을 잡기 전에 스레드에서 지어 둔 초안(`ingest._analyze`)을 쓰기 트랜잭션에서 마디 · 줄 묶음 INSERT로 쓰고 나무 경고를 `documents.warnings`에 더한다. `list_bundle_tobe`(문서 · 마디 · 줄 질의 셋, 줄 글은 앞머리만 읽는다 — 마디의 줄 수 · 첫 줄은 나무 차례의 거꾸로 한 번 훑어 더한다), `load_node_lines`(`build_section_text`), `count_nodes`(문서 줄의 `counts.nodes`), `require_tobe_node_role`(마디 → 문서 → 묶음 구성원, 404 `tobe_node_not_found`).
 - 최악 자료(To-be 40문서 · 섹션 1,500개 · 마디 5,148 · 줄 11,744, 로컬 sqlite): `GET /tobe` 약 0.1초 · 1.28MB, `GET /tobe-nodes/{id}/lines` 수 ms(`test_worst_tobe_bundle_tree_response_time_and_size`, slow).
 
 ## 6. AI 층의 틀 — `app/sop/ai/`

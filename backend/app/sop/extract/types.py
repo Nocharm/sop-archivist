@@ -17,8 +17,9 @@ from dataclasses import dataclass, field
 #    않는다 — 8까지의 추출은 흐름도 글이 텍스트 상자 문단이고 그림은 자리 상자다(다시 올려야 그린다)
 # 10: 변경 추적을 거절하지 않고 모두 수락한 모습으로 읽어 경고(tracked_changes_accepted)를 남기고, 그림 블록에 크기 신호(size, EMU)와
 #     그림 파일의 MD5(ExtractResult.images)를 남긴다 — 9까지는 변경 추적 문서를 거절했고 그림 크기가 없다
-# 11: 문단 · 칸 블록에 스타일 이름 신호(style)를 남긴다 — To-be 섹션 나무가 템플릿 스타일([Kor] · [Eng] · Appendix title ·
-#     _Text <k>_)을 읽는다. 10까지의 추출은 스타일 이름이 없어 나무가 글과 번호만으로 읽힌다
+# 11: 문단 · 칸 블록에 스타일 이름 신호(style)를, 글 없이 자동 번호만 든 문단의 번호 글자를 신호(칸 블록 empty_labels · 뒤 블록
+#     labels_before)로 남긴다 — To-be 섹션 나무가 템플릿 스타일([Kor] · [Eng] · Appendix title · _Text <k>_)과 자동 번호뿐인
+#     Chapter 머리 칸 · 단계 칸 · 부록 제목을 읽는다. 블록 글과 차례는 10과 같다(As-is 줄은 그대로). 10까지의 추출은 이 신호들이 없다
 EXTRACTOR_VERSION = "11"
 # 도형 그림 블록의 image_part — 문서 안 그림 파일이 아니라 신호 drawing으로 보낼 때 그린다(ZIP 부분 이름은 "#"로 시작하지 않는다)
 DRAWING_IMAGE_PART = "#drawing"
@@ -72,6 +73,10 @@ class ExtractedBlock:
       width · height. 둘 다 읽혔을 때만. 추출기 10부터
     - "style": 문단 · 칸 블록, 문단 스타일 이름(적힌 대소문자 그대로, 스타일이 걸렸을 때만). 칸 블록은 글이 있는 첫 문단의 것.
       추출기 11부터
+    - "empty_labels": 칸 블록만, 글 없이 자동 번호만 든 칸 안 문단들 [[text 안 자리, 번호 글자, 스타일 이름], …] — 번호는 글에
+      붙이지 않는다(추출기 11부터)
+    - "labels_before": 바로 앞 블록과 이 블록 사이에 있던, 글 없이 자동 번호만 든 본문 문단들 [[번호 글자, 스타일 이름], …] — 그런
+      문단은 제 블록이 없어 뒤 블록이 싣는다(추출기 11부터)
     """
 
     seq: int

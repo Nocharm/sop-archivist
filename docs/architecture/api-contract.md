@@ -139,7 +139,8 @@ type DocumentWarning =
   | { kind: "tracked_changes_accepted"; detail: { insertions: number; deletions: number; moves: number; format_changes: number; total: number } }
   | { kind: "no_output_language_lines"; detail: { output_lang: "ko" | "en"; shown_lang: "ko" | "en" } }
   | { kind: "duplicate_path"; detail: { count: number; paths: string[] } }   // To-be: 같은 언어에 같은 경로가 또 나온 마디 수와 그 경로(다섯까지)
-  | { kind: "no_sections"; detail: {} };                                      // To-be: 조항 · Chapter 표가 없어 문서 전체가 마디 하나
+  | { kind: "no_sections"; detail: {} }                                       // To-be: 조항 · Chapter 표가 없어 문서 전체가 마디 하나
+  | { kind: "suspicious_section_number"; detail: { count: number; paths: string[] } };   // To-be: 본문 글 앞의 숫자가 열었을 수 있는 마디 수와 그 경로(다섯까지, 글은 없다)
 ```
 
 - `no_output_language_lines`: 문서에 묶음 출력 언어의 줄이 하나도 없다(`ingest.find_output_language_warning`). As-is는 잡음 아닌 줄의 언어로 본다 — `/asis`가 묶음을 다른 언어로 대신 보이는 조건(`asis_groups.find_fallback_lang`)과 같다. To-be는 아직 언어 배치로 본다(`lang_layout`이 `en_only`인데 묶음이 `ko`, 또는 그 반대). 그 문서는 다른 언어 줄로 대신 보인다.
@@ -218,6 +219,8 @@ To-be 문서는 **Ready가 되는 업로드 트랜잭션에서** 섹션 나무(�
 - **WI**: Chapter 표가 `ch<n>`, 그 안 자동 · 타자 번호 `n.m` 행이 단계 `ch<n>/<n.m>`, 첫 칸이 줄 글자(`A` · `A-1`)인 행이 줄 마디 `ch1/1.2/A` · `ch1/1.2/A/A-1`(단계가 없으면 `ch3/A`). 몸통 밖 부분은 `part:docinfo` · `part:flow` · `part:app<n>` · `part:rel`. 변경 요약 표 · 목차 표 · `Instruction` 표는 마디가 아니다(목차 표는 빈 Chapter 제목을 채우는 데만 쓴다).
 - **조항(SOP · 옛 꼴)**: 번호가 붙은 제목 문단이 조항 `6.1.2`(윗마디는 `6.1` → `6`), `Appendix <n>` 문단이 `part:app<n>`. 조항이 하나도 없으면 문서 전체가 `part:doc` 하나이고 문서 경고 `no_sections`.
 - **두 언어 세트는 한 마디**: 국문 · 영문 세트에서 경로가 같으면 한 마디다. 제목은 언어마다, 줄은 그 세트의 언어와 함께 둔다. 같은 언어에 같은 경로가 또 나오면 둘째부터 `#2`가 붙고(`ch1#2`) 문서 경고 `duplicate_path`.
+- **확인할 번호**: 타자로 친 단계 번호의 앞 마디가 Chapter 번호와 다르거나(Chapter 1 안의 `2.5 mL를 …`), 제목 스타일 없이 번호 꼴만으로 열린 조항의 앞 마디가 0이거나 윗조항이 없으면(`0.5 M …`) 본문 글의 숫자일 수 있다. 마디는 적힌 대로 두고 문서 경고 `suspicious_section_number`로 알리기만 한다.
+- 글 없이 자동 번호뿐인 Chapter 머리 칸(`Chapter 2.`) · 단계 칸(`1.1.`) · 부록 제목(`Appendix 1.`)도 읽는다(추출 신호 `empty_labels` · `labels_before`).
 - **섹션**(`is_section`, 1단계 배정의 기본 깊이): WI는 단계 · 단계 없는 Chapter · 부분, 조항 읽기는 조항 전부와 부분. 줄 마디의 섹션은 위로 가장 가까운 섹션이다(`find_section_node`).
 
 응답 꼴:

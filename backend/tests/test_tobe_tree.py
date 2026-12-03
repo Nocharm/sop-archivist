@@ -160,6 +160,70 @@ def test_wi_step_number_is_kept_as_written_even_when_it_disagrees_with_the_chapt
     assert _paths(tree) == ["ch1", "ch1/2.1", "ch1/2.1/A", "ch1/2.2", "ch1/2.2/A"]
     assert (_node(tree, "ch1/2.1").title_ko, _node(tree, "ch1/2.1").number_parts) == ("다른 장의 번호", (2, 1))
     assert _node(tree, "ch1/2.2").title_ko == ""
+    # 마디는 그대로 두고 알리기만 한다 — 타자로 친 번호의 앞 마디가 Chapter 번호와 다르면 본문 글의 숫자일 수 있다
+    assert tree.warnings == ({"kind": "suspicious_section_number", "detail": {"count": 2, "paths": ["ch1/2.1", "ch1/2.2"]}},)
+
+
+def test_wi_suspicious_step_numbers_are_typed_ones_that_disagree_with_the_chapter() -> None:
+    # 설명 행이 "2.5 mL를 …"로 시작하면 단계 2.5가 된다(적힌 번호를 고치지 않는다) — 경고에는 경로만 싣는다.
+    # 자동 번호 단계와, Chapter 번호와 맞는 타자 번호는 경고가 아니다. 두 세트의 같은 마디는 한 번만 센다
+    rows = [_step("저울"), _wide("2.5 mL를 넣는다."), _wide("1.2 타자로 친 단계")]
+    english = [_step("Balance", num=EN), _wide("2.5 mL is added."), _wide("1.2 Typed step")]
+
+    tree = _tree(_two_sets(rows, english))
+
+    assert _paths(tree) == ["ch1", "ch1/1.1", "ch1/2.5", "ch1/1.2"]
+    assert tree.warnings == ({"kind": "suspicious_section_number", "detail": {"count": 1, "paths": ["ch1/2.5"]}},)
+
+
+def test_wi_key_point_after_a_step_goes_back_to_the_chapter() -> None:
+    # 단계 뒤에 다시 나온 Key Point 행과 그 아래 행은 다음 단계 · 줄 마디 전까지 Chapter의 줄이다(그 단계의 줄이 아니다)
+    body = _chapter("준비", [
+        _step("저울"), _wide("단계의 글."), _wide("Key Point"), _wide("단계 뒤의 핵심."), _step("영점"), _wide("둘째 단계의 글."),
+    ])
+
+    tree = _tree(body)
+
+    assert _lines(tree, "ch1") == [("ko", "key_point", "단계 뒤의 핵심.")]
+    assert _lines(tree, "ch1/1.1") == [("ko", "cell", "단계의 글.")]
+    assert _lines(tree, "ch1/1.2") == [("ko", "cell", "둘째 단계의 글.")]
+
+
+def test_wi_header_row_keeps_the_other_cell_when_the_title_is_in_the_first() -> None:
+    # 머리 칸에 제목이 있으면 같은 행의 다음 칸은 제목이 아니라 Chapter의 줄이다. 머리 칸에 제목이 없으면 다음 칸이 제목이다
+    titled = make_grid_table(2, make_row(["Chapter 1. 준비", "담당: QA"]) + make_row(["A", "가"]))
+    untitled = make_grid_table(2, make_row(["Chapter 2.", "측정"]) + make_row(["A", "나"]))
+
+    tree = _tree(titled + untitled)
+
+    assert (_node(tree, "ch1").title_ko, _lines(tree, "ch1")) == ("준비", [("ko", "cell", "담당: QA")])
+    assert (_node(tree, "ch2").title_ko, _lines(tree, "ch2")) == ("측정", [])
+
+
+def test_wi_reads_labels_that_are_only_an_auto_number() -> None:
+    # 글 없이 자동 번호뿐인 Chapter 머리 칸 · 단계 칸 · 부록 제목 — 추출기는 번호를 글에 붙이지 않고 신호로만 남긴다
+    appendix_list = make_abstract(5, make_levels([("decimal", "Appendix %1.", None, 1)]), [5])
+    toc = tbl([["Language", "Chapter", "Description"], ["국문", "1", "목차의 제목"]])
+    chapter = make_grid_table(2, (
+        make_row([numbered("", KO)], spans=[2])  # 자동 번호 `Chapter 1.`뿐
+        + make_row([numbered("", KO, level=1, style="StepKor")], spans=[2])  # 자동 번호 `1.1`뿐
+        + make_row(["A", "첫 단계의 줄"])
+        + make_row([numbered("", KO, level=1) + p("칸 안 다음 문단이 이름")], spans=[2])
+        + make_row(["A", "둘째 단계의 줄"])
+    ))
+    body = toc + chapter + numbered("", 5, style="AppT") + p("부록의 글.") + numbered("", 5, style="AppT") + tbl([["둘째 부록의 표"]])
+
+    tree = _tree(body, numbering=WI_LISTS + appendix_list, styles=WI_STYLES + make_style("AppT", "SYN_Appendix title_Kor"))
+
+    assert tree.reader == WI_READER
+    assert _paths(tree) == ["ch1", "ch1/1.1", "ch1/1.1/A", "ch1/1.2", "ch1/1.2/A", "part:app1", "part:app2"]
+    assert (_node(tree, "ch1").title_ko, _node(tree, "ch1/1.1").title_ko, _node(tree, "ch1/1.2").title_ko) == (
+        "목차의 제목", "", "칸 안 다음 문단이 이름",
+    )
+    assert _lines(tree, "ch1/1.1/A") == [("ko", "cell", "첫 단계의 줄")]
+    assert _lines(tree, "part:app1") == [("ko", "sentence", "부록의 글.")]
+    assert _lines(tree, "part:app2") == [("ko", "cell", "둘째 부록의 표")]
+    assert tree.warnings == ()  # 자동 번호는 의심 번호가 아니다
 
 
 def test_wi_one_part_numbers_and_sub_lines_without_their_letter() -> None:
@@ -435,6 +499,35 @@ def test_appendix_titles_come_from_the_style_when_the_document_has_one() -> None
     assert [text for _, _, text in _lines(without_style, "1")] == ["Appendix 1 lists the daily checks.", "Appendix 2을 따른다"]
     assert (_node(with_style, "part:app1").title_en, _node(without_style, "part:app1").title_en) == ("Appendix 1", "Daily checks")
     assert with_style.warnings == without_style.warnings == ()
+
+
+def test_clause_reader_reads_an_appendix_title_that_is_only_an_auto_number() -> None:
+    appendix_list = make_abstract(5, make_levels([("decimal", "Appendix %1.", None, 1)]), [5])
+    body = p("Purpose", "T1E") + p("Body text.") + numbered("", 5, style="AppT") + p("Checklist text.")
+    plain = p("1. 목적", "Heading1") + p("본문.") + numbered("", 5) + p("부록의 글.")  # 부록 제목 스타일이 없는 문서 — 번호 글자로 읽는다
+
+    styled, unstyled = (
+        _tree(text, layout="ko_en_separate", numbering=SOP_LISTS + appendix_list, styles=SOP_STYLES) for text in (body, plain)
+    )
+
+    assert _paths(styled) == ["1", "part:app1"] == _paths(unstyled)
+    assert [text for _, _, text in _lines(styled, "part:app1")] == ["Checklist text."]
+    assert [text for _, _, text in _lines(unstyled, "part:app1")] == ["부록의 글."]
+    assert (_node(styled, "part:app1").title_en, _node(styled, "1").title_en) == ("Appendix 1", "Purpose")
+
+
+def test_clauses_opened_only_by_their_shape_are_flagged_when_the_number_is_unlikely() -> None:
+    # 제목다움만으로 열린 조항(스타일 · 개요 수준 없음)의 앞 마디가 0이거나 윗조항이 없으면 문장 앞의 숫자일 수 있다 — 마디는 그대로
+    # 두고 경로만 알린다. 윗조항이 있는 것(1.1)과 제목 스타일로 열린 것(4.1)은 알리지 않는다
+    body = (
+        p("1. 목적", "Heading1") + p("1.1 범위") + p("0.5 M NaOH") + p("용액을 넣는다.") + p("3.2 mL 시료")
+        + p("4.1 스타일 있는 제목", "Heading1")
+    )
+
+    tree = _sop(body, "ko_only")
+
+    assert _paths(tree) == ["1", "1.1", "0.5", "3.2", "4.1"]
+    assert tree.warnings == ({"kind": "suspicious_section_number", "detail": {"count": 2, "paths": ["0.5", "3.2"]}},)
 
 
 def test_a_document_without_clauses_is_one_node_with_a_warning() -> None:

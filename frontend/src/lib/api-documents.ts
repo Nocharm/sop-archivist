@@ -20,7 +20,9 @@ export type DocumentWarning =
   /** To-be 섹션 나무 - 같은 언어에 같은 경로가 또 나와 `#2`를 붙인 마디 수와 그 경로(다섯까지) */
   | { kind: "duplicate_path"; detail: { count: number; paths: string[] } }
   /** To-be 섹션 나무 - 조항 · Chapter 표가 없어 문서 전체가 마디 하나 */
-  | { kind: "no_sections"; detail: Record<string, never> };
+  | { kind: "no_sections"; detail: Record<string, never> }
+  /** To-be 섹션 나무 - 본문 글 앞의 숫자가 열었을 수 있는 마디 수와 그 경로(다섯까지). 마디는 그대로다 */
+  | { kind: "suspicious_section_number"; detail: { count: number; paths: string[] } };
 
 export interface SopDocument {
   id: number;

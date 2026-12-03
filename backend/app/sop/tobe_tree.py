@@ -10,8 +10,8 @@ Excel Step No. 꼴은 여기서 정하지 않는다(결과 Excel 모듈의 `form
 
 import re
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from typing import Protocol, TypeVar
 
 from app.sop.constants import OUTPUT_LANGS
@@ -36,9 +36,15 @@ KIND_SENTENCE, KIND_CELL, KIND_HEADING, KIND_FIGURE, KIND_CAPTION, KIND_KEY_POIN
 )
 WARNING_DUPLICATE_PATH = "duplicate_path"  # 같은 언어에 같은 경로가 두 번 — 둘째부터 `#n`이 붙었다
 WARNING_NO_SECTIONS = "no_sections"  # 조항이 하나도 없어 문서 전체가 마디 하나(part:doc)다
+# 본문 글의 숫자가 마디를 열었을 수 있다 — 타자로 친 단계 번호의 앞 마디가 Chapter 번호와 다르거나, 제목다움만으로 열린 조항의
+# 앞 마디가 0이거나 윗조항이 없다. 마디는 그대로 두고(적힌 번호를 고치지 않는다) 사람이 보게 알리기만 한다
+WARNING_SUSPICIOUS_NUMBER = "suspicious_section_number"
 MAX_WARNING_PATHS = 5  # 경고에 싣는 경로 수 — 나머지는 count로만
 TITLE_MAX_CHARS = 500  # tobe_nodes.title_ko · title_en 길이
 STYLE_SIGNAL = "style"  # extract.docx_reader.SIGNAL_STYLE(추출기 11부터)
+# 글 없이 자동 번호만 든 문단의 번호 글자 — extract.docx_reader.SIGNAL_EMPTY_LABELS · SIGNAL_LABELS_BEFORE(추출기 11부터)
+EMPTY_LABELS_SIGNAL, LABELS_BEFORE_SIGNAL = "empty_labels", "labels_before"
+NUMBER_AUTO = "auto"
 PART_DOCINFO, PART_FLOW, PART_REL, PART_DOC = "part:docinfo", "part:flow", "part:rel", "part:doc"
 PART_LABELS = {
     PART_DOCINFO: "Document Information", PART_FLOW: "Process Flow", PART_REL: "Document Relationships",
@@ -208,10 +214,14 @@ def _format_label(level: str, parts: Sequence[int | str], fallback: str) -> str:
 
 
 def pick_tree_reader(result: ExtractResult) -> str:
-    """첫 칸이 `Chapter <n>`인 본문 표가 하나라도 있으면 WI 읽기, 아니면 조항 읽기(N4-R1)."""
-    roots = _map_root_tables(result.tables)
+    """첫 칸이 `Chapter <n>`인 본문 표가 하나라도 있으면 WI 읽기, 아니면 조항 읽기(N4-R1). 자동 번호뿐인 머리 칸도 센다."""
+    return _pick_reader([_restore_head_label(block) for block in result.blocks], result.tables)
+
+
+def _pick_reader(blocks: Sequence[ExtractedBlock], tables: Sequence[ExtractedTable]) -> str:
+    roots = _map_root_tables(tables)
     seen: set[int] = set()
-    for block in result.blocks:
+    for block in blocks:
         if block.table_index is None or block.part != "body" or block.kind != "table_cell":
             continue
         if block.table_index in seen or roots.get(block.table_index) != block.table_index:
@@ -226,8 +236,8 @@ def build_tobe_tree(result: ExtractResult, lang_layout: str | None) -> TreeDraft
     """추출 결과 → 나무 초안. lang_layout은 세트 언어가 글로 정해지지 않을 때의 첫 언어를 준다(en_only만 en)."""
     default_lang = "en" if lang_layout == "en_only" else "ko"
     images = {image.part: image.md5 for image in result.images}
-    blocks = [block for block in result.blocks if block.part in _BODY_PARTS]
-    reader = pick_tree_reader(result)
+    blocks = [_restore_head_label(block) for block in result.blocks if block.part in _BODY_PARTS]
+    reader = _pick_reader(blocks, result.tables)
     if reader == WI_READER:
         collector = _read_wi(blocks, result.tables, images, default_lang)
         return _merge_occurrences(reader, collector, nested=True)
@@ -297,6 +307,44 @@ def _read_leading_number(block: ExtractedBlock) -> tuple[str, int, str] | None:
     return (words[0], end, source) if words else None
 
 
+def _restore_head_label(block: ExtractedBlock) -> ExtractedBlock:
+    """칸의 첫 문단이 글 없이 자동 번호 `Chapter <n>.` · `<n.m>.`뿐이면 그 번호를 칸 글 앞에 되살린 블록 — 아니면 그대로.
+
+    추출기는 글 없는 번호 문단에 번호를 붙이지 않고 신호(empty_labels)로만 남긴다. Chapter 머리 칸과 단계 칸은 번호가 곧 그 행의
+    구실이라 여기서 되살린다(그 칸은 줄이 되지 않으므로 줄 글과 그림 자리는 달라지지 않는다). 다른 번호 글자는 건드리지 않는다.
+    """
+    labels = block.signals.get(EMPTY_LABELS_SIGNAL)
+    if block.kind != "table_cell" or not isinstance(labels, list) or not labels:
+        return block
+    first = labels[0]
+    if not (isinstance(first, list) and len(first) >= 2 and isinstance(first[0], int) and isinstance(first[1], str)):
+        return block
+    at, label = first[0], first[1]
+    if not 0 <= at <= len(block.text) or has_visible_char(block.text[:at]):
+        return block
+    if _CHAPTER_RE.fullmatch(label) is None and _STEP_RE.fullmatch(label) is None:
+        return block
+    numbers = block.signals.get(NUMBERS_SIGNAL)
+    shifted = [
+        [item[0] + len(label), item[1] + len(label), item[2]]
+        for item in (numbers if isinstance(numbers, list) else [])
+        if isinstance(item, list) and len(item) == 3 and isinstance(item[0], int) and isinstance(item[1], int)
+    ]
+    signals = {**block.signals, NUMBERS_SIGNAL: [[at, at + len(label), NUMBER_AUTO], *shifted]}
+    return replace(block, text=block.text[:at] + label + block.text[at:], signals=signals)
+
+
+def _iter_title_paragraphs(block: ExtractedBlock) -> Iterator[ExtractedBlock]:
+    """이 블록 바로 앞에 있던, 글 없이 자동 번호만 든 본문 문단들을 문단 블록 꼴로 — 자동 번호뿐인 부록 제목(`Appendix 1.`)을 읽는다."""
+    labels = block.signals.get(LABELS_BEFORE_SIGNAL)
+    for item in labels if isinstance(labels, list) else ():
+        if isinstance(item, list) and len(item) == 2 and all(isinstance(part, str) for part in item):
+            yield replace(
+                block, kind="paragraph", part="body", text=item[0], heading_level=None, table_index=None, row_index=None,
+                col_index=None, image_part=None, flags=(), signals={STYLE_SIGNAL: item[1]} if item[1] else {},
+            )
+
+
 @dataclass(eq=False)
 class _RawLine:
     kind: str
@@ -318,6 +366,7 @@ class _Occurrence:
     scope: int  # 언어를 함께 정하는 범위 — WI는 Chapter 표 차례, 조항 읽기는 세트 차례
     title: str = ""
     twin_title: str = ""  # 그 조항이 열린 채 같은 번호가 다른 언어로 또 나온 제목(한/영이 번갈아 나오는 옛 꼴)
+    is_suspicious: bool = False  # 본문 글의 숫자가 이 마디를 열었을 수 있다(WARNING_SUSPICIOUS_NUMBER)
     lines: list[_RawLine] = field(default_factory=list)
     path: str = ""  # 합친 뒤의 경로
 
@@ -396,7 +445,9 @@ def _get_paragraph_kind(block: ExtractedBlock) -> str:
 
 
 def _has_appendix_title_style(blocks: Iterable[ExtractedBlock]) -> bool:
-    return any(_APPENDIX_TITLE_STYLE in _get_style(block) for block in blocks)
+    return any(
+        _APPENDIX_TITLE_STYLE in _get_style(item) for block in blocks for item in (block, *_iter_title_paragraphs(block))
+    )
 
 
 def _read_appendix(block: ExtractedBlock, *, styled_only: bool) -> tuple[int | None, str] | None:
@@ -523,7 +574,7 @@ class _WiReader:
         self._letters: dict[str, _Occurrence] = {}  # 지금 단계(없으면 Chapter) 아래의 줄 글자 → 줄 마디
         self._is_key_point = False
         self._merged_until = -1  # 줄 글자 칸이 세로로 합쳐 덮는 마지막 행
-        self._label_seq: int | None = None  # 지금 행에서 줄이 되지 않는 라벨 칸(-1이면 그 행의 칸 모두 — Chapter 머리 행)
+        self._label_seqs: frozenset[int] = frozenset()  # 지금 행에서 줄이 되지 않는 칸들(라벨 칸 · 제목으로 쓴 칸)
         self._title_rest: tuple[int, str] | None = None  # (단계 칸 seq, 단계 이름 아래 문단들)
         self._chapter_rows: dict[int, list[ExtractedBlock]] = {}
         self._style_votes: dict[int, list[str]] = {}
@@ -531,6 +582,9 @@ class _WiReader:
 
     def read(self) -> _Collector:
         for block in self._blocks:
+            for title in _iter_title_paragraphs(block):  # 자동 번호뿐인 부록 제목 — 이 블록 앞에서 부록을 연다
+                if _read_appendix(title, styled_only=self._styled_appendix) is not None:
+                    self._read_loose(title)
             self.collector.note(block)
             if block.table_index is None:
                 self._read_loose(block)
@@ -608,7 +662,7 @@ class _WiReader:
         """Chapter 표 한 행의 구실 — 첫 칸 글로 정한다(N4-R2 행 규칙). 이 행의 칸이 붙을 마디와 줄 종류를 정해 둔다."""
         cells = self._chapter_rows.get(row_index, [])
         first = cells[0]
-        self._label_seq, self._title_rest = None, None
+        self._label_seqs, self._title_rest = frozenset(), None
         if row_index == 0 or self._chapter is None:
             self._open_chapter(root, cells)
             return
@@ -623,7 +677,7 @@ class _WiReader:
         elif line is not None:
             self._open_line(first, cells, line, scope)
         elif _fold(first.text) == _KEY_POINT:
-            self._is_key_point, self._label_seq = True, first.seq
+            self._is_key_point, self._label_seqs = True, frozenset({first.seq})
             self._current, self._kind = self._chapter, KIND_KEY_POINT
         else:
             self._current = self._chapter if self._is_key_point or self._step is None else self._step
@@ -635,14 +689,16 @@ class _WiReader:
         match = _CHAPTER_RE.match(text)
         number = int(match.group(1)) if match is not None else 0
         title = _flatten(text[match.end():]) if match is not None else ""
+        used = {first.seq}  # 머리 칸은 제목 재료다. 제목이 머리 칸에 있으면 같은 행의 다른 칸은 Chapter의 줄이다
         if not title and len(cells) > 1:
             title = _flatten(cells[1].text)
+            used.add(cells[1].seq)
         scope = self._chapter_order.get(root, 0)
         self._n_chapters_seen = scope + 1
         self._chapter = self.collector.open(f"ch{number}", LEVEL_CHAPTER, parts=(number,), scope=scope, title=title)
         self._chapters.append((self._chapter, number))
         self._current, self._kind = self._chapter, KIND_CELL
-        self._label_seq = -1  # 머리 행의 칸은 모두 제목 재료다
+        self._label_seqs = frozenset(used)
 
     def _open_step(self, first: ExtractedBlock, number: tuple[str, int, str], scope: int) -> None:
         label = number[0].rstrip(".")
@@ -654,12 +710,15 @@ class _WiReader:
         if tail is not None:
             self._style_votes.setdefault(scope, []).append(tail)
         # 번호의 앞 마디가 Chapter 번호와 달라도 적힌 번호를 그대로 쓴다(문서 오기를 고치지 않는다)
+        parts = tuple(int(part) for part in label.split("."))
         self._step = self.collector.open(
-            label, LEVEL_STEP, parts=tuple(int(part) for part in label.split(".")), parent=self._chapter, scope=scope,
-            title=_flatten(title),
+            label, LEVEL_STEP, parts=parts, parent=self._chapter, scope=scope, title=_flatten(title),
         )
+        # 타자로 친 번호인데 앞 마디가 Chapter 번호와 다르다 — 설명 글의 숫자("2.5 mL를 …")일 수 있다
+        chapter_number = self._chapter.number_parts[0] if self._chapter is not None and self._chapter.number_parts else None
+        self._step.is_suspicious = number[2] != NUMBER_AUTO and parts[0] != chapter_number
         self._letters, self._is_key_point = {}, False
-        self._current, self._kind, self._label_seq = self._step, KIND_CELL, first.seq
+        self._current, self._kind, self._label_seqs = self._step, KIND_CELL, frozenset({first.seq})
         self._title_rest = (first.seq, after)
 
     def _open_line(self, first: ExtractedBlock, cells: Sequence[ExtractedBlock], line: re.Match[str], scope: int) -> None:
@@ -674,12 +733,12 @@ class _WiReader:
         if sub is None:
             self._letters[letter] = occurrence
         self._is_key_point = False
-        self._current, self._kind, self._label_seq = occurrence, KIND_CELL, first.seq
+        self._current, self._kind, self._label_seqs = occurrence, KIND_CELL, frozenset({first.seq})
         if first.row_index is not None and first.row_span > 1:
             self._merged_until = first.row_index + first.row_span - 1
 
     def _read_chapter_cell(self, block: ExtractedBlock) -> None:
-        if self._label_seq == -1 or block.seq == self._label_seq:
+        if block.seq in self._label_seqs:
             if self._title_rest is not None and self._title_rest[0] == block.seq:
                 self.collector.add(self._current, block, KIND_CELL, self._title_rest[1])  # 단계 이름 아래 문단들
             return
@@ -739,8 +798,9 @@ def _find_noise_blocks(blocks: Sequence[ExtractedBlock], tables: Sequence[Extrac
     return noise
 
 
-def _read_clause_number(block: ExtractedBlock, *, in_appendix: bool) -> tuple[str, int] | None:
-    """조항 문단이면 (번호, 번호 끝 자리) — 표 밖 문단의 번호가 숫자 꼴이고 제목 스타일 · 개요 수준 · 제목다움 가운데 하나에 맞는다.
+def _read_clause_number(block: ExtractedBlock, *, in_appendix: bool) -> tuple[str, int, bool] | None:
+    """조항 문단이면 (번호, 번호 끝 자리, 제목 스타일 · 개요 수준으로 걸렸는가) — 표 밖 문단의 번호가 숫자 꼴이고 제목 스타일 ·
+    개요 수준 · 제목다움 가운데 하나에 맞는다. 셋째 값이 거짓이면 제목다움(번호 두 마디 이상)만으로 걸린 것이다.
 
     한 마디 번호의 번호 목록 문단(제목답지 않은 `1.` · `2.`)은 조항이 아니라 줄이다. 부록 스타일 문단과, 부록 안에서 제목다움만으로
     걸리는 번호는 조항으로 보지 않는다 — 부록 본문은 번호를 1부터 다시 매긴다(템플릿의 Appendix 1~4 스타일).
@@ -758,7 +818,7 @@ def _read_clause_number(block: ExtractedBlock, *, in_appendix: bool) -> tuple[st
         block.heading_level is not None or style.startswith(_HEADING_STYLE_HEADS) or _TEXT_STYLE_RE.search(style) is not None
     )
     is_deep_heading = "." in label and not in_appendix and is_heading_like(block.text)
-    return (label, number[1]) if is_styled or is_deep_heading else None
+    return (label, number[1], is_styled) if is_styled or is_deep_heading else None
 
 
 class _ClauseReader:
@@ -781,6 +841,8 @@ class _ClauseReader:
 
     def read(self) -> _Collector:
         for block in self._blocks:
+            for title in _iter_title_paragraphs(block):  # 자동 번호뿐인 부록 제목 — 이 블록 앞에서 부록을 연다
+                self._open_appendix(title)
             self.collector.note(block)
             if block.seq in self._noise:
                 continue
@@ -812,7 +874,7 @@ class _ClauseReader:
         clause = _read_clause_number(block, in_appendix=self._in_appendix)
         if clause is None:
             return False
-        number, end = clause
+        number, end, is_styled = clause
         title = _flatten(block.text[end:])[:TITLE_MAX_CHARS]
         twin = self._current
         if (
@@ -836,6 +898,8 @@ class _ClauseReader:
         self._current = self.collector.open(
             number, LEVEL_CLAUSE, parts=tuple(int(part) for part in parts), parent=parent, scope=self._scope, title=title,
         )
+        # 제목다움만으로 열린 조항인데 앞 마디가 0이거나 윗조항이 없다 — 문장 앞의 숫자("0.5 M 용액")일 수 있다
+        self._current.is_suspicious = not is_styled and (parts[0] == "0" or parent is None)
         self._open[number] = self._current
         self._in_appendix = False
         return True
@@ -901,6 +965,7 @@ def _merge_occurrences(reader: str, collector: _Collector, *, nested: bool) -> T
     nodes: dict[str, _Node] = {}
     counts: Counter[tuple[str, str]] = Counter()
     duplicates: list[str] = []
+    suspicious: dict[str, None] = {}  # 경로(나온 차례, 두 세트의 같은 마디는 한 번)
     lines: list[LineDraft] = []
     for occurrence in collector.occurrences:
         lang = collector.scope_langs.get(occurrence.scope, collector.default_lang)
@@ -911,6 +976,8 @@ def _merge_occurrences(reader: str, collector: _Collector, *, nested: bool) -> T
         if counts[base, lang] > 1:
             duplicates.append(path)
         occurrence.path = path
+        if occurrence.is_suspicious:
+            suspicious[path] = None
         node = nodes.get(path)
         if node is None:
             node = _Node(path, parent, occurrence.level, occurrence.label, occurrence.number_parts)
@@ -951,4 +1018,7 @@ def _merge_occurrences(reader: str, collector: _Collector, *, nested: bool) -> T
     if duplicates:
         detail = {"count": len(duplicates), "paths": duplicates[:MAX_WARNING_PATHS]}
         warnings.append({"kind": WARNING_DUPLICATE_PATH, "detail": detail})
+    if suspicious:
+        detail = {"count": len(suspicious), "paths": list(suspicious)[:MAX_WARNING_PATHS]}
+        warnings.append({"kind": WARNING_SUSPICIOUS_NUMBER, "detail": detail})
     return TreeDraft(reader=reader, nodes=tuple(drafts), lines=tuple(lines), warnings=tuple(warnings))

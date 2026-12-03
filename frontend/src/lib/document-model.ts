@@ -4,7 +4,7 @@ import type { DocumentWarning, SopDocument } from "./api-documents";
 
 export interface WarningChip {
   label: string;
-  /** 라벨 뒤에 " · "로 잇는 수(변경 추적의 변경 수 · 겹친 섹션 번호의 수) */
+  /** 라벨 뒤에 " · "로 잇는 수(변경 추적의 변경 수 · 겹친 섹션 번호 · 확인할 섹션 번호의 수) */
   count: string | null;
   tip: string;
 }
@@ -32,6 +32,13 @@ export function getWarningChip(warning: DocumentWarning, t: TFunc): WarningChip 
       label: t("documents.warning.duplicateSections"),
       count: String(warning.detail.count),
       tip: t("documents.warning.duplicateSectionsTip", { paths: warning.detail.paths.join(", ") }),
+    };
+  }
+  if (warning.kind === "suspicious_section_number") {
+    return {
+      label: t("documents.warning.checkSectionNumbers"),
+      count: String(warning.detail.count),
+      tip: t("documents.warning.checkSectionNumbersTip", { paths: warning.detail.paths.join(", ") }),
     };
   }
   if (warning.kind === "no_sections") {
