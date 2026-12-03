@@ -27,6 +27,7 @@ from app.sop.documents import (
 from app.sop.ingest import get_max_file_bytes, ingest_upload
 from app.sop.membership import BundleContext, require_bundle_role
 from app.sop.schemas import NO_NUL
+from app.sop.side_question import answer_side_question
 
 router = APIRouter(prefix="/api", tags=["documents"])
 
@@ -90,10 +91,9 @@ class DocumentUpdateIn(BaseModel):
 async def get_documents(
     ctx: BundleContext = Depends(_require_bundle_reader), session: AsyncSession = Depends(get_session)
 ) -> DocumentListOut:
-    return DocumentListOut(
-        documents=await list_documents(session, ctx.bundle.id), bundle_revision=ctx.bundle.revision,
-        max_file_bytes=get_max_file_bytes(),
-    )
+    documents = await list_documents(session, ctx.bundle.id)
+    await session.commit()  # 활성 템플릿이 바뀌어 다시 매긴 참고 값(N5-R8)을 남긴다 — 바뀐 것이 없으면 빈 커밋
+    return DocumentListOut(documents=documents, bundle_revision=ctx.bundle.revision, max_file_bytes=get_max_file_bytes())
 
 
 @router.post("/bundles/{bundle_id}/documents", response_model=DocumentWriteOut, status_code=201)
@@ -121,6 +121,25 @@ async def patch_document(
 ) -> DocumentWriteOut:
     changes = body.model_dump(exclude={"revision"}, exclude_none=True)
     await update_document(session, ctx, revision=body.revision, changes=changes, actor=ctx.login_id)
+    await session.commit()
+    return DocumentWriteOut(document=await load_document_out(session, ctx.document), bundle_revision=ctx.bundle.revision)
+
+
+class SideAnswerIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    revision: Revision
+    answer: Literal["keep", "move"]  # keep = To-be로 둔다(창을 닫아도 keep), move = As-is로 옮긴다
+
+
+@router.post("/documents/{document_id}/side-answer", response_model=DocumentWriteOut)
+async def post_side_answer(
+    body: SideAnswerIn,
+    ctx: DocumentContext = Depends(_require_writer),
+    session: AsyncSession = Depends(get_session),
+) -> DocumentWriteOut:
+    """옛 꼴 물음의 답(N5-R6) — 바뀐 문서(옮겼으면 As-is 줄의 counts)와 새 revision."""
+    await answer_side_question(session, ctx, revision=body.revision, answer=body.answer, actor=ctx.login_id)
     await session.commit()
     return DocumentWriteOut(document=await load_document_out(session, ctx.document), bundle_revision=ctx.bundle.revision)
 

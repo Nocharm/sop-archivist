@@ -20,7 +20,9 @@ from dataclasses import dataclass, field
 # 11: 문단 · 칸 블록에 스타일 이름 신호(style)를, 글 없이 자동 번호만 든 문단의 번호 글자를 신호(칸 블록 empty_labels · 뒤 블록
 #     labels_before)로 남긴다 — To-be 섹션 나무가 템플릿 스타일([Kor] · [Eng] · Appendix title · _Text <k>_)과 자동 번호뿐인
 #     Chapter 머리 칸 · 단계 칸 · 부록 제목을 읽는다. 블록 글과 차례는 10과 같다(As-is 줄은 그대로). 10까지의 추출은 이 신호들이 없다
-EXTRACTOR_VERSION = "11"
+# 12: 같은 자식에서 템플릿 사실(ExtractResult.template_facts — 사용자 정의 스타일 · 문단 · 바깥 표 칸 · 작은 그림)을 함께 읽는다(N5-R1).
+#     블록 · 표 · 그림은 11과 같다. 11까지의 추출로 만든 문서는 template_facts가 없다(점수 없음, 다시 올려야 생긴다)
+EXTRACTOR_VERSION = "12"
 # 도형 그림 블록의 image_part — 문서 안 그림 파일이 아니라 신호 drawing으로 보낼 때 그린다(ZIP 부분 이름은 "#"로 시작하지 않는다)
 DRAWING_IMAGE_PART = "#drawing"
 
@@ -125,6 +127,8 @@ class ExtractResult:
     images: tuple[ExtractedImage, ...] = ()
     # 한글 절반·영어 절반을 가르는 책갈피나 스타일이 문서에 있다 — 언어 배치 판정(doc_meta)이 줄 순서보다 먼저 믿는다
     has_language_halves: bool = False
+    # 템플릿 점수의 재료(extract.template_read.TemplateFacts — dict · 리스트 · 튜플만). 추출 자식이 read_docx 뒤에 채운다
+    template_facts: dict[str, object] | None = None
 
 
 class ExtractionRejected(Exception):

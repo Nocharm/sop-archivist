@@ -1,5 +1,5 @@
 """SOP 섹션 매핑 ORM 모델 — 묶음 · 구성원 · 쓰기 기록(0001), 문서 · 원본 · 추출 · 블록 · 표 · 그림(0002), As-is 줄 · 번호 묶음 ·
-표 읽기(0003), To-be 마디 · 줄(0004), 매핑 · 사유 목록(0005).
+표 읽기(0003), To-be 마디 · 줄(0004), 매핑 · 사유 목록(0005), 공장 · 기기 값(0006), 템플릿 · 문서 템플릿 점수(0007).
 
 모델을 바꾸면 Alembic 리비전이 필요하다. As-is 줄 · To-be 마디 · 매핑 등은 모듈마다 자기 리비전으로 더한다(제품 명세 §5.2).
 """
@@ -35,6 +35,7 @@ from app.sop.constants import (
     DOC_KINDS,
     DOC_SIDES,
     DOC_STATUSES,
+    KIND_SOURCES,
     LANGUAGE_LAYOUTS,
     LINE_LANGS,
     MAPPING_ORIGINS,
@@ -44,6 +45,7 @@ from app.sop.constants import (
     NUMBER_SOURCES,
     OUTPUT_LANGS,
     TABLE_READ_AS,
+    TEMPLATE_KINDS,
     TOBE_LEVELS,
     TOBE_LINE_KINDS,
     UNCHANGED_OVERRIDES,
@@ -123,6 +125,7 @@ class Document(Base):
         CheckConstraint(_build_in_check("status", DOC_STATUSES), name="status"),
         CheckConstraint(_build_in_check("lang_layout", LANGUAGE_LAYOUTS), name="lang_layout"),
         CheckConstraint(f"axis_source IS NULL OR {_build_in_check('axis_source', AXIS_SOURCES)}", name="axis_source"),
+        CheckConstraint(_build_in_check("kind_source", KIND_SOURCES), name="kind_source"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -152,6 +155,15 @@ class Document(Base):
     axis_source: Mapped[str | None] = mapped_column(String(10), default=None)
     # 목록에 없는 To-be 표 값(날값) — 사람에게만 보이고 로그에 남기지 않는다
     axis_raw: Mapped[str | None] = mapped_column(String(AXIS_RAW_MAX), default=None)
+    # 종류가 어디서 왔는지(KIND_SOURCES) — human이면 다시 짐작하지 않는다(N5-R5)
+    kind_source: Mapped[str] = mapped_column(String(10), default="guess", server_default="guess")
+    # 템플릿 사실(extract.template_read.TemplateFacts) — 점수 · 참고 값의 재료라 원본을 다시 읽지 않는다. 크므로 목록 조회가 끌고 오지 않게
+    # 미뤄 읽는다(필요한 곳만 열을 골라 읽는다). 읽지 못한 문서 · 추출기 11 이전 문서는 None
+    template_facts: Mapped[dict | None] = mapped_column(JSON, default=None, deferred=True)
+    # 템플릿 점수(template_rules.score_template) {score, checks, style_share, odd_icons, basis} — 읽지 못한 문서는 None
+    template_score: Mapped[dict | None] = mapped_column(JSON, default=None)
+    # "To-be가 맞나요?"를 물었는지(N5-R6) — 답했거나 창을 닫았으면 true, 다시 묻지 않는다
+    side_asked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class DocumentFile(Base):
@@ -474,3 +486,30 @@ class AxisValue(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     created_by: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+# --- 공식 템플릿 (0007) ---
+
+
+class Template(Base):
+    """관리자가 올린 공식 템플릿(SOP · WI · General) — 종류마다 가장 최근 것이 활성이고 옛 것은 남는다. 파일은 DB에만 둔다(G11).
+
+    점수는 템플릿이 없어도 매긴다(항목 규칙은 코드에). 템플릿은 스타일 이름 집합 · 작은 그림 · 자기 점검만 준다(N5-R2).
+    """
+
+    __tablename__ = "templates"
+    __table_args__ = (CheckConstraint(_build_in_check("kind", TEMPLATE_KINDS), name="kind"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(10), index=True)
+    file_name: Mapped[str] = mapped_column(String(255))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    content: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)  # 원본 바이트 — 작은 그림 바이트를 여기서 꺼낸다
+    # 템플릿 문단이 실제로 쓰는 사용자 정의 스타일 이름(쓰지 않는 잡음 스타일은 뺀다)
+    profile_styles: Mapped[list] = mapped_column(JSON, default=list)
+    # 작은 그림 [{md5, part, content_type}] — 아이콘 사전(N06)의 씨앗
+    small_images: Mapped[list] = mapped_column(JSON, default=list)
+    # 자기 점검(template_rules.check_template) {항목: 통과} — General은 빈 dict
+    self_check: Mapped[dict] = mapped_column(JSON, default=dict)
+    uploaded_by: Mapped[str] = mapped_column(String(100))
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

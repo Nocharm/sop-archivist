@@ -211,7 +211,8 @@ def test_head_has_the_v2_tables_only(tmp_path: pathlib.Path) -> None:
     tobe = {"tobe_nodes", "tobe_lines"}  # 0004
     mappings = {"mappings", "justification_phrases"}  # 0005
     axis = {"axis_values"}  # 0006
-    assert tables == baseline | documents | asis | tobe | mappings | axis
+    templates = {"templates"}  # 0007
+    assert tables == baseline | documents | asis | tobe | mappings | axis | templates
 
 
 _INSERT_DOCUMENT = text(
@@ -267,7 +268,7 @@ def test_document_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> Non
             assert conn.execute(text("SELECT count(*) FROM documents")).scalar() == 0
         assert {ck["name"] for ck in inspect(engine).get_check_constraints("documents")} == {
             "ck_documents_side", "ck_documents_kind", "ck_documents_status", "ck_documents_lang_layout",
-            "ck_documents_axis_source",
+            "ck_documents_axis_source", "ck_documents_kind_source",
         }
     finally:
         engine.dispose()
@@ -602,5 +603,34 @@ def test_axis_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
                 conn.execute(text("UPDATE documents SET axis_source = :source"), {"source": source})
         with pytest.raises(IntegrityError), engine.begin() as conn:
             conn.execute(text("UPDATE documents SET axis_source = 'robot'"))
+    finally:
+        engine.dispose()
+
+
+_INSERT_TEMPLATE = text(
+    "INSERT INTO templates (kind, file_name, size_bytes, content, profile_styles, small_images, self_check, uploaded_by,"
+    " uploaded_at) VALUES (:kind, 'SYNTHETIC_template.docx', 1, x'00', '[]', '[]', '{}', 'test', '2026-12-04 09:00:00')"
+)
+
+
+def test_template_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
+    # N05: 템플릿 종류의 CHECK, 문서의 종류 출처 CHECK · 기본값(guess), 물음 표시 기본값(false)을 마이그레이션된 DB에 부딪쳐 본다(G7)
+    db_path = tmp_path / "templates.db"
+    run_migrations(_async_url(db_path))
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            for kind in ("SOP", "WI", "general"):
+                conn.execute(_INSERT_TEMPLATE, {"kind": kind})
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
+            conn.execute(_INSERT_DOCUMENT, _GOOD_DOCUMENT)
+            row = conn.execute(text("SELECT kind_source, side_asked, template_facts, template_score FROM documents")).one()
+            assert tuple(row) == ("guess", 0, None, None)  # 이미 있던 문서처럼 — 점수 없음, 묻지 않음
+            conn.execute(text("UPDATE documents SET kind_source = 'human'"))
+
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(_INSERT_TEMPLATE, {"kind": "Other"})
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(text("UPDATE documents SET kind_source = 'robot'"))
     finally:
         engine.dispose()

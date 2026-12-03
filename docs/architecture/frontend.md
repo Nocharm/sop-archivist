@@ -30,7 +30,7 @@
 | 주소 | 화면 | 파일 |
 |---|---|---|
 | `/` | 묶음 목록(`DataList`, 표 · 카드) · **New bundle** 창 | `app/page.tsx` · `components/bundles/new-bundle-modal.tsx` |
-| `/bundles/[id]` | Documents 단계 — As-is · To-be 두 칸의 끌어 놓기 업로드 · 문서 줄(공장 · 기기 고르기 `axis-cell.tsx`, N07) | `app/bundles/[id]/page.tsx` · `components/documents/` |
+| `/bundles/[id]` | Documents 단계 — As-is · To-be 두 칸의 끌어 놓기 업로드 · 문서 줄(공장 · 기기 고르기 `axis-cell.tsx`, N07 · 템플릿 점수 `template-cell.tsx` · 옛 꼴 물음 창 `side-question-modal.tsx`, N05) | `app/bundles/[id]/page.tsx` · `components/documents/` |
 | `/bundles/[id]/assign` | Assign 단계 — 진행 띠 + 세 칸(As-is 나무 · 고르기 판 · To-be 나무) | `app/bundles/[id]/assign/page.tsx` · `components/assign/` |
 | `/bundles/[id]/export` | Export 단계 — 남은 일 · 시트 미리보기 · Excel 받기 | `app/bundles/[id]/export/page.tsx` |
 | `/admin` | 권한(역할 · 부여 · 기록) · 직원 동기화 · 배치 작업 · AI · 사유 목록(`reference.manage`, `justifications-panel.tsx`) | `app/admin/page.tsx` · `components/admin/` |
@@ -77,13 +77,14 @@
 
 ## 8. 관리 화면·Markdown 보기
 
-- 관리 화면 `app/admin/page.tsx` + `components/admin/`: 탭·하위 탭은 주소(`?tab=&sub=`)에 둔다. 탭은 `access`(역할 · 부여 · 기록) · `directory` · `batch` · `ai` 넷과 참조 자료 `justifications` · `axis`(공장 · 기기)이고 권한 없는 탭은 그리지 않는다. 참조 자료(템플릿 · 아이콘 사전 · 공장/기기 · 사유 · 씨앗)의 탭은 그 모듈이 묶음 `NAV_GROUPS`와 `access.ts` `ADMIN_TAB_PERMISSIONS`에 더한다.
+- 관리 화면 `app/admin/page.tsx` + `components/admin/`: 탭·하위 탭은 주소(`?tab=&sub=`)에 둔다. 탭은 `access`(역할 · 부여 · 기록) · `directory` · `batch` · `ai` 넷과 참조 자료 `justifications` · `axis`(공장 · 기기) · `templates`(공식 템플릿)이고 권한 없는 탭은 그리지 않는다. 참조 자료(템플릿 · 아이콘 사전 · 공장/기기 · 사유 · 씨앗)의 탭은 그 모듈이 묶음 `NAV_GROUPS`와 `access.ts` `ADMIN_TAB_PERMISSIONS`에 더한다.
 - 부여는 `access-grants.tsx`(목록) + `grant-detail.tsx`(상세, 유효 권한 `effective-permissions.tsx`), 역할 여러 개 더하기는 `add-roles-popover.tsx`. 사내 AI로 등록은 `grant-ai-modal.tsx` — 읽기는 `readGrantsWithAi`(아무것도 쓰지 않음), 미리보기·동명이인 고르기·일괄 본문은 순수 모델 `lib/grant-ai-model.ts`, 반영은 `batchGrants`.
 - 규칙은 순수 모델 — `lib/grants-model.ts`(왼쪽 목록), `lib/audit-model.ts`(거르기·날짜 묶음), `lib/batch-jobs.ts`(작업마다 한 줄), `lib/subject-label.ts` + `lib/use-subject-names.ts`(대상 이름을 화면 언어로).
 - 관리 화면만의 CSS는 `styles/admin.css`(`.adm-*`, 표 모양은 관리 본문 `.adm-scope` 안에서만) — 공용 `DataList`·`components.css`를 고치지 않는다.
 - Markdown 글의 읽기 보기는 `components/ui/markdown-view.tsx` 하나를 쓴다(escape 뒤 서식만 태그로 — 원문 HTML을 그대로 넣는 길을 새로 만들지 않는다).
 
 - 공장 · 기기(N07): 문서 줄의 칸 `components/documents/axis-cell.tsx`(두 `MultiSelect` + 출처 아이콘 + 확인 표시 + 목록에 없음 안내)와 순수 모델 `lib/axis-model.ts`(고르는 목록 거름 · 트리거 글 · 출처 아이콘), API `lib/api-axis.ts`. 값은 서버가 보낸 `document.axis`를 그대로 그린다 — 화면은 거르기 · 추천 판정을 하지 않는다(그 판정은 backend `axis.py`). 관리 탭 `axis`(`components/admin/axis-panel.tsx` · 별칭 글 `lib/axis-admin-model.ts`)는 `?tab=axis&add=<날값>`으로 이름 칸을 미리 채운다. 배정 화면 위쪽 알림은 `components/assign/axis-notice.tsx`(수는 `axis_undecided_asis`).
+- 템플릿 점수 · 옛 꼴 물음(N05): 문서 줄의 칩 `components/documents/template-cell.tsx`(`Template 83` + 툴팁의 항목 ✓ · ✗와 참고 값, 옛 꼴이면 경고색 + **Old format?**)와 글자 모델 `lib/template-model.ts`, 창 `components/documents/side-question-modal.tsx`(`Modal size="sm"`, 닫아도 keep)와 차례 모델 `lib/side-question-model.ts`(서버의 `ask_side`인 문서를 그 세션에서 올렸을 때 한 번씩, 처리 중 줄이 다 빈 뒤에 연다 — 답은 409면 다시 읽고 한 번 더 보낸다 `sendWithConflictRetry`). 점수 · 항목 · 옛 꼴 판정(`template.old_format`)은 서버 값 — 화면은 다시 판정하지 않는다(backend `template_rules.py`). 관리 탭 `templates`(`components/admin/templates-panel.tsx` · 자기 점검 글자 `lib/templates-admin-model.ts` · API `lib/api-templates.ts`)는 파일을 고른 자리에서 읽어 보낸다(K3).
 
 ## 9. 목록·값 고르기 공통 부품
 

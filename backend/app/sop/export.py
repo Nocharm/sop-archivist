@@ -38,6 +38,7 @@ from app.sop.export_rows import (
     resolve_groups,
 )
 from app.sop.mapping_rules import STATE_PARTIAL, STATE_UNASSIGNED
+from app.sop.template_rules import is_old_format
 from app.sop.models import AsisGroup, AsisLine, Bundle, Document, Mapping, TobeNode
 from app.sop.sheet_model import MAX_PREVIEW_ROWS, RowMeta, Sheet, SheetBand, WorkbookModel
 
@@ -60,6 +61,7 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
         select(
             Document.id, Document.side, Document.status, Document.kind, Document.doc_no, Document.version, Document.title,
             Document.file_name, Document.warnings, Document.axis_plants, Document.axis_instruments, Document.axis_source,
+            Document.template_score,
         ).where(Document.bundle_id == bundle.id).order_by(Document.id)
     ))
     axis_names = await load_axis_names(session)
@@ -119,6 +121,7 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
                 plant_names=tuple(axis_names[value_id] for value_id in row.axis_plants if value_id in axis_names),
                 instrument_names=tuple(axis_names[value_id] for value_id in row.axis_instruments if value_id in axis_names),
                 axis_source=row.axis_source,
+                template_score=row.template_score.get("score") if isinstance(row.template_score, dict) else None,
                 groups=tuple(
                     SnapGroup(id=group_id, key=key, lines=tuple(lines_of.get(group_id, ())))
                     for group_id, key in groups_of.get(row.id, ())
@@ -198,6 +201,15 @@ def check_undecided_plants(ctx: UnresolvedContext) -> UnresolvedItem:
     return UnresolvedItem(key="undecidedPlants", count=count, href=_documents_href(ctx))
 
 
+def check_old_format_tobe(ctx: UnresolvedContext) -> UnresolvedItem:
+    """옛 꼴 점수인데 To-be로 둔 문서(N05) — 막지 않는다. 판정은 `template_rules.is_old_format` 하나."""
+    count = sum(
+        1 for document in ctx.snapshot.documents
+        if document.side == TOBE_SIDE and document.status == READY_STATUS and is_old_format(document.template_score)
+    )
+    return UnresolvedItem(key="oldFormatTobe", count=count, href=_documents_href(ctx))
+
+
 def check_tracked_changes(ctx: UnresolvedContext) -> UnresolvedItem:
     """변경 추적을 수락한 모습으로 읽은 문서 — 알림만."""
     return UnresolvedItem(
@@ -211,6 +223,7 @@ UNRESOLVED_CHECKS: tuple[Callable[[UnresolvedContext], UnresolvedItem], ...] = (
     check_section_numbers,
     check_failed_documents,
     check_undecided_plants,
+    check_old_format_tobe,
     check_tracked_changes,
 )
 
