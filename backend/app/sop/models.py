@@ -1,12 +1,13 @@
 """SOP 섹션 매핑 ORM 모델 — 묶음 · 구성원 · 쓰기 기록(0001), 문서 · 원본 · 추출 · 블록 · 표 · 그림(0002), As-is 줄 · 번호 묶음 ·
 표 읽기(0003), To-be 마디 · 줄(0004), 매핑 · 사유 목록(0005), 공장 · 기기 값(0006), 템플릿 · 문서 템플릿 점수(0007),
-아이콘 사전 · 묶음 아이콘 이름(0008).
+아이콘 사전 · 묶음 아이콘 이름(0008), AI 작업 · 제안 · 매핑 예시(0010).
 
 모델을 바꾸면 Alembic 리비전이 필요하다. As-is 줄 · To-be 마디 · 매핑 등은 모듈마다 자기 리비전으로 더한다(제품 명세 §5.2).
 """
 
 from collections.abc import Sequence
 from datetime import datetime
+from uuid import uuid4
 
 from sqlalchemy import (
     JSON,
@@ -17,6 +18,7 @@ from sqlalchemy import (
     Index,
     Integer,
     LargeBinary,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -28,6 +30,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models import Base, _now
 from app.sop.constants import (
+    AI_JOB_KINDS,
+    AI_JOB_STATUSES,
+    AI_PRIORITY_USER,
     ASIS_LINE_KINDS,
     AXIS_KINDS,
     AXIS_RAW_MAX,
@@ -36,6 +41,7 @@ from app.sop.constants import (
     DOC_KINDS,
     DOC_SIDES,
     DOC_STATUSES,
+    EXAMPLE_SOURCES,
     ICON_NAME_MAX,
     ICON_ORIGINS,
     ICON_STATUSES,
@@ -559,3 +565,94 @@ class BundleIconName(Base):
     name_en: Mapped[str] = mapped_column(String(ICON_NAME_MAX), default="")
     named_by: Mapped[str] = mapped_column(String(100))
     named_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+# --- AI 작업 · 제안 · 매핑 예시 (0010) ---
+
+
+def generate_request_id() -> str:
+    """요청 한 번을 가리키는 값 — 작업 id는 flush 뒤에야 생겨 요청 쪽에서 미리 만든다(상단 바가 "n / N"으로 묶는다)."""
+    return uuid4().hex
+
+
+class AiJob(Base):
+    """AI 작업 — 요청이 쌓는 큐 한 줄. 실행기(ai.runner)가 queued 중 (priority, id) 차례로 꺼내 load → compute → apply를 돌린다.
+
+    대상은 번호 묶음 id 목록(group_ids, 한 작업에 10개까지)이고 종류별 인자는 payload(section_rank는 사람이 고른 To-be 문서 거름).
+    실패 코드(error)는 정해진 짧은 값만 — 원문 · 서버 메시지는 담지 않는다.
+    """
+
+    __tablename__ = "ai_jobs"
+    __table_args__ = (
+        CheckConstraint(_build_in_check("kind", AI_JOB_KINDS), name="kind"),
+        CheckConstraint(_build_in_check("status", AI_JOB_STATUSES), name="status"),
+        Index("ix_ai_jobs_status_priority_id", "status", "priority", "id"),
+        # 상단 바 목록이 묶음마다 하루 안에 끝난 작업을 찾는다(대기 · 실행 중은 위 (status, priority, id)가 찾는다)
+        Index("ix_ai_jobs_bundle_id_finished_at", "bundle_id", "finished_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(10))
+    group_ids: Mapped[list] = mapped_column(JSON, default=list)  # asis_groups.id — FK 없음(묶음이 다시 셈해 사라질 수 있다)
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str] = mapped_column(String(40), default="")
+    requested_by: Mapped[str] = mapped_column(String(100))
+    request_id: Mapped[str] = mapped_column(String(32), index=True, default=generate_request_id)
+    priority: Mapped[int] = mapped_column(SmallInteger, default=AI_PRIORITY_USER)
+    background: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+
+
+class AiSuggestion(Base):
+    """AI 순위 제안 — 번호 묶음 하나에 한 행(마지막 것). 매핑이 아니다(G9): 화면은 추천 후보 차례에만 쓰고 사람이 눌러야 저장된다.
+
+    input_hash는 작업이 읽은 입력(묶음 점수 글 · 후보 마디와 그 글 해시 · 예시 id)의 sha256 — 추천을 물을 때 같은 값일 때만 쓴다.
+    ranking은 그 묶음 후보 가운데 마디 id 3개까지(차례가 순위). 점수 · AI의 설명 글은 담지 않는다(D5).
+    """
+
+    __tablename__ = "ai_suggestions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
+    group_id: Mapped[int] = mapped_column(ForeignKey("asis_groups.id", ondelete="CASCADE"), unique=True)
+    # 작업 행을 지워도 제안은 남는다(작업 목록은 기록일 뿐)
+    job_id: Mapped[int | None] = mapped_column(ForeignKey("ai_jobs.id", ondelete="SET NULL"), index=True, default=None)
+    ranking: Mapped[list] = mapped_column(JSON, default=list)
+    deleted_likely: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    input_hash: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class MappingExample(Base):
+    """매핑 예시 — 확정 매핑 한 대상을 AI 순위의 본보기(few-shot)로 쓰는 글(N12-R1). 매핑 저장과 같은 트랜잭션에서 바뀐 번호 묶음만
+    새로 고친다(examples.refresh_examples). 사내 모델에만 가고 화면 · 로그에는 나가지 않는다(D5 · G10).
+
+    group_id는 지울 때 찾는 열쇠다(FK 없음 — 묶음이 지워져도 refresh가 행을 걷는다). To-be 쪽 칸은 Deleted · N/A 예시에서 비고
+    tobe_kind는 NULL이다.
+    """
+
+    __tablename__ = "mapping_examples"
+    __table_args__ = (
+        CheckConstraint(_build_in_check("source", EXAMPLE_SOURCES), name="source"),
+        CheckConstraint(_build_in_check("lang", OUTPUT_LANGS), name="lang"),
+        CheckConstraint(_build_in_check("target_kind", MAPPING_TARGET_KINDS), name="target_kind"),
+        CheckConstraint(f"tobe_kind IS NULL OR {_build_in_check('tobe_kind', DOC_KINDS)}", name="tobe_kind"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    source: Mapped[str] = mapped_column(String(10))
+    bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
+    group_id: Mapped[int] = mapped_column(Integer, index=True)
+    lang: Mapped[str] = mapped_column(String(2))
+    asis_text: Mapped[str] = mapped_column(Text)  # 묶음 점수 글(section_rank.build_group_score_text) — 1,000자 상한
+    target_kind: Mapped[str] = mapped_column(String(10))
+    tobe_kind: Mapped[str | None] = mapped_column(String(5), default=None)
+    tobe_label: Mapped[str] = mapped_column(String(100), default="")  # export_rows.format_step_no
+    tobe_title: Mapped[str] = mapped_column(String(500), default="")
+    tobe_head: Mapped[str] = mapped_column(Text, default="")  # 섹션 글의 첫 줄들 — 300자 상한
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

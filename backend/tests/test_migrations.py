@@ -213,7 +213,8 @@ def test_head_has_the_v2_tables_only(tmp_path: pathlib.Path) -> None:
     axis = {"axis_values"}  # 0006
     templates = {"templates"}  # 0007
     icons = {"icon_kinds", "bundle_icon_names"}  # 0008
-    assert tables == baseline | documents | asis | tobe | mappings | axis | templates | icons
+    ai_rank = {"ai_jobs", "ai_suggestions", "mapping_examples"}  # 0010
+    assert tables == baseline | documents | asis | tobe | mappings | axis | templates | icons | ai_rank
 
 
 _INSERT_DOCUMENT = text(
@@ -674,6 +675,68 @@ def test_icon_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
             assert conn.execute(text("SELECT count(*) FROM bundle_icon_names")).scalar() == 0
         assert {ck["name"] for ck in inspect(engine).get_check_constraints("icon_kinds")} == {
             "ck_icon_kinds_origin", "ck_icon_kinds_status",
+        }
+    finally:
+        engine.dispose()
+
+
+_INSERT_AI_JOB = text(
+    "INSERT INTO ai_jobs (bundle_id, kind, status, group_ids, payload, attempts, error, requested_by, request_id, priority,"
+    " created_at) VALUES (1, :kind, :status, '[1]', '{}', 0, '', 'test', 'r1', 1, '2026-12-04 09:00:00')"
+)
+_INSERT_AI_SUGGESTION = text(
+    "INSERT INTO ai_suggestions (bundle_id, group_id, job_id, ranking, input_hash, created_at)"
+    " VALUES (1, :group_id, :job_id, '[]', 'h', '2026-12-04 09:00:00')"
+)
+_INSERT_EXAMPLE = text(
+    "INSERT INTO mapping_examples (source, bundle_id, group_id, lang, asis_text, target_kind, tobe_kind, tobe_label,"
+    " tobe_title, tobe_head, created_at) VALUES (:source, 1, 1, :lang, 'x', :target, :tobe_kind, '', '', '',"
+    " '2026-12-04 09:00:00')"
+)
+
+
+def test_ai_rank_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
+    # N12: 작업 종류 · 상태, 예시 출처 · 언어 · 대상 · To-be 종류의 CHECK, 묶음 하나에 제안 한 행, 묶음 · 번호 묶음 삭제의 CASCADE,
+    # 작업을 지워도 제안이 남는 SET NULL과 불리언 기본값을 마이그레이션된 DB에 부딪쳐 본다(G7)
+    db_path = tmp_path / "ai_rank.db"
+    run_migrations(_async_url(db_path))
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "en"})
+            conn.execute(_INSERT_DOCUMENT, _GOOD_DOCUMENT)
+            for key in ("7.1", "7.2"):
+                conn.execute(text("INSERT INTO asis_groups (document_id, key, order_index, n_content_lines) VALUES (1, :key, 0, 1)"), {"key": key})
+            conn.execute(_INSERT_AI_JOB, {"kind": "section_rank", "status": "queued"})
+            conn.execute(_INSERT_AI_SUGGESTION, {"group_id": 1, "job_id": 1})
+            conn.execute(_INSERT_EXAMPLE, {"source": "bundle", "lang": "en", "target": "node", "tobe_kind": "WI"})
+            conn.execute(_INSERT_EXAMPLE, {"source": "seed", "lang": "ko", "target": "deleted", "tobe_kind": None})
+            assert conn.execute(text("SELECT background FROM ai_jobs")).scalar() in (0, False)
+            assert conn.execute(text("SELECT deleted_likely FROM ai_suggestions")).scalar() in (0, False)
+
+        for statement, bad in (
+            (_INSERT_AI_JOB, {"kind": "classify", "status": "queued"}),
+            (_INSERT_AI_JOB, {"kind": "section_rank", "status": "paused"}),
+            (_INSERT_AI_SUGGESTION, {"group_id": 1, "job_id": None}),  # 묶음 하나에 한 행
+            (_INSERT_AI_SUGGESTION, {"group_id": 99, "job_id": None}),  # 없는 번호 묶음
+            (_INSERT_EXAMPLE, {"source": "robot", "lang": "en", "target": "node", "tobe_kind": "WI"}),
+            (_INSERT_EXAMPLE, {"source": "bundle", "lang": "jp", "target": "node", "tobe_kind": "WI"}),
+            (_INSERT_EXAMPLE, {"source": "bundle", "lang": "en", "target": "line", "tobe_kind": "WI"}),
+            (_INSERT_EXAMPLE, {"source": "bundle", "lang": "en", "target": "node", "tobe_kind": "SOP2"}),
+        ):
+            with pytest.raises(IntegrityError), engine.begin() as conn:
+                conn.execute(statement, bad)
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM ai_jobs"))
+            assert conn.execute(text("SELECT job_id FROM ai_suggestions")).scalar() is None
+            conn.execute(text("DELETE FROM asis_groups WHERE id = 1"))
+            assert conn.execute(text("SELECT count(*) FROM ai_suggestions")).scalar() == 0
+            conn.execute(_INSERT_AI_JOB, {"kind": "section_rank", "status": "done"})
+            conn.execute(text("DELETE FROM bundles WHERE id = 1"))
+            for table in ("ai_jobs", "ai_suggestions", "mapping_examples"):
+                assert conn.execute(text(f"SELECT count(*) FROM {table}")).scalar() == 0, table  # noqa: S608 -- 표 이름은 위 튜플의 상수
+        assert {ck["name"] for ck in inspect(engine).get_check_constraints("mapping_examples")} == {
+            "ck_mapping_examples_source", "ck_mapping_examples_lang", "ck_mapping_examples_target_kind", "ck_mapping_examples_tobe_kind",
         }
     finally:
         engine.dispose()

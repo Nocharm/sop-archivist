@@ -1,0 +1,237 @@
+"""매핑 예시(N12-R1 · R2) — 저장과 같은 트랜잭션의 새로 고침(assigned · split · unassigned · Deleted, 되돌리면 함께 사라짐 · N12-T1)과
+비슷한 예시 찾기(같은 언어 먼저 · 자기 답 빼기 · 묶음째 빼기 · N12-T2)."""
+
+import asyncio
+from collections.abc import Iterator
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.sop import examples, ingest, recommend
+from app.sop.examples import Example, build_example_index, find_examples, load_example_index
+from app.sop.extract import worker
+from app.sop.extract.types import ExtractLimits
+from app.sop.mappings import MappingSaveIn, save_mappings
+from app.sop.models import Bundle, MappingExample
+from tests.access_helpers import add_grant, run_in_session
+from tests.sop_helpers import OWNER
+from tests.test_recommend_api import Desk
+
+
+@pytest.fixture(autouse=True)
+def permissions(clean_bundles: None, clean_directory: None, enforce: None, demo_access: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.settings.settings.app_sysadmins", "dev.admin")
+    add_grant("user", "qa.member", permission="bundle.create")
+
+
+@pytest.fixture(autouse=True)
+def inline_extract(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def run_inline(data: bytes, file_format: str, limits: ExtractLimits, **_: object) -> worker.WorkerResult:
+        return worker.run_extraction(data, file_format, limits)
+
+    monkeypatch.setattr(ingest, "extract_in_subprocess", run_inline)
+
+
+@pytest.fixture(autouse=True)
+def fresh_caches() -> Iterator[None]:
+    recommend.clear_index_cache()
+    examples.clear_example_index()
+    yield
+    recommend.clear_index_cache()
+    examples.clear_example_index()
+
+
+@pytest.fixture
+def desk(client: TestClient) -> Desk:
+    return Desk(client)
+
+
+def _examples(bundle_id: int) -> list[MappingExample]:
+    async def read(session: AsyncSession) -> list[MappingExample]:
+        return list(await session.scalars(
+            select(MappingExample).where(MappingExample.bundle_id == bundle_id).order_by(MappingExample.group_id, MappingExample.id)
+        ))
+
+    return run_in_session(read)
+
+
+def _lines(client: TestClient, bundle_id: int, key: str, lang: str = "en") -> list[int]:
+    asis = client.get(f"/api/bundles/{bundle_id}/asis", headers=OWNER).json()["documents"][0]
+    group = next(group for group in asis["groups"] if group["key"] == key)
+    return [line["id"] for line in group["lines"] if line["lang"] == lang and line["kind"] != "heading"]
+
+
+def _save(desk: Desk, sources: list[dict], targets: list[dict]) -> None:
+    revision = desk.client.get(f"/api/bundles/{desk.bundle_id}", headers=OWNER).json()["revision"]
+    body = {"revision": revision, "ops": [{"op": "set", "sources": sources, "targets": targets}]}
+    response = desk.client.post(f"/api/bundles/{desk.bundle_id}/mappings/save", json=body, headers=OWNER)
+    assert response.status_code == 200, response.text
+
+
+def _node(desk: Desk, path: str) -> dict:
+    return {"kind": "node", "node_id": desk.node(path)}
+
+
+# --- N12-T1 refresh_examples ---
+
+
+def test_an_assigned_group_gives_one_example_per_target(desk: Desk) -> None:
+    _save(desk, [{"kind": "group", "id": desk.groups["7.1"]}], [_node(desk, "ch1/1.1")])
+    _save(desk, [{"kind": "group", "id": desk.groups["7.3"]}], [_node(desk, "ch2/2.1"), _node(desk, "ch3")])
+
+    found = _examples(desk.bundle_id)
+
+    by_group = {group_id: [row for row in found if row.group_id == group_id] for group_id in {row.group_id for row in found}}
+    assert set(by_group) == {desk.groups["7.1"], desk.groups["7.3"]}
+    (first,) = by_group[desk.groups["7.1"]]
+    assert (first.source, first.lang, first.target_kind, first.tobe_kind) == ("bundle", "en", "node", "WI")
+    assert first.tobe_label == "Chapter 1, 1.1" and first.tobe_title  # Excel Step No. 꼴(format_step_no)
+    assert "check the balance level" in first.asis_text and len(first.asis_text) <= examples.EXAMPLE_TEXT_MAX
+    assert first.tobe_head and len(first.tobe_head) <= examples.EXAMPLE_HEAD_MAX
+    assert [row.tobe_label for row in by_group[desk.groups["7.3"]]] == ["Chapter 2, 2.1", "Chapter 3"]  # 1:다는 대상마다 한 행
+
+
+def test_a_split_group_gives_the_text_that_went_to_each_target(desk: Desk) -> None:
+    moved = _lines(desk.client, desk.bundle_id, "7.1")[-1]  # "Turn the leveling feet …"
+    _save(desk, [{"kind": "group", "id": desk.groups["7.1"]}], [_node(desk, "ch1/1.1")])
+    _save(desk, [{"kind": "line", "id": moved}], [_node(desk, "ch2/2.1")])
+
+    found = _examples(desk.bundle_id)
+
+    assert {row.tobe_label: row.asis_text for row in found}.keys() == {"Chapter 1, 1.1", "Chapter 2, 2.1"}
+    to_2_1 = next(row for row in found if row.tobe_label == "Chapter 2, 2.1")
+    assert "leveling feet" in to_2_1.asis_text and "level indicator" not in to_2_1.asis_text
+    to_1_1 = next(row for row in found if row.tobe_label == "Chapter 1, 1.1")
+    assert "level indicator" in to_1_1.asis_text and "leveling feet" not in to_1_1.asis_text
+
+
+def test_unassigned_and_partial_groups_give_nothing_and_deleted_has_no_tobe_side(desk: Desk) -> None:
+    lines = _lines(desk.client, desk.bundle_id, "7.2")
+    _save(desk, [{"kind": "line", "id": lines[0]}], [_node(desk, "ch1/1.2")])  # 7.2는 partial(한 줄만 보냄)
+    _save(desk, [{"kind": "group", "id": desk.groups["7.5"]}], [{"kind": "deleted"}])
+
+    found = _examples(desk.bundle_id)
+
+    assert [(row.group_id, row.target_kind, row.tobe_kind, row.tobe_label, row.tobe_title) for row in found] == [
+        (desk.groups["7.5"], "deleted", None, "", ""),
+    ]
+
+
+def test_clearing_and_undo_refresh_the_examples(desk: Desk) -> None:
+    _save(desk, [{"kind": "group", "id": desk.groups["7.1"]}], [_node(desk, "ch1/1.1")])
+    assert len(_examples(desk.bundle_id)) == 1
+
+    revision = desk.client.get(f"/api/bundles/{desk.bundle_id}", headers=OWNER).json()["revision"]
+    undone = desk.client.post(f"/api/bundles/{desk.bundle_id}/mappings/undo", json={"revision": revision}, headers=OWNER)
+    assert undone.status_code == 200, undone.text
+    assert _examples(desk.bundle_id) == []
+
+    _save(desk, [{"kind": "document", "id": desk.asis}], [_node(desk, "ch3")])  # 문서째 — 묶음 모두가 물려받는다
+    assert {row.group_id for row in _examples(desk.bundle_id)} >= {desk.groups[key] for key in ("7.1", "7.2", "7.3", "7.4", "7.5")}
+
+
+def test_examples_go_back_with_the_save_transaction(desk: Desk) -> None:
+    async def save_then_roll_back(session: AsyncSession) -> int:
+        bundle = await session.get(Bundle, desk.bundle_id)
+        assert bundle is not None
+        body = MappingSaveIn.model_validate({
+            "revision": bundle.revision,
+            "ops": [{"op": "set", "sources": [{"kind": "group", "id": desk.groups["7.1"]}], "targets": [_node(desk, "ch1/1.1")]}],
+        })
+        await save_mappings(session, bundle, body, actor="qa.member")
+        inside = await session.scalar(select(func.count()).select_from(MappingExample).where(MappingExample.bundle_id == desk.bundle_id))
+        await session.rollback()
+        return inside or 0
+
+    assert run_in_session(save_then_roll_back) == 1
+    assert _examples(desk.bundle_id) == []
+
+
+def test_deleting_the_tobe_document_takes_its_examples(desk: Desk) -> None:
+    _save(desk, [{"kind": "group", "id": desk.groups["7.1"]}], [_node(desk, "ch1/1.1")])
+    _save(desk, [{"kind": "group", "id": desk.groups["7.5"]}], [{"kind": "na"}])
+    revision = desk.client.get(f"/api/bundles/{desk.bundle_id}", headers=OWNER).json()["revision"]
+
+    deleted = desk.client.delete(f"/api/documents/{desk.wi}?revision={revision}", headers=OWNER)
+
+    assert deleted.status_code in (200, 204), deleted.text
+    assert [row.target_kind for row in _examples(desk.bundle_id)] == ["na"]
+
+
+# --- N12-T2 find_examples ---
+
+
+def _example(example_id: int, text: str, lang: str, *, group_id: int, bundle_id: int = 1) -> Example:
+    return Example(
+        id=example_id, bundle_id=bundle_id, group_id=group_id, lang=lang, asis_text=text, target_kind="node", tobe_kind="WI",
+        tobe_label=f"Chapter {example_id}", tobe_title="",
+    )
+
+
+def test_same_language_first_then_the_other_language_fills() -> None:
+    index = build_example_index((4, 4), [
+        _example(1, "zero the balance and wait", "en", group_id=11),
+        _example(2, "zero the balance", "ko", group_id=12),
+        _example(3, "clean the pan", "en", group_id=13),
+        _example(4, "영점을 맞춘다", "ko", group_id=14),
+    ])
+
+    found = find_examples(index, "zero the balance", "en", k=3)
+
+    assert [example.id for example in found][0] == 1  # 같은 언어가 먼저 — 다른 언어의 같은 글(2)보다
+    assert [example.id for example in found] == [1, 3, 2]  # 같은 언어 둘(겹침 있는 것만) 뒤 다른 언어로 채움
+    assert [example.id for example in find_examples(index, "zero the balance", "en", k=1)] == [1]
+    assert all(example.id != 4 for example in found)  # 겹치는 글자가 없는 예시(0점)는 내지 않는다
+
+
+def test_own_group_and_whole_bundle_are_left_out() -> None:
+    index = build_example_index((3, 3), [
+        _example(1, "weigh the sample on the pan", "en", group_id=21, bundle_id=1),
+        _example(2, "weigh the sample", "en", group_id=22, bundle_id=1),
+        _example(3, "weigh the sample container", "en", group_id=31, bundle_id=2),
+    ])
+
+    assert 2 not in [example.id for example in find_examples(index, "weigh the sample", "en", exclude_group_id=22)]
+    assert [example.id for example in find_examples(index, "weigh the sample", "en", exclude_bundle_id=1)] == [3]
+    assert find_examples(index, "", "en") == [] and find_examples(index, "weigh", "en", k=0) == []
+
+
+def test_the_index_is_cached_until_a_row_changes(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    builds: list[int] = []
+    real = examples.build_example_index
+
+    def spy(*args: object) -> object:
+        builds.append(1)
+        return real(*args)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(examples, "build_example_index", spy)
+    run_in_session(load_example_index)
+    run_in_session(load_example_index)
+    assert len(builds) == 1
+
+    _save(desk, [{"kind": "group", "id": desk.groups["7.1"]}], [_node(desk, "ch1/1.1")])
+    index = run_in_session(load_example_index)
+
+    assert len(builds) == 2 and len(index.examples) == 1
+    own = desk.groups["7.1"]
+    text = index.examples[0].asis_text
+    assert find_examples(index, text, "en", exclude_group_id=own) == []  # 자기 답은 보지 않는다
+    assert [example.group_id for example in find_examples(index, text, "en")] == [own]
+
+
+def test_the_one_off_script_rebuilds_every_bundle(desk: Desk) -> None:
+    from scripts.rebuild_examples import rebuild_all
+
+    _save(desk, [{"kind": "group", "id": desk.groups["7.1"]}], [_node(desk, "ch1/1.1")])
+
+    async def wipe(session: AsyncSession) -> None:
+        await session.execute(MappingExample.__table__.delete())
+        await session.commit()
+
+    run_in_session(wipe)
+    assert _examples(desk.bundle_id) == []
+
+    assert asyncio.run(rebuild_all()) == (1, 1)
+    assert [row.tobe_label for row in _examples(desk.bundle_id)] == ["Chapter 1, 1.1"]
