@@ -22,6 +22,10 @@ NUMBER_SOURCES = ("auto", "typed", "cell", "pair")
 # 표 읽는 방식 — paragraphs(칸 안 문단마다 한 줄) · rows(행마다 한 줄, 칸 글을 " | "로 이음) · heading(띠 표, 제목 줄 하나)
 TABLE_READ_AS = ("paragraphs", "rows", "heading")
 FRONT_KEY = "(front)"  # 첫 여는 번호 앞 줄들의 묶음 열쇠
+# --- As-is 손질(N16) ---
+# 손질 기록의 종류(asis_edits.op) — 기록 하나가 되돌리기 한 번이다. dismiss는 차례 튐 ⚠를 끄고 켠 것
+ASIS_EDIT_OPS = ("key_start", "key_pin", "reset", "split", "join", "lang", "noise", "read_as", "excel_import", "dismiss")
+GROUP_KEY_MAX = 100  # 사람이 적는 묶음 열쇠 글자 수 상한(asis_groups.key 칸 길이)
 # 본문 흐름 밖의 부분 — 추출기가 머리말 · 꼬리말 · 각주 · 미주를 본문 뒤에 읽어 둔다. 묶음에 들지 않는다(문서 끝 묶음에 붙거나
 # 그 안 "1.0" 칸이 묶음을 열지 않게). 각주 글은 그래서 어느 묶음 · Excel에도 가지 않는다(with_hidden 보기에만)
 OUTSIDE_FLOW_PARTS = ("header", "footer", "footnote", "endnote")

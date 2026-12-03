@@ -1,5 +1,6 @@
 """SOP 섹션 매핑 ORM 모델 — 묶음 · 구성원 · 쓰기 기록(0001), 문서 · 원본 · 추출 · 블록 · 표 · 그림(0002), As-is 줄 · 번호 묶음 ·
-표 읽기(0003), To-be 마디 · 줄(0004), 매핑 · 사유 목록(0005), 공장 · 기기 값(0006), 템플릿 · 문서 템플릿 점수(0007).
+표 읽기(0003), To-be 마디 · 줄(0004), 매핑 · 사유 목록(0005), 공장 · 기기 값(0006), 템플릿 · 문서 템플릿 점수(0007),
+As-is 손질 기록 · 사람이 정한 묶음 열쇠(0009).
 
 모델을 바꾸면 Alembic 리비전이 필요하다. As-is 줄 · To-be 마디 · 매핑 등은 모듈마다 자기 리비전으로 더한다(제품 명세 §5.2).
 """
@@ -27,6 +28,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models import Base, _now
 from app.sop.constants import (
+    ASIS_EDIT_OPS,
     ASIS_LINE_KINDS,
     AXIS_KINDS,
     AXIS_RAW_MAX,
@@ -35,6 +37,7 @@ from app.sop.constants import (
     DOC_KINDS,
     DOC_SIDES,
     DOC_STATUSES,
+    GROUP_KEY_MAX,
     KIND_SOURCES,
     LANGUAGE_LAYOUTS,
     LINE_LANGS,
@@ -342,6 +345,34 @@ class AsisLine(Base):
     icon_tokens: Mapped[list] = mapped_column(JSON, default=list)
     spans: Mapped[list] = mapped_column(JSON, default=list)  # [[블록 seq, 시작, 끝], …] — 나누기 · 붙이기 · 원문 다시 읽기
     opener: Mapped[str | None] = mapped_column(String(100), default=None)  # 이 줄이 여는 묶음 열쇠(asis_groups.find_opener)
+    # --- 사람 손질(N16, 0009) — 묶음 열쇠 셈(asis_groups.derive_group_keys)이 opener보다 먼저 본다 ---
+    # NULL = 자동을 따름, "" = 여기서 묶음을 열지 않음, 글 = 이 열쇠로 묶음을 엶(다음 번호까지 이어받는다)
+    key_start: Mapped[str | None] = mapped_column(String(GROUP_KEY_MAX), default=None)
+    key_pin: Mapped[str | None] = mapped_column(String(GROUP_KEY_MAX), default=None)  # 이 줄만 이 묶음에(뒤로 번지지 않는다)
+    # 이 줄의 차례 튐 ⚠를 사람이 껐다(asis_groups.find_order_breaks가 세지 않는다)
+    break_dismissed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    edited_from: Mapped[list | None] = mapped_column(JSON, default=None)  # 나누거나 붙인 줄의 원래 줄 id 목록
+
+
+class AsisEdit(Base):
+    """As-is 손질 기록 한 줄 — 문서마다 쌓이고, 되돌리기는 마지막 줄을 거꾸로 적용한 뒤 그 줄을 지운다(asis_edit.undo_edit).
+
+    payload에는 줄 id와 바꾸기 전 · 뒤 값, 매핑 이동만 담는다(원문 글은 담지 않는다 — 글은 범위로 다시 읽는다). 문서의 마지막 id가
+    그 문서 쓰기의 base_edit_id이고 문단 Excel의 대조 값이다 — sqlite가 지운 id를 다시 쓰지 않게 한다(postgres처럼).
+    """
+
+    __tablename__ = "asis_edits"
+    __table_args__ = (
+        CheckConstraint(_build_in_check("op", ASIS_EDIT_OPS), name="op"),
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    actor: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    op: Mapped[str] = mapped_column(String(20))
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
 # --- To-be 섹션 나무 (0004) ---

@@ -22,7 +22,7 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 
-from app.sop.asis_groups import build_group_key, plan_groups
+from app.sop.asis_groups import build_group_key, find_order_breaks, plan_groups
 from app.sop.asis_lines import AsisLineDraft, build_asis_lines
 from app.sop.constants import FRONT_KEY
 from app.sop.doc_meta import detect_header_fields, detect_language_layout
@@ -169,27 +169,6 @@ def classify_miss(truth: str, app: str, doc_keys: set[str]) -> str:
     return "other"
 
 
-def count_order_breaks(lines: Sequence[AsisLineDraft], keys: Sequence[str | None]) -> int:
-    """차례 튐 ⚠ 수(N16-R3의 뜻): 새로 열린 숫자 열쇠가 바로 앞에 열린 같은 언어의 숫자 열쇠보다 작고 문서에서 처음 나온 열쇠.
-    N16이 find_order_breaks를 더하면 그 함수로 바꾼다."""
-    seen: set[str] = set()
-    last: dict[str, tuple[int, ...]] = {}
-    breaks = 0
-    previous: str | None = None
-    for line, key in zip(lines, keys, strict=True):
-        if key is None or key == previous:
-            continue
-        previous = key
-        if not all(part.isdigit() for part in key.split(".")):
-            continue
-        value = tuple(int(part) for part in key.split("."))
-        if key not in seen and line.lang in last and value < last[line.lang]:
-            breaks += 1
-        seen.add(key)
-        last[line.lang] = value
-    return breaks
-
-
 def check(folder: Path, sheet: Path, layout: SheetLayout) -> tuple[list[DocResult], int]:
     """(문서마다 결과, 폴더에 없는 정답표 문서 줄 수)."""
     rows_by_doc: dict[str, list[AnswerRow]] = {}
@@ -206,7 +185,7 @@ def check(folder: Path, sheet: Path, layout: SheetLayout) -> tuple[list[DocResul
         seen_docs.add(doc_no or "")
         lines, keys = read_doc_keys(data)
         doc_keys = {key for key in keys if key is not None}
-        result = DocResult(rows=len(rows), breaks=count_order_breaks(lines, keys))
+        result = DocResult(rows=len(rows), breaks=len(find_order_breaks(lines, keys)))
         for row, index in zip(rows, match_lines(rows, lines), strict=True):
             if index is None:
                 continue

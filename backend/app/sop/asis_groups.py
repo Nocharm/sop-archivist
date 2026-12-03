@@ -2,7 +2,7 @@
 
 자동 묶기는 규칙 다섯뿐이다(인계 N3-R3, 사용자 결정 U19 "자동은 단순하게, 우회는 범용으로"):
 1. 여는 번호(find_opener) 2. 문서 차례 한 줄기(언어 · 표 안팎 · 표 깊이를 가리지 않음) 3. 같은 열쇠는 한 묶음
-4. 사람 손질(key_start · key_pin, N16)이 먼저 5. 차례 튐 ⚠는 표시만(N16).
+4. 사람 손질(key_start · key_pin, N16)이 먼저 5. 차례 튐 ⚠는 표시만(find_order_breaks, N16).
 특정 문서 꼴을 겨냥한 규칙(언어마다 줄기 · 표 행 번호 퍼뜨리기 · 다른 장 거르기 · 단위 꼴 거르기 · 부록 범위)은 두지 않는다 —
 재 보니 득이 없거나 다른 문서를 망쳤다(인계 01-evidence §11.3).
 """
@@ -101,6 +101,60 @@ def list_group_order(keys: Iterable[str | None]) -> list[str]:
     return list(dict.fromkeys(key for key in keys if key is not None))
 
 
+# --- 차례 튐 ⚠ (N16-R3) ---
+
+
+@dataclass(frozen=True)
+class Break:
+    """차례가 튄 자리 하나 — 두 줄을 다 든다(문서 차례 목록 번호)."""
+
+    prev_index: int  # 바로 앞에 같은 언어로 숫자 열쇠를 연 줄
+    index: int  # 그보다 작은 새 숫자 열쇠를 연 줄(⚠가 붙는 줄)
+
+
+class BreakLine(Protocol):
+    lang: str
+
+
+def read_key_value(key: str) -> tuple[int, ...] | None:
+    """숫자 열쇠의 크기("7.2.1" → (7, 2, 1)) — 숫자 꼴이 아니면("(front)" · "Appendix 1") None."""
+    parts = key.split(".")
+    if not all(part.isascii() and part.isdigit() for part in parts):
+        return None
+    return tuple(int(part) for part in parts)
+
+
+def find_order_breaks(lines: Sequence[BreakLine], keys: Sequence[str | None]) -> list[Break]:
+    """차례 튐 — 흐름에서 새로 열린 숫자 열쇠가 바로 앞에 열린 같은 언어의 숫자 열쇠보다 작고 그 문서에서 처음 나온 열쇠인 자리.
+
+    keys는 줄마다의 묶음 열쇠(derive_group_keys, 흐름 밖 줄은 None)다. 묶기는 바꾸지 않고 짚기만 한다 — 표지 표의 버전 칸 ·
+    사양표의 값 칸 · 부록에서 다시 매긴 번호가 여기에 걸리고, 사람이 N16 도구로 바로잡는다. 이미 나온 열쇠가 다시 열리는 것(한/영
+    반쪽의 둘째 반쪽)은 튐이 아니다. 사람이 열쇠를 정한 줄(key_start · key_pin)과 사람이 끈 줄(break_dismissed)은 짚지 않는다 —
+    그 줄도 "앞에 열린 열쇠"로는 센다.
+    """
+    seen: set[str] = set()
+    last: dict[str, tuple[tuple[int, ...], int]] = {}  # 언어 → (앞에 열린 숫자 열쇠의 크기, 그 줄)
+    breaks: list[Break] = []
+    previous: str | None = None
+    for index, (line, key) in enumerate(zip(lines, keys, strict=True)):
+        if key is None or key == previous:
+            continue
+        previous = key
+        value = read_key_value(key)
+        if value is None:
+            continue
+        before = last.get(line.lang)
+        is_settled = (
+            getattr(line, "key_start", None) is not None or getattr(line, "key_pin", None) is not None
+            or bool(getattr(line, "break_dismissed", False))
+        )
+        if key not in seen and before is not None and value < before[0] and not is_settled:
+            breaks.append(Break(prev_index=before[1], index=index))
+        seen.add(key)
+        last[line.lang] = (value, index)
+    return breaks
+
+
 class VisibleLine(Protocol):
     kind: str
     lang: str
@@ -172,18 +226,24 @@ def is_outside_flow(line: FlowLine) -> bool:
     return line.is_noise or line.part in OUTSIDE_FLOW_PARTS
 
 
-def plan_groups(lines: Sequence[GroupLine], output_lang: str) -> list[GroupPlan]:
-    """문서 차례 줄 → 묶음들(처음 나온 차례). 흐름 밖 줄(is_outside_flow)은 어느 묶음에도 들지 않는다.
+def list_line_keys(lines: Sequence[GroupLine], *, without_pins: bool = False) -> list[str | None]:
+    """줄마다 묶음 열쇠(흐름 밖 줄은 None) — 저장된 줄 · 새 줄 초안에서 derive_group_keys의 입력을 짓는 한 자리.
 
-    사람 손질 열(key_start · key_pin)은 N16이 줄에 더한다 — 그 전의 줄에는 없어 None으로 읽는다.
+    사람 손질 열(key_start · key_pin)은 저장된 줄에만 있다 — 새 줄 초안에는 없어 None으로 읽는다. without_pins면 key_pin을 빼고 센
+    흐름 열쇠다(문단 Excel 되받기가 Group 칸과 견준다).
     """
-    keys = derive_group_keys([
+    return derive_group_keys([
         KeyLine(
             opener=line.opener, outside=is_outside_flow(line), key_start=getattr(line, "key_start", None),
-            key_pin=getattr(line, "key_pin", None),
+            key_pin=None if without_pins else getattr(line, "key_pin", None),
         )
         for line in lines
     ])
+
+
+def plan_groups(lines: Sequence[GroupLine], output_lang: str) -> list[GroupPlan]:
+    """문서 차례 줄 → 묶음들(처음 나온 차례). 흐름 밖 줄(is_outside_flow)은 어느 묶음에도 들지 않는다."""
+    keys = list_line_keys(lines)
     members: dict[str, list[int]] = {}
     for index, key in enumerate(keys):
         if key is not None:
