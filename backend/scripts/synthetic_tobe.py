@@ -10,7 +10,7 @@ Appendix). 글과 번호는 모두 지어낸 것이고(`SOP-QA-0101` · `WI-QA-0
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from xml.sax.saxutils import escape
 
 from docx.document import Document as DocxDocument
@@ -464,9 +464,19 @@ TOBE_SOP_SPEC = SopSpec(
 )
 
 
-def build_tobe_wi() -> bytes:
-    """`SYNTHETIC_tobe_WI-QA-0201.docx` — Chapter 1: 1.1(A, A-1, B) · 1.2(A, B), Chapter 2: 2.1(A), Chapter 3: 단계 없이 A · B, Appendix 1."""
-    return build_wi(TOBE_WI_SPEC)
+TOBE_WI_B_FILE_NAME = f"{synthetic_docx.FILE_PREFIX}tobe_WI-QA-0202.docx"  # 문서 정보 표의 Building 칸이 Plant B인 둘째 합성 WI(N7-R8)
+
+
+def build_tobe_wi(building: str | None = None, doc_no: str | None = None) -> bytes:
+    """`SYNTHETIC_tobe_WI-QA-0201.docx` — Chapter 1: 1.1(A, A-1, B) · 1.2(A, B), Chapter 2: 2.1(A), Chapter 3: 단계 없이 A · B, Appendix 1.
+    building · doc_no를 주면 문서 정보 표의 Building 칸과 번호만 바꾼 같은 구조의 WI다(공장 값 시험 · 시드, N7-R8)."""
+    spec = replace(TOBE_WI_SPEC, building=building or TOBE_WI_SPEC.building, doc_no=doc_no or TOBE_WI_SPEC.doc_no)
+    return build_wi(spec)
+
+
+def build_tobe_wi_b() -> bytes:
+    """`SYNTHETIC_tobe_WI-QA-0202.docx` — 첫 WI와 같은 구조에 Building 칸이 `Plant B`."""
+    return build_tobe_wi(building="Plant B", doc_no="WI-QA-0202")
 
 
 def build_tobe_sop() -> bytes:

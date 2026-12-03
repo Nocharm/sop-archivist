@@ -15,6 +15,8 @@ const ASIS_FILES = ["SYNTHETIC_SOP-QA-0101 Balance use v1.0.docx", "SYNTHETIC_SO
 // 템플릿 꼴의 합성 WI(backend scripts/synthetic_tobe.py) - 번호는 파일 이름에서, 판(1.0)은 문서 첫 장의 변경 요약 표에서 읽힌다
 const TOBE_FILE = "SYNTHETIC_tobe_WI-QA-0201.docx";
 const PDF_FILE = "SYNTHETIC_scan.pdf";
+// 공장 · 기기 값(N07) - 제목에 (PA)가 있는 As-is(값 목록의 Plant A 별칭)와, 시드가 값 목록과 함께 올려 두는 합성 문서 둘
+const PLANT_ASIS_FILE = "SYNTHETIC_SOP-QA-0103 Balance check (PA) v1.0.docx";
 
 /** 데모 문서 넷과 합성 PDF 하나를 임시 폴더에 쓴다 - 폴더 경로 */
 function writeSmokeFiles() {
@@ -105,10 +107,54 @@ export async function run() {
     const rows = page.locator('[data-testid^="documents-row-"][data-status="ready"]');
     await rows.first().waitFor({ timeout: T });
     // As-is는 데모 둘(scripts/demo_docs.py)과 번호 묶음 데모 셋(scripts/synthetic_asis.py, N3-R8), To-be는 템플릿 꼴의 합성 WI와 SOP 둘(scripts/synthetic_tobe.py)
-    check("five As-is and two To-be documents are Ready", (await page.locator('[data-testid="documents-count-asis"]').innerText()).includes("5") && (await page.locator('[data-testid="documents-count-tobe"]').innerText()).includes("2"));
+    // 공장 · 기기 값(N07)을 보이는 합성 As-is 하나와 둘째 WI(Plant B)를 시드가 이 묶음에만 더해, 하나씩 늘었다(영어 묶음은 그대로)
+    check("six As-is and three To-be documents are Ready", (await page.locator('[data-testid="documents-count-asis"]').innerText()).includes("6") && (await page.locator('[data-testid="documents-count-tobe"]').innerText()).includes("3"));
     const tree = (await (await callApi(page, "GET", `/bundles/${koBundleId}/tobe`)).json()).documents;
-    check("each To-be document has its section tree", JSON.stringify(tree.map((doc) => [doc.doc_no, doc.nodes.length])) === JSON.stringify([["WI-QA-0201", 18], ["SOP-QA-0101", 16]]), JSON.stringify(tree.map((doc) => [doc.doc_no, doc.nodes.length])));
+    check("each To-be document has its section tree", JSON.stringify(tree.map((doc) => [doc.doc_no, doc.nodes.length])) === JSON.stringify([["WI-QA-0201", 18], ["SOP-QA-0101", 16], ["WI-QA-0202", 18]]), JSON.stringify(tree.map((doc) => [doc.doc_no, doc.nodes.length])));
     check("one row carries the tracked-changes chip", (await page.locator('[data-testid$="-warning-tracked_changes_accepted"]').count()) === 1);
     check("no empty-bundle notice", (await page.locator('[data-testid="documents-empty"]').count()) === 0);
+  });
+
+  // N7: To-be는 표에서 공장 칩을 받고, As-is는 제목에서 미리 골라진 채 "확인" 표시가 붙고, 고르면 표시가 사라진다. 자기 묶음을 만들고 지운다
+  await runStep("documents: plant chips - the template table, the title guess to confirm, choosing one", {}, async ({ page, takeShot }) => {
+    let bundleId = null;
+    const dir = writeSmokeFiles();
+    try {
+      const created = await callApi(page, "POST", "/bundles", { data: { title: "SYNTHETIC smoke plants", output_lang: "ko" } });
+      bundleId = (await created.json()).id;
+      await page.goto(`${BASE}/bundles/${bundleId}`);
+      await wait(page, "documents-empty");
+      await page.locator('[data-testid="documents-file-asis"]').setInputFiles([join(dir, PLANT_ASIS_FILE)]);
+      await page.locator('[data-testid="documents-file-tobe"]').setInputFiles([join(dir, TOBE_FILE)]);
+      await page.waitForFunction(() => document.querySelectorAll('[data-testid^="documents-upload-"][data-state]').length === 0, null, { timeout: UPLOAD_T });
+      const docs = await listDocuments(page, bundleId);
+      const asis = docs.find((doc) => doc.file_name === PLANT_ASIS_FILE);
+      const wi = docs.find((doc) => doc.file_name === TOBE_FILE);
+      check("the WI has the Plant A chip read from the template table", wi?.axis?.source === "template" && wi.axis.plants.map((item) => item.name).join() === "Plant A" && (await getText(page, `documents-row-${wi.id}-axis-plants`)).includes("Plant A"), JSON.stringify(wi?.axis));
+      check("the table source icon is shown on the WI", (await page.locator(`[data-testid="documents-row-${wi.id}-axis-source"][data-source="template"]`).count()) === 1);
+      check("the (PA) As-is has Plant A preselected with the check mark", asis?.axis?.needs_review === true && (await getText(page, `documents-row-${asis.id}-axis-plants`)).includes("Plant A") && (await page.locator(`[data-testid="documents-row-${asis.id}-axis-review"]`).count()) === 1, JSON.stringify(asis?.axis));
+      await takeShot("documents-axis-review.png");
+
+      // 고르면 저장되고 표시가 사라진다 - 출처가 사람이 된다
+      const saved = page.waitForResponse((response) => response.url().endsWith(`/api/documents/${asis.id}`) && response.request().method() === "PATCH");
+      await page.locator(`[data-testid="documents-row-${asis.id}-axis-plants"]`).click();
+      const plantB = page.locator(`[data-testid="documents-row-${asis.id}-axis-plants-option-${(await (await callApi(page, "GET", "/axis-values")).json()).values.find((value) => value.name === "Plant B").id}"]`);
+      await plantB.click();
+      check("choosing a plant is saved", (await saved).ok());
+      await page.keyboard.press("Escape");
+      await page.locator(`[data-testid="documents-row-${asis.id}-axis-review"]`).waitFor({ state: "detached", timeout: T });
+      const after = (await listDocuments(page, bundleId)).find((doc) => doc.id === asis.id);
+      check("the mark is gone and a person is the source", after.axis.source === "human" && after.axis.needs_review === false && after.axis.plants.map((item) => item.name).join() === "Plant A,Plant B", JSON.stringify(after.axis));
+      await page.reload();
+      await wait(page, `documents-row-${asis.id}-axis-plants`);
+      check("the choice is there after a reload", (await page.locator(`[data-testid="documents-row-${asis.id}-axis-source"][data-source="human"]`).count()) === 1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      if (bundleId !== null) {
+        const bundle = await (await callApi(page, "GET", `/bundles/${bundleId}`)).json();
+        const deleted = await callApi(page, "DELETE", `/bundles/${bundleId}?revision=${bundle.revision}`);
+        check("the smoke bundle is deleted again", deleted.status() === 204, String(deleted.status()));
+      }
+    }
   });
 }

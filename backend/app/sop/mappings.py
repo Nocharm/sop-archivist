@@ -44,6 +44,7 @@ from app.sop.mapping_rules import (
     resolve_targets,
 )
 from app.sop.membership import lock_bundle
+from app.sop.axis import count_undecided_asis
 from app.sop.models import AsisGroup, AsisLine, Bundle, BundleEvent, Document, JustificationPhrase, Mapping, TobeNode
 from app.sop.schemas import NO_NUL
 
@@ -202,6 +203,8 @@ class MappingsOut(BaseModel):
     documents: list[DocumentTargetsOut]
     groups: list[GroupStateOut]
     progress: ProgressOut
+    # 공장을 정하지 않은 As-is 문서 수(N7-R4) — 배정 화면 위쪽 알림. 막지 않는다
+    axis_undecided_asis: int = 0
 
 
 class MappingWriteOut(BaseModel):
@@ -400,6 +403,7 @@ async def load_bundle_mappings(session: AsyncSession, bundle: Bundle) -> Mapping
         revision=bundle.revision, rows=[_build_row_out(row) for row in rows],
         documents=await _load_document_targets(session, bundle.id, rows),
         groups=[_build_group_out(view) for view in views], progress=_count_progress(views),
+        axis_undecided_asis=await count_undecided_asis(session, bundle.id),
     )
 
 

@@ -52,7 +52,7 @@ const GROUP_IDS = ASIS[0].groups.map((group) => group.id);
 const unassigned = (id: number): GroupState => ({ id, document_id: 1, state: "unassigned", targets: [], line_targets: null });
 const sentTo = (id: number, target: Omit<ResolvedTarget, "via" | "mapping_id">): GroupState => ({ id, document_id: 1, state: "assigned", targets: [{ ...target, via: "group", mapping_id: id * 2 }], line_targets: null });
 const mappings = (revision: number, groups: GroupState[] = GROUP_IDS.map(unassigned)): Mappings => ({
-  revision, rows: [], documents: [{ id: 1, targets: [] }], groups,
+  revision, rows: [], documents: [{ id: 1, targets: [] }], groups, axis_undecided_asis: 0,
   progress: { groups: groups.length, assigned: groups.filter((group) => group.state === "assigned").length, split: 0, partial: 0, unassigned: groups.filter((group) => group.state === "unassigned").length },
 });
 const row = (groupId: number, nodeId: number | null): MappingRow => ({

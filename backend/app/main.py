@@ -16,6 +16,7 @@ from app.routers import access as access_router
 from app.routers import admin as admin_router
 from app.routers import asis as asis_router
 from app.routers import auth as auth_router
+from app.routers import axis as axis_router
 from app.routers import bundles as bundles_router
 from app.routers import directory as directory_router
 from app.routers import documents as documents_router
@@ -76,6 +77,7 @@ app.include_router(asis_router.router)
 app.include_router(tobe_router.router)
 app.include_router(mappings_router.router)
 app.include_router(export_router.router)
+app.include_router(axis_router.router)
 
 
 @app.get("/api/health")

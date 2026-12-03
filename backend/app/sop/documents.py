@@ -20,6 +20,7 @@ from app.auth import get_current_user
 from app.db import get_session
 from app.routers.admin import KstDatetime
 from app.sop.asis import count_asis
+from app.sop.axis import AxisOut, build_axis_out, load_axis_names, validate_document_axis
 from app.sop.constants import TOBE_SIDE
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
@@ -32,6 +33,7 @@ from app.sop.tobe import count_nodes
 DocumentIdPath = Annotated[int, Path(ge=1, le=2_147_483_647)]
 # 브라우저가 그대로 그리는 래스터 그림만 그 형식으로 낸다 — SVG 등은 스크립트를 담을 수 있어, EMF · WMF는 화면이 바꿔 그리므로
 # 내려받기 형식(application/octet-stream)으로 낸다
+AXIS_FIELDS = ("axis_plants", "axis_instruments")
 SAFE_IMAGE_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/bmp", "image/tiff", "image/webp"})
 IMAGE_FALLBACK_TYPE = "application/octet-stream"
 
@@ -45,7 +47,8 @@ class WarningOut(BaseModel):
 
 
 class DocumentOut(BaseModel):
-    """문서 줄(N2-R7). template · axis는 다른 모듈이 채우는 칸이라 지금은 늘 null이다(N05 · N07). counts는 읽은 As-is 문서의
+    """문서 줄(N2-R7). template은 다른 모듈이 채우는 칸이라 지금은 늘 null이다(N05). axis는 읽은 문서의 공장 · 기기(N07, 읽지 못한 문서는
+    null). counts는 읽은 As-is 문서의
     {lines, groups}(N03)와 읽은 To-be 문서의 {nodes}(N04, 섹션 나무의 마디 수) — 이름 없는 아이콘(N06)은 그 모듈이 채운다."""
 
     id: int
@@ -62,7 +65,7 @@ class DocumentOut(BaseModel):
     uploaded_by: str
     uploaded_at: KstDatetime
     template: dict[str, object] | None = None
-    axis: dict[str, object] | None = None
+    axis: AxisOut | None = None
     counts: dict[str, object] | None = None
 
 
@@ -111,19 +114,22 @@ async def load_document_counts(session: AsyncSession, documents: Sequence[Docume
     return counts
 
 
-def build_document_out(document: Document, counts: dict[str, object] | None = None) -> DocumentOut:
+def build_document_out(
+    document: Document, counts: dict[str, object] | None = None, axis_names: dict[int, str] | None = None
+) -> DocumentOut:
     return DocumentOut(
         id=document.id, side=document.side, kind=document.kind, doc_no=document.doc_no, version=document.version,
         title=document.title, file_name=document.file_name, status=document.status, reject_code=document.reject_code,
         warnings=[WarningOut(kind=item["kind"], detail=item.get("detail", {})) for item in document.warnings],
         lang_layout=document.lang_layout, uploaded_by=document.uploaded_by, uploaded_at=document.uploaded_at,
-        counts=counts,
+        counts=counts, axis=build_axis_out(document, axis_names or {}),
     )
 
 
 async def load_document_out(session: AsyncSession, document: Document) -> DocumentOut:
-    """문서 하나의 줄 — 쓰기 응답이 목록과 같은 counts를 싣는다."""
-    return build_document_out(document, (await load_document_counts(session, [document])).get(document.id))
+    """문서 하나의 줄 — 쓰기 응답이 목록과 같은 counts · axis를 싣는다."""
+    counts = (await load_document_counts(session, [document])).get(document.id)
+    return build_document_out(document, counts, await load_axis_names(session))
 
 
 async def list_documents(session: AsyncSession, bundle_id: int) -> list[DocumentOut]:
@@ -132,19 +138,33 @@ async def list_documents(session: AsyncSession, bundle_id: int) -> list[Document
         select(Document).where(Document.bundle_id == bundle_id).order_by(Document.side, Document.id)
     ))
     counts = await load_document_counts(session, rows)
-    return [build_document_out(document, counts.get(document.id)) for document in rows]
+    names = await load_axis_names(session)
+    return [build_document_out(document, counts.get(document.id), names) for document in rows]
 
 
 async def update_document(
-    session: AsyncSession, ctx: DocumentContext, *, revision: int, changes: dict[str, str], actor: str
+    session: AsyncSession, ctx: DocumentContext, *, revision: int, changes: dict[str, object], actor: str
 ) -> None:
-    """번호 · 판 · 제목 · 종류를 고친다. 기록에는 바뀐 칸의 이름만 남긴다(글은 담지 않는다)."""
+    """번호 · 판 · 제목 · 종류 · 공장 · 기기를 고친다. 기록에는 바뀐 칸의 이름만 남긴다(글은 담지 않는다).
+
+    공장 · 기기(`axis_plants` · `axis_instruments`)를 저장하면 출처가 `human`이 되고 날값은 비운다 — 자동 읽기가 다시 덮지 않는다(N7-R5).
+    """
     bundle, document = ctx.bundle, ctx.document
     await lock_bundle(session, bundle)
     check_revision("bundle", bundle.id, revision, bundle.revision)
+    axis_changes = {field: list(dict.fromkeys(value)) for field, value in changes.items() if field in AXIS_FIELDS}
+    changes = {**changes, **axis_changes}
+    if axis_changes:
+        await validate_document_axis(
+            session, document, plants=axis_changes.get("axis_plants"), instruments=axis_changes.get("axis_instruments")
+        )
     changed = [field for field, value in changes.items() if getattr(document, field) != value]
     for field in changed:
         setattr(document, field, changes[field])
+    if axis_changes:
+        if document.axis_source != "human":
+            changed.append("axis_source")  # 저장만으로 출처가 바뀐다("제목에서 찾음" 확인 표시가 사라진다)
+        document.axis_source, document.axis_raw = "human", None
     bundle.revision += 1
     record_event(
         session, bundle_id=bundle.id, actor=actor, kind="document.update",

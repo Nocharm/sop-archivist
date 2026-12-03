@@ -61,6 +61,7 @@ I_HEADERS = ("Item", "Value")
 I_COLUMN_WIDTHS = (30, 60)
 SIDE_TEXT = {ASIS_SIDE: "As-is", TOBE_SIDE: "To-be"}
 WARNING_JOINER = " · "
+AXIS_JOINER = "; "  # 공장 · 기기 이름 사이 — 이름 안에 쉼표가 있을 수 있어 쉼표를 쓰지 않는다
 # 문서 경고 → 영어 짧은 말. 모르는 종류는 종류 코드 그대로 쓴다(새 경고가 말 없이 사라지지 않게)
 WARNING_TEXTS: dict[str, Callable[[Mapping[str, object]], str]] = {
     "tracked_changes_accepted": lambda detail: f"Tracked changes accepted ({detail.get('total', 0)})",
@@ -146,6 +147,10 @@ class SnapDocument:
     file_name: str
     warnings: tuple[Mapping[str, object], ...] = ()
     groups: tuple[SnapGroup, ...] = ()  # As-is만, 묶음 차례
+    # 공장 · 기기(N07) — 값 이름(목록 차례)과 출처. 이름이 비어 있으면 "공통"
+    plant_names: tuple[str, ...] = ()
+    instrument_names: tuple[str, ...] = ()
+    axis_source: str | None = None
 
 
 @dataclass(frozen=True)
@@ -377,13 +382,14 @@ def format_warnings(warnings: Iterable[Mapping[str, object]]) -> str:
 
 
 def build_documents_sheet(snapshot: BundleSnapshot) -> Sheet:
-    """Documents — 읽은 문서를 As-is 다음 To-be로. 템플릿 점수(N05) · 공장 · 기기(N07)는 그 모듈이 채울 때까지 빈칸이다."""
+    """Documents — 읽은 문서를 As-is 다음 To-be로. 공장 · 기기는 값 이름을 `; `로 잇는다(공통이면 빈칸). 템플릿 점수(N05)는 그 모듈이 채울 때까지 빈칸이다."""
     rows = [make_row("header", D_HEADERS)]
     for side in (ASIS_SIDE, TOBE_SIDE):
         for document in list_ready(snapshot, side):
             rows.append(make_row("plain", [
                 SIDE_TEXT[side], get_doc_label(document), document.version, document.title, document.kind, "",
-                format_warnings(document.warnings), "", "",
+                format_warnings(document.warnings), AXIS_JOINER.join(document.plant_names),
+                AXIS_JOINER.join(document.instrument_names),
             ]).model_copy(update={"wrap": True}))
     return make_sheet(SHEET_DOCUMENTS, D_COLUMN_WIDTHS, rows, freeze="A2", filter_columns=len(D_HEADERS))
 
