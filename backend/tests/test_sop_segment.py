@@ -1,14 +1,9 @@
-"""규칙 쪼개기 — 문장 경계·언어 판정·빈 글자 규칙·블록 → 단위 초안·연달아 짝·커버리지 검사(순수 함수)."""
+"""규칙 쪼개기 — 문장 경계·언어 판정·빈 글자 규칙·블록 → 줄 초안·연달아 짝(순수 함수)."""
 
-from pathlib import Path
 
 import pytest
 
-from app.sop.coverage import find_coverage_problems
 from app.sop.extract import docx_reader
-from app.sop.extract.pdf_reader import read_pdf
-from app.sop.ingest import build_limits
-from app.sop.spans import join_close_spans
 from app.sop.segment import (
     CAPTIONS_SIGNAL,
     CLAUSE_NUMBER_FLAG,
@@ -27,7 +22,6 @@ from app.sop.segment import (
     split_sentences,
     suggest_interleaved_pairs,
 )
-from scripts.synthetic_sop import build_synthetic_bundle
 
 
 def _cell(block_id: int, seq: int, text: str, table_id: int, row_index: int, flags: tuple[str, ...] = ()) -> BlockView:
@@ -138,32 +132,6 @@ def test_detect_language(text: str, lang: str | None) -> None:
     assert detect_language(text) == lang
 
 
-def test_invisible_chars_follow_one_blank_rule() -> None:
-    # 앞의 ZWSP와 뒤의 NBSP·전각 공백은 문장에 붙지 않는다
-    assert split_sentences("\u200b가나다.\u00a0\u3000") == [(1, 5)]
-    # 보이지 않는 글자뿐인 블록은 단위가 없고, 덮이지 않아도 커버리지 문제가 아니다
-    assert build_unit_drafts([_para(1, 0, "\ufeff")], [], "ko_en_interleaved") == []
-    assert find_coverage_problems({1: "\ufeff"}, []) == []
-
-
-def test_find_coverage_problems_reports_overlap_gap_and_blank_edges() -> None:
-    texts = {1: "가나다. 라마바.", 2: "Synthetic"}
-
-    assert find_coverage_problems(texts, [[(1, 0, 4)], [(1, 5, 9)], [(2, 0, 9)]]) == []
-    assert find_coverage_problems(texts, [[(1, 0, 4), (1, 5, 9)], [(2, 0, 9)]]) == []
-    assert find_coverage_problems(texts, [[(1, 0, 4)], [(1, 3, 9)], [(2, 0, 9)]]) == ["block 1: spans overlap at 3"]
-    assert find_coverage_problems(texts, [[(1, 0, 5)], [(1, 5, 9)], [(2, 0, 9)]]) == [
-        "unit #0: span 1:0-5 has a blank char at an edge",
-    ]
-    assert find_coverage_problems(texts, [[(1, 0, 4)], [(2, 0, 9)]]) == ["block 1: uncovered text at 5"]
-    assert find_coverage_problems(texts, [[(1, 0, 9)], [(2, 4, 4), (2, 0, 99)], [(3, 0, 1)]]) == [
-        "unit #1: invalid span 2:4-4",
-        "unit #1: invalid span 2:0-99",
-        "unit #2: span on unknown block 3",
-        "block 2: uncovered text at 0",
-    ]
-
-
 def test_build_drafts_tables_figures_headings() -> None:
     blocks = [
         _para(11, 0, "1. 목적", heading_level=1),
@@ -217,7 +185,6 @@ def test_build_drafts_cell_figures_merged_cells_and_layout_tables() -> None:
     ]
     assert (drafts[4].spans, drafts[4].pos_seq, drafts[4].pos_start) == ([], 2, 0)
     assert CLAUSE_NUMBER_FLAG == docx_reader.FLAG_CLAUSE_NUMBER  # 추출기가 붙이는 표시와 같은 값을 본다
-
 
 
 def test_caption_block_becomes_a_caption_draft_bound_to_its_table() -> None:
@@ -309,32 +276,6 @@ def test_drafts_fill_unknown_language_from_neighbors() -> None:
     # 앞뒤 어디에도 언어가 없으면 배치 기본값(영어만 → en, 나머지 → ko)
     assert [draft.lang for draft in build_unit_drafts(blocks[:1], [], "en_only")] == ["en"]
     assert [draft.lang for draft in build_unit_drafts(blocks[:1], [], "ko_en_separate")] == ["ko"]
-
-
-def test_drafts_split_docx_blocks_at_line_breaks() -> None:
-    blocks = [
-        _para(1, 0, "1. 목적\nPurpose", heading_level=1),
-        _para(2, 1, "장비를 켠다.\nTurn on the unit."),
-        _cell(3, 2, "첫 줄\nSecond line", 7, 0),
-    ]
-
-    drafts = build_unit_drafts(blocks, [TableView(7, False)], "ko_en_interleaved", split_lines=True)
-
-    assert [(draft.kind, draft.spans, draft.lang) for draft in drafts] == [
-        ("heading", [(1, 0, 5)], "ko"),
-        ("heading", [(1, 6, 13)], "en"),
-        ("sentence", [(2, 0, 7)], "ko"),
-        ("sentence", [(2, 8, 25)], "en"),
-        ("table", [], "neutral"),
-        ("cell_sentence", [(3, 0, 3)], "ko"),
-        ("cell_sentence", [(3, 4, 15)], "en"),
-    ]
-    # 블록은 하나라 줄 단위들을 합치면 줄바꿈을 품은 한 범위로 돌아가고, 단위 글자에서는 줄바꿈이 띄어쓰기다(6-a, 길이 그대로)
-    texts = {block.id: block.text for block in blocks}
-    assert join_close_spans([*drafts[2].spans, *drafts[3].spans], texts) == [(2, 0, 25)]
-    assert build_unit_text([(2, 0, 25)], texts) == "장비를 켠다. Turn on the unit."
-    # 기본값(PDF)은 줄바꿈에서 나누지 않는다
-    assert [draft.spans for draft in build_unit_drafts(blocks[:1], [], "ko_en_interleaved")] == [[(1, 0, 13)]]
 
 
 def test_build_unit_text_joins_spans_with_a_space_and_keeps_the_length() -> None:
@@ -655,18 +596,6 @@ def test_rule_1_is_untouched(text: str, split_lines: bool) -> None:
     )
 
 
-def test_split_paragraph_covers_every_visible_character(tmp_path: Path) -> None:
-    texts = [shape.values[0] for shape in PARAGRAPH_SHAPES]
-    texts += ["\u200b가나다.\u00a0\u3000", "\n\n1) 켠다.\n\n  2) 끈다.\n", "-----\n\ufeff\n끝", f"가\n{'9' * 5000}. 나", "", "\ufeff"]
-    for path in (document.path for document in build_synthetic_bundle(tmp_path).documents):
-        read = docx_reader.read_docx if path.suffix == ".docx" else read_pdf
-        texts += [block.text for block in read(path.read_bytes(), build_limits()).blocks]
-    for split_lines in (True, False):
-        for text in texts:
-            spans = [[(1, start, end)] for start, end in split_paragraph(text, split_lines=split_lines)]
-            assert find_coverage_problems({1: text}, spans) == []
-
-
 def test_number_cell_takes_the_first_paragraph_box() -> None:
     text = "탱크를 비운다. 밸브를 닫는다."
     blocks = [
@@ -677,28 +606,6 @@ def test_number_cell_takes_the_first_paragraph_box() -> None:
 
     assert [draft.spans for draft in drafts] == [[(1, 0, 1), (2, 0, len(text))]]
     assert (drafts[0].pos_seq, drafts[0].pos_start) == (0, 0)
-
-
-def test_second_line_of_a_caption_paragraph_is_not_joined_to_the_caption() -> None:
-    # 칸 안 캡션은 문단의 첫 줄만이다 — 같은 언어의 Shift+Enter 둘째 줄이 첫 줄에 이어지면 캡션과 같은 글자를 겹쳐 덮는다
-    text = "앞 글이다.\n표 1. 조제 조성\n단위는 mL이다.\n뒤 글이다."
-    head, tail = text.index("표 1."), text.index("\n단위")
-    work = BlockView(
-        1, 0, "table_cell", "body", text, None, (), 8, 0,
-        {"captions": [[head, tail, 1]], PARAS_SIGNAL: [0, head, text.index("뒤 글")]},
-    )
-
-    drafts = build_unit_drafts(
-        [work, _cell(2, 1, "탱크", 9, 0)], [TableView(8, True), TableView(9, False)], "ko_only", split_lines=True,
-        rule=RULE_PARAGRAPH,
-    )
-
-    lines = [(d.kind, text[d.spans[0][1] : d.spans[0][2]]) for d in drafts if d.spans and d.spans[0][0] == 1]
-    assert lines == [
-        ("cell_sentence", "앞 글이다."), ("caption", "표 1. 조제 조성"), ("cell_sentence", "단위는 mL이다."),
-        ("cell_sentence", "뒤 글이다."),
-    ]
-    assert find_coverage_problems({1: text, 2: "탱크"}, [d.spans for d in drafts if d.spans]) == []
 
 
 def test_captions_in_a_cell_stay_whole_under_rule_2() -> None:

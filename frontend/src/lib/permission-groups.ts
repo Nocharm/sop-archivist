@@ -1,7 +1,7 @@
 // 권한을 화면에서 묶어 보이는 갈래(역할 표의 열 묶음 · 역할 폼) - 순서는 카탈로그 순서 그대로. 새 권한은 여기 갈래를 정해야 타입이 통과한다.
 import { PERMISSIONS, type PermissionKey } from "./access";
 
-export type PermissionGroup = "people" | "ops" | "work" | "standard";
+export type PermissionGroup = "people" | "ops" | "work" | "reference";
 
 const GROUP_BY_KEY: Record<PermissionKey, PermissionGroup> = {
   "permission.manage": "people",
@@ -10,8 +10,7 @@ const GROUP_BY_KEY: Record<PermissionKey, PermissionGroup> = {
   "system.view": "ops",
   "bundle.create": "work",
   "bundle.admin": "work",
-  "guideline.manage": "standard",
-  "outline.manage": "standard",
+  "reference.manage": "reference",
 };
 
 export interface PermissionGroupEntry {

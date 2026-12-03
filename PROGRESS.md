@@ -153,3 +153,8 @@
 ## 2026-12-03 — v1.6.50 검토표 읽기 전용 사본
 
 - 기능 확인표 · 디자인 검토표(claude.ai 아티팩트)를 회사 PC 등 다른 로컬에서도 보게 `docs/qa/2026-12-03-v1650-review/`에 정적 HTML + 사진으로 둠 — 저장소 연결 없이 글만, 사용자 답은 싣지 않고 지휘 세션의 '이미 고침' 21건만. 기능 확인표에는 합성 시드 스모크로 찍은 장면 사진 18항목.
+
+## 2026-12-04 — v2 N01 — 옛 앱 걷기 · 기준선 · 묶음
+
+- v1 SOP backend · 화면 11개 · Alembic 43개를 걷고(태그 v1-final), v2 기준선 0001(공통 표 10 + bundles · bundle_members · bundle_events)과 묶음 API · 목록 · New bundle · Members · Edit bundle 화면을 세웠다. 권한 카탈로그 7개(reference.manage 더함).
+- 기동 가드는 리비전 번호가 v2와 겹치므로 표(unit_decisions 있음 · bundles 없음)로 v1을 가른다. 모든 raise_rule 코드에 en · ko 문구가 있는지 시험으로 막았다.

@@ -1,18 +1,19 @@
-// 홈 = 묶음 목록 - 내가 멤버인 묶음을 최근 순으로 보이고, 권한이 있으면 새 묶음을 만든다. 워드마크와 로그인 복귀가 이리로 온다.
+// 홈 = 묶음 목록 - 내가 구성원인 묶음을 최근 순으로 보이고(bundle.admin이면 전부), 권한이 있으면 New bundle 창으로 새 묶음을 만든다. 워드마크와 로그인 복귀가 이리로 온다.
 "use client";
 
-import { FlaskConical, FolderOpen, Plus, RefreshCw } from "lucide-react";
+import { FolderOpen, Plus, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
+import { NewBundleModal } from "@/components/bundles/new-bundle-modal";
+import { RoleTag } from "@/components/status";
 import { DataList, ListViewToggle, type DataColumn } from "@/components/ui/data-list";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Truncate } from "@/components/ui/motion";
-import { BundleStatusPill, RoleTag } from "@/components/status";
 import { hasPermission } from "@/lib/access";
+import { listBundles, type Bundle, type BundleListItem, type BundleProgress } from "@/lib/api-bundles";
 import { humanizeApiError } from "@/lib/api-errors";
-import { getDecidedPercent } from "@/lib/progress-model";
-import { createBundle, listBundles, type BundleListItem, type RowProgress } from "@/lib/api-sop";
+import { putBundle } from "@/lib/bundle-store";
 import { formatKst } from "@/lib/datetime";
 import { useI18n } from "@/lib/i18n";
 import { navigate } from "@/lib/nav-buffer";
@@ -21,19 +22,18 @@ import { useDelayedFlag } from "@/lib/use-delayed-flag";
 import { useListView } from "@/lib/use-list-view";
 import { useLoaded } from "@/lib/use-loaded";
 import { useProgressiveList } from "@/lib/use-progressive-list";
-import { showToast } from "@/components/ui/toast";
 
 const SKELETON_ROWS = 3;
 const LIST_KEY = "bundles";
 
-function ProgressValue({ progress }: { progress: RowProgress }) {
-  if (progress.total === 0) return <span className="text-ink-4">–</span>;
-  const percent = getDecidedPercent(progress) ?? 0;
+function ProgressValue({ progress }: { progress: BundleProgress }) {
+  if (progress.groups === 0) return <span className="text-ink-4">–</span>;
+  const percent = Math.round((progress.assigned / progress.groups) * 100);
   return (
     <span className="inline-flex items-center justify-end gap-2">
       <span className="tabular-nums">
-        {progress.confirmed}
-        <span className="text-ink-3">{` / ${progress.total}`}</span>
+        {progress.assigned}
+        <span className="text-ink-3">{` / ${progress.groups}`}</span>
       </span>
       <span className="track w-16" aria-hidden>
         <i style={{ width: `${percent}%` }} />
@@ -48,22 +48,15 @@ export default function BundleListPage() {
   const { data, error, isLoading, reload } = useLoaded(listBundles);
   const showSkeleton = useDelayedFlag(isLoading && data === null);
   const [creating, setCreating] = useState(false);
-
-  // 이름을 묻지 않고 바로 만든다 - 이름 대신 순차 코드(BND-0013)가 보이고, 이름은 개요에서 나중에 붙인다
-  async function handleCreate() {
-    if (creating) return;
-    setCreating(true);
-    try {
-      const bundle = await createBundle({});
-      navigate(`/bundles/${bundle.id}`, { immediate: true });
-    } catch (err) {
-      showToast(humanizeApiError(err, t), "error");
-      setCreating(false);
-    }
-  }
   const canCreate = hasPermission(me, "bundle.create");
   const rows = useProgressiveList(data ?? [], "bundles");
   const view = useListView(LIST_KEY);
+
+  // 만든 묶음을 캐시에 넣고 바로 연다 - 목록에 돌아오면 다시 읽어 그 줄이 보인다
+  function handleCreated(bundle: Bundle) {
+    putBundle(bundle);
+    navigate(`/bundles/${bundle.id}`, { immediate: true });
+  }
 
   const columns: DataColumn<BundleListItem>[] = [
     {
@@ -84,33 +77,50 @@ export default function BundleListPage() {
             <span className="mr-2 font-mono text-[12px] text-ink-3" data-testid={`bundles-code-${bundle.id}`}>
               {bundle.code}
             </span>
-            {bundle.title.trim() !== "" ? (
-              <Truncate text={bundle.title} />
-            ) : (
-              <span className="block font-normal text-ink-3" data-testid={`bundles-untitled-${bundle.id}`}>
-                {t("bundles.untitled")}
-              </span>
-            )}
+            <Truncate text={bundle.title} />
           </Link>
-          {/* 합성 데이터는 목록에서도 합성으로 보인다 - 실제 묶음과 섞여 보이지 않게 */}
-          {bundle.is_synthetic && (
-            <span className="tag flex-none" data-testid={`bundles-synthetic-${bundle.id}`}>
-              <FlaskConical size={12} strokeWidth={1.5} aria-hidden />
-              Synthetic data
-            </span>
-          )}
         </span>
       ),
     },
-    { key: "status", header: t("bundles.colStatus"), card: "badge", nowrap: true, skeletonWidth: 84, cell: (bundle) => <BundleStatusPill status={bundle.status} /> },
-    { key: "role", header: t("bundles.colRole"), card: "badge", nowrap: true, skeletonWidth: 56, cell: (bundle) => <RoleTag role={bundle.my_role} /> },
     {
-      key: "confirmed",
-      header: t("bundles.colConfirmed"),
+      key: "lang",
+      header: t("bundles.colLang"),
+      card: "badge",
+      nowrap: true,
+      skeletonWidth: 64,
+      cell: (bundle) => (
+        <span className="tag" data-testid={`bundles-lang-${bundle.id}`}>
+          {t(`bundles.lang.${bundle.output_lang}`)}
+        </span>
+      ),
+    },
+    {
+      key: "role",
+      header: t("bundles.colRole"),
+      card: "badge",
+      nowrap: true,
+      skeletonWidth: 56,
+      // 구성원이 아닌 채 보는 묶음(bundle.admin)은 역할이 없다
+      cell: (bundle) => (bundle.my_role ? <RoleTag role={bundle.my_role} /> : <span className="text-ink-4">–</span>),
+    },
+    {
+      key: "docs",
+      header: t("bundles.colDocs"),
+      align: "end",
+      nowrap: true,
+      skeletonWidth: 72,
+      cellTestId: (bundle) => `bundles-docs-${bundle.id}`,
+      cell: (bundle) => (
+        <span className="tabular-nums text-ink-2">{t("bundles.docCounts", { asis: bundle.n_asis_docs, tobe: bundle.n_tobe_docs })}</span>
+      ),
+    },
+    {
+      key: "assigned",
+      header: t("bundles.colAssigned"),
       align: "end",
       nowrap: true,
       skeletonWidth: 110,
-      cellTestId: (bundle) => `bundles-confirmed-${bundle.id}`,
+      cellTestId: (bundle) => `bundles-assigned-${bundle.id}`,
       cell: (bundle) => <ProgressValue progress={bundle.progress} />,
     },
     {
@@ -129,7 +139,7 @@ export default function BundleListPage() {
         <div className="flex items-center gap-2">
           <ListViewToggle listKey={LIST_KEY} view={view} testId="bundles-view" />
           {canCreate && (
-            <button type="button" className="btn pri" data-testid="bundles-new" disabled={creating} onClick={() => void handleCreate()}>
+            <button type="button" className="btn pri" data-testid="bundles-new" onClick={() => setCreating(true)}>
               <Plus size={16} strokeWidth={1.5} aria-hidden />
               {t("bundles.new")}
             </button>
@@ -153,7 +163,7 @@ export default function BundleListPage() {
           body={canCreate ? t("bundles.emptyCreate") : t("bundles.empty")}
           action={
             canCreate && (
-              <button type="button" className="btn pri" data-testid="bundles-empty-new" disabled={creating} onClick={() => void handleCreate()}>
+              <button type="button" className="btn pri" data-testid="bundles-empty-new" onClick={() => setCreating(true)}>
                 <Plus size={16} strokeWidth={1.5} aria-hidden />
                 {t("bundles.new")}
               </button>
@@ -177,6 +187,7 @@ export default function BundleListPage() {
         />
       )}
 
+      {creating && <NewBundleModal onClose={() => setCreating(false)} onCreated={handleCreated} />}
     </div>
   );
 }

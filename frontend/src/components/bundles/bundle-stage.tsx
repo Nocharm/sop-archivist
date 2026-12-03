@@ -1,0 +1,72 @@
+// 묶음 안 화면의 틀 - 묶음을 읽어 머리 줄(코드 · 제목 · 출력 언어 · 내 역할 · 묶음 사유 · 구성원)을 그리고, 그 아래에 단계의 내용을 둔다.
+// 아직 없는 단계는 빈 화면(EmptyState)을 넘긴다. 묶음을 못 열면(없거나 구성원이 아님) 목록으로 가는 길만 보인다.
+"use client";
+
+import { Loader2, Pencil, Users } from "lucide-react";
+import { useState, type ReactNode } from "react";
+
+import { BundleLoadError } from "@/components/bundle-load-error";
+import { BundleEditModal } from "@/components/bundles/bundle-edit-modal";
+import { MembersModal } from "@/components/bundles/members-modal";
+import { RoleTag } from "@/components/status";
+import { Truncate } from "@/components/ui/motion";
+import { useBundle } from "@/lib/bundle-store";
+import { useI18n } from "@/lib/i18n";
+import { useRouteBundleId } from "@/lib/use-route-bundle-id";
+
+type OpenModal = "edit" | "members" | null;
+
+export function BundleStage({ testId, children }: { testId: string; children: ReactNode }) {
+  const { t } = useI18n();
+  const bundleId = useRouteBundleId();
+  const { bundle, error, reload } = useBundle(bundleId);
+  const [open, setOpen] = useState<OpenModal>(null);
+
+  if (bundle === null) {
+    if (error !== null) return <BundleLoadError error={error} onRetry={reload} testId={testId} />;
+    return (
+      <div data-testid={`${testId}-loading`} className="flex items-center justify-center gap-2 py-12 text-ink-3">
+        <Loader2 size={16} strokeWidth={1.5} className="animate-spin" aria-hidden />
+        {t("common.loading")}
+      </div>
+    );
+  }
+
+  return (
+    <div className="dense min-h-full bg-surface" data-testid={testId}>
+      <div className="flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-[var(--pad)] py-2">
+        <span className="font-mono text-[12px] text-ink-3" data-testid="bundle-code">
+          {bundle.code}
+        </span>
+        <h1 className="page-title min-w-0" data-testid="bundle-title">
+          <Truncate text={bundle.title} />
+        </h1>
+        <span className="tag flex-none" data-testid="bundle-output-lang">
+          {t(`bundles.lang.${bundle.output_lang}`)}
+        </span>
+        {bundle.my_role && <RoleTag role={bundle.my_role} testId="bundle-my-role" />}
+        <span className="flex-1" />
+        <button type="button" className="btn ghost" data-testid="bundle-members" onClick={() => setOpen("members")}>
+          <Users size={14} strokeWidth={1.5} aria-hidden />
+          {t("members.title")}
+          <span className="tabular-nums text-ink-3">{bundle.members.length}</span>
+        </button>
+        {bundle.my_role === "owner" && (
+          <button type="button" className="btn ghost" data-testid="bundle-edit" onClick={() => setOpen("edit")}>
+            <Pencil size={14} strokeWidth={1.5} aria-hidden />
+            {t("bundles.edit")}
+          </button>
+        )}
+      </div>
+      {bundle.default_justification !== "" && (
+        <p className="border-b border-line px-[var(--pad)] py-2 text-[13px] text-ink-2" data-testid="bundle-justification">
+          <span className="mr-2 font-semibold text-ink-3">{t("bundles.field.justification")}</span>
+          {bundle.default_justification}
+        </p>
+      )}
+      {children}
+      {open === "edit" && <BundleEditModal bundle={bundle} onClose={() => setOpen(null)} />}
+      {open === "members" && <MembersModal bundle={bundle} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}

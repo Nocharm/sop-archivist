@@ -443,12 +443,12 @@ async def read_grants_with_ai(
     """관리자가 쓴 지시를 사내 AI가 읽어 줄마다 대상·동작·역할로 돌려준다 — 아무것도 쓰지 않고, 반영은 화면이 /grants/batch로 한다."""
     if not settings.ai_enabled:
         raise HTTPException(status_code=503, detail="AI is disabled")
-    guideline, roles = await load_grant_ai_context(session)
+    prompt, roles = await load_grant_ai_context(session)
     # 권한 판정과 위 읽기가 잡은 연결을 느린 AI 호출 동안 돌려준다 — 아래 대상 맞추기는 새 연결로 다시 연다
     await session.close()
     try:
         reply, model = await read_grant_text(
-            login_id=actor, text=body.text, guideline=guideline, role_names=[role.name for role in roles]
+            login_id=actor, text=body.text, prompt=prompt, role_names=[role.name for role in roles]
         )
     except AiCallFailed as exc:
         raise HTTPException(status_code=502, detail=f"AI call failed: {exc.code}") from exc

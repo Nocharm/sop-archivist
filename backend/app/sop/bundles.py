@@ -1,0 +1,233 @@
+"""묶음 서비스 — 목록 · 개요 응답 짓기, 만들기, 고치기, 구성원 더하기 · 빼기. 커밋은 라우터가 한다.
+
+쓰기는 모두 묶음을 잠그고(`membership.lock_bundle`) 읽은 `revision`을 대조한 뒤(`errors.check_revision`) `revision`을 하나 올리고
+`bundle_events` 한 줄을 남긴다. 문서 수 · 진행 수는 그 표를 만드는 모듈이 `load_bundle_counts`에 채운다.
+"""
+
+from collections.abc import Collection
+from dataclasses import dataclass
+from uuid import uuid4
+
+from pydantic import BaseModel
+from sqlalchemy import and_, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.access.resolve import get_effective_access
+from app.models import Employee
+from app.routers.admin import KstDatetime
+from app.sop.bundle_code import format_bundle_code
+from app.sop.constants import OWNER_ROLE
+from app.sop.errors import check_revision, raise_rule
+from app.sop.events import record_event
+from app.sop.membership import BUNDLE_ADMIN, lock_bundle
+from app.sop.models import Bundle, BundleMember
+
+REFERENCE_MANAGE = "reference.manage"  # 씨앗 묶음(is_seed)을 목록에서 보는 권한
+MAX_MEMBERS = 200  # 묶음 하나의 구성원 수 상한 — 개요 응답이 끝없이 커지지 않게
+
+
+class ProgressOut(BaseModel):
+    """배정 진행 — As-is 번호 묶음 수와 그 가운데 To-be가 정해진 수."""
+
+    groups: int
+    assigned: int
+
+
+class MemberOut(BaseModel):
+    login_id: str
+    role: str
+    name: str
+    korean_name: str
+    # employees 행이 없거나 퇴직자면 false — 화면이 "접근 못 하는 구성원"을 표시한다
+    active: bool
+
+
+class BundleListItem(BaseModel):
+    id: int
+    code: str
+    title: str
+    output_lang: str
+    # 구성원이 아닌 `bundle.admin`이 보는 묶음이면 None
+    my_role: str | None
+    n_asis_docs: int
+    n_tobe_docs: int
+    progress: ProgressOut
+    updated_at: KstDatetime
+
+
+class BundleOut(BundleListItem):
+    default_justification: str
+    members: list[MemberOut]
+    revision: int
+
+
+@dataclass(frozen=True)
+class BundleCounts:
+    n_asis_docs: int = 0
+    n_tobe_docs: int = 0
+    groups: int = 0
+    assigned: int = 0
+
+
+async def load_bundle_counts(session: AsyncSession, bundle_ids: Collection[int]) -> dict[int, BundleCounts]:
+    """묶음별 문서 수와 배정 진행 — 목록과 개요가 함께 쓴다.
+
+    문서 표(업로드 모듈)와 번호 묶음 · 매핑 표(배정 모듈)가 생기면 여기서 묶음 여럿을 질의 하나씩으로 센다. 지금은 표가 없어 모두 0이다.
+    """
+    del session  # 표가 생기기 전에는 읽을 것이 없다
+    return {bundle_id: BundleCounts() for bundle_id in bundle_ids}
+
+
+def _build_list_item(bundle: Bundle, my_role: str | None, counts: BundleCounts) -> BundleListItem:
+    return BundleListItem(
+        id=bundle.id, code=bundle.code, title=bundle.title, output_lang=bundle.output_lang, my_role=my_role,
+        n_asis_docs=counts.n_asis_docs, n_tobe_docs=counts.n_tobe_docs,
+        progress=ProgressOut(groups=counts.groups, assigned=counts.assigned), updated_at=bundle.updated_at,
+    )
+
+
+async def list_visible_bundles(session: AsyncSession, login_id: str) -> list[BundleListItem]:
+    """내가 구성원인 묶음(`bundle.admin`이면 전부), 최근에 고친 것부터. 씨앗 묶음은 `reference.manage`에게만 싣는다."""
+    permissions = (await get_effective_access(session, login_id)).permissions
+    query = (
+        select(Bundle, BundleMember.role)
+        .outerjoin(BundleMember, and_(BundleMember.bundle_id == Bundle.id, BundleMember.login_id == login_id))
+        .order_by(Bundle.updated_at.desc(), Bundle.id.desc())
+    )
+    if BUNDLE_ADMIN not in permissions:
+        query = query.where(BundleMember.login_id.is_not(None))
+    if REFERENCE_MANAGE not in permissions:
+        query = query.where(Bundle.is_seed.is_(False))
+    rows = (await session.execute(query)).all()
+    counts = await load_bundle_counts(session, [bundle.id for bundle, _ in rows])
+    return [_build_list_item(bundle, my_role, counts[bundle.id]) for bundle, my_role in rows]
+
+
+async def load_members(session: AsyncSession, bundle_id: int) -> list[MemberOut]:
+    """구성원(이름 · 활성 포함) — owner가 앞에 오고 그 안에서는 loginId 순이다."""
+    rows = await session.execute(
+        select(BundleMember, Employee)
+        .outerjoin(Employee, Employee.login_id == BundleMember.login_id)
+        .where(BundleMember.bundle_id == bundle_id)
+        # 역할 이름이 가나다순으로 editor < owner라 거꾸로 세워야 owner가 앞에 온다
+        .order_by(BundleMember.role.desc(), BundleMember.login_id)
+    )
+    return [
+        MemberOut(
+            login_id=member.login_id,
+            role=member.role,
+            name=employee.name if employee else "",
+            korean_name=employee.korean_name if employee else "",
+            active=employee is not None and employee.active,
+        )
+        for member, employee in rows
+    ]
+
+
+async def build_bundle_out(session: AsyncSession, bundle: Bundle, login_id: str) -> BundleOut:
+    members = await load_members(session, bundle.id)
+    my_role = next((member.role for member in members if member.login_id == login_id), None)
+    counts = (await load_bundle_counts(session, [bundle.id]))[bundle.id]
+    return BundleOut(
+        **_build_list_item(bundle, my_role, counts).model_dump(),
+        default_justification=bundle.default_justification, members=members, revision=bundle.revision,
+    )
+
+
+async def create_bundle(
+    session: AsyncSession, *, title: str, output_lang: str, default_justification: str, actor: str
+) -> Bundle:
+    """묶음을 만들고 만든 사람을 owner로 넣는다."""
+    # 코드는 id에서 만든다 — id가 정해질 때까지 유일 제약에 걸리지 않는 임시 값을 둔다
+    bundle = Bundle(
+        code=f"~{uuid4().hex[:19]}", title=title, output_lang=output_lang, default_justification=default_justification,
+        created_by=actor,
+    )
+    session.add(bundle)
+    await session.flush()
+    bundle.code = format_bundle_code(bundle.id)
+    # 코드를 바로 DB에 쓴다 — 쓰지 않은 채 같은 세션이 묶음을 다시 읽으면(lock_bundle의 refresh) 임시 값으로 되돌아간다
+    await session.flush()
+    session.add(BundleMember(bundle_id=bundle.id, login_id=actor, role=OWNER_ROLE, added_by=actor))
+    record_event(session, bundle_id=bundle.id, actor=actor, kind="bundle.create", payload={"output_lang": output_lang})
+    return bundle
+
+
+async def update_bundle(
+    session: AsyncSession, bundle: Bundle, *, revision: int, title: str | None, default_justification: str | None,
+    actor: str,
+) -> None:
+    """제목 · 묶음 사유를 고친다. 기록에는 바뀐 칸의 이름만 남긴다(글은 담지 않는다)."""
+    await lock_bundle(session, bundle)
+    check_revision("bundle", bundle.id, revision, bundle.revision)
+    changed: list[str] = []
+    if title is not None and title != bundle.title:
+        bundle.title = title
+        changed.append("title")
+    if default_justification is not None and default_justification != bundle.default_justification:
+        bundle.default_justification = default_justification
+        changed.append("default_justification")
+    bundle.revision += 1
+    record_event(session, bundle_id=bundle.id, actor=actor, kind="bundle.update", payload={"fields": changed})
+
+
+async def _has_other_active_owner(session: AsyncSession, bundle_id: int, login_id: str) -> bool:
+    """login_id 말고도 묶음을 열 수 있는 owner가 있는가 — 퇴직했거나 직원 목록에 없는 owner는 세지 않는다(묶음을 열지 못한다)."""
+    other = await session.scalar(
+        select(BundleMember.login_id)
+        .join(Employee, Employee.login_id == BundleMember.login_id)
+        .where(
+            BundleMember.bundle_id == bundle_id,
+            BundleMember.role == OWNER_ROLE,
+            BundleMember.login_id != login_id,
+            Employee.active.is_(True),
+        )
+        .limit(1)
+    )
+    return other is not None
+
+
+async def put_member(
+    session: AsyncSession, bundle: Bundle, *, revision: int, login_id: str, role: str, actor: str
+) -> None:
+    """구성원을 더하거나, 이미 있으면 역할을 바꾼다. 묶음을 열 수 있는 마지막 owner를 editor로 내리지는 못한다."""
+    await lock_bundle(session, bundle)
+    check_revision("bundle", bundle.id, revision, bundle.revision)
+    member = await session.get(BundleMember, (bundle.id, login_id))
+    if member is None:
+        employee = await session.get(Employee, login_id)
+        if employee is None or not employee.active:
+            raise_rule(422, "unknown_member", login_ids=[login_id])
+        total = await session.scalar(
+            select(func.count()).select_from(BundleMember).where(BundleMember.bundle_id == bundle.id)
+        ) or 0
+        if total >= MAX_MEMBERS:
+            raise_rule(422, "too_many_members", limit=MAX_MEMBERS)
+        session.add(BundleMember(bundle_id=bundle.id, login_id=login_id, role=role, added_by=actor))
+        payload: dict[str, object] = {"login_id": login_id, "role": role}
+        kind = "member.add"
+    else:
+        if member.role == role:
+            return
+        if member.role == OWNER_ROLE and not await _has_other_active_owner(session, bundle.id, login_id):
+            raise_rule(409, "last_owner")
+        payload = {"login_id": login_id, "from": member.role, "to": role}
+        kind = "member.role"
+        member.role = role
+    bundle.revision += 1
+    record_event(session, bundle_id=bundle.id, actor=actor, kind=kind, payload=payload)
+
+
+async def remove_member(session: AsyncSession, bundle: Bundle, *, revision: int, login_id: str, actor: str) -> None:
+    """구성원을 뺀다. 묶음을 열 수 있는 owner(활성 직원)가 0명이 되는 삭제는 거절한다."""
+    await lock_bundle(session, bundle)
+    check_revision("bundle", bundle.id, revision, bundle.revision)
+    member = await session.get(BundleMember, (bundle.id, login_id))
+    if member is None:
+        raise_rule(404, "member_not_found")
+    if member.role == OWNER_ROLE and not await _has_other_active_owner(session, bundle.id, login_id):
+        raise_rule(409, "last_owner")
+    payload = {"login_id": login_id, "role": member.role}
+    await session.delete(member)
+    bundle.revision += 1
+    record_event(session, bundle_id=bundle.id, actor=actor, kind="member.remove", payload=payload)

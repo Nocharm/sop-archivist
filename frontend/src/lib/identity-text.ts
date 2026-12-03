@@ -1,4 +1,4 @@
-// 같은 글 정규화(F6-R1, 공용 계약 C2) - backend app/sop/identity_text.py normalize_identity의 사본. 번호 · 글머리 · 공백 · 따옴표와 대시 모양 · 끝 마침표만
+// 같은 글 정규화 - backend app/sop/identity_text.py normalize_identity의 사본. 번호 · 글머리 · 공백 · 따옴표와 대시 모양 · 끝 마침표만
 // 다른 두 글을 같은 글로 본다. 사례는 rule-cases.json identity_text(rule-cases.test.ts가 대조) - 규칙을 바꾸면 서버와 함께 고친다.
 // 화면은 단위의 번호 칸 길이를 모르고 글만 견준다(서버의 number_len = 0) - 번호 칸으로 간 번호까지 떼는 판정은 서버가 준 후보를 쓴다.
 

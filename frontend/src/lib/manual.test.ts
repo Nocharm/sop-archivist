@@ -134,26 +134,25 @@ describe("listImageRefs", () => {
 describe("getManualHref", () => {
   it("opens the section that explains the current screen", () => {
     expect(getManualHref("/bundles/12/assign")).toBe("/manual#assign");
-    expect(getManualHref("/practice")).toBe("/manual#practice");
-    expect(getManualHref("/bundles/12")).toBe("/manual#bundle");
-    expect(getManualHref("/bundles/12/history")).toBe("/manual#history");
-    expect(getManualHref("/")).toBe("/manual#start");
-    expect(getManualHref("/admin")).toBe("/manual#account");
-    expect(getManualHref("/account")).toBe("/manual#account");
-    expect(getManualHref("/bundles/1/map")).toBe("/manual#map");
+    expect(getManualHref("/bundles/12")).toBe("/manual#documents");
+    expect(getManualHref("/bundles/12/export")).toBe("/manual#export");
+    expect(getManualHref("/")).toBe("/manual#bundles");
+    expect(getManualHref("/admin")).toBe("/manual#admin");
+    expect(getManualHref("/account")).toBe("/manual#admin");
   });
 
   it("opens the top of the manual from anywhere else", () => {
     expect(getManualHref("/manual")).toBe("/manual");
     expect(getManualHref("/bundles/12/unknown")).toBe("/manual");
+    expect(getManualHref("/practice")).toBe("/manual");
   });
 });
 
 describe("getSectionStage", () => {
   it("maps a stage section back to its stage", () => {
-    expect(getSectionStage("tobe")).toBeNull(); // 단계가 아니라 Documents 화면 안의 영역이 되었다
-    expect(getSectionStage("bundle")).toBe("overview");
-    expect(getSectionStage("faq")).toBeNull();
-    expect(getSectionStage("map")).toBe("map");
+    expect(getSectionStage("bundles")).toBeNull(); // 단계가 아니라 목록 화면이다
+    expect(getSectionStage("documents")).toBe("documents");
+    expect(getSectionStage("overview")).toBeNull();
+    expect(getSectionStage("export")).toBe("export");
   });
 });

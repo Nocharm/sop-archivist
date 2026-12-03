@@ -64,8 +64,8 @@ cmd_seed() {
   need_venv
   mkdir -p "$DEV"
   rm -f "$DEV/seed.db"
-  echo "seeding $DEV/seed.db (reset_db → seed_sop_demo, about a minute)…"
-  if ! (cd "$ROOT/backend" && DATABASE_URL=$(db_url "$DEV/seed.db") AUTH_MODE=dev "$VENV/python" -m scripts.reset_db && DATABASE_URL=$(db_url "$DEV/seed.db") AUTH_MODE=dev "$VENV/python" -m scripts.seed_sop_demo) >"$DEV/seed.log" 2>&1; then
+  echo "seeding $DEV/seed.db (reset_db → seed_v2_demo)…"
+  if ! (cd "$ROOT/backend" && DATABASE_URL=$(db_url "$DEV/seed.db") AUTH_MODE=dev "$VENV/python" -m scripts.reset_db && DATABASE_URL=$(db_url "$DEV/seed.db") AUTH_MODE=dev "$VENV/python" -m scripts.seed_v2_demo) >"$DEV/seed.log" 2>&1; then
     tail -20 "$DEV/seed.log" >&2
     die "seeding failed (log above: $DEV/seed.log)"
   fi
@@ -95,8 +95,8 @@ start_frontend() {
   die "next dev keeps stopping (log above: $DEV/frontend.log)"
 }
 
-# 스모크와 같은 길(frontend 프록시)로 묶음별 "updated_at#마지막 사건 id"를 적는다 - 스모크의 checkSeedFingerprint가 같은 식으로 견준다.
-# 판단 · 편집은 묶음 updated_at을 바꾸지 않아 History 사건(/events)이 필요하다
+# 스모크와 같은 길(frontend 프록시)로 묶음별 "updated_at#revision"을 적는다 - 스모크의 checkSeedFingerprint가 같은 식으로 견준다.
+# 묶음 아래의 쓰기는 모두 bundles.revision을 올리므로 revision이 그대로면 그 묶음은 시드 그대로다. 시드의 owner(qa.member)로 읽는다
 write_fingerprint() {
   local base="http://localhost:$1"
   "$VENV/python" -I - "$base" "$DEV/seed-fingerprint.json" <<'PY'
@@ -105,9 +105,9 @@ base, out = sys.argv[1], sys.argv[2]
 def get(path):
     return json.load(urllib.request.urlopen(urllib.request.Request(f"{base}/api{path}", headers={"X-Dev-User": "qa.member"})))
 marks = {}
-for bundle in get("/bundles"):
-    events = get(f"/bundles/{bundle['id']}/events?limit=1")
-    marks[bundle["code"]] = f"{bundle['updated_at']}#{events[0]['id'] if events else 0}"
+for row in get("/bundles"):
+    bundle = get(f"/bundles/{row['id']}")
+    marks[bundle["code"]] = f"{bundle['updated_at']}#{bundle['revision']}"
 with open(out, "w", encoding="utf-8") as handle:
     json.dump({"base": base, "bundles": marks}, handle, ensure_ascii=False, indent=1)
 PY
@@ -160,7 +160,7 @@ cmd_up() {
   start_frontend "$FE" "$BE"
   write_fingerprint "$FE"
   echo "up: frontend http://localhost:$FE · backend :$BE · DB $DEV/work.db (fresh seed)"
-  echo "  smoke: cd frontend && BASE_URL=http://localhost:$FE QUIET=1 ONLY=\"assign:\" node scripts/pw-smoke-sop.mjs"
+  echo "  smoke: cd frontend && BASE_URL=http://localhost:$FE QUIET=1 ONLY=\"bundles:\" node scripts/pw-smoke-sop.mjs"
   echo "  logs: $DEV/backend.log · $DEV/frontend.log"
 }
 
