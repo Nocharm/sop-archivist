@@ -74,11 +74,11 @@ DEMO_DOCUMENTS: tuple[DemoDocument, ...] = (
 )
 
 
-def write_demo_documents(directory: Path) -> list[Path]:
+def write_demo_documents(directory: Path, documents: tuple[DemoDocument, ...] = DEMO_DOCUMENTS) -> list[Path]:
     """데모 문서를 directory에 파일로 쓴다(없으면 만든다) — 스모크가 업로드 상자에 놓는다."""
     directory.mkdir(parents=True, exist_ok=True)
     paths = []
-    for demo in DEMO_DOCUMENTS:
+    for demo in documents:
         path = directory / demo.file_name
         path.write_bytes(demo.build())
         paths.append(path)

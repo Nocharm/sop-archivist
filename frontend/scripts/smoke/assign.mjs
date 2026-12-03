@@ -1,0 +1,281 @@
+// Smoke steps for the Assign step: sending from the tree (Enter → next unassigned), undo, 1:n, a note that joins the list, several groups with D,
+// a line of its own (Split), a whole document (inherited chips), filters and search, and a save that follows someone else's change.
+// Run through ../pw-smoke-sop.mjs (ONLY="assign:"). Saving bumps the bundle revision, so every step makes its own bundle from the seed's synthetic
+// documents (backend scripts/synthetic_asis.py · demo_docs.py) and deletes it - the seeded bundles keep their fingerprint.
+
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { BACKEND_DIR, BASE, T, callApi, check, enBundleId, findBackendPython, getText, runStep, wait } from "./common.mjs";
+
+// 업로드 · 추출(자식 프로세스)이 파일마다 몇 초 걸린다
+const UPLOAD_T = 90000;
+const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const ASIS_FILES = ["SYNTHETIC_asis_ko_en_interleaved.docx", "SYNTHETIC_asis_en_only.docx"];
+const TOBE_FILES = ["SYNTHETIC_tobe_WI-QA-0201.docx", "SYNTHETIC_tobe_SOP-QA-0101.docx"];
+
+const json = async (response) => response.json();
+
+/** 합성 문서 넷(As-is 둘 · To-be 둘)을 올린 영어 묶음을 만들어 run에 넘기고, 끝나면 지운다 */
+async function withAssignBundle(page, run) {
+  const dir = mkdtempSync(join(tmpdir(), "sopa-smoke-assign-"));
+  let bundleId = null;
+  try {
+    const python = findBackendPython();
+    execFileSync(python, ["-m", "scripts.synthetic_asis", dir], { cwd: BACKEND_DIR, stdio: "pipe" });
+    execFileSync(python, ["-m", "scripts.demo_docs", dir], { cwd: BACKEND_DIR, stdio: "pipe" });
+    bundleId = (await json(await callApi(page, "POST", "/bundles", { data: { title: "SYNTHETIC smoke assign", output_lang: "en", default_justification: "SYNTHETIC: regrouped by task." } }))).id;
+    for (const [side, names] of [["asis", ASIS_FILES], ["tobe", TOBE_FILES]]) {
+      for (const name of names) {
+        const uploaded = await page.request.fetch(`${BASE}/api/bundles/${bundleId}/documents`, {
+          method: "POST",
+          headers: { "X-Dev-User": "qa.member" },
+          multipart: { side, file: { name, mimeType: DOCX_TYPE, buffer: readFileSync(join(dir, name)) } },
+          timeout: UPLOAD_T,
+        });
+        const status = uploaded.ok() ? (await uploaded.json()).document.status : `HTTP ${uploaded.status()}`;
+        if (status !== "ready") throw new Error(`smoke document ${name} was not read: ${status}`);
+      }
+    }
+    const asis = (await json(await callApi(page, "GET", `/bundles/${bundleId}/asis`))).documents;
+    const tobe = (await json(await callApi(page, "GET", `/bundles/${bundleId}/tobe`))).documents;
+    const wi = tobe.find((document) => document.doc_no === "WI-QA-0201");
+    await run({
+      bundleId,
+      asis,
+      // 한/영 연달아 문서의 묶음: (front) · 7.1 · 7.2 · 7.2.1 · 7.3 · 7.4 · 7.4.1 · 7.5
+      groups: Object.fromEntries(asis[0].groups.map((group) => [group.key, group])),
+      order: asis.flatMap((document) => document.groups.map((group) => group.id)),
+      nodes: Object.fromEntries(wi.nodes.map((node) => [node.path, node.id])),
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    if (bundleId !== null) {
+      const bundle = await json(await callApi(page, "GET", `/bundles/${bundleId}`));
+      const deleted = await callApi(page, "DELETE", `/bundles/${bundleId}?revision=${bundle.revision}`);
+      check("the smoke bundle is deleted again", deleted.status() === 204, String(deleted.status()));
+    }
+  }
+}
+
+const chipOf = (page, groupId) => page.locator(`[data-testid="assign-group-${groupId}-chip"]`);
+/** 그 묶음의 칩이 서버 답까지 받아 그 색이 될 때까지 기다린다(보낸 직후의 낙관 칩은 data-pending) */
+const waitChip = (page, groupId, tone) => page.locator(`[data-testid="assign-group-${groupId}-chip"][data-tone="${tone}"]:not([data-pending])`).waitFor({ timeout: T });
+const cursorId = async (page) => Number((await page.locator('[data-testid^="assign-group-"][data-cursor]').getAttribute("data-testid")).replace("assign-group-", ""));
+const clickGroup = (page, groupId) => page.locator(`[data-testid="assign-group-${groupId}"] .asg-group-text`).click();
+const clickNode = (page, nodeId) => page.locator(`[data-testid="assign-node-${nodeId}"] .asg-group-text`).click();
+const count = async (page, key) => Number((await page.locator(`[data-testid="assign-progress-${key}"] b`).innerText()).trim());
+const readMappings = async (page, bundleId) => json(await callApi(page, "GET", `/bundles/${bundleId}/mappings`));
+/** 덧붙일 사유 칸을 펼친다 - 이미 펼쳐져 있으면 그대로(한 번 더 누르면 접힌다) */
+async function openExtra(page) {
+  const toggle = page.locator('[data-testid="assign-extra-toggle"]');
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  await wait(page, "assign-extra-input");
+}
+
+async function openAssign(page, bundleId) {
+  await page.goto(`${BASE}/bundles/${bundleId}/assign`);
+  await wait(page, "assign-board");
+  await page.locator('[data-testid^="assign-group-"]').first().waitFor({ timeout: T });
+}
+
+export async function run() {
+  // 시드의 영어 묶음에는 데모 매핑이 있다(scripts.seed_v2_demo.seed_demo_mappings) - 읽기만 한다(시드 지문을 바꾸지 않는다)
+  await runStep("assign: the seeded English bundle shows its demo mappings", {}, async ({ page, takeShot }) => {
+    await openAssign(page, enBundleId);
+    const seeded = await readMappings(page, enBundleId);
+    check("the strip shows the progress the server counted", (await count(page, "assigned")) === seeded.progress.assigned && (await count(page, "split")) === seeded.progress.split && seeded.progress.assigned === 3 && seeded.progress.split === 1, JSON.stringify(seeded.progress));
+    const tones = await page.locator('[data-testid^="assign-group-"][data-testid$="-chip"]').evaluateAll((chips) => chips.map((chip) => chip.dataset.tone));
+    check("the chips show assigned, split and deleted groups", ["node", "split", "deleted", "unassigned"].every((tone) => tones.includes(tone)), JSON.stringify(tones));
+    check("one group goes to two sections", (await page.locator('[data-testid^="assign-group-"][data-testid$="-chip"]', { hasText: "+1" }).count()) === 1);
+    check("the three columns and the help are there", (await page.locator('[data-testid="assign-asis"]').count()) === 1 && (await page.locator('[data-testid="assign-panel"]').count()) === 1 && (await page.locator('[data-testid="assign-tobe"]').count()) === 1 && (await page.locator('[data-testid="assign-help"]').count()) === 1);
+    await page.keyboard.press("j");
+    check("J picks the first group", (await page.locator('[data-testid^="assign-group-"][data-cursor]').count()) === 1 && (await page.locator('[data-testid="assign-panel-head"]').count()) === 1);
+    await page.keyboard.press("?");
+    await wait(page, "assign-help-keys");
+    check("the help lists the keys of the table", (await getText(page, "assign-help-keys")).includes("Ctrl+Enter"));
+    await page.keyboard.press("?");
+    await takeShot("assign-seeded.png");
+    await page.locator('[data-testid="assign-export"]').click();
+    await page.waitForURL(/\/bundles\/\d+\/export$/, { timeout: T });
+    check("Export goes to the Export step", true);
+  });
+
+  await runStep("assign: send with Enter, undo, 1:n, a note in the list, several with D", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId, groups, order, nodes }) => {
+      await openAssign(page, bundleId);
+      const total = (await readMappings(page, bundleId)).progress.groups;
+      check("the strip counts every group as unassigned at first", (await count(page, "groups")) === total && (await count(page, "unassigned")) === total && (await count(page, "assigned")) === 0, `${await count(page, "groups")}/${total}`);
+      check("nothing is picked yet", (await page.locator('[data-testid="assign-panel-empty"]').count()) === 1);
+      check("line nodes are hidden in the To-be tree", (await page.locator(`[data-testid="assign-node-${nodes["ch1/1.1/A"]}"]`).count()) === 0 && (await page.locator(`[data-testid="assign-node-${nodes["ch1/1.1"]}"]`).count()) === 1);
+
+      // 나무에서 고르고 Enter - 칩이 바뀌고 다음 미배정으로 간다(N9-AC1)
+      await clickGroup(page, groups["7.1"].id);
+      check("the panel names the picked group", (await getText(page, "assign-panel-head")).includes("7.1"), await getText(page, "assign-panel-head"));
+      check("without suggestions the panel says to pick in the tree", (await getText(page, "assign-recommend-empty")).includes("Pick a section in the To-be tree"));
+      await clickNode(page, nodes["ch1/1.1"]);
+      check("the picked section is named with its document", (await getText(page, "assign-picked-node")).includes("WI-QA-0201 › Chapter 1 › 1.1"), await getText(page, "assign-picked-node"));
+      await page.keyboard.press("Enter");
+      await waitChip(page, groups["7.1"].id, "node");
+      check("the chip reads the section", (await chipOf(page, groups["7.1"].id).innerText()).includes("Chapter 1 › 1.1"), await chipOf(page, groups["7.1"].id).innerText());
+      check("the cursor moved to the next unassigned group", (await cursorId(page)) === groups["7.2"].id, String(await cursorId(page)));
+      check("the strip counts one assigned", (await count(page, "assigned")) === 1 && (await count(page, "unassigned")) === total - 1);
+      check("the section counts the group sent to it", (await getText(page, `assign-node-${nodes["ch1/1.1"]}-count`)).trim() === "1");
+      await takeShot("assign-sent.png");
+
+      await page.keyboard.press("Control+z");
+      await waitChip(page, groups["7.1"].id, "unassigned");
+      check("Ctrl+Z puts it back to Unassigned", (await count(page, "assigned")) === 0 && (await readMappings(page, bundleId)).rows.length === 0);
+
+      // 또 보내기(1:다, N9-AC5) - 단추로 보내면 그 자리에 머문다
+      await clickGroup(page, groups["7.1"].id);
+      await page.locator('[data-testid="assign-do-assign"]').click();
+      await waitChip(page, groups["7.1"].id, "node");
+      check("sending with the button stays on the group", (await cursorId(page)) === groups["7.1"].id);
+      await clickNode(page, nodes["ch2/2.1"]);
+      await page.keyboard.press("Control+Enter");
+      await page.locator(`[data-testid="assign-group-${groups["7.1"].id}-chip"]:not([data-pending])`, { hasText: "+1" }).waitFor({ timeout: T });
+      check("the chip shortens to the first section and +1", (await chipOf(page, groups["7.1"].id).innerText()).replace(/\s+/g, "").endsWith("1.1+1"), await chipOf(page, groups["7.1"].id).innerText());
+      check("both targets are listed in the panel", (await page.locator('[data-testid^="assign-target-"][data-testid$="-label"]').count()) === 2);
+
+      // 덧붙일 사유 - 저장하면 목록에 쌓여 다른 묶음의 칸에서 고를 수 있다(N9-AC6)
+      const note = `SYNTHETIC smoke note ${Date.now()}`;
+      await clickGroup(page, groups["7.2"].id);
+      await openExtra(page);
+      await page.locator('[data-testid="assign-extra-input"]').fill(note);
+      await clickNode(page, nodes["ch3"]);
+      await page.locator('[data-testid="assign-do-assign"]').click();
+      await waitChip(page, groups["7.2"].id, "node");
+      await clickGroup(page, groups["7.2.1"].id);
+      await openExtra(page);
+      const firstPhrase = page.locator('[data-testid^="assign-extra-phrase-"]').first();
+      await firstPhrase.waitFor({ timeout: T });
+      check("the new note is first in the list for another group", (await firstPhrase.innerText()).includes(note), await firstPhrase.innerText());
+      await clickGroup(page, groups["7.2"].id);
+      check("the note sits on the saved target", (await page.locator('[data-testid^="assign-target-"][data-testid$="-extra"]').first().inputValue()) === note);
+
+      // 여러 개 고르고 D - 한 번의 저장, 되돌리기도 한 번(N9-AC4)
+      const from = order.indexOf(groups["7.3"].id);
+      const five = order.slice(from, from + 5);
+      await clickGroup(page, five[0]);
+      for (let step = 0; step < 4; step += 1) await page.keyboard.press("Shift+J");
+      check("Shift+J picked five groups", (await page.locator('[data-testid^="assign-group-"][data-selected]').count()) === 5 && (await getText(page, "assign-panel-count")).trim() === "Groups picked: 5", await getText(page, "assign-panel-count"));
+      const before = (await readMappings(page, bundleId)).revision;
+      await page.keyboard.press("d");
+      for (const id of five) await waitChip(page, id, "deleted");
+      check("five groups went in one save", (await readMappings(page, bundleId)).revision === before + 1, String((await readMappings(page, bundleId)).revision - before));
+      await takeShot("assign-deleted.png");
+      await page.keyboard.press("Control+z");
+      for (const id of five) await waitChip(page, id, "unassigned");
+      check("one Ctrl+Z brought all five back", (await readMappings(page, bundleId)).rows.every((row) => row.target_kind !== "deleted"));
+
+      // 줄 마디는 대상으로 받지 않는다(N9-AC7)
+      const revision = (await readMappings(page, bundleId)).revision;
+      const refused = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
+        data: { revision, ops: [{ op: "set", sources: [{ kind: "group", id: groups["7.4"].id }], targets: [{ kind: "node", node_id: nodes["ch1/1.1/A"] }] }] },
+      });
+      check("a line node is refused with line_target_not_open", refused.status() === 422 && (await refused.json()).detail.code === "line_target_not_open", String(refused.status()));
+    });
+  });
+
+  await runStep("assign: a line of its own splits the group, a whole document is inherited, filters and search", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId, asis, groups, nodes }) => {
+      await openAssign(page, bundleId);
+      const group = groups["7.2.1"];
+      const lines = group.lines.filter((line) => line.is_content !== false);
+
+      // 묶음을 보내고, 펼쳐 줄 하나만 다른 곳으로(N9-AC3)
+      await clickGroup(page, group.id);
+      await clickNode(page, nodes["ch1/1.2"]);
+      await page.locator('[data-testid="assign-do-assign"]').click();
+      await waitChip(page, group.id, "node");
+      await clickGroup(page, group.id);
+      await page.keyboard.press("Space");
+      await wait(page, `assign-group-${group.id}-lines`);
+      check("the lines inherit the group's target", (await page.locator(`[data-testid="assign-line-${lines[0].id}-chip"]`).getAttribute("data-inherited")) === "group");
+      await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).click();
+      check("the panel counts the picked line", (await getText(page, "assign-panel-count")).trim() === "Lines picked: 1", await getText(page, "assign-panel-count"));
+      await clickNode(page, nodes["ch3"]);
+      await page.keyboard.press("Enter");
+      await waitChip(page, group.id, "split");
+      const lineChip = page.locator(`[data-testid="assign-line-${lines[1].id}-chip"]`);
+      check("the line carries its own chip", (await lineChip.innerText()).includes("Chapter 3") && (await lineChip.getAttribute("data-inherited")) === null, await lineChip.innerText());
+      check("the strip counts one split group", (await count(page, "split")) === 1);
+      check("sending a line stays in the group", (await cursorId(page)) === group.id);
+      await takeShot("assign-split.png");
+
+      // 거름 - Split만
+      await page.locator('[data-testid="assign-filter-split"]').click();
+      check("the Split filter leaves that group only", (await page.locator('[data-testid^="assign-group-"][data-state]').count()) === 1 && (await page.locator(`[data-testid="assign-group-${group.id}"]`).count()) === 1);
+      await page.locator('[data-testid="assign-filter-all"]').click();
+
+      // 그림 줄은 흐리게 보이기만 한다
+      const withFigure = groups["7.3"];
+      const figure = withFigure.lines.find((line) => line.kind === "figure");
+      await page.locator(`[data-testid="assign-group-${withFigure.id}-toggle"]`).click();
+      check("a figure line is shown dimmed and cannot be picked", figure !== undefined && (await page.locator(`[data-testid="assign-line-${figure.id}"][data-dim]`).count()) === 1);
+
+      // 문서째 보내기 - 모든 묶음이 흐린 물려받은 칩, 그 가운데 하나만 따로 보내면 그 묶음만 진한 칩(N9-AC2)
+      const second = asis[1];
+      await clickNode(page, nodes["ch1"]);
+      await page.locator(`[data-testid="assign-doc-${second.id}-menu"]`).click();
+      await page.locator(`[data-testid="assign-menu-document-${second.id}-assign"]`).click();
+      const content = second.groups.filter((item) => item.n_content_lines > 0);
+      for (const item of content) await waitChip(page, item.id, "node");
+      const inherited = await Promise.all(content.map((item) => chipOf(page, item.id).getAttribute("data-inherited")));
+      check("every group of the document shows the inherited chip", inherited.every((value) => value === "document"), JSON.stringify(inherited));
+      check("the document row shows its target and progress", (await getText(page, `assign-doc-${second.id}-chip`)).includes("Chapter 1") && (await getText(page, `assign-doc-${second.id}-progress`)).trim() === `${content.length} / ${content.length}`, await getText(page, `assign-doc-${second.id}-progress`));
+      await clickGroup(page, content[1].id);
+      check("the panel says the group follows the document", (await page.locator('[data-testid="assign-targets-inherited"]').count()) === 1);
+      await clickNode(page, nodes["ch2/2.1"]);
+      await page.locator('[data-testid="assign-do-assign"]').click();
+      await page.locator(`[data-testid="assign-group-${content[1].id}-chip"]:not([data-pending]):not([data-inherited])`).waitFor({ timeout: T });
+      check("the group sent on its own has a chip of its own, the others still inherit", (await chipOf(page, content[1].id).innerText()).includes("Chapter 2 › 2.1") && (await chipOf(page, content[0].id).getAttribute("data-inherited")) === "document");
+      await takeShot("assign-inherited.png");
+
+      // To-be 찾기(/) · 섹션 글 펼치기
+      await clickGroup(page, group.id);
+      await page.keyboard.press("/");
+      check("the slash key puts the cursor in the To-be search", await page.locator('[data-testid="assign-tobe-search"]').evaluate((el) => el === document.activeElement));
+      await page.keyboard.type("Cleanup");
+      await page.locator(`[data-testid="assign-node-${nodes["ch1/1.1"]}"]`).waitFor({ state: "detached", timeout: T });
+      check("the search keeps the matching section", (await page.locator(`[data-testid="assign-node-${nodes["ch3"]}"]`).count()) === 1);
+      await page.locator('[data-testid="assign-tobe-search"]').fill("");
+      await page.locator(`[data-testid="assign-node-${nodes["ch1/1.1"]}-toggle"]`).click();
+      await wait(page, `assign-node-${nodes["ch1/1.1"]}-lines`);
+      check("a section opens to its text", (await getText(page, `assign-node-${nodes["ch1/1.1"]}-lines`)).trim().length > 0);
+
+      // 다시 열어도 그대로다 - 화면은 서버가 푼 값을 그린다
+      await page.reload();
+      await wait(page, "assign-board");
+      await waitChip(page, group.id, "split");
+      check("the states are there after a reload", (await chipOf(page, content[0].id).getAttribute("data-inherited")) === "document" && (await count(page, "split")) === 1);
+    });
+  });
+
+  // 다른 사람이 먼저 고친 뒤의 저장 하나가 409를 받는다 - 그 요청만 콘솔 오류에서 뺀다
+  const conflict = { method: "POST", path: /^\/api\/bundles\/\d+\/mappings\/save$/, status: 409, count: 1 };
+  await runStep("assign: someone else's change is reloaded and my save follows", { expectedFailedRequests: [conflict] }, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, groups, nodes }) => {
+      await openAssign(page, bundleId);
+      // 화면이 읽은 뒤에 다른 사람(API)이 7.5를 Deleted로 보냈다 - 묶음 revision이 올라간다
+      const revision = (await readMappings(page, bundleId)).revision;
+      const other = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
+        devUser: "qa.member",
+        data: { revision, ops: [{ op: "set", sources: [{ kind: "group", id: groups["7.5"].id }], targets: [{ kind: "deleted" }] }] },
+      });
+      check("the other save went in", other.status() === 200, String(other.status()));
+
+      await clickGroup(page, groups["7.1"].id);
+      await clickNode(page, nodes["ch1/1.1"]);
+      await page.keyboard.press("Enter");
+      await waitChip(page, groups["7.1"].id, "node");
+      await waitChip(page, groups["7.5"].id, "deleted");
+      check("the screen says it reloaded", (await getText(page, "toast-info")).includes("Someone else changed this bundle. Reloaded."), await getText(page, "toast-info"));
+      const saved = await readMappings(page, bundleId);
+      check("both saves are on the server", saved.rows.length === 2 && saved.revision === revision + 2, `${saved.rows.length} rows, revision ${saved.revision - revision}`);
+    });
+  });
+}

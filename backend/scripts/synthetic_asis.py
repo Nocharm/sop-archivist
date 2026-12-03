@@ -4,15 +4,19 @@
 - 한/영 연달아: 문단마다 한글 · 영어, 번호 7.1~7.5, 표 하나, 그림 하나, 글 속 아이콘 둘.
 - 영어만: 묶음 출력 언어가 ko면 문서 전체가 영어로 대신 보인다(경고 no_output_language_lines).
 - 한/영 반쪽: 한글 7.1~7.3 뒤 영어 7.1~7.3 · 7.4, 영어 반쪽 머리에 번호 없는 글 한 줄 — 같은 번호는 한 묶음이고 7.4만 영어다.
+
+파일로 쓰기(배정 화면 스모크가 자기 묶음에 올린다): `python -m scripts.synthetic_asis <폴더>`.
 """
 
+import sys
 from io import BytesIO
+from pathlib import Path
 
 from docx.document import Document as DocxDocument
 from docx.shared import Cm
 
 from scripts import synthetic_docx
-from scripts.demo_docs import DemoDocument
+from scripts.demo_docs import DemoDocument, write_demo_documents
 
 ICON_CM = 0.5  # 1cm 미만 — 아이콘 크기
 
@@ -91,3 +95,11 @@ ASIS_DEMO_DOCUMENTS: tuple[DemoDocument, ...] = (
     DemoDocument("SYNTHETIC_asis_en_only.docx", "asis", build_english_sop),
     DemoDocument("SYNTHETIC_asis_ko_en_separate.docx", "asis", build_separate_sop),
 )
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        print("usage: python -m scripts.synthetic_asis <directory>", file=sys.stderr)
+        sys.exit(2)
+    for written in write_demo_documents(Path(sys.argv[1]), ASIS_DEMO_DOCUMENTS):
+        print(written)
