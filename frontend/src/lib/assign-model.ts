@@ -12,6 +12,7 @@ import type {
   MappingRow,
   Mappings,
   MappingWrite,
+  RecommendCandidate,
   ResolvedTarget,
   SourceRef,
   TargetInput,
@@ -341,6 +342,8 @@ export function buildDocumentChip(targets: readonly ResolvedTarget[] | undefined
 // --- 서버 풀이를 화면 상태로 ---
 
 export interface MappingView {
+  /** 이 값을 읽은(또는 쓴) 때의 묶음 revision - 매핑이 바뀌면 추천(앞 묶음 가산)을 다시 묻는 열쇠 */
+  revision: number;
   rows: ReadonlyMap<number, MappingRow>;
   /** As-is 대상(`group:12`) → 그 대상 자신의 행(position 차례) */
   rowsBySource: ReadonlyMap<string, readonly MappingRow[]>;
@@ -373,7 +376,7 @@ function indexDocuments(documents: readonly DocumentTargets[], base?: ReadonlyMa
 
 export function buildMappingView(mappings: Mappings): MappingView {
   const rows = new Map(mappings.rows.map((row) => [row.id, row]));
-  return { rows, rowsBySource: indexRows(rows), groups: new Map(mappings.groups.map((group) => [group.id, group])), documents: indexDocuments(mappings.documents) };
+  return { revision: mappings.revision, rows, rowsBySource: indexRows(rows), groups: new Map(mappings.groups.map((group) => [group.id, group])), documents: indexDocuments(mappings.documents) };
 }
 
 /** 저장 · 되돌리기 응답을 넣는다 - 바뀐 행과, 서버가 다시 푼 문서 · 묶음만 바꾼다 */
@@ -383,7 +386,7 @@ export function applyMappingWrite(view: MappingView, write: MappingWrite): Mappi
   for (const row of write.rows_changed) rows.set(row.id, row);
   const groups = new Map(view.groups);
   for (const group of write.groups) groups.set(group.id, group);
-  return { rows, rowsBySource: indexRows(rows), groups, documents: indexDocuments(write.documents, view.documents) };
+  return { revision: write.revision, rows, rowsBySource: indexRows(rows), groups, documents: indexDocuments(write.documents, view.documents) };
 }
 
 /** 진행 수 - 서버가 보낸 상태를 센다(내용 줄이 없는 묶음은 빼고) */
@@ -488,4 +491,44 @@ export function filterPhrases<T extends { text: string }>(phrases: readonly T[],
   const needle = typed.trim().toLowerCase();
   const found = needle === "" ? phrases : phrases.filter((phrase) => phrase.text.toLowerCase().includes(needle) && phrase.text.toLowerCase() !== needle);
   return found.slice(0, limit);
+}
+
+// --- 섹션 추천 ---
+
+/** 한 번에 묻는 묶음 수 - 서버 상한(backend app/sop/recommend.py MAX_GROUPS)과 같다 */
+export const RECOMMEND_PAGE = 100;
+
+/** 추천을 물을 묶음 - 보이는 목록 차례에서 anchor(고른 것 가운데 첫 묶음)가 든 100개 덩이. 덩이 안에서 움직이면 다시 묻지 않는다 */
+export function pickRecommendPage(order: readonly number[], anchor: number | null, size = RECOMMEND_PAGE): number[] {
+  if (anchor === null) return [];
+  const at = order.indexOf(anchor);
+  if (at < 0) return [anchor];
+  const start = Math.floor(at / size) * size;
+  return order.slice(start, start + size);
+}
+
+/** 나무에서 고른 섹션이 지금 고름의 것인가 - 고를 때의 커서 묶음이 아직 고른 묶음들 안에 있다(Shift로 넓혀 커서가 옮겨 가도 그대로) */
+export function isPickedForSubject(pick: PickState, pickedFor: number | null): boolean {
+  return pickedFor !== null && pick.groups.includes(pickedFor);
+}
+
+export interface AssignTargetInput {
+  candidates: readonly RecommendCandidate[];
+  /** 추천을 다시 받는 중 - 보이는 후보가 낡았을 수 있어 첫 추천으로 보내지 않는다 */
+  isLoading: boolean;
+  pickedNodeId: number | null;
+  /** 나무에서 고른 섹션이 지금 고름의 것(isPickedForSubject) */
+  pickedForSubject: boolean;
+}
+
+/**
+ * Enter · Assign이 보낼 섹션 - 지금 고름에서 나무로 고른 섹션이 있으면 그것, 없으면 첫 추천(받는 중이면 없음), 추천도 없으면 전에 고른 섹션.
+ * 여러 묶음을 골랐으면 첫 묶음의 추천이다. 추천으로 보낸 것만 origin이 recommended다(나무에서 고른 것은 human). 보낼 곳이 없으면 null
+ */
+export function pickAssignTarget({ candidates, isLoading, pickedNodeId, pickedForSubject }: AssignTargetInput): { nodeId: number; origin: MappingOrigin } | null {
+  if (pickedNodeId !== null && pickedForSubject) return { nodeId: pickedNodeId, origin: "human" };
+  if (isLoading) return null;
+  const first = candidates[0];
+  if (first !== undefined) return { nodeId: first.node_id, origin: "recommended" };
+  return pickedNodeId === null ? null : { nodeId: pickedNodeId, origin: "human" };
 }

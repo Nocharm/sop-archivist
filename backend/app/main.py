@@ -23,6 +23,7 @@ from app.routers import documents as documents_router
 from app.routers import export as export_router
 from app.routers import mappings as mappings_router
 from app.routers import me as me_router
+from app.routers import recommend as recommend_router
 from app.routers import templates as templates_router
 from app.routers import tobe as tobe_router
 from app.settings import settings
@@ -77,6 +78,7 @@ app.include_router(documents_router.router)
 app.include_router(asis_router.router)
 app.include_router(tobe_router.router)
 app.include_router(mappings_router.router)
+app.include_router(recommend_router.router)
 app.include_router(export_router.router)
 app.include_router(axis_router.router)
 app.include_router(templates_router.router)
