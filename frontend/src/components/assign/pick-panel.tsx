@@ -16,9 +16,9 @@ import { formatNodeLabelWithDoc, type GroupEntry, type NodeIndex } from "@/lib/a
 import { useI18n } from "@/lib/i18n";
 
 export interface PanelSubject {
-  /** 커서 묶음 */
+  /** 고른 것 가운데 첫 묶음 */
   entry: GroupEntry;
-  /** 함께 고른 묶음 수(커서 포함) */
+  /** 고른 묶음 수 */
   nGroups: number;
   /** 고른 줄 수 - 0이면 묶음이 대상이다 */
   nLines: number;

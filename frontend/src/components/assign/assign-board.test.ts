@@ -271,6 +271,7 @@ describe("AssignBoard", () => {
     for (let step = 0; step < 4; step += 1) await press("KeyJ", "J", { shiftKey: true });
     expect(host.querySelectorAll("[data-selected]")).toHaveLength(5);
     expect(find("assign-panel-count")?.textContent).toBe("Groups picked: 5");
+    expect(find("assign-panel-head")?.textContent).toContain("7.1"); // 머리는 고른 것 가운데 첫 묶음
 
     await press("KeyD", "d");
     await flush();

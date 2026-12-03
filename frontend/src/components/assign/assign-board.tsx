@@ -153,7 +153,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite }: AssignDeskProps) {
   // 거름이 가린 묶음은 고름에서 빠진다 - 상태를 고쳐 쓰지 않고 그릴 때 거른다
   const pick = keepVisiblePick(rawPick, order);
   const sources = listPickSources(pick);
-  const cursorEntry = pick.cursor === null ? undefined : entryById.get(pick.cursor);
+  // 가운데 판의 머리는 고른 것 가운데 첫 묶음이다(여럿을 골랐으면 그 수를 함께 보인다)
+  const headEntry = pick.cursor === null ? undefined : entryById.get(pick.groups[0] ?? pick.cursor);
   // 추천은 섹션 추천 모듈이 채운다 - 그때까지 후보는 없고 Enter는 오른쪽에서 고른 섹션으로 보낸다
   const candidates = NO_CANDIDATES;
 
@@ -292,11 +293,11 @@ function AssignDesk({ bundleId, data, reload, applyWrite }: AssignDeskProps) {
   });
 
   let subject: PanelSubject | null = null;
-  if (cursorEntry !== undefined) {
+  if (headEntry !== undefined) {
     const source = sources.length === 1 ? sources[0] : null;
-    const state = view.groups.get(cursorEntry.group.id);
+    const state = view.groups.get(headEntry.group.id);
     subject = {
-      entry: cursorEntry,
+      entry: headEntry,
       nGroups: pick.groups.length,
       nLines: pick.lines.length,
       rows: source === null ? [] : (view.rowsBySource.get(getSourceKey(source)) ?? []),
