@@ -55,7 +55,7 @@ node frontend/scripts/fake-ai-server.mjs    # 가짜 AI :9999(저장소 루트�
 
 ## Architecture
 
-모노레포, docker compose 프로젝트 `sop-archivist`의 서비스 5개를 nginx 뒤에 둔다: **proxy** nginx 1.27(`/api` → backend, 나머지 → frontend, 노출 `APP_PORT`. X-Frame-Options·frame-ancestors를 붙이지 않는다 — Keycloak silent 갱신이 `/login`을 iframe으로 부른다) · **frontend** Next.js 16 · React 19 · Tailwind 4 · `oidc-client-ts`(UI 영어 기본 + 한국어, 라이트·다크) · **backend** Python 3.11 · FastAPI · SQLAlchemy(async) · Alembic · Pydantic · **db** PostgreSQL 16(`dbv-shared` 별칭 `sop-archivist-db`, db-viewer 읽기 전용) · **db-backup** 일간 04:00 KST `pg_dump -Fc` 14일 보존(`docs/deploy/backup.md`).
+모노레포, docker compose 프로젝트 `sop-archivist`의 서비스 5개를 nginx 뒤에 둔다: **proxy** nginx 1.27(`/api` → backend, 나머지 → frontend, 노출 `APP_PORT`, JSON · CSS · JS 응답은 gzip. X-Frame-Options·frame-ancestors를 붙이지 않는다 — Keycloak silent 갱신이 `/login`을 iframe으로 부른다) · **frontend** Next.js 16 · React 19 · Tailwind 4 · `oidc-client-ts`(UI 영어 기본 + 한국어, 라이트·다크) · **backend** Python 3.11 · FastAPI · SQLAlchemy(async) · Alembic · Pydantic · **db** PostgreSQL 16(`dbv-shared` 별칭 `sop-archivist-db`, db-viewer 읽기 전용) · **db-backup** 일간 04:00 KST `pg_dump -Fc` 14일 보존(`docs/deploy/backup.md`).
 
 **경계:** 브라우저 → `:7777` nginx → (Next.js | FastAPI) → PostgreSQL. 로컬은 Next rewrites가 `/api`를 `BACKEND_URL`로 넘긴다. 입력 검증은 backend API 경계. 인증은 Keycloak realm `ai-portal`의 public 클라이언트 `sop-archivist-frontend`, 주소는 `.env`(`docs/deploy/setup-once.md` A5).
 
