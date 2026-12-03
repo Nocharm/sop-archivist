@@ -60,11 +60,11 @@ function buildVersionQuery(): string {
 }
 
 export function getExportPreview(bundleId: number, signal?: AbortSignal): Promise<ExportPreview> {
-  return apiFetch<ExportPreview>(`/api/bundles/${bundleId}/export/preview${buildVersionQuery()}`, { signal });
+  return apiFetch<ExportPreview>(`/bundles/${bundleId}/export/preview${buildVersionQuery()}`, { signal });
 }
 
 /** 결과 Excel을 받는다 - 이름은 서버가 지은 것(묶음 코드 · Restructuring · KST 시각), 헤더가 없으면 fallbackName */
 export async function downloadExport(bundleId: number, fallbackName: string): Promise<{ blob: Blob; fileName: string }> {
-  const { blob, fileName } = await apiFetchBlobWithName(`/api/bundles/${bundleId}/export.xlsx${buildVersionQuery()}`);
+  const { blob, fileName } = await apiFetchBlobWithName(`/bundles/${bundleId}/export.xlsx${buildVersionQuery()}`);
   return { blob, fileName: fileName ?? fallbackName };
 }
