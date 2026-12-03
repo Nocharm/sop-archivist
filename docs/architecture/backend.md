@@ -42,7 +42,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 
 ### 5.1 코드 값 · 표
 
-- `constants.py`: `MEMBER_ROLES = ("owner", "editor")`, `OUTPUT_LANGS = ("ko", "en")`, 문서의 `DOC_SIDES = ("asis", "tobe")` · `DOC_KINDS = ("SOP", "WI", "other")` · `DOC_STATUSES = ("ready", "rejected", "failed")`와 추출 · 쪼개기가 쓰는 값(`LANGUAGE_LAYOUTS` · `BLOCK_PARTS` · `BLOCK_KINDS` · `MAX_PAIR_SIDE` · `BULLET_SYMBOLS`). DB CHECK · 검증 · 화면이 이 튜플을 단일 소스로 쓴다.
+- `constants.py`: `MEMBER_ROLES = ("owner", "editor")`, `OUTPUT_LANGS = ("ko", "en")`, 문서의 `DOC_SIDES = ("asis", "tobe")` · `DOC_KINDS = ("SOP", "WI", "other")` · `DOC_STATUSES = ("ready", "rejected", "failed")`와 추출 · 쪼개기가 쓰는 값(`LANGUAGE_LAYOUTS` · `BLOCK_PARTS` · `BLOCK_KINDS` · `MAX_PAIR_SIDE` · `BULLET_SYMBOLS`), To-be 나무의 `TOBE_LEVELS` · `TOBE_LINE_KINDS`. DB CHECK · 검증 · 화면이 이 튜플을 단일 소스로 쓴다.
 - `models.py`(Alembic `0001`):
   - `bundles` — `id`, `code`(유일, `BND-0001` 꼴 — `bundle_code.format_bundle_code(id)`), `title`, `output_lang`(CHECK `ko`·`en`), `default_justification`, `is_seed`, `revision`, `created_by`, `created_at`, `updated_at`.
   - `bundle_members` — PK(`bundle_id` FK CASCADE, `login_id`), `role`(CHECK `owner`·`editor`), `added_by`, `added_at`.
@@ -54,6 +54,9 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
   - `doc_tables` — `extraction_id` FK CASCADE, `table_index`, `parent_table_id`(자기 FK CASCADE), `part` · `xml_path` · `n_rows` · `n_cols` · `signals`.
   - `blocks` — `extraction_id` FK CASCADE, `seq`(유일 (`extraction_id`, `seq`)), `ExtractedBlock`의 칸 그대로(`table_id`는 `doc_tables` FK CASCADE).
   - `doc_images` — `document_id` FK CASCADE, `block_seq`, `image_part`, `md5`(색인 — 아이콘 종류의 열쇠), `cx` · `cy`(EMU), `content_type`. 그림 블록마다 한 행, 도형 그림은 없다. 아이콘 판정은 하지 않는다(N06 `is_icon_size`).
+- `models.py`(Alembic `0004`, To-be 섹션 나무 — `down_revision`은 As-is 줄 `0003`이 합쳐지면 그쪽으로 고친다):
+  - `tobe_nodes` — `document_id` FK CASCADE, `parent_id`(자기 FK CASCADE), `path`(유일 (`document_id`, `path`) — `ch2/2.1/B` · `6.1.2` · `part:docinfo`, 같은 언어에 두 번이면 `#2`), `level`(CHECK `TOBE_LEVELS` = `chapter` · `step` · `line` · `clause` · `part`), `label`, `number_parts`(JSON), `title_ko` · `title_en`, `order_index`(나무 차례), `is_section`.
+  - `tobe_lines` — `node_id` FK CASCADE, `lang`(CHECK `ko` · `en` — 줄이 든 세트의 언어), `kind`(CHECK `TOBE_LINE_KINDS` = `sentence` · `cell` · `heading` · `figure` · `caption` · `key_point`), `text`, `order_index`(문서 안 차례, 마디를 가로질러 하나), `block_seq`, `icon_tokens`(JSON `[{at, md5}]`).
 - 앱 공통 표 10개는 `app/models.py`: `employees` · `departments` · `batch_job_runs` · `hr_sync_runs` · `roles` · `role_permissions` · `access_grants` · `access_audit_events` · `login_records` · `ai_usage_events`.
 
 ### 5.2 묶음 — `bundles.py` · `membership.py` · `events.py` · `routers/bundles.py`

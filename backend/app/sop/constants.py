@@ -13,3 +13,7 @@ DOC_SIDES = ("asis", "tobe")  # 문서가 놓인 쪽 — As-is(옛 SOP) · To-be
 ASIS_SIDE, TOBE_SIDE = DOC_SIDES
 DOC_KINDS = ("SOP", "WI", "other")  # 문서 종류 — To-be는 Excel의 문서 칸이 쓰고, As-is도 담아 둔다
 DOC_STATUSES = ("ready", "rejected", "failed")  # 업로드 결과 — rejected는 받지 않는 파일, failed는 추출이 끝나지 못함
+# To-be 마디의 수준 — WI는 chapter → step(n.m) → line(A · B · A-1), SOP는 clause(조항), 몸통 밖 부분과 부록은 part
+TOBE_LEVELS = ("chapter", "step", "line", "clause", "part")
+# To-be 줄의 종류 — key_point는 WI Chapter 표의 Key Point 행과 첫 단계 전까지의 행
+TOBE_LINE_KINDS = ("sentence", "cell", "heading", "figure", "caption", "key_point")

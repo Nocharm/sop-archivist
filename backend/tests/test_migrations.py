@@ -207,7 +207,8 @@ def test_head_has_the_v2_tables_only(tmp_path: pathlib.Path) -> None:
         "access_audit_events", "login_records", "ai_usage_events", "bundles", "bundle_members", "bundle_events",
     }
     documents = {"documents", "document_files", "extractions", "blocks", "doc_tables", "doc_images"}  # 0002
-    assert tables == baseline | documents
+    tobe = {"tobe_nodes", "tobe_lines"}  # 0004
+    assert tables == baseline | documents | tobe
 
 
 _INSERT_DOCUMENT = text(
@@ -263,6 +264,65 @@ def test_document_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> Non
             assert conn.execute(text("SELECT count(*) FROM documents")).scalar() == 0
         assert {ck["name"] for ck in inspect(engine).get_check_constraints("documents")} == {
             "ck_documents_side", "ck_documents_kind", "ck_documents_status", "ck_documents_lang_layout",
+        }
+    finally:
+        engine.dispose()
+
+
+_INSERT_NODE = text(
+    "INSERT INTO tobe_nodes (document_id, parent_id, path, level, label, number_parts, title_ko, title_en, order_index,"
+    " is_section) VALUES (:doc, :parent, :path, :level, 'x', '[]', '', '', 0, 1)"
+)
+_INSERT_LINE = text(
+    "INSERT INTO tobe_lines (node_id, lang, kind, text, order_index, block_seq, icon_tokens)"
+    " VALUES (:node, :lang, :kind, 'x', 0, 0, '[]')"
+)
+
+
+def test_tobe_tree_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
+    # 마디 수준 · 줄 종류 · 줄 언어의 CHECK, 문서 안 경로의 유일, 문서 · 윗마디 · 마디 삭제의 CASCADE를 마이그레이션된 DB에 부딪쳐 본다
+    db_path = tmp_path / "tobe.db"
+    run_migrations(_async_url(db_path))
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
+            conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe", "kind": "WI"})
+            conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe", "kind": "SOP", "sha": "b"})
+            for path, level, parent in (
+                ("ch1", "chapter", None), ("ch1/1.1", "step", 1), ("ch1/1.1/A", "line", 2), ("part:app1", "part", None),
+            ):
+                conn.execute(_INSERT_NODE, {"doc": 1, "parent": parent, "path": path, "level": level})
+            conn.execute(_INSERT_NODE, {"doc": 2, "parent": None, "path": "ch1", "level": "clause"})  # 다른 문서의 같은 경로
+            for kind in ("sentence", "cell", "heading", "figure", "caption", "key_point"):
+                conn.execute(_INSERT_LINE, {"node": 3, "lang": "ko", "kind": kind})
+            conn.execute(_INSERT_LINE, {"node": 3, "lang": "en", "kind": "cell"})
+
+        bad_nodes = (
+            {"doc": 1, "parent": None, "path": "ch1", "level": "chapter"},  # 같은 문서의 같은 경로
+            {"doc": 1, "parent": None, "path": "ch9", "level": "section"},
+            {"doc": 1, "parent": 99, "path": "ch9", "level": "chapter"},
+            {"doc": 99, "parent": None, "path": "ch9", "level": "chapter"},
+        )
+        for bad in bad_nodes:
+            with pytest.raises(IntegrityError), engine.begin() as conn:
+                conn.execute(_INSERT_NODE, bad)
+        for bad in ({"lang": "neutral", "kind": "cell"}, {"lang": "ko", "kind": "table"}, {"node": 99, "lang": "ko", "kind": "cell"}):
+            with pytest.raises(IntegrityError), engine.begin() as conn:
+                conn.execute(_INSERT_LINE, {"node": 3, **bad})
+
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM tobe_nodes WHERE id = 1"))  # 윗마디를 지우면 아랫마디와 그 줄도
+            assert conn.execute(text("SELECT path FROM tobe_nodes WHERE document_id = 1")).scalars().all() == ["part:app1"]
+            assert conn.execute(text("SELECT count(*) FROM tobe_lines")).scalar() == 0
+            conn.execute(_INSERT_LINE, {"node": 4, "lang": "ko", "kind": "sentence"})
+            conn.execute(text("DELETE FROM documents WHERE id = 1"))
+            assert conn.execute(text("SELECT count(*) FROM tobe_nodes")).scalar() == 1
+            assert conn.execute(text("SELECT count(*) FROM tobe_lines")).scalar() == 0
+        inspector = inspect(engine)
+        assert {ck["name"] for ck in inspector.get_check_constraints("tobe_nodes")} == {"ck_tobe_nodes_level"}
+        assert {ck["name"] for ck in inspector.get_check_constraints("tobe_lines")} == {
+            "ck_tobe_lines_lang", "ck_tobe_lines_kind",
         }
     finally:
         engine.dispose()
