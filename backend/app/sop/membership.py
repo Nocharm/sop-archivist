@@ -34,6 +34,11 @@ async def ensure_active_account(session: AsyncSession, login_id: str) -> None:
         raise_rule(403, "inactive_account")
 
 
+async def has_bundle_admin(session: AsyncSession, login_id: str) -> bool:
+    """`bundle.admin`을 가졌는가 — 권한 판정은 access 한 곳(get_effective_access)을 부른다."""
+    return BUNDLE_ADMIN in (await get_effective_access(session, login_id)).permissions
+
+
 def require_bundle_role(*roles: str, admin: bool = False) -> Callable[..., Awaitable[BundleContext]]:
     """경로 변수 bundle_id의 묶음에서 요청 사람의 역할이 roles 중 하나면 BundleContext를, 아니면 거절하는 의존성을 만든다.
 
@@ -70,7 +75,7 @@ async def resolve_bundle_role(
     role = member.role if member is not None else None
     is_admin = False
     if admin and role not in roles:
-        is_admin = BUNDLE_ADMIN in (await get_effective_access(session, login_id)).permissions
+        is_admin = await has_bundle_admin(session, login_id)
     bundle = await session.get(Bundle, bundle_id) if member is not None or is_admin else None
     if bundle is None:
         raise_rule(404, not_found_code)

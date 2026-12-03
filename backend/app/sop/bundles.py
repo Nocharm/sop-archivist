@@ -20,7 +20,7 @@ from app.sop.constants import ASIS_SIDE, OWNER_ROLE
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.mappings import count_progress
-from app.sop.membership import BUNDLE_ADMIN, lock_bundle
+from app.sop.membership import BUNDLE_ADMIN, has_bundle_admin, lock_bundle
 from app.sop.models import Bundle, BundleMember, Document
 
 REFERENCE_MANAGE = "reference.manage"  # 씨앗 묶음(is_seed)을 목록에서 보는 권한
@@ -60,6 +60,7 @@ class BundleOut(BundleListItem):
     default_justification: str
     members: list[MemberOut]
     revision: int
+    can_manage_members: bool  # owner이거나 `bundle.admin` — 화면은 이 값으로 구성원 고치기를 연다(사용자 결정 2026-12-04)
 
 
 @dataclass(frozen=True)
@@ -145,6 +146,7 @@ async def build_bundle_out(session: AsyncSession, bundle: Bundle, login_id: str)
     return BundleOut(
         **_build_list_item(bundle, my_role, counts).model_dump(),
         default_justification=bundle.default_justification, members=members, revision=bundle.revision,
+        can_manage_members=my_role == OWNER_ROLE or await has_bundle_admin(session, login_id),
     )
 
 

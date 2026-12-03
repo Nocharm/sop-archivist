@@ -337,3 +337,32 @@ def test_member_must_be_an_active_employee(client: TestClient) -> None:
 )
 def test_v1_api_paths_are_gone(client: TestClient, path: str) -> None:
     assert client.get(path, headers=ADMIN).status_code == 404
+
+
+def test_bundle_admin_manages_members_and_the_last_owner_rule_holds(client: TestClient) -> None:
+    """구성원이 아닌 bundle.admin도 구성원을 넣고 뺀다(owner가 퇴직한 묶음을 살리는 길) — 마지막 owner 규칙은 그대로다."""
+    bundle = create_bundle(client)
+    add_grant("user", "ops.member", permission="bundle.admin")
+    members_url = f"/api/bundles/{bundle['id']}/members"
+
+    seen = client.get(f"/api/bundles/{bundle['id']}", headers=OPS).json()
+    added = client.post(members_url, json={"revision": seen["revision"], "login_id": "qa.lead", "role": "owner"}, headers=OPS)
+    removed = client.delete(f"{members_url}/qa.lead", params={"revision": added.json()["revision"]}, headers=OPS)
+    last = client.delete(f"{members_url}/qa.member", params={"revision": removed.json()["revision"]}, headers=OPS)
+
+    assert seen["can_manage_members"] is True
+    assert added.status_code == 200 and "qa.lead" in [m["login_id"] for m in added.json()["members"]]
+    assert removed.status_code == 200 and "qa.lead" not in [m["login_id"] for m in removed.json()["members"]]
+    assert (last.status_code, last.json()["detail"]) == (409, {"code": "last_owner"})
+    assert client.get(f"/api/bundles/{bundle['id']}", headers=OWNER).json()["can_manage_members"] is True
+
+
+def test_an_editor_cannot_manage_members(client: TestClient) -> None:
+    bundle = create_bundle(client)
+    add_member(client, bundle["id"], "qa.lead", "editor")
+    seen = client.get(f"/api/bundles/{bundle['id']}", headers=EDITOR).json()
+
+    tried = client.delete(f"/api/bundles/{bundle['id']}/members/qa.member", params={"revision": seen["revision"]}, headers=EDITOR)
+
+    assert seen["can_manage_members"] is False
+    assert tried.status_code == 403
