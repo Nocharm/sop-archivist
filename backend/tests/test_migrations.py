@@ -210,7 +210,8 @@ def test_head_has_the_v2_tables_only(tmp_path: pathlib.Path) -> None:
     asis = {"asis_lines", "asis_groups", "asis_tables"}  # 0003
     tobe = {"tobe_nodes", "tobe_lines"}  # 0004
     mappings = {"mappings", "justification_phrases"}  # 0005
-    assert tables == baseline | documents | asis | tobe | mappings
+    axis = {"axis_values"}  # 0006
+    assert tables == baseline | documents | asis | tobe | mappings | axis
 
 
 _INSERT_DOCUMENT = text(
@@ -266,6 +267,7 @@ def test_document_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> Non
             assert conn.execute(text("SELECT count(*) FROM documents")).scalar() == 0
         assert {ck["name"] for ck in inspect(engine).get_check_constraints("documents")} == {
             "ck_documents_side", "ck_documents_kind", "ck_documents_status", "ck_documents_lang_layout",
+            "ck_documents_axis_source",
         }
     finally:
         engine.dispose()
@@ -569,3 +571,36 @@ def test_downgrade_to_base_and_back(tmp_path: pathlib.Path) -> None:
 
     run_migrations(_async_url(db_path))
     assert _compare_to_head(db_path, Base.metadata) == []
+
+
+_INSERT_AXIS_VALUE = text(
+    "INSERT INTO axis_values (kind, name, aliases, created_by, created_at)"
+    " VALUES (:kind, :name, '[]', 'test', '2026-12-04 09:00:00')"
+)
+
+
+def test_axis_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
+    # N7-R1: 값 종류의 CHECK, (종류, 이름) 유일, 켜짐 기본값, 문서의 축 출처 CHECK · 빈 목록 기본값을 마이그레이션된 DB에 부딪쳐 본다(G7)
+    db_path = tmp_path / "axis.db"
+    run_migrations(_async_url(db_path))
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
+            conn.execute(_INSERT_AXIS_VALUE, {"kind": "plant", "name": "Plant A"})
+            conn.execute(_INSERT_AXIS_VALUE, {"kind": "instrument", "name": "Plant A"})  # 같은 이름도 종류가 다르면 받는다
+            assert conn.execute(text("SELECT active FROM axis_values WHERE id = 1")).scalar() == 1
+            conn.execute(_INSERT_DOCUMENT, _GOOD_DOCUMENT)
+            row = conn.execute(text("SELECT axis_plants, axis_instruments, axis_source, axis_raw FROM documents")).one()
+            assert tuple(row) == ("[]", "[]", None, None)  # 이미 있던 문서처럼 비어 있다
+
+        for bad in ({"kind": "plant", "name": "Plant A"}, {"kind": "site", "name": "Plant B"}):
+            with pytest.raises(IntegrityError), engine.begin() as conn:
+                conn.execute(_INSERT_AXIS_VALUE, bad)
+        with engine.begin() as conn:
+            for source in ("template", "title", "both", "human"):
+                conn.execute(text("UPDATE documents SET axis_source = :source"), {"source": source})
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(text("UPDATE documents SET axis_source = 'robot'"))
+    finally:
+        engine.dispose()

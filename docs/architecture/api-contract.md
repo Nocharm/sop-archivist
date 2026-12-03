@@ -90,10 +90,12 @@ interface Member {
 |---|---|---|---|
 | `GET /bundles/{id}/documents` | 구성원 · `bundle.admin` | — | `{documents: Document[], bundle_revision, max_file_bytes}` — As-is 먼저, 그 안에서 올린 차례. `max_file_bytes`는 업로드 상한(Settings `SOP_MAX_FILE_MB`) — 화면은 넘는 파일을 읽지도 보내지도 않고 그 줄에서 거절한다 |
 | `POST /bundles/{id}/documents` | owner · editor | multipart `file`(파일 하나) · `side`(`"asis"` \| `"tobe"`) | 201 `{document: Document, bundle_revision}` |
-| `PATCH /documents/{id}` | owner · editor | `{revision, doc_no?, version?, title?, kind?}` (하나는 있어야 한다, 모르는 칸은 422) | `{document, bundle_revision}` |
+| `PATCH /documents/{id}` | owner · editor | `{revision, doc_no?, version?, title?, kind?, axis_plants?: id[], axis_instruments?: id[]}` (하나는 있어야 한다, 모르는 칸은 422). 공장 · 기기(N07)는 값 목록의 id이고 빈 목록은 "공통"(거르지 않음) — 없는 값 · 종류가 다른 값 · 꺼진 새 값은 422 `axis_value_unknown`, 저장하면 `axis.source`가 `human`이 되고 날값이 비워진다 | `{document, bundle_revision}` |
 | `GET /documents/{id}/impact` | owner · editor | — | `{mappings: n}` — 지우면 함께 지워지는 매핑 수 |
 | `DELETE /documents/{id}?revision=N` | owner · editor | — | `{bundle_revision}` — 문서와 원본 · 추출 · 블록 · 표 · 그림 행 · To-be 마디와 줄, 그 문서를 가리키는 매핑까지(CASCADE) |
 | `GET /documents/{id}/images/{md5}` | 구성원 | `If-None-Match` 선택 | 그림 바이트 그대로(`ETag: "<md5>"`, `Cache-Control: private, max-age=86400`, 304). 래스터(png · jpeg · gif · bmp · tiff · webp)는 그 형식, 그 밖(EMF · WMF · SVG …)은 `application/octet-stream` — 화면이 EMF · WMF를 바꿔 그린다 |
+
+`Document.axis`(N07, 읽은 문서만 — rejected · failed는 `null`): `{plants: [{id, name}], instruments: [{id, name}], source: "template"|"title"|"both"|"human"|null, raw: string|null, needs_review: boolean}`. 업로드가 끝나면 To-be는 표(WI 문서 정보 표의 `Building` 칸 오른쪽 값 · SOP 범위 표의 `Building` 열 · `Manufacturer` · `Model Name` 열)와 제목 · 파일 이름에서, As-is는 제목에서만 값 목록(`axis_values`)의 이름 · 별칭을 낱말 경계로 맞춰 채운다(`axis.compute_tobe_axis` · `compute_asis_axis`). `raw`는 표에 값이 있는데 목록에 없는 To-be의 날값(100자 상한, 로그에 남기지 않는다), `needs_review`는 As-is의 제목 짐작이 아직 사람이 저장하기 전인 것. 사람이 저장한 문서(`human`)는 목록이 바뀌어도 다시 읽지 않는다.
 
 업로드:
 
@@ -387,6 +389,22 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 | 404 | `phrase_not_found` | 없는 사유 | — |
 | 409 | `phrase_exists` | 고친 글이 다른 사유와 같음 | `phrase_id` |
 | 422 | `phrase_empty` | 고친 글이 빈 글자뿐 | — |
+
+### 5.1 공장 · 기기 값 — `/api/axis-values` · `/api/admin/axis-values`
+
+문서에 고르는 공장 · 기기 값의 공용 목록이다(N07). 값 하나는 `{id, kind: "plant"|"instrument", name, aliases: string[], active}`이고 별칭은 표 · 제목에 적히는 다른 꼴이다.
+
+| 메서드 · 경로 | 누가 | 요청 | 응답 |
+|---|---|---|---|
+| `GET /axis-values` | 로그인(활성 계정) | — | `{values: AxisValue[]}` — 꺼진 값까지(이미 고른 문서의 칩 이름), 화면이 `active`로 고르는 칸에서 거른다 |
+| `GET /admin/axis-values` | `reference.manage` | — | `{values: AdminAxisValue[]}` — `AxisValue` + `created_by` · `created_at` · `used_by`(그 값을 고른 문서 수) |
+| `POST /admin/axis-values` | `reference.manage` | `{kind, name, aliases?}` | 201 `AdminAxisValue` — 같은 종류에 같은 이름(대소문자 무시)은 409 `axis_value_exists` |
+| `PATCH /admin/axis-values/{id}` | `reference.manage` | `{name?, aliases?, active?}` | `AdminAxisValue` — 없으면 404 `axis_value_not_found` |
+| `DELETE /admin/axis-values/{id}` | `reference.manage` | — | 204 — 고른 문서가 있으면 409 `axis_value_in_use`(`documents`: 수), 끄기를 안내한다 |
+
+- 더하기 · 고치기(이름 · 별칭 · 켜짐)는 같은 트랜잭션에서 **사람이 고치지 않은 To-be 문서**(`axis_source`가 `human`이 아닌 것)의 공장 · 기기를 다시 읽는다(`axis.refresh_tobe_axes`) — 묶음 revision은 올리지 않는다.
+- 배정 화면 위쪽 알림의 수는 `GET /bundles/{id}/mappings`의 `axis_undecided_asis`다(공장을 정하지 않은 As-is 문서 수 — 읽은 As-is 가운데 사람이 저장하지 않았고 공장이 비어 있는 것, `axis.is_plant_undecided`). 결과 Excel은 같은 판정으로 남은 일 `undecidedPlants`를 낸다(막지 않음).
+- 추천 후보 거름 `axis.filter_candidates_by_axis(asis_doc, tobe_docs) -> set[doc_id]`는 순수 함수다(추천 모듈이 부른다). `filter_candidates_with_flag`는 같은 판정에 남는 문서가 없어 거름을 풀었는지(`relaxed`)를 함께 낸다.
 
 ## 6. 결과 Excel — `/api/bundles/{id}/export/preview` · `/api/bundles/{id}/export.xlsx`
 

@@ -103,7 +103,9 @@ def test_upload_reads_the_document_and_fills_its_info(client: TestClient) -> Non
         "ready", None, [], "ko_only",
     )
     # 번호 묶음(N03)이 counts를 채운다 — "1." · "2."는 제목이 아닌 한 마디 번호라 묶음을 열지 않아 모두 (front)다
-    assert (document["template"], document["axis"], document["counts"]) == (None, None, {"lines": 4, "groups": 1})
+    # axis는 N07이 채운다 — 값 목록이 비어 있으면 아무것도 고르지 않은 줄이다
+    empty_axis = {"plants": [], "instruments": [], "source": None, "raw": None, "needs_review": False}
+    assert (document["template"], document["axis"], document["counts"]) == (None, empty_axis, {"lines": 4, "groups": 1})
     assert document["file_name"] == "SYNTHETIC_SOP-QA-0101 Balance v2.0.docx" and document["uploaded_by"] == "qa.member"
     assert out["bundle_revision"] == bundle["revision"] + 1 == get_bundle(client, bundle["id"])["revision"]
     listed = client.get(f"/api/bundles/{bundle['id']}/documents", headers=OWNER).json()

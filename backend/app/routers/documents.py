@@ -41,6 +41,7 @@ Revision = Annotated[int, Field(ge=1)]
 DocNo = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100), NO_NUL]
 Version = Annotated[str, StringConstraints(strip_whitespace=True, max_length=50), NO_NUL]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500), NO_NUL]
+AxisIds = Annotated[list[Annotated[int, Field(ge=1, le=2_147_483_647)]], Field(max_length=50)]
 Md5Path = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
 
 
@@ -71,11 +72,17 @@ class DocumentUpdateIn(BaseModel):
     version: Version | None = None
     title: Title | None = None
     kind: Literal["SOP", "WI", "other"] | None = None
+    # 공장 · 기기(N07) — 값 목록의 id. 빈 목록은 "공통"(거르지 않음). 저장하면 출처가 human이 된다
+    axis_plants: AxisIds | None = None
+    axis_instruments: AxisIds | None = None
 
     @model_validator(mode="after")
     def check_something_to_change(self) -> Self:
-        if self.doc_no is None and self.version is None and self.title is None and self.kind is None:
-            raise ValueError("doc_no, version, title or kind is required")
+        if all(
+            value is None
+            for value in (self.doc_no, self.version, self.title, self.kind, self.axis_plants, self.axis_instruments)
+        ):
+            raise ValueError("doc_no, version, title, kind, axis_plants or axis_instruments is required")
         return self
 
 

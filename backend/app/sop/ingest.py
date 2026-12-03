@@ -40,6 +40,7 @@ from app.sop.filename import parse_file_name
 from app.sop.membership import ensure_active_account, resolve_bundle_role
 from app.sop.models import Block, Bundle, DocImage, DocTable, Document, DocumentFile, Extraction
 from app.sop.segment import RULE_PARAGRAPH, has_unstorable_char
+from app.sop.axis import apply_auto_axis
 from app.sop.tobe import write_tobe_tree
 from app.sop.tobe_tree import TreeDraft, build_tobe_tree
 
@@ -172,6 +173,7 @@ async def ingest_upload(
     if outcome.result is not None:
         session.add(DocumentFile(document_id=document.id, content=data))
         block_count = await _write_extraction(session, document.id, outcome.result, outcome.aux_error, missing)
+        await apply_auto_axis(session, document)  # 공장 · 기기 — To-be는 표 + 제목, As-is는 제목 짐작(N7-R3 · R4)
     if analysis.asis is not None:
         await write_asis_build(session, document.id, analysis.asis, output_lang)
     if analysis.tobe is not None:  # To-be 문서는 Ready가 되는 이 트랜잭션에서 섹션 나무가 생긴다(N4-R1)

@@ -138,14 +138,21 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 
 ### 5.8 결과 Excel — `export_rows.py` · `export.py` · `routers/export.py`
 
-- **`export_rows.py`는 순수 계산이다**(DB 없음, N11-R1). `BundleSnapshot`(문서 · As-is 묶음과 그 줄 전부 · To-be 마디 · 매핑 행 — `export.load_snapshot`이 질의 다섯 번으로 한 번 읽는다)에서 시트 셋을 짓는다.
+- **`export_rows.py`는 순수 계산이다**(DB 없음, N11-R1). `BundleSnapshot`(문서 · As-is 묶음과 그 줄 전부 · To-be 마디 · 매핑 행 — `export.load_snapshot`이 질의 여섯 번으로 한 번 읽는다)에서 시트 셋을 짓는다.
   - `resolve_groups`: As-is 읽은 문서(문서 번호 · 없으면 파일 이름의 자연 차례, 같으면 올린 차례) · 묶음 차례로, 묶음의 내용 줄(`asis_groups.pick_visible_lines` · `is_content_line`)을 줄마다 `mapping_rules.resolve_targets`로 풀어 대상 집합이 같은 줄이 이어진 구간(`Run`)으로 나누고 상태(`read_group_state`)를 낸다 — 물려받기의 둘째 구현을 두지 않는다. 내용 줄이 없는 묶음은 `empty`(행 없음).
   - `build_restructuring_rows`: 구간마다 대상 하나에 한 행, 대상이 없으면 To-be 칸이 빈 한 행. Simple Description은 구간 첫 줄(`build_simple_description` — 번호 범위(`numbering.get_content_start`)를 떼고 글 속 그림 자리에 `[icon]`, 300자에서 `…`), As-is Step No.는 묶음 열쇠(`(front)` 빈칸), Justification은 묶음 사유 + 줄바꿈 + 덧붙임(`join_justification`). Change summary와 덧붙임은 구간의 줄들에게 그 대상을 준 매핑 행 전부(`list_run_mappings` — 묶음 · 문서 행 + 줄 자신의 행)의 글을 줄 차례 · 중복 없이 잇는다(`join_distinct`). 문서 차례는 `build_natural_key`(숫자 덩어리는 수로). 행 `meta`(화면만)는 `group_id` · `mapping_id` · `shared_cols`(같은 묶음의 윗행과 같은 칸).
   - **`format_step_no(node, get_parent)` = To-be Step No. 꼴 단일 소스(G15)**: 조항 `6.1.2` · 단계 `Chapter 2, 2.1` · Chapter `Chapter 3` · 줄 마디 `B (Chapter 2, 2.1)` / `B (Chapter 3)` · 부분은 라벨 그대로. `#2` 꼬리는 붙이지 않는다(화면 라벨 `format_node_label`만).
-  - `build_documents_sheet`(경고 → 영어 짧은 말 `WARNING_TEXTS`, 점수 · 공장 · 기기는 그 모듈 전까지 빈칸) · `build_info_sheet`(항목 · 값, 수는 `count_export`).
-- **`export.py`**: `load_snapshot` · `load_export_preview`(남은 일 + 시트마다 앞 500행, `total`은 파일 행 수) · `create_export_file`(xlsx는 `asyncio.to_thread(build_workbook)`, `bundle_events` `export` 한 줄 — revision은 그대로). **남은 일은 항목 하나 = 함수 하나**(`UNRESOLVED_CHECKS`: 미배정 · 일부 배정 묶음 → 배정 화면 `?group=`, 본문 숫자 마디 의심 To-be, 거절 · 실패 문서, 변경 추적 수락 알림) — 모듈이 들어오면 제 항목 함수를 더한다(N10 요약 없음 · N06 아이콘 · N16 차례 튐 · N07 공장 · N05 옛 꼴). 어느 항목도 받기를 막지 않는다.
+  - `build_documents_sheet`(경고 → 영어 짧은 말 `WARNING_TEXTS`, 공장 · 기기는 값 이름을 `; `로 이음 — `SnapDocument.plant_names` · `instrument_names`, 점수는 그 모듈 전까지 빈칸) · `build_info_sheet`(항목 · 값, 수는 `count_export`).
+- **`export.py`**: `load_snapshot` · `load_export_preview`(남은 일 + 시트마다 앞 500행, `total`은 파일 행 수) · `create_export_file`(xlsx는 `asyncio.to_thread(build_workbook)`, `bundle_events` `export` 한 줄 — revision은 그대로). **남은 일은 항목 하나 = 함수 하나**(`UNRESOLVED_CHECKS`: 미배정 · 일부 배정 묶음 → 배정 화면 `?group=`, 본문 숫자 마디 의심 To-be, 거절 · 실패 문서, 공장을 정하지 않은 As-is `undecidedPlants`(N07), 변경 추적 수락 알림) — 모듈이 들어오면 제 항목 함수를 더한다(N10 요약 없음 · N06 아이콘 · N16 차례 튐 · N05 옛 꼴). 어느 항목도 받기를 막지 않는다.
 - 앱 버전은 backend가 모른다 — 화면이 `?app_version=`으로 실어 `Info`에 적는다(새 env를 두지 않으려고).
 - 최악 자료(번호 묶음 1,310개 · 1,466행, 로컬 sqlite): 미리보기 약 0.18초 · 0.13MB, xlsx 약 0.32초 · 61KB(`test_export_scale.py`, slow).
+
+### 5.9 공장 · 기기 값(축) — `axis.py` · `routers/axis.py`
+
+- 모델(Alembic `0006`): `axis_values`(`id`, `kind` CHECK `plant`·`instrument`, `name`, `aliases` JSON 글 목록, `active`, `created_by`, `created_at`, 유일 `(kind, name)`)와 `documents`의 `axis_plants` · `axis_instruments`(값 id JSON 목록, FK 없음 — 쓰인 값은 지울 수 없다), `axis_source`(NULL · `template` · `title` · `both` · `human`), `axis_raw`(목록에 없는 To-be 표 값, 100자).
+- **판정은 `axis.py` 한 곳**(G15): `match_axis`(소문자 · `[\s\-_.]+`을 공백 하나로 접고 이름 · 별칭이 `\w`가 아닌 경계로 들어 있으면 맞음 — `Plant 1`은 `Plant 10`과 맞지 않는다) · `compute_tobe_axis`(순수 — 표 칸 `TableCell`과 제목에서 읽어 합치고 `source` · `raw`를 정한다) · `read_tobe_axis`(Building · Manufacturer · Model Name 칸이 든 표의 칸만 읽어 부른다) · `compute_asis_axis`(제목만) · `filter_candidates_by_axis` · `filter_candidates_with_flag`(공장 · 기기 각각 "As-is 비었거나 To-be 비었거나 겹치면 통과", 남는 것이 없으면 전부 통과 + `relaxed`) · `is_plant_undecided`(배정 화면 알림과 Excel 남은 일이 함께 쓴다).
+- 채우는 때: 업로드 트랜잭션(`ingest.ingest_upload`가 추출을 쓴 뒤 `apply_auto_axis`), 목록을 더하거나 고칠 때 사람이 고치지 않은 To-be 문서 전체(`refresh_tobe_axes`). `human`인 문서는 덮지 않는다. 사람이 `PATCH /documents/{id}`로 저장하면 `human` · 날값 비움. 날값 · 표 글은 로그에 남기지 않는다(G10).
+- `routers/axis.py`: `GET /api/axis-values`(로그인) · `/api/admin/axis-values` 더하기 · 고치기 · 지우기(`reference.manage`). 지우기는 쓰인 값이면 `axis_value_in_use`.
 
 ## 6. AI 층의 틀 — `app/sop/ai/`
 

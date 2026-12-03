@@ -42,3 +42,9 @@ MAPPING_ORIGINS = ("human", "recommended", "ai", "seed")
 UNCHANGED_OVERRIDES = ("changed", "unchanged")
 # 묶음 상태(mapping_rules.read_group_state) — empty는 내용 줄이 없는 묶음(진행 수 · Excel에서 빠진다)
 GROUP_STATES = ("unassigned", "assigned", "split", "partial", "empty")
+# --- 공장 · 기기 값(N07) ---
+AXIS_KINDS = ("plant", "instrument")  # 값 목록의 종류 — 공장(Building 칸) · 기기(Manufacturer · Model Name 칸)
+PLANT_KIND, INSTRUMENT_KIND = AXIS_KINDS
+# 문서의 축 값이 어디서 왔는지 — template(To-be 표) · title(제목 · 파일 이름) · both · human(사람이 저장 — 자동 읽기가 덮지 않는다). 비면 NULL
+AXIS_SOURCES = ("template", "title", "both", "human")
+AXIS_RAW_MAX = 100  # 목록에 없는 표 값(날값)을 담는 글자 수 상한
