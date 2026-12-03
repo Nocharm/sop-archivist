@@ -368,6 +368,10 @@ export async function run() {
       check("Shift+click picks the three lines", (await page.locator(".asg-line[data-selected]").count()) === 3);
       await page.locator(`[data-testid="assign-line-${bullets[3]}"]`).click({ button: "right" });
       check("the menu opened on the picked range keeps the pick", (await page.locator(".asg-line[data-selected]").count()) === 3);
+      // 줄 메뉴는 길다(보내기 다섯 + 손질 열) - 줄 한가운데에서 열어도 화면 안에 다 들어와야 아래 항목을 누를 수 있다
+      const menuBox = await page.locator(`[data-testid="assign-menu-line-${bullets[3]}"]`).boundingBox();
+      const windowHeight = page.viewportSize().height;
+      check("the whole line menu is inside the window", menuBox !== null && menuBox.y >= 0 && menuBox.y + menuBox.height <= windowHeight, JSON.stringify(menuBox));
       await page.locator('[data-testid="assign-edit-line-move"]').click();
       await wait(page, "assign-key-dialog");
       check("the dialog says how many lines it moves", (await getText(page, "assign-key-dialog")).includes("Lines · 3"));
