@@ -103,8 +103,10 @@ export const check = (name, ok, detail = "") => {
 
 export const browser = await chromium.launch({ executablePath: CHROME, headless: true });
 
-/** devUser - 이 단계가 로그인한 dev 사용자(시드의 owner가 기본). allowConsoleErrors - 일부러 거절(403 · 404)을 보는 단계는 콘솔 오류를 세지 않는다 */
-export async function runStep(name, { devUser = "qa.member", storage = {}, allowConsoleErrors = false } = {}, run) {
+/** devUser - 이 단계가 로그인한 dev 사용자(시드의 owner가 기본). allowConsoleErrors - 일부러 거절(403 · 404)을 보는 단계는 콘솔 오류를 세지 않는다.
+ *  expectedFailedRequests - 단계가 일부러 부르는 거절 요청만 콘솔 오류에서 뺀다(나머지 오류는 그대로 센다): [{ method, path: RegExp, status, count }].
+ *  그 요청이 정확히 count번 거절됐는지도 확인한다 - 거절이 사라지거나 늘면 실패다 */
+export async function runStep(name, { devUser = "qa.member", storage = {}, allowConsoleErrors = false, expectedFailedRequests = [] } = {}, run) {
   // ONLY_FAILED는 적어 둔 이름 그대로만 - 조각 맞추기면 이름이 겹치는 다른 단계까지 돈다
   const picked = ONLY_FAILED ? ONLY.includes(name) : ONLY.some((part) => name.includes(part));
   if (ONLY.length > 0 && name !== SETUP_STEP && !picked) return;
@@ -125,8 +127,20 @@ export async function runStep(name, { devUser = "qa.member", storage = {}, allow
   // 개발 서버 전용 잡음 - 옛 주소를 넘기는 서버 컴포넌트(redirect)의 실행 시간을 React 개발 도구가 재다가 가끔 음수 시각으로 실패한다.
   // 빌드한 앱에는 없는 측정이라 화면 오류로 세지 않는다
   const isDevTimingNoise = (text) => text.includes("Failed to execute 'measure' on 'Performance'");
+  // 일부러 부른 거절 요청 - 브라우저가 "Failed to load resource: … status of 409" 한 줄을 콘솔에 남긴다(주소는 메시지 위치에 있다)
+  const failedSeen = expectedFailedRequests.map(() => 0);
+  const findExpected = (url, status) =>
+    expectedFailedRequests.findIndex((expected) => expected.status === status && expected.path.test(new URL(url, BASE).pathname));
+  page.on("response", (response) => {
+    const index = findExpected(response.url(), response.status());
+    if (index >= 0 && response.request().method() === expectedFailedRequests[index].method) failedSeen[index] += 1;
+  });
+  const isExpectedFailure = (msg) => {
+    const status = Number(/status of (\d{3})/.exec(msg.text())?.[1]);
+    return msg.text().startsWith("Failed to load resource") && findExpected(msg.location().url ?? "", status) >= 0;
+  };
   page.on("console", (msg) => {
-    if (msg.type() === "error" && !isDevTimingNoise(msg.text())) consoleErrors.push(msg.text());
+    if (msg.type() === "error" && !isDevTimingNoise(msg.text()) && !isExpectedFailure(msg)) consoleErrors.push(msg.text());
   });
   page.on("pageerror", (err) => {
     if (!isDevTimingNoise(String(err))) consoleErrors.push(String(err));
@@ -136,6 +150,10 @@ export async function runStep(name, { devUser = "qa.member", storage = {}, allow
   try {
     await run({ page, takeShot: (file) => page.screenshot({ path: resolve(SHOT_DIR, file) }) });
     if (!allowConsoleErrors) check(`${name}: no console errors`, consoleErrors.length === 0, consoleErrors.join(" | "));
+    expectedFailedRequests.forEach((expected, index) => {
+      const label = `${expected.method} ${expected.path} → ${expected.status}`;
+      check(`${name}: the deliberate refusal happened ${expected.count} time(s) (${label})`, failedSeen[index] === expected.count, String(failedSeen[index]));
+    });
   } catch (err) {
     check(`${name}: completed`, false, err instanceof Error ? err.message : String(err));
   } finally {

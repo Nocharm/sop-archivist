@@ -26,7 +26,9 @@ function writeSmokeFiles() {
 const listDocuments = async (page, bundleId) => (await (await callApi(page, "GET", `/bundles/${bundleId}/documents`)).json()).documents;
 
 export async function run() {
-  await runStep("documents: upload both columns, edit the info, refuse a PDF, delete", {}, async ({ page, takeShot }) => {
+  // 같은 파일을 같은 칸에 한 번 더 올려 거절을 보는 요청 하나만 콘솔 오류에서 뺀다(그 문구는 단계 안에서 본다)
+  const duplicateUpload = { method: "POST", path: /^\/api\/bundles\/\d+\/documents$/, status: 409, count: 1 };
+  await runStep("documents: upload both columns, edit the info, refuse a PDF, delete", { expectedFailedRequests: [duplicateUpload] }, async ({ page, takeShot }) => {
     let bundleId = null;
     const dir = writeSmokeFiles();
     try {
@@ -64,7 +66,7 @@ export async function run() {
       await page.locator('[data-testid="documents-file-tobe"]').setInputFiles([join(dir, TOBE_FILE)]);
       const refused = page.locator('[data-testid^="documents-upload-"][data-state="sendError"]');
       await refused.first().waitFor({ timeout: UPLOAD_T });
-      check("the same file on the same side is refused", (await refused.first().innerText()).includes("already uploaded"), await refused.first().innerText());
+      check("the same file on the same side is refused with the duplicate message", (await refused.first().innerText()).includes("This file is already uploaded on this side of the bundle."), await refused.first().innerText());
       await refused.first().locator('[data-testid$="-dismiss"]').click();
 
       // 정보 고치기 - 제목은 떠나면, 종류는 고르면 저장된다
