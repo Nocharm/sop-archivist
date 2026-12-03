@@ -26,6 +26,8 @@ import {
   formatNodeLabel,
   formatNodeLabelWithDoc,
   keepVisiblePick,
+  pickAssignTarget,
+  pickRecommendPage,
   listGroupEntries,
   listPendingGroupIds,
   listPendingPicks,
@@ -325,6 +327,7 @@ describe("mapping view", () => {
     expect(next.documents.get(2)?.[0].mapping_id).toBe(9);
     expect(countProgress(next.groups.values())).toMatchObject({ assigned: 3, unassigned: 1 });
     expect(view.rows.size).toBe(3); // 앞 상태는 바꾸지 않는다
+    expect([view.revision, next.revision]).toEqual([7, 8]); // 추천을 다시 묻는 열쇠
   });
 });
 
@@ -391,5 +394,28 @@ describe("readStartPick", () => {
     expect(readStartPick("999", known)).toEqual(EMPTY_PICK);
     expect(readStartPick("1e2", known)).toEqual(EMPTY_PICK);
     expect(readStartPick(null, known)).toEqual(EMPTY_PICK);
+  });
+});
+
+describe("section suggestions", () => {
+  it("asks for the hundred groups around the first picked group", () => {
+    const order = Array.from({ length: 250 }, (_, index) => index + 1);
+
+    expect(pickRecommendPage(order, null)).toEqual([]);
+    expect(pickRecommendPage(order, 1)).toEqual(order.slice(0, 100));
+    expect(pickRecommendPage(order, 100)).toEqual(order.slice(0, 100));
+    expect(pickRecommendPage(order, 101)).toEqual(order.slice(100, 200));
+    expect(pickRecommendPage(order, 250)).toEqual(order.slice(200));
+    expect(pickRecommendPage(order, 999)).toEqual([999]); // 거름에 가린 묶음이어도 그 묶음은 묻는다
+  });
+
+  it("sends Enter to the section picked for this group, else the first suggestion, else the section picked before", () => {
+    const candidates = [{ node_id: 7, basis: ["text" as const] }, { node_id: 8, basis: ["text" as const] }];
+
+    expect(pickAssignTarget(candidates, 3, true)).toEqual({ nodeId: 3, origin: "human" });
+    expect(pickAssignTarget(candidates, 3, false)).toEqual({ nodeId: 7, origin: "recommended" });
+    expect(pickAssignTarget(candidates, null, false)).toEqual({ nodeId: 7, origin: "recommended" });
+    expect(pickAssignTarget([], 3, false)).toEqual({ nodeId: 3, origin: "human" });
+    expect(pickAssignTarget([], null, false)).toBeNull();
   });
 });

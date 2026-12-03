@@ -1,5 +1,5 @@
 // Assign 단계의 본문 - 진행 띠 아래 세 칸: 왼쪽 As-is 나무 · 가운데 고르기 판 · 오른쪽 To-be 나무(좁으면 가운데 판이 왼쪽 칸 아래로 간다).
-// 첫 그림은 세 읽기(/asis · /tobe · /mappings)를 나란히 받는다. 물려받은 칩 · Split · 진행 수는 서버가 푼 값을 그리고(G15), 사람이 고른
+// 첫 그림은 세 읽기(/asis · /tobe · /mappings)를 나란히 받고, 섹션 추천은 고른 묶음이 든 100개 덩이를 따로 묻는다(lib/use-recommendations.ts). 물려받은 칩 · Split · 진행 수는 서버가 푼 값을 그리고(G15), 사람이 고른
 // 것만 응답 전에 먼저 보인다: 보낸 대상의 칩과 커서 이동(K2). 쓰기는 한 줄로 서서 나가고(lib/use-assign-queue.ts), 다른 사람이 먼저 고쳤으면
 // 다시 읽은 뒤 이어 보낸다(K1). 글쇠는 표 하나(lib/assign-keys.ts)가 정한다.
 "use client";
@@ -43,7 +43,9 @@ import {
   listPendingPicks,
   listPickSources,
   moveCursor,
+  pickAssignTarget,
   pickGroup,
+  pickRecommendPage,
   readLineTargets,
   readStartPick,
   type AssignCommand,
@@ -62,6 +64,7 @@ import { useKeyHandler } from "@/lib/use-key-handler";
 import { useLatestCallback } from "@/lib/use-latest-callback";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { useLoaded } from "@/lib/use-loaded";
+import { useRecommendations } from "@/lib/use-recommendations";
 import { useScrollIntoView } from "@/lib/use-scroll-into-view";
 
 const NO_CANDIDATES: readonly RecommendCandidate[] = [];
@@ -116,6 +119,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGro
   const [closedDocuments, setClosedDocuments] = useState<ReadonlySet<number>>(NO_IDS);
   const [openNodes, setOpenNodes] = useState<ReadonlySet<number>>(NO_IDS);
   const [pickedNodeId, setPickedNodeId] = useState<number | null>(null);
+  // 나무에서 섹션을 고른 때의 커서 묶음 - 그 묶음에서는 Enter가 첫 추천이 아니라 고른 섹션으로 보낸다
+  const [pickedFor, setPickedFor] = useState<number | null>(null);
   const [extraDraft, setExtraDraft] = useState("");
   const [phrasesVersion, setPhrasesVersion] = useState(0);
   const [scrollTo, setScrollTo] = useState<string | null>(() => (rawPick.cursor === null ? null : `[data-testid="assign-group-${rawPick.cursor}"]`));
@@ -161,8 +166,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGro
   const sources = listPickSources(pick);
   // 가운데 판의 머리는 고른 것 가운데 첫 묶음이다(여럿을 골랐으면 그 수를 함께 보인다)
   const headEntry = pick.cursor === null ? undefined : entryById.get(pick.groups[0] ?? pick.cursor);
-  // 추천은 섹션 추천 모듈이 채운다 - 그때까지 후보는 없고 Enter는 오른쪽에서 고른 섹션으로 보낸다
-  const candidates = NO_CANDIDATES;
+  // 추천은 고른 것 가운데 첫 묶음의 것 - 그 묶음이 든 100개 덩이를 한 번에 묻는다(덩이 안에서 움직이면 다시 묻지 않는다)
+  const recommendations = useRecommendations(bundleId, pickRecommendPage(order, headEntry?.group.id ?? null), tobeFilter, view.revision);
+  const candidates = (headEntry === undefined ? undefined : recommendations.byGroup.get(headEntry.group.id)) ?? NO_CANDIDATES;
 
   useScrollIntoView(scrollTo);
   // 보내지 못해 멈춘 쓰기가 있으면 떠나기 전에 묻는다 - 떠나면 그 쓰기는 사라진다
@@ -210,15 +216,24 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGro
     else moveTo(next);
   }
 
-  /** 첫 추천(없으면 오른쪽에서 고른 섹션)으로 - advance면 다음 미배정으로 간다(글쇠로 보냈을 때) */
-  function assign(mode: "set" | "add", advance: boolean, candidate: RecommendCandidate | undefined = candidates[0]) {
-    const nodeId = mode === "set" ? (candidate?.node_id ?? pickedNodeId) : pickedNodeId;
-    if (nodeId === null) {
+  /**
+   * 보낸다 - chosen(숫자 글쇠 · 추천 누르기)이 있으면 그 추천으로. 없으면 이 묶음에서 나무로 고른 섹션, 그다음 첫 추천, 그다음 전에 고른 섹션
+   * (pickAssignTarget). 또 보내기는 늘 고른 섹션이다. advance면 다음 미배정으로 간다(글쇠로 보냈을 때)
+   */
+  function assign(mode: "set" | "add", advance: boolean, chosen?: RecommendCandidate) {
+    const target =
+      chosen !== undefined
+        ? { nodeId: chosen.node_id, origin: "recommended" as MappingOrigin }
+        : mode === "set"
+          ? pickAssignTarget(candidates, pickedNodeId, pickedFor === pick.cursor)
+          : pickedNodeId === null
+            ? null
+            : { nodeId: pickedNodeId, origin: "human" as MappingOrigin };
+    if (target === null) {
       showToast(t("assign.needNode"), "info");
       return;
     }
-    const origin: MappingOrigin = mode === "set" && candidate !== undefined ? "recommended" : "human";
-    if (!send(sources, [{ kind: "node", node_id: nodeId }], mode, origin)) return;
+    if (!send(sources, [{ kind: "node", node_id: target.nodeId }], mode, target.origin)) return;
     // 줄을 보냈으면 그 묶음에 머문다 - 남은 줄을 이어 본다
     if (advance && pick.lines.length === 0) goNextUnassigned(pick.groups.at(-1) ?? pick.cursor, sources);
   }
@@ -230,9 +245,15 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGro
     else send([source], [{ kind: "node", node_id: pickedNodeId }], action === "also" ? "add" : "set");
   });
 
+  const handlePickNode = useLatestCallback((nodeId: number) => {
+    setPickedNodeId(nodeId);
+    setPickedFor(pick.cursor);
+  });
+
   const handleSendNode = useLatestCallback((nodeId: number) => {
     // 두 번 눌러 보냈다 - 클릭으로 보낸 것이라 커서는 그 자리에 둔다
     setPickedNodeId(nodeId);
+    setPickedFor(pick.cursor);
     send(sources, [{ kind: "node", node_id: nodeId }], "set");
   });
 
@@ -368,6 +389,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGro
           tobeFilter={tobeFilter}
           pickedNodeId={pickedNodeId}
           candidates={candidates}
+          recommendFailed={recommendations.failed}
+          enterOnFirst={pickedNodeId === null || pickedFor !== pick.cursor}
           bundleJustification={bundle?.default_justification ?? ""}
           extraDraft={extraDraft}
           phrases={phrases.data?.phrases ?? []}
@@ -399,7 +422,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGro
           openNodes={openNodes}
           canWrite={canWrite}
           onQuery={setTobeQuery}
-          onPickNode={setPickedNodeId}
+          onPickNode={handlePickNode}
           onSendNode={handleSendNode}
           onToggleNode={handleToggleNode}
           onToggleDocument={handleToggleDocument}

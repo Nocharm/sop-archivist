@@ -1,4 +1,4 @@
-// 배정 화면의 API - As-is 번호 묶음 · To-be 섹션 나무 · 매핑(읽기 · 저장 · 되돌리기) · 사유 목록(docs/architecture/api-contract.md 3~5절).
+// 배정 화면의 API - As-is 번호 묶음 · To-be 섹션 나무 · 매핑(읽기 · 저장 · 되돌리기) · 사유 목록 · 섹션 추천(docs/architecture/api-contract.md 3~5 · 7절).
 // 물려받기와 묶음 상태는 서버가 풀어 보낸다(GroupState) - 화면은 그 값을 그리고 다시 풀지 않는다.
 
 import { apiFetch } from "./api";
@@ -177,17 +177,27 @@ export interface AdminPhrase extends Phrase {
   active: boolean;
 }
 
-/**
- * 추천 응답의 꼴(섹션 추천 모듈이 채운다) - 묶음마다 후보 셋까지, basis는 근거 꼬리표(text · prev · ai).
- * 배정 화면은 이 꼴을 받을 자리만 둔다(components/assign/recommend-list.tsx)
- */
+// --- 섹션 추천 (7절) ---
+
+export const RECOMMEND_BASES = ["text", "prev", "ai"] as const;
+export type RecommendBasis = (typeof RECOMMEND_BASES)[number];
+
+/** 추천 후보 하나 - 점수는 오지 않고 차례가 순위다. basis는 근거 꼬리표(글자 겹침 · 앞 묶음이 간 곳 · AI) */
 export interface RecommendCandidate {
   node_id: number;
-  basis: string[];
+  basis: RecommendBasis[];
 }
 
 export interface Recommendations {
   items: { group_id: number; candidates: RecommendCandidate[] }[];
+  /** 공장 · 기기 거름에 남는 후보가 없어 거름을 풀었다 */
+  axis_relaxed: boolean;
+  ai: { state: "off" | "pending" | "ready" | "failed" };
+}
+
+/** 묶음 100개까지의 후보 셋 - tobeDocIds는 사람이 고른 To-be 문서 거름(비면 거르지 않는다). 읽기만 한다 */
+export function getRecommendations(bundleId: number, body: { group_ids: number[]; tobe_doc_ids: number[] }, signal?: AbortSignal): Promise<Recommendations> {
+  return apiFetch<Recommendations>(`/bundles/${bundleId}/recommendations`, { method: "POST", body: JSON.stringify(body), signal });
 }
 
 export function getBundleAsis(bundleId: number, signal?: AbortSignal): Promise<{ documents: AsisDocument[] }> {

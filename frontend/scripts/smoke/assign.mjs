@@ -1,5 +1,6 @@
 // Smoke steps for the Assign step: sending from the tree (Enter → next unassigned), undo, 1:n, a note that joins the list, several groups with D,
-// a line of its own (Split), a whole document (inherited chips), filters and search, and a save that follows someone else's change.
+// a line of its own (Split), a whole document (inherited chips), filters and search, section suggestions (1 sends, Prev after the group before),
+// and a save that follows someone else's change.
 // Run through ../pw-smoke-sop.mjs (ONLY="assign:"). Saving bumps the bundle revision, so every step makes its own bundle from the seed's synthetic
 // documents (backend scripts/synthetic_asis.py · demo_docs.py) and deletes it - the seeded bundles keep their fingerprint.
 
@@ -15,11 +16,13 @@ const UPLOAD_T = 90000;
 const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const ASIS_FILES = ["SYNTHETIC_asis_ko_en_interleaved.docx", "SYNTHETIC_asis_en_only.docx"];
 const TOBE_FILES = ["SYNTHETIC_tobe_WI-QA-0201.docx", "SYNTHETIC_tobe_SOP-QA-0101.docx"];
+// 합성 To-be WI의 단계 글을 옮겨 적은 As-is(7.1~7.5) - 추천이 무엇을 1순위로 낼지 정해져 있다(backend tests/test_recommend_api.py)
+const RECOMMEND_FILES = ["SYNTHETIC_asis_balance_check.docx"];
 
 const json = async (response) => response.json();
 
-/** 합성 문서 넷(As-is 둘 · To-be 둘)을 올린 영어 묶음을 만들어 run에 넘기고, 끝나면 지운다 */
-async function withAssignBundle(page, run) {
+/** 합성 문서 넷(As-is 둘 · To-be 둘)을 올린 영어 묶음을 만들어 run에 넘기고, 끝나면 지운다 - asisFiles로 As-is를 바꾼다 */
+async function withAssignBundle(page, run, { asisFiles = ASIS_FILES } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sopa-smoke-assign-"));
   let bundleId = null;
   try {
@@ -27,7 +30,7 @@ async function withAssignBundle(page, run) {
     execFileSync(python, ["-m", "scripts.synthetic_asis", dir], { cwd: BACKEND_DIR, stdio: "pipe" });
     execFileSync(python, ["-m", "scripts.demo_docs", dir], { cwd: BACKEND_DIR, stdio: "pipe" });
     bundleId = (await json(await callApi(page, "POST", "/bundles", { data: { title: "SYNTHETIC smoke assign", output_lang: "en", default_justification: "SYNTHETIC: regrouped by task." } }))).id;
-    for (const [side, names] of [["asis", ASIS_FILES], ["tobe", TOBE_FILES]]) {
+    for (const [side, names] of [["asis", asisFiles], ["tobe", TOBE_FILES]]) {
       for (const name of names) {
         const uploaded = await page.request.fetch(`${BASE}/api/bundles/${bundleId}/documents`, {
           method: "POST",
@@ -45,7 +48,7 @@ async function withAssignBundle(page, run) {
     await run({
       bundleId,
       asis,
-      // 한/영 연달아 문서의 묶음: (front) · 7.1 · 7.2 · 7.2.1 · 7.3 · 7.4 · 7.4.1 · 7.5
+      // 한/영 연달아 문서의 묶음: (front) · 7.1 · 7.2 · 7.2.1 · 7.3 · 7.4 · 7.4.1 · 7.5(저울 점검 문서면 (front) · 7.1~7.5)
       groups: Object.fromEntries(asis[0].groups.map((group) => [group.key, group])),
       order: asis.flatMap((document) => document.groups.map((group) => group.id)),
       nodes: Object.fromEntries(wi.nodes.map((node) => [node.path, node.id])),
@@ -114,9 +117,11 @@ export async function run() {
       // 나무에서 고르고 Enter - 칩이 바뀌고 다음 미배정으로 간다(N9-AC1)
       await clickGroup(page, groups["7.1"].id);
       check("the panel names the picked group", (await getText(page, "assign-panel-head")).includes("7.1"), await getText(page, "assign-panel-head"));
-      check("without suggestions the panel says to pick in the tree", (await getText(page, "assign-recommend-empty")).includes("Pick a section in the To-be tree"));
+      await wait(page, "assign-recommend-1");
+      check("the panel shows suggestions for the picked group", (await page.locator('[data-testid^="assign-recommend-"][data-node]').count()) >= 1);
       await clickNode(page, nodes["ch1/1.1"]);
       check("the picked section is named with its document", (await getText(page, "assign-picked-node")).includes("WI-QA-0201 › Chapter 1 › 1.1"), await getText(page, "assign-picked-node"));
+      check("a section picked for this group takes Enter from the first suggestion", (await page.locator('[data-testid="assign-recommend-enter"]').count()) === 0);
       await page.keyboard.press("Enter");
       await waitChip(page, groups["7.1"].id, "node");
       check("the chip reads the section", (await chipOf(page, groups["7.1"].id).innerText()).includes("Chapter 1 › 1.1"), await chipOf(page, groups["7.1"].id).innerText());
@@ -253,6 +258,41 @@ export async function run() {
       await waitChip(page, group.id, "split");
       check("the states are there after a reload", (await chipOf(page, content[0].id).getAttribute("data-inherited")) === "document" && (await count(page, "split")) === 1);
     });
+  });
+
+  await runStep("assign: suggestions send with 1, and the group before lifts its section", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        await openAssign(page, bundleId);
+        const first = (nodeId) => page.locator(`[data-testid="assign-recommend-1"][data-node="${nodeId}"]`);
+
+        // 글이 거의 같은 섹션이 1순위, 근거는 Text, 첫째에 Enter 표시(N8-AC1)
+        await clickGroup(page, groups["7.1"].id);
+        await first(nodes["ch1/1.1"]).waitFor({ timeout: T });
+        check("the section with the same text is first, with the Text tag", (await page.locator('[data-testid="assign-recommend-1-text"]').count()) === 1 && (await page.locator('[data-testid^="assign-recommend-"][data-node]').count()) <= 3);
+        check("Enter goes to the first suggestion", (await page.locator('[data-testid="assign-recommend-enter"]').count()) === 1);
+        await takeShot("assign-recommend.png");
+
+        // 1로 보내면 칩이 바뀌고 다음 미배정으로, 행은 recommended로 남는다
+        await page.keyboard.press("1");
+        await waitChip(page, groups["7.1"].id, "node");
+        check("1 sends to the first suggestion", (await chipOf(page, groups["7.1"].id).innerText()).includes("Chapter 1 › 1.1"), await chipOf(page, groups["7.1"].id).innerText());
+        check("the cursor moved to the next unassigned group", (await cursorId(page)) === groups["7.2"].id, String(await cursorId(page)));
+        check("the saved row says it came from a suggestion", (await readMappings(page, bundleId)).rows.map((row) => row.origin).join() === "recommended");
+
+        // 앞 묶음이 간 곳이 애매한 다음 묶음의 1순위로 오른다(N8-AC2) - 7.4를 나무에서 2.1로 보낸 뒤 7.5
+        await clickGroup(page, groups["7.4"].id);
+        await clickNode(page, nodes["ch2/2.1"]);
+        await page.keyboard.press("Enter");
+        await waitChip(page, groups["7.4"].id, "node");
+        check("a section picked in the tree is sent as human", (await readMappings(page, bundleId)).rows.some((row) => row.source_id === groups["7.4"].id && row.origin === "human" && row.target_node_id === nodes["ch2/2.1"]));
+        check("Enter after the send moved on to 7.5", (await cursorId(page)) === groups["7.5"].id, String(await cursorId(page)));
+        await first(nodes["ch2/2.1"]).waitFor({ timeout: T });
+        check("the next group's first suggestion is where the group before went, tagged Prev", (await page.locator('[data-testid="assign-recommend-1-prev"]').count()) === 1);
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
   });
 
   // 다른 사람이 먼저 고친 뒤의 저장 하나가 409를 받는다 - 그 요청만 콘솔 오류에서 뺀다

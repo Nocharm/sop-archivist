@@ -93,17 +93,24 @@ def desk(client: TestClient) -> Desk:
     return Desk(client)
 
 
+@pytest.fixture(params=[False, True], ids=["wi", "wi+sop"])
+def either_desk(client: TestClient, request: pytest.FixtureRequest) -> Desk:
+    """To-be WI만, 또는 SOP까지 — 배정 화면 스모크는 둘 다 올린 묶음에서 본다."""
+    return Desk(client, with_sop=request.param)
+
+
 @pytest.mark.parametrize(
     ("key", "path"), [("7.1", "ch1/1.1"), ("7.2", "ch1/1.2"), ("7.3", "ch2/2.1"), ("7.4", "ch3")]
 )
-def test_the_section_with_the_same_text_is_first(desk: Desk, key: str, path: str) -> None:
-    found = desk.candidates(key)
+def test_the_section_with_the_same_text_is_first(either_desk: Desk, key: str, path: str) -> None:
+    found = either_desk.candidates(key)
 
-    assert found[0] == {"node_id": desk.node(path), "basis": ["text"]}
+    assert found[0] == {"node_id": either_desk.node(path), "basis": ["text"]}
     assert 1 <= len(found) <= 3
 
 
-def test_the_previous_group_target_turns_an_unclear_group(desk: Desk) -> None:
+def test_the_previous_group_target_turns_an_unclear_group(either_desk: Desk) -> None:
+    desk = either_desk
     before = desk.candidates("7.5")
     assert before[0]["node_id"] != desk.node("ch2/2.1")
     assert all("prev" not in candidate["basis"] for candidate in before)
