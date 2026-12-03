@@ -189,10 +189,18 @@ def get_doc_label(document: SnapDocument) -> str:
     return document.doc_no or PurePath(document.file_name).stem
 
 
+_DIGITS = re.compile(r"(\d+)")
+
+
+def build_natural_key(text: str) -> tuple[tuple[int, int | str], ...]:
+    """자연 차례 열쇠 — 숫자 덩어리는 수로 견준다(`SOP-9` < `SOP-10`), 글 덩어리는 대소문자를 가리지 않는다."""
+    return tuple((0, int(part)) if part.isdigit() else (1, part.casefold()) for part in _DIGITS.split(text) if part)
+
+
 def list_ready(snapshot: BundleSnapshot, side: str) -> list[SnapDocument]:
-    """한 쪽의 읽은 문서 — 문서 번호(없으면 파일 이름) 오름차순, 같으면 올린 차례."""
+    """한 쪽의 읽은 문서 — 문서 번호(없으면 파일 이름)의 자연 차례, 같으면 올린 차례. Restructuring과 Documents가 같은 차례다."""
     found = [document for document in snapshot.documents if document.side == side and document.status == "ready"]
-    return sorted(found, key=lambda document: (get_doc_label(document), document.id))
+    return sorted(found, key=lambda document: (build_natural_key(get_doc_label(document)), document.id))
 
 
 # --- 묶음마다 풀기 ---
@@ -200,10 +208,12 @@ def list_ready(snapshot: BundleSnapshot, side: str) -> list[SnapDocument]:
 
 @dataclass(frozen=True)
 class Run:
-    """한 묶음 안에서 대상 집합이 같은 내용 줄이 이어진 구간 — targets는 그 첫 줄의 풀이(position 차례)."""
+    """한 묶음 안에서 대상 집합이 같은 내용 줄이 이어진 구간 — targets는 그 첫 줄의 풀이(position 차례), line_targets는 줄마다의
+    풀이(같은 대상이라도 줄마다 다른 매핑 행에서 왔을 수 있다 — 행의 사람 글은 이것을 모두 본다)."""
 
     lines: tuple[SnapLine, ...]
     targets: tuple[Target, ...]
+    line_targets: tuple[tuple[Target, ...], ...]
 
 
 @dataclass(frozen=True)
@@ -232,9 +242,10 @@ def resolve_groups(snapshot: BundleSnapshot) -> list[ResolvedGroup]:
             runs: list[Run] = []
             for line, targets in zip(content, per_line, strict=True):
                 if runs and _get_target_set(runs[-1].targets) == _get_target_set(targets):
-                    runs[-1] = Run(lines=(*runs[-1].lines, line), targets=runs[-1].targets)
+                    last = runs[-1]
+                    runs[-1] = Run(lines=(*last.lines, line), targets=last.targets, line_targets=(*last.line_targets, tuple(targets)))
                 else:
-                    runs.append(Run(lines=(line,), targets=tuple(targets)))
+                    runs.append(Run(lines=(line,), targets=tuple(targets), line_targets=(tuple(targets),)))
             resolved.append(ResolvedGroup(document=document, group=group, state=read_group_state(per_line), runs=tuple(runs)))
     return resolved
 
@@ -288,11 +299,26 @@ def _build_target_cells(
     return get_doc_label(document), document.title, format_step_no(node, get_parent)
 
 
+def list_run_mappings(run: Run, target: Target, rows_by_id: Mapping[int, SnapMapping]) -> list[SnapMapping]:
+    """구간의 줄들에게 그 대상을 준 매핑 행 전부 — 줄 차례, 같은 행은 한 번. 묶음 · 문서의 행과 줄 자신의 행이 섞일 수 있다."""
+    key = (target.kind, target.node_id)
+    found = dict.fromkeys(
+        item.mapping_id for targets in run.line_targets for item in targets if (item.kind, item.node_id) == key
+    )
+    return [rows_by_id[mapping_id] for mapping_id in found if mapping_id in rows_by_id]
+
+
+def join_distinct(texts: Iterable[str]) -> str:
+    """빈 글을 빼고 같은 글은 한 번만, 차례대로 줄바꿈으로 잇는다 — 한 행에 든 여러 매핑 행의 사람 글."""
+    return "\n".join(dict.fromkeys(text.strip() for text in texts if text.strip()))
+
+
 def build_restructuring_rows(snapshot: BundleSnapshot) -> list[SheetRow]:
     """Restructuring 자료 행(머리 줄 없이) — 한 행은 As-is 번호 묶음 하나, 구간마다 대상 하나에 한 행(D1 · N11-R1).
 
-    meta는 화면만 읽는다: group_id · mapping_id(미배정 행은 None) · shared_cols(같은 묶음의 윗행과 같은 칸 1 · 2 · 3 · 4 · 9,
-    cells 자리 0부터). 파일에는 값을 그대로 쓴다(N11-R2).
+    Change summary와 Justification의 덧붙임은 그 구간의 줄들에게 그 대상을 준 매핑 행 전부(list_run_mappings)의 글을 모은다 —
+    대상만 같고 행이 다른 줄(묶음 행 + 줄 자신의 행)의 사람 글이 사라지지 않게. meta는 화면만 읽는다: group_id · mapping_id(첫 줄의
+    행, 미배정 행은 None) · shared_cols(같은 묶음의 윗행과 같은 칸 1 · 2 · 3 · 4 · 9, cells 자리 0부터). 파일에는 값을 그대로 쓴다(N11-R2).
     """
     tobe_docs = {document.id: document for document in list_ready(snapshot, TOBE_SIDE)}
     rows_by_id = {mapping.id: mapping for mapping in snapshot.mappings}
@@ -303,11 +329,13 @@ def build_restructuring_rows(snapshot: BundleSnapshot) -> list[SheetRow]:
             description = build_simple_description(run.lines[0])
             for target in run.targets or (None,):
                 mapping = rows_by_id.get(target.mapping_id) if target is not None else None
+                covering = list_run_mappings(run, target, rows_by_id) if target is not None else []
                 texts = [
                     get_doc_label(resolved.document), resolved.document.version, format_group_key(resolved.group.key),
                     description, *_build_target_cells(snapshot, target, tobe_docs),
-                    mapping.change_summary.strip() if mapping is not None else "",
-                    join_justification(snapshot.default_justification, mapping.justification_extra) if mapping else "",
+                    join_distinct(item.change_summary for item in covering),
+                    join_justification(snapshot.default_justification, join_distinct(item.justification_extra for item in covering))
+                    if target is not None else "",
                 ]
                 row = make_row("group_start" if previous is None else "in_group", texts)
                 shown = [cell.text for cell in row.cells]

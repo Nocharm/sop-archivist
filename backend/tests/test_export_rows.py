@@ -183,3 +183,58 @@ def test_documents_and_info_sheets() -> None:
     assert info["Bundle"] == "BND-0001" and info["Output language"] == "en" and info["Exported at (KST)"] == "2026-12-04 09:05"
     assert info["App version"] == "1.7.29" and info["Exported by"] == "qa.member"
     assert (info["Groups"], info["Assigned"], info["Split"], info["Unassigned"], info["Deleted rows"], info["N/A rows"]) == ("5", "3", "1", "1", "1", "0")
+
+
+def _one_group_document(*lines: SnapLine, doc_no: str = "SOP-QA-0105", doc_id: int = 14) -> tuple[SnapDocument, SnapGroup]:
+    found = group("3.1", *lines)
+    document = SnapDocument(id=doc_id, side="asis", status="ready", kind="SOP", doc_no=doc_no, version="1", title="", file_name="z.docx", groups=(found,))
+    return document, found
+
+
+def test_a_line_row_with_the_same_target_keeps_its_own_text_in_the_run() -> None:
+    # (a) 묶음 → Chapter 3, 둘째 줄은 같은 Chapter 3의 제 행(덧붙임 · 요약) — 구간은 하나, 글은 둘째 줄 행의 것까지
+    first, second = line("3.1 First line.", hidden=3), line("Second line.")
+    document, found = _one_group_document(first, second)
+    mappings = (
+        SnapMapping(1, "group", found.id, "node", 104, 0),
+        SnapMapping(2, "line", second.id, "node", 104, 0, justification_extra="LINE EXTRA", change_summary="LINE SUMMARY"),
+    )
+
+    rows = texts(build_restructuring_rows(snapshot(document, WI, mappings=mappings)))
+
+    assert len(rows) == 1
+    assert rows[0][6:] == ["Chapter 3", "LINE SUMMARY", "Synthetic: per-instrument SOPs regrouped.\nLINE EXTRA"]
+
+
+def test_the_group_text_stays_when_the_first_line_has_its_own_row_to_the_same_target() -> None:
+    # (b) 묶음 → Chapter 3 + "GROUP EXTRA", 첫 줄은 같은 대상의 제 행(글 없음) — 묶음 행의 글이 사라지지 않는다. 같은 글은 한 번
+    first, second, third = line("3.1 First line.", hidden=3), line("Second line."), line("Third line.")
+    document, found = _one_group_document(first, second, third)
+    mappings = (
+        SnapMapping(1, "group", found.id, "node", 104, 0, justification_extra="GROUP EXTRA", change_summary="Same."),
+        SnapMapping(2, "line", first.id, "node", 104, 0),
+        SnapMapping(3, "line", third.id, "node", 104, 0, justification_extra="GROUP EXTRA", change_summary="Third changed."),
+    )
+
+    rows = build_restructuring_rows(snapshot(document, WI, mappings=mappings))
+
+    assert len(rows) == 1 and rows[0].meta.mapping_id == 2
+    assert texts(rows)[0][7:] == ["Same.\nThird changed.", "Synthetic: per-instrument SOPs regrouped.\nGROUP EXTRA"]
+
+
+def test_an_out_of_scope_row_reads_na() -> None:
+    document, found = _one_group_document(line("3.1 Out of scope line.", hidden=3))
+
+    rows = texts(build_restructuring_rows(snapshot(document, WI, mappings=(SnapMapping(1, "group", found.id, "na", None, 0),))))
+
+    assert rows[0][4:7] == ["N/A", "", "N/A"]
+    assert rows[0][8] == "Synthetic: per-instrument SOPs regrouped."
+
+
+def test_document_numbers_sort_naturally_in_both_sheets() -> None:
+    ten, _ = _one_group_document(line("3.1 Ten.", hidden=3), doc_no="SOP-QA-10", doc_id=30)
+    nine, _ = _one_group_document(line("3.1 Nine.", hidden=3), doc_no="SOP-QA-9", doc_id=31)
+    shot = snapshot(ten, nine, WI)
+
+    assert [row[0] for row in texts(build_restructuring_rows(shot))] == ["SOP-QA-9", "SOP-QA-10"]
+    assert [row[1] for row in texts(build_documents_sheet(shot).rows)[1:3]] == ["SOP-QA-9", "SOP-QA-10"]
