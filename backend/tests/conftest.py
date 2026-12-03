@@ -43,7 +43,7 @@ from app.models import (  # noqa: E402
     RolePermission,
 )
 from app.settings import settings  # noqa: E402
-from app.sop.models import AxisValue, Bundle, JustificationPhrase, Template  # noqa: E402
+from app.sop.models import AxisValue, Bundle, IconKind, JustificationPhrase, Template  # noqa: E402
 from tests.fake_ai import FakeAi, install_fake_ai  # noqa: E402
 
 
@@ -130,6 +130,7 @@ def _reset_bundles() -> None:
             await session.execute(delete(JustificationPhrase))  # 사유 목록도 묶음 밖이라 시험 사이에 새지 않게
             await session.execute(delete(AxisValue))  # 공장 · 기기 값 목록(N07)은 묶음 밖이라 따로 비운다
             await session.execute(delete(Template))  # 공식 템플릿(N05)도 묶음 밖 — 남으면 다른 시험의 참고 값이 바뀐다
+            await session.execute(delete(IconKind))  # 아이콘 사전(N06)도 묶음 밖 — 남으면 다른 시험의 토큰 이름이 바뀐다
             await session.commit()
 
     asyncio.run(_run())

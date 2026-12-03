@@ -17,6 +17,7 @@ from typing import Protocol, TypeVar
 
 from app.sop.constants import OUTPUT_LANGS
 from app.sop.extract.types import ExtractedBlock, ExtractedTable, ExtractResult
+from app.sop.icon_rules import can_host_icon, is_icon_block
 from app.sop.noise import find_toc_block_ids
 from app.sop.segment import (
     CAPTION_OF_FLAG,
@@ -397,6 +398,8 @@ class _Collector:
         self._n_lines = 0
         self._last_text_seq: int | None = None  # 가장 최근의 그림 아닌 블록
         self._host: tuple[_Occurrence, _RawLine] | None = None  # 블록 글 전체로 만든 가장 최근 줄(그림 자리의 기준)
+        self._pending_icons: list[tuple[_Occurrence, str, int]] = []  # 뒤 글 줄을 기다리는 아이콘 (마디, md5, 블록 seq)(N6-R1)
+        self._last_host: _RawLine | None = None  # 아이콘을 품을 수 있는 가장 최근 줄
 
     def open(
         self, segment: str, level: str, *, parts: tuple[int | str, ...] = (), label: str = "",
@@ -431,20 +434,46 @@ class _Collector:
         inline = block.signals.get(INLINE_SIGNAL)
         at = inline.get("at") if isinstance(inline, dict) else None
         host = self._host
+        is_icon = md5 is not None and is_icon_block(block.signals)
         if isinstance(at, int) and host is not None and host[1].block_seq == self._last_text_seq and host[0] is target:
-            if md5 is not None:  # 글 속 그림 — 그 줄의 자리 토큰(아이콘인지는 N06 is_icon_size가 가린다)
+            if is_icon and can_host_icon(host[1].kind, host[1].text):  # 글 속 아이콘 — 그 줄의 자리 토큰(N6-R1)
                 host[1].tokens.append({"at": min(max(at, 0), len(host[1].text)), "md5": md5})
+                return
+            if md5 is None:
+                return
+        if target is None:
             return
-        if target is not None:
-            line = self._append(target, KIND_FIGURE, "", block.seq)
-            if md5 is not None:
-                line.tokens.append({"at": 0, "md5": md5})
+        if is_icon:
+            # 그림만 든 문단 · 품지 못하는 줄(제목)의 아이콘은 줄이 아니다(N6-R1) — 뒤 글 줄 앞에 토큰으로(As-is와 같은 규칙,
+            # icon_rules.can_host_icon). 문서 끝까지 뒤 글 줄이 없으면 finish_icons가 앞 글 줄 끝에 붙인다
+            self._pending_icons.append((target, md5, block.seq))
+            return
+        # 글 속 큰 그림도 그림 줄이다(U5)
+        line = self._append(target, KIND_FIGURE, "", block.seq)
+        if md5 is not None:
+            line.tokens.append({"at": 0, "md5": md5})
 
     def _append(self, target: _Occurrence, kind: str, text: str, block_seq: int) -> _RawLine:
         line = _RawLine(kind=kind, text=text, block_seq=block_seq, order=self._n_lines)
         self._n_lines += 1
         target.lines.append(line)
+        if can_host_icon(kind, text):
+            if self._pending_icons:
+                line.tokens[:0] = [{"at": 0, "md5": md5} for _, md5, _ in self._pending_icons]
+                self._pending_icons = []
+            self._last_host = line
         return line
+
+    def finish_icons(self) -> None:
+        """뒤 글 줄을 못 만난 아이콘 — 마지막 글 줄 끝에, 글 줄이 하나도 없으면 그 마디의 그림 줄로 남긴다(As-is와 같다)."""
+        for target, md5, block_seq in self._pending_icons:
+            if self._last_host is not None:
+                self._last_host.tokens.append({"at": len(self._last_host.text), "md5": md5})
+            else:
+                figure = _RawLine(kind=KIND_FIGURE, text="", block_seq=block_seq, order=self._n_lines, tokens=[{"at": 0, "md5": md5}])
+                self._n_lines += 1
+                target.lines.append(figure)
+        self._pending_icons = []
 
 
 def _pick_majority(votes: Iterable[str | None]) -> str | None:
@@ -976,6 +1005,7 @@ def _merge_occurrences(reader: str, collector: _Collector, *, nested: bool) -> T
     nested면 경로가 윗마디 경로에 제 조각을 잇는 꼴(WI `ch1/1.1/A`), 아니면 제 조각 그대로다(조항 `6.1.2`).
     마디 차례는 나무 차례다 — 뒤 세트에만 있는 마디는 그 세트에서 바로 앞에 지난 형제 다음에 끼운다.
     """
+    collector.finish_icons()
     root = _Node(path="", parent=None, level="", label="", number_parts=())
     nodes: dict[str, _Node] = {}
     counts: Counter[tuple[str, str]] = Counter()

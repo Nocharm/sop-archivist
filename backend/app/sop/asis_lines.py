@@ -15,6 +15,7 @@ from typing import Protocol
 
 from app.sop.asis_groups import find_opener
 from app.sop.constants import LINE_LANGS
+from app.sop.icon_rules import can_host_icon, is_icon_block
 from app.sop.noise import NoiseLine, find_noise_lines
 from app.sop.numbering import (
     NUMBER_PAIR,
@@ -312,10 +313,11 @@ def build_asis_lines(
     drafts, rows = run_v1_line_rows(blocks, tables, layout)
     by_seq = {block.seq: block for block in blocks}
     lines = [_convert_row(draft, row, by_seq) for draft, row in zip(drafts, rows, strict=True)]
-    _attach_icon_tokens(lines, blocks, image_md5s)
-    table_drafts = _build_table_drafts(blocks, tables, build_source_inputs(blocks, tables).bands)
     for line in lines:
-        line.opener = find_opener(line)
+        line.opener = find_opener(line)  # 아이콘을 품는 줄 판정이 묶음을 여는 줄을 알아야 한다(토큰과 무관한 값)
+    attached = _attach_icon_tokens(lines, blocks, image_md5s)
+    lines = _fold_icon_figures(lines, by_seq, image_md5s, attached)
+    table_drafts = _build_table_drafts(blocks, tables, build_source_inputs(blocks, tables).bands)
     if read_rows:
         lines = _merge_row_tables(lines, {table.table_index for table in table_drafts if table.read_as == READ_ROWS})
     return AsisBuild(lines=lines, tables=table_drafts)
@@ -347,9 +349,10 @@ def _convert_row(draft: UnitDraft, row: Mapping[str, object], by_seq: Mapping[in
 
 def _attach_icon_tokens(
     lines: Sequence[AsisLineDraft], blocks: Sequence[SourceBlock], image_md5s: Mapping[int, str]
-) -> None:
-    """글 속 그림을 그 글이 든 줄에 토큰 {at, md5}로 — at은 줄 글 안 자리. 그림이 놓인 글자 자리(신호 inline)는 앞선 가장 가까운
-    그림 아닌 블록 글 안이다. 아이콘인지(크기)와 이름은 N06이 정한다(is_icon_size 한 곳)."""
+) -> set[int]:
+    """글 속 아이콘을 그 글이 든 줄에 토큰 {at, md5}로 — at은 줄 글 안 자리. 그림이 놓인 글자 자리(신호 inline)는 앞선 가장 가까운
+    그림 아닌 블록 글 안이다. 토큰은 아이콘(is_icon_size)만이다. 토큰을 단 그림 블록의 seq를 돌려준다."""
+    attached: set[int] = set()
     placed: dict[int, list[tuple[AsisLineDraft, int, int, int]]] = {}  # 블록 seq → (줄, 범위 시작, 끝, 줄 글 안 시작)
     for line in lines:
         offset = 0
@@ -360,6 +363,8 @@ def _attach_icon_tokens(
     for block in blocks:
         if block.kind != "figure":
             anchor = block.seq
+            continue
+        if not is_icon_block(block.signals):  # 큰 그림은 토큰이 아니다 — v1 줄의 그림 줄로 남는다(U5)
             continue
         at = read_figure_inline(block.signals)
         md5 = image_md5s.get(block.seq)
@@ -372,6 +377,53 @@ def _attach_icon_tokens(
             next((item for item in reversed(candidates) if item[1] <= at), candidates[0]),
         )
         line.icon_tokens.append({"at": offset + min(max(at, start), end) - start, "md5": md5})
+        attached.add(block.seq)
+    return attached
+
+
+def _fold_icon_figures(
+    lines: Sequence[AsisLineDraft], by_seq: Mapping[int, SourceBlock], image_md5s: Mapping[int, str], attached: Collection[int]
+) -> list[AsisLineDraft]:
+    """아이콘 그림 블록은 줄로 두지 않고 토큰으로만(N6-R1) — v1 줄을 만든 뒤 여기서 걷어 v1 줄(골든)은 그대로다.
+
+    품는 줄은 `icon_rules.can_host_icon` 한 곳이 정한다(To-be 나무와 같은 규칙). 글 속 아이콘은 그 줄의 토큰이고, 그림만 든 문단의
+    아이콘과 품지 못하는 줄(제목 · 묶음을 여는 줄 — To-be에서는 마디 제목)의 글 속 아이콘은 같은 부분의 뒤 글 줄 앞에, 뒤 글 줄이 없으면
+    앞 글 줄 끝에 붙인다. 붙일 글 줄이 그 부분에 하나도 없으면 그림만 든 문단의 아이콘은 그림 줄로 남긴다(토큰을 잃지 않게).
+    """
+    kept: list[AsisLineDraft] = []
+    pending: list[tuple[AsisLineDraft | None, str, str]] = []  # 뒤 글 줄을 기다리는 (그림 줄 또는 None, md5, 부분) — 그림 줄은 제자리에 둔다
+    for line in lines:
+        md5 = image_md5s.get(line.block_seq)
+        if line.kind == "figure" and md5 is not None and is_icon_block(by_seq[line.block_seq].signals):
+            if line.block_seq not in attached:
+                pending.append((line, md5, line.part))
+                kept.append(line)
+            continue
+        if not _can_host(line):
+            if line.icon_tokens:  # 제목 · 여는 줄의 글 속 아이콘 — 뒤 글 줄로
+                pending += [(None, str(token["md5"]), line.part) for token in sorted(line.icon_tokens, key=lambda token: int(str(token["at"])))]
+                line.icon_tokens = []
+            kept.append(line)
+            continue
+        waiting = [item for item in pending if item[2] == line.part]
+        if waiting:
+            line.icon_tokens[:0] = [{"at": 0, "md5": md5} for _, md5, _ in waiting]
+            placed = {id(figure) for figure, _, _ in waiting if figure is not None}
+            kept = [item for item in kept if id(item) not in placed]
+            pending = [item for item in pending if item[2] != line.part]
+        kept.append(line)
+    for figure, md5, part in pending:  # 뒤 글 줄이 없다 — 같은 부분의 마지막 글 줄 끝에
+        host = next((item for item in reversed(kept) if item.part == part and _can_host(item)), None)
+        if host is None:
+            continue  # 그 부분에 글 줄이 없다 — 그림 줄(있으면)이 그대로 남는다
+        host.icon_tokens.append({"at": len(host.text), "md5": md5})
+        if figure is not None:
+            kept = [item for item in kept if item is not figure]
+    return kept
+
+
+def _can_host(line: AsisLineDraft) -> bool:
+    return can_host_icon(line.kind, line.text, opens_group=line.opener is not None, is_noise=line.is_noise)
 
 
 def _list_table_depths(tables: Sequence[SourceTable]) -> dict[int, int]:

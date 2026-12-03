@@ -11,10 +11,13 @@ import { AsisTree } from "@/components/assign/asis-tree";
 import { AssignHelp } from "@/components/assign/assign-help";
 import { PickPanel, type PanelSubject } from "@/components/assign/pick-panel";
 import { AxisNotice } from "@/components/assign/axis-notice";
+import { IconsNotice } from "@/components/assign/icons-notice";
 import { ProgressStrip } from "@/components/assign/progress-strip";
 import type { SourceAction } from "@/components/assign/source-menu";
 import { TobeTree } from "@/components/assign/tobe-tree";
 import { UnchangedBox } from "@/components/assign/unchanged-box";
+import { IconBoard } from "@/components/icons/icon-board";
+import { Modal } from "@/components/modal";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
@@ -131,6 +134,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGro
   const [phrasesVersion, setPhrasesVersion] = useState(0);
   const [scrollTo, setScrollTo] = useState<string | null>(() => (rawPick.cursor === null ? null : `[data-testid="assign-group-${rawPick.cursor}"]`));
   const [leaveHref, setLeaveHref] = useState<string | null>(null);
+  // 아이콘 판 창 - null이면 닫힘, 열린 동안 이름을 저장했으면 true(닫을 때 줄 칩을 다시 읽는다)
+  const [iconsChanged, setIconsChanged] = useState<boolean | null>(null);
   const help = useHelpPrefs("assign");
   const phrases = useLoaded((signal) => listJustificationPhrases(signal), String(phrasesVersion));
 
@@ -372,7 +377,12 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGro
         onExport={() => navigate(getStageHref(bundleId, "export"))}
         onRetry={queue.retry}
         onDrop={queue.drop}
-        notices={<AxisNotice count={data.axisUndecidedAsis} onOpen={() => navigate(getStageHref(bundleId, "documents"))} />}
+        notices={
+          <>
+            <AxisNotice count={data.axisUndecidedAsis} onOpen={() => navigate(getStageHref(bundleId, "documents"))} />
+            <IconsNotice count={data.unnamedIcons} onOpen={() => setIconsChanged(false)} />
+          </>
+        }
       />
       <div className="asg-cols">
         <AsisTree
@@ -453,6 +463,19 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGro
           onToggleDocument={handleToggleDocument}
         />
       </div>
+      {iconsChanged !== null && bundle && (
+        <Modal
+          title={t("icons.title")}
+          size="xl"
+          testId="assign-icons-modal"
+          onClose={() => {
+            if (iconsChanged) void reload();
+            setIconsChanged(null);
+          }}
+        >
+          <IconBoard bundleId={bundleId} lang={bundle.output_lang} canWrite={canWrite} onChanged={() => setIconsChanged(true)} />
+        </Modal>
+      )}
       {leaveHref !== null && (
         <ConfirmModal
           title={t("assign.leave.title")}

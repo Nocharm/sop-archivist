@@ -9,12 +9,14 @@
 """
 
 from bisect import bisect_left, insort
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Protocol
 
+from app.sop.icon_rules import build_compare_text, name_tokens
 from app.sop.identity_text import fold_blanks, is_identity_too_weak, normalize_identity, normalize_stop_phrase
+from app.sop.numbering import get_content_start
 from app.sop.segment import NEUTRAL
 
 STATE_SAME, STATE_CHANGED, STATE_EMPTY = "same", "changed", "empty"
@@ -27,9 +29,10 @@ CONTAINED_MIN_CHARS = 15
 WEAK_PHRASES = frozenset(normalize_stop_phrase(text) for text in ("Note", "N/A", "-"))
 
 
-def build_compare_text(text: str) -> str:
-    """견줄 글 — 지금은 줄 글 그대로. 아이콘 모듈(N06, N6-R8)이 글 속 그림 자리에 아이콘 이름 토큰을 끼우게 이 자리를 바꾼다."""
-    return text
+@dataclass(frozen=True)
+class _TokenLine:
+    text: str
+    icon_tokens: Sequence[Mapping[str, object]]
 
 
 @dataclass(frozen=True)
@@ -42,23 +45,38 @@ class CompareLine:
     text: str
     number_len: int = 0
     node_id: int | None = None
+    compare: str | None = None  # 아이콘 토큰이 든 줄의 견줄 글(icon_rules.build_compare_text) — 없으면 text 그대로
+    # 이름을 실은 아이콘 토큰 {at, md5, name} — 비교 보기가 견준 글과 같은 칩을 그리게(판정에는 compare만 쓴다)
+    icon_tokens: tuple[Mapping[str, object], ...] = field(default=(), compare=False)
+
+    @property
+    def compare_text(self) -> str:
+        return self.text if self.compare is None else self.compare
 
     @cached_property
     def key(self) -> str:
-        """견줄 글 — normalize_identity(build_compare_text(text), number_len)."""
-        return normalize_identity(build_compare_text(self.text), self.number_len)
+        """견줄 글 — normalize_identity(build_compare_text(line, names), number_len)."""
+        return normalize_identity(self.compare_text, self.number_len)
 
     @cached_property
     def closes_with_period(self) -> bool:
         """원문 끝에 마침표가 있었나 — 정규화가 뗀 끝 마침표를 이은 글에서만 되살린다."""
-        return fold_blanks(build_compare_text(self.text)).endswith(".") and self.key != "" and not self.key.endswith(".")
+        return fold_blanks(self.compare_text).endswith(".") and self.key != "" and not self.key.endswith(".")
 
 
 def make_compare_line(
-    line_id: int | None, lang: str, text: str, number_len: int = 0, *, node_id: int | None = None
+    line_id: int | None, lang: str, text: str, number_len: int = 0, *, node_id: int | None = None,
+    icon_tokens: Sequence[Mapping[str, object]] = (), names: Mapping[str, str] | None = None,
 ) -> CompareLine:
-    """줄 하나를 견줄 꼴로."""
-    return CompareLine(id=line_id, lang=lang, text=text, number_len=number_len, node_id=node_id)
+    """줄 하나를 견줄 꼴로 — 아이콘 토큰은 이름째(없으면 MD5로) 글에 끼워 견준다(N6-R8). 번호 범위 앞 토큰은 번호 뒤에 둔다."""
+    if not icon_tokens:
+        return CompareLine(id=line_id, lang=lang, text=text, number_len=number_len, node_id=node_id)
+    start = get_content_start(text, number_len)
+    compare = build_compare_text(_TokenLine(text, icon_tokens), names or {}, start=start)
+    return CompareLine(
+        id=line_id, lang=lang, text=text, number_len=number_len, node_id=node_id, compare=compare,
+        icon_tokens=tuple(name_tokens(icon_tokens, names or {})),
+    )
 
 
 @dataclass(frozen=True)

@@ -158,6 +158,13 @@ def test_simple_description_drops_the_number_marks_icons_and_cuts_long_text() ->
     assert len(long) == 301 and long.endswith("…")
 
 
+def test_simple_description_uses_the_icon_name_when_there_is_one() -> None:
+    # N06: 묶음 > 사전 이름이 있으면 `[이름]`, 없으면 `[icon]`
+    tokens = ({"at": 0, "md5": "a"}, {"at": 5, "md5": "b"})
+
+    assert build_simple_description(line("Wear gloves.", icons=tokens), {"a": "Caution"}) == "[Caution]Wear [icon]gloves."
+
+
 def test_documents_and_info_sheets() -> None:
     warned = SnapDocument(
         id=13, side="asis", status="ready", kind="SOP", doc_no="SOP-QA-0104", version="4", title="Warned", file_name="w.docx",
@@ -187,6 +194,7 @@ def test_documents_and_info_sheets() -> None:
     assert info["App version"] == "1.7.29" and info["Exported by"] == "qa.member"
     assert (info["Groups"], info["Assigned"], info["Split"], info["Unassigned"], info["Deleted rows"], info["N/A rows"]) == ("5", "3", "1", "1", "1", "0")
     assert (info["Changed rows"], info["Changed rows without summary"]) == ("0", "0")  # 판정하지 않은 행은 세지 않는다
+    assert info["Unnamed icons"] == "0"  # 이름 없는 아이콘 종류 수(N06) — 묶음을 읽을 때 셈한 값
 
 
 def _with_states(*states: str | None) -> tuple[SnapMapping, ...]:

@@ -162,6 +162,9 @@ def test_score_counts_passing_items_and_refs_need_a_template() -> None:
     assert set(bare["checks"]) == set(SOP_CHECKS)
     assert (scored["score"], scored["style_share"], scored["odd_icons"], scored["basis"]) == (17, 0.5, 1, [7])
     assert set(scored["checks"]) == set(WI_CHECKS)
+    # 아이콘 사전(N06)에 있는 종류는 템플릿 밖이어도 세지 않고, 사전의 지문이 남아 사전이 바뀌면 다시 매긴다
+    named = score_template(sample, "WI", [wi, general], frozenset({"m2"}))
+    assert (named["odd_icons"], scored["icon_basis"]) == (0, "") and len(named["icon_basis"]) == 16
 
 
 def test_old_format_and_the_side_question() -> None:

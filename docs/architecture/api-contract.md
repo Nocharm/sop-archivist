@@ -130,7 +130,7 @@ interface Document {
   template: TemplateScore | null;      // 템플릿 점수(N05) — 읽은 To-be만(As-is도 서버에 계산은 해 둔다)
   ask_side: boolean;                   // "To-be가 맞나요?"를 물을 문서 — 읽은 To-be, score < 50, 아직 묻지 않음(template_rules.should_ask_side)
   axis: DocumentAxis | null;           // 공장 · 기기(N07, 위)
-  counts: DocumentCounts | null;   // 읽은 As-is 문서는 {lines, groups}, 읽은 To-be 문서는 {nodes}. icons_unnamed(N06)는 그 모듈이 더한다
+  counts: DocumentCounts | null;   // 읽은 As-is 문서는 {lines, groups}, 읽은 To-be 문서는 {nodes}. 이름 없는 아이콘 수는 묶음 단위로 `GET /bundles/{id}/mappings`의 `unnamed_icons`
 }
 
 type DocumentCounts = AsisCounts | { nodes: number };   // nodes: To-be 섹션 나무의 마디 수(4절)
@@ -140,7 +140,7 @@ interface TemplateScore {
   checks: Record<string, boolean>;   // WI: summary_table · doc_info_table · toc_table · chapter_tables · two_sets · relationships_table
                                      // SOP: summary_table · required_sections · scope_table · definition_tables · two_sets
   style_share: number | null;        // 비지 않은 문단 가운데 활성 SOP · WI 템플릿 스타일 문단의 비율(0~1) — 활성 템플릿이 없으면 null
-  odd_icons: number | null;          // 활성 템플릿의 작은 그림에 없는 아이콘 종류 수 — 활성 템플릿이 없으면 null
+  odd_icons: number | null;          // 활성 템플릿의 작은 그림에도 아이콘 사전(N06)에도 없는 아이콘 종류 수 — 활성 템플릿이 없으면 null
   old_format: boolean;               // 옛 꼴 점수(score < 50, template_rules.is_old_format) — 화면의 Old format? 칩
 }
 
@@ -158,7 +158,7 @@ type DocumentWarning =
 ```
 
 - `no_output_language_lines`: 문서에 묶음 출력 언어의 줄이 하나도 없다(`ingest.find_output_language_warning`). As-is는 잡음 아닌 줄의 언어로 본다 — `/asis`가 묶음을 다른 언어로 대신 보이는 조건(`asis_groups.find_fallback_lang`)과 같다. To-be는 아직 언어 배치로 본다(`lang_layout`이 `en_only`인데 묶음이 `ko`, 또는 그 반대). 그 문서는 다른 언어 줄로 대신 보인다.
-- **템플릿 점수(N05)**: 업로드 때 추출 자식이 템플릿 사실(사용자 정의 스타일 · 문단 · 바깥 표 칸 · 작은 그림)을 읽어 문서에 저장하고(추출기 12) 점수를 매긴다(`template_rules.score_template` — 항목 판정 `check_template` 한 곳). 템플릿이 없어도 점수는 나온다(참고 값만 `null`). 활성 템플릿이 바뀌면 `GET /bundles/{id}/documents`가 업로드 때 점수와 함께 저장한 재료(비지 않은 문단의 스타일별 수 · 작은 그림 MD5 — 사실 전체는 읽지 않는다)로 참고 값(`style_share` · `odd_icons`)만 다시 매겨 저장한다(N5-R8, revision은 그대로) — 문서 행을 잠그고 지금 값을 다시 읽어 아직 옛 템플릿 기준일 때만 참고 값 칸만 바꾸므로, 그 사이 종류를 고쳐 다시 매긴 점수 · 항목 결과를 덮지 않는다. 템플릿 사실을 읽다 실패하면 문서는 그대로 `ready`이고 점수가 없다(`template: null`). 점수는 참고이고 아무것도 막지 않는다.
+- **템플릿 점수(N05)**: 업로드 때 추출 자식이 템플릿 사실(사용자 정의 스타일 · 문단 · 바깥 표 칸 · 작은 그림)을 읽어 문서에 저장하고(추출기 12) 점수를 매긴다(`template_rules.score_template` — 항목 판정 `check_template` 한 곳). 템플릿이 없어도 점수는 나온다(참고 값만 `null`). 활성 템플릿이나 아이콘 사전(§3.1)이 바뀌면 `GET /bundles/{id}/documents`가 업로드 때 점수와 함께 저장한 재료(비지 않은 문단의 스타일별 수 · 작은 그림 MD5 — 사실 전체는 읽지 않는다)로 참고 값(`style_share` · `odd_icons`)만 다시 매겨 저장한다(N5-R8, revision은 그대로) — 문서 행을 잠그고 지금 값을 다시 읽어 아직 옛 템플릿 기준일 때만 참고 값 칸만 바꾸므로, 그 사이 종류를 고쳐 다시 매긴 점수 · 항목 결과를 덮지 않는다. 템플릿 사실을 읽다 실패하면 문서는 그대로 `ready`이고 점수가 없다(`template: null`). 점수는 참고이고 아무것도 막지 않는다.
 - **옛 꼴 물음(N5-R6)**: `ask_side`가 참인 문서를 화면이 올린 직후 한 번 묻는다. `keep`은 `side_asked`만 켠다(이미 답한 문서에 다시 보내면 바뀐 것이 없어 revision · 기록 없음). `move`는 그 문서를 가리키는 매핑과 To-be 마디 · 줄을 지우고, 저장된 추출에서 업로드와 같은 함수(`asis_lines.build_asis_lines` · `asis.write_asis_build`)로 As-is 줄 · 번호 묶음을 만든 뒤 `side`를 `asis`로 바꾼다(To-be 나무 경고는 떼고 출력 언어 경고를 다시 본다, 공장 · 기기는 As-is 규칙으로 다시 짐작 — 사람이 저장한 값은 그대로). 같은 파일이 이미 As-is에 있으면 409 `duplicate_document`. 기록은 `document.side_answer`(`{document_id, answer, mappings?}`).
 - `impact.mappings`는 그 문서를 가리키는 매핑 수다 — As-is 문서면 그 문서 · 그 문서의 번호 묶음 · 줄에서 나간 매핑, To-be 문서면 그 문서의 마디로 간 매핑. 문서를 지우면 이 매핑도 함께 지워진다(되돌리기 없음).
 
@@ -232,7 +232,7 @@ interface AsisLine {
   lang: "ko" | "en" | "neutral";
   text: string;               // 번호를 품은 원문(행으로 읽는 표는 행마다 언어별로 그 언어 칸과 글자 없는 칸을 " | "로 이은 줄)
   number: string | null;      // 번호 칸 값("7.4.1.2" · "•" · "1)")
-  icon_tokens: { at: number; md5: string }[];   // 글 속 그림 — at은 text 안 자리. 이름 · 아이콘 판정은 N06
+  icon_tokens: IconToken[];   // 글 속 아이콘 — at은 text 안 자리(§3.1). 아이콘(두 변 1cm 미만) 그림은 줄이 아니라 토큰이다
   block_seq: number;          // 첫 블록 — 원본 보기(N9-R14)가 그 문단으로 간다
   xml_path: string;           // 첫 블록의 문서 안 자리
   lang_fallback?: true;       // 묶음에 출력 언어 줄이 없어 다른 언어로 대신 보인 줄
@@ -247,6 +247,63 @@ interface AsisLine {
 - `with_hidden=1`: 묶음마다 다른 언어 줄을 문서 차례대로 끼워 싣고(`hidden: true`), 어느 묶음에도 들지 않는 줄(잡음 · 머리말 · 꼬리말 · 각주 · 미주)은 문서의 `ungrouped_lines`에 싣는다. 다른 언어 보기를 켤 때 쓴다.
 - 문서 줄(`Document.counts`)의 `{lines, groups}`가 같은 묶음 표를 센다.
 - 최악 합성 묶음(As-is 약 7,200줄 · 묶음 1,310개, `scripts/synthetic_worst.py`)에서 로컬 sqlite 기준 약 0.08초 · 0.9MB(`with_hidden` 약 0.09초 · 1.7MB) — `tests/test_asis_scale.py`(slow)가 500ms · 5MB를 지킨다.
+
+### 3.1 아이콘 — `/api/bundles/{id}/icons` · `/api/admin/icons`
+
+두 변이 모두 1cm(360,000 EMU) 미만인 그림이 아이콘이다(`extract.template_read.is_icon_size` 한 곳, 크기를 모르면 아님). 아이콘 그림 블록은 As-is · To-be 줄이 아니라 글 줄의 토큰이다 — 글 속 아이콘은 그 자리, 아이콘을 품는 줄은 두 쪽이 같은 `icon_rules.can_host_icon` 하나로 정한다 — 글 줄(문장 · 칸 · Key Point)만, 제목 줄과 묶음을 여는 줄(To-be에서는 마디 제목이라 줄이 없다) · 잡음 줄은 품지 않는다. 그림만 든 문단의 아이콘과 품지 못하는 줄의 글 속 아이콘은 뒤 글 줄 앞에, 문서(As-is는 그 부분) 끝까지 뒤 글 줄이 없으면 마지막 글 줄 끝에 붙는다 — 같은 문서를 두 쪽에 올리면 아이콘 자리가 같다. 종류는 그림 바이트의 MD5. 이름은 묶음 출력 언어로 고른다(`icon_rules.resolve_icon_name`): ① 그 묶음의 이름 ② 사전(active) 이름 ③ 다른 묶음에서 가장 최근에 붙인 이름(제안만 — 토큰 이름으로 쓰지 않는다) ④ 없음. 그 언어 이름이 비면 같은 단계의 다른 언어 이름.
+
+```ts
+interface IconToken {
+  at: number;            // 줄 글 안 자리
+  md5: string;           // 그림 — GET /documents/{id}/images/{md5}
+  name: string | null;   // 묶음 > 사전 이름(출력 언어), 없으면 null — 화면은 점선 칩 + "?"
+}
+```
+
+| 메서드 · 경로 | 누가 | 요청 | 응답 |
+|---|---|---|---|
+| `GET /bundles/{id}/icons` | 구성원(owner · editor) — 원문 자리를 보이므로 `bundle.admin`에게도 열지 않는다 | — | `BundleIcons` |
+| `PUT /bundles/{id}/icons/{md5}` | 구성원 | `{revision, name_ko?, name_en?}`(각 100자, 앞뒤 빈칸은 뗀다) | `BundleIcons` — 묶음 쓰기(409 `revision_conflict`, `bundle_events` `icons.name` 한 줄, revision +1). 두 언어가 모두 비면 묶음 이름을 지운다. 묶음에 나오지 않는 MD5는 404 `icon_not_found`. 같은 그림의 토큰은 모두 다시 읽을 때 새 이름이다 |
+| `GET /admin/icons` | `reference.manage` | — | `{dictionary: IconDictionaryEntry[], candidates: IconCandidate[]}` |
+| `POST /admin/icons` | `reference.manage` | `{md5, name_ko?, name_en?}` | 201 `IconDictionaryEntry` — 후보를 사전에 올린다(Add to dictionary). 묶음 이름은 그대로 둔다(묶음 이름이 이긴다). 이름이 둘 다 비면 422 `icon_name_required`, 이미 사전이면 409 `icon_exists`, 템플릿 씨앗 · 뺀 후보 · 묶음 이름 어디에도 없으면 404 `icon_not_found` |
+| `PATCH /admin/icons/{md5}` | `reference.manage` | `{name_ko?, name_en?}`(하나 이상) | `IconDictionaryEntry` — 사전에 없으면 404 `icon_not_found` |
+| `DELETE /admin/icons/{md5}` | `reference.manage` | — | 204 — 사전에서 뺀다(묶음 이름이 남아 있으면 다시 후보로 나온다) |
+| `POST /admin/icons/{md5}/dismiss` | `reference.manage` | — | 204 — 후보에서 뺀다(다시 나오지 않는다) |
+| `GET /admin/icons/{md5}/image` | `reference.manage` | — | 그림 바이트 — 사전 행에 담은 것(64KB 이하), 없으면 그 이름을 붙인 묶음의 문서에서 읽는다(구성원이 아니어도 그림만, 문서 글은 없다). 사전 · 묶음 이름 어디에도 없는 MD5는 404 `image_not_found` |
+
+```ts
+interface BundleIcons {
+  unnamed: number;        // 이름(묶음 · 사전) 없는 종류 수 — 매핑 읽기의 unnamed_icons와 같은 셈
+  kinds: BundleIcon[];    // 이름 없는 것 먼저, 각각 나온 수가 많은 차례
+  bundle_revision: number;
+}
+
+interface BundleIcon {
+  md5: string;
+  count: number;          // 흐름 안 줄(묶음에 드는 As-is 줄 · To-be 글 줄 — 잡음 · 머리말 · 꼬리말 · 각주 빼고)에 나온 수. 출력 언어 줄에서 세고, 다른 언어 줄에만 나오면 그 줄로
+  document_id: number;    // 그림을 읽을 문서(처음 나온 곳)
+  places: string[];       // 처음 나온 자리 둘 — "SOP-QA-0111 › 7.1" · "WI-QA-0201 › Chapter 1 › 1.1"(문서 칸은 Excel처럼 번호, 없으면 확장자 뗀 파일 이름)
+  name: string | null;
+  source: "bundle" | "dictionary" | null;
+  name_ko: string;        // 이 묶음에서 붙인 이름(고치기 칸) — 없으면 ""
+  name_en: string;
+  suggestion: { name: string; name_ko: string; name_en: string } | null;   // 이름이 없을 때만, 다른 묶음의 가장 최근 이름
+}
+
+interface IconDictionaryEntry { md5: string; name_ko: string; name_en: string; origin: "template" | "admin"; created_by: string; created_at: string }
+
+interface IconCandidate {
+  md5: string;
+  origin: "template" | "bundle";   // 템플릿 씨앗 | 묶음에서 붙인 이름
+  name_ko: string;                 // 미리 채운 이름 — 템플릿은 Key Symbol 칸 글(영어), 묶음 후보는 가장 많이 쓴 갈래
+  name_en: string;
+  bundles: number;                 // 이 종류에 이름을 붙인 묶음 수
+  variants: { name_ko: string; name_en: string; bundles: number }[];   // 이름 갈래(쓴 묶음 수가 많은 차례)
+}
+```
+
+- **템플릿 씨앗**: 공식 템플릿을 올리면(§2.1) 작은 그림이 후보(`origin: "template"`)로 들어온다. Key Symbol 행(첫 칸 글이 Key Symbol)의 칸 그림은 같은 칸 글에서 `:`와 앞뒤 빈칸을 뗀 것이 영어 이름으로 미리 찬다(`Quality/Process Precautions` · `Safety` · `Why`). 그 밖의 작은 그림은 이름 없이 후보다. 이미 있는 종류는 다시 넣지 않는다.
+- **견줄 글**(바뀌지 않음 §5): `icon_rules.build_compare_text`가 줄 글의 아이콘 자리마다 `[이름]`(없으면 `[#<MD5 앞 8자>]`)을 끼운 글로 견준다. 섹션 추천(§7)은 토큰을 뗀 글(줄 글 그대로)로 견준다.
 
 ## 4. To-be 섹션 나무 — `/api/bundles/{id}/tobe` · `/api/tobe-nodes/{id}/lines`
 
@@ -304,7 +361,7 @@ interface TobeLine {
   lang: "ko" | "en";         // 줄이 든 세트의 언어(글자가 아니라 세트로 정한다)
   kind: "sentence" | "cell" | "heading" | "figure" | "caption" | "key_point";
   text: string;              // 그림 줄은 ""
-  icon_tokens: { at: number; md5: string }[];   // 이 줄에 든 그림의 글자 자리와 MD5(GET /documents/{id}/images/{md5}). 아이콘 판정 · 이름은 아이콘 모듈이 더한다
+  icon_tokens: IconToken[];  // 이 줄에 든 그림의 글자 자리 · MD5 · 이름(§3.1). 그림 줄은 at 0인 큰 그림 하나, 아이콘은 줄이 아니라 글 줄의 토큰
 }
 ```
 
@@ -365,6 +422,8 @@ interface Mappings {
   documents: { id: number; targets: Target[] }[];   // As-is 문서마다 문서째 보낸 대상(없으면 [])
   groups: GroupState[];                // 문서 · 묶음 차례
   progress: { groups: number; assigned: number; split: number; partial: number; unassigned: number };   // empty 묶음은 세지 않는다
+  axis_undecided_asis: number;         // 공장을 정하지 않은 As-is 문서 수(N07) — 위쪽 알림
+  unnamed_icons: number;               // 이름 없는 아이콘 종류 수(N06 §3.1, 가벼운 셈) — 위쪽 알림. 판은 창을 열 때 GET /icons로
 }
 
 interface MappingRow {
@@ -421,8 +480,9 @@ interface Compare {
   override: "changed" | "unchanged" | null;
   matched: number;
   total: number;
-  asis: { line_id: number; text: string }[];                          // 견준 As-is 줄(문서 차례)
-  tobe: { line_id: number | null; node_id: number; node_label: string; text: string }[];   // 대상 마디 아래 전부(마디 제목이면 line_id null)
+  asis: { line_id: number; document_id: number; text: string; icon_tokens: IconToken[] }[];   // 견준 As-is 줄(문서 차례)
+  tobe: { line_id: number | null; node_id: number; node_label: string; document_id: number; text: string; icon_tokens: IconToken[] }[];   // 대상 마디 아래 전부(마디 제목이면 line_id null)
+  // icon_tokens는 판정이 견준 이름을 실은 토큰(§3.1) — 아이콘만 다른 줄이 같은 글로 보이지 않게 화면이 칩으로 그린다. document_id는 그림을 읽을 문서
   pairs: { asis_index: number | null; tobe_index: number | null; asis_line_id: number | null; tobe_line_id: number | null;
            basis: "same" | "contained" | "order" | "none" }[];   // 보일 차례 — 자리는 asis · tobe 목록의 차례(0부터)
 }
@@ -475,7 +535,7 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 구성원(owner · editor)만 연다 — 아니면 있는 묶음도 404 `bundle_not_found`(`bundle.admin` 포함, 원문 글이 실린다). 시트는 셋이다: `Restructuring`(9열 — `sheet_model.R_HEADERS`) · `Documents` · `Info`. 행 짓기는 `app/sop/export_rows.py`(순수)이고 물려받기 · 묶음 상태는 매핑 판정(`resolve_targets` · `read_group_state`)을 그대로 쓴다.
 
 - **한 행 = As-is 번호 묶음 하나**: 묶음 안 내용 줄(출력 언어로 보이는 제목 · 문장 · 칸 줄)을 차례로 보며 풀이(대상 집합)가 같은 줄끼리 이어진 구간으로 나누고, 구간마다 대상 하나에 한 행(`position` 차례). 대상이 없는 구간은 To-be 칸이 빈 한 행. 내용 줄이 없는 묶음(그림 · 캡션만)은 행이 없다. As-is 문서 차례는 문서 번호(없으면 파일 이름에서 확장자를 뗀 것)의 자연 차례, 같으면 올린 차례.
-- **칸**: `SOP No.` 문서 번호 · `Ver.` · `Step No.` 묶음 열쇠(`(front)`는 빈칸) · `Simple Description` 그 구간 첫 줄(번호 뗌, 글 속 그림 자리 `[icon]`, 300자에서 `…`) · `Doc No.` To-be 문서 번호 · `Deleted` · `N/A` · `Title` To-be 문서 제목(삭제 · 범위 밖은 빈칸) · `Step No.` `format_step_no`(SOP `6.1.2`, WI 단계 `Chapter 2, 2.1`, WI Chapter `Chapter 3`, 부분은 라벨 그대로, 줄 마디 `B (Chapter 2, 2.1)`) · `Deleted` · `N/A` · `Change summary` 바뀌지 않음(N10)의 실효 상태가 같음이면 빈칸, 바뀜이면 사람이 쓴 요약, 비어 있으면 묶음 언어의 `Revised` · `수정`(Deleted · N/A 행은 사람이 쓴 글만) · `Justification` 묶음 사유 + 줄바꿈 + 덧붙임(미배정 행은 빈칸). 요약과 덧붙임은 그 구간의 줄들에게 그 대상을 준 매핑 행 전부(묶음 · 문서 행 + 줄 자신의 행)의 빈칸 아닌 글을 줄 차례로, 같은 글은 한 번, 줄바꿈으로 잇는다. As-is 문서 차례는 자연 차례(숫자 덩어리는 수로 — `SOP-9` < `SOP-10`)이고 `Documents` 시트도 같다. 시스템 값(머리 · `Deleted` · `N/A` · 경고 말)은 영어 한 벌, 내용 글만 출력 언어다.
+- **칸**: `SOP No.` 문서 번호 · `Ver.` · `Step No.` 묶음 열쇠(`(front)`는 빈칸) · `Simple Description` 그 구간 첫 줄(번호 뗌, 글 속 아이콘 자리에 묶음 · 사전 이름 `[이름]`, 없으면 `[icon]`, 300자에서 `…`) · `Doc No.` To-be 문서 번호 · `Deleted` · `N/A` · `Title` To-be 문서 제목(삭제 · 범위 밖은 빈칸) · `Step No.` `format_step_no`(SOP `6.1.2`, WI 단계 `Chapter 2, 2.1`, WI Chapter `Chapter 3`, 부분은 라벨 그대로, 줄 마디 `B (Chapter 2, 2.1)`) · `Deleted` · `N/A` · `Change summary` 바뀌지 않음(N10)의 실효 상태가 같음이면 빈칸, 바뀜이면 사람이 쓴 요약, 비어 있으면 묶음 언어의 `Revised` · `수정`(Deleted · N/A 행은 사람이 쓴 글만) · `Justification` 묶음 사유 + 줄바꿈 + 덧붙임(미배정 행은 빈칸). 요약과 덧붙임은 그 구간의 줄들에게 그 대상을 준 매핑 행 전부(묶음 · 문서 행 + 줄 자신의 행)의 빈칸 아닌 글을 줄 차례로, 같은 글은 한 번, 줄바꿈으로 잇는다. As-is 문서 차례는 자연 차례(숫자 덩어리는 수로 — `SOP-9` < `SOP-10`)이고 `Documents` 시트도 같다. 시스템 값(머리 · `Deleted` · `N/A` · 경고 말)은 영어 한 벌, 내용 글만 출력 언어다.
 
 `GET /api/bundles/{id}/export/preview?app_version=` → 200
 
@@ -509,14 +569,14 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 ```
 
 - `rows`는 머리 줄 없이 시트마다 앞 500행(`MAX_PREVIEW_ROWS`), `total`은 파일의 자료 행 수다. `meta`(Restructuring 행만, 나머지 시트는 `null`)는 화면만 읽는다: `mapping_id`는 그 행의 대상을 준 매핑 행(미배정은 `null`), `shared_cols`는 같은 묶음의 윗행과 같은 칸(1 · 2 · 3 · 4 · 9번째 열 가운데, `cells` 자리 0부터) — 화면이 흐리게 그린다. 파일에는 값을 그대로 쓴다.
-- **남은 일(`unresolved`)**: 항목마다 수와 그 자리로 가는 앱 주소(`href`, 없으면 `null`). 어느 것도 받기를 막지 않는다. 지금 항목은 미배정 묶음 · 일부만 배정한 묶음(Go = 배정 화면 `?group=<Excel 차례의 첫 묶음>`), 본문 숫자가 마디를 열었을 수 있는 To-be 문서(`suspicious_section_number`), 거절 · 실패 문서, 바뀐 행인데 Change summary가 없는 매핑 행(`changedNoSummary` — 수는 문서째 행까지, Go는 묶음 · 줄 자신의 행 가운데 첫 것의 묶음이고 없으면 `null`, 파일에는 `Revised` · `수정`이 나간다), 변경 추적을 수락한 문서(`notice: true` — 알림만), 공장 없는 As-is(`undecidedPlants`, N07), 옛 꼴 점수인데 To-be로 둔 문서(`oldFormatTobe`, N05 — `template_rules.is_old_format`). 0인 항목도 싣는다(화면이 ✓로 접는다). `remaining`은 `notice`가 아닌 항목 수의 합이다. 아직 없는 모듈의 항목(바뀐 행인데 요약 없음 · 이름 없는 아이콘 · 차례 튐)은 그 모듈이 더한다.
+- **남은 일(`unresolved`)**: 항목마다 수와 그 자리로 가는 앱 주소(`href`, 없으면 `null`). 어느 것도 받기를 막지 않는다. 지금 항목은 미배정 묶음 · 일부만 배정한 묶음(Go = 배정 화면 `?group=<Excel 차례의 첫 묶음>`), 본문 숫자가 마디를 열었을 수 있는 To-be 문서(`suspicious_section_number`), 거절 · 실패 문서, 바뀐 행인데 Change summary가 없는 매핑 행(`changedNoSummary` — 수는 문서째 행까지, Go는 묶음 · 줄 자신의 행 가운데 첫 것의 묶음이고 없으면 `null`, 파일에는 `Revised` · `수정`이 나간다), 변경 추적을 수락한 문서(`notice: true` — 알림만), 공장 없는 As-is(`undecidedPlants`, N07), 옛 꼴 점수인데 To-be로 둔 문서(`oldFormatTobe`, N05 — `template_rules.is_old_format`), 이름 없는 아이콘 종류(`unnamedIcons`, N06 — Go = 묶음 아이콘 판 `/bundles/{id}/icons`). 0인 항목도 싣는다(화면이 ✓로 접는다). `remaining`은 `notice`가 아닌 항목 수의 합이다. 아직 없는 모듈의 항목(차례 튐)은 그 모듈이 더한다.
 - `app_version`(선택, `^[0-9A-Za-z.+-]*$` 20자까지)은 화면 빌드의 앱 버전이다 — backend는 버전을 모르므로 화면이 실어 `Info`에 적는다. 다른 꼴이면 422.
 
 `GET /api/bundles/{id}/export.xlsx?app_version=` → 200 `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `Content-Disposition: attachment; filename="BND-0004_Restructuring_<KST yyyymmdd-HHmm>.xlsx"`.
 
 - 시트마다 머리 한 줄(굵게), 첫 행 고정(`A2`), `Restructuring` · `Documents`는 머리 줄에 자동 거름. 열 폭은 `R_COLUMN_WIDTHS`. 모든 글 칸은 `excel_export.write_text_cell`(`=` · `+` · `-` · `@`로 시작해도 글).
 - `Documents`: `Side` · `Doc No.` · `Ver.` · `Title` · `Kind` · `Template score` · `Warnings` · `Plants` · `Instruments` — 읽은 문서를 As-is 다음 To-be로. 경고는 영어 짧은 말을 ` · `로(`Tracked changes accepted (7)` · `Other language only` · `Check section numbers` · `Repeated section numbers` · `No sections found` · `Old format kept as To-be` — 옛 꼴 점수의 To-be, 점수로 붙인다). `Template score`는 To-be에만(N05, 없으면 빈칸), 공장 · 기기(N07)는 값 이름을 `; `로.
-- `Info`: `Item` · `Value` — 묶음 코드 · 제목 · 출력 언어 · 묶음 사유 · 내보낸 시각(KST) · 내보낸 사람(loginId) · 앱 버전 · 묶음 · 상태별 묶음 수 · `Deleted` · `N/A` 행 수 · `Changed rows`(바뀐 매핑 행) · `Changed rows without summary`.
+- `Info`: `Item` · `Value` — 묶음 코드 · 제목 · 출력 언어 · 묶음 사유 · 내보낸 시각(KST) · 내보낸 사람(loginId) · 앱 버전 · 묶음 · 상태별 묶음 수 · `Deleted` · `N/A` 행 수 · `Changed rows`(바뀐 매핑 행) · `Changed rows without summary` · `Unnamed icons`(이름 없는 아이콘 종류 수, N06).
 - 받기는 `bundle_events`에 `export` 한 줄(`{rows, file_name}`)을 남긴다. 묶음을 바꾸지 않으므로 `revision`은 그대로다.
 
 ## 7. 섹션 추천 — `POST /api/bundles/{id}/recommendations`

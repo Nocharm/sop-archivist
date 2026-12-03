@@ -2824,4 +2824,30 @@
   .doc-row[data-status="rejected"], .doc-row[data-status="failed"], .doc-row[data-state="readError"], .doc-row[data-state="sendError"], .doc-row[data-state="tooLarge"] {
     border-color: color-mix(in oklab, var(--danger-fill) 35%, var(--line));
   }
+
+  /* 줄 글 속 아이콘 칩(N06) - 중립 타일에 16px 그림과 이름. 이름이 없으면 점선 테두리와 "?"(색이 아니라 선 모양으로 가른다) */
+  .icon-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 20px;
+    max-width: 16em;
+    margin: 0 2px;
+    padding: 0 5px 0 2px;
+    border: 1px solid var(--line-2);
+    border-radius: var(--r-1);
+    background: var(--sunken);
+    color: var(--ink-2);
+    font-size: var(--fs-cap);
+    line-height: 18px;
+    vertical-align: -4px;
+    white-space: nowrap;
+  }
+  .icon-chip[data-unnamed] { border-style: dashed; background: var(--surface); color: var(--ink-3); padding-left: 5px; }
+  .icon-chip-img { width: 16px; height: 16px; flex: none; object-fit: contain; }
+  .icon-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* 아이콘 판의 큰 그림(32px) - 그림이 없으면 같은 자리의 점선 네모 */
+  .icon-tile { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; flex: none; border: 1px solid var(--line); border-radius: var(--r-1); background: var(--sunken); }
+  .icon-tile[data-unnamed] { border-style: dashed; background: var(--surface); }
+  .icon-tile img { width: 32px; height: 32px; object-fit: contain; }
 }

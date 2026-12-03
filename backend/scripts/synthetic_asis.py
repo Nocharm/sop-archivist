@@ -1,7 +1,7 @@
 """합성 As-is SOP 셋 — 번호 묶음(N03)을 보이는 데모 문서. 시드가 묶음마다 올린다(N3-R8). 로컬 전용(개발 의존성 python-docx).
 
 모든 글과 번호는 지어낸 것이다(`SOP-QA-0101` · `Plant A` · `Instrument X` 꼴). 언어 배치마다 하나:
-- 한/영 연달아: 문단마다 한글 · 영어, 번호 7.1~7.5, 표 하나, 그림 하나, 글 속 아이콘 둘.
+- 한/영 연달아: 문단마다 한글 · 영어, 번호 7.1~7.5, 표 하나, 그림 하나, 글 속 아이콘 둘(Key Symbol Safety와 같은 그림).
 - 영어만: 묶음 출력 언어가 ko면 문서 전체가 영어로 대신 보인다(경고 no_output_language_lines).
 - 한/영 반쪽: 한글 7.1~7.3 뒤 영어 7.1~7.3 · 7.4, 영어 반쪽 머리에 번호 없는 글 한 줄 — 같은 번호는 한 묶음이고 7.4만 영어다.
 
@@ -39,8 +39,9 @@ def build_interleaved_sop() -> bytes:
     add(document, "이 절차서는 합성 원심분리기 세척을 정한다.", "This procedure defines the synthetic centrifuge cleaning.")
     add(document, "7.1 준비", "7.1 Preparation", style="Heading 2")
     add(document, "Instrument X의 전원을 끈다.", "Switch off Instrument X.")
-    _add_icon_paragraph(document, "세척 전 안전 표시", "를 확인한다.", figure)
-    _add_icon_paragraph(document, "Check the safety mark", " before cleaning.", figure)
+    safety = synthetic_docx.draw_icon("safety")  # 합성 WI 템플릿 Key Symbol의 Safety와 같은 그림 — 사전에 Safety가 있으면 이름이 붙는다(N6-AC2)
+    _add_icon_paragraph(document, "세척 전 안전 표시", "를 확인한다.", safety)
+    _add_icon_paragraph(document, "Check the safety mark", " before cleaning.", safety)
     add(document, "7.2 분해", "7.2 Disassembly", style="Heading 2")
     add(document, "7.2.1 로터를 분리한다.", "7.2.1 Remove the rotor.", "로터를 받침대에 둔다.", "Put the rotor on the stand.")
     add(document, "7.3 세척", "7.3 Cleaning", style="Heading 2")

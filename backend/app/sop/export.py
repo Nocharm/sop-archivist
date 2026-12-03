@@ -21,6 +21,7 @@ from app.sop.axis import is_plant_undecided, load_axis_names
 from app.sop.constants import ASIS_SIDE, SOURCE_GROUP, SOURCE_LINE, TOBE_SIDE
 from app.sop.events import record_event
 from app.sop.excel_export import build_export_file_name, build_workbook
+from app.sop.icon_dictionary import count_unnamed_icons, load_icon_names
 from app.sop.export_rows import (
     BundleSnapshot,
     ExportStamp,
@@ -58,7 +59,7 @@ WARNING_SECTION_NUMBER = "suspicious_section_number"
 
 
 async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot:
-    """묶음의 문서 · As-is 묶음과 줄 · To-be 마디 · 매핑을 질의 여섯 번으로(값 목록 이름 하나 포함) — 행 짓기는 이 값만 본다(N11-R1)."""
+    """묶음의 문서 · As-is 묶음과 줄 · To-be 마디 · 매핑 · 아이콘 이름을 한 번에(값 목록 이름 하나 포함) — 행 짓기는 이 값만 본다(N11-R1)."""
     documents = list(await session.execute(
         select(
             Document.id, Document.side, Document.status, Document.kind, Document.doc_no, Document.version, Document.title,
@@ -102,6 +103,7 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
             )
     rows = list(await session.scalars(select(Mapping).where(Mapping.bundle_id == bundle.id).order_by(Mapping.id)))
     states = await judge_rows(session, bundle.id, bundle.output_lang, rows, rows)  # 바뀌지 않음(N10-R8)
+    icon_names = await load_icon_names(session, bundle.id, bundle.output_lang)  # Simple Description의 `[이름]`(N06)
     mappings = tuple(
         SnapMapping(
             id=row.id, source_kind=row.source_kind, source_id=row.source_id, target_kind=row.target_kind,
@@ -129,7 +131,8 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
             )
             for row in documents
         ),
-        nodes=nodes, mappings=mappings,
+        nodes=nodes, mappings=mappings, icon_names=icon_names,
+        unnamed_icons=await count_unnamed_icons(session, bundle, icon_names),
     )
 
 
@@ -238,6 +241,11 @@ def check_old_format_tobe(ctx: UnresolvedContext) -> UnresolvedItem:
     return UnresolvedItem(key="oldFormatTobe", count=count, href=_documents_href(ctx))
 
 
+def check_unnamed_icons(ctx: UnresolvedContext) -> UnresolvedItem:
+    """이름 없는 아이콘 종류(N06) — 막지 않는다. Go는 묶음 아이콘 판."""
+    return UnresolvedItem(key="unnamedIcons", count=ctx.snapshot.unnamed_icons, href=f"/bundles/{ctx.bundle_id}/icons")
+
+
 def check_tracked_changes(ctx: UnresolvedContext) -> UnresolvedItem:
     """변경 추적을 수락한 모습으로 읽은 문서 — 알림만."""
     return UnresolvedItem(
@@ -253,6 +261,7 @@ UNRESOLVED_CHECKS: tuple[Callable[[UnresolvedContext], UnresolvedItem], ...] = (
     check_undecided_plants,
     check_changed_without_summary,
     check_old_format_tobe,
+    check_unnamed_icons,
     check_tracked_changes,
 )
 

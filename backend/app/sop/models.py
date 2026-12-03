@@ -1,5 +1,6 @@
 """SOP 섹션 매핑 ORM 모델 — 묶음 · 구성원 · 쓰기 기록(0001), 문서 · 원본 · 추출 · 블록 · 표 · 그림(0002), As-is 줄 · 번호 묶음 ·
-표 읽기(0003), To-be 마디 · 줄(0004), 매핑 · 사유 목록(0005), 공장 · 기기 값(0006), 템플릿 · 문서 템플릿 점수(0007).
+표 읽기(0003), To-be 마디 · 줄(0004), 매핑 · 사유 목록(0005), 공장 · 기기 값(0006), 템플릿 · 문서 템플릿 점수(0007),
+아이콘 사전 · 묶음 아이콘 이름(0008).
 
 모델을 바꾸면 Alembic 리비전이 필요하다. As-is 줄 · To-be 마디 · 매핑 등은 모듈마다 자기 리비전으로 더한다(제품 명세 §5.2).
 """
@@ -35,6 +36,9 @@ from app.sop.constants import (
     DOC_KINDS,
     DOC_SIDES,
     DOC_STATUSES,
+    ICON_NAME_MAX,
+    ICON_ORIGINS,
+    ICON_STATUSES,
     KIND_SOURCES,
     LANGUAGE_LAYOUTS,
     LINE_LANGS,
@@ -513,3 +517,45 @@ class Template(Base):
     self_check: Mapped[dict] = mapped_column(JSON, default=dict)
     uploaded_by: Mapped[str] = mapped_column(String(100))
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+# --- 아이콘 사전 · 묶음 아이콘 이름 (0008) ---
+
+
+class IconKind(Base):
+    """아이콘 종류 하나(그림 바이트의 MD5) — 사전(active)이면 모든 묶음에서 이름이 자동으로 붙는다(N6-R2).
+
+    공식 템플릿을 올리면 작은 그림이 후보(candidate, origin template)로 들어오고, 관리자가 이름을 적어 올리면 active가 된다.
+    묶음에서 붙인 이름을 관리자가 올리면 origin admin. 후보에서 뺀 종류는 dismissed로 남겨 다시 후보로 나오지 않게 한다.
+    """
+
+    __tablename__ = "icon_kinds"
+    __table_args__ = (
+        CheckConstraint(_build_in_check("origin", ICON_ORIGINS), name="origin"),
+        CheckConstraint(_build_in_check("status", ICON_STATUSES), name="status"),
+    )
+
+    md5: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name_ko: Mapped[str] = mapped_column(String(ICON_NAME_MAX), default="")
+    name_en: Mapped[str] = mapped_column(String(ICON_NAME_MAX), default="")
+    origin: Mapped[str] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(10), index=True)
+    # 그림 바이트(ICON_SAMPLE_MAX_BYTES 이하일 때만) — 관리 화면이 묶음 문서 없이 그림을 보인다
+    sample: Mapped[bytes | None] = mapped_column(LargeBinary, default=None, deferred=True)
+    content_type: Mapped[str] = mapped_column(String(100), default="")
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class BundleIconName(Base):
+    """묶음에서 아이콘 종류에 붙인 이름 — 사전 이름보다 먼저다(N6-R4). 출력 언어 하나만 적어도 된다."""
+
+    __tablename__ = "bundle_icon_names"
+
+    bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), primary_key=True)
+    # 다른 묶음의 이름 제안(N6-R4 ③)과 관리 후보가 MD5로 찾는다
+    md5: Mapped[str] = mapped_column(String(32), primary_key=True, index=True)
+    name_ko: Mapped[str] = mapped_column(String(ICON_NAME_MAX), default="")
+    name_en: Mapped[str] = mapped_column(String(ICON_NAME_MAX), default="")
+    named_by: Mapped[str] = mapped_column(String(100))
+    named_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

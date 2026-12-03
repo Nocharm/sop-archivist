@@ -139,6 +139,10 @@ def test_unresolved_items_link_to_the_assign_screen_and_do_not_block(ac1: Ac1Bun
     }
     assert items["partialGroups"]["count"] == 0 and items["partialGroups"]["href"] is None
     assert items["failedDocuments"]["count"] == 0 and items["trackedChanges"]["notice"] is True
+    # 이름 없는 아이콘 종류(N06) — 합성 WI Key Symbol 셋, Go는 묶음 아이콘 판
+    assert items["unnamedIcons"] == {"key": "unnamedIcons", "count": 3, "href": f"/bundles/{ac1.bundle_id}/icons", "notice": False}
+    info = {row["cells"][0]: row["cells"][1] for row in _sheet(preview, "Info")["rows"]}
+    assert info["Unnamed icons"] == "3"
     assert preview["remaining"] == sum(item["count"] for item in preview["unresolved"] if not item["notice"]) >= 1
     assert ac1.download().status_code == 200  # 남은 일이 있어도 받는다(AC6)
 

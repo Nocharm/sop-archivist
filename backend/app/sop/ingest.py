@@ -37,6 +37,7 @@ from app.sop.extract.types import (
 )
 from app.sop.extract.worker import WorkerResult, extract_in_subprocess, run_template_extraction
 from app.sop.filename import parse_file_name
+from app.sop.icon_dictionary import load_dictionary_md5s
 from app.sop.membership import ensure_active_account, resolve_bundle_role
 from app.sop.models import Block, Bundle, DocImage, DocTable, Document, DocumentFile, Extraction
 from app.sop.segment import RULE_PARAGRAPH, has_unstorable_char
@@ -164,6 +165,7 @@ async def ingest_upload(
     document = _build_document(
         outcome, analysis, bundle_id=bundle_id, output_lang=output_lang, side=side, file_name=file_name, data=data,
         sha256=sha256, actor=actor, templates=await load_active_templates(session),
+        icon_dictionary=await load_dictionary_md5s(session),
     )
     session.add(document)
     try:
@@ -224,7 +226,7 @@ def _map_figure_md5s(result: ExtractResult) -> dict[int, str]:
 
 def _build_document(
     outcome: WorkerResult, analysis: Analysis, *, bundle_id: int, output_lang: str, side: str, file_name: str,
-    data: bytes, sha256: str, actor: str, templates: Sequence[ActiveTemplate],
+    data: bytes, sha256: str, actor: str, templates: Sequence[ActiveTemplate], icon_dictionary: frozenset[str],
 ) -> Document:
     """문서 행 — 번호 · 판 · 제목은 파일 이름이 먼저, 비면 본문 첫 장(머리글 · 표지)에서. 문서 경고도 여기서 정한다.
 
@@ -250,7 +252,7 @@ def _build_document(
             warnings.append(language_warning)
     return Document(
         bundle_id=bundle_id, side=side, kind=kind, kind_source="guess", template_facts=facts,
-        template_score=score_template(facts, kind, templates) if facts is not None else None,
+        template_score=score_template(facts, kind, templates, icon_dictionary) if facts is not None else None,
         doc_no=parsed.doc_code or header.doc_code or "", version=parsed.version or header.version or "",
         title=parsed.title, file_name=file_name, size_bytes=len(data), sha256=sha256,
         status=_STATUS_BY_OUTCOME[outcome.outcome], reject_code=outcome.code or None, warnings=warnings,

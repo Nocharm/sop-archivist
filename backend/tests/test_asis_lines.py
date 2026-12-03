@@ -21,7 +21,7 @@ from app.sop.extract.types import ExtractResult
 from app.sop.ingest import build_limits
 from app.sop.segment import RULE_PARAGRAPH
 from tests.docx_factory import build_docx, make_band_table, p, tbl
-from tests.golden.asis_cases import CASES, MEDIA, STYLES, h, inline_icon, table
+from tests.golden.asis_cases import CASES, FIGURE_SIZE, MEDIA, STYLES, drawing_run, figure, h, inline_icon, table
 from tests.golden.capture_v1_asis import GOLDEN_FIELDS
 
 LONG_CELL = "합성 장비가 멈춘 것을 확인하고 기록지에 시각과 이름을 적는다. 그다음 담당자에게 알린다."
@@ -90,6 +90,54 @@ def test_icon_tokens_point_into_the_line_text() -> None:
     assert line.text == "합성 안전 표시를 확인한다."
     assert [token["at"] for token in line.icon_tokens] == [len("합성 안전 표시")]
     assert len(str(line.icon_tokens[0]["md5"])) == 32
+
+
+def test_icon_figures_are_tokens_not_lines() -> None:
+    # N6-R1: 아이콘(두 변 1cm 미만) 그림 블록은 줄이 아니다 — 그림만 든 문단의 아이콘은 뒤 글 줄 앞(To-be 나무와 같은 can_host_icon 규칙)
+    alone = f"<w:p>{drawing_run('icon1.png', 324_000)}</w:p>"  # 0.9cm
+    built = _build(p("합성 장갑을 낀다.") + alone + inline_icon("합성 안전 표시", "를 본다.") + figure())
+
+    kinds = [line.kind for line in built.lines]
+    first, second = (next(line for line in built.lines if line.text.startswith(text)) for text in ("합성 장갑", "합성 안전"))
+
+    assert kinds.count("figure") == 1  # 큰 그림(FIGURE_SIZE)만 그림 줄로 남는다
+    assert first.icon_tokens == []
+    assert [token["at"] for token in second.icon_tokens] == [0, len("합성 안전 표시")]
+    assert FIGURE_SIZE >= 360_000
+
+
+def test_icons_skip_headings_and_fall_back_to_the_line_before_at_the_end() -> None:
+    # 제목 줄은 아이콘을 품지 않는다(To-be에서는 마디 제목) — 제목의 글 속 아이콘도 뒤 글 줄로. 뒤 글 줄이 없으면 앞 글 줄 끝
+    alone = f"<w:p>{drawing_run('icon1.png', 200_000)}</w:p>"
+    built = _build(h("7.4 합성 점검", 2) + alone + p("합성 장갑을 낀다.") + inline_icon("7.5 합성", " 기록") + p("합성 기록지에 적는다.") + alone)
+
+    tokens = {line.text: [token["at"] for token in line.icon_tokens] for line in built.lines}
+
+    assert tokens["7.4 합성 점검"] == [] and tokens["합성 장갑을 낀다."] == [0]
+    assert tokens["7.5 합성 기록"] == [] and tokens["합성 기록지에 적는다."] == [0, len("합성 기록지에 적는다.")]
+
+
+def test_icon_alone_before_any_text_goes_to_the_next_line() -> None:
+    alone = f"<w:p>{drawing_run('icon1.png', 200_000)}</w:p>"
+    built = _build(alone + p("합성 장갑을 낀다."))
+
+    assert [(line.kind, [token["at"] for token in line.icon_tokens]) for line in built.lines] == [("sentence", [0])]
+
+
+def test_a_big_picture_inside_text_is_a_figure_line_not_a_token() -> None:
+    big = f"<w:p><w:r><w:t>합성 그림을 본다.</w:t></w:r>{drawing_run('image1.png', FIGURE_SIZE)}</w:p>"
+
+    built = _build(big)
+
+    assert [(line.kind, line.icon_tokens) for line in built.lines] == [("sentence", []), ("figure", [])]
+
+
+def test_one_centimetre_figure_stays_a_figure_line() -> None:
+    # N6-AC1: cx = 360,000(1.0cm)이면 아이콘이 아니다
+    built = _build(p("합성 장갑을 낀다.") + f"<w:p>{drawing_run('icon1.png', 360_000)}</w:p>")
+
+    assert [line.kind for line in built.lines] == ["sentence", "figure"]
+    assert built.lines[0].icon_tokens == []
 
 
 def test_short_value_tables_read_as_rows_and_others_as_paragraphs() -> None:

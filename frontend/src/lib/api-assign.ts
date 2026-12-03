@@ -2,6 +2,7 @@
 // 물려받기와 묶음 상태는 서버가 풀어 보낸다(GroupState) - 화면은 그 값을 그리고 다시 풀지 않는다.
 
 import { apiFetch } from "./api";
+import type { IconToken } from "./api-icons";
 
 // --- As-is (3절) ---
 
@@ -11,7 +12,8 @@ export interface AsisLine {
   lang: "ko" | "en" | "neutral";
   text: string;
   number: string | null;
-  icon_tokens: { at: number; md5: string }[];
+  /** 글 속 아이콘 - name은 묶음 · 사전 이름(출력 언어), 없으면 null(N6-R7) */
+  icon_tokens: IconToken[];
   block_seq: number;
   xml_path: string;
   lang_fallback?: true;
@@ -67,6 +69,8 @@ export interface TobeLine {
   lang: string;
   kind: string;
   text: string;
+  /** 글 속 아이콘(N6-R7) - 그림 줄은 at 0인 큰 그림 하나라 칩으로 그리지 않는다 */
+  icon_tokens: IconToken[];
 }
 
 export interface TobeNodeLines {
@@ -140,8 +144,9 @@ export interface MappingCompare {
   override: UnchangedOverride;
   matched: number;
   total: number;
-  asis: { line_id: number; text: string }[];
-  tobe: { line_id: number | null; node_id: number; node_label: string; text: string }[];
+  /** icon_tokens는 판정이 견준 이름을 실은 토큰(N6-R8), document_id는 그 그림을 읽을 문서 */
+  asis: { line_id: number; document_id: number; text: string; icon_tokens: IconToken[] }[];
+  tobe: { line_id: number | null; node_id: number; node_label: string; document_id: number; text: string; icon_tokens: IconToken[] }[];
   pairs: { asis_index: number | null; tobe_index: number | null; asis_line_id: number | null; tobe_line_id: number | null; basis: CompareBasis }[];
 }
 
@@ -176,6 +181,8 @@ export interface Mappings {
   progress: MappingProgress;
   /** 공장을 정하지 않은 As-is 문서 수(N07) */
   axis_undecided_asis: number;
+  /** 이름 없는 아이콘 종류 수(N6-R5) - 위쪽 알림. 판은 열 때 따로 읽는다 */
+  unnamed_icons: number;
 }
 
 export interface MappingWrite {

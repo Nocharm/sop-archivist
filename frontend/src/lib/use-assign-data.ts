@@ -16,6 +16,8 @@ export interface AssignData {
   view: MappingView;
   /** 공장을 정하지 않은 As-is 문서 수(N7-R4) - 위쪽 알림. 막지 않는다 */
   axisUndecidedAsis: number;
+  /** 이름 없는 아이콘 종류 수(N6-R5, 매핑 읽기의 `unnamed_icons`) - 위쪽 알림. 막지 않는다. 판은 창을 열 때 따로 읽는다 */
+  unnamedIcons: number;
 }
 
 export interface AssignDataState {
@@ -53,7 +55,7 @@ export function useAssignData(bundleId: number): AssignDataState {
       viewRevision.current = mappings.revision;
       // 묶음 캐시도 따라오게 한다(내려가지는 않는다) - 다른 화면의 쓰기가 싣는 값
       setBundleRevision(bundleId, mappings.revision);
-      setState({ bundleId, data: { asis: asis.documents, tobe: tobe.documents, view: buildMappingView(mappings), axisUndecidedAsis: mappings.axis_undecided_asis }, error: null, isLoading: false });
+      setState({ bundleId, data: { asis: asis.documents, tobe: tobe.documents, view: buildMappingView(mappings), axisUndecidedAsis: mappings.axis_undecided_asis, unnamedIcons: mappings.unnamed_icons }, error: null, isLoading: false });
     } catch (error) {
       if (mine !== latest.current) return;
       setState((prev) => ({ bundleId, data: prev.bundleId === bundleId ? prev.data : null, error, isLoading: false }));

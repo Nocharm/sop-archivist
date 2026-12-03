@@ -38,4 +38,4 @@ async def get_tobe_node_lines(
     ctx: TobeNodeContext = Depends(_require_node_member),
     session: AsyncSession = Depends(get_session),
 ) -> TobeLinesOut:
-    return await load_node_lines(session, ctx.node, ctx.bundle.output_lang, all_langs=all_langs)
+    return await load_node_lines(session, ctx.node, ctx.bundle, all_langs=all_langs)
