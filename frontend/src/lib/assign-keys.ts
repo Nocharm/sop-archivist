@@ -66,6 +66,22 @@ export function findAssignKey(event: KeyEventLike): AssignKey | null {
   return ASSIGN_KEYS.find((entry) => entry.key === key && (entry.shift === event.shiftKey || SHIFT_FREE.has(key))) ?? null;
 }
 
+/** 쓰는 글쇠 - 누르고 있어 되풀이되는 것(event.repeat)은 받지 않는다(Enter를 누르고 있으면 같은 섹션이 목록을 따라 내려가며 보내진다) */
+const WRITE_KEYS: ReadonlySet<AssignKeyId> = new Set(["assign", "pick_1", "pick_2", "pick_3", "also", "deleted", "na", "undo"]);
+
+export function isWriteKey(id: AssignKeyId): boolean {
+  return WRITE_KEYS.has(id);
+}
+
+/** 키보드로 포커스가 간 요소인가(포커스 테두리가 보인다) - 마우스로 누른 뒤 포커스만 남은 단추와 가른다. 판정을 모르는 환경에서는 그렇다고 본다 */
+export function hasKeyboardFocus(element: Element): boolean {
+  try {
+    return element.matches(":focus-visible");
+  } catch {
+    return true;
+  }
+}
+
 /** 글을 치는 자리인가 - 입력 칸에 포커스가 있으면 글쇠는 그 칸의 것이다 */
 export function isTypingTarget(target: EventTarget | null): boolean {
   if (typeof HTMLElement === "undefined" || !(target instanceof HTMLElement)) return false;

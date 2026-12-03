@@ -66,7 +66,7 @@ function answer(revision: number, ops: MappingOp[]): MappingWrite {
   const target = op.targets[0];
   const nodeId = target.kind === "node" ? target.node_id : null;
   return {
-    revision: revision + 1, rows_deleted: [], documents: [],
+    revision: revision + 1, changed: true, rows_deleted: [], documents: [],
     rows_changed: op.sources.map((source) => row(source.id, nodeId)),
     groups: op.sources.map((source) => sentTo(source.id, { kind: target.kind, node_id: nodeId })),
   };
@@ -281,7 +281,7 @@ describe("AssignBoard", () => {
     expect([101, 105, 106].map((id) => chip(id).tone)).toEqual(["deleted", "deleted", "unassigned"]);
     expect(cursor()).toBe(105); // D는 그 자리에 둔다
 
-    api.undoMappings.mockResolvedValue({ revision: 7, rows_changed: [], rows_deleted: [202, 204, 206, 208, 210], documents: [], groups: [101, 102, 103, 104, 105].map(unassigned) });
+    api.undoMappings.mockResolvedValue({ revision: 7, changed: true, rows_changed: [], rows_deleted: [202, 204, 206, 208, 210], documents: [], groups: [101, 102, 103, 104, 105].map(unassigned) });
     await press("KeyZ", "z", { ctrlKey: true });
     await flush();
 
@@ -299,7 +299,7 @@ describe("AssignBoard", () => {
     expect(cursor()).toBe(102);
 
     api.saveMappings.mockImplementationOnce(async (_bundleId: number, body: { revision: number }) => ({
-      revision: body.revision + 1, rows_changed: [], rows_deleted: [], documents: [],
+      revision: body.revision + 1, changed: true, rows_changed: [], rows_deleted: [], documents: [],
       groups: [{ id: 102, document_id: 1, state: "assigned", line_targets: null, targets: [{ kind: "node", node_id: 2, via: "group", mapping_id: 204 }, { kind: "node", node_id: 4, via: "group", mapping_id: 205 }] }],
     }));
     await click("assign-node-4");
@@ -318,7 +318,7 @@ describe("AssignBoard", () => {
     await press("Space", " ");
     expect(find("assign-group-101-lines")).not.toBeNull();
     api.saveMappings.mockImplementationOnce(async (_bundleId: number, body: { revision: number }) => ({
-      revision: body.revision + 1, rows_changed: [], rows_deleted: [], documents: [],
+      revision: body.revision + 1, changed: true, rows_changed: [], rows_deleted: [], documents: [],
       groups: [{ id: 101, document_id: 1, state: "split", targets: [], line_targets: { 1010: [], 1011: [{ kind: "node", node_id: 4, via: "line", mapping_id: 9 }] } }],
     }));
     await click("assign-line-1011");
@@ -352,6 +352,80 @@ describe("AssignBoard", () => {
     expect(document.activeElement).toBe(find("assign-tobe-search"));
   });
 
+  it("waits for the reload after a refused undo, so a late read cannot cover the next save", async () => {
+    // 되돌리기 거절(409 undo_conflict) 뒤의 다시 읽기를 줄이 기다린다 - 기다리지 않으면 뒤 저장의 응답 위에 그 앞의 /mappings가 덮인다
+    await mount();
+    api.undoMappings.mockRejectedValueOnce(ruleError(409, "undo_conflict"));
+    const reread = defer<Mappings>();
+    api.getBundleMappings.mockReturnValueOnce(reread.promise);
+    await click("assign-group-101");
+
+    await press("KeyZ", "z", { ctrlKey: true });
+    await press("KeyD", "d");
+    await flush();
+
+    expect(listToasts()[0]?.text).toBe("Someone changed this after you, so it cannot be undone.");
+    expect(api.getBundleMappings).toHaveBeenCalledTimes(2);
+    expect(saveCalls()).toHaveLength(0); // 다시 읽기가 끝날 때까지 다음 명령은 나가지 않는다
+    expect(chip(101)).toEqual({ tone: "deleted", text: "Deleted", isPending: true });
+
+    await act(async () => reread.resolve(mappings(8)));
+    await flush();
+
+    expect(saveCalls().map((call) => call.revision)).toEqual([8]);
+    expect(chip(101)).toEqual({ tone: "deleted", text: "Deleted", isPending: false }); // 늦게 온 읽기에 덮이지 않는다
+  });
+
+  it("sends the revision the mapping view read, not the bundle cache's", async () => {
+    // 묶음 제목 · 구성원을 고치면 캐시의 revision만 앞서간다 - 그 값을 실으면 낡은 매핑 화면이 409 없이 저장한다
+    await mount();
+    await act(async () => putBundle({ ...BUNDLE, revision: 8 }));
+    await click("assign-group-101");
+
+    await press("KeyD", "d");
+    await flush();
+
+    expect(saveCalls()[0].revision).toBe(5);
+    await press("KeyN", "n");
+    await flush();
+    expect(saveCalls()[1].revision).toBe(6); // 쓴 뒤에는 응답의 revision
+  });
+
+  it("Enter after a mouse click on a panel button assigns instead of pressing that button again", async () => {
+    await mount();
+    await click("assign-group-101");
+    await click("assign-node-2");
+    const button = find("assign-do-deleted") as HTMLButtonElement;
+    button.focus(); // 마우스로 누르면 브라우저가 단추에 포커스를 둔다
+    await act(async () => button.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));
+    await flush();
+    expect(document.activeElement).not.toBe(button);
+
+    await press("KeyJ", "j", {}, document.activeElement ?? document.body);
+    await press("Enter", "Enter", {}, document.activeElement ?? document.body);
+    await flush();
+
+    expect(saveCalls().map((call) => [(call.ops[0] as { sources: { id: number }[] }).sources[0].id, (call.ops[0] as { targets: { kind: string }[] }).targets[0].kind])).toEqual([[101, "deleted"], [102, "node"]]);
+  });
+
+  it("a held write key sends once, a held move key keeps moving", async () => {
+    await mount();
+    await click("assign-group-101");
+    await click("assign-node-2");
+
+    await press("Enter", "Enter");
+    await press("Enter", "Enter", { repeat: true });
+    await press("Enter", "Enter", { repeat: true });
+    await press("KeyD", "d", { repeat: true });
+    await flush();
+    expect(saveCalls()).toHaveLength(1);
+    expect(cursor()).toBe(102);
+
+    await press("KeyJ", "j", { repeat: true });
+    await press("KeyJ", "j", { repeat: true });
+    expect(cursor()).toBe(104);
+  });
+
   it("a double-click on a section sends at once, and the document menu sends the whole document", async () => {
     await mount();
     await click("assign-group-103");
@@ -363,7 +437,7 @@ describe("AssignBoard", () => {
 
     // 문서째: 그 문서의 묶음이 물려받는다 - 서버가 푼 값(via document)을 흐린 칩으로 그린다
     api.saveMappings.mockImplementationOnce(async (_bundleId: number, body: { revision: number }) => ({
-      revision: body.revision + 1, rows_changed: [], rows_deleted: [],
+      revision: body.revision + 1, changed: true, rows_changed: [], rows_deleted: [],
       documents: [{ id: 1, targets: [{ kind: "node", node_id: 1, via: "document", mapping_id: 77 }] }],
       groups: [104, 105].map((id) => ({ id, document_id: 1, state: "assigned", line_targets: null, targets: [{ kind: "node", node_id: 1, via: "document", mapping_id: 77 }] })),
     }));

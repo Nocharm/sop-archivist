@@ -31,6 +31,7 @@ import { useProgressiveList } from "@/lib/use-progressive-list";
 type TreeItem = { type: "document"; document: AsisDocument } | { type: "group"; entry: GroupEntry };
 
 const NO_LINES: readonly number[] = [];
+const NO_PENDING: ReadonlyMap<string, PendingPick> = new Map();
 const ROW_HEIGHT = 36; // 더 붙이는 자리의 높이(px) - 묶음 줄 하나
 
 interface AsisTreeProps {
@@ -140,7 +141,9 @@ export function AsisTree(props: AsisTreeProps) {
               key={item.entry.group.id}
               entry={item.entry}
               state={props.groups.get(item.entry.group.id)}
-              pending={props.pending}
+              pendingPick={props.pending.get(`group:${item.entry.group.id}`)}
+              // 줄의 낙관 칩은 펼친 묶음만 읽는다 - 접힌 행은 늘 같은 빈 표를 받아 보낼 때마다 다시 그려지지 않는다
+              linePending={props.openGroups.has(item.entry.group.id) ? props.pending : NO_PENDING}
               nodeIndex={props.nodeIndex}
               isCursor={pick.cursor === item.entry.group.id}
               isSelected={selected.has(item.entry.group.id)}
@@ -216,7 +219,10 @@ const DocumentRow = memo(function DocumentRow({ document, targets, pendingPick, 
 interface GroupRowProps {
   entry: GroupEntry;
   state: GroupState | undefined;
-  pending: ReadonlyMap<string, PendingPick>;
+  /** 이 묶음에 줄 선 보내기(응답 전) */
+  pendingPick: PendingPick | undefined;
+  /** 줄마다의 줄 선 보내기 - 접힌 묶음은 빈 표 */
+  linePending: ReadonlyMap<string, PendingPick>;
   nodeIndex: NodeIndex;
   isCursor: boolean;
   isSelected: boolean;
@@ -230,9 +236,9 @@ interface GroupRowProps {
   onMenu: (menu: OpenMenu) => void;
 }
 
-const GroupRow = memo(function GroupRow({ entry, state, pending, nodeIndex, isCursor, isSelected, isOpen, pickedLines, canWrite, t, onGroupClick, onLineClick, onToggle, onMenu }: GroupRowProps) {
+const GroupRow = memo(function GroupRow({ entry, state, pendingPick, linePending, nodeIndex, isCursor, isSelected, isOpen, pickedLines, canWrite, t, onGroupClick, onLineClick, onToggle, onMenu }: GroupRowProps) {
   const { group } = entry;
-  const chip = buildGroupChip(state, pending.get(`group:${group.id}`), nodeIndex);
+  const chip = buildGroupChip(state, pendingPick, nodeIndex);
   const source: SourceRef = { kind: "group", id: group.id };
   return (
     <>
@@ -298,7 +304,7 @@ const GroupRow = memo(function GroupRow({ entry, state, pending, nodeIndex, isCu
               key={line.id}
               line={line}
               groupId={group.id}
-              chip={line.is_content === false ? null : buildLineChip(state, line.id, pending.get(`line:${line.id}`), nodeIndex)}
+              chip={line.is_content === false ? null : buildLineChip(state, line.id, linePending.get(`line:${line.id}`), nodeIndex)}
               isSelected={pickedLines.includes(line.id)}
               canWrite={canWrite}
               t={t}

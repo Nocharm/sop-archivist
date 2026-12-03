@@ -20,7 +20,7 @@ import { showToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
 import { listJustificationPhrases, type MappingOrigin, type MappingWrite, type RecommendCandidate, type SourceRef, type TargetInput } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
-import { findAssignKey, isTypingTarget } from "@/lib/assign-keys";
+import { findAssignKey, hasKeyboardFocus, isTypingTarget, isWriteKey } from "@/lib/assign-keys";
 import {
   EMPTY_PICK,
   buildClearCommand,
@@ -87,7 +87,7 @@ export function AssignBoard({ bundleId }: { bundleId: number }) {
   if (data.data.asis.length === 0 && data.data.tobe.length === 0) {
     return <EmptyState icon={Files} testId="assign-empty" title={t("stage.assign.emptyTitle")} body={t("stage.assign.emptyBody")} />;
   }
-  return <AssignDesk bundleId={bundleId} data={data.data} reload={data.reload} applyWrite={data.applyWrite} />;
+  return <AssignDesk bundleId={bundleId} data={data.data} reload={data.reload} applyWrite={data.applyWrite} readRevision={data.readRevision} />;
 }
 
 interface AssignDeskProps {
@@ -95,9 +95,10 @@ interface AssignDeskProps {
   data: AssignData;
   reload: () => Promise<void>;
   applyWrite: (write: MappingWrite) => void;
+  readRevision: () => number | null;
 }
 
-function AssignDesk({ bundleId, data, reload, applyWrite }: AssignDeskProps) {
+function AssignDesk({ bundleId, data, reload, applyWrite, readRevision }: AssignDeskProps) {
   const { t } = useI18n();
   const { bundle } = useBundle(bundleId);
   const canWrite = bundle?.my_role != null;
@@ -120,6 +121,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite }: AssignDeskProps) {
   const phrases = useLoaded((signal) => listJustificationPhrases(signal), String(phrasesVersion));
 
   const queue = useAssignQueue(bundleId, {
+    readRevision,
     onWrite(write, command) {
       applyWrite(write);
       // 덧붙인 사유를 실어 보냈으면 목록이 바뀌었다 - 다른 묶음의 사유 칸에 바로 보이게 다시 읽는다
@@ -129,10 +131,11 @@ function AssignDesk({ bundleId, data, reload, applyWrite }: AssignDeskProps) {
       await reload();
       showToast(t("assign.reloaded"), "info");
     },
-    onRefused(error) {
+    async onRefused(error) {
       showToast(humanizeApiError(error, t), "error");
-      // 되돌리기 거절 · 지워진 대상처럼 화면이 낡았을 수 있는 거절(409 · 404)은 다시 읽어 맞춘다
-      if (error instanceof ApiError && (error.status === 409 || error.status === 404)) void reload();
+      // 되돌리기 거절 · 지워진 대상처럼 화면이 낡았을 수 있는 거절(409 · 404)은 다시 읽어 맞춘다. 줄이 이 읽기를 기다린다 -
+      // 기다리지 않으면 뒤 명령의 응답을 넣은 다음에 이 읽기(그 저장 앞의 값)가 도착해 방금 보낸 칩을 미배정으로 덮는다
+      if (error instanceof ApiError && (error.status === 409 || error.status === 404)) await reload();
     },
   });
 
@@ -236,10 +239,16 @@ function AssignDesk({ bundleId, data, reload, applyWrite }: AssignDeskProps) {
     if (document.querySelector('[aria-modal="true"], .menu') !== null) return;
     const hit = findAssignKey(event);
     if (hit === null) return;
-    // 포커스가 단추에 있으면 Enter · Space는 그 단추를 누른다
-    const onControl = event.target instanceof HTMLElement && event.target.closest("button, a, [role=combobox]") !== null;
-    if (onControl && (hit.id === "assign" || hit.id === "toggle_open")) return;
+    if (hit.id === "assign" || hit.id === "toggle_open") {
+      // Enter · Space - 키보드로 간 단추(포커스 테두리가 보인다)에서는 그 단추의 것이다. 마우스로 누른 뒤 포커스만 남은 단추에서는 화면의 것이고,
+      // Space의 keyup이 그 단추를 누르지 않게 포커스를 뗀다
+      const control = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("button, a, [role=combobox]") : null;
+      if (control !== null && hasKeyboardFocus(control)) return;
+      control?.blur();
+    }
     event.preventDefault();
+    // 쓰는 글쇠는 누르고 있어도 한 번만
+    if (event.repeat && isWriteKey(hit.id)) return;
     switch (hit.id) {
       case "move_next":
       case "move_prev": {
@@ -308,7 +317,14 @@ function AssignDesk({ bundleId, data, reload, applyWrite }: AssignDeskProps) {
   const singleSource = sources.length === 1 ? sources[0] : null;
 
   return (
-    <div className="asg-board" data-testid="assign-board">
+    <div
+      className="asg-board"
+      data-testid="assign-board"
+      onClick={(event) => {
+        // 마우스로 누른 단추에 포커스를 남기지 않는다 - 남으면 그 뒤의 Enter · Space가 그 단추(Deleted · Clear …)를 다시 누른다. 키보드로 누른 것(detail 0)은 그대로 둔다
+        if (event.detail > 0 && event.target instanceof Element) event.target.closest<HTMLElement>("button")?.blur();
+      }}
+    >
       <ProgressStrip
         progress={progress}
         canWrite={canWrite}

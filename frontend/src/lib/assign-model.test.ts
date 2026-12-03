@@ -312,7 +312,7 @@ describe("mapping view", () => {
     const view = buildMappingView(MAPPINGS);
 
     const next = applyMappingWrite(view, {
-      revision: 8, rows_changed: [row(4, 102, 4)], rows_deleted: [2],
+      revision: 8, changed: true, rows_changed: [row(4, 102, 4)], rows_deleted: [2],
       documents: [{ id: 2, targets: [target(1, "document", "node", 9)] }],
       groups: [state(102, "assigned", [target(4, "group", "node", 4)]), state(101, "assigned", [target(2, "group", "node", 1)])],
     });

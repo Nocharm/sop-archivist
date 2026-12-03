@@ -1,5 +1,7 @@
 // 배정 화면의 자료 - As-is 묶음 · To-be 나무 · 매핑 세 읽기를 나란히 보내고(N9-R6), 쓰기 응답은 다시 읽지 않고 그 자리에 넣는다.
 // 다른 사람이 먼저 고쳐 어긋났으면(409) reload()가 셋을 다시 읽는다 - 끝난 뒤에 줄 선 쓰기가 이어 나가게 약속(Promise)을 돌려준다(K1).
+// 쓰기가 싣는 revision은 묶음 캐시의 것이 아니라 이 화면이 매핑을 읽은(또는 쓴) 때의 것이다 - 묶음 제목 · 구성원을 고치거나 다른 화면이 묶음을
+// 다시 읽어 캐시의 revision만 앞서가면, 낡은 매핑 화면이 409 없이 저장해 버린다.
 "use client";
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -23,6 +25,8 @@ export interface AssignDataState {
   reload: () => Promise<void>;
   /** 저장 · 되돌리기 응답을 넣는다 */
   applyWrite: (write: MappingWrite) => void;
+  /** 이 화면이 보고 있는 매핑의 revision(마지막으로 읽었거나 쓴 때) - 다음 쓰기가 싣는다. 아직 읽지 못했으면 null */
+  readRevision: () => number | null;
 }
 
 interface Loaded {
@@ -36,6 +40,7 @@ export function useAssignData(bundleId: number): AssignDataState {
   const [state, setState] = useState<Loaded>({ bundleId, data: null, error: null, isLoading: true });
   // 가장 나중에 시작한 읽기만 반영한다 - 늦게 끝난 앞 읽기가 새 값을 덮지 않게
   const latest = useRef(0);
+  const viewRevision = useRef<number | null>(null);
 
   async function load(): Promise<void> {
     const mine = ++latest.current;
@@ -43,7 +48,8 @@ export function useAssignData(bundleId: number): AssignDataState {
     try {
       const [asis, tobe, mappings] = await Promise.all([getBundleAsis(bundleId), getBundleTobe(bundleId), getBundleMappings(bundleId)]);
       if (mine !== latest.current) return;
-      // 읽은 때의 revision을 다음 쓰기가 싣는다(내려가지는 않는다)
+      viewRevision.current = mappings.revision;
+      // 묶음 캐시도 따라오게 한다(내려가지는 않는다) - 다른 화면의 쓰기가 싣는 값
       setBundleRevision(bundleId, mappings.revision);
       setState({ bundleId, data: { asis: asis.documents, tobe: tobe.documents, view: buildMappingView(mappings) }, error: null, isLoading: false });
     } catch (error) {
@@ -67,6 +73,11 @@ export function useAssignData(bundleId: number): AssignDataState {
     error: isCurrent ? state.error : null,
     isLoading: !isCurrent || state.isLoading,
     reload: load,
-    applyWrite: (write) => setState((prev) => (prev.data === null ? prev : { ...prev, data: { ...prev.data, view: applyMappingWrite(prev.data.view, write) } })),
+    applyWrite: (write) => {
+      viewRevision.current = write.revision;
+      setBundleRevision(bundleId, write.revision);
+      setState((prev) => (prev.data === null ? prev : { ...prev, data: { ...prev.data, view: applyMappingWrite(prev.data.view, write) } }));
+    },
+    readRevision: () => viewRevision.current,
   };
 }

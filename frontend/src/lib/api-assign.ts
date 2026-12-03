@@ -150,6 +150,8 @@ export interface Mappings {
 
 export interface MappingWrite {
   revision: number;
+  /** 바뀐 것이 없으면 false - revision도 그대로이고 되돌리기 한 번도 생기지 않는다(같은 대상을 또 보냄) */
+  changed: boolean;
   rows_changed: MappingRow[];
   rows_deleted: number[];
   documents: DocumentTargets[];
