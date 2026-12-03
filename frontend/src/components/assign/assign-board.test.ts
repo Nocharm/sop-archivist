@@ -25,8 +25,6 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/api-assign", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-assign")>()), ...api }));
 vi.mock("@/lib/api-bundles", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-bundles")>()), getBundle: vi.fn(() => new Promise(() => {})) }));
-// 위쪽 알림의 아이콘 수(N06) - 세 읽기와 나란히 받는다. 이 시험의 묶음에는 아이콘이 없다
-vi.mock("@/lib/api-icons", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-icons")>()), getBundleIcons: vi.fn(async () => ({ unnamed: 0, kinds: [], bundle_revision: 1 })) }));
 
 const BUNDLE_ID = 7;
 const BUNDLE: Bundle = {
@@ -56,7 +54,7 @@ const GROUP_IDS = ASIS[0].groups.map((group) => group.id);
 const unassigned = (id: number): GroupState => ({ id, document_id: 1, state: "unassigned", targets: [], line_targets: null });
 const sentTo = (id: number, target: Omit<ResolvedTarget, "via" | "mapping_id">): GroupState => ({ id, document_id: 1, state: "assigned", targets: [{ ...target, via: "group", mapping_id: id * 2 }], line_targets: null });
 const mappings = (revision: number, groups: GroupState[] = GROUP_IDS.map(unassigned)): Mappings => ({
-  revision, rows: [], documents: [{ id: 1, targets: [] }], groups, axis_undecided_asis: 0,
+  revision, rows: [], documents: [{ id: 1, targets: [] }], groups, axis_undecided_asis: 0, unnamed_icons: 0,
   progress: { groups: groups.length, assigned: groups.filter((group) => group.state === "assigned").length, split: 0, partial: 0, unassigned: groups.filter((group) => group.state === "unassigned").length },
 });
 const row = (groupId: number, nodeId: number | null): MappingRow => ({

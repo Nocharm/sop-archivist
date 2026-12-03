@@ -29,6 +29,7 @@ from app.sop.constants import (
 )
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
+from app.sop.icon_dictionary import count_unnamed_icons
 from app.sop.identity_text import fold_blanks
 from app.sop.mapping_rules import (
     STATE_ASSIGNED,
@@ -209,6 +210,8 @@ class MappingsOut(BaseModel):
     progress: ProgressOut
     # 공장을 정하지 않은 As-is 문서 수(N7-R4) — 배정 화면 위쪽 알림. 막지 않는다
     axis_undecided_asis: int = 0
+    # 이름 없는 아이콘 종류 수(N6-R5) — 배정 화면 위쪽 알림(판은 열 때 따로 읽는다). 막지 않는다
+    unnamed_icons: int = 0
 
 
 class MappingWriteOut(BaseModel):
@@ -413,6 +416,7 @@ async def load_bundle_mappings(session: AsyncSession, bundle: Bundle) -> Mapping
         documents=await _load_document_targets(session, bundle.id, rows),
         groups=[_build_group_out(view) for view in views], progress=_count_progress(views),
         axis_undecided_asis=await count_undecided_asis(session, bundle.id),
+        unnamed_icons=await count_unnamed_icons(session, bundle),
     )
 
 

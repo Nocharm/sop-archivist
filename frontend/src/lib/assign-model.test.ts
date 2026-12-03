@@ -297,6 +297,7 @@ const MAPPINGS: Mappings = {
   groups: [state(101, "assigned", [target(2, "group", "node", 1), target(12, "group", "node", 2)]), state(102, "unassigned"), state(103, "assigned", [target(null, "group", "deleted", 3)]), state(201, "unassigned", [], null, 2)],
   progress: { groups: 4, assigned: 2, split: 0, partial: 0, unassigned: 2 },
   axis_undecided_asis: 0,
+  unnamed_icons: 0,
 };
 
 describe("mapping view", () => {
@@ -520,8 +521,12 @@ describe("compare rows", () => {
   it("turns the pairs into rows - anchors plain, order pairs with word differences, unpaired lines alone", () => {
     const compare: MappingCompare = {
       state: "changed", machine_state: "changed", override: null, matched: 2, total: 3,
-      asis: [{ line_id: 1, text: "Zero the balance." }, { line_id: 2, text: "Wait until stable." }],
-      tobe: [{ line_id: 11, node_id: 2, node_label: "1.2", text: "Zero the balance." }, { line_id: 12, node_id: 3, node_label: "A", text: "Wait until steady." }, { line_id: null, node_id: 2, node_label: "1.2", text: "Zero" }],
+      asis: [{ line_id: 1, document_id: 1, text: "Zero the balance.", icon_tokens: [] }, { line_id: 2, document_id: 1, text: "Wait until stable.", icon_tokens: [{ at: 0, md5: "a".repeat(32), name: "Caution" }] }],
+      tobe: [
+        { line_id: 11, node_id: 2, node_label: "1.2", document_id: 5, text: "Zero the balance.", icon_tokens: [] },
+        { line_id: 12, node_id: 3, node_label: "A", document_id: 5, text: "Wait until steady.", icon_tokens: [] },
+        { line_id: null, node_id: 2, node_label: "1.2", document_id: 5, text: "Zero", icon_tokens: [] },
+      ],
       pairs: [
         { asis_index: 0, tobe_index: 0, asis_line_id: 1, tobe_line_id: 11, basis: "same" },
         { asis_index: 1, tobe_index: 1, asis_line_id: 2, tobe_line_id: 12, basis: "order" },
@@ -532,8 +537,10 @@ describe("compare rows", () => {
     const rows = buildCompareRows(compare);
 
     expect(rows.map((item) => item.basis)).toEqual(["same", "order", "none"]);
-    expect(rows[0]).toEqual({ basis: "same", asis: [{ text: "Zero the balance.", changed: false }], tobe: [{ text: "Zero the balance.", changed: false }], tobeLabel: "1.2" });
+    expect(rows[0]).toEqual({ basis: "same", asis: [{ text: "Zero the balance.", changed: false }], tobe: [{ text: "Zero the balance.", changed: false }], tobeLabel: "1.2", asisIcons: null, tobeIcons: null });
     expect(rows[1].tobe).toEqual([{ text: "Wait until ", changed: false }, { text: "steady.", changed: true }]);
+    // 판정이 견준 아이콘(N6-R8) - 그 줄의 문서와 함께 칩 재료로
+    expect([rows[1].asisIcons, rows[1].tobeIcons]).toEqual([{ tokens: [{ at: 0, md5: "a".repeat(32), name: "Caution" }], documentId: 1 }, null]);
     expect(rows[2]).toMatchObject({ asis: null, tobeLabel: "1.2" });
   });
 });

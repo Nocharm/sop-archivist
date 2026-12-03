@@ -24,6 +24,7 @@ import type {
   TobeNode,
   UnchangedOverride,
 } from "./api-assign";
+import type { IconToken } from "./api-icons";
 
 // --- As-is 목록 ---
 
@@ -672,25 +673,40 @@ export interface CompareRow {
   basis: CompareBasis;
   asis: DiffPart[] | null;
   tobe: DiffPart[] | null;
+  /** 그 줄의 아이콘(이름째 견준 것)과 그림을 읽을 문서 - 칩은 글 조각 사이 그 자리에 그린다 */
+  asisIcons: CompareIcons | null;
+  tobeIcons: CompareIcons | null;
   /** To-be 줄의 마디 라벨(서버의 format_node_label) */
   tobeLabel: string | null;
+}
+
+export interface CompareIcons {
+  tokens: IconToken[];
+  documentId: number;
+}
+
+function readIcons(line: { icon_tokens?: IconToken[]; document_id?: number } | undefined): CompareIcons | null {
+  return line?.icon_tokens && line.icon_tokens.length > 0 ? { tokens: line.icon_tokens, documentId: line.document_id ?? 0 } : null;
 }
 
 /** 두 단 비교의 줄 - 맺은 쌍은 한 줄에. order 쌍만 단어 차이를 짚고, same · contained는 차이 없이 보인다 */
 export function buildCompareRows(compare: MappingCompare): CompareRow[] {
   return compare.pairs.map((pair) => {
-    const asis = pair.asis_index === null ? null : (compare.asis[pair.asis_index]?.text ?? "");
+    const asisLine = pair.asis_index === null ? undefined : compare.asis[pair.asis_index];
+    const asis = pair.asis_index === null ? null : (asisLine?.text ?? "");
     const tobeLine = pair.tobe_index === null ? undefined : compare.tobe[pair.tobe_index];
     const tobe = tobeLine === undefined ? null : tobeLine.text;
+    const icons = { asisIcons: readIcons(asisLine), tobeIcons: readIcons(tobeLine) };
     if (pair.basis === "order" && asis !== null && tobe !== null) {
       const diff = diffWords(asis, tobe);
-      return { basis: pair.basis, asis: diff.before, tobe: diff.after, tobeLabel: tobeLine?.node_label ?? null };
+      return { basis: pair.basis, asis: diff.before, tobe: diff.after, tobeLabel: tobeLine?.node_label ?? null, ...icons };
     }
     return {
       basis: pair.basis,
       asis: asis === null ? null : [{ text: asis, changed: false }],
       tobe: tobe === null ? null : [{ text: tobe, changed: false }],
       tobeLabel: tobeLine?.node_label ?? null,
+      ...icons,
     };
   });
 }

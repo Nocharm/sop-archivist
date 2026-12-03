@@ -10,11 +10,11 @@
 
 from bisect import bisect_left, insort
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Protocol
 
-from app.sop.icon_rules import build_compare_text
+from app.sop.icon_rules import build_compare_text, name_tokens
 from app.sop.identity_text import fold_blanks, is_identity_too_weak, normalize_identity, normalize_stop_phrase
 from app.sop.numbering import get_content_start
 from app.sop.segment import NEUTRAL
@@ -46,6 +46,8 @@ class CompareLine:
     number_len: int = 0
     node_id: int | None = None
     compare: str | None = None  # 아이콘 토큰이 든 줄의 견줄 글(icon_rules.build_compare_text) — 없으면 text 그대로
+    # 이름을 실은 아이콘 토큰 {at, md5, name} — 비교 보기가 견준 글과 같은 칩을 그리게(판정에는 compare만 쓴다)
+    icon_tokens: tuple[Mapping[str, object], ...] = field(default=(), compare=False)
 
     @property
     def compare_text(self) -> str:
@@ -67,11 +69,14 @@ def make_compare_line(
     icon_tokens: Sequence[Mapping[str, object]] = (), names: Mapping[str, str] | None = None,
 ) -> CompareLine:
     """줄 하나를 견줄 꼴로 — 아이콘 토큰은 이름째(없으면 MD5로) 글에 끼워 견준다(N6-R8). 번호 범위 앞 토큰은 번호 뒤에 둔다."""
-    compare = None
-    if icon_tokens:
-        start = get_content_start(text, number_len)
-        compare = build_compare_text(_TokenLine(text, icon_tokens), names or {}, start=start)
-    return CompareLine(id=line_id, lang=lang, text=text, number_len=number_len, node_id=node_id, compare=compare)
+    if not icon_tokens:
+        return CompareLine(id=line_id, lang=lang, text=text, number_len=number_len, node_id=node_id)
+    start = get_content_start(text, number_len)
+    compare = build_compare_text(_TokenLine(text, icon_tokens), names or {}, start=start)
+    return CompareLine(
+        id=line_id, lang=lang, text=text, number_len=number_len, node_id=node_id, compare=compare,
+        icon_tokens=tuple(name_tokens(icon_tokens, names or {})),
+    )
 
 
 @dataclass(frozen=True)

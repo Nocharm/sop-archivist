@@ -119,7 +119,9 @@ def test_ac3_naming_a_kind_follows_every_same_picture_and_drops_the_count(client
     board = _board(client, bundle["id"])
     assert board["unnamed"] == 1
     kind = board["kinds"][0]
-    assert (kind["count"], kind["name"], kind["places"][0]) == (2, None, "SOP-QA-0111 › 7.1")  # 한글 줄 · 영어 줄에 하나씩
+    # 한글 줄 · 영어 줄에 하나씩이지만 ko 묶음은 출력 언어 줄만 센다(짝인 두 언어가 두 번 세지 않게)
+    assert (kind["count"], kind["name"], kind["places"]) == (1, None, ["SOP-QA-0111 › 7.1"])
+    assert client.get(f"/api/bundles/{bundle['id']}/mappings", headers=OWNER).json()["unnamed_icons"] == 1  # 배정 화면 알림의 수
 
     response = _name(client, bundle["id"], kind["md5"], name_ko="안전")
 
@@ -128,6 +130,7 @@ def test_ac3_naming_a_kind_follows_every_same_picture_and_drops_the_count(client
     documents = client.get(f"/api/bundles/{bundle['id']}/asis?with_hidden=1", headers=OWNER).json()["documents"]
     names = [token["name"] for group in documents[0]["groups"] for line in group["lines"] for token in line["icon_tokens"]]
     assert names == ["안전", "안전"]  # 숨은 영어 줄의 같은 그림도 따라간다(영어 이름이 없으면 한글 이름)
+    assert client.get(f"/api/bundles/{bundle['id']}/mappings", headers=OWNER).json()["unnamed_icons"] == 0
     cleared = _name(client, bundle["id"], kind["md5"], name_ko="", name_en="")
     assert cleared.json()["unnamed"] == 1
 
@@ -252,3 +255,59 @@ def test_places_name_a_document_without_a_number_like_excel(client: TestClient) 
     _upload(client, bundle["id"], build_interleaved_sop(), "SYNTHETIC_asis_ko_en_interleaved.docx")
 
     assert _board(client, bundle["id"])["kinds"][0]["places"] == ["SYNTHETIC_asis_ko_en_interleaved › 7.1"]
+
+
+def test_a_kind_only_in_the_other_language_still_counts_once(client: TestClient) -> None:
+    # ko 묶음에 영어 줄에만 나오는 아이콘 — 출력 언어 줄이 없으면 그 언어 줄로 한 번 센다(종류를 놓치지 않게)
+    from tests.docx_factory import build_docx
+    from tests.golden.asis_cases import MEDIA, STYLES, h, inline_icon
+
+    english = build_docx(h("7.1 Synthetic check", 2) + inline_icon("Check the synthetic mark", " before use."), styles=STYLES, media=MEDIA)
+    bundle = create_bundle(client)
+    _upload(client, bundle["id"], english, "SYNTHETIC_SOP-QA-0121 English.docx")
+
+    kinds = _board(client, bundle["id"])["kinds"]
+
+    assert [(kind["count"], kind["places"]) for kind in kinds] == [(1, ["SOP-QA-0121 › 7.1"])]
+
+
+def test_compare_shows_the_named_icons_it_judged_with(client: TestClient) -> None:
+    # 같은 문서를 As-is · To-be로 — 아이콘 자리가 같아 Same이고, 비교 보기는 판정이 견준 이름의 토큰을 함께 싣는다(N6-R8)
+    bundle = create_bundle(client)
+    _upload(client, bundle["id"], build_interleaved_sop())
+    tobe_doc = _upload(client, bundle["id"], build_interleaved_sop(), "SYNTHETIC_SOP-QA-0111 Centrifuge cleaning v2.docx", "tobe")
+    md5 = _board(client, bundle["id"])["kinds"][0]["md5"]
+    _name(client, bundle["id"], md5, name_ko="안전")
+    group = next(
+        group for group in client.get(f"/api/bundles/{bundle['id']}/asis", headers=OWNER).json()["documents"][0]["groups"]
+        if group["key"] == "7.1"
+    )
+    tree = client.get(f"/api/bundles/{bundle['id']}/tobe", headers=OWNER).json()["documents"]
+    node = next(node for node in tree[0]["nodes"] if node["path"] == "7.1")
+    saved = client.post(
+        f"/api/bundles/{bundle['id']}/mappings/save", headers=OWNER,
+        json={"revision": get_bundle(client, bundle["id"])["revision"],
+              "ops": [{"op": "set", "sources": [{"kind": "group", "id": group["id"]}], "targets": [{"kind": "node", "node_id": node["id"]}]}]},
+    )
+    mapping_id = saved.json()["rows_changed"][0]["id"]
+
+    compare = client.get(f"/api/bundles/{bundle['id']}/mappings/{mapping_id}/compare", headers=OWNER).json()
+
+    assert compare["state"] == "same"
+    asis_doc = client.get(f"/api/bundles/{bundle['id']}/asis", headers=OWNER).json()["documents"][0]["id"]
+    assert [(line["document_id"], token["name"]) for line in compare["asis"] for token in line["icon_tokens"]] == [(asis_doc, "안전")]
+    assert {token["name"] for line in compare["tobe"] for token in line["icon_tokens"]} == {"안전"}
+    assert {line["document_id"] for line in compare["tobe"]} == {tobe_doc["id"]}
+
+
+def test_heading_rows_of_the_excel_get_no_icon_name(client: TestClient) -> None:
+    # 제목 줄은 아이콘을 품지 않으니(can_host_icon) Simple Description이 제목인 행에 `[이름]`이 붙지 않는다
+    bundle = create_bundle(client)
+    _upload(client, bundle["id"], build_interleaved_sop())
+    _name(client, bundle["id"], _board(client, bundle["id"])["kinds"][0]["md5"], name_ko="안전")
+
+    preview = client.get(f"/api/bundles/{bundle['id']}/export/preview", headers=OWNER).json()
+
+    rows = next(sheet for sheet in preview["sheets"] if sheet["name"] == "Restructuring")["rows"]
+    descriptions = {row["cells"][2]: row["cells"][3] for row in rows}
+    assert descriptions["7.1"] == "준비" and not any("[" in text for text in descriptions.values())

@@ -130,7 +130,7 @@ interface Document {
   template: TemplateScore | null;      // 템플릿 점수(N05) — 읽은 To-be만(As-is도 서버에 계산은 해 둔다)
   ask_side: boolean;                   // "To-be가 맞나요?"를 물을 문서 — 읽은 To-be, score < 50, 아직 묻지 않음(template_rules.should_ask_side)
   axis: DocumentAxis | null;           // 공장 · 기기(N07, 위)
-  counts: DocumentCounts | null;   // 읽은 As-is 문서는 {lines, groups}, 읽은 To-be 문서는 {nodes}. 이름 없는 아이콘 수는 묶음 단위로 `GET /bundles/{id}/icons`의 `unnamed`
+  counts: DocumentCounts | null;   // 읽은 As-is 문서는 {lines, groups}, 읽은 To-be 문서는 {nodes}. 이름 없는 아이콘 수는 묶음 단위로 `GET /bundles/{id}/mappings`의 `unnamed_icons`
 }
 
 type DocumentCounts = AsisCounts | { nodes: number };   // nodes: To-be 섹션 나무의 마디 수(4절)
@@ -250,7 +250,7 @@ interface AsisLine {
 
 ### 3.1 아이콘 — `/api/bundles/{id}/icons` · `/api/admin/icons`
 
-두 변이 모두 1cm(360,000 EMU) 미만인 그림이 아이콘이다(`extract.template_read.is_icon_size` 한 곳, 크기를 모르면 아님). 아이콘 그림 블록은 As-is · To-be 줄이 아니라 글 줄의 토큰이다 — 글 속 아이콘은 그 자리, 그림만 든 문단의 아이콘은 같은 부분 · 마디의 바로 앞 글 줄 끝(없으면 뒤 글 줄 앞). 종류는 그림 바이트의 MD5. 이름은 묶음 출력 언어로 고른다(`icon_rules.resolve_icon_name`): ① 그 묶음의 이름 ② 사전(active) 이름 ③ 다른 묶음에서 가장 최근에 붙인 이름(제안만 — 토큰 이름으로 쓰지 않는다) ④ 없음. 그 언어 이름이 비면 같은 단계의 다른 언어 이름.
+두 변이 모두 1cm(360,000 EMU) 미만인 그림이 아이콘이다(`extract.template_read.is_icon_size` 한 곳, 크기를 모르면 아님). 아이콘 그림 블록은 As-is · To-be 줄이 아니라 글 줄의 토큰이다 — 글 속 아이콘은 그 자리, 아이콘을 품는 줄은 두 쪽이 같은 `icon_rules.can_host_icon` 하나로 정한다 — 글 줄(문장 · 칸 · Key Point)만, 제목 줄과 묶음을 여는 줄(To-be에서는 마디 제목이라 줄이 없다) · 잡음 줄은 품지 않는다. 그림만 든 문단의 아이콘과 품지 못하는 줄의 글 속 아이콘은 뒤 글 줄 앞에, 문서(As-is는 그 부분) 끝까지 뒤 글 줄이 없으면 마지막 글 줄 끝에 붙는다 — 같은 문서를 두 쪽에 올리면 아이콘 자리가 같다. 종류는 그림 바이트의 MD5. 이름은 묶음 출력 언어로 고른다(`icon_rules.resolve_icon_name`): ① 그 묶음의 이름 ② 사전(active) 이름 ③ 다른 묶음에서 가장 최근에 붙인 이름(제안만 — 토큰 이름으로 쓰지 않는다) ④ 없음. 그 언어 이름이 비면 같은 단계의 다른 언어 이름.
 
 ```ts
 interface IconToken {
@@ -273,14 +273,14 @@ interface IconToken {
 
 ```ts
 interface BundleIcons {
-  unnamed: number;        // 이름(묶음 · 사전) 없는 종류 수 — 배정 화면 상단 알림 "Unnamed icons {n}"(0이면 없음)
+  unnamed: number;        // 이름(묶음 · 사전) 없는 종류 수 — 매핑 읽기의 unnamed_icons와 같은 셈
   kinds: BundleIcon[];    // 이름 없는 것 먼저, 각각 나온 수가 많은 차례
   bundle_revision: number;
 }
 
 interface BundleIcon {
   md5: string;
-  count: number;          // 그 묶음의 읽은 As-is · To-be 줄에 나온 수(두 언어 모두)
+  count: number;          // 흐름 안 줄(묶음에 드는 As-is 줄 · To-be 글 줄 — 잡음 · 머리말 · 꼬리말 · 각주 빼고)에 나온 수. 출력 언어 줄에서 세고, 다른 언어 줄에만 나오면 그 줄로
   document_id: number;    // 그림을 읽을 문서(처음 나온 곳)
   places: string[];       // 처음 나온 자리 둘 — "SOP-QA-0111 › 7.1" · "WI-QA-0201 › Chapter 1 › 1.1"(문서 칸은 Excel처럼 번호, 없으면 확장자 뗀 파일 이름)
   name: string | null;
@@ -422,6 +422,8 @@ interface Mappings {
   documents: { id: number; targets: Target[] }[];   // As-is 문서마다 문서째 보낸 대상(없으면 [])
   groups: GroupState[];                // 문서 · 묶음 차례
   progress: { groups: number; assigned: number; split: number; partial: number; unassigned: number };   // empty 묶음은 세지 않는다
+  axis_undecided_asis: number;         // 공장을 정하지 않은 As-is 문서 수(N07) — 위쪽 알림
+  unnamed_icons: number;               // 이름 없는 아이콘 종류 수(N06 §3.1, 가벼운 셈) — 위쪽 알림. 판은 창을 열 때 GET /icons로
 }
 
 interface MappingRow {
@@ -478,8 +480,9 @@ interface Compare {
   override: "changed" | "unchanged" | null;
   matched: number;
   total: number;
-  asis: { line_id: number; text: string }[];                          // 견준 As-is 줄(문서 차례)
-  tobe: { line_id: number | null; node_id: number; node_label: string; text: string }[];   // 대상 마디 아래 전부(마디 제목이면 line_id null)
+  asis: { line_id: number; document_id: number; text: string; icon_tokens: IconToken[] }[];   // 견준 As-is 줄(문서 차례)
+  tobe: { line_id: number | null; node_id: number; node_label: string; document_id: number; text: string; icon_tokens: IconToken[] }[];   // 대상 마디 아래 전부(마디 제목이면 line_id null)
+  // icon_tokens는 판정이 견준 이름을 실은 토큰(§3.1) — 아이콘만 다른 줄이 같은 글로 보이지 않게 화면이 칩으로 그린다. document_id는 그림을 읽을 문서
   pairs: { asis_index: number | null; tobe_index: number | null; asis_line_id: number | null; tobe_line_id: number | null;
            basis: "same" | "contained" | "order" | "none" }[];   // 보일 차례 — 자리는 asis · tobe 목록의 차례(0부터)
 }

@@ -8,7 +8,7 @@
 
 import logging
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import PurePath
 from typing import Any
 
@@ -31,7 +31,7 @@ from app.sop.constants import (
 from app.sop.documents import IMAGE_FALLBACK_TYPE, SAFE_IMAGE_TYPES, load_image_file
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
-from app.sop.icon_dictionary import IconNameRow, load_bundle_names, load_dictionary, load_icon_names
+from app.sop.icon_dictionary import FIGURE_KIND, IconNameRow, load_bundle_icon_md5s, load_bundle_names, load_dictionary
 from app.sop.icon_rules import NAME_SUGGESTION, resolve_icon_name
 from app.sop.membership import lock_bundle
 from app.sop.models import (
@@ -45,6 +45,7 @@ from app.sop.models import (
     TobeLine,
     TobeNode,
 )
+from app.sop.segment import NEUTRAL
 from app.sop.tobe_tree import format_node_label
 
 logger = logging.getLogger(__name__)
@@ -53,7 +54,6 @@ READY_STATUS = "ready"
 MAX_PLACES = 2  # 판의 줄마다 보이는 처음 나온 자리 수(N6-R5)
 PLACE_JOINER = " › "
 EVENT_NAME = "icons.name"
-FIGURE_KIND = "figure"  # To-be 그림 줄의 토큰은 큰 그림 자리(at 0)라 아이콘으로 세지 않는다
 CANDIDATE_BUNDLE = "bundle"  # 관리 후보의 출처 — 묶음에서 붙인 이름(템플릿 씨앗은 ICON_ORIGIN_TEMPLATE)
 
 
@@ -61,16 +61,29 @@ CANDIDATE_BUNDLE = "bundle"  # 관리 후보의 출처 — 묶음에서 붙인 �
 
 
 @dataclass
+class _Tally:
+    count: int = 0
+    places: list[str] = field(default_factory=list)
+
+
+@dataclass
 class _Kind:
     md5: str
-    count: int = 0
-    document_id: int | None = None  # 그림을 읽을 문서(처음 나온 곳)
-    places: list[str] | None = None
+    document_id: int  # 그림을 읽을 문서(처음 나온 곳)
+    shown: _Tally = field(default_factory=_Tally)  # 묶음 출력 언어 · neutral 줄
+    other: _Tally = field(default_factory=_Tally)  # 다른 언어 줄 — 그 언어에만 나오는 종류도 한 번은 센다
+
+    @property
+    def tally(self) -> _Tally:
+        return self.shown if self.shown.count else self.other
 
 
-async def _collect_occurrences(session: AsyncSession, bundle_id: int) -> dict[str, _Kind]:
+async def _collect_occurrences(session: AsyncSession, bundle_id: int, output_lang: str) -> dict[str, _Kind]:
     """묶음의 읽은 As-is · To-be 문서 줄 토큰을 문서 차례(As-is 먼저)로 센다 — 종류마다 나온 수 · 처음 나온 자리 둘 · 그림을 읽을 문서.
-    To-be 그림 줄의 토큰(큰 그림 자리)은 세지 않는다."""
+
+    흐름 안의 줄만 센다 — 묶음에 드는 As-is 줄(잡음 · 머리말 · 꼬리말 · 각주 · 미주는 묶음 밖이라 빠진다)과 To-be 글 줄(그림 줄의
+    토큰은 큰 그림 자리라 뺀다). 수와 자리는 출력 언어 줄에서 세고, 다른 언어 줄에만 나오는 종류는 그 언어 줄로 센다(두 언어가 짝인
+    문서가 두 번 세지 않게)."""
     documents = list(await session.execute(
         select(Document.id, Document.side, Document.doc_no, Document.file_name)
         .where(Document.bundle_id == bundle_id, Document.status == READY_STATUS)
@@ -81,29 +94,29 @@ async def _collect_occurrences(session: AsyncSession, bundle_id: int) -> dict[st
     tobe_ids = [row.id for row in documents if row.side == TOBE_SIDE]
     kinds: dict[str, _Kind] = {}
 
-    def count(tokens: Iterable[Mapping[str, Any]] | None, document_id: int, place: Any) -> None:
-        for token in tokens or ():
+    def count(tokens: Iterable[Mapping[str, Any]], document_id: int, lang: str, place: Any) -> None:
+        for token in tokens:
             md5 = str(token.get("md5", ""))
-            kind = kinds.setdefault(md5, _Kind(md5=md5, document_id=document_id, places=[]))
-            kind.count += 1
-            if kind.places is not None and len(kind.places) < MAX_PLACES:
+            kind = kinds.setdefault(md5, _Kind(md5=md5, document_id=document_id))
+            tally = kind.shown if lang in (output_lang, NEUTRAL) else kind.other
+            tally.count += 1
+            if len(tally.places) < MAX_PLACES:
                 label = place() if callable(place) else place
-                if label not in kind.places:
-                    kind.places.append(label)
+                if label not in tally.places:
+                    tally.places.append(label)
 
     if asis_ids:
         keys = dict((await session.execute(
             select(AsisGroup.id, AsisGroup.key).where(AsisGroup.document_id.in_(asis_ids))
         )).tuples().all())
         for line in await session.execute(
-            select(AsisLine.document_id, AsisLine.group_id, AsisLine.icon_tokens)
-            .where(AsisLine.document_id.in_(asis_ids))
+            select(AsisLine.document_id, AsisLine.group_id, AsisLine.lang, AsisLine.icon_tokens)
+            .where(AsisLine.document_id.in_(asis_ids), AsisLine.group_id.is_not(None), AsisLine.is_noise.is_(False))
             .order_by(AsisLine.document_id, AsisLine.order_index, AsisLine.id)
         ):
             if line.icon_tokens:
-                key = keys.get(line.group_id) if line.group_id is not None else None
-                label = PLACE_JOINER.join(part for part in (names[line.document_id], key) if part)
-                count(line.icon_tokens, line.document_id, label)
+                label = PLACE_JOINER.join((names[line.document_id], keys[line.group_id]))
+                count(line.icon_tokens, line.document_id, line.lang, label)
     if tobe_ids:
         nodes = {
             row.id: row
@@ -125,37 +138,15 @@ async def _collect_occurrences(session: AsyncSession, bundle_id: int) -> dict[st
             return PLACE_JOINER.join([names[node.document_id], *reversed(chain)])
 
         for line in await session.execute(
-            select(TobeLine.node_id, TobeLine.icon_tokens, TobeNode.document_id)
+            select(TobeLine.node_id, TobeLine.lang, TobeLine.icon_tokens, TobeNode.document_id)
             .join(TobeNode, TobeNode.id == TobeLine.node_id)
             .where(TobeNode.document_id.in_(tobe_ids), TobeLine.kind != FIGURE_KIND)
             .order_by(TobeNode.document_id, TobeLine.order_index, TobeLine.id)
         ):
             if line.icon_tokens:
                 node_id = line.node_id
-                count(line.icon_tokens, line.document_id, lambda node_id=node_id: place_of(node_id))
+                count(line.icon_tokens, line.document_id, line.lang, lambda node_id=node_id: place_of(node_id))
     return kinds
-
-
-async def load_bundle_icon_md5s(session: AsyncSession, bundle_id: int) -> set[str]:
-    """그 묶음의 읽은 As-is · To-be 줄에 나온 아이콘 종류 — 자리를 셈하지 않는 가벼운 읽기(남은 일 · Excel)."""
-    ready = (Document.bundle_id == bundle_id) & (Document.status == READY_STATUS)
-    asis = await session.scalars(
-        select(AsisLine.icon_tokens).join(Document, Document.id == AsisLine.document_id).where(ready, Document.side == ASIS_SIDE)
-    )
-    tobe = await session.scalars(
-        select(TobeLine.icon_tokens)
-        .join(TobeNode, TobeNode.id == TobeLine.node_id)
-        .join(Document, Document.id == TobeNode.document_id)
-        .where(ready, Document.side == TOBE_SIDE, TobeLine.kind != FIGURE_KIND)
-    )
-    return {str(token.get("md5", "")) for tokens in (*asis, *tobe) for token in tokens or ()}
-
-
-async def count_unnamed_icons(session: AsyncSession, bundle: Bundle, names: Mapping[str, str] | None = None) -> int:
-    """그 묶음에 나온 아이콘 종류 가운데 이름(묶음 · 사전)이 없는 수 — 남은 일 · Info 시트. names를 주면 다시 읽지 않는다."""
-    if names is None:
-        names = await load_icon_names(session, bundle.id, bundle.output_lang)
-    return sum(1 for md5 in await load_bundle_icon_md5s(session, bundle.id) if md5 not in names)
 
 
 # --- 묶음 아이콘 판 (N6-R5) ---
@@ -208,7 +199,7 @@ async def _find_suggestions(session: AsyncSession, bundle_id: int, md5s: Collect
 
 async def load_bundle_icons(session: AsyncSession, bundle: Bundle) -> BundleIconsOut:
     """묶음 아이콘 판 — 이름 없는 종류를 나온 수가 많은 차례로, 이름 있는 종류는 그 뒤에(화면은 접어 둔다)."""
-    kinds = await _collect_occurrences(session, bundle.id)
+    kinds = await _collect_occurrences(session, bundle.id, bundle.output_lang)
     bundle_names = await load_bundle_names(session, bundle.id)
     dictionary = await load_dictionary(session)
     resolved = {
@@ -221,7 +212,7 @@ async def load_bundle_icons(session: AsyncSession, bundle: Bundle) -> BundleIcon
         name = resolved[kind.md5]
         own = bundle_names.get(kind.md5)
         out.append(BundleIconOut(
-            md5=kind.md5, count=kind.count, document_id=kind.document_id or 0, places=list(kind.places or []),
+            md5=kind.md5, count=kind.tally.count, document_id=kind.document_id, places=list(kind.tally.places),
             name=name.name if name is not None else None, source=name.source if name is not None else None,
             name_ko=own.name_ko if own is not None else "", name_en=own.name_en if own is not None else "",
             suggestion=suggestions.get(kind.md5) if name is None else None,
@@ -239,7 +230,7 @@ async def put_bundle_icon_name(
     """
     await lock_bundle(session, bundle)
     check_revision("bundle", bundle.id, revision, bundle.revision)
-    if md5 not in await _collect_occurrences(session, bundle.id):
+    if md5 not in await load_bundle_icon_md5s(session, bundle.id):
         raise_rule(404, "icon_not_found")
     row = await session.get(BundleIconName, (bundle.id, md5))
     cleared = not name_ko and not name_en

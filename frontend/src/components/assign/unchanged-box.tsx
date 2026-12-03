@@ -6,12 +6,15 @@
 import { ChevronDown, ChevronRight, Columns2, PenLine } from "lucide-react";
 import { useState } from "react";
 
+import { IconChip } from "@/components/assign/icon-chip";
 import { Collapse } from "@/components/ui/motion";
 import { CommitInput } from "@/components/ui/commit-input";
 import { LoadError } from "@/components/ui/load-error";
 import { CHANGE_SUMMARY_MAX, getMappingCompare, type MappingRow, type UnchangedOverride } from "@/lib/api-assign";
-import { buildCompareRows, describeUnchanged, type DiffPart } from "@/lib/assign-model";
+import { getDocumentImagePath } from "@/lib/api-icons";
+import { buildCompareRows, describeUnchanged, type CompareIcons, type DiffPart } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
+import { placeIconsInParts } from "@/lib/icon-model";
 import { useLoaded } from "@/lib/use-loaded";
 
 interface UnchangedBoxProps {
@@ -24,11 +27,15 @@ interface UnchangedBoxProps {
   onEditSummary: (mappingId: number, text: string) => void;
 }
 
-function Parts({ parts }: { parts: readonly DiffPart[] }) {
+/** 단어 차이 조각 - 아이콘이 든 줄은 판정이 견준 이름의 칩을 그 자리에 끼운다(N6-R8, 아이콘만 다른 줄이 같은 글로 보이지 않게) */
+function Parts({ parts, icons }: { parts: readonly DiffPart[]; icons: CompareIcons | null }) {
+  const placed = icons === null ? parts.map((part) => ({ kind: "text" as const, ...part })) : placeIconsInParts(parts, icons.tokens);
   return (
     <>
-      {parts.map((part, at) =>
-        part.changed ? (
+      {placed.map((part, at) =>
+        part.kind === "icon" ? (
+          <IconChip key={at} token={part.token} imagePath={getDocumentImagePath(icons?.documentId ?? 0, part.token.md5)} />
+        ) : part.changed ? (
           <mark key={at} className="asg-diff">
             {part.text}
           </mark>
@@ -58,11 +65,11 @@ function ComparePanel({ bundleId, mappingId, revision }: { bundleId: number; map
       {rows.map((item, at) => (
         <div key={at} className="asg-cmp-row" role="row" data-basis={item.basis} data-testid={`${testId}-row-${at}`}>
           <span role="cell" className="asg-cmp-cell" data-empty={item.asis === null ? "" : undefined}>
-            {item.asis === null ? "—" : <Parts parts={item.asis} />}
+            {item.asis === null ? "—" : <Parts parts={item.asis} icons={item.asisIcons} />}
           </span>
           <span role="cell" className="asg-cmp-cell" data-empty={item.tobe === null ? "" : undefined}>
             {item.tobeLabel !== null && <span className="asg-cmp-label">{item.tobeLabel}</span>}
-            {item.tobe === null ? "—" : <Parts parts={item.tobe} />}
+            {item.tobe === null ? "—" : <Parts parts={item.tobe} icons={item.tobeIcons} />}
           </span>
         </div>
       ))}

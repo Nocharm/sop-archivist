@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { BundleIcon } from "./api-icons";
-import { buildIconNameInput, isMetafile, splitBundleIcons, splitIconText } from "./icon-model";
+import { buildIconNameInput, isMetafile, placeIconsInParts, splitBundleIcons, splitIconText } from "./icon-model";
 
 const A = "a".repeat(32);
 const B = "b".repeat(32);
@@ -59,5 +59,27 @@ describe("isMetafile", () => {
     const png = new DataView(new Uint8Array([0x89, 0x50, 0x4e, 0x47, ...new Array(40).fill(0)]).buffer);
 
     expect([isMetafile(emf), isMetafile(wmf), isMetafile(png)]).toEqual([true, true, false]);
+  });
+});
+
+describe("placeIconsInParts", () => {
+  it("puts chips at their places across word-difference parts, at a part's start and at the end", () => {
+    const parts = [
+      { text: "Wear ", changed: false },
+      { text: "gloves.", changed: true },
+    ];
+    const placed = placeIconsInParts(parts, [
+      { at: 12, md5: B, name: null },
+      { at: 0, md5: A, name: "Caution" },
+      { at: 5, md5: B, name: null },
+    ]);
+
+    expect(placed.map((part) => (part.kind === "icon" ? `[${part.token.name ?? "?"}]` : `${part.text}${part.changed ? "*" : ""}`))).toEqual([
+      "[Caution]",
+      "Wear ",
+      "[?]",
+      "gloves.*",
+      "[?]",
+    ]);
   });
 });

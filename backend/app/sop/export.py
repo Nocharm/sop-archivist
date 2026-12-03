@@ -21,8 +21,7 @@ from app.sop.axis import is_plant_undecided, load_axis_names
 from app.sop.constants import ASIS_SIDE, SOURCE_GROUP, SOURCE_LINE, TOBE_SIDE
 from app.sop.events import record_event
 from app.sop.excel_export import build_export_file_name, build_workbook
-from app.sop.icon_dictionary import load_icon_names
-from app.sop.icons import count_unnamed_icons
+from app.sop.icon_dictionary import count_unnamed_icons, load_icon_names
 from app.sop.export_rows import (
     BundleSnapshot,
     ExportStamp,

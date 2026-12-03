@@ -4,6 +4,7 @@
 """
 
 import asyncio
+from collections.abc import Mapping
 import zipfile
 from dataclasses import dataclass
 from io import BytesIO
@@ -11,10 +12,10 @@ from io import BytesIO
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop.constants import ICON_ACTIVE, ICON_CANDIDATE, ICON_ORIGIN_TEMPLATE, ICON_SAMPLE_MAX_BYTES
+from app.sop.constants import ASIS_SIDE, ICON_ACTIVE, ICON_CANDIDATE, ICON_ORIGIN_TEMPLATE, ICON_SAMPLE_MAX_BYTES, TOBE_SIDE
 from app.sop.extract.types import ExtractResult
 from app.sop.icon_rules import build_name_table, find_template_icon_seeds
-from app.sop.models import BundleIconName, IconKind
+from app.sop.models import AsisLine, Bundle, BundleIconName, Document, IconKind, TobeLine, TobeNode
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,37 @@ async def load_icon_names(session: AsyncSession, bundle_id: int, lang: str) -> d
     bundle_names = await load_bundle_names(session, bundle_id)
     dictionary = await load_dictionary(session)
     return build_name_table({*bundle_names, *dictionary}, lang, bundle_names=bundle_names, dictionary=dictionary)
+
+
+
+# --- 묶음에 나온 아이콘 종류 (알림 · 남은 일 · Excel) ---
+
+READY_STATUS = "ready"
+FIGURE_KIND = "figure"  # To-be 그림 줄의 토큰은 큰 그림 자리라 아이콘으로 세지 않는다
+
+
+async def load_bundle_icon_md5s(session: AsyncSession, bundle_id: int) -> set[str]:
+    """그 묶음의 흐름 안 줄(icons._collect_occurrences와 같은 거름)에 나온 아이콘 종류 — 자리를 셈하지 않는 가벼운 읽기(알림 · 남은 일 · Excel)."""
+    ready = (Document.bundle_id == bundle_id) & (Document.status == READY_STATUS)
+    asis = await session.scalars(
+        select(AsisLine.icon_tokens)
+        .join(Document, Document.id == AsisLine.document_id)
+        .where(ready, Document.side == ASIS_SIDE, AsisLine.group_id.is_not(None), AsisLine.is_noise.is_(False))
+    )
+    tobe = await session.scalars(
+        select(TobeLine.icon_tokens)
+        .join(TobeNode, TobeNode.id == TobeLine.node_id)
+        .join(Document, Document.id == TobeNode.document_id)
+        .where(ready, Document.side == TOBE_SIDE, TobeLine.kind != FIGURE_KIND)
+    )
+    return {str(token.get("md5", "")) for tokens in (*asis, *tobe) for token in tokens or ()}
+
+
+async def count_unnamed_icons(session: AsyncSession, bundle: Bundle, names: Mapping[str, str] | None = None) -> int:
+    """그 묶음에 나온 아이콘 종류 가운데 이름(묶음 · 사전)이 없는 수 — 남은 일 · Info 시트. names를 주면 다시 읽지 않는다."""
+    if names is None:
+        names = await load_icon_names(session, bundle.id, bundle.output_lang)
+    return sum(1 for md5 in await load_bundle_icon_md5s(session, bundle.id) if md5 not in names)
 
 
 # --- 템플릿 씨앗 (N6-R2) ---

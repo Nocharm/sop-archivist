@@ -59,14 +59,18 @@ class UnchangedState:
 
 class CompareAsisOut(BaseModel):
     line_id: int
+    document_id: int  # 줄의 아이콘 그림을 읽을 문서
     text: str
+    icon_tokens: list[dict[str, object]]  # {at, md5, name} — 판정이 견준 이름과 같다(N6-R8)
 
 
 class CompareTobeOut(BaseModel):
     line_id: int | None  # 마디 제목이면 None
     node_id: int
     node_label: str  # tobe_tree.format_node_label
+    document_id: int
     text: str
+    icon_tokens: list[dict[str, object]]  # {at, md5, name} — 마디 제목 줄은 빈 목록
 
 
 class ComparePairOut(BaseModel):
@@ -190,6 +194,14 @@ class CompareInputs:
         if index is None:
             index = self._index_cache[row.target_node_id] = TobeIndex(tobe)
         return judge_unchanged(asis, index)
+
+    def find_asis_document(self, line_id: int) -> int:
+        ref = self._asis_by_line.get(line_id)
+        return ref.document_id if ref is not None else 0
+
+    def find_tobe_document(self, node_id: int) -> int:
+        node = self._nodes.get(node_id)
+        return node.document_id if node is not None else 0
 
     def format_label(self, node_id: int) -> str:
         node = self._nodes.get(node_id)
@@ -334,11 +346,19 @@ async def build_compare(session: AsyncSession, bundle_id: int, output_lang: str,
     return CompareOut(
         state=read_effective_state(row, judgement), machine_state=judgement.state, override=row.unchanged_override,
         matched=judgement.matched, total=judgement.total,
-        asis=[CompareAsisOut(line_id=line.id or 0, text=line.text) for line in asis],
+        asis=[
+            CompareAsisOut(
+                line_id=line.id or 0, document_id=inputs.find_asis_document(line.id or 0), text=line.text,
+                icon_tokens=[dict(token) for token in line.icon_tokens],
+            )
+            for line in asis
+        ],
         tobe=[
             CompareTobeOut(
                 line_id=tobe[index].id, node_id=tobe[index].node_id or 0,
-                node_label=inputs.format_label(tobe[index].node_id or 0), text=tobe[index].text,
+                node_label=inputs.format_label(tobe[index].node_id or 0),
+                document_id=inputs.find_tobe_document(tobe[index].node_id or 0), text=tobe[index].text,
+                icon_tokens=[dict(token) for token in tobe[index].icon_tokens],
             )
             for index in shown
         ],
