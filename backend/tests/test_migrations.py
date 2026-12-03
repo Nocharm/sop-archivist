@@ -209,7 +209,8 @@ def test_head_has_the_v2_tables_only(tmp_path: pathlib.Path) -> None:
     documents = {"documents", "document_files", "extractions", "blocks", "doc_tables", "doc_images"}  # 0002
     asis = {"asis_lines", "asis_groups", "asis_tables"}  # 0003
     tobe = {"tobe_nodes", "tobe_lines"}  # 0004
-    assert tables == baseline | documents | asis | tobe
+    mappings = {"mappings", "justification_phrases"}  # 0005
+    assert tables == baseline | documents | asis | tobe | mappings
 
 
 _INSERT_DOCUMENT = text(
@@ -389,6 +390,77 @@ def test_tobe_tree_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> No
         engine.dispose()
 
 
+_INSERT_MAPPING = text(
+    "INSERT INTO mappings (bundle_id, source_kind, source_id, target_kind, target_node_id, position, justification_extra,"
+    " change_summary, unchanged_override, origin, created_by, created_at, updated_by, updated_at)"
+    " VALUES (1, :source_kind, :source_id, :target_kind, :node, 0, '', '', :override, :origin, 'test',"
+    " '2026-12-04 09:00:00', 'test', '2026-12-04 09:00:00')"
+)
+_GOOD_MAPPING = {
+    "source_kind": "group", "source_id": 1, "target_kind": "node", "node": 1, "override": None, "origin": "human",
+}
+_INSERT_PHRASE = text(
+    "INSERT INTO justification_phrases (text, lang, use_count, last_used_at, created_by)"
+    " VALUES (:text, :lang, 1, '2026-12-04 09:00:00', 'test')"
+)
+
+
+def test_mapping_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
+    # N9-T5: node인데 마디가 없거나 node가 아닌데 마디가 있는 행은 DB가 거절한다. 대상 종류 · 출처 · 뒤집은 값의 CHECK, 같은 대상의
+    # 유일(마디 있는 행 · 마디 없는 행 하나), 마디 · 묶음 삭제의 CASCADE, 사유 글의 유일을 마이그레이션된 DB에 부딪쳐 본다(G7)
+    db_path = tmp_path / "mappings.db"
+    run_migrations(_async_url(db_path))
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
+            conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe", "kind": "WI"})
+            for path in ("ch1", "ch2"):
+                conn.execute(_INSERT_NODE, {"doc": 1, "parent": None, "path": path, "level": "chapter"})
+            conn.execute(_INSERT_MAPPING, _GOOD_MAPPING)
+            conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "node": 2, "override": "unchanged"})  # 1:다
+            conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "source_kind": "line", "target_kind": "deleted", "node": None})
+            conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "source_kind": "document", "target_kind": "na", "node": None})
+            conn.execute(_INSERT_PHRASE, {"text": "Moved to the WI.", "lang": "en"})
+            assert conn.execute(text("SELECT active FROM justification_phrases")).scalar() == 1
+
+        bad_mappings = (
+            {"node": None},  # node인데 마디가 없다
+            {"source_id": 2, "target_kind": "deleted"},  # deleted인데 마디가 있다
+            {"source_id": 2, "target_kind": "na"},
+            {"source_id": 2, "target_kind": "moved"},
+            {"source_id": 2, "source_kind": "block"},
+            {"source_id": 2, "origin": "robot"},
+            {"source_id": 2, "override": "same"},
+            {"source_id": 2, "node": 99},  # 없는 마디
+            {},  # 같은 대상 → 같은 마디가 두 번
+            {"source_kind": "line", "target_kind": "na", "node": None},  # 그 줄에는 마디 없는 행(deleted)이 이미 있다
+        )
+        for bad in bad_mappings:
+            with pytest.raises(IntegrityError), engine.begin() as conn:
+                conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, **bad})
+        for bad_phrase in ({"text": "Moved to the WI.", "lang": "en"}, {"text": "x", "lang": "fr"}):
+            with pytest.raises(IntegrityError), engine.begin() as conn:
+                conn.execute(_INSERT_PHRASE, bad_phrase)
+
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM tobe_nodes WHERE id = 2"))  # 마디를 지우면 그 마디로 간 행만
+            assert conn.execute(text("SELECT count(*) FROM mappings")).scalar() == 3
+            conn.execute(text("DELETE FROM bundles WHERE id = 1"))
+            assert conn.execute(text("SELECT count(*) FROM mappings")).scalar() == 0
+            assert conn.execute(text("SELECT count(*) FROM justification_phrases")).scalar() == 1  # 목록은 묶음과 무관하다
+        inspector = inspect(engine)
+        assert {ck["name"] for ck in inspector.get_check_constraints("mappings")} == {
+            "ck_mappings_source_kind", "ck_mappings_target_kind", "ck_mappings_target_node", "ck_mappings_origin",
+            "ck_mappings_unchanged_override",
+        }
+        assert {ck["name"] for ck in inspector.get_check_constraints("justification_phrases")} == {
+            "ck_justification_phrases_lang",
+        }
+    finally:
+        engine.dispose()
+
+
 def _make_old_db(db_path: pathlib.Path, revision: str, tables: tuple[str, ...] = ()) -> None:
     """옛 v1 DB의 꼴 — alembic_version에 리비전 하나와 표 몇 개."""
     engine = create_engine(_sync_url(db_path))
@@ -449,14 +521,15 @@ def test_a_v2_database_newer_than_this_code_is_not_called_v1(tmp_path: pathlib.P
     engine = create_engine(_sync_url(db_path))
     try:
         with engine.begin() as conn:
-            conn.execute(text("UPDATE alembic_version SET version_num = '0005'"))
+            # 이 코드에 없는 리비전 — 다음 모듈이 번호를 더해도 이 시험을 고치지 않게 먼 번호를 쓴다
+            conn.execute(text("UPDATE alembic_version SET version_num = '9999'"))
     finally:
         engine.dispose()
 
     with pytest.raises(CommandError) as raised:
         run_migrations(_async_url(db_path))
 
-    assert "0005" in str(raised.value) and "wipe" not in str(raised.value)
+    assert "9999" in str(raised.value) and "wipe" not in str(raised.value)
     assert "bundles" in _list_tables(db_path)
 
 
