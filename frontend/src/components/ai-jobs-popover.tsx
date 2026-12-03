@@ -9,7 +9,7 @@ import type { ReactNode, RefObject } from "react";
 
 import { Menu } from "@/components/ui/menu";
 import type { RecentAiRequest } from "@/lib/api-ai";
-import { getRequestOutcome, getTopError, groupRequestsByBundle, isRequestActive, type RequestOutcome } from "@/lib/ai-jobs-model";
+import { getRequestHref, getRequestOutcome, getTopError, groupRequestsByBundle, isRequestActive, type RequestOutcome } from "@/lib/ai-jobs-model";
 import { formatKstShort } from "@/lib/datetime";
 import { useI18n } from "@/lib/i18n";
 import type { AiJobsSnapshot } from "@/lib/use-ai-jobs";
@@ -45,7 +45,7 @@ export function AiJobsPopover({ anchorRef, snapshot, onClose }: AiJobsPopoverPro
     const time = formatKstShort(isRequestActive(request) ? request.created_at : request.finished_at);
     const testId = `ai-jobs-request-${request.request_id}`;
     return (
-      <Link key={request.request_id} href={`/bundles/${request.bundle_id}/assign`} role="menuitem" className="menu-item" data-testid={testId} data-outcome={outcome} onClick={onClose}>
+      <Link key={request.request_id} href={getRequestHref(request)} role="menuitem" className="menu-item" data-testid={testId} data-outcome={outcome} onClick={onClose}>
         {OUTCOME_ICON[outcome]}
         <span className="min-w-0 flex-1">
           <span className="block truncate">

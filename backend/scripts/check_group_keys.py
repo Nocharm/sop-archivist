@@ -5,10 +5,11 @@
 앞 세 마디(build_group_key)와 견준다. **숫자만 찍는다** — 글 · 문서 번호 · 파일 이름은 찍지 않는다(G11). 자료는 저장소에 넣지 않고
 경로로만 받는다. R1이나 R3을 고친 브랜치는 머지 전에 사람이 이 PC에서 돌려 01-evidence §11.3 규칙 F 숫자보다 낮지 않은지 본다.
 
-정답표 꼴(01-evidence §3)은 --layout으로 받는다. N13이 detect_sheet_layout을 더하면 그 함수로 찾는다.
+정답표 꼴(01-evidence §3)은 앱의 정답표 씨앗 가져오기와 같은 함수(seed_sheet.detect_sheet_layout, N13-R2)로 찾는다. --layout A|B|C|D는
+찾은 꼴을 덮어쓸 때만 준다.
 
-    bash:       .venv/bin/python -m scripts.check_group_keys <As-is 폴더> <정답표.xlsx> --layout A
-    PowerShell: .venv\\Scripts\\python -m scripts.check_group_keys <As-is 폴더> <정답표.xlsx> --layout A
+    bash:       .venv/bin/python -m scripts.check_group_keys <As-is 폴더> <정답표.xlsx> [--layout A]
+    PowerShell: .venv\\Scripts\\python -m scripts.check_group_keys <As-is 폴더> <정답표.xlsx> [--layout A]
 """
 
 import argparse
@@ -30,6 +31,7 @@ from app.sop.extract.docx_reader import read_docx
 from app.sop.filename import parse_file_name
 from app.sop.ingest import LAYOUT_RULE, build_limits
 from app.sop.numbering import get_content_start
+from app.sop.seed_sheet import HEAD_SCAN_ROWS, detect_sheet_layout
 from app.sop.segment import DOCUMENT_NUMBER_BODY
 
 
@@ -99,6 +101,21 @@ def read_answer_rows(path: Path, layout: SheetLayout) -> list[AnswerRow]:
         return rows
     finally:
         workbook.close()
+
+
+def detect_layout(path: Path) -> SheetLayout | None:
+    """정답표 첫 시트의 머리 줄과 역할 열을 앱과 같은 함수로 찾는다 — 못 찾거나(머리 줄 · As-is 문서 · 글 열이 없음) 하면 None."""
+    workbook = load_workbook(path, read_only=True, data_only=True)
+    try:
+        head = list(workbook.worksheets[0].iter_rows(max_row=HEAD_SCAN_ROWS, values_only=True))
+    finally:
+        workbook.close()
+    found = detect_sheet_layout(head)
+    columns = found.columns
+    if found.header_row is None or "asis_doc" not in columns or "asis_text" not in columns:
+        return None
+    steps = (columns["asis_step"], *found.step_more) if "asis_step" in columns else ()
+    return SheetLayout(data_start=found.data_start, doc_column=columns["asis_doc"], step_columns=steps, text_column=columns["asis_text"])
 
 
 def read_doc_keys(data: bytes) -> tuple[list[AsisLineDraft], list[str | None]]:
@@ -236,9 +253,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="As-is group key check against an answer sheet (numbers only)")
     parser.add_argument("folder", type=Path, help="As-is docx folder")
     parser.add_argument("sheet", type=Path, help="answer sheet xlsx")
-    parser.add_argument("--layout", choices=sorted(LAYOUTS), required=True, help="answer sheet shape (01-evidence §3)")
+    parser.add_argument("--layout", choices=sorted(LAYOUTS), help="override the detected answer sheet shape (01-evidence §3)")
     args = parser.parse_args(argv)
-    results, missing = check(args.folder, args.sheet, LAYOUTS[args.layout])
+    layout = LAYOUTS[args.layout] if args.layout else detect_layout(args.sheet)
+    if layout is None:
+        print("answer sheet header not found — pass --layout A|B|C|D", file=sys.stderr)  # noqa: T201 -- 로컬 점검 도구의 안내
+        return 2
+    results, missing = check(args.folder, args.sheet, layout)
     for line in format_report(results, missing):
         print(line)  # noqa: T201 -- 숫자만 찍는 로컬 점검 도구의 출력
     return 0

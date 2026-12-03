@@ -277,6 +277,7 @@ def test_evaluate_lifts_a_line_target_to_its_section(desk: Desk) -> None:
     assert _evaluate(desk.bundle_id) == {"top1": 1, "top3": 1, "doc1": 1, "n": 1}
 
 
-def test_evaluate_refuses_the_ai_rank_until_it_exists(desk: Desk) -> None:
-    with pytest.raises(ValueError, match="N12"):
+def test_evaluate_needs_the_ai_rankings_of_a_rank_eval_job(desk: Desk) -> None:
+    # N13이 AI 칸을 이었다 — AI 순위는 rank_eval 작업이 물어 넘긴다(점검 함수는 AI를 부르지 않는다)
+    with pytest.raises(ValueError, match="ai_rankings"):
         run_in_session(lambda session: evaluate_bundle(session, desk.bundle_id, use_ai=True))

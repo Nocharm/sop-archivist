@@ -18,6 +18,7 @@
 | [superpowers/specs/2026-12-03-sop-mapping-v2-design.md](superpowers/specs/2026-12-03-sop-mapping-v2-design.md) | **v2 제품 명세**: 섹션 매핑 재구성 — 목적과 범위, 사용자 결정 U1~U19 · 작성자 판단 D1~D17 · 착수 결정 K1~K10, 전역 제약 G1~G18, 용어와 표, 모듈 요약(N01~N16), 실사례 근거 숫자 |
 | [superpowers/plans/2026-12-03-v2-ledger.md](superpowers/plans/2026-12-03-v2-ledger.md) | v2 장부 — 착수 결정, 차례 · Alembic 번호, 모듈별 진행과 "아침에 볼 것" |
 | [deploy/v2-reset.md](deploy/v2-reset.md) | v2로 올리기 전에 DB 비우기(스택마다 한 번) — 옛 v1 DB에서는 backend가 기동을 거절한다. 서버 절차 · 확인 · 로컬 |
+| [deploy/v2-seed.md](deploy/v2-seed.md) | 운영에 정답표 씨앗 넣기(N13) — 씨앗 묶음 만들기 → 실사례 문서 올리기 → 정답표 가져오기(열 확인) → 결과 수 읽는 법 → 추천 점검. 실사례는 운영에서만(G11) |
 | [superpowers/specs/2026-11-05-sop-restructuring-e2e-design.md](superpowers/specs/2026-11-05-sop-restructuring-e2e-design.md) | **v1 기준(기록)** 제품 설계: SOP 재구성 End-to-End(쪼개기 → 분류·제안 → 결과물 A·B·C, 두 입구, 데이터 모델, AI 경계). 코드는 태그 `v1-final` |
 | [superpowers/specs/2026-12-01-v1650-feedback-design.md](superpowers/specs/2026-12-01-v1650-feedback-design.md) | v1.6.50 T/F 피드백 19가지(F1~F19) 설계 — 명세(같은 폴더 `2026-12-01-v1650-feedback/`)를 코드와 대조해 바로잡은 것 · 사용자 결정 D1~D12 · 6단계 · 지휘 규칙. 설계가 명세보다 먼저 |
 | [superpowers/plans/2026-12-01-v1650-feedback.md](superpowers/plans/2026-12-01-v1650-feedback.md) | 위 설계의 구현 계획(공용 계약 C1~C7 · 22브랜치)과 장부 [`…-ledger.md`](superpowers/plans/2026-12-01-v1650-feedback-ledger.md). 끝나 main에 합치면 지운다 |

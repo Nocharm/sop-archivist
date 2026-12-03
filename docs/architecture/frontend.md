@@ -86,7 +86,7 @@
 
 ## 8. 관리 화면·Markdown 보기
 
-- 관리 화면 `app/admin/page.tsx` + `components/admin/`: 탭·하위 탭은 주소(`?tab=&sub=`)에 둔다. 탭은 `access`(역할 · 부여 · 기록) · `directory` · `batch` · `ai` 넷과 참조 자료 `justifications` · `axis`(공장 · 기기) · `templates`(공식 템플릿) · `icons`(아이콘 사전)이고 권한 없는 탭은 그리지 않는다. 참조 자료(템플릿 · 아이콘 사전 · 공장/기기 · 사유 · 씨앗)의 탭은 그 모듈이 묶음 `NAV_GROUPS`와 `access.ts` `ADMIN_TAB_PERMISSIONS`에 더한다.
+- 관리 화면 `app/admin/page.tsx` + `components/admin/`: 탭·하위 탭은 주소(`?tab=&sub=`)에 둔다. 탭은 `access`(역할 · 부여 · 기록) · `directory` · `batch` · `ai` 넷과 참조 자료 `justifications` · `axis`(공장 · 기기) · `templates`(공식 템플릿) · `icons`(아이콘 사전) · `seeds`(정답표 씨앗) · `eval`(추천 점검)이고 권한 없는 탭은 그리지 않는다. 참조 자료(템플릿 · 아이콘 사전 · 공장/기기 · 사유 · 씨앗)의 탭은 그 모듈이 묶음 `NAV_GROUPS`와 `access.ts` `ADMIN_TAB_PERMISSIONS`에 더한다.
 - 부여는 `access-grants.tsx`(목록) + `grant-detail.tsx`(상세, 유효 권한 `effective-permissions.tsx`), 역할 여러 개 더하기는 `add-roles-popover.tsx`. 사내 AI로 등록은 `grant-ai-modal.tsx` — 읽기는 `readGrantsWithAi`(아무것도 쓰지 않음), 미리보기·동명이인 고르기·일괄 본문은 순수 모델 `lib/grant-ai-model.ts`, 반영은 `batchGrants`.
 - 규칙은 순수 모델 — `lib/grants-model.ts`(왼쪽 목록), `lib/audit-model.ts`(거르기·날짜 묶음), `lib/batch-jobs.ts`(작업마다 한 줄), `lib/subject-label.ts` + `lib/use-subject-names.ts`(대상 이름을 화면 언어로).
 - 관리 화면만의 CSS는 `styles/admin.css`(`.adm-*`, 표 모양은 관리 본문 `.adm-scope` 안에서만) — 공용 `DataList`·`components.css`를 고치지 않는다.
@@ -94,6 +94,7 @@
 
 - 공장 · 기기(N07): 문서 줄의 칸 `components/documents/axis-cell.tsx`(두 `MultiSelect` + 출처 아이콘 + 확인 표시 + 목록에 없음 안내)와 순수 모델 `lib/axis-model.ts`(고르는 목록 거름 · 트리거 글 · 출처 아이콘), API `lib/api-axis.ts`. 값은 서버가 보낸 `document.axis`를 그대로 그린다 — 화면은 거르기 · 추천 판정을 하지 않는다(그 판정은 backend `axis.py`). 관리 탭 `axis`(`components/admin/axis-panel.tsx` · 별칭 글 `lib/axis-admin-model.ts`)는 `?tab=axis&add=<날값>`으로 이름 칸을 미리 채운다. 배정 화면 위쪽 알림은 `components/assign/axis-notice.tsx`(수는 `axis_undecided_asis`).
 - 템플릿 점수 · 옛 꼴 물음(N05): 문서 줄의 칩 `components/documents/template-cell.tsx`(`Template 83` + 툴팁의 항목 ✓ · ✗와 참고 값, 옛 꼴이면 경고색 + **Old format?**)와 글자 모델 `lib/template-model.ts`, 창 `components/documents/side-question-modal.tsx`(`Modal size="sm"`, 닫아도 keep)와 차례 모델 `lib/side-question-model.ts`(서버의 `ask_side`인 문서를 그 세션에서 올렸을 때 한 번씩, 처리 중 줄이 다 빈 뒤에 연다 — 답은 409면 다시 읽고 한 번 더 보낸다 `sendWithConflictRetry`). 점수 · 항목 · 옛 꼴 판정(`template.old_format`)은 서버 값 — 화면은 다시 판정하지 않는다(backend `template_rules.py`). 관리 탭 `templates`(`components/admin/templates-panel.tsx` · 자기 점검 글자 `lib/templates-admin-model.ts` · API `lib/api-templates.ts`)는 파일을 고른 자리에서 읽어 보낸다(K3).
+- 정답표 씨앗 · 추천 점검(N13): 관리 탭 `seeds`(`components/admin/seeds-panel.tsx` — **New seed bundle**, 줄마다 문서 수 · 마지막 가져오기 · 예시 수 · **Import answer sheet** · **Delete**)와 가져오기 창 `seed-import-modal.tsx`(서버가 찾은 역할 열을 `Select`로 고치고 **Import**, 뒤에 결과 수 · 못 맞춘 줄), 탭 `eval`(`eval-panel.tsx` — 묶음 고르기 · **Run** · 글자 겹침 칸(지난 실행 값) · AI 칸 상태 · 채택률). API `lib/api-seeds.ts`, 표시 규칙 `lib/seeds-model.ts`(열 보기 · 열 바꾸기 · 비율 글자만 — 머리 찾기 · 맞추기 · 점검 숫자는 서버 값). 정답표는 고르는 순간 읽어 두고(K3) 미리보기 · 가져오기에 같은 바이트를 보낸다(서버는 파일을 남기지 않는다). AI 칸은 `use-ai-jobs`의 `useAiKindSignature("rank_eval")`가 바뀌면 다시 읽는다(화면에 타이머 없음).
 - 아이콘 사전(N06): 관리 탭 `icons`(`components/admin/icons-panel.tsx` · API `lib/api-icons.ts`) — 후보(템플릿 씨앗 · 묶음 이름, 두 언어 칸 + **Add to dictionary** · **Dismiss**)와 사전 표(이름은 `CommitInput`, **Delete**). 그림은 `GET /admin/icons/{md5}/image`(구성원이 아니어도 그림만). 쓰기는 두 목록을 함께 바꾸므로 다시 읽는다.
 
 ## 9. 목록·값 고르기 공통 부품
@@ -131,7 +132,7 @@
 ## 14. 상단 막대
 
 - `components/top-bar.tsx`: 워드마크 · 버전(`top-bar-version`, `next.config.ts`가 `package.json` version을 `APP_VERSION`으로 인라인) · 묶음 안이면 묶음 제목(`top-bar-bundle-title`)과 출력 언어(`top-bar-output-lang`) · 설명서 단추 · dev 사용자 바꾸기 · 사용자 메뉴(`user-menu.tsx` — 계정 · 관리 · 레이아웃 하위 메뉴 · 설명서 · 로그아웃 · 마지막 로그인) · 언어(`lang-toggle.tsx`).
-- AI 작업 표시 `components/ai-jobs-indicator.tsx`(`top-bar-ai` — 도는 요청 수 · 보지 않은 실패 배지, 하루 안에 작업이 없으면 숨는다) → 목록 `ai-jobs-popover.tsx`(공용 `Menu` — Bundle마다 요청 줄 `ai-jobs-request-<request_id>`: 종류 `ai.kind.<kind>`(Section ranking) · 진행 n/N · 묶음 수 · 상태 · 실패 이유, 누르면 그 Bundle의 Assign). 취소 · 다시 시도 단추는 없다(실패한 묶음은 서버가 몇 분 뒤 다시 쌓는다). 열면 실패를 본 것으로 둔다(이번 창에서만).
+- AI 작업 표시 `components/ai-jobs-indicator.tsx`(`top-bar-ai` — 도는 요청 수 · 보지 않은 실패 배지, 하루 안에 작업이 없으면 숨는다) → 목록 `ai-jobs-popover.tsx`(공용 `Menu` — Bundle마다 요청 줄 `ai-jobs-request-<request_id>`: 종류 `ai.kind.<kind>`(Section ranking · Recommendation check) · 진행 n/N · 묶음 수 · 상태 · 실패 이유, 누르면 그 Bundle의 Assign — 추천 점검은 `/admin?tab=eval`(`ai-jobs-model.getRequestHref`)). 취소 · 다시 시도 단추는 없다(실패한 묶음은 서버가 몇 분 뒤 다시 쌓는다). 열면 실패를 본 것으로 둔다(이번 창에서만).
 
 ## 15. 옛 v1에서 옮길 것 (태그 `v1-final`)
 

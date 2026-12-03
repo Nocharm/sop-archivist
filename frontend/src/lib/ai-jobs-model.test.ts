@@ -6,7 +6,9 @@ import {
   AI_IDLE_POLL_MS,
   AI_RETRY_MAX_MS,
   getBundleSignature,
+  getKindSignature,
   getNextPollMs,
+  getRequestHref,
   getRequestOutcome,
   getRetryMs,
   getTopError,
@@ -61,5 +63,15 @@ describe("ai jobs model", () => {
     expect(getBundleSignature(data(...list), 1)).toBe("1:0:1:0:0:0");
     expect(getBundleSignature(null, 1)).toBe("0:0:0:0:0:0");
     expect(getTopError(request("e", 1, { failed: 3 }, true, { timeout: 1, invalid_reply: 2 }))).toBe("invalid_reply");
+  });
+
+  it("signs one job kind and sends a recommendation check to the admin tab", () => {
+    const check: RecentAiRequest = { ...request("c", 2, { running: 1, done: 2 }, false), kind: "rank_eval" };
+    const rank = request("r", 1, { done: 1 }, true);
+
+    expect(getKindSignature(data(check, rank), "rank_eval")).toBe("0:1:2:0:0:0");
+    expect(getKindSignature(null, "rank_eval")).toBe("0:0:0:0:0:0");
+    expect(getRequestHref(check)).toBe("/admin?tab=eval");
+    expect(getRequestHref(rank)).toBe("/bundles/1/assign");
   });
 });

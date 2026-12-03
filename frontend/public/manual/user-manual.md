@@ -333,7 +333,7 @@ As-is 문서는 올릴 때 줄로 쪼개져 번호 앞 세 마디로 묶입니�
 | `system.view` | 배치 작업 결과를 본다(**Batch jobs**) |
 | `bundle.create` | 새 Bundle을 만든다 |
 | `bundle.admin` | 구성원이 아니어도 모든 Bundle을 보고 지운다 |
-| `reference.manage` | 참조 자료(템플릿 · 아이콘 사전 · 공장/기기 · 사유 목록 · 씨앗)를 관리한다. 지금은 사유 목록(**Justifications**) · 공장 · 기기(**Plants & instruments**) · 공식 템플릿(**Templates**) · 아이콘 사전(**Icons**)이 열려 있고 나머지 화면은 차례로 열린다 |
+| `reference.manage` | 참조 자료를 관리한다 — 사유 목록(**Justifications**) · 공장 · 기기(**Plants & instruments**) · 공식 템플릿(**Templates**) · 아이콘 사전(**Icons**) · 정답표 씨앗(**Seeds**) · 추천 점검(**Recommendation check**). 씨앗 Bundle은 이 권한이 있어야 Bundle 목록에 보인다 |
 
 ### Admin {#admin-screen}
 
@@ -358,3 +358,24 @@ As-is 문서는 올릴 때 줄로 쪼개져 번호 앞 세 마디로 묶입니�
 - 한글 · 영어 이름을 고르거나 적고 **Add to dictionary** 를 누르면 사전에 오릅니다. 그 뒤 새로 만든 Bundle에서도 이 그림에 저절로 이름이 붙습니다. **Dismiss** 는 후보에서 뺍니다.
 - 후보 그림은 그 이름을 붙인 Bundle의 문서에서 읽습니다. 그 Bundle의 구성원이 아니어도 그림만 보이고 문서 글은 보이지 않습니다.
 - 사전의 이름은 칸에서 고치고 떠나면 저장되고, **Delete** 로 사전에서 뺍니다(Bundle에서 붙인 이름이 남아 있으면 다시 후보로 나옵니다). 사전에 올려도 Bundle에서 붙인 이름은 그대로이고 그 Bundle에서는 Bundle 이름이 먼저입니다.
+
+### 정답표 씨앗 {#admin-seeds}
+
+**Seeds** 는 실사례 정답표를 운영에 씨앗으로 넣는 곳입니다(`reference.manage`). 씨앗 Bundle은 보통 Bundle과 같아서, 가져온 매핑이 AI 예시의 첫 재료가 되고 추천 점검에도 쓰입니다.
+
+1. 제목과 출력 언어를 적고 **New seed bundle** 을 누릅니다. 만든 사람이 **Owner** 입니다.
+2. 줄의 Bundle 이름을 눌러 그 Bundle의 **Documents** 화면에서 실사례 As-is · To-be 문서를 올립니다(보통 Bundle과 같습니다). As-is 문서 번호가 정답표의 문서 번호와 같아야 줄이 맞습니다.
+3. **Import answer sheet** 로 정답표 .xlsx를 고르면 미리보기 창이 열립니다. 앱이 첫 시트에서 머리 줄과 역할마다의 열(As-is 문서 · 단계 · 글, To-be 문서 · 단계, Change summary, Justification 등)을 찾아 보입니다. 틀린 열은 칸에서 고치고 **Import** 를 눌러야 가져옵니다.
+4. 가져온 뒤 수가 보입니다 — **Rows** · **Matched** · **Deleted** · **N/A** · **Doc not found** · **Line not found** · **To-be not found** · **Relaxed**(조항이나 Chapter로 올려 맞춤). 못 맞춘 줄은 위 200개까지 행 번호와 함께 보입니다. 정답표의 빈틈은 그대로 둡니다.
+
+- 정답표 줄의 글자(`B (Chapter 1, 1.1)`의 `B`)는 1단계에서 섹션(`1.1`)으로 올려 저장하고 글자는 따로 남겨 둡니다. 한 번호 묶음의 줄들이 모두 같은 곳으로 가면 묶음 하나로 저장합니다.
+- 가져오기는 저장 한 번이라 Assign의 되돌리기 한 번으로 통째로 물릴 수 있습니다. 다시 가져오면 씨앗이 쓴 행만 바뀌고, 사람이 Assign에서 고친 번호 묶음은 그대로 둡니다 — 씨앗 행의 사유 · 요약만 고쳐도 사람이 고친 행이 됩니다.
+- 정답표 파일은 남기지 않습니다 — 기록에는 파일 이름과 지문(sha256), 고른 열, 수만 남습니다. **Delete** 는 확인 창에서 지워질 문서 · 매핑 · 예시 수를 보인 뒤 씨앗 Bundle을 통째로 지웁니다(되돌릴 수 없습니다).
+
+### 추천 점검 {#admin-eval}
+
+**Recommendation check** 는 섹션 추천이 확정한 섹션을 얼마나 맞히는지 숫자로만 보는 곳입니다(`reference.manage`). 씨앗 Bundle과 내가 여는 Bundle(구성원이거나 `bundle.admin`) 가운데 확정 매핑이 있는 것이 보이고, 골라 **Run** 을 누릅니다.
+
+- 글자 겹침 칸은 바로 셉니다: 센 번호 묶음 수(n), 1순위가 맞은 비율, 3순위 안에 든 비율, 1순위의 문서가 맞은 비율. 지난 실행의 값이 아래에 작게 보입니다.
+- AI 보조 순위가 켜져 있으면 AI 칸이 그 Bundle의 예시를 빼고 Bundle당 200개 번호 묶음까지 뒤에서 다시 매깁니다. 진행은 상단 바 AI 작업 표시에 보이고, 끝나면 표가 다시 읽힙니다.
+- 채택률은 그 Bundle 매핑이 어디서 골라졌는지(ai · 추천 · 사람 · 씨앗)의 비율입니다. 점검은 숫자만 남기고 매핑은 바꾸지 않습니다.
