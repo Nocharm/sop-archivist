@@ -317,7 +317,7 @@ class _Occurrence:
     parent: "_Occurrence | None"
     scope: int  # 언어를 함께 정하는 범위 — WI는 Chapter 표 차례, 조항 읽기는 세트 차례
     title: str = ""
-    twin_title: str = ""  # 같은 번호가 바로 이어 다른 언어로 또 나온 제목(한/영이 번갈아 나오는 옛 꼴)
+    twin_title: str = ""  # 그 조항이 열린 채 같은 번호가 다른 언어로 또 나온 제목(한/영이 번갈아 나오는 옛 꼴)
     lines: list[_RawLine] = field(default_factory=list)
     path: str = ""  # 합친 뒤의 경로
 
@@ -816,10 +816,12 @@ class _ClauseReader:
         title = _flatten(block.text[end:])[:TITLE_MAX_CHARS]
         twin = self._current
         if (
-            twin is not None and twin.level == LEVEL_CLAUSE and twin.segment == number and not twin.lines
-            and not twin.twin_title and {detect_language(twin.title), detect_language(title)} == set(OUTPUT_LANGS)
+            twin is not None and twin.level == LEVEL_CLAUSE and twin.segment == number and not twin.twin_title
+            and {detect_language(twin.title), detect_language(title)} == set(OUTPUT_LANGS)
         ):
-            twin.twin_title = title  # 같은 번호가 바로 이어 다른 언어로 — 새 마디가 아니라 같은 조항의 다른 언어 제목이다
+            # 그 조항이 아직 열려 있는데(사이에 다른 조항이 없다) 같은 번호가 다른 언어 제목으로 또 나왔다 — 한/영이 번갈아 나오는
+            # 옛 꼴이다. 새 마디(와 새 세트)가 아니라 같은 조항의 다른 언어 제목이고, 뒤따르는 글도 그 조항의 줄이다
+            twin.twin_title = title
             return True
         if self._first_number is None:
             self._first_number = number
@@ -913,8 +915,10 @@ def _merge_occurrences(reader: str, collector: _Collector, *, nested: bool) -> T
         if node is None:
             node = _Node(path, parent, occurrence.level, occurrence.label, occurrence.number_parts)
             nodes[path] = node
-            at = parent.children.index(parent.visited) + 1 if parent.visited is not None else len(parent.children)
-            parent.children.insert(at, node)
+            if parent.visited is None or parent.visited is parent.children[-1]:
+                parent.children.append(node)  # 흔한 길 — 문서 차례대로 끝에 붙는다(형제가 아주 많은 문서에서 자리를 찾지 않게)
+            else:
+                parent.children.insert(parent.children.index(parent.visited) + 1, node)
         node.parent.visited = node  # type: ignore[union-attr]
         title, twin = occurrence.title, occurrence.twin_title
         if twin and detect_language(twin) == lang:

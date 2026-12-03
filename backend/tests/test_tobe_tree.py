@@ -455,13 +455,17 @@ def test_old_format_headings_read_as_clauses_with_twin_titles_and_no_toc() -> No
     body = (
         toc + p("1. 목적", "Heading1") + p("1. Purpose", "Heading1") + p("무게를 잰다.") + p("Weigh the sample.")
         + p("2. 절차", "Heading1") + p("2.1 준비") + p("저울을 켠다.")
+        + p("3. 기록", "Heading1") + p("값을 적는다.") + p("3. Records", "Heading1") + p("Write the value.") + p("끝.")
     )
 
     tree = _tree(body, layout="ko_en_interleaved", styles=SOP_STYLES + make_style("TOC1", "toc 1"), numbering=SOP_LISTS)
 
-    assert _paths(tree) == ["1", "2", "2.1"]
+    assert _paths(tree) == ["1", "2", "2.1", "3"]
     assert (_node(tree, "1").title_ko, _node(tree, "1").title_en) == ("목적", "Purpose")
     assert (_node(tree, "2").title_ko, _node(tree, "2").title_en) == ("절차", "")
+    # 한글 제목 · 한글 글 · 영어 제목 · 영어 글 차례여도 한 조항이다(새 세트가 아니다)
+    assert (_node(tree, "3").title_ko, _node(tree, "3").title_en) == ("기록", "Records")
+    assert [text for _, _, text in _lines(tree, "3")] == ["값을 적는다.", "Write the value.", "끝."]
     assert tree.warnings == ()
 
 

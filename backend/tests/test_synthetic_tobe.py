@@ -15,7 +15,7 @@ from app.sop.extract.docx_reader import read_docx
 from app.sop.extract.types import ExtractedBlock, ExtractResult
 from app.sop.ingest import guess_doc_kind
 from app.sop.segment import RULE_PARAGRAPH
-from app.sop.tobe_tree import CLAUSE_READER, WI_READER, TreeDraft, build_tobe_tree
+from app.sop.tobe_tree import CLAUSE_READER, WI_READER, TreeDraft, build_tobe_tree, find_section_node
 from scripts import synthetic_docx, synthetic_tobe
 from scripts.synthetic_worst_tobe import WORST_TOBE_DOCS, WORST_TOBE_SECTIONS, build_worst_tobe_documents
 from tests.test_sop_docx_reader import LIMITS
@@ -135,6 +135,18 @@ def test_synthetic_wi_builds_the_tree_of_the_acceptance_criteria(wi: tuple[Extra
     ]
     sections = [node.path for node in tree.nodes if node.is_section]
     assert sections == ["part:docinfo", "part:flow", "ch1/1.1", "ch1/1.2", "ch2/2.1", "ch3", "part:app1", "part:rel"]
+
+
+def test_synthetic_wi_line_nodes_find_their_section(wi: tuple[ExtractResult, TreeDraft]) -> None:
+    # N4-AC4 — 줄 마디의 섹션은 위로 가장 가까운 섹션: A-1은 단계 1.1, 단계 없는 Chapter 3의 B는 Chapter 3
+    by_path = {node.path: node for node in wi[1].nodes}
+
+    found = [
+        find_section_node(by_path[path], lambda node: by_path.get(node.parent_path or ""))
+        for path in ("ch1/1.1/A/A-1", "ch3/B", "ch1")
+    ]
+
+    assert [node.path if node is not None else None for node in found] == ["ch1/1.1", "ch3", None]
 
 
 def test_synthetic_wi_lines_sit_in_both_language_sets(wi: tuple[ExtractResult, TreeDraft]) -> None:
