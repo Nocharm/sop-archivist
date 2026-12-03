@@ -21,7 +21,7 @@ from app.sop.extract.types import ExtractLimits
 from app.sop.models import AxisValue, Document
 from scripts import synthetic_tobe
 from tests.access_helpers import add_grant, run_in_session
-from tests.docx_factory import build_docx, p
+from tests.docx_factory import build_docx, p, tbl
 from tests.sop_helpers import EDITOR, OUTSIDER, OWNER, create_bundle, get_bundle
 
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -442,3 +442,90 @@ def test_excel_lists_plants_and_flags_asis_documents_without_a_plant(client: Tes
     assert rows[("As-is", "SOP-QA-0103")] == ("Plant A", None)
     assert rows[("As-is", "SOP-QA-0104")] == (None, None)
     assert client.get(f"/api/bundles/{bundle['id']}/export.xlsx", headers=OWNER).status_code == 200
+
+
+# --- 검토 반영 ---
+
+
+def test_names_and_aliases_that_fold_to_the_same_text_are_refused(client: TestClient) -> None:
+    first = _add(client, "plant", "Plant A", ["PA"]).json()
+
+    same_name = _add(client, "plant", "Plant-A")
+    alias_vs_name = _add(client, "plant", "Site 9", ["plant_a"])
+    alias_vs_alias = _add(client, "plant", "Site 9", ["pA"])
+    other_kind = _add(client, "instrument", "Plant-A")
+    clash_on_edit = _add(client, "plant", "Plant B").json()
+    edited = client.patch(f"/api/admin/axis-values/{clash_on_edit['id']}", json={"aliases": ["pa"]}, headers=EDITOR)
+
+    assert [r.status_code for r in (same_name, alias_vs_name, alias_vs_alias)] == [409] * 3
+    assert same_name.json()["detail"] == {"code": "axis_value_exists", "value_id": first["id"]}
+    assert other_kind.status_code == 201
+    assert (edited.status_code, edited.json()["detail"]["code"]) == (409, "axis_value_exists")
+
+
+def test_a_unique_violation_from_a_concurrent_create_is_a_409(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.sop import axis
+
+    _add(client, "plant", "Plant A")
+
+    async def skip_check(*_: object, **__: object) -> None:
+        return None
+
+    monkeypatch.setattr(axis, "_ensure_names_free", skip_check)  # 검사를 지나친 동시 요청처럼
+
+    response = _add(client, "plant", "Plant A")
+
+    assert (response.status_code, response.json()["detail"]["code"]) == (409, "axis_value_exists")
+
+
+def test_the_cell_prefilter_is_a_superset_of_the_python_judgment() -> None:
+    # 구분 글자가 다른 `Model-Name` 칸도 읽힌다 — SQL 거름은 글조각만 보고 판정은 `_read_tables` 하나
+    equipment = _cells(("Manufacturer", "Model-Name"), ("Maker X", "Instrument X"))
+    dotted = _cells(("Manufacturer", "Model.Name"), ("Maker X", "Instrument X"), table=2)
+
+    assert compute_tobe_axis(equipment, "", PLANTS, INSTRUMENTS).instruments == [10]
+    assert compute_tobe_axis(dotted, "", PLANTS, INSTRUMENTS).instruments == [10]
+
+
+@pytest.mark.usefixtures("inline_extract")
+def test_a_model_name_with_a_separator_is_loaded_from_the_database_too(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.sop.axis import load_table_cells
+
+    bundle = create_bundle(client)
+    docx = build_docx(p("x") + tbl([["Manufacturer", "Model-Name"], ["Maker X", "Instrument X"]]))
+    document = _upload(client, bundle["id"], docx, "SYNTHETIC_t.docx", "tobe")["document"]
+
+    cells = run_in_session(lambda session: load_table_cells(session, document["id"]))
+
+    assert {cell.text for cell in cells} >= {"Model-Name", "Instrument X"}
+
+
+@pytest.mark.usefixtures("inline_extract")
+def test_a_list_refresh_never_overwrites_a_document_a_person_saved_meanwhile(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy import update
+
+    from app.db import SessionLocal
+    from app.sop import axis
+
+    _add(client, "plant", "Plant B")
+    bundle = create_bundle(client)
+    wi = _upload(client, bundle["id"], synthetic_tobe.build_tobe_wi(), synthetic_tobe.TOBE_WI_FILE_NAME, "tobe")["document"]
+    real_read = axis.read_tobe_axis
+
+    async def read_then_a_person_saves(session: AsyncSession, document: Document, values: object = None) -> AxisRead:
+        read = await real_read(session, document, values)
+        async with SessionLocal() as other:  # 읽은 뒤 쓰기 전에 사람이 저장한다
+            await other.execute(update(Document).where(Document.id == document.id).values(axis_plants=[], axis_source="human"))
+            await other.commit()
+        return read
+
+    monkeypatch.setattr(axis, "read_tobe_axis", read_then_a_person_saves)
+
+    changed = run_in_session(axis.refresh_tobe_axes)  # Plant A를 목록에 더한 것처럼 값이 바뀌어 읽힌 결과가 다르다
+    after = client.get(f"/api/bundles/{bundle['id']}/documents", headers=OWNER).json()["documents"][0]
+
+    assert wi["axis"]["raw"] == "Plant A"
+    assert changed == 0 or after["axis"]["source"] == "human"
+    assert (after["axis"]["source"], after["axis"]["plants"]) == ("human", [])

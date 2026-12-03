@@ -11,7 +11,8 @@ from dataclasses import dataclass, field
 from typing import Annotated, Literal, Protocol
 
 from pydantic import BaseModel, StringConstraints
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.routers.admin import KstDatetime
@@ -27,8 +28,9 @@ AXIS_ALIAS_MAX = 100
 _EMPTY_CELLS = frozenset({"", "n/a", "na", "n a", "none", "-", "–", "해당 없음", "해당없음"})
 _FOLD_RE = re.compile(r"[\s\-_.]+")
 _BUILDING, _FUNCTIONAL_UNIT, _MANUFACTURER, _MODEL_NAME = "building", "functional unit", "manufacturer", "model name"
-# 표를 읽기 전에 DB에서 거를 칸 글 — 이 글이 든 표의 칸만 읽는다(큰 To-be 문서의 칸을 모두 끌어오지 않게)
-_KEY_CELL_TEXTS = (_BUILDING, _MANUFACTURER, _MODEL_NAME)
+# 표를 읽기 전에 DB에서 거를 글조각 — 이 조각이 든 칸의 표만 읽는다(큰 To-be 문서의 칸을 모두 끌어오지 않게). 판정은 아니고 상위 집합이다:
+# 구분 글자(`-` `_` `.` 공백)가 낱말 안에 없는 낱말만 쓰고, 실제 칸 판정은 `_read_tables`(normalize_axis_text) 하나가 한다
+_KEY_CELL_FRAGMENTS = (_BUILDING, _MANUFACTURER, "model")
 
 
 class NamedValue(Protocol):
@@ -258,7 +260,7 @@ async def load_table_cells(session: AsyncSession, document_id: int) -> list[Tabl
         select(Block.table_id)
         .where(
             Block.extraction_id == extraction_id, Block.kind == "table_cell", Block.table_id.is_not(None),
-            func.lower(func.trim(Block.text)).in_(_KEY_CELL_TEXTS),
+            or_(*(func.lower(Block.text).like(f"%{fragment}%") for fragment in _KEY_CELL_FRAGMENTS)),
         )
         .distinct()
     )
@@ -307,18 +309,33 @@ async def apply_auto_axis(session: AsyncSession, document: Document) -> None:
 
 
 async def refresh_tobe_axes(session: AsyncSession) -> int:
-    """목록이 바뀐 뒤 사람이 고치지 않은 To-be 문서의 공장 · 기기를 다시 읽는다(N7-R3). 바뀐 문서 수."""
+    """목록이 바뀐 뒤 사람이 고치지 않은 To-be 문서의 공장 · 기기를 다시 읽는다(N7-R3). 바뀐 문서 수.
+
+    묶음을 잠그지 않으므로 쓰기는 `axis_source`가 human이 아닐 때만 먹는 조건부 UPDATE다 — 그 사이 사람이 저장한 문서는 건드리지 못한다.
+    """
     values = await load_axis_values(session, active_only=True)
-    documents = await session.scalars(
+    documents = list(await session.scalars(
         select(Document).where(
             Document.side == TOBE_SIDE, Document.status == "ready",
             (Document.axis_source.is_(None)) | (Document.axis_source != "human"),
         )
-    )
+    ))
     changed = 0
     for document in documents:
-        if apply_axis_read(document, await read_tobe_axis(session, document, values)):
+        read = await read_tobe_axis(session, document, values)
+        if (list(document.axis_plants), list(document.axis_instruments), document.axis_source, document.axis_raw) == (
+            list(read.plants), list(read.instruments), read.source, read.raw,
+        ):
+            continue
+        result = await session.execute(
+            update(Document)
+            .where(Document.id == document.id, (Document.axis_source.is_(None)) | (Document.axis_source != "human"))
+            .values(axis_plants=list(read.plants), axis_instruments=list(read.instruments), axis_source=read.source, axis_raw=read.raw)
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount:
             changed += 1
+        await session.refresh(document)
     return changed
 
 
@@ -454,24 +471,38 @@ async def list_admin_axis_values(session: AsyncSession) -> AxisValueAdminListOut
     ])
 
 
-async def _ensure_name_free(session: AsyncSession, kind: str, name: str, *, except_id: int | None = None) -> None:
-    """같은 종류에 같은 이름(대소문자 무시)이 있으면 409 axis_value_exists."""
-    taken = await session.scalar(
-        select(AxisValue.id).where(
-            AxisValue.kind == kind, func.lower(AxisValue.name) == name.lower(), AxisValue.id != (except_id or 0)
-        )
-    )
-    if taken is not None:
-        raise_rule(409, "axis_value_exists", value_id=taken)
+def _fold_names(name: str, aliases: Iterable[str]) -> set[str]:
+    return {folded for folded in (normalize_axis_text(item) for item in (name, *aliases)) if folded}
+
+
+async def _ensure_names_free(
+    session: AsyncSession, kind: str, name: str, aliases: Sequence[str], *, except_id: int | None = None
+) -> None:
+    """같은 종류의 다른 값과 이름 · 별칭이 맞추기 정규화(`normalize_axis_text`)로 같아지면 409 axis_value_exists — `Plant-A`와 `Plant A`는 같다."""
+    mine = _fold_names(name, aliases)
+    others = await session.scalars(select(AxisValue).where(AxisValue.kind == kind, AxisValue.id != (except_id or 0)))
+    for other in others:
+        if mine & _fold_names(other.name, other.aliases):
+            raise_rule(409, "axis_value_exists", value_id=other.id)
+
+
+async def _flush_value(session: AsyncSession) -> None:
+    """같은 이름이 동시에 들어와 DB 유일 제약에 걸리면 500이 아니라 같은 409로."""
+    try:
+        await session.flush()
+    except IntegrityError:
+        await session.rollback()
+        raise_rule(409, "axis_value_exists")
 
 
 async def create_axis_value(
     session: AsyncSession, *, kind: str, name: str, aliases: Sequence[str], actor: str
 ) -> AxisValueAdminOut:
-    await _ensure_name_free(session, kind, name)
-    value = AxisValue(kind=kind, name=name, aliases=_dedupe_aliases(aliases), created_by=actor)
+    kept = _dedupe_aliases(aliases)
+    await _ensure_names_free(session, kind, name, kept)
+    value = AxisValue(kind=kind, name=name, aliases=kept, created_by=actor)
     session.add(value)
-    await session.flush()
+    await _flush_value(session)
     await refresh_tobe_axes(session)
     return (await _find_admin_out(session, value.id))
 
@@ -482,14 +513,14 @@ async def update_axis_value(
     value = await session.get(AxisValue, value_id)
     if value is None:
         raise_rule(404, "axis_value_not_found")
-    if name is not None:
-        await _ensure_name_free(session, value.kind, name, except_id=value_id)
-        value.name = name
-    if aliases is not None:
-        value.aliases = _dedupe_aliases(aliases)
+    new_name = name if name is not None else value.name
+    new_aliases = _dedupe_aliases(aliases) if aliases is not None else list(value.aliases)
+    if name is not None or aliases is not None:
+        await _ensure_names_free(session, value.kind, new_name, new_aliases, except_id=value_id)
+    value.name, value.aliases = new_name, new_aliases
     if active is not None:
         value.active = active
-    await session.flush()
+    await _flush_value(session)
     await refresh_tobe_axes(session)
     return await _find_admin_out(session, value_id)
 
