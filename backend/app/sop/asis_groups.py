@@ -124,13 +124,16 @@ def read_key_value(key: str) -> tuple[int, ...] | None:
     return tuple(int(part) for part in parts)
 
 
-def find_order_breaks(lines: Sequence[BreakLine], keys: Sequence[str | None]) -> list[Break]:
+def find_order_breaks(lines: Sequence[BreakLine], keys: Sequence[str | None], *, by_lang: bool = True) -> list[Break]:
     """차례 튐 — 흐름에서 새로 열린 숫자 열쇠가 바로 앞에 열린 같은 언어의 숫자 열쇠보다 작고 그 문서에서 처음 나온 열쇠인 자리.
 
     keys는 줄마다의 묶음 열쇠(derive_group_keys, 흐름 밖 줄은 None)다. 묶기는 바꾸지 않고 짚기만 한다 — 표지 표의 버전 칸 ·
     사양표의 값 칸 · 부록에서 다시 매긴 번호가 여기에 걸리고, 사람이 N16 도구로 바로잡는다. 이미 나온 열쇠가 다시 열리는 것(한/영
     반쪽의 둘째 반쪽)은 튐이 아니다. 사람이 열쇠를 정한 줄(key_start · key_pin)과 사람이 끈 줄(break_dismissed)은 짚지 않는다 —
     그 줄도 "앞에 열린 열쇠"로는 센다.
+
+    by_lang=False는 언어와 상관없이 바로 앞에 열린 숫자 열쇠와 견준다 — 화면은 쓰지 않고, 실자료 점검(check_group_keys)이 두 규칙의
+    ⚠ 수를 나란히 재는 데만 쓴다(사용자 2026-12-04: 숫자만 든 칸 ⚠를 바꿀지 실자료로 케이스 스터디한 뒤 정한다).
     """
     seen: set[str] = set()
     last: dict[str, tuple[tuple[int, ...], int]] = {}  # 언어 → (앞에 열린 숫자 열쇠의 크기, 그 줄)
@@ -143,7 +146,8 @@ def find_order_breaks(lines: Sequence[BreakLine], keys: Sequence[str | None]) ->
         value = read_key_value(key)
         if value is None:
             continue
-        before = last.get(line.lang)
+        bucket = line.lang if by_lang else ""
+        before = last.get(bucket)
         is_settled = (
             getattr(line, "key_start", None) is not None or getattr(line, "key_pin", None) is not None
             or bool(getattr(line, "break_dismissed", False))
@@ -151,7 +155,7 @@ def find_order_breaks(lines: Sequence[BreakLine], keys: Sequence[str | None]) ->
         if key not in seen and before is not None and value < before[0] and not is_settled:
             breaks.append(Break(prev_index=before[1], index=index))
         seen.add(key)
-        last[line.lang] = (value, index)
+        last[bucket] = (value, index)
     return breaks
 
 

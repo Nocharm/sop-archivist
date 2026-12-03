@@ -152,3 +152,25 @@ def test_the_edit_demo_document_has_the_two_breaks_the_smoke_fixes() -> None:
     assert found == [("15.0", "1. Purpose"), ("7.2 kg", "6.2 Overview")]
     assert list(dict.fromkeys(key for key in keys if key)) == ["(front)", "15.0", "1", "4.1", "6.1", "7.2", "6.2"]
     assert keys.count("4.1") == 6  # 제목 + 글머리표 줄 다섯
+
+
+def test_any_language_comparison_catches_a_cover_version_cell_in_a_korean_document() -> None:
+    # 표지 표의 판 번호 15.0이 영어 칸 이름 옆이라 en으로 읽히고, 본문 1은 한글 — 같은 언어끼리는 견주지 않아 ⚠ 없음, 언어 상관없이 보면 ⚠
+    lines = [Line("en"), Line("ko"), Line("ko")]
+    keys = ["15.0", "1", "2"]
+
+    assert find_order_breaks(lines, keys) == []
+    assert find_order_breaks(lines, keys, by_lang=False) == [Break(prev_index=0, index=1)]
+
+
+def test_bilingual_halves_and_interleaved_documents_read_the_same_under_both_rules() -> None:
+    # 한글을 다 쓰고 영어를 다 쓰는 문서 — 영어 반쪽의 번호는 이미 나온 열쇠라 어느 쪽도 ⚠가 아니다
+    halves = [Line("ko"), Line("ko"), Line("ko"), Line("en"), Line("en"), Line("en"), Line("en")]
+    halves_keys = ["1", "2", "3", "1", "2", "3", "4"]
+    # 문단마다 한 · 영이 번갈아 나오는 문서 — 같은 번호가 짝으로 나와 어느 쪽도 ⚠가 아니다
+    mixed = [Line("ko"), Line("en"), Line("ko"), Line("en")]
+    mixed_keys = ["7.1", "7.1", "7.2", "7.2"]
+
+    for lines, keys in ((halves, halves_keys), (mixed, mixed_keys)):
+        assert find_order_breaks(lines, keys) == []
+        assert find_order_breaks(lines, keys, by_lang=False) == []

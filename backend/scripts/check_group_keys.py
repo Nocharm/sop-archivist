@@ -72,6 +72,7 @@ class DocResult:
     counted: int = 0  # 숫자 Step이고 맞춘 줄
     agree: int = 0
     breaks: int = 0
+    breaks_any_lang: int = 0  # 언어와 상관없이 견준 ⚠ 수(바꿀지 정하려고 함께 잰다)
     misses: Counter[str] = field(default_factory=Counter)
 
 
@@ -202,7 +203,10 @@ def check(folder: Path, sheet: Path, layout: SheetLayout) -> tuple[list[DocResul
         seen_docs.add(doc_no or "")
         lines, keys = read_doc_keys(data)
         doc_keys = {key for key in keys if key is not None}
-        result = DocResult(rows=len(rows), breaks=len(find_order_breaks(lines, keys)))
+        result = DocResult(
+            rows=len(rows), breaks=len(find_order_breaks(lines, keys)),
+            breaks_any_lang=len(find_order_breaks(lines, keys, by_lang=False)),
+        )
         for row, index in zip(rows, match_lines(rows, lines), strict=True):
             if index is None:
                 continue
@@ -229,7 +233,7 @@ def format_report(results: Sequence[DocResult], missing: int) -> list[str]:
         misses = " ".join(f"{name}={result.misses[name]}" for name in CATEGORIES if result.misses[name])
         lines.append(
             f"doc{number:02d} rows={result.rows} matched={result.matched} counted={result.counted} agree={result.agree}"
-            f" rate={rate:.3f} breaks={result.breaks}" + (f" {misses}" if misses else "")
+            f" rate={rate:.3f} breaks={result.breaks} breaks_any_lang={result.breaks_any_lang}" + (f" {misses}" if misses else "")
         )
     total = DocResult()
     for result in results:
@@ -238,12 +242,14 @@ def format_report(results: Sequence[DocResult], missing: int) -> list[str]:
         total.counted += result.counted
         total.agree += result.agree
         total.breaks += result.breaks
+        total.breaks_any_lang += result.breaks_any_lang
         total.misses.update(result.misses)
     rate = total.agree / total.counted if total.counted else 0.0
     lines.append(
         f"total docs={len(results)} rows={total.rows} matched={total.matched} counted={total.counted}"
         f" agree={total.agree} rate={rate:.3f} breaks={total.breaks} docs_with_breaks="
-        f"{sum(1 for result in results if result.breaks)} missing_doc_rows={missing} "
+        f"{sum(1 for result in results if result.breaks)} breaks_any_lang={total.breaks_any_lang}"
+        f" docs_with_breaks_any_lang={sum(1 for result in results if result.breaks_any_lang)} missing_doc_rows={missing} "
         + " ".join(f"{name}={total.misses[name]}" for name in CATEGORIES)
     )
     return lines
