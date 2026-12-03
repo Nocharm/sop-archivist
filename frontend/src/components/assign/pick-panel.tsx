@@ -38,6 +38,8 @@ interface PickPanelProps {
   candidates: readonly RecommendCandidate[];
   /** 추천을 받지 못했다 - 나무에서 고르는 길은 그대로 돈다 */
   recommendFailed: boolean;
+  /** 추천을 다시 받는 중 - 보이는 후보는 흐리게, 누를 수 없다 */
+  recommendLoading: boolean;
   /** Enter가 첫 추천으로 보내는가(이 묶음에서 나무로 고른 섹션이 없다) */
   enterOnFirst: boolean;
   bundleJustification: string;
@@ -88,7 +90,7 @@ export function PickPanel(props: PickPanelProps) {
               <p className="asg-clamp text-[13px] text-ink-2">{subject.entry.group.heading_text}</p>
             </header>
 
-            <RecommendList candidates={props.candidates} failed={props.recommendFailed} enterOnFirst={props.enterOnFirst} nodeIndex={nodeIndex} disabled={!canWrite} onPick={props.onPickCandidate} />
+            <RecommendList candidates={props.candidates} failed={props.recommendFailed} loading={props.recommendLoading} enterOnFirst={props.enterOnFirst} nodeIndex={nodeIndex} disabled={!canWrite} onPick={props.onPickCandidate} />
 
             <div className="grid gap-1.5">
               <div className="flex min-w-0 items-center gap-2">

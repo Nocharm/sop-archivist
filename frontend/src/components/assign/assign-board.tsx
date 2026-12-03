@@ -44,6 +44,7 @@ import {
   listPendingPicks,
   listPickSources,
   moveCursor,
+  isPickedForSubject,
   pickAssignTarget,
   pickGroup,
   pickRecommendPage,
@@ -170,6 +171,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGro
   // 추천은 고른 것 가운데 첫 묶음의 것 - 그 묶음이 든 100개 덩이를 한 번에 묻는다(덩이 안에서 움직이면 다시 묻지 않는다)
   const recommendations = useRecommendations(bundleId, pickRecommendPage(order, headEntry?.group.id ?? null), tobeFilter, view.revision);
   const candidates = (headEntry === undefined ? undefined : recommendations.byGroup.get(headEntry.group.id)) ?? NO_CANDIDATES;
+  // 나무에서 고른 섹션이 지금 고름의 것인가 - Shift로 넓혀 커서가 옮겨 가도 고를 때의 묶음이 고름 안에 있으면 그렇다
+  const pickedForSubject = isPickedForSubject(pick, pickedFor);
 
   useScrollIntoView(scrollTo);
   // 보내지 못해 멈춘 쓰기가 있으면 떠나기 전에 묻는다 - 떠나면 그 쓰기는 사라진다
@@ -218,20 +221,23 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGro
   }
 
   /**
-   * 보낸다 - chosen(숫자 글쇠 · 추천 누르기)이 있으면 그 추천으로. 없으면 이 묶음에서 나무로 고른 섹션, 그다음 첫 추천, 그다음 전에 고른 섹션
-   * (pickAssignTarget). 또 보내기는 늘 고른 섹션이다. advance면 다음 미배정으로 간다(글쇠로 보냈을 때)
+   * 보낸다 - chosen(숫자 글쇠 · 추천 누르기)이 있으면 그 추천으로. 없으면 지금 고름에서 나무로 고른 섹션, 그다음 첫 추천, 그다음 전에 고른 섹션
+   * (pickAssignTarget). 추천을 다시 받는 중이면 추천으로는 보내지 않는다(보이는 후보가 낡았을 수 있다). 또 보내기는 늘 고른 섹션이다.
+   * advance면 다음 미배정으로 간다(글쇠로 보냈을 때)
    */
   function assign(mode: "set" | "add", advance: boolean, chosen?: RecommendCandidate) {
+    if (chosen !== undefined && recommendations.isLoading) return;
     const target =
       chosen !== undefined
         ? { nodeId: chosen.node_id, origin: "recommended" as MappingOrigin }
         : mode === "set"
-          ? pickAssignTarget(candidates, pickedNodeId, pickedFor === pick.cursor)
+          ? pickAssignTarget({ candidates, isLoading: recommendations.isLoading, pickedNodeId, pickedForSubject })
           : pickedNodeId === null
             ? null
             : { nodeId: pickedNodeId, origin: "human" as MappingOrigin };
     if (target === null) {
-      showToast(t("assign.needNode"), "info");
+      // 추천을 받는 중이면 말없이 둔다 - 곧 후보가 오거나 나무에서 고를 수 있다
+      if (!recommendations.isLoading) showToast(t("assign.needNode"), "info");
       return;
     }
     if (!send(sources, [{ kind: "node", node_id: target.nodeId }], mode, target.origin)) return;
@@ -392,7 +398,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGro
           pickedNodeId={pickedNodeId}
           candidates={candidates}
           recommendFailed={recommendations.failed}
-          enterOnFirst={pickedNodeId === null || pickedFor !== pick.cursor}
+          recommendLoading={recommendations.isLoading}
+          enterOnFirst={!pickedForSubject}
           bundleJustification={bundle?.default_justification ?? ""}
           extraDraft={extraDraft}
           phrases={phrases.data?.phrases ?? []}

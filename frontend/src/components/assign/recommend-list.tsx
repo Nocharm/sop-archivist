@@ -15,6 +15,8 @@ interface RecommendListProps {
   candidates: readonly RecommendCandidate[];
   /** 추천을 받지 못했다 */
   failed: boolean;
+  /** 다시 받는 중 - 보이는 후보는 앞 답의 것이라 흐리게 두고 누를 수 없게 한다(글쇠도 듣지 않는다 - 판이 막는다) */
+  loading: boolean;
   /** Enter가 첫 후보로 보내는가(이 묶음에서 나무로 고른 섹션이 없다) */
   enterOnFirst: boolean;
   nodeIndex: NodeIndex;
@@ -25,7 +27,7 @@ interface RecommendListProps {
 
 const PICK_KEYS = ["pick_1", "pick_2", "pick_3"] as const;
 
-export function RecommendList({ candidates, failed, enterOnFirst, nodeIndex, disabled, onPick }: RecommendListProps) {
+export function RecommendList({ candidates, failed, loading, enterOnFirst, nodeIndex, disabled, onPick }: RecommendListProps) {
   const { t } = useI18n();
   if (candidates.length === 0) {
     return (
@@ -39,14 +41,14 @@ export function RecommendList({ candidates, failed, enterOnFirst, nodeIndex, dis
     );
   }
   return (
-    <div className="grid gap-1.5">
+    <div className={`grid gap-1.5 transition-opacity ${loading ? "opacity-50" : ""}`} aria-busy={loading}>
       <h3 className="text-xs font-semibold text-ink-3">{t("assign.recommend.title")}</h3>
-      <ol className="grid gap-1" data-testid="assign-recommend">
+      <ol className="grid gap-1" data-testid="assign-recommend" data-loading={loading ? "" : undefined}>
       {candidates.slice(0, PICK_KEYS.length).map((candidate, index) => {
         const info = nodeIndex.get(candidate.node_id);
         return (
           <li key={candidate.node_id}>
-            <button type="button" className="asg-candidate" disabled={disabled} data-testid={`assign-recommend-${index + 1}`} data-node={candidate.node_id} onClick={() => onPick(candidate)}>
+            <button type="button" className="asg-candidate" disabled={disabled || loading} data-testid={`assign-recommend-${index + 1}`} data-node={candidate.node_id} onClick={() => onPick(candidate)}>
               <kbd>{formatAssignKey(PICK_KEYS[index])}</kbd>
               <span className="min-w-0">
                 <span className="asg-key">{formatNodeLabelWithDoc(candidate.node_id, nodeIndex)}</span>
@@ -59,7 +61,7 @@ export function RecommendList({ candidates, failed, enterOnFirst, nodeIndex, dis
                     {t(`assign.recommend.basis.${basis}`)}
                   </span>
                 ))}
-                {index === 0 && enterOnFirst && <kbd data-testid="assign-recommend-enter">{formatAssignKey("assign")}</kbd>}
+                {index === 0 && enterOnFirst && !loading && <kbd data-testid="assign-recommend-enter">{formatAssignKey("assign")}</kbd>}
               </span>
             </button>
           </li>

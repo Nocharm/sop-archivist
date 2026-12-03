@@ -25,6 +25,7 @@ import {
   findNextUnassigned,
   formatNodeLabel,
   formatNodeLabelWithDoc,
+  isPickedForSubject,
   keepVisiblePick,
   pickAssignTarget,
   pickRecommendPage,
@@ -410,13 +411,28 @@ describe("section suggestions", () => {
     expect(pickRecommendPage(order, 999)).toEqual([999]); // 거름에 가린 묶음이어도 그 묶음은 묻는다
   });
 
-  it("sends Enter to the section picked for this group, else the first suggestion, else the section picked before", () => {
+  it("sends Enter to the section picked for this pick, else the first suggestion, else the section picked before", () => {
     const candidates = [{ node_id: 7, basis: ["text" as const] }, { node_id: 8, basis: ["text" as const] }];
+    const target = (pickedNodeId: number | null, pickedForSubject: boolean, isLoading = false, list = candidates) => pickAssignTarget({ candidates: list, isLoading, pickedNodeId, pickedForSubject });
 
-    expect(pickAssignTarget(candidates, 3, true)).toEqual({ nodeId: 3, origin: "human" });
-    expect(pickAssignTarget(candidates, 3, false)).toEqual({ nodeId: 7, origin: "recommended" });
-    expect(pickAssignTarget(candidates, null, false)).toEqual({ nodeId: 7, origin: "recommended" });
-    expect(pickAssignTarget([], 3, false)).toEqual({ nodeId: 3, origin: "human" });
-    expect(pickAssignTarget([], null, false)).toBeNull();
+    expect(target(3, true)).toEqual({ nodeId: 3, origin: "human" });
+    expect(target(3, false)).toEqual({ nodeId: 7, origin: "recommended" });
+    expect(target(null, false)).toEqual({ nodeId: 7, origin: "recommended" });
+    expect(target(3, false, false, [])).toEqual({ nodeId: 3, origin: "human" });
+    expect(target(null, false, false, [])).toBeNull();
+    // 다시 받는 중에는 낡은 첫 추천으로 보내지 않는다 - 지금 고름에서 나무로 고른 섹션만
+    expect(target(null, false, true)).toBeNull();
+    expect(target(3, false, true)).toBeNull();
+    expect(target(3, true, true)).toEqual({ nodeId: 3, origin: "human" });
+  });
+
+  it("keeps a tree pick with the pick after Shift widens it and moves the cursor", () => {
+    const picked = { ...EMPTY_PICK, cursor: 101, anchor: 101, groups: [101] };
+    const widened = { ...picked, cursor: 102, groups: [101, 102] };
+
+    expect(isPickedForSubject(picked, 101)).toBe(true);
+    expect(isPickedForSubject(widened, 101)).toBe(true);
+    expect(isPickedForSubject({ ...EMPTY_PICK, cursor: 103, anchor: 103, groups: [103] }, 101)).toBe(false);
+    expect(isPickedForSubject(picked, null)).toBe(false);
   });
 });

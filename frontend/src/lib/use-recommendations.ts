@@ -1,5 +1,5 @@
 // 배정 화면의 섹션 추천 - 고른 묶음이 든 100개 덩이(보이는 목록 차례)를 한 번에 묻고, 덩이 안에서 움직이면 다시 묻지 않는다.
-// 매핑이 바뀌면(revision) 앞 묶음 가산이 달라지니 다시 묻는다 - 다시 묻는 동안에는 앞의 후보가 그대로 보인다(깜박이지 않게).
+// 매핑이 바뀌면(revision) 앞 묶음 가산이 달라지니 다시 묻는다 - 다시 묻는 동안에는 앞의 후보가 흐리게 보이고(깜박이지 않게) isLoading이 참이다.
 // 추천은 읽기만 한다. 받지 못해도 화면은 나무에서 고르는 길로 돈다(AI 없이 · 추천 없이 도는 화면, G16).
 "use client";
 
@@ -13,6 +13,8 @@ export interface RecommendationsState {
   byGroup: ReadonlyMap<number, readonly RecommendCandidate[]>;
   /** 받기가 실패했다(이전 후보는 남는다) */
   failed: boolean;
+  /** 지금 열쇠(덩이 · 거름 · revision)의 답을 아직 받지 못했다 - 보이는 후보는 앞 열쇠의 것이라 흐리게 두고 글쇠로 보내지 않는다 */
+  isLoading: boolean;
 }
 
 const NO_GROUPS: ReadonlyMap<number, readonly RecommendCandidate[]> = new Map();
@@ -29,5 +31,6 @@ export function useRecommendations(bundleId: number, groupIds: readonly number[]
   return {
     byGroup: items === undefined ? NO_GROUPS : new Map(items.map((item) => [item.group_id, item.candidates])),
     failed: loaded.error !== null,
+    isLoading: loaded.isLoading,
   };
 }

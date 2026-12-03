@@ -507,12 +507,27 @@ export function pickRecommendPage(order: readonly number[], anchor: number | nul
   return order.slice(start, start + size);
 }
 
+/** 나무에서 고른 섹션이 지금 고름의 것인가 - 고를 때의 커서 묶음이 아직 고른 묶음들 안에 있다(Shift로 넓혀 커서가 옮겨 가도 그대로) */
+export function isPickedForSubject(pick: PickState, pickedFor: number | null): boolean {
+  return pickedFor !== null && pick.groups.includes(pickedFor);
+}
+
+export interface AssignTargetInput {
+  candidates: readonly RecommendCandidate[];
+  /** 추천을 다시 받는 중 - 보이는 후보가 낡았을 수 있어 첫 추천으로 보내지 않는다 */
+  isLoading: boolean;
+  pickedNodeId: number | null;
+  /** 나무에서 고른 섹션이 지금 고름의 것(isPickedForSubject) */
+  pickedForSubject: boolean;
+}
+
 /**
- * Enter · Assign이 보낼 섹션 - 이 묶음을 고른 뒤 나무에서 고른 섹션(pickedForSubject)이 있으면 그것, 없으면 첫 추천, 추천도 없으면 전에 고른 섹션.
- * 추천으로 보낸 것만 origin이 recommended다(나무에서 고른 것은 human)
+ * Enter · Assign이 보낼 섹션 - 지금 고름에서 나무로 고른 섹션이 있으면 그것, 없으면 첫 추천(받는 중이면 없음), 추천도 없으면 전에 고른 섹션.
+ * 여러 묶음을 골랐으면 첫 묶음의 추천이다. 추천으로 보낸 것만 origin이 recommended다(나무에서 고른 것은 human). 보낼 곳이 없으면 null
  */
-export function pickAssignTarget(candidates: readonly RecommendCandidate[], pickedNodeId: number | null, pickedForSubject: boolean): { nodeId: number; origin: MappingOrigin } | null {
+export function pickAssignTarget({ candidates, isLoading, pickedNodeId, pickedForSubject }: AssignTargetInput): { nodeId: number; origin: MappingOrigin } | null {
   if (pickedNodeId !== null && pickedForSubject) return { nodeId: pickedNodeId, origin: "human" };
+  if (isLoading) return null;
   const first = candidates[0];
   if (first !== undefined) return { nodeId: first.node_id, origin: "recommended" };
   return pickedNodeId === null ? null : { nodeId: pickedNodeId, origin: "human" };
