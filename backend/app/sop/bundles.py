@@ -146,6 +146,8 @@ async def create_bundle(
     session.add(bundle)
     await session.flush()
     bundle.code = format_bundle_code(bundle.id)
+    # 코드를 바로 DB에 쓴다 — 쓰지 않은 채 같은 세션이 묶음을 다시 읽으면(lock_bundle의 refresh) 임시 값으로 되돌아간다
+    await session.flush()
     session.add(BundleMember(bundle_id=bundle.id, login_id=actor, role=OWNER_ROLE, added_by=actor))
     record_event(session, bundle_id=bundle.id, actor=actor, kind="bundle.create", payload={"output_lang": output_lang})
     return bundle
@@ -169,18 +171,26 @@ async def update_bundle(
     record_event(session, bundle_id=bundle.id, actor=actor, kind="bundle.update", payload={"fields": changed})
 
 
-async def _count_owners(session: AsyncSession, bundle_id: int) -> int:
-    return await session.scalar(
-        select(func.count()).select_from(BundleMember).where(
-            BundleMember.bundle_id == bundle_id, BundleMember.role == OWNER_ROLE
+async def _has_other_active_owner(session: AsyncSession, bundle_id: int, login_id: str) -> bool:
+    """login_id 말고도 묶음을 열 수 있는 owner가 있는가 — 퇴직했거나 직원 목록에 없는 owner는 세지 않는다(묶음을 열지 못한다)."""
+    other = await session.scalar(
+        select(BundleMember.login_id)
+        .join(Employee, Employee.login_id == BundleMember.login_id)
+        .where(
+            BundleMember.bundle_id == bundle_id,
+            BundleMember.role == OWNER_ROLE,
+            BundleMember.login_id != login_id,
+            Employee.active.is_(True),
         )
-    ) or 0
+        .limit(1)
+    )
+    return other is not None
 
 
 async def put_member(
     session: AsyncSession, bundle: Bundle, *, revision: int, login_id: str, role: str, actor: str
 ) -> None:
-    """구성원을 더하거나, 이미 있으면 역할을 바꾼다. 마지막 owner를 editor로 내리지는 못한다."""
+    """구성원을 더하거나, 이미 있으면 역할을 바꾼다. 묶음을 열 수 있는 마지막 owner를 editor로 내리지는 못한다."""
     await lock_bundle(session, bundle)
     check_revision("bundle", bundle.id, revision, bundle.revision)
     member = await session.get(BundleMember, (bundle.id, login_id))
@@ -199,7 +209,7 @@ async def put_member(
     else:
         if member.role == role:
             return
-        if member.role == OWNER_ROLE and await _count_owners(session, bundle.id) <= 1:
+        if member.role == OWNER_ROLE and not await _has_other_active_owner(session, bundle.id, login_id):
             raise_rule(409, "last_owner")
         payload = {"login_id": login_id, "from": member.role, "to": role}
         kind = "member.role"
@@ -209,13 +219,13 @@ async def put_member(
 
 
 async def remove_member(session: AsyncSession, bundle: Bundle, *, revision: int, login_id: str, actor: str) -> None:
-    """구성원을 뺀다. owner가 0명이 되는 삭제는 거절한다."""
+    """구성원을 뺀다. 묶음을 열 수 있는 owner(활성 직원)가 0명이 되는 삭제는 거절한다."""
     await lock_bundle(session, bundle)
     check_revision("bundle", bundle.id, revision, bundle.revision)
     member = await session.get(BundleMember, (bundle.id, login_id))
     if member is None:
         raise_rule(404, "member_not_found")
-    if member.role == OWNER_ROLE and await _count_owners(session, bundle.id) <= 1:
+    if member.role == OWNER_ROLE and not await _has_other_active_owner(session, bundle.id, login_id):
         raise_rule(409, "last_owner")
     payload = {"login_id": login_id, "role": member.role}
     await session.delete(member)

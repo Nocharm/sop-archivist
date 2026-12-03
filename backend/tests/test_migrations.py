@@ -11,6 +11,7 @@ from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
+from alembic.util import CommandError
 from sqlalchemy import Column, Engine, Integer, MetaData, Table, create_engine, event, inspect, text
 from sqlalchemy.exc import IntegrityError
 
@@ -249,6 +250,33 @@ def test_startup_refuses_a_v1_database_whose_revision_number_v2_reuses(tmp_path:
         run_migrations(_async_url(db_path))
 
     assert "bundles" not in _list_tables(db_path)
+
+
+def test_startup_refuses_a_v1_database_from_before_its_sop_tables(tmp_path: pathlib.Path) -> None:
+    # v1의 첫 리비전들(SOP 표가 생기기 전)에는 unit_decisions도 bundles도 없다 — 리비전이 찍혔는데 v2 기준선의 표가 없으면 옛 DB다
+    db_path = tmp_path / "v1_early.db"
+    _make_old_db(db_path, "0003", ("employees",))
+
+    with pytest.raises(OldSchemaError):
+        run_migrations(_async_url(db_path))
+
+
+def test_a_v2_database_newer_than_this_code_is_not_called_v1(tmp_path: pathlib.Path) -> None:
+    # 이미지를 되돌리면 DB의 리비전이 코드보다 앞선다 — "DB를 비우라"는 안내가 나가면 안 되고 Alembic의 오류로 멈춘다
+    db_path = tmp_path / "v2_newer.db"
+    run_migrations(_async_url(db_path))
+    engine = create_engine(_sync_url(db_path))
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE alembic_version SET version_num = '0005'"))
+    finally:
+        engine.dispose()
+
+    with pytest.raises(CommandError) as raised:
+        run_migrations(_async_url(db_path))
+
+    assert "0005" in str(raised.value) and "wipe" not in str(raised.value)
+    assert "bundles" in _list_tables(db_path)
 
 
 def test_lifespan_logs_one_line_and_stops_on_an_old_database(

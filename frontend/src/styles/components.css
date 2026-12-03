@@ -1884,7 +1884,7 @@
   .picker-more { padding: 8px 10px; }
 }
 
-/* ---- Assign: Old 조각 ‖ New 원문 나란히(설계 2026-11-09-assign-unified §3, docs/architecture/decisions.md) ---- */
+/* ---- Assign: Old 조각 ‖ New 원문 나란히(설계 2026-11-09-assign-unified §3, 태그 `v1-final`의 docs/architecture/decisions.md) ---- */
 @layer components {
   .assign-desk { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; min-width: 0; min-height: 0; padding: 10px 14px 14px; background: var(--bg); }
   /* 실패해 멈춘 명령의 알림 한 줄 - 위쪽 줄과 두 문서 사이에 제 줄을 얻는다(문서를 덮지 않는다) */

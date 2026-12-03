@@ -134,3 +134,41 @@ def test_predicates_catch_the_bad_form_only(predicate: Predicate, bad: str, good
 def test_noqa_pattern_needs_text_after_the_codes() -> None:
     assert BARE_NOQA.search("x = 1  # noqa: F401")
     assert not BARE_NOQA.search("x = 1  # noqa: F401 -- fixture found by name")
+
+
+def _list_rule_codes() -> dict[str, str]:
+    """Every literal code passed to raise_rule under app/ -> the first `file:line` that raises it."""
+    codes: dict[str, str] = {}
+    for path in sorted(APP.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not (isinstance(node, ast.Call) and ast.unparse(node.func).rsplit(".", 1)[-1] == "raise_rule"):
+                continue
+            if len(node.args) >= 2 and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str):
+                codes.setdefault(node.args[1].value, f"{_rel(path)}:{node.lineno}")
+    return codes
+
+
+def _read_message_keys(source: str, name: str) -> set[str]:
+    """Keys of the `const <name> … = { … };` block of frontend i18n-messages.ts."""
+    block = re.search(rf"^const {name}\b[^\n]*= \{{\n(.*?)^\}};", source, re.MULTILINE | re.DOTALL)
+    assert block, f"`const {name} = {{ … }};` not found in i18n-messages.ts — update this test's pattern with it"
+    return set(re.findall(r'^  "([^"]+)":', block.group(1), re.MULTILINE))
+
+
+def test_every_rule_code_has_a_message_in_both_languages() -> None:
+    """A rejection the screen cannot name falls back to the bare status text ("Conflict", "Forbidden").
+
+    How to fix: add `"rule.<code>": "<sentence>"` to both `en` and `ko` in frontend/src/lib/i18n-messages.ts in the same
+    commit as the raise_rule call (context values are available as {name} in the sentence).
+    """
+    codes = _list_rule_codes()
+    source = (APP.parents[1] / "frontend" / "src" / "lib" / "i18n-messages.ts").read_text(encoding="utf-8")
+    missing = [
+        f"{lang} rule.{code} (raised at {where})"
+        for lang in ("en", "ko")
+        for code, where in sorted(codes.items())
+        if f"rule.{code}" not in _read_message_keys(source, lang)
+    ]
+
+    assert codes, "no raise_rule call found under app/ — the collector no longer matches how rejections are raised"
+    assert missing == [], f"Add these messages to frontend/src/lib/i18n-messages.ts: {missing}"

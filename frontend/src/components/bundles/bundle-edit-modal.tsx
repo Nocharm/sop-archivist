@@ -42,7 +42,8 @@ export function BundleEditModal({ bundle, onClose }: { bundle: Bundle; onClose: 
 
   return (
     <Modal
-      testId="bundle-edit"
+      // 창을 여는 단추가 bundle-edit이라 창은 따로 부른다(같은 testid면 닫힘을 기다릴 수 없다)
+      testId="bundle-edit-window"
       title={t("bundles.edit")}
       size="md"
       onClose={onClose}

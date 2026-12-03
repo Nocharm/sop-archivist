@@ -163,6 +163,22 @@ def test_seed_bundles_are_listed_only_for_reference_managers(client: TestClient)
     assert _list_ids(client, OWNER) == [bundle["id"]]
 
 
+def test_no_stored_bundle_keeps_the_temporary_code(client: TestClient) -> None:
+    # 만든 직후 같은 세션에서 쓰는 길(시드)과 API로 만든 뒤 구성원을 더하는 길 모두 BND 코드로 남는다
+    from scripts.seed_v2_demo import seed_demo_bundles
+
+    seeded = run_in_session(seed_demo_bundles)
+    made = create_bundle(client, "SYNTHETIC via API")
+    add_member(client, made["id"], "qa.lead")
+
+    async def _load_codes(session: AsyncSession) -> dict[int, str]:
+        return {bundle.id: bundle.code for bundle in await session.scalars(select(Bundle))}
+
+    codes = run_in_session(_load_codes)
+    assert set(codes) == {*seeded, made["id"]}
+    assert all(code == f"BND-{bundle_id:04d}" for bundle_id, code in codes.items()), codes
+
+
 def test_list_is_newest_first(client: TestClient) -> None:
     first = create_bundle(client, "SYNTHETIC first")
     second = create_bundle(client, "SYNTHETIC second")
@@ -275,6 +291,24 @@ def test_the_last_owner_cannot_leave_or_step_down(client: TestClient) -> None:
     for response in (removed, demoted):
         assert (response.status_code, response.json()["detail"]) == (409, {"code": "last_owner"})
     assert get_bundle(client, bundle["id"])["revision"] == 2
+
+
+def test_an_owner_who_left_does_not_count_as_the_last_owner(client: TestClient) -> None:
+    # 퇴직한 owner는 묶음을 열지 못한다 — 그 사람만 남기고 활성 owner가 빠지거나 내려가면 아무도 고칠 수 없다
+    bundle = create_bundle(client)
+    add_member(client, bundle["id"], "qa.lead", "owner")
+    update_row(Employee, "qa.lead", active=False)
+    url = f"/api/bundles/{bundle['id']}/members"
+
+    removed = client.delete(f"{url}/qa.member", params={"revision": 2}, headers=OWNER)
+    demoted = client.post(url, json={"revision": 2, "login_id": "qa.member", "role": "editor"}, headers=OWNER)
+    left_out = client.delete(f"{url}/qa.lead", params={"revision": 2}, headers=OWNER)
+
+    for response in (removed, demoted):
+        assert (response.status_code, response.json()["detail"]) == (409, {"code": "last_owner"})
+    # 퇴직한 owner를 빼는 것은 된다 — 활성 owner가 남는다
+    assert left_out.status_code == 200, left_out.text
+    assert [(m["login_id"], m["role"]) for m in left_out.json()["members"]] == [("qa.member", "owner")]
 
 
 def test_member_must_be_an_active_employee(client: TestClient) -> None:

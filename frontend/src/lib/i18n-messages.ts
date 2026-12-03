@@ -357,6 +357,7 @@ const en = {
   "documents.versionClear": "Clear version",
   "documents.colVersion": "Version",
   "rule.revision_conflict": "Someone changed this first. The latest version is loaded; try again.",
+  "rule.inactive_account": "Your account is not active in the directory.",
   "rule.role_required": "Only the bundle's owner can do this.",
   "rule.bundle_not_found": "This bundle does not exist or you are not a member.",
   "assign.queue.chip": "Queued {n}",
@@ -424,7 +425,7 @@ const en = {
   "bundles.lang.ko": "Korean",
   "bundles.lang.en": "English",
   "members.noAccess": "No access",
-  "rule.last_owner": "A bundle needs at least one owner.",
+  "rule.last_owner": "A bundle needs at least one owner who can open it.",
   "rule.member_not_found": "That person is not a member of this bundle.",
   "rule.too_many_members": "A bundle can have up to {limit} members.",
 };
@@ -786,6 +787,7 @@ const ko: Record<MessageKey, string> = {
   "documents.versionClear": "버전 비우기",
   "documents.colVersion": "버전",
   "rule.revision_conflict": "다른 사람이 먼저 바꿨습니다. 최신 내용을 불러왔으니 다시 해 보세요.",
+  "rule.inactive_account": "직원 디렉터리에서 활성 계정이 아닙니다.",
   "rule.role_required": "Bundle의 Owner만 할 수 있습니다.",
   "rule.bundle_not_found": "없는 Bundle이거나 구성원이 아닙니다.",
   "assign.queue.chip": "대기 {n}",
@@ -853,7 +855,7 @@ const ko: Record<MessageKey, string> = {
   "bundles.lang.ko": "한국어",
   "bundles.lang.en": "영어",
   "members.noAccess": "No access",
-  "rule.last_owner": "Bundle에는 Owner가 한 명 이상 있어야 합니다.",
+  "rule.last_owner": "Bundle을 열 수 있는 Owner가 한 명 이상 있어야 합니다.",
   "rule.member_not_found": "이 Bundle의 구성원이 아닌 사람입니다.",
   "rule.too_many_members": "Bundle의 구성원은 {limit}명까지입니다.",
 };

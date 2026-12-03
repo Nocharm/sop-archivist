@@ -17,7 +17,6 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from alembic.script import ScriptDirectory
 from sqlalchemy import MetaData, func, inspect, pool, select
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -62,11 +61,10 @@ async def _drop_every_table() -> None:
 def _rebuild_schema() -> None:
     # URL은 env.py가 settings.database_url에서 가져온다 — 앱 엔진과 같은 대상
     config = Config(str(_ALEMBIC_INI))
-    revision, has_v1_table = asyncio.run(read_schema_state(settings.database_url))
-    known = {script.revision for script in ScriptDirectory.from_config(config).walk_revisions()}
-    if revision is not None and (revision not in known or has_v1_table):
+    state = asyncio.run(read_schema_state(settings.database_url))
+    if state.is_v1:
         asyncio.run(_drop_every_table())
-        print(f"schema  dropped the old v1 tables (revision {revision})")
+        print(f"schema  dropped the old v1 tables (revision {state.revision})")
     else:
         command.downgrade(config, "base")
     run_migrations()

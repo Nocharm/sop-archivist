@@ -88,13 +88,13 @@ export async function run() {
     await page.locator('[data-testid="members"]').waitFor({ state: "detached", timeout: T });
 
     await page.locator('[data-testid="bundle-edit"]').click();
-    await wait(page, "bundle-edit");
+    await wait(page, "bundle-edit-window");
     check("the title is ready to edit", (await page.locator('[data-testid="bundle-edit-title"]').inputValue()) === SEED_KO_TITLE);
     const lang = await getText(page, "bundle-edit-lang");
     check("the output language is shown but fixed", lang.includes("Korean") && lang.includes("Cannot be changed"), lang);
     check("Save is off until something changes", await page.locator('[data-testid="bundle-edit-save"]').isDisabled());
     await page.locator('[data-testid="bundle-edit-cancel"]').click();
-    await page.locator('[data-testid="bundle-edit"]').waitFor({ state: "detached", timeout: T });
+    await page.locator('[data-testid="bundle-edit-window"]').waitFor({ state: "detached", timeout: T });
   });
 
   await runStep("bundles: an editor reads the members and cannot edit the bundle", { devUser: "qa.lead" }, async ({ page }) => {

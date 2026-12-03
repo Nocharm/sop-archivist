@@ -23,6 +23,8 @@ def test_seed_makes_one_korean_and_one_english_bundle(client: TestClient) -> Non
         (demo.title, demo.output_lang, "owner") for demo in DEMO_BUNDLES
     )
     assert {row["output_lang"] for row in listed} == {"ko", "en"}
+    # 시드는 만든 직후 같은 세션에서 구성원을 더한다 — 그 다시 읽기에 임시 코드가 되살아나지 않는다
+    assert all(row["code"] == f"BND-{row['id']:04d}" for row in listed), [row["code"] for row in listed]
     assert all(row["title"].startswith("SYNTHETIC") for row in listed)
     detail = client.get(f"/api/bundles/{first[0]}", headers=EDITOR).json()
     assert [(member["login_id"], member["role"]) for member in detail["members"]] == [
