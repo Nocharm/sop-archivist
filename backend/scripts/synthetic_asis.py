@@ -5,6 +5,10 @@
 - 영어만: 묶음 출력 언어가 ko면 문서 전체가 영어로 대신 보인다(경고 no_output_language_lines).
 - 한/영 반쪽: 한글 7.1~7.3 뒤 영어 7.1~7.3 · 7.4, 영어 반쪽 머리에 번호 없는 글 한 줄 — 같은 번호는 한 묶음이고 7.4만 영어다.
 
+섹션 추천(N08)을 보이는 넷째 문서 `RECOMMEND_DEMO_DOCUMENT`(저울 점검, 한/영 연달아 7.1~7.5)는 합성 To-be WI-QA-0201
+(scripts/synthetic_tobe.py)의 단계 글을 옮겨 적은 옛 SOP 꼴이다 — 7.1~7.4는 1.1 · 1.2 · 2.1 · Chapter 3과 글이 거의 같고, 7.5는 글이
+애매하다(앞 묶음이 간 곳이 1순위를 가른다). 시드는 올리지 않고 추천 시험과 배정 화면 스모크가 제 묶음에 올린다.
+
 파일로 쓰기(배정 화면 스모크가 자기 묶음에 올린다): `python -m scripts.synthetic_asis <폴더>`.
 """
 
@@ -89,6 +93,28 @@ def build_separate_sop() -> bytes:
     return synthetic_docx.save_docx(document)
 
 
+def build_balance_check_sop() -> bytes:
+    document = synthetic_docx.new_docx("SOP-QA-0114", "Balance check")
+    add = synthetic_docx.add_paragraphs
+    add(document, "이 절차서는 합성 저울의 일일 점검을 정한다.", "This procedure defines the daily check of the synthetic balance.")
+    add(document, "7.1 저울 수평 확인", "7.1 Check the balance level", style="Heading 2")
+    add(document, "Instrument X의 수평계를 본다.", "Look at the level indicator of Instrument X.")
+    add(document, "수평 나사를 돌려 기포를 가운데에 맞춘다.", "Turn the leveling feet until the bubble is centered.")
+    add(document, "7.2 영점 맞추기", "7.2 Zero the balance", style="Heading 2")
+    add(document, "표시가 안정될 때까지 기다린다.", "Wait until the display is stable.")
+    add(document, "영점 단추를 누르고 표시가 0.0000 g인지 확인한다.", "Press the zero key and confirm that the display shows 0.0000 g.")
+    add(document, "7.3 시료 무게 재기", "7.3 Weigh the sample", style="Heading 2")
+    add(document, "시료 용기를 저울판 가운데에 올린다.", "Place the sample container on the center of the pan.")
+    add(document, "표시된 값을 기록지에 적는다.", "Write the displayed value on the record sheet.")
+    add(document, "7.4 정리", "7.4 Cleanup", style="Heading 2")
+    add(document, "저울판을 마른 천으로 닦고 쓴 천을 지정된 통에 버린다.", "Wipe the pan with a dry wipe and discard it in the designated bin.")
+    add(document, "7.5 마치기", "7.5 Finish", style="Heading 2")
+    add(document, "관리자에게 알리고 기록을 보관한다.", "Tell the supervisor and keep the record.")
+    return synthetic_docx.save_docx(document)
+
+
+RECOMMEND_DEMO_DOCUMENT = DemoDocument("SYNTHETIC_asis_balance_check.docx", "asis", build_balance_check_sop)
+
 # 시드가 묶음마다 이 차례로 올린다(scripts.seed_v2_demo.seed_asis_documents)
 ASIS_DEMO_DOCUMENTS: tuple[DemoDocument, ...] = (
     DemoDocument("SYNTHETIC_asis_ko_en_interleaved.docx", "asis", build_interleaved_sop),
@@ -101,5 +127,5 @@ if __name__ == "__main__":
     if len(sys.argv) != 2:
         print("usage: python -m scripts.synthetic_asis <directory>", file=sys.stderr)
         sys.exit(2)
-    for written in write_demo_documents(Path(sys.argv[1]), ASIS_DEMO_DOCUMENTS):
+    for written in write_demo_documents(Path(sys.argv[1]), (*ASIS_DEMO_DOCUMENTS, RECOMMEND_DEMO_DOCUMENT)):
         print(written)

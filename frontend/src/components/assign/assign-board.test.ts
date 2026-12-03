@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AssignBoard } from "@/components/assign/assign-board";
 import { listToasts } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
-import type { AsisDocument, GroupState, MappingOp, MappingRow, Mappings, MappingWrite, ResolvedTarget, TobeDocument } from "@/lib/api-assign";
+import type { AsisDocument, GroupState, MappingOp, MappingRow, Mappings, MappingWrite, Recommendations, ResolvedTarget, TobeDocument } from "@/lib/api-assign";
 import type { Bundle } from "@/lib/api-bundles";
 import { clearBundleStore, putBundle, readBundleRevision } from "@/lib/bundle-store";
 import { LangProvider } from "@/lib/i18n";
@@ -20,6 +20,7 @@ const api = vi.hoisted(() => ({
   saveMappings: vi.fn(),
   undoMappings: vi.fn(),
   listJustificationPhrases: vi.fn(),
+  getRecommendations: vi.fn(),
 }));
 vi.mock("@/lib/api-assign", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-assign")>()), ...api }));
 vi.mock("@/lib/api-bundles", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-bundles")>()), getBundle: vi.fn(() => new Promise(() => {})) }));
@@ -93,6 +94,13 @@ function ruleError(status: number, code: string): ApiError {
   return error;
 }
 
+/** 묶음마다 같은 후보 목록(섹션 마디 id 차례)을 주는 추천 응답 */
+const suggest = (nodeIds: number[]): Recommendations => ({
+  items: GROUP_IDS.map((group_id) => ({ group_id, candidates: nodeIds.map((node_id) => ({ node_id, basis: ["text" as const] })) })),
+  axis_relaxed: false,
+  ai: { state: "off" },
+});
+
 let root: Root;
 let host: HTMLElement;
 const find = (testId: string) => host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
@@ -128,6 +136,7 @@ beforeEach(() => {
   api.getBundleTobe.mockResolvedValue({ documents: TOBE });
   api.getBundleMappings.mockResolvedValue(mappings(5));
   api.listJustificationPhrases.mockResolvedValue({ phrases: [] });
+  api.getRecommendations.mockResolvedValue(suggest([])); // 기본은 추천 없음 - 나무에서 고르는 길
   api.saveMappings.mockImplementation(async (_bundleId: number, body: { revision: number; ops: MappingOp[] }) => answer(body.revision, body.ops));
   clearBundleStore();
   putBundle(BUNDLE);
@@ -458,5 +467,65 @@ describe("AssignBoard", () => {
     expect([inherited?.dataset.inherited, inherited?.textContent]).toEqual(["document", "Chapter 2from document"]);
     expect(find("assign-doc-1-chip")?.textContent).toContain("Chapter 2");
     expect(find("assign-group-103-chip")?.dataset.inherited).toBeUndefined(); // 따로 보낸 묶음은 자기 칩
+  });
+
+  it("a tree pick survives Shift+J: Enter sends every picked group to the picked section, not the head's suggestion", async () => {
+    api.getRecommendations.mockResolvedValue(suggest([4]));
+    await mount();
+    await click("assign-group-101");
+    await flush();
+    await click("assign-node-2");
+    await press("KeyJ", "J", { shiftKey: true });
+    expect(cursor()).toBe(102);
+    expect(find("assign-recommend-enter")).toBeNull(); // Enter는 고른 섹션으로 간다
+
+    await press("Enter", "Enter");
+
+    expect(saveCalls()[0].ops).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }, { kind: "group", id: 102 }], targets: [{ kind: "node", node_id: 2 }], origin: "human" }]);
+  });
+
+  it("without a tree pick Enter and 1 send to the first suggestion as recommended", async () => {
+    api.getRecommendations.mockResolvedValue(suggest([4, 2]));
+    await mount();
+    await click("assign-group-101");
+    await flush();
+    expect(api.getRecommendations.mock.calls[0][1]).toEqual({ group_ids: GROUP_IDS, tobe_doc_ids: [] });
+    expect(find("assign-recommend-enter")).not.toBeNull();
+
+    await press("Enter", "Enter");
+    await flush();
+    await press("Digit2", "2");
+
+    expect(saveCalls().map((call) => call.ops[0])).toEqual([
+      { op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 4 }], origin: "recommended" },
+      { op: "set", sources: [{ kind: "group", id: 102 }], targets: [{ kind: "node", node_id: 2 }], origin: "recommended" },
+    ]);
+  });
+
+  it("while suggestions reload after a save the list is dimmed and only a tree pick is sent", async () => {
+    api.getRecommendations.mockResolvedValueOnce(suggest([4]));
+    const reload = defer<Recommendations>();
+    api.getRecommendations.mockReturnValueOnce(reload.promise);
+    await mount();
+    await click("assign-group-101");
+    await flush();
+    await press("Digit1", "1"); // 보내면 revision이 바뀌어 추천을 다시 묻는다
+    await flush();
+    expect(cursor()).toBe(102);
+    expect(api.getRecommendations).toHaveBeenCalledTimes(2);
+    expect(find("assign-recommend")?.dataset.loading).toBe("");
+    expect(find("assign-recommend-1")?.hasAttribute("disabled")).toBe(true);
+
+    await press("Digit1", "1");
+    await press("Enter", "Enter");
+    expect(saveCalls()).toHaveLength(1); // 낡은 후보로는 보내지 않는다
+
+    await click("assign-node-2");
+    await press("Enter", "Enter");
+    expect(saveCalls()[1].ops[0]).toEqual({ op: "set", sources: [{ kind: "group", id: 102 }], targets: [{ kind: "node", node_id: 2 }], origin: "human" });
+
+    await act(async () => reload.resolve(suggest([4])));
+    await flush();
+    expect(find("assign-recommend")?.dataset.loading).toBeUndefined();
   });
 });

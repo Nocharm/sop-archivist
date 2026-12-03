@@ -175,3 +175,27 @@ def test_every_rule_code_has_a_message_in_both_languages() -> None:
 
     assert codes, "no raise_rule call found under app/ — the collector no longer matches how rejections are raised"
     assert missing == [], f"Add these messages to frontend/src/lib/i18n-messages.ts: {missing}"
+
+
+# Words a field name would use for a closeness number — a suggestion read tells the reason by name (basis) only
+SCORE_WORDS = ("score", "similarity", "distance", "confidence", "cosine", "rank", "weight")
+
+
+def test_suggestion_reads_carry_no_score() -> None:
+    """추천 읽기(섹션 추천 N08)의 응답에는 점수 · 순위 숫자 칸이 없다 — 근거는 이름(basis)으로만, 순위는 목록 차례로 낸다(G8 · N8-AC4).
+
+    How to fix: drop the score-like field from the response model and keep the number inside the server (order the
+    candidates before the response is built). A new suggestion read model goes into the list below.
+    """
+    from app.sop.recommend import AiStateOut, CandidateOut, RecommendationsOut, RecommendItemOut
+
+    models = (RecommendationsOut, RecommendItemOut, CandidateOut, AiStateOut)
+    leaked = [
+        f"{model.__name__}.{name}"
+        for model in models
+        for name in model.model_fields
+        if any(word in name.lower() for word in SCORE_WORDS)
+    ]
+
+    assert leaked == []
+    assert set(CandidateOut.model_fields) == {"node_id", "basis"}
