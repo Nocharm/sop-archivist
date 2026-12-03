@@ -51,7 +51,7 @@ const TOBE: TobeDocument[] = [
 const stateOf = (id: number): GroupState => ({ id, document_id: 1, state: "unassigned", targets: [], line_targets: null });
 const mappings = (revision: number, document: AsisDocument = DOC): Mappings => {
   const groups = document.groups.map((item) => stateOf(item.id));
-  return { revision, rows: [], documents: [{ id: 1, targets: [] }], groups, axis_undecided_asis: 0, progress: { groups: groups.length, assigned: 0, split: 0, partial: 0, unassigned: groups.length } };
+  return { revision, rows: [], documents: [{ id: 1, targets: [] }], groups, axis_undecided_asis: 0, unnamed_icons: 0, progress: { groups: groups.length, assigned: 0, split: 0, partial: 0, unassigned: groups.length } };
 };
 /** 손질이 받아들여진 응답 - 바뀐 문서와 새 revision */
 const applied = (revision: number, document: AsisDocument): AsisEditResult => ({ applied: true, changed: true, revision, document, moved_mappings: [], question: null });
@@ -132,7 +132,7 @@ describe("As-is edit tools on the assign board", () => {
 
   it("a Shift range of lines goes to a group as a span, and Ctrl+Z undoes the edit before the mapping save", async () => {
     await mount();
-    api.saveMappings.mockResolvedValue({ revision: 6, changed: true, rows_changed: [], rows_deleted: [], documents: [], groups: [] } satisfies MappingWrite);
+    api.saveMappings.mockResolvedValue({ revision: 6, changed: true, rows_changed: [], rows_deleted: [], documents: [], groups: [], unchanged: {} } satisfies MappingWrite);
     await click("assign-group-104");
     await press("KeyD", "d"); // 매핑 저장 하나(Deleted)
     await flush();
@@ -158,7 +158,7 @@ describe("As-is edit tools on the assign board", () => {
 
     editApi.undoAsisEdit.mockResolvedValue(applied(8, { ...DOC, last_edit_id: null }));
     api.getBundleMappings.mockResolvedValue(mappings(8));
-    api.undoMappings.mockResolvedValue({ revision: 9, changed: true, rows_changed: [], rows_deleted: [], documents: [], groups: [] } satisfies MappingWrite);
+    api.undoMappings.mockResolvedValue({ revision: 9, changed: true, rows_changed: [], rows_deleted: [], documents: [], groups: [], unchanged: {} } satisfies MappingWrite);
     await press("KeyZ", "z", { ctrlKey: true });
     await flush();
 

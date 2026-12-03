@@ -56,3 +56,11 @@ AXIS_RAW_MAX = 100  # 목록에 없는 표 값(날값)을 담는 글자 수 상�
 TEMPLATE_KINDS = ("SOP", "WI", "general")  # 관리자가 올리는 공식 템플릿 종류 — 종류마다 가장 최근 것이 활성이다
 # 문서 종류가 어디서 왔는지 — guess(업로드 때 짐작) · human(사람이 고침 — 다시 짐작하지 않는다)
 KIND_SOURCES = ("guess", "human")
+# --- 아이콘 사전(N06) ---
+ICON_ORIGINS = ("template", "admin")  # 사전 행이 어디서 왔는지 — template(공식 템플릿의 작은 그림 씨앗) · admin(관리자가 묶음 이름에서 올림)
+ICON_ORIGIN_TEMPLATE, ICON_ORIGIN_ADMIN = ICON_ORIGINS
+# 사전 행의 상태 — candidate(템플릿 씨앗, 관리자가 아직 올리지 않음) · active(사전 — 이름이 자동으로 붙는다) · dismissed(후보에서 뺌)
+ICON_STATUSES = ("candidate", "active", "dismissed")
+ICON_CANDIDATE, ICON_ACTIVE, ICON_DISMISSED = ICON_STATUSES
+ICON_NAME_MAX = 100  # 아이콘 이름 글자 수 상한(한 언어) — 칩 · 견줄 글 · Excel에 들어가는 짧은 이름
+ICON_SAMPLE_MAX_BYTES = 64 * 1024  # 사전 행에 담는 그림 바이트 상한 — 넘으면 담지 않는다(그림은 묶음 문서 · 템플릿에서 다시 읽는다)

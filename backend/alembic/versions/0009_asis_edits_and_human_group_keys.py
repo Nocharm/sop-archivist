@@ -5,7 +5,7 @@ Adds a table and columns only (no existing row changes): existing lines get no h
 key), break_dismissed false and edited_from NULL. asis_edits.op is one of the ASIS_EDIT_OPS values.
 
 Revision ID: 0009
-Revises: 0007
+Revises: 0008
 Create Date: 2026-12-04 05:16:27.593478
 
 """
@@ -17,7 +17,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = '0009'
-down_revision: str | Sequence[str] | None = '0007'
+down_revision: str | Sequence[str] | None = '0008'
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

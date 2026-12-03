@@ -20,6 +20,8 @@ from app.sop.asis_groups import (
 )
 from app.sop.asis_lines import AsisBuild
 from app.sop.constants import ASIS_SIDE, SOURCE_GROUP
+from app.sop.icon_dictionary import load_icon_names
+from app.sop.icon_rules import name_tokens
 from app.sop.mappings import delete_source_mappings
 from app.sop.models import AsisEdit, AsisGroup, AsisLine, AsisTable, Block, Bundle, DocImage, DocTable, Document, Extraction
 from app.sop.numbering import get_content_start
@@ -184,6 +186,7 @@ async def load_bundle_asis(
     found_ids = [row.id for row in documents]
     if not found_ids:
         return {"documents": []}
+    names = await load_icon_names(session, bundle.id, bundle.output_lang)  # 토큰 이름(N6-R7) — 묶음 > 사전, 출력 언어
     groups = list(await session.execute(
         select(AsisGroup.id, AsisGroup.document_id, AsisGroup.key, AsisGroup.n_content_lines)
         .where(AsisGroup.document_id.in_(found_ids))
@@ -241,9 +244,9 @@ async def load_bundle_asis(
         group_lines = members.get(group.id, [])
         visible = pick_visible_lines(group_lines, bundle.output_lang)
         shown = {line.id for line, _ in visible}
-        out_lines = [_build_line_out(line, fallback=fallback) for line, fallback in visible]
+        out_lines = [_build_line_out(line, names, fallback=fallback) for line, fallback in visible]
         if with_hidden:
-            out_lines = _merge_hidden(group_lines, out_lines, shown)
+            out_lines = _merge_hidden(group_lines, out_lines, shown, names)
         item: dict[str, Any] = {
             "id": group.id, "key": group.key, "heading_text": _build_heading_text(line for line, _ in visible),
             "n_content_lines": group.n_content_lines, "lines": out_lines,
@@ -260,17 +263,18 @@ async def load_bundle_asis(
         }
         if with_hidden:
             item["ungrouped_lines"] = [
-                {**_build_line_out(line, fallback=False), "hidden": True, "noise_kind": line.noise_kind, "part": line.part}
+                {**_build_line_out(line, names, fallback=False), "hidden": True, "noise_kind": line.noise_kind, "part": line.part}
                 for line in ungrouped.get(document.id, [])
             ]
         out.append(item)
     return {"documents": out}
 
 
-def _build_line_out(line: Any, *, fallback: bool) -> dict[str, Any]:
+def _build_line_out(line: Any, names: Mapping[str, str], *, fallback: bool) -> dict[str, Any]:
     out = {
         "id": line.id, "kind": line.kind, "lang": line.lang, "text": line.text, "number": line.number,
-        "icon_tokens": line.icon_tokens, "block_seq": line.block_seq, "xml_path": line.xml_path,
+        "icon_tokens": name_tokens(line.icon_tokens, names) if line.icon_tokens else [], "block_seq": line.block_seq,
+        "xml_path": line.xml_path,
     }
     if fallback:
         out["lang_fallback"] = True
@@ -291,7 +295,9 @@ def _build_line_out(line: Any, *, fallback: bool) -> dict[str, Any]:
     return out
 
 
-def _merge_hidden(group_lines: Sequence[Any], shown_out: list[dict[str, Any]], shown: set[int]) -> list[dict[str, Any]]:
+def _merge_hidden(
+    group_lines: Sequence[Any], shown_out: list[dict[str, Any]], shown: set[int], names: Mapping[str, str]
+) -> list[dict[str, Any]]:
     """보이는 줄 사이에 숨은 줄(다른 언어 · 표 자리 줄은 빼고)을 문서 차례대로 끼운다."""
     by_id = {item["id"]: item for item in shown_out}
     merged = []
@@ -299,7 +305,7 @@ def _merge_hidden(group_lines: Sequence[Any], shown_out: list[dict[str, Any]], s
         if line.id in by_id:
             merged.append(by_id[line.id])
         elif line.kind not in UNSHOWN_KINDS:
-            merged.append({**_build_line_out(line, fallback=False), "hidden": True})
+            merged.append({**_build_line_out(line, names, fallback=False), "hidden": True})
     return merged
 
 

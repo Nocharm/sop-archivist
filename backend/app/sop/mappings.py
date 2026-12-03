@@ -29,6 +29,7 @@ from app.sop.constants import (
 )
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
+from app.sop.icon_dictionary import count_unnamed_icons
 from app.sop.identity_text import fold_blanks
 from app.sop.mapping_rules import (
     STATE_ASSIGNED,
@@ -47,6 +48,8 @@ from app.sop.membership import lock_bundle
 from app.sop.axis import count_undecided_asis
 from app.sop.models import AsisGroup, AsisLine, Bundle, BundleEvent, Document, JustificationPhrase, Mapping, TobeNode
 from app.sop.schemas import NO_NUL
+from app.sop.unchanged import CompareOut, UnchangedOut, UnchangedState, build_compare, judge_rows
+from app.sop.unchanged_rules import OVERRIDE_CHANGED, STATE_SAME
 
 READY_STATUS = "ready"
 EVENT_SAVE = "mappings.save"
@@ -166,6 +169,8 @@ class MappingRowOut(BaseModel):
     origin: str
     updated_by: str
     updated_at: KstDatetime
+    # 바뀌지 않음(N10-R4) — 읽을 때 계산한다. Deleted · N/A 행은 null
+    unchanged: UnchangedOut | None = None
 
 
 class GroupStateOut(BaseModel):
@@ -205,6 +210,8 @@ class MappingsOut(BaseModel):
     progress: ProgressOut
     # 공장을 정하지 않은 As-is 문서 수(N7-R4) — 배정 화면 위쪽 알림. 막지 않는다
     axis_undecided_asis: int = 0
+    # 이름 없는 아이콘 종류 수(N6-R5) — 배정 화면 위쪽 알림(판은 열 때 따로 읽는다). 막지 않는다
+    unnamed_icons: int = 0
 
 
 class MappingWriteOut(BaseModel):
@@ -217,6 +224,8 @@ class MappingWriteOut(BaseModel):
     rows_deleted: list[int]
     documents: list[DocumentTargetsOut]
     groups: list[GroupStateOut]
+    # 그 쓰기가 닿은 문서 · 묶음의 행마다 다시 계산한 바뀌지 않음(바뀐 행이 아니어도 견줄 줄이 달라졌을 수 있다) — 열쇠는 매핑 id
+    unchanged: dict[int, UnchangedOut | None] = Field(default_factory=dict)
 
 
 class PhraseOut(BaseModel):
@@ -243,12 +252,14 @@ class PhraseAdminListOut(BaseModel):
 # --- 읽기: 행 · 풀이 · 진행 ---
 
 
-def _build_row_out(row: Mapping) -> MappingRowOut:
+def _build_row_out(row: Mapping, states: dict[int, UnchangedState | None] | None = None) -> MappingRowOut:
+    state = (states or {}).get(row.id)
     return MappingRowOut(
         id=row.id, source_kind=row.source_kind, source_id=row.source_id, target_kind=row.target_kind,
         target_node_id=row.target_node_id, position=row.position, justification_extra=row.justification_extra,
         change_summary=row.change_summary, unchanged_override=row.unchanged_override, origin=row.origin,
         updated_by=row.updated_by, updated_at=row.updated_at,
+        unchanged=state.to_out(row.unchanged_override) if state is not None else None,
     )
 
 
@@ -399,12 +410,23 @@ async def load_bundle_mappings(session: AsyncSession, bundle: Bundle) -> Mapping
     """묶음의 매핑 전부(N9-R6) — 행, 문서 · 묶음마다의 풀이, 진행 수."""
     rows = await _load_rows(session, [bundle.id])
     views = await _load_group_views(session, {bundle.id: bundle.output_lang}, rows)
+    states = await judge_rows(session, bundle.id, bundle.output_lang, rows, rows)
     return MappingsOut(
-        revision=bundle.revision, rows=[_build_row_out(row) for row in rows],
+        revision=bundle.revision, rows=[_build_row_out(row, states) for row in rows],
         documents=await _load_document_targets(session, bundle.id, rows),
         groups=[_build_group_out(view) for view in views], progress=_count_progress(views),
         axis_undecided_asis=await count_undecided_asis(session, bundle.id),
+        unnamed_icons=await count_unnamed_icons(session, bundle),
     )
+
+
+async def load_mapping_compare(session: AsyncSession, bundle: Bundle, mapping_id: int) -> CompareOut:
+    """매핑 행 하나의 비교 보기(N10-R5) — 이 묶음의 행이 아니면 404 mapping_not_found."""
+    rows = await _load_rows(session, [bundle.id])
+    row = next((item for item in rows if item.id == mapping_id), None)
+    if row is None:
+        raise_rule(404, "mapping_not_found", mapping_ids=[mapping_id])
+    return await build_compare(session, bundle.id, bundle.output_lang, rows, row)
 
 
 # --- 쓰기: 저장 ---
@@ -563,12 +585,14 @@ class _Writer:
         for key in _list_keys(op.sources):
             await self._drop(key, list(self.rows.get(key, [])))
 
-    def edit(self, op: EditOp, row: Mapping) -> None:
+    def edit(self, op: EditOp, row: Mapping, *, mark_changed: bool = False) -> None:
         changes = op.model_dump(include=op.model_fields_set & {"justification_extra", "change_summary", "unchanged_override"})
         # 글 칸의 null은 "보내지 않음"과 같다(비우려면 빈 글) — 뒤집은 값의 null만 "판정으로 되돌림"이다
         changes = {
             field: value for field, value in changes.items() if value is not None or field == "unchanged_override"
         }
+        if mark_changed:
+            changes["unchanged_override"] = OVERRIDE_CHANGED
         if any(getattr(row, field) != value for field, value in changes.items()):
             for field, value in changes.items():
                 setattr(row, field, value)
@@ -621,12 +645,50 @@ async def _build_write_out(
     rows = await _load_rows(session, [bundle.id])
     views = await _load_group_views(session, {bundle.id: bundle.output_lang}, rows, group_ids=group_ids)
     deleted = sorted(set(before_by_id) - after_ids)
+    judged = await _list_rows_in_scope(session, rows, document_ids, group_ids)
+    states = await judge_rows(session, bundle.id, bundle.output_lang, rows, judged)
     return MappingWriteOut(
-        revision=bundle.revision, changed=bool(changed or deleted), rows_changed=[_build_row_out(row) for row in changed],
-        rows_deleted=deleted,
+        revision=bundle.revision, changed=bool(changed or deleted),
+        rows_changed=[_build_row_out(row, states) for row in changed], rows_deleted=deleted,
         documents=await _load_document_targets(session, bundle.id, rows, document_ids=document_ids),
         groups=[_build_group_out(view) for view in views],
+        unchanged={
+            row.id: state.to_out(row.unchanged_override) if (state := states.get(row.id)) is not None else None
+            for row in judged
+        },
     )
+
+
+async def _list_rows_in_scope(
+    session: AsyncSession, rows: Sequence[Mapping], document_ids: Collection[int], group_ids: Collection[int]
+) -> list[Mapping]:
+    """쓰기가 닿은 문서 · 묶음에 걸친 행 — 그 묶음 · 그 안 줄 · 그 묶음의 문서가 As-is 대상인 행. 이 행들의 견줄 줄이 달라졌을 수 있다."""
+    documents = set(document_ids)
+    if group_ids:
+        documents.update(await session.scalars(select(AsisGroup.document_id).where(AsisGroup.id.in_(list(group_ids))).distinct()))
+    line_ids = [row.source_id for row in rows if row.source_kind == SOURCE_LINE]
+    lines_in = set()
+    if line_ids and group_ids:
+        lines_in = set(await session.scalars(
+            select(AsisLine.id).where(AsisLine.id.in_(line_ids), AsisLine.group_id.in_(list(group_ids)))
+        ))
+    return [
+        row for row in rows
+        if (row.source_kind == SOURCE_DOCUMENT and row.source_id in documents)
+        or (row.source_kind == SOURCE_GROUP and row.source_id in group_ids)
+        or (row.source_kind == SOURCE_LINE and row.source_id in lines_in)
+    ]
+
+
+async def _is_summary_on_same_row(session: AsyncSession, bundle: Bundle, op: EditOp, row: Mapping) -> bool:
+    """같음(실효 상태)인 행에 Change summary를 새로 쓰는가 — 그러면 뒤집은 값 changed도 함께 저장한다(N10-R2 [D]: 글을 쓴 것은 바뀌었다는
+    뜻이다). 사람이 같은 요청에서 뒤집은 값을 함께 보냈으면 그것을 따른다."""
+    if "unchanged_override" in op.model_fields_set or not op.change_summary or op.change_summary == row.change_summary:
+        return False
+    if row.target_kind != TARGET_NODE:
+        return False
+    state = (await judge_rows(session, bundle.id, bundle.output_lang, await _load_rows(session, [bundle.id]), [row])).get(row.id)
+    return state is not None and state.effective == STATE_SAME
 
 
 def _sort_rows(rows: dict[SourceKey, list[Mapping]]) -> list[Mapping]:
@@ -673,7 +735,7 @@ async def save_mappings(session: AsyncSession, bundle: Bundle, body: MappingSave
             # 같은 요청의 앞 op가 그 행을 지웠으면 고칠 것이 없다
             row = edited[op.mapping_id]
             if row in rows.get((row.source_kind, row.source_id), []):
-                writer.edit(op, row)
+                writer.edit(op, row, mark_changed=await _is_summary_on_same_row(session, bundle, op, row))
         # op마다 DB에 쓴다 — 같은 대상을 건드리는 다음 op가 방금 더한 행을 지우려면 그 행이 이미 저장돼 있어야 한다
         await session.flush()
     after_rows = _sort_rows(rows)

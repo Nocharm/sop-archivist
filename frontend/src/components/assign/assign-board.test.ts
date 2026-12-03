@@ -21,6 +21,7 @@ const api = vi.hoisted(() => ({
   undoMappings: vi.fn(),
   listJustificationPhrases: vi.fn(),
   getRecommendations: vi.fn(),
+  getMappingCompare: vi.fn(),
 }));
 vi.mock("@/lib/api-assign", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-assign")>()), ...api }));
 vi.mock("@/lib/api-bundles", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-bundles")>()), getBundle: vi.fn(() => new Promise(() => {})) }));
@@ -53,12 +54,12 @@ const GROUP_IDS = ASIS[0].groups.map((group) => group.id);
 const unassigned = (id: number): GroupState => ({ id, document_id: 1, state: "unassigned", targets: [], line_targets: null });
 const sentTo = (id: number, target: Omit<ResolvedTarget, "via" | "mapping_id">): GroupState => ({ id, document_id: 1, state: "assigned", targets: [{ ...target, via: "group", mapping_id: id * 2 }], line_targets: null });
 const mappings = (revision: number, groups: GroupState[] = GROUP_IDS.map(unassigned)): Mappings => ({
-  revision, rows: [], documents: [{ id: 1, targets: [] }], groups, axis_undecided_asis: 0,
+  revision, rows: [], documents: [{ id: 1, targets: [] }], groups, axis_undecided_asis: 0, unnamed_icons: 0,
   progress: { groups: groups.length, assigned: groups.filter((group) => group.state === "assigned").length, split: 0, partial: 0, unassigned: groups.filter((group) => group.state === "unassigned").length },
 });
 const row = (groupId: number, nodeId: number | null): MappingRow => ({
   id: groupId * 2, source_kind: "group", source_id: groupId, target_kind: nodeId === null ? "deleted" : "node", target_node_id: nodeId, position: 0, justification_extra: "", change_summary: "",
-  unchanged_override: null, origin: "human", updated_by: "qa.member", updated_at: "2026-12-04T09:00:00+09:00",
+  unchanged_override: null, origin: "human", updated_by: "qa.member", updated_at: "2026-12-04T09:00:00+09:00", unchanged: null,
 });
 /** 저장 요청 하나에 서버가 줄 법한 응답 - 보낸 묶음마다 그 대상으로 */
 function answer(revision: number, ops: MappingOp[]): MappingWrite {
@@ -67,7 +68,7 @@ function answer(revision: number, ops: MappingOp[]): MappingWrite {
   const target = op.targets[0];
   const nodeId = target.kind === "node" ? target.node_id : null;
   return {
-    revision: revision + 1, changed: true, rows_deleted: [], documents: [],
+    revision: revision + 1, changed: true, rows_deleted: [], documents: [], unchanged: {},
     rows_changed: op.sources.map((source) => row(source.id, nodeId)),
     groups: op.sources.map((source) => sentTo(source.id, { kind: target.kind, node_id: nodeId })),
   };
@@ -527,5 +528,47 @@ describe("AssignBoard", () => {
     await act(async () => reload.resolve(suggest([4])));
     await flush();
     expect(find("assign-recommend")?.dataset.loading).toBeUndefined();
+  });
+});
+
+describe("assign board - unchanged (N10)", () => {
+  it("shows the server's chip, opens Compare, and flips and summarises through edit ops", async () => {
+    const same = { ...row(101, 2), unchanged: { state: "same" as const, matched: 2, total: 2, override: null } };
+    api.getBundleMappings.mockResolvedValue({ ...mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]), rows: [same] });
+    api.getMappingCompare.mockResolvedValue({
+      state: "same", machine_state: "same", override: null, matched: 2, total: 2,
+      asis: [{ line_id: 1010, text: "7.1 Synthetic step." }, { line_id: 1011, text: "Second line." }],
+      tobe: [{ line_id: 30, node_id: 2, node_label: "2.1", text: "Synthetic step." }, { line_id: 31, node_id: 2, node_label: "2.1", text: "Second line." }],
+      pairs: [
+        { asis_index: 0, tobe_index: 0, asis_line_id: 1010, tobe_line_id: 30, basis: "same" },
+        { asis_index: 1, tobe_index: 1, asis_line_id: 1011, tobe_line_id: 31, basis: "same" },
+      ],
+    });
+    await mount();
+    await click("assign-group-101");
+
+    expect(find("assign-target-202-unchanged")?.dataset.state).toBe("same");
+    expect(find("assign-target-202-unchanged")?.textContent).toBe("Same text");
+    expect(find("assign-progress-changed")?.textContent).toBe("Changed rows0");
+
+    await click("assign-target-202-compare");
+    await flush();
+    expect(api.getMappingCompare).toHaveBeenCalledWith(BUNDLE_ID, 202, expect.anything());
+    expect(host.querySelectorAll('[data-testid^="assign-compare-202-row-"]').length).toBe(2);
+
+    // 뒤집기 - 서버가 사람이 고친 바뀜으로 돌려준다
+    api.saveMappings.mockImplementationOnce(async (_bundleId: number, body: { revision: number }) => ({
+      revision: body.revision + 1, changed: true, rows_deleted: [], documents: [], groups: [],
+      rows_changed: [{ ...same, unchanged_override: "changed", unchanged: { state: "changed", matched: 2, total: 2, override: "changed" } }],
+      unchanged: {},
+    }));
+    await click("assign-target-202-mark-changed");
+    await flush();
+
+    expect(saveCalls()[0].ops).toEqual([{ op: "edit", mapping_id: 202, unchanged_override: "changed" }]);
+    expect(find("assign-target-202-unchanged")?.dataset.state).toBe("changed");
+    expect(find("assign-target-202-unchanged-human")).not.toBeNull();
+    expect(find("assign-progress-noSummary")?.textContent).toBe("No summary1");
+    expect(find("assign-target-202-mark-unchanged")).not.toBeNull();
   });
 });

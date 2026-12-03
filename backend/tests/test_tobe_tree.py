@@ -17,6 +17,7 @@ from app.sop.tobe_tree import (
     build_tobe_tree,
     find_section_node,
     format_node_label,
+    list_subtree_nodes,
     pick_tree_reader,
 )
 from tests.docx_factory import (
@@ -312,6 +313,24 @@ def test_wi_figures_become_tokens_of_their_line_or_figure_lines() -> None:
     flow, line = [line for line in tree.lines if line.path == "part:flow"], [line for line in tree.lines if line.path == "ch1/A"]
     assert [(item.kind, item.text, item.icon_tokens) for item in flow] == [("figure", "", ({"at": 0, "md5": md5},))]
     assert [(item.kind, item.text, item.icon_tokens) for item in line] == [("cell", ": 주의", ({"at": 0, "md5": md5},))]
+
+
+def test_icon_alone_in_a_paragraph_is_a_token_of_the_next_text_line() -> None:
+    # N6-R1: 그림만 든 문단의 아이콘은 줄이 아니라 뒤 글 줄 앞 토큰이다(As-is와 같은 can_host_icon 규칙 — 절 끝이면 다음 절의 첫 글 줄),
+    # 문서 끝까지 뒤 글 줄이 없으면 마지막 글 줄 끝이다
+    alone = f"<w:p>{make_drawing_run('a.png', cx=288000, cy=288000)}</w:p>"
+    big = f"<w:p>{make_drawing_run('a.png')}</w:p>"
+    body = p("1. 목적", "Heading1") + alone + p("장갑을 낀다.") + alone + big + p("2. 범위", "Heading1") + p("보안경을 쓴다.") + alone
+
+    result = read_docx(build_docx(body, numbering=SOP_LISTS, styles=SOP_STYLES, media={"a.png": TINY_PNG}), LIMITS)
+    tree = build_tobe_tree(result, "ko_only")
+
+    md5 = result.images[0].md5
+    assert [(line.path, line.kind, line.text, line.icon_tokens) for line in tree.lines] == [
+        ("1", "sentence", "장갑을 낀다.", ({"at": 0, "md5": md5},)),
+        ("1", "figure", "", ({"at": 0, "md5": md5},)),  # 큰 그림은 그대로 그림 줄
+        ("2", "sentence", "보안경을 쓴다.", ({"at": 0, "md5": md5}, {"at": len("보안경을 쓴다."), "md5": md5})),
+    ]
 
 
 # --- 세트 언어 (N4-T2) ---
@@ -629,6 +648,16 @@ def test_build_section_text_of_a_clause_leaves_out_its_sub_clauses() -> None:
     )
 
     assert [line.text for line in found] == ["절차의 글."]
+
+
+def test_list_subtree_nodes_reaches_the_sections_below_in_tree_order() -> None:
+    by_path, children, _ = _index(_tree(WI_FOR_SECTIONS))
+
+    def paths(path: str) -> list[str]:
+        return [node.path for node in list_subtree_nodes(by_path[path], lambda node: children.get(node.path, ()))]
+
+    assert paths("ch1") == ["ch1", "ch1/1.1", "ch1/1.1/A", "ch1/1.1/A/A-1", "ch1/1.1/B", "ch1/1.2", "ch1/1.2/A"]
+    assert paths("ch1/1.1/A") == ["ch1/1.1/A", "ch1/1.1/A/A-1"]
 
 
 def test_format_node_label_by_level() -> None:

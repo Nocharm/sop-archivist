@@ -5,7 +5,7 @@
 from collections.abc import Callable
 
 from tests.docx_factory import build_docx, numbered, p
-from tests.golden.asis_cases import MEDIA, STEP_NUMBERING, STYLES, cell, h, table
+from tests.golden.asis_cases import MEDIA, STEP_NUMBERING, STYLES, cell, h, inline_icon, table
 
 # AC1 — 표지 표에 번호만 든 칸 "15.0"(버전). 1장 하나뿐이라 v1 앞부분 잡음이 표지를 가리지 않는다
 E_COVER = (
@@ -70,9 +70,15 @@ E_TWENTY = (
     + h("5. Procedure") + p("5.1 Synthetic step.")
 )
 
+# 글 속 아이콘이 든 줄 — 제목과 붙이면 붙인 줄이 묶음을 여는 줄이 되어 아이콘을 품지 못한다(N06 icon_rules.can_host_icon)
+E_ICON = (
+    h("7.2 Cleaning", 2) + inline_icon("Wipe the synthetic nozzle", " carefully.") + p("Dry the synthetic nozzle.")
+    + h("7.3 Records", 2) + p("Keep the synthetic records.")
+)
+
 EDIT_CASES: dict[str, str] = {
     "E_COVER": E_COVER, "E_SPEC": E_SPEC, "E_APPENDIX": E_APPENDIX, "E_APPENDIX_MIXED": E_APPENDIX_MIXED,
-    "E_BULLETS": E_BULLETS, "E_CLAUSES": E_CLAUSES, "E_STEP_TABLE": E_STEP_TABLE, "E_SPLIT": E_SPLIT, "E_TWENTY": E_TWENTY,
+    "E_BULLETS": E_BULLETS, "E_CLAUSES": E_CLAUSES, "E_STEP_TABLE": E_STEP_TABLE, "E_SPLIT": E_SPLIT, "E_TWENTY": E_TWENTY, "E_ICON": E_ICON,
 }
 
 

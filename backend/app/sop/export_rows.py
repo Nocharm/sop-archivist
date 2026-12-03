@@ -52,7 +52,7 @@ from app.sop.sheet_model import (
 DELETED_TEXT, NA_TEXT = "Deleted", "N/A"  # 시스템 값 — 출력 언어와 상관없이 영어(D3)
 MAX_DESCRIPTION_CHARS = 300  # Simple Description 길이 — 넘으면 자르고 "…"(한 칸이 한 줄 요약으로 읽히게)
 ELLIPSIS = "…"
-ICON_TEXT = "[icon]"  # 글 속 그림 자리 — 이름은 아이콘 사전 모듈(N06)이 `[이름]`으로 바꾼다
+ICON_TEXT = "[icon]"  # 이름 없는 글 속 그림 자리 — 이름이 있으면 `[이름]`(N06)
 _DUPLICATE_TAIL = re.compile(r"#\d+$")  # 묶음 열쇠 · 마디 경로의 `#2` 꼬리 — Excel에는 적힌 번호만
 
 SHEET_DOCUMENTS, SHEET_INFO = "Documents", "Info"
@@ -180,6 +180,7 @@ class SnapMapping:
     position: int
     justification_extra: str = ""
     change_summary: str = ""
+    unchanged_state: str | None = None  # 바뀌지 않음 실효 상태(N10, unchanged.judge_rows) — same | changed, 판정하지 않은 행은 None
 
 
 @dataclass(frozen=True)
@@ -192,6 +193,8 @@ class BundleSnapshot:
     documents: tuple[SnapDocument, ...]  # 묶음의 문서 전부(쪽 · 상태 가리지 않음, 올린 차례)
     nodes: Mapping[int, SnapNode]
     mappings: tuple[SnapMapping, ...]
+    icon_names: Mapping[str, str] = field(default_factory=dict)  # MD5 → 토큰 이름(묶음 > 사전, 출력 언어) — Simple Description의 `[이름]`
+    unnamed_icons: int = 0  # 묶음에 나온 아이콘 종류 가운데 이름 없는 수(N06) — Info 시트 · 남은 일
 
 
 def get_doc_label(document: SnapDocument) -> str:
@@ -269,13 +272,15 @@ def resolve_groups(snapshot: BundleSnapshot) -> list[ResolvedGroup]:
 # --- 칸 글 ---
 
 
-def build_simple_description(line: SnapLine) -> str:
-    """구간 첫 줄의 글 — 번호를 떼고, 글 속 그림 자리에 `[icon]`, 앞뒤 빈 글자를 빼고 MAX_DESCRIPTION_CHARS에서 "…"."""
+def build_simple_description(line: SnapLine, names: Mapping[str, str] | None = None) -> str:
+    """구간 첫 줄의 글 — 번호를 떼고, 글 속 그림 자리에 `[이름]`(묶음 > 사전 이름, 없으면 `[icon]`), 앞뒤 빈 글자를 빼고
+    MAX_DESCRIPTION_CHARS에서 "…"."""
     start = get_content_start(line.text, line.number_hidden_len)
     pieces, cursor = [], start
     for token in sorted(line.icon_tokens, key=lambda token: int(str(token["at"]))):
         at = min(max(int(str(token["at"])), start), len(line.text))
-        pieces += [line.text[cursor:at], ICON_TEXT]
+        name = (names or {}).get(str(token["md5"]))
+        pieces += [line.text[cursor:at], f"[{name}]" if name else ICON_TEXT]
         cursor = at
     pieces.append(line.text[cursor:])
     text = "".join(pieces)
@@ -324,6 +329,25 @@ def list_run_mappings(run: Run, target: Target, rows_by_id: Mapping[int, SnapMap
     return [rows_by_id[mapping_id] for mapping_id in found if mapping_id in rows_by_id]
 
 
+REVISED_TEXT = {"en": "Revised", "ko": "수정"}  # 바뀐 행인데 사람이 요약을 쓰지 않았을 때(D12) — 묶음 출력 언어로
+
+
+def build_change_summary(mapping: SnapMapping, output_lang: str) -> str:
+    """Change summary 칸 글(N10-R8) — 같음이면 빈칸(U4), 바뀜이면 사람이 쓴 글, 비었으면 묶음 언어의 `Revised` · `수정`(D12).
+    판정하지 않은 행(Deleted · N/A)은 사람이 쓴 글만."""
+    if mapping.unchanged_state == "same":
+        return ""
+    if mapping.unchanged_state == "changed":
+        return mapping.change_summary.strip() or REVISED_TEXT.get(output_lang, REVISED_TEXT["en"])
+    return mapping.change_summary
+
+
+def count_changed_rows(mappings: Iterable[SnapMapping]) -> tuple[int, int]:
+    """(바뀐 매핑 행 수, 그 가운데 요약 없는 수) — Info 시트와 남은 일 목록이 함께 쓴다."""
+    changed = [mapping for mapping in mappings if mapping.unchanged_state == "changed"]
+    return len(changed), sum(1 for mapping in changed if not mapping.change_summary.strip())
+
+
 def join_distinct(texts: Iterable[str]) -> str:
     """빈 글을 빼고 같은 글은 한 번만, 차례대로 줄바꿈으로 잇는다 — 한 행에 든 여러 매핑 행의 사람 글."""
     return "\n".join(dict.fromkeys(text.strip() for text in texts if text.strip()))
@@ -342,14 +366,14 @@ def build_restructuring_rows(snapshot: BundleSnapshot) -> list[SheetRow]:
     for resolved in resolve_groups(snapshot):
         previous: list[str] | None = None
         for run in resolved.runs:
-            description = build_simple_description(run.lines[0])
+            description = build_simple_description(run.lines[0], snapshot.icon_names)
             for target in run.targets or (None,):
                 mapping = rows_by_id.get(target.mapping_id) if target is not None else None
                 covering = list_run_mappings(run, target, rows_by_id) if target is not None else []
                 texts = [
                     get_doc_label(resolved.document), resolved.document.version, format_group_key(resolved.group.key),
                     description, *_build_target_cells(snapshot, target, tobe_docs),
-                    join_distinct(item.change_summary for item in covering),
+                    join_distinct(build_change_summary(item, snapshot.output_lang) for item in covering),
                     join_justification(snapshot.default_justification, join_distinct(item.justification_extra for item in covering))
                     if target is not None else "",
                 ]
@@ -436,7 +460,8 @@ class ExportStamp:
 
 
 def build_info_sheet(snapshot: BundleSnapshot, counts: ExportCounts, stamp: ExportStamp) -> Sheet:
-    """Info — 두 열(항목 · 값). 바뀐 행 · 요약 없음(N10) · 이름 없는 아이콘(N06)의 수는 그 모듈이 줄을 더한다."""
+    """Info — 두 열(항목 · 값). 끝 줄은 이름 없는 아이콘 종류 수(N06)."""
+    changed_rows, changed_without_summary = count_changed_rows(snapshot.mappings)
     items: list[tuple[str, str]] = [
         ("Bundle", snapshot.code),
         ("Title", snapshot.title),
@@ -452,6 +477,9 @@ def build_info_sheet(snapshot: BundleSnapshot, counts: ExportCounts, stamp: Expo
         ("Unassigned", str(counts.unassigned)),
         ("Deleted rows", str(counts.deleted_rows)),
         ("N/A rows", str(counts.na_rows)),
+        ("Changed rows", str(changed_rows)),
+        ("Changed rows without summary", str(changed_without_summary)),
+        ("Unnamed icons", str(snapshot.unnamed_icons)),
     ]
     rows = [make_row("header", I_HEADERS), *(make_row("plain", item).model_copy(update={"wrap": True}) for item in items)]
     return make_sheet(SHEET_INFO, I_COLUMN_WIDTHS, rows, freeze="A2")

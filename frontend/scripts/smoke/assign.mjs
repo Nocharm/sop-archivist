@@ -1,6 +1,7 @@
 // Smoke steps for the Assign step: sending from the tree (Enter → next unassigned), undo, 1:n, a note that joins the list, several groups with D,
 // a line of its own (Split), a whole document (inherited chips), filters and search, section suggestions (1 sends, Prev after the group before),
-// a save that follows someone else's change, and the As-is edit tools (a break chip → Not a group start, a Shift range of lines → Move to group → Ctrl+Z).
+// unchanged (Same text / Changed chips, Compare, Mark as unchanged), a save that follows someone else's change,
+// and the As-is edit tools (a break chip → Not a group start, a Shift range of lines → Move to group → Ctrl+Z).
 // Run through ../pw-smoke-sop.mjs (ONLY="assign:"). Saving bumps the bundle revision, so every step makes its own bundle from the seed's synthetic
 // documents (backend scripts/synthetic_asis.py · demo_docs.py) and deletes it - the seeded bundles keep their fingerprint.
 
@@ -95,7 +96,7 @@ export async function run() {
   await runStep("assign: the seeded English bundle shows its demo mappings", {}, async ({ page, takeShot }) => {
     await openAssign(page, enBundleId);
     const seeded = await readMappings(page, enBundleId);
-    check("the strip shows the progress the server counted", (await count(page, "assigned")) === seeded.progress.assigned && (await count(page, "split")) === seeded.progress.split && seeded.progress.assigned === 3 && seeded.progress.split === 1, JSON.stringify(seeded.progress));
+    check("the strip shows the progress the server counted", (await count(page, "assigned")) === seeded.progress.assigned && (await count(page, "split")) === seeded.progress.split && seeded.progress.assigned === 4 && seeded.progress.split === 1, JSON.stringify(seeded.progress));
     const tones = await page.locator('[data-testid^="assign-group-"][data-testid$="-chip"]').evaluateAll((chips) => chips.map((chip) => chip.dataset.tone));
     check("the chips show assigned, split and deleted groups", ["node", "split", "deleted", "unassigned"].every((tone) => tones.includes(tone)), JSON.stringify(tones));
     check("one group goes to two sections", (await page.locator('[data-testid^="assign-group-"][data-testid$="-chip"]', { hasText: "+1" }).count()) === 1);
@@ -296,6 +297,57 @@ export async function run() {
         check("Enter after the send moved on to 7.5", (await cursorId(page)) === groups["7.5"].id, String(await cursorId(page)));
         await first(nodes["ch2/2.1"]).waitFor({ timeout: T });
         check("the next group's first suggestion is where the group before went, tagged Prev", (await page.locator('[data-testid="assign-recommend-1-prev"]').count()) === 1);
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
+  // 바뀌지 않음(N10-R6 · AC1 · AC2) - 저울 점검 As-is의 7.1은 WI 1.1과 같은 글, 7.2는 한 줄이 둘로 나뉘어 바뀐 글(2/3)
+  await runStep("assign: Compare opens, Mark as unchanged flips the chip", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        const saved = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
+          devUser: "qa.member",
+          data: {
+            revision: (await readMappings(page, bundleId)).revision,
+            ops: [
+              { op: "set", sources: [{ kind: "group", id: groups["7.1"].id }], targets: [{ kind: "node", node_id: nodes["ch1/1.1"] }] },
+              { op: "set", sources: [{ kind: "group", id: groups["7.2"].id }], targets: [{ kind: "node", node_id: nodes["ch1/1.2"] }] },
+            ],
+          },
+        });
+        check("the two groups are sent", saved.status() === 200, String(saved.status()));
+        const rows = (await readMappings(page, bundleId)).rows;
+        const same = rows.find((row) => row.source_id === groups["7.1"].id);
+        const changed = rows.find((row) => row.source_id === groups["7.2"].id);
+        check("the server judged one row same and one changed", same?.unchanged?.state === "same" && changed?.unchanged?.state === "changed", JSON.stringify([same?.unchanged, changed?.unchanged]));
+        await openAssign(page, bundleId);
+        check("the strip counts one changed row without a summary", (await count(page, "changed")) === 1 && (await count(page, "noSummary")) === 1);
+
+        await clickGroup(page, groups["7.1"].id);
+        const sameChip = page.locator(`[data-testid="assign-target-${same.id}-unchanged"]`);
+        await sameChip.waitFor({ timeout: T });
+        check("the same-text row reads Same text", (await sameChip.getAttribute("data-state")) === "same" && (await sameChip.innerText()).trim() === "Same text", await sameChip.innerText());
+        check("its Change summary is folded", (await page.locator(`[data-testid="assign-target-${same.id}-summary-toggle"]`).getAttribute("aria-expanded")) === "false");
+
+        await clickGroup(page, groups["7.2"].id);
+        const chip = page.locator(`[data-testid="assign-target-${changed.id}-unchanged"]`);
+        await chip.waitFor({ timeout: T });
+        check("the changed row reads Changed · 2/3 same", (await chip.getAttribute("data-state")) === "changed" && (await chip.innerText()).includes("2/3"), await chip.innerText());
+        await page.locator(`[data-testid="assign-target-${changed.id}-compare"]`).click();
+        await wait(page, `assign-compare-${changed.id}`);
+        const bases = await page.locator(`[data-testid^="assign-compare-${changed.id}-row-"]`).evaluateAll((items) => items.map((item) => item.dataset.basis));
+        check("Compare pairs the same lines and the changed line in order", bases.includes("same") && bases.includes("order"), JSON.stringify(bases));
+        check("the changed words are marked", (await page.locator(`[data-testid="assign-compare-${changed.id}"] .asg-diff`).count()) >= 1);
+        await takeShot("assign-compare.png");
+
+        await page.locator(`[data-testid="assign-target-${changed.id}-mark-unchanged"]`).click();
+        await page.locator(`[data-testid="assign-target-${changed.id}-unchanged"][data-state="same"]`).waitFor({ timeout: T });
+        check("the flipped chip is marked as set by hand", (await page.locator(`[data-testid="assign-target-${changed.id}-unchanged-human"]`).count()) === 1);
+        check("the strip has no changed row left", (await count(page, "changed")) === 0);
+        const flipped = (await readMappings(page, bundleId)).rows.find((row) => row.id === changed.id);
+        check("the flip is saved as the human's override", flipped?.unchanged_override === "unchanged", JSON.stringify(flipped));
       },
       { asisFiles: RECOMMEND_FILES },
     );

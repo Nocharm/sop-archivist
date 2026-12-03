@@ -212,8 +212,9 @@ def test_head_has_the_v2_tables_only(tmp_path: pathlib.Path) -> None:
     mappings = {"mappings", "justification_phrases"}  # 0005
     axis = {"axis_values"}  # 0006
     templates = {"templates"}  # 0007
+    icons = {"icon_kinds", "bundle_icon_names"}  # 0008
     asis_edits = {"asis_edits"}  # 0009
-    assert tables == baseline | documents | asis | tobe | mappings | axis | templates | asis_edits
+    assert tables == baseline | documents | asis | tobe | mappings | axis | templates | icons | asis_edits
 
 
 _INSERT_DOCUMENT = text(
@@ -633,6 +634,48 @@ def test_template_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> Non
             conn.execute(_INSERT_TEMPLATE, {"kind": "Other"})
         with pytest.raises(IntegrityError), engine.begin() as conn:
             conn.execute(text("UPDATE documents SET kind_source = 'robot'"))
+    finally:
+        engine.dispose()
+
+
+_INSERT_ICON_KIND = text(
+    "INSERT INTO icon_kinds (md5, name_ko, name_en, origin, status, content_type, created_by, created_at)"
+    " VALUES (:md5, '', 'Safety', :origin, :status, 'image/png', 'test', '2026-12-04 09:00:00')"
+)
+_INSERT_BUNDLE_ICON_NAME = text(
+    "INSERT INTO bundle_icon_names (bundle_id, md5, name_ko, name_en, named_by, named_at)"
+    " VALUES (:bundle_id, :md5, '안전', '', 'test', '2026-12-04 09:00:00')"
+)
+
+
+def test_icon_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
+    # N06: 사전 출처 · 상태의 CHECK, MD5 유일, 묶음 이름의 (묶음, MD5) 유일과 묶음 삭제의 CASCADE를 마이그레이션된 DB에 부딪쳐 본다(G7)
+    db_path = tmp_path / "icons.db"
+    run_migrations(_async_url(db_path))
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
+            for index, (origin, status) in enumerate((("template", "candidate"), ("admin", "active"), ("admin", "dismissed"))):
+                conn.execute(_INSERT_ICON_KIND, {"md5": f"{index:032d}", "origin": origin, "status": status})
+            conn.execute(_INSERT_BUNDLE_ICON_NAME, {"bundle_id": 1, "md5": "0" * 32})
+            assert conn.execute(text("SELECT sample FROM icon_kinds LIMIT 1")).scalar() is None
+
+        for bad in (
+            {"md5": "a" * 32, "origin": "robot", "status": "active"},
+            {"md5": "b" * 32, "origin": "admin", "status": "named"},
+            {"md5": "0" * 32, "origin": "admin", "status": "active"},
+        ):
+            with pytest.raises(IntegrityError), engine.begin() as conn:
+                conn.execute(_INSERT_ICON_KIND, bad)
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE_ICON_NAME, {"bundle_id": 1, "md5": "0" * 32})
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM bundles WHERE id = 1"))
+            assert conn.execute(text("SELECT count(*) FROM bundle_icon_names")).scalar() == 0
+        assert {ck["name"] for ck in inspect(engine).get_check_constraints("icon_kinds")} == {
+            "ck_icon_kinds_origin", "ck_icon_kinds_status",
+        }
     finally:
         engine.dispose()
 

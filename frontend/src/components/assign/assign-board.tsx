@@ -14,9 +14,13 @@ import { AsisTree } from "@/components/assign/asis-tree";
 import { AssignHelp } from "@/components/assign/assign-help";
 import { PickPanel, type PanelSubject } from "@/components/assign/pick-panel";
 import { AxisNotice } from "@/components/assign/axis-notice";
+import { IconsNotice } from "@/components/assign/icons-notice";
 import { ProgressStrip } from "@/components/assign/progress-strip";
 import type { SourceAction } from "@/components/assign/source-menu";
 import { TobeTree } from "@/components/assign/tobe-tree";
+import { UnchangedBox } from "@/components/assign/unchanged-box";
+import { IconBoard } from "@/components/icons/icon-board";
+import { Modal } from "@/components/modal";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
@@ -30,12 +34,15 @@ import { findAssignKey, hasKeyboardFocus, isTypingTarget, isWriteKey } from "@/l
 import {
   buildClearCommand,
   buildEditExtraCommand,
+  buildEditSummaryCommand,
   buildNodeIndex,
+  buildOverrideCommand,
   buildRemoveTargetCommand,
   buildSendCommand,
   buildTobeRows,
   clickGroup,
   clickLine,
+  countChangedRows,
   countDocumentProgress,
   countGroupsByNode,
   countProgress,
@@ -134,6 +141,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [phrasesVersion, setPhrasesVersion] = useState(0);
   const [scrollTo, setScrollTo] = useState<string | null>(() => (rawPick.cursor === null ? null : `[data-testid="assign-group-${rawPick.cursor}"]`));
   const [leaveHref, setLeaveHref] = useState<string | null>(null);
+  // 아이콘 판 창 - null이면 닫힘, 열린 동안 이름을 저장했으면 true(닫을 때 줄 칩을 다시 읽는다)
+  const [iconsChanged, setIconsChanged] = useState<boolean | null>(null);
   const help = useHelpPrefs("assign");
   const phrases = useLoaded((signal) => listJustificationPhrases(signal), String(phrasesVersion));
 
@@ -161,13 +170,14 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
 
   const entries = useMemo(() => listGroupEntries(asis), [asis]);
   const entryById = useMemo(() => new Map(entries.map((entry) => [entry.group.id, entry])), [entries]);
-  const visible = useMemo(() => filterGroupEntries(entries, view.groups, filter, asisQuery), [entries, view.groups, filter, asisQuery]);
+  const visible = useMemo(() => filterGroupEntries(entries, view.groups, filter, asisQuery, view.rows), [entries, view.groups, filter, asisQuery, view.rows]);
   const order = useMemo(() => visible.map((entry) => entry.group.id), [visible]);
   const nodeIndex = useMemo(() => buildNodeIndex(tobe), [tobe]);
   const unsettled = queue.unsettled;
   const queueState = queue.state;
   const pending = useMemo(() => listPendingPicks([queueState.running, queueState.halted?.command ?? null, ...queueState.waiting].flatMap((command) => (command ? [command.payload] : []))), [queueState]);
   const progress = useMemo(() => countProgress(view.groups.values()), [view.groups]);
+  const changes = useMemo(() => countChangedRows(view.rows.values()), [view.rows]);
   const documentProgress = useMemo(() => countDocumentProgress(view.groups.values()), [view.groups]);
   const nodeCounts = useMemo(() => countGroupsByNode(view.groups.values()), [view.groups]);
   const tobeDocumentIds = useMemo(() => (tobeFilter.length === 0 ? null : new Set(tobeFilter.map(Number))), [tobeFilter]);
@@ -395,6 +405,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     >
       <ProgressStrip
         progress={progress}
+        changes={changes}
         canWrite={canWrite}
         nSending={unsettled.length}
         isHalted={queueState.halted !== null}
@@ -406,6 +417,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         notices={
           <>
             <AxisNotice count={data.axisUndecidedAsis} onOpen={() => navigate(getStageHref(bundleId, "documents"))} />
+            <IconsNotice count={data.unnamedIcons} onOpen={() => setIconsChanged(false)} />
             <AsisNotice nBreaks={countBreaks(asis)} canWrite={canWrite} onOpenBreak={openFirstBreak} onDownload={() => edit.downloadExcel(null)} onImport={edit.openExcelImport} />
           </>
         }
@@ -465,6 +477,16 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
             if (singleSource !== null) enqueue(buildRemoveTargetCommand(singleSource, view.rowsBySource.get(getSourceKey(singleSource)) ?? [], mappingId));
           }}
           onEditExtra={(mappingId, text) => enqueue(buildEditExtraCommand(mappingId, text))}
+          renderTargetExtra={(row) => (
+            <UnchangedBox
+              bundleId={bundleId}
+              row={row}
+              revision={view.revision}
+              canWrite={canWrite}
+              onOverride={(mappingId, override) => enqueue(buildOverrideCommand(mappingId, override))}
+              onEditSummary={(mappingId, text) => enqueue(buildEditSummaryCommand(mappingId, text))}
+            />
+          )}
           footer={<AssignHelp />}
         />
         <TobeTree
@@ -484,6 +506,19 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         />
       </div>
       {edit.dialogs}
+      {iconsChanged !== null && bundle && (
+        <Modal
+          title={t("icons.title")}
+          size="xl"
+          testId="assign-icons-modal"
+          onClose={() => {
+            if (iconsChanged) void reload();
+            setIconsChanged(null);
+          }}
+        >
+          <IconBoard bundleId={bundleId} lang={bundle.output_lang} canWrite={canWrite} onChanged={() => setIconsChanged(true)} />
+        </Modal>
+      )}
       {leaveHref !== null && (
         <ConfirmModal
           title={t("assign.leave.title")}

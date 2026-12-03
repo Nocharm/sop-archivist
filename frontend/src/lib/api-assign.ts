@@ -1,7 +1,8 @@
-// 배정 화면의 API - As-is 번호 묶음 · To-be 섹션 나무 · 매핑(읽기 · 저장 · 되돌리기) · 사유 목록 · 섹션 추천(docs/architecture/api-contract.md 3~5 · 7절).
+// 배정 화면의 API - As-is 번호 묶음 · To-be 섹션 나무 · 매핑(읽기 · 저장 · 되돌리기 · 비교 보기) · 사유 목록 · 섹션 추천(docs/architecture/api-contract.md 3~5 · 7절).
 // 물려받기와 묶음 상태는 서버가 풀어 보낸다(GroupState) - 화면은 그 값을 그리고 다시 풀지 않는다.
 
 import { apiFetch } from "./api";
+import type { IconToken } from "./api-icons";
 
 // --- As-is (3절) ---
 
@@ -11,7 +12,8 @@ export interface AsisLine {
   lang: "ko" | "en" | "neutral";
   text: string;
   number: string | null;
-  icon_tokens: { at: number; md5: string }[];
+  /** 글 속 아이콘 - name은 묶음 · 사전 이름(출력 언어), 없으면 null(N6-R7) */
+  icon_tokens: IconToken[];
   block_seq: number;
   xml_path: string;
   lang_fallback?: true;
@@ -111,6 +113,8 @@ export interface TobeLine {
   lang: string;
   kind: string;
   text: string;
+  /** 글 속 아이콘(N6-R7) - 그림 줄은 at 0인 큰 그림 하나라 칩으로 그리지 않는다 */
+  icon_tokens: IconToken[];
 }
 
 export interface TobeNodeLines {
@@ -130,6 +134,8 @@ export type GroupStateName = (typeof GROUP_STATES)[number];
 
 /** 입력 상한 - backend app/sop/mappings.py의 MAX_EXTRA_CHARS와 같다 */
 export const JUSTIFICATION_EXTRA_MAX = 1000;
+/** 입력 상한 - backend app/sop/mappings.py의 MAX_SUMMARY_CHARS와 같다 */
+export const CHANGE_SUMMARY_MAX = 2000;
 
 export interface SourceRef {
   kind: SourceKind;
@@ -155,10 +161,37 @@ export interface MappingRow {
   position: number;
   justification_extra: string;
   change_summary: string;
-  unchanged_override: "changed" | "unchanged" | null;
+  unchanged_override: UnchangedOverride;
   origin: MappingOrigin;
   updated_by: string;
   updated_at: string;
+  /** 바뀌지 않음(N10) - 서버가 읽을 때 계산한 값. Deleted · N/A 행은 null */
+  unchanged: Unchanged | null;
+}
+
+export type UnchangedOverride = "changed" | "unchanged" | null;
+
+/** 바뀌지 않음 - state는 실효 상태(사람이 뒤집은 값 > 기계 판정), matched/total은 기계 판정의 수 */
+export interface Unchanged {
+  state: "same" | "changed";
+  matched: number;
+  total: number;
+  override: UnchangedOverride;
+}
+
+export type CompareBasis = "same" | "contained" | "order" | "none";
+
+/** 비교 보기(N10-R5) - 쌍의 자리는 asis · tobe 목록의 차례(0부터), 짝이 없으면 null */
+export interface MappingCompare {
+  state: "same" | "changed" | null;
+  machine_state: "same" | "changed" | "empty" | null;
+  override: UnchangedOverride;
+  matched: number;
+  total: number;
+  /** icon_tokens는 판정이 견준 이름을 실은 토큰(N6-R8), document_id는 그 그림을 읽을 문서 */
+  asis: { line_id: number; document_id: number; text: string; icon_tokens: IconToken[] }[];
+  tobe: { line_id: number | null; node_id: number; node_label: string; document_id: number; text: string; icon_tokens: IconToken[] }[];
+  pairs: { asis_index: number | null; tobe_index: number | null; asis_line_id: number | null; tobe_line_id: number | null; basis: CompareBasis }[];
 }
 
 export interface GroupState {
@@ -192,6 +225,8 @@ export interface Mappings {
   progress: MappingProgress;
   /** 공장을 정하지 않은 As-is 문서 수(N07) */
   axis_undecided_asis: number;
+  /** 이름 없는 아이콘 종류 수(N6-R5) - 위쪽 알림. 판은 열 때 따로 읽는다 */
+  unnamed_icons: number;
 }
 
 export interface MappingWrite {
@@ -202,13 +237,15 @@ export interface MappingWrite {
   rows_deleted: number[];
   documents: DocumentTargets[];
   groups: GroupState[];
+  /** 그 쓰기가 닿은 문서 · 묶음의 행마다 다시 계산한 바뀌지 않음(열쇠는 매핑 id) - 바뀐 행이 아니어도 견줄 줄이 달라졌을 수 있다 */
+  unchanged: Record<string, Unchanged | null>;
 }
 
 export type MappingOp =
   | { op: "set"; sources: SourceRef[]; targets: TargetInput[]; justification_extra?: string; origin?: MappingOrigin }
   | { op: "add"; sources: SourceRef[]; targets: TargetInput[]; justification_extra?: string; origin?: MappingOrigin }
   | { op: "clear"; sources: SourceRef[] }
-  | { op: "edit"; mapping_id: number; justification_extra?: string; change_summary?: string; unchanged_override?: "changed" | "unchanged" | null };
+  | { op: "edit"; mapping_id: number; justification_extra?: string; change_summary?: string; unchanged_override?: UnchangedOverride };
 
 export interface Phrase {
   id: number;
@@ -261,6 +298,11 @@ export function getTobeNodeLines(nodeId: number, signal?: AbortSignal): Promise<
 
 export function getBundleMappings(bundleId: number, signal?: AbortSignal): Promise<Mappings> {
   return apiFetch<Mappings>(`/bundles/${bundleId}/mappings`, { signal });
+}
+
+/** 매핑 행 하나의 두 단 비교(바뀌지 않음) - 읽기만 한다 */
+export function getMappingCompare(bundleId: number, mappingId: number, signal?: AbortSignal): Promise<MappingCompare> {
+  return apiFetch<MappingCompare>(`/bundles/${bundleId}/mappings/${mappingId}/compare`, { signal });
 }
 
 export function saveMappings(bundleId: number, body: { revision: number; ops: MappingOp[] }): Promise<MappingWrite> {

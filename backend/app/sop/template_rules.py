@@ -6,6 +6,7 @@
 항목 규칙은 공식 템플릿 구조(01-evidence §4)에서 왔고 템플릿 파일이 바꾸지 않는다. 관리자가 올린 템플릿은 스타일 이름 집합 · 작은 그림만 준다.
 """
 
+import hashlib
 import re
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -20,6 +21,7 @@ CHAPTER_PASS_SHARE = 0.8  # Chapter 표 가운데 꼴을 채운 것의 비율 �
 REQUIRED_SECTION_MIN = 8  # SOP 9개 절 이름 가운데 찾아야 하는 수
 SUMMARY_TABLE_SCAN = 3  # 변경 요약 표를 찾는 앞 표 수
 TABLE_TEXT_JOINER = " | "  # "표 글" = 그 표의 칸 글을 이은 것
+ICON_BASIS_CHARS = 16  # 아이콘 사전 지문 길이(16진수) — 사전이 바뀐 것만 알면 된다
 
 WI_CHECKS = ("summary_table", "doc_info_table", "toc_table", "chapter_tables", "two_sets", "relationships_table")
 SOP_CHECKS = ("summary_table", "required_sections", "scope_table", "definition_tables", "two_sets")
@@ -180,7 +182,14 @@ def build_template_basis(active: Iterable[ActiveTemplate]) -> list[int]:
     return sorted(template.id for template in _list_scored_templates(active))
 
 
-REF_KEYS = ("style_share", "odd_icons", "basis")  # 템플릿이 바뀌면 다시 매기는 칸 — 점수 · 항목 결과는 템플릿과 무관하다
+REF_KEYS = ("style_share", "odd_icons", "basis", "icon_basis")  # 템플릿 · 아이콘 사전이 바뀌면 다시 매기는 칸 — 점수 · 항목 결과는 무관하다
+
+
+def build_icon_basis(dictionary: Collection[str]) -> str:
+    """참고 값을 계산한 아이콘 사전(N06)의 지문 — 사전이 바뀌면 템플릿 밖 아이콘 수를 다시 매긴다. 사전이 비면 ""(옛 점수와 같다)."""
+    if not dictionary:
+        return ""
+    return hashlib.sha256("\n".join(sorted(dictionary)).encode()).hexdigest()[:ICON_BASIS_CHARS]
 
 
 def build_ref_inputs(facts: Mapping[str, Any]) -> dict[str, Any]:
@@ -192,8 +201,11 @@ def build_ref_inputs(facts: Mapping[str, Any]) -> dict[str, Any]:
     return {"style_counts": dict(counts), "small_images": sorted({str(md5) for md5 in facts.get("small_images") or []})}
 
 
-def compute_template_refs(inputs: Mapping[str, Any], active: Sequence[ActiveTemplate]) -> tuple[float | None, int | None]:
-    """(스타일 비율, 템플릿 밖 아이콘 종류 수) — 재료는 build_ref_inputs의 값. 활성 SOP · WI 템플릿이 없으면 둘 다 None. 점수에는 넣지 않는다(참고)."""
+def compute_template_refs(
+    inputs: Mapping[str, Any], active: Sequence[ActiveTemplate], dictionary: Collection[str] = frozenset()
+) -> tuple[float | None, int | None]:
+    """(스타일 비율, 템플릿 밖 아이콘 종류 수) — 재료는 build_ref_inputs의 값. 활성 SOP · WI 템플릿이 없으면 둘 다 None. 점수에는 넣지 않는다(참고).
+    dictionary는 아이콘 사전(N06)의 MD5 — 사전에 있는 종류는 템플릿 밖이어도 세지 않는다."""
     scored = _list_scored_templates(active)
     if not scored:
         return None, None
@@ -201,8 +213,7 @@ def compute_template_refs(inputs: Mapping[str, Any], active: Sequence[ActiveTemp
     counts: Mapping[str, int] = inputs.get("style_counts") or {}
     filled = sum(counts.values())
     share = round(sum(n for style, n in counts.items() if style in styles) / filled, 3) if filled else None
-    known = {md5 for template in scored for md5 in template.small_images}
-    # 아이콘 사전(N06)이 생기면 사전에 있는 종류도 여기서 뺀다 — 지금은 템플릿의 작은 그림만 안다
+    known = {md5 for template in scored for md5 in template.small_images} | set(dictionary)
     odd = len(set(inputs.get("small_images") or []) - known)
     return share, odd
 
@@ -212,15 +223,17 @@ def compute_score(checks: Mapping[str, bool]) -> int | None:
     return round(100 * sum(checks.values()) / len(checks)) if checks else None
 
 
-def score_template(facts: Mapping[str, Any], kind: str, active: Sequence[ActiveTemplate]) -> dict[str, Any]:
+def score_template(
+    facts: Mapping[str, Any], kind: str, active: Sequence[ActiveTemplate], dictionary: Collection[str] = frozenset()
+) -> dict[str, Any]:
     """점수(구조 항목 통과 수 / 항목 수 × 100, 반올림)와 항목 결과 · 참고 값. 그 밖의 종류는 점수 None."""
     checks = check_template(facts, kind, sop_styles=pick_sop_styles(active))
     score = compute_score(checks)
     inputs = build_ref_inputs(facts)
-    share, odd = compute_template_refs(inputs, active)
+    share, odd = compute_template_refs(inputs, active, dictionary)
     return {
         "score": score, "checks": checks, "style_share": share, "odd_icons": odd, "basis": build_template_basis(active),
-        "ref_inputs": inputs,
+        "icon_basis": build_icon_basis(dictionary), "ref_inputs": inputs,
     }
 
 

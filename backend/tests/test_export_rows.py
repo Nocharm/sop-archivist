@@ -1,6 +1,7 @@
 """결과 Excel 행 짓기(순수) — build_restructuring_rows의 다섯 경우와 구간 나누기(N11-T1 · AC1), 출력 언어(AC2), 그림만 든
-묶음(AC5), 흐린 칸(N11-R2), Documents · Info 시트(N11-R4 · R5)."""
+묶음(AC5), 흐린 칸(N11-R2), Documents · Info 시트(N11-R4 · R5), 바뀌지 않음에 따른 Change summary(N10-R8)."""
 
+from dataclasses import replace
 from datetime import datetime
 
 from app.clock import KST
@@ -157,6 +158,13 @@ def test_simple_description_drops_the_number_marks_icons_and_cuts_long_text() ->
     assert len(long) == 301 and long.endswith("…")
 
 
+def test_simple_description_uses_the_icon_name_when_there_is_one() -> None:
+    # N06: 묶음 > 사전 이름이 있으면 `[이름]`, 없으면 `[icon]`
+    tokens = ({"at": 0, "md5": "a"}, {"at": 5, "md5": "b"})
+
+    assert build_simple_description(line("Wear gloves.", icons=tokens), {"a": "Caution"}) == "[Caution]Wear [icon]gloves."
+
+
 def test_documents_and_info_sheets() -> None:
     warned = SnapDocument(
         id=13, side="asis", status="ready", kind="SOP", doc_no="SOP-QA-0104", version="4", title="Warned", file_name="w.docx",
@@ -185,6 +193,44 @@ def test_documents_and_info_sheets() -> None:
     assert info["Bundle"] == "BND-0001" and info["Output language"] == "en" and info["Exported at (KST)"] == "2026-12-04 09:05"
     assert info["App version"] == "1.7.29" and info["Exported by"] == "qa.member"
     assert (info["Groups"], info["Assigned"], info["Split"], info["Unassigned"], info["Deleted rows"], info["N/A rows"]) == ("5", "3", "1", "1", "1", "0")
+    assert (info["Changed rows"], info["Changed rows without summary"]) == ("0", "0")  # 판정하지 않은 행은 세지 않는다
+    assert info["Unnamed icons"] == "0"  # 이름 없는 아이콘 종류 수(N06) — 묶음을 읽을 때 셈한 값
+
+
+def _with_states(*states: str | None) -> tuple[SnapMapping, ...]:
+    return tuple(replace(mapping, unchanged_state=state) for mapping, state in zip(MAPPINGS, states, strict=True))
+
+
+def test_change_summary_follows_the_unchanged_state() -> None:
+    # 1 같음 · 2 바뀜(요약 없음) · 3 바뀜(요약 없음) · 4 바뀜(요약 없음) · 5 바뀜(사람 글) · 6 Deleted(판정 없음)
+    mappings = _with_states("same", "changed", "changed", "changed", "changed", None)
+
+    english = [row[7] for row in texts(build_restructuring_rows(snapshot(ASIS, WI, SOP, mappings=mappings)))]
+    korean = [row[7] for row in texts(build_restructuring_rows(snapshot(ASIS, WI, SOP, mappings=mappings, lang="ko")))]
+
+    assert english == ["", "Revised", "Revised", "Revised", "Retention period added.", "", ""]
+    assert korean[:5] == ["", "수정", "수정", "수정", "Retention period added."]
+
+
+def test_a_same_row_leaves_the_summary_out_even_if_text_was_written() -> None:
+    # 사람이 "바뀌지 않음"으로 되돌렸으면 남은 글은 나가지 않는다(U4)
+    mappings = _with_states("changed", "changed", "changed", "changed", "same", None)
+
+    rows = texts(build_restructuring_rows(snapshot(ASIS, WI, SOP, mappings=mappings)))
+
+    assert rows[4][7] == ""
+
+
+def test_info_counts_changed_rows_and_those_without_a_summary() -> None:
+    shot = snapshot(ASIS, WI, SOP, mappings=_with_states("same", "changed", "changed", "same", "changed", None))
+    rows = build_restructuring_rows(shot)
+
+    info = dict(
+        (row[0], row[1])
+        for row in texts(build_info_sheet(shot, count_export(resolve_groups(shot), rows), ExportStamp("qa.member", datetime(2026, 12, 4, 9, 5, tzinfo=KST), "1.7.29")).rows)
+    )
+
+    assert (info["Changed rows"], info["Changed rows without summary"]) == ("3", "2")
 
 
 def _one_group_document(*lines: SnapLine, doc_no: str = "SOP-QA-0105", doc_id: int = 14) -> tuple[SnapDocument, SnapGroup]:

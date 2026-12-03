@@ -14,6 +14,7 @@ from app.auth import get_current_user
 from app.db import get_session
 from app.sop.constants import EDITOR_ROLE, OWNER_ROLE
 from app.sop.mappings import (
+    CompareOut,
     MappingSaveIn,
     MappingsOut,
     MappingUndoIn,
@@ -25,6 +26,7 @@ from app.sop.mappings import (
     list_admin_phrases,
     list_phrases,
     load_bundle_mappings,
+    load_mapping_compare,
     save_mappings,
     undo_mappings,
     update_phrase,
@@ -36,6 +38,7 @@ router = APIRouter(prefix="/api", tags=["mappings"])
 _require_member = require_bundle_role(OWNER_ROLE, EDITOR_ROLE)
 _require_reference_manage = require_permission("reference.manage")
 PhraseIdPath = Annotated[int, Path(ge=1, le=2_147_483_647)]
+MappingIdPath = Annotated[int, Path(ge=1, le=2_147_483_647)]
 
 
 @router.get("/bundles/{bundle_id}/mappings", response_model=MappingsOut)
@@ -43,6 +46,16 @@ async def get_bundle_mappings(
     ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
 ) -> MappingsOut:
     return await load_bundle_mappings(session, ctx.bundle)
+
+
+@router.get("/bundles/{bundle_id}/mappings/{mapping_id}/compare", response_model=CompareOut)
+async def get_mapping_compare(
+    mapping_id: MappingIdPath,
+    ctx: BundleContext = Depends(_require_member),
+    session: AsyncSession = Depends(get_session),
+) -> CompareOut:
+    """매핑 행 하나의 비교 보기(N10-R5) — 두 단의 줄과 맺은 쌍, 바뀌지 않음 상태."""
+    return await load_mapping_compare(session, ctx.bundle, mapping_id)
 
 
 @router.post("/bundles/{bundle_id}/mappings/save", response_model=MappingWriteOut)

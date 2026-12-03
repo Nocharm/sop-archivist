@@ -1,4 +1,4 @@
-// As-is 손질의 API - 손질 하나 보내기 · 되돌리기, 문단 Excel 받기 · 되받기(docs/architecture/api-contract.md 3.1 · 3.2절).
+// As-is 손질의 API - 손질 하나 보내기 · 되돌리기, 문단 Excel 받기 · 되받기(docs/architecture/api-contract.md 3.2 · 3.3절).
 // 묶음 열쇠 · 차례 튐 · 매핑 이동은 서버가 정해 보낸다 - 화면은 그 값을 그리고 다시 셈하지 않는다.
 
 import { apiFetch, apiFetchBlobWithName } from "./api";
@@ -66,7 +66,7 @@ export function undoAsisEdit(bundleId: number, body: { revision: number; documen
   return apiFetch<AsisEditResult>(`/bundles/${bundleId}/asis/undo${buildHiddenQuery(withHidden)}`, { method: "POST", body: JSON.stringify(body) });
 }
 
-// --- 문단 Excel (3.2절) ---
+// --- 문단 Excel (3.3절) ---
 
 export interface ParagraphImportDocument {
   document_id: number;

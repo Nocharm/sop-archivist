@@ -37,6 +37,7 @@ from app.sop.constants import (
 )
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
+from app.sop.icon_rules import can_host_icon
 from app.sop.mappings import is_same_mapping, restore_mapping, snapshot_mapping
 from app.sop.membership import lock_bundle
 from app.sop.models import (
@@ -245,8 +246,9 @@ class _State:
         return {line.id: line for line in self.lines}
 
     def touch(self, line: AsisLine) -> None:
-        """줄을 고치기 전에 부른다 — 처음 값을 남긴다."""
-        self.before.setdefault(line.id, _snapshot_line(line))
+        """줄을 고치기 전에 부른다 — 처음 값을 남긴다. 이 손질이 더한 줄은 남기지 않는다(되돌리면 그 줄은 지워진다)."""
+        if not any(line is made for made in self.added):
+            self.before.setdefault(line.id, _snapshot_line(line))
 
     def remove(self, line: AsisLine, *, row_line: bool = False) -> None:
         snapshot = self.before.pop(line.id, None) or _snapshot_line(line)
@@ -510,6 +512,34 @@ def _write_piece(state: _State, line: AsisLine, like: AsisLine, spans: list[Span
     line.opener = find_opener(line)
 
 
+def _can_host(line: AsisLine) -> bool:
+    """이 줄이 아이콘 토큰을 품는가 — 줄 만들기와 같은 판정(icon_rules.can_host_icon, asis_lines._can_host)."""
+    return can_host_icon(line.kind, line.text, opens_group=line.opener is not None, is_noise=line.is_noise)
+
+
+def _rehost_icons(state: _State, lines: Sequence[AsisLine]) -> None:
+    """나누거나 붙인 줄이 아이콘을 품지 못하는 줄(제목 · 묶음을 여는 줄)이 됐으면 그 토큰을 줄 만들기와 같은 규칙으로 옮긴다 —
+    같은 부분의 뒤 글 줄 앞, 뒤 글 줄이 없으면 앞 글 줄 끝(asis_lines._fold_icon_figures). 옮길 줄이 없으면 그대로 둔다(토큰을
+    잃지 않게). As-is · To-be가 같은 자리에 아이콘을 두어야 바뀌지 않음 판정이 흔들리지 않는다."""
+    for line in lines:
+        if not line.icon_tokens or _can_host(line):
+            continue
+        at = next(index for index, item in enumerate(state.lines) if item is line)
+        md5s = [str(token["md5"]) for token in sorted(line.icon_tokens, key=lambda token: int(str(token["at"])))]
+        after = next((item for item in state.lines[at + 1:] if item.part == line.part and _can_host(item)), None)
+        before = next((item for item in reversed(state.lines[:at]) if item.part == line.part and _can_host(item)), None)
+        host = after or before
+        if host is None:
+            continue
+        state.touch(host)
+        state.touch(line)
+        if host is after:
+            host.icon_tokens = [*({"at": 0, "md5": md5} for md5 in md5s), *host.icon_tokens]
+        else:
+            host.icon_tokens = [*host.icon_tokens, *({"at": len(host.text), "md5": md5} for md5 in md5s)]
+        line.icon_tokens = []
+
+
 def _list_origin(*lines: AsisLine) -> list[int]:
     """나누거나 붙인 줄의 원래 줄 id들 — 이미 손질한 줄이면 그 줄의 원래 줄을 이어 적는다."""
     return list(dict.fromkeys(origin for line in lines for origin in (line.edited_from or [line.id])))
@@ -583,6 +613,7 @@ async def _apply_split(state: _State, body: AsisEditIn) -> None:
     await state.session.flush()
     state.added.append(back)
     state.lines.insert(state.lines.index(line) + 1, back)
+    _rehost_icons(state, [line, back])
     # 나눈 조각은 둘 다 원래 줄의 매핑을 물려받는다 — 앞 조각은 제 id의 행 그대로, 뒤 조각은 같은 행을 새로
     for row in (await _load_line_rows(state, [line.id]))[line.id]:
         state.ledger.add(row, SOURCE_LINE, back.id)
@@ -652,6 +683,7 @@ async def _apply_join(state: _State, body: AsisEditIn) -> None:
     await state.session.delete(back)
     _write_piece(state, front, front, merged, kind=kind, lang=front.lang, tokens=tokens, old_spans=merged)
     front.edited_from = origin
+    _rehost_icons(state, [front])
 
 
 # --- 표 읽는 방식 (N16-R8) ---
@@ -711,7 +743,8 @@ async def _apply_read_as(state: _State, body: AsisEditIn) -> None:
     index = table.table_index
     was_rows = table.read_as == READ_ROWS
     read_as = {item.table_index: item.read_as for item in state.tables.values()} | {index: mode}
-    fresh = [draft for draft in await build_fresh_lines(state, read_as) if draft.table_index == index]
+    rebuilt = await build_fresh_lines(state, read_as)
+    fresh = [draft for draft in rebuilt if draft.table_index == index]
     old = [line for line in state.lines if line.table_index == index]
     family = _list_table_family(state.tables, index)
     region = [line for line in state.lines if line.table_index in family]
@@ -754,6 +787,9 @@ async def _apply_read_as(state: _State, body: AsisEditIn) -> None:
     state.lines = sorted([*state.lines, *made], key=lambda line: (line.order_index, line.id))
     state.tables_changed.append({"table_index": index, "before": table.read_as, "after": mode})
     table.read_as = mode
+    if table.read_as_auto == READ_HEADING:
+        # 띠 표만 — 제목 줄 ↔ 칸 줄에서 아이콘을 품는 줄이 표 밖 줄과 바뀐다(칸 줄 ↔ 행 줄은 품는 줄이 그대로다)
+        _refresh_icon_tokens(state, rebuilt, skip=made)
     if carry is None:
         return
     if carry.template is None:
@@ -764,6 +800,21 @@ async def _apply_read_as(state: _State, body: AsisEditIn) -> None:
                 for row in carry.template:
                     state.ledger.add(row, SOURCE_LINE, line.id)
     await state.ledger.delete(carry.rows)
+
+
+def _refresh_icon_tokens(state: _State, rebuilt: Sequence[AsisLineDraft], *, skip: Collection[AsisLine]) -> None:
+    """표를 다르게 읽으면 그 표의 아이콘을 품는 줄이 표 밖의 줄과 바뀔 수 있다(띠 표의 제목 줄은 품지 못해 뒤 글 줄로 보내고, 칸 줄은
+    제가 품는다 — icon_rules.can_host_icon). 표 밖 줄의 토큰도 같은 다시 세운 줄에서 받아, 같은 아이콘이 두 줄에 남거나 사라지지 않게
+    한다. 범위가 그대로인 줄만 고친다(사람이 나누거나 붙인 줄은 그대로)."""
+    tokens_of = {tuple(tuple(span) for span in draft.spans): draft.icon_tokens for draft in rebuilt if draft.spans}
+    made = {id(line) for line in skip}
+    for line in state.lines:
+        if id(line) in made or not line.spans:
+            continue
+        tokens = tokens_of.get(tuple(tuple(span) for span in line.spans))
+        if tokens is not None and tokens != line.icon_tokens:
+            state.touch(line)
+            line.icon_tokens = [dict(token) for token in tokens]
 
 
 @dataclass(frozen=True)

@@ -17,9 +17,11 @@ from app.routers.admin import KstDatetime
 from app.sop.errors import raise_rule
 from app.sop.extract.template_read import list_small_images
 from app.sop.extract.worker import WorkerResult
+from app.sop.icon_dictionary import load_dictionary_md5s, seed_template_icons
 from app.sop.models import Document, Template
 from app.sop.template_rules import (
     ActiveTemplate,
+    build_icon_basis,
     build_profile_styles,
     build_template_basis,
     check_template,
@@ -135,10 +137,11 @@ async def create_template(
         uploaded_by=actor,
     )
     session.add(template)
+    seeded = await seed_template_icons(session, result, data, actor=actor)  # 작은 그림은 아이콘 사전 후보로(N6-R2)
     await session.flush()
     logger.info(
-        "template upload: template=%d kind=%s styles=%d images=%d score=%s",
-        template.id, kind, len(profile), len(unique_images), compute_score(template.self_check),
+        "template upload: template=%d kind=%s styles=%d images=%d score=%s icon_candidates=%d",
+        template.id, kind, len(profile), len(unique_images), compute_score(template.self_check), seeded,
     )
     return _build_out(template, await _find_active_ids(session))
 
@@ -155,7 +158,7 @@ async def delete_template(session: AsyncSession, template_id: int) -> None:
 
 
 async def refresh_template_refs(session: AsyncSession, documents: Sequence[Document]) -> bool:
-    """활성 템플릿이 바뀐 뒤 문서의 참고 값(스타일 비율 · 템플릿 밖 아이콘)만 다시 매긴다(N5-R8) — 업로드 때 점수에 함께 저장한 재료
+    """활성 템플릿이나 아이콘 사전(N06)이 바뀐 뒤 문서의 참고 값(스타일 비율 · 템플릿 밖 아이콘)만 다시 매긴다(N5-R8) — 업로드 때 점수에 함께 저장한 재료
     (`ref_inputs`)로 셈해 큰 사실(template_facts)을 읽지 않고, 원본도 다시 읽지 않는다. 항목 결과 · 점수는 그대로 둔다.
     바꾼 문서가 있으면 True(부르는 쪽이 커밋한다). 묶음 revision은 올리지 않는다 — 사람의 쓰기가 아니라 계산해 둔 값이 따라가는 것이다.
 
@@ -164,21 +167,24 @@ async def refresh_template_refs(session: AsyncSession, documents: Sequence[Docum
     """
     active = await load_active_templates(session)
     basis = build_template_basis(active)
-    stale = [
-        document.id for document in documents
-        if isinstance(document.template_score, dict) and document.template_score.get("basis") != basis
-    ]
+    dictionary = await load_dictionary_md5s(session)
+    icon_basis = build_icon_basis(dictionary)
+
+    def is_stale(score: object) -> bool:
+        return isinstance(score, dict) and (score.get("basis") != basis or score.get("icon_basis", "") != icon_basis)
+
+    stale = [document.id for document in documents if is_stale(document.template_score)]
     by_id = {document.id: document for document in documents}
     changed = 0
     for document_id in stale:
         current = await session.scalar(
             select(Document.template_score).where(Document.id == document_id).with_for_update()
         )
-        if not isinstance(current, dict) or current.get("basis") == basis:
+        if not is_stale(current):
             set_committed_value(by_id[document_id], "template_score", current)
             continue
-        share, odd = compute_template_refs(current.get("ref_inputs") or {}, active)
-        merged = {**current, "style_share": share, "odd_icons": odd, "basis": basis}
+        share, odd = compute_template_refs(current.get("ref_inputs") or {}, active, dictionary)
+        merged = {**current, "style_share": share, "odd_icons": odd, "basis": basis, "icon_basis": icon_basis}
         await session.execute(
             update(Document).where(Document.id == document_id).values(template_score=merged)
             .execution_options(synchronize_session=False)
@@ -196,4 +202,6 @@ async def rescore_document(session: AsyncSession, document: Document) -> None:
         select(Document.template_facts).where(Document.id == document.id)
     )
     if facts is not None:
-        document.template_score = score_template(facts, document.kind, await load_active_templates(session))
+        document.template_score = score_template(
+            facts, document.kind, await load_active_templates(session), await load_dictionary_md5s(session)
+        )

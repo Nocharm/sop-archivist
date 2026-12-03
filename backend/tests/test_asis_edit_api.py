@@ -695,6 +695,32 @@ def test_split_pieces_inherit_the_line_mapping_and_join_asks_which_to_keep(clien
     assert kept_front["applied"] is True and desk.mappings() == before
 
 
+def test_icons_follow_their_text_and_leave_a_line_that_can_no_longer_host_them(client: TestClient) -> None:
+    # N06: 아이콘은 그 글이 든 줄의 토큰이다. 제목 · 묶음을 여는 줄은 품지 못한다(줄 만들기와 같은 판정 can_host_icon) —
+    # 나누면 그 글이 든 조각이 갖고, 붙인 줄이 묶음을 여는 줄이 되면 뒤 글 줄 앞으로 간다
+    desk = Desk(client, "E_ICON")
+
+    def read_tokens() -> dict[str, list[int]]:
+        return {
+            line["text"]: [token["at"] for token in line["icon_tokens"]]
+            for group in desk.read()["groups"] for line in group["lines"] if line["icon_tokens"]
+        }
+
+    wipe = desk.line("Wipe the synthetic nozzle")
+    assert read_tokens() == {"Wipe the synthetic nozzle carefully.": [len("Wipe the synthetic nozzle")]}
+
+    desk.edit("split", line_ids=[wipe], at=len("Wipe the "))
+    assert read_tokens() == {"synthetic nozzle carefully.": [len("synthetic nozzle")]}  # 그 자리의 글이 든 뒤 조각이 갖는다
+    assert desk.undo().status_code == 200
+
+    desk.edit("join", line_ids=[desk.line("7.2 Cleaning"), wipe])
+
+    assert desk.groups()["7.2"] == ["7.2 Cleaning Wipe the synthetic nozzle carefully.", "Dry the synthetic nozzle."]
+    assert read_tokens() == {"Dry the synthetic nozzle.": [0]}  # 붙인 줄은 묶음을 여는 줄 — 아이콘은 뒤 글 줄 앞으로
+    assert desk.undo().status_code == 200
+    assert read_tokens() == {"Wipe the synthetic nozzle carefully.": [len("Wipe the synthetic nozzle")]}
+
+
 # --- 표 읽는 방식 (N16-R8 · T5 · AC7) ---
 
 
