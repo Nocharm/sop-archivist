@@ -208,6 +208,8 @@ class MappingWriteOut(BaseModel):
     """저장 · 되돌리기의 응답 — 바뀐 행과, 그 쓰기가 닿은 문서 · 묶음의 새 풀이."""
 
     revision: int
+    # 바뀐 것이 없으면 false — 그때는 revision도 그대로이고 기록(되돌리기 한 번)도 남지 않는다
+    changed: bool
     rows_changed: list[MappingRowOut]
     rows_deleted: list[int]
     documents: list[DocumentTargetsOut]
@@ -416,7 +418,7 @@ def _snapshot(row: Mapping) -> dict[str, Any]:
 
 _COMPARED = (
     "id", "source_kind", "source_id", "target_kind", "target_node_id", "position", "justification_extra",
-    "change_summary", "unchanged_override",
+    "change_summary", "unchanged_override", "origin",
 )
 
 
@@ -489,7 +491,7 @@ def _dedupe_targets(targets: Sequence[TargetIn]) -> list[tuple[str, int | None]]
 
 class _Writer:
     """저장 한 번의 일꾼 — 건드린 As-is 대상의 행을 들고 op를 차례로 적용한다. 지우기는 바로 flush한다(같은 대상을 지우고 다시
-    넣을 때 유일 제약에 걸리지 않게)."""
+    넣을 때 유일 제약에 걸리지 않게). 더한 행도 op마다 flush한다(save_mappings) — 같은 요청의 다음 op가 그 행을 지울 수 있다."""
 
     def __init__(self, session: AsyncSession, bundle_id: int, actor: str, rows: dict[SourceKey, list[Mapping]]) -> None:
         self.session = session
@@ -529,8 +531,10 @@ class _Writer:
                 if row is None:
                     self._add(key, target, position, op.justification_extra or "", op.origin)
                     continue
-                changed = row.position != position
+                changed = row.position != position or row.origin != op.origin
                 row.position = position
+                # 남는 행도 사람이 이번에 무엇을 눌러 골랐는지를 따른다(추천을 받아들인 수를 origin으로 센다)
+                row.origin = op.origin
                 if op.justification_extra is not None and row.justification_extra != op.justification_extra:
                     row.justification_extra = op.justification_extra
                     changed = True
@@ -612,9 +616,10 @@ async def _build_write_out(
     document_ids, group_ids = await _find_affected(session, keys)
     rows = await _load_rows(session, [bundle.id])
     views = await _load_group_views(session, {bundle.id: bundle.output_lang}, rows, group_ids=group_ids)
+    deleted = sorted(set(before_by_id) - after_ids)
     return MappingWriteOut(
-        revision=bundle.revision, rows_changed=[_build_row_out(row) for row in changed],
-        rows_deleted=sorted(set(before_by_id) - after_ids),
+        revision=bundle.revision, changed=bool(changed or deleted), rows_changed=[_build_row_out(row) for row in changed],
+        rows_deleted=deleted,
         documents=await _load_document_targets(session, bundle.id, rows, document_ids=document_ids),
         groups=[_build_group_out(view) for view in views],
     )
@@ -665,8 +670,13 @@ async def save_mappings(session: AsyncSession, bundle: Bundle, body: MappingSave
             row = edited[op.mapping_id]
             if row in rows.get((row.source_kind, row.source_id), []):
                 writer.edit(op, row)
-    await session.flush()
+        # op마다 DB에 쓴다 — 같은 대상을 건드리는 다음 op가 방금 더한 행을 지우려면 그 행이 이미 저장돼 있어야 한다
+        await session.flush()
     after_rows = _sort_rows(rows)
+    after = [_snapshot(row) for row in after_rows]
+    if [_pick_compared(snapshot) for snapshot in before] == [_pick_compared(snapshot) for snapshot in after]:
+        # 바뀐 것이 없다(같은 대상을 또 보냄) — revision도 기록도 그대로 둔다. 빈 저장이 되돌리기 한 번을 먹지 않게
+        return await _build_write_out(session, bundle, all_keys, before, after_rows)
     for text in dict.fromkeys(
         op.justification_extra for op in body.ops if not isinstance(op, ClearOp) and op.justification_extra
     ):
@@ -674,10 +684,7 @@ async def save_mappings(session: AsyncSession, bundle: Bundle, body: MappingSave
     bundle.revision += 1
     record_event(
         session, bundle_id=bundle.id, actor=actor, kind=EVENT_SAVE,
-        payload={
-            "sources": [list(key) for key in all_keys], "before": before,
-            "after": [_snapshot(row) for row in after_rows], "undone": False,
-        },
+        payload={"sources": [list(key) for key in all_keys], "before": before, "after": after, "undone": False},
     )
     await session.flush()
     return await _build_write_out(session, bundle, all_keys, before, after_rows)

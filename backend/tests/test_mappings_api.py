@@ -333,6 +333,55 @@ def test_add_cannot_mix_deleted_with_a_node(desk: Desk) -> None:
     assert desk.save({"op": "add", "sources": [desk.group("7.4")], "targets": [{"kind": "deleted"}]})["rows_changed"] == []
 
 
+@pytest.mark.parametrize(
+    ("build", "left"),
+    [
+        (lambda desk: [_set([desk.group("7.4")], [desk.node("ch3")]), _set([desk.group("7.4")], [desk.node("ch2/2.1")])], ["ch2/2.1"]),
+        (lambda desk: [_set([desk.group("7.4")], [desk.node("ch3")]), {"op": "clear", "sources": [desk.group("7.4")]}], []),
+        (
+            lambda desk: [
+                {"op": "add", "sources": [desk.group("7.4")], "targets": [desk.node("ch3")]},
+                _set([desk.group("7.4")], [desk.node("ch1/1.1")]),
+            ],
+            ["ch1/1.1"],
+        ),
+    ],
+)
+def test_two_ops_on_the_same_source_in_one_request(desk: Desk, build, left: list[str]) -> None:  # noqa: ANN001 -- 표의 람다
+    # 앞 op가 더한 행을 뒤 op가 지운다 — 한 요청 안에서도 차례대로 적용된다
+    before = desk.revision
+
+    out = desk.save(*build(desk))
+
+    assert [row["target_node_id"] for row in desk.read()["rows"]] == [desk.nodes[path] for path in left]
+    assert (out["changed"], desk.revision) == (bool(left), before + (1 if left else 0))
+
+
+def test_sending_the_same_target_again_changes_nothing_and_costs_no_undo(desk: Desk) -> None:
+    # 같은 묶음에 D를 두 번 — 둘째는 바뀐 것이 없다: revision도 기록도 그대로라 Ctrl+Z 한 번이 첫 저장을 되돌린다
+    first = desk.save(_set([desk.group("7.4")], [{"kind": "deleted"}]))
+    revision = desk.revision
+
+    again = desk.save(_set([desk.group("7.4")], [{"kind": "deleted"}]))
+
+    assert (first["changed"], again["changed"], again["revision"], desk.revision) == (True, False, revision, revision)
+    assert (again["rows_changed"], again["rows_deleted"]) == ([], [])
+    assert [group["state"] for group in again["groups"]] == ["assigned"]  # 풀이는 그대로 싣는다
+    assert _count(BundleEvent, BundleEvent.bundle_id == desk.bundle_id, BundleEvent.kind == "mappings.save") == 1
+    assert desk.undo().status_code == 200
+    assert desk.states()["7.4"] == "unassigned"
+
+
+def test_a_kept_target_takes_the_origin_of_the_latest_pick(desk: Desk) -> None:
+    # 이미 보낸 대상을 추천으로 다시 고르면 origin이 따라간다 — 그것만 바뀌어도 저장 한 번이다
+    row = desk.save(_set([desk.group("7.4")], [desk.node("ch3")]))["rows_changed"][0]
+
+    out = desk.save(_set([desk.group("7.4")], [desk.node("ch3")], origin="recommended"))
+
+    assert out["changed"] is True
+    assert [(item["id"], item["origin"]) for item in out["rows_changed"]] == [(row["id"], "recommended")]
+
+
 def test_save_with_a_stale_revision_is_a_conflict(client: TestClient, desk: Desk) -> None:
     # N9-AC8 서버 쪽: 늦게 보낸 쪽은 409를 받고, 다시 읽은 revision으로 보내면 들어간다
     add_member(client, desk.bundle_id, "qa.lead")
