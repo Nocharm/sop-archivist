@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
 from app.sop.axis import is_plant_undecided, load_axis_names
-from app.sop.constants import ASIS_SIDE, SOURCE_DOCUMENT, SOURCE_GROUP, SOURCE_LINE, TOBE_SIDE
+from app.sop.constants import ASIS_SIDE, SOURCE_GROUP, SOURCE_LINE, TOBE_SIDE
 from app.sop.events import record_event
 from app.sop.excel_export import build_export_file_name, build_workbook
 from app.sop.export_rows import (
@@ -199,11 +199,10 @@ def check_undecided_plants(ctx: UnresolvedContext) -> UnresolvedItem:
 
 
 def _find_source_group(ctx: UnresolvedContext, source_kind: str, source_id: int) -> int | None:
-    """매핑 행의 As-is 대상이 든 첫 번호 묶음 — 묶음은 그 묶음, 줄은 그 줄의 묶음, 문서는 그 문서의 첫 묶음."""
+    """매핑 행의 As-is 대상이 든 번호 묶음 — 묶음은 그 묶음, 줄은 그 줄의 묶음."""
     for item in ctx.resolved:
         if (
             (source_kind == SOURCE_GROUP and item.group.id == source_id)
-            or (source_kind == SOURCE_DOCUMENT and item.document.id == source_id)
             or (source_kind == SOURCE_LINE and any(line.id == source_id for line in item.group.lines))
         ):
             return item.group.id
@@ -211,13 +210,19 @@ def _find_source_group(ctx: UnresolvedContext, source_kind: str, source_id: int)
 
 
 def check_changed_without_summary(ctx: UnresolvedContext) -> UnresolvedItem:
-    """바뀐 행인데 Change summary가 없는 매핑 행(N10) — Excel에는 `Revised` · `수정`이 나간다. 막지 않는다. Go는 첫 그런 행의 묶음."""
+    """바뀐 행인데 Change summary가 없는 매핑 행(N10) — Excel에는 `Revised` · `수정`이 나간다. 막지 않는다. 수는 모든 행(문서째 행도 Excel에
+    나간다), Go는 배정 화면에서 고칠 수 있는 첫 행 — 묶음 · 줄 자신의 행 — 의 묶음이다(문서째 행은 묶음을 골라도 물려받은 칩만 보여 고칠 칸이
+    없다). 그런 행이 없으면 Go가 없다."""
     count = count_changed_rows(ctx.snapshot.mappings)[1]
     first = next(
-        (row for row in ctx.snapshot.mappings if row.unchanged_state == "changed" and not row.change_summary.strip()), None
+        (
+            row for row in ctx.snapshot.mappings
+            if row.unchanged_state == "changed" and not row.change_summary.strip() and row.source_kind in (SOURCE_GROUP, SOURCE_LINE)
+        ),
+        None,
     )
     group_id = _find_source_group(ctx, first.source_kind, first.source_id) if first is not None else None
-    href = f"/bundles/{ctx.bundle_id}/assign" + (f"?group={group_id}" if group_id is not None else "") if count else None
+    href = f"/bundles/{ctx.bundle_id}/assign?group={group_id}" if group_id is not None else None
     return UnresolvedItem(key="changedNoSummary", count=count, href=href)
 
 

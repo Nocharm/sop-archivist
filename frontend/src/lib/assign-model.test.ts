@@ -473,14 +473,17 @@ describe("unchanged chip and counts", () => {
       [5, judged(5, { state: "changed", matched: 1, total: 2, override: null })],
       [6, judged(6, { state: "changed", matched: 1, total: 2, override: null }, "Done.")],
       [7, judged(7, { state: "same", matched: 2, total: 2, override: null })],
+      [8, judged(8, { state: "changed", matched: 0, total: 2, override: null })],
     ]);
-    const entries = listGroupEntries([{ id: 1, doc_no: "SOP-QA-0101", version: "1", title: "", groups: [101, 102, 103, 104].map((id) => ({ id, key: String(id), heading_text: "", n_content_lines: 1, lines: [] })) }]);
+    const entries = listGroupEntries([{ id: 1, doc_no: "SOP-QA-0101", version: "1", title: "", groups: [101, 102, 103, 104, 105].map((id) => ({ id, key: String(id), heading_text: "", n_content_lines: 1, lines: [] })) }]);
     const sent = states(
       state(101, "assigned", [target(2, "group", "node", 5)]),
       state(102, "assigned", [target(2, "group", "node", 6)]),
       state(103, "assigned", [target(2, "group", "node", 7)]),
       // 줄 하나만 바뀐 행으로 갔다 - 줄마다의 풀이에서도 찾는다
       state(104, "split", [target(2, "group", "node", 7)], { 1: [target(2, "group", "node", 7)], 2: [target(4, "line", "node", 5)] }),
+      // 문서째 보내 물려받은 바뀐 행 - 이 묶음에서는 고칠 수 없어 거름에 걸리지 않는다
+      state(105, "assigned", [target(2, "document", "node", 8)]),
     );
     const ids = (filter: "changed" | "changedNoSummary") => filterGroupEntries(entries, sent, filter, "", rows).map((entry) => entry.group.id);
 

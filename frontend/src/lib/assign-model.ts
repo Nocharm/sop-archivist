@@ -45,10 +45,14 @@ function hasDeleted(state: GroupState): boolean {
   return state.targets.some((target) => target.kind === "deleted");
 }
 
-/** 그 묶음의 줄들에게 대상을 준 매핑 행 - 묶음 머리와 줄마다의 풀이에서(서버가 푼 값) */
+/**
+ * 그 묶음에서 고쳐 쓸 수 있는 매핑 행 - 묶음 자신의 행과 그 안 줄 자신의 행(서버가 푼 값의 via로). 문서째 보내 물려받은 행은 빼다 -
+ * 그 묶음을 골라도 지금 대상에 물려받은 칩만 보이고 바뀌지 않음 칸이 없어 고칠 수 없다(문서 행의 판정은 Excel에만 쓰인다)
+ */
 function listGroupMappingIds(state: GroupState): Set<number> {
-  const lists = state.line_targets === null ? [state.targets] : [state.targets, ...Object.values(state.line_targets)];
-  return new Set(lists.flatMap((targets) => targets.map((target) => target.mapping_id)));
+  const own = state.targets.filter((target) => target.via === "group");
+  const lines = state.line_targets === null ? [] : Object.values(state.line_targets).flatMap((targets) => targets.filter((target) => target.via === "line"));
+  return new Set([...own, ...lines].map((target) => target.mapping_id));
 }
 
 /** 바뀐 행인가(서버가 보낸 실효 상태) - noSummary면 Change summary가 빈 것만 */
@@ -58,8 +62,8 @@ export function isChangedRow(row: MappingRow | undefined, noSummary = false): bo
 }
 
 /**
- * 거름에 걸리나 - 미배정에는 일부만 보낸 묶음(partial)도, 갈라짐에는 partial도 든다(둘 다 손볼 것이 남았다). 바뀜 · 요약 없음은 그 묶음의 줄들에게
- * 대상을 준 행 가운데 바뀐 행(요약 없는 행)이 있는 묶음이다(rows - 서버가 보낸 행). 내용 줄이 없는 묶음은 전부에서만 보인다
+ * 거름에 걸리나 - 미배정에는 일부만 보낸 묶음(partial)도, 갈라짐에는 partial도 든다(둘 다 손볼 것이 남았다). 바뀜 · 요약 없음은 묶음 자신의 행이나
+ * 그 안 줄 자신의 행 가운데 바뀐 행(요약 없는 행)이 있는 묶음이다(rows - 서버가 보낸 행). 내용 줄이 없는 묶음은 전부에서만 보인다
  */
 export function matchesStateFilter(state: GroupState | undefined, filter: StateFilter, rows: ReadonlyMap<number, MappingRow> = new Map()): boolean {
   if (filter === "all") return true;

@@ -8,8 +8,7 @@
 (섹션 안 줄 번호는 다시 매겨지는 일이 흔해 닻으로 믿기 어렵다).
 """
 
-from bisect import bisect_left
-from collections import deque
+from bisect import bisect_left, insort
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cached_property
@@ -26,7 +25,6 @@ BASIS_WEAK = "weak"  # 약한 글이라 셈에서 뺀 As-is 줄(Judgement.bases�
 CONTAINED_MIN_CHARS = 15
 # 셈에서 빼는 짧은 문구 — 옛 금지 문구 표는 걷었다. 이 셋은 어차피 약한 글(IDENTITY_MIN_CHARS 아래)이지만 뜻을 적어 둔다 [B]
 WEAK_PHRASES = frozenset(normalize_stop_phrase(text) for text in ("Note", "N/A", "-"))
-_USED = "\x00"  # 이은 To-be 글에서 이미 쓴 자리 — 저장 글에는 NUL이 없어(segment.has_unstorable_char) 어느 정규화 글과도 맞지 않는다
 
 
 def build_compare_text(text: str) -> str:
@@ -69,6 +67,7 @@ class Judgement:
     matched: int
     total: int
     bases: tuple[str | None, ...]  # As-is 줄마다 same · contained · weak · None(못 맺음)
+    partners: tuple[int | None, ...] = ()  # As-is 줄마다 같은 글로 맺은 To-be 줄의 자리(same일 때만) — 비교 보기가 판정과 같은 쌍을 보이게
 
 
 def is_weak_line(line: CompareLine) -> bool:
@@ -88,85 +87,152 @@ def _pick_langs(asis_lines: Sequence[CompareLine]) -> list[str]:
     return [lang or first for lang in langs]
 
 
-def _join_free_text(tobe_lines: Sequence[CompareLine], used: Sequence[bool], lang: str) -> str:
-    """그 언어 To-be 줄을 문서 차례로 이은 정규화 글 — 이미 맺은 줄은 _USED 한 칸으로 끊는다(그 줄을 건너 이어 붙지 않게)."""
-    pieces = [
-        _USED if used[index] else line.key + ("." if line.closes_with_period else "")
-        for index, line in enumerate(tobe_lines)
-        if lang == NEUTRAL or line.lang == lang
-    ]
-    return " ".join(pieces)
+class TobeIndex:
+    """한 대상 마디의 To-be 줄을 견줄 꼴로 한 번 짜 둔 것 — 언어마다 글 → 자리(문서 차례)와 이은 정규화 글 · 줄마다의 글자 범위.
+
+    같은 마디로 간 매핑 행이 많아도(최악 묶음 1,300행이 한 Chapter로) 행마다 다시 짜지 않는다 — 행마다 바뀌는 것(쓴 줄 · 차지한 범위)은
+    judge_unchanged 안에서 따로 든다. 처음 묻는 언어만 짠다.
+    """
+
+    def __init__(self, lines: Sequence[CompareLine]) -> None:
+        self.lines = lines
+        self._positions: dict[str, dict[str, tuple[int, ...]]] = {}
+        self._joined: dict[str, tuple[str, dict[int, tuple[int, int]]]] = {}
+
+    def _pick(self, lang: str) -> list[int]:
+        return [index for index, line in enumerate(self.lines) if lang == NEUTRAL or line.lang == lang]
+
+    def get_positions(self, lang: str) -> dict[str, tuple[int, ...]]:
+        found = self._positions.get(lang)
+        if found is None:
+            gathered: dict[str, list[int]] = {}
+            for index in self._pick(lang):
+                if self.lines[index].key:
+                    gathered.setdefault(self.lines[index].key, []).append(index)
+            found = self._positions[lang] = {key: tuple(indexes) for key, indexes in gathered.items()}
+        return found
+
+    def get_joined(self, lang: str) -> tuple[str, dict[int, tuple[int, int]]]:
+        """그 언어 줄을 문서 차례로 빈칸 하나로 이은 정규화 글과 줄마다의 범위 — 정규화가 뗀 끝 마침표는 되살린다(나뉜 문단의 이음매)."""
+        found = self._joined.get(lang)
+        if found is None:
+            pieces: list[str] = []
+            spans: dict[int, tuple[int, int]] = {}
+            cursor = 0
+            for index in self._pick(lang):
+                line = self.lines[index]
+                if not line.key:
+                    continue
+                piece = line.key + ("." if line.closes_with_period else "")
+                if pieces:
+                    cursor += 1
+                spans[index] = (cursor, cursor + len(piece))
+                pieces.append(piece)
+                cursor += len(piece)
+            found = self._joined[lang] = (" ".join(pieces), spans)
+        return found
 
 
-def judge_unchanged(asis_lines: Sequence[CompareLine], tobe_lines: Sequence[CompareLine]) -> Judgement:
-    """바뀌지 않음 판정(N10-R2) — 이 판정은 이 함수 하나다(G15).
+def _is_word_edge(text: str, start: int, end: int) -> bool:
+    """이은 글 안의 자리가 낱말 경계인가 — 앞은 글 처음이나 빈칸, 뒤는 글 끝이나 빈칸 · 문장부호("log"가 "logbook" 안에서 맺히지 않게)."""
+    return (start == 0 or text[start - 1] == " ") and (end == len(text) or not text[end].isalnum())
+
+
+def _overlaps(claimed: list[tuple[int, int]], start: int, end: int) -> bool:
+    """차지한 범위(시작 차례로 겹치지 않음)와 겹치는가."""
+    at = bisect_left(claimed, (start, start))
+    return (at > 0 and claimed[at - 1][1] > start) or (at < len(claimed) and claimed[at][0] < end)
+
+
+def _find_contained(text: str, key: str, claimed: list[tuple[int, int]]) -> tuple[int, int] | None:
+    """이은 글에서 key가 낱말 경계로 통째로 든 첫 자리 가운데 아직 차지하지 않은 것."""
+    start = text.find(key)
+    while start >= 0:
+        end = start + len(key)
+        if _is_word_edge(text, start, end) and not _overlaps(claimed, start, end):
+            return start, end
+        start = text.find(key, start + 1)
+    return None
+
+
+def judge_unchanged(asis_lines: Sequence[CompareLine], tobe: Sequence[CompareLine] | TobeIndex) -> Judgement:
+    """바뀌지 않음 판정(N10-R2) — 이 판정은 이 함수 하나다(G15). tobe는 줄 목록이나 미리 짠 TobeIndex(같은 마디로 간 행이 많을 때).
 
     약한 As-is 줄은 셈에서 뺀다. As-is 줄을 차례대로 보며 아직 쓰지 않은 같은 언어 To-be 줄 가운데 같은 글의 가장 앞 것과 맺는다(한 To-be
-    줄은 한 번만). 못 맺은 줄은 경계 관대 맞추기로 한 번 더 본다 — 남은 To-be 줄을 문서 차례로 이은 정규화 글 안에 그 줄의 정규화 글이
-    통째로 들어 있으면 맺은 것으로 센다(문단을 나누거나 합쳐 경계만 달라진 글). CONTAINED_MIN_CHARS보다 짧은 글은 이 길을 쓰지 않고,
-    한 글자 범위를 두 줄이 겹쳐 쓰지 않는다. To-be에 더 있는 줄은 따지지 않는다(To-be 쪽의 새 내용이지 이 As-is의 바뀜이 아니다).
+    줄은 한 번만). 못 맺은 줄은 경계 관대 맞추기로 한 번 더 본다 — To-be 줄을 문서 차례로 이은 정규화 글 안에 그 줄의 정규화 글이 낱말
+    경계로 통째로 들어 있으면 맺은 것으로 센다(문단을 나누거나 합쳐 경계만 달라진 글). CONTAINED_MIN_CHARS보다 짧은 글은 이 길을 쓰지
+    않고, 이미 같은 글로 맺은 줄의 범위와 다른 줄이 차지한 범위에는 겹쳐 맺지 않는다. To-be에 더 있는 줄은 따지지 않는다(To-be 쪽의 새
+    내용이지 이 As-is의 바뀜이 아니다).
     """
+    index = tobe if isinstance(tobe, TobeIndex) else TobeIndex(tobe)
     langs = _pick_langs(asis_lines)
-    wanted = set(langs)
-    queues: dict[str, dict[str, deque[int]]] = {}  # 글 → 언어 → 그 글인 To-be 줄(문서 차례) — As-is에 없는 언어의 줄은 보지 않는다
-    for index, line in enumerate(tobe_lines):
-        if (NEUTRAL in wanted or line.lang in wanted) and line.key:
-            queues.setdefault(line.key, {}).setdefault(line.lang, deque()).append(index)
-    used = [False] * len(tobe_lines)
+    used: set[int] = set()
+    cursors: dict[tuple[str, str], int] = {}
     bases: list[str | None] = [None] * len(asis_lines)
+    partners: list[int | None] = [None] * len(asis_lines)
+    all_langs = tuple(dict.fromkeys(line.lang for line in index.lines))
     total = matched = 0
     for at, line in enumerate(asis_lines):
         if is_weak_line(line):
             bases[at] = BASIS_WEAK
             continue
         total += 1
-        found = _take_same(queues, used, langs[at], line.key)
+        found = _take_same(index, used, cursors, all_langs if langs[at] == NEUTRAL else (langs[at],), line.key)
         if found is not None:
-            used[found] = True
-            bases[at] = BASIS_SAME
+            used.add(found)
+            bases[at], partners[at] = BASIS_SAME, found
             matched += 1
-    joined: dict[str, str] = {}
+    claimed: dict[str, list[tuple[int, int]]] = {}
     for at, line in enumerate(asis_lines):
         if bases[at] is not None or len(line.key) < CONTAINED_MIN_CHARS:
             continue
-        lang = langs[at]
-        text = joined.get(lang)
-        if text is None:
-            text = joined[lang] = _join_free_text(tobe_lines, used, lang)
-        start = text.find(line.key)
-        if start < 0:
+        text, spans = index.get_joined(langs[at])
+        taken = claimed.get(langs[at])
+        if taken is None:
+            taken = claimed[langs[at]] = sorted(spans[used_at] for used_at in used if used_at in spans)
+        hit = _find_contained(text, line.key, taken)
+        if hit is None:
             continue
-        joined[lang] = text[:start] + _USED * len(line.key) + text[start + len(line.key):]
+        insort(taken, hit)
         bases[at] = BASIS_CONTAINED
         matched += 1
     state = STATE_EMPTY if total == 0 else STATE_SAME if matched == total else STATE_CHANGED
-    return Judgement(state=state, matched=matched, total=total, bases=tuple(bases))
+    return Judgement(state=state, matched=matched, total=total, bases=tuple(bases), partners=tuple(partners))
 
 
-def _take_same(queues: dict[str, dict[str, deque[int]]], used: Sequence[bool], lang: str, key: str) -> int | None:
-    """아직 쓰지 않은 같은 글 To-be 줄 가운데 가장 앞 것(neutral이면 언어를 가리지 않는다)."""
-    by_lang = queues.get(key, {})
-    candidates = list(by_lang.values()) if lang == NEUTRAL else [by_lang[lang]] if lang in by_lang else []
-    best: deque[int] | None = None
-    for queue in candidates:
-        while queue and used[queue[0]]:
-            queue.popleft()
-        if queue and (best is None or queue[0] < best[0]):
-            best = queue
-    return best.popleft() if best is not None else None
+def _take_same(
+    index: TobeIndex, used: set[int], cursors: dict[tuple[str, str], int], langs: Sequence[str], key: str
+) -> int | None:
+    """아직 쓰지 않은 같은 글 To-be 줄 가운데 가장 앞 것 — 언어마다 자리 목록을 앞에서부터 넘겨 간다(행마다 목록을 복사하지 않는다)."""
+    best: int | None = None
+    for lang in langs:
+        positions = index.get_positions(lang).get(key, ())
+        cursor = cursors.get((lang, key), 0)
+        while cursor < len(positions) and positions[cursor] in used:
+            cursor += 1
+        cursors[(lang, key)] = cursor
+        if cursor < len(positions) and (best is None or positions[cursor] < best):
+            best = positions[cursor]
+    return best
 
 
 class OverrideRow(Protocol):
     @property
     def unchanged_override(self) -> str | None: ...
 
+    @property
+    def change_summary(self) -> str: ...
+
 
 def read_effective_state(row: OverrideRow, judgement: Judgement) -> str:
-    """실효 상태 — 사람이 뒤집은 값이 있으면 그것, 없으면 기계 판정(empty는 same으로 본다 [D]). same | changed."""
+    """실효 상태 — 사람이 뒤집은 값이 있으면 그것, 없으면 사람이 Change summary를 적었으면 바뀜(글을 쓴 것은 바뀌었다는 뜻이다 — 기계 판정이
+    나중에 같음으로 바뀌어도 적은 글이 Excel에서 사라지지 않게), 그것도 없으면 기계 판정(empty는 same으로 본다 [D]). same | changed."""
     if row.unchanged_override == OVERRIDE_CHANGED:
         return STATE_CHANGED
     if row.unchanged_override == OVERRIDE_UNCHANGED:
         return STATE_SAME
+    if row.change_summary.strip():
+        return STATE_CHANGED
     return STATE_CHANGED if judgement.state == STATE_CHANGED else STATE_SAME
 
 
@@ -242,3 +308,31 @@ def align_lines(asis_lines: Sequence[CompareLine], tobe_lines: Sequence[CompareL
         tobe = [index for index, line in enumerate(tobe_lines) if lang == NEUTRAL or line.lang == lang]
         pairs += _align_one_lang(asis, tobe, asis_lines, tobe_lines)
     return pairs
+
+
+def align_with_judgement(asis_lines: Sequence[CompareLine], tobe_lines: Sequence[CompareLine], judgement: Judgement) -> list[Pair]:
+    """비교 보기의 쌍 — align_lines에서 시작해 판정이 같은 글로 맺은 줄은 그 짝으로 고친다(차례가 엇갈린 같은 글 둘이 칩은 Same text인데
+    한쪽이 짝 없음으로 보이지 않게). 경계 관대 맞추기로 맺은 As-is 줄은 basis가 contained다."""
+    pairs = align_lines(asis_lines, tobe_lines)
+    aligned = {(pair.asis_index, pair.tobe_index) for pair in pairs if pair.basis == BASIS_SAME}
+    moved = {
+        at: partner
+        for at, partner in enumerate(judgement.partners)
+        if partner is not None and (at, partner) not in aligned
+    }
+    moved_tobe = set(moved.values())
+    out: list[Pair] = []
+    for pair in pairs:
+        if pair.asis_index is not None and pair.asis_index in moved:
+            out.append(Pair(pair.asis_index, moved[pair.asis_index], BASIS_SAME))
+            if pair.tobe_index is not None and pair.tobe_index not in moved_tobe:
+                out.append(Pair(None, pair.tobe_index, BASIS_NONE))
+        elif pair.tobe_index is not None and pair.tobe_index in moved_tobe:
+            if pair.asis_index is not None:
+                out.append(Pair(pair.asis_index, None, BASIS_NONE))
+        elif pair.asis_index is not None and judgement.bases[pair.asis_index] == BASIS_CONTAINED and pair.basis != BASIS_SAME:
+            out.append(Pair(pair.asis_index, pair.tobe_index, BASIS_CONTAINED))
+        else:
+            out.append(pair)
+    return out
+

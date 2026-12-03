@@ -22,12 +22,10 @@ from app.sop.models import AsisGroup, AsisLine, Document, Mapping, TobeLine, Tob
 from app.sop.segment import has_visible_char
 from app.sop.tobe_tree import format_node_label, list_subtree_nodes
 from app.sop.unchanged_rules import (
-    BASIS_CONTAINED,
-    BASIS_NONE,
-    BASIS_ORDER,
     CompareLine,
     Judgement,
-    align_lines,
+    TobeIndex,
+    align_with_judgement,
     judge_unchanged,
     make_compare_line,
     read_effective_state,
@@ -136,6 +134,7 @@ class CompareInputs:
         self._node_lines = node_lines
         self._resolved: dict[int, frozenset[int]] = {}
         self._tobe_cache: dict[int, list[CompareLine]] = {}
+        self._index_cache: dict[int, TobeIndex] = {}  # 대상 마디마다 한 번 — 같은 마디로 간 행이 많아도 다시 짜지 않는다
 
     def _list_source_refs(self, source_kind: str, source_id: int) -> list[_AsisRef]:
         if source_kind == SOURCE_DOCUMENT:
@@ -181,7 +180,13 @@ class CompareInputs:
         return asis, self._list_tobe(node_id)
 
     def judge(self, row: MappingRow) -> Judgement:
-        return judge_unchanged(*self.collect_compare_lines(row))
+        asis, tobe = self.collect_compare_lines(row)
+        if row.target_node_id is None:
+            return judge_unchanged(asis, tobe)
+        index = self._index_cache.get(row.target_node_id)
+        if index is None:
+            index = self._index_cache[row.target_node_id] = TobeIndex(tobe)
+        return judge_unchanged(asis, index)
 
     def format_label(self, node_id: int) -> str:
         node = self._nodes.get(node_id)
@@ -295,20 +300,19 @@ async def judge_rows(
 
 
 async def build_compare(session: AsyncSession, bundle_id: int, output_lang: str, rows: Sequence[MappingRow], row: Mapping) -> CompareOut:
-    """비교 보기(N10-R5) — 두 단의 줄과 맺은 쌍(align_lines). 경계 관대 맞추기로 같음이 된 As-is 줄의 쌍은 basis가 contained다."""
+    """비교 보기(N10-R5) — 두 단의 줄과 맺은 쌍(align_with_judgement — 판정이 같은 글로 맺은 줄은 그 짝으로, 경계 관대 맞추기로 맺은 줄은
+    contained)."""
     if row.target_kind != TARGET_NODE or row.target_node_id is None:
         return CompareOut(state=None, machine_state=None, override=row.unchanged_override, matched=0, total=0, asis=[], tobe=[], pairs=[])
     inputs = await load_compare_inputs(session, bundle_id, output_lang, rows, [row])
     asis, tobe = inputs.collect_compare_lines(row)
     judgement = judge_unchanged(asis, tobe)
-    pairs = align_lines(asis, tobe)
+    pairs = align_with_judgement(asis, tobe, judgement)
     shown = sorted({pair.tobe_index for pair in pairs if pair.tobe_index is not None})
     position = {index: at for at, index in enumerate(shown)}
     out_pairs = []
     for pair in pairs:
         basis = pair.basis
-        if pair.asis_index is not None and judgement.bases[pair.asis_index] == BASIS_CONTAINED and basis in (BASIS_ORDER, BASIS_NONE):
-            basis = BASIS_CONTAINED
         tobe_line = tobe[pair.tobe_index] if pair.tobe_index is not None else None
         out_pairs.append(ComparePairOut(
             asis_index=pair.asis_index, tobe_index=position[pair.tobe_index] if pair.tobe_index is not None else None,

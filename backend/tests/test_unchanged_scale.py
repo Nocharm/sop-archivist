@@ -1,7 +1,9 @@
 """최악 합성 묶음(G17 — As-is 번호 묶음 1,310개, To-be 40문서 · 섹션 1,500개)에서 바뀌지 않음 전체 계산(N10-T4 · N10-R4): 매핑 행 전부의
-판정이 1초 안 [D]. 묶음마다 제 섹션으로 보낸 행 1,300여 개 + 문서째 Chapter로 보낸 행 + 줄 자신의 행. 보고에 적을 숫자를 찍는다."""
+판정이 1초 안 [D]. 묶음마다 제 섹션으로 보낸 행 1,300여 개 + 문서째 Chapter로 보낸 행 + 줄 자신의 행, 그리고 묶음 전부를 가장 큰 Chapter
+하나로 보낸 경우. 보고에 적을 숫자를 찍는다."""
 
 import time
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,6 +15,7 @@ from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from app.sop.models import Bundle, Mapping
 from app.sop.unchanged import judge_rows
+from scripts.synthetic_tobe import TOBE_WI_SPEC, WiChapter, WiLine, WiStep, build_wi
 from scripts.synthetic_worst import build_worst_documents
 from tests.access_helpers import run_in_session
 from tests.sop_helpers import OWNER, create_bundle
@@ -22,6 +25,21 @@ pytestmark = [pytest.mark.slow, pytest.mark.usefixtures("clean_bundles")]
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 MIN_GROUPS = 1_300
 JUDGE_SECONDS = 1.0  # 매핑 행 전부의 판정(N10-R4 [D])
+READ_SECONDS = 1.0  # GET /mappings 전체(지휘자 기준 — 행이 모두 한 큰 Chapter로 갈 때)
+
+
+def _build_big_wi() -> bytes:
+    """Chapter 하나에 단계 60개, 단계마다 설명 줄과 줄 25개(A~Y) — 두 언어."""
+    letters = "ABCDEFGHIJKLMNOPQRSTUVWXY"
+    steps = tuple(
+        WiStep(
+            f"합성 단계 {step}", f"Synthetic step {step}", f"합성 단계 {step}의 설명 줄이다.", f"Note of synthetic step {step}.",
+            tuple(WiLine(letter, f"합성 단계 {step}의 {letter} 줄 내용을 기록하고 확인한다.", f"Record and check line {letter} of step {step}.") for letter in letters),
+        )
+        for step in range(1, 61)
+    )
+    chapter = WiChapter(number=1, title_ko="합성 큰 장", title_en="Synthetic big chapter", key_point_ko="합성 핵심.", key_point_en="Key point.", steps=steps)
+    return build_wi(replace(TOBE_WI_SPEC, doc_no="WI-QA-0299", chapters=(chapter,), has_icons=False))
 
 
 @pytest.fixture
@@ -102,3 +120,37 @@ def test_unchanged_on_the_worst_bundle(client: TestClient) -> None:
     )
     assert sum(1 for row in response.json()["rows"] if row["unchanged"] is not None) == n_rows
     assert judge_seconds < JUDGE_SECONDS and documents_seconds < JUDGE_SECONDS
+
+    # 묶음 전부를 큰 Chapter 하나로 — 최악 합성 To-be의 Chapter는 작아서(줄 수십) 단계 60 × 줄 26의 합성 WI를 더 올린다. 행 1,300여 개가
+    # 같은 마디의 줄 1,500여 개와 견준다(마디의 색인은 한 번만 짓는다)
+    big_wi = client.post(
+        f"/api/bundles/{bundle_id}/documents", data={"side": "tobe"},
+        files={"file": ("SYNTHETIC_WI-QA-0299 big.docx", _build_big_wi(), DOCX_TYPE)}, headers=OWNER,
+    )
+    assert big_wi.status_code == 201 and big_wi.json()["document"]["status"] == "ready", big_wi.text
+    big_doc = next(document for document in client.get(f"/api/bundles/{bundle_id}/tobe", headers=OWNER).json()["documents"] if document["id"] == big_wi.json()["document"]["id"])
+    nodes = big_doc["nodes"]
+    below: dict[int, int] = {node["id"]: node["n_lines"] for node in nodes}
+    for node in reversed(nodes):  # 나무 차례의 거꾸로 — 아랫마디를 윗마디에 더한다
+        if node["parent_id"] is not None:
+            below[node["parent_id"]] += below[node["id"]]
+    big = max((node for node in nodes if node["level"] == "chapter"), key=lambda node: below[node["id"]])
+
+    async def send_all_to_big(session: AsyncSession) -> None:
+        for row in await session.scalars(select(Mapping).where(Mapping.bundle_id == bundle_id, Mapping.source_kind == "group")):
+            row.target_node_id = big["id"]
+        await session.commit()
+
+    run_in_session(send_all_to_big)
+    big_seconds, big_same, big_lines = run_in_session(judge)
+    started = time.perf_counter()
+    big_read = client.get(f"/api/bundles/{bundle_id}/mappings", headers=OWNER)
+    big_read_seconds = time.perf_counter() - started
+    assert big_read.status_code == 200
+    print(  # noqa: T201 — 보고에 적을 숫자
+        f"unchanged one big chapter: tobe_lines={below[big['id']]} judged_lines={big_lines} same={big_same} "
+        f"judge={big_seconds:.3f}s mappings_read={big_read_seconds:.3f}s"
+    )
+    assert below[big["id"]] >= 3_000  # 두 언어 — 견주는 한국어 줄은 그 절반
+    assert big_seconds < JUDGE_SECONDS and big_read_seconds < READ_SECONDS
+

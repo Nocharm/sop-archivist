@@ -218,3 +218,26 @@ def test_compare_is_for_members_and_known_rows_only(desk: Desk) -> None:
     assert desk.compare(row["id"], OUTSIDER).status_code == 404
     missing = desk.compare(row["id"] + 1000)
     assert missing.status_code == 404 and missing.json()["detail"]["code"] == "mapping_not_found"
+
+
+def test_a_document_row_counts_in_excel_but_the_go_link_skips_it(desk: Desk) -> None:
+    # 문서째 행은 Excel에 나가 수에는 들지만, 배정 화면에서 고칠 칸이 없어 Go는 묶음 · 줄 자신의 행만 가리킨다
+    document_id = desk.client.get(f"/api/bundles/{desk.bundle_id}/asis", headers=OWNER).json()["documents"][0]["id"]
+    desk.send({"kind": "document", "id": document_id}, desk.changed_nodes["ch2"])
+
+    item = desk.unresolved()["changedNoSummary"]
+    assert item["count"] >= 1 and item["href"] is None
+
+    desk.send(desk.group("7.4.1"), desk.changed_nodes["ch1/1.1"])
+    assert desk.unresolved()["changedNoSummary"]["href"] == f"/bundles/{desk.bundle_id}/assign?group={desk.groups['7.4.1']['id']}"
+
+
+def test_a_summary_kept_without_an_override_still_reads_changed(desk: Desk) -> None:
+    # 요약을 적고 뒤집은 값만 걷었다 - 글을 쓴 것은 바뀌었다는 뜻이라 같은 글 행이어도 바뀜이고 Excel에 그 글이 나간다
+    row = desk.send(desk.group("7.4.1"), desk.same_nodes["ch1/1.1"])
+
+    edited = desk.save({"op": "edit", "mapping_id": row["id"], "change_summary": "합성 요약.", "unchanged_override": None})["rows_changed"][0]
+
+    assert (edited["unchanged_override"], edited["unchanged"]["state"]) == (None, "changed")
+    assert desk.summary_of("7.4.1") == "합성 요약."
+

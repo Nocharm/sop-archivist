@@ -14,7 +14,9 @@ from app.sop.unchanged_rules import (
     CompareLine,
     Judgement,
     Pair,
+    TobeIndex,
     align_lines,
+    align_with_judgement,
     judge_unchanged,
     make_compare_line,
     read_effective_state,
@@ -59,6 +61,11 @@ def _judge(asis: list[CompareLine], tobe: list[CompareLine]) -> tuple[str, int, 
         pytest.param(["Close the main valve slowly", "Close the main valve slowly"], ["Close the main valve slowly and wait."], ("changed", 1, 2), id="no-overlap"),
         # 이미 같은 글로 맺은 To-be 줄은 이은 글에서 빠진다 - 그 줄을 건너 이어 붙지도 않는다
         pytest.param([ZERO, f"{ZERO} {WAIT}"], [ZERO, WAIT], ("changed", 1, 2), id="exact-match-is-used-up"),
+        # 낱말 경계 - "log"는 "logbook" 안에서 맺히지 않는다(뒤 글자가 낱말이면 다음 자리를 찾는다)
+        pytest.param(["Record the value in the log."], ["Record the value in the logbook immediately."], ("changed", 0, 1), id="no-hit-inside-a-word"),
+        pytest.param(["Record the value in the log."], ["Record the value in the logbook first. Record the value in the log."], ("same", 1, 1), id="the-next-hit-on-a-word-edge"),
+        pytest.param(["Record the value in the log."], ["Record the value in the log, then sign it."], ("same", 1, 1), id="punctuation-after-is-an-edge"),
+        pytest.param(["value in the log here"], ["Revalue in the log here now."], ("changed", 0, 1), id="a-letter-before-is-not-an-edge"),
     ],
 )
 def test_judge_unchanged(asis: list[str], tobe: list[str], expected: tuple[str, int, int]) -> None:
@@ -78,6 +85,18 @@ def test_the_contained_floor_is_fifteen_characters() -> None:
 
     assert _judge(_lines(fourteen), _lines(f"{fourteen} and more", start=100))[0] == "changed"
     assert _judge(_lines(fifteen), _lines(f"{fifteen} and more", start=100))[0] == "same"
+
+
+def test_one_index_serves_many_rows_without_leaking_their_state() -> None:
+    index = TobeIndex(_lines(ZERO, WAIT, start=100))
+
+    first = judge_unchanged(_lines(ZERO), index)
+    second = judge_unchanged(_lines(ZERO, f"{ZERO} {WAIT}"), index)
+    third = judge_unchanged(_lines(f"{ZERO} {WAIT}"), index)
+
+    assert (first.state, first.partners) == ("same", (0,))
+    assert (second.state, second.matched, second.total) == ("changed", 1, 2)
+    assert (third.state, third.bases) == ("same", (BASIS_CONTAINED,))
 
 
 def test_lines_are_compared_within_their_own_language() -> None:
@@ -141,6 +160,26 @@ def test_align_pairs_only_within_a_language() -> None:
     assert _pairs(align_lines(asis, tobe)) == [(0, 1, BASIS_ORDER), (1, 0, BASIS_SAME)]
 
 
+def test_compare_shows_swapped_same_lines_as_the_judgement_paired_them() -> None:
+    # 같은 글 둘이 차례만 바뀌었다 - 판정은 2/2 같음, 비교 보기도 둘 다 same(한쪽이 짝 없음이 되지 않게)
+    asis, tobe = _lines(ZERO, CLEAN), _lines(CLEAN, ZERO, start=100)
+    judgement = judge_unchanged(asis, tobe)
+
+    pairs = _pairs(align_with_judgement(asis, tobe, judgement))
+
+    assert judgement.state == "same"
+    assert sorted(pair for pair in pairs if pair[2] == BASIS_SAME) == [(0, 1, BASIS_SAME), (1, 0, BASIS_SAME)]
+    assert all(pair[2] == BASIS_SAME for pair in pairs)
+
+
+def test_compare_marks_a_contained_line() -> None:
+    asis, tobe = _lines(f"{ZERO} {WAIT}"), _lines(ZERO, WAIT, start=100)
+
+    pairs = _pairs(align_with_judgement(asis, tobe, judge_unchanged(asis, tobe)))
+
+    assert pairs[0] == (0, 0, BASIS_CONTAINED)
+
+
 def test_align_without_any_same_text_pairs_in_order() -> None:
     assert _pairs(align_lines(_lines("One a", "Two b"), _lines("Uno", start=100))) == [(0, 0, BASIS_ORDER), (1, None, BASIS_NONE)]
 
@@ -151,6 +190,7 @@ def test_align_without_any_same_text_pairs_in_order() -> None:
 @dataclass(frozen=True)
 class _Row:
     unchanged_override: str | None
+    change_summary: str = ""
 
 
 @pytest.mark.parametrize(
@@ -167,3 +207,12 @@ def test_effective_state_follows_the_human_override(override: str | None, machin
     judgement = Judgement(state=machine, matched=0, total=0, bases=())
 
     assert read_effective_state(_Row(override), judgement) == expected
+
+
+def test_a_written_summary_reads_changed_even_if_the_machine_says_same() -> None:
+    # 사람이 적은 요약은 바뀌었다는 뜻이다 - 기계가 나중에 같음으로 바뀌어도 Excel에서 사라지지 않는다. 사람이 같음으로 뒤집으면 그것을 따른다
+    same = Judgement(state="same", matched=1, total=1, bases=())
+
+    assert read_effective_state(_Row(None, "Wording."), same) == "changed"
+    assert read_effective_state(_Row(None, "   "), same) == "same"
+    assert read_effective_state(_Row("unchanged", "Wording."), same) == "same"
