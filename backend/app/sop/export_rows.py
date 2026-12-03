@@ -154,6 +154,8 @@ class SnapDocument:
     instrument_names: tuple[str, ...] = ()
     axis_source: str | None = None
     template_score: int | None = None  # 템플릿 점수(N05, template_rules.score_template의 score) — 없으면 None
+    # 묶음 차례가 튄 자리의 묶음 id(N16, asis_groups.find_order_breaks — 사람이 끈 것은 빠진다), 문서 차례. 남은 일 목록만 읽는다
+    order_break_groups: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)

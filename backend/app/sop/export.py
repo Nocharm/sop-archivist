@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
+from app.sop.asis_groups import find_order_breaks
 from app.sop.axis import is_plant_undecided, load_axis_names
 from app.sop.constants import ASIS_SIDE, TOBE_SIDE
 from app.sop.events import record_event
@@ -69,17 +70,22 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
     tobe_ids = [row.id for row in documents if row.side == TOBE_SIDE and row.status == READY_STATUS]
     lines_of: dict[int, list[SnapLine]] = {}
     groups_of: dict[int, list[tuple[int, str]]] = {}
+    breaks_of: dict[int, tuple[int, ...]] = {}
     if asis_ids:
+        key_of: dict[int, str] = {}
         for group in await session.execute(
             select(AsisGroup.id, AsisGroup.document_id, AsisGroup.key)
             .where(AsisGroup.document_id.in_(asis_ids))
             .order_by(AsisGroup.document_id, AsisGroup.order_index)
         ):
             groups_of.setdefault(group.document_id, []).append((group.id, group.key))
+            key_of[group.id] = group.key
+        flow: dict[int, list[Any]] = {}  # 문서마다 묶음에 든 줄(문서 차례) — 차례 튐을 센다
         for line in await session.execute(
             select(
-                AsisLine.id, AsisLine.group_id, AsisLine.kind, AsisLine.lang, AsisLine.text, AsisLine.number_hidden_len,
-                AsisLine.is_noise, AsisLine.icon_tokens,
+                AsisLine.id, AsisLine.document_id, AsisLine.group_id, AsisLine.kind, AsisLine.lang, AsisLine.text,
+                AsisLine.number_hidden_len, AsisLine.is_noise, AsisLine.icon_tokens, AsisLine.key_start, AsisLine.key_pin,
+                AsisLine.break_dismissed,
             )
             .where(AsisLine.document_id.in_(asis_ids), AsisLine.group_id.is_not(None))
             .order_by(AsisLine.document_id, AsisLine.order_index, AsisLine.id)
@@ -88,6 +94,10 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
                 id=line.id, kind=line.kind, lang=line.lang, text=line.text, number_hidden_len=line.number_hidden_len,
                 is_noise=line.is_noise, icon_tokens=tuple(line.icon_tokens or ()),
             ))
+            flow.setdefault(line.document_id, []).append(line)
+        for document_id, doc_lines in flow.items():
+            found = find_order_breaks(doc_lines, [key_of[line.group_id] for line in doc_lines])
+            breaks_of[document_id] = tuple(doc_lines[item.index].group_id for item in found)
     nodes: dict[int, SnapNode] = {}
     if tobe_ids:
         for node in await session.execute(
@@ -122,6 +132,7 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
                 instrument_names=tuple(axis_names[value_id] for value_id in row.axis_instruments if value_id in axis_names),
                 axis_source=row.axis_source,
                 template_score=row.template_score.get("score") if isinstance(row.template_score, dict) else None,
+                order_break_groups=breaks_of.get(row.id, ()),
                 groups=tuple(
                     SnapGroup(id=group_id, key=key, lines=tuple(lines_of.get(group_id, ())))
                     for group_id, key in groups_of.get(row.id, ())
@@ -169,6 +180,18 @@ def check_unassigned_groups(ctx: UnresolvedContext) -> UnresolvedItem:
 
 def check_partial_groups(ctx: UnresolvedContext) -> UnresolvedItem:
     return _count_groups(ctx, "partialGroups", STATE_PARTIAL)
+
+
+def check_order_breaks(ctx: UnresolvedContext) -> UnresolvedItem:
+    """묶음 차례가 튄 자리(N16-R3 ⚠) — 사람이 끈 것(Dismiss)은 빠진다. 판정은 `asis_groups.find_order_breaks` 하나, Go는 첫 자리의
+    묶음을 배정 화면에서 연다. 막지 않는다."""
+    found = [
+        group_id for document in ctx.snapshot.documents
+        if document.side == ASIS_SIDE and document.status == READY_STATUS
+        for group_id in document.order_break_groups
+    ]
+    href = f"/bundles/{ctx.bundle_id}/assign?group={found[0]}" if found else None
+    return UnresolvedItem(key="orderBreaks", count=len(found), href=href)
 
 
 def _count_warned(ctx: UnresolvedContext, kind: str, side: str | None) -> int:
@@ -220,6 +243,7 @@ def check_tracked_changes(ctx: UnresolvedContext) -> UnresolvedItem:
 UNRESOLVED_CHECKS: tuple[Callable[[UnresolvedContext], UnresolvedItem], ...] = (
     check_unassigned_groups,
     check_partial_groups,
+    check_order_breaks,
     check_section_numbers,
     check_failed_documents,
     check_undecided_plants,

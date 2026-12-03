@@ -340,6 +340,37 @@ interface MovedMapping {
 - 나누거나 붙일 수 없는 줄(그림 · 표 자리 · 캡션 · 잡음 줄, 행으로 읽는 표의 행 줄 `reason: "row_line"`)은 422 `line_not_editable`.
 - 기록(`asis_edits.payload`)에는 줄 id와 바꾸기 전 값, 매핑 이동만 담는다(원문 글 없음) — 되살릴 줄의 글은 범위로 블록에서 다시 읽는다.
 
+### 3.2 문단 Excel — `GET /bundles/{id}/asis/paragraph-excel` · `POST …/paragraph-excel/preview` · `POST …/paragraph-excel/apply`
+
+As-is 문서의 줄을 한 줄씩 내려받고, 같은 파일의 **Group** · **Noise** 칸만 되받아 묶음 열쇠와 잡음 표시를 한꺼번에 고친다(수백 줄을 Excel 거름 · 채우기로). 글은 되읽지 않는다 — 줄은 Line ID로 찾는다.
+
+| 경로 | 누가 | 입력 | 응답 |
+|---|---|---|---|
+| `GET /bundles/{id}/asis/paragraph-excel` | 구성원 | `?document_id=` 선택(없으면 묶음의 읽은 As-is 전부 — 문서마다 시트 하나, 시트 이름은 문서 번호) | `.xlsx` 파일(`BND-0004_Paragraphs_<KST 시각>.xlsx`). `bundle_events` `asis.paragraph_excel` 한 줄(revision은 그대로) |
+| `POST …/paragraph-excel/preview` | 구성원 | multipart `file` | `ParagraphImportOut` — 써 본 뒤 물린다(아무것도 바뀌지 않는다) |
+| `POST …/paragraph-excel/apply` | 구성원 | multipart `file` · `revision` | `ParagraphImportOut` — 바뀐 문서마다 손질 기록 한 줄(`op: "excel_import"`, 되돌리기 한 번) |
+
+- **시트(8열)**: `Line ID`(잠금) · `Group`(지금 묶음 열쇠, 글 서식) · `Noise`(`Y`/`N`) · `Section No.`(`numbering.build_section_numbers`, 점 기호 줄은 `5.1 •`) · `Text`(번호를 뺀 글) · `Lang`(`KO`/`EN`/빈칸) · `Number note`(글 앞 타자 번호를 번호로 읽었으면 `Read from text`) · `Remark`(잡음의 까닭, `Group start` · `Not a group start` · `Moved to group`, `Split or joined`). 잡음 줄은 회색 취소선이고 번호까지 글이다. 표 자리 줄(글 없음)과 머리말 · 꼬리말 · 각주 · 미주 줄은 싣지 않는다. 머리 줄 고정 · 자동 거름, Line ID 열만 잠근 시트 보호(거름 · 정렬 · 서식은 열어 둔다).
+- **파일 속성** `sopa.asis_edits`: `{"<문서 id>": 그 문서의 마지막 손질 id(없으면 0)}`.
+- **되받기**: 문서마다 잡음 표시를 먼저 고치고, 고정(`key_pin`)을 뺀 흐름 열쇠와 Group 칸을 견주어 다르면 그 값으로 고정하고 같으면(또는 칸이 비었으면) 고정을 푼다. `key_start` · 글은 건드리지 않는다. 머리 글(`Line ID` · `Group` · `Noise`)로 열을 찾고, Line ID가 없는 줄(이어 쓴 줄)은 건너뛴다.
+- **거절**: 받은 뒤 그 문서를 손질했으면(파일 속성의 손질 id가 지금과 다르거나 Line ID가 없거나 남으면) 409 `excel_lines_changed` — 다시 내려받는다. 파일 속성을 잃은 사본은 Line ID로만 대조한다. 읽지 못하는 파일은 422 `excel_unreadable`(`reason`: `not_xlsx` · `no_columns` · `no_lines` · `bad_stamp` · `group_too_long`), 20MiB를 넘으면 413 `too_large`. 문서 하나라도 거절이면 아무것도 쓰지 않는다.
+
+```ts
+interface ParagraphImportOut {
+  applied: boolean;           // preview는 false
+  revision: number;
+  documents: {
+    document_id: number; doc_no: string; title: string;
+    changed_lines: number;    // 묶음 열쇠가 바뀌는 줄
+    noise_lines: number;      // 잡음 표시가 바뀌는 줄
+    new_groups: number;
+    vanishing_groups: number;
+    vanishing_with_mappings: number;   // 그 가운데 매핑이 있는 것 — moved_mappings의 길이
+    moved_mappings: MovedMapping[];    // 3.1과 같은 꼴
+  }[];
+}
+```
+
 ## 4. To-be 섹션 나무 — `/api/bundles/{id}/tobe` · `/api/tobe-nodes/{id}/lines`
 
 To-be 문서는 **Ready가 되는 업로드 트랜잭션에서** 섹션 나무(마디 `tobe_nodes`, 줄 `tobe_lines`)로 읽힌다 — 따로 만드는 요청은 없고, 문서를 지우면 함께 지워진다. 읽기만 있고 **구성원(owner · editor)만** 연다: 원문 글이라 `bundle.admin`에게도 열지 않는다(그림 내려받기와 같다). 구성원이 아니면 있는 묶음은 404 `bundle_not_found`, 있는 마디는 404 `tobe_node_not_found`다.
@@ -577,7 +608,7 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 ```
 
 - `rows`는 머리 줄 없이 시트마다 앞 500행(`MAX_PREVIEW_ROWS`), `total`은 파일의 자료 행 수다. `meta`(Restructuring 행만, 나머지 시트는 `null`)는 화면만 읽는다: `mapping_id`는 그 행의 대상을 준 매핑 행(미배정은 `null`), `shared_cols`는 같은 묶음의 윗행과 같은 칸(1 · 2 · 3 · 4 · 9번째 열 가운데, `cells` 자리 0부터) — 화면이 흐리게 그린다. 파일에는 값을 그대로 쓴다.
-- **남은 일(`unresolved`)**: 항목마다 수와 그 자리로 가는 앱 주소(`href`, 없으면 `null`). 어느 것도 받기를 막지 않는다. 지금 항목은 미배정 묶음 · 일부만 배정한 묶음(Go = 배정 화면 `?group=<Excel 차례의 첫 묶음>`), 본문 숫자가 마디를 열었을 수 있는 To-be 문서(`suspicious_section_number`), 거절 · 실패 문서, 변경 추적을 수락한 문서(`notice: true` — 알림만), 공장 없는 As-is(`undecidedPlants`, N07), 옛 꼴 점수인데 To-be로 둔 문서(`oldFormatTobe`, N05 — `template_rules.is_old_format`). 0인 항목도 싣는다(화면이 ✓로 접는다). `remaining`은 `notice`가 아닌 항목 수의 합이다. 아직 없는 모듈의 항목(바뀐 행인데 요약 없음 · 이름 없는 아이콘 · 차례 튐)은 그 모듈이 더한다.
+- **남은 일(`unresolved`)**: 항목마다 수와 그 자리로 가는 앱 주소(`href`, 없으면 `null`). 어느 것도 받기를 막지 않는다. 지금 항목은 미배정 묶음 · 일부만 배정한 묶음(Go = 배정 화면 `?group=<Excel 차례의 첫 묶음>`), 본문 숫자가 마디를 열었을 수 있는 To-be 문서(`suspicious_section_number`), 거절 · 실패 문서, 변경 추적을 수락한 문서(`notice: true` — 알림만), 공장 없는 As-is(`undecidedPlants`, N07), 옛 꼴 점수인데 To-be로 둔 문서(`oldFormatTobe`, N05 — `template_rules.is_old_format`), 묶음 차례가 튄 자리(`orderBreaks`, N16 — `asis_groups.find_order_breaks`, 사람이 끈 것은 빠진다. Go = 배정 화면 `?group=<첫 자리의 묶음>`). 0인 항목도 싣는다(화면이 ✓로 접는다). `remaining`은 `notice`가 아닌 항목 수의 합이다. 아직 없는 모듈의 항목(바뀐 행인데 요약 없음 · 이름 없는 아이콘)은 그 모듈이 더한다.
 - `app_version`(선택, `^[0-9A-Za-z.+-]*$` 20자까지)은 화면 빌드의 앱 버전이다 — backend는 버전을 모르므로 화면이 실어 `Info`에 적는다. 다른 꼴이면 422.
 
 `GET /api/bundles/{id}/export.xlsx?app_version=` → 200 `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `Content-Disposition: attachment; filename="BND-0004_Restructuring_<KST yyyymmdd-HHmm>.xlsx"`.
