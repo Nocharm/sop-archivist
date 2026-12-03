@@ -1,0 +1,95 @@
+// Smoke steps for the Export step: the remaining-items list (Go opens Assign on that group, then back), the three sheet tabs of the preview,
+// and Download Excel (the file is opened with openpyxl to read its sheet names and header row).
+// Run through ../pw-smoke-sop.mjs (ONLY="export:"). Uses the English seed bundle and its demo mappings as they are - reading the preview and
+// downloading do not bump the bundle revision (the download only adds a bundle_events line), so the seed fingerprint stays.
+
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { BASE, T, callApi, check, enBundleId, findBackendPython, getText, runStep, wait } from "./common.mjs";
+
+const R_HEADERS = ["SOP No.", "Ver.", "Step No.", "Simple Description", "Doc No.", "Title", "Step No.", "Change summary", "Justification"];
+const FILE_NAME = /^BND-\d{4}_Restructuring_\d{8}-\d{4}\.xlsx$/;
+// 받은 xlsx를 읽는다 - 시트 이름과 시트마다 머리 줄(JSON 한 줄)
+const READ_XLSX = [
+  "import json, sys",
+  "from openpyxl import load_workbook",
+  "book = load_workbook(sys.argv[1], read_only=True)",
+  "print(json.dumps({name: [cell.value for cell in next(book[name].iter_rows(max_row=1))] for name in book.sheetnames}))",
+].join("\n");
+
+const json = async (response) => response.json();
+const readHeaders = async (page, sheet) => page.locator(`[data-testid="export-${sheet}-headers"] th`).allInnerTexts();
+
+async function openExport(page) {
+  await page.goto(`${BASE}/bundles/${enBundleId}/export`);
+  await wait(page, "export-board");
+}
+
+export async function run() {
+  await runStep("export: remaining items and Go to the group", {}, async ({ page, takeShot }) => {
+    const preview = await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
+    const unassigned = preview.unresolved.find((item) => item.key === "unassignedGroups");
+    await openExport(page);
+    const row = page.locator('[data-testid="export-unresolved-unassignedGroups"]');
+    check("the seed bundle has unassigned groups left", unassigned.count > 0 && Number(await row.getAttribute("data-count")) === unassigned.count, JSON.stringify(unassigned));
+    check("remaining items do not block the download", await page.locator('[data-testid="export-download"]').isEnabled());
+    check("the remaining count sits next to Download Excel", (await getText(page, "export-remaining-hint")).includes(String(preview.remaining)), await getText(page, "export-remaining-hint"));
+    check("items with nothing left fold into one ✓ line", (await page.locator('[data-testid="export-unresolved-done"]').count()) === 1);
+    await takeShot("export-remaining.png");
+
+    const groupId = Number(new URL(unassigned.href, BASE).searchParams.get("group"));
+    await page.locator('[data-testid="export-unresolved-unassignedGroups-go"]').click();
+    await page.waitForURL((url) => url.pathname === `/bundles/${enBundleId}/assign` && url.searchParams.get("group") === String(groupId), { timeout: T });
+    await wait(page, "assign-board");
+    await page.locator(`[data-testid="assign-group-${groupId}"][data-cursor]`).waitFor({ timeout: T });
+    check("Go opens Assign with that group picked", true);
+    check("the picked group is unassigned", (await page.locator(`[data-testid="assign-group-${groupId}-chip"]`).getAttribute("data-tone")) === "unassigned");
+
+    await page.locator('[data-testid="assign-export"]').click();
+    await page.waitForURL((url) => url.pathname === `/bundles/${enBundleId}/export`, { timeout: T });
+    await wait(page, "export-board");
+    check("Export in the progress strip comes back", true);
+  });
+
+  await runStep("export: preview tabs", {}, async ({ page, takeShot }) => {
+    await openExport(page);
+    check("Restructuring is the first tab", (await page.locator('[data-testid="export-tab-restructuring"]').getAttribute("aria-selected")) === "true");
+    check("the nine headers of the first sheet", JSON.stringify(await readHeaders(page, "restructuring")) === JSON.stringify(R_HEADERS), JSON.stringify(await readHeaders(page, "restructuring")));
+    const body = await page.locator('[data-testid="export-restructuring-sheet"] tbody').innerText();
+    check("a deleted group reads Deleted", body.includes("Deleted"));
+    check("cells shared with the row above are faint in the preview", (await page.locator('[data-testid="export-restructuring-sheet"] td[data-shared]').count()) > 0);
+    check("the As-is · To-be bands are drawn", (await page.locator('[data-testid="export-restructuring-sheet"] .sv-band').count()) === 2);
+    await takeShot("export-restructuring.png");
+
+    await page.locator('[data-testid="export-tab-documents"]').click();
+    await wait(page, "export-documents-sheet");
+    check("the Documents tab lists the documents", (await readHeaders(page, "documents"))[0] === "Side" && (await page.locator('[data-testid^="export-documents-row-"]').count()) > 0);
+    await page.locator('[data-testid="export-tab-info"]').click();
+    await wait(page, "export-info-sheet");
+    check("the Info tab has two columns", JSON.stringify(await readHeaders(page, "info")) === JSON.stringify(["Item", "Value"]));
+    check("Info names the bundle", (await page.locator('[data-testid="export-info-sheet"] tbody').innerText()).includes("BND-"));
+  });
+
+  await runStep("export: download excel", {}, async ({ page }) => {
+    const before = await json(await callApi(page, "GET", `/bundles/${enBundleId}`));
+    await openExport(page);
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: T }), page.locator('[data-testid="export-download"]').click()]);
+    const name = download.suggestedFilename();
+    check("the file is named code · Restructuring · time", FILE_NAME.test(name), name);
+    const dir = mkdtempSync(join(tmpdir(), "sopa-smoke-export-"));
+    try {
+      const path = join(dir, name);
+      await download.saveAs(path);
+      const sheets = JSON.parse(String(execFileSync(findBackendPython(), ["-I", "-c", READ_XLSX, path])));
+      check("the file has the three sheets", JSON.stringify(Object.keys(sheets)) === JSON.stringify(["Restructuring", "Documents", "Info"]), JSON.stringify(Object.keys(sheets)));
+      check("the file's first row is the nine headers", JSON.stringify(sheets.Restructuring) === JSON.stringify(R_HEADERS), JSON.stringify(sheets.Restructuring));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const after = await json(await callApi(page, "GET", `/bundles/${enBundleId}`));
+    check("downloading leaves the bundle revision as it was", after.revision === before.revision && after.updated_at === before.updated_at, `${before.revision} → ${after.revision}`);
+  });
+}

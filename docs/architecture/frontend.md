@@ -32,7 +32,7 @@
 | `/` | 묶음 목록(`DataList`, 표 · 카드) · **New bundle** 창 | `app/page.tsx` · `components/bundles/new-bundle-modal.tsx` |
 | `/bundles/[id]` | Documents 단계 — As-is · To-be 두 칸의 끌어 놓기 업로드 · 문서 줄 | `app/bundles/[id]/page.tsx` · `components/documents/` |
 | `/bundles/[id]/assign` | Assign 단계 — 진행 띠 + 세 칸(As-is 나무 · 고르기 판 · To-be 나무) | `app/bundles/[id]/assign/page.tsx` · `components/assign/` |
-| `/bundles/[id]/export` | Export 단계(지금은 빈 화면) | `app/bundles/[id]/export/page.tsx` |
+| `/bundles/[id]/export` | Export 단계 — 남은 일 · 시트 미리보기 · Excel 받기 | `app/bundles/[id]/export/page.tsx` |
 | `/admin` | 권한(역할 · 부여 · 기록) · 직원 동기화 · 배치 작업 · AI · 사유 목록(`reference.manage`, `justifications-panel.tsx`) | `app/admin/page.tsx` · `components/admin/` |
 | `/account` · `/login` · `/manual` | 내 계정 · 로그인 · 사용 설명서 | `app/account` · `app/login` · `app/manual` |
 
@@ -46,6 +46,8 @@
   - **K2(고른 것만 화면이 먼저)**: 보내면 `send()`가 명령을 줄에 세우고 커서를 바로 옮긴다(`goNextUnassigned`). 보낸 대상의 칩은 줄 선 명령에서 읽은 `PendingPick`으로 먼저 그리고(`data-pending`), 응답이 오면 `applyWrite`가 서버가 다시 푼 `groups` · `documents`를 넣은 뒤 명령이 줄에서 빠진다. 거절되면 명령만 빠져 칩이 서버 값으로 돌아간다.
   - 부품: `progress-strip.tsx`(진행 수 · 다음 미배정 · 되돌리기 · Export · 멈춘 쓰기의 다시 시도/버리기, 다른 모듈의 알림 자리 `notices`), `asis-tree.tsx`(문서 · 묶음 · 줄 — `memo` 행 + `useProgressiveList`, 커서 묶음은 `minVisible`로 늘 그린다, 행은 제 낙관 값(`pendingPick`)만 받아 보낼 때 그 행만 다시 그린다 — 줄의 낙관 표는 펼친 묶음만 받는다, 줄 끝 ⋯ · 오른쪽 클릭은 `source-menu.tsx` — As-is 손질 도구가 `extra`에 항목을 더한다), `pick-panel.tsx`(머리 · `recommend-list.tsx` 추천 자리(후보가 없으면 "오른쪽 나무에서 고르세요") · 문서 거름 `MultiSelect` · 단추 · `justification-box.tsx` · `target-list.tsx`(지금 대상 — "바뀌지 않음" 모듈이 `renderExtra`에 더한다) · `assign-help.tsx`), `tobe-tree.tsx`(문서 · 마디 — 줄 마디는 숨긴다, 펼치면 `/tobe-nodes/{id}/lines`), `status-chip.tsx`.
   - 행에 내려가는 처리기는 `lib/use-latest-callback.ts`로 늘 같은 함수다 — 커서를 한 칸 옮길 때 바뀐 행 둘만 다시 그린다(최악 묶음 1,300개).
+  - 주소의 `?group=<id>`(내보내기 화면 남은 일의 **Go**)는 페이지(`app/bundles/[id]/assign/page.tsx` — `useSearchParams`라 `Suspense` 안)가 읽어 `startGroup`으로 넘기고, 그 묶음을 고른 채 · 그 자리로 굴린 채 연다(`assign-model.readStartPick` — 이 화면에 없는 묶음이면 고르지 않는다).
+- `components/export/export-board.tsx` `ExportBoard`: Export 단계의 본문. 한 읽기(`lib/api-export.ts` `getExportPreview` — `useLoaded`)가 남은 일 목록과 시트 셋(시트마다 앞 500행)을 준다. 위: **Remaining items**(`unresolved-list.tsx` — 수가 있는 항목은 줄마다 수와 **Go**(`navigate(href)`, 주소는 서버가 보낸다), 0인 항목은 한 줄에 ✓로, 알림(`notice`)은 ⓘ로 — 나누기는 `lib/export-model.ts` `groupUnresolved`) · 오른쪽 위 **Download Excel**(`downloadExport` → `saveBlob`, 이름은 서버의 `Content-Disposition`, 남은 일이 있으면 옆에 그 수 — 막지 않는다). 가운데: 시트 탭(`export-tab-<시트>`)과 `sheet-preview.tsx`(머리 위에 붙는 표, 띠 As-is · To-be와 흐린 칸(`meta.shared_cols` — `isSharedCell`)은 화면만, 묶음 첫 행은 굵은 위 선 `isGroupStart`, 열 비율 `toColumnPercents` · 띠 `listBandTones`는 옛 `sheet-view-model`에서 옮겼다). 앱 버전(`APP_VERSION`)은 `?app_version=`으로 실어 Info 시트에 적게 한다. 문서가 하나도 없으면 `export-empty`.
 - `components/status.tsx`: 역할 태그 `RoleTag`, 배치 결과 `OutcomePill`.
 
 ## 4. 공용 훅·저장소·쓰기의 틀
@@ -124,7 +126,7 @@
 
 | 옛 자리 | 가져올 것 | 쓰는 곳 |
 |---|---|---|
-| `components/outputs/sheet-view.tsx` · `lib/sheet-view-model.ts` · `lib/sheet-pan.ts` | 시트 미리보기(끌어 옮기기) — `styles/sheet.css`는 남아 있다 | 결과 Excel |
+| `components/outputs/sheet-view.tsx` · `lib/sheet-view-model.ts` · `lib/sheet-pan.ts` | 시트 미리보기 — **옮김**(열 비율 · 띠만 `lib/export-model.ts`로, 끌어 옮기기 · 목차 접기 · 확정 전 점선은 v2에 없어 두지 않았다. 표는 틀 안에서 굴리고 `styles/sheet.css`를 그 꼴로 다시 썼다) | 결과 Excel |
 | `components/assign/original-view.tsx` · `original-render.ts` · `lib/original-*-model.ts` | 원본 보기(docx-preview, 그림자 뿌리) | 배정 화면(선택 — 1단계에서는 옮기지 않았다) |
 | `components/ai-jobs-*.tsx` · `lib/ai-jobs-*.ts` | 상단 바 AI 작업 표시 | AI 보조 순위 |
 

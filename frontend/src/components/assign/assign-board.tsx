@@ -22,7 +22,6 @@ import { listJustificationPhrases, type MappingOrigin, type MappingWrite, type R
 import { humanizeApiError } from "@/lib/api-errors";
 import { findAssignKey, hasKeyboardFocus, isTypingTarget, isWriteKey } from "@/lib/assign-keys";
 import {
-  EMPTY_PICK,
   buildClearCommand,
   buildEditExtraCommand,
   buildNodeIndex,
@@ -46,6 +45,7 @@ import {
   moveCursor,
   pickGroup,
   readLineTargets,
+  readStartPick,
   type AssignCommand,
   type ClickMods,
   type PickState,
@@ -73,7 +73,8 @@ function toggleId(set: ReadonlySet<number>, id: number): Set<number> {
   return next;
 }
 
-export function AssignBoard({ bundleId }: { bundleId: number }) {
+/** startGroup - 처음 고를 묶음(주소 `?group=<id>`, 내보내기 화면 남은 일의 Go). 페이지가 주소에서 읽어 넘긴다 */
+export function AssignBoard({ bundleId, startGroup = null }: { bundleId: number; startGroup?: string | null }) {
   const { t } = useI18n();
   const data = useAssignData(bundleId);
   if (data.data === null) {
@@ -87,7 +88,7 @@ export function AssignBoard({ bundleId }: { bundleId: number }) {
   if (data.data.asis.length === 0 && data.data.tobe.length === 0) {
     return <EmptyState icon={Files} testId="assign-empty" title={t("stage.assign.emptyTitle")} body={t("stage.assign.emptyBody")} />;
   }
-  return <AssignDesk bundleId={bundleId} data={data.data} reload={data.reload} applyWrite={data.applyWrite} readRevision={data.readRevision} />;
+  return <AssignDesk bundleId={bundleId} data={data.data} reload={data.reload} applyWrite={data.applyWrite} readRevision={data.readRevision} startGroup={startGroup} />;
 }
 
 interface AssignDeskProps {
@@ -96,15 +97,17 @@ interface AssignDeskProps {
   reload: () => Promise<void>;
   applyWrite: (write: MappingWrite) => void;
   readRevision: () => number | null;
+  /** 처음 고를 묶음(주소 `?group=`) - 없으면 null */
+  startGroup: string | null;
 }
 
-function AssignDesk({ bundleId, data, reload, applyWrite, readRevision }: AssignDeskProps) {
+function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGroup }: AssignDeskProps) {
   const { t } = useI18n();
   const { bundle } = useBundle(bundleId);
   const canWrite = bundle?.my_role != null;
   const { asis, tobe, view } = data;
 
-  const [rawPick, setPick] = useState<PickState>(EMPTY_PICK);
+  const [rawPick, setPick] = useState<PickState>(() => readStartPick(startGroup, new Set(asis.flatMap((document) => document.groups.map((group) => group.id)))));
   const [openGroups, setOpenGroups] = useState<ReadonlySet<number>>(NO_IDS);
   const [filter, setFilter] = useState<StateFilter>("all");
   const [asisQuery, setAsisQuery] = useState("");
@@ -115,7 +118,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision }: Assign
   const [pickedNodeId, setPickedNodeId] = useState<number | null>(null);
   const [extraDraft, setExtraDraft] = useState("");
   const [phrasesVersion, setPhrasesVersion] = useState(0);
-  const [scrollTo, setScrollTo] = useState<string | null>(null);
+  const [scrollTo, setScrollTo] = useState<string | null>(() => (rawPick.cursor === null ? null : `[data-testid="assign-group-${rawPick.cursor}"]`));
   const [leaveHref, setLeaveHref] = useState<string | null>(null);
   const help = useHelpPrefs("assign");
   const phrases = useLoaded((signal) => listJustificationPhrases(signal), String(phrasesVersion));

@@ -1,15 +1,27 @@
 // Assign 단계 - As-is 번호 묶음마다(문서째 · 줄 하나씩도) To-be 섹션을 고르는 자리. 본문은 components/assign/assign-board.tsx.
+// 주소의 `?group=<id>`(내보내기 화면 남은 일의 Go)는 그 묶음을 고른 채 연다.
 "use client";
+
+import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 
 import { AssignBoard } from "@/components/assign/assign-board";
 import { BundleStage } from "@/components/bundles/bundle-stage";
 import { useRouteBundleId } from "@/lib/use-route-bundle-id";
 
+function AssignFromAddress({ bundleId }: { bundleId: number }) {
+  const startGroup = useSearchParams().get("group");
+  return <AssignBoard bundleId={bundleId} startGroup={startGroup} />;
+}
+
 export default function BundleAssignPage() {
   const bundleId = useRouteBundleId();
   return (
     <BundleStage testId="assign" fill>
-      <AssignBoard bundleId={bundleId} />
+      {/* 주소의 ?group=을 읽는다(useSearchParams) - 미리 그리는 틀이 그 읽기를 기다리게 */}
+      <Suspense fallback={null}>
+        <AssignFromAddress bundleId={bundleId} />
+      </Suspense>
     </BundleStage>
   );
 }

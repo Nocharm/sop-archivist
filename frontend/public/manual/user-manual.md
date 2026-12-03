@@ -187,7 +187,29 @@ As-is 문서는 올릴 때 줄로 쪼개져 번호 앞 세 마디로 묶입니�
 
 ## 3단계 Export {#export}
 
-남은 일을 확인하고 결과 Excel을 받는 화면입니다. 이 단계의 설명은 화면이 열리는 업데이트에서 채웁니다.
+남은 일을 확인하고 결과 Excel을 미리 본 뒤 받는 화면입니다. 위에 **Remaining items**(남은 일 목록), 오른쪽 위에 **Download Excel**, 아래에 시트 탭 셋(`Restructuring` · `Documents` · `Info`)과 미리보기가 있습니다.
+
+### 남은 일 {#export-remaining}
+
+- 항목마다 수와 **Go** 가 있습니다. **Go** 는 그 자리로 갑니다 — 미배정 묶음 · 일부만 배정한 묶음은 Assign에서 그 묶음(Excel 차례로 첫 묶음)을 고른 채 열고, 문서 항목은 Documents를 엽니다. 다 본 뒤 진행 띠의 **Export** 로 돌아옵니다.
+- 지금 항목: 미배정 묶음, 일부만 배정한 묶음, 섹션 번호를 확인할 To-be 문서(본문 글의 숫자가 마디를 열었을 수 있는 문서), 거절되거나 실패한 문서. 0인 항목은 한 줄에 ✓로 접히고, 변경 추적을 수락한 문서는 ⓘ 알림으로만 보입니다.
+- **남은 일은 받기를 막지 않습니다.** 남은 일이 있으면 **Download Excel** 옆에 그 수가 보일 뿐 언제든 받을 수 있습니다.
+
+### 결과 Excel {#export-sheets}
+
+첫 시트 `Restructuring`은 9열입니다 — As-is `SOP No.` · `Ver.` · `Step No.` · `Simple Description`, To-be `Doc No.` · `Title` · `Step No.` · `Change summary` · `Justification`.
+
+- **한 행은 As-is 번호 묶음 하나입니다.** 묶음이 여러 곳으로 갈라지면(줄 몇 개만 다른 곳, 또는 한 묶음을 두 곳 이상으로) 대상마다 한 행을 둡니다. `Simple Description`은 그 행 첫 줄의 글입니다(번호는 빼고, Bundle 출력 언어로, 글 속 아이콘 자리는 `[icon]`, 300자에서 `…`).
+- As-is `Step No.`는 묶음 열쇠입니다(첫 번호 앞 줄들의 묶음은 빈칸). To-be `Step No.`는 SOP 조항 `6.1.2`, WI 단계 `Chapter 2, 2.1`, 단계 없는 Chapter `Chapter 3`, 부분은 `Appendix 1` 처럼 적습니다.
+- 삭제한 묶음은 To-be `Doc No.`와 `Step No.`에 `Deleted`, 범위 밖은 `N/A`입니다. 아직 배정하지 않은 묶음도 To-be 칸이 빈 행으로 나옵니다.
+- `Change summary`는 Assign에서 사람이 쓴 글입니다. 같은 글이면 비워 둡니다.
+- `Justification`은 모든 행에 Bundle 사유가 들어가고, 덧붙인 사유가 있으면 줄을 바꿔 그 뒤에 붙습니다(미배정 행은 빈칸).
+- 그림 · 캡션 줄은 Excel에 없습니다. 그림과 캡션만 든 묶음은 행이 없습니다.
+- 머리 · `Deleted` · `N/A` · 경고 말은 영어 한 벌이고, 내용 글만 출력 언어입니다. `=` 로 시작하는 글도 수식이 되지 않고 글로 남습니다.
+
+`Documents` 시트는 올린 문서(As-is 다음 To-be)의 번호 · 판 · 제목 · 종류 · 경고이고, `Info` 시트는 Bundle 코드 · 제목 · 출력 언어 · 사유, 내보낸 시각 · 사람 · 앱 버전, 묶음 수를 적습니다.
+
+미리보기는 시트마다 앞 500행까지 보이고(파일에는 모든 행이 있습니다), 같은 묶음에서 윗행과 같은 칸(`SOP No.` · `Ver.` · `Step No.` · `Simple Description` · `Justification`)은 흐리게 보입니다 — 파일에는 값이 그대로 들어갑니다. 받은 파일 이름은 `BND-0004_Restructuring_<날짜-시각>.xlsx` 꼴입니다.
 
 ## 계정, 권한, 관리 {#admin}
 
