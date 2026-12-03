@@ -161,6 +161,11 @@ def test_ac4_figures_and_captions_are_lines_but_not_content(client: TestClient) 
     kinds = [line["kind"] for line in group["lines"]]
     assert {"figure", "caption"} <= set(kinds)
     assert group["n_content_lines"] == sum(1 for kind in kinds if kind in ("heading", "sentence", "cell"))
+    # 내용 줄이 아닌 줄만 표시를 단다 — 화면은 이 값으로 흐리게 보인다(판정을 다시 하지 않는다)
+    assert [line["kind"] for line in group["lines"] if line.get("is_content") is False] == [
+        kind for kind in kinds if kind in ("figure", "caption")
+    ]
+    assert group["n_content_lines"] == sum(1 for line in group["lines"] if "is_content" not in line)
     assert document["counts"]["lines"] == sum(group["n_content_lines"] for group in item["groups"])
     # 글 속 그림 둘은 줄의 토큰이다(이름은 N06)
     tokens = [token for group in item["groups"] for line in group["lines"] for token in line["icon_tokens"]]

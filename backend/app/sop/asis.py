@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop.asis_groups import UNSHOWN_KINDS, GroupPlan, pick_visible_lines, plan_groups
+from app.sop.asis_groups import UNSHOWN_KINDS, GroupPlan, is_content_line, pick_visible_lines, plan_groups
 from app.sop.asis_lines import AsisBuild
 from app.sop.constants import ASIS_SIDE, SOURCE_GROUP
 from app.sop.mappings import delete_source_mappings
@@ -206,6 +206,9 @@ def _build_line_out(line: Any, *, fallback: bool) -> dict[str, Any]:
     }
     if fallback:
         out["lang_fallback"] = True
+    if not is_content_line(line):
+        # 그림 · 캡션 · 글 없는 줄 — 화면이 흐리게 보이고 줄 단위 배정 대상으로 고르지 않는다(판정은 여기 한 곳, 내용 줄에는 싣지 않는다)
+        out["is_content"] = False
     return out
 
 

@@ -193,6 +193,7 @@ interface AsisLine {
   block_seq: number;          // 첫 블록 — 원본 보기(N9-R14)가 그 문단으로 간다
   xml_path: string;           // 첫 블록의 문서 안 자리
   lang_fallback?: true;       // 묶음에 출력 언어 줄이 없어 다른 언어로 대신 보인 줄
+  is_content?: false;         // 내용 줄이 아닌 줄(그림 · 캡션 · 글 없는 줄)에만 — 화면이 흐리게 보이고, 묶음 상태 · 진행 수 · 줄 단위 배정에서 빠진다
   hidden?: true;              // with_hidden일 때 기본 보기에서 빠지는 줄(다른 언어 · 잡음)
   noise_kind?: "toc" | "front" | "history" | null;   // ungrouped_lines의 줄만
   part?: "body" | "header" | "footer" | "footnote" | "endnote" | "textbox";   // ungrouped_lines의 줄만
