@@ -1,11 +1,14 @@
-// 배정 화면의 순수 모델 - 고름(커서 · 범위 · 낱개), 다음 미배정 찾기, 칩 글, To-be 나무의 줄, 서버 풀이를 화면 상태에 넣기, 보낸 것의 낙관 칩.
-// 물려받기와 묶음 상태는 여기서 풀지 않는다 - 서버가 보낸 GroupState를 그대로 읽는다(G15). 여기 있는 것은 고르기 · 세기 · 글 짓기뿐이다.
+// 배정 화면의 순수 모델 - 고름(커서 · 범위 · 낱개), 다음 미배정 찾기, 칩 글, To-be 나무의 줄, 서버 풀이를 화면 상태에 넣기, 보낸 것의 낙관 칩,
+// 바뀌지 않음의 칩 · 두 단 비교 줄(N10). 물려받기 · 묶음 상태 · 바뀌지 않음은 여기서 풀지 않는다 - 서버가 보낸 GroupState · MappingRow.unchanged를
+// 그대로 읽는다(G15). 여기 있는 것은 고르기 · 세기 · 글 짓기뿐이다(단어 차이는 보이기만 하는 표시다).
 
 import type {
   AsisDocument,
   AsisGroup,
+  CompareBasis,
   DocumentTargets,
   GroupState,
+  MappingCompare,
   MappingOp,
   MappingOrigin,
   MappingProgress,
@@ -19,6 +22,7 @@ import type {
   TargetKind,
   TobeDocument,
   TobeNode,
+  UnchangedOverride,
 } from "./api-assign";
 
 // --- As-is 목록 ---
@@ -33,7 +37,7 @@ export function listGroupEntries(documents: readonly AsisDocument[]): GroupEntry
   return documents.flatMap((document) => document.groups.map((group) => ({ group, document })));
 }
 
-export const STATE_FILTERS = ["all", "unassigned", "split", "deleted"] as const;
+export const STATE_FILTERS = ["all", "unassigned", "split", "deleted", "changed", "changedNoSummary"] as const;
 export type StateFilter = (typeof STATE_FILTERS)[number];
 
 function hasDeleted(state: GroupState): boolean {
@@ -41,12 +45,31 @@ function hasDeleted(state: GroupState): boolean {
   return state.targets.some((target) => target.kind === "deleted");
 }
 
-/** 거름에 걸리나 - 미배정에는 일부만 보낸 묶음(partial)도, 갈라짐에는 partial도 든다(둘 다 손볼 것이 남았다). 내용 줄이 없는 묶음은 전부에서만 보인다 */
-export function matchesStateFilter(state: GroupState | undefined, filter: StateFilter): boolean {
+/** 그 묶음의 줄들에게 대상을 준 매핑 행 - 묶음 머리와 줄마다의 풀이에서(서버가 푼 값) */
+function listGroupMappingIds(state: GroupState): Set<number> {
+  const lists = state.line_targets === null ? [state.targets] : [state.targets, ...Object.values(state.line_targets)];
+  return new Set(lists.flatMap((targets) => targets.map((target) => target.mapping_id)));
+}
+
+/** 바뀐 행인가(서버가 보낸 실효 상태) - noSummary면 Change summary가 빈 것만 */
+export function isChangedRow(row: MappingRow | undefined, noSummary = false): boolean {
+  if (row?.unchanged?.state !== "changed") return false;
+  return !noSummary || row.change_summary.trim() === "";
+}
+
+/**
+ * 거름에 걸리나 - 미배정에는 일부만 보낸 묶음(partial)도, 갈라짐에는 partial도 든다(둘 다 손볼 것이 남았다). 바뀜 · 요약 없음은 그 묶음의 줄들에게
+ * 대상을 준 행 가운데 바뀐 행(요약 없는 행)이 있는 묶음이다(rows - 서버가 보낸 행). 내용 줄이 없는 묶음은 전부에서만 보인다
+ */
+export function matchesStateFilter(state: GroupState | undefined, filter: StateFilter, rows: ReadonlyMap<number, MappingRow> = new Map()): boolean {
   if (filter === "all") return true;
   if (state === undefined || state.state === "empty") return false;
   if (filter === "unassigned") return state.state === "unassigned" || state.state === "partial";
   if (filter === "split") return state.state === "split" || state.state === "partial";
+  if (filter === "changed" || filter === "changedNoSummary") {
+    for (const id of listGroupMappingIds(state)) if (isChangedRow(rows.get(id), filter === "changedNoSummary")) return true;
+    return false;
+  }
   return hasDeleted(state);
 }
 
@@ -58,9 +81,15 @@ export function matchesGroupQuery(group: AsisGroup, query: string): boolean {
   return group.lines.some((line) => line.text.toLowerCase().includes(needle));
 }
 
-export function filterGroupEntries(entries: readonly GroupEntry[], states: ReadonlyMap<number, GroupState>, filter: StateFilter, query: string): GroupEntry[] {
+export function filterGroupEntries(
+  entries: readonly GroupEntry[],
+  states: ReadonlyMap<number, GroupState>,
+  filter: StateFilter,
+  query: string,
+  rows: ReadonlyMap<number, MappingRow> = new Map(),
+): GroupEntry[] {
   if (filter === "all" && query.trim() === "") return entries as GroupEntry[];
-  return entries.filter(({ group }) => matchesStateFilter(states.get(group.id), filter) && matchesGroupQuery(group, query));
+  return entries.filter(({ group }) => matchesStateFilter(states.get(group.id), filter, rows) && matchesGroupQuery(group, query));
 }
 
 // --- 고름 ---
@@ -379,11 +408,16 @@ export function buildMappingView(mappings: Mappings): MappingView {
   return { revision: mappings.revision, rows, rowsBySource: indexRows(rows), groups: new Map(mappings.groups.map((group) => [group.id, group])), documents: indexDocuments(mappings.documents) };
 }
 
-/** 저장 · 되돌리기 응답을 넣는다 - 바뀐 행과, 서버가 다시 푼 문서 · 묶음만 바꾼다 */
+/** 저장 · 되돌리기 응답을 넣는다 - 바뀐 행과, 서버가 다시 푼 문서 · 묶음 · 바뀌지 않음만 바꾼다 */
 export function applyMappingWrite(view: MappingView, write: MappingWrite): MappingView {
   const rows = new Map(view.rows);
   for (const id of write.rows_deleted) rows.delete(id);
   for (const row of write.rows_changed) rows.set(row.id, row);
+  // 바뀌지 않은 행도 견줄 줄이 달라졌을 수 있다(같은 묶음의 줄 하나를 다른 곳으로) - 서버가 다시 계산한 값으로
+  for (const [key, unchanged] of Object.entries(write.unchanged ?? {})) {
+    const row = rows.get(Number(key));
+    if (row !== undefined && row.unchanged !== unchanged) rows.set(row.id, { ...row, unchanged });
+  }
   const groups = new Map(view.groups);
   for (const group of write.groups) groups.set(group.id, group);
   return { revision: write.revision, rows, rowsBySource: indexRows(rows), groups, documents: indexDocuments(write.documents, view.documents) };
@@ -461,6 +495,16 @@ export function buildRemoveTargetCommand(source: SourceRef, rows: readonly Mappi
   return { type: "save", ops: [{ op: "set", sources: [source], targets }], sources: [source], pick: { mode: "set", targets } };
 }
 
+/** Change summary를 고친다 - 그 행만. 같음인 행에 쓰면 서버가 "바뀜"(사람이 고침)도 함께 저장한다 */
+export function buildEditSummaryCommand(mappingId: number, changeSummary: string): AssignCommand {
+  return { type: "save", ops: [{ op: "edit", mapping_id: mappingId, change_summary: changeSummary.trim() }], sources: [], pick: null };
+}
+
+/** 바뀌지 않음 판정을 뒤집는다(Mark as unchanged · Mark as changed) - null이면 기계 판정으로 되돌린다 */
+export function buildOverrideCommand(mappingId: number, override: UnchangedOverride): AssignCommand {
+  return { type: "save", ops: [{ op: "edit", mapping_id: mappingId, unchanged_override: override }], sources: [], pick: null };
+}
+
 /** 사유를 고친다 - 그 행만(칩은 그대로라 낙관 표시가 없다) */
 export function buildEditExtraCommand(mappingId: number, justificationExtra: string): AssignCommand {
   return { type: "save", ops: [{ op: "edit", mapping_id: mappingId, justification_extra: justificationExtra.trim() }], sources: [], pick: null };
@@ -531,4 +575,118 @@ export function pickAssignTarget({ candidates, isLoading, pickedNodeId, pickedFo
   const first = candidates[0];
   if (first !== undefined) return { nodeId: first.node_id, origin: "recommended" };
   return pickedNodeId === null ? null : { nodeId: pickedNodeId, origin: "human" };
+}
+
+// --- 바뀌지 않음 (N10) ---
+
+export interface UnchangedChip {
+  tone: "same" | "changed";
+  /** 칩 글의 메시지 열쇠와 값 - Same text · Changed · 2/3 same · Changed */
+  labelKey: "assign.unchanged.same" | "assign.unchanged.changedCount" | "assign.unchanged.changed";
+  params: { matched: number; total: number };
+  /** 사람이 판정을 뒤집었다 */
+  byHuman: boolean;
+}
+
+/** 대상 행의 바뀌지 않음 칩 - 서버가 보낸 값을 그린다. 판정하지 않는 행(Deleted · N/A)은 null */
+export function describeUnchanged(row: MappingRow): UnchangedChip | null {
+  const unchanged = row.unchanged;
+  if (unchanged === null) return null;
+  const params = { matched: unchanged.matched, total: unchanged.total };
+  const byHuman = unchanged.override !== null;
+  if (unchanged.state === "same") return { tone: "same", labelKey: "assign.unchanged.same", params, byHuman };
+  // 사람이 바뀜으로 둔 행은 기계 수를 보이지 않는다(기계는 같음이라 했을 수 있다)
+  return { tone: "changed", labelKey: byHuman ? "assign.unchanged.changed" : "assign.unchanged.changedCount", params, byHuman };
+}
+
+/** 진행 띠의 "바뀐 행 · 요약 없음" - 서버가 보낸 실효 상태를 센다 */
+export function countChangedRows(rows: Iterable<MappingRow>): { changed: number; noSummary: number } {
+  let changed = 0;
+  let noSummary = 0;
+  for (const row of rows) {
+    if (!isChangedRow(row)) continue;
+    changed += 1;
+    if (row.change_summary.trim() === "") noSummary += 1;
+  }
+  return { changed, noSummary };
+}
+
+export interface DiffPart {
+  text: string;
+  changed: boolean;
+}
+
+const MAX_DIFF_CELLS = 250_000; // 단어 표의 칸 수 상한 - 넘으면(아주 긴 문단 둘) 차이를 짚지 않고 통째로 바뀐 것으로 보인다
+
+function joinParts(parts: DiffPart[]): DiffPart[] {
+  const joined: DiffPart[] = [];
+  for (const part of parts) {
+    const last = joined.at(-1);
+    if (last !== undefined && last.changed === part.changed) last.text += part.text;
+    else joined.push({ ...part });
+  }
+  return joined;
+}
+
+/** 단어 단위 차이 - 두 글을 낱말(과 그 사이 빈칸)로 나눠 가장 긴 같은 줄을 남기고 나머지를 바뀐 것으로 짚는다. 보이기만 하는 표시다(판정은 서버) */
+export function diffWords(before: string, after: string): { before: DiffPart[]; after: DiffPart[] } {
+  const a = before.split(/(\s+)/).filter((token) => token !== "");
+  const b = after.split(/(\s+)/).filter((token) => token !== "");
+  if (a.length * b.length > MAX_DIFF_CELLS) return { before: [{ text: before, changed: true }], after: [{ text: after, changed: true }] };
+  // lcs[i][j] = a[i:] · b[j:]의 가장 긴 같은 줄 길이
+  const lcs = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i -= 1) {
+    for (let j = b.length - 1; j >= 0; j -= 1) lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+  }
+  const left: DiffPart[] = [];
+  const right: DiffPart[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      left.push({ text: a[i], changed: false });
+      right.push({ text: b[j], changed: false });
+      i += 1;
+      j += 1;
+    } else if (lcs[i + 1][j] >= lcs[i][j + 1]) {
+      left.push({ text: a[i], changed: true });
+      i += 1;
+    } else {
+      right.push({ text: b[j], changed: true });
+      j += 1;
+    }
+  }
+  for (; i < a.length; i += 1) left.push({ text: a[i], changed: true });
+  for (; j < b.length; j += 1) right.push({ text: b[j], changed: true });
+  // 빈칸은 바뀐 낱말 사이에 있을 때만 바뀐 것으로 잇는다 - 빈칸만 바뀐 것은 짚지 않는다
+  const unmark = (parts: DiffPart[]) =>
+    parts.map((part, at) => (part.text.trim() === "" ? { ...part, changed: Boolean(parts[at - 1]?.changed && parts[at + 1]?.changed) } : part));
+  return { before: joinParts(unmark(left)), after: joinParts(unmark(right)) };
+}
+
+export interface CompareRow {
+  basis: CompareBasis;
+  asis: DiffPart[] | null;
+  tobe: DiffPart[] | null;
+  /** To-be 줄의 마디 라벨(서버의 format_node_label) */
+  tobeLabel: string | null;
+}
+
+/** 두 단 비교의 줄 - 맺은 쌍은 한 줄에. order 쌍만 단어 차이를 짚고, same · contained는 차이 없이 보인다 */
+export function buildCompareRows(compare: MappingCompare): CompareRow[] {
+  return compare.pairs.map((pair) => {
+    const asis = pair.asis_index === null ? null : (compare.asis[pair.asis_index]?.text ?? "");
+    const tobeLine = pair.tobe_index === null ? undefined : compare.tobe[pair.tobe_index];
+    const tobe = tobeLine === undefined ? null : tobeLine.text;
+    if (pair.basis === "order" && asis !== null && tobe !== null) {
+      const diff = diffWords(asis, tobe);
+      return { basis: pair.basis, asis: diff.before, tobe: diff.after, tobeLabel: tobeLine?.node_label ?? null };
+    }
+    return {
+      basis: pair.basis,
+      asis: asis === null ? null : [{ text: asis, changed: false }],
+      tobe: tobe === null ? null : [{ text: tobe, changed: false }],
+      tobeLabel: tobeLine?.node_label ?? null,
+    };
+  });
 }

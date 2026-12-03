@@ -1,5 +1,5 @@
 // 가운데 판의 "지금 대상" 목록 - 고른 As-is 대상 자신의 행마다 대상 라벨 · 덧붙인 사유(고치기) · 지우기. 자기 행이 없고 위에서 물려받았으면 그 대상을
-// 흐리게 보인다. 대상마다의 "바뀌지 않음" 상태와 Compare 단추는 그 모듈이 renderExtra 자리에 더한다.
+// 흐리게 보인다. 대상마다의 "바뀌지 않음" 상태 · Compare · Change summary는 renderExtra 자리에 온다(unchanged-box.tsx).
 "use client";
 
 import { ArrowRight, X } from "lucide-react";

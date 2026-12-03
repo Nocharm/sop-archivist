@@ -1,4 +1,4 @@
-// 배정 화면 위쪽의 진행 띠 - 묶음 수 · 배정 · 갈라짐 · 일부 · 미배정(서버가 보낸 상태를 센 값), 다음 미배정으로 가기, 되돌리기, Export.
+// 배정 화면 위쪽의 진행 띠 - 묶음 수 · 배정 · 갈라짐 · 일부 · 미배정(서버가 보낸 상태를 센 값), 바뀐 행 · 요약 없음(막지 않는다), 다음 미배정으로 가기, 되돌리기, Export.
 // 보내지 못해 멈춘 쓰기가 있으면 그 까닭과 다시 시도 · 버리기를 여기에 보인다. 아이콘 · 공장 미지정 알림은 그 모듈이 notices 자리에 더한다.
 "use client";
 
@@ -11,6 +11,8 @@ import { useI18n } from "@/lib/i18n";
 
 interface ProgressStripProps {
   progress: MappingProgress;
+  /** 바뀐 매핑 행 수와 그 가운데 Change summary가 없는 수(서버가 보낸 바뀌지 않음을 센 값) */
+  changes: { changed: number; noSummary: number };
   canWrite: boolean;
   /** 보내는 중이거나 기다리는 쓰기 수 */
   nSending: number;
@@ -27,7 +29,7 @@ interface ProgressStripProps {
 
 const COUNTS = ["groups", "assigned", "split", "partial", "unassigned"] as const;
 
-export function ProgressStrip({ progress, canWrite, nSending, isHalted, onNextUnassigned, onUndo, onExport, onRetry, onDrop, notices }: ProgressStripProps) {
+export function ProgressStrip({ progress, changes, canWrite, nSending, isHalted, onNextUnassigned, onUndo, onExport, onRetry, onDrop, notices }: ProgressStripProps) {
   const { t } = useI18n();
   return (
     <div className="asg-strip" data-testid="assign-progress">
@@ -37,6 +39,14 @@ export function ProgressStrip({ progress, canWrite, nSending, isHalted, onNextUn
           <b className="tabular-nums">{progress[key]}</b>
         </span>
       ))}
+      <span className="asg-stat" data-kind="changed" data-testid="assign-progress-changed">
+        {t("assign.progress.changed")}
+        <b className="tabular-nums">{changes.changed}</b>
+      </span>
+      <span className="asg-stat" data-kind="noSummary" data-testid="assign-progress-noSummary">
+        {t("assign.progress.noSummary")}
+        <b className="tabular-nums">{changes.noSummary}</b>
+      </span>
       <button type="button" className="btn ghost" disabled={progress.unassigned === 0} data-testid="assign-next-unassigned" onClick={onNextUnassigned}>
         <SkipForward size={14} strokeWidth={1.5} aria-hidden />
         {t("assign.nextUnassigned")}

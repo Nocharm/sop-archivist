@@ -1,5 +1,5 @@
 // 배정 화면의 가운데 칸(고르기 판) - 고른 As-is의 머리, 추천 자리, To-be 문서 거름, 보내기 단추(Assign · Also to… · Deleted · N/A · Clear),
-// 덧붙일 사유, 지금 대상 목록. 고른 것이 없으면 왼쪽에서 고르라고 알린다. 글쇠는 화면 전체가 받는다(lib/assign-keys.ts) - 단추는 같은 일을 한다.
+// 덧붙일 사유, 지금 대상 목록(대상마다 바뀌지 않음 - renderTargetExtra). 고른 것이 없으면 왼쪽에서 고르라고 알린다. 글쇠는 화면 전체가 받는다(lib/assign-keys.ts) - 단추는 같은 일을 한다.
 "use client";
 
 import { Ban, CornerDownRight, Eraser, MousePointerClick, Plus, Trash2 } from "lucide-react";
@@ -56,6 +56,8 @@ interface PickPanelProps {
   onPickCandidate: (candidate: RecommendCandidate) => void;
   onRemoveTarget: (mappingId: number) => void;
   onEditExtra: (mappingId: number, text: string) => void;
+  /** 대상 행마다 덧붙이는 것(바뀌지 않음 - 칩 · Compare · Change summary) */
+  renderTargetExtra?: (row: MappingRow) => ReactNode;
   /** 판 아래에 붙는 것(도움말) */
   footer?: ReactNode;
 }
@@ -146,7 +148,7 @@ export function PickPanel(props: PickPanelProps) {
             <div className="grid gap-1.5">
               <h3 className="text-xs font-semibold text-ink-3">{t("assign.targets.title")}</h3>
               {isSingle ? (
-                <TargetList rows={subject.rows} inherited={subject.inherited} nodeIndex={nodeIndex} canWrite={canWrite} onRemove={props.onRemoveTarget} onEditExtra={props.onEditExtra} />
+                <TargetList rows={subject.rows} inherited={subject.inherited} nodeIndex={nodeIndex} canWrite={canWrite} onRemove={props.onRemoveTarget} onEditExtra={props.onEditExtra} renderExtra={props.renderTargetExtra} />
               ) : (
                 <p className="text-xs text-ink-3" data-testid="assign-targets-many">
                   {t("assign.targets.many")}
