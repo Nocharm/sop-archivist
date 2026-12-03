@@ -428,6 +428,20 @@ const en = {
   "rule.last_owner": "A bundle needs at least one owner who can open it.",
   "rule.member_not_found": "That person is not a member of this bundle.",
   "rule.too_many_members": "A bundle can have up to {limit} members.",
+  "rule.duplicate_document": "This file is already uploaded on this side of the bundle.",
+  "rule.document_not_found": "This document does not exist or you are not a member of its bundle.",
+  "rule.image_not_found": "This picture is not in the document.",
+  "rule.file_name_too_long": "The file name is too long (up to {max_chars} characters).",
+  "rule.invalid_file_name": "The file name has characters that cannot be stored.",
+  "rule.unsupported_file_type": "Only .docx files are accepted.",
+  "rule.too_large": "The file is too large.",
+  "rule.not_a_zip_or_encrypted": "The file is not a readable .docx, or it is encrypted.",
+  "rule.drm_protected": "The file is DRM-protected. Upload a copy with the protection removed.",
+  "rule.unsafe_zip": "The file's inner structure is unsafe to open.",
+  "rule.invalid_format": "The .docx is damaged or not a Word document.",
+  "rule.alt_chunk": "The document embeds another document (altChunk), which cannot be read.",
+  "rule.too_many_chars": "The document has too much text to read.",
+  "rule.empty_document": "The document has no text.",
 };
 
 type MessageKey = keyof typeof en;
@@ -858,6 +872,20 @@ const ko: Record<MessageKey, string> = {
   "rule.last_owner": "Bundle을 열 수 있는 Owner가 한 명 이상 있어야 합니다.",
   "rule.member_not_found": "이 Bundle의 구성원이 아닌 사람입니다.",
   "rule.too_many_members": "Bundle의 구성원은 {limit}명까지입니다.",
+  "rule.duplicate_document": "이 Bundle의 같은 쪽에 이미 올린 파일입니다.",
+  "rule.document_not_found": "없는 문서이거나 그 Bundle의 구성원이 아닙니다.",
+  "rule.image_not_found": "문서에 없는 그림입니다.",
+  "rule.file_name_too_long": "파일 이름이 너무 깁니다({max_chars}자까지).",
+  "rule.invalid_file_name": "파일 이름에 저장할 수 없는 글자가 있습니다.",
+  "rule.unsupported_file_type": ".docx 파일만 받습니다.",
+  "rule.too_large": "파일이 너무 큽니다.",
+  "rule.not_a_zip_or_encrypted": "읽을 수 있는 .docx가 아니거나 암호가 걸린 파일입니다.",
+  "rule.drm_protected": "DRM이 걸린 파일입니다. 보호를 푼 사본을 올려 주세요.",
+  "rule.unsafe_zip": "파일 안 구조가 열기에 안전하지 않습니다.",
+  "rule.invalid_format": "손상된 .docx이거나 Word 문서가 아닙니다.",
+  "rule.alt_chunk": "다른 문서를 끼워 넣은 문서(altChunk)라 읽을 수 없습니다.",
+  "rule.too_many_chars": "문서의 글이 너무 많아 읽을 수 없습니다.",
+  "rule.empty_document": "글이 없는 문서입니다.",
 };
 
 export const MESSAGES: Record<Lang, Record<string, string>> = { en, ko };

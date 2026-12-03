@@ -193,7 +193,7 @@ def test_bundle_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
         engine.dispose()
 
 
-def test_baseline_has_the_v2_tables_only(tmp_path: pathlib.Path) -> None:
+def test_head_has_the_v2_tables_only(tmp_path: pathlib.Path) -> None:
     db_path = tmp_path / "tables.db"
     run_migrations(_async_url(db_path))
     engine = create_engine(_sync_url(db_path))
@@ -202,10 +202,70 @@ def test_baseline_has_the_v2_tables_only(tmp_path: pathlib.Path) -> None:
     finally:
         engine.dispose()
 
-    assert tables == {
+    baseline = {
         "employees", "departments", "batch_job_runs", "hr_sync_runs", "roles", "role_permissions", "access_grants",
         "access_audit_events", "login_records", "ai_usage_events", "bundles", "bundle_members", "bundle_events",
     }
+    documents = {"documents", "document_files", "extractions", "blocks", "doc_tables", "doc_images"}  # 0002
+    assert tables == baseline | documents
+
+
+_INSERT_DOCUMENT = text(
+    "INSERT INTO documents (bundle_id, side, kind, doc_no, version, title, file_name, size_bytes, sha256, status,"
+    " warnings, lang_layout, uploaded_by, uploaded_at)"
+    " VALUES (1, :side, :kind, '', '', '', 'SYNTHETIC_a.docx', 1, :sha, :status, '[]', :layout, 'test',"
+    " '2026-12-04 09:00:00')"
+)
+_GOOD_DOCUMENT = {"side": "asis", "kind": "SOP", "sha": "a", "status": "ready", "layout": "ko_only"}
+
+
+def test_document_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
+    # 쪽 · 종류 · 상태 · 언어 배치의 CHECK, 같은 쪽 같은 파일의 유일, 묶음 · 문서 삭제의 CASCADE를 마이그레이션된 DB에 부딪쳐 본다
+    db_path = tmp_path / "documents.db"
+    run_migrations(_async_url(db_path))
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
+            conn.execute(_INSERT_DOCUMENT, _GOOD_DOCUMENT)
+            conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe", "kind": "WI"})  # 다른 쪽의 같은 파일
+            conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "sha": "b", "status": "rejected", "layout": None})
+            conn.execute(text("INSERT INTO document_files (document_id, content) VALUES (1, x'00')"))
+            conn.execute(text(
+                "INSERT INTO extractions (document_id, extractor_version, aux_status, aux_detail, warnings, created_at)"
+                " VALUES (1, '10', 'ok', '', '[]', '2026-12-04 09:00:00')"
+            ))
+            conn.execute(text(
+                "INSERT INTO doc_tables (extraction_id, table_index, part, xml_path, n_rows, n_cols)"
+                " VALUES (1, 0, 'body', 'document/body/tbl[1]', 1, 1)"
+            ))
+            conn.execute(text(
+                "INSERT INTO blocks (extraction_id, seq, part, kind, text, xml_path, page_basis, section_label, table_id,"
+                " grid_span, row_span, flags) VALUES (1, 0, 'body', 'table_cell', 'x', 'p', 'estimated', '', 1, 1, 1, '[]')"
+            ))
+            conn.execute(text(
+                "INSERT INTO doc_images (document_id, block_seq, image_part, md5, cx, cy, content_type)"
+                " VALUES (1, 1, 'word/media/a.png', 'd41d8cd98f00b204e9800998ecf8427e', 288000, 288000, 'image/png')"
+            ))
+
+        for bad in ({"side": "old"}, {"kind": "wi"}, {"status": "done"}, {"layout": "mixed"}, {}):
+            with pytest.raises(IntegrityError), engine.begin() as conn:
+                conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, **bad})
+
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM documents WHERE id = 1"))
+            left = [
+                conn.execute(text(f"SELECT count(*) FROM {table}")).scalar()
+                for table in ("document_files", "extractions", "doc_tables", "blocks", "doc_images")
+            ]
+            assert left == [0, 0, 0, 0, 0]
+            conn.execute(text("DELETE FROM bundles WHERE id = 1"))
+            assert conn.execute(text("SELECT count(*) FROM documents")).scalar() == 0
+        assert {ck["name"] for ck in inspect(engine).get_check_constraints("documents")} == {
+            "ck_documents_side", "ck_documents_kind", "ck_documents_status", "ck_documents_lang_layout",
+        }
+    finally:
+        engine.dispose()
 
 
 def _make_old_db(db_path: pathlib.Path, revision: str, tables: tuple[str, ...] = ()) -> None:

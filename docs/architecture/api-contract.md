@@ -1,6 +1,6 @@
 # API 계약 (v2)
 
-프런트와 백엔드가 맞춘 v2 API 계약이다. **지금은 묶음 API 절만 있고, API를 더하거나 바꾸는 모듈이 같은 커밋에서 그 절을 더한다**(착수 결정 K8). 옛 v1 AI 계약은 태그 `v1-final`의 이 파일에 있다.
+프런트와 백엔드가 맞춘 v2 API 계약이다. **API를 더하거나 바꾸는 모듈이 같은 커밋에서 그 절을 더한다**(착수 결정 K8). 지금은 묶음 · 문서 절이 있다. 옛 v1 AI 계약은 태그 `v1-final`의 이 파일에 있다.
 
 공통:
 
@@ -64,7 +64,7 @@ interface Member {
 }
 ```
 
-- `n_asis_docs` · `n_tobe_docs` · `progress`는 문서와 매핑의 표가 생기기 전이라 지금은 모두 0이다. 그 표를 만드는 모듈이 채우고 이 줄을 지운다.
+- `n_asis_docs` · `n_tobe_docs`는 읽힌(`ready`) 문서 수다(받지 않았거나 실패한 행은 세지 않는다). `progress`는 매핑 표가 생기기 전이라 지금은 0이다 — 배정 모듈이 채우고 이 줄을 고친다.
 
 거절 코드:
 
@@ -80,12 +80,77 @@ interface Member {
 | 404 | `member_not_found` | 빼려는 사람이 구성원이 아님 | — |
 
 - `POST /bundles`에 권한이 없으면 403이고 `detail`은 문자열 `missing permission: bundle.create`다(권한 의존성의 공통 꼴).
-- 쓰기 기록: 묶음 아래의 쓰기마다 `bundle_events` 한 줄이 남는다(`kind` — `bundle.create` · `bundle.update` · `member.add` · `member.role` · `member.remove`, `payload`에는 ID와 대상만). 읽는 API는 아직 없다 — 되돌리기를 만드는 모듈이 더한다.
+- 쓰기 기록: 묶음 아래의 쓰기마다 `bundle_events` 한 줄이 남는다(`kind` — `bundle.create` · `bundle.update` · `member.add` · `member.role` · `member.remove` · `document.upload` · `document.update` · `document.delete`, `payload`에는 ID와 대상만). 읽는 API는 아직 없다 — 되돌리기를 만드는 모듈이 더한다.
 
-## 2. 그대로인 API
+## 2. 문서 — `/api/bundles/{id}/documents` · `/api/documents/{id}`
+
+묶음 아래의 문서는 그 묶음의 구성원만 연다(묶음 절과 같은 판정). 문서 경로(`/documents/{id}…`)에서 구성원이 아니면 있는 문서도 404 `document_not_found`다. 쓰기(업로드 · 고치기 · 지우기)는 owner · editor이고 묶음 쓰기라 `bundles.revision`을 하나 올리며 `bundle_events`에 한 줄을 남긴다.
+
+| 메서드 · 경로 | 누가 | 요청 | 응답 |
+|---|---|---|---|
+| `GET /bundles/{id}/documents` | 구성원 · `bundle.admin` | — | `{documents: Document[], bundle_revision}` — As-is 먼저, 그 안에서 올린 차례 |
+| `POST /bundles/{id}/documents` | owner · editor | multipart `file`(파일 하나) · `side`(`"asis"` \| `"tobe"`) | 201 `{document: Document, bundle_revision}` |
+| `PATCH /documents/{id}` | owner · editor | `{revision, doc_no?, version?, title?, kind?}` (하나는 있어야 한다, 모르는 칸은 422) | `{document, bundle_revision}` |
+| `GET /documents/{id}/impact` | owner · editor | — | `{mappings: n}` — 지우면 함께 지워지는 매핑 수 |
+| `DELETE /documents/{id}?revision=N` | owner · editor | — | `{bundle_revision}` — 문서와 원본 · 추출 · 블록 · 표 · 그림 행, 그 문서를 가리키는 매핑까지(CASCADE) |
+| `GET /documents/{id}/images/{md5}` | 구성원 | `If-None-Match` 선택 | 그림 바이트 그대로(`ETag: "<md5>"`, `Cache-Control: private, max-age=86400`, 304). 래스터(png · jpeg · gif · bmp · tiff · webp)는 그 형식, 그 밖(EMF · WMF · SVG …)은 `application/octet-stream` — 화면이 EMF · WMF를 바꿔 그린다 |
+
+업로드:
+
+- **파일 하나에 요청 하나.** 화면은 여러 파일을 고르면 고르는 순간 모두 읽어 메모리에 두고(착수 결정 K3) 그 바이트로 하나씩 차례로 보낸다. 서버는 동시에 둘까지 파싱하고 나머지는 기다린다.
+- **요청에 `revision`을 싣지 않는다.** 업로드는 행을 더하기만 해 덮어쓸 것이 없고, 여러 파일을 차례로 보내는 화면이 매번 다시 읽지 않게 한다. 응답의 `bundle_revision`이 다음 쓰기에 실을 값이다.
+- **받지 않는 파일과 추출 실패도 문서 행으로 남는다** — `status`가 `rejected` · `failed`이고 `reject_code`가 까닭이다(원본 · 추출은 `ready`만 저장). 같은 묶음 **같은 쪽**에 같은 파일(sha256)은 409 `duplicate_document`(행 없음, 거절 · 실패 행도 같은 파일로 본다). 다른 쪽의 같은 파일은 받는다.
+- docx만 받는다. `reject_code`: `unsupported_file_type`(확장자가 `.docx`가 아님 — PDF 포함) · `too_large`(Settings `SOP_MAX_FILE_MB`) · `not_a_zip_or_encrypted` · `drm_protected` · `unsafe_zip` · `invalid_format` · `alt_chunk` · `too_many_chars` · `empty_document`, 실패(`failed`): `timeout` · `crashed` · `parse_error`. 화면 문구는 `rule.<reject_code>`(실패는 `documents.failed.<code>`).
+- **변경 추적은 거절하지 않는다** — 모두 수락한 모습으로 읽고(추출기 10) 문서에 경고 `tracked_changes_accepted`를 붙인다.
+- 번호 · 판 · 제목의 첫 값은 파일 이름(`filename.parse_file_name`)이 먼저, 비면 본문 첫 장(`doc_meta.detect_header_fields`)에서. 종류(`kind`)의 첫 값은 파일 이름의 `WI-` → `WI`, `SOP-` → `SOP`, 그 밖 → `other`(`ingest.guess_doc_kind`). 모두 `PATCH`로 고친다. 쪽(`side`)은 고치지 못한다 — 지우고 다시 올린다.
+
+입력(`PATCH`): `doc_no` 0~100자 · `version` 0~50자 · `title` 0~500자(앞뒤 공백을 걷는다, NUL · 짝 없는 서로게이트는 422), `kind` `"SOP"` \| `"WI"` \| `"other"`.
+
+응답 꼴:
+
+```ts
+interface Document {
+  id: number;
+  side: "asis" | "tobe";
+  kind: "SOP" | "WI" | "other";
+  doc_no: string;            // 비면 ""
+  version: string;
+  title: string;
+  file_name: string;
+  status: "ready" | "rejected" | "failed";
+  reject_code: string | null;          // ready면 null
+  warnings: DocumentWarning[];
+  lang_layout: "ko_en_interleaved" | "ko_en_separate" | "en_only" | "ko_only" | null;   // 읽지 못한 문서는 null
+  uploaded_by: string;
+  uploaded_at: string;
+  template: null;            // 템플릿 점수 {score, kind_guess, checks, asked} — N05가 채운다
+  axis: null;                // 공장 · 기기 {plants, instruments, source} — N07이 채운다
+  counts: null;              // {lines, groups, nodes, icons_unnamed} — N03 · N04 · N06이 채운다
+}
+
+type DocumentWarning =
+  | { kind: "tracked_changes_accepted"; detail: { insertions: number; deletions: number; moves: number; format_changes: number; total: number } }
+  | { kind: "no_output_language_lines"; detail: { output_lang: "ko" | "en"; shown_lang: "ko" | "en" } };
+```
+
+- `no_output_language_lines`: 문서에 묶음 출력 언어의 줄이 하나도 없다(`lang_layout`이 `en_only`인데 묶음이 `ko`, 또는 그 반대 — `ingest.find_output_language_warning`). 그 문서는 다른 언어 줄로 대신 보인다.
+- `impact.mappings`는 매핑 표(배정 모듈 N09)가 생기기 전이라 지금은 늘 0이다. N09가 그 문서의 줄 · 번호 묶음 · 문서를 가리키는 매핑을 세고, 지우기의 CASCADE를 그 표에 둔다.
+
+거절 코드:
+
+| 상태 | `code` | 언제 | 문맥 |
+|---|---|---|---|
+| 404 | `document_not_found` | 없는 문서이거나 그 묶음의 구성원이 아님 | — |
+| 409 | `duplicate_document` | 같은 묶음 같은 쪽에 같은 파일이 있음 | `document_id` |
+| 422 | `file_name_too_long` | 파일 이름이 255자를 넘음 | `max_chars` |
+| 422 | `invalid_file_name` | 파일 이름에 NUL · 짝 없는 서로게이트 | — |
+| 404 | `image_not_found` | 그 문서에 없는 그림(MD5) | — |
+| 409 | `revision_conflict` | `PATCH` · `DELETE`의 `revision`이 지금과 다름 | 묶음 절과 같다 |
+
+## 3. 그대로인 API
 
 인증 · 내 정보 · 디렉터리 · 권한 · 관리 API(`/api/auth/*` · `/api/me` · `/api/directory/*` · `/api/access/*` · `/api/admin/*` · `/api/health`)는 v1과 같다. 응답 타입은 `frontend/src/lib/api.ts`, 구조는 `docs/architecture/backend.md` 2~4절.
 
-## 3. 없어진 API
+## 4. 없어진 API
 
-v1의 문서 · 단위 · 판단 · 결과물 · 검토 · To-Be 목록 · 참조 지도 · EQUIS · AI 작업 · AI 지침 · 표준 골격 API(`/api/bundles/{id}/documents…` · `/units` · `/groups` · `/outputs` · `/review` · `/tobe` · `/ai/*`, `/api/ai/jobs/recent`, `/api/map…`, `/api/admin/guidelines` · `/outline` · `/bundles` 등)는 모두 404다.
+v1의 단위 · 판단 · 결과물 · 검토 · To-Be 목록 · 참조 지도 · EQUIS · AI 작업 · AI 지침 · 표준 골격 API(v1 꼴의 문서 하위 경로 `/api/bundles/{id}/documents/{doc_id}…` · `/units` · `/groups` · `/outputs` · `/review` · `/tobe` · `/ai/*`, `/api/ai/jobs/recent`, `/api/map…`, `/api/admin/guidelines` · `/outline` · `/bundles` 등)는 모두 404다.

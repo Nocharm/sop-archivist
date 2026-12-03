@@ -9,13 +9,14 @@ v2(섹션 매핑)는 모듈마다 표와 서비스를 더해 간다 — 지금 �
 
 ## 핵심 구조
 
-- `app/main.py` lifespan: 옛 v1 DB인지 확인(v1이면 한 줄 남기고 멈춤) → Alembic `upgrade head` → (dev만) dev 디렉터리 시드 → HR 스케줄러. 라우터는 `app/routers/`(`auth`·`me`·`directory`·`access`·`admin`·`bundles`). AI 작업 실행기는 아직 띄우지 않는다(작업 표가 생길 때 함께). → 1
+- `app/main.py` lifespan: 옛 v1 DB인지 확인(v1이면 한 줄 남기고 멈춤) → Alembic `upgrade head` → (dev만) dev 디렉터리 시드 → HR 스케줄러. 라우터는 `app/routers/`(`auth`·`me`·`directory`·`access`·`admin`·`bundles`·`documents`). AI 작업 실행기는 아직 띄우지 않는다(작업 표가 생길 때 함께). → 1
 - `app/auth.py`: Keycloak은 `azp == KEYCLOAK_CLIENT_ID`까지 검사(빈 값이면 전부 거부). dev는 `X-Dev-User` 헤더 신뢰(서버에서 쓰면 안 됨). → 2
 - **`app/access/` = 권한 판정 단일 소스.** `require_permission`·`/api/me`·관리 화면의 유효 권한 조회·묶음의 `bundle.admin` 판정이 모두 `resolve.get_effective_access` 하나를 부른다 — 판정을 다른 곳에 새로 쓰지 않는다. 부여는 더하기만, 대상은 FK 없이(`subject_missing`). → 3
 - `app/hr/`: 동기화 가드 3종, `source="hr"` 행만 지운다. `app/orgchart.py`: 부서 체인. → 4
-- **`app/sop/` = 섹션 매핑 코어.** 지금은 묶음(`models.py`·`bundles.py`·`membership.py`·`events.py`, 라우터 `routers/bundles.py`)과 옮겨 온 규칙 모듈(추출 `extract/`, 쪼개기 `segment.py`, 번호 `numbering.py`, 잡음 `noise.py`, 문서 정보 `doc_meta.py`·`filename.py`, 같은 글 `identity_text.py`, Excel 쓰기 `excel_export.py`·`sheet_model.py`). **원문 글자는 앱 로그에 남기지 않는다.** → 5
+- **`app/sop/` = 섹션 매핑 코어.** 지금은 묶음(`models.py`·`bundles.py`·`membership.py`·`events.py`, 라우터 `routers/bundles.py`), 문서(업로드 `ingest.py` — 자식 프로세스 추출 동시 2, `documents.py`, 라우터 `routers/documents.py`)와 옮겨 온 규칙 모듈(추출 `extract/`, 쪼개기 `segment.py`, 번호 `numbering.py`, 잡음 `noise.py`, 문서 정보 `doc_meta.py`·`filename.py`, 같은 글 `identity_text.py`, Excel 쓰기 `excel_export.py`·`sheet_model.py`). **원문 글자는 앱 로그에 남기지 않는다.** → 5
   - 묶음 경로는 구성원이거나 `bundle.admin`일 때만 열린다 — 아니면 있는 묶음도 404(`membership.require_bundle_role`). 구성원 역할은 `owner` · `editor`(`constants.MEMBER_ROLES`), 출력 언어는 만들 때 한 번(`output_lang`, 고치기 입력이 받지 않는다).
-  - **묶음 아래의 쓰기는 모두** `lock_bundle` → `errors.check_revision`(409 `revision_conflict`, entity `bundle`) → `bundle.revision += 1` → `events.record_event` 한 줄(되돌리기 재료, 원문 글 없이 ID와 대상만). → 5.2
+  - **묶음 아래의 쓰기는 모두** `lock_bundle` → `errors.check_revision`(409 `revision_conflict`, entity `bundle`) → `bundle.revision += 1` → `events.record_event` 한 줄(되돌리기 재료, 원문 글 없이 ID와 대상만). 업로드만 요청의 revision을 받지 않는다(더하기만 하는 쓰기). → 5.2 · 5.3
+  - 변경 추적은 거절하지 않고 수락한 모습으로 읽는다(`extract/docx_reader._accept_revisions`, 추출기 10). 그림은 날값(크기 EMU · MD5)만 `doc_images`에 — 아이콘 판정은 N06 `is_icon_size` 한 곳. → 5.3
 - **`app/sop/ai/` = AI 층의 틀.** LLM 경계 `llm.py`(원문을 구분 줄로 감싸고 응답은 정해진 JSON 필드로만), 작업 계약 `runner.py`(`JobHandler`: `load → compute → apply`), 빈 핸들러 표 `handlers.py`, 글자 n-gram `similarity.py`. 불변식은 아래 체크리스트. → 6
 - `app/ai_client.py`·`app/ai_usage.py`: 호출 1건당 `ai_usage_events` 한 행(원문 없음), `record_ai_usage`가 자기 짧은 세션으로 남긴다. → 7
 - 시각은 전부 `DateTime(timezone=True)`와 `app.clock.now()`(KST, 맨 `datetime.now()` 등은 ruff `TID251`이 막는다). 프런트 표시는 `lib/datetime.ts`(Asia/Seoul).

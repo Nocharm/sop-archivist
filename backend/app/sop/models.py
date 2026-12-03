@@ -1,16 +1,28 @@
-"""SOP 섹션 매핑 ORM 모델 — 묶음 · 구성원 · 쓰기 기록 (모델을 바꾸면 Alembic 리비전이 필요하다).
+"""SOP 섹션 매핑 ORM 모델 — 묶음 · 구성원 · 쓰기 기록(0001), 문서 · 원본 · 추출 · 블록 · 표 · 그림(0002).
 
-문서 · As-is 줄 · To-be 마디 · 매핑 등은 모듈마다 자기 리비전으로 더한다(제품 명세 §5.2).
+모델을 바꾸면 Alembic 리비전이 필요하다. As-is 줄 · To-be 마디 · 매핑 등은 모듈마다 자기 리비전으로 더한다(제품 명세 §5.2).
 """
 
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, Text, false
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    LargeBinary,
+    String,
+    Text,
+    UniqueConstraint,
+    false,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models import Base, _now
-from app.sop.constants import MEMBER_ROLES, OUTPUT_LANGS
+from app.sop.constants import DOC_KINDS, DOC_SIDES, DOC_STATUSES, LANGUAGE_LAYOUTS, MEMBER_ROLES, OUTPUT_LANGS
 
 
 def _build_in_check(column: str, values: Sequence[str]) -> str:
@@ -66,3 +78,135 @@ class BundleEvent(Base):
     actor: Mapped[str] = mapped_column(String(100))
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
     payload: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+# --- 문서 · 추출 (0002) ---
+
+
+class Document(Base):
+    """올린 문서 한 건 — 받지 않은 파일(rejected)과 추출이 끝나지 못한 파일(failed)도 까닭과 함께 행으로 남는다.
+
+    같은 묶음의 같은 쪽에 같은 파일(sha256)은 한 번만 — 다른 쪽에 같은 파일은 받는다. 원본 바이트 · 추출은 ready만 있다.
+    """
+
+    __tablename__ = "documents"
+    __table_args__ = (
+        UniqueConstraint("bundle_id", "side", "sha256"),
+        CheckConstraint(_build_in_check("side", DOC_SIDES), name="side"),
+        CheckConstraint(_build_in_check("kind", DOC_KINDS), name="kind"),
+        CheckConstraint(_build_in_check("status", DOC_STATUSES), name="status"),
+        CheckConstraint(_build_in_check("lang_layout", LANGUAGE_LAYOUTS), name="lang_layout"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
+    side: Mapped[str] = mapped_column(String(4))
+    # 첫 값은 파일 이름(WI- · SOP-)에서, 사람이 고친다 — To-be 종류 점수 짐작(N05)이 다시 정할 수 있다
+    kind: Mapped[str] = mapped_column(String(5))
+    doc_no: Mapped[str] = mapped_column(String(100), default="")
+    version: Mapped[str] = mapped_column(String(50), default="")
+    title: Mapped[str] = mapped_column(String(500), default="")
+    file_name: Mapped[str] = mapped_column(String(255))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(10))
+    # rejected · failed의 까닭(추출기 거절 코드 · unsupported_file_type · too_large · timeout 등), ready면 None
+    reject_code: Mapped[str | None] = mapped_column(String(40), default=None)
+    # 화면에 칩으로 보이는 문서 경고 [{kind, detail}] — tracked_changes_accepted · no_output_language_lines
+    warnings: Mapped[list] = mapped_column(JSON, default=list)
+    # 언어 배치(doc_meta.detect_language_layout) — 추출하지 못한 문서는 None
+    lang_layout: Mapped[str | None] = mapped_column(String(20), default=None)
+    uploaded_by: Mapped[str] = mapped_column(String(100))
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class DocumentFile(Base):
+    """원본 파일 바이트 — 만든 뒤 바꾸지 않는다. 목록 조회가 바이트를 끌고 오지 않게 documents와 나눴다."""
+
+    __tablename__ = "document_files"
+
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class Extraction(Base):
+    """추출 한 회차 — 블록 · 표의 묶음. 추출기 버전을 남겨 다른 규칙으로 뽑은 추출을 가린다."""
+
+    __tablename__ = "extractions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    extractor_version: Mapped[str] = mapped_column(String(20))
+    # 보조 변환(MarkItDown) 결과 — ok | failed, 실패면 그 까닭(timeout · crashed · 예외 클래스 이름)
+    aux_status: Mapped[str] = mapped_column(String(10))
+    aux_detail: Mapped[str] = mapped_column(String(100), default="")
+    # 추출기 경고 전부 [{kind, block_seq, detail}] — 병합 칸 · 자동 번호 · 누락 의심(missing_text) 등, 화면 칩이 아닌 재료
+    warnings: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class DocTable(Base):
+    """원문 표 — 칸 안의 표는 parent_table_id로 바깥 표를 가리킨다."""
+
+    __tablename__ = "doc_tables"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    extraction_id: Mapped[int] = mapped_column(ForeignKey("extractions.id", ondelete="CASCADE"), index=True)
+    table_index: Mapped[int] = mapped_column(Integer)
+    parent_table_id: Mapped[int | None] = mapped_column(ForeignKey("doc_tables.id", ondelete="CASCADE"), default=None)
+    part: Mapped[str] = mapped_column(String(10))
+    xml_path: Mapped[str] = mapped_column(String(500))
+    n_rows: Mapped[int] = mapped_column(Integer)
+    n_cols: Mapped[int] = mapped_column(Integer)
+    # 표 꼴 신호(extract.types.ExtractedTable.signals) — 없으면 NULL
+    signals: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), default=None)
+
+
+class Block(Base):
+    """원문 블록 — 문단 · 표 칸 · 그림 하나. text는 만든 뒤 바꾸지 않는다(원문 불변). seq는 추출 안에서 읽은 차례(0부터)."""
+
+    __tablename__ = "blocks"
+    __table_args__ = (UniqueConstraint("extraction_id", "seq"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    extraction_id: Mapped[int] = mapped_column(ForeignKey("extractions.id", ondelete="CASCADE"), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    part: Mapped[str] = mapped_column(String(10))
+    kind: Mapped[str] = mapped_column(String(12))
+    text: Mapped[str] = mapped_column(Text)
+    xml_path: Mapped[str] = mapped_column(String(500))
+    page: Mapped[int | None] = mapped_column(Integer, default=None)
+    # 쪽 번호를 어떻게 알았는지(rendered | manual | estimated) — 문서 전체에 하나
+    page_basis: Mapped[str] = mapped_column(String(10))
+    section_label: Mapped[str] = mapped_column(String(200), default="")
+    heading_level: Mapped[int | None] = mapped_column(Integer, default=None)
+    table_id: Mapped[int | None] = mapped_column(
+        ForeignKey("doc_tables.id", ondelete="CASCADE"), index=True, default=None
+    )
+    row_index: Mapped[int | None] = mapped_column(Integer, default=None)
+    col_index: Mapped[int | None] = mapped_column(Integer, default=None)
+    grid_span: Mapped[int] = mapped_column(Integer, default=1)
+    row_span: Mapped[int] = mapped_column(Integer, default=1)
+    image_part: Mapped[str | None] = mapped_column(String(200), default=None)
+    flags: Mapped[list] = mapped_column(JSON, default=list)
+    # 블록 신호(extract.types.ExtractedBlock.signals) — 없으면 NULL
+    signals: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), default=None)
+
+
+class DocImage(Base):
+    """문서 안 그림 블록 하나의 그림 — 날값만(크기 EMU · 그림 바이트 MD5). 아이콘 판정은 N06 is_icon_size 한 곳에서 한다.
+
+    도형 그림(DRAWING_IMAGE_PART)은 그림 파일이 없어 행이 없다. 같은 그림이 여러 번 나오면 블록마다 한 행이다.
+    """
+
+    __tablename__ = "doc_images"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    block_seq: Mapped[int] = mapped_column(Integer)
+    image_part: Mapped[str] = mapped_column(String(200))
+    # 아이콘 종류의 열쇠(N06) — 여러 문서에 걸쳐 찾는다
+    md5: Mapped[str] = mapped_column(String(32), index=True)
+    cx: Mapped[int | None] = mapped_column(Integer, default=None)
+    cy: Mapped[int | None] = mapped_column(Integer, default=None)
+    content_type: Mapped[str] = mapped_column(String(100))
