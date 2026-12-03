@@ -1,16 +1,12 @@
-"""같은 글 정규화(F6-R1, 공용 계약 C2) — 번호 · 글머리 · 공백 · 따옴표와 대시 모양 · 끝 마침표만 다른 두 글을 같은 글로 본다.
+"""같은 글 정규화 — 번호 · 글머리 · 공백 · 따옴표와 대시 모양 · 끝 마침표만 다른 두 글을 같은 글로 본다.
 
-같은 글 후보(match.list_identical_candidates)와 표 칸 글 비교(F4) · 찾기(F7) · 하위 따라 잇기(F18)가 이 함수 하나를 쓴다. 화면 사본은
+"바뀌지 않음" 판정과 추천이 이 함수 하나를 쓴다(둘째 정규화를 만들지 않는다). 화면 사본은
 frontend lib/identity-text.ts normalizeIdentity(사례 rule-cases.json identity_text) — 규칙을 바꾸면 scripts.dump_rule_cases로 다시 뽑는다.
 대소문자는 접지 않는다(글의 일부다). 언어가 다른 글은 견주지 않는다 — 열쇠는 get_identity_key.
 """
 
 import re
 
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from app.sop.models import IdentityStopPhrase
 from app.sop.numbering import get_content_start
 from app.sop.segment import INVISIBLE_CHARS, TYPED_NUMBER_RE, is_blank_char
 
@@ -66,7 +62,7 @@ def normalize_wording(text: str) -> str:
     """가벼운 정규화 — 글머리 기호, 앞뒤와 겹친 빈 글자, 따옴표 · 대시 모양, 끝 마침표 하나만 뗀다. 앞 번호 · 라벨은 글의 일부로 둔다.
 
     normalize_identity로는 같지만 이 글이 다르면 앞머리(번호 · "T-101" 같은 라벨)만 다른 것이다 — 번호를 다시 매긴 같은 문장일 수도,
-    설비 번호가 다른 다른 문장일 수도 있어 1:다 · 다:1 묶음은 기본으로 담지 않는다(match.list_identical_candidates의 loose).
+    설비 번호가 다른 다른 문장일 수도 있다.
     """
     body = _fold_blanks(text.translate(_SHAPES))
     while body[:1] and (body[:1] in _BULLETS or (body[:1] == "-" and body[1:2] == " ")) and body[1:].lstrip(" "):
@@ -98,14 +94,9 @@ def normalize_stop_phrase(text: str) -> str:
 
 
 def is_identity_too_weak(normalized: str, stop_phrases: frozenset[str]) -> bool:
-    """정규화한 글이 같은 글 제안을 하기에 너무 약한가(사용자 결정 D6) — 보이는 글자가 IDENTITY_MIN_CHARS보다 적거나, 글자 없이
-    숫자 · 기호뿐이거나, 관리자가 넣은 제외 문구다. 손으로 잇기는 막지 않는다(제안만 하지 않는다)."""
+    """정규화한 글이 같은 글 제안을 하기에 너무 약한가 — 보이는 글자가 IDENTITY_MIN_CHARS보다 적거나, 글자 없이
+    숫자 · 기호뿐이거나, 호출부가 넘긴 제외 문구다(저장 꼴은 normalize_stop_phrase). 손으로 고르기는 막지 않는다(제안만 하지 않는다)."""
     visible = [ch for ch in normalized if not is_blank_char(ch)]
     if len(visible) < IDENTITY_MIN_CHARS or not any(ch.isalpha() for ch in visible):
         return True
     return normalized.casefold() in stop_phrases
-
-
-async def load_identity_stop_phrases(session: AsyncSession) -> frozenset[str]:
-    """관리자가 넣은 제외 문구(저장 꼴 그대로, 표 identity_stop_phrases) — 묶음과 상관없는 전역 목록이다. 질의 한 번."""
-    return frozenset(await session.scalars(select(IdentityStopPhrase.phrase)))

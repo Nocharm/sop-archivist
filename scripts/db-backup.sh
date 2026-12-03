@@ -22,7 +22,7 @@ has_dump_today() {
   ls "$BACKUP_DIR/${PREFIX}$today-"*.dump >/dev/null 2>&1
 }
 
-# batch_job_runs는 backend 기동 때 Alembic 0002가 만든다. 사이드카가 먼저 만들면 0002가
+# batch_job_runs는 backend 기동 때 Alembic 기준선(0001)이 만든다. 사이드카가 먼저 만들면 기준선이
 # "already exists"로 깨지므로 만들지 않고 생길 때까지 기다린다(첫 기동 때 backend 마이그레이션 대기).
 # 5초 간격 최대 12회 — 끝내 없으면 실패(1)를 돌려 기록만 건너뛴다.
 wait_for_status_table() {

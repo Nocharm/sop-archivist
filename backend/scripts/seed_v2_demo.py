@@ -1,0 +1,83 @@
+"""로컬 데모 시드 — 합성 사용자로 묶음 둘(출력 언어 ko 하나 · en 하나)을 만든다. 로컬 전용(AUTH_MODE=dev), 서버 실행 금지.
+
+`scripts.reset_db` 뒤에 돌린다(dev 디렉터리와 데모 권한이 있어야 한다). 다시 돌려도 같은 제목의 묶음을 또 만들지 않는다(멱등).
+`DEV_ENFORCE_PERMISSIONS=true`로 띄운 서버에서 qa.member가 **New bundle**을 쓸 수 있게 `bundle.create`를 직접 부여한다.
+문서 · 매핑은 그 표를 만드는 모듈이 여기에 더해 간다(합성 DOCX 부품은 scripts/synthetic_docx.py).
+
+실행 (backend/ 에서):
+    bash:       .venv/bin/python -m scripts.seed_v2_demo
+    PowerShell: .venv\\Scripts\\python -m scripts.seed_v2_demo
+"""
+
+import asyncio
+import sys
+from dataclasses import dataclass
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db import SessionLocal, engine
+from app.models import AccessGrant, Employee
+from app.settings import settings
+from app.sop.bundles import create_bundle, put_member
+from app.sop.constants import EDITOR_ROLE
+from app.sop.models import Bundle
+
+SEED_OWNER = "qa.member"  # 묶음의 owner — 화면 스모크가 이 사람으로 본다
+SEED_EDITOR = "qa.lead"
+SEED_PERMISSION = "bundle.create"
+
+
+@dataclass(frozen=True)
+class DemoBundle:
+    title: str
+    output_lang: str
+    default_justification: str
+
+
+# 제목이 열쇠다 — 다시 돌리면 같은 제목은 건너뛴다. 모두 지어낸 글이고 `SYNTHETIC`으로 시작한다
+DEMO_BUNDLES: tuple[DemoBundle, ...] = (
+    DemoBundle("SYNTHETIC 원심분리기 재구성", "ko", "합성: 기기별 SOP를 공통 SOP와 WI로 다시 묶는다."),
+    DemoBundle("SYNTHETIC Balance restructuring", "en", "Synthetic: per-instrument SOPs regrouped into one SOP and WIs."),
+)
+
+
+async def seed_demo_bundles(session: AsyncSession) -> list[int]:
+    """데모 묶음과 owner의 `bundle.create` 부여를 없을 때만 넣고 커밋한다. 묶음 id를 DEMO_BUNDLES 차례로 돌려준다."""
+    for login_id in (SEED_OWNER, SEED_EDITOR):
+        if await session.get(Employee, login_id) is None:
+            raise RuntimeError(f"dev user {login_id} is missing - run scripts.reset_db first")
+    grant_filter = AccessGrant.build_identity_filter("user", SEED_OWNER, None, SEED_PERMISSION)
+    if await session.scalar(select(AccessGrant.id).where(grant_filter).limit(1)) is None:
+        session.add(AccessGrant(subject_type="user", subject_id=SEED_OWNER, permission=SEED_PERMISSION, created_by="seed"))
+    bundle_ids: list[int] = []
+    for demo in DEMO_BUNDLES:
+        bundle = await session.scalar(select(Bundle).where(Bundle.title == demo.title).limit(1))
+        if bundle is None:
+            bundle = await create_bundle(
+                session, title=demo.title, output_lang=demo.output_lang,
+                default_justification=demo.default_justification, actor=SEED_OWNER,
+            )
+            await put_member(
+                session, bundle, revision=bundle.revision, login_id=SEED_EDITOR, role=EDITOR_ROLE, actor=SEED_OWNER
+            )
+        bundle_ids.append(bundle.id)
+    await session.commit()
+    return bundle_ids
+
+
+async def main() -> int:
+    try:
+        if settings.resolved_auth_mode() != "dev":
+            print("refusing to seed: demo bundles are for a local dev database (AUTH_MODE=dev)", file=sys.stderr)
+            return 1
+        async with SessionLocal() as session:
+            bundle_ids = await seed_demo_bundles(session)
+        print(f"seeded  bundles={bundle_ids} owner={SEED_OWNER} editor={SEED_EDITOR} grant={SEED_PERMISSION}")
+        return 0
+    finally:
+        await engine.dispose()
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))

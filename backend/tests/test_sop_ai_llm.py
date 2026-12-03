@@ -13,9 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AiUsageEvent
 from app.settings import settings
+from app.access.grant_ai import GRANT_AI_PROMPT_FILE
 from app.sop.ai import llm
 from app.sop.ai.constants import AI_CALL_ATTEMPTS, AI_RETRY_DELAYS, MAX_AI_TEXT_CHARS
-from app.sop.ai.guidelines import SEEDS_DIR, GuidelineRef
 from app.sop.ai.llm import AiStr, LlmReply, build_messages, call_llm, parse_reply, wrap_data
 from app.sop.ai.runner import AiCallFailed
 from tests.access_helpers import run_in_session
@@ -113,10 +113,9 @@ def test_wrap_data_requires_a_task() -> None:
 
 
 def test_build_messages_keeps_data_out_of_the_system_message() -> None:
-    guidelines = [GuidelineRef("rules", 1, "RULES-BODY"), GuidelineRef("prompt.classify", 2, "PROMPT-BODY")]
     payload = {"task": "classify", "unit": SENTINEL}
 
-    messages = build_messages(guidelines, payload)
+    messages = build_messages(["RULES-BODY", "PROMPT-BODY"], payload)
 
     assert [message["role"] for message in messages] == ["system", "user"]
     system, user = messages[0]["content"], messages[1]["content"]
@@ -125,18 +124,16 @@ def test_build_messages_keeps_data_out_of_the_system_message() -> None:
     assert SENTINEL in user and "RULES-BODY" not in user
 
 
-def test_seed_prompts_name_the_markers_that_wrap_data_emits() -> None:
-    lines = wrap_data({"task": "classify"}).split("\n")
+def test_prompt_files_name_the_markers_that_wrap_data_emits() -> None:
+    lines = wrap_data({"task": "grant"}).split("\n")
     open_template = re.sub(r"[0-9a-f]{16}", "{nonce}", lines[1])
     close_template = re.sub(r"[0-9a-f]{16}", "{nonce}", lines[3])
-    seeds = sorted(SEEDS_DIR.glob("prompt.*.md"))
 
-    assert len(seeds) == 8  # classify·translate·split·doc_meta·tobe_list·unwrap_order·grant·table_follow
-    for seed in seeds:
-        text = seed.read_text(encoding="utf-8")
+    for prompt in (GRANT_AI_PROMPT_FILE,):  # 프롬프트 파일을 더하면 여기에도 더한다
+        text = prompt.read_text(encoding="utf-8")
         # 프롬프트가 모델에게 알려 주는 표지와 코드가 내보내는 표지가 갈라지면 모델이 표지를 못 찾는다
-        assert "<<<DATA " in text and "<<<END DATA " in text, seed.name
-        assert open_template in text and close_template in text, seed.name
+        assert "<<<DATA " in text and "<<<END DATA " in text, prompt.name
+        assert open_template in text and close_template in text, prompt.name
 
 
 # --- parse_reply ---

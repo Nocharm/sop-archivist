@@ -9,14 +9,13 @@ export const PERMISSIONS = [
   "system.view",
   "bundle.create",
   "bundle.admin",
-  "guideline.manage",
-  "outline.manage",
+  "reference.manage",
 ] as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[number];
 
-// 관리 화면 탭이 있는 권한 - 묶음·지침 권한은 관리 탭이 아직 없어 관리 화면을 열지 않는다
-export const ADMIN_TAB_PERMISSIONS: readonly PermissionKey[] = ["permission.manage", "directory.sync", "ai.admin", "system.view", "bundle.admin", "guideline.manage", "outline.manage"];
+// 관리 화면 탭이 있는 권한 - 묶음 권한과 참조 자료 관리는 관리 탭이 아직 없어 관리 화면을 열지 않는다(참조 자료 탭이 생기면 그 키를 더한다)
+export const ADMIN_TAB_PERMISSIONS: readonly PermissionKey[] = ["permission.manage", "directory.sync", "ai.admin", "system.view"];
 
 // sysadmin은 permissions 목록이 비어 있어도 전부 가진다(백엔드 resolve와 같은 규칙)
 export function hasPermission(me: Me, key: string): boolean {
