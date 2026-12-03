@@ -1,0 +1,110 @@
+// Smoke steps for the Documents step: upload to both columns, Ready rows, editing the info, refusing a PDF, deleting.
+// Run through ../pw-smoke-sop.mjs (ONLY="documents:"). The seeded bundles are read only; the upload step makes its own bundle and deletes it.
+// The .docx files are the seed's demo documents (backend scripts/demo_docs.py), written to a temp folder with the backend python.
+
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { BACKEND_DIR, BASE, T, callApi, check, findBackendPython, getText, koBundleId, runStep, wait } from "./common.mjs";
+
+// 업로드 · 추출(자식 프로세스 둘)이 파일마다 몇 초 걸린다
+const UPLOAD_T = 90000;
+const ASIS_FILES = ["SYNTHETIC_SOP-QA-0101 Balance use v1.0.docx", "SYNTHETIC_SOP-QA-0102 Cleaning v2.0.docx"];
+const TOBE_FILE = "SYNTHETIC_WI-QA-0201 Balance check v1.0.docx";
+const PDF_FILE = "SYNTHETIC_scan.pdf";
+
+/** 데모 문서 셋과 합성 PDF 하나를 임시 폴더에 쓴다 - 폴더 경로 */
+function writeSmokeFiles() {
+  const dir = mkdtempSync(join(tmpdir(), "sopa-smoke-docs-"));
+  execFileSync(findBackendPython(), ["-m", "scripts.demo_docs", dir], { cwd: BACKEND_DIR, stdio: "pipe" });
+  writeFileSync(join(dir, PDF_FILE), "%PDF-1.7\n% SYNTHETIC smoke file, not a real document\n");
+  return dir;
+}
+
+const listDocuments = async (page, bundleId) => (await (await callApi(page, "GET", `/bundles/${bundleId}/documents`)).json()).documents;
+
+export async function run() {
+  // 같은 파일을 같은 칸에 한 번 더 올려 거절을 보는 요청 하나만 콘솔 오류에서 뺀다(그 문구는 단계 안에서 본다)
+  const duplicateUpload = { method: "POST", path: /^\/api\/bundles\/\d+\/documents$/, status: 409, count: 1 };
+  await runStep("documents: upload both columns, edit the info, refuse a PDF, delete", { expectedFailedRequests: [duplicateUpload] }, async ({ page, takeShot }) => {
+    let bundleId = null;
+    const dir = writeSmokeFiles();
+    try {
+      const created = await callApi(page, "POST", "/bundles", { data: { title: "SYNTHETIC smoke documents", output_lang: "ko" } });
+      bundleId = (await created.json()).id;
+      await page.goto(`${BASE}/bundles/${bundleId}`);
+      await wait(page, "documents-empty");
+      check("both columns have a drop box", (await page.locator('[data-testid="documents-drop-asis"]').count()) === 1 && (await page.locator('[data-testid="documents-drop-tobe"]').count()) === 1);
+
+      // 여러 파일을 한 번에 고른다 - As-is 둘 + PDF 하나, To-be 하나
+      await page.locator('[data-testid="documents-file-asis"]').setInputFiles([...ASIS_FILES, PDF_FILE].map((name) => join(dir, name)));
+      await page.locator('[data-testid="documents-file-tobe"]').setInputFiles([join(dir, TOBE_FILE)]);
+      await page.locator('[data-testid^="documents-upload-"][data-state]').first().waitFor({ timeout: T });
+      check("picked files show as rows being processed", (await page.locator('[data-testid^="documents-upload-"][data-state]').count()) > 0);
+      await page.waitForFunction(() => document.querySelectorAll('[data-testid^="documents-upload-"][data-state]').length === 0, null, { timeout: UPLOAD_T });
+
+      const docs = await listDocuments(page, bundleId);
+      const byName = Object.fromEntries(docs.map((doc) => [doc.file_name, doc]));
+      check("the three .docx files are Ready", [...ASIS_FILES, TOBE_FILE].every((name) => byName[name]?.status === "ready"), JSON.stringify(docs.map((doc) => [doc.file_name, doc.status])));
+      const asisRows = page.locator('[data-testid="documents-list-asis"] > [data-testid^="documents-row-"]');
+      const tobeRows = page.locator('[data-testid="documents-list-tobe"] > [data-testid^="documents-row-"]');
+      check("As-is has the two documents and the refused PDF", (await asisRows.count()) === 3, String(await asisRows.count()));
+      check("To-be has the WI", (await tobeRows.count()) === 1, String(await tobeRows.count()));
+      const pdf = byName[PDF_FILE];
+      check("the PDF is Rejected with its reason", pdf?.status === "rejected" && (await getText(page, `documents-row-${pdf.id}-status`)) === "Rejected" && (await getText(page, `documents-row-${pdf.id}-reason`)).includes(".docx"));
+      const wi = byName[TOBE_FILE];
+      check("number, version and kind come from the file name", (await page.locator(`[data-testid="documents-row-${wi.id}-number"]`).inputValue()) === "WI-QA-0201" && (await page.locator(`[data-testid="documents-row-${wi.id}-version"]`).inputValue()) === "1.0" && (await getText(page, `documents-row-${wi.id}-kind`)).includes("WI"));
+      const tracked = byName[ASIS_FILES[1]];
+      const chip = await getText(page, `documents-row-${tracked.id}-warning-tracked_changes_accepted`);
+      check("the tracked-changes file is Ready with its chip", tracked.status === "ready" && chip.includes("Tracked changes accepted") && /\d+ changes/.test(chip), chip);
+      check("Ready rows count on the bundle", (await (await callApi(page, "GET", `/bundles/${bundleId}`)).json()).n_asis_docs === 2);
+      await takeShot("documents-uploaded.png");
+
+      // 같은 파일을 같은 칸에 다시 올리면 그 줄만 거절된다
+      await page.locator('[data-testid="documents-file-tobe"]').setInputFiles([join(dir, TOBE_FILE)]);
+      const refused = page.locator('[data-testid^="documents-upload-"][data-state="sendError"]');
+      await refused.first().waitFor({ timeout: UPLOAD_T });
+      check("the same file on the same side is refused with the duplicate message", (await refused.first().innerText()).includes("This file is already uploaded on this side of the bundle."), await refused.first().innerText());
+      await refused.first().locator('[data-testid$="-dismiss"]').click();
+
+      // 정보 고치기 - 제목은 떠나면, 종류는 고르면 저장된다
+      const title = page.locator(`[data-testid="documents-row-${wi.id}-title"]`);
+      await title.fill("SYNTHETIC smoke title");
+      const saved = page.waitForResponse((response) => response.url().endsWith(`/api/documents/${wi.id}`) && response.request().method() === "PATCH");
+      await title.press("Enter");
+      check("the title is saved", (await saved).ok());
+      await page.locator(`[data-testid="documents-row-${wi.id}-kind"]`).click();
+      const kindSaved = page.waitForResponse((response) => response.url().endsWith(`/api/documents/${wi.id}`) && response.request().method() === "PATCH");
+      await page.locator(`[data-testid="documents-row-${wi.id}-kind-option-SOP"]`).click();
+      check("the kind is saved", (await kindSaved).ok());
+      await page.reload();
+      await wait(page, `documents-row-${wi.id}-title`);
+      check("the edits are there after a reload", (await page.locator(`[data-testid="documents-row-${wi.id}-title"]`).inputValue()) === "SYNTHETIC smoke title" && (await getText(page, `documents-row-${wi.id}-kind`)).includes("SOP"));
+
+      // 지우기 - 매핑이 없으면 묻지 않고 지운다
+      await page.locator(`[data-testid="documents-row-${pdf.id}-delete"]`).click();
+      await page.locator(`[data-testid="documents-row-${pdf.id}"]`).waitFor({ state: "detached", timeout: T });
+      check("the deleted row is gone", (await listDocuments(page, bundleId)).every((doc) => doc.id !== pdf.id));
+      await takeShot("documents-edited.png");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      if (bundleId !== null) {
+        const bundle = await (await callApi(page, "GET", `/bundles/${bundleId}`)).json();
+        const deleted = await callApi(page, "DELETE", `/bundles/${bundleId}?revision=${bundle.revision}`);
+        check("the smoke bundle is deleted again", deleted.status() === 204, String(deleted.status()));
+      }
+    }
+  });
+
+  await runStep("documents: the seeded bundle shows its demo documents", {}, async ({ page }) => {
+    await page.goto(`${BASE}/bundles/${koBundleId}`);
+    await wait(page, "documents-board");
+    const rows = page.locator('[data-testid^="documents-row-"][data-status="ready"]');
+    await rows.first().waitFor({ timeout: T });
+    check("two As-is and one To-be document are Ready", (await page.locator('[data-testid="documents-count-asis"]').innerText()).includes("2") && (await page.locator('[data-testid="documents-count-tobe"]').innerText()).includes("1"));
+    check("one row carries the tracked-changes chip", (await page.locator('[data-testid$="-warning-tracked_changes_accepted"]').count()) === 1);
+    check("no empty-bundle notice", (await page.locator('[data-testid="documents-empty"]').count()) === 0);
+  });
+}

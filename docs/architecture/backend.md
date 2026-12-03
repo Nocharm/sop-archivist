@@ -10,7 +10,7 @@
 - `db.run_migrations`는 `upgrade head` 전에 **옛 v1 DB인지** 본다(`read_schema_state` → `SchemaState.is_v1`): `alembic_version`에 리비전이 찍혀 있고, v1에만 있던 표(`V1_MARKER_TABLE = "unit_decisions"`)가 있거나 v2 기준선의 표(`V2_MARKER_TABLE = "bundles"`)가 없으면 v1이다 → `OldSchemaError`. lifespan은 `old v1 schema found (revision <값>); wipe the database first — docs/deploy/v2-reset.md` 한 줄을 남기고 기동을 멈춘다(DB에는 손대지 않는다). 빈 DB와 v2 DB는 그대로 올린다.
   - **리비전 번호로는 가리지 않는다.** v2 번호(`0001`~)가 옛 번호(`0001`~`0043`)와 겹치고, v2 DB의 리비전이 이 코드보다 앞선 경우(이미지를 되돌림)를 v1으로 읽으면 "DB를 비우라"는 틀린 안내가 나간다 — 그런 DB는 Alembic이 제 오류(`Can't locate revision`)로 멈추게 둔다.
   - 두 표 이름은 가드의 근거다 — v2에 `unit_decisions`라는 표를 만들지 않고 `bundles` 표의 이름을 바꾸지 않는다.
-- 라우터는 `app/routers/`: `auth`·`me`·`directory`·`access`·`admin`과 묶음 `bundles`(`/api/bundles`). `GET /api/health`.
+- 라우터는 `app/routers/`: `auth`·`me`·`directory`·`access`·`admin`과 묶음 `bundles`(`/api/bundles`) · 문서 `documents`(`/api/bundles/{id}/documents` · `/api/documents/{id}`). `GET /api/health`.
 - AI 작업 실행기는 띄우지 않는다 — 작업 표(`ai_jobs`)를 만드는 모듈이 실행 루프와 끊긴 작업 회수를 표와 함께 둔다(6절).
 - 422 응답 본문에는 `type`·`loc`·`msg`만 싣는다(요청 원문을 응답과 로그로 되돌리지 않는다).
 
@@ -42,11 +42,18 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 
 ### 5.1 코드 값 · 표
 
-- `constants.py`: `MEMBER_ROLES = ("owner", "editor")`, `OUTPUT_LANGS = ("ko", "en")`와 추출 · 쪼개기가 쓰는 값(`LANGUAGE_LAYOUTS` · `BLOCK_PARTS` · `BLOCK_KINDS` · `MAX_PAIR_SIDE` · `BULLET_SYMBOLS`). DB CHECK · 검증 · 화면이 이 튜플을 단일 소스로 쓴다.
+- `constants.py`: `MEMBER_ROLES = ("owner", "editor")`, `OUTPUT_LANGS = ("ko", "en")`, 문서의 `DOC_SIDES = ("asis", "tobe")` · `DOC_KINDS = ("SOP", "WI", "other")` · `DOC_STATUSES = ("ready", "rejected", "failed")`와 추출 · 쪼개기가 쓰는 값(`LANGUAGE_LAYOUTS` · `BLOCK_PARTS` · `BLOCK_KINDS` · `MAX_PAIR_SIDE` · `BULLET_SYMBOLS`). DB CHECK · 검증 · 화면이 이 튜플을 단일 소스로 쓴다.
 - `models.py`(Alembic `0001`):
   - `bundles` — `id`, `code`(유일, `BND-0001` 꼴 — `bundle_code.format_bundle_code(id)`), `title`, `output_lang`(CHECK `ko`·`en`), `default_justification`, `is_seed`, `revision`, `created_by`, `created_at`, `updated_at`.
   - `bundle_members` — PK(`bundle_id` FK CASCADE, `login_id`), `role`(CHECK `owner`·`editor`), `added_by`, `added_at`.
   - `bundle_events` — `id`, `bundle_id` FK CASCADE, `kind`, `actor`, `at`, `payload`(JSON, 원문 글 없이 ID와 대상만).
+- `models.py`(Alembic `0002`, 문서 · 추출):
+  - `documents` — `bundle_id` FK CASCADE, `side`(CHECK `DOC_SIDES`), `kind`(CHECK `DOC_KINDS`), `doc_no` · `version` · `title`, `file_name` · `size_bytes` · `sha256`, `status`(CHECK `DOC_STATUSES`), `reject_code`(ready면 NULL), `warnings`(JSON `[{kind, detail}]` — 화면 칩), `lang_layout`(CHECK `LANGUAGE_LAYOUTS`, 읽지 못하면 NULL), `uploaded_by` · `uploaded_at`. 유일 (`bundle_id`, `side`, `sha256`).
+  - `document_files` — PK `document_id` FK CASCADE, `content`(원본 바이트, ready만).
+  - `extractions` — `document_id` FK CASCADE, `extractor_version`, `aux_status` · `aux_detail`(보조 변환), `warnings`(추출기 경고 전부 `[{kind, block_seq, detail}]` — 병합 칸 · 자동 번호 · 누락 의심 등).
+  - `doc_tables` — `extraction_id` FK CASCADE, `table_index`, `parent_table_id`(자기 FK CASCADE), `part` · `xml_path` · `n_rows` · `n_cols` · `signals`.
+  - `blocks` — `extraction_id` FK CASCADE, `seq`(유일 (`extraction_id`, `seq`)), `ExtractedBlock`의 칸 그대로(`table_id`는 `doc_tables` FK CASCADE).
+  - `doc_images` — `document_id` FK CASCADE, `block_seq`, `image_part`, `md5`(색인 — 아이콘 종류의 열쇠), `cx` · `cy`(EMU), `content_type`. 그림 블록마다 한 행, 도형 그림은 없다. 아이콘 판정은 하지 않는다(N06 `is_icon_size`).
 - 앱 공통 표 10개는 `app/models.py`: `employees` · `departments` · `batch_job_runs` · `hr_sync_runs` · `roles` · `role_permissions` · `access_grants` · `access_audit_events` · `login_records` · `ai_usage_events`.
 
 ### 5.2 묶음 — `bundles.py` · `membership.py` · `events.py` · `routers/bundles.py`
@@ -58,13 +65,21 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 - `load_bundle_counts`: 목록과 개요의 문서 수 · 배정 진행. 문서 표와 매핑 표가 생기기 전이라 모두 0이다 — 그 표를 만드는 모듈이 여기에 채운다(묶음 여럿을 질의 하나씩으로).
 - API의 꼴과 거절 코드는 `docs/architecture/api-contract.md`.
 
-### 5.3 옮겨 온 규칙 모듈(v1에서 그대로)
+### 5.3 문서 — `ingest.py` · `documents.py` · `routers/documents.py`
 
-묶음 아래의 문서 · 줄 표는 아직 없다. 아래 모듈은 그 표를 만드는 모듈이 부를 순수 함수들이고, 시험(`tests/test_sop_*.py`의 순수 시험)이 지금도 돈다.
+- `ingest.ingest_upload`(v1 흐름을 옮김): 파일 이름 검사(422) → sha256 겹침(같은 묶음 **같은 쪽**, 409 `duplicate_document`) → `session.rollback()`으로 DB 연결을 놓고 → `_extract`(크기 `too_large` · 확장자 `unsupported_file_type`은 자식 없이, 나머지는 `_parse_slots`(동시 2) 안에서 `extract/worker.extract_in_subprocess` — 메인 · 보조 자식, 한도 `build_limits()`) → 누락 대조(`find_missing_text`, 스레드) → 묶음을 잠그고 겹침을 다시 본 뒤 `Document`(거절 · 실패도 행) · `DocumentFile` · `Extraction` · `DocTable` · `Block` · `DocImage`를 한 트랜잭션으로 쓴다 → `revision + 1` → `document.upload` 기록. 업로드는 요청의 `revision`을 받지 않는다(더하기만 하는 쓰기, `IngestResult.bundle_revision`을 돌려준다).
+  - 문서 정보의 첫 값: 번호 · 판 · 제목은 `filename.parse_file_name`이 먼저, 비면 `doc_meta.detect_header_fields`. 종류는 `guess_doc_kind`(파일 이름의 `WI-` · `SOP-`). 언어 배치는 `detect_language_layout`(쪼개기 규칙 2, 스레드).
+  - 문서 경고(`documents.warnings`)는 둘: 추출기의 `tracked_changes_accepted`와 `find_output_language_warning`(언어 배치가 한쪽 언어뿐인데 묶음 출력 언어와 다르면 `no_output_language_lines`) — 이 판정은 이 함수 하나다.
+- `documents.py`: 문서 줄 응답 `DocumentOut`(N05 · N07 · N03 · N04 · N06이 채울 `template` · `axis` · `counts`는 지금 null), 목록, `update_document` · `delete_document`(묶음 쓰기의 꼴, 기록 `document.update`(`fields`) · `document.delete`(`mappings`)), `count_document_impact`(매핑 표 전이라 0 — N09가 센다), 그림 읽기(`find_image_md5` → `load_image_file`, 원본 docx에서 그 부분을 선언 크기까지만 푼다).
+  - 문서 경로의 접근은 `require_document_role` — 계정 활성 → 문서 · 구성원(404 `document_not_found`, `membership.resolve_bundle_role`의 `not_found_code`) → 역할. 쓰기와 그림은 owner · editor, 목록은 `bundle.admin`도 읽는다.
+
+### 5.4 옮겨 온 규칙 모듈(v1에서 그대로)
+
+아래 모듈은 표를 만드는 모듈이 부르는 순수 함수들이고, 시험(`tests/test_sop_*.py`의 순수 시험)이 지금도 돈다.
 
 | 모듈 | 하는 일 |
 |---|---|
-| `extract/docx_reader.py` · `drawing.py` · `types.py` | DOCX 바이트 → 불변 원문 블록 · 표 · 그림(순수, DB·FastAPI 없음). `renumber.py`의 캡션 머리 정규식을 쓴다 |
+| `extract/docx_reader.py` · `drawing.py` · `types.py` | DOCX 바이트 → 불변 원문 블록 · 표 · 그림(순수, DB·FastAPI 없음). `renumber.py`의 캡션 머리 정규식을 쓴다. 추출기 10부터 변경 추적을 모두 수락한 나무로 고쳐 읽고(`_accept_revisions` → `RevisionCounts`, 경고 `tracked_changes_accepted`) 그림 블록에 크기 신호 `size`(EMU)를, 결과에 그림 파일 MD5(`ExtractResult.images`)를 남긴다. altChunk는 거절한다 |
 | `extract/worker.py` | 추출과 보조 변환을 시간·메모리 한도를 건 spawn 자식 프로세스에서 돌린다(`extract_in_subprocess`) |
 | `extract/aux_compare.py` | MarkItDown 보조 변환(DOCX만)과 누락 대조 `find_missing_text` |
 | `segment.py` | 문장 경계 · 언어 판정 · 빈 글자 규칙 · 블록 → 줄 초안(`build_unit_drafts`) · 타자 번호 정규식 `TYPED_NUMBER_RE` |
@@ -130,7 +145,6 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 
 | 옛 자리 | 가져올 것 | 쓰는 곳 |
 |---|---|---|
-| `ingest.py` | 업로드 · 자식 파싱 흐름(`ingest_upload`, `build_limits`, 동시 파싱 2) | 업로드 · 추출 |
 | `units.py` | `_build_unit_rows` · `get_noise_langs` · `_mark_noise`(줄 만들기 → 번호 열 → 번호 물려받기 → 잡음) | As-is 줄 · 번호 묶음 |
 | `refs.py` | `find_ref_section_lines` · `list_ref_section_blocks` · `find_leading_number` · `SectionLine` · `SENTENCE_KINDS` · `REF_LANG` | As-is 줄 |
 | `written.py` · `children_plan.py` | `rank_new_candidates` · `pair_children` · `find_children` | 섹션 추천 |
@@ -143,7 +157,8 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 ## 10. 시드와 시험
 
 - `scripts/reset_db.py`: 로컬 데모 DB를 Alembic base로 내렸다 head로 올리고 dev 디렉터리 · 데모 권한을 시드한다. 옛 v1 DB면(기동 가드와 같은 판정 `SchemaState.is_v1`) 표를 모두 지우고 기준선부터 만든다. HR 직원이 든 postgres는 거절한다(운영 의심).
-- `scripts/seed_v2_demo.py`: 합성 묶음 둘(`SYNTHETIC …`, ko 하나 · en 하나, owner `qa.member` · editor `qa.lead`)과 `qa.member`의 `bundle.create` 부여. 멱등. `AUTH_MODE=dev`가 아니면 거절한다. 서버에서 돌리지 않는다.
-- `scripts/synthetic_docx.py`: python-docx로 합성 DOCX를 만드는 부품(문단 · 표 · 텍스트 상자 · 그림, 같은 입력이면 같은 바이트). `tests/docx_factory.py`는 XML을 직접 짜는 낮은 수준의 팩토리다.
+- `scripts/seed_v2_demo.py`: 합성 묶음 둘(`SYNTHETIC …`, ko 하나 · en 하나, owner `qa.member` · editor `qa.lead`)과 `qa.member`의 `bundle.create` 부여, 묶음마다 데모 문서 셋(`seed_demo_documents` — 앱의 업로드 흐름 `ingest_upload`로 올린다). 멱등.
+- `scripts/demo_docs.py`: 데모 문서 셋(As-is `SOP-QA-0101`(아이콘 0.8cm · 그림 5cm × 3cm) · `SOP-QA-0102`(변경 추적), To-be `WI-QA-0201`)의 합성 DOCX. 화면 스모크가 `python -m scripts.demo_docs <폴더>`로 파일을 쓴다. `AUTH_MODE=dev`가 아니면 거절한다. 서버에서 돌리지 않는다.
+- `scripts/synthetic_docx.py`: python-docx로 합성 DOCX를 만드는 부품(문단 · 표 · 텍스트 상자 · 그림 · 크기 정한 그림 · 변경 추적 문단, 같은 입력이면 같은 바이트). `tests/docx_factory.py`는 XML을 직접 짜는 낮은 수준의 팩토리다(변경 추적 `inserted` · `deleted` · `moved_paragraph` · `format_changed`, 크기 정한 그림 `make_drawing_run(cx, cy, anchor)` · `make_vml_picture_run`).
 - 시험: `tests/conftest.py`의 세션 `client`(lifespan이 마이그레이션 · dev 시드), `clean_bundles` · `clean_directory` · `demo_access` · `enforce` 픽스처. 묶음 시험은 `enforce` + `APP_SYSADMINS=dev.admin`으로 돈다(판정을 끄면 dev 모드는 모두가 `bundle.admin`이라 "구성원만 연다"가 보이지 않는다). 공용 도우미 `tests/sop_helpers.py`(`OWNER` · `EDITOR` · `OUTSIDER` · `ADMIN` 헤더, `create_bundle` · `get_bundle` · `add_member`).
 - 소스 불변식 `tests/test_invariants.py`: `isspace` 금지, `create_all` 금지, `call_ai_recorded` 거치기, `compute`는 세션 없음, `raise_rule`, `app/sop` 로그에 `logger.exception` 금지, `# noqa`에 사유, **`raise_rule`의 코드마다 프런트 `rule.<code>` 문구가 en · ko 둘 다 있는지**(`frontend/src/lib/i18n-messages.ts`를 읽어 대조).

@@ -16,6 +16,9 @@
 ## 2. 묶음 API와 순수 모델
 
 - `lib/api-bundles.ts`: 목록 `listBundles`, 만들기 `createBundle`, 개요 `getBundle`, 고치기 `updateBundle`, 삭제 `deleteBundle`, 구성원 `putBundleMember` · `removeBundleMember`와 응답 타입(`BundleListItem` · `Bundle` · `BundleMember`). 값 목록 `OUTPUT_LANGS` · `MEMBER_ROLES`와 입력 상한은 backend와 같다. 계약은 `docs/architecture/api-contract.md`.
+- `lib/api-documents.ts`: 문서 목록 `listDocuments`, 업로드 `uploadDocument`(읽어 둔 바이트를 `new Blob([bytes])` + 원래 이름으로 보낸다, revision 없음), 고치기 `updateDocument`, 지우기 영향 `getDocumentImpact`, 지우기 `deleteDocument`와 응답 타입(`SopDocument` · `DocumentWarning`). 값 목록 `DOC_SIDES` · `DOC_KINDS`와 입력 상한은 backend와 같다.
+- `lib/upload-model.ts`(착수 결정 K3): 업로드의 순수 흐름 — `pickFiles`(고르기 · 놓기 이벤트 처리 안에서 모든 `File`의 `arrayBuffer()` 읽기를 그 자리에서 시작, 읽기 실패는 결과에 담음) → `buildUploadItems`(처리 중 줄) → `sendInOrder`(**읽기가 모두 끝난 뒤** 고른 차례로 하나씩 보내고 줄마다 `reading` · `waiting` · `sending` · `done` · `readError` · `sendError`를 알림, 실패한 줄을 건너 다음을 보낸다). 사내 PC의 DRM이 고른 직후 잠깐만 복호화해 주는 것으로 보고 고친 "뒤 파일이 DRM 거절" 버그의 처방이다 — 파일을 보낼 때 다시 읽지 않는다.
+- `lib/document-model.ts`: 문서 줄의 글자 — 경고 칩(`getWarningChip`: **Tracked changes accepted** · `n changes`와 종류별 수 툴팁, **Other language only**와 두 언어 툴팁), 까닭 문구 키(`getReasonKey`: 거절은 `rule.<reject_code>`, 실패는 `documents.failed.<code>`). 판정은 서버가 했다.
 - `lib/new-bundle-model.ts` `buildBundleInput`: **New bundle** 창의 입력 판정 — 제목이 있고 출력 언어를 골라야 본문이 나온다(아니면 null → **Create**가 꺼진다). 출력 언어에는 기본값이 없다.
 - `lib/identity-text.ts` `normalizeIdentity`: 같은 글 정규화의 화면 사본(backend `identity_text.normalize_identity`). `rule-cases.json`의 사례를 `rule-cases.test.ts`가 대조한다 — 지금 남은 사본은 이것 하나다.
 - 화면은 서버가 계산해 보낸 값을 그린다(묶음 열쇠 · 섹션 · Step No. 꼴 · 물려받기 · 바뀌지 않음의 판정을 화면에 다시 쓰지 않는다).
@@ -25,7 +28,7 @@
 | 주소 | 화면 | 파일 |
 |---|---|---|
 | `/` | 묶음 목록(`DataList`, 표 · 카드) · **New bundle** 창 | `app/page.tsx` · `components/bundles/new-bundle-modal.tsx` |
-| `/bundles/[id]` | Documents 단계(지금은 빈 화면) | `app/bundles/[id]/page.tsx` |
+| `/bundles/[id]` | Documents 단계 — As-is · To-be 두 칸의 끌어 놓기 업로드 · 문서 줄 | `app/bundles/[id]/page.tsx` · `components/documents/` |
 | `/bundles/[id]/assign` | Assign 단계(지금은 빈 화면) | `app/bundles/[id]/assign/page.tsx` |
 | `/bundles/[id]/export` | Export 단계(지금은 빈 화면) | `app/bundles/[id]/export/page.tsx` |
 | `/admin` | 권한(역할 · 부여 · 기록) · 직원 동기화 · 배치 작업 · AI | `app/admin/page.tsx` · `components/admin/` |
@@ -36,13 +39,14 @@
 - `components/bundles/bundle-stage.tsx` `BundleStage`: 묶음 안 화면의 틀. `useBundle`로 묶음을 읽어 머리 줄을 그린다 — 코드(`bundle-code`) · 제목(`bundle-title`) · 출력 언어(`bundle-output-lang`) · 내 역할(`bundle-my-role`) · **Members**(`bundle-members`) · **Edit bundle**(`bundle-edit`, owner만), 그 아래 묶음 사유(`bundle-justification`). 못 열면 `BundleLoadError`(`<testId>-missing` · `-error`).
 - `components/bundles/members-modal.tsx`: 구성원 창(testid `members`). owner는 사람을 찾아(`SubjectPicker`) 역할을 정해 넣고, 역할을 바꾸고, 뺀다 — 한 번의 동작이 한 번의 저장이다. editor · 구성원이 아닌 관리자는 명단만 본다.
 - `components/bundles/bundle-edit-modal.tsx`: 제목과 묶음 사유 고치기(창 testid `bundle-edit-window` — 여는 단추가 `bundle-edit`이라 따로 부른다. 창과 그 창을 여는 단추에 같은 testid를 주지 않는다). 출력 언어는 보이기만 한다.
+- `components/documents/documents-board.tsx` `DocumentsBoard`: Documents 단계의 본문. 목록은 `lib/use-documents.ts`(읽기 훅 — 쓰기 응답은 다시 읽지 않고 넣는다, 읽은 `bundle_revision`은 묶음 캐시로). 칸마다 `UploadDropBox`(`documents-drop-<side>` · 숨은 `documents-file-<side>` · **Choose files** `documents-pick-<side>`, `.docx`만 고르게 하지만 놓은 파일은 걸러 내지 않는다 — 서버가 까닭을 남긴다), 처리 중 줄 `UploadRow`(쉬머 `.sk`, 거절이면 까닭과 닫기), 문서 줄 `DocumentRow`(상태 칩 · 번호 · 판 · 제목 `CommitInput` · 종류 `Select`(To-be만) · 경고 칩 · 템플릿(N05) · 공장/기기(N07) 자리 · 지우기 `MorphButton`). 고르기를 여러 번 해도 보내기는 `sendQueue` 하나로 선다. 쓰기는 `readBundleRevision`을 싣고 응답의 revision을 `setBundleRevision`으로, 409면 묶음과 목록을 다시 읽는다. 지우기는 영향(`impact.mappings`)이 0이 아니면 `ConfirmModal`로 먼저 묻는다. 구성원이 아닌 `bundle.admin`에게는 상자와 고치기가 없다.
 - `components/status.tsx`: 역할 태그 `RoleTag`, 배치 결과 `OutcomePill`.
 
 ## 4. 공용 훅·저장소·쓰기의 틀
 
 - `bundle-store`(묶음 캐시 — 화면 진입마다 다시 부르고 로그아웃·사용자 전환 때 비운다. 저장 응답은 `putBundle`, revision만 주는 응답은 `setBundleRevision`, 지금 revision은 `readBundleRevision`. 나중에 시작한 요청 · 저장이 늘 이긴다).
 - `command-queue.ts`: 쓰기를 누른 차례대로 하나씩 보내는 순수 큐(React 없음). 명령의 종류는 화면이 정한 문자열이다 — 장벽 종류(`BARRIER_KINDS`)와 멈춤 규칙(`shouldHalt`)은 쓰는 화면에 맞춰 고친다(착수 결정 K2). `write-log.ts`는 보낸 쓰기와 revision의 기록.
-- `leave-guard`(미저장 이탈 가드)·`use-loaded`·`use-cursor-list`(서버 커서로 한 묶음씩 이어 받는 목록 — 이미 받은 목록을 나눠 그리는 `use-progressive-list`와 다르다)·`use-dismiss`·`use-window-size`·`use-delayed-flag`·`use-list-view`·`use-route-bundle-id`.
+- `leave-guard`(미저장 이탈 가드)·`use-loaded`·`use-documents`(묶음의 문서 목록)·`use-cursor-list`(서버 커서로 한 묶음씩 이어 받는 목록 — 이미 받은 목록을 나눠 그리는 `use-progressive-list`와 다르다)·`use-dismiss`·`use-window-size`·`use-delayed-flag`·`use-list-view`·`use-route-bundle-id`.
 - `ui-prefs`(화면 설정 값 목록)와 `layout.tsx`의 첫 페인트 전 boot 스크립트가 같은 값을 쓴다.
 
 ## 5. UI 규칙(디자인 기초 문서)
@@ -112,7 +116,6 @@
 
 | 옛 자리 | 가져올 것 | 쓰는 곳 |
 |---|---|---|
-| `components/documents/` · `lib/upload-model.ts` | 업로드 창과 그 순수 모델 | 업로드 · 추출 |
 | `components/outputs/sheet-view.tsx` · `lib/sheet-view-model.ts` · `lib/sheet-pan.ts` | 시트 미리보기(끌어 옮기기) — `styles/sheet.css`는 남아 있다 | 결과 Excel |
 | `components/assign/original-view.tsx` · `original-render.ts` · `lib/original-*-model.ts` | 원본 보기(docx-preview, 그림자 뿌리) | 배정 화면(선택) |
 | `lib/assign-keymap.ts` | 글쇠 표의 꼴(키 처리 · 도움말 · 설명서가 한 표를 읽는다) | 배정 화면 |

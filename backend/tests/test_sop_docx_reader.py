@@ -33,7 +33,6 @@ LIMITS = ExtractLimits(
     max_unzipped_bytes=20 * 1024 * 1024,
     max_zip_entries=100,
     max_compression_ratio=100,
-    max_pdf_pages=500,
     max_chars=100_000,
 )
 NUMBERED = '<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>'
@@ -762,11 +761,6 @@ def test_docx_header_parts_carry_their_section_references() -> None:
 
 
 OLE_BYTES = bytes.fromhex("d0cf11e0a1b11ae1") + b"\0" * 504
-INS_BODY = '<w:p><w:ins w:id="1" w:author="qa" w:date="2026-11-05T00:00:00Z"><w:r><w:t>새 글</w:t></w:r></w:ins></w:p>'
-DEL_BODY = (
-    '<w:p><w:del w:id="1" w:author="qa" w:date="2026-11-05T00:00:00Z"><w:r><w:delText>옛 글</w:delText></w:r>'
-    "</w:del><w:r><w:t>남은 글</w:t></w:r></w:p>"
-)
 
 
 @pytest.mark.parametrize(
@@ -774,9 +768,6 @@ DEL_BODY = (
     [
         (OLE_BYTES, LIMITS, "not_a_zip_or_encrypted"),
         (b"not a zip", LIMITS, "not_a_zip_or_encrypted"),
-        (build_docx(INS_BODY), LIMITS, "tracked_changes"),
-        (build_docx(DEL_BODY), LIMITS, "tracked_changes"),
-        (build_docx(p("본문"), headers=[INS_BODY]), LIMITS, "tracked_changes"),
         (
             build_docx('<w:altChunk r:id="rIdAltChunk1"/>' + p("본문"), alt_chunks=["<html><body>x</body></html>"]),
             LIMITS,
@@ -791,9 +782,6 @@ DEL_BODY = (
     ids=[
         "ole",
         "not-zip",
-        "ins",
-        "del",
-        "ins-in-header",
         "alt-chunk",
         "dotdot",
         "absolute",
@@ -807,16 +795,6 @@ def test_docx_rejects(data: bytes, limits: ExtractLimits, code: str) -> None:
         read_docx(data, limits)
 
     assert caught.value.code == code
-
-
-@pytest.mark.parametrize("tag", ["moveFrom", "moveTo"])
-def test_docx_rejects_move_tracking(tag: str) -> None:
-    body = f'<w:p><w:{tag} w:id="1" w:author="qa" w:date="2026-11-05T00:00:00Z"><w:r><w:t>옮긴 글</w:t></w:r></w:{tag}></w:p>'
-
-    with pytest.raises(ExtractionRejected) as caught:
-        read_docx(build_docx(body), LIMITS)
-
-    assert caught.value.code == "tracked_changes"
 
 
 @pytest.mark.parametrize(
@@ -879,11 +857,11 @@ def test_docx_rejects_lying_entry_size_without_inflating() -> None:
 
 def test_extract_result_survives_pickle() -> None:
     result = read_docx(build_docx(p("본문") + tbl([["칸"]])), LIMITS)
-    rejected = ExtractionRejected("tracked_changes")
+    rejected = ExtractionRejected("alt_chunk")
 
     # 추출 자식 프로세스가 결과를 피클로 넘긴다 — 여기서는 방금 만든 자기 객체만 왕복한다
     assert pickle.loads(pickle.dumps(result)) == result
-    assert pickle.loads(pickle.dumps(rejected)).code == "tracked_changes"
+    assert pickle.loads(pickle.dumps(rejected)).code == "alt_chunk"
 
 
 def test_docx_caption_paragraph_links_to_one_bundle_only() -> None:

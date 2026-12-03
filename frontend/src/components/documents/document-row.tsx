@@ -1,0 +1,130 @@
+// 문서 줄 하나 - 상태 칩 · 번호 · 판 · 종류(To-be만) · 지우기, 제목, 파일 이름과 경고 칩 · 템플릿 점수(N05) · 공장/기기(N07) 자리.
+// 칸은 떠나거나 Enter를 누르면 저장한다(CommitInput). 받지 않았거나 실패한 파일은 까닭과 지우기만 보인다.
+"use client";
+
+import { Trash2, TriangleAlert } from "lucide-react";
+
+import { Select } from "@/components/ui/select";
+import { CommitInput } from "@/components/ui/commit-input";
+import { MorphButton } from "@/components/ui/morph-button";
+import { Tooltip } from "@/components/ui/tooltip";
+import { Truncate } from "@/components/ui/motion";
+import { DOC_KINDS, DOC_NO_MAX, DOC_TITLE_MAX, DOC_VERSION_MAX, type DocKind, type DocumentUpdateInput, type SopDocument } from "@/lib/api-documents";
+import { getReasonKey, getWarningChip } from "@/lib/document-model";
+import { useI18n } from "@/lib/i18n";
+
+/** 줄 안 칸 - 평소 테두리 없이 글처럼, 호버 · 포커스 때 칸으로 */
+const FIELD = "h-7 min-w-0 rounded border border-transparent bg-transparent px-1.5 text-[13px] text-ink placeholder:text-ink-4 hover:border-line-2 focus:border-accent focus:outline-none disabled:hover:border-transparent";
+const STATUS_TONE = { ready: "muted", rejected: "danger", failed: "danger" } as const;
+
+interface DocumentRowProps {
+  document: SopDocument;
+  canWrite: boolean;
+  /** 저장이 거절되면 false - 칸이 저장된 값으로 돌아간다 */
+  onSave: (change: Omit<DocumentUpdateInput, "revision">) => Promise<boolean>;
+  onDelete: () => void;
+}
+
+export function DocumentRow({ document, canWrite, onSave, onDelete }: DocumentRowProps) {
+  const { t } = useI18n();
+  const id = document.id;
+  const isReady = document.status === "ready";
+  const reasonKey = getReasonKey(document);
+  const chips = document.warnings.flatMap((warning, index) => {
+    const chip = getWarningChip(warning, t);
+    return chip ? [{ ...chip, key: `${warning.kind}-${index}`, kind: warning.kind }] : [];
+  });
+
+  return (
+    <li className="doc-row" data-testid={`documents-row-${id}`} data-status={document.status}>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <span className={`pill ${STATUS_TONE[document.status]} flex-none`} data-testid={`documents-row-${id}-status`}>
+          {t(`documents.status.${document.status}`)}
+        </span>
+        {isReady ? (
+          <>
+            <CommitInput
+              value={document.doc_no}
+              testId={`documents-row-${id}-number`}
+              className={`${FIELD} w-36 font-mono`}
+              placeholder={t("documents.col.number")}
+              ariaLabel={t("documents.col.number")}
+              maxLength={DOC_NO_MAX}
+              disabled={!canWrite}
+              onCommit={(doc_no) => onSave({ doc_no })}
+            />
+            <CommitInput
+              value={document.version}
+              testId={`documents-row-${id}-version`}
+              className={`${FIELD} w-16 tabular-nums`}
+              placeholder={t("documents.col.version")}
+              ariaLabel={t("documents.col.version")}
+              maxLength={DOC_VERSION_MAX}
+              disabled={!canWrite}
+              onCommit={(version) => onSave({ version })}
+            />
+            {document.side === "tobe" && (
+              <Select<DocKind>
+                testId={`documents-row-${id}-kind`}
+                ariaLabel={t("documents.col.kind")}
+                size="sm"
+                value={document.kind}
+                disabled={!canWrite}
+                options={DOC_KINDS.map((kind) => ({ value: kind, label: t(`documents.kind.${kind}`) }))}
+                onChange={(kind) => void onSave({ kind })}
+              />
+            )}
+          </>
+        ) : (
+          <span className="min-w-0 flex-1 text-xs text-danger" data-testid={`documents-row-${id}-reason`}>
+            {reasonKey ? t(reasonKey) : ""}
+          </span>
+        )}
+        <span className="flex-1" />
+        {canWrite && <MorphButton icon={Trash2} label={t("documents.delete")} tone="danger" testId={`documents-row-${id}-delete`} onClick={onDelete} />}
+      </div>
+      {isReady && (
+        <CommitInput
+          value={document.title}
+          testId={`documents-row-${id}-title`}
+          className={`${FIELD} w-full`}
+          placeholder={t("documents.col.title")}
+          ariaLabel={t("documents.col.title")}
+          maxLength={DOC_TITLE_MAX}
+          disabled={!canWrite}
+          onCommit={(title) => onSave({ title })}
+        />
+      )}
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5 px-1.5">
+        <Truncate text={document.file_name} className="min-w-0 max-w-full text-xs text-ink-3" testId={`documents-row-${id}-file`} />
+        {chips.map((chip) => (
+          <Tooltip key={chip.key} label={chip.tip}>
+            <span className="pill warn" tabIndex={0} data-testid={`documents-row-${id}-warning-${chip.kind}`}>
+              <TriangleAlert size={12} strokeWidth={1.5} aria-hidden />
+              {chip.label}
+              {chip.count && <span className="tabular-nums">· {chip.count}</span>}
+            </span>
+          </Tooltip>
+        ))}
+        {isReady && (
+          <>
+            {document.side === "tobe" && <PendingSlot label={t("documents.col.template")} testId={`documents-row-${id}-template`} />}
+            <PendingSlot label={t("documents.col.axis")} testId={`documents-row-${id}-axis`} />
+          </>
+        )}
+      </div>
+    </li>
+  );
+}
+
+/** 다른 모듈이 채울 칸의 자리(템플릿 점수 N05 · 공장/기기 N07) - 값이 오기 전에는 흐린 "–" */
+function PendingSlot({ label, testId }: { label: string; testId: string }) {
+  const { t } = useI18n();
+  return (
+    <Tooltip label={t("documents.notYet")}>
+      <span className="pill dash" tabIndex={0} data-testid={testId}>
+        {label} –
+      </span>
+    </Tooltip>
+  );
+}

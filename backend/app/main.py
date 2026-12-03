@@ -17,6 +17,7 @@ from app.routers import admin as admin_router
 from app.routers import auth as auth_router
 from app.routers import bundles as bundles_router
 from app.routers import directory as directory_router
+from app.routers import documents as documents_router
 from app.routers import me as me_router
 from app.settings import settings
 from app.timing_log import configure_timing_log
@@ -66,6 +67,7 @@ app.include_router(me_router.router)
 app.include_router(access_router.router)
 app.include_router(admin_router.router)
 app.include_router(bundles_router.router)
+app.include_router(documents_router.router)
 
 
 @app.get("/api/health")

@@ -41,8 +41,7 @@ def require_bundle_role(*roles: str, admin: bool = False) -> Callable[..., Await
     admin이면 `bundle.admin`을 가진 사람은 구성원이 아니거나 역할이 모자라도 지난다. 모르는 역할은 만드는 시점에 ValueError —
     오타가 전원 403으로 숨지 않게 한다.
     """
-    if not roles or any(role not in MEMBER_ROLES for role in roles):
-        raise ValueError(f"roles must be a non-empty subset of {MEMBER_ROLES}: {roles}")
+    ensure_known_roles(roles)
 
     async def check_bundle_role(
         bundle_id: BundleIdPath,
@@ -50,19 +49,34 @@ def require_bundle_role(*roles: str, admin: bool = False) -> Callable[..., Await
         session: AsyncSession = Depends(get_session),
     ) -> BundleContext:
         await ensure_active_account(session, login_id)
-        member = await session.get(BundleMember, (bundle_id, login_id))
-        role = member.role if member is not None else None
-        is_admin = False
-        if admin and role not in roles:
-            is_admin = BUNDLE_ADMIN in (await get_effective_access(session, login_id)).permissions
-        bundle = await session.get(Bundle, bundle_id) if member is not None or is_admin else None
-        if bundle is None:
-            raise_rule(404, "bundle_not_found")
-        if role not in roles and not is_admin:
-            raise_rule(403, "role_required", roles=list(roles))
-        return BundleContext(bundle=bundle, login_id=login_id, role=role)
+        return await resolve_bundle_role(session, bundle_id, login_id, roles, admin=admin)
 
     return check_bundle_role
+
+
+def ensure_known_roles(roles: tuple[str, ...]) -> None:
+    """모르는 역할은 의존성을 만드는 시점에 ValueError — 오타가 전원 403으로 숨지 않게."""
+    if not roles or any(role not in MEMBER_ROLES for role in roles):
+        raise ValueError(f"roles must be a non-empty subset of {MEMBER_ROLES}: {roles}")
+
+
+async def resolve_bundle_role(
+    session: AsyncSession, bundle_id: int, login_id: str, roles: tuple[str, ...], *, admin: bool = False,
+    not_found_code: str = "bundle_not_found",
+) -> BundleContext:
+    """활성 계정임을 안 뒤의 판정 — 구성원(404 not_found_code) → 역할(403). 묶음 아래 대상(문서 등)의 경로도 이 판정을 쓴다 —
+    그때는 not_found_code를 그 대상의 코드로 주어, 구성원이 아니면 대상이 없는 것과 같은 404가 된다."""
+    member = await session.get(BundleMember, (bundle_id, login_id))
+    role = member.role if member is not None else None
+    is_admin = False
+    if admin and role not in roles:
+        is_admin = BUNDLE_ADMIN in (await get_effective_access(session, login_id)).permissions
+    bundle = await session.get(Bundle, bundle_id) if member is not None or is_admin else None
+    if bundle is None:
+        raise_rule(404, not_found_code)
+    if role not in roles and not is_admin:
+        raise_rule(403, "role_required", roles=list(roles))
+    return BundleContext(bundle=bundle, login_id=login_id, role=role)
 
 
 async def lock_bundle(session: AsyncSession, bundle: Bundle) -> None:

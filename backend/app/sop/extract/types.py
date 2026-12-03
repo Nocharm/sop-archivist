@@ -15,7 +15,9 @@ from dataclasses import dataclass, field
 #    (<표 1> · [Table 3] · 표-1)도 읽는다 — 7까지의 추출은 칸 안 캡션이 보통 칸 줄이다(다시 올려야 잇는다)
 # 9: 도형 캔버스·묶음(업무흐름도)을 그림 블록 하나로 읽어 도형 재료를 신호(drawing)에 남기고, 그 안 글상자를 문단으로 내지
 #    않는다 — 8까지의 추출은 흐름도 글이 텍스트 상자 문단이고 그림은 자리 상자다(다시 올려야 그린다)
-EXTRACTOR_VERSION = "9"
+# 10: 변경 추적을 거절하지 않고 모두 수락한 모습으로 읽어 경고(tracked_changes_accepted)를 남기고, 그림 블록에 크기 신호(size, EMU)와
+#     그림 파일의 MD5(ExtractResult.images)를 남긴다 — 9까지는 변경 추적 문서를 거절했고 그림 크기가 없다
+EXTRACTOR_VERSION = "10"
 # 도형 그림 블록의 image_part — 문서 안 그림 파일이 아니라 신호 drawing으로 보낼 때 그린다(ZIP 부분 이름은 "#"로 시작하지 않는다)
 DRAWING_IMAGE_PART = "#drawing"
 
@@ -27,7 +29,6 @@ class ExtractLimits:
     max_unzipped_bytes: int
     max_zip_entries: int
     max_compression_ratio: int
-    max_pdf_pages: int
     max_chars: int
 
 
@@ -65,6 +66,8 @@ class ExtractedBlock:
       그림은 그 칸 블록)의 text 안 자리(써 넣은 자동 번호 포함). 그림만 든 문단은 제 글 블록이 없어(앞 블록은 다른 문단) 남기지 않는다
     - "captions": 칸 블록만, 칸 안 안쪽 표의 캡션 줄 [[시작, 끝, 안쪽 표 첫 칸 블록 seq], …] — 추출기 8부터
     - "drawing": 그림 블록만, 도형 그림 재료 {"w", "h", "items"} — 모양은 extract.drawing.read_drawing. 추출기 9부터
+    - "size": 그림 블록만, 문서에 적힌 그림 크기 {"cx", "cy"}(EMU, 1cm = 360,000) — DrawingML은 wp:extent, VML은 style의
+      width · height. 둘 다 읽혔을 때만. 추출기 10부터
     """
 
     seq: int
@@ -92,7 +95,16 @@ class ExtractedWarning:
 
     kind: str
     block_seq: int | None
-    detail: dict[str, str]
+    detail: dict[str, str | int]
+
+
+@dataclass(frozen=True)
+class ExtractedImage:
+    """그림 블록이 가리키는 문서 안 그림 파일 하나 — part는 ZIP 부분 이름(블록의 image_part), md5는 그 바이트의 MD5(16진)."""
+
+    part: str
+    md5: str
+    content_type: str
 
 
 @dataclass(frozen=True)
@@ -100,13 +112,15 @@ class ExtractResult:
     blocks: tuple[ExtractedBlock, ...]
     tables: tuple[ExtractedTable, ...]
     warnings: tuple[ExtractedWarning, ...]
+    # 그림 블록이 가리키는 그림 파일들(부분 이름마다 하나) — 도형 그림(DRAWING_IMAGE_PART)과 문서 안에 없는 대상은 없다
+    images: tuple[ExtractedImage, ...] = ()
     # 한글 절반·영어 절반을 가르는 책갈피나 스타일이 문서에 있다 — 언어 배치 판정(doc_meta)이 줄 순서보다 먼저 믿는다
     has_language_halves: bool = False
 
 
 class ExtractionRejected(Exception):
-    """파일을 받지 않는 이유 — code: not_a_zip_or_encrypted | unsafe_zip | invalid_format | tracked_changes
-    | alt_chunk | too_many_chars | empty_document | encrypted_pdf | scanned_pdf | too_many_pages | drm_protected."""
+    """파일을 받지 않는 이유 — code: not_a_zip_or_encrypted | unsafe_zip | invalid_format | alt_chunk | too_many_chars
+    | empty_document | drm_protected. 변경 추적은 거절하지 않는다(추출기 10부터 수락한 모습으로 읽는다)."""
 
     def __init__(self, code: str) -> None:
         # args에 code를 넣어야 자식 프로세스에서 피클로 넘어온 뒤에도 같은 예외로 되살아난다

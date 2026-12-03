@@ -6,6 +6,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+
 from scripts.reset_db import should_refuse_reset
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -17,6 +20,11 @@ def _run_reset(database_path: Path) -> subprocess.CompletedProcess[str]:
         cwd=BACKEND_DIR, env={**os.environ, "DATABASE_URL": f"sqlite+aiosqlite:///{database_path}"},
         capture_output=True, text=True, encoding="utf-8", timeout=120, check=False,
     )
+
+
+def _get_script_head() -> str | None:
+    """지금 코드의 Alembic head — 모듈이 리비전을 더할 때마다 시험을 고치지 않게 리비전 폴더에서 읽는다."""
+    return ScriptDirectory.from_config(Config(str(BACKEND_DIR / "alembic.ini"))).get_current_head()
 
 
 def _list_tables(database_path: Path) -> set[str]:
@@ -42,7 +50,7 @@ def test_reset_builds_the_schema_and_seeds_the_demo_directory(tmp_path: Path) ->
         employees = connection.execute("SELECT count(*) FROM employees").fetchone()[0]
         grants = connection.execute("SELECT count(*) FROM access_grants").fetchone()[0]
         revision = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-    assert (employees, grants, revision) == (5, 3, "0001")
+    assert (employees, grants, revision) == (5, 3, _get_script_head())
 
 
 def test_reset_wipes_an_old_v1_database(tmp_path: Path) -> None:

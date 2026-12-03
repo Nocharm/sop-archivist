@@ -1,11 +1,11 @@
 """묶음 서비스 — 목록 · 개요 응답 짓기, 만들기, 고치기, 구성원 더하기 · 빼기. 커밋은 라우터가 한다.
 
 쓰기는 모두 묶음을 잠그고(`membership.lock_bundle`) 읽은 `revision`을 대조한 뒤(`errors.check_revision`) `revision`을 하나 올리고
-`bundle_events` 한 줄을 남긴다. 문서 수 · 진행 수는 그 표를 만드는 모듈이 `load_bundle_counts`에 채운다.
+`bundle_events` 한 줄을 남긴다. 문서 수는 `load_bundle_counts`가 센다(진행 수는 배정 모듈이 채운다).
 """
 
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import uuid4
 
 from pydantic import BaseModel
@@ -16,11 +16,11 @@ from app.access.resolve import get_effective_access
 from app.models import Employee
 from app.routers.admin import KstDatetime
 from app.sop.bundle_code import format_bundle_code
-from app.sop.constants import OWNER_ROLE
+from app.sop.constants import ASIS_SIDE, OWNER_ROLE
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.membership import BUNDLE_ADMIN, lock_bundle
-from app.sop.models import Bundle, BundleMember
+from app.sop.models import Bundle, BundleMember, Document
 
 REFERENCE_MANAGE = "reference.manage"  # 씨앗 묶음(is_seed)을 목록에서 보는 권한
 MAX_MEMBERS = 200  # 묶음 하나의 구성원 수 상한 — 개요 응답이 끝없이 커지지 않게
@@ -70,12 +70,23 @@ class BundleCounts:
 
 
 async def load_bundle_counts(session: AsyncSession, bundle_ids: Collection[int]) -> dict[int, BundleCounts]:
-    """묶음별 문서 수와 배정 진행 — 목록과 개요가 함께 쓴다.
+    """묶음별 문서 수와 배정 진행 — 목록과 개요가 함께 쓴다. 묶음 여럿을 질의 하나씩으로 센다.
 
-    문서 표(업로드 모듈)와 번호 묶음 · 매핑 표(배정 모듈)가 생기면 여기서 묶음 여럿을 질의 하나씩으로 센다. 지금은 표가 없어 모두 0이다.
+    문서 수는 읽힌(ready) 문서만 — 받지 않았거나 추출에 실패한 행은 까닭을 보이려고 남긴 것이라 세지 않는다.
+    번호 묶음 · 매핑 표(배정 모듈)가 생기면 진행도 여기서 센다. 지금은 0이다.
     """
-    del session  # 표가 생기기 전에는 읽을 것이 없다
-    return {bundle_id: BundleCounts() for bundle_id in bundle_ids}
+    counts = {bundle_id: BundleCounts() for bundle_id in bundle_ids}
+    if not counts:
+        return counts
+    rows = await session.execute(
+        select(Document.bundle_id, Document.side, func.count())
+        .where(Document.bundle_id.in_(list(counts)), Document.status == "ready")
+        .group_by(Document.bundle_id, Document.side)
+    )
+    for bundle_id, side, n in rows:
+        current = counts[bundle_id]
+        counts[bundle_id] = replace(current, **{"n_asis_docs" if side == ASIS_SIDE else "n_tobe_docs": n})
+    return counts
 
 
 def _build_list_item(bundle: Bundle, my_role: str | None, counts: BundleCounts) -> BundleListItem:

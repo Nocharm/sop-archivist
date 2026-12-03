@@ -1,4 +1,4 @@
-"""합성 DOCX 쓰기 부품 — 데모 시드와 시험이 쓰는 지어낸 문서를 python-docx로 만든다(문단 · 표 · 텍스트 상자 · 그림).
+"""합성 DOCX 쓰기 부품 — 데모 시드와 시험이 쓰는 지어낸 문서를 python-docx로 만든다(문단 · 표 · 텍스트 상자 · 그림 · 변경 추적).
 
 모든 글은 호출부가 지어낸 것이고 실제 SOP 문장이 아니다. DOCX 핵심 속성 title·subject에 `SYNTHETIC`이 들어가고, 파일 이름은
 호출부가 `SYNTHETIC_`로 시작하게 짓는다(FILE_PREFIX). 같은 입력이면 같은 바이트다(zip 항목 시각·문서 속성 시각을 고정한다).
@@ -14,6 +14,7 @@ from xml.sax.saxutils import escape
 import docx
 from docx.document import Document as DocxDocument
 from docx.oxml.parser import parse_xml
+from docx.shared import Cm
 from PIL import Image, ImageDraw
 
 FILE_PREFIX = "SYNTHETIC_"
@@ -107,3 +108,28 @@ def draw_figure() -> bytes:
     buffer = BytesIO()
     image.save(buffer, format="PNG")
     return buffer.getvalue()
+
+
+_W_NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+_TRACK_ATTRS = 'w:author="SYNTHETIC" w:date="2026-01-01T00:00:00Z"'
+
+
+def add_tracked_paragraph(document: DocxDocument, text: str, *, inserted: str = "", deleted: str = "") -> None:
+    """변경 추적이 남은 문단 하나 — text 뒤에 삽입한 글(w:ins)과 지운 글(w:del)을 붙인다. 앱은 모두 수락한 모습으로 읽는다."""
+    paragraph = document.add_paragraph(text)
+    revision_id = len(document.element.body) * 10  # 문서 안에서 겹치지 않는 변경 id
+    if inserted:
+        paragraph._p.append(parse_xml(
+            f'<w:ins {_W_NS} w:id="{revision_id + 1}" {_TRACK_ATTRS}>'
+            f'<w:r><w:t xml:space="preserve">{escape(inserted)}</w:t></w:r></w:ins>'
+        ))
+    if deleted:
+        paragraph._p.append(parse_xml(
+            f'<w:del {_W_NS} w:id="{revision_id + 2}" {_TRACK_ATTRS}>'
+            f'<w:r><w:delText xml:space="preserve">{escape(deleted)}</w:delText></w:r></w:del>'
+        ))
+
+
+def add_picture(document: DocxDocument, image: bytes, *, width_cm: float, height_cm: float) -> None:
+    """그림 문단 하나 — 문서에 적히는 크기(wp:extent)가 width_cm × height_cm이다(아이콘은 1cm 미만)."""
+    document.add_picture(BytesIO(image), width=Cm(width_cm), height=Cm(height_cm))

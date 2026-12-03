@@ -25,7 +25,6 @@ LIMITS = ExtractLimits(
     max_unzipped_bytes=20 * 1024 * 1024,
     max_zip_entries=100,
     max_compression_ratio=100,
-    max_pdf_pages=500,
     max_chars=100_000,
 )
 

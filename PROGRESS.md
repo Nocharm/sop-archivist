@@ -158,3 +158,8 @@
 
 - v1 SOP backend · 화면 11개 · Alembic 43개를 걷고(태그 v1-final), v2 기준선 0001(공통 표 10 + bundles · bundle_members · bundle_events)과 묶음 API · 목록 · New bundle · Members · Edit bundle 화면을 세웠다. 권한 카탈로그 7개(reference.manage 더함).
 - 기동 가드는 리비전 번호가 v2와 겹치므로 표(unit_decisions 있음 · bundles 없음)로 v1을 가른다. 모든 raise_rule 코드에 en · ko 문구가 있는지 시험으로 막았다.
+
+## 2026-12-04 — v2 N02 — 업로드 · 추출 · 변경 추적 수락
+
+- docx 업로드(As-is · To-be 두 칸), 추출기 10: 변경 추적은 거절하지 않고 모두 수락한 모습으로 읽고 경고(수락한 뒤 글이 하나도 남지 않은 문단은 통째로 지워 번호를 먹지 않게), 그림 크기 EMU · MD5(doc_images). Alembic 0002 표 6개.
+- K3: 여러 파일은 고르는 이벤트 안에서 전부 읽어 두고 차례로 보낸다(DRM 시간 제한 버그). 보낸 파일의 바이트는 바로 놓고, 서버 한도를 넘는 파일은 읽지 않고 거절 줄로. 업로드는 revision을 검사하지 않고, 화면은 응답 revision이 지금+1일 때만 받고 아니면 다시 읽는다.

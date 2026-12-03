@@ -9,3 +9,7 @@ BLOCK_KINDS = ("paragraph", "table_cell", "figure")
 MAX_PAIR_SIDE = 3  # 한/영 짝 한쪽 최대 줄 수(작은 다대다) — segment의 조항 짝 짓기가 쓴다
 # 글머리 기호 줄의 깊이는 0~2 세 단계(• ○ ▪) — 번호 칸(numbering)이 기호를 번호와 가른다
 BULLET_SYMBOLS = ("•", "○", "▪")
+DOC_SIDES = ("asis", "tobe")  # 문서가 놓인 쪽 — As-is(옛 SOP) · To-be(새 SOP · WI)
+ASIS_SIDE, TOBE_SIDE = DOC_SIDES
+DOC_KINDS = ("SOP", "WI", "other")  # 문서 종류 — To-be는 Excel의 문서 칸이 쓰고, As-is도 담아 둔다
+DOC_STATUSES = ("ready", "rejected", "failed")  # 업로드 결과 — rejected는 받지 않는 파일, failed는 추출이 끝나지 못함
