@@ -1,0 +1,425 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}.card .actions, .card textarea, .card label.label, .card .saved, .meter, .filters button[data-f="left"], .filters button[data-f="bad"] { display: none !important; }</style><style>/* 읽기 전용 사본 */ .ro-banner{background:var(--accent-tint);color:var(--accent);border-radius:8px;padding:8px 12px;font-size:13px}</style></head><body>
+<title>v1.7 3~6단계 확인표</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* 레이아웃: 한 줄 세로 흐름 — 머리(버전 · 진행) → 물음 → 거르기 → 단계별 카드. 폰 한 손 조작 기준(1·2단계 표와 같은 꼴) */
+:root {
+  --bg: #f4f5f7; --surface: #ffffff; --sunken: #eceef2; --line: #d9dde3;
+  --ink: #1b1f26; --ink-2: #4a5260; --ink-3: #6b7380;
+  --accent: #3b5b8c; --accent-tint: #e3eaf5;
+  --ok: #2f7a4f; --ok-tint: #e2f1e8; --bad: #b4462b; --bad-tint: #f8e4de; --skip: #6b7380; --skip-tint: #eceef2;
+  --font: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #15181d; --surface: #1d2128; --sunken: #23282f; --line: #323843;
+  --ink: #e6e9ee; --ink-2: #b3bac5; --ink-3: #8c94a1;
+  --accent: #8fb0e0; --accent-tint: #26324a;
+  --ok: #7cc79a; --ok-tint: #1d3528; --bad: #f09a83; --bad-tint: #3d2520; --skip: #9aa2ae; --skip-tint: #2a2f37;
+  color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #15181d; --surface: #1d2128; --sunken: #23282f; --line: #323843;
+  --ink: #e6e9ee; --ink-2: #b3bac5; --ink-3: #8c94a1;
+  --accent: #8fb0e0; --accent-tint: #26324a;
+  --ok: #7cc79a; --ok-tint: #1d3528; --bad: #f09a83; --bad-tint: #3d2520; --skip: #9aa2ae; --skip-tint: #2a2f37;
+  color-scheme: dark }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 15px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 48px; }
+.wrap { max-width: 720px; margin: 0 auto; display: grid; gap: 20px; }
+header { display: grid; gap: 10px; }
+.eyebrow { font-family: var(--mono); font-size: 12px; color: var(--ink-3); letter-spacing: .04em; }
+h1 { font-size: 22px; line-height: 1.3; margin: 0; text-wrap: balance; }
+.lead { margin: 0; color: var(--ink-2); font-size: 14px; }
+.meter { display: grid; gap: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.meter-row { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.meter-row b { color: var(--ink); }
+.bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--sunken); }
+.bar i { display: block; height: 100%; }
+.bar .ok { background: var(--ok); } .bar .bad { background: var(--bad); } .bar .skip { background: var(--skip); }
+.status { font-size: 12px; color: var(--ink-3); }
+.status[data-tone="warn"] { color: var(--bad); }
+.filters { display: flex; gap: 6px; flex-wrap: wrap; position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); padding-block: 8px; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+.filters button { font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); border-radius: 999px; padding: 5px 12px; cursor: pointer; }
+.filters button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+section { display: grid; gap: 10px; }
+section > h2 { font-size: 13px; font-weight: 600; color: var(--ink-3); margin: 6px 0 0; letter-spacing: .04em; }
+.card { background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--line); border-radius: 4px 10px 10px 4px; padding: 14px; display: grid; gap: 10px; min-width: 0; }
+.card[data-state="ok"] { border-left-color: var(--ok); }
+.card[data-state="bad"] { border-left-color: var(--bad); }
+.card[data-state="skip"] { border-left-color: var(--skip); }
+.card.ask { border-left-color: var(--accent); }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; font-family: var(--mono); font-size: 11.5px; }
+.tags span { background: var(--sunken); color: var(--ink-2); border-radius: 4px; padding: 1px 6px; }
+.tags .f { background: var(--accent-tint); color: var(--accent); font-weight: 500; }
+.tags .warn { background: var(--bad-tint); color: var(--bad); }
+h3 { margin: 0; font-size: 16px; line-height: 1.4; text-wrap: balance; }
+.label { font-size: 11.5px; font-weight: 600; color: var(--ink-3); letter-spacing: .05em; margin: 0 0 2px; }
+ol, ul { margin: 0; padding-left: 20px; display: grid; gap: 3px; color: var(--ink-2); font-size: 14px; }
+.expect { background: var(--sunken); border-radius: 8px; padding: 8px 10px; font-size: 14px; }
+kbd { font-family: var(--mono); font-size: 12px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--surface); color: var(--ink); }
+code { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
+.actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.actions button { font: inherit; font-size: 14px; font-weight: 500; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); border-radius: 8px; padding: 7px 14px; cursor: pointer; min-height: 38px; }
+.actions button:focus-visible, .filters button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.actions button[data-v="ok"][aria-pressed="true"] { background: var(--ok-tint); color: var(--ok); border-color: var(--ok); }
+.actions button[data-v="bad"][aria-pressed="true"] { background: var(--bad-tint); color: var(--bad); border-color: var(--bad); }
+.actions button[data-v="skip"][aria-pressed="true"] { background: var(--skip-tint); color: var(--skip); border-color: var(--skip); }
+.actions button[data-v^="a"][aria-pressed="true"] { background: var(--accent-tint); color: var(--accent); border-color: var(--accent); }
+.actions button:disabled { opacity: .5; cursor: default; }
+textarea { font: inherit; font-size: 14px; width: 100%; min-height: 40px; resize: vertical; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--bg); color: var(--ink); }
+.shots { display: grid; gap: 8px; margin: 0; }
+.shots figure { margin: 0; display: grid; gap: 4px; }
+.shots a { display: block; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--sunken); }
+.shots img { display: block; width: 100%; height: auto; }
+.shots figcaption { font-size: 12.5px; color: var(--ink-3); }
+.noshot { font-size: 12.5px; color: var(--ink-3); background: var(--sunken); border-radius: 8px; padding: 6px 10px; margin: 0; }
+.saved { font-size: 12px; color: var(--ink-3); min-height: 1em; }
+.notes { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; gap: 8px; font-size: 14px; color: var(--ink-2); }
+.notes h2 { margin: 0; font-size: 15px; color: var(--ink); }
+@media (prefers-reduced-motion: no-preference) { .card { transition: border-color .15s; } }
+</style>
+
+<div class="wrap">
+  <p class="ro-banner">읽기 전용 사본(2026-12-03, v1.7.29) — 항목을 보며 :4444에서 해 보는 용도입니다. 확인 · 문제 · 건너뜀은 claude.ai 확인표에서 누릅니다.</p>
+  <header>
+    <div class="eyebrow">SOP Archivist · dev :4444 · v1.7.8 → v1.7.24</div>
+    <h1>v1.6.50 피드백 3~6단계 확인표</h1>
+    <p class="lead">밤새 dev에 올라간 것을 개발 스택(:4444)에서 하나씩 해 보고 <b>확인</b> · <b>문제</b> · <b>건너뜀</b>을 누르세요. 문제면 메모에 무엇이 어떻게 달랐는지 적어 주시면 지휘 세션이 읽고 고칩니다. 맨 위 <b>물음</b> 카드는 고를 것이 있는 항목입니다. 누른 것은 바로 저장됩니다. 사진은 로컬 합성 자료로 찍은 장면이라 :4444 글과 조금 다를 수 있고, 누르면 크게 열립니다.</p>
+    <div class="meter" aria-live="polite">
+      <div class="meter-row"><span>확인 <b id="n-ok">0</b></span><span>문제 <b id="n-bad">0</b></span><span>건너뜀 <b id="n-skip">0</b></span><span>남음 <b id="n-left">0</b></span><span>전체 <b id="n-all">0</b></span></div>
+      <div class="bar" aria-hidden="true"><i class="ok" id="b-ok"></i><i class="bad" id="b-bad"></i><i class="skip" id="b-skip"></i></div>
+      <div class="status" id="status">저장소에 잇는 중…</div>
+    </div>
+  </header>
+
+  <div id="asks"></div>
+
+  <div class="filters" role="group" aria-label="거르기">
+    <button type="button" data-f="all" aria-pressed="true">전체</button>
+    <button type="button" data-f="left" aria-pressed="false">남음</button>
+    <button type="button" data-f="bad" aria-pressed="false">문제</button>
+    <button type="button" data-f="s3" aria-pressed="false">3단계 · 보완</button>
+    <button type="button" data-f="s4" aria-pressed="false">4단계</button>
+    <button type="button" data-f="s56" aria-pressed="false">5 · 6단계</button>
+  </div>
+
+  <div id="list"></div>
+
+  <div class="notes">
+    <h2>알고 보면 좋은 것</h2>
+    <ul>
+      <li><b>Excel 양식이 바뀌었습니다</b>(v1.7.23) — 첫 시트가 9열 <code>Restructuring</code>, 시스템 열은 새 시트 <code>Tracking</code>. 시트 수 4 → 5, B Flow가 셋째. 운영에 올리면 사용자가 받는 파일이 달라집니다.</li>
+      <li>배포 메모(운영 자료): Alembic <code>0042</code>(숨긴 구역) · <code>0043</code>(제외 문구) 둘 다 더하기만. 이미 AI 짝 계획이 선 묶음은 Match를 다시 실행해야 New 표 칸 AI 제안이 생깁니다. 이은 칸 글이 다른 표는 다시 저장하면 '수정'이 됩니다.</li>
+      <li>시험 숫자: 4단계 끝 FULL 스모크 2680/2682(실패 둘은 알려진 부하 흔들림, 단독으로 통과), 대비 · 겹침 84 · 배치(극단 자료) 198 통과. 각 브랜치는 고친 화면 스모크와 검토 에이전트를 거쳤습니다.</li>
+      <li>자세한 '아침에 볼 것'은 장부(<code>docs/superpowers/plans/2026-12-01-v1650-feedback-ledger.md</code>)에 있습니다.</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+// 물음 — 고를 것이 있는 항목(답은 같은 저장소 checks 문서에 state = 고른 값)
+const ASKS = [
+  { id: "ask-excel-band", f: "F11", v: "v1.7.23",
+    title: "Excel 파일 머리에 As-is / To-be 띠 줄을 넣을까요?",
+    body: "지금은 화면 미리보기에만 띠가 있고, 내려받은 xlsx 머리에는 <code>Step No.</code>가 두 번 나와 SOP No. / Doc No. 말고는 어느 쪽인지 가를 것이 없습니다.",
+    options: [["a1", "① 파일에도 띠 줄(추천)"], ["a2", "② 머리 글을 As-is / To-be Step No.로"], ["a3", "③ 그대로 — 메일 회신 뒤 함께"]] },
+  { id: "ask-identical-enter", f: "F6", v: "v1.7.19",
+    title: "같은 글 판이 열린 동안 Enter는 늘 '판 확정'이어도 될까요?",
+    body: "판 줄을 눌러 Old 줄이 골라지고 New를 눌러 단추 줄에 '잇기 ↵'가 떠도, Enter는 판에서 켠 줄 전부를 확정합니다(Ctrl+Z 한 번이라 자료 위험은 없음). ↵ 표시가 두 곳에 보입니다.",
+    options: [["a1", "그대로"], ["a2", "판 줄을 고르면 Enter는 그 잇기"]] },
+  { id: "ask-space-prefetch", f: "F12", v: "v1.7.18",
+    title: "Space 미리 받기를 '한 번 연 뒤에만'으로 둔 것, 괜찮을까요?",
+    body: "명세는 '박스를 고르고 0.3초 머물면 받아 둔다'였는데, Space를 안 쓰는 사람도 저장마다 서버가 시트를 짓게 되어(극단 자료 ~0.2초, 단일 워커) 이 화면에서 한 번이라도 연 뒤에만 미리 받게 했습니다.",
+    options: [["a1", "그대로"], ["a2", "늘 미리 받기(명세대로)"]] },
+  { id: "ask-excluded-in-range", f: "F8 · F3", v: "v1.7.24",
+    title: "Shift · ⇧G 범위에 든 '제외(제목)' 줄도 함께 이을까요?",
+    body: "지금은 범위에 쓸려 든 제외(제목) 줄이 미배정 줄처럼 함께 이어집니다(전에도 그 줄은 미배정이라 같은 동작). 확정 · 삭제 줄처럼 'n줄 건너뜀'으로 뺄 수도 있습니다.",
+    options: [["a1", "그대로(함께 잇기)"], ["a2", "건너뛰기"]] },
+];
+
+const ITEMS = [
+  // ── 3단계 + 1·2단계 확인표 보완
+  { id: "g2a-new-pick", stage: "s3", f: "F3 보완", v: "v1.7.11", where: "Assign · New",
+    title: "New 고르기 표시가 하나로, Ctrl로 여럿",
+    steps: ["New 박스 하나를 누른다", "<kbd>Ctrl</kbd>(맥 <kbd>⌘</kbd>)+클릭으로 둘 더한다", "Shift+클릭으로 범위를 고른다"],
+    expect: "고른 New 박스 표시가 한 가지 모양으로 또렷하고, 여럿 고르기 · 범위가 Old와 같다. 단추 줄은 마지막에 누른 박스 아래." },
+  { id: "g2b-caution-tones", stage: "s3", f: "F14 보완", v: "v1.7.9", where: "Assign",
+    title: "문단 안 짝 풀기 · 끊기 색",
+    steps: ["문단 안에서 짝 풀기 · 끊기 메뉴를 본다", "되살리기(Restore)도 본다", "다크 모드도"],
+    expect: "짝 풀기는 주황, 되돌릴 수 없는 끊기만 빨강, 되살리기는 빨강이 아니다." },
+  { id: "g2c-pick-reasons", stage: "s3", f: "F16 보완", v: "v1.7.8", where: "Assign · 고름 막대",
+    title: "못 하는 단추의 까닭 문구",
+    steps: ["이미 짝인 줄, 꺼진 짝, 끝 줄 등을 골라 흐린 단추에 올려 본다"],
+    expect: "까닭이 그 상황에 맞게 나온다(이미 짝 · 꺼진 짝일 때 틀린 안내가 없다)." },
+  { id: "g2d-original-number", stage: "s3", f: "F19 보완", v: "v1.7.10", where: "Space · 원본", warn: "회사 PC",
+    title: "원본 보기 번호가 Assign 번호 칸 값으로",
+    steps: ["번호가 밀려 보이던 실제 SOP를 연다(회사 PC)", "줄을 고르고 <kbd>Space</kbd> → 원본 탭"],
+    expect: "Unit과 짝지어진 문단은 Word 자동 번호 대신 Assign 번호 칸 값이 보이고, 짝 없는 문단(목차 등)의 자동 번호는 숨는다." },
+  { id: "f10-names", stage: "s3", f: "F10", v: "v1.7.12", where: "Assign · Outputs",
+    title: "표 · 그림 이름이 캡션 번호로",
+    steps: ["캡션이 'Table 5' · '표 5'인 표, 캡션 없는 표, 같은 번호가 둘인 표를 본다", "결과물 A · Excel에서도 본다"],
+    expect: "<code>Table 5</code> · <code>표 5</code> · 짝이면 <code>Table 5 / 표 5</code>, 캡션 없으면 <code>Unnumbered table n</code>(한글 화면은 '번호 없는 표 n'), 같은 번호가 둘이면 화면에만 <code>Table 5 (2)</code>." },
+  { id: "f9-hide", stage: "s3", f: "F9", v: "v1.7.13", where: "Assign · New",
+    title: "New 구역 숨기기",
+    steps: ["New 제목을 우클릭 → '이 구역 숨기기'", "접힌 <code>HIDDEN · 제목 · n문장</code> 줄을 본다", "'숨김 풀기', 그다음 <kbd>Ctrl</kbd>+<kbd>Z</kbd>"],
+    expect: "그 제목 아래 같은 수준 이하가 접히고, 추천 · 결과물 B · C에서 빠진다. 숨긴 곳에만 이은 Old 줄은 다시 할 일로 센다. 풀면 돌아온다." },
+
+  // ── 4단계
+  { id: "f5-cell-candidates", stage: "s4", f: "F5", v: "v1.7.16", where: "Assign · 추천 카드",
+    title: "New 표 칸도 추천 후보",
+    steps: ["New 표 칸에 같은 글이 있는 Old 줄을 고른다", "추천 카드와 단추 줄을 본다"],
+    expect: "'동일' 카드가 <code>Table 2 · C-3</code>처럼 칸 자리로 나온다(행 머리가 없으면 Row n). Old 칸은 후보가 아니다.",
+    note: "이미 AI 계획이 선 묶음은 Ask AI to match를 다시 해야 칸 AI 제안이 생깁니다." },
+  { id: "f3-band-near-box", stage: "s4", f: "F3 · D8", v: "v1.7.17", where: "Assign",
+    title: "여러 줄 띠가 고른 마지막 박스 아래",
+    steps: ["Old 셋을 고르고 New를 고른다", "<kbd>⇧G</kbd> + <kbd>J</kbd> <kbd>J</kbd>로 범위를 늘려 본다", "스크롤해 본다"],
+    expect: "띠와 확정 단추가 Old 칸 머리가 아니라 마지막에 고른 박스 바로 아래에 붙어 함께 움직인다." },
+  { id: "f2-linked-docs", stage: "s4", f: "F2 · D8", v: "v1.7.17", where: "Assign · 연결 배지",
+    title: "연결 배지 옆 'n ⌄' 이은 문서 목록",
+    steps: ["New 문서 둘에 이은 Old 줄을 고른다", "박스 오른쪽 아래 연결 배지 옆 <code>2 ⌄</code>를 누른다", "목록에서 다른 문서를 고른다"],
+    expect: "이은 문서 목록이 열리고(지금 열린 곳은 '열림', AI 제안 이음은 AI 모양), 고르면 New 칸이 그 문서 그 줄로 간다. 배지 자체는 전처럼 바로 간다." },
+  { id: "f12-space", stage: "s4", f: "F12", v: "v1.7.18", where: "Assign · Space",
+    title: "Space 미리보기가 빨라짐",
+    steps: ["큰 문서에서 <kbd>Space</kbd>를 한 번 연다", "닫고 다른 박스를 골라 잠깐 머문 뒤 다시 <kbd>Space</kbd>", "줄을 고친 뒤 다시 연다"],
+    expect: "틀(시트 머리 + 빈 행)이 먼저 뜨고, 머문 자리는 바로 뜬다. 저장 · 편집 뒤에는 낡은 시트가 보이지 않는다." },
+  { id: "f6-identical-panel", stage: "s4", f: "F6", v: "v1.7.19", where: "Assign · 같은 글 판",
+    title: "같은 글 n건 → 인스펙터 판으로 모아 확정",
+    steps: ["위쪽 줄의 '같은 글' 알약(링크 아이콘 + 수)을 누른다", "문서마다 묶인 줄, 체크, 줄마다 미리보기를 본다", "줄을 눌러 양쪽 용지가 그 자리로 가는지", "[n건 확정] → <kbd>Ctrl</kbd>+<kbd>Z</kbd>"],
+    expect: "번호 · 글머리 · 공백 · 따옴표만 다른 글도 같은 글로 묶이고, 1:다 · 다:1도 나온다. 앞 번호 · 라벨만 다른 묶음, 표 칸 줄은 체크가 꺼진 채. 한 번에 확정되고 Ctrl+Z 한 번에 돌아온다. 추천 카드 순서는 동일 → AI → 비슷.",
+    note: "1:다가 New 문서 둘(SOP · WI)에 걸치면 판에서 잠기고 카드로 이어야 합니다(서버가 Remark를 요구)." },
+  { id: "f6-stop-phrases", stage: "s4", f: "F6", v: "v1.7.19", where: "Admin · Phrases",
+    title: "제외 문구 관리",
+    steps: ["관리 화면 새 탭 Phrases를 연다", "문구를 하나 더하고 같은 글을 다시 넣어 본다", "지운다"],
+    expect: "처음 문구 넷(n/a · 해당 없음 · not applicable · 없음)이 보이고, 같은 글(정규화 뒤)은 거절. 제외 문구 · 4자 이하 · 숫자/기호뿐인 글은 같은 글 후보에서 빠진다." },
+  { id: "f7-find", stage: "s4", f: "F7", v: "v1.7.20", where: "Assign · 찾기",
+    title: "F · Ctrl+F로 New에서 같은 문장 찾기",
+    steps: ["Old 줄을 고르고 <kbd>F</kbd>", "<kbd>Enter</kbd> · <kbd>⇧Enter</kbd>로 다음 · 이전(다른 문서로도)", "<kbd>Ctrl</kbd>+<kbd>F</kbd>로 빈 띠에 직접 친다", "<kbd>Esc</kbd>"],
+    expect: "New 칸 위 띠, 걸린 박스와 위아래 한 줄만 남고 나머지는 'n문장 · 펼치기'. 인스펙터 '보낼 곳' 맨 위에 <code>찾기 '…' n</code>(펼치면 문서마다 수). Esc로 원래 보기." },
+  { id: "f4-whole-table", stage: "s4", f: "F4", v: "v1.7.21", where: "Assign · 표",
+    title: "표째 잇기",
+    steps: ["Old 표를 고르고 New 표의 머리 줄(칸 밖)을 누른다", "단추 줄 미리보기를 본다", "<kbd>Enter</kbd> → <kbd>Ctrl</kbd>+<kbd>Z</kbd>", "칸 단위로 이어 둔 표에 해 본다"],
+    expect: "'표째 · 변경 없음' / '수정 · 칸 n개 다름' / '격자가 다름(3x2 → 4x2)'. 칸까지 한 번에 이어지고 Ctrl+Z 한 번. 칸 이음이 있던 표는 먼저 묻는다. 결과물 A에는 표 한 줄." },
+  { id: "f18-children", stage: "s4", f: "F18", v: "v1.7.22", where: "Assign",
+    title: "하위 따라 잇기",
+    steps: ["Old 7.1 같은 번호 줄을 New 문장에 잇는다", "박스 아래 '하위 n줄도 이을까요? [미리 보기]'를 누른다", "판에서 근거 칩 · 체크 · '이미 이음'(회색)을 보고, New 글을 눌러 짝을 바꿔 본다", "[n줄 잇기] → <kbd>Ctrl</kbd>+<kbd>Z</kbd>", "우클릭 'Follow children…'도"],
+    expect: "바로 아래 한 단계 줄만 나오고, 번호 · 같은 글 · 비슷 근거가 있는 줄은 켜진 채(표 칸 짝은 꺼짐). 켠 줄만 한 번에 이어지고 Ctrl+Z 한 번.",
+    note: "찾기로 접혔거나 다른 부분 탭이면 띠가 보이지 않을 수 있습니다(우클릭은 남음)." },
+
+  // ── 5 · 6단계
+  { id: "f17-no-parent", stage: "s56", f: "F17", v: "v1.7.14–15", where: "Documents",
+    title: "상위 SOP를 고르지 않는다",
+    steps: ["업로드 창 · 문서 정보에서 WI의 상위 SOP 칸을 찾아본다", "New 목록에서 WI를 SOP로 끌어 본다"],
+    expect: "상위 SOP 칸이 없고, 목록 끌기 · 'No parent SOP' 묶음 · 알약이 없다. 참조로 찾은 들여쓰기(점선)는 읽기 전용으로 남는다." },
+  { id: "f8-headings", stage: "s56", f: "F8", v: "v1.7.24", where: "Assign · 진행",
+    title: "New 제목 잇기 · 제외(제목)",
+    steps: ["New 문서를 새로 올리고 그 제목에 Old 줄을 잇는다(클릭 + <kbd>Enter</kbd> · 끌기 · 찾기 · 하위 따라 잇기)", "예전에 올린 문서의 제목에 놓아 본다", "Old 문서의 As-is 1수준 제목 줄 아래 표시와 위쪽 진행 숫자를 본다", "Excel을 받아 그 줄의 Change summary · Tracking Status를 본다"],
+    expect: "새 문서 제목은 문장처럼 이어지고, 옛 문서 제목에는 놓이지 않으며 '다시 올린 문서부터 제목을 이을 수 있습니다'. 아무도 정하지 않은 As-is 1수준 제목은 'Excluded (heading)'으로 보이고 진행 수 · 요약에서 빠진다(이으면 이음이 이김). Excel에는 취소선 없이 'Excluded (heading)'.",
+    note: "운영 묶음도 진행 숫자 · Excel이 달라질 수 있습니다(저장 행은 그대로). 새로 올린 문서는 제목마다 잇거나 신규로 정해야 검토 요청이 됩니다." },
+  { id: "f11-excel", stage: "s56", f: "F11", v: "v1.7.23", where: "Outputs · Excel",
+    title: "Excel 첨부 양식(Restructuring · Tracking)",
+    steps: ["결과물에서 Excel을 받는다", "첫 시트 9열과 Tracking 시트를 본다", "짝 줄 · 표 · 삭제 줄 · 번호 없는 문단 · 표째 수정 줄을 찾아본다", "Space · 결과물 미리보기도"],
+    expect: "As-is SOP No. · Ver. · Step No. · Simple Description / To-be Doc No. · Title · Step No. · Change summary · Justification. 짝은 한 행 EN↵KO, 표 한 행 + 캡션 한 번, 번호 없으면 <code>Note of 7.8</code>, 삭제는 취소선 + 사유, 표째 수정은 바뀐 칸 수. Tracking은 같은 행에 Unit ID · Status 등.",
+    note: "Step No. 꼴은 T/F 메일 회신 뒤 바뀔 수 있습니다(D7)." },
+
+  // ── 1·2단계 표에서 못 본 것
+  { id: "prev-pair-view-drag", stage: "s3", f: "F2 지난번", v: "v1.7.6", where: "Assign · Pair view",
+    title: "Pair view 끌기로 맺어도 따르기 창",
+    steps: ["이음이 다른 두 조각을 Pair view에서 짝 쪽으로 끌어 놓는다"],
+    expect: "같은 따르기 창이 뜬다(지난 확인표 미입력)." },
+  { id: "prev-pair-chips", stage: "s3", f: "F2 지난번", v: "v1.7.6", where: "Assign", warn: "스모크 없음",
+    title: "짝 제안 칩과 '한 번에 맺기 (n)'",
+    steps: ["짝이 아닌 Old 한글 · 영어 두 줄을, 서로 짝인 New 두 문장에 하나씩 잇는다", "칩 하나, 그다음 한 번에 맺기"],
+    expect: "칩은 그 짝 하나, 한 번에 맺기는 연 문서의 제안 모두를 한 번에 맺는다(지난 확인표 건너뜀)." },
+];
+
+// 장면 사진 — 로컬 합성 시드(v1.7.29)에서 스모크 단계로 찍음. 누르면 원래 크기로 열린다. 화면 글이 :4444와 조금 다를 수 있다
+const SHOTS = {
+  "g2a-new-pick": [["img/chk-g2a-new-pick.jpg", "New 박스 셋을 Shift로 범위 고름 — 고름 표시 한 가지, 단추 줄은 마지막 박스 아래"]],
+  "g2b-caution-tones": [["img/chk-g2b-menu.jpg", "짝 줄 우클릭 메뉴 — 'Separate the KO/EN pair'가 주황, Delete는 빨강"]],
+  "g2c-pick-reasons": [["img/chk-g2b-menu.jpg", "흐린 항목에 올리면 까닭 말풍선(예: 'This sentence is not assigned yet.')"]],
+  "g2d-original-number": [["img/chk-f19-original.jpg", "Space → 원본 탭, 고른 줄의 문단이 칠해짐(합성 문서라 번호 밀림은 회사 PC 실제 SOP로 확인)"]],
+  "f10-names": [["img/chk-f4-whole-table.jpg", "캡션 없는 표 → 'Unnumbered table 1'(양쪽 표 머리)"]],
+  "f9-hide": [["img/chk-f9-menu.jpg", "New 제목 우클릭 → 이 구역 숨기기"], ["img/chk-f9-hidden.jpg", "숨긴 뒤 — HIDDEN · 2. Operation · 4 sentences 줄과 Unhide"]],
+  "f3-band-near-box": [["img/chk-f3-band.jpg", "Old 셋 + New 하나 — 'Link 3 rows' 띠가 마지막 Old 박스 바로 아래"]],
+  "f2-linked-docs": [["img/chk-f2-linked-docs.jpg", "연결 배지 옆 '2 ⌄'를 누른 목록 — 지금 열린 문서 쪽은 '열림'(Open)"]],
+  "f12-space": [["img/sop-assign-space-preview.jpg", "Space 미리보기 시트"]],
+  "f6-identical-panel": [["img/chk-f6-identical.jpg", "'같은 글' 알약을 누르면 오른쪽 판 — 문서마다 묶인 줄, 체크, 확정 단추"]],
+  "f6-stop-phrases": [["img/admin-phrases-light-ko-1120.png", "관리 → Phrases 탭(처음 문구 넷)"]],
+  "f7-find": [["img/sop-assign-find.jpg", "찾기 띠 — 걸린 줄만 남고 나머지는 접힘"]],
+  "f4-whole-table": [["img/chk-f4-whole-table.jpg", "Old 표를 고르고 New 표 머리를 누름 — 단추 줄 아래 'Whole table · no change'"]],
+  "f18-children": [["img/chk-f18-band.jpg", "7.1을 이은 뒤 New 박스 아래 '하위 n줄도 이을까요?' 띠"], ["img/chk-f18-panel.jpg", "미리 보기 판 — Number · Same text · Similar는 켜짐, In order는 꺼짐, 'Link 3 lines'"]],
+  "f17-no-parent": [["img/sop-upload-one-window.jpg", "업로드 창 — 상위 SOP 칸이 없음"]],
+  "f8-headings": [["img/chk-f8-heading.jpg", "새로 올린 New 문서 제목을 누르면 문장처럼 'Link ↵'"], ["img/chk-g2b-menu.jpg", "Old 1수준 제목 아래 'Excluded (heading)'(왼쪽 칸)"]],
+  "f11-excel": [["img/outputs-excel-light-en-1120.png", "Excel 미리보기 — 첫 시트 Restructuring 9열"], ["img/outputs-tracking-light-en-1120.png", "Tracking 시트"]],
+  "prev-pair-view-drag": [["img/chk-pairview.jpg", "Pair view에서 a를 a′ 위로 끌 때 — 'Pair with …' 카드"]],
+};
+const NOSHOT = { "f5-cell-candidates": "사진 없음 — 합성 시드에 맞는 표 칸 후보가 없어 :4444에서 직접 보세요.", "prev-pair-chips": "사진 없음 — 스모크 단계가 없는 항목입니다." };
+function renderShots(id) {
+  const list = SHOTS[id];
+  if (!list) return NOSHOT[id] ? `<p class="noshot">${NOSHOT[id]}</p>` : "";
+  return `<div class="shots">${list.map(([src, cap]) => `<figure><a href="${src}" target="_blank" rel="noopener"><img src="${src}" alt="${cap}" loading="lazy" width="1400" height="807"></a><figcaption>${cap}</figcaption></figure>`).join("")}</div>`;
+}
+
+const STAGES = { s3: "3단계 · 이름 · 숨김 + 1·2단계 보완 (v1.7.8 – v1.7.13)", s4: "4단계 · 추천 · 찾기 · 표째 · 하위 (v1.7.16 – v1.7.22)", s56: "5 · 6단계 · 구조 · 속도 · Excel (v1.7.14 – v1.7.24)" };
+const LABELS = { ok: "확인", bad: "문제", skip: "건너뜀" };
+const state = {};   // id → { state, note }
+let filter = "all";
+let db = null;
+let canWrite = false; // 읽기 전용 사본 - 고르기는 claude.ai 표에서
+
+const $ = (sel, root = document) => root.querySelector(sel);
+
+function render() {
+  renderAsks();
+  const list = $("#list");
+  list.textContent = "";
+  for (const stage of ["s3", "s4", "s56"]) {
+    if (filter.startsWith("s") && filter !== stage) continue;
+    const shown = ITEMS.filter((it) => it.stage === stage && isShown(it));
+    if (shown.length === 0) continue;
+    const sec = document.createElement("section");
+    const h = document.createElement("h2");
+    h.textContent = STAGES[stage];
+    sec.append(h);
+    for (const it of shown) sec.append(renderCard(it));
+    list.append(sec);
+  }
+  if (!list.childElementCount) {
+    const p = document.createElement("p");
+    p.className = "lead";
+    p.textContent = filter === "bad" ? "문제로 표시한 항목이 없습니다." : "남은 항목이 없습니다.";
+    list.append(p);
+  }
+  renderMeter();
+}
+
+function isShown(it) {
+  const s = state[it.id]?.state ?? "";
+  if (filter === "left") return s === "";
+  if (filter === "bad") return s === "bad";
+  return true;
+}
+
+function renderAsks() {
+  const box = $("#asks");
+  box.textContent = "";
+  const sec = document.createElement("section");
+  const h = document.createElement("h2");
+  h.textContent = "물음 · 골라 주세요";
+  sec.append(h);
+  for (const ask of ASKS) {
+    const s = state[ask.id] ?? { state: "", note: "" };
+    const card = document.createElement("article");
+    card.className = "card ask";
+    // 물음 글은 이 파일에 쓴 고정 문구 - 메모만 value로 다룬다
+    card.innerHTML = `
+      <div class="tags"><span class="f">${ask.f}</span><span>${ask.v}</span></div>
+      <h3>${ask.title}</h3>
+      <p class="lead">${ask.body}</p>
+      <div class="actions">${ask.options.map(([v, label]) => `<button type="button" data-v="${v}" aria-pressed="${s.state === v}">${label}</button>`).join("")}</div>
+      <label class="label" for="note-${ask.id}">메모</label>
+      <textarea id="note-${ask.id}" rows="2" placeholder="다른 길이 있으면"></textarea>
+      <div class="saved" aria-live="polite"></div>`;
+    wire(card, ask.id, s);
+    sec.append(card);
+  }
+  box.append(sec);
+}
+
+function renderCard(it) {
+  const s = state[it.id] ?? { state: "", note: "" };
+  const card = document.createElement("article");
+  card.className = "card";
+  card.dataset.state = s.state;
+  // 항목 글은 이 파일에 쓴 고정 문구(사용자 입력 아님) - 메모만 textContent/value로 다룬다
+  card.innerHTML = `
+    <div class="tags"><span class="f">${it.f}</span><span>${it.v}</span><span>${it.where}</span>${it.warn ? `<span class="warn">${it.warn}</span>` : ""}</div>
+    <h3>${it.title}</h3>
+    <div><p class="label">해 볼 것</p><ol>${it.steps.map((x) => `<li>${x}</li>`).join("")}</ol></div>
+    <div class="expect"><p class="label">이렇게 되면 확인</p>${it.expect}</div>
+    ${renderShots(it.id)}
+    ${it.note ? `<p class="status">${it.note}</p>` : ""}
+    <div class="actions">${["ok", "bad", "skip"].map((v) => `<button type="button" data-v="${v}" aria-pressed="${s.state === v}">${LABELS[v]}</button>`).join("")}</div>
+    <label class="label" for="note-${it.id}">메모</label>
+    <textarea id="note-${it.id}" rows="2" placeholder="문제면 무엇이 어떻게 달랐는지"></textarea>
+    <div class="saved" aria-live="polite"></div>`;
+  wire(card, it.id, s);
+  return card;
+}
+
+function wire(card, id, s) {
+  const area = $("textarea", card);
+  area.value = s.note ?? "";
+  area.disabled = !canWrite;
+  for (const btn of card.querySelectorAll(".actions button")) {
+    btn.disabled = !canWrite;
+    btn.addEventListener("click", () => {
+      const next = s.state === btn.dataset.v ? "" : btn.dataset.v;
+      save(id, { state: next, note: area.value }, $(".saved", card));
+    });
+  }
+  area.addEventListener("change", () => save(id, { state: state[id]?.state ?? "", note: area.value }, $(".saved", card)));
+}
+
+function renderMeter() {
+  const counts = { ok: 0, bad: 0, skip: 0 };
+  for (const it of ITEMS) { const s = state[it.id]?.state; if (s in counts) counts[s] += 1; }
+  const all = ITEMS.length;
+  $("#n-ok").textContent = counts.ok; $("#n-bad").textContent = counts.bad; $("#n-skip").textContent = counts.skip;
+  $("#n-left").textContent = all - counts.ok - counts.bad - counts.skip; $("#n-all").textContent = all;
+  for (const k of ["ok", "bad", "skip"]) $(`#b-${k}`).style.width = `${(counts[k] / all) * 100}%`;
+}
+
+const pending = new Map(); // id → 쓰는 중인 promise - 한 문서에 쓰기는 하나씩
+async function save(id, body, savedEl) {
+  state[id] = body;
+  if (savedEl) savedEl.textContent = "저장 중…";
+  render();
+  if (!db) { setStatus("저장소에 닿지 않아 이 화면에만 남습니다(새로 고치면 사라짐).", "warn"); return; }
+  const prev = pending.get(id) ?? Promise.resolve();
+  const run = prev.then(() => db.collection("checks").doc(id).set({ ...body, at: new Date().toISOString() }));
+  pending.set(id, run.catch(() => {}));
+  try {
+    await run;
+    setStatus(`저장됨 · ${new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}`);
+  } catch (e) {
+    if (e?.code === "invalid_argument") { canWrite = false; render(); setStatus("이 화면은 읽기 전용입니다(쓰기 권한 없음).", "warn"); }
+    else setStatus(`저장하지 못했습니다(${e?.code ?? "오류"}). 잠시 뒤 다시 눌러 주세요.`, "warn");
+  }
+}
+
+function setStatus(text, tone) { const el = $("#status"); el.textContent = text; if (tone) el.dataset.tone = tone; else delete el.dataset.tone; }
+
+for (const btn of document.querySelectorAll(".filters button")) {
+  btn.addEventListener("click", () => {
+    filter = btn.dataset.f;
+    for (const b of document.querySelectorAll(".filters button")) b.setAttribute("aria-pressed", String(b === btn));
+    render();
+  });
+}
+
+render();
+
+(async () => {
+  try { db = await window.claude?.use?.("db"); } catch { db = null; }
+  if (!db) return; // 로컬 사본은 저장소 없이 글만
+  const timer = setTimeout(() => setStatus("저장소 응답을 기다리는 중입니다. 표시가 늦을 수 있습니다.", "warn"), 10000);
+  db.collection("checks").onSnapshot((snap) => {
+    clearTimeout(timer);
+    let changed = false;
+    for (const d of snap.docs) {
+      const body = d.data() ?? {};
+      const cur = state[d.id];
+      if (!cur || cur.state !== body.state || cur.note !== body.note) { state[d.id] = { state: body.state ?? "", note: body.note ?? "" }; changed = true; }
+    }
+    // 메모를 쓰는 중이면 화면을 다시 그리지 않는다(입력이 날아가지 않게)
+    if (changed && !document.activeElement?.matches?.("textarea")) render(); else renderMeter();
+    if (!snap.metadata.fromCache) setStatus(snap.empty ? "아직 누른 항목이 없습니다." : "저장소와 맞춰짐");
+  }, (e) => { clearTimeout(timer); setStatus(`저장소 연결이 끊겼습니다(${e.code}). 새로 고쳐 주세요.`, "warn"); });
+})();
+</script>
+
+</body></html>
