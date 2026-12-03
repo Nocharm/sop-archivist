@@ -112,6 +112,14 @@ def test_icon_alone_before_any_text_goes_to_the_next_line() -> None:
     assert [(line.kind, [token["at"] for token in line.icon_tokens]) for line in built.lines] == [("sentence", [0])]
 
 
+def test_a_big_picture_inside_text_is_a_figure_line_not_a_token() -> None:
+    big = f"<w:p><w:r><w:t>합성 그림을 본다.</w:t></w:r>{drawing_run('image1.png', FIGURE_SIZE)}</w:p>"
+
+    built = _build(big)
+
+    assert [(line.kind, line.icon_tokens) for line in built.lines] == [("sentence", []), ("figure", [])]
+
+
 def test_one_centimetre_figure_stays_a_figure_line() -> None:
     # N6-AC1: cx = 360,000(1.0cm)이면 아이콘이 아니다
     built = _build(p("합성 장갑을 낀다.") + f"<w:p>{drawing_run('icon1.png', 360_000)}</w:p>")

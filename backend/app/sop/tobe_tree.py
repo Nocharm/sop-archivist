@@ -433,13 +433,16 @@ class _Collector:
         inline = block.signals.get(INLINE_SIGNAL)
         at = inline.get("at") if isinstance(inline, dict) else None
         host = self._host
+        is_icon = md5 is not None and is_icon_block(block.signals)
         if isinstance(at, int) and host is not None and host[1].block_seq == self._last_text_seq and host[0] is target:
-            if md5 is not None:  # 글 속 그림 — 그 줄의 자리 토큰(아이콘인지는 N06 is_icon_size가 가린다)
+            if is_icon:  # 글 속 아이콘 — 그 줄의 자리 토큰(N6-R1). 글 속 큰 그림은 아래에서 그림 줄이 된다(U5)
                 host[1].tokens.append({"at": min(max(at, 0), len(host[1].text)), "md5": md5})
-            return
+                return
+            if md5 is None:
+                return
         if target is None:
             return
-        if md5 is not None and is_icon_block(block.signals):
+        if is_icon:
             # 그림만 든 문단의 아이콘은 줄이 아니다(N6-R1) — 그 마디의 바로 앞 글 줄 끝에, 없으면 뒤 글 줄 앞에 토큰으로
             host_line = next((line for line in reversed(target.lines) if has_visible_char(line.text)), None)
             if host_line is not None:

@@ -351,8 +351,8 @@ def _convert_row(draft: UnitDraft, row: Mapping[str, object], by_seq: Mapping[in
 def _attach_icon_tokens(
     lines: Sequence[AsisLineDraft], blocks: Sequence[SourceBlock], image_md5s: Mapping[int, str]
 ) -> set[int]:
-    """글 속 그림을 그 글이 든 줄에 토큰 {at, md5}로 — at은 줄 글 안 자리. 그림이 놓인 글자 자리(신호 inline)는 앞선 가장 가까운
-    그림 아닌 블록 글 안이다. 토큰을 단 그림 블록의 seq를 돌려준다. 아이콘인지(크기)는 _fold_icon_figures가 본다."""
+    """글 속 아이콘을 그 글이 든 줄에 토큰 {at, md5}로 — at은 줄 글 안 자리. 그림이 놓인 글자 자리(신호 inline)는 앞선 가장 가까운
+    그림 아닌 블록 글 안이다. 토큰은 아이콘(is_icon_size)만이다. 토큰을 단 그림 블록의 seq를 돌려준다."""
     attached: set[int] = set()
     placed: dict[int, list[tuple[AsisLineDraft, int, int, int]]] = {}  # 블록 seq → (줄, 범위 시작, 끝, 줄 글 안 시작)
     for line in lines:
@@ -364,6 +364,8 @@ def _attach_icon_tokens(
     for block in blocks:
         if block.kind != "figure":
             anchor = block.seq
+            continue
+        if not is_icon_block(block.signals):  # 큰 그림은 토큰이 아니다 — v1 줄의 그림 줄로 남는다(U5)
             continue
         at = read_figure_inline(block.signals)
         md5 = image_md5s.get(block.seq)
