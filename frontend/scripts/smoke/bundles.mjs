@@ -1,0 +1,137 @@
+// Smoke steps for the bundle list, the New bundle window and the frame every bundle screen shares (head row, three-step strip).
+// Run through ../pw-smoke-sop.mjs (ONLY="bundles:"). The seeded bundles are read only; what a step creates it deletes again.
+
+import { BASE, SEED_KO_TITLE, T, callApi, check, getText, koBundleId, runStep, wait } from "./common.mjs";
+
+const SMOKE_TITLE = "SYNTHETIC smoke bundle";
+const SMOKE_JUSTIFICATION = "Synthetic: made by the smoke run.";
+
+const readStages = (page) =>
+  page.locator('[data-testid^="stage-nav-"]').evaluateAll((els) => els.map((el) => [el.dataset.stage, el.textContent.replace(/^\d+/, "").trim(), el.getAttribute("aria-current")]));
+
+export async function run() {
+  await runStep("bundles: New bundle needs a language, then opens the three steps", {}, async ({ page, takeShot }) => {
+    let createdId = null;
+    try {
+      await page.goto(`${BASE}/`);
+      await wait(page, "bundles-new");
+      await page.locator('[data-testid="bundles-new"]').click();
+      await wait(page, "new-bundle");
+      const create = page.locator('[data-testid="new-bundle-create"]');
+      check("Create is off in the empty window", await create.isDisabled());
+      await page.locator('[data-testid="new-bundle-title"]').fill(SMOKE_TITLE);
+      const ko = page.locator('[data-testid="new-bundle-lang-ko"]');
+      const en = page.locator('[data-testid="new-bundle-lang-en"]');
+      check("no output language is picked by default", !(await ko.isChecked()) && !(await en.isChecked()));
+      check("Create stays off until a language is picked", await create.isDisabled());
+      const tip = (await page.locator('[data-testid="new-bundle-lang-tip"]').getAttribute("aria-label")) ?? "";
+      check("the language tip says it cannot be changed later", tip.includes("cannot be changed"), tip);
+      await en.check();
+      check("Create turns on once a language is picked", await create.isEnabled());
+      await page.locator('[data-testid="new-bundle-justification"]').fill(SMOKE_JUSTIFICATION);
+      await takeShot("bundle-new-window.png");
+      await create.click();
+      await page.waitForURL(/\/bundles\/\d+$/, { timeout: T });
+      createdId = Number(new URL(page.url()).pathname.split("/").pop());
+
+      // 묶음 첫 화면 = Documents 단계
+      await wait(page, "documents-empty");
+      check("the top bar shows the bundle title", (await getText(page, "top-bar-bundle-title")).includes(SMOKE_TITLE), await getText(page, "top-bar-bundle-title"));
+      check("the top bar shows the output language", (await getText(page, "top-bar-output-lang")).trim() === "English", await getText(page, "top-bar-output-lang"));
+      check("the head row shows code, title and language", /^BND-\d{4}$/.test((await getText(page, "bundle-code")).trim()) && (await getText(page, "bundle-title")).includes(SMOKE_TITLE) && (await getText(page, "bundle-output-lang")).trim() === "English");
+      check("the creator is the owner", (await getText(page, "bundle-my-role")).trim() === "Owner", await getText(page, "bundle-my-role"));
+      check("the bundle justification is shown", (await getText(page, "bundle-justification")).includes(SMOKE_JUSTIFICATION), await getText(page, "bundle-justification"));
+      const stages = await readStages(page);
+      check(
+        "the strip is Documents, Assign, Export with Documents current",
+        JSON.stringify(stages) === JSON.stringify([["documents", "Documents", "page"], ["assign", "Assign", null], ["export", "Export", null]]),
+        JSON.stringify(stages),
+      );
+      await takeShot("bundle-documents-empty.png");
+
+      await page.locator('[data-testid="stage-nav-assign"]').click();
+      await page.waitForURL(/\/bundles\/\d+\/assign$/, { timeout: T });
+      await wait(page, "assign-empty");
+      check("Assign is the current step on its page", (await page.locator('[data-testid="stage-nav-assign"]').getAttribute("aria-current")) === "page");
+      await page.locator('[data-testid="stage-nav-export"]').click();
+      await page.waitForURL(/\/bundles\/\d+\/export$/, { timeout: T });
+      await wait(page, "export-empty");
+      check("Export is the current step on its page", (await page.locator('[data-testid="stage-nav-export"]').getAttribute("aria-current")) === "page");
+
+      // 만든 묶음이 목록에 바로 보인다
+      await page.goto(`${BASE}/`);
+      await wait(page, `bundles-row-${createdId}`);
+      const row = await getText(page, `bundles-row-${createdId}`);
+      check("the new bundle is in the list with its language and role", row.includes(SMOKE_TITLE) && row.includes("English") && row.includes("Owner"), row);
+      check("the list now has three bundles", (await page.locator('[data-testid^="bundles-row-"]').count()) === 3);
+    } finally {
+      // 시드 그대로 남긴다 - 다음 실행의 시드 지문이 어긋나지 않게
+      if (createdId !== null) {
+        const bundle = await (await callApi(page, "GET", `/bundles/${createdId}`)).json();
+        const deleted = await callApi(page, "DELETE", `/bundles/${createdId}?revision=${bundle.revision}`);
+        check("the smoke bundle is deleted again", deleted.status() === 204, String(deleted.status()));
+      }
+    }
+  });
+
+  await runStep("bundles: the owner sees Members and Edit bundle", {}, async ({ page, takeShot }) => {
+    await page.goto(`${BASE}/bundles/${koBundleId}`);
+    await wait(page, "bundle-members");
+    check("the member count is on the button", (await getText(page, "bundle-members")).includes("2"), await getText(page, "bundle-members"));
+    await page.locator('[data-testid="bundle-members"]').click();
+    await wait(page, "members");
+    const rows = await page.locator('[data-testid^="members-row-"]').evaluateAll((els) => els.map((el) => el.dataset.testid.replace("members-row-", "")));
+    check("owner first, then the editor", JSON.stringify(rows) === JSON.stringify(["qa.member", "qa.lead"]), JSON.stringify(rows));
+    check("the owner can add and remove", (await page.locator('[data-testid="members-add"]').count()) === 1 && (await page.locator('[data-testid="members-remove-qa.lead"]').count()) === 1);
+    await takeShot("bundle-members.png");
+    await page.locator('[data-testid="members-close"]').click();
+    await page.locator('[data-testid="members"]').waitFor({ state: "detached", timeout: T });
+
+    await page.locator('[data-testid="bundle-edit"]').click();
+    await wait(page, "bundle-edit");
+    check("the title is ready to edit", (await page.locator('[data-testid="bundle-edit-title"]').inputValue()) === SEED_KO_TITLE);
+    const lang = await getText(page, "bundle-edit-lang");
+    check("the output language is shown but fixed", lang.includes("Korean") && lang.includes("Cannot be changed"), lang);
+    check("Save is off until something changes", await page.locator('[data-testid="bundle-edit-save"]').isDisabled());
+    await page.locator('[data-testid="bundle-edit-cancel"]').click();
+    await page.locator('[data-testid="bundle-edit"]').waitFor({ state: "detached", timeout: T });
+  });
+
+  await runStep("bundles: an editor reads the members and cannot edit the bundle", { devUser: "qa.lead" }, async ({ page }) => {
+    await page.goto(`${BASE}/bundles/${koBundleId}`);
+    await wait(page, "bundle-members");
+    check("the role reads Editor", (await getText(page, "bundle-my-role")).trim() === "Editor", await getText(page, "bundle-my-role"));
+    check("no Edit bundle for an editor", (await page.locator('[data-testid="bundle-edit"]').count()) === 0);
+    await page.locator('[data-testid="bundle-members"]').click();
+    await wait(page, "members");
+    check("the list is read only", (await page.locator('[data-testid="members-add"]').count()) === 0 && (await page.locator('[data-testid^="members-remove-"]').count()) === 0);
+    check("roles are plain text", (await getText(page, "members-role-qa.member")).trim() === "Owner", await getText(page, "members-role-qa.member"));
+  });
+
+  // 일부러 거절(403 · 404)을 보므로 콘솔 오류는 세지 않는다
+  await runStep("bundles: no New bundle without the permission, no bundle for a non-member", { devUser: "prod.member", allowConsoleErrors: true }, async ({ page, takeShot }) => {
+    await page.goto(`${BASE}/`);
+    await wait(page, "bundles-empty");
+    check("no New bundle button without bundle.create", (await page.locator('[data-testid="bundles-new"]').count()) === 0 && (await page.locator('[data-testid="bundles-empty-new"]').count()) === 0);
+    const created = await callApi(page, "POST", "/bundles", { devUser: "prod.member", data: { title: SMOKE_TITLE, output_lang: "ko" } });
+    check("the API refuses to create as well", created.status() === 403, String(created.status()));
+    const read = await callApi(page, "GET", `/bundles/${koBundleId}`, { devUser: "prod.member" });
+    check("a non-member gets 404 from the API", read.status() === 404, String(read.status()));
+    await page.goto(`${BASE}/bundles/${koBundleId}`);
+    await wait(page, "documents-missing");
+    check("a bundle that cannot be opened shows no strip and no title", (await page.locator('[data-testid="stage-nav"]').count()) === 0 && (await page.locator('[data-testid="top-bar-bundle-title"]').count()) === 0);
+    await takeShot("bundle-missing.png");
+  });
+
+  await runStep("bundles: v1 addresses are gone", { allowConsoleErrors: true }, async ({ page }) => {
+    for (const path of [`/bundles/${koBundleId}/classify`, `/bundles/${koBundleId}/outputs`, "/practice"]) {
+      await page.goto(`${BASE}${path}`);
+      await wait(page, "not-found");
+      check(`${path} is the not-found page`, (await page.locator('[data-testid="not-found-back"]').count()) === 1);
+    }
+    for (const path of ["/sop/bundles", `/bundles/${koBundleId}/units`, "/ai/jobs/recent"]) {
+      const response = await callApi(page, "GET", path);
+      check(`/api${path} is 404`, response.status() === 404, String(response.status()));
+    }
+  });
+}
