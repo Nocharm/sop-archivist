@@ -34,9 +34,9 @@ def test_auto_number_label_range_is_kept_with_its_source() -> None:
     result = _read(body, numbering=TEMPLATE_HEADING_LIST, styles=TEMPLATE_HEADING_STYLES)
 
     assert _signals(result) == [
-        ("1. 가", {"numbers": [[0, 2, "auto"]]}),
-        ("1.1. 나", {"numbers": [[0, 4, "auto"]]}),
-        ("1.1.1. 다", {"numbers": [[0, 6, "auto"]]}),
+        ("1. 가", {"numbers": [[0, 2, "auto"]], "style": "SYN Text 1"}),
+        ("1.1. 나", {"numbers": [[0, 4, "auto"]], "style": "SYN Text 2"}),
+        ("1.1.1. 다", {"numbers": [[0, 6, "auto"]], "style": "SYN Text 3"}),
     ]
 
 
@@ -64,8 +64,8 @@ def test_same_number_typed_after_the_auto_label_is_one_number() -> None:
     result = _read(body, numbering=TEMPLATE_HEADING_LIST, styles=TEMPLATE_HEADING_STYLES)
 
     assert _signals(result)[1:] == [
-        ("1.1. 1.1 목적", {"numbers": [[0, 8, "auto"]]}),
-        ("1.2. 9.9 다른 번호", {"numbers": [[0, 4, "auto"]]}),
+        ("1.1. 1.1 목적", {"numbers": [[0, 8, "auto"]], "style": "SYN Text 2"}),
+        ("1.2. 9.9 다른 번호", {"numbers": [[0, 4, "auto"]], "style": "SYN Text 2"}),
     ]
 
 
@@ -211,7 +211,8 @@ def test_toc_style_content_control_and_dot_leaders_are_separate_reasons() -> Non
 def test_toc_reasons_are_only_read_in_the_body() -> None:
     result = _read(p("본문 문장이다."), headers=[p("머리말 ........ 1", "TOC1")], styles=make_style("TOC1", "toc 1"))
 
-    assert _signals(result) == [("본문 문장이다.", {}), ("머리말 ........ 1", {})]
+    # 머리말 문단에는 목차 까닭이 없고 스타일 이름만 남는다(추출기 11)
+    assert _signals(result) == [("본문 문장이다.", {}), ("머리말 ........ 1", {"style": "toc 1"})]
 
 
 ICON = {"icon.png": TINY_PNG}
@@ -295,3 +296,21 @@ def test_figures_in_a_table_cell_keep_their_place_in_the_cell_text() -> None:
     assert cell_block.signals["paras"] == [0, 8, 16, 17]
     # 셋째 문단(그림만)은 그 문단 시작, 넷째는 번호 · 글 뒤(칸 글 끝)
     assert _figure_spots(result) == [("지  참", 12), ("조\n\n1", 16), ("서명", 22)]
+
+
+def test_style_name_is_kept_as_written_on_paragraphs_and_cells() -> None:
+    # 추출기 11 — 스타일 이름은 적힌 대소문자 그대로, 스타일이 없는 문단 · 칸에는 신호가 없다. 칸은 글이 있는 첫 문단의 것
+    styles = make_style("StepKor", "SYN_Process Step [Kor]") + make_style("Body", "SYN_Text contents") + make_style("Long", "x" * 300)
+    cell = p("", "Body") + p("저울을 켠다", "StepKor") + p("설명", "Body")
+    body = p("제목", "StepKor") + p("맨 문단") + p("긴 이름", "Long") + p("모르는 스타일", "Ghost") + make_grid_table(2, make_row([cell, "맨 칸"]))
+
+    result = _read(body, styles=styles)
+
+    assert [(block.text, block.signals.get("style")) for block in result.blocks] == [
+        ("제목", "SYN_Process Step [Kor]"),
+        ("맨 문단", None),
+        ("긴 이름", "x" * docx_reader.STYLE_NAME_MAX_CHARS),
+        ("모르는 스타일", "Ghost"),  # styles.xml에 없는 스타일은 styleId가 이름이다
+        ("\n저울을 켠다\n설명", "SYN_Process Step [Kor]"),
+        ("맨 칸", None),
+    ]

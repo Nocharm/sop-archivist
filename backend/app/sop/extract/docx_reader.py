@@ -57,6 +57,10 @@ WARNING_TRACKED_CHANGES_ACCEPTED = "tracked_changes_accepted"
 # 구조 신호의 열쇠와 값 — 뜻은 extract.types의 ExtractedBlock·ExtractedTable docstring
 SIGNAL_NUMBERS, SIGNAL_PARAS, SIGNAL_TOC, SIGNAL_INLINE = "numbers", "paras", "toc", "inline"
 SIGNAL_SIZE = "size"  # 그림 블록의 크기 {"cx", "cy"}(EMU) — 아이콘 판정(N06 is_icon_size)의 날값
+# 문단 스타일 이름(styles.xml의 w:name, 없으면 styleId — 적힌 대소문자 그대로). 칸 블록은 글이 있는 첫 문단의 것.
+# To-be 나무(tobe_tree)가 템플릿 스타일 꼬리([Kor] · [Eng]) · Appendix title · _Text <k>_ 를 읽는다
+SIGNAL_STYLE = "style"
+STYLE_NAME_MAX_CHARS = 100  # 신호에 남기는 스타일 이름 길이 — 블록마다 실리므로 조작한 긴 이름이 곱으로 불지 않게
 # VML style 길이 단위 → EMU(1pt = 12,700) — 그 밖의 단위(px 등)는 화면 해상도에 기대므로 읽지 않는다
 _VML_EMU_PER_UNIT = {"pt": 12_700, "in": 914_400, "cm": 360_000, "mm": 36_000}
 _VML_LENGTH_RE = re.compile(r"(?:^|;)\s*(width|height)\s*:\s*(\d+(?:\.\d+)?)\s*([a-z]*)\s*(?=;|$)", re.IGNORECASE)
@@ -257,6 +261,7 @@ class _ParaStyle:
     number: _ParaNumber | None
     is_caption: bool
     is_toc: bool = False  # Word 목차 스타일(toc 1 …)
+    name: str = ""  # 스타일 이름(적힌 대소문자 그대로, STYLE_NAME_MAX_CHARS까지) — 스타일이 걸리지 않은 문단은 ""
 
 
 @dataclass(frozen=True)
@@ -486,6 +491,7 @@ class _CellRecord:
     numbers: tuple[tuple[int, int, str], ...] = ()  # 칸 글 안 번호 라벨들의 (시작, 끝, 출처)
     para_starts: tuple[int, ...] = ()  # 칸 안 문단들의 시작 자리
     captions: tuple[tuple[int, int, int], ...] = ()  # 칸 안 안쪽 표의 캡션 줄 (시작, 끝, 안쪽 표 번호)
+    style_name: str = ""  # 글이 있는 첫 문단의 스타일 이름
 
 
 @dataclass
@@ -1144,7 +1150,8 @@ def _read_para_style(paragraph: Element, styles: dict[str, _Style]) -> _ParaStyl
     style_id = style_element.get(W_VAL) if style_element is not None else None
     chain = list(_iter_style_chain(style_id, styles))
     # styles.xml에 없는 스타일은 styleId를 이름 삼는다(Heading1·제목1처럼 이름이 id에 남는 경우가 많다)
-    name = (chain[0].name if chain and chain[0].name else style_id or "").strip().lower()
+    raw_name = (chain[0].name if chain and chain[0].name else style_id or "").strip()
+    name = raw_name.lower()
     heading_match = _HEADING_STYLE_RE.fullmatch(name)
     if heading_match is not None:
         heading_level: int | None = int(heading_match.group(1))
@@ -1157,7 +1164,7 @@ def _read_para_style(paragraph: Element, styles: dict[str, _Style]) -> _ParaStyl
     number = _read_para_number(_read_numbering(p_pr), style_id, chain)
     return _ParaStyle(
         heading_level=heading_level, number=number, is_caption=name == "caption",
-        is_toc=_TOC_STYLE_RE.fullmatch(name) is not None,
+        is_toc=_TOC_STYLE_RE.fullmatch(name) is not None, name=raw_name[:STYLE_NAME_MAX_CHARS],
     )
 
 
@@ -1407,6 +1414,7 @@ class _Collector:
         after: list[_Record] = []
         para_shapes: list[_CellPara] = []
         inner_tables: list[tuple[int, int]] = []  # (그 칸에서 표 앞에 있던 문단 수, 안쪽 표 번호)
+        style_name = ""
         for item, item_path in _iter_tagged(cell, path, _BLOCK_TAGS):
             if item.tag == W_P:
                 read, para_marks = self._read_runs(item, marks, host_marks)
@@ -1414,6 +1422,8 @@ class _Collector:
                 style = _read_para_style(item, self.styles)
                 text, is_unresolved, number = self._add_number(raw, style)
                 para_shapes.append(_read_cell_para(text, style, bool(read.figures)))
+                if not style_name and has_visible_char(text):
+                    style_name = style.name
                 if number is not None:
                     numbers.append((offset, offset + number[0], number[1]))
                 para_starts.append(offset)
@@ -1464,6 +1474,7 @@ class _Collector:
             numbers=tuple(numbers),
             para_starts=tuple(para_starts),
             captions=_find_cell_captions(cell_text, para_starts, para_shapes, inner_tables),
+            style_name=style_name,
         )
         return record, figures + after
 
@@ -1702,6 +1713,8 @@ class _BlockWriter:
                 signals[SIGNAL_NUMBERS] = [[0, *record.number]]
             if record.toc:
                 signals[SIGNAL_TOC] = list(record.toc)
+            if record.style.name:
+                signals[SIGNAL_STYLE] = record.style.name
             self._append(
                 record, KIND_PARAGRAPH, record.text,
                 heading_level=record.style.heading_level, flags=flags, signals=signals,
@@ -1739,6 +1752,8 @@ class _BlockWriter:
             signals[SIGNAL_NUMBERS] = [list(number) for number in record.numbers]
         if len(record.para_starts) > 1:
             signals[SIGNAL_PARAS] = list(record.para_starts)
+        if record.style_name:
+            signals[SIGNAL_STYLE] = record.style_name
         if record.captions:
             self._cell_captions.append((len(self.blocks), record.captions))
         self._append(
