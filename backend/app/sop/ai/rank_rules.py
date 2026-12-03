@@ -34,12 +34,19 @@ READING_NOTE = (
 # --- 입력 해시 (N12-R3) ---
 
 
-def compute_input_hash(group_text: str, candidates: Sequence[tuple[int, str]], example_ids: Sequence[int]) -> str:
-    """sha256(묶음 점수 글 + 후보 (마디 id, 섹션 글 해시) + 예시 id) — 추천을 물을 때와 작업이 읽을 때 같은 값이면 그 제안을 쓴다.
+def compute_input_hash(
+    group_text: str, candidates: Collection[tuple[int, str]], examples: Collection[Sequence[object]]
+) -> str:
+    """sha256(묶음 점수 글 + 후보 (마디 id, 섹션 글 해시)의 집합 + 예시 내용의 집합) — 추천을 물을 때와 작업이 읽을 때 같은 값이면
+    그 제안을 쓴다.
 
-    후보 차례 · 예시 차례도 값에 든다(차례가 바뀌면 다른 질문이다).
+    차례와 예시 id는 넣지 않는다 — 앞 묶음을 보내면 다음 묶음의 후보 차례(앞 묶음 가산)가 바뀌고 예시 행이 새 id로 다시 쓰이는데,
+    그것만으로 미리 받아 둔 AI 순위를 버리지 않게(사람이 막 그 묶음에 닿을 때). 예시는 내용(묶음 글 · 대상 칸)으로 견준다.
     """
-    body = json.dumps([group_text, [list(pair) for pair in candidates], list(example_ids)], ensure_ascii=False)
+    body = json.dumps(
+        [group_text, sorted([list(pair) for pair in candidates]), sorted([list(map(str, example)) for example in examples])],
+        ensure_ascii=False,
+    )
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 

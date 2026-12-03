@@ -2,6 +2,7 @@
 비슷한 예시 찾기(같은 언어 먼저 · 자기 답 빼기 · 묶음째 빼기 · N12-T2)."""
 
 import asyncio
+import time
 from collections.abc import Iterator
 
 import pytest
@@ -9,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db import SessionLocal
 from app.sop import examples, ingest, recommend
 from app.sop.examples import Example, build_example_index, find_examples, load_example_index
 from app.sop.extract import worker
@@ -212,13 +214,58 @@ def test_the_index_is_cached_until_a_row_changes(desk: Desk, monkeypatch: pytest
     assert len(builds) == 1
 
     _save(desk, [{"kind": "group", "id": desk.groups["7.1"]}], [_node(desk, "ch1/1.1")])
-    index = run_in_session(load_example_index)
+    index = run_in_session(lambda session: load_example_index(session, wait=True))
 
     assert len(builds) == 2 and len(index.examples) == 1
     own = desk.groups["7.1"]
     text = index.examples[0].asis_text
     assert find_examples(index, text, "en", exclude_group_id=own) == []  # 자기 답은 보지 않는다
     assert [example.group_id for example in find_examples(index, text, "en")] == [own]
+
+
+def test_a_stale_index_answers_at_once_and_is_rebuilt_in_the_background(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 추천 요청은 예시 색인 짓기를 기다리지 않는다(G16) — 짓기가 0.5초 걸려도 지난 색인으로 바로 답하고 뒤에서 짓는다
+    real = examples.build_example_index
+
+    def slow(*args: object) -> object:
+        time.sleep(0.5)
+        return real(*args)  # type: ignore[arg-type]
+
+    async def go() -> tuple[float, int, int, int]:
+        async with SessionLocal() as session:
+            first = await load_example_index(session)
+        monkeypatch.setattr(examples, "build_example_index", slow)
+        async with SessionLocal() as session:
+            session.add(MappingExample(
+                source="bundle", bundle_id=desk.bundle_id, group_id=desk.groups["7.1"], lang="en", asis_text="zero the balance",
+                target_kind="deleted",
+            ))
+            await session.commit()
+        started = time.perf_counter()
+        async with SessionLocal() as session:
+            stale = await load_example_index(session)
+        took = time.perf_counter() - started
+        await examples.wait_for_rebuild()
+        async with SessionLocal() as session:
+            fresh = await load_example_index(session)
+        return took, len(first.examples), len(stale.examples), len(fresh.examples)
+
+    took, first, stale, fresh = asyncio.run(go())
+
+    assert took < 0.3, took
+    assert (first, stale, fresh) == (0, 0, 1)
+
+
+def test_saving_again_keeps_unchanged_example_rows(desk: Desk) -> None:
+    _save(desk, [{"kind": "group", "id": desk.groups["7.1"]}], [_node(desk, "ch1/1.1")])
+    _save(desk, [{"kind": "group", "id": desk.groups["7.2"]}], [_node(desk, "ch1/1.2")])
+    before = {row.group_id: row.id for row in _examples(desk.bundle_id)}
+
+    _save(desk, [{"kind": "document", "id": desk.asis}], [_node(desk, "ch3")])  # 문서째 — 7.1 · 7.2는 제 행이 있어 그대로
+    after = {row.group_id: row.id for row in _examples(desk.bundle_id)}
+
+    assert after[desk.groups["7.1"]] == before[desk.groups["7.1"]] and after[desk.groups["7.2"]] == before[desk.groups["7.2"]]
+    assert len(after) > 2  # 물려받은 묶음들은 새 행
 
 
 def test_the_one_off_script_rebuilds_every_bundle(desk: Desk) -> None:

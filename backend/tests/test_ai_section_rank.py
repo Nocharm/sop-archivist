@@ -18,10 +18,11 @@ from app.settings import settings
 from app.sop import examples, ingest, recommend
 from app.sop.ai.runner import run_jobs_until_idle
 from app.sop.ai.section_rank_job import SectionRankHandler
+from app.sop.recommend import RankInput
 from app.sop.constants import AI_PRIORITY_BACKGROUND, AI_PRIORITY_USER
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
-from app.sop.models import AiJob, AiSuggestion
+from app.sop.models import AiJob, AiSuggestion, MappingExample
 from tests.access_helpers import add_grant, run_in_session
 from tests.fake_ai import FakeAi
 from tests.sop_helpers import OUTSIDER, OWNER
@@ -236,7 +237,12 @@ def test_replies_and_logs_carry_no_text_or_score(client: TestClient, ai_on: Fake
     _run_jobs()
     answered = _ask(second, *KEYS, focus="7.1")
     ai_on.chat = lambda data: "NOT JSON — Weigh the sample on the pan"
-    second.save("7.1", "ch1/1.1")  # 예시가 바뀌어 다시 묻는다 — 이번에는 깨진 답
+
+    async def drop_suggestions(session: AsyncSession) -> None:
+        await session.execute(AiSuggestion.__table__.delete())
+        await session.commit()
+
+    run_in_session(drop_suggestions)  # 제안이 없어 다시 묻는다 — 이번에는 깨진 답
     failed_ask = _ask(second, *KEYS, focus="7.2")
     _run_jobs()
     failed = _ask(second, *KEYS, focus="7.2")
@@ -266,3 +272,47 @@ def test_recent_requests_show_the_section_rank_to_members_only(desk: Desk, ai_on
     assert request["jobs"]["done"] == 2 and request["finished_at"] is not None and request["requested_by_me"] is True
     assert request["bundle_id"] == desk.bundle_id and request["background"] is False
     assert other["requests"] == []
+
+
+def test_saving_the_group_before_keeps_the_next_groups_ready_suggestion(desk: Desk, ai_on: FakeAi) -> None:
+    # 미리 받아 둔 AI 순위는 사람이 그 묶음에 닿을 때 버려지지 않는다 — 앞 묶음을 다시 저장해도(같은 대상, 사유만 고침) 예시 내용 ·
+    # 후보 집합이 그대로면 해시가 같다(예시 행 · id도 그대로, 후보 차례는 해시에 없다)
+    desk.save("7.1", "ch1/1.1")
+    _ask(desk, *KEYS, focus="7.2")
+    _run_jobs()
+    assert _ask(desk, *KEYS, focus="7.2")["ai"] == {"state": "ready"}
+    jobs = len(_jobs())
+    example_ids = run_in_session(lambda session: _scalars(session, select(MappingExample.id).order_by(MappingExample.id)))
+
+    revision = desk.client.get(f"/api/bundles/{desk.bundle_id}", headers=OWNER).json()["revision"]
+    body = {"revision": revision, "ops": [{
+        "op": "set", "sources": [{"kind": "group", "id": desk.groups["7.1"]}],
+        "targets": [{"kind": "node", "node_id": desk.node("ch1/1.1")}], "justification_extra": "SYNTHETIC note",
+    }]}
+    saved = desk.client.post(f"/api/bundles/{desk.bundle_id}/mappings/save", json=body, headers=OWNER)
+    assert saved.status_code == 200 and saved.json()["changed"] is True
+    asyncio.run(examples.wait_for_rebuild())
+    after = _ask(desk, *KEYS, focus="7.2")
+
+    assert run_in_session(lambda session: _scalars(session, select(MappingExample.id).order_by(MappingExample.id))) == example_ids
+    assert after["ai"] == {"state": "ready"} and len(_jobs()) == jobs  # 다시 묻지 않는다
+    assert _candidates(after, desk, "7.2")[0]["basis"][0] == "ai"
+
+
+def test_partial_groups_and_groups_without_candidates_are_not_asked(desk: Desk, ai_on: FakeAi) -> None:
+    asis = desk.client.get(f"/api/bundles/{desk.bundle_id}/asis", headers=OWNER).json()["documents"][0]
+    group = next(item for item in asis["groups"] if item["key"] == "7.2")
+    line = next(item["id"] for item in group["lines"] if item["lang"] == "en" and item["kind"] != "heading")
+    revision = desk.client.get(f"/api/bundles/{desk.bundle_id}", headers=OWNER).json()["revision"]
+    body = {"revision": revision, "ops": [{"op": "set", "sources": [{"kind": "line", "id": line}], "targets": [{"kind": "node", "node_id": desk.node("ch1/1.2")}]}]}
+    assert desk.client.post(f"/api/bundles/{desk.bundle_id}/mappings/save", json=body, headers=OWNER).status_code == 200
+
+    _ask(desk, "7.2", "7.3", focus="7.2")
+
+    asked = {group_id for job in _jobs() for group_id in job.group_ids}
+    assert desk.groups["7.2"] not in asked and desk.groups["7.3"] in asked  # 화면이 보낸 것으로 치는 Partial은 묻지 않는다
+    empty = RankInput(
+        group_id=1, document_id=1, lang="en", score_text="x", prompt_text="x", text_found=[], examples=[], input_hash="h",
+        is_unassigned=True,
+    )
+    assert not empty.should_ask  # 글자 겹침 후보가 없으면 고를 것이 없다

@@ -28,7 +28,7 @@ from app.sop.ai.rank_rules import compute_input_hash, hash_section_text, merge_a
 from app.sop.ai.runner import is_section_rank_on
 from app.sop.asis_groups import is_content_line, pick_visible_lines
 from app.sop.axis import filter_candidates_with_flag
-from app.sop.constants import AI_KIND_SECTION_RANK, ASIS_SIDE, TARGET_NODE, TOBE_SIDE
+from app.sop.constants import AI_KIND_SECTION_RANK, ASIS_SIDE, SOURCE_LINE, TARGET_NODE, TOBE_SIDE
 from app.sop.examples import Example, find_examples, load_example_index, pick_group_lang
 from app.sop.mapping_rules import MappingRow, SourceKey, SourceRef, index_rows, resolve_targets
 from app.sop.models import AiSuggestion, AsisGroup, AsisLine, Bundle, Document, Extraction, Mapping, TobeLine, TobeNode
@@ -307,7 +307,7 @@ async def _load_group_lines(session: AsyncSession, group_ids: Collection[int]) -
     if not group_ids:
         return lines_of
     for line in await session.execute(
-        select(AsisLine.group_id, AsisLine.kind, AsisLine.lang, AsisLine.text, AsisLine.is_noise, AsisLine.number_hidden_len)
+        select(AsisLine.id, AsisLine.group_id, AsisLine.kind, AsisLine.lang, AsisLine.text, AsisLine.is_noise, AsisLine.number_hidden_len)
         .where(AsisLine.group_id.in_(list(group_ids)))
         .order_by(AsisLine.document_id, AsisLine.order_index, AsisLine.id)
     ):
@@ -383,11 +383,23 @@ class RankInput:
     text_found: list[tuple[int, tuple[str, ...]]]
     examples: list[Example]
     input_hash: str
-    is_assigned: bool  # 묶음 머리에 사람이 확정한 대상이 있다(묶음 · 문서 행) — 이미 보낸 묶음은 AI에 묻지 않는다
+    is_unassigned: bool  # 묶음 머리에도 그 안 줄에도 사람이 확정한 대상이 없다 — 보낸 묶음(배정 · Split · Partial)은 AI에 묻지 않는다
+
+    @property
+    def should_ask(self) -> bool:
+        """AI에 물을 묶음 — 미배정이고, 내용 글과 글자 겹침 후보가 있다(후보가 없으면 고를 것이 없다)."""
+        return self.is_unassigned and bool(self.score_text) and bool(self.text_found)
 
 
-async def _build_rank_inputs(session: AsyncSession, bundle: Bundle, ranked: _Ranked) -> list[RankInput]:
-    index = await load_example_index(session)
+def _is_unassigned(group_id: int, document_id: int, lines: Sequence[Any], rows_by_source: dict[SourceKey, list[MappingRow]]) -> bool:
+    """묶음 머리(묶음 · 문서 행)에도 그 안 줄 자신의 행에도 확정이 없다 — 화면이 보낸 것으로 치는 Split · Partial도 빼려고 줄까지 본다."""
+    if resolve_targets(SourceRef(line_id=None, group_id=group_id, document_id=document_id), rows_by_source):
+        return False
+    return not any(rows_by_source.get((SOURCE_LINE, line.id)) for line in lines)
+
+
+async def _build_rank_inputs(session: AsyncSession, bundle: Bundle, ranked: _Ranked, *, wait_for_examples: bool) -> list[RankInput]:
+    index = await load_example_index(session, wait=wait_for_examples)
     inputs = []
     for job, found in zip(ranked.jobs, ranked.found, strict=True):
         lines = ranked.lines_of.get(job.group_id, [])
@@ -395,13 +407,12 @@ async def _build_rank_inputs(session: AsyncSession, bundle: Bundle, ranked: _Ran
         examples = find_examples(index, job.text, lang, exclude_group_id=job.group_id)
         candidates = [(node_id, ranked.cached.text_hashes.get(node_id, "")) for node_id, _ in found]
         document_id = ranked.document_of[job.group_id]
-        head = resolve_targets(SourceRef(line_id=None, group_id=job.group_id, document_id=document_id), ranked.rows_by_source)
         inputs.append(RankInput(
             group_id=job.group_id, document_id=document_id, lang=lang, score_text=job.text,
             prompt_text=" ".join(line.text for line, _ in pick_visible_lines(lines, bundle.output_lang) if is_content_line(line)),
             text_found=found, examples=examples,
-            input_hash=compute_input_hash(job.text, candidates, [example.id for example in examples]),
-            is_assigned=bool(head),
+            input_hash=compute_input_hash(job.text, candidates, [example.content for example in examples]),
+            is_unassigned=_is_unassigned(job.group_id, document_id, lines, ranked.rows_by_source),
         ))
     return inputs
 
@@ -409,9 +420,10 @@ async def _build_rank_inputs(session: AsyncSession, bundle: Bundle, ranked: _Ran
 async def load_rank_inputs(
     session: AsyncSession, bundle: Bundle, group_ids: Collection[int], tobe_doc_ids: Collection[int]
 ) -> list[RankInput]:
-    """AI 작업(section_rank)이 읽는 입력 — 추천 요청이 해시를 견줄 때와 같은 길이다(같은 묶음 · 같은 거름이면 같은 해시)."""
+    """AI 작업(section_rank)이 읽는 입력 — 추천 요청이 해시를 견줄 때와 같은 길이다(같은 묶음 · 같은 거름이면 같은 해시).
+    작업은 뒤에서 도니 예시 색인이 낡았으면 다시 지을 때까지 기다린다(추천 요청은 기다리지 않는다)."""
     ranked = await _rank_groups(session, bundle, group_ids, tobe_doc_ids, AI_CANDIDATE_LIMIT)
-    return await _build_rank_inputs(session, bundle, ranked)
+    return await _build_rank_inputs(session, bundle, ranked, wait_for_examples=True)
 
 
 # --- 추천 (N8-R6 · N12-R6 · R7) ---
@@ -428,12 +440,12 @@ async def _schedule_ai(
     session: AsyncSession, bundle: Bundle, inputs: Sequence[RankInput], ready: Collection[int], *,
     login_id: str, focus_group_id: int | None, tobe_doc_ids: Collection[int],
 ) -> AiState:
-    """맞는 제안이 없는 미배정 묶음을 작업으로 쌓고 응답의 ai.state를 정한다(N12-R6).
+    """맞는 제안이 없는 미배정 묶음(글자 겹침 후보가 있는 것)을 작업으로 쌓고 응답의 ai.state를 정한다(N12-R6).
 
     대기 · 실행 중인 묶음은 다시 쌓지 않고, 마지막 작업이 실패한 묶음은 AI_FAILED_RETRY_SECONDS가 지나야 다시 쌓는다. 사람이 고른
     묶음(focus)이 든 덩이를 사람 순위로, 나머지는 미리 돌리기 순위로 쌓고, 이미 미리 돌리기로 줄 선 focus는 순위를 올린다.
     """
-    wanted = [item for item in inputs if item.group_id not in ready and not item.is_assigned and item.score_text]
+    wanted = [item for item in inputs if item.group_id not in ready and item.should_ask]
     if not wanted:
         return "ready"
     job_state = await load_group_job_state(
@@ -477,7 +489,8 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
             ai=AiStateOut(state="off"),
         )
     ranked = await _rank_groups(session, bundle, body.group_ids, body.tobe_doc_ids, AI_CANDIDATE_LIMIT)
-    inputs = await _build_rank_inputs(session, bundle, ranked)
+    # 예시 색인이 저장으로 낡았으면 지난 색인으로 답하고 뒤에서 다시 짓는다 — 추천은 예시 짓기를 기다리지 않는다(G16)
+    inputs = await _build_rank_inputs(session, bundle, ranked, wait_for_examples=False)
     suggestions = await _load_suggestions(session, [item.group_id for item in inputs])
     items = []
     ready: set[int] = set()

@@ -530,6 +530,24 @@ describe("AssignBoard", () => {
     ]);
   });
 
+  it("moving within the chunk does not reload the list but tells the server the picked group for the AI job (N12-R6)", async () => {
+    api.getRecommendations.mockResolvedValue({ ...suggest([4, 2]), ai: { state: "pending" } });
+    await mount();
+    await click("assign-group-101");
+    await flush();
+    expect(api.getRecommendations).toHaveBeenCalledTimes(1);
+
+    await press("KeyJ", "j");
+    await flush();
+
+    expect(cursor()).toBe(102);
+    expect(api.getRecommendations.mock.calls.map((call) => call[1])).toEqual([
+      { group_ids: GROUP_IDS, tobe_doc_ids: [], focus_group_id: 101 },
+      { group_ids: [102], tobe_doc_ids: [], focus_group_id: 102 }, // 그 묶음 하나만 - 덩이는 다시 묻지 않는다
+    ]);
+    expect(find("assign-recommend")?.dataset.loading).toBeUndefined();
+  });
+
   it("while suggestions reload after a save the list is dimmed and only a tree pick is sent", async () => {
     api.getRecommendations.mockResolvedValueOnce(suggest([4]));
     const reload = defer<Recommendations>();

@@ -7,10 +7,12 @@
 - 묶음 쪽 글은 섹션 추천의 묶음 점수 글(section_rank.build_group_score_text), To-be 쪽 라벨은 Excel Step No.
   (export_rows.format_step_no)를 쓴다 — 둘째 구현을 두지 않는다.
 - 찾기는 섹션 추천과 같은 글자 3-gram TF-IDF 코사인(section_rank.build_section_index · score_sections)이다. 색인은 프로세스 메모리에
-  두고(단일 워커) 열쇠 (max(id), 행 수)가 바뀌면 다시 짓는다. 점수는 이 모듈 밖으로 나가지 않는다.
+  두고(단일 워커) 열쇠 (max(id), 행 수)가 바뀌면 다시 짓는다 — 추천 요청은 지난 색인으로 답하고 뒤에서 짓는다. 점수는 이 모듈 밖으로
+  나가지 않는다.
 """
 
 import asyncio
+import logging
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -19,6 +21,7 @@ import numpy as np
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db import SessionLocal
 from app.sop.asis_groups import OTHER_LANG, is_content_line, pick_visible_lines
 from app.sop.constants import ASIS_SIDE, EXAMPLE_SOURCE_BUNDLE, EXAMPLE_SOURCE_SEED, TARGET_NODE
 from app.sop.export_rows import format_step_no
@@ -34,6 +37,8 @@ from app.sop.mapping_rules import (
 from app.sop.models import AsisGroup, AsisLine, Bundle, Document, Mapping, MappingExample, TobeLine, TobeNode
 from app.sop.section_rank import SectionEntry, SectionIndex, build_group_score_text, build_section_index, score_sections
 from app.sop.tobe_tree import build_section_text, list_section_nodes
+
+logger = logging.getLogger(__name__)
 
 READY_STATUS = "ready"
 EXAMPLE_TEXT_MAX = 1000  # 예시 묶음 글(asis_text) 상한(자)
@@ -188,22 +193,19 @@ def _plan_group_examples(group_id: int, document_id: int, lines: Sequence[Any], 
     return plans
 
 
-async def refresh_examples(session: AsyncSession, bundle_id: int, group_ids: Collection[int]) -> int:
-    """그 번호 묶음들의 예시를 지우고 지금 매핑으로 다시 쓴다 — 쓴 행 수. 커밋은 부른 쪽이 한다(그 쓰기와 같은 트랜잭션).
+def _read_example_key(row: MappingExample) -> tuple[object, ...]:
+    """예시 행의 내용 — 같은 내용이면 행(과 id)을 그대로 둔다."""
+    return (
+        row.group_id, row.source, row.lang, row.asis_text, row.target_kind, row.tobe_kind, row.tobe_label, row.tobe_title,
+        row.tobe_head,
+    )
 
-    매핑을 바꾸는 서비스(mappings 저장 · 되돌리기 · As-is 대상 지우기, N16 줄 손질, N13 씨앗 가져오기)가 바뀐 묶음 id로 부른다.
-    지금 없는 묶음 id(지워진 묶음)는 예시만 걷힌다.
-    """
-    ids = sorted(set(group_ids))
-    if not ids:
-        return 0
-    for chunk in _iter_chunks(ids):
-        await session.execute(
-            delete(MappingExample).where(MappingExample.bundle_id == bundle_id, MappingExample.group_id.in_(chunk))
-        )
+
+async def _plan_rows(session: AsyncSession, bundle_id: int, ids: Sequence[int]) -> list[MappingExample]:
+    """그 묶음들의 지금 매핑으로 지을 예시 행(아직 세션에 넣지 않는다). 지금 없는 묶음 · 묶음 밖 묶음은 행이 없다."""
     bundle = (await session.execute(select(Bundle.output_lang, Bundle.is_seed).where(Bundle.id == bundle_id))).one_or_none()
     if bundle is None:
-        return 0
+        return []
     groups = []
     for chunk in _iter_chunks(ids):
         groups.extend((await session.execute(
@@ -215,7 +217,7 @@ async def refresh_examples(session: AsyncSession, bundle_id: int, group_ids: Col
             )
         )).all())
     if not groups:
-        return 0
+        return []
     by_source = index_rows((await session.execute(
         select(Mapping.id, Mapping.source_kind, Mapping.source_id, Mapping.target_kind, Mapping.target_node_id, Mapping.position)
         .where(Mapping.bundle_id == bundle_id)
@@ -247,9 +249,40 @@ async def refresh_examples(session: AsyncSession, bundle_id: int, group_ids: Col
             target_kind=plan.target.kind, tobe_kind=brief.doc_kind if brief else None, tobe_label=brief.label[:100] if brief else "",
             tobe_title=brief.title[:500] if brief else "", tobe_head=brief.head if brief else "",
         ))
-    session.add_all(rows)
+    return rows
+
+
+async def refresh_examples(session: AsyncSession, bundle_id: int, group_ids: Collection[int]) -> int:
+    """그 번호 묶음들의 예시를 지금 매핑에 맞춘다 — 내용이 그대로인 행은 두고(id도 그대로), 달라진 행만 지우고 더한다. 맞춘 뒤 그
+    묶음들의 예시 행 수를 돌려준다. 커밋은 부른 쪽이 한다(그 쓰기와 같은 트랜잭션).
+
+    매핑을 바꾸는 서비스(mappings 저장 · 되돌리기 · As-is 대상 지우기, N16 줄 손질, N13 씨앗 가져오기)가 바뀐 묶음 id로 부른다.
+    지금 없는 묶음 id(지워진 묶음)는 예시만 걷힌다. 행을 두는 까닭: 예시 id가 그대로면 색인을 다시 짓지 않고, 그 예시를 본
+    AI 제안의 입력 해시도 그대로다(해시는 예시 내용으로 견주지만 색인 열쇠는 id다).
+    """
+    ids = sorted(set(group_ids))
+    if not ids:
+        return 0
+    existing: dict[tuple[object, ...], list[MappingExample]] = {}
+    for chunk in _iter_chunks(ids):
+        for row in await session.scalars(
+            select(MappingExample).where(MappingExample.bundle_id == bundle_id, MappingExample.group_id.in_(chunk))
+        ):
+            existing.setdefault(_read_example_key(row), []).append(row)
+    planned = await _plan_rows(session, bundle_id, ids)
+    fresh = []
+    for row in planned:
+        same = existing.get(_read_example_key(row))
+        if same:
+            same.pop()
+        else:
+            fresh.append(row)
+    stale = [row.id for rows in existing.values() for row in rows]
+    for chunk in _iter_chunks(stale):
+        await session.execute(delete(MappingExample).where(MappingExample.id.in_(chunk)))
+    session.add_all(fresh)
     await session.flush()
-    return len(rows)
+    return len(planned)
 
 
 async def refresh_document_examples(
@@ -287,6 +320,11 @@ class Example:
     tobe_label: str
     tobe_title: str
 
+    @property
+    def content(self) -> tuple[str, str, str, str, str]:
+        """프롬프트에 실리는 내용 — AI 입력 해시가 id 대신 이것으로 견준다(같은 확정을 새 id로 다시 써도 같은 질문이다)."""
+        return (self.asis_text, self.target_kind, self.tobe_kind or "", self.tobe_label, self.tobe_title)
+
 
 @dataclass(frozen=True)
 class ExampleIndex:
@@ -312,7 +350,7 @@ def build_example_index(key: tuple[int, int], examples: Sequence[Example]) -> Ex
 
 
 _INDEX: ExampleIndex | None = None
-_INDEX_LOCK = asyncio.Lock()
+_REBUILD: asyncio.Task[None] | None = None
 
 
 def clear_example_index() -> None:
@@ -321,26 +359,65 @@ def clear_example_index() -> None:
     _INDEX = None
 
 
-async def load_example_index(session: AsyncSession) -> ExampleIndex:
-    """예시 색인 — 열쇠 (max(id), 행 수)가 같으면 캐시를 쓴다. 저장마다 행이 지워지고 새 id로 쓰이므로 둘 중 하나가 바뀐다."""
+async def _read_index_key(session: AsyncSession) -> tuple[int, int]:
+    max_id, count = (await session.execute(select(func.max(MappingExample.id), func.count(MappingExample.id)))).one()
+    return int(max_id or 0), int(count or 0)
+
+
+async def _build_index_now(session: AsyncSession, key: tuple[int, int]) -> ExampleIndex:
     global _INDEX
-    async with _INDEX_LOCK:
-        max_id, count = (await session.execute(select(func.max(MappingExample.id), func.count(MappingExample.id)))).one()
-        key = (int(max_id or 0), int(count or 0))
-        if _INDEX is not None and _INDEX.key == key:
-            return _INDEX
-        examples = [
-            Example(*row)
-            for row in await session.execute(
-                select(
-                    MappingExample.id, MappingExample.bundle_id, MappingExample.group_id, MappingExample.lang,
-                    MappingExample.asis_text, MappingExample.target_kind, MappingExample.tobe_kind, MappingExample.tobe_label,
-                    MappingExample.tobe_title,
-                ).order_by(MappingExample.id)
-            )
-        ]
-        _INDEX = await asyncio.to_thread(build_example_index, key, examples)
-        return _INDEX
+    examples = [
+        Example(*row)
+        for row in await session.execute(
+            select(
+                MappingExample.id, MappingExample.bundle_id, MappingExample.group_id, MappingExample.lang,
+                MappingExample.asis_text, MappingExample.target_kind, MappingExample.tobe_kind, MappingExample.tobe_label,
+                MappingExample.tobe_title,
+            ).order_by(MappingExample.id)
+        )
+    ]
+    built = await asyncio.to_thread(build_example_index, key, examples)
+    _INDEX = built
+    return built
+
+
+async def _rebuild_in_background() -> None:
+    """뒤에서 색인을 다시 짓는다 — 자기 짧은 세션으로. 실패하면 지난 색인을 그대로 쓰고 다음 요청이 다시 띄운다."""
+    try:
+        async with SessionLocal() as session:
+            key = await _read_index_key(session)
+            if _INDEX is None or _INDEX.key != key:
+                await _build_index_now(session, key)
+    except Exception as exc:  # noqa: BLE001 -- 뒤 작업이라 올릴 곳이 없다. 메시지에 글이 실릴 수 있어 클래스 이름만 남긴다
+        logger.error("example index rebuild failed: error=%s", type(exc).__name__)
+
+
+def _schedule_rebuild() -> None:
+    global _REBUILD
+    if _REBUILD is None or _REBUILD.done():
+        _REBUILD = asyncio.create_task(_rebuild_in_background())
+
+
+async def wait_for_rebuild() -> None:
+    """뒤에서 짓는 색인을 기다린다 — 시험이 결정적으로 보려고."""
+    if _REBUILD is not None:
+        await _REBUILD
+
+
+async def load_example_index(session: AsyncSession, *, wait: bool = False) -> ExampleIndex:
+    """예시 색인 — 열쇠 (max(id), 행 수)가 같으면 캐시를 쓴다.
+
+    열쇠가 바뀌었으면(저장이 예시를 바꿈): wait이면 지금 다시 짓고(AI 작업 — 뒤에서 도니 기다려도 된다), 아니면 지난 색인을 그대로
+    돌려주고 뒤에서 다시 짓는다(추천 요청 — 화면이 예시 짓기를 기다리지 않게, 행 5천 개면 약 1초다). 지은 색인이 아직 없으면 지금 짓는다.
+    """
+    key = await _read_index_key(session)
+    current = _INDEX
+    if current is not None and current.key == key:
+        return current
+    if wait or current is None:
+        return await _build_index_now(session, key)
+    _schedule_rebuild()
+    return current
 
 
 def find_examples(

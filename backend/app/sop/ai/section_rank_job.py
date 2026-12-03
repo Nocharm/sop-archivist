@@ -78,7 +78,7 @@ class SectionRankHandler:
         tobe_doc_ids = tuple(int(doc_id) for doc_id in (job.payload or {}).get("tobe_doc_ids", ()))
         inputs = await load_rank_inputs(session, bundle, list(job.group_ids), tobe_doc_ids)
         done = await _load_suggestion_hashes(session, [item.group_id for item in inputs])
-        todo = [item for item in inputs if item.score_text and not item.is_assigned and done.get(item.group_id) != item.input_hash]
+        todo = [item for item in inputs if item.should_ask and done.get(item.group_id) != item.input_hash]
         briefs = await load_node_briefs(
             session, {node_id for item in todo for node_id, _ in item.text_found}, bundle.output_lang, PROMPT_HEAD_TEXT
         )

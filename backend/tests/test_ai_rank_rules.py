@@ -112,14 +112,17 @@ def test_the_payload_carries_groups_with_their_candidates() -> None:
 # --- N12-R3 입력 해시 ---
 
 
-def test_the_hash_changes_with_text_candidates_or_examples() -> None:
-    base = compute_input_hash("weigh the sample", [(1, "a"), (2, "b")], [10])
+def test_the_hash_follows_the_content_not_the_order_or_ids() -> None:
+    example = ("weigh the sample", "node", "WI", "Chapter 2, 2.1", "Weigh")
+    base = compute_input_hash("weigh the sample", [(1, "a"), (2, "b")], [example])
 
-    assert base == compute_input_hash("weigh the sample", [(1, "a"), (2, "b")], [10])
+    # 앞 묶음 가산으로 후보 차례만 바뀌거나, 같은 확정이 새 id로 다시 쓰여도 같은 질문이다
+    assert base == compute_input_hash("weigh the sample", [(2, "b"), (1, "a")], [example])
     assert len({
         base,
-        compute_input_hash("weigh the sample!", [(1, "a"), (2, "b")], [10]),
-        compute_input_hash("weigh the sample", [(2, "b"), (1, "a")], [10]),
-        compute_input_hash("weigh the sample", [(1, "a"), (2, "c")], [10]),
-        compute_input_hash("weigh the sample", [(1, "a"), (2, "b")], [11]),
-    }) == 5
+        compute_input_hash("weigh the sample!", [(1, "a"), (2, "b")], [example]),
+        compute_input_hash("weigh the sample", [(1, "a"), (3, "b")], [example]),
+        compute_input_hash("weigh the sample", [(1, "a"), (2, "c")], [example]),
+        compute_input_hash("weigh the sample", [(1, "a"), (2, "b")], [(*example[:3], "Chapter 3", "Weigh")]),
+        compute_input_hash("weigh the sample", [(1, "a"), (2, "b")], []),
+    }) == 6
