@@ -1,7 +1,7 @@
 // 관리 화면 - 왼쪽 세로 메뉴(권한 아래 역할·부여·기록·조회를 펼쳐 둔다)와 오른쪽 본문. 권한 없는 탭은 렌더하지 않고, 탭이 하나도 없으면 홈으로 보낸다.
 "use client";
 
-import { Activity, Bot, Factory, FileStack, MessageSquareText, RefreshCw, ShieldCheck, type LucideIcon } from "lucide-react";
+import { Activity, Bot, Factory, FileStack, MessageSquareText, RefreshCw, Shapes, ShieldCheck, type LucideIcon } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
@@ -12,13 +12,14 @@ import { AiPanel } from "@/components/admin/ai-panel";
 import { AxisPanel } from "@/components/admin/axis-panel";
 import { BatchRunsPanel } from "@/components/admin/batch-runs-panel";
 import { HrSyncPanel } from "@/components/admin/hr-sync-panel";
+import { IconsPanel } from "@/components/admin/icons-panel";
 import { JustificationsPanel } from "@/components/admin/justifications-panel";
 import { TemplatesPanel } from "@/components/admin/templates-panel";
 import { hasPermission, type PermissionKey } from "@/lib/access";
 import { useI18n } from "@/lib/i18n";
 import { useMe } from "@/lib/session";
 
-type AdminTabKey = "access" | "directory" | "batch" | "ai" | "justifications" | "axis" | "templates";
+type AdminTabKey = "access" | "directory" | "batch" | "ai" | "justifications" | "axis" | "templates" | "icons";
 type AccessSubKey = "roles" | "grants" | "audit";
 
 interface AdminTab {
@@ -36,14 +37,15 @@ const ADMIN_TABS: AdminTab[] = [
   { key: "justifications", permission: "reference.manage", Icon: MessageSquareText },
   { key: "axis", permission: "reference.manage", Icon: Factory },
   { key: "templates", permission: "reference.manage", Icon: FileStack },
+  { key: "icons", permission: "reference.manage", Icon: Shapes },
 ];
 
-// 왼쪽 메뉴의 묶음 - 권한 · 운영 · 참조 자료. 참조 자료에는 지금 사유 목록 · 공장/기기 · 템플릿이 있고, 아이콘 사전 · 씨앗은 그 모듈이 탭을 더한다
+// 왼쪽 메뉴의 묶음 - 권한 · 운영 · 참조 자료. 참조 자료에는 지금 사유 목록 · 공장/기기 · 템플릿 · 아이콘 사전이 있고, 씨앗은 그 모듈이 탭을 더한다
 type NavGroup = "people" | "ops" | "reference";
 const NAV_GROUPS: readonly { group: NavGroup; tabs: readonly AdminTabKey[] }[] = [
   { group: "people", tabs: ["access"] },
   { group: "ops", tabs: ["directory", "batch", "ai"] },
-  { group: "reference", tabs: ["justifications", "axis", "templates"] },
+  { group: "reference", tabs: ["justifications", "axis", "templates", "icons"] },
 ];
 
 const ACCESS_SUBS: AccessSubKey[] = ["roles", "grants", "audit"];
@@ -169,6 +171,7 @@ function AdminContent() {
           {activeTab.key === "justifications" && <JustificationsPanel />}
           {activeTab.key === "axis" && <AxisPanel />}
           {activeTab.key === "templates" && <TemplatesPanel />}
+          {activeTab.key === "icons" && <IconsPanel />}
         </div>
       </div>
     </div>
