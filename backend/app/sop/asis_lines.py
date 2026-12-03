@@ -314,10 +314,10 @@ def build_asis_lines(
     lines = [_convert_row(draft, row, by_seq) for draft, row in zip(drafts, rows, strict=True)]
     _attach_icon_tokens(lines, blocks, image_md5s)
     table_drafts = _build_table_drafts(blocks, tables, build_source_inputs(blocks, tables).bands)
-    if read_rows:
-        lines = _merge_row_tables(lines, {table.table_index for table in table_drafts if table.read_as == READ_ROWS})
     for line in lines:
         line.opener = find_opener(line)
+    if read_rows:
+        lines = _merge_row_tables(lines, {table.table_index for table in table_drafts if table.read_as == READ_ROWS})
     return AsisBuild(lines=lines, tables=table_drafts)
 
 
@@ -431,33 +431,55 @@ def _build_table_drafts(
 
 
 def _merge_row_tables(lines: list[AsisLineDraft], row_tables: Collection[int]) -> list[AsisLineDraft]:
-    """rows 표의 칸 줄을 행마다 한 줄로 — 칸 글을 ROW_JOINER로 잇고, 자리 · 번호 칸 · 잡음은 행의 첫 칸 줄에서 온다.
-    캡션 · 그림 · 표 자리 줄은 그대로 둔다. 행 줄의 언어는 이은 글의 언어(글자가 없으면 neutral)다."""
+    """rows 표의 칸 줄을 행마다 언어별로 한 줄씩 — 언어 L의 칸 줄과 언어 없는 칸 줄(숫자 · 기호뿐)을 칸 차례대로 ROW_JOINER로
+    잇는다. 언어 없는 칸뿐인 행은 neutral 줄 하나다. 한 행을 한 언어로 몰면 다른 언어 Bundle의 보기 · Excel에서 행이 통째로
+    사라진다(그 Bundle에 다른 줄이 있으면 대체 언어도 켜지지 않는다). 자리 · 번호 칸 · 잡음은 그 줄의 첫 칸 줄, 여는 번호는
+    든 칸 줄 가운데 첫 것이다. 캡션 · 그림 · 표 자리 줄은 그대로 둔다."""
     if not row_tables:
         return lines
-    merged: list[AsisLineDraft] = []
-    rows: dict[tuple[int, int], AsisLineDraft] = {}
+    members: dict[tuple[int, int], list[AsisLineDraft]] = {}
     for line in lines:
-        key = (line.table_index, line.row_index)
-        if line.kind != "cell" or line.table_index not in row_tables or line.row_index is None:
+        if _is_row_cell(line, row_tables):
+            members.setdefault((line.table_index, line.row_index), []).append(line)
+    built = {key: _build_row_lines(cells) for key, cells in members.items()}
+    merged: list[AsisLineDraft] = []
+    for line in lines:
+        if not _is_row_cell(line, row_tables):
             merged.append(line)
             continue
-        row = rows.get(key)
-        if row is None:
-            row = rows[key] = AsisLineDraft(
-                kind=line.kind, part=line.part, lang=line.lang, text=line.text, number=line.number,
-                number_hidden_len=line.number_hidden_len, number_source=line.number_source, is_noise=line.is_noise,
-                noise_kind=line.noise_kind, is_ref=line.is_ref, block_seq=line.block_seq, xml_path=line.xml_path,
-                table_index=line.table_index, row_index=line.row_index, col_index=None, spans=list(line.spans),
-                icon_tokens=list(line.icon_tokens),
-            )
-            merged.append(row)
-            continue
-        shift = len(row.text) + len(ROW_JOINER)
-        row.text = f"{row.text}{ROW_JOINER}{line.text}"
-        row.spans.extend(line.spans)
-        row.icon_tokens.extend({"at": int(token["at"]) + shift, "md5": token["md5"]} for token in line.icon_tokens)
-        row.is_ref = row.is_ref or line.is_ref
-    for row in rows.values():
-        row.lang = detect_language(row.text) or NEUTRAL
+        for row_line, first in built[(line.table_index, line.row_index)]:
+            if first is line:  # 행 줄은 그 첫 칸 줄 자리에 선다
+                merged.append(row_line)
     return merged
+
+
+def _is_row_cell(line: AsisLineDraft, row_tables: Collection[int]) -> bool:
+    return line.kind == "cell" and line.table_index in row_tables and line.row_index is not None
+
+
+def _build_row_lines(cells: Sequence[AsisLineDraft]) -> list[tuple[AsisLineDraft, AsisLineDraft]]:
+    """한 행의 칸 줄 → (행 줄, 그 첫 칸 줄) 목록. 언어 없는 칸은 글에 글자가 없는 칸(detect_language None)이다."""
+    neutral = {id(cell) for cell in cells if detect_language(cell.text) is None}
+    langs = list(dict.fromkeys(cell.lang for cell in cells if id(cell) not in neutral and cell.lang != NEUTRAL))
+    groups = (
+        [(lang, [cell for cell in cells if id(cell) in neutral or cell.lang == lang]) for lang in langs]
+        if langs else [(NEUTRAL, list(cells))]
+    )
+    return [(_join_row(lang, members), members[0]) for lang, members in groups]
+
+
+def _join_row(lang: str, cells: Sequence[AsisLineDraft]) -> AsisLineDraft:
+    first = cells[0]
+    text, spans, tokens = "", [], []
+    for cell in cells:
+        shift = len(text) + (len(ROW_JOINER) if text else 0)
+        text = f"{text}{ROW_JOINER}{cell.text}" if text else cell.text
+        spans.extend(list(span) for span in cell.spans)
+        tokens.extend({"at": int(token["at"]) + shift, "md5": token["md5"]} for token in cell.icon_tokens)
+    return AsisLineDraft(
+        kind=first.kind, part=first.part, lang=lang, text=text, number=first.number,
+        number_hidden_len=first.number_hidden_len, number_source=first.number_source, is_noise=first.is_noise,
+        noise_kind=first.noise_kind, is_ref=any(cell.is_ref for cell in cells), block_seq=first.block_seq,
+        xml_path=first.xml_path, table_index=first.table_index, row_index=first.row_index, col_index=None, spans=spans,
+        icon_tokens=tokens, opener=next((cell.opener for cell in cells if cell.opener), None),
+    )

@@ -114,3 +114,17 @@ def test_tables_record_their_depth() -> None:
     depths = {table.table_index: table.depth for table in built.tables}
     assert sorted(depths.values()) == [1, 1, 1, 1, 2, 3]
     assert [table.read_as for table in built.tables if table.depth == 1].count(READ_HEADING) == 3
+
+
+def test_a_mixed_short_table_row_becomes_one_line_per_language() -> None:
+    # 한 행을 한 언어로 몰면 다른 언어 Bundle에서 행이 사라진다 — 언어마다 그 언어 칸과 글자 없는 칸("25 %")을 잇는다
+    built = _build(h("7.4 합성 점검", 2) + table(["항목", "Item", "값"], ["무게", "Weight", "25 %"], ["30 %", "40 %", "50 %"]))
+
+    rows = [(line.lang, line.text, line.row_index) for line in built.lines if line.table_index == 0 and line.kind == "cell"]
+
+    assert [table.read_as for table in built.tables] == [READ_ROWS]
+    assert rows == [
+        ("ko", f"항목{ROW_JOINER}값", 0), ("en", "Item", 0),
+        ("ko", f"무게{ROW_JOINER}25 %", 1), ("en", f"Weight{ROW_JOINER}25 %", 1),
+        ("neutral", f"30 %{ROW_JOINER}40 %{ROW_JOINER}50 %", 2),  # 글자 없는 칸뿐인 행은 neutral 줄 하나
+    ]

@@ -234,3 +234,29 @@ def test_page_header_and_footer_lines_are_ungrouped(client: TestClient) -> None:
     assert [(line["part"], line["text"]) for line in hidden] == [
         ("header", "SOP-QA-0101"), ("header", "3.0"), ("footer", "CONFIDENTIAL"),
     ]
+
+
+@pytest.mark.parametrize("output_lang", ["ko", "en"])
+def test_a_mixed_short_table_shows_its_rows_in_either_bundle(client: TestClient, output_lang: str) -> None:
+    bundle = create_bundle(client, output_lang=output_lang)
+    data = build_docx(
+        p("7.1 합성 무게를 잰다.") + p("7.1 Weigh the synthetic sample.")
+        + tbl([["항목", "Item", "값"], ["무게", "Weight", "25 %"]])
+    )
+    document = _upload(client, bundle["id"], data, "SYNTHETIC_SOP-QA-0101 Mixed table.docx")
+
+    lines = _groups(_get_asis(client, bundle["id"]), document["id"])["7.1"]
+
+    expected = {"ko": ["항목 | 값", "무게 | 25 %"], "en": ["Item", "Weight | 25 %"]}[output_lang]
+    assert [line["text"] for line in lines if line["kind"] == "cell"] == expected
+    assert not any(line.get("lang_fallback") for line in lines)
+
+
+def test_a_korean_body_with_an_english_footer_is_warned_in_an_english_bundle(client: TestClient) -> None:
+    # 머리말 · 꼬리말은 묶음 밖이라 보기에 나오지 않는다 — 경고도 같은 줄만 센다(is_outside_flow)
+    bundle = create_bundle(client, output_lang="en")
+    data = build_docx(p("7.1 합성 무게를 잰다.") + p("결과를 적는다."), footers=[p("CONFIDENTIAL")])
+
+    document = _upload(client, bundle["id"], data, "SYNTHETIC_SOP-QA-0101 Footer.docx")
+
+    assert [warning["detail"] for warning in document["warnings"]] == [{"output_lang": "en", "shown_lang": "ko"}]

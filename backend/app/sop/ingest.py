@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.settings import settings
 from app.sop.asis import write_asis_build
-from app.sop.asis_groups import find_fallback_lang
+from app.sop.asis_groups import find_fallback_lang, is_outside_flow
 from app.sop.asis_lines import AsisBuild, build_asis_lines
 from app.sop.constants import ASIS_SIDE, DOC_KINDS, MEMBER_ROLES
 from app.sop.doc_meta import HeaderFields, detect_header_fields, detect_language_layout
@@ -96,11 +96,11 @@ def find_output_language_warning(
 ) -> dict[str, object] | None:
     """문서에 묶음 출력 언어의 줄이 하나도 없으면 경고 — 그 문서는 다른 언어 줄로 대신 보인다(N2-R8 · N3-R5).
 
-    As-is는 잡음 아닌 줄의 언어로 본다 — 보기가 묶음마다 다른 언어로 대신 보이는 조건(asis_groups.find_fallback_lang)과 같다.
+    As-is는 묶음 줄기 안 줄(잡음 · 머리말 · 꼬리말 · 각주 밖, is_outside_flow)의 언어로 본다 — 보기가 묶음마다 다른 언어로 대신 보이는 조건(asis_groups.find_fallback_lang)과 같다.
     To-be는 아직 줄이 없어 언어 배치로 본다(한쪽 언어뿐인 배치가 출력 언어와 다를 때).
     """
     if asis is not None:
-        shown = find_fallback_lang((line.lang for line in asis.lines if not line.is_noise), output_lang)
+        shown = find_fallback_lang((line.lang for line in asis.lines if not is_outside_flow(line)), output_lang)
     else:
         only = _ONLY_LANGUAGE.get(lang_layout or "")
         shown = only if only != output_lang else None

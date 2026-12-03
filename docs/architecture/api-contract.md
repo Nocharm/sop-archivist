@@ -154,7 +154,7 @@ type DocumentWarning =
 
 ## 3. As-is 줄 · 번호 묶음 — `/api/bundles/{id}/asis`
 
-As-is 문서는 Ready가 되는 업로드 트랜잭션에서 줄로 쪼개지고(v1 쪼개기 규칙 2를 옮긴 `asis_lines.build_asis_line_rows`) 번호 묶음으로 묶인다(`asis_groups.derive_group_keys`). 묶음 열쇠는 번호 앞 세 마디(`7.4.1.2` → `7.4.1`)이고, 번호 없는 줄은 언어 · 표 안팎 · 표 깊이와 상관없이 문서 차례로 바로 앞 열쇠를 이어받는다. 첫 여는 번호 앞은 `(front)`. 같은 열쇠는 문서 어디에서 나와도 한 묶음이다(한/영 반쪽 문서도 `#2` 없음). 글머리표 · 지역 목록 번호(`1)` `a.` `가.` `(1)` `①`) · 칸 라벨(`A-1`)은 묶음을 열지 않는다. 잡음 줄(목차 · 표지 앞부분 · 개정 이력)과 쪽 머리말 · 꼬리말 줄(추출기가 본문 뒤에 읽는다)은 어느 묶음에도 들지 않는다(`asis_groups.is_outside_flow`).
+As-is 문서는 Ready가 되는 업로드 트랜잭션에서 줄로 쪼개지고(v1 쪼개기 규칙 2를 옮긴 `asis_lines.build_asis_line_rows`) 번호 묶음으로 묶인다(`asis_groups.derive_group_keys`). 묶음 열쇠는 번호 앞 세 마디(`7.4.1.2` → `7.4.1`)이고, 번호 없는 줄은 언어 · 표 안팎 · 표 깊이와 상관없이 문서 차례로 바로 앞 열쇠를 이어받는다. 첫 여는 번호 앞은 `(front)`. 같은 열쇠는 문서 어디에서 나와도 한 묶음이다(한/영 반쪽 문서도 `#2` 없음). 글머리표 · 지역 목록 번호(`1)` `a.` `가.` `(1)` `①`) · 칸 라벨(`A-1`)은 묶음을 열지 않는다. 잡음 줄(목차 · 표지 앞부분 · 개정 이력)과 머리말 · 꼬리말 · 각주 · 미주 줄(추출기가 본문 뒤에 읽는다)은 어느 묶음에도 들지 않는다(`asis_groups.is_outside_flow`) — 각주 글도 묶음 · Excel에 가지 않는다.
 
 | 경로 | 누가 | 입력 | 응답 |
 |---|---|---|---|
@@ -167,7 +167,7 @@ interface AsisDocument {
   version: string;
   title: string;
   groups: AsisGroup[];        // 문서 안 차례(열쇠가 처음 나온 자리)
-  ungrouped_lines?: AsisLine[];   // with_hidden일 때만 — 어느 묶음에도 들지 않는 줄(잡음 · 머리말 · 꼬리말, hidden: true, noise_kind · part)
+  ungrouped_lines?: AsisLine[];   // with_hidden일 때만 — 어느 묶음에도 들지 않는 줄(잡음 · 머리말 · 꼬리말 · 각주 · 미주, hidden: true, noise_kind · part)
 }
 
 interface AsisGroup {
@@ -182,7 +182,7 @@ interface AsisLine {
   id: number;
   kind: "heading" | "sentence" | "cell" | "figure" | "caption";
   lang: "ko" | "en" | "neutral";
-  text: string;               // 번호를 품은 원문(행으로 읽는 표는 칸 글을 " | "로 이은 행 하나)
+  text: string;               // 번호를 품은 원문(행으로 읽는 표는 행마다 언어별로 그 언어 칸과 글자 없는 칸을 " | "로 이은 줄)
   number: string | null;      // 번호 칸 값("7.4.1.2" · "•" · "1)")
   icon_tokens: { at: number; md5: string }[];   // 글 속 그림 — at은 text 안 자리. 이름 · 아이콘 판정은 N06
   block_seq: number;          // 첫 블록 — 원본 보기(N9-R14)가 그 문단으로 간다
@@ -195,7 +195,7 @@ interface AsisLine {
 ```
 
 - **보이는 줄**(`asis_groups.pick_visible_lines`): 묶음 출력 언어 줄과 `neutral` 줄. 묶음 안에 출력 언어 줄이 없고 다른 언어 줄만 있으면 그 묶음만 다른 언어로 보이고 줄에 `lang_fallback`이 붙는다(문서에 출력 언어 줄이 하나도 없으면 모든 묶음이 그렇다 — 문서 경고 `no_output_language_lines`와 같은 조건). 잡음 줄과 데이터 표 자리 줄(글 없음)은 늘 뺀다.
-- `with_hidden=1`: 묶음마다 다른 언어 줄을 문서 차례대로 끼워 싣고(`hidden: true`), 어느 묶음에도 들지 않는 줄(잡음 · 머리말 · 꼬리말)은 문서의 `ungrouped_lines`에 싣는다. 다른 언어 보기를 켤 때 쓴다.
+- `with_hidden=1`: 묶음마다 다른 언어 줄을 문서 차례대로 끼워 싣고(`hidden: true`), 어느 묶음에도 들지 않는 줄(잡음 · 머리말 · 꼬리말 · 각주 · 미주)은 문서의 `ungrouped_lines`에 싣는다. 다른 언어 보기를 켤 때 쓴다.
 - 문서 줄(`Document.counts`)의 `{lines, groups}`가 같은 묶음 표를 센다.
 - 최악 합성 묶음(As-is 약 7,200줄 · 묶음 1,310개, `scripts/synthetic_worst.py`)에서 로컬 sqlite 기준 약 0.08초 · 0.9MB(`with_hidden` 약 0.09초 · 1.7MB) — `tests/test_asis_scale.py`(slow)가 500ms · 5MB를 지킨다.
 

@@ -206,8 +206,8 @@ def test_ac7_number_only_cell_opens_the_row_and_its_inner_tables() -> None:
     groups = _group_texts(_build("S_STEP_TABLE"))
 
     assert groups["7.2.1"][:2] == ["7.2.1", "합성 노즐을 세척한다."]
-    # 바깥 칸의 안쪽 표(깊이 2)와 그 안의 표(깊이 3, 짧은 값 표라 행 줄 하나) 줄까지 7.2.1이다
-    assert {"합성 안쪽 항목", "합성 깊이3 값 | Synthetic depth three"} <= set(groups["7.2.1"])
+    # 바깥 칸의 안쪽 표(깊이 2)와 그 안의 표(깊이 3, 짧은 값 표라 행 줄 — 언어마다 하나) 줄까지 7.2.1이다
+    assert {"합성 안쪽 항목", "합성 깊이3 값", "Synthetic depth three"} <= set(groups["7.2.1"])
     assert "• 합성 밸브를 연다." in groups["7.2.2"]
     assert list(groups) == ["7", "7.2", "7.2.1", "7.2.2", "7.3"]
 
@@ -242,19 +242,21 @@ def test_ac10_bullets_in_tables_follow_the_open_key() -> None:
     assert "• 합성 노즐을 닦는다." in groups["7.3"] and "• Wipe the synthetic nozzle." in groups["7.3"]
 
 
-def test_page_header_and_footer_lines_stay_out_of_groups() -> None:
-    # 추출기는 머리말 · 꼬리말을 본문 뒤에 읽는다 — 끝 묶음에 붙거나 그 안 "3.0" 칸이 묶음을 열지 않는다
+def test_header_footer_and_note_lines_stay_out_of_groups() -> None:
+    # 추출기는 머리말 · 꼬리말 · 각주 · 미주를 본문 뒤에 읽는다 — 끝 묶음에 붙거나 그 안 "3.0" 칸이 묶음을 열지 않는다.
+    # 각주 글은 그래서 어느 묶음(· Excel)에도 들지 않는다
     lines = [
         Line(kind="heading", number="7.1", text="7.1 합성"), Line(text="합성 글"),
         Line(kind="cell", text="3.0", part="header"), Line(text="CONFIDENTIAL", part="footer"),
-        Line(text="합성 각주 글", part="footnote"),
+        Line(text="합성 각주 글", part="footnote"), Line(text="합성 미주 글", part="endnote"),
+        Line(text="합성 글상자 글", part="textbox"),
     ]
     for line in lines:
         line.opener = find_opener(line)
 
     plans = plan_groups(lines, "ko")
 
-    assert [(plan.key, plan.line_indices) for plan in plans] == [("7.1", [0, 1, 4])]
+    assert [(plan.key, plan.line_indices) for plan in plans] == [("7.1", [0, 1, 6])]
 
 
 def test_noise_lines_join_no_group() -> None:

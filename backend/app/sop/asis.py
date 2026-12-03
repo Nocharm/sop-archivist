@@ -136,7 +136,7 @@ async def load_bundle_asis(session: AsyncSession, bundle: Bundle, *, with_hidden
     """묶음의 As-is 문서 전부를 한 번에(N3-R6) — 배정 화면 첫 그림이 이 응답 하나로 그려진다(G17).
 
     줄은 묶음 출력 언어로 보이는 것만(pick_visible_lines), 잡음과 표 자리 줄은 뺀다. with_hidden이면 묶음마다 다른 언어 줄도
-    싣고(`hidden: true`), 어느 묶음에도 들지 않는 줄(잡음 · 쪽 머리 · 꼬리)은 문서의 `ungrouped_lines`에 싣는다. 응답이 크므로 Pydantic 모델을 거치지
+    싣고(`hidden: true`), 어느 묶음에도 들지 않는 줄(잡음 · 머리말 · 꼬리말 · 각주 · 미주)은 문서의 `ungrouped_lines`에 싣는다. 응답이 크므로 Pydantic 모델을 거치지
     않고 dict로 짓는다 — 꼴은 api-contract.md §As-is.
     """
     documents = list(await session.execute(
