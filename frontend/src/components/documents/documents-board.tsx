@@ -26,12 +26,16 @@ import {
   type DocumentWrite,
   type SopDocument,
 } from "@/lib/api-documents";
+import { listAxisValues } from "@/lib/api-axis";
+import { hasPermission } from "@/lib/access";
 import { humanizeApiError } from "@/lib/api-errors";
 import { loadBundle, readBundleRevision, setBundleRevision, useBundle } from "@/lib/bundle-store";
 import { useI18n } from "@/lib/i18n";
 import { genId } from "@/lib/id";
 import { buildUploadItems, decideUploadRevision, pickFiles, sendInOrder, type UploadItem, type UploadPatch } from "@/lib/upload-model";
+import { useLoaded } from "@/lib/use-loaded";
 import { useDocuments } from "@/lib/use-documents";
+import { useMe } from "@/lib/session";
 
 interface PendingDelete {
   document: SopDocument;
@@ -42,6 +46,9 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
   const { t } = useI18n();
   const { bundle } = useBundle(bundleId);
   const docs = useDocuments(bundleId);
+  const me = useMe();
+  // 공장 · 기기 고르는 목록 - 읽지 못해도 문서 줄은 그대로 돈다(고르기만 잠긴다)
+  const axisValues = useLoaded((signal) => listAxisValues(signal)).data?.values ?? null;
   const [uploads, setUploads] = useState<UploadItem[]>([]);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -158,6 +165,8 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
                     key={document.id}
                     document={document}
                     canWrite={canWrite}
+                    axisValues={axisValues}
+                    canManageAxis={hasPermission(me, "reference.manage")}
                     onSave={(change) => saveDocument(document, change)}
                     onDelete={() => void handleDelete(document)}
                   />

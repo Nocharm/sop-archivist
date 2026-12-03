@@ -287,6 +287,7 @@ const MAPPINGS: Mappings = {
   documents: [{ id: 1, targets: [] }, { id: 2, targets: [] }],
   groups: [state(101, "assigned", [target(2, "group", "node", 1), target(12, "group", "node", 2)]), state(102, "unassigned"), state(103, "assigned", [target(null, "group", "deleted", 3)]), state(201, "unassigned", [], null, 2)],
   progress: { groups: 4, assigned: 2, split: 0, partial: 0, unassigned: 2 },
+  axis_undecided_asis: 0,
 };
 
 describe("mapping view", () => {

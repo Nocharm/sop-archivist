@@ -24,6 +24,17 @@ export type DocumentWarning =
   /** To-be 섹션 나무 - 본문 글 앞의 숫자가 열었을 수 있는 마디 수와 그 경로(다섯까지). 마디는 그대로다 */
   | { kind: "suspicious_section_number"; detail: { count: number; paths: string[] } };
 
+/** 문서에 고른 공장 · 기기 - 서버가 이름까지 싣는다(N07). source: template(표) · title(제목) · both · human(사람이 저장), 못 읽었으면 null */
+export interface DocumentAxis {
+  plants: { id: number; name: string }[];
+  instruments: { id: number; name: string }[];
+  source: "template" | "title" | "both" | "human" | null;
+  /** 목록에 없는 To-be 표 값(날값) - 사람에게만 보인다 */
+  raw: string | null;
+  /** As-is의 제목 짐작이 아직 확인 전이다("제목에서 찾음 - 확인") */
+  needs_review: boolean;
+}
+
 export interface SopDocument {
   id: number;
   side: DocSide;
@@ -39,9 +50,10 @@ export interface SopDocument {
   lang_layout: string | null;
   uploaded_by: string;
   uploaded_at: string;
-  /** 템플릿 점수(N05) · 공장/기기(N07) - 그 모듈이 들어오기 전에는 null */
+  /** 템플릿 점수(N05) - 그 모듈이 들어오기 전에는 null */
   template: Record<string, unknown> | null;
-  axis: Record<string, unknown> | null;
+  /** 공장 · 기기(N07) - 읽은 문서만(받지 않았거나 실패한 문서는 null) */
+  axis: DocumentAxis | null;
   /** 수 - Ready인 To-be 문서는 `{nodes}`(섹션 나무의 마디 수), 그 밖에는 null(As-is 줄 · 묶음 · 아이콘 수는 그 모듈이 더한다) */
   counts: Record<string, unknown> | null;
 }
@@ -64,6 +76,9 @@ export interface DocumentUpdateInput {
   version?: string;
   title?: string;
   kind?: DocKind;
+  /** 값 목록의 id - 빈 목록은 "공통"(거르지 않음). 저장하면 출처가 human이 된다 */
+  axis_plants?: number[];
+  axis_instruments?: number[];
 }
 
 export function listDocuments(bundleId: number, signal?: AbortSignal): Promise<DocumentList> {
