@@ -17,6 +17,7 @@ from typing import Literal
 
 from app.sop.extract.aux_compare import convert_with_markitdown
 from app.sop.extract.docx_reader import read_docx
+from app.sop.extract.template_read import read_template_facts
 from app.sop.extract.types import ExtractionRejected, ExtractLimits, ExtractResult
 
 # 결과를 받은 뒤·terminate 뒤 자식이 스스로 끝나기를 기다리는 시간(초) — 넘기면 kill한다
@@ -43,12 +44,13 @@ class WorkerResult:
 
 
 def run_extraction(data: bytes, file_format: str, limits: ExtractLimits) -> WorkerResult:
-    """메인 추출(자식 쪽, 순수) — 받지 않는 파일은 예외 대신 rejected로 돌려준다."""
+    """메인 추출(자식 쪽, 순수) — 받지 않는 파일은 예외 대신 rejected로 돌려준다. 받은 파일은 템플릿 사실(N5-R1)도 같은 자식에서 읽는다."""
     try:
         result = _READERS[file_format](data, limits)
     except ExtractionRejected as error:
         return WorkerResult("rejected", error.code, None, None, None)
-    return WorkerResult("ok", "", result, None, None)
+    facts = read_template_facts(data, result)
+    return WorkerResult("ok", "", replace(result, template_facts=dict(facts)), None, None)
 
 
 def run_aux_conversion(data: bytes, file_format: str) -> WorkerResult:
