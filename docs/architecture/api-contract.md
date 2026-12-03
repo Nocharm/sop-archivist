@@ -1,6 +1,6 @@
 # API 계약 (v2)
 
-프런트와 백엔드가 맞춘 v2 API 계약이다. **API를 더하거나 바꾸는 모듈이 같은 커밋에서 그 절을 더한다**(착수 결정 K8). 지금은 묶음 · 문서 절이 있다. 옛 v1 AI 계약은 태그 `v1-final`의 이 파일에 있다.
+프런트와 백엔드가 맞춘 v2 API 계약이다. **API를 더하거나 바꾸는 모듈이 같은 커밋에서 그 절을 더한다**(착수 결정 K8). 지금은 묶음 · 문서 · To-be 섹션 나무 절이 있다. 옛 v1 AI 계약은 태그 `v1-final`의 이 파일에 있다.
 
 공통:
 
@@ -92,7 +92,7 @@ interface Member {
 | `POST /bundles/{id}/documents` | owner · editor | multipart `file`(파일 하나) · `side`(`"asis"` \| `"tobe"`) | 201 `{document: Document, bundle_revision}` |
 | `PATCH /documents/{id}` | owner · editor | `{revision, doc_no?, version?, title?, kind?}` (하나는 있어야 한다, 모르는 칸은 422) | `{document, bundle_revision}` |
 | `GET /documents/{id}/impact` | owner · editor | — | `{mappings: n}` — 지우면 함께 지워지는 매핑 수 |
-| `DELETE /documents/{id}?revision=N` | owner · editor | — | `{bundle_revision}` — 문서와 원본 · 추출 · 블록 · 표 · 그림 행, 그 문서를 가리키는 매핑까지(CASCADE) |
+| `DELETE /documents/{id}?revision=N` | owner · editor | — | `{bundle_revision}` — 문서와 원본 · 추출 · 블록 · 표 · 그림 행 · To-be 마디와 줄, 그 문서를 가리키는 매핑까지(CASCADE) |
 | `GET /documents/{id}/images/{md5}` | 구성원 | `If-None-Match` 선택 | 그림 바이트 그대로(`ETag: "<md5>"`, `Cache-Control: private, max-age=86400`, 304). 래스터(png · jpeg · gif · bmp · tiff · webp)는 그 형식, 그 밖(EMF · WMF · SVG …)은 `application/octet-stream` — 화면이 EMF · WMF를 바꿔 그린다 |
 
 업로드:
@@ -125,12 +125,14 @@ interface Document {
   uploaded_at: string;
   template: null;            // 템플릿 점수 {score, kind_guess, checks, asked} — N05가 채운다
   axis: null;                // 공장 · 기기 {plants, instruments, source} — N07이 채운다
-  counts: null;              // {lines, groups, nodes, icons_unnamed} — N03 · N04 · N06이 채운다
+  counts: { nodes: number } | null;   // Ready인 To-be 문서: 섹션 나무의 마디 수(3절). 그 밖에는 null — lines · groups · icons_unnamed는 N03 · N06이 더한다
 }
 
 type DocumentWarning =
   | { kind: "tracked_changes_accepted"; detail: { insertions: number; deletions: number; moves: number; format_changes: number; total: number } }
-  | { kind: "no_output_language_lines"; detail: { output_lang: "ko" | "en"; shown_lang: "ko" | "en" } };
+  | { kind: "no_output_language_lines"; detail: { output_lang: "ko" | "en"; shown_lang: "ko" | "en" } }
+  | { kind: "duplicate_path"; detail: { count: number; paths: string[] } }   // To-be: 같은 언어에 같은 경로가 또 나온 마디 수와 그 경로(다섯까지)
+  | { kind: "no_sections"; detail: {} };                                      // To-be: 조항 · Chapter 표가 없어 문서 전체가 마디 하나
 ```
 
 - `no_output_language_lines`: 문서에 묶음 출력 언어의 줄이 하나도 없다(`lang_layout`이 `en_only`인데 묶음이 `ko`, 또는 그 반대 — `ingest.find_output_language_warning`). 그 문서는 다른 언어 줄로 대신 보인다.
@@ -147,10 +149,79 @@ type DocumentWarning =
 | 404 | `image_not_found` | 그 문서에 없는 그림(MD5) | — |
 | 409 | `revision_conflict` | `PATCH` · `DELETE`의 `revision`이 지금과 다름 | 묶음 절과 같다 |
 
-## 3. 그대로인 API
+## 3. To-be 섹션 나무 — `/api/bundles/{id}/tobe` · `/api/tobe-nodes/{id}/lines`
+
+To-be 문서는 **Ready가 되는 업로드 트랜잭션에서** 섹션 나무(마디 `tobe_nodes`, 줄 `tobe_lines`)로 읽힌다 — 따로 만드는 요청은 없고, 문서를 지우면 함께 지워진다. 읽기만 있고 **구성원(owner · editor)만** 연다: 원문 글이라 `bundle.admin`에게도 열지 않는다(그림 내려받기와 같다). 구성원이 아니면 있는 묶음은 404 `bundle_not_found`, 있는 마디는 404 `tobe_node_not_found`다.
+
+| 메서드 · 경로 | 누가 | 요청 | 응답 |
+|---|---|---|---|
+| `GET /bundles/{id}/tobe` | 구성원 | — | `{documents: TobeDocument[]}` — 묶음의 Ready인 To-be 문서 전부(올린 차례)와 그 나무 |
+| `GET /tobe-nodes/{id}/lines` | 구성원 | `?all_langs=1` 선택 | `TobeLines` — 그 마디의 글. 화면이 섹션을 펼칠 때 부른다 |
+
+나무를 읽는 법(backend `app/sop/tobe_tree.py`, 판정은 서버에만 있다):
+
+- **읽기 길**: 첫 칸이 `Chapter <n>`인 본문 표가 하나라도 있으면 WI 읽기, 아니면 조항 읽기(`pick_tree_reader`). 문서 종류(`kind`)와는 상관없다.
+- **WI**: Chapter 표가 `ch<n>`, 그 안 자동 · 타자 번호 `n.m` 행이 단계 `ch<n>/<n.m>`, 첫 칸이 줄 글자(`A` · `A-1`)인 행이 줄 마디 `ch1/1.2/A` · `ch1/1.2/A/A-1`(단계가 없으면 `ch3/A`). 몸통 밖 부분은 `part:docinfo` · `part:flow` · `part:app<n>` · `part:rel`. 변경 요약 표 · 목차 표 · `Instruction` 표는 마디가 아니다(목차 표는 빈 Chapter 제목을 채우는 데만 쓴다).
+- **조항(SOP · 옛 꼴)**: 번호가 붙은 제목 문단이 조항 `6.1.2`(윗마디는 `6.1` → `6`), `Appendix <n>` 문단이 `part:app<n>`. 조항이 하나도 없으면 문서 전체가 `part:doc` 하나이고 문서 경고 `no_sections`.
+- **두 언어 세트는 한 마디**: 국문 · 영문 세트에서 경로가 같으면 한 마디다. 제목은 언어마다, 줄은 그 세트의 언어와 함께 둔다. 같은 언어에 같은 경로가 또 나오면 둘째부터 `#2`가 붙고(`ch1#2`) 문서 경고 `duplicate_path`.
+- **섹션**(`is_section`, 1단계 배정의 기본 깊이): WI는 단계 · 단계 없는 Chapter · 부분, 조항 읽기는 조항 전부와 부분. 줄 마디의 섹션은 위로 가장 가까운 섹션이다(`find_section_node`).
+
+응답 꼴:
+
+```ts
+interface TobeDocument {
+  id: number;
+  doc_no: string;
+  version: string;
+  title: string;             // 문서 제목(문서 줄과 같은 값)
+  kind: "SOP" | "WI" | "other";
+  nodes: TobeNode[];         // 나무 차례 — 윗마디가 아랫마디보다 먼저 온다
+}
+
+interface TobeNode {
+  id: number;
+  parent_id: number | null;
+  path: string;              // 문서 안에서 하나뿐 — "ch2/2.1/B" · "6.1.2" · "part:docinfo" · "ch1#2"
+  level: "chapter" | "step" | "line" | "clause" | "part";
+  label: string;             // 화면 라벨: "Chapter 2" · "2.1" · "B" · "A-1" · "6.1.2" · "Appendix 1"(겹친 마디는 "Chapter 1 #2")
+  title: string;             // 묶음 출력 언어의 제목, 없으면 다른 언어의 제목
+  title_fallback: boolean;   // 출력 언어 제목이 없어 다른 언어로 대신했다
+  is_section: boolean;
+  n_lines: number;           // 그 마디의 글의 줄 수(아래 설명)
+  head_text: string;         // 그 글의 첫 줄, 120자에서 "…"로 줄임(그림 줄뿐이면 "")
+}
+
+interface TobeLines {
+  node_id: number;
+  lines: TobeLine[];         // 문서 차례
+  lang_fallback: boolean;    // 출력 언어 줄이 없어 다른 언어 줄로 대신했다(all_langs면 늘 false)
+}
+
+interface TobeLine {
+  id: number;
+  node_id: number;           // 이 줄이 바로 든 마디(섹션 아래의 줄 마디일 수 있다)
+  lang: "ko" | "en";         // 줄이 든 세트의 언어(글자가 아니라 세트로 정한다)
+  kind: "sentence" | "cell" | "heading" | "figure" | "caption" | "key_point";
+  text: string;              // 그림 줄은 ""
+  icon_tokens: { at: number; md5: string }[];   // 이 줄에 든 그림의 글자 자리와 MD5(GET /documents/{id}/images/{md5}). 아이콘 판정 · 이름은 아이콘 모듈이 더한다
+}
+```
+
+- **마디의 글**: 그 마디의 줄에 그 아래 마디의 줄을 문서 차례로 더한 것 — 아래에 있는 다른 섹션 마디(와 그 아래)는 뺀다(`build_section_text`, 추천과 "바뀌지 않음"이 같은 글을 쓴다). 단계 `1.1`의 글은 제 설명 행과 줄 마디 `A` · `A-1` · `B`의 글이고, 조항 `6`의 글에 `6.1`의 글은 들지 않는다. `n_lines` · `head_text`와 `/lines`가 모두 이 글이다.
+- **언어**: 화면은 묶음 출력 언어 한 세트만 본다. 그 마디에 출력 언어 줄이 하나도 없으면(한 언어 세트뿐인 문서, 국문 세트 앞에 한 번만 있는 문서 정보 표) 다른 언어 줄로 대신한다 — `/lines`는 `lang_fallback: true`. `?all_langs=1`이면 두 언어를 문서 차례로 낸다.
+- `label`은 그 마디만의 이름이다. 화면은 단계를 앞마디와 이어 `Chapter 2 › 2.1`처럼 보인다. Excel의 Step No. 꼴은 결과 Excel 모듈이 따로 정한다.
+
+거절 코드:
+
+| 상태 | `code` | 언제 | 문맥 |
+|---|---|---|---|
+| 404 | `bundle_not_found` | 없는 묶음이거나 구성원이 아님(`bundle.admin` 포함) | — |
+| 404 | `tobe_node_not_found` | 없는 마디이거나 그 묶음의 구성원이 아님 | — |
+
+## 4. 그대로인 API
 
 인증 · 내 정보 · 디렉터리 · 권한 · 관리 API(`/api/auth/*` · `/api/me` · `/api/directory/*` · `/api/access/*` · `/api/admin/*` · `/api/health`)는 v1과 같다. 응답 타입은 `frontend/src/lib/api.ts`, 구조는 `docs/architecture/backend.md` 2~4절.
 
-## 4. 없어진 API
+## 5. 없어진 API
 
-v1의 단위 · 판단 · 결과물 · 검토 · To-Be 목록 · 참조 지도 · EQUIS · AI 작업 · AI 지침 · 표준 골격 API(v1 꼴의 문서 하위 경로 `/api/bundles/{id}/documents/{doc_id}…` · `/units` · `/groups` · `/outputs` · `/review` · `/tobe` · `/ai/*`, `/api/ai/jobs/recent`, `/api/map…`, `/api/admin/guidelines` · `/outline` · `/bundles` 등)는 모두 404다.
+v1의 단위 · 판단 · 결과물 · 검토 · To-Be 목록 · 참조 지도 · EQUIS · AI 작업 · AI 지침 · 표준 골격 API(v1 꼴의 문서 하위 경로 `/api/bundles/{id}/documents/{doc_id}…` · `/units` · `/groups` · `/outputs` · `/review` · `/tobe/*` · `/ai/*`, `/api/ai/jobs/recent`, `/api/map…`, `/api/admin/guidelines` · `/outline` · `/bundles` 등)는 모두 404다. `GET /api/bundles/{id}/tobe`는 v2의 섹션 나무 읽기(3절)로 다시 생겼다 — v1의 To-Be 목록 쓰기 경로는 없다.

@@ -17,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.settings import settings
-from app.sop.constants import DOC_KINDS, MEMBER_ROLES
+from app.sop.constants import DOC_KINDS, MEMBER_ROLES, TOBE_SIDE
 from app.sop.doc_meta import HeaderFields, detect_header_fields, detect_language_layout
 from app.sop.errors import raise_rule
 from app.sop.events import record_event
@@ -36,6 +36,7 @@ from app.sop.filename import parse_file_name
 from app.sop.membership import ensure_active_account, resolve_bundle_role
 from app.sop.models import Block, Bundle, DocImage, DocTable, Document, DocumentFile, Extraction
 from app.sop.segment import RULE_PARAGRAPH, has_unstorable_char
+from app.sop.tobe import write_tobe_tree
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +147,8 @@ async def ingest_upload(
     if outcome.result is not None:
         session.add(DocumentFile(document_id=document.id, content=data))
         block_count = await _write_extraction(session, document.id, outcome.result, outcome.aux_error, missing)
+        if side == TOBE_SIDE:  # To-be 문서는 Ready가 되는 이 트랜잭션에서 섹션 나무를 만든다(N4-R1)
+            await write_tobe_tree(session, document, outcome.result)
     locked.revision += 1
     record_event(
         session, bundle_id=bundle_id, actor=actor, kind="document.upload",

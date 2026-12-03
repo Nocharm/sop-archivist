@@ -16,7 +16,11 @@ export const DOC_TITLE_MAX = 500;
 
 export type DocumentWarning =
   | { kind: "tracked_changes_accepted"; detail: { insertions: number; deletions: number; moves: number; format_changes: number; total: number } }
-  | { kind: "no_output_language_lines"; detail: { output_lang: "ko" | "en"; shown_lang: "ko" | "en" } };
+  | { kind: "no_output_language_lines"; detail: { output_lang: "ko" | "en"; shown_lang: "ko" | "en" } }
+  /** To-be 섹션 나무 - 같은 언어에 같은 경로가 또 나와 `#2`를 붙인 마디 수와 그 경로(다섯까지) */
+  | { kind: "duplicate_path"; detail: { count: number; paths: string[] } }
+  /** To-be 섹션 나무 - 조항 · Chapter 표가 없어 문서 전체가 마디 하나 */
+  | { kind: "no_sections"; detail: Record<string, never> };
 
 export interface SopDocument {
   id: number;
@@ -33,9 +37,10 @@ export interface SopDocument {
   lang_layout: string | null;
   uploaded_by: string;
   uploaded_at: string;
-  /** 템플릿 점수(N05) · 공장/기기(N07) · 수(N03 · N04 · N06) - 그 모듈이 들어오기 전에는 null */
+  /** 템플릿 점수(N05) · 공장/기기(N07) - 그 모듈이 들어오기 전에는 null */
   template: Record<string, unknown> | null;
   axis: Record<string, unknown> | null;
+  /** 수 - Ready인 To-be 문서는 `{nodes}`(섹션 나무의 마디 수), 그 밖에는 null(As-is 줄 · 묶음 · 아이콘 수는 그 모듈이 더한다) */
   counts: Record<string, unknown> | null;
 }
 

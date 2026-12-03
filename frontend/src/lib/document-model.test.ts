@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import type { DocumentWarning } from "./api-documents";
 import { getReasonKey, getWarningChip } from "./document-model";
 import { interpolateMessage } from "./i18n";
 import { MESSAGES } from "./i18n-messages";
@@ -26,6 +27,23 @@ describe("getWarningChip", () => {
 
     expect(getWarningChip(warning, inLang("en"))?.label).toBe("Other language only");
     expect(getWarningChip(warning, inLang("ko"))?.tip).toBe("이 문서에는 한글 줄이 없어 영어 줄로 보입니다");
+  });
+
+  it("labels the section tree warnings of a To-be document", () => {
+    const duplicate: DocumentWarning = { kind: "duplicate_path", detail: { count: 2, paths: ["ch1#2", "ch1#2/1.1"] } };
+    const flat: DocumentWarning = { kind: "no_sections", detail: {} };
+
+    const chip = getWarningChip(duplicate, inLang("en"));
+
+    expect([chip?.label, chip?.count].join(" · ")).toBe("Duplicate sections · 2");
+    expect(chip?.tip).toBe("The same section number appears more than once in one language. The later ones are kept apart with #2: ch1#2, ch1#2/1.1");
+    expect(getWarningChip(duplicate, inLang("ko"))?.label).toBe("겹친 섹션 번호");
+    expect(getWarningChip(flat, inLang("en"))).toEqual({
+      label: "No sections found",
+      count: null,
+      tip: "No numbered headings or Chapter tables were found, so the whole document is read as one section.",
+    });
+    expect(getWarningChip(flat, inLang("ko"))?.tip).toBe("번호 제목이나 Chapter 표를 찾지 못해 문서 전체를 섹션 하나로 읽었습니다");
   });
 
   it("draws nothing for a warning it does not know", () => {

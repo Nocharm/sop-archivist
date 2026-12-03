@@ -10,7 +10,7 @@
 - `db.run_migrations`는 `upgrade head` 전에 **옛 v1 DB인지** 본다(`read_schema_state` → `SchemaState.is_v1`): `alembic_version`에 리비전이 찍혀 있고, v1에만 있던 표(`V1_MARKER_TABLE = "unit_decisions"`)가 있거나 v2 기준선의 표(`V2_MARKER_TABLE = "bundles"`)가 없으면 v1이다 → `OldSchemaError`. lifespan은 `old v1 schema found (revision <값>); wipe the database first — docs/deploy/v2-reset.md` 한 줄을 남기고 기동을 멈춘다(DB에는 손대지 않는다). 빈 DB와 v2 DB는 그대로 올린다.
   - **리비전 번호로는 가리지 않는다.** v2 번호(`0001`~)가 옛 번호(`0001`~`0043`)와 겹치고, v2 DB의 리비전이 이 코드보다 앞선 경우(이미지를 되돌림)를 v1으로 읽으면 "DB를 비우라"는 틀린 안내가 나간다 — 그런 DB는 Alembic이 제 오류(`Can't locate revision`)로 멈추게 둔다.
   - 두 표 이름은 가드의 근거다 — v2에 `unit_decisions`라는 표를 만들지 않고 `bundles` 표의 이름을 바꾸지 않는다.
-- 라우터는 `app/routers/`: `auth`·`me`·`directory`·`access`·`admin`과 묶음 `bundles`(`/api/bundles`) · 문서 `documents`(`/api/bundles/{id}/documents` · `/api/documents/{id}`). `GET /api/health`.
+- 라우터는 `app/routers/`: `auth`·`me`·`directory`·`access`·`admin`과 묶음 `bundles`(`/api/bundles`) · 문서 `documents`(`/api/bundles/{id}/documents` · `/api/documents/{id}`) · To-be 섹션 나무 `tobe`(`/api/bundles/{id}/tobe` · `/api/tobe-nodes/{id}/lines`). `GET /api/health`.
 - AI 작업 실행기는 띄우지 않는다 — 작업 표(`ai_jobs`)를 만드는 모듈이 실행 루프와 끊긴 작업 회수를 표와 함께 둔다(6절).
 - 422 응답 본문에는 `type`·`loc`·`msg`만 싣는다(요청 원문을 응답과 로그로 되돌리지 않는다).
 
@@ -70,19 +70,33 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 
 ### 5.3 문서 — `ingest.py` · `documents.py` · `routers/documents.py`
 
-- `ingest.ingest_upload`(v1 흐름을 옮김): 파일 이름 검사(422) → sha256 겹침(같은 묶음 **같은 쪽**, 409 `duplicate_document`) → `session.rollback()`으로 DB 연결을 놓고 → `_extract`(크기 `too_large` · 확장자 `unsupported_file_type`은 자식 없이, 나머지는 `_parse_slots`(동시 2) 안에서 `extract/worker.extract_in_subprocess` — 메인 · 보조 자식, 한도 `build_limits()`) → 누락 대조(`find_missing_text`, 스레드) → 묶음을 잠그고 겹침을 다시 본 뒤 `Document`(거절 · 실패도 행) · `DocumentFile` · `Extraction` · `DocTable` · `Block` · `DocImage`를 한 트랜잭션으로 쓴다 → `revision + 1` → `document.upload` 기록. 업로드는 요청의 `revision`을 받지 않는다(더하기만 하는 쓰기, `IngestResult.bundle_revision`을 돌려준다).
+- `ingest.ingest_upload`(v1 흐름을 옮김): 파일 이름 검사(422) → sha256 겹침(같은 묶음 **같은 쪽**, 409 `duplicate_document`) → `session.rollback()`으로 DB 연결을 놓고 → `_extract`(크기 `too_large` · 확장자 `unsupported_file_type`은 자식 없이, 나머지는 `_parse_slots`(동시 2) 안에서 `extract/worker.extract_in_subprocess` — 메인 · 보조 자식, 한도 `build_limits()`) → 누락 대조(`find_missing_text`, 스레드) → 묶음을 잠그고 겹침을 다시 본 뒤 `Document`(거절 · 실패도 행) · `DocumentFile` · `Extraction` · `DocTable` · `Block` · `DocImage`를, To-be 문서면 섹션 나무(`tobe.write_tobe_tree` → 5.4)까지 한 트랜잭션으로 쓴다 → `revision + 1` → `document.upload` 기록. 업로드는 요청의 `revision`을 받지 않는다(더하기만 하는 쓰기, `IngestResult.bundle_revision`을 돌려준다).
   - 문서 정보의 첫 값: 번호 · 판 · 제목은 `filename.parse_file_name`이 먼저, 비면 `doc_meta.detect_header_fields`. 종류는 `guess_doc_kind`(파일 이름의 `WI-` · `SOP-`). 언어 배치는 `detect_language_layout`(쪼개기 규칙 2, 스레드).
-  - 문서 경고(`documents.warnings`)는 둘: 추출기의 `tracked_changes_accepted`와 `find_output_language_warning`(언어 배치가 한쪽 언어뿐인데 묶음 출력 언어와 다르면 `no_output_language_lines`) — 이 판정은 이 함수 하나다.
-- `documents.py`: 문서 줄 응답 `DocumentOut`(N05 · N07 · N03 · N04 · N06이 채울 `template` · `axis` · `counts`는 지금 null), 목록, `update_document` · `delete_document`(묶음 쓰기의 꼴, 기록 `document.update`(`fields`) · `document.delete`(`mappings`)), `count_document_impact`(매핑 표 전이라 0 — N09가 센다), 그림 읽기(`find_image_md5` → `load_image_file`, 원본 docx에서 그 부분을 선언 크기까지만 푼다).
+  - 문서 경고(`documents.warnings`): 추출기의 `tracked_changes_accepted`, `find_output_language_warning`(언어 배치가 한쪽 언어뿐인데 묶음 출력 언어와 다르면 `no_output_language_lines`) — 이 판정은 이 함수 하나다 — 와 To-be 나무의 `duplicate_path` · `no_sections`(5.4).
+- `documents.py`: 문서 줄 응답 `DocumentOut`(N05 · N07이 채울 `template` · `axis`는 지금 null. `counts`는 `load_document_counts`가 모듈마다의 수를 모은다 — 지금은 Ready인 To-be 문서의 `{nodes}`, N03 · N06이 더한다), 목록, `update_document` · `delete_document`(묶음 쓰기의 꼴, 기록 `document.update`(`fields`) · `document.delete`(`mappings`)), `count_document_impact`(매핑 표 전이라 0 — N09가 센다), 그림 읽기(`find_image_md5` → `load_image_file`, 원본 docx에서 그 부분을 선언 크기까지만 푼다).
   - 문서 경로의 접근은 `require_document_role` — 계정 활성 → 문서 · 구성원(404 `document_not_found`, `membership.resolve_bundle_role`의 `not_found_code`) → 역할. 쓰기와 그림은 owner · editor, 목록은 `bundle.admin`도 읽는다.
 
-### 5.4 옮겨 온 규칙 모듈(v1에서 그대로)
+### 5.4 To-be 섹션 나무 — `tobe_tree.py` · `tobe.py` · `routers/tobe.py`
+
+- **`tobe_tree.py`는 순수 계산이다**(DB · FastAPI 없음). `build_tobe_tree(result, lang_layout) -> TreeDraft(reader, nodes, lines, warnings)`가 추출 결과를 마디 초안(`NodeDraft`, 나무 차례)과 줄 초안(`LineDraft`, 문서 차례)으로 읽는다.
+  - 읽기 길은 `pick_tree_reader(result)`: 첫 칸이 `Chapter <n>`인 본문 바깥 표가 하나라도 있으면 `wi`, 아니면 `clause`.
+  - **WI 읽기**(`_WiReader`, 블록 차례로 도는 상태 기계): 바깥 표의 구실을 먼저 정한다(`_classify_wi_table` — Chapter 표 · 변경 요약 · 목차 · 문서 정보 · 관계 문서 · 흐름도 · 1행 표시 표 · 모르는 표). Chapter 표는 행의 첫 칸으로 구실을 정한다: 번호가 `n.m` 꼴이면 단계(어느 출처의 번호든 — 번호만 든 칸 `2.2.`도), 글 전체가 `A` · `A-1`이면 줄 마디(바로 앞 단계 아래, 없으면 Chapter 아래. `A-1`은 앞 `A` 아래), `Key Point`면 그 행과 다음 단계 · 줄 마디 전까지가 Chapter의 `key_point` 줄, 그 밖은 지금 단계(없으면 Chapter)의 줄. 세로로 합친 줄 글자 칸 아래 행은 같은 줄 마디다. 칸 안 표 · 칸 안 그림 · 글 상자는 그 행의 마디에 붙는다. 표 밖 문단은 부록 제목이면 `part:app<n>`을 열고, 아니면 지금 마디의 줄이다(첫 마디 앞의 문서 제목 · 안내 글은 버린다).
+  - **조항 읽기**(`_ClauseReader`): 표 밖 문단의 번호가 숫자 꼴이고 ⓐ 개요 수준이 있거나 ⓑ 스타일 이름이 `heading` · `제목`으로 시작하거나 `_Text <k>_`를 품거나 ⓒ 번호가 두 마디 이상이고 `segment.is_heading_like`이면 조항이다(`_read_clause_number`). 한 마디 번호의 번호 목록은 줄이다. 첫 조항의 번호가 다시 나오면 다음 세트다. 같은 번호가 바로 이어 다른 언어 제목으로 또 나오면(옛 꼴의 한/영 번갈아) 새 마디가 아니라 그 조항의 다른 언어 제목이다. 목차 문단(`noise.find_toc_block_ids`)과 변경 요약 표는 넣지 않는다. 조항이 없으면 `_read_plain`이 문서 전체를 `part:doc` 하나로 두고 `no_sections`.
+  - **부록**: 문서에 `Appendix title` 스타일이 있으면 그 스타일 문단만 부록 제목이다(본문의 "Appendix 1 …" 줄을 집지 않게). 스타일이 없는 문서는 `Appendix <n>`으로 시작하고 문장이 아닌 문단. 부록 스타일 문단과, 부록 안에서 ⓒ만으로 걸리는 번호는 조항이 아니다(부록 본문은 번호를 1부터 다시 매긴다).
+  - **세트 언어**: WI는 Chapter 표마다 — 단계 칸 스타일 꼬리(`[Kor]` · `[Eng]`) → 그 표의 글 다수결(`segment.detect_language`) → 문서 첫 언어(`lang_layout`이 `en_only`면 en, 아니면 ko). 몸통 밖 부분은 흐름도 · 문서 정보가 뒤 Chapter 표, 부록 · 관계 문서가 앞 Chapter 표를 따른다. 조항 읽기는 세트마다 본문 줄의 다수결(국문 세트도 절 제목은 영어라 제목은 세지 않는다).
+  - **합치기**(`_merge_occurrences`): 같은 경로는 한 마디(제목은 언어 칸에, 줄은 세트 언어와 함께), 같은 언어에 두 번이면 둘째부터 `#n`과 `duplicate_path`. 뒤 세트에만 있는 마디는 그 세트에서 바로 앞에 지난 형제 다음에 끼운다. `is_section`: 단계 · 조항 · 부분, 단계가 없는 Chapter.
+  - 그림 블록은 글 속 자리 신호(`inline`)가 있고 바로 앞 블록이 줄이 됐으면 그 줄의 `icon_tokens`(`{at, md5}`), 아니면 `figure` 줄이다. 아이콘 판정은 하지 않는다(N06).
+  - **한 곳에만 두는 판정**: `find_section_node(node, get_parent)` · `list_section_nodes` / `build_section_text(section, lang, get_children, get_lines)` · `format_node_label(node)`. 윗마디 · 아랫마디 · 줄을 주는 길을 인자로 받아 DB 행과 초안에 똑같이 쓴다.
+- **`tobe.py`**: `write_tobe_tree(session, document, result)` — 업로드의 쓰기 트랜잭션에서 나무를 지어(스레드) 마디 · 줄을 묶음 INSERT로 쓰고 나무 경고를 `documents.warnings`에 더한다. `list_bundle_tobe`(문서 · 마디 · 줄 질의 셋, 줄 글은 앞머리만 읽는다 — 마디의 줄 수 · 첫 줄은 나무 차례의 거꾸로 한 번 훑어 더한다), `load_node_lines`(`build_section_text`), `count_nodes`(문서 줄의 `counts.nodes`), `require_tobe_node_role`(마디 → 문서 → 묶음 구성원, 404 `tobe_node_not_found`).
+- 최악 자료(To-be 40문서 · 섹션 1,500개 · 마디 5,148 · 줄 11,744, 로컬 sqlite): `GET /tobe` 약 0.1초 · 1.28MB, `GET /tobe-nodes/{id}/lines` 수 ms(`test_worst_tobe_bundle_tree_response_time_and_size`, slow).
+
+### 5.5 옮겨 온 규칙 모듈(v1에서 그대로)
 
 아래 모듈은 표를 만드는 모듈이 부르는 순수 함수들이고, 시험(`tests/test_sop_*.py`의 순수 시험)이 지금도 돈다.
 
 | 모듈 | 하는 일 |
 |---|---|
-| `extract/docx_reader.py` · `drawing.py` · `types.py` | DOCX 바이트 → 불변 원문 블록 · 표 · 그림(순수, DB·FastAPI 없음). `renumber.py`의 캡션 머리 정규식을 쓴다. 추출기 10부터 변경 추적을 모두 수락한 나무로 고쳐 읽고(`_accept_revisions` → `RevisionCounts`, 경고 `tracked_changes_accepted`) 그림 블록에 크기 신호 `size`(EMU)를, 결과에 그림 파일 MD5(`ExtractResult.images`)를 남긴다. altChunk는 거절한다 |
+| `extract/docx_reader.py` · `drawing.py` · `types.py` | DOCX 바이트 → 불변 원문 블록 · 표 · 그림(순수, DB·FastAPI 없음). `renumber.py`의 캡션 머리 정규식을 쓴다. 추출기 10부터 변경 추적을 모두 수락한 나무로 고쳐 읽고(`_accept_revisions` → `RevisionCounts`, 경고 `tracked_changes_accepted`) 그림 블록에 크기 신호 `size`(EMU)를, 결과에 그림 파일 MD5(`ExtractResult.images`)를 남긴다. 추출기 11부터 문단 · 칸 블록에 스타일 이름 신호 `style`(적힌 그대로, 칸은 글이 있는 첫 문단의 것)을 남긴다 — To-be 나무가 읽는다. altChunk는 거절한다 |
 | `extract/worker.py` | 추출과 보조 변환을 시간·메모리 한도를 건 spawn 자식 프로세스에서 돌린다(`extract_in_subprocess`) |
 | `extract/aux_compare.py` | MarkItDown 보조 변환(DOCX만)과 누락 대조 `find_missing_text` |
 | `segment.py` | 문장 경계 · 언어 판정 · 빈 글자 규칙 · 블록 → 줄 초안(`build_unit_drafts`) · 타자 번호 정규식 `TYPED_NUMBER_RE` |
@@ -160,8 +174,10 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 ## 10. 시드와 시험
 
 - `scripts/reset_db.py`: 로컬 데모 DB를 Alembic base로 내렸다 head로 올리고 dev 디렉터리 · 데모 권한을 시드한다. 옛 v1 DB면(기동 가드와 같은 판정 `SchemaState.is_v1`) 표를 모두 지우고 기준선부터 만든다. HR 직원이 든 postgres는 거절한다(운영 의심).
-- `scripts/seed_v2_demo.py`: 합성 묶음 둘(`SYNTHETIC …`, ko 하나 · en 하나, owner `qa.member` · editor `qa.lead`)과 `qa.member`의 `bundle.create` 부여, 묶음마다 데모 문서 셋(`seed_demo_documents` — 앱의 업로드 흐름 `ingest_upload`로 올린다). 멱등.
-- `scripts/demo_docs.py`: 데모 문서 셋(As-is `SOP-QA-0101`(아이콘 0.8cm · 그림 5cm × 3cm) · `SOP-QA-0102`(변경 추적), To-be `WI-QA-0201`)의 합성 DOCX. 화면 스모크가 `python -m scripts.demo_docs <폴더>`로 파일을 쓴다. `AUTH_MODE=dev`가 아니면 거절한다. 서버에서 돌리지 않는다.
-- `scripts/synthetic_docx.py`: python-docx로 합성 DOCX를 만드는 부품(문단 · 표 · 텍스트 상자 · 그림 · 크기 정한 그림 · 변경 추적 문단, 같은 입력이면 같은 바이트). `tests/docx_factory.py`는 XML을 직접 짜는 낮은 수준의 팩토리다(변경 추적 `inserted` · `deleted` · `moved_paragraph` · `format_changed`, 크기 정한 그림 `make_drawing_run(cx, cy, anchor)` · `make_vml_picture_run`).
+- `scripts/seed_v2_demo.py`: 합성 묶음 둘(`SYNTHETIC …`, ko 하나 · en 하나, owner `qa.member` · editor `qa.lead`)과 `qa.member`의 `bundle.create` 부여, 묶음마다 데모 문서 넷(`seed_demo_documents` — 앱의 업로드 흐름 `ingest_upload`로 올린다, To-be 둘은 그 흐름에서 섹션 나무가 생긴다). 멱등.
+- `scripts/demo_docs.py`: 데모 문서 넷(As-is `SOP-QA-0101`(아이콘 0.8cm · 그림 5cm × 3cm) · `SOP-QA-0102`(변경 추적), To-be `SYNTHETIC_tobe_WI-QA-0201.docx` · `SYNTHETIC_tobe_SOP-QA-0101.docx`)의 합성 DOCX. 화면 스모크가 `python -m scripts.demo_docs <폴더>`로 파일을 쓴다. `AUTH_MODE=dev`가 아니면 거절한다. 서버에서 돌리지 않는다.
+- `scripts/synthetic_tobe.py`: 공식 WI · SOP 템플릿의 구조를 코드로 다시 만든 합성 To-be(`build_tobe_wi` · `build_tobe_sop` — 나무가 수용 기준 그대로 생긴다: WI 마디 18 · SOP 마디 16). 구조만 따르고 회사 이름 · 꼬리말 표시 · 안내 문구는 없으며 스타일 이름은 `SYN_` 접두다. 명세(`WiSpec` · `SopSpec`)를 지어 `build_wi` · `build_sop`에 넘기면 다른 규모로 만든다. `scripts/synthetic_worst_tobe.py`: 최악 규모 To-be 쪽(문서 40 · 섹션 1,500) `build_worst_tobe_documents()` — As-is 쪽 최악 자료가 이어 쓴다.
+- `scripts/synthetic_docx.py`: python-docx로 합성 DOCX를 만드는 부품(문단 · 표 · 텍스트 상자 · 그림 · 크기 정한 그림 · 변경 추적 문단 · 사용자 정의 스타일 `add_style` · 자동 번호 목록 `add_number_list` · XML로 짠 표 `append_table_xml` · 작은 아이콘 `draw_icon`, 같은 입력이면 같은 바이트). `tests/docx_factory.py`는 XML을 직접 짜는 낮은 수준의 팩토리다(변경 추적 `inserted` · `deleted` · `moved_paragraph` · `format_changed`, 크기 정한 그림 `make_drawing_run(cx, cy, anchor)` · `make_vml_picture_run`).
 - 시험: `tests/conftest.py`의 세션 `client`(lifespan이 마이그레이션 · dev 시드), `clean_bundles` · `clean_directory` · `demo_access` · `enforce` 픽스처. 묶음 시험은 `enforce` + `APP_SYSADMINS=dev.admin`으로 돈다(판정을 끄면 dev 모드는 모두가 `bundle.admin`이라 "구성원만 연다"가 보이지 않는다). 공용 도우미 `tests/sop_helpers.py`(`OWNER` · `EDITOR` · `OUTSIDER` · `ADMIN` 헤더, `create_bundle` · `get_bundle` · `add_member`).
+- 규모 시험은 `@pytest.mark.slow`(conftest가 표시를 등록한다) — 평소 실행에도 돌고, 빼려면 `-m "not slow"`. 숫자는 `-s`로 본다.
 - 소스 불변식 `tests/test_invariants.py`: `isspace` 금지, `create_all` 금지, `call_ai_recorded` 거치기, `compute`는 세션 없음, `raise_rule`, `app/sop` 로그에 `logger.exception` 금지, `# noqa`에 사유, **`raise_rule`의 코드마다 프런트 `rule.<code>` 문구가 en · ko 둘 다 있는지**(`frontend/src/lib/i18n-messages.ts`를 읽어 대조).

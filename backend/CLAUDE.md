@@ -9,14 +9,15 @@ v2(섹션 매핑)는 모듈마다 표와 서비스를 더해 간다 — 지금 �
 
 ## 핵심 구조
 
-- `app/main.py` lifespan: 옛 v1 DB인지 확인(v1이면 한 줄 남기고 멈춤) → Alembic `upgrade head` → (dev만) dev 디렉터리 시드 → HR 스케줄러. 라우터는 `app/routers/`(`auth`·`me`·`directory`·`access`·`admin`·`bundles`·`documents`). AI 작업 실행기는 아직 띄우지 않는다(작업 표가 생길 때 함께). → 1
+- `app/main.py` lifespan: 옛 v1 DB인지 확인(v1이면 한 줄 남기고 멈춤) → Alembic `upgrade head` → (dev만) dev 디렉터리 시드 → HR 스케줄러. 라우터는 `app/routers/`(`auth`·`me`·`directory`·`access`·`admin`·`bundles`·`documents`·`tobe`). AI 작업 실행기는 아직 띄우지 않는다(작업 표가 생길 때 함께). → 1
 - `app/auth.py`: Keycloak은 `azp == KEYCLOAK_CLIENT_ID`까지 검사(빈 값이면 전부 거부). dev는 `X-Dev-User` 헤더 신뢰(서버에서 쓰면 안 됨). → 2
 - **`app/access/` = 권한 판정 단일 소스.** `require_permission`·`/api/me`·관리 화면의 유효 권한 조회·묶음의 `bundle.admin` 판정이 모두 `resolve.get_effective_access` 하나를 부른다 — 판정을 다른 곳에 새로 쓰지 않는다. 부여는 더하기만, 대상은 FK 없이(`subject_missing`). → 3
 - `app/hr/`: 동기화 가드 3종, `source="hr"` 행만 지운다. `app/orgchart.py`: 부서 체인. → 4
-- **`app/sop/` = 섹션 매핑 코어.** 지금은 묶음(`models.py`·`bundles.py`·`membership.py`·`events.py`, 라우터 `routers/bundles.py`), 문서(업로드 `ingest.py` — 자식 프로세스 추출 동시 2, `documents.py`, 라우터 `routers/documents.py`)와 옮겨 온 규칙 모듈(추출 `extract/`, 쪼개기 `segment.py`, 번호 `numbering.py`, 잡음 `noise.py`, 문서 정보 `doc_meta.py`·`filename.py`, 같은 글 `identity_text.py`, Excel 쓰기 `excel_export.py`·`sheet_model.py`). **원문 글자는 앱 로그에 남기지 않는다.** → 5
+- **`app/sop/` = 섹션 매핑 코어.** 지금은 묶음(`models.py`·`bundles.py`·`membership.py`·`events.py`, 라우터 `routers/bundles.py`), 문서(업로드 `ingest.py` — 자식 프로세스 추출 동시 2, `documents.py`, 라우터 `routers/documents.py`), To-be 섹션 나무(읽기 `tobe_tree.py` — 순수, 쓰기 · API `tobe.py`, 라우터 `routers/tobe.py`)와 옮겨 온 규칙 모듈(추출 `extract/`, 쪼개기 `segment.py`, 번호 `numbering.py`, 잡음 `noise.py`, 문서 정보 `doc_meta.py`·`filename.py`, 같은 글 `identity_text.py`, Excel 쓰기 `excel_export.py`·`sheet_model.py`). **원문 글자는 앱 로그에 남기지 않는다.** → 5
   - 묶음 경로는 구성원이거나 `bundle.admin`일 때만 열린다 — 아니면 있는 묶음도 404(`membership.require_bundle_role`). 구성원 역할은 `owner` · `editor`(`constants.MEMBER_ROLES`), 출력 언어는 만들 때 한 번(`output_lang`, 고치기 입력이 받지 않는다).
   - **묶음 아래의 쓰기는 모두** `lock_bundle` → `errors.check_revision`(409 `revision_conflict`, entity `bundle`) → `bundle.revision += 1` → `events.record_event` 한 줄(되돌리기 재료, 원문 글 없이 ID와 대상만). 업로드만 요청의 revision을 받지 않는다(더하기만 하는 쓰기). → 5.2 · 5.3
   - 변경 추적은 거절하지 않고 수락한 모습으로 읽는다(`extract/docx_reader._accept_revisions`, 추출기 10). 그림은 날값(크기 EMU · MD5)만 `doc_images`에 — 아이콘 판정은 N06 `is_icon_size` 한 곳. → 5.3
+  - **To-be 나무는 문서가 Ready가 되는 업로드 트랜잭션에서 한 번 만들고 고치지 않는다**(`tobe.write_tobe_tree`). 마디 경로는 문서 안에서 하나뿐이고 두 언어 세트는 경로로 합친다(같은 언어에 두 번이면 `#2` + 경고 `duplicate_path`). 줄의 언어는 글자가 아니라 세트로 정한다. 읽기 API는 구성원만(`bundle.admin` 제외). 스타일 이름은 추출 신호 `style`(추출기 11)에서 읽는다 — 스타일 이름을 코드에 박지 않고 꼴(`[Kor]` · `[Eng]` 꼬리, `Appendix title`, `_Text <k>_`)만 본다. → 5.4
 - **`app/sop/ai/` = AI 층의 틀.** LLM 경계 `llm.py`(원문을 구분 줄로 감싸고 응답은 정해진 JSON 필드로만), 작업 계약 `runner.py`(`JobHandler`: `load → compute → apply`), 빈 핸들러 표 `handlers.py`, 글자 n-gram `similarity.py`. 불변식은 아래 체크리스트. → 6
 - `app/ai_client.py`·`app/ai_usage.py`: 호출 1건당 `ai_usage_events` 한 행(원문 없음), `record_ai_usage`가 자기 짧은 세션으로 남긴다. → 7
 - 시각은 전부 `DateTime(timezone=True)`와 `app.clock.now()`(KST, 맨 `datetime.now()` 등은 ruff `TID251`이 막는다). 프런트 표시는 `lib/datetime.ts`(Asia/Seoul).
@@ -31,6 +32,7 @@ v2(섹션 매핑)는 모듈마다 표와 서비스를 더해 간다 — 지금 �
   - v2 리비전 번호는 옛 v1 번호(0001~0043)와 겹친다 — 기동 가드는 번호가 아니라 표로 가린다(`db.SchemaState.is_v1`: v1에만 있던 `unit_decisions`가 있거나 v2의 `bundles`가 없으면 v1). v2에 `unit_decisions` 표를 만들지 않고 `bundles` 표 이름을 바꾸지 않는다.
 - **묶음 API를 더하거나 바꾸면** `docs/architecture/api-contract.md`의 그 절을 같은 커밋에서. 거절은 `errors.raise_rule(status, code, **context)`만(`app/sop`·`routers/bundles.py`에서 `HTTPException` 직접 금지 — `test_invariants.py`), 새 코드는 프런트 `rule.<code>` en · ko(없으면 `test_every_rule_code_has_a_message_in_both_languages`가 실패한다). DB까지 가는 글자 입력 칸은 `schemas.NO_NUL`(`StringConstraints` 뒤에). → 8.3
 - **판정은 한 곳에(제품 명세 §3 G15).** 화면은 서버가 계산해 보낸 값을 그린다. 화면이 사본을 꼭 둬야 하면 `scripts/dump_rule_cases.py`에 사례를 더해 `frontend/src/lib/rule-cases.json`을 다시 뽑는다(`.venv/bin/python -m scripts.dump_rule_cases`, 안 뽑으면 `tests/test_rule_cases.py`가 실패). 지금 사본은 `identity_text.normalize_identity`(화면 `identity-text.normalizeIdentity`) 하나다. → 8.4
+  - **줄의 섹션 · 섹션 글 · 마디 라벨** `tobe_tree.find_section_node` · `build_section_text`(범위는 `list_section_nodes`) · `format_node_label` 하나씩 — 추천 · 바뀌지 않음 · 화면이 이 함수들을 쓴다. Excel Step No. 꼴은 여기서 정하지 않는다(N11 `format_step_no`).
   - **빈 글자 판정** `segment.py` `is_blank_char`·`has_visible_char`·`INVISIBLE_CHARS`: `isspace()`를 새로 쓰지 않는다(검사 `test_invariants.py`). 빠른 사본 `aux_compare.normalize_for_compare`.
   - **같은 글 정규화** `identity_text.normalize_identity` 하나 — 둘째 정규화를 만들지 않는다.
   - **문단 번호** `numbering.py`: 번호는 줄 글에서 빼지 않는다. 타자 번호 정규식은 `segment.TYPED_NUMBER_RE` 하나.
@@ -44,7 +46,7 @@ v2(섹션 매핑)는 모듈마다 표와 서비스를 더해 간다 — 지금 �
   - **AI는 제안 행에만 쓴다** — 매핑에는 사람의 저장만 남는다. 응답은 정해진 JSON 필드로만 읽고(`llm.parse_reply`), 모든 글자는 `replace_unstorable_chars`를 거친다(`llm.AiStr`).
   - 로그에는 ID·건수·상태 코드·예외 클래스 이름만(`logger.exception` 금지 — `test_invariants.py`, 트레이스백에 값이 실린다). 점수는 사용자 응답과 로그에 싣지 않는다.
   - AI와 임베딩이 꺼져도 모든 화면과 Excel이 돈다.
-- **시드는 로컬 전용**: `scripts/reset_db.py`(옛 v1 로컬 DB면 표를 모두 지우고 기준선부터) → `scripts/seed_v2_demo.py`(합성 묶음 둘 + owner의 `bundle.create` + 묶음마다 데모 문서 셋 `scripts/demo_docs.py`). 모듈이 표를 더하면 시드에 문서 · 매핑을 더하고 `tests/test_seed_v2_demo.py`를 함께 고친다. 합성 DOCX 부품은 `scripts/synthetic_docx.py`(python-docx), 낮은 수준의 XML 팩토리는 `tests/docx_factory.py`. → 10
+- **시드는 로컬 전용**: `scripts/reset_db.py`(옛 v1 로컬 DB면 표를 모두 지우고 기준선부터) → `scripts/seed_v2_demo.py`(합성 묶음 둘 + owner의 `bundle.create` + 묶음마다 데모 문서 넷 `scripts/demo_docs.py` — To-be 둘은 템플릿 구조의 합성 WI · SOP `scripts/synthetic_tobe.py`). 모듈이 표를 더하면 시드에 문서 · 매핑을 더하고 `tests/test_seed_v2_demo.py`를 함께 고친다. 합성 DOCX 부품은 `scripts/synthetic_docx.py`(python-docx), 최악 규모 To-be는 `scripts/synthetic_worst_tobe.py`, 낮은 수준의 XML 팩토리는 `tests/docx_factory.py`. → 10
 
 ## 규칙 — backend에서 불러오는 것
 

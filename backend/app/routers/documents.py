@@ -15,7 +15,7 @@ from app.sop.documents import (
     DocumentContext,
     DocumentOut,
     ImpactOut,
-    build_document_out,
+    build_document_out_with_counts,
     count_document_impact,
     delete_document,
     find_image_md5,
@@ -101,7 +101,8 @@ async def upload_document(
     uploaded = await ingest_upload(
         session, bundle=ctx.bundle, side=side, file_name=file.filename or "", data=data, actor=ctx.login_id
     )
-    return DocumentWriteOut(document=build_document_out(uploaded.document), bundle_revision=uploaded.bundle_revision)
+    document = await build_document_out_with_counts(session, uploaded.document)
+    return DocumentWriteOut(document=document, bundle_revision=uploaded.bundle_revision)
 
 
 @router.patch("/documents/{document_id}", response_model=DocumentWriteOut)
@@ -113,7 +114,8 @@ async def patch_document(
     changes = body.model_dump(exclude={"revision"}, exclude_none=True)
     await update_document(session, ctx, revision=body.revision, changes=changes, actor=ctx.login_id)
     await session.commit()
-    return DocumentWriteOut(document=build_document_out(ctx.document), bundle_revision=ctx.bundle.revision)
+    document = await build_document_out_with_counts(session, ctx.document)
+    return DocumentWriteOut(document=document, bundle_revision=ctx.bundle.revision)
 
 
 @router.get("/documents/{document_id}/impact", response_model=ImpactOut)

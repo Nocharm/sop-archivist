@@ -6,7 +6,7 @@
 
 import asyncio
 import zipfile
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from io import BytesIO
 from typing import Annotated
@@ -19,10 +19,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import get_current_user
 from app.db import get_session
 from app.routers.admin import KstDatetime
+from app.sop.constants import TOBE_SIDE
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.membership import ensure_active_account, ensure_known_roles, lock_bundle, resolve_bundle_role
 from app.sop.models import Bundle, DocImage, Document, DocumentFile
+from app.sop.tobe import count_nodes
 
 # 경로의 문서 ID 범위 — 정수 범위를 넘는 값이 DB까지 가서 500이 되지 않게(Postgres INTEGER 상한)
 DocumentIdPath = Annotated[int, Path(ge=1, le=2_147_483_647)]
@@ -41,7 +43,8 @@ class WarningOut(BaseModel):
 
 
 class DocumentOut(BaseModel):
-    """문서 줄(N2-R7). template · axis · counts는 다른 모듈이 채우는 칸이라 지금은 늘 null이다(N05 · N07 · N03 · N04 · N06)."""
+    """문서 줄(N2-R7). template · axis는 다른 모듈이 채우는 칸이라 지금은 늘 null이다(N05 · N07). counts는 모듈마다 제 수를
+    더한다 — 지금은 Ready인 To-be 문서의 `{nodes}`(섹션 나무의 마디 수), 그 밖의 문서는 null(N03 · N06이 더한다)."""
 
     id: int
     side: str
@@ -97,21 +100,35 @@ def require_document_role(*roles: str, admin: bool = False) -> Callable[..., Awa
     return check_document_role
 
 
-def build_document_out(document: Document) -> DocumentOut:
+async def load_document_counts(session: AsyncSession, documents: Sequence[Document]) -> dict[int, dict[str, object]]:
+    """문서 → counts 칸. 지금은 Ready인 To-be 문서의 마디 수뿐이다 — 셀 것이 없는 문서는 빠진다(null)."""
+    tobe_ids = [document.id for document in documents if document.side == TOBE_SIDE and document.status == "ready"]
+    nodes = await count_nodes(session, tobe_ids)
+    return {document_id: {"nodes": nodes.get(document_id, 0)} for document_id in tobe_ids}
+
+
+def build_document_out(document: Document, counts: dict[str, object] | None = None) -> DocumentOut:
     return DocumentOut(
         id=document.id, side=document.side, kind=document.kind, doc_no=document.doc_no, version=document.version,
         title=document.title, file_name=document.file_name, status=document.status, reject_code=document.reject_code,
         warnings=[WarningOut(kind=item["kind"], detail=item.get("detail", {})) for item in document.warnings],
         lang_layout=document.lang_layout, uploaded_by=document.uploaded_by, uploaded_at=document.uploaded_at,
+        counts=counts,
     )
+
+
+async def build_document_out_with_counts(session: AsyncSession, document: Document) -> DocumentOut:
+    """문서 하나의 응답 — 쓰기(업로드 · 고치기) 뒤에 그 문서의 counts를 읽어 함께 낸다."""
+    return build_document_out(document, (await load_document_counts(session, [document])).get(document.id))
 
 
 async def list_documents(session: AsyncSession, bundle_id: int) -> list[DocumentOut]:
     """묶음의 문서 — As-is 먼저, 그 안에서는 올린 차례."""
-    rows = await session.scalars(
+    rows = list(await session.scalars(
         select(Document).where(Document.bundle_id == bundle_id).order_by(Document.side, Document.id)
-    )
-    return [build_document_out(document) for document in rows]
+    ))
+    counts = await load_document_counts(session, rows)
+    return [build_document_out(document, counts.get(document.id)) for document in rows]
 
 
 async def update_document(
@@ -138,7 +155,7 @@ async def count_document_impact(session: AsyncSession, document: Document) -> Im
 
 
 async def delete_document(session: AsyncSession, ctx: DocumentContext, *, revision: int, actor: str) -> None:
-    """문서와 그 추출 · 블록 · 표 · 그림 행 · 원본을 지운다(DB의 ON DELETE CASCADE). 그 문서를 가리키는 매핑도 함께 지운다 —
+    """문서와 그 추출 · 블록 · 표 · 그림 행 · 원본 · To-be 마디와 줄을 지운다(DB의 ON DELETE CASCADE). 그 문서를 가리키는 매핑도 함께 지운다 —
     매핑 표는 N09가 만들고 그 FK를 CASCADE로 둔다. 기록에는 지운 매핑 수를 남긴다(되돌리기는 하지 않는다)."""
     bundle, document = ctx.bundle, ctx.document
     await lock_bundle(session, bundle)

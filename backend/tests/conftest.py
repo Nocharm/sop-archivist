@@ -47,6 +47,11 @@ from app.sop.models import Bundle  # noqa: E402
 from tests.fake_ai import FakeAi, install_fake_ai  # noqa: E402
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    # 규모 시험(최악 합성 자료) 표시 — 평소 실행에도 돌고(-n auto 포함), 빼려면 -m "not slow"
+    config.addinivalue_line("markers", "slow: scale test on the worst-case synthetic data (seconds, not milliseconds)")
+
+
 @pytest.fixture(scope="session")
 def client() -> Iterator[TestClient]:
     # context manager 진입 시 lifespan 실행 → 마이그레이션 적용 + dev 디렉터리 시드
