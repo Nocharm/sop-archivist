@@ -23,11 +23,15 @@ interface MultiSelectProps<V extends string> {
   allLabel: string;
   /** 고른 것을 모두 푸는 항목의 글 */
   clearLabel: string;
+  /** 주면 목록 맨 위에 "공통" 항목이 늘 있다 - 아무것도 고르지 않은 채 비어 있음을 뜻으로 저장할 때 쓴다(고른 것이 없으면 이것만 눌러 닫는다). 항목 testid는 `${testId}-common` */
+  commonLabel?: string;
+  /** 공통을 이미 골랐다(값이 비어 있고 그것이 사람의 선택이다) - 항목에 체크가 선다 */
+  isCommonPicked?: boolean;
   disabled?: boolean;
   className?: string;
 }
 
-export function MultiSelect<V extends string>({ values, options, onChange, testId, ariaLabel, allLabel, clearLabel, disabled = false, className = "" }: MultiSelectProps<V>) {
+export function MultiSelect<V extends string>({ values, options, onChange, testId, ariaLabel, allLabel, clearLabel, commonLabel, isCommonPicked = false, disabled = false, className = "" }: MultiSelectProps<V>) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listId = useId();
@@ -71,6 +75,22 @@ export function MultiSelect<V extends string>({ values, options, onChange, testI
       {open && (
         <Menu anchorRef={triggerRef} onClose={() => setOpen(false)} testId={`${testId}-list`} role="listbox" matchAnchorWidth id={listId} label={ariaLabel}>
           <div aria-multiselectable="true" className="contents">
+            {commonLabel !== undefined && (
+              <button
+                type="button"
+                role="option"
+                aria-selected={isCommonPicked && values.length === 0}
+                data-testid={`${testId}-common`}
+                className="menu-item opt"
+                onClick={() => {
+                  onChange([]);
+                  setOpen(false);
+                }}
+              >
+                <span className="min-w-0 flex-1">{commonLabel}</span>
+                {isCommonPicked && values.length === 0 && <Check size={14} strokeWidth={1.5} className="check" aria-hidden />}
+              </button>
+            )}
             {options.map((option) => {
               const isSelected = values.includes(option.value);
               return (
@@ -80,7 +100,7 @@ export function MultiSelect<V extends string>({ values, options, onChange, testI
                 </button>
               );
             })}
-            {picked.length > 0 && (
+            {picked.length > 0 && commonLabel === undefined && (
               <>
                 <div className="menu-sep" role="separator" />
                 <button type="button" role="option" aria-selected={false} data-testid={`${testId}-clear`} className="menu-item" onClick={() => onChange([])}>

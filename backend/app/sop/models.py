@@ -28,6 +28,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.models import Base, _now
 from app.sop.constants import (
     ASIS_LINE_KINDS,
+    AXIS_KINDS,
+    AXIS_RAW_MAX,
+    AXIS_SOURCES,
     BLOCK_PARTS,
     DOC_KINDS,
     DOC_SIDES,
@@ -119,6 +122,7 @@ class Document(Base):
         CheckConstraint(_build_in_check("kind", DOC_KINDS), name="kind"),
         CheckConstraint(_build_in_check("status", DOC_STATUSES), name="status"),
         CheckConstraint(_build_in_check("lang_layout", LANGUAGE_LAYOUTS), name="lang_layout"),
+        CheckConstraint(f"axis_source IS NULL OR {_build_in_check('axis_source', AXIS_SOURCES)}", name="axis_source"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -141,6 +145,13 @@ class Document(Base):
     lang_layout: Mapped[str | None] = mapped_column(String(20), default=None)
     uploaded_by: Mapped[str] = mapped_column(String(100))
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # 공장 · 기기(N07) — axis_values의 id 목록(FK 없음 — 쓰인 값은 지울 수 없다), 빈 목록은 "공통"(거르지 않음). 판정은 axis.py 한 곳
+    axis_plants: Mapped[list] = mapped_column(JSON, default=list, server_default=text("'[]'"))
+    axis_instruments: Mapped[list] = mapped_column(JSON, default=list, server_default=text("'[]'"))
+    # 어디서 왔는지(AXIS_SOURCES) — 아무것도 못 읽었으면 NULL, human이면 자동 읽기가 덮지 않는다
+    axis_source: Mapped[str | None] = mapped_column(String(10), default=None)
+    # 목록에 없는 To-be 표 값(날값) — 사람에게만 보이고 로그에 남기지 않는다
+    axis_raw: Mapped[str | None] = mapped_column(String(AXIS_RAW_MAX), default=None)
 
 
 class DocumentFile(Base):
@@ -441,3 +452,25 @@ class JustificationPhrase(Base):
     created_by: Mapped[str] = mapped_column(String(100))
     # 관리자가 끄면 고르는 목록에서 빠진다(행과 쓰인 수는 남는다)
     active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+
+
+# --- 공장 · 기기 값 (0006) ---
+
+
+class AxisValue(Base):
+    """공장 · 기기 값 목록 — 관리자가 넣는다(reference.manage). 별칭은 표 · 제목에 적히는 다른 꼴이다. 쓰인 값은 지울 수 없고 끌 수만 있다."""
+
+    __tablename__ = "axis_values"
+    __table_args__ = (
+        UniqueConstraint("kind", "name"),
+        CheckConstraint(_build_in_check("kind", AXIS_KINDS), name="kind"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(10))
+    name: Mapped[str] = mapped_column(String(200))
+    aliases: Mapped[list] = mapped_column(JSON, default=list)
+    # 끄면 새로 고르는 목록에서 빠지고 자동 읽기도 맞추지 않는다(이미 고른 문서는 그대로)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

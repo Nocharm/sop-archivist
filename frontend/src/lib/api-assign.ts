@@ -146,6 +146,8 @@ export interface Mappings {
   documents: DocumentTargets[];
   groups: GroupState[];
   progress: MappingProgress;
+  /** 공장을 정하지 않은 As-is 문서 수(N07) */
+  axis_undecided_asis: number;
 }
 
 export interface MappingWrite {

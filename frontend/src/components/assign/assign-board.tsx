@@ -10,6 +10,7 @@ import { useMemo, useState } from "react";
 import { AsisTree } from "@/components/assign/asis-tree";
 import { AssignHelp } from "@/components/assign/assign-help";
 import { PickPanel, type PanelSubject } from "@/components/assign/pick-panel";
+import { AxisNotice } from "@/components/assign/axis-notice";
 import { ProgressStrip } from "@/components/assign/progress-strip";
 import type { SourceAction } from "@/components/assign/source-menu";
 import { TobeTree } from "@/components/assign/tobe-tree";
@@ -359,6 +360,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGro
         onExport={() => navigate(getStageHref(bundleId, "export"))}
         onRetry={queue.retry}
         onDrop={queue.drop}
+        notices={<AxisNotice count={data.axisUndecidedAsis} onOpen={() => navigate(getStageHref(bundleId, "documents"))} />}
       />
       <div className="asg-cols">
         <AsisTree

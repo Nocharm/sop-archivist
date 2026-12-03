@@ -15,6 +15,7 @@ from scripts.seed_v2_demo import (
     SEED_EDITOR,
     SEED_OWNER,
     seed_asis_documents,
+    seed_axis_demo,
     seed_demo_bundles,
     seed_demo_documents,
     seed_demo_mappings,
@@ -148,3 +149,30 @@ def test_seed_maps_a_few_groups_of_the_english_bundle_once(client: TestClient) -
     ]
     untouched = client.get(f"/api/bundles/{bundle_ids[0]}/mappings", headers=OWNER).json()
     assert untouched["rows"] == [] and untouched["progress"]["assigned"] == 0
+
+
+def test_seed_adds_the_plant_list_and_the_axis_demo_documents_once(client: TestClient) -> None:
+    # N7-R8: 목록 Plant A(PA · P-A) · Plant B · Instrument X, 둘째 WI(Plant B), 제목에 (PA)가 있는 As-is(Plant A 미리 고름 · 확인 표시)
+    from app.sop.axis import load_axis_values
+
+    bundle_ids = run_in_session(seed_demo_bundles)
+    run_in_session(lambda session: seed_demo_documents(session, bundle_ids))
+
+    first = run_in_session(lambda session: seed_axis_demo(session, bundle_ids[:1]))
+    second = run_in_session(lambda session: seed_axis_demo(session, bundle_ids[:1]))
+
+    assert (first, second) == (2, 0)
+    values = run_in_session(load_axis_values)
+    assert [(value.kind, value.name, value.aliases) for value in values] == [
+        ("plant", "Plant A", ["PA", "P-A"]), ("plant", "Plant B", []), ("instrument", "Instrument X", []),
+    ]
+    listed = client.get(f"/api/bundles/{bundle_ids[0]}/documents", headers=OWNER).json()["documents"]
+    plants = {row["doc_no"] or row["file_name"]: [item["name"] for item in row["axis"]["plants"]] for row in listed}
+    assert plants["WI-QA-0201"] == ["Plant A"] and plants["WI-QA-0202"] == ["Plant B"]
+    sop = next(row for row in listed if row["side"] == "tobe" and row["kind"] == "SOP")
+    assert [item["name"] for item in sop["axis"]["instruments"]] == ["Instrument X"]  # 값 목록을 넣으면 이미 올린 To-be가 다시 읽힌다
+    tagged = next(row for row in listed if row["title"].endswith("(PA)"))
+    assert (tagged["axis"]["source"], tagged["axis"]["needs_review"], [item["name"] for item in tagged["axis"]["plants"]]) == (
+        "title", True, ["Plant A"],
+    )
+    assert len(client.get(f"/api/bundles/{bundle_ids[1]}/documents", headers=OWNER).json()["documents"]) == len(DEMO_DOCUMENTS)

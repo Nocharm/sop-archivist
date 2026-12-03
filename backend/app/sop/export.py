@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
+from app.sop.axis import is_plant_undecided, load_axis_names
 from app.sop.constants import ASIS_SIDE, TOBE_SIDE
 from app.sop.events import record_event
 from app.sop.excel_export import build_export_file_name, build_workbook
@@ -54,13 +55,14 @@ WARNING_SECTION_NUMBER = "suspicious_section_number"
 
 
 async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot:
-    """묶음의 문서 · As-is 묶음과 줄 · To-be 마디 · 매핑을 질의 다섯 번으로 — 행 짓기는 이 값만 본다(N11-R1)."""
+    """묶음의 문서 · As-is 묶음과 줄 · To-be 마디 · 매핑을 질의 여섯 번으로(값 목록 이름 하나 포함) — 행 짓기는 이 값만 본다(N11-R1)."""
     documents = list(await session.execute(
         select(
             Document.id, Document.side, Document.status, Document.kind, Document.doc_no, Document.version, Document.title,
-            Document.file_name, Document.warnings,
+            Document.file_name, Document.warnings, Document.axis_plants, Document.axis_instruments, Document.axis_source,
         ).where(Document.bundle_id == bundle.id).order_by(Document.id)
     ))
+    axis_names = await load_axis_names(session)
     asis_ids = [row.id for row in documents if row.side == ASIS_SIDE and row.status == READY_STATUS]
     tobe_ids = [row.id for row in documents if row.side == TOBE_SIDE and row.status == READY_STATUS]
     lines_of: dict[int, list[SnapLine]] = {}
@@ -114,6 +116,9 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
             SnapDocument(
                 id=row.id, side=row.side, status=row.status, kind=row.kind, doc_no=row.doc_no, version=row.version,
                 title=row.title, file_name=row.file_name, warnings=tuple(row.warnings or ()),
+                plant_names=tuple(axis_names[value_id] for value_id in row.axis_plants if value_id in axis_names),
+                instrument_names=tuple(axis_names[value_id] for value_id in row.axis_instruments if value_id in axis_names),
+                axis_source=row.axis_source,
                 groups=tuple(
                     SnapGroup(id=group_id, key=key, lines=tuple(lines_of.get(group_id, ())))
                     for group_id, key in groups_of.get(row.id, ())
@@ -183,6 +188,16 @@ def check_failed_documents(ctx: UnresolvedContext) -> UnresolvedItem:
     return UnresolvedItem(key="failedDocuments", count=count, href=_documents_href(ctx))
 
 
+def check_undecided_plants(ctx: UnresolvedContext) -> UnresolvedItem:
+    """공장을 정하지 않은 As-is 문서(N07) — 추천을 공장으로 거르지 못한다. 막지 않는다. 판정은 `axis.is_plant_undecided` 하나."""
+    count = sum(
+        1 for document in ctx.snapshot.documents
+        if document.side == ASIS_SIDE and document.status == READY_STATUS
+        and is_plant_undecided(document.axis_source, document.plant_names)
+    )
+    return UnresolvedItem(key="undecidedPlants", count=count, href=_documents_href(ctx))
+
+
 def check_tracked_changes(ctx: UnresolvedContext) -> UnresolvedItem:
     """변경 추적을 수락한 모습으로 읽은 문서 — 알림만."""
     return UnresolvedItem(
@@ -195,6 +210,7 @@ UNRESOLVED_CHECKS: tuple[Callable[[UnresolvedContext], UnresolvedItem], ...] = (
     check_partial_groups,
     check_section_numbers,
     check_failed_documents,
+    check_undecided_plants,
     check_tracked_changes,
 )
 

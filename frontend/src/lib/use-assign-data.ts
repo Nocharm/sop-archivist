@@ -14,6 +14,8 @@ export interface AssignData {
   asis: AsisDocument[];
   tobe: TobeDocument[];
   view: MappingView;
+  /** 공장을 정하지 않은 As-is 문서 수(N7-R4) - 위쪽 알림. 막지 않는다 */
+  axisUndecidedAsis: number;
 }
 
 export interface AssignDataState {
@@ -51,7 +53,7 @@ export function useAssignData(bundleId: number): AssignDataState {
       viewRevision.current = mappings.revision;
       // 묶음 캐시도 따라오게 한다(내려가지는 않는다) - 다른 화면의 쓰기가 싣는 값
       setBundleRevision(bundleId, mappings.revision);
-      setState({ bundleId, data: { asis: asis.documents, tobe: tobe.documents, view: buildMappingView(mappings) }, error: null, isLoading: false });
+      setState({ bundleId, data: { asis: asis.documents, tobe: tobe.documents, view: buildMappingView(mappings), axisUndecidedAsis: mappings.axis_undecided_asis }, error: null, isLoading: false });
     } catch (error) {
       if (mine !== latest.current) return;
       setState((prev) => ({ bundleId, data: prev.bundleId === bundleId ? prev.data : null, error, isLoading: false }));

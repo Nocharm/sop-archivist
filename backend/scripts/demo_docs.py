@@ -65,12 +65,29 @@ def build_cleaning_sop() -> bytes:
     return synthetic_docx.save_docx(document)
 
 
+def build_plant_tagged_sop() -> bytes:
+    """As-is SOP — 제목에 `(PA)`가 있어 업로드가 Plant A를 미리 골라 두고 "확인" 표시를 붙인다(N7-R8)."""
+    document = synthetic_docx.new_docx("SOP-QA-0103", "Balance check (PA)")
+    synthetic_docx.add_paragraphs(
+        document, "SOP-QA-0103 저울 점검 (PA)", "SOP-QA-0103 Balance check (PA)", "1. 목적", "1. Purpose",
+        "저울 상태를 점검한다.", "Check the balance.",
+    )
+    return synthetic_docx.save_docx(document)
+
+
 # 시드가 묶음마다 이 차례로 올린다 — As-is 둘 뒤 To-be 둘(템플릿 꼴의 WI와 SOP)
 DEMO_DOCUMENTS: tuple[DemoDocument, ...] = (
     DemoDocument("SYNTHETIC_SOP-QA-0101 Balance use v1.0.docx", "asis", build_balance_sop),
     DemoDocument("SYNTHETIC_SOP-QA-0102 Cleaning v2.0.docx", "asis", build_cleaning_sop),
     DemoDocument(synthetic_tobe.TOBE_WI_FILE_NAME, "tobe", synthetic_tobe.build_tobe_wi),
     DemoDocument(synthetic_tobe.TOBE_SOP_FILE_NAME, "tobe", synthetic_tobe.build_tobe_sop),
+)
+
+
+# 공장 · 기기 값(N07)을 보이는 문서 둘 — 시드가 값 목록과 함께 따로 올린다(DEMO_DOCUMENTS의 수 · 차례를 바꾸지 않는다)
+AXIS_DEMO_DOCUMENTS: tuple[DemoDocument, ...] = (
+    DemoDocument("SYNTHETIC_SOP-QA-0103 Balance check (PA) v1.0.docx", "asis", build_plant_tagged_sop),
+    DemoDocument(synthetic_tobe.TOBE_WI_B_FILE_NAME, "tobe", synthetic_tobe.build_tobe_wi_b),
 )
 
 
@@ -89,5 +106,5 @@ if __name__ == "__main__":
     if len(sys.argv) != 2:
         print("usage: python -m scripts.demo_docs <directory>", file=sys.stderr)
         sys.exit(2)
-    for written in write_demo_documents(Path(sys.argv[1])):
+    for written in write_demo_documents(Path(sys.argv[1]), DEMO_DOCUMENTS + AXIS_DEMO_DOCUMENTS):
         print(written)
