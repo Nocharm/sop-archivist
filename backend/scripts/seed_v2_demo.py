@@ -27,12 +27,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import SessionLocal, engine
 from app.models import AccessGrant, Employee
 from app.settings import settings
+from app.sop.axis import create_axis_value, load_axis_values
 from app.sop.bundles import create_bundle, put_member
 from app.sop.constants import EDITOR_ROLE
 from app.sop.ingest import ingest_upload
 from app.sop.mappings import MappingSaveIn, save_mappings
 from app.sop.models import AsisGroup, AsisLine, Bundle, Document, Mapping, TobeNode
-from scripts.demo_docs import DEMO_DOCUMENTS, DemoDocument
+from scripts.demo_docs import AXIS_DEMO_DOCUMENTS, DEMO_DOCUMENTS, DemoDocument
 from scripts.synthetic_asis import ASIS_DEMO_DOCUMENTS
 from scripts.synthetic_worst import build_worst_documents
 
@@ -108,6 +109,25 @@ async def seed_demo_documents(
 async def seed_asis_documents(session: AsyncSession, bundle_ids: list[int]) -> int:
     """묶음마다 합성 As-is 셋(한/영 연달아 · 영어만 · 한/영 반쪽)을 올린다 — 업로드가 줄 · 번호 묶음을 만든다(N3-R8)."""
     return await seed_demo_documents(session, bundle_ids, ASIS_DEMO_DOCUMENTS)
+
+
+# 공장 · 기기 값 목록(N7-R8) — (종류, 이름, 별칭)
+AXIS_DEMO_VALUES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("plant", "Plant A", ("PA", "P-A")),
+    ("plant", "Plant B", ()),
+    ("instrument", "Instrument X", ()),
+)
+
+
+async def seed_axis_demo(session: AsyncSession, bundle_ids: list[int]) -> int:
+    """값 목록을 없을 때만 넣고(넣으면 이미 올린 To-be 문서의 공장 · 기기를 다시 읽는다), 주어진 묶음마다 제목에 `(PA)`가 있는 합성 As-is
+    하나와 Building 칸이 Plant B인 둘째 합성 WI를 올린다. 새로 올린 문서 수를 돌려준다. 시드의 main은 한글 묶음에만 넣는다 — 영어 묶음은
+    배정 · Excel 스모크의 수가 그대로여야 한다."""
+    if not await load_axis_values(session):
+        for kind, name, aliases in AXIS_DEMO_VALUES:
+            await create_axis_value(session, kind=kind, name=name, aliases=aliases, actor=SEED_OWNER)
+        await session.commit()
+    return await seed_demo_documents(session, bundle_ids, AXIS_DEMO_DOCUMENTS)
 
 
 MAPPED_ASIS_FILE = ASIS_DEMO_DOCUMENTS[0].file_name  # 데모 매핑을 넣는 As-is 문서(scripts/synthetic_asis.py 한/영 연달아)
@@ -204,6 +224,7 @@ async def main(argv: list[str]) -> int:
             documents = await seed_demo_documents(session, bundle_ids)
             documents += await seed_asis_documents(session, bundle_ids)
             mappings = await seed_demo_mappings(session, bundle_ids[1])
+            documents += await seed_axis_demo(session, bundle_ids[:1])
             print(
                 f"seeded  bundles={bundle_ids} documents={documents} mappings={mappings} owner={SEED_OWNER} "
                 f"editor={SEED_EDITOR} grant={SEED_PERMISSION}"
