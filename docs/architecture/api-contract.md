@@ -200,7 +200,7 @@ interface Template {
 }
 ```
 
-## 3. As-is 줄 · 번호 묶음 — `/api/bundles/{id}/asis`
+## 3. As-is 줄 · 번호 묶음 · 손질 — `/api/bundles/{id}/asis`
 
 As-is 문서는 Ready가 되는 업로드 트랜잭션에서 줄로 쪼개지고(v1 쪼개기 규칙 2를 옮긴 `asis_lines.build_asis_line_rows`) 번호 묶음으로 묶인다(`asis_groups.derive_group_keys`). 묶음 열쇠는 번호 앞 세 마디(`7.4.1.2` → `7.4.1`)이고, 번호 없는 줄은 언어 · 표 안팎 · 표 깊이와 상관없이 문서 차례로 바로 앞 열쇠를 이어받는다. 첫 여는 번호 앞은 `(front)`. 같은 열쇠는 문서 어디에서 나와도 한 묶음이다(한/영 반쪽 문서도 `#2` 없음). 글머리표 · 지역 목록 번호(`1)` `a.` `가.` `(1)` `①`) · 칸 라벨(`A-1`)은 묶음을 열지 않는다. 잡음 줄(목차 · 표지 앞부분 · 개정 이력)과 머리말 · 꼬리말 · 각주 · 미주 줄(추출기가 본문 뒤에 읽는다)은 어느 묶음에도 들지 않는다(`asis_groups.is_outside_flow`) — 각주 글도 묶음 · Excel에 가지 않는다.
 
@@ -214,6 +214,8 @@ interface AsisDocument {
   doc_no: string;
   version: string;
   title: string;
+  last_edit_id: number | null;   // 이 문서의 마지막 손질 id — 다음 손질 · 되돌리기가 base_edit_id로 싣는다
+  tables: AsisTable[];        // 표마다 읽는 방식(표 순번 차례)
   groups: AsisGroup[];        // 문서 안 차례(열쇠가 처음 나온 자리)
   ungrouped_lines?: AsisLine[];   // with_hidden일 때만 — 어느 묶음에도 들지 않는 줄(잡음 · 머리말 · 꼬리말 · 각주 · 미주, hidden: true, noise_kind · part)
 }
@@ -224,6 +226,26 @@ interface AsisGroup {
   heading_text: string;       // 보이는 첫 글 줄에서 번호를 뺀 글, 200자까지
   n_content_lines: number;    // 보이는 내용 줄 수 — 그림 · 캡션 · 잡음 · 표 자리 줄은 세지 않는다
   lines: AsisLine[];          // 문서 차례
+  breaks?: AsisBreak[];       // 이 묶음의 줄에서 번호 차례가 튄 자리(⚠) — 있을 때만. 서버가 센다(asis_groups.find_order_breaks)
+}
+
+interface AsisTable {
+  index: number;              // 표 순번(줄의 table_index)
+  parent_index: number | null;   // 칸 안의 표면 바깥 표
+  n_rows: number;
+  n_cols: number;
+  read_as: "paragraphs" | "rows" | "heading";   // 칸 안 문단마다 한 줄 · 행마다 한 줄 · 띠 표(제목 줄 하나)
+  read_as_auto: "paragraphs" | "rows" | "heading";   // 처음 자동 값 — heading이면 띠 표(heading ↔ paragraphs), 아니면 paragraphs ↔ rows
+}
+
+interface AsisBreak {
+  line_id: number;            // 앞 열쇠보다 작은 새 숫자 열쇠를 연 줄(이 묶음의 줄)
+  text: string;
+  table_index: number | null;
+  prev_line_id: number;       // 바로 앞에 같은 언어로 숫자 열쇠를 연 줄
+  prev_text: string;
+  prev_key: string;
+  prev_table_index: number | null;
 }
 
 interface AsisLine {
@@ -240,6 +262,12 @@ interface AsisLine {
   hidden?: true;              // with_hidden일 때 기본 보기에서 빠지는 줄(다른 언어 · 잡음)
   noise_kind?: "toc" | "front" | "history" | null;   // ungrouped_lines의 줄만
   part?: "body" | "header" | "footer" | "footnote" | "endnote" | "textbox";   // ungrouped_lines의 줄만
+  // 아래는 손질(3.2)이 읽는 값 — 있을 때만 싣는다
+  table_index?: number;       // 표 안 줄(띠 표의 제목 줄 포함)
+  key_start?: string;         // 사람이 정한 묶음 시작 — "" = 여기서 묶음을 열지 않음, 글 = 이 열쇠로 엶
+  key_pin?: string;           // 사람이 이 줄만 옮긴 묶음
+  is_noise?: true;            // 잡음 줄(with_hidden일 때만 보인다)
+  edited?: true;              // 나누거나 붙인 줄
 }
 ```
 
@@ -304,6 +332,101 @@ interface IconCandidate {
 
 - **템플릿 씨앗**: 공식 템플릿을 올리면(§2.1) 작은 그림이 후보(`origin: "template"`)로 들어온다. Key Symbol 행(첫 칸 글이 Key Symbol)의 칸 그림은 같은 칸 글에서 `:`와 앞뒤 빈칸을 뗀 것이 영어 이름으로 미리 찬다(`Quality/Process Precautions` · `Safety` · `Why`). 그 밖의 작은 그림은 이름 없이 후보다. 이미 있는 종류는 다시 넣지 않는다.
 - **견줄 글**(바뀌지 않음 §5): `icon_rules.build_compare_text`가 줄 글의 아이콘 자리마다 `[이름]`(없으면 `[#<MD5 앞 8자>]`)을 끼운 글로 견준다. 섹션 추천(§7)은 토큰을 뗀 글(줄 글 그대로)로 견준다.
+
+### 3.2 As-is 손질 — `POST /bundles/{id}/asis/edits` · `POST /bundles/{id}/asis/undo`
+
+자동 묶기는 규칙 다섯으로 단순하게 두고, 맞지 않는 곳은 사람이 범용 도구로 바로잡는다(사용자 결정 U19). 손질은 줄의 사람 손질 값(`key_start` · `key_pin` · 언어 · 잡음)이나 줄 자체(나누기 · 붙이기 · 표 읽는 방식)를 바꾸고, 같은 트랜잭션에서 묶음을 다시 맞춘다(`asis.rebuild_groups`).
+
+| 경로 | 누가 | 입력 | 응답 |
+|---|---|---|---|
+| `POST /bundles/{id}/asis/edits` | 구성원(owner · editor) | `AsisEditIn`, `?with_hidden=1` 선택(응답의 문서를 그 보기로) | `AsisEditOut` |
+| `POST /bundles/{id}/asis/undo` | 구성원 | `{revision, document_id, base_edit_id}`, `?with_hidden=1` 선택 | `AsisEditOut` — 그 문서의 마지막 손질을 되돌린 모습 |
+
+```ts
+interface AsisEditIn {
+  revision: number;           // 묶음 revision(매핑 화면이 읽은 값)
+  document_id: number;        // 이 묶음의 읽은 As-is 문서 — 아니면 404 document_not_found
+  base_edit_id: number | null;   // AsisDocument.last_edit_id — 다르면 409 revision_conflict(entity "asis_document")
+  op: "key_start" | "key_pin" | "reset" | "dismiss" | "lang" | "noise" | "split" | "join" | "read_as";
+  // 대상 — 셋을 더한 것. 화면에 보이지 않는 다른 언어 줄도 범위 · 묶음 · 표에는 함께 든다. 이 문서 것이 아니면 404 asis_line_not_found
+  line_ids?: number[];        // 줄들. span이면 그 줄들의 처음부터 끝까지 가운데 그 줄들과 같은 묶음에 든 줄 전부(한 묶음 안의 Shift+클릭 범위)
+  span?: boolean;             // 다른 묶음의 줄로는 번지지 않는다(같은 열쇠가 떨어진 곳에 다시 나와 사이에 다른 묶음이 끼어 있어도). lang은 span을 받지 않는다(422)
+  group_ids?: number[];       // 그 묶음의 모든 줄
+  table_index?: number;       // 그 표와 안쪽 표의 모든 줄(표 머리 줄)
+  value?: string | boolean;   // op마다 아래
+  at?: number;                // split: 줄 글(text) 안에서 뒤 조각이 시작하는 자리
+  keep?: "front" | "back";    // join: 두 줄의 매핑이 다를 때 남길 쪽
+  confirm?: boolean;          // 매핑이 옮겨지거나 지워지는 손질을 확인하고 보낸다
+}
+
+interface AsisEditOut {
+  applied: boolean;           // false면 확인이 필요해 쓰지 않았다 — moved_mappings · question을 보이고 confirm(붙이기는 keep)을 실어 다시 보낸다
+  changed: boolean;           // false면 바뀐 것이 없다(revision · 기록 그대로)
+  revision: number;           // 묶음의 새 revision
+  document: AsisDocument | null;   // 바뀐 문서의 묶음 전체(3절 꼴) — applied가 false면 null
+  moved_mappings: MovedMapping[];  // 열쇠가 사라진 묶음의 매핑이 어디로 갔는지
+  question: { kind: "join"; front: Target[]; back: Target[] } | { kind: "table"; lines: number } | null;
+}
+
+interface MovedMapping {
+  from_key: string;           // 사라진 묶음
+  to_key: string | null;      // 그 묶음 첫 줄이 새로 든 묶음(없으면 null)
+  mode: "moved" | "same" | "lines" | "dropped";
+  targets: { kind: "node" | "deleted" | "na"; node_id: number | null }[];
+  lines: number;              // mode lines일 때 줄 단위 매핑을 받은 줄 수
+}
+```
+
+| op | value | 하는 일 |
+|---|---|---|
+| `key_start` | 열쇠 글 | **Start group here** — 대상의 첫 줄이 그 열쇠로 묶음을 연다(다음 번호를 만날 때까지 뒤 줄이 이어받는다). 앞뒤 빈 글자는 다듬고, 비면 422 `group_key_empty` |
+| `key_start` | `""` | **Not a group start** — 대상 가운데 묶음을 여는 줄(번호 줄)만 닫는다. 표를 고르면 그 표 안 번호 줄 전부 |
+| `key_pin` | 열쇠 글 | **Move to group** — 대상 줄만 그 묶음에 넣는다(뒤로 번지지 않는다). 있던 열쇠면 그 묶음에 합쳐진다 |
+| `reset` | — | 대상 줄의 `key_start` · `key_pin`을 비운다 |
+| `dismiss` | 참거짓 | 그 줄의 ⚠를 끄거나 켠다(묶기는 그대로) |
+| `lang` | `ko` · `en` · `neutral` | 고른 글 줄 · 캡션(`line_ids` 그대로 — 범위는 받지 않는다, 사이의 숨은 번역 줄까지 바뀌면 안 된다)의 언어를 바꾼다 — 보이는 언어가 곧바로 바뀌고 문서 경고 `no_output_language_lines`도 다시 본다 |
+| `noise` | 참거짓 | 잡음 표시를 붙이거나 걷는다(사람이 붙인 잡음은 `noise_kind`가 null). 표의 칸 줄이 모두 잡음이면 그 표의 자리 줄도 따른다 |
+| `split` | — (`at`) | 줄 하나를 `at`에서 둘로 — 범위(`spans`)를 가르고 두 조각의 번호를 다시 읽는다(번호는 앞 조각에). 앞 조각이 줄 id를 지키고 뒤 조각은 새 줄이다. 두 조각 모두 원래 줄의 줄 단위 매핑을 물려받는다. 자리가 글 끝이거나 한쪽이 비면 422 `split_at_edge` |
+| `join` | — | 앞 줄(`line_ids[0]`)과 그다음 같은 언어 글 줄을 붙인다(`line_ids[1]`을 주면 그 줄이어야 한다) — 앞 줄의 번호 · id. 사이에 다른 언어(ko ↔ en) 글 줄만 끼어 있을 수 있고 칸 줄은 같은 칸 안에서만: 아니면 422 `join_not_adjacent`, 언어가 다르면 422 `join_language_differs` |
+| `read_as` | `paragraphs` · `rows` · `heading` | 표(`table_index`)의 줄을 업로드와 같은 규칙으로 다시 세운다(안쪽 표는 그대로). 띠 표는 `heading` ↔ `paragraphs`, 그 밖의 표는 `paragraphs` ↔ `rows`만 — 아니면 422 `table_read_not_allowed` |
+
+- **쓰기의 꼴(착수 결정 K1):** 묶음 잠금 → `revision` 대조 → 문서의 마지막 손질 id 대조(둘 다 409 `revision_conflict`) → 바꾸기 → `revision + 1` → `bundle_events` 한 줄(`asis.edit` · `asis.undo`) + `asis_edits` 한 줄. 바뀐 것이 없으면 `changed: false`이고 아무것도 남기지 않는다.
+- **매핑(N16-R4):** 줄 단위 매핑은 줄을 따라간다. 열쇠가 사라지는 묶음에 묶음 단위 매핑이 있으면 `confirm` 없이는 쓰지 않고 `applied: false`와 `moved_mappings`를 낸다. 확인하면 그 매핑을 그 묶음 첫 줄이 새로 든 묶음으로 옮긴다(`moved`) — 받는 묶음에 같은 대상이 이미 있으면 버리고(`same`), 다른 매핑이 있으면 옮겨 온 내용 줄에 줄 단위 매핑으로 남기고(`lines`), 첫 줄이 어느 묶음에도 들지 않게 됐으면(잡음) 지운다(`dropped`).
+  - 붙이는 두 줄의 줄 단위 매핑이 다르면 `question.kind = "join"` — `keep`을 실어 다시 보낸다. 표 안 줄의 줄 단위 매핑이 서로 다르면 `question.kind = "table"` — `confirm`하면 그 매핑을 지운다(같으면 묻지 않고 새 줄에 다시 붙인다).
+- **되돌리기:** 손질 하나가 되돌리기 한 번이다. 문서마다 쌓이고, 그 문서의 마지막 손질부터 끝없이 거슬러 간다(누가 한 손질이든). 줄 · 표 · 묶음(제 id로) · 옮겨진 매핑(제 id로)을 손질 앞의 모습으로 되살리고 그 기록을 지운다. 그 손질이 남긴 매핑 행이 그사이 바뀌었거나, 되돌리면 사라질 줄 · 묶음에 그 뒤에 준 매핑이 있으면 409 `undo_conflict`(`reason: "mappings"`) — 매핑을 먼저 되돌린다. 되돌릴 손질이 없으면 422 `nothing_to_undo`. 그사이 대상 To-be 마디가 지워진(To-be 문서를 지움 · As-is로 옮김) 매핑 행은 충돌로 치지 않고 되살리지도 않는다 — 줄 · 표 · 묶음은 그대로 되돌린다.
+- 나누거나 붙일 수 없는 줄(그림 · 표 자리 · 캡션 · 잡음 줄, 행으로 읽는 표의 행 줄 `reason: "row_line"`)은 422 `line_not_editable`.
+- 기록(`asis_edits.payload`)에는 줄 id와 바꾸기 전 값, 매핑 이동만 담는다(원문 글 없음) — 되살릴 줄의 글은 범위로 블록에서 다시 읽는다.
+
+### 3.3 문단 Excel — `GET /bundles/{id}/asis/paragraph-excel` · `POST …/paragraph-excel/preview` · `POST …/paragraph-excel/apply`
+
+As-is 문서의 줄을 한 줄씩 내려받고, 같은 파일의 **Group** · **Noise** 칸만 되받아 묶음 열쇠와 잡음 표시를 한꺼번에 고친다(수백 줄을 Excel 거름 · 채우기로). 글은 되읽지 않는다 — 줄은 Line ID로 찾는다.
+
+| 경로 | 누가 | 입력 | 응답 |
+|---|---|---|---|
+| `GET /bundles/{id}/asis/paragraph-excel` | 구성원 | `?document_id=` 선택(없으면 묶음의 읽은 As-is 전부 — 문서마다 시트 하나, 시트 이름은 문서 번호) | `.xlsx` 파일(`BND-0004_Paragraphs_<KST 시각>.xlsx`). `bundle_events` `asis.paragraph_excel` 한 줄(revision은 그대로) |
+| `POST …/paragraph-excel/preview` | 구성원 | multipart `file` | `ParagraphImportOut` — 써 본 뒤 물린다(아무것도 바뀌지 않는다) |
+| `POST …/paragraph-excel/apply` | 구성원 | multipart `file` · `revision` | `ParagraphImportOut` — 바뀐 문서마다 손질 기록 한 줄(`op: "excel_import"`, 되돌리기 한 번) |
+
+- **시트(8열)**: `Line ID`(잠금) · `Group`(지금 묶음 열쇠, 글 서식) · `Noise`(`Y`/`N`) · `Section No.`(`numbering.build_section_numbers`, 점 기호 줄은 `5.1 •`) · `Text`(번호를 뺀 글) · `Lang`(`KO`/`EN`/빈칸) · `Number note`(글 앞 타자 번호를 번호로 읽었으면 `Read from text`) · `Remark`(잡음의 까닭, `Group start` · `Not a group start` · `Moved to group`, `Split or joined`). 잡음 줄은 회색 취소선이고 번호까지 글이다. 표 자리 줄(글 없음)과 머리말 · 꼬리말 · 각주 · 미주 줄은 싣지 않는다. 머리 줄 고정 · 자동 거름, Line ID 열만 잠근 시트 보호(거름 · 정렬 · 서식은 열어 둔다).
+- **파일 속성** `sopa.asis_edits`: `{"<문서 id>": 그 문서의 마지막 손질 id(없으면 0)}`.
+- **되받기**: 문서마다 잡음 표시를 먼저 고치고, 고정(`key_pin`)을 뺀 흐름 열쇠와 Group 칸을 견주어 다르면 그 값으로 고정하고 같으면(또는 칸이 비었으면) 고정을 푼다. `key_start` · 글은 건드리지 않는다. 머리 글(`Line ID` · `Group` · `Noise`)로 열을 찾고, Line ID가 없는 줄(이어 쓴 줄)은 건너뛴다.
+- **거절**: 받은 뒤 그 문서를 손질했으면(파일 속성의 손질 id가 지금과 다르거나 Line ID가 없거나 남으면) 409 `excel_lines_changed` — 다시 내려받는다. 파일 속성을 잃은 사본은 Line ID로만 대조한다. 읽지 못하는 파일은 422 `excel_unreadable`(`reason`: `not_xlsx` · `no_columns` · `no_lines` · `bad_stamp` · `group_too_long` · `too_many_lines`), 20MiB를 넘으면 413 `too_large`. 풀면 부푸는 파일(풀린 크기 64MiB 초과 · 항목 2,000개 초과 · 압축 비율 200배 초과 — DOCX 업로드와 같은 검사 `open_safe_zip`)은 openpyxl에 넘기기 전에 422 `unsafe_zip`, DRM이 걸린 파일은 422 `drm_protected`. 읽는 양도 묶는다 — 묶음의 As-is 문서 수만큼의 앞 시트, 앞 여덟 열, 묶음의 줄 수 + 100개까지의 Line ID. 문서 하나라도 거절이면 아무것도 쓰지 않는다.
+
+```ts
+interface ParagraphImportOut {
+  applied: boolean;           // preview는 false
+  revision: number;
+  documents: {
+    document_id: number; doc_no: string; title: string;
+    changed_lines: number;    // 묶음 열쇠가 바뀌는 줄
+    noise_lines: number;      // 잡음 표시가 바뀌는 줄
+    new_groups: number;
+    vanishing_groups: number;
+    vanishing_with_mappings: number;   // 그 가운데 매핑이 있는 것 — moved_mappings의 길이
+    moved_mappings: MovedMapping[];    // 3.2와 같은 꼴
+  }[];
+}
+```
 
 ## 4. To-be 섹션 나무 — `/api/bundles/{id}/tobe` · `/api/tobe-nodes/{id}/lines`
 
@@ -569,7 +692,7 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 ```
 
 - `rows`는 머리 줄 없이 시트마다 앞 500행(`MAX_PREVIEW_ROWS`), `total`은 파일의 자료 행 수다. `meta`(Restructuring 행만, 나머지 시트는 `null`)는 화면만 읽는다: `mapping_id`는 그 행의 대상을 준 매핑 행(미배정은 `null`), `shared_cols`는 같은 묶음의 윗행과 같은 칸(1 · 2 · 3 · 4 · 9번째 열 가운데, `cells` 자리 0부터) — 화면이 흐리게 그린다. 파일에는 값을 그대로 쓴다.
-- **남은 일(`unresolved`)**: 항목마다 수와 그 자리로 가는 앱 주소(`href`, 없으면 `null`). 어느 것도 받기를 막지 않는다. 지금 항목은 미배정 묶음 · 일부만 배정한 묶음(Go = 배정 화면 `?group=<Excel 차례의 첫 묶음>`), 본문 숫자가 마디를 열었을 수 있는 To-be 문서(`suspicious_section_number`), 거절 · 실패 문서, 바뀐 행인데 Change summary가 없는 매핑 행(`changedNoSummary` — 수는 문서째 행까지, Go는 묶음 · 줄 자신의 행 가운데 첫 것의 묶음이고 없으면 `null`, 파일에는 `Revised` · `수정`이 나간다), 변경 추적을 수락한 문서(`notice: true` — 알림만), 공장 없는 As-is(`undecidedPlants`, N07), 옛 꼴 점수인데 To-be로 둔 문서(`oldFormatTobe`, N05 — `template_rules.is_old_format`), 이름 없는 아이콘 종류(`unnamedIcons`, N06 — Go = 묶음 아이콘 판 `/bundles/{id}/icons`). 0인 항목도 싣는다(화면이 ✓로 접는다). `remaining`은 `notice`가 아닌 항목 수의 합이다. 아직 없는 모듈의 항목(차례 튐)은 그 모듈이 더한다.
+- **남은 일(`unresolved`)**: 항목마다 수와 그 자리로 가는 앱 주소(`href`, 없으면 `null`). 어느 것도 받기를 막지 않는다. 지금 항목은 미배정 묶음 · 일부만 배정한 묶음(Go = 배정 화면 `?group=<Excel 차례의 첫 묶음>`), 본문 숫자가 마디를 열었을 수 있는 To-be 문서(`suspicious_section_number`), 거절 · 실패 문서, 바뀐 행인데 Change summary가 없는 매핑 행(`changedNoSummary` — 수는 문서째 행까지, Go는 묶음 · 줄 자신의 행 가운데 첫 것의 묶음이고 없으면 `null`, 파일에는 `Revised` · `수정`이 나간다), 변경 추적을 수락한 문서(`notice: true` — 알림만), 공장 없는 As-is(`undecidedPlants`, N07), 옛 꼴 점수인데 To-be로 둔 문서(`oldFormatTobe`, N05 — `template_rules.is_old_format`), 이름 없는 아이콘 종류(`unnamedIcons`, N06 — Go = 묶음 아이콘 판 `/bundles/{id}/icons`), 묶음 차례가 튄 자리(`orderBreaks`, N16 — `asis_groups.find_order_breaks`, 사람이 끈 것은 빠진다. Go = 배정 화면 `?group=<첫 자리의 묶음>`). 0인 항목도 싣는다(화면이 ✓로 접는다). `remaining`은 `notice`가 아닌 항목 수의 합이다.
 - `app_version`(선택, `^[0-9A-Za-z.+-]*$` 20자까지)은 화면 빌드의 앱 버전이다 — backend는 버전을 모르므로 화면이 실어 `Info`에 적는다. 다른 꼴이면 422.
 
 `GET /api/bundles/{id}/export.xlsx?app_version=` → 200 `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `Content-Disposition: attachment; filename="BND-0004_Restructuring_<KST yyyymmdd-HHmm>.xlsx"`.

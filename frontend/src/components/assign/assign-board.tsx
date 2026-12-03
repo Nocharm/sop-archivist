@@ -1,12 +1,15 @@
 // Assign 단계의 본문 - 진행 띠 아래 세 칸: 왼쪽 As-is 나무 · 가운데 고르기 판 · 오른쪽 To-be 나무(좁으면 가운데 판이 왼쪽 칸 아래로 간다).
 // 첫 그림은 세 읽기(/asis · /tobe · /mappings)를 나란히 받고, 섹션 추천은 고른 묶음이 든 100개 덩이를 따로 묻는다(lib/use-recommendations.ts). 물려받은 칩 · Split · 진행 수는 서버가 푼 값을 그리고(G15), 사람이 고른
 // 것만 응답 전에 먼저 보인다: 보낸 대상의 칩과 커서 이동(K2). 쓰기는 한 줄로 서서 나가고(lib/use-assign-queue.ts), 다른 사람이 먼저 고쳤으면
-// 다시 읽은 뒤 이어 보낸다(K1). 글쇠는 표 하나(lib/assign-keys.ts)가 정한다.
+// 다시 읽은 뒤 이어 보낸다(K1). 글쇠는 표 하나(lib/assign-keys.ts)가 정한다. As-is 손질(묶음 우회 도구 · 줄 다듬기 · 표 읽기)은 왼쪽 칸 메뉴에서
+// 같은 쓰기 줄에 서서 나간다(components/assign/asis-edit-tools.tsx) - Ctrl+Z는 이 화면에서 마지막으로 한 쓰기(매핑 저장이든 손질이든)를 되돌린다.
 "use client";
 
 import { Files } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { useAsisEdit } from "@/components/assign/asis-edit-tools";
+import { AsisNotice } from "@/components/assign/asis-notice";
 import { AsisTree } from "@/components/assign/asis-tree";
 import { AssignHelp } from "@/components/assign/assign-help";
 import { PickPanel, type PanelSubject } from "@/components/assign/pick-panel";
@@ -23,8 +26,10 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
 import { showToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
+import type { AsisEditResult } from "@/lib/api-asis-edit";
 import { listJustificationPhrases, type MappingOrigin, type MappingWrite, type RecommendCandidate, type SourceRef, type TargetInput } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
+import { countBreaks, findFirstBreakGroup, listPickableLines } from "@/lib/asis-edit-model";
 import { findAssignKey, hasKeyboardFocus, isTypingTarget, isWriteKey } from "@/lib/assign-keys";
 import {
   buildClearCommand,
@@ -68,7 +73,7 @@ import { setHelpOpen, useHelpPrefs } from "@/lib/help-prefs";
 import { useI18n } from "@/lib/i18n";
 import { navigate } from "@/lib/nav-buffer";
 import { getStageHref } from "@/lib/stages";
-import { useAssignData, type AssignData } from "@/lib/use-assign-data";
+import { useAssignData, type AssignData, type AssignDataState } from "@/lib/use-assign-data";
 import { useAssignQueue } from "@/lib/use-assign-queue";
 import { useKeyHandler } from "@/lib/use-key-handler";
 import { useLatestCallback } from "@/lib/use-latest-callback";
@@ -101,7 +106,7 @@ export function AssignBoard({ bundleId, startGroup = null }: { bundleId: number;
   if (data.data.asis.length === 0 && data.data.tobe.length === 0) {
     return <EmptyState icon={Files} testId="assign-empty" title={t("stage.assign.emptyTitle")} body={t("stage.assign.emptyBody")} />;
   }
-  return <AssignDesk bundleId={bundleId} data={data.data} reload={data.reload} applyWrite={data.applyWrite} readRevision={data.readRevision} startGroup={startGroup} />;
+  return <AssignDesk bundleId={bundleId} data={data.data} reload={data.reload} applyWrite={data.applyWrite} readRevision={data.readRevision} asisEdit={data} startGroup={startGroup} />;
 }
 
 interface AssignDeskProps {
@@ -110,11 +115,13 @@ interface AssignDeskProps {
   reload: () => Promise<void>;
   applyWrite: (write: MappingWrite) => void;
   readRevision: () => number | null;
+  /** As-is 손질이 쓰는 자료 길 - 숨은 줄 보기, 손질 응답 넣기, 문서의 마지막 손질 id */
+  asisEdit: Pick<AssignDataState, "withHidden" | "setWithHidden" | "applyAsisEdit" | "readEditId">;
   /** 처음 고를 묶음(주소 `?group=`) - 없으면 null */
   startGroup: string | null;
 }
 
-function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGroup }: AssignDeskProps) {
+function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit, startGroup }: AssignDeskProps) {
   const { t } = useI18n();
   const { bundle } = useBundle(bundleId);
   const canWrite = bundle?.my_role != null;
@@ -142,6 +149,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGro
 
   const queue = useAssignQueue(bundleId, {
     readRevision,
+    readEditId: asisEdit.readEditId,
+    readWithHidden: () => asisEdit.withHidden,
+    onAsis: (result, command) => handleAsisResult(result, command),
     onWrite(write, command) {
       applyWrite(write);
       // 덧붙인 사유를 실어 보냈으면 목록이 바뀌었다 - 다른 묶음의 사유 칸에 바로 보이게 다시 읽는다
@@ -204,7 +214,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGro
     setPick((prev) => clickGroup(prev, order, groupId, mods));
   });
   const handleLineClick = useLatestCallback((groupId: number, lineId: number, mods: ClickMods) => {
-    const lineOrder = (entryById.get(groupId)?.group.lines ?? []).filter((line) => line.is_content !== false).map((line) => line.id);
+    const entry = entryById.get(groupId);
+    const lineOrder = entry === undefined ? [] : listPickableLines(entry.group);
     setPick((prev) => clickLine(prev, groupId, lineOrder, lineId, mods));
   });
   const handleToggleGroup = useLatestCallback((groupId: number) => setOpenGroups((prev) => toggleId(prev, groupId)));
@@ -225,6 +236,32 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGro
 
   function enqueue(command: AssignCommand) {
     if (canWrite) queue.enqueue(command);
+  }
+
+  const edit = useAsisEdit({ bundleId, pick, nodeIndex, isBusy: unsettled.length > 0, enqueue, readRevision, reload });
+  const handleBreak = useLatestCallback(edit.openBreak);
+
+  /** As-is 손질 · 손질 되돌리기의 응답 - 그 문서를 갈아 끼우고 매핑을 다시 읽은 뒤(줄이 기다린다) 확인 창 · 알림을 띄운다 */
+  async function handleAsisResult(result: AsisEditResult, command: AssignCommand) {
+    if (result.applied && result.changed) {
+      await asisEdit.applyAsisEdit(result);
+      // 줄이 나뉘고 붙으면 고른 줄이 사라질 수 있다 - 줄 고름을 비운다(묶음 고름은 그릴 때 거른다)
+      setPick((prev) => (prev.lines.length === 0 ? prev : { ...prev, lines: [], lineAnchor: null }));
+    }
+    edit.handleResult(result, command);
+  }
+
+  function openFirstBreak() {
+    const group = findFirstBreakGroup(asis);
+    const entry = group === undefined ? undefined : entryById.get(group.id);
+    if (entry === undefined) return;
+    // 거름에 가려 있으면 거름을 푼다 - 그 묶음이 보여야 간다
+    if (!order.includes(entry.group.id)) {
+      setFilter("all");
+      setAsisQuery("");
+    }
+    moveTo(entry.group.id);
+    edit.openBreak(entry.document, entry.group);
   }
 
   /** 다음 미배정 묶음으로 - 마지막으로 받은 상태로 고르고, 방금 보낸 것(응답 전)은 건너뛴다 */
@@ -387,6 +424,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGro
           <>
             <AxisNotice count={data.axisUndecidedAsis} onOpen={() => navigate(getStageHref(bundleId, "documents"))} />
             <IconsNotice count={data.unnamedIcons} onOpen={() => setIconsChanged(false)} />
+            <AsisNotice nBreaks={countBreaks(asis)} canWrite={canWrite} onOpenBreak={openFirstBreak} onDownload={() => edit.downloadExcel(null)} onImport={edit.openExcelImport} />
           </>
         }
       />
@@ -411,6 +449,10 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGro
           onLineClick={handleLineClick}
           onToggleGroup={handleToggleGroup}
           onMenuAction={handleMenuAction}
+          withHidden={asisEdit.withHidden}
+          onWithHidden={asisEdit.setWithHidden}
+          renderEditItems={canWrite ? edit.renderMenuItems : undefined}
+          onBreak={handleBreak}
         />
         <PickPanel
           subject={subject}
@@ -472,6 +514,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGro
           onToggleDocument={handleToggleDocument}
         />
       </div>
+      {edit.dialogs}
       {iconsChanged !== null && bundle && (
         <Modal
           title={t("icons.title")}

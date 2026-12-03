@@ -213,8 +213,9 @@ def test_head_has_the_v2_tables_only(tmp_path: pathlib.Path) -> None:
     axis = {"axis_values"}  # 0006
     templates = {"templates"}  # 0007
     icons = {"icon_kinds", "bundle_icon_names"}  # 0008
+    asis_edits = {"asis_edits"}  # 0009
     ai_rank = {"ai_jobs", "ai_suggestions", "mapping_examples"}  # 0010
-    assert tables == baseline | documents | asis | tobe | mappings | axis | templates | icons | ai_rank
+    assert tables == baseline | documents | asis | tobe | mappings | axis | templates | icons | asis_edits | ai_rank
 
 
 _INSERT_DOCUMENT = text(
@@ -676,6 +677,43 @@ def test_icon_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
         assert {ck["name"] for ck in inspect(engine).get_check_constraints("icon_kinds")} == {
             "ck_icon_kinds_origin", "ck_icon_kinds_status",
         }
+    finally:
+        engine.dispose()
+
+
+_INSERT_ASIS_EDIT = text(
+    "INSERT INTO asis_edits (document_id, actor, created_at, op, payload)"
+    " VALUES (1, 'test', '2026-12-04 09:00:00', :op, '{}')"
+)
+
+
+def test_asis_edit_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
+    # N16: 손질 종류의 CHECK, 이미 있던 줄의 기본값(사람 열쇠 없음 · 끈 ⚠ 없음), 지운 손질 id를 다시 쓰지 않음(문단 Excel의 대조 값),
+    # 문서를 지우면 손질 기록이 함께 지워지는지(CASCADE)를 마이그레이션된 DB에 부딪쳐 본다(G7)
+    db_path = tmp_path / "asis_edits.db"
+    run_migrations(_async_url(db_path))
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
+            conn.execute(_INSERT_DOCUMENT, _GOOD_DOCUMENT)
+            conn.execute(_INSERT_ASIS_LINE, {**_GOOD_ASIS_LINE, "group_id": None})
+            row = conn.execute(text("SELECT key_start, key_pin, break_dismissed, edited_from FROM asis_lines")).one()
+            assert tuple(row) == (None, None, 0, None)
+            conn.execute(text("UPDATE asis_lines SET key_start = '', key_pin = 'Appendix 1', break_dismissed = 1"))
+            for op in ("key_start", "key_pin", "reset", "split", "join", "lang", "noise", "read_as", "excel_import", "dismiss"):
+                conn.execute(_INSERT_ASIS_EDIT, {"op": op})
+            last = conn.execute(text("SELECT max(id) FROM asis_edits")).scalar()
+            conn.execute(text("DELETE FROM asis_edits WHERE id = :id"), {"id": last})
+            conn.execute(_INSERT_ASIS_EDIT, {"op": "split"})
+            assert conn.execute(text("SELECT max(id) FROM asis_edits")).scalar() == last + 1
+
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(_INSERT_ASIS_EDIT, {"op": "merge"})
+
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM documents WHERE id = 1"))
+            assert conn.execute(text("SELECT count(*) FROM asis_edits")).scalar() == 0
     finally:
         engine.dispose()
 

@@ -6,7 +6,9 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
+import type { AsisEditResult } from "./api-asis-edit";
 import { getBundleAsis, getBundleMappings, getBundleTobe, type AsisDocument, type MappingWrite, type TobeDocument } from "./api-assign";
+import { replaceDocument } from "./asis-edit-model";
 import { applyMappingWrite, buildMappingView, type MappingView } from "./assign-model";
 import { setBundleRevision } from "./bundle-store";
 
@@ -31,6 +33,13 @@ export interface AssignDataState {
   applyWrite: (write: MappingWrite) => void;
   /** 이 화면이 보고 있는 매핑의 revision(마지막으로 읽었거나 쓴 때) - 다음 쓰기가 싣는다. 아직 읽지 못했으면 null */
   readRevision: () => number | null;
+  /** 숨은 줄 보기(다른 언어 · 잡음 줄까지) - 바꾸면 As-is를 다시 읽는다 */
+  withHidden: boolean;
+  setWithHidden: (withHidden: boolean) => void;
+  /** As-is 손질 응답을 넣는다 - 그 문서를 갈아 끼우고 매핑(묶음 상태 · 옮겨진 행)을 다시 읽는다. 끝나면 풀린다 */
+  applyAsisEdit: (result: AsisEditResult) => Promise<void>;
+  /** 그 문서의 마지막 As-is 손질 id - 다음 손질이 싣는다 */
+  readEditId: (documentId: number) => number | null;
 }
 
 interface Loaded {
@@ -45,14 +54,20 @@ export function useAssignData(bundleId: number): AssignDataState {
   // 가장 나중에 시작한 읽기만 반영한다 - 늦게 끝난 앞 읽기가 새 값을 덮지 않게
   const latest = useRef(0);
   const viewRevision = useRef<number | null>(null);
+  const [withHidden, setHidden] = useState(false);
+  // 읽기 · 손질이 나갈 때의 보기 - 단추를 누른 그 순간부터 다음 읽기가 따른다
+  const hidden = useRef(false);
+  // 손질 응답의 문서를 넣은 값 - 다음 손질이 싣는 마지막 손질 id를 렌더를 기다리지 않고 읽는다
+  const editIds = useRef(new Map<number, number | null>());
 
   async function load(): Promise<void> {
     const mine = ++latest.current;
     setState((prev) => (prev.bundleId === bundleId ? { ...prev, isLoading: true } : { bundleId, data: null, error: null, isLoading: true }));
     try {
-      const [asis, tobe, mappings] = await Promise.all([getBundleAsis(bundleId), getBundleTobe(bundleId), getBundleMappings(bundleId)]);
+      const [asis, tobe, mappings] = await Promise.all([getBundleAsis(bundleId, undefined, hidden.current), getBundleTobe(bundleId), getBundleMappings(bundleId)]);
       if (mine !== latest.current) return;
       viewRevision.current = mappings.revision;
+      editIds.current = new Map(asis.documents.map((document) => [document.id, document.last_edit_id]));
       // 묶음 캐시도 따라오게 한다(내려가지는 않는다) - 다른 화면의 쓰기가 싣는 값
       setBundleRevision(bundleId, mappings.revision);
       setState({ bundleId, data: { asis: asis.documents, tobe: tobe.documents, view: buildMappingView(mappings), axisUndecidedAsis: mappings.axis_undecided_asis, unnamedIcons: mappings.unnamed_icons }, error: null, isLoading: false });
@@ -83,5 +98,31 @@ export function useAssignData(bundleId: number): AssignDataState {
       setState((prev) => (prev.data === null ? prev : { ...prev, data: { ...prev.data, view: applyMappingWrite(prev.data.view, write) } }));
     },
     readRevision: () => viewRevision.current,
+    withHidden,
+    setWithHidden: (next) => {
+      hidden.current = next;
+      setHidden(next);
+      void load();
+    },
+    applyAsisEdit: async (result) => {
+      viewRevision.current = result.revision;
+      setBundleRevision(bundleId, result.revision);
+      const changed = result.document;
+      if (changed === null) return;
+      editIds.current.set(changed.id, changed.last_edit_id);
+      const mine = ++latest.current;
+      setState((prev) => (prev.data === null ? prev : { ...prev, data: { ...prev.data, asis: replaceDocument(prev.data.asis, changed) } }));
+      try {
+        // 묶음이 생기고 사라지고 매핑이 옮겨졌을 수 있다 - 서버가 다시 푼 값을 읽는다(화면이 풀지 않는다)
+        const mappings = await getBundleMappings(bundleId);
+        if (mine !== latest.current) return;
+        viewRevision.current = mappings.revision;
+        setBundleRevision(bundleId, mappings.revision);
+        setState((prev) => (prev.data === null ? prev : { ...prev, data: { ...prev.data, view: buildMappingView(mappings), axisUndecidedAsis: mappings.axis_undecided_asis, unnamedIcons: mappings.unnamed_icons } }));
+      } catch (error) {
+        if (mine === latest.current) setState((prev) => ({ ...prev, error }));
+      }
+    },
+    readEditId: (documentId) => editIds.current.get(documentId) ?? null,
   };
 }

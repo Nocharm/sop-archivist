@@ -1,10 +1,12 @@
 // 배정 화면의 왼쪽 칸 - As-is 문서 → 번호 묶음 → 줄. 묶음 줄의 칩은 서버가 푼 상태를 그대로 보이고(보낸 것만 응답 전에 먼저),
 // 묶음을 펼치면 줄마다 자기 대상이나 물려받은 대상이 보인다. 그림 · 캡션 줄은 그 자리에 흐리게 보인다(고를 수 없다).
 // 긴 목록은 처음 한 묶음만 그리고 굴리는 만큼 붙인다(최악 묶음 1,300개) - 글쇠로 간 묶음은 늘 그려 둔다.
+// As-is 손질: 묶음 머리의 ⚠(번호 차례가 튄 곳 - 서버가 센다), 표 머리 줄(표 전체에 쓰는 도구의 손잡이), 사람이 정한 묶음 열쇠의 꼬리표,
+// 숨은 줄 보기(다른 언어 · 잡음 줄). 메뉴의 손질 항목과 창은 components/assign/asis-edit-tools.tsx가 준다.
 "use client";
 
-import { ChevronDown, ChevronRight, Image as ImageIcon, MoreHorizontal, Search } from "lucide-react";
-import { memo, useState, type MouseEvent } from "react";
+import { ChevronDown, ChevronRight, Image as ImageIcon, MoreHorizontal, Search, Table2, TriangleAlert } from "lucide-react";
+import { memo, useState, type MouseEvent, type ReactNode } from "react";
 
 import { IconText } from "@/components/assign/icon-chip";
 import { SourceMenu, type SourceAction } from "@/components/assign/source-menu";
@@ -12,8 +14,10 @@ import { StatusChip } from "@/components/assign/status-chip";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadMoreBlock } from "@/components/ui/load-more";
-import type { AsisDocument, AsisLine, GroupState, ResolvedTarget, SourceRef } from "@/lib/api-assign";
+import { Menu } from "@/components/ui/menu";
+import type { AsisDocument, AsisGroup, AsisLine, AsisTable, GroupState, ResolvedTarget, SourceRef } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
+import { listLineRows, type EditSubject } from "@/lib/asis-edit-model";
 import {
   STATE_FILTERS,
   buildDocumentChip,
@@ -29,7 +33,7 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { useProgressiveList } from "@/lib/use-progressive-list";
 
-type TreeItem = { type: "document"; document: AsisDocument } | { type: "group"; entry: GroupEntry };
+type TreeItem = { type: "document"; document: AsisDocument } | { type: "group"; entry: GroupEntry } | { type: "ungrouped"; document: AsisDocument };
 
 const NO_LINES: readonly number[] = [];
 const NO_PENDING: ReadonlyMap<string, PendingPick> = new Map();
@@ -58,10 +62,19 @@ interface AsisTreeProps {
   onLineClick: (groupId: number, lineId: number, mods: ClickMods) => void;
   onToggleGroup: (groupId: number) => void;
   onMenuAction: (source: SourceRef, action: SourceAction) => void;
+  /** 숨은 줄 보기(다른 언어 · 잡음 줄까지) */
+  withHidden?: boolean;
+  onWithHidden?: (withHidden: boolean) => void;
+  /** As-is 손질 메뉴 항목 - 그 대상의 메뉴에 더한다(쓸 수 있을 때만 준다) */
+  renderEditItems?: (subject: EditSubject, close: () => void) => ReactNode;
+  /** 묶음 머리의 ⚠를 눌렀다 */
+  onBreak?: (document: AsisDocument, group: AsisGroup) => void;
 }
 
 interface OpenMenu {
-  source: SourceRef;
+  /** 보낼 수 있는 대상(문서 · 묶음 · 보이는 줄) - 표 머리 줄 · 숨은 줄은 null(손질 항목만 있는 메뉴) */
+  source: SourceRef | null;
+  subject: EditSubject;
   anchor: HTMLElement;
 }
 
@@ -76,16 +89,22 @@ export function AsisTree(props: AsisTreeProps) {
   const tip = useDelegatedTip();
 
   const items: TreeItem[] = [];
-  let lastDocument: number | null = null;
+  let lastDocument: AsisDocument | null = null;
   let cursorIndex = -1;
+  // 숨은 줄 보기일 때 문서의 묶음 뒤에 묶음 밖 줄(잡음 · 머리말 · 꼬리말)을 한 덩이로 둔다
+  const closeDocument = () => {
+    if (lastDocument !== null && (lastDocument.ungrouped_lines?.length ?? 0) > 0) items.push({ type: "ungrouped", document: lastDocument });
+  };
   for (const entry of entries) {
-    if (entry.document.id !== lastDocument) {
+    if (entry.document.id !== lastDocument?.id) {
+      closeDocument();
       items.push({ type: "document", document: entry.document });
-      lastDocument = entry.document.id;
+      lastDocument = entry.document;
     }
     if (entry.group.id === pick.cursor) cursorIndex = items.length;
     items.push({ type: "group", entry });
   }
+  closeDocument();
   const list = useProgressiveList(items, `${filter}|${query}`, { minVisible: cursorIndex + 1 });
   const selected = new Set(pick.groups);
 
@@ -113,6 +132,11 @@ export function AsisTree(props: AsisTreeProps) {
             }}
           />
         </label>
+        {props.onWithHidden && (
+          <button type="button" className="chip-toggle w-fit" aria-pressed={props.withHidden === true} data-testid="assign-asis-hidden" onClick={() => props.onWithHidden?.(props.withHidden !== true)}>
+            {t("assign.edit.showHidden")}
+          </button>
+        )}
       </header>
       <div className="asg-col-body" role="listbox" aria-multiselectable="true" aria-label={t("assign.asis.title")} tabIndex={0} data-testid="assign-asis-list" {...tip.handlers}>
         {entries.length === 0 && (
@@ -125,7 +149,9 @@ export function AsisTree(props: AsisTreeProps) {
           />
         )}
         {list.visible.map((item) =>
-          item.type === "document" ? (
+          item.type === "ungrouped" ? (
+            <UngroupedBlock key={`u${item.document.id}`} document={item.document} canEdit={canWrite && props.renderEditItems !== undefined} t={t} onMenu={setMenu} />
+          ) : item.type === "document" ? (
             <DocumentRow
               key={`d${item.document.id}`}
               document={item.document}
@@ -151,19 +177,61 @@ export function AsisTree(props: AsisTreeProps) {
               isOpen={props.openGroups.has(item.entry.group.id)}
               pickedLines={pick.cursor === item.entry.group.id ? pick.lines : NO_LINES}
               canWrite={canWrite}
+              canEdit={canWrite && props.renderEditItems !== undefined}
               t={t}
               onGroupClick={props.onGroupClick}
               onLineClick={props.onLineClick}
               onToggle={props.onToggleGroup}
               onMenu={setMenu}
+              onBreak={props.onBreak}
             />
           ),
         )}
         {list.hasMore && <LoadMoreBlock sentinelRef={list.sentinelRef} rowHeight={ROW_HEIGHT} testId="assign-asis-more" />}
         {tip.node}
       </div>
-      {menu && <SourceMenu key={`${menu.source.kind}:${menu.source.id}`} anchor={menu.anchor} source={menu.source} hasNode={props.hasNode} onAction={props.onMenuAction} onClose={() => setMenu(null)} />}
+      {menu &&
+        (menu.source !== null ? (
+          <SourceMenu
+            key={`${menu.source.kind}:${menu.source.id}`}
+            anchor={menu.anchor}
+            source={menu.source}
+            hasNode={props.hasNode}
+            onAction={props.onMenuAction}
+            onClose={() => setMenu(null)}
+            extra={props.renderEditItems?.(menu.subject, () => setMenu(null))}
+          />
+        ) : (
+          <EditMenu menu={menu} label={t(menu.subject.kind === "table" ? "assign.edit.menuTable" : "assign.edit.menu")} onClose={() => setMenu(null)}>
+            {props.renderEditItems?.(menu.subject, () => setMenu(null))}
+          </EditMenu>
+        ))}
     </section>
+  );
+}
+
+/** 손질 항목만 있는 메뉴 - 표 머리 줄 · 숨은 줄 · 묶음 밖 줄(보내기 대상이 아니다) */
+function EditMenu({ menu, label, onClose, children }: { menu: OpenMenu; label: string; onClose: () => void; children: ReactNode }) {
+  // Menu는 ref를 받는다 - 이미 붙어 있는 단추를 한 번 감싼다
+  const [anchorRef] = useState(() => ({ current: menu.anchor }));
+  const id = menu.subject.kind === "table" ? `table-${menu.subject.table.index}` : menu.subject.kind === "line" ? `line-${menu.subject.line.id}` : "other";
+  return (
+    <Menu anchorRef={anchorRef} onClose={onClose} testId={`assign-edit-menu-${id}`} align="end" label={label}>
+      {children}
+    </Menu>
+  );
+}
+
+/** 묶음에 들지 않은 줄(잡음 · 머리말 · 꼬리말 · 각주) - 숨은 줄 보기일 때 문서 끝에 흐리게 보인다. 메뉴로 잡음을 걷는다 */
+function UngroupedBlock({ document, canEdit, t, onMenu }: { document: AsisDocument; canEdit: boolean; t: TFunc; onMenu: (menu: OpenMenu) => void }) {
+  const lines = document.ungrouped_lines ?? [];
+  return (
+    <div className="asg-lines" data-testid={`assign-doc-${document.id}-ungrouped`}>
+      <div className="text-xs text-ink-3">{t("assign.edit.ungrouped", { n: lines.length })}</div>
+      {lines.map((line) => (
+        <HiddenLineRow key={line.id} line={line} subject={{ kind: "line", document, group: null, line }} canEdit={canEdit} t={t} onMenu={onMenu} />
+      ))}
+    </div>
   );
 }
 
@@ -181,6 +249,7 @@ interface DocumentRowProps {
 const DocumentRow = memo(function DocumentRow({ document, targets, pendingPick, progress, nodeIndex, canWrite, t, onMenu }: DocumentRowProps) {
   const chip = buildDocumentChip(targets, pendingPick, nodeIndex);
   const source: SourceRef = { kind: "document", id: document.id };
+  const subject: EditSubject = { kind: "document", document };
   return (
     <div
       className="asg-doc"
@@ -189,7 +258,7 @@ const DocumentRow = memo(function DocumentRow({ document, targets, pendingPick, 
         const anchor = event.currentTarget.querySelector<HTMLElement>("[data-menu-anchor]");
         if (!anchor) return;
         event.preventDefault();
-        onMenu({ source, anchor });
+        onMenu({ source, subject, anchor });
       }}
     >
       <span className="asg-key">{document.doc_no || t("assign.asis.noNumber")}</span>
@@ -208,7 +277,7 @@ const DocumentRow = memo(function DocumentRow({ document, targets, pendingPick, 
           aria-label={t("assign.menu.document")}
           aria-haspopup="menu"
           data-testid={`assign-doc-${document.id}-menu`}
-          onClick={(event) => onMenu({ source, anchor: event.currentTarget })}
+          onClick={(event) => onMenu({ source, subject, anchor: event.currentTarget })}
         >
           <MoreHorizontal size={14} strokeWidth={1.5} aria-hidden />
         </button>
@@ -230,17 +299,22 @@ interface GroupRowProps {
   isOpen: boolean;
   pickedLines: readonly number[];
   canWrite: boolean;
+  /** As-is 손질 도구를 쓸 수 있다 - 표 머리 줄 · 숨은 줄의 메뉴 단추를 보인다 */
+  canEdit: boolean;
   t: TFunc;
   onGroupClick: (groupId: number, mods: ClickMods) => void;
   onLineClick: (groupId: number, lineId: number, mods: ClickMods) => void;
   onToggle: (groupId: number) => void;
   onMenu: (menu: OpenMenu) => void;
+  onBreak: ((document: AsisDocument, group: AsisGroup) => void) | undefined;
 }
 
-const GroupRow = memo(function GroupRow({ entry, state, pendingPick, linePending, nodeIndex, isCursor, isSelected, isOpen, pickedLines, canWrite, t, onGroupClick, onLineClick, onToggle, onMenu }: GroupRowProps) {
-  const { group } = entry;
+const GroupRow = memo(function GroupRow({ entry, state, pendingPick, linePending, nodeIndex, isCursor, isSelected, isOpen, pickedLines, canWrite, canEdit, t, onGroupClick, onLineClick, onToggle, onMenu, onBreak }: GroupRowProps) {
+  const { group, document } = entry;
   const chip = buildGroupChip(state, pendingPick, nodeIndex);
   const source: SourceRef = { kind: "group", id: group.id };
+  const subject: EditSubject = { kind: "group", document, group };
+  const nBreaks = group.breaks?.length ?? 0;
   return (
     <>
       <div
@@ -256,8 +330,9 @@ const GroupRow = memo(function GroupRow({ entry, state, pendingPick, linePending
           const anchor = event.currentTarget.querySelector<HTMLElement>("[data-menu-anchor]");
           if (!anchor) return;
           event.preventDefault();
-          onGroupClick(group.id, { shift: false, ctrl: false });
-          onMenu({ source, anchor });
+          // 고른 것 위에서 열면 고름을 그대로 둔다 - 손질 도구가 고른 묶음 전부에 닿는다
+          if (!isSelected) onGroupClick(group.id, { shift: false, ctrl: false });
+          onMenu({ source, subject, anchor });
         }}
       >
         <button
@@ -278,6 +353,23 @@ const GroupRow = memo(function GroupRow({ entry, state, pendingPick, linePending
           <span className="asg-key">{group.key}</span>
           <span className="asg-ellipsis">{group.heading_text}</span>
         </span>
+        {nBreaks > 0 && (
+          <button
+            type="button"
+            className="asg-break pill warn"
+            data-tip={t("assign.edit.breakTip")}
+            aria-label={t("assign.edit.breakTip")}
+            data-testid={`assign-group-${group.id}-break`}
+            data-count={nBreaks}
+            onClick={(event) => {
+              event.stopPropagation();
+              onBreak?.(document, group);
+            }}
+          >
+            <TriangleAlert size={12} strokeWidth={1.5} aria-hidden />
+            {nBreaks > 1 && <span className="tabular-nums">{nBreaks}</span>}
+          </button>
+        )}
         <StatusChip chip={chip} testId={`assign-group-${group.id}-chip`} t={t} />
         {canWrite && (
           <button
@@ -290,8 +382,8 @@ const GroupRow = memo(function GroupRow({ entry, state, pendingPick, linePending
             data-testid={`assign-group-${group.id}-menu`}
             onClick={(event) => {
               event.stopPropagation();
-              onGroupClick(group.id, { shift: false, ctrl: false });
-              onMenu({ source, anchor: event.currentTarget });
+              if (!isSelected) onGroupClick(group.id, { shift: false, ctrl: false });
+              onMenu({ source, subject, anchor: event.currentTarget });
             }}
           >
             <MoreHorizontal size={14} strokeWidth={1.5} aria-hidden />
@@ -300,30 +392,124 @@ const GroupRow = memo(function GroupRow({ entry, state, pendingPick, linePending
       </div>
       {isOpen && (
         <div className="asg-lines" data-testid={`assign-group-${group.id}-lines`}>
-          {group.lines.map((line) => (
-            <LineRow
-              key={line.id}
-              line={line}
-              documentId={entry.document.id}
-              groupId={group.id}
-              chip={line.is_content === false ? null : buildLineChip(state, line.id, linePending.get(`line:${line.id}`), nodeIndex)}
-              isSelected={pickedLines.includes(line.id)}
-              canWrite={canWrite}
-              t={t}
-              onLineClick={onLineClick}
-              onMenu={onMenu}
-            />
-          ))}
+          {listLineRows(group.lines, document.tables).map((row) =>
+            row.type === "table" ? (
+              <TableHeadRow key={`t${row.table.index}`} table={row.table} subject={{ kind: "table", document, table: row.table }} canEdit={canEdit} t={t} onMenu={onMenu} />
+            ) : row.line.hidden === true ? (
+              <HiddenLineRow key={row.line.id} line={row.line} subject={{ kind: "line", document, group, line: row.line }} canEdit={canEdit} t={t} onMenu={onMenu} />
+            ) : (
+              <LineRow
+                key={row.line.id}
+                line={row.line}
+                documentId={document.id}
+                groupId={group.id}
+                subject={{ kind: "line", document, group, line: row.line }}
+                chip={row.line.is_content === false ? null : buildLineChip(state, row.line.id, linePending.get(`line:${row.line.id}`), nodeIndex)}
+                isSelected={pickedLines.includes(row.line.id)}
+                canWrite={canWrite}
+                t={t}
+                onLineClick={onLineClick}
+                onMenu={onMenu}
+              />
+            ),
+          )}
         </div>
       )}
     </>
   );
 });
 
+/** 표 머리 줄 - 그 표(안쪽 표 포함)의 줄 전부에 쓰는 도구의 손잡이. 읽는 방식(문단마다 · 행마다)을 함께 보인다 */
+function TableHeadRow({ table, subject, canEdit, t, onMenu }: { table: AsisTable; subject: EditSubject; canEdit: boolean; t: TFunc; onMenu: (menu: OpenMenu) => void }) {
+  return (
+    <div
+      className="asg-line asg-table-head"
+      data-dim
+      data-testid={`assign-table-${table.index}`}
+      data-read-as={table.read_as}
+      onContextMenu={(event) => {
+        const anchor = event.currentTarget.querySelector<HTMLElement>("[data-menu-anchor]");
+        if (!anchor) return;
+        event.preventDefault();
+        onMenu({ source: null, subject, anchor });
+      }}
+    >
+      <span className="asg-line-text">
+        <Table2 size={13} strokeWidth={1.5} className="mr-1 inline-block align-[-2px]" aria-hidden />
+        {t("assign.edit.tableHead", { rows: table.n_rows, cols: table.n_cols, mode: t(`assign.edit.readName.${table.read_as}`) })}
+      </span>
+      {canEdit && (
+        <button
+          type="button"
+          className="asg-more"
+          data-menu-anchor
+          data-tip={t("assign.edit.menuTable")}
+          aria-label={t("assign.edit.menuTable")}
+          aria-haspopup="menu"
+          data-testid={`assign-table-${table.index}-menu`}
+          onClick={(event) => onMenu({ source: null, subject, anchor: event.currentTarget })}
+        >
+          <MoreHorizontal size={14} strokeWidth={1.5} aria-hidden />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** 숨은 줄(다른 언어 · 잡음) - 흐리게 보이고 고르지 않는다. 메뉴로 언어 · 잡음을 고친다 */
+function HiddenLineRow({ line, subject, canEdit, t, onMenu }: { line: AsisLine; subject: EditSubject; canEdit: boolean; t: TFunc; onMenu: (menu: OpenMenu) => void }) {
+  return (
+    <div
+      className="asg-line"
+      data-dim
+      data-hidden=""
+      data-testid={`assign-line-${line.id}`}
+      data-kind={line.kind}
+      onContextMenu={(event) => {
+        const anchor = event.currentTarget.querySelector<HTMLElement>("[data-menu-anchor]");
+        if (!anchor) return;
+        event.preventDefault();
+        onMenu({ source: null, subject, anchor });
+      }}
+    >
+      <span className="asg-line-text">
+        <span className="asg-line-tag">{t(line.is_noise === true ? "assign.edit.tag.noise" : `assign.edit.tag.${line.lang}`)}</span>
+        {line.text || t("assign.asis.kind.blank")}
+      </span>
+      {canEdit && (
+        <button
+          type="button"
+          className="asg-more"
+          data-menu-anchor
+          data-tip={t("assign.edit.menu")}
+          aria-label={t("assign.edit.menu")}
+          aria-haspopup="menu"
+          data-testid={`assign-line-${line.id}-menu`}
+          onClick={(event) => onMenu({ source: null, subject, anchor: event.currentTarget })}
+        >
+          <MoreHorizontal size={14} strokeWidth={1.5} aria-hidden />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** 사람이 정한 묶음 열쇠의 꼬리표 - 여기서 시작(▸ 4.3) · 시작 아님 · 옮김(→ Appendix 1) */
+function KeyTag({ line, t }: { line: AsisLine; t: TFunc }) {
+  if (line.key_pin !== undefined) return <span className="asg-line-tag" data-testid={`assign-line-${line.id}-key`} data-key="pin">{t("assign.edit.tag.pin", { key: line.key_pin })}</span>;
+  if (line.key_start === undefined) return null;
+  return (
+    <span className="asg-line-tag" data-testid={`assign-line-${line.id}-key`} data-key={line.key_start === "" ? "closed" : "start"}>
+      {line.key_start === "" ? t("assign.edit.tag.closed") : t("assign.edit.tag.start", { key: line.key_start })}
+    </span>
+  );
+}
+
 interface LineRowProps {
   line: AsisLine;
   documentId: number;
   groupId: number;
+  subject: EditSubject;
   chip: ReturnType<typeof buildLineChip>;
   isSelected: boolean;
   canWrite: boolean;
@@ -332,7 +518,7 @@ interface LineRowProps {
   onMenu: (menu: OpenMenu) => void;
 }
 
-function LineRow({ line, documentId, groupId, chip, isSelected, canWrite, t, onLineClick, onMenu }: LineRowProps) {
+function LineRow({ line, documentId, groupId, subject, chip, isSelected, canWrite, t, onLineClick, onMenu }: LineRowProps) {
   // 내용 줄이 아닌 줄(그림 · 캡션 · 글 없는 줄)은 서버가 표시해 보낸다 - 흐리게 그 자리에 보이고 고르지 않는다
   if (line.is_content === false) {
     return (
@@ -355,11 +541,13 @@ function LineRow({ line, documentId, groupId, chip, isSelected, canWrite, t, onL
       onContextMenu={(event) => {
         if (!canWrite) return;
         event.preventDefault();
-        onLineClick(groupId, line.id, { shift: false, ctrl: false });
-        onMenu({ source: { kind: "line", id: line.id }, anchor: event.currentTarget });
+        // 고른 줄 위에서 열면 고름을 그대로 둔다 - 손질 도구가 고른 범위에 닿는다
+        if (!isSelected) onLineClick(groupId, line.id, { shift: false, ctrl: false });
+        onMenu({ source: { kind: "line", id: line.id }, subject, anchor: event.currentTarget });
       }}
     >
       <span className="asg-line-text">
+        <KeyTag line={line} t={t} />
         <IconText text={line.text} tokens={line.icon_tokens} documentId={documentId} />
       </span>
       {chip && <StatusChip chip={chip} testId={`assign-line-${line.id}-chip`} t={t} />}

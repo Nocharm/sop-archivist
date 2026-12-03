@@ -8,15 +8,20 @@ export interface FloatingPos {
   left: number;
 }
 
-/** 트리거 아래(공간이 모자라면 위)에 놓는다. align end는 오른쪽 끝을 맞춘다. */
+/**
+ * 트리거 아래(공간이 모자라면 위)에 놓는다. align end는 오른쪽 끝을 맞춘다.
+ * 아래에도 위에도 들어가지 않는 긴 층(항목이 많은 메뉴)은 화면 안으로 끌어올린다 - 트리거를 덮더라도 화면 밖으로 나간 항목은 누를 수 없다
+ * (떠 있는 층은 position: fixed라 굴려서 꺼낼 수도 없다). 화면보다 긴 층은 위에 붙이고 층이 제 안에서 굴린다(.menu의 max-height)
+ */
 export function placeBelow(anchor: DOMRect, floating: { width: number; height: number }, align: "start" | "end" | "center"): FloatingPos {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   let left = align === "end" ? anchor.right - floating.width : align === "center" ? anchor.left + (anchor.width - floating.width) / 2 : anchor.left;
   left = Math.min(Math.max(left, EDGE), vw - floating.width - EDGE);
   let top = anchor.bottom + GAP;
-  if (top + floating.height > vh - EDGE && anchor.top - GAP - floating.height >= EDGE) {
-    top = anchor.top - GAP - floating.height;
+  if (top + floating.height > vh - EDGE) {
+    const above = anchor.top - GAP - floating.height;
+    top = above >= EDGE ? above : Math.max(EDGE, vh - EDGE - floating.height);
   }
   return { top, left };
 }

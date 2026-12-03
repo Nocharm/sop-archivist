@@ -17,6 +17,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
 import { showToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
+import { downloadParagraphExcel } from "@/lib/api-asis-edit";
 import {
   answerSideQuestion,
   deleteDocument,
@@ -36,6 +37,7 @@ import { humanizeApiError } from "@/lib/api-errors";
 import { loadBundle, readBundleRevision, setBundleRevision, useBundle } from "@/lib/bundle-store";
 import { useI18n } from "@/lib/i18n";
 import { genId } from "@/lib/id";
+import { saveBlob } from "@/lib/save-file";
 import { EMPTY_SIDE_QUESTIONS, enqueueSideQuestion, finishSideQuestion, isUploading, pickSideQuestion, sendWithConflictRetry } from "@/lib/side-question-model";
 import { buildUploadItems, decideUploadRevision, pickFiles, sendInOrder, type UploadItem, type UploadPatch } from "@/lib/upload-model";
 import { useLoaded } from "@/lib/use-loaded";
@@ -163,6 +165,13 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
     }
   }
 
+  /** 문단 Excel(As-is 줄마다 한 줄)을 받는다 - 고쳐서 되받는 것은 배정 화면에서 한다 */
+  function handleParagraphExcel(document: SopDocument) {
+    downloadParagraphExcel(bundleId, document.id, "paragraphs.xlsx")
+      .then(({ blob, fileName }) => saveBlob(blob, fileName))
+      .catch((error: unknown) => showToast(humanizeApiError(error, t), "error"));
+  }
+
   if (docs.documents === null) {
     if (docs.error !== null) return <LoadError error={docs.error} onRetry={docs.reload} testId="documents-load-error" />;
     return <div className="px-[var(--pad)] py-6" data-testid="documents-loading"><span className="sk h-24" aria-hidden /></div>;
@@ -201,6 +210,8 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
                     canManageAxis={hasPermission(me, "reference.manage")}
                     onSave={(change) => saveDocument(document, change)}
                     onDelete={() => void handleDelete(document)}
+                    // 원문 글이 든 파일이라 구성원에게만 연다(서버도 구성원이 아니면 404)
+                    onParagraphExcel={canWrite ? () => handleParagraphExcel(document) : undefined}
                   />
                 ))}
                 {sideUploads.map((item) => (

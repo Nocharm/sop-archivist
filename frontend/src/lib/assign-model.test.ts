@@ -71,14 +71,14 @@ const line = (id: number, text: string, extra: Partial<AsisDocument["groups"][nu
 });
 const DOCS: AsisDocument[] = [
   {
-    id: 1, doc_no: "SOP-QA-0101", version: "1.0", title: "Balance use",
+    id: 1, doc_no: "SOP-QA-0101", version: "1.0", title: "Balance use", last_edit_id: null, tables: [],
     groups: [
       { id: 101, key: "7.4.1", heading_text: "Check the calibration", n_content_lines: 1, lines: [line(1001, "7.4.1 Check the calibration.")] },
       { id: 102, key: "7.4.2", heading_text: "Zero the balance", n_content_lines: 2, lines: [line(1002, "7.4.2 Zero the balance."), line(1003, "Wait until stable.")] },
       { id: 103, key: "7.5", heading_text: "Record the result", n_content_lines: 1, lines: [line(1004, "7.5 Record the result.")] },
     ],
   },
-  { id: 2, doc_no: "SOP-QA-0102", version: "1.0", title: "Cleaning", groups: [{ id: 201, key: "8.1", heading_text: "Report any deviation", n_content_lines: 1, lines: [line(2001, "8.1 Report any deviation.")] }] },
+  { id: 2, doc_no: "SOP-QA-0102", version: "1.0", title: "Cleaning", last_edit_id: null, tables: [], groups: [{ id: 201, key: "8.1", heading_text: "Report any deviation", n_content_lines: 1, lines: [line(2001, "8.1 Report any deviation.")] }] },
 ];
 const ORDER = [101, 102, 103, 201];
 
@@ -502,7 +502,7 @@ describe("unchanged chip and counts", () => {
       [7, judged(7, { state: "same", matched: 2, total: 2, override: null })],
       [8, judged(8, { state: "changed", matched: 0, total: 2, override: null })],
     ]);
-    const entries = listGroupEntries([{ id: 1, doc_no: "SOP-QA-0101", version: "1", title: "", groups: [101, 102, 103, 104, 105].map((id) => ({ id, key: String(id), heading_text: "", n_content_lines: 1, lines: [] })) }]);
+    const entries = listGroupEntries([{ id: 1, doc_no: "SOP-QA-0101", version: "1", title: "", last_edit_id: null, tables: [], groups: [101, 102, 103, 104, 105].map((id) => ({ id, key: String(id), heading_text: "", n_content_lines: 1, lines: [] })) }]);
     const sent = states(
       state(101, "assigned", [target(2, "group", "node", 5)]),
       state(102, "assigned", [target(2, "group", "node", 6)]),

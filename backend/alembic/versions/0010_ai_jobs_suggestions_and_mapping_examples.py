@@ -6,7 +6,7 @@ Adds three tables only (no existing row changes). ai_jobs.kind is 'section_rank'
 'done', 'failed', 'stale' or 'cancelled'. mapping_examples.source is 'bundle' or 'seed'.
 
 Revision ID: 0010
-Revises: 0008
+Revises: 0009
 Create Date: 2026-12-04 06:15:17.729462
 
 """
@@ -18,7 +18,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = '0010'
-down_revision: str | Sequence[str] | None = '0008'
+down_revision: str | Sequence[str] | None = '0009'
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

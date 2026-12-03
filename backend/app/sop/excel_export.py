@@ -176,12 +176,21 @@ def _write_sheet(sheet: Worksheet, model: "Sheet") -> None:
         sheet.add_image(SheetImage(BytesIO(base64.b64decode(model.image_png))), f"A{model.image_row}")
 
 
-def build_workbook(model: "WorkbookModel") -> bytes:
-    """시트 모델을 .xlsx 바이트로 — 순수 계산이라 이벤트 루프 밖 스레드에서 부른다."""
+def make_workbook(model: "WorkbookModel") -> Workbook:
+    """시트 모델을 통합 문서로 — 파일로 쓰기 전에 손볼 것(칸 잠금 · 파일 속성)이 있는 쪽(문단 Excel)이 받아 쓴다."""
     workbook = Workbook()
     workbook.remove(workbook.active)
     for sheet in model.sheets:
         _write_sheet(workbook.create_sheet(sheet.name), sheet)
+    return workbook
+
+
+def save_workbook(workbook: Workbook) -> bytes:
     buffer = BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()
+
+
+def build_workbook(model: "WorkbookModel") -> bytes:
+    """시트 모델을 .xlsx 바이트로 — 순수 계산이라 이벤트 루프 밖 스레드에서 부른다."""
+    return save_workbook(make_workbook(model))
