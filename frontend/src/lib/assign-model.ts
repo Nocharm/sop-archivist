@@ -2,6 +2,7 @@
 // 바뀌지 않음의 칩 · 두 단 비교 줄(N10). 물려받기 · 묶음 상태 · 바뀌지 않음은 여기서 풀지 않는다 - 서버가 보낸 GroupState · MappingRow.unchanged를
 // 그대로 읽는다(G15). 여기 있는 것은 고르기 · 세기 · 글 짓기뿐이다(단어 차이는 보이기만 하는 표시다).
 
+import type { AsisEditInput } from "./api-asis-edit";
 import type {
   AsisDocument,
   AsisGroup,
@@ -470,7 +471,12 @@ export function countGroupsByNode(states: Iterable<GroupState>): Map<number, num
 export type AssignCommand =
   /** sources는 누른 때의 대상 - 칩의 낙관 표시와 "방금 보낸 것 건너뛰기"가 읽는다 */
   | { type: "save"; ops: MappingOp[]; sources: readonly SourceRef[]; pick: PendingPick | null }
-  | { type: "undo" };
+  /** 이 화면에서 마지막으로 한 쓰기를 되돌린다 - 매핑 저장이거나 As-is 손질(lib/asis-edit-model.ts peekUndo) */
+  | { type: "undo" }
+  /** As-is 손질 하나 - 같은 줄에 서서 차례대로 나간다(손질도 묶음 revision을 올린다) */
+  | { type: "asis_edit"; input: AsisEditInput }
+  /** 그 문서의 마지막 As-is 손질을 되돌린다(문서 메뉴) */
+  | { type: "asis_undo"; documentId: number };
 
 export interface SendInput {
   sources: readonly SourceRef[];

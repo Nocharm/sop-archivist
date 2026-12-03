@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.0.6 — 2026-12-04: As-is 손질(N16) — 배정 화면 왼쪽 칸 메뉴로 묶음 우회 도구(Start group here · Not a group start · Move to group · Reset grouping), 번호 차례가 튄 곳 ⚠, 줄 나누기 · 붙이기 · 언어 · 잡음, 표 읽기(Paragraphs · Rows), 문단 Excel 받기 · Group 칸 되받기. 손질마다 되돌리기 한 번(Ctrl+Z는 마지막 쓰기가 손질이면 손질). Alembic 0009(더하기만). 공용 메뉴가 창 밖으로 넘치지 않게 고침.
 - v2.0.5 — 2026-12-04: 아이콘 사전(N06) — 1cm 미만 그림은 줄이 아니라 이름 칩([안전] 등)으로 보인다. 사전(관리 › Icons, 템플릿 Key Symbol 씨앗)과 묶음 이름, 다른 묶음 이름은 제안만. 아이콘 판(/bundles/[id]/icons), Excel [이름], 남은 일 '이름 없는 아이콘'. Alembic 0008(더하기만).
 - v2.0.4 — 2026-12-04: 바뀌지 않음(N10) — 배정한 묶음의 줄이 대상 섹션 안에 같은 글로 모두 있으면 Same text, 아니면 Changed · n/m same. Compare(두 단, 닻 · 차례 맞추기), 사람의 뒤집기, Change summary 입력. Excel은 같으면 빈칸, 바뀌면 사람 글 또는 Revised · 수정. 거름 Changed · Changed, no summary.
 - v2.0.3 — 2026-12-04: 템플릿 점수(N05) — To-be 문서에 공식 템플릿 구조 점수(참고, 막지 않음)와 어긋난 항목, 50점 아래면 'To-be가 맞나요?'를 한 번 묻는다(Keep as To-be · Move to As-is). 문서 종류는 파일 이름과 점수로 짐작. 관리 › Templates(reference.manage). Excel Template score 칸 · 남은 일. Alembic 0007(더하기만), 추출기 12.

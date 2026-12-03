@@ -34,7 +34,7 @@ const BUNDLE: Bundle = {
 const line = (id: number, text: string) => ({ id, kind: "sentence" as const, lang: "en" as const, text, number: null, icon_tokens: [], block_seq: id, xml_path: "" });
 const ASIS: AsisDocument[] = [
   {
-    id: 1, doc_no: "SOP-QA-0101", version: "1.0", title: "Balance use",
+    id: 1, doc_no: "SOP-QA-0101", version: "1.0", title: "Balance use", last_edit_id: null, tables: [],
     groups: [101, 102, 103, 104, 105, 106].map((id, index) => ({ id, key: `7.${index + 1}`, heading_text: `Synthetic step ${index + 1}`, n_content_lines: 2, lines: [line(id * 10, `7.${index + 1} Synthetic step.`), line(id * 10 + 1, "Second line.")] })),
   },
 ];

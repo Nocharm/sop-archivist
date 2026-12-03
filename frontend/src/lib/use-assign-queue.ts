@@ -5,12 +5,16 @@
 //   화면이 다시 읽어야 하는 거절이면(되돌리기 거절 · 지워진 대상) 그 읽기가 끝난 뒤에 다음 명령을 보낸다 - 뒤 명령의 응답을 늦게 온 읽기가 덮지 않게.
 // - revision 어긋남(409 revision_conflict): 세 읽기를 다시 하고 알린 뒤, 그 명령부터 새 revision으로 이어 보낸다(K1 · N9-R12).
 // - 보내지 못함(끊김 · 5xx): 멈추고 다시 시도 · 버리기를 기다린다.
+// As-is 손질(나누기 · 묶음 옮기기 …)도 같은 줄에 선다 - 손질도 묶음 revision을 올리므로 매핑 저장과 섞여 나가면 서로 어긋난다. 되돌리기(Ctrl+Z)는
+// 이 화면에서 마지막으로 받아들여진 쓰기를 되돌린다: 그것이 손질이면 그 문서의 손질, 아니면 매핑 저장(lib/asis-edit-model.ts의 차례 기억).
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { ApiError } from "./api";
+import { postAsisEdit, undoAsisEdit, type AsisEditResult } from "./api-asis-edit";
 import { saveMappings, undoMappings, type MappingWrite } from "./api-assign";
+import { dropLastAsisUndo, peekUndo, popUndo, pushUndo, type UndoEntry } from "./asis-edit-model";
 import type { AssignCommand } from "./assign-model";
 import { classifyFailure, createCommandQueue, listUnsettled, shouldHalt, type QueueState, type QueuedCommand } from "./command-queue";
 import { genId } from "./id";
@@ -20,6 +24,12 @@ export interface AssignQueueHandlers {
   readRevision: () => number | null;
   /** 받아들여진 쓰기의 응답 */
   onWrite: (write: MappingWrite, command: AssignCommand) => void;
+  /** 그 문서의 마지막 As-is 손질 id - 손질 · 손질 되돌리기를 보낼 때 읽는다 */
+  readEditId: (documentId: number) => number | null;
+  /** 숨은 줄 보기인가 - 손질 응답의 문서를 같은 보기로 받는다 */
+  readWithHidden: () => boolean;
+  /** As-is 손질 · 손질 되돌리기의 응답 - 화면이 그 문서를 갈아 끼우고 매핑을 다시 읽는다. 약속을 돌려주면 줄이 기다린다 */
+  onAsis: (result: AsisEditResult, command: AssignCommand) => void | Promise<void>;
   /** 다른 사람이 먼저 고쳤다 - 다시 읽고(끝날 때까지 기다린다) 알린다 */
   onConflict: () => Promise<void>;
   /** 서버가 거절했다 - 알린다(칩은 명령이 줄에서 빠지며 되돌아간다). 되돌리기 거절처럼 화면이 낡았을 수 있으면 다시 읽고, 그 약속을 돌려주면 줄이 기다린다 */
@@ -52,20 +62,54 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
   });
   // 한 명령이 잇달아 어긋난 횟수 - 끝없이 다시 읽지 않게
   const conflictRuns = useRef(new Map<string, number>());
+  // 이 화면에서 받아들여진 쓰기의 차례 - Ctrl+Z가 마지막 것을 되돌린다
+  const undoStack = useRef<UndoEntry[]>([]);
 
-  async function send(command: QueuedCommand<AssignCommand>): Promise<MappingWrite> {
+  type Outcome = { kind: "mapping"; write: MappingWrite } | { kind: "asis"; result: AsisEditResult };
+
+  /** 그 명령이 되돌리기라면 무엇을 되돌리나 - 손질이면 그 문서, 매핑 저장이면 null. 되돌리기가 아니면 undefined */
+  function readUndoTarget(payload: AssignCommand): number | null | undefined {
+    if (payload.type === "asis_undo") return payload.documentId;
+    if (payload.type !== "undo") return undefined;
+    const top = peekUndo(undoStack.current);
+    return top.kind === "asis" ? top.documentId : null;
+  }
+
+  async function send(command: QueuedCommand<AssignCommand>): Promise<Outcome> {
     const revision = latest.current.readRevision();
     if (revision === null) throw new Error("mappings are not loaded");
-    return command.payload.type === "undo" ? undoMappings(bundleId, revision) : saveMappings(bundleId, { revision, ops: command.payload.ops });
+    const payload = command.payload;
+    const withHidden = latest.current.readWithHidden();
+    if (payload.type === "save") return { kind: "mapping", write: await saveMappings(bundleId, { revision, ops: payload.ops }) };
+    if (payload.type === "asis_edit") {
+      const base = latest.current.readEditId(payload.input.document_id);
+      return { kind: "asis", result: await postAsisEdit(bundleId, { ...payload.input, revision, base_edit_id: base }, withHidden) };
+    }
+    const documentId = readUndoTarget(payload);
+    if (documentId === null || documentId === undefined) return { kind: "mapping", write: await undoMappings(bundleId, revision) };
+    const body = { revision, document_id: documentId, base_edit_id: latest.current.readEditId(documentId) };
+    return { kind: "asis", result: await undoAsisEdit(bundleId, body, withHidden) };
+  }
+
+  /** 받아들여진 쓰기를 차례 기억에 적는다 - 바뀐 것이 없는 쓰기는 되돌릴 것도 없다 */
+  function remember(payload: AssignCommand, outcome: Outcome): void {
+    if (payload.type === "undo") undoStack.current = popUndo(undoStack.current);
+    else if (payload.type === "asis_undo") undoStack.current = dropLastAsisUndo(undoStack.current, payload.documentId);
+    else if (outcome.kind === "mapping" && outcome.write.changed) undoStack.current = pushUndo(undoStack.current, { kind: "mapping" });
+    else if (outcome.kind === "asis" && payload.type === "asis_edit" && outcome.result.applied && outcome.result.changed) {
+      undoStack.current = pushUndo(undoStack.current, { kind: "asis", documentId: payload.input.document_id });
+    }
   }
 
   async function pump(): Promise<void> {
     const command = queue.take();
     if (command === null) return;
     try {
-      const write = await send(command);
+      const outcome = await send(command);
+      remember(command.payload, outcome);
       // 응답을 넣은 다음에 줄에서 뺀다 - 낙관 칩이 사라지는 그 렌더에 서버가 푼 칩이 이미 있다
-      latest.current.onWrite(write, command.payload);
+      if (outcome.kind === "mapping") latest.current.onWrite(outcome.write, command.payload);
+      else await latest.current.onAsis(outcome.result, command.payload);
       conflictRuns.current.delete(command.id);
       queue.settle(command.id);
     } catch (error) {
@@ -82,6 +126,8 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
         await latest.current.onConflict();
         queue.requeue(command.id);
       } else {
+        // 거절된 되돌리기는 차례 기억에서 뺀다 - 같은 것을 끝없이 다시 되돌리려 들지 않게(다음 Ctrl+Z는 그 앞의 쓰기로 간다)
+        if (command.payload.type === "undo") undoStack.current = popUndo(undoStack.current);
         await latest.current.onRefused(error, command.payload);
         queue.settle(command.id);
       }

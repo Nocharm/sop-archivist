@@ -528,7 +528,7 @@ def read_docx(data: bytes, limits: ExtractLimits) -> ExtractResult:
 
     부분 순서는 본문 → 머리말들 → 꼬리말들(document.xml.rels 순서) → 각주 → 미주.
     """
-    with _open_zip(data, limits) as archive:
+    with open_safe_zip(data, limits) as archive:
         document = _load_part(archive, DOCUMENT_PART)
         styles = _load_styles(archive, document.relationships)
         numbering = _load_numbering(archive, document.relationships, styles)
@@ -574,7 +574,7 @@ def read_docx(data: bytes, limits: ExtractLimits) -> ExtractResult:
         raise ExtractionRejected("too_many_chars")
     if not any(block.kind == KIND_FIGURE or has_visible_char(block.text) for block in blocks):
         raise ExtractionRejected("empty_document")
-    with _open_zip(data, limits) as archive:
+    with open_safe_zip(data, limits) as archive:
         images = _read_images(archive, blocks)
     warnings = writer.build_warnings()
     if revisions.get_total():
@@ -627,8 +627,9 @@ def _has_language_halves(body: Element, styles: dict[str, _Style]) -> bool:
     return len(style_halves) == 2
 
 
-def _open_zip(data: bytes, limits: ExtractLimits) -> zipfile.ZipFile:
-    """ZIP 열기와 안전 검사 — 항목 수·풀린 크기(헤더 기준, 읽기도 그 크기에서 멈춘다)·압축 비율·경로."""
+def open_safe_zip(data: bytes, limits: ExtractLimits) -> zipfile.ZipFile:
+    """ZIP 열기와 안전 검사 — 항목 수·풀린 크기(헤더 기준, 읽기도 그 크기에서 멈춘다)·압축 비율·경로.
+    ZIP으로 된 파일을 푸는 곳은 모두 이 검사를 거친다(DOCX 추출 · 문단 Excel 되받기) — 둘째 안전 규칙을 만들지 않는다."""
     if data[:4] == OLE_SIGNATURE:
         raise ExtractionRejected("not_a_zip_or_encrypted")
     try:

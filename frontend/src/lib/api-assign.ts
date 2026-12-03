@@ -19,6 +19,44 @@ export interface AsisLine {
   lang_fallback?: true;
   /** 내용 줄이 아닌 줄(그림 · 캡션 · 글 없는 줄)에만 - 흐리게 보이고 줄 단위 배정 대상이 아니다 */
   is_content?: false;
+  /** 숨은 줄 보기(with_hidden)일 때 기본 보기에서 빠지는 줄 - 다른 언어 · 잡음 */
+  hidden?: true;
+  /** 묶음에 들지 않은 줄(ungrouped_lines)에만 - 잡음의 까닭과 문서의 부분 */
+  noise_kind?: "toc" | "front" | "history" | null;
+  part?: string;
+  // 아래는 As-is 손질이 읽는 값 - 있을 때만 온다
+  /** 표 안 줄의 표 순번 */
+  table_index?: number;
+  /** 사람이 정한 묶음 시작 - ""는 "여기서 묶음을 열지 않음" */
+  key_start?: string;
+  /** 사람이 이 줄만 옮긴 묶음 */
+  key_pin?: string;
+  is_noise?: true;
+  /** 나누거나 붙인 줄 */
+  edited?: true;
+}
+
+/** 번호 차례가 튄 자리(⚠) - 서버가 센다. 두 줄을 다 싣는다 */
+export interface AsisBreak {
+  line_id: number;
+  text: string;
+  table_index: number | null;
+  prev_line_id: number;
+  prev_text: string;
+  prev_key: string;
+  prev_table_index: number | null;
+}
+
+export type TableReadAs = "paragraphs" | "rows" | "heading";
+
+export interface AsisTable {
+  index: number;
+  parent_index: number | null;
+  n_rows: number;
+  n_cols: number;
+  read_as: TableReadAs;
+  /** 처음 자동 값 - heading이면 띠 표다 */
+  read_as_auto: TableReadAs;
 }
 
 export interface AsisGroup {
@@ -27,6 +65,7 @@ export interface AsisGroup {
   heading_text: string;
   n_content_lines: number;
   lines: AsisLine[];
+  breaks?: AsisBreak[];
 }
 
 export interface AsisDocument {
@@ -34,7 +73,12 @@ export interface AsisDocument {
   doc_no: string;
   version: string;
   title: string;
+  /** 이 문서의 마지막 손질 id - 다음 손질 · 되돌리기가 싣는다 */
+  last_edit_id: number | null;
+  tables: AsisTable[];
   groups: AsisGroup[];
+  /** 숨은 줄 보기일 때만 - 어느 묶음에도 들지 않는 줄(잡음 · 머리말 · 꼬리말 · 각주) */
+  ungrouped_lines?: AsisLine[];
 }
 
 // --- To-be (4절) ---
@@ -239,8 +283,9 @@ export function getRecommendations(bundleId: number, body: { group_ids: number[]
   return apiFetch<Recommendations>(`/bundles/${bundleId}/recommendations`, { method: "POST", body: JSON.stringify(body), signal });
 }
 
-export function getBundleAsis(bundleId: number, signal?: AbortSignal): Promise<{ documents: AsisDocument[] }> {
-  return apiFetch<{ documents: AsisDocument[] }>(`/bundles/${bundleId}/asis`, { signal });
+/** withHidden이면 다른 언어 줄과 잡음 줄도 싣는다(숨은 줄 보기) */
+export function getBundleAsis(bundleId: number, signal?: AbortSignal, withHidden = false): Promise<{ documents: AsisDocument[] }> {
+  return apiFetch<{ documents: AsisDocument[] }>(`/bundles/${bundleId}/asis${withHidden ? "?with_hidden=1" : ""}`, { signal });
 }
 
 export function getBundleTobe(bundleId: number, signal?: AbortSignal): Promise<{ documents: TobeDocument[] }> {

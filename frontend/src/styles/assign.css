@@ -73,6 +73,12 @@
   .asg-line[data-dim] { cursor: default; color: var(--ink-3); }
   .asg-line[data-dim]:hover { background: none; }
   .asg-line-text { min-width: 0; overflow-wrap: anywhere; }
+  /* As-is 손질 - 묶음 머리의 ⚠, 표 머리 줄, 줄 앞의 꼬리표(사람이 정한 묶음 열쇠 · 숨은 줄의 언어) */
+  .asg-group > .asg-break { flex: none; cursor: pointer; }
+  .asg-line.asg-table-head { align-items: center; font-size: var(--fs-cap); line-height: var(--lh-cap); }
+  .asg-line[data-dim] > .asg-more { opacity: 0.35; }
+  .asg-line[data-dim]:is(:hover, :focus-within) > .asg-more { opacity: 1; }
+  .asg-line-tag { display: inline-block; margin-right: 6px; padding: 0 4px; border: 1px dashed var(--line-2); border-radius: var(--r-1); font: 600 var(--fs-micro) / 16px var(--font-mono); color: var(--ink-2); vertical-align: 1px; white-space: nowrap; }
 
   .asg-node-lines { display: grid; gap: 2px; padding: 2px 10px 8px 30px; font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-2); overflow-wrap: anywhere; }
   .asg-count { min-width: 20px; height: 18px; padding: 0 5px; border: 1px solid var(--line-2); border-radius: 9px; font: 600 var(--fs-micro) / 16px var(--font-mono); color: var(--ink-2); text-align: center; font-variant-numeric: tabular-nums; }
