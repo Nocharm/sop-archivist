@@ -1,7 +1,7 @@
 """묶음 서비스 — 목록 · 개요 응답 짓기, 만들기, 고치기, 구성원 더하기 · 빼기. 커밋은 라우터가 한다.
 
 쓰기는 모두 묶음을 잠그고(`membership.lock_bundle`) 읽은 `revision`을 대조한 뒤(`errors.check_revision`) `revision`을 하나 올리고
-`bundle_events` 한 줄을 남긴다. 문서 수는 `load_bundle_counts`가 센다(진행 수는 배정 모듈이 채운다).
+`bundle_events` 한 줄을 남긴다. 문서 수와 진행 수는 `load_bundle_counts`가 센다.
 """
 
 from collections.abc import Collection
@@ -19,6 +19,7 @@ from app.sop.bundle_code import format_bundle_code
 from app.sop.constants import ASIS_SIDE, OWNER_ROLE
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
+from app.sop.mappings import count_progress
 from app.sop.membership import BUNDLE_ADMIN, lock_bundle
 from app.sop.models import Bundle, BundleMember, Document
 
@@ -73,7 +74,7 @@ async def load_bundle_counts(session: AsyncSession, bundle_ids: Collection[int])
     """묶음별 문서 수와 배정 진행 — 목록과 개요가 함께 쓴다. 묶음 여럿을 질의 하나씩으로 센다.
 
     문서 수는 읽힌(ready) 문서만 — 받지 않았거나 추출에 실패한 행은 까닭을 보이려고 남긴 것이라 세지 않는다.
-    번호 묶음 · 매핑 표(배정 모듈)가 생기면 진행도 여기서 센다. 지금은 0이다.
+    진행은 내용 줄이 있는 번호 묶음 수와 그 가운데 배정이 끝난(상태 assigned) 수 — 판정은 mappings.count_progress가 한다.
     """
     counts = {bundle_id: BundleCounts() for bundle_id in bundle_ids}
     if not counts:
@@ -86,6 +87,8 @@ async def load_bundle_counts(session: AsyncSession, bundle_ids: Collection[int])
     for bundle_id, side, n in rows:
         current = counts[bundle_id]
         counts[bundle_id] = replace(current, **{"n_asis_docs" if side == ASIS_SIDE else "n_tobe_docs": n})
+    for bundle_id, progress in (await count_progress(session, list(counts))).items():
+        counts[bundle_id] = replace(counts[bundle_id], groups=progress.groups, assigned=progress.assigned)
     return counts
 
 

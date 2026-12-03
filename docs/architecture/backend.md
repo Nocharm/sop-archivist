@@ -61,6 +61,9 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 - `models.py`(Alembic `0004`, To-be 섹션 나무):
   - `tobe_nodes` — `document_id` FK CASCADE, `parent_id`(자기 FK CASCADE), `path`(유일 (`document_id`, `path`) — `ch2/2.1/B` · `6.1.2` · `part:docinfo`, 같은 언어에 두 번이면 `#2`), `level`(CHECK `TOBE_LEVELS` = `chapter` · `step` · `line` · `clause` · `part`), `label`, `number_parts`(JSON), `title_ko` · `title_en`, `order_index`(나무 차례), `is_section`.
   - `tobe_lines` — `node_id` FK CASCADE, `lang`(CHECK `ko` · `en` — 줄이 든 세트의 언어), `kind`(CHECK `TOBE_LINE_KINDS` = `sentence` · `cell` · `heading` · `figure` · `caption` · `key_point`), `text`, `order_index`(문서 안 차례, 마디를 가로질러 하나), `block_seq`, `icon_tokens`(JSON `[{at, md5}]`).
+- `models.py`(Alembic `0005`, 매핑 · 사유 목록):
+  - `mappings` — `bundle_id` FK CASCADE, `source_kind`(CHECK `MAPPING_SOURCE_KINDS` = `document` · `group` · `line`) · `source_id`(FK 없음 — 그 대상을 지우는 서비스가 매핑도 지운다), `target_kind`(CHECK `MAPPING_TARGET_KINDS` = `node` · `deleted` · `na`) · `target_node_id`(`tobe_nodes` FK CASCADE), `position`, `justification_extra`, `change_summary` · `unchanged_override`(CHECK `UNCHANGED_OVERRIDES`, "바뀌지 않음" 모듈이 쓴다), `origin`(CHECK `MAPPING_ORIGINS`), `created_by` · `created_at` · `updated_by` · `updated_at`. CHECK `target_node`(node이면 마디가 있고 아니면 없다). 유일 (`bundle_id`, `source_kind`, `source_id`, `target_kind`, `target_node_id`)와 마디 없는 행의 부분 유일 색인 `uq_mappings_source_without_node`(NULL은 유일 제약에서 서로 다른 값이라 Deleted · N/A 행을 대상마다 하나로 막는다). `sqlite_autoincrement`(지운 id를 다시 쓰지 않는다 — 되돌리기가 제 id로 되살린다).
+  - `justification_phrases` — `text`(유일, 빈 글자를 접은 꼴), `lang`(CHECK `ko` · `en`), `use_count`, `last_used_at`(색인), `created_by`, `active`.
 - 앱 공통 표 10개는 `app/models.py`: `employees` · `departments` · `batch_job_runs` · `hr_sync_runs` · `roles` · `role_permissions` · `access_grants` · `access_audit_events` · `login_records` · `ai_usage_events`.
 
 ### 5.2 묶음 — `bundles.py` · `membership.py` · `events.py` · `routers/bundles.py`
@@ -123,6 +126,15 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 - **`tobe.py`**: `write_tobe_tree(session, document, draft)` — 업로드가 DB 연결을 잡기 전에 스레드에서 지어 둔 초안(`ingest._analyze`)을 쓰기 트랜잭션에서 마디 · 줄 묶음 INSERT로 쓰고 나무 경고를 `documents.warnings`에 더한다. `list_bundle_tobe`(문서 · 마디 · 줄 질의 셋, 줄 글은 앞머리만 읽는다 — 마디의 줄 수 · 첫 줄은 나무 차례의 거꾸로 한 번 훑어 더한다), `load_node_lines`(`build_section_text`), `count_nodes`(문서 줄의 `counts.nodes`), `require_tobe_node_role`(마디 → 문서 → 묶음 구성원, 404 `tobe_node_not_found`).
 - 최악 자료(To-be 40문서 · 섹션 1,500개 · 마디 5,148 · 줄 11,744, 로컬 sqlite): `GET /tobe` 약 0.1초 · 1.28MB, `GET /tobe-nodes/{id}/lines` 수 ms(`test_worst_tobe_bundle_tree_response_time_and_size`, slow).
 
+### 5.7 매핑 — `mapping_rules.py` · `mappings.py` · `routers/mappings.py`
+
+- **`mapping_rules.py`는 순수 판정이다**(G15 — 물려받기는 여기에만). `resolve_targets(line: SourceRef, rows_by_source) -> list[Target]`: 줄 자신의 행 → 그 묶음의 행 → 그 문서의 행 가운데 처음 있는 것(`via`가 어느 수준인지), `position` 차례. `SourceRef`의 자리가 없는 수준은 건너뛰므로 묶음 머리(줄 없음) · 문서 머리(문서만)도 같은 함수로 푼다. `read_group_state(resolved_lines)`: 내용 줄마다 푼 결과로 `unassigned` · `assigned` · `split` · `partial` · `empty`. `index_rows`가 행을 대상별 목록으로 만든다.
+- **`mappings.py`** 읽기: `load_bundle_mappings`(행 · 문서 머리 · 묶음마다의 풀이 · 진행 수), `count_progress(bundle_ids)`(묶음 목록 · 개요의 진행 — `bundles.load_bundle_counts`가 부른다). `_load_group_views`는 **줄 자신의 행이 없는 묶음의 줄을 읽지 않는다** — 모든 내용 줄이 묶음 머리와 같게 풀리므로 머리 한 번으로 상태가 정해진다(`n_content_lines`가 0이면 `empty`). 줄 자신의 행이 있는 묶음만 내용 줄(`asis_groups.pick_visible_lines` · `is_content_line`)을 읽어 줄마다 풀고 그 결과를 `line_targets`로 싣는다.
+- 저장 `save_mappings`: 묶음 잠금 → revision 대조 → 검사(As-is 대상이 이 묶음 것 · 대상 마디가 이 묶음 To-be 것 · 줄 마디 거절 · Deleted/N-A는 하나만) → op를 차례로 적용(`_Writer` — 지우기는 바로 flush해 유일 제약에 걸리지 않게, `set`은 남는 대상의 행을 지우지 않는다) → 사유 목록(`note_phrase`, 다른 묶음의 저장과 겹치면 savepoint로 물리고 있던 행을 쓴다) → revision + 1 → `bundle_events` `mappings.save`(`sources` · `before` · `after` 행 값 · `undone`).
+- 되돌리기 `undo_mappings`: 부른 사람의 `undone`이 아닌 마지막 `mappings.save` 줄을 찾아, 그 대상의 지금 행이 `after`와 같을 때만 지우고 `before`를 제 id로 되살린다. 다르거나 되살릴 행의 대상 · 마디가 지워졌으면 409 `undo_conflict`. 그 줄에 `undone: true`를 남기고 `mappings.undo` 한 줄을 적는다.
+- **As-is 대상을 지울 때**: 문서 지우기(`documents.delete_document`)는 `delete_document_mappings`를 먼저 부르고(지우기 영향 수는 `count_document_mappings`), 묶음 다시 맞추기(`asis.rebuild_groups`)는 사라지는 묶음의 매핑을 `delete_source_mappings`로 지운다. 줄을 지우는 쓰기를 더하는 모듈은 같은 함수를 부른다.
+- 사유 목록: `list_phrases`(켜진 것, 최근에 쓴 것부터 200개) · `list_admin_phrases` · `update_phrase`(`reference.manage`). 글은 `identity_text.fold_blanks`로 접어 담는다(둘째 정규화를 만들지 않는다).
+
 ## 6. AI 층의 틀 — `app/sop/ai/`
 
 - `llm.py`: 원문을 구분 줄(`<<<DATA nonce>>>`)로 감싼 사용자 메시지(`wrap_data` · `build_messages(prompts, payload)`), 호출 재시도와 실패 코드(`call_llm` → `AiCallFailed(code)`), 응답을 정해진 JSON 필드로만 읽기(`parse_reply`), 저장할 수 있게 다듬는 글 칸 `AiStr`. 로그에는 기능 이름·시도 번호·실패 코드·예외 클래스 이름만.
@@ -155,7 +167,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 
 ### 8.3 묶음 API와 거절
 
-- 거절은 `errors.raise_rule(status, code, **context)`로만 낸다 — `detail={"code", ...문맥}` 한 가지 모양이고 프런트가 `rule.<code>` 문구로 바꾼다. `app/sop`과 `routers/bundles.py`에서 `HTTPException`을 직접 던지지 않는다(`test_invariants.py`). 묶음 아래 라우터를 새 파일로 더하면 그 검사의 경로 목록에도 더한다.
+- 거절은 `errors.raise_rule(status, code, **context)`로만 낸다 — `detail={"code", ...문맥}` 한 가지 모양이고 프런트가 `rule.<code>` 문구로 바꾼다. `app/sop`과 `routers/bundles.py` · `tobe.py` · `mappings.py`에서 `HTTPException`을 직접 던지지 않는다(`test_invariants.py`). 묶음 아래 라우터를 새 파일로 더하면 그 검사의 경로 목록에도 더한다.
 - 입력 형식 오류는 FastAPI 기본 422다(`BundleUpdateIn`은 `extra="forbid"` — `output_lang`을 보내면 422).
 - DB까지 가는 새 글자 입력 칸은 `schemas.NO_NUL`/`NoNulStr`을 쓴다(`StringConstraints` 뒤에 `NO_NUL`). Postgres text는 NUL과 짝 없는 서로게이트를 담지 못하고 sqlite는 받아 줘 시험에 안 보인다.
 - API를 더하거나 바꾸면 `docs/architecture/api-contract.md`의 그 절을 같은 커밋에서 고친다.

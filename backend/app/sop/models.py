@@ -401,6 +401,8 @@ class Mapping(Base):
         CheckConstraint("(target_kind = 'node') = (target_node_id IS NOT NULL)", name="target_node"),
         CheckConstraint(_build_in_check("origin", MAPPING_ORIGINS), name="origin"),
         CheckConstraint(_build_in_check("unchanged_override", UNCHANGED_OVERRIDES), name="unchanged_override"),
+        # sqlite는 지운 행의 id를 다시 쓴다 — 되돌리기가 지운 행을 제 id로 되살리므로(mappings.undo_mappings) postgres처럼 다시 쓰지 않게 한다
+        {"sqlite_autoincrement": True},
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

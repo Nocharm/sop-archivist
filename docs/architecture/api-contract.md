@@ -1,6 +1,6 @@
 # API 계약 (v2)
 
-프런트와 백엔드가 맞춘 v2 API 계약이다. **API를 더하거나 바꾸는 모듈이 같은 커밋에서 그 절을 더한다**(착수 결정 K8). 지금은 묶음 · 문서 · As-is · To-be 섹션 나무 절이 있다. 옛 v1 AI 계약은 태그 `v1-final`의 이 파일에 있다.
+프런트와 백엔드가 맞춘 v2 API 계약이다. **API를 더하거나 바꾸는 모듈이 같은 커밋에서 그 절을 더한다**(착수 결정 K8). 지금은 묶음 · 문서 · As-is · To-be 섹션 나무 · 매핑 절이 있다. 옛 v1 AI 계약은 태그 `v1-final`의 이 파일에 있다.
 
 공통:
 
@@ -64,7 +64,7 @@ interface Member {
 }
 ```
 
-- `n_asis_docs` · `n_tobe_docs`는 읽힌(`ready`) 문서 수다(받지 않았거나 실패한 행은 세지 않는다). `progress`는 매핑 표가 생기기 전이라 지금은 0이다 — 배정 모듈이 채우고 이 줄을 고친다.
+- `n_asis_docs` · `n_tobe_docs`는 읽힌(`ready`) 문서 수다(받지 않았거나 실패한 행은 세지 않는다). `progress.groups`는 내용 줄이 있는 번호 묶음 수, `assigned`는 그 가운데 배정이 끝난(상태 `assigned`, 5절) 수다 — 갈라지거나 일부만 보낸 묶음은 세지 않는다.
 
 거절 코드:
 
@@ -80,7 +80,7 @@ interface Member {
 | 404 | `member_not_found` | 빼려는 사람이 구성원이 아님 | — |
 
 - `POST /bundles`에 권한이 없으면 403이고 `detail`은 문자열 `missing permission: bundle.create`다(권한 의존성의 공통 꼴).
-- 쓰기 기록: 묶음 아래의 쓰기마다 `bundle_events` 한 줄이 남는다(`kind` — `bundle.create` · `bundle.update` · `member.add` · `member.role` · `member.remove` · `document.upload` · `document.update` · `document.delete`, `payload`에는 ID와 대상만). 읽는 API는 아직 없다 — 되돌리기를 만드는 모듈이 더한다.
+- 쓰기 기록: 묶음 아래의 쓰기마다 `bundle_events` 한 줄이 남는다(`kind` — `bundle.create` · `bundle.update` · `member.add` · `member.role` · `member.remove` · `document.upload` · `document.update` · `document.delete` · `mappings.save` · `mappings.undo`, `payload`에는 ID와 대상만). 기록을 읽는 API는 없다 — 매핑 되돌리기(5절)가 `mappings.save` 줄을 재료로 쓴다.
 
 ## 2. 문서 — `/api/bundles/{id}/documents` · `/api/documents/{id}`
 
@@ -144,7 +144,7 @@ type DocumentWarning =
 ```
 
 - `no_output_language_lines`: 문서에 묶음 출력 언어의 줄이 하나도 없다(`ingest.find_output_language_warning`). As-is는 잡음 아닌 줄의 언어로 본다 — `/asis`가 묶음을 다른 언어로 대신 보이는 조건(`asis_groups.find_fallback_lang`)과 같다. To-be는 아직 언어 배치로 본다(`lang_layout`이 `en_only`인데 묶음이 `ko`, 또는 그 반대). 그 문서는 다른 언어 줄로 대신 보인다.
-- `impact.mappings`는 매핑 표(배정 모듈 N09)가 생기기 전이라 지금은 늘 0이다. N09가 그 문서의 줄 · 번호 묶음 · 문서를 가리키는 매핑을 세고, 지우기의 CASCADE를 그 표에 둔다.
+- `impact.mappings`는 그 문서를 가리키는 매핑 수다 — As-is 문서면 그 문서 · 그 문서의 번호 묶음 · 줄에서 나간 매핑, To-be 문서면 그 문서의 마디로 간 매핑. 문서를 지우면 이 매핑도 함께 지워진다(되돌리기 없음).
 
 거절 코드:
 
@@ -275,10 +275,119 @@ interface TobeLine {
 | 404 | `bundle_not_found` | 없는 묶음이거나 구성원이 아님(`bundle.admin` 포함) | — |
 | 404 | `tobe_node_not_found` | 없는 마디이거나 그 묶음의 구성원이 아님 | — |
 
-## 5. 그대로인 API
+## 5. 매핑 — `/api/bundles/{id}/mappings` · `/api/justification-phrases`
+
+사람이 확정한 "As-is 대상 → To-be 대상"이다. As-is 대상은 **문서 · 번호 묶음 · 줄** 셋이고 아래 것이 이긴다(줄 > 묶음 > 문서): 자기 행이 없는 줄은 그 묶음의 행을, 그것도 없으면 그 문서의 행을 물려받는다. To-be 대상은 **마디 · `deleted`(삭제) · `na`(범위 밖)** 셋이다. 한 As-is 대상이 여러 마디로 갈 수 있다(1:다). **물려받기와 묶음 상태는 서버가 풀어 보낸다**(backend `mapping_rules.resolve_targets` · `read_group_state`) — 화면은 그 값을 그리고 다시 풀지 않는다. 매핑은 구성원(owner · editor)만 읽고 쓴다(`bundle.admin`은 404).
+
+| 메서드 · 경로 | 누가 | 요청 | 응답 |
+|---|---|---|---|
+| `GET /bundles/{id}/mappings` | owner · editor | — | `Mappings` |
+| `POST /bundles/{id}/mappings/save` | owner · editor | `{revision, ops: MappingOp[]}` | `MappingWrite` — 한 요청이 한 트랜잭션이고 되돌리기 한 번 |
+| `POST /bundles/{id}/mappings/undo` | owner · editor | `{revision}` | `MappingWrite` — 부른 사람의 마지막 저장을 되돌린다 |
+| `GET /justification-phrases` | 로그인(활성 계정) | — | `{phrases: Phrase[]}` — 켜진 사유, 최근에 쓴 것부터 200개까지(전사 공용) |
+| `GET /admin/justification-phrases` | `reference.manage` | — | `{phrases: AdminPhrase[]}` — 꺼진 것까지 |
+| `PATCH /admin/justification-phrases/{id}` | `reference.manage` | `{text?, active?}` | `AdminPhrase` — 이미 저장된 매핑의 사유 글은 바뀌지 않는다 |
+
+요청:
+
+```ts
+type Source = { kind: "document" | "group" | "line"; id: number };
+type TargetIn = { kind: "node"; node_id: number } | { kind: "deleted" | "na" };
+type Origin = "human" | "recommended" | "ai" | "seed";   // 사람이 무엇을 눌러 받았는지(기본 human)
+
+type MappingOp =
+  | { op: "set"; sources: Source[]; targets: TargetIn[]; justification_extra?: string; origin?: Origin }
+  | { op: "add"; sources: Source[]; targets: TargetIn[]; justification_extra?: string; origin?: Origin }
+  | { op: "clear"; sources: Source[] }
+  | { op: "edit"; mapping_id: number; justification_extra?: string; change_summary?: string; unchanged_override?: "changed" | "unchanged" | null };
+```
+
+- `set`: 그 대상의 대상 목록을 `targets`로 바꾼다. 목록에 없는 행은 지우고 새 대상은 더하며 차례(`position`)는 목록 차례다. **이미 있던 대상의 행은 남긴다**(그 행의 사유 · 요약이 그대로다 — 1:다에서 대상 하나를 뺄 때 쓴다). `justification_extra`를 보내면 그 대상의 모든 행에 쓴다.
+- `add`: 대상을 더한다(1:다). 이미 있는 대상은 그대로 둔다. `justification_extra`는 새 행에만 쓴다.
+- `clear`: 그 대상 **자신의** 행을 지운다 — 그러면 위(묶음 · 문서)에서 물려받는다.
+- `edit`: 행 하나의 글 칸을 고친다. 보낸 칸만 바뀐다(글 칸을 비우려면 빈 글, `unchanged_override: null`은 뒤집은 값을 걷는다).
+- 한계: `ops` 1~10개, op마다 `sources` 1~2,000개 · `targets` 1~20개, `justification_extra` 0~1,000자, `change_summary` 0~2,000자. 모르는 칸은 422.
+- 저장 때 `justification_extra`가 있으면 사유 목록에 적는다 — 빈 글자를 접어 같은 글이면 `use_count`가 늘고, 새 글이면 행이 생긴다(저장 한 번에 글마다 한 번).
+
+응답 꼴:
+
+```ts
+interface Mappings {
+  revision: number;                    // 읽은 때의 묶음 revision — 다음 쓰기에 싣는다
+  rows: MappingRow[];                  // 행 전부(id 차례)
+  documents: { id: number; targets: Target[] }[];   // As-is 문서마다 문서째 보낸 대상(없으면 [])
+  groups: GroupState[];                // 문서 · 묶음 차례
+  progress: { groups: number; assigned: number; split: number; partial: number; unassigned: number };   // empty 묶음은 세지 않는다
+}
+
+interface MappingRow {
+  id: number;
+  source_kind: "document" | "group" | "line";
+  source_id: number;
+  target_kind: "node" | "deleted" | "na";
+  target_node_id: number | null;       // node일 때만
+  position: number;                    // 한 As-is 대상 안 차례(0부터)
+  justification_extra: string;
+  change_summary: string;              // "바뀌지 않음" 모듈이 쓴다
+  unchanged_override: "changed" | "unchanged" | null;
+  origin: Origin;
+  updated_by: string;
+  updated_at: string;
+}
+
+interface Target {
+  kind: "node" | "deleted" | "na";
+  node_id: number | null;
+  via: "line" | "group" | "document";  // 어느 대상의 행에서 왔나 — 묶음 머리에서 via가 document면 물려받은 것
+  mapping_id: number;
+}
+
+interface GroupState {
+  id: number;
+  document_id: number;
+  state: "unassigned" | "assigned" | "split" | "partial" | "empty";
+  targets: Target[];                   // 묶음 머리의 대상 — 묶음 자신의 행, 없으면 문서의 행
+  line_targets: Record<number, Target[]> | null;   // 그 묶음 안에 줄 자신의 행이 있을 때만: 내용 줄마다의 풀이. null이면 모든 내용 줄이 targets와 같다
+}
+
+interface MappingWrite {
+  revision: number;                    // 새 묶음 revision
+  rows_changed: MappingRow[];          // 새로 생겼거나 값이 바뀐 행
+  rows_deleted: number[];              // 지워진 행의 id
+  documents: { id: number; targets: Target[] }[];   // 문서째 쓴 문서만
+  groups: GroupState[];                // 그 쓰기가 닿은 묶음만(문서째 쓰면 그 문서의 묶음 전부, 줄에 쓰면 그 줄의 묶음)
+}
+
+interface Phrase { id: number; text: string; lang: "ko" | "en"; use_count: number }
+interface AdminPhrase extends Phrase { last_used_at: string; created_by: string; active: boolean }
+```
+
+- **묶음 상태**는 그 묶음의 내용 줄(출력 언어로 보이는 제목 · 문장 · 칸 줄)마다 푼 대상으로 정한다. `unassigned` 모두 미배정 · `assigned` 모두 같은 대상 집합 · `split` 대상 집합이 둘 이상 · `partial` 일부만 미배정 · `empty` 내용 줄이 없음(그림만 — 진행 수와 Excel에서 빠진다).
+- **되돌리기**는 부른 사람의 아직 되돌리지 않은 마지막 `save` 하나를 되돌린다(다시 하기는 없다). 그 저장이 건드린 As-is 대상의 행을 저장 앞의 값으로 되살린다(행 id도 그대로). 그 대상의 지금 행이 그 저장이 남긴 값과 다르거나(다른 사람이 그 뒤에 고침) 되살릴 행의 마디 · 대상이 지워졌으면 409 `undo_conflict`다 — `revision_conflict`와 달리 다시 보내도 같으므로 화면은 알리기만 한다.
+- 쓰기마다 `bundles.revision`이 하나 오르고 `bundle_events`에 `mappings.save`(건드린 대상의 행 앞뒤 값, 원문 글 없음) · `mappings.undo` 한 줄이 남는다.
+
+거절 코드:
+
+| 상태 | `code` | 언제 | 문맥 |
+|---|---|---|---|
+| 404 | `bundle_not_found` | 없는 묶음이거나 구성원이 아님(`bundle.admin` 포함) | — |
+| 409 | `revision_conflict` | 요청의 `revision`이 지금과 다름 — 화면은 다시 읽고 이어 보낸다 | `conflicts[…]` |
+| 422 | `line_target_not_open` | 대상 마디가 줄 마디(`level = "line"`) — 1단계는 섹션 깊이까지 | `node_ids` |
+| 422 | `target_node_not_in_bundle` | 대상 마디가 이 묶음 To-be 문서의 마디가 아님 | `node_ids` |
+| 422 | `target_node_required` | `node`인데 `node_id`가 없거나 `deleted` · `na`인데 있음 | `kind` |
+| 422 | `source_not_in_bundle` | As-is 대상이 이 묶음의 읽힌 As-is 문서 것이 아님 | `kind`, `ids` |
+| 422 | `delete_with_target` | `deleted` · `na`가 다른 대상과 함께 있음(`set`의 목록, `add`로 섞임) | — |
+| 404 | `mapping_not_found` | `edit`의 행이 이 묶음에 없음 | `mapping_ids` |
+| 409 | `undo_conflict` | 되돌릴 저장 뒤에 그 대상이 바뀜, 또는 되살릴 행의 마디 · 대상이 지워짐 | `event_id` |
+| 422 | `nothing_to_undo` | 되돌릴 내 저장이 없음 | — |
+| 404 | `phrase_not_found` | 없는 사유 | — |
+| 409 | `phrase_exists` | 고친 글이 다른 사유와 같음 | `phrase_id` |
+| 422 | `phrase_empty` | 고친 글이 빈 글자뿐 | — |
+
+## 6. 그대로인 API
 
 인증 · 내 정보 · 디렉터리 · 권한 · 관리 API(`/api/auth/*` · `/api/me` · `/api/directory/*` · `/api/access/*` · `/api/admin/*` · `/api/health`)는 v1과 같다. 응답 타입은 `frontend/src/lib/api.ts`, 구조는 `docs/architecture/backend.md` 2~4절.
 
-## 6. 없어진 API
+## 7. 없어진 API
 
 v1의 단위 · 판단 · 결과물 · 검토 · To-Be 목록 · 참조 지도 · EQUIS · AI 작업 · AI 지침 · 표준 골격 API(v1 꼴의 문서 하위 경로 `/api/bundles/{id}/documents/{doc_id}…` · `/units` · `/groups` · `/outputs` · `/review` · `/tobe/*` · `/ai/*`, `/api/ai/jobs/recent`, `/api/map…`, `/api/admin/guidelines` · `/outline` · `/bundles` 등)는 모두 404다. `GET /api/bundles/{id}/tobe`는 v2의 섹션 나무 읽기(4절)로 다시 생겼다 — v1의 To-Be 목록 쓰기 경로는 없다.

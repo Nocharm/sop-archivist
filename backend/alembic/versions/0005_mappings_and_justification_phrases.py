@@ -62,7 +62,9 @@ def upgrade() -> None:
     sa.ForeignKeyConstraint(['bundle_id'], ['bundles.id'], name=op.f('fk_mappings_bundle_id_bundles'), ondelete='CASCADE'),
     sa.ForeignKeyConstraint(['target_node_id'], ['tobe_nodes.id'], name=op.f('fk_mappings_target_node_id_tobe_nodes'), ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_mappings')),
-    sa.UniqueConstraint('bundle_id', 'source_kind', 'source_id', 'target_kind', 'target_node_id', name=op.f('uq_mappings_bundle_id'))
+    sa.UniqueConstraint('bundle_id', 'source_kind', 'source_id', 'target_kind', 'target_node_id', name=op.f('uq_mappings_bundle_id')),
+    # undo restores a deleted row under its own id, so sqlite must not hand that id to a newer row (postgres never does)
+    sqlite_autoincrement=True,
     )
     with op.batch_alter_table('mappings', schema=None) as batch_op:
         batch_op.create_index(batch_op.f('ix_mappings_bundle_id'), ['bundle_id'], unique=False)

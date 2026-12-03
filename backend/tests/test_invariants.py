@@ -95,7 +95,10 @@ def test_ai_compute_holds_no_db_session() -> None:
 
 def test_business_rejections_use_raise_rule() -> None:
     # One error shape for the bundle API: detail={"code", ...context}, which the frontend maps to rule.<code> text.
-    paths = [*(APP / "sop").rglob("*.py"), APP / "routers" / "bundles.py", APP / "routers" / "tobe.py"]
+    paths = [
+        *(APP / "sop").rglob("*.py"), APP / "routers" / "bundles.py", APP / "routers" / "tobe.py",
+        APP / "routers" / "mappings.py",
+    ]
     found = _find(raises_http_exception, paths, frozenset({"app/sop/errors.py"}))
     assert found == [], f"Raise SOP rejections with app.sop.errors.raise_rule(status, code, **context): {found}"
 

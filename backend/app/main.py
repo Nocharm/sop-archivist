@@ -19,6 +19,7 @@ from app.routers import auth as auth_router
 from app.routers import bundles as bundles_router
 from app.routers import directory as directory_router
 from app.routers import documents as documents_router
+from app.routers import mappings as mappings_router
 from app.routers import me as me_router
 from app.routers import tobe as tobe_router
 from app.settings import settings
@@ -72,6 +73,7 @@ app.include_router(bundles_router.router)
 app.include_router(documents_router.router)
 app.include_router(asis_router.router)
 app.include_router(tobe_router.router)
+app.include_router(mappings_router.router)
 
 
 @app.get("/api/health")
