@@ -48,8 +48,8 @@ from tests.fake_ai import FakeAi, install_fake_ai  # noqa: E402
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    # 규모 시험(최악 합성 자료) 표시 — 평소 실행에도 돌고(-n auto 포함), 빼려면 -m "not slow"
-    config.addinivalue_line("markers", "slow: scale test on the worst-case synthetic data (seconds, not milliseconds)")
+    # 규모 시험(최악 합성 묶음) — 한 번에 수 초가 든다. `-m "not slow"`로 뺄 수 있다
+    config.addinivalue_line("markers", "slow: scale test on the worst synthetic bundle (takes seconds)")
 
 
 @pytest.fixture(scope="session")

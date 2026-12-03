@@ -104,8 +104,8 @@ export async function run() {
     await wait(page, "documents-board");
     const rows = page.locator('[data-testid^="documents-row-"][data-status="ready"]');
     await rows.first().waitFor({ timeout: T });
-    // 시드의 To-be는 템플릿 꼴의 합성 WI와 SOP 둘이다(backend scripts/synthetic_tobe.py)
-    check("two As-is and two To-be documents are Ready", (await page.locator('[data-testid="documents-count-asis"]').innerText()).includes("2") && (await page.locator('[data-testid="documents-count-tobe"]').innerText()).includes("2"));
+    // As-is는 데모 둘(scripts/demo_docs.py)과 번호 묶음 데모 셋(scripts/synthetic_asis.py, N3-R8), To-be는 템플릿 꼴의 합성 WI와 SOP 둘(scripts/synthetic_tobe.py)
+    check("five As-is and two To-be documents are Ready", (await page.locator('[data-testid="documents-count-asis"]').innerText()).includes("5") && (await page.locator('[data-testid="documents-count-tobe"]').innerText()).includes("2"));
     const tree = (await (await callApi(page, "GET", `/bundles/${koBundleId}/tobe`)).json()).documents;
     check("each To-be document has its section tree", JSON.stringify(tree.map((doc) => [doc.doc_no, doc.nodes.length])) === JSON.stringify([["WI-QA-0201", 18], ["SOP-QA-0101", 16]]), JSON.stringify(tree.map((doc) => [doc.doc_no, doc.nodes.length])));
     check("one row carries the tracked-changes chip", (await page.locator('[data-testid$="-warning-tracked_changes_accepted"]').count()) === 1);

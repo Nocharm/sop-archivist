@@ -1,11 +1,13 @@
 """최악 규모의 합성 To-be 묶음 — 문서 40개(WI 32 · SOP 8)에 섹션 1,500개. 로컬 · 시험 전용(개발 의존성 python-docx).
 
 배정 화면과 추천의 시간 기준(제품 명세 §3 G17)을 재는 자료다. 글과 번호는 모두 지어낸 것이고 파일 이름은 `SYNTHETIC_`로 시작한다.
-As-is 쪽 최악 자료(7,000줄 · 묶음 1,300개)는 `scripts/synthetic_worst.py`가 만들고 이 함수를 이어 묶음 하나로 쓴다.
+As-is 쪽 최악 자료(7,000줄 · 묶음 1,300개)는 `scripts/synthetic_worst.py`가 만들고, 그쪽 `build_worst_tobe_documents`가 여기 것을 이어 묶음 하나로 쓴다.
 
 섹션 수: WI 한 문서 = Chapter 6 × 단계 6 = 36 + 몸통 밖 부분 4(문서 정보 · 흐름도 · 부록 · 관계 문서) = 40, 32개면 1,280.
 SOP 한 문서 = 조항 26~27 + 부록 1 = 27~28, 8개면 220. 합계 1,500.
 """
+
+from collections.abc import Callable
 
 from scripts import synthetic_docx
 from scripts.synthetic_tobe import (
@@ -91,13 +93,18 @@ def _build_worst_sop_spec(index: int) -> SopSpec:
     )
 
 
-def build_worst_tobe_documents() -> list[tuple[str, bytes]]:
-    """(파일 이름, DOCX 바이트) 40개 — WI 32개 다음 SOP 8개. 같은 입력이면 같은 바이트다."""
-    documents = []
+def list_worst_tobe_builders() -> list[tuple[str, Callable[[], bytes]]]:
+    """(파일 이름, DOCX를 짓는 함수) 40개 — WI 32개 다음 SOP 8개. 부를 때 짓는다(scripts/synthetic_worst.py가 묶음 하나로 잇는다)."""
+    builders: list[tuple[str, Callable[[], bytes]]] = []
     for index in range(WORST_WI_DOCS):
-        spec = _build_worst_wi_spec(index)
-        documents.append((f"{synthetic_docx.FILE_PREFIX}worst_tobe_{spec.doc_no}.docx", build_wi(spec)))
+        wi = _build_worst_wi_spec(index)
+        builders.append((f"{synthetic_docx.FILE_PREFIX}worst_tobe_{wi.doc_no}.docx", lambda spec=wi: build_wi(spec)))
     for index in range(WORST_SOP_DOCS):
-        spec = _build_worst_sop_spec(index)
-        documents.append((f"{synthetic_docx.FILE_PREFIX}worst_tobe_{spec.doc_no}.docx", build_sop(spec)))
-    return documents
+        sop = _build_worst_sop_spec(index)
+        builders.append((f"{synthetic_docx.FILE_PREFIX}worst_tobe_{sop.doc_no}.docx", lambda spec=sop: build_sop(spec)))
+    return builders
+
+
+def build_worst_tobe_documents() -> list[tuple[str, bytes]]:
+    """(파일 이름, DOCX 바이트) 40개. 같은 입력이면 같은 바이트다."""
+    return [(name, build()) for name, build in list_worst_tobe_builders()]

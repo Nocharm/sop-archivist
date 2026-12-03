@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import get_current_user
 from app.db import get_session
 from app.routers.admin import KstDatetime
+from app.sop.asis import count_asis
 from app.sop.constants import TOBE_SIDE
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
@@ -43,8 +44,8 @@ class WarningOut(BaseModel):
 
 
 class DocumentOut(BaseModel):
-    """문서 줄(N2-R7). template · axis는 다른 모듈이 채우는 칸이라 지금은 늘 null이다(N05 · N07). counts는 모듈마다 제 수를
-    더한다 — 지금은 Ready인 To-be 문서의 `{nodes}`(섹션 나무의 마디 수), 그 밖의 문서는 null(N03 · N06이 더한다)."""
+    """문서 줄(N2-R7). template · axis는 다른 모듈이 채우는 칸이라 지금은 늘 null이다(N05 · N07). counts는 읽은 As-is 문서의
+    {lines, groups}(N03)와 읽은 To-be 문서의 {nodes}(N04, 섹션 나무의 마디 수) — 이름 없는 아이콘(N06)은 그 모듈이 채운다."""
 
     id: int
     side: str
@@ -101,10 +102,12 @@ def require_document_role(*roles: str, admin: bool = False) -> Callable[..., Awa
 
 
 async def load_document_counts(session: AsyncSession, documents: Sequence[Document]) -> dict[int, dict[str, object]]:
-    """문서 → counts 칸. 지금은 Ready인 To-be 문서의 마디 수뿐이다 — 셀 것이 없는 문서는 빠진다(null)."""
+    """문서 → counts 칸 — 읽은 As-is 문서는 {lines, groups}, 읽은 To-be 문서는 {nodes}. 셀 것이 없는 문서는 빠진다(null)."""
+    counts: dict[int, dict[str, object]] = dict(await count_asis(session, documents))
     tobe_ids = [document.id for document in documents if document.side == TOBE_SIDE and document.status == "ready"]
     nodes = await count_nodes(session, tobe_ids)
-    return {document_id: {"nodes": nodes.get(document_id, 0)} for document_id in tobe_ids}
+    counts.update({document_id: {"nodes": nodes.get(document_id, 0)} for document_id in tobe_ids})
+    return counts
 
 
 def build_document_out(document: Document, counts: dict[str, object] | None = None) -> DocumentOut:
@@ -117,8 +120,8 @@ def build_document_out(document: Document, counts: dict[str, object] | None = No
     )
 
 
-async def build_document_out_with_counts(session: AsyncSession, document: Document) -> DocumentOut:
-    """문서 하나의 응답 — 쓰기(업로드 · 고치기) 뒤에 그 문서의 counts를 읽어 함께 낸다."""
+async def load_document_out(session: AsyncSession, document: Document) -> DocumentOut:
+    """문서 하나의 줄 — 쓰기 응답이 목록과 같은 counts를 싣는다."""
     return build_document_out(document, (await load_document_counts(session, [document])).get(document.id))
 
 

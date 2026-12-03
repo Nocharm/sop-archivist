@@ -16,6 +16,7 @@ from app.sop.extract.types import ExtractLimits
 from app.sop.models import Bundle, Document, TobeLine, TobeNode
 from app.sop.segment import RULE_PARAGRAPH
 from app.sop.tobe import HEAD_TEXT_CHARS, write_tobe_tree
+from app.sop.tobe_tree import build_tobe_tree
 from scripts.synthetic_tobe import TOBE_SOP_FILE_NAME, TOBE_WI_FILE_NAME, build_tobe_sop, build_tobe_wi
 from scripts.synthetic_worst_tobe import WORST_TOBE_SECTIONS, build_worst_tobe_documents
 from tests.access_helpers import add_grant, run_in_session
@@ -126,7 +127,8 @@ def test_asis_and_refused_uploads_build_no_tree(client: TestClient) -> None:
     asis = _upload(client, bundle["id"], build_tobe_wi(), side="asis")
     refused = _upload(client, bundle["id"], b"not a zip", "SYNTHETIC_broken.docx")
 
-    assert (asis["status"], asis["counts"], refused["status"], refused["counts"]) == ("ready", None, "rejected", None)
+    # As-is로 올리면 줄 · 묶음 수만 있고 마디는 없다
+    assert (asis["status"], sorted(asis["counts"]), refused["status"], refused["counts"]) == ("ready", ["groups", "lines"], "rejected", None)
     assert _tobe(client, bundle["id"]) == [] and _count(TobeNode) == 0
 
 
@@ -303,7 +305,7 @@ def test_worst_tobe_bundle_tree_response_time_and_size(client: TestClient) -> No
             )
             session.add(document)
             await session.flush()
-            await write_tobe_tree(session, document, result)
+            await write_tobe_tree(session, document, build_tobe_tree(result, layout))
         await session.commit()
 
     started = time.perf_counter()

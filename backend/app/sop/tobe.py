@@ -5,7 +5,6 @@
 언어 줄로 대신 보인다(문서 경고 `no_output_language_lines`와 같은 규칙). 판정은 `tobe_tree`의 함수들이 한다.
 """
 
-import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -20,10 +19,9 @@ from app.auth import get_current_user
 from app.db import get_session
 from app.sop.constants import OUTPUT_LANGS, TOBE_SIDE
 from app.sop.errors import raise_rule
-from app.sop.extract.types import ExtractResult
 from app.sop.membership import ensure_active_account, ensure_known_roles, resolve_bundle_role
 from app.sop.models import Bundle, Document, TobeLine, TobeNode
-from app.sop.tobe_tree import KIND_FIGURE, build_section_text, build_tobe_tree, format_node_label, list_section_nodes
+from app.sop.tobe_tree import KIND_FIGURE, TreeDraft, build_section_text, format_node_label, list_section_nodes
 
 logger = logging.getLogger(__name__)
 
@@ -81,11 +79,9 @@ class TobeLinesOut(BaseModel):
 # --- 쓰기: 문서가 Ready가 되는 트랜잭션에서 ---
 
 
-async def write_tobe_tree(session: AsyncSession, document: Document, result: ExtractResult) -> int:
-    """To-be 문서의 나무를 지어 마디 · 줄 행으로 쓰고, 나무 경고(duplicate_path · no_sections)를 문서 경고에 더한다(N4-R1).
-    커밋은 부르는 쪽(업로드)이 한다 — 문서 · 추출과 한 트랜잭션이다. 마디 수를 돌려준다."""
-    # 200만 자 문서도 읽으므로 이벤트 루프 밖에서 짓는다(언어 배치 판정과 같은 까닭)
-    draft = await asyncio.to_thread(build_tobe_tree, result, document.lang_layout)
+async def write_tobe_tree(session: AsyncSession, document: Document, draft: TreeDraft) -> int:
+    """지어 둔 나무 초안(tobe_tree.build_tobe_tree — 업로드가 DB 연결을 잡기 전에 스레드에서 짓는다)을 마디 · 줄 행으로 쓰고,
+    나무 경고를 문서 경고에 더한다(N4-R1). 커밋은 부르는 쪽(업로드)이 한다 — 문서 · 추출과 한 트랜잭션이다. 마디 수를 돌려준다."""
     if draft.nodes:
         ids = await session.scalars(
             insert(TobeNode).returning(TobeNode.id, sort_by_parameter_order=True),

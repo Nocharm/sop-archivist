@@ -207,8 +207,9 @@ def test_head_has_the_v2_tables_only(tmp_path: pathlib.Path) -> None:
         "access_audit_events", "login_records", "ai_usage_events", "bundles", "bundle_members", "bundle_events",
     }
     documents = {"documents", "document_files", "extractions", "blocks", "doc_tables", "doc_images"}  # 0002
+    asis = {"asis_lines", "asis_groups", "asis_tables"}  # 0003
     tobe = {"tobe_nodes", "tobe_lines"}  # 0004
-    assert tables == baseline | documents | tobe
+    assert tables == baseline | documents | asis | tobe
 
 
 _INSERT_DOCUMENT = text(
@@ -264,6 +265,66 @@ def test_document_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> Non
             assert conn.execute(text("SELECT count(*) FROM documents")).scalar() == 0
         assert {ck["name"] for ck in inspect(engine).get_check_constraints("documents")} == {
             "ck_documents_side", "ck_documents_kind", "ck_documents_status", "ck_documents_lang_layout",
+        }
+    finally:
+        engine.dispose()
+
+
+_INSERT_ASIS_LINE = text(
+    "INSERT INTO asis_lines (document_id, order_index, part, kind, lang, text, number, number_hidden_len, number_source,"
+    " group_id, is_noise, noise_kind, block_seq, xml_path, icon_tokens, spans)"
+    " VALUES (1, 0, :part, :kind, :lang, 'x', NULL, 0, :source, :group_id, :noisy, :noise, 0, '', '[]', '[]')"
+)
+_GOOD_ASIS_LINE = {
+    "part": "body", "kind": "cell", "lang": "neutral", "source": None, "group_id": 1, "noisy": False, "noise": None,
+}
+_INSERT_ASIS_TABLE = text(
+    "INSERT INTO asis_tables (document_id, table_index, depth, n_rows, n_cols, read_as, read_as_auto)"
+    " VALUES (1, :index, 1, 1, 1, :read_as, :auto)"
+)
+
+
+def test_asis_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
+    # 줄 종류 · 언어 · 번호 출처 · 잡음 종류 · 표 읽기의 CHECK, (문서, 열쇠) 유일, 묶음을 지우면 줄의 묶음이 비고(SET NULL)
+    # 문서를 지우면 줄 · 묶음 · 표가 함께 지워지는지(CASCADE) 마이그레이션된 DB에 부딪쳐 본다(G7)
+    db_path = tmp_path / "asis.db"
+    run_migrations(_async_url(db_path))
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
+            conn.execute(_INSERT_DOCUMENT, _GOOD_DOCUMENT)
+            conn.execute(text(
+                "INSERT INTO asis_groups (document_id, key, order_index, n_content_lines) VALUES (1, '7.4.1', 0, 1)"
+            ))
+            conn.execute(_INSERT_ASIS_LINE, _GOOD_ASIS_LINE)
+            conn.execute(_INSERT_ASIS_LINE, {**_GOOD_ASIS_LINE, "kind": "heading", "lang": "ko", "source": "pair"})
+            conn.execute(_INSERT_ASIS_LINE, {**_GOOD_ASIS_LINE, "group_id": None, "noisy": True, "noise": "toc"})
+            conn.execute(_INSERT_ASIS_TABLE, {"index": 0, "read_as": "rows", "auto": "paragraphs"})
+
+        for bad in ({"kind": "cell_sentence"}, {"lang": "ref"}, {"source": "manual"}, {"noise": "cover"}, {"part": "page"}):
+            with pytest.raises(IntegrityError), engine.begin() as conn:
+                conn.execute(_INSERT_ASIS_LINE, {**_GOOD_ASIS_LINE, **bad})
+        for bad_table in ({"index": 1, "read_as": "cells", "auto": "rows"}, {"index": 0, "read_as": "rows", "auto": "rows"}):
+            with pytest.raises(IntegrityError), engine.begin() as conn:
+                conn.execute(_INSERT_ASIS_TABLE, bad_table)
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(text(
+                "INSERT INTO asis_groups (document_id, key, order_index, n_content_lines) VALUES (1, '7.4.1', 1, 0)"
+            ))
+
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM asis_groups WHERE id = 1"))
+            assert conn.execute(text("SELECT count(*) FROM asis_lines WHERE group_id IS NULL")).scalar() == 3
+            conn.execute(text("DELETE FROM documents WHERE id = 1"))
+            left = [
+                conn.execute(text(f"SELECT count(*) FROM {table}")).scalar()
+                for table in ("asis_lines", "asis_groups", "asis_tables")
+            ]
+            assert left == [0, 0, 0]
+        assert {ck["name"] for ck in inspect(engine).get_check_constraints("asis_lines")} == {
+            "ck_asis_lines_kind", "ck_asis_lines_lang", "ck_asis_lines_number_source", "ck_asis_lines_noise_kind",
+            "ck_asis_lines_part",
         }
     finally:
         engine.dispose()

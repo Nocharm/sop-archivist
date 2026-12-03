@@ -1,4 +1,5 @@
-"""SOP 섹션 매핑 ORM 모델 — 묶음 · 구성원 · 쓰기 기록(0001), 문서 · 원본 · 추출 · 블록 · 표 · 그림(0002), To-be 마디 · 줄(0004).
+"""SOP 섹션 매핑 ORM 모델 — 묶음 · 구성원 · 쓰기 기록(0001), 문서 · 원본 · 추출 · 블록 · 표 · 그림(0002), As-is 줄 · 번호 묶음 ·
+표 읽기(0003), To-be 마디 · 줄(0004).
 
 모델을 바꾸면 Alembic 리비전이 필요하다. As-is 줄 · To-be 마디 · 매핑 등은 모듈마다 자기 리비전으로 더한다(제품 명세 §5.2).
 """
@@ -23,15 +24,21 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models import Base, _now
 from app.sop.constants import (
+    ASIS_LINE_KINDS,
+    BLOCK_PARTS,
     DOC_KINDS,
     DOC_SIDES,
     DOC_STATUSES,
     LANGUAGE_LAYOUTS,
+    LINE_LANGS,
     MEMBER_ROLES,
+    NUMBER_SOURCES,
     OUTPUT_LANGS,
+    TABLE_READ_AS,
     TOBE_LEVELS,
     TOBE_LINE_KINDS,
 )
+from app.sop.noise import NOISE_KINDS
 
 
 def _build_in_check(column: str, values: Sequence[str]) -> str:
@@ -219,6 +226,92 @@ class DocImage(Base):
     cx: Mapped[int | None] = mapped_column(Integer, default=None)
     cy: Mapped[int | None] = mapped_column(Integer, default=None)
     content_type: Mapped[str] = mapped_column(String(100))
+
+
+# --- As-is 줄 · 번호 묶음 · 표 읽기 (0003) ---
+
+
+class AsisTable(Base):
+    """As-is 문서의 표 하나를 읽는 방식 — 처음 값은 자동(asis_lines.pick_table_read_as), 사람이 N16에서 바꾼다."""
+
+    __tablename__ = "asis_tables"
+    __table_args__ = (
+        UniqueConstraint("document_id", "table_index"),
+        CheckConstraint(_build_in_check("read_as", TABLE_READ_AS), name="read_as"),
+        CheckConstraint(_build_in_check("read_as_auto", TABLE_READ_AS), name="read_as_auto"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    table_index: Mapped[int] = mapped_column(Integer)  # 추출 안 표 순번(doc_tables.table_index)
+    parent_index: Mapped[int | None] = mapped_column(Integer, default=None)  # 칸 안의 표면 바깥 표 순번
+    depth: Mapped[int] = mapped_column(Integer)  # 1 = 바깥 표, 2 = 표 안의 표 …
+    n_rows: Mapped[int] = mapped_column(Integer)
+    n_cols: Mapped[int] = mapped_column(Integer)
+    read_as: Mapped[str] = mapped_column(String(10))
+    read_as_auto: Mapped[str] = mapped_column(String(10))  # 처음 자동 값 — "자동으로 되돌리기"(N16)
+
+
+class AsisGroup(Base):
+    """번호 묶음 — 같은 문서에서 묶음 열쇠(asis_groups.derive_group_keys)가 같은 줄들. 줄에서 셈한 결과라 rebuild_groups가 맞춘다.
+
+    같은 (문서, 열쇠)의 묶음은 다시 셈해도 id를 그대로 둔다 — 매핑(N09)이 묶음 id를 가리킨다.
+    """
+
+    __tablename__ = "asis_groups"
+    __table_args__ = (UniqueConstraint("document_id", "key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    key: Mapped[str] = mapped_column(String(100))  # "7.4.1" · "(front)" · 사람이 연 글(N16)
+    order_index: Mapped[int] = mapped_column(Integer)  # 문서 안 차례 — 그 열쇠가 처음 나온 자리
+    # 묶음 첫 줄이 제목이거나 번호 줄이면 그 줄. 줄과 묶음이 서로 가리키는 고리를 만들지 않으려 FK를 두지 않는다 — 다시 셈할 때 고친다
+    heading_line_id: Mapped[int | None] = mapped_column(Integer, default=None)
+    # 묶음 출력 언어로 보이는 내용 줄 수 — 그림 · 캡션 · 잡음 · 표 자리 줄은 세지 않는다(asis_groups.is_content_line)
+    n_content_lines: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class AsisLine(Base):
+    """As-is 줄 하나 — v1 단위 만들기(규칙 2)를 옮긴 asis_lines.build_asis_line_rows의 결과. 글은 번호를 품은 원문 그대로다.
+
+    다른 언어 줄과 잡음 줄도 담는다(바뀌지 않음 판정 · 2단계가 쓴다) — 보기와 Excel에서 빼는 것은 읽는 쪽이다.
+    """
+
+    __tablename__ = "asis_lines"
+    __table_args__ = (
+        CheckConstraint(_build_in_check("kind", ASIS_LINE_KINDS), name="kind"),
+        CheckConstraint(_build_in_check("lang", LINE_LANGS), name="lang"),
+        CheckConstraint(_build_in_check("number_source", NUMBER_SOURCES), name="number_source"),
+        CheckConstraint(_build_in_check("noise_kind", NOISE_KINDS), name="noise_kind"),
+        CheckConstraint(_build_in_check("part", BLOCK_PARTS), name="part"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    order_index: Mapped[int] = mapped_column(Integer)  # 문서 안 차례(0부터)
+    part: Mapped[str] = mapped_column(String(10))  # 첫 블록의 부분(본문 · 머리말 · 꼬리말 …) — 머리말 · 꼬리말은 묶음에 들지 않는다
+    kind: Mapped[str] = mapped_column(String(10))
+    lang: Mapped[str] = mapped_column(String(7))
+    text: Mapped[str] = mapped_column(Text)  # 번호 포함 원문
+    number: Mapped[str | None] = mapped_column(String(40), default=None)  # 번호 칸 값("7.4.1.2", "•", "1)")
+    number_hidden_len: Mapped[int] = mapped_column(Integer, default=0)  # 글 앞에서 번호 칸이 차지한 글자 수
+    number_source: Mapped[str | None] = mapped_column(String(5), default=None)
+    group_id: Mapped[int | None] = mapped_column(
+        ForeignKey("asis_groups.id", ondelete="SET NULL"), index=True, default=None
+    )
+    is_noise: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    noise_kind: Mapped[str | None] = mapped_column(String(10), default=None)  # toc | front | history
+    # Reference 절 아래 참조 줄(v1의 REF) — 언어는 그 줄의 언어 그대로 둔다
+    is_ref: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    block_seq: Mapped[int] = mapped_column(Integer)  # 첫 블록 seq — 원본 보기(N9-R14)가 그 문단으로 간다
+    xml_path: Mapped[str] = mapped_column(String(500), default="")  # 첫 블록의 문서 안 자리
+    table_index: Mapped[int | None] = mapped_column(Integer, default=None)
+    row_index: Mapped[int | None] = mapped_column(Integer, default=None)
+    col_index: Mapped[int | None] = mapped_column(Integer, default=None)
+    # 줄에 든 글 속 그림 [{at, md5}] — at은 줄 글 안 자리. 아이콘인지 · 이름은 N06이 정한다
+    icon_tokens: Mapped[list] = mapped_column(JSON, default=list)
+    spans: Mapped[list] = mapped_column(JSON, default=list)  # [[블록 seq, 시작, 끝], …] — 나누기 · 붙이기 · 원문 다시 읽기
+    opener: Mapped[str | None] = mapped_column(String(100), default=None)  # 이 줄이 여는 묶음 열쇠(asis_groups.find_opener)
 
 
 # --- To-be 섹션 나무 (0004) ---

@@ -2,10 +2,9 @@
 unique in the document and a title per language) and the lines right under each node (one language set per line).
 
 Adds tables only (no existing row changes). The tree is built in the transaction that makes a To-be document ready.
-down_revision is 0002 while 0003 (As-is lines, N03) is not on this branch — whoever merges second re-points it.
 
 Revision ID: 0004
-Revises: 0002
+Revises: 0003
 Create Date: 2026-12-04 01:18:33.241104
 
 """
@@ -16,7 +15,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = '0004'
-down_revision: str | Sequence[str] | None = '0002'
+down_revision: str | Sequence[str] | None = '0003'
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
