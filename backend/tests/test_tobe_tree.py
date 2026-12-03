@@ -1,7 +1,10 @@
 """To-be 섹션 나무 읽기(순수) — WI 행 규칙(N4-T1) · 세트 언어(T2) · 조항 판정(T3) · 섹션 찾기와 섹션 글(T4) · 라벨 꼴(R9)."""
 
+import random
+
 import pytest
 
+from app.sop import tobe_tree
 from app.sop.constants import TOBE_LEVELS, TOBE_LINE_KINDS
 from app.sop.extract.docx_reader import read_docx
 from app.sop.tobe_tree import (
@@ -16,7 +19,6 @@ from app.sop.tobe_tree import (
     format_node_label,
     pick_tree_reader,
 )
-from app.sop import tobe_tree
 from tests.docx_factory import (
     TINY_PNG,
     build_docx,
@@ -418,6 +420,23 @@ def test_appendix_body_numbers_do_not_open_clauses_or_a_new_set() -> None:
     assert [text for _, _, text in _lines(tree, "part:app1")][:2] == ["1. First item", "1.1 Typed sub item"]
 
 
+def test_appendix_titles_come_from_the_style_when_the_document_has_one() -> None:
+    # 부록 제목 스타일이 있는 문서는 그 스타일 문단만 부록이다 — 본문의 "Appendix 1 …" 줄(부록 목록)은 그 절의 줄로 남는다
+    styled = (
+        p("Appendices", "T1E") + p("Appendix 1 Daily checks") + p("Appendix 1 lists the daily checks.") + p("Appendix 1.", "AppT")
+        + p("Check the level.")
+    )
+    plain = p("1. Appendices", "Heading1") + p("Appendix 1 lists the daily checks.") + p("Appendix 2을 따른다") + p("Appendix 1: Daily checks") + p("Check the level.")
+
+    with_style, without_style = _sop(styled, "en_only"), _sop(plain, "en_only")
+
+    assert _paths(with_style) == ["1", "part:app1"] == _paths(without_style)
+    assert [text for _, _, text in _lines(with_style, "1")] == ["Appendix 1 Daily checks", "Appendix 1 lists the daily checks."]
+    assert [text for _, _, text in _lines(without_style, "1")] == ["Appendix 1 lists the daily checks.", "Appendix 2을 따른다"]
+    assert (_node(with_style, "part:app1").title_en, _node(without_style, "part:app1").title_en) == ("Appendix 1", "Daily checks")
+    assert with_style.warnings == without_style.warnings == ()
+
+
 def test_a_document_without_clauses_is_one_node_with_a_warning() -> None:
     summary = tbl([["Summary of Changes for Current Version"], ["Section No."]])
     body = p("저울 사용 안내") + summary + p("저울을 켠다.") + tbl([["항목", "값"]]) + p("Turn on the balance.")
@@ -525,3 +544,42 @@ def test_format_node_label_by_level() -> None:
         "Chapter 2", "1.1", "B", "A-1", "1.1.1", "Process Flow",
     ]
     assert all(labels[node.path] == node.label for node in (*wi.nodes, *sop.nodes))
+
+
+# --- 어떤 꼴이 와도 나무의 불변식이 선다 ---
+
+_FRAGMENTS = (
+    lambda r: p(r.choice(["1. 목적", "2. Scope", "1.1 준비", "6.1.2 Detail", "Appendix 1. 점검표", "Appendix 2", "본문 문장이다.", "Plain text."]), r.choice([None, "Heading1", "T1E", "T2K", "AppT", "App1"])),
+    lambda r: numbered(r.choice(["목록", "Item", "절차"]), r.choice([1, 2, 3, 4]), level=r.choice([0, 1])),
+    lambda r: tbl([[r.choice(["Chapter 1. 준비", "Chapter 2.", "chapter 3", "Process Flow", "Instruction", "Document Information", "Key Point", "A", "1.1 단계"])], [r.choice(["가", "B", "A-1", "2.1", "Key Point", ""])]]),
+    lambda r: make_grid_table(2, "".join(
+        make_row([r.choice(["A", "A-1", "B-2", "Key Point", "1.1 이름", "2.3.", "", "Chapter 1.", "설명"]), r.choice(["내용", "Content", "7.0", tbl([["안쪽", "표"]])])])
+        for _ in range(r.randint(1, 5))
+    )),
+    lambda r: tbl([["Language", "Chapter", "Description"], [r.choice(["국문", "English", ""]), r.choice(["1", "N/A", "x"]), "제목"]]),
+    lambda r: tbl([["Governing SOP", "SOP-QA-0101"], ["Applicability", "Plant A"]]),
+    lambda r: tbl([["Associated Documents", "Form"]]),
+    lambda r: tbl([["Summary of Changes for Current Version"], ["Section No."]]),
+    lambda r: f"<w:p>{make_drawing_run('a.png')}<w:r><w:t>그림 옆 글</w:t></w:r></w:p>",
+    lambda r: make_grid_table(2, '<w:tr><w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr>' + p("A") + "</w:tc><w:tc>" + p("가") + "</w:tc></w:tr><w:tr><w:tc><w:tcPr><w:vMerge/></w:tcPr>" + p("") + "</w:tc><w:tc>" + p("나") + "</w:tc></w:tr>"),
+)
+
+
+def test_any_mix_of_shapes_builds_a_well_formed_tree() -> None:
+    rng = random.Random(20261204)  # 씨앗을 정한 난수 — 같은 문서 300개를 늘 만든다
+    for round_index in range(300):
+        body = "".join(rng.choice(_FRAGMENTS)(rng) for _ in range(rng.randint(1, 14)))
+        layout = rng.choice(["ko_en_separate", "en_only", None])
+
+        result = read_docx(build_docx(body or p("x"), numbering=SOP_LISTS, styles=SOP_STYLES, media={"a.png": TINY_PNG}), LIMITS)
+        tree = build_tobe_tree(result, layout)
+
+        paths = [node.path for node in tree.nodes]
+        assert len(set(paths)) == len(paths), (round_index, paths)
+        assert [node.order_index for node in tree.nodes] == list(range(len(paths)))
+        for index, node in enumerate(tree.nodes):
+            assert node.parent_path is None or node.parent_path in paths[:index], (round_index, node.path)
+            assert node.level in TOBE_LEVELS and len(node.path) <= 200 and len(node.label) <= 60
+        assert all(line.path in paths and line.lang in ("ko", "en") and line.kind in TOBE_LINE_KINDS for line in tree.lines)
+        assert [line.order_index for line in tree.lines] == sorted({line.order_index for line in tree.lines})
+        assert tree.nodes  # 조항이 없으면 part:doc 하나라도 있다

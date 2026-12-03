@@ -22,6 +22,7 @@ from app.sop.segment import (
     INLINE_SIGNAL,
     NUMBER_CELL,
     NUMBERS_SIGNAL,
+    SENTENCE_TERMINATORS,
     detect_language,
     has_visible_char,
     is_heading_like,
@@ -151,23 +152,34 @@ def find_section_node(node: NodeT, get_parent: Callable[[NodeT], NodeT | None]) 
     return current
 
 
+def list_section_nodes(section: NodeT, get_children: Callable[[NodeT], Iterable[NodeT]]) -> list[NodeT]:
+    """섹션 글이 걸치는 마디들 — 그 마디와 그 아래 마디. 아래에 있는 다른 섹션 마디(와 그 아래)는 뺀다."""
+    found: list[NodeT] = []
+    stack = [section]
+    while stack:
+        node = stack.pop()
+        found.append(node)
+        stack.extend(child for child in get_children(node) if not child.is_section)
+    return found
+
+
 def build_section_text(
     section: NodeT,
     lang: str | None,
     get_children: Callable[[NodeT], Iterable[NodeT]],
     get_lines: Callable[[NodeT], Iterable[LineT]],
 ) -> list[LineT]:
-    """섹션 글 — 그 마디와 그 아래 마디의 줄을 문서 차례로. 아래에 있는 다른 섹션 마디(와 그 아래)는 뺀다.
+    """섹션 글 — 그 마디와 그 아래 마디(list_section_nodes)의 줄을 문서 차례로.
 
     추천과 "바뀌지 않음" 판정이 같은 글을 쓴다. lang이 None이면 두 언어를 모두 낸다. 섹션이 아닌 마디(줄 마디 등)에 불러도
     같은 규칙으로 그 마디의 글을 낸다.
     """
-    lines: list[LineT] = []
-    stack = [section]
-    while stack:
-        node = stack.pop()
-        lines.extend(line for line in get_lines(node) if lang is None or line.lang == lang)
-        stack.extend(child for child in get_children(node) if not child.is_section)
+    lines = [
+        line
+        for node in list_section_nodes(section, get_children)
+        for line in get_lines(node)
+        if lang is None or line.lang == lang
+    ]
     lines.sort(key=lambda line: line.order_index)
     return lines
 
@@ -383,9 +395,15 @@ def _get_paragraph_kind(block: ExtractedBlock) -> str:
     return KIND_HEADING if block.heading_level is not None else KIND_SENTENCE
 
 
-def _read_appendix(block: ExtractedBlock) -> tuple[int | None, str] | None:
+def _has_appendix_title_style(blocks: Iterable[ExtractedBlock]) -> bool:
+    return any(_APPENDIX_TITLE_STYLE in _get_style(block) for block in blocks)
+
+
+def _read_appendix(block: ExtractedBlock, *, styled_only: bool) -> tuple[int | None, str] | None:
     """부록 제목 문단이면 (번호, 제목) — 스타일 이름에 Appendix title이 있거나 글이 `Appendix <n>`으로 시작한다(N4-R2 · R3).
 
+    문서에 부록 제목 스타일이 있으면(styled_only) 그 스타일 문단만 부록 제목이다 — 템플릿 문서의 본문에는 "Appendix 1 …"으로
+    시작하는 줄(부록 목록 · 참조 문장)이 흔하다. 스타일이 없는 문서는 글로 보되 문장(마침표로 끝나는 글)은 제목이 아니다.
     스타일만 맞고 글에 번호가 없으면 번호는 None이다(부르는 쪽이 차례로 매긴다).
     """
     if block.kind != "paragraph" or block.part != "body" or block.table_index is not None:
@@ -394,9 +412,12 @@ def _read_appendix(block: ExtractedBlock) -> tuple[int | None, str] | None:
     match = _APPENDIX_RE.match(text)
     if _APPENDIX_TITLE_STYLE in _get_style(block):
         return (int(match.group(1)), _flatten(text[match.end():])) if match is not None else (None, text)
-    if match is None or not is_heading_like(text):
+    if styled_only or match is None:
         return None
-    return int(match.group(1)), _flatten(text[match.end():])
+    title = _flatten(text[match.end():])
+    if title.endswith(tuple(SENTENCE_TERMINATORS)) or not is_heading_like(text):
+        return None
+    return int(match.group(1)), title
 
 
 def _collect_table_cells(blocks: Sequence[ExtractedBlock]) -> dict[int, list[ExtractedBlock]]:
@@ -489,6 +510,7 @@ class _WiReader:
         for index in root_tables:
             if self._roles[index] == _ROLE_TOC:
                 self._toc.update(_read_toc_titles(self._cells[index]))
+        self._styled_appendix = _has_appendix_title_style(blocks)
         self._n_chapters_seen = 0  # 지금까지 지난 Chapter 표 수 — 몸통 밖 부분의 언어 범위를 정한다
         self._n_appendices = 0  # 지금 세트에서 나온 부록 수(번호 없는 부록 제목의 차례)
         self._current: _Occurrence | None = None  # 표 밖 글 · 모르는 표 · 칸 안 표가 붙는 마디
@@ -530,7 +552,7 @@ class _WiReader:
                 self.collector.add(self._current, block, self._kind)
             return
         self._table, self._row, self._kind, self._skip = None, None, KIND_CELL, False
-        appendix = _read_appendix(block)
+        appendix = _read_appendix(block, styled_only=self._styled_appendix)
         if appendix is None:
             self.collector.add(self._current, block, _get_paragraph_kind(block))
             return
@@ -749,6 +771,7 @@ class _ClauseReader:
         self.collector = _Collector(images, default_lang)
         self._blocks = blocks
         self._noise = _find_noise_blocks(blocks, tables)
+        self._styled_appendix = _has_appendix_title_style(blocks)
         self._current: _Occurrence | None = None
         self._open: dict[str, _Occurrence] = {}  # 지금 세트에서 번호 → 가장 최근 조항(윗마디 찾기)
         self._first_number: str | None = None
@@ -773,7 +796,7 @@ class _ClauseReader:
         return self.collector
 
     def _open_appendix(self, block: ExtractedBlock) -> bool:
-        appendix = _read_appendix(block)
+        appendix = _read_appendix(block, styled_only=self._styled_appendix)
         if appendix is None:
             return False
         self._n_appendices += 1
