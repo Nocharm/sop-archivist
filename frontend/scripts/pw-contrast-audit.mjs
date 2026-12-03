@@ -120,7 +120,7 @@ for (const theme of ["light", "dark"]) {
   const screens = [
     ["bundles", "/", '[data-testid^="bundles-row-"]'],
     ["new-bundle", "/", '[data-testid="bundles-new"]', openNewBundle],
-    ["bundle-documents", `/bundles/${id}`, '[data-testid="documents-empty"]'],
+    ["bundle-documents", `/bundles/${id}`, '[data-testid="documents-board"], [data-testid="documents-empty"]'],
     ["bundle-members", `/bundles/${id}`, '[data-testid="bundle-members"]', openMembers],
     ["bundle-assign", `/bundles/${id}/assign`, '[data-testid="assign-board"], [data-testid="assign-empty"]'],
     ["bundle-export", `/bundles/${id}/export`, '[data-testid="export-board"], [data-testid="export-empty"]'],
