@@ -165,7 +165,7 @@ def test_documents_and_info_sheets() -> None:
     )
     suspicious = SnapDocument(
         id=22, side="tobe", status="ready", kind="WI", doc_no="WI-QA-0202", version="1", title="Odd", file_name="o.docx",
-        warnings=({"kind": "suspicious_section_number", "detail": {"count": 1}},),
+        warnings=({"kind": "suspicious_section_number", "detail": {"count": 1}},), template_score=33,
     )
     shot = snapshot(warned, ASIS, suspicious, WI, SOP)
 
@@ -181,7 +181,8 @@ def test_documents_and_info_sheets() -> None:
         ["As-is", "SOP-QA-0101"], ["As-is", "SOP-QA-0104"], ["To-be", "SOP-QA-0301"], ["To-be", "WI-QA-0201"], ["To-be", "WI-QA-0202"],
     ]
     assert documents[2][6] == "Tracked changes accepted (7) · Other language only"
-    assert documents[5][6] == "Check section numbers"
+    assert documents[5][5:7] == ["33", "Check section numbers · Old format kept as To-be"]  # 옛 꼴 점수의 To-be(N05)
+    assert documents[1][5] == ""  # As-is에는 점수를 쓰지 않는다
     assert info["Bundle"] == "BND-0001" and info["Output language"] == "en" and info["Exported at (KST)"] == "2026-12-04 09:05"
     assert info["App version"] == "1.7.29" and info["Exported by"] == "qa.member"
     assert (info["Groups"], info["Assigned"], info["Split"], info["Unassigned"], info["Deleted rows"], info["N/A rows"]) == ("5", "3", "1", "1", "1", "0")

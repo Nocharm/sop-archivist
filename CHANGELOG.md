@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.0.3 — 2026-12-04: 템플릿 점수(N05) — To-be 문서에 공식 템플릿 구조 점수(참고, 막지 않음)와 어긋난 항목, 50점 아래면 'To-be가 맞나요?'를 한 번 묻는다(Keep as To-be · Move to As-is). 문서 종류는 파일 이름과 점수로 짐작. 관리 › Templates(reference.manage). Excel Template score 칸 · 남은 일. Alembic 0007(더하기만), 추출기 12.
 - v2.0.2 — 2026-12-04: 섹션 추천(N08) — 배정 화면 가운데 판에 글자 3-gram TF-IDF로 고른 섹션 셋(숫자 1 · 2 · 3, Enter는 나무에서 고른 섹션 → 첫 추천), 같은 문서 앞 묶음이 간 섹션에 가산, 공장 · 기기와 사람이 고른 To-be 문서로 거름. 점수는 화면 · 응답에 없다.
 - v2.0.1 — 2026-12-04: 공장 · 기기 값(N07) — To-be는 문서 정보 · 범위 표와 제목에서 자동으로 읽고, As-is는 업로드 때 고른다(제목에서 찾으면 미리 골라 확인 표시). 관리 › Plants & instruments(reference.manage), Excel Documents 시트 · 남은 일 · 배정 알림. Alembic 0006(더하기만).
 - v2.0.0 — 2026-12-04: **v2 섹션 매핑 앱으로 재구성 — v1(문장 잇기 · 검토)을 걷고(태그 v1-final) 업로드 → As-is 번호 묶음 → To-be 섹션 배정 → 9열 Excel. Alembic을 v2 기준선 0001부터 새로 쌓는다(0001~0005): 개발 스택은 배포 전에 DB를 한 번 비운다(docs/deploy/v2-reset.md), 안 비우면 backend가 'old v1 schema found'로 기동을 거절한다.** 변경 추적 docx 수락, 여러 파일 업로드는 고르는 순간 읽어 둠(DRM), nginx gzip, 권한 guideline.manage · outline.manage → reference.manage.

@@ -13,7 +13,8 @@ import pytest
 from app.sop.doc_meta import detect_header_fields, detect_language_layout
 from app.sop.extract.docx_reader import read_docx
 from app.sop.extract.types import ExtractedBlock, ExtractResult
-from app.sop.ingest import guess_doc_kind
+from app.sop.extract.template_read import read_template_facts
+from app.sop.template_rules import guess_doc_kind
 from app.sop.segment import RULE_PARAGRAPH
 from app.sop.tobe_tree import CLAUSE_READER, WI_READER, TreeDraft, build_tobe_tree, find_section_node
 from scripts import synthetic_docx, synthetic_tobe
@@ -93,7 +94,8 @@ def test_synthetic_tobe_is_repeatable_and_carries_its_number_and_version(
     result = read_docx(data, LIMITS)
 
     assert data == build()  # type: ignore[operator]  # 같은 입력이면 같은 바이트
-    assert name.startswith(synthetic_docx.FILE_PREFIX) and name.endswith(".docx") and guess_doc_kind(name) == kind
+    assert name.startswith(synthetic_docx.FILE_PREFIX) and name.endswith(".docx")
+    assert guess_doc_kind(name, read_template_facts(data, result)) == kind  # To-be 종류는 이름 · 템플릿 점수로 짐작한다(N5-R5)
     # 번호 · 판은 변경 요약 표의 라벨 칸 아래에서 읽힌다(파일 이름에 판이 없다)
     header = detect_header_fields(result.blocks)
     assert (header.doc_code, header.version) == (doc_no, version)

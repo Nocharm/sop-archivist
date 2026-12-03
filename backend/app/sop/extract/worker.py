@@ -17,12 +17,14 @@ from typing import Literal
 
 from app.sop.extract.aux_compare import convert_with_markitdown
 from app.sop.extract.docx_reader import read_docx
+from app.sop.extract.template_read import read_template_facts
 from app.sop.extract.types import ExtractionRejected, ExtractLimits, ExtractResult
 
 # 결과를 받은 뒤·terminate 뒤 자식이 스스로 끝나기를 기다리는 시간(초) — 넘기면 kill한다
 EXIT_GRACE_SECONDS = 5
 _MIB = 1024 * 1024
 _READERS = {"docx": read_docx}
+EMPTY_DOCUMENT = "empty_document"  # 추출 거절 코드 — 본문이 빈 템플릿은 이 거절만 받아 준다
 
 
 @dataclass(frozen=True)
@@ -31,7 +33,8 @@ class WorkerResult:
 
     code: rejected면 거절 코드, failed면 timeout|crashed|parse_error, ok면 "".
     aux_error: 보조 변환이 실패한 이유 — timeout|crashed|예외 클래스 이름. 보조 실패는 문서 상태를 바꾸지 않는다.
-    error_class: 자식에서 난 예외의 클래스 이름 — 메시지는 원문 글자를 담을 수 있어 넘기지 않는다.
+    error_class: 자식에서 난 예외의 클래스 이름 — 메시지는 원문 글자를 담을 수 있어 넘기지 않는다. ok인데 값이 있으면 템플릿 사실
+        읽기만 실패한 것이다(문서는 ready, 점수 없음 — 부모가 업로드 로그에 남긴다).
     """
 
     outcome: Literal["ok", "rejected", "failed"]
@@ -43,12 +46,29 @@ class WorkerResult:
 
 
 def run_extraction(data: bytes, file_format: str, limits: ExtractLimits) -> WorkerResult:
-    """메인 추출(자식 쪽, 순수) — 받지 않는 파일은 예외 대신 rejected로 돌려준다."""
+    """메인 추출(자식 쪽, 순수) — 받지 않는 파일은 예외 대신 rejected로 돌려준다. 받은 파일은 템플릿 사실(N5-R1)도 같은 자식에서 읽는다."""
     try:
         result = _READERS[file_format](data, limits)
     except ExtractionRejected as error:
         return WorkerResult("rejected", error.code, None, None, None)
-    return WorkerResult("ok", "", result, None, None)
+    try:
+        facts: dict[str, object] | None = dict(read_template_facts(data, result))
+        error_class = None
+    except Exception as error:  # noqa: BLE001 -- 템플릿 사실은 참고 값의 재료라 실패해도 업로드는 ready다. 메시지는 원문을 담을 수 있어 클래스 이름만
+        facts, error_class = None, type(error).__name__
+    return WorkerResult("ok", "", replace(result, template_facts=facts), None, None, error_class)
+
+
+def run_template_extraction(data: bytes, file_format: str, limits: ExtractLimits) -> WorkerResult:
+    """관리자가 올린 공식 템플릿 읽기(자식 쪽, N5-R2) — 메인 추출과 같지만 본문이 빈 템플릿(General)도 받는다(사실만 읽는다)."""
+    try:
+        result = _READERS[file_format](data, limits)
+    except ExtractionRejected as error:
+        if error.code != EMPTY_DOCUMENT:
+            return WorkerResult("rejected", error.code, None, None, None)
+        result = ExtractResult(blocks=(), tables=(), warnings=())
+    facts = read_template_facts(data, result)
+    return WorkerResult("ok", "", replace(result, template_facts=dict(facts)), None, None)
 
 
 def run_aux_conversion(data: bytes, file_format: str) -> WorkerResult:
@@ -65,6 +85,7 @@ async def extract_in_subprocess(
     memory_mb: int,
     target: Callable[..., WorkerResult] = run_extraction,
     aux_target: Callable[..., WorkerResult] = run_aux_conversion,
+    with_aux: bool = True,
 ) -> WorkerResult:
     """메인 추출 자식 → (성공했을 때만) 보조 변환 자식을 차례로 돌린다. 둘은 시간 한도를 따로 갖는다.
 
@@ -72,7 +93,7 @@ async def extract_in_subprocess(
     한 자식에서 이어 돌리면 메인이 성공한 문서도 시간 초과로 failed가 될 수 있다. 보조 실패는 aux_error에만 남는다.
     """
     main = await asyncio.to_thread(_run_child, target, (data, file_format, limits), timeout_s, memory_mb)
-    if main.outcome != "ok":
+    if main.outcome != "ok" or not with_aux:  # 템플릿 읽기는 누락 대조가 필요 없다
         return main
     aux = await asyncio.to_thread(_run_child, aux_target, (data, file_format), timeout_s, memory_mb)
     if aux.outcome == "ok":

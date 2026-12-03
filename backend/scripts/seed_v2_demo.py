@@ -1,5 +1,5 @@
 """로컬 데모 시드 — 합성 사용자로 묶음 둘(출력 언어 ko 하나 · en 하나)과 묶음마다 합성 문서 넷(As-is 둘 · To-be 둘), 번호 묶음을
-보이는 합성 As-is 셋(언어 배치마다 하나, scripts/synthetic_asis.py)을 만든다.
+보이는 합성 As-is 셋(언어 배치마다 하나, scripts/synthetic_asis.py), 합성 공식 템플릿 셋(SOP · WI · General)을 만든다.
 로컬 전용(AUTH_MODE=dev), 서버 실행 금지.
 
 `scripts.reset_db` 뒤에 돌린다(dev 디렉터리와 데모 권한이 있어야 한다). 다시 돌려도 같은 제목의 묶음 · 같은 이름의 문서를 또 만들지
@@ -30,11 +30,13 @@ from app.settings import settings
 from app.sop.axis import create_axis_value, load_axis_values
 from app.sop.bundles import create_bundle, put_member
 from app.sop.constants import EDITOR_ROLE
-from app.sop.ingest import ingest_upload
+from app.sop.ingest import extract_template_file, ingest_upload
 from app.sop.mappings import MappingSaveIn, save_mappings
-from app.sop.models import AsisGroup, AsisLine, Bundle, Document, Mapping, TobeNode
+from app.sop.models import AsisGroup, AsisLine, Bundle, Document, Mapping, Template, TobeNode
+from app.sop.templates import create_template
 from scripts.demo_docs import AXIS_DEMO_DOCUMENTS, DEMO_DOCUMENTS, DemoDocument
 from scripts.synthetic_asis import ASIS_DEMO_DOCUMENTS
+from scripts.synthetic_tobe import TEMPLATE_BUILDERS, TEMPLATE_FILE_NAMES
 from scripts.synthetic_worst import build_worst_documents
 
 SEED_OWNER = "qa.member"  # 묶음의 owner — 화면 스모크가 이 사람으로 본다
@@ -78,6 +80,19 @@ async def seed_demo_bundles(session: AsyncSession) -> list[int]:
         bundle_ids.append(bundle.id)
     await session.commit()
     return bundle_ids
+
+
+async def seed_templates(session: AsyncSession) -> int:
+    """합성 공식 템플릿 셋(SOP · WI · General, scripts/synthetic_tobe.py)을 템플릿이 하나도 없을 때만 올린다(N5-R9) — 관리 화면과 같은
+    읽기(격리 자식)로. 문서보다 먼저 올려 데모 To-be의 참고 값(스타일 비율 · 템플릿 밖 아이콘)이 처음부터 찬다. 올린 수를 돌려준다."""
+    if await session.scalar(select(Template.id).limit(1)) is not None:
+        return 0
+    for kind, build in TEMPLATE_BUILDERS.items():
+        data, file_name = build(), TEMPLATE_FILE_NAMES[kind]
+        outcome = await extract_template_file(data, file_name)
+        await create_template(session, kind=kind, file_name=file_name, data=data, outcome=outcome, actor=SEED_OWNER)
+    await session.commit()
+    return len(TEMPLATE_BUILDERS)
 
 
 async def seed_demo_documents(
@@ -231,12 +246,13 @@ async def main(argv: list[str]) -> int:
             return 2
         async with SessionLocal() as session:
             bundle_ids = await seed_demo_bundles(session)
+            templates = await seed_templates(session)
             documents = await seed_demo_documents(session, bundle_ids)
             documents += await seed_asis_documents(session, bundle_ids)
             mappings = await seed_demo_mappings(session, bundle_ids[1])
             documents += await seed_axis_demo(session, bundle_ids[:1])
             print(
-                f"seeded  bundles={bundle_ids} documents={documents} mappings={mappings} owner={SEED_OWNER} "
+                f"seeded  bundles={bundle_ids} templates={templates} documents={documents} mappings={mappings} owner={SEED_OWNER} "
                 f"editor={SEED_EDITOR} grant={SEED_PERMISSION}"
             )
             if "--worst" in argv:

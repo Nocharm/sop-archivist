@@ -32,6 +32,7 @@ from app.sop.mapping_rules import (
 )
 from app.sop.numbering import get_content_start
 from app.sop.segment import trim_blank_range
+from app.sop.template_rules import is_old_format
 from app.sop.sheet_model import (
     R_BANDS,
     R_COLUMN_KEYS,
@@ -70,6 +71,7 @@ WARNING_TEXTS: dict[str, Callable[[Mapping[str, object]], str]] = {
     "duplicate_path": lambda _: "Repeated section numbers",
     "no_sections": lambda _: "No sections found",
 }
+OLD_FORMAT_TOBE_TEXT = "Old format kept as To-be"  # 옛 꼴 점수인데 To-be로 둔 문서(N05) — 저장된 경고가 아니라 점수로 붙인다
 
 
 # --- To-be Step No. 꼴 (G15) ---
@@ -151,6 +153,7 @@ class SnapDocument:
     plant_names: tuple[str, ...] = ()
     instrument_names: tuple[str, ...] = ()
     axis_source: str | None = None
+    template_score: int | None = None  # 템플릿 점수(N05, template_rules.score_template의 score) — 없으면 None
 
 
 @dataclass(frozen=True)
@@ -402,14 +405,19 @@ def format_warnings(warnings: Iterable[Mapping[str, object]]) -> str:
 
 
 def build_documents_sheet(snapshot: BundleSnapshot) -> Sheet:
-    """Documents — 읽은 문서를 As-is 다음 To-be로. 공장 · 기기는 값 이름을 `; `로 잇는다(공통이면 빈칸). 템플릿 점수(N05)는 그 모듈이 채울 때까지 빈칸이다."""
+    """Documents — 읽은 문서를 As-is 다음 To-be로. 공장 · 기기는 값 이름을 `; `로 잇는다(공통이면 빈칸). 템플릿 점수(N05)는 To-be에만
+    쓰고, 옛 꼴 점수인 To-be에는 경고 말 `Old format kept as To-be`를 붙인다(판정 template_rules.is_old_format)."""
     rows = [make_row("header", D_HEADERS)]
     for side in (ASIS_SIDE, TOBE_SIDE):
         for document in list_ready(snapshot, side):
+            is_tobe = side == TOBE_SIDE
+            score = str(document.template_score) if is_tobe and document.template_score is not None else ""
+            warnings = format_warnings(document.warnings)
+            if is_tobe and is_old_format(document.template_score):
+                warnings = WARNING_JOINER.join(text for text in (warnings, OLD_FORMAT_TOBE_TEXT) if text)
             rows.append(make_row("plain", [
-                SIDE_TEXT[side], get_doc_label(document), document.version, document.title, document.kind, "",
-                format_warnings(document.warnings), AXIS_JOINER.join(document.plant_names),
-                AXIS_JOINER.join(document.instrument_names),
+                SIDE_TEXT[side], get_doc_label(document), document.version, document.title, document.kind, score,
+                warnings, AXIS_JOINER.join(document.plant_names), AXIS_JOINER.join(document.instrument_names),
             ]).model_copy(update={"wrap": True}))
     return make_sheet(SHEET_DOCUMENTS, D_COLUMN_WIDTHS, rows, freeze="A2", filter_columns=len(D_HEADERS))
 

@@ -35,12 +35,14 @@ from app.sop.extract.types import (
     ExtractLimits,
     ExtractResult,
 )
-from app.sop.extract.worker import WorkerResult, extract_in_subprocess
+from app.sop.extract.worker import WorkerResult, extract_in_subprocess, run_template_extraction
 from app.sop.filename import parse_file_name
 from app.sop.membership import ensure_active_account, resolve_bundle_role
 from app.sop.models import Block, Bundle, DocImage, DocTable, Document, DocumentFile, Extraction
 from app.sop.segment import RULE_PARAGRAPH, has_unstorable_char
 from app.sop.axis import apply_auto_axis
+from app.sop.template_rules import ActiveTemplate, guess_doc_kind, pick_sop_styles, score_template
+from app.sop.templates import load_active_templates
 from app.sop.tobe import write_tobe_tree
 from app.sop.tobe_tree import TreeDraft, build_tobe_tree
 
@@ -85,8 +87,8 @@ def build_limits() -> ExtractLimits:
     )
 
 
-def guess_doc_kind(file_name: str) -> str:
-    """문서 종류의 첫 값 — 파일 이름의 첫 `WI-` · `SOP-`, 없으면 other. 사람이 고치고, 템플릿 점수(N05)가 다시 짐작할 수 있다."""
+def read_kind_from_file_name(file_name: str) -> str:
+    """As-is 문서 종류의 첫 값 — 파일 이름의 첫 `WI-` · `SOP-`, 없으면 other. To-be는 템플릿 점수로 짐작한다(template_rules.guess_doc_kind)."""
     match = _KIND_RE.search(unicodedata.normalize("NFC", file_name))
     if match is None:
         return "other"
@@ -161,7 +163,7 @@ async def ingest_upload(
     await _ensure_new_file(session, bundle_id, side, sha256)
     document = _build_document(
         outcome, analysis, bundle_id=bundle_id, output_lang=output_lang, side=side, file_name=file_name, data=data,
-        sha256=sha256, actor=actor,
+        sha256=sha256, actor=actor, templates=await load_active_templates(session),
     )
     session.add(document)
     try:
@@ -222,11 +224,19 @@ def _map_figure_md5s(result: ExtractResult) -> dict[int, str]:
 
 def _build_document(
     outcome: WorkerResult, analysis: Analysis, *, bundle_id: int, output_lang: str, side: str, file_name: str,
-    data: bytes, sha256: str, actor: str,
+    data: bytes, sha256: str, actor: str, templates: Sequence[ActiveTemplate],
 ) -> Document:
-    """문서 행 — 번호 · 판 · 제목은 파일 이름이 먼저, 비면 본문 첫 장(머리글 · 표지)에서. 문서 경고도 여기서 정한다."""
+    """문서 행 — 번호 · 판 · 제목은 파일 이름이 먼저, 비면 본문 첫 장(머리글 · 표지)에서. 문서 경고도 여기서 정한다.
+
+    종류는 To-be면 템플릿 점수로 짐작하고(N5-R5) As-is면 파일 이름에서 읽는다. 점수는 두 쪽 모두 매겨 둔다(화면은 To-be에만 보인다).
+    """
     parsed = parse_file_name(file_name)
     result = outcome.result
+    facts = result.template_facts if result is not None else None
+    if side == TOBE_SIDE:
+        kind = guess_doc_kind(file_name, facts, sop_styles=pick_sop_styles(templates))
+    else:
+        kind = read_kind_from_file_name(file_name)
     header = detect_header_fields(result.blocks) if result is not None else HeaderFields(None, None)
     warnings: list[dict[str, object]] = []
     if result is not None:
@@ -239,7 +249,8 @@ def _build_document(
         if language_warning is not None:
             warnings.append(language_warning)
     return Document(
-        bundle_id=bundle_id, side=side, kind=guess_doc_kind(file_name),
+        bundle_id=bundle_id, side=side, kind=kind, kind_source="guess", template_facts=facts,
+        template_score=score_template(facts, kind, templates) if facts is not None else None,
         doc_no=parsed.doc_code or header.doc_code or "", version=parsed.version or header.version or "",
         title=parsed.title, file_name=file_name, size_bytes=len(data), sha256=sha256,
         status=_STATUS_BY_OUTCOME[outcome.outcome], reject_code=outcome.code or None, warnings=warnings,
@@ -266,6 +277,19 @@ async def _extract(data: bytes, file_name: str) -> WorkerResult:
     async with _parse_slots:
         return await extract_in_subprocess(
             data, "docx", build_limits(),
+            timeout_s=settings.sop_parse_timeout_seconds, memory_mb=settings.sop_parse_memory_mb,
+        )
+
+
+async def extract_template_file(data: bytes, file_name: str) -> WorkerResult:
+    """관리자가 올린 공식 템플릿을 같은 격리 추출 자식 · 같은 동시 실행 자리로 읽는다(N5-R2) — 누락 대조(보조 변환)는 하지 않는다."""
+    if len(data) > get_max_file_bytes():
+        return WorkerResult("rejected", "too_large", None, None, None)
+    if not file_name.lower().endswith(DOCX_EXTENSION):
+        return WorkerResult("rejected", "unsupported_file_type", None, None, None)
+    async with _parse_slots:
+        return await extract_in_subprocess(
+            data, "docx", build_limits(), target=run_template_extraction, with_aux=False,
             timeout_s=settings.sop_parse_timeout_seconds, memory_mb=settings.sop_parse_memory_mb,
         )
 

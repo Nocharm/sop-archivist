@@ -17,6 +17,8 @@ const TOBE_FILE = "SYNTHETIC_tobe_WI-QA-0201.docx";
 const PDF_FILE = "SYNTHETIC_scan.pdf";
 // 공장 · 기기 값(N07) - 제목에 (PA)가 있는 As-is(값 목록의 Plant A 별칭)와, 시드가 값 목록과 함께 올려 두는 합성 문서 둘
 const PLANT_ASIS_FILE = "SYNTHETIC_SOP-QA-0103 Balance check (PA) v1.0.docx";
+// 옛 꼴 문서(N05) - 변경 요약 표와 타자 번호 제목뿐이라 To-be로 올리면 SOP 20점이고 "To-be가 맞나요?" 창이 열린다
+const OLD_FORMAT_FILE = "SYNTHETIC_SOP-QA-0104 Old format v3.0.docx";
 
 /** 데모 문서 넷과 합성 PDF 하나를 임시 폴더에 쓴다 - 폴더 경로 */
 function writeSmokeFiles() {
@@ -148,6 +150,42 @@ export async function run() {
       await page.reload();
       await wait(page, `documents-row-${asis.id}-axis-plants`);
       check("the choice is there after a reload", (await page.locator(`[data-testid="documents-row-${asis.id}-axis-source"][data-source="human"]`).count()) === 1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      if (bundleId !== null) {
+        const bundle = await (await callApi(page, "GET", `/bundles/${bundleId}`)).json();
+        const deleted = await callApi(page, "DELETE", `/bundles/${bundleId}?revision=${bundle.revision}`);
+        check("the smoke bundle is deleted again", deleted.status() === 204, String(deleted.status()));
+      }
+    }
+  });
+
+  // N05: 옛 꼴 문서를 To-be로 올리면 점수 칩(경고색) · Old format? 칩과 함께 창이 한 번 열리고, Keep as To-be면 To-be로 남고 다시 묻지 않는다
+  await runStep("documents: an old-format To-be asks once - Keep as To-be", {}, async ({ page, takeShot }) => {
+    let bundleId = null;
+    const dir = writeSmokeFiles();
+    try {
+      const created = await callApi(page, "POST", "/bundles", { data: { title: "SYNTHETIC smoke old format", output_lang: "ko" } });
+      bundleId = (await created.json()).id;
+      await page.goto(`${BASE}/bundles/${bundleId}`);
+      await wait(page, "documents-empty");
+      await page.locator('[data-testid="documents-file-tobe"]').setInputFiles([join(dir, OLD_FORMAT_FILE)]);
+      await page.locator('[data-testid="documents-side-question"]').waitFor({ timeout: UPLOAD_T });
+      const [old] = await listDocuments(page, bundleId);
+      check("the old-format To-be scores 20 as an SOP and the server asks", old?.kind === "SOP" && old.template?.score === 20 && old.template.old_format === true && old.ask_side === true, JSON.stringify(old?.template));
+      check("the dialog names the score", (await getText(page, "documents-side-question-body")).includes("20"));
+      check("the row shows the warning-toned score and the Old format? chip", (await getText(page, `documents-row-${old.id}-template`)) === "Template 20" && (await page.locator(`[data-testid="documents-row-${old.id}-template"].warn`).count()) === 1 && (await getText(page, `documents-row-${old.id}-old-format`)) === "Old format?");
+      await takeShot("documents-old-format.png");
+
+      const answered = page.waitForResponse((response) => response.url().endsWith(`/api/documents/${old.id}/side-answer`) && response.request().method() === "POST");
+      await page.locator('[data-testid="documents-side-question-keep"]').click();
+      check("Keep as To-be is saved", (await answered).ok());
+      await page.locator('[data-testid="documents-side-question"]').waitFor({ state: "detached", timeout: T });
+      const kept = (await listDocuments(page, bundleId)).find((doc) => doc.id === old.id);
+      check("the document stays To-be and is not asked again", kept?.side === "tobe" && kept.ask_side === false, JSON.stringify([kept?.side, kept?.ask_side]));
+      await page.reload();
+      await wait(page, `documents-row-${old.id}-template`);
+      check("no dialog after a reload", (await page.locator('[data-testid="documents-side-question"]').count()) === 0);
     } finally {
       rmSync(dir, { recursive: true, force: true });
       if (bundleId !== null) {

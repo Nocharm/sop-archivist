@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.sop.extract.docx_reader import read_docx
 from app.sop.extract.types import ExtractLimits
+from app.sop.templates import list_templates
 from scripts import synthetic_docx
 from scripts.demo_docs import DEMO_DOCUMENTS, write_demo_documents
 from scripts.seed_v2_demo import (
@@ -16,6 +17,7 @@ from scripts.seed_v2_demo import (
     SEED_OWNER,
     seed_asis_documents,
     seed_axis_demo,
+    seed_templates,
     seed_demo_bundles,
     seed_demo_documents,
     seed_demo_mappings,
@@ -178,3 +180,22 @@ def test_seed_adds_the_plant_list_and_the_axis_demo_documents_once(client: TestC
         "title", True, ["Plant A"],
     )
     assert len(client.get(f"/api/bundles/{bundle_ids[1]}/documents", headers=OWNER).json()["documents"]) == len(DEMO_DOCUMENTS)
+
+
+def test_seed_uploads_the_synthetic_templates_once_and_scores_the_demo_tobe(client: TestClient) -> None:
+    # N5-R9: 합성 SOP · WI · General 템플릿 — 자기 점검 100(General은 항목 없음), 데모 To-be 둘은 100점에 참고 값이 찬다
+    first = run_in_session(seed_templates)
+    second = run_in_session(seed_templates)
+    bundle_ids = run_in_session(seed_demo_bundles)
+    run_in_session(lambda session: seed_demo_documents(session, bundle_ids[:1]))
+
+    templates = [row.model_dump() for row in run_in_session(list_templates).templates]
+    listed = client.get(f"/api/bundles/{bundle_ids[0]}/documents", headers=OWNER).json()["documents"]
+
+    assert (first, second) == (3, 0)
+    assert [(row["kind"], row["score"], row["active"]) for row in templates] == [
+        ("SOP", 100, True), ("WI", 100, True), ("general", None, True),
+    ]
+    scored = [row["template"] for row in listed if row["side"] == "tobe"]
+    assert [item["score"] for item in scored] == [100, 100]
+    assert all(item["style_share"] is not None and item["odd_icons"] == 0 for item in scored)
