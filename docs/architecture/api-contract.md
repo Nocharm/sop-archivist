@@ -292,8 +292,8 @@ interface AsisEditIn {
   base_edit_id: number | null;   // AsisDocument.last_edit_id — 다르면 409 revision_conflict(entity "asis_document")
   op: "key_start" | "key_pin" | "reset" | "dismiss" | "lang" | "noise" | "split" | "join" | "read_as";
   // 대상 — 셋을 더한 것. 화면에 보이지 않는 다른 언어 줄도 범위 · 묶음 · 표에는 함께 든다. 이 문서 것이 아니면 404 asis_line_not_found
-  line_ids?: number[];        // 줄들. span이면 그 줄들의 처음부터 끝까지 문서 차례의 모든 줄(Shift+클릭 범위)
-  span?: boolean;
+  line_ids?: number[];        // 줄들. span이면 그 줄들의 처음부터 끝까지 가운데 그 줄들과 같은 묶음에 든 줄 전부(한 묶음 안의 Shift+클릭 범위)
+  span?: boolean;             // 다른 묶음의 줄로는 번지지 않는다(같은 열쇠가 떨어진 곳에 다시 나와 사이에 다른 묶음이 끼어 있어도). lang은 span을 받지 않는다(422)
   group_ids?: number[];       // 그 묶음의 모든 줄
   table_index?: number;       // 그 표와 안쪽 표의 모든 줄(표 머리 줄)
   value?: string | boolean;   // op마다 아래
@@ -327,7 +327,7 @@ interface MovedMapping {
 | `key_pin` | 열쇠 글 | **Move to group** — 대상 줄만 그 묶음에 넣는다(뒤로 번지지 않는다). 있던 열쇠면 그 묶음에 합쳐진다 |
 | `reset` | — | 대상 줄의 `key_start` · `key_pin`을 비운다 |
 | `dismiss` | 참거짓 | 그 줄의 ⚠를 끄거나 켠다(묶기는 그대로) |
-| `lang` | `ko` · `en` · `neutral` | 글 줄 · 캡션의 언어를 바꾼다 — 보이는 언어가 곧바로 바뀌고 문서 경고 `no_output_language_lines`도 다시 본다 |
+| `lang` | `ko` · `en` · `neutral` | 고른 글 줄 · 캡션(`line_ids` 그대로 — 범위는 받지 않는다, 사이의 숨은 번역 줄까지 바뀌면 안 된다)의 언어를 바꾼다 — 보이는 언어가 곧바로 바뀌고 문서 경고 `no_output_language_lines`도 다시 본다 |
 | `noise` | 참거짓 | 잡음 표시를 붙이거나 걷는다(사람이 붙인 잡음은 `noise_kind`가 null). 표의 칸 줄이 모두 잡음이면 그 표의 자리 줄도 따른다 |
 | `split` | — (`at`) | 줄 하나를 `at`에서 둘로 — 범위(`spans`)를 가르고 두 조각의 번호를 다시 읽는다(번호는 앞 조각에). 앞 조각이 줄 id를 지키고 뒤 조각은 새 줄이다. 두 조각 모두 원래 줄의 줄 단위 매핑을 물려받는다. 자리가 글 끝이거나 한쪽이 비면 422 `split_at_edge` |
 | `join` | — | 앞 줄(`line_ids[0]`)과 그다음 같은 언어 글 줄을 붙인다(`line_ids[1]`을 주면 그 줄이어야 한다) — 앞 줄의 번호 · id. 사이에 다른 언어(ko ↔ en) 글 줄만 끼어 있을 수 있고 칸 줄은 같은 칸 안에서만: 아니면 422 `join_not_adjacent`, 언어가 다르면 422 `join_language_differs` |
@@ -336,7 +336,7 @@ interface MovedMapping {
 - **쓰기의 꼴(착수 결정 K1):** 묶음 잠금 → `revision` 대조 → 문서의 마지막 손질 id 대조(둘 다 409 `revision_conflict`) → 바꾸기 → `revision + 1` → `bundle_events` 한 줄(`asis.edit` · `asis.undo`) + `asis_edits` 한 줄. 바뀐 것이 없으면 `changed: false`이고 아무것도 남기지 않는다.
 - **매핑(N16-R4):** 줄 단위 매핑은 줄을 따라간다. 열쇠가 사라지는 묶음에 묶음 단위 매핑이 있으면 `confirm` 없이는 쓰지 않고 `applied: false`와 `moved_mappings`를 낸다. 확인하면 그 매핑을 그 묶음 첫 줄이 새로 든 묶음으로 옮긴다(`moved`) — 받는 묶음에 같은 대상이 이미 있으면 버리고(`same`), 다른 매핑이 있으면 옮겨 온 내용 줄에 줄 단위 매핑으로 남기고(`lines`), 첫 줄이 어느 묶음에도 들지 않게 됐으면(잡음) 지운다(`dropped`).
   - 붙이는 두 줄의 줄 단위 매핑이 다르면 `question.kind = "join"` — `keep`을 실어 다시 보낸다. 표 안 줄의 줄 단위 매핑이 서로 다르면 `question.kind = "table"` — `confirm`하면 그 매핑을 지운다(같으면 묻지 않고 새 줄에 다시 붙인다).
-- **되돌리기:** 손질 하나가 되돌리기 한 번이다. 문서마다 쌓이고, 그 문서의 마지막 손질부터 끝없이 거슬러 간다(누가 한 손질이든). 줄 · 표 · 묶음(제 id로) · 옮겨진 매핑(제 id로)을 손질 앞의 모습으로 되살리고 그 기록을 지운다. 그 손질이 남긴 매핑 행이 그사이 바뀌었거나, 되돌리면 사라질 줄 · 묶음에 그 뒤에 준 매핑이 있으면 409 `undo_conflict`(`reason: "mappings"`) — 매핑을 먼저 되돌린다. 되돌릴 손질이 없으면 422 `nothing_to_undo`.
+- **되돌리기:** 손질 하나가 되돌리기 한 번이다. 문서마다 쌓이고, 그 문서의 마지막 손질부터 끝없이 거슬러 간다(누가 한 손질이든). 줄 · 표 · 묶음(제 id로) · 옮겨진 매핑(제 id로)을 손질 앞의 모습으로 되살리고 그 기록을 지운다. 그 손질이 남긴 매핑 행이 그사이 바뀌었거나, 되돌리면 사라질 줄 · 묶음에 그 뒤에 준 매핑이 있으면 409 `undo_conflict`(`reason: "mappings"`) — 매핑을 먼저 되돌린다. 되돌릴 손질이 없으면 422 `nothing_to_undo`. 그사이 대상 To-be 마디가 지워진(To-be 문서를 지움 · As-is로 옮김) 매핑 행은 충돌로 치지 않고 되살리지도 않는다 — 줄 · 표 · 묶음은 그대로 되돌린다.
 - 나누거나 붙일 수 없는 줄(그림 · 표 자리 · 캡션 · 잡음 줄, 행으로 읽는 표의 행 줄 `reason: "row_line"`)은 422 `line_not_editable`.
 - 기록(`asis_edits.payload`)에는 줄 id와 바꾸기 전 값, 매핑 이동만 담는다(원문 글 없음) — 되살릴 줄의 글은 범위로 블록에서 다시 읽는다.
 

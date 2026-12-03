@@ -173,6 +173,20 @@ describe("As-is edit tools on the assign board", () => {
     expect(editApi.undoAsisEdit).toHaveBeenCalledTimes(1);
   });
 
+  it("a language change on a Shift range sends the picked lines themselves, not a span", async () => {
+    await mount();
+    editApi.postAsisEdit.mockResolvedValue(applied(6, { ...DOC, last_edit_id: 2 }));
+    await click("assign-group-104-toggle");
+    await click("assign-line-43");
+    await click("assign-line-45", { shiftKey: true });
+    await rightClick("assign-line-44");
+    await click("assign-edit-line-lang-ko");
+    await flush();
+
+    // 범위로 보내면 그 사이의 숨은 번역 줄까지 바뀐다 - 고른 줄 셋만 싣는다
+    expect(editCalls()).toEqual([{ document_id: 1, line_ids: [43, 44, 45], op: "lang", value: "ko", revision: 5, base_edit_id: null }]);
+  });
+
   it("an edit that would move an assignment asks first and is sent again with confirm", async () => {
     await mount();
     const asked: AsisEditResult = {

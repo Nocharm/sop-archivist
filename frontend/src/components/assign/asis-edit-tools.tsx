@@ -165,7 +165,8 @@ export function useAsisEdit({ bundleId, pick, nodeIndex, isBusy, enqueue, readRe
               </>
             )}
             {LANGS.map((lang) => (
-              <button key={lang} type="button" role="menuitem" className="menu-item" disabled={line.lang === lang} data-testid={`${testId}-lang-${lang}`} onClick={run(() => send(document, target, { op: "lang", value: lang }))}>
+              // 언어는 고른 줄만 바꾼다 - 범위로 보내면 그 사이의 숨은 번역 줄까지 바뀐다(서버도 범위를 받지 않는다)
+              <button key={lang} type="button" role="menuitem" className="menu-item" disabled={line.lang === lang} data-testid={`${testId}-lang-${lang}`} onClick={run(() => send(document, buildSubjectTarget(subject, pick, true) ?? target, { op: "lang", value: lang }))}>
                 <Languages size={14} strokeWidth={1.5} aria-hidden />
                 <span className="flex-1">{t(`assign.edit.lang.${lang}`)}</span>
               </button>

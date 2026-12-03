@@ -1,6 +1,6 @@
 """최악 합성 묶음(N3-T5)에서 As-is 읽기 — `GET /api/bundles/{id}/asis`가 500ms 안 · 5MB 아래(N3-AC5, 로컬 sqlite). 같은 묶음에서
 매핑도 잰다(N9-AC9의 서버 몫): 번호 묶음 1,300개를 한 번에 저장하고, 줄 몇 개를 따로 보낸 뒤 `GET …/mappings`가 500ms 안.
-As-is 손질(N16)도 가장 큰 문서에서 잰다: 줄 나누기(뒤 줄 차례 밀기) · 범위 옮기기 · 되돌리기가 저마다 2초 안."""
+As-is 손질(N16)도 가장 큰 문서에서 잰다: 줄 나누기(뒤 줄 차례 밀기) · 묶음 서른 옮기기 · 되돌리기가 저마다 2초 안."""
 
 import time
 
@@ -84,13 +84,13 @@ def test_asis_of_the_worst_bundle_is_fast_and_small(client: TestClient) -> None:
     assert progress["split"] >= 1
     assert read_seconds < MAX_SECONDS
 
-    # As-is 손질: 가장 큰 문서의 첫 글 줄을 나누고(뒤 줄 차례를 민다), 100줄 범위를 한 묶음으로 옮기고, 둘 다 되돌린다
+    # As-is 손질: 가장 큰 문서의 첫 글 줄을 나누고(뒤 줄 차례를 민다), 묶음 서른을 한 묶음으로 옮기고(매핑 이동 포함), 둘 다 되돌린다
     big = max(visible, key=lambda document: sum(len(group["lines"]) for group in document["groups"]))
     doc_lines = [line for group in big["groups"] for line in group["lines"]]
     target = next(line for line in doc_lines if line["kind"] == "sentence" and " " in line["text"][5:])
     edits = [
         {"op": "split", "line_ids": [target["id"]], "at": target["text"].index(" ", 5) + 1},
-        {"op": "key_pin", "line_ids": [doc_lines[200]["id"], doc_lines[300]["id"]], "span": True, "value": "SYNTHETIC group", "confirm": True},
+        {"op": "key_pin", "group_ids": [group["id"] for group in big["groups"][20:50]], "value": "SYNTHETIC group", "confirm": True},
     ]
     edit_seconds = []
     for body in edits:

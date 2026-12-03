@@ -39,7 +39,18 @@ from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.mappings import is_same_mapping, restore_mapping, snapshot_mapping
 from app.sop.membership import lock_bundle
-from app.sop.models import AsisEdit, AsisGroup, AsisLine, AsisTable, Block, Bundle, Document, Extraction, Mapping
+from app.sop.models import (
+    AsisEdit,
+    AsisGroup,
+    AsisLine,
+    AsisTable,
+    Block,
+    Bundle,
+    Document,
+    Extraction,
+    Mapping,
+    TobeNode,
+)
 from app.sop.numbering import NUMBER_PAIR, build_number_columns
 from app.sop.schemas import NO_NUL
 from app.sop.segment import build_unit_text, detect_language
@@ -75,8 +86,10 @@ class _StrictModel(BaseModel):
 
 
 class AsisEditIn(_StrictModel):
-    """손질 하나 — 대상은 줄(line_ids, span이면 그 줄들의 처음부터 끝까지 문서 차례의 모든 줄) · 묶음(group_ids, 그 묶음의 모든 줄) ·
-    표(table_index, 그 표와 안쪽 표의 모든 줄)를 더한 것이다. 화면에 보이지 않는 다른 언어 줄도 범위 · 묶음 · 표에는 함께 든다."""
+    """손질 하나 — 대상은 줄(line_ids, span이면 그 줄들의 처음부터 끝까지 **그 줄들이 든 묶음 안의** 줄 전부) · 묶음(group_ids, 그
+    묶음의 모든 줄) · 표(table_index, 그 표와 안쪽 표의 모든 줄)를 더한 것이다. 화면에 보이지 않는 다른 언어 줄도 범위 · 묶음 · 표에는
+    함께 든다. 범위는 다른 묶음의 줄로 번지지 않는다 — 같은 열쇠가 문서의 떨어진 곳에 다시 나와 한 묶음의 줄 사이에 다른 묶음의 줄이
+    끼어 있어도 그 줄은 건드리지 않는다. 언어 바꾸기는 범위를 받지 않는다(고른 줄만 — 사이의 숨은 번역 줄까지 바뀌면 안 된다)."""
 
     revision: Revision
     document_id: DbId
@@ -101,6 +114,8 @@ class AsisEditIn(_StrictModel):
             raise ValueError("value must be the group key text")
         if self.op == "lang" and (not isinstance(self.value, str) or self.value not in LINE_LANGS):
             raise ValueError(f"value must be one of {LINE_LANGS}")
+        if self.op == "lang" and self.span:
+            raise ValueError("lang takes the picked line ids, not a span")
         if self.op in ("noise", "dismiss") and not isinstance(self.value, bool):
             raise ValueError("value must be true or false")
         if self.op == "read_as" and (
@@ -330,16 +345,22 @@ def _list_table_family(tables: MappingType[int, AsisTable], table_index: int) ->
 
 
 def pick_lines(state: _State, body: AsisEditIn) -> list[AsisLine]:
-    """손질 대상 줄(문서 차례) — 줄 · 범위 · 묶음 · 표를 더한 것. 이 문서 것이 아니면 404 asis_line_not_found."""
+    """손질 대상 줄(문서 차례) — 줄 · 범위 · 묶음 · 표를 더한 것. 이 문서 것이 아니면 404 asis_line_not_found.
+
+    범위(span)는 준 줄들의 처음부터 끝까지 가운데 **그 줄들과 같은 묶음에 든 줄**만이다 — 화면은 한 묶음 안에서 이어 고른 줄의 두 끝을
+    보내는데, 그 묶음의 줄 사이에 문서 차례로는 다른 묶음의 줄이 끼어 있을 수 있다(같은 열쇠가 부록에서 다시 나옴 · 옮겨 모은 줄)."""
     by_id = state.by_id
     picked: set[int] = set()
     missing = sorted(set(body.line_ids) - set(by_id))
     if missing:
         raise_rule(404, "asis_line_not_found", line_ids=missing[:10])
     if body.line_ids and body.span:
-        orders = [by_id[line_id].order_index for line_id in body.line_ids]
-        low, high = min(orders), max(orders)
-        picked.update(line.id for line in state.lines if low <= line.order_index <= high)
+        ends = [by_id[line_id] for line_id in body.line_ids]
+        low, high = min(line.order_index for line in ends), max(line.order_index for line in ends)
+        groups = {line.group_id for line in ends}
+        picked.update(
+            line.id for line in state.lines if low <= line.order_index <= high and line.group_id in groups
+        )
     else:
         picked.update(body.line_ids)
     lost_groups = sorted(set(body.group_ids) - set(state.groups))
@@ -981,13 +1002,24 @@ async def _count_stray_mappings(
     return await session.scalar(query) or 0
 
 
+async def _find_lost_nodes(session: AsyncSession, snapshots: Sequence[dict[str, Any]]) -> set[int]:
+    """기록의 매핑 행이 가리키던 To-be 마디 가운데 지금은 없는 것 — 손질 뒤에 To-be 문서를 지웠거나 As-is로 옮겼다. 그 행은 마디와
+    함께 사라졌고(FK CASCADE) 되살릴 수도 없다(mappings.undo_mappings의 잃은 참조 판정과 같은 까닭)."""
+    node_ids = {snapshot["target_node_id"] for snapshot in snapshots if snapshot["target_node_id"] is not None}
+    if not node_ids:
+        return set()
+    alive = set(await session.scalars(select(TobeNode.id).where(TobeNode.id.in_(node_ids))))
+    return node_ids - alive
+
+
 async def undo_edit(
     session: AsyncSession, bundle: Bundle, body: AsisUndoIn, *, actor: str, with_hidden: bool = False
 ) -> dict[str, Any]:
     """그 문서의 마지막 손질을 되돌린다(N16-R10) — 줄 · 표 · 묶음 · 옮겨진 매핑까지 그 손질 앞의 모습으로, 그리고 그 기록을 지운다.
 
     그 손질이 남긴 매핑 행이 그사이 바뀌었거나, 되돌리면 사라질 줄 · 묶음에 그 뒤에 준 매핑이 있으면 409 undo_conflict — 매핑을
-    먼저 되돌리거나 걷은 뒤에 되돌린다. 되돌릴 손질이 없으면 422 nothing_to_undo.
+    먼저 되돌리거나 걷은 뒤에 되돌린다. 되돌릴 손질이 없으면 422 nothing_to_undo. 그사이 대상 To-be 마디가 지워진 매핑은 충돌로
+    치지 않고 되살리지도 않는다 — 줄 · 표 · 묶음은 그대로 되돌린다(마디 하나가 사라졌다고 그 문서의 되돌리기가 막히지 않게).
     """
     state = await begin_edit(
         session, bundle, revision=body.revision, document_id=body.document_id, base_edit_id=body.base_edit_id, actor=actor
@@ -1002,6 +1034,7 @@ async def undo_edit(
     payload = edit.payload
     after: list[dict[str, Any]] = payload["mappings"]["after"]
     after_ids = [snapshot["id"] for snapshot in after]
+    lost_nodes = await _find_lost_nodes(session, [*after, *payload["mappings"]["before"]])
     left = {
         row.id: row
         for row in await session.scalars(
@@ -1009,8 +1042,10 @@ async def undo_edit(
             .execution_options(populate_existing=True)
         )
     } if after_ids else {}
+    # 그 손질이 남긴 행이 그사이 바뀌었으면 멈춘다 — 대상 마디가 지워져(To-be 문서를 지움 · As-is로 옮김) 함께 사라진 행은 바뀐 것이 아니다
     if any(
-        snapshot["id"] not in left or not is_same_mapping(snapshot_mapping(left[snapshot["id"]]), snapshot)
+        snapshot["target_node_id"] not in lost_nodes
+        and (snapshot["id"] not in left or not is_same_mapping(snapshot_mapping(left[snapshot["id"]]), snapshot))
         for snapshot in after
     ):
         raise_rule(409, "undo_conflict", edit_id=edit.id, reason="mappings")
@@ -1065,6 +1100,8 @@ async def undo_edit(
         await session.delete(row)
     await session.flush()
     for snapshot in payload["mappings"]["before"]:
+        if snapshot["target_node_id"] in lost_nodes:
+            continue  # 그 마디가 그사이 지워졌다 — 되살릴 곳이 없다(마디를 지우면 그 매핑도 지워지는 것과 같은 결과)
         source_id = snapshot["source_id"]
         if snapshot["source_kind"] == SOURCE_GROUP:
             source_id = rebuilt.id_of.get(snapshot.get("source_key"), source_id)

@@ -10,16 +10,18 @@ import type { PickState } from "./assign-model";
 /**
  * 메뉴를 연 대상(source)과 지금 고름 → 손질이 닿을 줄. 고른 것 위에서 메뉴를 열었으면 고른 것 전부, 아니면 그 하나.
  * - 묶음: 그 묶음의 모든 줄(보이지 않는 다른 언어 줄도 서버가 함께 넣는다)
- * - 줄: 이어진 범위로 골랐으면 두 끝만 싣고 span을 켠다(그 사이 숨은 줄도 함께 간다). 띄엄띄엄 골랐으면 그 줄들만
+ * - 줄: 이어진 범위로 골랐으면 두 끝만 싣고 span을 켠다 - 서버가 그 사이의 **같은 묶음** 줄(숨은 다른 언어 줄 포함)을 함께 넣는다.
+ *   띄엄띄엄 골랐으면 그 줄들만. exact면 범위로 골랐어도 고른 줄만 싣는다(언어 바꾸기 - 사이의 숨은 번역 줄까지 바뀌면 안 된다)
  * lineOrder는 그 묶음에서 고를 수 있는 줄의 차례다. 문서째는 손질 대상이 아니다(null)
  */
-export function buildEditTarget(pick: PickState, source: SourceRef, lineOrder: readonly number[]): AsisEditTarget | null {
+export function buildEditTarget(pick: PickState, source: SourceRef, lineOrder: readonly number[], exact = false): AsisEditTarget | null {
   if (source.kind === "document") return null;
   if (source.kind === "group") {
     const isPicked = pick.lines.length === 0 && pick.groups.includes(source.id);
     return { group_ids: isPicked ? [...pick.groups] : [source.id] };
   }
   if (!pick.lines.includes(source.id) || pick.lines.length < 2) return { line_ids: [source.id] };
+  if (exact) return { line_ids: [...pick.lines] };
   const places = pick.lines.map((id) => lineOrder.indexOf(id));
   const isRun = places.every((place) => place >= 0) && Math.max(...places) - Math.min(...places) + 1 === pick.lines.length;
   if (!isRun) return { line_ids: [...pick.lines] };
@@ -181,13 +183,13 @@ export function listPickableLines(group: AsisGroup): number[] {
   return group.lines.filter((line) => line.is_content !== false && line.hidden !== true).map((line) => line.id);
 }
 
-/** 대상 → 손질이 닿을 줄. 숨은 줄 · 묶음 밖 줄은 그 줄 하나, 표는 그 표(안쪽 표 포함) */
-export function buildSubjectTarget(subject: EditSubject, pick: PickState): AsisEditTarget | null {
+/** 대상 → 손질이 닿을 줄. 숨은 줄 · 묶음 밖 줄은 그 줄 하나, 표는 그 표(안쪽 표 포함). exact면 줄 범위도 고른 줄만(buildEditTarget) */
+export function buildSubjectTarget(subject: EditSubject, pick: PickState, exact = false): AsisEditTarget | null {
   if (subject.kind === "document") return null;
   if (subject.kind === "table") return { table_index: subject.table.index };
   if (subject.kind === "group") return buildEditTarget(pick, { kind: "group", id: subject.group.id }, []);
   if (subject.group === null || subject.line.hidden === true) return { line_ids: [subject.line.id] };
-  return buildEditTarget(pick, { kind: "line", id: subject.line.id }, listPickableLines(subject.group));
+  return buildEditTarget(pick, { kind: "line", id: subject.line.id }, listPickableLines(subject.group), exact);
 }
 
 /** Start group here 창의 처음 값을 줄 첫 줄 - 줄이면 그 줄, 묶음이면 그 묶음의 첫 줄 */

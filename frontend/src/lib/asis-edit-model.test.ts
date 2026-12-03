@@ -60,6 +60,8 @@ describe("buildEditTarget", () => {
     // 고른 줄 밖에서 메뉴를 열었거나 하나만 골랐으면 그 줄 하나
     expect(buildEditTarget(pick({ lines: [12, 13] }), { kind: "line", id: 15 }, order)).toEqual({ line_ids: [15] });
     expect(buildEditTarget(pick({ lines: [12] }), { kind: "line", id: 12 }, order)).toEqual({ line_ids: [12] });
+    // 언어 바꾸기는 범위로 골랐어도 고른 줄만 싣는다 - 사이의 숨은 번역 줄까지 바뀌면 안 된다
+    expect(buildEditTarget(pick({ lines: [12, 13, 14] }), { kind: "line", id: 13 }, order, true)).toEqual({ line_ids: [12, 13, 14] });
   });
 
   it("has no target for a whole document", () => {

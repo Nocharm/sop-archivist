@@ -168,19 +168,19 @@ def test_ac2_not_a_group_start_on_a_table_closes_every_number_line_in_it(client:
 def test_ac3_moving_the_appendix_range_to_one_group_clears_the_break(client: TestClient) -> None:
     desk = Desk(client, "E_APPENDIX")
     assert desk.breaks() == [("3.5 Record the synthetic result.", "1. Scan")]
-    first, last = desk.line("Appendix 1."), desk.line("Quantify the synthetic peak.")
 
-    # 범위의 두 끝만 보낸다(Shift+클릭) — 그 사이의 모든 줄이 함께 간다
-    desk.edit("key_pin", line_ids=[first, last], span=True, value="Appendix 1")
+    # 부록에서 새로 열린 묶음 둘을 통째로 고른다(Shift+클릭으로 묶음 범위) — 그 묶음의 모든 줄이 함께 간다
+    desk.edit("key_pin", group_ids=[desk.group_id("1"), desk.group_id("2")], value="Appendix 1")
 
     groups = desk.groups()
     assert list(groups) == ["1.1", "2.1", "3.5", "Appendix 1"]
-    assert groups["Appendix 1"] == [
-        "Appendix 1. Synthetic method items", "1. Scan", "Scan the synthetic range.", "2. Quantify",
-        "Quantify the synthetic peak.",
-    ]
-    assert groups["3.5"] == ["3.5 Record the synthetic result."]
+    assert groups["Appendix 1"] == ["1. Scan", "Scan the synthetic range.", "2. Quantify", "Quantify the synthetic peak."]
     assert desk.breaks() == []
+    # 앞 묶음 끝에 붙어 있던 부록 제목 줄은 그 줄 하나를 더 옮긴다
+    desk.edit("key_pin", line_ids=[desk.line("Appendix 1.")], value="Appendix 1")
+    groups = desk.groups()
+    assert groups["Appendix 1"][0] == "Appendix 1. Synthetic method items" and len(groups["Appendix 1"]) == 5
+    assert groups["3.5"] == ["3.5 Record the synthetic result."]
 
 
 def test_ac3_a_mixed_appendix_leaves_the_body_groups_with_their_own_lines(client: TestClient) -> None:
@@ -191,15 +191,56 @@ def test_ac3_a_mixed_appendix_leaves_the_body_groups_with_their_own_lines(client
         "1. Purpose", "This procedure defines the synthetic method.", "1. Scan", "Scan the synthetic range.",
     ]
 
+    # 본문과 섞인 묶음은 묶음마다 그 안의 줄 범위를 옮긴다 — 범위는 그 묶음의 줄에만 닿는다
     desk.edit(
-        "key_pin", line_ids=[desk.line("Appendix 1."), desk.line("Quantify the synthetic peak.")], span=True,
+        "key_pin", line_ids=[desk.line("1. Scan"), desk.line("Scan the synthetic range.")], span=True,
         value="  Appendix   1 ",
+    )
+    desk.edit(
+        "key_pin", line_ids=[desk.line("2. Quantify"), desk.line("Quantify the synthetic peak.")], span=True,
+        value="Appendix 1",
     )
 
     groups = desk.groups()
     assert groups["1"] == ["1. Purpose", "This procedure defines the synthetic method."]
     assert groups["2"] == ["2. Scope", "It applies to Plant A."]
-    assert len(groups["Appendix 1"]) == 5  # 열쇠 글은 빈 글자를 다듬어 쓴다
+    assert len(groups["Appendix 1"]) == 4  # 열쇠 글은 빈 글자를 다듬어 쓴다
+
+
+def test_a_line_span_stays_inside_its_group_when_other_groups_lie_between(client: TestClient) -> None:
+    # 묶음 1의 줄은 문서에서 떨어져 있다(본문 1 … 부록 1) — 화면은 그 묶음에서 이어 고른 줄의 두 끝을 보낸다. 사이에 낀 묶음 2 · 3의
+    # 줄은 건드리지 않는다(전에는 문서 차례의 모든 줄이 잡음이 되어 묶음 3이 사라졌다)
+    desk = Desk(client, "E_APPENDIX_MIXED")
+    before = desk.groups()
+    assert [len(before[key]) for key in ("1", "2", "3")] == [4, 4, 3]
+    ends = [desk.line("This procedure defines"), desk.line("1. Scan")]
+
+    desk.edit("noise", line_ids=ends, span=True, value=True)
+
+    after = desk.groups()
+    noise = [line["text"] for line in desk.read(hidden=True)["ungrouped_lines"]]
+    assert noise == ["This procedure defines the synthetic method.", "1. Scan"]
+    assert after["2"] == before["2"]
+    assert after["3"][:3] == before["3"]  # 묶음 3은 그대로 있다(잡음이 된 "1. Scan" 뒤의 글이 앞 열쇠를 따라 붙을 뿐)
+    assert desk.undo().status_code == 200
+
+    desk.edit("key_pin", line_ids=ends, span=True, value="X")
+
+    assert desk.groups()["X"] == ["This procedure defines the synthetic method.", "1. Scan"]
+    assert (desk.groups()["2"], desk.groups()["3"]) == (before["2"], before["3"])
+
+
+def test_a_language_edit_takes_the_picked_lines_only_never_a_span(client: TestClient) -> None:
+    desk = Desk(client, "E_BULLETS")
+    bullets = [desk.line(text) for text in ("• The operator prepares", "• The operator records", "• The reviewer checks")]
+    desk.edit("lang", line_ids=[bullets[1]], value="ko")  # 보이는 두 줄 사이의 숨은 한글 줄
+
+    refused = desk.post("lang", line_ids=[bullets[0], bullets[2]], span=True, value="neutral")
+    desk.edit("lang", line_ids=[bullets[0], bullets[2]], value="neutral")
+
+    assert refused.status_code == 422  # 범위로는 받지 않는다 — 사이의 숨은 번역 줄까지 바뀌면 안 된다
+    langs = {line["id"]: line["lang"] for group in desk.read(hidden=True)["groups"] for line in group["lines"]}
+    assert [langs[line_id] for line_id in bullets] == ["neutral", "ko", "neutral"]
 
 
 def test_ac4_start_group_here_runs_to_the_next_number_and_reset_brings_it_back(client: TestClient) -> None:
@@ -330,7 +371,7 @@ def test_edits_are_for_members_and_for_lines_of_that_document(client: TestClient
         {"op": "lang", "value": "fr"}, {"op": "noise", "value": "yes"}, {"op": "key_pin", "value": True},
         {"op": "read_as", "value": "rows"}, {"op": "read_as", "table_index": 0, "value": "cells"},
         {"op": "split"}, {"op": "split", "at": 0}, {"op": "join", "span": True}, {"op": "merge"},
-        {"op": "key_pin", "value": "x" * 101},
+        {"op": "key_pin", "value": "x" * 101}, {"op": "lang", "value": "en", "span": True},
     ],
 )
 def test_malformed_edits_are_rejected_at_the_boundary(client: TestClient, body: dict) -> None:
@@ -506,6 +547,47 @@ def test_undo_stops_when_a_moved_mapping_was_changed_since(client: TestClient) -
     refused = desk.undo()
 
     assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "undo_conflict")
+
+
+def _delete_tobe(desk: Desk) -> None:
+    documents = desk.client.get(f"/api/bundles/{desk.bundle_id}/documents", headers=OWNER).json()["documents"]
+    tobe = next(document for document in documents if document["side"] == "tobe")
+    deleted = desk.client.delete(f"/api/documents/{tobe['id']}?revision={desk.revision}", headers=OWNER)
+    assert deleted.status_code == 200, deleted.text
+
+
+@pytest.mark.parametrize("both_mapped", [True, False])
+def test_undo_still_works_after_the_target_section_is_gone(client: TestClient, both_mapped: bool) -> None:
+    # 손질이 매핑 행을 지웠거나(same) 옮긴(moved) 뒤 To-be 문서를 지웠다 — 그 매핑은 되살릴 곳이 없다. 묶음은 그대로 되돌린다
+    # (전에는 지운 행을 되살리다 FK에 걸려 500이 났고, 옮긴 행은 사라진 것을 충돌로 보아 그 문서의 되돌리기가 영영 막혔다)
+    desk = Desk(client, "E_CLAUSES", with_tobe=True)
+    group_721 = desk.group_id("7.2.1")
+    for group_id in [group_721, desk.group_id("7.2")] if both_mapped else [group_721]:
+        desk.save_mapping({"kind": "group", "id": group_id}, "ch2/2.1")
+    done = desk.edit("key_start", line_ids=[desk.line("7.2.1 Open")], value="", confirm=True)
+    assert done["moved_mappings"][0]["mode"] == ("same" if both_mapped else "moved")
+    _delete_tobe(desk)
+    assert desk.mappings() == []
+
+    undone = desk.undo()
+
+    assert undone.status_code == 200, undone.text
+    assert desk.group_id("7.2.1") == group_721 and desk.mappings() == []
+    assert desk.read()["last_edit_id"] is None  # 되돌리기 줄기가 막히지 않는다
+
+
+def test_undo_of_a_join_still_works_after_the_target_section_is_gone(client: TestClient) -> None:
+    desk = Desk(client, "E_SPLIT", output_lang="ko", with_tobe=True)
+    start = desk.stored_lines()
+    step, follower = desk.line("1.3.1 합성"), desk.line("합성 필터 번호")
+    desk.save_mapping({"kind": "line", "id": step}, "ch2/2.1")
+    assert desk.edit("join", line_ids=[step, follower], keep="back")["applied"] is True  # 앞 줄의 매핑 행을 지운다
+    _delete_tobe(desk)
+
+    undone = desk.undo()
+
+    assert undone.status_code == 200, undone.text
+    assert desk.stored_lines() == start and desk.mappings() == []
 
 
 # --- 나누기 · 붙이기 (N16-R5 · T4 · AC8) ---
