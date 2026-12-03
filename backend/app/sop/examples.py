@@ -252,6 +252,15 @@ async def refresh_examples(session: AsyncSession, bundle_id: int, group_ids: Col
     return len(rows)
 
 
+async def refresh_document_examples(
+    session: AsyncSession, bundle_id: int, document_id: int, removed_group_ids: Collection[int] = ()
+) -> int:
+    """As-is 문서 하나를 손질한 뒤(N16 — 나누기 · 붙이기 · 열쇠 · 잡음 · 표 읽기 · 문단 Excel · 되돌리기) 그 문서의 묶음 전부와 사라진 묶음의
+    예시를 새로 고친다 — 남은 묶음 · 새 묶음도 글이 바뀌었을 수 있다. 손질과 같은 트랜잭션에서 부른다."""
+    group_ids = set(await session.scalars(select(AsisGroup.id).where(AsisGroup.document_id == document_id)))
+    return await refresh_examples(session, bundle_id, group_ids | set(removed_group_ids))
+
+
 async def rebuild_bundle_examples(session: AsyncSession, bundle_id: int) -> int:
     """묶음 하나의 예시를 모두 다시 쓴다 — N12보다 먼저 쌓인 매핑을 위한 한 번 돌리기(scripts/rebuild_examples.py)."""
     await session.execute(delete(MappingExample).where(MappingExample.bundle_id == bundle_id))

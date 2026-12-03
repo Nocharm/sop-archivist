@@ -24,6 +24,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from app.clock import now
 from app.sop.asis import GroupRebuild, load_asis_sources, load_bundle_asis, rebuild_groups
+from app.sop.examples import refresh_document_examples
 from app.sop.asis_groups import find_fallback_lang, find_opener, is_content_line, is_outside_flow, list_line_keys
 from app.sop.asis_lines import READ_HEADING, READ_PARAGRAPHS, READ_ROWS, AsisLineDraft, build_asis_lines
 from app.sop.asis_spans import Span, cut_spans, join_close_spans, locate_text_offset, place_tokens, to_spans
@@ -988,6 +989,8 @@ async def finish_edit(state: _State, op: str, *, confirm: bool, with_hidden: boo
         },
     )
     await session.flush()
+    # 묶음 글 · 매핑이 바뀌었을 수 있다 — AI 순위의 예시를 같은 트랜잭션에서 맞춘다(N12-R1)
+    await refresh_document_examples(session, bundle.id, document.id, rebuilt.removed)
     return {
         "applied": True, "changed": True, "revision": bundle.revision, "moved_mappings": moved, "question": None,
         "document": await load_document_out(state, with_hidden=with_hidden),
@@ -1168,6 +1171,7 @@ async def undo_edit(
         payload={"document_id": document.id, "edit_id": edit.id, "op": edit.op},
     )
     await session.flush()
+    await refresh_document_examples(session, bundle.id, document.id, rebuilt.removed)
     return {
         "applied": True, "changed": True, "revision": bundle.revision, "moved_mappings": [], "question": None,
         "document": await load_document_out(state, with_hidden=with_hidden),
