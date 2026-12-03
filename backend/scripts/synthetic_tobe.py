@@ -88,6 +88,7 @@ class WiSpec:
     appendix_title_ko: str = "점검표"
     appendix_title_en: str = "Checklist"
     has_icons: bool = True
+    unused_styles: tuple[str, ...] = ()  # 정의만 하고 쓰지 않는 사용자 정의 스타일(템플릿의 잡음 스타일 — 합성 템플릿만)
 
 
 @dataclass(frozen=True)
@@ -121,6 +122,7 @@ class SopSpec:
     sections: tuple[SopSection, ...]
     appendix_items_en: tuple[str, ...] = ("Check the level bubble.", "Check the calibration label.")
     appendix_items_ko: tuple[str, ...] = ("수평 기포를 확인한다.", "교정 라벨을 확인한다.")
+    unused_styles: tuple[str, ...] = ()  # 정의만 하고 쓰지 않는 사용자 정의 스타일(템플릿의 잡음 스타일 — 합성 템플릿만)
 
 
 # --- XML 조각 (표는 합친 칸 · 칸 안 스타일과 번호를 직접 정하려고 XML로 짠다) ---
@@ -188,7 +190,7 @@ def _add_styles(document: DocxDocument, names: Sequence[str]) -> dict[str, str]:
 def build_wi(spec: WiSpec) -> bytes:
     """WI 템플릿 꼴의 문서 — 국문 세트 다음 영문 세트."""
     document = synthetic_docx.new_docx(spec.doc_no, spec.title_en)
-    styles = _add_styles(document, [*STEP_STYLE.values(), *APPENDIX_TITLE_STYLE.values(), CONTENTS_STYLE])
+    styles = _add_styles(document, [*STEP_STYLE.values(), *APPENDIX_TITLE_STYLE.values(), CONTENTS_STYLE, *spec.unused_styles])
     document.sections[0].header.paragraphs[0].text = "Work Instruction"
     document.add_paragraph(f"{spec.title_ko} / {spec.title_en}", style="Title")
     _add_summary_table(document, spec.doc_no, spec.version, spec.title_en)
@@ -304,7 +306,10 @@ def build_sop(spec: SopSpec) -> bytes:
     """SOP 템플릿 꼴의 문서 — 두 목차 뒤에 영문 세트, 그다음 국문 세트. 절 번호는 세트마다 따로 세는 Word 자동 번호다."""
     document = synthetic_docx.new_docx(spec.doc_no, spec.title_en)
     heading_styles = [get_heading_style(level, lang) for lang in LANGS for level in range(1, SOP_HEADING_LEVELS + 1)]
-    names = [*heading_styles, *APPENDIX_TITLE_STYLE.values(), *APPENDIX_BODY_STYLE.values(), CONTENTS_STYLE, *TOC_STYLES]
+    names = [
+        *heading_styles, *APPENDIX_TITLE_STYLE.values(), *APPENDIX_BODY_STYLE.values(), CONTENTS_STYLE, *TOC_STYLES,
+        *spec.unused_styles,
+    ]
     _add_styles(document, names)
     document.sections[0].header.paragraphs[0].text = "Standard Operating Procedure"
     document.add_paragraph(f"{spec.title_en} / {spec.title_ko}", style="Title")
@@ -482,3 +487,110 @@ def build_tobe_wi_b() -> bytes:
 def build_tobe_sop() -> bytes:
     """`SYNTHETIC_tobe_SOP-QA-0101.docx` — 9개 절, 6.1 · 6.1.1 · 6.2, 7.1~7.3, Appendix 1. 영문 세트 다음 국문 세트."""
     return build_sop(TOBE_SOP_SPEC)
+
+
+# --- 합성 공식 템플릿 (N5-R9) ---
+# 관리 화면 Templates에 올리는 합성 SOP · WI · General 템플릿 — 구조는 01-evidence §4, 글은 자리 표시뿐이다. 템플릿 자기 점검이 100점이어야
+# 한다(N5-AC1). 정의만 하고 쓰지 않는 잡음 스타일 둘을 넣어 profile_styles가 쓰는 스타일만 남기는지 본다. Key Symbol 칸에 합성 아이콘 셋(0.6cm)
+
+TEMPLATE_FILE_NAMES = {
+    "SOP": f"{synthetic_docx.FILE_PREFIX}template_SOP.docx",
+    "WI": f"{synthetic_docx.FILE_PREFIX}template_WI.docx",
+    "general": f"{synthetic_docx.FILE_PREFIX}template_General.docx",
+}
+TEMPLATE_UNUSED_STYLES = ("SYN_Unused note", "SYN_Unused caption")
+_STEP_PLACEHOLDER = WiStep(
+    "[단계 이름]", "[Step name]", "[단계 설명]", "[Step description]",
+    (WiLine("A", "[내용]", "[Content]"), WiLine("A-1", "[세부 내용]", "[Detail]"), WiLine("B", "[내용]", "[Content]")),
+)
+TEMPLATE_WI_SPEC = WiSpec(
+    doc_no="WI-#####", version="0.0", title_ko="[문서 제목]", title_en="[Document Title]", governing_sop="SOP-#####",
+    building="[Building]",
+    chapters=tuple(
+        WiChapter(number=n, title_ko=f"[Chapter {n} 제목]", title_en=f"[Chapter {n} title]", key_point_ko="[핵심]",
+                  key_point_en="[Key point]", steps=(_STEP_PLACEHOLDER, replace(_STEP_PLACEHOLDER, lines=())))
+        for n in (1, 2)
+    ),
+    appendix_title_ko="[부록 제목]", appendix_title_en="[Appendix title]", unused_styles=TEMPLATE_UNUSED_STYLES,
+)
+_PLACEHOLDER_ROW = ("[Site]", "[Building]", "[Functional Unit]", "[Product]")
+TEMPLATE_SOP_SPEC = SopSpec(
+    doc_no="SOP-#####", version="0.0", title_ko="[문서 제목]", title_en="[Document Title]",
+    sections=(
+        SopSection(1, "Purpose", "Purpose", ("[Purpose]",), ("[목적]",)),
+        SopSection(
+            1, "Scope", "Scope", ("In Scope: [text]", "Out of Scope: [text]"), ("In Scope: [내용]", "Out of Scope: [내용]"),
+            (
+                SopTable(("Site", "Building", "Functional Unit", "Product"), (_PLACEHOLDER_ROW,), (_PLACEHOLDER_ROW,)),
+                SopTable(("Manufacturer", "Model Name"), (("[Maker]", "[Model]"),), (("[Maker]", "[Model]"),)),
+            ),
+        ),
+        SopSection(
+            1, "Definitions", "Definitions", ("[Definitions]",), ("[정의]",),
+            (SopTable(("Term", "Definition"), (("[Term]", "[Definition]"),), (("[용어]", "[정의]"),)),),
+        ),
+        SopSection(
+            1, "Responsibilities", "Responsibilities", ("[Responsibilities]",), ("[책임]",),
+            (SopTable(("Role", "Responsibility"), (("[Role]", "[Responsibility]"),), (("[역할]", "[책임]"),)),),
+        ),
+        SopSection(
+            1, "General Requirements", "General Requirements", ("[Requirements]",), ("[요구 사항]",),
+            (SopTable(("Category", "Requirement"), (("[Category]", "[Requirement]"),), (("[구분]", "[요구 사항]"),)),),
+        ),
+        SopSection(1, "Procedures", "Procedures", ("[Flow]",), ("[흐름]",), has_flow_chart=True),
+        SopSection(2, "Procedure 1", "Procedure 1", ("[Procedure]",), ("[절차]",)),
+        SopSection(1, "Document Relationships", "Document Relationships"),
+        SopSection(2, "Associated Documents", "Associated Documents", ("Form: [No.]",), ("Form: [번호]",)),
+        SopSection(2, "Work Instructions", "Work Instructions", ("[WI No.]",), ("[WI 번호]",)),
+        SopSection(2, "References", "References", ("[Reference]",), ("[참고]",)),
+        SopSection(1, "Attachments", "Attachments", ("[Attachment]",), ("[첨부]",)),
+        SopSection(1, "Appendices", "Appendices", ("[Appendix]",), ("[부록]",)),
+    ),
+    appendix_items_en=("[Item]",), appendix_items_ko=("[항목]",), unused_styles=TEMPLATE_UNUSED_STYLES,
+)
+
+
+def build_template_wi() -> bytes:
+    """`SYNTHETIC_template_WI.docx` — Chapter 표 둘(단계 · 줄 A · A-1 · B), Key Symbol 아이콘 셋, 잡음 스타일 둘."""
+    return build_wi(TEMPLATE_WI_SPEC)
+
+
+def build_template_sop() -> bytes:
+    """`SYNTHETIC_template_SOP.docx` — 9개 절과 범위 · 정의 · 책임 표, 잡음 스타일 둘."""
+    return build_sop(TEMPLATE_SOP_SPEC)
+
+
+def build_template_general() -> bytes:
+    """`SYNTHETIC_template_General.docx` — 머리말과 SOP 접두 스타일만 있고 본문이 빈 템플릿(점수 항목 없음)."""
+    document = synthetic_docx.new_docx("GENERAL-#####", "[Document Title]")
+    _add_styles(document, [get_heading_style(1, "en"), CONTENTS_STYLE])
+    document.sections[0].header.paragraphs[0].text = "[Enter Document Type]"
+    body = document.element.body
+    for paragraph in list(body.iterchildren("{*}p")):
+        body.remove(paragraph)
+    return synthetic_docx.save_docx(document)
+
+
+TEMPLATE_BUILDERS = {"SOP": build_template_sop, "WI": build_template_wi, "general": build_template_general}
+
+
+# --- 합성 옛 꼴 문서 (N5-AC2) — 변경 요약 표 하나와 타자 번호 제목뿐(자동 번호 · 템플릿 스타일 없음) ---
+
+OLD_FORMAT_FILE_NAME = f"{synthetic_docx.FILE_PREFIX}SOP-QA-0104 Old format v3.0.docx"
+
+
+def build_old_format(doc_no: str = "SOP-QA-0104", *, with_contents_table: bool = False) -> bytes:
+    """옛 꼴 문서 — To-be로 올리면 SOP 20점(변경 요약 표만). with_contents_table이면 Language | Chapter 표도 있어 WI 33점이 된다."""
+    document = synthetic_docx.new_docx(doc_no, "Old format")
+    document.add_paragraph(f"{doc_no} 옛 꼴 문서 / Old format document")
+    _add_summary_table(document, doc_no, "3.0", "Old format document")
+    if with_contents_table:
+        _add_plain_table(document, [["Language", "Chapter", "Description"], ["English", "1", "General"]])
+    for number, title, body in (
+        ("1.0", "목적 / Objective", "이 문서는 옛 꼴이다. / This document uses the old layout."),
+        ("2.0", "적용 / Application", "시험실에 적용한다. / Applies to the laboratory."),
+        ("3.0", "방법 / Method", "저울로 무게를 잰다. / Weigh on the balance."),
+    ):
+        document.add_paragraph(f"{number} {title}")
+        document.add_paragraph(body)
+    return synthetic_docx.save_docx(document)
