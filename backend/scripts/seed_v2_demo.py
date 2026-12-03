@@ -1,10 +1,10 @@
-"""로컬 데모 시드 — 합성 사용자로 묶음 둘(출력 언어 ko 하나 · en 하나)과 묶음마다 합성 문서 셋(As-is 둘 · To-be 하나)을 만든다.
+"""로컬 데모 시드 — 합성 사용자로 묶음 둘(출력 언어 ko 하나 · en 하나)과 묶음마다 합성 문서 넷(As-is 둘 · To-be 둘)을 만든다.
 로컬 전용(AUTH_MODE=dev), 서버 실행 금지.
 
 `scripts.reset_db` 뒤에 돌린다(dev 디렉터리와 데모 권한이 있어야 한다). 다시 돌려도 같은 제목의 묶음 · 같은 이름의 문서를 또 만들지
 않는다(멱등). `DEV_ENFORCE_PERMISSIONS=true`로 띄운 서버에서 qa.member가 **New bundle**을 쓸 수 있게 `bundle.create`를 직접 부여한다.
-문서는 앱의 업로드 흐름(`ingest.ingest_upload` — 자식 프로세스 추출)으로 올린다(문서 내용은 scripts/demo_docs.py). 매핑은 그 표를
-만드는 모듈이 여기에 더해 간다.
+문서는 앱의 업로드 흐름(`ingest.ingest_upload` — 자식 프로세스 추출)으로 올린다(문서 내용은 scripts/demo_docs.py) — To-be 문서는
+그 흐름에서 섹션 나무가 함께 생긴다. 매핑은 그 표를 만드는 모듈이 여기에 더해 간다.
 
 실행 (backend/ 에서):
     bash:       .venv/bin/python -m scripts.seed_v2_demo
@@ -71,7 +71,7 @@ async def seed_demo_bundles(session: AsyncSession) -> list[int]:
 
 
 async def seed_demo_documents(session: AsyncSession, bundle_ids: list[int]) -> int:
-    """묶음마다 데모 문서 셋을 없을 때만(같은 쪽 · 같은 파일 이름) 올린다. 새로 올린 수를 돌려준다."""
+    """묶음마다 데모 문서 넷을 없을 때만(같은 쪽 · 같은 파일 이름) 올린다. 새로 올린 수를 돌려준다."""
     uploaded = 0
     for bundle_id in bundle_ids:
         for demo in DEMO_DOCUMENTS:
