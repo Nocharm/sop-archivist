@@ -12,7 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.sop import ingest
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
-from app.sop.models import Block, BundleEvent, DocImage, DocTable, DocumentFile, Extraction
+from app.db import SessionLocal
+from app.models import Employee
+from app.sop.models import Block, BundleEvent, BundleMember, DocImage, DocTable, Document, DocumentFile, Extraction
 from tests.access_helpers import add_grant, run_in_session
 from tests.docx_factory import (
     TINY_PNG,
@@ -224,6 +226,50 @@ def test_bad_upload_input_is_422(client: TestClient, side: str, name: str, statu
     )
 
     assert response.status_code == status
+
+
+async def _remove_editor(session: AsyncSession, bundle_id: int) -> None:
+    member = await session.get(BundleMember, (bundle_id, "qa.lead"))
+    assert member is not None
+    await session.delete(member)
+
+
+async def _deactivate_editor(session: AsyncSession, bundle_id: int) -> None:
+    employee = await session.get(Employee, "qa.lead")
+    assert employee is not None
+    employee.active = False
+
+
+@pytest.mark.parametrize(
+    ("change", "status", "code"),
+    [(_remove_editor, 404, "bundle_not_found"), (_deactivate_editor, 403, "inactive_account")],
+    ids=["removed", "deactivated"],
+)
+def test_access_lost_during_the_parse_stores_nothing(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, change: Callable, status: int, code: str
+) -> None:
+    # 파싱하는 동안 DB 연결을 놓는다 — 그사이 구성원에서 빠지거나 퇴직하면 쓰기 직전 다시 본 판정이 막는다
+    bundle = create_bundle(client)
+    add_member(client, bundle["id"], "qa.lead", "editor")
+    revision = get_bundle(client, bundle["id"])["revision"]
+
+    async def parse_while_access_changes(data: bytes, file_format: str, limits: ExtractLimits, **_: object) -> worker.WorkerResult:
+        async with SessionLocal() as session:
+            await change(session, bundle["id"])
+            await session.commit()
+        return worker.run_extraction(data, file_format, limits)
+
+    monkeypatch.setattr(ingest, "extract_in_subprocess", parse_while_access_changes)
+
+    response = client.post(
+        f"/api/bundles/{bundle['id']}/documents", data={"side": "asis"},
+        files={"file": ("SYNTHETIC_a.docx", KO_DOCX, DOCX_TYPE)}, headers=EDITOR,
+    )
+
+    assert (response.status_code, response.json()["detail"]["code"]) == (status, code)
+    assert _count(Document) == 0 and _count(DocumentFile) == 0 and _count(Extraction) == 0
+    assert get_bundle(client, bundle["id"])["revision"] == revision
+    assert _events(bundle["id"]) == []
 
 
 # --- 변경 추적 (N2-AC1, 자식 프로세스를 끝까지 거친다) ---

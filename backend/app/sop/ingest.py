@@ -17,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.settings import settings
-from app.sop.constants import DOC_KINDS
+from app.sop.constants import DOC_KINDS, MEMBER_ROLES
 from app.sop.doc_meta import HeaderFields, detect_header_fields, detect_language_layout
 from app.sop.errors import raise_rule
 from app.sop.events import record_event
@@ -33,6 +33,7 @@ from app.sop.extract.types import (
 )
 from app.sop.extract.worker import WorkerResult, extract_in_subprocess
 from app.sop.filename import parse_file_name
+from app.sop.membership import ensure_active_account, resolve_bundle_role
 from app.sop.models import Block, Bundle, DocImage, DocTable, Document, DocumentFile, Extraction
 from app.sop.segment import RULE_PARAGRAPH, has_unstorable_char
 
@@ -108,7 +109,8 @@ async def ingest_upload(
     받지 않는 파일과 추출 실패도 문서 행으로 남기고(status rejected · failed, reject_code), 원본 바이트 · 추출은 ready만 저장한다.
     같은 묶음의 같은 쪽에 같은 내용이면 409 duplicate_document(행 없음). 업로드는 묶음 쓰기라 revision을 하나 올리지만 요청의
     revision은 받지 않는다 — 더하기만 하는 쓰기라 덮어쓸 것이 없고, 여러 파일을 차례로 보내는 화면이 매번 다시 읽지 않게 한다.
-    파싱은 수십 초 걸릴 수 있어 그동안 DB 연결을 놓고, 쓰기 직전에 묶음을 잠근 뒤 검사를 다시 한다.
+    파싱은 수십 초 걸릴 수 있어 그동안 DB 연결을 놓고, 쓰기 직전에 묶음을 잠근 뒤 검사(활성 계정 · owner · editor 역할 · 겹침)를
+    다시 한다 — 파싱 중에 구성원에서 빠진 사람의 문서는 저장하지 않는다(라우터와 같은 404 · 403).
     """
     if len(file_name) > MAX_FILE_NAME_CHARS:
         raise_rule(422, "file_name_too_long", max_chars=MAX_FILE_NAME_CHARS)
@@ -126,6 +128,9 @@ async def ingest_upload(
     locked = await session.get(Bundle, bundle_id, with_for_update=True, populate_existing=True)
     if locked is None:  # 파싱하는 동안 묶음이 지워졌다
         raise_rule(404, "bundle_not_found")
+    # 파싱하는 동안 구성원에서 빠졌거나 퇴직했을 수 있다 — 라우터가 처음에 본 판정(활성 계정 · owner · editor)을 같은 함수로 다시 본다
+    await ensure_active_account(session, actor)
+    await resolve_bundle_role(session, bundle_id, actor, MEMBER_ROLES)
     await _ensure_new_file(session, bundle_id, side, sha256)
     document = await _build_document(
         outcome, bundle_id=bundle_id, output_lang=output_lang, side=side, file_name=file_name, data=data,
