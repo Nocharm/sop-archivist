@@ -17,6 +17,7 @@ from typing import Protocol, TypeVar
 
 from app.sop.constants import OUTPUT_LANGS
 from app.sop.extract.types import ExtractedBlock, ExtractedTable, ExtractResult
+from app.sop.icon_rules import is_icon_block
 from app.sop.noise import find_toc_block_ids
 from app.sop.segment import (
     CAPTION_OF_FLAG,
@@ -397,6 +398,7 @@ class _Collector:
         self._n_lines = 0
         self._last_text_seq: int | None = None  # 가장 최근의 그림 아닌 블록
         self._host: tuple[_Occurrence, _RawLine] | None = None  # 블록 글 전체로 만든 가장 최근 줄(그림 자리의 기준)
+        self._pending_icons: list[str] = []  # 앞 글 줄이 없던 그림만 든 문단의 아이콘 — 뒤 글 줄 앞에 붙인다(N6-R1)
 
     def open(
         self, segment: str, level: str, *, parts: tuple[int | str, ...] = (), label: str = "",
@@ -435,15 +437,27 @@ class _Collector:
             if md5 is not None:  # 글 속 그림 — 그 줄의 자리 토큰(아이콘인지는 N06 is_icon_size가 가린다)
                 host[1].tokens.append({"at": min(max(at, 0), len(host[1].text)), "md5": md5})
             return
-        if target is not None:
-            line = self._append(target, KIND_FIGURE, "", block.seq)
-            if md5 is not None:
-                line.tokens.append({"at": 0, "md5": md5})
+        if target is None:
+            return
+        if md5 is not None and is_icon_block(block.signals):
+            # 그림만 든 문단의 아이콘은 줄이 아니다(N6-R1) — 그 마디의 바로 앞 글 줄 끝에, 없으면 뒤 글 줄 앞에 토큰으로
+            host_line = next((line for line in reversed(target.lines) if has_visible_char(line.text)), None)
+            if host_line is not None:
+                host_line.tokens.append({"at": len(host_line.text), "md5": md5})
+            else:
+                self._pending_icons.append(md5)
+            return
+        line = self._append(target, KIND_FIGURE, "", block.seq)
+        if md5 is not None:
+            line.tokens.append({"at": 0, "md5": md5})
 
     def _append(self, target: _Occurrence, kind: str, text: str, block_seq: int) -> _RawLine:
         line = _RawLine(kind=kind, text=text, block_seq=block_seq, order=self._n_lines)
         self._n_lines += 1
         target.lines.append(line)
+        if self._pending_icons and has_visible_char(text):
+            line.tokens[:0] = [{"at": 0, "md5": md5} for md5 in self._pending_icons]
+            self._pending_icons = []
         return line
 
 
