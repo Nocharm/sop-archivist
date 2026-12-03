@@ -153,6 +153,7 @@ W_DRAWING, W_PICT, W_OBJECT = _w("drawing"), _w("pict"), _w("object")
 W_INS, W_DEL, W_MOVE_FROM, W_MOVE_TO, W_ALT_CHUNK = _w("ins"), _w("del"), _w("moveFrom"), _w("moveTo"), _w("altChunk")
 W_MOVE_FROM_RANGE_START, W_MOVE_TO_RANGE_START = _w("moveFromRangeStart"), _w("moveToRangeStart")
 W_CELL_INS, W_CELL_DEL = _w("cellIns"), _w("cellDel")
+W_ID, W_FOOTNOTE_REFERENCE, W_ENDNOTE_REFERENCE = _w("id"), _w("footnoteReference"), _w("endnoteReference")
 W_STYLE, W_NAME, W_BASED_ON, W_FOOTNOTE, W_ENDNOTE = _w("style"), _w("name"), _w("basedOn"), _w("footnote"), _w("endnote")
 W_VAL, W_TYPE, W_CHAR, W_STYLE_ID = _w("val"), _w("type"), _w("char"), _w("styleId")
 W_BOOKMARK_START = _w("bookmarkStart")
@@ -171,6 +172,8 @@ _ROW_TAGS = frozenset({W_TR})
 _CELL_TAGS = frozenset({W_TC})
 # (part 코드, 주석 요소, 관계 종류) — 각주 다음 미주
 _NOTE_KINDS = ((PART_FOOTNOTE, W_FOOTNOTE, "footnotes"), (PART_ENDNOTE, W_ENDNOTE, "endnotes"))
+# 주석 요소 → 본문에서 그 주석을 가리키는 참조 요소
+_NOTE_REFERENCE_TAGS = {W_FOOTNOTE: W_FOOTNOTE_REFERENCE, W_ENDNOTE: W_ENDNOTE_REFERENCE}
 # 글자가 없는 속성 요소 — 특히 w:pPr 안의 w:tabs/w:tab(탭 위치 정의)을 탭 글자로 읽지 않으려고 건너뛴다
 _PROPERTY_TAGS = frozenset({
     W_PPR, W_RPR, W_SECT_PR, W_SDT_PR, W_SDT_END_PR, W_CUSTOM_XML_PR,
@@ -523,9 +526,14 @@ def read_docx(data: bytes, limits: ExtractLimits) -> ExtractResult:
         ]
     roots = [part.root for part in (document, *headers, *footers, *(note[2] for note in notes))]
     _check_alt_chunk(roots)
+    referring = roots[: 1 + len(headers) + len(footers)]
+    references_before = _list_note_references(referring)
     revisions = RevisionCounts()
     for root in roots:
         revisions.add(_accept_revisions(root))
+    # 참조가 지운 글에 들어 있던 주석은 수락하면 문서에서 사라진다 — 읽지 않는다(참조가 원래 없던 주석은 그대로 읽는다)
+    references_after = _list_note_references(referring)
+    dropped_notes = {tag: references_before[tag] - references_after[tag] for tag in _NOTE_REFERENCE_TAGS}
 
     body = document.root.find(W_BODY)
     if body is None:
@@ -540,7 +548,7 @@ def read_docx(data: bytes, limits: ExtractLimits) -> ExtractResult:
     for part_code, note_tag, part in notes:
         context = _PartContext(part_code, False, part.get_rel_targets())
         for note, note_path in _iter_tagged(part.root, part.label, {note_tag}):
-            if note.get(W_TYPE) not in _SEPARATOR_NOTE_TYPES:
+            if note.get(W_TYPE) not in _SEPARATOR_NOTE_TYPES and note.get(W_ID) not in dropped_notes[note_tag]:
                 collector.read_container(note, note_path, context, None, NO_PAGE_MARKS, collector.records)
 
     writer = _build_blocks(
@@ -872,6 +880,7 @@ class _RevisionAcceptor:
                 changed = True
                 continue
             is_mark_deleted = tag == W_P and _is_paragraph_mark_deleted(child)
+            self._count_marks(child, tag)
             self.accept(child)
             if tag in _UNWRAPPED_REVISION_TAGS:
                 if tag == W_INS:
@@ -886,6 +895,18 @@ class _RevisionAcceptor:
                 kept.append(child)
         if changed:
             parent[:] = kept
+
+    def _count_marks(self, child: Element, tag: object) -> None:
+        """문단 기호 · 행 표지의 변경을 센다 — 글 쪽에 같은 변경이 없을 때만(빈 줄을 지운 것처럼 표지가 그 변경의 전부일 때).
+        글 쪽에 지움 · 삽입이 있으면 그것으로 이미 셌다. 이동(moveFrom · moveTo 표지)은 이동 범위로 센다."""
+        if tag == W_P:
+            marks = _read_paragraph_marks(child)
+            if W_DEL in marks and not _has_tracked_content(child, _DROPPED_REVISION_TAGS):
+                self.counts.deletions += 1
+            if W_INS in marks and not _has_tracked_content(child, _UNWRAPPED_REVISION_TAGS):
+                self.counts.insertions += 1
+        elif tag == W_TR and _has_mark(child, W_TR_PR, W_INS) and not _has_tracked_content(child, _UNWRAPPED_REVISION_TAGS | {W_CELL_INS}):
+            self.counts.insertions += 1
 
     def _drops(self, child: Element, tag: object) -> bool:
         """child를 내용째 지우는가 — 센 값도 여기서 더한다."""
@@ -907,6 +928,32 @@ class _RevisionAcceptor:
             self.counts.deletions += 1
             return True
         return False
+
+
+def _list_note_references(roots: Iterable[Element]) -> dict[str, set[str]]:
+    """주석 종류(w:footnote · w:endnote)마다 본문 · 머리말 · 꼬리말이 가리키는 주석 id."""
+    found: dict[str, set[str]] = {tag: set() for tag in _NOTE_REFERENCE_TAGS}
+    reference_kinds = {reference: note for note, reference in _NOTE_REFERENCE_TAGS.items()}
+    for root in roots:
+        for element in root.iter():
+            note = reference_kinds.get(element.tag)
+            if note is not None and element.get(W_ID) is not None:
+                found[note].add(element.get(W_ID, ""))
+    return found
+
+
+def _has_tracked_content(element: Element, tags: frozenset[str]) -> bool:
+    """속성(w:pPr · w:trPr) 밖, 글 쪽에 그 변경 추적 요소가 있는가 — 표지만 바뀐 문단 · 행을 가린다."""
+    return any(
+        node.tag in tags for child in element if child.tag not in (W_PPR, W_TR_PR) for node in child.iter()
+    )
+
+
+def _read_paragraph_marks(paragraph: Element) -> set[str]:
+    """문단 기호의 변경 추적 표지(w:pPr/w:rPr 아래 ins · del · moveFrom · moveTo)."""
+    p_pr = paragraph.find(W_PPR)
+    r_pr = p_pr.find(W_RPR) if p_pr is not None else None
+    return {mark.tag for mark in r_pr if mark.tag in _TRACKED_CHANGE_TAGS} if r_pr is not None else set()
 
 
 def _has_mark(element: Element, holder_tag: str, mark_tag: str) -> bool:

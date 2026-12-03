@@ -163,7 +163,7 @@ def test_deleted_paragraph_mark_with_text_left_keeps_the_paragraph() -> None:
 
     assert _texts(root) == ["First half", "Second half"]
     assert "del" not in _tags(root)
-    assert counts == RevisionCounts()
+    assert counts == RevisionCounts(deletions=1)  # 문단 기호 지움도 수락한 변경이다
 
 
 def test_deleted_paragraph_with_nothing_left_goes() -> None:
@@ -179,6 +179,41 @@ def test_inserted_paragraph_mark_is_unmarked() -> None:
     assert _texts(root) == ["New line"]
     assert {"ins", "rPr"} & _tags(root) == {"rPr"}
     assert counts == RevisionCounts(insertions=1)
+
+
+def test_mark_only_changes_are_counted_once() -> None:
+    # 글 없이 문단 기호만 지운 빈 줄 · 문단 기호만 더한 빈 줄 · 더한 행 — 글 쪽 변경이 없으면 표지가 그 변경 하나다
+    body = (
+        tracked_paragraph("", mark_kind="del")
+        + tracked_paragraph(run("Kept"), mark_kind="ins")
+        + f"<w:tbl><w:tr><w:trPr>{mark('ins')}</w:trPr><w:tc>{p('New row')}</w:tc></w:tr></w:tbl>"
+        + f"<w:tbl><w:tr><w:trPr>{mark('ins')}</w:trPr><w:tc>{tracked_paragraph(inserted('Typed row'))}</w:tc></w:tr></w:tbl>"
+    )
+
+    root, counts = _accept(body)
+
+    assert _texts(root) == ["Kept", "New row", "Typed row"]
+    assert counts == RevisionCounts(insertions=3, deletions=1)
+
+
+def test_document_whose_only_change_removed_empty_lines_is_warned() -> None:
+    body = p("Keep") + tracked_paragraph("", mark_kind="del") + tracked_paragraph("", mark_kind="del") + p("Also keep")
+
+    result = read_docx(build_docx(body), LIMITS)
+
+    assert [block.text for block in result.blocks] == ["Keep", "Also keep"]
+    assert [(warning.kind, warning.detail["deletions"]) for warning in result.warnings] == [("tracked_changes_accepted", 2)]
+
+
+def test_footnote_whose_reference_was_deleted_is_not_read() -> None:
+    reference = '<w:r><w:footnoteReference w:id="{n}"/></w:r>'
+    deleted_reference = f'<w:del w:id="5" w:author="SYNTHETIC">{reference.format(n=2)}</w:del>'
+    body = tracked_paragraph(run("Body") + reference.format(n=1) + deleted_reference)
+
+    result = read_docx(build_docx(body, footnotes=[p("Kept note"), p("Dropped note")]), LIMITS)
+
+    texts = [block.text for block in result.blocks]
+    assert "Kept note" in texts and "Dropped note" not in texts
 
 
 def test_deletion_inside_an_insertion_goes() -> None:
