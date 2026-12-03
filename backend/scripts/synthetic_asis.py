@@ -9,6 +9,10 @@
 (scripts/synthetic_tobe.py)의 단계 글을 옮겨 적은 옛 SOP 꼴이다 — 7.1~7.4는 1.1 · 1.2 · 2.1 · Chapter 3과 글이 거의 같고, 7.5는 글이
 애매하다(앞 묶음이 간 곳이 1순위를 가른다). 시드는 올리지 않고 추천 시험과 배정 화면 스모크가 제 묶음에 올린다.
 
+As-is 손질(N16)을 보이는 다섯째 문서 `EDIT_DEMO_DOCUMENT`는 자동 묶기가 틀리는 꼴 셋을 한 문서에 담았다(영어만): 표지 표의 버전 칸
+`15.0`(뒤의 `1`이 ⚠), 사양표의 값 칸 `7.2 kg`(뒤의 `6.2`가 ⚠), 글머리표 줄 다섯(묶음 `4` 하나). 이것도 시드는 올리지 않고 손질 시험과
+배정 화면 스모크가 제 묶음에 올린다.
+
 파일로 쓰기(배정 화면 스모크가 자기 묶음에 올린다): `python -m scripts.synthetic_asis <폴더>`.
 """
 
@@ -113,7 +117,30 @@ def build_balance_check_sop() -> bytes:
     return synthetic_docx.save_docx(document)
 
 
+def build_messy_sop() -> bytes:
+    """자동 묶기가 틀리는 꼴 — 표지 표의 버전 칸 · 사양표의 값 칸 · 글머리표 줄. 장 제목이 1 하나뿐이라(다음 장 제목이 없다) 표지
+    표가 앞부분 잡음으로 가려지지 않는다."""
+    document = synthetic_docx.new_docx("SOP-QA-0115", "Spectrometer use")
+    add = synthetic_docx.add_paragraphs
+    synthetic_docx.add_table(document, [["Document No.", "Version"], ["SOP-QA-0115", "15.0"]])
+    add(document, "1. Purpose", style="Heading 1")
+    add(document, "This procedure defines the use of Instrument X in Plant A.")
+    add(document, "4.1 Responsibilities", style="Heading 2")
+    for duty in (
+        "The operator prepares Instrument X.", "The operator records the lot.", "The reviewer checks the record.",
+        "The reviewer signs the record.", "The manager approves the record.",
+    ):
+        add(document, duty, style="List Bullet")
+    add(document, "6.1 Specification", style="Heading 2")
+    add(document, "Instrument X has the values below.")
+    synthetic_docx.add_table(document, [["Item", "Specification"], ["Dimensions", "208 x 255 mm"], ["Weight", "7.2 kg"]])
+    add(document, "6.2 Overview", style="Heading 2")
+    add(document, "Instrument X measures the synthetic sample.")
+    return synthetic_docx.save_docx(document)
+
+
 RECOMMEND_DEMO_DOCUMENT = DemoDocument("SYNTHETIC_asis_balance_check.docx", "asis", build_balance_check_sop)
+EDIT_DEMO_DOCUMENT = DemoDocument("SYNTHETIC_asis_messy_groups.docx", "asis", build_messy_sop)
 
 # 시드가 묶음마다 이 차례로 올린다(scripts.seed_v2_demo.seed_asis_documents)
 ASIS_DEMO_DOCUMENTS: tuple[DemoDocument, ...] = (
@@ -127,5 +154,5 @@ if __name__ == "__main__":
     if len(sys.argv) != 2:
         print("usage: python -m scripts.synthetic_asis <directory>", file=sys.stderr)
         sys.exit(2)
-    for written in write_demo_documents(Path(sys.argv[1]), (*ASIS_DEMO_DOCUMENTS, RECOMMEND_DEMO_DOCUMENT)):
+    for written in write_demo_documents(Path(sys.argv[1]), (*ASIS_DEMO_DOCUMENTS, RECOMMEND_DEMO_DOCUMENT, EDIT_DEMO_DOCUMENT)):
         print(written)

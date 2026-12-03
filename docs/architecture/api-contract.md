@@ -353,7 +353,7 @@ As-is 문서의 줄을 한 줄씩 내려받고, 같은 파일의 **Group** · **
 - **시트(8열)**: `Line ID`(잠금) · `Group`(지금 묶음 열쇠, 글 서식) · `Noise`(`Y`/`N`) · `Section No.`(`numbering.build_section_numbers`, 점 기호 줄은 `5.1 •`) · `Text`(번호를 뺀 글) · `Lang`(`KO`/`EN`/빈칸) · `Number note`(글 앞 타자 번호를 번호로 읽었으면 `Read from text`) · `Remark`(잡음의 까닭, `Group start` · `Not a group start` · `Moved to group`, `Split or joined`). 잡음 줄은 회색 취소선이고 번호까지 글이다. 표 자리 줄(글 없음)과 머리말 · 꼬리말 · 각주 · 미주 줄은 싣지 않는다. 머리 줄 고정 · 자동 거름, Line ID 열만 잠근 시트 보호(거름 · 정렬 · 서식은 열어 둔다).
 - **파일 속성** `sopa.asis_edits`: `{"<문서 id>": 그 문서의 마지막 손질 id(없으면 0)}`.
 - **되받기**: 문서마다 잡음 표시를 먼저 고치고, 고정(`key_pin`)을 뺀 흐름 열쇠와 Group 칸을 견주어 다르면 그 값으로 고정하고 같으면(또는 칸이 비었으면) 고정을 푼다. `key_start` · 글은 건드리지 않는다. 머리 글(`Line ID` · `Group` · `Noise`)로 열을 찾고, Line ID가 없는 줄(이어 쓴 줄)은 건너뛴다.
-- **거절**: 받은 뒤 그 문서를 손질했으면(파일 속성의 손질 id가 지금과 다르거나 Line ID가 없거나 남으면) 409 `excel_lines_changed` — 다시 내려받는다. 파일 속성을 잃은 사본은 Line ID로만 대조한다. 읽지 못하는 파일은 422 `excel_unreadable`(`reason`: `not_xlsx` · `no_columns` · `no_lines` · `bad_stamp` · `group_too_long`), 20MiB를 넘으면 413 `too_large`. 문서 하나라도 거절이면 아무것도 쓰지 않는다.
+- **거절**: 받은 뒤 그 문서를 손질했으면(파일 속성의 손질 id가 지금과 다르거나 Line ID가 없거나 남으면) 409 `excel_lines_changed` — 다시 내려받는다. 파일 속성을 잃은 사본은 Line ID로만 대조한다. 읽지 못하는 파일은 422 `excel_unreadable`(`reason`: `not_xlsx` · `no_columns` · `no_lines` · `bad_stamp` · `group_too_long` · `too_many_lines`), 20MiB를 넘으면 413 `too_large`. 풀면 부푸는 파일(풀린 크기 64MiB 초과 · 항목 2,000개 초과 · 압축 비율 200배 초과 — DOCX 업로드와 같은 검사 `open_safe_zip`)은 openpyxl에 넘기기 전에 422 `unsafe_zip`, DRM이 걸린 파일은 422 `drm_protected`. 읽는 양도 묶는다 — 묶음의 As-is 문서 수만큼의 앞 시트, 앞 여덟 열, 묶음의 줄 수 + 100개까지의 Line ID. 문서 하나라도 거절이면 아무것도 쓰지 않는다.
 
 ```ts
 interface ParagraphImportOut {

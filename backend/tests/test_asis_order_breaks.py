@@ -135,3 +135,20 @@ def test_ac4_shape_bullets_follow_the_parent_key_without_a_break() -> None:
     keys = list_line_keys(lines)
     assert breaks == []
     assert keys[:6] == ["4"] * 6
+
+
+def test_the_edit_demo_document_has_the_two_breaks_the_smoke_fixes() -> None:
+    # 배정 화면 스모크가 제 묶음에 올리는 합성 문서(scripts/synthetic_asis.EDIT_DEMO_DOCUMENT) — 표지 버전 칸과 사양표 값 칸이 ⚠ 둘을 낸다
+    from scripts.synthetic_asis import EDIT_DEMO_DOCUMENT
+
+    result = read_docx(EDIT_DEMO_DOCUMENT.build(), build_limits())
+    layout = detect_language_layout(
+        result.blocks, has_language_halves=result.has_language_halves, rule=RULE_PARAGRAPH, split_lines=True
+    )
+    lines = build_asis_lines(result.blocks, result.tables, layout, {}).lines
+    keys = list_line_keys(lines)
+
+    found = [(lines[item.prev_index].text, lines[item.index].text) for item in find_order_breaks(lines, keys)]
+    assert found == [("15.0", "1. Purpose"), ("7.2 kg", "6.2 Overview")]
+    assert list(dict.fromkeys(key for key in keys if key)) == ["(front)", "15.0", "1", "4.1", "6.1", "7.2", "6.2"]
+    assert keys.count("4.1") == 6  # 제목 + 글머리표 줄 다섯

@@ -5,6 +5,9 @@
 Line ID(잠금) · Group(지금 묶음 열쇠) · Noise(Y/N)를 더했다. Section No.는 `numbering.build_section_numbers`, 글 칸 쓰기는
 `excel_export.write_text_cell`(시트 모델을 거쳐). 잡음 줄은 v1의 지운 줄처럼 회색 취소선이다.
 
+되받은 파일은 openpyxl에 넘기기 전에 DOCX와 같은 ZIP 안전 검사(extract.docx_reader.open_safe_zip — 풀린 크기 · 항목 수 · 압축 비율)를
+거치고, 읽는 양도 묶는다(시트 수 · 열 여덟 · 줄 수) — 풀면 수 GB가 되는 xlsx가 backend 메모리를 다 쓰지 못하게.
+
 되받기는 글을 읽지 않는다 — 줄은 Line ID로 찾는다. 받은 뒤 그 문서를 손질했으면(파일 속성에 적어 둔 그 문서의 마지막 손질 id가
 지금과 다르거나, 줄이 나뉘고 붙어 Line ID가 없거나 남으면) 받지 않고 다시 내려받게 한다(409 excel_lines_changed). 쓰기는 As-is
 손질의 길(asis_edit.begin_edit · finish_edit)을 그대로 타서 문서마다 손질 기록 한 줄(op excel_import, 되돌리기 한 번)이 남는다.
@@ -22,7 +25,7 @@ from typing import Any
 from openpyxl import load_workbook
 from openpyxl.packaging.custom import StringProperty
 from openpyxl.styles import Protection
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
@@ -41,6 +44,9 @@ from app.sop.constants import ASIS_SIDE, BULLET_SYMBOLS, GROUP_KEY_MAX, OUTSIDE_
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.excel_export import build_export_file_name, clean_cell_text, make_workbook, save_workbook, split_cell_text
+from app.sop.extract.docx_reader import open_safe_zip
+from app.sop.extract.types import ExtractionRejected, ExtractLimits
+from app.sop.ingest import MAX_COMPRESSION_RATIO, MAX_ZIP_ENTRIES
 from app.sop.membership import lock_bundle
 from app.sop.models import AsisGroup, AsisLine, Bundle, Document
 from app.sop.numbering import NUMBER_TYPED, NUMBERED_KINDS, LevelRow, build_row_levels, build_section_numbers, get_content_start
@@ -58,7 +64,11 @@ EDIT_STAMP_PROP = "sopa.asis_edits"  # 파일 속성 이름 — 값은 {"<문서
 FILE_NAME_TITLE = "Paragraphs"  # 파일 이름 = 묶음 코드 · Paragraphs · KST 시각
 EVENT_DOWNLOAD = "asis.paragraph_excel"
 MAX_EXCEL_BYTES = 20 * 1024 * 1024  # 되받는 파일 크기 상한 — 최악 문서(7,000줄)의 문단 Excel이 1MiB 안쪽이다
+# 되받는 파일을 풀었을 때의 크기 상한(헤더 기준) — openpyxl은 공유 문자열을 통째로 메모리에 올린다. 최악 묶음의 문단 Excel은 수 MiB다
+MAX_EXCEL_UNZIPPED_BYTES = 64 * 1024 * 1024
 MAX_SHEET_ROWS = 200_000  # 되받을 때 시트마다 읽는 줄 수 상한 — 끝없이 긴 시트를 읽지 않는다
+LINE_MARGIN = 100  # 묶음의 줄 수보다 이만큼 더 많은 Line ID가 나오면 읽기를 멈춘다(이 묶음의 파일이 아니다)
+_UNSAFE_REASONS = ("unsafe_zip", "drm_protected")  # 같은 이름의 거절 코드로 알리는 까닭(그 밖에는 excel_unreadable)
 FIGURE_MARKER = "[Figure]"
 READ_FROM_TEXT_NOTE = "Read from text"  # 줄 글 앞 타자 번호를 번호로 읽었다(v1 문단 Excel의 번호 노트)
 _LANG_LABELS = {"ko": "KO", "en": "EN"}  # 중립은 빈 칸
@@ -306,9 +316,26 @@ def _read_line_id(value: object) -> int | None:
     return int(text) if text.isascii() and text.isdigit() and len(text) <= 10 else None
 
 
-def read_paragraph_file(data: bytes) -> ParsedFile:
+def check_excel_zip(data: bytes) -> None:
+    """되받은 파일을 풀어도 되는지 — DOCX 업로드와 같은 검사(항목 수 · 풀린 크기 · 압축 비율 · 경로)에 xlsx의 풀린 크기 상한을
+    넣는다. 안 되면 ExcelUnreadableError(unsafe_zip · drm_protected · not_xlsx). 헤더만 읽는다(풀지 않는다)."""
+    limits = ExtractLimits(
+        max_unzipped_bytes=MAX_EXCEL_UNZIPPED_BYTES, max_zip_entries=MAX_ZIP_ENTRIES,
+        max_compression_ratio=MAX_COMPRESSION_RATIO, max_chars=0,
+    )
+    try:
+        open_safe_zip(data, limits).close()
+    except ExtractionRejected as error:
+        raise ExcelUnreadableError(error.code if error.code in _UNSAFE_REASONS else "not_xlsx") from error
+
+
+def read_paragraph_file(data: bytes, *, max_sheets: int | None = None, max_lines: int | None = None) -> ParsedFile:
     """되받은 .xlsx에서 줄마다 (Line ID, Group, Noise)만 읽는다 — 글은 읽지 않는다. 같은 Line ID가 또 나오면 첫 줄만 쓴다.
-    읽지 못하면 ExcelUnreadableError. 순수 계산이라 스레드에서 부른다."""
+    읽지 못하면 ExcelUnreadableError. 순수 계산이라 스레드에서 부른다.
+
+    openpyxl에 넘기기 전에 ZIP 안전 검사를 한다(check_excel_zip). 읽는 양도 묶는다: 앞 max_sheets 시트만(내려받은 파일은 문서마다
+    시트 하나), 앞 여덟 열만, Line ID가 max_lines를 넘으면 멈춘다(too_many_lines)."""
+    check_excel_zip(data)
     try:
         workbook = load_workbook(BytesIO(data), read_only=True, data_only=True)
     except (zipfile.BadZipFile, KeyError, ValueError, OSError) as error:
@@ -322,9 +349,10 @@ def read_paragraph_file(data: bytes) -> ParsedFile:
                 except (TypeError, ValueError, AttributeError) as error:
                     raise ExcelUnreadableError("bad_stamp") from error
         rows: dict[int, FileRow] = {}
-        for sheet in workbook.worksheets:
+        for sheet in workbook.worksheets[:max_sheets]:
             columns = {"line id": ID_COLUMN, "group": GROUP_COLUMN, "noise": NOISE_COLUMN}
-            for index, values in enumerate(sheet.iter_rows(max_row=MAX_SHEET_ROWS, values_only=True)):
+            rows_read = sheet.iter_rows(max_row=MAX_SHEET_ROWS, max_col=len(PARAGRAPH_HEADERS), values_only=True)
+            for index, values in enumerate(rows_read):
                 if index == 0:
                     found = {_read_cell_text(value).lower(): column for column, value in enumerate(values, start=1)}
                     if not all(name in found for name in columns):
@@ -344,6 +372,8 @@ def read_paragraph_file(data: bytes) -> ParsedFile:
                 rows[line_id] = FileRow(
                     line_id=line_id, group=group, noise=_NOISE_WORDS.get(_read_cell_text(cell("noise")).lower()),
                 )
+                if max_lines is not None and len(rows) > max_lines:
+                    raise ExcelUnreadableError("too_many_lines")
         return ParsedFile(stamp=stamp, rows=list(rows.values()))
     finally:
         workbook.close()
@@ -359,9 +389,21 @@ async def import_paragraph_file(
     """
     if len(data) > MAX_EXCEL_BYTES:
         raise_rule(413, "too_large", max_bytes=MAX_EXCEL_BYTES)
+    # 이 묶음에서 나올 수 있는 시트 · 줄 수만큼만 읽는다
+    n_documents, n_lines = (await session.execute(
+        select(func.count(func.distinct(Document.id)), func.count(AsisLine.id))
+        .select_from(Document).outerjoin(AsisLine, AsisLine.document_id == Document.id)
+        .where(Document.bundle_id == bundle.id, Document.side == ASIS_SIDE, Document.status == READY_STATUS)
+    )).one()
     try:
-        parsed = await asyncio.to_thread(read_paragraph_file, data)
+        parsed = await asyncio.to_thread(
+            read_paragraph_file, data, max_sheets=max(n_documents, 1), max_lines=n_lines + LINE_MARGIN
+        )
     except ExcelUnreadableError as error:
+        if error.reason == "unsafe_zip":
+            raise_rule(422, "unsafe_zip")
+        if error.reason == "drm_protected":
+            raise_rule(422, "drm_protected")
         raise_rule(422, "excel_unreadable", reason=error.reason)
     await lock_bundle(session, bundle)
     if revision is not None:

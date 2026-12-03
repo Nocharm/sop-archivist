@@ -2,6 +2,7 @@
 되받기의 미리 보기 · 쓰기 · 되돌리기 · 거절, 그리고 남은 일 목록의 묶음 차례 튐 수."""
 
 import json
+import zipfile
 from io import BytesIO
 
 import pytest
@@ -10,7 +11,7 @@ from openpyxl import Workbook, load_workbook
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop import ingest
+from app.sop import ingest, paragraph_excel
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from app.sop.models import AsisEdit, BundleEvent
@@ -135,6 +136,45 @@ def test_unreadable_files_say_why() -> None:
         read_paragraph_file(buffer.getvalue())
 
     assert (not_xlsx.value.reason, no_columns.value.reason) == ("not_xlsx", "no_columns")
+
+
+def _add_entry(data: bytes, name: str, content: bytes) -> bytes:
+    """xlsx(zip)에 항목 하나를 더한 사본."""
+    buffer = BytesIO()
+    with zipfile.ZipFile(BytesIO(data)) as source, zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as target:
+        for info in source.infolist():
+            target.writestr(info, source.read(info.filename))
+        target.writestr(name, content)
+    return buffer.getvalue()
+
+
+def test_a_zip_bomb_is_refused_before_openpyxl_opens_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    good = build_paragraph_file([build_paragraph_sheet([_line(11, "Synthetic text")], "Doc")], {3: 0})
+    # 2MiB가 수 KB로 눌린 항목(압축 비율 200배 초과)과, 풀린 크기 합이 상한을 넘는 파일
+    bomb = _add_entry(good, "xl/media/SYNTHETIC_padding.bin", b"\0" * (2 * 1024 * 1024))
+    opened: list[int] = []
+    monkeypatch.setattr(paragraph_excel, "load_workbook", lambda *args, **kwargs: opened.append(1))
+
+    with pytest.raises(ExcelUnreadableError) as ratio:
+        read_paragraph_file(bomb)
+    monkeypatch.setattr(paragraph_excel, "MAX_EXCEL_UNZIPPED_BYTES", 1024)
+    with pytest.raises(ExcelUnreadableError) as total:
+        read_paragraph_file(good)  # 보통 파일도 풀린 크기가 상한(여기서는 1KiB)을 넘으면 받지 않는다
+
+    assert (ratio.value.reason, total.value.reason, opened) == ("unsafe_zip", "unsafe_zip", [])
+    assert len(bomb) < 100_000
+
+
+def test_reading_stops_at_the_sheet_and_line_caps() -> None:
+    sheets = [build_paragraph_sheet([_line(number, "x") for number in range(start, start + 3)], name)
+              for start, name in ((1, "First"), (11, "Second"))]
+    data = build_paragraph_file(sheets, {1: 0, 2: 0})
+
+    assert [row.line_id for row in read_paragraph_file(data).rows] == [1, 2, 3, 11, 12, 13]
+    assert [row.line_id for row in read_paragraph_file(data, max_sheets=1).rows] == [1, 2, 3]  # 뒤 시트는 읽지 않는다
+    with pytest.raises(ExcelUnreadableError) as too_many:
+        read_paragraph_file(data, max_lines=4)
+    assert too_many.value.reason == "too_many_lines"
 
 
 def test_sheet_names_are_cleaned_cut_and_made_unique() -> None:
@@ -312,6 +352,17 @@ def test_a_file_without_the_stamp_is_checked_by_line_ids_and_other_refusals(clie
     assert (gone.status_code, gone.json()["detail"]["code"]) == (409, "excel_lines_changed")
     assert (other.status_code, other.json()["detail"]["code"]) == (409, "excel_lines_changed")
     assert (junk.status_code, junk.json()["detail"]["code"], junk.json()["detail"]["reason"]) == (422, "excel_unreadable", "not_xlsx")
+    # 풀면 부푸는 파일은 DOCX 업로드와 같은 까닭으로 거절한다(읽기 전에) — 보통 파일은 그대로 받는다
+    bomb = excel.send(_add_entry(_save(book), "xl/media/SYNTHETIC_padding.bin", b"\0" * (2 * 1024 * 1024)), apply=True)
+    assert (bomb.status_code, bomb.json()["detail"]["code"]) == (422, "unsafe_zip")
+    assert excel.send(book, apply=True).status_code == 200
+    # 이 묶음의 줄 수보다 훨씬 많은 Line ID가 든 파일은 읽다가 멈춘다
+    flood = Workbook()
+    flood.active.append(["Line ID", "Group", "Noise"])
+    for number in range(1, 400):
+        flood.active.append([number, "7", "N"])
+    many = excel.send(flood, apply=False)
+    assert (many.status_code, many.json()["detail"]["code"], many.json()["detail"]["reason"]) == (422, "excel_unreadable", "too_many_lines")
     assert outsider.status_code == 404
     assert (stale.status_code, stale.json()["detail"]["code"]) == (409, "revision_conflict")
 
