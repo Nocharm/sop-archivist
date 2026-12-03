@@ -40,6 +40,7 @@
 | [qa/2026-11-sop-parse-dependencies.md](qa/2026-11-sop-parse-dependencies.md) | 파싱 의존성·메모리 실측 — MarkItDown 새 패키지 목록, 메인이 될 수 없는 이유, 자식 프로세스 RSS, backend 메모리 상한 결정, Task 8에 넘기는 주의 |
 | [qa/2026-12-03-v1650-review/](qa/2026-12-03-v1650-review/) | v1.6.50 피드백 검토표 읽기 전용 사본 — `checks/index.html`(3~6단계 기능 확인표, 장면 사진) · `design/index.html`(디자인 검토 48건, 지휘 세션이 고친 21건 표시). 브라우저로 파일을 열어 본다, 고르기는 claude.ai 표에서. `/release` 뒤 지운다 |
 | [qa/2026-11-26-release-frontend-checklist.html](qa/2026-11-26-release-frontend-checklist.html) | 정식 업데이트 화면 체크리스트 — v1.5.0 → v1.6.31 프런트 변경을 화면에서 볼 것(브라우저에서 열어 체크, 정식 업데이트 뒤 지운다) |
+| [qa/2026-12-04-v2-todo.md](qa/2026-12-04-v2-todo.md) | v2 사용자가 할 일(dev v2.0.9) — :4444 전 DB 비우기, 남은 물음(아침 확인판 · 숫자 칸 ⚠ 설명판 링크), 화면 확인, 실자료 PC에서만 볼 것(묶음 열쇠 점검 명령). 첫 운영 배포 뒤 지운다 |
 | [qa/2026-12-03-responsiveness-investigation.md](qa/2026-12-03-responsiveness-investigation.md) | 반응 속도 · 충돌 경고 · DRM 업로드 조사(v1.7.29, 코드 안 고침) — 편집 · 잇기가 응답 뒤에야 바뀌는 까닭, 문서 단위 잠금과 큐 멈춤, 여러 파일 업로드의 읽는 시점. 제로베이스 재설계의 입력 |
 | [qa/2026-11-assign-perf.md](qa/2026-11-assign-perf.md) | Assign 반응 시간 실측 — 명령 큐 · 필터 덩어리 앞뒤의 글쇠 → 다음 박스, 연타, 번호 입력, 스크롤 튐(합성 자료, 로컬 운영 빌드) |
 | [qa/verification-commands.md](qa/verification-commands.md) | 로컬 실행·검증 명령 전체(bash·PowerShell) — 시드·서버·테스트·브라우저 스모크·배치/겹침/대비 감사·설명서 그림·가짜 AI·배포 스크립트 검증의 전제와 옵션 |
