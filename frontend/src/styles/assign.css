@@ -1,0 +1,105 @@
+/* 배정 화면(Assign) - 진행 띠 아래 세 칸. 칸마다 따로 굴리므로 화면 틀이 남은 높이를 채운다. 값은 tokens.css만 쓴다.
+   클래스는 asg- 접두다(components.css에 남은 옛 assign-* 규칙과 섞이지 않게). */
+
+@layer components {
+  /* ---- 틀: 본문이 창 높이를 채우고 칸 안에서 굴린다 ---- */
+  /* Assign만 desk 폭을 쓴다(lib/page-width.ts) - 그 본문 상자가 높이를 물려줘야 칸이 따로 굴린다 */
+  .page-wrap[data-width="desk"] { height: 100%; }
+  .stage-fill { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .stage-fill > .asg-board { flex: 1 1 auto; }
+
+  .asg-board { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0; container-type: inline-size; }
+  .asg-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 44px; padding: 6px var(--pad); border-bottom: 1px solid var(--line); }
+  .asg-stat { display: inline-flex; align-items: baseline; gap: 5px; height: 24px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r-1); font-size: var(--fs-cap); line-height: 22px; color: var(--ink-2); white-space: nowrap; background: var(--surface); }
+  .asg-stat b { font-weight: 600; color: var(--ink); }
+  /* 손볼 것이 남은 수는 띠로 짚는다(바탕을 칠하지 않는다) */
+  .asg-stat[data-kind="unassigned"] { box-shadow: inset 0 -2px 0 var(--st-hold-ink); }
+  .asg-stat[data-kind="split"] { box-shadow: inset 0 -2px 0 var(--accent); }
+  .asg-stat[data-kind="partial"] { box-shadow: inset 0 -2px 0 var(--warn-ink); }
+  .asg-halted { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-cap); color: var(--danger-ink); }
+
+  .asg-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr) minmax(0, 1fr); grid-template-areas: "asis panel tobe"; min-height: 0; }
+  .asg-cols > [data-testid="assign-asis"] { grid-area: asis; }
+  .asg-cols > .asg-panel { grid-area: panel; }
+  .asg-cols > [data-testid="assign-tobe"] { grid-area: tobe; border-right: 0; }
+  /* 좁으면 가운데 판이 왼쪽 칸 아래로 간다 - 두 나무는 나란히 남는다 */
+  @container (max-width: 1180px) {
+    .asg-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1.1fr) minmax(0, 1fr); grid-template-areas: "asis tobe" "panel tobe"; }
+    .asg-cols > .asg-panel { border-top: 1px solid var(--line-2); }
+  }
+
+  .asg-col { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; border-right: 1px solid var(--line); }
+  .asg-panel { grid-template-rows: minmax(0, 1fr) auto; }
+  .asg-col-head { display: grid; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .asg-col-body { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+  .asg-col-body:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+  .asg-search { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); color: var(--ink-3); }
+  .asg-search:focus-within { border-color: var(--accent); }
+  .asg-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); font-size: var(--fs-ui); outline: none; }
+  .asg-search input::placeholder { color: var(--ink-4); }
+
+  /* ---- 줄: 문서 머리 · 묶음 · 줄 · 마디 ---- */
+  .asg-doc { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 3px 6px 3px 10px; border-bottom: 1px solid var(--line); background: var(--sunken); font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-2); }
+  button.asg-doc { cursor: pointer; }
+  button.asg-doc:hover { background: var(--hover); }
+  .asg-key { flex: none; font: 600 var(--fs-cap) / var(--lh-cap) var(--font-mono); color: var(--ink); white-space: nowrap; }
+  .asg-ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .asg-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+
+  /* 묶음 줄 - 칩이 길어 머리 글 자리가 모자라면 칩이 다음 줄 오른쪽으로 내려간다(머리 글을 한 글자 폭으로 누르지 않는다) */
+  .asg-group { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-height: 34px; padding: 3px 6px 3px 8px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: var(--fs-ui); line-height: var(--lh-ui); }
+  .asg-group > .asg-group-text { flex: 1 1 140px; }
+  .asg-group > .asg-chip { flex: 0 1 auto; margin-left: auto; }
+  .asg-group > :is(.asg-toggle, .asg-more) { flex: none; }
+  .asg-node { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; column-gap: 6px; min-height: 30px; padding: 3px 6px 3px 8px; cursor: pointer; font-size: var(--fs-ui); line-height: var(--lh-ui); }
+  .asg-group:hover, .asg-node:hover { background: var(--hover); }
+  .asg-group-text { display: flex; align-items: baseline; gap: 8px; min-width: 0; color: var(--ink-2); }
+  /* 고른 줄은 연한 바탕, 지금 줄(커서)은 왼쪽 곧은 막대와 테두리 - 막대 쪽 모서리는 둥글리지 않는다 */
+  .asg-group[data-selected], .asg-line[data-selected], .asg-node[data-picked] { background: var(--accent-tint); }
+  .asg-group[data-cursor], .asg-node[data-picked] { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px var(--accent-line); }
+  .asg-group[data-state="empty"] .asg-group-text { color: var(--ink-3); }
+
+  .asg-toggle, .asg-more { display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--r-1); color: var(--ink-3); cursor: pointer; }
+  .asg-toggle:hover, .asg-more:hover { background: var(--menu-hover); color: var(--ink); }
+  /* 줄 끝 단추는 제자리에 흐리게 두고 줄에 올리거나 포커스가 가면 진하게 한다(자리를 비우지도 글을 덮지도 않는다) */
+  .asg-more { opacity: 0.35; transition: opacity var(--dur-fast); }
+  :is(.asg-group, .asg-doc):is(:hover, :focus-within) .asg-more, .asg-more[aria-expanded="true"] { opacity: 1; }
+
+  .asg-lines { display: grid; gap: 1px; padding: 4px 6px 8px 34px; border-bottom: 1px solid var(--line); background: var(--sunken); }
+  .asg-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: 8px; padding: 3px 6px; border-radius: 0 var(--r-1) var(--r-1) 0; cursor: pointer; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--ink); }
+  .asg-line:hover { background: var(--hover); }
+  .asg-line[data-selected] { box-shadow: inset 3px 0 0 var(--accent); }
+  .asg-line[data-dim] { cursor: default; color: var(--ink-3); }
+  .asg-line[data-dim]:hover { background: none; }
+  .asg-line-text { min-width: 0; overflow-wrap: anywhere; }
+  /* 글 속 그림 자리 - 이름은 아이콘 사전이 붙인다 */
+  .asg-icon { display: inline-block; width: 11px; height: 11px; margin: 0 2px; border: 1px dashed var(--ink-4); border-radius: 2px; vertical-align: -1px; }
+
+  .asg-node-lines { display: grid; gap: 2px; padding: 2px 10px 8px 30px; font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-2); overflow-wrap: anywhere; }
+  .asg-count { min-width: 20px; height: 18px; padding: 0 5px; border: 1px solid var(--line-2); border-radius: 9px; font: 600 var(--fs-micro) / 16px var(--font-mono); color: var(--ink-2); text-align: center; font-variant-numeric: tabular-nums; }
+  .asg-count[data-zero] { border-color: var(--line); color: var(--ink-4); }
+
+  /* ---- 칩: 모양은 .pill, 여기는 배정 화면에서의 줄임과 기다림만 ---- */
+  .asg-chip { max-width: 100%; min-width: 0; }
+  .asg-chip-text { min-width: 0; max-width: 22ch; overflow: hidden; text-overflow: ellipsis; }
+  .asg-chip-from { color: var(--ink-3); font-size: var(--fs-micro); }
+  .asg-chip[data-inherited] { opacity: 0.8; }
+  /* 보냈지만 답이 아직 오지 않았다 */
+  .asg-chip[data-pending] { opacity: 0.6; border-style: dashed; }
+
+  /* ---- 가운데 판 ---- */
+  .asg-picked { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 4px 8px; border: 1px solid var(--line-2); border-radius: var(--r-1); font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink); box-shadow: inset 3px 0 0 var(--accent); }
+  .asg-picked[data-empty] { color: var(--ink-3); box-shadow: inset 3px 0 0 var(--line-2); }
+  .asg-field { height: 28px; min-width: 0; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); color: var(--ink); font-size: var(--fs-ui); }
+  .asg-field::placeholder { color: var(--ink-4); }
+  .asg-field:focus { border-color: var(--accent); outline: none; }
+  .asg-field:disabled { color: var(--ink-3); background: var(--sunken); }
+  .asg-fold-head { display: inline-flex; align-items: center; gap: 4px; justify-self: start; height: 24px; padding: 0 4px; border-radius: var(--r-1); font-size: var(--fs-cap); font-weight: 600; color: var(--ink-2); cursor: pointer; }
+  .asg-fold-head:hover { background: var(--hover); color: var(--ink); }
+  .asg-phrase { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 26px; padding: 2px 8px; border-radius: 0 var(--r-1) var(--r-1) 0; font-size: var(--fs-cap); line-height: var(--lh-cap); text-align: left; color: var(--ink-2); cursor: pointer; }
+  .asg-phrase:not(:disabled):hover, .asg-phrase:focus-visible { background: var(--menu-hover); box-shadow: inset 2px 0 0 var(--accent); color: var(--ink); outline: none; }
+  .asg-target { display: grid; gap: 4px; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r-2); font-size: var(--fs-ui); }
+  .asg-candidate { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 8px; width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r-2); text-align: left; font-size: var(--fs-cap); line-height: var(--lh-cap); cursor: pointer; }
+  .asg-candidate:not(:disabled):hover { background: var(--hover); border-color: var(--line-2); }
+}

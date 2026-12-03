@@ -14,15 +14,15 @@ export const PERMISSIONS = [
 
 export type PermissionKey = (typeof PERMISSIONS)[number];
 
-// 관리 화면 탭이 있는 권한 - 묶음 권한과 참조 자료 관리는 관리 탭이 아직 없어 관리 화면을 열지 않는다(참조 자료 탭이 생기면 그 키를 더한다)
-export const ADMIN_TAB_PERMISSIONS: readonly PermissionKey[] = ["permission.manage", "directory.sync", "ai.admin", "system.view"];
+// 관리 화면 탭이 있는 권한 - 묶음 권한은 관리 탭이 없어 관리 화면을 열지 않는다. 참조 자료 관리는 사유 목록 탭을 연다
+export const ADMIN_TAB_PERMISSIONS: readonly PermissionKey[] = ["permission.manage", "directory.sync", "ai.admin", "system.view", "reference.manage"];
 
 // sysadmin은 permissions 목록이 비어 있어도 전부 가진다(백엔드 resolve와 같은 규칙)
 export function hasPermission(me: Me, key: string): boolean {
   return me.is_sysadmin || me.permissions.includes(key);
 }
 
-// 관리 화면은 관리 탭 권한 4개 중 하나라도 있으면 들어갈 수 있다(탭별 노출은 관리 화면이 다시 가린다)
+// 관리 화면은 관리 탭이 있는 권한 중 하나라도 있으면 들어갈 수 있다(탭별 노출은 관리 화면이 다시 가린다)
 export function canSeeAdmin(me: Me): boolean {
   return ADMIN_TAB_PERMISSIONS.some((key) => hasPermission(me, key));
 }

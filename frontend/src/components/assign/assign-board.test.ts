@@ -1,0 +1,380 @@
+// 배정 화면을 jsdom에 그려 가짜 API로 흐름을 본다 - 보낸 것만 화면이 먼저(K2), 거절은 그 칩만 되돌리고 뒤의 명령은 이어 간다,
+// revision 어긋남은 세 읽기를 다시 하고 이어 보낸다(K1 · N9-R12), 여러 개 D는 요청 하나, 입력 칸에서는 글쇠가 듣지 않는다.
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { AssignBoard } from "@/components/assign/assign-board";
+import { listToasts } from "@/components/ui/toast";
+import { ApiError } from "@/lib/api";
+import type { AsisDocument, GroupState, MappingOp, MappingRow, Mappings, MappingWrite, ResolvedTarget, TobeDocument } from "@/lib/api-assign";
+import type { Bundle } from "@/lib/api-bundles";
+import { clearBundleStore, putBundle, readBundleRevision } from "@/lib/bundle-store";
+import { LangProvider } from "@/lib/i18n";
+
+const api = vi.hoisted(() => ({
+  getBundleAsis: vi.fn(),
+  getBundleTobe: vi.fn(),
+  getBundleMappings: vi.fn(),
+  getTobeNodeLines: vi.fn(),
+  saveMappings: vi.fn(),
+  undoMappings: vi.fn(),
+  listJustificationPhrases: vi.fn(),
+}));
+vi.mock("@/lib/api-assign", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-assign")>()), ...api }));
+vi.mock("@/lib/api-bundles", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-bundles")>()), getBundle: vi.fn(() => new Promise(() => {})) }));
+
+const BUNDLE_ID = 7;
+const BUNDLE: Bundle = {
+  id: BUNDLE_ID, code: "BND-0007", title: "SYNTHETIC", output_lang: "en", my_role: "owner", n_asis_docs: 1, n_tobe_docs: 1,
+  progress: { groups: 3, assigned: 0 }, updated_at: "2026-12-04T09:00:00+09:00", default_justification: "Restructured into WI by task.", members: [], revision: 5,
+};
+const line = (id: number, text: string) => ({ id, kind: "sentence" as const, lang: "en" as const, text, number: null, icon_tokens: [], block_seq: id, xml_path: "" });
+const ASIS: AsisDocument[] = [
+  {
+    id: 1, doc_no: "SOP-QA-0101", version: "1.0", title: "Balance use",
+    groups: [101, 102, 103, 104, 105, 106].map((id, index) => ({ id, key: `7.${index + 1}`, heading_text: `Synthetic step ${index + 1}`, n_content_lines: 2, lines: [line(id * 10, `7.${index + 1} Synthetic step.`), line(id * 10 + 1, "Second line.")] })),
+  },
+];
+const TOBE: TobeDocument[] = [
+  {
+    id: 50, doc_no: "WI-QA-0201", version: "1.0", title: "Balance", kind: "WI",
+    nodes: [
+      { id: 1, parent_id: null, path: "ch2", level: "chapter", label: "Chapter 2", title: "Weighing", title_fallback: false, is_section: false, n_lines: 0, head_text: "" },
+      { id: 2, parent_id: 1, path: "ch2/2.1", level: "step", label: "2.1", title: "Record", title_fallback: false, is_section: true, n_lines: 2, head_text: "Record the weight." },
+      { id: 3, parent_id: 2, path: "ch2/2.1/A", level: "line", label: "A", title: "", title_fallback: false, is_section: false, n_lines: 1, head_text: "" },
+      { id: 4, parent_id: null, path: "ch3", level: "chapter", label: "Chapter 3", title: "Cleanup", title_fallback: false, is_section: true, n_lines: 1, head_text: "" },
+    ],
+  },
+];
+const GROUP_IDS = ASIS[0].groups.map((group) => group.id);
+
+const unassigned = (id: number): GroupState => ({ id, document_id: 1, state: "unassigned", targets: [], line_targets: null });
+const sentTo = (id: number, target: Omit<ResolvedTarget, "via" | "mapping_id">): GroupState => ({ id, document_id: 1, state: "assigned", targets: [{ ...target, via: "group", mapping_id: id * 2 }], line_targets: null });
+const mappings = (revision: number, groups: GroupState[] = GROUP_IDS.map(unassigned)): Mappings => ({
+  revision, rows: [], documents: [{ id: 1, targets: [] }], groups,
+  progress: { groups: groups.length, assigned: groups.filter((group) => group.state === "assigned").length, split: 0, partial: 0, unassigned: groups.filter((group) => group.state === "unassigned").length },
+});
+const row = (groupId: number, nodeId: number | null): MappingRow => ({
+  id: groupId * 2, source_kind: "group", source_id: groupId, target_kind: nodeId === null ? "deleted" : "node", target_node_id: nodeId, position: 0, justification_extra: "", change_summary: "",
+  unchanged_override: null, origin: "human", updated_by: "qa.member", updated_at: "2026-12-04T09:00:00+09:00",
+});
+/** 저장 요청 하나에 서버가 줄 법한 응답 - 보낸 묶음마다 그 대상으로 */
+function answer(revision: number, ops: MappingOp[]): MappingWrite {
+  const op = ops[0];
+  if (op.op !== "set") throw new Error("the fake server only answers set");
+  const target = op.targets[0];
+  const nodeId = target.kind === "node" ? target.node_id : null;
+  return {
+    revision: revision + 1, rows_deleted: [], documents: [],
+    rows_changed: op.sources.map((source) => row(source.id, nodeId)),
+    groups: op.sources.map((source) => sentTo(source.id, { kind: target.kind, node_id: nodeId })),
+  };
+}
+
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (error: unknown) => void;
+}
+function defer<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function ruleError(status: number, code: string): ApiError {
+  const error = new ApiError(status, code);
+  error.rule = { code };
+  return error;
+}
+
+let root: Root;
+let host: HTMLElement;
+const find = (testId: string) => host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+const chip = (groupId: number) => {
+  const el = find(`assign-group-${groupId}-chip`);
+  return { tone: el?.dataset.tone, text: el?.textContent?.trim(), isPending: el?.dataset.pending !== undefined };
+};
+const cursor = () => Number(host.querySelector<HTMLElement>("[data-cursor]")?.dataset.testid?.replace("assign-group-", ""));
+const flush = () => act(async () => {
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+});
+const click = (testId: string, init: MouseEventInit = {}) => act(async () => find(testId)?.dispatchEvent(new MouseEvent("click", { bubbles: true, ...init })));
+const press = (code: string, key: string, init: KeyboardEventInit = {}, target: EventTarget = document.body) =>
+  act(async () => {
+    target.dispatchEvent(new KeyboardEvent("keydown", { key, code, bubbles: true, cancelable: true, ...init }));
+  });
+const saveCalls = () => api.saveMappings.mock.calls.map(([, body]) => body as { revision: number; ops: MappingOp[] });
+
+async function mount() {
+  await act(async () => {
+    root.render(createElement(LangProvider, null, createElement(AssignBoard, { bundleId: BUNDLE_ID })));
+  });
+  await flush();
+}
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  Element.prototype.scrollIntoView = vi.fn();
+  for (const mock of Object.values(api)) mock.mockReset();
+  api.getBundleAsis.mockResolvedValue({ documents: ASIS });
+  api.getBundleTobe.mockResolvedValue({ documents: TOBE });
+  api.getBundleMappings.mockResolvedValue(mappings(5));
+  api.listJustificationPhrases.mockResolvedValue({ phrases: [] });
+  api.saveMappings.mockImplementation(async (_bundleId: number, body: { revision: number; ops: MappingOp[] }) => answer(body.revision, body.ops));
+  clearBundleStore();
+  putBundle(BUNDLE);
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+describe("AssignBoard", () => {
+  it("paints from the three reads sent side by side and hides line nodes", async () => {
+    await mount();
+
+    expect([api.getBundleAsis, api.getBundleTobe, api.getBundleMappings].map((mock) => mock.mock.calls.length)).toEqual([1, 1, 1]);
+    expect(GROUP_IDS.map((id) => chip(id).tone)).toEqual(Array(6).fill("unassigned"));
+    expect(find("assign-progress-unassigned")?.textContent).toContain("6");
+    expect(find("assign-doc-1-progress")?.textContent).toBe("0 / 6");
+    expect([find("assign-node-2"), find("assign-node-3")].map((el) => el !== null)).toEqual([true, false]); // 줄 마디 A는 숨긴다
+    expect(find("assign-panel-empty")).not.toBeNull();
+    expect(find("assign-recommend-empty")).toBeNull(); // 고른 묶음이 없으면 판 전체가 빈 화면이다
+  });
+
+  it("Enter shows the picked target and moves on before the answer, then draws what the server resolved", async () => {
+    // N9-AC1 · K2: 보낸 묶음의 칩과 커서 이동은 응답 전에, 진행 수는 응답으로
+    await mount();
+    const pending = defer<MappingWrite>();
+    api.saveMappings.mockReturnValueOnce(pending.promise);
+    await click("assign-group-101");
+    await click("assign-node-2");
+    expect(find("assign-picked-node")?.textContent).toContain("WI-QA-0201 › Chapter 2 › 2.1");
+
+    await press("Enter", "Enter");
+
+    expect(saveCalls()).toEqual([{ revision: 5, ops: [{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 2 }], origin: "human" }] }]);
+    expect(chip(101)).toEqual({ tone: "node", text: "Chapter 2 › 2.1", isPending: true });
+    expect(cursor()).toBe(102); // 다음 미배정으로
+    expect(find("assign-progress-assigned")?.textContent).toContain("0"); // 진행 수는 아직 서버 값
+
+    await act(async () => pending.resolve(answer(5, saveCalls()[0].ops)));
+    await flush();
+
+    expect(chip(101)).toEqual({ tone: "node", text: "Chapter 2 › 2.1", isPending: false });
+    expect(find("assign-progress-assigned")?.textContent).toContain("1");
+    expect(find("assign-node-2-count")?.textContent).toBe("1");
+    expect(readBundleRevision(BUNDLE_ID)).toBe(6);
+  });
+
+  it("the next unassigned group skips what was just sent while its answer is still out", async () => {
+    await mount();
+    const first = defer<MappingWrite>();
+    api.saveMappings.mockReturnValueOnce(first.promise);
+    await click("assign-group-102");
+    await click("assign-node-2");
+    await click("assign-do-assign"); // 102를 단추로 보낸다 - 그 자리에 머물고 답은 아직 오지 않았다
+    await click("assign-group-101");
+
+    await press("Enter", "Enter");
+
+    expect(cursor()).toBe(103); // 마지막으로 받은 상태로는 102도 미배정이지만 방금 보낸 것이라 건너뛴다
+    expect(saveCalls()).toHaveLength(1); // 둘째는 줄에 서 있다
+    expect([chip(101).isPending, chip(102).isPending]).toEqual([true, true]);
+
+    await act(async () => first.resolve(answer(5, saveCalls()[0].ops)));
+    await flush();
+
+    expect(saveCalls().map((call) => [call.revision, (call.ops[0] as { sources: { id: number }[] }).sources[0].id])).toEqual([[5, 102], [6, 101]]);
+    expect([chip(101).isPending, chip(102).isPending, chip(101).tone]).toEqual([false, false, "node"]);
+  });
+
+  it("a refused save puts only that chip back and the queued one still goes out", async () => {
+    // K2: 거절(4xx)되면 그 칩만 되돌리고 알린다 - 뒤에 줄 선 명령은 멈추지 않는다
+    await mount();
+    const refused = defer<MappingWrite>();
+    api.saveMappings.mockReturnValueOnce(refused.promise);
+    await click("assign-group-101");
+    await click("assign-node-2");
+    await press("Enter", "Enter"); // 101을 보내고 102로
+    await press("Enter", "Enter"); // 102도 보낸다 - 줄에 선다
+
+    await act(async () => refused.reject(ruleError(422, "line_target_not_open")));
+    await flush();
+
+    expect(chip(101)).toEqual({ tone: "unassigned", text: "Unassigned", isPending: false });
+    expect(listToasts()[0]?.text).toBe("A line (A · B) cannot be a target yet. Pick its section.");
+    expect(saveCalls()).toHaveLength(2);
+    expect(chip(102)).toEqual({ tone: "node", text: "Chapter 2 › 2.1", isPending: false });
+    expect(find("assign-queue-halted")).toBeNull();
+    expect(api.getBundleMappings).toHaveBeenCalledTimes(1); // 422는 다시 읽지 않는다
+  });
+
+  it("a revision conflict reads the three again, tells, and sends the same command with the new revision", async () => {
+    // K1 · N9-R12 · AC8: 늦게 보낸 쪽이 다시 읽고 자기 쓰기를 이어서 보낸다
+    await mount();
+    api.saveMappings.mockRejectedValueOnce(ruleError(409, "revision_conflict"));
+    // 다른 사람이 그 사이 103을 Chapter 3으로 보냈다
+    api.getBundleMappings.mockResolvedValue(mappings(9, GROUP_IDS.map((id) => (id === 103 ? sentTo(id, { kind: "node", node_id: 4 }) : unassigned(id)))));
+    await click("assign-group-101");
+    await click("assign-node-2");
+
+    await press("Enter", "Enter");
+    await flush();
+    await flush();
+
+    expect([api.getBundleAsis, api.getBundleTobe, api.getBundleMappings].map((mock) => mock.mock.calls.length)).toEqual([2, 2, 2]);
+    expect(listToasts()[0]?.text).toBe("Someone else changed this bundle. Reloaded.");
+    expect(saveCalls().map((call) => call.revision)).toEqual([5, 9]);
+    expect(saveCalls()[1].ops).toEqual(saveCalls()[0].ops);
+    expect([chip(101).text, chip(103).text]).toEqual(["Chapter 2 › 2.1", "Chapter 3"]);
+    expect(chip(101).isPending).toBe(false);
+  });
+
+  it("a send that cannot reach the server halts the queue until retry", async () => {
+    await mount();
+    api.saveMappings.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await click("assign-group-101");
+    await press("KeyD", "d");
+    await press("KeyJ", "j");
+    await press("KeyN", "n");
+    await flush();
+
+    expect(find("assign-queue-halted")).not.toBeNull();
+    expect(saveCalls()).toHaveLength(1);
+    expect([chip(101), chip(102)].map((item) => [item.tone, item.isPending])).toEqual([["deleted", true], ["na", true]]);
+
+    await click("assign-queue-retry");
+    await flush();
+
+    expect(saveCalls()).toHaveLength(3);
+    expect([chip(101), chip(102)].map((item) => [item.tone, item.isPending])).toEqual([["deleted", false], ["na", false]]);
+    expect(find("assign-queue-halted")).toBeNull();
+  });
+
+  it("Shift+J picks five groups and D sends them in one save; Ctrl+Z asks the server to undo", async () => {
+    // N9-AC4
+    await mount();
+    await click("assign-group-101");
+    for (let step = 0; step < 4; step += 1) await press("KeyJ", "J", { shiftKey: true });
+    expect(host.querySelectorAll("[data-selected]")).toHaveLength(5);
+    expect(find("assign-panel-count")?.textContent).toBe("Groups picked: 5");
+
+    await press("KeyD", "d");
+    await flush();
+
+    expect(saveCalls()).toHaveLength(1);
+    expect((saveCalls()[0].ops[0] as { sources: { id: number }[] }).sources.map((source) => source.id)).toEqual([101, 102, 103, 104, 105]);
+    expect([101, 105, 106].map((id) => chip(id).tone)).toEqual(["deleted", "deleted", "unassigned"]);
+    expect(cursor()).toBe(105); // D는 그 자리에 둔다
+
+    api.undoMappings.mockResolvedValue({ revision: 7, rows_changed: [], rows_deleted: [202, 204, 206, 208, 210], documents: [], groups: [101, 102, 103, 104, 105].map(unassigned) });
+    await press("KeyZ", "z", { ctrlKey: true });
+    await flush();
+
+    expect(api.undoMappings).toHaveBeenCalledWith(BUNDLE_ID, 6);
+    expect(GROUP_IDS.map((id) => chip(id).tone)).toEqual(Array(6).fill("unassigned"));
+  });
+
+  it("Ctrl+Enter adds a second target and clicking Assign stays on the group", async () => {
+    // N9-AC5 · R11: 클릭으로 보냈으면 그 자리에 둔다
+    await mount();
+    await click("assign-group-102");
+    await click("assign-node-2");
+    await click("assign-do-assign");
+    await flush();
+    expect(cursor()).toBe(102);
+
+    api.saveMappings.mockImplementationOnce(async (_bundleId: number, body: { revision: number }) => ({
+      revision: body.revision + 1, rows_changed: [], rows_deleted: [], documents: [],
+      groups: [{ id: 102, document_id: 1, state: "assigned", line_targets: null, targets: [{ kind: "node", node_id: 2, via: "group", mapping_id: 204 }, { kind: "node", node_id: 4, via: "group", mapping_id: 205 }] }],
+    }));
+    await click("assign-node-4");
+    await press("Enter", "Enter", { ctrlKey: true });
+    await flush();
+
+    expect(saveCalls()[1].ops[0]).toMatchObject({ op: "add", targets: [{ kind: "node", node_id: 4 }] });
+    expect(chip(102).text).toBe("2.1+1");
+    expect(cursor()).toBe(102);
+  });
+
+  it("Space opens the group, a clicked line is sent on its own, and Enter then stays in the group", async () => {
+    // N9-R9 · AC3: 줄을 고르면 그 줄 자신의 대상을 정한다 - 묶음 상태는 서버가 Split로 돌려준다
+    await mount();
+    await click("assign-group-101");
+    await press("Space", " ");
+    expect(find("assign-group-101-lines")).not.toBeNull();
+    api.saveMappings.mockImplementationOnce(async (_bundleId: number, body: { revision: number }) => ({
+      revision: body.revision + 1, rows_changed: [], rows_deleted: [], documents: [],
+      groups: [{ id: 101, document_id: 1, state: "split", targets: [], line_targets: { 1010: [], 1011: [{ kind: "node", node_id: 4, via: "line", mapping_id: 9 }] } }],
+    }));
+    await click("assign-line-1011");
+    await click("assign-node-4");
+
+    await press("Enter", "Enter");
+    await flush();
+
+    expect(saveCalls()[0].ops[0]).toMatchObject({ op: "set", sources: [{ kind: "line", id: 1011 }] });
+    expect(chip(101).tone).toBe("split");
+    expect(find("assign-line-1011-chip")?.textContent).toContain("Chapter 3");
+    expect(find("assign-line-1010-chip")).toBeNull();
+    expect(cursor()).toBe(101);
+    expect(find("assign-progress-split")?.textContent).toContain("1");
+  });
+
+  it("keys do nothing while typing, and Enter needs a section", async () => {
+    await mount();
+    await click("assign-group-101");
+    const search = find("assign-asis-search") as HTMLInputElement;
+
+    await press("KeyJ", "j", {}, search);
+    await press("KeyD", "d", {}, search);
+    expect([cursor(), saveCalls().length]).toEqual([101, 0]);
+
+    await press("Enter", "Enter"); // 고른 섹션도 추천도 없다
+    expect(saveCalls()).toHaveLength(0);
+    expect(listToasts()[0]?.text).toBe("Pick a section in the To-be tree first.");
+
+    await press("Slash", "/");
+    expect(document.activeElement).toBe(find("assign-tobe-search"));
+  });
+
+  it("a double-click on a section sends at once, and the document menu sends the whole document", async () => {
+    await mount();
+    await click("assign-group-103");
+    await act(async () => find("assign-node-4")?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    await flush();
+
+    expect(saveCalls()[0].ops[0]).toMatchObject({ op: "set", sources: [{ kind: "group", id: 103 }], targets: [{ kind: "node", node_id: 4 }] });
+    expect(cursor()).toBe(103);
+
+    // 문서째: 그 문서의 묶음이 물려받는다 - 서버가 푼 값(via document)을 흐린 칩으로 그린다
+    api.saveMappings.mockImplementationOnce(async (_bundleId: number, body: { revision: number }) => ({
+      revision: body.revision + 1, rows_changed: [], rows_deleted: [],
+      documents: [{ id: 1, targets: [{ kind: "node", node_id: 1, via: "document", mapping_id: 77 }] }],
+      groups: [104, 105].map((id) => ({ id, document_id: 1, state: "assigned", line_targets: null, targets: [{ kind: "node", node_id: 1, via: "document", mapping_id: 77 }] })),
+    }));
+    await click("assign-node-1");
+    await click("assign-doc-1-menu");
+    await act(async () => document.querySelector<HTMLElement>('[data-testid="assign-menu-document-1-assign"]')?.click());
+    await flush();
+
+    expect(saveCalls()[1].ops[0]).toMatchObject({ op: "set", sources: [{ kind: "document", id: 1 }], targets: [{ kind: "node", node_id: 1 }] });
+    const inherited = find("assign-group-104-chip");
+    expect([inherited?.dataset.inherited, inherited?.textContent]).toEqual(["document", "Chapter 2from document"]);
+    expect(find("assign-doc-1-chip")?.textContent).toContain("Chapter 2");
+    expect(find("assign-group-103-chip")?.dataset.inherited).toBeUndefined(); // 따로 보낸 묶음은 자기 칩
+  });
+});

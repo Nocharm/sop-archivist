@@ -1,0 +1,485 @@
+// 배정 화면의 순수 모델 - 고름(커서 · 범위 · 낱개), 다음 미배정 찾기, 칩 글, To-be 나무의 줄, 서버 풀이를 화면 상태에 넣기, 보낸 것의 낙관 칩.
+// 물려받기와 묶음 상태는 여기서 풀지 않는다 - 서버가 보낸 GroupState를 그대로 읽는다(G15). 여기 있는 것은 고르기 · 세기 · 글 짓기뿐이다.
+
+import type {
+  AsisDocument,
+  AsisGroup,
+  DocumentTargets,
+  GroupState,
+  MappingOp,
+  MappingOrigin,
+  MappingProgress,
+  MappingRow,
+  Mappings,
+  MappingWrite,
+  ResolvedTarget,
+  SourceRef,
+  TargetInput,
+  TargetKind,
+  TobeDocument,
+  TobeNode,
+} from "./api-assign";
+
+// --- As-is 목록 ---
+
+export interface GroupEntry {
+  group: AsisGroup;
+  document: AsisDocument;
+}
+
+/** 문서 · 묶음 차례로 편 묶음 목록 - 이동(J/K) · 범위 고르기 · 다음 미배정이 이 차례를 쓴다 */
+export function listGroupEntries(documents: readonly AsisDocument[]): GroupEntry[] {
+  return documents.flatMap((document) => document.groups.map((group) => ({ group, document })));
+}
+
+export const STATE_FILTERS = ["all", "unassigned", "split", "deleted"] as const;
+export type StateFilter = (typeof STATE_FILTERS)[number];
+
+function hasDeleted(state: GroupState): boolean {
+  if (state.line_targets !== null) return Object.values(state.line_targets).some((targets) => targets.some((target) => target.kind === "deleted"));
+  return state.targets.some((target) => target.kind === "deleted");
+}
+
+/** 거름에 걸리나 - 미배정에는 일부만 보낸 묶음(partial)도, 갈라짐에는 partial도 든다(둘 다 손볼 것이 남았다). 내용 줄이 없는 묶음은 전부에서만 보인다 */
+export function matchesStateFilter(state: GroupState | undefined, filter: StateFilter): boolean {
+  if (filter === "all") return true;
+  if (state === undefined || state.state === "empty") return false;
+  if (filter === "unassigned") return state.state === "unassigned" || state.state === "partial";
+  if (filter === "split") return state.state === "split" || state.state === "partial";
+  return hasDeleted(state);
+}
+
+/** 찾는 글이 묶음의 열쇠 · 머리 글 · 줄 글에 있나(대소문자 무시) - 빈 글이면 모두 */
+export function matchesGroupQuery(group: AsisGroup, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (needle === "") return true;
+  if (group.key.toLowerCase().includes(needle) || group.heading_text.toLowerCase().includes(needle)) return true;
+  return group.lines.some((line) => line.text.toLowerCase().includes(needle));
+}
+
+export function filterGroupEntries(entries: readonly GroupEntry[], states: ReadonlyMap<number, GroupState>, filter: StateFilter, query: string): GroupEntry[] {
+  if (filter === "all" && query.trim() === "") return entries as GroupEntry[];
+  return entries.filter(({ group }) => matchesStateFilter(states.get(group.id), filter) && matchesGroupQuery(group, query));
+}
+
+// --- 고름 ---
+
+export interface PickState {
+  /** 지금 묶음(커서) - 가운데 판이 이 묶음을 보인다 */
+  cursor: number | null;
+  /** 범위의 한쪽 끝 - Shift로 넓힐 때 여기서부터 */
+  anchor: number | null;
+  /** 고른 묶음들(커서 포함, 목록 차례) */
+  groups: readonly number[];
+  /** 커서 묶음 안에서 고른 줄들 - 있으면 보내는 대상은 묶음이 아니라 이 줄들이다 */
+  lines: readonly number[];
+  lineAnchor: number | null;
+}
+
+export const EMPTY_PICK: PickState = { cursor: null, anchor: null, groups: [], lines: [], lineAnchor: null };
+
+function pickRange(order: readonly number[], from: number, to: number): number[] {
+  const a = order.indexOf(from);
+  const b = order.indexOf(to);
+  if (a < 0 || b < 0) return b < 0 ? [] : [to];
+  return order.slice(Math.min(a, b), Math.max(a, b) + 1);
+}
+
+/** 묶음 하나만 고른다 */
+export function pickGroup(groupId: number): PickState {
+  return { cursor: groupId, anchor: groupId, groups: [groupId], lines: [], lineAnchor: null };
+}
+
+/** 커서를 delta만큼 옮긴다(J/K) - 목록 끝에서는 멈춘다. 커서가 없으면 첫 묶음 */
+export function moveCursor(pick: PickState, order: readonly number[], delta: number): PickState {
+  if (order.length === 0) return EMPTY_PICK;
+  const at = pick.cursor === null ? -1 : order.indexOf(pick.cursor);
+  const next = at < 0 ? 0 : Math.min(order.length - 1, Math.max(0, at + delta));
+  return pickGroup(order[next]);
+}
+
+/** 범위를 delta만큼 넓히거나 줄인다(Shift+J/K) - 닻은 그대로, 커서만 옮긴다 */
+export function extendPick(pick: PickState, order: readonly number[], delta: number): PickState {
+  if (pick.cursor === null || pick.anchor === null) return moveCursor(pick, order, delta);
+  const at = order.indexOf(pick.cursor);
+  if (at < 0) return moveCursor(pick, order, delta);
+  const cursor = order[Math.min(order.length - 1, Math.max(0, at + delta))];
+  return { cursor, anchor: pick.anchor, groups: pickRange(order, pick.anchor, cursor), lines: [], lineAnchor: null };
+}
+
+export interface ClickMods {
+  shift: boolean;
+  ctrl: boolean;
+}
+
+/** 묶음을 눌렀다 - 그냥이면 하나만, Shift면 닻부터 범위, Ctrl이면 낱개를 더하거나 뺀다 */
+export function clickGroup(pick: PickState, order: readonly number[], groupId: number, mods: ClickMods): PickState {
+  if (mods.shift && pick.anchor !== null) {
+    return { cursor: groupId, anchor: pick.anchor, groups: pickRange(order, pick.anchor, groupId), lines: [], lineAnchor: null };
+  }
+  if (mods.ctrl && pick.cursor !== null) {
+    const has = pick.groups.includes(groupId);
+    const groups = has ? pick.groups.filter((id) => id !== groupId) : order.filter((id) => id === groupId || pick.groups.includes(id));
+    if (groups.length === 0) return EMPTY_PICK;
+    const cursor = has ? (pick.cursor === groupId ? groups[groups.length - 1] : pick.cursor) : groupId;
+    return { cursor, anchor: groupId, groups, lines: [], lineAnchor: null };
+  }
+  return pickGroup(groupId);
+}
+
+/** 줄을 눌렀다 - 그 줄의 묶음이 커서가 되고, 줄은 그냥이면 하나, Shift면 범위, Ctrl이면 낱개. lineOrder는 그 묶음에서 고를 수 있는 줄(내용 줄) 차례 */
+export function clickLine(pick: PickState, groupId: number, lineOrder: readonly number[], lineId: number, mods: ClickMods): PickState {
+  const base = pick.cursor === groupId ? pick : { ...pickGroup(groupId) };
+  if (mods.shift && base.lineAnchor !== null) return { ...base, groups: [groupId], lines: pickRange(lineOrder, base.lineAnchor, lineId) };
+  if (mods.ctrl && base.lines.length > 0) {
+    const has = base.lines.includes(lineId);
+    const lines = has ? base.lines.filter((id) => id !== lineId) : lineOrder.filter((id) => id === lineId || base.lines.includes(id));
+    return { ...base, groups: [groupId], lines, lineAnchor: lineId };
+  }
+  return { cursor: groupId, anchor: groupId, groups: [groupId], lines: [lineId], lineAnchor: lineId };
+}
+
+/** 지금 고름이 보내는 As-is 대상 - 줄을 골랐으면 그 줄들, 아니면 고른 묶음들 */
+export function listPickSources(pick: PickState): SourceRef[] {
+  if (pick.lines.length > 0) return pick.lines.map((id) => ({ kind: "line", id }));
+  return pick.groups.map((id) => ({ kind: "group", id }));
+}
+
+/** 거름이 바뀌어 목록에서 사라진 것을 고름에서 뺀다 - 커서가 사라졌으면 고름을 비운다 */
+export function keepVisiblePick(pick: PickState, order: readonly number[]): PickState {
+  if (pick.cursor === null) return pick;
+  const visible = new Set(order);
+  if (!visible.has(pick.cursor)) return EMPTY_PICK;
+  if (pick.groups.every((id) => visible.has(id))) return pick;
+  return { ...pick, groups: pick.groups.filter((id) => visible.has(id)), anchor: pick.anchor !== null && visible.has(pick.anchor) ? pick.anchor : pick.cursor };
+}
+
+/**
+ * 다음 미배정 묶음(N9-R11) - 목록 차례로 from 다음부터(같은 문서 안, 끝이면 다음 문서), 끝에서 돌아오지 않는다.
+ * 마지막으로 받은 상태로 고르고, 방금 보낸 것(skip - 응답이 아직 오지 않았다)은 건너뛴다
+ */
+export function findNextUnassigned(order: readonly number[], states: ReadonlyMap<number, GroupState>, from: number | null, skip: ReadonlySet<number>): number | null {
+  const start = from === null ? 0 : order.indexOf(from) + 1;
+  for (let index = start; index < order.length; index += 1) {
+    const id = order[index];
+    if (!skip.has(id) && states.get(id)?.state === "unassigned") return id;
+  }
+  return null;
+}
+
+// --- To-be 마디 ---
+
+export interface NodeInfo {
+  node: TobeNode;
+  document: TobeDocument;
+  /** 문서 안 깊이(0부터) - 줄 마디를 뺀 나무에서 */
+  depth: number;
+  /** 찾기에 쓰는 소문자 글(라벨 · 제목 · 첫 줄) */
+  haystack: string;
+}
+
+export type NodeIndex = ReadonlyMap<number, NodeInfo>;
+
+export function buildNodeIndex(documents: readonly TobeDocument[]): Map<number, NodeInfo> {
+  const index = new Map<number, NodeInfo>();
+  for (const document of documents) {
+    for (const node of document.nodes) {
+      // nodes는 나무 차례라 윗마디가 먼저 온다
+      const parent = node.parent_id === null ? undefined : index.get(node.parent_id);
+      index.set(node.id, { node, document, depth: parent === undefined ? 0 : parent.depth + 1, haystack: `${node.label} ${node.title} ${node.head_text}`.toLowerCase() });
+    }
+  }
+  return index;
+}
+
+/** 1단계에서 보낼 수 있는 마디인가 - 줄 마디(A · B)를 뺀 모든 마디. 서버도 줄 마디를 거절한다(line_target_not_open) */
+export function isOpenTarget(node: TobeNode): boolean {
+  return node.level !== "line";
+}
+
+/** 마디의 화면 라벨 - 단계는 앞마디와 이어 `Chapter 2 › 2.1`, 그 밖에는 제 라벨 */
+export function formatNodeLabel(nodeId: number, index: NodeIndex): string {
+  const info = index.get(nodeId);
+  if (info === undefined) return `#${nodeId}`;
+  const parent = info.node.parent_id === null ? undefined : index.get(info.node.parent_id);
+  return info.node.level === "step" && parent !== undefined ? `${parent.node.label} › ${info.node.label}` : info.node.label;
+}
+
+/** 문서 번호까지 붙인 라벨 - `WI-QA-0201 › Chapter 2 › 2.1`(가운데 판의 대상 목록) */
+export function formatNodeLabelWithDoc(nodeId: number, index: NodeIndex): string {
+  const info = index.get(nodeId);
+  if (info === undefined) return `#${nodeId}`;
+  const head = info.document.doc_no || info.document.title;
+  return head ? `${head} › ${formatNodeLabel(nodeId, index)}` : formatNodeLabel(nodeId, index);
+}
+
+export type TobeRow = { type: "document"; document: TobeDocument; isOpen: boolean } | { type: "node"; info: NodeInfo };
+
+export interface TobeView {
+  /** 고른 To-be 문서(없으면 전부) */
+  documentIds: ReadonlySet<number> | null;
+  query: string;
+  /** 접어 둔 문서 */
+  closedDocuments: ReadonlySet<number>;
+}
+
+/** 오른쪽 나무의 줄 - 문서 머리와 그 아래 마디(줄 마디는 숨긴다). 찾는 글이 있으면 맞는 마디만(접힘과 상관없이) 보인다 */
+export function buildTobeRows(documents: readonly TobeDocument[], index: NodeIndex, view: TobeView): TobeRow[] {
+  const needle = view.query.trim().toLowerCase();
+  const rows: TobeRow[] = [];
+  for (const document of documents) {
+    if (view.documentIds !== null && !view.documentIds.has(document.id)) continue;
+    const isOpen = needle !== "" || !view.closedDocuments.has(document.id);
+    const nodes = isOpen
+      ? document.nodes.flatMap((node) => {
+          const info = isOpenTarget(node) ? index.get(node.id) : undefined;
+          return info !== undefined && (needle === "" || info.haystack.includes(needle)) ? [info] : [];
+        })
+      : [];
+    if (needle !== "" && nodes.length === 0) continue;
+    rows.push({ type: "document", document, isOpen });
+    for (const info of nodes) rows.push({ type: "node", info });
+  }
+  return rows;
+}
+
+// --- 칩 ---
+
+export type ChipTone = "unassigned" | "node" | "deleted" | "na" | "split" | "partial" | "empty";
+
+export interface Chip {
+  tone: ChipTone;
+  /** 마디 칩의 글(`Chapter 2 › 2.1` · `2.1`) */
+  label: string;
+  /** 대상이 더 있으면 그 수(`+1`) */
+  more: number;
+  /** 위에서 물려받았으면 어디서(흐린 칩) */
+  inherited: "document" | "group" | null;
+  /** 보냈지만 아직 응답이 오지 않았다 */
+  isPending: boolean;
+}
+
+const NO_CHIP: Omit<Chip, "tone"> = { label: "", more: 0, inherited: null, isPending: false };
+
+interface TargetText {
+  tone: ChipTone;
+  label: string;
+  more: number;
+}
+
+interface TargetLike {
+  kind: TargetKind;
+  node_id?: number | null;
+}
+
+/** 대상 목록 → 칩의 색과 글 - 하나면 긴 라벨(`Chapter 2 › 2.1`), 여럿이면 첫 대상의 짧은 라벨과 나머지 수(`2.1 +1`) */
+export function describeTargets(targets: readonly TargetLike[], index: NodeIndex): TargetText {
+  const first = targets[0];
+  if (first === undefined) return { tone: "unassigned", label: "", more: 0 };
+  if (first.kind !== "node" || first.node_id == null) return { tone: first.kind === "na" ? "na" : "deleted", label: "", more: 0 };
+  const more = targets.length - 1;
+  return { tone: "node", label: more > 0 ? (index.get(first.node_id)?.node.label ?? `#${first.node_id}`) : formatNodeLabel(first.node_id, index), more };
+}
+
+/** 응답 전에 화면이 먼저 보이는 것(K2) - 사람이 고른 대상 그대로 */
+export interface PendingPick {
+  mode: "set" | "add" | "clear";
+  targets: readonly TargetInput[];
+}
+
+function readInherited(targets: readonly ResolvedTarget[], own: "group" | "line"): "document" | "group" | null {
+  const via = targets[0]?.via;
+  if (via === undefined || via === own) return null;
+  return via === "document" ? "document" : "group";
+}
+
+function buildPendingChip(pending: PendingPick, known: readonly ResolvedTarget[], own: "group" | "line", index: NodeIndex): Chip {
+  // 지우기는 무엇을 물려받을지 서버만 안다 - 지금 칩을 흐리게 둔 채 응답을 기다린다
+  if (pending.mode === "clear") return { ...NO_CHIP, ...describeTargets(known, index), inherited: readInherited(known, own), isPending: true };
+  // 또 보내기는 이 대상 자신의 행 뒤에 붙는다 - 물려받은 것 위에 더하면 자기 행이 새로 생긴다
+  const ownTargets = pending.mode === "add" ? known.filter((target) => target.via === own) : [];
+  return { ...NO_CHIP, ...describeTargets([...ownTargets, ...pending.targets], index), isPending: true };
+}
+
+/** 묶음 줄의 상태 칩 - 서버가 보낸 상태와 대상을 그대로 그린다. pending이 있으면 사람이 고른 대상을 먼저 보인다 */
+export function buildGroupChip(state: GroupState | undefined, pending: PendingPick | undefined, index: NodeIndex): Chip {
+  if (pending !== undefined) return buildPendingChip(pending, state?.targets ?? [], "group", index);
+  if (state === undefined || state.state === "unassigned") return { ...NO_CHIP, tone: "unassigned" };
+  if (state.state === "empty" || state.state === "split" || state.state === "partial") return { ...NO_CHIP, tone: state.state };
+  // assigned - 줄 자신의 행으로 모두 같은 곳에 갔으면 그 대상을 보인다
+  const targets = state.line_targets === null ? state.targets : (Object.values(state.line_targets)[0] ?? []);
+  return { ...NO_CHIP, ...describeTargets(targets, index), inherited: state.line_targets === null ? readInherited(targets, "group") : null };
+}
+
+/** 그 묶음 안 줄의 대상 - 서버가 줄마다 풀어 보냈으면 그것, 아니면 모든 내용 줄이 묶음 머리와 같다(GroupState.line_targets의 뜻) */
+export function readLineTargets(state: GroupState | undefined, lineId: number): readonly ResolvedTarget[] {
+  if (state === undefined) return [];
+  return state.line_targets === null ? state.targets : (state.line_targets[String(lineId)] ?? []);
+}
+
+/** 펼친 묶음 안 줄의 칩 - 대상이 없으면 null(칩을 그리지 않는다) */
+export function buildLineChip(state: GroupState | undefined, lineId: number, pending: PendingPick | undefined, index: NodeIndex): Chip | null {
+  const targets = readLineTargets(state, lineId);
+  if (pending !== undefined) return buildPendingChip(pending, targets, "line", index);
+  if (targets.length === 0) return null;
+  return { ...NO_CHIP, ...describeTargets(targets, index), inherited: readInherited(targets, "line") };
+}
+
+/** 문서 줄의 칩 - 문서째 보낸 대상이 있을 때만 */
+export function buildDocumentChip(targets: readonly ResolvedTarget[] | undefined, pending: PendingPick | undefined, index: NodeIndex): Chip | null {
+  if (pending !== undefined && pending.mode !== "clear") return { ...NO_CHIP, ...describeTargets(pending.targets, index), isPending: true };
+  if (targets === undefined || targets.length === 0) return null;
+  return { ...NO_CHIP, ...describeTargets(targets, index), isPending: pending !== undefined };
+}
+
+// --- 서버 풀이를 화면 상태로 ---
+
+export interface MappingView {
+  rows: ReadonlyMap<number, MappingRow>;
+  /** As-is 대상(`group:12`) → 그 대상 자신의 행(position 차례) */
+  rowsBySource: ReadonlyMap<string, readonly MappingRow[]>;
+  groups: ReadonlyMap<number, GroupState>;
+  /** As-is 문서 → 문서째 보낸 대상 */
+  documents: ReadonlyMap<number, readonly ResolvedTarget[]>;
+}
+
+export function getSourceKey(source: SourceRef): string {
+  return `${source.kind}:${source.id}`;
+}
+
+function indexRows(rows: ReadonlyMap<number, MappingRow>): Map<string, MappingRow[]> {
+  const bySource = new Map<string, MappingRow[]>();
+  for (const row of rows.values()) {
+    const key = `${row.source_kind}:${row.source_id}`;
+    const list = bySource.get(key);
+    if (list) list.push(row);
+    else bySource.set(key, [row]);
+  }
+  for (const list of bySource.values()) list.sort((a, b) => a.position - b.position || a.id - b.id);
+  return bySource;
+}
+
+function indexDocuments(documents: readonly DocumentTargets[], base?: ReadonlyMap<number, readonly ResolvedTarget[]>): Map<number, readonly ResolvedTarget[]> {
+  const map = new Map(base);
+  for (const document of documents) map.set(document.id, document.targets);
+  return map;
+}
+
+export function buildMappingView(mappings: Mappings): MappingView {
+  const rows = new Map(mappings.rows.map((row) => [row.id, row]));
+  return { rows, rowsBySource: indexRows(rows), groups: new Map(mappings.groups.map((group) => [group.id, group])), documents: indexDocuments(mappings.documents) };
+}
+
+/** 저장 · 되돌리기 응답을 넣는다 - 바뀐 행과, 서버가 다시 푼 문서 · 묶음만 바꾼다 */
+export function applyMappingWrite(view: MappingView, write: MappingWrite): MappingView {
+  const rows = new Map(view.rows);
+  for (const id of write.rows_deleted) rows.delete(id);
+  for (const row of write.rows_changed) rows.set(row.id, row);
+  const groups = new Map(view.groups);
+  for (const group of write.groups) groups.set(group.id, group);
+  return { rows, rowsBySource: indexRows(rows), groups, documents: indexDocuments(write.documents, view.documents) };
+}
+
+/** 진행 수 - 서버가 보낸 상태를 센다(내용 줄이 없는 묶음은 빼고) */
+export function countProgress(states: Iterable<GroupState>): MappingProgress {
+  const progress: MappingProgress = { groups: 0, assigned: 0, split: 0, partial: 0, unassigned: 0 };
+  for (const state of states) {
+    if (state.state === "empty") continue;
+    progress.groups += 1;
+    progress[state.state] += 1;
+  }
+  return progress;
+}
+
+/** 문서마다 (배정 끝난 묶음, 묶음) 수 - 문서 줄의 진행 수 */
+export function countDocumentProgress(states: Iterable<GroupState>): Map<number, { assigned: number; groups: number }> {
+  const counts = new Map<number, { assigned: number; groups: number }>();
+  for (const state of states) {
+    if (state.state === "empty") continue;
+    const count = counts.get(state.document_id) ?? { assigned: 0, groups: 0 };
+    count.groups += 1;
+    if (state.state === "assigned") count.assigned += 1;
+    counts.set(state.document_id, count);
+  }
+  return counts;
+}
+
+/** 마디마다 그 마디로 간 As-is 묶음 수 - 묶음 하나는 마디마다 한 번만 센다(줄 여럿이 같은 마디로 가도) */
+export function countGroupsByNode(states: Iterable<GroupState>): Map<number, number> {
+  const counts = new Map<number, number>();
+  for (const state of states) {
+    if (state.state === "empty") continue;
+    const lists = state.line_targets === null ? [state.targets] : Object.values(state.line_targets);
+    const nodes = new Set<number>();
+    for (const targets of lists) for (const target of targets) if (target.node_id !== null) nodes.add(target.node_id);
+    for (const nodeId of nodes) counts.set(nodeId, (counts.get(nodeId) ?? 0) + 1);
+  }
+  return counts;
+}
+
+// --- 보내기 ---
+
+export type AssignCommand =
+  /** sources는 누른 때의 대상 - 칩의 낙관 표시와 "방금 보낸 것 건너뛰기"가 읽는다 */
+  | { type: "save"; ops: MappingOp[]; sources: readonly SourceRef[]; pick: PendingPick | null }
+  | { type: "undo" };
+
+export interface SendInput {
+  sources: readonly SourceRef[];
+  targets: readonly TargetInput[];
+  /** set = 바꾸기, add = 또 보내기(1:다) */
+  mode: "set" | "add";
+  justificationExtra: string;
+  origin: MappingOrigin;
+}
+
+/** 보내기 한 번 → 저장 명령 하나(여럿을 골랐어도 요청 하나, 되돌리기 한 번) */
+export function buildSendCommand({ sources, targets, mode, justificationExtra, origin }: SendInput): AssignCommand {
+  const extra = justificationExtra.trim();
+  const op: MappingOp = { op: mode, sources: [...sources], targets: [...targets], origin, ...(extra === "" ? {} : { justification_extra: extra }) };
+  return { type: "save", ops: [op], sources, pick: { mode, targets } };
+}
+
+export function buildClearCommand(sources: readonly SourceRef[]): AssignCommand {
+  return { type: "save", ops: [{ op: "clear", sources: [...sources] }], sources, pick: { mode: "clear", targets: [] } };
+}
+
+/** 대상 하나를 뺀다(1:다의 목록에서) - 남는 대상으로 다시 정한다(서버가 남는 행의 사유 · 요약을 지킨다). 마지막 하나면 지우기 */
+export function buildRemoveTargetCommand(source: SourceRef, rows: readonly MappingRow[], mappingId: number): AssignCommand {
+  const left = rows.filter((row) => row.id !== mappingId);
+  if (left.length === 0) return buildClearCommand([source]);
+  const targets: TargetInput[] = left.map((row) => (row.target_kind === "node" && row.target_node_id !== null ? { kind: "node", node_id: row.target_node_id } : { kind: row.target_kind === "na" ? "na" : "deleted" }));
+  return { type: "save", ops: [{ op: "set", sources: [source], targets }], sources: [source], pick: { mode: "set", targets } };
+}
+
+/** 사유를 고친다 - 그 행만(칩은 그대로라 낙관 표시가 없다) */
+export function buildEditExtraCommand(mappingId: number, justificationExtra: string): AssignCommand {
+  return { type: "save", ops: [{ op: "edit", mapping_id: mappingId, justification_extra: justificationExtra.trim() }], sources: [], pick: null };
+}
+
+/** 줄 선 명령들 → 대상마다 마지막으로 고른 것(칩이 그릴 낙관 표시) */
+export function listPendingPicks(commands: Iterable<AssignCommand>): Map<string, PendingPick> {
+  const pending = new Map<string, PendingPick>();
+  for (const command of commands) {
+    if (command.type !== "save" || command.pick === null) continue;
+    for (const source of command.sources) pending.set(getSourceKey(source), command.pick);
+  }
+  return pending;
+}
+
+/** 줄 선 명령이 보낸 묶음들 - 다음 미배정을 찾을 때 건너뛴다 */
+export function listPendingGroupIds(commands: Iterable<AssignCommand>): Set<number> {
+  const ids = new Set<number>();
+  for (const command of commands) {
+    if (command.type !== "save") continue;
+    for (const source of command.sources) if (source.kind === "group") ids.add(source.id);
+  }
+  return ids;
+}
+
+/** 덧붙일 사유의 고르는 목록 - 친 글이 든 것만(대소문자 무시), 받은 차례(최근에 쓴 것부터) 그대로 limit개 */
+export function filterPhrases<T extends { text: string }>(phrases: readonly T[], typed: string, limit = 8): T[] {
+  const needle = typed.trim().toLowerCase();
+  const found = needle === "" ? phrases : phrases.filter((phrase) => phrase.text.toLowerCase().includes(needle) && phrase.text.toLowerCase() !== needle);
+  return found.slice(0, limit);
+}

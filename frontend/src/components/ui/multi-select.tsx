@@ -1,0 +1,97 @@
+// 여러 값을 고르는 드롭다운 - Select와 같은 트리거 모양에 떠 있는 목록(Menu listbox)을 쓰고, 항목을 눌러도 닫히지 않는다(여럿을 이어 고른다).
+// 아무것도 고르지 않은 것이 "전부"다. 글자를 치면 그 글자로 시작하는 항목으로 간다(Menu의 타이프어헤드). 항목 testid는 `${testId}-option-${value}`.
+"use client";
+
+import { Check, ChevronDown, X } from "lucide-react";
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+
+import { Menu } from "@/components/ui/menu";
+
+export interface MultiSelectOption<V extends string> {
+  value: V;
+  label: ReactNode;
+}
+
+interface MultiSelectProps<V extends string> {
+  /** 고른 값들 - 비어 있으면 전부 */
+  values: readonly V[];
+  options: readonly MultiSelectOption<V>[];
+  onChange: (values: V[]) => void;
+  testId: string;
+  ariaLabel: string;
+  /** 아무것도 고르지 않았을 때 트리거의 글("All documents") */
+  allLabel: string;
+  /** 고른 것을 모두 푸는 항목의 글 */
+  clearLabel: string;
+  disabled?: boolean;
+  className?: string;
+}
+
+export function MultiSelect<V extends string>({ values, options, onChange, testId, ariaLabel, allLabel, clearLabel, disabled = false, className = "" }: MultiSelectProps<V>) {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const listId = useId();
+  const picked = options.filter((option) => values.includes(option.value));
+
+  function toggle(value: V) {
+    // 목록 차례를 지킨다 - 고른 차례가 아니라
+    onChange(options.filter((option) => (option.value === value ? !values.includes(value) : values.includes(option.value))).map((option) => option.value));
+  }
+
+  function handleTriggerKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      setOpen(true);
+    }
+  }
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        role="combobox"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-label={ariaLabel}
+        data-testid={testId}
+        data-count={picked.length}
+        disabled={disabled}
+        className={`select-trigger sm ${className}`}
+        onClick={() => setOpen((current) => !current)}
+        onKeyDown={handleTriggerKeyDown}
+      >
+        <span className="select-value">
+          {picked.length === 0 ? allLabel : picked[0].label}
+          {picked.length > 1 && <span className="ml-1 tabular-nums text-ink-3">+{picked.length - 1}</span>}
+        </span>
+        <ChevronDown size={14} strokeWidth={1.5} className="select-chevron" aria-hidden />
+      </button>
+      {open && (
+        <Menu anchorRef={triggerRef} onClose={() => setOpen(false)} testId={`${testId}-list`} role="listbox" matchAnchorWidth id={listId} label={ariaLabel}>
+          <div aria-multiselectable="true" className="contents">
+            {options.map((option) => {
+              const isSelected = values.includes(option.value);
+              return (
+                <button key={option.value} type="button" role="option" aria-selected={isSelected} data-testid={`${testId}-option-${option.value}`} className="menu-item opt" onClick={() => toggle(option.value)}>
+                  <span className="min-w-0 flex-1">{option.label}</span>
+                  {isSelected && <Check size={14} strokeWidth={1.5} className="check" aria-hidden />}
+                </button>
+              );
+            })}
+            {picked.length > 0 && (
+              <>
+                <div className="menu-sep" role="separator" />
+                <button type="button" role="option" aria-selected={false} data-testid={`${testId}-clear`} className="menu-item" onClick={() => onChange([])}>
+                  <X size={14} strokeWidth={1.5} aria-hidden />
+                  {clearLabel}
+                </button>
+              </>
+            )}
+          </div>
+        </Menu>
+      )}
+    </>
+  );
+}

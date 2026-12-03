@@ -1,7 +1,7 @@
 // 관리 화면 - 왼쪽 세로 메뉴(권한 아래 역할·부여·기록·조회를 펼쳐 둔다)와 오른쪽 본문. 권한 없는 탭은 렌더하지 않고, 탭이 하나도 없으면 홈으로 보낸다.
 "use client";
 
-import { Activity, Bot, RefreshCw, ShieldCheck, type LucideIcon } from "lucide-react";
+import { Activity, Bot, MessageSquareText, RefreshCw, ShieldCheck, type LucideIcon } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
@@ -11,11 +11,12 @@ import { AccessRoles } from "@/components/admin/access-roles";
 import { AiPanel } from "@/components/admin/ai-panel";
 import { BatchRunsPanel } from "@/components/admin/batch-runs-panel";
 import { HrSyncPanel } from "@/components/admin/hr-sync-panel";
+import { JustificationsPanel } from "@/components/admin/justifications-panel";
 import { hasPermission, type PermissionKey } from "@/lib/access";
 import { useI18n } from "@/lib/i18n";
 import { useMe } from "@/lib/session";
 
-type AdminTabKey = "access" | "directory" | "batch" | "ai";
+type AdminTabKey = "access" | "directory" | "batch" | "ai" | "justifications";
 type AccessSubKey = "roles" | "grants" | "audit";
 
 interface AdminTab {
@@ -30,13 +31,15 @@ const ADMIN_TABS: AdminTab[] = [
   { key: "directory", permission: "directory.sync", Icon: RefreshCw },
   { key: "batch", permission: "system.view", Icon: Activity },
   { key: "ai", permission: "ai.admin", Icon: Bot },
+  { key: "justifications", permission: "reference.manage", Icon: MessageSquareText },
 ];
 
-// 왼쪽 메뉴의 묶음 - 권한 · 운영. 참조 자료(템플릿 · 아이콘 사전 · 공장/기기 · 사유 · 씨앗)는 그 모듈이 묶음과 탭을 더한다
-type NavGroup = "people" | "ops";
+// 왼쪽 메뉴의 묶음 - 권한 · 운영 · 참조 자료. 참조 자료에는 지금 사유 목록이 있고, 템플릿 · 아이콘 사전 · 공장/기기 · 씨앗은 그 모듈이 탭을 더한다
+type NavGroup = "people" | "ops" | "reference";
 const NAV_GROUPS: readonly { group: NavGroup; tabs: readonly AdminTabKey[] }[] = [
   { group: "people", tabs: ["access"] },
   { group: "ops", tabs: ["directory", "batch", "ai"] },
+  { group: "reference", tabs: ["justifications"] },
 ];
 
 const ACCESS_SUBS: AccessSubKey[] = ["roles", "grants", "audit"];
@@ -159,6 +162,7 @@ function AdminContent() {
           {activeTab.key === "directory" && <HrSyncPanel />}
           {activeTab.key === "batch" && <BatchRunsPanel />}
           {activeTab.key === "ai" && <AiPanel />}
+          {activeTab.key === "justifications" && <JustificationsPanel />}
         </div>
       </div>
     </div>

@@ -16,7 +16,14 @@ import { useRouteBundleId } from "@/lib/use-route-bundle-id";
 
 type OpenModal = "edit" | "members" | null;
 
-export function BundleStage({ testId, children }: { testId: string; children: ReactNode }) {
+interface BundleStageProps {
+  testId: string;
+  children: ReactNode;
+  /** 단계 내용이 남은 높이를 채운다 - 칸마다 따로 굴리는 화면(Assign)에서. 기본은 화면 전체가 굴린다 */
+  fill?: boolean;
+}
+
+export function BundleStage({ testId, children, fill = false }: BundleStageProps) {
   const { t } = useI18n();
   const bundleId = useRouteBundleId();
   const { bundle, error, reload } = useBundle(bundleId);
@@ -33,7 +40,7 @@ export function BundleStage({ testId, children }: { testId: string; children: Re
   }
 
   return (
-    <div className="dense min-h-full bg-surface" data-testid={testId}>
+    <div className={`dense bg-surface ${fill ? "stage-fill" : "min-h-full"}`} data-testid={testId}>
       <div className="flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-[var(--pad)] py-2">
         <span className="font-mono text-[12px] text-ink-3" data-testid="bundle-code">
           {bundle.code}

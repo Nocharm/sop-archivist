@@ -39,8 +39,8 @@ describe("access", () => {
     expect(canSeeAdmin({ ...BASE_ME, permissions: ["bundle.create"] })).toBe(false);
   });
 
-  it("admin stays closed for reference data until its tabs arrive", () => {
-    expect(canSeeAdmin({ ...BASE_ME, permissions: ["reference.manage"] })).toBe(false);
+  it("admin opens for reference data now that the justification list is there", () => {
+    expect(canSeeAdmin({ ...BASE_ME, permissions: ["reference.manage"] })).toBe(true);
   });
 
   it("admin hidden without permissions", () => {
