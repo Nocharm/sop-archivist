@@ -222,3 +222,25 @@ def test_t5_bundle_icons_are_for_members_and_the_dictionary_for_reference_manage
         ("delete", f"/api/admin/icons/{md5}"), ("post", f"/api/admin/icons/{md5}/dismiss"), ("get", f"/api/admin/icons/{md5}/image"),
     ):
         assert client.request(method, path, headers=OWNER).status_code == 403, path
+
+
+def test_dictionary_kinds_are_not_counted_as_icons_outside_the_template(client: TestClient) -> None:
+    # N05 참고 값(템플릿 밖 아이콘)은 사전에 있는 종류를 빼고, 사전이 바뀌면 문서 목록을 읽을 때 다시 매긴다
+    response = client.post(
+        "/api/admin/templates", data={"kind": "SOP"},
+        files={"file": (synthetic_tobe.TEMPLATE_FILE_NAMES["SOP"], synthetic_tobe.TEMPLATE_BUILDERS["SOP"](), DOCX_TYPE)},
+        headers=ADMIN,
+    )
+    assert response.status_code == 201, response.text
+    bundle = create_bundle(client)
+    wi = _upload(client, bundle["id"], synthetic_tobe.build_tobe_wi(), synthetic_tobe.TOBE_WI_FILE_NAME, "tobe")
+
+    def odd() -> int:
+        listed = client.get(f"/api/bundles/{bundle['id']}/documents", headers=OWNER).json()["documents"]
+        return next(row for row in listed if row["id"] == wi["id"])["template"]["odd_icons"]
+
+    assert odd() == 3
+    md5 = _safety_md5()
+    assert _name(client, bundle["id"], md5, name_en="Safety").status_code == 200
+    assert client.post("/api/admin/icons", json={"md5": md5, "name_en": "Safety"}, headers=ADMIN).status_code == 201
+    assert odd() == 2

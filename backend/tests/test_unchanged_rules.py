@@ -216,3 +216,33 @@ def test_a_written_summary_reads_changed_even_if_the_machine_says_same() -> None
     assert read_effective_state(_Row(None, "Wording."), same) == "changed"
     assert read_effective_state(_Row(None, "   "), same) == "same"
     assert read_effective_state(_Row("unchanged", "Wording."), same) == "same"
+
+
+# --- 아이콘 토큰을 이름째 견준다(N6-R8) ---
+
+ICON_A, ICON_B = "a" * 32, "b" * 32
+GLOVES = "Wear gloves when handling the reagent."
+
+
+def _icon_line(line_id: int | None, md5: str, names: dict[str, str], *, number_len: int = 0, text: str = GLOVES) -> CompareLine:
+    return make_compare_line(line_id, "en", text, number_len, icon_tokens=[{"at": 0, "md5": md5}], names=names)
+
+
+def test_icons_with_the_same_name_compare_equal_even_across_pictures() -> None:
+    names = {ICON_A: "Caution", ICON_B: "Caution"}
+
+    assert _judge([_icon_line(1, ICON_A, names)], [_icon_line(None, ICON_B, names)])[0] == "same"
+
+
+def test_icons_with_different_names_or_unnamed_pictures_make_the_line_changed() -> None:
+    assert _judge([_icon_line(1, ICON_A, {ICON_A: "Caution"})], [_icon_line(None, ICON_B, {ICON_B: "Safety"})])[0] == "changed"
+    assert _judge([_icon_line(1, ICON_A, {})], [_icon_line(None, ICON_B, {})])[0] == "changed"  # 이름 없는 토큰끼리는 MD5로
+    assert _judge([_icon_line(1, ICON_A, {})], [_icon_line(None, ICON_A, {})])[0] == "same"
+    assert _judge([_icon_line(1, ICON_A, {ICON_A: "Caution"})], _lines(GLOVES))[0] == "changed"  # ⚠ 장갑 착용 ≠ 장갑 착용
+
+
+def test_an_icon_before_the_number_stays_after_the_number_range() -> None:
+    asis = _icon_line(1, ICON_A, {ICON_A: "Caution"}, number_len=5, text="7.4.1 " + GLOVES)
+
+    assert asis.key == f"[Caution] {GLOVES[:-1]}"
+    assert asis.text == "7.4.1 " + GLOVES  # 비교 보기는 줄 글 그대로

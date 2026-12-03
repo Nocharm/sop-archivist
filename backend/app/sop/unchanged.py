@@ -5,10 +5,12 @@ As-is 쪽은 그 매핑의 As-is 대상(문서 · 묶음 · 줄) 아래 내용 �
 마디가 든 줄이다 — 갈라진 묶음이면 이 대상으로 간 줄만 든다. 보이는 언어(`asis_groups.pick_visible_lines`)의 내용 줄(`is_content_line`)만
 쓴다. To-be 쪽은 대상 마디와 그 아래 마디 전부(`tobe_tree.list_subtree_nodes`)의 제목과 줄이다 — 섹션 제목(Chapter · 단계 · 조항 · 부분)은
 나무에 줄이 아니라 마디 제목으로 있어, 제목 줄인 As-is 줄이 견줄 곳이 되게 마디 제목도 To-be 줄로 싣는다(줄 마디의 제목은 그 줄 글과
-같아 싣지 않는다). 그림 · 캡션 · 글 없는 줄은 뺀다. 원문 글은 로그에 남기지 않는다.
+같아 싣지 않는다). 그림 · 캡션 · 글 없는 줄은 뺀다. 글 속 아이콘은 이름째(없으면 MD5로) 견준다(N6-R8, 견줄 글은
+`icon_rules.build_compare_text`). 원문 글은 로그에 남기지 않는다.
 """
 
 from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Mapping as MappingOf
 from dataclasses import dataclass
 
 from pydantic import BaseModel
@@ -17,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sop.asis_groups import is_content_line, pick_visible_lines
 from app.sop.constants import ASIS_SIDE, OUTPUT_LANGS, SOURCE_DOCUMENT, SOURCE_GROUP, SOURCE_LINE, TARGET_NODE
+from app.sop.icon_dictionary import load_icon_names
 from app.sop.mapping_rules import MappingRow, SourceKey, SourceRef, index_rows, resolve_targets
 from app.sop.models import AsisGroup, AsisLine, Document, Mapping, TobeLine, TobeNode
 from app.sop.segment import has_visible_char
@@ -205,14 +208,16 @@ async def _find_source_documents(session: AsyncSession, keys: Collection[SourceK
     return found
 
 
-async def _load_asis(session: AsyncSession, bundle_id: int, output_lang: str, document_ids: Collection[int] | None) -> dict[int, list[_AsisRef]]:
+async def _load_asis(
+    session: AsyncSession, bundle_id: int, output_lang: str, document_ids: Collection[int] | None, names: MappingOf[str, str]
+) -> dict[int, list[_AsisRef]]:
     """문서마다 보이는 내용 줄(문서 차례) — 묶음마다 보이는 언어를 고르고(pick_visible_lines) 내용 줄(is_content_line)만 남긴다."""
     if document_ids is not None and not document_ids:
         return {}
     query = (
         select(
             AsisLine.id, AsisLine.document_id, AsisLine.group_id, AsisLine.kind, AsisLine.lang, AsisLine.text,
-            AsisLine.number_hidden_len, AsisLine.is_noise,
+            AsisLine.number_hidden_len, AsisLine.is_noise, AsisLine.icon_tokens,
         )
         .join(Document, Document.id == AsisLine.document_id)
         .where(
@@ -237,13 +242,17 @@ async def _load_asis(session: AsyncSession, bundle_id: int, output_lang: str, do
     for row in rows:
         if row.id in shown:
             by_doc.setdefault(row.document_id, []).append(_AsisRef(
-                line=make_compare_line(row.id, row.lang, row.text, row.number_hidden_len),
+                line=make_compare_line(
+                    row.id, row.lang, row.text, row.number_hidden_len, icon_tokens=row.icon_tokens or (), names=names,
+                ),
                 group_id=row.group_id, document_id=row.document_id,
             ))
     return by_doc
 
 
-async def _load_tobe(session: AsyncSession, node_ids: Collection[int]) -> tuple[dict[int, _Node], dict[int, list[CompareLine]]]:
+async def _load_tobe(
+    session: AsyncSession, node_ids: Collection[int], names: MappingOf[str, str]
+) -> tuple[dict[int, _Node], dict[int, list[CompareLine]]]:
     """대상 마디가 든 To-be 문서의 마디 전부와 마디마다 견줄 줄(문서 차례)."""
     if not node_ids:
         return {}, {}
@@ -263,13 +272,15 @@ async def _load_tobe(session: AsyncSession, node_ids: Collection[int]) -> tuple[
     }
     node_lines: dict[int, list[CompareLine]] = {}
     for row in await session.execute(
-        select(TobeLine.id, TobeLine.node_id, TobeLine.lang, TobeLine.kind, TobeLine.text)
+        select(TobeLine.id, TobeLine.node_id, TobeLine.lang, TobeLine.kind, TobeLine.text, TobeLine.icon_tokens)
         .join(TobeNode, TobeNode.id == TobeLine.node_id)
         .where(TobeNode.document_id.in_(document_ids), TobeLine.kind.not_in(TOBE_SKIPPED_KINDS))
         .order_by(TobeLine.order_index, TobeLine.id)
     ):
         if has_visible_char(row.text):
-            node_lines.setdefault(row.node_id, []).append(make_compare_line(row.id, row.lang, row.text, node_id=row.node_id))
+            node_lines.setdefault(row.node_id, []).append(make_compare_line(
+                row.id, row.lang, row.text, node_id=row.node_id, icon_tokens=row.icon_tokens or (), names=names,
+            ))
     return nodes, node_lines
 
 
@@ -279,8 +290,9 @@ async def load_compare_inputs(
     """judged 행들을 견줄 재료 — rows는 묶음의 매핑 행 전부(물려받기를 풀려면 모두 있어야 한다)."""
     judged = [row for row in judged if row.target_kind == TARGET_NODE and row.target_node_id is not None]
     keys = {(row.source_kind, row.source_id) for row in judged}
-    asis = await _load_asis(session, bundle_id, output_lang, await _find_source_documents(session, keys)) if keys else {}
-    nodes, node_lines = await _load_tobe(session, {row.target_node_id for row in judged if row.target_node_id is not None})
+    names = await load_icon_names(session, bundle_id, output_lang) if judged else {}  # 견줄 글의 아이콘 이름(N6-R8)
+    asis = await _load_asis(session, bundle_id, output_lang, await _find_source_documents(session, keys), names) if keys else {}
+    nodes, node_lines = await _load_tobe(session, {row.target_node_id for row in judged if row.target_node_id is not None}, names)
     return CompareInputs(rows, asis, nodes, node_lines)
 
 

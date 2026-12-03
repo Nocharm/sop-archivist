@@ -52,6 +52,7 @@ READY_STATUS = "ready"
 MAX_PLACES = 2  # 판의 줄마다 보이는 처음 나온 자리 수(N6-R5)
 PLACE_JOINER = " › "
 EVENT_NAME = "icons.name"
+FIGURE_KIND = "figure"  # To-be 그림 줄의 토큰은 큰 그림 자리(at 0)라 아이콘으로 세지 않는다
 CANDIDATE_BUNDLE = "bundle"  # 관리 후보의 출처 — 묶음에서 붙인 이름(템플릿 씨앗은 ICON_ORIGIN_TEMPLATE)
 
 
@@ -67,7 +68,8 @@ class _Kind:
 
 
 async def _collect_occurrences(session: AsyncSession, bundle_id: int) -> dict[str, _Kind]:
-    """묶음의 읽은 As-is · To-be 문서 줄 토큰을 문서 차례(As-is 먼저)로 센다 — 종류마다 나온 수 · 처음 나온 자리 둘 · 그림을 읽을 문서."""
+    """묶음의 읽은 As-is · To-be 문서 줄 토큰을 문서 차례(As-is 먼저)로 센다 — 종류마다 나온 수 · 처음 나온 자리 둘 · 그림을 읽을 문서.
+    To-be 그림 줄의 토큰(큰 그림 자리)은 세지 않는다."""
     documents = list(await session.execute(
         select(Document.id, Document.side, Document.doc_no, Document.file_name)
         .where(Document.bundle_id == bundle_id, Document.status == READY_STATUS)
@@ -124,7 +126,7 @@ async def _collect_occurrences(session: AsyncSession, bundle_id: int) -> dict[st
         for line in await session.execute(
             select(TobeLine.node_id, TobeLine.icon_tokens, TobeNode.document_id)
             .join(TobeNode, TobeNode.id == TobeLine.node_id)
-            .where(TobeNode.document_id.in_(tobe_ids))
+            .where(TobeNode.document_id.in_(tobe_ids), TobeLine.kind != FIGURE_KIND)
             .order_by(TobeNode.document_id, TobeLine.order_index, TobeLine.id)
         ):
             if line.icon_tokens:
@@ -133,11 +135,26 @@ async def _collect_occurrences(session: AsyncSession, bundle_id: int) -> dict[st
     return kinds
 
 
-async def count_unnamed_icons(session: AsyncSession, bundle: Bundle) -> int:
-    """그 묶음에 나온 아이콘 종류 가운데 이름(묶음 · 사전)이 없는 수 — 상단 알림 · 남은 일 · Info 시트."""
-    kinds = await _collect_occurrences(session, bundle.id)
-    names = await load_icon_names(session, bundle.id, bundle.output_lang)
-    return sum(1 for md5 in kinds if md5 not in names)
+async def load_bundle_icon_md5s(session: AsyncSession, bundle_id: int) -> set[str]:
+    """그 묶음의 읽은 As-is · To-be 줄에 나온 아이콘 종류 — 자리를 셈하지 않는 가벼운 읽기(남은 일 · Excel)."""
+    ready = (Document.bundle_id == bundle_id) & (Document.status == READY_STATUS)
+    asis = await session.scalars(
+        select(AsisLine.icon_tokens).join(Document, Document.id == AsisLine.document_id).where(ready, Document.side == ASIS_SIDE)
+    )
+    tobe = await session.scalars(
+        select(TobeLine.icon_tokens)
+        .join(TobeNode, TobeNode.id == TobeLine.node_id)
+        .join(Document, Document.id == TobeNode.document_id)
+        .where(ready, Document.side == TOBE_SIDE, TobeLine.kind != FIGURE_KIND)
+    )
+    return {str(token.get("md5", "")) for tokens in (*asis, *tobe) for token in tokens or ()}
+
+
+async def count_unnamed_icons(session: AsyncSession, bundle: Bundle, names: Mapping[str, str] | None = None) -> int:
+    """그 묶음에 나온 아이콘 종류 가운데 이름(묶음 · 사전)이 없는 수 — 남은 일 · Info 시트. names를 주면 다시 읽지 않는다."""
+    if names is None:
+        names = await load_icon_names(session, bundle.id, bundle.output_lang)
+    return sum(1 for md5 in await load_bundle_icon_md5s(session, bundle.id) if md5 not in names)
 
 
 # --- 묶음 아이콘 판 (N6-R5) ---
