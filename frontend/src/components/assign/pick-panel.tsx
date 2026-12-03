@@ -42,6 +42,10 @@ interface PickPanelProps {
   recommendLoading: boolean;
   /** Enter가 첫 추천으로 보내는가(이 묶음에서 나무로 고른 섹션이 없다) */
   enterOnFirst: boolean;
+  /** AI가 고른 묶음을 삭제될 듯하다고 했다 - Deleted? 칩(N12-R7) */
+  deletedHint: boolean;
+  /** AI 순위를 기다리는 중 */
+  aiPending: boolean;
   bundleJustification: string;
   extraDraft: string;
   phrases: readonly Phrase[];
@@ -54,6 +58,8 @@ interface PickPanelProps {
   onNa: () => void;
   onClear: () => void;
   onPickCandidate: (candidate: RecommendCandidate) => void;
+  /** Deleted? 칩 - Deleted로 보낸다(출처 ai) */
+  onDeletedHint: () => void;
   onRemoveTarget: (mappingId: number) => void;
   onEditExtra: (mappingId: number, text: string) => void;
   /** 대상 행마다 덧붙이는 것(바뀌지 않음 - 칩 · Compare · Change summary) */
@@ -92,7 +98,7 @@ export function PickPanel(props: PickPanelProps) {
               <p className="asg-clamp text-[13px] text-ink-2">{subject.entry.group.heading_text}</p>
             </header>
 
-            <RecommendList candidates={props.candidates} failed={props.recommendFailed} loading={props.recommendLoading} enterOnFirst={props.enterOnFirst} nodeIndex={nodeIndex} disabled={!canWrite} onPick={props.onPickCandidate} />
+            <RecommendList candidates={props.candidates} failed={props.recommendFailed} loading={props.recommendLoading} enterOnFirst={props.enterOnFirst} nodeIndex={nodeIndex} disabled={!canWrite} deletedHint={props.deletedHint} aiPending={props.aiPending} onPick={props.onPickCandidate} onDeletedHint={props.onDeletedHint} />
 
             <div className="grid gap-1.5">
               <div className="flex min-w-0 items-center gap-2">

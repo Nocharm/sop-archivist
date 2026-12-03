@@ -97,7 +97,7 @@ function ruleError(status: number, code: string): ApiError {
 
 /** 묶음마다 같은 후보 목록(섹션 마디 id 차례)을 주는 추천 응답 */
 const suggest = (nodeIds: number[]): Recommendations => ({
-  items: GROUP_IDS.map((group_id) => ({ group_id, candidates: nodeIds.map((node_id) => ({ node_id, basis: ["text" as const] })) })),
+  items: GROUP_IDS.map((group_id) => ({ group_id, candidates: nodeIds.map((node_id) => ({ node_id, basis: ["text" as const] })), deleted_hint: false })),
   axis_relaxed: false,
   ai: { state: "off" },
 });
@@ -490,7 +490,7 @@ describe("AssignBoard", () => {
     await mount();
     await click("assign-group-101");
     await flush();
-    expect(api.getRecommendations.mock.calls[0][1]).toEqual({ group_ids: GROUP_IDS, tobe_doc_ids: [] });
+    expect(api.getRecommendations.mock.calls[0][1]).toEqual({ group_ids: GROUP_IDS, tobe_doc_ids: [], focus_group_id: 101 });
     expect(find("assign-recommend-enter")).not.toBeNull();
 
     await press("Enter", "Enter");
@@ -500,6 +500,33 @@ describe("AssignBoard", () => {
     expect(saveCalls().map((call) => call.ops[0])).toEqual([
       { op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 4 }], origin: "recommended" },
       { op: "set", sources: [{ kind: "group", id: 102 }], targets: [{ kind: "node", node_id: 2 }], origin: "recommended" },
+    ]);
+  });
+
+  it("an AI-tagged suggestion is sent as ai and the Deleted? chip sends Deleted as ai (N12-R8)", async () => {
+    api.getRecommendations.mockResolvedValue({
+      items: GROUP_IDS.map((group_id) => ({
+        group_id,
+        candidates: [{ node_id: 2, basis: ["ai" as const, "text" as const] }, { node_id: 4, basis: ["text" as const] }],
+        deleted_hint: group_id === 102,
+      })),
+      axis_relaxed: false,
+      ai: { state: "ready" },
+    });
+    await mount();
+    await click("assign-group-101");
+    await flush();
+    expect(find("assign-recommend-1-ai")).not.toBeNull();
+    expect(find("assign-recommend-deleted")).toBeNull(); // 101에는 삭제 힌트가 없다
+
+    await press("Digit1", "1");
+    await flush();
+    expect(cursor()).toBe(102);
+    await click("assign-recommend-deleted");
+
+    expect(saveCalls().map((call) => call.ops[0])).toEqual([
+      { op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 2 }], origin: "ai" },
+      { op: "set", sources: [{ kind: "group", id: 102 }], targets: [{ kind: "deleted" }], origin: "ai" },
     ]);
   });
 

@@ -228,14 +228,17 @@ export interface RecommendCandidate {
 }
 
 export interface Recommendations {
-  items: { group_id: number; candidates: RecommendCandidate[] }[];
+  /** deleted_hint - AI가 이 묶음은 삭제될 듯하다고 했다(Deleted? 칩만, 사람이 눌러야 삭제) */
+  items: { group_id: number; candidates: RecommendCandidate[]; deleted_hint: boolean }[];
   /** 공장 · 기기 거름에 남는 후보가 없어 거름을 풀었다 */
   axis_relaxed: boolean;
+  /** AI 보조 순위(N12) - pending이면 상단 바 AI 작업 목록이 바뀔 때 다시 묻는다 */
   ai: { state: "off" | "pending" | "ready" | "failed" };
 }
 
-/** 묶음 100개까지의 후보 셋 - tobeDocIds는 사람이 고른 To-be 문서 거름(비면 거르지 않는다). 읽기만 한다 */
-export function getRecommendations(bundleId: number, body: { group_ids: number[]; tobe_doc_ids: number[] }, signal?: AbortSignal): Promise<Recommendations> {
+/** 묶음 100개까지의 후보 셋 - tobe_doc_ids는 사람이 고른 To-be 문서 거름(비면 거르지 않는다), focus_group_id는 사람이 고른 묶음(AI 작업 순위).
+ *  매핑에는 쓰지 않는다(AI가 켜져 있으면 서버가 AI 작업만 쌓는다) */
+export function getRecommendations(bundleId: number, body: { group_ids: number[]; tobe_doc_ids: number[]; focus_group_id?: number }, signal?: AbortSignal): Promise<Recommendations> {
   return apiFetch<Recommendations>(`/bundles/${bundleId}/recommendations`, { method: "POST", body: JSON.stringify(body), signal });
 }
 

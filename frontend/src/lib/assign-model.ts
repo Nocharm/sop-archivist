@@ -572,14 +572,41 @@ export interface AssignTargetInput {
 
 /**
  * Enter · Assign이 보낼 섹션 - 지금 고름에서 나무로 고른 섹션이 있으면 그것, 없으면 첫 추천(받는 중이면 없음), 추천도 없으면 전에 고른 섹션.
- * 여러 묶음을 골랐으면 첫 묶음의 추천이다. 추천으로 보낸 것만 origin이 recommended다(나무에서 고른 것은 human). 보낼 곳이 없으면 null
+ * 여러 묶음을 골랐으면 첫 묶음의 추천이다. 추천으로 보낸 것은 origin이 recommended · ai(getCandidateOrigin), 나무에서 고른 것은 human. 보낼 곳이 없으면 null
  */
 export function pickAssignTarget({ candidates, isLoading, pickedNodeId, pickedForSubject }: AssignTargetInput): { nodeId: number; origin: MappingOrigin } | null {
   if (pickedNodeId !== null && pickedForSubject) return { nodeId: pickedNodeId, origin: "human" };
   if (isLoading) return null;
   const first = candidates[0];
-  if (first !== undefined) return { nodeId: first.node_id, origin: "recommended" };
+  if (first !== undefined) return { nodeId: first.node_id, origin: getCandidateOrigin(first) };
   return pickedNodeId === null ? null : { nodeId: pickedNodeId, origin: "human" };
+}
+
+/** 추천 후보를 눌러 받은 출처(N12-R8) - 근거에 AI가 있으면 ai, 글자 겹침 · 앞 묶음뿐이면 recommended. 나무에서 고른 것은 human(부른 쪽) */
+export function getCandidateOrigin(candidate: RecommendCandidate): MappingOrigin {
+  return candidate.basis.includes("ai") ? "ai" : "recommended";
+}
+
+function hasAiCandidate(candidates: readonly RecommendCandidate[]): boolean {
+  return candidates.some((candidate) => candidate.basis.includes("ai"));
+}
+
+/**
+ * 보일 후보 - 새로 받은 후보를 쓰되, AI 순위가 막 도착한 묶음(앞에 보인 후보에 AI가 없고 새 후보에 있다)을 사람이 이미 보냈으면 앞의 후보를
+ * 그대로 둔다(N12-R11 - 숫자 글쇠가 가리키는 섹션이 사람이 누르는 사이에 바뀌지 않게). 차례 · 근거는 서버가 합친 그대로다(G15).
+ */
+export function keepShownCandidates(
+  shown: ReadonlyMap<number, readonly RecommendCandidate[]>,
+  incoming: ReadonlyMap<number, readonly RecommendCandidate[]>,
+  isSent: (groupId: number) => boolean,
+): Map<number, readonly RecommendCandidate[]> {
+  const next = new Map<number, readonly RecommendCandidate[]>();
+  for (const [groupId, candidates] of incoming) {
+    const before = shown.get(groupId);
+    const isAiArrival = before !== undefined && !hasAiCandidate(before) && hasAiCandidate(candidates);
+    next.set(groupId, isAiArrival && isSent(groupId) ? before : candidates);
+  }
+  return next;
 }
 
 // --- 바뀌지 않음 (N10) ---
