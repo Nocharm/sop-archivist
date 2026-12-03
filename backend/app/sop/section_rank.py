@@ -125,8 +125,8 @@ def count_grams(text: str) -> Counter[str]:
     """글자 3-gram 수 — text는 normalize_score_text를 거친 글이다(공백은 하나로 접혀 gram에 든다). 3자보다 짧으면 글 하나가 gram이다."""
     if len(text) < NGRAM:
         return Counter([text]) if text else Counter()
-    # 목록을 한 번에 넘기면 Counter가 C에서 센다 — 생성식보다 빠르다(섹션 1,500개 × 3,000자)
-    return Counter([text[index:index + NGRAM] for index in range(len(text) - NGRAM + 1)])
+    # 세 글자씩 어긋난 zip을 잇는 꼴이 C에서 돈다 — 자르기 생성식보다 빠르다(섹션 1,500개 × 3,000자에서 색인 시간의 큰 몫)
+    return Counter(map("".join, zip(text, text[1:], text[2:], strict=False)))
 
 
 def compute_idf(n_sections: int, df: int) -> float:
@@ -172,25 +172,26 @@ def build_section_index(entries: Sequence[SectionEntry]) -> SectionIndex:
     """섹션 글 → 색인. 섹션마다 gram을 세고 gram마다 df · idf를 낸 뒤 섹션 벡터(tf × idf)를 L2로 정규화해 gram별 목록으로 엎는다."""
     n = len(entries)
     vocab: dict[str, int] = {}
-    positions: list[int] = []
-    gram_ids: list[int] = []
-    tfs: list[int] = []
-    for position, entry in enumerate(entries):
+    id_parts: list[np.ndarray] = [np.zeros(0, dtype=np.int64)]
+    tf_parts: list[np.ndarray] = [np.zeros(0, dtype=np.float64)]
+    sizes: list[int] = []
+    for entry in entries:
         counts = count_grams(entry.text)
-        gram_ids.extend(vocab.setdefault(gram, len(vocab)) for gram in counts)
-        tfs.extend(counts.values())
-        positions.extend([position] * len(counts))
-    grams = np.asarray(gram_ids, dtype=np.int64)
-    sections = np.asarray(positions, dtype=np.int64)
+        id_parts.append(np.fromiter((vocab.setdefault(gram, len(vocab)) for gram in counts), dtype=np.int64, count=len(counts)))
+        tf_parts.append(np.fromiter(counts.values(), dtype=np.float64, count=len(counts)))
+        sizes.append(len(counts))
+    grams = np.concatenate(id_parts)
+    sections = np.repeat(np.arange(n, dtype=np.int64), sizes)
     df = np.bincount(grams, minlength=len(vocab))
     idf = np.log((n + 1) / (df + 1)) + 1
-    weights = np.asarray(tfs, dtype=np.float64) * idf[grams]
+    weights = np.concatenate(tf_parts) * idf[grams]
     norms = np.sqrt(np.bincount(sections, weights=weights * weights, minlength=n))
     weights = weights / np.where(norms == 0, 1.0, norms)[sections]
     if n >= COMMON_GRAM_MIN_SECTIONS:
         keep = df[grams] <= COMMON_GRAM_RATIO * n
         grams, sections, weights = grams[keep], sections[keep], weights[keep]
-    order = np.argsort(grams, kind="stable")
+    # 한 gram 목록 안의 섹션 차례는 뜻이 없다(섹션마다 한 번씩만 든다) — 안정 정렬을 하지 않아 시간을 반 넘게 줄인다
+    order = np.argsort(grams.astype(np.int32), kind="quicksort")
     indptr = np.zeros(len(vocab) + 1, dtype=np.int64)
     np.cumsum(np.bincount(grams, minlength=len(vocab)), out=indptr[1:])
     return SectionIndex(

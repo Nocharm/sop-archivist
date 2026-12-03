@@ -1,6 +1,6 @@
 # API 계약 (v2)
 
-프런트와 백엔드가 맞춘 v2 API 계약이다. **API를 더하거나 바꾸는 모듈이 같은 커밋에서 그 절을 더한다**(착수 결정 K8). 지금은 묶음 · 문서 · As-is · To-be 섹션 나무 · 매핑 · 결과 Excel 절이 있다. 옛 v1 AI 계약은 태그 `v1-final`의 이 파일에 있다.
+프런트와 백엔드가 맞춘 v2 API 계약이다. **API를 더하거나 바꾸는 모듈이 같은 커밋에서 그 절을 더한다**(착수 결정 K8). 지금은 묶음 · 문서 · As-is · To-be 섹션 나무 · 매핑 · 결과 Excel · 섹션 추천 절이 있다. 옛 v1 AI 계약은 태그 `v1-final`의 이 파일에 있다.
 
 공통:
 
@@ -436,10 +436,30 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 - `Info`: `Item` · `Value` — 묶음 코드 · 제목 · 출력 언어 · 묶음 사유 · 내보낸 시각(KST) · 내보낸 사람(loginId) · 앱 버전 · 묶음 · 상태별 묶음 수 · `Deleted` · `N/A` 행 수.
 - 받기는 `bundle_events`에 `export` 한 줄(`{rows, file_name}`)을 남긴다. 묶음을 바꾸지 않으므로 `revision`은 그대로다.
 
-## 7. 그대로인 API
+## 7. 섹션 추천 — `POST /api/bundles/{id}/recommendations`
+
+구성원(owner · editor)만 — 아니면 있는 묶음도 404 `bundle_not_found`(`bundle.admin` 포함). 읽기만 한다 — revision을 받지도 올리지도 않는다. 사람이 후보를 누르면 매핑 저장(5절)에 `origin: "recommended"`를 실어 보낸다(나무에서 고른 것은 `human`).
+
+```ts
+// 요청 — 화면은 보이는 묶음(과 고른 묶음)만 100개씩 묻는다
+{ group_ids: number[] /* 0~100 */, tobe_doc_ids?: number[] /* 사람이 고른 To-be 문서 거름, 0~200, 비면 거르지 않음 */ }
+// 응답 200
+{
+  items: { group_id: number; candidates: { node_id: number; basis: ("text" | "prev" | "ai")[] }[] }[];
+  axis_relaxed: boolean;               // 공장 · 기기 거름(N07)에 남는 후보가 없어 거름을 풀었다
+  ai: { state: "off" | "pending" | "ready" | "failed" };   // AI 보조 순위(N12)가 채운다 — 그 전에는 늘 "off"
+}
+```
+
+- `items`는 요청 차례가 아니라 As-is 문서 · 묶음 차례다. 이 묶음의 읽힌 As-is 문서 것이 아닌 `group_id`는 빠진다(거절하지 않는다 — 손질로 지워진 묶음). 101개 이상 · 모르는 칸은 422.
+- `candidates`는 위 셋까지, **차례가 순위다 — 점수 · 순위 숫자 · 다른 묶음 글은 싣지 않는다**(G8). 근거: `text` 글자가 겹친다(3-gram TF-IDF 코사인, 제목은 두 번), `prev` 같은 As-is 문서에서 가장 가까운 앞 묶음(내용 줄이 있고 사람이 확정한)이 간 섹션(최고점의 0.3을 더함), `ai`(N12). 글이 전혀 겹치지 않는 섹션은 내지 않는다 — 후보가 없으면 빈 목록.
+- 후보는 묶음 To-be 문서의 섹션 마디(`is_section`)다. 후보 문서 = 공장 · 기기 거름 ∩ `tobe_doc_ids`(이 묶음 것만, 교집합이 비면 사람이 고른 문서가 이긴다).
+- 섹션 색인은 서버 메모리에 묶음 · 출력 언어마다 두고, To-be 문서가 더해지거나 지워지면 다음 요청이 다시 짓는다.
+
+## 8. 그대로인 API
 
 인증 · 내 정보 · 디렉터리 · 권한 · 관리 API(`/api/auth/*` · `/api/me` · `/api/directory/*` · `/api/access/*` · `/api/admin/*` · `/api/health`)는 v1과 같다. 응답 타입은 `frontend/src/lib/api.ts`, 구조는 `docs/architecture/backend.md` 2~4절.
 
-## 8. 없어진 API
+## 9. 없어진 API
 
 v1의 단위 · 판단 · 결과물 · 검토 · To-Be 목록 · 참조 지도 · EQUIS · AI 작업 · AI 지침 · 표준 골격 API(v1 꼴의 문서 하위 경로 `/api/bundles/{id}/documents/{doc_id}…` · `/units` · `/groups` · `/outputs` · `/review` · `/tobe/*` · `/ai/*`, `/api/ai/jobs/recent`, `/api/map…`, `/api/admin/guidelines` · `/outline` · `/bundles` 등)는 모두 404다. `GET /api/bundles/{id}/tobe`는 v2의 섹션 나무 읽기(4절)로 다시 생겼다 — v1의 To-Be 목록 쓰기 경로는 없다.

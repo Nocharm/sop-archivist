@@ -10,7 +10,7 @@
 - `db.run_migrations`는 `upgrade head` 전에 **옛 v1 DB인지** 본다(`read_schema_state` → `SchemaState.is_v1`): `alembic_version`에 리비전이 찍혀 있고, v1에만 있던 표(`V1_MARKER_TABLE = "unit_decisions"`)가 있거나 v2 기준선의 표(`V2_MARKER_TABLE = "bundles"`)가 없으면 v1이다 → `OldSchemaError`. lifespan은 `old v1 schema found (revision <값>); wipe the database first — docs/deploy/v2-reset.md` 한 줄을 남기고 기동을 멈춘다(DB에는 손대지 않는다). 빈 DB와 v2 DB는 그대로 올린다.
   - **리비전 번호로는 가리지 않는다.** v2 번호(`0001`~)가 옛 번호(`0001`~`0043`)와 겹치고, v2 DB의 리비전이 이 코드보다 앞선 경우(이미지를 되돌림)를 v1으로 읽으면 "DB를 비우라"는 틀린 안내가 나간다 — 그런 DB는 Alembic이 제 오류(`Can't locate revision`)로 멈추게 둔다.
   - 두 표 이름은 가드의 근거다 — v2에 `unit_decisions`라는 표를 만들지 않고 `bundles` 표의 이름을 바꾸지 않는다.
-- 라우터는 `app/routers/`: `auth`·`me`·`directory`·`access`·`admin`과 묶음 `bundles`(`/api/bundles`) · 문서 `documents`(`/api/bundles/{id}/documents` · `/api/documents/{id}`) · As-is `asis`(`/api/bundles/{id}/asis`) · To-be 섹션 나무 `tobe`(`/api/bundles/{id}/tobe` · `/api/tobe-nodes/{id}/lines`) · 매핑 `mappings`(`/api/bundles/{id}/mappings` · `/api/justification-phrases`) · 결과 Excel `export`(`/api/bundles/{id}/export/preview` · `/export.xlsx`). `GET /api/health`.
+- 라우터는 `app/routers/`: `auth`·`me`·`directory`·`access`·`admin`과 묶음 `bundles`(`/api/bundles`) · 문서 `documents`(`/api/bundles/{id}/documents` · `/api/documents/{id}`) · As-is `asis`(`/api/bundles/{id}/asis`) · To-be 섹션 나무 `tobe`(`/api/bundles/{id}/tobe` · `/api/tobe-nodes/{id}/lines`) · 매핑 `mappings`(`/api/bundles/{id}/mappings` · `/api/justification-phrases`) · 섹션 추천 `recommend`(`/api/bundles/{id}/recommendations`) · 결과 Excel `export`(`/api/bundles/{id}/export/preview` · `/export.xlsx`). `GET /api/health`.
 - AI 작업 실행기는 띄우지 않는다 — 작업 표(`ai_jobs`)를 만드는 모듈이 실행 루프와 끊긴 작업 회수를 표와 함께 둔다(6절).
 - 422 응답 본문에는 `type`·`loc`·`msg`만 싣는다(요청 원문을 응답과 로그로 되돌리지 않는다).
 
@@ -147,6 +147,16 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 - 앱 버전은 backend가 모른다 — 화면이 `?app_version=`으로 실어 `Info`에 적는다(새 env를 두지 않으려고).
 - 최악 자료(번호 묶음 1,310개 · 1,466행, 로컬 sqlite): 미리보기 약 0.18초 · 0.13MB, xlsx 약 0.32초 · 61KB(`test_export_scale.py`, slow).
 
+### 5.9 섹션 추천 — `section_rank.py` · `recommend.py` · `routers/recommend.py`
+
+- **`section_rank.py`는 순수 계산이다**(N8-R1~R5). 점수 글은 두 함수만 짓는다(G15): `build_group_score_text(lines, lang)` — 보이는 언어의 내용 줄(`pick_visible_lines` · `is_content_line`)에서 번호 범위(`get_content_start`)를 떼고 첫 줄을 제목으로 두 번 + 나머지 줄, 2,000자. `build_section_score_text(node, lang, …)` — 섹션 제목 두 번 + `tobe_tree.build_section_text`의 줄(그 언어 줄이 없으면 다른 언어), 3,000자. 둘 다 `normalize_score_text`(`identity_text.normalize_wording` 뒤 소문자)를 거친다. 글 속 아이콘은 자리만 있어 글에 글자가 없다(뗀 것과 같다).
+  - `count_grams`: 글자 3-gram(공백 포함, 3자보다 짧으면 글 하나). `build_section_index(entries)`: idf `ln((N+1)/(df+1))+1`, 섹션 벡터 tf × idf를 L2 정규화, 역색인은 numpy CSR(`indptr` · `posting_positions` · `posting_weights`). 섹션이 50개 이상이면 `df > 0.3N`인 gram을 색인에서 뺀다(정규화에는 든다).
+  - `rank_sections(group_text, index, allowed_docs, prev_target, limit=3)`: 역색인 내적(코사인) → `allowed_docs` 밖은 0 → 앞 대상이 남은 후보에 있으면 `+0.3 × 최고점`(`prev`) → 점수 내림차순, 같으면 색인 자리(To-be 문서 올린 차례 → 마디 차례) → 0은 뺀다. (마디 id, 근거)만 내고 점수는 밖으로 내지 않는다. AI 후보 수 `AI_CANDIDATE_LIMIT = 8`(N12).
+  - `find_prev_target(group_id, document_groups, rows_by_source)`: 같은 문서 앞의 가장 가까운, 내용 줄이 있고 묶음 머리 풀이(`resolve_targets` — 묶음 · 문서 행)가 있는 묶음의 대상 — 여럿이면 마지막, Deleted · N/A면 None. 섹션이 아닌 마디면 후보에 없어 가산되지 않는다.
+- **`recommend.py`**: `load_section_index(session, bundle_id, lang)` — 프로세스 메모리 캐시, 열쇠 (묶음, 언어)와 To-be 해시(읽은 To-be 문서 id · 추출 id 목록), 8개까지(LRU), 짓기는 열쇠마다 잠그고 스레드에서. `recommend_sections`(`POST /api/bundles/{id}/recommendations`) — 고른 묶음 100개까지, 이 묶음 것이 아닌 묶음 id는 응답에서 빠진다. 후보 문서는 `pick_allowed_docs` = 축 거름 ∩ 사람이 고른 문서(교집합이 비면 사람이 고른 것). **축 거름 자리는 `filter_docs_by_axis` 하나**(지금은 모두 통과 · `axis_relaxed` 거짓 — N07이 이 몸을 `filter_candidates_by_axis`로 잇는다). `ai.state`는 늘 `off`(N12가 채운다). 쓰기 없음(G9) — 사람이 후보를 누르면 매핑 저장(`origin = recommended`).
+  - `evaluate_bundle(session, bundle_id, use_ai=False) -> {top1, top3, doc1, n}`(N13이 쓴다): 묶음 머리에 마디 대상이 확정된 묶음을 다시 돌려 센다. 정답 마디는 `find_section_node`로 섹션으로 올리고, 위에 섹션이 없으면(단계가 있는 Chapter의 Key Point 줄) Chapter로. 앞 묶음 가산은 DB의 확정 그대로, 사람의 문서 거름은 없다. 계산만 한다.
+- 최악 합성(번호 묶음 1,310개 · 섹션 1,500개, 로컬 sqlite): 색인 첫 짓기 약 0.13초, 묶음 100개 요청 약 0.02초. 글 길이 상한(섹션 1,500개 × 3,000자 · 묶음 100개 × 2,000자, 순수 계산)에서 색인 약 1.5초 · 순위 약 0.3초(`test_recommend_scale.py`, slow).
+
 ## 6. AI 층의 틀 — `app/sop/ai/`
 
 - `llm.py`: 원문을 구분 줄(`<<<DATA nonce>>>`)로 감싼 사용자 메시지(`wrap_data` · `build_messages(prompts, payload)`), 호출 재시도와 실패 코드(`call_llm` → `AiCallFailed(code)`), 응답을 정해진 JSON 필드로만 읽기(`parse_reply`), 저장할 수 있게 다듬는 글 칸 `AiStr`. 로그에는 기능 이름·시도 번호·실패 코드·예외 클래스 이름만.
@@ -204,7 +214,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 |---|---|---|
 | `units.py` | `_build_unit_rows` · `get_noise_langs` · `_mark_noise` — **옮김**(`asis_lines.py`, 5.5) | As-is 줄 · 번호 묶음 |
 | `refs.py` | `find_ref_section_lines` · `list_ref_section_blocks` · `find_leading_number` · `SectionLine` · `SENTENCE_KINDS` · `REF_LANG` — **옮김**(`refs.py`) | As-is 줄 |
-| `written.py` · `children_plan.py` | `rank_new_candidates` · `pair_children` · `find_children` | 섹션 추천 |
+| `written.py` · `children_plan.py` | `rank_new_candidates` · `pair_children` · `find_children` — **새로 짰다**(글자 3-gram TF-IDF, 5.9). 2-gram · 임베딩 하한은 옮기지 않았다 | 섹션 추천 |
 | `ai/runner.py` · `ai/jobs.py` | 실행 루프(`claim_next_job` · `process_job` · `run_ai_worker` · `requeue_running_jobs`), 쌓기(`enqueue_jobs`, `request_id`, `priority`) | AI 보조 순위 |
 | `paragraph_excel.py` | 문단 Excel 시트 짜기(`build_paragraph_sheet`) | As-is 손질 |
 | `editing.py` | 나누기 · 붙이기의 거절 조건(참고) | As-is 손질 |
