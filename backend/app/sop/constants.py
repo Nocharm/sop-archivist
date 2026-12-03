@@ -13,3 +13,15 @@ DOC_SIDES = ("asis", "tobe")  # 문서가 놓인 쪽 — As-is(옛 SOP) · To-be
 ASIS_SIDE, TOBE_SIDE = DOC_SIDES
 DOC_KINDS = ("SOP", "WI", "other")  # 문서 종류 — To-be는 Excel의 문서 칸이 쓰고, As-is도 담아 둔다
 DOC_STATUSES = ("ready", "rejected", "failed")  # 업로드 결과 — rejected는 받지 않는 파일, failed는 추출이 끝나지 못함
+# --- As-is 줄 · 번호 묶음(N03) ---
+# 줄 종류 — 칸 줄은 v1의 cell_sentence, table은 데이터 표 자리(글 없음, 캡션 · 잡음이 표를 따르는 데 쓴다)
+ASIS_LINE_KINDS = ("heading", "sentence", "cell", "figure", "caption", "table")
+LINE_LANGS = ("ko", "en", "neutral")  # 줄 언어 — 숫자 · 기호뿐인 줄은 neutral
+# 번호 칸 출처 — auto(Word 자동 번호) · typed(타자 번호) · cell(띠 표 · 번호 칸) · pair(번역 조항이 물려받음)
+NUMBER_SOURCES = ("auto", "typed", "cell", "pair")
+# 표 읽는 방식 — paragraphs(칸 안 문단마다 한 줄) · rows(행마다 한 줄, 칸 글을 " | "로 이음) · heading(띠 표, 제목 줄 하나)
+TABLE_READ_AS = ("paragraphs", "rows", "heading")
+FRONT_KEY = "(front)"  # 첫 여는 번호 앞 줄들의 묶음 열쇠
+# 본문 흐름 밖의 부분 — 추출기가 머리말 · 꼬리말 · 각주 · 미주를 본문 뒤에 읽어 둔다. 묶음에 들지 않는다(문서 끝 묶음에 붙거나
+# 그 안 "1.0" 칸이 묶음을 열지 않게). 각주 글은 그래서 어느 묶음 · Excel에도 가지 않는다(with_hidden 보기에만)
+OUTSIDE_FLOW_PARTS = ("header", "footer", "footnote", "endnote")

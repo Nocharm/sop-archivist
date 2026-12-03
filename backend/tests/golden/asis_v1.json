@@ -1,0 +1,6250 @@
+{
+ "G01": {
+  "layout": "ko_only",
+  "rows": [
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "5. 절차",
+    "spans": [
+     [
+      0,
+      0,
+      5
+     ]
+    ],
+    "number_read": "5.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "5.1 탱크를 비운다. 밸브를 닫는다. 잔량을 기록한다.",
+    "spans": [
+     [
+      1,
+      0,
+      31
+     ]
+    ],
+    "number_read": "5.1",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G02": {
+  "layout": "ko_en_separate",
+  "rows": [
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "5. 절차",
+    "spans": [
+     [
+      0,
+      0,
+      5
+     ]
+    ],
+    "number_read": "5.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "탱크를 비운다. 밸브를 닫는다.",
+    "spans": [
+     [
+      1,
+      0,
+      17
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Drain the tank completely. Close the outlet valve.",
+    "spans": [
+     [
+      1,
+      18,
+      68
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G03": {
+  "layout": "ko_en_interleaved",
+  "rows": [
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "5. 절차",
+    "spans": [
+     [
+      0,
+      0,
+      5
+     ]
+    ],
+    "number_read": "5.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "탱크를 비운다.",
+    "spans": [
+     [
+      1,
+      0,
+      8
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Drain the tank completely.",
+    "spans": [
+     [
+      1,
+      9,
+      35
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "밸브를 닫는다.",
+    "spans": [
+     [
+      1,
+      36,
+      44
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Close the outlet valve.",
+    "spans": [
+     [
+      1,
+      45,
+      68
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G04": {
+  "layout": "ko_only",
+  "rows": [
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "5. 절차",
+    "spans": [
+     [
+      0,
+      0,
+      5
+     ]
+    ],
+    "number_read": "5.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "탱크를 비우고 잔량을 확인한다. 결과를 기록한다.",
+    "spans": [
+     [
+      1,
+      0,
+      27
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G05": {
+  "layout": "ko_only",
+  "rows": [
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "5. 절차",
+    "spans": [
+     [
+      0,
+      0,
+      5
+     ]
+    ],
+    "number_read": "5.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "다음 순서로 준비한다.",
+    "spans": [
+     [
+      1,
+      0,
+      12
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "1) 전원을 켠다.",
+    "spans": [
+     [
+      1,
+      13,
+      23
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "2) 압력을 확인한다.",
+    "spans": [
+     [
+      1,
+      24,
+      36
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "• 장갑을 낀다.",
+    "spans": [
+     [
+      1,
+      37,
+      46
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "가. 기록지를 준비한다.",
+    "spans": [
+     [
+      1,
+      47,
+      60
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G06": {
+  "layout": "ko_only",
+  "rows": [
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "5. 절차",
+    "spans": [
+     [
+      0,
+      0,
+      5
+     ]
+    ],
+    "number_read": "5.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "5.1 탱크를 비운다. 밸브를 닫는다.",
+    "spans": [
+     [
+      1,
+      0,
+      21
+     ]
+    ],
+    "number_read": "5.1",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "작업이 끝나면 기록한다. 서명한다.",
+    "spans": [
+     [
+      2,
+      0,
+      19
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G07": {
+  "layout": "ko_only",
+  "rows": [
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "5. 절차",
+    "spans": [
+     [
+      0,
+      0,
+      5
+     ]
+    ],
+    "number_read": "5.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "Biosafety Cabinet(BSC-01)의 HEPA filter를 확인한다. SOP-QA-0112에 따라 pH meter를 교정한다.",
+    "spans": [
+     [
+      1,
+      0,
+      77
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G08": {
+  "layout": "ko_only",
+  "rows": [
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "5. 절차",
+    "spans": [
+     [
+      0,
+      0,
+      5
+     ]
+    ],
+    "number_read": "5.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "세척액을 준비한다. Buffer A. 탱크에 넣는다.",
+    "spans": [
+     [
+      1,
+      0,
+      29
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "희석액을 준비한다. Buffer A.",
+    "spans": [
+     [
+      2,
+      0,
+      20
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G09": {
+  "layout": "ko_only",
+  "rows": [
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "5. 절차",
+    "spans": [
+     [
+      0,
+      0,
+      5
+     ]
+    ],
+    "number_read": "5.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "항목",
+    "spans": [
+     [
+      1,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "내용",
+    "spans": [
+     [
+      2,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "세척",
+    "spans": [
+     [
+      3,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "탱크를 비운다. 물을 채운다.",
+    "spans": [
+     [
+      4,
+      0,
+      16
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "밸브를 닫는다.",
+    "spans": [
+     [
+      4,
+      17,
+      25
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "결과를 기록한다.",
+    "spans": [
+     [
+      4,
+      26,
+      35
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G10": {
+  "layout": "ko_en_interleaved",
+  "rows": [
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "5. 절차",
+    "spans": [
+     [
+      0,
+      0,
+      5
+     ]
+    ],
+    "number_read": "5.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "항목",
+    "spans": [
+     [
+      1,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "내용",
+    "spans": [
+     [
+      2,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "온도",
+    "spans": [
+     [
+      3,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Temperature",
+    "spans": [
+     [
+      3,
+      3,
+      14
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "탱크를 비운다.",
+    "spans": [
+     [
+      4,
+      0,
+      8
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Drain it.",
+    "spans": [
+     [
+      4,
+      9,
+      18
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G11": {
+  "layout": "ko_en_separate",
+  "rows": [
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "5. 절차",
+    "spans": [
+     [
+      0,
+      0,
+      5
+     ]
+    ],
+    "number_read": "5.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "5.1 배출 밸브를 모두 닫는다. 닫힌 것을 확인한다.",
+    "spans": [
+     [
+      1,
+      0,
+      30
+     ]
+    ],
+    "number_read": "5.1",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Close all drain valves. Confirm that they are closed.",
+    "spans": [
+     [
+      1,
+      31,
+      84
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G12": {
+  "layout": "ko_en_interleaved",
+  "rows": [
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "5. 절차",
+    "spans": [
+     [
+      0,
+      0,
+      5
+     ]
+    ],
+    "number_read": "5.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "en",
+    "text": "5.2 Pre-cleaning",
+    "spans": [
+     [
+      1,
+      0,
+      16
+     ]
+    ],
+    "number_read": "5.2",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "탱크를 비운다.",
+    "spans": [
+     [
+      2,
+      0,
+      8
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G13": {
+  "layout": "ko_only",
+  "rows": [
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "5 절차",
+    "spans": [
+     [
+      0,
+      0,
+      1
+     ],
+     [
+      2,
+      0,
+      2
+     ]
+    ],
+    "number_read": "5",
+    "number_source": "cell",
+    "number_len": 1,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "탱크를 비운다.",
+    "spans": [
+     [
+      3,
+      0,
+      8
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "5.1 준비",
+    "spans": [
+     [
+      4,
+      0,
+      3
+     ],
+     [
+      6,
+      0,
+      2
+     ]
+    ],
+    "number_read": "5.1",
+    "number_source": "cell",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "밸브를 닫는다.",
+    "spans": [
+     [
+      7,
+      0,
+      8
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G14": {
+  "layout": "ko_en_separate",
+  "rows": [
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 표준 절차서",
+    "spans": [
+     [
+      0,
+      0,
+      9
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "문서 번호",
+    "spans": [
+     [
+      1,
+      0,
+      5
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "SOP-QA-0101",
+    "spans": [
+     [
+      2,
+      0,
+      11
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "제목",
+    "spans": [
+     [
+      3,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "합성 세척 절차",
+    "spans": [
+     [
+      4,
+      0,
+      8
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "작성",
+    "spans": [
+     [
+      5,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "검토",
+    "spans": [
+     [
+      6,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "승인",
+    "spans": [
+     [
+      7,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "2026-01-02",
+    "spans": [
+     [
+      8,
+      0,
+      10
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "2026-01-03",
+    "spans": [
+     [
+      9,
+      0,
+      10
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "2026-01-04",
+    "spans": [
+     [
+      10,
+      0,
+      10
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "heading",
+    "lang": "en",
+    "text": "Summary of Changes",
+    "spans": [
+     [
+      11,
+      0,
+      18
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "개정",
+    "spans": [
+     [
+      12,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "내용",
+    "spans": [
+     [
+      13,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "1",
+    "spans": [
+     [
+      14,
+      0,
+      1
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "1. 처음 만듦",
+    "spans": [
+     [
+      15,
+      0,
+      8
+     ]
+    ],
+    "number_read": "1.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "목차",
+    "spans": [
+     [
+      16,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "1. 목적 ........ 3",
+    "spans": [
+     [
+      17,
+      0,
+      16
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "toc"
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "2. 범위 ........ 3",
+    "spans": [
+     [
+      18,
+      0,
+      16
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "toc"
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "1. 목적",
+    "spans": [
+     [
+      19,
+      0,
+      5
+     ]
+    ],
+    "number_read": "1.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "탱크 세척 방법을 정한다.",
+    "spans": [
+     [
+      20,
+      0,
+      14
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "2. 범위",
+    "spans": [
+     [
+      21,
+      0,
+      5
+     ]
+    ],
+    "number_read": "2.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 공정에 적용한다.",
+    "spans": [
+     [
+      22,
+      0,
+      12
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G15": {
+  "layout": "ko_en_separate",
+  "rows": [
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 표준 절차서",
+    "spans": [
+     [
+      0,
+      0,
+      9
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "승인",
+    "spans": [
+     [
+      1,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "홍보팀",
+    "spans": [
+     [
+      2,
+      0,
+      3
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "1. 목적 ........ 3",
+    "spans": [
+     [
+      3,
+      0,
+      16
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "toc"
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "2. 범위 ........ 3",
+    "spans": [
+     [
+      4,
+      0,
+      16
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "toc"
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "1. 목적",
+    "spans": [
+     [
+      5,
+      0,
+      5
+     ]
+    ],
+    "number_read": "1.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "탱크 세척 방법을 정한다.",
+    "spans": [
+     [
+      6,
+      0,
+      14
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "2. 범위",
+    "spans": [
+     [
+      7,
+      0,
+      5
+     ]
+    ],
+    "number_read": "2.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 공정에 적용한다.",
+    "spans": [
+     [
+      8,
+      0,
+      12
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "첨부 1 기록지",
+    "spans": [
+     [
+      9,
+      0,
+      8
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "항목",
+    "spans": [
+     [
+      10,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "값",
+    "spans": [
+     [
+      11,
+      0,
+      1
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "온도",
+    "spans": [
+     [
+      12,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "측정",
+    "spans": [
+     [
+      13,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Synthetic Standard Procedure",
+    "spans": [
+     [
+      14,
+      0,
+      28
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Approved",
+    "spans": [
+     [
+      15,
+      0,
+      8
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Synthetic team",
+    "spans": [
+     [
+      16,
+      0,
+      14
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "1. Purpose ........ 3",
+    "spans": [
+     [
+      17,
+      0,
+      21
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "toc"
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "2. Scope ........ 3",
+    "spans": [
+     [
+      18,
+      0,
+      19
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "toc"
+   },
+   {
+    "kind": "heading",
+    "lang": "en",
+    "text": "1. Purpose",
+    "spans": [
+     [
+      19,
+      0,
+      10
+     ]
+    ],
+    "number_read": "1.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "This procedure defines how to clean the tank.",
+    "spans": [
+     [
+      20,
+      0,
+      45
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "en",
+    "text": "2. Scope",
+    "spans": [
+     [
+      21,
+      0,
+      8
+     ]
+    ],
+    "number_read": "2.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "It applies to the synthetic process.",
+    "spans": [
+     [
+      22,
+      0,
+      36
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G16": {
+  "layout": "ko_en_separate",
+  "rows": [
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "1. 목적",
+    "spans": [
+     [
+      0,
+      0,
+      5
+     ]
+    ],
+    "number_read": "1.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "탱크 세척 방법을 정한다.",
+    "spans": [
+     [
+      1,
+      0,
+      14
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "en",
+    "text": "9. Document Change History",
+    "spans": [
+     [
+      2,
+      0,
+      26
+     ]
+    ],
+    "number_read": "9.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": "history"
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "개정 내용을 적는다.",
+    "spans": [
+     [
+      3,
+      0,
+      11
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "history"
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "history"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Rev",
+    "spans": [
+     [
+      4,
+      0,
+      3
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "history"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Change",
+    "spans": [
+     [
+      5,
+      0,
+      6
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "history"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "01",
+    "spans": [
+     [
+      6,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "history"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "New document",
+    "spans": [
+     [
+      7,
+      0,
+      12
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "history"
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "10. 첨부",
+    "spans": [
+     [
+      8,
+      0,
+      6
+     ]
+    ],
+    "number_read": "10.",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "기록지를 붙인다.",
+    "spans": [
+     [
+      9,
+      0,
+      9
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G17": {
+  "layout": "ko_only",
+  "rows": [
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 안내문",
+    "spans": [
+     [
+      0,
+      0,
+      6
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "작성",
+    "spans": [
+     [
+      1,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "검토",
+    "spans": [
+     [
+      2,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "2. 범위",
+    "spans": [
+     [
+      3,
+      0,
+      5
+     ]
+    ],
+    "number_read": "2.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 공정에 적용한다.",
+    "spans": [
+     [
+      4,
+      0,
+      12
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "개정 이력",
+    "spans": [
+     [
+      5,
+      0,
+      5
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "처음 만들었다.",
+    "spans": [
+     [
+      6,
+      0,
+      8
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G19": {
+  "layout": "ko_en_interleaved",
+  "rows": [
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 절차 1를 시작한다.",
+    "spans": [
+     [
+      0,
+      0,
+      14
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Start the synthetic step 1 now.",
+    "spans": [
+     [
+      0,
+      15,
+      46
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 절차 2를 시작한다.",
+    "spans": [
+     [
+      1,
+      0,
+      14
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Start the synthetic step 2 now.",
+    "spans": [
+     [
+      1,
+      15,
+      46
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 절차 3를 시작한다.",
+    "spans": [
+     [
+      2,
+      0,
+      14
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Start the synthetic step 3 now.",
+    "spans": [
+     [
+      2,
+      15,
+      46
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 절차 4를 시작한다.",
+    "spans": [
+     [
+      3,
+      0,
+      14
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Start the synthetic step 4 now.",
+    "spans": [
+     [
+      3,
+      15,
+      46
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G20": {
+  "layout": "ko_en_interleaved",
+  "rows": [
+   {
+    "kind": "heading",
+    "lang": "en",
+    "text": "3. Reference",
+    "spans": [
+     [
+      0,
+      0,
+      12
+     ]
+    ],
+    "number_read": "3.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ref",
+    "text": "SOP-QA-0112 시료 채취 절차",
+    "spans": [
+     [
+      1,
+      0,
+      20
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ref",
+    "text": "SOP-QA-0113 세척 절차",
+    "spans": [
+     [
+      1,
+      21,
+      38
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ref",
+    "text": "ISO 9001:2015",
+    "spans": [
+     [
+      1,
+      39,
+      52
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "4. 책임",
+    "spans": [
+     [
+      2,
+      0,
+      5
+     ]
+    ],
+    "number_read": "4.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "담당자가 확인한다.",
+    "spans": [
+     [
+      3,
+      0,
+      10
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G22": {
+  "layout": "ko_only",
+  "rows": [
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 안내문",
+    "spans": [
+     [
+      0,
+      0,
+      6
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "5. 절차",
+    "spans": [
+     [
+      1,
+      0,
+      5
+     ]
+    ],
+    "number_read": "5.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "탱크 세척 방법을 정한다.",
+    "spans": [
+     [
+      2,
+      0,
+      14
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "1. 전원을 켠다.",
+    "spans": [
+     [
+      3,
+      0,
+      10
+     ]
+    ],
+    "number_read": "1.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "2. 압력을 확인한다.",
+    "spans": [
+     [
+      4,
+      0,
+      12
+     ]
+    ],
+    "number_read": "2.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "6. 개정 이력",
+    "spans": [
+     [
+      5,
+      0,
+      8
+     ]
+    ],
+    "number_read": "6.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "처음 만들었다.",
+    "spans": [
+     [
+      6,
+      0,
+      8
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G23": {
+  "layout": "ko_en_separate",
+  "rows": [
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 표준 절차서",
+    "spans": [
+     [
+      0,
+      0,
+      9
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "목적",
+    "spans": [
+     [
+      1,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "탱크 세척 방법을 정한다.",
+    "spans": [
+     [
+      2,
+      0,
+      14
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "범위",
+    "spans": [
+     [
+      3,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 공정에 적용한다.",
+    "spans": [
+     [
+      4,
+      0,
+      12
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Synthetic Standard Procedure",
+    "spans": [
+     [
+      5,
+      0,
+      28
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "en",
+    "text": "1. Purpose",
+    "spans": [
+     [
+      6,
+      0,
+      10
+     ]
+    ],
+    "number_read": "1.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "This procedure defines how to clean the tank.",
+    "spans": [
+     [
+      7,
+      0,
+      45
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "en",
+    "text": "2. Scope",
+    "spans": [
+     [
+      8,
+      0,
+      8
+     ]
+    ],
+    "number_read": "2.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "It applies to the synthetic process.",
+    "spans": [
+     [
+      9,
+      0,
+      36
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G24": {
+  "layout": "ko_only",
+  "rows": [
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 표준 절차서",
+    "spans": [
+     [
+      0,
+      0,
+      9
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "1.0 목적",
+    "spans": [
+     [
+      1,
+      0,
+      6
+     ]
+    ],
+    "number_read": "1.0",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "탱크 세척 방법을 정한다.",
+    "spans": [
+     [
+      2,
+      0,
+      14
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "2.0 절차",
+    "spans": [
+     [
+      3,
+      0,
+      6
+     ]
+    ],
+    "number_read": "2.0",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "1. 전원을 켠다.",
+    "spans": [
+     [
+      4,
+      0,
+      10
+     ]
+    ],
+    "number_read": "1.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "2. 압력을 확인한다.",
+    "spans": [
+     [
+      5,
+      0,
+      12
+     ]
+    ],
+    "number_read": "2.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "3.0 기록",
+    "spans": [
+     [
+      6,
+      0,
+      6
+     ]
+    ],
+    "number_read": "3.0",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "기록한다.",
+    "spans": [
+     [
+      7,
+      0,
+      5
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G25": {
+  "layout": "ko_only",
+  "rows": [
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 표준 절차서",
+    "spans": [
+     [
+      0,
+      0,
+      9
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "제1장 목적",
+    "spans": [
+     [
+      1,
+      0,
+      6
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "탱크 세척 방법을 정한다.",
+    "spans": [
+     [
+      2,
+      0,
+      14
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "제2장 절차",
+    "spans": [
+     [
+      3,
+      0,
+      6
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "1. 전원을 켠다.",
+    "spans": [
+     [
+      4,
+      0,
+      10
+     ]
+    ],
+    "number_read": "1.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "2. 압력을 확인한다.",
+    "spans": [
+     [
+      5,
+      0,
+      12
+     ]
+    ],
+    "number_read": "2.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G26": {
+  "layout": "ko_en_interleaved",
+  "rows": [
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "1. 목적",
+    "spans": [
+     [
+      0,
+      0,
+      5
+     ]
+    ],
+    "number_read": "1.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "탱크 세척 방법을 정한다.",
+    "spans": [
+     [
+      1,
+      0,
+      14
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "2. 개정 이력",
+    "spans": [
+     [
+      2,
+      0,
+      8
+     ]
+    ],
+    "number_read": "2.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": "history"
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "history"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Rev",
+    "spans": [
+     [
+      3,
+      0,
+      3
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "history"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Change",
+    "spans": [
+     [
+      4,
+      0,
+      6
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "history"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "01",
+    "spans": [
+     [
+      5,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "history"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "New document",
+    "spans": [
+     [
+      6,
+      0,
+      12
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "history"
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "3. 절차",
+    "spans": [
+     [
+      7,
+      0,
+      5
+     ]
+    ],
+    "number_read": "3.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "3.1 탱크를 비운다.",
+    "spans": [
+     [
+      8,
+      0,
+      12
+     ]
+    ],
+    "number_read": "3.1",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "부록 A 기록지",
+    "spans": [
+     [
+      9,
+      0,
+      8
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "항목",
+    "spans": [
+     [
+      10,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "값",
+    "spans": [
+     [
+      11,
+      0,
+      1
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G27": {
+  "layout": "ko_en_separate",
+  "rows": [
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 표준 절차서",
+    "spans": [
+     [
+      0,
+      0,
+      9
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "승인",
+    "spans": [
+     [
+      1,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "홍보팀",
+    "spans": [
+     [
+      2,
+      0,
+      3
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "1. 목적",
+    "spans": [
+     [
+      3,
+      0,
+      5
+     ]
+    ],
+    "number_read": "1.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "탱크 세척 방법을 정한다.",
+    "spans": [
+     [
+      4,
+      0,
+      14
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "2. 범위",
+    "spans": [
+     [
+      5,
+      0,
+      5
+     ]
+    ],
+    "number_read": "2.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 공정에 적용한다.",
+    "spans": [
+     [
+      6,
+      0,
+      12
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "3. 약어",
+    "spans": [
+     [
+      7,
+      0,
+      5
+     ]
+    ],
+    "number_read": "3.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "QA: Quality Assurance",
+    "spans": [
+     [
+      8,
+      0,
+      21
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "HEPA: High Efficiency Particulate Air",
+    "spans": [
+     [
+      9,
+      0,
+      37
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "en",
+    "text": "1. Purpose",
+    "spans": [
+     [
+      10,
+      0,
+      10
+     ]
+    ],
+    "number_read": "1.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "This procedure defines how to clean the tank.",
+    "spans": [
+     [
+      11,
+      0,
+      45
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "en",
+    "text": "2. Scope",
+    "spans": [
+     [
+      12,
+      0,
+      8
+     ]
+    ],
+    "number_read": "2.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "It applies to the synthetic process.",
+    "spans": [
+     [
+      13,
+      0,
+      36
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "en",
+    "text": "3. Abbreviations",
+    "spans": [
+     [
+      14,
+      0,
+      16
+     ]
+    ],
+    "number_read": "3.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "See the list above.",
+    "spans": [
+     [
+      15,
+      0,
+      19
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "G28": {
+  "layout": "ko_only",
+  "rows": [
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "1. 목적",
+    "spans": [
+     [
+      0,
+      0,
+      5
+     ]
+    ],
+    "number_read": "1.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "탱크 세척 방법을 정한다.",
+    "spans": [
+     [
+      1,
+      0,
+      14
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "6. 변경 관리 (변경 이력)",
+    "spans": [
+     [
+      2,
+      0,
+      16
+     ]
+    ],
+    "number_read": "6.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "변경은 품질팀이 승인한다.",
+    "spans": [
+     [
+      3,
+      0,
+      14
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "변경",
+    "spans": [
+     [
+      4,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "일자",
+    "spans": [
+     [
+      5,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "7. 기록",
+    "spans": [
+     [
+      6,
+      0,
+      5
+     ]
+    ],
+    "number_read": "7.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "기록한다.",
+    "spans": [
+     [
+      7,
+      0,
+      5
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "V1_NUMBERS": {
+  "layout": "ko_only",
+  "rows": [
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "1 합성 절차",
+    "spans": [
+     [
+      0,
+      0,
+      7
+     ]
+    ],
+    "number_read": "1",
+    "number_source": "auto",
+    "number_len": 1,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "1.1 합성 필터 점검",
+    "spans": [
+     [
+      1,
+      0,
+      12
+     ]
+    ],
+    "number_read": "1.1",
+    "number_source": "auto",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "1.2 합성 필터 확인",
+    "spans": [
+     [
+      2,
+      0,
+      12
+     ]
+    ],
+    "number_read": "1.2",
+    "number_source": "auto",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 확인 내용이다.",
+    "spans": [
+     [
+      3,
+      0,
+      11
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "1.3 합성 필터 교체",
+    "spans": [
+     [
+      4,
+      0,
+      12
+     ]
+    ],
+    "number_read": "1.3",
+    "number_source": "auto",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "1.3.1 합성 필터를 교체한다.",
+    "spans": [
+     [
+      5,
+      0,
+      18
+     ]
+    ],
+    "number_read": "1.3.1",
+    "number_source": "auto",
+    "number_len": 5,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "2.1 합성 타자 번호 줄이다.",
+    "spans": [
+     [
+      6,
+      0,
+      17
+     ]
+    ],
+    "number_read": "2.1",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 못 읽은 줄이다.",
+    "spans": [
+     [
+      7,
+      0,
+      12
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 보통 문장이다.",
+    "spans": [
+     [
+      8,
+      0,
+      11
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "3. 합성 타자 제목",
+    "spans": [
+     [
+      9,
+      0,
+      11
+     ]
+    ],
+    "number_read": "3.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "7 합성 띠 제목",
+    "spans": [
+     [
+      10,
+      0,
+      1
+     ],
+     [
+      12,
+      0,
+      7
+     ]
+    ],
+    "number_read": "7",
+    "number_source": "cell",
+    "number_len": 1,
+    "noise_kind": null
+   }
+  ]
+ },
+ "V1_INTERLEAVED": {
+  "layout": "ko_en_interleaved",
+  "rows": [
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "1. 목적",
+    "spans": [
+     [
+      0,
+      0,
+      5
+     ]
+    ],
+    "number_read": "1.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "en",
+    "text": "1. Purpose",
+    "spans": [
+     [
+      1,
+      0,
+      10
+     ]
+    ],
+    "number_read": "1.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 장비의 전원을 켠다. 합성 기록은 보관한다.",
+    "spans": [
+     [
+      2,
+      0,
+      27
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Turn on the synthetic unit. Synthetic records are kept.",
+    "spans": [
+     [
+      3,
+      0,
+      55
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "항목",
+    "spans": [
+     [
+      4,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Item",
+    "spans": [
+     [
+      5,
+      0,
+      4
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "합성 값",
+    "spans": [
+     [
+      6,
+      0,
+      4
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Synthetic value",
+    "spans": [
+     [
+      7,
+      0,
+      15
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "figure",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "caption",
+    "lang": "ko",
+    "text": "그림 1 합성 장비",
+    "spans": [
+     [
+      9,
+      0,
+      10
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "S_AC1": {
+  "layout": "ko_only",
+  "rows": [
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 앞 안내 글이다.",
+    "spans": [
+     [
+      0,
+      0,
+      12
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "7.4 합성 세척 준비",
+    "spans": [
+     [
+      1,
+      0,
+      12
+     ]
+    ],
+    "number_read": "7.4",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "7.4.1 합성 노즐을 점검한다.",
+    "spans": [
+     [
+      2,
+      0,
+      18
+     ]
+    ],
+    "number_read": "7.4.1",
+    "number_source": "typed",
+    "number_len": 5,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "점검 결과를 기록지에 적는다.",
+    "spans": [
+     [
+      3,
+      0,
+      16
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "7.4.1.1 합성 노즐 마개를 연다.",
+    "spans": [
+     [
+      4,
+      0,
+      21
+     ]
+    ],
+    "number_read": "7.4.1.1",
+    "number_source": "typed",
+    "number_len": 7,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "7.4.2 합성 밸브를 닫는다.",
+    "spans": [
+     [
+      5,
+      0,
+      17
+     ]
+    ],
+    "number_read": "7.4.2",
+    "number_source": "typed",
+    "number_len": 5,
+    "noise_kind": null
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "합성 밸브 A",
+    "spans": [
+     [
+      6,
+      0,
+      7
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "합성 밸브 B",
+    "spans": [
+     [
+      7,
+      0,
+      7
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "7.5 합성 마무리",
+    "spans": [
+     [
+      8,
+      0,
+      10
+     ]
+    ],
+    "number_read": "7.5",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   }
+  ]
+ },
+ "S_INTERLEAVED": {
+  "layout": "ko_en_interleaved",
+  "rows": [
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "7. 절차",
+    "spans": [
+     [
+      0,
+      0,
+      5
+     ]
+    ],
+    "number_read": "7.",
+    "number_source": "auto",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "en",
+    "text": "Procedure",
+    "spans": [
+     [
+      1,
+      0,
+      9
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "7.1. 합성 장비 세척 절차를 정한다.",
+    "spans": [
+     [
+      2,
+      0,
+      22
+     ]
+    ],
+    "number_read": "7.1.",
+    "number_source": "auto",
+    "number_len": 4,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "This procedure defines the synthetic cleaning.",
+    "spans": [
+     [
+      3,
+      0,
+      46
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "7.2. 준비",
+    "spans": [
+     [
+      4,
+      0,
+      7
+     ]
+    ],
+    "number_read": "7.2.",
+    "number_source": "auto",
+    "number_len": 4,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Preparation",
+    "spans": [
+     [
+      5,
+      0,
+      11
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "세척 전 안전 표시를 확인한다.",
+    "spans": [
+     [
+      6,
+      0,
+      17
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "figure",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Check the safety mark before cleaning.",
+    "spans": [
+     [
+      8,
+      0,
+      38
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "figure",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "7.3. 세척",
+    "spans": [
+     [
+      10,
+      0,
+      7
+     ]
+    ],
+    "number_read": "7.3.",
+    "number_source": "auto",
+    "number_len": 4,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Cleaning",
+    "spans": [
+     [
+      11,
+      0,
+      8
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "항목 Item",
+    "spans": [
+     [
+      12,
+      0,
+      7
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "내용 Description",
+    "spans": [
+     [
+      13,
+      0,
+      14
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "노즐 Nozzle",
+    "spans": [
+     [
+      14,
+      0,
+      9
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "• 합성 노즐을 닦는다.",
+    "spans": [
+     [
+      15,
+      0,
+      13
+     ]
+    ],
+    "number_read": "•",
+    "number_source": "auto",
+    "number_len": 1,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "• Wipe the synthetic nozzle.",
+    "spans": [
+     [
+      15,
+      14,
+      42
+     ]
+    ],
+    "number_read": "•",
+    "number_source": "auto",
+    "number_len": 1,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "7.4. 보호구",
+    "spans": [
+     [
+      16,
+      0,
+      8
+     ]
+    ],
+    "number_read": "7.4.",
+    "number_source": "auto",
+    "number_len": 4,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Protective equipment",
+    "spans": [
+     [
+      17,
+      0,
+      20
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "7.4.1. 합성 보호구를 점검한다.",
+    "spans": [
+     [
+      18,
+      0,
+      20
+     ]
+    ],
+    "number_read": "7.4.1.",
+    "number_source": "auto",
+    "number_len": 6,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Inspect the synthetic protective equipment.",
+    "spans": [
+     [
+      19,
+      0,
+      43
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "7.4.2. 합성 보호구 목록",
+    "spans": [
+     [
+      20,
+      0,
+      16
+     ]
+    ],
+    "number_read": "7.4.2.",
+    "number_source": "auto",
+    "number_len": 6,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "List of the synthetic protective equipment.",
+    "spans": [
+     [
+      21,
+      0,
+      43
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "7.4.3. 합성 착용 순서",
+    "spans": [
+     [
+      22,
+      0,
+      15
+     ]
+    ],
+    "number_read": "7.4.3.",
+    "number_source": "auto",
+    "number_len": 6,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Order of wearing.",
+    "spans": [
+     [
+      23,
+      0,
+      17
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "7.4.3.1. 합성 손을 씻는다.",
+    "spans": [
+     [
+      24,
+      0,
+      19
+     ]
+    ],
+    "number_read": "7.4.3.1.",
+    "number_source": "auto",
+    "number_len": 8,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Wash the hands.",
+    "spans": [
+     [
+      25,
+      0,
+      15
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "7.4.3.2. 아래 보호구를 준비한다.",
+    "spans": [
+     [
+      26,
+      0,
+      22
+     ]
+    ],
+    "number_read": "7.4.3.2.",
+    "number_source": "auto",
+    "number_len": 8,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Prepare the items below.",
+    "spans": [
+     [
+      27,
+      0,
+      24
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "1) 보안경",
+    "spans": [
+     [
+      28,
+      0,
+      6
+     ]
+    ],
+    "number_read": "1)",
+    "number_source": "auto",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Safety glasses",
+    "spans": [
+     [
+      29,
+      0,
+      14
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "2) 장갑",
+    "spans": [
+     [
+      30,
+      0,
+      5
+     ]
+    ],
+    "number_read": "2)",
+    "number_source": "auto",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Gloves",
+    "spans": [
+     [
+      31,
+      0,
+      6
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "3) 안전화",
+    "spans": [
+     [
+      32,
+      0,
+      6
+     ]
+    ],
+    "number_read": "3)",
+    "number_source": "auto",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Safety shoes",
+    "spans": [
+     [
+      33,
+      0,
+      12
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "figure",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "caption",
+    "lang": "ko",
+    "text": "그림 1 합성 장비",
+    "spans": [
+     [
+      35,
+      0,
+      10
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "7.5. 기록",
+    "spans": [
+     [
+      36,
+      0,
+      7
+     ]
+    ],
+    "number_read": "7.5.",
+    "number_source": "auto",
+    "number_len": 4,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Records",
+    "spans": [
+     [
+      37,
+      0,
+      7
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "S_SEPARATE": {
+  "layout": "ko_en_separate",
+  "rows": [
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "이 절차서는 합성 장비의 세척을 정한다.",
+    "spans": [
+     [
+      0,
+      0,
+      22
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "7.1 합성 준비",
+    "spans": [
+     [
+      1,
+      0,
+      9
+     ]
+    ],
+    "number_read": "7.1",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 장비를 준비한다.",
+    "spans": [
+     [
+      2,
+      0,
+      12
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "7.2 합성 세척",
+    "spans": [
+     [
+      3,
+      0,
+      9
+     ]
+    ],
+    "number_read": "7.2",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 장비를 세척한다.",
+    "spans": [
+     [
+      4,
+      0,
+      12
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "7.3 합성 기록",
+    "spans": [
+     [
+      5,
+      0,
+      9
+     ]
+    ],
+    "number_read": "7.3",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "결과를 기록한다.",
+    "spans": [
+     [
+      6,
+      0,
+      9
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Synthetic procedure for cleaning",
+    "spans": [
+     [
+      7,
+      0,
+      32
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "en",
+    "text": "7.1 Synthetic preparation",
+    "spans": [
+     [
+      8,
+      0,
+      25
+     ]
+    ],
+    "number_read": "7.1",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Prepare the synthetic unit.",
+    "spans": [
+     [
+      9,
+      0,
+      27
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "en",
+    "text": "7.2 Synthetic cleaning",
+    "spans": [
+     [
+      10,
+      0,
+      22
+     ]
+    ],
+    "number_read": "7.2",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Clean the synthetic unit.",
+    "spans": [
+     [
+      11,
+      0,
+      25
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "en",
+    "text": "7.3 Synthetic records",
+    "spans": [
+     [
+      12,
+      0,
+      21
+     ]
+    ],
+    "number_read": "7.3",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Record the result.",
+    "spans": [
+     [
+      13,
+      0,
+      18
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "en",
+    "text": "7.4 Synthetic review",
+    "spans": [
+     [
+      14,
+      0,
+      20
+     ]
+    ],
+    "number_read": "7.4",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Review the records.",
+    "spans": [
+     [
+      15,
+      0,
+      19
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "S_STEP_TABLE": {
+  "layout": "ko_en_separate",
+  "rows": [
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "7 합성 절차",
+    "spans": [
+     [
+      0,
+      0,
+      1
+     ],
+     [
+      2,
+      0,
+      5
+     ]
+    ],
+    "number_read": "7",
+    "number_source": "cell",
+    "number_len": 1,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "7.2 합성 세척",
+    "spans": [
+     [
+      3,
+      0,
+      3
+     ],
+     [
+      5,
+      0,
+      5
+     ]
+    ],
+    "number_read": "7.2",
+    "number_source": "cell",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "단계",
+    "spans": [
+     [
+      6,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "내용",
+    "spans": [
+     [
+      7,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "기준",
+    "spans": [
+     [
+      8,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "7.2.1",
+    "spans": [
+     [
+      9,
+      0,
+      5
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "합성 노즐을 세척한다.",
+    "spans": [
+     [
+      10,
+      0,
+      12
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "합성 기준 표",
+    "spans": [
+     [
+      11,
+      0,
+      7
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "합성 안쪽 항목",
+    "spans": [
+     [
+      12,
+      0,
+      8
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "합성 안쪽 값",
+    "spans": [
+     [
+      13,
+      0,
+      7
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "합성 깊이3 값",
+    "spans": [
+     [
+      14,
+      0,
+      8
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Synthetic depth three",
+    "spans": [
+     [
+      15,
+      0,
+      21
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "7.2.2",
+    "spans": [
+     [
+      16,
+      0,
+      5
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "• 합성 밸브를 연다.",
+    "spans": [
+     [
+      17,
+      0,
+      12
+     ]
+    ],
+    "number_read": "•",
+    "number_source": "auto",
+    "number_len": 1,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "• 합성 압력을 본다.",
+    "spans": [
+     [
+      17,
+      13,
+      25
+     ]
+    ],
+    "number_read": "•",
+    "number_source": "auto",
+    "number_len": 1,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "합성 값",
+    "spans": [
+     [
+      18,
+      0,
+      4
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "7.3 합성 기록",
+    "spans": [
+     [
+      19,
+      0,
+      3
+     ],
+     [
+      21,
+      0,
+      5
+     ]
+    ],
+    "number_read": "7.3",
+    "number_source": "cell",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 기록을 남긴다.",
+    "spans": [
+     [
+      22,
+      0,
+      11
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "S_MERGED": {
+  "layout": "ko_en_separate",
+  "rows": [
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "7. 합성 절차",
+    "spans": [
+     [
+      0,
+      0,
+      8
+     ]
+    ],
+    "number_read": "7.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "7.1 합성 점검",
+    "spans": [
+     [
+      1,
+      0,
+      9
+     ]
+    ],
+    "number_read": "7.1",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "단위 업무",
+    "spans": [
+     [
+      2,
+      0,
+      5
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "세부 업무 내용",
+    "spans": [
+     [
+      3,
+      0,
+      8
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "7.1.1 합성 장비 상태 확인",
+    "spans": [
+     [
+      4,
+      0,
+      17
+     ]
+    ],
+    "number_read": "7.1.1",
+    "number_source": "typed",
+    "number_len": 5,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "SOP-QA-0101 Synthetic inspection",
+    "spans": [
+     [
+      5,
+      0,
+      32
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "SOP-QA-0102 Synthetic corrosion control",
+    "spans": [
+     [
+      5,
+      33,
+      72
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "WI-QA-0201 Synthetic logbook",
+    "spans": [
+     [
+      5,
+      73,
+      101
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "WI-QA-0202 Synthetic equipment use",
+    "spans": [
+     [
+      5,
+      102,
+      136
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Check the synthetic gauge.",
+    "spans": [
+     [
+      6,
+      0,
+      26
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "7.1.2 합성 기록 확인",
+    "spans": [
+     [
+      7,
+      0,
+      14
+     ]
+    ],
+    "number_read": "7.1.2",
+    "number_source": "typed",
+    "number_len": 5,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Check the synthetic record.",
+    "spans": [
+     [
+      8,
+      0,
+      27
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "8. 합성 기록",
+    "spans": [
+     [
+      9,
+      0,
+      8
+     ]
+    ],
+    "number_read": "8.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 기록을 남긴다.",
+    "spans": [
+     [
+      10,
+      0,
+      11
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "en",
+    "text": "7. Synthetic procedure",
+    "spans": [
+     [
+      11,
+      0,
+      22
+     ]
+    ],
+    "number_read": "7.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Follow the synthetic procedure.",
+    "spans": [
+     [
+      12,
+      0,
+      31
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "en",
+    "text": "8. Synthetic records",
+    "spans": [
+     [
+      13,
+      0,
+      20
+     ]
+    ],
+    "number_read": "8.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "Keep the synthetic records.",
+    "spans": [
+     [
+      14,
+      0,
+      27
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   }
+  ]
+ },
+ "S_COVER_SPEC_APPENDIX": {
+  "layout": "en_only",
+  "rows": [
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Document No.",
+    "spans": [
+     [
+      0,
+      0,
+      12
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Version",
+    "spans": [
+     [
+      1,
+      0,
+      7
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Title",
+    "spans": [
+     [
+      2,
+      0,
+      5
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "SOP-QA-0101",
+    "spans": [
+     [
+      3,
+      0,
+      11
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "3.0",
+    "spans": [
+     [
+      4,
+      0,
+      3
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Synthetic cleaning procedure",
+    "spans": [
+     [
+      5,
+      0,
+      28
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "heading",
+    "lang": "en",
+    "text": "1. Purpose",
+    "spans": [
+     [
+      6,
+      0,
+      10
+     ]
+    ],
+    "number_read": "1.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "This procedure defines the synthetic cleaning.",
+    "spans": [
+     [
+      7,
+      0,
+      46
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "en",
+    "text": "7. Procedure",
+    "spans": [
+     [
+      8,
+      0,
+      12
+     ]
+    ],
+    "number_read": "7.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "7.1 Weigh the synthetic powder.",
+    "spans": [
+     [
+      9,
+      0,
+      31
+     ]
+    ],
+    "number_read": "7.1",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Item",
+    "spans": [
+     [
+      10,
+      0,
+      4
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Specification",
+    "spans": [
+     [
+      11,
+      0,
+      13
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Weight",
+    "spans": [
+     [
+      12,
+      0,
+      6
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "7.2 kg",
+    "spans": [
+     [
+      13,
+      0,
+      6
+     ]
+    ],
+    "number_read": "7.2",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Temperature",
+    "spans": [
+     [
+      14,
+      0,
+      11
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "0.1 °C",
+    "spans": [
+     [
+      15,
+      0,
+      6
+     ]
+    ],
+    "number_read": "0.1",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Absorbance",
+    "spans": [
+     [
+      16,
+      0,
+      10
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "0.0004 Abs",
+    "spans": [
+     [
+      17,
+      0,
+      10
+     ]
+    ],
+    "number_read": "0.0004",
+    "number_source": "typed",
+    "number_len": 6,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "7.2 Mix the synthetic powder.",
+    "spans": [
+     [
+      18,
+      0,
+      29
+     ]
+    ],
+    "number_read": "7.2",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "en",
+    "text": "Appendix 1. Synthetic checklist",
+    "spans": [
+     [
+      19,
+      0,
+      31
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "1. Check the synthetic tank.",
+    "spans": [
+     [
+      20,
+      0,
+      28
+     ]
+    ],
+    "number_read": "1.",
+    "number_source": "typed",
+    "number_len": 2,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "1.1 Check the synthetic valve.",
+    "spans": [
+     [
+      21,
+      0,
+      30
+     ]
+    ],
+    "number_read": "1.1",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "en",
+    "text": "1.2 Check the synthetic gauge.",
+    "spans": [
+     [
+      22,
+      0,
+      30
+     ]
+    ],
+    "number_read": "1.2",
+    "number_source": "typed",
+    "number_len": 3,
+    "noise_kind": null
+   }
+  ]
+ },
+ "S_BAND_NOISE": {
+  "layout": "ko_en_interleaved",
+  "rows": [
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "합성 표준 절차서",
+    "spans": [
+     [
+      0,
+      0,
+      9
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "문서 번호",
+    "spans": [
+     [
+      1,
+      0,
+      5
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "SOP-QA-0101",
+    "spans": [
+     [
+      2,
+      0,
+      11
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "판",
+    "spans": [
+     [
+      3,
+      0,
+      1
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "2.0",
+    "spans": [
+     [
+      4,
+      0,
+      3
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "목차",
+    "spans": [
+     [
+      5,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "front"
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "1 목적 ........ 3",
+    "spans": [
+     [
+      6,
+      0,
+      15
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "toc"
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "7 절차 ........ 4",
+    "spans": [
+     [
+      7,
+      0,
+      15
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "toc"
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "1 목적 (Purpose)",
+    "spans": [
+     [
+      8,
+      0,
+      1
+     ],
+     [
+      10,
+      0,
+      12
+     ]
+    ],
+    "number_read": "1",
+    "number_source": "cell",
+    "number_len": 1,
+    "noise_kind": null
+   },
+   {
+    "kind": "sentence",
+    "lang": "ko",
+    "text": "이 절차서는 합성 장비 세척을 정한다.",
+    "spans": [
+     [
+      11,
+      0,
+      21
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "7 절차 (Procedure)",
+    "spans": [
+     [
+      12,
+      0,
+      1
+     ],
+     [
+      14,
+      0,
+      14
+     ]
+    ],
+    "number_read": "7",
+    "number_source": "cell",
+    "number_len": 1,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "7.1 준비 (Preparation)",
+    "spans": [
+     [
+      15,
+      0,
+      3
+     ],
+     [
+      17,
+      0,
+      16
+     ]
+    ],
+    "number_read": "7.1",
+    "number_source": "cell",
+    "number_len": 3,
+    "noise_kind": null
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "항목",
+    "spans": [
+     [
+      18,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "내용",
+    "spans": [
+     [
+      19,
+      0,
+      2
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "7.1.1 합성 점검",
+    "spans": [
+     [
+      20,
+      0,
+      11
+     ]
+    ],
+    "number_read": "7.1.1",
+    "number_source": "typed",
+    "number_len": 5,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "• 합성 노즐을 본다.",
+    "spans": [
+     [
+      21,
+      0,
+      12
+     ]
+    ],
+    "number_read": "•",
+    "number_source": "auto",
+    "number_len": 1,
+    "noise_kind": null
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "ko",
+    "text": "• 합성 밸브를 본다.",
+    "spans": [
+     [
+      21,
+      13,
+      25
+     ]
+    ],
+    "number_read": "•",
+    "number_source": "auto",
+    "number_len": 1,
+    "noise_kind": null
+   },
+   {
+    "kind": "heading",
+    "lang": "ko",
+    "text": "개정 이력",
+    "spans": [
+     [
+      22,
+      0,
+      5
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "history"
+   },
+   {
+    "kind": "table",
+    "lang": "neutral",
+    "text": "",
+    "spans": [],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "history"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Rev",
+    "spans": [
+     [
+      23,
+      0,
+      3
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "history"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Change",
+    "spans": [
+     [
+      24,
+      0,
+      6
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "history"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "1.0",
+    "spans": [
+     [
+      25,
+      0,
+      3
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "history"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "New document",
+    "spans": [
+     [
+      26,
+      0,
+      12
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "history"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "2.0",
+    "spans": [
+     [
+      27,
+      0,
+      3
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "history"
+   },
+   {
+    "kind": "cell_sentence",
+    "lang": "en",
+    "text": "Synthetic update",
+    "spans": [
+     [
+      28,
+      0,
+      16
+     ]
+    ],
+    "number_read": null,
+    "number_source": null,
+    "number_len": 0,
+    "noise_kind": "history"
+   }
+  ]
+ }
+}

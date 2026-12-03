@@ -103,7 +103,8 @@ export async function run() {
     await wait(page, "documents-board");
     const rows = page.locator('[data-testid^="documents-row-"][data-status="ready"]');
     await rows.first().waitFor({ timeout: T });
-    check("two As-is and one To-be document are Ready", (await page.locator('[data-testid="documents-count-asis"]').innerText()).includes("2") && (await page.locator('[data-testid="documents-count-tobe"]').innerText()).includes("1"));
+    // As-is는 데모 둘(scripts/demo_docs.py)과 번호 묶음 데모 셋(scripts/synthetic_asis.py, N3-R8)
+    check("five As-is and one To-be document are Ready", (await page.locator('[data-testid="documents-count-asis"]').innerText()).includes("5") && (await page.locator('[data-testid="documents-count-tobe"]').innerText()).includes("1"));
     check("one row carries the tracked-changes chip", (await page.locator('[data-testid$="-warning-tracked_changes_accepted"]').count()) === 1);
     check("no empty-bundle notice", (await page.locator('[data-testid="documents-empty"]').count()) === 0);
   });

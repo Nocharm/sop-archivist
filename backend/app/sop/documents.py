@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import get_current_user
 from app.db import get_session
 from app.routers.admin import KstDatetime
+from app.sop.asis import count_asis
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.membership import ensure_active_account, ensure_known_roles, lock_bundle, resolve_bundle_role
@@ -41,7 +42,8 @@ class WarningOut(BaseModel):
 
 
 class DocumentOut(BaseModel):
-    """문서 줄(N2-R7). template · axis · counts는 다른 모듈이 채우는 칸이라 지금은 늘 null이다(N05 · N07 · N03 · N04 · N06)."""
+    """문서 줄(N2-R7). template · axis는 다른 모듈이 채우는 칸이라 지금은 늘 null이다(N05 · N07). counts는 읽은 As-is 문서의
+    {lines, groups}(N03) — To-be의 nodes(N04) · 이름 없는 아이콘(N06)은 그 모듈이 채운다."""
 
     id: int
     side: str
@@ -97,21 +99,28 @@ def require_document_role(*roles: str, admin: bool = False) -> Callable[..., Awa
     return check_document_role
 
 
-def build_document_out(document: Document) -> DocumentOut:
+def build_document_out(document: Document, counts: dict[str, object] | None = None) -> DocumentOut:
     return DocumentOut(
         id=document.id, side=document.side, kind=document.kind, doc_no=document.doc_no, version=document.version,
         title=document.title, file_name=document.file_name, status=document.status, reject_code=document.reject_code,
         warnings=[WarningOut(kind=item["kind"], detail=item.get("detail", {})) for item in document.warnings],
         lang_layout=document.lang_layout, uploaded_by=document.uploaded_by, uploaded_at=document.uploaded_at,
+        counts=counts,
     )
+
+
+async def load_document_out(session: AsyncSession, document: Document) -> DocumentOut:
+    """문서 하나의 줄 — 쓰기 응답이 목록과 같은 counts를 싣는다."""
+    return build_document_out(document, (await count_asis(session, [document])).get(document.id))
 
 
 async def list_documents(session: AsyncSession, bundle_id: int) -> list[DocumentOut]:
     """묶음의 문서 — As-is 먼저, 그 안에서는 올린 차례."""
-    rows = await session.scalars(
+    rows = list(await session.scalars(
         select(Document).where(Document.bundle_id == bundle_id).order_by(Document.side, Document.id)
-    )
-    return [build_document_out(document) for document in rows]
+    ))
+    counts = await count_asis(session, rows)
+    return [build_document_out(document, counts.get(document.id)) for document in rows]
 
 
 async def update_document(

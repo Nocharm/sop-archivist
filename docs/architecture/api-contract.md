@@ -1,6 +1,6 @@
 # API 계약 (v2)
 
-프런트와 백엔드가 맞춘 v2 API 계약이다. **API를 더하거나 바꾸는 모듈이 같은 커밋에서 그 절을 더한다**(착수 결정 K8). 지금은 묶음 · 문서 절이 있다. 옛 v1 AI 계약은 태그 `v1-final`의 이 파일에 있다.
+프런트와 백엔드가 맞춘 v2 API 계약이다. **API를 더하거나 바꾸는 모듈이 같은 커밋에서 그 절을 더한다**(착수 결정 K8). 지금은 묶음 · 문서 · As-is 절이 있다. 옛 v1 AI 계약은 태그 `v1-final`의 이 파일에 있다.
 
 공통:
 
@@ -125,7 +125,12 @@ interface Document {
   uploaded_at: string;
   template: null;            // 템플릿 점수 {score, kind_guess, checks, asked} — N05가 채운다
   axis: null;                // 공장 · 기기 {plants, instruments, source} — N07이 채운다
-  counts: null;              // {lines, groups, nodes, icons_unnamed} — N03 · N04 · N06이 채운다
+  counts: DocumentCounts | null;   // 읽은 As-is 문서는 {lines, groups}(N03). To-be nodes(N04) · icons_unnamed(N06)는 그 모듈이 더한다
+}
+
+interface DocumentCounts {
+  lines: number;             // Bundle 출력 언어로 보이는 내용 줄 수(묶음마다 n_content_lines의 합)
+  groups: number;            // 번호 묶음 수
 }
 
 type DocumentWarning =
@@ -133,7 +138,7 @@ type DocumentWarning =
   | { kind: "no_output_language_lines"; detail: { output_lang: "ko" | "en"; shown_lang: "ko" | "en" } };
 ```
 
-- `no_output_language_lines`: 문서에 묶음 출력 언어의 줄이 하나도 없다(`lang_layout`이 `en_only`인데 묶음이 `ko`, 또는 그 반대 — `ingest.find_output_language_warning`). 그 문서는 다른 언어 줄로 대신 보인다.
+- `no_output_language_lines`: 문서에 묶음 출력 언어의 줄이 하나도 없다(`ingest.find_output_language_warning`). As-is는 잡음 아닌 줄의 언어로 본다 — `/asis`가 묶음을 다른 언어로 대신 보이는 조건(`asis_groups.find_fallback_lang`)과 같다. To-be는 아직 언어 배치로 본다(`lang_layout`이 `en_only`인데 묶음이 `ko`, 또는 그 반대). 그 문서는 다른 언어 줄로 대신 보인다.
 - `impact.mappings`는 매핑 표(배정 모듈 N09)가 생기기 전이라 지금은 늘 0이다. N09가 그 문서의 줄 · 번호 묶음 · 문서를 가리키는 매핑을 세고, 지우기의 CASCADE를 그 표에 둔다.
 
 거절 코드:
@@ -147,10 +152,57 @@ type DocumentWarning =
 | 404 | `image_not_found` | 그 문서에 없는 그림(MD5) | — |
 | 409 | `revision_conflict` | `PATCH` · `DELETE`의 `revision`이 지금과 다름 | 묶음 절과 같다 |
 
-## 3. 그대로인 API
+## 3. As-is 줄 · 번호 묶음 — `/api/bundles/{id}/asis`
+
+As-is 문서는 Ready가 되는 업로드 트랜잭션에서 줄로 쪼개지고(v1 쪼개기 규칙 2를 옮긴 `asis_lines.build_asis_line_rows`) 번호 묶음으로 묶인다(`asis_groups.derive_group_keys`). 묶음 열쇠는 번호 앞 세 마디(`7.4.1.2` → `7.4.1`)이고, 번호 없는 줄은 언어 · 표 안팎 · 표 깊이와 상관없이 문서 차례로 바로 앞 열쇠를 이어받는다. 첫 여는 번호 앞은 `(front)`. 같은 열쇠는 문서 어디에서 나와도 한 묶음이다(한/영 반쪽 문서도 `#2` 없음). 글머리표 · 지역 목록 번호(`1)` `a.` `가.` `(1)` `①`) · 칸 라벨(`A-1`)은 묶음을 열지 않는다. 잡음 줄(목차 · 표지 앞부분 · 개정 이력)과 머리말 · 꼬리말 · 각주 · 미주 줄(추출기가 본문 뒤에 읽는다)은 어느 묶음에도 들지 않는다(`asis_groups.is_outside_flow`) — 각주 글도 묶음 · Excel에 가지 않는다.
+
+| 경로 | 누가 | 입력 | 응답 |
+|---|---|---|---|
+| `GET /bundles/{id}/asis` | 구성원(owner · editor) — 원문 글이라 `bundle.admin`에게도 열지 않는다 | `?with_hidden=1` 선택 | `{documents: AsisDocument[]}` — 읽은(ready) As-is 문서 전부, 올린 차례. 배정 화면 첫 그림이 이 응답 하나로 그려진다 |
+
+```ts
+interface AsisDocument {
+  id: number;
+  doc_no: string;
+  version: string;
+  title: string;
+  groups: AsisGroup[];        // 문서 안 차례(열쇠가 처음 나온 자리)
+  ungrouped_lines?: AsisLine[];   // with_hidden일 때만 — 어느 묶음에도 들지 않는 줄(잡음 · 머리말 · 꼬리말 · 각주 · 미주, hidden: true, noise_kind · part)
+}
+
+interface AsisGroup {
+  id: number;                 // 같은 (문서, 열쇠)는 다시 셈해도 id가 그대로다(rebuild_groups)
+  key: string;                // "7.4.1" · "(front)" · 사람이 연 글(N16)
+  heading_text: string;       // 보이는 첫 글 줄에서 번호를 뺀 글, 200자까지
+  n_content_lines: number;    // 보이는 내용 줄 수 — 그림 · 캡션 · 잡음 · 표 자리 줄은 세지 않는다
+  lines: AsisLine[];          // 문서 차례
+}
+
+interface AsisLine {
+  id: number;
+  kind: "heading" | "sentence" | "cell" | "figure" | "caption";
+  lang: "ko" | "en" | "neutral";
+  text: string;               // 번호를 품은 원문(행으로 읽는 표는 행마다 언어별로 그 언어 칸과 글자 없는 칸을 " | "로 이은 줄)
+  number: string | null;      // 번호 칸 값("7.4.1.2" · "•" · "1)")
+  icon_tokens: { at: number; md5: string }[];   // 글 속 그림 — at은 text 안 자리. 이름 · 아이콘 판정은 N06
+  block_seq: number;          // 첫 블록 — 원본 보기(N9-R14)가 그 문단으로 간다
+  xml_path: string;           // 첫 블록의 문서 안 자리
+  lang_fallback?: true;       // 묶음에 출력 언어 줄이 없어 다른 언어로 대신 보인 줄
+  hidden?: true;              // with_hidden일 때 기본 보기에서 빠지는 줄(다른 언어 · 잡음)
+  noise_kind?: "toc" | "front" | "history" | null;   // ungrouped_lines의 줄만
+  part?: "body" | "header" | "footer" | "footnote" | "endnote" | "textbox";   // ungrouped_lines의 줄만
+}
+```
+
+- **보이는 줄**(`asis_groups.pick_visible_lines`): 묶음 출력 언어 줄과 `neutral` 줄. 묶음 안에 출력 언어 줄이 없고 다른 언어 줄만 있으면 그 묶음만 다른 언어로 보이고 줄에 `lang_fallback`이 붙는다(문서에 출력 언어 줄이 하나도 없으면 모든 묶음이 그렇다 — 문서 경고 `no_output_language_lines`와 같은 조건). 잡음 줄과 데이터 표 자리 줄(글 없음)은 늘 뺀다.
+- `with_hidden=1`: 묶음마다 다른 언어 줄을 문서 차례대로 끼워 싣고(`hidden: true`), 어느 묶음에도 들지 않는 줄(잡음 · 머리말 · 꼬리말 · 각주 · 미주)은 문서의 `ungrouped_lines`에 싣는다. 다른 언어 보기를 켤 때 쓴다.
+- 문서 줄(`Document.counts`)의 `{lines, groups}`가 같은 묶음 표를 센다.
+- 최악 합성 묶음(As-is 약 7,200줄 · 묶음 1,310개, `scripts/synthetic_worst.py`)에서 로컬 sqlite 기준 약 0.08초 · 0.9MB(`with_hidden` 약 0.09초 · 1.7MB) — `tests/test_asis_scale.py`(slow)가 500ms · 5MB를 지킨다.
+
+## 4. 그대로인 API
 
 인증 · 내 정보 · 디렉터리 · 권한 · 관리 API(`/api/auth/*` · `/api/me` · `/api/directory/*` · `/api/access/*` · `/api/admin/*` · `/api/health`)는 v1과 같다. 응답 타입은 `frontend/src/lib/api.ts`, 구조는 `docs/architecture/backend.md` 2~4절.
 
-## 4. 없어진 API
+## 5. 없어진 API
 
 v1의 단위 · 판단 · 결과물 · 검토 · To-Be 목록 · 참조 지도 · EQUIS · AI 작업 · AI 지침 · 표준 골격 API(v1 꼴의 문서 하위 경로 `/api/bundles/{id}/documents/{doc_id}…` · `/units` · `/groups` · `/outputs` · `/review` · `/tobe` · `/ai/*`, `/api/ai/jobs/recent`, `/api/map…`, `/api/admin/guidelines` · `/outline` · `/bundles` 등)는 모두 404다.

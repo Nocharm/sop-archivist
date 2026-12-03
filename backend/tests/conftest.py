@@ -47,6 +47,11 @@ from app.sop.models import Bundle  # noqa: E402
 from tests.fake_ai import FakeAi, install_fake_ai  # noqa: E402
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    # 규모 시험(최악 합성 묶음) — 한 번에 수 초가 든다. `-m "not slow"`로 뺄 수 있다
+    config.addinivalue_line("markers", "slow: scale test on the worst synthetic bundle (takes seconds)")
+
+
 @pytest.fixture(scope="session")
 def client() -> Iterator[TestClient]:
     # context manager 진입 시 lifespan 실행 → 마이그레이션 적용 + dev 디렉터리 시드

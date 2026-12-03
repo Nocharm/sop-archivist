@@ -42,7 +42,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 
 ### 5.1 코드 값 · 표
 
-- `constants.py`: `MEMBER_ROLES = ("owner", "editor")`, `OUTPUT_LANGS = ("ko", "en")`, 문서의 `DOC_SIDES = ("asis", "tobe")` · `DOC_KINDS = ("SOP", "WI", "other")` · `DOC_STATUSES = ("ready", "rejected", "failed")`와 추출 · 쪼개기가 쓰는 값(`LANGUAGE_LAYOUTS` · `BLOCK_PARTS` · `BLOCK_KINDS` · `MAX_PAIR_SIDE` · `BULLET_SYMBOLS`). DB CHECK · 검증 · 화면이 이 튜플을 단일 소스로 쓴다.
+- `constants.py`: `MEMBER_ROLES = ("owner", "editor")`, `OUTPUT_LANGS = ("ko", "en")`, 문서의 `DOC_SIDES = ("asis", "tobe")` · `DOC_KINDS = ("SOP", "WI", "other")` · `DOC_STATUSES = ("ready", "rejected", "failed")`와 추출 · 쪼개기가 쓰는 값(`LANGUAGE_LAYOUTS` · `BLOCK_PARTS` · `BLOCK_KINDS` · `MAX_PAIR_SIDE` · `BULLET_SYMBOLS`), As-is 줄의 `ASIS_LINE_KINDS` · `LINE_LANGS` · `NUMBER_SOURCES` · `TABLE_READ_AS` · `FRONT_KEY` · `OUTSIDE_FLOW_PARTS`. DB CHECK · 검증 · 화면이 이 튜플을 단일 소스로 쓴다.
 - `models.py`(Alembic `0001`):
   - `bundles` — `id`, `code`(유일, `BND-0001` 꼴 — `bundle_code.format_bundle_code(id)`), `title`, `output_lang`(CHECK `ko`·`en`), `default_justification`, `is_seed`, `revision`, `created_by`, `created_at`, `updated_at`.
   - `bundle_members` — PK(`bundle_id` FK CASCADE, `login_id`), `role`(CHECK `owner`·`editor`), `added_by`, `added_at`.
@@ -54,6 +54,10 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
   - `doc_tables` — `extraction_id` FK CASCADE, `table_index`, `parent_table_id`(자기 FK CASCADE), `part` · `xml_path` · `n_rows` · `n_cols` · `signals`.
   - `blocks` — `extraction_id` FK CASCADE, `seq`(유일 (`extraction_id`, `seq`)), `ExtractedBlock`의 칸 그대로(`table_id`는 `doc_tables` FK CASCADE).
   - `doc_images` — `document_id` FK CASCADE, `block_seq`, `image_part`, `md5`(색인 — 아이콘 종류의 열쇠), `cx` · `cy`(EMU), `content_type`. 그림 블록마다 한 행, 도형 그림은 없다. 아이콘 판정은 하지 않는다(N06 `is_icon_size`).
+- `models.py`(Alembic `0003`, As-is 줄 · 번호 묶음):
+  - `asis_lines` — `document_id` FK CASCADE, `order_index`(문서 안 차례), `part`(첫 블록의 부분, CHECK `BLOCK_PARTS`), `kind`(CHECK `ASIS_LINE_KINDS`), `lang`(CHECK `LINE_LANGS`), `text`(번호 포함 원문), `number` · `number_hidden_len` · `number_source`(CHECK `NUMBER_SOURCES`), `group_id`(`asis_groups` FK SET NULL, 잡음 · 머리말 · 꼬리말 · 각주 · 미주 줄은 NULL), `is_noise` · `noise_kind`(CHECK `NOISE_KINDS`), `is_ref`(Reference 절 아래 참조 줄 — 언어는 그대로), `block_seq` · `xml_path`(첫 블록), `table_index` · `row_index` · `col_index`, `icon_tokens`(JSON `[{at, md5}]`), `spans`(JSON `[[블록 seq, 시작, 끝], …]`), `opener`(이 줄이 여는 열쇠).
+  - `asis_groups` — `document_id` FK CASCADE, `key`(유일 (`document_id`, `key`)), `order_index`, `heading_line_id`(FK 없음 — 줄 ↔ 묶음 고리를 만들지 않는다), `n_content_lines`.
+  - `asis_tables` — `document_id` FK CASCADE, `table_index`(유일 (`document_id`, `table_index`)), `parent_index` · `depth` · `n_rows` · `n_cols`, `read_as` · `read_as_auto`(CHECK `TABLE_READ_AS`).
 - 앱 공통 표 10개는 `app/models.py`: `employees` · `departments` · `batch_job_runs` · `hr_sync_runs` · `roles` · `role_permissions` · `access_grants` · `access_audit_events` · `login_records` · `ai_usage_events`.
 
 ### 5.2 묶음 — `bundles.py` · `membership.py` · `events.py` · `routers/bundles.py`
@@ -67,10 +71,10 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 
 ### 5.3 문서 — `ingest.py` · `documents.py` · `routers/documents.py`
 
-- `ingest.ingest_upload`(v1 흐름을 옮김): 파일 이름 검사(422) → sha256 겹침(같은 묶음 **같은 쪽**, 409 `duplicate_document`) → `session.rollback()`으로 DB 연결을 놓고 → `_extract`(크기 `too_large` · 확장자 `unsupported_file_type`은 자식 없이, 나머지는 `_parse_slots`(동시 2) 안에서 `extract/worker.extract_in_subprocess` — 메인 · 보조 자식, 한도 `build_limits()`) → 누락 대조(`find_missing_text`, 스레드) → 묶음을 잠그고 겹침을 다시 본 뒤 `Document`(거절 · 실패도 행) · `DocumentFile` · `Extraction` · `DocTable` · `Block` · `DocImage`를 한 트랜잭션으로 쓴다 → `revision + 1` → `document.upload` 기록. 업로드는 요청의 `revision`을 받지 않는다(더하기만 하는 쓰기, `IngestResult.bundle_revision`을 돌려준다).
+- `ingest.ingest_upload`(v1 흐름을 옮김): 파일 이름 검사(422) → sha256 겹침(같은 묶음 **같은 쪽**, 409 `duplicate_document`) → `session.rollback()`으로 DB 연결을 놓고 → `_extract`(크기 `too_large` · 확장자 `unsupported_file_type`은 자식 없이, 나머지는 `_parse_slots`(동시 2) 안에서 `extract/worker.extract_in_subprocess` — 메인 · 보조 자식, 한도 `build_limits()`) → 누락 대조(`find_missing_text`, 스레드) → `_analyze`(언어 배치와 As-is 줄 셈, 스레드 — DB 연결을 잡기 전) → 묶음을 잠그고 겹침을 다시 본 뒤 `Document`(거절 · 실패도 행) · `DocumentFile` · `Extraction` · `DocTable` · `Block` · `DocImage`와 As-is면 줄 · 묶음 · 표 읽기(`asis.write_asis_build`)를 한 트랜잭션으로 쓴다 → `revision + 1` → `document.upload` 기록. 업로드는 요청의 `revision`을 받지 않는다(더하기만 하는 쓰기, `IngestResult.bundle_revision`을 돌려준다).
   - 문서 정보의 첫 값: 번호 · 판 · 제목은 `filename.parse_file_name`이 먼저, 비면 `doc_meta.detect_header_fields`. 종류는 `guess_doc_kind`(파일 이름의 `WI-` · `SOP-`). 언어 배치는 `detect_language_layout`(쪼개기 규칙 2, 스레드).
-  - 문서 경고(`documents.warnings`)는 둘: 추출기의 `tracked_changes_accepted`와 `find_output_language_warning`(언어 배치가 한쪽 언어뿐인데 묶음 출력 언어와 다르면 `no_output_language_lines`) — 이 판정은 이 함수 하나다.
-- `documents.py`: 문서 줄 응답 `DocumentOut`(N05 · N07 · N03 · N04 · N06이 채울 `template` · `axis` · `counts`는 지금 null), 목록, `update_document` · `delete_document`(묶음 쓰기의 꼴, 기록 `document.update`(`fields`) · `document.delete`(`mappings`)), `count_document_impact`(매핑 표 전이라 0 — N09가 센다), 그림 읽기(`find_image_md5` → `load_image_file`, 원본 docx에서 그 부분을 선언 크기까지만 푼다).
+  - 문서 경고(`documents.warnings`)는 둘: 추출기의 `tracked_changes_accepted`와 `find_output_language_warning`(출력 언어 줄이 하나도 없으면 `no_output_language_lines` — As-is는 잡음 아닌 줄의 언어로 `asis_groups.find_fallback_lang`, 보기의 대체 언어와 같은 조건. To-be는 아직 언어 배치로) — 이 판정은 이 함수 하나다.
+- `documents.py`: 문서 줄 응답 `DocumentOut`(N05 · N07이 채울 `template` · `axis`는 지금 null, `counts`는 읽은 As-is 문서의 `{lines, groups}` — `asis.count_asis`, 쓰기 응답은 `load_document_out`), 목록, `update_document` · `delete_document`(묶음 쓰기의 꼴, 기록 `document.update`(`fields`) · `document.delete`(`mappings`)), `count_document_impact`(매핑 표 전이라 0 — N09가 센다), 그림 읽기(`find_image_md5` → `load_image_file`, 원본 docx에서 그 부분을 선언 크기까지만 푼다).
   - 문서 경로의 접근은 `require_document_role` — 계정 활성 → 문서 · 구성원(404 `document_not_found`, `membership.resolve_bundle_role`의 `not_found_code`) → 역할. 쓰기와 그림은 owner · editor, 목록은 `bundle.admin`도 읽는다.
 
 ### 5.4 옮겨 온 규칙 모듈(v1에서 그대로)
@@ -89,6 +93,15 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 | `identity_text.py` | 같은 글 정규화 `normalize_identity`(화면 사본 `identity-text.ts`, 사례 `rule-cases.json`) |
 | `excel_export.py` · `sheet_model.py` | 수식이 되지 않는 글 칸 쓰기(`write_text_cell`) · 32,767자 나누기 · 파일 이름(`build_export_file_name`) · 시트 모델의 꼴과 첫 시트 9열 머리 · 폭(`R_HEADERS`), `make_row` · `make_sheet`, 미리보기 창(`limit_window`) |
 | `errors.py` · `schemas.py` · `bundle_code.py` | `raise_rule` · `check_revision`, 입력 글자 `NO_NUL`, `BND-0001` 꼴 |
+
+### 5.5 As-is 줄 · 번호 묶음 — `asis_lines.py` · `asis_groups.py` · `refs.py` · `asis.py` · `routers/asis.py`
+
+- `asis_lines.build_asis_line_rows`: v1 `units._build_unit_rows`(태그 `v1-final`)의 본문을 **그대로** 옮겼다(단위 초안 → 번호 열 → 번역 조항의 번호 물려받기 → 잡음 → 참조 줄, `get_noise_langs` · `_mark_noise`도 그대로). 블록 id 자리에 seq, 표 id 자리에 표 순번을 넣는다. v1과 같은지는 골든 `tests/golden/asis_v1.json`(합성 35사례, 뜨는 스크립트 `tests/golden/capture_v1_asis.py`)이 지킨다 — 이 함수의 단계를 새로 잇거나 줄이지 않는다.
+  - `run_v1_line_rows`: v1 업로드와 같은 인자(docx · As-is · Reference 절 확정 · 규칙 2 · 띠 표 레이아웃 켬과 `band_levels`, `build_source_inputs`).
+  - `build_asis_lines`: 새 행 꼴로(`cell_sentence` → `cell`, v1 `lang "ref"` → `is_ref`, 첫 블록 자리), 글 속 그림 토큰(신호 `inline.at` + 그림 MD5), 표 읽기 처음 값(`pick_table_read_as`: 띠 표 `heading`, 짧은 값 표 `rows` — 칸 평균 25자 미만 · 60자 넘는 칸 5% 미만 · 번호로 시작하는 칸 없음, 나머지 `paragraphs`)과 `rows` 표의 행 줄(행마다 언어별로 — 그 언어 칸과 글자 없는 칸을 이은 줄, 한 언어로 몰면 다른 언어 Bundle에서 행이 사라진다), 여는 번호(`find_opener`).
+- `refs.py`: v1 `refs.py`에서 위 함수가 부르는 순수 부분만(`find_ref_section_lines` · `list_ref_section_blocks` · `find_leading_number` · `SectionLine` · `SENTENCE_KINDS` · `REF_LANG`).
+- **`asis_groups.py` = 묶음 판정 단일 소스(G15).** `build_group_key`(번호 → 앞 `settings.sop_group_depth`(3) 마디, N13도 쓴다) · `find_opener` · `derive_group_keys`(문서 차례 한 줄기, 사람 손질 `key_start` · `key_pin` 먼저, 흐름 밖 줄 — 잡음 · 머리말 · 꼬리말 · 각주 · 미주(`is_outside_flow`) — 은 None) · `plan_groups` · `pick_visible_lines`(출력 언어 + neutral, 묶음에 출력 언어 줄이 없으면 다른 언어로 `lang_fallback`) · `find_fallback_lang`(문서 경고와 같은 조건) · `is_content_line`. 자동 규칙은 다섯뿐이다 — 특정 문서 꼴을 겨냥한 규칙을 더하지 않는다(사용자 결정 U19).
+- `asis.py`: 업로드 쓰기(`write_asis_build` — 표 · 묶음 · 줄을 묶음 INSERT로), `rebuild_groups(document_id)`(줄에서 다시 셈해 같은 열쇠의 묶음 id를 지키고 사라진 열쇠는 지운다 — N16 손질이 같은 트랜잭션에서 부른다), `load_bundle_asis`(`GET /api/bundles/{id}/asis`, 구성원만, Pydantic 없이 dict로), `count_asis`(문서 줄의 counts).
 
 ## 6. AI 층의 틀 — `app/sop/ai/`
 
@@ -145,8 +158,8 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 
 | 옛 자리 | 가져올 것 | 쓰는 곳 |
 |---|---|---|
-| `units.py` | `_build_unit_rows` · `get_noise_langs` · `_mark_noise`(줄 만들기 → 번호 열 → 번호 물려받기 → 잡음) | As-is 줄 · 번호 묶음 |
-| `refs.py` | `find_ref_section_lines` · `list_ref_section_blocks` · `find_leading_number` · `SectionLine` · `SENTENCE_KINDS` · `REF_LANG` | As-is 줄 |
+| `units.py` | `_build_unit_rows` · `get_noise_langs` · `_mark_noise` — **옮김**(`asis_lines.py`, 5.5) | As-is 줄 · 번호 묶음 |
+| `refs.py` | `find_ref_section_lines` · `list_ref_section_blocks` · `find_leading_number` · `SectionLine` · `SENTENCE_KINDS` · `REF_LANG` — **옮김**(`refs.py`) | As-is 줄 |
 | `written.py` · `children_plan.py` | `rank_new_candidates` · `pair_children` · `find_children` | 섹션 추천 |
 | `ai/runner.py` · `ai/jobs.py` | 실행 루프(`claim_next_job` · `process_job` · `run_ai_worker` · `requeue_running_jobs`), 쌓기(`enqueue_jobs`, `request_id`, `priority`) | AI 보조 순위 |
 | `sheet_model.py` | 줄 접기 · 칸 글 짓기(`_split_line` 등 — 머리 · 폭 · 모델의 꼴은 이미 남아 있다) | 결과 Excel |
@@ -159,6 +172,10 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 - `scripts/reset_db.py`: 로컬 데모 DB를 Alembic base로 내렸다 head로 올리고 dev 디렉터리 · 데모 권한을 시드한다. 옛 v1 DB면(기동 가드와 같은 판정 `SchemaState.is_v1`) 표를 모두 지우고 기준선부터 만든다. HR 직원이 든 postgres는 거절한다(운영 의심).
 - `scripts/seed_v2_demo.py`: 합성 묶음 둘(`SYNTHETIC …`, ko 하나 · en 하나, owner `qa.member` · editor `qa.lead`)과 `qa.member`의 `bundle.create` 부여, 묶음마다 데모 문서 셋(`seed_demo_documents` — 앱의 업로드 흐름 `ingest_upload`로 올린다). 멱등.
 - `scripts/demo_docs.py`: 데모 문서 셋(As-is `SOP-QA-0101`(아이콘 0.8cm · 그림 5cm × 3cm) · `SOP-QA-0102`(변경 추적), To-be `WI-QA-0201`)의 합성 DOCX. 화면 스모크가 `python -m scripts.demo_docs <폴더>`로 파일을 쓴다. `AUTH_MODE=dev`가 아니면 거절한다. 서버에서 돌리지 않는다.
+- `scripts/synthetic_asis.py`: 번호 묶음 데모 As-is 셋(한/영 연달아 · 영어만 · 한/영 반쪽, `ASIS_DEMO_DOCUMENTS`) — 시드의 `seed_asis_documents`가 묶음마다 올린다.
+- `scripts/synthetic_worst.py`: 최악 합성 묶음(G17) — As-is 10문서 · 약 8,000줄 · 묶음 1,310개(`build_worst_asis_documents`), To-be 쪽은 N04의 `synthetic_worst_tobe.py`가 `build_worst_tobe_documents` 자리를 채운다. `python -m scripts.synthetic_worst <폴더>`.
+- `scripts/check_group_keys.py`: 실사례 묶음 열쇠 점검(로컬, 숫자만) — `<As-is 폴더> <정답표.xlsx> --layout A|B|C|D`. 줄 만들기 · 묶음 열쇠를 바꾼 브랜치는 머지 전에 사람이 이 PC에서 돌린다.
 - `scripts/synthetic_docx.py`: python-docx로 합성 DOCX를 만드는 부품(문단 · 표 · 텍스트 상자 · 그림 · 크기 정한 그림 · 변경 추적 문단, 같은 입력이면 같은 바이트). `tests/docx_factory.py`는 XML을 직접 짜는 낮은 수준의 팩토리다(변경 추적 `inserted` · `deleted` · `moved_paragraph` · `format_changed`, 크기 정한 그림 `make_drawing_run(cx, cy, anchor)` · `make_vml_picture_run`).
+- 골든 `tests/golden/`: As-is 줄 v1 대조(`asis_cases.py` 합성 몸글 — v1 docx_factory에도 있는 부품만, `capture_v1_asis.py` 뜨는 스크립트, `asis_v1.json`). 규모 시험은 `@pytest.mark.slow`(`tests/test_asis_scale.py`, `-m "not slow"`로 뺀다).
 - 시험: `tests/conftest.py`의 세션 `client`(lifespan이 마이그레이션 · dev 시드), `clean_bundles` · `clean_directory` · `demo_access` · `enforce` 픽스처. 묶음 시험은 `enforce` + `APP_SYSADMINS=dev.admin`으로 돈다(판정을 끄면 dev 모드는 모두가 `bundle.admin`이라 "구성원만 연다"가 보이지 않는다). 공용 도우미 `tests/sop_helpers.py`(`OWNER` · `EDITOR` · `OUTSIDER` · `ADMIN` 헤더, `create_bundle` · `get_bundle` · `add_member`).
 - 소스 불변식 `tests/test_invariants.py`: `isspace` 금지, `create_all` 금지, `call_ai_recorded` 거치기, `compute`는 세션 없음, `raise_rule`, `app/sop` 로그에 `logger.exception` 금지, `# noqa`에 사유, **`raise_rule`의 코드마다 프런트 `rule.<code>` 문구가 en · ko 둘 다 있는지**(`frontend/src/lib/i18n-messages.ts`를 읽어 대조).

@@ -9,7 +9,15 @@ from app.sop.extract.docx_reader import read_docx
 from app.sop.extract.types import ExtractLimits
 from scripts import synthetic_docx
 from scripts.demo_docs import DEMO_DOCUMENTS, write_demo_documents
-from scripts.seed_v2_demo import DEMO_BUNDLES, SEED_EDITOR, SEED_OWNER, seed_demo_bundles, seed_demo_documents
+from scripts.seed_v2_demo import (
+    DEMO_BUNDLES,
+    SEED_EDITOR,
+    SEED_OWNER,
+    seed_asis_documents,
+    seed_demo_bundles,
+    seed_demo_documents,
+)
+from scripts.synthetic_asis import ASIS_DEMO_DOCUMENTS
 from tests.access_helpers import run_in_session
 from tests.sop_helpers import EDITOR, OUTSIDER, OWNER
 
@@ -86,3 +94,20 @@ def test_demo_documents_are_written_for_the_smoke(tmp_path: pathlib.Path) -> Non
 
     assert [path.name for path in paths] == [demo.file_name for demo in DEMO_DOCUMENTS]
     assert all(path.read_bytes()[:2] == b"PK" for path in paths)
+
+
+def test_seed_uploads_the_synthetic_asis_documents_with_their_groups(client: TestClient) -> None:
+    # N3-R8: 언어 배치마다 하나 — 한/영 반쪽 문서는 (front) · 7.1~7.4 다섯 묶음이고 ko 묶음에서 7.4만 영어로 대신 보인다
+    bundle_ids = run_in_session(seed_demo_bundles)
+
+    first = run_in_session(lambda session: seed_asis_documents(session, bundle_ids))
+    second = run_in_session(lambda session: seed_asis_documents(session, bundle_ids))
+
+    assert (first, second) == (len(bundle_ids) * len(ASIS_DEMO_DOCUMENTS), 0)
+    asis = client.get(f"/api/bundles/{bundle_ids[0]}/asis", headers=OWNER).json()["documents"]
+    assert len(asis) == len(ASIS_DEMO_DOCUMENTS) and all(document["groups"] for document in asis)
+    separate = {group["key"]: group for group in asis[2]["groups"]}
+    assert list(separate) == ["(front)", "7.1", "7.2", "7.3", "7.4"]  # N3-AC6
+    assert {line.get("lang_fallback") for line in separate["7.4"]["lines"]} == {True}
+    tokens = [token for group in asis[0]["groups"] for line in group["lines"] for token in line["icon_tokens"]]
+    assert len(tokens) == 1  # 아이콘 둘 가운데 ko 묶음에 보이는 것은 한글 줄의 것

@@ -1,4 +1,5 @@
-"""로컬 데모 시드 — 합성 사용자로 묶음 둘(출력 언어 ko 하나 · en 하나)과 묶음마다 합성 문서 셋(As-is 둘 · To-be 하나)을 만든다.
+"""로컬 데모 시드 — 합성 사용자로 묶음 둘(출력 언어 ko 하나 · en 하나)과 묶음마다 합성 문서 셋(As-is 둘 · To-be 하나), 번호 묶음을
+보이는 합성 As-is 셋(언어 배치마다 하나, scripts/synthetic_asis.py)을 만든다.
 로컬 전용(AUTH_MODE=dev), 서버 실행 금지.
 
 `scripts.reset_db` 뒤에 돌린다(dev 디렉터리와 데모 권한이 있어야 한다). 다시 돌려도 같은 제목의 묶음 · 같은 이름의 문서를 또 만들지
@@ -25,7 +26,8 @@ from app.sop.bundles import create_bundle, put_member
 from app.sop.constants import EDITOR_ROLE
 from app.sop.ingest import ingest_upload
 from app.sop.models import Bundle, Document
-from scripts.demo_docs import DEMO_DOCUMENTS
+from scripts.demo_docs import DEMO_DOCUMENTS, DemoDocument
+from scripts.synthetic_asis import ASIS_DEMO_DOCUMENTS
 
 SEED_OWNER = "qa.member"  # 묶음의 owner — 화면 스모크가 이 사람으로 본다
 SEED_EDITOR = "qa.lead"
@@ -70,11 +72,13 @@ async def seed_demo_bundles(session: AsyncSession) -> list[int]:
     return bundle_ids
 
 
-async def seed_demo_documents(session: AsyncSession, bundle_ids: list[int]) -> int:
+async def seed_demo_documents(
+    session: AsyncSession, bundle_ids: list[int], documents: tuple[DemoDocument, ...] = DEMO_DOCUMENTS
+) -> int:
     """묶음마다 데모 문서 셋을 없을 때만(같은 쪽 · 같은 파일 이름) 올린다. 새로 올린 수를 돌려준다."""
     uploaded = 0
     for bundle_id in bundle_ids:
-        for demo in DEMO_DOCUMENTS:
+        for demo in documents:
             taken = await session.scalar(
                 select(Document.id).where(
                     Document.bundle_id == bundle_id, Document.side == demo.side, Document.file_name == demo.file_name
@@ -94,6 +98,11 @@ async def seed_demo_documents(session: AsyncSession, bundle_ids: list[int]) -> i
     return uploaded
 
 
+async def seed_asis_documents(session: AsyncSession, bundle_ids: list[int]) -> int:
+    """묶음마다 합성 As-is 셋(한/영 연달아 · 영어만 · 한/영 반쪽)을 올린다 — 업로드가 줄 · 번호 묶음을 만든다(N3-R8)."""
+    return await seed_demo_documents(session, bundle_ids, ASIS_DEMO_DOCUMENTS)
+
+
 async def main() -> int:
     try:
         if settings.resolved_auth_mode() != "dev":
@@ -102,6 +111,7 @@ async def main() -> int:
         async with SessionLocal() as session:
             bundle_ids = await seed_demo_bundles(session)
             documents = await seed_demo_documents(session, bundle_ids)
+            documents += await seed_asis_documents(session, bundle_ids)
         print(
             f"seeded  bundles={bundle_ids} documents={documents} owner={SEED_OWNER} editor={SEED_EDITOR} "
             f"grant={SEED_PERMISSION}"

@@ -74,6 +74,9 @@ class Settings(BaseSettings):
     # departments 체인 해석에만 적용, employees org 컬럼·폴백은 원본 보존.
     # 비즈니스 상수 — env 미노출 (rules/backend/config.md).
     org_trim_levels: int = 2
+    # As-is 묶음 깊이 — 번호 앞 이만큼의 마디가 같으면 한 묶음(`7.4.1.2` → `7.4.1`). 실사례 정답표가 세 마디로 가장 잘 맞았다
+    # (인계 01-evidence §1). 바꾸면 모든 묶음 열쇠가 바뀐다 — 비즈니스 상수, env 미노출 (rules/backend/config.md).
+    sop_group_depth: int = 3
 
     def resolved_auth_mode(self) -> Literal["keycloak", "dev"]:
         """항상 keycloak|dev 중 하나. 비면 dev, 그 밖의 값은 오타로 보고 거부한다."""
