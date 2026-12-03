@@ -1,4 +1,4 @@
-// 문서 API - 목록 · 업로드(파일 하나에 요청 하나) · 정보 고치기 · 지우기 영향 · 지우기(docs/architecture/api-contract.md "문서").
+// 문서 API - 목록 · 업로드(파일 하나에 요청 하나) · 정보 고치기 · 옛 꼴 물음의 답 · 지우기 영향 · 지우기(docs/architecture/api-contract.md "문서").
 // 쓰기 응답은 묶음의 새 revision을 싣는다 - 화면은 bundle-store에 넣고 다음 쓰기에 싣는다. 업로드만 revision을 보내지 않는다.
 
 import { apiFetch } from "./api";
@@ -35,6 +35,20 @@ export interface DocumentAxis {
   needs_review: boolean;
 }
 
+/** 템플릿 점수(N05) - 참고일 뿐 막지 않는다. 값과 판정(old_format)은 서버가 계산했다 */
+export interface TemplateScore {
+  /** 구조 항목 통과 수 / 항목 수 × 100 - 종류가 other면 null */
+  score: number | null;
+  /** 항목마다 통과 - WI 6항목 · SOP 5항목 */
+  checks: Record<string, boolean>;
+  /** 템플릿 스타일 문단 비율(0~1) - 활성 템플릿이 없으면 null */
+  style_share: number | null;
+  /** 템플릿 밖 아이콘 종류 수 - 활성 템플릿이 없으면 null */
+  odd_icons: number | null;
+  /** 옛 꼴 점수(50 미만) - Old format? 칩 */
+  old_format: boolean;
+}
+
 export interface SopDocument {
   id: number;
   side: DocSide;
@@ -50,8 +64,12 @@ export interface SopDocument {
   lang_layout: string | null;
   uploaded_by: string;
   uploaded_at: string;
-  /** 템플릿 점수(N05) - 그 모듈이 들어오기 전에는 null */
-  template: Record<string, unknown> | null;
+  /** 종류가 업로드 때 짐작한 것(guess)인지 사람이 고친 것(human)인지 */
+  kind_source: "guess" | "human";
+  /** 템플릿 점수(N05) - 읽은 To-be만, 그 밖에는 null */
+  template: TemplateScore | null;
+  /** "To-be가 맞나요?"를 물을 문서(옛 꼴 점수 · 아직 묻지 않음) - 화면은 올린 그 문서에 한 번 묻는다 */
+  ask_side: boolean;
   /** 공장 · 기기(N07) - 읽은 문서만(받지 않았거나 실패한 문서는 null) */
   axis: DocumentAxis | null;
   /** 수 - Ready인 To-be 문서는 `{nodes}`(섹션 나무의 마디 수), 그 밖에는 null(As-is 줄 · 묶음 · 아이콘 수는 그 모듈이 더한다) */
@@ -95,6 +113,13 @@ export function uploadDocument(bundleId: number, input: { bytes: ArrayBuffer; fi
 
 export function updateDocument(documentId: number, body: DocumentUpdateInput): Promise<DocumentWrite> {
   return apiFetch<DocumentWrite>(`/documents/${documentId}`, { method: "PATCH", body: JSON.stringify(body) });
+}
+
+/** 옛 꼴 물음의 답 - keep은 To-be로 두고(창을 닫아도 keep), move는 As-is로 옮긴다(To-be 마디 · 매핑을 지우고 As-is 줄 · 묶음을 만든다) */
+export type SideAnswer = "keep" | "move";
+
+export function answerSideQuestion(documentId: number, body: { revision: number; answer: SideAnswer }): Promise<DocumentWrite> {
+  return apiFetch<DocumentWrite>(`/documents/${documentId}/side-answer`, { method: "POST", body: JSON.stringify(body) });
 }
 
 /** 지우면 함께 지워지는 매핑 수 - 0이 아니면 화면이 먼저 묻는다 */

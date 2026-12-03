@@ -141,6 +141,7 @@ interface TemplateScore {
                                      // SOP: summary_table · required_sections · scope_table · definition_tables · two_sets
   style_share: number | null;        // 비지 않은 문단 가운데 활성 SOP · WI 템플릿 스타일 문단의 비율(0~1) — 활성 템플릿이 없으면 null
   odd_icons: number | null;          // 활성 템플릿의 작은 그림에 없는 아이콘 종류 수 — 활성 템플릿이 없으면 null
+  old_format: boolean;               // 옛 꼴 점수(score < 50, template_rules.is_old_format) — 화면의 Old format? 칩
 }
 
 interface AsisCounts {

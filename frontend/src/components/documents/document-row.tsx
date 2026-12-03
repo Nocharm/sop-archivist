@@ -1,4 +1,4 @@
-// 문서 줄 하나 - 상태 칩 · 번호 · 판 · 종류(To-be만) · 지우기, 제목, 파일 이름과 경고 칩 · 템플릿 점수(N05) 자리 · 공장/기기 칸(N07).
+// 문서 줄 하나 - 상태 칩 · 번호 · 판 · 종류(To-be만) · 지우기, 제목, 파일 이름과 경고 칩 · 템플릿 점수(N05, To-be만) · 공장/기기 칸(N07).
 // 칸은 떠나거나 Enter를 누르면 저장한다(CommitInput). 받지 않았거나 실패한 파일은 까닭과 지우기만 보인다.
 "use client";
 
@@ -10,6 +10,7 @@ import { MorphButton } from "@/components/ui/morph-button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { Truncate } from "@/components/ui/motion";
 import { AxisCell } from "@/components/documents/axis-cell";
+import { TemplateCell } from "@/components/documents/template-cell";
 import type { AxisValue } from "@/lib/api-axis";
 import { DOC_KINDS, DOC_NO_MAX, DOC_TITLE_MAX, DOC_VERSION_MAX, type DocKind, type DocumentUpdateInput, type SopDocument } from "@/lib/api-documents";
 import { getReasonKey, getWarningChip } from "@/lib/document-model";
@@ -114,23 +115,11 @@ export function DocumentRow({ document, canWrite, axisValues, canManageAxis, onS
         ))}
         {isReady && (
           <>
-            {document.side === "tobe" && <PendingSlot label={t("documents.col.template")} testId={`documents-row-${id}-template`} />}
+            {document.side === "tobe" && <TemplateCell document={document} />}
             <AxisCell document={document} values={axisValues} canWrite={canWrite} canManage={canManageAxis} onSave={(change) => onSave(change)} />
           </>
         )}
       </div>
     </li>
-  );
-}
-
-/** 다른 모듈이 채울 칸의 자리(템플릿 점수 N05) - 값이 오기 전에는 흐린 "–" */
-function PendingSlot({ label, testId }: { label: string; testId: string }) {
-  const { t } = useI18n();
-  return (
-    <Tooltip label={t("documents.notYet")}>
-      <span className="pill dash" tabIndex={0} data-testid={testId}>
-        {label} –
-      </span>
-    </Tooltip>
   );
 }

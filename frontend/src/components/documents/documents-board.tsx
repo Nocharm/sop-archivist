@@ -2,12 +2,14 @@
 // 업로드: 고르거나 놓는 순간 모든 파일을 읽기 시작하고(K3) 읽기가 끝나면 하나씩 차례로 보낸다(lib/upload-model.ts). 여러 번 골라도
 // 보내기는 한 줄로 선다(앞에 고른 것이 다 간 뒤). 상한을 넘는 파일은 읽지도 보내지도 않는다. 쓰기는 묶음의 revision을 싣고, 다른 사람이
 // 먼저 고쳤으면(409) 다시 읽는다. 업로드는 revision을 검사하지 않으므로 응답 revision이 지금+1이 아니면 받지 않고 다시 읽는다.
+// 올린 To-be가 옛 꼴 점수면(서버의 ask_side) 그 문서에 한 번 "To-be가 맞나요?"를 묻는다(N5-R6, lib/side-question-model.ts).
 "use client";
 
 import { Files, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { DocumentRow } from "@/components/documents/document-row";
+import { SideQuestionModal } from "@/components/documents/side-question-modal";
 import { UploadDropBox } from "@/components/documents/upload-drop-box";
 import { UploadRow } from "@/components/documents/upload-row";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
@@ -16,12 +18,14 @@ import { LoadError } from "@/components/ui/load-error";
 import { showToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
 import {
+  answerSideQuestion,
   deleteDocument,
   DOC_SIDES,
   getDocumentImpact,
   updateDocument,
   uploadDocument,
   type DocSide,
+  type SideAnswer,
   type DocumentUpdateInput,
   type DocumentWrite,
   type SopDocument,
@@ -32,6 +36,7 @@ import { humanizeApiError } from "@/lib/api-errors";
 import { loadBundle, readBundleRevision, setBundleRevision, useBundle } from "@/lib/bundle-store";
 import { useI18n } from "@/lib/i18n";
 import { genId } from "@/lib/id";
+import { EMPTY_SIDE_QUESTIONS, enqueueSideQuestion, finishSideQuestion, pickSideQuestion } from "@/lib/side-question-model";
 import { buildUploadItems, decideUploadRevision, pickFiles, sendInOrder, type UploadItem, type UploadPatch } from "@/lib/upload-model";
 import { useLoaded } from "@/lib/use-loaded";
 import { useDocuments } from "@/lib/use-documents";
@@ -52,6 +57,8 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
   const [uploads, setUploads] = useState<UploadItem[]>([]);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [sideQuestions, setSideQuestions] = useState(EMPTY_SIDE_QUESTIONS);
+  const [isAnswering, setIsAnswering] = useState(false);
   // 보내기의 줄 - 새로 고른 파일은 앞의 보내기가 다 끝난 뒤에 간다(읽기는 고른 그 자리에서 이미 시작했다)
   const sendQueue = useRef<Promise<void>>(Promise.resolve());
   // bundle.admin이 구성원이 아닌 채 보면 읽기만
@@ -67,6 +74,8 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
         docs.reload();
       }
       docs.putDocument(patch.result.document);
+      const uploaded = patch.result.document;
+      setSideQuestions((prev) => enqueueSideQuestion(prev, uploaded));
       setUploads((prev) => prev.filter((item) => item.id !== id));
       return;
     }
@@ -122,6 +131,24 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
     }
   }
 
+  /** 옛 꼴 물음의 답 - 닫아도 keep이다. 답이 거절돼도 이 세션에서 다시 열지 않는다(차례에서 먼저 뺀다) */
+  async function answerSide(document: SopDocument, answer: SideAnswer) {
+    const revision = readBundleRevision(bundleId);
+    if (revision === null) return;
+    setIsAnswering(true);
+    try {
+      const out = await answerSideQuestion(document.id, { revision, answer });
+      setBundleRevision(bundleId, out.bundle_revision);
+      docs.putDocument(out.document);
+      if (answer === "move") showToast(t("documents.sideQuestion.moved"));
+    } catch (error) {
+      handleWriteError(error);
+    } finally {
+      setSideQuestions((prev) => finishSideQuestion(prev, document.id));
+      setIsAnswering(false);
+    }
+  }
+
   /** 지우기 - 그 문서를 가리키는 매핑이 있으면 몇 개가 함께 지워지는지 먼저 묻는다(N2-R10) */
   async function handleDelete(document: SopDocument) {
     try {
@@ -138,6 +165,7 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
     return <div className="px-[var(--pad)] py-6" data-testid="documents-loading"><span className="sk h-24" aria-hidden /></div>;
   }
   const documents = docs.documents;
+  const asking = pickSideQuestion(sideQuestions, documents);
 
   return (
     <div className="grid gap-3 px-[var(--pad)] py-4" data-testid="documents-board">
@@ -179,6 +207,7 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
           );
         })}
       </div>
+      {asking && <SideQuestionModal key={asking.id} document={asking} busy={isAnswering} onAnswer={(answer) => void answerSide(asking, answer)} />}
       {pendingDelete && (
         <ConfirmModal
           title={t("documents.deleteTitle")}

@@ -160,7 +160,7 @@ def test_a_person_fixing_the_kind_is_kept_and_the_score_follows(client: TestClie
 def test_an_old_format_tobe_asks_once_and_keep_ends_it(client: TestClient) -> None:
     bundle = create_bundle(client)
     old = _upload(client, bundle["id"], synthetic_tobe.build_old_format(), OLD_NAME)
-    assert (old["kind"], old["template"]["score"], old["ask_side"]) == ("SOP", 20, True)
+    assert (old["kind"], old["template"]["score"], old["template"]["old_format"], old["ask_side"]) == ("SOP", 20, True, True)
 
     kept = _answer(client, bundle["id"], old["id"], "keep")
     revision = get_bundle(client, bundle["id"])["revision"]

@@ -27,7 +27,7 @@ from app.sop.events import record_event
 from app.sop.mappings import count_document_mappings, delete_document_mappings
 from app.sop.membership import ensure_active_account, ensure_known_roles, lock_bundle, resolve_bundle_role
 from app.sop.models import Bundle, DocImage, Document, DocumentFile
-from app.sop.template_rules import should_ask_side
+from app.sop.template_rules import is_old_format, should_ask_side
 from app.sop.templates import refresh_template_refs, rescore_document
 from app.sop.tobe import count_nodes
 
@@ -56,6 +56,7 @@ class TemplateScoreOut(BaseModel):
     checks: dict[str, bool]
     style_share: float | None
     odd_icons: int | None
+    old_format: bool  # 옛 꼴 점수(template_rules.is_old_format) — 화면의 Old format? 칩. 화면은 이 판정을 다시 하지 않는다
 
 
 class DocumentOut(BaseModel):
@@ -135,7 +136,7 @@ def _build_template_out(document: Document) -> TemplateScoreOut | None:
         return None
     return TemplateScoreOut(
         score=stored.get("score"), checks=dict(stored.get("checks") or {}), style_share=stored.get("style_share"),
-        odd_icons=stored.get("odd_icons"),
+        odd_icons=stored.get("odd_icons"), old_format=is_old_format(stored.get("score")),
     )
 
 
