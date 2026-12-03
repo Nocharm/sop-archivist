@@ -19,6 +19,8 @@ from app.auth import get_current_user
 from app.db import get_session
 from app.sop.constants import OUTPUT_LANGS, TOBE_SIDE
 from app.sop.errors import raise_rule
+from app.sop.icon_dictionary import load_icon_names
+from app.sop.icon_rules import name_tokens
 from app.sop.membership import ensure_active_account, ensure_known_roles, resolve_bundle_role
 from app.sop.models import Bundle, Document, TobeLine, TobeNode
 from app.sop.tobe_tree import KIND_FIGURE, TreeDraft, build_section_text, format_node_label, list_section_nodes
@@ -67,7 +69,7 @@ class TobeLineOut(BaseModel):
     lang: str
     kind: str
     text: str
-    icon_tokens: list[dict[str, object]]  # [{at, md5}] — 이름은 아이콘 모듈이 붙인다
+    icon_tokens: list[dict[str, object]]  # [{at, md5, name}] — name은 묶음 > 사전 이름(출력 언어), 없으면 null(N6-R7)
 
 
 class TobeLinesOut(BaseModel):
@@ -210,8 +212,9 @@ def _build_node_out(node: TobeNode, stats: dict[str, _Stat], output_lang: str) -
     )
 
 
-async def load_node_lines(session: AsyncSession, node: TobeNode, output_lang: str, *, all_langs: bool) -> TobeLinesOut:
+async def load_node_lines(session: AsyncSession, node: TobeNode, bundle: Bundle, *, all_langs: bool) -> TobeLinesOut:
     """그 마디의 글(build_section_text) — 출력 언어 줄, 하나도 없으면 다른 언어 줄(lang_fallback). all_langs면 두 언어를 문서 차례로."""
+    output_lang = bundle.output_lang
     rows = await session.execute(
         select(TobeNode.id, TobeNode.parent_id, TobeNode.is_section).where(TobeNode.document_id == node.document_id)
     )
@@ -235,10 +238,14 @@ async def load_node_lines(session: AsyncSession, node: TobeNode, output_lang: st
     if not lines and not all_langs:
         lines = gather(_OTHER_LANG[output_lang])
         lang_fallback = bool(lines)
+    names = await load_icon_names(session, bundle.id, output_lang) if any(line.icon_tokens for line in lines) else {}
     return TobeLinesOut(
         node_id=node.id, lang_fallback=lang_fallback,
         lines=[
-            TobeLineOut(id=line.id, node_id=line.node_id, lang=line.lang, kind=line.kind, text=line.text, icon_tokens=line.icon_tokens)
+            TobeLineOut(
+                id=line.id, node_id=line.node_id, lang=line.lang, kind=line.kind, text=line.text,
+                icon_tokens=name_tokens(line.icon_tokens or (), names),
+            )
             for line in lines
         ],
     )

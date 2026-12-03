@@ -17,6 +17,7 @@ from app.routers.admin import KstDatetime
 from app.sop.errors import raise_rule
 from app.sop.extract.template_read import list_small_images
 from app.sop.extract.worker import WorkerResult
+from app.sop.icon_dictionary import seed_template_icons
 from app.sop.models import Document, Template
 from app.sop.template_rules import (
     ActiveTemplate,
@@ -135,10 +136,11 @@ async def create_template(
         uploaded_by=actor,
     )
     session.add(template)
+    seeded = await seed_template_icons(session, result, data, actor=actor)  # 작은 그림은 아이콘 사전 후보로(N6-R2)
     await session.flush()
     logger.info(
-        "template upload: template=%d kind=%s styles=%d images=%d score=%s",
-        template.id, kind, len(profile), len(unique_images), compute_score(template.self_check),
+        "template upload: template=%d kind=%s styles=%d images=%d score=%s icon_candidates=%d",
+        template.id, kind, len(profile), len(unique_images), compute_score(template.self_check), seeded,
     )
     return _build_out(template, await _find_active_ids(session))
 

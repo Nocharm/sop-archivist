@@ -130,7 +130,7 @@ interface Document {
   template: TemplateScore | null;      // 템플릿 점수(N05) — 읽은 To-be만(As-is도 서버에 계산은 해 둔다)
   ask_side: boolean;                   // "To-be가 맞나요?"를 물을 문서 — 읽은 To-be, score < 50, 아직 묻지 않음(template_rules.should_ask_side)
   axis: DocumentAxis | null;           // 공장 · 기기(N07, 위)
-  counts: DocumentCounts | null;   // 읽은 As-is 문서는 {lines, groups}, 읽은 To-be 문서는 {nodes}. icons_unnamed(N06)는 그 모듈이 더한다
+  counts: DocumentCounts | null;   // 읽은 As-is 문서는 {lines, groups}, 읽은 To-be 문서는 {nodes}. 이름 없는 아이콘 수는 묶음 단위로 `GET /bundles/{id}/icons`의 `unnamed`
 }
 
 type DocumentCounts = AsisCounts | { nodes: number };   // nodes: To-be 섹션 나무의 마디 수(4절)
@@ -232,7 +232,7 @@ interface AsisLine {
   lang: "ko" | "en" | "neutral";
   text: string;               // 번호를 품은 원문(행으로 읽는 표는 행마다 언어별로 그 언어 칸과 글자 없는 칸을 " | "로 이은 줄)
   number: string | null;      // 번호 칸 값("7.4.1.2" · "•" · "1)")
-  icon_tokens: { at: number; md5: string }[];   // 글 속 그림 — at은 text 안 자리. 이름 · 아이콘 판정은 N06
+  icon_tokens: IconToken[];   // 글 속 아이콘 — at은 text 안 자리(§3.1). 아이콘(두 변 1cm 미만) 그림은 줄이 아니라 토큰이다
   block_seq: number;          // 첫 블록 — 원본 보기(N9-R14)가 그 문단으로 간다
   xml_path: string;           // 첫 블록의 문서 안 자리
   lang_fallback?: true;       // 묶음에 출력 언어 줄이 없어 다른 언어로 대신 보인 줄
@@ -247,6 +247,63 @@ interface AsisLine {
 - `with_hidden=1`: 묶음마다 다른 언어 줄을 문서 차례대로 끼워 싣고(`hidden: true`), 어느 묶음에도 들지 않는 줄(잡음 · 머리말 · 꼬리말 · 각주 · 미주)은 문서의 `ungrouped_lines`에 싣는다. 다른 언어 보기를 켤 때 쓴다.
 - 문서 줄(`Document.counts`)의 `{lines, groups}`가 같은 묶음 표를 센다.
 - 최악 합성 묶음(As-is 약 7,200줄 · 묶음 1,310개, `scripts/synthetic_worst.py`)에서 로컬 sqlite 기준 약 0.08초 · 0.9MB(`with_hidden` 약 0.09초 · 1.7MB) — `tests/test_asis_scale.py`(slow)가 500ms · 5MB를 지킨다.
+
+### 3.1 아이콘 — `/api/bundles/{id}/icons` · `/api/admin/icons`
+
+두 변이 모두 1cm(360,000 EMU) 미만인 그림이 아이콘이다(`extract.template_read.is_icon_size` 한 곳, 크기를 모르면 아님). 아이콘 그림 블록은 As-is · To-be 줄이 아니라 글 줄의 토큰이다 — 글 속 아이콘은 그 자리, 그림만 든 문단의 아이콘은 같은 부분 · 마디의 바로 앞 글 줄 끝(없으면 뒤 글 줄 앞). 종류는 그림 바이트의 MD5. 이름은 묶음 출력 언어로 고른다(`icon_rules.resolve_icon_name`): ① 그 묶음의 이름 ② 사전(active) 이름 ③ 다른 묶음에서 가장 최근에 붙인 이름(제안만 — 토큰 이름으로 쓰지 않는다) ④ 없음. 그 언어 이름이 비면 같은 단계의 다른 언어 이름.
+
+```ts
+interface IconToken {
+  at: number;            // 줄 글 안 자리
+  md5: string;           // 그림 — GET /documents/{id}/images/{md5}
+  name: string | null;   // 묶음 > 사전 이름(출력 언어), 없으면 null — 화면은 점선 칩 + "?"
+}
+```
+
+| 메서드 · 경로 | 누가 | 요청 | 응답 |
+|---|---|---|---|
+| `GET /bundles/{id}/icons` | 구성원(owner · editor) — 원문 자리를 보이므로 `bundle.admin`에게도 열지 않는다 | — | `BundleIcons` |
+| `PUT /bundles/{id}/icons/{md5}` | 구성원 | `{revision, name_ko?, name_en?}`(각 100자, 앞뒤 빈칸은 뗀다) | `BundleIcons` — 묶음 쓰기(409 `revision_conflict`, `bundle_events` `icons.name` 한 줄, revision +1). 두 언어가 모두 비면 묶음 이름을 지운다. 묶음에 나오지 않는 MD5는 404 `icon_not_found`. 같은 그림의 토큰은 모두 다시 읽을 때 새 이름이다 |
+| `GET /admin/icons` | `reference.manage` | — | `{dictionary: IconDictionaryEntry[], candidates: IconCandidate[]}` |
+| `POST /admin/icons` | `reference.manage` | `{md5, name_ko?, name_en?}` | 201 `IconDictionaryEntry` — 후보를 사전에 올린다(Add to dictionary). 묶음 이름은 그대로 둔다(묶음 이름이 이긴다). 이름이 둘 다 비면 422 `icon_name_required`, 이미 사전이면 409 `icon_exists`, 템플릿 씨앗 · 뺀 후보 · 묶음 이름 어디에도 없으면 404 `icon_not_found` |
+| `PATCH /admin/icons/{md5}` | `reference.manage` | `{name_ko?, name_en?}`(하나 이상) | `IconDictionaryEntry` — 사전에 없으면 404 `icon_not_found` |
+| `DELETE /admin/icons/{md5}` | `reference.manage` | — | 204 — 사전에서 뺀다(묶음 이름이 남아 있으면 다시 후보로 나온다) |
+| `POST /admin/icons/{md5}/dismiss` | `reference.manage` | — | 204 — 후보에서 뺀다(다시 나오지 않는다) |
+| `GET /admin/icons/{md5}/image` | `reference.manage` | — | 그림 바이트 — 사전 행에 담은 것(64KB 이하), 없으면 그 이름을 붙인 묶음의 문서에서 읽는다(구성원이 아니어도 그림만, 문서 글은 없다). 사전 · 묶음 이름 어디에도 없는 MD5는 404 `image_not_found` |
+
+```ts
+interface BundleIcons {
+  unnamed: number;        // 이름(묶음 · 사전) 없는 종류 수 — 배정 화면 상단 알림 "Unnamed icons {n}"(0이면 없음)
+  kinds: BundleIcon[];    // 이름 없는 것 먼저, 각각 나온 수가 많은 차례
+  bundle_revision: number;
+}
+
+interface BundleIcon {
+  md5: string;
+  count: number;          // 그 묶음의 읽은 As-is · To-be 줄에 나온 수(두 언어 모두)
+  document_id: number;    // 그림을 읽을 문서(처음 나온 곳)
+  places: string[];       // 처음 나온 자리 둘 — "SOP-QA-0111 › 7.1" · "WI-QA-0201 › Chapter 1 › 1.1"
+  name: string | null;
+  source: "bundle" | "dictionary" | null;
+  name_ko: string;        // 이 묶음에서 붙인 이름(고치기 칸) — 없으면 ""
+  name_en: string;
+  suggestion: { name: string; name_ko: string; name_en: string } | null;   // 이름이 없을 때만, 다른 묶음의 가장 최근 이름
+}
+
+interface IconDictionaryEntry { md5: string; name_ko: string; name_en: string; origin: "template" | "admin"; created_by: string; created_at: string }
+
+interface IconCandidate {
+  md5: string;
+  origin: "template" | "bundle";   // 템플릿 씨앗 | 묶음에서 붙인 이름
+  name_ko: string;                 // 미리 채운 이름 — 템플릿은 Key Symbol 칸 글(영어), 묶음 후보는 가장 많이 쓴 갈래
+  name_en: string;
+  bundles: number;                 // 이 종류에 이름을 붙인 묶음 수
+  variants: { name_ko: string; name_en: string; bundles: number }[];   // 이름 갈래(쓴 묶음 수가 많은 차례)
+}
+```
+
+- **템플릿 씨앗**: 공식 템플릿을 올리면(§2.1) 작은 그림이 후보(`origin: "template"`)로 들어온다. Key Symbol 행(첫 칸 글이 Key Symbol)의 칸 그림은 같은 칸 글에서 `:`와 앞뒤 빈칸을 뗀 것이 영어 이름으로 미리 찬다(`Quality/Process Precautions` · `Safety` · `Why`). 그 밖의 작은 그림은 이름 없이 후보다. 이미 있는 종류는 다시 넣지 않는다.
+- **견줄 글**(바뀌지 않음 §5): `icon_rules.build_compare_text`가 줄 글의 아이콘 자리마다 `[이름]`(없으면 `[#<MD5 앞 8자>]`)을 끼운 글로 견준다. 섹션 추천(§7)은 토큰을 뗀 글(줄 글 그대로)로 견준다.
 
 ## 4. To-be 섹션 나무 — `/api/bundles/{id}/tobe` · `/api/tobe-nodes/{id}/lines`
 
@@ -304,7 +361,7 @@ interface TobeLine {
   lang: "ko" | "en";         // 줄이 든 세트의 언어(글자가 아니라 세트로 정한다)
   kind: "sentence" | "cell" | "heading" | "figure" | "caption" | "key_point";
   text: string;              // 그림 줄은 ""
-  icon_tokens: { at: number; md5: string }[];   // 이 줄에 든 그림의 글자 자리와 MD5(GET /documents/{id}/images/{md5}). 아이콘 판정 · 이름은 아이콘 모듈이 더한다
+  icon_tokens: IconToken[];  // 이 줄에 든 그림의 글자 자리 · MD5 · 이름(§3.1). 그림 줄은 at 0인 큰 그림 하나, 아이콘은 줄이 아니라 글 줄의 토큰
 }
 ```
 

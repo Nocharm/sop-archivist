@@ -1,0 +1,224 @@
+"""아이콘 사전 API(N06) — 묶음 판 · 이름 붙이기(N6-R5 · AC3), 이름 고르기 차례와 응답 토큰(N6-R4 · R7 · AC2 · AC4), 사전 관리와 템플릿
+씨앗(N6-R2 · R6 · T4 · AC5), 권한(N6-T5)."""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.sop import ingest
+from app.sop.extract import worker
+from app.sop.extract.types import ExtractLimits
+from scripts import synthetic_docx, synthetic_tobe
+from scripts.synthetic_asis import build_interleaved_sop
+from tests.access_helpers import add_grant
+from tests.sop_helpers import EDITOR, OUTSIDER, OWNER, add_member, create_bundle, get_bundle
+
+DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+ASIS_NAME = "SYNTHETIC_SOP-QA-0111 Centrifuge cleaning.docx"
+ADMIN = EDITOR  # qa.lead에게 reference.manage를 준다
+
+
+@pytest.fixture(autouse=True)
+def setup(
+    clean_bundles: None, clean_directory: None, enforce: None, demo_access: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.settings.settings.app_sysadmins", "dev.admin")
+    add_grant("user", "qa.member", permission="bundle.create")
+    add_grant("user", "qa.lead", permission="reference.manage")
+
+    async def run_inline(
+        data: bytes, file_format: str, limits: ExtractLimits, *, target: object = worker.run_extraction, **_: object
+    ) -> worker.WorkerResult:
+        return target(data, file_format, limits)  # type: ignore[operator]  # 자식 대신 같은 프로세스에서
+
+    monkeypatch.setattr(ingest, "extract_in_subprocess", run_inline)
+
+
+def _upload(client: TestClient, bundle_id: int, data: bytes, name: str = ASIS_NAME, side: str = "asis") -> dict:
+    response = client.post(
+        f"/api/bundles/{bundle_id}/documents", data={"side": side}, files={"file": (name, data, DOCX_TYPE)}, headers=OWNER
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["document"]
+
+
+def _add_wi_template(client: TestClient) -> None:
+    response = client.post(
+        "/api/admin/templates", data={"kind": "WI"},
+        files={"file": (synthetic_tobe.TEMPLATE_FILE_NAMES["WI"], synthetic_tobe.TEMPLATE_BUILDERS["WI"](), DOCX_TYPE)},
+        headers=ADMIN,
+    )
+    assert response.status_code == 201, response.text
+
+
+def _board(client: TestClient, bundle_id: int, headers: dict = OWNER) -> dict:
+    response = client.get(f"/api/bundles/{bundle_id}/icons", headers=headers)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _name(client: TestClient, bundle_id: int, md5: str, headers: dict = OWNER, **names: str):  # noqa: ANN202 -- httpx 응답
+    revision = get_bundle(client, bundle_id)["revision"]
+    return client.put(f"/api/bundles/{bundle_id}/icons/{md5}", json={"revision": revision, **names}, headers=headers)
+
+
+def _asis_tokens(client: TestClient, bundle_id: int) -> list[dict]:
+    documents = client.get(f"/api/bundles/{bundle_id}/asis", headers=OWNER).json()["documents"]
+    return [token for document in documents for group in document["groups"] for line in group["lines"] for token in line["icon_tokens"]]
+
+
+def _admin(client: TestClient) -> dict:
+    response = client.get("/api/admin/icons", headers=ADMIN)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _safety_md5() -> str:
+    import hashlib
+
+    return hashlib.md5(synthetic_docx.draw_icon("safety")).hexdigest()  # noqa: S324 -- 그림 종류의 열쇠(보안 용도 아님)
+
+
+# --- 템플릿 씨앗 (N6-R2 · T4) ---
+
+
+def test_t4_wi_template_key_symbols_become_candidates_with_english_names(client: TestClient) -> None:
+    _add_wi_template(client)
+
+    candidates = _admin(client)["candidates"]
+
+    assert [(item["origin"], item["name_en"], item["name_ko"]) for item in candidates] == [
+        ("template", "Quality/Process Precautions", ""), ("template", "Safety", ""), ("template", "Why", ""),
+    ]
+    assert _admin(client)["dictionary"] == []  # 관리자가 한글 이름을 적어 올리기 전에는 사전이 아니다
+    image = client.get(f"/api/admin/icons/{candidates[1]['md5']}/image", headers=ADMIN)
+    assert image.status_code == 200 and image.headers["content-type"] == "image/png" and image.content[:4] == b"\x89PNG"
+
+
+# --- 판과 이름 (N6-R4 · R5 · R7, AC2 · AC3 · AC4 · AC5) ---
+
+
+def test_ac2_dictionary_safety_names_the_asis_token_in_the_bundle_language(client: TestClient) -> None:
+    _add_wi_template(client)
+    md5 = _safety_md5()
+    added = client.post("/api/admin/icons", json={"md5": md5, "name_ko": "안전", "name_en": "Safety"}, headers=ADMIN)
+    assert added.status_code == 201, added.text
+    bundle = create_bundle(client)
+    english = create_bundle(client, "SYNTHETIC en", output_lang="en")
+    _upload(client, bundle["id"], build_interleaved_sop())
+    _upload(client, english["id"], build_interleaved_sop())
+
+    assert [(token["md5"], token["name"]) for token in _asis_tokens(client, bundle["id"])] == [(md5, "안전")]
+    assert {token["name"] for token in _asis_tokens(client, english["id"])} == {"Safety"}
+    board = _board(client, bundle["id"])
+    assert board["unnamed"] == 0 and [(kind["name"], kind["source"]) for kind in board["kinds"]] == [("안전", "dictionary")]
+
+
+def test_ac3_naming_a_kind_follows_every_same_picture_and_drops_the_count(client: TestClient) -> None:
+    bundle = create_bundle(client)
+    _upload(client, bundle["id"], build_interleaved_sop())
+    board = _board(client, bundle["id"])
+    assert board["unnamed"] == 1
+    kind = board["kinds"][0]
+    assert (kind["count"], kind["name"], kind["places"][0]) == (2, None, "SOP-QA-0111 › 7.1")  # 한글 줄 · 영어 줄에 하나씩
+
+    response = _name(client, bundle["id"], kind["md5"], name_ko="안전")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["unnamed"] == 0 and response.json()["kinds"][0]["source"] == "bundle"
+    documents = client.get(f"/api/bundles/{bundle['id']}/asis?with_hidden=1", headers=OWNER).json()["documents"]
+    names = [token["name"] for group in documents[0]["groups"] for line in group["lines"] for token in line["icon_tokens"]]
+    assert names == ["안전", "안전"]  # 숨은 영어 줄의 같은 그림도 따라간다(영어 이름이 없으면 한글 이름)
+    cleared = _name(client, bundle["id"], kind["md5"], name_ko="", name_en="")
+    assert cleared.json()["unnamed"] == 1
+
+
+def test_ac4_a_name_from_another_bundle_is_only_a_suggestion(client: TestClient) -> None:
+    first = create_bundle(client, "SYNTHETIC first")
+    second = create_bundle(client, "SYNTHETIC second")
+    _upload(client, first["id"], build_interleaved_sop())
+    _upload(client, second["id"], build_interleaved_sop())
+    md5 = _board(client, first["id"])["kinds"][0]["md5"]
+    assert _name(client, first["id"], md5, name_ko="주의").status_code == 200
+
+    kind = _board(client, second["id"])["kinds"][0]
+
+    assert (kind["name"], kind["suggestion"]["name"]) == (None, "주의")
+    assert [token["name"] for token in _asis_tokens(client, second["id"])] == [None]  # 누르기 전에는 [icon]
+    used = _name(client, second["id"], md5, name_ko=kind["suggestion"]["name_ko"], name_en=kind["suggestion"]["name_en"])
+    assert used.json()["kinds"][0]["name"] == "주의"
+
+
+def test_ac5_a_bundle_name_added_to_the_dictionary_names_new_bundles(client: TestClient) -> None:
+    first = create_bundle(client, "SYNTHETIC first")
+    _upload(client, first["id"], build_interleaved_sop())
+    md5 = _board(client, first["id"])["kinds"][0]["md5"]
+    _name(client, first["id"], md5, name_ko="안전")
+    candidates = _admin(client)["candidates"]
+    assert [(item["md5"], item["origin"], item["name_ko"], item["bundles"]) for item in candidates] == [(md5, "bundle", "안전", 1)]
+    image = client.get(f"/api/admin/icons/{md5}/image", headers=ADMIN)  # 구성원이 아니어도 후보 그림만은 본다
+    assert image.status_code == 200
+
+    added = client.post("/api/admin/icons", json={"md5": md5, "name_ko": "안전", "name_en": "Safety"}, headers=ADMIN)
+
+    assert added.status_code == 201 and added.json()["origin"] == "admin"
+    newer = create_bundle(client, "SYNTHETIC newer", output_lang="en")
+    _upload(client, newer["id"], build_interleaved_sop())
+    assert {token["name"] for token in _asis_tokens(client, newer["id"])} == {"Safety"}
+    assert _board(client, first["id"])["kinds"][0]["source"] == "bundle"  # 묶음 이름은 그대로 이긴다
+    assert _admin(client)["candidates"] == []
+
+
+def test_a_bundle_name_beats_the_dictionary_and_admin_edits_and_deletes(client: TestClient) -> None:
+    bundle = create_bundle(client)
+    _upload(client, bundle["id"], build_interleaved_sop())
+    md5 = _board(client, bundle["id"])["kinds"][0]["md5"]
+    _name(client, bundle["id"], md5, name_ko="묶음 이름")
+    client.post("/api/admin/icons", json={"md5": md5, "name_ko": "사전 이름"}, headers=ADMIN)
+
+    assert [token["name"] for token in _asis_tokens(client, bundle["id"])] == ["묶음 이름"]
+    patched = client.patch(f"/api/admin/icons/{md5}", json={"name_en": "Dictionary"}, headers=ADMIN)
+    assert (patched.status_code, patched.json()["name_ko"], patched.json()["name_en"]) == (200, "사전 이름", "Dictionary")
+    assert client.post("/api/admin/icons", json={"md5": md5, "name_ko": "또"}, headers=ADMIN).json()["detail"]["code"] == "icon_exists"
+    assert client.delete(f"/api/admin/icons/{md5}", headers=ADMIN).status_code == 204
+    assert [item["md5"] for item in _admin(client)["candidates"]] == [md5]  # 묶음 이름이 남아 다시 후보다
+    assert client.post(f"/api/admin/icons/{md5}/dismiss", headers=ADMIN).status_code == 204
+    assert _admin(client)["candidates"] == []
+
+
+def test_dismissed_template_candidate_and_empty_names_are_refused_or_hidden(client: TestClient) -> None:
+    _add_wi_template(client)
+    md5 = _admin(client)["candidates"][0]["md5"]
+
+    empty = client.post("/api/admin/icons", json={"md5": md5}, headers=ADMIN)
+    unknown = client.post("/api/admin/icons", json={"md5": "0" * 32, "name_ko": "x"}, headers=ADMIN)
+    dismissed = client.post(f"/api/admin/icons/{md5}/dismiss", headers=ADMIN)
+
+    assert (empty.status_code, empty.json()["detail"]["code"]) == (422, "icon_name_required")
+    assert (unknown.status_code, unknown.json()["detail"]["code"]) == (404, "icon_not_found")
+    assert dismissed.status_code == 204 and md5 not in [item["md5"] for item in _admin(client)["candidates"]]
+    assert client.get(f"/api/admin/icons/{'0' * 32}/image", headers=ADMIN).status_code == 404
+
+
+# --- 권한 (N6-T5) ---
+
+
+def test_t5_bundle_icons_are_for_members_and_the_dictionary_for_reference_manage(client: TestClient) -> None:
+    bundle = create_bundle(client)
+    _upload(client, bundle["id"], build_interleaved_sop())
+    md5 = _board(client, bundle["id"])["kinds"][0]["md5"]
+    revision = get_bundle(client, bundle["id"])["revision"]
+
+    assert client.get(f"/api/bundles/{bundle['id']}/icons", headers=OUTSIDER).status_code == 404
+    outsider = client.put(f"/api/bundles/{bundle['id']}/icons/{md5}", json={"revision": revision, "name_ko": "x"}, headers=OUTSIDER)
+    assert outsider.status_code == 404
+    stale = client.put(f"/api/bundles/{bundle['id']}/icons/{md5}", json={"revision": revision - 1, "name_ko": "x"}, headers=OWNER)
+    assert stale.status_code == 409
+    missing = _name(client, bundle["id"], "f" * 32, name_ko="x")
+    assert (missing.status_code, missing.json()["detail"]["code"]) == (404, "icon_not_found")
+    add_member(client, bundle["id"], "qa.lead")
+    assert _name(client, bundle["id"], md5, headers=EDITOR, name_ko="안전").status_code == 200
+    for method, path in (
+        ("get", "/api/admin/icons"), ("post", "/api/admin/icons"), ("patch", f"/api/admin/icons/{md5}"),
+        ("delete", f"/api/admin/icons/{md5}"), ("post", f"/api/admin/icons/{md5}/dismiss"), ("get", f"/api/admin/icons/{md5}/image"),
+    ):
+        assert client.request(method, path, headers=OWNER).status_code == 403, path
