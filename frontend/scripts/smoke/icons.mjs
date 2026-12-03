@@ -47,11 +47,13 @@ export async function run() {
   await runStep("icons: notice, board, name once, line chip", {}, async ({ page, takeShot }) => {
     await withIconBundle(page, async (bundleId) => {
       const board = await json(await callApi(page, "GET", `/bundles/${bundleId}/icons`));
-      const kind = board.kinds.find((item) => item.name === null && item.places.some((place) => place.startsWith("SOP-QA-0111")));
-      check("the synthetic As-is has an unnamed icon kind", kind !== undefined && board.unnamed >= 1, JSON.stringify(board.kinds.map((item) => [item.name, item.places])));
-      if (kind === undefined) return;
       const asis = (await json(await callApi(page, "GET", `/bundles/${bundleId}/asis`))).documents;
       const group = asis[0].groups.find((item) => item.key === "7.1");
+      // 자리 글의 문서 칸은 Excel과 같다 - 문서 번호, 없으면 파일 이름에서 확장자를 뗀 것(이 파일 이름에는 번호가 없다)
+      const place = `${asis[0].doc_no || ASIS_FILE.replace(/\.docx$/, "")} › 7.1`;
+      const kind = board.kinds.find((item) => item.name === null && item.places.includes(place));
+      check("the synthetic As-is has an unnamed icon kind", kind !== undefined && board.unnamed >= 1, JSON.stringify(board.kinds.map((item) => [item.name, item.places])));
+      if (kind === undefined) return;
 
       await page.goto(`${BASE}/bundles/${bundleId}/assign`);
       await wait(page, "assign-board");
@@ -65,7 +67,7 @@ export async function run() {
       await page.locator('[data-testid="assign-icons-notice-open"]').click();
       await wait(page, "assign-icons-modal");
       await wait(page, `icons-kind-${kind.md5}`);
-      check("the board shows where the kind first appears", (await page.locator(`[data-testid="icons-kind-${kind.md5}-places"]`).innerText()).includes("SOP-QA-0111 › 7.1"));
+      check("the board shows where the kind first appears", (await page.locator(`[data-testid="icons-kind-${kind.md5}-places"]`).innerText()).includes(place));
       await takeShot("icons-board.png");
       await page.locator(`[data-testid="icons-kind-${kind.md5}-input"]`).fill(SMOKE_NAME);
       await page.locator(`[data-testid="icons-kind-${kind.md5}-save"]`).click();

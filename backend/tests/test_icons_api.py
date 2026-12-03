@@ -244,3 +244,11 @@ def test_dictionary_kinds_are_not_counted_as_icons_outside_the_template(client: 
     assert _name(client, bundle["id"], md5, name_en="Safety").status_code == 200
     assert client.post("/api/admin/icons", json={"md5": md5, "name_en": "Safety"}, headers=ADMIN).status_code == 201
     assert odd() == 2
+
+
+def test_places_name_a_document_without_a_number_like_excel(client: TestClient) -> None:
+    # 문서 번호가 없으면 Excel 문서 칸(get_doc_label)처럼 확장자를 뗀 파일 이름으로 자리를 적는다
+    bundle = create_bundle(client)
+    _upload(client, bundle["id"], build_interleaved_sop(), "SYNTHETIC_asis_ko_en_interleaved.docx")
+
+    assert _board(client, bundle["id"])["kinds"][0]["places"] == ["SYNTHETIC_asis_ko_en_interleaved › 7.1"]

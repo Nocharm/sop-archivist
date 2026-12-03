@@ -9,6 +9,7 @@
 import logging
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
+from pathlib import PurePath
 from typing import Any
 
 from pydantic import BaseModel
@@ -75,7 +76,7 @@ async def _collect_occurrences(session: AsyncSession, bundle_id: int) -> dict[st
         .where(Document.bundle_id == bundle_id, Document.status == READY_STATUS)
         .order_by(Document.id)
     ))
-    names = {row.id: row.doc_no or row.file_name for row in documents}
+    names = {row.id: row.doc_no or PurePath(row.file_name).stem for row in documents}  # Excel 문서 칸과 같은 꼴(export_rows.get_doc_label)
     asis_ids = [row.id for row in documents if row.side == ASIS_SIDE]
     tobe_ids = [row.id for row in documents if row.side == TOBE_SIDE]
     kinds: dict[str, _Kind] = {}

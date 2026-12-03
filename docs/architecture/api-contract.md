@@ -282,7 +282,7 @@ interface BundleIcon {
   md5: string;
   count: number;          // 그 묶음의 읽은 As-is · To-be 줄에 나온 수(두 언어 모두)
   document_id: number;    // 그림을 읽을 문서(처음 나온 곳)
-  places: string[];       // 처음 나온 자리 둘 — "SOP-QA-0111 › 7.1" · "WI-QA-0201 › Chapter 1 › 1.1"
+  places: string[];       // 처음 나온 자리 둘 — "SOP-QA-0111 › 7.1" · "WI-QA-0201 › Chapter 1 › 1.1"(문서 칸은 Excel처럼 번호, 없으면 확장자 뗀 파일 이름)
   name: string | null;
   source: "bundle" | "dictionary" | null;
   name_ko: string;        // 이 묶음에서 붙인 이름(고치기 칸) — 없으면 ""
