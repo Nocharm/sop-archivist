@@ -122,7 +122,7 @@ for (const theme of ["light", "dark"]) {
     ["new-bundle", "/", '[data-testid="bundles-new"]', openNewBundle],
     ["bundle-documents", `/bundles/${id}`, '[data-testid="documents-empty"]'],
     ["bundle-members", `/bundles/${id}`, '[data-testid="bundle-members"]', openMembers],
-    ["bundle-assign", `/bundles/${id}/assign`, '[data-testid="assign-empty"]'],
+    ["bundle-assign", `/bundles/${id}/assign`, '[data-testid="assign-board"], [data-testid="assign-empty"]'],
     ["bundle-export", `/bundles/${id}/export`, '[data-testid="export-empty"]'],
     ["manual", "/manual", '[data-testid^="manual-unit-"]'],
     // 읽음 표시의 세 모양을 함께 본다 - 첫 조각은 글이 바뀐 것(Updated), 둘째는 방금 읽은 것(Read), 나머지는 Unread

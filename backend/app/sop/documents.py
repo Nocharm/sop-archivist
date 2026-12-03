@@ -23,6 +23,7 @@ from app.sop.asis import count_asis
 from app.sop.constants import TOBE_SIDE
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
+from app.sop.mappings import count_document_mappings, delete_document_mappings
 from app.sop.membership import ensure_active_account, ensure_known_roles, lock_bundle, resolve_bundle_role
 from app.sop.models import Bundle, DocImage, Document, DocumentFile
 from app.sop.tobe import count_nodes
@@ -152,19 +153,20 @@ async def update_document(
 
 
 async def count_document_impact(session: AsyncSession, document: Document) -> ImpactOut:
-    """지우면 함께 지워지는 매핑 수. 매핑 표(N09)가 아직 없어 0이다 — N09가 이 문서의 줄 · 묶음 · 문서를 가리키는 매핑을 센다."""
-    del session, document  # 매핑 표가 생기기 전에는 셀 것이 없다
-    return ImpactOut(mappings=0)
+    """지우면 함께 지워지는 매핑 수 — As-is 문서면 그 문서 · 그 문서의 묶음 · 줄에서 나간 매핑, To-be 문서면 그 문서의 마디로 간 매핑."""
+    return ImpactOut(mappings=await count_document_mappings(session, document))
 
 
 async def delete_document(session: AsyncSession, ctx: DocumentContext, *, revision: int, actor: str) -> None:
-    """문서와 그 추출 · 블록 · 표 · 그림 행 · 원본 · To-be 마디와 줄을 지운다(DB의 ON DELETE CASCADE). 그 문서를 가리키는 매핑도 함께 지운다 —
-    매핑 표는 N09가 만들고 그 FK를 CASCADE로 둔다. 기록에는 지운 매핑 수를 남긴다(되돌리기는 하지 않는다)."""
+    """문서와 그 추출 · 블록 · 표 · 그림 행 · 원본 · As-is 줄과 묶음 · To-be 마디와 줄을 지운다(DB의 ON DELETE CASCADE). 그 문서를
+    가리키는 매핑도 함께 지운다 — To-be 마디로 간 매핑은 FK가 따라 지우지만 As-is 쪽 대상은 FK가 아니라 여기서 먼저 지운다.
+    기록에는 지운 매핑 수를 남긴다(되돌리기는 하지 않는다)."""
     bundle, document = ctx.bundle, ctx.document
     await lock_bundle(session, bundle)
     check_revision("bundle", bundle.id, revision, bundle.revision)
     impact = await count_document_impact(session, document)
     payload = {"document_id": document.id, "side": document.side, "mappings": impact.mappings}
+    await delete_document_mappings(session, document)
     await session.delete(document)
     bundle.revision += 1
     record_event(session, bundle_id=bundle.id, actor=actor, kind="document.delete", payload=payload)

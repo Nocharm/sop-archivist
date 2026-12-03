@@ -173,3 +173,8 @@
 
 - To-be 문서를 마디 나무로 읽는다: WI는 Chapter 표(단계 n.m · 줄 A · A-1 · Key Point)와 몸통 밖 부분, SOP · 옛 꼴은 조항 번호. 국문 · 영문 세트는 같은 경로가 한 마디. 섹션은 find_section_node 하나. Alembic 0004, GET /tobe · /tobe-nodes/{id}/lines.
 - 추출기 11: 문단 · 칸 스타일 신호와 '글 없는 자동 번호 라벨' 신호(글 · 차례는 그대로라 As-is v1 골든 불변). 소수로 시작하는 글이 단계 · 조항이 되는 꼴은 마디는 그대로 두고 경고 suspicious_section_number로 알린다. 최악 40문서 · 섹션 1,500 /tobe 99ms · 1.28MB.
+
+## 2026-12-04 — v2 N09 — 배정 화면
+
+- 세 칸 배정 화면(As-is 묶음 나무 · 고르기 판 · To-be 나무): 문서 · 묶음 · 줄 단위로 보내고 아래가 이긴다(resolve_targets 한 곳), 1:다 · Deleted · N/A · 사유 덧붙임 목록 · 내 마지막 저장 되돌리기 · 글쇠 표. Alembic 0005(mappings · justification_phrases), 문서 지우기가 그 매핑도 지운다.
+- K2: 고른 칩 · 커서만 응답 전에, 물려받은 칩 · Split · 진행 수는 서버 응답으로. 큐는 4xx 거절에 멈추지 않고 409만 다시 읽은 뒤 이어 보낸다. K7 nginx gzip. 최악 묶음(1,310 · 섹션 1,500) 로컬 운영 빌드 첫 그림 0.28–0.34초(CPU×4 + 30ms 0.49–0.68초), J 약 15ms.

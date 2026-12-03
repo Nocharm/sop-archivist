@@ -1,0 +1,94 @@
+"""배정 물려받기 판정 — 줄의 To-be 대상(resolve_targets)과 묶음 상태(read_group_state). DB를 모르는 순수 함수이고, 이 판정은
+여기에만 둔다(G15) — 화면 · Excel · 진행 수 · 추천이 모두 이 함수가 낸 값을 쓴다.
+
+As-is 대상은 문서 · 묶음 · 줄 셋이고 아래 것이 이긴다(줄 > 묶음 > 문서): 줄 자신의 행이 있으면 그것, 없으면 그 묶음의 행,
+그것도 없으면 그 문서의 행, 다 없으면 미배정이다. 한 대상의 여러 행(1:다)은 position 차례다.
+"""
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Protocol, TypeVar
+
+from app.sop.constants import GROUP_STATES, SOURCE_DOCUMENT, SOURCE_GROUP, SOURCE_LINE
+
+STATE_UNASSIGNED, STATE_ASSIGNED, STATE_SPLIT, STATE_PARTIAL, STATE_EMPTY = GROUP_STATES
+SourceKey = tuple[str, int]  # (source_kind, source_id)
+
+
+class MappingRow(Protocol):
+    """판정이 읽는 매핑 행의 칸 — ORM 행(models.Mapping)과 시험의 가짜 행이 함께 맞춘다."""
+
+    @property
+    def id(self) -> int: ...
+
+    @property
+    def source_kind(self) -> str: ...
+
+    @property
+    def source_id(self) -> int: ...
+
+    @property
+    def target_kind(self) -> str: ...
+
+    @property
+    def target_node_id(self) -> int | None: ...
+
+    @property
+    def position(self) -> int: ...
+
+
+RowT = TypeVar("RowT", bound=MappingRow)
+
+
+@dataclass(frozen=True)
+class SourceRef:
+    """풀 대상의 자리 — 줄은 셋 다, 묶음 머리는 line_id 없이, 문서 머리는 document_id만. 묶음에 들지 않은 줄은 group_id가 없다."""
+
+    line_id: int | None
+    group_id: int | None
+    document_id: int
+
+
+@dataclass(frozen=True)
+class Target:
+    kind: str  # node | deleted | na
+    node_id: int | None
+    via: str  # 어느 대상의 행에서 왔나 — line | group | document
+    mapping_id: int
+
+
+def index_rows(rows: Iterable[RowT]) -> dict[SourceKey, list[RowT]]:
+    """매핑 행 → As-is 대상별 목록(position 차례, 같으면 id 차례) — resolve_targets의 rows_by_source."""
+    by_source: dict[SourceKey, list[RowT]] = {}
+    for row in rows:
+        by_source.setdefault((row.source_kind, row.source_id), []).append(row)
+    for found in by_source.values():
+        found.sort(key=lambda row: (row.position, row.id))
+    return by_source
+
+
+def resolve_targets(line: SourceRef, rows_by_source: Mapping[SourceKey, Sequence[MappingRow]]) -> list[Target]:
+    """줄의 To-be 대상 — 줄 자신의 행 → 그 묶음의 행 → 그 문서의 행 가운데 처음 있는 것. 다 없으면 빈 목록(미배정).
+
+    rows_by_source의 목록은 position 차례여야 한다(index_rows). 자리가 없는 수준(묶음 머리의 줄, 묶음 밖 줄의 묶음)은 건너뛴다.
+    """
+    levels = ((SOURCE_LINE, line.line_id), (SOURCE_GROUP, line.group_id), (SOURCE_DOCUMENT, line.document_id))
+    for kind, source_id in levels:
+        rows = rows_by_source.get((kind, source_id)) if source_id is not None else None
+        if rows:
+            return [Target(kind=row.target_kind, node_id=row.target_node_id, via=kind, mapping_id=row.id) for row in rows]
+    return []
+
+
+def read_group_state(resolved_lines: Sequence[Sequence[Target]]) -> str:
+    """묶음 상태 — 내용 줄마다 푼 결과(resolve_targets)로 정한다.
+
+    empty: 내용 줄이 없다(그림만) — 진행 수와 Excel에서 빠진다. unassigned: 모두 빈 목록. partial: 일부만 빈 목록.
+    assigned: 모두 같은 대상 집합(어느 수준에서 물려받았는지 · 차례는 가리지 않는다). split: 대상 집합이 둘 이상.
+    """
+    if not resolved_lines:
+        return STATE_EMPTY
+    target_sets = {frozenset((target.kind, target.node_id) for target in targets) for targets in resolved_lines}
+    if frozenset() in target_sets:
+        return STATE_UNASSIGNED if len(target_sets) == 1 else STATE_PARTIAL
+    return STATE_ASSIGNED if len(target_sets) == 1 else STATE_SPLIT

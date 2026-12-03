@@ -1,0 +1,41 @@
+// 배정 화면의 도움말 판 - 글쇠 탭은 글쇠 표(lib/assign-keys.ts)를 그대로 그리고, 표시 탭은 상태 칩의 뜻을 보인다. 접힘과 탭은 이 브라우저에 남는다(? 글쇠로 여닫는다).
+"use client";
+
+import { StatusChip } from "@/components/assign/status-chip";
+import { HelpPanel } from "@/components/ui/help-panel";
+import { HELP_ONLY, listKeyHelpRows } from "@/lib/assign-keys";
+import type { Chip } from "@/lib/assign-model";
+import { useI18n } from "@/lib/i18n";
+
+const BASE: Omit<Chip, "tone"> = { label: "", more: 0, inherited: null, isPending: false };
+const MARKS: readonly { chip: Chip; textKey: string }[] = [
+  { chip: { ...BASE, tone: "unassigned" }, textKey: "assign.mark.unassigned" },
+  { chip: { ...BASE, tone: "node", label: "Chapter 2 › 2.1" }, textKey: "assign.mark.node" },
+  { chip: { ...BASE, tone: "node", label: "2.1", more: 1 }, textKey: "assign.mark.more" },
+  { chip: { ...BASE, tone: "node", label: "Chapter 2", inherited: "document" }, textKey: "assign.mark.inherited" },
+  { chip: { ...BASE, tone: "split" }, textKey: "assign.mark.split" },
+  { chip: { ...BASE, tone: "partial" }, textKey: "assign.mark.partial" },
+  { chip: { ...BASE, tone: "deleted" }, textKey: "assign.mark.deleted" },
+  { chip: { ...BASE, tone: "na" }, textKey: "assign.mark.na" },
+];
+
+export function AssignHelp() {
+  const { t } = useI18n();
+  const gestures = { click: t("assign.key.click"), doubleClick: t("assign.key.doubleClick") };
+  const keys: [string, React.ReactNode][] = [
+    ...listKeyHelpRows().map((row): [string, React.ReactNode] => [t(row.labelKey), <kbd key={row.labelKey}>{row.presses}</kbd>]),
+    ...HELP_ONLY.map((entry): [string, React.ReactNode] => [t(entry.labelKey), <kbd key={entry.id}>{entry.press.replace("{click}", gestures.click).replace("{doubleClick}", gestures.doubleClick)}</kbd>]),
+  ];
+  return (
+    <HelpPanel
+      screen="assign"
+      keys={keys}
+      marks={MARKS.map((mark, index) => (
+        <div key={mark.textKey} className="help-panel-row">
+          <StatusChip chip={mark.chip} testId={`assign-help-mark-${index}`} t={t} />
+          <span className="min-w-0">{t(mark.textKey)}</span>
+        </div>
+      ))}
+    />
+  );
+}

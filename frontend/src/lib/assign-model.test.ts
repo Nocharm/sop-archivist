@@ -1,0 +1,383 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+
+import type { AsisDocument, GroupState, MappingRow, Mappings, ResolvedTarget, TobeDocument, TobeNode } from "./api-assign";
+import {
+  EMPTY_PICK,
+  applyMappingWrite,
+  buildClearCommand,
+  buildDocumentChip,
+  buildGroupChip,
+  buildLineChip,
+  buildMappingView,
+  buildNodeIndex,
+  buildRemoveTargetCommand,
+  buildSendCommand,
+  buildTobeRows,
+  clickGroup,
+  clickLine,
+  countDocumentProgress,
+  countGroupsByNode,
+  countProgress,
+  extendPick,
+  filterGroupEntries,
+  filterPhrases,
+  findNextUnassigned,
+  formatNodeLabel,
+  formatNodeLabelWithDoc,
+  keepVisiblePick,
+  listGroupEntries,
+  listPendingGroupIds,
+  listPendingPicks,
+  listPickSources,
+  moveCursor,
+  pickGroup,
+  type AssignCommand,
+} from "./assign-model";
+
+const node = (id: number, parent_id: number | null, level: TobeNode["level"], label: string, title = "", head_text = ""): TobeNode => ({
+  id, parent_id, path: `p${id}`, level, label, title, title_fallback: false, is_section: level !== "chapter", n_lines: 1, head_text,
+});
+const WI: TobeDocument = {
+  id: 50, doc_no: "WI-QA-0201", version: "1.0", title: "Balance", kind: "WI",
+  nodes: [node(1, null, "chapter", "Chapter 2", "Weighing"), node(2, 1, "step", "2.1", "Record", "Record the weight."), node(3, 2, "line", "A"), node(4, null, "chapter", "Chapter 3", "Cleanup")],
+};
+const SOP: TobeDocument = {
+  id: 51, doc_no: "SOP-QA-0301", version: "2.0", title: "Deviations", kind: "SOP",
+  nodes: [node(10, null, "clause", "6", "Procedures"), node(11, 10, "clause", "6.1", "Deviations", "Report any deviation."), node(12, 11, "clause", "6.1.2", "Retention")],
+};
+const INDEX = buildNodeIndex([WI, SOP]);
+
+const target = (node_id: number | null, via: ResolvedTarget["via"], kind: ResolvedTarget["kind"] = "node", mapping_id = 1): ResolvedTarget => ({ kind, node_id, via, mapping_id });
+const state = (id: number, name: GroupState["state"], targets: ResolvedTarget[] = [], line_targets: GroupState["line_targets"] = null, document_id = 1): GroupState => ({
+  id, document_id, state: name, targets, line_targets,
+});
+const states = (...list: GroupState[]) => new Map(list.map((item) => [item.id, item]));
+
+const line = (id: number, text: string, extra: Partial<AsisDocument["groups"][number]["lines"][number]> = {}) => ({
+  id, kind: "sentence" as const, lang: "en" as const, text, number: null, icon_tokens: [], block_seq: id, xml_path: "", ...extra,
+});
+const DOCS: AsisDocument[] = [
+  {
+    id: 1, doc_no: "SOP-QA-0101", version: "1.0", title: "Balance use",
+    groups: [
+      { id: 101, key: "7.4.1", heading_text: "Check the calibration", n_content_lines: 1, lines: [line(1001, "7.4.1 Check the calibration.")] },
+      { id: 102, key: "7.4.2", heading_text: "Zero the balance", n_content_lines: 2, lines: [line(1002, "7.4.2 Zero the balance."), line(1003, "Wait until stable.")] },
+      { id: 103, key: "7.5", heading_text: "Record the result", n_content_lines: 1, lines: [line(1004, "7.5 Record the result.")] },
+    ],
+  },
+  { id: 2, doc_no: "SOP-QA-0102", version: "1.0", title: "Cleaning", groups: [{ id: 201, key: "8.1", heading_text: "Report any deviation", n_content_lines: 1, lines: [line(2001, "8.1 Report any deviation.")] }] },
+];
+const ORDER = [101, 102, 103, 201];
+
+describe("listGroupEntries · filters", () => {
+  it("flattens documents into one order", () => {
+    expect(listGroupEntries(DOCS).map((entry) => [entry.document.id, entry.group.id])).toEqual([[1, 101], [1, 102], [1, 103], [2, 201]]);
+  });
+
+  it("filters by the state the server sent and by text", () => {
+    const entries = listGroupEntries(DOCS);
+    const sent = states(
+      state(101, "assigned", [target(2, "group")]),
+      state(102, "split", [target(2, "group")], { 1002: [target(2, "group")], 1003: [target(null, "line", "deleted")] }),
+      state(103, "partial", [], { 1004: [] }),
+      state(201, "unassigned"),
+    );
+    const ids = (filter: Parameters<typeof filterGroupEntries>[2], query = "") => filterGroupEntries(entries, sent, filter, query).map((entry) => entry.group.id);
+
+    expect(ids("all")).toEqual(ORDER);
+    expect(ids("unassigned")).toEqual([103, 201]); // 일부만 보낸 묶음도 손볼 것이 남았다
+    expect(ids("split")).toEqual([102, 103]);
+    expect(ids("deleted")).toEqual([102]); // 줄 하나가 Deleted
+    expect(ids("all", "  ZERO ")).toEqual([102]);
+    expect(ids("all", "7.4")).toEqual([101, 102]);
+    expect(ids("all", "stable")).toEqual([102]); // 줄 글에서도 찾는다
+    expect(ids("unassigned", "deviation")).toEqual([201]);
+  });
+
+  it("keeps groups with no content out of every filter but All", () => {
+    const entries = listGroupEntries(DOCS);
+    const sent = states(state(101, "empty"));
+
+    expect(filterGroupEntries(entries, sent, "unassigned", "").map((entry) => entry.group.id)).toEqual([]);
+  });
+});
+
+describe("pick", () => {
+  it("J and K move one group and stop at the ends", () => {
+    expect(moveCursor(EMPTY_PICK, ORDER, 1).cursor).toBe(101);
+    expect(moveCursor(pickGroup(101), ORDER, 1)).toEqual(pickGroup(102));
+    expect(moveCursor(pickGroup(201), ORDER, 1).cursor).toBe(201);
+    expect(moveCursor(pickGroup(101), ORDER, -1).cursor).toBe(101);
+    expect(moveCursor(pickGroup(999), ORDER, 1).cursor).toBe(101); // 사라진 커서는 처음부터
+    expect(moveCursor(EMPTY_PICK, [], 1)).toEqual(EMPTY_PICK);
+  });
+
+  it("Shift+J/K grows and shrinks the range from the anchor", () => {
+    let pick = pickGroup(102);
+    pick = extendPick(pick, ORDER, 1);
+    pick = extendPick(pick, ORDER, 1);
+    expect(pick).toMatchObject({ cursor: 201, anchor: 102, groups: [102, 103, 201] });
+    pick = extendPick(pick, ORDER, -1);
+    expect(pick.groups).toEqual([102, 103]);
+    pick = extendPick(extendPick(extendPick(pick, ORDER, -1), ORDER, -1), ORDER, -1);
+    expect(pick).toMatchObject({ cursor: 101, anchor: 102, groups: [101, 102] });
+  });
+
+  it("five groups picked with Shift+J are five group sources", () => {
+    // N9-AC4
+    const order = [1, 2, 3, 4, 5, 6];
+    let pick = pickGroup(1);
+    for (let step = 0; step < 4; step += 1) pick = extendPick(pick, order, 1);
+
+    expect(listPickSources(pick)).toEqual([1, 2, 3, 4, 5].map((id) => ({ kind: "group", id })));
+  });
+
+  it("click picks one, Shift+click a range, Ctrl+click toggles one", () => {
+    const none = { shift: false, ctrl: false };
+    let pick = clickGroup(EMPTY_PICK, ORDER, 102, none);
+    expect(pick).toEqual(pickGroup(102));
+    pick = clickGroup(pick, ORDER, 201, { shift: true, ctrl: false });
+    expect(pick.groups).toEqual([102, 103, 201]);
+    pick = clickGroup(pickGroup(103), ORDER, 101, { shift: false, ctrl: true });
+    expect(pick).toMatchObject({ cursor: 101, groups: [101, 103] }); // 목록 차례로
+    pick = clickGroup(pick, ORDER, 101, { shift: false, ctrl: true });
+    expect(pick).toMatchObject({ cursor: 103, groups: [103] });
+    expect(clickGroup(pick, ORDER, 103, { shift: false, ctrl: true })).toEqual(EMPTY_PICK);
+  });
+
+  it("clicking lines picks lines of one group, and they become the sources", () => {
+    const lines = [1002, 1003];
+    let pick = clickLine(pickGroup(101), 102, lines, 1002, { shift: false, ctrl: false });
+    expect(pick).toMatchObject({ cursor: 102, groups: [102], lines: [1002] });
+    expect(listPickSources(pick)).toEqual([{ kind: "line", id: 1002 }]);
+    pick = clickLine(pick, 102, lines, 1003, { shift: true, ctrl: false });
+    expect(pick.lines).toEqual([1002, 1003]);
+    pick = clickLine(pick, 102, lines, 1002, { shift: false, ctrl: true });
+    expect(pick.lines).toEqual([1003]);
+    // 묶음을 옮기면 줄 고름은 비고 묶음이 대상이다
+    expect(listPickSources(moveCursor(pick, ORDER, 1))).toEqual([{ kind: "group", id: 103 }]);
+  });
+
+  it("drops what a filter hid from the pick", () => {
+    const pick = { ...pickGroup(102), groups: [101, 102, 103] };
+
+    expect(keepVisiblePick(pick, [102, 103]).groups).toEqual([102, 103]);
+    expect(keepVisiblePick(pick, [101, 103])).toEqual(EMPTY_PICK);
+    expect(keepVisiblePick(pick, ORDER)).toBe(pick);
+  });
+});
+
+describe("findNextUnassigned", () => {
+  const sent = states(state(101, "unassigned"), state(102, "assigned"), state(103, "unassigned"), state(201, "unassigned"));
+
+  it("takes the next unassigned group after the cursor, into the next document, without wrapping", () => {
+    expect(findNextUnassigned(ORDER, sent, 101, new Set())).toBe(103);
+    expect(findNextUnassigned(ORDER, sent, 103, new Set())).toBe(201);
+    expect(findNextUnassigned(ORDER, sent, 201, new Set())).toBeNull();
+    expect(findNextUnassigned(ORDER, sent, null, new Set())).toBe(101);
+  });
+
+  it("skips what was just sent - the last state received still says unassigned", () => {
+    // 착수 결정 K2: 다음 미배정은 마지막으로 받은 상태로 고르고 방금 보낸 것은 건너뛴다
+    expect(findNextUnassigned(ORDER, sent, 101, new Set([103]))).toBe(201);
+    expect(findNextUnassigned(ORDER, sent, 101, new Set([103, 201]))).toBeNull();
+  });
+
+  it("does not stop on partial, split or empty groups", () => {
+    const mixed = states(state(101, "partial"), state(102, "split"), state(103, "empty"), state(201, "unassigned"));
+
+    expect(findNextUnassigned(ORDER, mixed, null, new Set())).toBe(201);
+  });
+});
+
+describe("node labels · tree rows", () => {
+  it("joins a step with its chapter and leaves the rest as labelled", () => {
+    expect(formatNodeLabel(2, INDEX)).toBe("Chapter 2 › 2.1");
+    expect(formatNodeLabel(1, INDEX)).toBe("Chapter 2");
+    expect(formatNodeLabel(12, INDEX)).toBe("6.1.2");
+    expect(formatNodeLabelWithDoc(2, INDEX)).toBe("WI-QA-0201 › Chapter 2 › 2.1");
+    expect(formatNodeLabel(999, INDEX)).toBe("#999");
+  });
+
+  it("hides line nodes and indents by depth", () => {
+    const rows = buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "", closedDocuments: new Set() });
+
+    expect(rows.map((row) => (row.type === "document" ? row.document.doc_no : `${row.info.depth}:${row.info.node.label}`))).toEqual([
+      "WI-QA-0201", "0:Chapter 2", "1:2.1", "0:Chapter 3", "SOP-QA-0301", "0:6", "1:6.1", "2:6.1.2",
+    ]);
+  });
+
+  it("keeps only the chosen documents, folds closed ones and searches titles and first lines", () => {
+    const rows = (view: Partial<Parameters<typeof buildTobeRows>[2]>) =>
+      buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "", closedDocuments: new Set(), ...view }).map((row) => (row.type === "document" ? row.document.id : row.info.node.id));
+
+    expect(rows({ documentIds: new Set([51]) })).toEqual([51, 10, 11, 12]);
+    expect(rows({ closedDocuments: new Set([50]) })).toEqual([50, 51, 10, 11, 12]);
+    expect(rows({ query: "deviation" })).toEqual([51, 11]); // 제목 · 첫 줄
+    expect(rows({ query: "2.1" })).toEqual([50, 2]);
+    expect(rows({ query: "record", closedDocuments: new Set([50]) })).toEqual([50, 2]); // 찾는 동안은 접힘을 넘는다
+    expect(rows({ query: "nothing here" })).toEqual([]);
+  });
+});
+
+describe("chips", () => {
+  it("draws the state the server sent", () => {
+    expect(buildGroupChip(undefined, undefined, INDEX).tone).toBe("unassigned");
+    expect(buildGroupChip(state(1, "unassigned"), undefined, INDEX).tone).toBe("unassigned");
+    expect(buildGroupChip(state(1, "split", [target(2, "group")]), undefined, INDEX).tone).toBe("split");
+    expect(buildGroupChip(state(1, "partial"), undefined, INDEX).tone).toBe("partial");
+    expect(buildGroupChip(state(1, "empty"), undefined, INDEX).tone).toBe("empty");
+    expect(buildGroupChip(state(1, "assigned", [target(2, "group")]), undefined, INDEX)).toEqual({ tone: "node", label: "Chapter 2 › 2.1", more: 0, inherited: null, isPending: false });
+    expect(buildGroupChip(state(1, "assigned", [target(null, "group", "deleted")]), undefined, INDEX).tone).toBe("deleted");
+    expect(buildGroupChip(state(1, "assigned", [target(null, "group", "na")]), undefined, INDEX).tone).toBe("na");
+  });
+
+  it("shortens to the first label and +n for several targets", () => {
+    // N9-AC5: → 2.1 +1
+    const chip = buildGroupChip(state(1, "assigned", [target(2, "group"), target(12, "group")]), undefined, INDEX);
+
+    expect([chip.label, chip.more]).toEqual(["2.1", 1]);
+  });
+
+  it("marks what a group inherits from its document as inherited", () => {
+    // N9-AC2
+    expect(buildGroupChip(state(1, "assigned", [target(1, "document")]), undefined, INDEX)).toMatchObject({ label: "Chapter 2", inherited: "document" });
+    expect(buildGroupChip(state(1, "assigned", [target(2, "group")]), undefined, INDEX).inherited).toBeNull();
+  });
+
+  it("shows the picked target before the answer comes, and the old chip dimmed while a clear waits", () => {
+    const before = state(1, "assigned", [target(1, "document")]);
+
+    expect(buildGroupChip(before, { mode: "set", targets: [{ kind: "node", node_id: 2 }] }, INDEX)).toEqual({ tone: "node", label: "Chapter 2 › 2.1", more: 0, inherited: null, isPending: true });
+    expect(buildGroupChip(state(1, "unassigned"), { mode: "set", targets: [{ kind: "deleted" }] }, INDEX)).toMatchObject({ tone: "deleted", isPending: true });
+    // 또 보내기: 자기 행 뒤에 붙는다 - 물려받은 것은 자기 행이 아니다
+    expect(buildGroupChip(state(1, "assigned", [target(2, "group")]), { mode: "add", targets: [{ kind: "node", node_id: 12 }] }, INDEX)).toMatchObject({ label: "2.1", more: 1, isPending: true });
+    expect(buildGroupChip(before, { mode: "add", targets: [{ kind: "node", node_id: 12 }] }, INDEX)).toMatchObject({ label: "6.1.2", more: 0, isPending: true });
+    expect(buildGroupChip(before, { mode: "clear", targets: [] }, INDEX)).toMatchObject({ label: "Chapter 2", inherited: "document", isPending: true });
+  });
+
+  it("gives each line the targets the server resolved for it", () => {
+    // N9-AC3: 묶음에서 물려받은 줄은 흐린 칩, 따로 보낸 줄은 자기 칩
+    const split = state(1, "split", [target(2, "group")], { 1002: [target(2, "group")], 1003: [target(4, "line")] });
+
+    expect(buildLineChip(split, 1002, undefined, INDEX)).toMatchObject({ label: "Chapter 2 › 2.1", inherited: "group" });
+    expect(buildLineChip(split, 1003, undefined, INDEX)).toMatchObject({ label: "Chapter 3", inherited: null });
+    // 줄마다의 풀이가 없으면 모든 내용 줄이 묶음 머리와 같다
+    expect(buildLineChip(state(1, "assigned", [target(1, "document")]), 1002, undefined, INDEX)).toMatchObject({ label: "Chapter 2", inherited: "document" });
+    expect(buildLineChip(state(1, "unassigned"), 1002, undefined, INDEX)).toBeNull();
+    expect(buildLineChip(state(1, "unassigned"), 1002, { mode: "set", targets: [{ kind: "na" }] }, INDEX)).toMatchObject({ tone: "na", isPending: true });
+  });
+
+  it("shows a document chip only when the document itself was sent", () => {
+    expect(buildDocumentChip([], undefined, INDEX)).toBeNull();
+    expect(buildDocumentChip([target(1, "document")], undefined, INDEX)).toMatchObject({ label: "Chapter 2", isPending: false });
+    expect(buildDocumentChip([], { mode: "set", targets: [{ kind: "node", node_id: 4 }] }, INDEX)).toMatchObject({ label: "Chapter 3", isPending: true });
+  });
+});
+
+const row = (id: number, source_id: number, target_node_id: number | null, position = 0, extra = ""): MappingRow => ({
+  id, source_kind: "group", source_id, target_kind: target_node_id === null ? "deleted" : "node", target_node_id, position, justification_extra: extra,
+  change_summary: "", unchanged_override: null, origin: "human", updated_by: "qa.member", updated_at: "2026-12-04T09:00:00+09:00",
+});
+const MAPPINGS: Mappings = {
+  revision: 7,
+  rows: [row(2, 101, 12, 1), row(1, 101, 2, 0), row(3, 103, null)],
+  documents: [{ id: 1, targets: [] }, { id: 2, targets: [] }],
+  groups: [state(101, "assigned", [target(2, "group", "node", 1), target(12, "group", "node", 2)]), state(102, "unassigned"), state(103, "assigned", [target(null, "group", "deleted", 3)]), state(201, "unassigned", [], null, 2)],
+  progress: { groups: 4, assigned: 2, split: 0, partial: 0, unassigned: 2 },
+};
+
+describe("mapping view", () => {
+  it("indexes rows by source in position order and counts what the server sent", () => {
+    const view = buildMappingView(MAPPINGS);
+
+    expect(view.rowsBySource.get("group:101")?.map((item) => item.id)).toEqual([1, 2]);
+    expect(countProgress(view.groups.values())).toEqual(MAPPINGS.progress);
+    expect([...countDocumentProgress(view.groups.values())]).toEqual([[1, { assigned: 2, groups: 3 }], [2, { assigned: 0, groups: 1 }]]);
+    expect([...countGroupsByNode(view.groups.values())]).toEqual([[2, 1], [12, 1]]);
+  });
+
+  it("counts a group once per node however many of its lines go there, and skips empty groups", () => {
+    const counted = countGroupsByNode([
+      state(1, "split", [target(2, "group")], { 1: [target(2, "group")], 2: [target(2, "group")], 3: [target(4, "line")] }),
+      state(2, "assigned", [target(2, "document")]),
+      state(3, "empty", [target(2, "document")]),
+    ]);
+
+    expect([...counted]).toEqual([[2, 2], [4, 1]]);
+  });
+
+  it("applies a write: changed rows, deleted rows and only the groups the server resolved again", () => {
+    const view = buildMappingView(MAPPINGS);
+
+    const next = applyMappingWrite(view, {
+      revision: 8, changed: true, rows_changed: [row(4, 102, 4)], rows_deleted: [2],
+      documents: [{ id: 2, targets: [target(1, "document", "node", 9)] }],
+      groups: [state(102, "assigned", [target(4, "group", "node", 4)]), state(101, "assigned", [target(2, "group", "node", 1)])],
+    });
+
+    expect([...next.rows.keys()].sort()).toEqual([1, 3, 4]);
+    expect(next.rowsBySource.get("group:101")?.map((item) => item.id)).toEqual([1]);
+    expect(next.groups.get(102)?.state).toBe("assigned");
+    expect(next.groups.get(103)).toBe(view.groups.get(103)); // 닿지 않은 묶음은 그대로
+    expect(next.documents.get(2)?.[0].mapping_id).toBe(9);
+    expect(countProgress(next.groups.values())).toMatchObject({ assigned: 3, unassigned: 1 });
+    expect(view.rows.size).toBe(3); // 앞 상태는 바꾸지 않는다
+  });
+});
+
+describe("commands", () => {
+  const sources = [{ kind: "group" as const, id: 101 }, { kind: "group" as const, id: 102 }];
+
+  it("builds one save for several sources", () => {
+    const command = buildSendCommand({ sources, targets: [{ kind: "deleted" }], mode: "set", justificationExtra: "  ", origin: "human" });
+
+    expect(command).toEqual({
+      type: "save", sources, pick: { mode: "set", targets: [{ kind: "deleted" }] },
+      ops: [{ op: "set", sources, targets: [{ kind: "deleted" }], origin: "human" }],
+    });
+  });
+
+  it("carries a typed justification and the origin of a recommendation", () => {
+    const command = buildSendCommand({ sources: sources.slice(0, 1), targets: [{ kind: "node", node_id: 2 }], mode: "add", justificationExtra: " Moved to the WI. ", origin: "recommended" });
+
+    expect(command.type === "save" && command.ops[0]).toEqual({ op: "add", sources: sources.slice(0, 1), targets: [{ kind: "node", node_id: 2 }], origin: "recommended", justification_extra: "Moved to the WI." });
+  });
+
+  it("removes one of several targets by setting the rest, and clears when it was the last", () => {
+    const source = { kind: "group" as const, id: 101 };
+    const rows = [row(1, 101, 2, 0), row(2, 101, 12, 1)];
+
+    const removed = buildRemoveTargetCommand(source, rows, 1);
+
+    expect(removed.type === "save" && removed.ops).toEqual([{ op: "set", sources: [source], targets: [{ kind: "node", node_id: 12 }] }]);
+    expect(buildRemoveTargetCommand(source, [row(3, 101, null)], 3)).toEqual(buildClearCommand([source]));
+  });
+
+  it("lists what queued commands picked, the last one winning, and the groups they sent", () => {
+    const commands: AssignCommand[] = [
+      buildSendCommand({ sources, targets: [{ kind: "node", node_id: 2 }], mode: "set", justificationExtra: "", origin: "human" }),
+      { type: "undo" },
+      buildSendCommand({ sources: [{ kind: "group", id: 102 }, { kind: "line", id: 1003 }], targets: [{ kind: "na" }], mode: "set", justificationExtra: "", origin: "human" }),
+    ];
+
+    const pending = listPendingPicks(commands);
+
+    expect(pending.get("group:101")?.targets).toEqual([{ kind: "node", node_id: 2 }]);
+    expect(pending.get("group:102")?.targets).toEqual([{ kind: "na" }]);
+    expect(pending.get("line:1003")?.mode).toBe("set");
+    expect([...listPendingGroupIds(commands)]).toEqual([101, 102]);
+  });
+});
+
+describe("filterPhrases", () => {
+  const phrases = [{ text: "Moved to the WI." }, { text: "Split by task." }, { text: "Retention rule moved to the SOP." }];
+
+  it("keeps the order received and matches what is typed", () => {
+    expect(filterPhrases(phrases, "")).toEqual(phrases);
+    expect(filterPhrases(phrases, "MOVED").map((phrase) => phrase.text)).toEqual(["Moved to the WI.", "Retention rule moved to the SOP."]);
+    expect(filterPhrases(phrases, "Split by task.")).toEqual([]); // 이미 그 글이면 고를 것이 없다
+    expect(filterPhrases(phrases, "", 2)).toHaveLength(2);
+  });
+});

@@ -1,4 +1,5 @@
-// 화면 스모크(Playwright + 시스템 Chrome) - 묶음 목록, New bundle 창, 묶음 안 단계 띠(Documents · Assign · Export), 구성원, 권한 없는 사람, Documents(업로드 · 고치기 · 지우기).
+// 화면 스모크(Playwright + 시스템 Chrome) - 묶음 목록, New bundle 창, 묶음 안 단계 띠(Documents · Assign · Export), 구성원, 권한 없는 사람, Documents(업로드 · 고치기 · 지우기),
+// Assign(보내기 · 되돌리기 · 1:다 · 여러 개 · 줄 · 문서째 · 다른 사람의 변경 뒤 이어 보내기).
 // 전제: backend/에서 reset_db → seed_v2_demo(합성 묶음 둘: ko 하나 · en 하나, owner qa.member, 묶음마다 데모 문서 셋) 직후, backend를
 //   AUTH_MODE=dev DEV_ENFORCE_PERMISSIONS=true APP_SYSADMINS=dev.admin 으로 8777에, frontend 3777. 만든 것은 시나리오 안에서 지운다.
 // 실행(frontend/ 에서): QUIET=1 ONLY="bundles:" node scripts/pw-smoke-sop.mjs   환경 변수: BASE_URL, CHROME_PATH
@@ -8,17 +9,19 @@
 // 평소(변경마다)는 고친 화면만: QUIET=1 ONLY="<화면>" node scripts/pw-smoke-sop.mjs  — 전부 돌리는 것은 dev→main 정식 업데이트 전, 또는 여러 화면이 같이 쓰는 것(공용 부품·API 층·이 스크립트의 틀)을 고쳤을 때만이고 FULL=1을 붙여야 돈다(사용자 결정 2026-11-16, ONLY도 FULL도 없으면 멈춘다).
 // 실패한 단계 이름은 .dev/smoke-failed.txt에 남는다. 고친 뒤에는 scripts/dev-worktree.sh reset → QUIET=1 ONLY_FAILED=1 node scripts/pw-smoke-sop.mjs 로 그 단계만 다시 돈다.
 // playwright-core는 저장소 의존성이 아니다: `npm i --no-save playwright-core` (package.json 불변)
-// Steps live in ./smoke/<screen>.mjs (bundles · documents) and shared parts in ./smoke/common.mjs.
+// Steps live in ./smoke/<screen>.mjs (bundles · documents · assign) and shared parts in ./smoke/common.mjs.
 // 새 단계는 그 화면 파일의 run() 안에 넣는다(새 화면은 새 파일을 만들어 아래에 한 줄). 한 화면만 쓰는 도우미는 그 파일에, 두 화면 이상이 쓰는 것만 common.mjs에 둔다. 화면 순서는 아래 차례로 돈다.
 
 import { browser, checkSeedFingerprint, failures, passes, runSetup, saveFailedSteps } from "./smoke/common.mjs";
 import { run as runBundles } from "./smoke/bundles.mjs";
+import { run as runAssign } from "./smoke/assign.mjs";
 import { run as runDocuments } from "./smoke/documents.mjs";
 
 await checkSeedFingerprint();
 await runSetup();
 await runBundles();
 await runDocuments();
+await runAssign();
 
 await browser.close();
 saveFailedSteps();

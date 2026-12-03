@@ -8,9 +8,10 @@ from typing import Any
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop.asis_groups import UNSHOWN_KINDS, GroupPlan, pick_visible_lines, plan_groups
+from app.sop.asis_groups import UNSHOWN_KINDS, GroupPlan, is_content_line, pick_visible_lines, plan_groups
 from app.sop.asis_lines import AsisBuild
-from app.sop.constants import ASIS_SIDE
+from app.sop.constants import ASIS_SIDE, SOURCE_GROUP
+from app.sop.mappings import delete_source_mappings
 from app.sop.models import AsisGroup, AsisLine, AsisTable, Bundle, Document
 from app.sop.numbering import get_content_start
 
@@ -90,6 +91,8 @@ async def rebuild_groups(session: AsyncSession, document_id: int) -> None:
     wanted = {plan.key for plan in plans}
     stale = [group.id for key, group in existing.items() if key not in wanted]
     if stale:
+        # 묶음을 가리키는 매핑은 FK가 아니라 DB가 따라 지우지 않는다 — 사라지는 묶음의 매핑을 먼저 지운다
+        await delete_source_mappings(session, SOURCE_GROUP, stale)
         await session.execute(delete(AsisGroup).where(AsisGroup.id.in_(stale)))
     new_plans = [plan for plan in plans if plan.key not in existing]
     new_ids = dict(zip((plan.key for plan in new_plans), await _insert_groups(session, document_id, new_plans), strict=True))
@@ -203,6 +206,9 @@ def _build_line_out(line: Any, *, fallback: bool) -> dict[str, Any]:
     }
     if fallback:
         out["lang_fallback"] = True
+    if not is_content_line(line):
+        # 그림 · 캡션 · 글 없는 줄 — 화면이 흐리게 보이고 줄 단위 배정 대상으로 고르지 않는다(판정은 여기 한 곳, 내용 줄에는 싣지 않는다)
+        out["is_content"] = False
     return out
 
 

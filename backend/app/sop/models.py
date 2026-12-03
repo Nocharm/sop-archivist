@@ -1,5 +1,5 @@
 """SOP 섹션 매핑 ORM 모델 — 묶음 · 구성원 · 쓰기 기록(0001), 문서 · 원본 · 추출 · 블록 · 표 · 그림(0002), As-is 줄 · 번호 묶음 ·
-표 읽기(0003), To-be 마디 · 줄(0004).
+표 읽기(0003), To-be 마디 · 줄(0004), 매핑 · 사유 목록(0005).
 
 모델을 바꾸면 Alembic 리비전이 필요하다. As-is 줄 · To-be 마디 · 매핑 등은 모듈마다 자기 리비전으로 더한다(제품 명세 §5.2).
 """
@@ -13,12 +13,15 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     String,
     Text,
     UniqueConstraint,
     false,
+    text,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -31,12 +34,16 @@ from app.sop.constants import (
     DOC_STATUSES,
     LANGUAGE_LAYOUTS,
     LINE_LANGS,
+    MAPPING_ORIGINS,
+    MAPPING_SOURCE_KINDS,
+    MAPPING_TARGET_KINDS,
     MEMBER_ROLES,
     NUMBER_SOURCES,
     OUTPUT_LANGS,
     TABLE_READ_AS,
     TOBE_LEVELS,
     TOBE_LINE_KINDS,
+    UNCHANGED_OVERRIDES,
 )
 from app.sop.noise import NOISE_KINDS
 
@@ -365,3 +372,72 @@ class TobeLine(Base):
     block_seq: Mapped[int] = mapped_column(Integer)  # 이 줄이 나온 추출 블록
     # 이 줄에 든 그림 [{at, md5}] — at은 text 안 자리(그림 줄은 0). 아이콘 판정 · 이름은 N06이 한다(N3-R2와 같은 꼴)
     icon_tokens: Mapped[list] = mapped_column(JSON, default=list)
+
+
+# --- 매핑 · 사유 목록 (0005) ---
+
+_NO_TARGET_NODE = text("target_node_id IS NULL")  # Deleted · N/A 행 — 마디가 없다
+
+
+class Mapping(Base):
+    """사람이 확정한 "As-is 대상 → To-be 대상" 한 행 — 한 As-is 대상이 여러 행을 가질 수 있다(1:다, position 차례).
+
+    As-is 대상(source)은 문서 · 묶음 · 줄 가운데 하나이고 FK가 아니다 — 그 대상을 지우는 서비스가 매핑도 지운다
+    (mappings.delete_source_mappings). To-be 대상은 마디(FK, 마디가 지워지면 함께) · Deleted · N/A. 줄이 무엇을 물려받는지는
+    mapping_rules.resolve_targets가 정한다. 사람의 저장만 쓴다(G9) — 추천 · AI는 origin으로 무엇을 눌러 받았는지만 남는다.
+    """
+
+    __tablename__ = "mappings"
+    __table_args__ = (
+        UniqueConstraint("bundle_id", "source_kind", "source_id", "target_kind", "target_node_id"),
+        # NULL은 유일 제약에서 서로 다른 값이라 위 제약이 Deleted · N/A 행을 막지 못한다 — 마디 없는 행은 대상마다 하나만
+        Index(
+            "uq_mappings_source_without_node", "bundle_id", "source_kind", "source_id", unique=True,
+            sqlite_where=_NO_TARGET_NODE, postgresql_where=_NO_TARGET_NODE,
+        ),
+        CheckConstraint(_build_in_check("source_kind", MAPPING_SOURCE_KINDS), name="source_kind"),
+        CheckConstraint(_build_in_check("target_kind", MAPPING_TARGET_KINDS), name="target_kind"),
+        # node이면 마디가 있고, 아니면 없다
+        CheckConstraint("(target_kind = 'node') = (target_node_id IS NOT NULL)", name="target_node"),
+        CheckConstraint(_build_in_check("origin", MAPPING_ORIGINS), name="origin"),
+        CheckConstraint(_build_in_check("unchanged_override", UNCHANGED_OVERRIDES), name="unchanged_override"),
+        # sqlite는 지운 행의 id를 다시 쓴다 — 되돌리기가 지운 행을 제 id로 되살리므로(mappings.undo_mappings) postgres처럼 다시 쓰지 않게 한다
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
+    source_kind: Mapped[str] = mapped_column(String(10))
+    source_id: Mapped[int] = mapped_column(Integer)  # documents.id · asis_groups.id · asis_lines.id — FK 없음
+    target_kind: Mapped[str] = mapped_column(String(10))
+    target_node_id: Mapped[int | None] = mapped_column(
+        ForeignKey("tobe_nodes.id", ondelete="CASCADE"), index=True, default=None
+    )
+    position: Mapped[int] = mapped_column(Integer, default=0)  # 한 As-is 대상 안 차례(0부터)
+    justification_extra: Mapped[str] = mapped_column(Text, default="")  # 묶음 사유에 덧붙이는 글(0~1,000자)
+    change_summary: Mapped[str] = mapped_column(Text, default="")  # 0~2,000자 — N10이 쓴다
+    unchanged_override: Mapped[str | None] = mapped_column(String(10), default=None)  # N10이 쓴다
+    origin: Mapped[str] = mapped_column(String(12))
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_by: Mapped[str] = mapped_column(String(100))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
+class JustificationPhrase(Base):
+    """덧붙인 사유의 목록 — 전사 공용. 저장 때 새 글이면 행이 생기고 있던 글이면 use_count가 는다(mappings.note_phrase).
+
+    글은 빈 글자를 접은 꼴(identity_text.fold_blanks)로 담아 그대로 유일하다. 사람이 쓴 사유이고 원문이 아니다.
+    """
+
+    __tablename__ = "justification_phrases"
+    __table_args__ = (CheckConstraint(_build_in_check("lang", OUTPUT_LANGS), name="lang"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    text: Mapped[str] = mapped_column(String(1000), unique=True)
+    lang: Mapped[str] = mapped_column(String(2))  # 처음 쓴 묶음의 출력 언어
+    use_count: Mapped[int] = mapped_column(Integer, default=1)
+    last_used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    created_by: Mapped[str] = mapped_column(String(100))
+    # 관리자가 끄면 고르는 목록에서 빠진다(행과 쓰인 수는 남는다)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())

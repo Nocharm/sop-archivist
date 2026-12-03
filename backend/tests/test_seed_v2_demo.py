@@ -1,5 +1,5 @@
-"""scripts.seed_v2_demo — 합성 묶음 둘(ko · en)과 owner의 묶음 만들기 권한, 묶음마다 데모 문서 넷(To-be 둘은 섹션 나무까지), 다시 돌려도
-그대로(멱등), 합성 DOCX 부품."""
+"""scripts.seed_v2_demo — 합성 묶음 둘(ko · en)과 owner의 묶음 만들기 권한, 묶음마다 데모 문서 넷(To-be 둘은 섹션 나무까지), 영어
+묶음의 데모 매핑, 다시 돌려도 그대로(멱등), 합성 DOCX 부품."""
 
 import pathlib
 
@@ -17,6 +17,7 @@ from scripts.seed_v2_demo import (
     seed_asis_documents,
     seed_demo_bundles,
     seed_demo_documents,
+    seed_demo_mappings,
 )
 from scripts.synthetic_asis import ASIS_DEMO_DOCUMENTS
 from tests.access_helpers import run_in_session
@@ -121,3 +122,29 @@ def test_seed_uploads_the_synthetic_asis_documents_with_their_groups(client: Tes
     assert {line.get("lang_fallback") for line in separate["7.4"]["lines"]} == {True}
     tokens = [token for group in asis[0]["groups"] for line in group["lines"] for token in line["icon_tokens"]]
     assert len(tokens) == 1  # 아이콘 둘 가운데 ko 묶음에 보이는 것은 한글 줄의 것
+
+
+def test_seed_maps_a_few_groups_of_the_english_bundle_once(client: TestClient) -> None:
+    # 배정 화면의 상태를 보이는 데모 매핑 — 배정됨 · 1:다 · 갈라짐 · Deleted. 한글 묶음은 미배정 그대로다
+    bundle_ids = run_in_session(seed_demo_bundles)
+    run_in_session(lambda session: seed_demo_documents(session, bundle_ids))
+    run_in_session(lambda session: seed_asis_documents(session, bundle_ids))
+
+    first = run_in_session(lambda session: seed_demo_mappings(session, bundle_ids[1]))
+    second = run_in_session(lambda session: seed_demo_mappings(session, bundle_ids[1]))
+
+    assert (first, second) == (6, 0)
+    mapped = client.get(f"/api/bundles/{bundle_ids[1]}/mappings", headers=OWNER).json()
+    asis = client.get(f"/api/bundles/{bundle_ids[1]}/asis", headers=OWNER).json()["documents"]
+    document = asis[2]  # 데모 문서 둘 다음의 첫 합성 As-is(한/영 연달아)
+    states = {group["id"]: group["state"] for group in mapped["groups"]}
+    assert {group["key"]: states[group["id"]] for group in document["groups"]} == {
+        "(front)": "unassigned", "7.1": "assigned", "7.2": "unassigned", "7.2.1": "assigned", "7.3": "split",
+        "7.4": "unassigned", "7.4.1": "unassigned", "7.5": "assigned",
+    }
+    assert mapped["progress"]["split"] == 1 and mapped["progress"]["assigned"] == 3
+    assert [phrase["text"] for phrase in client.get("/api/justification-phrases", headers=OWNER).json()["phrases"]] == [
+        "Synthetic: the retention rule moved to the SOP.",
+    ]
+    untouched = client.get(f"/api/bundles/{bundle_ids[0]}/mappings", headers=OWNER).json()
+    assert untouched["rows"] == [] and untouched["progress"]["assigned"] == 0

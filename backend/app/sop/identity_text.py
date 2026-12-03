@@ -28,7 +28,7 @@ _LEAD_LABEL_RE = re.compile(
 )
 
 
-def _fold_blanks(text: str) -> str:
+def fold_blanks(text: str) -> str:
     """앞뒤 빈 글자를 떼고 겹친 빈 글자를 띄어쓰기 하나로 — 보이지 않는 글자(폭 없는 공백)는 틈이 아니라 없는 글자다."""
     out: list[str] = []
     has_gap = False
@@ -64,7 +64,7 @@ def normalize_wording(text: str) -> str:
     normalize_identity로는 같지만 이 글이 다르면 앞머리(번호 · "T-101" 같은 라벨)만 다른 것이다 — 번호를 다시 매긴 같은 문장일 수도,
     설비 번호가 다른 다른 문장일 수도 있다.
     """
-    body = _fold_blanks(text.translate(_SHAPES))
+    body = fold_blanks(text.translate(_SHAPES))
     while body[:1] and (body[:1] in _BULLETS or (body[:1] == "-" and body[1:2] == " ")) and body[1:].lstrip(" "):
         body = body[1:].lstrip(" ")
     return _drop_closing_period(body)
@@ -77,7 +77,7 @@ def normalize_identity(text: str, number_len: int = 0) -> str:
     번호 칸이 읽지 않은 타자 번호("1.1" · "C-1" · "a)" · "①")와 글머리 기호는 꼴로 뗀다. 떼면 아무것도 남지 않는 번호 · 기호는
     글 그 자체라 그대로 둔다("5.1"과 "5.2"만 든 두 칸이 같은 빈 글이 되지 않게).
     """
-    body = _fold_blanks(text[get_content_start(text, number_len):].translate(_SHAPES))
+    body = fold_blanks(text[get_content_start(text, number_len):].translate(_SHAPES))
     while rest := _drop_lead(body):
         body = rest
     return _drop_closing_period(body)

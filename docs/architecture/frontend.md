@@ -21,6 +21,8 @@
 - `lib/document-model.ts`: 문서 줄의 글자 — 경고 칩(`getWarningChip`: **Tracked changes accepted** · `n changes`와 종류별 수 툴팁, **Other language only**와 두 언어 툴팁), 까닭 문구 키(`getReasonKey`: 거절은 `rule.<reject_code>`, 실패는 `documents.failed.<code>`). 판정은 서버가 했다.
 - `lib/new-bundle-model.ts` `buildBundleInput`: **New bundle** 창의 입력 판정 — 제목이 있고 출력 언어를 골라야 본문이 나온다(아니면 null → **Create**가 꺼진다). 출력 언어에는 기본값이 없다.
 - `lib/identity-text.ts` `normalizeIdentity`: 같은 글 정규화의 화면 사본(backend `identity_text.normalize_identity`). `rule-cases.json`의 사례를 `rule-cases.test.ts`가 대조한다 — 지금 남은 사본은 이것 하나다.
+- `lib/assign-model.ts`: 배정 화면의 순수 모델 — 고름(`PickState`: 커서 · 닻 · 고른 묶음 · 고른 줄, `moveCursor` · `extendPick` · `clickGroup` · `clickLine` · `listPickSources` · `keepVisiblePick`), 거름(`filterGroupEntries`), 다음 미배정(`findNextUnassigned` — 마지막으로 받은 상태로 고르고 방금 보낸 것은 건너뛴다), 칩(`buildGroupChip` · `buildLineChip` · `buildDocumentChip` — 서버가 푼 `GroupState`를 그대로 읽고, 줄 선 명령의 `PendingPick`이 있으면 사람이 고른 대상을 먼저 보인다), To-be 나무의 줄(`buildNodeIndex` · `buildTobeRows` · `formatNodeLabel`), 서버 응답 넣기(`buildMappingView` · `applyMappingWrite`), 세기(`countProgress` · `countDocumentProgress` · `countGroupsByNode`), 명령 짓기(`buildSendCommand` · `buildClearCommand` · `buildRemoveTargetCommand` · `buildEditExtraCommand`). **물려받기와 묶음 상태를 여기서 다시 풀지 않는다**(`resolve_targets` · `read_group_state`의 사본이 없다 — 착수 결정 K2 · G15).
+- `lib/assign-keys.ts`: 배정 화면의 글쇠 표 하나(`ASSIGN_KEYS` · `HELP_ONLY`). 키 처리(`findAssignKey` — 글자는 글쇠 자리 `code`로 읽어 한글 입력에서도 듣는다) · 도움말 판(`listKeyHelpRows`) · 단추의 글쇠 표시(`formatAssignKey`)가 이 표를 읽고, `assign-keys.test.ts`가 설명서 `{#assign-keys}` 표와 대조한다.
 - 화면은 서버가 계산해 보낸 값을 그린다(묶음 열쇠 · 섹션 · Step No. 꼴 · 물려받기 · 바뀌지 않음의 판정을 화면에 다시 쓰지 않는다).
 
 ## 3. 화면 지도와 묶음 안 화면
@@ -29,9 +31,9 @@
 |---|---|---|
 | `/` | 묶음 목록(`DataList`, 표 · 카드) · **New bundle** 창 | `app/page.tsx` · `components/bundles/new-bundle-modal.tsx` |
 | `/bundles/[id]` | Documents 단계 — As-is · To-be 두 칸의 끌어 놓기 업로드 · 문서 줄 | `app/bundles/[id]/page.tsx` · `components/documents/` |
-| `/bundles/[id]/assign` | Assign 단계(지금은 빈 화면) | `app/bundles/[id]/assign/page.tsx` |
+| `/bundles/[id]/assign` | Assign 단계 — 진행 띠 + 세 칸(As-is 나무 · 고르기 판 · To-be 나무) | `app/bundles/[id]/assign/page.tsx` · `components/assign/` |
 | `/bundles/[id]/export` | Export 단계(지금은 빈 화면) | `app/bundles/[id]/export/page.tsx` |
-| `/admin` | 권한(역할 · 부여 · 기록) · 직원 동기화 · 배치 작업 · AI | `app/admin/page.tsx` · `components/admin/` |
+| `/admin` | 권한(역할 · 부여 · 기록) · 직원 동기화 · 배치 작업 · AI · 사유 목록(`reference.manage`, `justifications-panel.tsx`) | `app/admin/page.tsx` · `components/admin/` |
 | `/account` · `/login` · `/manual` | 내 계정 · 로그인 · 사용 설명서 | `app/account` · `app/login` · `app/manual` |
 
 - 단계는 `lib/stages.ts` `STAGES`(Documents `""` → Assign `/assign` → Export `/export`) 하나가 정한다. `parseBundlePath`(주소 → 묶음 id와 단계), `getStageHref`. 단계 띠 `components/stage-nav.tsx`는 한 벌의 마크업을 `<html data-shell>`에 따라 CSS가 왼쪽 레일 또는 위쪽 탭으로 그린다(testid `stage-nav` · `stage-nav-<단계>`).
@@ -40,12 +42,18 @@
 - `components/bundles/members-modal.tsx`: 구성원 창(testid `members`). owner는 사람을 찾아(`SubjectPicker`) 역할을 정해 넣고, 역할을 바꾸고, 뺀다 — 한 번의 동작이 한 번의 저장이다. editor · 구성원이 아닌 관리자는 명단만 본다.
 - `components/bundles/bundle-edit-modal.tsx`: 제목과 묶음 사유 고치기(창 testid `bundle-edit-window` — 여는 단추가 `bundle-edit`이라 따로 부른다. 창과 그 창을 여는 단추에 같은 testid를 주지 않는다). 출력 언어는 보이기만 한다.
 - `components/documents/documents-board.tsx` `DocumentsBoard`: Documents 단계의 본문. 목록은 `lib/use-documents.ts`(읽기 훅 — 쓰기 응답은 다시 읽지 않고 넣는다, 읽은 `bundle_revision`은 묶음 캐시로). 칸마다 `UploadDropBox`(`documents-drop-<side>` · 숨은 `documents-file-<side>` · **Choose files** `documents-pick-<side>`, `.docx`만 고르게 하지만 놓은 파일은 걸러 내지 않는다 — 서버가 까닭을 남긴다), 처리 중 줄 `UploadRow`(쉬머 `.sk`, 거절이면 까닭과 닫기), 문서 줄 `DocumentRow`(상태 칩 · 번호 · 판 · 제목 `CommitInput` · 종류 `Select`(To-be만) · 경고 칩 · 템플릿(N05) · 공장/기기(N07) 자리 · 지우기 `MorphButton`). 고르기를 여러 번 해도 보내기는 `sendQueue` 하나로 선다. 쓰기는 `readBundleRevision`을 싣고 응답의 revision을 `setBundleRevision`으로, 409면 묶음과 목록을 다시 읽는다. 지우기는 영향(`impact.mappings`)이 0이 아니면 `ConfirmModal`로 먼저 묻는다. 구성원이 아닌 `bundle.admin`에게는 상자와 고치기가 없다.
+- `components/assign/assign-board.tsx` `AssignBoard`: Assign 단계의 본문(`BundleStage`의 `fill` — 본문이 남은 높이를 채우고 칸마다 따로 굴린다, `styles/assign.css` `.asg-*`). 자료는 `lib/use-assign-data.ts`(세 읽기 `/asis` · `/tobe` · `/mappings`를 나란히, 쓰기 응답은 `applyWrite`로 그 자리에), 쓰기는 `lib/use-assign-queue.ts`(4절). 고름 · 거름 · 펼침 · 고른 섹션 · 덧붙일 사유는 화면 상태이고, 글쇠는 `lib/use-key-handler.ts`로 창에서 받아 `assign-keys`의 표로 푼다(입력 칸과 떠 있는 창 · 메뉴는 건드리지 않는다). Enter · Space는 키보드로 포커스가 간 단추(`:focus-visible`)에서만 그 단추의 것이다 — 마우스로 누른 단추에는 포커스를 남기지 않고(판의 `onClick`이 뗀다), 남아 있어도 화면의 글쇠로 받는다. 쓰는 글쇠(`isWriteKey`)는 누르고 있어 되풀이되는 것(`event.repeat`)을 받지 않는다.
+  - **K2(고른 것만 화면이 먼저)**: 보내면 `send()`가 명령을 줄에 세우고 커서를 바로 옮긴다(`goNextUnassigned`). 보낸 대상의 칩은 줄 선 명령에서 읽은 `PendingPick`으로 먼저 그리고(`data-pending`), 응답이 오면 `applyWrite`가 서버가 다시 푼 `groups` · `documents`를 넣은 뒤 명령이 줄에서 빠진다. 거절되면 명령만 빠져 칩이 서버 값으로 돌아간다.
+  - 부품: `progress-strip.tsx`(진행 수 · 다음 미배정 · 되돌리기 · Export · 멈춘 쓰기의 다시 시도/버리기, 다른 모듈의 알림 자리 `notices`), `asis-tree.tsx`(문서 · 묶음 · 줄 — `memo` 행 + `useProgressiveList`, 커서 묶음은 `minVisible`로 늘 그린다, 행은 제 낙관 값(`pendingPick`)만 받아 보낼 때 그 행만 다시 그린다 — 줄의 낙관 표는 펼친 묶음만 받는다, 줄 끝 ⋯ · 오른쪽 클릭은 `source-menu.tsx` — As-is 손질 도구가 `extra`에 항목을 더한다), `pick-panel.tsx`(머리 · `recommend-list.tsx` 추천 자리(후보가 없으면 "오른쪽 나무에서 고르세요") · 문서 거름 `MultiSelect` · 단추 · `justification-box.tsx` · `target-list.tsx`(지금 대상 — "바뀌지 않음" 모듈이 `renderExtra`에 더한다) · `assign-help.tsx`), `tobe-tree.tsx`(문서 · 마디 — 줄 마디는 숨긴다, 펼치면 `/tobe-nodes/{id}/lines`), `status-chip.tsx`.
+  - 행에 내려가는 처리기는 `lib/use-latest-callback.ts`로 늘 같은 함수다 — 커서를 한 칸 옮길 때 바뀐 행 둘만 다시 그린다(최악 묶음 1,300개).
 - `components/status.tsx`: 역할 태그 `RoleTag`, 배치 결과 `OutcomePill`.
 
 ## 4. 공용 훅·저장소·쓰기의 틀
 
 - `bundle-store`(묶음 캐시 — 화면 진입마다 다시 부르고 로그아웃·사용자 전환 때 비운다. 저장 응답은 `putBundle`, revision만 주는 응답은 `setBundleRevision`, 지금 revision은 `readBundleRevision`. 나중에 시작한 요청 · 저장이 늘 이긴다).
-- `command-queue.ts`: 쓰기를 누른 차례대로 하나씩 보내는 순수 큐(React 없음). 명령의 종류는 화면이 정한 문자열이다 — 장벽 종류(`BARRIER_KINDS`)와 멈춤 규칙(`shouldHalt`)은 쓰는 화면에 맞춰 고친다(착수 결정 K2). `write-log.ts`는 보낸 쓰기와 revision의 기록.
+- `command-queue.ts`: 쓰기를 누른 차례대로 하나씩 보내는 순수 큐(React 없음) — `push` · `take` · `settle` · `requeue`(달리던 명령을 맨 앞에 다시) · `fail`(멈춤) · `retry` · `drop`. 실패는 `classifyFailure(status, code)`가 셋으로 가른다: `conflict`(409 `revision_conflict`) · `refused`(그 밖의 4xx — `undo_conflict`도) · `broken`(끊김 · 5xx). **`shouldHalt`: 거절은 멈추지 않는다**(그 명령만 버리고 뒤에 줄 선 것을 이어 보낸다), 어긋남도 멈추지 않고 다시 읽은 뒤 이어 보내되 같은 명령이 `MAX_CONFLICT_RETRIES`(3)번을 넘겨 어긋나면 멈춘다, 보내지 못한 것만 멈춘다(착수 결정 K1 · K2). 옛 장벽 · 미루기 · 되묻기와 `write-log.ts`는 걷었다 — v2의 revision은 묶음 하나의 것이라 `bundle-store`가 든다.
+- `use-assign-queue.ts`: 배정 화면의 쓰기 줄. `enqueue`가 명령을 세우고 `pump`가 하나씩 보낸다 — 보낼 때 **화면이 보고 있는 매핑의 revision**(`use-assign-data`의 `readRevision` — 마지막으로 `/mappings`를 읽었거나 쓴 때의 값)을 싣고, 받아들여지면 `onWrite`(응답을 화면 상태에, 묶음 캐시의 revision도 따라온다) → `settle`. 묶음 캐시(`bundle-store`)의 revision을 싣지 않는다 — 제목 · 구성원을 고치거나 다른 화면이 묶음을 다시 읽어 캐시만 앞서가면 낡은 매핑 화면이 409 없이 저장한다. 409 `revision_conflict`면 `onConflict`(세 읽기를 다시 하고 "다른 사람이 고쳐 다시 읽었습니다")가 끝난 뒤 `requeue`로 그 명령부터 이어 보낸다(K1 · N9-R12). 거절은 `onRefused`(알림, 409 · 404면 다시 읽기 — **그 읽기가 끝날 때까지 줄이 기다린다**: 기다리지 않으면 뒤 명령의 응답 위에 늦게 온 읽기가 덮인다) 뒤 `settle`. `unsettled`가 낙관 칩의 재료다.
+- `use-assign-data.ts`(세 읽기 · `reload()`는 끝날 때 풀리는 약속) · `use-key-handler.ts`(창 keydown 하나) · `use-latest-callback.ts`(늘 같은 함수로 최신 처리기) · `use-scroll-into-view.ts`(글쇠로 옮긴 커서를 보이는 곳까지).
 - `leave-guard`(미저장 이탈 가드)·`use-loaded`·`use-documents`(묶음의 문서 목록)·`use-cursor-list`(서버 커서로 한 묶음씩 이어 받는 목록 — 이미 받은 목록을 나눠 그리는 `use-progressive-list`와 다르다)·`use-dismiss`·`use-window-size`·`use-delayed-flag`·`use-list-view`·`use-route-bundle-id`.
 - `ui-prefs`(화면 설정 값 목록)와 `layout.tsx`의 첫 페인트 전 boot 스크립트가 같은 값을 쓴다.
 
@@ -117,9 +125,7 @@
 | 옛 자리 | 가져올 것 | 쓰는 곳 |
 |---|---|---|
 | `components/outputs/sheet-view.tsx` · `lib/sheet-view-model.ts` · `lib/sheet-pan.ts` | 시트 미리보기(끌어 옮기기) — `styles/sheet.css`는 남아 있다 | 결과 Excel |
-| `components/assign/original-view.tsx` · `original-render.ts` · `lib/original-*-model.ts` | 원본 보기(docx-preview, 그림자 뿌리) | 배정 화면(선택) |
-| `lib/assign-keymap.ts` | 글쇠 표의 꼴(키 처리 · 도움말 · 설명서가 한 표를 읽는다) | 배정 화면 |
-| `app/bundles/[id]/assign/use-command-queue.ts` | 명령 큐를 화면에 잇는 훅의 꼴 | 배정 화면 |
+| `components/assign/original-view.tsx` · `original-render.ts` · `lib/original-*-model.ts` | 원본 보기(docx-preview, 그림자 뿌리) | 배정 화면(선택 — 1단계에서는 옮기지 않았다) |
 | `components/ai-jobs-*.tsx` · `lib/ai-jobs-*.ts` | 상단 바 AI 작업 표시 | AI 보조 순위 |
 
 - `styles/components.css`에는 옛 용지 · Assign 부품의 규칙이 남아 있다(화면을 옮길 때 다시 쓰는 것과 지울 것을 가린다). 연습 화면 · 참조 지도 · 템플릿 보기의 규칙은 걷었다.
