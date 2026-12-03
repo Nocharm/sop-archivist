@@ -88,7 +88,7 @@ interface Member {
 
 | 메서드 · 경로 | 누가 | 요청 | 응답 |
 |---|---|---|---|
-| `GET /bundles/{id}/documents` | 구성원 · `bundle.admin` | — | `{documents: Document[], bundle_revision}` — As-is 먼저, 그 안에서 올린 차례 |
+| `GET /bundles/{id}/documents` | 구성원 · `bundle.admin` | — | `{documents: Document[], bundle_revision, max_file_bytes}` — As-is 먼저, 그 안에서 올린 차례. `max_file_bytes`는 업로드 상한(Settings `SOP_MAX_FILE_MB`) — 화면은 넘는 파일을 읽지도 보내지도 않고 그 줄에서 거절한다 |
 | `POST /bundles/{id}/documents` | owner · editor | multipart `file`(파일 하나) · `side`(`"asis"` \| `"tobe"`) | 201 `{document: Document, bundle_revision}` |
 | `PATCH /documents/{id}` | owner · editor | `{revision, doc_no?, version?, title?, kind?}` (하나는 있어야 한다, 모르는 칸은 422) | `{document, bundle_revision}` |
 | `GET /documents/{id}/impact` | owner · editor | — | `{mappings: n}` — 지우면 함께 지워지는 매핑 수 |
@@ -98,10 +98,10 @@ interface Member {
 업로드:
 
 - **파일 하나에 요청 하나.** 화면은 여러 파일을 고르면 고르는 순간 모두 읽어 메모리에 두고(착수 결정 K3) 그 바이트로 하나씩 차례로 보낸다. 서버는 동시에 둘까지 파싱하고 나머지는 기다린다.
-- **요청에 `revision`을 싣지 않는다.** 업로드는 행을 더하기만 해 덮어쓸 것이 없고, 여러 파일을 차례로 보내는 화면이 매번 다시 읽지 않게 한다. 응답의 `bundle_revision`이 다음 쓰기에 실을 값이다.
+- **요청에 `revision`을 싣지 않는다.** 업로드는 행을 더하기만 해 덮어쓸 것이 없고, 여러 파일을 차례로 보내는 화면이 매번 다시 읽지 않게 한다. 다만 검사하지 않으므로 응답의 `bundle_revision`이 화면이 아는 값 + 1이 아니면 그 사이에 다른 사람이 쓴 것이다 — 화면은 그 값을 받지 않고 묶음과 목록을 다시 읽는다(그 값을 받으면 남의 쓰기를 건너뛴 채 다음 `PATCH`가 409 없이 덮어쓴다, 프런트 `upload-model.decideUploadRevision`).
 - **받지 않는 파일과 추출 실패도 문서 행으로 남는다** — `status`가 `rejected` · `failed`이고 `reject_code`가 까닭이다(원본 · 추출은 `ready`만 저장). 같은 묶음 **같은 쪽**에 같은 파일(sha256)은 409 `duplicate_document`(행 없음, 거절 · 실패 행도 같은 파일로 본다). 다른 쪽의 같은 파일은 받는다.
 - docx만 받는다. `reject_code`: `unsupported_file_type`(확장자가 `.docx`가 아님 — PDF 포함) · `too_large`(Settings `SOP_MAX_FILE_MB`) · `not_a_zip_or_encrypted` · `drm_protected` · `unsafe_zip` · `invalid_format` · `alt_chunk` · `too_many_chars` · `empty_document`, 실패(`failed`): `timeout` · `crashed` · `parse_error`. 화면 문구는 `rule.<reject_code>`(실패는 `documents.failed.<code>`).
-- **변경 추적은 거절하지 않는다** — 모두 수락한 모습으로 읽고(추출기 10) 문서에 경고 `tracked_changes_accepted`를 붙인다.
+- **변경 추적은 거절하지 않는다** — 모두 수락한 모습으로 읽고(추출기 10) 문서에 경고 `tracked_changes_accepted`를 붙인다. 문단 기호 · 행 표지만 바뀐 변경(빈 줄을 지움 등)도 센다. 참조가 지워진 각주 · 미주는 읽지 않는다.
 - 번호 · 판 · 제목의 첫 값은 파일 이름(`filename.parse_file_name`)이 먼저, 비면 본문 첫 장(`doc_meta.detect_header_fields`)에서. 종류(`kind`)의 첫 값은 파일 이름의 `WI-` → `WI`, `SOP-` → `SOP`, 그 밖 → `other`(`ingest.guess_doc_kind`). 모두 `PATCH`로 고친다. 쪽(`side`)은 고치지 못한다 — 지우고 다시 올린다.
 
 입력(`PATCH`): `doc_no` 0~100자 · `version` 0~50자 · `title` 0~500자(앞뒤 공백을 걷는다, NUL · 짝 없는 서로게이트는 422), `kind` `"SOP"` \| `"WI"` \| `"other"`.

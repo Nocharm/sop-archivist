@@ -10,8 +10,8 @@ import { formatFileSize, type UploadItem } from "@/lib/upload-model";
 
 export function UploadRow({ item, onDismiss }: { item: UploadItem; onDismiss: () => void }) {
   const { t } = useI18n();
-  const isError = item.state === "readError" || item.state === "sendError";
-  const message = item.state === "readError" ? t("documents.state.readError") : item.state === "sendError" ? humanizeApiError(item.error, t) : t(`documents.state.${item.state}`);
+  const isError = item.state === "readError" || item.state === "sendError" || item.state === "tooLarge";
+  const message = item.state === "sendError" ? humanizeApiError(item.error, t) : t(`documents.state.${item.state}`);
 
   return (
     <li className="doc-row" data-testid={`documents-upload-${item.id}`} data-state={item.state}>

@@ -17,6 +17,8 @@ interface LocalDocuments {
 export interface DocumentsState {
   /** 아직 읽지 못했으면 null */
   documents: SopDocument[] | null;
+  /** 업로드 상한(바이트) - 아직 읽지 못했으면 null */
+  maxFileBytes: number | null;
   error: unknown;
   isLoading: boolean;
   reload: () => void;
@@ -40,6 +42,7 @@ export function useDocuments(bundleId: number): DocumentsState {
 
   return {
     documents: loaded.data === null ? null : local.from === loaded.data ? local.documents : loaded.data.documents,
+    maxFileBytes: loaded.data?.max_file_bytes ?? null,
     error: loaded.error,
     isLoading: loaded.isLoading,
     reload: loaded.reload,

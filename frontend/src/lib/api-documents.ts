@@ -42,6 +42,8 @@ export interface SopDocument {
 export interface DocumentList {
   documents: SopDocument[];
   bundle_revision: number;
+  /** 업로드 상한(바이트) - 넘는 파일은 화면이 읽거나 보내지 않고 거절한다 */
+  max_file_bytes: number;
 }
 
 export interface DocumentWrite {

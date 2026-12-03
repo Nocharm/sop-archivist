@@ -1,6 +1,7 @@
 // Documents 단계의 본문 - As-is · To-be 두 칸. 칸마다 끌어 놓기 업로드 상자, 처리 중 줄, 문서 줄.
 // 업로드: 고르거나 놓는 순간 모든 파일을 읽기 시작하고(K3) 읽기가 끝나면 하나씩 차례로 보낸다(lib/upload-model.ts). 여러 번 골라도
-// 보내기는 한 줄로 선다(앞에 고른 것이 다 간 뒤). 쓰기는 묶음의 revision을 싣고, 다른 사람이 먼저 고쳤으면(409) 다시 읽는다.
+// 보내기는 한 줄로 선다(앞에 고른 것이 다 간 뒤). 상한을 넘는 파일은 읽지도 보내지도 않는다. 쓰기는 묶음의 revision을 싣고, 다른 사람이
+// 먼저 고쳤으면(409) 다시 읽는다. 업로드는 revision을 검사하지 않으므로 응답 revision이 지금+1이 아니면 받지 않고 다시 읽는다.
 "use client";
 
 import { Files, Trash2 } from "lucide-react";
@@ -29,7 +30,7 @@ import { humanizeApiError } from "@/lib/api-errors";
 import { loadBundle, readBundleRevision, setBundleRevision, useBundle } from "@/lib/bundle-store";
 import { useI18n } from "@/lib/i18n";
 import { genId } from "@/lib/id";
-import { buildUploadItems, pickFiles, sendInOrder, type UploadItem, type UploadPatch } from "@/lib/upload-model";
+import { buildUploadItems, decideUploadRevision, pickFiles, sendInOrder, type UploadItem, type UploadPatch } from "@/lib/upload-model";
 import { useDocuments } from "@/lib/use-documents";
 
 interface PendingDelete {
@@ -51,7 +52,13 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
 
   function handleUploadUpdate(id: string, patch: UploadPatch<DocumentWrite>) {
     if (patch.state === "done" && patch.result) {
-      setBundleRevision(bundleId, patch.result.bundle_revision);
+      if (decideUploadRevision(readBundleRevision(bundleId), patch.result.bundle_revision) === "take") {
+        setBundleRevision(bundleId, patch.result.bundle_revision);
+      } else {
+        // 그 사이에 다른 사람이 썼다 - 그 쓰기를 건너뛴 revision으로 고치면 409 없이 덮어쓰게 된다
+        void loadBundle(bundleId);
+        docs.reload();
+      }
       docs.putDocument(patch.result.document);
       setUploads((prev) => prev.filter((item) => item.id !== id));
       return;
@@ -61,7 +68,7 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
 
   /** 고르기 · 놓기 이벤트 처리 안에서 부른다 - 읽기를 지금 시작해야 한다(K3) */
   function handlePick(side: DocSide, files: File[]) {
-    const picked = pickFiles(files, side, genId);
+    const picked = pickFiles(files, side, genId, { maxBytes: docs.maxFileBytes });
     setUploads((prev) => [...prev, ...buildUploadItems(picked)]);
     sendQueue.current = sendQueue.current.then(() =>
       sendInOrder(picked, ({ bytes, name }) => uploadDocument(bundleId, { bytes, fileName: name, side }), handleUploadUpdate),

@@ -54,6 +54,8 @@ class DocumentWriteOut(BaseModel):
 class DocumentListOut(BaseModel):
     documents: list[DocumentOut]
     bundle_revision: int
+    # 업로드 상한(바이트, Settings SOP_MAX_FILE_MB) — 화면이 넘는 파일을 읽거나 보내지 않고 그 줄에서 거절한다
+    max_file_bytes: int
 
 
 class BundleRevisionOut(BaseModel):
@@ -81,7 +83,10 @@ class DocumentUpdateIn(BaseModel):
 async def get_documents(
     ctx: BundleContext = Depends(_require_bundle_reader), session: AsyncSession = Depends(get_session)
 ) -> DocumentListOut:
-    return DocumentListOut(documents=await list_documents(session, ctx.bundle.id), bundle_revision=ctx.bundle.revision)
+    return DocumentListOut(
+        documents=await list_documents(session, ctx.bundle.id), bundle_revision=ctx.bundle.revision,
+        max_file_bytes=get_max_file_bytes(),
+    )
 
 
 @router.post("/bundles/{bundle_id}/documents", response_model=DocumentWriteOut, status_code=201)

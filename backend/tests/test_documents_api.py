@@ -108,6 +108,7 @@ def test_upload_reads_the_document_and_fills_its_info(client: TestClient) -> Non
     listed = client.get(f"/api/bundles/{bundle['id']}/documents", headers=OWNER).json()
     assert [row["id"] for row in listed["documents"]] == [document["id"]]
     assert listed["bundle_revision"] == out["bundle_revision"]
+    assert listed["max_file_bytes"] == 25 * 1024 * 1024  # Settings SOP_MAX_FILE_MB 기본값
     assert (get_bundle(client, bundle["id"])["n_asis_docs"], get_bundle(client, bundle["id"])["n_tobe_docs"]) == (1, 0)
     assert _events(bundle["id"]) == [("document.upload", {"document_id": document["id"], "side": "asis", "status": "ready"})]
 
