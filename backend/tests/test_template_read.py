@@ -94,3 +94,16 @@ def test_the_worker_carries_the_facts_in_the_result() -> None:
     assert facts is not None
     assert len(facts["small_images"]) == 3  # Key Symbol 칸의 합성 아이콘 셋
     assert "SYN_Process Step [Kor]" in facts["styles"]
+
+
+def test_a_failing_facts_read_keeps_the_upload_ready(monkeypatch) -> None:  # noqa: ANN001 -- pytest 픽스처
+    # 템플릿 사실은 참고 값의 재료일 뿐 — 읽기가 깨져도 문서는 ready, 사실 없음(점수 없음), 예외는 클래스 이름만 넘긴다
+    def broken(*_: object) -> None:
+        raise ValueError("SYNTHETIC text that must not travel")
+
+    monkeypatch.setattr("app.sop.extract.worker.read_template_facts", broken)
+
+    outcome = run_extraction(synthetic_tobe.build_tobe_wi(), "docx", LIMITS)
+
+    assert (outcome.outcome, outcome.error_class) == ("ok", "ValueError")
+    assert outcome.result is not None and outcome.result.template_facts is None and outcome.result.blocks

@@ -36,7 +36,7 @@ import { humanizeApiError } from "@/lib/api-errors";
 import { loadBundle, readBundleRevision, setBundleRevision, useBundle } from "@/lib/bundle-store";
 import { useI18n } from "@/lib/i18n";
 import { genId } from "@/lib/id";
-import { EMPTY_SIDE_QUESTIONS, enqueueSideQuestion, finishSideQuestion, pickSideQuestion } from "@/lib/side-question-model";
+import { EMPTY_SIDE_QUESTIONS, enqueueSideQuestion, finishSideQuestion, isUploading, pickSideQuestion, sendWithConflictRetry } from "@/lib/side-question-model";
 import { buildUploadItems, decideUploadRevision, pickFiles, sendInOrder, type UploadItem, type UploadPatch } from "@/lib/upload-model";
 import { useLoaded } from "@/lib/use-loaded";
 import { useDocuments } from "@/lib/use-documents";
@@ -131,13 +131,16 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
     }
   }
 
-  /** 옛 꼴 물음의 답 - 닫아도 keep이다. 답이 거절돼도 이 세션에서 다시 열지 않는다(차례에서 먼저 뺀다) */
+  /** 옛 꼴 물음의 답 - 닫아도 keep이다. 409면 다시 읽고 한 번 더 보낸다. 그래도 거절되면 이 세션에서 다시 열지 않는다 */
   async function answerSide(document: SopDocument, answer: SideAnswer) {
-    const revision = readBundleRevision(bundleId);
-    if (revision === null) return;
     setIsAnswering(true);
     try {
-      const out = await answerSideQuestion(document.id, { revision, answer });
+      const out = await sendWithConflictRetry(
+        (revision) => answerSideQuestion(document.id, { revision, answer }),
+        () => readBundleRevision(bundleId),
+        () => loadBundle(bundleId),
+        (error) => error instanceof ApiError && error.status === 409,
+      );
       setBundleRevision(bundleId, out.bundle_revision);
       docs.putDocument(out.document);
       if (answer === "move") showToast(t("documents.sideQuestion.moved"));
@@ -165,7 +168,8 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
     return <div className="px-[var(--pad)] py-6" data-testid="documents-loading"><span className="sk h-24" aria-hidden /></div>;
   }
   const documents = docs.documents;
-  const asking = pickSideQuestion(sideQuestions, documents);
+  // 올리는 줄이 다 빈 뒤에 묻는다 - 뒤 파일의 업로드가 revision을 올리는 동안 답하면 409가 난다
+  const asking = pickSideQuestion(sideQuestions, documents, isUploading(uploads));
 
   return (
     <div className="grid gap-3 px-[var(--pad)] py-4" data-testid="documents-board">

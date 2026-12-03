@@ -9,8 +9,9 @@ from collections.abc import Sequence
 from typing import Any
 
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.routers.admin import KstDatetime
 from app.sop.errors import raise_rule
@@ -154,26 +155,39 @@ async def delete_template(session: AsyncSession, template_id: int) -> None:
 
 
 async def refresh_template_refs(session: AsyncSession, documents: Sequence[Document]) -> bool:
-    """활성 템플릿이 바뀐 뒤 문서의 참고 값(스타일 비율 · 템플릿 밖 아이콘)만 다시 매긴다(N5-R8) — 저장해 둔 사실로, 원본은 다시
-    읽지 않는다. 항목 결과 · 점수는 템플릿과 무관하므로 그대로 둔다. 바꾼 문서가 있으면 True(부르는 쪽이 커밋한다).
+    """활성 템플릿이 바뀐 뒤 문서의 참고 값(스타일 비율 · 템플릿 밖 아이콘)만 다시 매긴다(N5-R8) — 업로드 때 점수에 함께 저장한 재료
+    (`ref_inputs`)로 셈해 큰 사실(template_facts)을 읽지 않고, 원본도 다시 읽지 않는다. 항목 결과 · 점수는 그대로 둔다.
+    바꾼 문서가 있으면 True(부르는 쪽이 커밋한다). 묶음 revision은 올리지 않는다 — 사람의 쓰기가 아니라 계산해 둔 값이 따라가는 것이다.
 
-    묶음 revision은 올리지 않는다 — 사람의 쓰기가 아니라 계산해 둔 값이 따라가는 것이다.
+    읽기(GET)가 쓰는 길이라 사람의 쓰기와 겹칠 수 있다: 문서 행을 잠그고 지금 값을 다시 읽어, 아직 옛 basis일 때만 참고 값 칸만
+    바꿔 쓴다 — 그 사이 종류를 고쳐 다시 매긴 점수 · 항목 결과를 옛 값으로 덮지 않는다.
     """
     active = await load_active_templates(session)
     basis = build_template_basis(active)
-    stale = {
-        document.id: document for document in documents
+    stale = [
+        document.id for document in documents
         if isinstance(document.template_score, dict) and document.template_score.get("basis") != basis
-    }
-    if not stale:
-        return False
-    rows = await session.execute(select(Document.id, Document.template_facts).where(Document.id.in_(stale)))
-    for document_id, facts in rows:
-        document = stale[document_id]
-        share, odd = compute_template_refs(facts or {}, active)
-        document.template_score = {**document.template_score, "style_share": share, "odd_icons": odd, "basis": basis}
-    logger.info("template refs refreshed: documents=%d basis=%s", len(stale), basis)
-    return True
+    ]
+    by_id = {document.id: document for document in documents}
+    changed = 0
+    for document_id in stale:
+        current = await session.scalar(
+            select(Document.template_score).where(Document.id == document_id).with_for_update()
+        )
+        if not isinstance(current, dict) or current.get("basis") == basis:
+            set_committed_value(by_id[document_id], "template_score", current)
+            continue
+        share, odd = compute_template_refs(current.get("ref_inputs") or {}, active)
+        merged = {**current, "style_share": share, "odd_icons": odd, "basis": basis}
+        await session.execute(
+            update(Document).where(Document.id == document_id).values(template_score=merged)
+            .execution_options(synchronize_session=False)
+        )
+        set_committed_value(by_id[document_id], "template_score", merged)  # 응답이 새 값을 싣는다(다시 쓰지 않게 깨끗한 값으로)
+        changed += 1
+    if changed:
+        logger.info("template refs refreshed: documents=%d basis=%s", changed, basis)
+    return changed > 0
 
 
 async def rescore_document(session: AsyncSession, document: Document) -> None:

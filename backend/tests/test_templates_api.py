@@ -276,3 +276,68 @@ def test_excel_writes_the_score_and_flags_an_old_format_kept_as_tobe(client: Tes
     rows = {row["cells"][1]: row["cells"] for row in sheet["rows"]}
     assert [rows["WI-QA-0201"][5], rows["SOP-QA-0104"][5]] == ["100", "20"]
     assert rows["SOP-QA-0104"][6].endswith("Old format kept as To-be")
+
+
+def test_refreshed_references_equal_the_ones_an_upload_computes(client: TestClient) -> None:
+    # R8: 다시 매긴 참고 값(저장한 재료로)은 템플릿이 있을 때 올린 같은 문서의 값(사실로)과 같다
+    bundle = create_bundle(client)
+    before = _upload(client, bundle["id"], synthetic_tobe.build_tobe_wi(), synthetic_tobe.TOBE_WI_FILE_NAME)
+    _add_template(client, "WI")
+    _add_template(client, "SOP")
+    refreshed = _list(client, bundle["id"])[before["id"]]["template"]
+
+    other = create_bundle(client, "SYNTHETIC other")
+    fresh = _upload(client, other["id"], synthetic_tobe.build_tobe_wi(), synthetic_tobe.TOBE_WI_FILE_NAME)["template"]
+
+    assert refreshed == fresh
+    assert refreshed["style_share"] is not None
+
+
+def test_a_refresh_does_not_overwrite_a_rescore_committed_meanwhile(client: TestClient) -> None:
+    # GET이 옛 점수(WI)를 든 채 다시 매기는 사이 사람이 종류를 SOP로 고쳐 커밋했다 — 다시 매기기는 지금 행을 다시 읽어 참고 값 칸만 바꾼다
+    from app.sop.models import Document
+    from app.sop.templates import refresh_template_refs
+
+    bundle = create_bundle(client)
+    wi = _upload(client, bundle["id"], synthetic_tobe.build_tobe_wi(), synthetic_tobe.TOBE_WI_FILE_NAME)
+
+    async def _load_stale(session: AsyncSession) -> Document:
+        document = await session.scalar(select(Document).where(Document.id == wi["id"]))
+        assert document is not None
+        session.expunge(document)  # GET이 읽어 들고 있는 옛 값(WI 100, 템플릿 없음)
+        return document
+
+    stale = run_in_session(_load_stale)
+    revision = get_bundle(client, bundle["id"])["revision"]
+    assert client.patch(f"/api/documents/{wi['id']}", json={"revision": revision, "kind": "SOP"}, headers=OWNER).status_code == 200
+    _add_template(client, "WI")
+
+    async def _refresh(session: AsyncSession) -> tuple[bool, dict]:
+        changed = await refresh_template_refs(session, [stale])
+        await session.commit()
+        return changed, await session.scalar(select(Document.template_score).where(Document.id == wi["id"]))
+
+    changed, stored = run_in_session(_refresh)
+
+    assert changed and stale.template_score == stored
+    assert len(stored["checks"]) == 5 and stored["score"] < 50  # 사람이 고친 SOP 점수가 남는다(옛 WI 100이 아니다)
+    assert stored["style_share"] is not None and stored["basis"] != []
+
+
+def test_moving_rereads_a_guessed_kind_from_the_file_name(client: TestClient) -> None:
+    bundle = create_bundle(client)
+    guessed = _upload(client, bundle["id"], synthetic_tobe.build_old_format("SOP-QA-0106"), "SYNTHETIC notes old.docx")
+    assert guessed["kind"] == "SOP"  # To-be는 점수로 SOP
+
+    moved = _answer(client, bundle["id"], guessed["id"], "move").json()["document"]
+
+    assert (moved["side"], moved["kind"], moved["kind_source"]) == ("asis", "other", "guess")  # As-is는 파일 이름으로
+
+
+def test_a_template_over_the_size_limit_is_refused(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.settings.settings.sop_max_file_mb", 0)
+
+    refused = _post_template(client, "WI", synthetic_tobe.build_template_wi(), "SYNTHETIC_template_WI.docx")
+
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (422, "too_large")
+    assert client.get("/api/admin/templates", headers=EDITOR).json()["templates"] == []

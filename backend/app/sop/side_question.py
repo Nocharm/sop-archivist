@@ -20,10 +20,11 @@ from app.sop.documents import DocumentContext
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.extract.docx_reader import WARNING_TRACKED_CHANGES_ACCEPTED
-from app.sop.ingest import find_output_language_warning
+from app.sop.ingest import find_output_language_warning, read_kind_from_file_name
 from app.sop.mappings import count_document_mappings, delete_document_mappings
 from app.sop.membership import lock_bundle
 from app.sop.models import Block, DocImage, DocTable, Document, Extraction, TobeNode
+from app.sop.templates import rescore_document
 
 @dataclass(frozen=True)
 class _StoredBlock:
@@ -117,6 +118,9 @@ async def _move_to_asis(session: AsyncSession, ctx: DocumentContext) -> int:
     language = find_output_language_warning(document.lang_layout, bundle.output_lang, build)
     document.warnings = [*warnings, *([language] if language is not None else [])]
     await apply_auto_axis(session, document)  # As-is는 제목에서 짐작한다(사람이 고른 값은 덮지 않는다)
+    if document.kind_source == "guess":  # 짐작한 종류는 As-is 업로드처럼 파일 이름에서 다시 읽고, 점수도 그 종류로 매겨 둔다
+        document.kind = read_kind_from_file_name(document.file_name)
+        await rescore_document(session, document)
     return mappings
 
 

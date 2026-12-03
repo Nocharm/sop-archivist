@@ -1,6 +1,6 @@
 """템플릿 점수 규칙(N05) — 구조 항목 판정 · 점수와 참고 값 · 문서 종류 짐작 · 옛 꼴 물음 판정(순수 함수).
 
-판정은 이 파일 한 곳이다(G15): 항목은 `check_template`, 점수 · 참고 값은 `score_template` · `compute_template_refs`, 종류 짐작은
+판정은 이 파일 한 곳이다(G15): 항목은 `check_template`, 점수 · 참고 값은 `score_template` · `build_ref_inputs` · `compute_template_refs`, 종류 짐작은
 `guess_doc_kind`, 옛 꼴은 `is_old_format` · `should_ask_side`. 화면 · Excel · 남은 일은 서버가 계산한 값을 쓴다.
 사실(facts)은 `extract.template_read.TemplateFacts` 꼴이고 DB에서 읽으면 튜플이 리스트가 된다 — 여기서는 순번으로만 읽는다.
 항목 규칙은 공식 템플릿 구조(01-evidence §4)에서 왔고 템플릿 파일이 바꾸지 않는다. 관리자가 올린 템플릿은 스타일 이름 집합 · 작은 그림만 준다.
@@ -180,18 +180,30 @@ def build_template_basis(active: Iterable[ActiveTemplate]) -> list[int]:
     return sorted(template.id for template in _list_scored_templates(active))
 
 
-def compute_template_refs(facts: Mapping[str, Any], active: Sequence[ActiveTemplate]) -> tuple[float | None, int | None]:
-    """(스타일 비율, 템플릿 밖 아이콘 종류 수) — 활성 SOP · WI 템플릿이 없으면 둘 다 None. 점수에는 넣지 않는다(참고)."""
+REF_KEYS = ("style_share", "odd_icons", "basis")  # 템플릿이 바뀌면 다시 매기는 칸 — 점수 · 항목 결과는 템플릿과 무관하다
+
+
+def build_ref_inputs(facts: Mapping[str, Any]) -> dict[str, Any]:
+    """참고 값의 재료만 추린 것 — 비지 않은 문단의 스타일별 수(소문자)와 작은 그림 MD5. 업로드 때 점수에 함께 저장해, 템플릿이 바뀐 뒤
+    다시 매길 때 큰 사실(template_facts)을 읽지 않는다(N5-R8)."""
+    counts: Counter[str] = Counter(
+        str(style or "").lower() for style, text, _, _ in facts.get("paras") or [] if str(text or "").strip()
+    )
+    return {"style_counts": dict(counts), "small_images": sorted({str(md5) for md5 in facts.get("small_images") or []})}
+
+
+def compute_template_refs(inputs: Mapping[str, Any], active: Sequence[ActiveTemplate]) -> tuple[float | None, int | None]:
+    """(스타일 비율, 템플릿 밖 아이콘 종류 수) — 재료는 build_ref_inputs의 값. 활성 SOP · WI 템플릿이 없으면 둘 다 None. 점수에는 넣지 않는다(참고)."""
     scored = _list_scored_templates(active)
     if not scored:
         return None, None
     styles = {style.lower() for template in scored for style in template.profile_styles}
-    texts = [(str(style or "").lower(), str(text or "")) for style, text, _, _ in facts.get("paras") or []]
-    filled = [style for style, text in texts if text.strip()]
-    share = round(sum(1 for style in filled if style in styles) / len(filled), 3) if filled else None
+    counts: Mapping[str, int] = inputs.get("style_counts") or {}
+    filled = sum(counts.values())
+    share = round(sum(n for style, n in counts.items() if style in styles) / filled, 3) if filled else None
     known = {md5 for template in scored for md5 in template.small_images}
     # 아이콘 사전(N06)이 생기면 사전에 있는 종류도 여기서 뺀다 — 지금은 템플릿의 작은 그림만 안다
-    odd = len({str(md5) for md5 in facts.get("small_images") or []} - known)
+    odd = len(set(inputs.get("small_images") or []) - known)
     return share, odd
 
 
@@ -204,8 +216,12 @@ def score_template(facts: Mapping[str, Any], kind: str, active: Sequence[ActiveT
     """점수(구조 항목 통과 수 / 항목 수 × 100, 반올림)와 항목 결과 · 참고 값. 그 밖의 종류는 점수 None."""
     checks = check_template(facts, kind, sop_styles=pick_sop_styles(active))
     score = compute_score(checks)
-    share, odd = compute_template_refs(facts, active)
-    return {"score": score, "checks": checks, "style_share": share, "odd_icons": odd, "basis": build_template_basis(active)}
+    inputs = build_ref_inputs(facts)
+    share, odd = compute_template_refs(inputs, active)
+    return {
+        "score": score, "checks": checks, "style_share": share, "odd_icons": odd, "basis": build_template_basis(active),
+        "ref_inputs": inputs,
+    }
 
 
 def build_profile_styles(facts: Mapping[str, Any]) -> list[str]:

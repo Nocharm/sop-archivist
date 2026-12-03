@@ -33,7 +33,8 @@ class WorkerResult:
 
     code: rejected면 거절 코드, failed면 timeout|crashed|parse_error, ok면 "".
     aux_error: 보조 변환이 실패한 이유 — timeout|crashed|예외 클래스 이름. 보조 실패는 문서 상태를 바꾸지 않는다.
-    error_class: 자식에서 난 예외의 클래스 이름 — 메시지는 원문 글자를 담을 수 있어 넘기지 않는다.
+    error_class: 자식에서 난 예외의 클래스 이름 — 메시지는 원문 글자를 담을 수 있어 넘기지 않는다. ok인데 값이 있으면 템플릿 사실
+        읽기만 실패한 것이다(문서는 ready, 점수 없음 — 부모가 업로드 로그에 남긴다).
     """
 
     outcome: Literal["ok", "rejected", "failed"]
@@ -50,8 +51,12 @@ def run_extraction(data: bytes, file_format: str, limits: ExtractLimits) -> Work
         result = _READERS[file_format](data, limits)
     except ExtractionRejected as error:
         return WorkerResult("rejected", error.code, None, None, None)
-    facts = read_template_facts(data, result)
-    return WorkerResult("ok", "", replace(result, template_facts=dict(facts)), None, None)
+    try:
+        facts: dict[str, object] | None = dict(read_template_facts(data, result))
+        error_class = None
+    except Exception as error:  # noqa: BLE001 -- 템플릿 사실은 참고 값의 재료라 실패해도 업로드는 ready다. 메시지는 원문을 담을 수 있어 클래스 이름만
+        facts, error_class = None, type(error).__name__
+    return WorkerResult("ok", "", replace(result, template_facts=facts), None, None, error_class)
 
 
 def run_template_extraction(data: bytes, file_format: str, limits: ExtractLimits) -> WorkerResult:
