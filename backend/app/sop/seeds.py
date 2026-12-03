@@ -701,16 +701,11 @@ async def _find_seeded_groups(session: AsyncSession, keys: Collection[SourceKey]
     return found
 
 
-async def import_answer_rows(
-    session: AsyncSession, bundle: Bundle, rows: Sequence[AnswerRow], *, revision: int, actor: str
-) -> ImportResult:
-    """정답표 줄 → 매핑(N13-R5). 줄마다 As-is 문서 → 줄(또는 묶음) → To-be 마디를 맞추고, 번호 묶음마다 줄여(plan_seed_rows) 매핑 저장
-    길을 한 번 부른다(origin = seed). 다시 가져오면 씨앗 행만 먼저 지우고 쓴다 — 사람 행(origin이 seed가 아닌 행)이 닿은 번호 묶음 ·
-    문서는 씨앗 행을 지우지도 쓰지도 않는다. 가장 많이 나온 사유는 묶음 사유가 빈 때만 묶음 사유로 둔다."""
-    await lock_bundle(session, bundle)
-    check_revision("bundle", bundle.id, revision, bundle.revision)
-    asis_docs = await _load_asis_docs(session, bundle.id)
-    tobe_docs, views = await _load_tobe_docs(session, bundle.id)
+def match_answer_rows(
+    rows: Sequence[AnswerRow], asis_docs: dict[str, _AsisDoc], tobe_docs: dict[str, _TobeDoc], views: dict[int, ParentView]
+) -> tuple[ImportResult, list[_Answer]]:
+    """정답표 줄마다 As-is 문서 → 줄(또는 묶음) → To-be 마디를 맞춘다(세션 없음 — 스레드에서 부른다). 수와 못 맞춘 줄, 맞춘 줄을 낸다.
+    To-be 칸이 너무 길어 잘린 줄(AnswerRow.tobe_too_long)은 To-be 못 찾음으로 센다."""
     result = ImportResult()
     answers: list[_Answer] = []
     for row in rows:
@@ -719,9 +714,12 @@ async def import_answer_rows(
         if doc is None:
             _note_unmatched(result, row, REASON_DOC, row.doc_no)
             continue
-        matched = await asyncio.to_thread(match_asis_source, doc, row.asis_step, row.asis_text)
+        matched = match_asis_source(doc, row.asis_step, row.asis_text)
         if matched is None:
             _note_unmatched(result, row, REASON_ASIS, row.asis_text or row.asis_step)
+            continue
+        if row.tobe_too_long:
+            _note_unmatched(result, row, REASON_TOBE, f"{row.tobe_doc} {row.tobe_step}".strip())
             continue
         hits = _resolve_row_hits(row, tobe_docs, views)
         if not hits or any(hit.kind == "unmatched" for hit in hits):
@@ -740,6 +738,21 @@ async def import_answer_rows(
             if any(hit.relaxed for hit in hits):
                 result.counts["relaxed"] += 1
         answers.append(_Answer(row, matched[0], matched[1], hits))
+    return result, answers
+
+
+async def import_answer_rows(
+    session: AsyncSession, bundle: Bundle, rows: Sequence[AnswerRow], *, revision: int, actor: str
+) -> ImportResult:
+    """정답표 줄 → 매핑(N13-R5). 줄마다 As-is 문서 → 줄(또는 묶음) → To-be 마디를 맞추고, 번호 묶음마다 줄여(plan_seed_rows) 매핑 저장
+    길을 한 번 부른다(origin = seed). 다시 가져오면 씨앗 행만 먼저 지우고 쓴다 — 사람 행(origin이 seed가 아닌 행)이 닿은 번호 묶음 ·
+    문서는 씨앗 행을 지우지도 쓰지도 않는다. 가장 많이 나온 사유는 묶음 사유가 빈 때만 묶음 사유로 둔다."""
+    await lock_bundle(session, bundle)
+    check_revision("bundle", bundle.id, revision, bundle.revision)
+    asis_docs = await _load_asis_docs(session, bundle.id)
+    tobe_docs, views = await _load_tobe_docs(session, bundle.id)
+    # 줄 맞추기는 순수 계산이라 통째로 스레드에서 돈다 — 큰 정답표(수천 줄)가 이벤트 루프를 붙잡지 않게
+    result, answers = await asyncio.to_thread(match_answer_rows, rows, asis_docs, tobe_docs, views)
 
     justifications = Counter(answer.row.justification for answer in answers if answer.row.justification)
     default = bundle.default_justification or (justifications.most_common(1)[0][0][:MAX_EXTRA_CHARS] if justifications else "")

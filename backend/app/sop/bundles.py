@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from uuid import uuid4
 
 from pydantic import BaseModel
-from sqlalchemy import and_, func, select
+from sqlalchemy import Select, and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.resolve import get_effective_access
@@ -101,9 +101,8 @@ def _build_list_item(bundle: Bundle, my_role: str | None, counts: BundleCounts) 
     )
 
 
-async def list_visible_bundles(session: AsyncSession, login_id: str) -> list[BundleListItem]:
-    """내가 구성원인 묶음(`bundle.admin`이면 전부), 최근에 고친 것부터. 씨앗 묶음은 `reference.manage`에게만 싣는다."""
-    permissions = (await get_effective_access(session, login_id)).permissions
+def _build_visible_query(login_id: str, permissions: Collection[str]) -> Select[tuple[Bundle, str | None]]:
+    """묶음 목록의 규칙 하나 — 내가 구성원인 묶음(`bundle.admin`이면 전부), 씨앗 묶음은 `reference.manage`에게만. 최근에 고친 것부터."""
     query = (
         select(Bundle, BundleMember.role)
         .outerjoin(BundleMember, and_(BundleMember.bundle_id == Bundle.id, BundleMember.login_id == login_id))
@@ -113,9 +112,21 @@ async def list_visible_bundles(session: AsyncSession, login_id: str) -> list[Bun
         query = query.where(BundleMember.login_id.is_not(None))
     if REFERENCE_MANAGE not in permissions:
         query = query.where(Bundle.is_seed.is_(False))
-    rows = (await session.execute(query)).all()
+    return query
+
+
+async def list_visible_bundles(session: AsyncSession, login_id: str) -> list[BundleListItem]:
+    """내가 구성원인 묶음(`bundle.admin`이면 전부), 최근에 고친 것부터. 씨앗 묶음은 `reference.manage`에게만 싣는다."""
+    permissions = (await get_effective_access(session, login_id)).permissions
+    rows = (await session.execute(_build_visible_query(login_id, permissions))).all()
     counts = await load_bundle_counts(session, [bundle.id for bundle, _ in rows])
     return [_build_list_item(bundle, my_role, counts[bundle.id]) for bundle, my_role in rows]
+
+
+async def list_visible_bundle_ids(session: AsyncSession, login_id: str) -> set[int]:
+    """묶음 목록과 같은 규칙의 묶음 id — 묶음 목록 밖에서 "이 사람이 여는 묶음"을 거를 때(N13 추천 점검)."""
+    permissions = (await get_effective_access(session, login_id)).permissions
+    return {bundle.id for bundle, _ in (await session.execute(_build_visible_query(login_id, permissions))).all()}
 
 
 async def load_members(session: AsyncSession, bundle_id: int) -> list[MemberOut]:

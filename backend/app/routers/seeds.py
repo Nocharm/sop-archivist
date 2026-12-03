@@ -123,9 +123,9 @@ async def post_admin_seed_import(
 
 @router.get("/eval", response_model=EvalListOut)
 async def get_admin_eval(
-    _: str = Depends(_require_reference_manage), session: AsyncSession = Depends(get_session)
+    login_id: str = Depends(_require_reference_manage), session: AsyncSession = Depends(get_session)
 ) -> EvalListOut:
-    return await list_eval_bundles(session)
+    return await list_eval_bundles(session, login_id=login_id)
 
 
 @router.post("/eval/runs", response_model=EvalListOut)

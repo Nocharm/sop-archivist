@@ -1,12 +1,14 @@
 """정답표 읽기(N13-T1 · T2) — 합성 꼴 A~D의 머리 찾기와 띠 · 머리 위 줄 · 합계 줄 건너뛰기(N13-AC1), To-be 단계 글 문법
 (01-evidence §3의 모든 꼴, 1:다, 삭제 · 범위 밖, 못 읽음)."""
 
+import time
 from io import BytesIO
 
 import pytest
 from openpyxl import load_workbook
 
 from app.sop.seed_sheet import (
+    MAX_CODE_CELL_CHARS,
     StepRef,
     detect_sheet_layout,
     list_layout_issues,
@@ -160,3 +162,30 @@ def test_one_to_many_pairs_in_order_or_onto_the_first_document() -> None:
     assert pair_fragments("WI-QA-0201", "1) Chapter 1 (1.1) 2) Chapter 1 (1.2)") == [
         ("WI-QA-0201", "Chapter 1 (1.1)"), ("WI-QA-0201", "Chapter 1 (1.2)"),
     ]
+
+
+# --- 긴 칸 (DoS) ---
+
+
+def test_a_huge_numbered_cell_splits_in_linear_time() -> None:
+    text = " ".join(f"{n}) A (Chapter 2)" for n in range(1, 15001))  # 약 250 KB
+    started = time.perf_counter()
+
+    fragments = split_numbered(text)
+
+    assert len(fragments) == 15000 and fragments[-1] == "A (Chapter 2)"
+    assert time.perf_counter() - started < 1.0
+
+
+def test_long_code_cells_are_cut_and_flagged() -> None:
+    long_step = "B (Chapter 1, 1.1) " * 11000  # 약 200 KB
+    rows = [
+        ("SOP No.", "Step No.", "Simple Description", "Doc No.", "Step No."),
+        ("SOP-QA-0114", "7.1", "text", "WI-QA-0201", long_step),
+        ("SOP-QA-0114", "7.2", "text", "WI-QA-0201", "Chapter 1 (1.2)"),
+    ]
+
+    answers = read_answer_rows(rows, detect_sheet_layout(rows))
+
+    assert (answers[0].tobe_too_long, len(answers[0].tobe_step)) == (True, MAX_CODE_CELL_CHARS)
+    assert (answers[1].tobe_too_long, answers[1].tobe_step) == (False, "Chapter 1 (1.2)")

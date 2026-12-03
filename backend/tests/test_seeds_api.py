@@ -3,6 +3,7 @@
 reference.manage 없으면 403 · 목록에 없음(AC6)."""
 
 import json
+import time
 from collections.abc import Iterator
 
 import pytest
@@ -341,6 +342,23 @@ def test_the_zip_check_runs_before_openpyxl(desk: SeedDesk, monkeypatch: pytest.
     response = desk.preview(build_answer_sheet("A"))
 
     assert (response.status_code, response.json()["detail"]["code"]) == (422, "unsafe_zip")
+
+
+def test_a_huge_step_cell_is_cut_and_counted_without_holding_the_import(desk: SeedDesk) -> None:
+    huge = "1) " + " ".join(f"A (Chapter {n})" for n in range(1, 15000))  # 약 200 KB — 실제 정답표 칸이 아니다
+    lines = [
+        type(line)(**{**line.__dict__, "tobe_step": huge}) if line.step == "7.3" and line.expect == "unmatched_tobe" else line
+        for line in ANSWER_LINES
+    ]
+    started = time.perf_counter()
+
+    response = desk.import_sheet(build_answer_sheet("A", lines))
+
+    assert response.status_code == 200, response.text
+    assert time.perf_counter() - started < 10
+    assert response.json()["record"]["unmatched_tobe"] == EXPECTED_COUNTS["unmatched_tobe"]
+    tobe_row = next(row for row in response.json()["unmatched"] if row["reason"] == "tobe")
+    assert len(tobe_row["value"]) <= 80
 
 
 def test_a_file_that_is_not_xlsx_is_unreadable(desk: SeedDesk) -> None:

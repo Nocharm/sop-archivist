@@ -26,6 +26,6 @@ v2 첫 운영 배포(`docs/deploy/release.md`, 인계 N14)의 "배포 뒤 설정
 
 ## 다 넣은 뒤
 
-1. **Admin** › **Recommendation check** 에서 씨앗 묶음을 모두 골라 **Run** — 글자 겹침 칸(1순위 · 3순위 안 · 1순위 문서)의 숫자를 적는다. 인계 01-evidence §2의 미리 잰 숫자와 견준다.
+1. **Admin** › **Recommendation check** 에서 씨앗 묶음을 모두 골라 **Run**(씨앗은 누구의 것이든 보인다 — 보통 묶음은 내가 구성원이거나 `bundle.admin`일 때만) — 글자 겹침 칸(1순위 · 3순위 안 · 1순위 문서)의 숫자를 적는다. 인계 01-evidence §2의 미리 잰 숫자와 견준다.
 2. AI 보조 순위를 켤지 정한다(배포 폴더 `.env`의 `AI_SECTION_RANK_ENABLED` — 설명은 `.env.example`). 켠 뒤 다시 **Run** 하면 AI 칸이 뒤에서 돌고(상단 바에 진행, 묶음당 번호 묶음 200개 표본) 끝나면 숫자가 남는다 — 그 묶음 자신의 예시는 빼고 잰다.
 3. 점검 숫자는 `eval_runs`에만 남고 글은 남지 않는다. 운영 DB 백업(`docs/deploy/backup.md`)에는 씨앗 묶음의 문서 원문과 매핑이 함께 든다(대외비).

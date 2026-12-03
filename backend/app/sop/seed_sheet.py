@@ -18,6 +18,10 @@ from app.sop.segment import DOCUMENT_NUMBER_BODY, is_blank_char
 HEAD_SCAN_ROWS = 10  # 머리 줄을 찾는 첫 줄 수(01-evidence §3: 꼴 A~C 6행, 꼴 D 2행)
 MIN_HEADER_NAMES = 4  # 머리 줄로 보는 이름 수 하한 — 머리 위 줄(제목 · 문서 목록)에도 이름이 한두 개 든다
 PREVIEW_ROWS = 10  # 미리보기에 싣는 자료 줄 수
+# 칸 글 상한(자) — 문서 · 단계 칸은 번호 몇 개(1:다도 수십 자)라 이보다 길면 정답표 칸이 아니다. 단계 문법 · 1:다 나누기가 칸 길이에
+# 비례해 돌므로 긴 칸이 가져오기를 붙잡지 않게 자른다(잘린 To-be 칸의 줄은 To-be 못 찾음으로 센다)
+MAX_CODE_CELL_CHARS = 500
+MAX_TEXT_CELL_CHARS = 5000  # As-is 글 · 요약 · 사유 칸 — 줄 맞추기 글자 수의 상한(쓸 때는 매핑 칸 상한으로 다시 자른다)
 
 # 역할 → 열 이름(우선순위 차례, 공백을 접고 소문자로 견준다). 01-evidence §3에 적힌 그대로 — 오타 `infromation` 포함
 ROLE_NAMES: dict[str, tuple[str, ...]] = {
@@ -180,6 +184,7 @@ class AnswerRow:
     tobe_step: str
     change: str
     justification: str
+    tobe_too_long: bool = False  # To-be 문서 · 단계 칸이 MAX_CODE_CELL_CHARS보다 길어 잘랐다 — 그 줄은 To-be를 맞추지 않는다
 
 
 def extract_doc_no(text: str) -> str | None:
@@ -202,26 +207,32 @@ def read_answer_rows(rows: Iterable[Sequence[object]], layout: SheetLayout) -> l
             return ""
         return read_cell_text(values[column - 1])
 
+    def code(text: str) -> str:
+        return text[:MAX_CODE_CELL_CHARS]
+
     found: list[AnswerRow] = []
     carried: str | None = None
     for row_number, values in enumerate(rows, start=1):
         if row_number <= layout.header_row:
             continue
-        doc_text, text = cell(values, "asis_doc"), cell(values, "asis_text")
+        doc_text, text = code(cell(values, "asis_doc")), cell(values, "asis_text")[:MAX_TEXT_CELL_CHARS]
         if not doc_text and not text:
             continue
         if doc_text:
             carried = extract_doc_no(doc_text)
         if carried is None:
             continue
-        step = cell(values, "asis_step")
+        step = code(cell(values, "asis_step"))
         for column in layout.step_more:
             if step:
                 break
-            step = read_cell_text(values[column - 1]) if column - 1 < len(values) else ""
+            step = code(read_cell_text(values[column - 1])) if column - 1 < len(values) else ""
+        tobe_doc, tobe_step = cell(values, "tobe_doc"), cell(values, "tobe_step")
         found.append(AnswerRow(
-            row_number=row_number, doc_no=carried, asis_step=step, asis_text=text, tobe_doc=cell(values, "tobe_doc"),
-            tobe_step=cell(values, "tobe_step"), change=cell(values, "change"), justification=cell(values, "justification"),
+            row_number=row_number, doc_no=carried, asis_step=step, asis_text=text, tobe_doc=code(tobe_doc),
+            tobe_step=code(tobe_step), change=cell(values, "change")[:MAX_TEXT_CELL_CHARS],
+            justification=cell(values, "justification")[:MAX_TEXT_CELL_CHARS],
+            tobe_too_long=max(len(tobe_doc), len(tobe_step)) > MAX_CODE_CELL_CHARS,
         ))
     return found
 
@@ -250,6 +261,7 @@ _RULE_CLAUSE = re.compile(r"(\d+(?:\.\d+)*)\.?")
 _RULE_STEP_LABEL = re.compile(rf"(\d+\.\d+)\.({_LABEL})", re.IGNORECASE)
 _RULE_CLAUSES = re.compile(r"\d+(?:\.\d+)*\.?(?:\s*[,\s]\s*\d+(?:\.\d+)*\.?)+")
 _RULE_CLAUSE_TITLE = re.compile(r"(\d+(?:\.\d+)*)\.?\s+\D.*")
+_NUMBER_MARKER = re.compile(r"(\d+)\s*\)")  # 1:다 칸의 `1)` · `2)` 표시
 _DASHES = str.maketrans({"–": "-", "—": "-", "‐": "-", "‑": "-"})
 
 
@@ -324,18 +336,20 @@ def split_numbered(text: str) -> list[str]:
     """`1) … 2) …` 번호 목록 칸을 조각으로 — 칸이 `1)`로 시작할 때만 나눈다. 괄호 안의 `2)`(`A (Chapter 2)`)는 표시가 아니다
     (괄호 깊이가 0이고 다음 차례 번호이고 앞이 칸 처음이나 빈 글자일 때만 표시). 나누지 않으면 칸 글 하나."""
     body = text.strip()
-    if not re.match(r"1\s*\)", body):
+    first = _NUMBER_MARKER.match(body)
+    if first is None or first.group(1) != "1":
         return [body]
     fragments: list[str] = []
     expected, depth, start, index = 1, 0, None, 0
     while index < len(body):
         char = body[index]
-        marker = re.match(r"(\d+)\s*\)", body[index:]) if depth == 0 and (index == 0 or is_blank_char(body[index - 1])) else None
+        # 자리에서 바로 맞춘다(잘라 낸 사본을 만들지 않는다) — 칸 길이에 비례해 돈다
+        marker = _NUMBER_MARKER.match(body, index) if depth == 0 and (index == 0 or is_blank_char(body[index - 1])) else None
         if marker is not None and int(marker.group(1)) == expected:
             if start is not None:
                 fragments.append(body[start:index].strip())
             expected += 1
-            index += marker.end()
+            index = marker.end()  # pos로 맞춘 끝은 칸 안의 자리다
             start = index
             continue
         if char == "(":

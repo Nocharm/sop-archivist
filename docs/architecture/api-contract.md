@@ -768,8 +768,8 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 | `DELETE /admin/seeds/{id}?revision=` | — | 204 — 문서 · 매핑 · 예시 · 가져오기 기록 · 점검 숫자째(CASCADE) |
 | `POST /admin/seeds/{id}/sheet` | multipart `file`(.xlsx) | `SheetPreview` — 아무것도 쓰지 않는다 |
 | `POST /admin/seeds/{id}/import` | multipart `file` · `layout`(JSON 글) · `revision` | `SeedImportResult` — 매핑 저장 한 번(되돌리기 한 번, 5절 `mappings.undo`) |
-| `GET /admin/eval` | — | `EvalList` |
-| `POST /admin/eval/runs` | `{bundle_ids: number[] /* 1~50 */}` | `EvalList` — 확정 매핑이 없는 묶음이 있으면 422 `eval_bundle_unavailable` `{bundle_ids}` |
+| `GET /admin/eval` | — | `EvalList` — 씨앗 묶음과 부른 사람이 여는 묶음(구성원 · `bundle.admin`, 묶음 목록과 같은 규칙) 가운데 확정 매핑이 있는 것 |
+| `POST /admin/eval/runs` | `{bundle_ids: number[] /* 1~50 */}` | `EvalList` — 확정 매핑이 없거나 점검할 수 없는(씨앗도 아니고 부른 사람이 열지 못하는) 묶음이 있으면 422 `eval_bundle_unavailable` `{bundle_ids}`(있는지 없는지를 가리지 않는다) |
 
 ```ts
 type SeedLayout = { header_row: number | null; columns: Partial<Record<Role, string /* 열 글자 */>>; step_more: string[] };
@@ -796,7 +796,7 @@ type EvalList = {
 };
 ```
 
-- **파일**: 정답표 파일은 저장하지 않는다. 화면은 고를 때 읽어 둔 바이트(K3)를 미리보기와 가져오기에 두 번 보낸다. 20MiB 넘으면 413 `too_large`. openpyxl에 넘기기 전에 문단 Excel 되받기와 같은 ZIP 안전 검사(`extract.docx_reader.open_safe_zip` — xlsx 풀린 크기 64MiB · 항목 수 · 압축 비율 · 경로)를 거친다: 422 `unsafe_zip` · `drm_protected`, 읽지 못하면 422 `seed_sheet_unreadable` `{reason}`. 첫 시트의 앞 10만 줄 · 40열만 읽는다.
+- **파일**: 정답표 파일은 저장하지 않는다. 화면은 고를 때 읽어 둔 바이트(K3)를 미리보기와 가져오기에 두 번 보낸다. 20MiB 넘으면 413 `too_large`. openpyxl에 넘기기 전에 문단 Excel 되받기와 같은 ZIP 안전 검사(`extract.docx_reader.open_safe_zip` — xlsx 풀린 크기 64MiB · 항목 수 · 압축 비율 · 경로)를 거친다: 422 `unsafe_zip` · `drm_protected`, 읽지 못하면 422 `seed_sheet_unreadable` `{reason}`. 첫 시트의 앞 10만 줄 · 40열만 읽는다. 문서 · 단계 칸은 500자, 글 · 요약 · 사유 칸은 5,000자에서 자른다 — To-be 문서 · 단계 칸이 잘린 줄은 To-be 못 찾음으로 센다. 줄 맞추기는 스레드에서 돈다.
 - **머리 찾기**(`seed_sheet.detect_sheet_layout`): 앞 10줄에서 열 이름표(01-evidence §3의 이름)가 가장 많이 든 줄(4개 이상)이 머리 줄. 같은 이름이 양쪽에 나오면 띠 줄(`As-is` · `To-be` · `Assessment of current SOPs (As-is)` · `Restructuring Plan for SOP and WI (To-be)`)을 먼저 믿고, 없으면 To-be 문서 열의 왼쪽이 As-is다. 자료는 머리 다음 줄부터 — As-is 문서와 글이 모두 빈 줄, 문서 칸 글이 문서 번호 꼴이 아닌 줄(합계 줄)은 건너뛰고, 문서 칸이 빈 줄은 앞 줄의 문서를 잇는다(병합 칸).
 - **가져오기**(`layout`은 미리보기의 것을 사람이 고친 것, 꼭 있어야 하는 역할이 없으면 422 `seed_layout_incomplete` `{roles}`, JSON이 틀리면 422 `seed_layout_invalid`): 줄마다 As-is 문서(문서 번호, 대문자 · 빈 글자 뗌) → 줄(단계 번호의 묶음 줄을 먼저 · 없으면 문서 전체에서 같은 글, 없으면 글자 3-gram 코사인 ≥ 0.5, 글 칸이 비면 그 묶음째) → To-be 마디(단계 `ch<n>/<n.m>`, Chapter `ch<n>`, 줄 글자는 그 Chapter 안 같은 라벨 마디의 섹션 — 섹션이 없으면 Chapter, SOP 조항은 그 경로 · 없으면 앞 마디로 올림, WI 문서는 같은 숫자를 단계 경로로도 봄, 부록 `part:app<n>`). 올려 맞춘 줄은 `relaxed`. `1)` · `2)`로 나뉜 칸은 조각마다(1:다). `Deleted` · `Delete` · `-`는 삭제, `N/A` · `NA` · 빈 칸은 범위 밖.
 - **쓰기**: 번호 묶음마다 정답표에 나온 줄들의 대상이 하나면 묶음 행 하나, 아니면 줄 행(글 칸이 빈 묶음째 줄이 있으면 묶음 행 + 다른 줄만 줄 행) — 나오지 않은 줄은 메우지 않는다(U12). 행은 `origin = "seed"`, 줄 글자는 `seed_line_label`(0~40자, `Mappings.rows[]`에 실린다), Change summary는 `change_summary`(글이 있으면 `unchanged_override = "changed"`), 가장 많이 나온 Justification은 묶음 사유가 빈 때만 묶음 사유로 두고 그와 다른 글은 행의 `justification_extra`. 씨앗의 사유는 전사 사유 목록에 올리지 않는다. 다시 가져오면 씨앗 행만 지우고 쓴다 — 사람이 씨앗 행의 글 칸을 고치면(5절 `edit`) 그 행은 `origin = "human"`이 된다. 사람 행(`origin`이 seed가 아닌 행)이 닿은 번호 묶음(그 묶음 · 그 안 줄 · 그 문서의 행)은 씨앗 행도 그대로 둔다. 예시(N12)는 같은 트랜잭션에서 새로 고친다(씨앗 묶음의 예시는 `source = "seed"`).

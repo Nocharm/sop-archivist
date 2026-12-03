@@ -21,7 +21,7 @@ from app.sop.recommend import evaluate_bundle, list_eval_groups, load_eval_rank_
 from scripts.synthetic_answer_sheets import build_answer_sheet
 from tests.access_helpers import add_grant, run_in_session
 from tests.fake_ai import FakeAi
-from tests.sop_helpers import OWNER
+from tests.sop_helpers import OWNER, add_member
 from tests.test_recommend_api import Desk
 from tests.test_seeds_api import SEEDER, SeedDesk
 
@@ -94,6 +94,7 @@ def test_the_text_column_equals_the_evaluate_bundle_test_value(client: TestClien
     desk = Desk(client)
     for key, path in (("7.1", "ch1/1.1"), ("7.2", "ch1/1.2"), ("7.3", "ch2/2.1"), ("7.4", "ch3")):
         desk.save(key, path)
+    add_member(client, desk.bundle_id, "qa.lead")  # 점검은 씨앗과 부른 사람이 여는 묶음만
 
     body = _run(client, desk.bundle_id)
 
@@ -174,16 +175,31 @@ def test_the_ai_column_runs_to_the_end_without_the_bundles_own_examples(client: 
     assert all(isinstance(ai_run[key], int) for key in ("top1", "top3", "doc1"))
 
 
-def test_a_check_i_asked_for_shows_in_the_top_bar_even_outside_my_bundles(client: TestClient, ai_on: FakeAi) -> None:
-    desk = Desk(client)  # qa.member의 묶음 — SEEDER(qa.lead)는 구성원이 아니다
-    desk.save("7.1", "ch1/1.1")
+def test_a_check_i_asked_for_shows_in_the_top_bar_even_on_a_seed_i_am_not_in(client: TestClient, seeded: SeedDesk, ai_on: FakeAi) -> None:
+    add_grant("user", "qa.member", permission="reference.manage")  # 다른 참조 자료 관리자 — 이 씨앗 묶음의 구성원이 아니다
 
-    _run(client, desk.bundle_id)
-    recent = client.get("/api/ai/jobs/recent", headers=SEEDER).json()["requests"]
+    _run(client, seeded.bundle_id, headers=OWNER)
+    recent = client.get("/api/ai/jobs/recent", headers=OWNER).json()["requests"]
     others = client.get("/api/ai/jobs/recent", headers={"X-Dev-User": "prod.member"}).json()["requests"]
 
-    assert [(request["kind"], request["bundle_id"]) for request in recent] == [("rank_eval", desk.bundle_id)]
+    assert [(request["kind"], request["bundle_id"]) for request in recent] == [("rank_eval", seeded.bundle_id)]
     assert others == []
+
+
+def test_reference_manage_alone_does_not_open_someone_elses_bundle(client: TestClient, seeded: SeedDesk) -> None:
+    desk = Desk(client)  # qa.member의 보통 묶음 — SEEDER(qa.lead, reference.manage)는 구성원이 아니다
+    desk.save("7.1", "ch1/1.1")
+
+    listed = [bundle["id"] for bundle in client.get("/api/admin/eval", headers=SEEDER).json()["bundles"]]
+    refused = client.post("/api/admin/eval/runs", json={"bundle_ids": [desk.bundle_id]}, headers=SEEDER)
+    add_member(client, desk.bundle_id, "qa.lead")
+    joined = [bundle["id"] for bundle in client.get("/api/admin/eval", headers=SEEDER).json()["bundles"]]
+
+    assert listed == [seeded.bundle_id]  # 씨앗은 보이고 남의 보통 묶음은 제목도 보이지 않는다
+    assert refused.status_code == 422
+    assert refused.json()["detail"] == {"code": "eval_bundle_unavailable", "bundle_ids": [desk.bundle_id]}
+    assert set(joined) == {seeded.bundle_id, desk.bundle_id}  # 구성원이 되면 점검한다
+    assert _bundle(_run(client, desk.bundle_id), desk.bundle_id)["text_runs"][0]["n"] == 1
 
 
 async def _load_inputs(session: AsyncSession, bundle_id: int, group_ids: list[int]) -> list:

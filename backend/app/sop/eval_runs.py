@@ -20,6 +20,7 @@ from app.sop.ai.jobs import enqueue_group_jobs
 from app.sop.ai.rank_eval_job import EVAL_RUN_KEY
 from app.sop.ai.runner import is_section_rank_on
 from app.sop.constants import AI_ACTIVE_STATUSES, AI_KIND_RANK_EVAL, EVAL_KIND_AI, EVAL_KIND_TEXT, MAPPING_ORIGINS
+from app.sop.bundles import list_visible_bundle_ids
 from app.sop.errors import raise_rule
 from app.sop.models import AiJob, Bundle, EvalRun, Mapping
 from app.sop.recommend import evaluate_bundle, list_eval_groups
@@ -110,9 +111,17 @@ async def _count_origins(session: AsyncSession) -> dict[int, Counter[str]]:
     return counts
 
 
-async def list_eval_bundles(session: AsyncSession) -> EvalListOut:
-    """확정 매핑이 있는 묶음(씨앗 포함) — 채택률 재료(origin 수)와 종류마다 최근 실행. 최근에 고친 묶음부터."""
-    origins = await _count_origins(session)
+async def _load_checkable_ids(session: AsyncSession, login_id: str) -> set[int]:
+    """점검할 수 있는 묶음 — 씨앗 묶음 전부와 부른 사람이 여는 묶음(묶음 목록과 같은 규칙 bundles.list_visible_bundle_ids — 구성원이거나
+    `bundle.admin`). `reference.manage`만으로 남의 묶음 제목 · 숫자를 보지 않게 한다. AI 칸의 예시는 그대로 모든 묶음에서 온다(U15, 모델에만)."""
+    seeds = set(await session.scalars(select(Bundle.id).where(Bundle.is_seed.is_(True))))
+    return seeds | await list_visible_bundle_ids(session, login_id)
+
+
+async def list_eval_bundles(session: AsyncSession, *, login_id: str) -> EvalListOut:
+    """확정 매핑이 있는 묶음 가운데 점검할 수 있는 것(_load_checkable_ids) — 채택률 재료(origin 수)와 종류마다 최근 실행. 최근에 고친 묶음부터."""
+    allowed = await _load_checkable_ids(session, login_id)
+    origins = {bundle_id: counts for bundle_id, counts in (await _count_origins(session)).items() if bundle_id in allowed}
     bundles: Sequence[Bundle] = list(await session.scalars(
         select(Bundle).where(Bundle.id.in_(list(origins))).order_by(Bundle.updated_at.desc(), Bundle.id.desc())
     )) if origins else []
@@ -142,10 +151,12 @@ async def list_eval_bundles(session: AsyncSession) -> EvalListOut:
 
 async def run_eval(session: AsyncSession, body: EvalRunIn, *, actor: str) -> EvalListOut:
     """고른 묶음마다 글자 겹침 칸을 바로 세어 남기고, AI가 켜져 있으면 AI 칸을 rank_eval 작업으로 쌓는다(미리 돌리기 순위 — 사람이 쓰는
-    섹션 순위 작업보다 뒤). 확정 매핑이 없는 묶음 id가 있으면 422 eval_bundle_unavailable."""
+    섹션 순위 작업보다 뒤). 확정 매핑이 없거나 점검할 수 없는(씨앗도 아니고 부른 사람이 열지 못하는) 묶음 id가 있으면 422
+    eval_bundle_unavailable — 있는지 없는지를 가리지 않는다."""
     wanted = list(dict.fromkeys(body.bundle_ids))
+    allowed = await _load_checkable_ids(session, actor)
     with_mappings = set(await session.scalars(select(Mapping.bundle_id).where(Mapping.bundle_id.in_(wanted)).distinct()))
-    missing = [bundle_id for bundle_id in wanted if bundle_id not in with_mappings]
+    missing = [bundle_id for bundle_id in wanted if bundle_id not in with_mappings or bundle_id not in allowed]
     if missing:
         raise_rule(422, "eval_bundle_unavailable", bundle_ids=missing[:10])
     use_ai = is_section_rank_on()
@@ -165,4 +176,4 @@ async def run_eval(session: AsyncSession, body: EvalRunIn, *, actor: str) -> Eva
                 payload={EVAL_RUN_KEY: run.id},
             )
     await session.flush()
-    return await list_eval_bundles(session)
+    return await list_eval_bundles(session, login_id=actor)
