@@ -48,19 +48,18 @@ class MissingText:
     after_block_index: int | None
 
 
-def convert_with_markitdown(data: bytes, file_format: Literal["docx", "pdf"]) -> str:
-    """DOCX·PDF 바이트 → 마크다운. 외부로 나가는 기능(LLM·클라우드 문서 인식·URL·플러그인)은 켜지 않는다."""
+def convert_with_markitdown(data: bytes, file_format: Literal["docx"]) -> str:
+    """DOCX 바이트 → 마크다운. 외부로 나가는 기능(LLM·클라우드 문서 인식·URL·플러그인)은 켜지 않는다."""
     # 지연 import — 누락 대조(find_missing_text)만 쓰는 부모 프로세스가 onnxruntime·numpy 같은 무거운 의존성을 올리지 않게,
     # 변환은 자식 프로세스에서만 이 모듈을 불러 쓴다.
     from markitdown import MarkItDown, StreamInfo
-    from markitdown.converters import DocxConverter, PdfConverter
+    from markitdown.converters import DocxConverter
 
-    # 기본 변환기를 끄고 두 변환기만 등록한다 — ZIP·HTML·일반 글 변환기가 깨진 파일을 대신 받아 성공처럼 보이는 것을 막는다
+    # 기본 변환기를 끄고 DOCX 변환기만 등록한다 — ZIP·HTML·일반 글 변환기가 깨진 파일을 대신 받아 성공처럼 보이는 것을 막는다
     converter = MarkItDown(enable_builtins=False, enable_plugins=False)
     converter.register_converter(DocxConverter())
-    converter.register_converter(PdfConverter())
     result = converter.convert_stream(BytesIO(data), stream_info=StreamInfo(extension=f".{file_format}"))
-    # 메인 PDF 추출기와 같은 글자로 맞춘다 — 안 그러면 같은 줄이 누락 의심이 되고 경고 조각에 못 담는 글자가 실린다
+    # 메인 추출기와 같은 글자로 맞춘다 — 안 그러면 같은 줄이 누락 의심이 되고 경고 조각에 못 담는 글자가 실린다
     return replace_unstorable_chars(result.text_content)
 
 

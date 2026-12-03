@@ -1,57 +1,73 @@
-"""문서 업로드 — 파일 검사·중복 확인·격리 추출·누락 대조 뒤 문서·원본·추출(표·블록·경고)을 한 쓰기 트랜잭션으로 저장한다."""
+"""문서 업로드 — 파일 검사 · 겹침 확인 · 격리 추출 · 누락 대조 뒤 문서 · 원본 · 추출(표 · 블록 · 그림)을 한 쓰기 트랜잭션으로 저장한다.
+
+v1 `ingest.py`(태그 v1-final)의 흐름을 v2 표에 맞춰 옮겼다: 크기 확인 → sha256 겹침 → 자식 프로세스 추출(동시 2) → 언어 배치 ·
+As-is 줄 셈(스레드) → 쓰기. As-is 문서는 Ready가 되는 같은 트랜잭션에서 줄 · 번호 묶음 · 표 읽기를 쓴다(N3-R1).
+받지 않는 파일(형식 · 크기 · 추출 거절)과 추출 실패도 까닭과 함께 문서 행으로 남긴다 — 화면이 까닭을 보인다(N2-R1).
+"""
 
 import asyncio
 import hashlib
 import logging
+import re
+import unicodedata
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from sqlalchemy import insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.settings import settings
+from app.sop.asis import write_asis_build
+from app.sop.asis_groups import find_fallback_lang, is_outside_flow
+from app.sop.asis_lines import AsisBuild, build_asis_lines
+from app.sop.constants import ASIS_SIDE, DOC_KINDS, MEMBER_ROLES, TOBE_SIDE
+from app.sop.doc_meta import HeaderFields, detect_header_fields, detect_language_layout
 from app.sop.errors import raise_rule
 from app.sop.events import record_event
 from app.sop.extract.aux_compare import MAX_MISSING_ITEMS, MissingText, find_missing_text
-from app.sop.extract.types import EXTRACTOR_VERSION, ExtractedBlock, ExtractedTable, ExtractLimits, ExtractResult
-from app.sop.extract.worker import WorkerResult, extract_in_subprocess
-from app.sop.doc_meta import HeaderFields, detect_header_fields, detect_language_layout
-from app.sop.filename import parse_file_name
-from app.sop.membership import ensure_editable
-from app.sop.models import (
-    Bundle,
-    Document,
-    DocumentFile,
-    Extraction,
-    ExtractionWarning,
-    SourceBlock,
-    SourceTable,
+from app.sop.extract.docx_reader import SIGNAL_SIZE, WARNING_TRACKED_CHANGES_ACCEPTED
+from app.sop.extract.types import (
+    DRAWING_IMAGE_PART,
+    EXTRACTOR_VERSION,
+    ExtractedBlock,
+    ExtractedTable,
+    ExtractLimits,
+    ExtractResult,
 )
-from app.sop.segment import RULE_HEADING_TARGET, has_unstorable_char
-from app.sop.tobe import add_match_doc, check_match_doc, ensure_code_free, find_attachable_doc, temp_match_code
-from app.sop.units import LINE_SPLIT_FORMAT, create_initial_units
+from app.sop.extract.worker import WorkerResult, extract_in_subprocess
+from app.sop.filename import parse_file_name
+from app.sop.membership import ensure_active_account, resolve_bundle_role
+from app.sop.models import Block, Bundle, DocImage, DocTable, Document, DocumentFile, Extraction
+from app.sop.segment import RULE_PARAGRAPH, has_unstorable_char
+from app.sop.tobe import write_tobe_tree
+from app.sop.tobe_tree import TreeDraft, build_tobe_tree
 
 logger = logging.getLogger(__name__)
 
 MIB = 1024 * 1024
-# 업무 상수 — ZIP 안전 검사 기준(설계 §7.1이 빌더에게 맡긴 값). 정상 DOCX는 항목 수십 개, 압축 비율 한두 자리라 여유가 크다
+# 업무 상수 — ZIP 안전 검사 기준. 정상 DOCX는 항목 수십 개, 압축 비율 한두 자리라 여유가 크다
 MAX_ZIP_ENTRIES = 2000
 MAX_COMPRESSION_RATIO = 200
 MAX_FILE_NAME_CHARS = 255  # documents.file_name 길이 — 넘는 이름이 Postgres에서 500이 되지 않게
 # 동시에 도는 격리 추출 수(업무 상수) — RLIMIT_AS는 자식 하나씩만 막으므로 합계는 여기서 막는다.
 # 자식 최대 RSS 657MiB × 2 + backend ≈ 1.4GiB < compose backend 2G (docs/qa/2026-11-sop-parse-dependencies.md)
 MAX_PARALLEL_PARSES = 2
-# 업로드 하나의 메인·보조 자식이 한 자리를 함께 쓴다. 자리를 기다리는 동안 DB 연결은 이미 놓은 상태다
+# 업로드 하나의 메인 · 보조 자식이 한 자리를 함께 쓴다. 자리를 기다리는 동안 DB 연결은 이미 놓은 상태다
 _parse_slots = asyncio.Semaphore(MAX_PARALLEL_PARSES)
-_FORMAT_BY_EXTENSION = {".docx": "docx", ".pdf": "pdf"}
+DOCX_EXTENSION = ".docx"  # docx만 받는다(D8) — 그 밖의 확장자는 unsupported_file_type
 _STATUS_BY_OUTCOME = {"ok": "ready", "rejected": "rejected", "failed": "failed"}
+# 쪼개기 규칙 2(문단마다, 한 문단 안에서는 언어마다)로 언어 배치를 잰다 — As-is 줄과 같은 규칙
+LAYOUT_RULE = RULE_PARAGRAPH
+# 파일 이름의 종류 표시 — "WI-…" · "SOP-…"(앞이 글자 · 숫자가 아니어야 한다: "SYNTHETIC_WI-QA-0201"의 WI는 잡는다)
+_KIND_RE = re.compile(r"(?<![A-Za-z0-9])(SOP|WI)-", re.IGNORECASE)
 
-# 새로 올리는 문서(Old · New)의 쪼개기 규칙 — 이미 올린 문서의 추출은 제 규칙(extractions.split_rule)을 지닌다
-NEW_SPLIT_RULE: int = RULE_HEADING_TARGET
-
+WARNING_NO_OUTPUT_LANGUAGE_LINES = "no_output_language_lines"
 WARNING_MISSING_TEXT = "missing_text"
-# 누락 의심이 상한(MAX_MISSING_ITEMS)에서 멈췄다 — 더 있을 수 있음을 알릴 뿐이라 확인을 요구하지 않는다
+# 누락 의심이 상한(MAX_MISSING_ITEMS)에서 멈췄다 — 더 있을 수 있음을 알릴 뿐이다
 WARNING_MISSING_TEXT_TRUNCATED = "missing_text_truncated"
+# 한쪽 언어만 있는 배치 → 그 언어 — 묶음 출력 언어와 다르면 그 문서에는 출력 언어 줄이 하나도 없다
+_ONLY_LANGUAGE = {"en_only": "en", "ko_only": "ko"}
 
 
 def get_max_file_bytes() -> int:
@@ -64,137 +80,190 @@ def build_limits() -> ExtractLimits:
         max_unzipped_bytes=settings.sop_max_docx_unzipped_mb * MIB,
         max_zip_entries=MAX_ZIP_ENTRIES,
         max_compression_ratio=MAX_COMPRESSION_RATIO,
-        max_pdf_pages=settings.sop_max_pdf_pages,
         max_chars=settings.sop_max_doc_chars,
     )
 
 
+def guess_doc_kind(file_name: str) -> str:
+    """문서 종류의 첫 값 — 파일 이름의 첫 `WI-` · `SOP-`, 없으면 other. 사람이 고치고, 템플릿 점수(N05)가 다시 짐작할 수 있다."""
+    match = _KIND_RE.search(unicodedata.normalize("NFC", file_name))
+    if match is None:
+        return "other"
+    kind = match.group(1).upper()
+    return kind if kind in DOC_KINDS else "other"
+
+
+def find_output_language_warning(
+    lang_layout: str | None, output_lang: str, asis: AsisBuild | None = None
+) -> dict[str, object] | None:
+    """문서에 묶음 출력 언어의 줄이 하나도 없으면 경고 — 그 문서는 다른 언어 줄로 대신 보인다(N2-R8 · N3-R5).
+
+    As-is는 묶음 줄기 안 줄(잡음 · 머리말 · 꼬리말 · 각주 밖, is_outside_flow)의 언어로 본다 — 보기가 묶음마다 다른 언어로 대신 보이는 조건(asis_groups.find_fallback_lang)과 같다.
+    To-be는 아직 줄이 없어 언어 배치로 본다(한쪽 언어뿐인 배치가 출력 언어와 다를 때).
+    """
+    if asis is not None:
+        shown = find_fallback_lang((line.lang for line in asis.lines if not is_outside_flow(line)), output_lang)
+    else:
+        only = _ONLY_LANGUAGE.get(lang_layout or "")
+        shown = only if only != output_lang else None
+    if shown is None:
+        return None
+    return {"kind": WARNING_NO_OUTPUT_LANGUAGE_LINES, "detail": {"output_lang": output_lang, "shown_lang": shown}}
+
+
+@dataclass(frozen=True)
+class Analysis:
+    """추출 뒤 쓰기 전에 셈한 것 — 언어 배치(읽지 못한 문서는 None), As-is 줄(As-is ready 문서만), To-be 섹션 나무(To-be ready 문서만)."""
+
+    lang_layout: str | None
+    asis: AsisBuild | None
+    tobe: TreeDraft | None = None
+
+
+@dataclass(frozen=True)
+class IngestResult:
+    document: Document
+    bundle_revision: int  # 이 업로드가 올린 묶음 revision — 화면이 다음 쓰기에 싣는다
+
+
 async def ingest_upload(
-    session: AsyncSession,
-    *,
-    bundle: Bundle,
-    side: str,
-    file_name: str,
-    data: bytes,
-    actor: str,
-    doc_type: str | None,
-    parent_code: str | None,
-) -> Document:
+    session: AsyncSession, *, bundle: Bundle, side: str, file_name: str, data: bytes, actor: str
+) -> IngestResult:
     """올린 파일 하나를 문서로 만든다. data는 상한보다 1바이트 더 읽은 바이트까지다(넘으면 too_large).
 
-    받지 않는 파일(형식·크기·추출 거절)과 추출 실패도 사유와 함께 문서 행으로 남기고, 원본 바이트·추출은 ready만 저장한다.
-    같은 묶음에 같은 내용이면 409 duplicate_file(행 없음). 새 문서(side=new)는 ready일 때만 To-Be 목록에 입구 2 줄을 만들어
-    잇는다 — 거절·실패한 새 문서는 목록·묶음 revision을 건드리지 않아, 고친 파일을 같은 번호로 다시 올릴 수 있다.
-    파싱은 수십 초 걸릴 수 있어 그동안 DB 연결을 놓고, 쓰기 직전에 묶음을 잠근 뒤 모든 검사를 다시 한다.
+    받지 않는 파일과 추출 실패도 문서 행으로 남기고(status rejected · failed, reject_code), 원본 바이트 · 추출은 ready만 저장한다.
+    같은 묶음의 같은 쪽에 같은 내용이면 409 duplicate_document(행 없음). 업로드는 묶음 쓰기라 revision을 하나 올리지만 요청의
+    revision은 받지 않는다 — 더하기만 하는 쓰기라 덮어쓸 것이 없고, 여러 파일을 차례로 보내는 화면이 매번 다시 읽지 않게 한다.
+    파싱은 수십 초 걸릴 수 있어 그동안 DB 연결을 놓고, 쓰기 직전에 묶음을 잠근 뒤 검사(활성 계정 · owner · editor 역할 · 겹침)를
+    다시 한다 — 파싱 중에 구성원에서 빠진 사람의 문서는 저장하지 않는다(라우터와 같은 404 · 403).
     """
     if len(file_name) > MAX_FILE_NAME_CHARS:
         raise_rule(422, "file_name_too_long", max_chars=MAX_FILE_NAME_CHARS)
     if has_unstorable_char(file_name):  # 긴 이름처럼 DB에 담지 못해 거절 행으로도 남길 수 없다
         raise_rule(422, "invalid_file_name")
-    bundle_id = bundle.id  # rollback 뒤에는 만료된 속성을 읽을 수 없다(비동기 지연 로드 금지)
-    parsed = parse_file_name(file_name)
-    file_format = _detect_format(file_name)
+    bundle_id, output_lang = bundle.id, bundle.output_lang  # rollback 뒤에는 만료된 속성을 읽을 수 없다
     sha256 = hashlib.sha256(data).hexdigest()
-    await _ensure_new_file(session, bundle_id, sha256)
-    # 번호가 같은 빈 목록 줄에 붙을 파일이면 종류·상위 SOP는 그 줄의 것이라 검사하지 않는다(쓰기 직전에 다시 본다)
-    if side == "new" and await find_attachable_doc(session, bundle_id, parsed.doc_code) is None:
-        await check_match_doc(session, bundle_id, code=parsed.doc_code, doc_type=doc_type, parent_code=parent_code)
+    await _ensure_new_file(session, bundle_id, side, sha256)
     await session.rollback()  # 파싱하는 동안 DB 연결을 붙잡지 않는다
 
-    outcome = await _extract(data, file_format)
+    outcome = await _extract(data, file_name)
     missing = await _find_missing(outcome)
+    analysis = await _analyze(outcome, side)
 
     # --- 쓰기 트랜잭션: 파싱하는 동안 바뀌었을 수 있어 묶음을 잠그고 다시 검사한다 ---
     locked = await session.get(Bundle, bundle_id, with_for_update=True, populate_existing=True)
     if locked is None:  # 파싱하는 동안 묶음이 지워졌다
         raise_rule(404, "bundle_not_found")
-    ensure_editable(locked)
-    await _ensure_new_file(session, bundle_id, sha256)
-    links_match_doc = side == "new" and outcome.result is not None
-    parent_id = None
-    # 번호가 같은 빈 목록 줄이 있으면 그 줄에 붙는다(종류·상위 SOP·N/A·단계는 그 줄의 것 그대로) — 없으면 줄을 새로 만든다
-    attach_to = await find_attachable_doc(session, bundle_id, parsed.doc_code) if links_match_doc else None
-    if links_match_doc and attach_to is None:
-        parent_id = await check_match_doc(
-            session, bundle_id, code=parsed.doc_code, doc_type=doc_type, parent_code=parent_code
-        )
-
-    # 파일 이름 값이 먼저, 비면 본문 첫 장에서 읽은 값. New 문서의 번호는 짝 문서 코드(To-Be 줄)라 파일 이름에서만
-    header = detect_header_fields(outcome.result.blocks) if outcome.result is not None else HeaderFields(None, None)
-    doc_code = parsed.doc_code or (header.doc_code if side == "old" else None) or ""
-    document = Document(
-        bundle_id=bundle_id, side=side, file_name=file_name, file_format=file_format, size_bytes=len(data),
-        sha256=sha256, doc_code=doc_code, doc_version=parsed.version or header.version or "", title=parsed.title,
-        status=_STATUS_BY_OUTCOME[outcome.outcome], status_reason=outcome.code, uploaded_by=actor,
+    # 파싱하는 동안 구성원에서 빠졌거나 퇴직했을 수 있다 — 라우터가 처음에 본 판정(활성 계정 · owner · editor)을 같은 함수로 다시 본다
+    await ensure_active_account(session, actor)
+    await resolve_bundle_role(session, bundle_id, actor, MEMBER_ROLES)
+    await _ensure_new_file(session, bundle_id, side, sha256)
+    document = _build_document(
+        outcome, analysis, bundle_id=bundle_id, output_lang=output_lang, side=side, file_name=file_name, data=data,
+        sha256=sha256, actor=actor,
     )
-    # 언어 배치는 Unit을 만들기 전에 정한다(배치가 Unit 언어를 가른다) — 사람은 문서 목록에서 바꿀 수 있다
-    if outcome.result is not None:
-        # 규칙 2는 문단을 쪼개 재므로 200만 자 문서에 시간이 든다 — 이벤트 루프 밖에서
-        document.language_layout = await asyncio.to_thread(
-            detect_language_layout, outcome.result.blocks, has_language_halves=outcome.result.has_language_halves,
-            rule=NEW_SPLIT_RULE, split_lines=file_format == LINE_SPLIT_FORMAT,
-        )
     session.add(document)
     try:
         await session.flush()
     except IntegrityError:  # 잠금이 없는 sqlite에서 같은 파일 두 요청이 함께 검사를 통과한 경우
         await session.rollback()
-        raise_rule(409, "duplicate_file")
-    if attach_to is not None:
-        attach_to.entrance = "match"
-        locked.revision += 1  # 목록이 바뀌었다
-        document.target_doc_id = attach_to.id
-    elif links_match_doc:
-        code = parsed.doc_code or temp_match_code(document.id)
-        if not parsed.doc_code:
-            await ensure_code_free(session, bundle_id, code)
-        target = await add_match_doc(
-            session, locked, code=code, title=parsed.title, doc_type=doc_type, parent_id=parent_id
-        )
-        document.target_doc_id = target.id
-    block_count = warning_count = 0
+        raise_rule(409, "duplicate_document")
+    block_count = 0
     if outcome.result is not None:
         session.add(DocumentFile(document_id=document.id, content=data))
-        extraction, block_count, warning_count = await _write_extraction(
-            session, document.id, outcome.result, outcome.aux_error, missing
-        )
-        # 블록 id가 정해진 이 트랜잭션 안에서 단위(옛 문서는 판단 행까지)·코드 짝을 만든다 — 함께 커밋해 단위를 빠뜨린 문서가 없다
-        await create_initial_units(session, document, extraction)
+        block_count = await _write_extraction(session, document.id, outcome.result, outcome.aux_error, missing)
+    if analysis.asis is not None:
+        await write_asis_build(session, document.id, analysis.asis, output_lang)
+    if analysis.tobe is not None:  # To-be 문서는 Ready가 되는 이 트랜잭션에서 섹션 나무가 생긴다(N4-R1)
+        await write_tobe_tree(session, document, analysis.tobe)
+    locked.revision += 1
     record_event(
-        session, bundle_id=bundle_id, actor=actor, action="document.upload",
-        target_type="document", target_ids=[document.id],
+        session, bundle_id=bundle_id, actor=actor, kind="document.upload",
+        payload={"document_id": document.id, "side": side, "status": document.status},
     )
     await session.commit()
     logger.info(
-        "document upload: bundle=%d document=%d side=%s status=%s reason=%s blocks=%d warnings=%d aux=%s error=%s",
-        bundle_id, document.id, side, document.status, document.status_reason or "-", block_count,
-        warning_count, outcome.aux_error or "-", outcome.error_class or "-",
+        "document upload: bundle=%d document=%d side=%s status=%s reason=%s blocks=%d lines=%d aux=%s error=%s",
+        bundle_id, document.id, side, document.status, document.reject_code or "-", block_count,
+        len(analysis.asis.lines) if analysis.asis is not None else 0, outcome.aux_error or "-", outcome.error_class or "-",
     )
-    return document
+    return IngestResult(document=document, bundle_revision=locked.revision)
 
 
-def _detect_format(file_name: str) -> str:
-    """확장자(대소문자 무시)로 형식을 정한다 — docx|pdf, 그 밖은 ""(invalid_format으로 거절된다)."""
-    lowered = file_name.lower()
-    return next((fmt for extension, fmt in _FORMAT_BY_EXTENSION.items() if lowered.endswith(extension)), "")
+async def _analyze(outcome: WorkerResult, side: str) -> Analysis:
+    """언어 배치와 As-is 줄 · To-be 섹션 나무를 이벤트 루프 밖에서 셈한다 — 규칙 2 쪼개기는 200만 자 문서에 수 초가 든다. DB 연결을 잡기 전이다."""
+    result = outcome.result
+    if result is None:
+        return Analysis(lang_layout=None, asis=None)
+    lang_layout = await asyncio.to_thread(
+        detect_language_layout, result.blocks, has_language_halves=result.has_language_halves, rule=LAYOUT_RULE,
+        split_lines=True,
+    )
+    if side == TOBE_SIDE:
+        tree = await asyncio.to_thread(build_tobe_tree, result, lang_layout)
+        return Analysis(lang_layout=lang_layout, asis=None, tobe=tree)
+    if side != ASIS_SIDE:
+        return Analysis(lang_layout=lang_layout, asis=None)
+    asis = await asyncio.to_thread(build_asis_lines, result.blocks, result.tables, lang_layout, _map_figure_md5s(result))
+    return Analysis(lang_layout=lang_layout, asis=asis)
 
 
-async def _ensure_new_file(session: AsyncSession, bundle_id: int, sha256: str) -> None:
-    """같은 묶음에 같은 내용의 파일이 있으면 409 duplicate_file — 거절·실패로 남은 행도 같은 파일로 본다."""
-    taken = await session.scalar(select(Document.id).where(Document.bundle_id == bundle_id, Document.sha256 == sha256))
+def _map_figure_md5s(result: ExtractResult) -> dict[int, str]:
+    """그림 블록 seq → 그림 파일 MD5 — 그림 행(doc_images)이 생기는 그림만(도형 그림 · 파일에 없는 그림은 없다)."""
+    md5s = {image.part: image.md5 for image in result.images}
+    return {
+        block.seq: md5s[block.image_part]
+        for block in result.blocks
+        if block.kind == "figure" and block.image_part != DRAWING_IMAGE_PART and block.image_part in md5s
+    }
+
+
+def _build_document(
+    outcome: WorkerResult, analysis: Analysis, *, bundle_id: int, output_lang: str, side: str, file_name: str,
+    data: bytes, sha256: str, actor: str,
+) -> Document:
+    """문서 행 — 번호 · 판 · 제목은 파일 이름이 먼저, 비면 본문 첫 장(머리글 · 표지)에서. 문서 경고도 여기서 정한다."""
+    parsed = parse_file_name(file_name)
+    result = outcome.result
+    header = detect_header_fields(result.blocks) if result is not None else HeaderFields(None, None)
+    warnings: list[dict[str, object]] = []
+    if result is not None:
+        warnings = [
+            {"kind": warning.kind, "detail": dict(warning.detail)}
+            for warning in result.warnings
+            if warning.kind == WARNING_TRACKED_CHANGES_ACCEPTED
+        ]
+        language_warning = find_output_language_warning(analysis.lang_layout, output_lang, analysis.asis)
+        if language_warning is not None:
+            warnings.append(language_warning)
+    return Document(
+        bundle_id=bundle_id, side=side, kind=guess_doc_kind(file_name),
+        doc_no=parsed.doc_code or header.doc_code or "", version=parsed.version or header.version or "",
+        title=parsed.title, file_name=file_name, size_bytes=len(data), sha256=sha256,
+        status=_STATUS_BY_OUTCOME[outcome.outcome], reject_code=outcome.code or None, warnings=warnings,
+        lang_layout=analysis.lang_layout, uploaded_by=actor,
+    )
+
+
+async def _ensure_new_file(session: AsyncSession, bundle_id: int, side: str, sha256: str) -> None:
+    """같은 묶음 같은 쪽에 같은 내용의 파일이 있으면 409 duplicate_document — 거절 · 실패로 남은 행도 같은 파일로 본다.
+    다른 쪽(As-is ↔ To-be)의 같은 파일은 받는다(드물지만 막을 까닭이 없다)."""
+    taken = await session.scalar(
+        select(Document.id).where(Document.bundle_id == bundle_id, Document.side == side, Document.sha256 == sha256)
+    )
     if taken is not None:
-        raise_rule(409, "duplicate_file")
+        raise_rule(409, "duplicate_document", document_id=taken)
 
 
-async def _extract(data: bytes, file_format: str) -> WorkerResult:
-    """크기·형식 거절은 자식을 띄우지 않고 정하고, 나머지는 동시 실행 자리를 얻은 뒤 격리 추출에 맡긴다."""
+async def _extract(data: bytes, file_name: str) -> WorkerResult:
+    """크기 · 형식 거절은 자식을 띄우지 않고 정하고, 나머지는 동시 실행 자리를 얻은 뒤 격리 추출에 맡긴다."""
     if len(data) > get_max_file_bytes():
         return WorkerResult("rejected", "too_large", None, None, None)
-    if not file_format:
-        return WorkerResult("rejected", "invalid_format", None, None, None)
+    if not file_name.lower().endswith(DOCX_EXTENSION):
+        return WorkerResult("rejected", "unsupported_file_type", None, None, None)
     async with _parse_slots:
         return await extract_in_subprocess(
-            data, file_format, build_limits(),
+            data, "docx", build_limits(),
             timeout_s=settings.sop_parse_timeout_seconds, memory_mb=settings.sop_parse_memory_mb,
         )
 
@@ -208,57 +277,38 @@ async def _find_missing(outcome: WorkerResult) -> list[MissingText]:
 
 
 async def _write_extraction(
-    session: AsyncSession,
-    document_id: int,
-    result: ExtractResult,
-    aux_error: str | None,
+    session: AsyncSession, document_id: int, result: ExtractResult, aux_error: str | None,
     missing: Sequence[MissingText],
-) -> tuple[Extraction, int, int]:
-    """추출 한 회차와 표·블록·경고를 쓴다. 추출기의 표 순번·블록 seq를 이 트랜잭션에서 DB id로 바꾼다. (추출, 블록 수, 경고 수)."""
+) -> int:
+    """추출 한 회차와 표 · 블록 · 그림 행을 쓴다. 추출기 경고는 추출 행에 [{kind, block_seq, detail}]로 남긴다. 블록 수를 돌려준다."""
+    warnings: list[dict[str, object]] = [
+        {"kind": warning.kind, "block_seq": warning.block_seq, "detail": dict(warning.detail)}
+        for warning in result.warnings
+    ]
+    for item in missing:
+        # after_block_index는 대조에 넘긴 블록 목록의 번호다 — 그 블록의 seq로 바꿔 둔다
+        seq = result.blocks[item.after_block_index].seq if item.after_block_index is not None else None
+        warnings.append({"kind": WARNING_MISSING_TEXT, "block_seq": seq, "detail": {"snippet": item.snippet}})
+    if len(missing) >= MAX_MISSING_ITEMS:
+        warnings.append({"kind": WARNING_MISSING_TEXT_TRUNCATED, "block_seq": None, "detail": {}})
     extraction = Extraction(
         document_id=document_id, extractor_version=EXTRACTOR_VERSION,
-        aux_status="ok" if aux_error is None else "failed", aux_detail=aux_error or "",
-        split_rule=NEW_SPLIT_RULE,
+        aux_status="ok" if aux_error is None else "failed", aux_detail=aux_error or "", warnings=warnings,
     )
     session.add(extraction)
     await session.flush()
     table_ids = await _insert_tables(session, extraction.id, result.tables)
-    block_ids = await _insert_blocks(session, extraction.id, result.blocks, table_ids)
-
-    warnings = [
-        {
-            "extraction_id": extraction.id, "kind": warning.kind, "detail": dict(warning.detail), "needs_ack": False,
-            "block_id": block_ids[warning.block_seq] if warning.block_seq is not None else None,
-        }
-        for warning in result.warnings
-    ]
-    for item in missing:
-        # after_block_index는 대조에 넘긴 블록 목록의 번호다 — 그 블록의 seq로 DB id를 찾는다
-        block_id = (
-            block_ids[result.blocks[item.after_block_index].seq] if item.after_block_index is not None else None
-        )
-        warnings.append({
-            "extraction_id": extraction.id, "kind": WARNING_MISSING_TEXT, "block_id": block_id,
-            "detail": {"snippet": item.snippet}, "needs_ack": True,
-        })
-    if len(missing) >= MAX_MISSING_ITEMS:
-        warnings.append({
-            "extraction_id": extraction.id, "kind": WARNING_MISSING_TEXT_TRUNCATED, "block_id": None,
-            "detail": {}, "needs_ack": False,
-        })
-    if warnings:
-        await session.execute(insert(ExtractionWarning), warnings)
-    return extraction, len(block_ids), len(warnings)
+    await _insert_blocks(session, extraction.id, result.blocks, table_ids)
+    await _insert_images(session, document_id, result)
+    return len(result.blocks)
 
 
-async def _insert_tables(
-    session: AsyncSession, extraction_id: int, tables: Sequence[ExtractedTable]
-) -> dict[int, int]:
+async def _insert_tables(session: AsyncSession, extraction_id: int, tables: Sequence[ExtractedTable]) -> dict[int, int]:
     """표를 한 번에 넣고 {표 순번: id}. 안쪽 표의 부모는 모든 표의 id가 정해진 뒤 채운다(읽은 순서와 무관하게)."""
     if not tables:
         return {}
     ids = await session.scalars(
-        insert(SourceTable).returning(SourceTable.id, sort_by_parameter_order=True),
+        insert(DocTable).returning(DocTable.id, sort_by_parameter_order=True),
         [
             {
                 "extraction_id": extraction_id, "table_index": table.index, "part": table.part,
@@ -275,16 +325,18 @@ async def _insert_tables(
         if table.parent_index is not None
     ]
     if nested:
-        await session.execute(update(SourceTable), nested)
+        await session.execute(update(DocTable), nested)
     return id_by_index
 
 
 async def _insert_blocks(
     session: AsyncSession, extraction_id: int, blocks: Sequence[ExtractedBlock], table_ids: dict[int, int]
-) -> dict[int, int]:
-    """블록을 한 번에 넣고 {seq: id} — 10만 블록 문서도 객체 단위 flush 없이 묶음 INSERT로 쓴다."""
-    ids = await session.scalars(
-        insert(SourceBlock).returning(SourceBlock.id, sort_by_parameter_order=True),
+) -> None:
+    """블록을 묶음 INSERT 한 번으로 — 10만 블록 문서도 객체 단위 flush 없이 쓴다."""
+    if not blocks:
+        return
+    await session.execute(
+        insert(Block),
         [
             {
                 "extraction_id": extraction_id, "seq": block.seq, "part": block.part, "kind": block.kind,
@@ -298,4 +350,21 @@ async def _insert_blocks(
             for block in blocks
         ],
     )
-    return dict(zip((block.seq for block in blocks), ids, strict=True))
+
+
+async def _insert_images(session: AsyncSession, document_id: int, result: ExtractResult) -> None:
+    """그림 블록마다 그림 행 하나(날값: 크기 EMU · 그림 바이트 MD5). 도형 그림과 파일 안에 없는 그림은 행이 없다(N2-R5)."""
+    images = {image.part: image for image in result.images}
+    rows = []
+    for block in result.blocks:
+        image = images.get(block.image_part or "") if block.image_part != DRAWING_IMAGE_PART else None
+        if block.kind != "figure" or image is None:
+            continue
+        size = block.signals.get(SIGNAL_SIZE)
+        cx, cy = (size.get("cx"), size.get("cy")) if isinstance(size, dict) else (None, None)
+        rows.append({
+            "document_id": document_id, "block_seq": block.seq, "image_part": image.part, "md5": image.md5,
+            "cx": cx, "cy": cy, "content_type": image.content_type,
+        })
+    if rows:
+        await session.execute(insert(DocImage), rows)

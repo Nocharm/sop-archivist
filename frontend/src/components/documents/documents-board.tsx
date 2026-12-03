@@ -1,0 +1,189 @@
+// Documents 단계의 본문 - As-is · To-be 두 칸. 칸마다 끌어 놓기 업로드 상자, 처리 중 줄, 문서 줄.
+// 업로드: 고르거나 놓는 순간 모든 파일을 읽기 시작하고(K3) 읽기가 끝나면 하나씩 차례로 보낸다(lib/upload-model.ts). 여러 번 골라도
+// 보내기는 한 줄로 선다(앞에 고른 것이 다 간 뒤). 상한을 넘는 파일은 읽지도 보내지도 않는다. 쓰기는 묶음의 revision을 싣고, 다른 사람이
+// 먼저 고쳤으면(409) 다시 읽는다. 업로드는 revision을 검사하지 않으므로 응답 revision이 지금+1이 아니면 받지 않고 다시 읽는다.
+"use client";
+
+import { Files, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
+
+import { DocumentRow } from "@/components/documents/document-row";
+import { UploadDropBox } from "@/components/documents/upload-drop-box";
+import { UploadRow } from "@/components/documents/upload-row";
+import { ConfirmModal } from "@/components/ui/confirm-modal";
+import { EmptyState } from "@/components/ui/empty-state";
+import { LoadError } from "@/components/ui/load-error";
+import { showToast } from "@/components/ui/toast";
+import { ApiError } from "@/lib/api";
+import {
+  deleteDocument,
+  DOC_SIDES,
+  getDocumentImpact,
+  updateDocument,
+  uploadDocument,
+  type DocSide,
+  type DocumentUpdateInput,
+  type DocumentWrite,
+  type SopDocument,
+} from "@/lib/api-documents";
+import { humanizeApiError } from "@/lib/api-errors";
+import { loadBundle, readBundleRevision, setBundleRevision, useBundle } from "@/lib/bundle-store";
+import { useI18n } from "@/lib/i18n";
+import { genId } from "@/lib/id";
+import { buildUploadItems, decideUploadRevision, pickFiles, sendInOrder, type UploadItem, type UploadPatch } from "@/lib/upload-model";
+import { useDocuments } from "@/lib/use-documents";
+
+interface PendingDelete {
+  document: SopDocument;
+  mappings: number;
+}
+
+export function DocumentsBoard({ bundleId }: { bundleId: number }) {
+  const { t } = useI18n();
+  const { bundle } = useBundle(bundleId);
+  const docs = useDocuments(bundleId);
+  const [uploads, setUploads] = useState<UploadItem[]>([]);
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  // 보내기의 줄 - 새로 고른 파일은 앞의 보내기가 다 끝난 뒤에 간다(읽기는 고른 그 자리에서 이미 시작했다)
+  const sendQueue = useRef<Promise<void>>(Promise.resolve());
+  // bundle.admin이 구성원이 아닌 채 보면 읽기만
+  const canWrite = bundle?.my_role != null;
+
+  function handleUploadUpdate(id: string, patch: UploadPatch<DocumentWrite>) {
+    if (patch.state === "done" && patch.result) {
+      if (decideUploadRevision(readBundleRevision(bundleId), patch.result.bundle_revision) === "take") {
+        setBundleRevision(bundleId, patch.result.bundle_revision);
+      } else {
+        // 그 사이에 다른 사람이 썼다 - 그 쓰기를 건너뛴 revision으로 고치면 409 없이 덮어쓰게 된다
+        void loadBundle(bundleId);
+        docs.reload();
+      }
+      docs.putDocument(patch.result.document);
+      setUploads((prev) => prev.filter((item) => item.id !== id));
+      return;
+    }
+    setUploads((prev) => prev.map((item) => (item.id === id ? { ...item, state: patch.state, error: patch.error ?? null } : item)));
+  }
+
+  /** 고르기 · 놓기 이벤트 처리 안에서 부른다 - 읽기를 지금 시작해야 한다(K3) */
+  function handlePick(side: DocSide, files: File[]) {
+    const picked = pickFiles(files, side, genId, { maxBytes: docs.maxFileBytes });
+    setUploads((prev) => [...prev, ...buildUploadItems(picked)]);
+    sendQueue.current = sendQueue.current.then(() =>
+      sendInOrder(picked, ({ bytes, name }) => uploadDocument(bundleId, { bytes, fileName: name, side }), handleUploadUpdate),
+    );
+  }
+
+  /** 쓰기가 거절됐다 - 알리고, 다른 사람이 먼저 고쳤으면(409) 묶음과 목록을 다시 읽는다 */
+  function handleWriteError(error: unknown) {
+    showToast(humanizeApiError(error, t), "error");
+    if (error instanceof ApiError && error.status === 409) {
+      void loadBundle(bundleId);
+      docs.reload();
+    }
+  }
+
+  async function saveDocument(document: SopDocument, change: Omit<DocumentUpdateInput, "revision">): Promise<boolean> {
+    const revision = readBundleRevision(bundleId);
+    if (revision === null) return false;
+    try {
+      const out = await updateDocument(document.id, { revision, ...change });
+      setBundleRevision(bundleId, out.bundle_revision);
+      docs.putDocument(out.document);
+      return true;
+    } catch (error) {
+      handleWriteError(error);
+      return false;
+    }
+  }
+
+  async function removeDocument(document: SopDocument) {
+    const revision = readBundleRevision(bundleId);
+    if (revision === null) return;
+    setIsDeleting(true);
+    try {
+      const out = await deleteDocument(document.id, revision);
+      setBundleRevision(bundleId, out.bundle_revision);
+      docs.removeDocument(document.id);
+      setPendingDelete(null);
+      showToast(t("documents.deleted"));
+    } catch (error) {
+      handleWriteError(error);
+    } finally {
+      setIsDeleting(false);
+    }
+  }
+
+  /** 지우기 - 그 문서를 가리키는 매핑이 있으면 몇 개가 함께 지워지는지 먼저 묻는다(N2-R10) */
+  async function handleDelete(document: SopDocument) {
+    try {
+      const impact = await getDocumentImpact(document.id);
+      if (impact.mappings > 0) setPendingDelete({ document, mappings: impact.mappings });
+      else await removeDocument(document);
+    } catch (error) {
+      handleWriteError(error);
+    }
+  }
+
+  if (docs.documents === null) {
+    if (docs.error !== null) return <LoadError error={docs.error} onRetry={docs.reload} testId="documents-load-error" />;
+    return <div className="px-[var(--pad)] py-6" data-testid="documents-loading"><span className="sk h-24" aria-hidden /></div>;
+  }
+  const documents = docs.documents;
+
+  return (
+    <div className="grid gap-3 px-[var(--pad)] py-4" data-testid="documents-board">
+      {documents.length === 0 && uploads.length === 0 && (
+        <EmptyState icon={Files} compact testId="documents-empty" title={t("stage.documents.emptyTitle")} body={canWrite ? t("stage.documents.emptyBody") : undefined} />
+      )}
+      <div className="doc-columns">
+        {DOC_SIDES.map((side) => {
+          const sideDocs = documents.filter((document) => document.side === side);
+          const sideUploads = uploads.filter((item) => item.side === side);
+          return (
+            <section key={side} className="grid min-w-0 content-start gap-2" data-testid={`documents-column-${side}`}>
+              <header className="flex min-w-0 items-baseline gap-2">
+                <h2 className="text-[15px] font-semibold text-ink">{t(`documents.side.${side}`)}</h2>
+                <span className="min-w-0 truncate text-xs text-ink-3">{t(`documents.side.${side}Hint`)}</span>
+                <span className="flex-1" />
+                <span className="text-xs tabular-nums text-ink-3" data-testid={`documents-count-${side}`}>
+                  {t("documents.count", { n: sideDocs.length })}
+                </span>
+              </header>
+              {canWrite && <UploadDropBox side={side} onPick={(files) => handlePick(side, files)} />}
+              <ul className="grid gap-1.5" data-testid={`documents-list-${side}`}>
+                {sideDocs.map((document) => (
+                  <DocumentRow
+                    key={document.id}
+                    document={document}
+                    canWrite={canWrite}
+                    onSave={(change) => saveDocument(document, change)}
+                    onDelete={() => void handleDelete(document)}
+                  />
+                ))}
+                {sideUploads.map((item) => (
+                  <UploadRow key={item.id} item={item} onDismiss={() => setUploads((prev) => prev.filter((other) => other.id !== item.id))} />
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+      </div>
+      {pendingDelete && (
+        <ConfirmModal
+          title={t("documents.deleteTitle")}
+          target={pendingDelete.document.file_name}
+          summary={t("documents.deleteSummary", { n: pendingDelete.mappings })}
+          confirmLabel={t("documents.delete")}
+          confirmIcon={Trash2}
+          danger
+          busy={isDeleting}
+          testId="documents-delete-confirm"
+          onConfirm={() => void removeDocument(pendingDelete.document)}
+          onClose={() => setPendingDelete(null)}
+        />
+      )}
+    </div>
+  );
+}

@@ -1,20 +1,15 @@
 """DOCX 구조 신호 — 번호 범위·목차·띠 표·표 꼴·안쪽 표 자리·문장 속 그림 자리를 블록·표의 signals에 남기고, 띠 표 번호로 절 경로를 잡는다."""
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import select, update
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sop.extract import docx_reader
 from app.sop.extract.docx_reader import read_docx
-from app.sop.extract.types import EXTRACTOR_VERSION, ExtractResult
-from app.sop.models import Extraction, SourceBlock, SourceTable
+from app.sop.extract.types import ExtractResult
 from app.sop.segment import INLINE_SIGNAL, read_figure_inline
-from tests.access_helpers import run_in_session
 from tests.docx_factory import (
-    TINY_PNG, build_docx, make_drawing_run, make_grid_table, make_list, make_row, make_style, numbered, p,
+    TINY_PNG, build_docx, make_abstract, make_drawing_run, make_grid_table, make_levels, make_list, make_row, make_style, numbered,
+    p,
 )
-from tests.sop_helpers import create_bundle, get_view, upload
 from tests.test_sop_docx_reader import LIMITS, TEMPLATE_HEADING_LIST, TEMPLATE_HEADING_STYLES
 
 # 띠 표 열 폭 0.9 / 0.4 / 8.0 cm, 작업 표 2.8 / 14.2 cm (twip, 1 cm = 567)
@@ -40,9 +35,9 @@ def test_auto_number_label_range_is_kept_with_its_source() -> None:
     result = _read(body, numbering=TEMPLATE_HEADING_LIST, styles=TEMPLATE_HEADING_STYLES)
 
     assert _signals(result) == [
-        ("1. 가", {"numbers": [[0, 2, "auto"]]}),
-        ("1.1. 나", {"numbers": [[0, 4, "auto"]]}),
-        ("1.1.1. 다", {"numbers": [[0, 6, "auto"]]}),
+        ("1. 가", {"numbers": [[0, 2, "auto"]], "style": "SYN Text 1"}),
+        ("1.1. 나", {"numbers": [[0, 4, "auto"]], "style": "SYN Text 2"}),
+        ("1.1.1. 다", {"numbers": [[0, 6, "auto"]], "style": "SYN Text 3"}),
     ]
 
 
@@ -70,8 +65,8 @@ def test_same_number_typed_after_the_auto_label_is_one_number() -> None:
     result = _read(body, numbering=TEMPLATE_HEADING_LIST, styles=TEMPLATE_HEADING_STYLES)
 
     assert _signals(result)[1:] == [
-        ("1.1. 1.1 목적", {"numbers": [[0, 8, "auto"]]}),
-        ("1.2. 9.9 다른 번호", {"numbers": [[0, 4, "auto"]]}),
+        ("1.1. 1.1 목적", {"numbers": [[0, 8, "auto"]], "style": "SYN Text 2"}),
+        ("1.2. 9.9 다른 번호", {"numbers": [[0, 4, "auto"]], "style": "SYN Text 2"}),
     ]
 
 
@@ -217,37 +212,8 @@ def test_toc_style_content_control_and_dot_leaders_are_separate_reasons() -> Non
 def test_toc_reasons_are_only_read_in_the_body() -> None:
     result = _read(p("본문 문장이다."), headers=[p("머리말 ........ 1", "TOC1")], styles=make_style("TOC1", "toc 1"))
 
-    assert _signals(result) == [("본문 문장이다.", {}), ("머리말 ........ 1", {})]
-
-
-def test_upload_stores_signals_and_leaves_plain_blocks_null(client: TestClient) -> None:
-    bundle = create_bundle(client)
-    body = _band("7.4", "필터 교체 (Filter change)") + p("필터를 교체한다.") + p("1.1. 덮개를 연다.")
-
-    response = upload(client, bundle["id"], build_docx(body), "SYNTHETIC_Band_Table.docx")
-
-    assert response.status_code == 201, response.text
-    document_id = response.json()["id"]
-
-    async def _load(session: AsyncSession) -> tuple[str, list, list]:
-        extraction = (await session.scalars(select(Extraction).where(Extraction.document_id == document_id))).one()
-        blocks = await session.execute(
-            select(SourceBlock.text, SourceBlock.section_label, SourceBlock.signals)
-            .where(SourceBlock.extraction_id == extraction.id).order_by(SourceBlock.seq)
-        )
-        tables = await session.scalars(select(SourceTable.signals).where(SourceTable.extraction_id == extraction.id))
-        return extraction.extractor_version, [tuple(row) for row in blocks], list(tables)
-
-    version, blocks, tables = run_in_session(_load)
-    assert version == EXTRACTOR_VERSION == "9"
-    assert blocks == [
-        ("7.4", "7.4", {"numbers": [[0, 3, "cell"]]}),
-        ("", "7.4", None),
-        ("필터 교체 (Filter change)", "7.4", None),
-        ("필터를 교체한다.", "7.4", None),
-        ("1.1. 덮개를 연다.", "7.4", {"numbers": [[0, 4, "typed"]]}),
-    ]
-    assert tables == [{"widths": BAND_WIDTHS, "band": {"number": "7.4", "level": 2}}]
+    # 머리말 문단에는 목차 까닭이 없고 스타일 이름만 남는다(추출기 11)
+    assert _signals(result) == [("본문 문장이다.", {}), ("머리말 ........ 1", {"style": "toc 1"})]
 
 
 ICON = {"icon.png": TINY_PNG}
@@ -297,8 +263,9 @@ def test_figure_only_paragraph_has_no_place_because_it_has_no_text_block() -> No
 
     result = _read(body, media=ICON)
 
+    # 자리(inline)는 없고 크기(size, 추출기 10부터)만 있다
     assert [(block.kind, block.signals) for block in result.blocks] == [
-        ("paragraph", {}), ("figure", {}), ("paragraph", {}),
+        ("paragraph", {}), ("figure", {"size": {"cx": 914400, "cy": 914400}}), ("paragraph", {}),
     ]
 
 
@@ -332,39 +299,45 @@ def test_figures_in_a_table_cell_keep_their_place_in_the_cell_text() -> None:
     assert _figure_spots(result) == [("지  참", 12), ("조\n\n1", 16), ("서명", 22)]
 
 
-def test_view_anchors_figure_blocks_to_their_host_text_block_and_old_extractions_give_none(client: TestClient) -> None:
-    bundle = create_bundle(client)
-    body = (
-        f"<w:p>{_run('저장 단추')}{_icon()}{_run('를 누른다.')}</w:p>"
-        + f"<w:p>{_icon()}</w:p>"
-        + make_grid_table(1, make_row([f"<w:p>{_run('기록지 ')}{_icon()}{_icon()}{_run(' 참조')}</w:p>"]))
-    )
-    response = upload(client, bundle["id"], build_docx(body, media=ICON), "SYNTHETIC_Figure_Anchor.docx")
-    assert response.status_code == 201, response.text
-    document_id = response.json()["id"]
+def test_style_name_is_kept_as_written_on_paragraphs_and_cells() -> None:
+    # 추출기 11 — 스타일 이름은 적힌 대소문자 그대로, 스타일이 없는 문단 · 칸에는 신호가 없다. 칸은 글이 있는 첫 문단의 것
+    styles = make_style("StepKor", "SYN_Process Step [Kor]") + make_style("Body", "SYN_Text contents") + make_style("Long", "x" * 300)
+    cell = p("", "Body") + p("저울을 켠다", "StepKor") + p("설명", "Body")
+    body = p("제목", "StepKor") + p("맨 문단") + p("긴 이름", "Long") + p("모르는 스타일", "Ghost") + make_grid_table(2, make_row([cell, "맨 칸"]))
 
-    blocks = get_view(client, bundle["id"], document_id)["blocks"]
+    result = _read(body, styles=styles)
 
-    texts = {block["id"]: block["text"] for block in blocks}
-    spots = [
-        (texts[anchor["block_id"]], texts[anchor["block_id"]][anchor["at"] - 2:anchor["at"] + 2])
-        if (anchor := block["anchor"]) is not None else None
-        for block in blocks if block["kind"] == "figure"
+    assert [(block.text, block.signals.get("style")) for block in result.blocks] == [
+        ("제목", "SYN_Process Step [Kor]"),
+        ("맨 문단", None),
+        ("긴 이름", "x" * docx_reader.STYLE_NAME_MAX_CHARS),
+        ("모르는 스타일", "Ghost"),  # styles.xml에 없는 스타일은 styleId가 이름이다
+        ("\n저울을 켠다\n설명", "SYN_Process Step [Kor]"),
+        ("맨 칸", None),
     ]
-    # 칸 안 두 그림은 모두 칸 블록을 가리킨다(둘째 그림의 바로 앞 블록은 첫 그림이다)
-    assert spots == [("저장 단추를 누른다.", "단추를 "), None, ("기록지  참조", "지  참"), ("기록지  참조", "지  참")]
-    assert {block["kind"] for block in blocks if block["anchor"] is not None} == {"figure"}
 
-    async def _drop_signals(session: AsyncSession) -> None:
-        # 추출기 6까지의 추출 — 그림 블록에 자리 신호가 없다
-        extraction_ids = select(Extraction.id).where(Extraction.document_id == document_id)
-        await session.execute(
-            update(SourceBlock)
-            .where(SourceBlock.extraction_id.in_(extraction_ids), SourceBlock.kind == "figure")
-            .values(signals=None)
-        )
-        await session.commit()
 
-    run_in_session(_drop_signals)
-    old_blocks = get_view(client, bundle["id"], document_id)["blocks"]
-    assert [block["anchor"] for block in old_blocks] == [None] * len(old_blocks)
+def test_auto_number_of_an_empty_paragraph_is_kept_as_a_signal_only() -> None:
+    # 추출기 11 — 글 없는 번호 문단은 번호를 글에 붙이지 않고(블록 글 · 차례는 그대로) 번호 글자만 신호로 남긴다.
+    # 칸 안이면 그 칸 블록의 empty_labels, 본문 문단이면 제 블록이 없어 뒤 블록의 labels_before. 글머리표는 남기지 않는다
+    lists = (
+        make_abstract(1, make_levels([("decimal", "Chapter %1.", None, 1), ("decimal", "%1.%2.", None, 1)]), [1])
+        + make_abstract(2, make_levels([("decimal", "Appendix %1.", None, 1)]), [2])
+        + make_list(3, [("bullet", "")], [4])
+    )
+    head = numbered("", 1)
+    step = numbered("", 1, level=1, style="Step") + p("이름 아래 글")
+    body = (
+        make_grid_table(1, make_row([head]) + make_row([step]) + make_row([numbered("", 4) + p("글머리표 아래")]))
+        + numbered("", 2, style="AppT") + numbered("", 4) + p("부록의 글") + p("다음 글")
+    )
+
+    result = _read(body, numbering=lists, styles=make_style("Step", "SYN_Process Step [Kor]") + make_style("AppT", "SYN_Appendix title_Kor"))
+
+    assert _signals(result) == [
+        ("", {"empty_labels": [[0, "Chapter 1.", ""]]}),
+        ("\n이름 아래 글", {"paras": [0, 1], "empty_labels": [[0, "1.1.", "SYN_Process Step [Kor]"]]}),
+        ("\n글머리표 아래", {"paras": [0, 1]}),
+        ("부록의 글", {"labels_before": [["Appendix 1.", "SYN_Appendix title_Kor"]]}),
+        ("다음 글", {}),
+    ]

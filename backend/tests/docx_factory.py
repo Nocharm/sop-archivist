@@ -60,6 +60,62 @@ def numbered(text: str, num_id: int, level: int = 0, style: str | None = None) -
     return f"<w:p><w:pPr>{p_style}{num_pr}</w:pPr>{run}</w:p>"
 
 
+# 변경 추적 표지의 공통 속성 — 합성 작성자 · 고정 시각(id는 요소마다 다르게 준다)
+_TRACK_IDS = itertools.count(100)
+
+
+def _track_attrs() -> str:
+    return f'w:id="{next(_TRACK_IDS)}" w:author="SYNTHETIC" w:date="2026-12-01T00:00:00Z"'
+
+
+def run(text: str, r_pr: str = "") -> str:
+    """글자 run 하나 — r_pr는 w:rPr 안에 넣을 XML."""
+    props = f"<w:rPr>{r_pr}</w:rPr>" if r_pr else ""
+    return f'<w:r>{props}<w:t xml:space="preserve">{escape(text)}</w:t></w:r>'
+
+
+def inserted(text: str) -> str:
+    """변경 추적 삽입 run(w:ins로 감쌈)."""
+    return f"<w:ins {_track_attrs()}>{run(text)}</w:ins>"
+
+
+def deleted(text: str) -> str:
+    """변경 추적 지움 run(w:del 안의 w:delText)."""
+    return f'<w:del {_track_attrs()}><w:r><w:delText xml:space="preserve">{escape(text)}</w:delText></w:r></w:del>'
+
+
+def mark(kind: str) -> str:
+    """문단 기호 · 행 표지의 변경 추적 요소 — kind는 ins · del · moveFrom · moveTo."""
+    return f"<w:{kind} {_track_attrs()}/>"
+
+
+def tracked_paragraph(content_xml: str, *, mark_kind: str | None = None, num_id: int | None = None) -> str:
+    """문단 하나 — mark_kind면 문단 기호가 그 변경 추적이다(w:pPr/w:rPr/w:<kind>), num_id면 자동 번호."""
+    num_pr = f'<w:numPr><w:ilvl w:val="0"/><w:numId w:val="{num_id}"/></w:numPr>' if num_id is not None else ""
+    r_pr = f"<w:rPr>{mark(mark_kind)}</w:rPr>" if mark_kind else ""
+    p_pr = f"<w:pPr>{num_pr}{r_pr}</w:pPr>" if num_pr or r_pr else ""
+    return f"<w:p>{p_pr}{content_xml}</w:p>"
+
+
+def move_range(kind: str, name: str, inner_xml: str) -> str:
+    """이동 범위 — kind는 moveFrom · moveTo, 같은 name의 두 범위가 이동 하나다."""
+    range_id = next(_TRACK_IDS)
+    return (
+        f'<w:{kind}RangeStart w:id="{range_id}" w:name="{name}" w:author="SYNTHETIC" w:date="2026-12-01T00:00:00Z"/>'
+        f'{inner_xml}<w:{kind}RangeEnd w:id="{range_id}"/>'
+    )
+
+
+def moved_paragraph(kind: str, text: str) -> str:
+    """이동 전(moveFrom) · 이동 뒤(moveTo) 문단 — 글과 문단 기호가 모두 그 이동이다."""
+    return tracked_paragraph(f"<w:{kind} {_track_attrs()}>{run(text)}</w:{kind}>", mark_kind=kind)
+
+
+def format_changed(text: str) -> str:
+    """서식 바꿈 기록이 붙은 run — 굵게로 바뀌었고 옛 서식(빈 rPr)이 w:rPrChange에 남았다."""
+    return run(text, f"<w:b/><w:rPrChange {_track_attrs()}><w:rPr/></w:rPrChange>")
+
+
 def make_list(abstract_id: int, levels: Sequence[tuple[str, str]], num_ids: Sequence[int], extra: str = "") -> str:
     """목록 정의 하나와 그것을 쓰는 num들 — levels는 수준 0부터 (numFmt, lvlText). extra는 abstractNum에 더 넣을 XML."""
     level_xml = "".join(
@@ -161,18 +217,34 @@ def get_media_rel_id(name: str) -> str:
     return "rIdMedia_" + name.replace(".", "_")
 
 
-def make_drawing_run(media_name: str) -> str:
-    """media_name 그림을 담은 인라인 그림 run — 문단 안에 넣어 쓴다."""
+def make_drawing_run(media_name: str, *, cx: int = 914400, cy: int = 914400, anchor: bool = False) -> str:
+    """media_name 그림을 담은 그림 run — 문단 안에 넣어 쓴다. 크기는 EMU(기본 1인치), anchor면 떠 있는 그림(wp:anchor)."""
     n = next(_drawing_ids)
+    holder = (
+        '<wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="1" behindDoc="0" '
+        'locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>'
+        '<wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>'
+        '<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>'
+        if anchor
+        else '<wp:inline distT="0" distB="0" distL="0" distR="0">'
+    )
+    wrap = "<wp:wrapNone/>" if anchor else ""
     return (
-        '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">'
-        f'<wp:extent cx="914400" cy="914400"/><wp:docPr id="{n}" name="Picture {n}"/>'
+        f'<w:r><w:drawing>{holder}<wp:extent cx="{cx}" cy="{cy}"/>{wrap}<wp:docPr id="{n}" name="Picture {n}"/>'
         '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
         f'<pic:pic><pic:nvPicPr><pic:cNvPr id="{n}" name="{escape(media_name)}"/><pic:cNvPicPr/></pic:nvPicPr>'
         f'<pic:blipFill><a:blip r:embed="{get_media_rel_id(media_name)}"/><a:stretch><a:fillRect/></a:stretch>'
-        '</pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="914400"/></a:xfrm>'
+        f'</pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>'
         '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>'
-        "</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"
+        f"</a:graphicData></a:graphic></{'wp:anchor' if anchor else 'wp:inline'}></w:drawing></w:r>"
+    )
+
+
+def make_vml_picture_run(media_name: str, style: str) -> str:
+    """옛 VML 그림 run(w:pict/v:shape) — style은 v:shape의 style 글("width:28.35pt;height:28.35pt")."""
+    return (
+        f'<w:r><w:pict><v:shape id="_x0000_i{next(_drawing_ids)}" type="#_x0000_t75" style="{escape(style)}">'
+        f'<v:imagedata r:id="{get_media_rel_id(media_name)}" o:title=""/></v:shape></w:pict></w:r>'
     )
 
 

@@ -1,431 +1,395 @@
-// Assign 모델 - 묶음 합치기, 함께 확정되는 것, 한/영 짝 자동, 추천 섞기, 출처 없는 New, 확대·폭 범위.
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import type { Decision, Group, GroupTarget, GroupUnit, NewCandidate, WrittenSentence } from "./api-sop";
+import type { AsisDocument, GroupState, MappingRow, Mappings, ResolvedTarget, TobeDocument, TobeNode } from "./api-assign";
 import {
-  addPartnerTargets,
-  buildCellPlaces,
-  buildLinkPairs,
-  listLinkableRows,
-  buildRecommendations,
-  canMakeOtherLanguage,
-  clampSplit,
-  isSingleDrop,
-  clampZoom,
-  dropHiddenRecommendations,
-  findLinkPartners,
-  isRecommendationPicked,
-  listCoConfirmed,
-  readConfirmBlockKey,
-  listSiblingPlaces,
-  listUnlinkRemainder,
-  listUnsourced,
-  mergeGroups,
-  pickDrawnLinks,
-  pickNearby,
-  readLinkCardTarget,
-  readPickedRow,
-  readTableLabel,
-  stepZoom,
-  type Recommendation,
+  EMPTY_PICK,
+  applyMappingWrite,
+  buildClearCommand,
+  buildDocumentChip,
+  buildGroupChip,
+  buildLineChip,
+  buildMappingView,
+  buildNodeIndex,
+  buildRemoveTargetCommand,
+  buildSendCommand,
+  buildTobeRows,
+  clickGroup,
+  clickLine,
+  countDocumentProgress,
+  countGroupsByNode,
+  countProgress,
+  extendPick,
+  filterGroupEntries,
+  filterPhrases,
+  findNextUnassigned,
+  formatNodeLabel,
+  formatNodeLabelWithDoc,
+  keepVisiblePick,
+  listGroupEntries,
+  listPendingGroupIds,
+  listPendingPicks,
+  listPickSources,
+  moveCursor,
+  pickGroup,
+  readStartPick,
+  type AssignCommand,
 } from "./assign-model";
-import type { Destination, DestinationOption } from "./classify-model";
-import { buildCellOwners } from "./classify-model";
-import { interpolateMessage } from "./i18n";
-import { MESSAGES } from "./i18n-messages";
 
-function makeDecision(status: Decision["status"]): Decision {
-  return { disposition: "assigned", move_target_code: "", reason: "", status, hold_reason: "", confirmed_by: null, confirmed_at: null, revision: 1 };
-}
-
-function makeUnit(id: number, status: Decision["status"]): GroupUnit {
-  return { unit_id: id, display_id: `OLD-1-${id}`, document_id: 1, kind: "sentence", lang: "ko", text: `원문 ${id}`, group_id: null, decision: makeDecision(status), cell_unit_ids: [] };
-}
-
-function makeTarget(id: number, extra: Partial<GroupTarget> = {}): GroupTarget {
-  return {
-    id, target_doc_id: 9, slot_key: null, wi_step: null, wi_part: null, section_path: "", order_index: 0, lang: "ko", kind: "sentence",
-    confirmed_text: `문장 ${id}`, ai_text: "", change_type: null, origin: "new_doc", new_unit_id: null, translation_source_unit_id: null, parent_target_id: null, cell_row: null, cell_col: null,
-    grid: null, status: "ai_suggested", hold_reason: "", remark: "", warnings: [], source_unit_ids: [], group_id: null, revision: 1, indent_level: 0, ...extra,
-  };
-}
-
-function makeWritten(id: number, extra: Partial<WrittenSentence> = {}): WrittenSentence {
-  return {
-    target_id: id, target_doc_id: 9, doc_code: "WI-04", section_path: "1. 준비", order_index: id, lang: "ko", kind: "sentence", text: `문장 ${id}`,
-    status: "unassigned", change_type: null, source_unit_ids: [], partner_target_id: null, remark: "", revision: 1, ...extra,
-  };
-}
-
-describe("mergeGroups", () => {
-  it("joins groups without repeating units or targets", () => {
-    const merged = mergeGroups([
-      { units: [makeUnit(10, "unassigned")], targets: [makeTarget(71)] },
-      { units: [makeUnit(10, "unassigned"), makeUnit(11, "confirmed")], targets: [makeTarget(71), makeTarget(72)] },
-    ]);
-    expect(merged.units.map((unit) => unit.unit_id)).toEqual([10, 11]);
-    expect(merged.targets.map((target) => target.id)).toEqual([71, 72]);
-  });
+const node = (id: number, parent_id: number | null, level: TobeNode["level"], label: string, title = "", head_text = ""): TobeNode => ({
+  id, parent_id, path: `p${id}`, level, label, title, title_fallback: false, is_section: level !== "chapter", n_lines: 1, head_text,
 });
+const WI: TobeDocument = {
+  id: 50, doc_no: "WI-QA-0201", version: "1.0", title: "Balance", kind: "WI",
+  nodes: [node(1, null, "chapter", "Chapter 2", "Weighing"), node(2, 1, "step", "2.1", "Record", "Record the weight."), node(3, 2, "line", "A"), node(4, null, "chapter", "Chapter 3", "Cleanup")],
+};
+const SOP: TobeDocument = {
+  id: 51, doc_no: "SOP-QA-0301", version: "2.0", title: "Deviations", kind: "SOP",
+  nodes: [node(10, null, "clause", "6", "Procedures"), node(11, 10, "clause", "6.1", "Deviations", "Report any deviation."), node(12, 11, "clause", "6.1.2", "Retention")],
+};
+const INDEX = buildNodeIndex([WI, SOP]);
 
-describe("listCoConfirmed", () => {
-  it("lists the unconfirmed things outside the row that one confirm will settle", () => {
-    const group: Group = {
-      units: [makeUnit(10, "ai_suggested"), makeUnit(11, "ai_suggested"), makeUnit(12, "confirmed")],
-      targets: [makeTarget(72), makeTarget(73), makeTarget(74, { status: "confirmed" })],
-    };
-    expect(listCoConfirmed(group, [10], [72])).toEqual([
-      { kind: "unit", id: 11, label: "OLD-1-11" },
-      { kind: "target", id: 73, label: "문장 73" },
-    ]);
-  });
+const target = (node_id: number | null, via: ResolvedTarget["via"], kind: ResolvedTarget["kind"] = "node", mapping_id = 1): ResolvedTarget => ({ kind, node_id, via, mapping_id });
+const state = (id: number, name: GroupState["state"], targets: ResolvedTarget[] = [], line_targets: GroupState["line_targets"] = null, document_id = 1): GroupState => ({
+  id, document_id, state: name, targets, line_targets,
 });
+const states = (...list: GroupState[]) => new Map(list.map((item) => [item.id, item]));
 
-describe("listCoConfirmed with a table cell (F5)", () => {
-  it("shows the table as one line with the count of the other open cells that confirm with it", () => {
-    const table = makeTarget(90, { kind: "table", confirmed_text: "" });
-    const cell = (id: number, extra: Partial<GroupTarget> = {}) => makeTarget(id, { parent_target_id: 90, cell_row: 0, cell_col: id - 91, ...extra });
-    const caption = makeTarget(95, { parent_target_id: 90, cell_row: null });
-    const group: Group = { units: [makeUnit(10, "unassigned")], targets: [table, cell(91), cell(92), cell(93), cell(94, { status: "confirmed" }), caption] };
-    expect(listCoConfirmed(group, [10], [91])).toEqual([{ kind: "table", id: 90, label: "", cells: 2 }]);
-  });
+const line = (id: number, text: string, extra: Partial<AsisDocument["groups"][number]["lines"][number]> = {}) => ({
+  id, kind: "sentence" as const, lang: "en" as const, text, number: null, icon_tokens: [], block_seq: id, xml_path: "", ...extra,
 });
+const DOCS: AsisDocument[] = [
+  {
+    id: 1, doc_no: "SOP-QA-0101", version: "1.0", title: "Balance use",
+    groups: [
+      { id: 101, key: "7.4.1", heading_text: "Check the calibration", n_content_lines: 1, lines: [line(1001, "7.4.1 Check the calibration.")] },
+      { id: 102, key: "7.4.2", heading_text: "Zero the balance", n_content_lines: 2, lines: [line(1002, "7.4.2 Zero the balance."), line(1003, "Wait until stable.")] },
+      { id: 103, key: "7.5", heading_text: "Record the result", n_content_lines: 1, lines: [line(1004, "7.5 Record the result.")] },
+    ],
+  },
+  { id: 2, doc_no: "SOP-QA-0102", version: "1.0", title: "Cleaning", groups: [{ id: 201, key: "8.1", heading_text: "Report any deviation", n_content_lines: 1, lines: [line(2001, "8.1 Report any deviation.")] }] },
+];
+const ORDER = [101, 102, 103, 201];
 
-describe("addPartnerTargets", () => {
-  const written = new Map([
-    [72, makeWritten(72, { partner_target_id: 82 })],
-    [82, makeWritten(82, { lang: "en", partner_target_id: 72 })],
-    [73, makeWritten(73)],
-  ]);
-
-  it("always picks the New partner too, whatever languages the row has", () => {
-    expect(addPartnerTargets([72], written)).toEqual([72, 82]);
-    expect(addPartnerTargets([82], written)).toEqual([82, 72]);
+describe("listGroupEntries · filters", () => {
+  it("flattens documents into one order", () => {
+    expect(listGroupEntries(DOCS).map((entry) => [entry.document.id, entry.group.id])).toEqual([[1, 101], [1, 102], [1, 103], [2, 201]]);
   });
 
-  it("adds nothing when the sentence has no partner or the partner is already picked", () => {
-    expect(addPartnerTargets([73], written)).toEqual([73]);
-    expect(addPartnerTargets([72, 82], written)).toEqual([72, 82]);
-  });
-});
-
-describe("buildRecommendations", () => {
-  const similar = (id: number): NewCandidate => ({ target_id: id, target_doc_id: 9, doc_code: "WI-04", section_path: "", text: `문장 ${id}`, basis: "text" });
-
-  it("puts same-text places first, then AI links and AI places, then similar sentences, without repeats (F6-R3)", () => {
-    const recs = buildRecommendations({
-      aiLinks: [{ targetIds: [72, 73], why: "나눔" }],
-      aiPlaces: [{ destination: { kind: "slot", docId: 6, slotKey: "scope" }, why: "범위" }, { destination: { kind: "delete" }, why: "대응 없음" }],
-      identical: [[75]],
-      similar: [similar(75), similar(76)],
-    });
-    expect(recs.map((rec) => [rec.source, rec.destination])).toEqual([
-      ["identical", { kind: "link", targetIds: [75] }],
-      ["ai", { kind: "link", targetIds: [72, 73] }],
-      ["ai", { kind: "slot", docId: 6, slotKey: "scope" }],
-      ["ai", { kind: "delete" }],
-      ["similar", { kind: "link", targetIds: [76] }],
-    ]);
-  });
-
-  it("makes one card with every New place of a one-to-many same text (F6-R2)", () => {
-    const recs = buildRecommendations({ aiLinks: [{ targetIds: [75, 77], why: "" }], aiPlaces: [], identical: [[75, 77], [79]], similar: [similar(77)] });
-    expect(recs.map((rec) => [rec.source, rec.destination])).toEqual([
-      ["identical", { kind: "link", targetIds: [75, 77] }],
-      ["identical", { kind: "link", targetIds: [79] }],
-      ["similar", { kind: "link", targetIds: [77] }],
-    ]);
-  });
-
-  it("puts the slot heading of an AI slot first on a band heading row (F12 G5)", () => {
-    const slot = { kind: "slot", docId: 6, slotKey: "procedures.p1" } as const;
-    const input = { aiLinks: [], aiPlaces: [{ destination: slot, why: "절 제목" }, { destination: { kind: "delete" } as const, why: "" }], identical: [], similar: [] };
-
-    expect(buildRecommendations({ ...input, headingPlaces: true }).map((rec) => rec.destination)).toEqual([
-      { kind: "slot_heading", docId: 6, slotKey: "procedures.p1" },
-      slot,
-      { kind: "delete" },
-    ]);
-    expect(buildRecommendations(input).map((rec) => rec.destination.kind)).toEqual(["slot", "delete"]);
-  });
-
-  it("keeps at most five", () => {
-    const recs = buildRecommendations({ aiLinks: [], aiPlaces: [], identical: [], similar: [1, 2, 3, 4, 5, 6, 7].map(similar) });
-    expect(recs).toHaveLength(5);
-  });
-
-  it("shows a KO/EN New pair as one card with both sentences on a KO/EN pair row", () => {
-    // 한/영 짝 줄의 KO 조각 후보 72, EN 조각 후보 82 - 둘은 New 짝이라 어느 쪽을 골라도 같은 곳이다
-    const written = new Map([
-      [72, makeWritten(72, { partner_target_id: 82 })],
-      [82, makeWritten(82, { lang: "en", partner_target_id: 72 })],
-      [73, makeWritten(73)],
-    ]);
-    const recs = buildRecommendations(
-      { aiLinks: [], aiPlaces: [], identical: [], similar: [similar(72), similar(82), similar(73)] },
-      (ids) => addPartnerTargets(ids, written),
+  it("filters by the state the server sent and by text", () => {
+    const entries = listGroupEntries(DOCS);
+    const sent = states(
+      state(101, "assigned", [target(2, "group")]),
+      state(102, "split", [target(2, "group")], { 1002: [target(2, "group")], 1003: [target(null, "line", "deleted")] }),
+      state(103, "partial", [], { 1004: [] }),
+      state(201, "unassigned"),
     );
-    expect(recs.map((rec) => rec.destination)).toEqual([
-      { kind: "link", targetIds: [72, 82] },
-      { kind: "link", targetIds: [73] },
-    ]);
+    const ids = (filter: Parameters<typeof filterGroupEntries>[2], query = "") => filterGroupEntries(entries, sent, filter, query).map((entry) => entry.group.id);
+
+    expect(ids("all")).toEqual(ORDER);
+    expect(ids("unassigned")).toEqual([103, 201]); // 일부만 보낸 묶음도 손볼 것이 남았다
+    expect(ids("split")).toEqual([102, 103]);
+    expect(ids("deleted")).toEqual([102]); // 줄 하나가 Deleted
+    expect(ids("all", "  ZERO ")).toEqual([102]);
+    expect(ids("all", "7.4")).toEqual([101, 102]);
+    expect(ids("all", "stable")).toEqual([102]); // 줄 글에서도 찾는다
+    expect(ids("unassigned", "deviation")).toEqual([201]);
   });
 
-  it("shows the pair as one card on a one-language row too - the partner is linked as a translation", () => {
-    const written = new Map([
-      [72, makeWritten(72, { partner_target_id: 82 })],
-      [82, makeWritten(82, { lang: "en", partner_target_id: 72 })],
-    ]);
-    const recs = buildRecommendations({ aiLinks: [], aiPlaces: [], identical: [], similar: [similar(72)] }, (ids) => addPartnerTargets(ids, written));
-    expect(recs.map((rec) => rec.destination)).toEqual([{ kind: "link", targetIds: [72, 82] }]);
+  it("keeps groups with no content out of every filter but All", () => {
+    const entries = listGroupEntries(DOCS);
+    const sent = states(state(101, "empty"));
+
+    expect(filterGroupEntries(entries, sent, "unassigned", "").map((entry) => entry.group.id)).toEqual([]);
   });
 });
 
-describe("listUnsourced", () => {
-  it("keeps written sentences with no source that are not marked new", () => {
-    const rows = [
-      makeWritten(1),
-      makeWritten(2, { source_unit_ids: [10] }),
-      makeWritten(3, { change_type: "new" }),
-      makeWritten(4, { kind: "table" }),
+describe("pick", () => {
+  it("J and K move one group and stop at the ends", () => {
+    expect(moveCursor(EMPTY_PICK, ORDER, 1).cursor).toBe(101);
+    expect(moveCursor(pickGroup(101), ORDER, 1)).toEqual(pickGroup(102));
+    expect(moveCursor(pickGroup(201), ORDER, 1).cursor).toBe(201);
+    expect(moveCursor(pickGroup(101), ORDER, -1).cursor).toBe(101);
+    expect(moveCursor(pickGroup(999), ORDER, 1).cursor).toBe(101); // 사라진 커서는 처음부터
+    expect(moveCursor(EMPTY_PICK, [], 1)).toEqual(EMPTY_PICK);
+  });
+
+  it("Shift+J/K grows and shrinks the range from the anchor", () => {
+    let pick = pickGroup(102);
+    pick = extendPick(pick, ORDER, 1);
+    pick = extendPick(pick, ORDER, 1);
+    expect(pick).toMatchObject({ cursor: 201, anchor: 102, groups: [102, 103, 201] });
+    pick = extendPick(pick, ORDER, -1);
+    expect(pick.groups).toEqual([102, 103]);
+    pick = extendPick(extendPick(extendPick(pick, ORDER, -1), ORDER, -1), ORDER, -1);
+    expect(pick).toMatchObject({ cursor: 101, anchor: 102, groups: [101, 102] });
+  });
+
+  it("five groups picked with Shift+J are five group sources", () => {
+    // N9-AC4
+    const order = [1, 2, 3, 4, 5, 6];
+    let pick = pickGroup(1);
+    for (let step = 0; step < 4; step += 1) pick = extendPick(pick, order, 1);
+
+    expect(listPickSources(pick)).toEqual([1, 2, 3, 4, 5].map((id) => ({ kind: "group", id })));
+  });
+
+  it("click picks one, Shift+click a range, Ctrl+click toggles one", () => {
+    const none = { shift: false, ctrl: false };
+    let pick = clickGroup(EMPTY_PICK, ORDER, 102, none);
+    expect(pick).toEqual(pickGroup(102));
+    pick = clickGroup(pick, ORDER, 201, { shift: true, ctrl: false });
+    expect(pick.groups).toEqual([102, 103, 201]);
+    pick = clickGroup(pickGroup(103), ORDER, 101, { shift: false, ctrl: true });
+    expect(pick).toMatchObject({ cursor: 101, groups: [101, 103] }); // 목록 차례로
+    pick = clickGroup(pick, ORDER, 101, { shift: false, ctrl: true });
+    expect(pick).toMatchObject({ cursor: 103, groups: [103] });
+    expect(clickGroup(pick, ORDER, 103, { shift: false, ctrl: true })).toEqual(EMPTY_PICK);
+  });
+
+  it("clicking lines picks lines of one group, and they become the sources", () => {
+    const lines = [1002, 1003];
+    let pick = clickLine(pickGroup(101), 102, lines, 1002, { shift: false, ctrl: false });
+    expect(pick).toMatchObject({ cursor: 102, groups: [102], lines: [1002] });
+    expect(listPickSources(pick)).toEqual([{ kind: "line", id: 1002 }]);
+    pick = clickLine(pick, 102, lines, 1003, { shift: true, ctrl: false });
+    expect(pick.lines).toEqual([1002, 1003]);
+    pick = clickLine(pick, 102, lines, 1002, { shift: false, ctrl: true });
+    expect(pick.lines).toEqual([1003]);
+    // 묶음을 옮기면 줄 고름은 비고 묶음이 대상이다
+    expect(listPickSources(moveCursor(pick, ORDER, 1))).toEqual([{ kind: "group", id: 103 }]);
+  });
+
+  it("drops what a filter hid from the pick", () => {
+    const pick = { ...pickGroup(102), groups: [101, 102, 103] };
+
+    expect(keepVisiblePick(pick, [102, 103]).groups).toEqual([102, 103]);
+    expect(keepVisiblePick(pick, [101, 103])).toEqual(EMPTY_PICK);
+    expect(keepVisiblePick(pick, ORDER)).toBe(pick);
+  });
+});
+
+describe("findNextUnassigned", () => {
+  const sent = states(state(101, "unassigned"), state(102, "assigned"), state(103, "unassigned"), state(201, "unassigned"));
+
+  it("takes the next unassigned group after the cursor, into the next document, without wrapping", () => {
+    expect(findNextUnassigned(ORDER, sent, 101, new Set())).toBe(103);
+    expect(findNextUnassigned(ORDER, sent, 103, new Set())).toBe(201);
+    expect(findNextUnassigned(ORDER, sent, 201, new Set())).toBeNull();
+    expect(findNextUnassigned(ORDER, sent, null, new Set())).toBe(101);
+  });
+
+  it("skips what was just sent - the last state received still says unassigned", () => {
+    // 착수 결정 K2: 다음 미배정은 마지막으로 받은 상태로 고르고 방금 보낸 것은 건너뛴다
+    expect(findNextUnassigned(ORDER, sent, 101, new Set([103]))).toBe(201);
+    expect(findNextUnassigned(ORDER, sent, 101, new Set([103, 201]))).toBeNull();
+  });
+
+  it("does not stop on partial, split or empty groups", () => {
+    const mixed = states(state(101, "partial"), state(102, "split"), state(103, "empty"), state(201, "unassigned"));
+
+    expect(findNextUnassigned(ORDER, mixed, null, new Set())).toBe(201);
+  });
+});
+
+describe("node labels · tree rows", () => {
+  it("joins a step with its chapter and leaves the rest as labelled", () => {
+    expect(formatNodeLabel(2, INDEX)).toBe("Chapter 2 › 2.1");
+    expect(formatNodeLabel(1, INDEX)).toBe("Chapter 2");
+    expect(formatNodeLabel(12, INDEX)).toBe("6.1.2");
+    expect(formatNodeLabelWithDoc(2, INDEX)).toBe("WI-QA-0201 › Chapter 2 › 2.1");
+    expect(formatNodeLabel(999, INDEX)).toBe("#999");
+  });
+
+  it("hides line nodes and indents by depth", () => {
+    const rows = buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "", closedDocuments: new Set() });
+
+    expect(rows.map((row) => (row.type === "document" ? row.document.doc_no : `${row.info.depth}:${row.info.node.label}`))).toEqual([
+      "WI-QA-0201", "0:Chapter 2", "1:2.1", "0:Chapter 3", "SOP-QA-0301", "0:6", "1:6.1", "2:6.1.2",
+    ]);
+  });
+
+  it("keeps only the chosen documents, folds closed ones and searches titles and first lines", () => {
+    const rows = (view: Partial<Parameters<typeof buildTobeRows>[2]>) =>
+      buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "", closedDocuments: new Set(), ...view }).map((row) => (row.type === "document" ? row.document.id : row.info.node.id));
+
+    expect(rows({ documentIds: new Set([51]) })).toEqual([51, 10, 11, 12]);
+    expect(rows({ closedDocuments: new Set([50]) })).toEqual([50, 51, 10, 11, 12]);
+    expect(rows({ query: "deviation" })).toEqual([51, 11]); // 제목 · 첫 줄
+    expect(rows({ query: "2.1" })).toEqual([50, 2]);
+    expect(rows({ query: "record", closedDocuments: new Set([50]) })).toEqual([50, 2]); // 찾는 동안은 접힘을 넘는다
+    expect(rows({ query: "nothing here" })).toEqual([]);
+  });
+});
+
+describe("chips", () => {
+  it("draws the state the server sent", () => {
+    expect(buildGroupChip(undefined, undefined, INDEX).tone).toBe("unassigned");
+    expect(buildGroupChip(state(1, "unassigned"), undefined, INDEX).tone).toBe("unassigned");
+    expect(buildGroupChip(state(1, "split", [target(2, "group")]), undefined, INDEX).tone).toBe("split");
+    expect(buildGroupChip(state(1, "partial"), undefined, INDEX).tone).toBe("partial");
+    expect(buildGroupChip(state(1, "empty"), undefined, INDEX).tone).toBe("empty");
+    expect(buildGroupChip(state(1, "assigned", [target(2, "group")]), undefined, INDEX)).toEqual({ tone: "node", label: "Chapter 2 › 2.1", more: 0, inherited: null, isPending: false });
+    expect(buildGroupChip(state(1, "assigned", [target(null, "group", "deleted")]), undefined, INDEX).tone).toBe("deleted");
+    expect(buildGroupChip(state(1, "assigned", [target(null, "group", "na")]), undefined, INDEX).tone).toBe("na");
+  });
+
+  it("shortens to the first label and +n for several targets", () => {
+    // N9-AC5: → 2.1 +1
+    const chip = buildGroupChip(state(1, "assigned", [target(2, "group"), target(12, "group")]), undefined, INDEX);
+
+    expect([chip.label, chip.more]).toEqual(["2.1", 1]);
+  });
+
+  it("marks what a group inherits from its document as inherited", () => {
+    // N9-AC2
+    expect(buildGroupChip(state(1, "assigned", [target(1, "document")]), undefined, INDEX)).toMatchObject({ label: "Chapter 2", inherited: "document" });
+    expect(buildGroupChip(state(1, "assigned", [target(2, "group")]), undefined, INDEX).inherited).toBeNull();
+  });
+
+  it("shows the picked target before the answer comes, and the old chip dimmed while a clear waits", () => {
+    const before = state(1, "assigned", [target(1, "document")]);
+
+    expect(buildGroupChip(before, { mode: "set", targets: [{ kind: "node", node_id: 2 }] }, INDEX)).toEqual({ tone: "node", label: "Chapter 2 › 2.1", more: 0, inherited: null, isPending: true });
+    expect(buildGroupChip(state(1, "unassigned"), { mode: "set", targets: [{ kind: "deleted" }] }, INDEX)).toMatchObject({ tone: "deleted", isPending: true });
+    // 또 보내기: 자기 행 뒤에 붙는다 - 물려받은 것은 자기 행이 아니다
+    expect(buildGroupChip(state(1, "assigned", [target(2, "group")]), { mode: "add", targets: [{ kind: "node", node_id: 12 }] }, INDEX)).toMatchObject({ label: "2.1", more: 1, isPending: true });
+    expect(buildGroupChip(before, { mode: "add", targets: [{ kind: "node", node_id: 12 }] }, INDEX)).toMatchObject({ label: "6.1.2", more: 0, isPending: true });
+    expect(buildGroupChip(before, { mode: "clear", targets: [] }, INDEX)).toMatchObject({ label: "Chapter 2", inherited: "document", isPending: true });
+  });
+
+  it("gives each line the targets the server resolved for it", () => {
+    // N9-AC3: 묶음에서 물려받은 줄은 흐린 칩, 따로 보낸 줄은 자기 칩
+    const split = state(1, "split", [target(2, "group")], { 1002: [target(2, "group")], 1003: [target(4, "line")] });
+
+    expect(buildLineChip(split, 1002, undefined, INDEX)).toMatchObject({ label: "Chapter 2 › 2.1", inherited: "group" });
+    expect(buildLineChip(split, 1003, undefined, INDEX)).toMatchObject({ label: "Chapter 3", inherited: null });
+    // 줄마다의 풀이가 없으면 모든 내용 줄이 묶음 머리와 같다
+    expect(buildLineChip(state(1, "assigned", [target(1, "document")]), 1002, undefined, INDEX)).toMatchObject({ label: "Chapter 2", inherited: "document" });
+    expect(buildLineChip(state(1, "unassigned"), 1002, undefined, INDEX)).toBeNull();
+    expect(buildLineChip(state(1, "unassigned"), 1002, { mode: "set", targets: [{ kind: "na" }] }, INDEX)).toMatchObject({ tone: "na", isPending: true });
+  });
+
+  it("shows a document chip only when the document itself was sent", () => {
+    expect(buildDocumentChip([], undefined, INDEX)).toBeNull();
+    expect(buildDocumentChip([target(1, "document")], undefined, INDEX)).toMatchObject({ label: "Chapter 2", isPending: false });
+    expect(buildDocumentChip([], { mode: "set", targets: [{ kind: "node", node_id: 4 }] }, INDEX)).toMatchObject({ label: "Chapter 3", isPending: true });
+  });
+});
+
+const row = (id: number, source_id: number, target_node_id: number | null, position = 0, extra = ""): MappingRow => ({
+  id, source_kind: "group", source_id, target_kind: target_node_id === null ? "deleted" : "node", target_node_id, position, justification_extra: extra,
+  change_summary: "", unchanged_override: null, origin: "human", updated_by: "qa.member", updated_at: "2026-12-04T09:00:00+09:00",
+});
+const MAPPINGS: Mappings = {
+  revision: 7,
+  rows: [row(2, 101, 12, 1), row(1, 101, 2, 0), row(3, 103, null)],
+  documents: [{ id: 1, targets: [] }, { id: 2, targets: [] }],
+  groups: [state(101, "assigned", [target(2, "group", "node", 1), target(12, "group", "node", 2)]), state(102, "unassigned"), state(103, "assigned", [target(null, "group", "deleted", 3)]), state(201, "unassigned", [], null, 2)],
+  progress: { groups: 4, assigned: 2, split: 0, partial: 0, unassigned: 2 },
+};
+
+describe("mapping view", () => {
+  it("indexes rows by source in position order and counts what the server sent", () => {
+    const view = buildMappingView(MAPPINGS);
+
+    expect(view.rowsBySource.get("group:101")?.map((item) => item.id)).toEqual([1, 2]);
+    expect(countProgress(view.groups.values())).toEqual(MAPPINGS.progress);
+    expect([...countDocumentProgress(view.groups.values())]).toEqual([[1, { assigned: 2, groups: 3 }], [2, { assigned: 0, groups: 1 }]]);
+    expect([...countGroupsByNode(view.groups.values())]).toEqual([[2, 1], [12, 1]]);
+  });
+
+  it("counts a group once per node however many of its lines go there, and skips empty groups", () => {
+    const counted = countGroupsByNode([
+      state(1, "split", [target(2, "group")], { 1: [target(2, "group")], 2: [target(2, "group")], 3: [target(4, "line")] }),
+      state(2, "assigned", [target(2, "document")]),
+      state(3, "empty", [target(2, "document")]),
+    ]);
+
+    expect([...counted]).toEqual([[2, 2], [4, 1]]);
+  });
+
+  it("applies a write: changed rows, deleted rows and only the groups the server resolved again", () => {
+    const view = buildMappingView(MAPPINGS);
+
+    const next = applyMappingWrite(view, {
+      revision: 8, changed: true, rows_changed: [row(4, 102, 4)], rows_deleted: [2],
+      documents: [{ id: 2, targets: [target(1, "document", "node", 9)] }],
+      groups: [state(102, "assigned", [target(4, "group", "node", 4)]), state(101, "assigned", [target(2, "group", "node", 1)])],
+    });
+
+    expect([...next.rows.keys()].sort()).toEqual([1, 3, 4]);
+    expect(next.rowsBySource.get("group:101")?.map((item) => item.id)).toEqual([1]);
+    expect(next.groups.get(102)?.state).toBe("assigned");
+    expect(next.groups.get(103)).toBe(view.groups.get(103)); // 닿지 않은 묶음은 그대로
+    expect(next.documents.get(2)?.[0].mapping_id).toBe(9);
+    expect(countProgress(next.groups.values())).toMatchObject({ assigned: 3, unassigned: 1 });
+    expect(view.rows.size).toBe(3); // 앞 상태는 바꾸지 않는다
+  });
+});
+
+describe("commands", () => {
+  const sources = [{ kind: "group" as const, id: 101 }, { kind: "group" as const, id: 102 }];
+
+  it("builds one save for several sources", () => {
+    const command = buildSendCommand({ sources, targets: [{ kind: "deleted" }], mode: "set", justificationExtra: "  ", origin: "human" });
+
+    expect(command).toEqual({
+      type: "save", sources, pick: { mode: "set", targets: [{ kind: "deleted" }] },
+      ops: [{ op: "set", sources, targets: [{ kind: "deleted" }], origin: "human" }],
+    });
+  });
+
+  it("carries a typed justification and the origin of a recommendation", () => {
+    const command = buildSendCommand({ sources: sources.slice(0, 1), targets: [{ kind: "node", node_id: 2 }], mode: "add", justificationExtra: " Moved to the WI. ", origin: "recommended" });
+
+    expect(command.type === "save" && command.ops[0]).toEqual({ op: "add", sources: sources.slice(0, 1), targets: [{ kind: "node", node_id: 2 }], origin: "recommended", justification_extra: "Moved to the WI." });
+  });
+
+  it("removes one of several targets by setting the rest, and clears when it was the last", () => {
+    const source = { kind: "group" as const, id: 101 };
+    const rows = [row(1, 101, 2, 0), row(2, 101, 12, 1)];
+
+    const removed = buildRemoveTargetCommand(source, rows, 1);
+
+    expect(removed.type === "save" && removed.ops).toEqual([{ op: "set", sources: [source], targets: [{ kind: "node", node_id: 12 }] }]);
+    expect(buildRemoveTargetCommand(source, [row(3, 101, null)], 3)).toEqual(buildClearCommand([source]));
+  });
+
+  it("lists what queued commands picked, the last one winning, and the groups they sent", () => {
+    const commands: AssignCommand[] = [
+      buildSendCommand({ sources, targets: [{ kind: "node", node_id: 2 }], mode: "set", justificationExtra: "", origin: "human" }),
+      { type: "undo" },
+      buildSendCommand({ sources: [{ kind: "group", id: 102 }, { kind: "line", id: 1003 }], targets: [{ kind: "na" }], mode: "set", justificationExtra: "", origin: "human" }),
     ];
-    expect(listUnsourced(rows).map((row) => row.target_id)).toEqual([1]);
-  });
 
-  // 새로 올린 New 문서의 제목 새 문장(F8)도 문장처럼 출처가 없으면 남은 일이다
-  it("counts a heading sentence like a sentence", () => {
-    const rows = [makeWritten(1, { kind: "heading" }), makeWritten(2, { kind: "heading", change_type: "new" }), makeWritten(3, { kind: "figure" })];
-    expect(listUnsourced(rows).map((row) => row.target_id)).toEqual([1]);
-  });
-});
+    const pending = listPendingPicks(commands);
 
-describe("zoom and split ranges", () => {
-  it("clamps zoom to 70-160% in 10% steps", () => {
-    expect(clampZoom(1.75)).toBe(1.6);
-    expect(clampZoom(0.64)).toBe(0.7);
-    expect(clampZoom(1.04)).toBe(1);
-    expect(stepZoom(1, "+")).toBe(1.1);
-    expect(stepZoom(1.6, "+")).toBe(1.6);
-    expect(stepZoom(0.7, "-")).toBe(0.7);
-    expect(stepZoom(1.3, "0")).toBe(1);
-  });
-
-  it("clamps the split to 30-70%", () => {
-    expect(clampSplit(0.9)).toBe(0.7);
-    expect(clampSplit(0.1)).toBe(0.3);
-    expect(clampSplit(0.55)).toBe(0.55);
-    // 세로선을 오른쪽 끝까지 끌면 한 단 보기 - 폭 상한(70%)을 조금 넘긴 것은 아니다
-    expect(isSingleDrop(0.95)).toBe(true);
-    expect(isSingleDrop(0.75)).toBe(false);
-    expect(isSingleDrop(0.05)).toBe(false);
+    expect(pending.get("group:101")?.targets).toEqual([{ kind: "node", node_id: 2 }]);
+    expect(pending.get("group:102")?.targets).toEqual([{ kind: "na" }]);
+    expect(pending.get("line:1003")?.mode).toBe("set");
+    expect([...listPendingGroupIds(commands)]).toEqual([101, 102]);
   });
 });
 
-describe("pickNearby", () => {
-  const rows = [makeWritten(1), makeWritten(2), makeWritten(3, { kind: "table" }), makeWritten(4), makeWritten(5, { target_doc_id: 8 })];
+describe("filterPhrases", () => {
+  const phrases = [{ text: "Moved to the WI." }, { text: "Split by task." }, { text: "Retention rule moved to the SOP." }];
 
-  it("returns the sentences around the picked ones in the same document", () => {
-    expect(pickNearby(rows, [2]).map((row) => row.target_id)).toEqual([1, 4]);
-  });
-
-  it("skips tables and other documents", () => {
-    expect(pickNearby(rows, [4]).map((row) => row.target_id)).toEqual([2]);
-  });
-});
-
-describe("listSiblingPlaces", () => {
-  const option = (slotKey: string, docId = 6, disabled = false): DestinationOption => ({
-    id: `slot:${docId}:${slotKey}`, destination: { kind: "slot", docId, slotKey }, docCode: "SOP-CF", label: slotKey, disabled, depth: 0,
-  });
-  const options = [option("purpose"), option("scope"), option("defs", 6, true), option("resp"), option("other", 7)];
-
-  it("lists the other places of the same To-Be document, N/A included", () => {
-    expect(listSiblingPlaces(options, { kind: "slot", docId: 6, slotKey: "scope" }).map((item) => item.label)).toEqual(["purpose", "defs", "resp"]);
-  });
-
-  it("has nothing for links and disposals", () => {
-    expect(listSiblingPlaces(options, { kind: "delete" })).toEqual([]);
+  it("keeps the order received and matches what is typed", () => {
+    expect(filterPhrases(phrases, "")).toEqual(phrases);
+    expect(filterPhrases(phrases, "MOVED").map((phrase) => phrase.text)).toEqual(["Moved to the WI.", "Retention rule moved to the SOP."]);
+    expect(filterPhrases(phrases, "Split by task.")).toEqual([]); // 이미 그 글이면 고를 것이 없다
+    expect(filterPhrases(phrases, "", 2)).toHaveLength(2);
   });
 });
 
-describe("canMakeOtherLanguage", () => {
-  const slot = { kind: "slot", docId: 6, slotKey: "scope" } as const;
+describe("readStartPick", () => {
+  it("picks the group named in ?group= when this screen has it", () => {
+    const known = new Set([101, 102]);
 
-  it("offers the missing language for a confirmed one-language row in a slot", () => {
-    expect(canMakeOtherLanguage(["ko"], slot, true)).toBe("en");
-    // 참조 줄은 한 줄뿐이라 다른 언어 문장을 만들지 않는다
-    expect(canMakeOtherLanguage(["ref"], slot, true)).toBeNull();
-    expect(canMakeOtherLanguage(["en"], slot, true)).toBe("ko");
-  });
-
-  it("offers nothing before confirming, for pairs, or for links", () => {
-    expect(canMakeOtherLanguage(["ko"], slot, false)).toBeNull();
-    expect(canMakeOtherLanguage(["ko", "en"], slot, true)).toBeNull();
-    expect(canMakeOtherLanguage(["ko"], { kind: "link", targetIds: [1] }, true)).toBeNull();
-    expect(canMakeOtherLanguage(["neutral"], slot, true)).toBeNull();
-  });
-});
-
-describe("isRecommendationPicked", () => {
-  // 한/영 짝: KO 71 ↔ EN 72
-  const written = new Map([
-    [71, makeWritten(71, { lang: "ko", partner_target_id: 72 })],
-    [72, makeWritten(72, { lang: "en", partner_target_id: 71 })],
-    [73, makeWritten(73, { lang: "ko" })],
-  ]);
-
-  it("is on for a KO/EN pair row after picking adds the partner sentence", () => {
-    // pickDestination이 짝을 더한 초안
-    const draft = { kind: "link" as const, targetIds: addPartnerTargets([71], written) };
-    expect(draft.targetIds).toEqual([71, 72]);
-    expect(isRecommendationPicked(draft, { kind: "link", targetIds: [71] }, written)).toBe(true);
-  });
-
-  it("is on for a sentence with no partner", () => {
-    expect(isRecommendationPicked({ kind: "link", targetIds: [73] }, { kind: "link", targetIds: [73] }, written)).toBe(true);
-  });
-
-  it("is off for a draft that lacks the partner the pick would add", () => {
-    expect(isRecommendationPicked({ kind: "link", targetIds: [71] }, { kind: "link", targetIds: [71] }, written)).toBe(false);
-  });
-
-  it("is off when the draft holds another sentence or an extra one", () => {
-    expect(isRecommendationPicked({ kind: "link", targetIds: [73] }, { kind: "link", targetIds: [71] }, written)).toBe(false);
-    expect(isRecommendationPicked({ kind: "link", targetIds: [71, 72, 73] }, { kind: "link", targetIds: [71] }, written)).toBe(false);
-  });
-
-  it("is off with no draft and compares places by id", () => {
-    expect(isRecommendationPicked(null, { kind: "link", targetIds: [71] }, written)).toBe(false);
-    expect(isRecommendationPicked({ kind: "slot", docId: 3, slotKey: "purpose" }, { kind: "slot", docId: 3, slotKey: "purpose" }, written)).toBe(true);
-    expect(isRecommendationPicked({ kind: "delete" }, { kind: "slot", docId: 3, slotKey: "purpose" }, written)).toBe(false);
-  });
-});
-
-describe("buildLinkPairs", () => {
-  const rows = [makeWritten(71, { lang: "ko", source_unit_ids: [10] }), makeWritten(72, { lang: "en", source_unit_ids: [11, 99], status: "ai_suggested" }), makeWritten(73, { lang: "ko" })];
-
-  it("keeps only sources in the open Old document and marks AI-suggested links", () => {
-    expect(buildLinkPairs(rows, new Set([10, 11]), null)).toEqual([
-      { unitId: 10, targetId: 71, draft: false, ai: false },
-      { unitId: 11, targetId: 72, draft: false, ai: true },
-    ]);
-  });
-
-  it("adds unsaved picks against same-language units only, once", () => {
-    const pairs = buildLinkPairs(rows, new Set([10, 11, 12]), { units: [{ id: 10, lang: "ko" }, { id: 12, lang: "en" }], targetIds: [71, 73] });
-    expect(pairs.filter((pair) => pair.draft)).toEqual([{ unitId: 10, targetId: 73, draft: true, ai: false }]);
-  });
-
-  it("draws a link to a cell, not to its table", () => {
-    const tableRow = makeWritten(90, { kind: "table", table: { rows: 1, cols: 1, cells: [{ target_id: 7, row: 0, col: 0, lang: "ko", text: "합성 칸", status: "confirmed", source_unit_ids: [9], revision: 1, new_unit_id: 70, change_type: null }] } });
-    expect(buildLinkPairs(listLinkableRows([tableRow]), new Set([9]), null)).toEqual([{ unitId: 9, targetId: 7, draft: false, ai: false }]);
-  });
-
-  it("draws a line to a New sentence the row has no language for, from every unit of the row", () => {
-    // 영어 단위 하나, 한글 새 문장 하나 → 선 하나(번역으로 이어진다)
-    expect(buildLinkPairs(rows, new Set([5]), { units: [{ id: 5, lang: "en" }], targetIds: [71] })).toEqual([{ unitId: 5, targetId: 71, draft: true, ai: false }]);
-  });
-});
-
-describe("findLinkPartners and pickDrawnLinks", () => {
-  const pairs = [
-    { unitId: 10, targetId: 71, draft: false, ai: false },
-    { unitId: 10, targetId: 72, draft: false, ai: false },
-    { unitId: 11, targetId: 72, draft: false, ai: false },
-  ];
-
-  it("finds the other side", () => {
-    expect(findLinkPartners(pairs, "old", 10)).toEqual([71, 72]);
-    expect(findLinkPartners(pairs, "new", 72)).toEqual([10, 11]);
-    expect(findLinkPartners(pairs, "new", 5)).toEqual([]);
-  });
-
-  it("draws all lines when few and marks focused ones strong", () => {
-    const drawn = pickDrawnLinks(pairs, new Set([11]), new Set());
-    expect(drawn.map((pair) => pair.strong)).toEqual([false, false, true]);
-  });
-
-  it("draws only focused lines when there are many", () => {
-    expect(pickDrawnLinks(pairs, new Set(), new Set([71]), 2)).toEqual([{ unitId: 10, targetId: 71, draft: false, ai: false, strong: true }]);
-    expect(pickDrawnLinks(pairs, new Set(), new Set(), 2)).toEqual([]);
-  });
-});
-
-describe("listUnlinkRemainder", () => {
-  it("drops the sentence and its KO/EN partner", () => {
-    const written = new Map([
-      [71, makeWritten(71, { partner_target_id: 72 })],
-      [72, makeWritten(72, { lang: "en", partner_target_id: 71 })],
-      [73, makeWritten(73)],
-    ]);
-    expect(listUnlinkRemainder([71, 72, 73], 71, written)).toEqual([73]);
-    expect(listUnlinkRemainder([73], 73, written)).toEqual([]);
-  });
-});
-
-describe("dropHiddenRecommendations", () => {
-  const rec = (destination: Destination): Recommendation => ({ key: JSON.stringify(destination), destination, why: "", source: "ai" });
-  it("drops recommendations into hidden documents, the band heading place too", () => {
-    const recs = [
-      rec({ kind: "link", targetIds: [1] }),
-      rec({ kind: "slot", docId: 1, slotKey: "a" }),
-      rec({ kind: "slot_heading", docId: 1, slotKey: "a" }),
-      rec({ kind: "step", docId: 2, step: 1, part: "why" }),
-      rec({ kind: "delete" }),
-    ];
-    expect(dropHiddenRecommendations(recs, false).map((item) => item.destination.kind)).toEqual(["link", "delete"]);
-    expect(dropHiddenRecommendations(recs, true)).toBe(recs);
-  });
-});
-
-describe("readConfirmBlockKey", () => {
-  it("stops a row moved to another Bundle earlier before every other gate", () => {
-    expect(readConfirmBlockKey({ isLegacyMove: true, isHiddenPlace: true, isRefGate: true, isCaptionGate: true })).toBe("assign.legacyMove.confirm");
-  });
-
-  it("stops at a place in a hidden document before the other gates", () => {
-    expect(readConfirmBlockKey({ isHiddenPlace: true, isRefGate: true, isCaptionGate: true })).toBe("assign.hidden.confirm");
-  });
-
-  it("names the reference check first, then the missing caption, and nothing when confirm is free", () => {
-    expect(readConfirmBlockKey({ isRefGate: true, isCaptionGate: true })).toBe("assign.ref.checkFirst");
-    expect(readConfirmBlockKey({ isRefGate: false, isCaptionGate: true })).toBe("assign.caption.needed");
-    expect(readConfirmBlockKey({ isRefGate: false, isCaptionGate: false })).toBeNull();
-  });
-});
-
-describe("table cell candidates (F5)", () => {
-  const t = (key: string, vars?: Record<string, string | number>) => interpolateMessage(MESSAGES.en[key] ?? key, vars);
-  const tableRow = makeWritten(90, { kind: "table", text: "", section_path: "3. 점검", table: { rows: 1, cols: 2, cells: [{ target_id: 7, row: 0, col: 1, lang: "ko", text: "합성 점검 결과를 남긴다.", status: "unassigned", source_unit_ids: [], revision: 1, new_unit_id: 70, change_type: null }] } });
-  const written = new Map([[5, makeWritten(5)], [90, tableRow]]);
-  const owners = buildCellOwners([...written.values()]);
-
-  it("names only the candidates that point at a cell", () => {
-    const place = { label: { kind: "table" as const, number: "2", text: "Table 2", duplicate_index: 0 }, row_head: "C-3", row: 0 };
-    expect([...buildCellPlaces([{ target_id: 5, place: null }, { target_id: 7, place }, { target_id: 8 }], t)]).toEqual([[7, "Table 2 · C-3"]]);
-  });
-
-  it("reads a cell card from the table row that holds it - the cell has no row of its own in the New list", () => {
-    const places = new Map([[7, "Table 2 · C-3"]]);
-    expect(readLinkCardTarget(7, written, owners, places)).toEqual({ docCode: "WI-04", section: "3. 점검", text: "합성 점검 결과를 남긴다.", place: "Table 2 · C-3" });
-    expect(readLinkCardTarget(5, written, owners, places)).toEqual({ docCode: "WI-04", section: "1. 준비", text: "문장 5", place: null });
-    expect(readLinkCardTarget(404, written, owners, places)).toBeNull();
-  });
-
-  it("reads a picked cell as a chosen-box line of its own and names its table from the cells' place", () => {
-    const label = { kind: "table" as const, number: "2", text: "Table 2", duplicate_index: 0 };
-    const placed = makeWritten(90, { kind: "table", text: "", table: { rows: 1, cols: 2, cells: [{ ...tableRow.table!.cells[0], place: { label, row_head: "C-3", row: 0 } }] } });
-    const picked = readPickedRow(7, written, owners);
-    expect(picked && [picked.target_id, picked.doc_code, picked.kind, picked.text, picked.lang, picked.partner_target_id]).toEqual([7, "WI-04", "sentence", "합성 점검 결과를 남긴다.", "ko", null]);
-    expect(readPickedRow(5, written, owners)).toBe(written.get(5));
-    expect(readPickedRow(404, written, owners)).toBeNull();
-    expect([readTableLabel(placed), readTableLabel(tableRow), readTableLabel(undefined)]).toEqual([label, null, null]);
-  });
-
-  it("names a cell an AI suggestion points at from the New list's own cell place - no candidate list needed (F5-R2)", () => {
-    const placed = makeWritten(90, { kind: "table", text: "", section_path: "3. 점검", table: { rows: 1, cols: 2, cells: [{ ...tableRow.table!.cells[0], place: { label: { kind: "table", number: null, text: "번호 없는 표 1", duplicate_index: 0, unnumbered_index: 1 }, row_head: "", row: 0 } }] } });
-    const rows = new Map([[90, placed]]);
-    const places = buildCellPlaces([...rows.values()].flatMap((row) => row.table?.cells ?? []), t);
-    expect(readLinkCardTarget(7, rows, buildCellOwners([placed]), places)?.place).toBe("Unnumbered table 1 · Row 1");
+    expect(readStartPick("102", known)).toEqual(pickGroup(102));
+    expect(readStartPick("999", known)).toEqual(EMPTY_PICK);
+    expect(readStartPick("1e2", known)).toEqual(EMPTY_PICK);
+    expect(readStartPick(null, known)).toEqual(EMPTY_PICK);
   });
 });

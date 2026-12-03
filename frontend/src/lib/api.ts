@@ -2,7 +2,6 @@
 // 경로는 `/api` 뒤만 적는다(`apiFetch("/me")` → `/api/me`). 개발 서버는 next.config rewrites, 운영은 nginx가 backend로 넘긴다.
 
 import { getStoredDevUser } from "./dev-auth";
-import { isPracticeRequest, readPathname } from "./practice-route";
 
 // 인증 토큰 — Providers가 Keycloak 로그인 후 주입한다. dev 모드면 null로 두고 X-Dev-User를 쓴다.
 let authToken: string | null = null;
@@ -132,14 +131,7 @@ async function sendToServer(path: string, method: string, init?: RequestInit): P
 
 async function sendRequest(path: string, init?: RequestInit): Promise<Response> {
   const method = init?.method ?? "GET";
-  let response: Response;
-  if (isPracticeRequest(path, readPathname())) {
-    // 연습 화면 - 브라우저 안 가짜 서버가 답하고 실제 서버로는 보내지 않는다(설계 2026-11-26-practice-page D1). 동적 import라 연습 덩이에만 실린다
-    const { handlePracticeRequest } = await import("./practice/practice-server");
-    response = await handlePracticeRequest(method, path, init?.body);
-  } else {
-    response = await sendToServer(path, method, init);
-  }
+  const response = await sendToServer(path, method, init);
 
   if (!response.ok) {
     const bodyText = await response.text().catch(() => "");

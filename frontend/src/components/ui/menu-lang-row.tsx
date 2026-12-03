@@ -6,16 +6,17 @@
 import { Languages } from "lucide-react";
 import type { HTMLAttributes, KeyboardEvent } from "react";
 
-import type { UnitLang } from "@/lib/api-sop";
+/** 줄의 언어 - 고를 수 있는 것은 ko · en 둘이고, neutral(숫자 · 기호뿐)과 ref(참조 줄)는 읽기만 한다 */
+export type LineLang = "ko" | "en" | "neutral" | "ref";
 
-type PickLang = Exclude<UnitLang, "neutral" | "ref">;
+type PickLang = Exclude<LineLang, "neutral" | "ref">;
 
 const OPTIONS: readonly PickLang[] = ["ko", "en"];
 
 interface MenuLangRowProps {
   label: string;
   /** 지금 언어 - neutral이면 두 칸 모두 누를 수 있다 */
-  current: UnitLang | undefined;
+  current: LineLang | undefined;
   /** 줄 전체가 꺼진 까닭(글이 아님·읽기 전용) - 없으면 null */
   disabledReason: string | null;
   /** 지금 언어 칸의 툴팁 */

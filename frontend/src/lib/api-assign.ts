@@ -1,0 +1,227 @@
+// 배정 화면의 API - As-is 번호 묶음 · To-be 섹션 나무 · 매핑(읽기 · 저장 · 되돌리기) · 사유 목록(docs/architecture/api-contract.md 3~5절).
+// 물려받기와 묶음 상태는 서버가 풀어 보낸다(GroupState) - 화면은 그 값을 그리고 다시 풀지 않는다.
+
+import { apiFetch } from "./api";
+
+// --- As-is (3절) ---
+
+export interface AsisLine {
+  id: number;
+  kind: "heading" | "sentence" | "cell" | "figure" | "caption";
+  lang: "ko" | "en" | "neutral";
+  text: string;
+  number: string | null;
+  icon_tokens: { at: number; md5: string }[];
+  block_seq: number;
+  xml_path: string;
+  lang_fallback?: true;
+  /** 내용 줄이 아닌 줄(그림 · 캡션 · 글 없는 줄)에만 - 흐리게 보이고 줄 단위 배정 대상이 아니다 */
+  is_content?: false;
+}
+
+export interface AsisGroup {
+  id: number;
+  key: string;
+  heading_text: string;
+  n_content_lines: number;
+  lines: AsisLine[];
+}
+
+export interface AsisDocument {
+  id: number;
+  doc_no: string;
+  version: string;
+  title: string;
+  groups: AsisGroup[];
+}
+
+// --- To-be (4절) ---
+
+export type TobeLevel = "chapter" | "step" | "line" | "clause" | "part";
+
+export interface TobeNode {
+  id: number;
+  parent_id: number | null;
+  path: string;
+  level: TobeLevel;
+  label: string;
+  title: string;
+  title_fallback: boolean;
+  is_section: boolean;
+  n_lines: number;
+  head_text: string;
+}
+
+export interface TobeDocument {
+  id: number;
+  doc_no: string;
+  version: string;
+  title: string;
+  kind: string;
+  nodes: TobeNode[];
+}
+
+export interface TobeLine {
+  id: number;
+  node_id: number;
+  lang: string;
+  kind: string;
+  text: string;
+}
+
+export interface TobeNodeLines {
+  node_id: number;
+  lines: TobeLine[];
+  lang_fallback: boolean;
+}
+
+// --- 매핑 (5절) ---
+
+export const SOURCE_KINDS = ["document", "group", "line"] as const;
+export type SourceKind = (typeof SOURCE_KINDS)[number];
+export type TargetKind = "node" | "deleted" | "na";
+export type MappingOrigin = "human" | "recommended" | "ai" | "seed";
+export const GROUP_STATES = ["unassigned", "assigned", "split", "partial", "empty"] as const;
+export type GroupStateName = (typeof GROUP_STATES)[number];
+
+/** 입력 상한 - backend app/sop/mappings.py의 MAX_EXTRA_CHARS와 같다 */
+export const JUSTIFICATION_EXTRA_MAX = 1000;
+
+export interface SourceRef {
+  kind: SourceKind;
+  id: number;
+}
+
+export type TargetInput = { kind: "node"; node_id: number } | { kind: "deleted" | "na" };
+
+export interface ResolvedTarget {
+  kind: TargetKind;
+  node_id: number | null;
+  /** 어느 대상의 행에서 왔나 - 묶음 머리에서 document면 물려받은 것 */
+  via: SourceKind;
+  mapping_id: number;
+}
+
+export interface MappingRow {
+  id: number;
+  source_kind: SourceKind;
+  source_id: number;
+  target_kind: TargetKind;
+  target_node_id: number | null;
+  position: number;
+  justification_extra: string;
+  change_summary: string;
+  unchanged_override: "changed" | "unchanged" | null;
+  origin: MappingOrigin;
+  updated_by: string;
+  updated_at: string;
+}
+
+export interface GroupState {
+  id: number;
+  document_id: number;
+  state: GroupStateName;
+  /** 묶음 머리의 대상 - 묶음 자신의 행, 없으면 문서의 행 */
+  targets: ResolvedTarget[];
+  /** 그 묶음 안에 줄 자신의 행이 있을 때만: 내용 줄마다의 풀이. null이면 모든 내용 줄이 targets와 같다 */
+  line_targets: Record<string, ResolvedTarget[]> | null;
+}
+
+export interface DocumentTargets {
+  id: number;
+  targets: ResolvedTarget[];
+}
+
+export interface MappingProgress {
+  groups: number;
+  assigned: number;
+  split: number;
+  partial: number;
+  unassigned: number;
+}
+
+export interface Mappings {
+  revision: number;
+  rows: MappingRow[];
+  documents: DocumentTargets[];
+  groups: GroupState[];
+  progress: MappingProgress;
+}
+
+export interface MappingWrite {
+  revision: number;
+  /** 바뀐 것이 없으면 false - revision도 그대로이고 되돌리기 한 번도 생기지 않는다(같은 대상을 또 보냄) */
+  changed: boolean;
+  rows_changed: MappingRow[];
+  rows_deleted: number[];
+  documents: DocumentTargets[];
+  groups: GroupState[];
+}
+
+export type MappingOp =
+  | { op: "set"; sources: SourceRef[]; targets: TargetInput[]; justification_extra?: string; origin?: MappingOrigin }
+  | { op: "add"; sources: SourceRef[]; targets: TargetInput[]; justification_extra?: string; origin?: MappingOrigin }
+  | { op: "clear"; sources: SourceRef[] }
+  | { op: "edit"; mapping_id: number; justification_extra?: string; change_summary?: string; unchanged_override?: "changed" | "unchanged" | null };
+
+export interface Phrase {
+  id: number;
+  text: string;
+  lang: "ko" | "en";
+  use_count: number;
+}
+
+export interface AdminPhrase extends Phrase {
+  last_used_at: string;
+  created_by: string;
+  active: boolean;
+}
+
+/**
+ * 추천 응답의 꼴(섹션 추천 모듈이 채운다) - 묶음마다 후보 셋까지, basis는 근거 꼬리표(text · prev · ai).
+ * 배정 화면은 이 꼴을 받을 자리만 둔다(components/assign/recommend-list.tsx)
+ */
+export interface RecommendCandidate {
+  node_id: number;
+  basis: string[];
+}
+
+export interface Recommendations {
+  items: { group_id: number; candidates: RecommendCandidate[] }[];
+}
+
+export function getBundleAsis(bundleId: number, signal?: AbortSignal): Promise<{ documents: AsisDocument[] }> {
+  return apiFetch<{ documents: AsisDocument[] }>(`/bundles/${bundleId}/asis`, { signal });
+}
+
+export function getBundleTobe(bundleId: number, signal?: AbortSignal): Promise<{ documents: TobeDocument[] }> {
+  return apiFetch<{ documents: TobeDocument[] }>(`/bundles/${bundleId}/tobe`, { signal });
+}
+
+export function getTobeNodeLines(nodeId: number, signal?: AbortSignal): Promise<TobeNodeLines> {
+  return apiFetch<TobeNodeLines>(`/tobe-nodes/${nodeId}/lines`, { signal });
+}
+
+export function getBundleMappings(bundleId: number, signal?: AbortSignal): Promise<Mappings> {
+  return apiFetch<Mappings>(`/bundles/${bundleId}/mappings`, { signal });
+}
+
+export function saveMappings(bundleId: number, body: { revision: number; ops: MappingOp[] }): Promise<MappingWrite> {
+  return apiFetch<MappingWrite>(`/bundles/${bundleId}/mappings/save`, { method: "POST", body: JSON.stringify(body) });
+}
+
+export function undoMappings(bundleId: number, revision: number): Promise<MappingWrite> {
+  return apiFetch<MappingWrite>(`/bundles/${bundleId}/mappings/undo`, { method: "POST", body: JSON.stringify({ revision }) });
+}
+
+export function listJustificationPhrases(signal?: AbortSignal): Promise<{ phrases: Phrase[] }> {
+  return apiFetch<{ phrases: Phrase[] }>("/justification-phrases", { signal });
+}
+
+export function listAdminPhrases(signal?: AbortSignal): Promise<{ phrases: AdminPhrase[] }> {
+  return apiFetch<{ phrases: AdminPhrase[] }>("/admin/justification-phrases", { signal });
+}
+
+export function updateAdminPhrase(phraseId: number, body: { text?: string; active?: boolean }): Promise<AdminPhrase> {
+  return apiFetch<AdminPhrase>(`/admin/justification-phrases/${phraseId}`, { method: "PATCH", body: JSON.stringify(body) });
+}

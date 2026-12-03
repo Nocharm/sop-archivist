@@ -6,7 +6,7 @@ import time
 from collections.abc import Iterator
 
 import pytest
-from markitdown import FileConversionException
+from markitdown import FileConversionException, UnsupportedFormatException
 
 from app.sop.extract import aux_compare
 from app.sop.extract.aux_compare import (
@@ -17,17 +17,14 @@ from app.sop.extract.aux_compare import (
     normalize_for_compare,
 )
 from app.sop.extract.docx_reader import read_docx
-from app.sop.extract.pdf_reader import read_pdf
 from app.sop.extract.types import ExtractLimits
 from app.sop.segment import is_blank_char
 from tests.docx_factory import build_docx, make_grid_table, make_list, make_row, numbered, p, tbl
-from tests.pdf_factory import build_text_pdf
 
 LIMITS = ExtractLimits(
     max_unzipped_bytes=20 * 1024 * 1024,
     max_zip_entries=100,
     max_compression_ratio=100,
-    max_pdf_pages=500,
     max_chars=100_000,
 )
 
@@ -214,24 +211,21 @@ def test_missing_text_scan_stops_once_the_cap_is_reached(monkeypatch: pytest.Mon
     assert len(normalized) == 3
 
 
-def test_markitdown_converts_docx_and_pdf(no_network: None) -> None:
+def test_markitdown_converts_docx(no_network: None) -> None:
     docx = build_docx(p("회전 속도를 확인한다.") + tbl([["이름", "Check the speed."]]))
-    pdf = build_text_pdf([["Rotor speed must be checked."]])
 
-    docx_markdown = convert_with_markitdown(docx, "docx")
-    pdf_markdown = convert_with_markitdown(pdf, "pdf")
+    markdown = convert_with_markitdown(docx, "docx")
 
-    assert "회전 속도를 확인한다." in docx_markdown
-    assert "Check the speed." in docx_markdown
-    assert "Rotor speed must be checked." in pdf_markdown
+    assert "회전 속도를 확인한다." in markdown
+    assert "Check the speed." in markdown
 
 
-def test_markitdown_only_reads_docx_and_pdf(no_network: None) -> None:
-    # 일반 글·CSV 변환기가 대신 받아 주면 깨진 파일이 성공처럼 보인다 — DOCX·PDF 변환기만 켠다
+def test_markitdown_only_reads_docx(no_network: None) -> None:
+    # 일반 글·CSV·PDF 변환기가 대신 받아 주면 깨진 파일이 성공처럼 보인다 — DOCX 변환기만 켠다
     with pytest.raises(FileConversionException):
         convert_with_markitdown(b"a,b\n1,2\n", "docx")
-    with pytest.raises(FileConversionException):
-        convert_with_markitdown(b"not a pdf at all", "pdf")
+    with pytest.raises(UnsupportedFormatException):
+        convert_with_markitdown(b"%PDF-1.4 not a docx", "pdf")  # type: ignore[arg-type]
 
 
 def test_real_conversion_of_a_faithful_docx_reports_nothing_missing(no_network: None) -> None:
@@ -317,13 +311,6 @@ def test_real_conversion_flags_text_the_main_blocks_lack(no_network: None) -> No
     missing = find_missing_text([blocks[0].text], convert_with_markitdown(data, "docx"))
 
     assert missing == [MissingText("둘째 문단 글자", 0)]
-
-
-def test_real_conversion_of_a_text_pdf_reports_nothing_missing(no_network: None) -> None:
-    data = build_text_pdf([["Line one", "line two", "", "Second para | x"], ["Third page text"]])
-    blocks = read_pdf(data, LIMITS).blocks
-
-    assert find_missing_text([block.text for block in blocks], convert_with_markitdown(data, "pdf")) == []
 
 
 def test_real_conversion_of_a_cell_with_several_bullets_reports_nothing_missing(no_network: None) -> None:

@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.0.0 — 2026-12-04: **v2 섹션 매핑 앱으로 재구성 — v1(문장 잇기 · 검토)을 걷고(태그 v1-final) 업로드 → As-is 번호 묶음 → To-be 섹션 배정 → 9열 Excel. Alembic을 v2 기준선 0001부터 새로 쌓는다(0001~0005): 개발 스택은 배포 전에 DB를 한 번 비운다(docs/deploy/v2-reset.md), 안 비우면 backend가 'old v1 schema found'로 기동을 거절한다.** 변경 추적 docx 수락, 여러 파일 업로드는 고르는 순간 읽어 둠(DRM), nginx gzip, 권한 guideline.manage · outline.manage → reference.manage.
 - v1.7.29 — 2026-12-03: Documents 목록의 경고 칩이 상태 아이콘에 붙지 않게, 관리 Roles 표의 Grants 열이 1120 폭에서도 오른쪽에 고정돼 보이게, AI 작업 팝오버의 문서 제목이 열 글자 남짓에서 잘리지 않게(디자인 검토 2026-12-03).
 - v1.7.28 — 2026-12-03: Assign의 잘림 · 겹침을 고친다 — New 칸 머리 칩은 좁으면 아이콘 + 수 + 툴팁(글자 한두 개로 잘리지 않음), 1120 폭에서 위쪽 도구 줄이 한 줄, 오른쪽 칸 머리는 첫 Unit ID 전체 + `+1`, Remark 최근 글 단추는 아이콘 + 툴팁, 표 머리 Collapse가 잘리지 않음, 단추 줄 툴팁은 박스 글을 덮지 않게 아래로, 고른 박스의 단추 줄이 화면 아래에서 잘리면 그만큼 올림, 칸 우클릭 메뉴는 표 옆에, 찾기 띠는 문장 앞부터, 다크에서 꺼진 확정 단추가 꺼져 보임, 사용자에게 보이던 '(hidden feature)' 말 지움(디자인 검토 2026-12-03).
 - v1.7.27 — 2026-12-03: 결과물 요약의 'Assigned' · 'Confirmed'가 개요의 같은 이름과 다른 수(삭제 · 그림 포함)를 세던 것을 라벨로 가른다 — 'Has a destination (incl. deleted)' · 'Decided (incl. figures)'(ko '갈 곳 있음(삭제 포함)' · '정함(그림 포함)'), 요약 아래에 왜 다른지 한 줄. 개요 검토 조건의 남은 줄도 다음 할 일처럼 '46 rows and 3 figures'로(디자인 검토 2026-12-03).

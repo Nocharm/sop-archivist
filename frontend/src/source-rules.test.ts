@@ -212,7 +212,6 @@ const PATH_RULES: PathRule[] = [
     files: /\.tsx$/,
     allowed: {
       "src/components/ui/checkbox.tsx": "the shared Checkbox draws over a hidden native input",
-      "src/components/paper/number-cell.tsx": "existing at the 2026-11-19 baseline; move to Checkbox in its own branch",
     },
     fix: "use components/ui/checkbox.tsx Checkbox",
   },
@@ -239,10 +238,10 @@ const PATH_RULES: PathRule[] = [
     pattern: /(?:^|[^.\w$]|\b(?:window|globalThis|self)\.)fetch\(/,
     files: /\.tsx?$/,
     allowed: {
-      "src/lib/api.ts": "the shared path (apiFetch) - the practice screen's fake server cuts in there",
+      "src/lib/api.ts": "the shared path (apiFetch) - identity headers and error shapes are decided there",
       "src/lib/auth-mode.ts": "reads the auth mode once at boot, before any identity exists",
     },
-    fix: "call apiFetch (src/lib/api.ts) - the practice screen's fake server cuts in at that one place, a raw fetch would reach the real server",
+    fix: "call apiFetch (src/lib/api.ts) - a raw fetch skips the identity header and the ApiError shape",
   },
 ];
 

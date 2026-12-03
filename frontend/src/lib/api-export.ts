@@ -1,0 +1,70 @@
+// 결과 Excel의 API - 미리보기(남은 일 목록 + 시트 셋)와 .xlsx 받기(docs/architecture/api-contract.md 6절).
+// 행 · 흐린 칸 · 남은 일 수는 서버가 지어 보낸다 - 화면은 그 값을 그리고 다시 짓지 않는다.
+
+import { apiFetch, apiFetchBlobWithName } from "./api";
+
+/** 화면 빌드의 앱 버전 - backend는 버전을 모르므로 화면이 실어 Info 시트에 적게 한다(상단 바와 같은 값) */
+const APP_VERSION = process.env.APP_VERSION ?? "";
+
+export interface UnresolvedItem {
+  /** 문구 열쇠 export.unresolved.<key> */
+  key: string;
+  count: number;
+  /** 그 자리로 가는 앱 안 주소(Go) - 갈 곳이 없으면 null */
+  href: string | null;
+  /** 알림만 - 남은 일 수에 들지 않는다 */
+  notice: boolean;
+}
+
+export interface PreviewRowMeta {
+  group_id: number;
+  mapping_id: number | null;
+  /** 같은 묶음의 윗행과 같은 칸(cells 자리 0부터) - 흐리게 그린다 */
+  shared_cols: number[];
+}
+
+export interface PreviewRow {
+  cells: string[];
+  meta: PreviewRowMeta | null;
+}
+
+export interface PreviewBand {
+  label: string;
+  span: number;
+  tone: "asis" | "tobe" | "decision" | "tracking";
+}
+
+export interface PreviewSheet {
+  name: string;
+  headers: string[];
+  /** 머리 줄 없이 앞 500행 */
+  rows: PreviewRow[];
+  /** 파일의 자료 행 수 */
+  total: number;
+  /** 열 비율 */
+  widths: number[];
+  bands: PreviewBand[];
+  column_keys: string[] | null;
+}
+
+export interface ExportPreview {
+  file_name: string;
+  /** 남은 일 수(알림 항목 제외) */
+  remaining: number;
+  unresolved: UnresolvedItem[];
+  sheets: PreviewSheet[];
+}
+
+function buildVersionQuery(): string {
+  return APP_VERSION ? `?app_version=${encodeURIComponent(APP_VERSION)}` : "";
+}
+
+export function getExportPreview(bundleId: number, signal?: AbortSignal): Promise<ExportPreview> {
+  return apiFetch<ExportPreview>(`/bundles/${bundleId}/export/preview${buildVersionQuery()}`, { signal });
+}
+
+/** 결과 Excel을 받는다 - 이름은 서버가 지은 것(묶음 코드 · Restructuring · KST 시각), 헤더가 없으면 fallbackName */
+export async function downloadExport(bundleId: number, fallbackName: string): Promise<{ blob: Blob; fileName: string }> {
+  const { blob, fileName } = await apiFetchBlobWithName(`/bundles/${bundleId}/export.xlsx${buildVersionQuery()}`);
+  return { blob, fileName: fileName ?? fallbackName };
+}

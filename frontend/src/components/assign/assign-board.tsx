@@ -1,0 +1,424 @@
+// Assign 단계의 본문 - 진행 띠 아래 세 칸: 왼쪽 As-is 나무 · 가운데 고르기 판 · 오른쪽 To-be 나무(좁으면 가운데 판이 왼쪽 칸 아래로 간다).
+// 첫 그림은 세 읽기(/asis · /tobe · /mappings)를 나란히 받는다. 물려받은 칩 · Split · 진행 수는 서버가 푼 값을 그리고(G15), 사람이 고른
+// 것만 응답 전에 먼저 보인다: 보낸 대상의 칩과 커서 이동(K2). 쓰기는 한 줄로 서서 나가고(lib/use-assign-queue.ts), 다른 사람이 먼저 고쳤으면
+// 다시 읽은 뒤 이어 보낸다(K1). 글쇠는 표 하나(lib/assign-keys.ts)가 정한다.
+"use client";
+
+import { Files } from "lucide-react";
+import { useMemo, useState } from "react";
+
+import { AsisTree } from "@/components/assign/asis-tree";
+import { AssignHelp } from "@/components/assign/assign-help";
+import { PickPanel, type PanelSubject } from "@/components/assign/pick-panel";
+import { ProgressStrip } from "@/components/assign/progress-strip";
+import type { SourceAction } from "@/components/assign/source-menu";
+import { TobeTree } from "@/components/assign/tobe-tree";
+import { ConfirmModal } from "@/components/ui/confirm-modal";
+import { EmptyState } from "@/components/ui/empty-state";
+import { LoadError } from "@/components/ui/load-error";
+import { showToast } from "@/components/ui/toast";
+import { ApiError } from "@/lib/api";
+import { listJustificationPhrases, type MappingOrigin, type MappingWrite, type RecommendCandidate, type SourceRef, type TargetInput } from "@/lib/api-assign";
+import { humanizeApiError } from "@/lib/api-errors";
+import { findAssignKey, hasKeyboardFocus, isTypingTarget, isWriteKey } from "@/lib/assign-keys";
+import {
+  buildClearCommand,
+  buildEditExtraCommand,
+  buildNodeIndex,
+  buildRemoveTargetCommand,
+  buildSendCommand,
+  buildTobeRows,
+  clickGroup,
+  clickLine,
+  countDocumentProgress,
+  countGroupsByNode,
+  countProgress,
+  extendPick,
+  filterGroupEntries,
+  findNextUnassigned,
+  getSourceKey,
+  keepVisiblePick,
+  listGroupEntries,
+  listPendingGroupIds,
+  listPendingPicks,
+  listPickSources,
+  moveCursor,
+  pickGroup,
+  readLineTargets,
+  readStartPick,
+  type AssignCommand,
+  type ClickMods,
+  type PickState,
+  type StateFilter,
+} from "@/lib/assign-model";
+import { useBundle } from "@/lib/bundle-store";
+import { setHelpOpen, useHelpPrefs } from "@/lib/help-prefs";
+import { useI18n } from "@/lib/i18n";
+import { navigate } from "@/lib/nav-buffer";
+import { getStageHref } from "@/lib/stages";
+import { useAssignData, type AssignData } from "@/lib/use-assign-data";
+import { useAssignQueue } from "@/lib/use-assign-queue";
+import { useKeyHandler } from "@/lib/use-key-handler";
+import { useLatestCallback } from "@/lib/use-latest-callback";
+import { useLeaveGuard } from "@/lib/leave-guard";
+import { useLoaded } from "@/lib/use-loaded";
+import { useScrollIntoView } from "@/lib/use-scroll-into-view";
+
+const NO_CANDIDATES: readonly RecommendCandidate[] = [];
+const NO_IDS: ReadonlySet<number> = new Set();
+
+function toggleId(set: ReadonlySet<number>, id: number): Set<number> {
+  const next = new Set(set);
+  if (!next.delete(id)) next.add(id);
+  return next;
+}
+
+/** startGroup - 처음 고를 묶음(주소 `?group=<id>`, 내보내기 화면 남은 일의 Go). 페이지가 주소에서 읽어 넘긴다 */
+export function AssignBoard({ bundleId, startGroup = null }: { bundleId: number; startGroup?: string | null }) {
+  const { t } = useI18n();
+  const data = useAssignData(bundleId);
+  if (data.data === null) {
+    if (data.error !== null) return <LoadError error={data.error} onRetry={() => void data.reload()} testId="assign-load-error" />;
+    return (
+      <div className="px-[var(--pad)] py-6" data-testid="assign-loading">
+        <span className="sk h-24" aria-hidden />
+      </div>
+    );
+  }
+  if (data.data.asis.length === 0 && data.data.tobe.length === 0) {
+    return <EmptyState icon={Files} testId="assign-empty" title={t("stage.assign.emptyTitle")} body={t("stage.assign.emptyBody")} />;
+  }
+  return <AssignDesk bundleId={bundleId} data={data.data} reload={data.reload} applyWrite={data.applyWrite} readRevision={data.readRevision} startGroup={startGroup} />;
+}
+
+interface AssignDeskProps {
+  bundleId: number;
+  data: AssignData;
+  reload: () => Promise<void>;
+  applyWrite: (write: MappingWrite) => void;
+  readRevision: () => number | null;
+  /** 처음 고를 묶음(주소 `?group=`) - 없으면 null */
+  startGroup: string | null;
+}
+
+function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGroup }: AssignDeskProps) {
+  const { t } = useI18n();
+  const { bundle } = useBundle(bundleId);
+  const canWrite = bundle?.my_role != null;
+  const { asis, tobe, view } = data;
+
+  const [rawPick, setPick] = useState<PickState>(() => readStartPick(startGroup, new Set(asis.flatMap((document) => document.groups.map((group) => group.id)))));
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<number>>(NO_IDS);
+  const [filter, setFilter] = useState<StateFilter>("all");
+  const [asisQuery, setAsisQuery] = useState("");
+  const [tobeQuery, setTobeQuery] = useState("");
+  const [tobeFilter, setTobeFilter] = useState<string[]>([]);
+  const [closedDocuments, setClosedDocuments] = useState<ReadonlySet<number>>(NO_IDS);
+  const [openNodes, setOpenNodes] = useState<ReadonlySet<number>>(NO_IDS);
+  const [pickedNodeId, setPickedNodeId] = useState<number | null>(null);
+  const [extraDraft, setExtraDraft] = useState("");
+  const [phrasesVersion, setPhrasesVersion] = useState(0);
+  const [scrollTo, setScrollTo] = useState<string | null>(() => (rawPick.cursor === null ? null : `[data-testid="assign-group-${rawPick.cursor}"]`));
+  const [leaveHref, setLeaveHref] = useState<string | null>(null);
+  const help = useHelpPrefs("assign");
+  const phrases = useLoaded((signal) => listJustificationPhrases(signal), String(phrasesVersion));
+
+  const queue = useAssignQueue(bundleId, {
+    readRevision,
+    onWrite(write, command) {
+      applyWrite(write);
+      // 덧붙인 사유를 실어 보냈으면 목록이 바뀌었다 - 다른 묶음의 사유 칸에 바로 보이게 다시 읽는다
+      if (command.type === "save" && command.ops.some((op) => op.op !== "clear" && op.justification_extra)) setPhrasesVersion((version) => version + 1);
+    },
+    async onConflict() {
+      await reload();
+      showToast(t("assign.reloaded"), "info");
+    },
+    async onRefused(error) {
+      showToast(humanizeApiError(error, t), "error");
+      // 되돌리기 거절 · 지워진 대상처럼 화면이 낡았을 수 있는 거절(409 · 404)은 다시 읽어 맞춘다. 줄이 이 읽기를 기다린다 -
+      // 기다리지 않으면 뒤 명령의 응답을 넣은 다음에 이 읽기(그 저장 앞의 값)가 도착해 방금 보낸 칩을 미배정으로 덮는다
+      if (error instanceof ApiError && (error.status === 409 || error.status === 404)) await reload();
+    },
+  });
+
+  const entries = useMemo(() => listGroupEntries(asis), [asis]);
+  const entryById = useMemo(() => new Map(entries.map((entry) => [entry.group.id, entry])), [entries]);
+  const visible = useMemo(() => filterGroupEntries(entries, view.groups, filter, asisQuery), [entries, view.groups, filter, asisQuery]);
+  const order = useMemo(() => visible.map((entry) => entry.group.id), [visible]);
+  const nodeIndex = useMemo(() => buildNodeIndex(tobe), [tobe]);
+  const unsettled = queue.unsettled;
+  const queueState = queue.state;
+  const pending = useMemo(() => listPendingPicks([queueState.running, queueState.halted?.command ?? null, ...queueState.waiting].flatMap((command) => (command ? [command.payload] : []))), [queueState]);
+  const progress = useMemo(() => countProgress(view.groups.values()), [view.groups]);
+  const documentProgress = useMemo(() => countDocumentProgress(view.groups.values()), [view.groups]);
+  const nodeCounts = useMemo(() => countGroupsByNode(view.groups.values()), [view.groups]);
+  const tobeDocumentIds = useMemo(() => (tobeFilter.length === 0 ? null : new Set(tobeFilter.map(Number))), [tobeFilter]);
+  const tobeRows = useMemo(() => buildTobeRows(tobe, nodeIndex, { documentIds: tobeDocumentIds, query: tobeQuery, closedDocuments }), [tobe, nodeIndex, tobeDocumentIds, tobeQuery, closedDocuments]);
+
+  // 거름이 가린 묶음은 고름에서 빠진다 - 상태를 고쳐 쓰지 않고 그릴 때 거른다
+  const pick = keepVisiblePick(rawPick, order);
+  const sources = listPickSources(pick);
+  // 가운데 판의 머리는 고른 것 가운데 첫 묶음이다(여럿을 골랐으면 그 수를 함께 보인다)
+  const headEntry = pick.cursor === null ? undefined : entryById.get(pick.groups[0] ?? pick.cursor);
+  // 추천은 섹션 추천 모듈이 채운다 - 그때까지 후보는 없고 Enter는 오른쪽에서 고른 섹션으로 보낸다
+  const candidates = NO_CANDIDATES;
+
+  useScrollIntoView(scrollTo);
+  // 보내지 못해 멈춘 쓰기가 있으면 떠나기 전에 묻는다 - 떠나면 그 쓰기는 사라진다
+  useLeaveGuard(queueState.halted !== null, setLeaveHref);
+
+  function moveTo(groupId: number) {
+    setPick(pickGroup(groupId));
+    setScrollTo(`[data-testid="assign-group-${groupId}"]`);
+  }
+
+  // 행(memo)에 내려가는 처리기는 늘 같은 함수다 - 커서를 옮길 때 바뀐 행만 다시 그린다
+  const handleGroupClick = useLatestCallback((groupId: number, mods: ClickMods) => {
+    setPick((prev) => clickGroup(prev, order, groupId, mods));
+  });
+  const handleLineClick = useLatestCallback((groupId: number, lineId: number, mods: ClickMods) => {
+    const lineOrder = (entryById.get(groupId)?.group.lines ?? []).filter((line) => line.is_content !== false).map((line) => line.id);
+    setPick((prev) => clickLine(prev, groupId, lineOrder, lineId, mods));
+  });
+  const handleToggleGroup = useLatestCallback((groupId: number) => setOpenGroups((prev) => toggleId(prev, groupId)));
+  const handleToggleNode = useLatestCallback((nodeId: number) => setOpenNodes((prev) => toggleId(prev, nodeId)));
+  const handleToggleDocument = useLatestCallback((documentId: number) => setClosedDocuments((prev) => toggleId(prev, documentId)));
+
+  /** 보낸다 - 화면은 응답을 기다리지 않는다(칩은 줄 선 명령에서, 커서는 여기서 바로) */
+  function send(to: readonly SourceRef[], targets: readonly TargetInput[], mode: "set" | "add", origin: MappingOrigin = "human"): boolean {
+    if (!canWrite) return false;
+    if (to.length === 0) {
+      showToast(t("assign.needSource"), "info");
+      return false;
+    }
+    queue.enqueue(buildSendCommand({ sources: to, targets, mode, justificationExtra: extraDraft, origin }));
+    if (extraDraft !== "") setExtraDraft("");
+    return true;
+  }
+
+  function enqueue(command: AssignCommand) {
+    if (canWrite) queue.enqueue(command);
+  }
+
+  /** 다음 미배정 묶음으로 - 마지막으로 받은 상태로 고르고, 방금 보낸 것(응답 전)은 건너뛴다 */
+  function goNextUnassigned(from: number | null, justSent: readonly SourceRef[] = []) {
+    const skip = listPendingGroupIds(unsettled);
+    for (const source of justSent) if (source.kind === "group") skip.add(source.id);
+    const next = findNextUnassigned(order, view.groups, from, skip);
+    if (next === null) showToast(t("assign.noUnassigned"), "info");
+    else moveTo(next);
+  }
+
+  /** 첫 추천(없으면 오른쪽에서 고른 섹션)으로 - advance면 다음 미배정으로 간다(글쇠로 보냈을 때) */
+  function assign(mode: "set" | "add", advance: boolean, candidate: RecommendCandidate | undefined = candidates[0]) {
+    const nodeId = mode === "set" ? (candidate?.node_id ?? pickedNodeId) : pickedNodeId;
+    if (nodeId === null) {
+      showToast(t("assign.needNode"), "info");
+      return;
+    }
+    const origin: MappingOrigin = mode === "set" && candidate !== undefined ? "recommended" : "human";
+    if (!send(sources, [{ kind: "node", node_id: nodeId }], mode, origin)) return;
+    // 줄을 보냈으면 그 묶음에 머문다 - 남은 줄을 이어 본다
+    if (advance && pick.lines.length === 0) goNextUnassigned(pick.groups.at(-1) ?? pick.cursor, sources);
+  }
+
+  const handleMenuAction = useLatestCallback((source: SourceRef, action: SourceAction) => {
+    if (action === "clear") enqueue(buildClearCommand([source]));
+    else if (action === "deleted" || action === "na") send([source], [{ kind: action }], "set");
+    else if (pickedNodeId === null) showToast(t("assign.needNode"), "info");
+    else send([source], [{ kind: "node", node_id: pickedNodeId }], action === "also" ? "add" : "set");
+  });
+
+  const handleSendNode = useLatestCallback((nodeId: number) => {
+    // 두 번 눌러 보냈다 - 클릭으로 보낸 것이라 커서는 그 자리에 둔다
+    setPickedNodeId(nodeId);
+    send(sources, [{ kind: "node", node_id: nodeId }], "set");
+  });
+
+  useKeyHandler((event) => {
+    if (event.defaultPrevented || isTypingTarget(event.target)) return;
+    // 창이나 메뉴가 떠 있으면 글쇠는 그 층의 것이다
+    if (document.querySelector('[aria-modal="true"], .menu') !== null) return;
+    const hit = findAssignKey(event);
+    if (hit === null) return;
+    if (hit.id === "assign" || hit.id === "toggle_open") {
+      // Enter · Space - 키보드로 간 단추(포커스 테두리가 보인다)에서는 그 단추의 것이다. 마우스로 누른 뒤 포커스만 남은 단추에서는 화면의 것이고,
+      // Space의 keyup이 그 단추를 누르지 않게 포커스를 뗀다
+      const control = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("button, a, [role=combobox]") : null;
+      if (control !== null && hasKeyboardFocus(control)) return;
+      control?.blur();
+    }
+    event.preventDefault();
+    // 쓰는 글쇠는 누르고 있어도 한 번만
+    if (event.repeat && isWriteKey(hit.id)) return;
+    switch (hit.id) {
+      case "move_next":
+      case "move_prev": {
+        const next = moveCursor(pick, order, hit.id === "move_next" ? 1 : -1);
+        setPick(next);
+        if (next.cursor !== null) setScrollTo(`[data-testid="assign-group-${next.cursor}"]`);
+        break;
+      }
+      case "extend_next":
+      case "extend_prev": {
+        const next = extendPick(pick, order, hit.id === "extend_next" ? 1 : -1);
+        setPick(next);
+        if (next.cursor !== null) setScrollTo(`[data-testid="assign-group-${next.cursor}"]`);
+        break;
+      }
+      case "toggle_open":
+        if (pick.cursor !== null) setOpenGroups((prev) => toggleId(prev, pick.cursor ?? 0));
+        break;
+      case "assign":
+        assign("set", true);
+        break;
+      case "pick_1":
+      case "pick_2":
+      case "pick_3": {
+        const candidate = candidates[Number(hit.key) - 1];
+        if (candidate !== undefined) assign("set", true, candidate);
+        break;
+      }
+      case "also":
+        assign("add", false);
+        break;
+      case "deleted":
+        send(sources, [{ kind: "deleted" }], "set");
+        break;
+      case "na":
+        send(sources, [{ kind: "na" }], "set");
+        break;
+      case "undo":
+        enqueue({ type: "undo" });
+        break;
+      case "next_unassigned":
+        goNextUnassigned(pick.cursor);
+        break;
+      case "find":
+        document.querySelector<HTMLInputElement>('[data-testid="assign-tobe-search"]')?.focus();
+        break;
+      case "help":
+        setHelpOpen("assign", !help.isOpen);
+        break;
+    }
+  });
+
+  let subject: PanelSubject | null = null;
+  if (headEntry !== undefined) {
+    const source = sources.length === 1 ? sources[0] : null;
+    const state = view.groups.get(headEntry.group.id);
+    subject = {
+      entry: headEntry,
+      nGroups: pick.groups.length,
+      nLines: pick.lines.length,
+      rows: source === null ? [] : (view.rowsBySource.get(getSourceKey(source)) ?? []),
+      // 대상 자신의 행이 없을 때 보일 물려받은 대상 - 서버가 푼 값에서 자기 수준이 아닌 것만
+      inherited: source === null ? [] : (source.kind === "line" ? readLineTargets(state, source.id) : (state?.targets ?? [])).filter((target) => target.via !== source.kind),
+    };
+  }
+  const singleSource = sources.length === 1 ? sources[0] : null;
+
+  return (
+    <div
+      className="asg-board"
+      data-testid="assign-board"
+      onClick={(event) => {
+        // 마우스로 누른 단추에 포커스를 남기지 않는다 - 남으면 그 뒤의 Enter · Space가 그 단추(Deleted · Clear …)를 다시 누른다. 키보드로 누른 것(detail 0)은 그대로 둔다
+        if (event.detail > 0 && event.target instanceof Element) event.target.closest<HTMLElement>("button")?.blur();
+      }}
+    >
+      <ProgressStrip
+        progress={progress}
+        canWrite={canWrite}
+        nSending={unsettled.length}
+        isHalted={queueState.halted !== null}
+        onNextUnassigned={() => goNextUnassigned(pick.cursor)}
+        onUndo={() => enqueue({ type: "undo" })}
+        onExport={() => navigate(getStageHref(bundleId, "export"))}
+        onRetry={queue.retry}
+        onDrop={queue.drop}
+      />
+      <div className="asg-cols">
+        <AsisTree
+          entries={visible}
+          total={entries.length}
+          groups={view.groups}
+          documentTargets={view.documents}
+          documentProgress={documentProgress}
+          nodeIndex={nodeIndex}
+          pending={pending}
+          pick={pick}
+          openGroups={openGroups}
+          filter={filter}
+          query={asisQuery}
+          canWrite={canWrite}
+          hasNode={pickedNodeId !== null}
+          onFilter={setFilter}
+          onQuery={setAsisQuery}
+          onGroupClick={handleGroupClick}
+          onLineClick={handleLineClick}
+          onToggleGroup={handleToggleGroup}
+          onMenuAction={handleMenuAction}
+        />
+        <PickPanel
+          subject={subject}
+          nodeIndex={nodeIndex}
+          tobeDocuments={tobe}
+          tobeFilter={tobeFilter}
+          pickedNodeId={pickedNodeId}
+          candidates={candidates}
+          bundleJustification={bundle?.default_justification ?? ""}
+          extraDraft={extraDraft}
+          phrases={phrases.data?.phrases ?? []}
+          canWrite={canWrite}
+          onTobeFilter={setTobeFilter}
+          onExtraDraft={setExtraDraft}
+          onAssign={() => assign("set", false)}
+          onAlso={() => assign("add", false)}
+          onDeleted={() => send(sources, [{ kind: "deleted" }], "set")}
+          onNa={() => send(sources, [{ kind: "na" }], "set")}
+          onClear={() => {
+            if (sources.length === 0) showToast(t("assign.needSource"), "info");
+            else enqueue(buildClearCommand(sources));
+          }}
+          onPickCandidate={(candidate) => assign("set", false, candidate)}
+          onRemoveTarget={(mappingId) => {
+            if (singleSource !== null) enqueue(buildRemoveTargetCommand(singleSource, view.rowsBySource.get(getSourceKey(singleSource)) ?? [], mappingId));
+          }}
+          onEditExtra={(mappingId, text) => enqueue(buildEditExtraCommand(mappingId, text))}
+          footer={<AssignHelp />}
+        />
+        <TobeTree
+          rows={tobeRows}
+          hasDocuments={tobe.length > 0}
+          query={tobeQuery}
+          resetKey={`${tobeFilter.join(",")}|${tobeQuery}`}
+          counts={nodeCounts}
+          pickedNodeId={pickedNodeId}
+          openNodes={openNodes}
+          canWrite={canWrite}
+          onQuery={setTobeQuery}
+          onPickNode={setPickedNodeId}
+          onSendNode={handleSendNode}
+          onToggleNode={handleToggleNode}
+          onToggleDocument={handleToggleDocument}
+        />
+      </div>
+      {leaveHref !== null && (
+        <ConfirmModal
+          title={t("assign.leave.title")}
+          summary={t("assign.leave.summary", { n: unsettled.length })}
+          confirmLabel={t("assign.leave.confirm")}
+          danger
+          testId="assign-leave-confirm"
+          onConfirm={() => {
+            queue.drop();
+            navigate(leaveHref, { immediate: true });
+          }}
+          onClose={() => setLeaveHref(null)}
+        />
+      )}
+    </div>
+  );
+}

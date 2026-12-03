@@ -12,6 +12,9 @@ Run when sync is explicitly requested — via `/sync` (change-based) or `/sync-a
 | `README.md` | Commands, structure, setup, current version |
 | `docs/qa/verification-commands.md` | A script's prerequisites (DB, ports, env) or audit options changed |
 | `docs/qa/feature-map.md` | A screen's address, operation, known trap or smoke `ONLY` head changed |
+| `docs/architecture/api-contract.md` | An API path, request, response shape or rejection code added or changed |
+| `backend/CLAUDE.md` · `frontend/CLAUDE.md` + `docs/architecture/backend.md` · `frontend.md` | A module, flow or the place a rule lives changed (both files in the same commit) |
+| `backend/scripts/seed_v2_demo.py` + `tests/test_seed_v2_demo.py` | A module added tables the demo data should fill (documents, mappings) |
 | `frontend/public/manual/user-manual.md` | Screen, behavior or label changed (text in the same commit; images at release prep) |
 
-**Sync order:** code → dependencies → Dockerfile → .dockerignore → docker-compose → settings/.env.example → README → docs (verification-commands, feature-map, manual)
+**Sync order:** code → dependencies → Dockerfile → .dockerignore → docker-compose → settings/.env.example → README → docs (api-contract, architecture, verification-commands, feature-map, manual)

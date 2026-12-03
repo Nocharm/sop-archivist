@@ -1,11 +1,18 @@
 # backend 코드 구조 상세
 
 > [`backend/CLAUDE.md`](../../backend/CLAUDE.md)가 줄여 싣는 내용의 원문이다(살아 있는 문서). 이 문서가 설명하는 구조(모듈·흐름·규칙이 사는 자리)가 바뀌면 `backend/CLAUDE.md`와 함께 같은 커밋에서 고친다. 경로 표기는 `backend/CLAUDE.md`와 같다 — `app/…`·`tests/…`·`alembic/…`은 `backend/` 아래, `scripts/db-backup.sh`·`docs/…`·`rules/…`는 저장소 루트.
+>
+> v2(섹션 매핑, 제품 명세 `docs/superpowers/specs/2026-12-03-sop-mapping-v2-design.md`)는 모듈마다 표와 서비스를 더해 간다. 이 문서는 **지금 있는 것**만 싣고, 모듈이 더한 것은 그 모듈이 절을 더한다. 옛 v1(문장 잇기 · 검토)의 구조는 태그 `v1-final`의 이 문서에 있다.
 
 ## 1. 기동과 라우터 — `app/main.py`
 
-- lifespan: Alembic `upgrade head` → (dev 모드만) dev 디렉터리 시드 → 끊긴 AI 작업 회수(늘) → HR 동기화 스케줄러, AI 작업 워커(`app/sop/ai/runner.py`, AI나 임베딩이 켜져 있을 때만).
-- 라우터는 `app/routers/`: `auth`·`me`·`directory`·`access`·`admin`과 SOP용 `sop_bundles`·`sop_tobe`·`sop_documents`·`sop_decisions`·`sop_outputs`·`sop_admin`·`sop_ai`(묶음 경로 `router`와 묶음 밖 `jobs_router` — 상단 바 최근 AI 요청 `GET /api/ai/jobs/recent`).
+- lifespan 차례: 타이밍 로그 설정 → `db.run_migrations`(스레드) → (dev 모드만) dev 디렉터리 시드 → HR 동기화 스케줄러(HR이 설정됐고 주기가 0보다 클 때).
+- `db.run_migrations`는 `upgrade head` 전에 **옛 v1 DB인지** 본다(`read_schema_state` → `SchemaState.is_v1`): `alembic_version`에 리비전이 찍혀 있고, v1에만 있던 표(`V1_MARKER_TABLE = "unit_decisions"`)가 있거나 v2 기준선의 표(`V2_MARKER_TABLE = "bundles"`)가 없으면 v1이다 → `OldSchemaError`. lifespan은 `old v1 schema found (revision <값>); wipe the database first — docs/deploy/v2-reset.md` 한 줄을 남기고 기동을 멈춘다(DB에는 손대지 않는다). 빈 DB와 v2 DB는 그대로 올린다.
+  - **리비전 번호로는 가리지 않는다.** v2 번호(`0001`~)가 옛 번호(`0001`~`0043`)와 겹치고, v2 DB의 리비전이 이 코드보다 앞선 경우(이미지를 되돌림)를 v1으로 읽으면 "DB를 비우라"는 틀린 안내가 나간다 — 그런 DB는 Alembic이 제 오류(`Can't locate revision`)로 멈추게 둔다.
+  - 두 표 이름은 가드의 근거다 — v2에 `unit_decisions`라는 표를 만들지 않고 `bundles` 표의 이름을 바꾸지 않는다.
+- 라우터는 `app/routers/`: `auth`·`me`·`directory`·`access`·`admin`과 묶음 `bundles`(`/api/bundles`) · 문서 `documents`(`/api/bundles/{id}/documents` · `/api/documents/{id}`) · As-is `asis`(`/api/bundles/{id}/asis`) · To-be 섹션 나무 `tobe`(`/api/bundles/{id}/tobe` · `/api/tobe-nodes/{id}/lines`) · 매핑 `mappings`(`/api/bundles/{id}/mappings` · `/api/justification-phrases`) · 결과 Excel `export`(`/api/bundles/{id}/export/preview` · `/export.xlsx`). `GET /api/health`.
+- AI 작업 실행기는 띄우지 않는다 — 작업 표(`ai_jobs`)를 만드는 모듈이 실행 루프와 끊긴 작업 회수를 표와 함께 둔다(6절).
+- 422 응답 본문에는 `type`·`loc`·`msg`만 싣는다(요청 원문을 응답과 로그로 되돌리지 않는다).
 
 ## 2. 인증 — `app/auth.py`
 
@@ -14,441 +21,206 @@
 
 ## 3. 권한 — `app/access/`(권한 판정 단일 소스)
 
-- `catalog.py` `PERMISSIONS`(권한 키는 코드가 정의).
-- `resolve.py` `get_effective_access`(개인 부여 ∪ 소속 부서 체인 부여, 역할은 권한으로 펼침, 퇴직자 무권한, `APP_SYSADMINS`는 전권).
-- `deps.py` `require_permission("<key>")`(라우터 의존성).
+- `catalog.py` `PERMISSIONS`(권한 키는 코드가 정의, 7개): `permission.manage` · `directory.sync` · `ai.admin` · `system.view` · `bundle.create` · `bundle.admin` · `reference.manage`. 프런트 `lib/access.ts`와 같은 값 · 같은 차례. 카탈로그에서 뺀 키는 저장된 역할 · 부여에서 조용히 버려진다.
+- `resolve.py` `get_effective_access`(개인 부여 ∪ 소속 부서 체인 부여, 역할은 권한으로 펼침, 퇴직자 무권한, `APP_SYSADMINS`는 전권, dev 모드는 `DEV_ENFORCE_PERMISSIONS`가 꺼져 있으면 모두 전권).
+- `deps.py` `require_permission("<key>")`(라우터 의존성, 모르는 키는 import 때 `ValueError`).
 - `sources.py`(권한 출처 응답 `SourceOut`·대상 이름 조회 — `/api/me`의 `sources`와 유효 권한 조회가 공유).
-- `POST /api/access/grants/batch`(`{add, remove}` 각 200건까지, 회수 먼저·추가 나중을 한 트랜잭션으로, 항목마다 변경 기록) — 이미 있거나 없는 항목은 거절하지 않고 `skipped`·`unknown`·`missing`으로 돌려준다. 역할 여러 개 더하기와 회수 되돌리기(같은 부여를 새로 만든다)가 쓴다.
+- `POST /api/access/grants/batch`(`{add, remove}` 각 200건까지, 회수 먼저·추가 나중을 한 트랜잭션으로, 항목마다 변경 기록) — 이미 있거나 없는 항목은 거절하지 않고 `skipped`·`unknown`·`missing`으로 돌려준다.
 - `GET /api/access/audit?before=<기록 id>`는 그 기록보다 먼저 남은 것만 준다 — 시각이 같은 기록이 빠지지 않게 (시각, id)로 끊고, 기준 기록이 없으면 404.
-- `require_permission`·`/api/me`·관리 화면의 유효 권한 조회가 모두 `get_effective_access` 하나를 부른다 — 판정을 다른 곳에 새로 쓰지 않는다.
+- `require_permission`·`/api/me`·관리 화면의 유효 권한 조회·묶음의 `bundle.admin` 판정(`sop/membership.py`)과 목록 거름(`sop/bundles.py`)이 모두 `get_effective_access` 하나를 부른다 — 판정을 다른 곳에 새로 쓰지 않는다.
 - 부여는 더하기만 있고 부서 부여는 하위 부서까지 내려간다. 대상은 FK 없이 두어 개편으로 사라진 부서·사람의 부여도 지우지 않고 `subject_missing`으로 보인다.
+- 사내 AI로 부여 읽기 `grant_ai.py`(`POST /api/access/grants/ai-read`): 프롬프트는 `access/prompt.grant.md` 파일 하나(버전 표 없음), LLM 경계는 `sop/ai/llm.py`. 요청 안의 동기 호출이고 아무것도 쓰지 않는다 — 반영은 화면이 `/grants/batch`로 한다.
 
 ## 4. HR — `app/hr/`·`app/orgchart.py`
 
 - `app/hr/`: HR 웹훅(`client`)·동기화 가드 3종(건수 정합·빈 피드·삭제 상한)·`source="hr"` 행만 지움(`service`)·내장 스케줄러(`scheduler`)·회차 기록(`history`).
 - `app/orgchart.py`: 부서 체인 해석.
 
-## 5. SOP 재구성 코어 — `app/sop/`
+## 5. 섹션 매핑 코어 — `app/sop/`
 
-AI 없이 사람이 끝까지 가는 결정적 경로(계획 1). AI 층은 아래 6절 `app/sop/ai/`. 라우터는 `routers/sop_*.py`. 원문 글자는 앱 로그에 남기지 않는다.
+AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱 로그에 남기지 않는다.**
 
-### 5.1 코드 값·표
+### 5.1 코드 값 · 표
 
-- 코드 값은 `constants.py`, 표 26개는 `models.py`(Alembic `0005_sop_core`·`0006_warning_kind_length`, AI 작업·제안·지침·임베딩 표 4개는 `0007_sop_ai`).
+- `constants.py`: `MEMBER_ROLES = ("owner", "editor")`, `OUTPUT_LANGS = ("ko", "en")`, 문서의 `DOC_SIDES = ("asis", "tobe")` · `DOC_KINDS = ("SOP", "WI", "other")` · `DOC_STATUSES = ("ready", "rejected", "failed")`와 추출 · 쪼개기가 쓰는 값(`LANGUAGE_LAYOUTS` · `BLOCK_PARTS` · `BLOCK_KINDS` · `MAX_PAIR_SIDE` · `BULLET_SYMBOLS`), As-is 줄의 `ASIS_LINE_KINDS` · `LINE_LANGS` · `NUMBER_SOURCES` · `TABLE_READ_AS` · `FRONT_KEY` · `OUTSIDE_FLOW_PARTS`, To-be 나무의 `TOBE_LEVELS` · `TOBE_LINE_KINDS`. DB CHECK · 검증 · 화면이 이 튜플을 단일 소스로 쓴다.
+- `models.py`(Alembic `0001`):
+  - `bundles` — `id`, `code`(유일, `BND-0001` 꼴 — `bundle_code.format_bundle_code(id)`), `title`, `output_lang`(CHECK `ko`·`en`), `default_justification`, `is_seed`, `revision`, `created_by`, `created_at`, `updated_at`.
+  - `bundle_members` — PK(`bundle_id` FK CASCADE, `login_id`), `role`(CHECK `owner`·`editor`), `added_by`, `added_at`.
+  - `bundle_events` — `id`, `bundle_id` FK CASCADE, `kind`, `actor`, `at`, `payload`(JSON, 원문 글 없이 ID와 대상만).
+- `models.py`(Alembic `0002`, 문서 · 추출):
+  - `documents` — `bundle_id` FK CASCADE, `side`(CHECK `DOC_SIDES`), `kind`(CHECK `DOC_KINDS`), `doc_no` · `version` · `title`, `file_name` · `size_bytes` · `sha256`, `status`(CHECK `DOC_STATUSES`), `reject_code`(ready면 NULL), `warnings`(JSON `[{kind, detail}]` — 화면 칩), `lang_layout`(CHECK `LANGUAGE_LAYOUTS`, 읽지 못하면 NULL), `uploaded_by` · `uploaded_at`. 유일 (`bundle_id`, `side`, `sha256`).
+  - `document_files` — PK `document_id` FK CASCADE, `content`(원본 바이트, ready만).
+  - `extractions` — `document_id` FK CASCADE, `extractor_version`, `aux_status` · `aux_detail`(보조 변환), `warnings`(추출기 경고 전부 `[{kind, block_seq, detail}]` — 병합 칸 · 자동 번호 · 누락 의심 등).
+  - `doc_tables` — `extraction_id` FK CASCADE, `table_index`, `parent_table_id`(자기 FK CASCADE), `part` · `xml_path` · `n_rows` · `n_cols` · `signals`.
+  - `blocks` — `extraction_id` FK CASCADE, `seq`(유일 (`extraction_id`, `seq`)), `ExtractedBlock`의 칸 그대로(`table_id`는 `doc_tables` FK CASCADE).
+  - `doc_images` — `document_id` FK CASCADE, `block_seq`, `image_part`, `md5`(색인 — 아이콘 종류의 열쇠), `cx` · `cy`(EMU), `content_type`. 그림 블록마다 한 행, 도형 그림은 없다. 아이콘 판정은 하지 않는다(N06 `is_icon_size`).
+- `models.py`(Alembic `0003`, As-is 줄 · 번호 묶음):
+  - `asis_lines` — `document_id` FK CASCADE, `order_index`(문서 안 차례), `part`(첫 블록의 부분, CHECK `BLOCK_PARTS`), `kind`(CHECK `ASIS_LINE_KINDS`), `lang`(CHECK `LINE_LANGS`), `text`(번호 포함 원문), `number` · `number_hidden_len` · `number_source`(CHECK `NUMBER_SOURCES`), `group_id`(`asis_groups` FK SET NULL, 잡음 · 머리말 · 꼬리말 · 각주 · 미주 줄은 NULL), `is_noise` · `noise_kind`(CHECK `NOISE_KINDS`), `is_ref`(Reference 절 아래 참조 줄 — 언어는 그대로), `block_seq` · `xml_path`(첫 블록), `table_index` · `row_index` · `col_index`, `icon_tokens`(JSON `[{at, md5}]`), `spans`(JSON `[[블록 seq, 시작, 끝], …]`), `opener`(이 줄이 여는 열쇠).
+  - `asis_groups` — `document_id` FK CASCADE, `key`(유일 (`document_id`, `key`)), `order_index`, `heading_line_id`(FK 없음 — 줄 ↔ 묶음 고리를 만들지 않는다), `n_content_lines`.
+  - `asis_tables` — `document_id` FK CASCADE, `table_index`(유일 (`document_id`, `table_index`)), `parent_index` · `depth` · `n_rows` · `n_cols`, `read_as` · `read_as_auto`(CHECK `TABLE_READ_AS`).
+- `models.py`(Alembic `0004`, To-be 섹션 나무):
+  - `tobe_nodes` — `document_id` FK CASCADE, `parent_id`(자기 FK CASCADE), `path`(유일 (`document_id`, `path`) — `ch2/2.1/B` · `6.1.2` · `part:docinfo`, 같은 언어에 두 번이면 `#2`), `level`(CHECK `TOBE_LEVELS` = `chapter` · `step` · `line` · `clause` · `part`), `label`, `number_parts`(JSON), `title_ko` · `title_en`, `order_index`(나무 차례), `is_section`.
+  - `tobe_lines` — `node_id` FK CASCADE, `lang`(CHECK `ko` · `en` — 줄이 든 세트의 언어), `kind`(CHECK `TOBE_LINE_KINDS` = `sentence` · `cell` · `heading` · `figure` · `caption` · `key_point`), `text`, `order_index`(문서 안 차례, 마디를 가로질러 하나), `block_seq`, `icon_tokens`(JSON `[{at, md5}]`).
+- `models.py`(Alembic `0005`, 매핑 · 사유 목록):
+  - `mappings` — `bundle_id` FK CASCADE, `source_kind`(CHECK `MAPPING_SOURCE_KINDS` = `document` · `group` · `line`) · `source_id`(FK 없음 — 그 대상을 지우는 서비스가 매핑도 지운다), `target_kind`(CHECK `MAPPING_TARGET_KINDS` = `node` · `deleted` · `na`) · `target_node_id`(`tobe_nodes` FK CASCADE), `position`, `justification_extra`, `change_summary` · `unchanged_override`(CHECK `UNCHANGED_OVERRIDES`, "바뀌지 않음" 모듈이 쓴다), `origin`(CHECK `MAPPING_ORIGINS`), `created_by` · `created_at` · `updated_by` · `updated_at`. CHECK `target_node`(node이면 마디가 있고 아니면 없다). 유일 (`bundle_id`, `source_kind`, `source_id`, `target_kind`, `target_node_id`)와 마디 없는 행의 부분 유일 색인 `uq_mappings_source_without_node`(NULL은 유일 제약에서 서로 다른 값이라 Deleted · N/A 행을 대상마다 하나로 막는다). `sqlite_autoincrement`(지운 id를 다시 쓰지 않는다 — 되돌리기가 제 id로 되살린다).
+  - `justification_phrases` — `text`(유일, 빈 글자를 접은 꼴), `lang`(CHECK `ko` · `en`), `use_count`, `last_used_at`(색인), `created_by`, `active`.
+- 앱 공통 표 10개는 `app/models.py`: `employees` · `departments` · `batch_job_runs` · `hr_sync_runs` · `roles` · `role_permissions` · `access_grants` · `access_audit_events` · `login_records` · `ai_usage_events`.
 
-### 5.2 흐름
+### 5.2 묶음 — `bundles.py` · `membership.py` · `events.py` · `routers/bundles.py`
 
-1. 업로드 `ingest.py` → **추출은 spawn 자식 프로세스**(`extract/worker.py` — 메인 `docx_reader`/`pdf_reader`와 보조 `aux_compare`(MarkItDown)를 시간·메모리 한도를 따로 걸고 차례로).
-   - 결과 타입은 `extract/types.py`의 피클 가능한 불변 값 — 블록·표의 구조 신호 `signals`(번호 범위·목차 까닭·띠 표·표 꼴·안쪽 표 자리, 추출기 5부터 · 문장 속 그림 자리 `inline`, 추출기 7부터 → 문서 보기 그림 블록 `anchor`, 뜻은 그 파일의 docstring)도 여기에 실려 `source_blocks`·`source_tables`의 `signals` 열(Alembic `0025`, 옛 추출은 NULL)로 간다.
-   - 업로드 동시 파싱은 `ingest.MAX_PARALLEL_PARSES=2` 세마포어.
-2. → 쪼개기 `segment.py`·`coverage.py`·`spans.py`(순수)와 단위 생성 `units.py`.
-   - **쪼개기 규칙 번호** `extractions.split_rule`(Alembic `0038`, 이미 올린 문서는 1): 규칙 1 `RULE_LEGACY`는 문장마다(`split_sentences`, DOCX는 줄마다), 규칙 2 `RULE_PARAGRAPH`는 그 조각을 이어진 같은 언어끼리 다시 잇는다(`split_paragraph`) — 바깥 경계는 문단(칸 안 문단은 신호 `paras`)과 번호 · 글머리 · 문서 번호 줄(`find_marker_lines`, PDF는 접힌 줄에서 끊지 않게 글머리는 늘 · 문서 번호와 줄표는 앞 줄이 문장 끝이거나 블록 첫 줄도 같은 표식일 때 · 번호는 앞 번호를 이을 때와 첫 번호가 문장 끝 · 콜론 뒤에 올 때만. 칸 안 캡션 줄의 시작 · 끝도 경계다), 짧은 영어 예외는 `SHORT_ENGLISH_WORDS`. 새 문서는 Old · New 모두 `ingest.NEW_SPLIT_RULE`(2). 단위를 만드는 곳은 `split_block_text(rule=…)`를 거치고, 단위를 다시 만드는 편집(제목 → 문장, 띠 표 → 표)은 그 추출의 규칙을 읽는다(`editing._load_split_rule`). 배치 판정(`doc_meta.detect_language_layout`)도 규칙 2면 그 박스로 잰다.
-   - 규칙 2는 Reference 절의 참조 줄을 잇지 않는다: 그 절일 수 있는 블록만(`refs.list_ref_section_blocks`) 규칙 1로 먼저 쪼개 REF 줄을 찾고 그 시작 자리를 `kept`로 넘긴다(`units._build_unit_rows`).
-   - 꼴마다 정답 문서와 기대 박스는 `tests/split_golden/`(`test_sop_split_golden.py`, Old · New 둘 다) — 실제 문서에서 새 꼴이 나오면 먼저 여기에 더한다. 쪼개기를 보지 않는 옛 시험은 `legacy_split_rule` 픽스처로 규칙 1에서 돈다.
-   - 저절로 삭제된 줄의 잡음 표시 `units.noise_kind`(`toc` 목차 · `front` 본문 앞부분 · `history` 개정 이력)의 판정은 `noise.py` — 표시 단위는 판단 줄·AI 범위·입구 2 새 문장에서 빠지고 결과물 A에 삭제 줄로 남는다, 비우는 길은 편집 `clear_noise`, Alembic `0027`.
-     - 목차는 블록 신호로 쪼갤 때(`segment`), 앞부분 · 개정 이력은 쪼갠 단위의 줄(`NoiseLine`)로 `units._mark_noise` — **규칙 2 추출만**이라 이미 올린 문서는 그대로다. 묶음(표 · 그림)의 칸 · 캡션은 묶음을 따른다.
-     - **조금이라도 확실하지 않으면 표시하지 않는다**(G17 · G22–G28, `test_sop_front_matter.DOUBTFUL`). 본문 시작은 번호 "1"인 첫 제목이나 번호 문단이되 다음 장이 있어야 하고(`_opens_chapters` — 번호 문단은 짧은 제목 글이고 바로 다음 번호가 2), 그 앞에 본문의 증거(본문 번호 "5." · "1.0" · 제N장 · 로마자 · "1)" · 점 없는 번호, 모르는 제목, 이름만 적은 장 "목적", 다른 언어의 문장이나 다수, 긴 글)가 있으면 아니다(`_has_body_before`). 앞부분의 글 줄이 본문보다 많아도 아니다.
-     - 한/영 따로 문서의 둘째 반쪽은 첫 반쪽 앞부분과 꼴(글 · 표 · 그림 · 목차 차례)이 같은 만큼만(`_find_second_front`) — 한글 반쪽 끝의 영어 약어 · 참조 줄 · 기록지 표는 남는다. 개정 이력은 1장 뒤 그 이름뿐인 제목과 짧은 글, 머리 칸이 이력인 표 하나까지(`_find_history`).
-     - 적은 사유 `units.noise_reason`(빈 글 = 정한 문구, Alembic `0039`)은 편집 `set_noise_reason`이 쓰고 표시를 비우는 편집이 함께 비운다(`unit_edits.noise_reason_changes`). 표시와 사유를 바꾸는 편집은 묶음째다(`editing._load_with_bundle_members`).
-     - 여기부터 본문 `editing._plan_start_body`는 같은 판정 줄(앞부분 표시를 떼고 읽어 1장 자리를 안다)과 `find_body_starts` · `find_second_half`(1장 자리를 모르면 언어로)로 그 반쪽의 앞을 표시하고 뒤의 앞부분을 모두 비운다. 저절로 삭제된 줄에 판단을 되살리는 단계 되돌리기 · 다시 하기는 409 `undo_conflict`(`decision_steps._find_noise_units`).
-     - 잠금 `editing.ensure_not_noise`(422 `toc_line_locked`): 나누기 · 합치기 · 합치기 풀기 · 경계 · 골라 만들기 · 모양 전환 · 표 벗기기와 다시 표로(안쪽 띠 표까지) · 캡션 · 첫 행 캡션 · 그림 묶기 · 덩이 순서 · 짝 맺기. 제목 ↔ 문장 · 들여쓰기 · 번호는 저마다의 코드로 이미 막는다.
-3. → 편집 `editing.py`(서버 되돌리기/다시 하기)·한/영 짝 `pairs.py`.
-   - 편집 `split_sentences`(`SplitSentencesOp`, `_plan_split_sentences`): 박스 하나를 규칙 1의 문장 경계(`split_block_text(..., rule=RULE_LEGACY, split_lines=block.splits_lines)`)로 마다 나눈다 — 추출의 `split_rule`과 무관하고(이미 올린 문서의 박스 규칙은 그대로), 합친 박스는 범위 경계에서도 나뉜다. 종류는 문장 · 칸 문장 · 제목만, 조각이 하나뿐이면 422 `empty_part`(`reason: one_sentence`). `_write_change` 길의 `_Change` 하나라 되돌리기 한 번.
-4. → 배정·확정 `decisions.py`(관계 묶음 단위 저장)·입구 2 짝 맞추기 `match.py`.
-5. → 결과물 `snapshot.py`(묶음을 DB 표마다 질의 한 번으로 읽은 불변 값) 위의 **순수 함수** `outputs.py`(A·B·C·요약)와 `sheet_model.py`(Excel·미리보기가 같이 쓰는 시트 모델)·`excel_export.py`(모델 → Graphite xlsx)·`flow_image.py`(Pillow, 저장소에 넣은 NanumGothic OFL 글꼴 `assets/fonts/`)·`output_labels.py`(언어별 문구).
-6. → 검토 `review.py`(요청 조건 판정 `evaluate_readiness`와 전이 — 요청·거두기(작성자가 검토 대기를 사유 없이 작업 중으로)·완료·되돌리기·다시 열기. 작업 중으로 돌아오는 전이는 모두 의미 검토 4항목을 지운다).
+- `membership.require_bundle_role(*roles, admin=False)`: 순서는 계정 활성(403 `inactive_account`) → 구성원(404 `bundle_not_found`) → 역할(403 `role_required`). 구성원이 아니면 있는 묶음도 없는 묶음과 같은 404다. `admin=True`면 `bundle.admin`을 가진 사람은 구성원이 아니어도 지난다(읽기 · 삭제 길만 그렇게 연다).
+- `bundles.py`: 목록(`list_visible_bundles` — 내가 구성원인 묶음, `bundle.admin`이면 전부, 씨앗 묶음은 `reference.manage`에게만), 응답 짓기(`build_bundle_out`), 만들기(`create_bundle` — 만든 사람이 `owner`, 코드는 id가 정해진 뒤 같은 트랜잭션에서 채운다), 고치기(`update_bundle`), 구성원(`put_member` — 더하기 · 역할 바꾸기, `remove_member`. 묶음을 열 수 있는 owner — 활성 직원 — 가 하나는 남아야 한다: `_has_other_active_owner`, 아니면 409 `last_owner`. owner 혼자 남은 사람이 퇴직하는 경우는 막지 못한다 — `bundle.admin`이 지우거나 관리자가 손본다). 커밋은 라우터가 한다.
+- **쓰기의 꼴**: `lock_bundle`(Postgres `FOR UPDATE`, sqlite는 다시 읽기만) → `errors.check_revision("bundle", …)`(다르면 409 `revision_conflict`, `conflicts=[{entity, id, current_revision}]`) → 바꾸기 → `bundle.revision += 1` → `events.record_event(kind, payload)`. 묶음 아래에 표를 더하는 모듈도 같은 꼴로 쓴다(여럿이 함께 고쳐도 서로 덮어쓰지 않게 — 제품 명세 §3 G18, 착수 결정 K1).
+- 기록 종류(지금): `bundle.create` · `bundle.update`(`fields`: 바뀐 칸 이름) · `member.add` · `member.role` · `member.remove`.
+- `load_bundle_counts`: 목록과 개요의 문서 수 · 배정 진행. 문서 표와 매핑 표가 생기기 전이라 모두 0이다 — 그 표를 만드는 모듈이 여기에 채운다(묶음 여럿을 질의 하나씩으로).
+- API의 꼴과 거절 코드는 `docs/architecture/api-contract.md`.
 
-### 5.3 그 밖의 모듈
+### 5.3 문서 — `ingest.py` · `documents.py` · `routers/documents.py`
 
-- 업로드 때 문서 번호·버전·언어 배치 규칙 탐지는 `doc_meta.py`(파일 이름 값이 먼저, New 문서의 번호는 파일 이름에서만).
-- Bundle 순차 코드는 `bundle_code.py`(`BND-{id:04d}`).
-- `tobe.py`·`tobe_excel.py`(To-Be 목록·Excel 가져오기)(New 목록 응답은 `sentence_counts`(지울 수 없는 자리)와 `slot_counts`(칸에 보이는 항목 수·칸 제목 수, N/A 칸 상태 표의 근거)를 함께 싣는다).
-- `checks.py`(숫자·단위·부정 문장 검사), `filename.py`(파일 이름 파싱), `membership.py`(묶음 접근 — 권한과 별개), `events.py`(작업 기록), `schemas.py`(입력 글자 공통 규칙).
+- `ingest.ingest_upload`(v1 흐름을 옮김): 파일 이름 검사(422) → sha256 겹침(같은 묶음 **같은 쪽**, 409 `duplicate_document`) → `session.rollback()`으로 DB 연결을 놓고 → `_extract`(크기 `too_large` · 확장자 `unsupported_file_type`은 자식 없이, 나머지는 `_parse_slots`(동시 2) 안에서 `extract/worker.extract_in_subprocess` — 메인 · 보조 자식, 한도 `build_limits()`) → 누락 대조(`find_missing_text`, 스레드) → `_analyze`(언어 배치와 As-is 줄 셈, 스레드 — DB 연결을 잡기 전) → 묶음을 잠그고 겹침을 다시 본 뒤 `Document`(거절 · 실패도 행) · `DocumentFile` · `Extraction` · `DocTable` · `Block` · `DocImage`와 As-is면 줄 · 묶음 · 표 읽기(`asis.write_asis_build`), To-be면 섹션 나무(`tobe.write_tobe_tree` → 5.6)를 한 트랜잭션으로 쓴다 → `revision + 1` → `document.upload` 기록. 업로드는 요청의 `revision`을 받지 않는다(더하기만 하는 쓰기, `IngestResult.bundle_revision`을 돌려준다).
+  - 문서 정보의 첫 값: 번호 · 판 · 제목은 `filename.parse_file_name`이 먼저, 비면 `doc_meta.detect_header_fields`. 종류는 `guess_doc_kind`(파일 이름의 `WI-` · `SOP-`). 언어 배치는 `detect_language_layout`(쪼개기 규칙 2, 스레드).
+  - 문서 경고(`documents.warnings`): 추출기의 `tracked_changes_accepted`와 `find_output_language_warning`(출력 언어 줄이 하나도 없으면 `no_output_language_lines` — As-is는 잡음 아닌 줄의 언어로 `asis_groups.find_fallback_lang`, 보기의 대체 언어와 같은 조건. To-be는 언어 배치로) — 이 판정은 이 함수 하나다 — 에 To-be 나무의 경고(`duplicate_path` · `no_sections` · `suspicious_section_number`, 5.6)가 더해진다.
+- `documents.py`: 문서 줄 응답 `DocumentOut`(N05 · N07이 채울 `template` · `axis`는 지금 null, `counts`는 `load_document_counts`가 모은다 — 읽은 As-is 문서의 `{lines, groups}`(`asis.count_asis`)와 읽은 To-be 문서의 `{nodes}`(`tobe.count_nodes`), 쓰기 응답은 `load_document_out`), 목록, `update_document` · `delete_document`(묶음 쓰기의 꼴, 기록 `document.update`(`fields`) · `document.delete`(`mappings`)), `count_document_impact`(매핑 표 전이라 0 — N09가 센다), 그림 읽기(`find_image_md5` → `load_image_file`, 원본 docx에서 그 부분을 선언 크기까지만 푼다).
+  - 문서 경로의 접근은 `require_document_role` — 계정 활성 → 문서 · 구성원(404 `document_not_found`, `membership.resolve_bundle_role`의 `not_found_code`) → 역할. 쓰기와 그림은 owner · editor, 목록은 `bundle.admin`도 읽는다.
 
-### 5.4 참조 지도 — `ref_map.py`(`routers/sop_map.py`)
+### 5.4 옮겨 온 규칙 모듈(v1에서 그대로)
 
-- 읽기 전용. 줄 모으기 `collect_map_lines`(줄과 그 끝 마디, 거르기를 모두 지난 것 — 줄 문장 API도 이것만 부른다) → 선 묶기 `build_reference_map`.
-- 구성원 아닌 Bundle은 번호·제목·상태·후속 문서·줄 수만, Bundle 제목과 문장은 싣지 않고, 그 Bundle의 제안 줄(확인 안 된 줄)은 쓰지 않는다 — 응답 필드는 설계 `docs/architecture/decisions.md` "2026-11-17-reference-map"의 "1걸음에서 정한 것"과 `tests/test_sop_map.py`의 `MAP_KEYS`가 박아 둔 것만.
-- 줄 문장은 `GET …/map/lines?node=&scope=`(`build_node_lines` — `collect_map_lines`를 그 마디로 좁힌다, 지도에 없는 마디는 빈 200).
-  - 글을 싣는 질의는 `load_line_texts` 하나이고 `bundle_members`를 SQL에서 조인한다.
-  - 그 줄이 든 Bundle의 구성원이 아니거나 글 질의가 돌려주지 않은 줄은 선마다 줄 수만(`withheld_*` — 글·표시 ID·Unit id 없이), 문장 줄 + 가려진 줄 수는 늘 지도의 선 `lines`와 같다(키는 `LINES_KEYS`·`LINE_KEYS`·`WITHHELD_KEYS`).
+아래 모듈은 표를 만드는 모듈이 부르는 순수 함수들이고, 시험(`tests/test_sop_*.py`의 순수 시험)이 지금도 돈다.
 
-## 6. AI 제안 층 — `app/sop/ai/`(계획 2, v0.3.0)
+| 모듈 | 하는 일 |
+|---|---|
+| `extract/docx_reader.py` · `drawing.py` · `types.py` | DOCX 바이트 → 불변 원문 블록 · 표 · 그림(순수, DB·FastAPI 없음). `renumber.py`의 캡션 머리 정규식을 쓴다. 추출기 10부터 변경 추적을 모두 수락한 나무로 고쳐 읽고(`_accept_revisions` → `RevisionCounts`, 경고 `tracked_changes_accepted`) 그림 블록에 크기 신호 `size`(EMU)를, 결과에 그림 파일 MD5(`ExtractResult.images`)를 남긴다. 추출기 11부터 문단 · 칸 블록에 스타일 이름 신호 `style`(적힌 그대로, 칸은 글이 있는 첫 문단의 것)을, 글 없이 자동 번호만 든 문단의 번호 글자를 신호(칸 블록 `empty_labels` `[[자리, 번호, 스타일]]`, 본문 문단은 제 블록이 없어 뒤 블록의 `labels_before` `[[번호, 스타일]]`)로 남긴다 — 블록 글 · 차례는 그대로라 As-is 줄은 달라지지 않고 To-be 나무가 읽는다. altChunk는 거절한다 |
+| `extract/worker.py` | 추출과 보조 변환을 시간·메모리 한도를 건 spawn 자식 프로세스에서 돌린다(`extract_in_subprocess`) |
+| `extract/aux_compare.py` | MarkItDown 보조 변환(DOCX만)과 누락 대조 `find_missing_text` |
+| `segment.py` | 문장 경계 · 언어 판정 · 빈 글자 규칙 · 블록 → 줄 초안(`build_unit_drafts`) · 타자 번호 정규식 `TYPED_NUMBER_RE` |
+| `numbering.py` | 번호 칸(`build_number_columns`) · 번호 물려받기(`find_inherited_numbers`) |
+| `noise.py` | 목차 · 본문 앞부분 · 개정 이력 줄 찾기(`find_noise_lines`) |
+| `doc_meta.py` · `filename.py` | 머리글 · 첫 장에서 문서 번호 · 버전, 언어 배치, 파일 이름에서 번호 |
+| `identity_text.py` | 같은 글 정규화 `normalize_identity`(화면 사본 `identity-text.ts`, 사례 `rule-cases.json`) |
+| `excel_export.py` · `sheet_model.py` | 수식이 되지 않는 글 칸 쓰기(`write_text_cell`) · 32,767자 나누기 · 파일 이름(`build_export_file_name`) · 시트 모델 → xlsx(`build_workbook` — 자동 거름은 고정한 줄의 마지막 줄 = 머리 줄에) · 시트 모델의 꼴과 첫 시트 9열 머리 · 폭(`R_HEADERS`) · 흐리게 그리는 칸(`R_SHARED_COLUMNS`) · 행의 화면 정보(`RowMeta` — group_id · mapping_id · shared_cols), `make_row` · `make_sheet`, 미리보기 창(`limit_window`). 결과 Excel(5.8)이 쓴다 |
+| `errors.py` · `schemas.py` · `bundle_code.py` | `raise_rule` · `check_revision`, 입력 글자 `NO_NUL`, `BND-0001` 꼴 |
 
-- 요청(`routers/sop_ai.py`)은 `ai_jobs` 행을 쌓고(`jobs.py`) 곧바로 응답한다.
-- 백엔드 안의 단일 실행기(`runner.py`, lifespan 워커 — AI나 임베딩이 켜져 있을 때만)가 작업을 (priority, id) 순으로 꺼내 **`load`(짧은 세션: 스냅샷 읽기·`revision` 적기) → `compute`(세션 없이 임베딩·LLM 호출) → `apply`(새 세션, 묶음을 `FOR UPDATE`로 잠근 뒤 상태를 다시 보고 쓴다)** 세 단계로 돌린다.
-- 종류별 핸들러는 `JobHandler`(`load`/`compute`/`apply`)를 구현해 `handlers.py` `HANDLERS` 표에 등록한다: `classify.py`(칸 고르기+한·영 고쳐 쓰기)·`translate.py`·`match_jobs.py`(입구 2 `match_plan`이 LLM 없이 코드로 묶어 변경 종류까지 정한 제안을 쓴다)·`pairing.py`(한/영 따로 짝, 임베딩만)·`split.py`·`unwrap_order_job.py`(벗긴 표 순서)·`table_follow_job.py`(규칙이 못 푸는 영어 표의 한글 표 따라 하기).
-- 순수 부분은 `matching.py`·`similarity.py`(코사인·글자 2-gram)·`candidates.py`(칸 후보)·`context.py`(앞뒤 단위·절·Markdown 표).
-- 호출은 `llm.py`(원문을 구분자 데이터로 감싸기·재시도·응답 JSON 파싱)·`embeddings.py`(캐시 `embed_texts`).
-- 공용 쓰기는 `apply.py`(낡음 판정·밀린 제안 걷기·제안 행·무효 보류)·`adoption.py`(채택 판정과 채택률).
-- 최근 AI 요청 목록(상단 바, 멤버인 묶음만·요청 단위 집계·이름 없음)은 `recent.py`, 수치는 `constants.py`, 지침·프롬프트 버전은 `guidelines.py`와 `seeds/`, 요청·응답 모양은 `schemas.py`다.
-- 문서 정보 제안(`doc_meta_job.py`, v0.9.0)은 사람이 요청하지 않고 업로드 때 규칙이 비운 번호·버전만 묻는다(AI가 켜져 있을 때) — 값은 제안 행으로만 남고 문서 목록에서 사람이 눌러야 저장된다(시험의 공용 가짜 AI는 이 자동 작업을 끄고, `test_sop_ai_doc_meta`만 켠다).
-- 지침 관리는 `routers/sop_guidelines.py`(`guideline.manage`).
-- 같은 글 제외 문구 관리는 `routers/sop_stop_phrases.py`(같은 `guideline.manage` — 새 권한을 두지 않는다, 12.22).
-- 프런트와 맞춘 API 계약은 `docs/architecture/api-contract.md`다(계획 2의 "API 계약" 블록을 옮겼다).
+### 5.5 As-is 줄 · 번호 묶음 — `asis_lines.py` · `asis_groups.py` · `refs.py` · `asis.py` · `routers/asis.py`
 
-## 7. 떼어 내기는 한 함수군
+- `asis_lines.build_asis_line_rows`: v1 `units._build_unit_rows`(태그 `v1-final`)의 본문을 **그대로** 옮겼다(단위 초안 → 번호 열 → 번역 조항의 번호 물려받기 → 잡음 → 참조 줄, `get_noise_langs` · `_mark_noise`도 그대로). 블록 id 자리에 seq, 표 id 자리에 표 순번을 넣는다. v1과 같은지는 골든 `tests/golden/asis_v1.json`(합성 35사례, 뜨는 스크립트 `tests/golden/capture_v1_asis.py`)이 지킨다 — 이 함수의 단계를 새로 잇거나 줄이지 않는다.
+  - `run_v1_line_rows`: v1 업로드와 같은 인자(docx · As-is · Reference 절 확정 · 규칙 2 · 띠 표 레이아웃 켬과 `band_levels`, `build_source_inputs`).
+  - `build_asis_lines`: 새 행 꼴로(`cell_sentence` → `cell`, v1 `lang "ref"` → `is_ref`, 첫 블록 자리), 글 속 그림 토큰(신호 `inline.at` + 그림 MD5), 표 읽기 처음 값(`pick_table_read_as`: 띠 표 `heading`, 짧은 값 표 `rows` — 칸 평균 25자 미만 · 60자 넘는 칸 5% 미만 · 번호로 시작하는 칸 없음, 나머지 `paragraphs`)과 `rows` 표의 행 줄(행마다 언어별로 — 그 언어 칸과 글자 없는 칸을 이은 줄, 한 언어로 몰면 다른 언어 Bundle에서 행이 사라진다), 여는 번호(`find_opener`).
+- `refs.py`: v1 `refs.py`에서 위 함수가 부르는 순수 부분만(`find_ref_section_lines` · `list_ref_section_blocks` · `find_leading_number` · `SectionLine` · `SENTENCE_KINDS` · `REF_LANG`).
+- **`asis_groups.py` = 묶음 판정 단일 소스(G15).** `build_group_key`(번호 → 앞 `settings.sop_group_depth`(3) 마디, N13도 쓴다) · `find_opener` · `derive_group_keys`(문서 차례 한 줄기, 사람 손질 `key_start` · `key_pin` 먼저, 흐름 밖 줄 — 잡음 · 머리말 · 꼬리말 · 각주 · 미주(`is_outside_flow`) — 은 None) · `plan_groups` · `pick_visible_lines`(출력 언어 + neutral, 묶음에 출력 언어 줄이 없으면 다른 언어로 `lang_fallback`) · `find_fallback_lang`(문서 경고와 같은 조건) · `is_content_line`. 자동 규칙은 다섯뿐이다 — 특정 문서 꼴을 겨냥한 규칙을 더하지 않는다(사용자 결정 U19).
+- `asis.py`: 업로드 쓰기(`write_asis_build` — 표 · 묶음 · 줄을 묶음 INSERT로), `rebuild_groups(document_id)`(줄에서 다시 셈해 같은 열쇠의 묶음 id를 지키고 사라진 열쇠는 지운다 — N16 손질이 같은 트랜잭션에서 부른다), `load_bundle_asis`(`GET /api/bundles/{id}/asis`, 구성원만, Pydantic 없이 dict로), `count_asis`(문서 줄의 counts).
 
-- 배정 지우기·문서 삭제·쪼개기 편집·새 문장 다시 맞추기가 모두 `detach.py` `detach_units`/`detach_targets`로 판단을 미배정·보류로 돌린다 — 새 경로가 판단·출처 연결을 직접 지우지 않는다.
-- 모양 전환(`switch_language`, `_Change.release`)은 Old와 New가 다르게 뗀다 — Old는 묻지 않고 미배정으로(3-c), New는 그 새 문장이 미배정이 아니면 409 `confirm_required`로 묻고 확인을 받으면 `detach_targets`로 이음을 풀어 이어져 있던 Old 줄을 보류로 둔다(R4). 미배정이고 출처도 없는 새 문장은 떼지 않는다.
-- 칸 하나를 떼는 일의 구경꾼(표 · 형제 칸 · 그 출처, `find_cell_bystanders`)은 배정 지우기 · New 칸의 은퇴(나누기 · 합치기) · 모양 전환이 함께 지킨다. New 쪽에서 떼는 칸이 표째 이은 Old 표의 칸과 이어져 있으면 구경꾼이 없다(칸의 판단은 그 표가 쥔다, `_find_cell_bystanders`). 칸이 다른 표로 다시 묶일 때(`is_regrouped`)도 없다.
+### 5.6 To-be 섹션 나무 — `tobe_tree.py` · `tobe.py` · `routers/tobe.py`
 
-## 8. 사내 AI 호출·사용량 — `app/ai_client.py`·`app/ai_usage.py`
+- **`tobe_tree.py`는 순수 계산이다**(DB · FastAPI 없음). `build_tobe_tree(result, lang_layout) -> TreeDraft(reader, nodes, lines, warnings)`가 추출 결과를 마디 초안(`NodeDraft`, 나무 차례)과 줄 초안(`LineDraft`, 문서 차례)으로 읽는다.
+  - 읽기 길은 `pick_tree_reader(result)`: 첫 칸이 `Chapter <n>`인 본문 바깥 표가 하나라도 있으면 `wi`, 아니면 `clause`.
+  - **WI 읽기**(`_WiReader`, 블록 차례로 도는 상태 기계): 바깥 표의 구실을 먼저 정한다(`_classify_wi_table` — Chapter 표 · 변경 요약 · 목차 · 문서 정보 · 관계 문서 · 흐름도 · 1행 표시 표 · 모르는 표). Chapter 표는 행의 첫 칸으로 구실을 정한다: 번호가 `n.m` 꼴이면 단계(어느 출처의 번호든 — 번호만 든 칸 `2.2.`도), 글 전체가 `A` · `A-1`이면 줄 마디(바로 앞 단계 아래, 없으면 Chapter 아래. `A-1`은 앞 `A` 아래), `Key Point`면 그 행과 다음 단계 · 줄 마디 전까지가 Chapter의 `key_point` 줄, 그 밖은 지금 단계(없으면 Chapter)의 줄. 세로로 합친 줄 글자 칸 아래 행은 같은 줄 마디다. 칸 안 표 · 칸 안 그림 · 글 상자는 그 행의 마디에 붙는다. 표 밖 문단은 부록 제목이면 `part:app<n>`을 열고, 아니면 지금 마디의 줄이다(첫 마디 앞의 문서 제목 · 안내 글은 버린다).
+  - **조항 읽기**(`_ClauseReader`): 표 밖 문단의 번호가 숫자 꼴이고 ⓐ 개요 수준이 있거나 ⓑ 스타일 이름이 `heading` · `제목`으로 시작하거나 `_Text <k>_`를 품거나 ⓒ 번호가 두 마디 이상이고 `segment.is_heading_like`이면 조항이다(`_read_clause_number`). 한 마디 번호의 번호 목록은 줄이다. 첫 조항의 번호가 다시 나오면 다음 세트다. 그 조항이 아직 열려 있는데(사이에 다른 조항이 없다) 같은 번호가 다른 언어 제목으로 또 나오면(옛 꼴의 한/영 번갈아) 새 마디 · 새 세트가 아니라 그 조항의 다른 언어 제목이다. 목차 문단(`noise.find_toc_block_ids`)과 변경 요약 표는 넣지 않는다. 조항이 없으면 `_read_plain`이 문서 전체를 `part:doc` 하나로 두고 `no_sections`.
+  - **부록**: 문서에 `Appendix title` 스타일이 있으면 그 스타일 문단만 부록 제목이다(본문의 "Appendix 1 …" 줄을 집지 않게). 스타일이 없는 문서는 `Appendix <n>`으로 시작하고 문장이 아닌 문단. 부록 스타일 문단과, 부록 안에서 ⓒ만으로 걸리는 번호는 조항이 아니다(부록 본문은 번호를 1부터 다시 매긴다).
+  - **세트 언어**: WI는 Chapter 표마다 — 단계 칸 스타일 꼬리(`[Kor]` · `[Eng]`) → 그 표의 글 다수결(`segment.detect_language`) → 문서 첫 언어(`lang_layout`이 `en_only`면 en, 아니면 ko). 몸통 밖 부분은 흐름도 · 문서 정보가 뒤 Chapter 표, 부록 · 관계 문서가 앞 Chapter 표를 따른다. 조항 읽기는 세트마다 본문 줄의 다수결(국문 세트도 절 제목은 영어라 제목은 세지 않는다).
+  - **합치기**(`_merge_occurrences`): 같은 경로는 한 마디(제목은 언어 칸에, 줄은 세트 언어와 함께), 같은 언어에 두 번이면 둘째부터 `#n`과 `duplicate_path`. 뒤 세트에만 있는 마디는 그 세트에서 바로 앞에 지난 형제 다음에 끼운다. `is_section`: 단계 · 조항 · 부분, 단계가 없는 Chapter.
+  - 그림 블록은 글 속 자리 신호(`inline`)가 있고 바로 앞 블록이 줄이 됐으면 그 줄의 `icon_tokens`(`{at, md5}`), 아니면 `figure` 줄이다. 아이콘 판정은 하지 않는다(N06).
+  - **자동 번호뿐인 라벨**: 칸의 첫 문단이 글 없이 자동 번호 `Chapter <n>.` · `<n.m>.`뿐이면 읽기 전에 그 번호를 칸 글 앞에 되살린다(`_restore_head_label` — 그 칸은 줄이 되지 않아 줄 글 · 그림 자리는 그대로). 자동 번호뿐인 부록 제목은 뒤 블록의 `labels_before`에서 읽어 그 블록 앞에서 부록을 연다(`_iter_title_paragraphs`).
+  - **확인할 번호**(`suspicious_section_number`, 경로만): 타자 · 칸 번호 단계의 앞 마디가 Chapter 번호와 다르거나, ⓒ만으로 열린 조항의 앞 마디가 0이거나 윗조항이 없다. 마디는 바꾸지 않는다(적힌 번호를 그대로 쓴다는 요구) — 규칙을 조일지는 사용자 결정 대기.
+  - Chapter 머리 행은 머리 칸이 제목 재료이고, 머리 칸에 제목이 없을 때만 다음 칸이 제목이다 — 제목이 머리 칸에 있으면 같은 행의 다른 칸은 Chapter의 줄이다.
+  - **한 곳에만 두는 판정**: `find_section_node(node, get_parent)` · `list_section_nodes` / `build_section_text(section, lang, get_children, get_lines)` · `format_node_label(node)`. 윗마디 · 아랫마디 · 줄을 주는 길을 인자로 받아 DB 행과 초안에 똑같이 쓴다.
+- **`tobe.py`**: `write_tobe_tree(session, document, draft)` — 업로드가 DB 연결을 잡기 전에 스레드에서 지어 둔 초안(`ingest._analyze`)을 쓰기 트랜잭션에서 마디 · 줄 묶음 INSERT로 쓰고 나무 경고를 `documents.warnings`에 더한다. `list_bundle_tobe`(문서 · 마디 · 줄 질의 셋, 줄 글은 앞머리만 읽는다 — 마디의 줄 수 · 첫 줄은 나무 차례의 거꾸로 한 번 훑어 더한다), `load_node_lines`(`build_section_text`), `count_nodes`(문서 줄의 `counts.nodes`), `require_tobe_node_role`(마디 → 문서 → 묶음 구성원, 404 `tobe_node_not_found`).
+- 최악 자료(To-be 40문서 · 섹션 1,500개 · 마디 5,148 · 줄 11,744, 로컬 sqlite): `GET /tobe` 약 0.1초 · 1.28MB, `GET /tobe-nodes/{id}/lines` 수 ms(`test_worst_tobe_bundle_tree_response_time_and_size`, slow).
+
+### 5.7 매핑 — `mapping_rules.py` · `mappings.py` · `routers/mappings.py`
+
+- **`mapping_rules.py`는 순수 판정이다**(G15 — 물려받기는 여기에만). `resolve_targets(line: SourceRef, rows_by_source) -> list[Target]`: 줄 자신의 행 → 그 묶음의 행 → 그 문서의 행 가운데 처음 있는 것(`via`가 어느 수준인지), `position` 차례. `SourceRef`의 자리가 없는 수준은 건너뛰므로 묶음 머리(줄 없음) · 문서 머리(문서만)도 같은 함수로 푼다. `read_group_state(resolved_lines)`: 내용 줄마다 푼 결과로 `unassigned` · `assigned` · `split` · `partial` · `empty`. `index_rows`가 행을 대상별 목록으로 만든다.
+- **`mappings.py`** 읽기: `load_bundle_mappings`(행 · 문서 머리 · 묶음마다의 풀이 · 진행 수), `count_progress(bundle_ids)`(묶음 목록 · 개요의 진행 — `bundles.load_bundle_counts`가 부른다). `_load_group_views`는 **줄 자신의 행이 없는 묶음의 줄을 읽지 않는다** — 모든 내용 줄이 묶음 머리와 같게 풀리므로 머리 한 번으로 상태가 정해진다(`n_content_lines`가 0이면 `empty`). 줄 자신의 행이 있는 묶음만 내용 줄(`asis_groups.pick_visible_lines` · `is_content_line`)을 읽어 줄마다 풀고 그 결과를 `line_targets`로 싣는다.
+- 저장 `save_mappings`: 묶음 잠금 → revision 대조 → 검사(As-is 대상이 이 묶음 것 · 대상 마디가 이 묶음 To-be 것 · 줄 마디 거절 · Deleted/N-A는 하나만) → op를 차례로 적용(`_Writer` — 지우기는 바로, 더한 행도 op마다 flush한다: 같은 대상을 건드리는 다음 op가 그 행을 지울 수 있다. `set`은 남는 대상의 행을 지우지 않고 `origin`만 이번 값으로 맞춘다) → 행의 앞뒤 값이 같으면(같은 대상을 또 보냄) 여기서 끝낸다 — revision · 기록 없이 `changed: false` → 사유 목록(`note_phrase`, 다른 묶음의 저장과 겹치면 savepoint로 물리고 있던 행을 쓴다) → revision + 1 → `bundle_events` `mappings.save`(`sources` · `before` · `after` 행 값 · `undone`).
+- 되돌리기 `undo_mappings`: 부른 사람의 `undone`이 아닌 마지막 `mappings.save` 줄을 찾아, 그 대상의 지금 행이 `after`와 같을 때만 지우고 `before`를 제 id로 되살린다. 다르거나 되살릴 행의 대상 · 마디가 지워졌으면 409 `undo_conflict`. 그 줄에 `undone: true`를 남기고 `mappings.undo` 한 줄을 적는다.
+- **As-is 대상을 지울 때**: 문서 지우기(`documents.delete_document`)는 `delete_document_mappings`를 먼저 부르고(지우기 영향 수는 `count_document_mappings`), 묶음 다시 맞추기(`asis.rebuild_groups`)는 사라지는 묶음의 매핑을 `delete_source_mappings`로 지운다. 줄을 지우는 쓰기를 더하는 모듈은 같은 함수를 부른다.
+- 최악 자료(번호 묶음 1,310개, 로컬 sqlite): 묶음 전부를 한 요청으로 저장 약 0.25초, `GET /mappings` 약 0.03초 · 0.53MB(`test_asis_scale.py`, slow).
+- 사유 목록: `list_phrases`(켜진 것, 최근에 쓴 것부터 200개) · `list_admin_phrases` · `update_phrase`(`reference.manage`). 글은 `identity_text.fold_blanks`로 접어 담는다(둘째 정규화를 만들지 않는다).
+
+### 5.8 결과 Excel — `export_rows.py` · `export.py` · `routers/export.py`
+
+- **`export_rows.py`는 순수 계산이다**(DB 없음, N11-R1). `BundleSnapshot`(문서 · As-is 묶음과 그 줄 전부 · To-be 마디 · 매핑 행 — `export.load_snapshot`이 질의 다섯 번으로 한 번 읽는다)에서 시트 셋을 짓는다.
+  - `resolve_groups`: As-is 읽은 문서(문서 번호 · 없으면 파일 이름의 자연 차례, 같으면 올린 차례) · 묶음 차례로, 묶음의 내용 줄(`asis_groups.pick_visible_lines` · `is_content_line`)을 줄마다 `mapping_rules.resolve_targets`로 풀어 대상 집합이 같은 줄이 이어진 구간(`Run`)으로 나누고 상태(`read_group_state`)를 낸다 — 물려받기의 둘째 구현을 두지 않는다. 내용 줄이 없는 묶음은 `empty`(행 없음).
+  - `build_restructuring_rows`: 구간마다 대상 하나에 한 행, 대상이 없으면 To-be 칸이 빈 한 행. Simple Description은 구간 첫 줄(`build_simple_description` — 번호 범위(`numbering.get_content_start`)를 떼고 글 속 그림 자리에 `[icon]`, 300자에서 `…`), As-is Step No.는 묶음 열쇠(`(front)` 빈칸), Justification은 묶음 사유 + 줄바꿈 + 덧붙임(`join_justification`). Change summary와 덧붙임은 구간의 줄들에게 그 대상을 준 매핑 행 전부(`list_run_mappings` — 묶음 · 문서 행 + 줄 자신의 행)의 글을 줄 차례 · 중복 없이 잇는다(`join_distinct`). 문서 차례는 `build_natural_key`(숫자 덩어리는 수로). 행 `meta`(화면만)는 `group_id` · `mapping_id` · `shared_cols`(같은 묶음의 윗행과 같은 칸).
+  - **`format_step_no(node, get_parent)` = To-be Step No. 꼴 단일 소스(G15)**: 조항 `6.1.2` · 단계 `Chapter 2, 2.1` · Chapter `Chapter 3` · 줄 마디 `B (Chapter 2, 2.1)` / `B (Chapter 3)` · 부분은 라벨 그대로. `#2` 꼬리는 붙이지 않는다(화면 라벨 `format_node_label`만).
+  - `build_documents_sheet`(경고 → 영어 짧은 말 `WARNING_TEXTS`, 점수 · 공장 · 기기는 그 모듈 전까지 빈칸) · `build_info_sheet`(항목 · 값, 수는 `count_export`).
+- **`export.py`**: `load_snapshot` · `load_export_preview`(남은 일 + 시트마다 앞 500행, `total`은 파일 행 수) · `create_export_file`(xlsx는 `asyncio.to_thread(build_workbook)`, `bundle_events` `export` 한 줄 — revision은 그대로). **남은 일은 항목 하나 = 함수 하나**(`UNRESOLVED_CHECKS`: 미배정 · 일부 배정 묶음 → 배정 화면 `?group=`, 본문 숫자 마디 의심 To-be, 거절 · 실패 문서, 변경 추적 수락 알림) — 모듈이 들어오면 제 항목 함수를 더한다(N10 요약 없음 · N06 아이콘 · N16 차례 튐 · N07 공장 · N05 옛 꼴). 어느 항목도 받기를 막지 않는다.
+- 앱 버전은 backend가 모른다 — 화면이 `?app_version=`으로 실어 `Info`에 적는다(새 env를 두지 않으려고).
+- 최악 자료(번호 묶음 1,310개 · 1,466행, 로컬 sqlite): 미리보기 약 0.18초 · 0.13MB, xlsx 약 0.32초 · 61KB(`test_export_scale.py`, slow).
+
+## 6. AI 층의 틀 — `app/sop/ai/`
+
+- `llm.py`: 원문을 구분 줄(`<<<DATA nonce>>>`)로 감싼 사용자 메시지(`wrap_data` · `build_messages(prompts, payload)`), 호출 재시도와 실패 코드(`call_llm` → `AiCallFailed(code)`), 응답을 정해진 JSON 필드로만 읽기(`parse_reply`), 저장할 수 있게 다듬는 글 칸 `AiStr`. 로그에는 기능 이름·시도 번호·실패 코드·예외 클래스 이름만.
+- `runner.py`: 작업의 계약만 — `AiCallFailed`와 `JobHandler` 프로토콜(`load(session, job)` → `compute(job, loaded)`(세션 없음) → `apply(session, job, loaded, computed)`). 큐에서 꺼내 세 단계를 돌리는 실행 루프와 끊긴 작업 회수는 작업 표에 묶여 있어 그 표를 만드는 모듈이 둔다(옛 꼴: `git show v1-final:backend/app/sop/ai/runner.py` · `jobs.py`).
+- `handlers.py`: 작업 종류 → 핸들러 표 `HANDLERS`(지금은 비어 있다).
+- `similarity.py`: 글자 2-gram Dice와 임베딩 코사인(순수).
+- `constants.py`: 호출 재시도 수 · 대기, 응답 글자 상한.
+- 불변식(새 AI 종류 · 쓰기 경로를 더할 때): 사내 모델로만, `call_ai_recorded`를 거쳐 사용량 행, 호출 동안 DB 연결을 잡지 않음, `compute`는 세션 없음, AI는 제안 행에만 쓰고 매핑에는 사람의 저장만, 응답은 정해진 필드로만 읽고 모든 글자는 `replace_unstorable_chars`, 로그에는 ID·건수·상태 코드·예외 클래스 이름만(`logger.exception` 금지), 점수는 응답과 로그에 싣지 않음, AI가 꺼져도 화면과 Excel이 돈다.
+
+## 7. 사내 AI 호출·사용량 — `app/ai_client.py`·`app/ai_usage.py`
 
 - OpenAI 호환 사내 GLM 호출(`call_ai`)과 임베딩 호출(`call_embeddings`, `EMBED_*`, 같은 동시성 세마포어) + 호출 1건당 `ai_usage_events` 한 행(원문 없음).
 - 사용량은 `record_ai_usage`가 자기 짧은 세션으로 남긴다.
 
-## 9. 시각
+## 8. 체크리스트 상세
 
-- 시각은 전부 `DateTime(timezone=True)`와 `app.clock.now()`(KST, 맨 `datetime.now()` 등은 ruff `TID251`이 막는다). 프런트 표시는 `lib/datetime.ts`(Asia/Seoul).
-
-## 10. 체크리스트 상세
-
-### 10.1 새 `/api/admin/*` 엔드포인트
+### 8.1 새 `/api/admin/*` 엔드포인트
 
 - 라우터 단 게이트가 없으니 엔드포인트마다 권한 의존성이 필수다. `test_every_admin_route_rejects_a_user_without_permissions`가 권한 없는 사용자로 전 라우트를 순회해 누락을 잡는다.
 - `/api/access/*`는 라우터 단에 `permission.manage`가 걸려 있다.
 
-### 10.2 모델 변경 = Alembic 리비전 필수
+### 8.2 모델 변경 = Alembic 리비전 필수
 
-- `backend/alembic/versions/`에 `--rev-id 000N`으로 만든다(`create_all`은 쓰지 않는다 — `test_invariants.py`).
-- 모델과 마이그레이션이 어긋나면 `test_models_match_migrations`(`compare_metadata`)가 잡지만 **CHECK 제약 차이는 못 잡는다** — 제약을 건드리면 마이그레이션된 DB에 직접 부딪쳐 보는 테스트를 둔다(`test_migrations.py`).
+- `backend/alembic/versions/`에 장부(`docs/superpowers/plans/2026-12-03-v2-ledger.md`)의 번호로 `--rev-id 000N`을 만든다(`create_all`은 쓰지 않는다 — `test_invariants.py`). 기준선은 `0001_v2_baseline.py`이고 그 뒤는 더하기만 한다.
+- 모델과 마이그레이션이 어긋나면 `test_models_match_migrations`(`compare_metadata`)가 잡지만 **CHECK 제약 차이는 못 잡는다** — 제약을 건드리면 마이그레이션된 DB에 직접 부딪쳐 보는 테스트를 둔다(`test_migrations.py`의 `test_bundle_constraints_hold_in_migrated_db` 꼴).
+- sqlite에서 autogenerate한 불리언 `server_default`는 `sa.text('0')`으로 나온다 — postgres가 거절하므로 `sa.false()`로 고친다.
 - 시각 컬럼은 `DateTime(timezone=True)`.
 - `batch_job_runs`는 백업 사이드카가 psql로 쓰는 계약이라 컬럼을 바꾸면 `scripts/db-backup.sh`의 INSERT도 함께 바꾼다.
+- v2가 운영에 오른 뒤에는 기존 행을 지우거나 바꾸는 리비전은 사용자 승인을 받는다(루트 CLAUDE.md).
 
-### 10.3 프런트가 사본을 둔 규칙
+### 8.3 묶음 API와 거절
 
-- 대상: `number_lines`·`get_bullet_depths`·`plan_follow`·`plan_continue`(벗긴 표 번호 이어 매기기, 프런트 `continue-number-model.ts`)·`build_block_places`·빈 글자 판정·상수·같은 글 정규화 `identity_text.normalize_identity`(프런트 `identity-text.ts` `normalizeIdentity`, 사례 `identity_text`).
-- 바꾸면 `.venv/bin/python -m scripts.dump_rule_cases`로 `frontend/src/lib/rule-cases.json`을 다시 뽑고 프런트 사본이 `npx vitest run src/lib/rule-cases.test.ts`를 통과하게 고친다 — 뽑지 않으면 `tests/test_rule_cases.py`가, 사본이 다르면 vitest가 실패한다. 새 사본을 만들면 사례도 더한다.
+- 거절은 `errors.raise_rule(status, code, **context)`로만 낸다 — `detail={"code", ...문맥}` 한 가지 모양이고 프런트가 `rule.<code>` 문구로 바꾼다. `app/sop`과 `routers/bundles.py` · `tobe.py` · `mappings.py`에서 `HTTPException`을 직접 던지지 않는다(`test_invariants.py`). 묶음 아래 라우터를 새 파일로 더하면 그 검사의 경로 목록에도 더한다.
+- 입력 형식 오류는 FastAPI 기본 422다(`BundleUpdateIn`은 `extra="forbid"` — `output_lang`을 보내면 422).
+- DB까지 가는 새 글자 입력 칸은 `schemas.NO_NUL`/`NoNulStr`을 쓴다(`StringConstraints` 뒤에 `NO_NUL`). Postgres text는 NUL과 짝 없는 서로게이트를 담지 못하고 sqlite는 받아 줘 시험에 안 보인다.
+- API를 더하거나 바꾸면 `docs/architecture/api-contract.md`의 그 절을 같은 커밋에서 고친다.
 
-### 10.4 AI 호출
+### 8.4 판정은 한 곳에
 
-- 사내 모델로만 부른다(외부 모델 금지). 직원 실명(`name`·`korean_name`)·로그인 ID는 그 기능에 필요할 때만 싣는다(사용자 결정 2026-11-26, 전에는 실명 금지). 사내 AI로 부여 읽기(`access/grant_ai.py`, `POST /api/access/grants/ai-read`)는 관리자의 글과 역할 이름·권한 키를 보내고, 직원 명단은 보내지 않는다 — AI가 글에서 옮겨 쓴 이름·ID·부서는 서버가 응답을 받은 뒤 직원·부서 표에 맞춘다. 요청 안의 동기 호출이고(AI 작업 표를 쓰지 않음) 아무것도 쓰지 않으며, 반영은 화면이 `/grants/batch`로 한다.
+- 제품 명세 §3 G15가 이름 붙인 판정(묶음 열쇠 `build_group_key` · 섹션 `find_section_node` · Step No. 꼴 `format_step_no` · 같은 글 `normalize_identity` · 아이콘 `is_icon_size` · 템플릿 `check_template` · 물려받기 `resolve_targets` · 바뀌지 않음 `judge_unchanged`)은 그 이름의 함수 하나만 둔다. 화면은 서버가 계산해 보낸 값을 그린다.
+- 화면이 사본을 꼭 둬야 하면: `scripts/dump_rule_cases.py`에 사례를 더하고 `.venv/bin/python -m scripts.dump_rule_cases`로 `frontend/src/lib/rule-cases.json`을 다시 뽑는다 — 뽑지 않으면 `tests/test_rule_cases.py`가, 사본이 다르면 `rule-cases.test.ts`가 실패한다. 지금 사본은 `identity_text.normalize_identity` 하나다.
+- 빈 글자 판정은 `segment.is_blank_char`·`has_visible_char`·`INVISIBLE_CHARS`(`isspace()`를 새로 쓰지 않는다 — `test_invariants.py`).
+
+### 8.5 AI 호출
+
+- 사내 모델로만 부른다(외부 모델 금지). 직원 실명(`name`·`korean_name`)·로그인 ID는 그 기능에 필요할 때만 싣는다(사용자 결정 2026-11-26, 전에는 실명 금지). 사내 AI로 부여 읽기(`access/grant_ai.py`)는 관리자의 글과 역할 이름·권한 키를 보내고, 직원 명단은 보내지 않는다 — AI가 글에서 옮겨 쓴 이름·ID·부서는 서버가 응답을 받은 뒤 직원·부서 표에 맞춘다.
 - 호출은 `call_ai_recorded`를 거쳐(검사: `test_invariants.py`) 사용량 행을 남기고(실패도 `ok=false`), 사용자에게 보이는 오류는 AI 주소·토큰을 뺀 문구다.
-- **AI 호출 동안 DB 연결을 잡지 않는다** — `call_ai_recorded`는 세션을 받지 않고, 요청 세션을 쓴 핸들러는 호출 직전 `await session.close()`로 돌려준다(`ping_ai`). AI 작업은 이 규칙을 구조로 지킨다 — 아래 11절.
-
-## 11. AI 제안 층 불변식 상세(`app/sop/ai/`)
-
-새 AI 종류·쓰기 경로를 더할 때 지킨다.
-
-### 11.1 `load/compute/apply` 계약
-
-- 핸들러의 `compute`는 세션을 받지 않는다(검사: `test_invariants.py`).
-- `load`가 필요한 값을 불변 값으로 꺼내 세션을 닫고, 임베딩·LLM 호출은 그 뒤에 하며, 쓰기는 묶음을 잠근 `apply`에서만 한다(그 사이 사람이 쪼개거나 지워서 `load`가 적은 `revision`·해시가 달라졌으면 `stale`로, 검토를 요청해 묶음이 작업 중이 아니면 실행기가 `apply`를 하지 않고 `cancelled`로 끝낸다).
-- 커밋은 실행기가 해서 상태 전이와 한 트랜잭션이다. 사용량 기록도 호출 뒤 자기 짧은 세션이다(`record_ai_usage`). AI 호출 동안 열린 세션이 있는 핸들러는 없어야 한다.
-- LLM까지 가야 끝나는 작업의 `compute`는 임베딩보다 먼저 `llm.ensure_llm_enabled()`를 부른다(AI가 꺼지면 아무것도 보내지 않고 `config`다. 임베딩만 쓰는 `pair`는 제외).
-
-### 11.2 AI는 제안 기록에만 쓴다
-
-사용자 결정 2026-11-19, 설계 `docs/architecture/decisions.md` "2026-11-19-ai-suggest-only". 검사: `test_invariants.py` — `app/sop/ai`가 `confirmed_text`에 빈 글자 밖의 값을 쓰지 않고, 번역 `translate.py`(D5)·짝 `pairing.py`(D6) 밖의 AI 핸들러가 `UnitDecision`·`TargetSentence`·`TargetSource`를 쓰거나 그것을 쓰는 길을 부르지 않는다.
-
-- 분류·묶기의 `apply`는 `ai_suggestions` 행만 쓴다 — 판단·새 문장·출처 연결·`revision`을 건드리지 않아 배경 작업이 사람의 저장을 409로 막지 않는다.
-- 사람이 받으려면 화면이 제안 내용으로 초안을 채워 관계 묶음 저장에 `suggestion_id`를 싣고, 그 저장(`decisions._link_suggestion`)이 판단·입구 2 새 문장에 제안 id를 이어 채택을 남긴다.
-- 제안은 미배정 단위에만 나오고, "살아 있는 제안"(`apply.load_live_suggestions` — `applied`이고 채택 없음, 단위·새 문장은 `content`에서 `find_covering`으로 가린다)의 같은 종류 이전 제안을 `mark_stale`로 밀어낸다. 분류는 묶기 제안이 살아 있는 단위를, 묶기 계획은 분류 제안이 살아 있는 단위를 다루지 않는다.
-- 무효 답은 `invalid` 제안 행뿐이다(단위를 보류하지 않는다).
-- 사람이 받지 않고 확정한 줄의 살아 있는 분류·묶기 제안은 그 저장이 정리한다 — 관계 묶음 확정·일괄 처분은 `adoption.judge_unused_suggestions`(저장이 제안과 다르면 채택 "버림", 같으면 채택 없이 stale — 설계 §5 2-7. 숨긴 New 구역으로 잇자는 제안은 본 적이 없어 다르게 정해도 stale로만 둔다 → 12.21), 입구 2 한 번에 확정(`match.confirm_in_bulk`)은 신규로 확정하는 새 문장을 모두 덮는 살아 있는 신규 제안을 그대로 받은 것으로 남기고(설계 §5 3-5) 나머지는 `apply.close_unused_suggestions`(stale)다.
-- **종류별 일괄 수락**(`app/sop/accept_suggestions.py`, 사람의 저장 경로라 `ai/` 밖)은 제안마다 `check_group` → `save_group`을 `suggestion_id`를 실어 부르고(신규는 `confirm_in_bulk`) 라우터가 한 되돌리기 단계(`accept_ai`)로 감싼다 — 저장 요청은 채택 판정과 같은 모양(`adoption.build_rewrite_shapes`)이라 받으면 "그대로"다.
-  - 경고·AI가 본 뒤 바뀐 제안(활성·미배정이 아니거나 분류의 단위 해시가 다름, 분류가 짝의 한쪽만)·사람이 사유나 캡션을 적어야 하는 제안은 받지 않고, 짝의 한쪽만 담은 묶기는 짝째 잇는다(F1) — 같은 요청의 다른 제안이 받지 않는 미배정 짝 상대를 `pair_link.plan_pair_link`(화면 `planPairLink`의 사본, `rule-cases.json` `pair_plan`)로 언어끼리(New 짝 상대 문장, `load_partner_targets`) 또는 제안의 New에(번역 이음) 함께 싣고 `release_unit_ids`는 보내지 않는다. 지운 상대는 싣지 않고, 다른 곳에 정해진 상대가 있으면 사람이 받는다(manual).
-  - `check_group` 거절은 그 제안만 건너뛴다(검사는 쓰지 않는다). 남기면 나중에 지운 줄을 문서 범위 분류가 `already_suggested`로 건너뛴다.
-- 묶기 제안은 옛 문서를 가로지를 수 있어(제안의 문서는 첫 옛 단위의 것) 분류가 묶기 제안을 볼 때는 문서로 좁히지 않는다.
-- 응답은 정해진 JSON 필드로만 읽고 후보 밖이면 그 단위만 보류한다. 응답의 모든 글자는 `replace_unstorable_chars`를 거치고, 무효 제안에는 응답 원문을 남기지 않는다.
-- 로그에는 ID·건수·상태 코드·예외 클래스 이름만 쓴다(`logger.exception` 금지, 트레이스백에 값이 실린다).
-
-### 11.3 임계값은 합성 자료로만 잡은 값이다
-
-- `constants.py`의 `MATCH_EMBED_THRESHOLD`·`MATCH_TEXT_THRESHOLD`·`PAIR_THRESHOLD` 등.
-- 합성 시험(`tests/fake_ai.py` `SyntheticAnswers`, `tests/ai_fixtures.py`)은 배선과 규칙의 검증이지 실제 모델 연결이 아니라서, 실제 모델·SOP로 시험하기 전에는 정확도·채택률을 근거로 주장하지 않는다.
-- 숫자를 바꾸면 합성 시험을 같이 옮기고, 실제 시험 뒤 다시 정한다.
-
-### 11.4 번역은 출처 새 문장을 따른다
-
-- 출처의 글·자리(칸 좌표·부모·출처 단위 집합 포함)가 바뀌거나 출처가 사라지면 `detach.sweep_translations`가 AI 번역은 지우고(제안 `stale`) 확정 번역은 보류(`system:related_unit_changed`)로 돌린다.
-- 저장(`decisions`)·순서 바꾸기(`routers/sop_outputs`)·떼어 내기(`detach`)·입구 2 새 문장 맞추기(`match.sync_new_doc_targets`)가 이것을 부르니, 새 문장의 글이나 자리를 바꾸는 새 경로도 부른다.
-- 출처가 그대로인 AI 번역은 표에 딸려 와도 일반 보류에서 뺀다(`detach._should_hold`, 보류하면 확정 글이 빈 보류가 된다).
-- 아직 정하지 않은 번역(AI 제안 · 보류)은 `open_translations.list_open_translations`(`GET …/translations/open`)가 묶음 단위로 준다 — 문장 번역은 출처 연결이 없어 관계 묶음이 저 하나고, 출처 Old 단위가 나누기 · 합치기로 은퇴하거나 배정이 취소되면 어느 줄에서도 닿지 않아 `targets_on_hold`가 검토 요청을 막기만 한다. 질의는 한 번. 출처 새 문장과 단위가 모두 살아 있을 때만 `can_confirm`(아니면 화면이 지우기만 낸다). 정하는 것은 관계 묶음 저장이다: 문장 번역은 `units: []`에 그 번역만, 지우기는 `removed_target_ids` + `removed_revisions`(단위를 싣지 않아 단위 revision이 막지 못한다, 되돌리기 단계 이름 `drop_translation`), 칸 번역은 닫힌 표 묶음 전체(되보낸 것도 확정으로 쓰므로 나머지가 모두 확정일 때만 화면이 연다).
-- AI 번역 줄의 칸·단계·깊이는 출처를 따라 잠겨 있다(저장 경로는 422 `invalid_group`의 사유 `translation_locked`, 순서 바꾸기 엔드포인트는 422 `translation_locked`).
-- 번호 표시와 칸 안 순서는 그 줄 자신의 것이다 — 출처의 표시를 따라 바꾸지 않고(`detach._follow_source`도 덮지 않는다), 새 AI 번역은 번호 생략으로 출처 바로 뒤에 놓인다(순서를 정한 문서는 `target_placement.insert_after`, 아니면 결과물 정렬 키 — 제품 명세 §7.13 섹션 번호).
-
-### 11.5 요청 묶음 `request_id`
-
-- 사람의 요청 한 번은 `enqueue_jobs` 한 번(넘기지 않으면 새 uuid를 만들어 그 호출의 작업이 모두 같은 값을 받는다)이거나 같은 값을 넘긴 여러 번이고, 작업이 뒤따라 쌓는 작업은 부모 작업의 `request_id`를 넘긴다(지금은 그런 작업이 없다 — 입구 2 계획이 쌓던 `match`는 걷었다).
-- 빠뜨리면 상단 바 목록에서 한 요청이 여러 줄로 갈라지고 진행 "n / N"이 틀린다.
-
-### 11.6 순위와 `background`, 묶기 먼저, 계획은 묶음마다 하나
-
-- `ai_jobs.priority`(`constants.py` `AI_PRIORITY_PLAN` 0 < `USER` 1 < `PRE_CLASSIFY` 2)가 꺼내는 순서이고 같은 순위 안에서는 id 순이다(`claim_next_job`).
-- `background`는 미리 돌리기 표시일 뿐 순서는 `priority`만 정한다.
-- 같은 묶음에 `match_plan`이 대기·실행 중이면 `classify`는 건너뛰고(묶은 뒤에 분류), `match_plan`은 같은 묶음에서 하나만 돈다.
-- 새 작업을 `enqueue_jobs`로 쌓을 때 사람 요청이 아니면 `priority`를 넘긴다.
-
-### 11.7 계획이 쓴다(입구 2, 제품 명세 §7.10)
-
-- `match_plan`이 LLM 없이 문장 묶음까지 제안을 바로 쓰고 변경 종류는 구조·글이 정한 값이 마지막이다(12.1절 "변경 종류", 내용에 `links`·`target_change_types`, 이유·규칙 ID는 빈다).
-- 말투·고침을 LLM에 다시 묻던 `match` 작업·`prompt.match`·제안의 `provisional`(다듬기 대기)은 걷었다(설계 `docs/architecture/decisions.md` "2026-11-20-change-type-two" D6) — 작업 종류 값 `match`는 옛 행 때문에 `AI_JOB_KINDS`(CHECK)에 남고 다시 시도로 줄 세우지 않으며(`AI_RETIRED_JOB_KINDS`), 옛 제안의 `provisional`은 읽지 않고(일괄 수락도 받는다), 옛 `prompt.match` 지침 행은 지침 목록이 아는 키만 실어 보이지 않는다.
-- 다시 세운 계획은 `(모양, 단위, 새 문장)`이 살아 있는 제안과 같은 것을 밀어내지도 쓰지도 않고, 달라진 것에 닿는 살아 있는 제안만 `mark_stale`로 밀어내고 다시 쓴다.
-- 계획 `payload["origin"]`이 나머지를 정한다:
-
-  | `origin` | 짝 없는 옛 단위의 삭제 후보 | 사람이 버린 묶음 |
-  |---|---|---|
-  | `user`(**Match** 단추, 키 없는 옛 계획) | 배정 New 문서가 없을 때만 | 다시 쓴다 |
-  | `prepare`(배정 화면 첫 진입) | 같은 규칙 | 쓰지 않는다 |
-  | `upload`(파일 읽기 끝) | **새로 쓰지 않는다** — 목록이 덜 찼을 수 있다 | 쓰지 않는다 |
-
-- **숨긴 동안(`ai/constants.py` `PLAN_DELETES = False`, 쪼개기 먼저 설계 §5 H4)**: 어느 `origin`도 삭제 후보를 새로 쓰지 않는다(표의 삭제 후보 칸은 켰을 때의 규칙). 이미 있는 삭제 후보는 배정 New 문서의 유무와 상관없이 같은 제안 id로 남고, 짝을 얻으면 걷힌다.
-- `upload`의 삭제 후보는 "새로 쓰지 않을" 뿐이다. 그대로 비교는 삭제 후보를 `origin`과 상관없이 지금 규칙이 쓸 것과 견준다 — 지금 규칙으로도 삭제 후보인 살아 있는 제안은 같은 제안 id로 남고, 짝을 얻었거나 배정 New 문서가 생겨 규칙이 달라졌으면 보통처럼 걷는다(걷은 뒤 새 삭제 후보는 쓰지 않는다).
-- 저절로 선 계획(`upload`·`prepare`)은 사람이 버린(채택 `rejected`) 짝 맞추기 제안과 `(모양, 단위, 새 문장)`이 같은 묶음을 쓰지도 걷지도 않고 그 줄을 그대로 둔다 — **Match**(`user`)는 다시 쓴다.
-
-### 11.8 저절로 쌓는 자리(`AI_AUTO_PREPARE`, 기본 켬)
-
-- 파일 읽기가 끝난 업로드 핸들러(`routers/sop_documents.py`)가 `match_jobs.enqueue_auto_plan(..., origin=PLAN_ORIGIN_UPLOAD)`를 부른다 — AI와 설정이 켜져 있고 읽힌 Old 문서와 이미 쓴 New 문서(`entrance == "match"`)가 각각 하나 이상이고 줄 선 `match_plan`이 없을 때만 계획 하나(`AI_PRIORITY_PLAN`, 미리 돌리기 아님)를 쌓는다.
-- 호출부가 `lock_bundle`로 묶음을 잠근 채 부르고 커밋한다 — 줄 선 계획 확인과 쌓기 사이에 다른 업로드가 끼지 않게. 업로드는 이미 끝났으니 `ensure_editable`로 거절하지 않는다.
-- 돌고 있는 계획은 막지 않는다. `ai.request` 기록은 남기지 않는다.
-- 시험의 공용 가짜 AI는 이것을 끄고(`install_fake_ai(auto_prepare=False)`, 시드가 쓰는 `fake_ai_session`도 같다) 켜는 시험만 `auto_prepare` 픽스처를 쓴다.
-
-### 11.9 배정 화면 첫 진입(`POST /ai/prepare`, `prepare.queue_prepare`)
-
-묶음 잠금 안에서:
-
-1. 설정이 꺼져 있으면 0건.
-2. 이미 쓴 New가 있고 `origin`이 `prepare`·`user`(키 없음 포함)인 `match_plan` 행이 상태와 상관없이 없으면 `enqueue_auto_plan(origin=prepare)`.
-3. 자동 칸 추천을 숨긴 동안(`ai/constants.py` `AUTO_CLASSIFY = False`)이거나 배정 New 문서가 없으면 분류 없음. 숨긴 동안은 계획(`match_jobs._load_old_entries`)도 살아 있는 분류 제안을 보지 않는다 — 사람이 치울 길이 없는 제안이 묶기를 막지 않게. 사람이 누른 요청 API(`POST /ai/classify`)는 그대로다.
-4. 읽힌 Old 문서 가운데 `background` 분류 행이 한 번도 없던 문서(열어 본 문서 먼저, 나머지는 문서 id 순)마다 `select_classify_items`로 골라 `AI_PRIORITY_PRE_CLASSIFY`·`background`로, 글이 똑같은 1:1 후보(`list_identical_candidates`, 짝이면 줄 전체)를 빼고 한 `request_id`로 쌓는다.
-
-- 응답 `queued`는 분류 작업만 세고 `ai.request` 기록은 남기지 않는다.
-- 첫 `prepare`가 고른 줄이 하나도 없던 문서는 `ai_jobs` 행이 없어 미리 돌린 문서로 치지 않으므로, 그 뒤에 지운 줄은 다음 진입 때 미리 분류된다(설계대로 받아들인 동작).
-
-### 11.9b 한글 표처럼 하기 AI(`table_follow_job.py`, 11-23 명세 D2-R9 · R10)
-
-- `unwrap_order_job.py` 한 벌을 본뜬다. 요청(`POST /ai/table_follow`)은 `table_follow.answer_follow(inputs, None)`가 `ai`(규칙이 못 푸는 표)일 때만 쌓는다(422 `follow_not_needed`) — 임베딩 호출을 묶음 잠금 안에서 하지 않으려 토큰만으로 판정하고, 임베딩이 켜져 있으면 화면의 GET과 갈릴 수 있다(그때는 규칙이 풀거나 AI를 더 부르는 쪽).
-- 페이로드는 한글 표를 손본 결과와 영어 줄뿐이고 이름 · 로그인 ID는 없다. 응답 `actions`(줄마다 `order` · `delete` · `merge_with` · `indent_shift` · `number`)는 줄 집합 · 자리 순열 · 합치기 고리 · 번호 길이를 검사하고, 무효면 응답 글을 남기지 않는다.
-- 제안 내용은 규칙 제안과 같은 `{table_id, source_table_id, items[FollowItemOut], lines, reason}`이라 화면이 같은 칩 · `follow_table` 편집으로 받는다. 쓰기는 `ai_suggestions`뿐 — 판단 · New 문장 · 줄은 사람이 편집을 눌러야 바뀐다. 채택은 `adoption.record_manual_adoption`(`_MANUAL_KINDS`)이다.
-- 낡음 = 영어 줄(id · 글 · 번호 · 들여쓰기 · 삭제 여부)과 한글 표의 손본 결과의 해시, 짝 표 id. 영어 줄의 순서만 바뀐 것은 낡음이 아니다. `OFFERED_KINDS` · `WAITING_KINDS`에는 넣지 않는다(알약 · 수락 창 · 대기에 들지 않는다).
-
-### 11.10 기록
-
-- 채택은 사람의 저장 트랜잭션 안에서 `adoption.py`가 남기고 처음 정한 판정이 남는다.
-- 작업 기록(`bundle_events`)에는 `ai.request`·`ai.cancel`·`ai.retry`만 쓰고 적용·채택은 쓰지 않는다(조회 상한 500을 큰 분류가 채우지 않게).
-
-## 12. SOP 규칙 이중 사용 지점 상세
-
-아래는 각각 한 곳에만 쓴다. 두 번째 구현을 만들면 커버리지·상태가 조용히 어긋난다.
-
-### 12.1 변경 종류 `decisions._decide_change_type`·`_settle_table_types`
-
-설계 `docs/architecture/decisions.md` "2026-11-20-change-type-two", Alembic `0032`.
-
-- 사람이 고르지 않고 저장 입력도 받지 않는다(`TargetIn`에 `change_type` 없음 — 옛 화면이 보내면 무시).
-- 구조 종류(번역·칸 제목·신규·합침·나눔)가 먼저, 글자 비교는 둘뿐이다 — 문장은 출처 글(번호를 뺀 내용 포함)과 같으면 `as_is`, 다르면 `rewritten`.
-- 표는 원문 모양(R27: 격자, 칸 새 문장의 칸 자리, 묶인 칸 문장마다 칸 새 문장 하나)을 지키고 이은 칸 글이 같으면(같은 글 정규화 뒤, F4-R3) `as_is`, 아니면 `rewritten`이고 사유는 선택, 그림은 늘 `as_is`. 칸 글 비교와 표째 잇기의 칸 ↔ 칸 이음 판정은 `table_link.py` 하나(`plan_table_link` · `is_cell_text_same`) — 저장 `_settle_table_types`와 AI `match_jobs._plan_table`이 함께 쓰고 화면 사본 `table-link-model.ts` `planTableLink`는 `rule-cases.json` `table_link`로 대조한다.
-- AI 제안 쪽 사본은 `apply.decide_ai_change_type`(문장)·`match_jobs._plan_table`(표)·`classify._derive_change_type`(기록용)이라 규칙을 바꾸면 함께 고친다 — 어긋나면 입구 2 채택 판정(`adoption`, 짝 하나·표는 종류까지 견준다)이 틀린다.
-- 합침을 가르는 출처 수는 `pair_link.count_change_sources` 하나로 센다(F1 짝째 잇기): 같은 한/영 짝의 다른 언어 단위는 하나다(한 짝 안의 같은 언어 단위는 따로 — 문단 짝의 한글 두 문장은 합침). 하나로 센 새 문장은 같은 언어 출처(`pick_change_source`)와 견주고 다른 언어 짝은 번역 이음이다. 사람 저장 · `decide_ai_change_type` · `match_jobs._get_group_shape`이 이것을 부르고(`_plan_table`은 표 하나, `_derive_change_type`은 언어마다 견주어 짝을 이미 하나로 본다), 화면 사본 `pair-link-model.ts` `countChangeSources`는 `rule-cases.json` `pair_link`로 대조한다.
-
-### 12.2 SOP 칸 = 문서 골격 사본 `outline.py`
-
-- 칸의 순서·번호·라벨·부모·배정 가능 여부는 그 문서의 사본(`target_doc_outline_items`, 값 객체 `DocOutline`)에서 읽는다 — 코드에 고정 칸 목록은 없다.
-- 기본 표준은 회사 SOP 템플릿 1–9장(`outline.TEMPLATE_OUTLINE`, Alembic `0024`가 옛 15칸 자료를 옮겼다)이고, 항목의 종류(`kind`)가 줄을 받는지(`is_assignable` — 묶음 제목·자동 목록은 422 `slot_not_assignable`)·세는지(`counts_lines`)를 정한다.
-- 번호는 결과물이 내보낼 항목끼리 센다(`list_emitted_keys` → `number_outline` — 비어 있는 선택 항목은 빠진다. 결과물 `outputs._Index.outline_numbers`와 To-Be 목록 `tobe.build_tobe_out`이 같은 두 함수를 쓴다).
-- 새 SOP 사본은 첫 절차 `procedures.p1`을 함께 받고, 새 줄의 기본 번호 표시는 항목의 `default_style`이다(`target_placement.get_default_style`, 다른 절로 옮길 때는 `restyle_moved`).
-- AI 규칙 글의 칸 ID(S1 … S7.2)는 후보의 안내 글을 고르는 데만 쓴다(`ai/candidates.match_rule_slot`).
-- 표준(`outline_standard_items`)은 기동 때 비어 있으면 시드하고 관리자가 `routers/sop_outline.py`(`/api/admin/outline`, 권한 `outline.manage`)로 통째로 바꾼다 — 바꿔도 이미 만든 문서의 사본은 그대로다.
-- SOP `TargetDoc`을 만드는 길은 모두 `copy_standard_to_doc`을 부른다(사본이 없는 SOP는 칸이 하나도 없어 모든 배정이 `unknown_slot`이다).
-- 위계는 키의 점이다(부모 = 마지막 점 앞, `get_parent_key`). `slot_key` 칸(`target_sentences`·`target_doc_na_slots`)은 사본의 키를 가리킨다(계획 `2026-11-17-template-fit-1-outline-plan.md`).
-- **사본을 고치는 길은 `outline_edit.py` 하나다**(선언 항목 — 6장 절차·9장 부록·5장 범주 — 의 더하기·이름·순서·빼기 API와 To-Be Excel `SOP 절차` 시트):
-  - 새 키는 `부모.n<수>`이고, 뺀 선언 항목은 행을 지우지 않고 `is_removed`로 남겨 그 수를 다시 쓰지 않는다(`DocOutline`이 건너뛴다 — 그 키로 줄을 되살리는 되돌리기는 `decision_steps._find_misplaced_targets`가 거절한다).
-  - 칸 제목 줄의 글은 늘 그 칸의 라벨이라, 사본의 이름·순서를 바꾸는 길은 끝에서 `_sync_slot_heading_texts`를 거친다(`_finish_edit`).
-
-### 12.3 빈 글자 판정 `segment.py`의 `is_blank_char`·`has_visible_char`·`INVISIBLE_CHARS`
-
-- 추출기·쪼개기·커버리지(`coverage.py`)가 모두 이것을 쓰고, 누락 대조의 `aux_compare.normalize_for_compare`는 같은 판정의 빠른 사본이다.
-- `isspace()`를 새로 쓰지 않는다 — 불변식(공백 아닌 글자를 빠짐없이·겹침 없이 덮는다)이 이 판정 위에 서 있다.
-- 검사: `tests/test_invariants.py`(`isspace` 사용처), 프런트 사본은 `rule-cases.json`.
-
-### 12.4 관계 묶음 그래프 `groups.collect_component`(출처 연결 + 표↔칸 새 문장 연결)
-
-- 묶음 읽기(`build_group_out`)·저장의 닫힘 검사(`decisions`)·떼어 내기(`detach`)가 같은 그래프를 본다. 묶음 ID와 표 접기도 `groups.py` 하나(결과물 A도 쓴다).
-- 연결 종류를 더하면 `_find_neighbors` 하나만 고친다.
-- 칸 제목(`slot_heading`)은 단위에서 들어가기만 하는 끝 노드라 다른 옛 문서의 같은 제목을 한 묶음으로 엮지 않고 관계 묶음 ID에도 들지 않는다 — 저장은 보낸 단위의 출처만 바꾸고(`decisions._resolve_slot_headings`), 칸 제목의 상태는 출처 판단 중 가장 덜 끝난 것을 저장·떼어 내기가 출처나 판단을 바꿀 때마다 `detach.apply_slot_heading_status` 하나로 다시 정한다(사람이 칸 제목을 따로 확정·보류하지 않는다).
-
-### 12.5 커버 상태 `status.get_cover_status`
-
-- 칸 문장은 묶인 표 단위의 판단을 따른다. view·단위 목록·결과물·검토 조건이 이 함수를 부르고, SQL로 다시 쓴 사본 둘(`coalesce(group_decision.status, UnitDecision.status)` — `decisions` 단위 목록 거르기·`match`)은 규칙을 바꾸면 함께 고친다.
-- **숨긴 New 문장에만 이어진 줄은 미배정으로 읽는다(F9 · D10)**: `get_cover_status(unit, decisions, reopened)`의 셋째 인자가 다시 할 일이 된 판단 단위(`hidden_sections.load_reopened_unit_ids`)이고, SQL 사본은 `hidden_sections.reopen_status`가 같은 규칙을 얹는다(단위 목록 거르기 · 진행 숫자). 저장된 판단 행은 그대로다 → 12.21
-- 배정 화면 한 줄(짝 하나·짝 없는 판단 단위 하나)의 상태는 `status.pick_row_status`(순서 `ROW_STATUS_ORDER` = 프런트 `classify-model.ts` `STATUS_RANK`)이고, `snapshot.load_bundle_progress`가 같은 순서를 SQL 순번으로 쓴다 — 순서를 바꾸면 셋을 함께 고친다.
-- **사람이 정하지 않은 Old 1수준 제목은 제외(제목)으로 읽는다(F8-R3 · D11)**: `get_cover_status(…, top_headings)`의 넷째 인자가 1수준 제목 단위(`title_exclusion.load_top_heading_ids`)이고, 저장 상태가 미배정이면 `status.EXCLUDED_STATUS`("excluded")다 — 저장하는 값이 아니고(`constants.STATUSES`에 없다) `ROW_STATUS_ORDER`의 맨 뒤라 줄의 단위가 모두 제외일 때만 줄이 제외다. 단위 응답(문서 보기 · 단위 목록)의 `status`는 네 값 그대로 두고 `title_excluded`를 따로 싣는다(`status.split_excluded`) → 12.23
-
-### 12.6 줄 기준 숫자 `snapshot.load_bundle_progress` ↔ `outputs.build_review_facts`
-
-- 진행 숫자(묶음 목록·개요·관리, `RowProgress`)와 검토 요청 조건의 `units_*` 건수는 같은 줄 규칙이다 — 짝 하나 전체 또는 짝 없는 판단 단위 하나(데이터 표는 한 줄, 묶인 칸 문장은 세지 않음, 그림 한 번, 잡음 표시 단위(목차 줄)는 세지 않음), 상태는 가장 덜 끝난 구성 단위.
-- 앞은 원문 글자를 읽지 않는 SQL 두 번이고 뒤는 스냅숏(`BundleSnapshot.pair_of`)에서 센다. 줄 열쇠는 `snapshot.ROW_KEY`, 줄의 단위는 `snapshot.select_judged_units` 하나다.
-- 정한 줄(`confirmed`)은 처분으로 갈라 센다(`assigned` + `deleted` + `moved` = `confirmed`, F3) — 구성 단위의 처분이 갈리면 `status.ROW_DISPOSITION_ORDER`에서 앞선 것 하나가 줄의 처분이다(프런트 사본 `progress-model.ts` `DECIDED_PARTS`). 보낼 곳을 둔 보류는 보류다(상태가 먼저).
-- **그림 줄은 진행의 모든 숫자에서 빠지고** `figures_total` · `figures_decided`에만 든다(줄 종류 `snapshot.FIGURE_KIND`). 검토 조건(`row_status_counts`)은 그림까지 세고, 막는 이유 `units_*`가 그 가운데 그림 수를 `figures`로 함께 싣는다(0이면 키가 없다, `figure_status_counts`). 결과물의 줄(`build_summary.old_rows` 등)도 그림을 센다 — 진행 숫자와 견줄 때는 `total + figures_total`이다.
-- 개요의 남은 손질 · AI 제안 대기(`tidy.load_tidy_counts`, `BundleOut.tidy`)도 같은 줄(`select_judged_units`)에서 센다. 참조는 화면의 REF 표시, 캡션은 프런트 `caption-model.listCaptionPendingRowKeys`, AI는 `ai-suggestion-model.countWaitingSuggestions`와 같은 규칙이다. 글에서 참조를 제안하는 옛 추출(`load_proposing_extractions`)이 있을 때만 원문 글자를 읽는다 — 개요는 글자를 읽지 않는 것이 기본이다. 세는 종류는 `ai/constants.WAITING_KINDS`(숨긴 종류를 뺀 것)라 숨김을 풀 때 함께 고친다.
-- 프런트 `classify-model.ts` `buildRows`도 같은 줄이다 — 줄의 뜻을 바꾸면 셋을 함께 고친다(제품 명세 §6.5 커버리지).
-- 숨긴 New 구역에만 이어진 줄은 셋 모두에서 미배정이다(F9 · D10) — 규칙과 사본 넷은 12.21.
-- 결과물 A의 묶음·B의 건수·C의 삭제·이동·요약(`build_summary`)도 같은 줄(`output_rows.build_meaning_rows`)을 쓴다.
-- 제외(제목) 줄(F8-R3 · D11)은 진행 숫자의 어느 칸에도 들지 않는다(`total`에서도 빠진다) — 검토 조건은 `row_status_counts["excluded"]`로 세어 미배정 · 보류에 넣지 않고, 요약 · B는 `output_rows.list_counted_rows`(제외 줄을 뺀 줄)만 센다. 결과물 A에는 줄로 남는다 → 12.23
-
-### 12.7 짝의 운명 `pair_settle.settle_pairs`
-
-- 한/영 짝의 확정·풀기는 판단을 쓰는 길 끝에서 이 함수 하나가 한다(관계 묶음 저장 `save_group` — `release_unit_ids` 포함, `dispose_units`, `match.confirm_in_bulk`, 짝 만들기 `create_pair`·AI 짝·`refresh_code_pairs`).
-- 운명 판정은 `get_decided_fate`·`load_decided_fates`·`has_diverging_fates` 한 벌이고(사람 짝 만들기의 409 `pair_fates_differ`도 이것), 짝 확정과 그때의 번역 쓸기는 `pairs.mark_pair_confirmed` 한 곳이다.
-- 사람이 짝을 맺고 푸는 길의 이음 맞추기는 `pair_follow.py`(F2): 맺기의 `follow`(`follow_links` — 떼기는 `detach_units`, 잇기는 관계 묶음 저장, 놓을 자리는 `pair_link.plan_pair_link`)와 풀기의 번역 이음 빼기(`find_translation_riders` · `release_riders`, 사람 경로 `delete_pair`에서만 — `dissolve_pair`는 이음을 건드리지 않는다). 둘 다 끝에 `settle_pairs`를 지난다.
-- **판단이나 짝을 쓰는 새 길을 만들면 그 끝에서 `settle_pairs`를 부른다** — 빠뜨리면 한 줄(짝)에 처분 둘이 남는다(제품 명세 §6.5 "짝은 한 곳으로 간다"). 시스템이 떼어 내는 길(문서 삭제·쪼개기 편집)은 부르지 않는다.
-
-### 12.8 경계 확인은 없다(v1.0.18)
-
-- 배정 확정이 곧 경계 확인이라(네 단계 워크플로우 명세 §5) 확인 API(`…/units/boundary`·`…/units/boundary/all`), 남은 수(`unchecked_boundaries`), 문서 보기의 `boundary_confirmed`를 없앴다.
-- 남긴 것은 둘뿐이다 — `units.boundary_confirmed` 열(리비전을 만들지 않으려고)과 `editing._step_edit`의 `BOUNDARY_OPS` 가지. 운영 DB의 되돌리기 줄(`unit_edits`)에 옛 확인 기록(`boundary`·`check_all`)이 편집과 섞여 있어, 그 가지를 지우면 되돌리기가 거기서 막힌다.
-- 작업 기록의 `unit.check_all`도 옛 기록으로 남아 있다(프런트 `event-kinds.ts`·`edit-step-model.ts`가 계속 읽는다).
-
-### 12.9 새 문서 새 문장 맞추기 `match.sync_new_doc_targets`
-
-- 쪼개기 편집·되돌리기·다시 하기 뒤 새 문서 하나의 절 경로·언어·칸 부모·좌표·순서를 통째로 다시 맞춘다.
-- 단위를 바꾸는 새 경로가 새 문장을 직접 고치지 않고 이것을 부른다.
-- Assign 되돌리기 · 다시 하기(`decision_steps._move_unit_edit`)는 편집을 거꾸로 돌린 뒤 찍어 둔 새 문장을 옛 id로 되쓴다. 그래서 되쓸 새 문장의 단위를 `restoring_unit_ids`로 `undo_edit`·`redo_edit` → `_step_edit` → `_write_change`를 거쳐 넘기고, 맞추기는 그 단위의 새 문장을 만들지도 고치지도 않는다(만들면 단위 하나에 새 문장이 둘이 된다, 쪼개기 먼저 설계 §4-1). 은퇴한 단위의 떼어 내기는 그대로 돌고, 문서 편집 되돌리기(`edits/undo`)는 되쓸 것이 없어 넘기지 않는다.
-- 같은 단계가 찍은(= 지금과 같다고 확인한) 새 문장의 단위는 `settled`에도 들어 이은 칸이 있어도 다시 하기가 확인을 묻지 않는다. 그 단위에 찍지 않은 새 문장(옛 결함이 남긴 중복)이 더 있고 거기에 이음 · 판단이 걸려 있으면 빼서 409 `confirm_required`로 남긴다(`_list_settled_new_units`).
-
-### 12.10 편집 쓰기 길 `editing._write_change`
-
-- 편집·되돌리기·다시 하기가 하나로 합쳐 검사(판단 있는 단위·확인 플래그) → 단위 은퇴·생성 → 떼어 내기·맞추기 → 커버리지 가드 → 문서 revision +1을 돈다.
-- 새 편집 종류는 `_Change`로 이 길에 얹는다.
-- 합친 박스와 그 조각은 편집 기록 하나에서 `read_merged_pieces`로만 읽는다(문서 보기 `merge_pieces` · 합치기 풀기 · 조각 언어 · 한글 표처럼 하기). 옛 `merge` · `switch_language`는 만든 1 · 은퇴 2 이상이면 합친 것이고, 여럿 고른 줄 합치기 `merge_rows`는 박스마다의 조각을 `payload.merged`(`_Change.merged`, 만든 단위와 같은 원문 순)에 남긴다 — 운영의 옛 기록에는 그 키가 없어도 같은 답이다.
-
-### 12.11 문단 번호 `numbering.py`(표 풀기·표준화 명세 F5, Alembic `0028`)
-
-- 번호는 범위로 표시할 뿐 단위 글(`text`)에서 빼지 않는다(커버리지 그대로).
-- 단위의 `number_read`·`number_source`·`number_len`은 범위와 블록 신호에서 나오는 값이라 처음 쪼개기(`units._build_unit_rows`)와 쪼개기 편집(`editing._build_draft`)이 `build_number_columns` 하나로 쓰고, 사람이 고치는 것은 `number_set`뿐이다(NULL 고치지 않음, `""` 번호 없음 — `set_number` 편집이 제자리에서 바꾸고 `unit_edits.number_changes`에 적어 되돌린다).
-- 글 앞 타자 번호는 제목 줄이든 본문 줄이든 처음부터 번호다(사용자 결정 2026-11-20, 본문 줄은 `is_read_from_text`로 "Read from text"를 알린다).
-- DOCX는 추출 신호가 없는 줄바꿈 뒤 줄머리의 타자 번호도 읽고(`reads_line_starts`, 정규식은 `segment.TYPED_NUMBER_RE` 하나), 첫 범위 전체가 번호이고 뒤 범위가 있으면 그 범위가 번호다.
-- 단위 글(`segment.build_unit_text`)은 범위를 띄어쓰기로 잇고 범위 안 줄바꿈도 띄어쓰기다(길이 그대로, Alembic `0035`가 옛 글을 바꿈) — 변경 종류의 "그대로"는 `numbering.is_source_text`가 줄바꿈을 띄어쓰기로 보고 견준다.
-- 저절로 삭제된 줄(`noise_kind`)은 번호 칸이 없다 — 앞부분 · 개정 이력은 번호 열을 그대로 두어 삭제 취소하면 번호 칸이 돌아온다.
-- 번호 칸의 값·가릴 길이·내용은 `get_number`·`get_hidden_len`·`strip_number`만 읽는다 — 새 문장 기본 글·변경 종류·문장 검사(`decisions`), 결과물 A 원문 칸·위치(`outputs`), 문서 보기(`routers/sop_documents._to_number_out`)가 함께 쓴다.
-- AI 입력 글은 번호를 품은 `text` 그대로다(§11-8).
-- 따라 고치기 `plan_follow`는 프런트 `lib/number-model.ts` `planFollow`가 미리 보기에 사본으로 쓰니 규칙을 바꾸면 함께 고친다(두 쪽 시험이 같은 사례다).
-- 벗긴 표 번호 이어 매기기(11-23 명세 D1, Alembic 없음): Old 표를 벗기는 요청(`set_layout_table` · `set_layout_tables`)은 그 편집 뒤 `editing.continue_numbers`가 편집 기록 하나(`op = "continue_numbers"`, `number_changes`만)를 더 남긴다 — 되돌리기 두 칸(번호 → 다시 표로), Assign 단계도 둘. 규칙은 순수 함수 `plan_continue`(위 번호 `find_parent_number`: 표 밖의 가장 가까운 같은 언어 숫자 번호, 본문 번호의 부모가 앞에 있으면 부모 — 제목 5 · 본문 5.1 · 표 → 5.2)이고 행 첫 칸의 사람이 고치지 않은 숫자 칸 번호(`NUMBER_CELL`)만 바꾼다. New는 매기지 않는다. "이어 매긴 번호"는 적용 중인 `continue_numbers` 기록이 그 단위에 쓴 값과 지금 `number_set`이 같을 때만이다(`editing.load_continued_numbers` + `numbering.is_continued_number` — 사람이 다시 고친 번호 · 이 기능 전에 사람이 고친 번호는 아니다). 문단 Excel은 그 칸 번호를 칸 번호처럼 표 안에만 두고 Number note에 `Original 1`, 한글 표처럼 하기는 손댄 표로 치지 않는다. 이미 벗긴 표는 다시 매기지 않는다(벗기기 전에 `find_wrapped_tables`로 고름). 프런트 사본 `lib/continue-number-model.ts`.
-- 합치면 뒤 번호 당기기(D1-R6): Old의 `merge` · `merge_rows`는 같은 편집에서 같은 목록(`_load_number_siblings` — 따라 고치기와 같은 후보)의 뒤 번호를 `plan_pull`로 당기고(사라진 줄의 아래 줄은 남은 줄 아래로), `unmerge`는 되살린 마지막 줄부터 `plan_follow`로 다시 센다. New는 당기지 않는다.
-- 레이아웃 표의 번호만 든 칸은 `segment.build_unit_drafts`가 같은 행 첫 줄의 범위 앞에 붙인다.
-
-### 12.12 입력 글자의 NUL·서로게이트 `schemas.NO_NUL`/`NoNulStr`
-
-- Postgres text는 NUL을 담지 못하고 sqlite는 받아 줘 테스트에 안 보인다.
-- DB까지 가는 새 글자 입력 칸은 이 타입을 쓴다(`StringConstraints`가 있으면 그 뒤에 `NO_NUL`, 앞에 두면 길이를 공백을 걷기 전에 잰다).
-- 선택 칸은 `Field(max_length)`가 아니라 `Annotated[str, StringConstraints(max_length=…), NO_NUL] | None`으로 쓴다(`| None`에 `Field` 상한을 걸면 오류 종류가 `string_too_long`이 아니라 `too_long`이다).
-- 저장 못 하는 글자(NUL·U+D800–DFFF)의 판정은 `segment.has_unstorable_char` 하나이고, 파일 이름은 `ingest_upload`가 422 `invalid_file_name`으로 막으며, 추출·AI 응답 글자는 `segment.replace_unstorable_chars`가 같은 길이의 대체 문자로 바꾼다.
-
-### 12.13 제목 ↔ 문장 `segment.is_heading_like`(F8b, Alembic `0029`)
-
-- 제목다움 판정은 이 함수 하나를 쪼개기(`build_unit_drafts`의 `shift_headings` — Old와 규칙 2의 New, 규칙 1의 New는 제목 그대로. 바꾼 문장에 `units.from_heading`)와 추출기 절 이름(`docx_reader` — 바꾼 조항은 번호가 있을 때만 절을 연다)이 함께 쓴다. 규칙을 바꾸면 두 곳이 같이 움직인다.
-- 바꾼 문장은 코드 짝에서 조항마다 덩어리(같은 문장 수면 1:1)이고, 번호 없는 번역 조항의 첫 문장은 `numbering.find_inherited_numbers`로 앞 조항 번호를 받는다(`number_source = "pair"`, 처음 쪼개기와 편집 `set_heading`이 같이 쓴다).
-- 편집 `set_heading`과 그 되돌리기는 짝을 `units.pair_new_units`로 새 단위만 다시 세운다.
-
-### 12.14 띠 표 → 제목 줄 `segment.is_certain_band`·`is_band_heading`(F4, Alembic 없음)
-
-- 꼴이 확실한 띠 표(표 신호 `band`, 본문의 바깥 표)는 Old와 규칙 2의 New를 올릴 때 `units.create_initial_units`가 `source_tables.is_layout`을 켜 두고, 레이아웃 띠 표(`TableView.is_band`)는 `build_unit_drafts`가 번호 칸 + 제목 칸을 `heading` 단위 하나로 만든다. New 문장의 절 경로(`match._plan_targets`)는 제목 스타일 단계가 없는 띠 표 제목을 번호의 단계(`segment.read_band_level`)로 쌓는다 — 규칙 1의 New는 사람이 벗긴 띠 표도 전처럼 단계 없는 제목이다(이미 만든 New 문장의 절 경로를 바꾸지 않는다).
-- 띠 표의 `set_layout_table`은 단위 모양이 바뀌어 `editing._plan_band_layout`이 같은 `build_unit_drafts`로 제목 줄 ↔ 데이터 표(표 단위 + 새 칸 문장, `_Draft.group_draft`)를 다시 세운다.
-- 띠 표가 아닌 표의 `set_layout_table`은 바로 안쪽 띠 표도 같은 편집으로 함께 바꾼다(F2, `_merge_change`) — 그 밖의 안쪽 표는 누른 표만.
-- "`table_id`가 있는 `heading`" 판정은 결과물 A 위치(`outputs._format_place` — "띠 표")와 프런트 `paper-model.isBandHeading`(용지가 표 대신 제목 줄로 그림·Shape의 **Back to band table**)이 함께 쓴다.
-
-### 12.15 캡션 자리 `caption_slot.build_block_places`(F7, Alembic `0030`)
-
-- 블록 자리(문단 · 표(칸은 바깥 표 하나) · 그림이 한 자리, 빈 문단은 자리가 아니다)는 캡션 후보를 가까운 순으로 늘어놓는 잣대다 — `attach_caption`은 거리를 재지 않는다(B10 8-b).
-- 캡션이 될 수 있는 글은 `editing.CAPTIONABLE_KINDS`(문장 · 제목 · 묶음이 풀린 칸 문장)이고 프런트 `caption-slot-model.getCaptionRefusal`이 같은 판단이다.
-- 프런트 `lib/caption-slot-model.ts`(공용 사례 `scripts/dump_rule_cases.py` → `rule-cases.json`)가 자리를 사본으로 쓰니 규칙을 바꾸면 함께 고친다(두 쪽 시험이 같은 사례다).
-- 그림 여럿 ↔ 캡션 하나는 그림 단위의 `caption_figure_id`(묶음의 첫 그림)만 바꾸는 편집 `group_figures`·`ungroup_figures`(기록 `unit_edits.figure_changes`)이고, 확정 캡션 검사는 `decisions._find_shared_captioned`가 같은 판단을 프런트 `isSharedCaptioned`와 나눠 쓴다.
-
-### 12.16 대응 표 `counterparts.py`(F8a, Alembic 없음)
-
-- 한/영 따로 문서의 같은 꼴 표 판정(`is_same_form`)과 비슷한 차례는 이 순수 모듈에 두고 짝 다시 세우기(`units.refresh_code_pairs` → `_find_table_pairs`)가 쓴다 — 둘 다 벗긴 한글 표를 같은 꼴인 가장 비슷한 벗긴 영어 표와 맺는다.
-- 표는 한 표씩 또는 여럿을 골라 한 번에 벗긴다 — 여럿은 편집 `set_layout_tables`(`_plan_set_layout_tables`)가 표마다의 변경을 `_merge_changes`로 이어 되돌리기 한 번이고, 벗길 바깥 표와 함께 고른 안쪽 띠 표는 건너뛴다(바깥 표가 데려간다). 대응 표를 저절로 함께 벗기기는 걷었다(사용자 결정 2026-11-19 — 옛 편집 기록의 `payload.counterpart_table_id`는 읽지 않는다).
-- 행 수가 다른 대응 표는 추출 경고 `pair_rows_differ`(확인 불필요)로 남고 짝을 다시 세울 때마다 맞춘다.
-- 영어 Old 표의 짝 한글 표(11-23 명세 D2-R1~R3)는 `table_follow.py`가 꼴 · 언어 무관 토큰 · (켜져 있으면) 임베딩으로 고르고 후보는 `counterparts.list_candidates`(벗김 상태 무관)를 쓴다. 애매하면 사람이 고르고 그 답은 `table_counterparts`(Alembic `0040`, 표마다 한 행, NULL = 짝 없음)에 남는다 — 사람의 답이 점수를 이긴다. 읽기는 세션을 닫은 뒤 임베딩을 부른다. 짝이 정해지고 두 표가 벗긴 표면 `match_rows`가 행을 내용으로 맞추고 `build_follow_plan`이 한글 표에서 한 일(순서 · 삭제 · 합치기 · 들여쓰기 · 번호)을 계획한다(D2-R4 · R5, 맞춘 꼴이 다르면 `None` = AI 길). 계획은 저장하지 않는다(`GET …/tables/{t}/follow`, D2-R7). 적용 편집 `follow_table`(`editing._plan_follow_table`)은 `_plan_merge`의 초안 · `_plan_set_number`(따라 고치지 않음) · `_plan_set_indents` · 덩이 순서를 `_merge_changes`로 한 변경에 담고, 삭제 줄은 라우터가 같은 트랜잭션에서 `table_follow.dispose_follow_deletes`(→ `decisions.dispose_units`)로 쓴 뒤 편집 전 덤프로 Assign 단계 하나를 남긴다(편집이 비었으면 `record_snapshot_step`). 이 편집이 만든 합친 줄은 `read_merged_pieces`가 보는 합치기 기록이 아니라 조각 표시 · 합치기 풀기가 없다(되돌리기는 된다).
-
-- 원본 보기(원본 보기 설계 §5.1): `original_places.load_original_places`가 최신 추출의 활성 Unit마다 `spans`의 블록(처음 나온 것만)의 `xml_path` · `page`를 돌려준다 — 파일 행이 없으면 `none`, PDF는 형식만, 블록은 추출 전체를 한 번 읽어 쓴다. 브라우저가 이 경로로 원본 DOCX에 표지를 심는다. `/file`은 `sha256` ETag와 `If-None-Match` 304(바이트를 읽지 않음)를 단다.
-
-### 12.17 참조 판정·번호 꼴 `refs.read_ref_state`·`is_document_number`
-
-- 지도(`ref_map.py`)는 문서 보기와 같은 함수를 부른다 — 지도에 둘째 판정을 쓰지 않는다.
-- 임시 번호는 `tobe.is_temp_match_code` 한 곳.
-- 지도가 Bundle을 건너 번호를 맞출 때는 양쪽 모두 번호 꼴이어야 한다(`ref_map._is_matchable` — 자유 글 번호로 남의 숨은 글을 맞혀 보지 못하게).
-
-### 12.18 업무 규칙 거절 `errors.raise_rule(status, code, **context)`
-
-검사: `test_invariants.py` — SOP 코드의 `HTTPException`은 `errors.py`에만.
-
-- `detail={"code", ...문맥}` 모양 하나(입력 형식 오류만 422 `{"detail": [{type, loc, msg}]}` — `main.handle_validation_error`가 `input`·`ctx`를 빼 요청 원문이 응답·로그로 되돌아가지 않게 한다).
-- revision 충돌은 `check_revision`이 409 `revision_conflict`와 `conflicts[].current_revision`으로 낸다.
-- `app/sop`·`routers/sop_*`에서 `HTTPException`을 직접 던지지 않는다.
-
-### 12.19 결과물 `outputs.py`
-
-- A·B·C·요약 숫자는 스냅숏(`snapshot.py`)만 받는 순수 함수이고 보낸 곳·칸 순서·신규 판정은 한 벌이다.
-- Excel C 시트는 `sheet_model.SHOW_C_SHEET = False`로 숨겨 두었다(시트 다섯, 짓는 코드는 남는다) — 시트 이름은 `get_sheet_names()`, 시트를 찾을 때는 자리 번호가 아니라 이름 상수(`SHEET_RESTRUCTURING` · `SHEET_TRACKING` · `SHEET_FLOW` · `SHEET_NEW_DOCS` · `SHEET_INFO` · `SHEET_DOCUMENTS`)로.
-- Excel 첫 시트는 T/F 첨부 양식의 9열 `Restructuring`이고 시스템 열은 같은 줄을 같은 자리에 싣는 `Tracking`이다(v1.6.50 피드백 F11). 결과물 A 응답의 줄(단위마다)은 그대로 두고 `sheet_model`이 의미 묶음을 접는다 — `_fold_group`(짝 한 행 · 표와 캡션 한 행 · 칸마다 한 덩이) → `_build_item_lines`(보낸 (문서, Step No.)마다 한 줄 — 행의 As-is 칸은 그 행으로 간 단위만, 두 시트의 칸 글을 함께 지어 이어진 줄도 같이 나뉜다). 재료는 `outputs.ARow`의 `lang` · `step_no` · `description` · `dest_steps`(`_build_step_index` — 번호 칸 값, 번호 없는 문단은 `numbering.build_section_numbers`로 물려받은 가장 가까운 위 번호를 `output_labels.STEP_NOTE_TEMPLATE` 꼴로, 표 · 그림은 `table_labels` 이름, 표 칸은 `format_cell_place`. 표째로 이은 표의 바뀐 칸 수는 `table_link.plan_table_link`). **줄 상태 → Change summary 글 · 취소선 · 확정 전 표시는 `sheet_model.read_line_state` 하나**다(새 상태는 여기에 가지 하나). 첫 시트에 열이 없는 상태 · 관계 묶음 · 확정 전은 미리보기 줄의 `meta`(`RowMeta`, 공용 계약 C7)로만 나가고 파일에는 쓰지 않는다. 합성 묶음의 두 시트 칸 값은 `tests/golden/SYNTHETIC_restructuring.json`이 고정한다(`UPDATE_GOLDEN=1`로 다시 뽑는다).
-- Excel·미리보기의 시트 모델(`sheet_model.py`)은 이 결과를 옮겨 쓰기만 하고(`excel_export.py`는 그 모델을 xlsx로 쓴다), 검토 조건(`review.py`)은 `outputs.build_review_facts`의 단위 재료를 쓴다 — 같은 규칙을 다시 계산하지 않는다.
-- 결과물은 한 벌이고(`?lang=`은 라벨 언어만) 옛 쪽 줄은 `output_rows.build_meaning_rows` 하나, 미리보기와 xlsx는 같은 시트 모델이라 칸 글·모양 판정은 `sheet_model.py`에만 둔다(쓰는 쪽에서 새로 정하면 미리보기와 파일이 어긋난다).
-- 섹션 번호 규칙 `outputs.number_lines`는 프런트 `section-number.numberLines`가 C 순서 바꾸기의 미리 세기에 사본으로 쓰고(직접 놓인 줄을 세지 않는 칸은 문서 골격 사본이 정한다 — `outline.DocOutline.counts_lines` 한 곳, 프런트는 절 응답의 `counts_lines`를 읽을 뿐 다시 정하지 않는다).
-- 새로 놓이는 짝·번역의 기본 표시·순서(O10)는 `target_placement.arrange_new_targets` 하나를 저장(`decisions`)과 AI 분류(`classify`)가 함께 쓴다 — 규칙을 바꾸면 함께 고친다.
-- 저장의 자리 받기(`TargetIn.position`, 문장 사이에 놓기)는 문서를 지금 보이는 순서로 굳힌 뒤(`target_placement.freeze_order` — 라우터가 되돌리기 단계 밖에서 불러 되돌려도 굳힌 순서는 남는다) 그 자리에 끼우고, 한 자리에 여럿이면 `arrange_new_targets` 순서(짝은 영어 먼저)다.
-- Excel의 모든 글 칸은 `write_text_cell` 하나로 쓴다(수식 방지).
-- 표째로 이은 표(F4 — 표 단위가 이미 쓴 New 문서의 표 새 문장에 이어짐)의 칸은 그 New 표 안에만 이어졌으면 A에 칸 줄을 두지 않는다(`outputs._is_in_whole_table`, 표 한 줄, F4-R5). 표 밖에 이은 칸은 제 줄이 남는다.
-
-
-### 12.20 표 · 그림 이름 `table_labels.build_table_labels`(F10, Alembic 없음)
-
-- 원문 표 · 그림의 이름("Table 5" · "표 5" · 짝 표 "Table 5 / 표 5" · "Figure 3" · "번호 없는 표 n")은 이 순수 함수 하나가 읽을 때 센다(그림은 `build_figure_labels` — 묶인 캡션, 캡션을 같이 쓰는 그림은 첫 그림의 이름, 문서 보기 `units[].figure_label`에만) — 캡션 번호 읽기는 `renumber.find_caption_number`(머리의 복합 번호만 이 모듈이 문서 그대로 붙인다), 짝은 사람이 정한 `table_counterparts`(점수 짝은 쓰지 않는다 — 읽기마다 임베딩을 부르지 않는다).
-- 문서 보기(`sop_documents._build_view_tables` → `ViewTable.label`)와 결과물(`outputs._Index.table_labels` ← `build_snapshot_table_labels`, 스냅숏의 `TableInfo.document_id` · `table_counterparts`)이 같은 함수를 부른다. 화면은 받은 `label`만 쓰고 사본이 없다(`unwrap-model.getTableName`) — 표 순번 `table_index + 1`로 이름을 새로 짓지 않는다.
-- 겹친 이름은 `duplicate_index`(0 = 하나뿐, 1부터 차례)로만 알린다 — " (2)"와 점은 화면만, 결과물은 겹침 표시 없이. 번호 없는 이름은 문서 글이 아니라 앱 라벨이라 `unnumbered_index`를 싣고 `text`는 한글 기본값이다 — 결과물은 `format_label_text(label, LABELS[lang])`(`outputs._format_table_name`), 화면은 i18n(`unwrap-model.formatLabelName`)으로 제 언어를 짓는다. 한 장에 두 언어가 섞이지 않게 결과물에서 `text`를 바로 쓰지 않는다. 칸 자리 이름 `format_cell_place`("Table 2 · C-3", 첫 칸이 비면 "Table 2 · 행 3" — 번호 없는 이름과 "행 n"은 `labels`(결과물 언어, 기본 한글)로)는 결과물(F11 · F18)이 쓴다. 추천 후보(F5)는 글로 굳히지 않고 재료를 싣는다 — `cell_places.load_cell_places`(칸 새 문장 id → `{label, row_head, row}`, 표 이름은 문서 보기와 같은 셈, 행 첫 칸은 그 행을 덮는 가장 왼쪽 칸 블록의 글 `read_row_head`), 동일 · 비슷 후보와 `/written-sentences` 표 줄의 칸(`outputs.BundleCellOut.place`, `written._load_bundle_children`)이 싣고, 화면은 `unwrap-model.formatCellPlace`로 화면 언어의 같은 꼴을 짓는다. 응답 꼴 `TableLabelOut` · `CellPlaceOut`은 `table_labels`에 있다(outputs가 이미 부르는 모듈이라 새 import 고리가 없다).
-- 결과물의 표 틀(`output_labels`의 `cell_template` · `table_caption_template` · `table_source_template` · `noise_table_template`)은 `{table}`에 이름 전체를 받는다. `table_template`("표 {table}")은 다시 매긴 새 번호(`_format_bundle_label`)에만 남았다.
-
-### 12.21 New 구역 숨기기 `hidden_sections.py`(v1.6.50 피드백 F9, Alembic `0042`)
-
-- 사람이 숨긴 New 문서 구역은 표시 한 행(`target_hidden_sections`: 문서 · 제목 단위)뿐이다 — 새 문장 · 이음을 지우지 않고 범위도 저장하지 않는다. 저절로 숨긴 줄(잡음 표시 `noise_kind`)은 새 문장이 없어 여기 들지 않는다(손 숨김을 잡음 표시로 하지 않는 까닭: 편집 뒤 `sync_new_doc_targets`가 새 문장을 떼어 지운다).
-- 범위는 읽을 때 지금 단위로 셈한다(`find_section_units`): 제목 아래 다음 같은 · 높은 수준 제목 전까지(표 · 칸 문장 포함), 본문 흐름 안에서만. 단계와 흐름의 끝은 절 경로(`match._plan_targets`)와 같은 것을 쓴다(`segment.read_heading_level`, `constants.TRAILING_PARTS`). 제목 단위가 편집으로 은퇴하거나 문장이 되면 그 행은 읽지 않는다(숨김이 풀린 셈).
-- **숨긴 새 문장을 빼야 하는 읽기는 `load_hidden_target_ids(session, bundle_id)` 하나를 부른다**(공용 계약 C4, 숨김 행이 없는 묶음은 질의 한 번으로 빈 집합) — 범위 규칙을 다른 곳에 다시 쓰지 않는다. 숨긴 단위의 입구 2 새 문장에 딸린 것도 함께 든다: 아래 새 문장(칸 번역 · 써 넣은 캡션)과 **그 문장을 옮긴 번역**(최상위 문장의 번역은 부모 없는 제 줄이라 제안 기록의 출처 `detach.TRANSLATED_TARGET_ID`로 찾는다 — 결과물 C · 요약 `translated` · 검토 조건의 새 문장 상태 · 남은 번역 목록 `open_translations.list_open_translations`에서 함께 빠진다). 문서 보기는 `load_hidden_sections`로 구역마다 `{id, heading_unit_id, sentence_count, unit_ids}`를 싣는다.
-- **숨긴 곳에만 이어진 Old 줄은 다시 할 일로 센다(D10, 사본 넷이 같은 값)**: 배정으로 확정한 판단 단위 가운데 이음이 모두 숨긴 새 문장인 것(`find_reopened_unit_ids` — 묶인 칸 문장 · 캡션의 이음은 그 표 · 그림의 것, 보이는 문장에 하나라도 이었으면 아니다). ① 진행 숫자 `snapshot.load_bundle_progress`(SQL, `reopen_status` — 한 언어 숫자 `single_language`도 같은 뜻으로 센다: 다른 언어 새 문장이 숨긴 구역에만 있는 단위(`_load_hidden_language_unit_ids`)는 다시 한 언어이고, 다시 할 일이 된 표 · 그림의 캡션은 세지 않는다 — 요약 `output_rows.count_single_language`와 같은 값) ② 커버 상태 `status.get_cover_status`와 그 SQL 사본(단위 목록 · Old 문서 보기) ③ 스냅숏 `snapshot._apply_hidden`(숨긴 새 문장을 `targets`에서 빼고 그 줄의 판단을 미배정으로 읽는다 — 결과물 A · B · C · 요약 · Excel · 검토 조건 `outputs.build_review_facts`가 모두 이 스냅숏만 본다) ④ 화면 `classify-model.ts` `findReopenedUnitIds` · `reopenHiddenUnits`(사본, `rule-cases.json` `hidden_links`로 대조). 이음 · 판단 행은 지우지 않아 숨김을 풀면 원래대로다.
-- 스냅숏은 기본으로 숨긴 것을 뺀다. `load_bundle_snapshot(keep_hidden=True)`는 저장된 그대로 — 모든 새 문장의 순번을 쓰는 길만 쓴다(`target_placement.freeze_order`와 순서 저장의 `list_stored_order` — 숨긴 문장도 제 순번을 받아야 풀었을 때 제자리다).
-- **순서 저장(`PUT /targets/order`, `routers/sop_outputs.reorder_targets`)은 숨긴 문장을 목록에서 뺀 것으로 본다**: Order 화면은 결과물 C(숨긴 문장 없음)를 보내므로 숨긴 최상위 새 문장은 빠진 것으로 치지 않고(보내면 모르는 새 문장), 순번은 `target_placement.merge_hidden_order`가 지금 순서(`list_stored_order` — 굳힌 문서는 `order_index`, 아니면 결과물 C가 보일 순서)에서 바로 앞에 있던 보이는 줄 뒤에 끼워 매긴다.
-- 숨긴 새 문장을 빼는 그 밖의 읽기: 같은 글 후보(`match.list_identical_candidates` — 같은 글의 수에도 들지 않는다), New 후보(`written.list_new_candidates`), AI 계획의 New 쪽(`ai/match_jobs._load_new_entries`). New 문장 목록(`written.list_written_sentences`)은 숨긴 줄을 빼지 않고 `is_hidden`으로 알린다 — 화면이 숨긴 새 문장 id를 알아야 사본 ④를 셈한다(줄 · 표의 칸 · 표 · 그림 줄의 캡션 새 문장 `caption_target_ids`).
-- 쓰기는 `hide_section` · `unhide_section` 둘뿐이고 표시 행 말고는 아무 행도 쓰지 않는다. 라우트(`sop_documents.py` `POST/DELETE …/hidden-sections`)가 `record_snapshot_step`으로 감싸 Assign 되돌리기 한 단계가 된다 — `decision_steps.TRACKED_TABLES`에 이 표가 들어 있어 되돌리기 엔진이 행을 넣고 지운다(이 표가 없던 때의 단계는 그 키가 없어 빈 것으로 읽는다). 숨길 문장에 이음이 있으면 `confirm` 없이는 409 `hidden_section_has_links`.
-- **숨긴 문장으로 잇자는 살아 있는 AI 제안은 밀지 않고 읽을 때 거른다**(설계 §3 F9): 숨기기는 제안 행을 바꾸지 않아 풀면 그대로 돌아온다. `load_unseen_suggestion_ids`(숨긴 새 문장을 덮는 살아 있는 분류 · 묶기 제안)를 사람에게 내는 읽기가 뺀다 — 제안 목록 `ai/adoption.list_suggestions`(`total`도), 한꺼번에 받기 `accept_suggestions.preview_accept` · `_load_requested`, 개요의 대기 수 `tidy._count_waiting`(뒤 둘은 `load_seen_suggestions`). 그 줄을 사람이 다르게 정하면 `adoption.judge_unused_suggestions`가 버림으로 세지 않고 stale로만 둔다(본 적 없는 제안은 채택률에 들지 않는다). **AI 쪽(분류의 `already_suggested` · 계획의 견주기)은 거르지 않는다** — 줄마다 살아 있는 제안이 하나라는 것을 지키려는 것이고, 숨긴 동안 Match를 다시 누르면 계획이 보이는 문장만으로(`_load_new_entries`) 다시 써 그 제안을 밀어낸다(그때는 풀어도 돌아오지 않는다).
-
-### 12.22 같은 글 정규화 `identity_text.py`(v1.6.50 피드백 F6, 공용 계약 C2, Alembic `0043`)
-
-- `normalize_identity(text, number_len=0)`이 견줄 글을 짓는다: ① 번호 칸으로 간 앞 번호(`number_len` = `numbering.get_hidden_len`, `strip_number`와 같은 뜻 — 번호 뒤에 내용이 없으면 떼지 않는다) ② 따옴표 · 대시 모양(굽은 따옴표 → 곧은 따옴표, `‐ ‑ ‒ – — ― −` → `-`) ③ 앞뒤 · 겹친 빈 글자(`is_blank_char`, 보이지 않는 글자 `INVISIBLE_CHARS`는 틈이 아니라 없는 글자) ④ 글 앞의 글머리 기호(`• · ■ ▪ ◦ ● ○ □ ◆ ※ *`, 줄표는 띄어쓰기가 뒤따를 때만 — `-5 °C`는 부호)와 타자 번호를 남지 않을 때까지 ⑤ 끝 마침표 하나. 대소문자는 접지 않는다. 떼면 아무것도 남지 않는 번호 · 기호는 그대로 둔다(`5.1`과 `5.2`만 든 두 칸이 같은 빈 글이 되지 않게).
-- 타자 번호는 `segment.TYPED_NUMBER_RE`(`1.1` · `1.`)를 그대로 쓰고, 그 정규식이 읽지 않는 꼴(`C-1` · `a)` · `(1)` · `가)` · `①`)은 이 모듈의 **견주기 전용** 패턴 `_LEAD_LABEL_RE`가 뗀다 — 번호 칸 · 쪼개기는 이 꼴을 번호로 읽지 않는다(`TYPED_NUMBER_RE`를 넓히면 올린 문서의 번호 칸과 문장 경계가 바뀐다, 12.11). 대문자 머리만 받고(`pH-7 buffer`의 `pH`는 낱말) 글자 + 점(`A. Smith`)은 받지 않는다.
-- 언어끼리만 견준다 — 열쇠는 `get_identity_key(lang, text, number_len)`.
-- `is_identity_too_weak(normalized, stop_phrases)`(사용자 결정 D6): 정규화한 글의 보이는 글자가 `IDENTITY_MIN_CHARS`(5)보다 적거나, 글자 없이 숫자 · 기호뿐이거나, 제외 문구(`normalize_stop_phrase` = 정규화 뒤 대소문자 접기)면 같은 글 제안을 하지 않는다. 손으로 잇기는 막지 않는다.
-- 제외 문구는 전역 표 `identity_stop_phrases`(Alembic `0043` — 더하기만, 처음 문구 `n/a` · `해당 없음` · `not applicable` · `없음`): `phrase`는 저장 꼴이고 유일하다. 읽기는 `load_identity_stop_phrases(session) -> frozenset[str]` 하나(질의 한 번), 쓰기는 관리 API `GET/POST/DELETE /api/admin/identity-stop-phrases`(`routers/sop_stop_phrases.py`, `guideline.manage`)뿐이다 — 같은 저장 꼴을 또 넣으면 409 `stop_phrase_exists`. 글 전체가 문구와 같을 때만 뺀다(부분 일치가 아니다).
-- 화면 사본 `frontend/src/lib/identity-text.ts` `normalizeIdentity(text)`(번호 칸 길이 없이 글만) — `rule-cases.json` `identity_text`가 대조한다.
-- **같은 글 후보 `match.list_identical_candidates`(F6-R2)**: 두 번에 맺는다. ① `(언어, 글자)`가 양쪽에 하나씩인 것은 그 둘이 1:1이고 아래 묶음에서 빠진다(전부터의 규칙 — 안 바뀐 문서의 `6.1.3 …` · `6.2.3 …`가 정규화 열쇠 하나로 섞여 다:다로 사라지거나, Old `T-101 …` 하나가 New `T-101 …` · `T-102 …`에 1:다로 묶이지 않게). ② 남은 옛 미배정 · 이음 없는 단위와 출처 없는 미배정 입구 2 문장 새 문장을 열쇠 `(언어, 정규화한 글)`로 모은다 — 1:다 · 다:1 묶음의 구성원이 가벼운 정규화(`normalize_wording`: 글머리 · 공백 · 따옴표와 대시 모양 · 끝 마침표만, 앞 번호 · 라벨은 그대로)로 서로 다르면 `loose`다(제안은 하되 판이 기본으로 담지 않는다). ①이 같은 정규화 열쇠의 형제를 빼고 남긴 1:1도 글이 다르면 `loose`다(`T-101` · `T-102`가 제 짝을 찾고 남은 `T-103 …` ↔ `T-104 …`) — 형제 없이 홀로 선 1:1(번호만 다시 매긴 문장)은 아니다. Old는 단위의 번호 열(`get_hidden_len`), New는 제 New 단위의 번호 열(새 문장 글이 그 단위 글과 같을 때만)로 번호 칸의 번호를 뗀다. 묶음의 모양은 1:1 · 1:다 · 다:1이고(`IdenticalCandidate.shape`, 짝마다 한 줄 — 옛 단위 순) 다:다는 내지 않는다. 약한 글은 건너뛰고, 묶인 Old 칸 문장 · 캡션 새 문장이 든 묶음은 통째로 뺀다(수는 세되 내지 않던 규칙 그대로). 숨긴 구역의 새 문장은 수에도 들지 않는다(12.21). 질의는 Old · New · 제외 문구 세 번(과 칸 자리 재료)이고 항목 수와 무관하다.
-- **확정은 사람의 저장이다**: 화면의 모아 확정 판은 켠 줄을 관계 묶음 저장(`groups/save`) 한 요청으로 보낸다 — 변경 종류는 `decisions._decide_change_type`이 글을 견주어 정한다(번호만 다른 글은 `is_source_text`로 그대로, 글머리 · 따옴표가 다르면 고쳐 씀, 1:다는 나눔, 다:1은 합침). `match.confirm_in_bulk`의 같은 글자 짝(`identical[]`)은 글자가 정확히 같은 1:1만 받는 그대로다 — 변경 종류 `as_is`를 직접 쓰는 길이라 정규화한 짝을 받지 않는다(데모 몰이 `sop_demo_driver` · AI 신규 일괄 수락이 쓴다).
-- AI 쪽: 계획(`ai/match_jobs.MatchPlanHandler.load`)과 미리 분류(`ai/prepare.queue_prepare`)는 같은 글 후보인 단위 · 새 문장을 빼고 본다 — 정규화로 후보가 늘어난 만큼 AI가 보는 줄이 준다(사람이 판에서 먼저 정한다).
-
-### 12.23 제목 새 문장과 제외(제목) (v1.6.50 피드백 F8, Alembic 없음)
-
-- **New 제목 새 문장(F8-R1 · R2)**: 쪼개기 규칙 3(`segment.RULE_HEADING_TARGET` — 쪼개기는 규칙 2와 같다, `ingest.NEW_SPLIT_RULE`)으로 올린 New 문서는 본문 제목 단위도 입구 2 새 문장을 갖는다(`match._plan_targets`, 종류 `heading` — `constants.TARGET_KINDS`). 규칙 1 · 2로 올린 문서는 편집 뒤 `sync_new_doc_targets`가 다시 맞춰도 제목 새 문장이 생기지 않는다 — 생기면 뒤 문장의 `order_index`가 밀린다(운영 문서 불변). 머리말 · 꼬리말의 제목과 저절로 삭제된 줄은 만들지 않는다.
-- 제목 새 문장의 절 경로는 **그 제목까지**다(`1. 준비 › 1.1 장비`의 제목 `1.1 장비`는 그 경로) — 결과물 C의 절 칸에서 제목이 그 절의 첫 줄에 선다. 경로에 들지 않는 제목(단계 있는 문서의 단계 없는 조항 번호 줄)은 문장처럼 지금 경로다.
-- 제목 새 문장은 문장과 같은 길을 간다 — 문장만 고르던 거름은 `constants.TEXT_TARGET_KINDS`("sentence" · "heading")로 본다: 저장(`decisions` — 종류 검사 · 언어 · 글 · 문장 검사 · 나눔 세기), 같은 글 후보 · 모아 확정(`match`), 비슷한 후보(`written.list_new_candidates`), AI 계획(`ai/match_jobs._get_target_match_kind` — 견줄 때는 문장), 번역 대상(`ai/translate`), 표 바꾸기 전 이음 수(`detach`), 하위 따라 잇기의 New 하위 줄(`children_plan._build_news` — 하위 제목도 짝 후보). 저장 요청의 `kind: "heading"`은 이미 있는 제목 새 문장을 가리킬 때만 받는다(새로 만들면 422 `invalid_group` `kind_locked`). 그 새 문장을 가리키며 `kind`를 싣지 않은 저장은 제목 그대로 읽는다(`decisions._plan_target` — 화면의 신규 표시가 종류를 싣지 않는다). 캡션 판정(`captions.is_caption_target`)은 부모가 있는 `sentence`뿐이라 그대로다.
-- 숨긴 구역(12.21)은 숨긴 제목 자신의 새 문장도 숨긴다(`hidden_sections.load_hidden_targets` · 숨기기의 `link_count`) — 화면이 제목까지 한 줄로 접는다.
-- 문서 응답의 `extraction.split_rule`이 그 추출의 규칙 번호다 — 화면이 규칙 3 미만 문서의 제목에 "다시 올린 문서부터 제목을 이을 수 있습니다"를 알린다(F8-R6, 화면 사본 `target-kind.ts` `RULE_HEADING_TARGET`, `rule-cases.json` constants).
-- **제외(제목)(F8-R3 · R4 · R5, 사용자 결정 D11 — 모든 묶음에)**: 1수준 제목의 판정은 `title_exclusion.find_top_heading_ids` 하나다 — 본문 흐름의 묶이지 않은 활성 제목 단위(`TITLE_CONDITIONS`)이고 단계가 1(제목 스타일 줄은 자리 블록의 `heading_level`, 벗긴 띠 표의 제목 줄은 그 표 신호의 단계 `segment.read_band_level`). 블록 표를 단위마다 조인하지 않는다 — 제목 단위를 먼저 고르고 그 추출의 1수준 블록 · 띠 표만 따로 읽는다(질의 많아야 둘. 묶음 목록이 여러 묶음의 진행 숫자를 한 번에 읽는다). 지금 단위 기준이라 사람이 제목 ↔ 문장을 바꾸면(편집 `set_heading`) 바뀐 뒤로 보고, 단계가 하나도 없는 문서는 1수준이 없어 판정하지 않는다. 2수준 이하는 그대로다. 새 묶음 · 옛 묶음, 쪼개기 규칙을 가르지 않는다.
-- 같은 값을 내는 곳: ① `status.get_cover_status(…, top_headings)`(문서 보기 · 단위 목록 · 결과물 A 줄 상태 · `output_rows.build_meaning_rows`) ② 진행 숫자 SQL(`snapshot._load_excluded_units`가 정하지 않은 1수준 제목을 읽어 `title_exclusion.exclude_status`로 줄 상태에 얹는다 — 제외 단위 id가 한 질의의 한도 `IN_CHUNK_SIZE`를 넘으면 `_batch_by_excluded`가 묶음을 나눠 센다) ③ 검토 조건 `build_review_facts`(①의 줄) ④ 화면 `classify-model.readRowState` · `isTitleExcluded`(`rule-cases.json` `title_excluded`). 단위 목록의 상태 거르기와 같은 글 후보(`match`)는 저장 상태를 그대로 읽는다 — 제외(제목) 줄도 미배정으로 걸리고 후보에 나온다(이으면 이음이 이긴다).
-- 저장하지 않는다: 판단 행 · `DISPOSITIONS` · `STATUSES` 불변. 사람이 잇거나 지우거나 보류하면 저장 상태가 미배정이 아니라 제외가 풀리고, 배정을 취소하면 다시 제외다. 숨긴 곳에만 이어져 다시 할 일이 된 제목(12.21)은 사람이 이은 줄이라 제외가 아니다.
-- 결과물: A의 제외 줄은 `status: "excluded"` · `change_type: "heading_excluded"`(표시 전용, `outputs.HEADING_EXCLUDED`) · 보낸 곳 없음이고 Excel은 `Restructuring`의 Change summary와 `Tracking`의 Status에 `Excluded (heading)`, 취소선 없음 — 줄 상태가 칸 글 · 취소선으로 바뀌는 한 곳 `sheet_model.read_line_state`의 가지 하나다(행의 화면 정보 `RowMeta.status`는 `excluded`, 화면 칩 `sheet-view-model` `STATUS_CHIPS`). 요약 · B는 그 줄을 세지 않는다.
-
-
-### 12.23 하위 따라 잇기 계획 `children_plan.py`(v1.6.50 피드백 F18, 공용 계약 C6, Alembic 없음)
-
-- 읽기뿐이다(`POST /match/children-plan`, `routers/sop_decisions.py` — 본문이 있어 POST, 묶음을 잠그지 않는다). 계획은 제안이고 저장하지 않는다: 사람이 판에서 켠 줄만 화면이 관계 묶음 저장 한 요청(여러 줄 잇기, C3)으로 잇는다.
-- **바로 아래 한 단계** `find_children(lines, parent_id)`(순수): 줄은 그 추출의 본문 흐름 활성 줄(정렬 키 순, 잡음 표시 줄 제외, 본문 뒤 부분이 나오면 끝 — `match._plan_targets` · `hidden_sections.find_section_units`와 같은 흐름). 절을 여는 줄은 숫자 번호 줄과 제목 줄(제목 단위 · 제목에서 바꾼 문장 `from_heading`)이다. **번호 마디 수와 제목 단계는 다른 자라 서로 견주지 않는다**(`_closes`): 둘 다 숫자 번호면 줄기로 본다 — 하위 번호(7.1 아래 7.1.3)는 안, 같은 줄기의 같은 · 다음 번호(7.1 뒤 7.2 · 8)는 끝, 줄기가 다른 번호(7.1 아래 다시 매긴 `1.` `2.`)는 본문 문단이면 안이다. 제목 아래 본문 문단의 한 마디 번호(`7.` 아래 `8.`)는 긴 목록의 항목일 수 있어 끝내지 않는다 — 제목은 제목이 닫는다(같은 · 높은 단계, 단계 없는 문서는 모두 1단계 · 단계 있는 문서의 단계 없는 제목은 `LEAF_DEPTH`). 번호 문단 아래에서는 하위 번호가 아닌 어느 제목이든 끝낸다. 그 아래 줄은 제 위에 열린 절이 부모뿐일 때 하위다(건너뛴 7 아래 7.1.1도, 번호 없는 문장 · 점 기호 · `a)` · `5-003`은 가장 가까운 위 절이 부모일 때). 묶인 칸 문장과 사람이 고치지 않은 숫자 칸 번호(`number_source = cell`)는 절을 열지 않는다(표의 `1` `2` 칸이 7.1을 닫지 않게). **언어로 줄을 거르지 않는다** — 한글 없이 한 번만 적힌 `7.2 HPLC`는 영어로 읽히지만(`detect_language`) 7.1을 끝내야 하고, 한글 문서의 영어로 읽힌 제목 · 줄도 부모 · 하위다. 건너뛰는 것은 부모의 쌍둥이뿐이다: 부모와 번호가 같은 다른 언어 줄(번갈아 나오는 문서의 영어 `7.1`)과 부모의 한/영 짝 상대(`mate_ids` — 번호 없는 제목의 짝). 부모의 짝 상대(`unit_pair_members`)도 같은 길로 하위를 내 합친다.
-- **짝 짓기** `pair_children(olds, news, similar_rank, *, stop_phrases)`(순수, F18-R3): 언어끼리만. ① 번호 끝 마디(`numbering.get_number_tail` — `7.1.3` → `3`, 점 기호는 번호가 아니다)가 같은 줄 → ② `identity_text.get_identity_key`가 같은 줄(`is_identity_too_weak`는 근거가 아니다) → ③ `similar_rank`가 낸 줄을 가까운 짝부터(점수는 이 함수 안에서 차례를 정하는 데만 쓴다 — 응답 · 로그에 없다, `test_invariants.test_suggestion_reads_carry_no_score`) → ④ 남은 줄은 차례대로. ①②③은 `checked`, ④는 꺼 둔다. New 표 칸으로 가는 짝(`ChildNew.is_cell`)은 근거가 있어도 꺼 둔다(같은 글 판의 D5 — 칸 하나만 이으면 표를 반만 정한다). 같은 언어의 열린 줄 수가 `ORDER_MAX_RATIO`(2)배를 넘게 다르면 그 언어의 ④를 세우지 않는다(F18-R9). 사람이 고치지 않은 숫자 칸 번호는 서비스가 번호 근거에서 뺀다(Old 7.1.1 ↔ 표 행 `1`). 이미 이은 Old 줄은 `already_linked` 줄로만 실린다(F18-R6).
-- 서비스 `plan_children`: New 부모는 이은 새 문장이 온 New 단위(`new_unit_id`)이거나 고른 절의 제목 단위다 — New 제목은 새 문장이 없어(F8 이전) 이을 수 없으므로 절을 골라 그 아래를 하위로 삼는다(F18-R2). New 번호는 새 문장이 아니라 그 New 단위의 번호 열이다(`section_path`는 제목 글을 이은 것이라 번호가 아니다). Old 하위는 `SENTENCE_SOURCE_KINDS`의 묶이지 않은 단위 — 보이는 새 문장에 이은 줄은 `already_linked`, 이음 없이 정한 줄(삭제 · 이동 · 보류)은 뺀다(Review Focus 2), 숨긴 구역에만 이은 줄은 다시 할 일이라 열린 줄이다(D10). New 하위는 출처 없는 미확정 문장 · 표 칸 새 문장(F5), 캡션 · 숨긴 구역(`load_hidden_target_ids`)은 뺀다. 비슷은 `written.rank_new_candidates`(임베딩 캐시만 읽고 없으면 글자 2-gram, 하한 그대로)를 다시 쓴다.
-- 화면 사본은 없다 — 화면은 받은 줄을 Old 줄(한/영 짝은 한 줄)로 묶어 그리기만 한다(`frontend/src/lib/children-plan-model.ts`).
-
-## 13. SOP 데모·E2E는 한 벌의 몰이를 쓴다
-
-- `backend/scripts/sop_demo_driver.py`(API로 업로드→편집→배정→검토까지 모는 쪽)를 E2E 테스트(`tests/test_sop_e2e.py`)와 데모 시드(`scripts/seed_sop_demo.py`)가 함께 쓴다.
-- 정답은 합성 생성기 `scripts/synthetic_sop.py`가 만드는 `SYNTHETIC_expected.json`(모든 합성 파일 이름은 `SYNTHETIC_`로 시작)이다.
-- SOP API 모양이나 규칙을 바꾸면 드라이버·생성기 정답과 두 소비자를 함께 확인한다.
-- AI 경로는 `tests/fake_ai.py`의 `SyntheticAnswers`가 같은 정답으로 답한다(단순한 답은 정답, 합침·중복 배정·표·외부 이동은 무효 응답으로 사람 경로) — 합성 검증이고 실제 모델 연결이 아니다.
-- 시드 명령은 루트 CLAUDE.md Commands·`docs/qa/verification-commands.md`(로컬 전용, 운영 DB 금지).
+- **AI 호출 동안 DB 연결을 잡지 않는다** — `call_ai_recorded`는 세션을 받지 않고, 요청 세션을 쓴 핸들러는 호출 직전 `await session.close()`로 돌려준다(`ping_ai`).
+
+## 9. 옛 v1에서 옮길 것 (태그 `v1-final`)
+
+옛 모듈은 옛 모델(`app/sop/models.py`의 35개 표)과 서로를 들여와 파일째로는 남기지 않았다. 아래 순수 부분은 쓰는 모듈이 `git show v1-final:backend/app/sop/<파일>`에서 가져와 새 표에 맞춘다(제품 명세 §4 "옮겨 쓰는 것").
+
+| 옛 자리 | 가져올 것 | 쓰는 곳 |
+|---|---|---|
+| `units.py` | `_build_unit_rows` · `get_noise_langs` · `_mark_noise` — **옮김**(`asis_lines.py`, 5.5) | As-is 줄 · 번호 묶음 |
+| `refs.py` | `find_ref_section_lines` · `list_ref_section_blocks` · `find_leading_number` · `SectionLine` · `SENTENCE_KINDS` · `REF_LANG` — **옮김**(`refs.py`) | As-is 줄 |
+| `written.py` · `children_plan.py` | `rank_new_candidates` · `pair_children` · `find_children` | 섹션 추천 |
+| `ai/runner.py` · `ai/jobs.py` | 실행 루프(`claim_next_job` · `process_job` · `run_ai_worker` · `requeue_running_jobs`), 쌓기(`enqueue_jobs`, `request_id`, `priority`) | AI 보조 순위 |
+| `paragraph_excel.py` | 문단 Excel 시트 짜기(`build_paragraph_sheet`) | As-is 손질 |
+| `editing.py` | 나누기 · 붙이기의 거절 조건(참고) | As-is 손질 |
+| `scripts/measure_extraction.py` | 실제 문서의 추출 숫자를 재는 로컬 도구 | 필요할 때 |
+
+## 10. 시드와 시험
+
+- `scripts/reset_db.py`: 로컬 데모 DB를 Alembic base로 내렸다 head로 올리고 dev 디렉터리 · 데모 권한을 시드한다. 옛 v1 DB면(기동 가드와 같은 판정 `SchemaState.is_v1`) 표를 모두 지우고 기준선부터 만든다. HR 직원이 든 postgres는 거절한다(운영 의심).
+- `scripts/seed_v2_demo.py`: 합성 묶음 둘(`SYNTHETIC …`, ko 하나 · en 하나, owner `qa.member` · editor `qa.lead`)과 `qa.member`의 `bundle.create` 부여, 묶음마다 데모 문서 넷(`seed_demo_documents` — 앱의 업로드 흐름 `ingest_upload`로 올린다, To-be 둘은 그 흐름에서 섹션 나무가 생긴다). 영어 묶음에는 데모 매핑(`seed_demo_mappings` — 배정됨 · 1:다 + 덧붙인 사유 · 갈라짐 · Deleted, 앱의 저장 흐름 `save_mappings`로)을 넣고 한글 묶음은 미배정으로 둔다. `--worst`를 붙이면 최악 합성 묶음(`seed_worst_bundle` — `synthetic_worst.build_worst_documents` 50문서)을 하나 더 만든다(배정 화면 첫 그림 재기 — 스모크는 이 묶음이 없는 시드를 전제한다). 멱등.
+- `scripts/demo_docs.py`: 데모 문서 넷(As-is `SOP-QA-0101`(아이콘 0.8cm · 그림 5cm × 3cm) · `SOP-QA-0102`(변경 추적), To-be `SYNTHETIC_tobe_WI-QA-0201.docx` · `SYNTHETIC_tobe_SOP-QA-0101.docx`)의 합성 DOCX. 화면 스모크가 `python -m scripts.demo_docs <폴더>`로 파일을 쓴다. `AUTH_MODE=dev`가 아니면 거절한다. 서버에서 돌리지 않는다.
+- `scripts/synthetic_asis.py`: 번호 묶음 데모 As-is 셋(한/영 연달아 · 영어만 · 한/영 반쪽, `ASIS_DEMO_DOCUMENTS`) — 시드의 `seed_asis_documents`가 묶음마다 올린다.
+- `scripts/synthetic_tobe.py`: 공식 WI · SOP 템플릿의 구조를 코드로 다시 만든 합성 To-be(`build_tobe_wi` · `build_tobe_sop` — 나무가 수용 기준 그대로 생긴다: WI 마디 18 · SOP 마디 16). 구조만 따르고 회사 이름 · 꼬리말 표시 · 안내 문구는 없으며 스타일 이름은 `SYN_` 접두다. 명세(`WiSpec` · `SopSpec`)를 지어 `build_wi` · `build_sop`에 넘기면 다른 규모로 만든다. `scripts/synthetic_worst_tobe.py`: 최악 규모 To-be 쪽(문서 40 · 섹션 1,500) `build_worst_tobe_documents()` — As-is 쪽 최악 자료가 이어 쓴다.
+- `scripts/synthetic_worst.py`: 최악 합성 묶음(G17) — As-is 10문서 · 약 8,000줄 · 묶음 1,310개(`build_worst_asis_documents`), To-be 쪽(`build_worst_tobe_documents`)은 `synthetic_worst_tobe.py`가 만든다(40문서 · 섹션 1,500개). `python -m scripts.synthetic_worst <폴더>`.
+- `scripts/check_group_keys.py`: 실사례 묶음 열쇠 점검(로컬, 숫자만) — `<As-is 폴더> <정답표.xlsx> --layout A|B|C|D`. 줄 만들기 · 묶음 열쇠를 바꾼 브랜치는 머지 전에 사람이 이 PC에서 돌린다.
+- `scripts/synthetic_docx.py`: python-docx로 합성 DOCX를 만드는 부품(문단 · 표 · 텍스트 상자 · 그림 · 크기 정한 그림 · 변경 추적 문단 · 사용자 정의 스타일 `add_style` · 자동 번호 목록 `add_number_list` · XML로 짠 표 `append_table_xml` · 작은 아이콘 `draw_icon`, 같은 입력이면 같은 바이트). `tests/docx_factory.py`는 XML을 직접 짜는 낮은 수준의 팩토리다(변경 추적 `inserted` · `deleted` · `moved_paragraph` · `format_changed`, 크기 정한 그림 `make_drawing_run(cx, cy, anchor)` · `make_vml_picture_run`).
+- 골든 `tests/golden/`: As-is 줄 v1 대조(`asis_cases.py` 합성 몸글 — v1 docx_factory에도 있는 부품만, `capture_v1_asis.py` 뜨는 스크립트, `asis_v1.json`). 규모 시험은 `@pytest.mark.slow`(`tests/test_asis_scale.py`, `-m "not slow"`로 뺀다).
+- 시험: `tests/conftest.py`의 세션 `client`(lifespan이 마이그레이션 · dev 시드), `clean_bundles` · `clean_directory` · `demo_access` · `enforce` 픽스처. 묶음 시험은 `enforce` + `APP_SYSADMINS=dev.admin`으로 돈다(판정을 끄면 dev 모드는 모두가 `bundle.admin`이라 "구성원만 연다"가 보이지 않는다). 공용 도우미 `tests/sop_helpers.py`(`OWNER` · `EDITOR` · `OUTSIDER` · `ADMIN` 헤더, `create_bundle` · `get_bundle` · `add_member`).
+- 규모 시험은 `@pytest.mark.slow`(conftest가 표시를 등록한다) — 평소 실행에도 돌고, 빼려면 `-m "not slow"`. 숫자는 `-s`로 본다.
+- 소스 불변식 `tests/test_invariants.py`: `isspace` 금지, `create_all` 금지, `call_ai_recorded` 거치기, `compute`는 세션 없음, `raise_rule`, `app/sop` 로그에 `logger.exception` 금지, `# noqa`에 사유, **`raise_rule`의 코드마다 프런트 `rule.<code>` 문구가 en · ko 둘 다 있는지**(`frontend/src/lib/i18n-messages.ts`를 읽어 대조).

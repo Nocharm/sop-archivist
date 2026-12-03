@@ -1,0 +1,150 @@
+"""scripts.seed_v2_demo — 합성 묶음 둘(ko · en)과 owner의 묶음 만들기 권한, 묶음마다 데모 문서 넷(To-be 둘은 섹션 나무까지), 영어
+묶음의 데모 매핑, 다시 돌려도 그대로(멱등), 합성 DOCX 부품."""
+
+import pathlib
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.sop.extract.docx_reader import read_docx
+from app.sop.extract.types import ExtractLimits
+from scripts import synthetic_docx
+from scripts.demo_docs import DEMO_DOCUMENTS, write_demo_documents
+from scripts.seed_v2_demo import (
+    DEMO_BUNDLES,
+    SEED_EDITOR,
+    SEED_OWNER,
+    seed_asis_documents,
+    seed_demo_bundles,
+    seed_demo_documents,
+    seed_demo_mappings,
+)
+from scripts.synthetic_asis import ASIS_DEMO_DOCUMENTS
+from tests.access_helpers import run_in_session
+from tests.sop_helpers import EDITOR, OUTSIDER, OWNER
+
+pytestmark = pytest.mark.usefixtures("clean_bundles", "clean_directory", "demo_access", "enforce")
+
+
+def test_seed_makes_one_korean_and_one_english_bundle(client: TestClient) -> None:
+    first = run_in_session(seed_demo_bundles)
+    second = run_in_session(seed_demo_bundles)
+
+    assert first == second and len(first) == 2
+    listed = client.get("/api/bundles", headers=OWNER).json()
+    assert sorted((row["title"], row["output_lang"], row["my_role"]) for row in listed) == sorted(
+        (demo.title, demo.output_lang, "owner") for demo in DEMO_BUNDLES
+    )
+    assert {row["output_lang"] for row in listed} == {"ko", "en"}
+    # 시드는 만든 직후 같은 세션에서 구성원을 더한다 — 그 다시 읽기에 임시 코드가 되살아나지 않는다
+    assert all(row["code"] == f"BND-{row['id']:04d}" for row in listed), [row["code"] for row in listed]
+    assert all(row["title"].startswith("SYNTHETIC") for row in listed)
+    detail = client.get(f"/api/bundles/{first[0]}", headers=EDITOR).json()
+    assert [(member["login_id"], member["role"]) for member in detail["members"]] == [
+        (SEED_OWNER, "owner"), (SEED_EDITOR, "editor"),
+    ]
+    assert client.get("/api/bundles", headers=OUTSIDER).json() == []
+
+
+def test_seed_lets_the_owner_create_bundles_under_enforced_permissions(client: TestClient) -> None:
+    body = {"title": "SYNTHETIC smoke", "output_lang": "en"}
+
+    before = client.post("/api/bundles", json=body, headers=OWNER)
+    run_in_session(seed_demo_bundles)
+    after = client.post("/api/bundles", json=body, headers=OWNER)
+
+    assert (before.status_code, after.status_code) == (403, 201)
+    assert "bundle.create" in client.get("/api/me", headers=OWNER).json()["permissions"]
+
+
+def test_synthetic_docx_parts_build_a_readable_document() -> None:
+    document = synthetic_docx.new_docx("SOP-QA-0101", "Balance")
+    synthetic_docx.add_paragraphs(document, "1. Purpose", "Weigh the sample on Instrument X.")
+    synthetic_docx.add_table(document, [["Step", "Action"], ["1", "Tare the balance.\nRecord the value."]])
+    data = synthetic_docx.save_docx(document)
+
+    limits = ExtractLimits(
+        max_unzipped_bytes=20 * 1024 * 1024, max_zip_entries=2000, max_compression_ratio=200,
+        max_chars=100_000,
+    )
+    texts = [block.text for block in read_docx(data, limits).blocks]
+
+    assert data == synthetic_docx.save_docx(document)  # 같은 입력이면 같은 바이트
+    assert "Weigh the sample on Instrument X." in texts and "Tare the balance.\nRecord the value." in texts
+    assert synthetic_docx.FILE_PREFIX == "SYNTHETIC_"
+
+
+def test_seed_uploads_the_demo_documents_once(client: TestClient) -> None:
+    bundle_ids = run_in_session(seed_demo_bundles)
+
+    first = run_in_session(lambda session: seed_demo_documents(session, bundle_ids))
+    second = run_in_session(lambda session: seed_demo_documents(session, bundle_ids))
+
+    assert (first, second) == (len(bundle_ids) * len(DEMO_DOCUMENTS), 0)
+    listed = client.get(f"/api/bundles/{bundle_ids[0]}/documents", headers=OWNER).json()["documents"]
+    assert [(row["side"], row["kind"], row["doc_no"], row["status"]) for row in listed] == [
+        ("asis", "SOP", "SOP-QA-0101", "ready"), ("asis", "SOP", "SOP-QA-0102", "ready"), ("tobe", "WI", "WI-QA-0201", "ready"),
+        ("tobe", "SOP", "SOP-QA-0101", "ready"),
+    ]
+    # To-be 둘은 올리는 흐름에서 섹션 나무가 생긴다(WI 마디 18 · SOP 마디 16), 판은 문서 첫 장의 변경 요약 표에서 읽는다
+    assert [(row["version"], row["counts"]) for row in listed[2:]] == [("1.0", {"nodes": 18}), ("2.0", {"nodes": 16})]
+    assert [sorted(row["counts"]) for row in listed[:2]] == [["groups", "lines"], ["groups", "lines"]]  # As-is는 줄 · 묶음 수
+    assert [row["warnings"] for row in listed[2:]] == [[], []]
+    assert [warning["kind"] for warning in listed[1]["warnings"]] == ["tracked_changes_accepted"]
+    assert all(row["file_name"].startswith(synthetic_docx.FILE_PREFIX) for row in listed)
+    bundle = client.get(f"/api/bundles/{bundle_ids[0]}", headers=OWNER).json()
+    assert (bundle["n_asis_docs"], bundle["n_tobe_docs"]) == (2, 2)
+    tree = client.get(f"/api/bundles/{bundle_ids[0]}/tobe", headers=OWNER).json()["documents"]
+    assert [(document["doc_no"], document["kind"], len(document["nodes"])) for document in tree] == [
+        ("WI-QA-0201", "WI", 18), ("SOP-QA-0101", "SOP", 16),
+    ]
+
+
+def test_demo_documents_are_written_for_the_smoke(tmp_path: pathlib.Path) -> None:
+    paths = write_demo_documents(tmp_path / "docs")
+
+    assert [path.name for path in paths] == [demo.file_name for demo in DEMO_DOCUMENTS]
+    assert all(path.read_bytes()[:2] == b"PK" for path in paths)
+
+
+def test_seed_uploads_the_synthetic_asis_documents_with_their_groups(client: TestClient) -> None:
+    # N3-R8: 언어 배치마다 하나 — 한/영 반쪽 문서는 (front) · 7.1~7.4 다섯 묶음이고 ko 묶음에서 7.4만 영어로 대신 보인다
+    bundle_ids = run_in_session(seed_demo_bundles)
+
+    first = run_in_session(lambda session: seed_asis_documents(session, bundle_ids))
+    second = run_in_session(lambda session: seed_asis_documents(session, bundle_ids))
+
+    assert (first, second) == (len(bundle_ids) * len(ASIS_DEMO_DOCUMENTS), 0)
+    asis = client.get(f"/api/bundles/{bundle_ids[0]}/asis", headers=OWNER).json()["documents"]
+    assert len(asis) == len(ASIS_DEMO_DOCUMENTS) and all(document["groups"] for document in asis)
+    separate = {group["key"]: group for group in asis[2]["groups"]}
+    assert list(separate) == ["(front)", "7.1", "7.2", "7.3", "7.4"]  # N3-AC6
+    assert {line.get("lang_fallback") for line in separate["7.4"]["lines"]} == {True}
+    tokens = [token for group in asis[0]["groups"] for line in group["lines"] for token in line["icon_tokens"]]
+    assert len(tokens) == 1  # 아이콘 둘 가운데 ko 묶음에 보이는 것은 한글 줄의 것
+
+
+def test_seed_maps_a_few_groups_of_the_english_bundle_once(client: TestClient) -> None:
+    # 배정 화면의 상태를 보이는 데모 매핑 — 배정됨 · 1:다 · 갈라짐 · Deleted. 한글 묶음은 미배정 그대로다
+    bundle_ids = run_in_session(seed_demo_bundles)
+    run_in_session(lambda session: seed_demo_documents(session, bundle_ids))
+    run_in_session(lambda session: seed_asis_documents(session, bundle_ids))
+
+    first = run_in_session(lambda session: seed_demo_mappings(session, bundle_ids[1]))
+    second = run_in_session(lambda session: seed_demo_mappings(session, bundle_ids[1]))
+
+    assert (first, second) == (6, 0)
+    mapped = client.get(f"/api/bundles/{bundle_ids[1]}/mappings", headers=OWNER).json()
+    asis = client.get(f"/api/bundles/{bundle_ids[1]}/asis", headers=OWNER).json()["documents"]
+    document = asis[2]  # 데모 문서 둘 다음의 첫 합성 As-is(한/영 연달아)
+    states = {group["id"]: group["state"] for group in mapped["groups"]}
+    assert {group["key"]: states[group["id"]] for group in document["groups"]} == {
+        "(front)": "unassigned", "7.1": "assigned", "7.2": "unassigned", "7.2.1": "assigned", "7.3": "split",
+        "7.4": "unassigned", "7.4.1": "unassigned", "7.5": "assigned",
+    }
+    assert mapped["progress"]["split"] == 1 and mapped["progress"]["assigned"] == 3
+    assert [phrase["text"] for phrase in client.get("/api/justification-phrases", headers=OWNER).json()["phrases"]] == [
+        "Synthetic: the retention rule moved to the SOP.",
+    ]
+    untouched = client.get(f"/api/bundles/{bundle_ids[0]}/mappings", headers=OWNER).json()
+    assert untouched["rows"] == [] and untouched["progress"]["assigned"] == 0

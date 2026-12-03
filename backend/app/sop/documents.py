@@ -1,0 +1,211 @@
+"""문서 서비스 — 문서 줄 응답 짓기 · 목록 · 정보 고치기 · 지우기 · 지우기 영향 · 그림 읽기, 문서 경로의 접근 판정. 커밋은 라우터가 한다.
+
+쓰기(고치기 · 지우기)는 묶음 쓰기의 꼴을 따른다: 묶음 잠금 → revision 대조(409 revision_conflict) → 바꾸기 → revision + 1 →
+`bundle_events` 한 줄(원문 글 없이 ID와 칸 이름만). 업로드는 `ingest.ingest_upload`.
+"""
+
+import asyncio
+import zipfile
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
+from io import BytesIO
+from typing import Annotated
+
+from fastapi import Depends, Path
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth import get_current_user
+from app.db import get_session
+from app.routers.admin import KstDatetime
+from app.sop.asis import count_asis
+from app.sop.constants import TOBE_SIDE
+from app.sop.errors import check_revision, raise_rule
+from app.sop.events import record_event
+from app.sop.mappings import count_document_mappings, delete_document_mappings
+from app.sop.membership import ensure_active_account, ensure_known_roles, lock_bundle, resolve_bundle_role
+from app.sop.models import Bundle, DocImage, Document, DocumentFile
+from app.sop.tobe import count_nodes
+
+# 경로의 문서 ID 범위 — 정수 범위를 넘는 값이 DB까지 가서 500이 되지 않게(Postgres INTEGER 상한)
+DocumentIdPath = Annotated[int, Path(ge=1, le=2_147_483_647)]
+# 브라우저가 그대로 그리는 래스터 그림만 그 형식으로 낸다 — SVG 등은 스크립트를 담을 수 있어, EMF · WMF는 화면이 바꿔 그리므로
+# 내려받기 형식(application/octet-stream)으로 낸다
+SAFE_IMAGE_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/bmp", "image/tiff", "image/webp"})
+IMAGE_FALLBACK_TYPE = "application/octet-stream"
+
+
+class WarningOut(BaseModel):
+    """문서 경고 칩 하나 — kind: tracked_changes_accepted(detail: insertions · deletions · moves · format_changes · total)
+    | no_output_language_lines(detail: output_lang · shown_lang)."""
+
+    kind: str
+    detail: dict[str, object]
+
+
+class DocumentOut(BaseModel):
+    """문서 줄(N2-R7). template · axis는 다른 모듈이 채우는 칸이라 지금은 늘 null이다(N05 · N07). counts는 읽은 As-is 문서의
+    {lines, groups}(N03)와 읽은 To-be 문서의 {nodes}(N04, 섹션 나무의 마디 수) — 이름 없는 아이콘(N06)은 그 모듈이 채운다."""
+
+    id: int
+    side: str
+    kind: str
+    doc_no: str
+    version: str
+    title: str
+    file_name: str
+    status: str
+    reject_code: str | None
+    warnings: list[WarningOut]
+    lang_layout: str | None
+    uploaded_by: str
+    uploaded_at: KstDatetime
+    template: dict[str, object] | None = None
+    axis: dict[str, object] | None = None
+    counts: dict[str, object] | None = None
+
+
+class ImpactOut(BaseModel):
+    """문서를 지우면 함께 지워지는 것의 수 — 화면이 0이 아니면 지우기 전에 묻는다."""
+
+    mappings: int
+
+
+@dataclass(frozen=True)
+class DocumentContext:
+    document: Document
+    bundle: Bundle
+    login_id: str
+    role: str | None  # None = 구성원이 아닌 `bundle.admin`이 연 것
+
+
+def require_document_role(*roles: str, admin: bool = False) -> Callable[..., Awaitable[DocumentContext]]:
+    """경로 변수 document_id의 문서가 든 묶음에서 역할을 본다 — 순서는 계정 활성(403) → 문서 · 구성원(404 document_not_found)
+    → 역할(403). 구성원이 아니면 있는 문서도 없는 문서와 같은 404다."""
+    ensure_known_roles(roles)
+
+    async def check_document_role(
+        document_id: DocumentIdPath,
+        login_id: str = Depends(get_current_user),
+        session: AsyncSession = Depends(get_session),
+    ) -> DocumentContext:
+        await ensure_active_account(session, login_id)
+        document = await session.get(Document, document_id)
+        if document is None:
+            raise_rule(404, "document_not_found")
+        ctx = await resolve_bundle_role(
+            session, document.bundle_id, login_id, roles, admin=admin, not_found_code="document_not_found"
+        )
+        return DocumentContext(document=document, bundle=ctx.bundle, login_id=login_id, role=ctx.role)
+
+    return check_document_role
+
+
+async def load_document_counts(session: AsyncSession, documents: Sequence[Document]) -> dict[int, dict[str, object]]:
+    """문서 → counts 칸 — 읽은 As-is 문서는 {lines, groups}, 읽은 To-be 문서는 {nodes}. 셀 것이 없는 문서는 빠진다(null)."""
+    counts: dict[int, dict[str, object]] = dict(await count_asis(session, documents))
+    tobe_ids = [document.id for document in documents if document.side == TOBE_SIDE and document.status == "ready"]
+    nodes = await count_nodes(session, tobe_ids)
+    counts.update({document_id: {"nodes": nodes.get(document_id, 0)} for document_id in tobe_ids})
+    return counts
+
+
+def build_document_out(document: Document, counts: dict[str, object] | None = None) -> DocumentOut:
+    return DocumentOut(
+        id=document.id, side=document.side, kind=document.kind, doc_no=document.doc_no, version=document.version,
+        title=document.title, file_name=document.file_name, status=document.status, reject_code=document.reject_code,
+        warnings=[WarningOut(kind=item["kind"], detail=item.get("detail", {})) for item in document.warnings],
+        lang_layout=document.lang_layout, uploaded_by=document.uploaded_by, uploaded_at=document.uploaded_at,
+        counts=counts,
+    )
+
+
+async def load_document_out(session: AsyncSession, document: Document) -> DocumentOut:
+    """문서 하나의 줄 — 쓰기 응답이 목록과 같은 counts를 싣는다."""
+    return build_document_out(document, (await load_document_counts(session, [document])).get(document.id))
+
+
+async def list_documents(session: AsyncSession, bundle_id: int) -> list[DocumentOut]:
+    """묶음의 문서 — As-is 먼저, 그 안에서는 올린 차례."""
+    rows = list(await session.scalars(
+        select(Document).where(Document.bundle_id == bundle_id).order_by(Document.side, Document.id)
+    ))
+    counts = await load_document_counts(session, rows)
+    return [build_document_out(document, counts.get(document.id)) for document in rows]
+
+
+async def update_document(
+    session: AsyncSession, ctx: DocumentContext, *, revision: int, changes: dict[str, str], actor: str
+) -> None:
+    """번호 · 판 · 제목 · 종류를 고친다. 기록에는 바뀐 칸의 이름만 남긴다(글은 담지 않는다)."""
+    bundle, document = ctx.bundle, ctx.document
+    await lock_bundle(session, bundle)
+    check_revision("bundle", bundle.id, revision, bundle.revision)
+    changed = [field for field, value in changes.items() if getattr(document, field) != value]
+    for field in changed:
+        setattr(document, field, changes[field])
+    bundle.revision += 1
+    record_event(
+        session, bundle_id=bundle.id, actor=actor, kind="document.update",
+        payload={"document_id": document.id, "fields": changed},
+    )
+
+
+async def count_document_impact(session: AsyncSession, document: Document) -> ImpactOut:
+    """지우면 함께 지워지는 매핑 수 — As-is 문서면 그 문서 · 그 문서의 묶음 · 줄에서 나간 매핑, To-be 문서면 그 문서의 마디로 간 매핑."""
+    return ImpactOut(mappings=await count_document_mappings(session, document))
+
+
+async def delete_document(session: AsyncSession, ctx: DocumentContext, *, revision: int, actor: str) -> None:
+    """문서와 그 추출 · 블록 · 표 · 그림 행 · 원본 · As-is 줄과 묶음 · To-be 마디와 줄을 지운다(DB의 ON DELETE CASCADE). 그 문서를
+    가리키는 매핑도 함께 지운다 — To-be 마디로 간 매핑은 FK가 따라 지우지만 As-is 쪽 대상은 FK가 아니라 여기서 먼저 지운다.
+    기록에는 지운 매핑 수를 남긴다(되돌리기는 하지 않는다)."""
+    bundle, document = ctx.bundle, ctx.document
+    await lock_bundle(session, bundle)
+    check_revision("bundle", bundle.id, revision, bundle.revision)
+    impact = await count_document_impact(session, document)
+    payload = {"document_id": document.id, "side": document.side, "mappings": impact.mappings}
+    await delete_document_mappings(session, document)
+    await session.delete(document)
+    bundle.revision += 1
+    record_event(session, bundle_id=bundle.id, actor=actor, kind="document.delete", payload=payload)
+
+
+@dataclass(frozen=True)
+class ImageFile:
+    content: bytes
+    media_type: str
+
+
+async def find_image_md5(session: AsyncSession, document: Document, md5: str) -> DocImage:
+    """문서 안 그 MD5의 그림 행 — 없으면 404 image_not_found."""
+    image = await session.scalar(
+        select(DocImage).where(DocImage.document_id == document.id, DocImage.md5 == md5).order_by(DocImage.id).limit(1)
+    )
+    if image is None:
+        raise_rule(404, "image_not_found")
+    return image
+
+
+async def load_image_file(session: AsyncSession, document: Document, image: DocImage) -> ImageFile:
+    """원본 docx에서 그 그림 파일의 바이트를 그대로 읽는다 — 그림 행은 ready 문서에만 있고 ready는 원본을 남긴다."""
+    stored = await session.get(DocumentFile, document.id)
+    if stored is None:
+        raise_rule(404, "image_not_found")
+    content = await asyncio.to_thread(_read_zip_entry, stored.content, image.image_part)
+    if content is None:
+        raise_rule(404, "image_not_found")
+    media_type = image.content_type if image.content_type in SAFE_IMAGE_TYPES else IMAGE_FALLBACK_TYPE
+    return ImageFile(content=content, media_type=media_type)
+
+
+def _read_zip_entry(content: bytes, name: str) -> bytes | None:
+    """저장된 DOCX에서 항목 하나 — 업로드 때 안전 검사를 통과한 파일이지만 선언 크기까지만 푼다."""
+    with zipfile.ZipFile(BytesIO(content)) as archive:
+        try:
+            info = archive.getinfo(name)
+        except KeyError:
+            return None
+        with archive.open(info) as entry:
+            return entry.read(info.file_size)

@@ -17,13 +17,12 @@ from typing import Literal
 
 from app.sop.extract.aux_compare import convert_with_markitdown
 from app.sop.extract.docx_reader import read_docx
-from app.sop.extract.pdf_reader import read_pdf
 from app.sop.extract.types import ExtractionRejected, ExtractLimits, ExtractResult
 
 # 결과를 받은 뒤·terminate 뒤 자식이 스스로 끝나기를 기다리는 시간(초) — 넘기면 kill한다
 EXIT_GRACE_SECONDS = 5
 _MIB = 1024 * 1024
-_READERS = {"docx": read_docx, "pdf": read_pdf}
+_READERS = {"docx": read_docx}
 
 
 @dataclass(frozen=True)
