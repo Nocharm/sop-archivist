@@ -261,8 +261,9 @@ def test_figure_only_paragraph_has_no_place_because_it_has_no_text_block() -> No
 
     result = _read(body, media=ICON)
 
+    # 자리(inline)는 없고 크기(size, 추출기 10부터)만 있다
     assert [(block.kind, block.signals) for block in result.blocks] == [
-        ("paragraph", {}), ("figure", {}), ("paragraph", {}),
+        ("paragraph", {}), ("figure", {"size": {"cx": 914400, "cy": 914400}}), ("paragraph", {}),
     ]
 
 

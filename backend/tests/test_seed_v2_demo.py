@@ -51,7 +51,7 @@ def test_synthetic_docx_parts_build_a_readable_document() -> None:
     data = synthetic_docx.save_docx(document)
 
     limits = ExtractLimits(
-        max_unzipped_bytes=20 * 1024 * 1024, max_zip_entries=2000, max_compression_ratio=200, max_pdf_pages=500,
+        max_unzipped_bytes=20 * 1024 * 1024, max_zip_entries=2000, max_compression_ratio=200,
         max_chars=100_000,
     )
     texts = [block.text for block in read_docx(data, limits).blocks]

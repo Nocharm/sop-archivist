@@ -14,10 +14,9 @@ LIMITS = ExtractLimits(
     max_unzipped_bytes=20 * 1024 * 1024,
     max_zip_entries=2000,
     max_compression_ratio=200,
-    max_pdf_pages=500,
     max_chars=100_000,
 )
-TRACKED_BODY = '<w:p><w:ins w:id="1" w:author="qa" w:date="2026-11-05T00:00:00Z"><w:r><w:t>Synthetic</w:t></w:r></w:ins></w:p>'
+ALT_CHUNK_BODY = '<w:altChunk r:id="rIdAltChunk1"/><w:p><w:r><w:t>Synthetic</w:t></w:r></w:p>'
 
 
 def test_parse_timeout_marks_failed() -> None:
@@ -74,6 +73,8 @@ def test_aux_child_failure_keeps_the_main_result(aux_target: object, aux_error: 
 
 
 def test_run_extraction_reports_rejections_without_raising() -> None:
-    result = worker.run_extraction(build_docx(TRACKED_BODY), "docx", LIMITS)
+    data = build_docx(ALT_CHUNK_BODY, alt_chunks=["<html><body>x</body></html>"])
 
-    assert (result.outcome, result.code, result.result) == ("rejected", "tracked_changes", None)
+    result = worker.run_extraction(data, "docx", LIMITS)
+
+    assert (result.outcome, result.code, result.result) == ("rejected", "alt_chunk", None)
