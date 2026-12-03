@@ -5,6 +5,7 @@
 import { ChevronDown, ChevronRight, ListTree, Search } from "lucide-react";
 import { memo } from "react";
 
+import { IconText } from "@/components/assign/icon-chip";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
@@ -163,13 +164,13 @@ const NodeRow = memo(function NodeRow({ info, count, isPicked, isOpen, canWrite,
           {count}
         </span>
       </div>
-      {isOpen && <NodeLines nodeId={node.id} depth={depth} t={t} />}
+      {isOpen && <NodeLines nodeId={node.id} documentId={info.document.id} depth={depth} t={t} />}
     </>
   );
 });
 
 /** 섹션의 글(읽기 전용) - 펼칠 때 받는다 */
-function NodeLines({ nodeId, depth, t }: { nodeId: number; depth: number; t: TFunc }) {
+function NodeLines({ nodeId, documentId, depth, t }: { nodeId: number; documentId: number; depth: number; t: TFunc }) {
   const loaded = useLoaded((signal) => getTobeNodeLines(nodeId, signal), String(nodeId));
   const indent = { paddingLeft: 30 + depth * 14 };
   if (loaded.data === null) {
@@ -183,7 +184,11 @@ function NodeLines({ nodeId, depth, t }: { nodeId: number; depth: number; t: TFu
   const lines = loaded.data.lines.filter((line) => line.text !== "");
   return (
     <div className="asg-node-lines" style={indent} data-testid={`assign-node-${nodeId}-lines`}>
-      {lines.length === 0 ? <p className="text-ink-3">{t("assign.tobe.noText")}</p> : lines.map((line) => <p key={line.id}>{line.text}</p>)}
+      {lines.length === 0 ? <p className="text-ink-3">{t("assign.tobe.noText")}</p> : lines.map((line) => (
+            <p key={line.id}>
+              <IconText text={line.text} tokens={line.icon_tokens} documentId={documentId} />
+            </p>
+          ))}
     </div>
   );
 }

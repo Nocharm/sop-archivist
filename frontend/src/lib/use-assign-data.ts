@@ -1,4 +1,4 @@
-// 배정 화면의 자료 - As-is 묶음 · To-be 나무 · 매핑 세 읽기를 나란히 보내고(N9-R6), 쓰기 응답은 다시 읽지 않고 그 자리에 넣는다.
+// 배정 화면의 자료 - As-is 묶음 · To-be 나무 · 매핑 세 읽기(와 위쪽 알림의 아이콘 수)를 나란히 보내고(N9-R6), 쓰기 응답은 다시 읽지 않고 그 자리에 넣는다.
 // 다른 사람이 먼저 고쳐 어긋났으면(409) reload()가 셋을 다시 읽는다 - 끝난 뒤에 줄 선 쓰기가 이어 나가게 약속(Promise)을 돌려준다(K1).
 // 쓰기가 싣는 revision은 묶음 캐시의 것이 아니라 이 화면이 매핑을 읽은(또는 쓴) 때의 것이다 - 묶음 제목 · 구성원을 고치거나 다른 화면이 묶음을
 // 다시 읽어 캐시의 revision만 앞서가면, 낡은 매핑 화면이 409 없이 저장해 버린다.
@@ -7,6 +7,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { getBundleAsis, getBundleMappings, getBundleTobe, type AsisDocument, type MappingWrite, type TobeDocument } from "./api-assign";
+import { getBundleIcons } from "./api-icons";
 import { applyMappingWrite, buildMappingView, type MappingView } from "./assign-model";
 import { setBundleRevision } from "./bundle-store";
 
@@ -16,6 +17,8 @@ export interface AssignData {
   view: MappingView;
   /** 공장을 정하지 않은 As-is 문서 수(N7-R4) - 위쪽 알림. 막지 않는다 */
   axisUndecidedAsis: number;
+  /** 이름 없는 아이콘 종류 수(N6-R5) - 위쪽 알림. 막지 않는다 */
+  unnamedIcons: number;
 }
 
 export interface AssignDataState {
@@ -48,12 +51,12 @@ export function useAssignData(bundleId: number): AssignDataState {
     const mine = ++latest.current;
     setState((prev) => (prev.bundleId === bundleId ? { ...prev, isLoading: true } : { bundleId, data: null, error: null, isLoading: true }));
     try {
-      const [asis, tobe, mappings] = await Promise.all([getBundleAsis(bundleId), getBundleTobe(bundleId), getBundleMappings(bundleId)]);
+      const [asis, tobe, mappings, icons] = await Promise.all([getBundleAsis(bundleId), getBundleTobe(bundleId), getBundleMappings(bundleId), getBundleIcons(bundleId)]);
       if (mine !== latest.current) return;
       viewRevision.current = mappings.revision;
       // 묶음 캐시도 따라오게 한다(내려가지는 않는다) - 다른 화면의 쓰기가 싣는 값
       setBundleRevision(bundleId, mappings.revision);
-      setState({ bundleId, data: { asis: asis.documents, tobe: tobe.documents, view: buildMappingView(mappings), axisUndecidedAsis: mappings.axis_undecided_asis }, error: null, isLoading: false });
+      setState({ bundleId, data: { asis: asis.documents, tobe: tobe.documents, view: buildMappingView(mappings), axisUndecidedAsis: mappings.axis_undecided_asis, unnamedIcons: icons.unnamed }, error: null, isLoading: false });
     } catch (error) {
       if (mine !== latest.current) return;
       setState((prev) => ({ bundleId, data: prev.bundleId === bundleId ? prev.data : null, error, isLoading: false }));

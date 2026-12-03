@@ -6,6 +6,7 @@
 import { ChevronDown, ChevronRight, Image as ImageIcon, MoreHorizontal, Search } from "lucide-react";
 import { memo, useState, type MouseEvent } from "react";
 
+import { IconText } from "@/components/assign/icon-chip";
 import { SourceMenu, type SourceAction } from "@/components/assign/source-menu";
 import { StatusChip } from "@/components/assign/status-chip";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
@@ -303,6 +304,7 @@ const GroupRow = memo(function GroupRow({ entry, state, pendingPick, linePending
             <LineRow
               key={line.id}
               line={line}
+              documentId={entry.document.id}
               groupId={group.id}
               chip={line.is_content === false ? null : buildLineChip(state, line.id, linePending.get(`line:${line.id}`), nodeIndex)}
               isSelected={pickedLines.includes(line.id)}
@@ -320,6 +322,7 @@ const GroupRow = memo(function GroupRow({ entry, state, pendingPick, linePending
 
 interface LineRowProps {
   line: AsisLine;
+  documentId: number;
   groupId: number;
   chip: ReturnType<typeof buildLineChip>;
   isSelected: boolean;
@@ -329,7 +332,7 @@ interface LineRowProps {
   onMenu: (menu: OpenMenu) => void;
 }
 
-function LineRow({ line, groupId, chip, isSelected, canWrite, t, onLineClick, onMenu }: LineRowProps) {
+function LineRow({ line, documentId, groupId, chip, isSelected, canWrite, t, onLineClick, onMenu }: LineRowProps) {
   // 내용 줄이 아닌 줄(그림 · 캡션 · 글 없는 줄)은 서버가 표시해 보낸다 - 흐리게 그 자리에 보이고 고르지 않는다
   if (line.is_content === false) {
     return (
@@ -356,21 +359,10 @@ function LineRow({ line, groupId, chip, isSelected, canWrite, t, onLineClick, on
         onMenu({ source: { kind: "line", id: line.id }, anchor: event.currentTarget });
       }}
     >
-      <span className="asg-line-text">{renderLineText(line)}</span>
+      <span className="asg-line-text">
+        <IconText text={line.text} tokens={line.icon_tokens} documentId={documentId} />
+      </span>
       {chip && <StatusChip chip={chip} testId={`assign-line-${line.id}-chip`} t={t} />}
     </div>
   );
-}
-
-/** 줄 글 - 글 속 그림 자리에 작은 네모를 둔다(아이콘의 이름은 아이콘 모듈이 붙인다) */
-function renderLineText(line: AsisLine) {
-  if (line.icon_tokens.length === 0) return line.text;
-  const parts = [];
-  let from = 0;
-  for (const [index, token] of [...line.icon_tokens].sort((a, b) => a.at - b.at).entries()) {
-    parts.push(line.text.slice(from, token.at), <span key={index} className="asg-icon" aria-hidden />);
-    from = token.at;
-  }
-  parts.push(line.text.slice(from));
-  return parts;
 }

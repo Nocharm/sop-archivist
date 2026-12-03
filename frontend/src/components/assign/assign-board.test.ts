@@ -25,6 +25,8 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/api-assign", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-assign")>()), ...api }));
 vi.mock("@/lib/api-bundles", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-bundles")>()), getBundle: vi.fn(() => new Promise(() => {})) }));
+// 위쪽 알림의 아이콘 수(N06) - 세 읽기와 나란히 받는다. 이 시험의 묶음에는 아이콘이 없다
+vi.mock("@/lib/api-icons", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-icons")>()), getBundleIcons: vi.fn(async () => ({ unnamed: 0, kinds: [], bundle_revision: 1 })) }));
 
 const BUNDLE_ID = 7;
 const BUNDLE: Bundle = {

@@ -2,6 +2,7 @@
 // 물려받기와 묶음 상태는 서버가 풀어 보낸다(GroupState) - 화면은 그 값을 그리고 다시 풀지 않는다.
 
 import { apiFetch } from "./api";
+import type { IconToken } from "./api-icons";
 
 // --- As-is (3절) ---
 
@@ -11,7 +12,8 @@ export interface AsisLine {
   lang: "ko" | "en" | "neutral";
   text: string;
   number: string | null;
-  icon_tokens: { at: number; md5: string }[];
+  /** 글 속 아이콘 - name은 묶음 · 사전 이름(출력 언어), 없으면 null(N6-R7) */
+  icon_tokens: IconToken[];
   block_seq: number;
   xml_path: string;
   lang_fallback?: true;
@@ -67,6 +69,8 @@ export interface TobeLine {
   lang: string;
   kind: string;
   text: string;
+  /** 글 속 아이콘(N6-R7) - 그림 줄은 at 0인 큰 그림 하나라 칩으로 그리지 않는다 */
+  icon_tokens: IconToken[];
 }
 
 export interface TobeNodeLines {
