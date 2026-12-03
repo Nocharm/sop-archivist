@@ -129,7 +129,7 @@ export async function run() {
       await wait(page, "not-found");
       check(`${path} is the not-found page`, (await page.locator('[data-testid="not-found-back"]').count()) === 1);
     }
-    for (const path of ["/sop/bundles", `/bundles/${koBundleId}/units`, "/ai/jobs/recent"]) {
+    for (const path of ["/sop/bundles", `/bundles/${koBundleId}/units`, `/bundles/${koBundleId}/ai/suggestions`]) {
       const response = await callApi(page, "GET", path);
       check(`/api${path} is 404`, response.status() === 404, String(response.status()));
     }

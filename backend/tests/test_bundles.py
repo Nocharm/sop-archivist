@@ -333,7 +333,7 @@ def test_member_must_be_an_active_employee(client: TestClient) -> None:
 
 
 @pytest.mark.parametrize(
-    "path", ["/api/sop/bundles", "/api/bundles/1/documents", "/api/bundles/1/units", "/api/ai/jobs/recent", "/api/admin/guidelines"]
+    "path", ["/api/sop/bundles", "/api/bundles/1/documents", "/api/bundles/1/units", "/api/bundles/1/ai/suggestions", "/api/admin/guidelines"]
 )
 def test_v1_api_paths_are_gone(client: TestClient, path: str) -> None:
     assert client.get(path, headers=ADMIN).status_code == 404
