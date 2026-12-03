@@ -1,0 +1,125 @@
+"""AI 보조 순위의 순수 규칙 — 응답 읽기(깨진 JSON · 모르는 id · 겹침 · 4개 이상 · 빈 순위, N12-T3), 합치기(AI 먼저 · 겹침 빼기 ·
+모두 3, N12-R7), 프롬프트 꼴(N12-R4), 입력 해시(N12-R3)."""
+
+import pytest
+
+from app.sop.ai.rank_rules import (
+    SYSTEM_PROMPT,
+    PromptCandidate,
+    PromptExample,
+    PromptGroup,
+    RankResult,
+    build_rank_payload,
+    compute_input_hash,
+    format_example_line,
+    merge_ai_candidates,
+    parse_rank_reply,
+)
+
+REQUEST = {7: (101, 102, 103, 104, 105), 8: (201, 202)}
+
+
+# --- N12-T3 parse_rank_reply ---
+
+
+@pytest.mark.parametrize("text", ["", "not json", "{", '{"items": "x"}', "[1, 2]", '{"items": [}'])
+def test_a_broken_reply_is_invalid_as_a_whole(text: str) -> None:
+    assert parse_rank_reply(text, REQUEST) is None
+
+
+def test_the_first_balanced_object_is_read_even_with_words_around_it() -> None:
+    text = 'Sure! {"items":[{"group_id":7,"ranking":[103,101],"deleted_likely":false,"note":"a } in text"}]} bye {"x":1}'
+
+    assert parse_rank_reply(text, REQUEST) == {7: RankResult(ranking=(103, 101), deleted_likely=False)}
+
+
+def test_unknown_groups_and_ids_are_dropped_and_three_are_kept() -> None:
+    text = (
+        '{"items":['
+        '{"group_id":7,"ranking":[999,104,104,true,"101",103,102,101],"deleted_likely":"yes"},'
+        '{"group_id":9,"ranking":[901],"deleted_likely":true},'
+        '{"group_id":7,"ranking":[105]},'
+        '{"group_id":8,"ranking":[101],"deleted_likely":true}'
+        "]}"
+    )
+
+    found = parse_rank_reply(text, REQUEST)
+
+    assert found == {
+        7: RankResult(ranking=(104, 103, 102), deleted_likely=False),  # 모르는 id · 겹침 · 형이 다른 값을 빼고 셋까지, 처음 온 답
+        8: RankResult(ranking=(), deleted_likely=True),  # 다른 묶음의 후보 id는 버린다
+    }
+
+
+def test_an_empty_ranking_without_deleted_is_no_suggestion() -> None:
+    found = parse_rank_reply('{"items":[{"group_id":8,"ranking":[],"deleted_likely":false}]}', REQUEST)
+
+    assert found is not None and found[8].is_empty
+    assert not RankResult(ranking=(), deleted_likely=True).is_empty
+
+
+# --- N12-R7 merge_ai_candidates ---
+
+
+TEXT = [(1, ("text",)), (2, ("text",)), (3, ("prev",)), (4, ("text",)), (5, ("text",))]
+
+
+def test_ai_first_then_text_without_duplicates_three_in_all() -> None:
+    merged = merge_ai_candidates(TEXT, (4, 2))
+
+    assert merged == [(4, ("ai",)), (2, ("ai", "text")), (1, ("text",))]
+
+
+def test_ai_keeps_the_text_and_prev_tags_of_the_top_three() -> None:
+    assert merge_ai_candidates(TEXT, (3,)) == [(3, ("ai", "prev")), (1, ("text",)), (2, ("text",))]
+
+
+def test_no_ranking_leaves_the_text_order() -> None:
+    assert merge_ai_candidates(TEXT, ()) == [(1, ("text",)), (2, ("text",)), (3, ("prev",))]
+    assert merge_ai_candidates([], (9,)) == [(9, ("ai",))]
+
+
+# --- N12-R4 프롬프트 ---
+
+
+def test_example_lines_name_the_new_section_or_deleted_or_na() -> None:
+    long_text = "a" * 400
+
+    node = format_example_line(PromptExample("weigh the sample", "node", "WI", "Chapter 2, 2.1", "Weigh"))
+    deleted = format_example_line(PromptExample(long_text, "deleted", None, "", ""))
+    na = format_example_line(PromptExample("old\x00 text", "na", None, "", ""))
+
+    assert node == 'OLD: weigh the sample → NEW: WI Chapter 2, 2.1 "Weigh"'
+    assert deleted == f"OLD: {'a' * 300} → Deleted"
+    assert na == "OLD: old� text → N/A"  # 저장 못 하는 글자는 replace_unstorable_chars를 거친다
+
+
+def test_the_payload_carries_groups_with_their_candidates() -> None:
+    group = PromptGroup(
+        id=7, doc_kind="SOP", text="x" * 700,
+        candidates=(PromptCandidate(id=101, doc_no="WI-QA-0201", label="Chapter 1, 1.1", title="Level", head="h" * 200),),
+    )
+
+    payload = build_rank_payload([PromptExample("t", "na", None, "", "")], [group])
+
+    assert payload["task"] == "section_rank" and payload["examples"] == ["OLD: t → N/A"]
+    (sent,) = payload["groups"]  # type: ignore[misc]
+    assert sent["id"] == 7 and sent["doc_kind"] == "SOP" and len(sent["text"]) == 600
+    assert sent["candidates"] == [{"id": 101, "doc_no": "WI-QA-0201", "label": "Chapter 1, 1.1", "title": "Level", "head": "h" * 150}]
+    assert SYSTEM_PROMPT.startswith("You help restructure SOP documents.") and SYSTEM_PROMPT.endswith("Answer with JSON only.")
+
+
+# --- N12-R3 입력 해시 ---
+
+
+def test_the_hash_changes_with_text_candidates_or_examples() -> None:
+    base = compute_input_hash("weigh the sample", [(1, "a"), (2, "b")], [10])
+
+    assert base == compute_input_hash("weigh the sample", [(1, "a"), (2, "b")], [10])
+    assert len({
+        base,
+        compute_input_hash("weigh the sample!", [(1, "a"), (2, "b")], [10]),
+        compute_input_hash("weigh the sample", [(2, "b"), (1, "a")], [10]),
+        compute_input_hash("weigh the sample", [(1, "a"), (2, "c")], [10]),
+        compute_input_hash("weigh the sample", [(1, "a"), (2, "b")], [11]),
+    }) == 5

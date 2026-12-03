@@ -55,6 +55,15 @@ def compute_holds_session(node: ast.AST) -> bool:
     return any(isinstance(n, ast.Name) and n.id in {"SessionLocal", "get_session"} for n in ast.walk(node))
 
 
+def touches_mappings(node: ast.AST) -> bool:
+    """The Mapping model or the mapping write service imported, or the mappings table named in SQL text."""
+    if isinstance(node, ast.ImportFrom):
+        if node.module == "app.sop.mappings":
+            return True
+        return node.module == "app.sop.models" and any(alias.name == "Mapping" for alias in node.names)
+    return isinstance(node, ast.Constant) and isinstance(node.value, str) and re.search(r"\b(?:into|update|from)\s+mappings\b", node.value, re.I) is not None
+
+
 def raises_http_exception(node: ast.AST) -> bool:
     return isinstance(node, ast.Call) and ast.unparse(node.func).endswith("HTTPException")
 
@@ -93,6 +102,12 @@ def test_ai_compute_holds_no_db_session() -> None:
     assert found == [], f"compute() takes immutable values from load(); open sessions only in load/apply: {found}"
 
 
+def test_ai_handlers_never_write_mappings() -> None:
+    # G9: mappings hold only what a person saved. AI results go to ai_suggestions; the person clicks to save (origin = ai).
+    found = _find(touches_mappings, (APP / "sop" / "ai").rglob("*.py"))
+    assert found == [], f"AI code writes suggestion rows only (ai_suggestions); read mappings through recommend/mapping_rules: {found}"
+
+
 def test_business_rejections_use_raise_rule() -> None:
     # One error shape for the bundle API: detail={"code", ...context}, which the frontend maps to rule.<code> text.
     paths = [
@@ -125,6 +140,9 @@ def test_noqa_comments_give_a_reason() -> None:
         (uses_call_ai, "from app.ai_client import call_ai", "from app.ai_usage import call_ai_recorded"),
         (compute_holds_session, "async def compute(self, job, loaded, session): ...", "async def compute(self, job, loaded): ..."),
         (compute_holds_session, "async def compute(self, job, loaded):\n    async with SessionLocal() as s: ...", "async def load(self): SessionLocal()"),
+        (touches_mappings, "from app.sop.models import AiSuggestion, Mapping", "from app.sop.models import AiSuggestion"),
+        (touches_mappings, "from app.sop.mappings import save_mappings", "from collections.abc import Mapping"),
+        (touches_mappings, "text('INSERT INTO mappings (id) VALUES (1)')", "text('INSERT INTO ai_suggestions (id) VALUES (1)')"),
         (raises_http_exception, "raise HTTPException(409, 'taken')", "raise_rule(409, 'taken')"),
         (logs_with_traceback, "logger.exception('job failed')", "logger.error('job failed: %s', type(exc).__name__)"),
     ],

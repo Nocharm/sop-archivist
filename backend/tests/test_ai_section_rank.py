@@ -1,0 +1,268 @@
+"""AI 보조 순위의 흐름(N12) — 추천 요청이 작업을 쌓고(한 request_id · 사람이 고른 덩이가 앞 순위), 가짜 AI로 load → compute →
+apply를 돌린 뒤 AI 꼬리표 후보로 바뀐다(N12-AC1 · T4). 입력이 바뀌면 stale(T4), 모르는 id는 버려 글자 겹침 그대로(AC2),
+다른 묶음의 확정이 예시로 프롬프트에 든다(AC3), 꺼져 있으면 작업이 없고 off(AC4), 응답 · 로그에 예시 글 · 묶음 글 · 점수가 없다(AC5).
+"""
+
+import asyncio
+import json
+import logging
+from collections.abc import Iterator
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models import AiUsageEvent
+from app.settings import settings
+from app.sop import examples, ingest, recommend
+from app.sop.ai.runner import run_jobs_until_idle
+from app.sop.ai.section_rank_job import SectionRankHandler
+from app.sop.constants import AI_PRIORITY_BACKGROUND, AI_PRIORITY_USER
+from app.sop.extract import worker
+from app.sop.extract.types import ExtractLimits
+from app.sop.models import AiJob, AiSuggestion
+from tests.access_helpers import add_grant, run_in_session
+from tests.fake_ai import FakeAi
+from tests.sop_helpers import OUTSIDER, OWNER
+from tests.test_recommend_api import Desk
+
+KEYS = ("7.1", "7.2", "7.3", "7.4", "7.5")
+
+
+@pytest.fixture(autouse=True)
+def permissions(clean_bundles: None, clean_directory: None, enforce: None, demo_access: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.settings.settings.app_sysadmins", "dev.admin")
+    add_grant("user", "qa.member", permission="bundle.create")
+
+
+@pytest.fixture(autouse=True)
+def inline_extract(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def run_inline(data: bytes, file_format: str, limits: ExtractLimits, **_: object) -> worker.WorkerResult:
+        return worker.run_extraction(data, file_format, limits)
+
+    monkeypatch.setattr(ingest, "extract_in_subprocess", run_inline)
+
+
+@pytest.fixture(autouse=True)
+def fresh_caches() -> Iterator[None]:
+    recommend.clear_index_cache()
+    examples.clear_example_index()
+    yield
+    recommend.clear_index_cache()
+    examples.clear_example_index()
+
+
+def _reverse(data: dict) -> str:
+    """가짜 AI — 묶음마다 받은 후보 차례를 거꾸로(셋까지)."""
+    items = [
+        {"group_id": group["id"], "ranking": [candidate["id"] for candidate in group["candidates"]][::-1][:3], "deleted_likely": False}
+        for group in data["groups"]
+    ]
+    return json.dumps({"items": items})
+
+
+@pytest.fixture
+def ai_on(fake_ai: FakeAi, monkeypatch: pytest.MonkeyPatch) -> FakeAi:
+    monkeypatch.setattr(settings, "ai_section_rank_enabled", True)
+    fake_ai.chat = _reverse
+    return fake_ai
+
+
+@pytest.fixture
+def desk(client: TestClient) -> Desk:
+    return Desk(client)
+
+
+def _ask(desk: Desk, *keys: str, focus: str | None = None, headers: dict[str, str] = OWNER) -> dict:
+    body: dict = {"group_ids": [desk.groups[key] for key in keys]}
+    if focus is not None:
+        body["focus_group_id"] = desk.groups[focus]
+    response = desk.client.post(f"/api/bundles/{desk.bundle_id}/recommendations", json=body, headers=headers)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _candidates(body: dict, desk: Desk, key: str) -> list[dict]:
+    return next(item for item in body["items"] if item["group_id"] == desk.groups[key])["candidates"]
+
+
+def _jobs() -> list[AiJob]:
+    return run_in_session(lambda session: _scalars(session, select(AiJob).order_by(AiJob.id)))
+
+
+async def _scalars(session: AsyncSession, query) -> list:  # noqa: ANN001 — select 문
+    return list(await session.scalars(query))
+
+
+def _run_jobs() -> None:
+    asyncio.run(run_jobs_until_idle())
+
+
+# --- N12-AC1 · T4 ---
+
+
+def test_text_candidates_come_first_and_the_ai_rank_replaces_them(desk: Desk, ai_on: FakeAi, clean_ai_usage: None) -> None:
+    before = _ask(desk, "(front)", *KEYS, focus="7.1")
+
+    assert before["ai"] == {"state": "pending"}
+    assert _candidates(before, desk, "7.1")[0] == {"node_id": desk.node("ch1/1.1"), "basis": ["text"]}
+    jobs = _jobs()
+    assert len({job.request_id for job in jobs}) == 1  # 한 요청은 한 request_id
+    assert [(job.priority, len(job.group_ids)) for job in jobs] == [(AI_PRIORITY_USER, 5), (AI_PRIORITY_BACKGROUND, 1)]
+    assert jobs[0].group_ids[0] == desk.groups["7.1"] and jobs[1].group_ids == [desk.groups["(front)"]]
+    assert _ask(desk, "(front)", *KEYS, focus="7.1")["ai"] == {"state": "pending"} and len(_jobs()) == 2  # 줄 선 묶음은 다시 쌓지 않는다
+
+    _run_jobs()
+
+    assert [job.status for job in _jobs()] == ["done", "done"]
+    assert [sorted(group["id"] for group in request["groups"]) for request in ai_on.requests][0] == sorted(desk.groups[key] for key in KEYS)
+    after = _ask(desk, "(front)", *KEYS, focus="7.1")
+    assert after["ai"] == {"state": "ready"} and len(_jobs()) == 2
+    first = _candidates(after, desk, "7.1")
+    text_only = [candidate["node_id"] for candidate in _candidates(before, desk, "7.1")]
+    assert first[0]["basis"][0] == "ai" and first[0]["node_id"] != text_only[0]
+    assert len(first) == 3 and len({candidate["node_id"] for candidate in first}) == 3
+    usage = run_in_session(lambda session: _scalars(session, select(AiUsageEvent.feature)))
+    assert usage == ["section_rank", "section_rank"]  # call_ai_recorded를 거쳤다
+
+
+def test_a_job_whose_input_changed_is_stale(desk: Desk, ai_on: FakeAi) -> None:
+    _ask(desk, "7.2")
+    (job,) = _jobs()
+    handler = SectionRankHandler()
+    loaded = run_in_session(lambda session: handler.load(session, job))
+    assert loaded is not None and list(loaded.request) == [desk.groups["7.2"]]
+
+    desk.save("7.1", "ch1/1.1")  # 7.1의 확정이 7.2의 예시가 된다 — 입력 해시가 바뀐다
+    computed = asyncio.run(handler.compute(job, loaded))
+
+    async def apply(session: AsyncSession) -> str:
+        return await handler.apply(session, job, loaded, computed)
+
+    assert computed[desk.groups["7.2"]].ranking
+    assert run_in_session(apply) == "stale"
+    assert run_in_session(lambda session: _scalars(session, select(AiSuggestion))) == []
+
+
+def test_a_focus_group_waiting_in_the_background_is_promoted(desk: Desk, ai_on: FakeAi) -> None:
+    _ask(desk, *KEYS, focus="7.1")  # 7.1부터 — 앞이 없으니 모두 사람 순위의 한 작업
+    _ask(desk, "(front)")  # 고른 묶음 없이 — 미리 돌리기
+    assert [job.priority for job in _jobs()] == [AI_PRIORITY_USER, AI_PRIORITY_BACKGROUND]
+
+    _ask(desk, "(front)", focus="(front)")
+
+    assert [job.priority for job in _jobs()] == [AI_PRIORITY_USER, AI_PRIORITY_USER]
+
+
+# --- N12-AC2 ---
+
+
+def test_unknown_ids_are_dropped_and_the_text_candidates_stay(desk: Desk, ai_on: FakeAi, monkeypatch: pytest.MonkeyPatch) -> None:
+    ai_on.chat = lambda data: json.dumps({"items": [{"group_id": group["id"], "ranking": [987654, 123456]} for group in data["groups"]]})
+    text_only = _ask(desk, *KEYS, focus="7.1")["items"]
+
+    _run_jobs()
+    after = _ask(desk, *KEYS, focus="7.1")
+
+    assert after["ai"] == {"state": "ready"}
+    assert after["items"] == text_only  # 제안이 비어 글자 겹침 후보 그대로, Deleted? 없음
+    suggestions = run_in_session(lambda session: _scalars(session, select(AiSuggestion)))
+    assert len(suggestions) == len(KEYS) and all(suggestion.ranking == [] for suggestion in suggestions)
+
+
+def test_deleted_likely_shows_as_a_hint_only(desk: Desk, ai_on: FakeAi) -> None:
+    ai_on.chat = lambda data: json.dumps({"items": [{"group_id": group["id"], "ranking": [], "deleted_likely": True} for group in data["groups"]]})
+    _ask(desk, "7.5", focus="7.5")
+
+    _run_jobs()
+    body = _ask(desk, "7.5", focus="7.5")
+
+    assert body["items"][0]["deleted_hint"] is True
+    assert desk.client.get(f"/api/bundles/{desk.bundle_id}/mappings", headers=OWNER).json()["rows"] == []  # 사람이 눌러야 삭제
+
+
+# --- N12-AC3 ---
+
+
+def test_a_confirmed_mapping_of_another_bundle_is_an_example_in_the_prompt(client: TestClient, ai_on: FakeAi) -> None:
+    first = Desk(client)
+    first.save("7.3", "ch2/2.1")
+    second = Desk(client)
+
+    _ask(second, "7.3", focus="7.3")
+    _run_jobs()
+
+    (request,) = ai_on.requests
+    assert [group["id"] for group in request["groups"]] == [second.groups["7.3"]]
+    assert any(line.startswith("OLD: weigh the sample") and line.endswith('→ NEW: WI Chapter 2, 2.1 "Weigh the sample"') for line in request["examples"]), request["examples"]
+    ids = {candidate["id"] for candidate in request["groups"][0]["candidates"]}
+    assert second.node("ch2/2.1") in ids and first.node("ch2/2.1") not in ids  # 후보는 이 묶음의 섹션뿐
+
+
+# --- N12-AC4 ---
+
+
+@pytest.mark.parametrize(("ai_enabled", "rank_enabled"), [(True, False), (False, True)])
+def test_no_jobs_when_the_rank_is_off(desk: Desk, fake_ai: FakeAi, monkeypatch: pytest.MonkeyPatch, ai_enabled: bool, rank_enabled: bool) -> None:
+    monkeypatch.setattr(settings, "ai_enabled", ai_enabled)
+    monkeypatch.setattr(settings, "ai_section_rank_enabled", rank_enabled)
+
+    body = _ask(desk, *KEYS, focus="7.1")
+
+    assert body["ai"] == {"state": "off"} and _jobs() == []
+    assert all(item["deleted_hint"] is False for item in body["items"])
+
+
+def test_assigned_groups_are_not_asked(desk: Desk, ai_on: FakeAi) -> None:
+    for key in KEYS:
+        desk.save(key, "ch3")
+
+    assert _ask(desk, *KEYS, focus="7.1")["ai"] == {"state": "ready"}
+    assert _jobs() == []
+
+
+# --- N12-AC5 ---
+
+
+def test_replies_and_logs_carry_no_text_or_score(client: TestClient, ai_on: FakeAi, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
+    caplog.set_level(logging.DEBUG, logger="app")  # 앱 로그 — DB 드라이버의 DEBUG(매개변수 그대로)는 운영 로그 수준 밖이다
+    first = Desk(client)
+    first.save("7.3", "ch2/2.1")
+    second = Desk(client)
+
+    asked = _ask(second, *KEYS, focus="7.1")
+    _run_jobs()
+    answered = _ask(second, *KEYS, focus="7.1")
+    ai_on.chat = lambda data: "NOT JSON — Weigh the sample on the pan"
+    second.save("7.1", "ch1/1.1")  # 예시가 바뀌어 다시 묻는다 — 이번에는 깨진 답
+    failed_ask = _ask(second, *KEYS, focus="7.2")
+    _run_jobs()
+    failed = _ask(second, *KEYS, focus="7.2")
+
+    assert failed_ask["ai"] == {"state": "pending"} and failed["ai"] == {"state": "failed"}
+    assert _jobs()[-1].status == "failed" and _jobs()[-1].error == "invalid_reply"
+    for body in (asked, answered, failed):
+        text = json.dumps(body).lower()
+        assert "weigh" not in text and "balance" not in text and "score" not in text
+    logged = caplog.text.lower()
+    for word in ("weigh the sample", "zero the balance", "check the balance", "not json", "examples", "score"):
+        assert word not in logged, word
+
+
+# --- 상단 바 최근 요청 (N12-R10) ---
+
+
+def test_recent_requests_show_the_section_rank_to_members_only(desk: Desk, ai_on: FakeAi) -> None:
+    _ask(desk, "(front)", *KEYS, focus="7.1")
+    _run_jobs()
+
+    mine = desk.client.get("/api/ai/jobs/recent", headers=OWNER).json()
+    other = desk.client.get("/api/ai/jobs/recent", headers=OUTSIDER).json()
+
+    (request,) = mine["requests"]
+    assert request["kind"] == "section_rank" and request["total"] == 2 and request["groups"] == 6
+    assert request["jobs"]["done"] == 2 and request["finished_at"] is not None and request["requested_by_me"] is True
+    assert request["bundle_id"] == desk.bundle_id and request["background"] is False
+    assert other["requests"] == []

@@ -1,6 +1,6 @@
 # API 계약 (v2)
 
-프런트와 백엔드가 맞춘 v2 API 계약이다. **API를 더하거나 바꾸는 모듈이 같은 커밋에서 그 절을 더한다**(착수 결정 K8). 지금은 묶음 · 문서 · As-is · To-be 섹션 나무 · 매핑 · 결과 Excel · 섹션 추천 절이 있다. 옛 v1 AI 계약은 태그 `v1-final`의 이 파일에 있다.
+프런트와 백엔드가 맞춘 v2 API 계약이다. **API를 더하거나 바꾸는 모듈이 같은 커밋에서 그 절을 더한다**(착수 결정 K8). 지금은 묶음 · 문서 · As-is · To-be 섹션 나무 · 매핑 · 결과 Excel · 섹션 추천(AI 보조 순위 포함) · AI 작업 목록 절이 있다. 옛 v1 AI 계약은 태그 `v1-final`의 이 파일에 있다.
 
 공통:
 
@@ -581,23 +581,56 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 
 ## 7. 섹션 추천 — `POST /api/bundles/{id}/recommendations`
 
-구성원(owner · editor)만 — 아니면 있는 묶음도 404 `bundle_not_found`(`bundle.admin` 포함). 읽기만 한다 — revision을 받지도 올리지도 않는다. 사람이 후보를 누르면 매핑 저장(5절)에 `origin: "recommended"`를 실어 보낸다(나무에서 고른 것은 `human`).
+구성원(owner · editor)만 — 아니면 있는 묶음도 404 `bundle_not_found`(`bundle.admin` 포함). 매핑에는 쓰지 않는다 — revision을 받지도 올리지도 않는다. 사람이 후보를 누르면 매핑 저장(5절)에 `origin`을 실어 보낸다: 근거에 `ai`가 있으면 `"ai"`, 글자 겹침 · 앞 묶음뿐이면 `"recommended"`, 나무에서 고른 것은 `"human"`(N12-R8).
 
 ```ts
 // 요청 — 화면은 보이는 묶음(과 고른 묶음)만 100개씩 묻는다
-{ group_ids: number[] /* 0~100 */, tobe_doc_ids?: number[] /* 사람이 고른 To-be 문서 거름, 0~200, 비면 거르지 않음 */ }
+{
+  group_ids: number[] /* 0~100 */,
+  tobe_doc_ids?: number[] /* 사람이 고른 To-be 문서 거름, 0~200, 비면 거르지 않음 */,
+  focus_group_id?: number /* 사람이 고른 묶음 — AI 작업을 쌓을 때 그 묶음이 든 덩이를 앞 순위로(N12-R6). 후보에는 영향 없음 */
+}
 // 응답 200
 {
-  items: { group_id: number; candidates: { node_id: number; basis: ("text" | "prev" | "ai")[] }[] }[];
+  items: {
+    group_id: number;
+    candidates: { node_id: number; basis: ("text" | "prev" | "ai")[] }[];
+    deleted_hint: boolean;             // AI가 이 묶음은 삭제될 듯하다고 했다(N12-R7) — 화면은 Deleted? 칩만, 사람이 눌러야 삭제
+  }[];
   axis_relaxed: boolean;               // 공장 · 기기 거름(N07)에 남는 후보가 없어 거름을 풀었다
-  ai: { state: "off" | "pending" | "ready" | "failed" };   // AI 보조 순위(N12)가 채운다 — 그 전에는 늘 "off"
+  ai: { state: "off" | "pending" | "ready" | "failed" };   // AI 보조 순위(N12-R6)
 }
 ```
 
 - `items`는 요청 차례가 아니라 As-is 문서 · 묶음 차례다. 이 묶음의 읽힌 As-is 문서 것이 아닌 `group_id`는 빠진다(거절하지 않는다 — 손질로 지워진 묶음). 101개 이상 · 모르는 칸은 422.
-- `candidates`는 위 셋까지, **차례가 순위다 — 점수 · 순위 숫자 · 다른 묶음 글은 싣지 않는다**(G8). 근거: `text` 글자가 겹친다(3-gram TF-IDF 코사인, 제목은 두 번), `prev` 같은 As-is 문서에서 가장 가까운 앞 묶음(내용 줄이 있고 사람이 확정한)이 간 섹션(최고점의 0.3을 더함), `ai`(N12). 글이 전혀 겹치지 않는 섹션은 내지 않는다 — 후보가 없으면 빈 목록.
+- `candidates`는 위 셋까지, **차례가 순위다 — 점수 · 순위 숫자 · 다른 묶음 글 · 예시 글 · AI의 설명 글은 싣지 않는다**(G8 · D5). 근거: `text` 글자가 겹친다(3-gram TF-IDF 코사인, 제목은 두 번), `prev` 같은 As-is 문서에서 가장 가까운 앞 묶음(내용 줄이 있고 사람이 확정한)이 간 섹션(최고점의 0.3을 더함), `ai` 사내 모델이 매긴 순위(N12). 글이 전혀 겹치지 않는 섹션은 내지 않는다 — 후보가 없으면 빈 목록.
 - 후보는 묶음 To-be 문서의 섹션 마디(`is_section`)다. 후보 문서 = 공장 · 기기 거름(As-is 문서와 공장 · 기기 값이 맞는 To-be 문서 — 한쪽이 비었으면 공통, 남는 것이 없으면 전부 + `axis_relaxed: true`) ∩ `tobe_doc_ids`(이 묶음의 읽은 To-be 문서만, 교집합이 비면 사람이 고른 문서가 이긴다). 사람이 고른 문서에 섹션이 없으면 후보도 없다.
 - 섹션 색인은 서버 메모리에 묶음 · 출력 언어마다 두고, To-be 문서가 더해지거나 지워지면 다음 요청이 다시 짓는다.
+- **AI 보조 순위(N12)**: `AI_ENABLED`와 `AI_SECTION_RANK_ENABLED`가 함께 참일 때만 돈다 — 아니면 `ai.state`는 `"off"`이고 작업을 쌓지 않는다.
+  - 묶음마다 입력 해시(묶음 점수 글 + 글자 겹침 후보 위 8의 마디 id · 섹션 글 해시 + 비슷한 확정 매핑 예시 4개의 id)가 맞는 AI 제안이 있으면 합친다: AI 순위(그 묶음 후보 가운데 3개까지)가 먼저(`ai`, 글자 겹침 위 셋에도 있으면 그 `text` · `prev`를 뒤에) → 남은 자리는 글자 겹침 차례(겹친 것은 뺀다) → 모두 셋.
+  - 맞는 제안이 없고 묶음 머리가 아직 미배정인 묶음은 이 요청이 AI 작업(`section_rank`)을 쌓는다 — 10개씩 한 작업, 한 요청은 한 `request_id`, `focus_group_id`가 든 덩이는 사람 순위 · 나머지는 미리 돌리기 순위(이미 미리 돌리기로 줄 선 focus는 순위를 올린다). 이 요청이 쓰는 것은 작업 행뿐이다. 대기 · 실행 중인 묶음은 다시 쌓지 않고, 마지막 작업이 실패한 묶음은 5분 뒤에 다시 쌓는다.
+  - `ai.state`: `pending` 요청한 묶음 가운데 작업이 대기 · 실행 중(이번에 쌓은 것 포함) · `failed` 마지막 작업이 실패(5분 안) · `ready` 그 밖(맞는 제안이 있거나 물을 것이 없음). 화면은 `pending`이면 상단 바 AI 작업 목록(7.1절)이 바뀔 때 다시 묻는다. AI가 꺼지거나 실패해도 글자 겹침 후보는 그대로다(G16).
+
+## 7.1 AI 작업 목록 — `GET /api/ai/jobs/recent`
+
+로그인한 활성 계정(퇴직 계정 403 `inactive_account`). 내가 구성원인 묶음의 대기 · 실행 중과 하루 안에 끝난 AI 작업을 요청(`request_id`)으로 묶어, 최신 요청부터 50개까지. 상단 바 AI 작업 표시가 무엇인가 돌면 3초, 조용하면 30초마다 묻는다. 원문 · 프롬프트 · 제안 내용은 싣지 않는다.
+
+```ts
+{
+  server_time: string;                 // KST — 화면이 경과 시간을 서버 시계로 잰다
+  requests: {
+    request_id: string; bundle_id: number; bundle_code: string; bundle_title: string;
+    kind: "section_rank";              // 화면 이름 i18n ai.kind.<kind> — "Section ranking" · "섹션 순위"
+    total: number;                     // 작업 수
+    groups: number;                    // 대상 번호 묶음 수
+    jobs: { queued: number; running: number; done: number; failed: number; stale: number; cancelled: number };
+    error_counts: Record<string, number>;   // 실패 코드 → 수(timeout · server_error · connection · client_error · config · invalid_reply · internal · interrupted)
+    background: boolean;               // 모두 미리 돌리기(사람이 고른 묶음이 들지 않음)
+    requested_by_me: boolean;
+    created_at: string; started_at: string | null; finished_at: string | null;   // finished_at — 돌고 있으면 null
+  }[];
+}
+```
 
 ## 8. 그대로인 API
 
@@ -605,4 +638,4 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 
 ## 9. 없어진 API
 
-v1의 단위 · 판단 · 결과물 · 검토 · To-Be 목록 · 참조 지도 · EQUIS · AI 작업 · AI 지침 · 표준 골격 API(v1 꼴의 문서 하위 경로 `/api/bundles/{id}/documents/{doc_id}…` · `/units` · `/groups` · `/outputs` · `/review` · `/tobe/*` · `/ai/*`, `/api/ai/jobs/recent`, `/api/map…`, `/api/admin/guidelines` · `/outline` · `/bundles` 등)는 모두 404다. `GET /api/bundles/{id}/tobe`는 v2의 섹션 나무 읽기(4절)로 다시 생겼다 — v1의 To-Be 목록 쓰기 경로는 없다.
+v1의 단위 · 판단 · 결과물 · 검토 · To-Be 목록 · 참조 지도 · EQUIS · AI 작업 · AI 지침 · 표준 골격 API(v1 꼴의 문서 하위 경로 `/api/bundles/{id}/documents/{doc_id}…` · `/units` · `/groups` · `/outputs` · `/review` · `/tobe/*` · `/ai/*`, `/api/map…`, `/api/admin/guidelines` · `/outline` · `/bundles` 등)는 모두 404다. `GET /api/bundles/{id}/tobe`는 v2의 섹션 나무 읽기(4절)로, `GET /api/ai/jobs/recent`는 v2 AI 작업 목록(7.1절)으로 다시 생겼다 — v1의 To-Be 목록 쓰기 · AI 작업 요청 · 취소 · 다시 시도 경로는 없다.
