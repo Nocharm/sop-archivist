@@ -1,0 +1,116 @@
+"""As-is 줄 만들기 — v1 대조 골든(N3-T7), 새 행 꼴(종류 · 참조 · 자리 · 글 속 그림), 표 읽는 방식(N3-R9). DB 없이 돈다."""
+
+import json
+import pathlib
+from collections.abc import Callable
+
+import pytest
+
+from app.sop.asis_lines import (
+    READ_HEADING,
+    READ_PARAGRAPHS,
+    READ_ROWS,
+    ROW_JOINER,
+    AsisBuild,
+    build_asis_lines,
+    run_v1_line_rows,
+)
+from app.sop.doc_meta import detect_language_layout
+from app.sop.extract.docx_reader import read_docx
+from app.sop.extract.types import ExtractResult
+from app.sop.ingest import build_limits
+from app.sop.segment import RULE_PARAGRAPH
+from tests.docx_factory import build_docx, make_band_table, p, tbl
+from tests.golden.asis_cases import CASES, MEDIA, STYLES, h, inline_icon, table
+from tests.golden.capture_v1_asis import GOLDEN_FIELDS
+
+LONG_CELL = "합성 장비가 멈춘 것을 확인하고 기록지에 시각과 이름을 적는다. 그다음 담당자에게 알린다."
+GOLDEN = json.loads((pathlib.Path(__file__).parent / "golden" / "asis_v1.json").read_text(encoding="utf-8"))
+
+
+def _read(build: Callable[[], bytes] | bytes) -> tuple[ExtractResult, str]:
+    result = read_docx(build if isinstance(build, bytes) else build(), build_limits())
+    layout = detect_language_layout(
+        result.blocks, has_language_halves=result.has_language_halves, rule=RULE_PARAGRAPH, split_lines=True
+    )
+    return result, layout
+
+
+def _build(body: str) -> AsisBuild:
+    result, layout = _read(build_docx(body, styles=STYLES, media=MEDIA))
+    md5s = {image.part: image.md5 for image in result.images}
+    figure_md5s = {block.seq: md5s[block.image_part] for block in result.blocks if block.image_part in md5s}
+    return build_asis_lines(result.blocks, result.tables, layout, figure_md5s)
+
+
+def test_golden_covers_every_case() -> None:
+    assert sorted(GOLDEN) == sorted(CASES)
+
+
+@pytest.mark.parametrize("key", sorted(CASES))
+def test_line_rows_match_v1_golden(key: str) -> None:
+    # v1-final의 _build_unit_rows가 같은 합성 문서에 낸 줄과 번호 열 · 잡음 · 참조 줄(lang "ref")까지 같아야 한다(N3-R1)
+    result, layout = _read(CASES[key])
+
+    _, rows = run_v1_line_rows(result.blocks, result.tables, layout)
+
+    assert layout == GOLDEN[key]["layout"]
+    assert [{name: row[name] for name in GOLDEN_FIELDS} for row in rows] == GOLDEN[key]["rows"]
+
+
+def test_golden_holds_reference_noise_and_inherited_numbers() -> None:
+    # 골든이 비교하는 값이 실제로 들어 있다 — 참조 줄 · 잡음 셋 · 물려받은 번호 · 칸 번호
+    rows = [row for case in GOLDEN.values() for row in case["rows"]]
+
+    assert {row["noise_kind"] for row in rows} >= {"toc", "front", "history"}
+    assert any(row["lang"] == "ref" for row in rows)
+    assert {row["number_source"] for row in rows} >= {"auto", "typed", "cell"}
+
+
+def test_new_rows_rename_kinds_and_keep_the_reference_language() -> None:
+    built = _build(
+        h("3. Reference") + p("SOP-QA-0112 합성 시료 채취 절차") + h("4. 책임") + tbl([["합성 담당", LONG_CELL]])
+    )
+
+    kinds = [(line.kind, line.lang, line.is_ref) for line in built.lines]
+
+    assert ("cell", "ko", False) in kinds and ("table", "neutral", False) in kinds
+    ref = next(line for line in built.lines if line.text.startswith("SOP-QA-0112"))
+    assert (ref.lang, ref.is_ref) == ("ko", True)
+    cell = next(line for line in built.lines if line.text == LONG_CELL)
+    assert (cell.table_index, cell.row_index, cell.col_index) == (0, 0, 1)
+    assert all(line.xml_path for line in built.lines)
+
+
+def test_icon_tokens_point_into_the_line_text() -> None:
+    built = _build(inline_icon("합성 안전 표시", "를 확인한다."))
+
+    line = next(line for line in built.lines if line.kind == "sentence")
+
+    assert line.text == "합성 안전 표시를 확인한다."
+    assert [token["at"] for token in line.icon_tokens] == [len("합성 안전 표시")]
+    assert len(str(line.icon_tokens[0]["md5"])) == 32
+
+
+def test_short_value_tables_read_as_rows_and_others_as_paragraphs() -> None:
+    values = table(["Item", "Value"], ["Weight", "2 kg"], ["Speed", "30 rpm"])
+    steps = table(["Step", "Description"], ["7.4.1", "Open the synthetic valve and wait until the pressure is stable."])
+    built = _build(h("7.4 Synthetic check", 2) + values + steps + make_band_table("7.5", "Synthetic end"))
+
+    read_as = [table.read_as for table in built.tables]
+    rows = [line.text for line in built.lines if line.table_index == 0 and line.kind == "cell"]
+
+    assert read_as == [READ_ROWS, READ_PARAGRAPHS, READ_HEADING]
+    assert rows == [f"Item{ROW_JOINER}Value", f"Weight{ROW_JOINER}2 kg", f"Speed{ROW_JOINER}30 rpm"]
+    step_cells = [line.text for line in built.lines if line.table_index == 1 and line.kind == "cell"]
+    assert len(step_cells) == 4
+
+
+def test_tables_record_their_depth() -> None:
+    result, layout = _read(CASES["S_STEP_TABLE"])
+
+    built = build_asis_lines(result.blocks, result.tables, layout, {})
+
+    depths = {table.table_index: table.depth for table in built.tables}
+    assert sorted(depths.values()) == [1, 1, 1, 1, 2, 3]
+    assert [table.read_as for table in built.tables if table.depth == 1].count(READ_HEADING) == 3
