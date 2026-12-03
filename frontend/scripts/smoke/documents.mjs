@@ -115,6 +115,10 @@ export async function run() {
     check("each To-be document has its section tree", JSON.stringify(tree.map((doc) => [doc.doc_no, doc.nodes.length])) === JSON.stringify([["WI-QA-0201", 18], ["SOP-QA-0101", 16], ["WI-QA-0202", 18]]), JSON.stringify(tree.map((doc) => [doc.doc_no, doc.nodes.length])));
     check("one row carries the tracked-changes chip", (await page.locator('[data-testid$="-warning-tracked_changes_accepted"]').count()) === 1);
     check("no empty-bundle notice", (await page.locator('[data-testid="documents-empty"]').count()) === 0);
+    // 문단 Excel 받기(N16-R9)는 읽은 As-is 문서 줄에만 있다
+    check("each As-is row has the Paragraph Excel button and no To-be row does", (await page.locator('[data-testid="documents-list-asis"] [data-testid$="-paragraph-excel"]').count()) === 6 && (await page.locator('[data-testid="documents-list-tobe"] [data-testid$="-paragraph-excel"]').count()) === 0);
+    const excel = await callApi(page, "GET", `/bundles/${koBundleId}/asis/paragraph-excel`);
+    check("the paragraph Excel of the bundle downloads as an xlsx", excel.status() === 200 && (excel.headers()["content-disposition"] ?? "").includes("_Paragraphs_"), String(excel.status()));
   });
 
   // N7: To-be는 표에서 공장 칩을 받고, As-is는 제목에서 미리 골라진 채 "확인" 표시가 붙고, 고르면 표시가 사라진다. 자기 묶음을 만들고 지운다

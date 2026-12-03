@@ -1,6 +1,6 @@
 // Smoke steps for the Assign step: sending from the tree (Enter → next unassigned), undo, 1:n, a note that joins the list, several groups with D,
 // a line of its own (Split), a whole document (inherited chips), filters and search, section suggestions (1 sends, Prev after the group before),
-// and a save that follows someone else's change.
+// a save that follows someone else's change, and the As-is edit tools (a break chip → Not a group start, a Shift range of lines → Move to group → Ctrl+Z).
 // Run through ../pw-smoke-sop.mjs (ONLY="assign:"). Saving bumps the bundle revision, so every step makes its own bundle from the seed's synthetic
 // documents (backend scripts/synthetic_asis.py · demo_docs.py) and deletes it - the seeded bundles keep their fingerprint.
 
@@ -18,6 +18,9 @@ const ASIS_FILES = ["SYNTHETIC_asis_ko_en_interleaved.docx", "SYNTHETIC_asis_en_
 const TOBE_FILES = ["SYNTHETIC_tobe_WI-QA-0201.docx", "SYNTHETIC_tobe_SOP-QA-0101.docx"];
 // 합성 To-be WI의 단계 글을 옮겨 적은 As-is(7.1~7.5) - 추천이 무엇을 1순위로 낼지 정해져 있다(backend tests/test_recommend_api.py)
 const RECOMMEND_FILES = ["SYNTHETIC_asis_balance_check.docx"];
+// 자동 묶기가 틀리는 꼴의 As-is(표지 버전 칸 15.0 · 사양표 7.2 kg · 글머리표 다섯) - ⚠ 둘, 묶음 (front) · 15.0 · 1 · 4.1 · 6.1 · 7.2 · 6.2
+// (backend scripts/synthetic_asis.py EDIT_DEMO_DOCUMENT, tests/test_asis_order_breaks.py)
+const EDIT_FILES = ["SYNTHETIC_asis_messy_groups.docx"];
 
 const json = async (response) => response.json();
 
@@ -71,6 +74,9 @@ const clickGroup = (page, groupId) => page.locator(`[data-testid="assign-group-$
 const clickNode = (page, nodeId) => page.locator(`[data-testid="assign-node-${nodeId}"] .asg-group-text`).click();
 const count = async (page, key) => Number((await page.locator(`[data-testid="assign-progress-${key}"] b`).innerText()).trim());
 const readMappings = async (page, bundleId) => json(await callApi(page, "GET", `/bundles/${bundleId}/mappings`));
+const readAsis = async (page, bundleId) => (await json(await callApi(page, "GET", `/bundles/${bundleId}/asis`))).documents[0];
+/** 진행 띠의 묶음 수가 n이 될 때까지 기다린다 - 손질은 응답 뒤에 매핑을 다시 읽어야 수가 바뀐다 */
+const waitGroups = (page, n) => page.waitForFunction((want) => document.querySelector('[data-testid="assign-progress-groups"] b')?.textContent?.trim() === String(want), n, { timeout: T });
 /** 덧붙일 사유 칸을 펼친다 - 이미 펼쳐져 있으면 그대로(한 번 더 누르면 접힌다) */
 async function openExtra(page) {
   const toggle = page.locator('[data-testid="assign-extra-toggle"]');
@@ -317,5 +323,69 @@ export async function run() {
       const saved = await readMappings(page, bundleId);
       check("both saves are on the server", saved.rows.length === 2 && saved.revision === revision + 2, `${saved.rows.length} rows, revision ${saved.revision - revision}`);
     });
+  });
+
+  // As-is 손질(N16) - 번호 차례가 튄 곳의 ⚠에서 Not a group start를 누르면 그 묶음이 사라진다
+  await runStep("assign: a break chip opens both lines and Not a group start takes the group away", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId, groups }) => {
+      await openAssign(page, bundleId);
+      const total = (await readMappings(page, bundleId)).progress.groups;
+      check("the messy document has seven groups and two breaks", total === 7 && (await page.locator('[data-testid$="-break"][data-count]').count()) === 2, `${total} groups`);
+      check("the strip counts the breaks the server found", (await page.locator('[data-testid="assign-break-notice"]').getAttribute("data-count")) === "2");
+      check("the break sits on the group that opened too small a number", (await page.locator(`[data-testid="assign-group-${groups["1"].id}-break"]`).count()) === 1 && (await page.locator(`[data-testid="assign-group-${groups["6.2"].id}-break"]`).count()) === 1);
+
+      await page.locator(`[data-testid="assign-group-${groups["1"].id}-break"]`).click();
+      await wait(page, "assign-break-dialog");
+      check("the dialog shows the line opened before and the line opened here", (await getText(page, "assign-break-prev-text")) === "15.0" && (await getText(page, "assign-break-here-text")) === "1. Purpose", `${await getText(page, "assign-break-prev-text")} / ${await getText(page, "assign-break-here-text")}`);
+      await takeShot("assign-break.png");
+      await page.locator('[data-testid="assign-break-prev-close"]').click();
+      await waitGroups(page, total - 1);
+      check("the 15.0 group is gone and one break is left", (await page.locator(`[data-testid="assign-group-${groups["15.0"].id}"]`).count()) === 0 && (await page.locator('[data-testid$="-break"][data-count]').count()) === 1);
+      const afterCover = await readAsis(page, bundleId);
+      check("the cover lines are all in (front) on the server", afterCover.groups[0].key === "(front)" && afterCover.groups[0].lines.length === 4 && afterCover.last_edit_id !== null, `${afterCover.groups[0].lines.length} lines`);
+
+      // 사양표: 표 머리 줄에서 표 전체에 Not a group start
+      await page.locator(`[data-testid="assign-group-${groups["6.1"].id}-toggle"]`).click();
+      await page.locator('[data-testid="assign-table-1-menu"]').click();
+      await page.locator('[data-testid="assign-edit-table-not-start"]').click();
+      await waitGroups(page, total - 2);
+      check("no break is left after the spec table is closed", (await page.locator('[data-testid$="-break"][data-count]').count()) === 0 && (await page.locator('[data-testid="assign-break-notice"]').count()) === 0);
+      const afterTable = await readAsis(page, bundleId);
+      check("the value cell is back in 6.1", afterTable.groups.map((group) => group.key).join(" ") === "(front) 1 4.1 6.1 6.2", afterTable.groups.map((group) => group.key).join(" "));
+    }, { asisFiles: EDIT_FILES });
+  });
+
+  await runStep("assign: a Shift range of lines moves to a new group and Ctrl+Z brings it back", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId, groups }) => {
+      await openAssign(page, bundleId);
+      const total = (await readMappings(page, bundleId)).progress.groups;
+      const bullets = groups["4.1"].lines.filter((line) => line.text.startsWith("•")).map((line) => line.id);
+      check("the 4.1 group has five bullet lines", bullets.length === 5, String(bullets.length));
+
+      await page.locator(`[data-testid="assign-group-${groups["4.1"].id}-toggle"]`).click();
+      await page.locator(`[data-testid="assign-line-${bullets[2]}"]`).click();
+      await page.locator(`[data-testid="assign-line-${bullets[4]}"]`).click({ modifiers: ["Shift"] });
+      check("Shift+click picks the three lines", (await page.locator(".asg-line[data-selected]").count()) === 3);
+      await page.locator(`[data-testid="assign-line-${bullets[3]}"]`).click({ button: "right" });
+      check("the menu opened on the picked range keeps the pick", (await page.locator(".asg-line[data-selected]").count()) === 3);
+      await page.locator('[data-testid="assign-edit-line-move"]').click();
+      await wait(page, "assign-key-dialog");
+      check("the dialog says how many lines it moves", (await getText(page, "assign-key-dialog")).includes("Lines · 3"));
+      await page.locator('[data-testid="assign-key-input"]').fill("4.3");
+      await takeShot("assign-move-to-group.png");
+      await page.locator('[data-testid="assign-key-confirm"]').click();
+      await waitGroups(page, total + 1);
+      const moved = await readAsis(page, bundleId);
+      const made = moved.groups.find((group) => group.key === "4.3");
+      check("the three lines are in the new 4.3 group on the server", made !== undefined && made.lines.map((line) => line.id).join() === bullets.slice(2).join() && made.lines.every((line) => line.key_pin === "4.3"), JSON.stringify(made?.lines.map((line) => line.id)));
+      check("the new group shows in the list", (await page.locator(`[data-testid="assign-group-${made?.id}"]`).count()) === 1);
+
+      // 마지막 쓰기가 손질이라 Ctrl+Z는 손질을 되돌린다
+      await page.keyboard.press("Control+z");
+      await waitGroups(page, total);
+      const back = await readAsis(page, bundleId);
+      check("Ctrl+Z undoes the As-is edit", back.groups.every((group) => group.key !== "4.3") && back.last_edit_id === null && back.groups.find((group) => group.key === "4.1").lines.length === 6, back.groups.map((group) => group.key).join(" "));
+      check("no mapping save was undone or made", (await readMappings(page, bundleId)).rows.length === 0);
+    }, { asisFiles: EDIT_FILES });
   });
 }

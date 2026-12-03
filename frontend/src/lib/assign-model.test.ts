@@ -63,14 +63,14 @@ const line = (id: number, text: string, extra: Partial<AsisDocument["groups"][nu
 });
 const DOCS: AsisDocument[] = [
   {
-    id: 1, doc_no: "SOP-QA-0101", version: "1.0", title: "Balance use",
+    id: 1, doc_no: "SOP-QA-0101", version: "1.0", title: "Balance use", last_edit_id: null, tables: [],
     groups: [
       { id: 101, key: "7.4.1", heading_text: "Check the calibration", n_content_lines: 1, lines: [line(1001, "7.4.1 Check the calibration.")] },
       { id: 102, key: "7.4.2", heading_text: "Zero the balance", n_content_lines: 2, lines: [line(1002, "7.4.2 Zero the balance."), line(1003, "Wait until stable.")] },
       { id: 103, key: "7.5", heading_text: "Record the result", n_content_lines: 1, lines: [line(1004, "7.5 Record the result.")] },
     ],
   },
-  { id: 2, doc_no: "SOP-QA-0102", version: "1.0", title: "Cleaning", groups: [{ id: 201, key: "8.1", heading_text: "Report any deviation", n_content_lines: 1, lines: [line(2001, "8.1 Report any deviation.")] }] },
+  { id: 2, doc_no: "SOP-QA-0102", version: "1.0", title: "Cleaning", last_edit_id: null, tables: [], groups: [{ id: 201, key: "8.1", heading_text: "Report any deviation", n_content_lines: 1, lines: [line(2001, "8.1 Report any deviation.")] }] },
 ];
 const ORDER = [101, 102, 103, 201];
 

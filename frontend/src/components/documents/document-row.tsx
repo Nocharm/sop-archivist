@@ -2,7 +2,7 @@
 // 칸은 떠나거나 Enter를 누르면 저장한다(CommitInput). 받지 않았거나 실패한 파일은 까닭과 지우기만 보인다.
 "use client";
 
-import { Trash2, TriangleAlert } from "lucide-react";
+import { FileSpreadsheet, Trash2, TriangleAlert } from "lucide-react";
 
 import { Select } from "@/components/ui/select";
 import { CommitInput } from "@/components/ui/commit-input";
@@ -30,9 +30,11 @@ interface DocumentRowProps {
   /** 저장이 거절되면 false - 칸이 저장된 값으로 돌아간다 */
   onSave: (change: Omit<DocumentUpdateInput, "revision">) => Promise<boolean>;
   onDelete: () => void;
+  /** 문단 Excel 받기 - 읽은 As-is 문서에만(줄마다 한 줄, Group 칸을 고쳐 배정 화면에서 되받는다) */
+  onParagraphExcel?: () => void;
 }
 
-export function DocumentRow({ document, canWrite, axisValues, canManageAxis, onSave, onDelete }: DocumentRowProps) {
+export function DocumentRow({ document, canWrite, axisValues, canManageAxis, onSave, onDelete, onParagraphExcel }: DocumentRowProps) {
   const { t } = useI18n();
   const id = document.id;
   const isReady = document.status === "ready";
@@ -88,6 +90,9 @@ export function DocumentRow({ document, canWrite, axisValues, canManageAxis, onS
           </span>
         )}
         <span className="flex-1" />
+        {isReady && document.side === "asis" && onParagraphExcel && (
+          <MorphButton icon={FileSpreadsheet} label={t("documents.paragraphExcel")} testId={`documents-row-${id}-paragraph-excel`} onClick={onParagraphExcel} />
+        )}
         {canWrite && <MorphButton icon={Trash2} label={t("documents.delete")} tone="danger" testId={`documents-row-${id}-delete`} onClick={onDelete} />}
       </div>
       {isReady && (

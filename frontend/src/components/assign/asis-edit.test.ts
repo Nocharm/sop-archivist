@@ -1,0 +1,274 @@
+// 배정 화면의 As-is 손질을 jsdom에 그려 가짜 API로 본다 - ⚠ 칩에서 Not a group start, Shift 범위 → Move to group → Ctrl+Z(마지막 쓰기가 손질이면
+// 손질을, 아니면 매핑 저장을 되돌린다), 매핑이 옮겨지는 손질의 확인, 표 머리 줄의 표 도구, 나누기 창, 숨은 줄 보기.
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { AssignBoard } from "@/components/assign/assign-board";
+import { listToasts } from "@/components/ui/toast";
+import type { AsisEditInput, AsisEditResult } from "@/lib/api-asis-edit";
+import type { AsisDocument, AsisGroup, AsisLine, GroupState, Mappings, MappingWrite, TobeDocument } from "@/lib/api-assign";
+import type { Bundle } from "@/lib/api-bundles";
+import { clearBundleStore, putBundle } from "@/lib/bundle-store";
+import { LangProvider } from "@/lib/i18n";
+
+const api = vi.hoisted(() => ({
+  getBundleAsis: vi.fn(),
+  getBundleTobe: vi.fn(),
+  getBundleMappings: vi.fn(),
+  getTobeNodeLines: vi.fn(),
+  saveMappings: vi.fn(),
+  undoMappings: vi.fn(),
+  listJustificationPhrases: vi.fn(),
+  getRecommendations: vi.fn(),
+}));
+const editApi = vi.hoisted(() => ({ postAsisEdit: vi.fn(), undoAsisEdit: vi.fn() }));
+vi.mock("@/lib/api-assign", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-assign")>()), ...api }));
+vi.mock("@/lib/api-asis-edit", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-asis-edit")>()), ...editApi }));
+vi.mock("@/lib/api-bundles", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-bundles")>()), getBundle: vi.fn(() => new Promise(() => {})) }));
+
+const BUNDLE_ID = 7;
+const BUNDLE: Bundle = {
+  id: BUNDLE_ID, code: "BND-0007", title: "SYNTHETIC", output_lang: "en", my_role: "owner", n_asis_docs: 1, n_tobe_docs: 1,
+  progress: { groups: 3, assigned: 0 }, updated_at: "2026-12-04T09:00:00+09:00", default_justification: "", members: [], revision: 5,
+};
+const line = (id: number, text: string, extra: Partial<AsisLine> = {}): AsisLine => ({ id, kind: "sentence", lang: "en", text, number: null, icon_tokens: [], block_seq: id, xml_path: "", ...extra });
+const group = (id: number, key: string, lines: AsisLine[], extra: Partial<AsisGroup> = {}): AsisGroup => ({ id, key, heading_text: lines[0]?.text ?? "", n_content_lines: lines.length, lines, ...extra });
+const BREAK = { line_id: 30, text: "1. Purpose", table_index: null, prev_line_id: 21, prev_text: "15.0", prev_key: "15.0", prev_table_index: 0 };
+const DOC: AsisDocument = {
+  id: 1, doc_no: "SOP-QA-0115", version: "1.0", title: "Spectrometer use", last_edit_id: null,
+  tables: [{ index: 0, parent_index: null, n_rows: 2, n_cols: 2, read_as: "paragraphs", read_as_auto: "paragraphs" }],
+  groups: [
+    group(101, "(front)", [line(20, "Document No.", { kind: "cell", table_index: 0 })]),
+    group(102, "15.0", [line(21, "15.0", { kind: "cell", table_index: 0 })]),
+    group(103, "1", [line(30, "1. Purpose", { kind: "heading", number: "1." }), line(31, "This procedure defines the use.")], { breaks: [BREAK] }),
+    group(104, "4.1", [line(40, "4.1 Responsibilities", { kind: "heading", number: "4.1" }), ...[41, 42, 43, 44, 45].map((id) => line(id, `• Synthetic duty ${id}.`, { number: "•" }))]),
+  ],
+};
+const TOBE: TobeDocument[] = [
+  { id: 50, doc_no: "WI-QA-0201", version: "1.0", title: "Balance", kind: "WI", nodes: [{ id: 2, parent_id: null, path: "ch2", level: "chapter", label: "Chapter 2", title: "Weighing", title_fallback: false, is_section: true, n_lines: 1, head_text: "" }] },
+];
+const stateOf = (id: number): GroupState => ({ id, document_id: 1, state: "unassigned", targets: [], line_targets: null });
+const mappings = (revision: number, document: AsisDocument = DOC): Mappings => {
+  const groups = document.groups.map((item) => stateOf(item.id));
+  return { revision, rows: [], documents: [{ id: 1, targets: [] }], groups, axis_undecided_asis: 0, progress: { groups: groups.length, assigned: 0, split: 0, partial: 0, unassigned: groups.length } };
+};
+/** 손질이 받아들여진 응답 - 바뀐 문서와 새 revision */
+const applied = (revision: number, document: AsisDocument): AsisEditResult => ({ applied: true, changed: true, revision, document, moved_mappings: [], question: null });
+const editCalls = () => editApi.postAsisEdit.mock.calls.map(([, body]) => body as AsisEditInput & { revision: number; base_edit_id: number | null });
+
+let root: Root;
+let host: HTMLElement;
+const find = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+const groupIds = () => [...host.querySelectorAll<HTMLElement>(".asg-group")].map((el) => Number(el.dataset.testid?.replace("assign-group-", "")));
+const flush = () => act(async () => {
+  for (let turn = 0; turn < 6; turn += 1) await Promise.resolve();
+});
+const click = (testId: string, init: MouseEventInit = {}) => act(async () => find(testId)?.dispatchEvent(new MouseEvent("click", { bubbles: true, ...init })));
+const rightClick = (testId: string) => act(async () => find(testId)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+const press = (code: string, key: string, init: KeyboardEventInit = {}) => act(async () => {
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key, code, bubbles: true, cancelable: true, ...init }));
+});
+async function type(testId: string, value: string) {
+  const input = find(testId) as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+async function mount() {
+  await act(async () => {
+    root.render(createElement(LangProvider, null, createElement(AssignBoard, { bundleId: BUNDLE_ID })));
+  });
+  await flush();
+}
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  Element.prototype.scrollIntoView = vi.fn();
+  for (const mock of [...Object.values(api), ...Object.values(editApi)]) mock.mockReset();
+  api.getBundleAsis.mockResolvedValue({ documents: [DOC] });
+  api.getBundleTobe.mockResolvedValue({ documents: TOBE });
+  api.getBundleMappings.mockResolvedValue(mappings(5));
+  api.listJustificationPhrases.mockResolvedValue({ phrases: [] });
+  api.getRecommendations.mockResolvedValue({ items: [], axis_relaxed: false, ai: { state: "off" } });
+  clearBundleStore();
+  putBundle(BUNDLE);
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+describe("As-is edit tools on the assign board", () => {
+  it("the ⚠ chip shows both lines and Not a group start on the earlier line takes the group away", async () => {
+    await mount();
+    expect(find("assign-group-103-break")?.dataset.count).toBe("1"); // 서버가 센 ⚠만 그린다
+    expect(find("assign-group-104-break")).toBeNull();
+    expect(find("assign-break-notice")?.dataset.count).toBe("1");
+    const merged: AsisDocument = { ...DOC, last_edit_id: 9, groups: [group(101, "(front)", [...DOC.groups[0].lines, line(21, "15.0", { kind: "cell", table_index: 0, key_start: "" })]), { ...DOC.groups[2], breaks: undefined }, DOC.groups[3]] };
+    editApi.postAsisEdit.mockResolvedValue(applied(6, merged));
+    api.getBundleMappings.mockResolvedValue(mappings(6, merged));
+
+    await click("assign-group-103-break");
+    expect(find("assign-break-prev-text")?.textContent).toBe("15.0");
+    expect(find("assign-break-here-text")?.textContent).toBe("1. Purpose");
+    expect(find("assign-break-prev-close-table")).not.toBeNull(); // 표 안 줄이면 표째 도구도 있다
+    await click("assign-break-prev-close");
+    await flush();
+
+    expect(editCalls()).toEqual([{ document_id: 1, line_ids: [21], op: "key_start", value: "", revision: 5, base_edit_id: null }]);
+    expect(groupIds()).toEqual([101, 103, 104]); // 묶음 수가 하나 줄었다
+    expect(find("assign-group-103-break")).toBeNull();
+    expect(find("assign-break-notice")).toBeNull();
+    expect(api.getBundleMappings).toHaveBeenCalledTimes(2); // 묶음 상태는 서버가 다시 푼 값을 읽는다
+    expect(find("assign-break-dialog")).toBeNull();
+  });
+
+  it("a Shift range of lines goes to a group as a span, and Ctrl+Z undoes the edit before the mapping save", async () => {
+    await mount();
+    api.saveMappings.mockResolvedValue({ revision: 6, changed: true, rows_changed: [], rows_deleted: [], documents: [], groups: [] } satisfies MappingWrite);
+    await click("assign-group-104");
+    await press("KeyD", "d"); // 매핑 저장 하나(Deleted)
+    await flush();
+    const moved: AsisDocument = { ...DOC, last_edit_id: 12, groups: [...DOC.groups.slice(0, 3), group(104, "4.1", DOC.groups[3].lines.slice(0, 3)), group(105, "4.3", DOC.groups[3].lines.slice(3).map((item) => ({ ...item, key_pin: "4.3" })))] };
+    editApi.postAsisEdit.mockResolvedValue(applied(7, moved));
+    api.getBundleMappings.mockResolvedValue(mappings(7, moved));
+
+    await click("assign-group-104-toggle");
+    await click("assign-line-43");
+    await click("assign-line-45", { shiftKey: true });
+    await rightClick("assign-line-44"); // 고른 범위 위에서 메뉴를 연다 - 고름은 그대로다
+    expect(host.querySelectorAll(".asg-line[data-selected]")).toHaveLength(3);
+    await click("assign-edit-line-move");
+    expect(find("assign-key-dialog")?.textContent).toContain("Lines · 3");
+    expect(find("assign-key-confirm")?.hasAttribute("disabled")).toBe(true); // 빈 열쇠로는 보내지 않는다
+    await type("assign-key-input", " 4.3 ");
+    await click("assign-key-confirm");
+    await flush();
+
+    expect(editCalls()).toEqual([{ document_id: 1, line_ids: [43, 45], span: true, op: "key_pin", value: "4.3", revision: 6, base_edit_id: null }]);
+    expect(groupIds()).toEqual([101, 102, 103, 104, 105]);
+    expect(find("assign-line-43")).toBeNull(); // 옮긴 줄은 새 묶음으로 갔다(펼친 묶음 104에는 없다)
+
+    editApi.undoAsisEdit.mockResolvedValue(applied(8, { ...DOC, last_edit_id: null }));
+    api.getBundleMappings.mockResolvedValue(mappings(8));
+    api.undoMappings.mockResolvedValue({ revision: 9, changed: true, rows_changed: [], rows_deleted: [], documents: [], groups: [] } satisfies MappingWrite);
+    await press("KeyZ", "z", { ctrlKey: true });
+    await flush();
+
+    // 마지막 쓰기가 손질이라 손질을 되돌린다 - 그 문서의 마지막 손질 id를 싣는다
+    expect(editApi.undoAsisEdit.mock.calls.map(([, body]) => body)).toEqual([{ revision: 7, document_id: 1, base_edit_id: 12 }]);
+    expect(api.undoMappings).not.toHaveBeenCalled();
+    expect(groupIds()).toEqual([101, 102, 103, 104]);
+
+    await press("KeyZ", "z", { ctrlKey: true });
+    await flush();
+    expect(api.undoMappings).toHaveBeenCalledTimes(1); // 그 앞의 쓰기는 매핑 저장이다
+    expect(editApi.undoAsisEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it("an edit that would move an assignment asks first and is sent again with confirm", async () => {
+    await mount();
+    const asked: AsisEditResult = {
+      applied: false, changed: true, revision: 5, document: null, question: null,
+      moved_mappings: [{ from_key: "15.0", to_key: "(front)", mode: "moved", lines: 0, targets: [{ kind: "node", node_id: 2 }] }],
+    };
+    editApi.postAsisEdit.mockResolvedValueOnce(asked).mockResolvedValueOnce(applied(6, { ...DOC, last_edit_id: 3 }));
+
+    await rightClick("assign-group-102");
+    await click("assign-edit-group-not-start");
+    await flush();
+
+    expect(find("assign-moved-15.0")?.textContent).toBe("Group 15.0's assignment (→ WI-QA-0201 › Chapter 2) moves to group (front), where its first line goes.");
+    expect(api.getBundleMappings).toHaveBeenCalledTimes(1); // 쓰지 않았으니 다시 읽지 않는다
+    await click("assign-edit-confirm-confirm");
+    await flush();
+
+    expect(editCalls().map((call) => [call.group_ids, call.op, call.value, call.confirm])).toEqual([[[102], "key_start", "", undefined], [[102], "key_start", "", true]]);
+    expect(editCalls()[1].base_edit_id).toBeNull();
+    expect(find("assign-edit-confirm")).toBeNull();
+  });
+
+  it("a table head row carries the table tools, and an edit that changes nothing only tells", async () => {
+    await mount();
+    editApi.postAsisEdit.mockResolvedValue({ applied: true, changed: false, revision: 5, document: DOC, moved_mappings: [], question: null } satisfies AsisEditResult);
+    await click("assign-group-101-toggle");
+    expect(find("assign-table-0")?.textContent).toBe("Table 2 × 2 · Paragraphs");
+
+    await click("assign-table-0-menu");
+    expect(find("assign-edit-table-start")).toBeNull(); // 표 전체에는 "여기서 시작"이 없다
+    expect(find("assign-edit-table-read-rows")).not.toBeNull();
+    expect(find("assign-edit-table-read-heading")).toBeNull(); // 띠 표가 아니다
+    await click("assign-edit-table-read-rows");
+    await flush();
+
+    expect(editCalls()).toEqual([{ document_id: 1, table_index: 0, op: "read_as", value: "rows", revision: 5, base_edit_id: null }]);
+    expect(listToasts().some((toast) => toast.text === "Nothing to change there.")).toBe(true);
+    expect(api.getBundleMappings).toHaveBeenCalledTimes(1);
+  });
+
+  it("Split sends the caret place, Join sends the line and its next, and the document menu undoes its last edit", async () => {
+    api.getBundleAsis.mockResolvedValue({ documents: [{ ...DOC, last_edit_id: 4 }] });
+    await mount();
+    editApi.postAsisEdit.mockResolvedValue(applied(6, { ...DOC, last_edit_id: 5 }));
+    editApi.undoAsisEdit.mockResolvedValue(applied(7, { ...DOC, last_edit_id: 4 }));
+    api.getBundleMappings.mockResolvedValue(mappings(6)); // 손질 뒤에 다시 읽는 매핑은 새 revision이다
+    await click("assign-group-103-toggle");
+
+    await rightClick("assign-line-31");
+    await click("assign-edit-line-split");
+    expect(find("assign-split-confirm")?.hasAttribute("disabled")).toBe(true); // 자리를 고르기 전
+    const text = find("assign-split-text") as HTMLTextAreaElement;
+    await act(async () => {
+      text.setSelectionRange(5, 5);
+      text.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(find("assign-split-front")?.textContent).toBe("This");
+    expect(find("assign-split-back")?.textContent).toBe("procedure defines the use.");
+    await click("assign-split-confirm");
+    await flush();
+    await rightClick("assign-line-30");
+    await click("assign-edit-line-join");
+    await flush();
+    await click("assign-doc-1-menu");
+    await click("assign-edit-document-undo");
+    await flush();
+
+    expect(editCalls().map((call) => [call.op, call.line_ids, call.at, call.base_edit_id])).toEqual([["split", [31], 5, 4], ["join", [30, 31], undefined, 5]]);
+    expect(editApi.undoAsisEdit.mock.calls.map(([, body]) => body)).toEqual([{ revision: 6, document_id: 1, base_edit_id: 5 }]);
+  });
+
+  it("Hidden lines reads the As-is again with the other language and noise, dimmed with their own menu", async () => {
+    await mount();
+    const hidden: AsisDocument = {
+      ...DOC,
+      groups: [group(103, "1", [line(30, "1. Purpose"), line(32, "목적", { lang: "ko", hidden: true })])],
+      ungrouped_lines: [line(10, "Contents ..... 3", { hidden: true, is_noise: true, noise_kind: "toc", part: "body" })],
+    };
+    api.getBundleAsis.mockResolvedValue({ documents: [hidden] });
+    api.getBundleMappings.mockResolvedValue(mappings(5, hidden));
+    editApi.postAsisEdit.mockResolvedValue(applied(6, hidden));
+
+    await click("assign-asis-hidden");
+    await flush();
+    expect(api.getBundleAsis.mock.calls.at(-1)?.[2]).toBe(true);
+    expect(find("assign-asis-hidden")?.getAttribute("aria-pressed")).toBe("true");
+    expect(find("assign-doc-1-ungrouped")?.textContent).toContain("Contents ..... 3");
+
+    await click("assign-group-103-toggle");
+    expect(find("assign-line-32")?.dataset.hidden).toBe("");
+    await click("assign-line-10-menu");
+    expect(find("assign-edit-line-split")).toBeNull(); // 숨은 줄은 언어 · 잡음만 고친다
+    await click("assign-edit-line-noise");
+    await flush();
+
+    expect(editCalls()).toEqual([{ document_id: 1, line_ids: [10], op: "noise", value: false, revision: 5, base_edit_id: null }]);
+    expect(editApi.postAsisEdit.mock.calls[0][2]).toBe(true); // 응답의 문서도 숨은 줄 보기로 받는다
+  });
+});

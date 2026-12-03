@@ -1,0 +1,303 @@
+// As-is 손질 도구 - 왼쪽 칸 메뉴(오른쪽 클릭 · 줄 끝 ⋯)의 항목과 그 창들을 한데 묶는다. 묶음 우회 도구(Start group here · Not a group start ·
+// Move to group · Reset grouping), 줄 다듬기(Split · Join with next · Language · noise), 표 읽기(Read table as · Back to band table), 문서 메뉴의
+// 손질 되돌리기 · 문단 Excel. 손질은 배정 화면의 쓰기 줄에 서서 나가고(lib/use-assign-queue.ts), 확인이 필요하다는 답이 오면 확인 창을 띄워 다시 보낸다.
+"use client";
+
+import { Ban, CornerDownRight, Download, EyeOff, Eye, FileSpreadsheet, Languages, Link2, MoveRight, RotateCcw, Rows3, Scissors, Undo2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
+
+import { BreakDialog, EditConfirm, ExcelDialog, KeyDialog, SplitDialog } from "@/components/assign/asis-edit-dialogs";
+import { showToast } from "@/components/ui/toast";
+import { applyParagraphExcel, downloadParagraphExcel, previewParagraphExcel, type AsisEditInput, type AsisEditResult, type AsisEditTarget, type LineLang } from "@/lib/api-asis-edit";
+import type { AsisBreak, AsisDocument, AsisGroup, TableReadAs } from "@/lib/api-assign";
+import { humanizeApiError } from "@/lib/api-errors";
+import {
+  buildSubjectTarget,
+  countEditTarget,
+  findLineTable,
+  findSubjectFirstLine,
+  listGroupKeys,
+  listJoinLines,
+  listReadChoices,
+  readBreakSides,
+  readDefaultKey,
+  type BreakSide,
+  type EditSubject,
+} from "@/lib/asis-edit-model";
+import type { AssignCommand, NodeIndex, PickState } from "@/lib/assign-model";
+import { useI18n } from "@/lib/i18n";
+import { saveBlob } from "@/lib/save-file";
+
+type Dialog =
+  | { kind: "key"; mode: "start" | "move"; document: AsisDocument; target: AsisEditTarget; initial: string }
+  | { kind: "split"; document: AsisDocument; lineId: number; text: string }
+  | { kind: "break"; document: AsisDocument; group: AsisGroup; found: AsisBreak }
+  | { kind: "confirm"; input: AsisEditInput; result: AsisEditResult }
+  | { kind: "excel" };
+
+interface AsisEditArgs {
+  bundleId: number;
+  pick: PickState;
+  nodeIndex: NodeIndex;
+  /** 쓰기가 줄 서 있다 - 문단 Excel 되받기는 줄이 빌 때만 쓴다 */
+  isBusy: boolean;
+  enqueue: (command: AssignCommand) => void;
+  readRevision: () => number | null;
+  reload: () => Promise<void>;
+}
+
+export interface AsisEditTools {
+  /** 그 대상의 메뉴에 더할 손질 항목(`.menu-item` 단추들) - close는 메뉴를 닫는다 */
+  renderMenuItems: (subject: EditSubject, close: () => void) => ReactNode;
+  /** 묶음 머리의 ⚠ - 두 줄을 나란히 보이고 도구를 고른다 */
+  openBreak: (document: AsisDocument, group: AsisGroup) => void;
+  /** 손질 응답 - 확인이 필요하면 확인 창을, 바뀐 것이 없으면 알림을 띄운다 */
+  handleResult: (result: AsisEditResult, command: AssignCommand) => void;
+  openExcelImport: () => void;
+  /** 문단 Excel을 받는다 - 문서를 주지 않으면 묶음의 As-is 전부 */
+  downloadExcel: (document: AsisDocument | null) => void;
+  dialogs: ReactNode;
+}
+
+const LANGS: readonly LineLang[] = ["ko", "en", "neutral"];
+const READ_ICON: Record<TableReadAs, typeof Rows3> = { paragraphs: Rows3, rows: Rows3, heading: CornerDownRight };
+
+export function useAsisEdit({ bundleId, pick, nodeIndex, isBusy, enqueue, readRevision, reload }: AsisEditArgs): AsisEditTools {
+  const { t } = useI18n();
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+
+  const send = (document: AsisDocument, target: AsisEditTarget, rest: Omit<AsisEditInput, "document_id" | keyof AsisEditTarget>) => {
+    enqueue({ type: "asis_edit", input: { document_id: document.id, ...target, ...rest } });
+  };
+
+  const describeScope = (target: AsisEditTarget) => {
+    const scope = countEditTarget(target, pick);
+    return t(`assign.edit.scope.${scope.kind}`, { n: scope.n });
+  };
+
+  const downloadExcel = (document: AsisDocument | null) => {
+    downloadParagraphExcel(bundleId, document?.id ?? null, "paragraphs.xlsx")
+      .then(({ blob, fileName }) => saveBlob(blob, fileName))
+      .catch((error: unknown) => showToast(humanizeApiError(error, t), "error"));
+  };
+
+  function renderMenuItems(subject: EditSubject, close: () => void): ReactNode {
+    const testId = `assign-edit-${subject.kind}`;
+    const run = (action: () => void) => () => {
+      close();
+      action();
+    };
+    if (subject.kind === "document") {
+      const { document } = subject;
+      return (
+        <>
+          <div className="menu-sep" role="separator" />
+          <div className="menu-label">{t("assign.edit.menu")}</div>
+          <button type="button" role="menuitem" className="menu-item" disabled={document.last_edit_id === null} data-testid={`${testId}-undo`} onClick={run(() => enqueue({ type: "asis_undo", documentId: document.id }))}>
+            <Undo2 size={14} strokeWidth={1.5} aria-hidden />
+            <span className="flex-1">{t("assign.edit.undoLast")}</span>
+          </button>
+          <button type="button" role="menuitem" className="menu-item" data-testid={`${testId}-excel-download`} onClick={run(() => downloadExcel(document))}>
+            <Download size={14} strokeWidth={1.5} aria-hidden />
+            <span className="flex-1">{t("assign.edit.excelDownload")}</span>
+          </button>
+          <button type="button" role="menuitem" className="menu-item" data-testid={`${testId}-excel-import`} onClick={run(() => setDialog({ kind: "excel" }))}>
+            <FileSpreadsheet size={14} strokeWidth={1.5} aria-hidden />
+            <span className="flex-1">{t("assign.edit.excelImport")}</span>
+          </button>
+        </>
+      );
+    }
+    const target = buildSubjectTarget(subject, pick);
+    if (target === null) return null;
+    const { document } = subject;
+    const line = subject.kind === "line" ? subject.line : null;
+    const isShown = line !== null && line.hidden !== true && subject.kind === "line" && subject.group !== null;
+    // 표 도구는 표 머리 줄과, 띠 표(제목 줄 하나로 읽는 표)의 제목 줄이 갖는다
+    const table = subject.kind === "table" ? subject.table : line !== null ? findLineTable(line, document.tables) : undefined;
+    const readChoices = table !== undefined && (subject.kind === "table" || table.read_as === "heading") ? listReadChoices(table) : [];
+    const hasKey = line === null || line.key_start !== undefined || line.key_pin !== undefined || pick.lines.length > 1;
+    return (
+      <>
+        <div className="menu-sep" role="separator" />
+        <div className="menu-label">{t(subject.kind === "table" ? "assign.edit.menuTable" : "assign.edit.menu")}</div>
+        {subject.kind !== "table" && (line === null || isShown) && (
+          <button
+            type="button"
+            role="menuitem"
+            className="menu-item"
+            data-testid={`${testId}-start`}
+            onClick={run(() => setDialog({ kind: "key", mode: "start", document, target, initial: readDefaultKey(findSubjectFirstLine(subject)) }))}
+          >
+            <CornerDownRight size={14} strokeWidth={1.5} aria-hidden />
+            <span className="flex-1">{t("assign.edit.startGroup")}</span>
+          </button>
+        )}
+        {(line === null || isShown) && (
+          <>
+            <button type="button" role="menuitem" className="menu-item" data-testid={`${testId}-not-start`} onClick={run(() => send(document, target, { op: "key_start", value: "" }))}>
+              <Ban size={14} strokeWidth={1.5} aria-hidden />
+              <span className="flex-1">{t("assign.edit.notStart")}</span>
+            </button>
+            <button type="button" role="menuitem" className="menu-item" data-testid={`${testId}-move`} onClick={run(() => setDialog({ kind: "key", mode: "move", document, target, initial: "" }))}>
+              <MoveRight size={14} strokeWidth={1.5} aria-hidden />
+              <span className="flex-1">{t("assign.edit.moveToGroup")}</span>
+            </button>
+          </>
+        )}
+        <button type="button" role="menuitem" className="menu-item" disabled={!hasKey} data-testid={`${testId}-reset`} onClick={run(() => send(document, target, { op: "reset" }))}>
+          <RotateCcw size={14} strokeWidth={1.5} aria-hidden />
+          <span className="flex-1">{t("assign.edit.reset")}</span>
+        </button>
+        {line !== null && (
+          <>
+            <div className="menu-sep" role="separator" />
+            {isShown && line.is_content !== false && (
+              <>
+                <button type="button" role="menuitem" className="menu-item" data-testid={`${testId}-split`} onClick={run(() => setDialog({ kind: "split", document, lineId: line.id, text: line.text }))}>
+                  <Scissors size={14} strokeWidth={1.5} aria-hidden />
+                  <span className="flex-1">{t("assign.edit.split")}</span>
+                </button>
+                <button type="button" role="menuitem" className="menu-item" data-testid={`${testId}-join`} onClick={run(() => send(document, { line_ids: listJoinLines(subject) }, { op: "join" }))}>
+                  <Link2 size={14} strokeWidth={1.5} aria-hidden />
+                  <span className="flex-1">{t("assign.edit.join")}</span>
+                </button>
+              </>
+            )}
+            {LANGS.map((lang) => (
+              <button key={lang} type="button" role="menuitem" className="menu-item" disabled={line.lang === lang} data-testid={`${testId}-lang-${lang}`} onClick={run(() => send(document, target, { op: "lang", value: lang }))}>
+                <Languages size={14} strokeWidth={1.5} aria-hidden />
+                <span className="flex-1">{t(`assign.edit.lang.${lang}`)}</span>
+              </button>
+            ))}
+          </>
+        )}
+        <button
+          type="button"
+          role="menuitem"
+          className="menu-item"
+          data-testid={`${testId}-noise`}
+          onClick={run(() => send(document, target, { op: "noise", value: line === null ? true : line.is_noise !== true }))}
+        >
+          {line?.is_noise === true ? <Eye size={14} strokeWidth={1.5} aria-hidden /> : <EyeOff size={14} strokeWidth={1.5} aria-hidden />}
+          <span className="flex-1">{t(line?.is_noise === true ? "assign.edit.notNoise" : "assign.edit.markNoise")}</span>
+        </button>
+        {table !== undefined &&
+          readChoices.map((mode) => {
+            const Icon = READ_ICON[mode];
+            return (
+              <button key={mode} type="button" role="menuitem" className="menu-item" data-testid={`${testId}-read-${mode}`} onClick={run(() => send(document, { table_index: table.index }, { op: "read_as", value: mode }))}>
+                <Icon size={14} strokeWidth={1.5} aria-hidden />
+                <span className="flex-1">{t(`assign.edit.readAs.${mode}`)}</span>
+              </button>
+            );
+          })}
+      </>
+    );
+  }
+
+  function handleResult(result: AsisEditResult, command: AssignCommand) {
+    if (command.type !== "asis_edit") return;
+    if (!result.applied) setDialog({ kind: "confirm", input: command.input, result });
+    else if (!result.changed) showToast(t("assign.edit.nothing"), "info");
+  }
+
+  function renderDialog(): ReactNode {
+    if (dialog === null) return null;
+    const close = () => setDialog(null);
+    if (dialog.kind === "key") {
+      return (
+        <KeyDialog
+          mode={dialog.mode}
+          initial={dialog.initial}
+          keys={listGroupKeys(dialog.document)}
+          scope={describeScope(dialog.target)}
+          onClose={close}
+          onSubmit={(key) => {
+            close();
+            send(dialog.document, dialog.target, { op: dialog.mode === "start" ? "key_start" : "key_pin", value: key });
+          }}
+        />
+      );
+    }
+    if (dialog.kind === "split") {
+      return (
+        <SplitDialog
+          text={dialog.text}
+          onClose={close}
+          onSubmit={(at) => {
+            close();
+            send(dialog.document, { line_ids: [dialog.lineId] }, { op: "split", at });
+          }}
+        />
+      );
+    }
+    if (dialog.kind === "break") {
+      const { document } = dialog;
+      const { prev, here } = readBreakSides(dialog.group, dialog.found);
+      const lineOf = (side: BreakSide): AsisEditTarget => ({ line_ids: [side.lineId] });
+      return (
+        <BreakDialog
+          prev={prev}
+          here={here}
+          onClose={close}
+          onStart={(side) => setDialog({ kind: "key", mode: "start", document, target: lineOf(side), initial: readDefaultKey({ number: side.key }) })}
+          onMove={(side) => setDialog({ kind: "key", mode: "move", document, target: lineOf(side), initial: "" })}
+          onNotStart={(side, wholeTable) => {
+            close();
+            send(document, wholeTable && side.tableIndex !== null ? { table_index: side.tableIndex } : lineOf(side), { op: "key_start", value: "" });
+          }}
+          onDismiss={() => {
+            close();
+            send(document, lineOf(here), { op: "dismiss", value: true });
+          }}
+        />
+      );
+    }
+    if (dialog.kind === "confirm") {
+      return (
+        <EditConfirm
+          moved={dialog.result.moved_mappings}
+          question={dialog.result.question}
+          nodeIndex={nodeIndex}
+          onClose={close}
+          onConfirm={(keep) => {
+            close();
+            enqueue({ type: "asis_edit", input: { ...dialog.input, confirm: true, ...(keep === undefined ? {} : { keep }) } });
+          }}
+        />
+      );
+    }
+    return (
+      <ExcelDialog
+        nodeIndex={nodeIndex}
+        isBusy={isBusy}
+        onClose={close}
+        onPreview={(file) => previewParagraphExcel(bundleId, file)}
+        onApply={async (file) => {
+          const revision = readRevision();
+          if (revision === null) throw new Error("mappings are not loaded");
+          try {
+            await applyParagraphExcel(bundleId, file, revision);
+            showToast(t("assign.edit.excelApplied"));
+          } finally {
+            // 받아들여졌든 거절됐든 묶음이 바뀌었을 수 있다 - 세 읽기를 다시 한다
+            await reload();
+          }
+        }}
+      />
+    );
+  }
+
+  return {
+    renderMenuItems,
+    openBreak: (document, group) => {
+      const found = group.breaks?.[0];
+      if (found !== undefined) setDialog({ kind: "break", document, group, found });
+    },
+    handleResult,
+    openExcelImport: () => setDialog({ kind: "excel" }),
+    downloadExcel,
+    dialogs: renderDialog(),
+  };
+}
