@@ -22,3 +22,5 @@ NUMBER_SOURCES = ("auto", "typed", "cell", "pair")
 # 표 읽는 방식 — paragraphs(칸 안 문단마다 한 줄) · rows(행마다 한 줄, 칸 글을 " | "로 이음) · heading(띠 표, 제목 줄 하나)
 TABLE_READ_AS = ("paragraphs", "rows", "heading")
 FRONT_KEY = "(front)"  # 첫 여는 번호 앞 줄들의 묶음 열쇠
+# 본문 흐름 밖의 쪽 머리 · 꼬리 — 추출기가 본문 뒤에 읽어 둔다. 묶음에 들지 않는다(문서 끝 묶음에 붙거나 그 안 "1.0" 칸이 묶음을 열지 않게)
+PAGE_PARTS = ("header", "footer")

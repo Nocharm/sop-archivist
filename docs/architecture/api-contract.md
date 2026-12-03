@@ -154,7 +154,7 @@ type DocumentWarning =
 
 ## 3. As-is 줄 · 번호 묶음 — `/api/bundles/{id}/asis`
 
-As-is 문서는 Ready가 되는 업로드 트랜잭션에서 줄로 쪼개지고(v1 쪼개기 규칙 2를 옮긴 `asis_lines.build_asis_line_rows`) 번호 묶음으로 묶인다(`asis_groups.derive_group_keys`). 묶음 열쇠는 번호 앞 세 마디(`7.4.1.2` → `7.4.1`)이고, 번호 없는 줄은 언어 · 표 안팎 · 표 깊이와 상관없이 문서 차례로 바로 앞 열쇠를 이어받는다. 첫 여는 번호 앞은 `(front)`. 같은 열쇠는 문서 어디에서 나와도 한 묶음이다(한/영 반쪽 문서도 `#2` 없음). 글머리표 · 지역 목록 번호(`1)` `a.` `가.` `(1)` `①`) · 칸 라벨(`A-1`)은 묶음을 열지 않는다. 잡음 줄(목차 · 표지 앞부분 · 개정 이력)은 어느 묶음에도 들지 않는다.
+As-is 문서는 Ready가 되는 업로드 트랜잭션에서 줄로 쪼개지고(v1 쪼개기 규칙 2를 옮긴 `asis_lines.build_asis_line_rows`) 번호 묶음으로 묶인다(`asis_groups.derive_group_keys`). 묶음 열쇠는 번호 앞 세 마디(`7.4.1.2` → `7.4.1`)이고, 번호 없는 줄은 언어 · 표 안팎 · 표 깊이와 상관없이 문서 차례로 바로 앞 열쇠를 이어받는다. 첫 여는 번호 앞은 `(front)`. 같은 열쇠는 문서 어디에서 나와도 한 묶음이다(한/영 반쪽 문서도 `#2` 없음). 글머리표 · 지역 목록 번호(`1)` `a.` `가.` `(1)` `①`) · 칸 라벨(`A-1`)은 묶음을 열지 않는다. 잡음 줄(목차 · 표지 앞부분 · 개정 이력)과 쪽 머리말 · 꼬리말 줄(추출기가 본문 뒤에 읽는다)은 어느 묶음에도 들지 않는다(`asis_groups.is_outside_flow`).
 
 | 경로 | 누가 | 입력 | 응답 |
 |---|---|---|---|
@@ -167,7 +167,7 @@ interface AsisDocument {
   version: string;
   title: string;
   groups: AsisGroup[];        // 문서 안 차례(열쇠가 처음 나온 자리)
-  noise_lines?: AsisLine[];   // with_hidden일 때만 — 어느 묶음에도 들지 않는 잡음 줄(hidden: true, noise_kind)
+  ungrouped_lines?: AsisLine[];   // with_hidden일 때만 — 어느 묶음에도 들지 않는 줄(잡음 · 머리말 · 꼬리말, hidden: true, noise_kind · part)
 }
 
 interface AsisGroup {
@@ -189,12 +189,13 @@ interface AsisLine {
   xml_path: string;           // 첫 블록의 문서 안 자리
   lang_fallback?: true;       // 묶음에 출력 언어 줄이 없어 다른 언어로 대신 보인 줄
   hidden?: true;              // with_hidden일 때 기본 보기에서 빠지는 줄(다른 언어 · 잡음)
-  noise_kind?: "toc" | "front" | "history";     // noise_lines의 줄만
+  noise_kind?: "toc" | "front" | "history" | null;   // ungrouped_lines의 줄만
+  part?: "body" | "header" | "footer" | "footnote" | "endnote" | "textbox";   // ungrouped_lines의 줄만
 }
 ```
 
 - **보이는 줄**(`asis_groups.pick_visible_lines`): 묶음 출력 언어 줄과 `neutral` 줄. 묶음 안에 출력 언어 줄이 없고 다른 언어 줄만 있으면 그 묶음만 다른 언어로 보이고 줄에 `lang_fallback`이 붙는다(문서에 출력 언어 줄이 하나도 없으면 모든 묶음이 그렇다 — 문서 경고 `no_output_language_lines`와 같은 조건). 잡음 줄과 데이터 표 자리 줄(글 없음)은 늘 뺀다.
-- `with_hidden=1`: 묶음마다 다른 언어 줄을 문서 차례대로 끼워 싣고(`hidden: true`), 잡음 줄은 문서의 `noise_lines`에 싣는다. 다른 언어 보기를 켤 때 쓴다.
+- `with_hidden=1`: 묶음마다 다른 언어 줄을 문서 차례대로 끼워 싣고(`hidden: true`), 어느 묶음에도 들지 않는 줄(잡음 · 머리말 · 꼬리말)은 문서의 `ungrouped_lines`에 싣는다. 다른 언어 보기를 켤 때 쓴다.
 - 문서 줄(`Document.counts`)의 `{lines, groups}`가 같은 묶음 표를 센다.
 - 최악 합성 묶음(As-is 약 7,200줄 · 묶음 1,310개, `scripts/synthetic_worst.py`)에서 로컬 sqlite 기준 약 0.08초 · 0.9MB(`with_hidden` 약 0.09초 · 1.7MB) — `tests/test_asis_scale.py`(slow)가 500ms · 5MB를 지킨다.
 

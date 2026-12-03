@@ -266,6 +266,7 @@ class AsisLineDraft:
     """asis_lines 한 행이 될 값 — spans는 [[블록 seq, 시작, 끝], …], icon_tokens는 [{at, md5}]."""
 
     kind: str
+    part: str
     lang: str
     text: str
     number: str | None
@@ -301,15 +302,20 @@ class AsisBuild:
 
 
 def build_asis_lines(
-    blocks: Sequence[SourceBlock], tables: Sequence[SourceTable], layout: str, image_md5s: Mapping[int, str]
+    blocks: Sequence[SourceBlock], tables: Sequence[SourceTable], layout: str, image_md5s: Mapping[int, str],
+    *, read_rows: bool = True,
 ) -> AsisBuild:
-    """추출 결과 → As-is 줄과 표 읽기 처음 값. image_md5s는 그림 블록 seq → 그림 MD5(doc_images가 있는 그림만)."""
+    """추출 결과 → As-is 줄과 표 읽기 처음 값. image_md5s는 그림 블록 seq → 그림 MD5(doc_images가 있는 그림만).
+
+    read_rows가 거짓이면 rows 표도 칸 줄 그대로 둔다 — v1 줄로 잰 숫자(01-evidence §11)와 견주는 점검 도구(check_group_keys)가 쓴다.
+    """
     drafts, rows = run_v1_line_rows(blocks, tables, layout)
     by_seq = {block.seq: block for block in blocks}
     lines = [_convert_row(draft, row, by_seq) for draft, row in zip(drafts, rows, strict=True)]
     _attach_icon_tokens(lines, blocks, image_md5s)
     table_drafts = _build_table_drafts(blocks, tables, build_source_inputs(blocks, tables).bands)
-    lines = _merge_row_tables(lines, {table.table_index for table in table_drafts if table.read_as == READ_ROWS})
+    if read_rows:
+        lines = _merge_row_tables(lines, {table.table_index for table in table_drafts if table.read_as == READ_ROWS})
     for line in lines:
         line.opener = find_opener(line)
     return AsisBuild(lines=lines, tables=table_drafts)
@@ -328,7 +334,7 @@ def _convert_row(draft: UnitDraft, row: Mapping[str, object], by_seq: Mapping[in
     noise_kind = row["noise_kind"]
     number = row["number_read"]
     return AsisLineDraft(
-        kind=_KIND_NAMES.get(draft.kind, draft.kind), lang=lang, text=str(row["text"]),
+        kind=_KIND_NAMES.get(draft.kind, draft.kind), part=block.part, lang=lang, text=str(row["text"]),
         number=str(number) if number is not None else None, number_hidden_len=int(row["number_len"]),
         number_source=str(row["number_source"]) if row["number_source"] is not None else None,
         is_noise=noise_kind is not None, noise_kind=str(noise_kind) if noise_kind is not None else None, is_ref=is_ref,
@@ -439,7 +445,7 @@ def _merge_row_tables(lines: list[AsisLineDraft], row_tables: Collection[int]) -
         row = rows.get(key)
         if row is None:
             row = rows[key] = AsisLineDraft(
-                kind=line.kind, lang=line.lang, text=line.text, number=line.number,
+                kind=line.kind, part=line.part, lang=line.lang, text=line.text, number=line.number,
                 number_hidden_len=line.number_hidden_len, number_source=line.number_source, is_noise=line.is_noise,
                 noise_kind=line.noise_kind, is_ref=line.is_ref, block_seq=line.block_seq, xml_path=line.xml_path,
                 table_index=line.table_index, row_index=line.row_index, col_index=None, spans=list(line.spans),

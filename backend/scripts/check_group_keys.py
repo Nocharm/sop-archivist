@@ -1,6 +1,6 @@
 """실사례 묶음 열쇠 점검(N3-R10, 로컬 전용) — As-is docx 폴더와 정답표 xlsx로 앱 묶음 열쇠가 사람 As-is Step과 맞는 비율을 잰다.
 
-줄 만들기(asis_lines.build_asis_lines) → 묶음 열쇠(asis_groups.plan_groups)를 앱과 똑같이 돌리고, 정답표 줄을 앱 줄에 글로 맞춰
+줄 만들기(asis_lines.build_asis_lines — 표는 v1처럼 칸 줄 그대로) → 묶음 열쇠(asis_groups.plan_groups)를 앱과 똑같이 돌리고, 정답표 줄을 앱 줄에 글로 맞춰
 (01-evidence §11.1: 번호 · 기호 · 공백을 뗀 글이 같은 줄을 먼저, 15자가 넘으면 서로 포함하는 줄도, 앞에서부터 차례로) 정답 Step의
 앞 세 마디(build_group_key)와 견준다. **숫자만 찍는다** — 글 · 문서 번호 · 파일 이름은 찍지 않는다(G11). 자료는 저장소에 넣지 않고
 경로로만 받는다. R1이나 R3을 고친 브랜치는 머지 전에 사람이 이 PC에서 돌려 01-evidence §11.3 규칙 F 숫자보다 낮지 않은지 본다.
@@ -107,7 +107,8 @@ def read_doc_keys(data: bytes) -> tuple[list[AsisLineDraft], list[str | None]]:
     layout = detect_language_layout(
         result.blocks, has_language_halves=result.has_language_halves, rule=LAYOUT_RULE, split_lines=True
     )
-    lines = build_asis_lines(result.blocks, result.tables, layout, {}).lines
+    # 표는 칸 줄 그대로(rows로 잇지 않는다) — 01-evidence §11 숫자가 v1 줄로 잰 것이라 같은 줄로 견준다
+    lines = build_asis_lines(result.blocks, result.tables, layout, {}, read_rows=False).lines
     keys: list[str | None] = [None] * len(lines)
     for plan in plan_groups(lines, "en"):  # 열쇠는 출력 언어와 상관없다 — 내용 줄 수만 달라진다
         for index in plan.line_indices:

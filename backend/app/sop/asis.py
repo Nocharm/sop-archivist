@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop.asis_groups import GroupPlan, pick_visible_lines, plan_groups
+from app.sop.asis_groups import UNSHOWN_KINDS, GroupPlan, pick_visible_lines, plan_groups
 from app.sop.asis_lines import AsisBuild
 from app.sop.constants import ASIS_SIDE
 from app.sop.models import AsisGroup, AsisLine, AsisTable, Bundle, Document
@@ -38,7 +38,8 @@ async def write_asis_build(session: AsyncSession, document_id: int, build: AsisB
         insert(AsisLine).returning(AsisLine.id, sort_by_parameter_order=True),
         [
             {
-                "document_id": document_id, "order_index": order_index, "kind": line.kind, "lang": line.lang,
+                "document_id": document_id, "order_index": order_index, "part": line.part, "kind": line.kind,
+                "lang": line.lang,
                 "text": line.text, "number": line.number, "number_hidden_len": line.number_hidden_len,
                 "number_source": line.number_source, "group_id": group_of.get(order_index), "is_noise": line.is_noise,
                 "noise_kind": line.noise_kind, "is_ref": line.is_ref, "block_seq": line.block_seq,
@@ -135,7 +136,7 @@ async def load_bundle_asis(session: AsyncSession, bundle: Bundle, *, with_hidden
     """묶음의 As-is 문서 전부를 한 번에(N3-R6) — 배정 화면 첫 그림이 이 응답 하나로 그려진다(G17).
 
     줄은 묶음 출력 언어로 보이는 것만(pick_visible_lines), 잡음과 표 자리 줄은 뺀다. with_hidden이면 묶음마다 다른 언어 줄도
-    싣고(`hidden: true`), 어느 묶음에도 들지 않는 잡음 줄은 문서의 `noise_lines`에 싣는다. 응답이 크므로 Pydantic 모델을 거치지
+    싣고(`hidden: true`), 어느 묶음에도 들지 않는 줄(잡음 · 쪽 머리 · 꼬리)은 문서의 `ungrouped_lines`에 싣는다. 응답이 크므로 Pydantic 모델을 거치지
     않고 dict로 짓는다 — 꼴은 api-contract.md §As-is.
     """
     documents = list(await session.execute(
@@ -153,7 +154,8 @@ async def load_bundle_asis(session: AsyncSession, bundle: Bundle, *, with_hidden
     )
     lines = await session.execute(
         select(
-            AsisLine.id, AsisLine.document_id, AsisLine.group_id, AsisLine.kind, AsisLine.lang, AsisLine.text,
+            AsisLine.id, AsisLine.document_id, AsisLine.group_id, AsisLine.part, AsisLine.kind, AsisLine.lang,
+            AsisLine.text,
             AsisLine.number, AsisLine.number_hidden_len, AsisLine.icon_tokens, AsisLine.is_noise, AsisLine.noise_kind,
             AsisLine.block_seq, AsisLine.xml_path,
         )
@@ -161,12 +163,12 @@ async def load_bundle_asis(session: AsyncSession, bundle: Bundle, *, with_hidden
         .order_by(AsisLine.document_id, AsisLine.order_index, AsisLine.id)
     )
     members: dict[int, list[Any]] = {}
-    noise: dict[int, list[Any]] = {}
+    ungrouped: dict[int, list[Any]] = {}
     for line in lines:
         if line.group_id is not None:
             members.setdefault(line.group_id, []).append(line)
-        elif line.is_noise:
-            noise.setdefault(line.document_id, []).append(line)
+        elif line.kind not in UNSHOWN_KINDS:
+            ungrouped.setdefault(line.document_id, []).append(line)
     groups_of: dict[int, list[dict[str, Any]]] = {}
     for group in groups:
         group_lines = members.get(group.id, [])
@@ -186,9 +188,9 @@ async def load_bundle_asis(session: AsyncSession, bundle: Bundle, *, with_hidden
             "groups": groups_of.get(document.id, []),
         }
         if with_hidden:
-            item["noise_lines"] = [
-                {**_build_line_out(line, fallback=False), "hidden": True, "noise_kind": line.noise_kind}
-                for line in noise.get(document.id, [])
+            item["ungrouped_lines"] = [
+                {**_build_line_out(line, fallback=False), "hidden": True, "noise_kind": line.noise_kind, "part": line.part}
+                for line in ungrouped.get(document.id, [])
             ]
         out.append(item)
     return {"documents": out}
@@ -211,7 +213,7 @@ def _merge_hidden(group_lines: Sequence[Any], shown_out: list[dict[str, Any]], s
     for line in group_lines:
         if line.id in by_id:
             merged.append(by_id[line.id])
-        elif line.kind != "table":
+        elif line.kind not in UNSHOWN_KINDS:
             merged.append({**_build_line_out(line, fallback=False), "hidden": True})
     return merged
 

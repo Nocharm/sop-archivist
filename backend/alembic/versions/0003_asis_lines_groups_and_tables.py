@@ -60,6 +60,7 @@ def upgrade() -> None:
     sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
     sa.Column('document_id', sa.Integer(), nullable=False),
     sa.Column('order_index', sa.Integer(), nullable=False),
+    sa.Column('part', sa.String(length=10), nullable=False),
     sa.Column('kind', sa.String(length=10), nullable=False),
     sa.Column('lang', sa.String(length=7), nullable=False),
     sa.Column('text', sa.Text(), nullable=False),
@@ -82,6 +83,7 @@ def upgrade() -> None:
     sa.CheckConstraint("lang IN ('ko', 'en', 'neutral')", name=op.f('ck_asis_lines_lang')),
     sa.CheckConstraint("noise_kind IN ('toc', 'front', 'history')", name=op.f('ck_asis_lines_noise_kind')),
     sa.CheckConstraint("number_source IN ('auto', 'typed', 'cell', 'pair')", name=op.f('ck_asis_lines_number_source')),
+    sa.CheckConstraint("part IN ('body', 'header', 'footer', 'footnote', 'endnote', 'textbox')", name=op.f('ck_asis_lines_part')),
     sa.ForeignKeyConstraint(['document_id'], ['documents.id'], name=op.f('fk_asis_lines_document_id_documents'), ondelete='CASCADE'),
     sa.ForeignKeyConstraint(['group_id'], ['asis_groups.id'], name=op.f('fk_asis_lines_group_id_asis_groups'), ondelete='SET NULL'),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_asis_lines'))

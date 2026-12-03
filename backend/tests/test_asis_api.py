@@ -15,7 +15,7 @@ from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from app.sop.models import AsisGroup, AsisLine, AsisTable
 from tests.access_helpers import add_grant, run_in_session
-from tests.docx_factory import build_docx, p
+from tests.docx_factory import build_docx, p, tbl
 from tests.golden.asis_cases import CASES
 from tests.sop_helpers import ADMIN, OUTSIDER, OWNER, create_bundle
 
@@ -134,10 +134,10 @@ def test_ac3_toc_front_and_history_lines_are_left_out_unless_asked(client: TestC
 
     shown = [text for lines in _groups(plain, document["id"]).values() for text in _texts(lines)]
     assert not any("........" in text or text in ("개정 이력", "New document", "목차") for text in shown)
-    noise = next(item for item in hidden["documents"] if item["id"] == document["id"])["noise_lines"]
+    noise = next(item for item in hidden["documents"] if item["id"] == document["id"])["ungrouped_lines"]
     assert {line["noise_kind"] for line in noise} == {"toc", "front", "history"}
-    assert all(line["hidden"] for line in noise)
-    assert "noise_lines" not in plain["documents"][0]
+    assert all(line["hidden"] and line["part"] == "body" for line in noise)
+    assert "ungrouped_lines" not in plain["documents"][0]
 
 
 def test_with_hidden_adds_other_language_lines_in_document_order(client: TestClient) -> None:
@@ -217,3 +217,20 @@ def test_rebuild_groups_keeps_ids_of_the_same_key_and_drops_lost_keys(client: Te
     assert after == {key: group_id for key, group_id in before.items() if key != "7.5"}
     groups = _groups(_get_asis(client, bundle["id"]), document["id"])
     assert _texts(groups["7.4.2"])[-1] == "7.5 합성 마무리"
+
+
+def test_page_header_and_footer_lines_are_ungrouped(client: TestClient) -> None:
+    bundle = create_bundle(client, output_lang="en")
+    data = build_docx(
+        p("7.1 Weigh the sample.") + p("Record the weight."), headers=[tbl([["SOP-QA-0101", "3.0"]])],
+        footers=[p("CONFIDENTIAL")],
+    )
+    document = _upload(client, bundle["id"], data, "SYNTHETIC_SOP-QA-0101 Header.docx")
+
+    plain = _groups(_get_asis(client, bundle["id"]), document["id"])
+    hidden = _get_asis(client, bundle["id"], hidden=True)["documents"][0]["ungrouped_lines"]
+
+    assert plain == {"7.1": plain["7.1"]} and _texts(plain["7.1"]) == ["7.1 Weigh the sample.", "Record the weight."]
+    assert [(line["part"], line["text"]) for line in hidden] == [
+        ("header", "SOP-QA-0101"), ("header", "3.0"), ("footer", "CONFIDENTIAL"),
+    ]

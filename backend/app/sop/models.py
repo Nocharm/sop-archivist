@@ -25,6 +25,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.models import Base, _now
 from app.sop.constants import (
     ASIS_LINE_KINDS,
+    BLOCK_PARTS,
     DOC_KINDS,
     DOC_SIDES,
     DOC_STATUSES,
@@ -280,11 +281,13 @@ class AsisLine(Base):
         CheckConstraint(_build_in_check("lang", LINE_LANGS), name="lang"),
         CheckConstraint(_build_in_check("number_source", NUMBER_SOURCES), name="number_source"),
         CheckConstraint(_build_in_check("noise_kind", NOISE_KINDS), name="noise_kind"),
+        CheckConstraint(_build_in_check("part", BLOCK_PARTS), name="part"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
     order_index: Mapped[int] = mapped_column(Integer)  # 문서 안 차례(0부터)
+    part: Mapped[str] = mapped_column(String(10))  # 첫 블록의 부분(본문 · 머리말 · 꼬리말 …) — 머리말 · 꼬리말은 묶음에 들지 않는다
     kind: Mapped[str] = mapped_column(String(10))
     lang: Mapped[str] = mapped_column(String(7))
     text: Mapped[str] = mapped_column(Text)  # 번호 포함 원문

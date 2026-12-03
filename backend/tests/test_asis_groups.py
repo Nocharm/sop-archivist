@@ -32,6 +32,7 @@ class Line:
     lang: str = "ko"
     is_noise: bool = False
     opener: str | None = None
+    part: str = "body"
 
 
 def _build(key: str) -> list[AsisLineDraft]:
@@ -93,7 +94,7 @@ def test_group_key_follows_the_group_depth(monkeypatch: pytest.MonkeyPatch) -> N
 
 def test_keys_flow_through_unnumbered_lines_and_start_at_front() -> None:
     keys = derive_group_keys([
-        KeyLine(None), KeyLine("7.4"), KeyLine(None), KeyLine("7.4.1"), KeyLine(None, is_noise=True), KeyLine(None),
+        KeyLine(None), KeyLine("7.4"), KeyLine(None), KeyLine("7.4.1"), KeyLine(None, outside=True), KeyLine(None),
     ])
 
     assert keys == [FRONT_KEY, "7.4", "7.4", "7.4.1", None, "7.4.1"]
@@ -239,6 +240,21 @@ def test_ac10_bullets_in_tables_follow_the_open_key() -> None:
     groups = _group_texts(_build("S_INTERLEAVED"))
 
     assert "• 합성 노즐을 닦는다." in groups["7.3"] and "• Wipe the synthetic nozzle." in groups["7.3"]
+
+
+def test_page_header_and_footer_lines_stay_out_of_groups() -> None:
+    # 추출기는 머리말 · 꼬리말을 본문 뒤에 읽는다 — 끝 묶음에 붙거나 그 안 "3.0" 칸이 묶음을 열지 않는다
+    lines = [
+        Line(kind="heading", number="7.1", text="7.1 합성"), Line(text="합성 글"),
+        Line(kind="cell", text="3.0", part="header"), Line(text="CONFIDENTIAL", part="footer"),
+        Line(text="합성 각주 글", part="footnote"),
+    ]
+    for line in lines:
+        line.opener = find_opener(line)
+
+    plans = plan_groups(lines, "ko")
+
+    assert [(plan.key, plan.line_indices) for plan in plans] == [("7.1", [0, 1, 4])]
 
 
 def test_noise_lines_join_no_group() -> None:

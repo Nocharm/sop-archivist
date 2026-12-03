@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Protocol, TypeVar
 
 from app.settings import settings
-from app.sop.constants import FRONT_KEY
+from app.sop.constants import FRONT_KEY, PAGE_PARTS
 from app.sop.segment import NEUTRAL, has_visible_char
 
 HEADING_KIND, CELL_KIND = "heading", "cell"
@@ -72,13 +72,13 @@ class KeyLine:
     """묶음 열쇠 셈이 읽는 줄 하나(문서 차례) — key_start · key_pin은 사람 손질(N16-R1), 없으면 None."""
 
     opener: str | None
-    is_noise: bool = False
+    outside: bool = False  # 잡음 줄 · 쪽 머리 · 꼬리 줄(is_outside_flow) — 묶음에 들지 않는다
     key_start: str | None = None  # "" = 여기서 묶음을 열지 않음, 글 = 이 열쇠로 묶음을 엶(다음 번호까지 이어받는다)
     key_pin: str | None = None  # 이 줄만 이 묶음에 — 뒤로 번지지 않는다
 
 
 def derive_group_keys(lines: Sequence[KeyLine]) -> list[str | None]:
-    """줄마다 묶음 열쇠 — 문서 차례 한 줄기로 센다. 잡음 줄은 None(묶음에 들지 않고 줄기도 바꾸지 않는다).
+    """줄마다 묶음 열쇠 — 문서 차례 한 줄기로 센다. 흐름 밖 줄(잡음 · 쪽 머리 · 꼬리)은 None(묶음에 들지 않고 줄기도 바꾸지 않는다).
 
     흐름 열쇠: 줄의 key_start가 있으면 그것(""이면 앞 열쇠), 없으면 opener, 그것도 없으면 바로 앞 줄의 열쇠. 첫 여는 번호
     앞은 "(front)"다. 그다음 key_pin이 있는 줄만 그 값으로 바꾼다. 같은 열쇠는 문서 어디에서 나오든 한 묶음이다(#2 없음).
@@ -86,7 +86,7 @@ def derive_group_keys(lines: Sequence[KeyLine]) -> list[str | None]:
     keys: list[str | None] = []
     flow = FRONT_KEY
     for line in lines:
-        if line.is_noise:
+        if line.outside:
             keys.append(None)
             continue
         opened = line.key_start if line.key_start is not None else line.opener
@@ -144,6 +144,7 @@ class GroupLine(Protocol):
     """묶음 짜기가 읽는 줄 — 새 줄 초안(asis_lines.AsisLineDraft)과 저장된 줄(models.AsisLine)이 함께 맞춘다."""
 
     kind: str
+    part: str
     lang: str
     text: str
     number: str | None
@@ -160,14 +161,24 @@ class GroupPlan:
     n_content_lines: int
 
 
+class FlowLine(Protocol):
+    part: str
+    is_noise: bool
+
+
+def is_outside_flow(line: FlowLine) -> bool:
+    """묶음 줄기 밖의 줄인가 — 잡음 줄(목차 · 앞부분 · 개정 이력)과 쪽 머리 · 꼬리(PAGE_PARTS). 보기에서도 기본으로 빠진다."""
+    return line.is_noise or line.part in PAGE_PARTS
+
+
 def plan_groups(lines: Sequence[GroupLine], output_lang: str) -> list[GroupPlan]:
-    """문서 차례 줄 → 묶음들(처음 나온 차례). 잡음 줄은 어느 묶음에도 들지 않는다.
+    """문서 차례 줄 → 묶음들(처음 나온 차례). 흐름 밖 줄(is_outside_flow)은 어느 묶음에도 들지 않는다.
 
     사람 손질 열(key_start · key_pin)은 N16이 줄에 더한다 — 그 전의 줄에는 없어 None으로 읽는다.
     """
     keys = derive_group_keys([
         KeyLine(
-            opener=line.opener, is_noise=line.is_noise, key_start=getattr(line, "key_start", None),
+            opener=line.opener, outside=is_outside_flow(line), key_start=getattr(line, "key_start", None),
             key_pin=getattr(line, "key_pin", None),
         )
         for line in lines

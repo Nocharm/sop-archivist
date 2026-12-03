@@ -270,11 +270,13 @@ def test_document_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> Non
 
 
 _INSERT_ASIS_LINE = text(
-    "INSERT INTO asis_lines (document_id, order_index, kind, lang, text, number, number_hidden_len, number_source,"
+    "INSERT INTO asis_lines (document_id, order_index, part, kind, lang, text, number, number_hidden_len, number_source,"
     " group_id, is_noise, noise_kind, block_seq, xml_path, icon_tokens, spans)"
-    " VALUES (1, 0, :kind, :lang, 'x', NULL, 0, :source, :group_id, :noisy, :noise, 0, '', '[]', '[]')"
+    " VALUES (1, 0, :part, :kind, :lang, 'x', NULL, 0, :source, :group_id, :noisy, :noise, 0, '', '[]', '[]')"
 )
-_GOOD_ASIS_LINE = {"kind": "cell", "lang": "neutral", "source": None, "group_id": 1, "noisy": False, "noise": None}
+_GOOD_ASIS_LINE = {
+    "part": "body", "kind": "cell", "lang": "neutral", "source": None, "group_id": 1, "noisy": False, "noise": None,
+}
 _INSERT_ASIS_TABLE = text(
     "INSERT INTO asis_tables (document_id, table_index, depth, n_rows, n_cols, read_as, read_as_auto)"
     " VALUES (1, :index, 1, 1, 1, :read_as, :auto)"
@@ -299,7 +301,7 @@ def test_asis_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
             conn.execute(_INSERT_ASIS_LINE, {**_GOOD_ASIS_LINE, "group_id": None, "noisy": True, "noise": "toc"})
             conn.execute(_INSERT_ASIS_TABLE, {"index": 0, "read_as": "rows", "auto": "paragraphs"})
 
-        for bad in ({"kind": "cell_sentence"}, {"lang": "ref"}, {"source": "manual"}, {"noise": "cover"}):
+        for bad in ({"kind": "cell_sentence"}, {"lang": "ref"}, {"source": "manual"}, {"noise": "cover"}, {"part": "page"}):
             with pytest.raises(IntegrityError), engine.begin() as conn:
                 conn.execute(_INSERT_ASIS_LINE, {**_GOOD_ASIS_LINE, **bad})
         for bad_table in ({"index": 1, "read_as": "cells", "auto": "rows"}, {"index": 0, "read_as": "rows", "auto": "rows"}):
@@ -321,6 +323,7 @@ def test_asis_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
             assert left == [0, 0, 0]
         assert {ck["name"] for ck in inspect(engine).get_check_constraints("asis_lines")} == {
             "ck_asis_lines_kind", "ck_asis_lines_lang", "ck_asis_lines_number_source", "ck_asis_lines_noise_kind",
+            "ck_asis_lines_part",
         }
     finally:
         engine.dispose()
