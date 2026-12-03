@@ -12,6 +12,7 @@ from bisect import bisect_left
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Protocol
 
 from app.sop.identity_text import fold_blanks, is_identity_too_weak, normalize_identity, normalize_stop_phrase
@@ -35,24 +36,31 @@ def build_compare_text(text: str) -> str:
 
 @dataclass(frozen=True)
 class CompareLine:
-    """견줄 줄 하나 — As-is는 줄 id, To-be는 줄 id(마디 제목이면 None)와 마디. key는 견줄 정규화 글(make_compare_line)."""
+    """견줄 줄 하나 — As-is는 줄 id, To-be는 줄 id(마디 제목이면 None)와 마디. key는 견줄 정규화 글이고 처음 읽을 때 한 번 만든다
+    (최악 묶음에서 견주지 않는 언어 · 마디의 줄까지 정규화하지 않게)."""
 
     id: int | None
     lang: str
     text: str
-    key: str
-    closes_with_period: bool = False  # 원문 끝에 마침표가 있었나 — 정규화가 뗀 끝 마침표를 이은 글에서만 되살린다
+    number_len: int = 0
     node_id: int | None = None
+
+    @cached_property
+    def key(self) -> str:
+        """견줄 글 — normalize_identity(build_compare_text(text), number_len)."""
+        return normalize_identity(build_compare_text(self.text), self.number_len)
+
+    @cached_property
+    def closes_with_period(self) -> bool:
+        """원문 끝에 마침표가 있었나 — 정규화가 뗀 끝 마침표를 이은 글에서만 되살린다."""
+        return fold_blanks(build_compare_text(self.text)).endswith(".") and self.key != "" and not self.key.endswith(".")
 
 
 def make_compare_line(
     line_id: int | None, lang: str, text: str, number_len: int = 0, *, node_id: int | None = None
 ) -> CompareLine:
-    """줄 하나를 견줄 꼴로 — 견줄 글은 normalize_identity(build_compare_text(text), number_len)."""
-    compare_text = build_compare_text(text)
-    key = normalize_identity(compare_text, number_len)
-    closes = fold_blanks(compare_text).endswith(".") and key != "" and not key.endswith(".")
-    return CompareLine(id=line_id, lang=lang, text=text, key=key, closes_with_period=closes, node_id=node_id)
+    """줄 하나를 견줄 꼴로."""
+    return CompareLine(id=line_id, lang=lang, text=text, number_len=number_len, node_id=node_id)
 
 
 @dataclass(frozen=True)
@@ -99,9 +107,10 @@ def judge_unchanged(asis_lines: Sequence[CompareLine], tobe_lines: Sequence[Comp
     한 글자 범위를 두 줄이 겹쳐 쓰지 않는다. To-be에 더 있는 줄은 따지지 않는다(To-be 쪽의 새 내용이지 이 As-is의 바뀜이 아니다).
     """
     langs = _pick_langs(asis_lines)
-    queues: dict[str, dict[str, deque[int]]] = {}  # 글 → 언어 → 그 글인 To-be 줄(문서 차례)
+    wanted = set(langs)
+    queues: dict[str, dict[str, deque[int]]] = {}  # 글 → 언어 → 그 글인 To-be 줄(문서 차례) — As-is에 없는 언어의 줄은 보지 않는다
     for index, line in enumerate(tobe_lines):
-        if line.key:
+        if (NEUTRAL in wanted or line.lang in wanted) and line.key:
             queues.setdefault(line.key, {}).setdefault(line.lang, deque()).append(index)
     used = [False] * len(tobe_lines)
     bases: list[str | None] = [None] * len(asis_lines)
