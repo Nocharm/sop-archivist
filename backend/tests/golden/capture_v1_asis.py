@@ -71,7 +71,7 @@ def main() -> None:
         _, rows = _build_unit_rows(0, block_rows, table_rows, layout, True, True, True, RULE_PARAGRAPH, band_levels)
         golden[key] = {"layout": layout, "rows": [{name: row[name] for name in GOLDEN_FIELDS} for row in rows]}
     pathlib.Path(args.out).write_text(json.dumps(golden, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    print(f"cases={len(golden)} rows={sum(len(case['rows']) for case in golden.values())}")  # noqa: T201
+    print(f"cases={len(golden)} rows={sum(len(case['rows']) for case in golden.values())}")  # noqa: T201 -- 뜬 사례 수를 알리는 도구 출력
 
 
 if __name__ == "__main__":
