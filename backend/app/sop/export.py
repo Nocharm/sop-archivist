@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
 from app.sop.axis import is_plant_undecided, load_axis_names
-from app.sop.constants import ASIS_SIDE, TOBE_SIDE
+from app.sop.constants import ASIS_SIDE, SOURCE_GROUP, SOURCE_LINE, TOBE_SIDE
 from app.sop.events import record_event
 from app.sop.excel_export import build_export_file_name, build_workbook
 from app.sop.export_rows import (
@@ -34,6 +34,7 @@ from app.sop.export_rows import (
     build_info_sheet,
     build_restructuring_rows,
     build_restructuring_sheet,
+    count_changed_rows,
     count_export,
     resolve_groups,
 )
@@ -41,6 +42,7 @@ from app.sop.mapping_rules import STATE_PARTIAL, STATE_UNASSIGNED
 from app.sop.template_rules import is_old_format
 from app.sop.models import AsisGroup, AsisLine, Bundle, Document, Mapping, TobeNode
 from app.sop.sheet_model import MAX_PREVIEW_ROWS, RowMeta, Sheet, SheetBand, WorkbookModel
+from app.sop.unchanged import judge_rows
 
 logger = logging.getLogger(__name__)
 
@@ -98,18 +100,16 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
                 id=node.id, document_id=node.document_id, parent_id=node.parent_id, level=node.level, label=node.label,
                 number_parts=tuple(node.number_parts or ()),
             )
+    rows = list(await session.scalars(select(Mapping).where(Mapping.bundle_id == bundle.id).order_by(Mapping.id)))
+    states = await judge_rows(session, bundle.id, bundle.output_lang, rows, rows)  # 바뀌지 않음(N10-R8)
     mappings = tuple(
         SnapMapping(
             id=row.id, source_kind=row.source_kind, source_id=row.source_id, target_kind=row.target_kind,
             target_node_id=row.target_node_id, position=row.position, justification_extra=row.justification_extra,
             change_summary=row.change_summary,
+            unchanged_state=state.effective if (state := states.get(row.id)) is not None else None,
         )
-        for row in await session.execute(
-            select(
-                Mapping.id, Mapping.source_kind, Mapping.source_id, Mapping.target_kind, Mapping.target_node_id,
-                Mapping.position, Mapping.justification_extra, Mapping.change_summary,
-            ).where(Mapping.bundle_id == bundle.id).order_by(Mapping.id)
-        )
+        for row in rows
     )
     return BundleSnapshot(
         bundle_id=bundle.id, code=bundle.code, title=bundle.title, output_lang=bundle.output_lang,
@@ -201,6 +201,34 @@ def check_undecided_plants(ctx: UnresolvedContext) -> UnresolvedItem:
     return UnresolvedItem(key="undecidedPlants", count=count, href=_documents_href(ctx))
 
 
+def _find_source_group(ctx: UnresolvedContext, source_kind: str, source_id: int) -> int | None:
+    """매핑 행의 As-is 대상이 든 번호 묶음 — 묶음은 그 묶음, 줄은 그 줄의 묶음."""
+    for item in ctx.resolved:
+        if (
+            (source_kind == SOURCE_GROUP and item.group.id == source_id)
+            or (source_kind == SOURCE_LINE and any(line.id == source_id for line in item.group.lines))
+        ):
+            return item.group.id
+    return None
+
+
+def check_changed_without_summary(ctx: UnresolvedContext) -> UnresolvedItem:
+    """바뀐 행인데 Change summary가 없는 매핑 행(N10) — Excel에는 `Revised` · `수정`이 나간다. 막지 않는다. 수는 모든 행(문서째 행도 Excel에
+    나간다), Go는 배정 화면에서 고칠 수 있는 첫 행 — 묶음 · 줄 자신의 행 — 의 묶음이다(문서째 행은 묶음을 골라도 물려받은 칩만 보여 고칠 칸이
+    없다). 그런 행이 없으면 Go가 없다."""
+    count = count_changed_rows(ctx.snapshot.mappings)[1]
+    first = next(
+        (
+            row for row in ctx.snapshot.mappings
+            if row.unchanged_state == "changed" and not row.change_summary.strip() and row.source_kind in (SOURCE_GROUP, SOURCE_LINE)
+        ),
+        None,
+    )
+    group_id = _find_source_group(ctx, first.source_kind, first.source_id) if first is not None else None
+    href = f"/bundles/{ctx.bundle_id}/assign?group={group_id}" if group_id is not None else None
+    return UnresolvedItem(key="changedNoSummary", count=count, href=href)
+
+
 def check_old_format_tobe(ctx: UnresolvedContext) -> UnresolvedItem:
     """옛 꼴 점수인데 To-be로 둔 문서(N05) — 막지 않는다. 판정은 `template_rules.is_old_format` 하나."""
     count = sum(
@@ -223,6 +251,7 @@ UNRESOLVED_CHECKS: tuple[Callable[[UnresolvedContext], UnresolvedItem], ...] = (
     check_section_numbers,
     check_failed_documents,
     check_undecided_plants,
+    check_changed_without_summary,
     check_old_format_tobe,
     check_tracked_changes,
 )

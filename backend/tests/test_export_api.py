@@ -27,9 +27,9 @@ DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.docu
 GOLDEN_PATH = pathlib.Path(__file__).parent / "golden" / "SYNTHETIC_v2_restructuring.json"
 REASON = "Synthetic: per-instrument SOPs regrouped."
 EXTRA = "Cleaning moved to Chapter 3."
-# 번호 묶음 다섯 — 7.4.1 같음(한 곳), 7.4.2 갈라짐(둘째 줄만 다른 곳), 7.5 1:다, 7.6 삭제, 8.1 미배정
+# 번호 묶음 다섯 — 7.4.1 같음(한 곳, 글도 WI 1.1의 줄과 같다 — N10), 7.4.2 갈라짐(둘째 줄만 다른 곳), 7.5 1:다, 7.6 삭제, 8.1 미배정
 AC1_ASIS = build_docx(
-    p("7.4.1 Check the calibration label on the balance before use.")
+    p("7.4.1 Look at the level indicator of Instrument X.")
     + p("7.4.2 Zero the balance after warm-up.") + p("Clean the pan with a soft brush.")
     + p("7.5 Record the result in the logbook.")
     + p("7.6 Set up the label printer.")
@@ -119,7 +119,8 @@ def test_five_groups_export_seven_rows(ac1: Ac1Bundle) -> None:
     assert restructuring["headers"] == list(R_HEADERS) and restructuring["total"] == 7 == len(cells)
     assert [row[2] for row in cells] == ["7.4.1", "7.4.2", "7.4.2", "7.5", "7.5", "7.6", "8.1"]
     same, deleted, unassigned = cells[0], cells[5], cells[6]
-    assert same[3] == "Check the calibration label on the balance before use." and same[7] == ""  # 같음 행의 Change summary는 빈칸
+    assert same[3] == "Look at the level indicator of Instrument X." and same[7] == ""  # 같은 글 행의 Change summary는 빈칸(N10)
+    assert [row[7] for row in cells[1:5]] == ["Revised"] * 4  # 바뀐 행인데 요약이 없으면 묶음 언어의 Revised(D12)
     assert (deleted[4], deleted[6]) == ("Deleted", "Deleted")
     assert unassigned[4:] == ["", "", "", "", ""]  # 미배정 행의 To-be 칸 · 사유는 빈칸
     assert cells[2][8] == f"{REASON}\n{EXTRA}" and cells[1][8] == REASON  # 묶음 사유 + 덧붙임(D11)

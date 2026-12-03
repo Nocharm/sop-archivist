@@ -146,6 +146,7 @@ async def seed_axis_demo(session: AsyncSession, bundle_ids: list[int]) -> int:
 
 
 MAPPED_ASIS_FILE = ASIS_DEMO_DOCUMENTS[0].file_name  # 데모 매핑을 넣는 As-is 문서(scripts/synthetic_asis.py 한/영 연달아)
+SAME_TEXT_ASIS_FILE = ASIS_DEMO_DOCUMENTS[1].file_name  # 영어만 든 As-is — 7.1 제목(Preparation)이 WI Chapter 1 제목과 같은 글이다(바뀌지 않음 N10)
 MAPPED_WI_DOC_NO = "WI-QA-0201"
 MAPPED_SOP_DOC_NO = "SOP-QA-0101"
 DEMO_EXTRA = "Synthetic: the retention rule moved to the SOP."
@@ -153,17 +154,22 @@ DEMO_EXTRA = "Synthetic: the retention rule moved to the SOP."
 
 async def seed_demo_mappings(session: AsyncSession, bundle_id: int) -> int:
     """묶음 하나에 데모 매핑을 없을 때만 넣는다 — 7.1 배정됨, 7.2.1 두 곳으로(1:다 + 덧붙인 사유), 7.3 갈라짐(줄 하나만 Deleted),
-    7.5 Deleted. 앱의 저장 흐름(`mappings.save_mappings`)을 그대로 쓴다. 만든 행 수를 돌려준다."""
+    7.5 Deleted(여기까지 바뀐 글), 영어만 든 As-is의 7.1은 WI Chapter 1로(같은 글 — Same text). 앱의 저장 흐름(`mappings.save_mappings`)을
+    그대로 쓴다. 만든 행 수를 돌려준다."""
     bundle = await session.get(Bundle, bundle_id, populate_existing=True)
     if bundle is None:
         raise RuntimeError(f"bundle {bundle_id} is missing")
     if await session.scalar(select(Mapping.id).where(Mapping.bundle_id == bundle_id).limit(1)) is not None:
         return 0
-    groups = dict((await session.execute(
-        select(AsisGroup.key, AsisGroup.id)
-        .join(Document, Document.id == AsisGroup.document_id)
-        .where(Document.bundle_id == bundle_id, Document.side == "asis", Document.file_name == MAPPED_ASIS_FILE)
-    )).all())
+    async def find_groups(file_name: str) -> dict[str, int]:
+        return dict((await session.execute(
+            select(AsisGroup.key, AsisGroup.id)
+            .join(Document, Document.id == AsisGroup.document_id)
+            .where(Document.bundle_id == bundle_id, Document.side == "asis", Document.file_name == file_name)
+        )).all())
+
+    groups = await find_groups(MAPPED_ASIS_FILE)
+    same_text = await find_groups(SAME_TEXT_ASIS_FILE)
 
     async def find_node(doc_no: str, path: str) -> int:
         node_id = await session.scalar(
@@ -203,6 +209,10 @@ async def seed_demo_mappings(session: AsyncSession, bundle_id: int) -> int:
             {"op": "set", "sources": [group("7.3")], "targets": [node(await find_node(MAPPED_WI_DOC_NO, "ch3"))]},
             {"op": "set", "sources": [{"kind": "line", "id": split_line}], "targets": [{"kind": "deleted"}]},
             {"op": "set", "sources": [group("7.5")], "targets": [{"kind": "deleted"}]},
+            {
+                "op": "set", "sources": [{"kind": "group", "id": same_text["7.1"]}],
+                "targets": [node(await find_node(MAPPED_WI_DOC_NO, "ch1"))],
+            },
         ],
     })
     out = await save_mappings(session, bundle, body, actor=SEED_OWNER)

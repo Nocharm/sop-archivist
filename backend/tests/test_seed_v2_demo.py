@@ -128,7 +128,7 @@ def test_seed_uploads_the_synthetic_asis_documents_with_their_groups(client: Tes
 
 
 def test_seed_maps_a_few_groups_of_the_english_bundle_once(client: TestClient) -> None:
-    # 배정 화면의 상태를 보이는 데모 매핑 — 배정됨 · 1:다 · 갈라짐 · Deleted. 한글 묶음은 미배정 그대로다
+    # 배정 화면의 상태를 보이는 데모 매핑 — 배정됨 · 1:다 · 갈라짐 · Deleted(바뀐 글)와 같은 글 하나(N10). 한글 묶음은 미배정 그대로다
     bundle_ids = run_in_session(seed_demo_bundles)
     run_in_session(lambda session: seed_demo_documents(session, bundle_ids))
     run_in_session(lambda session: seed_asis_documents(session, bundle_ids))
@@ -136,7 +136,7 @@ def test_seed_maps_a_few_groups_of_the_english_bundle_once(client: TestClient) -
     first = run_in_session(lambda session: seed_demo_mappings(session, bundle_ids[1]))
     second = run_in_session(lambda session: seed_demo_mappings(session, bundle_ids[1]))
 
-    assert (first, second) == (6, 0)
+    assert (first, second) == (7, 0)
     mapped = client.get(f"/api/bundles/{bundle_ids[1]}/mappings", headers=OWNER).json()
     asis = client.get(f"/api/bundles/{bundle_ids[1]}/asis", headers=OWNER).json()["documents"]
     document = asis[2]  # 데모 문서 둘 다음의 첫 합성 As-is(한/영 연달아)
@@ -145,7 +145,9 @@ def test_seed_maps_a_few_groups_of_the_english_bundle_once(client: TestClient) -
         "(front)": "unassigned", "7.1": "assigned", "7.2": "unassigned", "7.2.1": "assigned", "7.3": "split",
         "7.4": "unassigned", "7.4.1": "unassigned", "7.5": "assigned",
     }
-    assert mapped["progress"]["split"] == 1 and mapped["progress"]["assigned"] == 3
+    assert mapped["progress"]["split"] == 1 and mapped["progress"]["assigned"] == 4
+    unchanged = [row["unchanged"]["state"] for row in mapped["rows"] if row["unchanged"] is not None]
+    assert unchanged.count("same") == 1 and unchanged.count("changed") >= 3  # 같은 글 행과 바뀐 글 행이 함께 있다
     assert [phrase["text"] for phrase in client.get("/api/justification-phrases", headers=OWNER).json()["phrases"]] == [
         "Synthetic: the retention rule moved to the SOP.",
     ]

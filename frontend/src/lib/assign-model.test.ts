@@ -1,24 +1,30 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import type { AsisDocument, GroupState, MappingRow, Mappings, ResolvedTarget, TobeDocument, TobeNode } from "./api-assign";
+import type { AsisDocument, GroupState, MappingCompare, MappingRow, Mappings, ResolvedTarget, TobeDocument, TobeNode, Unchanged } from "./api-assign";
 import {
   EMPTY_PICK,
   applyMappingWrite,
   buildClearCommand,
+  buildCompareRows,
   buildDocumentChip,
+  buildEditSummaryCommand,
   buildGroupChip,
   buildLineChip,
   buildMappingView,
   buildNodeIndex,
+  buildOverrideCommand,
   buildRemoveTargetCommand,
   buildSendCommand,
   buildTobeRows,
   clickGroup,
   clickLine,
+  countChangedRows,
   countDocumentProgress,
   countGroupsByNode,
   countProgress,
+  describeUnchanged,
+  diffWords,
   extendPick,
   filterGroupEntries,
   filterPhrases,
@@ -282,7 +288,7 @@ describe("chips", () => {
 
 const row = (id: number, source_id: number, target_node_id: number | null, position = 0, extra = ""): MappingRow => ({
   id, source_kind: "group", source_id, target_kind: target_node_id === null ? "deleted" : "node", target_node_id, position, justification_extra: extra,
-  change_summary: "", unchanged_override: null, origin: "human", updated_by: "qa.member", updated_at: "2026-12-04T09:00:00+09:00",
+  change_summary: "", unchanged_override: null, origin: "human", updated_by: "qa.member", updated_at: "2026-12-04T09:00:00+09:00", unchanged: null,
 });
 const MAPPINGS: Mappings = {
   revision: 7,
@@ -317,7 +323,7 @@ describe("mapping view", () => {
     const view = buildMappingView(MAPPINGS);
 
     const next = applyMappingWrite(view, {
-      revision: 8, changed: true, rows_changed: [row(4, 102, 4)], rows_deleted: [2],
+      revision: 8, changed: true, rows_changed: [row(4, 102, 4)], rows_deleted: [2], unchanged: {},
       documents: [{ id: 2, targets: [target(1, "document", "node", 9)] }],
       groups: [state(102, "assigned", [target(4, "group", "node", 4)]), state(101, "assigned", [target(2, "group", "node", 1)])],
     });
@@ -434,5 +440,100 @@ describe("section suggestions", () => {
     expect(isPickedForSubject(widened, 101)).toBe(true);
     expect(isPickedForSubject({ ...EMPTY_PICK, cursor: 103, anchor: 103, groups: [103] }, 101)).toBe(false);
     expect(isPickedForSubject(picked, null)).toBe(false);
+  });
+});
+
+// --- 바뀌지 않음 (N10) ---
+
+const judged = (id: number, unchanged: Unchanged | null, change_summary = ""): MappingRow => ({ ...row(id, 101, 2), change_summary, unchanged_override: unchanged?.override ?? null, unchanged });
+
+describe("unchanged chip and counts", () => {
+  it("reads the chip from what the server judged", () => {
+    expect(describeUnchanged(judged(1, { state: "same", matched: 3, total: 3, override: null }))).toEqual({ tone: "same", labelKey: "assign.unchanged.same", params: { matched: 3, total: 3 }, byHuman: false });
+    expect(describeUnchanged(judged(2, { state: "changed", matched: 2, total: 3, override: null }))).toMatchObject({ tone: "changed", labelKey: "assign.unchanged.changedCount", params: { matched: 2, total: 3 }, byHuman: false });
+    // 사람이 바뀜으로 둔 행(요약을 썼다)은 기계 수 없이 Changed와 "사람이 고침"
+    expect(describeUnchanged(judged(3, { state: "changed", matched: 3, total: 3, override: "changed" }))).toMatchObject({ tone: "changed", labelKey: "assign.unchanged.changed", byHuman: true });
+    expect(describeUnchanged(judged(4, { state: "same", matched: 2, total: 3, override: "unchanged" }))).toMatchObject({ tone: "same", byHuman: true });
+    expect(describeUnchanged(judged(5, null))).toBeNull();
+  });
+
+  it("counts the changed rows and those without a summary", () => {
+    const rows = [
+      judged(1, { state: "same", matched: 1, total: 1, override: null }),
+      judged(2, { state: "changed", matched: 0, total: 1, override: null }),
+      judged(3, { state: "changed", matched: 0, total: 1, override: null }, "Wording."),
+      judged(4, null),
+    ];
+
+    expect(countChangedRows(rows)).toEqual({ changed: 2, noSummary: 1 });
+  });
+
+  it("filters the groups whose rows changed, with or without a summary", () => {
+    const rows = new Map([
+      [5, judged(5, { state: "changed", matched: 1, total: 2, override: null })],
+      [6, judged(6, { state: "changed", matched: 1, total: 2, override: null }, "Done.")],
+      [7, judged(7, { state: "same", matched: 2, total: 2, override: null })],
+      [8, judged(8, { state: "changed", matched: 0, total: 2, override: null })],
+    ]);
+    const entries = listGroupEntries([{ id: 1, doc_no: "SOP-QA-0101", version: "1", title: "", groups: [101, 102, 103, 104, 105].map((id) => ({ id, key: String(id), heading_text: "", n_content_lines: 1, lines: [] })) }]);
+    const sent = states(
+      state(101, "assigned", [target(2, "group", "node", 5)]),
+      state(102, "assigned", [target(2, "group", "node", 6)]),
+      state(103, "assigned", [target(2, "group", "node", 7)]),
+      // 줄 하나만 바뀐 행으로 갔다 - 줄마다의 풀이에서도 찾는다
+      state(104, "split", [target(2, "group", "node", 7)], { 1: [target(2, "group", "node", 7)], 2: [target(4, "line", "node", 5)] }),
+      // 문서째 보내 물려받은 바뀐 행 - 이 묶음에서는 고칠 수 없어 거름에 걸리지 않는다
+      state(105, "assigned", [target(2, "document", "node", 8)]),
+    );
+    const ids = (filter: "changed" | "changedNoSummary") => filterGroupEntries(entries, sent, filter, "", rows).map((entry) => entry.group.id);
+
+    expect(ids("changed")).toEqual([101, 102, 104]);
+    expect(ids("changedNoSummary")).toEqual([101, 104]);
+  });
+
+  it("puts the re-judged state of untouched rows into the view", () => {
+    const view = buildMappingView({ ...MAPPINGS, rows: [judged(1, { state: "changed", matched: 1, total: 2, override: null })] });
+    const after: Unchanged = { state: "same", matched: 1, total: 1, override: null };
+
+    const next = applyMappingWrite(view, { revision: 8, changed: true, rows_changed: [], rows_deleted: [], documents: [], groups: [], unchanged: { "1": after, "99": null } });
+
+    expect(next.rows.get(1)?.unchanged).toEqual(after);
+    expect(next.rowsBySource.get("group:101")?.[0].unchanged).toEqual(after);
+    expect(next.rows.has(99)).toBe(false);
+  });
+
+  it("builds the edit commands for a summary and a flip", () => {
+    expect(buildEditSummaryCommand(7, "  Wording only. ")).toEqual({ type: "save", ops: [{ op: "edit", mapping_id: 7, change_summary: "Wording only." }], sources: [], pick: null });
+    expect(buildOverrideCommand(7, "unchanged")).toEqual({ type: "save", ops: [{ op: "edit", mapping_id: 7, unchanged_override: "unchanged" }], sources: [], pick: null });
+  });
+});
+
+describe("compare rows", () => {
+  it("marks the changed words of an order pair on both sides", () => {
+    expect(diffWords("Wait until the display is stable.", "Wait until the display is stable for 10 s.")).toEqual({
+      before: [{ text: "Wait until the display is ", changed: false }, { text: "stable.", changed: true }],
+      after: [{ text: "Wait until the display is ", changed: false }, { text: "stable for 10 s.", changed: true }],
+    });
+    expect(diffWords("Same words", "Same  words")).toEqual({ before: [{ text: "Same words", changed: false }], after: [{ text: "Same  words", changed: false }] });
+  });
+
+  it("turns the pairs into rows - anchors plain, order pairs with word differences, unpaired lines alone", () => {
+    const compare: MappingCompare = {
+      state: "changed", machine_state: "changed", override: null, matched: 2, total: 3,
+      asis: [{ line_id: 1, text: "Zero the balance." }, { line_id: 2, text: "Wait until stable." }],
+      tobe: [{ line_id: 11, node_id: 2, node_label: "1.2", text: "Zero the balance." }, { line_id: 12, node_id: 3, node_label: "A", text: "Wait until steady." }, { line_id: null, node_id: 2, node_label: "1.2", text: "Zero" }],
+      pairs: [
+        { asis_index: 0, tobe_index: 0, asis_line_id: 1, tobe_line_id: 11, basis: "same" },
+        { asis_index: 1, tobe_index: 1, asis_line_id: 2, tobe_line_id: 12, basis: "order" },
+        { asis_index: null, tobe_index: 2, asis_line_id: null, tobe_line_id: null, basis: "none" },
+      ],
+    };
+
+    const rows = buildCompareRows(compare);
+
+    expect(rows.map((item) => item.basis)).toEqual(["same", "order", "none"]);
+    expect(rows[0]).toEqual({ basis: "same", asis: [{ text: "Zero the balance.", changed: false }], tobe: [{ text: "Zero the balance.", changed: false }], tobeLabel: "1.2" });
+    expect(rows[1].tobe).toEqual([{ text: "Wait until ", changed: false }, { text: "steady.", changed: true }]);
+    expect(rows[2]).toMatchObject({ asis: null, tobeLabel: "1.2" });
   });
 });

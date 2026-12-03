@@ -14,6 +14,7 @@ import { AxisNotice } from "@/components/assign/axis-notice";
 import { ProgressStrip } from "@/components/assign/progress-strip";
 import type { SourceAction } from "@/components/assign/source-menu";
 import { TobeTree } from "@/components/assign/tobe-tree";
+import { UnchangedBox } from "@/components/assign/unchanged-box";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
@@ -25,12 +26,15 @@ import { findAssignKey, hasKeyboardFocus, isTypingTarget, isWriteKey } from "@/l
 import {
   buildClearCommand,
   buildEditExtraCommand,
+  buildEditSummaryCommand,
   buildNodeIndex,
+  buildOverrideCommand,
   buildRemoveTargetCommand,
   buildSendCommand,
   buildTobeRows,
   clickGroup,
   clickLine,
+  countChangedRows,
   countDocumentProgress,
   countGroupsByNode,
   countProgress,
@@ -151,13 +155,14 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGro
 
   const entries = useMemo(() => listGroupEntries(asis), [asis]);
   const entryById = useMemo(() => new Map(entries.map((entry) => [entry.group.id, entry])), [entries]);
-  const visible = useMemo(() => filterGroupEntries(entries, view.groups, filter, asisQuery), [entries, view.groups, filter, asisQuery]);
+  const visible = useMemo(() => filterGroupEntries(entries, view.groups, filter, asisQuery, view.rows), [entries, view.groups, filter, asisQuery, view.rows]);
   const order = useMemo(() => visible.map((entry) => entry.group.id), [visible]);
   const nodeIndex = useMemo(() => buildNodeIndex(tobe), [tobe]);
   const unsettled = queue.unsettled;
   const queueState = queue.state;
   const pending = useMemo(() => listPendingPicks([queueState.running, queueState.halted?.command ?? null, ...queueState.waiting].flatMap((command) => (command ? [command.payload] : []))), [queueState]);
   const progress = useMemo(() => countProgress(view.groups.values()), [view.groups]);
+  const changes = useMemo(() => countChangedRows(view.rows.values()), [view.rows]);
   const documentProgress = useMemo(() => countDocumentProgress(view.groups.values()), [view.groups]);
   const nodeCounts = useMemo(() => countGroupsByNode(view.groups.values()), [view.groups]);
   const tobeDocumentIds = useMemo(() => (tobeFilter.length === 0 ? null : new Set(tobeFilter.map(Number))), [tobeFilter]);
@@ -358,6 +363,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGro
     >
       <ProgressStrip
         progress={progress}
+        changes={changes}
         canWrite={canWrite}
         nSending={unsettled.length}
         isHalted={queueState.halted !== null}
@@ -419,6 +425,16 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, startGro
             if (singleSource !== null) enqueue(buildRemoveTargetCommand(singleSource, view.rowsBySource.get(getSourceKey(singleSource)) ?? [], mappingId));
           }}
           onEditExtra={(mappingId, text) => enqueue(buildEditExtraCommand(mappingId, text))}
+          renderTargetExtra={(row) => (
+            <UnchangedBox
+              bundleId={bundleId}
+              row={row}
+              revision={view.revision}
+              canWrite={canWrite}
+              onOverride={(mappingId, override) => enqueue(buildOverrideCommand(mappingId, override))}
+              onEditSummary={(mappingId, text) => enqueue(buildEditSummaryCommand(mappingId, text))}
+            />
+          )}
           footer={<AssignHelp />}
         />
         <TobeTree
