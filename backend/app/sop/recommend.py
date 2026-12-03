@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.sop.axis import filter_candidates_with_flag
 from app.sop.constants import ASIS_SIDE, TARGET_NODE, TOBE_SIDE
 from app.sop.mapping_rules import MappingRow, SourceKey, SourceRef, index_rows, resolve_targets
 from app.sop.models import AsisGroup, AsisLine, Bundle, Document, Extraction, Mapping, TobeLine, TobeNode
@@ -36,7 +37,9 @@ READY_STATUS = "ready"
 LEVEL_CHAPTER = "chapter"
 MAX_GROUPS = 100  # 한 요청의 묶음 수 — 화면은 보이는 묶음만 이만큼씩 묻는다(N8-R6)
 MAX_TOBE_FILTER = 200  # 사람이 고른 To-be 문서 수의 상한(최악 묶음은 40)
-INDEX_CACHE_BUNDLES = 8  # 색인을 남기는 (묶음, 언어) 수 — 가장 오래 쓰지 않은 것부터 버린다(최악 묶음 색인 하나가 수십 MB)
+# 색인을 남기는 (묶음, 언어) 수 — 가장 오래 쓰지 않은 것부터 버린다. 최악 묶음 색인 하나가 상주 약 81MB(짓는 동안 최고 약 282MB)라
+# 셋이면 약 250MB다 — backend 한도 2G 안에서 파싱 자식(최악 약 660MiB) 둘 곁에 남는 몫. 늘리면 메모리 한도를 먼저 본다
+INDEX_CACHE_BUNDLES = 3
 
 Id = Annotated[int, Field(ge=1, le=2_147_483_647)]
 Basis = Literal["text", "prev", "ai"]
@@ -75,26 +78,54 @@ class RecommendationsOut(BaseModel):
     ai: AiStateOut
 
 
-# --- 축 거름 자리 (N07) ---
+# --- 축 거름 (N07) ---
 
 
-def filter_docs_by_axis(asis_doc_id: int, tobe_doc_ids: Collection[int]) -> tuple[set[int], bool]:
-    """As-is 문서 하나에 맞는 To-be 문서와 거름을 풀었는지 — 지금은 모두 통과(풀지 않음).
+@dataclass(frozen=True)
+class AxisDoc:
+    """축 거름이 읽는 문서 칸(axis.AxisHolder) — 공장 · 기기 값 id 목록."""
 
-    N07 축 거름 자리(N7-R6 filter_candidates_by_axis): 공장 · 기기 모듈이 들어오면 이 함수 몸을 그 함수로 잇는다 — 남는 문서가
-    없으면 모두를 내고 relaxed를 참으로(axis_relaxed). 순위(rank_sections)와 점검(evaluate_bundle)이 모두 이 자리를 지난다.
+    id: int
+    axis_plants: list[int]
+    axis_instruments: list[int]
+
+
+def filter_docs_by_axis(asis_doc: AxisDoc, tobe_docs: Sequence[AxisDoc]) -> tuple[set[int], bool]:
+    """As-is 문서 하나에 맞는 To-be 문서와 거름을 풀었는지 — 판정은 axis.filter_candidates_with_flag 하나(G15, N7-R6).
+
+    남는 문서가 없으면 모두를 내고 relaxed가 참이다(응답의 axis_relaxed). 순위(recommend_sections)와 점검(evaluate_bundle)이 모두 이 자리를 지난다.
     """
-    del asis_doc_id
-    return set(tobe_doc_ids), False
+    found = filter_candidates_with_flag(asis_doc, tobe_docs)
+    return set(found.doc_ids), found.relaxed
 
 
-def pick_allowed_docs(asis_doc_id: int, tobe_doc_ids: Collection[int], chosen: Collection[int]) -> tuple[set[int], bool]:
-    """후보 문서 = 축 거름 ∩ 사람이 고른 문서 — 사람이 고르지 않았으면 축 거름 그대로. 교집합이 비면 사람이 고른 것이 이긴다(N8-AC3)."""
-    axis_docs, relaxed = filter_docs_by_axis(asis_doc_id, tobe_doc_ids)
+def pick_allowed_docs(asis_doc: AxisDoc, tobe_docs: Sequence[AxisDoc], chosen: Collection[int]) -> tuple[set[int], bool]:
+    """후보 문서 = 축 거름 ∩ 사람이 고른 문서 — 사람이 고르지 않았으면 축 거름 그대로. 교집합이 비면 사람이 고른 것이 이긴다(N8-AC3).
+
+    사람이 고른 문서에 섹션이 없으면 후보도 없다 — 거름을 버리고 다른 문서를 추천하지 않는다(나무도 그 문서만 보인다).
+    """
+    axis_docs, relaxed = filter_docs_by_axis(asis_doc, tobe_docs)
     if not chosen:
         return axis_docs, relaxed
     both = axis_docs & set(chosen)
     return (both or set(chosen)), relaxed
+
+
+async def _load_axis_docs(session: AsyncSession, bundle_id: int) -> tuple[dict[int, AxisDoc], list[AxisDoc]]:
+    """묶음의 읽은 문서들의 공장 · 기기 값 — (As-is 문서 id → 값, To-be 문서들(올린 차례))."""
+    asis: dict[int, AxisDoc] = {}
+    tobe: list[AxisDoc] = []
+    for row in await session.execute(
+        select(Document.id, Document.side, Document.axis_plants, Document.axis_instruments)
+        .where(Document.bundle_id == bundle_id, Document.status == READY_STATUS)
+        .order_by(Document.id)
+    ):
+        doc = AxisDoc(row.id, list(row.axis_plants or ()), list(row.axis_instruments or ()))
+        if row.side == ASIS_SIDE:
+            asis[row.id] = doc
+        elif row.side == TOBE_SIDE:
+            tobe.append(doc)
+    return asis, tobe
 
 
 # --- 색인 캐시 (N8-R3) ---
@@ -281,12 +312,13 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
     picked, by_document = await _load_groups(session, bundle.id, set(body.group_ids))
     lines_of = await _load_group_lines(session, [group.id for group in picked])
     rows_by_source = await _load_mapping_rows(session, bundle.id)
-    tobe_docs = set(int(document_id) for document_id in index.document_ids)
-    chosen = set(body.tobe_doc_ids) & tobe_docs
+    asis_axis, tobe_axis = await _load_axis_docs(session, bundle.id)
+    # 이 묶음의 읽은 To-be 문서만 거름으로 — 섹션이 없는 문서를 골랐으면 그대로 두어 후보가 없다
+    chosen = set(body.tobe_doc_ids) & {doc.id for doc in tobe_axis}
     relaxed_any = False
     jobs = []
     for group in picked:
-        allowed, relaxed = pick_allowed_docs(group.document_id, tobe_docs, chosen)
+        allowed, relaxed = pick_allowed_docs(asis_axis[group.document_id], tobe_axis, chosen)
         relaxed_any = relaxed_any or relaxed
         jobs.append(_GroupJob(
             group_id=group.id,
@@ -369,13 +401,13 @@ async def evaluate_bundle(session: AsyncSession, bundle_id: int, *, use_ai: bool
     nodes = {row.id: _ParentView(row.id, row.parent_id, row.level, row.is_section) for row in node_rows}
     doc_of = {row.id: row.document_id for row in node_rows}
     lines_of = await _load_group_lines(session, list(answers_of))
-    tobe_docs = set(int(document_id) for document_id in index.document_ids)
+    asis_axis, tobe_axis = await _load_axis_docs(session, bundle_id)
     jobs, expected = [], []
     for group in picked:
         if group.id not in answers_of:
             continue
         sections = {found for node_id in answers_of[group.id] if (found := _find_answer_section(node_id, nodes)) is not None}
-        allowed, _ = pick_allowed_docs(group.document_id, tobe_docs, ())
+        allowed, _ = pick_allowed_docs(asis_axis[group.document_id], tobe_axis, ())
         jobs.append(_GroupJob(
             group_id=group.id,
             text=build_group_score_text(lines_of.get(group.id, []), lang),

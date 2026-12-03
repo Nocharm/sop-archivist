@@ -5,13 +5,14 @@ from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sop import ingest, recommend
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
-from app.sop.models import Mapping
-from app.sop.recommend import evaluate_bundle, pick_allowed_docs
+from app.sop.models import Document, Mapping, TobeNode
+from app.sop.recommend import AxisDoc, evaluate_bundle, pick_allowed_docs
 from scripts.synthetic_asis import RECOMMEND_DEMO_DOCUMENT
 from scripts.synthetic_tobe import TOBE_SOP_FILE_NAME, TOBE_WI_FILE_NAME, build_tobe_sop, build_tobe_wi
 from tests.access_helpers import add_grant, run_in_session
@@ -56,7 +57,7 @@ class Desk:
     def __init__(self, client: TestClient, *, with_sop: bool = False) -> None:
         self.client = client
         self.bundle_id = create_bundle(client, output_lang="en")["id"]
-        _upload(client, self.bundle_id, RECOMMEND_DEMO_DOCUMENT.build(), RECOMMEND_DEMO_DOCUMENT.file_name, "asis")
+        self.asis = _upload(client, self.bundle_id, RECOMMEND_DEMO_DOCUMENT.build(), RECOMMEND_DEMO_DOCUMENT.file_name, "asis")
         self.wi = _upload(client, self.bundle_id, build_tobe_wi(), TOBE_WI_FILE_NAME, "tobe")
         self.sop = _upload(client, self.bundle_id, build_tobe_sop(), TOBE_SOP_FILE_NAME, "tobe") if with_sop else None
         asis = client.get(f"/api/bundles/{self.bundle_id}/asis", headers=OWNER).json()["documents"][0]
@@ -134,17 +135,60 @@ def test_a_chosen_document_keeps_its_sections_only(client: TestClient) -> None:
     assert desk.candidates("7.1", tobe_doc_ids=[999_999]) == unfiltered
 
 
-def test_the_human_choice_wins_over_the_axis_filter(monkeypatch: pytest.MonkeyPatch) -> None:
-    # 공장 거름(N07)이 Plant A 문서(1 · 2)만 남겨도, 사람이 Plant B 문서(3)를 고르면 그 문서만
-    monkeypatch.setattr(recommend, "filter_docs_by_axis", lambda _asis, _tobe: ({1, 2}, False))
-
-    assert pick_allowed_docs(10, {1, 2, 3}, ()) == ({1, 2}, False)
-    assert pick_allowed_docs(10, {1, 2, 3}, {3}) == ({3}, False)
-    assert pick_allowed_docs(10, {1, 2, 3}, {2, 3}) == ({2}, False)
+PLANT_A, PLANT_B, PLANT_C = 1, 2, 3  # 공장 값 id — 거름은 id만 견준다(axis.filter_candidates_with_flag)
 
 
-def test_the_axis_seam_lets_every_document_through_for_now() -> None:
-    assert recommend.filter_docs_by_axis(10, {1, 2}) == ({1, 2}, False)
+def test_the_human_choice_wins_over_the_axis_filter() -> None:
+    asis = AxisDoc(10, [PLANT_A], [])
+    tobe = [AxisDoc(1, [PLANT_A], []), AxisDoc(2, [], []), AxisDoc(3, [PLANT_B], [])]
+
+    assert pick_allowed_docs(asis, tobe, ()) == ({1, 2}, False)  # 공장이 빈 문서는 공통이라 통과
+    assert pick_allowed_docs(asis, tobe, {3}) == ({3}, False)  # 사람이 Plant B 문서를 고르면 그 문서만
+    assert pick_allowed_docs(asis, tobe, {2, 3}) == ({2}, False)
+    assert pick_allowed_docs(AxisDoc(10, [PLANT_C], []), tobe[::2], ()) == ({1, 3}, True)  # 남는 것이 없으면 풀고 알린다
+
+
+def _set_plants(plants: dict[int, list[int]]) -> None:
+    async def write(session: AsyncSession) -> None:
+        # 공장 값은 업로드가 읽거나 사람이 고른다(N07) — 여기서는 거름만 보려 문서 칸에 바로 적는다
+        for document_id, ids in plants.items():
+            await session.execute(update(Document).where(Document.id == document_id).values(axis_plants=ids))
+        await session.commit()
+
+    run_in_session(write)
+
+
+def test_plant_a_asis_gets_no_plant_b_sections_unless_the_human_picks_that_document(client: TestClient) -> None:
+    desk = Desk(client, with_sop=True)
+    assert desk.sop is not None
+    _set_plants({desk.asis: [PLANT_A], desk.wi: [PLANT_A], desk.sop: [PLANT_B]})
+    keys = ["7.1", "7.2", "7.3", "7.4", "7.5"]
+
+    plain = desk.ask(*keys).json()
+    chosen = desk.ask(*keys, tobe_doc_ids=[desk.sop]).json()
+
+    docs = {desk.doc_of[candidate["node_id"]] for item in plain["items"] for candidate in item["candidates"]}
+    assert docs == {desk.wi} and plain["axis_relaxed"] is False  # Plant B 문서의 섹션은 후보에 없다(N8-AC3)
+    chosen_docs = {desk.doc_of[candidate["node_id"]] for item in chosen["items"] for candidate in item["candidates"]}
+    assert chosen_docs == {desk.sop}  # 사람이 고른 것이 이긴다
+
+    _set_plants({desk.asis: [PLANT_C]})
+    relaxed = desk.ask("7.1").json()
+    assert relaxed["axis_relaxed"] is True and relaxed["items"][0]["candidates"][0]["node_id"] == desk.node("ch1/1.1")
+
+
+def test_a_chosen_document_without_sections_gives_no_candidates(client: TestClient) -> None:
+    desk = Desk(client, with_sop=True)
+
+    async def drop_sections(session: AsyncSession) -> None:
+        await session.execute(update(TobeNode).where(TobeNode.document_id == desk.sop).values(is_section=False))
+        await session.commit()
+
+    run_in_session(drop_sections)
+    recommend.clear_index_cache()  # 나무는 고치지 않는 것이라 해시가 그대로다 — 시험만 색인을 다시 짓게 한다
+
+    assert desk.candidates("7.1", tobe_doc_ids=[desk.sop]) == []  # 거름을 버리고 WI를 추천하지 않는다
+    assert desk.candidates("7.1")[0]["node_id"] == desk.node("ch1/1.1")
 
 
 def test_the_response_carries_no_score(desk: Desk) -> None:
