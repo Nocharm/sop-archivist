@@ -30,6 +30,7 @@ npm run lint && npx tsc --noEmit -p tsconfig.json && npx vitest run   # 커밋 �
 # 스모크가 실패하면 고친 뒤 화면 전체가 아니라 실패한 단계만: scripts/dev-worktree.sh reset → QUIET=1 ONLY_FAILED=1 node scripts/pw-smoke-sop.mjs  (실패 단계 이름은 .dev/smoke-failed.txt)
 scripts/dev-worktree.sh new <branch>        # 맥: 워크트리 + node_modules + 시드 스냅숏. 워크트리 안에서 up [포트] · reset(스모크 전 DB를 시드로) · down
 node frontend/scripts/fake-ai-server.mjs    # 가짜 AI :9999(저장소 루트에서). 배선 확인용, 정확도 근거 아님
+(cd backend && .venv/bin/python -m scripts.claude_ai_proxy)   # 로컬 Claude 중계 :9998(합성 자료만, 외부 API로 나감 — 키 ANTHROPIC_API_KEY). 답 품질 확인용
 # dev 인증 = localStorage `sopa.devUser` / 헤더 `X-Dev-User`. 권한 차등은 DEV_ENFORCE_PERMISSIONS=true(dev.admin이 sysadmin)
 ```
 

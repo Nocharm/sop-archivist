@@ -195,3 +195,8 @@
 ## 2026-12-04 — v2 N12 — AI 보조 순위
 
 - AI는 순위 제안 행만 쓰고 매핑은 쓰지 않는다(새 불변식 검사). 예시는 사람의 저장 · 손질 · 되돌리기와 같은 트랜잭션에서 새로 고치고, 내용이 같으면 행을 그대로 둬 다음 묶음의 미리 받은 순위가 낡지 않게 한다(입력 해시는 후보 · 예시의 내용 집합). 예시 색인은 지난 것으로 바로 답하고 뒤에서 다시 짓는다. 미배정 · 후보 있는 묶음만 묻는다.
+
+## 2026-12-04 — 로컬 시험용 Claude 중계
+
+- 가짜 AI는 배선만 보여 줘, 사내 GLM-5.3 자리에 실제 모델(기본 `claude-sonnet-5-5`, 사용자 결정)을 끼워 AI 경로의 답 품질을 로컬에서 보려고 `backend/scripts/claude_ai_proxy.py`(OpenAI 호환 → Messages API, 127.0.0.1:9998)를 둠. 앱 코드는 그대로 두고 `AI_BASE_URL`만 바꾼다 — "AI는 사내 모델로만" 원칙은 앱 안에서 지키고, 외부 호출은 개발 전용 스크립트 하나에 가둠(`anthropic`은 requirements-dev에만, `test_app_calls_no_external_model`이 `app/`의 벤더 SDK import를 막는다).
+- 옮김: reasoning low/high/생략 → effort low/medium/high, json_object → "JSON 하나만" 시스템 글 + 울타리 벗기기, 429·529 → 503(backend가 5xx만 다시 시도), 임베딩 501. 거절은 서버 쪽 대체(`fallbacks: "default"`)로 넘기고 `CLAUDE_PROXY_FALLBACKS=0`으로 끈다. 합성 자료 전용.

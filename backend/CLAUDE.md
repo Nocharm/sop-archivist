@@ -50,7 +50,7 @@ v2(섹션 매핑)는 모듈마다 표와 서비스를 더해 간다 — 지금 �
   - **문단 번호** `numbering.py`: 번호는 줄 글에서 빼지 않는다. 타자 번호 정규식은 `segment.TYPED_NUMBER_RE` 하나.
   - **NUL·서로게이트** 판정은 `segment.has_unstorable_char` 하나.
 - **AI 호출:** → 8.5
-  - 사내 모델로만 부른다(외부 모델 금지). 직원 실명(`name`·`korean_name`)·로그인 ID는 그 기능에 필요할 때만 싣는다(사용자 결정 2026-11-26) — 사내 AI로 부여 읽기(`access/grant_ai.py`, 프롬프트 `access/prompt.grant.md`)가 관리자의 글을 그대로 보낸다.
+  - 사내 모델로만 부른다(외부 모델 금지). 예외는 로컬 시험 중계 `scripts/claude_ai_proxy.py` 하나 — 앱 밖 개발 전용 스크립트이고 합성 자료만 보낸다(`anthropic`은 requirements-dev에만, `app/`에서 들이지 않는다). 직원 실명(`name`·`korean_name`)·로그인 ID는 그 기능에 필요할 때만 싣는다(사용자 결정 2026-11-26) — 사내 AI로 부여 읽기(`access/grant_ai.py`, 프롬프트 `access/prompt.grant.md`)가 관리자의 글을 그대로 보낸다.
   - 호출은 `call_ai_recorded`를 거쳐(검사: `test_invariants.py`) 사용량 행을 남기고(실패도 `ok=false`), 사용자에게 보이는 오류는 AI 주소·토큰을 뺀 문구다.
   - **AI 호출 동안 DB 연결을 잡지 않는다** — `call_ai_recorded`는 세션을 받지 않고, 요청 세션을 쓴 핸들러는 호출 직전 `await session.close()`(`ping_ai`).
 - **AI 층 불변식 (`app/sop/ai/`) — 새 AI 종류·쓰기 경로를 더할 때 지킨다.** → 6

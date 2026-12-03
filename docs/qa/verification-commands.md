@@ -42,6 +42,11 @@ node frontend/scripts/fake-ai-server.mjs
 #   토큰이 비면 ai_client가 "Bearer " 헤더를 보내 호출이 실패하므로 가짜 서버에도 아무 값이나 넣는다.
 #   AI 보조 순위(N12)는 여기에 AI_SECTION_RANK_ENABLED=true를 더한다 — 그때만 작업이 쌓이고 실행기가 돈다. 스모크 assign:ai 단계는 이때만 돈다:
 #   QUIET=1 ONLY="assign:ai" node scripts/pw-smoke-sop.mjs  (가짜 AI 주소가 9999가 아니면 FAKE_AI_URL). FAKE_AI_RANK=unknown(후보에 없는 id) · deleted(Deleted? 칩)로 답을 바꾼다.
+# 로컬 Claude 중계 — 실제 모델(기본 claude-sonnet-5-5, 사내 GLM-5.3 자리)로 AI 경로의 답 품질을 본다. 합성 자료만(요청이 이 PC 밖 Anthropic API로 나간다), 운영 · 개발 스택에서 돌리지 않는다
+(cd backend && .venv/bin/python -m scripts.claude_ai_proxy)   # 127.0.0.1:9998. 키는 ANTHROPIC_API_KEY 또는 ~/.config/sop-archivist/anthropic-key 첫 줄(저장소 밖, chmod 600)
+#   backend를 AI_ENABLED=true AI_BASE_URL=http://127.0.0.1:9998/v1 AI_MODEL=claude-sonnet-5-5 AI_API_TOKEN=local AI_ENDPOINTS="" (+ AI_SECTION_RANK_ENABLED=true)로 띄운다.
+#   reasoning low/high/생략 → effort low/medium/high, json_object → "JSON 하나만" 시스템 글. 임베딩은 501(EMBED_*는 가짜 AI나 끈 채로). 모델 · 포트는 CLAUDE_PROXY_MODEL · CLAUDE_PROXY_PORT
+#   스모크 assign:ai는 가짜 AI의 정해진 답을 기대하니 이 중계로 돌리지 않는다 — 화면에서 손으로 본다
 # dev 인증 = localStorage `sopa.devUser` / 헤더 `X-Dev-User`. 권한 차등은 DEV_ENFORCE_PERMISSIONS=true로 본다(dev.admin이 sysadmin). 끄면 모두가 전권이라 남의 묶음도 보인다.
 ```
 
@@ -75,6 +80,10 @@ $env:MANUAL="app"; node scripts\pw-manual-shots.mjs; Remove-Item Env:MANUAL   # 
 
 # 가짜 AI (저장소 루트에서)
 node frontend\scripts\fake-ai-server.mjs
+
+# 로컬 Claude 중계 (backend\ 에서) — 설명은 bash 쪽과 같다. 키: $env:ANTHROPIC_API_KEY 또는 %USERPROFILE%\.config\sop-archivist\anthropic-key
+.venv\Scripts\python -m scripts.claude_ai_proxy
+# backend: $env:AI_ENABLED="true"; $env:AI_BASE_URL="http://127.0.0.1:9998/v1"; $env:AI_MODEL="claude-sonnet-5-5"; $env:AI_API_TOKEN="local"; $env:AI_ENDPOINTS=""
 
 # 배포 스크립트 검증은 POSIX sh가 필요하다 — Git Bash에서 sh ci/test-deploy.sh, 아니면 GitLab의 deploy-script-test Job 결과를 본다
 # backend: $env:AI_ENABLED="true"; $env:AI_BASE_URL="http://localhost:9999/v1"; $env:AI_MODEL="fake"; $env:AI_API_TOKEN="fake"; $env:AI_ENDPOINTS=""
