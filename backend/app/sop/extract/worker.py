@@ -24,6 +24,7 @@ from app.sop.extract.types import ExtractionRejected, ExtractLimits, ExtractResu
 EXIT_GRACE_SECONDS = 5
 _MIB = 1024 * 1024
 _READERS = {"docx": read_docx}
+EMPTY_DOCUMENT = "empty_document"  # 추출 거절 코드 — 본문이 빈 템플릿은 이 거절만 받아 준다
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,18 @@ def run_extraction(data: bytes, file_format: str, limits: ExtractLimits) -> Work
     return WorkerResult("ok", "", replace(result, template_facts=dict(facts)), None, None)
 
 
+def run_template_extraction(data: bytes, file_format: str, limits: ExtractLimits) -> WorkerResult:
+    """관리자가 올린 공식 템플릿 읽기(자식 쪽, N5-R2) — 메인 추출과 같지만 본문이 빈 템플릿(General)도 받는다(사실만 읽는다)."""
+    try:
+        result = _READERS[file_format](data, limits)
+    except ExtractionRejected as error:
+        if error.code != EMPTY_DOCUMENT:
+            return WorkerResult("rejected", error.code, None, None, None)
+        result = ExtractResult(blocks=(), tables=(), warnings=())
+    facts = read_template_facts(data, result)
+    return WorkerResult("ok", "", replace(result, template_facts=dict(facts)), None, None)
+
+
 def run_aux_conversion(data: bytes, file_format: str) -> WorkerResult:
     """보조 변환(자식 쪽) — MarkItDown 마크다운을 aux_markdown에 담는다. 실패는 자식 진입점이 클래스 이름으로 바꾼다."""
     return WorkerResult("ok", "", None, convert_with_markitdown(data, file_format), None)
@@ -67,6 +80,7 @@ async def extract_in_subprocess(
     memory_mb: int,
     target: Callable[..., WorkerResult] = run_extraction,
     aux_target: Callable[..., WorkerResult] = run_aux_conversion,
+    with_aux: bool = True,
 ) -> WorkerResult:
     """메인 추출 자식 → (성공했을 때만) 보조 변환 자식을 차례로 돌린다. 둘은 시간 한도를 따로 갖는다.
 
@@ -74,7 +88,7 @@ async def extract_in_subprocess(
     한 자식에서 이어 돌리면 메인이 성공한 문서도 시간 초과로 failed가 될 수 있다. 보조 실패는 aux_error에만 남는다.
     """
     main = await asyncio.to_thread(_run_child, target, (data, file_format, limits), timeout_s, memory_mb)
-    if main.outcome != "ok":
+    if main.outcome != "ok" or not with_aux:  # 템플릿 읽기는 누락 대조가 필요 없다
         return main
     aux = await asyncio.to_thread(_run_child, aux_target, (data, file_format), timeout_s, memory_mb)
     if aux.outcome == "ok":

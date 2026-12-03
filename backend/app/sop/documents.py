@@ -27,6 +27,8 @@ from app.sop.events import record_event
 from app.sop.mappings import count_document_mappings, delete_document_mappings
 from app.sop.membership import ensure_active_account, ensure_known_roles, lock_bundle, resolve_bundle_role
 from app.sop.models import Bundle, DocImage, Document, DocumentFile
+from app.sop.template_rules import should_ask_side
+from app.sop.templates import refresh_template_refs, rescore_document
 from app.sop.tobe import count_nodes
 
 # 경로의 문서 ID 범위 — 정수 범위를 넘는 값이 DB까지 가서 500이 되지 않게(Postgres INTEGER 상한)
@@ -46,9 +48,19 @@ class WarningOut(BaseModel):
     detail: dict[str, object]
 
 
+class TemplateScoreOut(BaseModel):
+    """To-be 문서의 템플릿 점수(N05) — 참고일 뿐 막지 않는다. score는 구조 항목 통과 수 / 항목 수 × 100(other는 null),
+    checks는 항목마다 통과, style_share는 템플릿 스타일 문단 비율(0~1), odd_icons는 템플릿 밖 아이콘 종류 수 — 둘은 활성 템플릿이 없으면 null."""
+
+    score: int | None
+    checks: dict[str, bool]
+    style_share: float | None
+    odd_icons: int | None
+
+
 class DocumentOut(BaseModel):
-    """문서 줄(N2-R7). template은 다른 모듈이 채우는 칸이라 지금은 늘 null이다(N05). axis는 읽은 문서의 공장 · 기기(N07, 읽지 못한 문서는
-    null). counts는 읽은 As-is 문서의
+    """문서 줄(N2-R7). template은 읽은 To-be 문서의 템플릿 점수(N05, As-is · 읽지 못한 문서는 null), ask_side는 "To-be가 맞나요?"를
+    물을 문서(N5-R6). axis는 읽은 문서의 공장 · 기기(N07, 읽지 못한 문서는 null). counts는 읽은 As-is 문서의
     {lines, groups}(N03)와 읽은 To-be 문서의 {nodes}(N04, 섹션 나무의 마디 수) — 이름 없는 아이콘(N06)은 그 모듈이 채운다."""
 
     id: int
@@ -64,7 +76,9 @@ class DocumentOut(BaseModel):
     lang_layout: str | None
     uploaded_by: str
     uploaded_at: KstDatetime
-    template: dict[str, object] | None = None
+    kind_source: str = "guess"  # guess(업로드 때 짐작) · human(사람이 고침)
+    template: TemplateScoreOut | None = None
+    ask_side: bool = False
     axis: AxisOut | None = None
     counts: dict[str, object] | None = None
 
@@ -114,6 +128,22 @@ async def load_document_counts(session: AsyncSession, documents: Sequence[Docume
     return counts
 
 
+def _build_template_out(document: Document) -> TemplateScoreOut | None:
+    """점수는 To-be 문서에만 보인다(As-is도 계산은 해 둔다)."""
+    stored = document.template_score
+    if document.side != TOBE_SIDE or not isinstance(stored, dict):
+        return None
+    return TemplateScoreOut(
+        score=stored.get("score"), checks=dict(stored.get("checks") or {}), style_share=stored.get("style_share"),
+        odd_icons=stored.get("odd_icons"),
+    )
+
+
+def _read_score(document: Document) -> int | None:
+    stored = document.template_score
+    return stored.get("score") if isinstance(stored, dict) else None
+
+
 def build_document_out(
     document: Document, counts: dict[str, object] | None = None, axis_names: dict[int, str] | None = None
 ) -> DocumentOut:
@@ -122,7 +152,11 @@ def build_document_out(
         title=document.title, file_name=document.file_name, status=document.status, reject_code=document.reject_code,
         warnings=[WarningOut(kind=item["kind"], detail=item.get("detail", {})) for item in document.warnings],
         lang_layout=document.lang_layout, uploaded_by=document.uploaded_by, uploaded_at=document.uploaded_at,
-        counts=counts, axis=build_axis_out(document, axis_names or {}),
+        counts=counts, axis=build_axis_out(document, axis_names or {}), kind_source=document.kind_source,
+        template=_build_template_out(document),
+        ask_side=should_ask_side(
+            side=document.side, status=document.status, score=_read_score(document), side_asked=document.side_asked
+        ),
     )
 
 
@@ -133,10 +167,11 @@ async def load_document_out(session: AsyncSession, document: Document) -> Docume
 
 
 async def list_documents(session: AsyncSession, bundle_id: int) -> list[DocumentOut]:
-    """묶음의 문서 — As-is 먼저, 그 안에서는 올린 차례."""
+    """묶음의 문서 — As-is 먼저, 그 안에서는 올린 차례. 활성 템플릿이 바뀌었으면 참고 값을 먼저 다시 매긴다(N5-R8, 커밋은 라우터)."""
     rows = list(await session.scalars(
         select(Document).where(Document.bundle_id == bundle_id).order_by(Document.side, Document.id)
     ))
+    await refresh_template_refs(session, rows)
     counts = await load_document_counts(session, rows)
     names = await load_axis_names(session)
     return [build_document_out(document, counts.get(document.id), names) for document in rows]
@@ -146,6 +181,8 @@ async def update_document(
     session: AsyncSession, ctx: DocumentContext, *, revision: int, changes: dict[str, object], actor: str
 ) -> None:
     """번호 · 판 · 제목 · 종류 · 공장 · 기기를 고친다. 기록에는 바뀐 칸의 이름만 남긴다(글은 담지 않는다).
+
+    종류를 고치면 출처가 `human`이 되고 템플릿 점수를 그 종류로 다시 매긴다(N5-R5).
 
     공장 · 기기(`axis_plants` · `axis_instruments`)를 저장하면 출처가 `human`이 되고 날값은 비운다 — 자동 읽기가 다시 덮지 않는다(N7-R5).
     """
@@ -165,6 +202,9 @@ async def update_document(
         if document.axis_source != "human":
             changed.append("axis_source")  # 저장만으로 출처가 바뀐다("제목에서 찾음" 확인 표시가 사라진다)
         document.axis_source, document.axis_raw = "human", None
+    if "kind" in changed:  # 사람이 고친 종류는 다시 짐작하지 않고, 점수는 그 종류의 항목으로 다시 매긴다(N5-R5)
+        document.kind_source = "human"
+        await rescore_document(session, document)
     bundle.revision += 1
     record_event(
         session, bundle_id=bundle.id, actor=actor, kind="document.update",

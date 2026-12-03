@@ -118,17 +118,18 @@ def test_upload_reads_the_document_and_fills_its_info(client: TestClient) -> Non
 
 @pytest.mark.usefixtures("inline_extract")
 @pytest.mark.parametrize(
-    ("name", "kind"),
+    ("name", "side", "kind"),
     [
-        ("SYNTHETIC_WI-QA-0201 Tare.docx", "WI"),
-        ("SYNTHETIC_SOP-QA-0101.docx", "SOP"),
-        ("SYNTHETIC notes.docx", "other"),
+        ("SYNTHETIC_WI-QA-0201 Tare.docx", "tobe", "WI"),
+        # As-is는 파일 이름의 SOP-를 읽는다 — To-be는 템플릿 점수로 짐작해 구조 없는 이 문서는 other다(N5-R5, test_template_rules)
+        ("SYNTHETIC_SOP-QA-0101.docx", "asis", "SOP"),
+        ("SYNTHETIC notes.docx", "tobe", "other"),
     ],
 )
-def test_kind_starts_from_the_file_name(client: TestClient, name: str, kind: str) -> None:
+def test_kind_starts_from_the_file_name(client: TestClient, name: str, side: str, kind: str) -> None:
     bundle = create_bundle(client)
 
-    assert _upload(client, bundle["id"], KO_DOCX, name, side="tobe")["document"]["kind"] == kind
+    assert _upload(client, bundle["id"], KO_DOCX, name, side=side)["document"]["kind"] == kind
 
 
 @pytest.mark.usefixtures("inline_extract")

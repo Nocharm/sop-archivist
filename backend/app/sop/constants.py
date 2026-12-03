@@ -48,3 +48,7 @@ PLANT_KIND, INSTRUMENT_KIND = AXIS_KINDS
 # 문서의 축 값이 어디서 왔는지 — template(To-be 표) · title(제목 · 파일 이름) · both · human(사람이 저장 — 자동 읽기가 덮지 않는다). 비면 NULL
 AXIS_SOURCES = ("template", "title", "both", "human")
 AXIS_RAW_MAX = 100  # 목록에 없는 표 값(날값)을 담는 글자 수 상한
+# --- 템플릿 점수(N05) ---
+TEMPLATE_KINDS = ("SOP", "WI", "general")  # 관리자가 올리는 공식 템플릿 종류 — 종류마다 가장 최근 것이 활성이다
+# 문서 종류가 어디서 왔는지 — guess(업로드 때 짐작) · human(사람이 고침 — 다시 짐작하지 않는다)
+KIND_SOURCES = ("guess", "human")

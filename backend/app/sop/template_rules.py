@@ -165,7 +165,8 @@ def _has_required_sections(titles: Sequence[str]) -> bool:
 # --- 점수와 참고 값 (N5-R4) ---
 
 
-def _pick_sop_styles(active: Iterable[ActiveTemplate]) -> frozenset[str]:
+def pick_sop_styles(active: Iterable[ActiveTemplate]) -> frozenset[str]:
+    """활성 SOP 템플릿의 스타일 이름 집합 — SOP 제목 문단 판정의 재료(없으면 빈 집합)."""
     return next((template.profile_styles for template in active if template.kind == KIND_SOP), frozenset())
 
 
@@ -194,10 +195,15 @@ def compute_template_refs(facts: Mapping[str, Any], active: Sequence[ActiveTempl
     return share, odd
 
 
+def compute_score(checks: Mapping[str, bool]) -> int | None:
+    """구조 항목 통과 수 / 항목 수 × 100(반올림) — 항목이 없으면(other · General) None. 문서 점수와 템플릿 자기 점검이 같이 쓴다."""
+    return round(100 * sum(checks.values()) / len(checks)) if checks else None
+
+
 def score_template(facts: Mapping[str, Any], kind: str, active: Sequence[ActiveTemplate]) -> dict[str, Any]:
     """점수(구조 항목 통과 수 / 항목 수 × 100, 반올림)와 항목 결과 · 참고 값. 그 밖의 종류는 점수 None."""
-    checks = check_template(facts, kind, sop_styles=_pick_sop_styles(active))
-    score = round(100 * sum(checks.values()) / len(checks)) if checks else None
+    checks = check_template(facts, kind, sop_styles=pick_sop_styles(active))
+    score = compute_score(checks)
     share, odd = compute_template_refs(facts, active)
     return {"score": score, "checks": checks, "style_share": share, "odd_icons": odd, "basis": build_template_basis(active)}
 

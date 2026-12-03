@@ -91,6 +91,12 @@ AXIS_DEMO_DOCUMENTS: tuple[DemoDocument, ...] = (
 )
 
 
+# 옛 꼴 물음(N5-R6)을 보이는 합성 옛 꼴 문서 — 스모크가 To-be 칸에 올려 "To-be가 맞나요?" 창을 본다(시드는 올리지 않는다)
+OLD_FORMAT_DEMO_DOCUMENTS: tuple[DemoDocument, ...] = (
+    DemoDocument(synthetic_tobe.OLD_FORMAT_FILE_NAME, "tobe", synthetic_tobe.build_old_format),
+)
+
+
 def write_demo_documents(directory: Path, documents: tuple[DemoDocument, ...] = DEMO_DOCUMENTS) -> list[Path]:
     """데모 문서를 directory에 파일로 쓴다(없으면 만든다) — 스모크가 업로드 상자에 놓는다."""
     directory.mkdir(parents=True, exist_ok=True)
@@ -106,5 +112,5 @@ if __name__ == "__main__":
     if len(sys.argv) != 2:
         print("usage: python -m scripts.demo_docs <directory>", file=sys.stderr)
         sys.exit(2)
-    for written in write_demo_documents(Path(sys.argv[1]), DEMO_DOCUMENTS + AXIS_DEMO_DOCUMENTS):
+    for written in write_demo_documents(Path(sys.argv[1]), DEMO_DOCUMENTS + AXIS_DEMO_DOCUMENTS + OLD_FORMAT_DEMO_DOCUMENTS):
         print(written)
