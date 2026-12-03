@@ -5,13 +5,11 @@
 import { Check } from "lucide-react";
 
 import { ReadStatePill } from "@/components/manual/read-state";
-import { STAGE_ICONS } from "@/components/stage-nav";
 import { MarkdownView, type MarkdownImageSize } from "@/components/ui/markdown-view";
 import { Tooltip } from "@/components/ui/tooltip";
-import { useDraftingOn } from "@/lib/drafting";
 import { useI18n } from "@/lib/i18n";
 import { getSectionStage, MANUAL_ASSET_BASE, MANUAL_LANG, type ManualSection, type ReadState } from "@/lib/manual";
-import { listStages } from "@/lib/stages";
+import { STAGES } from "@/lib/stages";
 
 interface ManualUnitProps {
   section: ManualSection;
@@ -25,12 +23,9 @@ interface ManualUnitProps {
 
 export function ManualUnit({ section, state, current, imageSizes, onMark, onUnmark }: ManualUnitProps) {
   const { t } = useI18n();
-  const stages = listStages(useDraftingOn() === true);
-  // 숨긴 단계의 조각은 레일에 짝이 없어 단계 표시를 달지 않는다
-  const stage = stages.find((item) => item.key === getSectionStage(section.id));
+  // 단계 화면을 설명하는 조각만 단계 표시를 단다
+  const stage = STAGES.find((item) => item.key === getSectionStage(section.id));
   const stageKey = stage?.key;
-  const step = stage?.step;
-  const StageIcon = stageKey ? STAGE_ICONS[stageKey] : undefined;
   const stageLabel = stageKey ? t("manual.explains", { stage: t(`stage.${stageKey}`) }) : "";
   const testId = `manual-unit-${section.id}`;
 
@@ -40,11 +35,11 @@ export function ManualUnit({ section, state, current, imageSizes, onMark, onUnma
         <span className="manual-tag" data-testid={`${testId}-tag`}>
           {section.tag}
         </span>
-        {/* 단계 레일과 같은 번호·아이콘 - 이 조각이 어느 화면의 설명인지 */}
+        {/* 단계 띠와 같은 번호 - 이 조각이 어느 화면의 설명인지 */}
         {stageKey && (
           <Tooltip label={stageLabel} align="start">
             <span className="manual-unit-stage" role="img" aria-label={stageLabel} data-testid={`${testId}-stage`}>
-              {step !== undefined ? <span className="stg-n">{step}</span> : StageIcon && <StageIcon size={16} strokeWidth={1.5} />}
+              <span className="stg-n">{stage.step}</span>
             </span>
           </Tooltip>
         )}

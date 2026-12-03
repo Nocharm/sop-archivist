@@ -1,10 +1,8 @@
-// Assign 명령 큐 - 쓰기를 누른 차례대로 하나씩 보내는 순수 모델(React 없음). 결과 박스가 응답 뒤에 정해지는 명령은 장벽이라 그 뒤에 누른 것은 대상을
-// 잡지 않고 쌓아 두었다가 장벽이 세운 고름으로 푼다. 실패하면 멈추고 다시 시도 · 버리기를 기다린다(명세 2026-11-23-assign-feedback-2 A1, 설계 2026-11-25-split-first §6-1).
+// 명령 큐 - 쓰기를 누른 차례대로 하나씩 보내는 순수 모델(React 없음). 결과 박스가 응답 뒤에 정해지는 명령은 장벽이라 그 뒤에 누른 것은 대상을
+// 잡지 않고 쌓아 두었다가 장벽이 세운 고름으로 푼다. 실패하면 멈추고 다시 시도 · 버리기를 기다린다. 명령의 종류는 쓰는 화면이 정한다(문자열).
 
-import type { PendingKind } from "./assign-focus-model";
-
-/** key - 장벽 뒤에 누른 글쇠 · 고름 · 판단 단추(누른 때의 대상이 없다) */
-export type CommandKind = PendingKind | "key";
+/** 명령의 종류 - 화면이 정한 이름. "key"는 장벽 뒤에 누른 글쇠 · 고름 · 판단 단추(누른 때의 대상이 없다) */
+export type CommandKind = string;
 
 export interface QueuedCommand<T> {
   id: string;

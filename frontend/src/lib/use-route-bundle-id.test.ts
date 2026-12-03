@@ -15,7 +15,7 @@ describe("useRouteBundleId", () => {
     expect(renderToString(createElement(Probe))).toContain(">42<");
   });
 
-  it("prefers the context value (the practice screen puts -1 there)", () => {
+  it("prefers the context value over the address", () => {
     expect(renderToString(createElement(BundleIdContext, { value: -1 }, createElement(Probe)))).toContain(">-1<");
   });
 });
