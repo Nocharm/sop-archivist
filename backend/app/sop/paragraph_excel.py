@@ -302,8 +302,8 @@ class ExcelUnreadableError(Exception):
         self.reason = reason
 
 
-def _read_cell_text(value: object) -> str:
-    """칸 값 → 글. 숫자로 바뀐 칸(7.2)도 글로 읽는다."""
+def read_cell_text(value: object) -> str:
+    """칸 값 → 글. 숫자로 바뀐 칸(7.2)도 글로 읽는다 — 정답표 씨앗 읽기(seed_sheet)도 쓴다."""
     if value is None:
         return ""
     if isinstance(value, float):
@@ -312,7 +312,7 @@ def _read_cell_text(value: object) -> str:
 
 
 def _read_line_id(value: object) -> int | None:
-    text = _read_cell_text(value)
+    text = read_cell_text(value)
     return int(text) if text.isascii() and text.isdigit() and len(text) <= 10 else None
 
 
@@ -354,7 +354,7 @@ def read_paragraph_file(data: bytes, *, max_sheets: int | None = None, max_lines
             rows_read = sheet.iter_rows(max_row=MAX_SHEET_ROWS, max_col=len(PARAGRAPH_HEADERS), values_only=True)
             for index, values in enumerate(rows_read):
                 if index == 0:
-                    found = {_read_cell_text(value).lower(): column for column, value in enumerate(values, start=1)}
+                    found = {read_cell_text(value).lower(): column for column, value in enumerate(values, start=1)}
                     if not all(name in found for name in columns):
                         raise ExcelUnreadableError("no_columns")
                     columns = {name: found[name] for name in columns}
@@ -366,11 +366,11 @@ def read_paragraph_file(data: bytes, *, max_sheets: int | None = None, max_lines
                 line_id = _read_line_id(cell("line id"))
                 if line_id is None or line_id in rows:
                     continue
-                group = " ".join(_read_cell_text(cell("group")).split())
+                group = " ".join(read_cell_text(cell("group")).split())
                 if len(group) > GROUP_KEY_MAX:
                     raise ExcelUnreadableError("group_too_long")
                 rows[line_id] = FileRow(
-                    line_id=line_id, group=group, noise=_NOISE_WORDS.get(_read_cell_text(cell("noise")).lower()),
+                    line_id=line_id, group=group, noise=_NOISE_WORDS.get(read_cell_text(cell("noise")).lower()),
                 )
                 if max_lines is not None and len(rows) > max_lines:
                     raise ExcelUnreadableError("too_many_lines")

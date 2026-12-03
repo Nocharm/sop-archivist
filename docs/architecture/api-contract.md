@@ -1,6 +1,6 @@
 # API 계약 (v2)
 
-프런트와 백엔드가 맞춘 v2 API 계약이다. **API를 더하거나 바꾸는 모듈이 같은 커밋에서 그 절을 더한다**(착수 결정 K8). 지금은 묶음 · 문서 · As-is · To-be 섹션 나무 · 매핑 · 결과 Excel · 섹션 추천(AI 보조 순위 포함) · AI 작업 목록 절이 있다. 옛 v1 AI 계약은 태그 `v1-final`의 이 파일에 있다.
+프런트와 백엔드가 맞춘 v2 API 계약이다. **API를 더하거나 바꾸는 모듈이 같은 커밋에서 그 절을 더한다**(착수 결정 K8). 지금은 묶음 · 문서 · As-is · To-be 섹션 나무 · 매핑 · 결과 Excel · 섹션 추천(AI 보조 순위 포함) · AI 작업 목록 · 정답표 씨앗 · 추천 점검 절이 있다. 옛 v1 AI 계약은 태그 `v1-final`의 이 파일에 있다.
 
 공통:
 
@@ -737,14 +737,15 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 
 ## 7.1 AI 작업 목록 — `GET /api/ai/jobs/recent`
 
-로그인한 활성 계정(퇴직 계정 403 `inactive_account`). 내가 구성원인 묶음의 대기 · 실행 중과 하루 안에 끝난 AI 작업을 요청(`request_id`)으로 묶어, 최신 요청부터 50개까지. 상단 바 AI 작업 표시가 무엇인가 돌면 3초, 조용하면 30초마다 묻는다. 원문 · 프롬프트 · 제안 내용은 싣지 않는다.
+로그인한 활성 계정(퇴직 계정 403 `inactive_account`). 내가 구성원인 묶음의 대기 · 실행 중과 하루 안에 끝난 AI 작업(과 구성원이 아니어도 내가 요청한 추천 점검 `rank_eval` 작업, 7.2절)을 요청(`request_id`)으로 묶어, 최신 요청부터 50개까지. 상단 바 AI 작업 표시가 무엇인가 돌면 3초, 조용하면 30초마다 묻는다. 원문 · 프롬프트 · 제안 내용은 싣지 않는다.
 
 ```ts
 {
   server_time: string;                 // KST — 화면이 경과 시간을 서버 시계로 잰다
   requests: {
     request_id: string; bundle_id: number; bundle_code: string; bundle_title: string;
-    kind: "section_rank";              // 화면 이름 i18n ai.kind.<kind> — "Section ranking" · "섹션 순위"
+    kind: "section_rank" | "rank_eval"; // 화면 이름 i18n ai.kind.<kind> — "Section ranking" · "섹션 순위", "Recommendation check" · "추천 점검"
+                                       // 목록 한 줄은 section_rank면 그 묶음 배정 화면, rank_eval이면 /admin?tab=eval로 간다
     total: number;                     // 작업 수
     groups: number;                    // 대상 번호 묶음 수
     jobs: { queued: number; running: number; done: number; failed: number; stale: number; cancelled: number };
@@ -755,6 +756,51 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
   }[];
 }
 ```
+
+## 7.2 정답표 씨앗 · 추천 점검 — `/api/admin/seeds` · `/api/admin/eval`
+
+모두 `reference.manage`(아니면 403 `missing permission: reference.manage`). 씨앗 묶음은 보통 묶음과 같은 꼴이다(`bundles.is_seed`) — 문서 · As-is · To-be · 매핑 · Excel 경로(1~6절)가 그대로 열리고(구성원 · `bundle.admin`), 묶음 목록(`GET /bundles`)에서만 `reference.manage`에게 가린다(N01, 사용자 결정 2026-12-04). 아래 씨앗 경로는 씨앗이 아닌 묶음이면 404 `seed_not_found`.
+
+| 메서드 · 경로 | 요청 | 응답 |
+|---|---|---|
+| `GET /admin/seeds` | — | `{seeds: SeedBundle[]}` — 최근에 고친 것부터 |
+| `POST /admin/seeds` | `{title, output_lang: "ko" \| "en"}` | 201 `SeedBundle` — `bundles.create_bundle(is_seed)`, 만든 사람이 owner |
+| `DELETE /admin/seeds/{id}?revision=` | — | 204 — 문서 · 매핑 · 예시 · 가져오기 기록 · 점검 숫자째(CASCADE) |
+| `POST /admin/seeds/{id}/sheet` | multipart `file`(.xlsx) | `SheetPreview` — 아무것도 쓰지 않는다 |
+| `POST /admin/seeds/{id}/import` | multipart `file` · `layout`(JSON 글) · `revision` | `SeedImportResult` — 매핑 저장 한 번(되돌리기 한 번, 5절 `mappings.undo`) |
+| `GET /admin/eval` | — | `EvalList` |
+| `POST /admin/eval/runs` | `{bundle_ids: number[] /* 1~50 */}` | `EvalList` — 확정 매핑이 없는 묶음이 있으면 422 `eval_bundle_unavailable` `{bundle_ids}` |
+
+```ts
+type SeedLayout = { header_row: number | null; columns: Partial<Record<Role, string /* 열 글자 */>>; step_more: string[] };
+type Role = "asis_doc" | "asis_ver" | "asis_step" | "asis_text" | "tobe_doc" | "tobe_title" | "tobe_step" | "tobe_text" | "change" | "justification";
+type SeedImportRecord = { id; file_name; sha256; layout: SeedLayout; rows; matched; deleted; na; unmatched_doc; unmatched_asis; unmatched_tobe; relaxed; imported_by; imported_at };
+type SeedBundle = { id; code; title; output_lang; revision; n_asis_docs; n_tobe_docs; n_examples; n_mappings /* 지우기 확인 창 */; imports: SeedImportRecord[] /* 최근 5 */; updated_at };
+type SheetPreview = {
+  file_name: string; sha256: string; layout: SeedLayout;
+  headers: Record<string, string>;                       // 머리 줄의 열 글자 → 머리 글
+  preview: { row: number; cells: Record<string, string> }[];   // 머리 다음 빈 줄이 아닌 첫 10줄 — 열 글자 → 칸 글
+  issues: string[];                                      // no_header · missing:<역할>(asis_doc · tobe_doc · tobe_step) · duplicate:<열>
+  n_rows: number;                                        // 그 열로 읽은 자료 줄 수
+};
+type SeedImportResult = {
+  record: SeedImportRecord;
+  unmatched: { row: number; reason: "doc" | "asis" | "tobe"; value: string /* 앞 80자 */ }[];   // 위 200개 — 응답으로만, 저장하지 않는다
+  kept_human_groups: number;                             // 사람 행이 닿아 씨앗을 쓰지 않은 번호 묶음 수
+  revision: number;
+};
+type EvalRun = { id; kind: "text" | "ai"; n; top1; top3; doc1; started_at; finished_at: string | null; run_by; state: "done" | "running" | "incomplete" };
+type EvalList = {
+  ai_enabled: boolean;                                   // AI_ENABLED + AI_SECTION_RANK_ENABLED — 꺼져 있으면 Run은 글자 겹침 칸만
+  bundles: { id; code; title; is_seed; n_mappings; origins: { human; recommended; ai; seed }; text_runs: EvalRun[]; ai_runs: EvalRun[] /* 최근 2 */ }[];
+};
+```
+
+- **파일**: 정답표 파일은 저장하지 않는다. 화면은 고를 때 읽어 둔 바이트(K3)를 미리보기와 가져오기에 두 번 보낸다. 20MiB 넘으면 413 `too_large`. openpyxl에 넘기기 전에 문단 Excel 되받기와 같은 ZIP 안전 검사(`extract.docx_reader.open_safe_zip` — xlsx 풀린 크기 64MiB · 항목 수 · 압축 비율 · 경로)를 거친다: 422 `unsafe_zip` · `drm_protected`, 읽지 못하면 422 `seed_sheet_unreadable` `{reason}`. 첫 시트의 앞 10만 줄 · 40열만 읽는다.
+- **머리 찾기**(`seed_sheet.detect_sheet_layout`): 앞 10줄에서 열 이름표(01-evidence §3의 이름)가 가장 많이 든 줄(4개 이상)이 머리 줄. 같은 이름이 양쪽에 나오면 띠 줄(`As-is` · `To-be` · `Assessment of current SOPs (As-is)` · `Restructuring Plan for SOP and WI (To-be)`)을 먼저 믿고, 없으면 To-be 문서 열의 왼쪽이 As-is다. 자료는 머리 다음 줄부터 — As-is 문서와 글이 모두 빈 줄, 문서 칸 글이 문서 번호 꼴이 아닌 줄(합계 줄)은 건너뛰고, 문서 칸이 빈 줄은 앞 줄의 문서를 잇는다(병합 칸).
+- **가져오기**(`layout`은 미리보기의 것을 사람이 고친 것, 꼭 있어야 하는 역할이 없으면 422 `seed_layout_incomplete` `{roles}`, JSON이 틀리면 422 `seed_layout_invalid`): 줄마다 As-is 문서(문서 번호, 대문자 · 빈 글자 뗌) → 줄(단계 번호의 묶음 줄을 먼저 · 없으면 문서 전체에서 같은 글, 없으면 글자 3-gram 코사인 ≥ 0.5, 글 칸이 비면 그 묶음째) → To-be 마디(단계 `ch<n>/<n.m>`, Chapter `ch<n>`, 줄 글자는 그 Chapter 안 같은 라벨 마디의 섹션 — 섹션이 없으면 Chapter, SOP 조항은 그 경로 · 없으면 앞 마디로 올림, WI 문서는 같은 숫자를 단계 경로로도 봄, 부록 `part:app<n>`). 올려 맞춘 줄은 `relaxed`. `1)` · `2)`로 나뉜 칸은 조각마다(1:다). `Deleted` · `Delete` · `-`는 삭제, `N/A` · `NA` · 빈 칸은 범위 밖.
+- **쓰기**: 번호 묶음마다 정답표에 나온 줄들의 대상이 하나면 묶음 행 하나, 아니면 줄 행(글 칸이 빈 묶음째 줄이 있으면 묶음 행 + 다른 줄만 줄 행) — 나오지 않은 줄은 메우지 않는다(U12). 행은 `origin = "seed"`, 줄 글자는 `seed_line_label`(0~40자, `Mappings.rows[]`에 실린다), Change summary는 `change_summary`(글이 있으면 `unchanged_override = "changed"`), 가장 많이 나온 Justification은 묶음 사유가 빈 때만 묶음 사유로 두고 그와 다른 글은 행의 `justification_extra`. 씨앗의 사유는 전사 사유 목록에 올리지 않는다. 다시 가져오면 씨앗 행만 지우고 쓴다 — 사람이 씨앗 행의 글 칸을 고치면(5절 `edit`) 그 행은 `origin = "human"`이 된다. 사람 행(`origin`이 seed가 아닌 행)이 닿은 번호 묶음(그 묶음 · 그 안 줄 · 그 문서의 행)은 씨앗 행도 그대로 둔다. 예시(N12)는 같은 트랜잭션에서 새로 고친다(씨앗 묶음의 예시는 `source = "seed"`).
+- **추천 점검**: 글자 겹침 칸은 `recommend.evaluate_bundle`을 요청 안에서 바로 센다(정답 = 묶음 머리의 확정 마디를 섹션으로 올린 것, 사람의 문서 거름 없음). AI 칸은 AI가 켜져 있을 때 `rank_eval` 작업으로 뒤에서 돈다 — 정답이 있는 번호 묶음 가운데 200개(고정 seed 무작위) 표본을 10개씩, 미리 돌리기 순위, 섹션 순위와 같은 프롬프트에 그 묶음의 예시를 묶음째 뺀다. 덩이마다 숫자를 더하고, 같은 점검의 다른 덩이가 모두 done일 때 그 덩이가 `finished_at`을 채운다(돌고 있으면 `running`, failed · stale · cancelled 덩이가 있어 끝나지 못했고 도는 덩이도 없으면 `incomplete`). `eval_runs`에는 숫자만 — 글 · 마디 id는 없다. `origins`는 그 묶음 매핑의 `origin`별 수(채택률).
 
 ## 8. 그대로인 API
 

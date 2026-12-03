@@ -93,6 +93,21 @@ export function getBundleSignature(data: RecentAiJobs | null, bundleId: number):
   return `${sum.queued}:${sum.running}:${sum.done}:${sum.failed}:${sum.stale}:${sum.cancelled}`;
 }
 
+/** 한 작업 종류의 지문 - 그 종류의 작업이 쌓이거나 끝날 때만 바뀐다(추천 점검 화면이 rank_eval 덩이가 끝나면 다시 묻는다) */
+export function getKindSignature(data: RecentAiJobs | null, kind: string): string {
+  const sum: AiJobCounts = { queued: 0, running: 0, done: 0, failed: 0, stale: 0, cancelled: 0 };
+  for (const request of data?.requests ?? []) {
+    if (request.kind !== kind) continue;
+    for (const key of Object.keys(sum) as (keyof AiJobCounts)[]) sum[key] += request.jobs[key];
+  }
+  return `${sum.queued}:${sum.running}:${sum.done}:${sum.failed}:${sum.stale}:${sum.cancelled}`;
+}
+
+/** 목록 한 줄이 여는 곳 - 추천 점검(rank_eval)은 관리 화면의 점검 탭(구성원이 아닌 묶음일 수 있다), 그 밖에는 그 묶음의 배정 화면 */
+export function getRequestHref(request: Pick<RecentAiRequest, "kind" | "bundle_id">): string {
+  return request.kind === "rank_eval" ? "/admin?tab=eval" : `/bundles/${request.bundle_id}/assign`;
+}
+
 /** 가장 많은 실패 코드 - 목록 한 줄에 이유 하나만 싣는다. 실패가 없으면 "" */
 export function getTopError(request: RecentAiRequest): string {
   let top = "";

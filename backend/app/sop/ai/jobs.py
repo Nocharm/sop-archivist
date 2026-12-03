@@ -12,7 +12,7 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
-from app.sop.constants import AI_ACTIVE_STATUSES, AI_PRIORITY_BACKGROUND, AI_PRIORITY_USER
+from app.sop.constants import AI_ACTIVE_STATUSES, AI_KIND_RANK_EVAL, AI_PRIORITY_BACKGROUND, AI_PRIORITY_USER
 from app.sop.models import AiJob, Bundle, BundleMember, generate_request_id
 
 GROUPS_PER_JOB = 10  # 작업 하나의 번호 묶음 수(N12-R6) — 늘리면 프롬프트가 그만큼 길어진다
@@ -128,7 +128,7 @@ class RecentRequest:
 
 
 async def list_recent_requests(session: AsyncSession, login_id: str) -> list[RecentRequest]:
-    """내가 구성원인 묶음의 대기 · 실행 중과 하루 안에 끝난 작업을 요청(request_id)으로 묶는다 — 최신 요청부터.
+    """내가 구성원인 묶음의 대기 · 실행 중과 하루 안에 끝난 작업(과 내가 요청한 추천 점검 작업)을 요청(request_id)으로 묶는다 — 최신 요청부터.
 
     요청이 끝난 때(finished_at)는 그 요청의 작업이 모두 끝났을 때 마지막 작업이 끝난 때다(돌고 있으면 None).
     """
@@ -139,8 +139,12 @@ async def list_recent_requests(session: AsyncSession, login_id: str) -> list[Rec
             AiJob.group_ids, AiJob.requested_by, AiJob.background, AiJob.created_at, AiJob.started_at, AiJob.finished_at,
         )
         .join(Bundle, Bundle.id == AiJob.bundle_id)
-        .join(BundleMember, (BundleMember.bundle_id == AiJob.bundle_id) & (BundleMember.login_id == login_id))
-        .where(or_(AiJob.status.in_(AI_ACTIVE_STATUSES), AiJob.finished_at >= since))
+        .outerjoin(BundleMember, (BundleMember.bundle_id == AiJob.bundle_id) & (BundleMember.login_id == login_id))
+        .where(
+            or_(AiJob.status.in_(AI_ACTIVE_STATUSES), AiJob.finished_at >= since),
+            # 추천 점검(N13)은 관리자가 구성원이 아닌 묶음에도 돌린다 — 내가 요청한 점검 작업은 구성원이 아니어도 보인다
+            or_(BundleMember.login_id.is_not(None), (AiJob.kind == AI_KIND_RANK_EVAL) & (AiJob.requested_by == login_id)),
+        )
         .order_by(AiJob.id.desc())
         .limit(MAX_RECENT_JOBS)
     )).all()

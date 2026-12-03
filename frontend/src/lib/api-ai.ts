@@ -2,7 +2,7 @@
 
 import { apiFetch } from "./api";
 
-export const AI_JOB_KINDS = ["section_rank"] as const;
+export const AI_JOB_KINDS = ["section_rank", "rank_eval"] as const; // backend constants.AI_JOB_KINDS - 화면 이름은 i18n ai.kind.<kind>
 export type AiJobKind = (typeof AI_JOB_KINDS)[number];
 
 export interface AiJobCounts {

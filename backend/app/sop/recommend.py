@@ -13,6 +13,7 @@ import asyncio
 import hashlib
 from collections import OrderedDict
 from collections.abc import Collection, Sequence
+from collections.abc import Mapping as ReadMapping
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Annotated, Any, Literal
@@ -398,13 +399,20 @@ def _is_unassigned(group_id: int, document_id: int, lines: Sequence[Any], rows_b
     return not any(rows_by_source.get((SOURCE_LINE, line.id)) for line in lines)
 
 
-async def _build_rank_inputs(session: AsyncSession, bundle: Bundle, ranked: _Ranked, *, wait_for_examples: bool) -> list[RankInput]:
+async def _build_rank_inputs(
+    session: AsyncSession, bundle: Bundle, ranked: _Ranked, *, wait_for_examples: bool, exclude_bundle: bool = False
+) -> list[RankInput]:
+    """묶음마다 AI 입력 — 예시는 그 묶음 자신의 확정을 빼고 찾는다. exclude_bundle이면 묶음째 뺀다(N13 점검 — 자기 답 보기 금지)."""
     index = await load_example_index(session, wait=wait_for_examples)
     inputs = []
     for job, found in zip(ranked.jobs, ranked.found, strict=True):
         lines = ranked.lines_of.get(job.group_id, [])
         lang = pick_group_lang(lines, bundle.output_lang)
-        examples = find_examples(index, job.text, lang, exclude_group_id=job.group_id)
+        examples = (
+            find_examples(index, job.text, lang, exclude_bundle_id=bundle.id)
+            if exclude_bundle
+            else find_examples(index, job.text, lang, exclude_group_id=job.group_id)
+        )
         candidates = [(node_id, ranked.cached.text_hashes.get(node_id, "")) for node_id, _ in found]
         document_id = ranked.document_of[job.group_id]
         inputs.append(RankInput(
@@ -515,86 +523,111 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
 
 
 @dataclass(frozen=True)
-class _ParentView:
+class ParentView:
     id: int
     parent_id: int | None
     level: str
     is_section: bool
 
 
-def _find_answer_section(node_id: int, nodes: dict[int, _ParentView]) -> int | None:
-    """정답 마디의 섹션 — find_section_node(줄 마디면 위 섹션). 위에 섹션이 없으면(단계가 있는 Chapter의 Key Point 줄) Chapter로 올린다."""
+def find_answer_section(node_id: int, nodes: dict[int, ParentView]) -> int | None:
+    """정답 마디의 섹션 — find_section_node(줄 마디면 위 섹션). 위에 섹션이 없으면(단계가 있는 Chapter의 Key Point 줄) Chapter로 올린다.
+    점검(evaluate_bundle)과 씨앗 가져오기(seeds — 정답표 줄 글자를 섹션으로 올림)가 함께 쓴다(G15)."""
     node = nodes.get(node_id)
     if node is None:
         return None
 
-    def get_parent(item: _ParentView) -> _ParentView | None:
+    def get_parent(item: ParentView) -> ParentView | None:
         return nodes.get(item.parent_id) if item.parent_id is not None else None
 
     section = find_section_node(node, get_parent)
     if section is not None:
         return section.id
-    current: _ParentView | None = node
+    current: ParentView | None = node
     while current is not None and current.level != LEVEL_CHAPTER:
         current = get_parent(current)
     return current.id if current is not None else node.id
 
 
-async def evaluate_bundle(session: AsyncSession, bundle_id: int, *, use_ai: bool = False) -> dict[str, int]:
-    """확정 매핑이 있는 묶음을 다시 돌려 맞음 수를 센다 — {top1, top3, doc1, n}. 계산만 하고 쓰지 않는다(N13이 쓴다).
-
-    정답은 묶음 머리의 확정 대상(묶음 · 문서 행) 가운데 마디인 것을 섹션으로 올린 것이다. Deleted · N/A뿐인 묶음은 세지 않는다.
-    앞 묶음 가산은 정답의 앞 묶음 확정을 쓴다(사람이 차례로 확정했다고 친다 — 지금 DB의 매핑 그대로). 사람의 문서 거름은 없다.
-    use_ai는 AI 보조 순위(N12)가 얹히면 쓴다 — 그 전에는 거절한다.
-    """
-    if use_ai:
-        raise ValueError("AI rank is not available yet (N12)")
-    bundle = await session.get(Bundle, bundle_id)
-    if bundle is None:
-        raise ValueError(f"bundle {bundle_id} not found")
-    lang = bundle.output_lang
-    index = await load_section_index(session, bundle_id, lang)
-    picked, by_document = await _load_groups(session, bundle_id, None)
-    rows_by_source = await _load_mapping_rows(session, bundle_id)
-    answers_of: dict[int, set[int]] = {}
+async def _load_eval_answers(session: AsyncSession, bundle: Bundle) -> tuple[dict[int, set[int]], dict[int, int]]:
+    """점검의 정답 — (번호 묶음 → 정답 섹션 id들, 마디 → To-be 문서). 정답은 묶음 머리의 확정 대상(묶음 · 문서 행) 가운데 마디인 것을
+    섹션으로 올린 것(find_answer_section)이다. 내용 줄이 없는 묶음과 Deleted · N/A뿐인 묶음은 없다."""
+    picked, _ = await _load_groups(session, bundle.id, None)
+    rows_by_source = await _load_mapping_rows(session, bundle.id)
+    node_rows = (await session.execute(
+        select(TobeNode.id, TobeNode.parent_id, TobeNode.level, TobeNode.is_section, TobeNode.document_id)
+        .join(Document, Document.id == TobeNode.document_id)
+        .where(Document.bundle_id == bundle.id)
+    )).all()
+    nodes = {row.id: ParentView(row.id, row.parent_id, row.level, row.is_section) for row in node_rows}
+    doc_of = {row.id: row.document_id for row in node_rows}
+    answers: dict[int, set[int]] = {}
     for group in picked:
         if group.n_content_lines == 0:
             continue
         targets = resolve_targets(SourceRef(line_id=None, group_id=group.id, document_id=group.document_id), rows_by_source)
-        node_ids = [target.node_id for target in targets if target.kind == TARGET_NODE and target.node_id is not None]
-        if node_ids:
-            answers_of[group.id] = set(node_ids)
-    node_rows = (await session.execute(
-        select(TobeNode.id, TobeNode.parent_id, TobeNode.level, TobeNode.is_section, TobeNode.document_id)
-        .join(Document, Document.id == TobeNode.document_id)
-        .where(Document.bundle_id == bundle_id)
-    )).all()
-    nodes = {row.id: _ParentView(row.id, row.parent_id, row.level, row.is_section) for row in node_rows}
-    doc_of = {row.id: row.document_id for row in node_rows}
-    lines_of = await _load_group_lines(session, list(answers_of))
-    asis_axis, tobe_axis = await _load_axis_docs(session, bundle_id)
-    jobs, expected = [], []
-    for group in picked:
-        if group.id not in answers_of:
-            continue
-        sections = {found for node_id in answers_of[group.id] if (found := _find_answer_section(node_id, nodes)) is not None}
-        allowed, _ = pick_allowed_docs(asis_axis[group.document_id], tobe_axis, ())
-        jobs.append(_GroupJob(
-            group_id=group.id,
-            text=build_group_score_text(lines_of.get(group.id, []), lang),
-            allowed=allowed,
-            prev_target=find_prev_target(group.id, by_document.get(group.document_id, []), rows_by_source),
-        ))
-        expected.append(sections)
-    ranked = await asyncio.to_thread(_rank_jobs, jobs, index, RECOMMEND_LIMIT)
+        sections = {
+            found
+            for target in targets
+            if target.kind == TARGET_NODE and target.node_id is not None
+            and (found := find_answer_section(target.node_id, nodes)) is not None
+        }
+        if sections:
+            answers[group.id] = sections
+    return answers, doc_of
+
+
+async def list_eval_groups(session: AsyncSession, bundle_id: int) -> list[int]:
+    """점검이 세는 번호 묶음(정답이 있는 묶음) id — 차례대로."""
+    bundle = await session.get(Bundle, bundle_id)
+    if bundle is None:
+        raise ValueError(f"bundle {bundle_id} not found")
+    answers, _ = await _load_eval_answers(session, bundle)
+    return sorted(answers)
+
+
+async def load_eval_rank_inputs(session: AsyncSession, bundle: Bundle, group_ids: Collection[int]) -> list[RankInput]:
+    """추천 점검의 AI 칸(N13 rank_eval)이 읽는 입력 — 점검의 글자 겹침과 같은 후보 길(사람의 문서 거름 없음, 앞 묶음 가산은 지금 확정)에
+    후보 위 AI_CANDIDATE_LIMIT개, 예시는 그 묶음 것을 묶음째 뺀다(exclude_bundle_id). 작업은 뒤에서 도니 예시 색인을 기다린다."""
+    ranked = await _rank_groups(session, bundle, group_ids, (), AI_CANDIDATE_LIMIT)
+    return await _build_rank_inputs(session, bundle, ranked, wait_for_examples=True, exclude_bundle=True)
+
+
+async def evaluate_bundle(
+    session: AsyncSession,
+    bundle_id: int,
+    *,
+    use_ai: bool = False,
+    group_ids: Collection[int] | None = None,
+    ai_rankings: ReadMapping[int, Sequence[int]] | None = None,
+) -> dict[str, int]:
+    """확정 매핑이 있는 묶음을 다시 돌려 맞음 수를 센다 — {top1, top3, doc1, n}. 계산만 하고 쓰지 않는다(숫자는 N13 eval_runs가 쓴다).
+
+    정답은 _load_eval_answers. 앞 묶음 가산은 정답의 앞 묶음 확정을 쓴다(사람이 차례로 확정했다고 친다 — 지금 DB의 매핑 그대로). 사람의
+    문서 거름은 없다. group_ids를 주면 그 묶음만 센다(AI 칸의 표본 · 작업 덩이). use_ai면 ai_rankings(묶음 → AI가 낸 마디 id 순위,
+    rank_eval 작업이 사내 모델에 물어 받은 것)를 글자 겹침 후보 위 AI_CANDIDATE_LIMIT개와 합쳐(merge_ai_candidates — 화면 추천과 같은
+    합치기) 센다. AI 호출은 여기서 하지 않는다 — 호출 동안 DB 연결을 잡지 않게 작업(ai.rank_eval_job)이 한다.
+    """
+    if use_ai and ai_rankings is None:
+        raise ValueError("use_ai needs ai_rankings from a rank_eval job")
+    bundle = await session.get(Bundle, bundle_id)
+    if bundle is None:
+        raise ValueError(f"bundle {bundle_id} not found")
+    answers, doc_of = await _load_eval_answers(session, bundle)
+    wanted = set(answers) if group_ids is None else set(answers) & set(group_ids)
+    if not wanted:
+        return {"top1": 0, "top3": 0, "doc1": 0, "n": 0}
+    ranked = await _rank_groups(session, bundle, wanted, (), AI_CANDIDATE_LIMIT if use_ai else RECOMMEND_LIMIT)
     top1 = top3 = doc1 = 0
-    for sections, found in zip(expected, ranked, strict=True):
-        ids = [node_id for node_id, _ in found]
+    for job, found in zip(ranked.jobs, ranked.found, strict=True):
+        if use_ai and ai_rankings is not None:
+            found = merge_ai_candidates(found, ai_rankings.get(job.group_id, ()))
+        sections = answers[job.group_id]
+        ids = [node_id for node_id, _ in found[:RECOMMEND_LIMIT]]
         if ids and ids[0] in sections:
             top1 += 1
         if any(node_id in sections for node_id in ids):
             top3 += 1
         if ids and doc_of.get(ids[0]) in {doc_of.get(section) for section in sections}:
             doc1 += 1
-    return {"top1": top1, "top3": top3, "doc1": doc1, "n": len(jobs)}
-
+    return {"top1": top1, "top3": top3, "doc1": doc1, "n": len(ranked.jobs)}

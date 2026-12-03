@@ -8,7 +8,7 @@ import { useEffect, useSyncExternalStore } from "react";
 
 import { ApiError } from "./api";
 import { getRecentAiJobs, type RecentAiJobs } from "./api-ai";
-import { getBundleSignature, getNextPollMs, getRetryMs } from "./ai-jobs-model";
+import { getBundleSignature, getKindSignature, getNextPollMs, getRetryMs } from "./ai-jobs-model";
 
 export interface AiJobsSnapshot {
   data: RecentAiJobs | null;
@@ -135,6 +135,11 @@ export function useAiJobsSnapshot(): AiJobsSnapshot {
 /** 한 묶음의 작업 지문(ai-jobs-model getBundleSignature) - 작업이 쌓이거나 끝날 때만 바뀐다. 폴러가 꺼져 있으면 늘 같은 값 */
 export function useAiBundleSignature(bundleId: number): string {
   return useSyncExternalStore(subscribe, () => getBundleSignature(snapshot.data, bundleId), () => "");
+}
+
+/** 한 작업 종류의 지문(ai-jobs-model getKindSignature) - 추천 점검 화면이 rank_eval 덩이가 끝날 때 다시 묻는다. 폴러가 꺼져 있으면 늘 같은 값 */
+export function useAiKindSignature(kind: string): string {
+  return useSyncExternalStore(subscribe, () => getKindSignature(snapshot.data, kind), () => "");
 }
 
 export function useSeenFailures(): ReadonlySet<string> {

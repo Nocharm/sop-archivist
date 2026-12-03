@@ -1,6 +1,7 @@
 """SOP 섹션 매핑 ORM 모델 — 묶음 · 구성원 · 쓰기 기록(0001), 문서 · 원본 · 추출 · 블록 · 표 · 그림(0002), As-is 줄 · 번호 묶음 ·
 표 읽기(0003), To-be 마디 · 줄(0004), 매핑 · 사유 목록(0005), 공장 · 기기 값(0006), 템플릿 · 문서 템플릿 점수(0007),
-아이콘 사전 · 묶음 아이콘 이름(0008), As-is 손질 기록 · 사람이 정한 묶음 열쇠(0009), AI 작업 · 제안 · 매핑 예시(0010).
+아이콘 사전 · 묶음 아이콘 이름(0008), As-is 손질 기록 · 사람이 정한 묶음 열쇠(0009), AI 작업 · 제안 · 매핑 예시(0010),
+정답표 가져오기 기록 · 추천 점검 숫자 · 씨앗 줄 글자(0011).
 
 모델을 바꾸면 Alembic 리비전이 필요하다. As-is 줄 · To-be 마디 · 매핑 등은 모듈마다 자기 리비전으로 더한다(제품 명세 §5.2).
 """
@@ -42,6 +43,7 @@ from app.sop.constants import (
     DOC_KINDS,
     DOC_SIDES,
     DOC_STATUSES,
+    EVAL_KINDS,
     EXAMPLE_SOURCES,
     GROUP_KEY_MAX,
     ICON_NAME_MAX,
@@ -56,6 +58,7 @@ from app.sop.constants import (
     MEMBER_ROLES,
     NUMBER_SOURCES,
     OUTPUT_LANGS,
+    SEED_LINE_LABEL_MAX,
     TABLE_READ_AS,
     TEMPLATE_KINDS,
     TOBE_LEVELS,
@@ -481,6 +484,8 @@ class Mapping(Base):
     change_summary: Mapped[str] = mapped_column(Text, default="")  # 0~2,000자 — N10이 쓴다
     unchanged_override: Mapped[str | None] = mapped_column(String(10), default=None)  # N10이 쓴다
     origin: Mapped[str] = mapped_column(String(12))
+    # 정답표 씨앗(N13)이 섹션으로 올리기 전의 줄 글자(`B` · `B, C` · `C-5`) — 1단계는 쓰지 않고 2단계(N15)가 읽는다. 사람 행은 빈 글
+    seed_line_label: Mapped[str] = mapped_column(String(SEED_LINE_LABEL_MAX), default="", server_default="")
     created_by: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_by: Mapped[str] = mapped_column(String(100))
@@ -686,3 +691,51 @@ class MappingExample(Base):
     tobe_title: Mapped[str] = mapped_column(String(500), default="")
     tobe_head: Mapped[str] = mapped_column(Text, default="")  # 섹션 글의 첫 줄들 — 300자 상한
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+# --- 정답표 씨앗 · 추천 점검 (0011) ---
+
+
+class SeedImport(Base):
+    """정답표 가져오기 한 번의 기록(N13-R6) — 파일은 남기지 않고 이름 · sha256과 고른 열(layout), 줄 수만 둔다. 못 맞춘 줄의 목록은
+    가져오기 응답으로만 보이고 저장하지 않는다(정답표 글이 DB에 남지 않게)."""
+
+    __tablename__ = "seed_imports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
+    file_name: Mapped[str] = mapped_column(String(255))
+    sha256: Mapped[str] = mapped_column(String(64))
+    layout: Mapped[dict] = mapped_column(JSON, default=dict)  # {header_row, columns{역할: 열 글자}}
+    rows: Mapped[int] = mapped_column(Integer, default=0)  # 읽은 자료 줄(머리 위 줄 · 합계 줄은 빼고)
+    matched: Mapped[int] = mapped_column(Integer, default=0)
+    deleted: Mapped[int] = mapped_column(Integer, default=0)
+    na: Mapped[int] = mapped_column(Integer, default=0)
+    unmatched_doc: Mapped[int] = mapped_column(Integer, default=0)
+    unmatched_asis: Mapped[int] = mapped_column(Integer, default=0)
+    unmatched_tobe: Mapped[int] = mapped_column(Integer, default=0)
+    relaxed: Mapped[int] = mapped_column(Integer, default=0)  # 맞춘 줄 가운데 앞 마디(조항 · Chapter)로 올려 맞춘 줄
+    imported_by: Mapped[str] = mapped_column(String(100))
+    imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class EvalRun(Base):
+    """추천 점검 한 번(N13-R8) — 묶음 하나 · 종류 하나의 맞음 수만 둔다(글 · 마디 id 없음).
+
+    text는 evaluate_bundle을 바로 셈해 끝난 채로 쓴다. ai는 rank_eval 작업이 덩이마다 숫자를 더하고 마지막 덩이가 finished_at을 채운다
+    — 작업이 실패해 끝나지 못하면 finished_at이 빈 채로 남는다(화면은 돌고 있는 작업이 없으면 "끝나지 못함"으로 보인다).
+    """
+
+    __tablename__ = "eval_runs"
+    __table_args__ = (CheckConstraint(_build_in_check("kind", EVAL_KINDS), name="kind"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(4))
+    n: Mapped[int] = mapped_column(Integer, default=0)  # 센 번호 묶음 수(ai는 표본 — EVAL_MAX_GROUPS까지)
+    top1: Mapped[int] = mapped_column(Integer, default=0)
+    top3: Mapped[int] = mapped_column(Integer, default=0)
+    doc1: Mapped[int] = mapped_column(Integer, default=0)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    run_by: Mapped[str] = mapped_column(String(100))

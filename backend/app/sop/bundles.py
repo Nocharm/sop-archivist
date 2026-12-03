@@ -151,13 +151,13 @@ async def build_bundle_out(session: AsyncSession, bundle: Bundle, login_id: str)
 
 
 async def create_bundle(
-    session: AsyncSession, *, title: str, output_lang: str, default_justification: str, actor: str
+    session: AsyncSession, *, title: str, output_lang: str, default_justification: str, actor: str, is_seed: bool = False
 ) -> Bundle:
-    """묶음을 만들고 만든 사람을 owner로 넣는다."""
+    """묶음을 만들고 만든 사람을 owner로 넣는다. 정답표 씨앗 묶음(N13)도 이 길로 만든다(is_seed — 목록에서 `reference.manage`에게만 보인다)."""
     # 코드는 id에서 만든다 — id가 정해질 때까지 유일 제약에 걸리지 않는 임시 값을 둔다
     bundle = Bundle(
         code=f"~{uuid4().hex[:19]}", title=title, output_lang=output_lang, default_justification=default_justification,
-        created_by=actor,
+        is_seed=is_seed, created_by=actor,
     )
     session.add(bundle)
     await session.flush()
@@ -165,7 +165,8 @@ async def create_bundle(
     # 코드를 바로 DB에 쓴다 — 쓰지 않은 채 같은 세션이 묶음을 다시 읽으면(lock_bundle의 refresh) 임시 값으로 되돌아간다
     await session.flush()
     session.add(BundleMember(bundle_id=bundle.id, login_id=actor, role=OWNER_ROLE, added_by=actor))
-    record_event(session, bundle_id=bundle.id, actor=actor, kind="bundle.create", payload={"output_lang": output_lang})
+    payload: dict[str, object] = {"output_lang": output_lang} | ({"is_seed": True} if is_seed else {})
+    record_event(session, bundle_id=bundle.id, actor=actor, kind="bundle.create", payload=payload)
     return bundle
 
 

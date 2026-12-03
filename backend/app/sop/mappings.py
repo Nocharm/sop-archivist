@@ -21,6 +21,8 @@ from app.routers.admin import KstDatetime
 from app.sop.asis_groups import is_content_line, pick_visible_lines
 from app.sop.constants import (
     ASIS_SIDE,
+    ORIGIN_HUMAN,
+    ORIGIN_SEED,
     SOURCE_DOCUMENT,
     SOURCE_GROUP,
     SOURCE_LINE,
@@ -157,6 +159,30 @@ class PhraseUpdateIn(_StrictModel):
     active: bool | None = None
 
 
+@dataclass(frozen=True)
+class SeedRowIn:
+    """정답표 씨앗(N13)이 쓰는 행 하나 — 대상과 그 행의 글 칸(사유 덧붙임 · 요약 · 줄 글자 · 뒤집은 값)."""
+
+    target_kind: str
+    target_node_id: int | None
+    justification_extra: str = ""
+    change_summary: str = ""
+    seed_line_label: str = ""
+    unchanged_override: str | None = None
+
+
+@dataclass(frozen=True)
+class SeedWriteOp:
+    """씨앗 가져오기 한 번의 쓰기(N13-R5) — 저장 길 안에서만 쓰는 op이고 API 입력(MappingOp)에는 없다.
+
+    clear의 대상에서 origin = seed 행만 먼저 지우고(사람 행은 둔다), rows의 대상마다 그 행들을 더한다(origin = seed). 사람 행이 있는 대상은
+    부르는 쪽(seeds.import_answer_rows)이 rows · clear에서 뺀다.
+    """
+
+    clear: tuple[SourceKey, ...]
+    rows: dict[SourceKey, tuple[SeedRowIn, ...]]
+
+
 # --- 응답 ---
 
 
@@ -178,6 +204,7 @@ class MappingRowOut(BaseModel):
     change_summary: str
     unchanged_override: str | None
     origin: str
+    seed_line_label: str = ""  # 정답표 씨앗이 섹션으로 올리기 전의 줄 글자(N13) — 1단계 화면은 그리지 않는다(2단계 N15)
     updated_by: str
     updated_at: KstDatetime
     # 바뀌지 않음(N10-R4) — 읽을 때 계산한다. Deleted · N/A 행은 null
@@ -269,7 +296,7 @@ def _build_row_out(row: Mapping, states: dict[int, UnchangedState | None] | None
         id=row.id, source_kind=row.source_kind, source_id=row.source_id, target_kind=row.target_kind,
         target_node_id=row.target_node_id, position=row.position, justification_extra=row.justification_extra,
         change_summary=row.change_summary, unchanged_override=row.unchanged_override, origin=row.origin,
-        updated_by=row.updated_by, updated_at=row.updated_at,
+        seed_line_label=row.seed_line_label, updated_by=row.updated_by, updated_at=row.updated_at,
         unchanged=state.to_out(row.unchanged_override) if state is not None else None,
     )
 
@@ -449,18 +476,19 @@ def _snapshot(row: Mapping) -> dict[str, Any]:
         "id": row.id, "source_kind": row.source_kind, "source_id": row.source_id, "target_kind": row.target_kind,
         "target_node_id": row.target_node_id, "position": row.position, "justification_extra": row.justification_extra,
         "change_summary": row.change_summary, "unchanged_override": row.unchanged_override, "origin": row.origin,
-        "created_by": row.created_by, "created_at": row.created_at.isoformat(),
+        "seed_line_label": row.seed_line_label, "created_by": row.created_by, "created_at": row.created_at.isoformat(),
     }
 
 
 _COMPARED = (
     "id", "source_kind", "source_id", "target_kind", "target_node_id", "position", "justification_extra",
-    "change_summary", "unchanged_override", "origin",
+    "change_summary", "unchanged_override", "origin", "seed_line_label",
 )
+_COMPARED_DEFAULTS = {"seed_line_label": ""}  # N13 전에 남은 기록에는 없는 칸
 
 
 def _pick_compared(snapshot: dict[str, Any]) -> tuple[Any, ...]:
-    return tuple(snapshot[field] for field in _COMPARED)
+    return tuple(snapshot.get(field, _COMPARED_DEFAULTS.get(field)) for field in _COMPARED)
 
 
 def _list_keys(sources: Iterable[SourceIn]) -> list[SourceKey]:
@@ -596,6 +624,18 @@ class _Writer:
         for key in _list_keys(op.sources):
             await self._drop(key, list(self.rows.get(key, [])))
 
+    async def write_seed(self, op: SeedWriteOp) -> None:
+        for key in op.clear:
+            await self._drop(key, [row for row in self.rows.get(key, []) if row.origin == ORIGIN_SEED])
+        for key, wanted in op.rows.items():
+            start = max((row.position for row in self.rows.get(key, [])), default=-1) + 1
+            for offset, item in enumerate(wanted):
+                self._add(key, (item.target_kind, item.target_node_id), start + offset, item.justification_extra, ORIGIN_SEED)
+                row = self.rows[key][-1]
+                row.change_summary = item.change_summary
+                row.seed_line_label = item.seed_line_label
+                row.unchanged_override = item.unchanged_override
+
     def edit(self, op: EditOp, row: Mapping, *, mark_changed: bool = False) -> None:
         changes = op.model_dump(include=op.model_fields_set & {"justification_extra", "change_summary", "unchanged_override"})
         # 글 칸의 null은 "보내지 않음"과 같다(비우려면 빈 글) — 뒤집은 값의 null만 "판정으로 되돌림"이다
@@ -607,6 +647,9 @@ class _Writer:
         if any(getattr(row, field) != value for field, value in changes.items()):
             for field, value in changes.items():
                 setattr(row, field, value)
+            if row.origin == ORIGIN_SEED:
+                # 사람이 고친 씨앗 행은 사람 행이다 — 다시 가져오기(N13)가 씨앗 행만 지우므로 고친 글이 사라지지 않게
+                row.origin = ORIGIN_HUMAN
             self._touch(row)
 
 
@@ -708,9 +751,28 @@ def _sort_rows(rows: dict[SourceKey, list[Mapping]]) -> list[Mapping]:
 
 async def save_mappings(session: AsyncSession, bundle: Bundle, body: MappingSaveIn, *, actor: str) -> MappingWriteOut:
     """매핑 저장(N9-R4) — 한 요청이 한 트랜잭션이고 되돌리기 한 번이다."""
+    return await apply_mapping_ops(session, bundle, body.revision, body.ops, actor=actor)
+
+
+SaveOp = SetOp | AddOp | ClearOp | EditOp | SeedWriteOp
+
+
+def _list_op_keys(op: SaveOp) -> list[SourceKey]:
+    if isinstance(op, SeedWriteOp):
+        return list(dict.fromkeys([*op.clear, *op.rows]))
+    if isinstance(op, EditOp):
+        return []
+    return _list_keys(op.sources)
+
+
+async def apply_mapping_ops(
+    session: AsyncSession, bundle: Bundle, revision: int, ops: Sequence[SaveOp], *, actor: str
+) -> MappingWriteOut:
+    """저장 길 하나(N9-R4) — 화면의 저장(save_mappings)과 정답표 씨앗 가져오기(N13, SeedWriteOp)가 함께 탄다. 묶음 잠금 → revision 대조 →
+    op 적용 → revision + 1 → 기록 한 줄(되돌리기 한 번) → 바뀐 번호 묶음의 예시 새로 고침(같은 트랜잭션)."""
     await lock_bundle(session, bundle)
-    check_revision("bundle", bundle.id, body.revision, bundle.revision)
-    edits = [op for op in body.ops if isinstance(op, EditOp)]
+    check_revision("bundle", bundle.id, revision, bundle.revision)
+    edits = [op for op in ops if isinstance(op, EditOp)]
     edited: dict[int, Mapping] = {}
     if edits:
         found = await session.scalars(
@@ -722,26 +784,30 @@ async def save_mappings(session: AsyncSession, bundle: Bundle, body: MappingSave
         missing = sorted({op.mapping_id for op in edits} - set(edited))
         if missing:
             raise_rule(404, "mapping_not_found", mapping_ids=missing[:10])
-    keys = _list_keys(source for op in body.ops if not isinstance(op, EditOp) for source in op.sources)
+    keys = list(dict.fromkeys(key for op in ops for key in _list_op_keys(op)))
     await _check_sources(session, bundle.id, keys)
     node_ids: set[int] = set()
-    for op in body.ops:
+    for op in ops:
         if isinstance(op, SetOp | AddOp):
             _check_target_shape(op.targets)
             node_ids.update(target.node_id for target in op.targets if target.node_id is not None)
+        elif isinstance(op, SeedWriteOp):
+            node_ids.update(item.target_node_id for rows in op.rows.values() for item in rows if item.target_node_id is not None)
     await _check_target_nodes(session, bundle.id, node_ids)
 
     all_keys = list(dict.fromkeys([*keys, *((row.source_kind, row.source_id) for row in edited.values())]))
     rows = await _load_source_rows(session, bundle.id, all_keys)
     before = [_snapshot(row) for row in _sort_rows(rows)]
     writer = _Writer(session, bundle.id, actor, rows)
-    for op in body.ops:
+    for op in ops:
         if isinstance(op, SetOp):
             await writer.set_targets(op)
         elif isinstance(op, AddOp):
             writer.add_targets(op)
         elif isinstance(op, ClearOp):
             await writer.clear(op)
+        elif isinstance(op, SeedWriteOp):
+            await writer.write_seed(op)
         else:
             # 같은 요청의 앞 op가 그 행을 지웠으면 고칠 것이 없다
             row = edited[op.mapping_id]
@@ -754,8 +820,9 @@ async def save_mappings(session: AsyncSession, bundle: Bundle, body: MappingSave
     if [_pick_compared(snapshot) for snapshot in before] == [_pick_compared(snapshot) for snapshot in after]:
         # 바뀐 것이 없다(같은 대상을 또 보냄) — revision도 기록도 그대로 둔다. 빈 저장이 되돌리기 한 번을 먹지 않게
         return await _build_write_out(session, bundle, all_keys, before, after_rows)
+    # 씨앗의 사유는 전사 사유 목록에 올리지 않는다 — 정답표 글이 모든 묶음의 고르는 목록에 퍼지지 않게(묶음 사유 · 행 덧붙임에만 남는다)
     for text in dict.fromkeys(
-        op.justification_extra for op in body.ops if not isinstance(op, ClearOp) and op.justification_extra
+        op.justification_extra for op in ops if isinstance(op, SetOp | AddOp | EditOp) and op.justification_extra
     ):
         await note_phrase(session, text, lang=bundle.output_lang, actor=actor)
     bundle.revision += 1
@@ -831,6 +898,7 @@ async def undo_mappings(session: AsyncSession, bundle: Bundle, *, revision: int,
             target_kind=snapshot["target_kind"], target_node_id=snapshot["target_node_id"], position=snapshot["position"],
             justification_extra=snapshot["justification_extra"], change_summary=snapshot["change_summary"],
             unchanged_override=snapshot["unchanged_override"], origin=snapshot["origin"],
+            seed_line_label=snapshot.get("seed_line_label", ""),
             created_by=snapshot["created_by"], created_at=datetime.fromisoformat(snapshot["created_at"]),
             updated_by=actor,
         )
@@ -998,6 +1066,7 @@ def restore_mapping(bundle_id: int, snapshot: dict[str, Any], *, actor: str, sou
         source_id=snapshot["source_id"] if source_id is None else source_id, target_kind=snapshot["target_kind"],
         target_node_id=snapshot["target_node_id"], position=snapshot["position"],
         justification_extra=snapshot["justification_extra"], change_summary=snapshot["change_summary"],
-        unchanged_override=snapshot["unchanged_override"], origin=snapshot["origin"], created_by=snapshot["created_by"],
+        unchanged_override=snapshot["unchanged_override"], origin=snapshot["origin"],
+        seed_line_label=snapshot.get("seed_line_label", ""), created_by=snapshot["created_by"],
         created_at=datetime.fromisoformat(snapshot["created_at"]), updated_by=actor,
     )

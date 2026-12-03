@@ -5,7 +5,8 @@ import pathlib
 import pytest
 from openpyxl import Workbook
 
-from scripts.check_group_keys import LAYOUTS, classify_miss, main, read_answer_rows
+from scripts.check_group_keys import LAYOUTS, classify_miss, detect_layout, main, read_answer_rows
+from scripts.synthetic_answer_sheets import build_answer_sheet, get_file_name
 from tests.golden.asis_cases import CASES
 
 
@@ -75,3 +76,20 @@ def test_layout_d_reads_the_deepest_filled_step(tmp_path: pathlib.Path) -> None:
 )
 def test_misses_fall_into_their_kind(truth: str, app: str, expected: str) -> None:
     assert classify_miss(truth, app, {"7.4", "7.4.1", "7.4.2", "7.5", "6.1"}) == expected
+
+
+@pytest.mark.parametrize("layout", sorted(LAYOUTS))
+def test_the_layout_is_detected_like_the_seed_import(tmp_path: pathlib.Path, layout: str) -> None:
+    # N13-R2: 점검 스크립트도 앱의 머리 찾기(seed_sheet.detect_sheet_layout)를 쓴다 — 합성 꼴 A~D가 손으로 적던 꼴과 같다
+    sheet = tmp_path / get_file_name(layout)
+    sheet.write_bytes(build_answer_sheet(layout))
+
+    assert detect_layout(sheet) == LAYOUTS[layout]
+
+
+def test_without_the_flag_a_sheet_without_a_header_stops(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    sheet = tmp_path / "SYNTHETIC_answer_noheader.xlsx"
+    _write_sheet(sheet, [{2: "SOP-QA-0101", 4: "7.1", 5: "text"}], start=7)
+
+    assert main([str(tmp_path), str(sheet)]) == 2
+    assert "--layout" in capsys.readouterr().err

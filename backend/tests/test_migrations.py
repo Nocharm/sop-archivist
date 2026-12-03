@@ -215,7 +215,8 @@ def test_head_has_the_v2_tables_only(tmp_path: pathlib.Path) -> None:
     icons = {"icon_kinds", "bundle_icon_names"}  # 0008
     asis_edits = {"asis_edits"}  # 0009
     ai_rank = {"ai_jobs", "ai_suggestions", "mapping_examples"}  # 0010
-    assert tables == baseline | documents | asis | tobe | mappings | axis | templates | icons | asis_edits | ai_rank
+    seeds = {"seed_imports", "eval_runs"}  # 0011
+    assert tables == baseline | documents | asis | tobe | mappings | axis | templates | icons | asis_edits | ai_rank | seeds
 
 
 _INSERT_DOCUMENT = text(
@@ -776,5 +777,49 @@ def test_ai_rank_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None
         assert {ck["name"] for ck in inspect(engine).get_check_constraints("mapping_examples")} == {
             "ck_mapping_examples_source", "ck_mapping_examples_lang", "ck_mapping_examples_target_kind", "ck_mapping_examples_tobe_kind",
         }
+    finally:
+        engine.dispose()
+
+
+_INSERT_EVAL_RUN = text(
+    "INSERT INTO eval_runs (bundle_id, kind, n, top1, top3, doc1, started_at, run_by)"
+    " VALUES (1, :kind, 4, 3, 4, 4, '2026-12-04 09:00:00', 'test')"
+)
+_INSERT_SEED_IMPORT = text(
+    "INSERT INTO seed_imports (bundle_id, file_name, sha256, layout, rows, matched, deleted, na, unmatched_doc, unmatched_asis,"
+    " unmatched_tobe, relaxed, imported_by, imported_at)"
+    " VALUES (1, 'SYNTHETIC_answer_layoutA.xlsx', 'a', '{}', 1, 1, 0, 0, 0, 0, 0, 0, 'test', '2026-12-04 09:00:00')"
+)
+
+
+def test_seed_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
+    # N13: 점검 종류 CHECK, 넓힌 AI 작업 종류(rank_eval), 매핑 seed_line_label 기본값(빈 글), 묶음 삭제의 CASCADE를 마이그레이션된 DB에
+    # 부딪쳐 본다 — test_models_match_migrations는 CHECK 차이를 못 잡는다
+    db_path = tmp_path / "seeds.db"
+    run_migrations(_async_url(db_path))
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "en"})
+            conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe"})
+            conn.execute(_INSERT_NODE, {"doc": 1, "parent": None, "path": "ch1/1.1", "level": "step"})
+            conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "origin": "seed"})
+            conn.execute(_INSERT_AI_JOB, {"kind": "rank_eval", "status": "queued"})
+            conn.execute(_INSERT_EVAL_RUN, {"kind": "text"})
+            conn.execute(_INSERT_EVAL_RUN, {"kind": "ai"})
+            conn.execute(_INSERT_SEED_IMPORT)
+            assert conn.execute(text("SELECT seed_line_label FROM mappings")).scalar() == ""
+            assert conn.execute(text("SELECT finished_at FROM eval_runs WHERE kind = 'ai'")).scalar() is None
+
+        for statement, bad in (
+            (_INSERT_EVAL_RUN, {"kind": "both"}),
+            (_INSERT_AI_JOB, {"kind": "classify", "status": "queued"}),
+        ):
+            with pytest.raises(IntegrityError), engine.begin() as conn:
+                conn.execute(statement, bad)
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM bundles WHERE id = 1"))
+            for table in ("eval_runs", "seed_imports", "mappings", "ai_jobs"):
+                assert conn.execute(text(f"SELECT count(*) FROM {table}")).scalar() == 0, table  # noqa: S608 -- 표 이름은 위 튜플의 상수
     finally:
         engine.dispose()
