@@ -6,13 +6,11 @@ revision + 1 → `bundle_events` 한 줄. 원본을 다시 읽지 않는다. 커
 """
 
 import asyncio
-from collections.abc import Mapping
-from dataclasses import dataclass, field
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop.asis import write_asis_build
+from app.sop.asis import load_asis_sources, write_asis_build
 from app.sop.asis_lines import build_asis_lines
 from app.sop.axis import apply_auto_axis
 from app.sop.constants import ASIS_SIDE, TOBE_SIDE
@@ -23,78 +21,8 @@ from app.sop.extract.docx_reader import WARNING_TRACKED_CHANGES_ACCEPTED
 from app.sop.ingest import find_output_language_warning, read_kind_from_file_name
 from app.sop.mappings import count_document_mappings, delete_document_mappings
 from app.sop.membership import lock_bundle
-from app.sop.models import Block, DocImage, DocTable, Document, Extraction, TobeNode
+from app.sop.models import Document, TobeNode
 from app.sop.templates import rescore_document
-
-@dataclass(frozen=True)
-class _StoredBlock:
-    """저장된 블록 행 → As-is 줄 짓기가 읽는 꼴(asis_lines.SourceBlock) — 업로드 때의 추출 블록과 같은 칸."""
-
-    seq: int
-    part: str
-    kind: str
-    text: str
-    xml_path: str
-    heading_level: int | None
-    flags: tuple[str, ...]
-    table_index: int | None
-    row_index: int | None
-    col_index: int | None
-    signals: Mapping[str, object] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class _StoredTable:
-    """저장된 표 행 → asis_lines.SourceTable."""
-
-    index: int
-    parent_index: int | None
-    part: str
-    n_rows: int
-    n_cols: int
-    signals: Mapping[str, object] = field(default_factory=dict)
-
-
-async def _load_sources(session: AsyncSession, document_id: int) -> tuple[list[_StoredBlock], list[_StoredTable], dict[int, str]]:
-    """마지막 추출의 블록 · 표와 그림 블록 seq → MD5 — 업로드가 As-is 줄을 지을 때 넘긴 값과 같다."""
-    extraction_id = await session.scalar(
-        select(Extraction.id).where(Extraction.document_id == document_id).order_by(Extraction.id.desc()).limit(1)
-    )
-    tables = list(await session.execute(
-        select(DocTable.id, DocTable.table_index, DocTable.parent_table_id, DocTable.part, DocTable.n_rows,
-               DocTable.n_cols, DocTable.signals)
-        .where(DocTable.extraction_id == extraction_id)
-    ))
-    index_of = {row.id: row.table_index for row in tables}
-    stored_tables = sorted(
-        (
-            _StoredTable(
-                index=row.table_index, parent_index=index_of.get(row.parent_table_id) if row.parent_table_id else None,
-                part=row.part, n_rows=row.n_rows, n_cols=row.n_cols, signals=row.signals or {},
-            )
-            for row in tables
-        ),
-        key=lambda table: table.index,
-    )
-    blocks = [
-        _StoredBlock(
-            seq=row.seq, part=row.part, kind=row.kind, text=row.text, xml_path=row.xml_path,
-            heading_level=row.heading_level, flags=tuple(row.flags or ()),
-            table_index=index_of.get(row.table_id) if row.table_id is not None else None,
-            row_index=row.row_index, col_index=row.col_index, signals=row.signals or {},
-        )
-        for row in await session.execute(
-            select(Block.seq, Block.part, Block.kind, Block.text, Block.xml_path, Block.heading_level, Block.flags,
-                   Block.table_id, Block.row_index, Block.col_index, Block.signals)
-            .where(Block.extraction_id == extraction_id)
-            .order_by(Block.seq)
-        )
-    ]
-    md5s = dict((await session.execute(
-        select(DocImage.block_seq, DocImage.md5).where(DocImage.document_id == document_id)
-    )).tuples().all())
-    return blocks, stored_tables, md5s
-
 
 async def _move_to_asis(session: AsyncSession, ctx: DocumentContext) -> int:
     """To-be 문서를 As-is로 — 매핑 · 마디를 지우고 As-is 줄 · 묶음을 만든다. 지운 매핑 수를 돌려준다."""
@@ -109,7 +37,7 @@ async def _move_to_asis(session: AsyncSession, ctx: DocumentContext) -> int:
     mappings = await count_document_mappings(session, document)
     await delete_document_mappings(session, document)
     await session.execute(delete(TobeNode).where(TobeNode.document_id == document.id))  # 줄은 마디를 따라 지워진다
-    blocks, tables, md5s = await _load_sources(session, document.id)
+    blocks, tables, md5s = await load_asis_sources(session, document.id)
     build = await asyncio.to_thread(build_asis_lines, blocks, tables, document.lang_layout or "", md5s)
     await write_asis_build(session, document.id, build, bundle.output_lang)
     document.side = ASIS_SIDE

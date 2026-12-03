@@ -877,3 +877,28 @@ async def update_phrase(session: AsyncSession, phrase_id: int, body: PhraseUpdat
         phrase.active = body.active
     await session.flush()
     return _build_phrase_admin_out(phrase)
+
+
+# --- 행 스냅숏 (As-is 손질 N16이 매핑 이동을 기록하고 되돌린다) ---
+
+
+def snapshot_mapping(row: Mapping) -> dict[str, Any]:
+    """기록에 남기는 행의 값 — 저장 기록(mappings.save)과 같은 꼴이라 두 되돌리기가 같은 값을 견준다."""
+    return _snapshot(row)
+
+
+def is_same_mapping(left: dict[str, Any], right: dict[str, Any]) -> bool:
+    """두 스냅숏이 같은 행 값인가 — 되돌리기 전에 그 행이 그사이 바뀌지 않았는지 본다."""
+    return _pick_compared(left) == _pick_compared(right)
+
+
+def restore_mapping(bundle_id: int, snapshot: dict[str, Any], *, actor: str, source_id: int | None = None) -> Mapping:
+    """스냅숏의 행을 제 id로 되살린다(세션에 더하는 것은 부르는 쪽). source_id를 주면 그 대상으로 — 다시 생긴 묶음의 id가 달라졌을 때."""
+    return Mapping(
+        id=snapshot["id"], bundle_id=bundle_id, source_kind=snapshot["source_kind"],
+        source_id=snapshot["source_id"] if source_id is None else source_id, target_kind=snapshot["target_kind"],
+        target_node_id=snapshot["target_node_id"], position=snapshot["position"],
+        justification_extra=snapshot["justification_extra"], change_summary=snapshot["change_summary"],
+        unchanged_override=snapshot["unchanged_override"], origin=snapshot["origin"], created_by=snapshot["created_by"],
+        created_at=datetime.fromisoformat(snapshot["created_at"]), updated_by=actor,
+    )

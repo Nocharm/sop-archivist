@@ -103,14 +103,21 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 | `excel_export.py` · `sheet_model.py` | 수식이 되지 않는 글 칸 쓰기(`write_text_cell`) · 32,767자 나누기 · 파일 이름(`build_export_file_name`) · 시트 모델 → xlsx(`build_workbook` — 자동 거름은 고정한 줄의 마지막 줄 = 머리 줄에) · 시트 모델의 꼴과 첫 시트 9열 머리 · 폭(`R_HEADERS`) · 흐리게 그리는 칸(`R_SHARED_COLUMNS`) · 행의 화면 정보(`RowMeta` — group_id · mapping_id · shared_cols), `make_row` · `make_sheet`, 미리보기 창(`limit_window`). 결과 Excel(5.8)이 쓴다 |
 | `errors.py` · `schemas.py` · `bundle_code.py` | `raise_rule` · `check_revision`, 입력 글자 `NO_NUL`, `BND-0001` 꼴 |
 
-### 5.5 As-is 줄 · 번호 묶음 — `asis_lines.py` · `asis_groups.py` · `refs.py` · `asis.py` · `routers/asis.py`
+### 5.5 As-is 줄 · 번호 묶음 · 손질 — `asis_lines.py` · `asis_groups.py` · `refs.py` · `asis.py` · `asis_spans.py` · `asis_edit.py` · `paragraph_excel.py` · `routers/asis.py`
 
 - `asis_lines.build_asis_line_rows`: v1 `units._build_unit_rows`(태그 `v1-final`)의 본문을 **그대로** 옮겼다(단위 초안 → 번호 열 → 번역 조항의 번호 물려받기 → 잡음 → 참조 줄, `get_noise_langs` · `_mark_noise`도 그대로). 블록 id 자리에 seq, 표 id 자리에 표 순번을 넣는다. v1과 같은지는 골든 `tests/golden/asis_v1.json`(합성 35사례, 뜨는 스크립트 `tests/golden/capture_v1_asis.py`)이 지킨다 — 이 함수의 단계를 새로 잇거나 줄이지 않는다.
   - `run_v1_line_rows`: v1 업로드와 같은 인자(docx · As-is · Reference 절 확정 · 규칙 2 · 띠 표 레이아웃 켬과 `band_levels`, `build_source_inputs`).
   - `build_asis_lines`: 새 행 꼴로(`cell_sentence` → `cell`, v1 `lang "ref"` → `is_ref`, 첫 블록 자리), 글 속 그림 토큰(신호 `inline.at` + 그림 MD5), 표 읽기 처음 값(`pick_table_read_as`: 띠 표 `heading`, 짧은 값 표 `rows` — 칸 평균 25자 미만 · 60자 넘는 칸 5% 미만 · 번호로 시작하는 칸 없음, 나머지 `paragraphs`)과 `rows` 표의 행 줄(행마다 언어별로 — 그 언어 칸과 글자 없는 칸을 이은 줄, 한 언어로 몰면 다른 언어 Bundle에서 행이 사라진다), 여는 번호(`find_opener`).
 - `refs.py`: v1 `refs.py`에서 위 함수가 부르는 순수 부분만(`find_ref_section_lines` · `list_ref_section_blocks` · `find_leading_number` · `SectionLine` · `SENTENCE_KINDS` · `REF_LANG`).
 - **`asis_groups.py` = 묶음 판정 단일 소스(G15).** `build_group_key`(번호 → 앞 `settings.sop_group_depth`(3) 마디, N13도 쓴다) · `find_opener` · `derive_group_keys`(문서 차례 한 줄기, 사람 손질 `key_start` · `key_pin` 먼저, 흐름 밖 줄 — 잡음 · 머리말 · 꼬리말 · 각주 · 미주(`is_outside_flow`) — 은 None) · `plan_groups` · `pick_visible_lines`(출력 언어 + neutral, 묶음에 출력 언어 줄이 없으면 다른 언어로 `lang_fallback`) · `find_fallback_lang`(문서 경고와 같은 조건) · `is_content_line` · `find_order_breaks`(차례 튐 ⚠ — 새로 열린 숫자 열쇠가 바로 앞에 열린 같은 언어의 숫자 열쇠보다 작고 그 문서에서 처음 나온 열쇠인 자리. 사람이 열쇠를 정했거나 끈 줄은 짚지 않는다. `/asis`의 `breaks` · 남은 일 목록 · 점검 스크립트가 이 함수 하나를 쓴다) · `list_line_keys`(저장된 줄 · 새 줄 초안 → `derive_group_keys`의 입력). 자동 규칙은 다섯뿐이다 — 특정 문서 꼴을 겨냥한 규칙을 더하지 않는다(사용자 결정 U19).
-- `asis.py`: 업로드 쓰기(`write_asis_build` — 표 · 묶음 · 줄을 묶음 INSERT로), `rebuild_groups(document_id)`(줄에서 다시 셈해 같은 열쇠의 묶음 id를 지키고 사라진 열쇠는 지운다 — N16 손질이 같은 트랜잭션에서 부른다), `load_bundle_asis`(`GET /api/bundles/{id}/asis`, 구성원만, Pydantic 없이 dict로), `count_asis`(문서 줄의 counts).
+- `asis.py`: 업로드 쓰기(`write_asis_build` — 표 · 묶음 · 줄을 묶음 INSERT로), `rebuild_groups(document_id)`(줄에서 다시 셈해 같은 열쇠의 묶음 id를 지키고 사라진 열쇠는 지운다 — 손질이 같은 트랜잭션에서 부르고, `drop_mappings=False`면 사라진 묶음의 매핑을 부르는 쪽이 옮긴다. 사라진 묶음 · 지금 열쇠 → id를 `GroupRebuild`로 돌려준다), `load_bundle_asis`(`GET /api/bundles/{id}/asis`, 구성원만, Pydantic 없이 dict로 — 문서의 `last_edit_id` · `tables`, 묶음의 `breaks`도 여기서), `count_asis`(문서 줄의 counts), `load_asis_sources`(저장된 추출의 블록 · 표 · 그림 MD5 → 줄 짓기의 입력 — To-be → As-is 옮기기와 표 읽는 방식 바꾸기가 쓴다).
+- **As-is 손질(`asis_edit.py`, 인계 N16)**: `apply_edit`(op 아홉) · `undo_edit`. 판정은 여기에 없다 — 줄의 사람 손질 값을 쓰고 `rebuild_groups`를 부른다.
+  - 틀: `begin_edit`(묶음 잠금 → revision 대조 → 문서 확인 → 그 문서의 마지막 손질 id 대조 → 줄 · 묶음 · 표 읽기 `_State`) → op 함수(`_APPLY`) → `finish_edit`(묶음 다시 맞추기 → 사라진 묶음의 매핑 옮기기 `_move_group_mappings` → 문서 경고 다시 보기 → `asis_edits` 한 줄 + `bundle_events` 한 줄). 확인이 필요한데 `confirm`이 없으면 `applied: false`를 돌려주고 라우터가 트랜잭션을 물린다(써 본 뒤 물리는 미리 보기).
+  - 대상 고르기 `pick_lines`: 줄(span이면 문서 차례 범위) · 묶음 · 표(안쪽 표 포함)를 더한 것.
+  - 나누기 · 붙이기는 v1 `editing._plan_split` · `_build_draft` · `_build_merged_draft`의 규칙만 옮겼다: 범위 계산은 `asis_spans.py`(v1 `spans.py` — 자리 찾기 · 자르기 · 잇기, 글 속 그림 토큰 옮기기), 번호는 `numbering.build_number_columns`로 다시 읽는다(번호는 앞 조각에, 붙이면 앞 줄 번호, 번역 조항이 물려받은 번호는 같은 자리에서 시작하는 조각이 갖는다). 앞 조각 · 붙인 줄이 줄 id를 지킨다(줄 단위 매핑 · 바뀌지 않음 판정이 그대로 따라간다). 뒤 줄들의 차례는 한 문장 UPDATE로 민다(`_shift_tail`).
+  - 표 읽는 방식: 저장된 추출에서 `asis_lines.build_asis_lines(read_as=…)`로 문서 줄을 다시 세워 그 표의 줄만 갈아 끼운다(안쪽 표 줄은 원문 자리 차례로 사이에 남긴다 `_merge_by_place`). 사람이 정한 묶음 열쇠 · 끈 ⚠는 같은 글에서 시작하는 새 줄이 이어받는다.
+  - 매핑은 `_Ledger`가 손대기 전 · 뒤 행 값(`mappings.snapshot_mapping`)을 모아 기록에 싣고, 되돌리기가 제 id로 되살린다(`mappings.restore_mapping`). 묶음 행에는 그때의 열쇠도 적어 묶음 id가 달라져도 찾는다.
+  - 되돌리기는 기록의 값만으로 거꾸로 간다: 더한 줄 지우기 → 차례 되밀기 → 표 값 → 지운 줄 되살리기(글은 범위로 블록에서, 행 줄은 그 표를 행으로 다시 세워 같은 범위의 줄에서 `_restore_lines`) → 고친 줄 전 값 → 사라졌던 묶음을 제 id로 → `rebuild_groups` → 매핑.
 
 ### 5.6 To-be 섹션 나무 — `tobe_tree.py` · `tobe.py` · `routers/tobe.py`
 
@@ -236,7 +243,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 | `written.py` · `children_plan.py` | `rank_new_candidates` · `pair_children` · `find_children` — **새로 짰다**(글자 3-gram TF-IDF, 5.10). 2-gram · 임베딩 하한은 옮기지 않았다 | 섹션 추천 |
 | `ai/runner.py` · `ai/jobs.py` | 실행 루프(`claim_next_job` · `process_job` · `run_ai_worker` · `requeue_running_jobs`), 쌓기(`enqueue_jobs`, `request_id`, `priority`) | AI 보조 순위 |
 | `paragraph_excel.py` | 문단 Excel 시트 짜기(`build_paragraph_sheet`) | As-is 손질 |
-| `editing.py` | 나누기 · 붙이기의 거절 조건(참고) | As-is 손질 |
+| `editing.py` · `spans.py` | 나누기 · 붙이기의 규칙(`_plan_split` · `_build_draft` · `_build_merged_draft`)과 범위 계산 — **옮김**(`asis_edit.py` · `asis_spans.py`, 5.5). 한/영 짝 · 칸 안 순서 · AI 나누기 · 번호 고치기는 옮기지 않았다 | As-is 손질 |
 | `scripts/measure_extraction.py` | 실제 문서의 추출 숫자를 재는 로컬 도구 | 필요할 때 |
 
 ## 10. 시드와 시험

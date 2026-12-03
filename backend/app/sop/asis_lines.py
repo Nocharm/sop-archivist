@@ -228,12 +228,19 @@ class SourceInputs:
     bands: set[int]  # 올리자마자 제목 줄로 만든 띠 표(표 순번)
 
 
-def build_source_inputs(blocks: Sequence[SourceBlock], tables: Sequence[SourceTable]) -> SourceInputs:
+def build_source_inputs(
+    blocks: Sequence[SourceBlock], tables: Sequence[SourceTable], read_as: Mapping[int, str] | None = None
+) -> SourceInputs:
     """v1 create_initial_units가 DB에서 읽어 넘기던 블록 · 표 행을 추출 결과에서 — 블록 id = seq, 표 id = 표 순번.
 
     꼴이 확실한 띠 표는 올리자마자 벗긴 표(레이아웃)로 둔다(v1 F4 · §11-1) — 제목 줄이 된다. As-is는 늘 제목을 다듬는 쪽이다.
+    read_as(표 순번 → 사람이 고른 읽는 방식, N16-R8)가 있으면 그 표는 고른 값을 따른다 — heading이 아니면 띠 표도 보통 표로 읽는다
+    (v1 set_layout_table과 같은 길: 같은 줄 만들기에 레이아웃 표시만 바꿔 넣는다).
     """
     bands = {table.index for table in tables if is_certain_band(table.signals, table.parent_index, table.part)}
+    for index, mode in (read_as or {}).items():
+        if mode != READ_HEADING:
+            bands.discard(index)
     block_rows = [
         (
             block.seq, block.seq, block.kind, block.part, block.text, block.heading_level, list(block.flags),
@@ -247,11 +254,11 @@ def build_source_inputs(blocks: Sequence[SourceBlock], tables: Sequence[SourceTa
 
 
 def run_v1_line_rows(
-    blocks: Sequence[SourceBlock], tables: Sequence[SourceTable], layout: str
+    blocks: Sequence[SourceBlock], tables: Sequence[SourceTable], layout: str, read_as: Mapping[int, str] | None = None
 ) -> tuple[list[UnitDraft], list[dict[str, object]]]:
     """v1 업로드와 같은 인자로 옮긴 함수를 부른다(01-evidence §11.1): docx(줄바꿈에서도 나눔) · As-is(제목 다듬기) · Reference 절
     확정 · 규칙 2 · 띠 표 레이아웃 켬과 band_levels."""
-    inputs = build_source_inputs(blocks, tables)
+    inputs = build_source_inputs(blocks, tables, read_as)
     return build_asis_line_rows(
         inputs.block_rows, inputs.table_rows, layout, split_lines=True, shift_headings=True,
         confirm_ref_sections=True, rule=RULE_PARAGRAPH, band_levels=inputs.band_levels,
@@ -303,17 +310,27 @@ class AsisBuild:
 
 def build_asis_lines(
     blocks: Sequence[SourceBlock], tables: Sequence[SourceTable], layout: str, image_md5s: Mapping[int, str],
-    *, read_rows: bool = True,
+    *, read_rows: bool = True, read_as: Mapping[int, str] | None = None,
 ) -> AsisBuild:
     """추출 결과 → As-is 줄과 표 읽기 처음 값. image_md5s는 그림 블록 seq → 그림 MD5(doc_images가 있는 그림만).
 
     read_rows가 거짓이면 rows 표도 칸 줄 그대로 둔다 — v1 줄로 잰 숫자(01-evidence §11)와 견주는 점검 도구(check_group_keys)가 쓴다.
+    read_as(표 순번 → 읽는 방식)는 사람이 고른 값이다(N16-R8) — 그 표는 자동 값 대신 그 방식으로 줄을 세우고, 돌려주는 표 초안의
+    read_as도 그 값이다. 줄 세우기 규칙은 업로드와 같다(띠 표는 제목 줄, rows 표는 언어마다 행 줄, 나머지는 칸 안 문단마다).
     """
-    drafts, rows = run_v1_line_rows(blocks, tables, layout)
+    drafts, rows = run_v1_line_rows(blocks, tables, layout, read_as)
     by_seq = {block.seq: block for block in blocks}
     lines = [_convert_row(draft, row, by_seq) for draft, row in zip(drafts, rows, strict=True)]
     _attach_icon_tokens(lines, blocks, image_md5s)
     table_drafts = _build_table_drafts(blocks, tables, build_source_inputs(blocks, tables).bands)
+    if read_as:
+        table_drafts = [
+            AsisTableDraft(
+                table_index=table.table_index, parent_index=table.parent_index, depth=table.depth, n_rows=table.n_rows,
+                n_cols=table.n_cols, read_as=read_as.get(table.table_index, table.read_as),
+            )
+            for table in table_drafts
+        ]
     for line in lines:
         line.opener = find_opener(line)
     if read_rows:

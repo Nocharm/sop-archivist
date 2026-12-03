@@ -1,0 +1,718 @@
+"""As-is 손질 API(N16-T3 · T4 · T5) — 묶음 우회 도구와 ⚠(AC1~AC4), 사라지는 묶음의 매핑 이동과 되돌리기(AC5), 표 읽는 방식(AC7),
+나누기 · 붙이기(AC8), 언어 · 잡음, 모든 op의 되돌리기, 409(revision · 문서의 마지막 손질 id · 되돌리기 충돌)."""
+
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.sop import ingest
+from app.sop.constants import FRONT_KEY
+from app.sop.extract import worker
+from app.sop.extract.types import ExtractLimits
+from app.sop.models import AsisEdit, AsisLine, BundleEvent
+from scripts.synthetic_tobe import TOBE_WI_FILE_NAME, build_tobe_wi
+from tests.access_helpers import add_grant, run_in_session
+from tests.asis_edit_cases import CASES
+from tests.sop_helpers import ADMIN, OUTSIDER, OWNER, create_bundle, get_bundle
+
+DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+@pytest.fixture(autouse=True)
+def permissions(
+    clean_bundles: None, clean_directory: None, enforce: None, demo_access: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.settings.settings.app_sysadmins", "dev.admin")
+    add_grant("user", "qa.member", permission="bundle.create")
+
+
+@pytest.fixture(autouse=True)
+def inline_extract(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def run_inline(data: bytes, file_format: str, limits: ExtractLimits, **_: object) -> worker.WorkerResult:
+        return worker.run_extraction(data, file_format, limits)
+
+    monkeypatch.setattr(ingest, "extract_in_subprocess", run_inline)
+
+
+class Desk:
+    """합성 묶음 하나(영어)에 As-is 문서 하나 — 손질을 보내고, 묶음과 줄을 열쇠 · 글로 읽는다."""
+
+    def __init__(self, client: TestClient, case: str, *, output_lang: str = "en", with_tobe: bool = False) -> None:
+        self.client = client
+        self.bundle_id = create_bundle(client, output_lang=output_lang)["id"]
+        self.doc = self._upload(CASES[case](), f"SYNTHETIC_SOP-QA-0101 {case}.docx", "asis")["id"]
+        self.nodes: dict[str, int] = {}
+        if with_tobe:
+            self._upload(build_tobe_wi(), TOBE_WI_FILE_NAME, "tobe")
+            tobe = client.get(f"/api/bundles/{self.bundle_id}/tobe", headers=OWNER).json()["documents"][0]
+            self.nodes = {node["path"]: node["id"] for node in tobe["nodes"]}
+
+    def _upload(self, data: bytes, name: str, side: str) -> dict:
+        response = self.client.post(
+            f"/api/bundles/{self.bundle_id}/documents", data={"side": side}, files={"file": (name, data, DOCX_TYPE)},
+            headers=OWNER,
+        )
+        assert response.status_code == 201, response.text
+        return response.json()["document"]
+
+    @property
+    def revision(self) -> int:
+        return get_bundle(self.client, self.bundle_id)["revision"]
+
+    def read(self, *, hidden: bool = False) -> dict:
+        response = self.client.get(
+            f"/api/bundles/{self.bundle_id}/asis" + ("?with_hidden=1" if hidden else ""), headers=OWNER
+        )
+        assert response.status_code == 200, response.text
+        return next(item for item in response.json()["documents"] if item["id"] == self.doc)
+
+    def groups(self, *, hidden: bool = False) -> dict[str, list[str]]:
+        return {group["key"]: [line["text"] for line in group["lines"]] for group in self.read(hidden=hidden)["groups"]}
+
+    def group_id(self, key: str) -> int:
+        return next(group["id"] for group in self.read()["groups"] if group["key"] == key)
+
+    def line(self, text: str, *, hidden: bool = True) -> int:
+        """글이 text로 시작하는 줄의 id(숨은 줄 · 묶음 밖 줄까지)."""
+        document = self.read(hidden=hidden)
+        lines = [line for group in document["groups"] for line in group["lines"]] + document.get("ungrouped_lines", [])
+        return next(line["id"] for line in lines if line["text"].startswith(text))
+
+    def breaks(self) -> list[tuple[str, str]]:
+        return [
+            (item["prev_text"], item["text"]) for group in self.read()["groups"] for item in group.get("breaks", [])
+        ]
+
+    def post(self, op: str, *, headers: dict[str, str] = OWNER, revision: int | None = None, **body: Any):  # noqa: ANN201 -- httpx 응답
+        document = self.read()
+        payload = {
+            "revision": self.revision if revision is None else revision, "document_id": self.doc,
+            "base_edit_id": document["last_edit_id"], "op": op, **body,
+        }
+        return self.client.post(f"/api/bundles/{self.bundle_id}/asis/edits", json=payload, headers=headers)
+
+    def edit(self, op: str, **body: Any) -> dict:
+        response = self.post(op, **body)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def undo(self, *, headers: dict[str, str] = OWNER, base_edit_id: int | None | str = "read"):  # noqa: ANN201 -- httpx 응답
+        payload = {
+            "revision": self.revision, "document_id": self.doc,
+            "base_edit_id": self.read()["last_edit_id"] if base_edit_id == "read" else base_edit_id,
+        }
+        return self.client.post(f"/api/bundles/{self.bundle_id}/asis/undo", json=payload, headers=headers)
+
+    def save_mapping(self, source: dict, path: str) -> dict:
+        body = {
+            "revision": self.revision,
+            "ops": [{"op": "set", "sources": [source], "targets": [{"kind": "node", "node_id": self.nodes[path]}]}],
+        }
+        response = self.client.post(f"/api/bundles/{self.bundle_id}/mappings/save", json=body, headers=OWNER)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def mappings(self) -> list[tuple[str, int, int | None]]:
+        response = self.client.get(f"/api/bundles/{self.bundle_id}/mappings", headers=OWNER)
+        assert response.status_code == 200, response.text
+        return sorted((row["source_kind"], row["source_id"], row["target_node_id"]) for row in response.json()["rows"])
+
+    def stored_lines(self) -> list[tuple[int, str, list, str | None]]:
+        async def _load(session: AsyncSession) -> list[tuple[int, str, list, str | None]]:
+            rows = await session.execute(
+                select(AsisLine.id, AsisLine.text, AsisLine.spans, AsisLine.number)
+                .where(AsisLine.document_id == self.doc).order_by(AsisLine.order_index, AsisLine.id)
+            )
+            return [tuple(row) for row in rows]
+
+        return run_in_session(_load)
+
+
+# --- 묶음 우회 도구와 ⚠ (AC1~AC4) ---
+
+
+def test_ac1_not_a_group_start_on_the_cover_version_cell_clears_the_break(client: TestClient) -> None:
+    desk = Desk(client, "E_COVER")
+    assert desk.breaks() == [("15.0", "1. Purpose")]
+    assert "15.0" in desk.groups()
+
+    out = desk.edit("key_start", line_ids=[desk.line("15.0")], value="")
+
+    assert (out["applied"], out["changed"], out["moved_mappings"]) == (True, True, [])
+    assert desk.breaks() == []
+    groups = desk.groups()
+    assert list(groups) == [FRONT_KEY, "1", "1.1"]  # 표지 줄은 모두 (front)가 된다
+    assert groups[FRONT_KEY] == ["Document No.", "Version", "SOP-QA-0101", "15.0"]
+    # 응답은 바뀐 문서의 묶음 전체다(/asis 꼴)
+    assert [group["key"] for group in out["document"]["groups"]] == [FRONT_KEY, "1", "1.1"]
+    assert out["document"]["last_edit_id"] is not None
+
+
+def test_ac2_not_a_group_start_on_a_table_closes_every_number_line_in_it(client: TestClient) -> None:
+    desk = Desk(client, "E_SPEC")
+    assert desk.breaks() == [("7.2 kg", "6.2 Overview")]
+    table = desk.read()["tables"][0]
+    assert (table["index"], table["read_as"], table["read_as_auto"]) == (0, "paragraphs", "paragraphs")
+
+    desk.edit("key_start", table_index=table["index"], value="")
+
+    groups = desk.groups()
+    assert list(groups) == ["6", "6.1", "6.2"]
+    assert groups["6.1"][-2:] == ["Weight", "7.2 kg"]  # 표 안 번호 줄이 앞 열쇠로 돌아간다
+    assert desk.breaks() == []
+
+
+def test_ac3_moving_the_appendix_range_to_one_group_clears_the_break(client: TestClient) -> None:
+    desk = Desk(client, "E_APPENDIX")
+    assert desk.breaks() == [("3.5 Record the synthetic result.", "1. Scan")]
+    first, last = desk.line("Appendix 1."), desk.line("Quantify the synthetic peak.")
+
+    # 범위의 두 끝만 보낸다(Shift+클릭) — 그 사이의 모든 줄이 함께 간다
+    desk.edit("key_pin", line_ids=[first, last], span=True, value="Appendix 1")
+
+    groups = desk.groups()
+    assert list(groups) == ["1.1", "2.1", "3.5", "Appendix 1"]
+    assert groups["Appendix 1"] == [
+        "Appendix 1. Synthetic method items", "1. Scan", "Scan the synthetic range.", "2. Quantify",
+        "Quantify the synthetic peak.",
+    ]
+    assert groups["3.5"] == ["3.5 Record the synthetic result."]
+    assert desk.breaks() == []
+
+
+def test_ac3_a_mixed_appendix_leaves_the_body_groups_with_their_own_lines(client: TestClient) -> None:
+    # 본문에 이미 1 · 2가 있으면 ⚠는 없지만(이미 나온 열쇠) 같은 도구 한 번으로 갈라낸다
+    desk = Desk(client, "E_APPENDIX_MIXED")
+    assert desk.breaks() == []
+    assert desk.groups()["1"] == [
+        "1. Purpose", "This procedure defines the synthetic method.", "1. Scan", "Scan the synthetic range.",
+    ]
+
+    desk.edit(
+        "key_pin", line_ids=[desk.line("Appendix 1."), desk.line("Quantify the synthetic peak.")], span=True,
+        value="  Appendix   1 ",
+    )
+
+    groups = desk.groups()
+    assert groups["1"] == ["1. Purpose", "This procedure defines the synthetic method."]
+    assert groups["2"] == ["2. Scope", "It applies to Plant A."]
+    assert len(groups["Appendix 1"]) == 5  # 열쇠 글은 빈 글자를 다듬어 쓴다
+
+
+def test_ac4_start_group_here_runs_to_the_next_number_and_reset_brings_it_back(client: TestClient) -> None:
+    desk = Desk(client, "E_BULLETS")
+    assert len(desk.groups()["4"]) == 6
+    third = desk.line("• The reviewer checks")
+
+    desk.edit("key_start", line_ids=[third], value="4.3")
+
+    groups = desk.groups()
+    assert list(groups) == ["4", "4.3", "5"]
+    assert [text.split()[2] for text in groups["4.3"]] == ["reviewer", "reviewer", "manager"]  # 셋째~다섯째
+    assert len(groups["4"]) == 3
+    line = next(line for line in desk.read()["groups"][1]["lines"] if line["id"] == third)
+    assert line["key_start"] == "4.3"
+
+    desk.edit("reset", line_ids=[third])
+
+    assert list(desk.groups()) == ["4", "5"] and len(desk.groups()["4"]) == 6
+
+
+def test_group_tools_take_whole_groups_and_an_empty_key_is_refused(client: TestClient) -> None:
+    desk = Desk(client, "E_APPENDIX")
+
+    # 묶음을 고르면 그 묶음의 모든 줄이 간다
+    desk.edit("key_pin", group_ids=[desk.group_id("1"), desk.group_id("2")], value="Appendix 1")
+    refused = desk.post("key_pin", line_ids=[desk.line("1. Scan")], value="   ")
+    spaced = desk.post("key_start", line_ids=[desk.line("1. Scan")], value="  ")
+
+    assert len(desk.groups()["Appendix 1"]) == 4
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (422, "group_key_empty")
+    assert (spaced.status_code, spaced.json()["detail"]["code"]) == (422, "group_key_empty")
+
+
+def test_dismiss_turns_a_break_off_and_on(client: TestClient) -> None:
+    desk = Desk(client, "E_COVER")
+    line = desk.line("1. Purpose")
+
+    desk.edit("dismiss", line_ids=[line], value=True)
+    assert desk.breaks() == []
+    assert "15.0" in desk.groups()  # 묶기는 그대로다
+
+    desk.edit("dismiss", line_ids=[line], value=False)
+    assert desk.breaks() == [("15.0", "1. Purpose")]
+
+
+# --- 편집의 틀: 권한 · 409 · 바뀐 것 없음 (N16-T3) ---
+
+
+def test_an_edit_bumps_the_revision_and_leaves_one_event_and_one_edit_row(client: TestClient) -> None:
+    desk = Desk(client, "E_COVER")
+    revision = desk.revision
+
+    out = desk.edit("key_start", line_ids=[desk.line("15.0")], value="")
+
+    async def _load(session: AsyncSession) -> tuple[list[tuple[str, dict]], list[tuple[str, str, dict]]]:
+        events = await session.execute(
+            select(BundleEvent.kind, BundleEvent.payload).where(BundleEvent.bundle_id == desk.bundle_id)
+            .order_by(BundleEvent.id.desc()).limit(1)
+        )
+        edits = await session.execute(
+            select(AsisEdit.op, AsisEdit.actor, AsisEdit.payload).where(AsisEdit.document_id == desk.doc)
+        )
+        return [tuple(row) for row in events], [tuple(row) for row in edits]
+
+    events, edits = run_in_session(_load)
+    assert (out["revision"], desk.revision) == (revision + 1, revision + 1)
+    assert events[0][0] == "asis.edit" and events[0][1]["op"] == "key_start" and events[0][1]["lines"] == 1
+    assert [(op, actor) for op, actor, _ in edits] == [("key_start", "qa.member")]
+    # 기록에는 줄 id와 값만 — 원문 글은 없다
+    payload = edits[0][2]
+    assert [snapshot["key_start"] for snapshot in payload["lines"]["before"]] == [None]
+    assert "text" not in payload["lines"]["before"][0] and "Purpose" not in str(payload)
+
+
+def test_an_edit_that_changes_nothing_leaves_no_record(client: TestClient) -> None:
+    desk = Desk(client, "E_BULLETS")
+    revision = desk.revision
+
+    out = desk.edit("reset", line_ids=[desk.line("4. Responsibilities")])
+
+    assert (out["applied"], out["changed"], desk.revision, desk.read()["last_edit_id"]) == (True, False, revision, None)
+
+
+def test_stale_revision_and_stale_edit_id_are_conflicts(client: TestClient) -> None:
+    desk = Desk(client, "E_COVER")
+    line = desk.line("15.0")
+    stale_revision = desk.revision
+    desk.edit("key_start", line_ids=[line], value="")
+
+    old_revision = desk.post("reset", line_ids=[line], revision=stale_revision)
+    payload = {"revision": desk.revision, "document_id": desk.doc, "base_edit_id": None, "op": "reset", "line_ids": [line]}
+    old_edit = client.post(f"/api/bundles/{desk.bundle_id}/asis/edits", json=payload, headers=OWNER)
+    old_undo = desk.undo(base_edit_id=None)
+
+    for response, entity in ((old_revision, "bundle"), (old_edit, "asis_document"), (old_undo, "asis_document")):
+        detail = response.json()["detail"]
+        assert (response.status_code, detail["code"], detail["conflicts"][0]["entity"]) == (409, "revision_conflict", entity)
+    assert old_edit.json()["detail"]["conflicts"][0]["current_revision"] == desk.read()["last_edit_id"]
+
+
+def test_edits_are_for_members_and_for_lines_of_that_document(client: TestClient) -> None:
+    desk = Desk(client, "E_COVER")
+    other = Desk(client, "E_SPEC")
+    line = desk.line("15.0")
+
+    outsider = desk.post("reset", line_ids=[line], headers=OUTSIDER)
+    admin = desk.post("reset", line_ids=[line], headers=ADMIN)
+    foreign = desk.post("reset", line_ids=[other.line("7.2 kg")])
+    no_table = desk.post("key_start", table_index=9, value="")
+    no_target = desk.post("reset")
+    wrong_doc = client.post(
+        f"/api/bundles/{desk.bundle_id}/asis/edits", headers=OWNER,
+        json={"revision": desk.revision, "document_id": other.doc, "base_edit_id": None, "op": "reset", "line_ids": [line]},
+    )
+
+    assert (outsider.status_code, outsider.json()["detail"]["code"]) == (404, "bundle_not_found")
+    assert admin.status_code == 404
+    assert (foreign.status_code, foreign.json()["detail"]["code"]) == (404, "asis_line_not_found")
+    assert (no_table.status_code, no_table.json()["detail"]["code"]) == (404, "asis_line_not_found")
+    assert no_target.status_code == 422
+    assert (wrong_doc.status_code, wrong_doc.json()["detail"]["code"]) == (404, "document_not_found")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"op": "lang", "value": "fr"}, {"op": "noise", "value": "yes"}, {"op": "key_pin", "value": True},
+        {"op": "read_as", "value": "rows"}, {"op": "read_as", "table_index": 0, "value": "cells"},
+        {"op": "split"}, {"op": "split", "at": 0}, {"op": "join", "span": True}, {"op": "merge"},
+        {"op": "key_pin", "value": "x" * 101},
+    ],
+)
+def test_malformed_edits_are_rejected_at_the_boundary(client: TestClient, body: dict) -> None:
+    desk = Desk(client, "E_COVER")
+
+    response = desk.post(body.pop("op"), line_ids=[desk.line("15.0")], **body)
+
+    assert response.status_code == 422
+
+
+# --- 되돌리기 (N16-T3) ---
+
+
+def test_undo_walks_back_one_edit_at_a_time_without_end(client: TestClient) -> None:
+    desk = Desk(client, "E_BULLETS")
+    start = desk.groups()
+    third, fifth = desk.line("• The reviewer checks"), desk.line("• The manager approves")
+    desk.edit("key_start", line_ids=[third], value="4.3")
+    desk.edit("key_pin", line_ids=[fifth], value="4.5")
+    assert list(desk.groups()) == ["4", "4.3", "4.5", "5"]
+
+    first = desk.undo()
+    assert first.status_code == 200, first.text
+    assert list(desk.groups()) == ["4", "4.3", "5"]
+    second = desk.undo()
+    assert second.status_code == 200 and desk.groups() == start
+    nothing = desk.undo()
+
+    assert (nothing.status_code, nothing.json()["detail"]["code"]) == (422, "nothing_to_undo")
+    assert desk.read()["last_edit_id"] is None
+    assert [group["key"] for group in second.json()["document"]["groups"]] == ["4", "5"]
+
+
+def test_language_and_noise_edits_show_at_once_and_undo(client: TestClient) -> None:
+    desk = Desk(client, "E_SPLIT", output_lang="ko")
+    assert desk.groups()["1.3.1"] == ["1.3.1 합성 필터를 교체한다.", "합성 필터 번호를 기록한다."]
+    second = desk.line("합성 필터 번호")
+
+    desk.edit("lang", line_ids=[second], value="en")
+    assert desk.groups()["1.3.1"] == ["1.3.1 합성 필터를 교체한다."]  # 보이는 언어가 곧바로 바뀐다
+    assert desk.groups(hidden=True)["1.3.1"][1] == "합성 필터 번호를 기록한다."
+    desk.edit("noise", line_ids=[desk.line("1.3.1 합성")], value=True)
+    assert "1.3.1" not in desk.groups()  # 잡음 줄은 묶음을 열지 않는다
+    noise = desk.read(hidden=True)["ungrouped_lines"]
+    assert [(line["text"], line["noise_kind"], line.get("is_noise")) for line in noise] == [
+        ("1.3.1 합성 필터를 교체한다.", None, True),
+    ]
+    desk.edit("noise", line_ids=[desk.line("1.3.1 합성")], value=False)
+    assert desk.groups()["1.3.1"] == ["1.3.1 합성 필터를 교체한다."]
+
+    for _ in range(3):
+        assert desk.undo().status_code == 200
+    assert desk.groups()["1.3.1"] == ["1.3.1 합성 필터를 교체한다.", "합성 필터 번호를 기록한다."]
+
+
+def test_a_language_edit_refreshes_the_no_output_language_warning(client: TestClient) -> None:
+    desk = Desk(client, "E_BULLETS", output_lang="ko")  # 영어뿐인 문서 — 한글 묶음에서는 영어로 대신 보인다
+
+    def read_warnings() -> list[str]:
+        documents = client.get(f"/api/bundles/{desk.bundle_id}/documents", headers=OWNER).json()["documents"]
+        return [warning["kind"] for warning in documents[0]["warnings"]]
+
+    assert read_warnings() == ["no_output_language_lines"]
+    desk.edit("lang", line_ids=[desk.line("4. Responsibilities")], value="ko")
+    assert read_warnings() == []
+    assert desk.undo().status_code == 200
+    assert read_warnings() == ["no_output_language_lines"]
+
+
+# --- 사라지는 묶음의 매핑 (N16-R4 · AC5) ---
+
+
+def test_ac5_a_vanishing_group_asks_first_then_moves_its_mapping_and_undo_brings_both_back(client: TestClient) -> None:
+    desk = Desk(client, "E_CLAUSES", with_tobe=True)
+    group_721, group_72 = desk.group_id("7.2.1"), desk.group_id("7.2")
+    desk.save_mapping({"kind": "group", "id": group_721}, "ch2/2.1")
+    node = desk.nodes["ch2/2.1"]
+    before = desk.mappings()
+    revision = desk.revision
+    line = desk.line("7.2.1 Open")
+
+    asked = desk.edit("key_start", line_ids=[line], value="")
+
+    # 확인 없이는 쓰지 않는다 — 무엇이 어디로 옮겨지는지만 알린다
+    assert (asked["applied"], asked["document"]) == (False, None)
+    assert asked["moved_mappings"] == [{
+        "from_key": "7.2.1", "to_key": "7.2", "mode": "moved", "lines": 0, "targets": [{"kind": "node", "node_id": node}],
+    }]
+    assert (desk.revision, desk.mappings(), "7.2.1" in desk.groups()) == (revision, before, True)
+
+    done = desk.edit("key_start", line_ids=[line], value="", confirm=True)
+
+    assert done["applied"] is True and "7.2.1" not in desk.groups()
+    assert desk.mappings() == [("group", group_72, node)]
+
+    undone = desk.undo()
+
+    assert undone.status_code == 200, undone.text
+    assert desk.group_id("7.2.1") == group_721  # 묶음도 제 id로 돌아온다
+    assert desk.mappings() == before
+    # 손질 앞의 매핑 저장도 그대로 되돌릴 수 있다(행과 묶음의 id가 그대로라)
+    mapping_undo = client.post(f"/api/bundles/{desk.bundle_id}/mappings/undo", json={"revision": desk.revision}, headers=OWNER)
+    assert mapping_undo.status_code == 200, mapping_undo.text
+    assert desk.mappings() == []
+
+
+def test_a_receiving_group_with_its_own_mapping_keeps_it_and_the_lines_carry_theirs(client: TestClient) -> None:
+    desk = Desk(client, "E_CLAUSES", with_tobe=True)
+    group_721, group_72 = desk.group_id("7.2.1"), desk.group_id("7.2")
+    desk.save_mapping({"kind": "group", "id": group_721}, "ch2/2.1")
+    desk.save_mapping({"kind": "group", "id": group_72}, "ch1/1.2")
+    before = desk.mappings()
+    opener, follower = desk.line("7.2.1 Open"), desk.line("Check the synthetic pressure.")
+
+    done = desk.edit("key_start", line_ids=[opener], value="", confirm=True)
+
+    assert done["moved_mappings"][0]["mode"] == "lines" and done["moved_mappings"][0]["lines"] == 2
+    assert desk.mappings() == sorted([
+        ("group", group_72, desk.nodes["ch1/1.2"]), ("line", opener, desk.nodes["ch2/2.1"]),
+        ("line", follower, desk.nodes["ch2/2.1"]),
+    ])
+    assert desk.undo().status_code == 200
+    assert desk.mappings() == before
+
+
+def test_the_same_mapping_on_both_groups_is_dropped_and_a_group_turned_noise_loses_its_mapping(client: TestClient) -> None:
+    desk = Desk(client, "E_CLAUSES", with_tobe=True)
+    group_721, group_72, group_73 = desk.group_id("7.2.1"), desk.group_id("7.2"), desk.group_id("7.3")
+    for group_id in (group_721, group_72, group_73):
+        desk.save_mapping({"kind": "group", "id": group_id}, "ch2/2.1")
+    before = desk.mappings()
+
+    same = desk.edit("key_start", line_ids=[desk.line("7.2.1 Open")], value="", confirm=True)
+    dropped = desk.edit("noise", group_ids=[group_73], value=True, confirm=True)
+
+    assert same["moved_mappings"][0]["mode"] == "same"
+    assert (dropped["moved_mappings"][0]["mode"], dropped["moved_mappings"][0]["to_key"]) == ("dropped", None)
+    assert desk.mappings() == [("group", group_72, desk.nodes["ch2/2.1"])]
+    assert desk.undo().status_code == 200 and desk.undo().status_code == 200
+    assert desk.mappings() == before
+
+
+def test_line_mappings_follow_their_lines(client: TestClient) -> None:
+    desk = Desk(client, "E_BULLETS", with_tobe=True)
+    third = desk.line("• The reviewer checks")
+    desk.save_mapping({"kind": "line", "id": third}, "ch2/2.1")
+
+    out = desk.edit("key_start", line_ids=[third], value="4.3")
+
+    assert out["moved_mappings"] == [] and desk.mappings() == [("line", third, desk.nodes["ch2/2.1"])]
+
+
+def test_undo_stops_when_a_later_mapping_would_be_lost(client: TestClient) -> None:
+    desk = Desk(client, "E_BULLETS", with_tobe=True)
+    desk.edit("key_start", line_ids=[desk.line("• The reviewer checks")], value="4.3")
+    desk.save_mapping({"kind": "group", "id": desk.group_id("4.3")}, "ch2/2.1")  # 손질 뒤에 새 묶음에 준 매핑
+
+    refused = desk.undo()
+
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "undo_conflict")
+    assert "4.3" in desk.groups() and len(desk.mappings()) == 1
+    # 매핑을 먼저 되돌리면 손질도 되돌릴 수 있다
+    client.post(f"/api/bundles/{desk.bundle_id}/mappings/undo", json={"revision": desk.revision}, headers=OWNER)
+    assert desk.undo().status_code == 200 and "4.3" not in desk.groups()
+
+
+def test_undo_stops_when_a_moved_mapping_was_changed_since(client: TestClient) -> None:
+    desk = Desk(client, "E_CLAUSES", with_tobe=True)
+    desk.save_mapping({"kind": "group", "id": desk.group_id("7.2.1")}, "ch2/2.1")
+    desk.edit("key_start", line_ids=[desk.line("7.2.1 Open")], value="", confirm=True)
+    desk.save_mapping({"kind": "group", "id": desk.group_id("7.2")}, "ch1/1.2")  # 옮겨 온 매핑을 다른 섹션으로 바꿨다
+
+    refused = desk.undo()
+
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "undo_conflict")
+
+
+# --- 나누기 · 붙이기 (N16-R5 · T4 · AC8) ---
+
+
+def test_split_keeps_the_number_on_the_front_piece_and_join_takes_the_front_number(client: TestClient) -> None:
+    # v1 test_split_keeps_the_number_on_the_front_piece_and_merge_takes_the_front_number의 사례
+    desk = Desk(client, "E_SPLIT", output_lang="ko")
+    step = desk.line("1.3.1 합성")
+
+    desk.edit("split", line_ids=[step], at=len("1.3.1 합성 "))
+
+    lines = {line["text"]: line for line in desk.read()["groups"][1]["lines"]}
+    assert list(lines) == ["1.3.1 합성", "필터를 교체한다.", "합성 필터 번호를 기록한다."]
+    front, back = lines["1.3.1 합성"], lines["필터를 교체한다."]
+    assert (front["id"], front["number"], back["number"]) == (step, "1.3.1", None)
+    assert front["edited"] is True and back["edited"] is True
+    assert desk.groups()["1.3.1"][:2] == ["1.3.1 합성", "필터를 교체한다."]  # 뒤 조각은 앞 조각의 열쇠를 이어받는다
+
+    desk.edit("join", line_ids=[step])
+
+    again = desk.read()["groups"][1]["lines"][0]
+    assert (again["id"], again["number"], again["text"]) == (step, "1.3.1", "1.3.1 합성 필터를 교체한다.")
+    assert desk.groups()["1.3.1"] == ["1.3.1 합성 필터를 교체한다.", "합성 필터 번호를 기록한다."]
+
+
+def test_ac8_split_then_join_then_two_undos_give_back_the_first_lines_and_spans(client: TestClient) -> None:
+    desk = Desk(client, "E_SPLIT", output_lang="ko")
+    start = desk.stored_lines()
+    step, follower = desk.line("1.3.1 합성"), desk.line("합성 필터 번호")
+
+    desk.edit("split", line_ids=[step], at=len("1.3.1 합성 필터를 "))
+    assert len(desk.stored_lines()) == len(start) + 1
+    desk.edit("join", line_ids=[desk.line("교체한다."), follower])  # 뒤 조각을 그다음 줄과 붙인다
+    assert [text for _, text, _, _ in desk.stored_lines()][1:3] == ["1.3.1 합성 필터를", "교체한다. 합성 필터 번호를 기록한다."]
+
+    assert desk.undo().status_code == 200
+    assert desk.undo().status_code == 200
+
+    assert desk.stored_lines() == start  # id · 글 · 범위 · 번호가 그대로
+    assert desk.read()["last_edit_id"] is None
+
+
+def test_a_split_piece_that_starts_with_a_number_opens_its_own_group(client: TestClient) -> None:
+    desk = Desk(client, "E_CLAUSES")
+    line = desk.line("Clean the synthetic unit.")
+    desk.edit("join", line_ids=[line])  # "Clean the synthetic unit." + "7.2.1 Open the synthetic valve." → 7.2.1 묶음이 사라진다
+    assert desk.groups()["7.2"] == [
+        "7.2 Cleaning", "Clean the synthetic unit. 7.2.1 Open the synthetic valve.", "Check the synthetic pressure.",
+    ]
+
+    desk.edit("split", line_ids=[line], at=len("Clean the synthetic unit. "))
+
+    assert desk.groups()["7.2.1"] == ["7.2.1 Open the synthetic valve.", "Check the synthetic pressure."]
+
+
+def test_split_and_join_refusals(client: TestClient) -> None:
+    desk = Desk(client, "E_SPLIT", output_lang="ko")
+    step, last = desk.line("1.3.1 합성"), desk.line("1.3.2 Replace")
+    table_desk = Desk(client, "E_STEP_TABLE")
+
+    edge = desk.post("split", line_ids=[step], at=len("1.3.1 합성 필터를 교체한다."))
+    blank = desk.post("split", line_ids=[step], at=len("1.3.1 합성 필터를 교체한다.") + 5)
+    other_lang = desk.post("join", line_ids=[desk.line("합성 필터 번호"), last])
+    apart = desk.post("join", line_ids=[step, last])
+    no_next = desk.post("join", line_ids=[last])
+    row_line = table_desk.post("split", line_ids=[table_desk.line("Item | Value")], at=3)
+    across_cells = table_desk.post("join", line_ids=[table_desk.line("Record the cleaning"), table_desk.line("Synthetic criteria")])
+    same_cell = table_desk.post("join", line_ids=[table_desk.line("Clean the synthetic nozzle")])
+
+    assert [(response.status_code, response.json()["detail"]["code"]) for response in (edge, blank)] == [
+        (422, "split_at_edge"), (422, "split_at_edge"),
+    ]
+    assert (other_lang.status_code, other_lang.json()["detail"]["code"]) == (422, "join_language_differs")
+    assert (apart.status_code, apart.json()["detail"]["code"]) == (422, "join_language_differs")
+    assert (no_next.status_code, no_next.json()["detail"]["code"]) == (422, "join_not_adjacent")
+    assert (row_line.status_code, row_line.json()["detail"]["code"]) == (422, "line_not_editable")
+    assert (across_cells.status_code, across_cells.json()["detail"]["code"]) == (422, "join_not_adjacent")
+    assert same_cell.status_code == 200, same_cell.text  # 같은 칸 안의 두 문단은 붙는다
+
+
+def test_split_pieces_inherit_the_line_mapping_and_join_asks_which_to_keep(client: TestClient) -> None:
+    desk = Desk(client, "E_SPLIT", output_lang="ko", with_tobe=True)
+    step, follower = desk.line("1.3.1 합성"), desk.line("합성 필터 번호")
+    desk.save_mapping({"kind": "line", "id": step}, "ch2/2.1")
+    before = desk.mappings()
+
+    desk.edit("split", line_ids=[step], at=len("1.3.1 합성 "))
+    back = desk.line("필터를 교체한다.")
+    assert desk.mappings() == sorted([("line", step, desk.nodes["ch2/2.1"]), ("line", back, desk.nodes["ch2/2.1"])])
+
+    # 같은 매핑의 두 조각은 묻지 않고 붙는다
+    assert desk.edit("join", line_ids=[step])["applied"] is True
+    assert desk.mappings() == before
+
+    # 매핑이 다른 두 줄은 어느 쪽을 남길지 묻는다 — confirm만으로는 쓰지 않는다
+    asked = desk.edit("join", line_ids=[step, follower], confirm=True)
+    assert asked["applied"] is False
+    assert asked["question"] == {"kind": "join", "front": [{"kind": "node", "node_id": desk.nodes["ch2/2.1"]}], "back": []}
+    kept_back = desk.edit("join", line_ids=[step, follower], keep="back")
+    assert kept_back["applied"] is True and desk.mappings() == []
+    assert desk.undo().status_code == 200
+    assert desk.mappings() == before
+    kept_front = desk.edit("join", line_ids=[step, follower], keep="front")
+    assert kept_front["applied"] is True and desk.mappings() == before
+
+
+# --- 표 읽는 방식 (N16-R8 · T5 · AC7) ---
+
+
+def _read_as(desk: Desk) -> dict[int, str]:
+    return {table["index"]: table["read_as"] for table in desk.read()["tables"]}
+
+
+def test_ac7_rows_makes_one_line_per_row_and_paragraphs_brings_the_first_lines_back(client: TestClient) -> None:
+    desk = Desk(client, "E_STEP_TABLE")
+    start = [text for _, text, _, _ in desk.stored_lines()]
+    start_groups = desk.groups()
+    assert _read_as(desk) == {0: "paragraphs", 1: "rows"}
+
+    desk.edit("read_as", table_index=0, value="rows")
+
+    groups = desk.groups()
+    assert _read_as(desk) == {0: "rows", 1: "rows"}  # 안쪽 표의 값은 그대로다
+    assert groups["7.2"][1:] == ["Step | Description | Criteria"]
+    assert groups["7.2.1"] == [
+        "7.2.1 | Clean the synthetic nozzle thoroughly before every run. | Record the cleaning in the synthetic logbook."
+        " | Synthetic criteria",
+        "Item | Value", "Pressure | Low",
+    ]
+    assert groups["7.2.2"] == ["7.2.2 | Open the synthetic valve slowly until the pressure settles. | Synthetic value"]
+    assert groups["7.3"] == ["7.3 Records", "Keep the synthetic records."]
+
+    desk.edit("read_as", table_index=0, value="paragraphs")
+
+    assert [text for _, text, _, _ in desk.stored_lines()] == start  # 처음 줄 수 · 차례로 돌아간다
+    assert desk.groups() == start_groups
+
+
+def test_an_inner_table_is_switched_on_its_own_and_undo_restores_the_row_lines(client: TestClient) -> None:
+    desk = Desk(client, "E_STEP_TABLE")
+    start = desk.stored_lines()
+
+    desk.edit("read_as", table_index=1, value="paragraphs")
+
+    assert _read_as(desk) == {0: "paragraphs", 1: "paragraphs"}
+    assert desk.groups()["7.2.1"][-4:] == ["Item", "Value", "Pressure", "Low"]
+    assert desk.groups()["7.2.2"][0] == "7.2.2"  # 바깥 표의 줄과 그 차례는 그대로다
+
+    assert desk.undo().status_code == 200
+    assert desk.stored_lines() == start  # 행 줄이 제 id · 글(" | "로 이은 글)로 돌아온다
+
+
+def test_a_band_table_goes_back_to_a_table_and_to_a_band_again(client: TestClient) -> None:
+    from tests.golden.asis_cases import CASES as GOLDEN  # 띠 표가 든 합성 문서
+
+    desk = Desk.__new__(Desk)
+    desk.client, desk.nodes = client, {}
+    desk.bundle_id = create_bundle(client, output_lang="ko")["id"]
+    desk.doc = desk._upload(GOLDEN["S_STEP_TABLE"](), "SYNTHETIC_SOP-QA-0101 Band.docx", "asis")["id"]
+    start = desk.stored_lines()
+    assert _read_as(desk)[1] == "heading" and desk.groups()["7.2"][0] == "7.2 합성 세척"
+
+    desk.edit("read_as", table_index=1, value="paragraphs")
+
+    assert _read_as(desk)[1] == "paragraphs"
+    texts = [text for _, text, _, _ in desk.stored_lines()]
+    assert "7.2" in texts and "합성 세척" in texts and "7.2 합성 세척" not in texts  # 띠 표의 칸이 제 줄이 된다
+    refused = desk.post("read_as", table_index=1, value="rows")
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (422, "table_read_not_allowed")
+
+    desk.edit("read_as", table_index=1, value="heading")  # Back to band table
+
+    assert [row[1:] for row in desk.stored_lines()] == [row[1:] for row in start]
+    assert desk.undo().status_code == 200 and desk.undo().status_code == 200
+    assert desk.stored_lines() == start
+
+
+def test_reading_a_table_another_way_keeps_a_not_a_group_start_mark(client: TestClient) -> None:
+    desk = Desk(client, "E_SPEC")
+    desk.edit("key_start", table_index=0, value="")
+    assert desk.post("read_as", table_index=0, value="heading").json()["detail"]["code"] == "table_read_not_allowed"
+
+    desk.edit("read_as", table_index=0, value="rows")
+
+    assert desk.groups()["6.1"][-1] == "Weight | 7.2 kg"  # 행 줄이 "시작 아님"을 이어받아 7.2 묶음이 다시 생기지 않는다
+    assert desk.breaks() == []
+
+
+def test_ac7_table_line_mappings_move_when_they_agree_and_ask_when_they_differ(client: TestClient) -> None:
+    desk = Desk(client, "E_STEP_TABLE", with_tobe=True)
+    inner = [desk.line("Item | Value"), desk.line("Pressure | Low")]
+    for line in inner:
+        desk.save_mapping({"kind": "line", "id": line}, "ch2/2.1")
+    node = desk.nodes["ch2/2.1"]
+
+    moved = desk.edit("read_as", table_index=1, value="paragraphs")  # 매핑이 같으면 묻지 않고 옮긴다
+
+    cells = [desk.line(text) for text in ("Item", "Value", "Pressure", "Low")]
+    assert moved["applied"] is True
+    assert desk.mappings() == sorted(("line", line, node) for line in cells)
+
+    desk.save_mapping({"kind": "line", "id": cells[0]}, "ch1/1.2")  # 한 줄만 다른 섹션으로
+    asked = desk.edit("read_as", table_index=1, value="rows")
+    assert (asked["applied"], asked["question"]) == (False, {"kind": "table", "lines": 4})
+    done = desk.edit("read_as", table_index=1, value="rows", confirm=True)
+
+    assert done["applied"] is True and desk.mappings() == []
+    assert desk.undo().status_code == 200
+    assert len(desk.mappings()) == 4
