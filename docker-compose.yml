@@ -70,8 +70,6 @@ services:
       AI_ENDPOINTS: ${AI_ENDPOINTS:-}
       # AI 호출 동시성 상한
       AI_MAX_CONCURRENCY: ${AI_MAX_CONCURRENCY:-4}
-      # 저절로 도는 AI(읽기 뒤 묶기 계획, 배정 화면 첫 진입 분류) — Settings 기본값과 같다
-      AI_AUTO_PREPARE: ${AI_AUTO_PREPARE:-true}
       # AI 보조 순위(N12) — AI_ENABLED와 함께 참일 때만 작업을 쌓는다. Settings 기본값과 같은 false(빈 값이 기동을 죽이지 않게)
       AI_SECTION_RANK_ENABLED: ${AI_SECTION_RANK_ENABLED:-false}
       # 임베딩 서버(OpenAI 호환 /embeddings) — 채팅 AI_*와 따로. 꺼 두면 임베딩을 쓰는 기능이 비활성(시크릿은 .env로 주입)
@@ -84,14 +82,9 @@ services:
       N8N_HR_TOKEN: ${N8N_HR_TOKEN:-}
       HR_SYNC_INTERVAL_HOURS: ${HR_SYNC_INTERVAL_HOURS:-24}
       HR_SYNC_DELETE_CAP_PCT: ${HR_SYNC_DELETE_CAP_PCT:-20}
-      # EQUIS 문서 조회 — 셋 중 하나라도 비면 비활성(화면이 그대로다)
-      N8N_QUERY_URL: ${N8N_QUERY_URL:-}
-      EQUIS_EDW_TABLE: ${EQUIS_EDW_TABLE:-}
-      EQUIS_DOC_URL_BASE: ${EQUIS_DOC_URL_BASE:-}
       # SOP 문서 업로드·파싱 상한 — 폴백은 Settings 기본값과 같다(.env.example 참고)
       SOP_MAX_FILE_MB: ${SOP_MAX_FILE_MB:-25}
       SOP_MAX_DOCX_UNZIPPED_MB: ${SOP_MAX_DOCX_UNZIPPED_MB:-200}
-      SOP_MAX_PDF_PAGES: ${SOP_MAX_PDF_PAGES:-500}
       SOP_MAX_DOC_CHARS: ${SOP_MAX_DOC_CHARS:-2000000}
       SOP_PARSE_TIMEOUT_SECONDS: ${SOP_PARSE_TIMEOUT_SECONDS:-60}
       # 파싱 자식 프로세스 RLIMIT_AS(MiB) — 위 MALLOC_ARENA_MAX와 함께여야 충분하다

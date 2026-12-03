@@ -30,7 +30,7 @@ vi.mock("@/lib/api-bundles", async (importOriginal) => ({ ...(await importOrigin
 const BUNDLE_ID = 7;
 const BUNDLE: Bundle = {
   id: BUNDLE_ID, code: "BND-0007", title: "SYNTHETIC", output_lang: "en", my_role: "owner", n_asis_docs: 1, n_tobe_docs: 1,
-  progress: { groups: 3, assigned: 0 }, updated_at: "2026-12-04T09:00:00+09:00", default_justification: "", members: [], revision: 5,
+  progress: { groups: 3, assigned: 0 }, updated_at: "2026-12-04T09:00:00+09:00", default_justification: "", members: [], revision: 5, can_manage_members: true,
 };
 const line = (id: number, text: string, extra: Partial<AsisLine> = {}): AsisLine => ({ id, kind: "sentence", lang: "en", text, number: null, icon_tokens: [], block_seq: id, xml_path: "", ...extra });
 const group = (id: number, key: string, lines: AsisLine[], extra: Partial<AsisGroup> = {}): AsisGroup => ({ id, key, heading_text: lines[0]?.text ?? "", n_content_lines: lines.length, lines, ...extra });

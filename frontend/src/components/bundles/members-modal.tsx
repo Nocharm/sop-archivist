@@ -19,7 +19,7 @@ import { useI18n } from "@/lib/i18n";
 
 export function MembersModal({ bundle, onClose }: { bundle: Bundle; onClose: () => void }) {
   const { t, lang } = useI18n();
-  const canEdit = bundle.my_role === "owner";
+  const canEdit = bundle.can_manage_members;
   const [adding, setAdding] = useState(false);
   const [picked, setPicked] = useState<PickedSubject | null>(null);
   const [pickedRole, setPickedRole] = useState<MemberRole>("editor");

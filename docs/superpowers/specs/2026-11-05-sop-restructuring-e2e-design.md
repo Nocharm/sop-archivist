@@ -3,7 +3,7 @@
 > **v1 기준. v2는 2026-12-03 명세** — [`2026-12-03-sop-mapping-v2-design.md`](2026-12-03-sop-mapping-v2-design.md). 옛 앱의 코드는 태그 `v1-final`.
 
 - 날짜: 2026-11-05
-- 출처: 사용자가 준 킥오프 프롬프트(2026-11-05, 본문 1–12절과 부록 A–E). 부록 A(판단 기준)는 [`docs/domain/restructuring-rules.md`](../../domain/restructuring-rules.md), 부록 B(사례)는 [`docs/domain/restructuring-cases.md`](../../domain/restructuring-cases.md)로 옮겼다. 부록 C(사용자 불편)는 §1에 요약하고, D(이전 시도에서 배운 것)·E(결과물 예시)는 이 문서 각 절에 흡수했다.
+- 출처: 사용자가 준 킥오프 프롬프트(2026-11-05, 본문 1–12절과 부록 A–E). 부록 A(판단 기준)는 [`docs/domain/restructuring-rules.md`](../../domain/restructuring-rules.md), 부록 B(사례)는 `docs/domain/restructuring-cases.md`로 옮겼다가 v2 재구성 때 지웠다(2026-12-04, 이력은 태그 `v1-final`). 부록 C(사용자 불편)는 §1에 요약하고, D(이전 시도에서 배운 것)·E(결과물 예시)는 이 문서 각 절에 흡수했다.
 - 기반: v0.1.0([`2026-11-04-sop-archivist-baseline-design.md`](2026-11-04-sop-archivist-baseline-design.md)) 위에 얹는다. 로그인·직원 디렉터리·권한 표·사내 AI 연결·사용량 기록·백업은 그대로 쓴다.
 - 표기
   - **[결정]**: 킥오프에서 이미 정한 것. 바꾸지 않는다.
