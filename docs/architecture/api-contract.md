@@ -25,8 +25,8 @@
 | `PATCH /bundles/{id}` | owner | `{revision, title?, default_justification?}` (둘 중 하나는 있어야 한다) | `Bundle` |
 | `DELETE /bundles/{id}?revision=N` | owner · `bundle.admin` | — | 204 — 묶음과 그 아래 전부(CASCADE) |
 | `GET /bundles/{id}/members` | 구성원 · `bundle.admin` | — | `Member[]` |
-| `POST /bundles/{id}/members` | owner | `{revision, login_id, role}` | `Bundle` — 없으면 더하고, 있으면 역할을 바꾼다(같은 역할이면 아무것도 바꾸지 않고 `revision`도 그대로) |
-| `DELETE /bundles/{id}/members/{login_id}?revision=N` | owner | — | `Bundle` |
+| `POST /bundles/{id}/members` | owner · `bundle.admin` | `{revision, login_id, role}` | `Bundle` — 없으면 더하고, 있으면 역할을 바꾼다(같은 역할이면 아무것도 바꾸지 않고 `revision`도 그대로) |
+| `DELETE /bundles/{id}/members/{login_id}?revision=N` | owner · `bundle.admin` | — | `Bundle` |
 
 입력:
 
@@ -53,6 +53,7 @@ interface Bundle extends BundleListItem {
   default_justification: string;
   members: Member[];         // owner 먼저, 그 안에서는 login_id 순
   revision: number;
+  can_manage_members: boolean; // owner이거나 bundle.admin(구성원 넣고 빼기)
 }
 
 interface Member {

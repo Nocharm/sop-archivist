@@ -139,7 +139,7 @@ async def list_members(
 @router.post("/{bundle_id}/members", response_model=BundleOut)
 async def post_member(
     body: MemberIn,
-    ctx: BundleContext = Depends(_require_owner),
+    ctx: BundleContext = Depends(_require_owner_or_admin),
     session: AsyncSession = Depends(get_session),
 ) -> BundleOut:
     await put_member(
@@ -153,7 +153,7 @@ async def post_member(
 async def delete_member(
     member_login_id: LoginIdPath,
     revision: Revision = Query(),
-    ctx: BundleContext = Depends(_require_owner),
+    ctx: BundleContext = Depends(_require_owner_or_admin),
     session: AsyncSession = Depends(get_session),
 ) -> BundleOut:
     await remove_member(session, ctx.bundle, revision=revision, login_id=member_login_id, actor=ctx.login_id)

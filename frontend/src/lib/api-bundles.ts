@@ -46,6 +46,8 @@ export interface Bundle extends BundleListItem {
   default_justification: string;
   members: BundleMember[];
   revision: number;
+  /** owner이거나 bundle.admin — 구성원 창의 고치기를 연다(서버가 정한다) */
+  can_manage_members: boolean;
 }
 
 export interface BundleCreateInput {
