@@ -133,6 +133,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 - 저장 `save_mappings`: 묶음 잠금 → revision 대조 → 검사(As-is 대상이 이 묶음 것 · 대상 마디가 이 묶음 To-be 것 · 줄 마디 거절 · Deleted/N-A는 하나만) → op를 차례로 적용(`_Writer` — 지우기는 바로 flush해 유일 제약에 걸리지 않게, `set`은 남는 대상의 행을 지우지 않는다) → 사유 목록(`note_phrase`, 다른 묶음의 저장과 겹치면 savepoint로 물리고 있던 행을 쓴다) → revision + 1 → `bundle_events` `mappings.save`(`sources` · `before` · `after` 행 값 · `undone`).
 - 되돌리기 `undo_mappings`: 부른 사람의 `undone`이 아닌 마지막 `mappings.save` 줄을 찾아, 그 대상의 지금 행이 `after`와 같을 때만 지우고 `before`를 제 id로 되살린다. 다르거나 되살릴 행의 대상 · 마디가 지워졌으면 409 `undo_conflict`. 그 줄에 `undone: true`를 남기고 `mappings.undo` 한 줄을 적는다.
 - **As-is 대상을 지울 때**: 문서 지우기(`documents.delete_document`)는 `delete_document_mappings`를 먼저 부르고(지우기 영향 수는 `count_document_mappings`), 묶음 다시 맞추기(`asis.rebuild_groups`)는 사라지는 묶음의 매핑을 `delete_source_mappings`로 지운다. 줄을 지우는 쓰기를 더하는 모듈은 같은 함수를 부른다.
+- 최악 자료(번호 묶음 1,310개, 로컬 sqlite): 묶음 전부를 한 요청으로 저장 약 0.25초, `GET /mappings` 약 0.03초 · 0.53MB(`test_asis_scale.py`, slow).
 - 사유 목록: `list_phrases`(켜진 것, 최근에 쓴 것부터 200개) · `list_admin_phrases` · `update_phrase`(`reference.manage`). 글은 `identity_text.fold_blanks`로 접어 담는다(둘째 정규화를 만들지 않는다).
 
 ## 6. AI 층의 틀 — `app/sop/ai/`
@@ -202,7 +203,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 ## 10. 시드와 시험
 
 - `scripts/reset_db.py`: 로컬 데모 DB를 Alembic base로 내렸다 head로 올리고 dev 디렉터리 · 데모 권한을 시드한다. 옛 v1 DB면(기동 가드와 같은 판정 `SchemaState.is_v1`) 표를 모두 지우고 기준선부터 만든다. HR 직원이 든 postgres는 거절한다(운영 의심).
-- `scripts/seed_v2_demo.py`: 합성 묶음 둘(`SYNTHETIC …`, ko 하나 · en 하나, owner `qa.member` · editor `qa.lead`)과 `qa.member`의 `bundle.create` 부여, 묶음마다 데모 문서 넷(`seed_demo_documents` — 앱의 업로드 흐름 `ingest_upload`로 올린다, To-be 둘은 그 흐름에서 섹션 나무가 생긴다). 멱등.
+- `scripts/seed_v2_demo.py`: 합성 묶음 둘(`SYNTHETIC …`, ko 하나 · en 하나, owner `qa.member` · editor `qa.lead`)과 `qa.member`의 `bundle.create` 부여, 묶음마다 데모 문서 넷(`seed_demo_documents` — 앱의 업로드 흐름 `ingest_upload`로 올린다, To-be 둘은 그 흐름에서 섹션 나무가 생긴다). 영어 묶음에는 데모 매핑(`seed_demo_mappings` — 배정됨 · 1:다 + 덧붙인 사유 · 갈라짐 · Deleted, 앱의 저장 흐름 `save_mappings`로)을 넣고 한글 묶음은 미배정으로 둔다. `--worst`를 붙이면 최악 합성 묶음(`seed_worst_bundle` — `synthetic_worst.build_worst_documents` 50문서)을 하나 더 만든다(배정 화면 첫 그림 재기 — 스모크는 이 묶음이 없는 시드를 전제한다). 멱등.
 - `scripts/demo_docs.py`: 데모 문서 넷(As-is `SOP-QA-0101`(아이콘 0.8cm · 그림 5cm × 3cm) · `SOP-QA-0102`(변경 추적), To-be `SYNTHETIC_tobe_WI-QA-0201.docx` · `SYNTHETIC_tobe_SOP-QA-0101.docx`)의 합성 DOCX. 화면 스모크가 `python -m scripts.demo_docs <폴더>`로 파일을 쓴다. `AUTH_MODE=dev`가 아니면 거절한다. 서버에서 돌리지 않는다.
 - `scripts/synthetic_asis.py`: 번호 묶음 데모 As-is 셋(한/영 연달아 · 영어만 · 한/영 반쪽, `ASIS_DEMO_DOCUMENTS`) — 시드의 `seed_asis_documents`가 묶음마다 올린다.
 - `scripts/synthetic_tobe.py`: 공식 WI · SOP 템플릿의 구조를 코드로 다시 만든 합성 To-be(`build_tobe_wi` · `build_tobe_sop` — 나무가 수용 기준 그대로 생긴다: WI 마디 18 · SOP 마디 16). 구조만 따르고 회사 이름 · 꼬리말 표시 · 안내 문구는 없으며 스타일 이름은 `SYN_` 접두다. 명세(`WiSpec` · `SopSpec`)를 지어 `build_wi` · `build_sop`에 넘기면 다른 규모로 만든다. `scripts/synthetic_worst_tobe.py`: 최악 규모 To-be 쪽(문서 40 · 섹션 1,500) `build_worst_tobe_documents()` — As-is 쪽 최악 자료가 이어 쓴다.

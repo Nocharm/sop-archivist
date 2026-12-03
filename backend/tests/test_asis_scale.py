@@ -1,4 +1,5 @@
-"""최악 합성 묶음(N3-T5)에서 As-is 읽기 — `GET /api/bundles/{id}/asis`가 500ms 안 · 5MB 아래(N3-AC5, 로컬 sqlite)."""
+"""최악 합성 묶음(N3-T5)에서 As-is 읽기 — `GET /api/bundles/{id}/asis`가 500ms 안 · 5MB 아래(N3-AC5, 로컬 sqlite). 같은 묶음에서
+매핑도 잰다(N9-AC9의 서버 몫): 번호 묶음 1,300개를 한 번에 저장하고, 줄 몇 개를 따로 보낸 뒤 `GET …/mappings`가 500ms 안."""
 
 import time
 
@@ -53,3 +54,30 @@ def test_asis_of_the_worst_bundle_is_fast_and_small(client: TestClient) -> None:
     print(f"asis worst: lines={n_lines} groups={n_groups} seconds={timings} bytes={sizes}")  # noqa: T201 — 보고에 적을 숫자
     assert n_lines >= MIN_LINES and n_groups >= MIN_GROUPS
     assert timings[0] < MAX_SECONDS and sizes[0] < MAX_BYTES
+
+    # 매핑: 모든 번호 묶음을 한 요청으로(여러 개 고르기), 문서마다 줄 하나를 따로 — 그 묶음들만 줄을 읽어 푼다
+    visible = client.get(f"/api/bundles/{bundle['id']}/asis", headers=OWNER).json()["documents"]
+    groups = [{"kind": "group", "id": group["id"]} for document in visible for group in document["groups"]]
+    lines = [
+        {"kind": "line", "id": next(group for group in document["groups"] if group["n_content_lines"] >= 2)["lines"][0]["id"]}
+        for document in visible
+    ]
+    revision = client.get(f"/api/bundles/{bundle['id']}", headers=OWNER).json()["revision"]
+    started = time.perf_counter()
+    saved = client.post(
+        f"/api/bundles/{bundle['id']}/mappings/save", headers=OWNER,
+        json={"revision": revision, "ops": [
+            {"op": "set", "sources": groups, "targets": [{"kind": "na"}]},
+            {"op": "set", "sources": lines, "targets": [{"kind": "deleted"}]},
+        ]},
+    )
+    save_seconds = time.perf_counter() - started
+    assert saved.status_code == 200, saved.text
+    started = time.perf_counter()
+    mapped = client.get(f"/api/bundles/{bundle['id']}/mappings", headers=OWNER)
+    read_seconds = time.perf_counter() - started
+    progress = mapped.json()["progress"]
+    print(f"mappings worst: save={save_seconds:.3f}s read={read_seconds:.3f}s bytes={len(mapped.content)} progress={progress}")  # noqa: T201 — 보고에 적을 숫자
+    assert progress["groups"] >= MIN_GROUPS and progress["split"] + progress["assigned"] == progress["groups"]
+    assert progress["split"] >= 1
+    assert read_seconds < MAX_SECONDS
