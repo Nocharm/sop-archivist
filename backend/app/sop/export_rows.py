@@ -189,12 +189,18 @@ def get_doc_label(document: SnapDocument) -> str:
     return document.doc_no or PurePath(document.file_name).stem
 
 
-_DIGITS = re.compile(r"(\d+)")
+# ASCII 숫자만 — `\d`는 다른 문자 체계의 숫자까지 잡고 `isdigit()`은 위 첨자(²)도 참이라 int()가 깨진다(받기가 500)
+_DIGITS = re.compile(r"([0-9]+)")
+_MAX_NUMBER_DIGITS = 30  # 더 긴 숫자 덩어리는 글로 견준다 — 문서 번호에 이보다 긴 수는 없고, 아주 긴 수는 int() 한도(4300자리)에 걸린다
 
 
 def build_natural_key(text: str) -> tuple[tuple[int, int | str], ...]:
     """자연 차례 열쇠 — 숫자 덩어리는 수로 견준다(`SOP-9` < `SOP-10`), 글 덩어리는 대소문자를 가리지 않는다."""
-    return tuple((0, int(part)) if part.isdigit() else (1, part.casefold()) for part in _DIGITS.split(text) if part)
+    return tuple(
+        (0, int(part)) if _DIGITS.fullmatch(part) and len(part) <= _MAX_NUMBER_DIGITS else (1, part.casefold())
+        for part in _DIGITS.split(text)
+        if part
+    )
 
 
 def list_ready(snapshot: BundleSnapshot, side: str) -> list[SnapDocument]:

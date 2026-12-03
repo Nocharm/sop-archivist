@@ -5,6 +5,7 @@ from datetime import datetime
 
 from app.clock import KST
 from app.sop.export_rows import (
+    build_natural_key,
     BundleSnapshot,
     ExportStamp,
     SnapDocument,
@@ -238,3 +239,10 @@ def test_document_numbers_sort_naturally_in_both_sheets() -> None:
 
     assert [row[0] for row in texts(build_restructuring_rows(shot))] == ["SOP-QA-9", "SOP-QA-10"]
     assert [row[1] for row in texts(build_documents_sheet(shot).rows)[1:3]] == ["SOP-QA-9", "SOP-QA-10"]
+
+
+def test_natural_key_never_fails_on_unusual_digits() -> None:
+    """위 첨자 · 다른 문자 체계의 숫자 · 아주 긴 숫자 덩어리도 열쇠를 만든다(받기가 500이 되지 않게)."""
+    for label in ["²", "SOP-²", "SOP-٣", "SOP-" + "9" * 5000, "", "SOP-QA-0101"]:
+        build_natural_key(label)
+    assert build_natural_key("SOP-9") < build_natural_key("SOP-10")
