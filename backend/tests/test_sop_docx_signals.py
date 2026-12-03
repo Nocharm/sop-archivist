@@ -7,7 +7,8 @@ from app.sop.extract.docx_reader import read_docx
 from app.sop.extract.types import ExtractResult
 from app.sop.segment import INLINE_SIGNAL, read_figure_inline
 from tests.docx_factory import (
-    TINY_PNG, build_docx, make_drawing_run, make_grid_table, make_list, make_row, make_style, numbered, p,
+    TINY_PNG, build_docx, make_abstract, make_drawing_run, make_grid_table, make_levels, make_list, make_row, make_style, numbered,
+    p,
 )
 from tests.test_sop_docx_reader import LIMITS, TEMPLATE_HEADING_LIST, TEMPLATE_HEADING_STYLES
 
@@ -34,9 +35,9 @@ def test_auto_number_label_range_is_kept_with_its_source() -> None:
     result = _read(body, numbering=TEMPLATE_HEADING_LIST, styles=TEMPLATE_HEADING_STYLES)
 
     assert _signals(result) == [
-        ("1. 가", {"numbers": [[0, 2, "auto"]]}),
-        ("1.1. 나", {"numbers": [[0, 4, "auto"]]}),
-        ("1.1.1. 다", {"numbers": [[0, 6, "auto"]]}),
+        ("1. 가", {"numbers": [[0, 2, "auto"]], "style": "SYN Text 1"}),
+        ("1.1. 나", {"numbers": [[0, 4, "auto"]], "style": "SYN Text 2"}),
+        ("1.1.1. 다", {"numbers": [[0, 6, "auto"]], "style": "SYN Text 3"}),
     ]
 
 
@@ -64,8 +65,8 @@ def test_same_number_typed_after_the_auto_label_is_one_number() -> None:
     result = _read(body, numbering=TEMPLATE_HEADING_LIST, styles=TEMPLATE_HEADING_STYLES)
 
     assert _signals(result)[1:] == [
-        ("1.1. 1.1 목적", {"numbers": [[0, 8, "auto"]]}),
-        ("1.2. 9.9 다른 번호", {"numbers": [[0, 4, "auto"]]}),
+        ("1.1. 1.1 목적", {"numbers": [[0, 8, "auto"]], "style": "SYN Text 2"}),
+        ("1.2. 9.9 다른 번호", {"numbers": [[0, 4, "auto"]], "style": "SYN Text 2"}),
     ]
 
 
@@ -211,7 +212,8 @@ def test_toc_style_content_control_and_dot_leaders_are_separate_reasons() -> Non
 def test_toc_reasons_are_only_read_in_the_body() -> None:
     result = _read(p("본문 문장이다."), headers=[p("머리말 ........ 1", "TOC1")], styles=make_style("TOC1", "toc 1"))
 
-    assert _signals(result) == [("본문 문장이다.", {}), ("머리말 ........ 1", {})]
+    # 머리말 문단에는 목차 까닭이 없고 스타일 이름만 남는다(추출기 11)
+    assert _signals(result) == [("본문 문장이다.", {}), ("머리말 ........ 1", {"style": "toc 1"})]
 
 
 ICON = {"icon.png": TINY_PNG}
@@ -295,3 +297,47 @@ def test_figures_in_a_table_cell_keep_their_place_in_the_cell_text() -> None:
     assert cell_block.signals["paras"] == [0, 8, 16, 17]
     # 셋째 문단(그림만)은 그 문단 시작, 넷째는 번호 · 글 뒤(칸 글 끝)
     assert _figure_spots(result) == [("지  참", 12), ("조\n\n1", 16), ("서명", 22)]
+
+
+def test_style_name_is_kept_as_written_on_paragraphs_and_cells() -> None:
+    # 추출기 11 — 스타일 이름은 적힌 대소문자 그대로, 스타일이 없는 문단 · 칸에는 신호가 없다. 칸은 글이 있는 첫 문단의 것
+    styles = make_style("StepKor", "SYN_Process Step [Kor]") + make_style("Body", "SYN_Text contents") + make_style("Long", "x" * 300)
+    cell = p("", "Body") + p("저울을 켠다", "StepKor") + p("설명", "Body")
+    body = p("제목", "StepKor") + p("맨 문단") + p("긴 이름", "Long") + p("모르는 스타일", "Ghost") + make_grid_table(2, make_row([cell, "맨 칸"]))
+
+    result = _read(body, styles=styles)
+
+    assert [(block.text, block.signals.get("style")) for block in result.blocks] == [
+        ("제목", "SYN_Process Step [Kor]"),
+        ("맨 문단", None),
+        ("긴 이름", "x" * docx_reader.STYLE_NAME_MAX_CHARS),
+        ("모르는 스타일", "Ghost"),  # styles.xml에 없는 스타일은 styleId가 이름이다
+        ("\n저울을 켠다\n설명", "SYN_Process Step [Kor]"),
+        ("맨 칸", None),
+    ]
+
+
+def test_auto_number_of_an_empty_paragraph_is_kept_as_a_signal_only() -> None:
+    # 추출기 11 — 글 없는 번호 문단은 번호를 글에 붙이지 않고(블록 글 · 차례는 그대로) 번호 글자만 신호로 남긴다.
+    # 칸 안이면 그 칸 블록의 empty_labels, 본문 문단이면 제 블록이 없어 뒤 블록의 labels_before. 글머리표는 남기지 않는다
+    lists = (
+        make_abstract(1, make_levels([("decimal", "Chapter %1.", None, 1), ("decimal", "%1.%2.", None, 1)]), [1])
+        + make_abstract(2, make_levels([("decimal", "Appendix %1.", None, 1)]), [2])
+        + make_list(3, [("bullet", "")], [4])
+    )
+    head = numbered("", 1)
+    step = numbered("", 1, level=1, style="Step") + p("이름 아래 글")
+    body = (
+        make_grid_table(1, make_row([head]) + make_row([step]) + make_row([numbered("", 4) + p("글머리표 아래")]))
+        + numbered("", 2, style="AppT") + numbered("", 4) + p("부록의 글") + p("다음 글")
+    )
+
+    result = _read(body, numbering=lists, styles=make_style("Step", "SYN_Process Step [Kor]") + make_style("AppT", "SYN_Appendix title_Kor"))
+
+    assert _signals(result) == [
+        ("", {"empty_labels": [[0, "Chapter 1.", ""]]}),
+        ("\n이름 아래 글", {"paras": [0, 1], "empty_labels": [[0, "1.1.", "SYN_Process Step [Kor]"]]}),
+        ("\n글머리표 아래", {"paras": [0, 1]}),
+        ("부록의 글", {"labels_before": [["Appendix 1.", "SYN_Appendix title_Kor"]]}),
+        ("다음 글", {}),
+    ]

@@ -25,3 +25,7 @@ FRONT_KEY = "(front)"  # 첫 여는 번호 앞 줄들의 묶음 열쇠
 # 본문 흐름 밖의 부분 — 추출기가 머리말 · 꼬리말 · 각주 · 미주를 본문 뒤에 읽어 둔다. 묶음에 들지 않는다(문서 끝 묶음에 붙거나
 # 그 안 "1.0" 칸이 묶음을 열지 않게). 각주 글은 그래서 어느 묶음 · Excel에도 가지 않는다(with_hidden 보기에만)
 OUTSIDE_FLOW_PARTS = ("header", "footer", "footnote", "endnote")
+# To-be 마디의 수준 — WI는 chapter → step(n.m) → line(A · B · A-1), SOP는 clause(조항), 몸통 밖 부분과 부록은 part
+TOBE_LEVELS = ("chapter", "step", "line", "clause", "part")
+# To-be 줄의 종류 — key_point는 WI Chapter 표의 Key Point 행과 첫 단계 전까지의 행
+TOBE_LINE_KINDS = ("sentence", "cell", "heading", "figure", "caption", "key_point")

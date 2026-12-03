@@ -57,6 +57,17 @@ WARNING_TRACKED_CHANGES_ACCEPTED = "tracked_changes_accepted"
 # 구조 신호의 열쇠와 값 — 뜻은 extract.types의 ExtractedBlock·ExtractedTable docstring
 SIGNAL_NUMBERS, SIGNAL_PARAS, SIGNAL_TOC, SIGNAL_INLINE = "numbers", "paras", "toc", "inline"
 SIGNAL_SIZE = "size"  # 그림 블록의 크기 {"cx", "cy"}(EMU) — 아이콘 판정(N06 is_icon_size)의 날값
+# 문단 스타일 이름(styles.xml의 w:name, 없으면 styleId — 적힌 대소문자 그대로). 칸 블록은 글이 있는 첫 문단의 것.
+# To-be 나무(tobe_tree)가 템플릿 스타일 꼬리([Kor] · [Eng]) · Appendix title · _Text <k>_ 를 읽는다
+SIGNAL_STYLE = "style"
+STYLE_NAME_MAX_CHARS = 100  # 신호에 남기는 스타일 이름 길이 — 블록마다 실리므로 조작한 긴 이름이 곱으로 불지 않게
+# 글 없이 자동 번호만 든 문단의 번호 글자 — 글에는 붙이지 않고(번호만 있는 줄이 생기지 않게) 신호로만 남긴다.
+# 칸 블록: "empty_labels" [[그 문단이 놓인 칸 글 안 자리, 번호 글자, 스타일 이름], …]
+# 그 밖: "labels_before" [[번호 글자, 스타일 이름], …] — 바로 앞 블록과 이 블록 사이에 있던 본문 문단들(블록이 없어 뒤 블록에 싣는다)
+# To-be 나무가 자동 번호뿐인 Chapter 머리 칸 · 단계 칸 · 부록 제목을 읽는다
+SIGNAL_EMPTY_LABELS, SIGNAL_LABELS_BEFORE = "empty_labels", "labels_before"
+EMPTY_LABEL_MAX_CHARS = 60  # 신호에 남기는 번호 글자 길이
+MAX_EMPTY_LABELS = 20  # 블록 하나에 남기는 수 — 빈 번호 문단을 끝없이 넣은 파일이 신호를 불리지 못하게
 # VML style 길이 단위 → EMU(1pt = 12,700) — 그 밖의 단위(px 등)는 화면 해상도에 기대므로 읽지 않는다
 _VML_EMU_PER_UNIT = {"pt": 12_700, "in": 914_400, "cm": 360_000, "mm": 36_000}
 _VML_LENGTH_RE = re.compile(r"(?:^|;)\s*(width|height)\s*:\s*(\d+(?:\.\d+)?)\s*([a-z]*)\s*(?=;|$)", re.IGNORECASE)
@@ -257,6 +268,7 @@ class _ParaStyle:
     number: _ParaNumber | None
     is_caption: bool
     is_toc: bool = False  # Word 목차 스타일(toc 1 …)
+    name: str = ""  # 스타일 이름(적힌 대소문자 그대로, STYLE_NAME_MAX_CHARS까지) — 스타일이 걸리지 않은 문단은 ""
 
 
 @dataclass(frozen=True)
@@ -458,6 +470,7 @@ class _ParaRecord:
     image_part: str | None
     slot: tuple[int, int]  # (컨테이너 번호, 컨테이너 안 순번) — 캡션이 "바로 앞·뒤 문단"인지 판정한다
     number: tuple[int, str] | None = None  # 글 앞 번호 라벨의 (끝 자리, 출처)
+    empty_label: str | None = None  # 글이 없어 붙이지 않은 자동 번호 글자
     toc: tuple[str, ...] = ()  # 목차로 보이는 까닭들
     # 이 문단이 캡션인 묶음 — ("figure", 그림 레코드의 목록 위치) | ("table", table_index)
     caption_for: tuple[Literal["figure", "table"], int] | None = None
@@ -486,6 +499,8 @@ class _CellRecord:
     numbers: tuple[tuple[int, int, str], ...] = ()  # 칸 글 안 번호 라벨들의 (시작, 끝, 출처)
     para_starts: tuple[int, ...] = ()  # 칸 안 문단들의 시작 자리
     captions: tuple[tuple[int, int, int], ...] = ()  # 칸 안 안쪽 표의 캡션 줄 (시작, 끝, 안쪽 표 번호)
+    style_name: str = ""  # 글이 있는 첫 문단의 스타일 이름
+    empty_labels: tuple[tuple[int, str, str], ...] = ()  # 글 없이 자동 번호만 든 문단들의 (칸 글 안 자리, 번호 글자, 스타일 이름)
 
 
 @dataclass
@@ -1144,7 +1159,8 @@ def _read_para_style(paragraph: Element, styles: dict[str, _Style]) -> _ParaStyl
     style_id = style_element.get(W_VAL) if style_element is not None else None
     chain = list(_iter_style_chain(style_id, styles))
     # styles.xml에 없는 스타일은 styleId를 이름 삼는다(Heading1·제목1처럼 이름이 id에 남는 경우가 많다)
-    name = (chain[0].name if chain and chain[0].name else style_id or "").strip().lower()
+    raw_name = (chain[0].name if chain and chain[0].name else style_id or "").strip()
+    name = raw_name.lower()
     heading_match = _HEADING_STYLE_RE.fullmatch(name)
     if heading_match is not None:
         heading_level: int | None = int(heading_match.group(1))
@@ -1157,7 +1173,7 @@ def _read_para_style(paragraph: Element, styles: dict[str, _Style]) -> _ParaStyl
     number = _read_para_number(_read_numbering(p_pr), style_id, chain)
     return _ParaStyle(
         heading_level=heading_level, number=number, is_caption=name == "caption",
-        is_toc=_TOC_STYLE_RE.fullmatch(name) is not None,
+        is_toc=_TOC_STYLE_RE.fullmatch(name) is not None, name=raw_name[:STYLE_NAME_MAX_CHARS],
     )
 
 
@@ -1238,7 +1254,7 @@ class _Collector:
         read, para_marks = self._read_runs(paragraph, marks, host_marks)
         style = _read_para_style(paragraph, self.styles)
         raw = "".join(read.pieces)
-        text, is_number_unresolved, number = self._add_number(raw, style)
+        text, is_number_unresolved, number, empty_label = self._add_number(raw, style)
         figure = read.pick_image_figure()
         out.append(
             _ParaRecord(
@@ -1255,6 +1271,7 @@ class _Collector:
                 figure_size=figure.get_size() if figure is not None else None,
                 slot=slot,
                 number=number,
+                empty_label=empty_label,
                 toc=self._read_toc(paragraph, style, text) if context.part == PART_BODY else (),
                 # 써 넣은 자동 번호는 글 앞머리라 그 길이(len(text) - len(raw))만큼 뒤로 민다
                 figure_at=figure.at + len(text) - len(raw) if figure is not None and text else None,
@@ -1262,20 +1279,22 @@ class _Collector:
         )
         self._read_textboxes(read.textboxes, path, context, para_marks, out)
 
-    def _add_number(self, text: str, style: _ParaStyle) -> tuple[str, bool, tuple[int, str] | None]:
-        """자동 번호를 글 앞에 붙인다 — (글, 번호를 못 풀었는지, 번호 라벨의 (끝 자리, 출처)).
+    def _add_number(self, text: str, style: _ParaStyle) -> tuple[str, bool, tuple[int, str] | None, str | None]:
+        """자동 번호를 글 앞에 붙인다 — (글, 번호를 못 풀었는지, 번호 라벨의 (끝 자리, 출처), 글이 없어 붙이지 않은 번호 글자).
 
         번호 문단마다 한 번만 불러야 카운터가 Word와 맞는다. 글이 없는 번호 문단(빈 줄·그림만 있는 문단)은 Word에서 번호가
-        보여도 붙이지 않는다 — 번호만 있는 단위가 생기지 않게 카운터만 나아간다.
+        보여도 붙이지 않는다 — 번호만 있는 단위가 생기지 않게 카운터만 나아간다. 그 번호 글자는 따로 돌려주어 신호로만 남긴다
+        (글머리표처럼 글자 · 숫자가 없는 것은 남기지 않는다).
         """
         if style.number is None:
-            return text, False, _find_number(text, "")
+            return text, False, _find_number(text, ""), None
         label = self.numbering.take_label(style.number)
         if label is None:
-            return text, True, _find_number(text, "")
+            return text, True, _find_number(text, ""), None
         if not text:
-            return text, False, None
-        return label + text, False, _find_number(text, label)
+            bare = label.rstrip()[:EMPTY_LABEL_MAX_CHARS]
+            return text, False, None, bare if any(ch.isalnum() for ch in bare) else None
+        return label + text, False, _find_number(text, label), None
 
     def _read_toc(self, paragraph: Element, style: _ParaStyle, text: str) -> tuple[str, ...]:
         """본문 문단이 목차로 보이는 까닭들 — 판정(어느 까닭이면 목차로 다룰지)은 읽는 쪽이 한다."""
@@ -1407,13 +1426,19 @@ class _Collector:
         after: list[_Record] = []
         para_shapes: list[_CellPara] = []
         inner_tables: list[tuple[int, int]] = []  # (그 칸에서 표 앞에 있던 문단 수, 안쪽 표 번호)
+        style_name = ""
+        empty_labels: list[tuple[int, str, str]] = []
         for item, item_path in _iter_tagged(cell, path, _BLOCK_TAGS):
             if item.tag == W_P:
                 read, para_marks = self._read_runs(item, marks, host_marks)
                 raw = "".join(read.pieces)
                 style = _read_para_style(item, self.styles)
-                text, is_unresolved, number = self._add_number(raw, style)
+                text, is_unresolved, number, empty_label = self._add_number(raw, style)
                 para_shapes.append(_read_cell_para(text, style, bool(read.figures)))
+                if empty_label is not None and len(empty_labels) < MAX_EMPTY_LABELS:
+                    empty_labels.append((offset, empty_label, style.name))
+                if not style_name and has_visible_char(text):
+                    style_name = style.name
                 if number is not None:
                     numbers.append((offset, offset + number[0], number[1]))
                 para_starts.append(offset)
@@ -1464,6 +1489,8 @@ class _Collector:
             numbers=tuple(numbers),
             para_starts=tuple(para_starts),
             captions=_find_cell_captions(cell_text, para_starts, para_shapes, inner_tables),
+            style_name=style_name,
+            empty_labels=tuple(empty_labels),
         )
         return record, figures + after
 
@@ -1673,6 +1700,7 @@ class _BlockWriter:
         self._figure_seqs: dict[int, int] = {}  # 그림 문단 레코드의 목록 위치 → 그림 블록 seq
         self._first_cell_seqs: dict[int, int] = {}  # table_index → 첫 칸 블록 seq
         self._caption_seqs: list[tuple[int, tuple[Literal["figure", "table"], int]]] = []  # (캡션 블록 seq, 묶음)
+        self._labels_before: list[list[str]] = []  # 아직 실을 블록을 못 만난, 글 없는 본문 번호 문단들의 [번호 글자, 스타일 이름]
         self._cell_captions: list[tuple[int, tuple[tuple[int, int, int], ...]]] = []  # (칸 블록 seq, 칸 안 캡션 줄들)
 
     def add_paragraph(self, record: _ParaRecord, index: int) -> None:
@@ -1680,6 +1708,8 @@ class _BlockWriter:
 
         index는 레코드 목록 위치 — 캡션 문단이 가리키는 그림을 그림 블록 seq로 바꿀 때 쓴다.
         """
+        if record.empty_label is not None and record.part == PART_BODY and len(self._labels_before) < MAX_EMPTY_LABELS:
+            self._labels_before.append([record.empty_label, record.style.name])  # 다음에 내는 블록이 싣는다
         if record.text:
             is_clause = _CLAUSE_LINE_RE.match(record.text) is not None
             previous_shifted, self._shifted_lang = self._shifted_lang, None
@@ -1702,6 +1732,8 @@ class _BlockWriter:
                 signals[SIGNAL_NUMBERS] = [[0, *record.number]]
             if record.toc:
                 signals[SIGNAL_TOC] = list(record.toc)
+            if record.style.name:
+                signals[SIGNAL_STYLE] = record.style.name
             self._append(
                 record, KIND_PARAGRAPH, record.text,
                 heading_level=record.style.heading_level, flags=flags, signals=signals,
@@ -1739,6 +1771,10 @@ class _BlockWriter:
             signals[SIGNAL_NUMBERS] = [list(number) for number in record.numbers]
         if len(record.para_starts) > 1:
             signals[SIGNAL_PARAS] = list(record.para_starts)
+        if record.style_name:
+            signals[SIGNAL_STYLE] = record.style_name
+        if record.empty_labels:
+            signals[SIGNAL_EMPTY_LABELS] = [list(label) for label in record.empty_labels]
         if record.captions:
             self._cell_captions.append((len(self.blocks), record.captions))
         self._append(
@@ -1845,6 +1881,9 @@ class _BlockWriter:
         if record.in_body:
             page = self._get_page(record.marks)
             self._body_chars += len(text)
+        if self._labels_before:
+            signals = {**(signals or {}), SIGNAL_LABELS_BEFORE: self._labels_before}
+            self._labels_before = []
         self.blocks.append(
             ExtractedBlock(
                 seq=len(self.blocks),

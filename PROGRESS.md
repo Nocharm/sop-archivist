@@ -168,3 +168,8 @@
 
 - v1 줄 만들기(_build_unit_rows)를 본문 그대로 옮겨 As-is 줄을 짓고(v1-final 골든 35사례 388줄 일치), 번호 앞 세 마디 열쇠를 문서 차례 한 줄기로 이어받는 규칙 다섯(derive_group_keys)으로 묶는다. Alembic 0003, GET /asis.
 - 머리말 · 꼬리말 · 각주 · 미주는 추출 차례상 본문 뒤에 와서 끝 묶음에 붙으므로 줄기 밖(with_hidden에만). 짧은 값 표의 행 줄은 언어마다 한 줄. 최악 묶음 7,240줄 · 1,310묶음 /asis 64ms · 912KB.
+
+## 2026-12-04 — v2 N04 — To-be 섹션 나무
+
+- To-be 문서를 마디 나무로 읽는다: WI는 Chapter 표(단계 n.m · 줄 A · A-1 · Key Point)와 몸통 밖 부분, SOP · 옛 꼴은 조항 번호. 국문 · 영문 세트는 같은 경로가 한 마디. 섹션은 find_section_node 하나. Alembic 0004, GET /tobe · /tobe-nodes/{id}/lines.
+- 추출기 11: 문단 · 칸 스타일 신호와 '글 없는 자동 번호 라벨' 신호(글 · 차례는 그대로라 As-is v1 골든 불변). 소수로 시작하는 글이 단계 · 조항이 되는 꼴은 마디는 그대로 두고 경고 suspicious_section_number로 알린다. 최악 40문서 · 섹션 1,500 /tobe 99ms · 1.28MB.

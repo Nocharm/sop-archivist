@@ -21,7 +21,7 @@ from app.settings import settings
 from app.sop.asis import write_asis_build
 from app.sop.asis_groups import find_fallback_lang, is_outside_flow
 from app.sop.asis_lines import AsisBuild, build_asis_lines
-from app.sop.constants import ASIS_SIDE, DOC_KINDS, MEMBER_ROLES
+from app.sop.constants import ASIS_SIDE, DOC_KINDS, MEMBER_ROLES, TOBE_SIDE
 from app.sop.doc_meta import HeaderFields, detect_header_fields, detect_language_layout
 from app.sop.errors import raise_rule
 from app.sop.events import record_event
@@ -40,6 +40,8 @@ from app.sop.filename import parse_file_name
 from app.sop.membership import ensure_active_account, resolve_bundle_role
 from app.sop.models import Block, Bundle, DocImage, DocTable, Document, DocumentFile, Extraction
 from app.sop.segment import RULE_PARAGRAPH, has_unstorable_char
+from app.sop.tobe import write_tobe_tree
+from app.sop.tobe_tree import TreeDraft, build_tobe_tree
 
 logger = logging.getLogger(__name__)
 
@@ -111,10 +113,11 @@ def find_output_language_warning(
 
 @dataclass(frozen=True)
 class Analysis:
-    """추출 뒤 쓰기 전에 셈한 것 — 언어 배치(읽지 못한 문서는 None)와 As-is 줄(As-is ready 문서만)."""
+    """추출 뒤 쓰기 전에 셈한 것 — 언어 배치(읽지 못한 문서는 None), As-is 줄(As-is ready 문서만), To-be 섹션 나무(To-be ready 문서만)."""
 
     lang_layout: str | None
     asis: AsisBuild | None
+    tobe: TreeDraft | None = None
 
 
 @dataclass(frozen=True)
@@ -171,6 +174,8 @@ async def ingest_upload(
         block_count = await _write_extraction(session, document.id, outcome.result, outcome.aux_error, missing)
     if analysis.asis is not None:
         await write_asis_build(session, document.id, analysis.asis, output_lang)
+    if analysis.tobe is not None:  # To-be 문서는 Ready가 되는 이 트랜잭션에서 섹션 나무가 생긴다(N4-R1)
+        await write_tobe_tree(session, document, analysis.tobe)
     locked.revision += 1
     record_event(
         session, bundle_id=bundle_id, actor=actor, kind="document.upload",
@@ -186,7 +191,7 @@ async def ingest_upload(
 
 
 async def _analyze(outcome: WorkerResult, side: str) -> Analysis:
-    """언어 배치와 As-is 줄을 이벤트 루프 밖에서 셈한다 — 규칙 2 쪼개기는 200만 자 문서에 수 초가 든다. DB 연결을 잡기 전이다."""
+    """언어 배치와 As-is 줄 · To-be 섹션 나무를 이벤트 루프 밖에서 셈한다 — 규칙 2 쪼개기는 200만 자 문서에 수 초가 든다. DB 연결을 잡기 전이다."""
     result = outcome.result
     if result is None:
         return Analysis(lang_layout=None, asis=None)
@@ -194,6 +199,9 @@ async def _analyze(outcome: WorkerResult, side: str) -> Analysis:
         detect_language_layout, result.blocks, has_language_halves=result.has_language_halves, rule=LAYOUT_RULE,
         split_lines=True,
     )
+    if side == TOBE_SIDE:
+        tree = await asyncio.to_thread(build_tobe_tree, result, lang_layout)
+        return Analysis(lang_layout=lang_layout, asis=None, tobe=tree)
     if side != ASIS_SIDE:
         return Analysis(lang_layout=lang_layout, asis=None)
     asis = await asyncio.to_thread(build_asis_lines, result.blocks, result.tables, lang_layout, _map_figure_md5s(result))

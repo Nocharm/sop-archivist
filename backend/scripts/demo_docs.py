@@ -1,7 +1,8 @@
-"""데모 문서 — 시드와 화면 스모크가 함께 쓰는 합성 DOCX 셋(As-is 둘 · To-be 하나). 로컬 전용(개발 의존성 python-docx).
+"""데모 문서 — 시드와 화면 스모크가 함께 쓰는 합성 DOCX 넷(As-is 둘 · To-be 둘). 로컬 전용(개발 의존성 python-docx).
 
 모든 글과 번호는 지어낸 것이다(`SOP-QA-0101` · `WI-QA-0201` · `Plant A` · `Instrument X` 꼴). 파일 이름은 `SYNTHETIC_`로 시작한다.
-스모크는 이 셋을 파일로 써서 화면의 업로드 상자에 올린다:
+To-be 둘은 공식 템플릿 구조를 다시 만든 합성 WI · SOP다(scripts/synthetic_tobe.py — 섹션 나무가 생긴다).
+스모크는 이 문서들을 파일로 써서 화면의 업로드 상자에 올린다:
 
     bash:       .venv/bin/python -m scripts.demo_docs <폴더>
     PowerShell: .venv\\Scripts\\python -m scripts.demo_docs <폴더>
@@ -12,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from scripts import synthetic_docx
+from scripts import synthetic_docx, synthetic_tobe
 
 
 @dataclass(frozen=True)
@@ -64,30 +65,12 @@ def build_cleaning_sop() -> bytes:
     return synthetic_docx.save_docx(document)
 
 
-def build_balance_wi() -> bytes:
-    """To-be WI — 장 제목 아래 단계 번호(n.m)와 한/영 줄."""
-    document = synthetic_docx.new_docx("WI-QA-0201", "Balance check")
-    synthetic_docx.add_paragraphs(
-        document,
-        "WI-QA-0201 저울 점검",
-        "WI-QA-0201 Balance check",
-        "1. 준비",
-        "1. Preparation",
-        "1.1 저울 수평을 맞춘다.",
-        "1.1 Level the balance.",
-        "2. 측정",
-        "2. Measurement",
-        "2.1 시료를 올리고 값을 읽는다.",
-        "2.1 Place the sample and read the value.",
-    )
-    return synthetic_docx.save_docx(document)
-
-
-# 시드가 묶음마다 이 차례로 올린다 — As-is 둘 뒤 To-be 하나
+# 시드가 묶음마다 이 차례로 올린다 — As-is 둘 뒤 To-be 둘(템플릿 꼴의 WI와 SOP)
 DEMO_DOCUMENTS: tuple[DemoDocument, ...] = (
     DemoDocument("SYNTHETIC_SOP-QA-0101 Balance use v1.0.docx", "asis", build_balance_sop),
     DemoDocument("SYNTHETIC_SOP-QA-0102 Cleaning v2.0.docx", "asis", build_cleaning_sop),
-    DemoDocument("SYNTHETIC_WI-QA-0201 Balance check v1.0.docx", "tobe", build_balance_wi),
+    DemoDocument(synthetic_tobe.TOBE_WI_FILE_NAME, "tobe", synthetic_tobe.build_tobe_wi),
+    DemoDocument(synthetic_tobe.TOBE_SOP_FILE_NAME, "tobe", synthetic_tobe.build_tobe_sop),
 )
 
 

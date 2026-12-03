@@ -1,5 +1,5 @@
 """SOP 섹션 매핑 ORM 모델 — 묶음 · 구성원 · 쓰기 기록(0001), 문서 · 원본 · 추출 · 블록 · 표 · 그림(0002), As-is 줄 · 번호 묶음 ·
-표 읽기(0003).
+표 읽기(0003), To-be 마디 · 줄(0004).
 
 모델을 바꾸면 Alembic 리비전이 필요하다. As-is 줄 · To-be 마디 · 매핑 등은 모듈마다 자기 리비전으로 더한다(제품 명세 §5.2).
 """
@@ -35,6 +35,8 @@ from app.sop.constants import (
     NUMBER_SOURCES,
     OUTPUT_LANGS,
     TABLE_READ_AS,
+    TOBE_LEVELS,
+    TOBE_LINE_KINDS,
 )
 from app.sop.noise import NOISE_KINDS
 
@@ -310,3 +312,56 @@ class AsisLine(Base):
     icon_tokens: Mapped[list] = mapped_column(JSON, default=list)
     spans: Mapped[list] = mapped_column(JSON, default=list)  # [[블록 seq, 시작, 끝], …] — 나누기 · 붙이기 · 원문 다시 읽기
     opener: Mapped[str | None] = mapped_column(String(100), default=None)  # 이 줄이 여는 묶음 열쇠(asis_groups.find_opener)
+
+
+# --- To-be 섹션 나무 (0004) ---
+
+
+class TobeNode(Base):
+    """To-be 문서 나무의 마디 — 문서가 Ready가 되는 트랜잭션에서 한 번 만들고 고치지 않는다(tobe_tree.build_tobe_tree).
+
+    국문 · 영문 두 세트에서 경로가 같으면 한 마디다 — 제목은 언어 칸에 따로, 줄은 tobe_lines에 언어와 함께.
+    """
+
+    __tablename__ = "tobe_nodes"
+    __table_args__ = (
+        UniqueConstraint("document_id", "path"),
+        CheckConstraint(_build_in_check("level", TOBE_LEVELS), name="level"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("tobe_nodes.id", ondelete="CASCADE"), index=True, default=None)
+    # 문서 안에서 하나뿐인 경로 — WI `ch2/2.1/B`, SOP `6.1.2`, 몸통 밖 부분 `part:docinfo`. 같은 언어에 두 번 나오면 `#2`가 붙는다
+    path: Mapped[str] = mapped_column(String(200))
+    level: Mapped[str] = mapped_column(String(10))
+    # 문서에 적힌 그 마디만의 이름 — `Chapter 2` · `2.1` · `B` · `6.1.2` · `Appendix 1`(화면 꼴은 tobe_tree.format_node_label)
+    label: Mapped[str] = mapped_column(String(60))
+    # 번호 마디들 — Chapter [2], 단계 [2, 1], 줄 ["A", 1], 조항 [6, 1, 2], 부록 [1], 그 밖의 부분 []
+    number_parts: Mapped[list] = mapped_column(JSON, default=list)
+    title_ko: Mapped[str] = mapped_column(String(500), default="")
+    title_en: Mapped[str] = mapped_column(String(500), default="")
+    order_index: Mapped[int] = mapped_column(Integer)  # 문서 안 나무 차례(윗마디 다음에 아랫마디)
+    # 1단계 배정의 기본 깊이인가 — WI는 단계 · 단계 없는 Chapter · 부분, SOP는 조항 전부와 부분. 줄의 섹션은 find_section_node
+    is_section: Mapped[bool] = mapped_column(Boolean)
+
+
+class TobeLine(Base):
+    """To-be 마디 바로 아래의 줄 — 아랫마디의 줄은 들지 않는다(아래까지 모은 글은 tobe_tree.build_section_text)."""
+
+    __tablename__ = "tobe_lines"
+    __table_args__ = (
+        CheckConstraint(_build_in_check("lang", OUTPUT_LANGS), name="lang"),
+        CheckConstraint(_build_in_check("kind", TOBE_LINE_KINDS), name="kind"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    node_id: Mapped[int] = mapped_column(ForeignKey("tobe_nodes.id", ondelete="CASCADE"), index=True)
+    # 그 줄이 든 세트의 언어 — 줄 글의 글자가 아니라 세트로 정한다(국문 세트의 영어 약어 줄도 ko)
+    lang: Mapped[str] = mapped_column(String(2))
+    kind: Mapped[str] = mapped_column(String(10))
+    text: Mapped[str] = mapped_column(Text)
+    order_index: Mapped[int] = mapped_column(Integer)  # 문서 안 차례(마디를 가로질러 하나로 센다)
+    block_seq: Mapped[int] = mapped_column(Integer)  # 이 줄이 나온 추출 블록
+    # 이 줄에 든 그림 [{at, md5}] — at은 text 안 자리(그림 줄은 0). 아이콘 판정 · 이름은 N06이 한다(N3-R2와 같은 꼴)
+    icon_tokens: Mapped[list] = mapped_column(JSON, default=list)

@@ -1,4 +1,5 @@
-"""scripts.seed_v2_demo — 합성 묶음 둘(ko · en)과 owner의 묶음 만들기 권한, 묶음마다 데모 문서 셋, 다시 돌려도 그대로(멱등), 합성 DOCX 부품."""
+"""scripts.seed_v2_demo — 합성 묶음 둘(ko · en)과 owner의 묶음 만들기 권한, 묶음마다 데모 문서 넷(To-be 둘은 섹션 나무까지), 다시 돌려도
+그대로(멱등), 합성 DOCX 부품."""
 
 import pathlib
 
@@ -82,11 +83,20 @@ def test_seed_uploads_the_demo_documents_once(client: TestClient) -> None:
     listed = client.get(f"/api/bundles/{bundle_ids[0]}/documents", headers=OWNER).json()["documents"]
     assert [(row["side"], row["kind"], row["doc_no"], row["status"]) for row in listed] == [
         ("asis", "SOP", "SOP-QA-0101", "ready"), ("asis", "SOP", "SOP-QA-0102", "ready"), ("tobe", "WI", "WI-QA-0201", "ready"),
+        ("tobe", "SOP", "SOP-QA-0101", "ready"),
     ]
+    # To-be 둘은 올리는 흐름에서 섹션 나무가 생긴다(WI 마디 18 · SOP 마디 16), 판은 문서 첫 장의 변경 요약 표에서 읽는다
+    assert [(row["version"], row["counts"]) for row in listed[2:]] == [("1.0", {"nodes": 18}), ("2.0", {"nodes": 16})]
+    assert [sorted(row["counts"]) for row in listed[:2]] == [["groups", "lines"], ["groups", "lines"]]  # As-is는 줄 · 묶음 수
+    assert [row["warnings"] for row in listed[2:]] == [[], []]
     assert [warning["kind"] for warning in listed[1]["warnings"]] == ["tracked_changes_accepted"]
     assert all(row["file_name"].startswith(synthetic_docx.FILE_PREFIX) for row in listed)
     bundle = client.get(f"/api/bundles/{bundle_ids[0]}", headers=OWNER).json()
-    assert (bundle["n_asis_docs"], bundle["n_tobe_docs"]) == (2, 1)
+    assert (bundle["n_asis_docs"], bundle["n_tobe_docs"]) == (2, 2)
+    tree = client.get(f"/api/bundles/{bundle_ids[0]}/tobe", headers=OWNER).json()["documents"]
+    assert [(document["doc_no"], document["kind"], len(document["nodes"])) for document in tree] == [
+        ("WI-QA-0201", "WI", 18), ("SOP-QA-0101", "SOP", 16),
+    ]
 
 
 def test_demo_documents_are_written_for_the_smoke(tmp_path: pathlib.Path) -> None:

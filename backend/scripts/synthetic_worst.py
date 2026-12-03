@@ -2,8 +2,8 @@
 
 As-is 쪽은 여기서 짓는다: 문서 ASIS_DOCS개, 문서마다 장 하나(7) · 절 SECTIONS개 · 소절 SUBSECTIONS개 — 묶음이 문서마다
 1 + 10 + 120 = 131개. 줄은 한/영 연달아 문단과, 실사례 꼴을 본뜬 표(번호만 든 칸 · 칸 안 글머리표 · 표 안의 표)로 채운다.
-To-be 쪽(40문서 · 섹션 1,500개)은 N04의 `scripts/synthetic_worst_tobe.py`가 짓는다 — 합칠 때 `build_worst_tobe_documents`가 그것을
-부른다. 모든 글은 지어낸 것이다. 로컬 전용(개발 의존성 python-docx).
+To-be 쪽(40문서 · 섹션 1,500개)은 `scripts/synthetic_worst_tobe.py`가 짓고 `build_worst_tobe_documents`가 그것을 부른다.
+모든 글은 지어낸 것이다. 로컬 전용(개발 의존성 python-docx).
 
     bash:       .venv/bin/python -m scripts.synthetic_worst <폴더>
     PowerShell: .venv\\Scripts\\python -m scripts.synthetic_worst <폴더>
@@ -14,7 +14,7 @@ from pathlib import Path
 
 from docx.document import Document as DocxDocument
 
-from scripts import synthetic_docx
+from scripts import synthetic_docx, synthetic_worst_tobe
 from scripts.demo_docs import DemoDocument
 
 ASIS_DOCS = 10  # As-is 문서 수 — 문서마다 묶음 131개 · 줄 약 800개(모두 약 8,000줄 — 7,000줄보다 넉넉히)
@@ -76,8 +76,8 @@ def build_worst_asis_documents() -> list[DemoDocument]:
 
 
 def build_worst_tobe_documents() -> list[DemoDocument]:
-    """To-be 40문서 · 섹션 1,500개 — N04의 scripts/synthetic_worst_tobe.py가 채운다(그 전에는 비었다)."""
-    return []
+    """To-be 40문서(WI 32 · SOP 8) · 섹션 1,500개 — scripts/synthetic_worst_tobe.py가 짓는다."""
+    return [DemoDocument(name, "tobe", build) for name, build in synthetic_worst_tobe.list_worst_tobe_builders()]
 
 
 def build_worst_documents() -> list[DemoDocument]:

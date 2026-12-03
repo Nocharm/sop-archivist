@@ -1,0 +1,281 @@
+"""To-be 섹션 나무 서비스 — 나무 쓰기(문서가 Ready가 되는 트랜잭션에서), 묶음의 To-be 나무 읽기, 섹션의 줄 읽기, 마디 경로의 접근 판정.
+
+읽기는 마디 표를 그대로 내지 않고 묶음 출력 언어로 고른 값을 낸다: 제목은 출력 언어(없으면 다른 언어 + `title_fallback`), 줄 수와
+첫 줄은 그 마디의 글(`tobe_tree.build_section_text` — 아래 마디까지, 다른 섹션은 빼고)에서. 출력 언어 줄이 하나도 없는 마디는 다른
+언어 줄로 대신 보인다(문서 경고 `no_output_language_lines`와 같은 규칙). 판정은 `tobe_tree`의 함수들이 한다.
+"""
+
+import logging
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
+from typing import Annotated
+
+from fastapi import Depends, Path
+from pydantic import BaseModel
+from sqlalchemy import func, insert, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth import get_current_user
+from app.db import get_session
+from app.sop.constants import OUTPUT_LANGS, TOBE_SIDE
+from app.sop.errors import raise_rule
+from app.sop.membership import ensure_active_account, ensure_known_roles, resolve_bundle_role
+from app.sop.models import Bundle, Document, TobeLine, TobeNode
+from app.sop.tobe_tree import KIND_FIGURE, TreeDraft, build_section_text, format_node_label, list_section_nodes
+
+logger = logging.getLogger(__name__)
+
+# 경로의 마디 ID 범위 — 정수 범위를 넘는 값이 DB까지 가서 500이 되지 않게(Postgres INTEGER 상한)
+TobeNodeIdPath = Annotated[int, Path(ge=1, le=2_147_483_647)]
+HEAD_TEXT_CHARS = 120  # 나무 응답의 첫 줄 길이(글자) — 넘으면 줄임표를 붙인다
+ELLIPSIS = "…"
+_OTHER_LANG = {"ko": "en", "en": "ko"}
+assert tuple(_OTHER_LANG) == OUTPUT_LANGS
+
+
+class TobeNodeOut(BaseModel):
+    """나무의 마디 하나(N4-R8) — nodes는 나무 차례라 윗마디가 먼저 온다."""
+
+    id: int
+    parent_id: int | None
+    path: str
+    level: str
+    label: str  # 화면 라벨(tobe_tree.format_node_label) — 단계는 화면이 앞마디와 함께 `Chapter 2 › 2.1`로 잇는다
+    title: str  # 묶음 출력 언어의 제목 — 없으면 다른 언어의 제목
+    title_fallback: bool  # 출력 언어 제목이 없어 다른 언어로 대신했다
+    is_section: bool
+    n_lines: int  # 그 마디의 글(아래 마디까지, 다른 섹션은 빼고)의 줄 수 — 보이는 언어 기준
+    head_text: str  # 그 글의 첫 줄(HEAD_TEXT_CHARS에서 줄임)
+
+
+class TobeDocumentOut(BaseModel):
+    id: int
+    doc_no: str
+    version: str
+    title: str
+    kind: str
+    nodes: list[TobeNodeOut]
+
+
+class TobeOut(BaseModel):
+    documents: list[TobeDocumentOut]
+
+
+class TobeLineOut(BaseModel):
+    id: int
+    node_id: int  # 이 줄이 바로 든 마디(섹션 아래의 줄 마디일 수 있다)
+    lang: str
+    kind: str
+    text: str
+    icon_tokens: list[dict[str, object]]  # [{at, md5}] — 이름은 아이콘 모듈이 붙인다
+
+
+class TobeLinesOut(BaseModel):
+    node_id: int
+    lines: list[TobeLineOut]
+    lang_fallback: bool  # 출력 언어 줄이 없어 다른 언어 줄로 대신했다(all_langs면 늘 false)
+
+
+# --- 쓰기: 문서가 Ready가 되는 트랜잭션에서 ---
+
+
+async def write_tobe_tree(session: AsyncSession, document: Document, draft: TreeDraft) -> int:
+    """지어 둔 나무 초안(tobe_tree.build_tobe_tree — 업로드가 DB 연결을 잡기 전에 스레드에서 짓는다)을 마디 · 줄 행으로 쓰고,
+    나무 경고를 문서 경고에 더한다(N4-R1). 커밋은 부르는 쪽(업로드)이 한다 — 문서 · 추출과 한 트랜잭션이다. 마디 수를 돌려준다."""
+    if draft.nodes:
+        ids = await session.scalars(
+            insert(TobeNode).returning(TobeNode.id, sort_by_parameter_order=True),
+            [
+                {
+                    "document_id": document.id, "path": node.path, "level": node.level, "label": node.label,
+                    "number_parts": list(node.number_parts), "title_ko": node.title_ko, "title_en": node.title_en,
+                    "order_index": node.order_index, "is_section": node.is_section,
+                }
+                for node in draft.nodes
+            ],
+        )
+        id_by_path = dict(zip((node.path for node in draft.nodes), ids, strict=True))
+        parents = [
+            {"id": id_by_path[node.path], "parent_id": id_by_path[node.parent_path]}
+            for node in draft.nodes
+            if node.parent_path is not None
+        ]
+        if parents:
+            await session.execute(update(TobeNode), parents)
+        if draft.lines:
+            await session.execute(
+                insert(TobeLine),
+                [
+                    {
+                        "node_id": id_by_path[line.path], "lang": line.lang, "kind": line.kind, "text": line.text,
+                        "order_index": line.order_index, "block_seq": line.block_seq,
+                        "icon_tokens": [dict(token) for token in line.icon_tokens],
+                    }
+                    for line in draft.lines
+                ],
+            )
+    if draft.warnings:
+        document.warnings = [*document.warnings, *(dict(warning) for warning in draft.warnings)]
+    logger.info(
+        "tobe tree: document=%d reader=%s nodes=%d lines=%d warnings=%d",
+        document.id, draft.reader, len(draft.nodes), len(draft.lines), len(draft.warnings),
+    )
+    return len(draft.nodes)
+
+
+async def count_nodes(session: AsyncSession, document_ids: Sequence[int]) -> dict[int, int]:
+    """문서 → 마디 수(문서 줄의 counts.nodes). 마디가 없는 문서는 없다."""
+    if not document_ids:
+        return {}
+    rows = await session.execute(
+        select(TobeNode.document_id, func.count()).where(TobeNode.document_id.in_(document_ids)).group_by(TobeNode.document_id)
+    )
+    return {document_id: count for document_id, count in rows}
+
+
+# --- 읽기 ---
+
+
+@dataclass
+class _Stat:
+    """한 마디의 글(아래 마디까지) 한 언어분 — 줄 수와, 글이 있는 첫 줄."""
+
+    count: int = 0
+    first_order: int | None = None
+    first_text: str = ""
+
+    def add(self, count: int, order: int | None, text: str) -> None:
+        self.count += count
+        if order is not None and (self.first_order is None or order < self.first_order):
+            self.first_order, self.first_text = order, text
+
+
+def _cut_head(text: str) -> str:
+    flat = " ".join(text.split())
+    return flat if len(flat) <= HEAD_TEXT_CHARS else flat[:HEAD_TEXT_CHARS] + ELLIPSIS
+
+
+async def list_bundle_tobe(session: AsyncSession, bundle: Bundle) -> TobeOut:
+    """묶음의 To-be 문서 전부와 그 나무(N4-R8) — 문서는 올린 차례, 마디는 나무 차례. 질의는 문서 · 마디 · 줄 셋이다."""
+    documents = list(await session.scalars(
+        select(Document)
+        .where(Document.bundle_id == bundle.id, Document.side == TOBE_SIDE, Document.status == "ready")
+        .order_by(Document.id)
+    ))
+    document_ids = [document.id for document in documents]
+    nodes_by_document: dict[int, list[TobeNode]] = {document_id: [] for document_id in document_ids}
+    stats: dict[int, dict[str, _Stat]] = {}
+    if document_ids:
+        nodes = await session.scalars(
+            select(TobeNode).where(TobeNode.document_id.in_(document_ids)).order_by(TobeNode.document_id, TobeNode.order_index)
+        )
+        for node in nodes:
+            nodes_by_document[node.document_id].append(node)
+            stats[node.id] = {lang: _Stat() for lang in OUTPUT_LANGS}
+        # 첫 줄만 쓰므로 글은 앞머리만 읽는다 — 섹션 1,500개 묶음에서 줄 글 전체를 끌고 오지 않게
+        lines = await session.execute(
+            select(TobeLine.node_id, TobeLine.lang, TobeLine.kind, TobeLine.order_index, func.substr(TobeLine.text, 1, HEAD_TEXT_CHARS * 2))
+            .join(TobeNode, TobeNode.id == TobeLine.node_id)
+            .where(TobeNode.document_id.in_(document_ids))
+        )
+        for node_id, lang, kind, order, head in lines:
+            has_text = kind != KIND_FIGURE and bool(head.split())
+            stats[node_id][lang].add(1, order if has_text else None, head if has_text else "")
+    output_lang = bundle.output_lang
+    out: list[TobeDocumentOut] = []
+    for document in documents:
+        doc_nodes = nodes_by_document[document.id]
+        # 마디의 글 = 제 줄 + 섹션이 아닌 아랫마디의 글 — tobe_tree.list_section_nodes와 같은 범위를 나무 차례의 거꾸로 훑어 아래에서
+        # 위로 더한다(마디마다 다시 걷지 않게). 두 길이 같은 수를 내는지는 시험이 마디마다 대조한다(test_tobe_api)
+        for node in reversed(doc_nodes):
+            if node.parent_id is not None and not node.is_section:
+                for lang in OUTPUT_LANGS:
+                    below = stats[node.id][lang]
+                    stats[node.parent_id][lang].add(below.count, below.first_order, below.first_text)
+        out.append(TobeDocumentOut(
+            id=document.id, doc_no=document.doc_no, version=document.version, title=document.title, kind=document.kind,
+            nodes=[_build_node_out(node, stats[node.id], output_lang) for node in doc_nodes],
+        ))
+    return TobeOut(documents=out)
+
+
+def _build_node_out(node: TobeNode, stats: dict[str, _Stat], output_lang: str) -> TobeNodeOut:
+    titles = {"ko": node.title_ko, "en": node.title_en}
+    other = _OTHER_LANG[output_lang]
+    shown = stats[output_lang] if stats[output_lang].count else stats[other]
+    return TobeNodeOut(
+        id=node.id, parent_id=node.parent_id, path=node.path, level=node.level, label=format_node_label(node),
+        title=titles[output_lang] or titles[other], title_fallback=not titles[output_lang] and bool(titles[other]),
+        is_section=node.is_section, n_lines=shown.count, head_text=_cut_head(shown.first_text),
+    )
+
+
+async def load_node_lines(session: AsyncSession, node: TobeNode, output_lang: str, *, all_langs: bool) -> TobeLinesOut:
+    """그 마디의 글(build_section_text) — 출력 언어 줄, 하나도 없으면 다른 언어 줄(lang_fallback). all_langs면 두 언어를 문서 차례로."""
+    rows = await session.execute(
+        select(TobeNode.id, TobeNode.parent_id, TobeNode.is_section).where(TobeNode.document_id == node.document_id)
+    )
+    below: dict[int, list[_NodeRef]] = {}
+    refs: dict[int, _NodeRef] = {}
+    for node_id, parent_id, is_section in rows:
+        refs[node_id] = _NodeRef(node_id, is_section)
+        below.setdefault(parent_id, []).append(refs[node_id])
+    # 다른 섹션으로 내려가지 않는 범위의 마디만 줄을 읽는다
+    scope = list_section_nodes(refs[node.id], lambda ref: below.get(ref.id, ()))
+    lines_by_node: dict[int, list[TobeLine]] = {}
+    found = await session.scalars(select(TobeLine).where(TobeLine.node_id.in_([ref.id for ref in scope])))
+    for line in found:
+        lines_by_node.setdefault(line.node_id, []).append(line)
+
+    def gather(lang: str | None) -> list[TobeLine]:
+        return build_section_text(refs[node.id], lang, lambda ref: below.get(ref.id, ()), lambda ref: lines_by_node.get(ref.id, ()))
+
+    lines = gather(None if all_langs else output_lang)
+    lang_fallback = False
+    if not lines and not all_langs:
+        lines = gather(_OTHER_LANG[output_lang])
+        lang_fallback = bool(lines)
+    return TobeLinesOut(
+        node_id=node.id, lang_fallback=lang_fallback,
+        lines=[
+            TobeLineOut(id=line.id, node_id=line.node_id, lang=line.lang, kind=line.kind, text=line.text, icon_tokens=line.icon_tokens)
+            for line in lines
+        ],
+    )
+
+
+@dataclass(frozen=True)
+class _NodeRef:
+    id: int
+    is_section: bool
+
+
+# --- 마디 경로의 접근 ---
+
+
+@dataclass(frozen=True)
+class TobeNodeContext:
+    node: TobeNode
+    bundle: Bundle
+    login_id: str
+
+
+def require_tobe_node_role(*roles: str) -> Callable[..., Awaitable[TobeNodeContext]]:
+    """경로 변수 node_id의 마디가 든 묶음에서 역할을 본다 — 계정 활성(403) → 마디 · 구성원(404 tobe_node_not_found) → 역할(403).
+    구성원이 아니면 있는 마디도 없는 마디와 같은 404다."""
+    ensure_known_roles(roles)
+
+    async def check_tobe_node_role(
+        node_id: TobeNodeIdPath,
+        login_id: str = Depends(get_current_user),
+        session: AsyncSession = Depends(get_session),
+    ) -> TobeNodeContext:
+        await ensure_active_account(session, login_id)
+        node = await session.get(TobeNode, node_id)
+        document = await session.get(Document, node.document_id) if node is not None else None
+        if node is None or document is None:
+            raise_rule(404, "tobe_node_not_found")
+        ctx = await resolve_bundle_role(session, document.bundle_id, login_id, roles, not_found_code="tobe_node_not_found")
+        return TobeNodeContext(node=node, bundle=ctx.bundle, login_id=login_id)
+
+    return check_tobe_node_role

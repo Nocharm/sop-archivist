@@ -1,4 +1,5 @@
-"""합성 DOCX 쓰기 부품 — 데모 시드와 시험이 쓰는 지어낸 문서를 python-docx로 만든다(문단 · 표 · 텍스트 상자 · 그림 · 변경 추적).
+"""합성 DOCX 쓰기 부품 — 데모 시드와 시험이 쓰는 지어낸 문서를 python-docx로 만든다(문단 · 표 · 텍스트 상자 · 그림 · 변경 추적 ·
+사용자 정의 스타일 · 자동 번호 목록 · XML로 짠 표 · 작은 아이콘 그림).
 
 모든 글은 호출부가 지어낸 것이고 실제 SOP 문장이 아니다. DOCX 핵심 속성 title·subject에 `SYNTHETIC`이 들어가고, 파일 이름은
 호출부가 `SYNTHETIC_`로 시작하게 짓는다(FILE_PREFIX). 같은 입력이면 같은 바이트다(zip 항목 시각·문서 속성 시각을 고정한다).
@@ -7,14 +8,19 @@
 
 import re
 import zipfile
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from io import BytesIO
 from xml.sax.saxutils import escape
 
 import docx
 from docx.document import Document as DocxDocument
+from docx.enum.style import WD_STYLE_TYPE
+from docx.oxml.ns import qn
 from docx.oxml.parser import parse_xml
 from docx.shared import Cm
+from docx.table import Table
+from docx.text.paragraph import Paragraph
 from PIL import Image, ImageDraw
 
 FILE_PREFIX = "SYNTHETIC_"
@@ -133,3 +139,72 @@ def add_tracked_paragraph(document: DocxDocument, text: str, *, inserted: str = 
 def add_picture(document: DocxDocument, image: bytes, *, width_cm: float, height_cm: float) -> None:
     """그림 문단 하나 — 문서에 적히는 크기(wp:extent)가 width_cm × height_cm이다(아이콘은 1cm 미만)."""
     document.add_picture(BytesIO(image), width=Cm(width_cm), height=Cm(height_cm))
+
+
+def add_style(document: DocxDocument, name: str) -> str:
+    """사용자 정의 문단 스타일 하나(customStyle) — 그 styleId를 돌려준다. 이름은 합성 접두(`SYN_…`)로 짓는다."""
+    return document.styles.add_style(name, WD_STYLE_TYPE.PARAGRAPH).style_id
+
+
+def add_number_list(document: DocxDocument, level_texts: Sequence[str]) -> int:
+    """자동 번호 목록 하나 — level_texts는 수준 0부터의 번호 꼴("%1." · "%1.%2."). 그 목록의 numId를 돌려준다.
+    목록마다 따로 세므로 세트(국문 · 영문)마다 하나씩 만들면 번호가 1부터 다시 시작한다."""
+    numbering = document.part.numbering_part.element
+    used = [int(element.get(qn("w:abstractNumId"))) for element in numbering.findall(qn("w:abstractNum"))]
+    abstract_id = max(used, default=-1) + 1
+    levels = "".join(
+        f'<w:lvl w:ilvl="{index}"><w:start w:val="1"/><w:numFmt w:val="decimal"/>'
+        f'<w:lvlText w:val="{escape(text, {chr(34): "&quot;"})}"/><w:lvlJc w:val="left"/></w:lvl>'
+        for index, text in enumerate(level_texts)
+    )
+    abstract = parse_xml(
+        f'<w:abstractNum {_W_NS} w:abstractNumId="{abstract_id}"><w:multiLevelType w:val="multilevel"/>{levels}</w:abstractNum>'
+    )
+    first_num = numbering.find(qn("w:num"))
+    if first_num is not None:
+        first_num.addprevious(abstract)  # abstractNum은 num보다 앞에 있어야 한다
+    else:
+        numbering.append(abstract)
+    return numbering.add_num(abstract_id).numId
+
+
+def set_numbering(paragraph: Paragraph, num_id: int, level: int = 0) -> None:
+    """문단에 자동 번호를 건다 — 번호 글자는 문서에 없고 Word(와 앱의 추출기)가 목록 정의로 센다."""
+    num_pr = paragraph._p.get_or_add_pPr().get_or_add_numPr()
+    num_pr.get_or_add_ilvl().val = level
+    num_pr.get_or_add_numId().val = num_id
+
+
+def append_table_xml(document: DocxDocument, table_xml: str) -> Table:
+    """XML로 짠 표(w:tbl, 네임스페이스 선언 없이)를 본문 끝에 붙이고 그 표를 돌려준다 — 합친 칸 · 칸 안 스타일과 번호를 직접 정할 때.
+    뒤에 빈 문단을 하나 둔다(이웃한 표가 Word에서 붙지 않게)."""
+    element = parse_xml(table_xml.replace("<w:tbl>", f"<w:tbl {_W_NS}>", 1))
+    document.element.body._insert_tbl(element)
+    document.add_paragraph()
+    return Table(element, document)
+
+
+_ICON_SHAPES = ("caution", "safety", "why")
+ICON_SIZE_CM = 0.6  # 아이콘으로 놓을 크기 — 두 변 모두 1cm 미만
+
+
+def draw_icon(shape: str) -> bytes:
+    """합성 아이콘 한 장(PNG 32×32, 글자 없음) — caution(세모) · safety(네모) · why(동그라미). 종류마다 바이트가 달라 MD5가 다르다."""
+    if shape not in _ICON_SHAPES:
+        raise ValueError(f"shape must be one of {_ICON_SHAPES}: {shape}")
+    image = Image.new("RGB", (32, 32), "white")
+    draw = ImageDraw.Draw(image)
+    if shape == "caution":
+        draw.polygon(((16, 3), (29, 28), (3, 28)), outline="black", width=3)
+    elif shape == "safety":
+        draw.rectangle((4, 4, 27, 27), outline="black", width=3)
+    else:
+        draw.ellipse((3, 3, 28, 28), outline="black", width=3)
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def add_inline_picture(paragraph: Paragraph, image: bytes, *, size_cm: float = ICON_SIZE_CM) -> None:
+    """문단 끝에 그림을 놓는다(가로 · 세로 size_cm) — 표 칸 안 문단에도 쓴다."""
+    paragraph.add_run().add_picture(BytesIO(image), width=Cm(size_cm), height=Cm(size_cm))

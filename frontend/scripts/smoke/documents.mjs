@@ -12,10 +12,11 @@ import { BACKEND_DIR, BASE, T, callApi, check, findBackendPython, getText, koBun
 // 업로드 · 추출(자식 프로세스 둘)이 파일마다 몇 초 걸린다
 const UPLOAD_T = 90000;
 const ASIS_FILES = ["SYNTHETIC_SOP-QA-0101 Balance use v1.0.docx", "SYNTHETIC_SOP-QA-0102 Cleaning v2.0.docx"];
-const TOBE_FILE = "SYNTHETIC_WI-QA-0201 Balance check v1.0.docx";
+// 템플릿 꼴의 합성 WI(backend scripts/synthetic_tobe.py) - 번호는 파일 이름에서, 판(1.0)은 문서 첫 장의 변경 요약 표에서 읽힌다
+const TOBE_FILE = "SYNTHETIC_tobe_WI-QA-0201.docx";
 const PDF_FILE = "SYNTHETIC_scan.pdf";
 
-/** 데모 문서 셋과 합성 PDF 하나를 임시 폴더에 쓴다 - 폴더 경로 */
+/** 데모 문서 넷과 합성 PDF 하나를 임시 폴더에 쓴다 - 폴더 경로 */
 function writeSmokeFiles() {
   const dir = mkdtempSync(join(tmpdir(), "sopa-smoke-docs-"));
   execFileSync(findBackendPython(), ["-m", "scripts.demo_docs", dir], { cwd: BACKEND_DIR, stdio: "pipe" });
@@ -55,7 +56,7 @@ export async function run() {
       const pdf = byName[PDF_FILE];
       check("the PDF is Rejected with its reason", pdf?.status === "rejected" && (await getText(page, `documents-row-${pdf.id}-status`)) === "Rejected" && (await getText(page, `documents-row-${pdf.id}-reason`)).includes(".docx"));
       const wi = byName[TOBE_FILE];
-      check("number, version and kind come from the file name", (await page.locator(`[data-testid="documents-row-${wi.id}-number"]`).inputValue()) === "WI-QA-0201" && (await page.locator(`[data-testid="documents-row-${wi.id}-version"]`).inputValue()) === "1.0" && (await getText(page, `documents-row-${wi.id}-kind`)).includes("WI"));
+      check("number and kind come from the file name, the version from the first page", (await page.locator(`[data-testid="documents-row-${wi.id}-number"]`).inputValue()) === "WI-QA-0201" && (await page.locator(`[data-testid="documents-row-${wi.id}-version"]`).inputValue()) === "1.0" && (await getText(page, `documents-row-${wi.id}-kind`)).includes("WI"));
       const tracked = byName[ASIS_FILES[1]];
       const chip = await getText(page, `documents-row-${tracked.id}-warning-tracked_changes_accepted`);
       check("the tracked-changes file is Ready with its chip", tracked.status === "ready" && chip.includes("Tracked changes accepted") && /\d+ changes/.test(chip), chip);
@@ -103,8 +104,10 @@ export async function run() {
     await wait(page, "documents-board");
     const rows = page.locator('[data-testid^="documents-row-"][data-status="ready"]');
     await rows.first().waitFor({ timeout: T });
-    // As-is는 데모 둘(scripts/demo_docs.py)과 번호 묶음 데모 셋(scripts/synthetic_asis.py, N3-R8)
-    check("five As-is and one To-be document are Ready", (await page.locator('[data-testid="documents-count-asis"]').innerText()).includes("5") && (await page.locator('[data-testid="documents-count-tobe"]').innerText()).includes("1"));
+    // As-is는 데모 둘(scripts/demo_docs.py)과 번호 묶음 데모 셋(scripts/synthetic_asis.py, N3-R8), To-be는 템플릿 꼴의 합성 WI와 SOP 둘(scripts/synthetic_tobe.py)
+    check("five As-is and two To-be documents are Ready", (await page.locator('[data-testid="documents-count-asis"]').innerText()).includes("5") && (await page.locator('[data-testid="documents-count-tobe"]').innerText()).includes("2"));
+    const tree = (await (await callApi(page, "GET", `/bundles/${koBundleId}/tobe`)).json()).documents;
+    check("each To-be document has its section tree", JSON.stringify(tree.map((doc) => [doc.doc_no, doc.nodes.length])) === JSON.stringify([["WI-QA-0201", 18], ["SOP-QA-0101", 16]]), JSON.stringify(tree.map((doc) => [doc.doc_no, doc.nodes.length])));
     check("one row carries the tracked-changes chip", (await page.locator('[data-testid$="-warning-tracked_changes_accepted"]').count()) === 1);
     check("no empty-bundle notice", (await page.locator('[data-testid="documents-empty"]').count()) === 0);
   });
