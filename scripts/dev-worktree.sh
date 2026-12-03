@@ -3,6 +3,7 @@
 # 왜: 워크트리마다 node_modules · backend venv · 시드 DB · 서버를 손으로 갖추다 거짓 스모크 실패가 되풀이됐다(2026-11-20 B1 · B4).
 #
 #   scripts/dev-worktree.sh new <branch> [dir]   origin/dev에서 브랜치 워크트리(기본 ../sop-wt-<브랜치 끝 이름>) + node_modules + 시드 스냅숏
+#                                                모음 브랜치에서 딸 때는 BASE=origin/feat/<모음> scripts/dev-worktree.sh new …
 #   scripts/dev-worktree.sh up [frontend-port]   (워크트리 안에서) DB를 시드로 되돌리고 backend(포트+5000) · frontend를 뒤에서 띄운다. 기본 3777 · 8777
 #   scripts/dev-worktree.sh reset                backend만 내려 DB를 시드로 되돌리고 다시 띄운다 - 스모크를 다시 돌리기 전에(frontend는 그대로)
 #   scripts/dev-worktree.sh seed                 시드 스냅숏을 다시 만든다 - Alembic 리비전 · 시드 스크립트를 바꾼 브랜치에서
@@ -122,7 +123,7 @@ cmd_new() {
     git -C "$MAIN" worktree add "$dir" "$branch"
   else
     # --no-track: origin/dev를 upstream으로 두면 git push가 dev로 갈 수 있다
-    git -C "$MAIN" worktree add --no-track -b "$branch" "$dir" origin/dev
+    git -C "$MAIN" worktree add --no-track -b "$branch" "$dir" "${BASE:-origin/dev}"
   fi
   if [ -d "$MAIN/frontend/node_modules" ] && cmp -s "$MAIN/frontend/package-lock.json" "$dir/frontend/package-lock.json"; then
     echo "cloning node_modules from $MAIN (APFS clone - a symlink is rejected by turbopack)…"
