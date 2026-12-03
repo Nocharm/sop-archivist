@@ -78,7 +78,7 @@ def test_workbook_writes_the_model_as_it_is() -> None:
     written = load_workbook(BytesIO(data))[SHEET_RESTRUCTURING]
     assert [cell.value for cell in written[1]] == list(R_HEADERS)
     assert written.cell(1, 1).font.bold and written.freeze_panes == "A2"
-    assert written.auto_filter.ref == "A2:I3"
+    assert written.auto_filter.ref == "A1:I3"  # 머리 줄(1행)에 건다
     assert written.cell(2, 4).value == "line 0"
     assert written.column_dimensions["D"].width == R_COLUMN_WIDTHS[3]
 

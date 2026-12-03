@@ -31,6 +31,8 @@ R_BANDS = (("As-is", 4, "asis"), ("To-be", 5, "tobe"))
 R_COLUMN_KEYS = (
     "sop_no", "version", "step_no", "description", "doc_no", "title", "to_step_no", "change", "justification",
 )
+# 같은 묶음 안에서 윗행과 같으면 미리보기가 흐리게 그리는 칸(1부터) — As-is 넷과 Justification. To-be 칸은 행마다 제 값이다(N11-R2)
+R_SHARED_COLUMNS = (1, 2, 3, 4, 9)
 MAX_PREVIEW_ROWS = 500  # 시트마다 미리보기 줄 상한 — 파일에는 전체를 싣는다(2026-11-13 극단 자료에서 잰 값: 500줄이면 모양 확인에 넉넉하다)
 _NO_WRAP_KINDS = ("status", "plain")  # 상태 줄·제목·이름 칸은 옆 칸으로 넘쳐 보이게 접지 않는다
 
@@ -50,12 +52,12 @@ class SheetCell(BaseModel):
 
 
 class RowMeta(BaseModel):
-    """줄의 화면 정보(공용 계약 C7) — Restructuring 미리보기 줄에만 싣고 파일에는 쓰지 않는다. 첫 시트에 열이 없는 시스템 값을
-    화면이 칸 글을 읽지 않고 표시한다: 상태 칩 · 같은 관계 묶음 칠하기 · 확정 전 점선."""
+    """Restructuring 자료 줄의 화면 정보 — 미리보기에만 싣고 파일에는 쓰지 않는다(N11-R8). 화면은 칸 글을 읽지 않고 이 값으로
+    같은 묶음의 줄과 흐린 칸을 맞춘다."""
 
-    status: str  # 줄 상태 코드 — unassigned | ai_suggested | on_hold | confirmed | deleted(저절로 삭제), 여러 단위가 든 줄은 가장 덜 끝난 것
-    group_id: str | None  # 관계 묶음(Tracking의 Group ID와 같다)
-    is_draft: bool  # 보낸 곳이 있는데 아직 확정 전(AI 제안 · 보류) — 화면이 To-be 칸을 점선 글로 그린다
+    group_id: int  # As-is 번호 묶음(asis_groups.id)
+    mapping_id: int | None  # 그 행의 대상을 준 매핑 행, 미배정 행은 None
+    shared_cols: list[int] = []  # 같은 묶음의 윗행과 같은 칸(cells 자리 0부터, R_SHARED_COLUMNS 가운데) — 화면이 흐리게 그린다
 
 
 class SheetRow(BaseModel):
@@ -66,7 +68,7 @@ class SheetRow(BaseModel):
     cells: list[SheetCell]  # 늘 시트 열 수(widths)만큼 — 빈 칸도 싣는다
     # 아래는 미리보기 전용(Restructuring · Tracking의 자료 줄에만) — 화면이 칸 글을 읽지 않고 고른 줄·같은 무리·저절로 삭제된 줄을 맞춘다
     unit_id: int | None = None  # 이 줄의 옛 단위(이어진 줄 · 같은 단위의 둘째 To-be 행도 같은 값), 옛 문장 없는 신규 줄은 None
-    meta: RowMeta | None = None  # Restructuring 자료 줄의 화면 정보(C7)
+    meta: RowMeta | None = None  # Restructuring 자료 줄의 화면 정보(N11-R8)
     toc: bool = False  # 저절로 삭제된 줄(ARow.noise_kind) — 화면이 연달아 오는 줄을 한 줄로 접는다
     noise: str | None = None  # 그 종류(noise.NOISE_KINDS) — 접기는 종류가 바뀌면 끊는다
     # 지운 줄(문단 Excel 미리보기 전용 — 화면은 숨기고 고른 동안만 보인다)

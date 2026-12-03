@@ -1,0 +1,200 @@
+"""결과 Excel API — 합성 묶음 다섯(같음 · 갈라짐 · 1:다 · 삭제 · 미배정)이 7행(N11-AC1), Step No. 꼴(AC3), 수식 막기(AC4),
+남은 일이 있어도 받기(AC6), 파일 열어 보기(N11-T3), 골든(N11-T4 — `UPDATE_GOLDEN=1`이면 다시 뽑는다)."""
+
+import json
+import os
+import pathlib
+from io import BytesIO
+
+import pytest
+from fastapi.testclient import TestClient
+from openpyxl import load_workbook
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.sop import ingest
+from app.sop.extract import worker
+from app.sop.extract.types import ExtractLimits
+from app.sop.models import BundleEvent
+from app.sop.sheet_model import R_COLUMN_WIDTHS, R_HEADERS
+from scripts.synthetic_tobe import TOBE_SOP_FILE_NAME, TOBE_WI_FILE_NAME, build_tobe_sop, build_tobe_wi
+from tests.access_helpers import add_grant, run_in_session
+from tests.docx_factory import build_docx, p
+from tests.golden.asis_cases import STYLES
+from tests.sop_helpers import OUTSIDER, OWNER, create_bundle, get_bundle
+
+DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+GOLDEN_PATH = pathlib.Path(__file__).parent / "golden" / "SYNTHETIC_v2_restructuring.json"
+REASON = "Synthetic: per-instrument SOPs regrouped."
+EXTRA = "Cleaning moved to Chapter 3."
+# 번호 묶음 다섯 — 7.4.1 같음(한 곳), 7.4.2 갈라짐(둘째 줄만 다른 곳), 7.5 1:다, 7.6 삭제, 8.1 미배정
+AC1_ASIS = build_docx(
+    p("7.4.1 Check the calibration label on the balance before use.")
+    + p("7.4.2 Zero the balance after warm-up.") + p("Clean the pan with a soft brush.")
+    + p("7.5 Record the result in the logbook.")
+    + p("7.6 Set up the label printer.")
+    + p("8.1 Report any deviation to the supervisor."),
+    styles=STYLES,
+)
+FORMULA_ASIS = build_docx(p("=SUM(1) stays text in the file.") + p("1.1 A numbered line."), styles=STYLES)
+
+
+@pytest.fixture(autouse=True)
+def permissions(clean_bundles: None, clean_directory: None, enforce: None, demo_access: None) -> None:
+    add_grant("user", "qa.member", permission="bundle.create")
+
+
+@pytest.fixture(autouse=True)
+def inline_extract(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def run_inline(data: bytes, file_format: str, limits: ExtractLimits, **_: object) -> worker.WorkerResult:
+        return worker.run_extraction(data, file_format, limits)
+
+    monkeypatch.setattr(ingest, "extract_in_subprocess", run_inline)
+
+
+def _upload(client: TestClient, bundle_id: int, data: bytes, name: str, side: str) -> dict:
+    response = client.post(
+        f"/api/bundles/{bundle_id}/documents", data={"side": side}, files={"file": (name, data, DOCX_TYPE)},
+        headers=OWNER,
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["document"]
+
+
+class Ac1Bundle:
+    """N11-AC1 합성 묶음 — As-is 하나(번호 묶음 다섯)와 To-be WI · SOP, 매핑을 저장해 둔다."""
+
+    def __init__(self, client: TestClient) -> None:
+        self.client = client
+        self.bundle_id = create_bundle(client, output_lang="en", default_justification=REASON)["id"]
+        self.asis = _upload(client, self.bundle_id, AC1_ASIS, "SYNTHETIC_SOP-QA-0101 export.docx", "asis")
+        self.wi = _upload(client, self.bundle_id, build_tobe_wi(), TOBE_WI_FILE_NAME, "tobe")
+        self.sop = _upload(client, self.bundle_id, build_tobe_sop(), TOBE_SOP_FILE_NAME, "tobe")
+        asis = client.get(f"/api/bundles/{self.bundle_id}/asis", headers=OWNER).json()["documents"][0]
+        self.groups = {group["key"]: group for group in asis["groups"]}
+        tobe = client.get(f"/api/bundles/{self.bundle_id}/tobe", headers=OWNER).json()["documents"]
+        self.nodes = {(document["id"], node["path"]): node["id"] for document in tobe for node in document["nodes"]}
+        assert sorted(self.groups) == ["7.4.1", "7.4.2", "7.5", "7.6", "8.1"]
+
+        def group(key: str) -> dict:
+            return {"kind": "group", "id": self.groups[key]["id"]}
+
+        def node(document: dict, path: str) -> dict:
+            return {"kind": "node", "node_id": self.nodes[(document["id"], path)]}
+
+        split_tail = self.groups["7.4.2"]["lines"][1]["id"]
+        saved = client.post(f"/api/bundles/{self.bundle_id}/mappings/save", headers=OWNER, json={
+            "revision": get_bundle(client, self.bundle_id)["revision"],
+            "ops": [
+                {"op": "set", "sources": [group("7.4.1")], "targets": [node(self.wi, "ch1/1.1")]},
+                {"op": "set", "sources": [group("7.4.2")], "targets": [node(self.wi, "ch1/1.2")]},
+                {"op": "set", "sources": [{"kind": "line", "id": split_tail}], "targets": [node(self.wi, "ch3")], "justification_extra": EXTRA},
+                {"op": "set", "sources": [group("7.5")], "targets": [node(self.wi, "ch2/2.1"), node(self.sop, "6.1.1")]},
+                {"op": "set", "sources": [group("7.6")], "targets": [{"kind": "deleted"}]},
+            ],
+        })
+        assert saved.status_code == 200, saved.text
+
+    def preview(self, headers: dict[str, str] = OWNER):  # noqa: ANN201 -- httpx 응답
+        return self.client.get(f"/api/bundles/{self.bundle_id}/export/preview", headers=headers)
+
+    def download(self, headers: dict[str, str] = OWNER, query: str = ""):  # noqa: ANN201 -- httpx 응답
+        return self.client.get(f"/api/bundles/{self.bundle_id}/export.xlsx{query}", headers=headers)
+
+
+@pytest.fixture
+def ac1(client: TestClient) -> Ac1Bundle:
+    return Ac1Bundle(client)
+
+
+def _sheet(preview: dict, name: str) -> dict:
+    return next(sheet for sheet in preview["sheets"] if sheet["name"] == name)
+
+
+def test_five_groups_export_seven_rows(ac1: Ac1Bundle) -> None:
+    preview = ac1.preview().json()
+
+    restructuring = _sheet(preview, "Restructuring")
+    cells = [row["cells"] for row in restructuring["rows"]]
+    assert restructuring["headers"] == list(R_HEADERS) and restructuring["total"] == 7 == len(cells)
+    assert [row[2] for row in cells] == ["7.4.1", "7.4.2", "7.4.2", "7.5", "7.5", "7.6", "8.1"]
+    same, deleted, unassigned = cells[0], cells[5], cells[6]
+    assert same[3] == "Check the calibration label on the balance before use." and same[7] == ""  # 같음 행의 Change summary는 빈칸
+    assert (deleted[4], deleted[6]) == ("Deleted", "Deleted")
+    assert unassigned[4:] == ["", "", "", "", ""]  # 미배정 행의 To-be 칸 · 사유는 빈칸
+    assert cells[2][8] == f"{REASON}\n{EXTRA}" and cells[1][8] == REASON  # 묶음 사유 + 덧붙임(D11)
+    # Step No. 꼴(AC3) — WI 단계 · 단계 없는 Chapter · SOP 조항
+    assert [row[6] for row in cells[:5]] == ["Chapter 1, 1.1", "Chapter 1, 1.2", "Chapter 3", "Chapter 2, 2.1", "6.1.1"]
+    assert [row["meta"]["group_id"] for row in restructuring["rows"]] == [ac1.groups[row[2]]["id"] for row in cells]
+
+
+def test_unresolved_items_link_to_the_assign_screen_and_do_not_block(ac1: Ac1Bundle) -> None:
+    preview = ac1.preview().json()
+
+    items = {item["key"]: item for item in preview["unresolved"]}
+    assert items["unassignedGroups"] == {
+        "key": "unassignedGroups", "count": 1, "href": f"/bundles/{ac1.bundle_id}/assign?group={ac1.groups['8.1']['id']}",
+        "notice": False,
+    }
+    assert items["partialGroups"]["count"] == 0 and items["partialGroups"]["href"] is None
+    assert items["failedDocuments"]["count"] == 0 and items["trackedChanges"]["notice"] is True
+    assert preview["remaining"] == sum(item["count"] for item in preview["unresolved"] if not item["notice"]) >= 1
+    assert ac1.download().status_code == 200  # 남은 일이 있어도 받는다(AC6)
+
+
+def test_the_file_has_three_sheets_header_widths_freeze_and_filter(ac1: Ac1Bundle) -> None:
+    revision = get_bundle(ac1.client, ac1.bundle_id)["revision"]
+
+    response = ac1.download(query="?app_version=1.7.29")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    disposition = response.headers["content-disposition"]
+    assert disposition.startswith(f'attachment; filename="BND-{ac1.bundle_id:04d}_Restructuring_') and disposition.endswith('.xlsx"')
+    book = load_workbook(BytesIO(response.content))
+    assert book.sheetnames == ["Restructuring", "Documents", "Info"]
+    sheet = book["Restructuring"]
+    assert [cell.value for cell in sheet[1]] == list(R_HEADERS) and sheet.cell(1, 1).font.bold
+    assert sheet.freeze_panes == "A2" and sheet.auto_filter.ref == "A1:I8" and sheet.max_row == 8
+    assert [sheet.column_dimensions[letter].width for letter in "ABCDEFGHI"] == list(R_COLUMN_WIDTHS)
+    assert sheet.cell(7, 5).value == "Deleted" and sheet.cell(8, 5).value is None
+    info = {row[0].value: row[1].value for row in book["Info"].iter_rows(min_row=2)}
+    assert info["App version"] == "1.7.29" and info["Exported by"] == "qa.member" and info["Groups"] == "5"
+    assert [cell.value for cell in book["Documents"][1]][:2] == ["Side", "Doc No."]
+    # 받기는 기록 한 줄을 남기고 revision은 그대로다(묶음을 바꾸지 않는다)
+    assert get_bundle(ac1.client, ac1.bundle_id)["revision"] == revision
+
+    async def _events(session: AsyncSession) -> list[tuple[str, dict]]:
+        found = await session.execute(select(BundleEvent.kind, BundleEvent.payload).where(BundleEvent.bundle_id == ac1.bundle_id))
+        return [(kind, payload) for kind, payload in found if kind == "export"]
+
+    events = run_in_session(_events)
+    assert len(events) == 1 and events[0][1]["rows"] == 7
+
+
+def test_formula_like_text_stays_text(client: TestClient) -> None:
+    bundle_id = create_bundle(client, output_lang="en")["id"]
+    _upload(client, bundle_id, FORMULA_ASIS, "SYNTHETIC_SOP-QA-0102.docx", "asis")
+
+    sheet = load_workbook(BytesIO(client.get(f"/api/bundles/{bundle_id}/export.xlsx", headers=OWNER).content))["Restructuring"]
+
+    cell = sheet.cell(2, 4)
+    assert (cell.value, cell.data_type) == ("=SUM(1) stays text in the file.", "s")
+    assert sheet.cell(2, 3).value is None  # (front) 묶음의 Step No.는 빈칸
+
+
+def test_export_opens_to_members_only(ac1: Ac1Bundle) -> None:
+    assert ac1.preview(OUTSIDER).status_code == 404
+    assert ac1.download(OUTSIDER).status_code == 404
+    assert ac1.download(query="?app_version=bad%20value").status_code == 422
+
+
+def test_golden_rows(ac1: Ac1Bundle) -> None:
+    preview = ac1.preview().json()
+    found = {
+        name: [row["cells"] for row in _sheet(preview, name)["rows"]] for name in ("Restructuring", "Documents")
+    }
+
+    if os.environ.get("UPDATE_GOLDEN") == "1":
+        GOLDEN_PATH.write_text(json.dumps(found, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    assert found == json.loads(GOLDEN_PATH.read_text(encoding="utf-8"))

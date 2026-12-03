@@ -90,6 +90,12 @@ export function pickGroup(groupId: number): PickState {
   return { cursor: groupId, anchor: groupId, groups: [groupId], lines: [], lineAnchor: null };
 }
 
+/** 주소의 `?group=<id>`(내보내기 화면 남은 일의 Go)로 처음 고를 묶음 - 이 화면에 없는 묶음이거나 꼴이 틀리면 고르지 않는다 */
+export function readStartPick(groupParam: string | null, knownGroupIds: ReadonlySet<number>): PickState {
+  const groupId = groupParam !== null && /^\d+$/.test(groupParam) ? Number(groupParam) : null;
+  return groupId !== null && knownGroupIds.has(groupId) ? pickGroup(groupId) : EMPTY_PICK;
+}
+
 /** 커서를 delta만큼 옮긴다(J/K) - 목록 끝에서는 멈춘다. 커서가 없으면 첫 묶음 */
 export function moveCursor(pick: PickState, order: readonly number[], delta: number): PickState {
   if (order.length === 0) return EMPTY_PICK;

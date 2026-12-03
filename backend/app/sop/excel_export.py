@@ -135,6 +135,12 @@ def _get_font(cell: "SheetCell") -> Font | None:
     return _FONTS[key] if any(key) else None
 
 
+def _count_frozen_rows(freeze: str | None) -> int:
+    """freeze "A2" → 1(위 한 줄이 붙박이), None → 0."""
+    found = re.search(r"\d+", freeze or "")
+    return int(found.group()) - 1 if found is not None else 0
+
+
 def _write_sheet(sheet: Worksheet, model: "Sheet") -> None:
     """줄마다 칸 글과 모양을 모델 그대로 — 머리 모양은 칸의 head, 접기는 줄의 wrap, 묶음 줄은 줄 종류대로 열 전체에 위 테두리."""
     for row_no, row in enumerate(model.rows, start=1):
@@ -162,7 +168,10 @@ def _write_sheet(sheet: Worksheet, model: "Sheet") -> None:
     if model.freeze is not None:
         sheet.freeze_panes = model.freeze
     if model.filter_columns:
-        sheet.auto_filter.ref = f"A2:{get_column_letter(model.filter_columns)}{max(len(model.rows), 2)}"
+        # 자동 거름은 고정한 줄의 마지막 줄(머리 줄)에 건다 — freeze "A2"면 1행, 머리 위에 줄이 하나 더 있는 "A3"이면 2행
+        header_row = max(_count_frozen_rows(model.freeze), 1)
+        last_row = max(len(model.rows), header_row + 1)
+        sheet.auto_filter.ref = f"A{header_row}:{get_column_letter(model.filter_columns)}{last_row}"
     if model.image_png is not None and model.image_row is not None:
         sheet.add_image(SheetImage(BytesIO(base64.b64decode(model.image_png))), f"A{model.image_row}")
 

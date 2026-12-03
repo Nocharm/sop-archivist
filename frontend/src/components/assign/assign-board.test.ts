@@ -113,9 +113,9 @@ const press = (code: string, key: string, init: KeyboardEventInit = {}, target: 
   });
 const saveCalls = () => api.saveMappings.mock.calls.map(([, body]) => body as { revision: number; ops: MappingOp[] });
 
-async function mount() {
+async function mount(startGroup: string | null = null) {
   await act(async () => {
-    root.render(createElement(LangProvider, null, createElement(AssignBoard, { bundleId: BUNDLE_ID })));
+    root.render(createElement(LangProvider, null, createElement(AssignBoard, { bundleId: BUNDLE_ID, startGroup })));
   });
   await flush();
 }
@@ -152,6 +152,13 @@ describe("AssignBoard", () => {
     expect([find("assign-node-2"), find("assign-node-3")].map((el) => el !== null)).toEqual([true, false]); // 줄 마디 A는 숨긴다
     expect(find("assign-panel-empty")).not.toBeNull();
     expect(find("assign-recommend-empty")).toBeNull(); // 고른 묶음이 없으면 판 전체가 빈 화면이다
+  });
+
+  it("opens with the group named in the address picked and scrolled to (Go from the export screen)", async () => {
+    await mount("102");
+
+    expect(cursor()).toBe(102);
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
   });
 
   it("Enter shows the picked target and moves on before the answer, then draws what the server resolved", async () => {

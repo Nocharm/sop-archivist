@@ -32,6 +32,7 @@ import {
   listPickSources,
   moveCursor,
   pickGroup,
+  readStartPick,
   type AssignCommand,
 } from "./assign-model";
 
@@ -379,5 +380,16 @@ describe("filterPhrases", () => {
     expect(filterPhrases(phrases, "MOVED").map((phrase) => phrase.text)).toEqual(["Moved to the WI.", "Retention rule moved to the SOP."]);
     expect(filterPhrases(phrases, "Split by task.")).toEqual([]); // 이미 그 글이면 고를 것이 없다
     expect(filterPhrases(phrases, "", 2)).toHaveLength(2);
+  });
+});
+
+describe("readStartPick", () => {
+  it("picks the group named in ?group= when this screen has it", () => {
+    const known = new Set([101, 102]);
+
+    expect(readStartPick("102", known)).toEqual(pickGroup(102));
+    expect(readStartPick("999", known)).toEqual(EMPTY_PICK);
+    expect(readStartPick("1e2", known)).toEqual(EMPTY_PICK);
+    expect(readStartPick(null, known)).toEqual(EMPTY_PICK);
   });
 });
