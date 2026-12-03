@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.0.8 — 2026-12-04: AI 보조 순위(N12) — 확정한 매핑을 본보기로 사내 모델이 섹션 추천 후보의 순위를 다시 매긴다(AI 꼬리표, Deleted? 칩, 상단 바 AI 작업). 새 env **AI_SECTION_RANK_ENABLED**(기본 false — 첫 운영 배포는 끈 채로, 씨앗 점검 숫자를 본 뒤 켠다). 꺼져도 추천은 글자 겹침으로 그대로. Alembic 0010(ai_jobs · ai_suggestions · mapping_examples, 더하기만).
 - v2.0.7 — 2026-12-04: 아침 답 반영 — bundle.admin도 구성원을 넣고 뺀다(owner가 퇴직한 묶음), v2가 안 쓰는 설정 · 의존성을 걷음(EQUIS · AI_AUTO_PREPARE · SOP_MAX_PDF_PAGES env, pdfminer.six · markitdown pdf — 서버 .env에 남은 값은 읽히지 않는다), v1 재구성 사례 문서 지움.
 - v2.0.6 — 2026-12-04: As-is 손질(N16) — 배정 화면 왼쪽 칸 메뉴로 묶음 우회 도구(Start group here · Not a group start · Move to group · Reset grouping), 번호 차례가 튄 곳 ⚠, 줄 나누기 · 붙이기 · 언어 · 잡음, 표 읽기(Paragraphs · Rows), 문단 Excel 받기 · Group 칸 되받기. 손질마다 되돌리기 한 번(Ctrl+Z는 마지막 쓰기가 손질이면 손질). Alembic 0009(더하기만). 공용 메뉴가 창 밖으로 넘치지 않게 고침.
 - v2.0.5 — 2026-12-04: 아이콘 사전(N06) — 1cm 미만 그림은 줄이 아니라 이름 칩([안전] 등)으로 보인다. 사전(관리 › Icons, 템플릿 Key Symbol 씨앗)과 묶음 이름, 다른 묶음 이름은 제안만. 아이콘 판(/bundles/[id]/icons), Excel [이름], 남은 일 '이름 없는 아이콘'. Alembic 0008(더하기만).

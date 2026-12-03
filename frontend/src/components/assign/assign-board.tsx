@@ -60,6 +60,7 @@ import {
   pickAssignTarget,
   pickGroup,
   pickRecommendPage,
+  getCandidateOrigin,
   readLineTargets,
   readStartPick,
   type AssignCommand,
@@ -189,7 +190,12 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   // 가운데 판의 머리는 고른 것 가운데 첫 묶음이다(여럿을 골랐으면 그 수를 함께 보인다)
   const headEntry = pick.cursor === null ? undefined : entryById.get(pick.groups[0] ?? pick.cursor);
   // 추천은 고른 것 가운데 첫 묶음의 것 - 그 묶음이 든 100개 덩이를 한 번에 묻는다(덩이 안에서 움직이면 다시 묻지 않는다)
-  const recommendations = useRecommendations(bundleId, pickRecommendPage(order, headEntry?.group.id ?? null), tobeFilter, view.revision);
+  // 사람이 이미 보낸 묶음(배정됐거나 보내는 중) - AI 순위가 도착해도 그 후보는 바꿔 그리지 않는다(N12-R11). 렌더 중에 불린다
+  const isSent = (groupId: number) => (view.groups.get(groupId)?.state ?? "unassigned") !== "unassigned" || listPendingGroupIds(unsettled).has(groupId);
+  const recommendations = useRecommendations(bundleId, pickRecommendPage(order, headEntry?.group.id ?? null), tobeFilter, view.revision, {
+    focusGroupId: headEntry?.group.id ?? null,
+    isSent,
+  });
   const candidates = (headEntry === undefined ? undefined : recommendations.byGroup.get(headEntry.group.id)) ?? NO_CANDIDATES;
   // 나무에서 고른 섹션이 지금 고름의 것인가 - Shift로 넓혀 커서가 옮겨 가도 고를 때의 묶음이 고름 안에 있으면 그렇다
   const pickedForSubject = isPickedForSubject(pick, pickedFor);
@@ -276,7 +282,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     if (chosen !== undefined && recommendations.isLoading) return;
     const target =
       chosen !== undefined
-        ? { nodeId: chosen.node_id, origin: "recommended" as MappingOrigin }
+        ? { nodeId: chosen.node_id, origin: getCandidateOrigin(chosen) }
         : mode === "set"
           ? pickAssignTarget({ candidates, isLoading: recommendations.isLoading, pickedNodeId, pickedForSubject })
           : pickedNodeId === null
@@ -458,6 +464,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
           recommendFailed={recommendations.failed}
           recommendLoading={recommendations.isLoading}
           enterOnFirst={!pickedForSubject}
+          deletedHint={headEntry !== undefined && recommendations.deletedHints.has(headEntry.group.id)}
+          aiPending={recommendations.aiState === "pending"}
+          onDeletedHint={() => send(sources, [{ kind: "deleted" }], "set", "ai")}
           bundleJustification={bundle?.default_justification ?? ""}
           extraDraft={extraDraft}
           phrases={phrases.data?.phrases ?? []}

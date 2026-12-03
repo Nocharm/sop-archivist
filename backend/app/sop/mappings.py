@@ -29,6 +29,7 @@ from app.sop.constants import (
 )
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
+from app.sop.examples import refresh_examples
 from app.sop.icon_dictionary import count_unnamed_icons
 from app.sop.identity_text import fold_blanks
 from app.sop.mapping_rules import (
@@ -46,7 +47,17 @@ from app.sop.mapping_rules import (
 )
 from app.sop.membership import lock_bundle
 from app.sop.axis import count_undecided_asis
-from app.sop.models import AsisGroup, AsisLine, Bundle, BundleEvent, Document, JustificationPhrase, Mapping, TobeNode
+from app.sop.models import (
+    AsisGroup,
+    AsisLine,
+    Bundle,
+    BundleEvent,
+    Document,
+    JustificationPhrase,
+    Mapping,
+    MappingExample,
+    TobeNode,
+)
 from app.sop.schemas import NO_NUL
 from app.sop.unchanged import CompareOut, UnchangedOut, UnchangedState, build_compare, judge_rows
 from app.sop.unchanged_rules import OVERRIDE_CHANGED, STATE_SAME
@@ -753,7 +764,14 @@ async def save_mappings(session: AsyncSession, bundle: Bundle, body: MappingSave
         payload={"sources": [list(key) for key in all_keys], "before": before, "after": after, "undone": False},
     )
     await session.flush()
+    await _refresh_touched_examples(session, bundle.id, all_keys)
     return await _build_write_out(session, bundle, all_keys, before, after_rows)
+
+
+async def _refresh_touched_examples(session: AsyncSession, bundle_id: int, keys: Collection[SourceKey]) -> None:
+    """쓰기가 닿은 번호 묶음의 예시를 같은 트랜잭션에서 새로 고친다(N12-R1) — 문서째 쓰기는 그 문서의 묶음 전부."""
+    _, group_ids = await _find_affected(session, keys)
+    await refresh_examples(session, bundle_id, group_ids)
 
 
 # --- 쓰기: 되돌리기 ---
@@ -826,6 +844,7 @@ async def undo_mappings(session: AsyncSession, bundle: Bundle, *, revision: int,
         payload={"event_id": event.id, "sources": payload["sources"], "rows": len(before)},
     )
     await session.flush()
+    await _refresh_touched_examples(session, bundle.id, keys)
     return await _build_write_out(session, bundle, keys, current, restored)
 
 
@@ -857,16 +876,34 @@ async def count_document_mappings(session: AsyncSession, document: Document) -> 
 
 
 async def delete_document_mappings(session: AsyncSession, document: Document) -> None:
-    """문서를 지우기 전에 그 문서를 가리키는 매핑을 지운다 — As-is 쪽 대상은 FK가 아니라 DB가 따라 지우지 않는다."""
+    """문서를 지우기 전에 그 문서를 가리키는 매핑을 지운다 — As-is 쪽 대상은 FK가 아니라 DB가 따라 지우지 않는다.
+
+    지운 행이 닿던 번호 묶음의 예시도 새로 고친다(To-be 문서를 지우면 그 마디로 간 묶음, As-is 문서면 그 문서의 묶음).
+    """
+    keys = {
+        (row.source_kind, row.source_id)
+        for row in await session.execute(
+            select(Mapping.source_kind, Mapping.source_id)
+            .where(Mapping.bundle_id == document.bundle_id, _build_document_filter(document.id))
+        )
+    }
     await session.execute(
         delete(Mapping).where(Mapping.bundle_id == document.bundle_id, _build_document_filter(document.id))
     )
+    if keys:
+        await session.flush()
+        await _refresh_touched_examples(session, document.bundle_id, keys)
 
 
 async def delete_source_mappings(session: AsyncSession, kind: str, source_ids: Collection[int]) -> None:
-    """지워지는 As-is 묶음 · 줄을 가리키는 매핑을 지운다 — 줄을 손질해 묶음이 사라질 때(asis.rebuild_groups) 부른다."""
+    """지워지는 As-is 묶음 · 줄을 가리키는 매핑을 지운다 — 줄을 손질해 묶음이 사라질 때(asis.rebuild_groups) 부른다.
+
+    지워지는 묶음의 예시도 걷는다(줄을 손질해 남는 묶음의 예시는 손질하는 쪽이 refresh_examples로 새로 고친다).
+    """
     if source_ids:
         await session.execute(delete(Mapping).where(Mapping.source_kind == kind, Mapping.source_id.in_(source_ids)))
+        if kind == SOURCE_GROUP:
+            await session.execute(delete(MappingExample).where(MappingExample.group_id.in_(source_ids)))
 
 
 # --- 사유 목록 ---

@@ -35,6 +35,8 @@ import {
   keepVisiblePick,
   pickAssignTarget,
   pickRecommendPage,
+  getCandidateOrigin,
+  keepShownCandidates,
   listGroupEntries,
   listPendingGroupIds,
   listPendingPicks,
@@ -431,6 +433,30 @@ describe("section suggestions", () => {
     expect(target(null, false, true)).toBeNull();
     expect(target(3, false, true)).toBeNull();
     expect(target(3, true, true)).toEqual({ nodeId: 3, origin: "human" });
+  });
+
+  it("names the origin by the basis: ai when the AI ranked it, recommended otherwise (N12-R8)", () => {
+    const ai = { node_id: 9, basis: ["ai" as const, "text" as const] };
+
+    expect(getCandidateOrigin(ai)).toBe("ai");
+    expect(getCandidateOrigin({ node_id: 7, basis: ["text", "prev"] })).toBe("recommended");
+    expect(pickAssignTarget({ candidates: [ai], isLoading: false, pickedNodeId: null, pickedForSubject: false })).toEqual({ nodeId: 9, origin: "ai" });
+  });
+
+  it("draws the AI ranking when it arrives, except for a group the person already sent (N12-R11)", () => {
+    const text = [{ node_id: 1, basis: ["text" as const] }, { node_id: 2, basis: ["text" as const] }];
+    const merged = [{ node_id: 2, basis: ["ai" as const, "text" as const] }, { node_id: 1, basis: ["text" as const] }];
+    const shown = new Map([[101, text], [102, text]]);
+    const incoming = new Map([[101, merged], [102, merged], [103, merged]]);
+
+    const next = keepShownCandidates(shown, incoming, (groupId) => groupId === 102);
+
+    expect(next.get(101)).toBe(merged); // 아직 보내지 않은 묶음 - AI 먼저로 바뀐다
+    expect(next.get(102)).toBe(text); // 보낸 묶음 - 앞에 보인 후보 그대로
+    expect(next.get(103)).toBe(merged); // 처음 받는 묶음은 그대로 그린다
+    // 글자 겹침끼리의 바뀜(앞 묶음 가산 등)은 보낸 묶음이어도 새 답을 그린다 - 막는 것은 AI가 막 도착한 때뿐이다
+    const reordered = [...text].reverse();
+    expect(keepShownCandidates(shown, new Map([[102, reordered]]), () => true).get(102)).toBe(reordered);
   });
 
   it("keeps a tree pick with the pick after Shift widens it and moves the cursor", () => {

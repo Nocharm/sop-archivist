@@ -8,6 +8,11 @@
 //   (토큰이 비어도 ai_client는 "Bearer " 헤더를 보내 빈 토큰이면 요청 단계에서 실패하니 아무 값이나 넣는다)
 // SOP 작업은 사용자 메시지의 data 구간 task로 답한다 — classify=첫 칸 후보+원문 그대로, translate=`[도착 언어] 원문`, match=as_is, split=조각 하나(나누지 않음), unwrap_order=받은 줄 차례를 거꾸로, table_follow=받은 줄 차례 그대로 + 첫 줄 번호 한 칸, grant=줄마다 ID·코드·한글 낱말과 줄에 든 역할 이름.
 // FAKE_AI_SPLIT=1이면 classify와 split이 원문을 가운데 빈칸에서 두 문장으로 나눠 답한다 — 화면의 "AI 나눔 제안 확정"·쪼개기 화면의 나누기 제안 경로를 스모크로 밟기 위한 것(기본은 끈다).
+// section_rank(AI 보조 순위, N12)는 묶음마다 받은 후보 id 차례를 거꾸로 셋까지 답한다(첫 후보가 바뀌어 AI 꼬리표가 보인다).
+//   FAKE_AI_RANK=unknown이면 후보에 없는 id만 답한다(서버가 버려 글자 겹침 후보가 그대로 — N12-AC2),
+//   FAKE_AI_RANK=deleted면 순위 없이 deleted_likely만 참으로 답한다(Deleted? 칩).
+//   backend는 AI 설정에 더해 AI_SECTION_RANK_ENABLED=true여야 작업을 쌓는다.
+// GET /_requests는 받은 section_rank 요청의 data 구간을 최근 20개까지 돌려준다 — 다른 묶음의 확정이 예시로 들어갔는지 보는 용(N12-AC3, 로컬 전용).
 // data 구간이 없는 호출에는 {"ok": true}를 답한다 — 관리 화면의 연결 점검(ping) 배선 확인용. 사용량 집계용 usage는 늘 싣는다.
 import { createHash } from "node:crypto";
 import http from "node:http";
@@ -19,6 +24,10 @@ const FAKE_REASON = "합성: 가짜 AI 서버의 고정 응답이다.";
 const FAKE_RULE_IDS = ["R01"]; // 규칙 문서에 있는 ID — 없는 ID는 backend가 경고로 남긴다
 const TEXT_UNIT_KINDS = ["sentence", "heading", "cell_sentence"]; // 고쳐 쓴 문장이 필요한 단위 — 표·그림은 자리만 고른다
 const SPLIT_REWRITES = process.env.FAKE_AI_SPLIT === "1";
+const RANK_MODE = process.env.FAKE_AI_RANK ?? "reverse"; // reverse · unknown · deleted
+const UNKNOWN_NODE_ID = 987654321; // 어느 묶음의 후보에도 없을 마디 id
+const KEPT_REQUESTS = 20; // GET /_requests가 돌려주는 최근 요청 수
+const rankRequests = [];
 
 /** 가운데에 가까운 빈칸에서 둘로 - 빈칸이 없으면 나누지 않는다 */
 function splitInTwo(text) {
@@ -50,6 +59,19 @@ const TASK_REPLIES = {
   translate: (data) => ({ text: `[${data.to}] ${data.text}` }),
   match: () => ({ change_type: "as_is", reason: FAKE_REASON, rule_ids: FAKE_RULE_IDS }),
   split: (data) => ({ parts: SPLIT_REWRITES ? splitInTwo(data.text) : [data.text], reason: FAKE_REASON, rule_ids: FAKE_RULE_IDS }),
+  // AI 보조 순위 - 받은 요청을 남기고(GET /_requests) 묶음마다 후보 차례를 거꾸로 셋까지(모드는 위 머리말)
+  section_rank(data) {
+    rankRequests.push(data);
+    if (rankRequests.length > KEPT_REQUESTS) rankRequests.shift();
+    return {
+      items: (data.groups ?? []).map((group) => {
+        const ids = (group.candidates ?? []).map((candidate) => candidate.id);
+        if (RANK_MODE === "unknown") return { group_id: group.id, ranking: [UNKNOWN_NODE_ID, UNKNOWN_NODE_ID + 1], deleted_likely: false };
+        if (RANK_MODE === "deleted") return { group_id: group.id, ranking: [], deleted_likely: true };
+        return { group_id: group.id, ranking: ids.reverse().slice(0, 3), deleted_likely: false };
+      }),
+    };
+  },
   // 벗긴 표 줄 순서 - 받은 차례를 거꾸로 답한다(옮길 줄이 생겨 미리 보기 경로를 밟는다)
   unwrap_order: (data) => ({ order: (data.lines ?? []).map((line) => line.id).reverse(), reason: FAKE_REASON }),
   // 한글 표처럼 하기 - 받은 영어 줄 차례를 그대로 두고 첫 줄 번호만 한 칸 고치게 답한다(칩 하나가 서는 경로를 밟는다)
@@ -166,6 +188,8 @@ const server = http.createServer((req, res) => {
     handleChatCompletions(req, res);
   } else if (req.method === "POST" && path === "/v1/embeddings") {
     handleEmbeddings(req, res);
+  } else if (req.method === "GET" && path === "/_requests") {
+    sendJson(res, 200, { section_rank: rankRequests });
   } else if (req.method === "GET" && path === "/v1/models") {
     sendJson(res, 200, { object: "list", data: [{ id: MODEL_ID, object: "model" }] });
   } else {

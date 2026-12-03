@@ -1,5 +1,9 @@
 """섹션 추천 서비스 — 묶음의 섹션 색인을 프로세스 메모리에 두고(load_section_index), 화면이 보이는 묶음 100개씩 후보 셋을 낸다
-(N8-R3 · R6). 점검 함수 evaluate_bundle(N8-R9)도 여기 있다. 쓰기는 하지 않는다 — 사람이 후보를 누르면 매핑 저장 길로 간다(N8-R8).
+(N8-R3 · R6). 점검 함수 evaluate_bundle(N8-R9)도 여기 있다. 매핑에는 쓰지 않는다 — 사람이 후보를 누르면 매핑 저장 길로 간다(N8-R8).
+
+AI 보조 순위(N12)가 켜져 있으면(ai.runner.is_section_rank_on) 묶음마다 입력 해시가 맞는 AI 제안(ai_suggestions)을 글자 겹침 후보와
+합치고(ai.rank_rules.merge_ai_candidates), 맞는 제안이 없는 미배정 묶음은 AI 작업으로 쌓는다(N12-R6) — 이 요청이 쓰는 것은 작업
+행뿐이다. 작업이 읽는 입력(load_rank_inputs)과 추천이 견주는 해시가 같은 함수에서 나온다.
 
 순위의 계산은 section_rank(순수)가 하고 여기는 읽기와 거름만 한다. 색인 짓기와 순위는 세션 없이 스레드에서 돈다(CPU 일 —
 이벤트 루프를 오래 막지 않게). 단일 워커라 공유 캐시가 필요 없다(루트 CLAUDE.md). 점수는 응답과 로그에 싣지 않는다(G8).
@@ -10,17 +14,26 @@ import hashlib
 from collections import OrderedDict
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.clock import now
+from app.sop.ai.constants import AI_FAILED_RETRY_SECONDS
+from app.sop.ai.jobs import GROUPS_PER_JOB, enqueue_group_jobs, load_group_job_state, promote_jobs
+from app.sop.ai.rank_rules import compute_input_hash, hash_section_text, merge_ai_candidates
+from app.sop.ai.runner import is_section_rank_on
+from app.sop.asis_groups import is_content_line, pick_visible_lines
 from app.sop.axis import filter_candidates_with_flag
-from app.sop.constants import ASIS_SIDE, TARGET_NODE, TOBE_SIDE
+from app.sop.constants import AI_KIND_SECTION_RANK, ASIS_SIDE, SOURCE_LINE, TARGET_NODE, TOBE_SIDE
+from app.sop.examples import Example, find_examples, load_example_index, pick_group_lang
 from app.sop.mapping_rules import MappingRow, SourceKey, SourceRef, index_rows, resolve_targets
-from app.sop.models import AsisGroup, AsisLine, Bundle, Document, Extraction, Mapping, TobeLine, TobeNode
+from app.sop.models import AiSuggestion, AsisGroup, AsisLine, Bundle, Document, Extraction, Mapping, TobeLine, TobeNode
 from app.sop.section_rank import (
+    AI_CANDIDATE_LIMIT,
     RECOMMEND_LIMIT,
     PrevGroup,
     SectionEntry,
@@ -54,6 +67,8 @@ class RecommendIn(BaseModel):
 
     group_ids: Annotated[list[Id], Field(max_length=MAX_GROUPS)]
     tobe_doc_ids: Annotated[list[Id], Field(max_length=MAX_TOBE_FILTER)] = []
+    # 사람이 고른 묶음 — AI 작업을 쌓을 때 이 묶음이 든 덩이를 앞 순위로 둔다(N12-R6). 후보 셋에는 영향이 없다
+    focus_group_id: Id | None = None
 
 
 class CandidateOut(BaseModel):
@@ -66,10 +81,14 @@ class CandidateOut(BaseModel):
 class RecommendItemOut(BaseModel):
     group_id: int
     candidates: list[CandidateOut]
+    deleted_hint: bool = False  # AI가 이 묶음은 삭제될 듯하다고 했다(N12-R7) — 화면은 Deleted? 칩만 보이고 사람이 눌러야 삭제된다
 
 
 class AiStateOut(BaseModel):
-    state: AiState  # AI 보조 순위(N12)가 채운다 — 그 전에는 늘 off
+    """AI 보조 순위의 상태(N12-R6) — off(꺼짐) · pending(요청한 묶음의 작업이 대기 · 실행 중) · ready(맞는 제안이 있거나 물을 것이 없음)
+    · failed(마지막 작업이 실패). pending이면 화면은 상단 바 AI 작업 알림을 받아 다시 묻는다."""
+
+    state: AiState
 
 
 class RecommendationsOut(BaseModel):
@@ -135,6 +154,7 @@ async def _load_axis_docs(session: AsyncSession, bundle_id: int) -> tuple[dict[i
 class _CachedIndex:
     tobe_hash: str
     index: SectionIndex
+    text_hashes: dict[int, str]  # 마디 id → 섹션 점수 글의 해시(AI 입력 해시, N12-R3)
 
 
 _INDEX_CACHE: OrderedDict[tuple[int, str], _CachedIndex] = OrderedDict()
@@ -176,8 +196,8 @@ class _LineRow:
     text: str
 
 
-def _build_index(nodes: Sequence[_NodeRow], lines_of: dict[int, list[_LineRow]], lang: str) -> SectionIndex:
-    """섹션 글 → 색인(스레드에서). 후보는 is_section 마디, 넣는 차례는 문서 차례(올린 차례) → 마디 차례다."""
+def _build_index(nodes: Sequence[_NodeRow], lines_of: dict[int, list[_LineRow]], lang: str) -> tuple[SectionIndex, dict[int, str]]:
+    """섹션 글 → 색인과 섹션 글 해시(스레드에서). 후보는 is_section 마디, 넣는 차례는 문서 차례(올린 차례) → 마디 차례다."""
     children: dict[int, list[_NodeRow]] = {}
     for node in nodes:
         if node.parent_id is not None:
@@ -192,7 +212,7 @@ def _build_index(nodes: Sequence[_NodeRow], lines_of: dict[int, list[_LineRow]],
         for node in nodes
         if node.is_section
     ]
-    return build_section_index(entries)
+    return build_section_index(entries), {entry.node_id: hash_section_text(entry.text) for entry in entries}
 
 
 async def _load_nodes_in_order(session: AsyncSession, document_ids: Sequence[int]) -> list[_NodeRow]:
@@ -210,6 +230,10 @@ async def _load_nodes_in_order(session: AsyncSession, document_ids: Sequence[int
 
 async def load_section_index(session: AsyncSession, bundle_id: int, lang: str) -> SectionIndex:
     """묶음의 섹션 색인 — 열쇠 (묶음, 언어, To-be 해시)로 캐시한다. To-be 문서가 더해지거나 지워지면 다음 요청이 다시 짓는다."""
+    return (await _load_cached_index(session, bundle_id, lang)).index
+
+
+async def _load_cached_index(session: AsyncSession, bundle_id: int, lang: str) -> _CachedIndex:
     key = (bundle_id, lang)
     lock = _BUILD_LOCKS.setdefault(key, asyncio.Lock())
     async with lock:  # 화면이 요청 둘을 잇달아 보내도 첫 짓기를 두 번 하지 않는다
@@ -217,7 +241,7 @@ async def load_section_index(session: AsyncSession, bundle_id: int, lang: str) -
         cached = _INDEX_CACHE.get(key)
         if cached is not None and cached.tobe_hash == tobe_hash:
             _INDEX_CACHE.move_to_end(key)
-            return cached.index
+            return cached
         nodes = await _load_nodes_in_order(session, document_ids) if document_ids else []
         lines_of: dict[int, list[_LineRow]] = {}
         if nodes:
@@ -227,12 +251,12 @@ async def load_section_index(session: AsyncSession, bundle_id: int, lang: str) -
                 .where(TobeNode.document_id.in_(document_ids))
             ):
                 lines_of.setdefault(row.node_id, []).append(_LineRow(row.lang, row.order_index, row.text))
-        index = await asyncio.to_thread(_build_index, nodes, lines_of, lang)
-        _INDEX_CACHE[key] = _CachedIndex(tobe_hash, index)
+        index, text_hashes = await asyncio.to_thread(_build_index, nodes, lines_of, lang)
+        built = _INDEX_CACHE[key] = _CachedIndex(tobe_hash, index, text_hashes)
         _INDEX_CACHE.move_to_end(key)
         while len(_INDEX_CACHE) > INDEX_CACHE_BUNDLES:
             _INDEX_CACHE.popitem(last=False)
-        return index
+        return built
 
 
 # --- 추천 (N8-R6) ---
@@ -283,7 +307,7 @@ async def _load_group_lines(session: AsyncSession, group_ids: Collection[int]) -
     if not group_ids:
         return lines_of
     for line in await session.execute(
-        select(AsisLine.group_id, AsisLine.kind, AsisLine.lang, AsisLine.text, AsisLine.is_noise, AsisLine.number_hidden_len)
+        select(AsisLine.id, AsisLine.group_id, AsisLine.kind, AsisLine.lang, AsisLine.text, AsisLine.is_noise, AsisLine.number_hidden_len)
         .where(AsisLine.group_id.in_(list(group_ids)))
         .order_by(AsisLine.document_id, AsisLine.order_index, AsisLine.id)
     ):
@@ -303,18 +327,29 @@ def _rank_jobs(jobs: Sequence[_GroupJob], index: SectionIndex, limit: int) -> li
     return [rank_sections(job.text, index, job.allowed, job.prev_target, limit=limit) for job in jobs]
 
 
-async def recommend_sections(session: AsyncSession, bundle: Bundle, body: RecommendIn) -> RecommendationsOut:
-    """묶음마다 후보 셋 — 이 묶음의 읽힌 As-is 문서 것이 아닌 묶음 id는 응답에서 빠진다(손질로 지워진 묶음을 화면이 아직 들고 있을 수 있다).
+@dataclass(frozen=True)
+class _Ranked:
+    """묶음들의 글자 겹침 순위 한 번 — 추천과 AI 입력(load_rank_inputs)이 함께 쓴다."""
 
-    사람이 고른 To-be 문서(tobe_doc_ids) 가운데 이 묶음 것만 거름으로 쓴다 — 비면 거르지 않는다.
-    """
-    index = await load_section_index(session, bundle.id, bundle.output_lang)
-    picked, by_document = await _load_groups(session, bundle.id, set(body.group_ids))
+    jobs: list[_GroupJob]
+    found: list[list[tuple[int, tuple[str, ...]]]]  # 묶음마다 (마디 id, 근거) — limit개까지, 차례가 순위
+    relaxed: bool
+    document_of: dict[int, int]
+    lines_of: dict[int, list[Any]]
+    rows_by_source: dict[SourceKey, list[MappingRow]]
+    cached: _CachedIndex
+
+
+async def _rank_groups(
+    session: AsyncSession, bundle: Bundle, group_ids: Collection[int], tobe_doc_ids: Collection[int], limit: int
+) -> _Ranked:
+    cached = await _load_cached_index(session, bundle.id, bundle.output_lang)
+    picked, by_document = await _load_groups(session, bundle.id, set(group_ids))
     lines_of = await _load_group_lines(session, [group.id for group in picked])
     rows_by_source = await _load_mapping_rows(session, bundle.id)
     asis_axis, tobe_axis = await _load_axis_docs(session, bundle.id)
     # 이 묶음의 읽은 To-be 문서만 거름으로 — 섹션이 없는 문서를 골랐으면 그대로 두어 후보가 없다
-    chosen = set(body.tobe_doc_ids) & {doc.id for doc in tobe_axis}
+    chosen = set(tobe_doc_ids) & {doc.id for doc in tobe_axis}
     relaxed_any = False
     jobs = []
     for group in picked:
@@ -326,18 +361,154 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
             allowed=allowed,
             prev_target=find_prev_target(group.id, by_document.get(group.document_id, []), rows_by_source),
         ))
-    ranked = await asyncio.to_thread(_rank_jobs, jobs, index, RECOMMEND_LIMIT)
-    return RecommendationsOut(
-        items=[
-            RecommendItemOut(
-                group_id=job.group_id,
-                candidates=[CandidateOut(node_id=node_id, basis=list(basis)) for node_id, basis in found],
-            )
-            for job, found in zip(jobs, ranked, strict=True)
-        ],
-        axis_relaxed=relaxed_any,
-        ai=AiStateOut(state="off"),
+    found = await asyncio.to_thread(_rank_jobs, jobs, cached.index, limit)
+    return _Ranked(
+        jobs=jobs, found=found, relaxed=relaxed_any, document_of={group.id: group.document_id for group in picked},
+        lines_of=lines_of, rows_by_source=rows_by_source, cached=cached,
     )
+
+
+# --- AI 보조 순위의 입력 (N12-R3) ---
+
+
+@dataclass(frozen=True)
+class RankInput:
+    """묶음 하나를 AI에 묻는 재료 — 후보는 글자 겹침 위 AI_CANDIDATE_LIMIT개, 예시는 비슷한 확정 매핑(자기 답 뺌), 해시는 셋을 함께."""
+
+    group_id: int
+    document_id: int
+    lang: str
+    score_text: str
+    prompt_text: str  # 프롬프트에 싣는 묶음 글 — 보이는 내용 줄을 번호째 이은 것
+    text_found: list[tuple[int, tuple[str, ...]]]
+    examples: list[Example]
+    input_hash: str
+    is_unassigned: bool  # 묶음 머리에도 그 안 줄에도 사람이 확정한 대상이 없다 — 보낸 묶음(배정 · Split · Partial)은 AI에 묻지 않는다
+
+    @property
+    def should_ask(self) -> bool:
+        """AI에 물을 묶음 — 미배정이고, 내용 글과 글자 겹침 후보가 있다(후보가 없으면 고를 것이 없다)."""
+        return self.is_unassigned and bool(self.score_text) and bool(self.text_found)
+
+
+def _is_unassigned(group_id: int, document_id: int, lines: Sequence[Any], rows_by_source: dict[SourceKey, list[MappingRow]]) -> bool:
+    """묶음 머리(묶음 · 문서 행)에도 그 안 줄 자신의 행에도 확정이 없다 — 화면이 보낸 것으로 치는 Split · Partial도 빼려고 줄까지 본다."""
+    if resolve_targets(SourceRef(line_id=None, group_id=group_id, document_id=document_id), rows_by_source):
+        return False
+    return not any(rows_by_source.get((SOURCE_LINE, line.id)) for line in lines)
+
+
+async def _build_rank_inputs(session: AsyncSession, bundle: Bundle, ranked: _Ranked, *, wait_for_examples: bool) -> list[RankInput]:
+    index = await load_example_index(session, wait=wait_for_examples)
+    inputs = []
+    for job, found in zip(ranked.jobs, ranked.found, strict=True):
+        lines = ranked.lines_of.get(job.group_id, [])
+        lang = pick_group_lang(lines, bundle.output_lang)
+        examples = find_examples(index, job.text, lang, exclude_group_id=job.group_id)
+        candidates = [(node_id, ranked.cached.text_hashes.get(node_id, "")) for node_id, _ in found]
+        document_id = ranked.document_of[job.group_id]
+        inputs.append(RankInput(
+            group_id=job.group_id, document_id=document_id, lang=lang, score_text=job.text,
+            prompt_text=" ".join(line.text for line, _ in pick_visible_lines(lines, bundle.output_lang) if is_content_line(line)),
+            text_found=found, examples=examples,
+            input_hash=compute_input_hash(job.text, candidates, [example.content for example in examples]),
+            is_unassigned=_is_unassigned(job.group_id, document_id, lines, ranked.rows_by_source),
+        ))
+    return inputs
+
+
+async def load_rank_inputs(
+    session: AsyncSession, bundle: Bundle, group_ids: Collection[int], tobe_doc_ids: Collection[int]
+) -> list[RankInput]:
+    """AI 작업(section_rank)이 읽는 입력 — 추천 요청이 해시를 견줄 때와 같은 길이다(같은 묶음 · 같은 거름이면 같은 해시).
+    작업은 뒤에서 도니 예시 색인이 낡았으면 다시 지을 때까지 기다린다(추천 요청은 기다리지 않는다)."""
+    ranked = await _rank_groups(session, bundle, group_ids, tobe_doc_ids, AI_CANDIDATE_LIMIT)
+    return await _build_rank_inputs(session, bundle, ranked, wait_for_examples=True)
+
+
+# --- 추천 (N8-R6 · N12-R6 · R7) ---
+
+
+async def _load_suggestions(session: AsyncSession, group_ids: Collection[int]) -> dict[int, AiSuggestion]:
+    if not group_ids:
+        return {}
+    found = await session.scalars(select(AiSuggestion).where(AiSuggestion.group_id.in_(list(group_ids))))
+    return {suggestion.group_id: suggestion for suggestion in found}
+
+
+async def _schedule_ai(
+    session: AsyncSession, bundle: Bundle, inputs: Sequence[RankInput], ready: Collection[int], *,
+    login_id: str, focus_group_id: int | None, tobe_doc_ids: Collection[int],
+) -> AiState:
+    """맞는 제안이 없는 미배정 묶음(글자 겹침 후보가 있는 것)을 작업으로 쌓고 응답의 ai.state를 정한다(N12-R6).
+
+    대기 · 실행 중인 묶음은 다시 쌓지 않고, 마지막 작업이 실패한 묶음은 AI_FAILED_RETRY_SECONDS가 지나야 다시 쌓는다. 사람이 고른
+    묶음(focus)이 든 덩이를 사람 순위로, 나머지는 미리 돌리기 순위로 쌓고, 이미 미리 돌리기로 줄 선 focus는 순위를 올린다.
+    """
+    wanted = [item for item in inputs if item.group_id not in ready and item.should_ask]
+    if not wanted:
+        return "ready"
+    job_state = await load_group_job_state(
+        session, bundle.id, AI_KIND_SECTION_RANK, [item.group_id for item in wanted],
+        failed_since=now() - timedelta(seconds=AI_FAILED_RETRY_SECONDS),
+    )
+    failed = job_state.recently_failed
+    to_queue = [item.group_id for item in wanted if item.group_id not in job_state.active and item.group_id not in failed]
+    if focus_group_id is not None and focus_group_id in job_state.queued_background:
+        await promote_jobs(session, [job_state.queued_background[focus_group_id]])
+    if to_queue:
+        at = to_queue.index(focus_group_id) if focus_group_id in to_queue else None
+        first = to_queue[at:at + GROUPS_PER_JOB] if at is not None else []
+        rest = [group_id for group_id in to_queue if group_id not in first]
+        enqueue_group_jobs(
+            session, bundle_id=bundle.id, kind=AI_KIND_SECTION_RANK, requested_by=login_id, first=first, rest=rest,
+            payload={"tobe_doc_ids": sorted(tobe_doc_ids)},
+        )
+    if to_queue or any(item.group_id in job_state.active for item in wanted):
+        return "pending"
+    return "failed" if failed else "ready"
+
+
+async def recommend_sections(session: AsyncSession, bundle: Bundle, body: RecommendIn, *, login_id: str) -> RecommendationsOut:
+    """묶음마다 후보 셋 — 이 묶음의 읽힌 As-is 문서 것이 아닌 묶음 id는 응답에서 빠진다(손질로 지워진 묶음을 화면이 아직 들고 있을 수 있다).
+
+    사람이 고른 To-be 문서(tobe_doc_ids) 가운데 이 묶음 것만 거름으로 쓴다 — 비면 거르지 않는다. AI가 켜져 있으면 맞는 제안을 합치고
+    없는 묶음은 작업으로 쌓는다(쓰기는 작업 행뿐 — 커밋은 라우터가 한다). AI가 꺼지거나 실패해도 글자 겹침 후보는 그대로다(G16).
+    """
+    if not is_section_rank_on():
+        ranked = await _rank_groups(session, bundle, body.group_ids, body.tobe_doc_ids, RECOMMEND_LIMIT)
+        return RecommendationsOut(
+            items=[
+                RecommendItemOut(
+                    group_id=job.group_id,
+                    candidates=[CandidateOut(node_id=node_id, basis=list(basis)) for node_id, basis in found],
+                )
+                for job, found in zip(ranked.jobs, ranked.found, strict=True)
+            ],
+            axis_relaxed=ranked.relaxed,
+            ai=AiStateOut(state="off"),
+        )
+    ranked = await _rank_groups(session, bundle, body.group_ids, body.tobe_doc_ids, AI_CANDIDATE_LIMIT)
+    # 예시 색인이 저장으로 낡았으면 지난 색인으로 답하고 뒤에서 다시 짓는다 — 추천은 예시 짓기를 기다리지 않는다(G16)
+    inputs = await _build_rank_inputs(session, bundle, ranked, wait_for_examples=False)
+    suggestions = await _load_suggestions(session, [item.group_id for item in inputs])
+    items = []
+    ready: set[int] = set()
+    for item in inputs:
+        suggestion = suggestions.get(item.group_id)
+        matched = suggestion is not None and suggestion.input_hash == item.input_hash
+        if matched:
+            ready.add(item.group_id)
+        found = merge_ai_candidates(item.text_found, suggestion.ranking if matched else ())
+        items.append(RecommendItemOut(
+            group_id=item.group_id,
+            candidates=[CandidateOut(node_id=node_id, basis=list(basis)) for node_id, basis in found],
+            deleted_hint=bool(matched and suggestion.deleted_likely),
+        ))
+    state = await _schedule_ai(
+        session, bundle, inputs, ready, login_id=login_id, focus_group_id=body.focus_group_id, tobe_doc_ids=body.tobe_doc_ids,
+    )
+    return RecommendationsOut(items=items, axis_relaxed=ranked.relaxed, ai=AiStateOut(state=state))
 
 
 # --- 점검 (N8-R9) ---

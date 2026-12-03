@@ -2,6 +2,8 @@
 // a line of its own (Split), a whole document (inherited chips), filters and search, section suggestions (1 sends, Prev after the group before),
 // unchanged (Same text / Changed chips, Compare, Mark as unchanged), a save that follows someone else's change,
 // and the As-is edit tools (a break chip → Not a group start, a Shift range of lines → Move to group → Ctrl+Z).
+// "assign:ai …" runs only when the backend has the AI section rank on (AI_ENABLED + AI_SECTION_RANK_ENABLED against the fake AI,
+// frontend/scripts/fake-ai-server.mjs) - with the rank off it prints a skip line and checks nothing.
 // Run through ../pw-smoke-sop.mjs (ONLY="assign:"). Saving bumps the bundle revision, so every step makes its own bundle from the seed's synthetic
 // documents (backend scripts/synthetic_asis.py · demo_docs.py) and deletes it - the seeded bundles keep their fingerprint.
 
@@ -297,6 +299,52 @@ export async function run() {
         check("Enter after the send moved on to 7.5", (await cursorId(page)) === groups["7.5"].id, String(await cursorId(page)));
         await first(nodes["ch2/2.1"]).waitFor({ timeout: T });
         check("the next group's first suggestion is where the group before went, tagged Prev", (await page.locator('[data-testid="assign-recommend-1-prev"]').count()) === 1);
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
+  // AI 보조 순위(N12-AC1) - 가짜 AI가 켜진 개발 스택에서만. 처음엔 Text 후보, 작업이 끝나면 AI 꼬리표 후보로 바뀌고, 그것을 1로 보내면 origin ai
+  await runStep("assign:ai the AI rank replaces the Text suggestions when it arrives", {}, async ({ page, takeShot }) => {
+    const probe = await (await callApi(page, "POST", `/bundles/${enBundleId}/recommendations`, { data: { group_ids: [] } })).json();
+    if (probe.ai?.state === "off") {
+      console.log("SKIP assign:ai - the AI section rank is off (AI_ENABLED + AI_SECTION_RANK_ENABLED with the fake AI turn it on)");
+      return;
+    }
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        await openAssign(page, bundleId);
+        await clickGroup(page, groups["7.1"].id);
+        // 글자 겹침 후보는 바로 - AI를 기다리는 표시와 함께
+        await page.locator(`[data-testid="assign-recommend-1"][data-node="${nodes["ch1/1.1"]}"]`).waitFor({ timeout: T });
+        check("the Text suggestion is there at once", (await page.locator('[data-testid="assign-recommend-1-text"]').count()) === 1);
+        // 가짜 AI는 후보 차례를 거꾸로 답한다 - 실행기 주기(2초) · 상단 바 폴러(3초)를 지나 AI 꼬리표 후보가 앞에 온다
+        await page.locator('[data-testid="assign-recommend-1-ai"]').waitFor({ timeout: 4 * T });
+        const firstNode = Number(await page.locator('[data-testid="assign-recommend-1"]').getAttribute("data-node"));
+        check("the AI ranking comes first with the AI tag", firstNode !== nodes["ch1/1.1"] && (await page.locator('[data-testid^="assign-recommend-"][data-node]').count()) <= 3, String(firstNode));
+        // 미리 돌리기 작업((front))이 남아 있으면 잠깐 더 기다림 표시가 남는다 - 사라질 때까지 기다린다
+        await page.locator('[data-testid="assign-recommend-ai-pending"]').waitFor({ state: "detached", timeout: 4 * T });
+        check("the pending mark is gone once every job of the page is done", true);
+        await takeShot("assign-ai-rank.png");
+
+        await page.keyboard.press("1");
+        await waitChip(page, groups["7.1"].id, "node");
+        const rows = (await readMappings(page, bundleId)).rows.filter((row) => row.source_id === groups["7.1"].id);
+        check("a pick on the AI suggestion is saved as ai", rows.length === 1 && rows[0].origin === "ai" && rows[0].target_node_id === firstNode, JSON.stringify(rows));
+
+        // 상단 바 AI 작업 - Section ranking 요청이 그 묶음 아래에 보인다
+        await wait(page, "top-bar-ai");
+        await page.locator('[data-testid="top-bar-ai"]').click();
+        await wait(page, `ai-jobs-bundle-${bundleId}`);
+        check("the top bar lists the Section ranking job", (await page.locator(`[data-testid="ai-jobs-bundle-${bundleId}"]`).innerText()).includes("Section ranking"));
+        await page.keyboard.press("Escape");
+
+        // 가짜 AI가 받은 요청 - 후보는 이 묶음의 섹션, 예시는 다른 묶음 · 이 묶음의 확정(시드 영어 묶음의 데모 매핑)
+        const fakeAi = process.env.FAKE_AI_URL ?? "http://127.0.0.1:9999";
+        const seen = await fetch(`${fakeAi}/_requests`).then((response) => response.json(), () => null);
+        const asked = seen?.section_rank?.flatMap((request) => request.groups) ?? [];
+        check("the fake AI got this group with its candidates", asked.some((group) => group.id === groups["7.1"].id && group.candidates.some((candidate) => candidate.id === nodes["ch1/1.1"])), `requests=${seen?.section_rank?.length ?? "unreachable"}`);
       },
       { asisFiles: RECOMMEND_FILES },
     );

@@ -64,3 +64,16 @@ ICON_STATUSES = ("candidate", "active", "dismissed")
 ICON_CANDIDATE, ICON_ACTIVE, ICON_DISMISSED = ICON_STATUSES
 ICON_NAME_MAX = 100  # 아이콘 이름 글자 수 상한(한 언어) — 칩 · 견줄 글 · Excel에 들어가는 짧은 이름
 ICON_SAMPLE_MAX_BYTES = 64 * 1024  # 사전 행에 담는 그림 바이트 상한 — 넘으면 담지 않는다(그림은 묶음 문서 · 템플릿에서 다시 읽는다)
+# --- AI 보조 순위(N12) ---
+# 작업 종류 — section_rank(N08 후보의 순위를 사내 모델이 다시 매김). 새 종류는 여기와 HANDLERS(app/sop/ai/handlers.py)에 함께 더한다
+AI_JOB_KINDS = ("section_rank",)
+AI_KIND_SECTION_RANK = AI_JOB_KINDS[0]
+# 작업 상태 — queued → running → done | failed | stale(입력이 바뀌어 쓰지 않음) | cancelled(묶음이 지워짐 등)
+AI_JOB_STATUSES = ("queued", "running", "done", "failed", "stale", "cancelled")
+AI_ACTIVE_STATUSES = ("queued", "running")
+# 꺼내는 순서(작을수록 먼저) — 사람이 고른 묶음이 든 작업이 보이기만 하는 묶음의 미리 돌리기보다 먼저
+AI_PRIORITY_USER = 1
+AI_PRIORITY_BACKGROUND = 5
+# 예시(mapping_examples)가 어디서 왔는지 — bundle(보통 묶음의 확정 매핑) · seed(정답표 씨앗 묶음, N13)
+EXAMPLE_SOURCES = ("bundle", "seed")
+EXAMPLE_SOURCE_BUNDLE, EXAMPLE_SOURCE_SEED = EXAMPLE_SOURCES

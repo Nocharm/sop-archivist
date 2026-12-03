@@ -70,6 +70,8 @@ services:
       AI_ENDPOINTS: ${AI_ENDPOINTS:-}
       # AI 호출 동시성 상한
       AI_MAX_CONCURRENCY: ${AI_MAX_CONCURRENCY:-4}
+      # AI 보조 순위(N12) — AI_ENABLED와 함께 참일 때만 작업을 쌓는다. Settings 기본값과 같은 false(빈 값이 기동을 죽이지 않게)
+      AI_SECTION_RANK_ENABLED: ${AI_SECTION_RANK_ENABLED:-false}
       # 임베딩 서버(OpenAI 호환 /embeddings) — 채팅 AI_*와 따로. 꺼 두면 임베딩을 쓰는 기능이 비활성(시크릿은 .env로 주입)
       EMBED_ENABLED: ${EMBED_ENABLED:-false}
       EMBED_BASE_URL: ${EMBED_BASE_URL:-}

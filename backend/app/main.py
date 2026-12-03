@@ -13,6 +13,7 @@ from app.db import OldSchemaError, SessionLocal, engine, run_migrations
 from app.dev_users import seed_dev_directory
 from app.hr.scheduler import run_hr_sync_loop
 from app.routers import access as access_router
+from app.routers import ai_jobs as ai_jobs_router
 from app.routers import admin as admin_router
 from app.routers import asis as asis_router
 from app.routers import auth as auth_router
@@ -28,6 +29,7 @@ from app.routers import recommend as recommend_router
 from app.routers import templates as templates_router
 from app.routers import tobe as tobe_router
 from app.settings import settings
+from app.sop.ai.runner import is_section_rank_on, requeue_running_jobs, run_ai_worker
 from app.timing_log import configure_timing_log
 
 logger = logging.getLogger(__name__)
@@ -47,15 +49,19 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     if settings.resolved_auth_mode() == "dev":
         async with SessionLocal() as session:
             await seed_dev_directory(session)
+    # 끊긴 AI 작업은 AI가 꺼져 있어도 회수한다 — 꺼낼 워커가 다시 떴을 때 running으로 남아 있으면 영영 돌지 않는다
+    await requeue_running_jobs()
     hr_task: asyncio.Task[None] | None = None
     if settings.hr_enabled and settings.hr_sync_interval_hours > 0:
         hr_task = asyncio.create_task(run_hr_sync_loop())
-    # AI 작업 실행기는 작업 표(ai_jobs)를 만드는 모듈이 표와 함께 띄운다 — 지금은 등록된 작업 종류가 없다(app/sop/ai/handlers.py)
+    # AI 작업 실행기 — AI와 섹션 순위(AI_SECTION_RANK_ENABLED)가 함께 켜져 있을 때만(N12-R9). 꺼져 있으면 작업도 쌓이지 않는다
+    ai_task = asyncio.create_task(run_ai_worker()) if is_section_rank_on() else None
     yield
-    if hr_task is not None:
-        hr_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await hr_task  # 취소가 끝나길 기다려 종료 때 "Task was destroyed" 경고를 막는다
+    for task in (hr_task, ai_task):
+        if task is not None:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task  # 취소가 끝나길 기다려 종료 때 "Task was destroyed" 경고를 막는다
     await engine.dispose()
 
 
@@ -84,6 +90,7 @@ app.include_router(export_router.router)
 app.include_router(axis_router.router)
 app.include_router(templates_router.router)
 app.include_router(icons_router.router)
+app.include_router(ai_jobs_router.router)
 
 
 @app.get("/api/health")

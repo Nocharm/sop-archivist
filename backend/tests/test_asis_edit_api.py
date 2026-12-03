@@ -12,7 +12,7 @@ from app.sop import ingest
 from app.sop.constants import FRONT_KEY
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
-from app.sop.models import AsisEdit, AsisLine, BundleEvent
+from app.sop.models import AsisEdit, AsisLine, BundleEvent, MappingExample
 from scripts.synthetic_tobe import TOBE_WI_FILE_NAME, build_tobe_wi
 from tests.access_helpers import add_grant, run_in_session
 from tests.asis_edit_cases import CASES
@@ -824,3 +824,34 @@ def test_ac7_table_line_mappings_move_when_they_agree_and_ask_when_they_differ(c
     assert done["applied"] is True and desk.mappings() == []
     assert desk.undo().status_code == 200
     assert len(desk.mappings()) == 4
+
+
+# --- AI 순위의 예시(N12-R1) ---
+
+
+def test_an_edit_and_its_undo_refresh_the_examples_of_kept_and_vanished_groups(client: TestClient) -> None:
+    desk = Desk(client, "E_CLAUSES", with_tobe=True)
+    group_721, group_72 = desk.group_id("7.2.1"), desk.group_id("7.2")
+    desk.save_mapping({"kind": "group", "id": group_721}, "ch2/2.1")
+    desk.save_mapping({"kind": "group", "id": group_72}, "ch1/1.2")
+
+    def examples() -> list[tuple[int, str, bool]]:
+        async def _load(session: AsyncSession) -> list[tuple[int, str, bool]]:
+            rows = await session.execute(
+                select(MappingExample.group_id, MappingExample.tobe_label, MappingExample.asis_text)
+                .where(MappingExample.bundle_id == desk.bundle_id)
+            )
+            return sorted((row.group_id, row.tobe_label, "synthetic pressure" in row.asis_text) for row in rows)
+
+        return run_in_session(_load)
+
+    before = examples()
+    assert before == sorted([(group_721, "Chapter 2, 2.1", True), (group_72, "Chapter 1, 1.2", False)])
+
+    desk.edit("key_start", line_ids=[desk.line("7.2.1 Open")], value="", confirm=True)
+
+    # 7.2.1은 사라지고 그 줄은 줄 매핑을 지닌 채 7.2로 — 남은 7.2는 Split이라 대상마다 그 대상으로 간 줄의 글
+    assert examples() == sorted([(group_72, "Chapter 1, 1.2", False), (group_72, "Chapter 2, 2.1", True)])
+
+    assert desk.undo().status_code == 200
+    assert examples() == before
