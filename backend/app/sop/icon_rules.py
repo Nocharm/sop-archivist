@@ -13,8 +13,11 @@ from typing import Protocol
 from app.sop.extract.docx_reader import SIGNAL_SIZE
 from app.sop.extract.template_read import is_icon_size
 from app.sop.extract.types import DRAWING_IMAGE_PART, ExtractResult
+from app.sop.segment import has_visible_char
 
 NAME_BUNDLE, NAME_DICTIONARY, NAME_SUGGESTION = "bundle", "dictionary", "suggestion"  # 이름이 어디서 왔는지(R4의 1 · 2 · 3)
+# 아이콘을 품는 줄 종류 — 글 줄만. 제목 · 그림 · 캡션 · 표 자리 줄은 품지 않는다(To-be에서 제목은 줄이 아니라 마디 제목이다)
+ICON_HOST_KINDS = frozenset({"sentence", "cell", "key_point"})
 UNNAMED_MARK_CHARS = 8  # 이름 없는 토큰의 견줄 글 `[#<MD5 앞 8자>]` — 종류를 가르기에 충분하고 글을 길게 늘리지 않는다
 KEY_SYMBOL_LABEL = "key symbol"  # WI 템플릿 문서 정보 표의 행 머리(소문자) — 그 행 칸의 그림이 이름을 가진 씨앗이다
 
@@ -104,6 +107,15 @@ def build_compare_text(line: TokenLine, names: Mapping[str, str], *, start: int 
     joined = "".join(pieces)
     head = text[:start]  # 번호 범위는 글자 그대로 둔다(접으면 number_len이 어긋난다) — 첫 조각이 늘 text[:start]로 시작한다
     return head + " ".join(joined[len(head):].split())
+
+
+def can_host_icon(kind: str, text: str, *, opens_group: bool = False, is_noise: bool = False) -> bool:
+    """이 줄이 아이콘 토큰을 품는가 — As-is · To-be 줄 만들기가 함께 쓰는 판정 한 곳(G15).
+
+    제목 줄과 묶음을 여는 줄(To-be에서는 마디 제목이 되어 줄이 없다), 잡음 줄, 글 없는 줄은 품지 않는다 — 두 쪽에서 같은 문서가 같은
+    자리에 아이콘을 두어 바뀌지 않음이 흔들리지 않게. 품지 못하는 줄의 아이콘은 뒤 글 줄 앞으로 간다(없으면 앞 글 줄 끝).
+    """
+    return kind in ICON_HOST_KINDS and not opens_group and not is_noise and has_visible_char(text)
 
 
 def is_icon_block(signals: Mapping[str, object] | None) -> bool:

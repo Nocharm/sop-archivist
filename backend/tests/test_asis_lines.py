@@ -93,16 +93,28 @@ def test_icon_tokens_point_into_the_line_text() -> None:
 
 
 def test_icon_figures_are_tokens_not_lines() -> None:
-    # N6-R1: 아이콘(두 변 1cm 미만) 그림 블록은 줄이 아니다 — 글 속 아이콘은 그 줄의 토큰, 그림만 든 문단의 아이콘은 앞 글 줄 끝에
+    # N6-R1: 아이콘(두 변 1cm 미만) 그림 블록은 줄이 아니다 — 그림만 든 문단의 아이콘은 뒤 글 줄 앞(To-be 나무와 같은 can_host_icon 규칙)
     alone = f"<w:p>{drawing_run('icon1.png', 324_000)}</w:p>"  # 0.9cm
     built = _build(p("합성 장갑을 낀다.") + alone + inline_icon("합성 안전 표시", "를 본다.") + figure())
 
     kinds = [line.kind for line in built.lines]
-    host = next(line for line in built.lines if line.text == "합성 장갑을 낀다.")
+    first, second = (next(line for line in built.lines if line.text.startswith(text)) for text in ("합성 장갑", "합성 안전"))
 
     assert kinds.count("figure") == 1  # 큰 그림(FIGURE_SIZE)만 그림 줄로 남는다
-    assert [token["at"] for token in host.icon_tokens] == [len("합성 장갑을 낀다.")]
+    assert first.icon_tokens == []
+    assert [token["at"] for token in second.icon_tokens] == [0, len("합성 안전 표시")]
     assert FIGURE_SIZE >= 360_000
+
+
+def test_icons_skip_headings_and_fall_back_to_the_line_before_at_the_end() -> None:
+    # 제목 줄은 아이콘을 품지 않는다(To-be에서는 마디 제목) — 제목의 글 속 아이콘도 뒤 글 줄로. 뒤 글 줄이 없으면 앞 글 줄 끝
+    alone = f"<w:p>{drawing_run('icon1.png', 200_000)}</w:p>"
+    built = _build(h("7.4 합성 점검", 2) + alone + p("합성 장갑을 낀다.") + inline_icon("7.5 합성", " 기록") + p("합성 기록지에 적는다.") + alone)
+
+    tokens = {line.text: [token["at"] for token in line.icon_tokens] for line in built.lines}
+
+    assert tokens["7.4 합성 점검"] == [] and tokens["합성 장갑을 낀다."] == [0]
+    assert tokens["7.5 합성 기록"] == [] and tokens["합성 기록지에 적는다."] == [0, len("합성 기록지에 적는다.")]
 
 
 def test_icon_alone_before_any_text_goes_to_the_next_line() -> None:
