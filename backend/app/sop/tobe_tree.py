@@ -54,6 +54,10 @@ PART_LABELS = {
 }
 _BODY_PARTS = ("body", "textbox")  # 머리말 · 꼬리말 · 주석은 나무에 넣지 않는다
 _OTHER_LANG = {"ko": "en", "en": "ko"}
+# 같은 언어로 나온 두 반쪽을 가르는 한국어 줄 비율 차이(0~1) — 실제 SOP-00088은 국문 46% · 영문 0%라 넉넉히 넘는다. 낮추면 한 언어
+# 문서에 오기로 두 번 나온 같은 번호(둘 다 한국어 위주)를 조용히 en으로 갈라 `#2` 경고가 사라지고, 높이면 국문 반쪽에 영어 칸이
+# 아주 많은 문서가 다시 `#2`가 된다
+_KO_RATIO_GAP = 0.2
 
 # 번호 꼴 — 마디마다 네 자리까지만 받아 경로(tobe_nodes.path 200자)가 조작한 긴 번호로 넘치지 않게 한다
 _CHAPTER_RE = re.compile(r"Chapter\s*(\d{1,4})(?!\d)\.?", re.IGNORECASE)
@@ -504,9 +508,10 @@ def _pick_set_langs(votes: Mapping[int, _SetVotes], pairs: Iterable[tuple[int, i
     - 짝 없는 세트(한 언어 문서 · 짝 없는 Chapter 표): 스타일 꼬리 다수결 → 글 다수결 → 문서 첫 언어(지금까지와 같다).
     - 짝인 두 반쪽은 서로 다른 언어다(수정안 B1). 저마다 글 다수결이 먼저이고 스타일 꼬리는 글로 정해지지 않을 때만 —
       영문 표를 국문 표에서 복사해 영어 단계 칸에도 `[Kor]`가 붙은 WI가 있다. 한쪽만 정해지면 다른 쪽은 그 반대 언어.
-      둘이 같은 언어로 나오면 한국어 줄 비율이 큰 반쪽이 ko, 다른 쪽이 en이다 — 국문 반쪽에도 적용 범위 표 · 공장 이름 같은
-      영어 칸이 많아 다수결로는 en이 되는 SOP가 있다. 비율도 같으면 스타일 꼬리가 다른 쪽을 따르고, 그래도 못 가르면 그대로
-      둔다(같은 경로에 `#2`와 `duplicate_path` 경고가 남아 사람이 본다).
+      둘이 같은 언어로 나오면: 둘 다 en이고 한국어 줄 비율의 차이가 `_KO_RATIO_GAP` 이상일 때만 큰 반쪽이 ko, 다른 쪽이 en이다 —
+      국문 반쪽에도 적용 범위 표 · 공장 이름 같은 영어 칸이 많아 다수결로는 en이 되는 SOP가 있다. 둘 다 ko(영문 반쪽에는 한글이
+      없으니 진짜 두 반쪽이 아니다)이거나 차이가 문턱 아래면(한 언어 문서에 오기로 두 번 나온 같은 번호 · 둘 다 빈 표) 짝 없는
+      세트와 같은 차례로 정한다 — 대개 같은 언어로 남아 같은 경로에 `#2`와 `duplicate_path` 경고가 붙고 사람이 본다.
     """
     pairs = list(pairs)
     paired = {scope for pair in pairs for scope in pair}
@@ -523,14 +528,11 @@ def _pick_set_langs(votes: Mapping[int, _SetVotes], pairs: Iterable[tuple[int, i
         if one != two:
             continue
         ratios = _get_ko_ratio(votes[first].texts), _get_ko_ratio(votes[second].texts)
-        if ratios[0] != ratios[1]:
+        if one == "en" and abs(ratios[0] - ratios[1]) >= _KO_RATIO_GAP:
             langs[first], langs[second] = ("ko", "en") if ratios[0] > ratios[1] else ("en", "ko")
             continue
-        style_one, style_two = _pick_majority(votes[first].styles), _pick_majority(votes[second].styles)
-        if style_one is not None and style_one != style_two:
-            langs[first], langs[second] = style_one, _OTHER_LANG[style_one]
-        elif style_two is not None and style_two != style_one:
-            langs[first], langs[second] = _OTHER_LANG[style_two], style_two
+        for scope in (first, second):  # 가를 근거가 뚜렷하지 않다 — 짝 없는 세트와 같은 차례(꼬리 먼저)로
+            langs[scope] = _pick_majority(votes[scope].styles) or one
     return {scope: lang or default_lang for scope, lang in langs.items()}
 
 
