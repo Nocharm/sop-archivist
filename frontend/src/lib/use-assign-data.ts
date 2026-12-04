@@ -9,7 +9,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { AsisEditResult } from "./api-asis-edit";
 import { getBundleAsis, getBundleMappings, getBundleTobe, type AsisDocument, type MappingWrite, type TobeDocument } from "./api-assign";
 import { replaceDocument } from "./asis-edit-model";
-import { applyMappingWrite, buildMappingView, type MappingView } from "./assign-model";
+import { applyMappingWrite, buildMappingView, hasRevisionGap, type MappingView } from "./assign-model";
 import { setBundleRevision } from "./bundle-store";
 
 export interface AssignData {
@@ -93,9 +93,12 @@ export function useAssignData(bundleId: number): AssignDataState {
     isLoading: !isCurrent || state.isLoading,
     reload: load,
     applyWrite: (write) => {
+      const skipped = hasRevisionGap(viewRevision.current, write.revision);
       viewRevision.current = write.revision;
       setBundleRevision(bundleId, write.revision);
       setState((prev) => (prev.data === null ? prev : { ...prev, data: { ...prev.data, view: applyMappingWrite(prev.data.view, write) } }));
+      // 남의 쓰기가 끼었으면 그 변경은 이 응답에 없다 - 세 읽기를 다시 한다(K1의 revision 어긋남과 같은 길, 줄 선 쓰기는 이어 간다)
+      if (skipped) void load();
     },
     readRevision: () => viewRevision.current,
     withHidden,
@@ -105,10 +108,14 @@ export function useAssignData(bundleId: number): AssignDataState {
       void load();
     },
     applyAsisEdit: async (result) => {
+      const skipped = hasRevisionGap(viewRevision.current, result.revision);
       viewRevision.current = result.revision;
       setBundleRevision(bundleId, result.revision);
       const changed = result.document;
-      if (changed === null) return;
+      if (changed === null) {
+        if (skipped) await load();
+        return;
+      }
       editIds.current.set(changed.id, changed.last_edit_id);
       const mine = ++latest.current;
       setState((prev) => (prev.data === null ? prev : { ...prev, data: { ...prev.data, asis: replaceDocument(prev.data.asis, changed) } }));

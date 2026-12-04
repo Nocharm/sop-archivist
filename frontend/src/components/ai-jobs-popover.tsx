@@ -11,8 +11,10 @@ import type { ReactNode, RefObject } from "react";
 import { Menu } from "@/components/ui/menu";
 import type { RecentAiRequest } from "@/lib/api-ai";
 import { getRequestHref, getRequestOutcome, getTopError, groupRequestsByBundle, isRequestActive, type RequestOutcome } from "@/lib/ai-jobs-model";
+import { hasPermission } from "@/lib/access";
 import { formatKstShort } from "@/lib/datetime";
 import { useI18n } from "@/lib/i18n";
+import { useSession } from "@/lib/session";
 import type { AiJobsSnapshot } from "@/lib/use-ai-jobs";
 
 const OUTCOME_ICON: Record<RequestOutcome, ReactNode> = {
@@ -32,6 +34,9 @@ interface AiJobsPopoverProps {
 
 export function AiJobsPopover({ anchorRef, snapshot, onClose }: AiJobsPopoverProps) {
   const { t } = useI18n();
+  const { me } = useSession();
+  // 점검 탭은 참조 자료 관리 권한이 있어야 열린다(admin/page.tsx ADMIN_TABS) - 없는 사람의 줄은 링크가 아니다
+  const canOpenEval = me !== null && hasPermission(me, "reference.manage");
   const groups = groupRequestsByBundle(snapshot.data?.requests ?? []);
 
   function translateError(code: string): string {
@@ -45,8 +50,9 @@ export function AiJobsPopover({ anchorRef, snapshot, onClose }: AiJobsPopoverPro
     const reason = outcome === "failed" ? translateError(getTopError(request)) : "";
     const time = formatKstShort(isRequestActive(request) ? request.created_at : request.finished_at);
     const testId = `ai-jobs-request-${request.request_id}`;
-    return (
-      <Link key={request.request_id} href={getRequestHref(request)} role="menuitem" className="menu-item" data-testid={testId} data-outcome={outcome} onClick={onClose}>
+    const href = getRequestHref(request, canOpenEval);
+    const body = (
+      <>
         {OUTCOME_ICON[outcome]}
         <span className="min-w-0 flex-1">
           <span className="block truncate">
@@ -61,6 +67,15 @@ export function AiJobsPopover({ anchorRef, snapshot, onClose }: AiJobsPopoverPro
             {time !== "" && ` · ${time}`}
           </span>
         </span>
+      </>
+    );
+    return href === null ? (
+      <div key={request.request_id} className="menu-item cursor-default" data-testid={testId} data-outcome={outcome}>
+        {body}
+      </div>
+    ) : (
+      <Link key={request.request_id} href={href} role="menuitem" className="menu-item" data-testid={testId} data-outcome={outcome} onClick={onClose}>
+        {body}
       </Link>
     );
   }

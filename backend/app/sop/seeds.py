@@ -305,7 +305,7 @@ def _build_preview(rows: Sequence[Sequence[object]], layout: SheetLayout) -> lis
     return found
 
 
-def _layout_out(layout: SheetLayout) -> LayoutOut:
+def _build_layout_out(layout: SheetLayout) -> LayoutOut:
     data = layout.to_json()
     return LayoutOut(header_row=layout.header_row, columns=data["columns"], step_more=data["step_more"])  # type: ignore[arg-type]
 
@@ -315,7 +315,7 @@ async def preview_sheet(data: bytes, file_name: str) -> SheetPreviewOut:
     rows = await load_sheet_rows(data)
     layout = detect_sheet_layout(rows)
     return SheetPreviewOut(
-        file_name=file_name, sha256=hashlib.sha256(data).hexdigest(), layout=_layout_out(layout),
+        file_name=file_name, sha256=hashlib.sha256(data).hexdigest(), layout=_build_layout_out(layout),
         headers={get_column_letter(column): text for column, text in layout.headers.items()},
         preview=_build_preview(rows, layout), issues=list_layout_issues(layout), required_roles=list(REQUIRED_ROLES), n_rows=len(read_answer_rows(rows, layout)),
     )
@@ -640,7 +640,7 @@ def _build_rows(answers: Sequence[_Answer], default_justification: str) -> tuple
     )
 
 
-def _target_set(answers: Sequence[_Answer]) -> frozenset[tuple[str, int | None]]:
+def _build_target_set(answers: Sequence[_Answer]) -> frozenset[tuple[str, int | None]]:
     return frozenset((hit.kind, hit.node_id) for hit in _merge_targets([hit for answer in answers for hit in answer.hits]))
 
 
@@ -657,9 +657,9 @@ def plan_seed_rows(answers: Sequence[_Answer], default_justification: str) -> di
         for answer in found:
             if answer.source[0] == SOURCE_LINE:
                 by_line.setdefault(answer.source, []).append(answer)
-        line_sets = {key: _target_set(items) for key, items in by_line.items()}
+        line_sets = {key: _build_target_set(items) for key, items in by_line.items()}
         if whole:
-            group_set = _target_set(whole)
+            group_set = _build_target_set(whole)
             planned[(SOURCE_GROUP, group_id)] = _build_rows(whole, default_justification)
             for key, items in by_line.items():
                 if line_sets[key] != group_set:

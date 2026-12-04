@@ -272,3 +272,7 @@
 ## 2026-12-04 — 후속 B7 — AI 색인 · 쌓기 경합
 
 - 검토 1차 (2)(3)(4) · 2차 (7). 짓기 차례 `_BUILD_SEQ`, 쌓기는 묶음마다 프로세스 안 `asyncio.Lock`(단일 워커 전제 — 문서에 적음), 낡은 색인은 잠금 밖에서 `wait_for_rebuild()` 뒤 해시를 다시 냄(검토 막음: 처음 고침의 'pending만 답함'은 화면을 깨우는 길이 없어 멈췄다).
+
+## 2026-12-04 — 후속 B7 — 검토 작은 것
+
+- 검토 1차 (1)(5)(6) · 2차 (1)(8). revision 건너뜀은 `assign-model.hasRevisionGap`(안전망 — 내 쓰기만 보내면 거의 안 생김), 이름 셋을 동사로(`_build_layout_out` · `_build_target_set` · `find_top_k_indices`).
