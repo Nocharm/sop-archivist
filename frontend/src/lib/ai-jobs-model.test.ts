@@ -62,6 +62,7 @@ describe("ai jobs model", () => {
     ]);
     expect(getBundleSignature(data(...list), 1)).toBe("1:0:1:0:0:0");
     expect(getBundleSignature(null, 1)).toBe("0:0:0:0:0:0");
+    expect(getBundleSignature(data(...list, { ...request("eval", 1, { running: 5 }, false), kind: "rank_eval" }), 1)).toBe("1:0:1:0:0:0");
     expect(getTopError(request("e", 1, { failed: 3 }, true, { timeout: 1, invalid_reply: 2 }))).toBe("invalid_reply");
   });
 
