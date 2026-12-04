@@ -1,4 +1,4 @@
-// 묶음 아이콘 판(N6-R5) - 이름을 적어 저장하면 서버 판(응답)을 그대로 그려 이름 없는 수가 준다. 제안 단추는 그 이름을 이 묶음 이름으로 보낸다.
+// 묶음 아이콘 판(N6-R5) - 이름 칸(공용 편집 칸)에 적고 Enter를 누르면 서버 판(응답)을 그대로 그려 이름 없는 수가 준다. 제안 단추는 그 이름을 이 묶음 이름으로 보낸다.
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
@@ -50,8 +50,10 @@ describe("IconBoard", () => {
     await flush();
     expect(host.querySelector('[data-testid="icons-board"]')?.getAttribute("data-unnamed")).toBe("2");
 
-    typeInto(host.querySelector<HTMLInputElement>(`[data-testid="icons-kind-${A}-input"]`)!, "안전");
-    await act(async () => host.querySelector<HTMLButtonElement>(`[data-testid="icons-kind-${A}-save"]`)!.click());
+    const nameInput = host.querySelector<HTMLInputElement>(`[data-testid="icons-kind-${A}-name"]`)!;
+    act(() => nameInput.focus()); // 떠나는(blur) 저장은 포커스가 있어야 불린다
+    typeInto(nameInput, "안전");
+    act(() => nameInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
     await flush();
 
     expect(api.putBundleIconName).toHaveBeenCalledWith(7, A, 5, { name_ko: "안전", name_en: "" });

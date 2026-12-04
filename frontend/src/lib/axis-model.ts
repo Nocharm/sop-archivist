@@ -24,11 +24,12 @@ export function parseIdStrings(values: readonly string[]): number[] {
 }
 
 /**
- * 공장 칸이 "아직 고르지 않음"인가 - As-is이고 사람이 저장한 적이 없고 고른 공장이 없다. 이때 트리거는 Choose plant가 되고,
- * "공통"을 눌러 저장하면 사람이 저장한 것이 되어 Common으로 바뀐다. To-be는 비어 있으면 늘 "공통"이다.
+ * 사람이 "값 없음(Common)"을 골라 저장했다 - 칸에 Common이 보인다. 그 밖의 빈 칸은 아직 안 정한 칸이라 흐린 "+ Plant" · "+ Instrument"다
+ * (꼭 채울 칸이 아니다 - D27). 안 정한 As-is 수의 판정은 서버가 한다(`axis_undecided_asis`).
  */
-export function isPlantUnpicked(document: Pick<SopDocument, "side">, axis: DocumentAxis): boolean {
-  return document.side === "asis" && axis.source !== "human" && axis.plants.length === 0;
+export function isCommonChosen(axis: DocumentAxis, kind: AxisKind): boolean {
+  const picked = kind === "plant" ? axis.plants : axis.instruments;
+  return picked.length === 0 && axis.source === "human";
 }
 
 /** 값 없음을 사람이 골랐다(저장했다) - 공통 항목의 체크 */
