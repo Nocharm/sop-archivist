@@ -12,7 +12,7 @@ import { showToast } from "@/components/ui/toast";
 import { humanizeApiError } from "@/lib/api-errors";
 import { importSeedSheet, SEED_ROLES, type SeedBundle, type SeedImportResult, type SeedLayout, type SeedRole, type SheetPreview } from "@/lib/api-seeds";
 import { useI18n } from "@/lib/i18n";
-import { buildColumnOptions, describeIssue, IMPORT_COUNT_KEYS, NO_COLUMN, pickFirstValue, setRoleColumn, WARN_COUNT_KEYS } from "@/lib/seeds-model";
+import { buildColumnOptions, describeIssue, IMPORT_COUNT_KEYS, listLayoutIssues, NO_COLUMN, pickFirstValue, setRoleColumn, WARN_COUNT_KEYS } from "@/lib/seeds-model";
 import { BUTTON_PRIMARY, BUTTON_SECONDARY } from "@/lib/ui-classes";
 
 export interface PickedSheet {
@@ -123,7 +123,7 @@ export function SeedImportModal({ seed, sheet, onClose, onImported }: SeedImport
               {t("admin.seeds.headerRow", { row: layout.header_row ?? 0, rows: preview.n_rows })}
             </p>
           )}
-          {preview.issues.map((issue) => (
+          {listLayoutIssues(layout, preview.issues).map((issue) => (
             <InlineNotice key={issue} testId={`seeds-issue-${issue}`} tone="error">
               {describeIssue(issue, t)}
             </InlineNotice>
