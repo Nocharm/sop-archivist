@@ -64,6 +64,14 @@ def touches_mappings(node: ast.AST) -> bool:
     return isinstance(node, ast.Constant) and isinstance(node.value, str) and re.search(r"\b(?:into|update|from)\s+mappings\b", node.value, re.I) is not None
 
 
+def imports_external_model_sdk(node: ast.AST) -> bool:
+    """An external model vendor SDK imported (anthropic · openai)."""
+    vendors = {"anthropic", "openai"}
+    if isinstance(node, ast.Import):
+        return any(alias.name.split(".")[0] in vendors for alias in node.names)
+    return isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] in vendors
+
+
 def raises_http_exception(node: ast.AST) -> bool:
     return isinstance(node, ast.Call) and ast.unparse(node.func).endswith("HTTPException")
 
@@ -94,6 +102,13 @@ def test_ai_calls_go_through_the_recorded_wrapper() -> None:
     # call_ai_recorded leaves one ai_usage_events row per call, failures included.
     found = _find(uses_call_ai, APP.rglob("*.py"), frozenset({"app/ai_client.py", "app/ai_usage.py"}))
     assert found == [], f"Call AI through app.ai_usage.call_ai_recorded, not call_ai: {found}"
+
+
+def test_app_calls_no_external_model() -> None:
+    # AI goes only to the in-house model (OpenAI-compatible HTTP in app/ai_client.py). The Claude relay for local tests is
+    # scripts/claude_ai_proxy.py, outside the app, with anthropic only in requirements-dev.txt.
+    found = _find(imports_external_model_sdk, APP.rglob("*.py"))
+    assert found == [], f"Keep vendor model SDKs out of app/ — point AI_BASE_URL at scripts/claude_ai_proxy.py for local tests: {found}"
 
 
 def test_ai_compute_holds_no_db_session() -> None:
@@ -143,6 +158,8 @@ def test_noqa_comments_give_a_reason() -> None:
         (touches_mappings, "from app.sop.models import AiSuggestion, Mapping", "from app.sop.models import AiSuggestion"),
         (touches_mappings, "from app.sop.mappings import save_mappings", "from collections.abc import Mapping"),
         (touches_mappings, "text('INSERT INTO mappings (id) VALUES (1)')", "text('INSERT INTO ai_suggestions (id) VALUES (1)')"),
+        (imports_external_model_sdk, "from anthropic import AsyncAnthropic", "from app.ai_client import call_ai"),
+        (imports_external_model_sdk, "import openai.types", "import operator"),
         (raises_http_exception, "raise HTTPException(409, 'taken')", "raise_rule(409, 'taken')"),
         (logs_with_traceback, "logger.exception('job failed')", "logger.error('job failed: %s', type(exc).__name__)"),
     ],

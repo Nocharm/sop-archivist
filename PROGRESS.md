@@ -207,3 +207,8 @@
 ## 2026-12-04 — 실사례 문서를 대외비로 다루지 않는다(규칙)
 
 - 사용자 결정: 개발 스택 :4444는 사내 서버라 실제 문서를 올려도 되고, 실사례 문서(인계 `02-real-cases` · 실사례 docx · 정답표 · 템플릿)는 진짜 정보를 가린 자료라 다른 문서와 똑같이 쓴다 — 루트 CLAUDE.md · 명세 G11 · `gitlab-runner.md` · `v2-seed.md` · 할 일 문서 · 장부를 고침. 실서버 IP · 호스트명 · 시크릿 금지와 운영 덤프 대외비는 그대로.
+
+## 2026-12-04 — 로컬 시험용 Claude 중계
+
+- 가짜 AI는 배선만 보여 줘, 사내 GLM-5.3 자리에 실제 모델(기본 `claude-sonnet-5-5`, 사용자 결정)을 끼워 AI 경로의 답 품질을 로컬에서 보려고 `backend/scripts/claude_ai_proxy.py`(OpenAI 호환 → Messages API, 127.0.0.1:9998)를 둠. 앱 코드는 그대로 두고 `AI_BASE_URL`만 바꾼다 — "AI는 사내 모델로만" 원칙은 앱 안에서 지키고, 외부 호출은 개발 전용 스크립트 하나에 가둠(`anthropic`은 requirements-dev에만, `test_app_calls_no_external_model`이 `app/`의 벤더 SDK import를 막는다).
+- 옮김: reasoning low/high/생략 → effort low/medium/high, json_object → "JSON 하나만" 시스템 글 + 울타리 벗기기, 429·529 → 503(backend가 5xx만 다시 시도), 임베딩 501. 거절은 서버 쪽 대체(`fallbacks: "default"`)로 넘기고 `CLAUDE_PROXY_FALLBACKS=0`으로 끈다. 합성 자료 전용.

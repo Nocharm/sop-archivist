@@ -2,4 +2,5 @@
 pytest==9.0.3
 pytest-xdist==3.8.0  # 시험을 프로세스 여럿으로 나눠 돌린다(-n auto) — 작업자마다 DB 파일이 따로다(conftest)
 ruff==0.15.16
+anthropic==2.17.0  # 로컬 시험용 Claude 중계(scripts/claude_ai_proxy.py) 전용 — 운영 이미지(requirements.txt)에 넣지 않는다, AI는 사내 모델로만
 python-docx==1.2.0  # 합성 DOCX 생성(scripts/synthetic_docx.py) — 테스트·로컬 데모 시드 전용
