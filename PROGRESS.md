@@ -244,3 +244,7 @@
 ## 2026-12-04 — 후속 B6 — 앱 로거 INFO
 
 - `configure_timing_log`가 `app`에 INFO + StreamHandler를 한 번만, `app.timing`은 propagate False. `logger.info` 11곳 G10 감사 — 원문 · 참고 매핑표 글 · AI 원문 없음.
+
+## 2026-12-04 — 후속 B8 — 같은 라벨 다음 행은 이어짐
+
+- `_WiReader._last_line`(바로 앞 라벨 행)과 같은 라벨이면 앞 마디를 잇는다 — 단계 · Chapter · Key Point 행에서 초기화, 세로 병합 `_merged_until`은 그대로. 범용 규칙(U19), 특정 문서 · 그림 행을 겨냥하지 않음.
