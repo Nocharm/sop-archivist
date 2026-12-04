@@ -1,6 +1,7 @@
 // 문서 줄 하나 - 상태 칩 · 번호 · 판 · 종류(To-be만) · 줄 끝 단추(Assign에서 열기 · 원본 보기 · 문단 Excel · 지우기), 제목, 파일 이름과 경고 칩 · 템플릿 점수(N05, To-be만) · 공장/기기 칸(N07).
 // 칸은 떠나거나 Enter를 누르면 저장한다(CommitInput). 고치지 않는 칸인 파일 이름은 그 문서를 연 Assign으로 가는 링크다.
 // 받지 않았거나 실패한 파일은 까닭과 지우기만 보인다(Assign에서 열기는 꺼진 채).
+// 틀(D27): 문서(.doc-main) | Plant | Instrument(.doc-axis, 열 폭 고정) | 줄 끝 단추(.doc-acts) - 좁은 칸에서는 Plant · Instrument가 아래 줄이다(components.css).
 "use client";
 
 import { FileSpreadsheet, FileText, ListTree, Trash2, TriangleAlert } from "lucide-react";
@@ -52,51 +53,86 @@ export function DocumentRow({ document, assignHref, canWrite, axisValues, canMan
   });
 
   return (
-    <li className="doc-row" data-testid={`documents-row-${id}`} data-status={document.status}>
-      <div className="flex min-w-0 items-center gap-1.5">
-        <span className={`pill ${STATUS_TONE[document.status]} flex-none`} data-testid={`documents-row-${id}-status`}>
-          {t(`documents.status.${document.status}`)}
-        </span>
-        {isReady ? (
-          <>
-            <CommitInput
-              value={document.doc_no}
-              testId={`documents-row-${id}-number`}
-              className={`${FIELD} w-36 font-mono`}
-              placeholder={t("documents.col.number")}
-              ariaLabel={t("documents.col.number")}
-              maxLength={DOC_NO_MAX}
-              disabled={!canWrite}
-              onCommit={(doc_no) => onSave({ doc_no })}
-            />
-            <CommitInput
-              value={document.version}
-              testId={`documents-row-${id}-version`}
-              className={`${FIELD} w-16 tabular-nums`}
-              placeholder={t("documents.col.version")}
-              ariaLabel={t("documents.col.version")}
-              maxLength={DOC_VERSION_MAX}
-              disabled={!canWrite}
-              onCommit={(version) => onSave({ version })}
-            />
-            {document.side === "tobe" && (
-              <Select<DocKind>
-                testId={`documents-row-${id}-kind`}
-                ariaLabel={t("documents.col.kind")}
-                size="sm"
-                value={document.kind}
-                disabled={!canWrite}
-                options={DOC_KINDS.map((kind) => ({ value: kind, label: t(`documents.kind.${kind}`) }))}
-                onChange={(kind) => void onSave({ kind })}
-              />
-            )}
-          </>
-        ) : (
-          <span className="min-w-0 flex-1 text-xs text-danger" data-testid={`documents-row-${id}-reason`}>
-            {reasonKey ? t(reasonKey) : ""}
+    <li className="doc-row" data-testid={`documents-row-${id}`} data-status={document.status} data-ready={isReady ? "" : undefined}>
+      <div className="doc-main">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className={`pill ${STATUS_TONE[document.status]} flex-none`} data-testid={`documents-row-${id}-status`}>
+            {t(`documents.status.${document.status}`)}
           </span>
+          {isReady ? (
+            <>
+              <CommitInput
+                value={document.doc_no}
+                testId={`documents-row-${id}-number`}
+                className={`${FIELD} w-36 font-mono`}
+                placeholder={t("documents.col.number")}
+                ariaLabel={t("documents.col.number")}
+                maxLength={DOC_NO_MAX}
+                disabled={!canWrite}
+                onCommit={(doc_no) => onSave({ doc_no })}
+              />
+              <CommitInput
+                value={document.version}
+                testId={`documents-row-${id}-version`}
+                className={`${FIELD} w-16 tabular-nums`}
+                placeholder={t("documents.col.version")}
+                ariaLabel={t("documents.col.version")}
+                maxLength={DOC_VERSION_MAX}
+                disabled={!canWrite}
+                onCommit={(version) => onSave({ version })}
+              />
+              {document.side === "tobe" && (
+                <Select<DocKind>
+                  testId={`documents-row-${id}-kind`}
+                  ariaLabel={t("documents.col.kind")}
+                  size="sm"
+                  className="flex-none"
+                  value={document.kind}
+                  disabled={!canWrite}
+                  options={DOC_KINDS.map((kind) => ({ value: kind, label: t(`documents.kind.${kind}`) }))}
+                  onChange={(kind) => void onSave({ kind })}
+                />
+              )}
+            </>
+          ) : (
+            <span className="min-w-0 flex-1 text-xs text-danger" data-testid={`documents-row-${id}-reason`}>
+              {reasonKey ? t(reasonKey) : ""}
+            </span>
+          )}
+        </div>
+        {isReady && (
+          <CommitInput
+            value={document.title}
+            testId={`documents-row-${id}-title`}
+            className={`${FIELD} w-full`}
+            placeholder={t("documents.col.title")}
+            ariaLabel={t("documents.col.title")}
+            maxLength={DOC_TITLE_MAX}
+            disabled={!canWrite}
+            onCommit={(title) => onSave({ title })}
+          />
         )}
-        <span className="flex-1" />
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 px-1.5">
+          {isReady ? (
+            <Link href={assignHref} className="doc-file-link min-w-0 max-w-full" data-testid={`documents-row-${id}-file-link`}>
+              <Truncate text={document.file_name} className="min-w-0 max-w-full text-xs" testId={`documents-row-${id}-file`} revealOnFocus />
+            </Link>
+          ) : (
+            <Truncate text={document.file_name} className="min-w-0 max-w-full text-xs text-ink-3" testId={`documents-row-${id}-file`} />
+          )}
+          {chips.map((chip) => (
+            <Tooltip key={chip.key} label={chip.tip}>
+              <span className="pill warn" tabIndex={0} data-testid={`documents-row-${id}-warning-${chip.kind}`}>
+                <TriangleAlert size={12} strokeWidth={1.5} aria-hidden />
+                {chip.label}
+                {chip.count && <span className="tabular-nums">· {chip.count}</span>}
+              </span>
+            </Tooltip>
+          ))}
+          {isReady && document.side === "tobe" && <TemplateCell document={document} />}
+        </div>
+      </div>
+      <div className="doc-acts">
         {/* 줄 끝 단추 - 문서로 가는 것(Assign에서 열기 · 원본 보기)이 앞, 받기 · 지우기가 뒤 */}
         <MorphButton icon={ListTree} label={t("documents.openInAssign")} testId={`documents-row-${id}-open-assign`} disabled={!isReady} onClick={() => navigate(assignHref)} />
         {isReady && onOriginal && <MorphButton icon={FileText} label={t("original.open")} testId={`documents-row-${id}-original`} onClick={onOriginal} />}
@@ -105,42 +141,7 @@ export function DocumentRow({ document, assignHref, canWrite, axisValues, canMan
         )}
         {canWrite && <MorphButton icon={Trash2} label={t("documents.delete")} tone="danger" testId={`documents-row-${id}-delete`} onClick={onDelete} />}
       </div>
-      {isReady && (
-        <CommitInput
-          value={document.title}
-          testId={`documents-row-${id}-title`}
-          className={`${FIELD} w-full`}
-          placeholder={t("documents.col.title")}
-          ariaLabel={t("documents.col.title")}
-          maxLength={DOC_TITLE_MAX}
-          disabled={!canWrite}
-          onCommit={(title) => onSave({ title })}
-        />
-      )}
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5 px-1.5">
-        {isReady ? (
-          <Link href={assignHref} className="doc-file-link min-w-0 max-w-full" data-testid={`documents-row-${id}-file-link`}>
-            <Truncate text={document.file_name} className="min-w-0 max-w-full text-xs" testId={`documents-row-${id}-file`} revealOnFocus />
-          </Link>
-        ) : (
-          <Truncate text={document.file_name} className="min-w-0 max-w-full text-xs text-ink-3" testId={`documents-row-${id}-file`} />
-        )}
-        {chips.map((chip) => (
-          <Tooltip key={chip.key} label={chip.tip}>
-            <span className="pill warn" tabIndex={0} data-testid={`documents-row-${id}-warning-${chip.kind}`}>
-              <TriangleAlert size={12} strokeWidth={1.5} aria-hidden />
-              {chip.label}
-              {chip.count && <span className="tabular-nums">· {chip.count}</span>}
-            </span>
-          </Tooltip>
-        ))}
-        {isReady && (
-          <>
-            {document.side === "tobe" && <TemplateCell document={document} />}
-            <AxisCell document={document} values={axisValues} canWrite={canWrite} canManage={canManageAxis} onSave={(change) => onSave(change)} />
-          </>
-        )}
-      </div>
+      {isReady && <AxisCell document={document} values={axisValues} canWrite={canWrite} canManage={canManageAxis} onSave={(change) => onSave(change)} />}
     </li>
   );
 }

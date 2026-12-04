@@ -29,9 +29,14 @@ interface MultiSelectProps<V extends string> {
   isCommonPicked?: boolean;
   disabled?: boolean;
   className?: string;
+  /** "field" = 편집 칸 모양(평소 글만, 호버 때 테두리 + ▾ — `edit-field.tsx`). 기본은 Select와 같은 트리거 */
+  appearance?: "select" | "field";
+  /** field 모양에서 비어 있음이 아직 안 정한 칸이다 - 흐린 글(예: "+ Plant") */
+  isPlaceholder?: boolean;
 }
 
-export function MultiSelect<V extends string>({ values, options, onChange, testId, ariaLabel, allLabel, clearLabel, commonLabel, isCommonPicked = false, disabled = false, className = "" }: MultiSelectProps<V>) {
+export function MultiSelect<V extends string>({ values, options, onChange, testId, ariaLabel, allLabel, clearLabel, commonLabel, isCommonPicked = false, disabled = false, className = "", appearance = "select", isPlaceholder = false }: MultiSelectProps<V>) {
+  const isField = appearance === "field";
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listId = useId();
@@ -62,15 +67,17 @@ export function MultiSelect<V extends string>({ values, options, onChange, testI
         data-testid={testId}
         data-count={picked.length}
         disabled={disabled}
-        className={`select-trigger sm ${className}`}
+        className={isField ? `ef ef-pick ${className}` : `select-trigger sm ${className}`}
+        data-edit-field={isField ? "" : undefined}
+        data-empty={isField && picked.length === 0 && isPlaceholder ? "" : undefined}
         onClick={() => setOpen((current) => !current)}
         onKeyDown={handleTriggerKeyDown}
       >
-        <span className="select-value">
+        <span className={isField ? "ef-text" : "select-value"}>
           {picked.length === 0 ? allLabel : picked[0].label}
           {picked.length > 1 && <span className="ml-1 tabular-nums text-ink-3">+{picked.length - 1}</span>}
         </span>
-        <ChevronDown size={14} strokeWidth={1.5} className="select-chevron" aria-hidden />
+        <ChevronDown size={14} strokeWidth={1.5} className={isField ? "ef-caret" : "select-chevron"} aria-hidden />
       </button>
       {open && (
         <Menu anchorRef={triggerRef} onClose={() => setOpen(false)} testId={`${testId}-list`} role="listbox" matchAnchorWidth id={listId} label={ariaLabel}>

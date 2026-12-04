@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { AxisValue } from "./api-axis";
 import type { DocumentAxis } from "./api-documents";
-import { buildAddValueHref, buildAxisOptions, getSourceIcon, hasUnlistedRaw, isCommonPicked, isPlantUnpicked, parseIdStrings, toIdStrings } from "./axis-model";
+import { buildAddValueHref, buildAxisOptions, getSourceIcon, hasUnlistedRaw, isCommonChosen, isCommonPicked, parseIdStrings, toIdStrings } from "./axis-model";
 
 const values: AxisValue[] = [
   { id: 1, kind: "plant", name: "Plant A", aliases: ["PA"], active: true },
@@ -29,15 +29,12 @@ describe("id strings", () => {
 });
 
 describe("plant state", () => {
-  it("is unpicked for an As-is nobody saved, whatever the source", () => {
-    expect(isPlantUnpicked({ side: "asis" }, empty)).toBe(true);
-    expect(isPlantUnpicked({ side: "asis" }, { ...empty, source: "title", instruments: [{ id: 3, name: "Instrument X" }] })).toBe(true);
-  });
-
-  it("is picked once a person saved, or when a plant is chosen, and never for To-be", () => {
-    expect(isPlantUnpicked({ side: "asis" }, { ...empty, source: "human" })).toBe(false);
-    expect(isPlantUnpicked({ side: "asis" }, { ...empty, plants: [{ id: 1, name: "Plant A" }], source: "title" })).toBe(false);
-    expect(isPlantUnpicked({ side: "tobe" }, empty)).toBe(false);
+  it("shows Common only when a person saved an empty list; any other empty cell is the dim optional one", () => {
+    expect(isCommonChosen({ ...empty, source: "human" }, "plant")).toBe(true);
+    expect(isCommonChosen({ ...empty, source: "human" }, "instrument")).toBe(true);
+    expect(isCommonChosen(empty, "plant")).toBe(false);
+    expect(isCommonChosen({ ...empty, source: "title" }, "plant")).toBe(false);
+    expect(isCommonChosen({ ...empty, source: "human", plants: [{ id: 1, name: "Plant A" }] }, "plant")).toBe(false);
   });
 
   it("marks Common as picked when a person saved an empty list (To-be is common by default)", () => {

@@ -43,6 +43,14 @@ class MemberOut(BaseModel):
     active: bool
 
 
+class MemberNameOut(BaseModel):
+    """카드가 멤버를 이름으로 보이는 데 쓰는 줄인 꼴 — 이름이 비면 화면이 login_id로 돌아선다."""
+
+    login_id: str
+    name: str
+    korean_name: str
+
+
 class BundleListItem(BaseModel):
     id: int
     code: str
@@ -54,6 +62,7 @@ class BundleListItem(BaseModel):
     n_tobe_docs: int
     progress: ProgressOut
     updated_at: KstDatetime
+    member_names: list[MemberNameOut]  # owner 먼저, 그 안에서는 login_id 순 — Bundle 카드의 멤버 줄
 
 
 class BundleOut(BundleListItem):
@@ -96,11 +105,30 @@ async def load_bundle_counts(session: AsyncSession, bundle_ids: Collection[int])
     return counts
 
 
-def _build_list_item(bundle: Bundle, my_role: str | None, counts: BundleCounts) -> BundleListItem:
+async def load_member_names(session: AsyncSession, bundle_ids: Collection[int]) -> dict[int, list[MemberNameOut]]:
+    """묶음별 구성원 이름 — 목록이 질의 하나로 읽는다. 순서는 load_members와 같다(owner 먼저, login_id 순)."""
+    names: dict[int, list[MemberNameOut]] = {bundle_id: [] for bundle_id in bundle_ids}
+    if not names:
+        return names
+    rows = await session.execute(
+        select(BundleMember.bundle_id, BundleMember.login_id, Employee.name, Employee.korean_name)
+        .outerjoin(Employee, Employee.login_id == BundleMember.login_id)
+        .where(BundleMember.bundle_id.in_(list(names)))
+        .order_by(BundleMember.bundle_id, BundleMember.role.desc(), BundleMember.login_id)
+    )
+    for bundle_id, login_id, name, korean_name in rows:
+        names[bundle_id].append(MemberNameOut(login_id=login_id, name=name or "", korean_name=korean_name or ""))
+    return names
+
+
+def _build_list_item(
+    bundle: Bundle, my_role: str | None, counts: BundleCounts, member_names: list[MemberNameOut]
+) -> BundleListItem:
     return BundleListItem(
         id=bundle.id, code=bundle.code, title=bundle.title, output_lang=bundle.output_lang, my_role=my_role,
         n_asis_docs=counts.n_asis_docs, n_tobe_docs=counts.n_tobe_docs,
         progress=ProgressOut(groups=counts.groups, assigned=counts.assigned), updated_at=bundle.updated_at,
+        member_names=member_names,
     )
 
 
@@ -123,7 +151,8 @@ async def list_visible_bundles(session: AsyncSession, login_id: str) -> list[Bun
     permissions = (await get_effective_access(session, login_id)).permissions
     rows = (await session.execute(_build_visible_query(login_id, permissions))).all()
     counts = await load_bundle_counts(session, [bundle.id for bundle, _ in rows])
-    return [_build_list_item(bundle, my_role, counts[bundle.id]) for bundle, my_role in rows]
+    member_names = await load_member_names(session, [bundle.id for bundle, _ in rows])
+    return [_build_list_item(bundle, my_role, counts[bundle.id], member_names[bundle.id]) for bundle, my_role in rows]
 
 
 async def list_visible_bundle_ids(session: AsyncSession, login_id: str) -> set[int]:
@@ -161,7 +190,9 @@ async def build_bundle_out(session: AsyncSession, bundle: Bundle, login_id: str)
     n_documents = await session.scalar(select(func.count()).select_from(Document).where(Document.bundle_id == bundle.id)) or 0
     n_mappings = await session.scalar(select(func.count()).select_from(Mapping).where(Mapping.bundle_id == bundle.id)) or 0
     return BundleOut(
-        **_build_list_item(bundle, my_role, counts).model_dump(),
+        **_build_list_item(
+            bundle, my_role, counts, [MemberNameOut(login_id=m.login_id, name=m.name, korean_name=m.korean_name) for m in members]
+        ).model_dump(),
         default_justification=bundle.default_justification, members=members, revision=bundle.revision,
         can_manage_members=is_manager, can_delete=is_manager, n_documents=n_documents, n_mappings=n_mappings,
     )

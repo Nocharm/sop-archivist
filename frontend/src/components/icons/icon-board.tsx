@@ -1,4 +1,4 @@
-// 묶음 아이콘 판(N6-R5) - 이름 없는 아이콘 종류를 나온 수가 많은 차례로 보이고 묶음 출력 언어로 이름을 붙인다. 이름을 저장하면 그 묶음의
+// 묶음 아이콘 판(N6-R5) - 이름 없는 아이콘 종류를 나온 수가 많은 차례로 보이고 묶음 출력 언어로 이름을 붙인다(이름 칸은 공용 편집 칸 - D26: Enter = 저장하고 다음 이름으로, 비우면 지움). 이름을 저장하면 그 묶음의
 // 같은 그림이 모두 따라간다(서버가 읽을 때 이름을 싣는다). 이름 있는 종류는 아래에 접어 두고 거기서도 고친다(사전 이름은 묶음 이름으로 덮는다).
 // 다른 묶음에서 붙인 이름은 제안으로만 보이고 누르면 이 묶음의 이름으로 저장한다. 판은 /bundles/[id]/icons와 배정 화면의 창이 함께 쓴다.
 "use client";
@@ -8,6 +8,7 @@ import { useState } from "react";
 
 import { IconPicture } from "@/components/assign/icon-chip";
 import { InlineNotice } from "@/components/inline-notice";
+import { EditText } from "@/components/ui/edit-field";
 import { EmptyState } from "@/components/ui/empty-state";
 import { showToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
@@ -75,7 +76,7 @@ export function IconBoard({ bundleId, lang, canWrite, onChanged }: IconBoardProp
           {t("icons.allNamed")}
         </InlineNotice>
       ) : (
-        <ul className="grid gap-2" data-testid="icons-unnamed">
+        <ul className="grid gap-2" data-edit-scope="" data-testid="icons-unnamed">
           {unnamed.map((kind) => (
             <IconKindRow key={kind.md5} kind={kind} lang={lang} canWrite={canWrite} t={t} onSave={(input) => save(kind, input)} />
           ))}
@@ -88,7 +89,7 @@ export function IconBoard({ bundleId, lang, canWrite, onChanged }: IconBoardProp
             {t("icons.named", { n: named.length })}
           </button>
           {isNamedOpen && (
-            <ul className="grid gap-2" data-testid="icons-named">
+            <ul className="grid gap-2" data-edit-scope="" data-testid="icons-named">
               {named.map((kind) => (
                 <IconKindRow key={kind.md5} kind={kind} lang={lang} canWrite={canWrite} t={t} onSave={(input) => save(kind, input)} />
               ))}
@@ -112,72 +113,42 @@ function IconKindRow({ kind, lang, canWrite, t, onSave }: IconKindRowProps) {
   const other = lang === "ko" ? "en" : "ko";
   const ownName = lang === "ko" ? kind.name_ko : kind.name_en;
   const otherName = lang === "ko" ? kind.name_en : kind.name_ko;
-  // 이름 있는 종류는 지금 이름(사전 이름이면 그것)을 처음 값으로 - 고치면 묶음 이름이 된다
-  const [draft, setDraft] = useState(ownName || (kind.source === "dictionary" ? (kind.name ?? "") : ""));
-  const [otherDraft, setOtherDraft] = useState(otherName);
+  // 이름 있는 종류는 지금 이름(사전 이름이면 그것)이 처음 값 - 고치면 묶음 이름이 된다. 비우면 묶음 이름을 지운다
+  const shownName = ownName || kind.name || "";
+  const ownValue = ownName || (kind.source === "dictionary" ? (kind.name ?? "") : "");
   const [isOtherOpen, setIsOtherOpen] = useState(otherName !== "");
-  const [isSaving, setIsSaving] = useState(false);
-  const input = buildIconNameInput(lang, draft, otherDraft);
-  const isEmpty = input.name_ko === "" && input.name_en === "";
   const testBase = `icons-kind-${kind.md5}`;
 
-  async function submit(next: IconNameInput) {
-    setIsSaving(true);
-    await onSave(next);
-    setIsSaving(false);
-  }
-
   return (
-    <li className="grid gap-2 rounded-[var(--r-2)] border border-line p-3" data-testid={testBase} data-named={kind.name !== null ? "" : undefined}>
+    <li className="grid gap-1 rounded-[var(--r-2)] border border-line px-3 py-2" data-testid={testBase} data-named={kind.name !== null ? "" : undefined}>
       <div className="flex flex-wrap items-center gap-3">
         <IconTile bundleKind={kind} />
-        <div className="grid min-w-0 flex-1 gap-0.5">
-          <span className="flex flex-wrap items-center gap-2 text-sm">
-            <b className={kind.name === null ? "font-medium text-ink-3" : "font-medium"} data-testid={`${testBase}-name`}>
-              {kind.name ?? t("icons.unnamed")}
-            </b>
-            <span className="tabular-nums text-ink-3">{t("icons.count", { n: kind.count })}</span>
-            {kind.source !== null && <span className="tag">{t(`icons.source.${kind.source}`)}</span>}
-          </span>
+        <div className="grid min-w-0 flex-1 gap-0.5 sm:grid-cols-[minmax(160px,320px)_minmax(0,1fr)] sm:items-center sm:gap-3">
+          <EditText
+            value={shownName}
+            testId={`${testBase}-name`}
+            placeholder={t("icons.nameThis")}
+            ariaLabel={t(`bundles.lang.${lang}`)}
+            maxLength={NAME_MAX}
+            disabled={!canWrite}
+            // 묶음 이름이 없는(사전 이름만 있는) 종류는 비워도 지울 것이 없다 - API도 토스트도 없이 칸만 사전 이름으로 돌린다(false)
+            onCommit={(next) => (next === "" && kind.source !== "bundle" ? Promise.resolve(false) : onSave(buildIconNameInput(lang, next, otherName)))}
+          />
           <span className="truncate text-xs text-ink-3" data-testid={`${testBase}-places`}>
             {kind.places.join(" · ")}
           </span>
         </div>
-        {canWrite && (
-          <form
-            className="flex flex-wrap items-center gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!isEmpty && !isSaving) void submit(input);
-            }}
-          >
-            <input
-              className="asg-field w-44"
-              data-testid={`${testBase}-input`}
-              aria-label={t(`bundles.lang.${lang}`)}
-              placeholder={t("icons.namePlaceholder")}
-              maxLength={NAME_MAX}
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-            />
-            <button type="submit" className="btn" data-testid={`${testBase}-save`} disabled={isEmpty || isSaving}>
-              {t("icons.save")}
-            </button>
-            {kind.source === "bundle" && (
-              <button type="button" className="btn ghost" data-testid={`${testBase}-clear`} disabled={isSaving} onClick={() => void submit({ name_ko: "", name_en: "" })}>
-                {t("icons.clear")}
-              </button>
-            )}
-          </form>
-        )}
+        <span className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="tabular-nums text-ink-3">{t("icons.count", { n: kind.count })}</span>
+          {kind.source !== null && <span className="tag">{t(`icons.source.${kind.source}`)}</span>}
+        </span>
       </div>
       {canWrite && kind.suggestion !== null && (
         <button
           type="button"
           className="w-fit text-left text-xs text-accent underline"
           data-testid={`${testBase}-suggestion`}
-          disabled={isSaving}
-          onClick={() => void submit({ name_ko: kind.suggestion?.name_ko ?? "", name_en: kind.suggestion?.name_en ?? "" })}
+          onClick={() => void onSave({ name_ko: kind.suggestion?.name_ko ?? "", name_en: kind.suggestion?.name_en ?? "" })}
         >
           {t("icons.suggestion", { name: kind.suggestion.name })} — {t("icons.useSuggestion")}
         </button>
@@ -188,15 +159,16 @@ function IconKindRow({ kind, lang, canWrite, t, onSave }: IconKindRowProps) {
             {t("icons.otherLang", { lang: t(`bundles.lang.${other}`) })}
           </button>
           {isOtherOpen && (
-            <input
-              className="asg-field w-44"
-              data-testid={`${testBase}-other-input`}
-              aria-label={t(`bundles.lang.${other}`)}
-              placeholder={t("icons.namePlaceholder")}
-              maxLength={NAME_MAX}
-              value={otherDraft}
-              onChange={(event) => setOtherDraft(event.target.value)}
-            />
+            <div className="w-44">
+              <EditText
+                value={otherName}
+                testId={`${testBase}-other-input`}
+                placeholder={t("icons.namePlaceholder")}
+                ariaLabel={t(`bundles.lang.${other}`)}
+                maxLength={NAME_MAX}
+                onCommit={(next) => onSave(buildIconNameInput(lang, ownValue, next))}
+              />
+            </div>
           )}
         </div>
       )}

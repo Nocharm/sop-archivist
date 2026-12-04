@@ -195,7 +195,7 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
           const sideDocs = documents.filter((document) => document.side === side);
           const sideUploads = uploads.filter((item) => item.side === side);
           return (
-            <section key={side} className="grid min-w-0 content-start gap-2" data-testid={`documents-column-${side}`}>
+            <section key={side} className="doc-col grid min-w-0 content-start gap-2" data-testid={`documents-column-${side}`}>
               <header className="flex min-w-0 items-baseline gap-2">
                 <h2 className="text-[15px] font-semibold text-ink">{t(`documents.side.${side}`)}</h2>
                 <span className="min-w-0 truncate text-xs text-ink-3">{t(`documents.side.${side}Hint`)}</span>
@@ -205,7 +205,19 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
                 </span>
               </header>
               {canWrite && <UploadDropBox side={side} onPick={(files) => handlePick(side, files)} />}
-              <ul className="grid gap-1.5" data-testid={`documents-list-${side}`}>
+              {sideDocs.length > 0 && (
+                <div className="doc-head" aria-hidden data-testid={`documents-head-${side}`}>
+                  <span>{t("documents.col.document")}</span>
+                  <span>
+                    {t("documents.axis.plant")} <i>{t("documents.axis.optional")}</i>
+                  </span>
+                  <span>
+                    {t("documents.axis.instrument")} <i>{t("documents.axis.optional")}</i>
+                  </span>
+                  <span />
+                </div>
+              )}
+              <ul className="grid gap-1.5" data-edit-scope="" data-testid={`documents-list-${side}`}>
                 {sideDocs.map((document) => (
                   <DocumentRow
                     key={document.id}
