@@ -361,6 +361,42 @@ def test_picture_download_serves_the_bytes_to_members_only(client: TestClient) -
     assert client.get(f"/api/documents/{document['id']}/images/not-an-md5", headers=OWNER).status_code == 422
 
 
+# --- 원본 파일 (A4 원본 보기) ---
+
+
+@pytest.mark.usefixtures("inline_extract")
+def test_original_file_serves_the_uploaded_bytes_to_members_only(client: TestClient) -> None:
+    bundle = create_bundle(client)
+    add_member(client, bundle["id"], "qa.lead", "editor")
+    name = "SYNTHETIC_SOP-QA-0101 저울 v2.0.docx"
+    document = _upload(client, bundle["id"], KO_DOCX, name)["document"]
+    path = f"/api/documents/{document['id']}/file"
+
+    served = client.get(path, headers=OWNER)
+
+    assert (served.status_code, served.content, served.headers["content-type"]) == (200, KO_DOCX, DOCX_TYPE)
+    # 원문 파일이라 브라우저 · 중간 캐시에 남기지 않는다
+    assert served.headers["cache-control"] == "no-store" and served.headers["x-content-type-options"] == "nosniff"
+    assert "filename*=UTF-8''SYNTHETIC_SOP-QA-0101%20%EC%A0%80%EC%9A%B8%20v2.0.docx" in served.headers["content-disposition"]
+    assert client.get(path, headers=EDITOR).content == KO_DOCX
+    # 구성원이 아니면 있는 문서도 없는 문서와 같은 404 — 묶음을 고치지 않는 관리자(bundle.admin)에게도 열지 않는다
+    missing = client.get("/api/documents/999999/file", headers=OWNER)
+    assert (missing.status_code, missing.json()["detail"]["code"]) == (404, "document_not_found")
+    for headers in (OUTSIDER, ADMIN):
+        refused = client.get(path, headers=headers)
+        assert (refused.status_code, refused.json()) == (404, missing.json())
+
+
+def test_original_file_of_a_rejected_document_is_not_found(client: TestClient) -> None:
+    bundle = create_bundle(client)
+    document = _upload(client, bundle["id"], b"%PDF-1.7 synthetic", "SYNTHETIC_scan.pdf")["document"]
+
+    refused = client.get(f"/api/documents/{document['id']}/file", headers=OWNER)
+
+    assert document["status"] == "rejected"  # 받지 않은 파일은 바이트를 남기지 않는다
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (404, "file_not_found")
+
+
 # --- 다른 언어만 (N2-AC5 · N2-R8) ---
 
 

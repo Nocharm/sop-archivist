@@ -1,4 +1,4 @@
-"""문서 API — 업로드(파일 하나에 요청 하나) · 목록 · 정보 고치기 · 지우기 영향 · 지우기 · 그림 내려받기.
+"""문서 API — 업로드(파일 하나에 요청 하나) · 목록 · 정보 고치기 · 지우기 영향 · 지우기 · 그림 · 원본 파일 내려받기.
 
 묶음 아래의 문서는 그 묶음의 구성원(쓰기는 owner · editor)만 연다 — 아니면 있는 문서도 404다.
 """
@@ -15,12 +15,14 @@ from app.sop.documents import (
     DocumentContext,
     DocumentOut,
     ImpactOut,
+    build_content_disposition,
     count_document_impact,
     delete_document,
     find_image_md5,
     list_documents,
     load_document_out,
     load_image_file,
+    load_original_file,
     require_document_role,
     update_document,
 )
@@ -35,7 +37,7 @@ _require_bundle_reader = require_bundle_role(OWNER_ROLE, EDITOR_ROLE, admin=True
 _require_bundle_writer = require_bundle_role(OWNER_ROLE, EDITOR_ROLE)
 _require_reader = require_document_role(OWNER_ROLE, EDITOR_ROLE, admin=True)
 _require_writer = require_document_role(OWNER_ROLE, EDITOR_ROLE)
-# 그림은 구성원만(N2-R6) — 원문 그림이라 묶음을 고치지 않는 관리자에게는 열지 않는다
+# 그림 · 원본 파일은 구성원만(N2-R6) — 원문이라 묶음을 고치지 않는 관리자에게는 열지 않는다
 _require_member = require_document_role(OWNER_ROLE, EDITOR_ROLE)
 
 Revision = Annotated[int, Field(ge=1)]
@@ -44,6 +46,7 @@ Version = Annotated[str, StringConstraints(strip_whitespace=True, max_length=50)
 Title = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500), NO_NUL]
 AxisIds = Annotated[list[Annotated[int, Field(ge=1, le=2_147_483_647)]], Field(max_length=50)]
 Md5Path = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
+DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"  # 받는 파일은 docx뿐이다(D8)
 
 
 class DocumentWriteOut(BaseModel):
@@ -176,6 +179,20 @@ async def get_document_image(
         return Response(status_code=304, headers=headers)
     loaded = await load_image_file(session, ctx.document, image)
     return Response(content=loaded.content, media_type=loaded.media_type, headers=headers)
+
+
+@router.get("/documents/{document_id}/file")
+async def get_document_file(
+    ctx: DocumentContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+) -> Response:
+    """올린 원본 파일 그대로(원본 보기가 화면에서 종이 모양으로 그린다) — 원문이라 캐시에 남기지 않는다."""
+    content = await load_original_file(session, ctx.document)
+    headers = {
+        "Content-Disposition": build_content_disposition(ctx.document.file_name),
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+    }
+    return Response(content=content, media_type=DOCX_MEDIA_TYPE, headers=headers)
 
 
 def _matches_etag(if_none_match: str | None, etag: str) -> bool:
