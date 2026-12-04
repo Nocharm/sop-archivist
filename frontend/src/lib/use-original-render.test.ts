@@ -73,6 +73,13 @@ describe("original render state", () => {
     expect(reduceOriginalRender(loading, { type: "marked", key: KEY_A, marks: next, unnumbered: 0 })).toBe(loading);
   });
 
+  it("counts every drawing, so a second rendered for the same document is a new generation", () => {
+    const first = renderedA();
+    const again = reduceOriginalRender(first, { type: "rendered", key: KEY_A, docId: 10, marks, pageCount: 4, unnumbered: 1 });
+    expect(again.drawn).toBe(first.drawn + 1);
+    expect(reduceOriginalRender(again, { type: "marked", key: KEY_A, marks, unnumbered: 0 }).drawn).toBe(again.drawn);
+  });
+
   it("shows an error when drawing throws, and retry loads again", () => {
     const failed = reduceOriginalRender(readRenderView(null, KEY_A), { type: "failed", key: KEY_A, error: new Error("broken") });
     expect(failed.status).toBe("error");
@@ -89,7 +96,7 @@ describe("original render state", () => {
 
 describe("original render lines", () => {
   let root: Root | null = null;
-  let seen: { state: OriginalRenderStatus; lines: number[]; unnumbered: number } = { state: "loading", lines: [], unnumbered: 0 };
+  let seen: { state: OriginalRenderStatus; lines: number[]; unnumbered: number; drawn: number } = { state: "loading", lines: [], unnumbered: 0, drawn: 0 };
   afterEach(() => {
     act(() => root?.unmount());
     root = null;
@@ -102,8 +109,8 @@ describe("original render lines", () => {
   const at = (id: number, n: number): OriginalPlace => ({ id, paths: [`document/body/p[${n}]`] });
 
   function Probe({ docId, places, numbers }: { docId: number; places: readonly OriginalPlace[]; numbers: ReadonlyMap<number, string | null> }) {
-    const { host, state, marks: drawn, unnumbered } = useOriginalRender(docId, places, numbers);
-    seen = { state, lines: [...drawn.keys()], unnumbered };
+    const { host, state, marks: drawn, unnumbered, drawn: generation } = useOriginalRender(docId, places, numbers);
+    seen = { state, lines: [...drawn.keys()], unnumbered, drawn: generation };
     return createElement("div", { ref: host });
   }
   const show = (docId: number, numbers: ReadonlyMap<number, string | null>, places: readonly OriginalPlace[] = NO_PLACES) =>
@@ -184,6 +191,17 @@ describe("original render lines", () => {
 
     expect(fake.renders).toBe(2);
     expect(seen).toMatchObject({ state: "ready", lines: [1, 2] });
+  });
+
+  it("raises the drawing generation when the same document is drawn again", async () => {
+    await show(115, new Map(), [at(1, 1)]);
+    await settle();
+    const before = seen.drawn;
+
+    await show(115, new Map(), [at(1, 1), at(2, 2)]);
+    await settle();
+
+    expect(seen.drawn).toBeGreaterThan(before);
   });
 
   it("reuses a drawing kept with more places for a view that follows nothing", async () => {

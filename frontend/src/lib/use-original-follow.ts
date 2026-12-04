@@ -74,9 +74,11 @@ export function useOriginalFollow(input: {
   repeating: boolean;
   /** 그리기가 끝난 문서 - 바뀌면 배율과 쪽 칩을 다시 건다 */
   renderedDocId: number | null;
+  /** 그린 횟수 - 같은 문서를 다시 그리면(새 DOM) 바뀐다. 문서 id만으로는 옛 DOM에 붙은 채 남는다 */
+  drawn: number;
   pageCount: number;
 }): { page: number } {
-  const { host, scroller, target, repeating, renderedDocId, pageCount } = input;
+  const { host, scroller, target, repeating, renderedDocId, drawn, pageCount } = input;
   const [page, setPage] = useState(1);
   const targetKey = target === null ? "" : target.marks.map((mark) => `${mark.id}/${mark.paint}`).join(",");
   const readTarget = useEffectEvent(() => target);
@@ -121,7 +123,7 @@ export function useOriginalFollow(input: {
       scrollEl.removeEventListener("scroll", schedule);
       if (frame !== 0) cancelAnimationFrame(frame);
     };
-  }, [host, scroller, renderedDocId, pageCount]);
+  }, [host, scroller, renderedDocId, drawn, pageCount]);
 
   // 칠하고 데려가기 - 고른 것이 바뀔 때만(같은 고름의 새 객체로는 다시 굴리지 않는다). 고른 줄이 여럿이면 모두 칠하고 첫 문단으로 간다
   useEffect(() => {
@@ -193,7 +195,7 @@ export function useOriginalFollow(input: {
         setFade(hostEl, null);
       }
     };
-  }, [host, scroller, targetKey, renderedDocId]);
+  }, [host, scroller, targetKey, renderedDocId, drawn]);
 
   return { page: Math.min(page, Math.max(1, pageCount)) };
 }

@@ -36,6 +36,8 @@ export interface OriginalRenderState {
   /** 번호 없이 보이는 자동 번호 문단 수 */
   unnumbered: number;
   renderedDocId: number | null;
+  /** 그린 횟수 - 같은 문서를 다시 그려 DOM이 새로 붙어도 따라가기가 새 그림을 알아보는 기준 */
+  drawn: number;
   attempt: number;
   error: unknown;
 }
@@ -51,7 +53,7 @@ export type OriginalRenderAction =
 /** 그 문서의 상태 - 다른 문서의 것이면 처음(불러오는 중)부터 */
 export function readRenderView(state: OriginalRenderState | null, key: string): OriginalRenderState {
   if (state !== null && state.key === key) return state;
-  return { key, status: "loading", marks: new Map(), pageCount: 0, unnumbered: 0, renderedDocId: null, attempt: 0, error: null };
+  return { key, status: "loading", marks: new Map(), pageCount: 0, unnumbered: 0, renderedDocId: null, drawn: 0, attempt: 0, error: null };
 }
 
 export function reduceOriginalRender(state: OriginalRenderState, action: OriginalRenderAction): OriginalRenderState {
@@ -61,7 +63,7 @@ export function reduceOriginalRender(state: OriginalRenderState, action: Origina
     case "unavailable":
       return { ...state, status: "none" };
     case "rendered":
-      return { ...state, status: "ready", marks: action.marks, pageCount: action.pageCount, unnumbered: action.unnumbered, renderedDocId: action.docId, error: null };
+      return { ...state, status: "ready", marks: action.marks, pageCount: action.pageCount, unnumbered: action.unnumbered, renderedDocId: action.docId, drawn: state.drawn + 1, error: null };
     case "marked":
       // 그려 둔 원본에 줄만 다시 짝지었다 - 그리기 전이면 버린다
       return state.status === "ready" ? { ...state, marks: action.marks, unnumbered: action.unnumbered } : state;
@@ -101,6 +103,7 @@ export function useOriginalRender(
   pageCount: number;
   unnumbered: number;
   renderedDocId: number | null;
+  drawn: number;
   error: unknown;
   retry: () => void;
 } {
@@ -243,6 +246,7 @@ export function useOriginalRender(
     pageCount: view.pageCount,
     unnumbered: view.unnumbered,
     renderedDocId: view.renderedDocId,
+    drawn: view.drawn,
     error: view.error,
     retry: () => dispatch({ type: "retry", key }),
   };

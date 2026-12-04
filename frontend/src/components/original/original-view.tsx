@@ -42,10 +42,10 @@ const NO_IDS: readonly number[] = [];
 
 export function OriginalView({ docId, follow, testId }: OriginalViewProps) {
   const { t } = useI18n();
-  const { state, host, marks, pageCount, unnumbered, renderedDocId, retry } = useOriginalRender(docId, follow?.places ?? NO_PLACES, follow?.numbers ?? NO_NUMBERS);
+  const { state, host, marks, pageCount, unnumbered, renderedDocId, drawn, retry } = useOriginalRender(docId, follow?.places ?? NO_PLACES, follow?.numbers ?? NO_NUMBERS);
   const scroller = useRef<HTMLDivElement | null>(null);
   const target = pickFollowTarget({ renderedDocId, docId, pickedIds: follow?.pickedIds ?? NO_IDS, marks });
-  const { page } = useOriginalFollow({ host, scroller, target, repeating: follow?.repeating ?? false, renderedDocId, pageCount });
+  const { page } = useOriginalFollow({ host, scroller, target, repeating: follow?.repeating ?? false, renderedDocId, drawn, pageCount });
   const isBusy = state === "loading";
   const isReady = state === "ready";
   const isMissed = isReady && target !== null && target.marks.every((mark) => mark.id === "");
