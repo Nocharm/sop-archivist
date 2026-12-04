@@ -92,7 +92,10 @@ def sample_eval_groups(group_ids: Collection[int], *, limit: int = EVAL_MAX_GROU
 
 
 async def _load_active_runs(session: AsyncSession) -> set[int]:
-    """아직 덩이가 대기 · 실행 중인 AI 점검 행 id — 점검 id는 작업 payload(JSON)라 읽은 뒤 가린다."""
+    """아직 덩이가 대기 · 실행 중인 AI 점검 행 id — 점검 id는 작업 payload(JSON)라 읽은 뒤 가린다.
+    AI 보조 순위가 꺼져 있으면 실행기가 돌지 않아 대기 덩이가 끝나지 않는다 — 돌고 있다고 하지 않는다(다시 켜면 이어 돈다)."""
+    if not is_section_rank_on():
+        return set()
     rows = await session.execute(
         select(AiJob.payload).where(AiJob.kind == AI_KIND_RANK_EVAL, AiJob.status.in_(AI_ACTIVE_STATUSES))
     )
