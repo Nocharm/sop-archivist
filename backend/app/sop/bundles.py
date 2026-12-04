@@ -21,7 +21,7 @@ from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.mappings import count_progress
 from app.sop.membership import BUNDLE_ADMIN, has_bundle_admin, lock_bundle
-from app.sop.models import Bundle, BundleMember, Document
+from app.sop.models import Bundle, BundleMember, Document, Mapping
 
 REFERENCE_MANAGE = "reference.manage"  # 씨앗 묶음(is_seed)을 목록에서 보는 권한
 MAX_MEMBERS = 200  # 묶음 하나의 구성원 수 상한 — 개요 응답이 끝없이 커지지 않게
@@ -61,6 +61,9 @@ class BundleOut(BundleListItem):
     members: list[MemberOut]
     revision: int
     can_manage_members: bool  # owner이거나 `bundle.admin` — 화면은 이 값으로 구성원 고치기를 연다(사용자 결정 2026-12-04)
+    can_delete: bool  # 삭제 라우트(owner · `bundle.admin`)와 같은 판정 — 화면은 이 값으로 묶음 지우기를 연다
+    n_documents: int  # 지울 때 함께 사라지는 문서 수(읽히지 않은 행까지) — 확인 창이 알린다
+    n_mappings: int  # 지울 때 함께 사라지는 매핑 행 수
 
 
 @dataclass(frozen=True)
@@ -154,10 +157,13 @@ async def build_bundle_out(session: AsyncSession, bundle: Bundle, login_id: str)
     members = await load_members(session, bundle.id)
     my_role = next((member.role for member in members if member.login_id == login_id), None)
     counts = (await load_bundle_counts(session, [bundle.id]))[bundle.id]
+    is_manager = my_role == OWNER_ROLE or await has_bundle_admin(session, login_id)
+    n_documents = await session.scalar(select(func.count()).select_from(Document).where(Document.bundle_id == bundle.id)) or 0
+    n_mappings = await session.scalar(select(func.count()).select_from(Mapping).where(Mapping.bundle_id == bundle.id)) or 0
     return BundleOut(
         **_build_list_item(bundle, my_role, counts).model_dump(),
         default_justification=bundle.default_justification, members=members, revision=bundle.revision,
-        can_manage_members=my_role == OWNER_ROLE or await has_bundle_admin(session, login_id),
+        can_manage_members=is_manager, can_delete=is_manager, n_documents=n_documents, n_mappings=n_mappings,
     )
 
 

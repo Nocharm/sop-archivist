@@ -77,6 +77,14 @@ export function putBundle(bundle: Bundle): void {
   setEntry(bundle.id, { bundle, error: null, loading: false });
 }
 
+/** 묶음을 지운 뒤 - 캐시에서 빼고 그 전에 시작한 요청의 응답도 버린다(지운 묶음을 다시 그리지 않게) */
+export function removeBundle(bundleId: number): void {
+  latest.set(bundleId, ++sequence);
+  entries.delete(bundleId);
+  inflight.delete(bundleId);
+  emit();
+}
+
 /**
  * 캐시된 묶음의 revision만 바꾼다 - 저장 응답이 묶음 전체가 아니라 revision만 줄 때(묶음 아래의 쓰기). 그 전에 시작한 요청은 버린다(putBundle과 같은 순번).
  * 캐시에 묶음이 없거나 바깥 다시 읽기가 같거나 더 새 revision을 이미 넣었으면 아무것도 하지 않는다(revision은 내려가지 않는다).

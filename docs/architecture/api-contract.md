@@ -23,7 +23,7 @@
 | `POST /bundles` | `bundle.create` | `{title, output_lang, default_justification?}` | 201 `Bundle` — 만든 사람이 `owner` |
 | `GET /bundles/{id}` | 구성원 · `bundle.admin` | — | `Bundle` |
 | `PATCH /bundles/{id}` | owner | `{revision, title?, default_justification?}` (둘 중 하나는 있어야 한다) | `Bundle` |
-| `DELETE /bundles/{id}?revision=N` | owner · `bundle.admin` | — | 204 — 묶음과 그 아래 전부(CASCADE) |
+| `DELETE /bundles/{id}?revision=N` | owner · `bundle.admin` | — | 204 — 묶음과 그 아래 전부(CASCADE: 문서 · 매핑 · AI 작업 · 제안 · 예시 · Seed 기록 · 점검 · 기록). 휴지통 없음. `revision`이 낡았으면 409 |
 | `GET /bundles/{id}/members` | 구성원 · `bundle.admin` | — | `Member[]` |
 | `POST /bundles/{id}/members` | owner · `bundle.admin` | `{revision, login_id, role}` | `Bundle` — 없으면 더하고, 있으면 역할을 바꾼다(같은 역할이면 아무것도 바꾸지 않고 `revision`도 그대로) |
 | `DELETE /bundles/{id}/members/{login_id}?revision=N` | owner · `bundle.admin` | — | `Bundle` |
@@ -54,6 +54,9 @@ interface Bundle extends BundleListItem {
   members: Member[];         // owner 먼저, 그 안에서는 login_id 순
   revision: number;
   can_manage_members: boolean; // owner이거나 bundle.admin(구성원 넣고 빼기)
+  can_delete: boolean;         // 삭제 라우트와 같은 판정(owner · bundle.admin) — 화면은 이 값으로 묶음 지우기를 연다
+  n_documents: number;         // 지울 때 함께 사라지는 문서 수(읽히지 않은 행까지)
+  n_mappings: number;          // 지울 때 함께 사라지는 매핑 행 수
 }
 
 interface Member {
