@@ -10,7 +10,7 @@ from app.sop import ingest
 from app.sop.asis import rebuild_groups
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
-from app.sop.models import AsisLine, BundleEvent, JustificationPhrase, Mapping
+from app.sop.models import AsisLine, BundleEvent, JustificationPhrase, Mapping, SeedClear
 from scripts.synthetic_tobe import TOBE_SOP_FILE_NAME, TOBE_WI_FILE_NAME, build_tobe_sop, build_tobe_wi
 from tests.access_helpers import add_grant, run_in_session
 from tests.golden.asis_cases import CASES
@@ -213,6 +213,8 @@ def test_clear_removes_own_rows_so_the_group_inherits_again(desk: Desk) -> None:
     desk.save({"op": "clear", "sources": [desk.group("7.4.2")]})
 
     assert desk.targets("7.4.2") == [("node", desk.nodes["ch1"], "document")]
+    # "사람이 지움" 표시(B2)는 정답표를 가져오는 씨앗 묶음에서만 남는다
+    assert run_in_session(lambda session: session.scalar(select(func.count()).select_from(SeedClear))) == 0
     assert desk.read()["progress"]["assigned"] == 5
 
 

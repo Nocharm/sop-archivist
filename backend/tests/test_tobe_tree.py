@@ -1,12 +1,15 @@
 """To-be 섹션 나무 읽기(순수) — WI 행 규칙(N4-T1) · 세트 언어(T2) · 조항 판정(T3) · 섹션 찾기와 섹션 글(T4) · 라벨 꼴(R9)."""
 
 import random
+from dataclasses import replace
 
 import pytest
 
 from app.sop import tobe_tree
 from app.sop.constants import TOBE_LEVELS, TOBE_LINE_KINDS
+from app.sop.doc_meta import detect_language_layout
 from app.sop.extract.docx_reader import read_docx
+from app.sop.segment import RULE_PARAGRAPH
 from app.sop.tobe_tree import (
     CLAUSE_READER,
     WI_READER,
@@ -20,6 +23,7 @@ from app.sop.tobe_tree import (
     list_subtree_nodes,
     pick_tree_reader,
 )
+from scripts import synthetic_tobe
 from tests.docx_factory import (
     TINY_PNG,
     build_docx,
@@ -405,6 +409,159 @@ def test_a_node_only_in_the_second_set_sits_after_its_sibling_of_that_set() -> N
     assert _paths(tree) == ["ch1", "ch1/1.1", "ch1/1.1/A", "ch1/1.2", "ch2", "ch2/A"]
     assert [node.order_index for node in tree.nodes] == list(range(6))
     assert (_node(tree, "ch2").title_ko, _node(tree, "ch2").title_en) == ("", "Extra")
+
+
+# 두 반쪽은 서로 다른 언어다(수정안 B1) — 같은 언어로 읽히면 국문 섹션이 영문 섹션과 합쳐지지 못해 `#2`와 경고가 생긴다
+
+
+def _read_synthetic(data: bytes) -> TreeDraft:
+    """업로드와 같은 길 — 문서 전체의 언어 배치를 잰 뒤 나무를 만든다."""
+    result = read_docx(data, LIMITS)
+    layout = detect_language_layout(
+        result.blocks, has_language_halves=result.has_language_halves, rule=RULE_PARAGRAPH, split_lines=True
+    )
+    return build_tobe_tree(result, layout)
+
+
+_PLANT_ROWS = tuple(("Site 1", f"Plant {name}", "QA Laboratory", "Instrument X") for name in "ABC")
+ENGLISH_HEAVY_SOP = synthetic_tobe.SopSpec(
+    doc_no="SOP-QA-0105", version="1.0", title_ko="저울 사용", title_en="Balance use",
+    sections=(
+        synthetic_tobe.SopSection(1, "Purpose", "Purpose", ("This procedure describes how to weigh a sample.", "It is used daily."), ("이 절차는 시료의 무게를 재는 방법을 정한다.", "매일 쓴다.")),
+        synthetic_tobe.SopSection(
+            1, "Scope", "Scope", ("In Scope: weighing in the plants below.",), ("In Scope: 아래 공장의 무게 재기.",),
+            (synthetic_tobe.SopTable(("Site", "Building", "Functional Unit", "Product"), _PLANT_ROWS, _PLANT_ROWS),),
+        ),
+        synthetic_tobe.SopSection(1, "Procedures", "Procedures", ("Follow the steps below.", "Record every value."), ("아래 절차를 따른다.", "값을 모두 기록한다.")),
+        synthetic_tobe.SopSection(2, "Procedure 1", "절차 1", ("Prepare the balance.", "Clean the pan."), ("저울을 준비한다.", "저울판을 닦는다.")),
+        synthetic_tobe.SopSection(3, "Leveling", "수평 맞추기", ("Center the level bubble.",), ("수평 기포를 가운데에 맞춘다.",)),
+    ),
+)
+
+
+def test_sop_korean_half_full_of_english_table_cells_is_still_the_korean_set() -> None:
+    # 국문 반쪽의 적용 범위 표(Site · Building · Functional Unit · Product)와 공장 이름이 영어라 줄 다수결은 두 반쪽 모두 en이다
+    # (영문 반쪽 영 26 : 한 0, 국문 반쪽 한 10 : 영 16 — 38% 대 0%) — 한국어 줄 비율이 큰 반쪽이 ko다
+    tree = _read_synthetic(synthetic_tobe.build_sop(ENGLISH_HEAVY_SOP))
+
+    assert _paths(tree) == ["1", "2", "3", "3.1", "3.1.1", "part:app1"]
+    assert tree.warnings == ()
+    assert (_node(tree, "3.1").title_en, _node(tree, "3.1").title_ko) == ("Procedure 1", "절차 1")
+    assert _lines(tree, "1") == [
+        ("en", "sentence", "This procedure describes how to weigh a sample."), ("en", "sentence", "It is used daily."),
+        ("ko", "sentence", "이 절차는 시료의 무게를 재는 방법을 정한다."), ("ko", "sentence", "매일 쓴다."),
+    ]
+    scope_langs = [lang for lang, kind, text in _lines(tree, "2") if text == "Plant A"]
+    assert scope_langs == ["en", "ko"]  # 국문 반쪽의 영어 칸도 국문 세트의 줄이다
+    assert {lang for lang, _, text in _lines(tree, "part:app1") if "확인" in text} == {"ko"}
+
+
+def test_wi_english_half_with_korean_step_styles_follows_its_text() -> None:
+    # 국문 표를 복사해 만든 영문 Chapter 표 — 단계 칸에도 [Kor] 스타일이 붙어 있다. WI 세트 언어는 글이 먼저다
+    spec = replace(synthetic_tobe.TOBE_WI_SPEC, step_style_lang="ko")
+
+    tree = _read_synthetic(synthetic_tobe.build_wi(spec))
+
+    assert not any("#" in path for path in _paths(tree))
+    assert tree.warnings == ()
+    assert (_node(tree, "ch1/1.1").title_ko, _node(tree, "ch1/1.1").title_en) == ("저울 수평 확인", "Check the balance level")
+    assert _lines(tree, "ch1/1.1/B") == [("ko", "cell", "바람막이 문을 닫는다."), ("en", "cell", "Close the draft shield doors.")]
+    assert _lines(tree, "part:app1")[0] == ("ko", "sentence", "점검 결과를 아래 표에 적는다.")
+
+
+def test_wi_korean_half_full_of_english_cells_is_still_the_korean_set() -> None:
+    # 두 반쪽이 글로 같은 언어(en)가 되면 한국어 줄 비율이 큰 반쪽이 ko다 — 스타일 꼬리가 없어도
+    english = [make_row([letter, text]) for letter, text in zip("ABCD", ("Instrument X", "Maker X", "Model 7", "pH 7.0 buffer"), strict=True)]
+    body = _two_sets([_step("저울 준비"), *english], [_step("Balance", num=EN), *english])
+
+    tree = _tree(body)
+
+    assert _paths(tree) == ["ch1", "ch1/1.1", "ch1/1.1/A", "ch1/1.1/B", "ch1/1.1/C", "ch1/1.1/D"]
+    assert tree.warnings == ()
+    assert (_node(tree, "ch1/1.1").title_ko, _node(tree, "ch1/1.1").title_en) == ("저울 준비", "Balance")
+    assert _lines(tree, "ch1/1.1/A") == [("ko", "cell", "Instrument X"), ("en", "cell", "Instrument X")]
+
+
+def test_wi_same_chapter_twice_in_a_korean_only_document_stays_a_warning() -> None:
+    # 한글만 있는 WI에 같은 Chapter 번호 표가 오기로 두 번 — 둘 다 한국어 위주라 비율 차이가 문턱 아래다. 짝으로 읽혀도 한쪽을
+    # 조용히 en으로 가르지 않고 `#2`와 경고로 남긴다(수정안 B8 "경고가 맞는 것")
+    first = _chapter("준비", [_step("저울", style="StepKor"), make_row(["A", "수평을 맞춘다."]), make_row(["B", "Instrument X"])])
+    again = make_grid_table(2, make_row(["Chapter 1. 준비"], spans=[2]) + make_row(["A", "영점을 맞춘다."]))
+
+    tree = _tree(first + again)  # 두 언어 배치로 잰 문서여도(배치가 한 언어면 짝을 아예 만들지 않는다)
+
+    assert _paths(tree) == ["ch1", "ch1/1.1", "ch1/1.1/A", "ch1/1.1/B", "ch1#2", "ch1#2/A"]
+    assert {line.lang for line in tree.lines} == {"ko"}
+    assert tree.warnings == ({"kind": "duplicate_path", "detail": {"count": 1, "paths": ["ch1#2"]}},)
+
+
+def test_wi_two_empty_chapter_tables_with_the_same_number_stay_as_before() -> None:
+    # 빈 Chapter 표 두 번(머리 칸 `Chapter 3.`뿐) — 글도 꼬리도 없어 둘 다 문서 첫 언어, 둘째는 `#2`(지금 동작 그대로)
+    empty = make_grid_table(2, make_row(["Chapter 3."], spans=[2]))
+    body = _chapter("준비", [make_row(["A", "수평을 맞춘다."])]) + empty + empty
+
+    tree = _tree(body, layout="ko_only")
+
+    assert _paths(tree) == ["ch1", "ch1/A", "ch3", "ch3#2"]
+    assert tree.warnings == ({"kind": "duplicate_path", "detail": {"count": 1, "paths": ["ch3#2"]}},)
+
+
+@pytest.mark.parametrize(
+    ("layout", "lang", "title"), [("ko_only", "ko", "Chapter 3. 마무리"), ("en_only", "en", "Chapter 3. Finish")],
+)
+def test_one_language_wi_never_pairs_a_repeated_chapter_with_an_empty_one(layout: str, lang: str, title: str) -> None:
+    # 한 언어 문서에 같은 Chapter 번호가 오기로 두 번이고 둘째 표에는 글이 없다(머리 칸과 그림 줄뿐) — 반쪽 짝이 아니다. 빈 표를
+    # 반대 언어로 미루면 경고가 사라지고 그림 줄이 그 언어 Excel에서 빠진다. 지금까지처럼 문서 언어 · `#2` · 경고
+    picture = f"<w:p>{make_drawing_run('a.png')}</w:p>"
+    body = (
+        make_grid_table(2, make_row([title], spans=[2]) + make_row(["A", "정리한다." if lang == "ko" else "Clean up."]))
+        + make_grid_table(2, make_row(["Chapter 3."], spans=[2]) + make_row(["B", picture]))
+    )
+
+    tree = _tree(body, layout=layout, media={"a.png": TINY_PNG})
+
+    assert _paths(tree) == ["ch3", "ch3/A", "ch3#2", "ch3#2/B"]
+    assert [(line.path, line.lang, line.kind) for line in tree.lines] == [("ch3/A", lang, "cell"), ("ch3#2/B", lang, "figure")]
+    assert tree.warnings == ({"kind": "duplicate_path", "detail": {"count": 1, "paths": ["ch3#2"]}},)
+
+
+def test_two_language_wi_still_merges_an_empty_english_chapter_into_the_korean_one() -> None:
+    # 두 언어 문서에서 영문 Chapter 표가 머리 칸뿐이면 국문 Chapter의 짝(반대 언어)이라 한 마디다 — `#2` · 경고 없음
+    tree = _tree(_chapter("준비", [_step("저울"), make_row(["A", "수평을 맞춘다."])]) + make_grid_table(2, make_row([numbered("", EN)], spans=[2])))
+
+    assert _paths(tree) == ["ch1", "ch1/1.1", "ch1/1.1/A"]
+    assert tree.warnings == ()
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "expected"),
+    [
+        ((["en"] * 3, ["ko"]), (["en"] * 3, ["en"]), ("ko", "en")),  # 같은 언어에 비율 차이가 문턱 아래 — 짝 없는 차례(꼬리 먼저)
+        ((["en"] * 3, ["en"]), (["en"] * 3, ["en"]), ("en", "en")),  # 꼬리로도 못 가르면 그대로(`#2` · 경고가 남는다)
+        ((["en"] * 3, ["ko"]), (["en"] * 3, []), ("ko", "en")),  # 한쪽에만 꼬리 — 그쪽은 꼬리, 다른 쪽은 글
+        (([None], []), (["ko", "en", "en"], []), ("ko", "en")),  # 한쪽이 글로도 꼬리로도 못 정하면 다른 쪽의 반대
+        (([None], ["en"]), (["ko"], ["ko"]), ("en", "ko")),  # 글로 못 정한 쪽은 꼬리로
+        (([None], []), ([None], []), ("ko", "ko")),  # 둘 다 못 정하면 문서 첫 언어
+        ((["ko"] * 4, []), (["ko"] * 2 + ["en"], []), ("ko", "ko")),  # 둘 다 ko면 비율 차이(100% · 67%)와 상관없이 그대로
+        ((["en"] * 8 + ["ko"] * 2, []), (["en"] * 10, []), ("ko", "en")),  # 둘 다 en, 비율 차이 20%p(문턱) — 큰 쪽이 ko
+        ((["en"] * 9 + ["ko"], []), (["en"] * 10, []), ("en", "en")),  # 둘 다 en, 차이 10%p — 문턱 아래라 그대로
+    ],
+)
+def test_set_language_of_two_halves_falls_back_in_order(
+    first: tuple[list[str | None], list[str]], second: tuple[list[str | None], list[str]], expected: tuple[str, str],
+) -> None:
+    votes = {0: tobe_tree._SetVotes(*first), 1: tobe_tree._SetVotes(*second)}
+
+    langs = tobe_tree._pick_set_langs(votes, [(0, 1)], "ko")
+
+    assert (langs[0], langs[1]) == expected
+
+
+def test_set_language_without_a_pair_keeps_the_style_tail_first() -> None:
+    # 한 언어 문서 · 짝 없는 Chapter 표는 지금까지처럼 스타일 꼬리가 먼저다
+    votes = {0: tobe_tree._SetVotes(["en", "en"], ["ko"]), 1: tobe_tree._SetVotes(["en"], [])}
+
+    assert tobe_tree._pick_set_langs(votes, [], "ko") == {0: "ko", 1: "en"}
 
 
 # --- 조항 판정 (N4-T3) ---

@@ -89,6 +89,9 @@ class WiSpec:
     appendix_title_en: str = "Checklist"
     has_icons: bool = True
     unused_styles: tuple[str, ...] = ()  # 정의만 하고 쓰지 않는 사용자 정의 스타일(템플릿의 잡음 스타일 — 합성 템플릿만)
+    # 단계 칸 스타일의 언어를 두 세트에 하나로 — None이면 세트마다 제 언어. "ko"면 영문 세트의 단계 칸에도 [Kor] 스타일이 붙는다
+    # (국문 표를 복사해 영문 표를 만든 실제 꼴, 세트 언어를 글로 정하는지 보는 자료)
+    step_style_lang: str | None = None
 
 
 @dataclass(frozen=True)
@@ -244,7 +247,7 @@ def _add_wi_set(document: DocxDocument, spec: WiSpec, lang: str, styles: dict[st
     synthetic_docx.add_inline_picture(flow.cell(1, 0).paragraphs[0], synthetic_docx.draw_figure(), size_cm=3)
     _add_plain_table(document, [["Instruction"]])
     for chapter in spec.chapters:
-        _add_chapter_table(document, chapter, lang, styles)
+        _add_chapter_table(document, chapter, lang, styles, step_style_lang=spec.step_style_lang or lang)
     title = spec.appendix_title_ko if lang == "ko" else spec.appendix_title_en
     document.add_paragraph(f"Appendix 1. {title}", style=APPENDIX_TITLE_STYLE[lang])
     if lang == "ko":
@@ -255,7 +258,9 @@ def _add_wi_set(document: DocxDocument, spec: WiSpec, lang: str, styles: dict[st
         _add_plain_table(document, [["Item", "Result"], ["Level", "Pass / Fail"]])
 
 
-def _add_chapter_table(document: DocxDocument, chapter: WiChapter, lang: str, styles: dict[str, str]) -> None:
+def _add_chapter_table(
+    document: DocxDocument, chapter: WiChapter, lang: str, styles: dict[str, str], *, step_style_lang: str
+) -> None:
     """Chapter 표 — 머리 행 · Key Point · (번호 목록) · 단계 행(자동 번호 n.m, 스타일 Process Step [Kor|Eng])과 줄 행들."""
     is_ko = lang == "ko"
     contents = styles[CONTENTS_STYLE]
@@ -275,7 +280,7 @@ def _add_chapter_table(document: DocxDocument, chapter: WiChapter, lang: str, st
         step_list = synthetic_docx.add_number_list(document, [f"{chapter.number}.%1."])
         for step in chapter.steps:
             name = step.name_ko if is_ko else step.name_en
-            rows.append(_tr(_tc(_p(name, style_id=styles[STEP_STYLE[lang]], num=(step_list, 0)), span=2)))
+            rows.append(_tr(_tc(_p(name, style_id=styles[STEP_STYLE[step_style_lang]], num=(step_list, 0)), span=2)))
             rows.append(_tr(_tc(_p(step.note_ko if is_ko else step.note_en, style_id=contents), span=2)))
             rows.extend(_build_line_row(line, is_ko, contents) for line in step.lines)
     rows.extend(_build_line_row(line, is_ko, contents) for line in chapter.lines)

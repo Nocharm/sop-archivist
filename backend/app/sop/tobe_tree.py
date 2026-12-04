@@ -4,7 +4,7 @@
 두 길 모두 "나온 마디"(_Occurrence)를 문서 차례로 모은 뒤 `_merge_occurrences`가 언어 세트를 합친다 — 국문 · 영문 두 세트에서 경로가
 같으면 한 마디이고 제목은 언어 칸에, 줄은 그 세트의 언어와 함께 둔다. 같은 언어에 같은 경로가 두 번 나오면 둘째에 `#2`가 붙는다.
 
-한 곳에만 두는 판정(제품 명세 §3 G15): 줄의 섹션 `find_section_node`, 섹션 글 `build_section_text`(범위 `list_section_nodes` —
+한 곳에만 두는 판정(제품 명세 §3 G15): 세트 언어 `_pick_set_langs`(두 반쪽은 서로 다른 언어), 줄의 섹션 `find_section_node`, 섹션 글 `build_section_text`(범위 `list_section_nodes` —
 아래 섹션은 들지 않는다), 화면 라벨 `format_node_label`. 아래 섹션까지 넓힌 범위는 따로 `list_subtree_nodes`(바뀌지 않음이 쓴다).
 Excel Step No. 꼴은 여기서 정하지 않는다(결과 Excel 모듈의 `format_step_no`). 원문 글은 로그에 남기지 않는다.
 """
@@ -54,6 +54,11 @@ PART_LABELS = {
 }
 _BODY_PARTS = ("body", "textbox")  # 머리말 · 꼬리말 · 주석은 나무에 넣지 않는다
 _OTHER_LANG = {"ko": "en", "en": "ko"}
+_ONE_LANGUAGE_LAYOUTS = ("ko_only", "en_only")  # 언어 배치가 한 언어인 문서 — WI의 같은 번호 Chapter 표 둘을 반쪽 짝으로 보지 않는다
+# 같은 언어로 나온 두 반쪽을 가르는 한국어 줄 비율 차이(0~1) — 실제 SOP-00088은 국문 46% · 영문 0%라 넉넉히 넘는다. 낮추면 한 언어
+# 문서에 오기로 두 번 나온 같은 번호(둘 다 한국어 위주)를 조용히 en으로 갈라 `#2` 경고가 사라지고, 높이면 국문 반쪽에 영어 칸이
+# 아주 많은 문서가 다시 `#2`가 된다
+_KO_RATIO_GAP = 0.2
 
 # 번호 꼴 — 마디마다 네 자리까지만 받아 경로(tobe_nodes.path 200자)가 조작한 긴 번호로 넘치지 않게 한다
 _CHAPTER_RE = re.compile(r"Chapter\s*(\d{1,4})(?!\d)\.?", re.IGNORECASE)
@@ -255,7 +260,7 @@ def build_tobe_tree(result: ExtractResult, lang_layout: str | None) -> TreeDraft
     blocks = [_restore_head_label(block) for block in result.blocks if block.part in _BODY_PARTS]
     reader = _pick_reader(blocks, result.tables)
     if reader == WI_READER:
-        collector = _read_wi(blocks, result.tables, images, default_lang)
+        collector = _read_wi(blocks, result.tables, images, default_lang, has_halves=lang_layout not in _ONE_LANGUAGE_LAYOUTS)
         return _merge_occurrences(reader, collector, nested=True)
     collector = _read_clauses(blocks, result.tables, images, default_lang)
     warnings: list[Mapping[str, object]] = []
@@ -482,6 +487,56 @@ def _pick_majority(votes: Iterable[str | None]) -> str | None:
     return None if counts["ko"] == counts["en"] else max(OUTPUT_LANGS, key=lambda lang: counts[lang])
 
 
+def _get_ko_ratio(votes: Iterable[str | None]) -> float:
+    """ko 표 / (ko + en) 표 — 표가 없으면 0."""
+    counts = Counter(vote for vote in votes if vote in OUTPUT_LANGS)
+    total = counts["ko"] + counts["en"]
+    return counts["ko"] / total if total else 0.0
+
+
+@dataclass
+class _SetVotes:
+    """세트(언어 범위) 하나의 표 — texts는 줄 · 제목마다 detect_language, styles는 단계 칸 스타일 꼬리(WI만)."""
+
+    texts: list[str | None] = field(default_factory=list)
+    styles: list[str] = field(default_factory=list)
+
+
+def _pick_set_langs(votes: Mapping[int, _SetVotes], pairs: Iterable[tuple[int, int]], default_lang: str) -> dict[int, str]:
+    """세트 언어 판정 — 두 읽기 길이 이 함수 하나를 쓴다(G15). pairs는 같은 내용을 두 언어로 쓴 두 반쪽(SOP의 두 세트, WI의
+    같은 번호 Chapter 표 둘).
+
+    - 짝 없는 세트(한 언어 문서 · 짝 없는 Chapter 표): 스타일 꼬리 다수결 → 글 다수결 → 문서 첫 언어(지금까지와 같다).
+    - 짝인 두 반쪽은 서로 다른 언어다(수정안 B1). 저마다 글 다수결이 먼저이고 스타일 꼬리는 글로 정해지지 않을 때만 —
+      영문 표를 국문 표에서 복사해 영어 단계 칸에도 `[Kor]`가 붙은 WI가 있다. 한쪽만 정해지면 다른 쪽은 그 반대 언어.
+      둘이 같은 언어로 나오면: 둘 다 en이고 한국어 줄 비율의 차이가 `_KO_RATIO_GAP` 이상일 때만 큰 반쪽이 ko, 다른 쪽이 en이다 —
+      국문 반쪽에도 적용 범위 표 · 공장 이름 같은 영어 칸이 많아 다수결로는 en이 되는 SOP가 있다. 둘 다 ko(영문 반쪽에는 한글이
+      없으니 진짜 두 반쪽이 아니다)이거나 차이가 문턱 아래면(한 언어 문서에 오기로 두 번 나온 같은 번호 · 둘 다 빈 표) 짝 없는
+      세트와 같은 차례로 정한다 — 대개 같은 언어로 남아 같은 경로에 `#2`와 `duplicate_path` 경고가 붙고 사람이 본다.
+    """
+    pairs = list(pairs)
+    paired = {scope for pair in pairs for scope in pair}
+    langs: dict[int, str | None] = {}
+    for scope, vote in votes.items():
+        text, style = _pick_majority(vote.texts), _pick_majority(vote.styles)
+        langs[scope] = (text or style) if scope in paired else (style or text)
+    for first, second in pairs:
+        one, two = langs[first], langs[second]
+        if one is None or two is None:
+            if (known := one or two) is not None:
+                langs[first], langs[second] = one or _OTHER_LANG[known], two or _OTHER_LANG[known]
+            continue
+        if one != two:
+            continue
+        ratios = _get_ko_ratio(votes[first].texts), _get_ko_ratio(votes[second].texts)
+        if one == "en" and abs(ratios[0] - ratios[1]) >= _KO_RATIO_GAP:
+            langs[first], langs[second] = ("ko", "en") if ratios[0] > ratios[1] else ("en", "ko")
+            continue
+        for scope in (first, second):  # 가를 근거가 뚜렷하지 않다 — 짝 없는 세트와 같은 차례(꼬리 먼저)로
+            langs[scope] = _pick_majority(votes[scope].styles) or one
+    return {scope: lang or default_lang for scope, lang in langs.items()}
+
+
 def _get_paragraph_kind(block: ExtractedBlock) -> str:
     if any(flag.startswith(CAPTION_OF_FLAG) for flag in block.flags):
         return KIND_CAPTION
@@ -591,9 +646,10 @@ class _WiReader:
 
     def __init__(
         self, blocks: Sequence[ExtractedBlock], tables: Sequence[ExtractedTable], images: Mapping[str, str],
-        default_lang: str,
+        default_lang: str, *, has_halves: bool = True,
     ) -> None:
         self.collector = _Collector(images, default_lang)
+        self._has_halves = has_halves  # 거짓이면(한 언어 문서) 같은 번호 Chapter 표 둘은 짝이 아니라 오기다 — `#2` · 경고로 남긴다
         self._blocks = blocks
         self._roots = _map_root_tables(tables)
         self._cells = _collect_table_cells(blocks)
@@ -789,27 +845,31 @@ class _WiReader:
         self.collector.add(self._current, block, self._kind)
 
     def _resolve_languages(self) -> None:
-        """Chapter 표마다 세트 언어 — 단계 칸 스타일 꼬리([Kor] · [Eng])가 먼저, 없으면 그 표의 글 다수결, 그래도 없으면 첫 언어.
-        Chapter 제목이 비었으면 목차 표의 그 언어 · 그 Chapter 행으로 채운다."""
-        texts: dict[int, list[str]] = {}
+        """Chapter 표마다 세트 언어(`_pick_set_langs`) — 같은 번호의 Chapter 표 둘은 두 반쪽의 짝이다(언어 배치가 한 언어인
+        문서는 빼고). 표는 그 표 마디의 제목 · 줄의 글과 단계 칸 스타일 꼬리([Kor] · [Eng]). Chapter 제목이 비었으면 목차 표의
+        그 언어 · 그 Chapter 행으로 채운다."""
+        votes = {scope: _SetVotes(styles=self._style_votes.get(scope, [])) for scope in range(max(len(self._chapter_order), 1))}
         for occurrence in self.collector.occurrences:
             if occurrence.level == LEVEL_PART:
                 continue
-            votes = texts.setdefault(occurrence.scope, [])
-            votes.append(occurrence.title)
-            votes.extend(line.text for line in occurrence.lines)
-        for scope in range(max(len(self._chapter_order), 1)):
-            lang = _pick_majority(self._style_votes.get(scope, ())) or _pick_majority(map(detect_language, texts.get(scope, ())))
-            self.collector.scope_langs[scope] = lang or self.collector.default_lang
+            texts = votes[occurrence.scope].texts
+            texts.append(detect_language(occurrence.title))
+            texts.extend(detect_language(line.text) for line in occurrence.lines)
+        scopes_by_number: dict[int, list[int]] = {}
+        for chapter, number in self._chapters:
+            scopes_by_number.setdefault(number, []).append(chapter.scope)
+        pairs = [(scopes[0], scopes[1]) for scopes in scopes_by_number.values() if len(scopes) == 2 and self._has_halves]
+        self.collector.scope_langs.update(_pick_set_langs(votes, pairs, self.collector.default_lang))
         for chapter, number in self._chapters:
             if not chapter.title:
                 chapter.title = self._toc.get((self.collector.scope_langs[chapter.scope], number), "")[:TITLE_MAX_CHARS]
 
 
 def _read_wi(
-    blocks: Sequence[ExtractedBlock], tables: Sequence[ExtractedTable], images: Mapping[str, str], default_lang: str
+    blocks: Sequence[ExtractedBlock], tables: Sequence[ExtractedTable], images: Mapping[str, str], default_lang: str,
+    *, has_halves: bool = True,
 ) -> _Collector:
-    return _WiReader(blocks, tables, images, default_lang).read()
+    return _WiReader(blocks, tables, images, default_lang, has_halves=has_halves).read()
 
 
 # --- 조항 읽기 (N4-R3) ---
@@ -949,16 +1009,13 @@ class _ClauseReader:
         return True
 
     def _resolve_languages(self) -> None:
-        """세트 언어 — 그 세트 본문 줄의 다수결(국문 세트도 절 제목은 영어일 수 있어 제목은 세지 않는다). 정해지지 않은 세트는
-        두 세트 문서면 다른 세트의 반대 언어, 아니면 문서의 첫 언어."""
-        votes: dict[int, list[str | None]] = {}
+        """세트 언어(`_pick_set_langs`) — 표는 그 세트 본문 줄의 언어(국문 세트도 절 제목은 영어일 수 있어 제목은 세지 않는다).
+        세트가 둘이면 두 반쪽의 짝이다."""
+        votes = {scope: _SetVotes() for scope in range(self._scope + 1)}
         for occurrence in self.collector.occurrences:
-            votes.setdefault(occurrence.scope, []).extend(detect_language(line.text) for line in occurrence.lines)
-        decided = {scope: _pick_majority(votes.get(scope, ())) for scope in range(self._scope + 1)}
-        for scope, lang in decided.items():
-            if lang is None and len(decided) == 2 and (other := decided[1 - scope]) is not None:
-                lang = _OTHER_LANG[other]
-            self.collector.scope_langs[scope] = lang or self.collector.default_lang
+            votes[occurrence.scope].texts.extend(detect_language(line.text) for line in occurrence.lines)
+        pairs = [(0, 1)] if self._scope == 1 else []
+        self.collector.scope_langs.update(_pick_set_langs(votes, pairs, self.collector.default_lang))
 
 
 def _read_clauses(

@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.sop import examples, ingest, recommend
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
-from app.sop.models import Bundle, Mapping, MappingExample, SeedImport
+from app.sop.models import Bundle, Mapping, MappingExample, SeedClear, SeedImport
 from scripts.synthetic_answer_sheets import (
     ANSWER_LINES,
     DEFAULT_JUSTIFICATION,
@@ -299,6 +299,126 @@ def test_a_person_editing_a_seed_rows_text_keeps_it_through_a_second_import(clie
     rows = [row for row in desk.mappings()["rows"] if row["source_id"] == desk.groups["7.1"]]
     assert [(row["origin"], row["justification_extra"]) for row in rows] == [("human", "HUMAN NOTE")]  # 고친 행은 사람 행이 된다
     assert response.json()["kept_human_groups"] == 1
+
+
+def _save(client: TestClient, desk: SeedDesk, *ops: dict):  # noqa: ANN202 — httpx 응답
+    response = client.post(
+        f"/api/bundles/{desk.bundle_id}/mappings/save", json={"revision": desk.revision, "ops": list(ops)}, headers=SEEDER
+    )
+    assert response.status_code == 200, response.text
+    return response
+
+
+def _rows_of(desk: SeedDesk, kind: str, source_id: int) -> list[dict]:
+    return [row for row in desk.mappings()["rows"] if (row["source_kind"], row["source_id"]) == (kind, source_id)]
+
+
+def _moved_71(target: str) -> bytes:
+    """7.1을 다른 섹션으로 보내는 정답표 — 다시 가져오기가 씨앗 답을 새로 썼는지(바뀌었는지) 보려고."""
+    changed = [
+        line if line.step != "7.1" else type(line)(**{**line.__dict__, "tobe_step": "Chapter 2 (2.1)", "target": (target,)})
+        for line in ANSWER_LINES
+    ]
+    return build_answer_sheet("A", changed)
+
+
+def test_a_person_clearing_a_seed_group_keeps_it_empty_through_a_second_import(client: TestClient, desk: SeedDesk) -> None:
+    # B2: 사람이 틀린 씨앗 답을 지우기(clear)로 고치면 행이 사라진다 — 그래도 "사람이 고침"이라 다시 가져와도 되살아나지 않는다
+    desk.import_sheet(build_answer_sheet("A"))
+    assert _rows_of(desk, "group", desk.groups["7.1"])
+    _save(client, desk, {"op": "clear", "sources": [{"kind": "group", "id": desk.groups["7.1"]}]})
+
+    response = desk.import_sheet(build_answer_sheet("A"))
+
+    assert response.status_code == 200, response.text
+    assert _rows_of(desk, "group", desk.groups["7.1"]) == []
+    assert desk.group("7.1")["targets"] == []
+    assert response.json()["kept_human_groups"] == 1
+    assert _rows_of(desk, "group", desk.groups["7.3"])  # 다른 묶음의 씨앗 답은 그대로 다시 쓴다
+
+
+def test_a_person_clearing_a_seed_line_keeps_it_empty_through_a_second_import(client: TestClient, desk: SeedDesk) -> None:
+    # 7.2는 줄 매핑 둘이다(둘째 줄이 1:다) — 줄 하나를 지우면 그 줄은 빈 채로, 같은 묶음의 다른 줄 씨앗 행은 지우지도 다시 쓰지도 않는다
+    desk.import_sheet(build_answer_sheet("A"))
+    cleared = desk.line_id("confirm that the display shows 0.0000 g.")
+    kept = desk.line_id("Wait until the display is stable.")
+    kept_before = _rows_of(desk, "line", kept)
+    assert _rows_of(desk, "line", cleared) and kept_before
+    _save(client, desk, {"op": "clear", "sources": [{"kind": "line", "id": cleared}]})
+
+    response = desk.import_sheet(build_answer_sheet("A"))
+
+    assert response.status_code == 200, response.text
+    assert _rows_of(desk, "line", cleared) == []
+    assert [row["id"] for row in _rows_of(desk, "line", kept)] == [row["id"] for row in kept_before]
+    assert response.json()["kept_human_groups"] == 1
+
+
+def test_a_person_choosing_another_section_for_a_seed_line_keeps_it_through_a_second_import(
+    client: TestClient, desk: SeedDesk
+) -> None:
+    # 회귀: 사람 행이 남는 고침(다른 섹션 고르기)은 전에도 지켜졌다 — 줄 단위 대상에서도
+    desk.import_sheet(build_answer_sheet("A"))
+    line_id = desk.line_id("Wait until the display is stable.")
+    _save(client, desk, {
+        "op": "set", "sources": [{"kind": "line", "id": line_id}], "targets": [{"kind": "node", "node_id": desk.node("ch3")}],
+    })
+
+    response = desk.import_sheet(build_answer_sheet("A"))
+
+    assert response.status_code == 200, response.text
+    rows = _rows_of(desk, "line", line_id)
+    assert [(row["origin"], row["target_node_id"]) for row in rows] == [("human", desk.node("ch3"))]
+    assert response.json()["kept_human_groups"] == 1
+
+
+def test_undoing_a_clear_lets_the_next_import_refresh_the_seed_answer(client: TestClient, desk: SeedDesk) -> None:
+    # 지우기를 되돌리면 "사람이 고침" 표시도 풀린다 — 다음 가져오기는 그 묶음의 씨앗 답을 새 정답표로 바꾼다
+    desk.import_sheet(build_answer_sheet("A"))
+    _save(client, desk, {"op": "clear", "sources": [{"kind": "group", "id": desk.groups["7.1"]}]})
+    undone = client.post(f"/api/bundles/{desk.bundle_id}/mappings/undo", json={"revision": desk.revision}, headers=SEEDER)
+    assert undone.status_code == 200, undone.text
+    assert _targets(desk.group("7.1")["targets"]) == {("node", desk.node("ch1/1.1"))}
+
+    response = desk.import_sheet(_moved_71("ch2/2.1"))
+
+    assert response.status_code == 200, response.text
+    assert response.json()["kept_human_groups"] == 0
+    assert _targets(desk.group("7.1")["targets"]) == {("node", desk.node("ch2/2.1"))}
+
+
+def test_a_clear_after_choosing_a_section_still_keeps_the_target_empty(client: TestClient, desk: SeedDesk) -> None:
+    # 씨앗 답 → 사람이 다른 섹션(사람 행) → 사람이 지움(행 없음): 마지막 사람 뜻(빈 채)이 남는다 — 지운 행이 씨앗 행이 아니었어도
+    desk.import_sheet(build_answer_sheet("A"))
+    group = desk.groups["7.1"]
+    _save(client, desk, {"op": "set", "sources": [{"kind": "group", "id": group}], "targets": [{"kind": "node", "node_id": desk.node("ch3")}]})
+    _save(client, desk, {"op": "clear", "sources": [{"kind": "group", "id": group}]})
+
+    response = desk.import_sheet(_moved_71("ch2/2.1"))
+
+    assert response.status_code == 200, response.text
+    assert _rows_of(desk, "group", group) == []
+    assert response.json()["kept_human_groups"] == 1
+
+
+def _count_seed_clears(bundle_id: int) -> int:
+    async def _count(session: AsyncSession) -> int:
+        return len((await session.scalars(select(SeedClear).where(SeedClear.bundle_id == bundle_id))).all())
+
+    return run_in_session(_count)
+
+
+def test_the_clear_mark_goes_with_the_asis_document(client: TestClient, desk: SeedDesk) -> None:
+    # 대상은 FK가 아니다 — 문서를 지우면 매핑과 함께 그 문서 대상의 표시도 지운다(같은 id가 다른 대상에 다시 쓰여도 막지 않게)
+    desk.import_sheet(build_answer_sheet("A"))
+    _save(client, desk, {"op": "clear", "sources": [{"kind": "group", "id": desk.groups["7.1"]}]})
+    assert _count_seed_clears(desk.bundle_id) == 1
+    asis_doc = client.get(f"/api/bundles/{desk.bundle_id}/asis", headers=SEEDER).json()["documents"][0]["id"]
+
+    response = client.delete(f"/api/documents/{asis_doc}?revision={desk.revision}", headers=SEEDER)
+
+    assert response.status_code == 200, response.text
+    assert _count_seed_clears(desk.bundle_id) == 0
 
 
 def test_a_step_with_a_line_letter_falls_back_to_an_sop_clause(desk: SeedDesk) -> None:
