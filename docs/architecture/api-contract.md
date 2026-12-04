@@ -47,6 +47,7 @@ interface BundleListItem {
   n_tobe_docs: number;       // 올린 To-be 문서 수
   progress: { groups: number; assigned: number };   // As-is 번호 묶음 수와 그 가운데 To-be가 정해진 수
   updated_at: string;
+  member_names: { login_id: string; name: string; korean_name: string }[];   // owner 먼저, 그 안에서는 login_id 순 — Bundle 카드의 멤버 줄(이름이 비면 login_id)
 }
 
 interface Bundle extends BundleListItem {

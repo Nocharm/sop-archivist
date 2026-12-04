@@ -70,8 +70,11 @@ def test_creator_becomes_the_owner_and_sees_the_bundle_at_once(client: TestClien
         (bundle["id"], bundle["code"], "en", "owner")
     ]
     assert set(listed[0]) == {
-        "id", "code", "title", "output_lang", "my_role", "n_asis_docs", "n_tobe_docs", "progress", "updated_at",
+        "id", "code", "title", "output_lang", "my_role", "n_asis_docs", "n_tobe_docs", "progress", "updated_at", "member_names",
     }
+    assert [(member["login_id"], member["name"] != "" or member["korean_name"] != "") for member in listed[0]["member_names"]] == [
+        ("qa.member", True)
+    ]
     assert _load_events(bundle["id"]) == [("bundle.create", "qa.member", {"output_lang": "en"})]
 
 

@@ -31,6 +31,14 @@ export interface BundleListItem {
   n_tobe_docs: number;
   progress: BundleProgress;
   updated_at: string;
+  /** owner 먼저 - Bundle 카드의 멤버 줄. 이름이 비면 login_id로 보인다 */
+  member_names: BundleMemberName[];
+}
+
+export interface BundleMemberName {
+  login_id: string;
+  name: string;
+  korean_name: string;
 }
 
 export interface BundleMember {
