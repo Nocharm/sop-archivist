@@ -55,6 +55,7 @@ import {
   getSourceKey,
   keepVisiblePick,
   listGroupEntries,
+  listNoSummaryGroups,
   listPendingGroupIds,
   listPendingPicks,
   listPickSources,
@@ -86,6 +87,7 @@ import { useLeaveGuard } from "@/lib/leave-guard";
 import { useLoaded } from "@/lib/use-loaded";
 import { useRecommendations } from "@/lib/use-recommendations";
 import { useScrollIntoView, type ScrollTarget } from "@/lib/use-scroll-into-view";
+import { buildAsisTreeShape, planAsisRows } from "@/lib/tree-model";
 
 const NO_CANDIDATES: readonly RecommendCandidate[] = [];
 const NO_IDS: ReadonlySet<number> = new Set();
@@ -162,6 +164,10 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [tobeFilter, setTobeFilter] = useState<string[]>([]);
   const [closedDocuments, setClosedDocuments] = useState<ReadonlySet<number>>(NO_IDS);
   const [openNodes, setOpenNodes] = useState<ReadonlySet<number>>(NO_IDS);
+  // 아래 마디를 접은 묶음 · 문서 · To-be 마디(Tree 줄의 쉐브론) - 처음에는 모두 펼친다
+  const [foldedGroups, setFoldedGroups] = useState<ReadonlySet<number>>(NO_IDS);
+  const [foldedAsisDocuments, setFoldedAsisDocuments] = useState<ReadonlySet<number>>(NO_IDS);
+  const [foldedNodes, setFoldedNodes] = useState<ReadonlySet<number>>(NO_IDS);
   const [pickedNodeId, setPickedNodeId] = useState<number | null>(null);
   // 나무에서 섹션을 고른 때의 커서 묶음 - 그 묶음에서는 Enter가 첫 추천이 아니라 고른 섹션으로 보낸다
   const [pickedFor, setPickedFor] = useState<number | null>(null);
@@ -203,7 +209,14 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const entries = useMemo(() => listGroupEntries(asis), [asis]);
   const entryById = useMemo(() => new Map(entries.map((entry) => [entry.group.id, entry])), [entries]);
   const visible = useMemo(() => filterGroupEntries(entries, view.groups, filter, asisQuery, view.rows), [entries, view.groups, filter, asisQuery, view.rows]);
-  const order = useMemo(() => visible.map((entry) => entry.group.id), [visible]);
+  const asisShape = useMemo(() => buildAsisTreeShape(asis), [asis]);
+  // 접힌 곳 안이어도 커서 묶음은 남긴다 - 글쇠 이동의 차례도 이 계획을 따른다(접힌 묶음은 건너뛴다)
+  const asisPlan = useMemo(
+    () => planAsisRows(visible, asisShape, { groups: foldedGroups, documents: foldedAsisDocuments }, rawPick.cursor),
+    [visible, asisShape, foldedGroups, foldedAsisDocuments, rawPick.cursor],
+  );
+  const order = asisPlan.order;
+  const noSummaryGroups = useMemo(() => listNoSummaryGroups(view.groups.values(), view.rows), [view.groups, view.rows]);
   const nodeIndex = useMemo(() => buildNodeIndex(tobe), [tobe]);
   const unsettled = queue.unsettled;
   const queueState = queue.state;
@@ -213,7 +226,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const documentProgress = useMemo(() => countDocumentProgress(view.groups.values()), [view.groups]);
   const nodeCounts = useMemo(() => countGroupsByNode(view.groups.values()), [view.groups]);
   const tobeDocumentIds = useMemo(() => (tobeFilter.length === 0 ? null : new Set(tobeFilter.map(Number))), [tobeFilter]);
-  const tobeRows = useMemo(() => buildTobeRows(tobe, nodeIndex, { documentIds: tobeDocumentIds, query: tobeQuery, closedDocuments }), [tobe, nodeIndex, tobeDocumentIds, tobeQuery, closedDocuments]);
+  const tobeRows = useMemo(() => buildTobeRows(tobe, nodeIndex, { documentIds: tobeDocumentIds, query: tobeQuery, closedDocuments, foldedNodes }), [tobe, nodeIndex, tobeDocumentIds, tobeQuery, closedDocuments, foldedNodes]);
 
   // 거름이 가린 묶음은 고름에서 빠진다 - 상태를 고쳐 쓰지 않고 그릴 때 거른다
   const pick = keepVisiblePick(rawPick, order);
@@ -276,6 +289,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const handleToggleGroup = useLatestCallback((groupId: number) => setOpenGroups((prev) => toggleId(prev, groupId)));
   const handleToggleNode = useLatestCallback((nodeId: number) => setOpenNodes((prev) => toggleId(prev, nodeId)));
   const handleToggleDocument = useLatestCallback((documentId: number) => setClosedDocuments((prev) => toggleId(prev, documentId)));
+  const handleFoldGroup = useLatestCallback((groupId: number) => setFoldedGroups((prev) => toggleId(prev, groupId)));
+  const handleFoldAsisDocument = useLatestCallback((documentId: number) => setFoldedAsisDocuments((prev) => toggleId(prev, documentId)));
+  const handleFoldNode = useLatestCallback((nodeId: number) => setFoldedNodes((prev) => toggleId(prev, nodeId)));
 
   /** 보낸다 - 화면은 응답을 기다리지 않는다(칩은 줄 선 명령에서, 커서는 여기서 바로) */
   function send(to: readonly SourceRef[], targets: readonly TargetInput[], mode: "set" | "add", origin: MappingOrigin = "human"): boolean {
@@ -405,6 +421,17 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       case "toggle_open":
         if (pick.cursor !== null) setOpenGroups((prev) => toggleId(prev, pick.cursor ?? 0));
         break;
+      case "open_lines":
+      case "close_lines": {
+        // → 펼치기 · ← 접기(커서 묶음의 줄) - 이미 그 상태면 그대로
+        const groupId = pick.cursor;
+        if (groupId === null) break;
+        setOpenGroups((prev) => {
+          if (prev.has(groupId) === (hit.id === "open_lines")) return prev;
+          return toggleId(prev, groupId);
+        });
+        break;
+      }
       case "assign":
         assign("set", true);
         break;
@@ -489,8 +516,10 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       />
       <div className="asg-cols" data-original={original.open ? "" : undefined}>
         <AsisTree
-          entries={visible}
+          plan={asisPlan}
           total={entries.length}
+          nDocuments={asis.length}
+          noSummary={noSummaryGroups}
           groups={view.groups}
           documentTargets={view.documents}
           documentProgress={documentProgress}
@@ -507,6 +536,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
           onGroupClick={handleGroupClick}
           onLineClick={handleLineClick}
           onToggleGroup={handleToggleGroup}
+          onFoldGroup={handleFoldGroup}
+          onFoldDocument={handleFoldAsisDocument}
           onMenuAction={handleMenuAction}
           withHidden={asisEdit.withHidden}
           onWithHidden={asisEdit.setWithHidden}
@@ -569,11 +600,15 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
           pickedNodeId={pickedNodeId}
           focusDocumentId={startView.tobeDocumentId}
           openNodes={openNodes}
+          foldedNodes={foldedNodes}
+          nDocuments={tobe.length}
+          nSections={nodeIndex.size}
           canWrite={canWrite}
           onQuery={setTobeQuery}
           onPickNode={handlePickNode}
           onSendNode={handleSendNode}
           onToggleNode={handleToggleNode}
+          onFoldNode={handleFoldNode}
           onToggleDocument={handleToggleDocument}
         />
         {original.mounted && (

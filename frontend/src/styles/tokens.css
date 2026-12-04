@@ -15,6 +15,11 @@
   --pad: 16px;
   --gap: 12px;
 
+  /* Tree rows (components/ui/tree-row.tsx - Assign As-is · To-be Tree, docs/design/2026-12-05-v2-ui-base.html layer 2).
+     row is the one-line height (two lines of text grow it to 46px), ind the indent per depth - both Trees share them so 7.2.1 and 1.2 read at one height. */
+  --row: 28px;
+  --ind: 14px;
+
   /* Page width. Content stops growing past these so the eye does not sweep a 2560px row.
      List and reading screens use page-max; the three-column work screens (split, classify, match) use page-max-wide; Assign alone uses page-max-desk. */
   --page-max: 1280px;
@@ -149,6 +154,8 @@
   --pri-off-fill: var(--accent);
   --pri-off-ink: var(--on-accent);
   --hover: color-mix(in oklab, var(--ink) 5%, var(--surface));
+  /* Tree row under the pointer - only the background darkens, number and text keep their ink (D9: the old fixed grey hid the number in dark) */
+  --row-hover: #eceef1;
   /* 떠 있는 목록의 호버 행 - 다크에서도 보이게 accent를 섞는다(--sel-mix가 테마마다 다르다) */
   --menu-hover: color-mix(in oklab, var(--accent) calc(var(--sel-mix) + 4%), var(--raised));
   --st-ai-tint: color-mix(in oklab, var(--st-ai-fill) var(--tint), var(--surface));
@@ -238,6 +245,7 @@
 
   --chrome: oklch(.16 .006 260);
   --sel-mix: 16%;
+  --row-hover: #272c34;
 
   --st-none-ink: oklch(.71 .0056 255);
   --st-none-fill: oklch(.52 .012 255);

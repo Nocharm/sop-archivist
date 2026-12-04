@@ -81,8 +81,8 @@ const chipOf = (page, groupId) => page.locator(`[data-testid="assign-group-${gro
 /** 그 묶음의 칩이 서버 답까지 받아 그 색이 될 때까지 기다린다(보낸 직후의 낙관 칩은 data-pending) */
 const waitChip = (page, groupId, tone) => page.locator(`[data-testid="assign-group-${groupId}-chip"][data-tone="${tone}"]:not([data-pending])`).waitFor({ timeout: T });
 const cursorId = async (page) => Number((await page.locator('[data-testid^="assign-group-"][data-cursor]').getAttribute("data-testid")).replace("assign-group-", ""));
-const clickGroup = (page, groupId) => page.locator(`[data-testid="assign-group-${groupId}"] .asg-group-text`).click();
-const clickNode = (page, nodeId) => page.locator(`[data-testid="assign-node-${nodeId}"] .asg-group-text`).click();
+const clickGroup = (page, groupId) => page.locator(`[data-testid="assign-group-${groupId}"] .tree-tx`).click();
+const clickNode = (page, nodeId) => page.locator(`[data-testid="assign-node-${nodeId}"] .tree-tx`).click();
 const count = async (page, key) => Number((await page.locator(`[data-testid="assign-progress-${key}"] b`).innerText()).trim());
 const readMappings = async (page, bundleId) => json(await callApi(page, "GET", `/bundles/${bundleId}/mappings`));
 const readAsis = async (page, bundleId) => (await json(await callApi(page, "GET", `/bundles/${bundleId}/asis`))).documents[0];
@@ -108,7 +108,9 @@ export async function run() {
     const seeded = await readMappings(page, enBundleId);
     check("the strip shows the progress the server counted", (await count(page, "assigned")) === seeded.progress.assigned && (await count(page, "split")) === seeded.progress.split && seeded.progress.assigned === 4 && seeded.progress.split === 1, JSON.stringify(seeded.progress));
     const tones = await page.locator('[data-testid^="assign-group-"][data-testid$="-chip"]').evaluateAll((chips) => chips.map((chip) => chip.dataset.tone));
-    check("the chips show assigned, split and deleted groups", ["node", "split", "deleted", "unassigned"].every((tone) => tones.includes(tone)), JSON.stringify(tones));
+    // 미배정 묶음은 칩을 그리지 않는다(D7, 사용자 결정 2026-12-05) - 줄의 서버 상태(data-state)로 본다
+    const bareUnassigned = await page.locator('[data-testid^="assign-group-"][data-state="unassigned"]').evaluateAll((rows) => rows.filter((row) => row.querySelector('[data-testid$="-chip"]') === null).length);
+    check("the chips show assigned, split and deleted groups, unassigned groups show no chip", ["node", "split", "deleted"].every((tone) => tones.includes(tone)) && !tones.includes("unassigned") && bareUnassigned > 0, JSON.stringify({ tones, bareUnassigned }));
     check("one group goes to two sections", (await page.locator('[data-testid^="assign-group-"][data-testid$="-chip"]', { hasText: "+1" }).count()) === 1);
     check("the three columns and the help are there", (await page.locator('[data-testid="assign-asis"]').count()) === 1 && (await page.locator('[data-testid="assign-panel"]').count()) === 1 && (await page.locator('[data-testid="assign-tobe"]').count()) === 1 && (await page.locator('[data-testid="assign-help"]').count()) === 1);
     await page.keyboard.press("j");
@@ -121,6 +123,40 @@ export async function run() {
     await page.locator('[data-testid="assign-export"]').click();
     await page.waitForURL(/\/bundles\/\d+\/export$/, { timeout: T });
     check("Export goes to the Export step", true);
+  });
+
+  // Tree 줄(D3~D6 · D10): 읽기만 한다 - 한/영 연달아 문서의 7.2 아래 7.2.1, 두 번째 As-is 문서 앞의 띠
+  await runStep("assign: tree rows indent, fold, open lines with the arrows, 2L / 1L", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId, asis, groups }) => {
+      await openAssign(page, bundleId);
+      const rowOf = (groupId) => page.locator(`[data-testid="assign-group-${groupId}"]`);
+      const textX = async (groupId) => (await rowOf(groupId).locator(".tree-tx").boundingBox()).x;
+      check("the panels are named As-is Tree and To-be Tree", (await page.locator('[data-testid="assign-asis"] .tree-title').innerText()) === "As-is Tree" && (await page.locator('[data-testid="assign-tobe"] .tree-title').innerText()) === "To-be Tree");
+      const height = (await rowOf(groups["7.1"].id).boundingBox()).height;
+      check("a one-line row is 28px", height >= 28 && height <= 29, String(height));
+      // 들여쓰기 칸(첫 칸)의 폭을 잰다 - 번호 칸은 44px 아래로 줄지 않아 7.2.1과 7.3의 글 x도 들여쓰기만큼 다르다
+      const indent = await rowOf(groups["7.2.1"].id).evaluate((row) => getComputedStyle(row).gridTemplateColumns.split(" ")[0]);
+      check("7.2.1 is indented one step under 7.2", indent === "14px" && (await textX(groups["7.2.1"].id)) > (await textX(groups["7.3"].id)), indent);
+      check("a document after the first has the band before its head", await page.locator(`[data-testid="assign-doc-${asis[1].id}"]`).evaluate((head) => head.previousElementSibling?.classList.contains("tree-gap") === true));
+
+      await page.locator(`[data-testid="assign-group-${groups["7.2"].id}-fold"]`).click();
+      check("the chevron of 7.2 folds 7.2.1 away", (await rowOf(groups["7.2.1"].id).count()) === 0);
+      await page.locator(`[data-testid="assign-group-${groups["7.2"].id}-fold"]`).click();
+      await rowOf(groups["7.2.1"].id).waitFor({ timeout: T });
+
+      await clickGroup(page, groups["7.3"].id);
+      await page.keyboard.press("ArrowRight");
+      await wait(page, `assign-group-${groups["7.3"].id}-lines`);
+      check("→ opens the lines of the cursor group", true);
+      await page.keyboard.press("ArrowLeft");
+      check("← closes them", (await page.locator(`[data-testid="assign-group-${groups["7.3"].id}-lines"]`).count()) === 0);
+
+      await page.locator('[data-testid="assign-asis-lines"]').click();
+      check("1L turns both trees to one line and is kept", (await page.evaluate(() => document.documentElement.getAttribute("data-tree-lines"))) === "1" && (await page.locator('[data-testid="assign-tobe-lines"]').innerText()) === "1L");
+      await takeShot("assign-tree-rows-1l.png");
+      await page.locator('[data-testid="assign-tobe-lines"]').click();
+      check("2L brings two lines back", (await page.evaluate(() => window.localStorage.getItem("sopa.treeLines"))) === "2");
+    });
   });
 
   // 원본 칸은 읽기만 한다 - 시드 묶음을 그대로 쓴다(시드 지문을 바꾸지 않는다)
