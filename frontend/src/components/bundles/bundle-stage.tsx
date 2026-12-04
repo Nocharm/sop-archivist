@@ -58,7 +58,7 @@ export function BundleStage({ testId, children, fill = false }: BundleStageProps
           {t("members.title")}
           <span className="tabular-nums text-ink-3">{bundle.members.length}</span>
         </button>
-        {bundle.my_role === "owner" && (
+        {(bundle.my_role === "owner" || bundle.can_delete) && (
           <button type="button" className="btn ghost" data-testid="bundle-edit" onClick={() => setOpen("edit")}>
             <Pencil size={14} strokeWidth={1.5} aria-hidden />
             {t("bundles.edit")}
@@ -72,7 +72,7 @@ export function BundleStage({ testId, children, fill = false }: BundleStageProps
         </p>
       )}
       {children}
-      {open === "edit" && <BundleEditModal bundle={bundle} onClose={() => setOpen(null)} />}
+      {open === "edit" && <BundleEditModal bundle={bundle} canEdit={bundle.my_role === "owner"} onClose={() => setOpen(null)} />}
       {open === "members" && <MembersModal bundle={bundle} onClose={() => setOpen(null)} />}
     </div>
   );

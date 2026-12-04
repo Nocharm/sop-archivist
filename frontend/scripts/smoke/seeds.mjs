@@ -1,6 +1,7 @@
 // Smoke steps for the answer-sheet seeds and the recommendation check (N13): Admin › Seeds creates a seed bundle, the synthetic documents
 // go up, the synthetic answer sheet (layout A) previews with its role columns, Import shows the counts the generator expects, and
-// Admin › Recommendation check runs the text column for that bundle. "seeds:ai …" runs only when the backend has the AI section rank on
+// Admin › Recommendation check runs the text column for that bundle. "seeds:ai …" (the AI column, and one check over two bundles as one
+// top bar line) runs only when the backend has the AI section rank on
 // (AI_ENABLED + AI_SECTION_RANK_ENABLED against the fake AI, frontend/scripts/fake-ai-server.mjs) - with it off it prints a skip line.
 // Run through ../pw-smoke-sop.mjs (ONLY="seeds:"). Every step makes its own seed bundle from the generator's synthetic files
 // (backend scripts/synthetic_answer_sheets.py - never a real answer sheet, G11) and deletes it, so the seeded bundles keep their fingerprint.
@@ -133,7 +134,7 @@ export async function run() {
   });
 
   // 추천 점검 AI 칸(N13-AC5) - 가짜 AI가 켜진 개발 스택에서만. Run 뒤 rank_eval 덩이가 뒤에서 돌고 끝나면 숫자만 남는다
-  await runStep("seeds:ai the recommendation check AI column finishes with numbers", { devUser: ADMIN }, async ({ page, takeShot }) => {
+  await runStep("seeds:ai the recommendation check AI column finishes with numbers and shows as one top bar line", { devUser: ADMIN }, async ({ page, takeShot }) => {
     const probe = await json(await callApi(page, "GET", "/admin/eval", { devUser: ADMIN }));
     if (!probe.ai_enabled) {
       console.log("SKIP seeds:ai - the AI section rank is off (AI_ENABLED + AI_SECTION_RANK_ENABLED with the fake AI turn it on)");
@@ -143,13 +144,27 @@ export async function run() {
       await importSheet(page, seedId, dir);
       await page.goto(`${BASE}/admin?tab=eval`);
       await wait(page, `eval-row-${seedId}-pick`);
+      // 시드의 데모 묶음(확정 매핑이 있다) 하나를 함께 골라 점검 한 번이 여러 묶음에 걸치게 한다 - 수정안 B4
+      const otherId = (await json(await callApi(page, "GET", "/admin/eval", { devUser: ADMIN }))).bundles.find((item) => item.id !== seedId)?.id;
+      check("another bundle with mappings can join the check", otherId !== undefined);
       await page.locator(`[data-testid="eval-row-${seedId}-pick"]`).click();
+      await page.locator(`[data-testid="eval-row-${otherId}-pick"]`).click();
       await page.locator('[data-testid="eval-run"]').click();
       // 실행기 주기(2초) · 상단 바 폴러(3초)를 지나 덩이가 끝나면 지문이 바뀌어 표를 다시 읽는다
       await page.locator(`[data-testid="eval-row-${seedId}-ai"][data-state="done"]`).waitFor({ timeout: 4 * T });
       const listed = (await json(await callApi(page, "GET", "/admin/eval", { devUser: ADMIN }))).bundles.find((item) => item.id === seedId);
       const aiRun = listed?.ai_runs[0];
       check("the AI column counted the same groups as the text column", aiRun !== undefined && aiRun.n === listed.text_runs[0].n, JSON.stringify(aiRun));
+      // 점검 한 번(묶음 둘)은 상단 바에서 요청 한 줄 - "2 bundles" 머리 아래
+      const latest = (await json(await callApi(page, "GET", "/ai/jobs/recent", { devUser: ADMIN }))).requests.find((item) => item.kind === "rank_eval");
+      check("one check over two bundles is one request", latest?.bundles === 2, JSON.stringify(latest));
+      const group = `ai-jobs-bundles-${latest?.request_id}`;
+      await page.locator('[data-testid="top-bar-ai"]').click();
+      await wait(page, group);
+      const line = await page.locator(`[data-testid="${group}"]`).innerText();
+      const lines = await page.locator(`[data-testid="${group}"] [role="menuitem"]`).count();
+      check("the top bar shows the check as one line under 2 bundles", line.includes("2 bundles") && line.includes("Recommendation check") && lines === 1, `${lines} · ${line}`);
+      await page.keyboard.press("Escape");
       await takeShot("seeds-eval-ai.png");
     });
   });

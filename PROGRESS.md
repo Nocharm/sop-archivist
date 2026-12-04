@@ -248,3 +248,11 @@
 ## 2026-12-04 — 후속 B8 — 같은 라벨 다음 행은 이어짐
 
 - `_WiReader._last_line`(바로 앞 라벨 행)과 같은 라벨이면 앞 마디를 잇는다 — 단계 · Chapter · Key Point 행에서 초기화, 세로 병합 `_merged_until`은 그대로. 범용 규칙(U19), 특정 문서 · 그림 행을 겨냥하지 않음.
+
+## 2026-12-04 — 후속 A1 — 묶음 지우기
+
+- 기존 `DELETE /bundles/{id}`를 화면에 — 판정은 서버 값 `can_delete`(구성원 관리와 같은 근거). `bundle_id`가 있는 표가 모두 CASCADE인지 메타데이터를 훑는 시험, 집은 AI 작업 · AI 응답 중 묶음이 사라져도 실행기 정상, 예시 색인에서 빠짐을 시험.
+
+## 2026-12-04 — 후속 B4 — 추천 점검 우선순위
+
+- `AI_PRIORITY_EVAL = 9`(스키마 그대로, 실행기 ORDER BY priority, id), `run_eval`이 요청 id 하나. 500행 상한으로는 큰 점검이 목록을 차지해 `list_recent_requests`를 요청 50개 → 집계로(`json_array_length` — 칸이 postgres `json`이라 됨, jsonb로 바꾸면 깨짐). 검토 참고 — 여러 묶음 점검이 대표 묶음의 Assign 지문을 흔들던 것은 지문에서 rank_eval을 빼 고침.
