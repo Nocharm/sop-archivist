@@ -31,7 +31,7 @@ from app.sop.ai.runner import is_section_rank_on
 from app.sop.asis_groups import is_content_line, pick_visible_lines
 from app.sop.axis import filter_candidates_with_flag
 from app.sop.constants import AI_KIND_SECTION_RANK, ASIS_SIDE, SOURCE_LINE, TARGET_NODE, TOBE_SIDE
-from app.sop.examples import Example, find_examples, load_example_index_checked, pick_group_lang
+from app.sop.examples import Example, find_examples, load_example_index_checked, pick_group_lang, wait_for_rebuild
 from app.sop.mapping_rules import MappingRow, SourceKey, SourceRef, index_rows, resolve_targets
 from app.sop.models import AiSuggestion, AsisGroup, AsisLine, Bundle, Document, Extraction, Mapping, TobeLine, TobeNode
 from app.sop.section_rank import (
@@ -465,7 +465,7 @@ def _get_schedule_lock(bundle_id: int) -> asyncio.Lock:
 
 async def _schedule_ai(
     session: AsyncSession, bundle: Bundle, inputs: Sequence[RankInput], ready: Collection[int], *,
-    login_id: str, focus_group_id: int | None, tobe_doc_ids: Collection[int], examples_stale: bool = False,
+    login_id: str, focus_group_id: int | None, tobe_doc_ids: Collection[int],
 ) -> AiState:
     """맞는 제안이 없는 미배정 묶음(글자 겹침 후보가 있는 것)을 작업으로 쌓고 응답의 ai.state를 정한다(N12-R6).
 
@@ -475,9 +475,6 @@ async def _schedule_ai(
     wanted = [item for item in inputs if item.group_id not in ready and item.should_ask]
     if not wanted:
         return "ready"
-    if examples_stale:
-        # 낡은 색인으로 낸 해시는 작업이 새 색인으로 낼 해시와 달라 맞는 제안도 안 맞는 것으로 보이니, 뒤에서 다시 지을 때까지 쌓지 않고 기다린다
-        return "pending"
     # 읽기(대기 · 실행 중인 작업)부터 커밋까지 묶음마다 하나씩 — 같은 묶음의 요청 둘이 "작업 없음"을 함께 읽고 둘 다 쌓지 않게(단일 워커라 프로세스 안 잠금이면 된다)
     async with _get_schedule_lock(bundle.id):
         job_state = await load_group_job_state(
@@ -524,6 +521,12 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
     ranked = await _rank_groups(session, bundle, body.group_ids, body.tobe_doc_ids, AI_CANDIDATE_LIMIT)
     # 예시 색인이 저장으로 낡았으면 지난 색인으로 답하고 뒤에서 다시 짓는다 — 추천은 예시 짓기를 기다리지 않는다(G16)
     inputs, examples_stale = await _build_rank_inputs_checked(session, bundle, ranked, wait_for_examples=False)
+    if examples_stale and any(item.should_ask for item in inputs):
+        # 낡은 색인으로 낸 해시는 작업이 새 색인으로 낼 해시와 달라 맞는 제안도 안 맞아 보인다 — 저장 직후 화면은 곧바로 다시 묻고 타이머가
+        # 없으니 여기서 다시 지을 때까지(약 1초) 기다려 새 해시로 쌓는다. 묶음 잠금 밖이고, 지금 요청의 세션은 짓기에 쓰이지 않는다.
+        # 다시 짓기가 실패했으면 색인이 그대로 낡아, 낡은 해시로라도 쌓는다(멈추지 않는다)
+        await wait_for_rebuild()
+        inputs, examples_stale = await _build_rank_inputs_checked(session, bundle, ranked, wait_for_examples=False)
     suggestions = await _load_suggestions(session, [item.group_id for item in inputs])
     items = []
     ready: set[int] = set()
@@ -540,7 +543,6 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
         ))
     state = await _schedule_ai(
         session, bundle, inputs, ready, login_id=login_id, focus_group_id=body.focus_group_id, tobe_doc_ids=body.tobe_doc_ids,
-        examples_stale=examples_stale,
     )
     return RecommendationsOut(items=items, axis_relaxed=ranked.relaxed, ai=AiStateOut(state=state))
 

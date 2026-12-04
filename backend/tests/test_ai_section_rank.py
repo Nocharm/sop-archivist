@@ -6,7 +6,6 @@ apply를 돌린 뒤 AI 꼬리표 후보로 바뀐다(N12-AC1 · T4). 입력이 �
 import asyncio
 import json
 import logging
-import time
 from collections.abc import Iterator
 
 import pytest
@@ -154,8 +153,8 @@ def test_two_requests_at_once_queue_each_group_once(desk: Desk, ai_on: FakeAi) -
     assert sorted(queued) == sorted(set(queued))  # 같은 묶음이 두 작업에 들지 않는다
 
 
-def test_a_stale_example_index_queues_no_job_until_it_is_rebuilt(desk: Desk, ai_on: FakeAi) -> None:
-    # 낡은 색인으로 낸 해시는 작업이 새 색인으로 낼 해시와 달라, 그 해시로 작업을 쌓으면 빗나간 작업이 하나 더 생긴다
+def test_the_first_request_after_an_example_changes_queues_with_the_new_hash(desk: Desk, ai_on: FakeAi) -> None:
+    # 저장 직후 화면은 한 번만 다시 묻는다(타이머 없음) — 그 한 번이 낡은 색인을 만나도 작업이 쌓이고, 해시는 새 색인 것이어야 한다
     run_in_session(load_example_index)  # 색인을 한 번 짓는다(예시 0개)
 
     async def add_example(session: AsyncSession) -> None:
@@ -166,14 +165,12 @@ def test_a_stale_example_index_queues_no_job_until_it_is_rebuilt(desk: Desk, ai_
         await session.commit()
 
     run_in_session(add_example)  # 열쇠가 바뀌어 색인이 낡았다
-    stale = _ask(desk, *KEYS)
+    first = _ask(desk, *KEYS)
+    _run_jobs()
+    second = _ask(desk, *KEYS)
 
-    assert stale["ai"] == {"state": "pending"} and _jobs() == []  # 다시 지을 때까지 기다린다 — 작업을 쌓지 않는다
-    for _ in range(100):
-        time.sleep(0.05)
-        if _ask(desk, *KEYS)["ai"] == {"state": "pending"} and _jobs():
-            break
-    assert _jobs()  # 다시 지은 뒤 첫 요청이 새 해시로 작업을 쌓는다
+    assert first["ai"] == {"state": "pending"} and _jobs()  # 폴링 없이 첫 요청에 쌓였다
+    assert second["ai"] == {"state": "ready"} and len(_jobs()) == 1  # 새 해시로 쌓았으니 끝난 제안이 맞고 다시 쌓이지 않는다
 
 
 def test_a_job_whose_input_changed_is_stale(desk: Desk, ai_on: FakeAi) -> None:

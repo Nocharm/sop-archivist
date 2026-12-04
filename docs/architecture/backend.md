@@ -11,7 +11,7 @@
   - **리비전 번호로는 가리지 않는다.** v2 번호(`0001`~)가 옛 번호(`0001`~`0043`)와 겹치고, v2 DB의 리비전이 이 코드보다 앞선 경우(이미지를 되돌림)를 v1으로 읽으면 "DB를 비우라"는 틀린 안내가 나간다 — 그런 DB는 Alembic이 제 오류(`Can't locate revision`)로 멈추게 둔다.
   - 두 표 이름은 가드의 근거다 — v2에 `unit_decisions`라는 표를 만들지 않고 `bundles` 표의 이름을 바꾸지 않는다.
 - 라우터는 `app/routers/`: `auth`·`me`·`directory`·`access`·`admin`과 묶음 `bundles`(`/api/bundles`) · 문서 `documents`(`/api/bundles/{id}/documents` · `/api/documents/{id}`) · As-is `asis`(`/api/bundles/{id}/asis`) · To-be 섹션 나무 `tobe`(`/api/bundles/{id}/tobe` · `/api/tobe-nodes/{id}/lines`) · 매핑 `mappings`(`/api/bundles/{id}/mappings` · `/api/justification-phrases`) · 섹션 추천 `recommend`(`/api/bundles/{id}/recommendations` — AI 보조 순위가 켜져 있으면 작업 행을 쌓아 커밋한다) · 결과 Excel `export`(`/api/bundles/{id}/export/preview` · `/export.xlsx`) · 공장 · 기기 `axis`(`/api/axis-values` · `/api/admin/axis-values`) · 공식 템플릿 `templates`(`/api/admin/templates`) · AI 작업 목록 `ai_jobs`(`/api/ai/jobs/recent`) · 참고 매핑표 Seed · 추천 점검 `seeds`(`/api/admin/seeds` · `/api/admin/eval`). `GET /api/health`.
-- AI 작업 실행기는 단일 워커 전제다(Dockerfile에 `--workers` 금지) — 꺼낼 때 겨루지 않는다(6절).
+- AI 작업 실행기는 단일 워커 전제다(Dockerfile에 `--workers` 금지) — 꺼낼 때 겨루지 않는다(6절). 추천 작업 쌓기의 묶음 잠금(`recommend._get_schedule_lock`)도 프로세스 안이다.
 - 422 응답 본문에는 `type`·`loc`·`msg`만 싣는다(요청 원문을 응답과 로그로 되돌리지 않는다).
 
 ## 2. 인증 — `app/auth.py`
