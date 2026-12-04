@@ -130,6 +130,30 @@ def test_text_candidates_come_first_and_the_ai_rank_replaces_them(desk: Desk, ai
     assert usage == ["section_rank", "section_rank"]  # call_ai_recorded를 거쳤다
 
 
+def test_two_requests_at_once_queue_each_group_once(desk: Desk, ai_on: FakeAi) -> None:
+    # 요청 둘이 같은 시각에 "대기 중인 작업 없음"을 읽고 같은 묶음을 둘 다 쌓으면 AI를 두 번 부른다
+    from app.db import SessionLocal
+    from app.sop.models import Bundle
+    from app.sop.recommend import RecommendIn, recommend_sections
+
+    run_in_session(load_example_index)  # 색인을 미리 지어 두 요청이 같은 길로 간다
+
+    async def ask() -> None:
+        async with SessionLocal() as session:
+            bundle = await session.get(Bundle, desk.bundle_id)
+            assert bundle is not None
+            await recommend_sections(session, bundle, RecommendIn(group_ids=[desk.groups[key] for key in KEYS]), login_id="qa.member")
+            await session.commit()  # 라우터와 같다
+
+    async def both() -> None:
+        await asyncio.gather(ask(), ask())
+
+    asyncio.run(both())
+
+    queued = [group_id for job in _jobs() for group_id in job.group_ids]
+    assert sorted(queued) == sorted(set(queued))  # 같은 묶음이 두 작업에 들지 않는다
+
+
 def test_a_stale_example_index_queues_no_job_until_it_is_rebuilt(desk: Desk, ai_on: FakeAi) -> None:
     # 낡은 색인으로 낸 해시는 작업이 새 색인으로 낼 해시와 달라, 그 해시로 작업을 쌓으면 빗나간 작업이 하나 더 생긴다
     run_in_session(load_example_index)  # 색인을 한 번 짓는다(예시 0개)
