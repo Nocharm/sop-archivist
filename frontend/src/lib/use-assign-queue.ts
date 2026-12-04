@@ -4,9 +4,13 @@
 // - 거절(4xx, revision 어긋남 제외): 그 명령만 버리고 알린다 - 줄 선 명령이 사라지면 그 칩의 낙관 표시도 사라진다. 뒤의 명령은 이어 간다.
 //   화면이 다시 읽어야 하는 거절이면(되돌리기 거절 · 지워진 대상) 그 읽기가 끝난 뒤에 다음 명령을 보낸다 - 뒤 명령의 응답을 늦게 온 읽기가 덮지 않게.
 // - revision 어긋남(409 revision_conflict): 세 읽기를 다시 하고 알린 뒤, 그 명령부터 새 revision으로 이어 보낸다(K1 · N9-R12).
+//   단 어긋난 것이 그 문서의 손질 판(asis_document)이면 다시 보내지 않는다 - 거절처럼 버리고 다시 읽어 알린다(B3). 새 판을 붙여
+//   다시 보내면 사람이 보지 못한 남의 손질 위에 이 손질이 앉는다.
 // - 보내지 못함(끊김 · 5xx): 멈추고 다시 시도 · 버리기를 기다린다.
 // As-is 손질(나누기 · 묶음 옮기기 …)도 같은 줄에 선다 - 손질도 묶음 revision을 올리므로 매핑 저장과 섞여 나가면 서로 어긋난다. 되돌리기(Ctrl+Z)는
 // 이 화면에서 마지막으로 받아들여진 쓰기를 되돌린다: 그것이 손질이면 그 문서의 손질, 아니면 매핑 저장(lib/asis-edit-model.ts의 차례 기억).
+// 손질 · 손질 되돌리기는 줄에 설 때 본 그 문서의 마지막 손질 id(base_edit_id)를 싣는다 - 보낼 때 다시 읽지 않는다. 앞에 선 내 손질이
+// 받아들여지면 그 판을 이어받는다(같은 문서에 잇달아 손질해도 내 손질끼리는 어긋나지 않게).
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -52,6 +56,20 @@ function readFailure(error: unknown): { status: number | null; code: string | nu
   return { status: error.status, code: error.rule?.code ?? null };
 }
 
+/** 409가 그 문서의 손질 판이 어긋났다는 것인가 - 다른 사람이 먼저 그 문서를 손질했다(서버는 묶음 revision보다 먼저 본다) */
+function isStaleAsisBase(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.status !== 409) return false;
+  const conflicts = error.rule?.conflicts;
+  return Array.isArray(conflicts) && conflicts.some((item: unknown) => typeof item === "object" && item !== null && (item as { entity?: unknown }).entity === "asis_document");
+}
+
+/** 손질 명령이면 그 문서 id - 줄에 설 때 판을 적어 둘 명령 */
+function readAsisDocumentId(command: AssignCommand): number | null {
+  if (command.type === "asis_edit") return command.input.document_id;
+  if (command.type === "asis_undo") return command.documentId;
+  return null;
+}
+
 export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers): AssignQueue {
   const [queue] = useState(() => createCommandQueue<AssignCommand>());
   const state = useSyncExternalStore(queue.subscribe, queue.getState, queue.getState);
@@ -64,8 +82,10 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
   const conflictRuns = useRef(new Map<string, number>());
   // 이 화면에서 받아들여진 쓰기의 차례 - Ctrl+Z가 마지막 것을 되돌린다
   const undoStack = useRef<UndoEntry[]>([]);
+  // 손질 명령 id → 줄에 설 때 본 그 문서의 마지막 손질 id(B3). 보낼 때 이 값을 싣는다
+  const bases = useRef(new Map<string, { documentId: number; base: number | null }>());
 
-  type Outcome = { kind: "mapping"; write: MappingWrite } | { kind: "asis"; result: AsisEditResult };
+  type Outcome = { kind: "mapping"; write: MappingWrite } | { kind: "asis"; result: AsisEditResult; documentId: number; base: number | null };
 
   /** 그 명령이 되돌리기라면 무엇을 되돌리나 - 손질이면 그 문서, 매핑 저장이면 null. 되돌리기가 아니면 undefined */
   function readUndoTarget(payload: AssignCommand): number | null | undefined {
@@ -82,13 +102,29 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
     const withHidden = latest.current.readWithHidden();
     if (payload.type === "save") return { kind: "mapping", write: await saveMappings(bundleId, { revision, ops: payload.ops }) };
     if (payload.type === "asis_edit") {
-      const base = latest.current.readEditId(payload.input.document_id);
-      return { kind: "asis", result: await postAsisEdit(bundleId, { ...payload.input, revision, base_edit_id: base }, withHidden) };
+      const documentId = payload.input.document_id;
+      const base = readQueuedBase(command.id, documentId);
+      return { kind: "asis", result: await postAsisEdit(bundleId, { ...payload.input, revision, base_edit_id: base }, withHidden), documentId, base };
     }
     const documentId = readUndoTarget(payload);
     if (documentId === null || documentId === undefined) return { kind: "mapping", write: await undoMappings(bundleId, revision) };
-    const body = { revision, document_id: documentId, base_edit_id: latest.current.readEditId(documentId) };
-    return { kind: "asis", result: await undoAsisEdit(bundleId, body, withHidden) };
+    // Ctrl+Z가 고른 손질 되돌리기는 보낼 때 대상이 정해진다 - 그때의 판을 싣고, 남의 손질이면 서버가 거절한다(undo_conflict)
+    const base = payload.type === "asis_undo" ? readQueuedBase(command.id, documentId) : latest.current.readEditId(documentId);
+    return { kind: "asis", result: await undoAsisEdit(bundleId, { revision, document_id: documentId, base_edit_id: base }, withHidden), documentId, base };
+  }
+
+  function readQueuedBase(commandId: string, documentId: number): number | null {
+    const queued = bases.current.get(commandId);
+    return queued === undefined ? latest.current.readEditId(documentId) : queued.base;
+  }
+
+  /** 받아들여진 내 손질이 그 문서의 판을 base → 새 id로 옮겼다 - 같은 판을 보고 뒤에 선 내 손질이 그 판을 이어받는다 */
+  function advanceBases(outcome: Outcome): void {
+    if (outcome.kind !== "asis" || !outcome.result.applied || outcome.result.document === null) return;
+    const next = outcome.result.document.last_edit_id;
+    for (const queued of bases.current.values()) {
+      if (queued.documentId === outcome.documentId && queued.base === outcome.base) queued.base = next;
+    }
   }
 
   /** 받아들여진 쓰기를 차례 기억에 적는다 - 바뀐 것이 없는 쓰기는 되돌릴 것도 없다 */
@@ -106,6 +142,8 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
     if (command === null) return;
     try {
       const outcome = await send(command);
+      bases.current.delete(command.id);
+      advanceBases(outcome);
       remember(command.payload, outcome);
       // 응답을 넣은 다음에 줄에서 뺀다 - 낙관 칩이 사라지는 그 렌더에 서버가 푼 칩이 이미 있다
       if (outcome.kind === "mapping") latest.current.onWrite(outcome.write, command.payload);
@@ -114,7 +152,8 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
       queue.settle(command.id);
     } catch (error) {
       const { status, code } = readFailure(error);
-      const failure = classifyFailure(status, code);
+      // 손질 판이 어긋났으면 거절로 다룬다 - 다시 보내지 않고 다시 읽어 알린다(onRefused가 409를 다시 읽는다)
+      const failure = isStaleAsisBase(error) ? "refused" : classifyFailure(status, code);
       const runs = failure === "conflict" ? (conflictRuns.current.get(command.id) ?? 0) + 1 : 0;
       if (shouldHalt(failure, runs)) {
         conflictRuns.current.delete(command.id);
@@ -128,6 +167,7 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
       } else {
         // 거절된 되돌리기는 차례 기억에서 뺀다 - 같은 것을 끝없이 다시 되돌리려 들지 않게(다음 Ctrl+Z는 그 앞의 쓰기로 간다)
         if (command.payload.type === "undo") undoStack.current = popUndo(undoStack.current);
+        bases.current.delete(command.id);
         await latest.current.onRefused(error, command.payload);
         queue.settle(command.id);
       }
@@ -139,7 +179,10 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
     state,
     unsettled: listUnsettled(state).map((command) => command.payload),
     enqueue(command) {
-      queue.push({ id: genId(), kind: command.type, payload: command });
+      const id = genId();
+      const documentId = readAsisDocumentId(command);
+      if (documentId !== null) bases.current.set(id, { documentId, base: latest.current.readEditId(documentId) });
+      queue.push({ id, kind: command.type, payload: command });
       void pump();
     },
     retry() {
@@ -148,6 +191,8 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
     },
     drop() {
       queue.drop();
+      const left = new Set(listUnsettled(queue.getState()).map((command) => command.id));
+      for (const id of bases.current.keys()) if (!left.has(id)) bases.current.delete(id);
     },
   };
 }

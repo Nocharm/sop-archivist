@@ -1,5 +1,5 @@
 // 배정 화면의 As-is 손질을 jsdom에 그려 가짜 API로 본다 - ⚠ 칩에서 Not a group start, Shift 범위 → Move to group → Ctrl+Z(마지막 쓰기가 손질이면
-// 손질을, 아니면 매핑 저장을 되돌린다), 매핑이 옮겨지는 손질의 확인, 표 머리 줄의 표 도구, 나누기 창, 숨은 줄 보기.
+// 손질을, 아니면 매핑 저장을 되돌린다), 매핑이 옮겨지는 손질의 확인, 표 머리 줄의 표 도구, 나누기 창, 숨은 줄 보기, 다른 사람이 먼저 손질했을 때(B3).
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,7 @@ import { AssignBoard } from "@/components/assign/assign-board";
 import { listToasts } from "@/components/ui/toast";
 import type { AsisEditInput, AsisEditResult } from "@/lib/api-asis-edit";
 import type { AsisDocument, AsisGroup, AsisLine, GroupState, Mappings, MappingWrite, TobeDocument } from "@/lib/api-assign";
+import { ApiError } from "@/lib/api";
 import type { Bundle } from "@/lib/api-bundles";
 import { clearBundleStore, putBundle } from "@/lib/bundle-store";
 import { LangProvider } from "@/lib/i18n";
@@ -55,6 +56,12 @@ const mappings = (revision: number, document: AsisDocument = DOC): Mappings => {
 };
 /** 손질이 받아들여진 응답 - 바뀐 문서와 새 revision */
 const applied = (revision: number, document: AsisDocument): AsisEditResult => ({ applied: true, changed: true, revision, document, moved_mappings: [], question: null });
+/** 409 revision_conflict - 어긋난 대상(묶음 revision이면 bundle, 그 문서의 마지막 손질 id면 asis_document) */
+const conflict = (entity: "bundle" | "asis_document", current: number): ApiError => {
+  const error = new ApiError(409, "revision_conflict");
+  error.rule = { code: "revision_conflict", conflicts: [{ entity, id: entity === "bundle" ? BUNDLE_ID : 1, current_revision: current }] };
+  return error;
+};
 const editCalls = () => editApi.postAsisEdit.mock.calls.map(([, body]) => body as AsisEditInput & { revision: number; base_edit_id: number | null });
 
 let root: Root;
@@ -284,5 +291,57 @@ describe("As-is edit tools on the assign board", () => {
 
     expect(editCalls()).toEqual([{ document_id: 1, line_ids: [10], op: "noise", value: false, revision: 5, base_edit_id: null }]);
     expect(editApi.postAsisEdit.mock.calls[0][2]).toBe(true); // 응답의 문서도 숨은 줄 보기로 받는다
+  });
+
+  it("an edit refused because someone else edited the document first is not sent again - the board reads again and tells", async () => {
+    await mount();
+    editApi.postAsisEdit.mockRejectedValueOnce(conflict("asis_document", 13)).mockResolvedValue(applied(6, { ...DOC, last_edit_id: 14 }));
+    api.getBundleAsis.mockResolvedValue({ documents: [{ ...DOC, last_edit_id: 13 }] }); // B의 손질이 든 문서
+    await click("assign-group-104-toggle");
+    await rightClick("assign-line-44");
+    await click("assign-edit-line-lang-ko");
+    await flush();
+    await flush();
+
+    // 새로 읽은 판(13)을 붙여 다시 보내면 A가 보지 못한 B의 결과 위에 손질이 앉는다 - 한 번만 보낸다
+    expect(editCalls().map((call) => call.base_edit_id)).toEqual([null]);
+    expect(api.getBundleAsis).toHaveBeenCalledTimes(2);
+    expect(listToasts().some((toast) => toast.text === "Someone changed this first. The latest version is loaded; try again.")).toBe(true);
+  });
+
+  it("an edit that only met a newer bundle revision goes again with the document edit id it was queued on", async () => {
+    await mount();
+    editApi.postAsisEdit.mockRejectedValueOnce(conflict("bundle", 8)).mockResolvedValue(applied(9, { ...DOC, last_edit_id: 3 }));
+    api.getBundleMappings.mockResolvedValue(mappings(8));
+    api.getBundleAsis.mockResolvedValue({ documents: [{ ...DOC, last_edit_id: 2 }] }); // 다시 읽은 사이에 문서의 판이 바뀌었다
+    await click("assign-group-104-toggle");
+    await rightClick("assign-line-44");
+    await click("assign-edit-line-lang-ko");
+    await flush();
+    await flush();
+
+    // revision만 새로 읽은 값으로 - 판은 줄에 설 때 본 값(null) 그대로라 서버가 B의 손질을 알아본다
+    expect(editCalls().map((call) => [call.revision, call.base_edit_id])).toEqual([[5, null], [8, null]]);
+  });
+
+  it("two edits queued on the same document chain - the second goes on the edit id the first one made", async () => {
+    await mount();
+    let resolveFirst: (result: AsisEditResult) => void = () => {};
+    editApi.postAsisEdit
+      .mockImplementationOnce(() => new Promise<AsisEditResult>((resolve) => { resolveFirst = resolve; }))
+      .mockResolvedValue(applied(7, { ...DOC, last_edit_id: 10 }));
+    await click("assign-group-104-toggle");
+    await rightClick("assign-line-44");
+    await click("assign-edit-line-lang-ko");
+    await rightClick("assign-line-45");
+    await click("assign-edit-line-lang-ko");
+    await flush();
+    expect(editCalls()).toHaveLength(1); // 둘째는 첫째의 답을 기다린다
+    api.getBundleMappings.mockResolvedValue(mappings(6));
+    await act(async () => resolveFirst(applied(6, { ...DOC, last_edit_id: 9 })));
+    await flush();
+    await flush();
+
+    expect(editCalls().map((call) => [call.line_ids, call.base_edit_id])).toEqual([[[44], null], [[45], 9]]);
   });
 });
