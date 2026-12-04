@@ -792,10 +792,10 @@ async def import_answer_rows(
 
 
 async def import_seed_sheet(
-    session: AsyncSession, bundle: Bundle, data: bytes, *, file_name: str, layout_in: LayoutIn, revision: int, actor: str
+    session: AsyncSession, bundle: Bundle, rows: Sequence[tuple[object, ...]], *, file_name: str, sha256: str,
+    layout_in: LayoutIn, revision: int, actor: str,
 ) -> SeedImportResultOut:
-    """정답표 가져오기(N13-R3 · R5 · R6) — 사람이 확인한 열로 다시 읽어 맞추고 쓴 뒤 기록 한 줄. 꼭 있어야 하는 역할이 빠졌으면 422."""
-    rows = await load_sheet_rows(data)
+    """정답표 가져오기(N13-R3 · R5 · R6) — 파일은 세션 밖에서 읽어(load_sheet_rows) 값 줄로 받고, 사람이 확인한 열로 맞추고 쓴 뒤 기록 한 줄. 꼭 있어야 하는 역할이 빠졌으면 422."""
     layout = build_layout(rows, layout_in)
     missing = [role for role in REQUIRED_ROLES if role not in layout.columns]
     if missing:
@@ -803,7 +803,7 @@ async def import_seed_sheet(
     result = await import_answer_rows(session, bundle, read_answer_rows(rows, layout), revision=revision, actor=actor)
     counts = result.counts
     record = SeedImport(
-        bundle_id=bundle.id, file_name=file_name, sha256=hashlib.sha256(data).hexdigest(), layout=layout.to_json(),
+        bundle_id=bundle.id, file_name=file_name, sha256=sha256, layout=layout.to_json(),
         rows=counts["rows"], matched=counts["matched"], deleted=counts["deleted"], na=counts["na"],
         unmatched_doc=counts["unmatched_doc"], unmatched_asis=counts["unmatched_asis"],
         unmatched_tobe=counts["unmatched_tobe"], relaxed=counts["relaxed"], imported_by=actor,

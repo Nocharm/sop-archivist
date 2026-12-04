@@ -505,6 +505,27 @@ def test_an_import_with_a_stale_revision_is_refused_and_writes_nothing(desk: See
     assert response.status_code == 409, response.text
 
 
+def test_the_import_reads_the_sheet_without_holding_a_db_connection(desk: SeedDesk, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.db import engine
+    from app.sop import seeds
+
+    held: list[int] = []
+    real = seeds.read_sheet_rows
+
+    def watch(data: bytes) -> list[tuple[object, ...]]:
+        held.append(engine.sync_engine.pool.checkedout())
+        return real(data)
+
+    monkeypatch.setattr(seeds, "read_sheet_rows", watch)
+    data = build_answer_sheet("A")
+    layout = desk.preview(data).json()["layout"]
+    held.clear()
+
+    assert desk.import_sheet(data, layout).status_code == 200
+
+    assert held == [0]
+
+
 def test_a_file_that_is_not_xlsx_is_unreadable(desk: SeedDesk) -> None:
     response = desk.preview(b"not a spreadsheet at all", "SYNTHETIC_bad.xlsx")
 

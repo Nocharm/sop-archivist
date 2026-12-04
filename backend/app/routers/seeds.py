@@ -1,10 +1,11 @@
 """정답표 씨앗 · 추천 점검 API(N13) — 씨앗 묶음 목록 · 만들기 · 지우기, 정답표 미리보기 · 가져오기, 추천 점검 목록 · 돌리기. 모두
 `reference.manage`(`/api/admin/*`는 엔드포인트마다 권한 의존성).
 
-정답표 파일은 저장하지 않는다 — 화면이 고를 때 읽어 둔 바이트를 미리보기와 가져오기에 두 번 보낸다(K3). 파일을 읽는 동안 DB 연결을
-놓는다(보통 묶음의 업로드 · 템플릿 올리기와 같다).
+정답표 파일은 저장하지 않는다 — 화면이 고를 때 읽어 둔 바이트를 미리보기와 가져오기에 두 번 보낸다(K3). 파일을 읽고 줄로 해석하는 동안 DB 연결을
+놓는다(미리보기 · 가져오기 모두, 보통 묶음의 업로드 · 템플릿 올리기와 같다).
 """
 
+import hashlib
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Path, Query, Response, UploadFile
@@ -30,6 +31,7 @@ from app.sop.seeds import (
     get_seed_bundle,
     import_seed_sheet,
     list_seed_bundles,
+    load_sheet_rows,
     preview_sheet,
 )
 from app.sop.segment import has_unstorable_char
@@ -109,10 +111,14 @@ async def post_admin_seed_import(
         layout_in = LayoutIn.model_validate_json(layout)
     except ValidationError:
         raise_rule(422, "seed_layout_invalid")
-    bundle = await get_seed_bundle(session, bundle_id)
+    await get_seed_bundle(session, bundle_id)  # 없는 묶음은 파일을 읽기 전에 404
     file_name, data = await _read_sheet_file(file)
+    await session.rollback()  # 파일 읽기 · 줄 해석(스레드) 동안 DB 연결을 붙잡지 않는다 — 쓰기는 아래에서 새 연결로
+    rows = await load_sheet_rows(data)
+    bundle = await get_seed_bundle(session, bundle_id)
     out = await import_seed_sheet(
-        session, bundle, data, file_name=file_name, layout_in=layout_in, revision=revision, actor=login_id
+        session, bundle, rows, file_name=file_name, sha256=hashlib.sha256(data).hexdigest(), layout_in=layout_in,
+        revision=revision, actor=login_id,
     )
     await session.commit()
     return out
