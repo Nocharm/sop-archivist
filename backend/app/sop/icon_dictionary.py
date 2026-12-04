@@ -12,7 +12,16 @@ from io import BytesIO
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop.constants import ASIS_SIDE, ICON_ACTIVE, ICON_CANDIDATE, ICON_ORIGIN_TEMPLATE, ICON_SAMPLE_MAX_BYTES, TOBE_SIDE
+from app.sop.constants import (
+    ASIS_SIDE,
+    ICON_ACTIVE,
+    ICON_CANDIDATE,
+    ICON_DISMISSED,
+    ICON_ORIGIN_ADMIN,
+    ICON_ORIGIN_TEMPLATE,
+    ICON_SAMPLE_MAX_BYTES,
+    TOBE_SIDE,
+)
 from app.sop.extract.types import ExtractResult
 from app.sop.icon_rules import build_name_table, find_template_icon_seeds
 from app.sop.models import AsisLine, Bundle, BundleIconName, Document, IconKind, TobeLine, TobeNode
@@ -96,19 +105,57 @@ def _read_part(data: bytes, part: str) -> bytes | None:
             return entry.read(info.file_size)
 
 
-async def seed_template_icons(session: AsyncSession, result: ExtractResult, data: bytes, *, actor: str) -> int:
-    """올린 템플릿의 작은 그림을 사전 후보로 낸다 — 이미 있는 종류는 건드리지 않되, 이름 없는 후보에 Key Symbol 영어 이름이 생기면 채운다.
+@dataclass(frozen=True)
+class TemplateIconFill:
+    """템플릿이 가진 그 종류의 이름 · 그림 — 후보 · 뺀 행의 빈 칸만 채운다."""
 
-    더한 후보 수를 돌려준다. 그림 바이트는 템플릿 파일(docx zip)의 그 파트에서 읽는다(상한을 넘으면 담지 않는다).
+    name_en: str
+    sample: bytes | None
+    content_type: str
+
+
+async def restore_icon_kind(session: AsyncSession, row: IconKind, fill: TemplateIconFill | None = None) -> bool:
+    """뺀 종류(dismissed)를 후보로 되살린다 — Restore와 템플릿 업로드가 부르는 상태 판정 하나(U-e, G15). 되살렸으면 True.
+
+    사전(active) 행은 건드리지 않는다. fill이 없으면(Restore) 뺀 행만 되살린다: Dismiss가 묶음 이름 후보에 남긴 표지(origin admin)는
+    지워 묶음 이름 후보로 돌아가게 하고, 템플릿 씨앗은 candidate로. fill이 있으면(관리자가 올린 템플릿) 템플릿 후보가 되고 빈 이름 ·
+    그림을 채운다 — 이미 후보인 행도 빈 칸은 채운다.
+    """
+    if row.status == ICON_ACTIVE:
+        return False
+    revived = row.status == ICON_DISMISSED
+    if fill is None:
+        if revived and row.origin == ICON_ORIGIN_ADMIN:
+            await session.delete(row)
+        elif revived:
+            row.status = ICON_CANDIDATE
+        return revived
+    row.status, row.origin = ICON_CANDIDATE, ICON_ORIGIN_TEMPLATE
+    if not row.name_en and fill.name_en:
+        row.name_en = fill.name_en
+    if fill.sample is not None:
+        await session.refresh(row, ["sample"])  # 지연 칸 — 비동기 세션은 그냥 읽으면 잠긴다
+        if row.sample is None:
+            row.sample, row.content_type = fill.sample, fill.content_type
+    return revived
+
+
+async def seed_template_icons(session: AsyncSession, result: ExtractResult, data: bytes, *, actor: str) -> int:
+    """올린 템플릿의 작은 그림을 사전 후보로 낸다 — 새 종류는 후보 행으로, 뺀 종류는 후보로 되살리고(관리자가 명시적으로 올린 템플릿이라서,
+    U-e) 후보 · 뺀 행의 빈 이름(Key Symbol 영어 이름) · 그림을 채운다. 사전(active) 종류는 그대로 둔다.
+
+    더하거나 되살린 후보 수를 돌려준다. 그림 바이트는 템플릿 파일(docx zip)의 그 파트에서 읽는다(상한을 넘으면 담지 않는다).
     """
     added = 0
     for seed in find_template_icon_seeds(result):
         row = await session.get(IconKind, seed.md5)
-        if row is not None:
-            if row.status == ICON_CANDIDATE and not row.name_en and seed.name_en:
-                row.name_en = seed.name_en
+        if row is not None and row.status == ICON_ACTIVE:
             continue
         sample = await asyncio.to_thread(_read_part, data, seed.part)
+        if row is not None:
+            fill = TemplateIconFill(name_en=seed.name_en or "", sample=sample, content_type=seed.content_type)
+            added += await restore_icon_kind(session, row, fill)
+            continue
         session.add(IconKind(
             md5=seed.md5, name_en=seed.name_en or "", origin=ICON_ORIGIN_TEMPLATE, status=ICON_CANDIDATE, sample=sample,
             content_type=seed.content_type, created_by=actor,

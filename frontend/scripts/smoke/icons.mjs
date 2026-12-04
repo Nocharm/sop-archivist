@@ -1,7 +1,8 @@
 // Smoke steps for icons (N06): the unnamed-icons notice on Assign opens the icon board, naming a kind once names every same picture
 // (the notice count drops and the line chip shows the name), the /bundles/[id]/icons page, and the admin Icons tab with the template seeds.
 // Run through ../pw-smoke-sop.mjs (ONLY="icons:"). Naming bumps the bundle revision, so the naming step makes its own Korean bundle from the
-// seed's synthetic As-is (backend scripts/synthetic_asis.py - two Safety icons, one in the Korean line) and deletes it. The admin step only reads.
+// seed's synthetic As-is (backend scripts/synthetic_asis.py - two Safety icons, one in the Korean line) and deletes it. The first admin step only
+// reads; the restore step dismisses one template seed and restores it (and restores it through the API in any case, so the seed stays as it was).
 
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -108,5 +109,39 @@ export async function run() {
     check("the candidate picture loads", true);
     check("Add to dictionary is ready with a name", await page.locator(`[data-testid="icons-candidate-${safety.md5}-add"]`).isEnabled());
     await takeShot("icons-admin.png");
+  });
+
+  await runStep("icons: admin restores a dismissed candidate", { devUser: "dev.admin" }, async ({ page, takeShot }) => {
+    const admin = await json(await callApi(page, "GET", "/admin/icons", { devUser: "dev.admin" }));
+    const seed = admin.candidates.find((item) => item.origin === "template" && item.name_en === "Why");
+    check("the seeded WI template has the Why candidate", seed !== undefined, JSON.stringify(admin.candidates.map((item) => item.name_en)));
+    if (seed === undefined) return;
+    const candidate = page.locator(`[data-testid="icons-candidate-${seed.md5}"]`);
+    const dismissed = page.locator(`[data-testid="icons-dismissed-${seed.md5}"]`);
+    try {
+      await page.goto(`${BASE}/admin?tab=icons`);
+      await wait(page, "icons-panel");
+      await candidate.waitFor({ timeout: T });
+      await page.locator(`[data-testid="icons-candidate-${seed.md5}-dismiss"]`).click();
+      await dismissed.waitFor({ timeout: T });
+      await candidate.waitFor({ state: "detached", timeout: T });
+      check("Dismiss moves the candidate to the dismissed list", true);
+      check("the dismissed row keeps the template name", (await page.locator(`[data-testid="icons-dismissed-${seed.md5}-name"]`).innerText()).includes("Why"));
+      check("a template seed shows no dismissed-by line", (await page.locator(`[data-testid="icons-dismissed-${seed.md5}-by"]`).count()) === 0);
+      await dismissed.locator("img").waitFor({ timeout: T });
+      check("the dismissed picture loads", true);
+      await takeShot("icons-admin-dismissed.png");
+      await page.locator(`[data-testid="icons-dismissed-${seed.md5}-restore"]`).click();
+      await candidate.waitFor({ timeout: T });
+      await dismissed.waitFor({ state: "detached", timeout: T });
+      check("Restore brings it back to the candidates", (await page.locator(`[data-testid="icons-candidate-${seed.md5}-en"]`).inputValue()) === "Why");
+    } finally {
+      // 화면에서 되돌리지 못했어도 시드 상태로(뺀 것이 아니면 404 - 이미 되돌린 것)
+      const after = await json(await callApi(page, "GET", "/admin/icons", { devUser: "dev.admin" }));
+      if (after.dismissed.some((item) => item.md5 === seed.md5)) {
+        const restored = await callApi(page, "POST", `/admin/icons/${seed.md5}/restore`, { devUser: "dev.admin" });
+        check("the smoke restores the dismissed seed through the API", restored.status() === 204, String(restored.status()));
+      }
+    }
   });
 }

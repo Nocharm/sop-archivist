@@ -31,7 +31,14 @@ from app.sop.constants import (
 from app.sop.documents import IMAGE_FALLBACK_TYPE, SAFE_IMAGE_TYPES, load_image_file
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
-from app.sop.icon_dictionary import FIGURE_KIND, IconNameRow, load_bundle_icon_md5s, load_bundle_names, load_dictionary
+from app.sop.icon_dictionary import (
+    FIGURE_KIND,
+    IconNameRow,
+    load_bundle_icon_md5s,
+    load_bundle_names,
+    load_dictionary,
+    restore_icon_kind,
+)
 from app.sop.icon_rules import NAME_SUGGESTION, resolve_icon_name
 from app.sop.membership import lock_bundle
 from app.sop.models import (
@@ -274,9 +281,23 @@ class IconCandidateOut(BaseModel):
     variants: list[IconVariantOut]  # 이름 갈래(쓴 묶음 수가 많은 차례)
 
 
+class IconDismissedOut(BaseModel):
+    """후보에서 뺀 종류(U-e) — Restore로 후보로 되돌린다."""
+
+    md5: str
+    origin: str  # template(템플릿 씨앗) | bundle(묶음에서 붙인 이름)
+    name_ko: str  # 템플릿 씨앗은 Key Symbol 칸 글, 묶음 후보는 가장 많이 쓴 갈래
+    name_en: str
+    bundles: int
+    # 뺀 사람 · 때 — Dismiss가 행을 새로 만든 묶음 후보만 안다. 템플릿 씨앗 행은 올린 사람 · 때만 있어 null
+    dismissed_by: str | None
+    dismissed_at: KstDatetime | None
+
+
 class IconAdminOut(BaseModel):
     dictionary: list[IconDictionaryOut]
     candidates: list[IconCandidateOut]
+    dismissed: list[IconDismissedOut]
 
 
 async def _load_variants(session: AsyncSession) -> dict[str, list[IconVariantOut]]:
@@ -295,7 +316,7 @@ async def _load_variants(session: AsyncSession) -> dict[str, list[IconVariantOut
 
 
 async def load_icon_admin(session: AsyncSession) -> IconAdminOut:
-    """사전 목록과 후보 — 후보는 템플릿 씨앗(아직 올리지 않음)과 사전에 없는 묶음 이름(뺀 것은 빼고)."""
+    """사전 목록과 후보, 뺀 것 — 후보는 템플릿 씨앗(아직 올리지 않음)과 사전에 없는 묶음 이름(뺀 것은 빼고)."""
     rows = list(await session.execute(
         select(
             IconKind.md5, IconKind.name_ko, IconKind.name_en, IconKind.origin, IconKind.status, IconKind.created_by,
@@ -319,6 +340,7 @@ async def load_icon_admin(session: AsyncSession) -> IconAdminOut:
                 md5=row.md5, origin=ICON_ORIGIN_TEMPLATE, name_ko=row.name_ko, name_en=row.name_en,
                 bundles=sum(item.bundles for item in found), variants=found,
             ))
+    dismissed = [_build_dismissed(row, variants.get(row.md5, [])) for row in rows if row.status == ICON_DISMISSED]
     for md5, found in sorted(variants.items(), key=lambda item: (-sum(v.bundles for v in item[1]), item[0])):
         if md5 in status:
             continue
@@ -326,7 +348,19 @@ async def load_icon_admin(session: AsyncSession) -> IconAdminOut:
             md5=md5, origin=CANDIDATE_BUNDLE, name_ko=found[0].name_ko, name_en=found[0].name_en,
             bundles=sum(item.bundles for item in found), variants=found,
         ))
-    return IconAdminOut(dictionary=dictionary, candidates=candidates)
+    return IconAdminOut(dictionary=dictionary, candidates=candidates, dismissed=dismissed)
+
+
+def _build_dismissed(row: Any, found: list[IconVariantOut]) -> IconDismissedOut:
+    # origin admin인 뺀 행은 Dismiss가 묶음 이름 후보에 남긴 표지라 created_by · created_at이 곧 뺀 사람 · 때다
+    from_bundle = row.origin == ICON_ORIGIN_ADMIN
+    named = found[0] if from_bundle and found and not (row.name_ko or row.name_en) else None
+    return IconDismissedOut(
+        md5=row.md5, origin=CANDIDATE_BUNDLE if from_bundle else ICON_ORIGIN_TEMPLATE,
+        name_ko=named.name_ko if named is not None else row.name_ko, name_en=named.name_en if named is not None else row.name_en,
+        bundles=sum(item.bundles for item in found),
+        dismissed_by=row.created_by if from_bundle else None, dismissed_at=row.created_at if from_bundle else None,
+    )
 
 
 def _ensure_some_name(name_ko: str, name_en: str) -> None:
@@ -421,6 +455,14 @@ async def dismiss_icon_candidate(session: AsyncSession, md5: str, *, actor: str)
     if has_names is None:
         raise_rule(404, "icon_not_found")
     session.add(IconKind(md5=md5, origin=ICON_ORIGIN_ADMIN, status=ICON_DISMISSED, content_type="", created_by=actor))
+
+
+async def restore_icon_candidate(session: AsyncSession, md5: str) -> None:
+    """뺀 종류를 후보로 되돌린다(Restore, U-e) — 판정은 icon_dictionary.restore_icon_kind. 뺀 것이 아니면 404 icon_not_found."""
+    row = await session.get(IconKind, md5)
+    if row is None or not await restore_icon_kind(session, row):
+        raise_rule(404, "icon_not_found")
+    logger.info("icon candidate restore: md5=%s", md5)
 
 
 @dataclass(frozen=True)
