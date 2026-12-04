@@ -1,7 +1,7 @@
 // 관리 > 정답표 씨앗 · 추천 점검 화면의 표시 규칙 - 열 고르기 보기, 고른 열을 layout에 넣기, 비율 글자. 머리 찾기 · 줄 맞추기 · 점검
 // 숫자는 서버가 했다(seed_sheet · seeds · recommend.evaluate_bundle) - 여기는 받은 값을 그리는 꼴만 정한다.
 import type { TFunc } from "./api-errors";
-import type { EvalOrigins, EvalRun, SeedLayout, SeedRole, SheetPreview } from "./api-seeds";
+import { SEED_ROLES, type EvalOrigins, type EvalRun, type SeedLayout, type SeedRole, type SheetPreview } from "./api-seeds";
 
 /** 가져오기 결과 수의 차례(N13-R7) - 결과 칩이 이 차례로 보인다 */
 export const IMPORT_COUNT_KEYS = ["rows", "matched", "deleted", "na", "unmatched_doc", "unmatched_asis", "unmatched_tobe", "relaxed"] as const;
@@ -32,6 +32,22 @@ export function pickFirstValue(preview: SheetPreview, layout: SeedLayout, role: 
   const letter = layout.columns[role];
   const first = preview.preview[0];
   return letter === undefined || first === undefined ? "" : (first.cells[letter] ?? "");
+}
+
+/** 지금 고른 열로 본 문제들 - 머리 줄이 없다는 서버 값은 그대로, 칸 없음(missing) · 한 열에 두 역할(duplicate)은 고른 열로 다시 센다(필수 역할은 서버가 보낸 required_roles) */
+export function listLayoutIssues(layout: SeedLayout, preview: Pick<SheetPreview, "issues" | "required_roles">): string[] {
+  const kept = preview.issues.filter((issue) => !issue.startsWith("missing:") && !issue.startsWith("duplicate:"));
+  if (layout.header_row === null) return kept;
+  const issues = [...kept, ...preview.required_roles.filter((role) => layout.columns[role] === undefined).map((role) => `missing:${role}`)];
+  const seen = new Set<string>();
+  const duplicated = new Set<string>();
+  for (const role of SEED_ROLES) {
+    const letter = layout.columns[role];
+    if (letter === undefined) continue;
+    if (seen.has(letter)) duplicated.add(letter);
+    seen.add(letter);
+  }
+  return [...issues, ...[...duplicated].map((letter) => `duplicate:${letter}`)];
 }
 
 /** 서버가 본 문제 한 줄 - no_header · missing:<역할> · duplicate:<열> */

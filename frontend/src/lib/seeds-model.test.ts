@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { SeedLayout, SheetPreview } from "./api-seeds";
 import { interpolateMessage } from "./i18n";
 import { MESSAGES } from "./i18n-messages";
-import { buildColumnOptions, describeIssue, formatOriginShares, formatRunShares, formatShare, pickFirstValue, setRoleColumn } from "./seeds-model";
+import { buildColumnOptions, describeIssue, formatOriginShares, formatRunShares, formatShare, listLayoutIssues, pickFirstValue, setRoleColumn } from "./seeds-model";
 
 const en = (key: string, vars?: Record<string, string | number>) => interpolateMessage(MESSAGES.en[key] ?? key, vars);
 
@@ -17,6 +17,7 @@ const preview: SheetPreview = {
   headers: { AA: "Extra", A: "문서번호", J: "신규 매핑", G: "3수준 번호" },
   preview: [{ row: 3, cells: { A: "SOP-QA-0114", J: "WI-QA-0201" } }],
   issues: [],
+  required_roles: ["asis_doc", "tobe_doc", "tobe_step"],
   n_rows: 14,
 };
 
@@ -59,5 +60,27 @@ describe("shares", () => {
     expect(formatRunShares(run)).toEqual({ top1: "41%", top3: "63%", doc1: "78%" });
     expect(formatRunShares(undefined)).toEqual({ top1: "—", top3: "—", doc1: "—" });
     expect(formatOriginShares({ ai: 0, recommended: 14, human: 10, seed: 0 })).toBe("0 / 58% / 42% / 0");
+  });
+});
+
+describe("layout issues", () => {
+  it("drops the missing warning once the column is picked and keeps the server's no-header", () => {
+    const empty: SeedLayout = { header_row: 1, columns: { asis_doc: "A" }, step_more: [] };
+    const server = ["missing:tobe_doc", "missing:tobe_step"];
+    expect(listLayoutIssues(empty, { ...preview, issues: server })).toEqual(["missing:tobe_doc", "missing:tobe_step"]);
+    const picked = setRoleColumn(setRoleColumn(empty, "tobe_doc", "B"), "tobe_step", "C");
+    expect(listLayoutIssues(picked, { ...preview, issues: server })).toEqual([]);
+    expect(listLayoutIssues({ ...empty, header_row: null }, { ...preview, issues: ["no_header"] })).toEqual(["no_header"]);
+  });
+
+  it("counts the required roles the server sent", () => {
+    const only: SeedLayout = { header_row: 1, columns: { asis_doc: "A" }, step_more: [] };
+    expect(listLayoutIssues(only, { issues: [], required_roles: ["asis_doc", "change"] })).toEqual(["missing:change"]);
+  });
+
+  it("flags two roles on one column and clears it when one moves", () => {
+    const same: SeedLayout = { header_row: 1, columns: { asis_doc: "A", tobe_doc: "A", tobe_step: "C" }, step_more: [] };
+    expect(listLayoutIssues(same, preview)).toEqual(["duplicate:A"]);
+    expect(listLayoutIssues(setRoleColumn(same, "tobe_doc", "B"), { ...preview, issues: ["duplicate:A"] })).toEqual([]);
   });
 });

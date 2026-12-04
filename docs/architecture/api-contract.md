@@ -797,6 +797,7 @@ type SheetPreview = {
   headers: Record<string, string>;                       // 머리 줄의 열 글자 → 머리 글
   preview: { row: number; cells: Record<string, string> }[];   // 머리 다음 빈 줄이 아닌 첫 10줄 — 열 글자 → 칸 글
   issues: string[];                                      // no_header · missing:<역할>(asis_doc · tobe_doc · tobe_step) · duplicate:<열>
+  required_roles: string[];                              // 열이 꼭 있어야 하는 역할 — 화면이 고른 열로 missing을 다시 센다
   n_rows: number;                                        // 그 열로 읽은 자료 줄 수
 };
 type SeedImportResult = {
