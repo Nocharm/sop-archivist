@@ -212,3 +212,7 @@
 
 - 가짜 AI는 배선만 보여 줘, 사내 GLM-5.3 자리에 실제 모델(기본 `claude-sonnet-5-5`, 사용자 결정)을 끼워 AI 경로의 답 품질을 로컬에서 보려고 `backend/scripts/claude_ai_proxy.py`(OpenAI 호환 → Messages API, 127.0.0.1:9998)를 둠. 앱 코드는 그대로 두고 `AI_BASE_URL`만 바꾼다 — "AI는 사내 모델로만" 원칙은 앱 안에서 지키고, 외부 호출은 개발 전용 스크립트 하나에 가둠(`anthropic`은 requirements-dev에만, `test_app_calls_no_external_model`이 `app/`의 벤더 SDK import를 막는다).
 - 옮김: reasoning low/high/생략 → effort low/medium/high, json_object → "JSON 하나만" 시스템 글 + 울타리 벗기기, 429·529 → 503(backend가 5xx만 다시 시도), 임베딩 501. 거절은 서버 쪽 대체(`fallbacks: "default"`)로 넘기고 `CLAUDE_PROXY_FALLBACKS=0`으로 끈다. 합성 자료 전용.
+
+## 2026-12-04 — v2 검토 뒤 수정안 받음
+
+- 실자료 검토(As-is 34 · To-be 41 · 템플릿 3 · 참고 매핑표 4)에서 나온 14가지를 `docs/superpowers/plans/2026-12-04-v2-review-fixes.md`로 두고 장부 "후속 수정" 표로 차례를 잡음. 결정 U-a~U-h(⚠ 언어 상관없이 · 참고 매핑표 · ko에서도 영어 낱말 · 병합 칸 이어받지 않음 · 묶음 지우기 · 아이콘 되살리기 · Documents → Assign · 원본 보기)를 장부 "사용자 답"에, 실자료 점검 결과를 할 일 문서 4-1절에.
