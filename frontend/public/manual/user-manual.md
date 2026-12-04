@@ -352,10 +352,11 @@ As-is 문서는 올릴 때 줄로 쪼개져 번호 앞 세 마디로 묶입니�
 
 ### 아이콘 사전 {#admin-icons}
 
-**Icons** 는 모든 Bundle에서 아이콘에 이름을 붙이는 사전입니다(`reference.manage`). 위에 후보, 아래에 사전이 있습니다.
+**Icons** 는 모든 Bundle에서 아이콘에 이름을 붙이는 사전입니다(`reference.manage`). 위에 후보, 가운데 사전, 맨 아래에 후보에서 뺀 것(**Dismissed**)이 있습니다.
 
 - 후보는 둘입니다. 공식 Template을 올리면 그 작은 그림이 후보가 되고, WI Template Key Symbol 칸의 그림은 칸 글(`Quality/Process Precautions` · `Safety` · `Why`)이 영어 이름으로 미리 찹니다. Bundle에서 붙인 이름도 사전에 없으면 후보로, 이름을 붙인 Bundle 수와 이름이 갈린 경우 그 갈래와 함께 보입니다.
 - 한글 · 영어 이름을 고르거나 적고 **Add to dictionary** 를 누르면 사전에 오릅니다. 그 뒤 새로 만든 Bundle에서도 이 그림에 저절로 이름이 붙습니다. **Dismiss** 는 후보에서 뺍니다. 뺀 그림이 든 Template을 다시 올리면 그 그림은 후보로 돌아오고, 비어 있던 영어 이름과 그림이 Template 것으로 채워집니다(이미 사전에 있는 그림은 그대로입니다).
+- **Dismissed** 에는 뺀 그림이 출처(Template · Bundle 이름)와 이름과 함께 보이고, Bundle 이름 후보였던 것은 뺀 사람과 때도 보입니다(Template 그림은 뺀 사람을 남기지 않아 비어 있습니다). **Restore** 를 누르면 다시 후보로 돌아갑니다 — Bundle 이름 후보는 그 이름을 붙인 Bundle이 남아 있을 때만 다시 보입니다.
 - 후보 그림은 그 이름을 붙인 Bundle의 문서에서 읽습니다. 그 Bundle의 구성원이 아니어도 그림만 보이고 문서 글은 보이지 않습니다.
 - 사전의 이름은 칸에서 고치고 떠나면 저장되고, **Delete** 로 사전에서 뺍니다(Bundle에서 붙인 이름이 남아 있으면 다시 후보로 나옵니다). 사전에 올려도 Bundle에서 붙인 이름은 그대로이고 그 Bundle에서는 Bundle 이름이 먼저입니다.
 

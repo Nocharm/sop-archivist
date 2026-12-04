@@ -85,9 +85,22 @@ export interface IconCandidate {
   variants: IconVariant[];
 }
 
+/** 후보에서 뺀 종류(U-e) - Restore로 후보로 되돌린다 */
+export interface IconDismissed {
+  md5: string;
+  origin: "template" | "bundle";
+  name_ko: string;
+  name_en: string;
+  bundles: number;
+  /** 뺀 사람 · 때 - 서버가 아는 것(묶음 후보)만, 템플릿 씨앗은 null */
+  dismissed_by: string | null;
+  dismissed_at: string | null;
+}
+
 export interface IconAdmin {
   dictionary: IconDictionaryEntry[];
   candidates: IconCandidate[];
+  dismissed: IconDismissed[];
 }
 
 export function getAdminIcons(signal?: AbortSignal): Promise<IconAdmin> {
@@ -114,6 +127,10 @@ export function deleteDictionaryIcon(md5: string): Promise<void> {
 
 export function dismissIconCandidate(md5: string): Promise<void> {
   return apiFetch<void>(`/admin/icons/${md5}/dismiss`, { method: "POST" });
+}
+
+export function restoreIconCandidate(md5: string): Promise<void> {
+  return apiFetch<void>(`/admin/icons/${md5}/restore`, { method: "POST" });
 }
 
 export function getAdminIconImagePath(md5: string): string {
