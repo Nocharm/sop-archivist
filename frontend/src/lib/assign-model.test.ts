@@ -43,7 +43,7 @@ import {
   listPickSources,
   moveCursor,
   pickGroup,
-  readStartPick,
+  readStartView,
   type AssignCommand,
 } from "./assign-model";
 
@@ -397,14 +397,32 @@ describe("filterPhrases", () => {
   });
 });
 
-describe("readStartPick", () => {
-  it("picks the group named in ?group= when this screen has it", () => {
-    const known = new Set([101, 102]);
+describe("readStartView", () => {
+  const start = (group: string | null, doc: string | null = null) => readStartView({ group, doc }, DOCS, [WI, SOP]);
 
-    expect(readStartPick("102", known)).toEqual(pickGroup(102));
-    expect(readStartPick("999", known)).toEqual(EMPTY_PICK);
-    expect(readStartPick("1e2", known)).toEqual(EMPTY_PICK);
-    expect(readStartPick(null, known)).toEqual(EMPTY_PICK);
+  it("picks the group named in ?group= when this screen has it", () => {
+    expect(start("102")).toEqual({ pick: pickGroup(102), scrollTo: { selector: '[data-testid="assign-group-102"]', block: "nearest" }, tobeDocumentId: null });
+    expect(start("999").pick).toEqual(EMPTY_PICK);
+    expect(start("1e2").pick).toEqual(EMPTY_PICK);
+    expect(start(null)).toEqual({ pick: EMPTY_PICK, scrollTo: null, tobeDocumentId: null });
+  });
+
+  it("opens an As-is document from ?doc= on its first group, its head at the top of the left column", () => {
+    expect(start(null, "2")).toEqual({ pick: pickGroup(201), scrollTo: { selector: '[data-testid="assign-doc-2"]', block: "start" }, tobeDocumentId: null });
+    expect(start(null, "1").pick).toEqual(pickGroup(101));
+  });
+
+  it("opens a To-be document from ?doc= in the right tree and picks nothing", () => {
+    expect(start(null, "51")).toEqual({ pick: EMPTY_PICK, scrollTo: { selector: '[data-testid="assign-tobe-doc-51"]', block: "start" }, tobeDocumentId: 51 });
+  });
+
+  it("lets ?group= win over ?doc= and ignores a document this screen does not have", () => {
+    expect(start("102", "51")).toEqual(start("102"));
+    expect(start("999", "2").pick).toEqual(pickGroup(201)); // 없는 묶음이면 문서로
+    expect(start(null, "999")).toEqual(start(null));
+    expect(start(null, "x2")).toEqual(start(null));
+    // 묶음이 없는 As-is 문서(번호 묶음을 못 찾은 문서)는 왼쪽 나무에 머리가 없다 - 고르지도 굴리지도 않는다
+    expect(readStartView({ group: null, doc: "3" }, [...DOCS, { ...DOCS[1], id: 3, groups: [] }], [])).toEqual(start(null));
   });
 });
 

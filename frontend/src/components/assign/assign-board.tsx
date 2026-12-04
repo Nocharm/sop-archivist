@@ -62,7 +62,7 @@ import {
   pickRecommendPage,
   getCandidateOrigin,
   readLineTargets,
-  readStartPick,
+  readStartView,
   type AssignCommand,
   type ClickMods,
   type PickState,
@@ -80,10 +80,15 @@ import { useLatestCallback } from "@/lib/use-latest-callback";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { useLoaded } from "@/lib/use-loaded";
 import { useRecommendations } from "@/lib/use-recommendations";
-import { useScrollIntoView } from "@/lib/use-scroll-into-view";
+import { useScrollIntoView, type ScrollTarget } from "@/lib/use-scroll-into-view";
 
 const NO_CANDIDATES: readonly RecommendCandidate[] = [];
 const NO_IDS: ReadonlySet<number> = new Set();
+
+/** 글쇠로 옮긴 묶음 - 이미 보이면 그대로 둔다 */
+function scrollToGroup(groupId: number): ScrollTarget {
+  return { selector: `[data-testid="assign-group-${groupId}"]`, block: "nearest" };
+}
 
 function toggleId(set: ReadonlySet<number>, id: number): Set<number> {
   const next = new Set(set);
@@ -91,8 +96,17 @@ function toggleId(set: ReadonlySet<number>, id: number): Set<number> {
   return next;
 }
 
-/** startGroup - 처음 고를 묶음(주소 `?group=<id>`, 내보내기 화면 남은 일의 Go). 페이지가 주소에서 읽어 넘긴다 */
-export function AssignBoard({ bundleId, startGroup = null }: { bundleId: number; startGroup?: string | null }) {
+/** 주소로 여는 자리 - 페이지가 주소에서 읽어 넘긴다(lib/assign-model.ts `readStartView`) */
+export interface AssignStart {
+  /** `?group=<id>` - 내보내기 화면 남은 일의 Go */
+  group: string | null;
+  /** `?doc=<id>` - Documents 행의 Open in Assign */
+  doc: string | null;
+}
+
+const NO_START: AssignStart = { group: null, doc: null };
+
+export function AssignBoard({ bundleId, start = NO_START }: { bundleId: number; start?: AssignStart }) {
   const { t } = useI18n();
   const data = useAssignData(bundleId);
   if (data.data === null) {
@@ -106,7 +120,7 @@ export function AssignBoard({ bundleId, startGroup = null }: { bundleId: number;
   if (data.data.asis.length === 0 && data.data.tobe.length === 0) {
     return <EmptyState icon={Files} testId="assign-empty" title={t("stage.assign.emptyTitle")} body={t("stage.assign.emptyBody")} />;
   }
-  return <AssignDesk bundleId={bundleId} data={data.data} reload={data.reload} applyWrite={data.applyWrite} readRevision={data.readRevision} asisEdit={data} startGroup={startGroup} />;
+  return <AssignDesk bundleId={bundleId} data={data.data} reload={data.reload} applyWrite={data.applyWrite} readRevision={data.readRevision} asisEdit={data} start={start} />;
 }
 
 interface AssignDeskProps {
@@ -117,17 +131,19 @@ interface AssignDeskProps {
   readRevision: () => number | null;
   /** As-is 손질이 쓰는 자료 길 - 숨은 줄 보기, 손질 응답 넣기, 문서의 마지막 손질 id */
   asisEdit: Pick<AssignDataState, "withHidden" | "setWithHidden" | "applyAsisEdit" | "readEditId">;
-  /** 처음 고를 묶음(주소 `?group=`) - 없으면 null */
-  startGroup: string | null;
+  /** 주소로 여는 자리(`?group=` · `?doc=`) */
+  start: AssignStart;
 }
 
-function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit, startGroup }: AssignDeskProps) {
+function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit, start }: AssignDeskProps) {
   const { t } = useI18n();
   const { bundle } = useBundle(bundleId);
   const canWrite = bundle?.my_role != null;
   const { asis, tobe, view } = data;
 
-  const [rawPick, setPick] = useState<PickState>(() => readStartPick(startGroup, new Set(asis.flatMap((document) => document.groups.map((group) => group.id)))));
+  // 처음 그릴 때 한 번 - 그 뒤 주소가 바뀌어도(같은 화면 안 이동) 사람이 고른 것을 덮지 않는다
+  const [startView] = useState(() => readStartView(start, asis, tobe));
+  const [rawPick, setPick] = useState<PickState>(startView.pick);
   const [openGroups, setOpenGroups] = useState<ReadonlySet<number>>(NO_IDS);
   const [filter, setFilter] = useState<StateFilter>("all");
   const [asisQuery, setAsisQuery] = useState("");
@@ -140,7 +156,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [pickedFor, setPickedFor] = useState<number | null>(null);
   const [extraDraft, setExtraDraft] = useState("");
   const [phrasesVersion, setPhrasesVersion] = useState(0);
-  const [scrollTo, setScrollTo] = useState<string | null>(() => (rawPick.cursor === null ? null : `[data-testid="assign-group-${rawPick.cursor}"]`));
+  const [scrollTo, setScrollTo] = useState<ScrollTarget | null>(startView.scrollTo);
   const [leaveHref, setLeaveHref] = useState<string | null>(null);
   // 아이콘 판 창 - null이면 닫힘, 열린 동안 이름을 저장했으면 true(닫을 때 줄 칩을 다시 읽는다)
   const [iconsChanged, setIconsChanged] = useState<boolean | null>(null);
@@ -206,7 +222,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
 
   function moveTo(groupId: number) {
     setPick(pickGroup(groupId));
-    setScrollTo(`[data-testid="assign-group-${groupId}"]`);
+    setScrollTo(scrollToGroup(groupId));
   }
 
   // 행(memo)에 내려가는 처리기는 늘 같은 함수다 - 커서를 옮길 때 바뀐 행만 다시 그린다
@@ -338,14 +354,14 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       case "move_prev": {
         const next = moveCursor(pick, order, hit.id === "move_next" ? 1 : -1);
         setPick(next);
-        if (next.cursor !== null) setScrollTo(`[data-testid="assign-group-${next.cursor}"]`);
+        if (next.cursor !== null) setScrollTo(scrollToGroup(next.cursor));
         break;
       }
       case "extend_next":
       case "extend_prev": {
         const next = extendPick(pick, order, hit.id === "extend_next" ? 1 : -1);
         setPick(next);
-        if (next.cursor !== null) setScrollTo(`[data-testid="assign-group-${next.cursor}"]`);
+        if (next.cursor !== null) setScrollTo(scrollToGroup(next.cursor));
         break;
       }
       case "toggle_open":
@@ -505,6 +521,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
           resetKey={`${tobeFilter.join(",")}|${tobeQuery}`}
           counts={nodeCounts}
           pickedNodeId={pickedNodeId}
+          focusDocumentId={startView.tobeDocumentId}
           openNodes={openNodes}
           canWrite={canWrite}
           onQuery={setTobeQuery}

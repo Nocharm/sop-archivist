@@ -2827,6 +2827,9 @@
   .doc-row[data-status="rejected"], .doc-row[data-status="failed"], .doc-row[data-state="readError"], .doc-row[data-state="sendError"], .doc-row[data-state="tooLarge"] {
     border-color: color-mix(in oklab, var(--danger-fill) 35%, var(--line));
   }
+  /* 읽은 문서의 파일 이름 - 그 문서를 연 Assign으로 가는 링크(고치지 않는 칸이라 글처럼 두고 호버 때만 링크로 보인다) */
+  .doc-file-link { display: inline-flex; color: var(--ink-3); border-radius: var(--r-1); }
+  .doc-file-link:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 
   /* 줄 글 속 아이콘 칩(N06) - 중립 타일에 16px 그림과 이름. 이름이 없으면 점선 테두리와 "?"(색이 아니라 선 모양으로 가른다) */
   .icon-chip {
