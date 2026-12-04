@@ -9,6 +9,7 @@ import { Files, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { DocumentRow } from "@/components/documents/document-row";
+import { OriginalModal } from "@/components/documents/original-modal";
 import { SideQuestionModal } from "@/components/documents/side-question-modal";
 import { UploadDropBox } from "@/components/documents/upload-drop-box";
 import { UploadRow } from "@/components/documents/upload-row";
@@ -62,6 +63,8 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [sideQuestions, setSideQuestions] = useState(EMPTY_SIDE_QUESTIONS);
   const [isAnswering, setIsAnswering] = useState(false);
+  // 원본 창을 연 문서의 id - 목록에서 사라지면(지움) 창도 닫힌다
+  const [originalId, setOriginalId] = useState<number | null>(null);
   // 보내기의 줄 - 새로 고른 파일은 앞의 보내기가 다 끝난 뒤에 간다(읽기는 고른 그 자리에서 이미 시작했다)
   const sendQueue = useRef<Promise<void>>(Promise.resolve());
   // bundle.admin이 구성원이 아닌 채 보면 읽기만
@@ -180,6 +183,7 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
   const documents = docs.documents;
   // 올리는 줄이 다 빈 뒤에 묻는다 - 뒤 파일의 업로드가 revision을 올리는 동안 답하면 409가 난다
   const asking = pickSideQuestion(sideQuestions, documents, isUploading(uploads));
+  const originalOf = originalId === null ? undefined : documents.find((document) => document.id === originalId && document.status === "ready");
 
   return (
     <div className="grid gap-3 px-[var(--pad)] py-4" data-testid="documents-board">
@@ -214,6 +218,7 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
                     onDelete={() => void handleDelete(document)}
                     // 원문 글이 든 파일이라 구성원에게만 연다(서버도 구성원이 아니면 404)
                     onParagraphExcel={canWrite ? () => handleParagraphExcel(document) : undefined}
+                    onOriginal={canWrite ? () => setOriginalId(document.id) : undefined}
                   />
                 ))}
                 {sideUploads.map((item) => (
@@ -225,6 +230,7 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
         })}
       </div>
       {asking && <SideQuestionModal key={asking.id} document={asking} busy={isAnswering} onAnswer={(answer) => void answerSide(asking, answer)} />}
+      {originalOf && <OriginalModal document={originalOf} onClose={() => setOriginalId(null)} />}
       {pendingDelete && (
         <ConfirmModal
           title={t("documents.deleteTitle")}

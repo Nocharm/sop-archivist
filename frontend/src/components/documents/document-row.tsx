@@ -1,9 +1,9 @@
-// 문서 줄 하나 - 상태 칩 · 번호 · 판 · 종류(To-be만) · 줄 끝 단추(Assign에서 열기 · 문단 Excel · 지우기), 제목, 파일 이름과 경고 칩 · 템플릿 점수(N05, To-be만) · 공장/기기 칸(N07).
+// 문서 줄 하나 - 상태 칩 · 번호 · 판 · 종류(To-be만) · 줄 끝 단추(Assign에서 열기 · 원본 보기 · 문단 Excel · 지우기), 제목, 파일 이름과 경고 칩 · 템플릿 점수(N05, To-be만) · 공장/기기 칸(N07).
 // 칸은 떠나거나 Enter를 누르면 저장한다(CommitInput). 고치지 않는 칸인 파일 이름은 그 문서를 연 Assign으로 가는 링크다.
 // 받지 않았거나 실패한 파일은 까닭과 지우기만 보인다(Assign에서 열기는 꺼진 채).
 "use client";
 
-import { FileSpreadsheet, ListTree, Trash2, TriangleAlert } from "lucide-react";
+import { FileSpreadsheet, FileText, ListTree, Trash2, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 
 import { Select } from "@/components/ui/select";
@@ -37,9 +37,11 @@ interface DocumentRowProps {
   onDelete: () => void;
   /** 문단 Excel 받기 - 읽은 As-is 문서에만(줄마다 한 줄, Group 칸을 고쳐 배정 화면에서 되받는다) */
   onParagraphExcel?: () => void;
+  /** 원본 보기(올린 파일을 종이 모양으로) - 읽은 문서에만, 구성원에게만(원문 파일이라 서버도 구성원이 아니면 404) */
+  onOriginal?: () => void;
 }
 
-export function DocumentRow({ document, assignHref, canWrite, axisValues, canManageAxis, onSave, onDelete, onParagraphExcel }: DocumentRowProps) {
+export function DocumentRow({ document, assignHref, canWrite, axisValues, canManageAxis, onSave, onDelete, onParagraphExcel, onOriginal }: DocumentRowProps) {
   const { t } = useI18n();
   const id = document.id;
   const isReady = document.status === "ready";
@@ -95,8 +97,9 @@ export function DocumentRow({ document, assignHref, canWrite, axisValues, canMan
           </span>
         )}
         <span className="flex-1" />
-        {/* 줄 끝 단추 - 문서로 가는 것(Assign에서 열기 · 뒤에 원본 보기)이 앞, 받기 · 지우기가 뒤 */}
+        {/* 줄 끝 단추 - 문서로 가는 것(Assign에서 열기 · 원본 보기)이 앞, 받기 · 지우기가 뒤 */}
         <MorphButton icon={ListTree} label={t("documents.openInAssign")} testId={`documents-row-${id}-open-assign`} disabled={!isReady} onClick={() => navigate(assignHref)} />
+        {isReady && onOriginal && <MorphButton icon={FileText} label={t("original.open")} testId={`documents-row-${id}-original`} onClick={onOriginal} />}
         {isReady && document.side === "asis" && onParagraphExcel && (
           <MorphButton icon={FileSpreadsheet} label={t("documents.paragraphExcel")} testId={`documents-row-${id}-paragraph-excel`} onClick={onParagraphExcel} />
         )}
