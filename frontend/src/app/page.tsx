@@ -5,6 +5,7 @@ import { FolderOpen, Plus, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
+import { BundleCards } from "@/components/bundles/bundle-cards";
 import { NewBundleModal } from "@/components/bundles/new-bundle-modal";
 import { RoleTag } from "@/components/status";
 import { DataList, ListViewToggle, type DataColumn } from "@/components/ui/data-list";
@@ -50,7 +51,7 @@ export default function BundleListPage() {
   const [creating, setCreating] = useState(false);
   const canCreate = hasPermission(me, "bundle.create");
   const rows = useProgressiveList(data ?? [], "bundles");
-  const view = useListView(LIST_KEY);
+  const view = useListView(LIST_KEY, "cards"); // 카드형이 기본(사용자 결정 2026-12-05 D28), 고른 보기는 이 브라우저가 기억
 
   // 만든 묶음을 캐시에 넣고 바로 연다 - 목록에 돌아오면 다시 읽어 그 줄이 보인다
   function handleCreated(bundle: Bundle) {
@@ -170,6 +171,13 @@ export default function BundleListPage() {
             )
           }
         />
+      ) : view === "cards" ? (
+        <BundleCards
+          rows={data === null ? null : rows.visible}
+          onOpen={(bundle) => navigate(`/bundles/${bundle.id}`)}
+          more={{ hasMore: rows.hasMore, sentinelRef: rows.sentinelRef, testId: "bundles-more" }}
+          testId="bundles-list"
+        />
       ) : (
         <DataList
           view={view}
@@ -183,7 +191,6 @@ export default function BundleListPage() {
           showSkeleton={showSkeleton}
           skeletonRows={SKELETON_ROWS}
           more={{ hasMore: rows.hasMore, sentinelRef: rows.sentinelRef, testId: "bundles-more" }}
-          cardMinWidth={380}
         />
       )}
 
