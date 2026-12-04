@@ -16,6 +16,7 @@ import { MorphButton } from "@/components/ui/morph-button";
 import { Select } from "@/components/ui/select";
 import { showToast } from "@/components/ui/toast";
 import { humanizeApiError } from "@/lib/api-errors";
+import { listBundles } from "@/lib/api-bundles";
 import { createSeed, deleteSeed, listSeeds, previewSeedSheet, type SeedBundle } from "@/lib/api-seeds";
 import { formatKst } from "@/lib/datetime";
 import { useI18n } from "@/lib/i18n";
@@ -27,7 +28,11 @@ type LangChoice = "" | "ko" | "en";
 
 export function SeedsPanel() {
   const { t } = useI18n();
-  const loaded = useLoaded((signal) => listSeeds(signal));
+  // 묶음 읽기 권한은 구성원 · bundle.admin이라(아니면 404) 묶음 목록(GET /bundles)에 든 씨앗만 링크로 연다
+  const loaded = useLoaded(async (signal) => {
+    const [list, bundles] = await Promise.all([listSeeds(signal), listBundles()]);
+    return { seeds: list.seeds, openableIds: new Set(bundles.map((bundle) => bundle.id)) };
+  });
   const inputRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState("");
   const [lang, setLang] = useState<LangChoice>("");
@@ -100,12 +105,19 @@ export function SeedsPanel() {
       card: "title",
       grow: true,
       minWidth: 220,
-      cell: (seed) => (
-        <Link href={`/bundles/${seed.id}`} className="grid hover:underline" data-testid={`seeds-row-${seed.id}-open`}>
-          <span className="font-mono text-xs text-ink-3">{seed.code}</span>
-          <span className="break-words">{seed.title}</span>
-        </Link>
-      ),
+      cell: (seed) =>
+        loaded.data?.openableIds.has(seed.id) === false ? (
+          <span className="grid" data-testid={`seeds-row-${seed.id}-closed`}>
+            <span className="font-mono text-xs text-ink-3">{seed.code}</span>
+            <span className="break-words">{seed.title}</span>
+            <span className="text-xs text-ink-3">{t("admin.seeds.notMember")}</span>
+          </span>
+        ) : (
+          <Link href={`/bundles/${seed.id}`} className="grid hover:underline" data-testid={`seeds-row-${seed.id}-open`}>
+            <span className="font-mono text-xs text-ink-3">{seed.code}</span>
+            <span className="break-words">{seed.title}</span>
+          </Link>
+        ),
     },
     { key: "lang", header: t("bundles.field.outputLang"), nowrap: true, cell: (seed) => t(`bundles.lang.${seed.output_lang}`) },
     {

@@ -368,7 +368,7 @@ As-is 문서는 올릴 때 줄로 쪼개져 번호 앞 세 마디로 묶입니�
 **Seeds** 는 실사례 참고 매핑표를 운영에 Seed로 넣는 곳입니다(`reference.manage`). Seed Bundle은 보통 Bundle과 같아서, 가져온 매핑이 AI 예시의 첫 재료가 되고 추천 점검에도 쓰입니다.
 
 1. 제목과 출력 언어를 적고 **New seed bundle** 을 누릅니다. 만든 사람이 **Owner** 입니다.
-2. 줄의 Bundle 이름을 눌러 그 Bundle의 **Documents** 화면에서 실사례 As-is · To-be 문서를 올립니다(보통 Bundle과 같습니다). As-is 문서 번호가 참고 매핑표의 문서 번호와 같아야 줄이 맞습니다.
+2. 줄의 Bundle 이름을 눌러 그 Bundle의 **Documents** 화면에서 실사례 As-is · To-be 문서를 올립니다(보통 Bundle과 같습니다). As-is 문서 번호가 참고 매핑표의 문서 번호와 같아야 줄이 맞습니다. 내가 구성원(또는 `bundle.admin`)이 아닌 Seed Bundle은 이름이 링크가 아니라 글로 보이고 "구성원이 아니라 열 수 없다"는 안내가 붙습니다 — Owner가 Members에서 나를 더하면 열립니다.
 3. **Import reference mapping sheet** 로 참고 매핑표 .xlsx를 고르면 미리보기 창이 열립니다. 앱이 첫 시트에서 머리 줄과 역할마다의 열(As-is 문서 · 단계 · 글, To-be 문서 · 단계, Change summary, Justification 등)을 찾아 보입니다. 틀린 열은 칸에서 고치고 **Import** 를 눌러야 가져옵니다.
 4. 가져온 뒤 수가 보입니다 — **Rows** · **Matched** · **Deleted** · **N/A** · **Doc not found** · **Line not found** · **To-be not found** · **Relaxed**(조항이나 Chapter로 올려 맞춤). 못 맞춘 줄은 위 200개까지 행 번호와 함께 보입니다. 참고 매핑표의 빈틈은 그대로 둡니다.
 
