@@ -1,0 +1,1472 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>
+<!-- v2 UI 바탕 시안 사본(2026-12-05 최종). 원본: claude.ai 아티팩트 DZ9BsLuCKNXd78XoDBs8TV. 저장 단추는 아티팩트에서만 돈다. 구현 계획: docs/superpowers/plans/2026-12-05-v2-ui-ledger.md -->
+<title>v2 화면 바탕 — 층 쌓기 보고서</title><style>/* layout: 결론 → 정한 것 → 층 0 화면 크기 → 층 1 바탕 → 층 2 문단 트리 줄 → 층 3 판 → 층 4 Assign 조립 → 층 5 다른 화면 → 메모. 고른 것은 db base에 */
+:root{
+  --bg:#eef0f3; --tile:#ffffff; --fg:#1b1f26; --muted:#5a6370; --line:#d6dae0; --accent:#2f5d8f; --accent-soft:#e4ebf4;
+  --in:#2c7a4d; --in-soft:#e1f1e7; --warn:#9a6a12; --warn-soft:#f8eed6; --bad:#a3402e; --bad-soft:#f6e2dd;
+  --sans:"Pretendard","Noto Sans KR",system-ui,-apple-system,"Apple SD Gothic Neo",sans-serif; --mono:"JetBrains Mono","IBM Plex Mono",ui-monospace,Menlo,monospace;
+  /* 앱 흉내(Graphite) - 그림 안에서만 */
+  --x-bg:#f3f4f6; --x-surface:#ffffff; --x-sunken:#f7f8f9; --x-ink:#272c33; --x-ink2:#454b53; --x-ink3:#5f656c; --x-ink4:#6f747a; --x-line:#e3e6e9; --x-line2:#cfd3d8;
+  --x-acc:#1f5596; --x-acc-tint:#eaf0f8; --x-acc-line:#b7c9e2; --x-chrome:#2b2e33; --x-chrome-ink:#f3f5f8; --x-hl:#a9d8ec; --x-warn:#a2510f; --x-warn-tint:#fbf0e4; --x-danger:#a8352a; --x-danger-tint:#f9e6e3;
+  --x-ai:#6b3fa6; --x-hold:#7a5a12; --x-paper:#ffffff; --x-desk:#dfe2e6; --x-hover:#eceef1; --x-mark:#fbe38e; --x-mark-line:#c99a06; --x-mark2:#fdf1c4;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#13161a;--tile:#1b1f25;--fg:#e3e6ea;--muted:#9aa3ae;--line:#2e343c;--accent:#8db0d8;--accent-soft:#223041;--in:#6cc493;--in-soft:#1c3126;--warn:#e0b45a;--warn-soft:#382e18;--bad:#e3826d;--bad-soft:#3a2420;
+  --x-bg:#15181c;--x-surface:#1c2026;--x-sunken:#181b20;--x-ink:#e4e7eb;--x-ink2:#c2c8cf;--x-ink3:#a0a7b0;--x-ink4:#89909a;--x-line:#2c3138;--x-line2:#3b414a;
+  --x-acc:#86aee0;--x-acc-tint:#1f2c3c;--x-acc-line:#3a5579;--x-chrome:#0f1114;--x-chrome-ink:#e8ebef;--x-hl:#7cc0dd;--x-warn:#e3a35e;--x-warn-tint:#372717;--x-danger:#e88d80;--x-danger-tint:#3a2320;
+  --x-ai:#c0a2ec;--x-hold:#d9b86a;--x-paper:#f4f2ee;--x-desk:#2a2f36;--x-hover:#272c34;--x-mark:#6b5a1e;--x-mark-line:#e0bd4f;--x-mark2:#40371a;color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#13161a;--tile:#1b1f25;--fg:#e3e6ea;--muted:#9aa3ae;--line:#2e343c;--accent:#8db0d8;--accent-soft:#223041;--in:#6cc493;--in-soft:#1c3126;--warn:#e0b45a;--warn-soft:#382e18;--bad:#e3826d;--bad-soft:#3a2420;
+  --x-bg:#15181c;--x-surface:#1c2026;--x-sunken:#181b20;--x-ink:#e4e7eb;--x-ink2:#c2c8cf;--x-ink3:#a0a7b0;--x-ink4:#89909a;--x-line:#2c3138;--x-line2:#3b414a;
+  --x-acc:#86aee0;--x-acc-tint:#1f2c3c;--x-acc-line:#3a5579;--x-chrome:#0f1114;--x-chrome-ink:#e8ebef;--x-hl:#7cc0dd;--x-warn:#e3a35e;--x-warn-tint:#372717;--x-danger:#e88d80;--x-danger-tint:#3a2320;
+  --x-ai:#c0a2ec;--x-hold:#d9b86a;--x-paper:#f4f2ee;--x-desk:#2a2f36;--x-hover:#272c34;--x-mark:#6b5a1e;--x-mark-line:#e0bd4f;--x-mark2:#40371a;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:15px;line-height:1.6}
+.wrap{max-width:1080px;margin:0 auto;padding-block:20px 80px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:14px}
+h1{font-size:1.38rem;margin:0;text-wrap:balance} h2{font-size:1.14rem;margin:26px 0 0;text-wrap:balance;display:flex;align-items:baseline;gap:10px} h3{font-size:1rem;margin:6px 0 0}
+p{margin:0} code,kbd{font-family:var(--mono);font-size:.84em} kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:var(--tile)}
+ul{margin:0;padding-left:1.2em} li+li{margin-top:2px}
+a{color:var(--accent)}
+.box{background:var(--tile);border:1px solid var(--line);border-radius:8px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.lead{border-left:4px solid var(--accent);border-radius:0 8px 8px 0}
+.done{border-left:4px solid var(--in);border-radius:0 8px 8px 0}
+.note{font-size:.84rem;color:var(--muted)}
+.count{font-size:.9rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.layer{font-family:var(--mono);font-size:.74rem;font-weight:600;color:var(--tile);background:var(--accent);border-radius:4px;padding:1px 7px;white-space:nowrap}
+.stack{display:flex;flex-direction:column-reverse;gap:3px;margin-top:4px}
+.stack span{display:flex;align-items:center;gap:8px;font-size:.84rem;border:1px solid var(--line);border-radius:5px;padding:3px 10px;background:var(--tile)}
+.stack span b{font-family:var(--mono);font-size:.74rem;color:var(--muted);min-width:34px}
+.stack span.base{border-color:var(--accent);background:var(--accent-soft)}
+.lnav{position:sticky;top:0;z-index:5;background:var(--bg);padding:6px 0;display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.lnav a{font-size:.8rem;text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:2px 10px;background:var(--tile);color:var(--fg);white-space:nowrap}
+.tbl{width:100%;border-collapse:collapse;font-size:.86rem;font-variant-numeric:tabular-nums}
+.tbl th,.tbl td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left;vertical-align:top}
+.tbl th{color:var(--muted);font-weight:500}
+.tblwrap{overflow-x:auto}
+.decision{background:var(--tile);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.d-head{padding:12px 16px 6px;display:flex;flex-direction:column;gap:4px}
+.d-tag{font-family:var(--mono);font-size:.74rem;color:var(--muted)}
+.d-title{font-weight:700;font-size:1.02rem}
+.d-what{font-size:.9rem;color:var(--muted)}
+.stage{background:var(--bg);border-block:1px solid var(--line);padding:12px 16px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.bar{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap}
+.bar .lab{font-size:.8rem;color:var(--muted)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--tile);flex-wrap:wrap}
+.seg button{font:inherit;font-size:.82rem;border:0;background:transparent;color:var(--muted);padding:4px 11px;cursor:pointer;min-height:32px}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--tile);font-weight:600}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.pick{padding:10px 16px 14px;display:flex;flex-direction:column;gap:8px}
+.pick .q{font-size:.88rem;font-weight:600}
+.pick .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pick button{font:inherit;font-size:.86rem;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);padding:5px 12px;cursor:pointer;min-height:34px}
+.pick button[aria-pressed="true"]{border-color:var(--in);background:var(--in-soft);color:var(--in);font-weight:700}
+.pick + .pick{border-top:1px dashed var(--line)}
+textarea{width:100%;box-sizing:border-box;min-height:44px;font:inherit;font-size:.9rem;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
+.cap{font-size:.86rem} .cap b{font-weight:700}
+.zoomhint{font-size:.78rem;color:var(--muted)}
+
+/* 실제 크기 판(층 2) - 폰에서는 가로로 밀어 본다 */
+.real{overflow-x:auto;padding-bottom:4px}
+.real-in{display:flex;gap:14px;align-items:flex-start;width:max-content}
+.real-cap{font-size:.78rem;color:var(--muted);margin-bottom:4px;font-family:var(--mono)}
+.crop{position:relative;overflow:hidden;border:1px solid var(--line);border-radius:6px;background:#fff}
+.crop img{position:absolute;max-width:none;display:block}
+
+/* 줄인 화면(층 0·4·5) */
+.scr-wrap{position:relative;width:100%;overflow:hidden;border-radius:6px;box-shadow:0 1px 2px rgba(0,0,0,.12),0 8px 24px rgba(0,0,0,.08);background:var(--x-bg)}
+.scr{position:absolute;left:0;top:0;transform-origin:0 0}
+.sizes svg{width:100%;height:auto;display:block}
+.sizes text{font-family:var(--mono)}
+
+/* ---------- 앱 흉내 ---------- */
+.x{font-family:var(--sans);font-size:13px;line-height:20px;color:var(--x-ink);background:var(--x-bg);--row:32px;--ind:14px}
+.x *{box-sizing:border-box}
+.x .mono{font-family:var(--mono)}
+.x .k{font-family:var(--mono);font-size:10.5px;line-height:16px;border:1px solid var(--x-line2);border-radius:3px;padding:0 4px;color:var(--x-ink3);background:var(--x-bg);white-space:nowrap}
+.x .pill{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--x-line2);border-radius:3px;padding:0 6px;font-size:11.5px;line-height:18px;color:var(--x-ink2);white-space:nowrap;background:var(--x-surface)}
+.x .pill.warn{border-color:var(--x-warn);color:var(--x-warn);background:var(--x-warn-tint)}
+.x .pill.acc{border-color:var(--x-acc-line);color:var(--x-acc);background:var(--x-acc-tint)}
+.x .pill.dan{border-color:var(--x-danger);color:var(--x-danger);background:var(--x-danger-tint)}
+.x .btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--x-line2);border-radius:5px;height:30px;padding:0 10px;font-size:12.5px;background:var(--x-surface);white-space:nowrap;font-weight:500;color:var(--x-ink)}
+.x .btn.pri{background:var(--x-acc);color:#fff;border-color:var(--x-acc)}
+.x .btn.pri .k{background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.35)}
+.x .btn.ghost{border-color:transparent;background:transparent}
+.x .ic{display:inline-grid;place-items:center;width:16px;height:16px;color:var(--x-ink3);flex:none;font-size:11px}
+
+/* 문단 트리 줄 - 두 나무가 같은 문법: [들여쓰기][펼침][번호][글][오른쪽][⋯] */
+.x .tr{display:grid;grid-template-columns:calc(var(--d,0) * var(--ind)) 16px minmax(var(--numw,0px),max-content) minmax(0,1fr) auto 18px;align-items:center;column-gap:6px;height:var(--row);padding:0 6px 0 8px;border-bottom:1px solid var(--x-line);cursor:default;position:relative;background:var(--x-surface)}
+.x .tr .tog{color:var(--x-ink4);font-size:10px;text-align:center}
+.x .tr .no{font:600 12px/18px var(--mono);color:var(--x-ink);white-space:nowrap}
+.x .tr .tx{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--x-ink2)}
+.x .tr .rt{display:flex;align-items:center;gap:4px;justify-content:flex-end;min-width:0}
+.x .tr .more{color:transparent;text-align:center;font-size:12px}
+.x .tr.hov,.x .tr:hover{background:var(--x-hover)} .x .tr:hover .more{color:var(--x-ink3)} .x .tr.hov .more{color:var(--x-ink3)}
+.x .tr.cur{background:var(--x-acc-tint);box-shadow:inset 3px 0 0 var(--x-acc),inset 0 0 0 1px var(--x-acc-line)} .x .tr.cur .more{color:var(--x-ink3)}
+.x .tr.pk{background:var(--x-acc-tint);box-shadow:inset 3px 0 0 var(--x-acc)}
+.x .tr.fol::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--x-hl)}
+.x .tr.dim .no,.x .tr.dim .tx{color:var(--x-ink4)}
+.x .tr.del .tx{text-decoration:line-through;text-decoration-color:var(--x-ink4)}
+.x .dh{display:grid;grid-template-columns:16px auto minmax(0,1fr) auto auto;align-items:center;column-gap:8px;height:30px;padding:0 6px 0 8px;background:var(--x-sunken);border-bottom:1px solid var(--x-line);font-size:12px;line-height:18px;color:var(--x-ink2);position:relative}
+.x .dh .no{font:600 12px/18px var(--mono);color:var(--x-ink)}
+.x .dh .tx{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x .dh .n{font:500 11.5px/18px var(--mono);color:var(--x-ink3);font-variant-numeric:tabular-nums}
+.x .ln{display:grid;grid-template-columns:calc(var(--d,0) * var(--ind) + 22px) minmax(0,1fr) auto;column-gap:6px;align-items:start;padding:3px 6px 3px 8px;background:var(--x-sunken);border-bottom:1px solid var(--x-line);font-size:13px;line-height:20px}
+.x .ln .tx{color:var(--x-ink);overflow-wrap:anywhere}
+.x .ln.dim .tx{color:var(--x-ink4)}
+.x .ln .tag{font:500 10.5px/16px var(--mono);color:var(--x-ink3);border:1px solid var(--x-line);border-radius:3px;padding:0 4px}
+.x .chip{display:inline-flex;align-items:center;gap:3px;max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:500 11px/18px var(--mono);border:1px solid var(--x-line2);border-radius:3px;padding:0 5px;color:var(--x-ink2);background:var(--x-surface)}
+.x .chip.to::before{content:"→";color:var(--x-ink4)}
+.x .chip.un{font-family:var(--sans);border-color:var(--x-warn);color:var(--x-warn);background:var(--x-warn-tint)}
+.x .chip.spl{font-family:var(--sans);border-color:var(--x-acc-line);color:var(--x-acc);background:var(--x-acc-tint)}
+.x .chip.del{font-family:var(--sans);border-color:var(--x-danger);color:var(--x-danger);background:var(--x-danger-tint)}
+.x .chip.na{font-family:var(--sans);border-color:var(--x-line2);color:var(--x-ink3)}
+.x .chip.gone{font-family:var(--sans);border-color:var(--x-warn);color:var(--x-warn);background:var(--x-warn-tint)}
+.x .chip.chg{font-family:var(--sans);border-color:var(--x-warn);color:var(--x-warn)}
+.x .cnt{min-width:20px;height:18px;padding:0 5px;border:1px solid var(--x-line2);border-radius:9px;font:600 11px/16px var(--mono);color:var(--x-ink2);text-align:center}
+.x .cnt.z{border-color:var(--x-line);color:var(--x-ink4)}
+.x .typ{font:600 10.5px/16px var(--mono);border:1px solid var(--x-line2);border-radius:3px;padding:0 4px;color:var(--x-ink2)}
+.x .fol-l{font:500 10.5px/16px var(--mono);color:var(--x-acc);white-space:nowrap}
+
+/* 판 */
+.x .panel{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--x-surface);border-right:1px solid var(--x-line);overflow:hidden;position:relative}
+.x .panel:last-child{border-right:0}
+.x .ph{display:flex;align-items:center;gap:6px;height:40px;padding:0 8px;border-bottom:1px solid var(--x-line);flex:none;min-width:0}
+.x .find{flex:1;min-width:80px;height:28px;border:1px solid var(--x-line2);border-radius:5px;display:flex;align-items:center;gap:6px;padding:0 8px;color:var(--x-ink4);font-size:12.5px;background:var(--x-surface)}
+.x .find .k{margin-left:auto}
+.x .fchips{display:flex;gap:4px;flex:none}
+.x .fc{font-size:12px;line-height:18px;border:1px solid var(--x-line2);border-radius:999px;padding:2px 9px;color:var(--x-ink2);white-space:nowrap}
+.x .fc.on{background:var(--x-ink);color:var(--x-surface);border-color:var(--x-ink)}
+.x .fc b{font:500 11px/18px var(--mono);margin-left:4px}
+.x .pb{flex:1;min-height:0;overflow:hidden}
+.x .tabs{display:flex;align-items:stretch;height:40px;border-bottom:1px solid var(--x-line);flex:none;padding:0 4px 0 0}
+.x .tab{display:flex;align-items:center;gap:6px;padding:0 12px;font-size:12.5px;color:var(--x-ink3);border-bottom:2px solid transparent;white-space:nowrap}
+.x .tab.on{color:var(--x-ink);border-bottom-color:var(--x-acc);font-weight:600}
+.x .tabs .sp{flex:1}
+.x .tabs .tool{display:flex;align-items:center;gap:2px;color:var(--x-ink3)}
+.x .tool i{font-style:normal;display:inline-grid;place-items:center;width:28px;height:28px;border-radius:4px;font-size:13px;align-self:center}
+.x .tool i.on{background:var(--x-acc-tint);color:var(--x-acc)}
+
+/* 화면 틀 */
+.x.app{position:absolute;inset:0;display:grid;grid-template-columns:72px minmax(0,1fr);grid-template-rows:44px minmax(0,1fr)}
+.x .top{grid-column:1/-1;background:var(--x-chrome);color:var(--x-chrome-ink);display:flex;align-items:center;gap:14px;padding:0 16px;font-size:13px;min-width:0}
+.x .top .brand{font-size:16px;font-weight:700;color:var(--x-hl)} .x .top .v{font:12px var(--mono);color:#9aa3ae}
+.x .top .sep{width:1px;height:18px;background:#4a525c}
+.x .top .sp{flex:1}
+.x .rail{background:var(--x-chrome);display:flex;flex-direction:column;align-items:center;gap:8px;padding-top:10px;font-size:11px;color:#b9c0c8}
+.x .rail span{display:flex;flex-direction:column;align-items:center;gap:2px;width:60px;padding:5px 0;border-radius:5px;line-height:14px}
+.x .rail i{font-style:normal;width:20px;height:20px;border:1px solid #59616b;border-radius:3px;display:grid;place-items:center;font:600 11px var(--mono)}
+.x .rail small{font:10px/12px var(--mono);color:var(--x-hl)}
+.x .rail .on{background:#3a3f46;color:#fff} .x .rail .on i{background:var(--x-hl);color:#1d232b;border-color:var(--x-hl)}
+.x .main{display:flex;flex-direction:column;min-width:0;min-height:0;position:relative}
+.x .bh{display:flex;align-items:center;gap:10px;height:48px;padding:0 16px;background:var(--x-surface);border-bottom:1px solid var(--x-line);flex:none;min-width:0}
+.x .bh .code{font:12px var(--mono);color:var(--x-ink3)} .x .bh .ttl{font-size:19px;font-weight:600;white-space:nowrap}
+.x .bh .just{font-size:12.5px;color:var(--x-ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.x .bh .lnk{font-weight:600;font-size:13px;white-space:nowrap}
+.x .strip{display:flex;align-items:center;gap:8px;height:40px;padding:0 16px;background:var(--x-surface);border-bottom:1px solid var(--x-line);flex:none;min-width:0;overflow:hidden}
+.x .prog{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--x-ink2);white-space:nowrap}
+.x .prog .track{width:90px;height:6px;border-radius:3px;background:var(--x-line);overflow:hidden}
+.x .prog .track i{display:block;height:100%;width:17%;background:var(--x-acc)}
+.x .strip .sp{flex:1}
+.x .cols{flex:1;min-height:0;display:grid}
+.x .wide-cap{max-width:var(--cap,none);margin:0 auto;width:100%}
+
+/* 가운데 판 */
+.x .send{display:flex;flex-direction:column;min-height:0;height:100%}
+.x .send .sc{flex:1;min-height:0;overflow:hidden;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.x .send .sc > *{flex:none}
+.x .path{font:12px/18px var(--mono);color:var(--x-ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x .gt{font-size:15px;font-weight:600}
+.x .gx{border:1px solid var(--x-line);border-radius:5px;padding:8px 10px;font-size:13px;line-height:20px;background:var(--x-sunken)}
+.x .lbl{font-size:11.5px;color:var(--x-ink3);font-weight:600;letter-spacing:.02em}
+.x .sug{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:2px 8px;align-items:start;border:1px solid var(--x-line);border-radius:5px;padding:6px 8px}
+.x .sug.on{border-color:var(--x-acc-line);background:var(--x-acc-tint)}
+.x .sug .n{font:600 11px/18px var(--mono);border:1px solid var(--x-line2);border-radius:3px;text-align:center}
+.x .sug .p{font:12px/18px var(--mono);color:var(--x-ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x .sug .s{grid-column:2/-1;font-size:12px;color:var(--x-ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x .pv{border-left:3px solid var(--x-acc-line);padding:2px 0 2px 10px;font-size:12.5px;color:var(--x-ink2)}
+.x .act{flex:none;border-top:1px solid var(--x-line);padding:10px 14px;display:flex;flex-wrap:wrap;gap:6px;background:var(--x-surface)}
+
+/* 종이 */
+.x .desk{background:var(--x-desk);flex:1;min-height:0;overflow:hidden;position:relative;padding:14px}
+.x .paper{background:var(--x-paper);color:#222;margin:0 auto;max-width:620px;padding:28px 36px;font-family:"Times New Roman",Batang,serif;font-size:13.5px;line-height:22px;box-shadow:0 1px 3px rgba(0,0,0,.18);min-height:100%}
+.x .paper h5{font-size:16px;color:#2f5fa8;margin:12px 0 4px;font-weight:600}
+.x .paper p{margin:0 0 6px}
+.x .paper .hl{background:#dfe8f3;box-shadow:inset 3px 0 0 #1f5596;padding:1px 4px;margin-left:-4px}
+.x .pagechip{position:absolute;right:12px;bottom:10px;font:11px var(--mono);background:rgba(30,34,40,.75);color:#fff;border-radius:4px;padding:1px 7px}
+
+/* 떠 있는 창 · 바닥 시트 */
+.x .float{position:absolute;z-index:4;background:var(--x-surface);border:1px solid var(--x-line2);border-radius:7px;box-shadow:0 12px 32px rgba(0,0,0,.22),0 2px 6px rgba(0,0,0,.12);display:flex;flex-direction:column;overflow:hidden}
+.x .fbar{display:flex;align-items:center;gap:8px;height:32px;padding:0 6px 0 10px;border-bottom:1px solid var(--x-line);font-size:12px;flex:none;background:var(--x-sunken)}
+.x .fbar .sp{flex:1} .x .fbar i{font-style:normal;color:var(--x-ink3);width:24px;text-align:center}
+.x .sheet{position:absolute;left:0;right:0;bottom:0;z-index:3;background:var(--x-surface);border-top:1px solid var(--x-line2);box-shadow:0 -10px 28px rgba(0,0,0,.16);display:flex;flex-direction:column}
+.x .grip{height:10px;display:grid;place-items:center;flex:none} .x .grip i{width:44px;height:4px;border-radius:2px;background:var(--x-line2)}
+.x .shh{display:flex;align-items:center;gap:10px;padding:0 14px 8px;flex:none;font-size:12.5px}
+.x .shh .sp{flex:1}
+.x .xl{width:100%;border-collapse:collapse;font-size:12px;line-height:18px;table-layout:fixed}
+.x .xl th{background:var(--x-sunken);color:var(--x-ink3);font-weight:600;text-align:left;border:1px solid var(--x-line);padding:4px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x .xl td{border:1px solid var(--x-line);padding:4px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--x-ink2)}
+.x .xl tr.cur td{background:var(--x-acc-tint);color:var(--x-ink)}
+.x .xl tr.grp td{background:#f3f6fa}
+
+/* 다른 화면 */
+.x .page{flex:1;min-height:0;overflow:hidden;padding:16px;display:flex;flex-direction:column;gap:12px}
+.x .card{background:var(--x-surface);border:1px solid var(--x-line);border-radius:7px;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
+.x .ch{display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;border-bottom:1px solid var(--x-line);font-size:13px;flex:none;min-width:0}
+.x .ch b{font-size:14px} .x .ch .sp{flex:1} .x .ch .mute{color:var(--x-ink3);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x .tr.two{height:auto;min-height:calc(var(--row) * 2);padding-block:6px;align-items:start}
+.x .tr .sub{grid-column:4/-1;font-size:12px;color:var(--x-ink3);display:flex;gap:6px;flex-wrap:wrap;min-width:0}
+.x .tr .sub .fn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:32ch;font-family:var(--mono);font-size:11.5px}
+.x .drop{border:1.5px dashed var(--x-line2);border-radius:6px;margin:8px;height:38px;display:flex;align-items:center;justify-content:center;gap:10px;color:var(--x-ink3);font-size:12.5px;flex:none}
+.x .ready{display:flex;align-items:center;gap:12px;background:var(--x-surface);border:1px solid var(--x-line);border-radius:7px;padding:0 12px;height:46px;flex:none;font-size:13px}
+.x .ready .sp{flex:1}
+.x .gridx{display:grid;gap:12px;min-height:0}
+.x .icn{width:28px;height:28px;border:1px solid var(--x-line2);border-radius:4px;display:grid;place-items:center;font-size:14px;background:var(--x-sunken)}
+.x .inp{height:26px;border:1px solid var(--x-line2);border-radius:4px;padding:0 8px;font-size:12.5px;display:flex;align-items:center;color:var(--x-ink4);min-width:0;background:var(--x-surface)}
+.x .inp.f{border-color:var(--x-acc);box-shadow:0 0 0 2px var(--x-acc-tint);color:var(--x-ink)}
+.golist{display:flex;flex-direction:column}
+.go{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.go:last-child{border-bottom:0}
+.go .t{font-weight:600;font-size:.92rem} .go .s{font-size:.84rem;color:var(--muted);grid-column:1/-1}
+.go .seg button{padding:3px 10px;font-size:.8rem}
+.go .seg button[aria-pressed="true"][data-v="go"]{background:var(--in-soft);color:var(--in)}
+.go .seg button[aria-pressed="true"][data-v="later"]{background:var(--warn-soft);color:var(--warn)}
+.go .seg button[aria-pressed="true"][data-v="no"]{background:var(--bad-soft);color:var(--bad)}
+.tag{font-family:var(--mono);font-size:.72rem;border:1px solid var(--line);border-radius:4px;padding:0 5px;color:var(--muted);margin-right:6px}
+.decided{font-size:.8rem;color:var(--in);font-weight:600}
+
+/* 호버로 이어진 곳 - 커서와 다른 점선 테 + 아주 옅은 칠 */
+.x .lk{outline:1px dashed var(--x-acc);outline-offset:-2px;background-image:linear-gradient(rgba(31,85,150,.07),rgba(31,85,150,.07))}
+.x .paper .lk{outline-offset:1px}
+.x [data-k],.x [data-to]{cursor:pointer}
+.x .tipx{position:absolute;z-index:9;background:var(--x-chrome);color:#fff;font:12px/18px var(--sans);padding:4px 8px;border-radius:4px;white-space:nowrap;pointer-events:none;box-shadow:0 4px 12px rgba(0,0,0,.25)}
+
+/* 좁은 모드 레일 */
+.x .rail.slim span{width:40px} .x .rail.slim .lb{display:none}
+
+/* 매칭 표 */
+.x .mt{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12.5px;line-height:19px}
+.x .mt th{background:var(--x-sunken);color:var(--x-ink3);font-weight:600;text-align:left;padding:4px 8px;border-bottom:1px solid var(--x-line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x .mt td{padding:5px 8px;border-bottom:1px solid var(--x-line);vertical-align:top;color:var(--x-ink2);overflow:hidden}
+.x .mt td.ar{color:var(--x-ink4);text-align:center;padding-inline:0}
+.x .mt .no{font:600 11.5px/18px var(--mono);color:var(--x-ink);margin-right:6px}
+.x .mt .pth{display:block;font:11px/16px var(--mono);color:var(--x-ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x .mt tr.cur td{background:var(--x-acc-tint)} .x .mt tr.cur td[rowspan]{box-shadow:inset 3px 0 0 var(--x-acc)}
+.x .mt td.empty{color:var(--x-ink4)}
+.x .dash{border-bottom:1px dashed var(--x-acc);color:var(--x-acc)}
+.x .ns{font:500 10.5px/16px var(--sans);color:var(--x-acc);border:1px dashed var(--x-acc-line);border-radius:3px;padding:0 4px;margin-left:4px}
+
+/* Bundle 카드 */
+.x .bgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+.x .bcard{background:var(--x-surface);border:1px solid var(--x-line);border-radius:7px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.x .bcard.hov{border-color:var(--x-acc-line);box-shadow:0 2px 8px rgba(0,0,0,.06)}
+.x .bcard .r1{display:flex;align-items:center;gap:8px;min-width:0}
+.x .bcard .code{font:600 12px var(--mono);color:var(--x-ink3)}
+.x .bcard .tt{font-size:15px;font-weight:600;line-height:22px;color:var(--x-ink);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;min-height:44px}
+.x .bcard .bar2{height:6px;border-radius:3px;background:var(--x-line);overflow:hidden} .x .bcard .bar2 i{display:block;height:100%;background:var(--x-acc)}
+.x .bcard .meta{display:flex;gap:10px;font-size:12px;color:var(--x-ink3);flex-wrap:wrap}
+.x .bcard .meta b{font:600 12px var(--mono);color:var(--x-ink2)}
+
+/* 지금 화면 흉내(v2.0.28) */
+.x .stat{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--x-line2);border-radius:4px;padding:2px 8px;font-size:12.5px;white-space:nowrap;background:var(--x-surface)}
+.x .stat b{font-weight:600}
+.x .stat.u{border-bottom:2px solid var(--x-acc)} .x .stat.w{border-bottom:2px solid var(--x-warn)}
+.x .bottom{flex:none;border-top:1px solid var(--x-line2);display:flex;flex-direction:column;min-height:0}
+.x .bottom .bt{display:flex;align-items:center;gap:8px;height:32px;padding:0 12px;font-size:12.5px;background:var(--x-surface);border-bottom:1px solid var(--x-line)}
+
+.spec td:first-child{white-space:nowrap;color:var(--muted)} .spec td b{font-weight:700}
+.step .sx{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 22px;padding:12px 16px 14px;font-size:.88rem}
+.step .sx h4{margin:0 0 4px;font-size:.84rem;color:var(--muted);font-weight:600}
+.step .sx ul,.step .sx ol{padding-left:1.2em}
+@media (max-width:760px){.step .sx{grid-template-columns:minmax(0,1fr)}}
+.step + .step{margin-top:2px}
+.ftier{background:var(--tile);border:1px solid var(--line);border-radius:10px;padding:4px 16px 8px}
+.ftier summary{cursor:pointer;font-weight:700;padding:8px 0;font-size:.98rem}
+.ftier .go .t code,.ftier .go .s code{font-size:.8em}
+.ftier .go .scr2{font-size:.76rem;color:var(--muted);font-family:var(--mono)}
+.x .tr.off{opacity:.38} .x .tr.off:hover,.x .tr.off.lk{opacity:1}
+.x .sgb{font:600 10px/14px var(--mono);border:1px solid var(--x-acc-line);color:var(--x-acc);background:var(--x-acc-tint);border-radius:3px;padding:0 4px}
+.x .gut{position:relative;background:var(--x-sunken);border-right:1px solid var(--x-line);min-width:0}
+.x .gut svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.x .gut path{fill:none;stroke-width:1.6}
+.x .gut .ln-to{stroke:var(--x-acc)} .x .gut circle.ln-to{fill:var(--x-acc);stroke:none}
+.x .gut .ln-sug{stroke:var(--x-acc);stroke-dasharray:2 3;opacity:.55} .x .gut circle.ln-sug{fill:var(--x-acc);stroke:none;opacity:.55}
+.x .gut .ln-hov{stroke:var(--x-ink3);stroke-dasharray:4 3} .x .gut circle.ln-hov{fill:var(--x-ink3);stroke:none}
+.x .gut text{font:600 10px var(--mono);fill:var(--x-acc)}
+
+/* v6 — 줄: 최소 28px · 위 정렬 · 글 2줄까지 */
+.x .tr{height:auto;min-height:var(--row);align-items:start;padding-top:calc((var(--row) - 18px) / 2);padding-bottom:calc((var(--row) - 18px) / 2)}
+.x .tr > *{min-height:18px}
+.x .tr .tx{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:18px;overflow-wrap:anywhere}
+.x .tr .rt{min-height:18px}
+.x .tr.cur .no,.x .tr:hover .no,.x .tr.hov .no{color:var(--x-ink)}
+.x .tr.cur .no{color:var(--x-acc)}
+.x .tog{display:grid;place-items:center;height:18px}
+.x .tg{display:grid;place-items:center;width:16px;height:16px;border-radius:3px;color:var(--x-ink3)}
+.x .tg .chev{width:10px;height:10px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;transition:transform .12s}
+.x .tg.open .chev{transform:rotate(90deg)}
+.x .tr:hover .tg{background:var(--x-line);color:var(--x-ink)}
+.x i.dot{display:block;width:4px;height:4px;border-radius:50%;background:var(--x-ink4);opacity:.7;font-style:normal}
+/* 문서 구분 — 사이 띠 + 진한 머리 */
+.x .dgap{height:10px;background:var(--x-bg);border-bottom:1px solid var(--x-line2)}
+.x .dh{height:32px;background:var(--x-sunken);border-bottom:1px solid var(--x-line2);box-shadow:inset 0 1px 0 var(--x-line2)}
+.x .dh .tx{font-weight:600;color:var(--x-ink)}
+.x .dh.fade{opacity:.55}
+.x .dh .tog{display:grid;place-items:center}
+/* 찾기 · 거름 */
+.x mark.ex{background:var(--x-mark);color:inherit;border-radius:2px;padding:0 1px}
+.x mark.od{background:var(--x-mark2);color:inherit;border-radius:2px;padding:0 1px}
+.x .tr.anc{background:var(--x-sunken)} .x .tr.anc .no,.x .tr.anc .tx{color:var(--x-ink4)} .x .tr.anc .rt{opacity:.5}
+.x .gap{display:grid;grid-template-columns:calc(var(--d,0) * var(--ind) + 30px) minmax(0,1fr);height:20px;align-items:center;padding:0 8px;border-bottom:1px solid var(--x-line);background:var(--x-sunken);font:500 11px/16px var(--mono);color:var(--x-ink4);opacity:.75}
+.x .sbar{display:flex;align-items:center;gap:8px;height:44px;padding:0 10px;border-bottom:1px solid var(--x-line);background:var(--x-surface);min-width:0}
+.x .find.big{height:30px;font-size:13px}
+.x .find.on{border-color:var(--x-acc);box-shadow:0 0 0 2px var(--x-acc-tint);color:var(--x-ink)}
+.x .find .q{font-weight:600}
+.x .find .res{display:flex;gap:6px;margin-left:8px;font:500 11px/16px var(--mono)}
+.x .find .res mark{padding:0 4px;border-radius:3px}
+.x .scope{display:flex;border:1px solid var(--x-line2);border-radius:5px;overflow:hidden;flex:none;font-size:12px}
+.x .scope span{padding:3px 8px;color:var(--x-ink3)} .x .scope span.on{background:var(--x-ink);color:var(--x-surface)}
+.x .sbar .nav{font:600 12px var(--mono);color:var(--x-ink3);flex:none}
+.x .pmeta{font:11.5px/16px var(--mono);color:var(--x-ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x .trees{display:grid;grid-template-columns:minmax(0,1fr) var(--gw,48px) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);min-width:0;min-height:0;border-right:1px solid var(--x-line)}
+.x .trees > .sbar{grid-column:1 / -1}
+.x .trees > .panel:last-child{border-right:0}
+/* 오른쪽 칸 — 아이콘 탭 · 접기 · 인스펙터 */
+.x .rtabs{display:flex;align-items:center;gap:2px;height:40px;padding:0 6px;border-bottom:1px solid var(--x-line);flex:none;min-width:0}
+.x .rtabs .sp{flex:1}
+.x .rtab{position:relative;display:flex;align-items:center;gap:6px;height:30px;padding:0 8px;border-radius:5px;color:var(--x-ink3);font-size:12.5px;white-space:nowrap}
+.x .rtab i{font-style:normal;font-size:14px;width:16px;text-align:center}
+.x .rtab.on{background:var(--x-acc-tint);color:var(--x-acc);font-weight:600}
+.x .rtab:hover:not(.on){background:var(--x-hover);color:var(--x-ink)}
+.x .rtab[data-tip]:not(.on):hover::after,.x .rtab.tip::after{content:attr(data-tip);position:absolute;top:34px;left:50%;transform:translateX(-50%);background:var(--x-chrome);color:var(--x-chrome-ink);font:500 11.5px/16px var(--sans);padding:4px 8px;border-radius:4px;white-space:nowrap;z-index:5;box-shadow:0 4px 10px rgba(0,0,0,.2)}
+.x .pvseg{display:flex;border:1px solid var(--x-line2);border-radius:5px;overflow:hidden;font-size:11.5px;margin-right:4px}
+.x .pvseg span{padding:2px 7px;color:var(--x-ink3)} .x .pvseg span.on{background:var(--x-ink);color:var(--x-surface)}
+.x .rside{align-items:center;gap:4px;padding:6px 0;background:var(--x-sunken)}
+.x .rside .ri{display:grid;place-items:center;width:32px;height:32px;border-radius:6px;color:var(--x-ink3);font:600 12px var(--mono)}
+.x .rside .ri.on{background:var(--x-acc-tint);color:var(--x-acc)}
+.x .rside .ri.pri{background:var(--x-acc);color:#fff}
+.x .rside hr{width:24px;border:0;border-top:1px solid var(--x-line2);margin:4px 0}
+.x .rside .sp{flex:1}
+.x .ins{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.x .ihd{padding:12px 16px 10px;border-bottom:1px solid var(--x-line);display:flex;flex-direction:column;gap:6px}
+.x .ihd .crumb{font:11.5px/16px var(--mono);color:var(--x-ink3)}
+.x .ittl{display:flex;gap:10px;align-items:baseline;font-size:16px;font-weight:600;line-height:22px;color:var(--x-ink)}
+.x .ittl .no{font:600 14px/22px var(--mono);color:var(--x-acc)}
+.x .imeta{display:flex;gap:6px;flex-wrap:wrap}
+.x .ibd{flex:1;min-height:0;overflow:hidden;padding:12px 16px;display:flex;flex-direction:column;gap:14px;background:var(--x-sunken)}
+.x .ibd > *{flex:none}
+.x .quote{border-left:3px solid var(--x-line2);padding:2px 0 2px 10px;font-size:13px;line-height:20px;color:var(--x-ink);background:var(--x-surface);border-radius:0 5px 5px 0;padding:6px 10px}
+.x .quote .h{color:var(--x-ink4)}
+.x .sec{display:flex;flex-direction:column;gap:6px}
+.x .sh{display:flex;align-items:center;gap:8px;font:700 11px/16px var(--sans);letter-spacing:.07em;text-transform:uppercase;color:var(--x-ink3)}
+.x .sh b{font:600 11px var(--mono);color:var(--x-ink2);letter-spacing:0}
+.x .sh .hint{margin-left:auto;font:400 11px var(--sans);letter-spacing:0;text-transform:none;color:var(--x-ink4)}
+.x .tcard{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:1px 8px;align-items:start;padding:8px 10px;border:1px solid var(--x-line);border-radius:6px;background:var(--x-surface)}
+.x .tcard .n{font:600 11px/18px var(--mono);border:1px solid var(--x-line2);border-radius:3px;text-align:center;color:var(--x-ink2)}
+.x .tcard .p{font:11.5px/18px var(--mono);color:var(--x-ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x .tcard .t{grid-column:2/-1;font-size:13px;font-weight:600;line-height:18px;color:var(--x-ink)}
+.x .tcard .s{grid-column:2/-1;font-size:12.5px;line-height:18px;color:var(--x-ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.x .tcard .x{color:var(--x-ink4);font-size:14px;line-height:18px}
+.x .tcard.sent{border-color:var(--x-acc-line);box-shadow:inset 3px 0 0 var(--x-acc);border-radius:0 6px 6px 0}
+.x .tcard.sent .n{border-color:var(--x-acc-line);color:var(--x-acc)}
+.x .tcard.focus{border-color:var(--x-acc);box-shadow:0 0 0 2px var(--x-acc-tint)}
+.x .tcard.focus .n{background:var(--x-acc);border-color:var(--x-acc);color:#fff}
+.x .tcard.focus .s{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;color:var(--x-ink2)}
+.x .ifoot{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--x-ink3)} .x .ifoot .inp{flex:1;color:var(--x-ink)}
+.x .act2{flex:none;border-top:1px solid var(--x-line);padding:10px 14px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;background:var(--x-surface)}
+.x .act2 .big{height:34px;justify-content:center;font-size:13px}
+.x .act2 .btn:not(.big){height:34px}
+.x .act2 .row2{grid-column:1/-1;display:flex;gap:4px}
+.x .act2 .row2 .btn{height:28px;color:var(--x-ink2)}
+/* Preview — 위아래 나눔 */
+.x .pvw{flex:1;min-height:0;display:flex;flex-direction:column}
+.x .pane{flex:1;min-height:0;display:flex;flex-direction:column}
+.x .pnh{display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;border-bottom:1px solid var(--x-line);font-size:12px;flex:none;min-width:0;background:var(--x-surface)}
+.x .pnh .mono{color:var(--x-ink3);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.x .pnh .sp{flex:1} .x .pnh i{font-style:normal;color:var(--x-ink3);width:22px;text-align:center}
+.x .divider{height:7px;flex:none;background:var(--x-line);display:grid;place-items:center;cursor:row-resize}
+.x .divider i{width:36px;height:3px;border-radius:2px;background:var(--x-line2)}
+.x .pvw .desk{padding:10px}
+.x .pvw .paper{padding:18px 24px;font-size:12.5px;line-height:20px}
+
+/* v7 */
+.x .one .tr .tx{-webkit-line-clamp:1}
+.x .btn.lines{padding:0 6px;font:600 10.5px var(--mono);color:var(--x-ink3)}
+.x .ico{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+.x .rtab .ico{width:16px;height:16px}
+.x .tool i .ico{width:15px;height:15px}
+.x .pvseg .ico{width:13px;height:13px;margin-top:2px}
+.x .act2 .btn .ico{width:15px;height:15px}
+.x .act2 .row2 .btn .ico{color:var(--x-ink3)}
+/* 칩 하나 + n, 팝오버 */
+.x .mn{position:relative;display:inline-flex;align-items:center;height:18px;font:600 10.5px/16px var(--mono);color:var(--x-ink2);border:1px solid var(--x-line2);border-radius:9px;padding:0 6px;cursor:pointer;background:var(--x-surface)}
+.x .mn:hover,.x .mn.open{border-color:var(--x-acc-line);color:var(--x-acc)}
+.x .mn .pop{display:none;position:absolute;right:-4px;top:22px;z-index:8;width:280px;background:var(--x-surface);border:1px solid var(--x-line2);border-radius:7px;box-shadow:0 8px 22px rgba(0,0,0,.18);padding:8px;flex-direction:column;gap:7px;font:400 12px/17px var(--sans);color:var(--x-ink2);white-space:normal;text-align:left;cursor:default}
+.x .mn:hover .pop,.x .mn.open .pop{display:flex}
+.x .prow{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:start}
+.x .prow .chip{max-width:14ch}
+/* 선 띠 밖 수 */
+.x .gmore{position:absolute;left:50%;transform:translateX(-50%);z-index:2;font:600 10.5px/16px var(--mono);color:var(--x-acc);background:var(--x-surface);border:1px solid var(--x-acc-line);border-radius:9px;padding:0 5px;white-space:nowrap;cursor:pointer}
+/* Trees | 경계(끌기) | 오른쪽 */
+.x .split{background:var(--x-bg);border-left:1px solid var(--x-line2);border-right:1px solid var(--x-line2);cursor:col-resize;display:grid;place-items:center;min-width:0}
+.x .split i{width:3px;height:32px;border-radius:2px;background:var(--x-line2)}
+.x .split:hover{background:var(--x-acc-tint)} .x .split:hover i{background:var(--x-acc)}
+.x .trees{border-right:0}
+.x .rside{border-left:1px solid var(--x-line2)}
+.x .rside .ri{position:relative;cursor:pointer}
+.x .rside .ri .ico{width:16px;height:16px}
+.x .rside .ri:hover:not(.pri){background:var(--x-hover);color:var(--x-ink)}
+.x .rside .ri[data-tip]:hover::after,.x .rside .ri.tip::after{content:attr(data-tip);position:absolute;right:40px;top:50%;transform:translateY(-50%);background:var(--x-chrome);color:var(--x-chrome-ink);font:500 11.5px/16px var(--sans);padding:4px 8px;border-radius:4px;white-space:nowrap;z-index:6;box-shadow:0 4px 10px rgba(0,0,0,.2)}
+.x .rside .ri.tip{background:var(--x-hover);color:var(--x-ink)}
+/* 보낸 곳 vs 추천 */
+.x .sh .ico{width:13px;height:13px}
+.x .sh.sent{color:var(--x-acc)}
+.x .tcard.sent{background:var(--x-acc-tint);border-color:var(--x-acc-line);box-shadow:inset 3px 0 0 var(--x-acc)}
+.x .tcard.sent .n{display:grid;place-items:center;height:18px;background:var(--x-acc);border-color:var(--x-acc);color:#fff;border-radius:50%;width:18px}
+.x .tcard.sent .n .ico{width:11px;height:11px;stroke-width:3}
+.x .tcard.sent .p{color:var(--x-acc)}
+.x .tcard.sug{background:var(--x-surface);border:1px dashed var(--x-line2)}
+.x .tcard.sug.focus{border:1px solid var(--x-acc)}
+.x .sec.late{position:relative}
+.x .sec.late .slist{display:flex;flex-direction:column;gap:6px;animation:x-in .3s ease-out both;animation-delay:calc(var(--delay,0ms) * var(--slow,1))}
+.x .orbs{position:absolute;left:4px;top:30px;display:flex;gap:7px;align-items:center;height:20px;animation:orb-out .18s ease-in forwards;animation-delay:calc(var(--delay,0ms) * var(--slow,1))}
+.x .orbs i{width:8px;height:8px;border-radius:50%;background:var(--x-acc);animation:orb 1.1s ease-in-out infinite}
+.x .orbs i:nth-child(2){animation-delay:.12s;background:color-mix(in srgb,var(--x-acc) 70%,var(--x-ai))}
+.x .orbs i:nth-child(3){animation-delay:.24s;background:color-mix(in srgb,var(--x-acc) 40%,var(--x-ai))}
+.x .orbs i:nth-child(4){animation-delay:.36s;background:var(--x-ai)}
+@keyframes orb{0%,100%{transform:translateY(0) scale(.75);opacity:.45}45%{transform:translateY(-5px) scale(1.1);opacity:1}}
+@keyframes orb-out{to{opacity:0;transform:scale(.6);visibility:hidden}}
+@keyframes x-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){.x .sec.late .slist{animation:none}.x .orbs{display:none}}
+button.replay{font:inherit;font-size:.86rem;border:1px solid var(--line);background:var(--tile);color:var(--fg);border-radius:6px;padding:4px 10px;cursor:pointer}
+.x .pill.soft{border-color:var(--x-line2);color:var(--x-ink3);background:transparent}
+/* 편집 칸 — 평소 글만, 호버 때 테두리 · 커서, 누르면 고치기 */
+.x .ie{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;border:1px solid transparent;border-radius:5px;font-size:12.5px;color:var(--x-ink);cursor:text;min-width:0;white-space:nowrap;overflow:hidden}
+.x .ie.sel{cursor:pointer;color:var(--x-ink2)}
+.x .ie.empty{color:var(--x-ink4);font-style:normal}
+.x .ie .caret{margin-left:auto;opacity:0;color:var(--x-ink3);display:flex}
+.x .ie .caret .ico{width:13px;height:13px}
+.x .ie:hover,.x .ie.hv{border-color:var(--x-line2);background:var(--x-surface)}
+.x .ie:hover .caret,.x .ie.hv .caret{opacity:1}
+.x .ie.f{border-color:var(--x-acc);box-shadow:0 0 0 2px var(--x-acc-tint);background:var(--x-surface)}
+.x .ie .cur{color:var(--x-acc);font-weight:300;margin-left:-4px}
+.x .drow{display:grid;grid-template-columns:18px minmax(0,1fr) 128px 148px auto 18px;column-gap:8px;align-items:center;padding:7px 8px 7px 10px;border-bottom:1px solid var(--x-line);min-height:52px}
+.x .drow:hover{background:var(--x-hover)}
+.x .drow.dhead{min-height:0;padding-block:5px;font-size:11px;font-weight:600;color:var(--x-ink3);background:var(--x-sunken);letter-spacing:.02em}
+.x .drow.dhead i{font-style:normal;font-weight:400;color:var(--x-ink4)}
+.x .drow.dhead > span:nth-child(3),.x .drow.dhead > span:nth-child(4){padding-left:9px}
+.x .drow .ic2{color:var(--x-ink4);font-size:12px;align-self:start;margin-top:2px}
+.x .drow .dt{display:flex;flex-direction:column;gap:3px;min-width:0}
+.x .drow .l1{display:flex;align-items:baseline;gap:6px;min-width:0}
+.x .drow .l1 .no{font:600 12px/18px var(--mono);color:var(--x-ink);white-space:nowrap}
+.x .drow .l1 .ver{font:11.5px var(--mono);color:var(--x-ink4)}
+.x .drow .l1 .tt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--x-ink)}
+.x .drow .l2{display:flex;align-items:center;gap:6px;min-width:0;font-size:11.5px;color:var(--x-ink3)}
+.x .drow .l2 .fn{font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:0 1 auto}
+.x .drow .l2 .pill{flex:none}
+.x .drow .more{color:var(--x-ink4);text-align:center}
+</style><div class="wrap">
+  <h1>v2 화면 바탕 — 줄 하나에서 화면까지 층 쌓기</h1>
+  <section class="box lead">
+    <p><b>한 줄로:</b> 화면을 위에서부터 고치지 않고 <b>가장 작은 것(Tree 줄 하나)</b>부터 정한 다음, 그 줄로 판을 만들고, 판으로 화면을 짭니다. 아래 층을 바꾸면 위 층 그림이 같이 바뀝니다. 정한 것은 그림에만 반영했고, 아직 고를 것에만 단추가 있습니다(누르면 바로 저장).</p>
+    <div class="stack" aria-label="층 순서(아래가 바탕)">
+      <span class="base"><b>층 0</b>화면 크기 — 1080 · 1280 · 1728 · 1920 · 2560</span>
+      <span><b>층 1</b>바탕 — 색 · 글꼴 · 크기(지금 디자인 기초 그대로)</span>
+      <span><b>층 2</b>Tree 줄 — As-is 묶음과 To-be 섹션이 같은 문법</span>
+      <span><b>층 3</b>판 — 배치 B · 찾기 · 오른쪽 칸(Send · Preview) · 바닥 시트 · 떠 있는 창</span>
+      <span><b>층 4</b>Assign 조립 — 다섯 폭에서</span>
+      <span><b>층 5</b>다른 화면 — Documents · Export · Icons · Bundle 목록</span>
+    </div>
+    <p class="count" id="count">저장소에 연결하는 중…</p>
+  </section>
+  <section class="box done">
+    <p><b>정한 것</b> — 아래 그림은 모두 이 값으로 그렸습니다(고르기 단추는 뺐습니다).</p>
+    <div class="tblwrap"><table class="tbl spec"><tbody>
+      <tr><td>화면 기준</td><td><b>16인치(1536~1728) · 24인치(1920)</b>, 그보다 크면 커지다 <b>27인치 2560에서 멈춤</b>. 모바일 없음</td></tr>
+      <tr><td>최소 폭</td><td><b>1080 좁은 모드</b> — 1366×768 노트북 125%(1093px)까지. 레일 48px · 칸 최소 300/300/340 · 띠 단추는 그림 + 단축키. 더 좁으면 가로 스크롤</td></tr>
+      <tr><td>큰 화면 글자</td><td><b>2240부터 한 단계</b> — 글자 13→14px, 줄 +2px</td></tr>
+      <tr><td>줄 높이</td><td><b>28px</b> — As-is · To-be 두 Tree 함께</td></tr>
+      <tr><td>할 일 표시</td><td><b>조용히</b> — 비어 있으면 아무 표시 없음, 남은 수는 문서 머리 · 띠 진행 수</td></tr>
+      <tr><td>들여쓰기</td><td><b>As-is도 To-be처럼</b> 깊이마다 14px(12-05 바꿈)</td></tr>
+      <tr><td>펼침 표시</td><td>아래 마디가 있는 줄만 <b>쉐브론</b>, 없는 줄은 <b>점</b></td></tr>
+      <tr><td>긴 글</td><td>줄 글은 <b>2줄까지</b>(줄 28 → 46px), 판 머리 <b>2L / 1L</b>로 1줄을 고를 수 있음(두 Tree 함께, 기억)</td></tr>
+      <tr><td>오른쪽 칩</td><td>여럿이면 <b>중요한 것 하나 + n</b>(할 일 칩이 먼저). +n 호버 · 누르기 = 팝오버에 모두와 할 일, 칩 색은 내용대로</td></tr>
+      <tr><td>문서 구분</td><td>문서 사이 10px 띠 + 진한 문서 머리</td></tr>
+      <tr><td>찾기</td><td><b>두 Tree에 하나</b>, <kbd>/</kbd>로 가기. 찾은 글 칠 — Exact(붙은 그대로, 진한 형광) 먼저, In order(낱말 순서대로, 옅은 형광) 다음 — 밑줄 없이 형광 칠만</td></tr>
+      <tr><td>거름 보기</td><td>찾기 · 거름 칩에 <b>맞는 줄만</b>, 위 조상은 톤 다운, 빠진 줄은 더 낮은 톤 “⋯ n hidden”</td></tr>
+      <tr><td>보낸 문서가 지워짐</td><td>To-be 문서를 지워 매핑이 사라진 묶음에 주황 <code>Target removed</code>(새 곳으로 보내면 사라짐)</td></tr>
+      <tr><td>판 이름</td><td><b>As-is Tree · To-be Tree</b> — 한/영 화면 상관없이 영어</td></tr>
+      <tr><td>To-be 흐림</td><td>커서 묶음과 <b>상관없는 To-be 마디는 흐리게</b>(38%) — 보낸 곳 · 그 조상 · 추천 1~3 · 고른 곳만 밝음. 안 보낸 묶음이면 추천만 밝아 Tree 전체가 꺼진 듯 보임. 마우스를 올리면 그 줄만 다시 밝아짐. 숨은 줄(KO hidden — 흐린 글 + 태그, 투명도 아님)과 다른 표시</td></tr>
+      <tr><td>오른쪽 태그</td><td><b>화면 언어와 상관없이 영어만</b> — Split · Deleted · N/A · No summary · KO hidden. Deleted만 빨강(글은 흐리게 + 취소선)</td></tr>
+      <tr><td>Assign 배치</td><td><b>B</b> — 찾기 한 줄 / As-is Tree | 선 띠 38px | To-be Tree ‖ 경계 7px ‖ 오른쪽 칸. 오른쪽 칸은 경계를 끌어 <b>360~720px</b></td></tr>
+      <tr><td>선</td><td>두 끝이 화면 안일 때만 긋고, 화면 밖 끝은 선 띠 위 · 아래에 <b>↑ n · ↓ n</b>(누르면 그쪽으로)</td></tr>
+      <tr><td>오른쪽 칸</td><td>탭 <b>Send · Preview</b> — 아이콘만, 고른 탭만 이름, 호버 팝오버, 단축키 S · O. <kbd>]</kbd>로 접으면 아이콘 막대. 판단 단추는 바닥 고정, <b>아이콘</b>(Assign = Enter 키 모양 · Deleted = 휴지통 · N/A = 금지 · Clear = 되돌림)을 접은 막대에도 같게</td></tr>
+      <tr><td>보낸 곳 · 추천</td><td>보낸 곳 = 파란 칠 카드 + ✓, 추천 = 흰 카드 + 점선 테 + 번호. 추천은 칸 머리가 바로 뜨고 목록 자리에서 <b>점 넷이 부드럽게 움직이다</b> 목록이 나타남(보낸 묶음 0.6초 · 안 보낸 묶음 0.15초)</td></tr>
+      <tr><td>추천 고르기</td><td><b>첫 번째 = 가리키기, 두 번째 = 보내기</b> — 1 · 2 · 3 키나 누르기. 가리키면 카드 · Tree 마디 · 선 · Preview가 따라감. Enter = 가리킨 것을 보냄(처음엔 1을 가리킴 — Enter 한 번으로 보내던 빠른 길은 그대로)</td></tr>
+      <tr><td>편집 칸</td><td>평소 <b>글만</b>, 호버 때 테두리 + 커서 모양(연필 · ▾), 누르면 고치기 — Icons 이름 · Documents Plant · Instrument</td></tr>
+      <tr><td>문서 Plant · 장비</td><td><b>열 고정</b>(파일 이름 길이와 상관없이 같은 자리), 머리에 optional, 빈 칸은 흐린 “+ Plant” — 필수로 보이지 않게(주황 경고 뺌)</td></tr>
+      <tr><td>원본(Preview)</td><td><b>한 탭에 As-is · To-be 위아래</b>, 줄 두 번 누르면 그 문서만. 떠 있는 창 · <b>2240부터 옆 칸</b>. To-be 원본 = 장부 A4 진행</td></tr>
+      <tr><td>바닥 시트</td><td><b>Result preview</b> <kbd>Space</kbd> · <b>Match</b> <kbd>M</kbd> 두 탭 — 보다가 M이면 Match로</td></tr>
+      <tr><td>호버</td><td>이어진 곳을 <b>점선 테 + 옅은 칠</b>로 — 여덟 가지 모두 진행</td></tr>
+      <tr><td>Bundle 목록</td><td><b>카드형 기본</b>, ▦/☰로 목록형</td></tr>
+    </tbody></table></div>
+    <p class="note"><b>최종 확정(2026-12-05).</b> 고를 것은 없습니다. 맨 아래 v1 기능 후보 36과 장부 둘은 <b>이번 범위 밖</b> — 화면을 다 바꾼 뒤 하나씩 넣습니다. 구현 계획은 저장소 <code>docs/superpowers/plans/2026-12-05-v2-ui-ledger.md</code>.</p>
+  </section>
+  <nav class="lnav" aria-label="층으로 가기"><a href="#l0">층 0 크기</a><a href="#l1">층 1 바탕</a><a href="#l2">층 2 줄</a><a href="#l3">층 3 판</a><a href="#s30">3-0 배치</a><a href="#s31">3-1 찾기</a><a href="#s33">3-3 Send</a><a href="#s34">3-4 Preview</a><a href="#s37">3-7 시트</a><a href="#l4">층 4 Assign</a><a href="#l5">층 5 다른 화면</a><a href="#feat">기능 후보</a><a href="#memo">메모</a></nav>
+
+  <h2 id="l0"><span class="layer">층 0</span>화면 크기</h2>
+  <section class="box">
+    <p>인치보다 <b>CSS 폭</b>이 기준입니다. 같은 16인치라도 배율에 따라 폭이 1536도 1728도 됩니다. 실제로 쓰일 화면을 폭으로 바꾸면 이렇습니다.</p>
+    <div class="tblwrap"><table class="tbl">
+      <thead><tr><th>층</th><th>폭 × 높이(창 안)</th><th>해당 화면</th><th>Assign이 하는 일</th></tr></thead>
+      <tbody>
+        <tr><td><b>최소 (좁은 모드)</b></td><td>1080 × 560</td><td>1366×768 노트북 125% 배율(1093) — 사내 옛 노트북 · 브라우저를 옆에 띄운 창</td><td>레일 48px(번호만, 이름은 툴팁) · 칸 최소 300/300/340 · 띠는 그림 + 단축키</td></tr>
+        <tr><td><b>작은 노트북</b></td><td>1280 × 640</td><td>12~14인치 윈도 노트북 150% 배율(1920÷1.5) · 13인치 맥북 작은 창 · 27인치를 반으로 나눈 창</td><td>레일 72 그대로, 세 칸 기본 최소 340/320/400</td></tr>
+        <tr><td><b>기준 1</b></td><td>1536~1728 × 860~1000</td><td>16인치 — 윈도 125% 배율(1536) · 맥북 프로 16 기본(1728)</td><td>세 칸에 여유. 이 폭에서 보기 좋게 맞춥니다</td></tr>
+        <tr><td><b>기준 2</b></td><td>1920 × 960</td><td>24인치 FHD 100% (사무실 모니터 대부분)</td><td>세 칸이 넓어지고 오른쪽 칸에 원본 종이가 배율 1.0 가까이</td></tr>
+        <tr><td><b>최대</b></td><td>2560 × 1300</td><td>27인치 QHD 100%</td><td>원본을 넷째 칸으로 옆에 붙일 수 있음. 더 넓으면 커지지 않고 가운데</td></tr>
+        <tr><td>1080 미만</td><td>—</td><td>지원하지 않음(모바일 포함)</td><td>칸을 접지 않고 가로 스크롤 — 깨지지는 않게</td></tr>
+      </tbody>
+    </table></div>
+    <div class="sizes" id="sizes"></div>
+  </section>
+
+  <h2 id="l1"><span class="layer">층 1</span>바탕 — 지금 디자인 기초 그대로</h2>
+  <section class="box">
+    <p>색 · 글꼴 · 글자 크기는 <code>2026-11-07-frontend-design-foundations.md</code>대로 둡니다. 이번에 바꾸는 바탕은 <b>줄 높이 하나(<code>--row</code>)</b>와 <b>들여쓰기 하나(<code>--ind</code>)</b>를 두 Tree가 함께 쓰게 하는 것뿐입니다(층 2).</p>
+    <div class="tblwrap"><table class="tbl">
+      <tbody>
+        <tr><th>색</th><td>Graphite — 흑연 틀(상단 막대 · 레일), 파랑 주 버튼, 하늘색 강조, 중립 타일 + 토큰 색 띠(파스텔 채움 없음)</td></tr>
+        <tr><th>글꼴</th><td>Pretendard(앱 글자) · JetBrains Mono(문서 번호 · 섹션 번호 · 단축키) · Paperlogy(브랜드 · 큰 제목만) · 원문은 사용자 설정</td></tr>
+        <tr><th>글자</th><td>11 꼬리표 · 12 보조 · <b>13 줄 · 버튼</b> · 14 본문 · 15 읽기 · 16 판 제목 · 20 화면 제목</td></tr>
+        <tr><th>모서리</th><td>3 · 5 · 7px, 한쪽 막대 강조는 막대 쪽 직각</td></tr>
+        <tr><th>상태 글</th><td>화면 언어와 상관없이 영어(Unassigned · Split · Deleted · N/A)</td></tr>
+        <tr><th>새로</th><td><code>--row</code> 줄 높이(층 2에서 고름) · <code>--ind</code> 들여쓰기 14px · 큰 화면 글자 단계(층 0에서 고름)</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <h2 id="l2"><span class="layer">층 2</span>Tree 줄 — Old(As-is)와 New(To-be)가 같은 문법</h2>
+  <section class="box">
+    <p>지금은 As-is 묶음 줄이 34px, To-be 섹션 줄이 30px이고, As-is는 번호가 깊어도 평평하게, To-be는 들여써서 그립니다. 두 Tree를 <b>같은 칸 순서 · 같은 높이(28px) · 같은 들여쓰기</b>로 맞추면 왼쪽에서 본 "7.2.1"과 오른쪽 "1.2"가 같은 눈높이로 읽힙니다.</p>
+    <div class="real"><div class="x" id="anatomy"></div></div>
+    <p class="note">칸 순서: ① 깊이만큼 들여쓰기(14px씩, 두 Tree 같게) ② 펼침 — 아래 마디가 있으면 쉐브론, 없으면 점 ③ 번호(고정 폭 글꼴) ④ 글(2줄까지, 넘치면 …) ⑤ 오른쪽 — As-is는 보낸 곳 칩, To-be는 받은 수 ⑥ ⋯ 메뉴(마우스를 올리거나 포커스일 때만). 줄은 위로 맞춰 2줄이 되어도 번호 · 칩이 첫 줄에 있습니다.</p>
+  </section>
+  <div id="d-l2"></div>
+  <section class="box">
+    <h3>줄의 상태 — 모두 같은 줄 위에 얹습니다</h3>
+    <div class="real"><div class="x" id="states"></div></div>
+    <p class="note">오른쪽 태그는 <b>한국어 화면에서도 영어 그대로</b>입니다(디자인 기초 "상태 표기는 전부 영어"). 마우스를 올린 줄은 바탕만 한 단계 진해지고 번호 색은 그대로라 다크 모드에서도 읽힙니다(전에는 밝은 회색이 고정이라 다크에서 번호가 묻혔습니다). <b>Target removed</b>는 지금 v2에 없는 표시입니다 — 지금은 To-be 문서를 지우면(지우기 전 매핑 수를 알림) 매핑이 함께 지워지고 묶음은 표시 없이 할 일로 돌아갑니다. 이 태그를 남기려면 지울 때 그 묶음들을 기록에 적는 작은 서버 일이 함께 듭니다.</p>
+  </section>
+
+  <h2 id="l3"><span class="layer">층 3</span>판 — 스텝마다</h2>
+  <section class="box">
+    <p>층 2의 줄을 담는 그릇입니다. <b>배치는 B로 정했고</b>(As-is Tree | 선 | To-be Tree | 오른쪽 칸), 여덟 스텝으로 나눠 스텝마다 <b>그림 · 구성 · 동작</b>을 적었습니다. 그림은 실제 크기(줄 28px)이고 폰에서는 옆으로 밀어 봅니다. <b>층 3에는 이제 고를 것이 없습니다</b> — 보시고 다른 점만 메모에 적어 주세요.</p>
+    <ol class="note" start="0" style="margin:0">
+      <li>배치 B — 찾기 한 줄 / As-is | 선 | To-be ‖ 오른쪽 칸</li>
+      <li>Trees 칸 — 하나의 찾기 · 거름 보기</li><li>오른쪽 칸 — 아이콘 탭 · 접기 · 단축키</li><li>Send 탭 — 인스펙터</li><li>Preview 탭 — As-is · To-be 위아래</li><li>Preview 떠 있는 창</li><li>Preview 옆 칸(2240 이상)</li><li>바닥 시트 — Result preview · Match</li><li>호버 연결</li>
+    </ol>
+  </section>
+
+  <section class="decision step" id="s30">
+    <div class="d-head"><span class="d-tag">3-0 · 정함</span><span class="d-title">배치 B — 찾기 한 줄 / As-is Tree | 선 | To-be Tree | 오른쪽 칸</span><span class="d-what">두 Tree를 붙이고 그 사이 띠에 커서 묶음에서 To-be 섹션으로 가는 선을 긋습니다. 찾기는 두 Tree 위 한 줄, 오른쪽 칸은 Send · Preview 두 탭.</span></div>
+    <div class="stage"><div class="bar" id="seg-30"></div><div id="fig-30"></div><p class="cap" id="cap-30"></p></div>
+    <div class="sx">
+      <div><h4>칸</h4><ul>
+        <li><b>Trees</b> <code>minmax(640px, 2.1fr)</code> — 안에서 As-is <code>1fr</code> · 선 띠 <b>38px</b>(48에서 20% 줄임) · To-be <code>1fr</code>, 맨 위에 찾기 한 줄(44px)이 두 Tree에 걸쳐 있음.</li>
+        <li><b>경계 7px</b> — To-be Tree와 오른쪽 칸 사이 세로선 + 손잡이. 끌어서 오른쪽 칸 폭 <b>360~720px</b>(기억), 두 번 누르면 기본 폭.</li>
+        <li><b>오른쪽 칸</b> 기본 <code>minmax(360px, 1fr)</code> — 1728에서 약 530px. 접으면 44px(3-2).</li>
+        <li>1080 좁은 모드: Trees 560(선 띠 26) · 경계 7 · 오른쪽 320.</li>
+        <li>2240 이상에서 ▥ = Preview가 다섯째 칸 <code>minmax(560px, 1.2fr)</code>(3-6).</li>
+      </ul></div>
+      <div><h4>선 규칙</h4><ul>
+        <li><b>실선</b> = 커서 묶음 → 보낸 곳. <b>옅은 점선</b> = → 추천 1~3. <b>회색 점선</b> = 마우스를 올린 묶음 → 그 묶음이 간 곳.</li>
+        <li>한 번에 많아야 5~6개(커서 + 호버만). <b>두 끝이 모두 화면 안일 때만 긋습니다.</b> 화면 밖으로 간 끝은 선 대신 띠 위 · 아래에 <b>↑ n · ↓ n</b> — “위 · 아래에 몇 개 더”만 보이고, 누르면 To-be Tree가 그쪽으로 굴러감(“긴 To-be 문서” 보기). 커서 줄이 화면 밖이면 긋지 않음.</li>
+        <li>접힌 마디면 펼쳐진 가장 가까운 조상에, 거름으로 빠진 마디면 그 자리의 “⋯ n hidden”에.</li>
+        <li>렌더링: 띠에 SVG 하나, 스크롤할 때 프레임마다(requestAnimationFrame) 선 몇 개의 끝만 다시 잼.</li>
+      </ul></div>
+    </div>
+  </section>
+
+  <section class="decision step" id="s31">
+    <div class="d-head"><span class="d-tag">3-1</span><span class="d-title">Trees 칸 — 하나의 찾기 · 거름 보기</span><span class="d-what">As-is 찾기(F)와 To-be 찾기(/)를 한 칸으로 합칩니다.</span></div>
+    <div class="stage"><div class="bar" id="seg-31"></div><div class="real" id="fig-31"></div></div>
+    <div class="sx">
+      <div><h4>구성</h4><ul>
+        <li><b>찾기 한 줄 44px</b> — 입력 · 결과 수(<mark>Exact n</mark> · <u>In order n</u>) · 범위 <b>Both | As-is | To-be</b> · ↑↓ 이동. 거름 칩(Unassigned 등)을 켜면 여기에 <code>Filter · Unassigned ✕</code>.</li>
+        <li><b>판 머리 40px</b> — 이름(As-is Tree · To-be Tree) + 수(평소 “3 documents · 23 groups”, 거를 때 “1 match · 13 hidden”) · As-is만 ◐ 숨은 줄.</li>
+        <li><b>문서 사이</b> — 10px 띠 + 진한 문서 머리(굵은 제목 · 위아래 진한 선). 스크롤해도 머리가 위에 붙어 다님.</li>
+        <li>거름 칩(All · Unassigned · Split …)은 위 띠에 한 번만.</li>
+      </ul></div>
+      <div><h4>동작</h4><ul>
+        <li><kbd>/</kbd> = 찾기로(어디서든). 글자를 치면 바로 거름 보기 — 맞는 줄 + 위 조상(톤 다운) + 빠진 줄 “⋯ n hidden”(더 낮은 톤, 누르면 그 자리만 펼침).</li>
+        <li>맞는 순서: <b>Exact</b>(붙은 그대로, 노랑 칠) 먼저, <b>In order</b>(낱말이 순서대로 · 사이에 다른 말, 밑줄) 다음. 번호(7.2.1)도 찾음.</li>
+        <li><kbd>Enter</kbd> · <kbd>Shift+Enter</kbd> = 다음 · 앞 결과로 커서, <kbd>Esc</kbd> = 지우고 Tree로.</li>
+        <li>커서 줄은 거름에 맞지 않아도 남김. 찾는 동안 To-be 흐림은 쉼(결과가 먼저).</li>
+        <li>Tree 줄을 <b>두 번 누르면</b> Preview 탭이 그 문서만 크게(3-4). To-be 마디 두 번 누르기 = 보내기였던 것은 <kbd>Enter</kbd>로 옮김.</li>
+      </ul></div>
+    </div>
+  </section>
+
+  <section class="decision step" id="s32">
+    <div class="d-head"><span class="d-tag">3-2</span><span class="d-title">오른쪽 칸 — 아이콘 탭 · 접기 · 단축키</span></div>
+    <div class="stage"><div class="real" id="fig-32"></div></div>
+    <div class="sx">
+      <div><h4>구성</h4><ul>
+        <li>탭은 <b>아이콘만</b>, 고른 탭만 이름 + 키가 펼쳐짐(<code>↳ Send S</code>). 다른 탭은 마우스를 올리면 팝오버 “Preview · O”.</li>
+        <li>탭 줄 끝: 떠 있는 창 · 옆 칸(2240 미만이면 흐림) · 접기 — 모두 선 아이콘.</li>
+        <li><b>접으면 44px 아이콘 막대</b> — 탭 아이콘 둘, 판단 단추(Enter 키 모양 Assign · ＋ Also · 휴지통 Deleted · 금지 N/A · 되돌림 Clear), 맨 아래 펴기. <b>펼친 칸의 단추와 같은 아이콘</b>이고 팝오버는 안쪽(왼쪽)으로 뜸.</li>
+        <li>판단 단추는 <b>탭과 상관없이 바닥 고정</b> — Assign을 넓게, 나머지는 작게 둘째 줄, 모두 아이콘 + 글 + 키.</li>
+        <li>왼쪽 경계(7px)를 끌어 폭 360~720px.</li>
+      </ul></div>
+      <div><h4>단축키</h4><div class="tblwrap"><table class="tbl"><tbody>
+        <tr><td><kbd>S</kbd></td><td>Send 탭</td></tr>
+        <tr><td><kbd>O</kbd></td><td>Preview 탭 — 다시 누르면 위아래 → As-is만 → To-be만</td></tr>
+        <tr><td><kbd>]</kbd></td><td>오른쪽 칸 접기 · 펴기(기억)</td></tr>
+        <tr><td><kbd>Space</kbd> · <kbd>M</kbd></td><td>바닥 시트 Result preview · Match(3-7)</td></tr>
+        <tr><td><kbd>/</kbd></td><td>찾기</td></tr>
+        <tr><td><kbd>Enter</kbd> <kbd>2</kbd> <kbd>3</kbd> · <kbd>Ctrl+Enter</kbd> · <kbd>D</kbd> <kbd>N</kbd> · <kbd>G</kbd></td><td>보내기 · Also · Deleted N/A · 다음 미배정 (지금 그대로)</td></tr>
+      </tbody></table></div></div>
+    </div>
+  </section>
+
+  <section class="decision step" id="s33">
+    <div class="d-head"><span class="d-tag">3-3</span><span class="d-title">Send 탭 — 인스펙터</span><span class="d-what">“보내는 판을 더 직관적으로 · 가시성 향상”을 받아 다시 그렸습니다.</span></div>
+    <div class="stage"><div class="bar" id="seg-33"></div><div class="real" id="fig-33"></div></div>
+    <div class="sx">
+      <div><h4>구성 (위에서 아래로)</h4><ol>
+        <li><b>머리</b>(흰 바탕) — 경로 한 줄 · <b>번호 + 묶음 제목 16px</b> · 상태 알약(<code>→ 2 sections</code> / <code>Not sent</code> · Lines 2 · KO hidden 1).</li>
+        <li><b>묶음 글</b> — 흰 상자 + 왼쪽 막대, 숨은 언어 줄은 흐리게.</li>
+        <li><b>✓ SENT TO n</b> — 보낸 곳 카드: <b>파란 칠 + 왼쪽 막대 + ✓</b>, 경로도 파랑. 호버하면 × 빼기. 안 보낸 묶음이면 이 칸이 없음.</li>
+        <li><b>SUGGESTED 3</b> — <b>흰 카드 + 점선 테 + 번호</b>(아직 저장 안 됨). 가리킨 카드는 실선 파란 테 + 글 3줄까지. 오른쪽에 키.</li>
+        <li>To-be 문서 거름(All documents ▾).</li>
+      </ol></div>
+      <div><h4>달라진 점</h4><ul>
+        <li>본문은 옅은 회색 바탕, 카드는 흰 바탕 — 칸 이름(SENT TO · SUGGESTED)과 카드가 바탕에서 떠 보임.</li>
+        <li>“보낸 곳”과 “추천”이 톤으로 갈림 — 칠한 카드(저장됨) vs 점선 흰 카드(제안).</li>
+        <li><b>추천은 조금 늦게</b> — 묶음을 바꾸면 머리 · 글 · 보낸 곳 · SUGGESTED 칸 머리가 먼저 뜨고, 목록 자리에서 <b>점 넷이 부드럽게 움직이다가</b> 목록이 나타남(보낸 묶음 0.6초 · 안 보낸 묶음 0.15초, AI 순위를 기다리면 그만큼 더). 위 “다시 보기” · “느리게” 단추로 봅니다. 움직임 줄이기 설정이면 점 없이 바로.</li>
+        <li><b>첫 번째 = 가리키기, 두 번째 = 보내기</b> — 카드 누르기나 <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>를 한 번 = 그 카드를 가리킴(Tree 마디 · 선 · Preview가 따라감), 같은 것을 한 번 더 = 보내고 다음 미배정으로. <kbd>↑</kbd><kbd>↓</kbd>도 가리키기. <kbd>Enter</kbd> = 가리킨 것을 바로 보냄(처음엔 1을 가리킴). <b>지금은 누르면 바로 보냅니다.</b></li>
+        <li>정당화(Justification)는 머리 줄 ▾에서만 — 판에는 묶음 일만.</li>
+      </ul></div>
+    </div>
+  </section>
+
+  <section class="decision step" id="s34">
+    <div class="d-head"><span class="d-tag">3-4 · 장부 A4</span><span class="d-title">Preview 탭 — As-is · To-be 위아래</span><span class="d-what">원본 탭 둘을 한 탭으로 합쳤습니다. To-be 원본은 장부 미결 A4 “원본 보기 To-be 따라가기”와 같은 일입니다.</span></div>
+    <div class="stage"><div class="bar" id="seg-34"></div><div class="real" id="fig-34"></div></div>
+    <div class="sx">
+      <div><h4>구성</h4><ul>
+        <li>위 <b>As-is</b>(커서 묶음의 문단 칠) / 아래 <b>To-be</b>(보낸 곳, 없으면 가리킨 추천을 칠). 사이 손잡이로 높이(기억).</li>
+        <li>판마다 30px 머리 — 문서 이름 · 짚은 번호 알약 · ⤢ 이것만.</li>
+        <li>탭 줄 오른쪽 <b>⬒ | As-is | To-be</b>, <kbd>O</kbd>를 다시 누르면 차례로.</li>
+      </ul></div>
+      <div><h4>동작 · 품</h4><ul>
+        <li><b>Tree 줄 두 번 누르기</b> = Preview 탭이 그 문서만 크게(As-is 줄이면 As-is만, To-be 마디면 To-be만).</li>
+        <li>추천을 ↑↓로 가리키면 아래 종이도 그 섹션으로.</li>
+        <li><b>품</b>: To-be 줄마다 원문 블록 번호가 있고 블록에는 원본 자리(xml_path)가 있어, <b>스키마 · 다시 올리기 없이</b> 읽을 때 자리를 찾습니다. 그리기 · 칠하기 · 따라가기는 As-is 원본 보기(v1에서 옮긴 것)를 그대로 씁니다.</li>
+      </ul></div>
+    </div>
+  </section>
+
+  <section class="decision step" id="s35">
+    <div class="d-head"><span class="d-tag">3-5</span><span class="d-title">Preview 떠 있는 창</span><span class="d-what">1080~2239에서 Send 탭과 원본을 함께 볼 때.</span></div>
+    <div class="stage"><div id="fig-35"></div></div>
+    <div class="sx">
+      <div><h4>구성</h4><ul>
+        <li>머리 막대 32px — Preview · ⇥ 탭으로 돌리기 · ×. 안은 Preview 탭과 같은 부품(위아래).</li>
+        <li>처음 자리: To-be Tree 위, 폭 560 · 높이 74%.</li>
+      </ul></div>
+      <div><h4>동작</h4><ul>
+        <li>머리를 끌어 옮기고 모서리로 크기, 자리 · 크기는 브라우저에 기억. 창 밖으로 나가지 않음.</li>
+        <li>떠 있는 동안 오른쪽 칸은 Send 탭, Preview 탭 아이콘에 ⧉ 표시. <kbd>Esc</kbd>로 닫히지 않음.</li>
+      </ul></div>
+    </div>
+  </section>
+
+  <section class="decision step" id="s36">
+    <div class="d-head"><span class="d-tag">3-6</span><span class="d-title">Preview 옆 칸 — 2240 이상(27인치)</span></div>
+    <div class="stage"><div id="fig-36"></div></div>
+    <div class="sx">
+      <div><h4>구성</h4><ul>
+        <li>다섯째 칸 <code>minmax(560px, 1.2fr)</code> — Send 탭과 Preview를 함께. 오른쪽 칸 탭에서 Preview가 빠지고 ▥가 켜진 모양.</li>
+      </ul></div>
+      <div><h4>동작</h4><ul>
+        <li>▥ 다시 누르면 탭으로. 창을 2240 아래로 줄이면 저절로 탭으로(다시 넓히면 옆 칸으로). 글자 한 단계 키움과 함께.</li>
+      </ul></div>
+    </div>
+  </section>
+
+  <section class="decision step" id="s37">
+    <div class="d-head"><span class="d-tag">3-7 · 정함</span><span class="d-title">바닥 시트 — Result preview · Match</span><span class="d-what">Excel 미리보기와 Old·New 매칭 표를 한 시트의 두 탭으로. Match는 시트에만 둡니다.</span></div>
+    <div class="stage"><div class="bar" id="seg-37"></div><div id="fig-37"></div><p class="cap" id="cap-37"></p></div>
+    <div class="sx">
+      <div><h4>구성</h4><ul>
+        <li>위 손잡이(높이 30~90%, 기억) · 탭 <b>Result preview <kbd>Space</kbd> | Match <kbd>M</kbd></b> — 탭 이름 옆에 키 · ⧉ · Download.</li>
+        <li>Result preview = 내려받는 첫 시트와 같은 9열, 지금 As-is 문서의 행만. 커서 묶음의 행은 진하게.</li>
+        <li>Match = As-is 묶음 글 | → | 간 To-be 섹션의 경로 · 제목 · 글. 여러 곳으로 간 묶음은 오른쪽만 여러 칸, 안 보낸 묶음은 “— not assigned yet”.</li>
+      </ul></div>
+      <div><h4>동작</h4><ul>
+        <li><kbd>Space</kbd> 누르고 있기 = 보는 동안만, 짧게 탁 = 열어 둠. <kbd>Esc</kbd> = 닫힘.</li>
+        <li><b>Result preview를 보다가 <kbd>M</kbd> = Match 탭으로</b>, 닫혀 있을 때 <kbd>M</kbd> = Match로 바로 열림. <kbd>Space</kbd>는 반대로.</li>
+        <li>열려 있어도 줄 누르기 · Enter · 1/2/3 그대로 — 시트가 커서를 따라감. 행 누르기 = 커서 이동.</li>
+      </ul></div>
+    </div>
+  </section>
+
+  <section class="decision step" id="s39">
+    <div class="d-head"><span class="d-tag">3-8 · 정함</span><span class="d-title">호버 연결 — 여덟 가지 모두 진행</span><span class="d-what">지금 보는 것과 이어진 곳을 마우스를 올린 동안만 <b>점선 테 + 아주 옅은 칠</b>로 짚습니다. 위 그림들에서 실제로 됩니다.</span></div>
+    <div class="sx">
+      <div><h4>공통 규칙</h4><ul>
+        <li>0.12초 머물러야 켜짐. 키보드 포커스도 같은 표시.</li>
+        <li>짚는 곳이 화면 밖이면 칠만 하고 스크롤하지 않음 — 판 가장자리에 <code>↓ 2 more below</code>.</li>
+        <li>툴팁은 아이콘 · 줄인 글에만, 영어 태그 설명도 영어.</li>
+        <li>“원본 종이”는 이제 Preview 탭(위아래 판), “매칭 표 행”은 시트의 Match 탭입니다.</li>
+      </ul></div>
+      <div><h4>여덟 가지(고르신 대로 진행)</h4><div class="golist" id="hoverlist"></div></div>
+    </div>
+  </section>
+  <h2 id="l4"><span class="layer">층 4</span>Assign 조립 — 다섯 폭에서</h2>
+  <section class="box">
+    <p>칸 폭 규칙(B): 레일 72 · Trees <code>minmax(640px, 2.1fr)</code>(안에서 1fr · 선 38 · 1fr) · 경계 7 · 오른쪽 <code>minmax(360px, 1fr)</code>(끌어서 360~720), 접으면 44px. 2240 이상에서 Preview 옆 칸 <code>minmax(560px, 1.2fr)</code>. 1080 좁은 모드는 레일 48 · Trees 560(선 26) · 오른쪽 320. 2560보다 넓으면 2560에서 멈추고 가운데에 둡니다.</p>
+  </section>
+  <div id="d-l4"></div>
+
+  <h2 id="l5"><span class="layer">층 5</span>다른 화면 — 같은 줄 · 같은 판</h2>
+  <section class="box">
+    <p>Assign 밖의 화면도 층 2의 줄과 층 3의 판으로 짭니다. 각 화면의 큰 틀(문서 줄 꼴 · Export 배치 등)은 <a href="https://claude.ai/artifact/VDQMdkJcXUfh95zzMhLrG7" target="_blank" rel="noopener">화면 시안 판</a>에서 고르는 그대로이고, 여기서는 그 추천안이 같은 바탕 위에서 어떻게 보이는지만 다섯 폭으로 봅니다.</p>
+  </section>
+  <div id="d-l5"></div>
+
+  <h2 id="feat"><span class="layer">기능</span>v1 편의 기능 후보 36 · 장부 둘</h2>
+  <section class="box">
+    <p><b>이번 범위 밖(사용자 결정 2026-12-05)</b> — 화면을 다 바꾼 뒤 하나씩 넣습니다. 아래 고른 것은 그때 다시 봅니다. 따로 보던 <b>고르기 판</b>을 이 보고서에 합쳤습니다. v1 기능 156가지를 v2와 대조해 <b>v2 꼴로 다시 들일 만한 36가지</b>를 쓸모와 품을 견준 추천 순으로 놓았습니다(v2에 이미 있음 85 · 뜻 없음 35는 뺐습니다). <b>진행 · 나중에 · 안 함</b>을 골라 주세요. 진행만 새 장부에 스텝 · 브랜치로 적습니다.</p>
+    <p class="note">명세가 뺀 기능(Practice · EQUIS · 다른 Bundle 칩)은 들이려면 그 결정을 바꾸는 것이라 맨 아래 묶음에 따로 두었습니다. 화면이 바뀌는 것은 진행으로 고른 뒤 이 판의 층 그림에 얹습니다.</p>
+    <h3>장부에 남은 둘</h3>
+    <div class="golist" id="ledgerlist"></div>
+    <p class="note">장부의 셋째 <b>A4 원본 보기 To-be 따라가기</b>는 층 3-4 Preview 탭의 To-be 판으로 진행이 정해졌습니다.</p>
+  </section>
+  <div id="featlist" style="display:flex;flex-direction:column;gap:10px"></div>
+
+  <h2 id="memo">메모</h2>
+  <section class="box">
+    <textarea id="note-direction" rows="4" placeholder="새로 덧붙일 말만 적어 주세요. 반영한 메모는 지우고 위 '정한 것'으로 옮깁니다."></textarea>
+    <p class="note">고르신 것을 읽어 새 장부에 스텝과 브랜치 이름을 적습니다. 바탕(층 1·2)이 첫 스텝입니다 — 위 층 화면들이 그 위에서 바뀌기 때문입니다.</p>
+  </section>
+</div>
+<script>(function(){
+  "use strict";
+  var V = { row: 28, todo: "quiet", num: "tree", big: "step", cur: "a-721", dim: true, flt: "none", q: "zero balance", lines: 2 };   // 1차로 고른 값(db base) - 그림이 따른다
+  var state = {}, db = null, timers = {};
+  var countEl = document.getElementById("count");
+  function h(tag, cls, html){ var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
+  function esc(s){ return String(s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]; }); }
+
+  /* ---------------- 자료(합성 시드와 같은 꼴) · k = 자기 열쇠, to = 이어진 곳 ---------------- */
+  var ASIS = [
+    { no:"SOP-QA-0101", t:"SYNTHETIC Balance use", n:"0 / 3", g:[
+      { no:"(front)", t:"SOP-QA-0101 Balance use", d:0, st:"un" },
+      { no:"3.1", t:"Zero balance before you tare the pan.", d:0, st:"un" },
+      { no:"3.2", t:"Record the reading.", d:0, st:"un" } ] },
+    { no:"No number", t:"SYNTHETIC asis ko en interleaved", n:"3 / 10", g:[
+      { no:"(front)", t:"This procedure defines the synthetic centrifuge cleaning.", d:0, st:"un" },
+      { no:"7.1", t:"Preparation", d:0, st:"to", to:"Chapter 1 › 1.1", path:"WI-QA-0201 › Chapter 1 › 1.1 Check the balance level", k:"a-71", links:"t-11" },
+      { no:"7.2", t:"Disassembly", d:0, st:"un", k:"a-72" },
+      { no:"7.2.1", t:"Remove the rotor.", d:1, st:"to", to:"1.2 +1", path:"WI-QA-0201 › Chapter 1 › 1.2 Zero the balance · SOP-QA-0101 › 4 Responsibilities", k:"a-721", links:"t-12 t-4", open:[["7.2.1 로터를 분리한다.","KO", true],["7.2.1 Remove the rotor.","",false],["Put the rotor on the stand.","",false]] },
+      { no:"7.2.2", t:"Wipe the chamber with a dry cloth, then check the drain hole and the rotor seat for residue before you close the lid.", d:1, st:"chg", to:"Chapter 3", path:"WI-QA-0201 › Chapter 3 Cleanup — Change summary is empty", k:"a-722", links:"t-c3" },
+      { no:"7.3", t:"Cleaning", d:0, st:"spl", k:"a-73", links:"t-c3 t-21", path:"Split: lines go to Chapter 3 and 2.1" },
+      { no:"7.4", t:"Assembly", d:0, st:"gone", path:"WI-QA-0202 was removed on 2026-12-04 by qa.member, so this group went back to to-do. Pick a new section." },
+      { no:"7.5", t:"Old calibration note", d:0, st:"del" },
+      { no:"8", t:"Records", d:0, st:"na" },
+      { no:"8.1", t:"Retention of cleaning logs", d:1, st:"un" } ] },
+    { no:"SOP-QA-0102", t:"SYNTHETIC Cleaning", n:"0 / 1", g:[
+      { no:"(front)", t:"SOP-QA-0102 Cleaning", d:0, st:"un" } ] }
+  ];
+  var TOBE = [
+    { no:"WI-QA-0201", t:"SYNTHETIC tobe", typ:"WI", n:[
+      { no:"", t:"Document Information", d:0, c:0 },
+      { no:"", t:"Process Flow", d:0, c:0 },
+      { no:"Chapter 1", t:"Preparation", d:0, c:1, open:true, k:"t-c1" },
+      { no:"1.1", t:"Check the balance level and the bubble indicator before each weighing session", d:1, c:1, k:"t-11", from:"7.1" },
+      { no:"1.2", t:"Zero the balance", d:1, c:1, fol:true, k:"t-12", from:"7.2.1" },
+      { no:"Chapter 2", t:"Measurement", d:0, c:0, open:true, k:"t-c2" },
+      { no:"2.1", t:"Weigh the sample", d:1, c:1, pk:true, k:"t-21", from:"7.3 (part)" },
+      { no:"Chapter 3", t:"Cleanup", d:0, c:2, k:"t-c3", from:"7.2.2 · 7.3 (part)" },
+      { no:"Appendix 1", t:"Checklist", d:0, c:0 } ] },
+    { no:"SOP-QA-0101", t:"SYNTHETIC tobe", typ:"SOP", n:[
+      { no:"1", t:"Purpose", d:0, c:0 },
+      { no:"2", t:"Scope", d:0, c:0 },
+      { no:"3", t:"Definitions", d:0, c:0 },
+      { no:"4", t:"Responsibilities", d:0, c:1, fol:true, k:"t-4", from:"7.2.1" },
+      { no:"5", t:"General Requirements", d:0, c:0 },
+      { no:"6", t:"Records", d:0, c:0 } ] }
+  ];
+  // 커서 묶음마다: 보낸 곳(to) · 그 조상(anc) · 추천 1~3(sug)
+  var CTX = { "a-721": { no:"7.2.1", to:["t-12","t-4"], anc:["t-c1"], sug:["t-12","t-21","t-4"] }, "a-72": { no:"7.2", to:[], anc:[], sug:["t-c3","t-12","t-21"] } };
+  function ctx(){ return CTX[V.cur] || { no:"", to:[], anc:[], sug:[] }; }
+  function ka(k, links){ return (k ? ' data-k="'+k+'"' : "") + (links ? ' data-to="'+links+'"' : ""); }
+
+  /* ---------------- 층 2: 줄 ---------------- */
+  // 오른쪽 칩: 중요한 것 하나만 + n. +n에 마우스를 올리거나 누르면 팝오버에 모두와 할 일
+  function chipItems(r){
+    var L = [];
+    if (r.st === "gone") L.push([0, "gone", "Target removed", r.path || "The To-be document was removed. Pick a new section."]);
+    if (r.st === "chg") L.push([1, "chg", "No summary", "Write a change summary for this row — it goes in the Change summary column."]);
+    if (r.st === "spl") L.push([2, "spl", "Split", r.path || "Lines of this group go to different sections."]);
+    if (r.st === "to" || r.st === "chg") L.push([3, "to", r.to, r.path || ""]);
+    if (r.st === "del") L.push([4, "del", "Deleted", "Marked as deleted — the Excel row says Deleted."]);
+    if (r.st === "na") L.push([4, "na", "N/A", "Out of scope — the Excel row says N/A."]);
+    return L.sort(function(x, y){ return x[0] - y[0]; });
+  }
+  function chipHtml(c){ return '<span class="chip '+c[1]+'" title="'+esc(c[3])+'">'+esc(c[2])+'</span>'; }
+  function chipFor(r, open){
+    if (r.st === "un") return V.todo === "now" ? '<span class="chip un">Unassigned</span>' : "";
+    var L = chipItems(r); if (!L.length) return "";
+    if (V.legacy) return L.map(chipHtml).join("");
+    var more = L.length > 1 ? '<span class="mn'+(open?" open":"")+'" tabindex="0" title="">+'+(L.length-1)+'<span class="pop">'+L.map(function(c){ return '<span class="prow">'+chipHtml(c)+'<span>'+esc(c[3])+'</span></span>'; }).join("")+'</span></span>' : "";
+    return chipHtml(L[0]) + more;
+  }
+  function numw(){ return V.num === "tree" ? "--numw:44px;" : ""; }
+  var CHEV = '<svg class="chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 6.5 5 3.5 8"/></svg>';
+  // 펼침 칸: 아래 마디가 있으면 쉐브론(열림 = 아래로), 없으면 점. 커서 줄의 문장을 → 키로 펼친 동안만 점 대신 열린 쉐브론
+  function togFor(kids, open){ if (V.legacy) return open ? "▾" : "▸"; return kids || open ? '<span class="tg'+(open?" open":"")+'">'+CHEV+'</span>' : '<i class="dot"></i>'; }
+  function trow(o){
+    var d = V.num === "tree" ? (o.d || 0) : 0;
+    return '<div class="tr '+(o.cls||"")+'" style="--d:'+d+';'+numw()+'"'+ka(o.k, o.links)+'><span></span><span class="tog">'+(o.tog||"")+'</span><span class="no">'+esc(o.no||"")+'</span><span class="tx">'+o.tx+'</span><span class="rt">'+(o.rt||"")+'</span><span class="more">⋯</span></div>';
+  }
+  // 찾기 - 붙은 그대로(Exact) 먼저, 낱말이 순서대로 나오면(In order) 다음. 화면은 서버가 준 표시 구간을 칠하기만 한다
+  function hit(text){
+    var q = V.q.toLowerCase(), t = String(text), low = t.toLowerCase(), at = low.indexOf(q);
+    if (at >= 0) return { kind:"ex", html: esc(t.slice(0, at))+'<mark class="ex">'+esc(t.slice(at, at+q.length))+'</mark>'+esc(t.slice(at+q.length)) };
+    var words = q.split(/\s+/).filter(Boolean), pos = 0, cuts = [];
+    for (var i = 0; i < words.length; i++) { var j = low.indexOf(words[i], pos); if (j < 0) return null; cuts.push([j, j+words[i].length]); pos = j + words[i].length; }
+    var html = "", last = 0; cuts.forEach(function(c){ html += esc(t.slice(last, c[0]))+'<mark class="od">'+esc(t.slice(c[0], c[1]))+'</mark>'; last = c[1]; });
+    return { kind:"od", html: html + esc(t.slice(last)) };
+  }
+  // 거름 보기 - 맞는 줄 + 위로 이어진 조상(톤 다운)만 남기고, 빠진 줄은 "⋯ n hidden" 한 줄(더 낮은 톤)로
+  function filterPlan(rows, isMatch, keep){
+    var show = rows.map(function(){ return ""; });
+    rows.forEach(function(r, i){
+      if (!isMatch(r) && !(keep && keep(r))) return;
+      show[i] = isMatch(r) ? "m" : "k";
+      var d = r.d || 0;
+      for (var j = i - 1; j >= 0 && d > 0; j--) if ((rows[j].d || 0) < d) { if (!show[j]) show[j] = "a"; d = rows[j].d || 0; }
+    });
+    return show;
+  }
+  function gapRow(n, d){ return '<div class="gap" style="--d:'+d+'"><span></span><span>⋯ '+n+' hidden</span></div>'; }
+  function docHead(doc, right, faded){ return '<div class="dh'+(faded?" fade":"")+'"><span class="tog">'+'<span class="tg open">'+CHEV+'</span></span><span class="no">'+esc(doc.no)+'</span><span class="tx">'+esc(doc.t)+'</span>'+right+'</div>'; }
+  function asisMatch(){ return V.flt === "un" ? function(r){ return r.st === "un" || r.st === "gone"; } : V.flt === "find" ? function(r){ return !!hit(r.t); } : null; }
+  function asisRows(){
+    var out = "", m = asisMatch();
+    ASIS.forEach(function(doc, di){
+      if (di && !V.legacy) out += '<div class="dgap"></div>';
+      var plan = m ? filterPlan(doc.g, m, function(r){ return r.k && r.k === V.cur; }) : null;
+      var nm = plan ? plan.filter(function(x){ return x === "m"; }).length : 0;
+      out += docHead(doc, '<span class="n">'+(plan ? nm+' match'+(nm===1?"":"es") : doc.n)+'</span><span class="more" style="color:var(--x-ink4)">⋯</span>', plan && plan.every(function(x){ return !x; }));
+      var hidden = 0, hd = 0;
+      doc.g.forEach(function(r, i){
+        if (plan && !plan[i]) { if (!hidden) hd = r.d || 0; hidden++; return; }
+        if (hidden) { out += gapRow(hidden, V.num === "tree" ? hd : 0); hidden = 0; }
+        var isCur = r.k && r.k === V.cur, kids = doc.g[i+1] && (doc.g[i+1].d||0) > (r.d||0), open = r.open && isCur && !plan;
+        var cls = (isCur ? "cur " : "") + (r.st === "del" || r.st === "na" ? "dim " : "") + (r.st === "del" ? "del " : "") + (plan && plan[i] === "a" ? "anc " : "");
+        var tx = V.flt === "find" && plan && plan[i] === "m" ? hit(r.t).html : esc(r.t);
+        out += trow({ d:r.d, tog: togFor(kids, open || kids), no:r.no, tx:tx, rt:chipFor(r), cls:cls, k:r.k, links:r.links });
+        if (open) r.open.forEach(function(l){
+          var d = V.num === "tree" ? r.d : 0;
+          out += '<div class="ln'+(l[2]?" dim":"")+'" style="--d:'+d+'"'+(l[2]?"":ka(null, r.k))+'><span></span><span class="tx">'+esc(l[0])+'</span><span>'+(l[1]?'<span class="tag">'+l[1]+' hidden</span>':"")+'</span></div>';
+        });
+      });
+      if (hidden) out += gapRow(hidden, V.num === "tree" ? hd : 0);
+    });
+    return out;
+  }
+  function tobeRows(opt){
+    opt = opt || {};
+    var c = ctx(), out = "", find = V.flt === "find" && !opt.nofilter, dim = V.dim && !find;
+    TOBE.forEach(function(doc, di){
+      if (di && !V.legacy) out += '<div class="dgap"></div>';
+      var plan = find ? filterPlan(doc.n, function(r){ return !!hit(r.t); }) : null;
+      var nm = plan ? plan.filter(function(x){ return x === "m"; }).length : 0;
+      out += docHead(doc, '<span class="n">'+(plan ? nm+' match'+(nm===1?"":"es") : "")+'</span><span class="typ">'+doc.typ+'</span>', plan && !nm);
+      var hidden = 0, hd = 0;
+      doc.n.forEach(function(r, i){
+        if (plan && !plan[i]) { if (!hidden) hd = r.d || 0; hidden++; return; }
+        if (hidden) { out += gapRow(hidden, hd); hidden = 0; }
+        var kids = doc.n[i+1] && (doc.n[i+1].d||0) > (r.d||0);
+        var sent = r.k && c.to.indexOf(r.k) >= 0, si = r.k ? c.sug.indexOf(r.k) : -1, live = sent || si >= 0 || (r.k && c.anc.indexOf(r.k) >= 0) || r.pk;
+        var rt = (sent ? '<span class="fol-l">← '+c.no+'</span>' : "") + (si >= 0 ? '<span class="sgb" title="Suggestion '+(si+1)+'">'+(si+1)+'</span>' : "") + '<span class="cnt'+(r.c?"":" z")+'"'+(r.from?' title="'+esc("From "+r.from+" · SYNTHETIC asis ko en interleaved")+'"':"")+'>'+r.c+'</span>';
+        var tx = plan && plan[i] === "m" ? hit(r.t).html : esc(r.t);
+        out += '<div class="tr '+(r.pk?"pk ":"")+(sent?"fol ":"")+(dim && !live?"off ":"")+(plan && plan[i] === "a"?"anc":"")+'" style="--d:'+r.d+';'+numw()+'"'+ka(r.k)+'><span></span><span class="tog">'+togFor(kids, kids)+'</span><span class="no">'+esc(r.no)+'</span><span class="tx">'+tx+'</span><span class="rt">'+rt+'</span><span class="more">⋯</span></div>';
+      });
+      if (hidden) out += gapRow(hidden, hd);
+    });
+    return out;
+  }
+  // 하나의 찾기 - 두 Tree 위에 한 줄. / 로 들어감
+  function sbar(){
+    var on = V.flt === "find";
+    var cnt = function(){ var ex = 0, od = 0; ASIS.forEach(function(d){ d.g.forEach(function(r){ var x = hit(r.t); if (x) x.kind === "ex" ? ex++ : od++; }); }); TOBE.forEach(function(d){ d.n.forEach(function(r){ var x = hit(r.t); if (x) x.kind === "ex" ? ex++ : od++; }); }); return [ex, od]; };
+    if (!on) return '<div class="sbar"><span class="find big">⌕ Find in As-is and To-be — number or words<span class="k">/</span></span>'+(V.flt === "un" ? '<span class="pill acc">Filter · Unassigned ✕</span>' : '')+'</div>';
+    var c = cnt();
+    return '<div class="sbar"><span class="find big on">⌕ <b class="q">'+esc(V.q)+'</b><span class="res"><mark class="ex">Exact '+c[0]+'</mark><mark class="od">In order '+c[1]+'</mark></span><span class="k">Esc</span></span><span class="scope"><span class="on">Both</span><span>As-is</span><span>To-be</span></span><span class="nav" title="Previous · next match (Shift+Enter · Enter)">↑ ↓</span></div>';
+  }
+  function withV(o, fn){ var keep = {}; Object.keys(o).forEach(function(k){ keep[k] = V[k]; V[k] = o[k]; }); try { return fn(); } finally { Object.keys(keep).forEach(function(k){ V[k] = keep[k]; }); } }
+  function nowAsis(){ return withV({ todo:"now", num:"flat", legacy:true, flt:"none" }, asisRows); }   // v2.0.28: 34px · 평평 · 줄마다 Unassigned
+  function xstyle(r){ return "--row:"+(r || V.row)+"px;"; }
+
+  function drawAnatomy(){
+    var el = document.getElementById("anatomy");
+    el.setAttribute("style", xstyle()+"width:600px;padding:10px;border:1px solid var(--line);border-radius:6px");
+    var mk = function(n){ return '<span style="font:600 11px var(--mono);color:var(--x-acc)">'+n+'</span>'; };
+    var marks = '<div class="tr" style="--d:1;'+numw()+'border:0;background:transparent;min-height:22px;padding-block:2px"><span style="border-top:2px solid var(--x-acc);align-self:start;margin-top:3px"></span><span style="text-align:center">'+mk("②")+'</span><span>'+mk("③")+'</span><span>'+mk("④")+'</span><span style="text-align:right">'+mk("⑤")+'</span><span style="text-align:center">'+mk("⑥")+'</span></div>';
+    el.innerHTML =
+      '<div class="real-cap" style="color:var(--x-ink3)">As-is 묶음 줄</div>' +
+      trow({ d:0, tog:togFor(true, true), no:"7.2", tx:"Disassembly", rt:"" }) +
+      trow({ d:1, tog:togFor(false, false), no:"7.2.2", tx:"Wipe the chamber with a dry cloth, then check the drain hole and the rotor seat for residue before you close the lid.", rt:'<span class="chip to">Chapter 3</span>', cls:"hov" }) + marks +
+      '<div class="real-cap" style="color:var(--x-ink3)">To-be 섹션 줄</div>' +
+      '<div class="tr" style="--d:0;'+numw()+'"><span></span><span class="tog">'+togFor(true,true)+'</span><span class="no">Chapter 1</span><span class="tx">Preparation</span><span class="rt"><span class="cnt">1</span></span><span class="more">⋯</span></div>' +
+      '<div class="tr hov" style="--d:1;'+numw()+'"><span></span><span class="tog">'+togFor(false,false)+'</span><span class="no">1.2</span><span class="tx">Zero the balance</span><span class="rt"><span class="cnt">1</span></span><span class="more">⋯</span></div>' +
+      '<div style="font-size:12px;color:var(--x-ink3);padding:6px 2px 0">'+mk("①")+' 깊이마다 14px 들여쓰기 — As-is · To-be 같게 &nbsp; '+mk("②")+' 아래 마디가 있으면 쉐브론, 없으면 점 &nbsp; '+mk("④")+' 길면 2줄까지, 넘치면 …</div>';
+  }
+  function drawStates(){
+    var el = document.getElementById("states");
+    el.setAttribute("style", xstyle()+"width:900px");
+    var dot = togFor(false,false), ch = togFor(true,true);
+    var S = [
+      ["기본", "할 일이 남은 묶음 — 아무 표시 없음. 남은 수는 문서 머리(3 / 10)와 띠 진행 수", { no:"3.2", tx:"Record the reading.", tog:dot, rt:"" }],
+      ["아래 마디 있음", "쉐브론(열림 = 아래로). 누르면 아래 묶음을 접고 폄. 점은 아래 마디가 없는 줄", { no:"7.2", tx:"Disassembly", tog:ch, rt:"" }],
+      ["긴 글", "2줄까지 보이고 넘치면 … — 줄이 그만큼 높아짐(28 → 46px). 전체 글은 Send 탭과 Preview에", { d:1, no:"7.2.2", tx:"Wipe the chamber with a dry cloth, then check the drain hole and the rotor seat for residue before you close the lid.", tog:dot, rt:'<span class="chip to">Chapter 3</span>' }],
+      ["마우스 올림", "바탕만 한 단계 진하게, 번호 · 글 색은 그대로(다크 모드에서도 읽힘). ⋯ 메뉴가 이때만", { no:"7.4", tx:"Assembly", tog:dot, rt:"", cls:"hov" }],
+      ["커서", "지금 보내는 묶음 — 왼쪽 3px 직각 막대 + 연한 바탕 + 테두리", { d:1, no:"7.2.1", tx:"Remove the rotor.", tog:dot, rt:'<span class="chip to">1.2 +1</span>', cls:"cur" }],
+      ["보냄", "보낸 곳 칩(가장 깊은 번호, 여러 곳이면 +n) — 호버하면 전체 경로", { no:"7.1", tx:"Preparation", tog:dot, rt:'<span class="chip to" title="WI-QA-0201 › Chapter 1 › 1.1 Check the balance level">Chapter 1 › 1.1</span>' }],
+      ["칩이 여럿 → 하나 + n", "할 일이 있는 칩이 먼저(Target removed › No summary › Split › 보낸 곳 › Deleted · N/A), 나머지는 +n. +n에 마우스를 올리거나 누르면 팝오버에 모두와 할 일 — 칩 색은 내용대로", { no:"7.2.2", tx:"Wipe the chamber with a dry cloth.", tog:dot, rt:chipFor({ st:"chg", to:"Chapter 3", path:"WI-QA-0201 › Chapter 3 Cleanup" }, true) }, "pop"],
+      ["쪼갬", "줄마다 다른 곳으로 보낸 묶음", { no:"7.3", tx:"Cleaning", tog:dot, rt:'<span class="chip spl">Split</span>' }],
+      ["보낸 문서가 지워짐", "보낸 곳의 To-be 문서를 누가 지워 매핑이 함께 지워진 묶음 — 할 일로 돌아가되 주황 태그로 까닭을 남김. 호버: 어느 문서를 언제 누가 지웠는지. 새 곳으로 보내면 사라짐", { no:"7.4", tx:"Assembly", tog:dot, rt:'<span class="chip gone" title="WI-QA-0202 was removed on 2026-12-04 by qa.member">Target removed</span>' }],
+      ["지움", "Deleted 태그만 빨강 · 글은 흐리게 + 취소선", { no:"7.5", tx:"Old calibration note", tog:dot, rt:'<span class="chip del">Deleted</span>', cls:"dim del" }],
+      ["해당 없음", "N/A 태그는 회색 · 글만 흐리게(취소선 없음)", { no:"8", tx:"Records", tog:ch, rt:'<span class="chip na">N/A</span>', cls:"dim" }],
+      ["호버로 이어짐", "다른 곳에 마우스를 올렸을 때 이 줄이 이어진 곳이면 — 점선 테 + 옅은 칠(3-8 호버)", { d:1, no:"7.2.1", tx:"Remove the rotor.", tog:dot, rt:'<span class="chip to">1.2 +1</span>', cls:"lk" }]
+    ];
+    var F = [
+      ["거름 · 맞는 줄", "찾기나 거름 칩에 맞는 줄 — 보통 톤, 찾은 글은 형광 칠(Exact 진하게 · In order 옅게)", trow({ d:0, tog:dot, no:"3.1", tx:'<mark class="ex">Zero balance</mark> before you tare the pan. · <mark class="od">Zero</mark> the <mark class="od">balance</mark>', rt:"" })],
+      ["거름 · 위 조상", "맞는 줄까지 이어지는 위 마디 — 톤 다운(구조만 보이게)", '<div class="tr anc" style="--d:0;'+numw()+'"><span></span><span class="tog">'+ch+'</span><span class="no">Chapter 1</span><span class="tx">Preparation</span><span class="rt"><span class="cnt">1</span></span><span class="more">⋯</span></div>'],
+      ["거름 · 빠진 줄", "맞지 않아 뺀 줄 묶음 — 더 낮은 톤의 얇은 한 줄. 누르면 그 자리만 펼침", gapRow(2, 1)]
+    ];
+    var T = [
+      ["To-be 고른 섹션", "Tree에서 누른 곳(Assign으로 보낼 곳)", '<div class="tr pk" style="--d:1;'+numw()+'"><span></span><span class="tog">'+dot+'</span><span class="no">2.1</span><span class="tx">Weigh the sample</span><span class="rt"><span class="cnt">1</span></span><span class="more">⋯</span></div>'],
+      ["커서 묶음이 보낸 곳", "하늘색 막대 + ← 7.2.1, 커서를 옮기면 Tree가 그 자리로 굴러감", '<div class="tr fol" style="--d:1;'+numw()+'"><span></span><span class="tog">'+dot+'</span><span class="no">1.2</span><span class="tx">Zero the balance</span><span class="rt"><span class="fol-l">← 7.2.1</span><span class="cnt">1</span></span><span class="more">⋯</span></div>'],
+      ["커서와 상관없음", "38% 흐림 — 보낸 곳 · 조상 · 추천 · 고른 곳이 아닌 마디. 마우스를 올리면 밝아짐", '<div class="tr off" style="--d:0;'+numw()+'"><span></span><span class="tog">'+dot+'</span><span class="no">5</span><span class="tx">General Requirements</span><span class="rt"><span class="cnt z">0</span></span><span class="more">⋯</span></div>'],
+      ["받은 수 0", "아직 아무것도 오지 않은 섹션 — 수를 흐리게", '<div class="tr" style="--d:0;'+numw()+'"><span></span><span class="tog">'+dot+'</span><span class="no">3</span><span class="tx">Definitions</span><span class="rt"><span class="cnt z">0</span></span><span class="more">⋯</span></div>']
+    ];
+    var g = function(rowHtml, a, b){ return '<div style="display:grid;grid-template-columns:460px minmax(0,1fr);gap:14px;align-items:center;border-bottom:1px dashed var(--line);padding:4px 0"><div style="border:1px solid var(--x-line)">'+rowHtml+'</div><div style="font-size:12.5px;line-height:18px;color:var(--fg)"><b>'+a+'</b><br><span style="color:var(--muted)">'+b+'</span></div></div>'; };
+    el.innerHTML = '<div class="real-cap">As-is</div>' + S.map(function(s){ var x = g(trow(s[2]), s[0], s[1]); return s[3] === "pop" ? x.replace('padding:4px 0"', 'padding:4px 0 124px"') : x; }).join("") + '<div class="real-cap" style="margin-top:10px">찾기 · 거름(두 Tree 같게)</div>' + F.map(function(s){ return g(s[2], s[0], s[1]); }).join("") + '<div class="real-cap" style="margin-top:10px">To-be</div>' + T.map(function(s){ return g(s[2], s[0], s[1]); }).join("");
+  }
+
+  function drawSizes(){
+    var R = [[2560,1300,"27인치 2560 (최대)"],[1920,960,"24인치 1920"],[1728,1000,"16인치 맥 1728"],[1536,860,"16인치 윈도 1536"],[1280,640,"작은 노트북 1280"],[1080,560,"최소 1080 (좁은 모드)"]];
+    var s = 0.3, svg = '<svg viewBox="0 0 '+(2560*s+4)+' '+(1300*s+4)+'" role="img" aria-label="화면 폭 여섯을 같은 비율로 겹친 그림">';
+    R.forEach(function(r, i){
+      var strong = i === 0 || i === 1 || i === 5;
+      svg += '<rect x="2" y="2" width="'+(r[0]*s)+'" height="'+(r[1]*s)+'" fill="'+(i===5?"var(--accent-soft)":"none")+'" stroke="'+(strong?"var(--accent)":"var(--muted)")+'" stroke-width="'+(strong?2:1)+'" stroke-dasharray="'+(i===2||i===3?"5 4":"")+'" rx="3"/>';
+      svg += '<text x="'+(r[0]*s-6)+'" y="'+(r[1]*s-8)+'" text-anchor="end" font-size="13" fill="'+(strong?"var(--accent)":"var(--muted)")+'">'+r[2]+'</text>';
+    });
+    document.getElementById("sizes").innerHTML = svg + '</svg><p class="note">같은 비율로 겹친 창 안 크기입니다(브라우저 막대를 뺀 높이). 점선은 16인치 두 가지.</p>';
+  }
+
+  /* ---------------- 앱 그림 ---------------- */
+  var TOPBAR = function(bundle){ return '<div class="top"><span class="brand">SOP Archivist</span><span class="v">v2.1.0</span>'+(bundle?'<span class="sep"></span><span>'+bundle+'</span><span class="pill" style="background:transparent;color:#cfd4da;border-color:#4a525c">English</span>':'')+'<span class="sp"></span><span>qa.member</span><span>QA Member · QA Team 1</span><span class="pill" style="background:transparent;color:#cfd4da;border-color:#4a525c">EN | KO</span></div>'; };
+  function rail(on, slim){ var L = [["1","Documents","9"],["2","Assign","4 / 23"],["3","Export","19 left"]]; return '<div class="rail'+(slim?" slim":"")+'">'+L.map(function(r,i){ return '<span class="'+(i===on?"on":"")+'" title="'+r[1]+'"><i>'+r[0]+'</i><span class="lb">'+r[1]+'</span><small>'+r[2]+'</small></span>'; }).join("")+'</div>'; }
+  function bhead(){ return '<div class="bh"><span class="code">BND-0002</span><span class="ttl">SYNTHETIC Balance restructuring</span><span class="pill">Owner</span><span class="just">Justification · Synthetic: per-instrument SOPs regrouped into one SOP and WIs. ▾</span><span class="lnk">Members 2</span><span class="lnk">Edit bundle</span></div>'; }
+  function strip(W){ var c = W < 1500;   // 좁은 폭: 단추는 그림 + 단축키만, 알림은 수만
+    return '<div class="strip"><span class="prog" title="4 assigned · 18 unassigned · 1 split"><span class="track"><i></i></span><b>4 / 23</b>'+(c?'':' assigned')+'</span><span class="fchips"><span class="fc'+(V.flt==="un"?"":" on")+'">All<b>23</b></span><span class="fc'+(V.flt==="un"?" on":"")+'">Unassigned<b>18</b></span><span class="fc">Split<b>1</b></span>'+(W<1200?'':'<span class="fc">Deleted<b>0</b></span>')+'<span class="fc">Changed<b>4</b></span><span class="fc">No summary<b>4</b></span></span><span class="btn ghost" title="Next unassigned">⏭'+(c?'':' Next unassigned')+' <span class="k">G</span></span><span class="sp"></span><span class="pill soft" title="Optional — 5 As-is documents have no plant, so suggestions are not narrowed by plant">ⓘ '+(c?'5':'5 no plant')+'</span><span class="pill" title="4 unnamed icons">'+(c?'◇ 4':'4 icons')+'</span><span class="btn ghost" title="Undo (Ctrl+Z)">↶'+(c?'':' Undo <span class="k">Ctrl+Z</span>')+'</span><span class="btn">Export →</span></div>'; }
+  function asisPanel(){ return '<div class="panel"><div class="ph"><b style="font-size:12.5px;white-space:nowrap">As-is Tree</b><span class="find">⌕ Find a group<span class="k">F</span></span><span class="btn ghost" style="padding:0 6px" title="Hidden lines">◐</span></div><div class="pb">'+asisRows()+'</div></div>'; }
+  var SUG = [["1","WI-QA-0201 › Chapter 1 › 1.2  Zero the balance","Press the zero key and wait until the display shows 0.000 g.","Enter","t-12"],["2","WI-QA-0201 › Chapter 2 › 2.1  Weigh the sample","Place the sample container on the center of the pan.","2","t-21"],["3","SOP-QA-0101 › 4  Responsibilities","Each role does the following.","3","t-4"]];
+  function actBar(){ return '<div class="act"><span class="btn pri">↳ Assign <span class="k">Enter</span></span><span class="btn">+ Also <span class="k">Ctrl+Enter</span></span><span class="btn">Deleted <span class="k">D</span></span><span class="btn">N/A <span class="k">N</span></span><span class="btn ghost">Clear</span></div>'; }
+  function sendPanel(){
+    return '<div class="panel"><div class="ph" style="gap:0;padding:0"><span class="tab on" style="height:40px">Send</span><span class="tab" style="height:40px">Match <span class="k">M</span></span></div><div class="send"><div class="sc">' +
+      '<div class="path">No number › 7.2 › <b style="color:var(--x-ink)">7.2.1</b> · Lines 2</div><div class="gt">Remove the rotor.</div>' +
+      '<div class="gx" data-to="a-721">7.2.1 Remove the rotor.<br>Put the rotor on the stand.</div>' +
+      '<div class="lbl">SUGGESTED</div>' +
+      SUG.map(function(s, i){ return '<div class="sug'+(i===0?" on":"")+'"'+ka(null, s[4])+'><span class="n">'+s[0]+'</span><span class="p">'+s[1]+'</span><span class="k">'+s[3]+'</span><span class="s">'+s[2]+'</span></div>'; }).join("") +
+      '<div class="pv"><b class="mono" style="font-size:11.5px">1.2 Zero the balance</b><br>Press the zero key and wait until the display shows 0.000 g. Do not touch the pan while zeroing. If the display drifts, level the balance again (1.1).</div>' +
+      '<div style="display:flex;gap:8px;align-items:center;font-size:12px;color:var(--x-ink3)">To-be documents <span class="inp" style="flex:1;color:var(--x-ink)">All documents ▾</span></div>' +
+      '</div>'+actBar()+'</div></div>';
+  }
+  // 매칭 표 - Old 묶음 글 | → | 그 묶음이 간 To-be 섹션 글(v1 양단처럼 같은 줄에)
+  var MATCH = [
+    { no:"7.1", o:"Preparation — Switch off Instrument X. Check the safety mark before cleaning.", k:"a-71", to:[["WI-QA-0201 › Chapter 1 › 1.1","Check the balance level","Look at the level indicator of Instrument X. The bubble must be inside the circle.","t-11"]] },
+    { no:"7.2", o:"Disassembly", to:[] },
+    { no:"7.2.1", o:"Remove the rotor. Put the rotor on the stand.", k:"a-721", cur:true, to:[["WI-QA-0201 › Chapter 1 › 1.2","Zero the balance","Press the zero key and wait until the display shows 0.000 g.","t-12"],["SOP-QA-0101 › 4","Responsibilities","Each role does the following.","t-4"]] },
+    { no:"7.2.2", o:"Wipe the chamber with a dry cloth.", k:"a-722", to:[["WI-QA-0201 › Chapter 3","Cleanup","Clean the pan and the chamber after each use.","t-c3"]], ns:true },
+    { no:"7.3", o:"Cleaning — Rotor · Neutral detergent · 10 min", k:"a-73", to:[["WI-QA-0201 › Chapter 3","Cleanup (lines 1–2)","Clean the pan and the chamber after each use.","t-c3"],["WI-QA-0201 › 2.1","Weigh the sample (line 3)","Place the sample container on the center of the pan.","t-21"]] },
+    { no:"7.4", o:"Assembly", to:[] }
+  ];
+  function matchTable(wide){
+    var rows = "";
+    MATCH.forEach(function(m){
+      var n = Math.max(1, m.to.length);
+      for (var i = 0; i < n; i++) {
+        var t = m.to[i];
+        var links = (m.k||"") + (t ? " "+t[3] : "");
+        rows += '<tr class="'+(m.cur?"cur":"")+'"'+(m.k?' data-to="'+links.trim()+'"':"")+'>' + (i===0 ? '<td rowspan="'+n+'"><span class="no">'+m.no+'</span>'+esc(m.o)+'</td>' : '') + '<td class="ar">→</td>' +
+          (t ? '<td><span class="pth">'+esc(t[0])+'</span><b style="color:var(--x-ink)">'+esc(t[1])+'</b>'+(m.ns && i===0?' <span class="chip chg">No summary</span>':'')+'<br>'+esc(t[2])+'</td>' : (m.cur ? '' : '<td class="empty">— not assigned yet</td>')) + '</tr>';
+      }
+    });
+    return '<table class="mt"><colgroup><col style="width:'+(wide?"44%":"42%")+'"><col style="width:22px"><col></colgroup><thead><tr><th>As-is · SYNTHETIC asis ko en interleaved</th><th></th><th>To-be — where it went</th></tr></thead><tbody>'+rows+'</tbody></table>';
+  }
+  function matchPanel(){
+    return '<div class="panel"><div class="ph" style="gap:0;padding:0"><span class="tab" style="height:40px">Send</span><span class="tab on" style="height:40px">Match <span class="k">M</span></span><span style="flex:1"></span><span class="mono" style="font-size:11.5px;color:var(--x-ink3);padding-right:10px">this document · 6 groups</span></div><div class="send"><div class="sc" style="padding:0;gap:0">'+matchTable(false)+
+      '<div style="padding:8px 10px;font-size:12px;color:var(--x-ink3);border-bottom:1px solid var(--x-line)">On a row with no target yet, suggestion 1 shows here as <span class="dash">WI-QA-0201 › 1.2 Zero the balance</span><span class="ns">Not saved yet</span> — Enter sends it, 2 · 3 pick the others.</div></div>'+actBar()+'</div></div>';
+  }
+  function paper(){
+    return '<div class="desk"><div class="paper"><p>Switch off Instrument X.</p><p>세척 전 안전 표시를 확인한다.</p><p>Check the safety mark before cleaning.</p><h5>7.2 분해</h5><h5>7.2 Disassembly</h5><p>7.2.1 로터를 분리한다.</p><p><span class="hl" data-to="a-721">7.2.1 Remove the rotor.</span></p><p>로터를 받침대에 둔다.</p><p><span class="hl" data-to="a-721">Put the rotor on the stand.</span></p><p data-to="a-722">7.2.2 Wipe the chamber with a dry cloth.</p><h5>7.3 세척</h5><h5 data-to="a-73">7.3 Cleaning</h5><p>부위 Part &nbsp;&nbsp; 세척제 Agent &nbsp;&nbsp; 시간 Time</p><p data-to="a-73">로터 Rotor &nbsp;&nbsp; 중성 세제 Neutral detergent &nbsp;&nbsp; 10 min</p><h5>7.4 조립</h5><h5>7.4 Assembly</h5><p>7.4.1 로터를 다시 끼운다.</p></div><span class="pagechip">1 / 2</span></div>';
+  }
+  function tobePaper(){
+    return '<div class="desk"><div class="paper"><p style="color:#666;font-size:11px">WI-QA-0201 · SYNTHETIC tobe · Ver 1.0</p><h5 data-k="t-c1">Chapter 1 Preparation</h5><h5 style="font-size:14px" data-k="t-11">1.1 Check the balance level</h5><p>Look at the level indicator of Instrument X. The bubble must be inside the circle.</p><h5 style="font-size:14px" data-k="t-12"><span class="hl">1.2 Zero the balance</span></h5><p><span class="hl">Press the zero key and wait until the display shows 0.000 g.</span></p><p>Do not touch the pan while zeroing. If the display drifts, level the balance again (1.1).</p><h5 data-k="t-c2">Chapter 2 Measurement</h5><h5 style="font-size:14px" data-k="t-21">2.1 Weigh the sample</h5><p>Place the sample container on the center of the pan.</p><h5 data-k="t-c3">Chapter 3 Cleanup</h5><p>Clean the pan and the chamber after each use.</p></div><span class="pagechip">1 / 3</span></div>';
+  }
+  function xlTable(compact){
+    var H = ["SOP No.","Ver.","Step No.","Simple Description","Doc No.","Title","Step No.","Change summary","Justification"];
+    var W = compact ? [110,44,64,220,100,150,64,160,180] : [130,50,76,340,120,200,80,220,300];
+    var R = [["","","7.1","Preparation","WI-QA-0201","SYNTHETIC tobe","1.1","Moved","Synthetic: per-instrument…","","a-71"],
+      ["","","7.2","Disassembly","","","","","","",""],
+      ["","","7.2.1","7.2.1 Remove the rotor.","WI-QA-0201","SYNTHETIC tobe","1.2","Moved","Synthetic: per-instrument…","cur","a-721"],
+      ["","","","Put the rotor on the stand.","WI-QA-0201","SYNTHETIC tobe","1.2","Moved","Synthetic: per-instrument…","cur","a-721"],
+      ["","","7.2.2","Wipe the chamber with a dry cloth.","WI-QA-0201","SYNTHETIC tobe","3","","Synthetic: per-instrument…","","a-722"],
+      ["","","7.3","Cleaning","WI-QA-0201","SYNTHETIC tobe","3.1","Split","Synthetic: per-instrument…","","a-73"],
+      ["","","7.4","Assembly","","","","","","",""]];
+    return '<table class="xl"><colgroup>'+W.map(function(w){ return '<col style="width:'+w+'px">'; }).join("")+'</colgroup><thead><tr>'+H.map(function(x){ return '<th>'+x+'</th>'; }).join("")+'</tr></thead><tbody>'+R.map(function(r){ return '<tr class="'+r[9]+'"'+(r[10]?' data-to="'+r[10]+'"':"")+'>'+r.slice(0,9).map(function(c){ return '<td>'+esc(c)+'</td>'; }).join("")+'</tr>'; }).join("")+'</tbody></table>';
+  }
+  function rightPanel(mode, W, side){
+    var orig = mode === "orig", tbp = mode === "tbpaper", canSide = W >= 2240;
+    var tabs = '<div class="tabs"><span class="tab '+(!orig && !tbp?"on":"")+'">To-be Tree</span>'+(side?'':'<span class="tab '+(orig?"on":"")+'">As-is original</span>')+'<span class="tab '+(tbp?"on":"")+'">To-be original</span><span class="sp"></span>'+(side?'':'<span class="tool"><i title="떠 있는 창으로">⧉</i><i title="옆 칸으로 (2240 이상)" style="'+(canSide?"":"opacity:.35")+'">▥</i></span>')+'</div>';
+    var body = orig ? paper() : tbp ? tobePaper() : '<div class="pb"><div class="ph"><span class="find">⌕ Find To-be<span class="k">/</span></span></div>'+tobeRows()+'</div>';
+    return '<div class="panel">'+tabs+body+'</div>';
+  }
+  function sidePanel(){ return '<div class="panel"><div class="tabs"><span class="tab on">As-is original</span><span class="sp"></span><span class="tool"><i>⧉</i><i class="on" title="옆 칸에서 빼기">▥</i></span></div>'+paper()+'</div>'; }
+  function sheet(W, tab){
+    return '<div class="sheet" style="height:46%"><div class="grip"><i></i></div><div class="shh"><span class="tab '+(tab==="xl"?"on":"")+'" style="padding:0 6px;height:28px">Result preview</span><span class="tab '+(tab==="match"?"on":"")+'" style="padding:0 6px;height:28px">Match</span><span style="color:var(--x-ink3)">'+(tab==="xl"?"first sheet as downloaded · this document":"As-is ↔ To-be text · this document")+'</span><span class="sp"></span><span class="pill">Space hold · tap to keep open</span><span class="btn ghost">⧉</span>'+(tab==="xl"?'<span class="btn">Download</span>':'')+'</div><div style="padding:0 14px;overflow:hidden">'+(tab==="xl"?xlTable(W < 1600):matchTable(true))+'</div></div>';
+  }
+  function slim(W){ return W < 1280; }
+  function assignCols(W, side){ return slim(W) ? "minmax(300px,1fr) minmax(300px,.9fr) minmax(340px,1.15fr)" : "minmax(340px,1fr) minmax(320px,.9fr) minmax(400px,1.15fr)" + (side ? " minmax(560px,1.2fr)" : ""); }
+  function assignApp(W, H, mode){
+    if (mode === "now" || mode === "nowo") return assignNow(W, mode === "nowo");
+    if (mode === "b") return assignB(W, {});
+    var side = mode === "side" && W >= 2240, extra = "";
+    if (mode === "float") extra = '<div class="float" style="left:44%;top:120px;width:min(640px,46%);height:72%"><div class="fbar"><b>As-is original</b><span class="mono" style="color:var(--x-ink3)">SYNTHETIC asis ko en interleaved</span><span class="sp"></span><i title="오른쪽 탭으로">⇥</i><i>×</i></div>'+paper()+'</div>';
+    if (mode === "sheet") extra = sheet(W, "xl");
+    if (mode === "msheet") extra = sheet(W, "match");
+    var center = mode === "pair" ? matchPanel() : sendPanel();
+    var rmode = (mode === "orig" || mode === "tbpaper") ? mode : "tree";
+    var rp = side ? rightPanel("tree", W, true) + sidePanel() : rightPanel(rmode, W);
+    var railW = slim(W) ? 48 : 72;
+    return '<div class="x app" style="grid-template-columns:'+railW+'px minmax(0,1fr)">'+TOPBAR("SYNTHETIC Balance restructuring")+rail(1, slim(W))+'<div class="main">'+bhead()+strip(W)+'<div class="cols" style="grid-template-columns:'+assignCols(W, side)+'">'+asisPanel()+center+rp+'</div>'+extra+'</div></div>';
+  }
+  // 지금(v2.0.28)의 배치: 통계 알약 줄 + 알림 줄, 세 칸 거의 같은 폭, 원본은 아래 판
+  function assignNow(W, orig){
+    var stats = [["Groups","23",""],["Assigned","4",""],["Split","1","u"],["Partial","0","w"],["Unassigned","18","w"],["Changed rows","4",""],["No summary","4","w"]];
+    var tobeNow = '<div class="panel"><div class="ph"><span class="find">⌕ Find To-be…<span class="k">/</span></span></div><div class="pb" style="--row:30px">'+withV({ num:"flat", dim:false, legacy:true, flt:"none" }, tobeRows)+'</div></div>';
+    var asisNow = '<div class="panel"><div class="ph" style="height:auto;padding:6px 8px;flex-wrap:wrap"><span class="fchips" style="flex-wrap:wrap"><span class="fc on">All</span><span class="fc">Unassigned</span><span class="fc">Split</span><span class="fc">Deleted</span><span class="fc">Changed</span><span class="fc">Changed, no summary</span></span><span class="find" style="flex-basis:100%">⌕ Find a group</span><span class="fc">Hidden lines</span></div><div class="pb" style="--row:34px">'+nowAsis()+'</div></div>';
+    var midNow = '<div class="panel"><div class="send"><div class="sc"><div style="display:flex;align-items:center;gap:8px"><span class="path" style="flex:1">SYNTHETIC asis ko en interleaved › 7.2.1</span><span style="font-size:12px;color:var(--x-ink3)">Lines: 2</span><span class="btn">▤ Original <span class="k">O</span></span></div><div>Remove the rotor.</div><div class="lbl" style="letter-spacing:0">Suggested sections</div>'+SUG.map(function(s){ return '<div class="sug"'+ka(null, s[4])+'><span class="n">'+s[0]+'</span><span class="p">'+s[1]+'</span><span class="pill" style="font-size:10.5px">Text</span><span class="s">'+s[2]+'</span></div>'; }).join("")+'<div style="display:flex;gap:8px;align-items:center;font-size:12px;color:var(--x-ink3)">To-be documents <span class="inp" style="flex:1;color:var(--x-ink)">All documents ▾</span></div><div class="inp" style="color:var(--x-ink3)">Selected section  None yet. Click one in the To-be tree.</div><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="btn pri">↳ Assign <span class="k">Enter</span></span><span class="btn">+ Also to… <span class="k">Ctrl+Enter</span></span><span class="btn">Deleted <span class="k">D</span></span><span class="btn">N/A <span class="k">N</span></span><span class="btn ghost">Clear</span></div><div style="font-size:12px;color:var(--x-ink3)">Justification · goes in every row: Synthetic: per-instrument SOPs regrouped…</div></div><div class="act" style="justify-content:space-between"><b style="font-size:12.5px">Help</b><span>⌃</span></div></div></div>';
+    var cols = '<div class="cols" style="grid-template-columns:minmax(0,1fr) minmax(0,1.05fr) minmax(0,1fr)">'+asisNow+midNow+tobeNow+'</div>';
+    var bottom = orig ? '<div class="bottom" style="height:52%"><div class="bt">▤ <b>Original</b> <span class="mono">SYNTHETIC asis ko en interleaved</span><span style="flex:1"></span>×</div>'+paper()+'</div>' : '';
+    return '<div class="x app">'+TOPBAR("SYNTHETIC Balance restructuring")+rail(1)+'<div class="main"><div class="bh"><span class="code">BND-0002</span><span class="ttl">SYNTHETIC Balance restructuring</span><span class="pill">English</span><span class="pill">Owner</span><span style="flex:1"></span><span class="lnk">Members 2</span><span class="lnk">Edit bundle</span></div><div class="strip" style="height:34px"><b style="font-size:12.5px">Bundle justification</b><span class="just" style="font-size:12.5px;color:var(--x-ink2)">Synthetic: per-instrument SOPs regrouped into one SOP and WIs.</span></div><div class="strip" style="height:auto;min-height:44px;flex-wrap:wrap;padding-block:6px">'+stats.map(function(s){ return '<span class="stat '+s[2]+'">'+s[0]+' <b>'+s[1]+'</b></span>'; }).join("")+'<span class="btn ghost">⏭ Next unassigned <span class="k">G</span></span><span class="pill warn">⚠ 5 As-is documents have no plant yet — recommendations cannot be filtered · Choose plants</span><span class="pill">4 unnamed icons · Name them</span><span class="btn ghost">▤ Paragraph Excel</span><span class="btn ghost">↶ Undo <span class="k">Ctrl+Z</span></span><span class="btn">⇩ Export →</span></div>'+cols+bottom+'</div></div>';
+  }
+
+  /* ---- B 배치(정함): [찾기 한 줄 / As-is Tree | 선 | To-be Tree] | 오른쪽 칸(Send · Preview 탭, 판단 단추 바닥 고정, 접으면 아이콘 막대) ---- */
+  function gut(){ return '<div class="gut" data-cur="'+V.cur+'"><svg class="links" aria-hidden="true"></svg></div>'; }
+  function treeHead(name, meta, tools){ return '<div class="ph"><b style="font-size:12.5px;white-space:nowrap">'+name+'</b><span class="pmeta">'+meta+'</span><span style="flex:1"></span>'+(tools||"")+'</div>'; }
+  function asisMeta(){ var m = asisMatch(); if (!m) return "3 documents · 23 groups"; var n = 0; ASIS.forEach(function(d){ d.g.forEach(function(r){ if (m(r)) n++; }); }); return n+" match"+(n===1?"":"es")+" · "+(14-n)+" hidden"; }
+  function tobeMeta(){ if (V.flt !== "find") return "2 documents · 15 sections"; var n = 0; TOBE.forEach(function(d){ d.n.forEach(function(r){ if (hit(r.t)) n++; }); }); return n+" match"+(n===1?"":"es")+" · "+(15-n)+" hidden"; }
+  function linesBtn(){ return '<span class="btn ghost lines" title="Row text — '+(V.lines===1?"1 line (click for 2)":"up to 2 lines (click for 1)")+' · both Trees">'+(V.lines===1?"1L":"2L")+'</span>'; }
+  function treesArea(slimGut){
+    return '<div class="trees'+(V.lines === 1 ? " one" : "")+'" style="--gw:'+(slimGut?26:38)+'px">'+sbar()+
+      '<div class="panel">'+treeHead("As-is Tree", asisMeta(), linesBtn()+'<span class="btn ghost" style="padding:0 6px" title="Hidden lines">◐</span>')+'<div class="pb">'+asisRows()+'</div></div>'+gut()+
+      '<div class="panel">'+treeHead("To-be Tree", tobeMeta(), linesBtn())+'<div class="pb">'+tobeRows()+'</div></div></div>';
+  }
+  var SUGB = { "t-12":["WI-QA-0201 › Chapter 1 › 1.2","Zero the balance","Press the zero key and wait until the display shows 0.000 g. Do not touch the pan while zeroing."], "t-21":["WI-QA-0201 › Chapter 2 › 2.1","Weigh the sample","Place the sample container on the center of the pan."], "t-4":["SOP-QA-0101 › 4","Responsibilities","Each role does the following."], "t-c3":["WI-QA-0201 › Chapter 3","Cleanup","Clean the pan and the chamber after each use."] };
+  var ICONS = {
+    enter:'<path d="M9 10 4 15l5 5"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/>', plus:'<path d="M12 5v14M5 12h14"/>',
+    trash:'<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>', ban:'<circle cx="12" cy="12" r="9"/><path d="m5.7 5.7 12.6 12.6"/>',
+    undo:'<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>', send:'<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
+    doc:'<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/><path d="M9 13h6M9 17h6"/>', float:'<rect x="3" y="3" width="14" height="14" rx="2"/><path d="M7 21h12a2 2 0 0 0 2-2V7"/>',
+    side:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>', fold:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/><path d="m8 9 3 3-3 3"/>',
+    unfold:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="m16 9-3 3 3 3"/>', check:'<path d="M20 6 9 17l-5-5"/>',
+    pencil:'<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>', split:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18"/>'
+  };
+  function ico(n){ return '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">'+ICONS[n]+'</svg>'; }
+  // 오른쪽 탭: 아이콘만, 고른 탭만 이름 + 단축키가 펼쳐짐. 호버하면 팝오버(이름 · 키)
+  var RTABS = [["send","send","Send","S"],["pv","doc","Preview","O"]];
+  function rtabs(tab, W, o){
+    o = o || {};
+    var t = RTABS.filter(function(r){ return !(o.side && r[0] === "pv"); }).map(function(r){ var on = r[0] === tab; return '<span class="rtab'+(on?" on":"")+(o.tip === r[0]?" tip":"")+'" data-tip="'+r[2]+' · '+r[3]+'">'+ico(r[1])+(on?'<span class="lb">'+r[2]+'</span><span class="k">'+r[3]+'</span>':'')+'</span>'; }).join("");
+    var pvModes = tab === "pv" ? '<span class="pvseg" title="O again cycles"><span class="'+(o.pv==="split"||!o.pv?"on":"")+'" title="Split">'+ico("split")+'</span><span class="'+(o.pv==="asis"?"on":"")+'">As-is</span><span class="'+(o.pv==="tobe"?"on":"")+'">To-be</span></span>' : "";
+    return '<div class="rtabs">'+t+'<span class="sp"></span>'+pvModes+'<span class="tool"><i title="Float">'+ico("float")+'</i><i title="Side column — 2240px and wider" class="'+(o.side?"on":"")+'" style="'+(W >= 2240 || o.side ? "" : "opacity:.35")+'">'+ico("side")+'</i><i title="Collapse to icons · ]">'+ico("fold")+'</i></span></div>';
+  }
+  function inspector(){
+    var c = ctx(), un = V.cur === "a-72";
+    var head = '<div class="ihd"><div class="crumb">No number › '+(un?'7.2':'7.2 › 7.2.1')+'</div><div class="ittl"><span class="no">'+(un?"7.2":"7.2.1")+'</span><span>'+(un?"Disassembly":"Remove the rotor.")+'</span></div><div class="imeta">'+(un?'<span class="pill">Not sent</span>':'<span class="pill acc">→ 2 sections</span>')+'<span class="pill">Lines 2</span>'+(un?'':'<span class="pill">KO hidden 1</span>')+'</div></div>';
+    var quote = '<div class="quote" data-to="'+V.cur+'">'+(un?'<div>7.2 분해</div><div>7.2 Disassembly</div>':'<div class="h">7.2.1 로터를 분리한다.</div><div>7.2.1 Remove the rotor.</div><div>Put the rotor on the stand.</div>')+'</div>';
+    var card = function(k, cls, n, key){ var s = SUGB[k]; return '<div class="tcard '+cls+'"'+ka(null, k)+'><span class="n">'+n+'</span><span class="p">'+s[0]+'</span>'+(key?'<span class="k">'+key+'</span>':'<span class="x" title="Remove this target">×</span>')+'<span class="t">'+s[1]+'</span><span class="s">'+s[2]+'</span></div>'; };
+    var sent = un ? '' : '<div class="sec"><div class="sh sent">'+ico("check")+'Sent to <b>2</b><span class="hint">saved</span></div>'+card("t-12","sent",ico("check"))+card("t-4","sent",ico("check"))+'</div>';
+    // 추천은 묶음을 바꾼 뒤 조금 늦게 - 보낸 묶음 0.6초(보낸 곳을 먼저 읽게), 안 보낸 묶음 0.15초
+    // 칸 머리는 바로, 목록 자리에는 점 넷이 부드럽게 움직이다가 목록이 나타남. 키 · 누르기 첫 번째 = 가리키기, 같은 것을 두 번째 = 보내기
+    var sug = '<div class="sec late" style="--delay:'+(un?150:600)+'ms"><div class="sh">Suggested <b>3</b><span class="hint">1 · 2 · 3 or click = point · again = send · Enter sends the pointed one</span></div><div class="orbs" aria-label="Finding suggestions"><i></i><i></i><i></i><i></i></div><div class="slist">'+c.sug.map(function(k, i){ return card(k, "sug"+(i===0?" focus":""), i+1, i===0?"1 · Enter":String(i+1)); }).join("")+'</div></div>';
+    return '<div class="ins">'+head+'<div class="ibd">'+quote+sent+sug+'<div class="ifoot">To-be documents <span class="inp">All documents ▾</span></div></div></div>';
+  }
+  var ACTS = [["enter","Assign","Enter","pri"],["plus","Also","Ctrl+Enter",""],["trash","Deleted","D",""],["ban","N/A","N",""],["undo","Clear","",""]];
+  function actBar2(){ return '<div class="act2"><span class="btn pri big">'+ico("enter")+' Assign <span class="k">Enter</span></span><span class="btn">'+ico("plus")+' Also <span class="k">Ctrl+Enter</span></span><span class="row2"><span class="btn ghost">'+ico("trash")+' Deleted <span class="k">D</span></span><span class="btn ghost">'+ico("ban")+' N/A <span class="k">N</span></span><span class="btn ghost">'+ico("undo")+' Clear</span></span></div>'; }
+  function pane(side, single){
+    var a = side === "asis";
+    return '<div class="pane"><div class="pnh"><b>'+(a?"As-is":"To-be")+'</b><span class="mono">'+(a?"SYNTHETIC asis ko en interleaved":"WI-QA-0201 · SYNTHETIC tobe")+'</span><span class="sp"></span><span class="pill '+(a?"":"acc")+'">'+(a?"7.2.1":"1.2 ← 7.2.1")+'</span><i title="'+(single?"Back to split":"Only this")+'">'+(single?"⬒":"⤢")+'</i></div>'+(a?paper():tobePaper())+'</div>';
+  }
+  function previewBody(mode){
+    if (mode === "asis") return '<div class="pvw">'+pane("asis", true)+'</div>';
+    if (mode === "tobe") return '<div class="pvw">'+pane("tobe", true)+'</div>';
+    return '<div class="pvw">'+pane("asis")+'<div class="divider" title="Drag to resize"><i></i></div>'+pane("tobe")+'</div>';
+  }
+  function rightB(tab, W, o){
+    o = o || {};
+    if (o.fold) return '<div class="panel rside">'+RTABS.map(function(r){ return '<span class="ri'+(r[0]===tab?" on":"")+'" data-tip="'+r[2]+' · '+r[3]+'">'+ico(r[1])+'</span>'; }).join("")+'<hr>'+ACTS.map(function(a){ return '<span class="ri '+a[3]+(o.tip===a[1]?" tip":"")+'" data-tip="'+a[1]+(a[2]?" · "+a[2]:"")+'">'+ico(a[0])+'</span>'; }).join("")+'<span class="sp"></span><span class="ri" data-tip="Expand · ]">'+ico("unfold")+'</span></div>';
+    var body = tab === "pv" ? previewBody(o.pv) : inspector();
+    return '<div class="panel pr">'+rtabs(tab, W, o)+body+actBar2()+'</div>';
+  }
+  function sidePreview(){ return '<div class="panel"><div class="rtabs"><span class="rtab on">'+ico("doc")+'<span class="lb">Preview</span><span class="k">O</span></span><span class="sp"></span><span class="pvseg"><span class="on">'+ico("split")+'</span><span>As-is</span><span>To-be</span></span><span class="tool"><i>'+ico("float")+'</i><i class="on" title="Back to a tab">'+ico("side")+'</i></span></div>'+previewBody("split")+'</div>'; }
+  function floatPreview(){ return '<div class="float" style="left:30%;top:118px;width:min(560px,40%);height:74%"><div class="fbar"><b>Preview</b><span class="mono" style="color:var(--x-ink3)">As-is ⬒ To-be</span><span class="sp"></span><i title="Back to the right tab">⇥</i><i>×</i></div>'+previewBody("split")+'</div>'; }
+  function sheet2(W, tab){
+    return '<div class="sheet" style="height:46%"><div class="grip"><i></i></div><div class="shh"><span class="tab '+(tab==="xl"?"on":"")+'" style="padding:0 6px;height:28px">Result preview <span class="k">Space</span></span><span class="tab '+(tab==="match"?"on":"")+'" style="padding:0 6px;height:28px">Match <span class="k">M</span></span><span style="color:var(--x-ink3)">'+(tab==="xl"?"first sheet as downloaded · this document":"As-is ↔ To-be text · this document")+'</span><span class="sp"></span><span class="btn ghost">⧉</span>'+(tab==="xl"?'<span class="btn">Download</span>':'')+'</div><div style="padding:0 14px;overflow:hidden">'+(tab==="xl"?xlTable(W < 1600):matchTable(true))+'</div></div>';
+  }
+  // o: { tab:"send"|"pv", pv:"split"|"asis"|"tobe", fold, float, side, sheet:"xl"|"match", tip }
+  function assignB(W, o){
+    o = typeof o === "string" ? { tab: o === "orig" ? "pv" : "send" } : (o || {});
+    var railW = slim(W) ? 48 : 72, side = o.side && W >= 2240;
+    var cols = o.fold ? "minmax(0,1fr) 44px" : slim(W) ? "minmax(560px,2fr) 7px minmax(320px,.95fr)" : "minmax(640px,2.1fr) 7px minmax(360px,1fr)" + (side ? " minmax(560px,1.2fr)" : "");
+    var right = rightB(o.tab || "send", W, { fold:o.fold, pv:o.pv, side:side, tip:o.tip }) + (side ? sidePreview() : "");
+    var extra = (o.float ? floatPreview() : "") + (o.sheet ? sheet2(W, o.sheet) : "");
+    return '<div class="x app" style="grid-template-columns:'+railW+'px minmax(0,1fr)">'+TOPBAR("SYNTHETIC Balance restructuring")+rail(1, slim(W))+'<div class="main">'+bhead()+strip(W)+'<div class="cols" style="grid-template-columns:'+cols+'">'+treesArea(slim(W))+(o.fold?"":'<div class="split" title="Drag to resize the right column (360–720px)"><i></i></div>')+right+'</div>'+extra+'</div></div>';
+  }
+  // 선: 커서 묶음 → 보낸 곳(실선), → 추천(옅은 점선), 호버한 묶음 → 그 곳(회색 점선).
+  // 두 끝이 모두 화면 안일 때만 긋고, 화면 밖 끝은 선 띠 위 · 아래에 "↑ n" · "↓ n"으로 수만 보인다
+  function drawLinks(scope, hover){
+    (scope || document).querySelectorAll(".gut").forEach(function(gt){
+      var svg = gt.querySelector("svg"), L = gt.previousElementSibling, R = gt.nextElementSibling;
+      gt.querySelectorAll(".gmore").forEach(function(e){ e.remove(); });
+      var gr = gt.getBoundingClientRect(); if (!gr.height || !L || !R) return;
+      var ratio = gr.height / gt.offsetHeight, w = gt.offsetWidth, hgt = gt.offsetHeight;
+      var lr = (L.querySelector(".pb") || L).getBoundingClientRect(), rr = (R.querySelector(".pb") || R).getBoundingClientRect();
+      var yOf = function(el, box){ var r = el.getBoundingClientRect(); var y = (r.top + r.height/2 - gr.top) / ratio; var top = (box.top - gr.top)/ratio, bot = (box.bottom - gr.top)/ratio; return { y: y, out: y < top + 4 ? "up" : y > bot - 4 ? "down" : "" }; };
+      var cur = gt.dataset.cur || V.cur, paths = "", c = CTX[cur] || { to:[], sug:[] }, more = { up:0, down:0 };
+      var one = function(fromK, toK, cls){ var a = L.querySelector('[data-k="'+fromK+'"]'), b = R.querySelector('[data-k="'+toK+'"]'); if (!a || !b) return; var p = yOf(a, lr), q = yOf(b, rr); if (p.out) return; if (q.out) { if (cls !== "ln-hov") more[q.out]++; return; } paths += '<path class="'+cls+'" d="M0,'+p.y.toFixed(1)+' C'+(w*0.55).toFixed(1)+','+p.y.toFixed(1)+' '+(w*0.45).toFixed(1)+','+q.y.toFixed(1)+' '+w+','+q.y.toFixed(1)+'"/><circle cx="'+(w-2.5)+'" cy="'+q.y.toFixed(1)+'" r="2.5" class="'+cls+'"/>'; };
+      c.to.forEach(function(t){ one(cur, t, "ln-to"); });
+      c.sug.forEach(function(t){ if (c.to.indexOf(t) < 0) one(cur, t, "ln-sug"); });
+      if (hover && hover.k !== cur) hover.to.forEach(function(t){ one(hover.k, t, "ln-hov"); });
+      svg.setAttribute("viewBox", "0 0 "+w+" "+hgt); svg.innerHTML = paths;
+      var put = function(dir, n, y){ if (!n) return; var e = h("span", "gmore "+dir, (dir === "up" ? "↑ " : "↓ ")+n); e.title = n+" more "+(dir === "up" ? "above" : "below")+" — click to scroll there"; e.style.top = y+"px"; gt.appendChild(e); };
+      put("up", more.up, (rr.top - gr.top)/ratio + 6); put("down", more.down, (rr.bottom - gr.top)/ratio - 24);
+    });
+  }
+
+  /* 다른 화면 */
+  // 문서 줄: [번호 · 판 · 종류] [제목 / 파일 이름 · 덧붙임] [Plant] [Instrument] [상태] [⋯] — Plant · Instrument는 파일 이름 길이와 상관없이 같은 열
+  // 빈 칸은 흐린 "+ Plant"(꼭 채울 칸이 아님), 마우스를 올리면 테두리 + ▾ + 손 모양, 누르면 고르기
+  var DOCS_A = [["SOP-QA-0101","1.0","","SYNTHETIC Balance use","SYNTHETIC_SOP-QA-0101 Balance use v1.0.docx","","Common",[],"Ready"],
+    ["SOP-QA-0102","2.0","","SYNTHETIC Cleaning","SYNTHETIC_SOP-QA-0102 Cleaning v2.0.docx","","Common",[],"Ready"],
+    ["No number","—","","SYNTHETIC asis ko en interleaved","SYNTHETIC_asis_ko_en_interleaved.docx","Plant A","Common",[],"Ready"],
+    ["SOP-QA-0103","1.0","","SYNTHETIC Centrifuge PA","SYNTHETIC_SOP-QA-0103 (PA).docx","Plant A","Centrifuge C-50",[],"Ready"],
+    ["SOP-MFE-00143","5.0","","Media Preparation and Hold for the Upstream Seed Train and Production Bioreactors","SOP-MFE-00143 Media Preparation and Hold for the Upstream Seed Train v5.0 final.docx","","",[],"Ready"],
+    ["SOP-MFE-00146","3.0","","Media Hold Time Study","SOP-MFE-00146.docx","","",[],"Reading"]];
+  var DOCS_B = [["WI-QA-0201","1.0","WI","SYNTHETIC tobe","SYNTHETIC_tobe_WI-QA-0201.docx","Plant A","",["Template 100"],"Ready"],
+    ["SOP-QA-0101","2.0","SOP","SYNTHETIC tobe","SYNTHETIC_tobe_SOP-QA-0101.docx","","Instrument X",["Template 100"],"Ready"],
+    ["WI-00452","2.0","WI","Media Preparation and Transfer (P2)","WI-00452 Media Prep Transfer P2.docx","","",["Template 83","⚠ Duplicate sections 1"],"Ready"],
+    ["WI-00455","1.0","WI","Vessel and Transfer Line Check (P3)","WI-00455.docx","","",["Template 100"],"Ready"],
+    ["SOP-00052","4.0","SOP","Media Preparation","SOP-00052.docx","","",["Template 100"],"Ready"]];
+  function ie(val, ph, o){ o = o || ""; return '<span class="ie sel'+(val?"":" empty")+(o?" "+o:"")+'" title="'+(val?"Change":"Optional — choose")+'">'+(val ? esc(val) : "+ "+ph)+'<span class="caret">▾</span></span>'; }
+  function docHeadRow(){ return '<div class="drow dhead"><span></span><span>Document</span><span>Plant <i>optional</i></span><span>Instrument <i>optional</i></span><span></span><span></span></div>'; }
+  function docRow(r, i, hv){
+    var extra = r[7].map(function(m){ return '<span class="pill'+(/⚠/.test(m)?" warn":"")+'">'+esc(m)+'</span>'; }).join("");
+    return '<div class="drow"><span class="ic2">▤</span><span class="dt"><span class="l1"><span class="no">'+esc(r[0])+'</span><span class="ver">'+r[1]+'</span>'+(r[2]?'<span class="typ">'+r[2]+'</span>':'')+'<span class="tt">'+esc(r[3])+'</span></span><span class="l2"><span class="fn">'+esc(r[4])+'</span>'+extra+'</span></span>'+ie(r[5], "Plant", hv === "p" ? "hv" : "")+ie(r[6], "Instrument")+'<span class="pill'+(r[8]==="Ready"?"":" acc")+'">'+r[8]+'</span><span class="more">⋯</span></div>';
+  }
+  function shellApp(on, W, inner){ var rw = slim(W) ? 48 : 72; return '<div class="x app" style="grid-template-columns:'+rw+'px minmax(0,1fr)">'+TOPBAR("SYNTHETIC Balance restructuring")+rail(on, slim(W))+'<div class="main">'+bhead()+inner+'</div></div>'; }
+  function documentsApp(W){
+    var col = function(name, sub, rows){ return '<div class="card"><div class="ch"><b>'+name+'</b><span class="mute">'+sub+'</span><span class="sp"></span><span class="mute">'+rows.length+' documents</span></div><div class="drop">⇪ Drop .docx anywhere in this column <span class="btn">Choose files</span></div>'+docHeadRow()+rows.map(function(r, i){ return docRow(r, i, name === "As-is" && i === 0 ? "p" : ""); }).join("")+'</div>'; };
+    return shellApp(0, W, '<div class="page"><div class="ready"><b>As-is 6 · To-be 5</b><span style="color:var(--x-ink3)">1 reading · ready to assign</span><span class="sp"></span><span class="btn pri">Go to Assign →</span></div><div class="gridx" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr);flex:1">'+col("As-is","Old SOPs, split into numbered groups",DOCS_A)+col("To-be","New SOPs and WIs, read as section trees",DOCS_B)+'</div></div>');
+  }
+  function exportApp(W){
+    var un = [["SOP-QA-0101","3.1","Tare the balance.","un"],["SOP-QA-0101","3.2","Record the reading.","un"],["No number","7.2","Disassembly","un"],["No number","7.2.2","Wipe the chamber with a dry cloth.","chg"],["No number","7.4","Assembly","un"],["SOP-QA-0102","(front)","SOP-QA-0102 Cleaning","un"]];
+    var urow = function(u){ return '<div class="tr"'+(u[1]==="7.2.2"?ka(null,"a-722"):"")+'><span></span><span class="tog" style="font-size:10px">'+(u[3]==="chg"?"✎":"○")+'</span><span class="no">'+u[1]+'</span><span class="tx">'+esc(u[2])+' <span style="color:var(--x-ink4);font-size:11.5px" class="mono">'+u[0]+'</span></span><span class="rt">'+(u[3]==="chg"?'<span class="chip chg">No summary</span>':'')+'<span style="color:var(--x-acc);font-weight:600;font-size:12px;white-space:nowrap">'+(u[3]==="chg"?"Write summary →":"Assign →")+'</span></span><span class="more">⋯</span></div>'; };
+    var half = Math.ceil(un.length/2);
+    return shellApp(2, W, '<div class="page"><div class="card" style="flex:none"><div class="ch"><b>19 left before the file is complete</b><span class="mute">Unassigned 18 · No summary 1</span><span class="sp"></span><span class="btn">Go to Assign →</span></div><div class="gridx" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0"><div style="border-right:1px solid var(--x-line)">'+un.slice(0,half).map(urow).join("")+'</div><div>'+un.slice(half).map(urow).join("")+'</div></div></div><div class="card" style="flex:1"><div class="ch"><span class="tab on" style="padding:0 6px">Restructuring</span><span class="tab" style="padding:0 6px">Tracking</span><span class="sp"></span><span class="mute">▨ faint cell = not decided yet</span><span class="pill">English</span><span class="btn pri">⇩ Download .xlsx</span></div><div style="padding:8px;overflow:hidden">'+xlTable(W < 1600)+'</div></div></div>');
+  }
+  function iconsApp(W){
+    var I = [["⚖","","SOP-QA-0101 · 3.1",3,"f"],["⚠","Caution","No number · 7.1",2,"hv"],["☐","","No number · (front)",4,""],["🧤","Gloves","SOP-QA-0102 · (front)",1,""],["⟳","","No number · 7.3",2,""]];
+    var name = function(r){ var st = r[4]; if (st === "f") return '<span class="ie f">Balance<span class="cur">|</span></span>'; return '<span class="ie'+(r[1]?"":" empty")+(st?" "+st:"")+'" title="Click to name">'+(r[1] ? esc(r[1]) : "Name this icon")+'<span class="caret">'+ico("pencil")+'</span></span>'; };
+    var row = function(r){ return '<div class="tr" style="min-height:44px;padding-block:7px;grid-template-columns:0 28px 0 minmax(0,1fr) auto 18px;align-items:center"><span></span><span class="icn">'+r[0]+'</span><span></span><span style="display:grid;grid-template-columns:minmax(160px,320px) minmax(0,1fr);gap:12px;align-items:center;min-width:0">'+name(r)+'<span class="mono" style="font-size:11.5px;color:var(--x-ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">first seen '+r[2]+'</span></span><span class="rt"><span class="cnt">'+r[3]+'</span></span><span class="more">⋯</span></div>'; };
+    return shellApp(1, W, '<div class="page"><div class="card"><div class="ch"><b>Icons</b><span class="mute">4 unnamed · click a name to edit · Enter saves and moves to the next name</span><span class="sp"></span><span class="btn ghost">← Back to Assign</span></div>'+I.map(row).join("")+'</div></div>');
+  }
+  function bundlesApp(){
+    var B = [["BND-0001","SYNTHETIC Media consolidation","Korean",12,61,"As-is 4 · To-be 3","2026-12-03","Owner","Kim Minji, Lee Jun +1"],
+      ["BND-0002","SYNTHETIC Balance restructuring","English",4,23,"As-is 3 · To-be 2","2026-12-04","Owner","Park Sora"],
+      ["BND-0003","Vessel and Transfer Line WI split","English",231,845,"As-is 16 · To-be 25","2026-12-02","Member","Choi Hana, Jung Woo +3"],
+      ["BND-0004","Cleaning SOP merge (P2)","Korean",0,18,"As-is 2 · To-be 1","2026-11-30","Member","Han Yuna"],
+      ["BND-0005","Media Hold Time Study regrouping","English",61,61,"As-is 1 · To-be 2","2026-11-28","Owner","Kim Minji"]];
+    var card = function(b, i){ var pct = Math.round(b[3]/b[4]*100); return '<div class="bcard'+(i===1?" hov":"")+'"><div class="r1"><span class="code">'+b[0]+'</span><span class="pill">'+b[2]+'</span><span style="flex:1"></span><span class="pill">'+b[7]+'</span></div><div class="tt">'+esc(b[1])+'</div><div class="bar2"><i style="width:'+pct+'%"></i></div><div class="meta"><span><b>'+b[3]+' / '+b[4]+'</b> assigned'+(b[3]===b[4]?' · ✓ ready to export':'')+'</span><span>'+b[5]+'</span></div><div class="meta"><span>👥 '+esc(b[8])+'</span><span style="margin-left:auto">'+b[6]+'</span></div></div>'; };
+    return '<div class="x app" style="grid-template-columns:minmax(0,1fr)">'+TOPBAR("")+'<div class="main"><div class="page" style="max-width:1920px;width:100%;margin:0 auto"><div style="display:flex;align-items:center;gap:10px"><b style="font-size:20px">Bundles</b><span class="find" style="max-width:360px">⌕ Find a bundle — number, title, member<span class="k">/</span></span><span class="fc on">Mine</span><span class="fc">All</span><span style="flex:1"></span><span class="tool" style="display:flex;color:var(--x-ink3)"><i class="on" title="Cards">▦</i><i title="List">☰</i></span><span class="btn pri">+ New bundle</span></div><div class="bgrid">'+B.map(card).join("")+'</div></div></div></div>';
+  }
+
+  /* ---------------- 줄인 화면 ---------------- */
+  var SIZES = { 1080:560, 1280:640, 1728:1000, 1920:960, 2560:1300 };
+  var wraps = [];
+  function scr(W, html){
+    var z = (V.big === "step" && W >= 2240) ? 14/13 : 1;
+    var wrap = h("div","scr-wrap"); wrap.dataset.w = W; wrap.dataset.h = SIZES[W]; wrap.dataset.z = z;
+    var inner = h("div","scr", html); inner.style.width = Math.round(W/z)+"px"; inner.style.height = Math.round(SIZES[W]/z)+"px";
+    inner.firstChild.style.setProperty("--row", (V.row + (z > 1 ? 2 : 0))+"px");
+    wrap.appendChild(inner); wraps.push(wrap); return wrap;
+  }
+  function fit(){ wraps = wraps.filter(function(w){ return w.isConnected; }); wraps.forEach(function(w){ var W = +w.dataset.w, H = +w.dataset.h, z = +w.dataset.z; var s = w.clientWidth / W; w.firstChild.style.transform = "scale("+(s*z)+")"; w.style.height = Math.round(H*s)+"px"; }); drawLinks(); }
+  window.addEventListener("resize", fit);
+
+  /* ---------------- 호버 연결(그림 안에서 실제로 돈다) ---------------- */
+  var hovT = null;
+  function clearLinks(root){ drawLinks(root); (root || document).querySelectorAll(".x .lk").forEach(function(e){ if (!e.closest("#states")) e.classList.remove("lk"); }); }
+  function showLinks(el){
+    var root = el.closest(".scr") || el.closest(".real") || document;
+    var k = el.dataset.k, to = (el.dataset.to || "").split(" ").filter(Boolean);
+    var set = to.slice(); if (k) set.push(k);
+    clearLinks(root);
+    if (k && /^a-/.test(k) && to.length) drawLinks(root, { k: k, to: to });
+    root.querySelectorAll("[data-k],[data-to]").forEach(function(e){
+      if (e === el) return;
+      var ek = e.dataset.k, eto = (e.dataset.to || "").split(" ");
+      if ((ek && set.indexOf(ek) >= 0) || (k && eto.indexOf(k) >= 0) || (!k && to.some(function(t){ return eto.indexOf(t) >= 0; }) && !e.matches("tr"))) e.classList.add("lk");
+    });
+  }
+  document.addEventListener("mouseover", function(ev){
+    var el = ev.target.closest && ev.target.closest(".x [data-k], .x [data-to]");
+    clearTimeout(hovT);
+    if (!el || el.closest("#states")) { hovT = setTimeout(function(){ clearLinks(); }, 120); return; }
+    hovT = setTimeout(function(){ showLinks(el); }, 120);
+  });
+
+  /* ---------------- 결정 ---------------- */
+  var DEC = [];   // 3-0 배치 · 매칭 표 · To-be 원본은 정함(2026-12-05)
+  var HOVER = [
+    ["hv1","As-is 줄 → 이어진 곳", "그 묶음이 간 To-be 마디 · 원본 종이의 그 문단 · 시트와 매칭 표의 그 행을 짚음"],
+    ["hv2","To-be 마디 → 보낸 As-is 줄", "거기로 보낸 As-is 줄을 짚음. 받은 수 배지에는 툴팁으로 \"From 7.1 · 7.2.1\""],
+    ["hv3","보낸 곳 칩 → 전체 경로", "칩은 가장 깊은 번호만 보이므로 툴팁에 문서 › 장 › 절 제목까지, Tree의 그 마디도 짚음"],
+    ["hv4","추천 후보 → Tree · To-be 원본", "후보에 올리면 Tree 마디와 선을 짚고, Preview 탭이 열려 있으면 아래 To-be 판이 그 자리로(↑↓ 키도 같게)"],
+    ["hv5","시트 행(Result preview · Match) ↔ As-is 줄", "행에 올리면 As-is 줄과 Preview 문단을, 줄에 올리면 행을 짚음(시트가 열려 있을 때)"],
+    ["hv6","Preview 종이 문단 → As-is 줄", "종이에 올리면 그 문단의 묶음 줄을 짚고, 누르면 커서가 그 줄로"],
+    ["hv7","상태 칩 → 할 일", "No summary · Split · Deleted에 툴팁으로 무엇을 하면 되는지(누르면 그 일로)"],
+    ["hv8","진행 수 · 거름 칩 → 내역", "띠의 4 / 23 · 레일의 19 left에 툴팁으로 assigned · unassigned · split 수"]
+  ];
+  function pickBlock(d){
+    var p = h("div","pick");
+    p.appendChild(h("div","q", esc(d.q)));
+    p.appendChild(h("div","note", d.what));
+    var row = h("div","row");
+    d.opts.forEach(function(o){ var b = h("button", null, esc(o[1])); b.type = "button"; b.id = "p-"+d.key+"-"+o[0]; b.dataset.v = o[0]; b.setAttribute("aria-pressed","false"); b.addEventListener("click", function(){ var cur = (state[d.key]||{}).choice; save(d.key, { choice: cur === o[0] ? null : o[0] }); if (d.view && cur !== o[0]) { V[d.view] = d.vals[o[0]]; redraw(); } }); row.appendChild(b); });
+    p.appendChild(row);
+    var ta = h("textarea"); ta.id = "note-"+d.key; ta.rows = 1; ta.placeholder = "덧붙일 말(선택)";
+    ta.addEventListener("input", function(){ clearTimeout(timers[d.key]); timers[d.key] = setTimeout(function(){ save(d.key, { note: ta.value }); }, 800); });
+    p.appendChild(ta);
+    return p;
+  }
+  function seg(label, items, cur, on){
+    var bar = h("div","bar"); bar.appendChild(h("span","lab", label));
+    var s = h("div","seg");
+    items.forEach(function(it){ var b = h("button", null, esc(it[1])); b.type = "button"; b.setAttribute("aria-pressed", String(it[0] === cur)); b.addEventListener("click", function(){ s.querySelectorAll("button").forEach(function(x){ x.setAttribute("aria-pressed","false"); }); b.setAttribute("aria-pressed","true"); on(it[0]); }); s.appendChild(b); });
+    bar.appendChild(s); return bar;
+  }
+  function card(id, head){ var c = h("section","decision"); c.appendChild(h("div","d-head", head)); document.getElementById(id).appendChild(c); return c; }
+
+  // 층 2
+  var l2stage, l2view = "new";
+  (function(){
+    var c = card("d-l2", '<span class="d-tag">층 2</span><span class="d-title">두 Tree를 실제 크기로 — 28px · 조용히 · 둘 다 들여쓰기</span><span class="d-what">"지금"도 같은 테마의 HTML로 그렸습니다(v2.0.28 그대로: As-is 34px · 평평 · 줄마다 Unassigned, To-be 30px). 줄 · 마디에 마우스를 올리면 이어진 곳을 짚습니다. 폰에서는 옆으로 밀어 보세요.</span>');
+    var st = h("div","stage");
+    st.appendChild(seg("보기", [["now","지금"],["new","시안"]], "new", function(v){ l2view = v; drawL2(); }));
+    st.appendChild(seg("커서", [["a-721","7.2.1 — 보낸 묶음"],["a-72","7.2 — 안 보낸 묶음"]], V.cur, function(v){ V.cur = v; redraw(); }));
+    st.appendChild(seg("거름", [["none","없음"],["find","찾기 “zero balance”"],["un","Unassigned 칩"]], V.flt, function(v){ V.flt = v; drawL2(); }));
+    st.appendChild(seg("글 줄", [[2,"2줄까지"],[1,"1줄"]], V.lines, function(v){ V.lines = v; drawL2(); }));
+    l2stage = h("div","real"); st.appendChild(l2stage);
+    st.appendChild(h("p","cap","<b>커서 7.2.1(보낸 묶음)</b>: 보낸 곳 1.2 · 4는 실선 + 하늘색 막대, 추천 2.1은 옅은 점선 + 배지, 나머지 To-be 마디는 흐림. <b>커서 7.2</b>: 추천 1~3만 밝고 Tree 전체가 꺼진 듯 — 숨은 줄(KO hidden)은 흐린 글 + 태그라 모양이 다릅니다. <b>찾기</b>: 붙은 그대로 맞으면 진한 형광(Exact), 낱말이 순서대로 나오면 옅은 형광(In order) — As-is 3.1은 Exact, To-be 1.2 “Zero the balance”는 In order. 맞는 줄만 남고, 위 조상은 톤 다운, 빠진 줄은 “⋯ n hidden”. 찾는 동안 To-be 흐림은 쉽니다. <b>Unassigned 칩</b>: 같은 거름 보기, 커서 줄은 맞지 않아도 남깁니다. <b>글 줄</b>: 판 머리의 2L/1L 단추로 두 Tree를 함께 바꾸고 브라우저에 기억합니다. 7.2.2의 <b>+1</b>에 마우스를 올리면 칩 팝오버."));
+    c.appendChild(st);
+  })();
+  function drawL2(){
+    var now = l2view === "now";
+    if (now) {
+      var t = '<div class="x" style="'+xstyle(30)+'width:440px;border:1px solid var(--x-line)">'+withV({ num:"flat", dim:false, cur:"a-721", legacy:true, flt:"none" }, tobeRows)+'</div>';
+      l2stage.innerHTML = '<div class="real-in"><div><div class="real-cap">지금 · As-is</div>'+withV({ cur:"a-721" }, function(){ return '<div class="x" style="'+xstyle(34)+'width:440px;border:1px solid var(--x-line)">'+nowAsis()+'</div>'; })+'</div><div><div class="real-cap">지금 · To-be</div>'+t+'</div></div>';
+      return;
+    }
+    l2stage.innerHTML = '<div class="real-cap">시안 · 찾기 한 줄 / As-is Tree | 선 | To-be Tree</div><div class="x" style="'+xstyle()+'width:960px;border:1px solid var(--x-line)">'+treesArea(false)+'</div>';
+    drawLinks(l2stage);
+  }
+
+  // 층 3 - 스텝마다
+  function realBox(w, hgt, inner){ return '<div class="x" style="'+xstyle()+'width:'+w+'px;height:'+hgt+'px;display:flex;border:1px solid var(--x-line);border-radius:4px;overflow:hidden">'+inner+'</div>'; }
+  function grow(html){ return html.replace(/^<div class="panel([^"]*)"/, '<div class="panel$1" style="flex:1"'); }
+  var f30 = "send", f31 = "find", f33 = "a-721", f34 = "split", f37 = "xl";
+  var CAP30 = {
+    send:"<b>1728 · 커서 7.2.1</b> — 찾기 한 줄이 두 Tree 위에. 실선 둘(1.2 · 4), 옅은 점선 하나(추천 2.1). 오른쪽은 Send 탭(고른 탭만 이름이 펼쳐짐).",
+    un:"<b>1728 · 커서 7.2(안 보냄)</b> — To-be Tree가 꺼지고 추천 1~3만 밝게, 옅은 점선 셋. 인스펙터는 Not sent + 추천만.",
+    fold:"<b>1728 · 오른쪽 칸 접음</b> — <kbd>]</kbd>로 44px 아이콘 막대(펼친 칸과 같은 아이콘, 팝오버는 안쪽 왼쪽으로)가 되고 두 Tree가 넓어집니다. Enter · 1/2/3 · D · N은 그대로 — 추천은 Tree 배지와 점선으로 봅니다.",
+    pv:"<b>1728 · Preview 탭</b> — 위 As-is 원본(커서 묶음 칠), 아래 To-be 원본(보낸 곳 · 가리킨 추천 칠). 판단 단추는 바닥 그대로.",
+    find:"<b>1728 · 찾기 “zero balance”</b> — 두 Tree 모두 맞는 줄만, 조상은 톤 다운, 빠진 줄은 ⋯ n hidden.",
+    b1080:"<b>1080 좁은 모드</b> — Trees 최소 560(선 띠 26) · 경계 7 · 오른쪽 320. 좁으면 오른쪽을 접어 쓰는 것을 권합니다.",
+    b2560:"<b>2560</b> — 글자 한 단계 키움. 옆 칸 단추를 누르면 Preview가 다섯째 칸으로 붙습니다(3-6).",
+    long:"<b>1728 · 긴 To-be 문서</b> — To-be Tree를 2.1 근처로 굴린 상태. 화면 안 끝(추천 2.1)만 선을 긋고, 화면 밖으로 간 보낸 곳 1.2는 선 띠 위에 <b>↑ 1</b>, 4는 아래에 <b>↓ 1</b>로 수만 보입니다(누르면 그쪽으로 굴러감). 커서 줄이 화면 밖이면 선을 긋지 않습니다."
+  };
+  // 긴 To-be 문서 — 1.2 뒤와 Chapter 3 뒤에 섹션을 많이 넣고, To-be Tree를 2.1 근처로 굴린 그림
+  function longTobe(){
+    var w = TOBE[0], extra1 = [], extra2 = [];
+    ["Record the zero reading","Check the calibration sticker","Clean the draft shield","Check the pan for damage","Warm up the balance","Check the power cable","Check the room temperature","Check the vibration table","Label the balance status","Sign the use log","Report a deviation","Close the draft shield"].forEach(function(t, i){ extra1.push({ no:"1."+(i+3), t:t, d:1, c:0 }); });
+    extra2.push({ no:"Chapter 4", t:"Maintenance", d:0, c:0 });
+    ["Daily check","Weekly check","Monthly check","Annual calibration","External service","Spare parts","Out-of-service label","Return to service"].forEach(function(t, i){ extra2.push({ no:"4."+(i+1), t:t, d:1, c:0 }); });
+    var n = [];
+    w.n.forEach(function(r){ n.push(r); if (r.k === "t-12") n = n.concat(extra1); if (r.k === "t-c3") n = n.concat(extra2); });
+    return [{ no:w.no, t:w.t, typ:w.typ, n:n }, TOBE[1]];
+  }
+  function drawL30(){
+    var el = document.getElementById("fig-30"); el.innerHTML = "";
+    var W = f30 === "b1080" ? 1080 : f30 === "b2560" ? 2560 : 1728;
+    var o = { tab: f30 === "pv" ? "pv" : "send", fold: f30 === "fold" };
+    var keepT = TOBE; if (f30 === "long") TOBE = longTobe();
+    var html = withV({ cur: f30 === "un" ? "a-72" : V.cur, flt: f30 === "find" ? "find" : "none" }, function(){ return assignB(W, o); });
+    TOBE = keepT;
+    var keep = V.cur; el.appendChild(scr(W, html));
+    if (f30 === "long") { var pb = el.querySelectorAll(".trees .pb")[1], t21 = pb.querySelector('[data-k="t-21"]'); pb.scrollTop = t21.offsetTop - 40 - 90; }
+    el.querySelector(".gut").dataset.cur = f30 === "un" ? "a-72" : keep;
+    fit();
+    document.getElementById("cap-30").innerHTML = CAP30[f30];
+  }
+  function drawL3all(){
+    drawL30();
+    document.getElementById("fig-31").innerHTML = '<div class="real-cap">Trees 칸 · 1728에서 폭 약 1,120</div>'+withV({ flt: f31 }, function(){ return realBox(1120, 600, '<div style="flex:1;display:flex;min-width:0">'+treesArea(false).replace('<div class="trees"', '<div class="trees" style="flex:1;--gw:48px"')+'</div>'); });
+    document.getElementById("fig-32").innerHTML = '<div class="real-in"><div><div class="real-cap">펼친 오른쪽 칸 · 1728에서 폭 약 536 · Preview 탭에 마우스</div>'+realBox(536, 700, grow(rightB("send", 1728, { tip:"pv" })))+'</div><div><div class="real-cap">접음 <kbd>]</kbd> · 44px · Deleted에 마우스</div>'+realBox(44, 700, grow(rightB("send", 1728, { fold:true, tip:"Deleted" }))).replace("overflow:hidden", "overflow:visible")+'</div></div>';
+    document.getElementById("fig-33").innerHTML = '<div class="real-in"><div><div class="real-cap">커서 7.2.1 — 보낸 묶음</div>'+withV({ cur:"a-721" }, function(){ return realBox(536, 700, grow(rightB("send", 1728))); })+'</div><div><div class="real-cap">커서 7.2 — 안 보낸 묶음</div>'+withV({ cur:"a-72" }, function(){ return realBox(536, 700, grow(rightB("send", 1728))); })+'</div></div>';
+    document.getElementById("fig-34").innerHTML = '<div class="real-cap">Preview 탭 · '+({split:"위아래(기본)",asis:"As-is만 — As-is Tree 줄을 두 번 누른 경우",tobe:"To-be만 — To-be Tree 마디를 두 번 누른 경우"})[f34]+'</div>'+realBox(536, 760, grow(rightB("pv", 1728, { pv:f34 })));
+    var put = function(id, W, o){ var el = document.getElementById(id); el.innerHTML = ""; el.appendChild(scr(W, assignB(W, o))); };
+    put("fig-35", 1728, { float:true }); put("fig-36", 2560, { side:true }); put("fig-37", 1728, { sheet:f37 });
+    document.getElementById("cap-37").innerHTML = f37 === "xl" ? "<b>Result preview</b> — <kbd>Space</kbd>로 올린 시트. 여기서 <kbd>M</kbd>을 누르면 같은 시트가 Match 탭으로." : "<b>Match</b> — 시트의 둘째 탭. 시트가 닫혀 있어도 <kbd>M</kbd> 한 번이면 이 탭으로 열립니다. 행에 마우스를 올리면 As-is 줄 · To-be 마디가 짚힙니다.";
+    fit();
+  }
+  (function(){
+    document.getElementById("seg-30").appendChild(seg("보기", [["send","보낸 묶음"],["un","안 보낸 묶음"],["long","긴 To-be 문서"],["fold","오른쪽 접음"],["pv","Preview 탭"],["find","찾기 거름"],["b1080","1080"],["b2560","2560"]], f30, function(v){ f30 = v; drawL30(); }));
+    document.getElementById("seg-31").appendChild(seg("거름", [["none","없음"],["find","찾기"],["un","Unassigned 칩"]], f31, function(v){ f31 = v; drawL3all(); }));
+    var replay = function(slow){ var f = document.getElementById("fig-33"); f.style.setProperty("--slow", slow); f.querySelectorAll(".sec.late .orbs, .sec.late .slist").forEach(function(e){ e.style.animation = "none"; void e.offsetWidth; e.style.animation = ""; }); };
+    [["▶ 묶음 바꾸기 다시 보기", 1], ["▶ 느리게(×4)", 4]].forEach(function(b){ var rp = h("button", "replay", b[0]); rp.type = "button"; rp.addEventListener("click", function(){ replay(b[1]); }); document.getElementById("seg-33").appendChild(rp); });
+    document.getElementById("seg-34").appendChild(seg("보기", [["split","위아래"],["asis","As-is만"],["tobe","To-be만"]], f34, function(v){ f34 = v; drawL3all(); }));
+    document.getElementById("seg-37").appendChild(seg("탭", [["xl","Result preview · Space"],["match","Match · M"]], f37, function(v){ f37 = v; drawL3all(); }));
+  })();
+
+  // 장부 둘 · 기능 후보 36(따로 보던 고르기 판을 합침)
+  var LEDGER = [
+    ["open-b2","B2 · 지운 Seed 답 표시가 손질 뒤에 남음","As-is 손질로 묶음 · 줄이 사라지거나 옮겨질 때 '사람이 지운 Seed 답' 표시도 함께 옮기거나 지운다. 지금은 서버에 무해하지만, 지운 묶음을 손질로 합친 뒤 참고 매핑표를 다시 가져오면 그 자리에 Seed 답이 다시 들어갈 수 있습니다."],
+    ["open-a2","A2 · Template 씨앗에서 뺀 아이콘의 뺀 사람 · 날짜","관리 › Icons의 뺀 것 목록에서 Template에서 온 후보도 뺀 사람 · 날짜를 보인다. 지금은 묶음에서 온 후보만 보입니다. 누가 뺐는지 물을 일이 있으면 필요합니다."]
+  ];
+  var FEAT = [{"r": 1, "s": "Documents · Assign", "v1": "**Aux check** · **Missing text** 경고 — 경고 목록, **Show**로 원문 자리, **Mark checked**", "v2": "문서 줄에 **Missing text n** 칩(호버로 빠진 글 조각), Assign 원본 칸에서 그 자리, Export Remaining 항목(막지 않음) — 서버는 이미 `extractions.warnings`에 `missing_text`를 남기는데 화면이 안 그림"}, {"r": 2, "s": "Assign", "v1": "같은 글 모아 확정 — 같은 글 Unit을 한 번에 잇고 확정", "v2": "**Assign same-text groups…** — 추천 1위 섹션 안에 내용 줄이 모두 같은 글인 미배정 묶음을 창에서 보이고 체크 후 한 번에 보내기(Undo 한 번)"}, {"r": 3, "s": "Assign", "v1": "이어진 곳 보기 · 이동 — 간 곳 누르면 New 문장으로, 출처 칩 누르면 Old로", "v2": "묶음 칩 `→ 2.1`을 누르면 To-be Tree가 그 섹션으로 굴러가 펼침, 섹션 수를 누르면 그 섹션으로 간 묶음 목록 → 차례로 이동"}, {"r": 4, "s": "History", "v1": "`/history` — When · Kind · Change · Who, 종류 거름(Bundle · Documents · Decisions · AI · Review)", "v2": "`/bundles/{id}/history` — `bundle_events`를 읽는 표(보냄 · 손질 · 문서 · Export · Seed 가져오기, 사람 · 시각), 줄 누르면 그 묶음 Assign"}, {"r": 4.5, "s": "Overview", "v1": "**Activity** 카드 — 최근 기록, **View all** → History", "v2": "아래 History 화면의 최근 5줄을 Bundle 머리 줄 팝오버로"}, {"r": 5, "s": "Assign", "v1": "**Follow children…** — 번호 줄을 이으면 바로 아래 단계 줄들을 New 줄과 짝지은 판, 체크 후 한 번에", "v2": "묶음 `7.1` → `2.1`로 보내면 아직 안 보낸 `7.2` · `7.3` …을 번호 차례 · 글로 맞춘 To-be 섹션 짝 판 → 체크 후 한 번 저장(Undo 한 번)"}, {"r": 6, "s": "Assign", "v1": "같은 문장 찾기 `F`(고른 글로) · `Ctrl+F`, 문서마다 찾은 수", "v2": "`F` = 고른 묶음 첫 줄로 To-be 찾기 칸을 채우고 섹션 글까지 찾아 문서마다 수(지금 `/`는 제목 · 첫 줄만)"}, {"r": 7, "s": "Assign", "v1": "**Checks** — Numbers differ · Units differ · Negation differs", "v2": "**Compare** 두 단과 **Current targets** 칩에 `Numbers differ` · `Units differ` · `Negation differs`(서버 판정 한 곳, Change summary 쓸 때 도움)"}, {"r": 8, "s": "New documents", "v1": "칸 상태 막대 \"7 of 17 sections filled\"", "v2": "To-be 문서 머리 · Tree에 \"묶음을 받은 섹션 m / n\" 막대(섹션 수 `assign-node-\u003cid>-count`는 이미 있음)"}, {"r": 8.5, "s": "Assign", "v1": "**New without source** 탭 · **Mark as new**", "v2": "To-be Tree 거름 **No group yet**(받은 묶음 0인 섹션만) — 빠뜨린 배정 · 새 내용 찾기"}, {"r": 9, "s": "Map", "v1": "**Becomes** — 그 Old 문서가 바뀔 New 문서", "v2": "Documents As-is 줄에 `→ WI-0201 +1`(그 문서의 묶음이 간 To-be 문서, 배정에서 읽을 때 계산)"}, {"r": 10, "s": "Assign · 다듬기", "v1": "New 구역 숨기기(**Hide this section** · **Unhide**)", "v2": "To-be Tree 마디 메뉴 **Hide section** → 추천 후보에서 빼고 Tree에서 접어 흐리게(문서 정보 · 개정 이력 섹션 등)"}, {"r": 11, "s": "Assign", "v1": "1수준 제목 **Excluded (heading)** — 아무도 안 정하면 진행 수에서 뺌", "v2": "제목 줄뿐인 묶음(`1 Purpose`)에 **Heading only** 칩, Unassigned · 남은 일에서 빼고 Excel 행은 비움"}, {"r": 11.5, "s": "Assign", "v1": "**Hold**(`Shift+H`, 사유 적고 미루기)", "v2": "묶음 **Later** 표시 + 메모 한 줄(매핑이 아닌 별도 사람 표시) → 거름 **Later** · Export Remaining 항목"}, {"r": 12, "s": "Outputs", "v1": "`Tracking` 시트 — 같은 행에 Unit ID · Location · AI suggestion · Status · Confirmed by · at", "v2": "Excel 둘째 시트 `Tracking` — 같은 행에 묶음 열쇠 · 고른 길(ai · recommended · human · seed) · 저장한 사람 · 시각 · Same text 판정(`sheet_model.py`에 `tracking` 띠 색은 남아 있음)"}, {"r": 13, "s": "Outputs", "v1": "**B · Flow** — Old 문서 → New 문서 줄 수 흐름도 · Excel `B Flow`", "v2": "Export 시트 탭 **Flow** — As-is 문서 × To-be 문서 묶음 수 표(+ 간단한 흐름 그림), Excel 시트 하나 더"}, {"r": 14, "s": "Assign", "v1": "끌어서 잇기(Old 조각을 New 문장 위에 놓기)", "v2": "왼쪽 묶음 줄(여럿 고름 포함)을 오른쪽 To-be 마디에 끌어 놓으면 보내기"}, {"r": 15, "s": "공통 · 상단 바", "v1": "**Mark as test data** → 상단 바 **Synthetic data** 표지, 합성 · 실제 Bundle을 지도에서 가름", "v2": "Edit bundle 창에 **Test bundle** 켜기 → 머리 줄 표지, AI 예시(`mapping_examples`) · 추천 점검 · 아이콘 후보에서 빼기"}, {"r": 16, "s": "Assign · 다듬기", "v1": "**Body starts here** — 그 줄 앞을 한 번에 앞부분으로", "v2": "줄 메뉴 **Noise before this line**(문서 처음부터 그 줄 앞까지 **Mark as noise** 한 번, Undo 한 번) — 서버 `find_body_starts`는 이미 있음"}, {"r": 17, "s": "Overview", "v1": "**AI job** 카드 — 종류별 수, **Cancel jobs** · **Retry failed**", "v2": "상단 바 **AI jobs** 목록의 Section ranking 줄에 **Retry failed** · **Cancel**, 끝나면 토스트"}, {"r": 17.5, "s": "Assign", "v1": "**Take AI suggestions** — 종류별 한꺼번에 받기", "v2": "상단 바 AI jobs에서 **Take AI first picks…** — AI 1순위가 있는 미배정 묶음을 미리 보고 체크해 한 번에(사람이 누른 저장, origin `ai`)"}, {"r": 18, "s": "Assign", "v1": "다시 하기 `Ctrl+Shift+Z`", "v2": "이 화면을 연 동안의 **Redo**(되돌린 저장을 다시 보냄)"}, {"r": 18.5, "s": "Assign", "v1": "글쇠 `U`(배정 취소) · `R`(Remark) · `Shift+L`(언어)", "v2": "`lib/assign-keys.ts` 표에 Clear · Extra justification 펼치기 · 언어 글쇠 더하기"}, {"r": 19, "s": "Assign", "v1": "`Space` 미리보기 시트 — 결과 미리보기 탭", "v2": "가운데 판에 고른 묶음의 Excel 행 미리보기(Export와 같은 서버 행 함수)"}, {"r": 20, "s": "Documents", "v1": "**Download**(원본 파일 내려받기)", "v2": "문서 줄 끝 **Download**(구성원만) — API `GET /documents/{id}/file`은 있고 단추는 원본 창 오류 때뿐"}, {"r": 21, "s": "Documents", "v1": "올리기 창 하나에 Old · New 함께, 파일 이름 번호로 쪽을 먼저 나누고 **Old** · **New** 단추 · 끌기로 바꾸기, 화면 아무 데나 놓기", "v2": "Documents 화면 전체를 놓는 곳으로 — 파일 이름(`WI-` · `SOP-`)과 Template 점수로 As-is · To-be 칸을 먼저 나눠 보이고 한 번에 올리기(지금은 칸마다 상자)"}, {"r": 22, "s": "Assign", "v1": "`Ctrl`+휠 문서 확대 · 두 문서 사이 세로선 끌어 폭, 기억", "v2": "세 칸 경계 끌어 폭 바꾸기 · 브라우저에 기억"}, {"r": 23, "s": "Assign", "v1": "**Tables** 탭 · 본문 표 **Collapse**", "v2": "As-is 거름에 **Tables**(표 줄이 든 묶음만)"}, {"r": 23.1, "s": "문장 다듬기", "v1": "**Split by sentence**(`Shift+S`) — 문장 끝마다 한 번에", "v2": "줄 메뉴 **Split by sentence**(줄 단위 배정이 필요할 때)"}, {"r": 23.2, "s": "Documents", "v1": "AI가 못 찾은 번호 · 버전을 제안 칩으로", "v2": "파일 이름 · 첫 장에서 못 찾은 번호 · 판만 사내 AI 제안 칩(눌러야 저장)"}, {"r": 23.3, "s": "New documents", "v1": "WI가 SOP 참조 줄로 그 SOP 아래 들어감(**Linked by reference**)", "v2": "오른쪽 To-be Tree에서 WI를 참조한 SOP 아래로 묶어 보이기"}, {"r": 23.4, "s": "계정 · 관리", "v1": "**Same-text exclusions** — 같은 글 제안에서 뺄 문구", "v2": "**Admin › Same-text exclusions** — 그 문구만 든 줄은 **Same text** 판정 · Text 추천에서 빼기(`normalize_stop_phrase` · `is_identity_too_weak`는 옮겨 두었으나 부르는 곳 없음)"}, {"r": 24, "s": "설명서", "v1": "**문제 해결** 표 · 알아 둘 한계 · 용어 · 단축키 모아 보기", "v2": "v2 설명서에 `#faq`(Bundle이 안 보임 · Rejected · 409 · AI 꺼짐) · `#terms`(Bundle · 번호 묶음 · 섹션 · 물려받기 · Same text) 조각"}, {"r": 25, "s": "Map", "v1": "**Not in any Bundle** · 남의 Bundle에 있는 같은 문서", "v2": "As-is 줄에 \"이 번호는 다른 Bundle BND-00xx에도 있음\" 칩(번호 · 제목만)"}, {"r": 25.1, "s": "연습 화면", "v1": "`/practice` — 실제 Assign 위 코치 말풍선 과제 14개, 서버에 안 감", "v2": "시드 합성 Bundle의 Assign 위 과제 6개(묶음 고르기 → `1`·`2`·`3` → Tree 두 번 누르기 → **Also to…** → `D`·`N` → `Ctrl+Z`), 가짜 서버 기록"}, {"r": 25.2, "s": "Documents", "v1": "**EQUIS** 표시(Current · Check · Not in EQUIS), 정식 제목 잠금, **Use current number**, **Open in EQUIS**", "v2": "As-is 줄에 EQUIS 지금 판 칩 → Excel `Ver.` 확인, `Documents` 시트에 지금 번호 · 판"}];
+  function fkey(f){ return "f-" + String(f.r).replace(".", "_"); }
+  function md(t){ return esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>"); }
+  function goItem(host, key, tagText, title, sub, extra){
+    var it = h("div","go");
+    it.appendChild(h("span","t",'<span class="tag">'+tagText+'</span>'+title+(extra?' <span class="scr2">'+extra+'</span>':'')));
+    var s = h("div","seg"); [["go","진행"],["later","나중에"],["no","안 함"]].forEach(function(o){ var b = h("button",null,o[1]); b.type = "button"; b.id = "p-"+key+"-"+o[0]; b.dataset.v = o[0]; b.setAttribute("aria-pressed","false"); b.addEventListener("click", function(){ save(key, { choice: (state[key]||{}).choice === o[0] ? null : o[0] }); }); s.appendChild(b); });
+    it.appendChild(s); it.appendChild(h("span","s",sub)); host.appendChild(it);
+  }
+  (function(){
+    var lh = document.getElementById("ledgerlist");
+    LEDGER.forEach(function(g){ goItem(lh, "go-"+g[0], g[0].slice(5).toUpperCase(), esc(g[1].split(" · ").slice(1).join(" · ")), esc(g[2])); });
+    var TIERS = [["먼저 할 만한 것 — 매일 쓰고 품이 적다", function(r){ return r <= 8.5; }, true],["다음 — 쓸모는 뚜렷하고 품이 중간", function(r){ return r > 8.5 && r <= 16; }, false],["수요를 보고 — 작거나 쓰는 사람이 적다", function(r){ return r > 16 && r < 25; }, false],["명세가 뺀 기능 — 들이려면 그 결정을 바꿈", function(r){ return r >= 25; }, false]];
+    var fl = document.getElementById("featlist");
+    TIERS.forEach(function(t){
+      var list = FEAT.filter(function(f){ return t[1](f.r); });
+      var det = h("details","ftier"); if (t[2]) det.open = true;
+      det.appendChild(h("summary", null, esc(t[0]) + ' <span class="note">(' + list.length + ')</span>'));
+      var gl = h("div","golist");
+      list.forEach(function(f){ goItem(gl, fkey(f), String(f.r), md(f.v2), "v1: " + md(f.v1), esc(f.s)); });
+      det.appendChild(gl); fl.appendChild(det);
+    });
+  })();
+
+  // 호버 목록
+  (function(){
+    var gl = document.getElementById("hoverlist");
+    HOVER.forEach(function(g){
+      var key = "go-"+g[0]; var it = h("div","go");
+      it.appendChild(h("span","t",'<span class="tag">'+g[0]+'</span>'+esc(g[1])));
+      var s = h("div","seg"); [["go","진행"],["later","나중에"],["no","안 함"]].forEach(function(o){ var b = h("button",null,o[1]); b.type = "button"; b.id = "p-"+key+"-"+o[0]; b.dataset.v = o[0]; b.setAttribute("aria-pressed","false"); b.addEventListener("click", function(){ save(key, { choice: (state[key]||{}).choice === o[0] ? null : o[0] }); }); s.appendChild(b); });
+      it.appendChild(s); it.appendChild(h("span","s",esc(g[2]))); gl.appendChild(it);
+    });
+  })();
+
+  // 층 4
+  var l4 = { w:1728, mode:"b" }, l4host, l4cap;
+  var L4O = { b:{}, fold:{ fold:true }, pv:{ tab:"pv" }, float:{ float:true }, side:{ side:true }, sheet:{ sheet:"xl" }, match:{ sheet:"match" }, find:{} };
+  (function(){
+    var c = card("d-l4", '<span class="d-tag">층 4 · 보기만</span><span class="d-title">Assign — 1080 · 1280 · 1728 · 1920 · 2560</span>');
+    var st = h("div","stage");
+    st.appendChild(seg("폭", [[1080,"1080 최소"],[1280,"1280"],[1728,"1728 16인치"],[1920,"1920 24인치"],[2560,"2560 27인치"]], l4.w, function(v){ l4.w = v; drawL4(); }));
+    st.appendChild(seg("보기", [["now","지금"],["b","기본"],["find","찾기"],["fold","오른쪽 접음"],["pv","Preview 탭"],["float","Preview 떠 있음"],["side","Preview 옆 칸"],["sheet","Result preview"],["match","Match"]], l4.mode, function(v){ l4.mode = v; drawL4(); }));
+    l4host = h("div"); st.appendChild(l4host); l4cap = h("p","cap"); st.appendChild(l4cap);
+    c.appendChild(st);
+  })();
+  function drawL4(){
+    l4host.innerHTML = "";
+    if (l4.mode === "now") { l4host.appendChild(scr(l4.w, assignNow(l4.w, false))); fit(); l4cap.innerHTML = "<b>"+l4.w+" · 지금</b> — 세 칸 거의 같은 폭, 머리 위 세 줄(제목 · 정당화 · 통계 알약 + 알림)이 약 170px."+(l4.w < 1366 ? " 좁은 폭에서는 알림 줄이 두 줄로 넘어갑니다." : ""); return; }
+    var html = withV({ flt: l4.mode === "find" ? "find" : "none" }, function(){ return assignB(l4.w, L4O[l4.mode]); });
+    l4host.appendChild(scr(l4.w, html)); fit();
+    var z = (V.big === "step" && l4.w >= 2240) ? 14/13 : 1, avail = Math.round(l4.w/z) - (slim(l4.w) ? 48 : 72);
+    var side = l4.mode === "side" && l4.w >= 2240, fold = l4.mode === "fold";
+    var tr, rp, sp = 0;
+    if (fold) { tr = avail - 44; rp = 44; }
+    else if (slim(l4.w)) { avail -= 7; var f = avail / 2.95; tr = Math.max(560, f*2); rp = Math.max(320, avail - tr); }
+    else { avail -= 7; var tot = side ? 4.3 : 3.1, f2 = avail / tot; tr = Math.max(640, f2*2.1); rp = Math.max(360, f2); sp = side ? Math.max(560, avail - tr - rp) : 0; }
+    var gw = slim(l4.w) ? 26 : 38, one = Math.round((tr - gw) / 2);
+    l4cap.innerHTML = "<b>"+l4.w+"</b> — 칸 폭(그림 px) Tree 하나 약 "+one+" · 선 띠 "+gw+(fold?"":" · 경계 7")+" · 오른쪽 "+Math.round(rp)+(fold?"(접음)":" — 끌어서 360~720")+(side?" · Preview 옆 칸 "+Math.round(sp):"")+(slim(l4.w)?" · <b>좁은 모드</b>(레일 48)":"")+(l4.mode==="side" && l4.w < 2240 ? " · <b>옆 칸은 2240 이상에서만</b> — 이 폭에서는 ▥가 흐리고 탭으로 봅니다":"")+(z > 1 ? " · 글자 한 단계 키움":"")+(l4.w < 1500 ? " · 띠 단추는 그림 + 단축키(이름은 툴팁)":"");
+  }
+
+  // 층 5
+  var SCREENS = [
+    { key:"docs", t:"Documents", fn:documentsApp, cap:"문서 줄 = 두 줄(번호 · 제목 / 파일 이름 · Template 같은 덧붙임). <b>Plant · Instrument는 열을 고정</b>해 파일 이름이 길어도 같은 자리(SOP-MFE-00143 줄). 머리에 <i>optional</i>, 빈 칸은 흐린 “+ Plant”라 꼭 채울 칸으로 보이지 않습니다 — 주황 경고도 뺐습니다. 마우스를 올리면 테두리 + ▾ + 손 모양(첫 줄 Plant), 누르면 고르기. 칸 전체가 놓는 자리, 위 띠에 Go to Assign." },
+    { key:"export", t:"Export", fn:exportApp, cap:"남은 일 = 층 2 줄(할 일 동사 링크가 오른쪽 칩 자리). 시트 탭 · 범례 · Download는 표 위 띠에 붙습니다." },
+    { key:"icons", t:"Icons", fn:iconsApp, cap:"<b>이름 칸은 평소 글만</b>(테두리 없음, 빈 칸은 흐린 “Name this icon”). <b>마우스를 올리면</b> 테두리 + 연필 + 글자 커서(Caution 줄), <b>누르면</b> 바로 고치기(첫 줄 — 파란 테). Enter = 저장하고 다음 이름으로, Esc = 되돌림. 같은 편집 칸을 Documents의 Plant · Instrument에도 씁니다." },
+    { key:"bundles", t:"Bundle 목록", fn:bundlesApp, cap:"<b>카드형이 기본</b>(말씀대로) — 번호 · 언어 · 내 역할 / 제목 두 줄 / 진행 막대와 수 · 문서 수 / 멤버 이름 · 바꾼 날. 카드 폭 최소 320px로 폭에 맞춰 칸 수가 늘고(1280 셋 · 1920 다섯), 1920에서 멈춥니다. 머리 오른쪽 ▦ / ☰로 목록형(한 줄 36px)을 고를 수 있고 고른 것을 기억합니다. 이름 앞 머리글자 원은 넣지 않았습니다." }
+  ];
+  var l5 = { w:1728, s:"bundles" }, l5host, l5cap;
+  (function(){
+    var c = card("d-l5", '<span class="d-tag">층 5 · 보기만</span><span class="d-title">다른 화면 다섯 폭</span>');
+    var st = h("div","stage");
+    st.appendChild(seg("화면", SCREENS.map(function(s){ return [s.key, s.t]; }), l5.s, function(v){ l5.s = v; drawL5(); }));
+    st.appendChild(seg("폭", [[1080,"1080"],[1280,"1280"],[1728,"1728"],[1920,"1920"],[2560,"2560"]], l5.w, function(v){ l5.w = v; drawL5(); }));
+    l5host = h("div"); st.appendChild(l5host); l5cap = h("p","cap"); st.appendChild(l5cap);
+    c.appendChild(st);
+  })();
+  function drawL5(){ var s = SCREENS.filter(function(x){ return x.key === l5.s; })[0]; l5host.innerHTML = ""; l5host.appendChild(scr(l5.w, s.fn(l5.w))); l5cap.innerHTML = "<b>"+s.t+"</b> — "+s.cap; fit(); }
+
+  function redraw(){ drawAnatomy(); drawStates(); drawL2(); drawL3all(); drawL4(); drawL5(); }
+  drawSizes(); redraw(); setTimeout(fit, 300);
+
+  /* ---------------- 저장 ---------------- */
+  function allKeys(){ return DEC.map(function(d){ return d.key; }).concat(HOVER.map(function(g){ return "go-"+g[0]; })).concat(LEDGER.map(function(g){ return "go-"+g[0]; })).concat(FEAT.map(function(f){ return fkey(f); })); }
+  function paint(key){ var v = state[key] || {}; document.querySelectorAll('[id^="p-'+key+'-"]').forEach(function(b){ b.setAttribute("aria-pressed", b.dataset.v === v.choice ? "true" : "false"); }); var ta = document.getElementById("note-"+key); if (ta && typeof v.note === "string" && document.activeElement !== ta) ta.value = v.note; }
+  function updateCount(){ if (!db) return; var keys = allKeys(); var done = keys.filter(function(k){ return (state[k]||{}).choice; }).length; countEl.textContent = "고름 " + done + " / " + keys.length + " — 누르면 바로 저장됩니다."; }
+  function save(key, patch){
+    if (!db) { countEl.textContent = "저장소에 연결되지 않았습니다. 세션에 말씀해 주세요."; return; }
+    var next = Object.assign({}, state[key] || {}, patch, { at: new Date().toISOString() });
+    state[key] = next; paint(key); updateCount();
+    db.doc("base/"+key).set(next).then(null, function(){ countEl.textContent = "저장 실패 — 다시 눌러 주세요."; });
+  }
+  var dir = document.getElementById("note-direction");
+  dir.addEventListener("input", function(){ clearTimeout(timers.direction); timers.direction = setTimeout(function(){ save("direction", { note: dir.value }); }, 800); });
+  var wait = setTimeout(function(){ if (!db) countEl.textContent = "저장소에 연결하지 못했습니다. 세션에 말씀해 주세요."; }, 10000);
+  if (window.claude && window.claude.use) {
+    window.claude.use("db").then(function(d){
+      clearTimeout(wait);
+      if (!d) { countEl.textContent = "이 보기에서는 저장할 수 없습니다. 로그인한 claude.ai에서 열어 주세요."; return; }
+      db = d; updateCount();
+      db.collection("base").onSnapshot(function(snap){ snap.docs.forEach(function(s){ state[s.id] = s.data() || {}; if (s.id === "direction") { if (document.activeElement !== dir && typeof state.direction.note === "string") dir.value = state.direction.note; } else paint(s.id); }); updateCount(); }, function(){ countEl.textContent = "저장소를 읽지 못했습니다. 다시 열어 주세요."; });
+    }, function(){ clearTimeout(wait); countEl.textContent = "저장소에 연결하지 못했습니다."; });
+  } else { clearTimeout(wait); countEl.textContent = "이 보기에서는 저장할 수 없습니다."; }
+})();
+</script>
+</body></html>
