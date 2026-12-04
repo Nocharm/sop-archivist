@@ -60,6 +60,7 @@ import {
   listPickSources,
   moveCursor,
   isPickedForSubject,
+  pickAlsoTarget,
   pickAssignTarget,
   pickGroup,
   pickRecommendPage,
@@ -339,9 +340,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         ? { nodeId: chosen.node_id, origin: getCandidateOrigin(chosen) }
         : mode === "set"
           ? pickAssignTarget({ candidates, isLoading: recommendations.isLoading, pickedNodeId, pickedForSubject })
-          : pickedNodeId === null
-            ? null
-            : { nodeId: pickedNodeId, origin: "human" as MappingOrigin };
+          : pickAlsoTarget(pickedNodeId, pickedForSubject);
     if (target === null) {
       // 추천을 받는 중이면 말없이 둔다 - 곧 후보가 오거나 나무에서 고를 수 있다
       if (!recommendations.isLoading) askForNode();
@@ -520,6 +519,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
           tobeDocuments={tobe}
           tobeFilter={tobeFilter}
           pickedNodeId={pickedNodeId}
+          canAlso={pickAlsoTarget(pickedNodeId, pickedForSubject) !== null}
           candidates={candidates}
           recommendFailed={recommendations.failed}
           recommendLoading={recommendations.isLoading}

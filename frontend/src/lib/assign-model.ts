@@ -637,6 +637,11 @@ export function pickAssignTarget({ candidates, isLoading, pickedNodeId, pickedFo
   return pickedNodeId === null ? null : { nodeId: pickedNodeId, origin: "human" };
 }
 
+/** Also(Ctrl+Enter)가 보낼 섹션 - 지금 고름에서 나무로 고른 것만. 앞 묶음에서 고른 섹션은 쓰지 않는다(1:다 대상이 엉뚱한 묶음에 붙는다). 없으면 null */
+export function pickAlsoTarget(pickedNodeId: number | null, pickedForSubject: boolean): { nodeId: number; origin: MappingOrigin } | null {
+  return pickedNodeId !== null && pickedForSubject ? { nodeId: pickedNodeId, origin: "human" } : null;
+}
+
 /** 추천 후보를 눌러 받은 출처(N12-R8) - 근거에 AI가 있으면 ai, 글자 겹침 · 앞 묶음뿐이면 recommended. 나무에서 고른 것은 human(부른 쪽) */
 export function getCandidateOrigin(candidate: RecommendCandidate): MappingOrigin {
   return candidate.basis.includes("ai") ? "ai" : "recommended";

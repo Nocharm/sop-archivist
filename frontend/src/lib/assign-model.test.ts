@@ -34,6 +34,7 @@ import {
   formatNodeLabelWithDoc,
   isPickedForSubject,
   keepVisiblePick,
+  pickAlsoTarget,
   pickAssignTarget,
   pickRecommendPage,
   getCandidateOrigin,
@@ -463,6 +464,14 @@ describe("section suggestions", () => {
     expect(pickRecommendPage(order, 101)).toEqual(order.slice(100, 200));
     expect(pickRecommendPage(order, 250)).toEqual(order.slice(200));
     expect(pickRecommendPage(order, 999)).toEqual([999]); // 거름에 가린 묶음이어도 그 묶음은 묻는다
+  });
+
+  it("Also uses only a section picked for the current pick", () => {
+    const picked = { ...EMPTY_PICK, cursor: 101, anchor: 101, groups: [101] };
+    const moved = { ...EMPTY_PICK, cursor: 103, anchor: 103, groups: [103] };
+    expect(pickAlsoTarget(3, isPickedForSubject(picked, 101))).toEqual({ nodeId: 3, origin: "human" });
+    expect(pickAlsoTarget(3, isPickedForSubject(moved, 101))).toBeNull();
+    expect(pickAlsoTarget(null, true)).toBeNull();
   });
 
   it("sends Enter to the section picked for this pick, else the first suggestion, else the section picked before", () => {

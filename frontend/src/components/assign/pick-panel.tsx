@@ -36,6 +36,8 @@ interface PickPanelProps {
   /** 고른 To-be 문서(비어 있으면 전부) */
   tobeFilter: readonly string[];
   pickedNodeId: number | null;
+  /** Also가 보낼 섹션이 있다(지금 고름에서 고른 것) */
+  canAlso: boolean;
   candidates: readonly RecommendCandidate[];
   /** 추천을 받지 못했다 - 나무에서 고르는 길은 그대로 돈다 */
   recommendFailed: boolean;
@@ -138,7 +140,7 @@ export function PickPanel(props: PickPanelProps) {
                   {t("assign.assign")}
                   <kbd>{formatAssignKey("assign")}</kbd>
                 </button>
-                <button type="button" className="btn" disabled={pickedNodeId === null} data-testid="assign-do-also" onClick={props.onAlso}>
+                <button type="button" className="btn" disabled={!props.canAlso} data-testid="assign-do-also" onClick={props.onAlso}>
                   <Plus size={14} strokeWidth={1.5} aria-hidden />
                   {t("assign.also")}
                   <kbd>{formatAssignKey("also")}</kbd>
