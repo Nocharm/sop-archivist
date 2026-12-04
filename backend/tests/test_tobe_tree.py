@@ -1,12 +1,15 @@
 """To-be 섹션 나무 읽기(순수) — WI 행 규칙(N4-T1) · 세트 언어(T2) · 조항 판정(T3) · 섹션 찾기와 섹션 글(T4) · 라벨 꼴(R9)."""
 
 import random
+from dataclasses import replace
 
 import pytest
 
 from app.sop import tobe_tree
 from app.sop.constants import TOBE_LEVELS, TOBE_LINE_KINDS
+from app.sop.doc_meta import detect_language_layout
 from app.sop.extract.docx_reader import read_docx
+from app.sop.segment import RULE_PARAGRAPH
 from app.sop.tobe_tree import (
     CLAUSE_READER,
     WI_READER,
@@ -20,6 +23,7 @@ from app.sop.tobe_tree import (
     list_subtree_nodes,
     pick_tree_reader,
 )
+from scripts import synthetic_tobe
 from tests.docx_factory import (
     TINY_PNG,
     build_docx,
@@ -405,6 +409,104 @@ def test_a_node_only_in_the_second_set_sits_after_its_sibling_of_that_set() -> N
     assert _paths(tree) == ["ch1", "ch1/1.1", "ch1/1.1/A", "ch1/1.2", "ch2", "ch2/A"]
     assert [node.order_index for node in tree.nodes] == list(range(6))
     assert (_node(tree, "ch2").title_ko, _node(tree, "ch2").title_en) == ("", "Extra")
+
+
+# 두 반쪽은 서로 다른 언어다(수정안 B1) — 같은 언어로 읽히면 국문 섹션이 영문 섹션과 합쳐지지 못해 `#2`와 경고가 생긴다
+
+
+def _read_synthetic(data: bytes) -> TreeDraft:
+    """업로드와 같은 길 — 문서 전체의 언어 배치를 잰 뒤 나무를 만든다."""
+    result = read_docx(data, LIMITS)
+    layout = detect_language_layout(
+        result.blocks, has_language_halves=result.has_language_halves, rule=RULE_PARAGRAPH, split_lines=True
+    )
+    return build_tobe_tree(result, layout)
+
+
+_PLANT_ROWS = tuple(("Site 1", f"Plant {name}", "QA Laboratory", "Instrument X") for name in "ABCDEFGHIJ")
+ENGLISH_HEAVY_SOP = synthetic_tobe.SopSpec(
+    doc_no="SOP-QA-0105", version="1.0", title_ko="저울 사용", title_en="Balance use",
+    sections=(
+        synthetic_tobe.SopSection(1, "Purpose", "Purpose", ("This procedure describes how to weigh a sample.",), ("이 절차는 시료의 무게를 재는 방법을 정한다.",)),
+        synthetic_tobe.SopSection(
+            1, "Scope", "Scope", ("In Scope: weighing in the plants below.",), ("In Scope: 아래 공장의 무게 재기.",),
+            (synthetic_tobe.SopTable(("Site", "Building", "Functional Unit", "Product"), _PLANT_ROWS, _PLANT_ROWS),),
+        ),
+        synthetic_tobe.SopSection(1, "Procedures", "Procedures", ("Follow the steps below.",), ("아래 절차를 따른다.",)),
+        synthetic_tobe.SopSection(2, "Procedure 1", "절차 1", ("Prepare the balance.",), ("저울을 준비한다.",)),
+        synthetic_tobe.SopSection(3, "Leveling", "수평 맞추기", ("Center the level bubble.",), ("수평 기포를 가운데에 맞춘다.",)),
+    ),
+)
+
+
+def test_sop_korean_half_full_of_english_table_cells_is_still_the_korean_set() -> None:
+    # 국문 반쪽의 적용 범위 표(Site · Building · Functional Unit · Product)와 공장 이름이 영어라 줄 다수결은 두 반쪽 모두 en이다
+    # (영문 반쪽 영 51 : 한 0, 국문 반쪽 한 7 : 영 44) — 한국어 줄 비율이 큰 반쪽이 ko다
+    tree = _read_synthetic(synthetic_tobe.build_sop(ENGLISH_HEAVY_SOP))
+
+    assert _paths(tree) == ["1", "2", "3", "3.1", "3.1.1", "part:app1"]
+    assert tree.warnings == ()
+    assert (_node(tree, "3.1").title_en, _node(tree, "3.1").title_ko) == ("Procedure 1", "절차 1")
+    assert _lines(tree, "1") == [
+        ("en", "sentence", "This procedure describes how to weigh a sample."), ("ko", "sentence", "이 절차는 시료의 무게를 재는 방법을 정한다."),
+    ]
+    scope_langs = [lang for lang, kind, text in _lines(tree, "2") if text == "Plant A"]
+    assert scope_langs == ["en", "ko"]  # 국문 반쪽의 영어 칸도 국문 세트의 줄이다
+    assert {lang for lang, _, text in _lines(tree, "part:app1") if "확인" in text} == {"ko"}
+
+
+def test_wi_english_half_with_korean_step_styles_follows_its_text() -> None:
+    # 국문 표를 복사해 만든 영문 Chapter 표 — 단계 칸에도 [Kor] 스타일이 붙어 있다. WI 세트 언어는 글이 먼저다
+    spec = replace(synthetic_tobe.TOBE_WI_SPEC, step_style_lang="ko")
+
+    tree = _read_synthetic(synthetic_tobe.build_wi(spec))
+
+    assert not any("#" in path for path in _paths(tree))
+    assert tree.warnings == ()
+    assert (_node(tree, "ch1/1.1").title_ko, _node(tree, "ch1/1.1").title_en) == ("저울 수평 확인", "Check the balance level")
+    assert _lines(tree, "ch1/1.1/B") == [("ko", "cell", "바람막이 문을 닫는다."), ("en", "cell", "Close the draft shield doors.")]
+    assert _lines(tree, "part:app1")[0] == ("ko", "sentence", "점검 결과를 아래 표에 적는다.")
+
+
+def test_wi_korean_half_full_of_english_cells_is_still_the_korean_set() -> None:
+    # 두 반쪽이 글로 같은 언어(en)가 되면 한국어 줄 비율이 큰 반쪽이 ko다 — 스타일 꼬리가 없어도
+    english = [make_row([letter, text]) for letter, text in zip("ABCD", ("Instrument X", "Maker X", "Model 7", "pH 7.0 buffer"), strict=True)]
+    body = _two_sets([_step("저울 준비"), *english], [_step("Balance", num=EN), *english])
+
+    tree = _tree(body)
+
+    assert _paths(tree) == ["ch1", "ch1/1.1", "ch1/1.1/A", "ch1/1.1/B", "ch1/1.1/C", "ch1/1.1/D"]
+    assert tree.warnings == ()
+    assert (_node(tree, "ch1/1.1").title_ko, _node(tree, "ch1/1.1").title_en) == ("저울 준비", "Balance")
+    assert _lines(tree, "ch1/1.1/A") == [("ko", "cell", "Instrument X"), ("en", "cell", "Instrument X")]
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "expected"),
+    [
+        ((["en"] * 3, ["ko"]), (["en"] * 3, ["en"]), ("ko", "en")),  # 같은 언어에 비율도 같으면(0 · 0) 스타일 꼬리로 가른다
+        ((["en"] * 3, ["en"]), (["en"] * 3, ["en"]), ("en", "en")),  # 꼬리로도 못 가르면 그대로(`#2` · 경고가 남는다)
+        ((["en"] * 3, ["ko"]), (["en"] * 3, []), ("ko", "en")),  # 비율이 같고 한쪽에만 꼬리 — 그쪽이 꼬리, 다른 쪽은 반대
+        (([None], []), (["ko", "en", "en"], []), ("ko", "en")),  # 한쪽이 글로도 꼬리로도 못 정하면 다른 쪽의 반대
+        (([None], ["en"]), (["ko"], ["ko"]), ("en", "ko")),  # 글로 못 정한 쪽은 꼬리로
+        (([None], []), ([None], []), ("ko", "ko")),  # 둘 다 못 정하면 문서 첫 언어
+    ],
+)
+def test_set_language_of_two_halves_falls_back_in_order(
+    first: tuple[list[str | None], list[str]], second: tuple[list[str | None], list[str]], expected: tuple[str, str],
+) -> None:
+    votes = {0: tobe_tree._SetVotes(*first), 1: tobe_tree._SetVotes(*second)}
+
+    langs = tobe_tree._pick_set_langs(votes, [(0, 1)], "ko")
+
+    assert (langs[0], langs[1]) == expected
+
+
+def test_set_language_without_a_pair_keeps_the_style_tail_first() -> None:
+    # 한 언어 문서 · 짝 없는 Chapter 표는 지금까지처럼 스타일 꼬리가 먼저다
+    votes = {0: tobe_tree._SetVotes(["en", "en"], ["ko"]), 1: tobe_tree._SetVotes(["en"], [])}
+
+    assert tobe_tree._pick_set_langs(votes, [], "ko") == {0: "ko", 1: "en"}
 
 
 # --- 조항 판정 (N4-T3) ---
