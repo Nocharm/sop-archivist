@@ -73,9 +73,11 @@ AI_KIND_SECTION_RANK, AI_KIND_RANK_EVAL = AI_JOB_KINDS
 # 작업 상태 — queued → running → done | failed | stale(입력이 바뀌어 쓰지 않음) | cancelled(묶음이 지워짐 등)
 AI_JOB_STATUSES = ("queued", "running", "done", "failed", "stale", "cancelled")
 AI_ACTIVE_STATUSES = ("queued", "running")
-# 꺼내는 순서(작을수록 먼저) — 사람이 고른 묶음이 든 작업이 보이기만 하는 묶음의 미리 돌리기보다 먼저
+# 꺼내는 순서(작을수록 먼저) — 사람이 고른 묶음이 든 작업이 보이기만 하는 묶음의 미리 돌리기보다 먼저, 추천 점검(rank_eval)은 늘 맨 뒤
+# (점검 한 번이 1,000작업까지 쌓여도 뒤에 온 사람의 작업이 먼저 돈다 — 수정안 B4). 칸에 CHECK가 없어 값만 더한다
 AI_PRIORITY_USER = 1
 AI_PRIORITY_BACKGROUND = 5
+AI_PRIORITY_EVAL = 9
 # 예시(mapping_examples)가 어디서 왔는지 — bundle(보통 묶음의 확정 매핑) · seed(정답표 씨앗 묶음, N13)
 EXAMPLE_SOURCES = ("bundle", "seed")
 EXAMPLE_SOURCE_BUNDLE, EXAMPLE_SOURCE_SEED = EXAMPLE_SOURCES
