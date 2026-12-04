@@ -236,3 +236,7 @@
 ## 2026-12-04 — 후속 B3 — As-is 손질 판 · 되돌리기
 
 - 대기열이 손질의 `base_edit_id`를 줄에 설 때 고정하고 내 손질끼리만 이어받음(`advanceBases`), `asis_document` 409는 거절로(같은 판 대기 손질 `dropStaleBases`로 함께), bundle뿐인 409는 K1대로 이어 보냄. 서버 `begin_edit(only_own_last)`가 마지막 손질 주인을 판보다 먼저 봐 `undo_conflict` · `other_editor`. 검토 권함 둘(낡은 화면 Ctrl+Z가 기억을 잃음 · 줄줄이 거절) 반영.
+
+## 2026-12-04 — 후속 B5 — WI 합친 머리 칸 기기
+
+- `axis._read_tables`가 합친 머리(`_COMBINED_HEADER_RE`)를 머리로 보고 값을 `_split_maker_model` 한 곳에서 나눔 — 따로 칸일 때와 같은 (제조사, 모델) 쌍. 실제 값 모양은 이 맥에 없어 추정 규칙이고 회사 PC에서 확인.

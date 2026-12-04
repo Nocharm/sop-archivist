@@ -30,6 +30,8 @@ _FOLD_RE = re.compile(r"[\s\-_.]+")
 _BUILDING, _FUNCTIONAL_UNIT, _MANUFACTURER, _MODEL_NAME = "building", "functional unit", "manufacturer", "model name"
 # 표를 읽기 전에 DB에서 거를 글조각 — 이 조각이 든 칸의 표만 읽는다(큰 To-be 문서의 칸을 모두 끌어오지 않게). 판정은 아니고 상위 집합이다:
 # 구분 글자(`-` `_` `.` 공백)가 낱말 안에 없는 낱말만 쓰고, 실제 칸 판정은 `_read_tables`(normalize_axis_text) 하나가 한다
+# WI 장비 표의 합친 머리 칸 — `Manufacturer/Model`, `Manufacturer / Model`, `Manufacturer/ Model Name` (정규화한 글에 맞춘다)
+_COMBINED_HEADER_RE = re.compile(r"manufacturer ?/ ?model( name)?")
 _KEY_CELL_FRAGMENTS = (_BUILDING, _MANUFACTURER, "model")
 
 
@@ -94,12 +96,28 @@ def _is_empty_cell(text: str) -> bool:
     return normalize_axis_text(text) in _EMPTY_CELLS or text.strip().lower() in _EMPTY_CELLS
 
 
+def _split_maker_model(text: str) -> tuple[str, str]:
+    """합친 칸 값을 (제조사, 모델)로 — 줄바꿈이 있으면 첫 줄이 제조사 · 나머지가 모델, 없으면 `/`로 한 번, 그것도 없으면 값 전체가 모델(기기 이름 후보).
+
+    실제 값 모양은 사용자가 회사 PC에서 확인한다 — 어느 꼴이든 맞추기는 `제조사 모델` 이은 글로 보고 날값은 모델 쪽이라 따로 칸일 때와 같다.
+    """
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if len(lines) > 1:
+        return lines[0], " ".join(lines[1:])
+    one = lines[0] if lines else ""
+    if "/" in one and not _is_empty_cell(one):  # `N/A`는 자리표시이지 나눌 값이 아니다
+        maker, _, model = one.partition("/")
+        return maker.strip(), model.strip()
+    return "", one
+
+
 def _read_tables(cells: Sequence[TableCell]) -> _TableTexts:
     """표 칸에서 Building · Manufacturer · Model Name 값을 읽는다 — 표 안의 자리로 찾고 표 순번에 기대지 않는다.
 
     * WI 문서 정보 표: `Building` 칸이 든 행에서 그 오른쪽의 첫 값 칸(합쳐진 칸은 앞 칸이 비어 있어도 된다).
     * SOP 범위 표: 머리 행에 `Building`과 `Functional Unit`이 함께 있으면 그 열의 아래 행들.
-    * `Manufacturer` · `Model Name`이 함께 있는 머리 행 아래의 행들(Equipment information 표).
+    * `Manufacturer` · `Model Name`이 함께 있는 머리 행 아래의 행들(Equipment information 표). 한 칸으로 합친 머리(`Manufacturer/Model`)도 머리이고
+      그 열의 값은 `_split_maker_model`로 나눈다(실제 WI 모양).
     """
     by_table: dict[int, dict[int, list[TableCell]]] = {}
     for cell in cells:
@@ -108,25 +126,32 @@ def _read_tables(cells: Sequence[TableCell]) -> _TableTexts:
     instruments: list[tuple[str, str]] = []
     for rows in by_table.values():
         ordered = {row: sorted(row_cells, key=lambda item: item.col) for row, row_cells in sorted(rows.items())}
-        headers: list[tuple[int, int, int, int]] = []  # (행, Building 열, Manufacturer 열, Model Name 열), 없으면 -1
+        # (행, Building 열, Manufacturer 열, Model Name 열, 합친 열), 없으면 -1
+        headers: list[tuple[int, int, int, int, int]] = []
         for row, row_cells in ordered.items():
             names = {normalize_axis_text(cell.text): cell.col for cell in row_cells}
             if _BUILDING in names and _FUNCTIONAL_UNIT in names:
-                headers.append((row, names[_BUILDING], -1, -1))
+                headers.append((row, names[_BUILDING], -1, -1, -1))
             elif _MANUFACTURER in names and _MODEL_NAME in names:
-                headers.append((row, -1, names[_MANUFACTURER], names[_MODEL_NAME]))
+                headers.append((row, -1, names[_MANUFACTURER], names[_MODEL_NAME], -1))
+            elif combined := [col for text, col in names.items() if _COMBINED_HEADER_RE.fullmatch(text)]:
+                headers.append((row, -1, -1, -1, combined[0]))
             elif _BUILDING in names:
                 right = [cell for cell in row_cells if cell.col > names[_BUILDING] and not _is_empty_cell(cell.text)]
                 if right:
                     plants.append(right[0].text.strip())
-        for header_row, building_col, maker_col, model_col in headers:
+        for header_row, building_col, maker_col, model_col, combined_col in headers:
             for row, row_cells in ordered.items():
                 if row <= header_row:
                     continue
                 by_col = {cell.col: cell.text.strip() for cell in row_cells}
                 if building_col >= 0 and not _is_empty_cell(by_col.get(building_col, "")):
                     plants.append(by_col[building_col])
-                if model_col >= 0:
+                if combined_col >= 0:
+                    maker, model = _split_maker_model(by_col.get(combined_col, ""))
+                    if not (_is_empty_cell(maker) and _is_empty_cell(model)):
+                        instruments.append((maker, model))
+                elif model_col >= 0:
                     maker, model = by_col.get(maker_col, ""), by_col.get(model_col, "")
                     if not (_is_empty_cell(maker) and _is_empty_cell(model)):
                         instruments.append((maker, model))
