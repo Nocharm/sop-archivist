@@ -113,9 +113,11 @@ export function getKindSignature(data: RecentAiJobs | null, kind: string): strin
   return `${sum.queued}:${sum.running}:${sum.done}:${sum.failed}:${sum.stale}:${sum.cancelled}`;
 }
 
-/** 목록 한 줄이 여는 곳 - 추천 점검(rank_eval)은 관리 화면의 점검 탭(구성원이 아닌 묶음일 수 있다), 그 밖에는 그 묶음의 배정 화면 */
-export function getRequestHref(request: Pick<RecentAiRequest, "kind" | "bundle_id">): string {
-  return request.kind === "rank_eval" ? "/admin?tab=eval" : `/bundles/${request.bundle_id}/assign`;
+/** 목록 한 줄이 여는 곳 - 추천 점검(rank_eval)은 관리 화면의 점검 탭(구성원이 아닌 묶음일 수 있다), 그 밖에는 그 묶음의 배정 화면.
+ * 점검 탭을 열 수 없는 사람(canOpenEval=false - 탭의 권한이 없다)에게는 링크 없는 줄이다(null) */
+export function getRequestHref(request: Pick<RecentAiRequest, "kind" | "bundle_id">, canOpenEval: boolean): string | null {
+  if (request.kind === "rank_eval") return canOpenEval ? "/admin?tab=eval" : null;
+  return `/bundles/${request.bundle_id}/assign`;
 }
 
 /** 가장 많은 실패 코드 - 목록 한 줄에 이유 하나만 싣는다. 실패가 없으면 "" */

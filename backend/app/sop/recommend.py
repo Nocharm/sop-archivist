@@ -11,6 +11,7 @@ AI 보조 순위(N12)가 켜져 있으면(ai.runner.is_section_rank_on) 묶음�
 
 import asyncio
 import hashlib
+import weakref
 from collections import OrderedDict
 from collections.abc import Collection, Sequence
 from collections.abc import Mapping as ReadMapping
@@ -30,7 +31,7 @@ from app.sop.ai.runner import is_section_rank_on
 from app.sop.asis_groups import is_content_line, pick_visible_lines
 from app.sop.axis import filter_candidates_with_flag
 from app.sop.constants import AI_KIND_SECTION_RANK, ASIS_SIDE, SOURCE_LINE, TARGET_NODE, TOBE_SIDE
-from app.sop.examples import Example, find_examples, load_example_index, pick_group_lang
+from app.sop.examples import Example, find_examples, load_example_index_checked, pick_group_lang, wait_for_rebuild
 from app.sop.mapping_rules import MappingRow, SourceKey, SourceRef, index_rows, resolve_targets
 from app.sop.models import AiSuggestion, AsisGroup, AsisLine, Bundle, Document, Extraction, Mapping, TobeLine, TobeNode
 from app.sop.section_rank import (
@@ -403,7 +404,14 @@ async def _build_rank_inputs(
     session: AsyncSession, bundle: Bundle, ranked: _Ranked, *, wait_for_examples: bool, exclude_bundle: bool = False
 ) -> list[RankInput]:
     """묶음마다 AI 입력 — 예시는 그 묶음 자신의 확정을 빼고 찾는다. exclude_bundle이면 묶음째 뺀다(N13 점검 — 자기 답 보기 금지)."""
-    index = await load_example_index(session, wait=wait_for_examples)
+    return (await _build_rank_inputs_checked(session, bundle, ranked, wait_for_examples=wait_for_examples, exclude_bundle=exclude_bundle))[0]
+
+
+async def _build_rank_inputs_checked(
+    session: AsyncSession, bundle: Bundle, ranked: _Ranked, *, wait_for_examples: bool, exclude_bundle: bool = False
+) -> tuple[list[RankInput], bool]:
+    """_build_rank_inputs와 같고, 낡은 예시 색인으로 지은 입력(해시가 믿을 수 없다)인지를 함께 돌려준다."""
+    index, examples_stale = await load_example_index_checked(session, wait=wait_for_examples)
     inputs = []
     for job, found in zip(ranked.jobs, ranked.found, strict=True):
         lines = ranked.lines_of.get(job.group_id, [])
@@ -422,7 +430,7 @@ async def _build_rank_inputs(
             input_hash=compute_input_hash(job.text, candidates, [example.content for example in examples]),
             is_unassigned=_is_unassigned(job.group_id, document_id, lines, ranked.rows_by_source),
         ))
-    return inputs
+    return inputs, examples_stale
 
 
 async def load_rank_inputs(
@@ -444,6 +452,17 @@ async def _load_suggestions(session: AsyncSession, group_ids: Collection[int]) -
     return {suggestion.group_id: suggestion for suggestion in found}
 
 
+_SCHEDULE_LOCKS: "weakref.WeakValueDictionary[int, asyncio.Lock]" = weakref.WeakValueDictionary()
+
+
+def _get_schedule_lock(bundle_id: int) -> asyncio.Lock:
+    """묶음(Bundle)마다 하나인 작업 쌓기 잠금 — 쓰는 요청이 없으면 약한 참조라 사라진다."""
+    lock = _SCHEDULE_LOCKS.get(bundle_id)
+    if lock is None:
+        lock = _SCHEDULE_LOCKS[bundle_id] = asyncio.Lock()
+    return lock
+
+
 async def _schedule_ai(
     session: AsyncSession, bundle: Bundle, inputs: Sequence[RankInput], ready: Collection[int], *,
     login_id: str, focus_group_id: int | None, tobe_doc_ids: Collection[int],
@@ -456,32 +475,35 @@ async def _schedule_ai(
     wanted = [item for item in inputs if item.group_id not in ready and item.should_ask]
     if not wanted:
         return "ready"
-    job_state = await load_group_job_state(
-        session, bundle.id, AI_KIND_SECTION_RANK, [item.group_id for item in wanted],
-        failed_since=now() - timedelta(seconds=AI_FAILED_RETRY_SECONDS),
-    )
-    failed = job_state.recently_failed
-    to_queue = [item.group_id for item in wanted if item.group_id not in job_state.active and item.group_id not in failed]
-    if focus_group_id is not None and focus_group_id in job_state.queued_background:
-        await promote_jobs(session, [job_state.queued_background[focus_group_id]])
-    if to_queue:
-        at = to_queue.index(focus_group_id) if focus_group_id in to_queue else None
-        first = to_queue[at:at + GROUPS_PER_JOB] if at is not None else []
-        rest = [group_id for group_id in to_queue if group_id not in first]
-        enqueue_group_jobs(
-            session, bundle_id=bundle.id, kind=AI_KIND_SECTION_RANK, requested_by=login_id, first=first, rest=rest,
-            payload={"tobe_doc_ids": sorted(tobe_doc_ids)},
+    # 읽기(대기 · 실행 중인 작업)부터 커밋까지 묶음마다 하나씩 — 같은 묶음의 요청 둘이 "작업 없음"을 함께 읽고 둘 다 쌓지 않게(단일 워커라 프로세스 안 잠금이면 된다)
+    async with _get_schedule_lock(bundle.id):
+        job_state = await load_group_job_state(
+            session, bundle.id, AI_KIND_SECTION_RANK, [item.group_id for item in wanted],
+            failed_since=now() - timedelta(seconds=AI_FAILED_RETRY_SECONDS),
         )
-    if to_queue or any(item.group_id in job_state.active for item in wanted):
-        return "pending"
-    return "failed" if failed else "ready"
+        failed = job_state.recently_failed
+        to_queue = [item.group_id for item in wanted if item.group_id not in job_state.active and item.group_id not in failed]
+        if focus_group_id is not None and focus_group_id in job_state.queued_background:
+            await promote_jobs(session, [job_state.queued_background[focus_group_id]])
+        if to_queue:
+            at = to_queue.index(focus_group_id) if focus_group_id in to_queue else None
+            first = to_queue[at:at + GROUPS_PER_JOB] if at is not None else []
+            rest = [group_id for group_id in to_queue if group_id not in first]
+            enqueue_group_jobs(
+                session, bundle_id=bundle.id, kind=AI_KIND_SECTION_RANK, requested_by=login_id, first=first, rest=rest,
+                payload={"tobe_doc_ids": sorted(tobe_doc_ids)},
+            )
+        await session.commit()  # 잠금 안에서 커밋해야 다음 요청이 쌓인 작업을 본다(쓴 것은 작업 행뿐 — 라우터의 커밋은 빈 커밋이 된다)
+        if to_queue or any(item.group_id in job_state.active for item in wanted):
+            return "pending"
+        return "failed" if failed else "ready"
 
 
 async def recommend_sections(session: AsyncSession, bundle: Bundle, body: RecommendIn, *, login_id: str) -> RecommendationsOut:
     """묶음마다 후보 셋 — 이 묶음의 읽힌 As-is 문서 것이 아닌 묶음 id는 응답에서 빠진다(손질로 지워진 묶음을 화면이 아직 들고 있을 수 있다).
 
     사람이 고른 To-be 문서(tobe_doc_ids) 가운데 이 묶음 것만 거름으로 쓴다 — 비면 거르지 않는다. AI가 켜져 있으면 맞는 제안을 합치고
-    없는 묶음은 작업으로 쌓는다(쓰기는 작업 행뿐 — 커밋은 라우터가 한다). AI가 꺼지거나 실패해도 글자 겹침 후보는 그대로다(G16).
+    없는 묶음은 작업으로 쌓는다(쓰기는 작업 행뿐 — 쌓을 때는 묶음 잠금 안에서 커밋한다). AI가 꺼지거나 실패해도 글자 겹침 후보는 그대로다(G16).
     """
     if not is_section_rank_on():
         ranked = await _rank_groups(session, bundle, body.group_ids, body.tobe_doc_ids, RECOMMEND_LIMIT)
@@ -498,7 +520,13 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
         )
     ranked = await _rank_groups(session, bundle, body.group_ids, body.tobe_doc_ids, AI_CANDIDATE_LIMIT)
     # 예시 색인이 저장으로 낡았으면 지난 색인으로 답하고 뒤에서 다시 짓는다 — 추천은 예시 짓기를 기다리지 않는다(G16)
-    inputs = await _build_rank_inputs(session, bundle, ranked, wait_for_examples=False)
+    inputs, examples_stale = await _build_rank_inputs_checked(session, bundle, ranked, wait_for_examples=False)
+    if examples_stale and any(item.should_ask for item in inputs):
+        # 낡은 색인으로 낸 해시는 작업이 새 색인으로 낼 해시와 달라 맞는 제안도 안 맞아 보인다 — 저장 직후 화면은 곧바로 다시 묻고 타이머가
+        # 없으니 여기서 다시 지을 때까지(약 1초) 기다려 새 해시로 쌓는다. 묶음 잠금 밖이고, 지금 요청의 세션은 짓기에 쓰이지 않는다.
+        # 다시 짓기가 실패했으면 색인이 그대로 낡아, 낡은 해시로라도 쌓는다(멈추지 않는다)
+        await wait_for_rebuild()
+        inputs, examples_stale = await _build_rank_inputs_checked(session, bundle, ranked, wait_for_examples=False)
     suggestions = await _load_suggestions(session, [item.group_id for item in inputs])
     items = []
     ready: set[int] = set()

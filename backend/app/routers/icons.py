@@ -24,6 +24,7 @@ from app.sop.icons import (
     load_bundle_icons,
     load_icon_admin,
     put_bundle_icon_name,
+    restore_icon_candidate,
     update_dictionary_icon,
 )
 from app.sop.membership import BundleContext, require_bundle_role
@@ -141,6 +142,15 @@ async def dismiss_admin_icon(
     md5: Md5Path, login_id: str = Depends(_require_reference_manage), session: AsyncSession = Depends(get_session)
 ) -> Response:
     await dismiss_icon_candidate(session, md5, actor=login_id)
+    await session.commit()
+    return Response(status_code=204)
+
+
+@router.post("/admin/icons/{md5}/restore", status_code=204)
+async def restore_admin_icon(
+    md5: Md5Path, _: str = Depends(_require_reference_manage), session: AsyncSession = Depends(get_session)
+) -> Response:
+    await restore_icon_candidate(session, md5)
     await session.commit()
     return Response(status_code=204)
 

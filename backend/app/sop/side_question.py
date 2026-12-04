@@ -24,6 +24,7 @@ from app.sop.membership import lock_bundle
 from app.sop.models import Document, TobeNode
 from app.sop.templates import rescore_document
 
+
 async def _move_to_asis(session: AsyncSession, ctx: DocumentContext) -> int:
     """To-be 문서를 As-is로 — 매핑 · 마디를 지우고 As-is 줄 · 묶음을 만든다. 지운 매핑 수를 돌려준다."""
     bundle, document = ctx.bundle, ctx.document

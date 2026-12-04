@@ -85,7 +85,8 @@ describe("ai jobs model", () => {
 
     expect(getKindSignature(data(check, rank), "rank_eval")).toBe("0:1:2:0:0:0");
     expect(getKindSignature(null, "rank_eval")).toBe("0:0:0:0:0:0");
-    expect(getRequestHref(check)).toBe("/admin?tab=eval");
-    expect(getRequestHref(rank)).toBe("/bundles/1/assign");
+    expect(getRequestHref(check, true)).toBe("/admin?tab=eval");
+    expect(getRequestHref(check, false)).toBeNull();
+    expect(getRequestHref(rank, false)).toBe("/bundles/1/assign");
   });
 });

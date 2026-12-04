@@ -458,6 +458,11 @@ export function buildMappingView(mappings: Mappings): MappingView {
   return { revision: mappings.revision, rows, rowsBySource: indexRows(rows), groups: new Map(mappings.groups.map((group) => [group.id, group])), documents: indexDocuments(mappings.documents) };
 }
 
+/** 쓰기 응답의 revision이 내가 아는 것보다 2 이상 앞서는가 - 내 쓰기는 한 번에 1만 올리므로, 그 사이에 남의 쓰기가 끼었다(화면이 모르는 변경이 있다) */
+export function hasRevisionGap(known: number | null, next: number): boolean {
+  return known !== null && next > known + 1;
+}
+
 /** 저장 · 되돌리기 응답을 넣는다 - 바뀐 행과, 서버가 다시 푼 문서 · 묶음 · 바뀌지 않음만 바꾼다 */
 export function applyMappingWrite(view: MappingView, write: MappingWrite): MappingView {
   const rows = new Map(view.rows);

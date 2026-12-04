@@ -17,7 +17,7 @@ def cosine_matrix(queries: np.ndarray, items: np.ndarray) -> np.ndarray:
     return _normalize_rows(queries) @ _normalize_rows(items).T
 
 
-def top_k_indices(scores: np.ndarray, k: int) -> list[int]:
+def find_top_k_indices(scores: np.ndarray, k: int) -> list[int]:
     """1차원 점수에서 높은 순 상위 k개의 위치. 점수가 같으면 앞 번호가 먼저다(안정 정렬)."""
     if k <= 0:
         return []

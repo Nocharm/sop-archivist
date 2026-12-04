@@ -36,6 +36,7 @@ from app.sop.constants import (
     TARGET_NODE,
     TOBE_SIDE,
 )
+from app.routers.bundles import MAX_JUSTIFICATION_CHARS  # 묶음 사유 상한(2,000자) — 줄 사유 상한(1,000자)으로 자르면 같은 글이 행마다 덧붙는다
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.identity_text import normalize_identity
@@ -133,6 +134,7 @@ class SheetPreviewOut(BaseModel):
     headers: dict[str, str]  # 머리 줄의 열 글자 → 머리 글(역할 Select 보기)
     preview: list[PreviewRowOut]
     issues: list[str]
+    required_roles: list[str]  # 열이 꼭 있어야 하는 역할(REQUIRED_ROLES) — 화면이 고른 열로 경고를 다시 셀 때 쓴다
     n_rows: int  # 지금 고른 열로 읽은 자료 줄 수
 
 
@@ -303,7 +305,7 @@ def _build_preview(rows: Sequence[Sequence[object]], layout: SheetLayout) -> lis
     return found
 
 
-def _layout_out(layout: SheetLayout) -> LayoutOut:
+def _build_layout_out(layout: SheetLayout) -> LayoutOut:
     data = layout.to_json()
     return LayoutOut(header_row=layout.header_row, columns=data["columns"], step_more=data["step_more"])  # type: ignore[arg-type]
 
@@ -313,9 +315,9 @@ async def preview_sheet(data: bytes, file_name: str) -> SheetPreviewOut:
     rows = await load_sheet_rows(data)
     layout = detect_sheet_layout(rows)
     return SheetPreviewOut(
-        file_name=file_name, sha256=hashlib.sha256(data).hexdigest(), layout=_layout_out(layout),
+        file_name=file_name, sha256=hashlib.sha256(data).hexdigest(), layout=_build_layout_out(layout),
         headers={get_column_letter(column): text for column, text in layout.headers.items()},
-        preview=_build_preview(rows, layout), issues=list_layout_issues(layout), n_rows=len(read_answer_rows(rows, layout)),
+        preview=_build_preview(rows, layout), issues=list_layout_issues(layout), required_roles=list(REQUIRED_ROLES), n_rows=len(read_answer_rows(rows, layout)),
     )
 
 
@@ -638,7 +640,7 @@ def _build_rows(answers: Sequence[_Answer], default_justification: str) -> tuple
     )
 
 
-def _target_set(answers: Sequence[_Answer]) -> frozenset[tuple[str, int | None]]:
+def _build_target_set(answers: Sequence[_Answer]) -> frozenset[tuple[str, int | None]]:
     return frozenset((hit.kind, hit.node_id) for hit in _merge_targets([hit for answer in answers for hit in answer.hits]))
 
 
@@ -655,9 +657,9 @@ def plan_seed_rows(answers: Sequence[_Answer], default_justification: str) -> di
         for answer in found:
             if answer.source[0] == SOURCE_LINE:
                 by_line.setdefault(answer.source, []).append(answer)
-        line_sets = {key: _target_set(items) for key, items in by_line.items()}
+        line_sets = {key: _build_target_set(items) for key, items in by_line.items()}
         if whole:
-            group_set = _target_set(whole)
+            group_set = _build_target_set(whole)
             planned[(SOURCE_GROUP, group_id)] = _build_rows(whole, default_justification)
             for key, items in by_line.items():
                 if line_sets[key] != group_set:
@@ -765,7 +767,7 @@ async def import_answer_rows(
     result, answers = await asyncio.to_thread(match_answer_rows, rows, asis_docs, tobe_docs, views)
 
     justifications = Counter(answer.row.justification for answer in answers if answer.row.justification)
-    default = bundle.default_justification or (justifications.most_common(1)[0][0][:MAX_EXTRA_CHARS] if justifications else "")
+    default = bundle.default_justification or (justifications.most_common(1)[0][0][:MAX_JUSTIFICATION_CHARS] if justifications else "")
     seeded, human_groups, human_docs = await _load_seed_state(session, bundle.id)
     group_docs = await _find_group_documents(session, {answer.group_id for answer in answers})
     blocked = {group_id for group_id, document_id in group_docs.items() if group_id in human_groups or document_id in human_docs}
@@ -791,10 +793,10 @@ async def import_answer_rows(
 
 
 async def import_seed_sheet(
-    session: AsyncSession, bundle: Bundle, data: bytes, *, file_name: str, layout_in: LayoutIn, revision: int, actor: str
+    session: AsyncSession, bundle: Bundle, rows: Sequence[tuple[object, ...]], *, file_name: str, sha256: str,
+    layout_in: LayoutIn, revision: int, actor: str,
 ) -> SeedImportResultOut:
-    """정답표 가져오기(N13-R3 · R5 · R6) — 사람이 확인한 열로 다시 읽어 맞추고 쓴 뒤 기록 한 줄. 꼭 있어야 하는 역할이 빠졌으면 422."""
-    rows = await load_sheet_rows(data)
+    """정답표 가져오기(N13-R3 · R5 · R6) — 파일은 세션 밖에서 읽어(load_sheet_rows) 값 줄로 받고, 사람이 확인한 열로 맞추고 쓴 뒤 기록 한 줄. 꼭 있어야 하는 역할이 빠졌으면 422."""
     layout = build_layout(rows, layout_in)
     missing = [role for role in REQUIRED_ROLES if role not in layout.columns]
     if missing:
@@ -802,7 +804,7 @@ async def import_seed_sheet(
     result = await import_answer_rows(session, bundle, read_answer_rows(rows, layout), revision=revision, actor=actor)
     counts = result.counts
     record = SeedImport(
-        bundle_id=bundle.id, file_name=file_name, sha256=hashlib.sha256(data).hexdigest(), layout=layout.to_json(),
+        bundle_id=bundle.id, file_name=file_name, sha256=sha256, layout=layout.to_json(),
         rows=counts["rows"], matched=counts["matched"], deleted=counts["deleted"], na=counts["na"],
         unmatched_doc=counts["unmatched_doc"], unmatched_asis=counts["unmatched_asis"],
         unmatched_tobe=counts["unmatched_tobe"], relaxed=counts["relaxed"], imported_by=actor,

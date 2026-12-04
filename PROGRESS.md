@@ -260,3 +260,19 @@
 ## 2026-12-04 — 후속 A3 — Documents → Assign
 
 - 시작 고름은 순수 함수 `assign-model.readStartView({group, doc})`(옛 `readStartPick` 대신), 굴림은 공용 훅 `use-scroll-into-view`가 `{selector, block}`을 받게 — 화면 파일에 effect를 더하지 않음. 페이지 전체는 밀리지 않음(1248 폭에서 잼).
+
+## 2026-12-04 — 후속 A2 — 아이콘 Dismiss 되돌리기
+
+- 상태 판정은 `icon_dictionary.restore_icon_kind` 하나(Restore · 템플릿 업로드가 함께). 묶음 후보의 Dismiss 표지 행(origin admin)은 Restore가 지워 Dismiss 전 그대로 돌아가고, 템플릿이 되살리면 origin template. 뺀 사람 · 날짜는 표지 행의 created_* — 템플릿 씨앗을 뺀 경우는 칸이 없어 보이지 않음(칸을 더하려면 Alembic).
+
+## 2026-12-04 — 후속 B7 — Seed 작은 것
+
+- 검토 2차 (2)~(6). 미리보기 응답에 `required_roles`(화면 사본 대신 — G15), Seeds 목록은 `listBundles` 실패해도 그대로 그림.
+
+## 2026-12-04 — 후속 B7 — AI 색인 · 쌓기 경합
+
+- 검토 1차 (2)(3)(4) · 2차 (7). 짓기 차례 `_BUILD_SEQ`, 쌓기는 묶음마다 프로세스 안 `asyncio.Lock`(단일 워커 전제 — 문서에 적음), 낡은 색인은 잠금 밖에서 `wait_for_rebuild()` 뒤 해시를 다시 냄(검토 막음: 처음 고침의 'pending만 답함'은 화면을 깨우는 길이 없어 멈췄다).
+
+## 2026-12-04 — 후속 B7 — 검토 작은 것
+
+- 검토 1차 (1)(5)(6) · 2차 (1)(8). revision 건너뜀은 `assign-model.hasRevisionGap`(안전망 — 내 쓰기만 보내면 거의 안 생김), 이름 셋을 동사로(`_build_layout_out` · `_build_target_set` · `find_top_k_indices`).

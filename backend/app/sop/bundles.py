@@ -191,7 +191,7 @@ async def update_bundle(
     session: AsyncSession, bundle: Bundle, *, revision: int, title: str | None, default_justification: str | None,
     actor: str,
 ) -> None:
-    """제목 · 묶음 사유를 고친다. 기록에는 바뀐 칸의 이름만 남긴다(글은 담지 않는다)."""
+    """제목 · 묶음 사유를 고친다(값이 같으면 revision · 기록 그대로). 기록에는 바뀐 칸의 이름만 남긴다(글은 담지 않는다)."""
     await lock_bundle(session, bundle)
     check_revision("bundle", bundle.id, revision, bundle.revision)
     changed: list[str] = []
@@ -201,6 +201,8 @@ async def update_bundle(
     if default_justification is not None and default_justification != bundle.default_justification:
         bundle.default_justification = default_justification
         changed.append("default_justification")
+    if not changed:  # 바뀐 것이 없다 — revision을 올리면 다른 화면의 쓰기가 까닭 없이 409를 만난다
+        return
     bundle.revision += 1
     record_event(session, bundle_id=bundle.id, actor=actor, kind="bundle.update", payload={"fields": changed})
 

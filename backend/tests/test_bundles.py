@@ -208,6 +208,18 @@ def test_patch_changes_title_and_justification_and_bumps_revision(client: TestCl
     )
 
 
+def test_patch_with_unchanged_values_keeps_revision_and_writes_no_event(client: TestClient) -> None:
+    bundle = create_bundle(client, "SYNTHETIC same")
+    url = f"/api/bundles/{bundle['id']}"
+    events_before = len(_load_events(bundle["id"]))
+
+    response = client.patch(url, json={"revision": 1, "title": "SYNTHETIC same"}, headers=OWNER)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["revision"] == 1
+    assert len(_load_events(bundle["id"])) == events_before
+
+
 def test_patch_refuses_the_output_language(client: TestClient) -> None:
     bundle = create_bundle(client, output_lang="ko")
     url = f"/api/bundles/{bundle['id']}"
