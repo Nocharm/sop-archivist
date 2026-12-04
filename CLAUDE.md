@@ -4,9 +4,9 @@
 
 **SOP Archivist — SOP Restructuring T/F가 쓰는 사내 웹 서비스** (FastAPI + Next.js, 사내 서버에 docker compose로 배포). 옛 SOP(As-is)가 새 SOP·WI(To-be)의 어느 섹션으로 갔는지 정리해 첨부 Excel을 낸다: As-is 문서를 줄로 쪼개 번호 묶음으로 묶기 → 사람이 묶음마다 To-be 섹션 고르기(앱은 추천으로 거든다) → 결과 Excel(첫 시트 9열, 한 언어). **제품 명세: [`docs/superpowers/specs/2026-12-03-sop-mapping-v2-design.md`](docs/superpowers/specs/2026-12-03-sop-mapping-v2-design.md)**, 진행 장부 `docs/superpowers/plans/2026-12-03-v2-ledger.md`, 프런트와 맞춘 API 계약은 `docs/architecture/api-contract.md`, 프런트 디자인 기초 `frontend/docs/design/2026-11-07-frontend-design-foundations.md`. 옛 명세 둘(`2026-11-05-…-e2e-design.md` · `2026-11-04-…-baseline-design.md`)은 v1 기준이다 — 인증 · 권한 · 디렉터리 · 배포는 기반 명세가 지금도 맞다.
 
-> 상태: **v2 재구성 중(2026-12-03 시작)** — 문장마다 잇고 서비스 안에서 검토하던 옛 앱(v1)은 태그 `v1-final`에 남기고(`git show v1-final:<경로>`), 같은 저장소 · 같은 배포 자리에서 앱 코드를 새로 짠다. 모음 `feat/v2`를 `dev`에 합치는 푸시가 2.0.0이고 그 뒤로 PATCH를 올린다. 운영(:7777)은 v1.5.0(2026-11-23 무렵) 그대로이고 v2 첫 운영 배포는 `/release`로 한다. 기능 이력은 `CHANGELOG.md`, 지금 진행은 `PROGRESS.md`와 장부. **운영 DB는 v2 첫 배포 때 사용자 결정(2026-12-03)으로 한 번 비운 뒤부터 다시 지울 수 없는 자료다**(개발 스택 :4444도 v2를 올리기 전에 한 번 비운다 — `docs/deploy/v2-reset.md`, 비우지 않은 옛 DB에서는 backend가 기동을 거절한다). 그 뒤로는 Alembic 리비전이 기존 행을 지우거나 바꾸면 사용자 승인을 받고 CHANGELOG 배포 메모에 굵게 적으며, 배포 전 백업(`docs/deploy/backup.md`)을 확인한다. 추천과 AI 순위는 합성 자료로만 검증한다(실제 자료의 숫자는 운영에서 관리자가 올린 씨앗으로 본다).
+> 상태: **v2 재구성 중(2026-12-03 시작)** — 문장마다 잇고 서비스 안에서 검토하던 옛 앱(v1)은 태그 `v1-final`에 남기고(`git show v1-final:<경로>`), 같은 저장소 · 같은 배포 자리에서 앱 코드를 새로 짠다. 모음 `feat/v2`를 `dev`에 합치는 푸시가 2.0.0이고 그 뒤로 PATCH를 올린다. 운영(:7777)은 v1.5.0(2026-11-23 무렵) 그대로이고 v2 첫 운영 배포는 `/release`로 한다. 기능 이력은 `CHANGELOG.md`, 지금 진행은 `PROGRESS.md`와 장부. **운영 DB는 v2 첫 배포 때 사용자 결정(2026-12-03)으로 한 번 비운 뒤부터 다시 지울 수 없는 자료다**(개발 스택 :4444도 v2를 올리기 전에 한 번 비운다 — `docs/deploy/v2-reset.md`, 비우지 않은 옛 DB에서는 backend가 기동을 거절한다). 그 뒤로는 Alembic 리비전이 기존 행을 지우거나 바꾸면 사용자 승인을 받고 CHANGELOG 배포 메모에 굵게 적으며, 배포 전 백업(`docs/deploy/backup.md`)을 확인한다. 추천과 AI 순위는 합성 자료와 실사례 자료로 검증한다.
 > **DB**: 로컬은 sqlite 파일(연결마다 `PRAGMA foreign_keys=ON`), 서버는 postgres. 스키마는 **Alembic**(backend 기동 때 head까지 자동 적용, v2 기준선 `0001`).
-> **원칙**: 정하는 것은 사람이다 — 매핑에는 사람의 저장만 남고, 추천 · AI 순위 · "바뀌지 않음" 판정은 읽을 때 계산하거나 제안으로만 둔다. AI나 임베딩이 꺼져도 모든 화면과 Excel이 돈다. 서비스 안 검토 · 승인은 없다. AI는 사내 모델로만 부른다(외부 모델·MCP 금지) — 직원 실명·로그인 ID는 그 기능에 필요할 때 실어도 된다(사용자 결정 2026-11-26, 전에는 실명 금지). 공개 저장소라 실서버 IP·사내 호스트명·시크릿, 실제 SOP 원문 · 문서 번호 · 공장/기기 이름 · 정답표 · 회사 템플릿은 추적 파일에 넣지 않는다(`<server-ip>` 등, 시험 자료는 합성 `SYNTHETIC_`).
+> **원칙**: 정하는 것은 사람이다 — 매핑에는 사람의 저장만 남고, 추천 · AI 순위 · "바뀌지 않음" 판정은 읽을 때 계산하거나 제안으로만 둔다. AI나 임베딩이 꺼져도 모든 화면과 Excel이 돈다. 서비스 안 검토 · 승인은 없다. AI는 사내 모델로만 부른다(외부 모델·MCP 금지) — 직원 실명·로그인 ID는 그 기능에 필요할 때 실어도 된다(사용자 결정 2026-11-26, 전에는 실명 금지). 공개 저장소라 실서버 IP·사내 호스트명·시크릿은 추적 파일에 넣지 않는다(`<server-ip>` 등). **실사례 문서(인계 `02-real-cases` · 실사례 docx · 정답표 · 템플릿)는 진짜 정보를 가린 자료라 다른 문서와 똑같이 쓴다** — 저장소 · 시험 · 커밋 · 아티팩트 · 개발 스택 어디든 (사용자 결정 2026-12-04).
 
 ## Commands
 
@@ -86,14 +86,14 @@ node frontend/scripts/fake-ai-server.mjs    # 가짜 AI :9999(저장소 루트�
 | backend에 `env_file` 없음 | 모든 backend env를 compose `environment:`에 매핑(위 체크리스트) |
 | 서버는 평문 HTTP 원격 IP | `crypto.randomUUID`·`crypto.subtle`·Clipboard 불가 → `genId`·`copyText` 폴백. Keycloak PKCE는 선택(앱이 `crypto.subtle`이 있을 때만 켠다). 검증은 localhost가 아닌 LAN IP로 |
 | 로그인 콜백 `<origin>/login` | Keycloak Valid redirect·post logout URIs `http://<server-ip>:7777/*`, Web origins `http://<server-ip>:7777` — 포트·도메인마다 등록 |
-| 운영 DB에 dev 모드 금지(헤더를 믿고 가짜 직원·부서를 DB에 넣어 keycloak으로 바꿔도 남는다) | 운영 `.env` `AUTH_MODE=keycloak`(배포 스크립트가 거절). 개발 스택만 dev + `DEV_ENFORCE_PERMISSIONS=true`(실제 SOP 원문 · 정답표 · 회사 템플릿을 올리지 않는다). `scripts.reset_db` · `scripts.seed_v2_demo`도 서버 금지(`docs/deploy/setup-once.md` C절) |
+| 운영 DB에 dev 모드 금지(헤더를 믿고 가짜 직원·부서를 DB에 넣어 keycloak으로 바꿔도 남는다) | 운영 `.env` `AUTH_MODE=keycloak`(배포 스크립트가 거절). 개발 스택만 dev + `DEV_ENFORCE_PERMISSIONS=true`(사내 서버라 실제 문서를 올려도 된다 (사용자 결정 2026-12-04)). `scripts.reset_db` · `scripts.seed_v2_demo`도 서버 금지(`docs/deploy/setup-once.md` C절) |
 | 옛 v1 DB에는 v2가 뜨지 않는다 | backend가 기동 때 DB의 표를 보고 v1 스키마면 `old v1 schema found …` 한 줄을 남기고 멈춘다(자료는 그대로). 이 문구가 아닌 Alembic 오류(코드보다 앞선 v2 리비전 — 이미지를 되돌린 경우)에는 DB를 비우지 않는다. 사람이 한 번 비운 뒤 다시 올린다 — `docs/deploy/v2-reset.md`. `ci/deploy.sh`는 DB를 비우지 않는다 |
 | Alembic, 단일 워커 | 기동 때 `upgrade head` — Dockerfile에 `--workers` 금지. 모델을 바꾸면 리비전 필수(v2는 `0001` 기준선에 더하기만) |
 | backend 메모리 2G | 업로드 파싱 자식이 최악 문서에서 ~660MiB를 더 쓴다. `memory: 2G`·`MALLOC_ARENA_MAX`·`SOP_PARSE_MEMORY_MB`(2048)를 낮추지 않는다(자식 `RLIMIT_AS`는 `MALLOC_ARENA_MAX=2`와 함께일 때만 충분). 동시 파싱 최대 2(`docs/qa/2026-11-sop-parse-dependencies.md`) |
 | 백업은 root 전용 `0700` | 덤프에 직원 전 행·SOP 원문(대외비). 목록·복사·복원은 `sudo`. 오프서버 사본도 사적으로. db-viewer는 `dbviewer_ro`로만 — SOP 원문 표까지 조회 공개(사용자 결정), `login_records` 제외·`document_files` 미리보기 금지(`docs/deploy/db-viewer-readonly.md`) |
 | 줄바꿈 | `.gitattributes` `* text=auto eol=lf`(ps1/bat/cmd만 CRLF) |
 | 로컬 검증 PC는 Windows·Docker 없음, 맥은 3000/8000을 db-viewer가 점유 | 로컬 명령은 bash·PowerShell 병기(문서), 로컬 DB는 sqlite, dev 포트 frontend **3777**·backend **8777** |
-| 공개 저장소 `Nocharm/sop-archivist` | 실서버 IP·사내 호스트명은 플레이스홀더(회사명·사설 대역은 유지, bpm과 같음), 시크릿·`.env`·실제 SOP 원문은 추적 금지(테스트·데모 문서는 합성, 파일 이름 `SYNTHETIC_`) |
+| 공개 저장소 `Nocharm/sop-archivist` | 실서버 IP·사내 호스트명은 플레이스홀더(회사명·사설 대역은 유지, bpm과 같음), 시크릿·`.env`는 추적 금지. 시험·데모 문서는 합성(`SYNTHETIC_`)이든 가린 실사례든 된다 (사용자 결정 2026-12-04) |
 
 ## Lessons — 시행착오 방지
 
