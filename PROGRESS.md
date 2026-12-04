@@ -260,3 +260,7 @@
 ## 2026-12-04 — 후속 A3 — Documents → Assign
 
 - 시작 고름은 순수 함수 `assign-model.readStartView({group, doc})`(옛 `readStartPick` 대신), 굴림은 공용 훅 `use-scroll-into-view`가 `{selector, block}`을 받게 — 화면 파일에 effect를 더하지 않음. 페이지 전체는 밀리지 않음(1248 폭에서 잼).
+
+## 2026-12-04 — 후속 A2 — 아이콘 Dismiss 되돌리기
+
+- 상태 판정은 `icon_dictionary.restore_icon_kind` 하나(Restore · 템플릿 업로드가 함께). 묶음 후보의 Dismiss 표지 행(origin admin)은 Restore가 지워 Dismiss 전 그대로 돌아가고, 템플릿이 되살리면 origin template. 뺀 사람 · 날짜는 표지 행의 created_* — 템플릿 씨앗을 뺀 경우는 칸이 없어 보이지 않음(칸을 더하려면 Alembic).

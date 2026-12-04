@@ -1,15 +1,19 @@
 """아이콘 사전 API(N06) — 묶음 판 · 이름 붙이기(N6-R5 · AC3), 이름 고르기 차례와 응답 토큰(N6-R4 · R7 · AC2 · AC4), 사전 관리와 템플릿
-씨앗(N6-R2 · R6 · T4 · AC5), 권한(N6-T5)."""
+씨앗(N6-R2 · R6 · T4 · AC5), 뺀 것 되살리기(U-e), 권한(N6-T5)."""
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
 from app.sop import ingest
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
+from app.sop.models import IconKind
 from scripts import synthetic_docx, synthetic_tobe
 from scripts.synthetic_asis import build_interleaved_sop
-from tests.access_helpers import add_grant
+from tests.access_helpers import add_grant, run_in_session
 from tests.sop_helpers import EDITOR, OUTSIDER, OWNER, add_member, create_bundle, get_bundle
 
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -202,6 +206,109 @@ def test_dismissed_template_candidate_and_empty_names_are_refused_or_hidden(clie
     assert client.get(f"/api/admin/icons/{'0' * 32}/image", headers=ADMIN).status_code == 404
 
 
+# --- 뺀 것 되살리기 (U-e, A2) ---
+
+
+def _icon_row(md5: str) -> IconKind | None:
+    async def _read(session: AsyncSession) -> IconKind | None:
+        return (await session.execute(select(IconKind).options(undefer(IconKind.sample)).where(IconKind.md5 == md5))).scalar_one_or_none()
+
+    return run_in_session(_read)
+
+
+def test_a_dismissed_bundle_candidate_is_listed_and_restored(client: TestClient) -> None:
+    bundle = create_bundle(client)
+    _upload(client, bundle["id"], build_interleaved_sop())
+    md5 = _board(client, bundle["id"])["kinds"][0]["md5"]
+    _name(client, bundle["id"], md5, name_ko="안전")
+    assert client.post(f"/api/admin/icons/{md5}/dismiss", headers=ADMIN).status_code == 204
+
+    dismissed = _admin(client)["dismissed"]
+
+    assert [(item["md5"], item["origin"], item["name_ko"], item["dismissed_by"]) for item in dismissed] == [(md5, "bundle", "안전", "qa.lead")]
+    assert dismissed[0]["dismissed_at"] is not None
+    assert client.get(f"/api/admin/icons/{md5}/image", headers=ADMIN).status_code == 200  # 뺀 것도 그림을 보인다
+    restored = client.post(f"/api/admin/icons/{md5}/restore", headers=ADMIN)
+    assert restored.status_code == 204, restored.text
+    after = _admin(client)
+    assert [(item["md5"], item["origin"], item["name_ko"]) for item in after["candidates"]] == [(md5, "bundle", "안전")]
+    assert after["dismissed"] == []
+
+
+def test_a_dismissed_template_candidate_is_restored_with_its_name(client: TestClient) -> None:
+    _add_wi_template(client)
+    md5 = _safety_md5()
+    assert client.post(f"/api/admin/icons/{md5}/dismiss", headers=ADMIN).status_code == 204
+    dismissed = _admin(client)["dismissed"]
+    # 템플릿 씨앗 행은 올린 사람 · 때만 남아 있어 뺀 사람 · 때를 모른다(스키마를 바꾸지 않는다)
+    assert [(item["md5"], item["origin"], item["name_en"], item["dismissed_by"], item["dismissed_at"]) for item in dismissed] == [
+        (md5, "template", "Safety", None, None),
+    ]
+
+    restored = client.post(f"/api/admin/icons/{md5}/restore", headers=ADMIN)
+
+    assert restored.status_code == 204, restored.text
+    candidates = {item["md5"]: item for item in _admin(client)["candidates"]}
+    assert (candidates[md5]["origin"], candidates[md5]["name_en"]) == ("template", "Safety")
+    assert _admin(client)["dismissed"] == []
+
+
+def test_a_template_upload_restores_a_dismissed_kind_and_fills_its_name_and_picture(client: TestClient) -> None:
+    bundle = create_bundle(client)
+    _upload(client, bundle["id"], build_interleaved_sop())
+    md5 = _safety_md5()
+    _name(client, bundle["id"], md5, name_ko="안전")
+    assert client.post(f"/api/admin/icons/{md5}/dismiss", headers=ADMIN).status_code == 204
+    marker = _icon_row(md5)
+    assert marker is not None and (marker.status, marker.sample, marker.content_type) == ("dismissed", None, "")
+
+    _add_wi_template(client)
+
+    candidates = {item["md5"]: item for item in _admin(client)["candidates"]}
+    assert (candidates[md5]["origin"], candidates[md5]["name_en"]) == ("template", "Safety")
+    assert _admin(client)["dismissed"] == []
+    row = _icon_row(md5)
+    assert row is not None and row.status == "candidate" and row.sample is not None and row.content_type == "image/png"
+
+
+def test_a_template_upload_restores_a_dismissed_template_candidate(client: TestClient) -> None:
+    _add_wi_template(client)
+    md5 = _safety_md5()
+    client.post(f"/api/admin/icons/{md5}/dismiss", headers=ADMIN)
+
+    _add_wi_template(client)
+
+    assert md5 in [item["md5"] for item in _admin(client)["candidates"]]
+    assert _admin(client)["dismissed"] == []
+
+
+def test_a_template_upload_leaves_a_dictionary_kind_alone(client: TestClient) -> None:
+    _add_wi_template(client)
+    md5 = _safety_md5()
+    client.post("/api/admin/icons", json={"md5": md5, "name_ko": "안전", "name_en": "Safe"}, headers=ADMIN)
+
+    _add_wi_template(client)
+
+    dictionary = {item["md5"]: item for item in _admin(client)["dictionary"]}
+    assert (dictionary[md5]["name_ko"], dictionary[md5]["name_en"]) == ("안전", "Safe")
+    assert md5 not in [item["md5"] for item in _admin(client)["candidates"]]
+
+
+def test_restore_needs_reference_manage_and_a_dismissed_kind(client: TestClient) -> None:
+    _add_wi_template(client)
+    md5 = _safety_md5()
+
+    candidate = client.post(f"/api/admin/icons/{md5}/restore", headers=ADMIN)
+    unknown = client.post(f"/api/admin/icons/{'0' * 32}/restore", headers=ADMIN)
+    client.post(f"/api/admin/icons/{md5}/dismiss", headers=ADMIN)
+    outsider = client.post(f"/api/admin/icons/{md5}/restore", headers=OWNER)
+
+    assert (candidate.status_code, candidate.json()["detail"]["code"]) == (404, "icon_not_found")
+    assert (unknown.status_code, unknown.json()["detail"]["code"]) == (404, "icon_not_found")
+    assert outsider.status_code == 403
+    assert [item["md5"] for item in _admin(client)["dismissed"]] == [md5]
+
+
 # --- 권한 (N6-T5) ---
 
 
@@ -223,6 +330,7 @@ def test_t5_bundle_icons_are_for_members_and_the_dictionary_for_reference_manage
     for method, path in (
         ("get", "/api/admin/icons"), ("post", "/api/admin/icons"), ("patch", f"/api/admin/icons/{md5}"),
         ("delete", f"/api/admin/icons/{md5}"), ("post", f"/api/admin/icons/{md5}/dismiss"), ("get", f"/api/admin/icons/{md5}/image"),
+        ("post", f"/api/admin/icons/{md5}/restore"),
     ):
         assert client.request(method, path, headers=OWNER).status_code == 403, path
 

@@ -1,9 +1,10 @@
 // 관리 > 아이콘 사전(N6-R6, `reference.manage`) - 사전 목록(그림 · 두 언어 이름 · 출처, 이름 고치기 · 지우기)과 후보(템플릿의 작은 그림 ·
-// 묶음에서 붙인 이름). 후보는 이름을 골라 **Add to dictionary**로 올리거나 **Dismiss**로 뺀다. 사전에 올려도 묶음 이름은 그대로 이긴다.
+// 묶음에서 붙인 이름) · 뺀 것. 후보는 이름을 골라 **Add to dictionary**로 올리거나 **Dismiss**로 빼고, 뺀 것은 **Restore**로 후보로
+// 되돌린다(U-e — 뺀 사람 · 때는 서버가 아는 것만). 사전에 올려도 묶음 이름은 그대로 이긴다.
 // 후보 그림은 그 묶음 문서에서 읽는다 - 구성원이 아니어도 그림만 보이고 문서 글은 없다.
 "use client";
 
-import { BookMarked, Plus, Trash2, X } from "lucide-react";
+import { BookMarked, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { useState } from "react";
 
 import { IconChip } from "@/components/assign/icon-chip";
@@ -21,9 +22,11 @@ import {
   dismissIconCandidate,
   getAdminIconImagePath,
   getAdminIcons,
+  restoreIconCandidate,
   updateDictionaryIcon,
   type IconCandidate,
   type IconDictionaryEntry,
+  type IconDismissed,
   type IconNameInput,
 } from "@/lib/api-icons";
 import { formatKst } from "@/lib/datetime";
@@ -37,8 +40,9 @@ export function IconsPanel() {
   const loaded = useLoaded((signal) => getAdminIcons(signal));
   const dictionary = loaded.data?.dictionary ?? null;
   const candidates = loaded.data?.candidates ?? null;
+  const dismissed = loaded.data?.dismissed ?? null;
 
-  // 올리기 · 빼기 · 지우기는 두 목록을 함께 바꾸므로 다시 읽는다(줄 수가 적다). 이름 고치기는 칸이 응답 값을 따라간다
+  // 올리기 · 빼기 · 되돌리기 · 지우기는 여러 목록을 함께 바꾸므로 다시 읽는다(줄 수가 적다). 이름 고치기는 칸이 응답 값을 따라간다
   async function run(action: () => Promise<unknown>, done: string): Promise<boolean> {
     try {
       await action();
@@ -125,6 +129,17 @@ export function IconsPanel() {
           <DataList view="table" rows={dictionary} columns={columns} getRowKey={(entry) => entry.md5} testId="icons-dict-table" rowTestId={(entry) => `icons-dict-${entry.md5}`} framed />
         )}
       </div>
+      <div className="space-y-2">
+        <h3 className="text-sm font-semibold">{t("admin.icons.dismissedList")}</h3>
+        {dismissed !== null && dismissed.length === 0 && <p className="text-sm text-ink-3" data-testid="icons-dismissed-empty">{t("admin.icons.noDismissed")}</p>}
+        {dismissed !== null && dismissed.length > 0 && (
+          <ul className="grid gap-2" data-testid="icons-dismissed">
+            {dismissed.map((item) => (
+              <DismissedRow key={item.md5} item={item} t={t} onRestore={() => run(() => restoreIconCandidate(item.md5), "admin.icons.restored")} />
+            ))}
+          </ul>
+        )}
+      </div>
     </section>
   );
 }
@@ -170,6 +185,42 @@ function CandidateRow({ candidate, t, onAdd, onDismiss }: { candidate: IconCandi
           {t("admin.icons.dismiss")}
         </button>
       </form>
+    </li>
+  );
+}
+
+function DismissedRow({ item, t, onRestore }: { item: IconDismissed; t: TFunc; onRestore: () => Promise<boolean> }) {
+  const [isSaving, setIsSaving] = useState(false);
+  const testBase = `icons-dismissed-${item.md5}`;
+  const name = [item.name_ko, item.name_en].filter(Boolean).join(" / ");
+  return (
+    <li className="flex flex-wrap items-center gap-3 rounded-[var(--r-2)] border border-line p-3" data-testid={testBase}>
+      <AdminIcon md5={item.md5} name={null} />
+      <span className="grid min-w-0 flex-1 gap-0.5 text-sm">
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="tag">{t(`admin.icons.origin.${item.origin}`)}</span>
+          {name !== "" && <span className="min-w-0 break-words" data-testid={`${testBase}-name`}>{name}</span>}
+          {item.bundles > 0 && <span className="text-ink-3">{t("admin.icons.bundles", { n: item.bundles })}</span>}
+        </span>
+        {item.dismissed_by !== null && item.dismissed_at !== null && (
+          <span className="text-xs text-ink-3" data-testid={`${testBase}-by`}>
+            {t("admin.icons.dismissedBy", { who: item.dismissed_by, when: formatKst(item.dismissed_at) })}
+          </span>
+        )}
+      </span>
+      <button
+        type="button"
+        className="btn ghost"
+        data-testid={`${testBase}-restore`}
+        disabled={isSaving}
+        onClick={() => {
+          setIsSaving(true);
+          void onRestore().finally(() => setIsSaving(false));
+        }}
+      >
+        <RotateCcw size={14} strokeWidth={1.5} aria-hidden />
+        {t("admin.icons.restore")}
+      </button>
     </li>
   );
 }
