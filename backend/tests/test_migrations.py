@@ -216,7 +216,10 @@ def test_head_has_the_v2_tables_only(tmp_path: pathlib.Path) -> None:
     asis_edits = {"asis_edits"}  # 0009
     ai_rank = {"ai_jobs", "ai_suggestions", "mapping_examples"}  # 0010
     seeds = {"seed_imports", "eval_runs"}  # 0011
-    assert tables == baseline | documents | asis | tobe | mappings | axis | templates | icons | asis_edits | ai_rank | seeds
+    seed_clears = {"seed_clears"}  # 0012
+    assert tables == (
+        baseline | documents | asis | tobe | mappings | axis | templates | icons | asis_edits | ai_rank | seeds | seed_clears
+    )
 
 
 _INSERT_DOCUMENT = text(
@@ -821,5 +824,32 @@ def test_seed_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
             conn.execute(text("DELETE FROM bundles WHERE id = 1"))
             for table in ("eval_runs", "seed_imports", "mappings", "ai_jobs"):
                 assert conn.execute(text(f"SELECT count(*) FROM {table}")).scalar() == 0, table  # noqa: S608 -- 표 이름은 위 튜플의 상수
+    finally:
+        engine.dispose()
+
+
+_INSERT_SEED_CLEAR = text(
+    "INSERT INTO seed_clears (bundle_id, source_kind, source_id, cleared_by, cleared_at)"
+    " VALUES (1, :kind, :source_id, 'test', '2026-12-04 09:00:00')"
+)
+
+
+def test_seed_clear_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
+    # B2: 사람이 지운 대상 표시 — 대상 종류 CHECK, (묶음, 종류, id) 하나뿐, 묶음 삭제의 CASCADE를 마이그레이션된 DB에 부딪쳐 본다
+    db_path = tmp_path / "seed_clears.db"
+    run_migrations(_async_url(db_path))
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "en"})
+            for kind in ("document", "group", "line"):
+                conn.execute(_INSERT_SEED_CLEAR, {"kind": kind, "source_id": 7})
+
+        for bad in ({"kind": "node", "source_id": 8}, {"kind": "group", "source_id": 7}):
+            with pytest.raises(IntegrityError), engine.begin() as conn:
+                conn.execute(_INSERT_SEED_CLEAR, bad)
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM bundles WHERE id = 1"))
+            assert conn.execute(text("SELECT count(*) FROM seed_clears")).scalar() == 0
     finally:
         engine.dispose()
