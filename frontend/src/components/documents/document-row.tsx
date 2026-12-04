@@ -86,6 +86,7 @@ export function DocumentRow({ document, assignHref, canWrite, axisValues, canMan
                   testId={`documents-row-${id}-kind`}
                   ariaLabel={t("documents.col.kind")}
                   size="sm"
+                  className="flex-none"
                   value={document.kind}
                   disabled={!canWrite}
                   options={DOC_KINDS.map((kind) => ({ value: kind, label: t(`documents.kind.${kind}`) }))}
