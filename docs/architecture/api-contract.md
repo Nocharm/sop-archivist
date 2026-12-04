@@ -530,7 +530,7 @@ type MappingOp =
 
 - `set`: 그 대상의 대상 목록을 `targets`로 바꾼다. 목록에 없는 행은 지우고 새 대상은 더하며 차례(`position`)는 목록 차례다. **이미 있던 대상의 행은 남긴다**(그 행의 사유 · 요약이 그대로다 — 1:다에서 대상 하나를 뺄 때 쓴다). 남는 행의 `origin`은 이번 요청의 값으로 바뀐다(마지막으로 무엇을 눌러 골랐는지). `justification_extra`를 보내면 그 대상의 모든 행에 쓴다.
 - `add`: 대상을 더한다(1:다). 이미 있는 대상은 그대로 둔다. `justification_extra`는 새 행에만 쓴다.
-- `clear`: 그 대상 **자신의** 행을 지운다 — 그러면 위(묶음 · 문서)에서 물려받는다.
+- `clear`: 그 대상 **자신의** 행을 지운다 — 그러면 위(묶음 · 문서)에서 물려받는다. 씨앗 묶음(`is_seed`)에서 행이 있던 대상을 지우면 "사람이 지움" 표시(`seed_clears`)가 남아 정답표를 다시 가져와도 그 대상에 씨앗 답을 쓰지 않는다(7.2절). 그 저장을 되돌리면 표시도 걷힌다. 보통 묶음에는 남기지 않는다.
 - `edit`: 행 하나의 글 칸을 고친다. 보낸 칸만 바뀐다(글 칸을 비우려면 빈 글, `unchanged_override: null`은 뒤집은 값을 걷는다). **실효 상태가 같음인 행에 `change_summary`를 새로(빈 글이 아닌) 쓰면 서버가 `unchanged_override: "changed"`도 함께 저장한다**(글을 쓴 것은 바뀌었다는 뜻이다, N10). 같은 요청에 `unchanged_override`를 보냈으면 그것을 따른다.
 - op는 차례대로 적용된다 — 한 요청의 여러 op가 같은 As-is 대상을 건드려도 된다(뒤 op가 앞 op의 결과 위에서 돈다).
 - **바뀐 것이 없는 저장**(같은 대상을 또 보냄)은 `revision`을 올리지 않고 기록도 남기지 않는다 — 응답의 `changed`가 `false`이고 `revision`은 그대로다. 빈 저장이 되돌리기 한 번을 먹지 않는다.
@@ -786,7 +786,7 @@ type SheetPreview = {
 type SeedImportResult = {
   record: SeedImportRecord;
   unmatched: { row: number; reason: "doc" | "asis" | "tobe"; value: string /* 앞 80자 */ }[];   // 위 200개 — 응답으로만, 저장하지 않는다
-  kept_human_groups: number;                             // 사람 행이 닿아 씨앗을 쓰지 않은 번호 묶음 수
+  kept_human_groups: number;                             // 사람이 고쳐(사람 행 · 사람이 지움) 씨앗을 쓰지 않은 번호 묶음 수
   revision: number;
 };
 type EvalRun = { id; kind: "text" | "ai"; n; top1; top3; doc1; started_at; finished_at: string | null; run_by; state: "done" | "running" | "incomplete" };
@@ -799,7 +799,7 @@ type EvalList = {
 - **파일**: 정답표 파일은 저장하지 않는다. 화면은 고를 때 읽어 둔 바이트(K3)를 미리보기와 가져오기에 두 번 보낸다. 20MiB 넘으면 413 `too_large`. openpyxl에 넘기기 전에 문단 Excel 되받기와 같은 ZIP 안전 검사(`extract.docx_reader.open_safe_zip` — xlsx 풀린 크기 64MiB · 항목 수 · 압축 비율 · 경로)를 거친다: 422 `unsafe_zip` · `drm_protected`, 읽지 못하면 422 `seed_sheet_unreadable` `{reason}`. 첫 시트의 앞 10만 줄 · 40열만 읽는다. 문서 · 단계 칸은 500자, 글 · 요약 · 사유 칸은 5,000자에서 자른다 — To-be 문서 · 단계 칸이 잘린 줄은 To-be 못 찾음으로 센다. 줄 맞추기는 스레드에서 돈다.
 - **머리 찾기**(`seed_sheet.detect_sheet_layout`): 앞 10줄에서 열 이름표(01-evidence §3의 이름)가 가장 많이 든 줄(4개 이상)이 머리 줄. 같은 이름이 양쪽에 나오면 띠 줄(`As-is` · `To-be` · `Assessment of current SOPs (As-is)` · `Restructuring Plan for SOP and WI (To-be)`)을 먼저 믿고, 없으면 To-be 문서 열의 왼쪽이 As-is다. 자료는 머리 다음 줄부터 — As-is 문서와 글이 모두 빈 줄, 문서 칸 글이 문서 번호 꼴이 아닌 줄(합계 줄)은 건너뛰고, 문서 칸이 빈 줄은 앞 줄의 문서를 잇는다(병합 칸).
 - **가져오기**(`layout`은 미리보기의 것을 사람이 고친 것, 꼭 있어야 하는 역할이 없으면 422 `seed_layout_incomplete` `{roles}`, JSON이 틀리면 422 `seed_layout_invalid`): 줄마다 As-is 문서(문서 번호, 대문자 · 빈 글자 뗌) → 줄(단계 번호의 묶음 줄을 먼저 · 없으면 문서 전체에서 같은 글, 없으면 글자 3-gram 코사인 ≥ 0.5, 글 칸이 비면 그 묶음째) → To-be 마디(단계 `ch<n>/<n.m>`, Chapter `ch<n>`, 줄 글자는 그 Chapter 안 같은 라벨 마디의 섹션 — 섹션이 없으면 Chapter, SOP 조항은 그 경로 · 없으면 앞 마디로 올림, WI 문서는 같은 숫자를 단계 경로로도 봄, 부록 `part:app<n>`). 올려 맞춘 줄은 `relaxed`. `1)` · `2)`로 나뉜 칸은 조각마다(1:다). `Deleted` · `Delete` · `-`는 삭제, `N/A` · `NA` · 빈 칸은 범위 밖.
-- **쓰기**: 번호 묶음마다 정답표에 나온 줄들의 대상이 하나면 묶음 행 하나, 아니면 줄 행(글 칸이 빈 묶음째 줄이 있으면 묶음 행 + 다른 줄만 줄 행) — 나오지 않은 줄은 메우지 않는다(U12). 행은 `origin = "seed"`, 줄 글자는 `seed_line_label`(0~40자, `Mappings.rows[]`에 실린다), Change summary는 `change_summary`(글이 있으면 `unchanged_override = "changed"`), 가장 많이 나온 Justification은 묶음 사유가 빈 때만 묶음 사유로 두고 그와 다른 글은 행의 `justification_extra`. 씨앗의 사유는 전사 사유 목록에 올리지 않는다. 다시 가져오면 씨앗 행만 지우고 쓴다 — 사람이 씨앗 행의 글 칸을 고치면(5절 `edit`) 그 행은 `origin = "human"`이 된다. 사람 행(`origin`이 seed가 아닌 행)이 닿은 번호 묶음(그 묶음 · 그 안 줄 · 그 문서의 행)은 씨앗 행도 그대로 둔다. 예시(N12)는 같은 트랜잭션에서 새로 고친다(씨앗 묶음의 예시는 `source = "seed"`).
+- **쓰기**: 번호 묶음마다 정답표에 나온 줄들의 대상이 하나면 묶음 행 하나, 아니면 줄 행(글 칸이 빈 묶음째 줄이 있으면 묶음 행 + 다른 줄만 줄 행) — 나오지 않은 줄은 메우지 않는다(U12). 행은 `origin = "seed"`, 줄 글자는 `seed_line_label`(0~40자, `Mappings.rows[]`에 실린다), Change summary는 `change_summary`(글이 있으면 `unchanged_override = "changed"`), 가장 많이 나온 Justification은 묶음 사유가 빈 때만 묶음 사유로 두고 그와 다른 글은 행의 `justification_extra`. 씨앗의 사유는 전사 사유 목록에 올리지 않는다. 다시 가져오면 씨앗 행만 지우고 쓴다 — 사람이 씨앗 행의 글 칸을 고치면(5절 `edit`) 그 행은 `origin = "human"`이 된다. 사람이 고친 번호 묶음(그 묶음 · 그 안 줄 · 그 문서에 사람 행(`origin`이 seed가 아닌 행)이 있거나, 사람이 `clear`로 지운 대상 — 5절)은 씨앗 행도 그대로 둔다 — 지운 대상은 다시 가져와도 빈 채다. 예시(N12)는 같은 트랜잭션에서 새로 고친다(씨앗 묶음의 예시는 `source = "seed"`).
 - **추천 점검**: 글자 겹침 칸은 `recommend.evaluate_bundle`을 요청 안에서 바로 센다(정답 = 묶음 머리의 확정 마디를 섹션으로 올린 것, 사람의 문서 거름 없음). AI 칸은 AI가 켜져 있을 때 `rank_eval` 작업으로 뒤에서 돈다 — 정답이 있는 번호 묶음 가운데 200개(고정 seed 무작위) 표본을 10개씩, 미리 돌리기 순위, 섹션 순위와 같은 프롬프트에 그 묶음의 예시를 묶음째 뺀다. 덩이마다 숫자를 더하고, 같은 점검의 다른 덩이가 모두 done일 때 그 덩이가 `finished_at`을 채운다(돌고 있으면 `running`, failed · stale · cancelled 덩이가 있어 끝나지 못했고 도는 덩이도 없으면 `incomplete`). `eval_runs`에는 숫자만 — 글 · 마디 id는 없다. `origins`는 그 묶음 매핑의 `origin`별 수(채택률).
 
 ## 8. 그대로인 API

@@ -58,6 +58,7 @@ from app.sop.models import (
     JustificationPhrase,
     Mapping,
     MappingExample,
+    SeedClear,
     TobeNode,
 )
 from app.sop.schemas import NO_NUL
@@ -620,9 +621,14 @@ class _Writer:
             for offset, target in enumerate(fresh):
                 self._add(key, target, start + offset, op.justification_extra or "", op.origin)
 
-    async def clear(self, op: ClearOp) -> None:
+    async def clear(self, op: ClearOp) -> list[SourceKey]:
+        """그 대상들의 행을 지우고, 행이 있어 실제로 지운 대상을 돌려준다(씨앗 묶음의 "사람이 지움" 표시 — _mark_seed_clears)."""
+        dropped: list[SourceKey] = []
         for key in _list_keys(op.sources):
+            if self.rows.get(key):
+                dropped.append(key)
             await self._drop(key, list(self.rows.get(key, [])))
+        return dropped
 
     async def write_seed(self, op: SeedWriteOp) -> None:
         for key in op.clear:
@@ -799,13 +805,14 @@ async def apply_mapping_ops(
     rows = await _load_source_rows(session, bundle.id, all_keys)
     before = [_snapshot(row) for row in _sort_rows(rows)]
     writer = _Writer(session, bundle.id, actor, rows)
+    cleared: list[SourceKey] = []
     for op in ops:
         if isinstance(op, SetOp):
             await writer.set_targets(op)
         elif isinstance(op, AddOp):
             writer.add_targets(op)
         elif isinstance(op, ClearOp):
-            await writer.clear(op)
+            cleared.extend(await writer.clear(op))
         elif isinstance(op, SeedWriteOp):
             await writer.write_seed(op)
         else:
@@ -826,13 +833,51 @@ async def apply_mapping_ops(
     ):
         await note_phrase(session, text, lang=bundle.output_lang, actor=actor)
     bundle.revision += 1
+    marked = await _mark_seed_clears(session, bundle, cleared, actor=actor)
     record_event(
         session, bundle_id=bundle.id, actor=actor, kind=EVENT_SAVE,
-        payload={"sources": [list(key) for key in all_keys], "before": before, "after": after, "undone": False},
+        payload={
+            "sources": [list(key) for key in all_keys], "before": before, "after": after, "undone": False,
+            "seed_clears": [list(key) for key in marked],
+        },
     )
     await session.flush()
     await _refresh_touched_examples(session, bundle.id, all_keys)
     return await _build_write_out(session, bundle, all_keys, before, after_rows)
+
+
+async def _mark_seed_clears(
+    session: AsyncSession, bundle: Bundle, keys: Sequence[SourceKey], *, actor: str
+) -> list[SourceKey]:
+    """씨앗 묶음에서 사람이 지운 대상에 "사람이 고침" 표시를 남긴다(B2) — 지우면 행이 남지 않아 다시 가져오기가 씨앗 답을 되살리므로.
+    새로 단 표시만 돌려준다(저장 기록에 담아 되돌리기가 그것만 걷는다). 보통 묶음은 정답표를 가져오지 않으니 남기지 않는다."""
+    wanted = list(dict.fromkeys(keys))
+    if not bundle.is_seed or not wanted:
+        return []
+    have = set(await list_seed_clears(session, bundle.id))
+    fresh = [key for key in wanted if key not in have]
+    session.add_all(
+        SeedClear(bundle_id=bundle.id, source_kind=kind, source_id=source_id, cleared_by=actor) for kind, source_id in fresh
+    )
+    return fresh
+
+
+async def list_seed_clears(session: AsyncSession, bundle_id: int) -> list[SourceKey]:
+    """그 묶음에서 사람이 지운 As-is 대상(B2) — 다시 가져오기(seeds.import_answer_rows)가 사람 행이 있는 대상처럼 건너뛴다."""
+    return [
+        (kind, source_id)
+        for kind, source_id in await session.execute(
+            select(SeedClear.source_kind, SeedClear.source_id).where(SeedClear.bundle_id == bundle_id)
+        )
+    ]
+
+
+async def _unmark_seed_clears(session: AsyncSession, bundle_id: int, keys: Sequence[Sequence[Any]]) -> None:
+    """되돌린 저장이 단 표시를 걷는다 — 지우기를 되돌리면 그 대상은 다시 씨앗 답을 받는다."""
+    for kind, source_id in keys:
+        await session.execute(delete(SeedClear).where(
+            SeedClear.bundle_id == bundle_id, SeedClear.source_kind == kind, SeedClear.source_id == source_id
+        ))
 
 
 async def _refresh_touched_examples(session: AsyncSession, bundle_id: int, keys: Collection[SourceKey]) -> None:
@@ -905,6 +950,7 @@ async def undo_mappings(session: AsyncSession, bundle: Bundle, *, revision: int,
         for snapshot in before
     ]
     session.add_all(restored)
+    await _unmark_seed_clears(session, bundle.id, payload.get("seed_clears", []))
     event.payload = {**payload, "undone": True}
     bundle.revision += 1
     record_event(
@@ -919,18 +965,25 @@ async def undo_mappings(session: AsyncSession, bundle: Bundle, *, revision: int,
 # --- As-is 대상을 지울 때 ---
 
 
+def _build_source_filter(model: type[Mapping] | type[SeedClear], document_id: int) -> Any:
+    """As-is 대상이 그 문서 · 그 문서의 묶음 · 줄인 행(매핑과 사람이 지움 표시가 같은 꼴의 대상 칸을 가진다)."""
+    return or_(
+        and_(model.source_kind == SOURCE_DOCUMENT, model.source_id == document_id),
+        and_(
+            model.source_kind == SOURCE_GROUP,
+            model.source_id.in_(select(AsisGroup.id).where(AsisGroup.document_id == document_id)),
+        ),
+        and_(
+            model.source_kind == SOURCE_LINE,
+            model.source_id.in_(select(AsisLine.id).where(AsisLine.document_id == document_id)),
+        ),
+    )
+
+
 def _build_document_filter(document_id: int) -> Any:
     """그 문서를 가리키는 매핑 — As-is 쪽(문서 · 그 문서의 묶음 · 줄)과 To-be 쪽(그 문서의 마디)."""
     return or_(
-        and_(Mapping.source_kind == SOURCE_DOCUMENT, Mapping.source_id == document_id),
-        and_(
-            Mapping.source_kind == SOURCE_GROUP,
-            Mapping.source_id.in_(select(AsisGroup.id).where(AsisGroup.document_id == document_id)),
-        ),
-        and_(
-            Mapping.source_kind == SOURCE_LINE,
-            Mapping.source_id.in_(select(AsisLine.id).where(AsisLine.document_id == document_id)),
-        ),
+        _build_source_filter(Mapping, document_id),
         Mapping.target_node_id.in_(select(TobeNode.id).where(TobeNode.document_id == document_id)),
     )
 
@@ -944,7 +997,7 @@ async def count_document_mappings(session: AsyncSession, document: Document) -> 
 
 
 async def delete_document_mappings(session: AsyncSession, document: Document) -> None:
-    """문서를 지우기 전에 그 문서를 가리키는 매핑을 지운다 — As-is 쪽 대상은 FK가 아니라 DB가 따라 지우지 않는다.
+    """문서를 지우기 전에 그 문서를 가리키는 매핑과 사람이 지움 표시(SeedClear)를 지운다 — As-is 쪽 대상은 FK가 아니라 DB가 따라 지우지 않는다.
 
     지운 행이 닿던 번호 묶음의 예시도 새로 고친다(To-be 문서를 지우면 그 마디로 간 묶음, As-is 문서면 그 문서의 묶음).
     """
@@ -958,18 +1011,22 @@ async def delete_document_mappings(session: AsyncSession, document: Document) ->
     await session.execute(
         delete(Mapping).where(Mapping.bundle_id == document.bundle_id, _build_document_filter(document.id))
     )
+    await session.execute(
+        delete(SeedClear).where(SeedClear.bundle_id == document.bundle_id, _build_source_filter(SeedClear, document.id))
+    )
     if keys:
         await session.flush()
         await _refresh_touched_examples(session, document.bundle_id, keys)
 
 
 async def delete_source_mappings(session: AsyncSession, kind: str, source_ids: Collection[int]) -> None:
-    """지워지는 As-is 묶음 · 줄을 가리키는 매핑을 지운다 — 줄을 손질해 묶음이 사라질 때(asis.rebuild_groups) 부른다.
+    """지워지는 As-is 묶음 · 줄을 가리키는 매핑과 사람이 지움 표시(SeedClear)를 지운다 — 줄을 손질해 묶음이 사라질 때(asis.rebuild_groups) 부른다.
 
     지워지는 묶음의 예시도 걷는다(줄을 손질해 남는 묶음의 예시는 손질하는 쪽이 refresh_examples로 새로 고친다).
     """
     if source_ids:
         await session.execute(delete(Mapping).where(Mapping.source_kind == kind, Mapping.source_id.in_(source_ids)))
+        await session.execute(delete(SeedClear).where(SeedClear.source_kind == kind, SeedClear.source_id.in_(source_ids)))
         if kind == SOURCE_GROUP:
             await session.execute(delete(MappingExample).where(MappingExample.group_id.in_(source_ids)))
 

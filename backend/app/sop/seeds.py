@@ -40,7 +40,15 @@ from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.identity_text import normalize_identity
 from app.sop.mapping_rules import SourceKey
-from app.sop.mappings import MAX_EXTRA_CHARS, MAX_SUMMARY_CHARS, MAX_TARGETS, SeedRowIn, SeedWriteOp, apply_mapping_ops
+from app.sop.mappings import (
+    MAX_EXTRA_CHARS,
+    MAX_SUMMARY_CHARS,
+    MAX_TARGETS,
+    SeedRowIn,
+    SeedWriteOp,
+    apply_mapping_ops,
+    list_seed_clears,
+)
 from app.sop.membership import lock_bundle
 from app.sop.models import AsisGroup, AsisLine, Bundle, Document, Mapping, MappingExample, SeedImport, TobeNode
 from app.sop.numbering import get_content_start
@@ -154,7 +162,7 @@ class UnmatchedRowOut(BaseModel):
 class SeedImportResultOut(BaseModel):
     record: SeedImportOut
     unmatched: list[UnmatchedRowOut]  # 위 MAX_UNMATCHED_ROWS개
-    kept_human_groups: int  # 사람이 고친 행이 있어 씨앗을 쓰지 않은 번호 묶음 수
+    kept_human_groups: int  # 사람이 고쳐(사람 행 · 사람이 지움) 씨앗을 쓰지 않은 번호 묶음 수
     revision: int
 
 
@@ -665,12 +673,14 @@ def plan_seed_rows(answers: Sequence[_Answer], default_justification: str) -> di
 async def _load_seed_state(
     session: AsyncSession, bundle_id: int
 ) -> tuple[set[SourceKey], set[int], set[int]]:
-    """지금 매핑에서 (씨앗 행이 있는 대상, 사람 행이 닿은 번호 묶음, 사람 행이 있는 문서). 사람 행 = origin이 seed가 아닌 행."""
+    """지금 매핑에서 (씨앗 행이 있는 대상, 사람이 고친 번호 묶음, 사람이 고친 문서). 사람이 고침 = origin이 seed가 아닌 행이 있거나, 사람이
+    지워(clear) 행 없이 남은 대상(B2 — mappings.list_seed_clears). 줄을 고쳤으면 그 줄의 번호 묶음이 사람이 고친 묶음이다."""
     rows = (await session.execute(
         select(Mapping.source_kind, Mapping.source_id, Mapping.origin).where(Mapping.bundle_id == bundle_id)
     )).all()
     seeded = {(row.source_kind, row.source_id) for row in rows if row.origin == ORIGIN_SEED}
     human = [(row.source_kind, row.source_id) for row in rows if row.origin != ORIGIN_SEED]
+    human.extend(await list_seed_clears(session, bundle_id))
     groups = {source_id for kind, source_id in human if kind == SOURCE_GROUP}
     line_ids = [source_id for kind, source_id in human if kind == SOURCE_LINE]
     if line_ids:
@@ -745,7 +755,7 @@ async def import_answer_rows(
     session: AsyncSession, bundle: Bundle, rows: Sequence[AnswerRow], *, revision: int, actor: str
 ) -> ImportResult:
     """정답표 줄 → 매핑(N13-R5). 줄마다 As-is 문서 → 줄(또는 묶음) → To-be 마디를 맞추고, 번호 묶음마다 줄여(plan_seed_rows) 매핑 저장
-    길을 한 번 부른다(origin = seed). 다시 가져오면 씨앗 행만 먼저 지우고 쓴다 — 사람 행(origin이 seed가 아닌 행)이 닿은 번호 묶음 ·
+    길을 한 번 부른다(origin = seed). 다시 가져오면 씨앗 행만 먼저 지우고 쓴다 — 사람이 고친(사람 행이 있거나 사람이 지운) 번호 묶음 ·
     문서는 씨앗 행을 지우지도 쓰지도 않는다. 가장 많이 나온 사유는 묶음 사유가 빈 때만 묶음 사유로 둔다."""
     await lock_bundle(session, bundle)
     check_revision("bundle", bundle.id, revision, bundle.revision)
