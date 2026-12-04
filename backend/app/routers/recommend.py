@@ -24,5 +24,5 @@ async def post_recommendations(
     session: AsyncSession = Depends(get_session),
 ) -> RecommendationsOut:
     found = await recommend_sections(session, ctx.bundle, body, login_id=ctx.login_id)
-    await session.commit()  # AI 보조 순위가 켜져 있으면 쌓은 작업 행(N12-R6) — 아니면 빈 커밋
+    await session.commit()  # 작업 행은 _schedule_ai가 잠금 안에서 이미 커밋했다(N12-R6) — 여기는 빈 커밋
     return found

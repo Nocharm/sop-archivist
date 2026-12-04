@@ -351,12 +351,15 @@ def build_example_index(key: tuple[int, int], examples: Sequence[Example]) -> Ex
 
 _INDEX: ExampleIndex | None = None
 _REBUILD: asyncio.Task[None] | None = None
+_BUILD_SEQ = 0  # 짓기를 시작한 차례 — 늦게 끝난 옛 짓기가 더 새 색인을 덮지 못하게 한다
+_PUBLISHED_SEQ = 0  # 지금 _INDEX를 지은 짓기의 차례
 
 
 def clear_example_index() -> None:
     """캐시를 비운다 — 시험이 묶음을 지우고 다시 만들 때(sqlite가 id를 다시 쓰면 열쇠가 같아질 수 있다)."""
-    global _INDEX
+    global _INDEX, _PUBLISHED_SEQ
     _INDEX = None
+    _PUBLISHED_SEQ = _BUILD_SEQ  # 비우기 전에 시작한 짓기가 뒤늦게 옛 색인을 되살리지 않게 한다
 
 
 async def _read_index_key(session: AsyncSession) -> tuple[int, int]:
@@ -365,7 +368,9 @@ async def _read_index_key(session: AsyncSession) -> tuple[int, int]:
 
 
 async def _build_index_now(session: AsyncSession, key: tuple[int, int]) -> ExampleIndex:
-    global _INDEX
+    global _INDEX, _BUILD_SEQ, _PUBLISHED_SEQ
+    _BUILD_SEQ += 1
+    seq = _BUILD_SEQ  # 예시를 읽기 전에 차례를 받는다 — 나중에 시작한 짓기는 더 새 행을 읽는다
     examples = [
         Example(*row)
         for row in await session.execute(
@@ -377,7 +382,9 @@ async def _build_index_now(session: AsyncSession, key: tuple[int, int]) -> Examp
         )
     ]
     built = await asyncio.to_thread(build_example_index, key, examples)
-    _INDEX = built
+    if seq > _PUBLISHED_SEQ:  # 더 새 짓기가 먼저 끝났으면 이 색인은 낡았다 — 호출한 쪽에는 주되 캐시는 두지 않는다
+        _INDEX = built
+        _PUBLISHED_SEQ = seq
     return built
 
 
@@ -404,20 +411,24 @@ async def wait_for_rebuild() -> None:
         await _REBUILD
 
 
-async def load_example_index(session: AsyncSession, *, wait: bool = False) -> ExampleIndex:
-    """예시 색인 — 열쇠 (max(id), 행 수)가 같으면 캐시를 쓴다.
+async def load_example_index_checked(session: AsyncSession, *, wait: bool = False) -> tuple[ExampleIndex, bool]:
+    """예시 색인과 그것이 낡았는지 — 열쇠 (max(id), 행 수)가 같으면 캐시를 쓴다.
 
     열쇠가 바뀌었으면(저장이 예시를 바꿈): wait이면 지금 다시 짓고(AI 작업 — 뒤에서 도니 기다려도 된다), 아니면 지난 색인을 그대로
-    돌려주고 뒤에서 다시 짓는다(추천 요청 — 화면이 예시 짓기를 기다리지 않게, 행 5천 개면 약 1초다). 지은 색인이 아직 없으면 지금 짓는다.
+    돌려주고(낡음 = 참) 뒤에서 다시 짓는다(추천 요청 — 화면이 예시 짓기를 기다리지 않게, 행 5천 개면 약 1초다). 지은 색인이 아직 없으면 지금 짓는다.
     """
     key = await _read_index_key(session)
     current = _INDEX
     if current is not None and current.key == key:
-        return current
+        return current, False
     if wait or current is None:
-        return await _build_index_now(session, key)
+        return await _build_index_now(session, key), False
     _schedule_rebuild()
-    return current
+    return current, True
+
+
+async def load_example_index(session: AsyncSession, *, wait: bool = False) -> ExampleIndex:
+    return (await load_example_index_checked(session, wait=wait))[0]
 
 
 def find_examples(

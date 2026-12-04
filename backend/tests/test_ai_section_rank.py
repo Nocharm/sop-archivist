@@ -18,6 +18,7 @@ from app.settings import settings
 from app.sop import examples, ingest, recommend
 from app.sop.ai.runner import run_jobs_until_idle
 from app.sop.ai.section_rank_job import SectionRankHandler
+from app.sop.examples import load_example_index
 from app.sop.recommend import RankInput
 from app.sop.constants import AI_PRIORITY_BACKGROUND, AI_PRIORITY_USER
 from app.sop.extract import worker
@@ -126,6 +127,50 @@ def test_text_candidates_come_first_and_the_ai_rank_replaces_them(desk: Desk, ai
     assert len(first) == 3 and len({candidate["node_id"] for candidate in first}) == 3
     usage = run_in_session(lambda session: _scalars(session, select(AiUsageEvent.feature)))
     assert usage == ["section_rank", "section_rank"]  # call_ai_recorded를 거쳤다
+
+
+def test_two_requests_at_once_queue_each_group_once(desk: Desk, ai_on: FakeAi) -> None:
+    # 요청 둘이 같은 시각에 "대기 중인 작업 없음"을 읽고 같은 묶음을 둘 다 쌓으면 AI를 두 번 부른다
+    from app.db import SessionLocal
+    from app.sop.models import Bundle
+    from app.sop.recommend import RecommendIn, recommend_sections
+
+    run_in_session(load_example_index)  # 색인을 미리 지어 두 요청이 같은 길로 간다
+
+    async def ask() -> None:
+        async with SessionLocal() as session:
+            bundle = await session.get(Bundle, desk.bundle_id)
+            assert bundle is not None
+            await recommend_sections(session, bundle, RecommendIn(group_ids=[desk.groups[key] for key in KEYS]), login_id="qa.member")
+            await session.commit()  # 라우터와 같다
+
+    async def both() -> None:
+        await asyncio.gather(ask(), ask())
+
+    asyncio.run(both())
+
+    queued = [group_id for job in _jobs() for group_id in job.group_ids]
+    assert sorted(queued) == sorted(set(queued))  # 같은 묶음이 두 작업에 들지 않는다
+
+
+def test_the_first_request_after_an_example_changes_queues_with_the_new_hash(desk: Desk, ai_on: FakeAi) -> None:
+    # 저장 직후 화면은 한 번만 다시 묻는다(타이머 없음) — 그 한 번이 낡은 색인을 만나도 작업이 쌓이고, 해시는 새 색인 것이어야 한다
+    run_in_session(load_example_index)  # 색인을 한 번 짓는다(예시 0개)
+
+    async def add_example(session: AsyncSession) -> None:
+        session.add(MappingExample(
+            source="bundle", bundle_id=desk.bundle_id, group_id=desk.groups["7.5"], lang="en", asis_text="zero the balance",
+            target_kind="deleted",
+        ))
+        await session.commit()
+
+    run_in_session(add_example)  # 열쇠가 바뀌어 색인이 낡았다
+    first = _ask(desk, *KEYS)
+    _run_jobs()
+    second = _ask(desk, *KEYS)
+
+    assert first["ai"] == {"state": "pending"} and _jobs()  # 폴링 없이 첫 요청에 쌓였다
+    assert second["ai"] == {"state": "ready"} and len(_jobs()) == 1  # 새 해시로 쌓았으니 끝난 제안이 맞고 다시 쌓이지 않는다
 
 
 def test_a_job_whose_input_changed_is_stale(desk: Desk, ai_on: FakeAi) -> None:
