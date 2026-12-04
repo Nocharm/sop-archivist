@@ -276,3 +276,7 @@
 ## 2026-12-04 — 후속 B7 — 검토 작은 것
 
 - 검토 1차 (1)(5)(6) · 2차 (1)(8). revision 건너뜀은 `assign-model.hasRevisionGap`(안전망 — 내 쓰기만 보내면 거의 안 생김), 이름 셋을 동사로(`_build_layout_out` · `_build_target_set` · `find_top_k_indices`).
+
+## 2026-12-04 — 스모크 줄 메뉴 흔들림
+
+- `assign:` 'Shift range … Ctrl+Z' 단계가 dev에서도 4번에 1번 실패 — 메뉴가 첫 프레임에 숨긴 채 top 0에서 크기를 잰 뒤 자리를 잡는데 그 프레임을 쟀다. 보인 뒤에 재게 해 5/5 통과(기대 범위는 그대로).
