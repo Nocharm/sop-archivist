@@ -26,6 +26,7 @@ import type {
   UnchangedOverride,
 } from "./api-assign";
 import type { IconToken } from "./api-icons";
+import type { ScrollTarget } from "./use-scroll-into-view";
 
 // --- As-is 목록 ---
 
@@ -126,10 +127,38 @@ export function pickGroup(groupId: number): PickState {
   return { cursor: groupId, anchor: groupId, groups: [groupId], lines: [], lineAnchor: null };
 }
 
-/** 주소의 `?group=<id>`(내보내기 화면 남은 일의 Go)로 처음 고를 묶음 - 이 화면에 없는 묶음이거나 꼴이 틀리면 고르지 않는다 */
-export function readStartPick(groupParam: string | null, knownGroupIds: ReadonlySet<number>): PickState {
-  const groupId = groupParam !== null && /^\d+$/.test(groupParam) ? Number(groupParam) : null;
-  return groupId !== null && knownGroupIds.has(groupId) ? pickGroup(groupId) : EMPTY_PICK;
+/** 화면을 열 때의 고름과 굴릴 자리 */
+export interface StartView {
+  pick: PickState;
+  scrollTo: ScrollTarget | null;
+  /** 오른쪽 나무가 처음부터 그 머리까지 그려 둘 To-be 문서(`?doc=`이 To-be 문서일 때) */
+  tobeDocumentId: number | null;
+}
+
+const NO_START: StartView = { pick: EMPTY_PICK, scrollTo: null, tobeDocumentId: null };
+
+function readIdParam(param: string | null): number | null {
+  return param !== null && /^\d+$/.test(param) ? Number(param) : null;
+}
+
+/**
+ * 주소로 여는 자리 - `?group=<id>`(내보내기 화면 남은 일의 Go)는 그 묶음을 고르고, `?doc=<id>`(Documents 행)는 As-is 문서면 그 첫 묶음을 고르고
+ * 문서 머리를 왼쪽 칸 위로, To-be 문서면 고름은 비운 채 오른쪽 나무의 그 문서 머리를 칸 위로 굴린다. 둘 다 오면 `?group=`이 먼저다.
+ * 이 화면에 없는 묶음 · 문서이거나 꼴이 틀리면 그 값은 없는 것으로 본다
+ */
+export function readStartView(params: { group: string | null; doc: string | null }, asis: readonly AsisDocument[], tobe: readonly TobeDocument[]): StartView {
+  const groupId = readIdParam(params.group);
+  if (groupId !== null && asis.some((document) => document.groups.some((group) => group.id === groupId))) {
+    return { pick: pickGroup(groupId), scrollTo: { selector: `[data-testid="assign-group-${groupId}"]`, block: "nearest" }, tobeDocumentId: null };
+  }
+  const documentId = readIdParam(params.doc);
+  if (documentId === null) return NO_START;
+  const first = asis.find((document) => document.id === documentId)?.groups[0];
+  if (first !== undefined) return { pick: pickGroup(first.id), scrollTo: { selector: `[data-testid="assign-doc-${documentId}"]`, block: "start" }, tobeDocumentId: null };
+  if (tobe.some((document) => document.id === documentId)) {
+    return { pick: EMPTY_PICK, scrollTo: { selector: `[data-testid="assign-tobe-doc-${documentId}"]`, block: "start" }, tobeDocumentId: documentId };
+  }
+  return NO_START;
 }
 
 /** 커서를 delta만큼 옮긴다(J/K) - 목록 끝에서는 멈춘다. 커서가 없으면 첫 묶음 */

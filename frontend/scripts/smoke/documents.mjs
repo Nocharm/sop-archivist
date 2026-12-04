@@ -1,4 +1,4 @@
-// Smoke steps for the Documents step: upload to both columns, Ready rows, editing the info, refusing a PDF, deleting.
+// Smoke steps for the Documents step: upload to both columns, Ready rows, editing the info, refusing a PDF, deleting, opening a document in Assign.
 // Run through ../pw-smoke-sop.mjs (ONLY="documents:"). The seeded bundles are read only; the upload step makes its own bundle and deletes it.
 // The .docx files are the seed's demo documents (backend scripts/demo_docs.py), written to a temp folder with the backend python.
 
@@ -119,6 +119,42 @@ export async function run() {
     check("each As-is row has the Paragraph Excel button and no To-be row does", (await page.locator('[data-testid="documents-list-asis"] [data-testid$="-paragraph-excel"]').count()) === 6 && (await page.locator('[data-testid="documents-list-tobe"] [data-testid$="-paragraph-excel"]').count()) === 0);
     const excel = await callApi(page, "GET", `/bundles/${koBundleId}/asis/paragraph-excel`);
     check("the paragraph Excel of the bundle downloads as an xlsx", excel.status() === 200 && (excel.headers()["content-disposition"] ?? "").includes("_Paragraphs_"), String(excel.status()));
+  });
+
+  // A3(U-f): 행의 Open in Assign이 그 문서를 연 배정 화면으로 간다 - As-is는 첫 묶음을 고르고, To-be는 오른쪽 나무를 그 문서로 굴린다. 읽기만 한다
+  await runStep("documents: Open in Assign opens Assign on that document - As-is picks its first group, To-be scrolls the right tree", {}, async ({ page, takeShot }) => {
+    const asisDocs = (await (await callApi(page, "GET", `/bundles/${koBundleId}/asis`)).json()).documents;
+    const tobeDocs = (await (await callApi(page, "GET", `/bundles/${koBundleId}/tobe`)).json()).documents;
+    // 첫 문서가 아닌 것을 고른다 - 처음부터 골라져 있거나 보이는 자리가 아닌지 가르기 위해
+    const asis = asisDocs.filter((doc) => doc.groups.length > 0).at(-1);
+    const tobe = tobeDocs.at(-1);
+    check("the seeded bundle has an As-is with groups and a To-be", asis !== undefined && tobe !== undefined, JSON.stringify([asisDocs.length, tobeDocs.length]));
+    const isInside = (testId, boxId) =>
+      page.evaluate(([inner, outer]) => {
+        const a = document.querySelector(`[data-testid="${inner}"]`)?.getBoundingClientRect();
+        const b = document.querySelector(`[data-testid="${outer}"]`)?.getBoundingClientRect();
+        return a !== undefined && b !== undefined && a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
+      }, [testId, boxId]);
+
+    await page.goto(`${BASE}/bundles/${koBundleId}`);
+    await wait(page, `documents-row-${asis.id}-open-assign`);
+    check("a Ready row has the file name as a link", (await page.locator(`[data-testid="documents-row-${asis.id}-file-link"]`).count()) === 1);
+    await page.locator(`[data-testid="documents-row-${asis.id}-open-assign"]`).click();
+    await page.waitForURL((url) => url.pathname === `/bundles/${koBundleId}/assign` && url.searchParams.get("doc") === String(asis.id), { timeout: T });
+    await page.locator(`[data-testid="assign-group-${asis.groups[0].id}"][data-cursor]`).waitFor({ timeout: T });
+    check("the As-is document's first group is picked", (await page.locator('[data-testid^="assign-group-"][data-cursor]').count()) === 1);
+    check("the left column is scrolled to that document", await isInside(`assign-doc-${asis.id}`, "assign-asis-list"));
+    await takeShot("documents-open-assign-asis.png");
+
+    await page.goto(`${BASE}/bundles/${koBundleId}`);
+    await wait(page, `documents-row-${tobe.id}-open-assign`);
+    await page.locator(`[data-testid="documents-row-${tobe.id}-open-assign"]`).click();
+    await page.waitForURL((url) => url.pathname === `/bundles/${koBundleId}/assign` && url.searchParams.get("doc") === String(tobe.id), { timeout: T });
+    await wait(page, `assign-tobe-doc-${tobe.id}`);
+    check("the To-be document is open in the right tree", (await page.locator(`[data-testid="assign-tobe-doc-${tobe.id}"]`).getAttribute("aria-expanded")) === "true");
+    check("the right tree is scrolled to that document", await isInside(`assign-tobe-doc-${tobe.id}`, "assign-tobe-list"));
+    check("no As-is group is picked", (await page.locator('[data-testid^="assign-group-"][data-cursor]').count()) === 0);
+    await takeShot("documents-open-assign-tobe.png");
   });
 
   // N7: To-be는 표에서 공장 칩을 받고, As-is는 제목에서 미리 골라진 채 "확인" 표시가 붙고, 고르면 표시가 사라진다. 자기 묶음을 만들고 지운다

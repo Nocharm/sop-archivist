@@ -39,6 +39,7 @@ import { useI18n } from "@/lib/i18n";
 import { genId } from "@/lib/id";
 import { saveBlob } from "@/lib/save-file";
 import { EMPTY_SIDE_QUESTIONS, enqueueSideQuestion, finishSideQuestion, isUploading, pickSideQuestion, sendWithConflictRetry } from "@/lib/side-question-model";
+import { getAssignDocHref } from "@/lib/stages";
 import { buildUploadItems, decideUploadRevision, pickFiles, sendInOrder, type UploadItem, type UploadPatch } from "@/lib/upload-model";
 import { useLoaded } from "@/lib/use-loaded";
 import { useDocuments } from "@/lib/use-documents";
@@ -205,6 +206,7 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
                   <DocumentRow
                     key={document.id}
                     document={document}
+                    assignHref={getAssignDocHref(bundleId, document.id)}
                     canWrite={canWrite}
                     axisValues={axisValues}
                     canManageAxis={hasPermission(me, "reference.manage")}

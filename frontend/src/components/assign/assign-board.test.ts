@@ -122,9 +122,9 @@ const press = (code: string, key: string, init: KeyboardEventInit = {}, target: 
   });
 const saveCalls = () => api.saveMappings.mock.calls.map(([, body]) => body as { revision: number; ops: MappingOp[] });
 
-async function mount(startGroup: string | null = null) {
+async function mount(group: string | null = null, doc: string | null = null) {
   await act(async () => {
-    root.render(createElement(LangProvider, null, createElement(AssignBoard, { bundleId: BUNDLE_ID, startGroup })));
+    root.render(createElement(LangProvider, null, createElement(AssignBoard, { bundleId: BUNDLE_ID, start: { group, doc } })));
   });
   await flush();
 }
@@ -169,6 +169,27 @@ describe("AssignBoard", () => {
 
     expect(cursor()).toBe(102);
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+  });
+
+  it("opens an As-is document from the address on its first group, its head scrolled to the top (Documents row)", async () => {
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView);
+
+    await mount(null, "1");
+
+    expect(cursor()).toBe(101);
+    expect(scrolled.mock.contexts.at(-1)).toBe(find("assign-doc-1"));
+    expect(scrolled.mock.calls.at(-1)).toEqual([{ block: "start" }]);
+  });
+
+  it("opens a To-be document from the address in the right tree and leaves the pick empty", async () => {
+    const scrolled = vi.mocked(Element.prototype.scrollIntoView);
+
+    await mount(null, "50");
+
+    expect(host.querySelector("[data-cursor]")).toBeNull();
+    expect(find("assign-tobe-doc-50")?.getAttribute("aria-expanded")).toBe("true");
+    expect(scrolled.mock.contexts.at(-1)).toBe(find("assign-tobe-doc-50"));
+    expect(scrolled.mock.calls.at(-1)).toEqual([{ block: "start" }]);
   });
 
   it("Enter shows the picked target and moves on before the answer, then draws what the server resolved", async () => {
