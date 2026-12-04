@@ -393,6 +393,21 @@ def test_undo_takes_back_only_my_own_last_edit(client: TestClient) -> None:
     assert list(desk.groups()) == ["4", "5"]
 
 
+def test_undo_on_a_stale_view_still_says_the_last_edit_is_someone_elses(client: TestClient) -> None:
+    # A의 화면이 B의 손질을 아직 읽지 않았어도(낡은 판 · 낡은 revision) 사유는 같다 — 다시 읽어 보내도 같은 답이라 화면이 갈리지 않게
+    desk, _, fifth = _two_editors(client)
+    seen_revision, seen_base = desk.revision, desk.read()["last_edit_id"]
+    first = desk.post("key_pin", headers=EDITOR, line_ids=[fifth], value="4.5")
+    assert first.status_code == 200, first.text
+
+    payload = {"revision": seen_revision, "document_id": desk.doc, "base_edit_id": seen_base}
+    mine = client.post(f"/api/bundles/{desk.bundle_id}/asis/undo", json=payload, headers=OWNER)
+
+    detail = mine.json()["detail"]
+    assert (mine.status_code, detail["code"], detail["reason"]) == (409, "undo_conflict", "other_editor")
+    assert list(desk.groups()) == ["4", "4.3", "4.5", "5"]
+
+
 def test_edits_are_for_members_and_for_lines_of_that_document(client: TestClient) -> None:
     desk = Desk(client, "E_COVER")
     other = Desk(client, "E_SPEC")

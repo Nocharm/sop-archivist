@@ -35,6 +35,8 @@ export interface CommandQueue<T> {
   retry(): void;
   /** 버리기 - 멈춘 것과 대기 전부를 걷어 돌려준다(달리는 것은 그대로) */
   drop(): readonly QueuedCommand<T>[];
+  /** 기다리는 것 가운데 그 id들만 걷어 돌려준다(달리는 것 · 멈춘 것은 그대로) - 앞 명령의 거절로 함께 낡은 명령을 버린다 */
+  remove(ids: ReadonlySet<string>): readonly QueuedCommand<T>[];
 }
 
 /** 아무것도 달리거나 기다리지 않는다 */
@@ -115,6 +117,11 @@ export function createCommandQueue<T>(): CommandQueue<T> {
       const dropped = [state.halted?.command ?? null, ...state.waiting].filter((command): command is QueuedCommand<T> => command !== null);
       if (dropped.length > 0) update({ waiting: [], halted: null });
       return dropped;
+    },
+    remove(ids) {
+      const removed = state.waiting.filter((command) => ids.has(command.id));
+      if (removed.length > 0) update({ waiting: state.waiting.filter((command) => !ids.has(command.id)) });
+      return removed;
     },
   };
 }

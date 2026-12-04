@@ -321,16 +321,26 @@ async def load_state(session: AsyncSession, bundle: Bundle, document: Document, 
 
 
 async def begin_edit(
-    session: AsyncSession, bundle: Bundle, *, revision: int, document_id: int, base_edit_id: int | None, actor: str
+    session: AsyncSession, bundle: Bundle, *, revision: int, document_id: int, base_edit_id: int | None, actor: str,
+    only_own_last: bool = False,
 ) -> _State:
-    """손질의 앞머리(K1) — 묶음 잠금 → 문서 확인 → 그 문서의 마지막 손질 id 대조 → revision 대조 → 줄 · 묶음 · 표 읽기.
+    """손질의 앞머리(K1) — 묶음 잠금 → 문서 확인 → (되돌리기면 마지막 손질이 내 것인지) → 그 문서의 마지막 손질 id 대조 →
+    revision 대조 → 줄 · 묶음 · 표 읽기.
 
     문서의 판을 revision보다 먼저 본다: 다른 사람이 그 문서를 손질했으면 409의 대상이 `asis_document`라 화면이 한 번에 "다시
-    보내지 말고 다시 읽어 보일 것"을 안다(revision만 어긋났으면 다시 읽고 같은 판으로 이어 보낸다 — B3).
+    보내지 말고 다시 읽어 보일 것"을 안다(revision만 어긋났으면 다시 읽고 같은 판으로 이어 보낸다 — B3). 되돌리기(only_own_last)는
+    마지막 손질의 주인을 판보다 먼저 본다 — 화면이 낡았든 아니든 남의 손질이면 같은 사유(undo_conflict other_editor)를 받는다.
     """
     await lock_bundle(session, bundle)
     document = await load_asis_document(session, bundle, document_id)
-    check_revision("asis_document", document.id, base_edit_id or 0, await get_last_edit_id(session, document.id) or 0)
+    last = await session.execute(
+        select(AsisEdit.id, AsisEdit.actor).where(AsisEdit.document_id == document.id).order_by(AsisEdit.id.desc()).limit(1)
+    )
+    last_id, last_actor = last.first() or (None, None)
+    if only_own_last and last_id is not None and last_actor != actor:
+        # 되돌리기는 내 손질만 — 남의 손질을 내 Ctrl+Z가 지우지 않게(B3). 그 사람이 되돌리거나 내가 다시 손질한다
+        raise_rule(409, "undo_conflict", edit_id=last_id, reason="other_editor")
+    check_revision("asis_document", document.id, base_edit_id or 0, last_id or 0)
     check_revision("bundle", bundle.id, revision, bundle.revision)
     return await load_state(session, bundle, document, actor)
 
@@ -1074,14 +1084,15 @@ async def undo_edit(
     session: AsyncSession, bundle: Bundle, body: AsisUndoIn, *, actor: str, with_hidden: bool = False
 ) -> dict[str, Any]:
     """그 문서의 마지막 손질을 되돌린다(N16-R10) — 줄 · 표 · 묶음 · 옮겨진 매핑까지 그 손질 앞의 모습으로, 그리고 그 기록을 지운다.
-    그 손질이 다른 사람의 것이면 409 undo_conflict(reason other_editor) — 되돌리기는 내 손질만이다.
+    그 손질이 다른 사람의 것이면 409 undo_conflict(reason other_editor) — 되돌리기는 내 손질만이다(판 · revision 대조보다 먼저).
 
     그 손질이 남긴 매핑 행이 그사이 바뀌었거나, 되돌리면 사라질 줄 · 묶음에 그 뒤에 준 매핑이 있으면 409 undo_conflict — 매핑을
     먼저 되돌리거나 걷은 뒤에 되돌린다. 되돌릴 손질이 없으면 422 nothing_to_undo. 그사이 대상 To-be 마디가 지워진 매핑은 충돌로
     치지 않고 되살리지도 않는다 — 줄 · 표 · 묶음은 그대로 되돌린다(마디 하나가 사라졌다고 그 문서의 되돌리기가 막히지 않게).
     """
     state = await begin_edit(
-        session, bundle, revision=body.revision, document_id=body.document_id, base_edit_id=body.base_edit_id, actor=actor
+        session, bundle, revision=body.revision, document_id=body.document_id, base_edit_id=body.base_edit_id, actor=actor,
+        only_own_last=True,
     )
     document = state.document
     edit = await session.scalar(
@@ -1090,9 +1101,6 @@ async def undo_edit(
     )
     if edit is None:
         raise_rule(422, "nothing_to_undo")
-    if edit.actor != actor:
-        # 되돌리기는 내 손질만 — 남의 손질을 내 Ctrl+Z가 지우지 않게(B3). 그 사람이 되돌리거나 내가 다시 손질한다
-        raise_rule(409, "undo_conflict", edit_id=edit.id, reason="other_editor")
     payload = edit.payload
     after: list[dict[str, Any]] = payload["mappings"]["after"]
     after_ids = [snapshot["id"] for snapshot in after]

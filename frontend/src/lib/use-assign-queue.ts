@@ -5,7 +5,7 @@
 //   화면이 다시 읽어야 하는 거절이면(되돌리기 거절 · 지워진 대상) 그 읽기가 끝난 뒤에 다음 명령을 보낸다 - 뒤 명령의 응답을 늦게 온 읽기가 덮지 않게.
 // - revision 어긋남(409 revision_conflict): 세 읽기를 다시 하고 알린 뒤, 그 명령부터 새 revision으로 이어 보낸다(K1 · N9-R12).
 //   단 어긋난 것이 그 문서의 손질 판(asis_document)이면 다시 보내지 않는다 - 거절처럼 버리고 다시 읽어 알린다(B3). 새 판을 붙여
-//   다시 보내면 사람이 보지 못한 남의 손질 위에 이 손질이 앉는다.
+//   다시 보내면 사람이 보지 못한 남의 손질 위에 이 손질이 앉는다. 같은 문서 · 같은 낡은 판으로 뒤에 선 손질도 함께 버린다.
 // - 보내지 못함(끊김 · 5xx): 멈추고 다시 시도 · 버리기를 기다린다.
 // As-is 손질(나누기 · 묶음 옮기기 …)도 같은 줄에 선다 - 손질도 묶음 revision을 올리므로 매핑 저장과 섞여 나가면 서로 어긋난다. 되돌리기(Ctrl+Z)는
 // 이 화면에서 마지막으로 받아들여진 쓰기를 되돌린다: 그것이 손질이면 그 문서의 손질, 아니면 매핑 저장(lib/asis-edit-model.ts의 차례 기억).
@@ -118,6 +118,17 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
     return queued === undefined ? latest.current.readEditId(documentId) : queued.base;
   }
 
+  /** 그 명령과 같은 문서 · 같은 낡은 판으로 줄 선 손질을 함께 버린다 - 보내도 하나씩 409와 다시 읽기만 되풀이한다 */
+  function dropStaleBases(commandId: string): void {
+    const refused = bases.current.get(commandId);
+    if (refused === undefined) return;
+    const stale = new Set<string>();
+    for (const [id, queued] of bases.current) {
+      if (id !== commandId && queued.documentId === refused.documentId && queued.base === refused.base) stale.add(id);
+    }
+    for (const removed of queue.remove(stale)) bases.current.delete(removed.id);
+  }
+
   /** 받아들여진 내 손질이 그 문서의 판을 base → 새 id로 옮겼다 - 같은 판을 보고 뒤에 선 내 손질이 그 판을 이어받는다 */
   function advanceBases(outcome: Outcome): void {
     if (outcome.kind !== "asis" || !outcome.result.applied || outcome.result.document === null) return;
@@ -165,8 +176,11 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
         await latest.current.onConflict();
         queue.requeue(command.id);
       } else {
-        // 거절된 되돌리기는 차례 기억에서 뺀다 - 같은 것을 끝없이 다시 되돌리려 들지 않게(다음 Ctrl+Z는 그 앞의 쓰기로 간다)
-        if (command.payload.type === "undo") undoStack.current = popUndo(undoStack.current);
+        const stale = isStaleAsisBase(error);
+        // 거절된 되돌리기는 차례 기억에서 뺀다 - 같은 것을 끝없이 다시 되돌리려 들지 않게(다음 Ctrl+Z는 그 앞의 쓰기로 간다). 판이 낡아
+        // 거절됐으면 남긴다: 서버는 남의 손질이면 판보다 먼저 other_editor로 거절하니, 이것은 아직 내 손질이고 다시 읽으면 되돌릴 수 있다
+        if (command.payload.type === "undo" && !stale) undoStack.current = popUndo(undoStack.current);
+        if (stale) dropStaleBases(command.id);
         bases.current.delete(command.id);
         await latest.current.onRefused(error, command.payload);
         queue.settle(command.id);

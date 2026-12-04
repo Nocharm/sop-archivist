@@ -324,6 +324,70 @@ describe("As-is edit tools on the assign board", () => {
     expect(editCalls().map((call) => [call.revision, call.base_edit_id])).toEqual([[5, null], [8, null]]);
   });
 
+  it("Ctrl+Z on my edit sent on a stale view keeps that edit to undo - the next Ctrl+Z tries it again, not the mapping save", async () => {
+    await mount();
+    editApi.postAsisEdit.mockResolvedValue(applied(6, { ...DOC, last_edit_id: 9 }));
+    api.getBundleMappings.mockResolvedValue(mappings(6));
+    await click("assign-group-104-toggle");
+    await rightClick("assign-line-44");
+    await click("assign-edit-line-lang-ko");
+    await flush();
+    editApi.undoAsisEdit.mockRejectedValueOnce(conflict("asis_document", 13)).mockResolvedValue(applied(7, { ...DOC, last_edit_id: null }));
+    api.getBundleAsis.mockResolvedValue({ documents: [{ ...DOC, last_edit_id: 9 }] });
+    await press("KeyZ", "z", { ctrlKey: true });
+    await flush();
+    await flush();
+    await press("KeyZ", "z", { ctrlKey: true });
+    await flush();
+    await flush();
+
+    // 판이 낡아 거절된 되돌리기는 다시 읽으면 될 수 있다 - 기억에서 빼면 다음 Ctrl+Z가 그 앞의 매핑 저장을 되돌린다
+    expect(editApi.undoAsisEdit).toHaveBeenCalledTimes(2);
+    expect(api.undoMappings).not.toHaveBeenCalled();
+  });
+
+  it("Ctrl+Z refused because the last As-is edit is someone else's says so", async () => {
+    await mount();
+    editApi.postAsisEdit.mockResolvedValue(applied(6, { ...DOC, last_edit_id: 9 }));
+    api.getBundleMappings.mockResolvedValue(mappings(6));
+    await click("assign-group-104-toggle");
+    await rightClick("assign-line-44");
+    await click("assign-edit-line-lang-ko");
+    await flush();
+    const refused = new ApiError(409, "undo_conflict");
+    refused.rule = { code: "undo_conflict", edit_id: 13, reason: "other_editor" };
+    editApi.undoAsisEdit.mockRejectedValueOnce(refused);
+    await press("KeyZ", "z", { ctrlKey: true });
+    await flush();
+    await flush();
+
+    expect(listToasts().some((toast) => toast.text === "The last edit to this As-is document was made by someone else. You can only undo your own edits.")).toBe(true);
+  });
+
+  it("after one edit is refused on a stale document, the edits queued on the same stale view are dropped with it - one read, not one per edit", async () => {
+    await mount();
+    let rejectFirst: (error: unknown) => void = () => {};
+    editApi.postAsisEdit
+      .mockImplementationOnce(() => new Promise<AsisEditResult>((_, reject) => { rejectFirst = reject; }))
+      .mockResolvedValue(applied(7, { ...DOC, last_edit_id: 14 }));
+    await click("assign-group-104-toggle");
+    await rightClick("assign-line-44");
+    await click("assign-edit-line-lang-ko");
+    await rightClick("assign-line-45");
+    await click("assign-edit-line-lang-ko");
+    await rightClick("assign-line-43");
+    await click("assign-edit-line-lang-ko");
+    await flush();
+    api.getBundleAsis.mockResolvedValue({ documents: [{ ...DOC, last_edit_id: 13 }] });
+    await act(async () => rejectFirst(conflict("asis_document", 13)));
+    await flush();
+    await flush();
+
+    expect(editCalls().map((call) => call.line_ids)).toEqual([[44]]);
+    expect(api.getBundleAsis).toHaveBeenCalledTimes(2); // 처음 읽기 + 거절 뒤 한 번
+    expect(listToasts().filter((toast) => toast.text === "Someone changed this first. The latest version is loaded; try again.")).toHaveLength(1);
+  });
+
   it("two edits queued on the same document chain - the second goes on the edit id the first one made", async () => {
     await mount();
     let resolveFirst: (result: AsisEditResult) => void = () => {};
