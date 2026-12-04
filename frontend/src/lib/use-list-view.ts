@@ -19,13 +19,15 @@ function subscribe(onChange: () => void): () => void {
   };
 }
 
-export function readListView(listKey: string): ListView {
+/** fallback = 고른 적 없는 목록의 첫 보기(Bundle 목록은 카드) */
+export function readListView(listKey: string, fallback: ListView = "table"): ListView {
   const remembered = memory.get(listKey);
   if (remembered) return remembered;
   try {
-    return window.localStorage.getItem(KEY_PREFIX + listKey) === "cards" ? "cards" : "table";
+    const stored = window.localStorage.getItem(KEY_PREFIX + listKey);
+    return stored === "cards" || stored === "table" ? stored : fallback;
   } catch {
-    return "table";
+    return fallback;
   }
 }
 
@@ -39,11 +41,11 @@ export function setListView(listKey: string, view: ListView): void {
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
-/** 서버 렌더와 하이드레이션 중에는 표, 그 뒤 저장값을 따른다 */
-export function useListView(listKey: string): ListView {
+/** 서버 렌더와 하이드레이션 중에는 fallback(기본 표), 그 뒤 저장값을 따른다 */
+export function useListView(listKey: string, fallback: ListView = "table"): ListView {
   return useSyncExternalStore(
     subscribe,
-    () => readListView(listKey),
-    () => "table",
+    () => readListView(listKey, fallback),
+    () => fallback,
   );
 }

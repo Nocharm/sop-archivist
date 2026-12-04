@@ -602,6 +602,21 @@
   .view-toggle button:hover { color: var(--ink); background: var(--menu-hover); }
   .view-toggle button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line-2); }
 
+  /* Bundle 카드(목록 카드형): 최소 폭 320, 1920에서 멈추고 가운데 */
+  .bcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; max-width: 1920px; margin: 0 auto; padding: 14px var(--pad); }
+  .bcard { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
+  .bcard[data-link] { cursor: pointer; }
+  .bcard[data-link]:hover, .bcard[data-link]:focus-within { border-color: var(--accent-line); box-shadow: 0 2px 8px rgb(0 0 0 / 0.06); }
+  .bcard-r1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .bcard-code { font: 600 12px var(--font-mono, ui-monospace, monospace); color: var(--ink-3); }
+  .bcard-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-height: 44px; font-size: 15px; font-weight: 600; line-height: 22px; color: var(--ink); overflow-wrap: anywhere; }
+  .bcard-title:hover { text-decoration: underline; }
+  .bcard-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+  .bcard-bar > i { display: block; height: 100%; background: var(--accent); }
+  .bcard-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; min-width: 0; font-size: 12px; color: var(--ink-3); }
+  .bcard-meta b { font: 600 12px var(--font-mono); color: var(--ink-2); }
+  .bcard-people { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; }
+
   .track { display: block; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
   .track > i { display: block; height: 100%; background: var(--st-ok-fill); border-radius: 2px; }
 
