@@ -62,32 +62,42 @@ export function getRetryMs(failures: number): number {
 }
 
 export interface BundleRequests {
+  /** 목록 묶음의 열쇠 - Bundle 하나면 `bundle-<id>`, 여러 Bundle에 걸친 요청(추천 점검)이면 `bundles-<request_id>` */
+  key: string;
   bundleId: number;
   bundleCode: string;
   bundleTitle: string;
+  /** 1이면 그 Bundle의 요청들, 2 이상이면 여러 Bundle에 걸친 요청 하나 */
+  bundleCount: number;
   requests: RecentAiRequest[];
 }
 
-/** 묶음별로 모은다 - 도는 요청이 있는 묶음이 먼저이고, 묶음 안에서도 도는 요청이 먼저다. 나머지는 서버가 준 차례(최신 순) */
+/**
+ * 묶음별로 모은다 - 도는 요청이 있는 묶음이 먼저이고, 묶음 안에서도 도는 요청이 먼저다. 나머지는 서버가 준 차례(최신 순).
+ * 여러 Bundle에 걸친 요청(추천 점검 한 번)은 대표 Bundle 밑에 넣지 않고 따로 한 줄로 둔다.
+ */
 export function groupRequestsByBundle(requests: readonly RecentAiRequest[]): BundleRequests[] {
   const sorted = [...requests.filter(isRequestActive), ...requests.filter((request) => !isRequestActive(request))];
-  const groups = new Map<number, BundleRequests>();
+  const groups = new Map<string, BundleRequests>();
   for (const request of sorted) {
-    let group = groups.get(request.bundle_id);
+    const bundleCount = Math.max(request.bundles, 1);
+    const key = bundleCount > 1 ? `bundles-${request.request_id}` : `bundle-${request.bundle_id}`;
+    let group = groups.get(key);
     if (!group) {
-      group = { bundleId: request.bundle_id, bundleCode: request.bundle_code, bundleTitle: request.bundle_title, requests: [] };
-      groups.set(request.bundle_id, group);
+      group = { key, bundleId: request.bundle_id, bundleCode: request.bundle_code, bundleTitle: request.bundle_title, bundleCount, requests: [] };
+      groups.set(key, group);
     }
     group.requests.push(request);
   }
   return [...groups.values()];
 }
 
-/** 한 묶음의 작업 상태 지문 - 바뀌면(작업이 쌓이거나 끝남) 그 묶음 화면이 AI 결과를 다시 묻는다 */
+/** 한 묶음의 작업 상태 지문 - 바뀌면(작업이 쌓이거나 끝남) 그 묶음 화면이 AI 결과를 다시 묻는다.
+ * 추천 점검(rank_eval)은 추천 결과를 바꾸지 않고, 여러 묶음 점검은 대표 묶음 하나에 실려 오므로 세지 않는다(점검이 도는 내내 다시 묻지 않게) */
 export function getBundleSignature(data: RecentAiJobs | null, bundleId: number): string {
   const sum: AiJobCounts = { queued: 0, running: 0, done: 0, failed: 0, stale: 0, cancelled: 0 };
   for (const request of data?.requests ?? []) {
-    if (request.bundle_id !== bundleId) continue;
+    if (request.bundle_id !== bundleId || request.kind === "rank_eval") continue;
     for (const key of Object.keys(sum) as (keyof AiJobCounts)[]) sum[key] += request.jobs[key];
   }
   return `${sum.queued}:${sum.running}:${sum.done}:${sum.failed}:${sum.stale}:${sum.cancelled}`;

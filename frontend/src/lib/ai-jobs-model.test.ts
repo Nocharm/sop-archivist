@@ -21,7 +21,7 @@ const NONE = { queued: 0, running: 0, done: 0, failed: 0, stale: 0, cancelled: 0
 function request(id: string, bundleId: number, jobs: Partial<typeof NONE>, finished: boolean, errors: Record<string, number> = {}): RecentAiRequest {
   const counts = { ...NONE, ...jobs };
   return {
-    request_id: id, bundle_id: bundleId, bundle_code: `BND-000${bundleId}`, bundle_title: "SYNTHETIC", kind: "section_rank",
+    request_id: id, bundle_id: bundleId, bundle_code: `BND-000${bundleId}`, bundle_title: "SYNTHETIC", kind: "section_rank", bundles: 1,
     total: Object.values(counts).reduce((sum, n) => sum + n, 0), groups: 10, jobs: counts, error_counts: errors, background: false,
     requested_by_me: true, created_at: "2026-12-04T09:00:00+09:00", started_at: null, finished_at: finished ? "2026-12-04T09:01:00+09:00" : null,
   };
@@ -56,13 +56,27 @@ describe("ai jobs model", () => {
   it("groups by bundle with running ones first and signs one bundle's counts", () => {
     const list = [request("old", 1, { done: 1 }, true), request("run", 2, { running: 1 }, false), request("two", 1, { queued: 1 }, false)];
 
-    expect(groupRequestsByBundle(list).map((group) => [group.bundleId, group.requests.map((item) => item.request_id)])).toEqual([
-      [2, ["run"]],
-      [1, ["two", "old"]],
+    expect(groupRequestsByBundle(list).map((group) => [group.key, group.requests.map((item) => item.request_id)])).toEqual([
+      ["bundle-2", ["run"]],
+      ["bundle-1", ["two", "old"]],
     ]);
     expect(getBundleSignature(data(...list), 1)).toBe("1:0:1:0:0:0");
     expect(getBundleSignature(null, 1)).toBe("0:0:0:0:0:0");
+    expect(getBundleSignature(data(...list, { ...request("eval", 1, { running: 5 }, false), kind: "rank_eval" }), 1)).toBe("1:0:1:0:0:0");
     expect(getTopError(request("e", 1, { failed: 3 }, true, { timeout: 1, invalid_reply: 2 }))).toBe("invalid_reply");
+  });
+
+  it("gives a check over several bundles its own line instead of filing it under one bundle", () => {
+    const check: RecentAiRequest = { ...request("c", 2, { queued: 40 }, false), kind: "rank_eval", bundles: 3 };
+    const single: RecentAiRequest = { ...request("s", 2, { done: 1 }, true), kind: "rank_eval" };
+
+    const groups = groupRequestsByBundle([check, single, request("r", 1, { done: 1 }, true)]);
+
+    expect(groups.map((group) => [group.key, group.bundleCount, group.requests.map((item) => item.request_id)])).toEqual([
+      ["bundles-c", 3, ["c"]],
+      ["bundle-2", 1, ["s"]],
+      ["bundle-1", 1, ["r"]],
+    ]);
   });
 
   it("signs one job kind and sends a recommendation check to the admin tab", () => {

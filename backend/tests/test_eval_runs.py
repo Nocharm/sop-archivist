@@ -12,7 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.settings import settings
 from app.sop import examples, ingest, recommend
-from app.sop.ai.runner import run_jobs_until_idle
+from app.sop.ai.runner import claim_next_job, run_jobs_until_idle
+from app.sop.constants import AI_PRIORITY_BACKGROUND, AI_PRIORITY_EVAL, AI_PRIORITY_USER
 from app.sop.eval_runs import EVAL_MAX_GROUPS, sample_eval_groups
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
@@ -200,6 +201,84 @@ def test_reference_manage_alone_does_not_open_someone_elses_bundle(client: TestC
     assert refused.json()["detail"] == {"code": "eval_bundle_unavailable", "bundle_ids": [desk.bundle_id]}
     assert set(joined) == {seeded.bundle_id, desk.bundle_id}  # 구성원이 되면 점검한다
     assert _bundle(_run(client, desk.bundle_id), desk.bundle_id)["text_runs"][0]["n"] == 1
+
+
+# --- 우선순위 · 상단 바 한 줄(수정안 B4) ---
+
+
+def test_a_users_section_rank_runs_before_a_check_queued_earlier(client: TestClient, seeded: SeedDesk, ai_on: FakeAi) -> None:
+    desk = Desk(client)
+    _run(client, seeded.bundle_id)  # 점검이 먼저 줄 선다
+    asked = desk.client.post(
+        f"/api/bundles/{desk.bundle_id}/recommendations",
+        json={"group_ids": list(desk.groups.values()), "focus_group_id": desk.groups["7.1"]}, headers=OWNER,
+    )
+    assert asked.status_code == 200, asked.text
+
+    claimed: list[int] = []
+    while (job_id := asyncio.run(claim_next_job())) is not None:
+        claimed.append(job_id)
+
+    jobs = {job.id: job for job in run_in_session(_list_all_jobs)}
+    order = [(jobs[job_id].kind, jobs[job_id].priority) for job_id in claimed]
+    assert {kind for kind, _ in order} == {"section_rank", "rank_eval"}
+    first_eval = next(index for index, (kind, _) in enumerate(order) if kind == "rank_eval")
+    assert all(kind == "section_rank" for kind, _ in order[:first_eval])  # 사람의 작업(미리 돌리기까지)이 모두 먼저
+    assert all(kind == "rank_eval" for kind, _ in order[first_eval:])
+    assert {priority for kind, priority in order if kind == "section_rank"} == {AI_PRIORITY_USER, AI_PRIORITY_BACKGROUND}
+    assert {priority for kind, priority in order if kind == "rank_eval"} == {AI_PRIORITY_EVAL}
+
+
+def test_one_check_over_two_bundles_is_one_line_in_the_top_bar_and_counts_as_before(
+    client: TestClient, seeded: SeedDesk, ai_on: FakeAi
+) -> None:
+    desk = Desk(client)
+    for key, path in (("7.1", "ch1/1.1"), ("7.2", "ch1/1.2"), ("7.3", "ch2/2.1")):
+        desk.save(key, path)
+    add_member(client, desk.bundle_id, "qa.lead")
+
+    _run(client, seeded.bundle_id, desk.bundle_id)
+    (request,) = client.get("/api/ai/jobs/recent", headers=SEEDER).json()["requests"]
+    jobs = run_in_session(_list_all_jobs)
+    asyncio.run(run_jobs_until_idle())
+    body = client.get("/api/admin/eval", headers=SEEDER).json()
+
+    assert len({job.request_id for job in jobs}) == 1  # 점검 한 번 = 요청 하나
+    assert {job.bundle_id for job in jobs} == {seeded.bundle_id, desk.bundle_id}
+    assert (request["kind"], request["bundles"], request["total"]) == ("rank_eval", 2, len(jobs))
+    assert request["groups"] == sum(len(job.group_ids) for job in jobs)
+    assert request["bundle_id"] == seeded.bundle_id  # 줄의 대표 묶음은 먼저 고른 것
+    for bundle_id in (seeded.bundle_id, desk.bundle_id):
+        item = _bundle(body, bundle_id)
+        ai_run = item["ai_runs"][0]
+        assert ai_run["state"] == "done" and ai_run["n"] == item["text_runs"][0]["n"] > 0  # 숫자는 묶음마다 그대로
+    assert _numbers(_bundle(body, desk.bundle_id)["ai_runs"][0])["n"] == 3
+
+
+def test_a_large_check_does_not_push_a_waiting_user_request_off_the_top_bar(client: TestClient, seeded: SeedDesk) -> None:
+    desk = Desk(client)
+    add_member(client, desk.bundle_id, "qa.lead")
+    run_in_session(lambda session: _add_jobs(session, desk.bundle_id, "section_rank", "user-request", 1, priority=AI_PRIORITY_USER))
+    run_in_session(lambda session: _add_jobs(session, seeded.bundle_id, "rank_eval", "big-check", 600, priority=AI_PRIORITY_EVAL))
+
+    requests = client.get("/api/ai/jobs/recent", headers=SEEDER).json()["requests"]
+
+    assert [(request["request_id"], request["total"]) for request in requests] == [("big-check", 600), ("user-request", 1)]
+
+
+async def _add_jobs(session: AsyncSession, bundle_id: int, kind: str, request_id: str, count: int, *, priority: int) -> None:
+    session.add_all(
+        AiJob(
+            bundle_id=bundle_id, kind=kind, status="queued", group_ids=[1, 2], payload={}, requested_by="qa.lead",
+            request_id=request_id, priority=priority, background=priority != AI_PRIORITY_USER,
+        )
+        for _ in range(count)
+    )
+    await session.commit()
+
+
+async def _list_all_jobs(session: AsyncSession) -> list[AiJob]:
+    return list(await session.scalars(select(AiJob).order_by(AiJob.id)))
 
 
 async def _load_inputs(session: AsyncSession, bundle_id: int, group_ids: list[int]) -> list:

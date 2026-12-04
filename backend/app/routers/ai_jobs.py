@@ -36,6 +36,7 @@ class RecentAiRequestOut(BaseModel):
     bundle_code: str
     bundle_title: str
     kind: str
+    bundles: int  # 든 묶음 수 — 추천 점검 한 번은 여러 묶음이 한 요청이다(bundle_*는 처음 쌓은 묶음)
     total: int  # 작업 수
     groups: int  # 대상 번호 묶음 수
     jobs: AiJobCountsOut
@@ -56,7 +57,7 @@ def _build_request_out(request: RecentRequest, login_id: str) -> RecentAiRequest
     created: datetime = request.created_at or now()
     return RecentAiRequestOut(
         request_id=request.request_id, bundle_id=request.bundle_id, bundle_code=request.bundle_code,
-        bundle_title=request.bundle_title, kind=request.kind, total=sum(request.counts.values()), groups=request.groups,
+        bundle_title=request.bundle_title, kind=request.kind, bundles=len(request.bundle_ids), total=sum(request.counts.values()), groups=request.groups,
         jobs=AiJobCountsOut(**{status: request.counts[status] for status in AI_JOB_STATUSES}),
         error_counts=dict(request.errors), background=request.background, requested_by_me=request.requested_by == login_id,
         created_at=created, started_at=request.started_at, finished_at=request.finished_at,

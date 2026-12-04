@@ -19,10 +19,17 @@ from app.routers.admin import KstDatetime
 from app.sop.ai.jobs import enqueue_group_jobs
 from app.sop.ai.rank_eval_job import EVAL_RUN_KEY
 from app.sop.ai.runner import is_section_rank_on
-from app.sop.constants import AI_ACTIVE_STATUSES, AI_KIND_RANK_EVAL, EVAL_KIND_AI, EVAL_KIND_TEXT, MAPPING_ORIGINS
+from app.sop.constants import (
+    AI_ACTIVE_STATUSES,
+    AI_KIND_RANK_EVAL,
+    AI_PRIORITY_EVAL,
+    EVAL_KIND_AI,
+    EVAL_KIND_TEXT,
+    MAPPING_ORIGINS,
+)
 from app.sop.bundles import list_visible_bundle_ids
 from app.sop.errors import raise_rule
-from app.sop.models import AiJob, Bundle, EvalRun, Mapping
+from app.sop.models import AiJob, Bundle, EvalRun, Mapping, generate_request_id
 from app.sop.recommend import evaluate_bundle, list_eval_groups
 
 EVAL_MAX_GROUPS = 200  # 묶음 하나의 AI 칸 표본 수 — 사내 모델 호출 수를 막는다(작업 하나 10묶음 → 20번) [D]
@@ -150,8 +157,9 @@ async def list_eval_bundles(session: AsyncSession, *, login_id: str) -> EvalList
 
 
 async def run_eval(session: AsyncSession, body: EvalRunIn, *, actor: str) -> EvalListOut:
-    """고른 묶음마다 글자 겹침 칸을 바로 세어 남기고, AI가 켜져 있으면 AI 칸을 rank_eval 작업으로 쌓는다(미리 돌리기 순위 — 사람이 쓰는
-    섹션 순위 작업보다 뒤). 확정 매핑이 없거나 점검할 수 없는(씨앗도 아니고 부른 사람이 열지 못하는) 묶음 id가 있으면 422
+    """고른 묶음마다 글자 겹침 칸을 바로 세어 남기고, AI가 켜져 있으면 AI 칸을 rank_eval 작업으로 쌓는다 — 점검 순위(AI_PRIORITY_EVAL,
+    사람의 섹션 순위 작업이 미리 돌리기까지 모두 먼저)이고, 점검 한 번은 묶음이 여럿이어도 요청(request_id) 하나다(상단 바 한 줄).
+    확정 매핑이 없거나 점검할 수 없는(씨앗도 아니고 부른 사람이 열지 못하는) 묶음 id가 있으면 422
     eval_bundle_unavailable — 있는지 없는지를 가리지 않는다."""
     wanted = list(dict.fromkeys(body.bundle_ids))
     allowed = await _load_checkable_ids(session, actor)
@@ -160,6 +168,7 @@ async def run_eval(session: AsyncSession, body: EvalRunIn, *, actor: str) -> Eva
     if missing:
         raise_rule(422, "eval_bundle_unavailable", bundle_ids=missing[:10])
     use_ai = is_section_rank_on()
+    request_id = generate_request_id()
     for bundle_id in wanted:
         started = now()
         counts = await evaluate_bundle(session, bundle_id)
@@ -173,7 +182,7 @@ async def run_eval(session: AsyncSession, body: EvalRunIn, *, actor: str) -> Eva
         if groups:
             enqueue_group_jobs(
                 session, bundle_id=bundle_id, kind=AI_KIND_RANK_EVAL, requested_by=actor, first=[], rest=groups,
-                payload={EVAL_RUN_KEY: run.id},
+                payload={EVAL_RUN_KEY: run.id}, rest_priority=AI_PRIORITY_EVAL, request_id=request_id,
             )
     await session.flush()
     return await list_eval_bundles(session, login_id=actor)
