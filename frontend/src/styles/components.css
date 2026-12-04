@@ -2782,7 +2782,7 @@
   .spot-chip { display: inline-flex; align-items: center; margin-inline: 3px; padding: 0 5px; border: 1px dashed var(--accent); border-radius: var(--r-1); background: var(--accent-tint); font-family: var(--font-mono); font-size: 11px; font-weight: 600; line-height: 16px; color: var(--accent); white-space: nowrap; vertical-align: 1px; }
 }
 
-/* ---- 원본 보기(components/assign/original-view.tsx) - 회색 책상 위 종이(인쇄 미리보기). 원본은 host의 그림자 뿌리 안에 그려져
+/* ---- 원본 보기(components/original/original-view.tsx - Assign의 원본 칸 · Documents의 원본 창) - 회색 책상 위 종이(인쇄 미리보기). 원본은 host의 그림자 뿌리 안에 그려져
    이 파일의 규칙은 안에 닿지 않는다(안의 모양은 original-render.ts OV_SHADOW_CSS, 토큰만). 여기는 바깥 틀 · 쉬머 · 흐림 · 쪽 칩 ---- */
 @layer components {
   .ov { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow: hidden; border-radius: var(--r-1); background: var(--ov-desk); }

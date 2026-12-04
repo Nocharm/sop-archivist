@@ -1,7 +1,7 @@
-// 문서 API - 목록 · 업로드(파일 하나에 요청 하나) · 정보 고치기 · 옛 꼴 물음의 답 · 지우기 영향 · 지우기(docs/architecture/api-contract.md "문서").
+// 문서 API - 목록 · 업로드(파일 하나에 요청 하나) · 정보 고치기 · 옛 꼴 물음의 답 · 지우기 영향 · 지우기 · 원본 파일(docs/architecture/api-contract.md "문서").
 // 쓰기 응답은 묶음의 새 revision을 싣는다 - 화면은 bundle-store에 넣고 다음 쓰기에 싣는다. 업로드만 revision을 보내지 않는다.
 
-import { apiFetch } from "./api";
+import { apiFetch, apiFetchBlobWithName } from "./api";
 
 export const DOC_SIDES = ["asis", "tobe"] as const;
 export type DocSide = (typeof DOC_SIDES)[number];
@@ -129,4 +129,9 @@ export function getDocumentImpact(documentId: number): Promise<{ mappings: numbe
 
 export function deleteDocument(documentId: number, revision: number): Promise<{ bundle_revision: number }> {
   return apiFetch<{ bundle_revision: number }>(`/documents/${documentId}?revision=${revision}`, { method: "DELETE" });
+}
+
+/** 올린 원본 파일 그대로와 올린 이름 - 원본 보기가 화면에서 그린다(구성원만, 서버는 캐시에 남기지 않는다). 바이트가 없는 문서는 404 */
+export function fetchDocumentFile(documentId: number): Promise<{ blob: Blob; fileName: string | null }> {
+  return apiFetchBlobWithName(`/documents/${documentId}/file`);
 }

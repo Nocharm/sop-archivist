@@ -1,0 +1,112 @@
+// 원본 보기 - 원본 DOCX를 회색 책상 위 종이(인쇄 미리보기)로 그리고 고른 As-is 줄들의 문단(칸)을 칠해 따라간다(읽기만).
+// Assign의 원본 칸(components/assign/original-pane.tsx)과 Documents의 원본 창(components/documents/original-modal.tsx)이 함께 쓴다 - 창은 따라가지 않는다(follow 없음).
+// 그리기는 lib/use-original-render.ts(그림자 뿌리 안), 칠 · 굴림 · 배율 · 쪽 칩은 lib/use-original-follow.ts - 이 파일에는 이펙트가 없다.
+// 설계 v1 2026-11-27-original-view(`git show v1-final:docs/architecture/decisions.md`) §5.2~5.5 (D7~D10), v2는 docs/architecture/frontend.md 3절 "원본 보기"
+"use client";
+
+import { Download, RefreshCw } from "lucide-react";
+import { useRef } from "react";
+
+import { showToast } from "@/components/ui/toast";
+import { humanizeApiError } from "@/lib/api-errors";
+import { fetchDocumentFile } from "@/lib/api-documents";
+import { useI18n } from "@/lib/i18n";
+import { pickFollowTarget } from "@/lib/original-page-model";
+import type { OriginalPlace } from "@/lib/original-place-model";
+import { saveBlob } from "@/lib/save-file";
+import { useOriginalFollow } from "@/lib/use-original-follow";
+import { useOriginalRender } from "@/lib/use-original-render";
+
+/** 따라가기 - 원본에서 찾을 줄들과 그 번호, 고른 줄들. 값은 모두 서버가 줄마다 보낸 것(/asis)이다 */
+export interface OriginalFollow {
+  /** 이 문서의 줄 자리(lib/original-place-model listLinePlaces) - 문서가 같으면 같은 배열(useMemo) */
+  places: readonly OriginalPlace[];
+  /** 줄 id → 서버가 읽은 번호(lib/original-numbering-model readLineNumbers) - 원본의 자동 번호는 그리개가 세지 않고 이 값을 짝지어진 문단에 보인다 */
+  numbers: ReadonlyMap<number, string | null>;
+  /** 고른 줄들 - 모두 칠하고 첫 줄의 문단으로 간다 */
+  pickedIds: readonly number[];
+  /** 글쇠를 꾹 누른 반복 중 - 움직임 없이 바로 간다 */
+  repeating: boolean;
+}
+
+export interface OriginalViewProps {
+  docId: number;
+  /** 없으면 원본만 보인다(칠 · 따라가기 · 번호 없음 - Documents의 창) */
+  follow?: OriginalFollow;
+  testId: string;
+}
+
+const NO_PLACES: readonly OriginalPlace[] = [];
+const NO_NUMBERS: ReadonlyMap<number, string | null> = new Map();
+const NO_IDS: readonly number[] = [];
+
+export function OriginalView({ docId, follow, testId }: OriginalViewProps) {
+  const { t } = useI18n();
+  const { state, host, marks, pageCount, unnumbered, renderedDocId, retry } = useOriginalRender(docId, follow?.places ?? NO_PLACES, follow?.numbers ?? NO_NUMBERS);
+  const scroller = useRef<HTMLDivElement | null>(null);
+  const target = pickFollowTarget({ renderedDocId, docId, pickedIds: follow?.pickedIds ?? NO_IDS, marks });
+  const { page } = useOriginalFollow({ host, scroller, target, repeating: follow?.repeating ?? false, renderedDocId, pageCount });
+  const isBusy = state === "loading";
+  const isReady = state === "ready";
+  const isMissed = isReady && target !== null && target.marks.every((mark) => mark.id === "");
+  // 줄 없이 원본만 보는 창은 자동 번호를 걸 값이 없다 - 번호가 빠진 문단이 있으면 알린다
+  const isNumberless = isReady && follow === undefined && unnumbered > 0;
+
+  async function handleDownload() {
+    try {
+      const { blob, fileName } = await fetchDocumentFile(docId);
+      saveBlob(blob, fileName ?? `document-${docId}.docx`);
+    } catch (err) {
+      showToast(humanizeApiError(err, t), "error");
+    }
+  }
+
+  return (
+    <div className="ov" data-testid={testId} data-state={state} data-picked={target === null ? undefined : target.marks.filter((mark) => mark.id !== "").length}>
+      {isMissed && (
+        <p className="ov-note" data-testid={`${testId}-missed`}>
+          {t("original.missed")}
+        </p>
+      )}
+      {isNumberless && (
+        <p className="ov-note" data-testid={`${testId}-numberless`}>
+          {t("original.noNumbers")}
+        </p>
+      )}
+      {/* host는 상태와 상관없이 늘 둔다 - 그리기 훅이 이 자리에 그림자 뿌리를 연다 */}
+      <div ref={scroller} className="ov-scroll" hidden={!isBusy && !isReady}>
+        <div ref={host} className="ov-host" data-busy={isBusy ? "" : undefined} data-ready={isReady ? "" : undefined} />
+      </div>
+      {isBusy && (
+        <div className="ov-shimmer" role="status" aria-label={t("original.loading")} data-testid={`${testId}-loading`}>
+          <span className="sk" />
+        </div>
+      )}
+      {isReady && pageCount > 0 && (
+        <span key={page} className="ov-chip" data-testid={`${testId}-page-chip`}>
+          {t("original.pageChip", { page, total: pageCount })}
+        </span>
+      )}
+      {state === "none" && (
+        <div className="ov-empty" data-testid={`${testId}-none`}>
+          {t("original.none")}
+        </div>
+      )}
+      {state === "error" && (
+        <div className="ov-empty" role="alert" data-testid={`${testId}-error`}>
+          {t("original.failed")}
+          <div className="ov-empty-actions">
+            <button type="button" className="btn" data-testid={`${testId}-retry`} onClick={retry}>
+              <RefreshCw size={14} strokeWidth={1.5} aria-hidden />
+              {t("common.retry")}
+            </button>
+            <button type="button" className="btn" data-testid={`${testId}-download`} onClick={() => void handleDownload()}>
+              <Download size={14} strokeWidth={1.5} aria-hidden />
+              {t("original.download")}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
