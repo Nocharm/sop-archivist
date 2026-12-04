@@ -2,6 +2,7 @@
 비슷한 예시 찾기(같은 언어 먼저 · 자기 답 빼기 · 묶음째 빼기 · N12-T2)."""
 
 import asyncio
+import threading
 import time
 from collections.abc import Iterator
 
@@ -254,6 +255,40 @@ def test_a_stale_index_answers_at_once_and_is_rebuilt_in_the_background(desk: De
 
     assert took < 0.3, took
     assert (first, stale, fresh) == (0, 0, 1)
+
+
+def test_a_slow_older_build_does_not_replace_a_newer_index(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 두 짓기가 겹쳤을 때 늦게 끝난 옛 짓기가 더 새 색인을 덮으면 안 된다
+    real = examples.build_example_index
+    release = threading.Event()
+    calls: list[int] = []
+
+    def gated(*args: object) -> object:
+        calls.append(1)
+        if len(calls) == 1:
+            release.wait(5)  # 첫(옛) 짓기만 붙잡아 둔다
+        return real(*args)  # type: ignore[arg-type]
+
+    async def go() -> tuple[int, int]:
+        monkeypatch.setattr(examples, "build_example_index", gated)
+        async with SessionLocal() as older, SessionLocal() as newer:
+            slow = asyncio.create_task(examples._build_index_now(older, await examples._read_index_key(older)))
+            while not calls:
+                await asyncio.sleep(0.01)  # 옛 짓기가 예시를 읽고 스레드에서 멈출 때까지
+            async with SessionLocal() as writer:
+                writer.add(MappingExample(
+                    source="bundle", bundle_id=desk.bundle_id, group_id=desk.groups["7.1"], lang="en", asis_text="zero the balance",
+                    target_kind="deleted",
+                ))
+                await writer.commit()
+            await examples._build_index_now(newer, await examples._read_index_key(newer))
+            release.set()
+            await slow
+        async with SessionLocal() as session:
+            current = await load_example_index(session)
+        return len(current.examples), current.key[1]
+
+    assert asyncio.run(go()) == (1, 1)
 
 
 def test_saving_again_keeps_unchanged_example_rows(desk: Desk) -> None:

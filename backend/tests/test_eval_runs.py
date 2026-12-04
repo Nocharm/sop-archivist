@@ -287,6 +287,20 @@ async def _load_inputs(session: AsyncSession, bundle_id: int, group_ids: list[in
     return await load_eval_rank_inputs(session, bundle, group_ids)
 
 
+def test_a_queued_run_reads_incomplete_once_the_ai_is_turned_off(
+    client: TestClient, seeded: SeedDesk, ai_on: FakeAi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_id = _bundle(_run(client, seeded.bundle_id), seeded.bundle_id)["ai_runs"][0]["id"]  # 덩이는 대기 중
+    monkeypatch.setattr(settings, "ai_section_rank_enabled", False)  # 실행기가 돌지 않는다
+
+    off = _bundle(client.get("/api/admin/eval", headers=SEEDER).json(), seeded.bundle_id)["ai_runs"][0]
+    monkeypatch.setattr(settings, "ai_section_rank_enabled", True)
+    on = _bundle(client.get("/api/admin/eval", headers=SEEDER).json(), seeded.bundle_id)["ai_runs"][0]
+
+    assert (off["id"], off["state"]) == (run_id, "incomplete")  # 안 돌 덩이를 'Running'으로 두지 않는다
+    assert on["state"] == "running"  # 다시 켜면 그 덩이가 이어 돈다
+
+
 def test_a_failed_chunk_leaves_the_ai_run_incomplete(client: TestClient, seeded: SeedDesk, ai_on: FakeAi) -> None:
     run_id = _bundle(_run(client, seeded.bundle_id), seeded.bundle_id)["ai_runs"][0]["id"]
     run_in_session(lambda session: _add_failed_chunk(session, seeded.bundle_id, run_id))
