@@ -351,12 +351,15 @@ def build_example_index(key: tuple[int, int], examples: Sequence[Example]) -> Ex
 
 _INDEX: ExampleIndex | None = None
 _REBUILD: asyncio.Task[None] | None = None
+_BUILD_SEQ = 0  # 짓기를 시작한 차례 — 늦게 끝난 옛 짓기가 더 새 색인을 덮지 못하게 한다
+_PUBLISHED_SEQ = 0  # 지금 _INDEX를 지은 짓기의 차례
 
 
 def clear_example_index() -> None:
     """캐시를 비운다 — 시험이 묶음을 지우고 다시 만들 때(sqlite가 id를 다시 쓰면 열쇠가 같아질 수 있다)."""
-    global _INDEX
+    global _INDEX, _PUBLISHED_SEQ
     _INDEX = None
+    _PUBLISHED_SEQ = _BUILD_SEQ  # 비우기 전에 시작한 짓기가 뒤늦게 옛 색인을 되살리지 않게 한다
 
 
 async def _read_index_key(session: AsyncSession) -> tuple[int, int]:
@@ -365,7 +368,9 @@ async def _read_index_key(session: AsyncSession) -> tuple[int, int]:
 
 
 async def _build_index_now(session: AsyncSession, key: tuple[int, int]) -> ExampleIndex:
-    global _INDEX
+    global _INDEX, _BUILD_SEQ, _PUBLISHED_SEQ
+    _BUILD_SEQ += 1
+    seq = _BUILD_SEQ  # 예시를 읽기 전에 차례를 받는다 — 나중에 시작한 짓기는 더 새 행을 읽는다
     examples = [
         Example(*row)
         for row in await session.execute(
@@ -377,7 +382,9 @@ async def _build_index_now(session: AsyncSession, key: tuple[int, int]) -> Examp
         )
     ]
     built = await asyncio.to_thread(build_example_index, key, examples)
-    _INDEX = built
+    if seq > _PUBLISHED_SEQ:  # 더 새 짓기가 먼저 끝났으면 이 색인은 낡았다 — 호출한 쪽에는 주되 캐시는 두지 않는다
+        _INDEX = built
+        _PUBLISHED_SEQ = seq
     return built
 
 
