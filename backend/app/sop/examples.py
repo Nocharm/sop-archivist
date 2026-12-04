@@ -411,20 +411,24 @@ async def wait_for_rebuild() -> None:
         await _REBUILD
 
 
-async def load_example_index(session: AsyncSession, *, wait: bool = False) -> ExampleIndex:
-    """예시 색인 — 열쇠 (max(id), 행 수)가 같으면 캐시를 쓴다.
+async def load_example_index_checked(session: AsyncSession, *, wait: bool = False) -> tuple[ExampleIndex, bool]:
+    """예시 색인과 그것이 낡았는지 — 열쇠 (max(id), 행 수)가 같으면 캐시를 쓴다.
 
     열쇠가 바뀌었으면(저장이 예시를 바꿈): wait이면 지금 다시 짓고(AI 작업 — 뒤에서 도니 기다려도 된다), 아니면 지난 색인을 그대로
-    돌려주고 뒤에서 다시 짓는다(추천 요청 — 화면이 예시 짓기를 기다리지 않게, 행 5천 개면 약 1초다). 지은 색인이 아직 없으면 지금 짓는다.
+    돌려주고(낡음 = 참) 뒤에서 다시 짓는다(추천 요청 — 화면이 예시 짓기를 기다리지 않게, 행 5천 개면 약 1초다). 지은 색인이 아직 없으면 지금 짓는다.
     """
     key = await _read_index_key(session)
     current = _INDEX
     if current is not None and current.key == key:
-        return current
+        return current, False
     if wait or current is None:
-        return await _build_index_now(session, key)
+        return await _build_index_now(session, key), False
     _schedule_rebuild()
-    return current
+    return current, True
+
+
+async def load_example_index(session: AsyncSession, *, wait: bool = False) -> ExampleIndex:
+    return (await load_example_index_checked(session, wait=wait))[0]
 
 
 def find_examples(

@@ -30,7 +30,7 @@ from app.sop.ai.runner import is_section_rank_on
 from app.sop.asis_groups import is_content_line, pick_visible_lines
 from app.sop.axis import filter_candidates_with_flag
 from app.sop.constants import AI_KIND_SECTION_RANK, ASIS_SIDE, SOURCE_LINE, TARGET_NODE, TOBE_SIDE
-from app.sop.examples import Example, find_examples, load_example_index, pick_group_lang
+from app.sop.examples import Example, find_examples, load_example_index_checked, pick_group_lang
 from app.sop.mapping_rules import MappingRow, SourceKey, SourceRef, index_rows, resolve_targets
 from app.sop.models import AiSuggestion, AsisGroup, AsisLine, Bundle, Document, Extraction, Mapping, TobeLine, TobeNode
 from app.sop.section_rank import (
@@ -403,7 +403,14 @@ async def _build_rank_inputs(
     session: AsyncSession, bundle: Bundle, ranked: _Ranked, *, wait_for_examples: bool, exclude_bundle: bool = False
 ) -> list[RankInput]:
     """묶음마다 AI 입력 — 예시는 그 묶음 자신의 확정을 빼고 찾는다. exclude_bundle이면 묶음째 뺀다(N13 점검 — 자기 답 보기 금지)."""
-    index = await load_example_index(session, wait=wait_for_examples)
+    return (await _build_rank_inputs_checked(session, bundle, ranked, wait_for_examples=wait_for_examples, exclude_bundle=exclude_bundle))[0]
+
+
+async def _build_rank_inputs_checked(
+    session: AsyncSession, bundle: Bundle, ranked: _Ranked, *, wait_for_examples: bool, exclude_bundle: bool = False
+) -> tuple[list[RankInput], bool]:
+    """_build_rank_inputs와 같고, 낡은 예시 색인으로 지은 입력(해시가 믿을 수 없다)인지를 함께 돌려준다."""
+    index, examples_stale = await load_example_index_checked(session, wait=wait_for_examples)
     inputs = []
     for job, found in zip(ranked.jobs, ranked.found, strict=True):
         lines = ranked.lines_of.get(job.group_id, [])
@@ -422,7 +429,7 @@ async def _build_rank_inputs(
             input_hash=compute_input_hash(job.text, candidates, [example.content for example in examples]),
             is_unassigned=_is_unassigned(job.group_id, document_id, lines, ranked.rows_by_source),
         ))
-    return inputs
+    return inputs, examples_stale
 
 
 async def load_rank_inputs(
@@ -446,7 +453,7 @@ async def _load_suggestions(session: AsyncSession, group_ids: Collection[int]) -
 
 async def _schedule_ai(
     session: AsyncSession, bundle: Bundle, inputs: Sequence[RankInput], ready: Collection[int], *,
-    login_id: str, focus_group_id: int | None, tobe_doc_ids: Collection[int],
+    login_id: str, focus_group_id: int | None, tobe_doc_ids: Collection[int], examples_stale: bool = False,
 ) -> AiState:
     """맞는 제안이 없는 미배정 묶음(글자 겹침 후보가 있는 것)을 작업으로 쌓고 응답의 ai.state를 정한다(N12-R6).
 
@@ -456,6 +463,9 @@ async def _schedule_ai(
     wanted = [item for item in inputs if item.group_id not in ready and item.should_ask]
     if not wanted:
         return "ready"
+    if examples_stale:
+        # 낡은 색인으로 낸 해시는 작업이 새 색인으로 낼 해시와 달라 맞는 제안도 안 맞는 것으로 보이니, 뒤에서 다시 지을 때까지 쌓지 않고 기다린다
+        return "pending"
     job_state = await load_group_job_state(
         session, bundle.id, AI_KIND_SECTION_RANK, [item.group_id for item in wanted],
         failed_since=now() - timedelta(seconds=AI_FAILED_RETRY_SECONDS),
@@ -498,7 +508,7 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
         )
     ranked = await _rank_groups(session, bundle, body.group_ids, body.tobe_doc_ids, AI_CANDIDATE_LIMIT)
     # 예시 색인이 저장으로 낡았으면 지난 색인으로 답하고 뒤에서 다시 짓는다 — 추천은 예시 짓기를 기다리지 않는다(G16)
-    inputs = await _build_rank_inputs(session, bundle, ranked, wait_for_examples=False)
+    inputs, examples_stale = await _build_rank_inputs_checked(session, bundle, ranked, wait_for_examples=False)
     suggestions = await _load_suggestions(session, [item.group_id for item in inputs])
     items = []
     ready: set[int] = set()
@@ -515,6 +525,7 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
         ))
     state = await _schedule_ai(
         session, bundle, inputs, ready, login_id=login_id, focus_group_id=body.focus_group_id, tobe_doc_ids=body.tobe_doc_ids,
+        examples_stale=examples_stale,
     )
     return RecommendationsOut(items=items, axis_relaxed=ranked.relaxed, ai=AiStateOut(state=state))
 

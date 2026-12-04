@@ -6,6 +6,7 @@ apply를 돌린 뒤 AI 꼬리표 후보로 바뀐다(N12-AC1 · T4). 입력이 �
 import asyncio
 import json
 import logging
+import time
 from collections.abc import Iterator
 
 import pytest
@@ -18,6 +19,7 @@ from app.settings import settings
 from app.sop import examples, ingest, recommend
 from app.sop.ai.runner import run_jobs_until_idle
 from app.sop.ai.section_rank_job import SectionRankHandler
+from app.sop.examples import load_example_index
 from app.sop.recommend import RankInput
 from app.sop.constants import AI_PRIORITY_BACKGROUND, AI_PRIORITY_USER
 from app.sop.extract import worker
@@ -126,6 +128,28 @@ def test_text_candidates_come_first_and_the_ai_rank_replaces_them(desk: Desk, ai
     assert len(first) == 3 and len({candidate["node_id"] for candidate in first}) == 3
     usage = run_in_session(lambda session: _scalars(session, select(AiUsageEvent.feature)))
     assert usage == ["section_rank", "section_rank"]  # call_ai_recorded를 거쳤다
+
+
+def test_a_stale_example_index_queues_no_job_until_it_is_rebuilt(desk: Desk, ai_on: FakeAi) -> None:
+    # 낡은 색인으로 낸 해시는 작업이 새 색인으로 낼 해시와 달라, 그 해시로 작업을 쌓으면 빗나간 작업이 하나 더 생긴다
+    run_in_session(load_example_index)  # 색인을 한 번 짓는다(예시 0개)
+
+    async def add_example(session: AsyncSession) -> None:
+        session.add(MappingExample(
+            source="bundle", bundle_id=desk.bundle_id, group_id=desk.groups["7.5"], lang="en", asis_text="zero the balance",
+            target_kind="deleted",
+        ))
+        await session.commit()
+
+    run_in_session(add_example)  # 열쇠가 바뀌어 색인이 낡았다
+    stale = _ask(desk, *KEYS)
+
+    assert stale["ai"] == {"state": "pending"} and _jobs() == []  # 다시 지을 때까지 기다린다 — 작업을 쌓지 않는다
+    for _ in range(100):
+        time.sleep(0.05)
+        if _ask(desk, *KEYS)["ai"] == {"state": "pending"} and _jobs():
+            break
+    assert _jobs()  # 다시 지은 뒤 첫 요청이 새 해시로 작업을 쌓는다
 
 
 def test_a_job_whose_input_changed_is_stale(desk: Desk, ai_on: FakeAi) -> None:
