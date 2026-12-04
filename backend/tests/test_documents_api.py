@@ -14,6 +14,7 @@ from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from app.db import SessionLocal
 from app.models import Employee
+from app.sop.documents import build_content_disposition
 from app.sop.models import Block, BundleEvent, BundleMember, DocImage, DocTable, Document, DocumentFile, Extraction
 from tests.access_helpers import add_grant, run_in_session
 from tests.docx_factory import (
@@ -385,6 +386,17 @@ def test_original_file_serves_the_uploaded_bytes_to_members_only(client: TestCli
     for headers in (OUTSIDER, ADMIN):
         refused = client.get(path, headers=headers)
         assert (refused.status_code, refused.json()) == (404, missing.json())
+
+
+def test_content_disposition_never_carries_a_quote_or_a_line_break() -> None:
+    # 올린 파일 이름이 머리 줄을 끊거나 따옴표를 닫지 못하게 — ASCII 이름은 _로, UTF-8 이름은 퍼센트 인코딩으로
+    header = build_content_disposition('SYNTHETIC "quoted"\r\nX-Injected: 1\\저울.docx')
+
+    assert header == (
+        'attachment; filename="SYNTHETIC _quoted___X-Injected: 1___.docx"; '
+        "filename*=UTF-8''SYNTHETIC%20%22quoted%22%0D%0AX-Injected%3A%201%5C%EC%A0%80%EC%9A%B8.docx"
+    )
+    assert "\r" not in header and "\n" not in header and header.count('"') == 2
 
 
 def test_original_file_of_a_rejected_document_is_not_found(client: TestClient) -> None:

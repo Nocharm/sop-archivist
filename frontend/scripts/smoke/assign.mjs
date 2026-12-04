@@ -170,6 +170,22 @@ export async function run() {
     check("the close button closes it", true);
   });
 
+  // 좁은 창에서는 원본이 To-be 나무 자리에 선다 - 나무가 필요한 일(찾기)이 오면 원본이 닫히고 나무가 돌아온다. 읽기만 한다
+  await runStep("assign: under 1180px Original takes the tree's place and / brings the tree back", {}, async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 720 });
+    await openAssign(page, enBundleId);
+    await page.keyboard.press("j");
+    await page.locator('[data-testid="assign-original-toggle"]').click();
+    await page.locator('[data-testid="assign-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
+    check("the original stands where the To-be tree was", (await page.locator('[data-testid="assign-original-pane"]').isVisible()) && !(await page.locator('[data-testid="assign-tobe"]').isVisible()));
+    check("suggestions and the send buttons stay in the panel", (await page.locator('[data-testid="assign-panel"]').isVisible()) && (await page.locator('[data-testid="assign-actions"]').isVisible()));
+
+    await page.keyboard.press("/");
+    await page.locator('[data-testid="assign-original-pane"]').waitFor({ state: "hidden", timeout: T });
+    check("/ closes the original and the tree is back", (await page.locator('[data-testid="assign-tobe"]').isVisible()) && (await page.locator('[data-testid="assign-original-toggle"]').getAttribute("aria-pressed")) === "false");
+    check("the To-be search has the focus", await page.locator('[data-testid="assign-tobe-search"]').evaluate((input) => input === document.activeElement));
+  });
+
   await runStep("assign: send with Enter, undo, 1:n, a note in the list, several with D", {}, async ({ page, takeShot }) => {
     await withAssignBundle(page, async ({ bundleId, groups, order, nodes }) => {
       await openAssign(page, bundleId);

@@ -8,6 +8,7 @@
 
 import { Files } from "lucide-react";
 import { Activity, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { useAsisEdit } from "@/components/assign/asis-edit-tools";
 import { AsisNotice } from "@/components/assign/asis-notice";
@@ -91,6 +92,12 @@ const NO_IDS: ReadonlySet<number> = new Set();
 /** 글쇠로 옮긴 묶음 - 이미 보이면 그대로 둔다 */
 function scrollToGroup(groupId: number): ScrollTarget {
   return { selector: `[data-testid="assign-group-${groupId}"]`, block: "nearest" };
+}
+
+/** 원본 칸이 To-be 나무 자리를 차지하고 있는가 - 좁은 창(1180px 아래)에서 열어 두면 나무가 그려지지 않는다(styles/assign.css). 넓은 창의 아래 시트에서는 아니다 */
+function isTreeCovered(): boolean {
+  const tree = document.querySelector('[data-testid="assign-tobe"]');
+  return tree !== null && getComputedStyle(tree).display === "none";
 }
 
 function toggleId(set: ReadonlySet<number>, id: number): Set<number> {
@@ -228,6 +235,23 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     setOriginal((prev) => ({ mounted: true, open: !prev.open }));
   }
 
+  /**
+   * 나무가 필요한 일(찾기 · 섹션을 골라야 하는 보내기) 앞에서 - 원본 칸이 나무 자리를 차지하고 있으면 닫아 나무를 돌려놓는다.
+   * now면 그 자리에서 그린다(돌아온 찾기 칸에 바로 초점을 줄 때). 넓은 창의 아래 시트는 나무를 가리지 않으니 그대로 둔다
+   */
+  function revealTree(now = false) {
+    if (!original.open || !isTreeCovered()) return;
+    const close = () => setOriginal({ mounted: true, open: false });
+    if (now) flushSync(close);
+    else close();
+  }
+
+  /** 보낼 섹션이 없다 - 알리고, 나무가 가려져 있으면 고를 수 있게 돌려놓는다 */
+  function askForNode() {
+    revealTree();
+    showToast(t("assign.needNode"), "info");
+  }
+
   useScrollIntoView(scrollTo);
   // 보내지 못해 멈춘 쓰기가 있으면 떠나기 전에 묻는다 - 떠나면 그 쓰기는 사라진다
   useLeaveGuard(queueState.halted !== null, setLeaveHref);
@@ -320,7 +344,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
             : { nodeId: pickedNodeId, origin: "human" as MappingOrigin };
     if (target === null) {
       // 추천을 받는 중이면 말없이 둔다 - 곧 후보가 오거나 나무에서 고를 수 있다
-      if (!recommendations.isLoading) showToast(t("assign.needNode"), "info");
+      if (!recommendations.isLoading) askForNode();
       return;
     }
     if (!send(sources, [{ kind: "node", node_id: target.nodeId }], mode, target.origin)) return;
@@ -331,7 +355,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const handleMenuAction = useLatestCallback((source: SourceRef, action: SourceAction) => {
     if (action === "clear") enqueue(buildClearCommand([source]));
     else if (action === "deleted" || action === "na") send([source], [{ kind: action }], "set");
-    else if (pickedNodeId === null) showToast(t("assign.needNode"), "info");
+    else if (pickedNodeId === null) askForNode();
     else send([source], [{ kind: "node", node_id: pickedNodeId }], action === "also" ? "add" : "set");
   });
 
@@ -408,6 +432,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         goNextUnassigned(pick.cursor);
         break;
       case "find":
+        // 좁은 창에서 원본이 나무 자리에 서 있으면 찾기 칸이 그려지지 않아 초점이 가지 않는다 - 먼저 닫는다
+        revealTree(true);
         document.querySelector<HTMLInputElement>('[data-testid="assign-tobe-search"]')?.focus();
         break;
       case "original":
