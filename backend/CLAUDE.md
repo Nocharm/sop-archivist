@@ -59,6 +59,7 @@ v2(섹션 매핑)는 모듈마다 표와 서비스를 더해 간다 — 지금 �
   - **`load/compute/apply`**: `compute`는 세션을 받지 않는다(`test_invariants.py`). 쓰기는 묶음을 잠근 `apply`에서만.
   - **AI는 제안 행에만 쓴다** — 매핑에는 사람의 저장만 남는다(`app/sop/ai/`는 `Mapping` 모델 · `app.sop.mappings`를 들이지 않는다 — `test_ai_handlers_never_write_mappings`). 응답은 정해진 JSON 필드로만 읽고(`llm.parse_reply`), 모든 글자는 `replace_unstorable_chars`를 거친다(`llm.AiStr`).
   - 로그에는 ID·건수·상태 코드·예외 클래스 이름만(`logger.exception` 금지 — `test_invariants.py`, 트레이스백에 값이 실린다). 점수는 사용자 응답과 로그에 싣지 않는다.
+  - 로깅: `app` 로거는 기동 때 INFO로 켜진다(`timing_log.py`) — `logger.info` 인자에도 SOP 원문 · 참고 매핑표 글 · AI 입출력 원문을 싣지 않는다.
   - AI와 임베딩이 꺼져도 모든 화면과 Excel이 돈다.
 - **시드는 로컬 전용**: `scripts/reset_db.py`(옛 v1 로컬 DB면 표를 모두 지우고 기준선부터) → `scripts/seed_v2_demo.py`(합성 묶음 둘 + owner의 `bundle.create` + 묶음마다 데모 문서 넷 `scripts/demo_docs.py`(To-be 둘은 템플릿 구조의 합성 WI · SOP `scripts/synthetic_tobe.py`) + 번호 묶음 데모 As-is 셋 `scripts/synthetic_asis.py` + 영어 묶음의 데모 매핑, `--worst`면 최악 합성 묶음도). 최악 합성 묶음 `scripts/synthetic_worst.py`(To-be 쪽은 `scripts/synthetic_worst_tobe.py`), 실사례 묶음 점검 `scripts/check_group_keys.py`(숫자만). 모듈이 표를 더하면 시드에 문서 · 매핑을 더하고 `tests/test_seed_v2_demo.py`를 함께 고친다. 합성 DOCX 부품은 `scripts/synthetic_docx.py`(python-docx), 낮은 수준의 XML 팩토리는 `tests/docx_factory.py`. → 10
 

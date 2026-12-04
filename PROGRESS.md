@@ -240,3 +240,7 @@
 ## 2026-12-04 — 후속 B5 — WI 합친 머리 칸 기기
 
 - `axis._read_tables`가 합친 머리(`_COMBINED_HEADER_RE`)를 머리로 보고 값을 `_split_maker_model` 한 곳에서 나눔 — 따로 칸일 때와 같은 (제조사, 모델) 쌍. 실제 값 모양은 이 맥에 없어 추정 규칙이고 회사 PC에서 확인.
+
+## 2026-12-04 — 후속 B6 — 앱 로거 INFO
+
+- `configure_timing_log`가 `app`에 INFO + StreamHandler를 한 번만, `app.timing`은 propagate False. `logger.info` 11곳 G10 감사 — 원문 · 참고 매핑표 글 · AI 원문 없음.

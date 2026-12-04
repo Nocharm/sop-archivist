@@ -22,3 +22,27 @@ def test_configure_twice_keeps_one_handler() -> None:
     logger = logging.getLogger(TIMING_LOGGER)
     assert sum(isinstance(h.formatter, TimingFormatter) for h in logger.handlers) == 1
     assert logger.level == logging.INFO
+
+
+def test_app_logger_gets_info_and_one_handler_and_timing_does_not_propagate() -> None:
+    configure_timing_log()
+    configure_timing_log()
+    app_logger = logging.getLogger("app")
+    assert app_logger.level == logging.INFO
+    assert sum(getattr(h, "_app_log_handler", False) for h in app_logger.handlers) == 1
+    assert logging.getLogger("app.sop.templates").isEnabledFor(logging.INFO)
+    assert logging.getLogger(TIMING_LOGGER).propagate is False
+
+
+def test_template_info_reaches_app_handler() -> None:
+    configure_timing_log()
+    handler = next(h for h in logging.getLogger("app").handlers if getattr(h, "_app_log_handler", False))
+    seen: list[str] = []
+    probe = logging.Handler()
+    probe.emit = lambda record: seen.append(record.getMessage())  # type: ignore[method-assign]
+    logging.getLogger("app").addHandler(probe)
+    try:
+        logging.getLogger("app.sop.templates").info("template upload: template=%d", 1)
+    finally:
+        logging.getLogger("app").removeHandler(probe)
+    assert seen == ["template upload: template=1"] and handler in logging.getLogger("app").handlers
