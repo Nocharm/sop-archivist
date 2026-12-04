@@ -23,7 +23,7 @@
 | `POST /bundles` | `bundle.create` | `{title, output_lang, default_justification?}` | 201 `Bundle` — 만든 사람이 `owner` |
 | `GET /bundles/{id}` | 구성원 · `bundle.admin` | — | `Bundle` |
 | `PATCH /bundles/{id}` | owner | `{revision, title?, default_justification?}` (둘 중 하나는 있어야 한다) | `Bundle` |
-| `DELETE /bundles/{id}?revision=N` | owner · `bundle.admin` | — | 204 — 묶음과 그 아래 전부(CASCADE) |
+| `DELETE /bundles/{id}?revision=N` | owner · `bundle.admin` | — | 204 — 묶음과 그 아래 전부(CASCADE: 문서 · 매핑 · AI 작업 · 제안 · 예시 · Seed 기록 · 점검 · 기록). 휴지통 없음. `revision`이 낡았으면 409 |
 | `GET /bundles/{id}/members` | 구성원 · `bundle.admin` | — | `Member[]` |
 | `POST /bundles/{id}/members` | owner · `bundle.admin` | `{revision, login_id, role}` | `Bundle` — 없으면 더하고, 있으면 역할을 바꾼다(같은 역할이면 아무것도 바꾸지 않고 `revision`도 그대로) |
 | `DELETE /bundles/{id}/members/{login_id}?revision=N` | owner · `bundle.admin` | — | `Bundle` |
@@ -54,6 +54,9 @@ interface Bundle extends BundleListItem {
   members: Member[];         // owner 먼저, 그 안에서는 login_id 순
   revision: number;
   can_manage_members: boolean; // owner이거나 bundle.admin(구성원 넣고 빼기)
+  can_delete: boolean;         // 삭제 라우트와 같은 판정(owner · bundle.admin) — 화면은 이 값으로 묶음 지우기를 연다
+  n_documents: number;         // 지울 때 함께 사라지는 문서 수(읽히지 않은 행까지)
+  n_mappings: number;          // 지울 때 함께 사라지는 매핑 행 수
 }
 
 interface Member {
@@ -738,13 +741,14 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 
 ## 7.1 AI 작업 목록 — `GET /api/ai/jobs/recent`
 
-로그인한 활성 계정(퇴직 계정 403 `inactive_account`). 내가 구성원인 묶음의 대기 · 실행 중과 하루 안에 끝난 AI 작업(과 구성원이 아니어도 내가 요청한 추천 점검 `rank_eval` 작업, 7.2절)을 요청(`request_id`)으로 묶어, 최신 요청부터 50개까지. 상단 바 AI 작업 표시가 무엇인가 돌면 3초, 조용하면 30초마다 묻는다. 원문 · 프롬프트 · 제안 내용은 싣지 않는다.
+로그인한 활성 계정(퇴직 계정 403 `inactive_account`). 내가 구성원인 묶음의 대기 · 실행 중과 하루 안에 끝난 AI 작업(과 구성원이 아니어도 내가 요청한 추천 점검 `rank_eval` 작업, 7.2절)을 요청(`request_id`)으로 묶어, 최신 요청부터 50개까지(요청을 먼저 고르고 그 요청의 작업을 모두 센다 — 큰 점검이 다른 요청을 목록 밖으로 밀거나 수가 잘리지 않는다). 상단 바 AI 작업 표시가 무엇인가 돌면 3초, 조용하면 30초마다 묻는다. 원문 · 프롬프트 · 제안 내용은 싣지 않는다.
 
 ```ts
 {
   server_time: string;                 // KST — 화면이 경과 시간을 서버 시계로 잰다
   requests: {
-    request_id: string; bundle_id: number; bundle_code: string; bundle_title: string;
+    request_id: string; bundle_id: number; bundle_code: string; bundle_title: string;   // bundle_* — 요청이 처음 쌓은 묶음(대표)
+    bundles: number;                   // 든 묶음 수 — 추천 점검 한 번은 고른 묶음이 여럿이어도 요청 하나다. 2 이상이면 화면은 대표 묶음 밑이 아니라 "Bundle n개" 머리 아래 한 줄로 둔다
     kind: "section_rank" | "rank_eval"; // 화면 이름 i18n ai.kind.<kind> — "Section ranking" · "섹션 순위", "Recommendation check" · "추천 점검"
                                        // 목록 한 줄은 section_rank면 그 묶음 배정 화면, rank_eval이면 /admin?tab=eval로 간다
     total: number;                     // 작업 수
@@ -770,7 +774,7 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 | `POST /admin/seeds/{id}/sheet` | multipart `file`(.xlsx) | `SheetPreview` — 아무것도 쓰지 않는다 |
 | `POST /admin/seeds/{id}/import` | multipart `file` · `layout`(JSON 글) · `revision` | `SeedImportResult` — 매핑 저장 한 번(되돌리기 한 번, 5절 `mappings.undo`) |
 | `GET /admin/eval` | — | `EvalList` — 씨앗 묶음과 부른 사람이 여는 묶음(구성원 · `bundle.admin`, 묶음 목록과 같은 규칙) 가운데 확정 매핑이 있는 것 |
-| `POST /admin/eval/runs` | `{bundle_ids: number[] /* 1~50 */}` | `EvalList` — 확정 매핑이 없거나 점검할 수 없는(씨앗도 아니고 부른 사람이 열지 못하는) 묶음이 있으면 422 `eval_bundle_unavailable` `{bundle_ids}`(있는지 없는지를 가리지 않는다) |
+| `POST /admin/eval/runs` | `{bundle_ids: number[] /* 1~50 */}` | `EvalList` — AI 칸 작업(`rank_eval`)은 점검 한 번에 요청(`request_id`) 하나, 꺼내는 순위는 맨 뒤(사람의 `section_rank` 작업이 미리 돌리기까지 모두 먼저 돈다). 확정 매핑이 없거나 점검할 수 없는(씨앗도 아니고 부른 사람이 열지 못하는) 묶음이 있으면 422 `eval_bundle_unavailable` `{bundle_ids}`(있는지 없는지를 가리지 않는다) |
 
 ```ts
 type SeedLayout = { header_row: number | null; columns: Partial<Record<Role, string /* 열 글자 */>>; step_more: string[] };

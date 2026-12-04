@@ -495,6 +495,60 @@ def test_wi_same_chapter_twice_in_a_korean_only_document_stays_a_warning() -> No
     assert tree.warnings == ({"kind": "duplicate_path", "detail": {"count": 1, "paths": ["ch1#2"]}},)
 
 
+def _merged_label(label: str, first: str, second: str) -> str:
+    """세로 병합 라벨 칸 행 둘 — 시작 행과 이어짐 행(이어짐 행의 라벨 칸은 비어 있다)."""
+    return (
+        '<w:tr><w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr>' + p(label) + "</w:tc><w:tc>" + p(first) + "</w:tc></w:tr>"
+        '<w:tr><w:tc><w:tcPr><w:vMerge/></w:tcPr>' + p("") + "</w:tc><w:tc>" + p(second) + "</w:tc></w:tr>"
+    )
+
+
+def _repeated_label_rows(lang: str) -> list[str]:
+    """단계 A 행 다음에 라벨 A 그림 행들(하나는 세로 병합), 다시 A, 그 뒤 A-1 · A-2 · A-3 · A-3(하위 단계도 같은 꼴)."""
+    t = {"ko": ("연결한다", "그림 하나", "그림 둘", "그림 셋", "하위"), "en": ("Connect", "Figure one", "Figure two", "Figure three", "Sub")}[lang]
+    return [
+        make_row(["A", t[0]]),
+        _merged_label("A", t[1], t[2]),
+        make_row(["A", t[3]]),
+        make_row(["A-1", f"{t[4]} 1"]),
+        make_row(["A-2", f"{t[4]} 2"]),
+        make_row(["A-3", f"{t[4]} 3"]),
+        make_row(["A-3", f"{t[4]} 3 again"]),
+    ]
+
+
+def test_wi_label_repeated_in_the_next_row_continues_the_same_node_in_both_language_sets() -> None:
+    body = _two_sets(
+        [_step("저울"), *_repeated_label_rows("ko")],
+        [_step("Balance", num=EN), *_repeated_label_rows("en")],
+    )
+
+    tree = _tree(body)
+
+    assert _paths(tree) == ["ch1", "ch1/1.1", "ch1/1.1/A", "ch1/1.1/A/A-1", "ch1/1.1/A/A-2", "ch1/1.1/A/A-3"]
+    assert tree.warnings == ()
+    assert _lines(tree, "ch1/1.1/A") == [
+        ("ko", "cell", "연결한다"), ("ko", "cell", "그림 하나"), ("ko", "cell", "그림 둘"), ("ko", "cell", "그림 셋"),
+        ("en", "cell", "Connect"), ("en", "cell", "Figure one"), ("en", "cell", "Figure two"), ("en", "cell", "Figure three"),
+    ]
+    assert [(line.lang, line.text) for line in tree.lines if line.path == "ch1/1.1/A/A-3"] == [
+        ("ko", "하위 3"), ("ko", "하위 3 again"), ("en", "Sub 3"), ("en", "Sub 3 again"),
+    ]
+    assert {node.path: node.parent_path for node in tree.nodes if node.level == "line"} == {
+        "ch1/1.1/A": "ch1/1.1", "ch1/1.1/A/A-1": "ch1/1.1/A", "ch1/1.1/A/A-2": "ch1/1.1/A", "ch1/1.1/A/A-3": "ch1/1.1/A",
+    }
+
+
+def test_wi_label_with_another_label_in_between_still_opens_a_second_node() -> None:
+    # A → B → A는 작성자 오기일 수 있어 지금처럼 `#2`와 경고로 사람이 본다
+    rows = [make_row(["A", "첫째"]), make_row(["B", "둘째"]), make_row(["A", "셋째"])]
+
+    tree = _tree(_chapter("준비", [_step("저울"), *rows]), layout="ko_only")
+
+    assert _paths(tree) == ["ch1", "ch1/1.1", "ch1/1.1/A", "ch1/1.1/B", "ch1/1.1/A#2"]
+    assert tree.warnings == ({"kind": "duplicate_path", "detail": {"count": 1, "paths": ["ch1/1.1/A#2"]}},)
+
+
 def test_wi_two_empty_chapter_tables_with_the_same_number_stay_as_before() -> None:
     # 빈 Chapter 표 두 번(머리 칸 `Chapter 3.`뿐) — 글도 꼬리도 없어 둘 다 문서 첫 언어, 둘째는 `#2`(지금 동작 그대로)
     empty = make_grid_table(2, make_row(["Chapter 3."], spans=[2]))

@@ -21,6 +21,8 @@ export interface RecentAiRequest {
   bundle_code: string;
   bundle_title: string;
   kind: AiJobKind;
+  /** 든 Bundle 수 - 추천 점검 한 번은 여러 Bundle이 한 요청이다(bundle_*는 처음 쌓은 Bundle) */
+  bundles: number;
   /** 작업 수 */
   total: number;
   /** 대상 번호 묶음 수 */
