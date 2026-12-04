@@ -173,6 +173,7 @@ def test_the_preview_finds_each_synthetic_layout(desk: SeedDesk, layout: str) ->
     body = response.json()
     assert body["layout"] == EXPECTED_LAYOUTS[layout]
     assert (body["issues"], body["n_rows"], body["file_name"]) == ([], len(ANSWER_LINES), get_file_name(layout))
+    assert body["required_roles"] == ["asis_doc", "tobe_doc", "tobe_step"]
     first = body["preview"][0]["cells"]
     columns = body["layout"]["columns"]
     assert (first[columns["asis_doc"]], first[columns["asis_text"]]) == ("SOP-QA-0114", ANSWER_LINES[0].text)

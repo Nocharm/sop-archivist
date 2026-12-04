@@ -134,6 +134,7 @@ class SheetPreviewOut(BaseModel):
     headers: dict[str, str]  # 머리 줄의 열 글자 → 머리 글(역할 Select 보기)
     preview: list[PreviewRowOut]
     issues: list[str]
+    required_roles: list[str]  # 열이 꼭 있어야 하는 역할(REQUIRED_ROLES) — 화면이 고른 열로 경고를 다시 셀 때 쓴다
     n_rows: int  # 지금 고른 열로 읽은 자료 줄 수
 
 
@@ -316,7 +317,7 @@ async def preview_sheet(data: bytes, file_name: str) -> SheetPreviewOut:
     return SheetPreviewOut(
         file_name=file_name, sha256=hashlib.sha256(data).hexdigest(), layout=_layout_out(layout),
         headers={get_column_letter(column): text for column, text in layout.headers.items()},
-        preview=_build_preview(rows, layout), issues=list_layout_issues(layout), n_rows=len(read_answer_rows(rows, layout)),
+        preview=_build_preview(rows, layout), issues=list_layout_issues(layout), required_roles=list(REQUIRED_ROLES), n_rows=len(read_answer_rows(rows, layout)),
     )
 
 

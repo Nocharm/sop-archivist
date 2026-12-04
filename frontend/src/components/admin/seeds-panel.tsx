@@ -30,8 +30,9 @@ export function SeedsPanel() {
   const { t } = useI18n();
   // 묶음 읽기 권한은 구성원 · bundle.admin이라(아니면 404) 묶음 목록(GET /bundles)에 든 씨앗만 링크로 연다
   const loaded = useLoaded(async (signal) => {
-    const [list, bundles] = await Promise.all([listSeeds(signal), listBundles()]);
-    return { seeds: list.seeds, openableIds: new Set(bundles.map((bundle) => bundle.id)) };
+    // 묶음 목록을 못 읽어도 Seed 목록은 그린다 - 그때는 링크를 모두 두고 못 여는 묶음은 서버가 404로 막는다(openableIds null)
+    const [list, bundles] = await Promise.all([listSeeds(signal), listBundles().catch(() => null)]);
+    return { seeds: list.seeds, openableIds: bundles === null ? null : new Set(bundles.map((bundle) => bundle.id)) };
   });
   const inputRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState("");
@@ -106,7 +107,7 @@ export function SeedsPanel() {
       grow: true,
       minWidth: 220,
       cell: (seed) =>
-        loaded.data?.openableIds.has(seed.id) === false ? (
+        loaded.data?.openableIds?.has(seed.id) === false ? (
           <span className="grid" data-testid={`seeds-row-${seed.id}-closed`}>
             <span className="font-mono text-xs text-ink-3">{seed.code}</span>
             <span className="break-words">{seed.title}</span>

@@ -17,6 +17,7 @@ const preview: SheetPreview = {
   headers: { AA: "Extra", A: "문서번호", J: "신규 매핑", G: "3수준 번호" },
   preview: [{ row: 3, cells: { A: "SOP-QA-0114", J: "WI-QA-0201" } }],
   issues: [],
+  required_roles: ["asis_doc", "tobe_doc", "tobe_step"],
   n_rows: 14,
 };
 
@@ -66,15 +67,20 @@ describe("layout issues", () => {
   it("drops the missing warning once the column is picked and keeps the server's no-header", () => {
     const empty: SeedLayout = { header_row: 1, columns: { asis_doc: "A" }, step_more: [] };
     const server = ["missing:tobe_doc", "missing:tobe_step"];
-    expect(listLayoutIssues(empty, server)).toEqual(["missing:tobe_doc", "missing:tobe_step"]);
+    expect(listLayoutIssues(empty, { ...preview, issues: server })).toEqual(["missing:tobe_doc", "missing:tobe_step"]);
     const picked = setRoleColumn(setRoleColumn(empty, "tobe_doc", "B"), "tobe_step", "C");
-    expect(listLayoutIssues(picked, server)).toEqual([]);
-    expect(listLayoutIssues({ ...empty, header_row: null }, ["no_header"])).toEqual(["no_header"]);
+    expect(listLayoutIssues(picked, { ...preview, issues: server })).toEqual([]);
+    expect(listLayoutIssues({ ...empty, header_row: null }, { ...preview, issues: ["no_header"] })).toEqual(["no_header"]);
+  });
+
+  it("counts the required roles the server sent", () => {
+    const only: SeedLayout = { header_row: 1, columns: { asis_doc: "A" }, step_more: [] };
+    expect(listLayoutIssues(only, { issues: [], required_roles: ["asis_doc", "change"] })).toEqual(["missing:change"]);
   });
 
   it("flags two roles on one column and clears it when one moves", () => {
     const same: SeedLayout = { header_row: 1, columns: { asis_doc: "A", tobe_doc: "A", tobe_step: "C" }, step_more: [] };
-    expect(listLayoutIssues(same, [])).toEqual(["duplicate:A"]);
-    expect(listLayoutIssues(setRoleColumn(same, "tobe_doc", "B"), ["duplicate:A"])).toEqual([]);
+    expect(listLayoutIssues(same, preview)).toEqual(["duplicate:A"]);
+    expect(listLayoutIssues(setRoleColumn(same, "tobe_doc", "B"), { ...preview, issues: ["duplicate:A"] })).toEqual([]);
   });
 });

@@ -34,14 +34,11 @@ export function pickFirstValue(preview: SheetPreview, layout: SeedLayout, role: 
   return letter === undefined || first === undefined ? "" : (first.cells[letter] ?? "");
 }
 
-/** 가져오려면 꼭 열이 있어야 하는 역할 - 서버 seed_sheet.REQUIRED_ROLES와 같다(어긋나도 가져오기는 서버가 422로 막는다) */
-export const REQUIRED_SEED_ROLES: readonly SeedRole[] = ["asis_doc", "tobe_doc", "tobe_step"];
-
-/** 지금 고른 열로 본 문제들 - 머리 줄이 없다는 서버 값은 그대로, 칸 없음(missing) · 한 열에 두 역할(duplicate)은 고른 열로 다시 센다(서버 list_layout_issues와 같은 규칙) */
-export function listLayoutIssues(layout: SeedLayout, serverIssues: readonly string[]): string[] {
-  const kept = serverIssues.filter((issue) => !issue.startsWith("missing:") && !issue.startsWith("duplicate:"));
+/** 지금 고른 열로 본 문제들 - 머리 줄이 없다는 서버 값은 그대로, 칸 없음(missing) · 한 열에 두 역할(duplicate)은 고른 열로 다시 센다(필수 역할은 서버가 보낸 required_roles) */
+export function listLayoutIssues(layout: SeedLayout, preview: Pick<SheetPreview, "issues" | "required_roles">): string[] {
+  const kept = preview.issues.filter((issue) => !issue.startsWith("missing:") && !issue.startsWith("duplicate:"));
   if (layout.header_row === null) return kept;
-  const issues = [...kept, ...REQUIRED_SEED_ROLES.filter((role) => layout.columns[role] === undefined).map((role) => `missing:${role}`)];
+  const issues = [...kept, ...preview.required_roles.filter((role) => layout.columns[role] === undefined).map((role) => `missing:${role}`)];
   const seen = new Set<string>();
   const duplicated = new Set<string>();
   for (const role of SEED_ROLES) {

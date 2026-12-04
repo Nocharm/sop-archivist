@@ -57,6 +57,8 @@ export interface SheetPreview {
   preview: { row: number; cells: Record<string, string> }[];
   /** 서버가 본 문제(no_header · missing:<역할> · duplicate:<열>) */
   issues: string[];
+  /** 열이 꼭 있어야 하는 역할 - 서버 REQUIRED_ROLES(경고를 고른 열로 다시 셀 때 쓴다) */
+  required_roles: SeedRole[];
   n_rows: number;
 }
 

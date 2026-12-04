@@ -123,7 +123,7 @@ export function SeedImportModal({ seed, sheet, onClose, onImported }: SeedImport
               {t("admin.seeds.headerRow", { row: layout.header_row ?? 0, rows: preview.n_rows })}
             </p>
           )}
-          {listLayoutIssues(layout, preview.issues).map((issue) => (
+          {listLayoutIssues(layout, preview).map((issue) => (
             <InlineNotice key={issue} testId={`seeds-issue-${issue}`} tone="error">
               {describeIssue(issue, t)}
             </InlineNotice>
