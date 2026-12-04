@@ -148,6 +148,22 @@ def test_an_unlisted_model_is_kept_raw() -> None:
     assert compute_tobe_axis(equipment, "", PLANTS, INSTRUMENTS).raw == "Gadget 9"
 
 
+@pytest.mark.parametrize("header", ["Manufacturer/Model", "Manufacturer / Model", "Manufacturer/ Model Name", "Manufacturer /Model Name"])
+@pytest.mark.parametrize("value", ["Maker X\nInstrument X", "Maker X / Instrument X", "Maker X/Instrument X", "Instrument X"])
+def test_a_combined_manufacturer_model_header_reads_the_instrument(header: str, value: str) -> None:
+    equipment = _cells(("Equipment", header), ("Balance", value))
+
+    read = compute_tobe_axis(equipment, "", PLANTS, INSTRUMENTS)
+
+    assert (read.instruments, read.source) == ([10], "template")
+
+
+def test_an_unlisted_combined_value_keeps_the_model_part_raw() -> None:
+    equipment = _cells(("Manufacturer/Model",), ("Maker X\nGadget 9",), ("N/A",))
+
+    assert compute_tobe_axis(equipment, "", PLANTS, INSTRUMENTS).raw == "Gadget 9"
+
+
 def test_other_tables_with_a_building_word_elsewhere_are_not_read() -> None:
     cells = _cells(("Term", "Definition"), ("Building", ""), ("Tare", "Plant A"))
 
