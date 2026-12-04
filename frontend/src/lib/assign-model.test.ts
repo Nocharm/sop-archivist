@@ -5,6 +5,7 @@ import type { AsisDocument, GroupState, MappingCompare, MappingRow, Mappings, Re
 import {
   EMPTY_PICK,
   applyMappingWrite,
+  hasRevisionGap,
   buildClearCommand,
   buildCompareRows,
   buildDocumentChip,
@@ -586,5 +587,14 @@ describe("compare rows", () => {
     // 판정이 견준 아이콘(N6-R8) - 그 줄의 문서와 함께 칩 재료로
     expect([rows[1].asisIcons, rows[1].tobeIcons]).toEqual([{ tokens: [{ at: 0, md5: "a".repeat(32), name: "Caution" }], documentId: 1 }, null]);
     expect(rows[2]).toMatchObject({ asis: null, tobeLabel: "1.2" });
+  });
+});
+
+describe("hasRevisionGap", () => {
+  it("is true only when the response is 2 or more ahead of the known revision", () => {
+    expect(hasRevisionGap(5, 6)).toBe(false);
+    expect(hasRevisionGap(5, 5)).toBe(false);
+    expect(hasRevisionGap(5, 7)).toBe(true);
+    expect(hasRevisionGap(null, 9)).toBe(false);
   });
 });
