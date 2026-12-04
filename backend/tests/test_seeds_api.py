@@ -173,6 +173,7 @@ def test_the_preview_finds_each_synthetic_layout(desk: SeedDesk, layout: str) ->
     body = response.json()
     assert body["layout"] == EXPECTED_LAYOUTS[layout]
     assert (body["issues"], body["n_rows"], body["file_name"]) == ([], len(ANSWER_LINES), get_file_name(layout))
+    assert body["required_roles"] == ["asis_doc", "tobe_doc", "tobe_step"]
     first = body["preview"][0]["cells"]
     columns = body["layout"]["columns"]
     assert (first[columns["asis_doc"]], first[columns["asis_text"]]) == ("SOP-QA-0114", ANSWER_LINES[0].text)
@@ -235,6 +236,16 @@ def test_justifications_and_change_summaries_land_on_the_bundle_and_rows(client:
     assert (shortened["change_summary"], shortened["unchanged_override"]) == ("Shortened.", "changed")
     # 묶음 사유와 같은 글은 덧붙이지 않는다
     assert all(row["justification_extra"] != DEFAULT_JUSTIFICATION for row in rows)
+
+
+def test_a_long_shared_justification_is_kept_whole_on_the_bundle_not_copied_to_each_row(client: TestClient, desk: SeedDesk) -> None:
+    long_text = "Shared reason. " * 100  # 1,500자 — 묶음 사유 상한(2,000) 안, 줄 사유 상한(1,000) 밖
+    lines = [type(line)(**{**line.__dict__, "justification": long_text.strip()}) for line in ANSWER_LINES]
+
+    assert desk.import_sheet(build_answer_sheet("A", lines)).status_code == 200
+
+    assert get_bundle(client, desk.bundle_id, SEEDER)["default_justification"] == long_text.strip()
+    assert all(row["justification_extra"] == "" for row in desk.mappings()["rows"])
 
 
 def test_the_import_refreshes_the_seed_examples(client: TestClient, desk: SeedDesk) -> None:
@@ -479,6 +490,41 @@ def test_a_huge_step_cell_is_cut_and_counted_without_holding_the_import(desk: Se
     assert response.json()["record"]["unmatched_tobe"] == EXPECTED_COUNTS["unmatched_tobe"]
     tobe_row = next(row for row in response.json()["unmatched"] if row["reason"] == "tobe")
     assert len(tobe_row["value"]) <= 80
+
+
+def test_an_import_with_a_stale_revision_is_refused_and_writes_nothing(desk: SeedDesk) -> None:
+    data = build_answer_sheet("A")
+    layout = desk.preview(data).json()["layout"]
+    stale = desk.revision
+    assert desk.import_sheet(data, layout).status_code == 200  # 다른 관리자가 먼저 가져왔다 — revision이 올랐다
+
+    response = desk.client.post(
+        f"/api/admin/seeds/{desk.bundle_id}/import", data={"layout": json.dumps(layout), "revision": str(stale)},
+        files={"file": (get_file_name("A"), data, XLSX_TYPE)}, headers=SEEDER,
+    )
+
+    assert response.status_code == 409, response.text
+
+
+def test_the_import_reads_the_sheet_without_holding_a_db_connection(desk: SeedDesk, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.db import engine
+    from app.sop import seeds
+
+    held: list[int] = []
+    real = seeds.read_sheet_rows
+
+    def watch(data: bytes) -> list[tuple[object, ...]]:
+        held.append(engine.sync_engine.pool.checkedout())
+        return real(data)
+
+    monkeypatch.setattr(seeds, "read_sheet_rows", watch)
+    data = build_answer_sheet("A")
+    layout = desk.preview(data).json()["layout"]
+    held.clear()
+
+    assert desk.import_sheet(data, layout).status_code == 200
+
+    assert held == [0]
 
 
 def test_a_file_that_is_not_xlsx_is_unreadable(desk: SeedDesk) -> None:
