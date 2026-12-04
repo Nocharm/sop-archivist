@@ -37,7 +37,7 @@ describe("getTemplateChip", () => {
   it("shows a dash for the references when no template is active", () => {
     const chip = getTemplateChip(score({ score: 100, style_share: null, odd_icons: null }), "WI", inLang("ko"));
 
-    expect(chip?.tip.split("\n").at(-1)).toBe(`템플릿 스타일 ${EMPTY_VALUE} · 템플릿 밖 아이콘 ${EMPTY_VALUE}`);
+    expect(chip?.tip.split("\n").at(-1)).toBe(`Template 스타일 ${EMPTY_VALUE} · Template 밖 아이콘 ${EMPTY_VALUE}`);
   });
 
   it("marks an old-format score with the warning tone and the Old format? chip, never a blocking colour", () => {

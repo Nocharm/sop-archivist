@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.0.10 — 2026-12-04: 화면 용어 — 정답표 → 참고 매핑표(en reference mapping sheet), ko 화면에서도 Template · Plant · Instrument · Common · Seed(관리 탭 Seeds · Templates · Plant · Instrument), 설명서 Seeds 절에 세로 병합 칸 우회 안내. ko 문구에 옛 낱말이 다시 들어오면 i18n 시험이 막는다(사용자 결정 2026-12-04 U-b · U-h · U-c)
 - v2.0.9 — 2026-12-04: 정답표 씨앗 · 추천 점검(N13) — 관리 › Seeds에서 씨앗 묶음을 만들고 실사례 정답표 xlsx를 가져와 사람 확정 매핑(origin seed)으로 넣는다(네 꼴 머리 자동 찾기, 열 확인 뒤 Import, 다시 가져오면 씨앗 행만 바뀜). 관리 › Recommendation check는 글자 겹침 · AI 순위의 1 · 3순위 맞음을 숫자로만 남긴다(씨앗과 내가 열 수 있는 묶음만). Alembic 0011(더하기만). 실자료는 운영에서만 — docs/deploy/v2-seed.md.
 - v2.0.8 — 2026-12-04: AI 보조 순위(N12) — 확정한 매핑을 본보기로 사내 모델이 섹션 추천 후보의 순위를 다시 매긴다(AI 꼬리표, Deleted? 칩, 상단 바 AI 작업). 새 env **AI_SECTION_RANK_ENABLED**(기본 false — 첫 운영 배포는 끈 채로, 씨앗 점검 숫자를 본 뒤 켠다). 꺼져도 추천은 글자 겹침으로 그대로. Alembic 0010(ai_jobs · ai_suggestions · mapping_examples, 더하기만).
 - v2.0.7 — 2026-12-04: 아침 답 반영 — bundle.admin도 구성원을 넣고 뺀다(owner가 퇴직한 묶음), v2가 안 쓰는 설정 · 의존성을 걷음(EQUIS · AI_AUTO_PREPARE · SOP_MAX_PDF_PAGES env, pdfminer.six · markitdown pdf — 서버 .env에 남은 값은 읽히지 않는다), v1 재구성 사례 문서 지움.

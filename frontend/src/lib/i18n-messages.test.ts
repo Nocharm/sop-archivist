@@ -16,6 +16,23 @@ describe("MESSAGES", () => {
     }
   });
 
+  it("keeps the words that stay English out of ko messages", () => {
+    // 사용자 결정 2026-12-04(U-b · U-h): 영어가 자연스러운 말은 ko 화면에서도 영어로 둔다
+    const banned: [RegExp, string][] = [
+      [/템플릿/, "Template"],
+      [/공장/, "Plant"],
+      [/(?<![가-힣])기기/, "Instrument"],
+      [/공통/, "Common"],
+      [/씨앗/, "Seed"],
+      [/정답표/, "참고 매핑표"],
+    ];
+    for (const [key, text] of Object.entries(MESSAGES.ko)) {
+      for (const [pattern, use] of banned) {
+        expect(pattern.test(text), `ko ${key}: "${use}"로 쓴다 (사용자 결정 2026-12-04) — ${text}`).toBe(false);
+      }
+    }
+  });
+
   it("labels every permission under permission.<key>", () => {
     // 권한 키 자체가 `permission.manage`라 라벨 키는 `permission.permission.manage`가 된다
     const labels: Record<string, [string, string]> = {
