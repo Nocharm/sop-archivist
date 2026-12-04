@@ -25,6 +25,18 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/api-assign", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-assign")>()), ...api }));
 vi.mock("@/lib/api-bundles", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-bundles")>()), getBundle: vi.fn(() => new Promise(() => {})) }));
+// 원본 그리기(그림자 뿌리 · 그리개)는 가짜로 - 화면이 어느 문서의 어느 줄을 따라가라고 넘기는지만 본다(그리기는 lib/use-original-render.test.ts · components/original/original-render.test.ts)
+vi.mock("@/components/original/original-view", () => ({
+  OriginalView: ({ docId, follow, testId }: { docId: number; follow?: { places: { id: number }[]; numbers: Map<number, string | null>; pickedIds: number[]; repeating: boolean }; testId: string }) =>
+    createElement("div", {
+      "data-testid": testId,
+      "data-doc": docId,
+      "data-picked": follow?.pickedIds.join(","),
+      "data-places": follow?.places.map((place) => place.id).join(","),
+      "data-numbers": follow === undefined ? undefined : [...follow.numbers].filter(([, number]) => number !== null).map(([id, number]) => `${id}=${number}`).join(","),
+      "data-repeating": follow?.repeating ? "" : undefined,
+    }),
+}));
 
 const BUNDLE_ID = 7;
 const BUNDLE: Bundle = {
@@ -636,5 +648,52 @@ describe("assign board - unchanged (N10)", () => {
     expect(find("assign-target-202-unchanged-human")).not.toBeNull();
     expect(find("assign-progress-noSummary")?.textContent).toBe("No summary1");
     expect(find("assign-target-202-mark-unchanged")).not.toBeNull();
+  });
+
+  it("opens the original beside the pick, follows the picked group or line, and keeps it mounted when closed", async () => {
+    // 줄마다 서버가 보낸 자리(xml_path)와 번호 - 자리가 없는 줄("")은 원본에서 찾지 않는다
+    const placed = ASIS.map((document) => ({
+      ...document,
+      groups: document.groups.map((group) => ({ ...group, lines: group.lines.map((one, index) => ({ ...one, xml_path: index === 0 ? `document/body/p[${one.id}]` : "", number: index === 0 ? group.key : null })) })),
+    }));
+    api.getBundleAsis.mockResolvedValue({ documents: placed });
+    await mount();
+    expect(find("assign-original-pane")).toBeNull(); // 처음 열 때 붙인다
+
+    await click("assign-group-102");
+    expect(find("assign-original-toggle")?.getAttribute("aria-pressed")).toBe("false");
+    await click("assign-original-toggle");
+
+    const view = () => find("assign-original");
+    expect(find("assign-original-toggle")?.getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelector(".asg-cols")?.hasAttribute("data-original")).toBe(true);
+    expect(find("assign-original-doc")?.textContent).toBe("SOP-QA-0101");
+    expect(view()?.dataset.doc).toBe("1");
+    expect(view()?.dataset.picked).toBe("1020,1021"); // 고른 묶음의 줄 전부
+    expect(view()?.dataset.places).toBe("1010,1020,1030,1040,1050,1060");
+    expect(view()?.dataset.numbers).toContain("1020=7.2");
+
+    await press("KeyJ", "j");
+    expect(view()?.dataset.picked).toBe("1030,1031");
+    expect(view()?.dataset.repeating).toBeUndefined();
+    await press("KeyJ", "j", { repeat: true }); // 꾹 누르는 중 - 원본이 움직임 없이 따라간다
+    expect(view()?.dataset.picked).toBe("1040,1041");
+    expect(view()?.dataset.repeating).toBe("");
+
+    await click("assign-group-104-toggle");
+    await click("assign-line-1041");
+    expect(view()?.dataset.picked).toBe("1041"); // 줄을 골랐으면 그 줄만
+    expect(view()?.dataset.repeating).toBeUndefined();
+
+    await press("KeyO", "o"); // 닫는다 - 그린 원본은 숨긴 채 둔다
+    expect(host.querySelector(".asg-cols")?.hasAttribute("data-original")).toBe(false);
+    expect(find("assign-original-toggle")?.getAttribute("aria-pressed")).toBe("false");
+    expect(find("assign-original-pane")?.style.display).toBe("none");
+    expect(saveCalls()).toEqual([]); // 원본은 읽기만 한다
+
+    await press("KeyO", "o");
+    expect(find("assign-original-pane")?.style.display).not.toBe("none");
+    await click("assign-original-close");
+    expect(host.querySelector(".asg-cols")?.hasAttribute("data-original")).toBe(false);
   });
 });

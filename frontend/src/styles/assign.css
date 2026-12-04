@@ -28,6 +28,21 @@
     .asg-cols > .asg-panel { border-top: 1px solid var(--line-2); }
   }
 
+  /* 원본 칸(components/assign/original-pane.tsx) - 넓으면 세 칸 아래 시트(세 칸의 폭은 그대로, 종이는 제 폭으로 가운데), 좁으면 To-be 나무 자리에 선다
+     (나무는 숨고, 가운데 판의 추천으로는 그대로 보낸다). 닫힌 칸은 <Activity>가 숨겨 칸을 차지하지 않는다 */
+  .asg-cols[data-original] { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "asis panel tobe" "orig orig orig"; }
+  .asg-cols > .asg-original { grid-area: orig; }
+  .asg-original { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; border-top: 1px solid var(--line-2); }
+  .asg-original-head { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 30px; padding: 2px 6px 2px 10px; border-bottom: 1px solid var(--line); background: var(--sunken); font-size: var(--fs-cap); line-height: var(--lh-cap); }
+  /* 원본 종이는 칸 모서리까지 - 둥근 모서리는 창 안에서만 */
+  .asg-original > .ov { border-radius: 0; }
+  .asg-original-toggle[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-tint); color: var(--ink); }
+  @container (max-width: 1180px) {
+    .asg-cols[data-original] { grid-template-rows: minmax(0, 1.1fr) minmax(0, 1fr); grid-template-areas: "asis orig" "panel orig"; }
+    .asg-cols[data-original] > [data-testid="assign-tobe"] { display: none; }
+    .asg-cols[data-original] > .asg-original { border-top: 0; }
+  }
+
   .asg-col { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; border-right: 1px solid var(--line); }
   .asg-panel { grid-template-rows: minmax(0, 1fr) auto; }
   .asg-col-head { display: grid; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); }

@@ -216,6 +216,21 @@ export function listPickSources(pick: PickState): SourceRef[] {
   return pick.groups.map((id) => ({ kind: "group", id }));
 }
 
+/**
+ * 원본 보기(Original)가 보일 문서와 칠할 줄들 - 문서는 커서 묶음의 것이다. 줄을 골랐으면 그 줄들, 아니면 고른 묶음들의 줄 전부
+ * (커서 묶음이 맨 앞 - 원본은 그 첫 줄의 자리로 간다). 다른 문서의 묶음은 뺀다. 커서가 없으면 null
+ */
+export function readOriginalPick(pick: PickState, entryById: ReadonlyMap<number, GroupEntry>): { document: AsisDocument; lineIds: number[] } | null {
+  const head = pick.cursor === null ? undefined : entryById.get(pick.cursor);
+  if (head === undefined) return null;
+  if (pick.lines.length > 0) return { document: head.document, lineIds: [...pick.lines] };
+  const others = pick.groups.flatMap((id) => {
+    const entry = id === head.group.id ? undefined : entryById.get(id);
+    return entry !== undefined && entry.document.id === head.document.id ? [entry] : [];
+  });
+  return { document: head.document, lineIds: [head, ...others].flatMap((entry) => entry.group.lines.map((line) => line.id)) };
+}
+
 /** 거름이 바뀌어 목록에서 사라진 것을 고름에서 뺀다 - 커서가 사라졌으면 고름을 비운다 */
 export function keepVisiblePick(pick: PickState, order: readonly number[]): PickState {
   if (pick.cursor === null) return pick;
