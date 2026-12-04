@@ -11,6 +11,7 @@ import {
   buildDocumentChip,
   buildEditSummaryCommand,
   buildGroupChip,
+  buildGroupChips,
   buildLineChip,
   buildMappingView,
   buildNodeIndex,
@@ -34,6 +35,7 @@ import {
   formatNodeLabelWithDoc,
   isPickedForSubject,
   keepVisiblePick,
+  listNoSummaryGroups,
   pickAlsoTarget,
   pickAssignTarget,
   pickRecommendPage,
@@ -47,6 +49,7 @@ import {
   pickGroup,
   readOriginalPick,
   readStartView,
+  sortChips,
   type AssignCommand,
 } from "./assign-model";
 
@@ -234,9 +237,58 @@ describe("node labels · tree rows", () => {
     expect(rows({ query: "record", closedDocuments: new Set([50]) })).toEqual([50, 2]); // 찾는 동안은 접힘을 넘는다
     expect(rows({ query: "nothing here" })).toEqual([]);
   });
+
+  it("folds the sections under a folded section, but not while searching", () => {
+    const rows = (view: Partial<Parameters<typeof buildTobeRows>[2]>) =>
+      buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "", closedDocuments: new Set(), ...view }).map((row) => (row.type === "document" ? row.document.id : row.info.node.id));
+
+    expect(rows({ foldedNodes: new Set([10]) })).toEqual([50, 1, 2, 4, 51, 10]);
+    expect(rows({ foldedNodes: new Set([11]) })).toEqual([50, 1, 2, 4, 51, 10, 11]);
+    expect(rows({ foldedNodes: new Set([10]), query: "retention" })).toEqual([51, 12]);
+  });
+
+  it("knows which sections have sections under them (line nodes do not count)", () => {
+    expect([1, 2, 4, 10, 11, 12].map((id) => INDEX.get(id)?.hasChildren)).toEqual([true, false, false, true, true, false]);
+  });
 });
 
 describe("chips", () => {
+  it("draws no chip for an unassigned group and puts the to-do first (D7 · D8)", () => {
+    const tones = (...args: Parameters<typeof buildGroupChips>) => buildGroupChips(...args).map((chip) => chip.tone);
+
+    expect(tones(state(1, "unassigned"), undefined, INDEX, false)).toEqual([]);
+    expect(tones(undefined, undefined, INDEX, false)).toEqual([]);
+    expect(tones(state(1, "assigned", [target(2, "group")]), undefined, INDEX, true)).toEqual(["noSummary", "node"]);
+    expect(tones(state(1, "split", [target(2, "group")]), undefined, INDEX, true)).toEqual(["noSummary", "split"]);
+    expect(tones(state(1, "assigned", [target(null, "group", "deleted")]), undefined, INDEX, false)).toEqual(["deleted"]);
+    // 보낸 것은 응답 전에도 먼저 보인다 - 미배정 묶음에 보낸 칩
+    expect(tones(state(1, "unassigned"), { mode: "set", targets: [{ kind: "node", node_id: 2 }] }, INDEX, false)).toEqual(["node"]);
+  });
+
+  it("orders every mark the D8 way, Target removed first", () => {
+    const chip = (tone: Parameters<typeof sortChips>[0][number]["tone"]) => ({ tone, label: "", more: 0, inherited: null, isPending: false });
+
+    expect(sortChips(["na", "node", "split", "targetRemoved", "noSummary", "deleted"].map((tone) => chip(tone as never))).map((item) => item.tone)).toEqual(["targetRemoved", "noSummary", "split", "node", "na", "deleted"]);
+  });
+
+  it("asks for a summary only for the group's own changed rows with no summary", () => {
+    const changed: Unchanged = { state: "changed", matched: 1, total: 2, override: null };
+    const mapping = (id: number, change_summary: string, unchanged: Unchanged | null): MappingRow => ({
+      id, source_kind: "group", source_id: 1, target_kind: "node", target_node_id: 2, position: 0, justification_extra: "", change_summary,
+      unchanged_override: null, origin: "human", updated_by: "qa.member", updated_at: "2026-12-04T09:00:00+09:00", unchanged,
+    });
+    const rows = new Map([[11, mapping(11, "", changed)], [12, mapping(12, "Moved the note.", changed)], [13, mapping(13, "", null)], [14, mapping(14, "", changed)]]);
+    const groups = [
+      state(1, "assigned", [target(2, "group", "node", 11)]),
+      state(2, "assigned", [target(2, "group", "node", 12)]),
+      state(3, "assigned", [target(2, "group", "node", 13)]),
+      // 문서째 보낸 행은 그 묶음의 것이 아니다(거름 Changed, no summary와 같다)
+      state(4, "assigned", [target(2, "document", "node", 14)]),
+    ];
+
+    expect([...listNoSummaryGroups(groups, rows)]).toEqual([1]);
+  });
+
   it("draws the state the server sent", () => {
     expect(buildGroupChip(undefined, undefined, INDEX).tone).toBe("unassigned");
     expect(buildGroupChip(state(1, "unassigned"), undefined, INDEX).tone).toBe("unassigned");
