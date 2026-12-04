@@ -320,3 +320,7 @@
 ## 2026-12-05 — U12 Bundle 카드 (v2 UI 개편)
 
 - 장부 D28: 목록을 카드형 기본으로, 목록형(☰)은 지금 표 그대로. 카드의 멤버 이름이 목록 API에 없어 `member_names`를 더했다(질의 하나 · owner 먼저 → login_id, 기존 필드 그대로, 스키마 없음). 검토 권함(진행 수 mono · 순서 시험)을 반영.
+
+## 2026-12-05 — U11 편집 칸 · 문서 줄 (v2 UI 개편)
+
+- 장부 D26 · D27: 공용 `EditText`(+ `MultiSelect appearance="field"`)로 Icons 이름과 Plant · Instrument를 고친다. Plant가 필수로 보이지 않게 주황 경고를 흐린 안내로 내렸다(사람이 빈 목록을 저장한 것만 Common — `isCommonChosen`, 띠의 수는 서버 값 그대로). 열 폭은 시안 128 · 148, 줄 끝 단추 칸은 단추 넷이 들어가는 136 고정(시안 auto — 열이 줄마다 같은 자리여야 해서).

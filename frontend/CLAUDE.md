@@ -28,6 +28,7 @@ v2(섹션 매핑)는 모듈마다 화면을 더해 간다 — 지금 있는 것�
 - **움직임·끌기는 새로 짜지 않는다**: `components/ui/motion.tsx`(접기·쉬머·`useFlip`·`useUnwrapMotion`), `lib/use-progressive-list.ts`, 보조 단추 `.row-actions`, 상자 끌기 `lib/box-drag.ts`. → 6·7
 - **Markdown 보기는 `components/ui/markdown-view.tsx` 하나** — 원문 HTML을 그대로 넣는 길을 새로 만들지 않는다. 관리 화면만의 CSS는 `styles/admin.css`(`.adm-*`, 표 모양은 `.adm-scope` 안에서만) — 공용 `DataList`·`components.css`를 고치지 않는다. 서버 커서로 이어 받는 목록은 `lib/use-cursor-list.ts`. → 8
 - **목록·값 고르기**: 읽기 목록 `DataList`, 값 고르기 `Select` · 여럿 고르기 `MultiSelect`(기본 `<select>`를 새로 쓰지 않는다). 본문 폭은 `--page-max`·`--page-max-wide`·`--page-max-desk`(`AppShell` `.page-wrap`, `lib/page-width.ts`). → 9·10
+- **편집 칸(D26)** `components/ui/edit-field.tsx` `EditText`(글) · `MultiSelect appearance="field"`(고르기): 평소 글만 · 호버 때 테두리 + 커서(연필 · ▾) · 그 자리에서 고침(Enter = 저장 후 같은 `data-edit-scope` 안 다음 `data-edit-field`, Esc = 되돌림). Icons 이름 · Documents Plant · Instrument가 쓴다 — 새 즉시 저장 칸은 새로 짜지 않고 이것을 쓴다. 스타일 `.ef*`(`components.css`)
 - **화면 공통 부품**: 브라우저 기본 모양(체크박스·`title` 툴팁)을 쓰지 않는다 — `Checkbox`·`Tooltip`·`InfoTip`. 아이콘만 있는 표시는 호버·포커스에 툴팁, 수가 많으면 `useDelegatedTip`. 삭제류 `MorphButton`, 빈 화면 `EmptyState`, 알림 `toast.tsx`. → 11
   - 창은 `Modal`의 `size`(`sm`·`md`·`lg`·`xl`·`sheet`)로 폭을 고른다 — 새 창에 임의 폭 클래스를 쓰지 않는다.
   - 사람 고르기 `subject-picker.tsx` · `lib/people-order.ts`는 부서명으로 찾지 않는다. 도메인 용어 Bundle·As-is·To-be·Step No.와 역할 Owner·Editor는 화면 언어와 상관없이 영어.

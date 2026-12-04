@@ -70,8 +70,9 @@ export async function run() {
       await wait(page, `icons-kind-${kind.md5}`);
       check("the board shows where the kind first appears", (await page.locator(`[data-testid="icons-kind-${kind.md5}-places"]`).innerText()).includes(place));
       await takeShot("icons-board.png");
-      await page.locator(`[data-testid="icons-kind-${kind.md5}-input"]`).fill(SMOKE_NAME);
-      await page.locator(`[data-testid="icons-kind-${kind.md5}-save"]`).click();
+      // 이름 칸은 편집 칸(D26) - 적고 Enter가 저장(전에는 Save 단추)
+      await page.locator(`[data-testid="icons-kind-${kind.md5}-name"]`).fill(SMOKE_NAME);
+      await page.locator(`[data-testid="icons-kind-${kind.md5}-name"]`).press("Enter");
       await page.locator(`[data-testid="icons-board"][data-unnamed="${board.unnamed - 1}"]`).waitFor({ timeout: T });
       check("saving the name drops the unnamed count on the board", true);
       await page.keyboard.press("Escape");
@@ -90,7 +91,7 @@ export async function run() {
       await page.goto(`${BASE}/bundles/${bundleId}/icons`);
       await wait(page, "icons-board");
       await page.locator('[data-testid="icons-named-toggle"]').click();
-      check("the icons page lists the named kind under the folded list", (await page.locator(`[data-testid="icons-named"] [data-testid="icons-kind-${kind.md5}-name"]`).innerText()) === SMOKE_NAME);
+      check("the icons page lists the named kind under the folded list", (await page.locator(`[data-testid="icons-named"] [data-testid="icons-kind-${kind.md5}-name"]`).inputValue()) === SMOKE_NAME);
     });
   });
 
