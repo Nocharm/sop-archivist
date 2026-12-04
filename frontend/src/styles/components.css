@@ -614,7 +614,7 @@
   .bcard-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
   .bcard-bar > i { display: block; height: 100%; background: var(--accent); }
   .bcard-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; min-width: 0; font-size: 12px; color: var(--ink-3); }
-  .bcard-meta b { font-weight: 600; color: var(--ink-2); }
+  .bcard-meta b { font: 600 12px var(--font-mono); color: var(--ink-2); }
   .bcard-people { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; }
 
   .track { display: block; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }

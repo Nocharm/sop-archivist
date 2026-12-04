@@ -78,6 +78,39 @@ def test_creator_becomes_the_owner_and_sees_the_bundle_at_once(client: TestClien
     assert _load_events(bundle["id"]) == [("bundle.create", "qa.member", {"output_lang": "en"})]
 
 
+
+def _add_member_row(bundle_id: int, login_id: str, role: str) -> None:
+    """직원 행이 없는 구성원을 바로 넣는다 — API는 직원 목록 밖 사람도 넣지만 시험은 행 하나로 만든다."""
+
+    async def _add(session: AsyncSession) -> None:
+        session.add(BundleMember(bundle_id=bundle_id, login_id=login_id, role=role, added_by="qa.member"))
+        await session.commit()
+
+    run_in_session(_add)
+
+
+def test_list_member_names_are_owner_first_then_login_id_per_bundle(client: TestClient) -> None:
+    first = create_bundle(client, "SYNTHETIC first")
+    second = create_bundle(client, "SYNTHETIC second")
+    add_member(client, first["id"], "qa.lead", "editor")
+    _add_member_row(first["id"], "aa.ghost", "owner")  # 직원 행 없음 — 이름이 빈 채로 와야 한다
+    _add_member_row(first["id"], "zz.ghost", "editor")
+    add_member(client, second["id"], "qa.lead", "owner")
+    add_grant("user", "ops.member", permission="bundle.admin")
+
+    def read(headers: dict[str, str]) -> dict[int, list[tuple[str, bool]]]:
+        rows = client.get("/api/bundles", headers=headers).json()
+        return {
+            row["id"]: [(m["login_id"], m["name"] == "" and m["korean_name"] == "") for m in row["member_names"]] for row in rows
+        }
+
+    expected_first = [("aa.ghost", True), ("qa.member", False), ("qa.lead", False), ("zz.ghost", True)]
+    expected_second = [("qa.lead", False), ("qa.member", False)]  # 둘 다 owner면 login_id 순
+    for headers in (OWNER, OPS):  # 구성원이 아닌 bundle.admin이 봐도 같다
+        assert read(headers) == {first["id"]: expected_first, second["id"]: expected_second}, headers
+    assert [m["login_id"] for m in get_bundle(client, first["id"])["member_names"]] == [m[0] for m in expected_first]
+
+
 @pytest.mark.parametrize(
     "body",
     [
