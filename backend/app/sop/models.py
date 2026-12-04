@@ -719,6 +719,25 @@ class SeedImport(Base):
     imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class SeedClear(Base):
+    """씨앗 묶음에서 사람이 지운(clear) As-is 대상 하나(B2) — 지우면 매핑 행이 남지 않으니, 다시 가져오기(seeds.import_answer_rows)가 이 표로
+    그 대상을 "사람이 고침"으로 알고 씨앗 답을 되살리지 않는다. 매핑 저장 길(mappings.apply_mapping_ops)이 씨앗 묶음의 clear에서만 쓰고,
+    그 저장을 되돌리면 지운다. 대상은 매핑처럼 FK가 아니다 — 대상을 지우는 서비스가 함께 지운다(mappings.delete_*_mappings)."""
+
+    __tablename__ = "seed_clears"
+    __table_args__ = (
+        UniqueConstraint("bundle_id", "source_kind", "source_id"),
+        CheckConstraint(_build_in_check("source_kind", MAPPING_SOURCE_KINDS), name="source_kind"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
+    source_kind: Mapped[str] = mapped_column(String(10))
+    source_id: Mapped[int] = mapped_column(Integer)  # documents.id · asis_groups.id · asis_lines.id — FK 없음
+    cleared_by: Mapped[str] = mapped_column(String(100))
+    cleared_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class EvalRun(Base):
     """추천 점검 한 번(N13-R8) — 묶음 하나 · 종류 하나의 맞음 수만 둔다(글 · 마디 id 없음).
 

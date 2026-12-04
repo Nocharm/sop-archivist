@@ -391,10 +391,11 @@ interface MovedMapping {
 | `join` | — | 앞 줄(`line_ids[0]`)과 그다음 같은 언어 글 줄을 붙인다(`line_ids[1]`을 주면 그 줄이어야 한다) — 앞 줄의 번호 · id. 사이에 다른 언어(ko ↔ en) 글 줄만 끼어 있을 수 있고 칸 줄은 같은 칸 안에서만: 아니면 422 `join_not_adjacent`, 언어가 다르면 422 `join_language_differs` |
 | `read_as` | `paragraphs` · `rows` · `heading` | 표(`table_index`)의 줄을 업로드와 같은 규칙으로 다시 세운다(안쪽 표는 그대로). 띠 표는 `heading` ↔ `paragraphs`, 그 밖의 표는 `paragraphs` ↔ `rows`만 — 아니면 422 `table_read_not_allowed` |
 
-- **쓰기의 꼴(착수 결정 K1):** 묶음 잠금 → `revision` 대조 → 문서의 마지막 손질 id 대조(둘 다 409 `revision_conflict`) → 바꾸기 → `revision + 1` → `bundle_events` 한 줄(`asis.edit` · `asis.undo`) + `asis_edits` 한 줄. 바뀐 것이 없으면 `changed: false`이고 아무것도 남기지 않는다.
+- **쓰기의 꼴(착수 결정 K1):** 묶음 잠금 → 문서의 마지막 손질 id 대조 → `revision` 대조(둘 다 409 `revision_conflict`, 둘 다 어긋나면 `entity: "asis_document"`) → 바꾸기 → `revision + 1` → `bundle_events` 한 줄(`asis.edit` · `asis.undo`) + `asis_edits` 한 줄. 바뀐 것이 없으면 `changed: false`이고 아무것도 남기지 않는다.
+  - **화면(B3):** 손질 · 손질 되돌리기는 대기열에 설 때 본 `last_edit_id`를 `base_edit_id`로 싣는다(앞에 선 내 손질이 받아들여지면 그 결과의 `last_edit_id`를 이어받는다). 409의 대상이 `asis_document`면 다른 사람이 그 문서를 먼저 손질한 것이라 다시 보내지 않고(같은 문서 · 같은 판으로 뒤에 선 손질도 함께 버린다), 다시 읽어 토스트 한 줄로 알린다. 그렇게 거절된 Ctrl+Z는 되돌리기 기억에서 빼지 않는다 — 새 판을 붙여 다시 보내면 사람이 보지 못한 남의 손질 위에 이 손질이 앉는다. 대상이 `bundle`뿐이면 매핑 저장처럼 다시 읽고 새 `revision`으로 이어 보낸다(판은 그대로).
 - **매핑(N16-R4):** 줄 단위 매핑은 줄을 따라간다. 열쇠가 사라지는 묶음에 묶음 단위 매핑이 있으면 `confirm` 없이는 쓰지 않고 `applied: false`와 `moved_mappings`를 낸다. 확인하면 그 매핑을 그 묶음 첫 줄이 새로 든 묶음으로 옮긴다(`moved`) — 받는 묶음에 같은 대상이 이미 있으면 버리고(`same`), 다른 매핑이 있으면 옮겨 온 내용 줄에 줄 단위 매핑으로 남기고(`lines`), 첫 줄이 어느 묶음에도 들지 않게 됐으면(잡음) 지운다(`dropped`).
   - 붙이는 두 줄의 줄 단위 매핑이 다르면 `question.kind = "join"` — `keep`을 실어 다시 보낸다. 표 안 줄의 줄 단위 매핑이 서로 다르면 `question.kind = "table"` — `confirm`하면 그 매핑을 지운다(같으면 묻지 않고 새 줄에 다시 붙인다).
-- **되돌리기:** 손질 하나가 되돌리기 한 번이다. 문서마다 쌓이고, 그 문서의 마지막 손질부터 끝없이 거슬러 간다(누가 한 손질이든). 줄 · 표 · 묶음(제 id로) · 옮겨진 매핑(제 id로)을 손질 앞의 모습으로 되살리고 그 기록을 지운다. 그 손질이 남긴 매핑 행이 그사이 바뀌었거나, 되돌리면 사라질 줄 · 묶음에 그 뒤에 준 매핑이 있으면 409 `undo_conflict`(`reason: "mappings"`) — 매핑을 먼저 되돌린다. 되돌릴 손질이 없으면 422 `nothing_to_undo`. 그사이 대상 To-be 마디가 지워진(To-be 문서를 지움 · As-is로 옮김) 매핑 행은 충돌로 치지 않고 되살리지도 않는다 — 줄 · 표 · 묶음은 그대로 되돌린다.
+- **되돌리기:** 손질 하나가 되돌리기 한 번이다. 문서마다 쌓이고, 그 문서의 마지막 손질부터 끝없이 거슬러 간다. **내 손질만** 되돌린다 — 그 문서의 마지막 손질이 다른 사람의 것이면 409 `undo_conflict`(`reason: "other_editor"`, `edit_id`)이고 아무것도 바꾸지 않는다(그 사람이 되돌리거나 내가 다시 손질한다). 이 검사는 `base_edit_id` · `revision` 대조보다 먼저라 화면이 낡았어도 같은 사유를 받는다. 줄 · 표 · 묶음(제 id로) · 옮겨진 매핑(제 id로)을 손질 앞의 모습으로 되살리고 그 기록을 지운다. 그 손질이 남긴 매핑 행이 그사이 바뀌었거나, 되돌리면 사라질 줄 · 묶음에 그 뒤에 준 매핑이 있으면 409 `undo_conflict`(`reason: "mappings"`) — 매핑을 먼저 되돌린다. 되돌릴 손질이 없으면 422 `nothing_to_undo`. 그사이 대상 To-be 마디가 지워진(To-be 문서를 지움 · As-is로 옮김) 매핑 행은 충돌로 치지 않고 되살리지도 않는다 — 줄 · 표 · 묶음은 그대로 되돌린다.
 - 나누거나 붙일 수 없는 줄(그림 · 표 자리 · 캡션 · 잡음 줄, 행으로 읽는 표의 행 줄 `reason: "row_line"`)은 422 `line_not_editable`.
 - 기록(`asis_edits.payload`)에는 줄 id와 바꾸기 전 값, 매핑 이동만 담는다(원문 글 없음) — 되살릴 줄의 글은 범위로 블록에서 다시 읽는다.
 
@@ -530,7 +531,7 @@ type MappingOp =
 
 - `set`: 그 대상의 대상 목록을 `targets`로 바꾼다. 목록에 없는 행은 지우고 새 대상은 더하며 차례(`position`)는 목록 차례다. **이미 있던 대상의 행은 남긴다**(그 행의 사유 · 요약이 그대로다 — 1:다에서 대상 하나를 뺄 때 쓴다). 남는 행의 `origin`은 이번 요청의 값으로 바뀐다(마지막으로 무엇을 눌러 골랐는지). `justification_extra`를 보내면 그 대상의 모든 행에 쓴다.
 - `add`: 대상을 더한다(1:다). 이미 있는 대상은 그대로 둔다. `justification_extra`는 새 행에만 쓴다.
-- `clear`: 그 대상 **자신의** 행을 지운다 — 그러면 위(묶음 · 문서)에서 물려받는다.
+- `clear`: 그 대상 **자신의** 행을 지운다 — 그러면 위(묶음 · 문서)에서 물려받는다. 씨앗 묶음(`is_seed`)에서 행이 있던 대상을 지우면 "사람이 지움" 표시(`seed_clears`)가 남아 정답표를 다시 가져와도 그 대상에 씨앗 답을 쓰지 않는다(7.2절). 그 저장을 되돌리면 표시도 걷힌다. 보통 묶음에는 남기지 않는다.
 - `edit`: 행 하나의 글 칸을 고친다. 보낸 칸만 바뀐다(글 칸을 비우려면 빈 글, `unchanged_override: null`은 뒤집은 값을 걷는다). **실효 상태가 같음인 행에 `change_summary`를 새로(빈 글이 아닌) 쓰면 서버가 `unchanged_override: "changed"`도 함께 저장한다**(글을 쓴 것은 바뀌었다는 뜻이다, N10). 같은 요청에 `unchanged_override`를 보냈으면 그것을 따른다.
 - op는 차례대로 적용된다 — 한 요청의 여러 op가 같은 As-is 대상을 건드려도 된다(뒤 op가 앞 op의 결과 위에서 돈다).
 - **바뀐 것이 없는 저장**(같은 대상을 또 보냄)은 `revision`을 올리지 않고 기록도 남기지 않는다 — 응답의 `changed`가 `false`이고 `revision`은 그대로다. 빈 저장이 되돌리기 한 번을 먹지 않는다.
@@ -786,7 +787,7 @@ type SheetPreview = {
 type SeedImportResult = {
   record: SeedImportRecord;
   unmatched: { row: number; reason: "doc" | "asis" | "tobe"; value: string /* 앞 80자 */ }[];   // 위 200개 — 응답으로만, 저장하지 않는다
-  kept_human_groups: number;                             // 사람 행이 닿아 씨앗을 쓰지 않은 번호 묶음 수
+  kept_human_groups: number;                             // 사람이 고쳐(사람 행 · 사람이 지움) 씨앗을 쓰지 않은 번호 묶음 수
   revision: number;
 };
 type EvalRun = { id; kind: "text" | "ai"; n; top1; top3; doc1; started_at; finished_at: string | null; run_by; state: "done" | "running" | "incomplete" };
@@ -799,7 +800,7 @@ type EvalList = {
 - **파일**: 정답표 파일은 저장하지 않는다. 화면은 고를 때 읽어 둔 바이트(K3)를 미리보기와 가져오기에 두 번 보낸다. 20MiB 넘으면 413 `too_large`. openpyxl에 넘기기 전에 문단 Excel 되받기와 같은 ZIP 안전 검사(`extract.docx_reader.open_safe_zip` — xlsx 풀린 크기 64MiB · 항목 수 · 압축 비율 · 경로)를 거친다: 422 `unsafe_zip` · `drm_protected`, 읽지 못하면 422 `seed_sheet_unreadable` `{reason}`. 첫 시트의 앞 10만 줄 · 40열만 읽는다. 문서 · 단계 칸은 500자, 글 · 요약 · 사유 칸은 5,000자에서 자른다 — To-be 문서 · 단계 칸이 잘린 줄은 To-be 못 찾음으로 센다. 줄 맞추기는 스레드에서 돈다.
 - **머리 찾기**(`seed_sheet.detect_sheet_layout`): 앞 10줄에서 열 이름표(01-evidence §3의 이름)가 가장 많이 든 줄(4개 이상)이 머리 줄. 같은 이름이 양쪽에 나오면 띠 줄(`As-is` · `To-be` · `Assessment of current SOPs (As-is)` · `Restructuring Plan for SOP and WI (To-be)`)을 먼저 믿고, 없으면 To-be 문서 열의 왼쪽이 As-is다. 자료는 머리 다음 줄부터 — As-is 문서와 글이 모두 빈 줄, 문서 칸 글이 문서 번호 꼴이 아닌 줄(합계 줄)은 건너뛰고, 문서 칸이 빈 줄은 앞 줄의 문서를 잇는다(병합 칸).
 - **가져오기**(`layout`은 미리보기의 것을 사람이 고친 것, 꼭 있어야 하는 역할이 없으면 422 `seed_layout_incomplete` `{roles}`, JSON이 틀리면 422 `seed_layout_invalid`): 줄마다 As-is 문서(문서 번호, 대문자 · 빈 글자 뗌) → 줄(단계 번호의 묶음 줄을 먼저 · 없으면 문서 전체에서 같은 글, 없으면 글자 3-gram 코사인 ≥ 0.5, 글 칸이 비면 그 묶음째) → To-be 마디(단계 `ch<n>/<n.m>`, Chapter `ch<n>`, 줄 글자는 그 Chapter 안 같은 라벨 마디의 섹션 — 섹션이 없으면 Chapter, SOP 조항은 그 경로 · 없으면 앞 마디로 올림, WI 문서는 같은 숫자를 단계 경로로도 봄, 부록 `part:app<n>`). 올려 맞춘 줄은 `relaxed`. `1)` · `2)`로 나뉜 칸은 조각마다(1:다). `Deleted` · `Delete` · `-`는 삭제, `N/A` · `NA` · 빈 칸은 범위 밖.
-- **쓰기**: 번호 묶음마다 정답표에 나온 줄들의 대상이 하나면 묶음 행 하나, 아니면 줄 행(글 칸이 빈 묶음째 줄이 있으면 묶음 행 + 다른 줄만 줄 행) — 나오지 않은 줄은 메우지 않는다(U12). 행은 `origin = "seed"`, 줄 글자는 `seed_line_label`(0~40자, `Mappings.rows[]`에 실린다), Change summary는 `change_summary`(글이 있으면 `unchanged_override = "changed"`), 가장 많이 나온 Justification은 묶음 사유가 빈 때만 묶음 사유로 두고 그와 다른 글은 행의 `justification_extra`. 씨앗의 사유는 전사 사유 목록에 올리지 않는다. 다시 가져오면 씨앗 행만 지우고 쓴다 — 사람이 씨앗 행의 글 칸을 고치면(5절 `edit`) 그 행은 `origin = "human"`이 된다. 사람 행(`origin`이 seed가 아닌 행)이 닿은 번호 묶음(그 묶음 · 그 안 줄 · 그 문서의 행)은 씨앗 행도 그대로 둔다. 예시(N12)는 같은 트랜잭션에서 새로 고친다(씨앗 묶음의 예시는 `source = "seed"`).
+- **쓰기**: 번호 묶음마다 정답표에 나온 줄들의 대상이 하나면 묶음 행 하나, 아니면 줄 행(글 칸이 빈 묶음째 줄이 있으면 묶음 행 + 다른 줄만 줄 행) — 나오지 않은 줄은 메우지 않는다(U12). 행은 `origin = "seed"`, 줄 글자는 `seed_line_label`(0~40자, `Mappings.rows[]`에 실린다), Change summary는 `change_summary`(글이 있으면 `unchanged_override = "changed"`), 가장 많이 나온 Justification은 묶음 사유가 빈 때만 묶음 사유로 두고 그와 다른 글은 행의 `justification_extra`. 씨앗의 사유는 전사 사유 목록에 올리지 않는다. 다시 가져오면 씨앗 행만 지우고 쓴다 — 사람이 씨앗 행의 글 칸을 고치면(5절 `edit`) 그 행은 `origin = "human"`이 된다. 사람이 고친 번호 묶음(그 묶음 · 그 안 줄 · 그 문서에 사람 행(`origin`이 seed가 아닌 행)이 있거나, 사람이 `clear`로 지운 대상 — 5절)은 씨앗 행도 그대로 둔다 — 지운 대상은 다시 가져와도 빈 채다. 예시(N12)는 같은 트랜잭션에서 새로 고친다(씨앗 묶음의 예시는 `source = "seed"`).
 - **추천 점검**: 글자 겹침 칸은 `recommend.evaluate_bundle`을 요청 안에서 바로 센다(정답 = 묶음 머리의 확정 마디를 섹션으로 올린 것, 사람의 문서 거름 없음). AI 칸은 AI가 켜져 있을 때 `rank_eval` 작업으로 뒤에서 돈다 — 정답이 있는 번호 묶음 가운데 200개(고정 seed 무작위) 표본을 10개씩, 미리 돌리기 순위, 섹션 순위와 같은 프롬프트에 그 묶음의 예시를 묶음째 뺀다. 덩이마다 숫자를 더하고, 같은 점검의 다른 덩이가 모두 done일 때 그 덩이가 `finished_at`을 채운다(돌고 있으면 `running`, failed · stale · cancelled 덩이가 있어 끝나지 못했고 도는 덩이도 없으면 `incomplete`). `eval_runs`에는 숫자만 — 글 · 마디 id는 없다. `origins`는 그 묶음 매핑의 `origin`별 수(채택률).
 
 ## 8. 그대로인 API
