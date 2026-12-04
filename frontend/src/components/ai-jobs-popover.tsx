@@ -1,4 +1,5 @@
 // 상단 바 AI 작업 목록 - 내가 속한 Bundle의 대기 · 실행 중과 하루 안에 끝난 요청을 Bundle → 요청으로 묶어 보인다(N12-R10).
+// 여러 Bundle에 걸친 추천 점검 한 번은 "Bundle n개" 머리 아래 한 줄이다.
 // 요청 한 줄: 종류(Section ranking) · 진행 n/N · 묶음 수 · 상태와 실패 이유 · 때. 누르면 그 Bundle의 Assign으로 간다. 취소 · 다시 시도는 없다
 // (실패한 묶음은 추천을 다시 물을 때 서버가 몇 분 뒤 다시 쌓는다).
 "use client";
@@ -73,9 +74,15 @@ export function AiJobsPopover({ anchorRef, snapshot, onClose }: AiJobsPopoverPro
         </p>
       )}
       {groups.map((group) => (
-        <div key={group.bundleId} role="group" aria-label={group.bundleCode} data-testid={`ai-jobs-bundle-${group.bundleId}`}>
+        <div key={group.key} role="group" aria-label={group.bundleCount > 1 ? t("aiJobs.bundles", { n: group.bundleCount }) : group.bundleCode} data-testid={`ai-jobs-${group.key}`}>
           <div className="menu-label truncate">
-            <span className="font-mono">{group.bundleCode}</span> {group.bundleTitle}
+            {group.bundleCount > 1 ? (
+              t("aiJobs.bundles", { n: group.bundleCount })
+            ) : (
+              <>
+                <span className="font-mono">{group.bundleCode}</span> {group.bundleTitle}
+              </>
+            )}
           </div>
           {group.requests.map(renderRequest)}
         </div>

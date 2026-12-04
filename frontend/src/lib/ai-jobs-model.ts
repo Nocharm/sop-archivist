@@ -62,21 +62,30 @@ export function getRetryMs(failures: number): number {
 }
 
 export interface BundleRequests {
+  /** 목록 묶음의 열쇠 - Bundle 하나면 `bundle-<id>`, 여러 Bundle에 걸친 요청(추천 점검)이면 `bundles-<request_id>` */
+  key: string;
   bundleId: number;
   bundleCode: string;
   bundleTitle: string;
+  /** 1이면 그 Bundle의 요청들, 2 이상이면 여러 Bundle에 걸친 요청 하나 */
+  bundleCount: number;
   requests: RecentAiRequest[];
 }
 
-/** 묶음별로 모은다 - 도는 요청이 있는 묶음이 먼저이고, 묶음 안에서도 도는 요청이 먼저다. 나머지는 서버가 준 차례(최신 순) */
+/**
+ * 묶음별로 모은다 - 도는 요청이 있는 묶음이 먼저이고, 묶음 안에서도 도는 요청이 먼저다. 나머지는 서버가 준 차례(최신 순).
+ * 여러 Bundle에 걸친 요청(추천 점검 한 번)은 대표 Bundle 밑에 넣지 않고 따로 한 줄로 둔다.
+ */
 export function groupRequestsByBundle(requests: readonly RecentAiRequest[]): BundleRequests[] {
   const sorted = [...requests.filter(isRequestActive), ...requests.filter((request) => !isRequestActive(request))];
-  const groups = new Map<number, BundleRequests>();
+  const groups = new Map<string, BundleRequests>();
   for (const request of sorted) {
-    let group = groups.get(request.bundle_id);
+    const bundleCount = Math.max(request.bundles, 1);
+    const key = bundleCount > 1 ? `bundles-${request.request_id}` : `bundle-${request.bundle_id}`;
+    let group = groups.get(key);
     if (!group) {
-      group = { bundleId: request.bundle_id, bundleCode: request.bundle_code, bundleTitle: request.bundle_title, requests: [] };
-      groups.set(request.bundle_id, group);
+      group = { key, bundleId: request.bundle_id, bundleCode: request.bundle_code, bundleTitle: request.bundle_title, bundleCount, requests: [] };
+      groups.set(key, group);
     }
     group.requests.push(request);
   }
