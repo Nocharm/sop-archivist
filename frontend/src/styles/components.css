@@ -2845,14 +2845,14 @@
   .ef-static[data-empty] { color: var(--ink-4); }
 
   /* 문서 줄 열 고정(D27) - 칸 폭에 따라 줄이 달라진다: 좁으면 아래에 Plant · Instrument 두 칸, 넓으면 문서 | Plant | Instrument | 단추 네 열이고 머리 줄이 선다 */
-  .doc-col { container: doc-col / inline-size; --doc-plant-w: 120px; --doc-inst-w: 136px; --doc-acts-w: 112px; }
+  .doc-col { container: doc-col / inline-size; --doc-plant-w: 128px; --doc-inst-w: 148px; --doc-acts-w: 136px; }
   .doc-row { grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: start; }
   .doc-main { display: grid; gap: 2px; min-width: 0; }
   .doc-acts { display: flex; align-items: center; gap: 2px; justify-self: end; }
   .doc-axis { grid-column: 1 / -1; display: grid; grid-template-columns: var(--doc-plant-w) var(--doc-inst-w); column-gap: 8px; align-items: center; min-width: 0; }
   .doc-axis-notes { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; padding: 0 9px; }
   .doc-head { display: none; }
-  @container doc-col (min-width: 680px) {
+  @container doc-col (min-width: 720px) {
     .doc-row[data-ready] { grid-template-columns: minmax(0, 1fr) var(--doc-plant-w) var(--doc-inst-w) var(--doc-acts-w); }
     .doc-row[data-ready] > .doc-axis { grid-column: 2 / 4; grid-row: 1; }
     .doc-row[data-ready] > .doc-acts { grid-column: 4; grid-row: 1; }

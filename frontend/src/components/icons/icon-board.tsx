@@ -131,7 +131,8 @@ function IconKindRow({ kind, lang, canWrite, t, onSave }: IconKindRowProps) {
             ariaLabel={t(`bundles.lang.${lang}`)}
             maxLength={NAME_MAX}
             disabled={!canWrite}
-            onCommit={(next) => onSave(buildIconNameInput(lang, next, otherName))}
+            // 묶음 이름이 없는(사전 이름만 있는) 종류는 비워도 지울 것이 없다 - API도 토스트도 없이 칸만 사전 이름으로 돌린다(false)
+            onCommit={(next) => (next === "" && kind.source !== "bundle" ? Promise.resolve(false) : onSave(buildIconNameInput(lang, next, otherName)))}
           />
           <span className="truncate text-xs text-ink-3" data-testid={`${testBase}-places`}>
             {kind.places.join(" · ")}

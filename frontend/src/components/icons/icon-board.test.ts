@@ -68,4 +68,24 @@ describe("IconBoard", () => {
     act(() => root.unmount());
     host.remove();
   });
+
+  it("emptying a dictionary-only name neither calls the API nor toasts, and the cell goes back to the dictionary name", async () => {
+    api.putBundleIconName.mockClear();
+    api.getBundleIcons.mockResolvedValue(board([kind(A, "Caution", { source: "dictionary", name_ko: "", name_en: "" })], 5));
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    act(() => root.render(createElement(LangProvider, null, createElement(IconBoard, { bundleId: 7, lang: "en", canWrite: true }))));
+    await flush();
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="icons-named-toggle"]')!.click());
+    const nameInput = host.querySelector<HTMLInputElement>(`[data-testid="icons-kind-${A}-name"]`)!;
+    expect(nameInput.value).toBe("Caution");
+    act(() => nameInput.focus());
+    typeInto(nameInput, "");
+    act(() => nameInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    await flush();
+    expect(api.putBundleIconName).not.toHaveBeenCalled();
+    expect(nameInput.value).toBe("Caution");
+    act(() => root.unmount());
+    host.remove();
+  });
 });
