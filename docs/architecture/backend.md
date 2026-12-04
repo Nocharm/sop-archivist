@@ -170,6 +170,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 
 - 모델(Alembic `0006`): `axis_values`(`id`, `kind` CHECK `plant`·`instrument`, `name`, `aliases` JSON 글 목록, `active`, `created_by`, `created_at`, 유일 `(kind, name)`)와 `documents`의 `axis_plants` · `axis_instruments`(값 id JSON 목록, FK 없음 — 쓰인 값은 지울 수 없다), `axis_source`(NULL · `template` · `title` · `both` · `human`), `axis_raw`(목록에 없는 To-be 표 값, 100자).
 - **판정은 `axis.py` 한 곳**(G15): `match_axis`(소문자 · `[\s\-_.]+`을 공백 하나로 접고 이름 · 별칭이 `\w`가 아닌 경계로 들어 있으면 맞음 — `Plant 1`은 `Plant 10`과 맞지 않는다) · `compute_tobe_axis`(순수 — 표 칸 `TableCell`과 제목에서 읽어 합치고 `source` · `raw`를 정한다) · `read_tobe_axis`(Building · Manufacturer · Model Name 칸이 든 표의 칸만 읽어 부른다) · `compute_asis_axis`(제목만) · `filter_candidates_by_axis` · `filter_candidates_with_flag`(공장 · 기기 각각 "As-is 비었거나 To-be 비었거나 겹치면 통과", 남는 것이 없으면 전부 통과 + `relaxed`) · `is_plant_undecided`(배정 화면 알림과 Excel 남은 일이 함께 쓴다).
+- WI 장비 표의 머리가 한 칸 `Manufacturer/Model`(공백 · 슬래시 흔들림 허용)이면 그 열의 값을 `_split_maker_model`이 나눈다 — 줄바꿈이면 첫 줄 제조사 · 나머지 모델, 아니면 `/` 한 번, 아니면 값 전체가 모델(날값도 모델 쪽).
 - 채우는 때: 업로드 트랜잭션(`ingest.ingest_upload`가 추출을 쓴 뒤 `apply_auto_axis`), 목록을 더하거나 고칠 때 사람이 고치지 않은 To-be 문서 전체(`refresh_tobe_axes`). `human`인 문서는 덮지 않는다. 사람이 `PATCH /documents/{id}`로 저장하면 `human` · 날값 비움. 날값 · 표 글은 로그에 남기지 않는다(G10).
 - `routers/axis.py`: `GET /api/axis-values`(로그인) · `/api/admin/axis-values` 더하기 · 고치기 · 지우기(`reference.manage`). 지우기는 쓰인 값이면 `axis_value_in_use`.
 
