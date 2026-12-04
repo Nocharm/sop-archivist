@@ -22,7 +22,7 @@ import { useI18n } from "@/lib/i18n";
 import { useLoaded } from "@/lib/use-loaded";
 
 const XLSX_ACCEPT = ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-const TITLE_MAX = 200;
+const TITLE_MAX = 200; // 가져오기 제목의 글자 수 상한 - 서버 SeedTitle(max_length=200)과 같다. 서버만 바꾸면 긴 제목이 서버에서 거절된다
 type LangChoice = "" | "ko" | "en";
 
 export function SeedsPanel() {
