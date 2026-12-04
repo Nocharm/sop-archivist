@@ -22,7 +22,7 @@
 | `GET /bundles` | 로그인(활성 계정) | — | `BundleListItem[]` — 내가 구성원인 묶음, `bundle.admin`이면 전부. 최근에 고친 것부터. 씨앗 묶음(`is_seed`)은 `reference.manage`에게만 |
 | `POST /bundles` | `bundle.create` | `{title, output_lang, default_justification?}` | 201 `Bundle` — 만든 사람이 `owner` |
 | `GET /bundles/{id}` | 구성원 · `bundle.admin` | — | `Bundle` |
-| `PATCH /bundles/{id}` | owner | `{revision, title?, default_justification?}` (둘 중 하나는 있어야 한다) | `Bundle` |
+| `PATCH /bundles/{id}` | owner | `{revision, title?, default_justification?}` (둘 중 하나는 있어야 한다) | `Bundle` (값이 모두 같으면 revision · 기록 그대로) |
 | `DELETE /bundles/{id}?revision=N` | owner · `bundle.admin` | — | 204 — 묶음과 그 아래 전부(CASCADE: 문서 · 매핑 · AI 작업 · 제안 · 예시 · Seed 기록 · 점검 · 기록). 휴지통 없음. `revision`이 낡았으면 409 |
 | `GET /bundles/{id}/members` | 구성원 · `bundle.admin` | — | `Member[]` |
 | `POST /bundles/{id}/members` | owner · `bundle.admin` | `{revision, login_id, role}` | `Bundle` — 없으면 더하고, 있으면 역할을 바꾼다(같은 역할이면 아무것도 바꾸지 않고 `revision`도 그대로) |
