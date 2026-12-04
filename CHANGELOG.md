@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.0.12 — 2026-12-04: To-be 한/영 두 반쪽이 같은 언어로 읽혀 섹션이 `#2`로 한 번 더 생기던 것 — 두 반쪽(SOP 세트 둘 · WI 같은 번호 Chapter 표 둘)이 둘 다 en이고 한국어 줄 비율 차이가 20%p 이상이면 큰 쪽을 ko로, WI 짝은 글 다수결을 스타일 꼬리보다 먼저. 한 언어 문서와 원문 오기(같은 Chapter 두 번)는 전처럼 경고로 남는다. **이미 올린 To-be는 지우고 다시 올려야 반영된다**
 - v2.0.11 — 2026-12-04: As-is ⚠(번호 차례 튐)를 언어와 상관없이 바로 앞에 열린 번호와 견준다 — 한글 문서의 영어 표지 판 번호 · 사양표 값 칸도 잡힌다(실자료 34개: 새로 잡는 곳 8 · 잃는 곳 0 · 헛잡음 0, 사용자 결정 2026-12-04 U-a)
 - v2.0.10 — 2026-12-04: 화면 용어 — 정답표 → 참고 매핑표(en reference mapping sheet), ko 화면에서도 Template · Plant · Instrument · Common · Seed(관리 탭 Seeds · Templates · Plant · Instrument), 설명서 Seeds 절에 세로 병합 칸 우회 안내. ko 문구에 옛 낱말이 다시 들어오면 i18n 시험이 막는다(사용자 결정 2026-12-04 U-b · U-h · U-c)
 - v2.0.9 — 2026-12-04: 정답표 씨앗 · 추천 점검(N13) — 관리 › Seeds에서 씨앗 묶음을 만들고 실사례 정답표 xlsx를 가져와 사람 확정 매핑(origin seed)으로 넣는다(네 꼴 머리 자동 찾기, 열 확인 뒤 Import, 다시 가져오면 씨앗 행만 바뀜). 관리 › Recommendation check는 글자 겹침 · AI 순위의 1 · 3순위 맞음을 숫자로만 남긴다(씨앗과 내가 열 수 있는 묶음만). Alembic 0011(더하기만). 실자료는 운영에서만 — docs/deploy/v2-seed.md.
