@@ -100,11 +100,11 @@ def test_a_key_seen_before_is_not_a_break() -> None:
     assert breaks == []
 
 
-def test_breaks_compare_keys_of_the_same_language_only() -> None:
+def test_breaks_compare_keys_regardless_of_language() -> None:
     lines = [Line("ko"), Line("en"), Line("ko"), Line("en")]
 
-    # 한글 7.2 뒤 영어 1.1 — 영어로는 처음 연 열쇠라 견줄 앞 열쇠가 없다. 그 뒤 한글 6.1은 한글 7.2보다 작다
-    assert find_order_breaks(lines, ["7.2", "1.1", "6.1", "1.2"]) == [Break(prev_index=0, index=2)]
+    # 한글 7.2 뒤 영어 1.1은 앞 열쇠(7.2)보다 작고 처음 나온 열쇠라 ⚠, 6.1은 앞 열쇠 1.1보다 커서 ⚠ 아님, 그 뒤 1.2는 6.1보다 작아 ⚠
+    assert find_order_breaks(lines, ["7.2", "1.1", "6.1", "1.2"]) == [Break(prev_index=0, index=1), Break(prev_index=2, index=3)]
 
 
 def test_non_numeric_and_outside_lines_are_skipped() -> None:
@@ -154,16 +154,15 @@ def test_the_edit_demo_document_has_the_two_breaks_the_smoke_fixes() -> None:
     assert keys.count("4.1") == 6  # 제목 + 글머리표 줄 다섯
 
 
-def test_any_language_comparison_catches_a_cover_version_cell_in_a_korean_document() -> None:
-    # 표지 표의 판 번호 15.0이 영어 칸 이름 옆이라 en으로 읽히고, 본문 1은 한글 — 같은 언어끼리는 견주지 않아 ⚠ 없음, 언어 상관없이 보면 ⚠
+def test_a_cover_version_cell_in_a_korean_document_is_flagged() -> None:
+    # 표지 표의 판 번호 15.0이 영어 칸 이름 옆이라 en으로 읽히고, 본문 1은 한글 — 언어와 상관없이 견주므로 ⚠
     lines = [Line("en"), Line("ko"), Line("ko")]
     keys = ["15.0", "1", "2"]
 
-    assert find_order_breaks(lines, keys) == []
-    assert find_order_breaks(lines, keys, by_lang=False) == [Break(prev_index=0, index=1)]
+    assert find_order_breaks(lines, keys) == [Break(prev_index=0, index=1)]
 
 
-def test_bilingual_halves_and_interleaved_documents_read_the_same_under_both_rules() -> None:
+def test_bilingual_halves_and_interleaved_documents_have_no_break() -> None:
     # 한글을 다 쓰고 영어를 다 쓰는 문서 — 영어 반쪽의 번호는 이미 나온 열쇠라 어느 쪽도 ⚠가 아니다
     halves = [Line("ko"), Line("ko"), Line("ko"), Line("en"), Line("en"), Line("en"), Line("en")]
     halves_keys = ["1", "2", "3", "1", "2", "3", "4"]
@@ -173,4 +172,3 @@ def test_bilingual_halves_and_interleaved_documents_read_the_same_under_both_rul
 
     for lines, keys in ((halves, halves_keys), (mixed, mixed_keys)):
         assert find_order_breaks(lines, keys) == []
-        assert find_order_breaks(lines, keys, by_lang=False) == []
