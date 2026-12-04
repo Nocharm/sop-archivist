@@ -232,3 +232,19 @@
 ## 2026-12-04 — 후속 B2 — 지운 Seed 답 되살리지 않음
 
 - Seed 묶음에서 clear가 행을 실제로 지웠을 때만 `seed_clears`에 표시(보통 묶음 · 가져오기 자신의 지우기는 달지 않음), 다시 가져오기가 사람 행처럼 건너뜀, 저장 기록에 새로 단 표시만 적어 되돌리기가 그것만 걷음. 묶음 이벤트에서 찾는 길은 op 종류가 없어 버림.
+
+## 2026-12-04 — 후속 B3 — As-is 손질 판 · 되돌리기
+
+- 대기열이 손질의 `base_edit_id`를 줄에 설 때 고정하고 내 손질끼리만 이어받음(`advanceBases`), `asis_document` 409는 거절로(같은 판 대기 손질 `dropStaleBases`로 함께), bundle뿐인 409는 K1대로 이어 보냄. 서버 `begin_edit(only_own_last)`가 마지막 손질 주인을 판보다 먼저 봐 `undo_conflict` · `other_editor`. 검토 권함 둘(낡은 화면 Ctrl+Z가 기억을 잃음 · 줄줄이 거절) 반영.
+
+## 2026-12-04 — 후속 B5 — WI 합친 머리 칸 기기
+
+- `axis._read_tables`가 합친 머리(`_COMBINED_HEADER_RE`)를 머리로 보고 값을 `_split_maker_model` 한 곳에서 나눔 — 따로 칸일 때와 같은 (제조사, 모델) 쌍. 실제 값 모양은 이 맥에 없어 추정 규칙이고 회사 PC에서 확인.
+
+## 2026-12-04 — 후속 B6 — 앱 로거 INFO
+
+- `configure_timing_log`가 `app`에 INFO + StreamHandler를 한 번만, `app.timing`은 propagate False. `logger.info` 11곳 G10 감사 — 원문 · 참고 매핑표 글 · AI 원문 없음.
+
+## 2026-12-04 — 후속 B8 — 같은 라벨 다음 행은 이어짐
+
+- `_WiReader._last_line`(바로 앞 라벨 행)과 같은 라벨이면 앞 마디를 잇는다 — 단계 · Chapter · Key Point 행에서 초기화, 세로 병합 `_merged_until`은 그대로. 범용 규칙(U19), 특정 문서 · 그림 행을 겨냥하지 않음.

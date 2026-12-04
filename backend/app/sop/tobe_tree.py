@@ -674,6 +674,7 @@ class _WiReader:
         self._letters: dict[str, _Occurrence] = {}  # 지금 단계(없으면 Chapter) 아래의 줄 글자 → 줄 마디
         self._is_key_point = False
         self._merged_until = -1  # 줄 글자 칸이 세로로 합쳐 덮는 마지막 행
+        self._last_line: tuple[tuple[str, str | None], _Occurrence] | None = None  # 바로 앞 라벨 행의 (라벨, 마디) — 같은 라벨의 이어짐 판정
         self._label_seqs: frozenset[int] = frozenset()  # 지금 행에서 줄이 되지 않는 칸들(라벨 칸 · 제목으로 쓴 칸)
         self._title_rest: tuple[int, str] | None = None  # (단계 칸 seq, 단계 이름 아래 문단들)
         self._chapter_rows: dict[int, list[ExtractedBlock]] = {}
@@ -743,6 +744,7 @@ class _WiReader:
                 if cell.row_index is not None:
                     self._chapter_rows.setdefault(cell.row_index, []).append(cell)
             self._chapter, self._step, self._letters, self._is_key_point, self._merged_until = None, None, {}, False, -1
+            self._last_line = None
         elif self._current is None:
             self._skip = True  # 어느 마디에도 들지 않는 모르는 표(표지 등)
 
@@ -777,6 +779,7 @@ class _WiReader:
         elif line is not None:
             self._open_line(first, cells, line, scope)
         elif _fold(first.text) == _KEY_POINT:
+            self._last_line = None
             self._is_key_point, self._label_seqs = True, frozenset({first.seq})
             self._current, self._kind = self._chapter, KIND_KEY_POINT
         else:
@@ -817,12 +820,21 @@ class _WiReader:
         # 타자로 친 번호인데 앞 마디가 Chapter 번호와 다르다 — 설명 글의 숫자("2.5 mL를 …")일 수 있다
         chapter_number = self._chapter.number_parts[0] if self._chapter is not None and self._chapter.number_parts else None
         self._step.is_suspicious = number[2] != NUMBER_AUTO and parts[0] != chapter_number
-        self._letters, self._is_key_point = {}, False
+        self._letters, self._is_key_point, self._last_line = {}, False, None
         self._current, self._kind, self._label_seqs = self._step, KIND_CELL, frozenset({first.seq})
         self._title_rest = (first.seq, after)
 
     def _open_line(self, first: ExtractedBlock, cells: Sequence[ExtractedBlock], line: re.Match[str], scope: int) -> None:
         letter, sub = line.group(1), line.group(2)
+        key = (letter, sub)
+        if self._last_line is not None and self._last_line[0] == key:
+            # 바로 앞 라벨 행과 같은 라벨이 다시 적힌 행(작성자가 그림 행마다 라벨을 되적는다) — 새 마디가 아니라 앞 마디의 이어짐이다.
+            # 사이에 다른 라벨 행이 끼면 `_last_line`이 바뀌어 여기 오지 않고 지금처럼 새 마디 + duplicate_path 경고다
+            self._current, self._kind, self._label_seqs = self._last_line[1], KIND_CELL, frozenset({first.seq})
+            self._is_key_point = False
+            if first.row_index is not None and first.row_span > 1:
+                self._merged_until = first.row_index + first.row_span - 1
+            return
         container = self._step if self._step is not None else self._chapter
         parent = self._letters.get(letter, container) if sub is not None else container
         parts: tuple[int | str, ...] = (letter,) if sub is None else (letter, int(sub))
@@ -832,6 +844,7 @@ class _WiReader:
         )
         if sub is None:
             self._letters[letter] = occurrence
+        self._last_line = (key, occurrence)
         self._is_key_point = False
         self._current, self._kind, self._label_seqs = occurrence, KIND_CELL, frozenset({first.seq})
         if first.row_index is not None and first.row_span > 1:
