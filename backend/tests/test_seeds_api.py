@@ -237,6 +237,16 @@ def test_justifications_and_change_summaries_land_on_the_bundle_and_rows(client:
     assert all(row["justification_extra"] != DEFAULT_JUSTIFICATION for row in rows)
 
 
+def test_a_long_shared_justification_is_kept_whole_on_the_bundle_not_copied_to_each_row(client: TestClient, desk: SeedDesk) -> None:
+    long_text = "Shared reason. " * 100  # 1,500자 — 묶음 사유 상한(2,000) 안, 줄 사유 상한(1,000) 밖
+    lines = [type(line)(**{**line.__dict__, "justification": long_text.strip()}) for line in ANSWER_LINES]
+
+    assert desk.import_sheet(build_answer_sheet("A", lines)).status_code == 200
+
+    assert get_bundle(client, desk.bundle_id, SEEDER)["default_justification"] == long_text.strip()
+    assert all(row["justification_extra"] == "" for row in desk.mappings()["rows"])
+
+
 def test_the_import_refreshes_the_seed_examples(client: TestClient, desk: SeedDesk) -> None:
     desk.import_sheet(build_answer_sheet("A"))
 

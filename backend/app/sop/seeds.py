@@ -36,6 +36,7 @@ from app.sop.constants import (
     TARGET_NODE,
     TOBE_SIDE,
 )
+from app.routers.bundles import MAX_JUSTIFICATION_CHARS  # 묶음 사유 상한(2,000자) — 줄 사유 상한(1,000자)으로 자르면 같은 글이 행마다 덧붙는다
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.identity_text import normalize_identity
@@ -765,7 +766,7 @@ async def import_answer_rows(
     result, answers = await asyncio.to_thread(match_answer_rows, rows, asis_docs, tobe_docs, views)
 
     justifications = Counter(answer.row.justification for answer in answers if answer.row.justification)
-    default = bundle.default_justification or (justifications.most_common(1)[0][0][:MAX_EXTRA_CHARS] if justifications else "")
+    default = bundle.default_justification or (justifications.most_common(1)[0][0][:MAX_JUSTIFICATION_CHARS] if justifications else "")
     seeded, human_groups, human_docs = await _load_seed_state(session, bundle.id)
     group_docs = await _find_group_documents(session, {answer.group_id for answer in answers})
     blocked = {group_id for group_id, document_id in group_docs.items() if group_id in human_groups or document_id in human_docs}
