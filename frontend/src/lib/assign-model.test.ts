@@ -44,6 +44,7 @@ import {
   listPickSources,
   moveCursor,
   pickGroup,
+  readOriginalPick,
   readStartView,
   type AssignCommand,
 } from "./assign-model";
@@ -424,6 +425,31 @@ describe("readStartView", () => {
     expect(start(null, "x2")).toEqual(start(null));
     // 묶음이 없는 As-is 문서(번호 묶음을 못 찾은 문서)는 왼쪽 나무에 머리가 없다 - 고르지도 굴리지도 않는다
     expect(readStartView({ group: null, doc: "3" }, [...DOCS, { ...DOCS[1], id: 3, groups: [] }], [])).toEqual(start(null));
+  });
+});
+
+describe("readOriginalPick", () => {
+  const byId = new Map(listGroupEntries(DOCS).map((entry) => [entry.group.id, entry]));
+
+  it("shows the cursor group's document and paints every line of the group", () => {
+    expect(readOriginalPick(pickGroup(102), byId)).toEqual({ document: DOCS[0], lineIds: [1002, 1003] });
+  });
+
+  it("paints only the picked lines when lines are picked", () => {
+    expect(readOriginalPick({ ...pickGroup(102), lines: [1003], lineAnchor: 1003 }, byId)).toEqual({ document: DOCS[0], lineIds: [1003] });
+  });
+
+  it("puts the cursor group first among several groups and leaves out groups of other documents", () => {
+    // Shift로 101부터 201까지 넓혔다 - 커서는 다른 문서의 201이다
+    const wide = { cursor: 201, anchor: 101, groups: [101, 102, 103, 201], lines: [], lineAnchor: null };
+    expect(readOriginalPick(wide, byId)).toEqual({ document: DOCS[1], lineIds: [2001] });
+    const back = { cursor: 101, anchor: 103, groups: [101, 102, 103], lines: [], lineAnchor: null };
+    expect(readOriginalPick({ ...back, cursor: 103, anchor: 101 }, byId)?.lineIds).toEqual([1004, 1001, 1002, 1003]);
+  });
+
+  it("has nothing to show without a cursor or for a group this screen lost", () => {
+    expect(readOriginalPick(EMPTY_PICK, byId)).toBeNull();
+    expect(readOriginalPick(pickGroup(999), byId)).toBeNull();
   });
 });
 

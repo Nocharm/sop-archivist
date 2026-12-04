@@ -1,4 +1,4 @@
-"""문서 서비스 — 문서 줄 응답 짓기 · 목록 · 정보 고치기 · 지우기 · 지우기 영향 · 그림 읽기, 문서 경로의 접근 판정. 커밋은 라우터가 한다.
+"""문서 서비스 — 문서 줄 응답 짓기 · 목록 · 정보 고치기 · 지우기 · 지우기 영향 · 그림 · 원본 파일 읽기, 문서 경로의 접근 판정. 커밋은 라우터가 한다.
 
 쓰기(고치기 · 지우기)는 묶음 쓰기의 꼴을 따른다: 묶음 잠금 → revision 대조(409 revision_conflict) → 바꾸기 → revision + 1 →
 `bundle_events` 한 줄(원문 글 없이 ID와 칸 이름만). 업로드는 `ingest.ingest_upload`.
@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from io import BytesIO
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import Depends, Path
 from pydantic import BaseModel
@@ -259,6 +260,20 @@ async def load_image_file(session: AsyncSession, document: Document, image: DocI
         raise_rule(404, "image_not_found")
     media_type = image.content_type if image.content_type in SAFE_IMAGE_TYPES else IMAGE_FALLBACK_TYPE
     return ImageFile(content=content, media_type=media_type)
+
+
+async def load_original_file(session: AsyncSession, document: Document) -> bytes:
+    """올린 원본 파일의 바이트 그대로(원본 보기) — 받지 않았거나 읽지 못한 문서는 바이트를 남기지 않아 404 file_not_found."""
+    stored = await session.get(DocumentFile, document.id)
+    if stored is None:
+        raise_rule(404, "file_not_found")
+    return stored.content
+
+
+def build_content_disposition(file_name: str) -> str:
+    """RFC 6266 · 5987 — ASCII 이름(못 쓰는 글자 · 따옴표 · 줄바꿈은 _)과 UTF-8 이름(filename*)을 함께 싣는다."""
+    fallback = "".join(char if " " <= char <= "~" and char not in '"\\' else "_" for char in file_name)
+    return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(file_name, safe='')}"
 
 
 def _read_zip_entry(content: bytes, name: str) -> bytes | None:

@@ -3,10 +3,12 @@
 // 것만 응답 전에 먼저 보인다: 보낸 대상의 칩과 커서 이동(K2). 쓰기는 한 줄로 서서 나가고(lib/use-assign-queue.ts), 다른 사람이 먼저 고쳤으면
 // 다시 읽은 뒤 이어 보낸다(K1). 글쇠는 표 하나(lib/assign-keys.ts)가 정한다. As-is 손질(묶음 우회 도구 · 줄 다듬기 · 표 읽기)은 왼쪽 칸 메뉴에서
 // 같은 쓰기 줄에 서서 나간다(components/assign/asis-edit-tools.tsx) - Ctrl+Z는 이 화면에서 마지막으로 한 쓰기(매핑 저장이든 손질이든)를 되돌린다.
+// 원본 칸(Original · O)은 커서 묶음의 As-is 원본을 종이 모양으로 보이고 고른 묶음 · 줄을 칠해 따라간다(components/assign/original-pane.tsx) - 처음 열 때 붙이고 닫으면 <Activity>로 숨긴다.
 "use client";
 
 import { Files } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Activity, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { useAsisEdit } from "@/components/assign/asis-edit-tools";
 import { AsisNotice } from "@/components/assign/asis-notice";
@@ -15,6 +17,7 @@ import { AssignHelp } from "@/components/assign/assign-help";
 import { PickPanel, type PanelSubject } from "@/components/assign/pick-panel";
 import { AxisNotice } from "@/components/assign/axis-notice";
 import { IconsNotice } from "@/components/assign/icons-notice";
+import { OriginalPane } from "@/components/assign/original-pane";
 import { ProgressStrip } from "@/components/assign/progress-strip";
 import type { SourceAction } from "@/components/assign/source-menu";
 import { TobeTree } from "@/components/assign/tobe-tree";
@@ -62,6 +65,7 @@ import {
   pickRecommendPage,
   getCandidateOrigin,
   readLineTargets,
+  readOriginalPick,
   readStartView,
   type AssignCommand,
   type ClickMods,
@@ -88,6 +92,12 @@ const NO_IDS: ReadonlySet<number> = new Set();
 /** 글쇠로 옮긴 묶음 - 이미 보이면 그대로 둔다 */
 function scrollToGroup(groupId: number): ScrollTarget {
   return { selector: `[data-testid="assign-group-${groupId}"]`, block: "nearest" };
+}
+
+/** 원본 칸이 To-be 나무 자리를 차지하고 있는가 - 좁은 창(1180px 아래)에서 열어 두면 나무가 그려지지 않는다(styles/assign.css). 넓은 창의 아래 시트에서는 아니다 */
+function isTreeCovered(): boolean {
+  const tree = document.querySelector('[data-testid="assign-tobe"]');
+  return tree !== null && getComputedStyle(tree).display === "none";
 }
 
 function toggleId(set: ReadonlySet<number>, id: number): Set<number> {
@@ -160,6 +170,10 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [leaveHref, setLeaveHref] = useState<string | null>(null);
   // 아이콘 판 창 - null이면 닫힘, 열린 동안 이름을 저장했으면 true(닫을 때 줄 칩을 다시 읽는다)
   const [iconsChanged, setIconsChanged] = useState<boolean | null>(null);
+  // 원본 칸 - mounted는 한 번이라도 열었는가. 처음 보일 때 붙이고(숨긴 칸에서는 쪽 나누기가 잴 것이 없다) 그 뒤로는 <Activity>로 숨겨 그린 원본을 둔다
+  const [original, setOriginal] = useState({ mounted: false, open: false });
+  // 글쇠를 꾹 눌러 옮기는 중인가 - 원본이 움직임 없이 바로 따라간다
+  const [repeating, setRepeating] = useState(false);
   const help = useHelpPrefs("assign");
   const phrases = useLoaded((signal) => listJustificationPhrases(signal), String(phrasesVersion));
 
@@ -215,6 +229,28 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const candidates = (headEntry === undefined ? undefined : recommendations.byGroup.get(headEntry.group.id)) ?? NO_CANDIDATES;
   // 나무에서 고른 섹션이 지금 고름의 것인가 - Shift로 넓혀 커서가 옮겨 가도 고를 때의 묶음이 고름 안에 있으면 그렇다
   const pickedForSubject = isPickedForSubject(pick, pickedFor);
+  const originalSubject = original.mounted ? readOriginalPick(pick, entryById) : null;
+
+  function toggleOriginal() {
+    setOriginal((prev) => ({ mounted: true, open: !prev.open }));
+  }
+
+  /**
+   * 나무가 필요한 일(찾기 · 섹션을 골라야 하는 보내기) 앞에서 - 원본 칸이 나무 자리를 차지하고 있으면 닫아 나무를 돌려놓는다.
+   * now면 그 자리에서 그린다(돌아온 찾기 칸에 바로 초점을 줄 때). 넓은 창의 아래 시트는 나무를 가리지 않으니 그대로 둔다
+   */
+  function revealTree(now = false) {
+    if (!original.open || !isTreeCovered()) return;
+    const close = () => setOriginal({ mounted: true, open: false });
+    if (now) flushSync(close);
+    else close();
+  }
+
+  /** 보낼 섹션이 없다 - 알리고, 나무가 가려져 있으면 고를 수 있게 돌려놓는다 */
+  function askForNode() {
+    revealTree();
+    showToast(t("assign.needNode"), "info");
+  }
 
   useScrollIntoView(scrollTo);
   // 보내지 못해 멈춘 쓰기가 있으면 떠나기 전에 묻는다 - 떠나면 그 쓰기는 사라진다
@@ -227,11 +263,13 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
 
   // 행(memo)에 내려가는 처리기는 늘 같은 함수다 - 커서를 옮길 때 바뀐 행만 다시 그린다
   const handleGroupClick = useLatestCallback((groupId: number, mods: ClickMods) => {
+    setRepeating(false);
     setPick((prev) => clickGroup(prev, order, groupId, mods));
   });
   const handleLineClick = useLatestCallback((groupId: number, lineId: number, mods: ClickMods) => {
     const entry = entryById.get(groupId);
     const lineOrder = entry === undefined ? [] : listPickableLines(entry.group);
+    setRepeating(false);
     setPick((prev) => clickLine(prev, groupId, lineOrder, lineId, mods));
   });
   const handleToggleGroup = useLatestCallback((groupId: number) => setOpenGroups((prev) => toggleId(prev, groupId)));
@@ -306,7 +344,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
             : { nodeId: pickedNodeId, origin: "human" as MappingOrigin };
     if (target === null) {
       // 추천을 받는 중이면 말없이 둔다 - 곧 후보가 오거나 나무에서 고를 수 있다
-      if (!recommendations.isLoading) showToast(t("assign.needNode"), "info");
+      if (!recommendations.isLoading) askForNode();
       return;
     }
     if (!send(sources, [{ kind: "node", node_id: target.nodeId }], mode, target.origin)) return;
@@ -317,7 +355,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const handleMenuAction = useLatestCallback((source: SourceRef, action: SourceAction) => {
     if (action === "clear") enqueue(buildClearCommand([source]));
     else if (action === "deleted" || action === "na") send([source], [{ kind: action }], "set");
-    else if (pickedNodeId === null) showToast(t("assign.needNode"), "info");
+    else if (pickedNodeId === null) askForNode();
     else send([source], [{ kind: "node", node_id: pickedNodeId }], action === "also" ? "add" : "set");
   });
 
@@ -349,6 +387,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     event.preventDefault();
     // 쓰는 글쇠는 누르고 있어도 한 번만
     if (event.repeat && isWriteKey(hit.id)) return;
+    setRepeating(event.repeat);
     switch (hit.id) {
       case "move_next":
       case "move_prev": {
@@ -393,7 +432,12 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         goNextUnassigned(pick.cursor);
         break;
       case "find":
+        // 좁은 창에서 원본이 나무 자리에 서 있으면 찾기 칸이 그려지지 않아 초점이 가지 않는다 - 먼저 닫는다
+        revealTree(true);
         document.querySelector<HTMLInputElement>('[data-testid="assign-tobe-search"]')?.focus();
+        break;
+      case "original":
+        if (!event.repeat) toggleOriginal();
         break;
       case "help":
         setHelpOpen("assign", !help.isOpen);
@@ -444,7 +488,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
           </>
         }
       />
-      <div className="asg-cols">
+      <div className="asg-cols" data-original={original.open ? "" : undefined}>
         <AsisTree
           entries={visible}
           total={entries.length}
@@ -487,6 +531,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
           extraDraft={extraDraft}
           phrases={phrases.data?.phrases ?? []}
           canWrite={canWrite}
+          originalOpen={original.open}
+          onToggleOriginal={toggleOriginal}
           onTobeFilter={setTobeFilter}
           onExtraDraft={setExtraDraft}
           onAssign={() => assign("set", false)}
@@ -530,6 +576,11 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
           onToggleNode={handleToggleNode}
           onToggleDocument={handleToggleDocument}
         />
+        {original.mounted && (
+          <Activity mode={original.open ? "visible" : "hidden"}>
+            <OriginalPane subject={originalSubject} repeating={repeating} onClose={toggleOriginal} />
+          </Activity>
+        )}
       </div>
       {edit.dialogs}
       {iconsChanged !== null && bundle && (

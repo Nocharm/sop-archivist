@@ -3,7 +3,7 @@
 
 export type AssignKeyId =
   | "move_next" | "move_prev" | "extend_next" | "extend_prev" | "toggle_open" | "assign" | "pick_1" | "pick_2" | "pick_3"
-  | "also" | "deleted" | "na" | "undo" | "next_unassigned" | "find" | "help";
+  | "also" | "deleted" | "na" | "undo" | "next_unassigned" | "find" | "original" | "help";
 
 export interface AssignKey {
   id: AssignKeyId;
@@ -30,6 +30,7 @@ export const ASSIGN_KEYS: readonly AssignKey[] = [
   { id: "undo", key: "ctrl+z", shift: false, labelKey: "assign.key.undo" },
   { id: "next_unassigned", key: "g", shift: false, labelKey: "assign.key.nextUnassigned" },
   { id: "find", key: "/", shift: false, labelKey: "assign.key.find" },
+  { id: "original", key: "o", shift: false, labelKey: "assign.key.original" },
   { id: "help", key: "?", shift: true, labelKey: "assign.key.help" },
 ];
 

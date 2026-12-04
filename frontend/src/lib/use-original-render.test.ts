@@ -1,0 +1,216 @@
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { ApiError } from "./api";
+import type { OriginalPlace, PlaceMark } from "./original-place-model";
+import { readRenderView, reduceOriginalRender, useOriginalRender, type OriginalRenderState, type OriginalRenderStatus } from "./use-original-render";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+// 그리개 · 서버는 가짜로 - 표지 · 번호를 언제 · 어떤 값으로 다시 거는지와 다시 그리지 않는지만 본다(그린 결과는 original-render.test.ts).
+// 표지 심기(lib/original-place-model)는 진짜다 - 부분 파일이 비어 표지는 못 찾지만(id "") 심은 경로는 기억한다
+const fake = vi.hoisted(() => ({
+  renders: 0,
+  applied: [] as Array<{ numbers: Array<[number, string | null]>; lines: number[] }>,
+  file: null as Promise<unknown> | null,
+}));
+vi.mock("@/components/original/original-render", () => ({
+  openOriginalRoot: (_host: HTMLElement, kept?: { styles: HTMLElement; body: HTMLElement }) =>
+    kept ?? { root: null, styles: document.createElement("div"), body: document.createElement("div") },
+  readPartsToMark: async () => ({}),
+  renderOriginal: async () => {
+    fake.renders += 1;
+  },
+  stripUnsafeLinks: () => undefined,
+  renderMetafiles: async () => ({ drawn: 0, failed: 0 }),
+  replaceUnrenderable: () => 0,
+  paginateRendered: () => 1,
+  countUnnumbered: () => 2,
+  applyServerNumbers: (_body: HTMLElement, marks: ReadonlyMap<number, unknown>, numbers: ReadonlyMap<number, string | null>) => {
+    fake.applied.push({ numbers: [...numbers], lines: [...marks.keys()] });
+    return 0;
+  },
+}));
+vi.mock("@/lib/api-documents", () => ({
+  fetchDocumentFile: () => fake.file ?? Promise.resolve({ blob: new Blob([]), fileName: "SYNTHETIC.docx" }),
+}));
+vi.mock("@/lib/i18n", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
+
+const KEY_A = "10";
+const KEY_B = "11";
+const marks = new Map<number, PlaceMark[]>([[3, [{ id: "sopa_0", paint: "p", exact: true }]]]);
+
+function renderedA(): OriginalRenderState {
+  return reduceOriginalRender(readRenderView(null, KEY_A), { type: "rendered", key: KEY_A, docId: 10, marks, pageCount: 4, unnumbered: 1 });
+}
+
+describe("original render state", () => {
+  it("starts loading for a document it has not drawn", () => {
+    expect(readRenderView(null, KEY_A)).toMatchObject({ key: KEY_A, status: "loading", renderedDocId: null, attempt: 0 });
+  });
+
+  it("goes back to loading when the document changes", () => {
+    const view = readRenderView(renderedA(), KEY_B);
+    expect(view).toMatchObject({ key: KEY_B, status: "loading", renderedDocId: null, pageCount: 0 });
+    expect(view.marks.size).toBe(0);
+  });
+
+  it("says there is no original when the file was not kept", () => {
+    const state = reduceOriginalRender(readRenderView(null, KEY_A), { type: "unavailable", key: KEY_A });
+    expect(state.status).toBe("none");
+  });
+
+  it("keeps the drawn marks, page count and the count of paragraphs shown without a number", () => {
+    expect(renderedA()).toMatchObject({ status: "ready", renderedDocId: 10, pageCount: 4, unnumbered: 1 });
+    expect(renderedA().marks.get(3)?.[0].id).toBe("sopa_0");
+  });
+
+  it("swaps the marks of a drawn original without leaving ready, and ignores them before it is drawn", () => {
+    const next = new Map<number, PlaceMark[]>([[8, marks.get(3) ?? []]]);
+    expect(reduceOriginalRender(renderedA(), { type: "marked", key: KEY_A, marks: next, unnumbered: 0 })).toMatchObject({ status: "ready", marks: next, unnumbered: 0, pageCount: 4 });
+    const loading = readRenderView(null, KEY_A);
+    expect(reduceOriginalRender(loading, { type: "marked", key: KEY_A, marks: next, unnumbered: 0 })).toBe(loading);
+  });
+
+  it("shows an error when drawing throws, and retry loads again", () => {
+    const failed = reduceOriginalRender(readRenderView(null, KEY_A), { type: "failed", key: KEY_A, error: new Error("broken") });
+    expect(failed.status).toBe("error");
+    const retried = reduceOriginalRender(failed, { type: "retry", key: KEY_A });
+    expect(retried).toMatchObject({ status: "loading", attempt: 1, error: null });
+  });
+
+  it("ignores a result for a document that is no longer shown", () => {
+    const onB = readRenderView(renderedA(), KEY_B);
+    const late = reduceOriginalRender(onB, { type: "rendered", key: KEY_A, docId: 10, marks, pageCount: 4, unnumbered: 0 });
+    expect(late).toBe(onB);
+  });
+});
+
+describe("original render lines", () => {
+  let root: Root | null = null;
+  let seen: { state: OriginalRenderStatus; lines: number[]; unnumbered: number } = { state: "loading", lines: [], unnumbered: 0 };
+  afterEach(() => {
+    act(() => root?.unmount());
+    root = null;
+    fake.renders = 0;
+    fake.applied = [];
+    fake.file = null;
+  });
+
+  const NO_PLACES: readonly OriginalPlace[] = [];
+  const at = (id: number, n: number): OriginalPlace => ({ id, paths: [`document/body/p[${n}]`] });
+
+  function Probe({ docId, places, numbers }: { docId: number; places: readonly OriginalPlace[]; numbers: ReadonlyMap<number, string | null> }) {
+    const { host, state, marks: drawn, unnumbered } = useOriginalRender(docId, places, numbers);
+    seen = { state, lines: [...drawn.keys()], unnumbered };
+    return createElement("div", { ref: host });
+  }
+  const show = (docId: number, numbers: ReadonlyMap<number, string | null>, places: readonly OriginalPlace[] = NO_PLACES) =>
+    act(() => {
+      if (root === null) root = createRoot(document.createElement("div"));
+      root.render(createElement(Probe, { docId, places, numbers }));
+    });
+  const settle = () =>
+    act(async () => {
+      for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    });
+
+  it("re-applies only the numbers when they change after drawing, without drawing again", async () => {
+    await show(101, new Map([[1, "1"]]));
+    await settle();
+    expect(fake.renders).toBe(1);
+    expect(fake.applied.map((call) => call.numbers)).toEqual([[[1, "1"]]]);
+    expect(seen).toMatchObject({ state: "ready", unnumbered: 2 });
+
+    await show(101, new Map([[1, "1"]])); // 새 Map이어도 값이 같으면 그대로
+    await settle();
+    expect(fake.applied).toHaveLength(1);
+
+    await show(101, new Map([[1, "2"]])); // 열어 둔 채 줄을 손질해 번호가 바뀌었다
+    await settle();
+    expect(fake.renders).toBe(1);
+    expect(fake.applied.at(-1)?.numbers).toEqual([[1, "2"]]);
+  });
+
+  it("keeps drawing when the lines change mid-render and applies the latest ones", async () => {
+    let release: (value: unknown) => void = () => undefined;
+    fake.file = new Promise((resolve) => {
+      release = resolve;
+    });
+    await show(102, new Map());
+    await show(102, new Map([[1, "5"]])); // 파일을 받는 사이 줄이 다시 왔다
+    release({ blob: new Blob([]), fileName: null });
+    await settle();
+
+    expect(fake.renders).toBe(1);
+    expect(fake.applied.map((call) => call.numbers)).toEqual([[[1, "5"]]]);
+  });
+
+  it("re-applies the current numbers when a kept drawing is attached again", async () => {
+    await show(103, new Map([[1, "1"]]));
+    await settle();
+    act(() => root?.unmount()); // 칸을 닫았다
+    root = null;
+
+    await show(103, new Map([[1, "9"]]));
+    await settle();
+
+    expect(fake.renders).toBe(1); // 그려 둔 것을 옮겨 붙인다
+    expect(fake.applied.at(-1)?.numbers).toEqual([[1, "9"]]);
+    expect(seen.state).toBe("ready");
+  });
+
+  it("pairs new line ids with the planted marks without drawing again when their places are known", async () => {
+    await show(104, new Map(), [at(1, 1), at(2, 2)]);
+    await settle();
+    expect(seen.lines).toEqual([1, 2]);
+
+    await show(104, new Map(), [at(1, 1), at(7, 2), at(8, 2)]); // 줄 2를 둘로 나눴다 - 같은 문단
+    await settle();
+
+    expect(fake.renders).toBe(1);
+    expect(seen).toMatchObject({ state: "ready", lines: [1, 7, 8] });
+    expect(fake.applied.at(-1)?.lines).toEqual([1, 7, 8]);
+  });
+
+  it("draws again when a line shows up at a place that was never planted", async () => {
+    await show(105, new Map(), [at(1, 1)]);
+    await settle();
+    expect(fake.renders).toBe(1);
+
+    await show(105, new Map(), [at(1, 1), at(2, 2)]); // 숨은 줄 보기를 켰다 - 새 문단
+    await settle();
+
+    expect(fake.renders).toBe(2);
+    expect(seen).toMatchObject({ state: "ready", lines: [1, 2] });
+  });
+
+  it("reuses a drawing kept with more places for a view that follows nothing", async () => {
+    await show(106, new Map([[1, "1"]]), [at(1, 1)]);
+    await settle();
+    act(() => root?.unmount());
+    root = null;
+
+    await show(106, new Map()); // Documents의 창 - 줄 없이 원본만
+    await settle();
+
+    expect(fake.renders).toBe(1);
+    expect(seen).toMatchObject({ state: "ready", lines: [] });
+  });
+
+  it("says there is no original when the server has no bytes, and shows an error for anything else", async () => {
+    fake.file = Promise.reject(new ApiError(404, "file_not_found"));
+    await show(107, new Map());
+    await settle();
+    expect(seen.state).toBe("none");
+
+    act(() => root?.unmount());
+    root = null;
+    fake.file = Promise.reject(new Error("offline"));
+    await show(108, new Map());
+    await settle();
+    expect(seen.state).toBe("error");
+    expect(fake.renders).toBe(0);
+  });
+});

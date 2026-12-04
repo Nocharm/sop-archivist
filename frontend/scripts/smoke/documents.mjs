@@ -1,4 +1,5 @@
-// Smoke steps for the Documents step: upload to both columns, Ready rows, editing the info, refusing a PDF, deleting, opening a document in Assign.
+// Smoke steps for the Documents step: upload to both columns, Ready rows, editing the info, refusing a PDF, deleting, opening a document in Assign,
+// opening the original file of a row as pages in a window.
 // Run through ../pw-smoke-sop.mjs (ONLY="documents:"). The seeded bundles are read only; the upload step makes its own bundle and deletes it.
 // The .docx files are the seed's demo documents (backend scripts/demo_docs.py), written to a temp folder with the backend python.
 
@@ -11,6 +12,8 @@ import { BACKEND_DIR, BASE, T, callApi, check, findBackendPython, getText, koBun
 
 // 업로드 · 추출(자식 프로세스 둘)이 파일마다 몇 초 걸린다
 const UPLOAD_T = 90000;
+// 원본 보기는 그리개(docx-preview)를 처음 불러와 그린다 - 개발 서버에서는 그 묶음을 처음 짓느라 오래 걸린다
+const ORIGINAL_T = 60000;
 const ASIS_FILES = ["SYNTHETIC_SOP-QA-0101 Balance use v1.0.docx", "SYNTHETIC_SOP-QA-0102 Cleaning v2.0.docx"];
 // 템플릿 꼴의 합성 WI(backend scripts/synthetic_tobe.py) - 번호는 파일 이름에서, 판(1.0)은 문서 첫 장의 변경 요약 표에서 읽힌다
 const TOBE_FILE = "SYNTHETIC_tobe_WI-QA-0201.docx";
@@ -155,6 +158,27 @@ export async function run() {
     check("the right tree is scrolled to that document", await isInside(`assign-tobe-doc-${tobe.id}`, "assign-tobe-list"));
     check("no As-is group is picked", (await page.locator('[data-testid^="assign-group-"][data-cursor]').count()) === 0);
     await takeShot("documents-open-assign-tobe.png");
+  });
+
+  // A4(U-g): 행의 Original이 올린 파일을 종이 모양으로 창에 연다 - 배정 화면의 원본 칸과 같은 부품이고 따라가지 않는다. 읽기만 한다
+  await runStep("documents: Original opens the uploaded file as pages in a window", {}, async ({ page, takeShot }) => {
+    // To-be 문서로 본다 - 배정 화면의 원본 칸은 As-is만 연다
+    const tobe = (await listDocuments(page, koBundleId)).find((document) => document.side === "tobe" && document.status === "ready");
+    check("the seeded bundle has a Ready To-be document", tobe !== undefined);
+    await page.goto(`${BASE}/bundles/${koBundleId}`);
+    await wait(page, `documents-row-${tobe.id}-original`);
+    check("every Ready row has the Original button", (await page.locator('[data-testid^="documents-row-"][data-testid$="-original"]').count()) === (await page.locator('[data-testid^="documents-row-"][data-status="ready"]').count()));
+    await page.locator(`[data-testid="documents-row-${tobe.id}-original"]`).click();
+    await wait(page, "documents-original-modal");
+    // 그리개(docx-preview)를 처음 불러와 그린다 - 개발 서버에서는 오래 걸린다
+    await page.locator('[data-testid="documents-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
+    const pages = page.locator('[data-testid="documents-original"] section.sopa-ov');
+    check("the file is drawn as pages inside the shadow root, with a page chip", (await pages.count()) >= 1 && (await pages.evaluateAll((all) => all.every((one) => one.getRootNode() instanceof ShadowRoot))) && (await page.locator('[data-testid="documents-original-page-chip"]').count()) === 1);
+    check("the window names the file and paints nothing", (await getText(page, "documents-original-modal")).includes(tobe.file_name) && (await page.locator('[data-testid="documents-original"] .is-ov-picked').count()) === 0);
+    await takeShot("documents-original.png");
+    await page.keyboard.press("Escape");
+    await page.locator('[data-testid="documents-original-modal"]').waitFor({ state: "detached", timeout: T });
+    check("Esc closes the window", true);
   });
 
   // N7: To-be는 표에서 공장 칩을 받고, As-is는 제목에서 미리 골라진 채 "확인" 표시가 붙고, 고르면 표시가 사라진다. 자기 묶음을 만들고 지운다

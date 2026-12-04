@@ -27,6 +27,8 @@ describe("findAssignKey", () => {
     expect(press("KeyZ", "z", { ctrlKey: true })).toBe("undo");
     expect(press("KeyG", "g")).toBe("next_unassigned");
     expect(press("Slash", "/")).toBe("find");
+    expect(press("KeyO", "o")).toBe("original");
+    expect(press("KeyO", "ㅐ")).toBe("original");
     expect(press("Slash", "?", { shiftKey: true })).toBe("help");
   });
 

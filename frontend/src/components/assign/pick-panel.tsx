@@ -1,8 +1,8 @@
-// 배정 화면의 가운데 칸(고르기 판) - 고른 As-is의 머리, 추천 자리, To-be 문서 거름, 보내기 단추(Assign · Also to… · Deleted · N/A · Clear),
+// 배정 화면의 가운데 칸(고르기 판) - 고른 As-is의 머리(원본 보기 단추 Original), 추천 자리, To-be 문서 거름, 보내기 단추(Assign · Also to… · Deleted · N/A · Clear),
 // 덧붙일 사유, 지금 대상 목록(대상마다 바뀌지 않음 - renderTargetExtra). 고른 것이 없으면 왼쪽에서 고르라고 알린다. 글쇠는 화면 전체가 받는다(lib/assign-keys.ts) - 단추는 같은 일을 한다.
 "use client";
 
-import { Ban, CornerDownRight, Eraser, MousePointerClick, Plus, Trash2 } from "lucide-react";
+import { Ban, CornerDownRight, Eraser, FileText, MousePointerClick, Plus, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { JustificationBox } from "@/components/assign/justification-box";
@@ -10,6 +10,7 @@ import { RecommendList } from "@/components/assign/recommend-list";
 import { TargetList } from "@/components/assign/target-list";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MultiSelect } from "@/components/ui/multi-select";
+import { Tooltip } from "@/components/ui/tooltip";
 import type { MappingRow, Phrase, RecommendCandidate, ResolvedTarget, TobeDocument } from "@/lib/api-assign";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { formatNodeLabelWithDoc, type GroupEntry, type NodeIndex } from "@/lib/assign-model";
@@ -50,6 +51,9 @@ interface PickPanelProps {
   extraDraft: string;
   phrases: readonly Phrase[];
   canWrite: boolean;
+  /** 원본 칸이 열려 있다 - Original 단추가 눌린 모습 */
+  originalOpen: boolean;
+  onToggleOriginal: () => void;
   onTobeFilter: (documentIds: string[]) => void;
   onExtraDraft: (text: string) => void;
   onAssign: () => void;
@@ -82,8 +86,8 @@ export function PickPanel(props: PickPanelProps) {
         ) : (
           <>
             <header className="grid gap-0.5" data-testid="assign-panel-head">
-              <div className="flex min-w-0 items-baseline gap-2">
-                <span className="asg-key text-[13px]">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="asg-key asg-ellipsis min-w-0 flex-initial text-[13px]">
                   {subject.entry.document.doc_no || subject.entry.document.title} › {subject.entry.group.key}
                 </span>
                 <span className="flex-1" />
@@ -94,6 +98,13 @@ export function PickPanel(props: PickPanelProps) {
                       ? t("assign.panel.groups", { n: subject.nGroups })
                       : t("assign.panel.lineCount", { n: subject.entry.group.n_content_lines })}
                 </span>
+                <Tooltip label={t("original.openTip")}>
+                  <button type="button" className="btn asg-original-toggle flex-none" aria-pressed={props.originalOpen} data-testid="assign-original-toggle" onClick={props.onToggleOriginal}>
+                    <FileText size={14} strokeWidth={1.5} aria-hidden />
+                    {t("original.open")}
+                    <kbd>{formatAssignKey("original")}</kbd>
+                  </button>
+                </Tooltip>
               </div>
               <p className="asg-clamp text-[13px] text-ink-2">{subject.entry.group.heading_text}</p>
             </header>

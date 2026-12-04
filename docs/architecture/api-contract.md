@@ -99,6 +99,7 @@ interface Member {
 | `GET /documents/{id}/impact` | owner · editor | — | `{mappings: n}` — 지우면 함께 지워지는 매핑 수 |
 | `DELETE /documents/{id}?revision=N` | owner · editor | — | `{bundle_revision}` — 문서와 원본 · 추출 · 블록 · 표 · 그림 행 · To-be 마디와 줄, 그 문서를 가리키는 매핑까지(CASCADE) |
 | `GET /documents/{id}/images/{md5}` | 구성원 | `If-None-Match` 선택 | 그림 바이트 그대로(`ETag: "<md5>"`, `Cache-Control: private, max-age=86400`, 304). 래스터(png · jpeg · gif · bmp · tiff · webp)는 그 형식, 그 밖(EMF · WMF · SVG …)은 `application/octet-stream` — 화면이 EMF · WMF를 바꿔 그린다 |
+| `GET /documents/{id}/file` | 구성원 | — | 올린 원본 파일 바이트 그대로(docx, `Content-Disposition: attachment` — 올린 파일 이름, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`). 원본 보기(Assign의 **Original** · Documents 행의 **Original**)가 화면에서 종이 모양으로 그린다 — 칠할 자리는 따로 묻지 않고 As-is 줄 응답의 `xml_path`를 쓴다(3절). 원문이라 `bundle.admin`에게는 열지 않고(404 `document_not_found`), 받지 않았거나 읽지 못한 문서는 바이트가 없어 404 `file_not_found` |
 
 `Document.axis`(N07, 읽은 문서만 — rejected · failed는 `null`): `{plants: [{id, name}], instruments: [{id, name}], source: "template"|"title"|"both"|"human"|null, raw: string|null, needs_review: boolean}`. 업로드가 끝나면 To-be는 표(WI 문서 정보 표의 `Building` 칸 오른쪽 값 · SOP 범위 표의 `Building` 열 · `Manufacturer` · `Model Name` 열)와 제목 · 파일 이름에서, As-is는 제목에서만 값 목록(`axis_values`)의 이름 · 별칭을 낱말 경계로 맞춰 채운다(`axis.compute_tobe_axis` · `compute_asis_axis`). `raw`는 표에 값이 있는데 목록에 없는 To-be의 날값(100자 상한, 로그에 남기지 않는다), `needs_review`는 As-is의 제목 짐작이 아직 사람이 저장하기 전인 것. 사람이 저장한 문서(`human`)는 목록이 바뀌어도 다시 읽지 않는다.
 

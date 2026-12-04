@@ -2,7 +2,7 @@
 /**
  * Source rules lint cannot express: the effect/timer budget, Tailwind display utilities doubled
  * on one element, custom CSS class names that Tailwind also generates, hover rules that re-lay out
- * siblings, and eslint-disable reasons.
+ * siblings, the lazily loaded original-view renderer, and eslint-disable reasons.
  * Plan: 2026-11-19-trust-foundation-plan.md (step 1).
  */
 
@@ -306,6 +306,25 @@ describe("hover never re-lays out siblings", () => {
     expect(findHoverRelayout(".row:has(> .b:hover) > .a { max-width: 0; }")).toHaveLength(1);
     expect(findHoverRelayout("@container (max-width: 9px) { .row:has(> .b:focus-visible) > .a { display: none; } }")).toHaveLength(1);
     expect(findHoverRelayout(".row:has(> .b:hover) > .a { opacity: .5; color: var(--ink); }")).toEqual([]);
+  });
+});
+
+// The original view's renderer (docx-preview + jszip, and emf-converter for EMF/WMF pictures) is several hundred KB.
+// It may only arrive when someone opens an original - a static import would put it in the first-load bundle of Assign and Documents.
+const LAZY_ONLY = /^\s*import\s+(?!type\b)[^;]*?from\s+["'](?:docx-preview|jszip|emf-converter(?:\/[\w-]+)?)["']/m;
+
+describe("the original view's renderer", () => {
+  it("is loaded with import() only", () => {
+    const problems = productSources.filter((path) => LAZY_ONLY.test(stripComments(readFileSync(path, "utf8")))).map(toKey);
+    expect(problems, 'Fix: load it inside the function that needs it - const docx = await import("docx-preview") - and keep top-level imports to `import type`').toEqual([]);
+  });
+
+  it("catches a static import and lets a type import and import() through", () => {
+    expect(LAZY_ONLY.test('import JSZip from "jszip";')).toBe(true);
+    expect(LAZY_ONLY.test('import { renderAsync } from "docx-preview";')).toBe(true);
+    expect(LAZY_ONLY.test('import { convertMetafileToDataUrl } from "emf-converter/lite";')).toBe(true);
+    expect(LAZY_ONLY.test('import type JSZip from "jszip";')).toBe(false);
+    expect(LAZY_ONLY.test('const docx = await import("docx-preview");')).toBe(false);
   });
 });
 
