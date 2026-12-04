@@ -16,7 +16,7 @@ from app.sop.models import AsisEdit, AsisLine, BundleEvent, MappingExample
 from scripts.synthetic_tobe import TOBE_WI_FILE_NAME, build_tobe_wi
 from tests.access_helpers import add_grant, run_in_session
 from tests.asis_edit_cases import CASES
-from tests.sop_helpers import ADMIN, OUTSIDER, OWNER, create_bundle, get_bundle
+from tests.sop_helpers import ADMIN, EDITOR, OUTSIDER, OWNER, add_member, create_bundle, get_bundle
 
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
@@ -340,6 +340,72 @@ def test_stale_revision_and_stale_edit_id_are_conflicts(client: TestClient) -> N
         detail = response.json()["detail"]
         assert (response.status_code, detail["code"], detail["conflicts"][0]["entity"]) == (409, "revision_conflict", entity)
     assert old_edit.json()["detail"]["conflicts"][0]["current_revision"] == desk.read()["last_edit_id"]
+
+
+def _two_editors(client: TestClient) -> tuple[Desk, int, int]:
+    """A(OWNER)와 B(EDITOR)가 함께 손질하는 묶음 — A가 먼저 손질 하나를 남긴다(그 문서의 마지막 손질 id가 A가 본 판)."""
+    desk = Desk(client, "E_BULLETS")
+    add_member(client, desk.bundle_id, "qa.lead")
+    third, fifth = desk.line("• The reviewer checks"), desk.line("• The manager approves")
+    desk.edit("key_start", line_ids=[third], value="4.3")
+    return desk, third, fifth
+
+
+def test_an_edit_sent_on_the_base_seen_before_another_members_edit_is_refused(client: TestClient) -> None:
+    desk, third, fifth = _two_editors(client)
+    seen_revision, seen_base = desk.revision, desk.read()["last_edit_id"]
+    first = desk.post("key_pin", headers=EDITOR, line_ids=[fifth], value="4.5")  # B가 먼저 저장한다
+    assert first.status_code == 200, first.text
+    theirs = desk.read()["last_edit_id"]
+
+    def send(revision: int) -> dict:
+        payload = {
+            "revision": revision, "document_id": desk.doc, "base_edit_id": seen_base, "op": "reset", "line_ids": [third],
+        }
+        response = client.post(f"/api/bundles/{desk.bundle_id}/asis/edits", json=payload, headers=OWNER)
+        assert response.status_code == 409, response.text
+        return response.json()["detail"]
+
+    # 묶음 revision을 새로 읽어도(줄이 다른 쓰기 뒤에 다시 보내도) A가 본 판이 어긋났으면 받지 않는다. revision도 낡았으면
+    # 문서의 판을 먼저 대조한다 — 화면이 한 번의 409로 "다시 보내지 말 것"을 안다
+    for detail in (send(desk.revision), send(seen_revision)):
+        assert (detail["code"], detail["conflicts"]) == (
+            "revision_conflict", [{"entity": "asis_document", "id": desk.doc, "current_revision": theirs}],
+        )
+    assert list(desk.groups()) == ["4", "4.3", "4.5", "5"]
+
+
+def test_undo_takes_back_only_my_own_last_edit(client: TestClient) -> None:
+    desk, _, fifth = _two_editors(client)
+    first = desk.post("key_pin", headers=EDITOR, line_ids=[fifth], value="4.5")
+    assert first.status_code == 200, first.text
+    revision = desk.revision
+
+    mine = desk.undo()  # 판은 새로 읽었지만 문서의 마지막 손질이 B의 것이다
+
+    detail = mine.json()["detail"]
+    assert (mine.status_code, detail["code"], detail["reason"]) == (409, "undo_conflict", "other_editor")
+    assert (desk.revision, list(desk.groups())) == (revision, ["4", "4.3", "4.5", "5"])
+    theirs = desk.undo(headers=EDITOR)
+    assert theirs.status_code == 200, theirs.text
+    again = desk.undo()
+    assert again.status_code == 200, again.text
+    assert list(desk.groups()) == ["4", "5"]
+
+
+def test_undo_on_a_stale_view_still_says_the_last_edit_is_someone_elses(client: TestClient) -> None:
+    # A의 화면이 B의 손질을 아직 읽지 않았어도(낡은 판 · 낡은 revision) 사유는 같다 — 다시 읽어 보내도 같은 답이라 화면이 갈리지 않게
+    desk, _, fifth = _two_editors(client)
+    seen_revision, seen_base = desk.revision, desk.read()["last_edit_id"]
+    first = desk.post("key_pin", headers=EDITOR, line_ids=[fifth], value="4.5")
+    assert first.status_code == 200, first.text
+
+    payload = {"revision": seen_revision, "document_id": desk.doc, "base_edit_id": seen_base}
+    mine = client.post(f"/api/bundles/{desk.bundle_id}/asis/undo", json=payload, headers=OWNER)
+
+    detail = mine.json()["detail"]
+    assert (mine.status_code, detail["code"], detail["reason"]) == (409, "undo_conflict", "other_editor")
+    assert list(desk.groups()) == ["4", "4.3", "4.5", "5"]
 
 
 def test_edits_are_for_members_and_for_lines_of_that_document(client: TestClient) -> None:

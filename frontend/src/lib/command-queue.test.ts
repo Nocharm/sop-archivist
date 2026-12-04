@@ -83,6 +83,19 @@ describe("command queue", () => {
     expect(queue.take()?.id).toBe("a"); // 멈춘 것이 먼저 다시 나간다
   });
 
+  it("remove takes only the named waiting commands, never the running one", () => {
+    const queue = createCommandQueue<string>();
+    for (const id of ["a", "b", "c", "d"]) queue.push(command(id));
+    queue.take();
+
+    const removed = queue.remove(new Set(["a", "b", "d"]));
+
+    expect(removed.map((item) => item.id)).toEqual(["b", "d"]);
+    expect(queue.getState().running?.id).toBe("a");
+    expect(queue.getState().waiting.map((item) => item.id)).toEqual(["c"]);
+    expect(queue.remove(new Set(["zzz"]))).toEqual([]);
+  });
+
   it("drop clears the halted command and everything waiting, not the running one", () => {
     const queue = createCommandQueue<string>();
     queue.push(command("a"));
