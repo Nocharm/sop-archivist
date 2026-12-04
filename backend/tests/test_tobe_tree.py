@@ -488,7 +488,7 @@ def test_wi_same_chapter_twice_in_a_korean_only_document_stays_a_warning() -> No
     first = _chapter("준비", [_step("저울", style="StepKor"), make_row(["A", "수평을 맞춘다."]), make_row(["B", "Instrument X"])])
     again = make_grid_table(2, make_row(["Chapter 1. 준비"], spans=[2]) + make_row(["A", "영점을 맞춘다."]))
 
-    tree = _tree(first + again, layout="ko_only")
+    tree = _tree(first + again)  # 두 언어 배치로 잰 문서여도(배치가 한 언어면 짝을 아예 만들지 않는다)
 
     assert _paths(tree) == ["ch1", "ch1/1.1", "ch1/1.1/A", "ch1/1.1/B", "ch1#2", "ch1#2/A"]
     assert {line.lang for line in tree.lines} == {"ko"}
@@ -504,6 +504,33 @@ def test_wi_two_empty_chapter_tables_with_the_same_number_stay_as_before() -> No
 
     assert _paths(tree) == ["ch1", "ch1/A", "ch3", "ch3#2"]
     assert tree.warnings == ({"kind": "duplicate_path", "detail": {"count": 1, "paths": ["ch3#2"]}},)
+
+
+@pytest.mark.parametrize(
+    ("layout", "lang", "title"), [("ko_only", "ko", "Chapter 3. 마무리"), ("en_only", "en", "Chapter 3. Finish")],
+)
+def test_one_language_wi_never_pairs_a_repeated_chapter_with_an_empty_one(layout: str, lang: str, title: str) -> None:
+    # 한 언어 문서에 같은 Chapter 번호가 오기로 두 번이고 둘째 표에는 글이 없다(머리 칸과 그림 줄뿐) — 반쪽 짝이 아니다. 빈 표를
+    # 반대 언어로 미루면 경고가 사라지고 그림 줄이 그 언어 Excel에서 빠진다. 지금까지처럼 문서 언어 · `#2` · 경고
+    picture = f"<w:p>{make_drawing_run('a.png')}</w:p>"
+    body = (
+        make_grid_table(2, make_row([title], spans=[2]) + make_row(["A", "정리한다." if lang == "ko" else "Clean up."]))
+        + make_grid_table(2, make_row(["Chapter 3."], spans=[2]) + make_row(["B", picture]))
+    )
+
+    tree = _tree(body, layout=layout, media={"a.png": TINY_PNG})
+
+    assert _paths(tree) == ["ch3", "ch3/A", "ch3#2", "ch3#2/B"]
+    assert [(line.path, line.lang, line.kind) for line in tree.lines] == [("ch3/A", lang, "cell"), ("ch3#2/B", lang, "figure")]
+    assert tree.warnings == ({"kind": "duplicate_path", "detail": {"count": 1, "paths": ["ch3#2"]}},)
+
+
+def test_two_language_wi_still_merges_an_empty_english_chapter_into_the_korean_one() -> None:
+    # 두 언어 문서에서 영문 Chapter 표가 머리 칸뿐이면 국문 Chapter의 짝(반대 언어)이라 한 마디다 — `#2` · 경고 없음
+    tree = _tree(_chapter("준비", [_step("저울"), make_row(["A", "수평을 맞춘다."])]) + make_grid_table(2, make_row([numbered("", EN)], spans=[2])))
+
+    assert _paths(tree) == ["ch1", "ch1/1.1", "ch1/1.1/A"]
+    assert tree.warnings == ()
 
 
 @pytest.mark.parametrize(

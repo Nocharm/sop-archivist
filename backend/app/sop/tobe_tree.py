@@ -54,6 +54,7 @@ PART_LABELS = {
 }
 _BODY_PARTS = ("body", "textbox")  # 머리말 · 꼬리말 · 주석은 나무에 넣지 않는다
 _OTHER_LANG = {"ko": "en", "en": "ko"}
+_ONE_LANGUAGE_LAYOUTS = ("ko_only", "en_only")  # 언어 배치가 한 언어인 문서 — WI의 같은 번호 Chapter 표 둘을 반쪽 짝으로 보지 않는다
 # 같은 언어로 나온 두 반쪽을 가르는 한국어 줄 비율 차이(0~1) — 실제 SOP-00088은 국문 46% · 영문 0%라 넉넉히 넘는다. 낮추면 한 언어
 # 문서에 오기로 두 번 나온 같은 번호(둘 다 한국어 위주)를 조용히 en으로 갈라 `#2` 경고가 사라지고, 높이면 국문 반쪽에 영어 칸이
 # 아주 많은 문서가 다시 `#2`가 된다
@@ -259,7 +260,7 @@ def build_tobe_tree(result: ExtractResult, lang_layout: str | None) -> TreeDraft
     blocks = [_restore_head_label(block) for block in result.blocks if block.part in _BODY_PARTS]
     reader = _pick_reader(blocks, result.tables)
     if reader == WI_READER:
-        collector = _read_wi(blocks, result.tables, images, default_lang)
+        collector = _read_wi(blocks, result.tables, images, default_lang, has_halves=lang_layout not in _ONE_LANGUAGE_LAYOUTS)
         return _merge_occurrences(reader, collector, nested=True)
     collector = _read_clauses(blocks, result.tables, images, default_lang)
     warnings: list[Mapping[str, object]] = []
@@ -645,9 +646,10 @@ class _WiReader:
 
     def __init__(
         self, blocks: Sequence[ExtractedBlock], tables: Sequence[ExtractedTable], images: Mapping[str, str],
-        default_lang: str,
+        default_lang: str, *, has_halves: bool = True,
     ) -> None:
         self.collector = _Collector(images, default_lang)
+        self._has_halves = has_halves  # 거짓이면(한 언어 문서) 같은 번호 Chapter 표 둘은 짝이 아니라 오기다 — `#2` · 경고로 남긴다
         self._blocks = blocks
         self._roots = _map_root_tables(tables)
         self._cells = _collect_table_cells(blocks)
@@ -843,8 +845,9 @@ class _WiReader:
         self.collector.add(self._current, block, self._kind)
 
     def _resolve_languages(self) -> None:
-        """Chapter 표마다 세트 언어(`_pick_set_langs`) — 같은 번호의 Chapter 표 둘은 두 반쪽의 짝이다. 표는 그 표 마디의 제목 · 줄의
-        글과 단계 칸 스타일 꼬리([Kor] · [Eng]). Chapter 제목이 비었으면 목차 표의 그 언어 · 그 Chapter 행으로 채운다."""
+        """Chapter 표마다 세트 언어(`_pick_set_langs`) — 같은 번호의 Chapter 표 둘은 두 반쪽의 짝이다(언어 배치가 한 언어인
+        문서는 빼고). 표는 그 표 마디의 제목 · 줄의 글과 단계 칸 스타일 꼬리([Kor] · [Eng]). Chapter 제목이 비었으면 목차 표의
+        그 언어 · 그 Chapter 행으로 채운다."""
         votes = {scope: _SetVotes(styles=self._style_votes.get(scope, [])) for scope in range(max(len(self._chapter_order), 1))}
         for occurrence in self.collector.occurrences:
             if occurrence.level == LEVEL_PART:
@@ -855,7 +858,7 @@ class _WiReader:
         scopes_by_number: dict[int, list[int]] = {}
         for chapter, number in self._chapters:
             scopes_by_number.setdefault(number, []).append(chapter.scope)
-        pairs = [(scopes[0], scopes[1]) for scopes in scopes_by_number.values() if len(scopes) == 2]
+        pairs = [(scopes[0], scopes[1]) for scopes in scopes_by_number.values() if len(scopes) == 2 and self._has_halves]
         self.collector.scope_langs.update(_pick_set_langs(votes, pairs, self.collector.default_lang))
         for chapter, number in self._chapters:
             if not chapter.title:
@@ -863,9 +866,10 @@ class _WiReader:
 
 
 def _read_wi(
-    blocks: Sequence[ExtractedBlock], tables: Sequence[ExtractedTable], images: Mapping[str, str], default_lang: str
+    blocks: Sequence[ExtractedBlock], tables: Sequence[ExtractedTable], images: Mapping[str, str], default_lang: str,
+    *, has_halves: bool = True,
 ) -> _Collector:
-    return _WiReader(blocks, tables, images, default_lang).read()
+    return _WiReader(blocks, tables, images, default_lang, has_halves=has_halves).read()
 
 
 # --- 조항 읽기 (N4-R3) ---
