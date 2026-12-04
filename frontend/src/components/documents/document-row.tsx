@@ -1,8 +1,10 @@
-// 문서 줄 하나 - 상태 칩 · 번호 · 판 · 종류(To-be만) · 지우기, 제목, 파일 이름과 경고 칩 · 템플릿 점수(N05, To-be만) · 공장/기기 칸(N07).
-// 칸은 떠나거나 Enter를 누르면 저장한다(CommitInput). 받지 않았거나 실패한 파일은 까닭과 지우기만 보인다.
+// 문서 줄 하나 - 상태 칩 · 번호 · 판 · 종류(To-be만) · 줄 끝 단추(Assign에서 열기 · 문단 Excel · 지우기), 제목, 파일 이름과 경고 칩 · 템플릿 점수(N05, To-be만) · 공장/기기 칸(N07).
+// 칸은 떠나거나 Enter를 누르면 저장한다(CommitInput). 고치지 않는 칸인 파일 이름은 그 문서를 연 Assign으로 가는 링크다.
+// 받지 않았거나 실패한 파일은 까닭과 지우기만 보인다(Assign에서 열기는 꺼진 채).
 "use client";
 
-import { FileSpreadsheet, Trash2, TriangleAlert } from "lucide-react";
+import { FileSpreadsheet, ListTree, Trash2, TriangleAlert } from "lucide-react";
+import Link from "next/link";
 
 import { Select } from "@/components/ui/select";
 import { CommitInput } from "@/components/ui/commit-input";
@@ -15,6 +17,7 @@ import type { AxisValue } from "@/lib/api-axis";
 import { DOC_KINDS, DOC_NO_MAX, DOC_TITLE_MAX, DOC_VERSION_MAX, type DocKind, type DocumentUpdateInput, type SopDocument } from "@/lib/api-documents";
 import { getReasonKey, getWarningChip } from "@/lib/document-model";
 import { useI18n } from "@/lib/i18n";
+import { navigate } from "@/lib/nav-buffer";
 
 /** 줄 안 칸 - 평소 테두리 없이 글처럼, 호버 · 포커스 때 칸으로 */
 const FIELD = "h-7 min-w-0 rounded border border-transparent bg-transparent px-1.5 text-[13px] text-ink placeholder:text-ink-4 hover:border-line-2 focus:border-accent focus:outline-none disabled:hover:border-transparent";
@@ -22,6 +25,8 @@ const STATUS_TONE = { ready: "muted", rejected: "danger", failed: "danger" } as 
 
 interface DocumentRowProps {
   document: SopDocument;
+  /** 이 문서를 연 Assign 주소(`?doc=`) - 읽은 문서에서만 간다 */
+  assignHref: string;
   canWrite: boolean;
   /** 공장 · 기기 고르는 목록 - 아직 읽지 못했으면 null */
   axisValues: readonly AxisValue[] | null;
@@ -34,7 +39,7 @@ interface DocumentRowProps {
   onParagraphExcel?: () => void;
 }
 
-export function DocumentRow({ document, canWrite, axisValues, canManageAxis, onSave, onDelete, onParagraphExcel }: DocumentRowProps) {
+export function DocumentRow({ document, assignHref, canWrite, axisValues, canManageAxis, onSave, onDelete, onParagraphExcel }: DocumentRowProps) {
   const { t } = useI18n();
   const id = document.id;
   const isReady = document.status === "ready";
@@ -90,6 +95,8 @@ export function DocumentRow({ document, canWrite, axisValues, canManageAxis, onS
           </span>
         )}
         <span className="flex-1" />
+        {/* 줄 끝 단추 - 문서로 가는 것(Assign에서 열기 · 뒤에 원본 보기)이 앞, 받기 · 지우기가 뒤 */}
+        <MorphButton icon={ListTree} label={t("documents.openInAssign")} testId={`documents-row-${id}-open-assign`} disabled={!isReady} onClick={() => navigate(assignHref)} />
         {isReady && document.side === "asis" && onParagraphExcel && (
           <MorphButton icon={FileSpreadsheet} label={t("documents.paragraphExcel")} testId={`documents-row-${id}-paragraph-excel`} onClick={onParagraphExcel} />
         )}
@@ -108,7 +115,13 @@ export function DocumentRow({ document, canWrite, axisValues, canManageAxis, onS
         />
       )}
       <div className="flex min-w-0 flex-wrap items-center gap-1.5 px-1.5">
-        <Truncate text={document.file_name} className="min-w-0 max-w-full text-xs text-ink-3" testId={`documents-row-${id}-file`} />
+        {isReady ? (
+          <Link href={assignHref} className="doc-file-link min-w-0 max-w-full" data-testid={`documents-row-${id}-file-link`}>
+            <Truncate text={document.file_name} className="min-w-0 max-w-full text-xs" testId={`documents-row-${id}-file`} revealOnFocus />
+          </Link>
+        ) : (
+          <Truncate text={document.file_name} className="min-w-0 max-w-full text-xs text-ink-3" testId={`documents-row-${id}-file`} />
+        )}
         {chips.map((chip) => (
           <Tooltip key={chip.key} label={chip.tip}>
             <span className="pill warn" tabIndex={0} data-testid={`documents-row-${id}-warning-${chip.kind}`}>

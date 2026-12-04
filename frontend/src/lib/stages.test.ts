@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { getStageHref, parseBundlePath, STAGES } from "./stages";
+import { getAssignDocHref, getStageHref, parseBundlePath, STAGES } from "./stages";
 
 describe("STAGES", () => {
   it("lists the three steps in order", () => {
@@ -39,5 +39,11 @@ describe("getStageHref", () => {
     expect(getStageHref(7, "documents")).toBe("/bundles/7");
     expect(getStageHref(7, "assign")).toBe("/bundles/7/assign");
     expect(getStageHref(7, "export")).toBe("/bundles/7/export");
+  });
+});
+
+describe("getAssignDocHref", () => {
+  it("opens Assign on one document", () => {
+    expect(getAssignDocHref(7, 42)).toBe("/bundles/7/assign?doc=42");
   });
 });

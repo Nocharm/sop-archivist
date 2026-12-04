@@ -34,3 +34,8 @@ export function getStageHref(bundleId: number, key: StageKey): string {
   const stage = STAGES.find((item) => item.key === key);
   return `/bundles/${bundleId}${stage?.path ?? ""}`;
 }
+
+/** Documents 행에서 그 문서를 연 Assign(`?doc=` - 배정 화면이 lib/assign-model.ts `readStartView`로 읽는다) */
+export function getAssignDocHref(bundleId: number, documentId: number): string {
+  return `${getStageHref(bundleId, "assign")}?doc=${documentId}`;
+}

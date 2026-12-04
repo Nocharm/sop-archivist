@@ -30,6 +30,8 @@ interface TobeTreeProps {
   resetKey: string;
   counts: ReadonlyMap<number, number>;
   pickedNodeId: number | null;
+  /** 처음부터 머리까지 그려 둘 문서(Documents에서 연 To-be 문서) - 아직 붙이지 않은 구간이어도 굴러 갈 수 있게 */
+  focusDocumentId?: number | null;
   openNodes: ReadonlySet<number>;
   canWrite: boolean;
   onQuery: (query: string) => void;
@@ -40,11 +42,12 @@ interface TobeTreeProps {
 }
 
 /** memo - 왼쪽에서 커서를 옮기는 동안(받는 값이 그대로다) 오른쪽 나무는 다시 그리지 않는다 */
-export const TobeTree = memo(function TobeTree({ rows, hasDocuments, query, resetKey, counts, pickedNodeId, openNodes, canWrite, onQuery, onPickNode, onSendNode, onToggleNode, onToggleDocument }: TobeTreeProps) {
+export const TobeTree = memo(function TobeTree({ rows, hasDocuments, query, resetKey, counts, pickedNodeId, focusDocumentId = null, openNodes, canWrite, onQuery, onPickNode, onSendNode, onToggleNode, onToggleDocument }: TobeTreeProps) {
   const { t } = useI18n();
   const tip = useDelegatedTip();
   const pickedIndex = pickedNodeId === null ? -1 : rows.findIndex((row) => row.type === "node" && row.info.node.id === pickedNodeId);
-  const list = useProgressiveList(rows, resetKey, { pageSize: PAGE_SIZE, minVisible: pickedIndex + 1 });
+  const focusIndex = focusDocumentId === null ? -1 : rows.findIndex((row) => row.type === "document" && row.document.id === focusDocumentId);
+  const list = useProgressiveList(rows, resetKey, { pageSize: PAGE_SIZE, minVisible: Math.max(pickedIndex, focusIndex) + 1 });
 
   return (
     <section className="asg-col" data-testid="assign-tobe" aria-label={t("assign.tobe.title")}>
