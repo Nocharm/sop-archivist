@@ -481,6 +481,20 @@ def test_a_huge_step_cell_is_cut_and_counted_without_holding_the_import(desk: Se
     assert len(tobe_row["value"]) <= 80
 
 
+def test_an_import_with_a_stale_revision_is_refused_and_writes_nothing(desk: SeedDesk) -> None:
+    data = build_answer_sheet("A")
+    layout = desk.preview(data).json()["layout"]
+    stale = desk.revision
+    assert desk.import_sheet(data, layout).status_code == 200  # 다른 관리자가 먼저 가져왔다 — revision이 올랐다
+
+    response = desk.client.post(
+        f"/api/admin/seeds/{desk.bundle_id}/import", data={"layout": json.dumps(layout), "revision": str(stale)},
+        files={"file": (get_file_name("A"), data, XLSX_TYPE)}, headers=SEEDER,
+    )
+
+    assert response.status_code == 409, response.text
+
+
 def test_a_file_that_is_not_xlsx_is_unreadable(desk: SeedDesk) -> None:
     response = desk.preview(b"not a spreadsheet at all", "SYNTHETIC_bad.xlsx")
 

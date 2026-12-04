@@ -10,7 +10,7 @@ import { Modal } from "@/components/modal";
 import { Select } from "@/components/ui/select";
 import { showToast } from "@/components/ui/toast";
 import { humanizeApiError } from "@/lib/api-errors";
-import { importSeedSheet, listSeeds, SEED_ROLES, type SeedBundle, type SeedImportResult, type SeedLayout, type SeedRole, type SheetPreview } from "@/lib/api-seeds";
+import { importSeedSheet, SEED_ROLES, type SeedBundle, type SeedImportResult, type SeedLayout, type SeedRole, type SheetPreview } from "@/lib/api-seeds";
 import { useI18n } from "@/lib/i18n";
 import { buildColumnOptions, describeIssue, IMPORT_COUNT_KEYS, NO_COLUMN, pickFirstValue, setRoleColumn, WARN_COUNT_KEYS } from "@/lib/seeds-model";
 import { BUTTON_PRIMARY, BUTTON_SECONDARY } from "@/lib/ui-classes";
@@ -76,9 +76,8 @@ export function SeedImportModal({ seed, sheet, onClose, onImported }: SeedImport
   async function handleImport() {
     setIsBusy(true);
     try {
-      // 문서를 올리면 묶음 revision이 오른다 - 가져오기 직전에 지금 값을 읽는다
-      const fresh = (await listSeeds()).seeds.find((item) => item.id === seed.id);
-      const out = await importSeedSheet(seed.id, { bytes: sheet.bytes, fileName: sheet.fileName, layout, revision: fresh?.revision ?? seed.revision });
+      // 화면이 읽은 revision을 그대로 보낸다 - 그사이 다른 사람이 판을 올렸으면 서버가 409로 거절한다(다시 읽어 덮어쓰지 않는다)
+      const out = await importSeedSheet(seed.id, { bytes: sheet.bytes, fileName: sheet.fileName, layout, revision: seed.revision });
       setResult(out);
       showToast(t("admin.seeds.imported"));
       onImported();
