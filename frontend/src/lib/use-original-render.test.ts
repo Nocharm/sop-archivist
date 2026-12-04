@@ -213,4 +213,49 @@ describe("original render lines", () => {
     expect(seen.state).toBe("error");
     expect(fake.renders).toBe(0);
   });
+
+  // 원본 칸을 연 채 J/K로 문서 경계를 넘나든다 - host에는 마지막에 그리기 시작한 문서의 뿌리가 붙는다
+  it("shows a drawn document again when the cursor comes back before the other one finished drawing", async () => {
+    await show(109, new Map());
+    await settle();
+    expect(seen.state).toBe("ready");
+
+    fake.file = new Promise(() => undefined); // 문서 B의 파일이 아직 오지 않는다
+    await show(110, new Map());
+    expect(seen.state).toBe("loading");
+    await show(109, new Map()); // B를 다 그리기 전에 A로 돌아왔다
+    await settle();
+
+    expect(seen.state).toBe("ready");
+    expect(fake.renders).toBe(1); // 그려 둔 A를 다시 붙인다
+  });
+
+  it("shows a drawn document again when the cursor comes back after the other one failed", async () => {
+    await show(111, new Map());
+    await settle();
+
+    fake.file = Promise.reject(new Error("offline"));
+    await show(112, new Map());
+    await settle();
+    expect(seen.state).toBe("error");
+    await show(111, new Map());
+    await settle();
+
+    expect(seen.state).toBe("ready");
+  });
+
+  it("says again that there is no original when the cursor comes back to a document without bytes", async () => {
+    fake.file = Promise.reject(new ApiError(404, "file_not_found"));
+    await show(113, new Map());
+    await settle();
+    expect(seen.state).toBe("none");
+
+    fake.file = new Promise(() => undefined);
+    await show(114, new Map());
+    fake.file = Promise.reject(new ApiError(404, "file_not_found"));
+    await show(113, new Map());
+    await settle();
+
+    expect(seen.state).toBe("none");
+  });
 });

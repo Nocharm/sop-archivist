@@ -163,6 +163,10 @@ export function useOriginalRender(
     }
     const job = { runKey, cancelled: false };
     runRef.current = job;
+    // 이제 host에 이 일의 뿌리가 붙는다 - 앞서 다 그린 문서는 더 이상 host에 없으니 "다 그렸음"을 지운다
+    // (안 지우면 A → B(그리는 중 · 실패) → A에서 A를 다 그렸다고 보고 아무것도 하지 않아 불러오는 중에 멈춘다)
+    doneRef.current = "";
+    drawnRef.current = null;
     // 끊긴 일은 자리를 비운다 - 다음에 보일 때 처음부터 그린다
     const stop = () => {
       if (runRef.current === job) runRef.current = null;
