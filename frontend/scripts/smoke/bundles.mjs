@@ -97,6 +97,43 @@ export async function run() {
     await page.locator('[data-testid="bundle-edit-window"]').waitFor({ state: "detached", timeout: T });
   });
 
+  await runStep("bundles: Delete bundle asks for the title, then returns to the list", {}, async ({ page, takeShot }) => {
+    // 새로 만든 묶음만 지운다 - 시드 묶음은 건드리지 않는다
+    const title = "SYNTHETIC smoke delete";
+    const createdId = (await (await callApi(page, "POST", "/bundles", { data: { title, output_lang: "en" } })).json()).id;
+    let deleted = false;
+    try {
+      await page.goto(`${BASE}/bundles/${createdId}`);
+      await wait(page, "bundle-edit");
+      await page.locator('[data-testid="bundle-edit"]').click();
+      await wait(page, "bundle-delete-zone");
+      await page.locator('[data-testid="bundle-delete"]').click();
+      await wait(page, "bundle-delete-window");
+      const summary = await getText(page, "bundle-delete-summary");
+      check("the window says what goes with the bundle", summary.includes("0 documents") && summary.includes("0 mappings"), summary);
+      check("it offers the way to Export first", (await page.locator('[data-testid="bundle-delete-export"]').count()) === 1);
+      const confirm = page.locator('[data-testid="bundle-delete-confirm"]');
+      check("Delete is off until the title is typed", await confirm.isDisabled());
+      await page.locator('[data-testid="bundle-delete-type"]').fill("SYNTHETIC smoke");
+      check("a part of the title is not enough", await confirm.isDisabled());
+      await page.locator('[data-testid="bundle-delete-type"]').fill(title);
+      check("the whole title turns Delete on", await confirm.isEnabled());
+      await takeShot("bundle-delete-window.png");
+      await confirm.click();
+      await page.waitForURL(`${BASE}/`, { timeout: T });
+      await wait(page, "bundles-new");
+      check("the bundle is gone from the list", (await page.locator(`[data-testid="bundles-row-${createdId}"]`).count()) === 0);
+      const gone = await callApi(page, "GET", `/bundles/${createdId}`);
+      deleted = gone.status() === 404;
+      check("the server no longer has it", deleted, String(gone.status()));
+    } finally {
+      if (!deleted) {
+        const bundle = await (await callApi(page, "GET", `/bundles/${createdId}`)).json();
+        await callApi(page, "DELETE", `/bundles/${createdId}?revision=${bundle.revision}`);
+      }
+    }
+  });
+
   await runStep("bundles: an editor reads the members and cannot edit the bundle", { devUser: "qa.lead" }, async ({ page }) => {
     await page.goto(`${BASE}/bundles/${koBundleId}`);
     await wait(page, "bundle-members");

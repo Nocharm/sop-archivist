@@ -48,6 +48,11 @@ export interface Bundle extends BundleListItem {
   revision: number;
   /** owner이거나 bundle.admin — 구성원 창의 고치기를 연다(서버가 정한다) */
   can_manage_members: boolean;
+  /** 삭제 라우트와 같은 판정(owner · bundle.admin) - 묶음 지우기를 연다 */
+  can_delete: boolean;
+  /** 지울 때 함께 사라지는 문서 · 매핑 수(서버가 센다) */
+  n_documents: number;
+  n_mappings: number;
 }
 
 export interface BundleCreateInput {
