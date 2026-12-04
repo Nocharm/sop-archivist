@@ -293,12 +293,13 @@ interface IconToken {
 |---|---|---|---|
 | `GET /bundles/{id}/icons` | 구성원(owner · editor) — 원문 자리를 보이므로 `bundle.admin`에게도 열지 않는다 | — | `BundleIcons` |
 | `PUT /bundles/{id}/icons/{md5}` | 구성원 | `{revision, name_ko?, name_en?}`(각 100자, 앞뒤 빈칸은 뗀다) | `BundleIcons` — 묶음 쓰기(409 `revision_conflict`, `bundle_events` `icons.name` 한 줄, revision +1). 두 언어가 모두 비면 묶음 이름을 지운다. 묶음에 나오지 않는 MD5는 404 `icon_not_found`. 같은 그림의 토큰은 모두 다시 읽을 때 새 이름이다 |
-| `GET /admin/icons` | `reference.manage` | — | `{dictionary: IconDictionaryEntry[], candidates: IconCandidate[]}` |
+| `GET /admin/icons` | `reference.manage` | — | `{dictionary: IconDictionaryEntry[], candidates: IconCandidate[], dismissed: IconDismissed[]}` |
 | `POST /admin/icons` | `reference.manage` | `{md5, name_ko?, name_en?}` | 201 `IconDictionaryEntry` — 후보를 사전에 올린다(Add to dictionary). 묶음 이름은 그대로 둔다(묶음 이름이 이긴다). 이름이 둘 다 비면 422 `icon_name_required`, 이미 사전이면 409 `icon_exists`, 템플릿 씨앗 · 뺀 후보 · 묶음 이름 어디에도 없으면 404 `icon_not_found` |
 | `PATCH /admin/icons/{md5}` | `reference.manage` | `{name_ko?, name_en?}`(하나 이상) | `IconDictionaryEntry` — 사전에 없으면 404 `icon_not_found` |
 | `DELETE /admin/icons/{md5}` | `reference.manage` | — | 204 — 사전에서 뺀다(묶음 이름이 남아 있으면 다시 후보로 나온다) |
-| `POST /admin/icons/{md5}/dismiss` | `reference.manage` | — | 204 — 후보에서 뺀다(다시 나오지 않는다) |
-| `GET /admin/icons/{md5}/image` | `reference.manage` | — | 그림 바이트 — 사전 행에 담은 것(64KB 이하), 없으면 그 이름을 붙인 묶음의 문서에서 읽는다(구성원이 아니어도 그림만, 문서 글은 없다). 사전 · 묶음 이름 어디에도 없는 MD5는 404 `image_not_found` |
+| `POST /admin/icons/{md5}/dismiss` | `reference.manage` | — | 204 — 후보에서 뺀다(Restore하거나 그 그림이 든 템플릿을 올릴 때까지 다시 나오지 않는다) |
+| `POST /admin/icons/{md5}/restore` | `reference.manage` | — | 204 — 뺀 종류를 후보로 되돌린다(U-e, 판정 `icon_dictionary.restore_icon_kind`). 템플릿 씨앗은 후보로, 묶음 후보는 Dismiss가 남긴 표지를 지워 묶음 이름 후보로 돌아간다(묶음 이름이 남아 있을 때만 다시 보인다). 뺀 것이 아니면(후보 · 사전 · 없는 MD5) 404 `icon_not_found` |
+| `GET /admin/icons/{md5}/image` | `reference.manage` | — | 그림 바이트 — 사전 · 후보 · 뺀 행에 담은 것(64KB 이하), 없으면 그 이름을 붙인 묶음의 문서에서 읽는다(구성원이 아니어도 그림만, 문서 글은 없다). 사전 · 묶음 이름 어디에도 없는 MD5는 404 `image_not_found` |
 
 ```ts
 interface BundleIcons {
@@ -329,9 +330,19 @@ interface IconCandidate {
   bundles: number;                 // 이 종류에 이름을 붙인 묶음 수
   variants: { name_ko: string; name_en: string; bundles: number }[];   // 이름 갈래(쓴 묶음 수가 많은 차례)
 }
+
+interface IconDismissed {
+  md5: string;
+  origin: "template" | "bundle";   // 뺀 것이 템플릿 씨앗이었나 묶음 후보였나
+  name_ko: string;                 // 템플릿은 Key Symbol 칸 글, 묶음 후보는 가장 많이 쓴 갈래
+  name_en: string;
+  bundles: number;
+  dismissed_by: string | null;     // 뺀 사람 · 때 — 묶음 후보만 안다(Dismiss가 그 행을 만든다). 템플릿 씨앗 행은 올린 사람 · 때만 남아 null
+  dismissed_at: string | null;
+}
 ```
 
-- **템플릿 씨앗**: 공식 템플릿을 올리면(§2.1) 작은 그림이 후보(`origin: "template"`)로 들어온다. Key Symbol 행(첫 칸 글이 Key Symbol)의 칸 그림은 같은 칸 글에서 `:`와 앞뒤 빈칸을 뗀 것이 영어 이름으로 미리 찬다(`Quality/Process Precautions` · `Safety` · `Why`). 그 밖의 작은 그림은 이름 없이 후보다. 이미 있는 종류는 다시 넣지 않는다.
+- **템플릿 씨앗**: 공식 템플릿을 올리면(§2.1) 작은 그림이 후보(`origin: "template"`)로 들어온다. Key Symbol 행(첫 칸 글이 Key Symbol)의 칸 그림은 같은 칸 글에서 `:`와 앞뒤 빈칸을 뗀 것이 영어 이름으로 미리 찬다(`Quality/Process Precautions` · `Safety` · `Why`). 그 밖의 작은 그림은 이름 없이 후보다. 사전(active)에 있는 종류는 건드리지 않는다. 뺀(dismissed) 종류는 관리자가 명시적으로 올린 템플릿이라 후보로 되살리고(U-e), 후보 · 뺀 행의 빈 이름(`name_en`) · 그림(`sample` · `content_type`)을 템플릿 것으로 채운다(`origin`은 `template`이 된다).
 - **견줄 글**(바뀌지 않음 §5): `icon_rules.build_compare_text`가 줄 글의 아이콘 자리마다 `[이름]`(없으면 `[#<MD5 앞 8자>]`)을 끼운 글로 견준다. 섹션 추천(§7)은 토큰을 뗀 글(줄 글 그대로)로 견준다.
 
 ### 3.2 As-is 손질 — `POST /bundles/{id}/asis/edits` · `POST /bundles/{id}/asis/undo`
