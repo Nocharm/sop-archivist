@@ -1,0 +1,225 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+
+import type { GroupState, RecommendCandidate, ResolvedTarget, TobeDocument, TobeNode } from "./api-assign";
+import { buildNodeIndex, buildTobeRows } from "./assign-model";
+import {
+  NO_LINKS,
+  buildLinkPath,
+  buildTobeRowIndex,
+  buildTobeShown,
+  findTobeAnchor,
+  listHoverEnds,
+  listSentNodeIds,
+  planLinkPaint,
+  planRowScroll,
+  stepFollow,
+  FOLLOW_START,
+  planTobeLinks,
+  type LinkEnd,
+  type LinkMeasure,
+} from "./link-lines";
+
+const node = (id: number, parent_id: number | null, level: TobeNode["level"], label: string): TobeNode => ({
+  id, parent_id, path: `p${id}`, level, label, title: label, title_fallback: false, is_section: level !== "chapter", n_lines: 1, head_text: "",
+});
+// WI: Chapter 1(1) › 1.1(2) · 1.2(3) › A(4, 줄 마디) / Chapter 2(5) › 2.1(6). SOP: 4(10) · 5(11)
+const WI: TobeDocument = {
+  id: 50, doc_no: "WI-QA-0201", version: "1.0", title: "Balance", kind: "WI",
+  nodes: [node(1, null, "chapter", "Chapter 1"), node(2, 1, "step", "1.1"), node(3, 1, "step", "1.2"), node(4, 3, "line", "A"), node(5, null, "chapter", "Chapter 2"), node(6, 5, "step", "2.1")],
+};
+const SOP: TobeDocument = { id: 51, doc_no: "SOP-QA-0101", version: "2.0", title: "Balance", kind: "SOP", nodes: [node(10, null, "clause", "4"), node(11, null, "clause", "5")] };
+const INDEX = buildNodeIndex([WI, SOP]);
+const ALL_ROWS = buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "", closedDocuments: new Set() });
+const SHOWN = buildTobeShown(ALL_ROWS, false);
+
+const target = (node_id: number | null, kind: ResolvedTarget["kind"] = "node"): ResolvedTarget => ({ kind, node_id, via: "group", mapping_id: 1 });
+const state = (id: number, name: GroupState["state"], targets: ResolvedTarget[] = [], line_targets: GroupState["line_targets"] = null): GroupState => ({ id, document_id: 1, state: name, targets, line_targets });
+const cands = (...ids: number[]): RecommendCandidate[] => ids.map((node_id) => ({ node_id, basis: ["text"] }));
+const plan = (extra: Partial<Parameters<typeof planTobeLinks>[0]> = {}) =>
+  planTobeLinks({ cursorGroupId: 7, cursorKey: "7.2.1", state: undefined, candidates: [], pickedNodeId: null, index: INDEX, shown: SHOWN, ...extra });
+
+describe("listSentNodeIds", () => {
+  it("reads the sections the server resolved, each once in first-seen order, from every line when lines have their own targets", () => {
+    expect(listSentNodeIds(undefined)).toEqual([]);
+    expect(listSentNodeIds(state(7, "assigned", [target(3), target(10), target(3)]))).toEqual([3, 10]);
+    expect(listSentNodeIds(state(7, "assigned", [target(null, "deleted")]))).toEqual([]);
+    expect(listSentNodeIds(state(7, "split", [target(3)], { "1": [target(6)], "2": [target(3)] }))).toEqual([6, 3]);
+    expect(listSentNodeIds(state(7, "empty", [target(3)]))).toEqual([]);
+  });
+});
+
+describe("findTobeAnchor", () => {
+  it("is the row itself when it is drawn", () => {
+    expect(findTobeAnchor(3, INDEX, SHOWN)).toEqual({ kind: "node", id: 3 });
+  });
+
+  it("moves a folded section to its nearest drawn parent, and a line node to its section", () => {
+    const folded = buildTobeShown(buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "", closedDocuments: new Set(), foldedNodes: new Set([1]) }), false);
+    expect(findTobeAnchor(3, INDEX, folded)).toEqual({ kind: "node", id: 1 });
+    expect(findTobeAnchor(4, INDEX, SHOWN)).toEqual({ kind: "node", id: 3 });
+  });
+
+  it("lands on the document head when the document is closed, and nowhere when the document is filtered away", () => {
+    const closed = buildTobeShown(buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "", closedDocuments: new Set([50]) }), false);
+    expect(findTobeAnchor(6, INDEX, closed)).toEqual({ kind: "document", id: 50 });
+    const onlySop = buildTobeShown(buildTobeRows([WI, SOP], INDEX, { documentIds: new Set([51]), query: "", closedDocuments: new Set() }), false);
+    expect(findTobeAnchor(6, INDEX, onlySop)).toBeNull();
+    expect(findTobeAnchor(999, INDEX, SHOWN)).toBeNull();
+  });
+
+  it("draws nothing for a section the search took away (the filtered view with its gap row comes later)", () => {
+    const searched = buildTobeShown(buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "1.2", closedDocuments: new Set() }), true);
+    expect(findTobeAnchor(3, INDEX, searched)).toEqual({ kind: "node", id: 3 });
+    expect(findTobeAnchor(6, INDEX, searched)).toBeNull();
+  });
+});
+
+describe("planTobeLinks", () => {
+  it("dims nothing and draws nothing without a cursor group", () => {
+    expect(planTobeLinks({ cursorGroupId: null, cursorKey: "", state: undefined, candidates: cands(2), pickedNodeId: 2, index: INDEX, shown: SHOWN })).toBe(NO_LINKS);
+  });
+
+  it("a sent group lights its sections, their parents, the top three suggestions and the picked section (D11)", () => {
+    const view = plan({ state: state(7, "assigned", [target(3), target(10)]), candidates: cands(6, 3, 2, 11), pickedNodeId: 5 });
+    expect([...(view.bright ?? [])].sort((a, b) => a - b)).toEqual([1, 2, 3, 5, 6, 10]);
+    expect([...view.sent]).toEqual([3, 10]);
+    expect([...view.suggestRank]).toEqual([[6, 1], [3, 2], [2, 3]]);
+  });
+
+  it("an unsent group lights only its suggestions (and the picked section) - the rest of the tree goes dark", () => {
+    const view = plan({ state: state(7, "unassigned"), candidates: cands(6, 11) });
+    expect([...(view.bright ?? [])].sort((a, b) => a - b)).toEqual([6, 11]);
+  });
+
+  it("dims nothing when there is nothing to light - suggestions off, failed or still loading for an unsent group (G16)", () => {
+    expect(plan({ state: state(7, "unassigned") }).bright).toBeNull();
+    expect(plan({ state: state(7, "unassigned"), pickedNodeId: 5 }).bright).toBeNull();
+  });
+
+  it("rests while searching - the results come first", () => {
+    const searching = buildTobeShown(ALL_ROWS, true);
+    expect(plan({ state: state(7, "assigned", [target(3)]), candidates: cands(6), shown: searching }).bright).toBeNull();
+    expect(plan({ state: state(7, "assigned", [target(3)]), candidates: cands(6), isSearching: true }).bright).toBeNull();
+  });
+
+  it("draws solid lines to the sent sections, faint ones to the other suggestions, one line per row, and follows the first sent section", () => {
+    const view = plan({ state: state(7, "assigned", [target(3), target(10)]), candidates: cands(6, 3, 2) });
+    expect(view.ends.map((end) => [end.kind, end.anchor.id])).toEqual([["to", 3], ["to", 10], ["sug", 6], ["sug", 2]]);
+    expect(view.follow).toEqual({ kind: "node", id: 3 });
+  });
+
+  it("follows the first suggestion when nothing is sent, and two folded ends share one line", () => {
+    expect(plan({ candidates: cands(6, 2) }).follow).toEqual({ kind: "node", id: 6 });
+    const folded = buildTobeShown(buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "", closedDocuments: new Set(), foldedNodes: new Set([1]) }), false);
+    const view = plan({ state: state(7, "assigned", [target(2), target(3)]), shown: folded });
+    expect(view.ends.map((end) => [end.kind, end.anchor.id])).toEqual([["to", 1]]);
+  });
+});
+
+describe("listHoverEnds", () => {
+  it("draws the hovered group's sections, but nothing again for the cursor group", () => {
+    const view = plan({ state: state(7, "assigned", [target(3)]) });
+    expect(listHoverEnds(8, view, state(8, "assigned", [target(6), target(10)]), INDEX, SHOWN).map((end) => [end.kind, end.groupId, end.anchor.id])).toEqual([["hov", 8, 6], ["hov", 8, 10]]);
+    expect(listHoverEnds(7, view, state(7, "assigned", [target(3)]), INDEX, SHOWN)).toEqual([]);
+    expect(listHoverEnds(null, view, undefined, INDEX, SHOWN)).toEqual([]);
+  });
+});
+
+describe("planLinkPaint", () => {
+  const ends: LinkEnd[] = [
+    { kind: "to", groupId: 7, anchor: { kind: "node", id: 3 } },
+    { kind: "to", groupId: 7, anchor: { kind: "node", id: 10 } },
+    { kind: "sug", groupId: 7, anchor: { kind: "node", id: 6 } },
+    { kind: "sug", groupId: 7, anchor: { kind: "node", id: 2 } },
+    { kind: "hov", groupId: 8, anchor: { kind: "node", id: 11 } },
+  ];
+  const measure = (origins: [number, number | null][], at: [string, number | null][]): LinkMeasure => ({
+    origins: new Map(origins), ends: new Map(at), asis: { top: 30, bottom: 630 }, tobe: { top: 30, bottom: 630 },
+  });
+
+  it("draws only the lines whose two ends are on screen and counts the To-be ends above and below (D13)", () => {
+    const paint = planLinkPaint(ends, measure([[7, 200], [8, 300]], [["n3", 10], ["n10", 700], ["n6", 250], ["n2", 32], ["n11", 400]]));
+    expect(paint.lines).toEqual([{ kind: "sug", y1: 200, y2: 250 }, { kind: "hov", y1: 300, y2: 400 }]);
+    expect([paint.up, paint.down]).toEqual([2, 1]);
+  });
+
+  it("points the arrows at the nearest sent section on that side, and counts an end not drawn yet (further down the list) as below", () => {
+    const paint = planLinkPaint(ends.slice(0, 4), measure([[7, 200]], [["n3", -400], ["n10", null], ["n6", 900], ["n2", 10]]));
+    expect([paint.up, paint.down, paint.upKey, paint.downKey]).toEqual([2, 2, "n3", "n10"]);
+  });
+
+  it("points at the nearest suggestion when no sent section is on that side", () => {
+    const suggestions: LinkEnd[] = [
+      { kind: "sug", groupId: 7, anchor: { kind: "node", id: 6 } },
+      { kind: "sug", groupId: 7, anchor: { kind: "node", id: 2 } },
+    ];
+    const paint = planLinkPaint(suggestions, measure([[7, 200]], [["n6", -300], ["n2", -20]]));
+    expect([paint.up, paint.upKey, paint.downKey]).toEqual([2, "n2", null]);
+  });
+
+  it("draws and counts nothing from a cursor row that is off screen, and does not count hover lines", () => {
+    expect(planLinkPaint(ends, measure([[7, 900], [8, 300]], [["n3", 100], ["n11", 900]]))).toEqual({ lines: [], up: 0, down: 0, upKey: null, downKey: null });
+    expect(planLinkPaint(ends, measure([[7, null], [8, null]], [["n3", 100]])).lines).toEqual([]);
+  });
+});
+
+describe("buildLinkPath", () => {
+  it("lays an S curve from the left edge to the right edge of the band", () => {
+    expect(buildLinkPath({ kind: "to", y1: 10, y2: 50 }, 38)).toBe("M0,10.0 C20.9,10.0 17.1,50.0 38,50.0");
+  });
+});
+
+describe("buildTobeRowIndex", () => {
+  it("keys document heads and section rows by their place in the To-be Tree", () => {
+    const index = buildTobeRowIndex(ALL_ROWS);
+    expect([index.get("d50"), index.get("n1"), index.get("n3"), index.get("d51"), index.get("n4")]).toEqual([0, 1, 3, 6, undefined]);
+  });
+});
+
+describe("stepFollow", () => {
+  it("does not roll for the first cursor (the place ?doc= opened stays)", () => {
+    expect(stepFollow(FOLLOW_START, 7, true, false)).toEqual({ next: { cursor: 7, pending: null }, scroll: false });
+  });
+
+  it("rolls when the cursor moves to a group with somewhere to follow", () => {
+    expect(stepFollow({ cursor: 7, pending: null }, 8, true, false)).toEqual({ next: { cursor: 8, pending: null }, scroll: true });
+  });
+
+  it("does not roll again when only the target changes under the same cursor (a late AI rank, an unfolded parent, a search)", () => {
+    expect(stepFollow({ cursor: 8, pending: null }, 8, true, false).scroll).toBe(false);
+  });
+
+  it("waits for a target that was not there when the cursor moved and rolls once when it appears", () => {
+    const moved = stepFollow({ cursor: 7, pending: null }, 8, false, false);
+    expect(moved).toEqual({ next: { cursor: 8, pending: 8 }, scroll: false });
+    const appeared = stepFollow(moved.next, 8, true, false);
+    expect(appeared).toEqual({ next: { cursor: 8, pending: null }, scroll: true });
+    expect(stepFollow(appeared.next, 8, true, false).scroll).toBe(false);
+  });
+
+  it("does not roll when the person scrolled the To-be Tree while waiting", () => {
+    const moved = stepFollow({ cursor: 7, pending: null }, 8, false, false);
+    expect(stepFollow(moved.next, 8, true, true)).toEqual({ next: { cursor: 8, pending: null }, scroll: false });
+  });
+
+  it("forgets the wait when the cursor goes away", () => {
+    expect(stepFollow({ cursor: 8, pending: 8 }, null, false, false)).toEqual({ next: { cursor: null, pending: null }, scroll: false });
+  });
+});
+
+describe("planRowScroll", () => {
+  const view = { top: 100, bottom: 700 };
+  it("leaves a row that is fully visible below the sticky document head", () => {
+    expect(planRowScroll({ top: 140, bottom: 168 }, view, 500)).toBeNull();
+  });
+  it("centres a row that is above, under the sticky head, or below", () => {
+    expect(planRowScroll({ top: 20, bottom: 48 }, view, 500)).toBe(500 + 34 - 400);
+    expect(planRowScroll({ top: 110, bottom: 138 }, view, 500)).toBe(500 + 124 - 400);
+    expect(planRowScroll({ top: 900, bottom: 928 }, view, 0)).toBe(514);
+    expect(planRowScroll({ top: 20, bottom: 48 }, view, 10)).toBe(0);
+  });
+  it("centres even a visible row when asked (the ↑ · ↓ arrows)", () => {
+    expect(planRowScroll({ top: 140, bottom: 168 }, view, 500, true)).toBe(500 + 154 - 400);
+  });
+});

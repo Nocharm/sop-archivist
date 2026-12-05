@@ -1,0 +1,288 @@
+// 두 Tree 사이 선 띠(components/assign/link-gutter.tsx)와 To-be 흐림이 쓰는 보이기 계산 - 무엇을 잇고 무엇을 밝히는지는 서버가 준 보낸 곳(GroupState의 풀이)과
+// 추천 후보로 화면이 정한다. 보낸 곳을 푸는 판정은 서버 하나이고(G15), 여기는 그 값을 어느 줄에 그릴지만 정한다(사본 판정이 아니다).
+// 설계: docs/design/2026-12-05-v2-ui-base.html 3-0 "보낸 묶음 · 안 보낸 묶음 · 긴 To-be 문서", 층 2 To-be 상태(사용자 결정 2026-12-05 D11 · D13).
+
+import type { GroupState, RecommendCandidate } from "@/lib/api-assign";
+import type { NodeIndex, TobeRow } from "@/lib/assign-model";
+
+/** 선 · 밝힘 · 차례 표시에 쓰는 추천 수 - Send 탭이 보이는 셋(숫자 글쇠 1~3)과 같다 */
+export const SUGGEST_LINKS = 3;
+/** 판 위 · 아래 끝에서 이만큼(px) 안쪽까지만 "화면 안" - 시안 drawLinks와 같은 값. 키우면 끝에 걸친 줄이 더 일찍 ↑ · ↓로 빠진다 */
+export const LINK_EDGE_PX = 4;
+/** 위에 붙어 다니는 문서 머리 높이(px, styles/tree-row.css .tree-doc) - 그 밑에 깔린 줄은 보이지 않으니 따라 굴릴 때 화면 밖으로 친다 */
+export const STICKY_HEAD_PX = 32;
+
+/** 선의 종류 - 커서 묶음 → 보낸 곳(실선) · → 추천(옅은 점선), 호버한 묶음 → 그 곳(회색 점선) */
+export type LinkKind = "to" | "sug" | "hov";
+
+/** To-be Tree에서 선의 끝이 닿는 줄 - 마디 줄, 또는 문서를 접었으면 그 문서 머리 */
+export interface TobeAnchor {
+  kind: "node" | "document";
+  id: number;
+}
+
+export interface LinkEnd {
+  kind: LinkKind;
+  /** 선이 나가는 As-is 묶음 */
+  groupId: number;
+  anchor: TobeAnchor;
+}
+
+/** 지금 그린 To-be 줄 - 문서 거름 · 접힘 · 찾기를 지난 것(buildTobeRows) */
+export interface TobeShown {
+  nodes: ReadonlySet<number>;
+  documents: ReadonlySet<number>;
+  /** 찾는 동안은 맞는 마디만 남아 있다 - 빠진 마디를 윗마디로 옮기지 않는다(거름 보기 "⋯ n hidden"은 U4) */
+  isSearching: boolean;
+}
+
+export function buildTobeShown(rows: readonly TobeRow[], isSearching: boolean): TobeShown {
+  const nodes = new Set<number>();
+  const documents = new Set<number>();
+  for (const row of rows) {
+    if (row.type === "node") nodes.add(row.info.node.id);
+    else documents.add(row.document.id);
+  }
+  return { nodes, documents, isSearching };
+}
+
+/** 그 묶음이 간 마디(서버가 푼 값, 처음 나온 차례) - 줄마다 풀이가 있으면 그 전부. countGroupsByNode와 같은 읽기 */
+export function listSentNodeIds(state: GroupState | undefined): number[] {
+  if (state === undefined || state.state === "empty") return [];
+  const lists = state.line_targets === null ? [state.targets] : Object.values(state.line_targets);
+  const ids: number[] = [];
+  for (const targets of lists) for (const target of targets) if (target.node_id !== null && !ids.includes(target.node_id)) ids.push(target.node_id);
+  return ids;
+}
+
+/** 마디들의 윗마디 전부(자기는 빼고) */
+export function listAncestorIds(nodeIds: readonly number[], index: NodeIndex): Set<number> {
+  const ancestors = new Set<number>();
+  for (const nodeId of nodeIds) {
+    let parentId = index.get(nodeId)?.node.parent_id ?? null;
+    while (parentId !== null && !ancestors.has(parentId)) {
+      ancestors.add(parentId);
+      parentId = index.get(parentId)?.node.parent_id ?? null;
+    }
+  }
+  return ancestors;
+}
+
+/**
+ * 그 마디의 선이 닿을 줄 - 그려져 있으면 그 줄, 접힌 마디면 펼쳐진 가장 가까운 윗마디, 문서를 접었으면 그 문서 머리.
+ * 문서 거름으로 빠졌거나 찾기에 맞지 않으면 null(긋지 않는다)
+ */
+export function findTobeAnchor(nodeId: number, index: NodeIndex, shown: TobeShown): TobeAnchor | null {
+  const info = index.get(nodeId);
+  if (info === undefined) return null;
+  if (shown.nodes.has(nodeId)) return { kind: "node", id: nodeId };
+  if (shown.isSearching) return null;
+  let parentId = info.node.parent_id;
+  while (parentId !== null) {
+    if (shown.nodes.has(parentId)) return { kind: "node", id: parentId };
+    parentId = index.get(parentId)?.node.parent_id ?? null;
+  }
+  return shown.documents.has(info.document.id) ? { kind: "document", id: info.document.id } : null;
+}
+
+export function getAnchorKey(anchor: TobeAnchor): string {
+  return `${anchor.kind === "node" ? "n" : "d"}${anchor.id}`;
+}
+
+/** 끝 줄을 찾는 선택자 - To-be Tree의 마디 줄 · 문서 머리 testid */
+export function selectTobeAnchor(anchor: TobeAnchor): string {
+  return anchor.kind === "node" ? `[data-testid="assign-node-${anchor.id}"]` : `[data-testid="assign-tobe-doc-${anchor.id}"]`;
+}
+
+/** 줄 열쇠(getAnchorKey) → To-be Tree의 줄 차례 - 아직 붙이지 않은 구간의 끝도 그려 두게(useProgressiveList minVisible) */
+export function buildTobeRowIndex(rows: readonly TobeRow[]): Map<string, number> {
+  const index = new Map<string, number>();
+  rows.forEach((row, at) => index.set(row.type === "node" ? `n${row.info.node.id}` : `d${row.document.id}`, at));
+  return index;
+}
+
+/** 커서 묶음에 맞춘 To-be Tree의 보이기 - 선 띠 · 흐림(D11) · 보낸 곳 막대 · 따라 굴리기가 함께 읽는다 */
+export interface TobeLinkView {
+  cursorGroupId: number | null;
+  /** 커서 묶음의 번호(`← 7.2.1`) */
+  cursorKey: string;
+  /** 커서 묶음이 보낸 마디 */
+  sent: ReadonlySet<number>;
+  /** 추천 차례(1부터) - 위 셋까지 */
+  suggestRank: ReadonlyMap<number, number>;
+  /** 밝은 마디 - null이면 흐리지 않는다(커서가 없거나 찾는 동안) */
+  bright: ReadonlySet<number> | null;
+  /** 커서 묶음의 선(보낸 곳 · 추천) - 끝은 그려진 줄로 옮긴 뒤, 같은 줄에는 하나만 */
+  ends: readonly LinkEnd[];
+  /** 커서를 옮기면 To-be Tree가 굴러 갈 줄 - 보낸 곳, 없으면 추천 1 */
+  follow: TobeAnchor | null;
+}
+
+export interface TobeLinkInput {
+  cursorGroupId: number | null;
+  cursorKey: string;
+  /** 커서 묶음의 서버 풀이 */
+  state: GroupState | undefined;
+  /** 커서 묶음의 추천(받은 차례) - 다른 묶음의 것이면 빈 목록 */
+  candidates: readonly RecommendCandidate[];
+  pickedNodeId: number | null;
+  index: NodeIndex;
+  shown: TobeShown;
+  /** 어느 Tree에서든 찾는 중 - 흐림을 쉰다 */
+  isSearching?: boolean;
+}
+
+export const NO_LINKS: TobeLinkView = { cursorGroupId: null, cursorKey: "", sent: new Set(), suggestRank: new Map(), bright: null, ends: [], follow: null };
+
+/**
+ * D11: 밝은 것 = 보낸 곳 · 그 윗마디 · 추천 1~3 · 고른 곳(안 보낸 묶음이면 추천 · 고른 곳만). 찾는 동안은 흐리지 않는다(결과가 먼저).
+ * 보낸 곳도 추천도 없으면(안 보낸 묶음에 추천이 꺼졌거나 · 못 받았거나 · 받는 중) 흐리지 않는다 - 추천 없이도 Tree가 그대로 쓰여야 한다(G16).
+ * D13: 선은 커서 묶음 → 보낸 곳 · 추천(보낸 곳과 겹치는 추천은 실선 하나)
+ */
+export function planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, index, shown, isSearching = false }: TobeLinkInput): TobeLinkView {
+  if (cursorGroupId === null) return NO_LINKS;
+  const sentIds = listSentNodeIds(state);
+  const suggested = candidates.slice(0, SUGGEST_LINKS).map((candidate) => candidate.node_id);
+  const suggestRank = new Map(suggested.map((nodeId, at) => [nodeId, at + 1]));
+  let bright: Set<number> | null = null;
+  if (!isSearching && !shown.isSearching && (sentIds.length > 0 || suggested.length > 0)) {
+    bright = new Set([...sentIds, ...listAncestorIds(sentIds, index), ...suggested]);
+    if (pickedNodeId !== null) bright.add(pickedNodeId);
+  }
+  const ends: LinkEnd[] = [];
+  const seen = new Set<string>();
+  const addEnd = (kind: LinkKind, nodeId: number) => {
+    const anchor = findTobeAnchor(nodeId, index, shown);
+    if (anchor === null || seen.has(getAnchorKey(anchor))) return;
+    seen.add(getAnchorKey(anchor));
+    ends.push({ kind, groupId: cursorGroupId, anchor });
+  };
+  for (const nodeId of sentIds) addEnd("to", nodeId);
+  for (const nodeId of suggested) if (!sentIds.includes(nodeId)) addEnd("sug", nodeId);
+  const follow = ends[0]?.anchor ?? null;
+  return { cursorGroupId, cursorKey, sent: new Set(sentIds), suggestRank, bright, ends, follow };
+}
+
+/** 마우스를 올린 묶음의 선(회색 점선) - 커서 묶음이면 이미 그었으니 없다 */
+export function listHoverEnds(groupId: number | null, view: TobeLinkView, state: GroupState | undefined, index: NodeIndex, shown: TobeShown): LinkEnd[] {
+  if (groupId === null || groupId === view.cursorGroupId) return [];
+  const ends: LinkEnd[] = [];
+  const seen = new Set<string>();
+  for (const nodeId of listSentNodeIds(state)) {
+    const anchor = findTobeAnchor(nodeId, index, shown);
+    if (anchor === null || seen.has(getAnchorKey(anchor))) continue;
+    seen.add(getAnchorKey(anchor));
+    ends.push({ kind: "hov", groupId, anchor });
+  }
+  return ends;
+}
+
+/** 판 하나의 보이는 띠(선 띠 기준 y, px) */
+export interface Band {
+  top: number;
+  bottom: number;
+}
+
+export interface LinkMeasure {
+  /** As-is 묶음 줄 가운데 y - 그려지지 않았으면 null */
+  origins: ReadonlyMap<number, number | null>;
+  /** 끝 줄 가운데 y(getAnchorKey 열쇠) - 그려지지 않았으면 null(아직 붙이지 않은 구간 = 아래) */
+  ends: ReadonlyMap<string, number | null>;
+  asis: Band;
+  tobe: Band;
+}
+
+export interface LinkLine {
+  kind: LinkKind;
+  y1: number;
+  y2: number;
+}
+
+export interface LinkPaint {
+  lines: LinkLine[];
+  /** 화면 밖 끝의 수 - 호버 선은 세지 않는다(시안 drawLinks) */
+  up: number;
+  down: number;
+  /** ↑ · ↓를 누르면 굴러 갈 끝 - 그쪽의 보낸 곳 가운데 가장 가까운 것, 보낸 곳이 없으면 추천 가운데 가장 가까운 것 */
+  upKey: string | null;
+  downKey: string | null;
+}
+
+function isInBand(y: number, band: Band): "in" | "up" | "down" {
+  if (y < band.top + LINK_EDGE_PX) return "up";
+  if (y > band.bottom - LINK_EDGE_PX) return "down";
+  return "in";
+}
+
+/** D13: 두 끝이 모두 화면 안일 때만 긋고, 밖으로 간 To-be 끝은 ↑ n · ↓ n으로 센다. 나가는 As-is 줄이 밖이면 긋지도 세지도 않는다 */
+export function planLinkPaint(ends: readonly LinkEnd[], measure: LinkMeasure): LinkPaint {
+  const paint: LinkPaint = { lines: [], up: 0, down: 0, upKey: null, downKey: null };
+  // 쪽마다 · 종류마다 가장 가까운 끝 - 위는 y가 가장 큰 것, 아래는 가장 작은 것(그리지 않은 끝은 맨 아래)
+  const nearest: Record<"up" | "down", Partial<Record<"to" | "sug", { y: number; key: string }>>> = { up: {}, down: {} };
+  const keep = (side: "up" | "down", kind: "to" | "sug", y: number, key: string) => {
+    const held = nearest[side][kind];
+    if (held === undefined || (side === "up" ? y > held.y : y < held.y)) nearest[side][kind] = { y, key };
+  };
+  for (const end of ends) {
+    const y1 = measure.origins.get(end.groupId) ?? null;
+    if (y1 === null || isInBand(y1, measure.asis) !== "in") continue;
+    const key = getAnchorKey(end.anchor);
+    const y2 = measure.ends.get(key) ?? null;
+    const where = y2 === null ? "down" : isInBand(y2, measure.tobe);
+    if (where === "in" && y2 !== null) {
+      paint.lines.push({ kind: end.kind, y1, y2 });
+      continue;
+    }
+    if (end.kind === "hov") continue;
+    if (where === "up") {
+      paint.up += 1;
+      keep("up", end.kind, y2 ?? -Infinity, key);
+    } else {
+      paint.down += 1;
+      keep("down", end.kind, y2 ?? Infinity, key);
+    }
+  }
+  paint.upKey = (nearest.up.to ?? nearest.up.sug)?.key ?? null;
+  paint.downKey = (nearest.down.to ?? nearest.down.sug)?.key ?? null;
+  return paint;
+}
+
+/** 선 하나 - 왼쪽 끝에서 오른쪽 끝으로 눕힌 S자(시안 drawLinks의 곡선 그대로) */
+export function buildLinkPath(line: LinkLine, width: number): string {
+  const [y1, y2] = [line.y1.toFixed(1), line.y2.toFixed(1)];
+  return `M0,${y1} C${(width * 0.55).toFixed(1)},${y1} ${(width * 0.45).toFixed(1)},${y2} ${width},${y2}`;
+}
+
+/** 따라 굴리기의 기억 - 마지막으로 본 커서와, 커서를 옮긴 순간 따라갈 곳이 없어 기다리는 커서 */
+export interface FollowState {
+  /** undefined = 아직 첫 그림 전 */
+  cursor: number | null | undefined;
+  pending: number | null;
+}
+
+export const FOLLOW_START: FollowState = { cursor: undefined, pending: null };
+
+/**
+ * 커서가 바뀐 때만 To-be Tree를 따라 굴린다(첫 커서는 굴리지 않는다 - `?doc=`로 연 자리를 덮지 않게). 그 순간 따라갈 곳이 없었으면(추천을 받는 중)
+ * 처음 나타날 때 한 번만, 그사이 사람이 To-be Tree를 굴렸으면 굴리지 않는다. 같은 커서에서 따라갈 곳만 바뀌면(AI 순위가 늦게 옴 · 윗마디를 펼쳐 끝이 바뀜 ·
+ * 찾는 중) 사람이 굴린 자리를 빼앗지 않는다
+ */
+export function stepFollow(prev: FollowState, cursor: number | null, hasTarget: boolean, userScrolled: boolean): { next: FollowState; scroll: boolean } {
+  if (prev.cursor === undefined) return { next: { cursor, pending: null }, scroll: false };
+  if (cursor !== prev.cursor) {
+    if (cursor === null) return { next: { cursor, pending: null }, scroll: false };
+    return hasTarget ? { next: { cursor, pending: null }, scroll: true } : { next: { cursor, pending: cursor }, scroll: false };
+  }
+  if (prev.pending !== null && prev.pending === cursor && hasTarget) return { next: { cursor, pending: null }, scroll: !userScrolled };
+  return { next: prev, scroll: false };
+}
+
+/**
+ * 그 줄이 보이게 굴릴 scrollTop - 이미 다 보이면(위에 붙은 문서 머리 밑은 빼고) null, 아니면 판 가운데로.
+ * rowTop · rowBottom · view는 같은 기준(화면 y), scrollTop은 지금 값
+ */
+export function planRowScroll(row: Band, view: Band, scrollTop: number, always = false): number | null {
+  if (!always && row.top >= view.top + STICKY_HEAD_PX && row.bottom <= view.bottom) return null;
+  const middle = (row.top + row.bottom) / 2 - (view.top + view.bottom) / 2;
+  return Math.max(0, Math.round(scrollTop + middle));
+}
