@@ -168,6 +168,9 @@ const assignScene = {
     await audit('[data-testid="assign-progress-meter"], [data-testid^="assign-filter-"], [data-testid="assign-next-unassigned"], [data-testid="assign-undo"], [data-testid="assign-export"]', STRIP_SKIP);
     await audit('[data-testid="assign-tab-send"], [data-testid="assign-tab-preview"], [data-testid="assign-fold"], [data-testid^="assign-do-"]');
     await audit('[data-testid="assign-asis-search"], [data-testid="assign-tobe-search"]');
+    // 띠의 알림(짧은 글 · 좁으면 아이콘 + 수)과 As-is Tree 머리의 도구(2L/1L · 문단 Excel · 숨은 줄)
+    await audit('[data-testid="assign-axis-notice"], [data-testid="assign-icons-notice"], [data-testid="assign-break-notice"]', STRIP_SKIP + ", button, button *");
+    await audit('[data-testid="assign-asis-lines"], [data-testid="assign-excel"], [data-testid="assign-asis-hidden"]');
     try {
       await page.keyboard.press("]");
       await page.locator('[data-testid="assign-rail"]').waitFor({ timeout: T });

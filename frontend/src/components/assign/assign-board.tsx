@@ -11,7 +11,7 @@ import { Files } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { useAsisEdit } from "@/components/assign/asis-edit-tools";
-import { AsisNotice } from "@/components/assign/asis-notice";
+import { AsisNotice, ParagraphExcelTool } from "@/components/assign/asis-notice";
 import { AsisTree } from "@/components/assign/asis-tree";
 import { AssignColumns } from "@/components/assign/assign-columns";
 import { AssignHelp } from "@/components/assign/assign-help";
@@ -526,7 +526,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
           <>
             <AxisNotice count={data.axisUndecidedAsis} onOpen={() => navigate(getStageHref(bundleId, "documents"))} />
             <IconsNotice count={data.unnamedIcons} onOpen={() => setIconsChanged(false)} />
-            <AsisNotice nBreaks={countBreaks(asis)} canWrite={canWrite} onOpenBreak={openFirstBreak} onDownload={() => edit.downloadExcel(null)} onImport={edit.openExcelImport} />
+            <AsisNotice nBreaks={countBreaks(asis)} onOpenBreak={openFirstBreak} />
           </>
         }
       />
@@ -557,6 +557,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               onFoldGroup={handleFoldGroup}
               onFoldDocument={handleFoldAsisDocument}
               onMenuAction={handleMenuAction}
+              headTools={<ParagraphExcelTool canWrite={canWrite} onDownload={() => edit.downloadExcel(null)} onImport={edit.openExcelImport} />}
               withHidden={asisEdit.withHidden}
               onWithHidden={asisEdit.setWithHidden}
               renderEditItems={canWrite ? edit.renderMenuItems : undefined}

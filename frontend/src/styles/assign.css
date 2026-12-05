@@ -9,7 +9,8 @@
   .stage-fill > .asg-board { flex: 1 1 auto; }
 
   .asg-board { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0; container-type: inline-size; }
-  /* 띠(components/assign/progress-strip.tsx): 진행 수 · 거름 칩 · 다음 미배정 … 알림 · 되돌리기 · Export. 한 줄(40px)이 기본이고, 그래도 넘치면 자르지 않고 줄을 바꾼다 */
+  /* 띠(components/assign/progress-strip.tsx, D15): 진행 수 · 거름 칩 · 다음 미배정 … 알림 · 되돌리기 · Export. 어느 폭에서도 한 줄(40px)이다 -
+     알림은 늘 짧은 글이고(풀이는 툴팁), 좁으면 아래 두 단계로 더 줄인다. 줄바꿈은 멈춘 쓰기 알림처럼 드문 것이 겹칠 때의 마지막 대비다(자르지 않는다) */
   .asg-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 40px; padding: 4px var(--pad); border-bottom: 1px solid var(--line); }
   .asg-prog { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-2); white-space: nowrap; }
   .asg-prog b { font-weight: 600; color: var(--ink); }
@@ -20,14 +21,17 @@
   .asg-fchip b { font: 500 var(--fs-micro) / 18px var(--font-mono); }
   /* 좁을 때만 보이는 수(이름이 숨은 알림) */
   .asg-strip-count { display: none; }
-  .asg-notice { position: relative; }
-  /* 좁은 띠 - 단추는 아이콘 + 글쇠, 알림은 아이콘 + 수만(알림의 단추는 알림 전체를 덮어 누를 자리가 된다). 시안의 창 폭 1500px 아래 = 본문 폭 1428px 아래(레일 72px) */
-  @container (width < 1428px) {
+  /* 알림(공장 미지정 · 이름 없는 아이콘 · 번호 튐) - 짧은 글만 보이고 알림 전체가 누를 자리다: 안의 단추가 알림을 덮고 이름은 화면 낭독기에만 읽힌다 */
+  .asg-notice { position: relative; flex: none; white-space: nowrap; cursor: pointer; }
+  .asg-notice:hover { color: var(--ink); }
+  .asg-notice > button { position: absolute; inset: 0; margin: 0; overflow: hidden; opacity: 0; cursor: pointer; }
+  .asg-notice:has(> button:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+  /* 좁은 띠 - 단추는 아이콘 + 글쇠, 알림은 아이콘 + 수만, 진행 수는 이름 없이. 문턱은 본문 폭 1560px(레일 72px인 창 1632px):
+     넓은 꼴의 띠는 세 자리 수 · 번호 튐 알림까지 있으면 약 1470px이라(어림값, 잰 값 아님) 시안의 창 1500px보다 늦게 편다 - 16인치(1536)는 좁은 꼴, 1728부터 넓은 꼴 */
+  @container (width < 1560px) {
     .asg-strip .asg-strip-label { display: none; }
     .asg-strip .asg-strip-count { display: inline; }
     .asg-prog-track { width: 64px; }
-    .asg-notice > button { position: absolute; inset: 0; margin: 0; opacity: 0; }
-    .asg-notice:has(> button:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
   }
   /* 가장 좁은 폭(창 1200px 아래) - 드물게 쓰는 Deleted 거름 칩을 뺀다(걸려 있는 동안에는 둔다) */
   @container (width < 1152px) {
@@ -109,7 +113,7 @@
   /* 판 머리의 작은 도구 단추(숨은 줄 보기) */
   .asg-tool { display: inline-grid; place-items: center; width: 28px; height: 24px; border-radius: var(--r-2); color: var(--ink-3); cursor: pointer; }
   .asg-tool:hover { background: var(--hover); color: var(--ink); }
-  .asg-tool[aria-pressed="true"] { background: var(--accent-tint); color: var(--accent); }
+  .asg-tool:is([aria-pressed="true"], [aria-expanded="true"]) { background: var(--accent-tint); color: var(--accent); }
 
   .asg-search { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); color: var(--ink-3); }
   .asg-search:focus-within { border-color: var(--accent); }

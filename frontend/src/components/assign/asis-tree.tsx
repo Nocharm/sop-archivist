@@ -71,6 +71,8 @@ interface AsisTreeProps {
   onFoldGroup: (groupId: number) => void;
   onFoldDocument: (documentId: number) => void;
   onMenuAction: (source: SourceRef, action: SourceAction) => void;
+  /** 판 머리의 도구 자리에 더할 것(문단 Excel - As-is 손질 모듈의 단추) */
+  headTools?: ReactNode;
   /** 숨은 줄 보기(다른 언어 · 잡음 줄까지) */
   withHidden?: boolean;
   onWithHidden?: (withHidden: boolean) => void;
@@ -111,6 +113,7 @@ export function AsisTree(props: AsisTreeProps) {
           tools={
             <>
               <TreeLinesSwitch testId="assign-asis-lines" />
+              {props.headTools}
               {props.onWithHidden && (
                 <Tooltip align="end" label={t("assign.edit.showHidden")}>
                   <button type="button" className="asg-tool" aria-pressed={props.withHidden === true} aria-label={t("assign.edit.showHidden")} data-testid="assign-asis-hidden" onClick={() => props.onWithHidden?.(props.withHidden !== true)}>
