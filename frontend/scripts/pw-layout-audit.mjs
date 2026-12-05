@@ -5,7 +5,8 @@
 //   실패가 하나라도 있으면 종료 코드 1, 실패 화면은 ../.shots/layout-<id>[-<경로 이름>]-<width>[-<lang>-<theme>].png (기본 ko·light는 접미 없음)
 // env: DS(기본 demo) · ONLY(항목 id, 쉼표) · WIDTHS(기본은 항목마다 views) · LANGS(기본 ko) · THEMES(기본 light) · BASE_URL(기본 3777) · CHROME_PATH
 // 창 폭 다섯(사용자 결정 2026-12-05 D1 · D2 - 경계는 src/lib/width-stage.ts): 1080(최소 · 좁은 모드) · 1280(기본의 시작) · 1728(16") · 1920(24") · 2560(최대, 2240부터 글자 한 단계)
-// 창 높이: 1080→720, 1280→800, 1728→1117, 1920→1080, 2560→1440, 그 밖은 900. (pw-overlap-audit는 모든 너비에 900 — 여기는 너비별로 다르다)
+// A3만 2880(본문이 2560px에서 멈추는지 보는 폭)을 하나 더 잰다.
+// 창 높이: 1080→720, 1280→800, 1728→1117, 1920→1080, 2560→1440, 2880→1620, 그 밖은 900. (pw-overlap-audit는 모든 너비에 900 — 여기는 너비별로 다르다)
 //
 // 항목 등록 형식(뒤 작업은 AUDIT_ENTRIES에 더하기만 한다):
 //   { id: "A1", ds: "demo", user: "qa.member", path: (ids) => string | Item[], views: VIEWS,
@@ -29,7 +30,7 @@ const themes = (process.env.THEMES ?? "light").split(",");
 const SETTLE_MS = 800;
 const T = 20000;
 const VIEWS = [1080, 1280, 1728, 1920, 2560]; // src/lib/width-stage.ts의 경계(1080 · 1280 · 2240 · 2560)를 양쪽에서 밟는 다섯 폭
-const HEIGHTS = { 1080: 720, 1120: 800, 1280: 800, 1440: 900, 1728: 1117, 1920: 1080, 2560: 1440 };
+const HEIGHTS = { 1080: 720, 1120: 800, 1280: 800, 1440: 900, 1728: 1117, 1920: 1080, 2560: 1440, 2880: 1620 };
 
 mkdirSync(SHOTS, { recursive: true });
 
@@ -126,13 +127,30 @@ const AUDIT_ENTRIES = [
     note: "the Assign strip stays on one row",
   },
   {
-    // A3: 본문은 2560px에서 멈춘다(그보다 넓은 창에서는 가운데) - 그 아래에서는 옆 여백 없이 창을 채운다
-    id: "A3", ds: "demo", user: MEMBER, views: VIEWS,
+    // A3: 본문은 2560px에서 멈추고 그보다 넓은 자리에서는 가운데에 선다(D1) - 그 아래에서는 옆 여백 없이 자리를 채운다.
+    // 다섯 폭에서는 본문 자리(창 - 레일)가 2560px을 넘지 않아 "멈춘다"를 볼 수 없다 - 2880 창을 하나 더해 실제로 멈추고 양옆 여백이 같은지 본다
+    id: "A3", ds: "demo", user: MEMBER, views: [...VIEWS, 2880],
     path: (ids) => ids.bundles.slice(0, 1).map((id) => `/bundles/${id}/assign`),
     open: (page) => page.locator('[data-testid^="assign-group-"]').first().waitFor({ timeout: T }),
-    measure: (page) => widthOf(page, '[data-testid="assign-board"]'),
-    expect: (value) => value <= 2560,
-    note: "the Assign board is never wider than 2560px",
+    measure: (page) =>
+      page.evaluate(() => {
+        const wrap = document.querySelector('.page-wrap[data-width="desk"]');
+        const board = document.querySelector('[data-testid="assign-board"]');
+        const outer = wrap?.parentElement;
+        if (!wrap || !board || !outer) return { missing: true };
+        // 바깥 자리는 스크롤바를 뺀 안쪽 폭으로 잰다
+        const [box, outerBox] = [wrap.getBoundingClientRect(), outer.getBoundingClientRect()];
+        const outerLeft = outerBox.left + outer.clientLeft;
+        return {
+          room: outer.clientWidth,
+          width: Math.round(box.width),
+          board: Math.round(board.getBoundingClientRect().width),
+          left: Math.round(box.left - outerLeft),
+          right: Math.round(outerLeft + outer.clientWidth - box.right),
+        };
+      }),
+    expect: (value) => value.board <= 2560 && Math.abs(value.left - value.right) <= 2 && (value.room <= 2560 ? Math.abs(value.width - value.room) <= 1 : value.width === 2560 && value.left > 0),
+    note: "the Assign page fills its room up to 2560px, then stops there and stands in the middle",
   },
 ];
 
