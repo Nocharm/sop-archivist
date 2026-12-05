@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { ASSIGN_KEYS, HELP_ONLY, findAssignKey, formatAssignKey, formatKeyPress, listKeyHelpRows, readKeyName } from "./assign-keys";
+import { ASSIGN_KEYS, HELP_ONLY, findAssignKey, formatAssignKey, formatKeyPress, isHeldWhileAiRanks, listKeyHelpRows, readKeyName } from "./assign-keys";
 import { MESSAGES } from "./i18n-messages";
 import { readManualSource } from "./manual-files";
 
@@ -95,6 +95,18 @@ describe("key labels", () => {
     const keys = [...ASSIGN_KEYS.map((entry) => entry.labelKey), ...HELP_ONLY.map((entry) => entry.labelKey)];
 
     expect(keys.filter((key) => !(key in MESSAGES.en) || !(key in MESSAGES.ko))).toEqual([]);
+  });
+});
+
+describe("keys held while the AI ranks (P4)", () => {
+  it("holds 1 · 2 · 3, Enter and Ctrl+Enter - the same sends the Assign · Also buttons and the cards make", () => {
+    const held = ASSIGN_KEYS.filter((entry) => isHeldWhileAiRanks(entry.id)).map((entry) => entry.id);
+
+    expect(held).toEqual(["assign", "pick_1", "pick_2", "pick_3", "also"]);
+  });
+
+  it("lets moving, Deleted · N/A, undo and the tabs through", () => {
+    for (const id of ["move_next", "point_next", "deleted", "na", "undo", "next_unassigned", "find", "tab_send", "help"] as const) expect(isHeldWhileAiRanks(id)).toBe(false);
   });
 });
 

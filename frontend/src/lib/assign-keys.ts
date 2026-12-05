@@ -82,6 +82,13 @@ export function isWriteKey(id: AssignKeyId): boolean {
   return WRITE_KEYS.has(id);
 }
 
+/** 고른 묶음의 AI 순위를 기다리는 동안(suggest-model.isAiRankWaiting) 듣지 않는 글쇠 - 추천 · 나무 고름으로 보내는 것들이고, Assign · Also 단추와 추천 카드가 같은 때 꺼진다(P4) */
+const AI_WAIT_HELD_KEYS: ReadonlySet<AssignKeyId> = new Set(["assign", "pick_1", "pick_2", "pick_3", "also"]);
+
+export function isHeldWhileAiRanks(id: AssignKeyId): boolean {
+  return AI_WAIT_HELD_KEYS.has(id);
+}
+
 /** 키보드로 포커스가 간 요소인가(포커스 테두리가 보인다) - 마우스로 누른 뒤 포커스만 남은 단추와 가른다. 판정을 모르는 환경에서는 그렇다고 본다 */
 export function hasKeyboardFocus(element: Element): boolean {
   try {

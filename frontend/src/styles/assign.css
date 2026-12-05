@@ -291,6 +291,8 @@
   .asg-sreveal { display: flex; flex-direction: column; gap: 6px; animation: asg-in 0.3s var(--ease-enter) var(--asg-reveal, 0ms) both; }
   .asg-orbs { position: absolute; top: 26px; left: 4px; display: flex; align-items: center; gap: 7px; height: 20px; pointer-events: none; animation: asg-orb-out 0.18s var(--ease-exit) var(--asg-reveal, 0ms) forwards; }
   .asg-orbs[data-waiting] { position: static; animation: none; }
+  /* 고른 묶음의 AI 순위를 기다리는 동안(P4) - 점 넷 옆에 "AI ranking…". 움직임 줄이기면 점이 빠지고 글만 남는다 */
+  .asg-await { display: flex; align-items: center; gap: 10px; min-height: 20px; font-size: var(--fs-cap); color: var(--st-ai-ink); }
   .asg-orbs i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: asg-orb 1.1s ease-in-out infinite; }
   .asg-orbs i:nth-child(2) { background: color-mix(in oklab, var(--accent) 70%, var(--st-ai-ink)); animation-delay: 0.12s; }
   .asg-orbs i:nth-child(3) { background: color-mix(in oklab, var(--accent) 40%, var(--st-ai-ink)); animation-delay: 0.24s; }
