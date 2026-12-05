@@ -9,7 +9,7 @@
 "use client";
 
 import { Files } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 
 import { useAsisEdit } from "@/components/assign/asis-edit-tools";
 import { AsisNotice, ParagraphExcelTool } from "@/components/assign/asis-notice";
@@ -103,6 +103,7 @@ import { useKeyHandler } from "@/lib/use-key-handler";
 import { useLatestCallback } from "@/lib/use-latest-callback";
 import { useHoverLinks } from "@/lib/use-hover-links";
 import { useTobeLinks } from "@/lib/use-link-lines";
+import { useTreeFoldMotion } from "@/lib/use-tree-fold-motion";
 import { useTreeSearch } from "@/lib/use-tree-search";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { buildTobeShown, listAncestorIds, listHoverEnds } from "@/lib/link-lines";
@@ -110,20 +111,21 @@ import { useLoaded } from "@/lib/use-loaded";
 import { useRecommendations } from "@/lib/use-recommendations";
 import { useScrollIntoView, type ScrollTarget } from "@/lib/use-scroll-into-view";
 import { findPointedIndex, pressSuggestion, readRevealDelay, readShownPointer, stepSuggestion, type SuggestPointer } from "@/lib/suggest-model";
-import { buildAsisTreeShape, planAsisRows, revealInFolds } from "@/lib/tree-model";
+import { buildAsisTreeShape, planAsisRows, revealInFolds, unfoldSubtree } from "@/lib/tree-model";
 
 const NO_CANDIDATES: readonly RecommendCandidate[] = [];
 const NO_IDS: ReadonlySet<number> = new Set();
+// 접힌 곳 안이어도 남는 As-is 줄 - 커서 묶음(planAsisRows keep). 접는 움직임이 이 줄은 닫지 않는다
+const ASIS_KEPT_ROW = ".tree-row[data-cursor]";
 
 /** 글쇠로 옮긴 묶음 - 이미 보이면 그대로 둔다 */
 function scrollToGroup(groupId: number): ScrollTarget {
   return { selector: `[data-testid="assign-group-${groupId}"]`, block: "nearest" };
 }
 
-function toggleId(set: ReadonlySet<number>, id: number): Set<number> {
-  const next = new Set(set);
-  if (!next.delete(id)) next.add(id);
-  return next;
+/** 이미 있으면 같은 집합을 돌려준다 - 다시 그리지 않게 */
+function addId(set: ReadonlySet<number>, id: number): ReadonlySet<number> {
+  return set.has(id) ? set : new Set([...set, id]);
 }
 
 /** 지울 것이 없으면 같은 집합을 돌려준다 - 다시 그리지 않게 */
@@ -208,6 +210,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const help = useHelpPrefs("assign");
   // 호버 연결이 듣는 판(.asg-board)
   const [board, setBoard] = useState<HTMLDivElement | null>(null);
+  // 펼치기 · 접기의 아코디언 움직임(P3) - 접힘 · 줄 펼침을 바꾸는 곳은 모두 이것을 지난다
+  const foldMotion = useTreeFoldMotion(board);
   const phrases = useLoaded((signal) => listJustificationPhrases(signal), String(phrasesVersion));
 
   const queue = useAssignQueue(bundleId, {
@@ -315,13 +319,51 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   // 보내지 못해 멈춘 쓰기가 있으면 떠나기 전에 묻는다 - 떠나면 그 쓰기는 사라진다
   useLeaveGuard(queueState.halted !== null, setLeaveHref);
 
-  /** 그 묶음으로 간다 - 접힌 윗묶음 · 문서 안이면 펼쳐 보이게 한다(커서 묶음은 접힌 곳 안이어도 남지만 어디인지 보이게) */
+  const readGroupParent = (groupId: number) => asisShape.parentOf.get(groupId);
+  const readNodeParent = (nodeId: number) => nodeIndex.get(nodeId)?.node.parent_id ?? undefined;
+
+  /** 고른 묶음 아래 접힌 묶음을 끝까지 편다(P3) - 바뀌는 것이 있을 때만, 글쇠를 꾹 누르는 동안은 움직임 없이. 사람이 접은 묶음도 다시 고르면 편다 */
+  function unfoldUnderGroup(groupId: number, animate: boolean) {
+    if (unfoldSubtree(foldedGroups, groupId, readGroupParent) === foldedGroups) return;
+    const change = () => setFoldedGroups((prev) => unfoldSubtree(prev, groupId, readGroupParent));
+    if (animate) foldMotion.open(change);
+    else change();
+  }
+
+  /** 고른 마디 아래 접힌 마디를 끝까지 편다(P3) - 찾는 동안은 접힘을 듣지 않아 화면은 그대로이고, 찾기를 지우면 펼쳐져 있다 */
+  function unfoldUnderNode(nodeId: number) {
+    if (unfoldSubtree(foldedNodes, nodeId, readNodeParent) === foldedNodes) return;
+    foldMotion.open(() => setFoldedNodes((prev) => unfoldSubtree(prev, nodeId, readNodeParent)));
+  }
+
+  /** 접기 · 펴기(Tree 줄 · 문서 머리의 쉐브론) - 접을 때는 아래 줄이 닫힌 뒤에 상태가 바뀐다. keep - 접힌 곳 안이어도 남는 줄(As-is 커서 묶음, planAsisRows keep) */
+  function setFolded(folded: ReadonlySet<number>, update: Dispatch<SetStateAction<ReadonlySet<number>>>, id: number, isFolding: boolean, rowSelector: string, keep?: string) {
+    if (folded.has(id) === isFolding) return;
+    if (isFolding) foldMotion.close(rowSelector, "subtree", () => update((prev) => addId(prev, id)), keep);
+    else foldMotion.open(() => update((prev) => removeIds(prev, [id])));
+  }
+
+  /** 줄 펼침(As-is 묶음의 줄 · To-be 섹션의 글) - 점 · → · ← */
+  function setLinesOpen(kind: "group" | "node", id: number, isOpening: boolean) {
+    const opened = kind === "group" ? openGroups : openNodes;
+    const update = kind === "group" ? setOpenGroups : setOpenNodes;
+    if (opened.has(id) === isOpening) return;
+    if (isOpening) foldMotion.open(() => update((prev) => addId(prev, id)));
+    else foldMotion.close(`[data-testid="assign-${kind}-${id}"]`, "block", () => update((prev) => removeIds(prev, [id])));
+  }
+
+  /** 그 묶음으로 간다 - 접힌 윗묶음 · 문서 안이면 펼쳐 보이게 하고(커서 묶음은 접힌 곳 안이어도 남지만 어디인지 보이게), 그 아래도 끝까지 편다(P3) */
   function moveTo(groupId: number) {
     const entry = entryById.get(groupId);
     if (entry !== undefined) {
       const folds = revealInFolds({ groups: foldedGroups, documents: foldedAsisDocuments }, asisShape, groupId, entry.document.id);
-      setFoldedGroups(folds.groups);
-      setFoldedAsisDocuments(folds.documents);
+      const groups = unfoldSubtree(folds.groups, groupId, readGroupParent);
+      if (groups !== foldedGroups || folds.documents !== foldedAsisDocuments) {
+        foldMotion.open(() => {
+          setFoldedGroups(groups);
+          setFoldedAsisDocuments(folds.documents);
+        });
+      }
     }
     setPick(pickGroup(groupId));
     setScrollTo(scrollToGroup(groupId));
@@ -333,6 +375,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   // 행(memo)에 내려가는 처리기는 늘 같은 함수다 - 커서를 옮길 때 바뀐 행만 다시 그린다
   const handleGroupClick = useLatestCallback((groupId: number, mods: ClickMods) => {
     setRepeating(false);
+    // 그냥 누르기만 아래를 편다 - Shift · Ctrl은 고름을 넓히는 중이라 줄 차례를 바꾸지 않는다
+    if (!mods.shift && !mods.ctrl) unfoldUnderGroup(groupId, true);
     setPick((prev) => clickGroup(prev, order, groupId, mods));
   });
   const handleLineClick = useLatestCallback((groupId: number, lineId: number, mods: ClickMods) => {
@@ -341,12 +385,16 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     setRepeating(false);
     setPick((prev) => clickLine(prev, groupId, lineOrder, lineId, mods));
   });
-  const handleToggleGroup = useLatestCallback((groupId: number) => setOpenGroups((prev) => toggleId(prev, groupId)));
-  const handleToggleNode = useLatestCallback((nodeId: number) => setOpenNodes((prev) => toggleId(prev, nodeId)));
-  const handleToggleDocument = useLatestCallback((documentId: number) => setClosedDocuments((prev) => toggleId(prev, documentId)));
-  const handleFoldGroup = useLatestCallback((groupId: number) => setFoldedGroups((prev) => toggleId(prev, groupId)));
-  const handleFoldAsisDocument = useLatestCallback((documentId: number) => setFoldedAsisDocuments((prev) => toggleId(prev, documentId)));
-  const handleFoldNode = useLatestCallback((nodeId: number) => setFoldedNodes((prev) => toggleId(prev, nodeId)));
+  const handleToggleGroup = useLatestCallback((groupId: number) => setLinesOpen("group", groupId, !openGroups.has(groupId)));
+  const handleToggleNode = useLatestCallback((nodeId: number) => setLinesOpen("node", nodeId, !openNodes.has(nodeId)));
+  const handleToggleDocument = useLatestCallback((documentId: number) =>
+    setFolded(closedDocuments, setClosedDocuments, documentId, !closedDocuments.has(documentId), `[data-testid="assign-tobe-doc-${documentId}"]`),
+  );
+  const handleFoldGroup = useLatestCallback((groupId: number) => setFolded(foldedGroups, setFoldedGroups, groupId, !foldedGroups.has(groupId), `[data-testid="assign-group-${groupId}"]`, ASIS_KEPT_ROW));
+  const handleFoldAsisDocument = useLatestCallback((documentId: number) =>
+    setFolded(foldedAsisDocuments, setFoldedAsisDocuments, documentId, !foldedAsisDocuments.has(documentId), `[data-testid="assign-doc-${documentId}"]`, ASIS_KEPT_ROW),
+  );
+  const handleFoldNode = useLatestCallback((nodeId: number) => setFolded(foldedNodes, setFoldedNodes, nodeId, !foldedNodes.has(nodeId), `[data-testid="assign-node-${nodeId}"]`));
 
   /** 보낸다 - 화면은 응답을 기다리지 않는다(칩은 줄 선 명령에서, 커서는 여기서 바로) */
   function send(to: readonly SourceRef[], targets: readonly TargetInput[], mode: "set" | "add", origin: MappingOrigin = "human"): boolean {
@@ -456,6 +504,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     setPickedNodeId(nodeId);
     setPickedFor(pick.cursor);
     setNodeKeysPick(rawPick);
+    unfoldUnderNode(nodeId);
   });
 
   // 바닥 시트 Match의 섹션을 눌렀다 - To-be Tree에서 그 마디가 보이게 펼치고 골라 그리로 굴린다
@@ -507,7 +556,10 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       case "move_prev": {
         const next = moveCursor(pick, order, hit.id === "move_next" ? 1 : -1);
         setPick(next);
-        if (next.cursor !== null) setScrollTo(scrollToGroup(next.cursor));
+        if (next.cursor !== null) {
+          unfoldUnderGroup(next.cursor, !event.repeat);
+          setScrollTo(scrollToGroup(next.cursor));
+        }
         break;
       }
       case "extend_next":
@@ -521,14 +573,12 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       case "close_lines": {
         // → 펼치기 · ← 접기 - 방금 누른 To-be 마디의 글, 아니면 커서 묶음의 줄. 이미 그 상태면 그대로
         const isOpening = hit.id === "open_lines";
-        const setOpen = (prev: ReadonlySet<number>, id: number) => (prev.has(id) === isOpening ? prev : toggleId(prev, id));
         const nodeId = nodeKeysPick === rawPick ? pickedNodeId : null;
         if (nodeId !== null) {
-          setOpenNodes((prev) => setOpen(prev, nodeId));
+          setLinesOpen("node", nodeId, isOpening);
           break;
         }
-        const groupId = pick.cursor;
-        if (groupId !== null) setOpenGroups((prev) => setOpen(prev, groupId));
+        if (pick.cursor !== null) setLinesOpen("group", pick.cursor, isOpening);
         break;
       }
       case "assign":

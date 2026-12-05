@@ -268,7 +268,8 @@ export async function run() {
       check("a document after the first has the band before its head", await page.locator(`[data-testid="assign-doc-${asis[1].id}"]`).evaluate((head) => head.previousElementSibling?.classList.contains("tree-gap") === true));
 
       await page.locator(`[data-testid="assign-group-${groups["7.2"].id}-fold"]`).click();
-      check("the chevron of 7.2 folds 7.2.1 away", (await rowOf(groups["7.2.1"].id).count()) === 0);
+      // 접기는 닫히는 움직임(약 0.16초, P3) 뒤에 줄이 빠진다 - 빠질 때까지 다시 읽는다
+      check("the chevron of 7.2 folds 7.2.1 away", (await readUntil(() => rowOf(groups["7.2.1"].id).count(), (n) => n === 0)) === 0);
       await page.locator(`[data-testid="assign-group-${groups["7.2"].id}-fold"]`).click();
       await rowOf(groups["7.2.1"].id).waitFor({ timeout: T });
 
@@ -277,13 +278,58 @@ export async function run() {
       await wait(page, `assign-group-${groups["7.3"].id}-lines`);
       check("→ opens the lines of the cursor group", true);
       await page.keyboard.press("ArrowLeft");
-      check("← closes them", (await page.locator(`[data-testid="assign-group-${groups["7.3"].id}-lines"]`).count()) === 0);
+      check("← closes them", (await readUntil(() => page.locator(`[data-testid="assign-group-${groups["7.3"].id}-lines"]`).count(), (n) => n === 0)) === 0);
 
       await page.locator('[data-testid="assign-asis-lines"]').click();
       check("1L turns both trees to one line and is kept", (await page.evaluate(() => document.documentElement.getAttribute("data-tree-lines"))) === "1" && (await page.locator('[data-testid="assign-tobe-lines"]').innerText()) === "1L");
       await takeShot("assign-tree-rows-1l.png");
       await page.locator('[data-testid="assign-tobe-lines"]').click();
       check("2L brings two lines back", (await page.evaluate(() => window.localStorage.getItem("sopa.treeLines"))) === "2");
+    });
+  });
+
+  // 고르면 끝까지 펼침(P3): 접힌 부모를 누르면 손자까지 보이고 다른 가지는 그대로 - As-is 7.2(7.4는 접힌 채), To-be SOP의 Procedures › Procedure 1 › Leveling
+  await runStep("assign: picking a folded row unfolds everything under it, other branches stay folded", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, groups }) => {
+      const tobe = (await json(await callApi(page, "GET", `/bundles/${bundleId}/tobe`))).documents;
+      const sop = tobe.find((document) => document.doc_no === "SOP-QA-0101");
+      const sections = (sop?.nodes ?? []).filter((node) => node.level !== "line");
+      const byId = new Map(sections.map((node) => [node.id, node]));
+      const leveling = sections.find((node) => node.title === "Leveling");
+      const procedure = byId.get(leveling?.parent_id);
+      const procedures = byId.get(procedure?.parent_id);
+      const relationships = sections.find((node) => node.title === "Document Relationships");
+      const related = sections.find((node) => node.parent_id === relationships?.id);
+      check("the synthetic SOP has Procedures › Procedure 1 › Leveling and another branch with a section", procedures !== undefined && related !== undefined, JSON.stringify({ leveling: leveling?.id, procedure: procedure?.id, procedures: procedures?.id, related: related?.id }));
+      if (procedures === undefined || related === undefined) return;
+      await openAssign(page, bundleId);
+      const groupRow = (groupId) => page.locator(`[data-testid="assign-group-${groupId}"]`);
+      const nodeRow = (nodeId) => page.locator(`[data-testid="assign-node-${nodeId}"]`);
+      // 접기는 닫히는 움직임 뒤에 줄이 빠진다
+      const isGone = async (row) => (await readUntil(() => row.count(), (n) => n === 0)) === 0;
+
+      await page.locator(`[data-testid="assign-group-${groups["7.2"].id}-fold"]`).click();
+      await page.locator(`[data-testid="assign-group-${groups["7.4"].id}-fold"]`).click();
+      check("the chevrons fold 7.2.1 and 7.4.1 away", (await isGone(groupRow(groups["7.2.1"].id))) && (await isGone(groupRow(groups["7.4.1"].id))));
+      await clickGroup(page, groups["7.2"].id);
+      await groupRow(groups["7.2.1"].id).waitFor({ timeout: T });
+      check(
+        "picking the folded 7.2 shows 7.2.1, the folded 7.4 stays as it was",
+        (await groupRow(groups["7.4.1"].id).count()) === 0 && (await page.locator(`[data-testid="assign-group-${groups["7.4"].id}-fold"]`).getAttribute("aria-expanded")) === "false",
+      );
+
+      await page.locator(`[data-testid="assign-node-${procedure.id}-fold"]`).click();
+      check("the chevron of Procedure 1 folds Leveling away", await isGone(nodeRow(leveling.id)));
+      await page.locator(`[data-testid="assign-node-${procedures.id}-fold"]`).click();
+      await page.locator(`[data-testid="assign-node-${relationships.id}-fold"]`).click();
+      check("the chevrons fold Procedures and the other branch", (await isGone(nodeRow(procedure.id))) && (await isGone(nodeRow(related.id))));
+      await clickNode(page, procedures.id);
+      await nodeRow(leveling.id).waitFor({ timeout: T });
+      check("picking the folded Procedures shows down to its grandchild Leveling", (await nodeRow(procedure.id).count()) === 1 && (await nodeRow(procedures.id).getAttribute("data-picked")) === "");
+      check("the other branch stays folded", (await nodeRow(related.id).count()) === 0);
+      // 사람이 다시 접으면 다시 고를 때까지 접힌 채다
+      await page.locator(`[data-testid="assign-node-${procedures.id}-fold"]`).click();
+      check("folding the picked section again keeps it folded", (await isGone(nodeRow(procedure.id))) && (await nodeRow(procedures.id).getAttribute("data-picked")) === "");
     });
   });
 

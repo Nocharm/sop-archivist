@@ -93,7 +93,7 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
           tools={<TreeLinesSwitch testId="assign-tobe-lines" />}
         />
       </header>
-      <div className="asg-col-body" role="listbox" aria-label={t("assign.tobe.title")} tabIndex={0} data-testid="assign-tobe-list" data-hv-pane="tobe"
+      <div className="asg-col-body" role="listbox" aria-label={t("assign.tobe.title")} tabIndex={0} data-testid="assign-tobe-list" data-hv-pane="tobe" data-fold-motion
         {...tip.handlers}
         onDoubleClick={(event) => {
           if (isRowDoubleClick(event.target, ".asg-node")) onOpenPreview();
@@ -277,14 +277,14 @@ function NodeLines({ nodeId, documentId, depth, t }: { nodeId: number; documentI
   if (loaded.data === null) {
     if (loaded.error !== null) return <LoadError error={loaded.error} onRetry={loaded.reload} testId={`assign-node-${nodeId}-lines-error`} compact />;
     return (
-      <div className="asg-node-lines" style={indent} data-testid={`assign-node-${nodeId}-lines-loading`}>
+      <div className="asg-node-lines" style={indent} data-tree-block data-testid={`assign-node-${nodeId}-lines-loading`}>
         <span className="sk h-3.5 w-3/4" aria-hidden />
       </div>
     );
   }
   const lines = loaded.data.lines.filter((line) => line.text !== "");
   return (
-    <div className="asg-node-lines" style={indent} data-testid={`assign-node-${nodeId}-lines`}>
+    <div className="asg-node-lines" style={indent} data-tree-block data-testid={`assign-node-${nodeId}-lines`}>
       {lines.length === 0 ? <p className="text-ink-3">{t("assign.tobe.noText")}</p> : lines.map((line) => (
             <p key={line.id}>
               <IconText text={line.text} tokens={line.icon_tokens} documentId={documentId} />

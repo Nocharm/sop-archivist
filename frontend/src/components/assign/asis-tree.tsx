@@ -159,7 +159,7 @@ export function AsisTree(props: AsisTreeProps) {
           }
         />
       </header>
-      <div className="asg-col-body" role="listbox" aria-multiselectable="true" aria-label={t("assign.asis.title")} tabIndex={0} data-testid="assign-asis-list" data-hv-pane="asis"
+      <div className="asg-col-body" role="listbox" aria-multiselectable="true" aria-label={t("assign.asis.title")} tabIndex={0} data-testid="assign-asis-list" data-hv-pane="asis" data-fold-motion
         {...tip.handlers}
         onDoubleClick={(event) => {
           if (isRowDoubleClick(event.target, ".asg-group, .asg-line")) props.onOpenPreview();
@@ -270,7 +270,7 @@ function EditMenu({ menu, label, onClose, children }: { menu: OpenMenu; label: s
 function UngroupedBlock({ document, canEdit, t, onMenu }: { document: AsisDocument; canEdit: boolean; t: TFunc; onMenu: (menu: OpenMenu) => void }) {
   const lines = document.ungrouped_lines ?? [];
   return (
-    <div className="asg-lines" data-testid={`assign-doc-${document.id}-ungrouped`}>
+    <div className="asg-lines" data-tree-block data-testid={`assign-doc-${document.id}-ungrouped`}>
       <div className="text-xs text-ink-3">{t("assign.edit.ungrouped", { n: lines.length })}</div>
       {lines.map((line) => (
         <HiddenLineRow key={line.id} line={line} subject={{ kind: "line", document, group: null, line }} canEdit={canEdit} t={t} onMenu={onMenu} />
@@ -488,7 +488,7 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
         }
       />
       {isOpen && (
-        <div className="asg-lines" style={{ "--d": depth } as CSSProperties} data-testid={`assign-group-${group.id}-lines`}>
+        <div className="asg-lines" style={{ "--d": depth } as CSSProperties} data-tree-block data-testid={`assign-group-${group.id}-lines`}>
           {listLineRows(group.lines, document.tables).map((row) =>
             row.type === "table" ? (
               <TableHeadRow key={`t${row.table.index}`} table={row.table} subject={{ kind: "table", document, table: row.table }} canEdit={canEdit} t={t} onMenu={onMenu} />
