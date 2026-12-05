@@ -10,6 +10,8 @@ import {
   getEdgeScrollDir,
   hasPassedThreshold,
   isBoxDragActive,
+  isModifierSelectPress,
+  preventModifierSelect,
   isPressForConfig,
   pickUnderPoint,
   type BoxDragConfig,
@@ -19,11 +21,34 @@ import {
 } from "@/lib/box-drag";
 
 describe("drag decisions", () => {
-  const press = { button: 0, altKey: false, ctrlKey: false, metaKey: false, pointerType: "mouse" };
+  const press = { button: 0, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, pointerType: "mouse" };
   it("canStartDrag: only a plain left mouse press outside guarded children", () => {
     expect(canStartDrag(press, false)).toBe(true);
-    for (const bad of [{ button: 2 }, { ctrlKey: true }, { metaKey: true }, { altKey: true }, { pointerType: "touch" }]) expect(canStartDrag({ ...press, ...bad }, false)).toBe(false);
+    for (const bad of [{ button: 2 }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { pointerType: "touch" }]) expect(canStartDrag({ ...press, ...bad }, false)).toBe(false);
     expect(canStartDrag(press, true)).toBe(false);
+  });
+  it("preventModifierSelect: a Shift press on a Tree row stops the native range paint and focuses the list; a plain press is left alone", () => {
+    const list = document.createElement("div");
+    list.tabIndex = 0;
+    const row = document.createElement("div");
+    list.append(row);
+    document.body.append(list);
+    const make = (shiftKey: boolean) => ({ button: 0, altKey: false, ctrlKey: false, metaKey: false, shiftKey, currentTarget: row, preventDefault: vi.fn() });
+    const plain = make(false);
+    preventModifierSelect(plain);
+    expect(plain.preventDefault).not.toHaveBeenCalled();
+    const shifted = make(true);
+    preventModifierSelect(shifted);
+    expect(shifted.preventDefault).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(list);
+    list.remove();
+  });
+
+  it("isModifierSelectPress: Shift, Ctrl and Cmd presses are selection presses; Alt (text scratch) and plain presses are not", () => {
+    expect(isModifierSelectPress(press)).toBe(false);
+    for (const on of [{ shiftKey: true }, { ctrlKey: true }, { metaKey: true }]) expect(isModifierSelectPress({ ...press, ...on })).toBe(true);
+    expect(isModifierSelectPress({ ...press, shiftKey: true, altKey: true })).toBe(false);
+    expect(isModifierSelectPress({ ...press, shiftKey: true, button: 2 })).toBe(false);
   });
   it("hasPassedThreshold: a drag from 4px of travel", () => {
     expect([hasPassedThreshold(3.9, 0), hasPassedThreshold(4, 0), hasPassedThreshold(3, 3)]).toEqual([false, true, true]);
@@ -115,6 +140,23 @@ describe("attachBoxDrag", () => {
     html.removeAttribute("data-box-select");
   });
 
+  it("a Shift press never starts a drag and blocks text selection until the press ends; a plain press does not block", () => {
+    const pick = vi.fn((): string | null => "src");
+    attach({ pick });
+    const startSelect = () => {
+      const event = new Event("selectstart", { cancelable: true });
+      document.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    press(box.querySelector("p")!, 10, 10, { shiftKey: true });
+    move(40, 40);
+    expect([pick.mock.calls.length, card(), html.hasAttribute("data-box-drag"), startSelect()]).toEqual([0, null, false, true]);
+    release(40, 40);
+    expect(startSelect()).toBe(false);
+    press(box.querySelector("p")!, 10, 10, { altKey: true, shiftKey: true });
+    expect(startSelect()).toBe(false);
+    release(10, 10);
+  });
   it("a handle press goes only to the handle drag, a press elsewhere only to the whole-box drag", () => {
     expect([isPressForConfig(true, true), isPressForConfig(false, false), isPressForConfig(true, false), isPressForConfig(false, true)]).toEqual([true, true, false, false]);
     const handle = document.createElement("span");
