@@ -267,7 +267,7 @@ export async function run() {
       await chip.hover();
       const tip = page.locator('[data-testid="paper-tip"]');
       await tip.waitFor({ state: "visible", timeout: T });
-      check("hovering the chip says which document, when and who", /WI-QA-0201 was removed on \d{4}-\d{2}-\d{2} \d{2}:\d{2} by qa\.member/.test(await tip.innerText()), await tip.innerText());
+      check("hovering the chip says which document, when and who", /WI-QA-0201 was removed on \d{4}-\d{2}-\d{2} \d{2}:\d{2} by qa\.member, so this group went back to to-do\./.test(await tip.innerText()), await tip.innerText());
       await takeShot("documents-target-removed.png");
 
       // 바닥 시트 Match에도 같은 칩
