@@ -26,6 +26,7 @@ import {
   readSheetHeight,
   SHEET_HEIGHT_MAX,
   SHEET_HEIGHT_MIN,
+  shouldMoveWindow,
   writeSheetHeight,
   type MatchRow,
   type SheetTab,
@@ -68,11 +69,17 @@ export function BottomSheet({ bundleId, revision, asis, entries, entryById, pick
   const [height, setHeight] = useState(readSheetHeight);
   const [resize, setResize] = useState<{ startY: number; moved: boolean } | null>(null);
   const [isDownloading, setDownloading] = useState(false);
+  // 받은 창의 가운데 묶음 - 처음 열 때의 커서, 그 뒤로는 창 밖 묶음으로 옮겼을 때만 바꾼다(창 안에서 움직이면 다시 받지 않는다)
+  const [around, setAround] = useState<number | null>(null);
   const isOpen = isSheetOpen(state);
+  // 렌더 중 상태 맞추기 - 받기 이펙트는 맞춘 열쇠 하나만 본다
+  if (isOpen && around === null && pick.cursor !== null) setAround(pick.cursor);
 
   // As-is 손질도 행을 바꾼다 - 문서마다 마지막 손질 id를 열쇠에 함께 싣는다. 닫혀 있으면 받지 않는다(받아 둔 것은 남아 다시 열면 바로 보인다)
-  const loadKey = isOpen ? `${bundleId}|${revision}|${asis.map((document) => document.last_edit_id ?? 0).join(",")}` : null;
-  const preview = useLoaded((signal) => getExportPreview(bundleId, signal), loadKey, { cacheSize: 2 });
+  const loadKey = isOpen ? `${bundleId}|${revision}|${asis.map((document) => document.last_edit_id ?? 0).join(",")}|${around ?? ""}` : null;
+  const preview = useLoaded((signal) => getExportPreview(bundleId, signal, around ?? undefined), loadKey, { cacheSize: 2 });
+  const loadedSheet = preview.isLoading ? undefined : preview.data?.sheets[0];
+  if (isOpen && loadedSheet !== undefined && shouldMoveWindow(loadedSheet, pick.cursor, around)) setAround(pick.cursor);
 
   const cursorEntry = pick.cursor === null ? undefined : entryById.get(pick.cursor);
   const asisDocument = cursorEntry?.document ?? entries[0]?.document ?? null;

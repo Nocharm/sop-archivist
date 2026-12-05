@@ -130,9 +130,18 @@ export function filterSheetToGroups(sheet: PreviewSheet, groupIds: ReadonlySet<n
   return { ...sheet, rows, total: rows.length };
 }
 
-/** 서버가 시트의 앞부분만 실어 보냈다 - 뒤쪽 문서의 행은 미리보기에 없을 수 있다 */
+/** 서버가 시트의 일부(앞부분 또는 묶음 둘레 창)만 실어 보냈다 - 창 밖 문서의 행은 미리보기에 없다 */
 export function isSheetCut(sheet: PreviewSheet): boolean {
   return sheet.total > sheet.rows.length;
+}
+
+/**
+ * 받은 창을 커서 묶음 둘레로 다시 받을까 - 창이 잘렸고 그 안에 커서 묶음의 행이 없을 때만(창 안에서 움직이면 다시 받지 않는다).
+ * around는 지금 창의 가운데 묶음 - 커서가 이미 그 묶음이면(행이 없는 묶음) 다시 받지 않는다
+ */
+export function shouldMoveWindow(sheet: PreviewSheet, cursor: number | null, around: number | null): boolean {
+  if (cursor === null || cursor === around || !isSheetCut(sheet)) return false;
+  return !sheet.rows.some((row) => row.meta?.group_id === cursor);
 }
 
 export interface MatchTarget {

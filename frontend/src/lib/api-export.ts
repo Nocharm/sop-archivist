@@ -55,12 +55,17 @@ export interface ExportPreview {
   sheets: PreviewSheet[];
 }
 
-function buildVersionQuery(): string {
-  return APP_VERSION ? `?app_version=${encodeURIComponent(APP_VERSION)}` : "";
+function buildVersionQuery(extra: Record<string, string> = {}): string {
+  const params = new URLSearchParams(extra);
+  if (APP_VERSION) params.set("app_version", APP_VERSION);
+  const query = params.toString();
+  return query ? `?${query}` : "";
 }
 
-export function getExportPreview(bundleId: number, signal?: AbortSignal): Promise<ExportPreview> {
-  return apiFetch<ExportPreview>(`/bundles/${bundleId}/export/preview${buildVersionQuery()}`, { signal });
+/** 미리보기 - aroundGroup(배정 화면 바닥 시트)이면 시트마다 그 As-is 묶음의 첫 행을 가운데로 한 500행 창, 없으면 앞 500행(6절) */
+export function getExportPreview(bundleId: number, signal?: AbortSignal, aroundGroup?: number): Promise<ExportPreview> {
+  const extra: Record<string, string> = aroundGroup === undefined ? {} : { around_group: String(aroundGroup) };
+  return apiFetch<ExportPreview>(`/bundles/${bundleId}/export/preview${buildVersionQuery(extra)}`, { signal });
 }
 
 /** 결과 Excel을 받는다 - 이름은 서버가 지은 것(묶음 코드 · Restructuring · KST 시각), 헤더가 없으면 fallbackName */

@@ -68,14 +68,14 @@ const tapSpace = async () => {
   await key("keyup", "Space", " ", 1080);
 };
 
-async function mount() {
+async function mount(pick = pickGroup(101)) {
   await act(async () => {
     root.render(
       createElement(
         LangProvider,
         null,
         createElement(BottomSheet, {
-          bundleId: 7, revision: 3, asis: ASIS, entries: ENTRIES, entryById: ENTRY_BY_ID, pick: pickGroup(101), groups: GROUPS, noSummary: new Set([101]),
+          bundleId: 7, revision: 3, asis: ASIS, entries: ENTRIES, entryById: ENTRY_BY_ID, pick, groups: GROUPS, noSummary: new Set([101]),
           nodeIndex: buildNodeIndex(TOBE), onMoveTo, onShowNode,
         }),
       ),
@@ -86,8 +86,10 @@ async function mount() {
 
 beforeEach(() => {
   host = document.createElement("div");
+  host.className = "asg-board";
   document.body.appendChild(host);
   root = createRoot(host);
+  api.getExportPreview.mockClear();
   api.getExportPreview.mockResolvedValue(PREVIEW);
   onMoveTo.mockReset();
   onShowNode.mockReset();
@@ -150,6 +152,32 @@ describe("BottomSheet keys", () => {
 
     expect(find("assign-sheet")).toBeNull();
     input.remove();
+  });
+});
+
+describe("BottomSheet rows window", () => {
+  it("asks the preview around the cursor group", async () => {
+    await mount();
+    await tapSpace();
+    await flush();
+
+    expect(api.getExportPreview).toHaveBeenCalledTimes(1);
+    expect(api.getExportPreview.mock.calls[0][2]).toBe(101);
+  });
+
+  it("asks again only when the cursor leaves a cut window", async () => {
+    // 서버가 101의 행만 실은 잘린 창 - 102로 옮기면 102 둘레를 다시 받는다
+    api.getExportPreview.mockResolvedValue({ ...PREVIEW, sheets: [{ ...PREVIEW.sheets[0], rows: [previewRow(101, "Preparation")], total: 900 }] });
+    await mount();
+    await tapSpace();
+    await flush();
+    await mount(pickGroup(101));
+    await flush();
+    expect(api.getExportPreview).toHaveBeenCalledTimes(1);
+
+    await mount(pickGroup(102));
+    await flush();
+    expect(api.getExportPreview.mock.calls.map((call) => call[2])).toEqual([101, 102]);
   });
 });
 

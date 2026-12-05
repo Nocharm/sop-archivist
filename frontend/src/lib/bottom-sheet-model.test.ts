@@ -14,6 +14,7 @@ import {
   findSheetKey,
   isSheetCut,
   isSheetOpen,
+  shouldMoveWindow,
   listDocumentGroupIds,
   readDragHeight,
   revealTobeNode,
@@ -146,6 +147,16 @@ describe("result rows of one document", () => {
     expect(shown.rows.map((item) => item.cells[0])).toEqual(["b", "b2"]);
     expect(shown.total).toBe(2);
     expect(isSheetCut(shown)).toBe(false);
+  });
+
+  it("asks for a new window only when the cut sheet lacks the cursor group", () => {
+    const cut = { ...SHEET, total: 900 };
+
+    expect(shouldMoveWindow(cut, 7, 2)).toBe(true);
+    expect(shouldMoveWindow(cut, 2, 1)).toBe(false); // 창 안
+    expect(shouldMoveWindow(cut, 7, 7)).toBe(false); // 이미 그 묶음 둘레(행이 없는 묶음)
+    expect(shouldMoveWindow(SHEET, 7, 2)).toBe(false); // 다 실렸다
+    expect(shouldMoveWindow(cut, null, 2)).toBe(false);
   });
 
   it("knows when the server sent only the first rows", () => {
