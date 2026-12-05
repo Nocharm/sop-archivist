@@ -514,9 +514,14 @@ export interface PendingPick {
   targets: readonly TargetInput[];
 }
 
+/** 그 대상 자신의 행에서 온 대상인가(물려받지 않았다) - 줄 칩의 "from group"(readInherited)과 선의 시작 줄(link-lines.listSentOrigins)이 같은 읽기를 쓴다 */
+export function hasOwnTargets(targets: readonly ResolvedTarget[], own: "group" | "line"): boolean {
+  return targets[0]?.via === own;
+}
+
 function readInherited(targets: readonly ResolvedTarget[], own: "group" | "line"): "document" | "group" | null {
   const via = targets[0]?.via;
-  if (via === undefined || via === own) return null;
+  if (via === undefined || hasOwnTargets(targets, own)) return null;
   return via === "document" ? "document" : "group";
 }
 

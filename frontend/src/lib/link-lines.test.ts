@@ -10,7 +10,10 @@ import {
   buildTobeShown,
   findTobeAnchor,
   getAnchorKey,
+  getAsisAnchorKey,
+  selectAsisAnchor,
   selectTobeAnchor,
+  listSentOrigins,
   listHoverEnds,
   listSentNodeIds,
   parseAnchorKey,
@@ -38,7 +41,9 @@ const INDEX = buildNodeIndex([WI, SOP]);
 const ALL_ROWS = buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "", closedDocuments: new Set() });
 const SHOWN = buildTobeShown(ALL_ROWS, false);
 
-const target = (node_id: number | null, kind: ResolvedTarget["kind"] = "node"): ResolvedTarget => ({ kind, node_id, via: "group", mapping_id: 1 });
+const target = (node_id: number | null, kind: ResolvedTarget["kind"] = "node", via: ResolvedTarget["via"] = "group"): ResolvedTarget => ({ kind, node_id, via, mapping_id: 1 });
+const own = (node_id: number): ResolvedTarget => target(node_id, "node", "line");
+const G7 = { kind: "group", id: 7 } as const;
 const state = (id: number, name: GroupState["state"], targets: ResolvedTarget[] = [], line_targets: GroupState["line_targets"] = null): GroupState => ({ id, document_id: 1, state: name, targets, line_targets });
 const cands = (...ids: number[]): RecommendCandidate[] => ids.map((node_id) => ({ node_id, basis: ["text"] }));
 const plan = (extra: Partial<Parameters<typeof planTobeLinks>[0]> = {}) =>
@@ -51,6 +56,42 @@ describe("listSentNodeIds", () => {
     expect(listSentNodeIds(state(7, "assigned", [target(null, "deleted")]))).toEqual([]);
     expect(listSentNodeIds(state(7, "split", [target(3)], { "1": [target(6)], "2": [target(3)] }))).toEqual([6, 3]);
     expect(listSentNodeIds(state(7, "empty", [target(3)]))).toEqual([]);
+  });
+});
+
+describe("listSentOrigins (P8)", () => {
+  // 묶음 7 → 3, 줄 21은 묶음을 따르고(via group), 줄 22는 자기 대상 6(via line), 줄 23은 자기 대상 3(묶음과 같은 마디)
+  const split = state(7, "split", [target(3)], { "21": [target(3)], "22": [own(6)], "23": [own(3)] });
+
+  it("starts a line of its own at that line and the group's target at the group row, one start per section", () => {
+    expect(listSentOrigins(split, true)).toEqual([{ nodeId: 3, origin: G7 }, { nodeId: 6, origin: { kind: "line", id: 22 } }]);
+  });
+
+  it("starts everything at the group row while the group's lines are folded", () => {
+    expect(listSentOrigins(split, false)).toEqual([{ nodeId: 3, origin: G7 }, { nodeId: 6, origin: G7 }]);
+  });
+
+  it("reads lines with no per-line answer, inherited lines and empty groups as the group's", () => {
+    expect(listSentOrigins(state(7, "assigned", [target(3, "node", "document")]), true)).toEqual([{ nodeId: 3, origin: G7 }]);
+    expect(listSentOrigins(state(7, "assigned", [], { "21": [own(6)], "22": [own(6)] }), true)).toEqual([{ nodeId: 6, origin: { kind: "line", id: 21 } }, { nodeId: 6, origin: { kind: "line", id: 22 } }]);
+    expect(listSentOrigins(state(7, "empty", [target(3)]), true)).toEqual([]);
+    expect(listSentOrigins(undefined, true)).toEqual([]);
+  });
+
+  it("keys and selects a start row by the As-is testid", () => {
+    expect([getAsisAnchorKey(G7), getAsisAnchorKey({ kind: "line", id: 22 })]).toEqual(["g7", "l22"]);
+    expect([selectAsisAnchor(G7), selectAsisAnchor({ kind: "line", id: 22 })]).toEqual(['[data-testid="assign-group-7"]', '[data-testid="assign-line-22"]']);
+  });
+
+  it("plans the sent, hover and suggestion ends from the same start rule", () => {
+    const view = plan({ state: split, candidates: cands(6, 11), openGroups: new Set([7]) });
+    expect(view.ends.map((end) => [end.kind, getAsisAnchorKey(end.origin), end.anchor.id])).toEqual([["to", "g7", 3], ["to", "l22", 6], ["sug", "g7", 11]]);
+    expect(plan({ state: split }).ends.map((end) => [end.kind, getAsisAnchorKey(end.origin), end.anchor.id])).toEqual([["to", "g7", 3], ["to", "g7", 6]]);
+    const hover = state(8, "split", [target(3)], { "31": [target(3)], "32": [own(10)] });
+    expect(listHoverEnds(8, view, hover, INDEX, SHOWN, new Set([8])).map((end) => [getAsisAnchorKey(end.origin), end.anchor.id])).toEqual([["g8", 3], ["l32", 10]]);
+    // 접혀서 같은 윗마디(Chapter 1)에 닿으면 묶음 줄 하나로
+    const folded = buildTobeShown(buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "", closedDocuments: new Set(), foldedNodes: new Set([1]) }), false);
+    expect(plan({ state: state(7, "split", [target(3)], { "21": [target(3)], "22": [own(2)] }), shown: folded, openGroups: new Set([7]) }).ends.map((end) => [getAsisAnchorKey(end.origin), end.anchor.id])).toEqual([["g7", 1]]);
   });
 });
 
@@ -145,19 +186,19 @@ describe("listHoverEnds", () => {
 
 describe("planLinkPaint", () => {
   const ends: LinkEnd[] = [
-    { kind: "to", groupId: 7, anchor: { kind: "node", id: 3 }, depth: "sub" },
-    { kind: "to", groupId: 7, anchor: { kind: "node", id: 10 }, depth: "top" },
-    { kind: "sug", groupId: 7, anchor: { kind: "node", id: 6 }, depth: "sub" },
-    { kind: "sug", groupId: 7, anchor: { kind: "node", id: 2 }, depth: "sub" },
-    { kind: "hov", groupId: 8, anchor: { kind: "node", id: 11 }, depth: "top" },
+    { kind: "to", groupId: 7, origin: { kind: "group", id: 7 }, anchor: { kind: "node", id: 3 }, depth: "sub" },
+    { kind: "to", groupId: 7, origin: { kind: "group", id: 7 }, anchor: { kind: "node", id: 10 }, depth: "top" },
+    { kind: "sug", groupId: 7, origin: { kind: "group", id: 7 }, anchor: { kind: "node", id: 6 }, depth: "sub" },
+    { kind: "sug", groupId: 7, origin: { kind: "group", id: 7 }, anchor: { kind: "node", id: 2 }, depth: "sub" },
+    { kind: "hov", groupId: 8, origin: { kind: "group", id: 8 }, anchor: { kind: "node", id: 11 }, depth: "top" },
   ];
-  const measure = (origins: [number, number | null][], at: [string, number | null][]): LinkMeasure => ({
-    origins: new Map(origins), ends: new Map(at), asis: { top: 30, bottom: 630 }, tobe: { top: 30, bottom: 630 },
+  const measure = (origins: [number | string, number | null][], at: [string, number | null][]): LinkMeasure => ({
+    origins: new Map(origins.map(([key, y]) => [typeof key === "number" ? `g${key}` : key, y])), ends: new Map(at), asis: { top: 30, bottom: 630 }, tobe: { top: 30, bottom: 630 },
   });
 
   it("draws only the lines whose two ends are on screen and counts the To-be ends above and below (D13)", () => {
     const paint = planLinkPaint(ends, measure([[7, 200], [8, 300]], [["n3", 10], ["n10", 700], ["n6", 250], ["n2", 32], ["n11", 400]]));
-    expect(paint.lines).toEqual([{ kind: "sug", depth: "sub", y1: 200, y2: 250 }, { kind: "hov", depth: "top", y1: 300, y2: 400 }]);
+    expect(paint.lines).toEqual([{ kind: "sug", depth: "sub", from: "g7", to: "n6", y1: 200, y2: 250 }, { kind: "hov", depth: "top", from: "g8", to: "n11", y1: 300, y2: 400 }]);
     expect([paint.up, paint.down]).toEqual([2, 1]);
   });
 
@@ -168,8 +209,8 @@ describe("planLinkPaint", () => {
 
   it("points at the nearest suggestion when no sent section is on that side", () => {
     const suggestions: LinkEnd[] = [
-      { kind: "sug", groupId: 7, anchor: { kind: "node", id: 6 }, depth: "sub" },
-      { kind: "sug", groupId: 7, anchor: { kind: "node", id: 2 }, depth: "sub" },
+      { kind: "sug", groupId: 7, origin: { kind: "group", id: 7 }, anchor: { kind: "node", id: 6 }, depth: "sub" },
+      { kind: "sug", groupId: 7, origin: { kind: "group", id: 7 }, anchor: { kind: "node", id: 2 }, depth: "sub" },
     ];
     const paint = planLinkPaint(suggestions, measure([[7, 200]], [["n6", -300], ["n2", -20]]));
     expect([paint.up, paint.upKey, paint.downKey]).toEqual([2, "n2", null]);
@@ -178,6 +219,19 @@ describe("planLinkPaint", () => {
   it("draws and counts nothing from a cursor row that is off screen, and does not count hover lines", () => {
     expect(planLinkPaint(ends, measure([[7, 900], [8, 300]], [["n3", 100], ["n11", 900]]))).toEqual({ lines: [], up: 0, down: 0, upKey: null, downKey: null, upTone: null, downTone: null });
     expect(planLinkPaint(ends, measure([[7, null], [8, null]], [["n3", 100]])).lines).toEqual([]);
+  });
+
+  it("starts a line's end at its row, falls back to the group row when the line is not drawn, and counts one To-be row once (P8)", () => {
+    const fromLines: LinkEnd[] = [
+      { kind: "to", groupId: 7, origin: G7, anchor: { kind: "node", id: 3 }, depth: "sub" },
+      { kind: "to", groupId: 7, origin: { kind: "line", id: 22 }, anchor: { kind: "node", id: 6 }, depth: "sub" },
+      { kind: "to", groupId: 7, origin: { kind: "line", id: 23 }, anchor: { kind: "node", id: 6 }, depth: "sub" },
+    ];
+    const shown = planLinkPaint(fromLines, measure([[7, 200], ["l22", 240], ["l23", 260]], [["n3", 100], ["n6", 300]]));
+    expect(shown.lines.map((line) => [line.from, line.to, line.y1])).toEqual([["g7", "n3", 200], ["l22", "n6", 240], ["l23", "n6", 260]]);
+    const folded = planLinkPaint(fromLines, measure([[7, 200], ["l22", null], ["l23", null]], [["n3", 100], ["n6", 300]]));
+    expect(folded.lines.map((line) => [line.from, line.to, line.y1])).toEqual([["g7", "n3", 200], ["g7", "n6", 200]]);
+    expect(planLinkPaint(fromLines, measure([[7, 200], ["l22", 240], ["l23", 260]], [["n3", 100], ["n6", 900]])).down).toBe(1);
   });
 
   it("tones ↑ · ↓ like the lines - strong when a sent section is on that side, low for suggestions only, none without a count (P2)", () => {
@@ -214,7 +268,7 @@ describe("link tones and end depth (P2 · P5)", () => {
 
 describe("buildLinkPath", () => {
   it("lays an S curve from the left edge to the right edge of the band", () => {
-    expect(buildLinkPath({ kind: "to", depth: "top", y1: 10, y2: 50 }, 38)).toBe("M0,10.0 C20.9,10.0 17.1,50.0 38,50.0");
+    expect(buildLinkPath({ y1: 10, y2: 50 }, 38)).toBe("M0,10.0 C20.9,10.0 17.1,50.0 38,50.0");
   });
 });
 

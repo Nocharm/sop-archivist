@@ -112,7 +112,7 @@ import { useLoaded } from "@/lib/use-loaded";
 import { useRecommendations } from "@/lib/use-recommendations";
 import { useScrollIntoView, type ScrollTarget } from "@/lib/use-scroll-into-view";
 import { AI_RANK_WAIT_MS, findPointedIndex, isAiRankWaiting, pressSuggestion, readRevealDelay, readShownPointer, stepSuggestion, type SuggestPointer } from "@/lib/suggest-model";
-import { buildAsisTreeShape, listSelectedAncestors, planAsisRows, revealInFolds, unfoldSubtree } from "@/lib/tree-model";
+import { buildAsisTreeShape, listAsisSelectedAncestors, listSelectedAncestors, planAsisRows, revealInFolds, unfoldSubtree } from "@/lib/tree-model";
 import { NO_LINES_OPEN, closeLinesByPerson, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, settleClosing, type LinesOpen } from "@/lib/lines-open";
 
 const NO_CANDIDATES: readonly RecommendCandidate[] = [];
@@ -317,12 +317,13 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   // 추천은 Send 탭 머리 묶음의 것 - 커서 묶음이 그 묶음일 때만 잇는다
   const cursorCandidates = cursorGroupId !== null && headEntry?.group.id === cursorGroupId ? candidates : NO_CANDIDATES;
   const isSearching = search.query !== null;
-  const links = useTobeLinks({ cursorGroupId, cursorKey, state: cursorState, candidates: cursorCandidates, pickedNodeId, pointedNodeId: pointedCandidate?.node_id ?? null, index: nodeIndex, shown: tobeShown, isSearching });
-  // 고른 줄이 하위 항목이면 그 조상 줄에 한 단계 낮은 선택 톤(P5) - As-is는 커서 묶음, To-be는 나무에서 고른 마디. 판정은 tree-model.listSelectedAncestors 하나
-  // (깊이만큼 위로 걷는 값싼 계산 - 행은 참거짓만 받아 바뀐 줄만 다시 그린다)
-  const asisAncestors = listSelectedAncestors(cursorGroupId, (id) => asisShape.parentOf.get(id));
+  // 내용을 펼친 묶음에서는 자기 대상을 가진 줄에서 선이 나간다(P8 link-lines.listSentOrigins)
+  const links = useTobeLinks({ cursorGroupId, cursorKey, state: cursorState, candidates: cursorCandidates, pickedNodeId, pointedNodeId: pointedCandidate?.node_id ?? null, index: nodeIndex, shown: tobeShown, isSearching, openGroups });
+  // 고른 줄이 하위 항목이면 그 조상 줄에 한 단계 낮은 선택 톤(P5) - As-is는 커서 묶음(그 안 줄을 골랐으면 커서 묶음 자신도 - P8), To-be는 나무에서 고른 마디.
+  // 판정은 tree-model.listSelectedAncestors · listAsisSelectedAncestors 하나(깊이만큼 위로 걷는 값싼 계산 - 행은 참거짓만 받아 바뀐 줄만 다시 그린다)
+  const asisAncestors = listAsisSelectedAncestors(cursorGroupId, pick.lines, (id) => asisShape.parentOf.get(id));
   const tobeAncestors = listSelectedAncestors(pickedNodeId, (id) => nodeIndex.get(id)?.node.parent_id);
-  const readHoverEnds = (groupId: number | null) => listHoverEnds(groupId, links, groupId === null ? undefined : view.groups.get(groupId), nodeIndex, tobeShown);
+  const readHoverEnds = (groupId: number | null) => listHoverEnds(groupId, links, groupId === null ? undefined : view.groups.get(groupId), nodeIndex, tobeShown, openGroups);
   const originalSubject = preview.isMounted ? readOriginalPick(pick, entryById) : null;
 
   /** 글쇠로 연 탭 · 도움말은 접힌 칸에서 보이지 않는다 - 칸을 편다 */

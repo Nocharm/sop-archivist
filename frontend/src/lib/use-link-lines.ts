@@ -1,5 +1,5 @@
 // 선 띠의 이펙트 - 두 Tree가 굴러가거나 크기가 바뀌거나 줄이 붙고 빠질 때마다 rAF 한 번에 끝 줄만 잰 뒤(읽기) SVG를 다시 쓴다(쓰기). 펼치기 · 접기가 움직이는 동안은 프레임마다.
-// 수천 줄의 As-is에서도 줄마다 재지 않는다 - 커서 · 호버 묶음의 줄과 그 끝 줄(많아야 대여섯)만 읽는다. 무엇을 잇는지는 lib/link-lines.ts.
+// 수천 줄의 As-is에서도 줄마다 재지 않는다 - 커서 · 호버 묶음의 줄(자기 대상을 가진 내용 줄 포함 - P8)과 그 끝 줄(많아야 대여섯)만 읽는다. 무엇을 잇는지는 lib/link-lines.ts.
 // 마우스를 올린 묶음은 0.12초 머문 뒤에야 선을 긋고(시안 hover 120ms - 머묾은 호버 연결 lib/use-hover-links.ts가 함께 잰다), 커서를 옮기면 To-be Tree를 보낸 곳(없으면 추천 1)으로 굴린다.
 "use client";
 
@@ -8,6 +8,8 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   buildLinkPath,
   getAnchorKey,
+  getAsisAnchorKey,
+  selectAsisAnchor,
   parseAnchorKey,
   planLinkPaint,
   planRowScroll,
@@ -52,10 +54,10 @@ function isSameBadges(a: LinkBadges, b: LinkBadges): boolean {
 }
 
 /** 커서 묶음에 맞춘 To-be 보이기(planTobeLinks) - 받는 값이 그대로면 같은 것을 돌려준다(To-be Tree가 다시 그리지 않게) */
-export function useTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, pointedNodeId, index, shown, isSearching }: TobeLinkInput): TobeLinkView {
+export function useTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, pointedNodeId, index, shown, isSearching, openGroups }: TobeLinkInput): TobeLinkView {
   return useMemo(
-    () => planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, pointedNodeId, index, shown, isSearching }),
-    [cursorGroupId, cursorKey, state, candidates, pickedNodeId, pointedNodeId, index, shown, isSearching],
+    () => planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, pointedNodeId, index, shown, isSearching, openGroups }),
+    [cursorGroupId, cursorKey, state, candidates, pickedNodeId, pointedNodeId, index, shown, isSearching, openGroups],
   );
 }
 
@@ -86,6 +88,9 @@ function writePaths(svg: SVGSVGElement, paint: LinkPaint, width: number, height:
     path.setAttribute("data-kind", line.kind);
     path.setAttribute("data-tone", tone);
     path.setAttribute("data-depth", line.depth);
+    // 선이 실제로 나간 As-is 줄 · 닿은 To-be 줄(P8 - 묶음 줄 g · 자기 대상을 가진 내용 줄 l)
+    path.setAttribute("data-from", line.from);
+    path.setAttribute("data-to", line.to);
     if (tone === "strong") path.setAttribute("data-flow", "");
     const dot = document.createElementNS(SVG_NS, "circle");
     dot.setAttribute("cx", String(width - END_DOT_R));
@@ -111,7 +116,7 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
   const motionUntilRef = useRef(0);
   const paintRef = useRef<() => void>(() => {});
   // 끝 줄 요소 - 끝이 바뀌거나 줄이 붙고 빠질 때만 다시 찾고, 굴리는 프레임에서는 찾아 둔 요소만 잰다(속성 선택자를 프레임마다 돌리지 않는다)
-  const rowsRef = useRef<{ stale: boolean; origins: Map<number, Element | null>; ends: Map<string, Element | null> }>({ stale: true, origins: new Map(), ends: new Map() });
+  const rowsRef = useRef<{ stale: boolean; origins: Map<string, Element | null>; ends: Map<string, Element | null> }>({ stale: true, origins: new Map(), ends: new Map() });
 
   useEffect(() => {
     if (gutter === null) return;
@@ -130,15 +135,19 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
         found.origins = new Map();
         found.ends = new Map();
         for (const end of list) {
-          if (!found.origins.has(end.groupId)) found.origins.set(end.groupId, asis.querySelector(`[data-testid="assign-group-${end.groupId}"]`));
+          // 줄에서 나가는 끝은 그 묶음 줄도 - 줄이 그려지지 않았으면 묶음 줄에서 나간다(planLinkPaint)
+          for (const origin of end.origin.kind === "line" ? [end.origin, { kind: "group" as const, id: end.groupId }] : [end.origin]) {
+            const originKey = getAsisAnchorKey(origin);
+            if (!found.origins.has(originKey)) found.origins.set(originKey, asis.querySelector(selectAsisAnchor(origin)));
+          }
           const key = getAnchorKey(end.anchor);
           if (!found.ends.has(key)) found.ends.set(key, tobe.querySelector(selectTobeAnchor(end.anchor)));
         }
         found.stale = false;
       }
-      const origins = new Map<number, number | null>();
+      const origins = new Map<string, number | null>();
       const at = new Map<string, number | null>();
-      for (const [groupId, el] of found.origins) origins.set(groupId, middleOf(el?.isConnected ? el : null, box.top));
+      for (const [originKey, el] of found.origins) origins.set(originKey, middleOf(el?.isConnected ? el : null, box.top));
       for (const [key, el] of found.ends) at.set(key, middleOf(el?.isConnected ? el : null, box.top));
       const tobeBand: Band = { top: tobeBox.top - box.top, bottom: tobeBox.bottom - box.top };
       const plan = planLinkPaint(list, { origins, ends: at, asis: { top: asisBox.top - box.top, bottom: asisBox.bottom - box.top }, tobe: tobeBand });

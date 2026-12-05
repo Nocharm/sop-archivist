@@ -76,6 +76,15 @@ export function listSelectedAncestors(id: number | null, readParent: (id: number
   return ancestors;
 }
 
+/**
+ * As-is에서 한 단계 낮은 선택 톤을 받을 묶음(P8, 사용자 승인 2026-12-05) - 커서 묶음의 조상, 그리고 커서 묶음 안의 줄을 골랐으면 커서 묶음 자신도
+ * (진한 선택은 고른 줄이 받는다). 묶음 자체를 골랐으면(줄 없음) 조상만
+ */
+export function listAsisSelectedAncestors(cursor: number | null, pickedLines: readonly number[], readParent: (id: number) => number | null | undefined): ReadonlySet<number> {
+  const ancestors = listSelectedAncestors(cursor, readParent);
+  return cursor === null || pickedLines.length === 0 ? ancestors : new Set([cursor, ...ancestors]);
+}
+
 /** 거름 보기의 줄 톤 - match 맞는 줄 · kept 맞지 않지만 남긴 커서 줄 · ancestor 맞는 줄의 위 조상(톤 다운) · opened 누른 "⋯ n hidden"이 편 줄 */
 export type FilterTone = "match" | "kept" | "ancestor" | "opened";
 

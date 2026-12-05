@@ -1088,6 +1088,56 @@ export async function run() {
     );
   });
 
+  // 줄 하나만 다른 섹션으로 보낸 묶음의 선 시작(P8, 사용자 승인 2026-12-05) - 묶음 7.2.1 → 1.2(A), 그 안 줄 하나 → Chapter 3(B). 내용을 펼친 동안 B로 가는 선은
+  // 그 줄에서, A로 가는 선은 묶음 줄에서 나가고(path data-from · data-to, d의 시작 y), 내용을 접으면 B 선도 묶음 줄에서. 줄을 고르면 그 묶음 줄은 조상 톤
+  await runStep("assign: a line sent elsewhere starts its link line at that line, the group's target at the group row, and a picked line tones its group down", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, groups, nodes }) => {
+      await openAssign(page, bundleId);
+      const group = groups["7.2.1"];
+      const lines = group.lines.filter((line) => line.is_content !== false);
+      const [nodeA, nodeB] = [nodes["ch1/1.2"], nodes["ch3"]];
+      check("the synthetic group has two content lines and the WI has 1.2 and Chapter 3", lines.length >= 2 && nodeA !== undefined && nodeB !== undefined, String(lines.length));
+      const pathTo = (nodeId) => page.locator(`[data-testid="assign-links"] path[data-kind="to"][data-to="n${nodeId}"]`);
+      const groupRow = page.locator(`[data-testid="assign-group-${group.id}"]`);
+
+      await clickGroup(page, group.id);
+      await clickNode(page, nodeA);
+      await page.locator('[data-testid="assign-do-assign"]').click();
+      await waitChip(page, group.id, "node");
+      await clickGroup(page, group.id);
+      await page.keyboard.press("ArrowRight");
+      await wait(page, `assign-group-${group.id}-lines`);
+      await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).click();
+      await clickNode(page, nodeB);
+      await page.keyboard.press("Enter");
+      await waitChip(page, group.id, "split");
+      // 묶음을 다시 골라 줄 고름을 푼다(→로 연 내용은 남는다) - 선은 커서 묶음의 것
+      await clickGroup(page, group.id);
+      await pathTo(nodeB).waitFor({ state: "attached", timeout: T });
+      await pathTo(nodeA).waitFor({ state: "attached", timeout: T });
+      const startY = async (nodeId) => Number(/^M0,(-?[\d.]+)/.exec((await pathTo(nodeId).getAttribute("d")) ?? "")?.[1]);
+      const gutter = await page.locator('[data-testid="assign-links"]').boundingBox();
+      const [lineBox, groupBox] = [await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).boundingBox(), await groupRow.boundingBox()];
+      const isInside = (y, box) => gutter !== null && box !== null && Number.isFinite(y) && gutter.y + y >= box.y && gutter.y + y <= box.y + box.height;
+      const [yA, yB] = [await startY(nodeA), await startY(nodeB)];
+      check("the line to Chapter 3 starts inside the row of the line sent there", isInside(yB, lineBox) && (await pathTo(nodeB).getAttribute("data-from")) === `l${lines[1].id}`, JSON.stringify({ yB, lineBox, gutter }));
+      check("the line to 1.2 starts inside the group row", isInside(yA, groupBox) && (await pathTo(nodeA).getAttribute("data-from")) === `g${group.id}`, JSON.stringify({ yA, groupBox, gutter }));
+
+      // 줄 하나를 고르면 묶음 줄은 조상 톤(진한 선택은 그 줄), 묶음을 고르면 다시 커서 톤
+      await page.locator(`[data-testid="assign-line-${lines[0].id}"]`).click();
+      await page.locator(`[data-testid="assign-group-${group.id}"][data-ancestor-of-selected]`).waitFor({ timeout: T });
+      check("a picked line puts its group row in the lower tone and keeps the strong pick itself", (await page.locator(`[data-testid="assign-line-${lines[0].id}"]`).getAttribute("data-selected")) === "");
+      await clickGroup(page, group.id);
+      await page.locator(`[data-testid="assign-group-${group.id}"][data-cursor]:not([data-ancestor-of-selected])`).waitFor({ timeout: T });
+
+      // 내용을 접으면 줄이 없으니 Chapter 3 선도 묶음 줄에서 - 같은 두 끝의 선은 하나
+      await page.keyboard.press("ArrowLeft");
+      await page.locator(`[data-testid="assign-group-${group.id}-lines"]`).waitFor({ state: "detached", timeout: T });
+      await page.locator(`[data-testid="assign-links"] path[data-to="n${nodeB}"][data-from="g${group.id}"]`).waitFor({ state: "attached", timeout: T });
+      check("with the lines folded the line to Chapter 3 starts at the group row, once", (await pathTo(nodeB).count()) === 1);
+    });
+  });
+
   // 고른 하위 줄의 조상 톤(P5) - 읽기만 한다(시드 영어 묶음, 고르기는 저장하지 않는다): As-is 커서 묶음의 앞마디 묶음 · To-be 고른 마디의 윗마디에 data-ancestor-of-selected
   await runStep("assign: picking a sub row puts a lower selection tone on the rows above it", {}, async ({ page }) => {
     const asis = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/asis`))).documents;
