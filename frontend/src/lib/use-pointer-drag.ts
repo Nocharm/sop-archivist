@@ -44,6 +44,11 @@ export function usePointerDrag({ isGuarded, onMove, onEnd }: PointerDragOptions)
     onPointerMove(event) {
       const drag = dragRef.current;
       if (drag === null) return;
+      // 단추를 놓았는데 pointerup이 오지 않았다(잡기를 잃었다 - 창 밖에서 놓기 · 다른 창으로 옮기기). 마지막 자리에서 끝낸다
+      if (event.buttons === 0) {
+        end(event, false);
+        return;
+      }
       const dx = event.clientX - drag.x;
       const dy = event.clientY - drag.y;
       if (!drag.moved) {

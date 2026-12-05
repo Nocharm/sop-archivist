@@ -124,6 +124,7 @@ export function useAssignPreview(): AssignPreview {
       if (dock === "side") {
         setPreviewDock("tab");
         setTab("preview");
+        unfoldRight(); // 접힌 칸으로 돌아오면 Preview가 보이지 않는다
         return;
       }
       if (!canDockSide(view.w)) return;

@@ -1207,9 +1207,11 @@ describe("assign board - Preview (D21)", () => {
     await act(async () => setWindowWidth(2240));
     expect(find("assign-preview-side")).not.toBeNull();
 
-    await click("assign-preview-side-toggle"); // 다시 누르면 탭으로
+    await press("BracketRight", "]"); // 칸을 접어 둔 채
+    await click("assign-preview-side-toggle"); // 다시 누르면 탭으로 - 접힌 칸을 편다
     expect(find("assign-preview-side")).toBeNull();
     expect(find("assign-tab-preview")?.getAttribute("aria-selected")).toBe("true");
+    expect(find("assign-panel")?.hasAttribute("data-folded")).toBe(false);
     expect(countPreviews()).toBe(1);
   });
 });
