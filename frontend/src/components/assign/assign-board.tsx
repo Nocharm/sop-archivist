@@ -92,6 +92,7 @@ import { useLeaveGuard } from "@/lib/leave-guard";
 import { useLoaded } from "@/lib/use-loaded";
 import { useRecommendations } from "@/lib/use-recommendations";
 import { useScrollIntoView, type ScrollTarget } from "@/lib/use-scroll-into-view";
+import { findPointedIndex, pressSuggestion, readRevealDelay, readShownPointer, stepSuggestion, type SuggestPointer } from "@/lib/suggest-model";
 import { buildAsisTreeShape, planAsisRows, revealInFolds } from "@/lib/tree-model";
 
 const NO_CANDIDATES: readonly RecommendCandidate[] = [];
@@ -172,6 +173,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [pickedFor, setPickedFor] = useState<number | null>(null);
   // To-be 마디를 누른 때의 As-is 고름 - 고름이 그대로인 동안 → · ←는 그 마디의 글을 여닫는다(아래 마디가 있는 Chapter도). 묶음을 고르거나 옮기면 다시 커서 묶음의 줄
   const [nodeKeysPick, setNodeKeysPick] = useState<PickState | null>(null);
+  // 사람이 가리킨 추천 카드(D20 - 첫 누르기 가리킴, 같은 것 두 번째 보내기). 그 묶음에 매인다 - 나무에서 섹션을 누르면 풀린다
+  const [pointer, setPointer] = useState<SuggestPointer | null>(null);
   const [extraDraft, setExtraDraft] = useState("");
   const [phrasesVersion, setPhrasesVersion] = useState(0);
   const [scrollTo, setScrollTo] = useState<ScrollTarget | null>(startView.scrollTo);
@@ -248,6 +251,13 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   // 나무에서 고른 섹션이 지금 고름의 것인가 - Shift로 넓혀 커서가 옮겨 가도 고를 때의 묶음이 고름 안에 있으면 그렇다
   const pickedForSubject = isPickedForSubject(pick, pickedFor);
   const originalSubject = previewMounted ? readOriginalPick(pick, entryById) : null;
+  // 추천 가리킴(lib/suggest-model.ts) - 머리 묶음이 바뀌면 지난 가리킴을 버린다(그리는 중에 맞춘다). 연결선 · Preview가 따라갈 섹션은
+  // readPointedNodeId(pointer, headGroupId, candidates, pickedForSubject) - 사람이 가리킨 카드, 없으면 Enter가 갈 첫 카드
+  const headGroupId = headEntry?.group.id ?? null;
+  if (pointer !== null && pointer.groupId !== headGroupId) setPointer(null);
+  const armedIndex = findPointedIndex(pointer, headGroupId, candidates);
+  const pointedCandidate = armedIndex === null ? undefined : candidates[armedIndex];
+  const shownPointer = readShownPointer(pointer, headGroupId, candidates, pickedForSubject);
 
   function openTab(tab: RightTab) {
     if (tab === "preview") setPreviewMounted(true);
@@ -351,11 +361,11 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   }
 
   /**
-   * 보낸다 - chosen(숫자 글쇠 · 추천 누르기)이 있으면 그 추천으로. 없으면 지금 고름에서 나무로 고른 섹션, 그다음 첫 추천, 그다음 전에 고른 섹션
+   * 보낸다 - chosen(가리킨 추천 카드 - 기본은 사람이 가리킨 카드)이 있으면 그 추천으로(Also도). 없으면 지금 고름에서 나무로 고른 섹션, 그다음 첫 추천, 그다음 전에 고른 섹션
    * (pickAssignTarget). 추천을 다시 받는 중이면 추천으로는 보내지 않는다(보이는 후보가 낡았을 수 있다). 또 보내기는 늘 고른 섹션이다.
    * advance면 다음 미배정으로 간다(글쇠로 보냈을 때)
    */
-  function assign(mode: "set" | "add", advance: boolean, chosen?: RecommendCandidate) {
+  function assign(mode: "set" | "add", advance: boolean, chosen: RecommendCandidate | undefined = pointedCandidate) {
     if (chosen !== undefined && recommendations.isLoading) return;
     const target =
       chosen !== undefined
@@ -373,6 +383,19 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     if (advance && pick.lines.length === 0) goNextUnassigned(pick.groups.at(-1) ?? pick.cursor, sources);
   }
 
+  /** 추천 카드를 가리킨다 - To-be Tree가 그 마디로 따라간다 */
+  function pointAt(next: SuggestPointer) {
+    setPointer(next);
+    setScrollTo({ selector: `[data-testid="assign-node-${next.nodeId}"]`, block: "nearest" });
+  }
+
+  /** 숫자 글쇠 - 첫 누르기는 가리키고, 가리킨 그 카드를 한 번 더 누르면 보내고 다음 미배정으로(D20). Preview 탭 · 접은 칸에서도 같다(보이지 않는 추천이 바로 가지 않게) */
+  function pressCandidate(index: number) {
+    const press = pressSuggestion(pointer, headGroupId, candidates, index, recommendations.isLoading);
+    if (press.action === "point") pointAt(press.pointer);
+    else if (press.action === "send") assign("set", true, press.candidate);
+  }
+
   const handleMenuAction = useLatestCallback((source: SourceRef, action: SourceAction) => {
     if (action === "clear") enqueue(buildClearCommand([source]));
     else if (action === "deleted" || action === "na") send([source], [{ kind: action }], "set");
@@ -381,6 +404,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   });
 
   const handlePickNode = useLatestCallback((nodeId: number) => {
+    setPointer(null);
     setPickedNodeId(nodeId);
     setPickedFor(pick.cursor);
     setNodeKeysPick(rawPick);
@@ -398,6 +422,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     if (document.querySelector('[aria-modal="true"], .menu') !== null) return;
     const hit = findAssignKey(event);
     if (hit === null) return;
+    // ↑ · ↓는 가리킬 추천이 있을 때만 이 화면의 것이다 - 없으면 브라우저가 칸을 굴린다
+    if ((hit.id === "point_next" || hit.id === "point_prev") && candidates.length === 0) return;
     if (hit.id === "assign" || hit.id === "toggle_open") {
       // Enter · Space - 키보드로 간 단추(포커스 테두리가 보인다)에서는 그 단추의 것이다. 마우스로 누른 뒤 포커스만 남은 단추에서는 화면의 것이고,
       // Space의 keyup이 그 단추를 누르지 않게 포커스를 뗀다
@@ -446,9 +472,13 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         break;
       case "pick_1":
       case "pick_2":
-      case "pick_3": {
-        const candidate = candidates[Number(hit.key) - 1];
-        if (candidate !== undefined) assign("set", true, candidate);
+      case "pick_3":
+        pressCandidate(Number(hit.key) - 1);
+        break;
+      case "point_next":
+      case "point_prev": {
+        const next = stepSuggestion(pointer, headGroupId, candidates, hit.id === "point_next" ? 1 : -1, pickedForSubject, recommendations.isLoading);
+        if (next !== null) pointAt(next);
         break;
       }
       case "also":
@@ -490,6 +520,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     const state = view.groups.get(headEntry.group.id);
     subject = {
       entry: headEntry,
+      state,
       nGroups: pick.groups.length,
       nLines: pick.lines.length,
       rows: source === null ? [] : (view.rowsBySource.get(getSourceKey(source)) ?? []),
@@ -569,7 +600,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               hasDocuments={tobe.length > 0}
               resetKey={`${tobeFilter.join(",")}|${tobeQuery}`}
               counts={nodeCounts}
-              pickedNodeId={pickedNodeId}
+              pickedNodeId={pointedCandidate?.node_id ?? pickedNodeId}
               focusDocumentId={startView.tobeDocumentId}
               openNodes={openNodes}
               foldedNodes={foldedNodes}
@@ -589,7 +620,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
             onTab={openTab}
             canWrite={canWrite}
             canAssign={candidates.length > 0 || pickedNodeId !== null}
-            canAlso={pickAlsoTarget(pickedNodeId, pickedForSubject) !== null}
+            canAlso={pointedCandidate !== undefined || pickAlsoTarget(pickedNodeId, pickedForSubject) !== null}
             onAssign={() => assign("set", false)}
             onAlso={() => assign("add", false)}
             onDeleted={() => send(sources, [{ kind: "deleted" }], "set")}
@@ -610,7 +641,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
                 candidates={candidates}
                 recommendFailed={recommendations.failed}
                 recommendLoading={recommendations.isLoading}
-                enterOnFirst={!pickedForSubject}
+                pointed={shownPointer}
+                armed={armedIndex}
+                revealMs={readRevealDelay(headEntry !== undefined && isSent(headEntry.group.id))}
                 deletedHint={headEntry !== undefined && recommendations.deletedHints.has(headEntry.group.id)}
                 aiPending={recommendations.aiState === "pending"}
                 onDeletedHint={() => send(sources, [{ kind: "deleted" }], "set", "ai")}
@@ -620,7 +653,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
                 canWrite={canWrite}
                 onTobeFilter={setTobeFilter}
                 onExtraDraft={setExtraDraft}
-                onPickCandidate={(candidate) => assign("set", false, candidate)}
+                onPointCandidate={pressCandidate}
+                onSendCandidate={(candidate) => assign("set", true, candidate)}
                 onRemoveTarget={(mappingId) => {
                   if (singleSource !== null) enqueue(buildRemoveTargetCommand(singleSource, view.rowsBySource.get(getSourceKey(singleSource)) ?? [], mappingId));
                 }}

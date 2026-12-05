@@ -33,6 +33,12 @@ export function readShownPointer(pointer: SuggestPointer | null, groupId: number
   return hasTreePick || candidates.length === 0 ? null : 0;
 }
 
+/** 보이는 가리킴의 섹션 - 연결선(U3) · Preview(U7)가 따라갈 값. 가리킨 카드가 없으면 null */
+export function readPointedNodeId(pointer: SuggestPointer | null, groupId: number | null, candidates: readonly RecommendCandidate[], hasTreePick: boolean): number | null {
+  const shown = readShownPointer(pointer, groupId, candidates, hasTreePick);
+  return shown === null ? null : candidates[shown].node_id;
+}
+
 /** 카드 누르기 · 숫자 글쇠 - 가리킨 그 카드면 보내고, 아니면 가리킨다. 추천을 다시 받는 중이면(보이는 카드가 낡았을 수 있다) 아무것도 하지 않는다 */
 export function pressSuggestion(pointer: SuggestPointer | null, groupId: number | null, candidates: readonly RecommendCandidate[], index: number, isLoading: boolean): SuggestPress {
   const candidate = index < SUGGEST_LIMIT ? candidates[index] : undefined;

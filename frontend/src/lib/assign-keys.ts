@@ -3,7 +3,7 @@
 
 export type AssignKeyId =
   | "move_next" | "move_prev" | "extend_next" | "extend_prev" | "toggle_open" | "open_lines" | "close_lines" | "assign" | "pick_1" | "pick_2" | "pick_3"
-  | "also" | "deleted" | "na" | "undo" | "next_unassigned" | "find" | "tab_send" | "tab_preview" | "fold_right" | "help";
+  | "point_next" | "point_prev" | "also" | "deleted" | "na" | "undo" | "next_unassigned" | "find" | "tab_send" | "tab_preview" | "fold_right" | "help";
 
 export interface AssignKey {
   id: AssignKeyId;
@@ -26,6 +26,8 @@ export const ASSIGN_KEYS: readonly AssignKey[] = [
   { id: "pick_1", key: "1", shift: false, labelKey: "assign.key.pick" },
   { id: "pick_2", key: "2", shift: false, labelKey: "assign.key.pick" },
   { id: "pick_3", key: "3", shift: false, labelKey: "assign.key.pick" },
+  { id: "point_prev", key: "arrowup", shift: false, labelKey: "assign.key.point" },
+  { id: "point_next", key: "arrowdown", shift: false, labelKey: "assign.key.point" },
   { id: "also", key: "ctrl+enter", shift: false, labelKey: "assign.key.also" },
   { id: "deleted", key: "d", shift: false, labelKey: "assign.key.deleted" },
   { id: "na", key: "n", shift: false, labelKey: "assign.key.na" },
@@ -102,7 +104,7 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   return target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT";
 }
 
-const KEY_NAMES: Record<string, string> = { enter: "Enter", " ": "Space", arrowright: "→", arrowleft: "←" };
+const KEY_NAMES: Record<string, string> = { enter: "Enter", " ": "Space", arrowright: "→", arrowleft: "←", arrowdown: "↓", arrowup: "↑" };
 
 /** 표의 한 줄을 글쇠 글로 - "J" · "Shift+J" · "Ctrl+Enter" · "?" */
 export function formatKeyPress({ key, shift }: Pick<AssignKey, "key" | "shift">): string {

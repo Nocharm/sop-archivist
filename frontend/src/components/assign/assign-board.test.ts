@@ -525,7 +525,7 @@ describe("AssignBoard", () => {
     expect(saveCalls()[0].ops).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }, { kind: "group", id: 102 }], targets: [{ kind: "node", node_id: 2 }], origin: "human" }]);
   });
 
-  it("without a tree pick Enter and 1 send to the first suggestion as recommended", async () => {
+  it("without a tree pick Enter and 2 twice send to the suggestions as recommended", async () => {
     api.getRecommendations.mockResolvedValue(suggest([4, 2]));
     await mount();
     await click("assign-group-101");
@@ -535,6 +535,8 @@ describe("AssignBoard", () => {
 
     await press("Enter", "Enter");
     await flush();
+    // 숫자 글쇠는 첫 번째가 가리키기, 같은 것 두 번째가 보내기다(사용자 결정 2026-12-05 D20)
+    await press("Digit2", "2");
     await press("Digit2", "2");
 
     expect(saveCalls().map((call) => call.ops[0])).toEqual([
@@ -559,7 +561,8 @@ describe("AssignBoard", () => {
     expect(find("assign-recommend-1-ai")).not.toBeNull();
     expect(find("assign-recommend-deleted")).toBeNull(); // 101에는 삭제 힌트가 없다
 
-    await press("Digit1", "1");
+    await press("Digit1", "1"); // 가리키고(D20)
+    await press("Digit1", "1"); // 보낸다
     await flush();
     expect(cursor()).toBe(102);
     await click("assign-recommend-deleted");
@@ -595,6 +598,7 @@ describe("AssignBoard", () => {
     await mount();
     await click("assign-group-101");
     await flush();
+    await press("Digit1", "1"); // 가리키고(D20)
     await press("Digit1", "1"); // 보내면 revision이 바뀌어 추천을 다시 묻는다
     await flush();
     expect(cursor()).toBe(102);
@@ -603,8 +607,10 @@ describe("AssignBoard", () => {
     expect(find("assign-recommend-1")?.hasAttribute("disabled")).toBe(true);
 
     await press("Digit1", "1");
+    await press("Digit1", "1");
+    await press("ArrowDown", "ArrowDown");
     await press("Enter", "Enter");
-    expect(saveCalls()).toHaveLength(1); // 낡은 후보로는 보내지 않는다
+    expect(saveCalls()).toHaveLength(1); // 낡은 후보로는 가리키지도 보내지도 않는다
 
     await click("assign-node-2");
     await press("Enter", "Enter");
@@ -613,6 +619,70 @@ describe("AssignBoard", () => {
     await act(async () => reload.resolve(suggest([4])));
     await flush();
     expect(find("assign-recommend")?.dataset.loading).toBeUndefined();
+  });
+
+  it("1 points at the first suggestion and the same key again sends it; another number moves the pointer and the tree follows (D20)", async () => {
+    api.getRecommendations.mockResolvedValue(suggest([4, 2]));
+    await mount();
+    await click("assign-group-101");
+    await flush();
+    expect(find("assign-recommend-1")?.dataset.pointed).toBe(""); // 처음엔 1을 가리킨다 - Enter가 갈 곳
+    expect(find("assign-recommend-1")?.dataset.armed).toBeUndefined();
+
+    await press("Digit2", "2");
+    expect(saveCalls()).toHaveLength(0);
+    expect(cursor()).toBe(101);
+    expect(find("assign-recommend-2")?.dataset.armed).toBe("");
+    expect(find("assign-recommend-1")?.dataset.pointed).toBeUndefined();
+    expect(find("assign-node-2")?.dataset.picked).toBe(""); // To-be Tree 마디가 가리킨 섹션을 따라간다
+
+    await press("Digit1", "1"); // 다른 번호 - 가리킴만 옮긴다
+    expect(saveCalls()).toHaveLength(0);
+    expect(find("assign-node-4")?.dataset.picked).toBe("");
+
+    await press("Digit1", "1");
+    expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 4 }], origin: "recommended" }]);
+    expect(cursor()).toBe(102);
+  });
+
+  it("↑ · ↓ point, Enter sends the pointed suggestion, and a card is pointed by its first click and sent by the second", async () => {
+    api.getRecommendations.mockResolvedValue(suggest([4, 2, 1]));
+    await mount();
+    await click("assign-group-101");
+    await flush();
+
+    await press("ArrowDown", "ArrowDown");
+    await press("ArrowDown", "ArrowDown");
+    await press("ArrowUp", "ArrowUp");
+    expect(find("assign-recommend-2")?.dataset.armed).toBe("");
+    expect(find("assign-recommend-2")?.querySelector('[data-testid="assign-recommend-enter"]')).not.toBeNull();
+    expect(saveCalls()).toHaveLength(0);
+
+    await press("Enter", "Enter");
+    expect(saveCalls()[0].ops[0]).toEqual({ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 2 }], origin: "recommended" });
+    expect(cursor()).toBe(102);
+    await flush();
+
+    await click("assign-recommend-3");
+    expect(saveCalls()).toHaveLength(1);
+    expect(find("assign-recommend-3")?.dataset.armed).toBe("");
+    await click("assign-recommend-3");
+    expect(saveCalls()[1].ops[0]).toEqual({ op: "set", sources: [{ kind: "group", id: 102 }], targets: [{ kind: "node", node_id: 1 }], origin: "recommended" });
+    expect(cursor()).toBe(103);
+  });
+
+  it("on the Preview tab the first 1 only points, so a suggestion out of sight is not sent at once", async () => {
+    api.getRecommendations.mockResolvedValue(suggest([4]));
+    await mount();
+    await click("assign-group-101");
+    await flush();
+    await press("KeyO", "o");
+
+    await press("Digit1", "1");
+    expect(saveCalls()).toHaveLength(0);
+    await press("Digit1", "1");
+
+    expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 4 }], origin: "recommended" }]);
   });
 });
 

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { RecommendCandidate } from "./api-assign";
-import { SUGGEST_REVEAL_MS, findPointedIndex, pressSuggestion, readRevealDelay, readShownPointer, stepSuggestion } from "./suggest-model";
+import { SUGGEST_REVEAL_MS, findPointedIndex, pressSuggestion, readPointedNodeId, readRevealDelay, readShownPointer, stepSuggestion } from "./suggest-model";
 
 const cards = (...nodeIds: number[]): RecommendCandidate[] => nodeIds.map((node_id) => ({ node_id, basis: ["text"] }));
 
@@ -12,6 +12,12 @@ describe("pointing at a suggestion (D20)", () => {
     expect(readShownPointer(null, 101, cards(4, 2, 3), true)).toBeNull();
     expect(readShownPointer(null, 101, [], false)).toBeNull();
     expect(readShownPointer({ groupId: 101, nodeId: 2 }, 101, cards(4, 2, 3), true)).toBe(1); // 가리킨 것이 나무 고름보다 나중이다
+  });
+
+  it("names the pointed section for the link lines and Preview", () => {
+    expect(readPointedNodeId(null, 101, cards(4, 2), false)).toBe(4);
+    expect(readPointedNodeId({ groupId: 101, nodeId: 2 }, 101, cards(4, 2), false)).toBe(2);
+    expect(readPointedNodeId(null, 101, cards(4, 2), true)).toBeNull();
   });
 
   it("drops a pointer of another group or of a section that left the list", () => {

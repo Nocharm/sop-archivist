@@ -1,8 +1,9 @@
-// Send 탭의 "지금 대상" 목록 - 고른 As-is 대상 자신의 행마다 대상 라벨 · 덧붙인 사유(고치기) · 지우기. 자기 행이 없고 위에서 물려받았으면 그 대상을
-// 흐리게 보인다. 대상마다의 "바뀌지 않음" 상태 · Compare · Change summary는 renderExtra 자리에 온다(unchanged-box.tsx).
+// Send 탭 인스펙터의 ✓ SENT TO 칸(사용자 결정 2026-12-05 D18) - 고른 As-is 대상 자신의 행마다 보낸 곳 카드(파란 칠 + 왼쪽 막대 + ✓, 저장됨): 경로 · 제목 · 첫 줄,
+// 덧붙인 사유(고치기), 호버하면 × 빼기. 대상마다의 "바뀌지 않음" 상태 · Compare · Change summary는 renderExtra 자리에 온다(unchanged-box.tsx).
+// 자기 행이 없고 위에서 물려받았으면 그 대상을 흐린 칩으로 보인다. 보낸 곳이 없으면 칸을 그리지 않는다(부르는 쪽이 정한다).
 "use client";
 
-import { ArrowRight, X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { StatusChip } from "@/components/assign/status-chip";
@@ -32,14 +33,8 @@ function formatTarget(kind: MappingRow["target_kind"], nodeId: number | null, no
 
 export function TargetList({ rows, inherited, nodeIndex, canWrite, onRemove, onEditExtra, renderExtra }: TargetListProps) {
   const { t } = useI18n();
-  if (rows.length === 0 && inherited.length === 0) {
-    return (
-      <p className="text-xs text-ink-3" data-testid="assign-targets-none">
-        {t("assign.targets.none")}
-      </p>
-    );
-  }
   if (rows.length === 0) {
+    if (inherited.length === 0) return null;
     const via = inherited[0].via === "document" ? "document" : "group";
     return (
       <div className="grid gap-1" data-testid="assign-targets-inherited">
@@ -50,29 +45,37 @@ export function TargetList({ rows, inherited, nodeIndex, canWrite, onRemove, onE
   }
   return (
     <ul className="grid gap-1.5" data-testid="assign-targets">
-      {rows.map((row) => (
-        <li key={row.id} className="asg-target" data-testid={`assign-target-${row.id}`}>
-          <div className="flex min-w-0 items-center gap-1.5">
-            <ArrowRight size={13} strokeWidth={1.5} className="flex-none text-ink-3" aria-hidden />
-            <span className="asg-ellipsis font-medium text-ink" data-testid={`assign-target-${row.id}-label`}>
+      {rows.map((row) => {
+        const node = row.target_kind === "node" && row.target_node_id !== null ? nodeIndex.get(row.target_node_id)?.node : undefined;
+        return (
+          <li key={row.id} className="asg-tcard hover-row" data-kind="sent" data-tone={row.target_kind} data-testid={`assign-target-${row.id}`}>
+            <span className="asg-tcard-n" aria-hidden>
+              <Check size={11} strokeWidth={3} />
+            </span>
+            <span className="asg-tcard-p" data-testid={`assign-target-${row.id}-label`}>
               {formatTarget(row.target_kind, row.target_node_id, nodeIndex, t)}
             </span>
-            <span className="flex-1" />
-            {canWrite && <MorphButton icon={X} label={t("assign.targets.remove")} tone="danger" testId={`assign-target-${row.id}-remove`} onClick={() => onRemove(row.id)} />}
-          </div>
-          <CommitInput
-            value={row.justification_extra}
-            testId={`assign-target-${row.id}-extra`}
-            className="asg-field w-full"
-            placeholder={t("assign.extra.placeholder")}
-            ariaLabel={t("assign.extra.title")}
-            maxLength={JUSTIFICATION_EXTRA_MAX}
-            disabled={!canWrite}
-            onCommit={(text) => onEditExtra(row.id, text)}
-          />
-          {renderExtra?.(row)}
-        </li>
-      ))}
+            <span className="asg-tcard-k row-actions">
+              {canWrite && <MorphButton icon={X} label={t("assign.targets.remove")} tone="danger" testId={`assign-target-${row.id}-remove`} onClick={() => onRemove(row.id)} />}
+            </span>
+            {node !== undefined && node.title !== "" && <span className="asg-tcard-t">{node.title}</span>}
+            {node !== undefined && node.head_text !== "" && <span className="asg-tcard-s">{node.head_text}</span>}
+            <div className="asg-tcard-more">
+              <CommitInput
+                value={row.justification_extra}
+                testId={`assign-target-${row.id}-extra`}
+                className="asg-field w-full"
+                placeholder={t("assign.extra.placeholder")}
+                ariaLabel={t("assign.extra.title")}
+                maxLength={JUSTIFICATION_EXTRA_MAX}
+                disabled={!canWrite}
+                onCommit={(text) => onEditExtra(row.id, text)}
+              />
+              {renderExtra?.(row)}
+            </div>
+          </li>
+        );
+      })}
     </ul>
   );
 }
