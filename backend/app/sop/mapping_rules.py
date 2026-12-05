@@ -101,8 +101,9 @@ _STATES_TO_DO = frozenset({STATE_UNASSIGNED, STATE_PARTIAL})
 
 @dataclass(frozen=True)
 class TargetRemoval:
-    """To-be 문서를 지울 때 함께 지운 매핑의 As-is 대상들 — `document.delete` 기록 한 줄(D25)."""
+    """To-be 문서를 지울 때 함께 지운 매핑의 As-is 대상들 — `document.delete` 기록 한 줄(D25). event_id는 기록 차례(뒤의 쓰기와 견준다)."""
 
+    event_id: int
     keys: frozenset[SourceKey]
     document_name: str
     at: datetime
@@ -110,18 +111,20 @@ class TargetRemoval:
 
 
 def find_target_removal(
-    keys: Iterable[SourceKey], state: str, removals: Sequence[TargetRemoval],
+    keys: Iterable[SourceKey], state: str, removals: Sequence[TargetRemoval], touched: Mapping[SourceKey, int],
     rows_by_source: Mapping[SourceKey, Sequence[MappingRow]],
 ) -> TargetRemoval | None:
     """묶음의 Target removed 까닭(D25) — 묶음이 할 일(unassigned · partial)이고, 그 묶음에 닿는 대상(keys: 묶음 · 그 문서 · 그 안 줄)
-    가운데 To-be 문서를 지우며 행을 잃은 뒤로 제 행이 다시 생기지 않은 것이 있으면 가장 나중의 지우기. 없으면 None.
+    가운데 To-be 문서를 지우며 행을 잃은 뒤로 매핑 쓰기가 한 번도 건드리지 않은(지금 행도 없는) 것이 있으면 가장 나중의 지우기. 없으면 None.
 
-    removals는 오래된 것부터. 새로 보내면(그 대상에 행이 생기거나 묶음이 다른 곳을 물려받아 할 일이 아니게 되면) 사라진다.
+    removals는 오래된 것부터, touched는 대상마다 그것을 건드린 마지막 매핑 쓰기(저장 · 되돌리기 — set · add · clear 모두) 기록 id.
+    지운 뒤 사람이 그 대상을 건드렸으면 그 지우기는 그 대상에 더는 까닭이 아니다 — 새로 보낸 뒤 Clear해도 옛 까닭이 다시 뜨지 않는다.
+    열쇠 단위라 문서째 행을 다시 보내고 비워도 묶음 자신의 행이 잃은 까닭은 남는다.
     """
     if state not in _STATES_TO_DO:
         return None
     lost = [key for key in keys if not rows_by_source.get(key)]
     for removal in reversed(removals):
-        if any(key in removal.keys for key in lost):
+        if any(key in removal.keys and touched.get(key, 0) < removal.event_id for key in lost):
             return removal
     return None

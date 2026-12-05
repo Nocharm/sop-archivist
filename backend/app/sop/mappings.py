@@ -416,34 +416,52 @@ def _build_group_out(view: _GroupView, removal: TargetRemoval | None = None) -> 
     )
 
 
-async def _load_target_removals(session: AsyncSession, bundle_id: int) -> list[TargetRemoval]:
-    """그 묶음에서 To-be 문서를 지우며 매핑을 함께 지운 기록(오래된 것부터) — 묶음의 기록 가운데 문서 지우기만 읽는다(bundle_id 색인)."""
+async def _load_target_removals(session: AsyncSession, bundle_id: int) -> tuple[list[TargetRemoval], dict[SourceKey, int]]:
+    """그 묶음에서 To-be 문서를 지우며 매핑을 함께 지운 기록(오래된 것부터)과, 첫 지우기 뒤 매핑 쓰기(저장 · 되돌리기)가 대상마다 남긴
+    마지막 기록 id — 묶음의 기록만 읽는다(bundle_id 색인). 지우기 기록이 없으면 매핑 쓰기 기록은 읽지 않는다."""
     events = await session.execute(
-        select(BundleEvent.at, BundleEvent.actor, BundleEvent.payload)
+        select(BundleEvent.id, BundleEvent.at, BundleEvent.actor, BundleEvent.payload)
         .where(BundleEvent.bundle_id == bundle_id, BundleEvent.kind == EVENT_DOCUMENT_DELETE)
         .order_by(BundleEvent.id)
     )
-    return [
+    removals = [
         TargetRemoval(
-            keys=frozenset((kind, source_id) for kind, source_id in payload["removed_sources"]),
+            event_id=event_id, keys=frozenset((kind, source_id) for kind, source_id in payload["removed_sources"]),
             document_name=payload.get("document_name", ""), at=at, actor=actor,
         )
-        for at, actor, payload in events
+        for event_id, at, actor, payload in events
         if payload.get("removed_sources")
     ]
+    touched: dict[SourceKey, int] = {}
+    if not removals:
+        return removals, touched
+    writes = await session.execute(
+        select(BundleEvent.id, BundleEvent.payload)
+        .where(
+            BundleEvent.bundle_id == bundle_id, BundleEvent.kind.in_((EVENT_SAVE, EVENT_UNDO)),
+            BundleEvent.id > removals[0].event_id,
+        )
+        .order_by(BundleEvent.id)
+    )
+    for event_id, payload in writes:
+        for kind, source_id in payload.get("sources", ()):
+            touched[(kind, source_id)] = event_id
+    return removals, touched
 
 
 async def _find_target_removals(
     session: AsyncSession, bundle_id: int, views: Sequence[_GroupView], rows: Sequence[Mapping]
 ) -> dict[int, TargetRemoval]:
     """묶음마다 Target removed 까닭(D25) — 판정은 find_target_removal 하나. 묶음에 닿는 대상은 그 묶음 · 그 문서 · 지운 기록에 있는 그 안 줄."""
-    removals = await _load_target_removals(session, bundle_id)
-    if not removals or not views:
+    if not views:
+        return {}
+    removals, touched = await _load_target_removals(session, bundle_id)
+    if not removals:
         return {}
     by_source = index_rows(rows)
     line_ids = sorted({
         source_id for removal in removals for kind, source_id in removal.keys
-        if kind == SOURCE_LINE and not by_source.get((kind, source_id))
+        if kind == SOURCE_LINE and not by_source.get((kind, source_id)) and touched.get((kind, source_id), 0) < removal.event_id
     })
     lines_of: dict[int, list[int]] = {}
     for start in range(0, len(line_ids), MAX_IN_PARAMS):
@@ -459,7 +477,7 @@ async def _find_target_removals(
             (SOURCE_GROUP, view.id), (SOURCE_DOCUMENT, view.document_id),
             *((SOURCE_LINE, line_id) for line_id in lines_of.get(view.id, ())),
         ]
-        removal = find_target_removal(keys, view.state, removals, by_source)
+        removal = find_target_removal(keys, view.state, removals, touched, by_source)
         if removal is not None:
             marks[view.id] = removal
     return marks

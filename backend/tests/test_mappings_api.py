@@ -645,9 +645,43 @@ def test_sending_the_group_again_clears_the_mark(client: TestClient, desk: Desk)
     # 저장 응답의 풀이도 같은 판정이다 — 화면은 다시 읽기 전에 칩을 내린다
     assert [group["target_removed"] for group in write["groups"] if group["id"] == desk.groups["7.4"]] == [None]
     assert _removed(desk)["7.4"] is None
-    # 새 곳을 다시 지워 할 일로 돌아가면 까닭도 다시 보인다 — 지운 곳의 기록은 그대로다
+    # 지운 뒤 그 대상을 사람이 한 번 건드렸으면 옛 까닭은 끝났다 — 다시 비워도(Clear) 몇 달 전 까닭이 다시 뜨지 않는다
     desk.save({"op": "clear", "sources": [desk.group("7.4")]})
-    assert _removed(desk)["7.4"] is not None
+    assert desk.states()["7.4"] == "unassigned" and _removed(desk)["7.4"] is None
+
+
+def test_a_document_wide_target_sent_again_then_cleared_marks_no_other_group(client: TestClient, desk: Desk) -> None:
+    sop = _upload(client, desk.bundle_id, build_tobe_sop(), TOBE_SOP_FILE_NAME, "tobe")
+    asis_doc = {"kind": "document", "id": desk.asis_doc}
+    desk.save(_set([asis_doc], [desk.node("ch1")]), _set([desk.group("7.4")], [desk.node("ch3")]))
+    _delete_document(client, desk, desk.tobe_doc)
+    tobe = client.get(f"/api/bundles/{desk.bundle_id}/tobe", headers=OWNER).json()["documents"]
+    clause = next(node["id"] for node in tobe[0]["nodes"] if node["path"] == "6.1")
+    assert tobe[0]["id"] == sop["id"] and all(mark is not None for mark in _removed(desk).values())
+
+    desk.save(_set([asis_doc], [{"kind": "node", "node_id": clause}]))
+    desk.save({"op": "clear", "sources": [asis_doc]})
+    marks = _removed(desk)
+
+    # 건드린 열쇠(문서째)만 끝난다 — 문서째로 물려받던 묶음들에는 옛 까닭이 붙지 않고, 손대지 않은 7.4 자신의 행은 그대로 까닭이다
+    assert set(desk.states().values()) == {"unassigned"}
+    assert marks["7.4"] is not None
+    assert all(mark is None for key, mark in marks.items() if key != "7.4")
+
+
+def test_a_save_on_another_group_after_the_delete_leaves_the_mark(client: TestClient, desk: Desk) -> None:
+    sop = _upload(client, desk.bundle_id, build_tobe_sop(), TOBE_SOP_FILE_NAME, "tobe")
+    desk.save(_set([desk.group("7.4")], [desk.node("ch3")]))
+    _delete_document(client, desk, desk.tobe_doc)
+    clause = next(
+        node["id"] for node in client.get(f"/api/bundles/{desk.bundle_id}/tobe", headers=OWNER).json()["documents"][0]["nodes"]
+        if node["path"] == "6.1"
+    )
+
+    desk.save(_set([desk.group("7.5")], [{"kind": "node", "node_id": clause}]))
+
+    # 지우기만 있고 그 대상은 손댄 적이 없다 — 다른 묶음의 저장은 까닭을 끝내지 않는다
+    assert _removed(desk)["7.4"] is not None and sop["side"] == "tobe"
 
 
 def test_a_document_wide_or_line_target_lost_marks_the_groups_still_to_do(client: TestClient, desk: Desk) -> None:
