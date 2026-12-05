@@ -15,13 +15,14 @@ import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
 import { LoadMoreBlock } from "@/components/ui/load-more";
-import { TreeChevron, TreeDocHead, TreeGap, TreeInText, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
+import { TreeChevron, TreeDocHead, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
 import { getTobeNodeLines, type TobeDocument } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
 import { isRowDoubleClick } from "@/lib/assign-keys";
 import { preventModifierSelect } from "@/lib/box-drag";
 import type { NodeInfo, TobeRow } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
+import { readLineLimit } from "@/lib/lines-open";
 import { buildTobeRowIndex, getAnchorKey, type TobeLinkView } from "@/lib/link-lines";
 import type { FilterTone } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
@@ -47,6 +48,10 @@ interface TobeTreeProps {
   /** 처음부터 머리까지 그려 둘 문서(Documents에서 연 To-be 문서) - 아직 붙이지 않은 구간이어도 굴러 갈 수 있게 */
   focusDocumentId?: number | null;
   openNodes: ReadonlySet<number>;
+  /** 사람이 글을 연 섹션(→ · 점) - 저절로 연 섹션은 글을 앞 줄만 그린다(lib/lines-open.ts) */
+  fullNodes: ReadonlySet<number>;
+  /** 저절로 연 섹션 글의 "+ n more"를 눌렀다 - 사람이 연 것으로 바꿔 모두 보인다 */
+  onShowAllLines: (nodeId: number) => void;
   /** 아래 마디를 접은 마디 */
   foldedNodes: ReadonlySet<number>;
   /** 판 머리의 수 - To-be 문서 · 보낼 수 있는 섹션 */
@@ -73,7 +78,7 @@ interface TobeTreeProps {
 }
 
 /** memo - 커서를 옮기면 links만 바뀐다: 마디 줄(memo)은 흐림 · 막대 · 차례 · 가리킴이 바뀐 줄만 다시 그린다 */
-export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, counts, pickedNodeId, pointedNodeId = null, focusDocumentId = null, openNodes, foldedNodes, nDocuments, nSections, search = null, filtered = null, onOpenGap, links, linked = NO_ANCHORS, fromKeys = NO_FROM, onPickNode, onOpenPreview, onToggleNode, onFoldNode, onToggleDocument }: TobeTreeProps) {
+export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, counts, pickedNodeId, pointedNodeId = null, focusDocumentId = null, openNodes, fullNodes, onShowAllLines, foldedNodes, nDocuments, nSections, search = null, filtered = null, onOpenGap, links, linked = NO_ANCHORS, fromKeys = NO_FROM, onPickNode, onOpenPreview, onToggleNode, onFoldNode, onToggleDocument }: TobeTreeProps) {
   const { t } = useI18n();
   const tip = useDelegatedTip();
   const findNodeIndex = (nodeId: number | null) => (nodeId === null ? -1 : rows.findIndex((row) => row.type === "node" && row.info.node.id === nodeId));
@@ -93,7 +98,7 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
           tools={<TreeLinesSwitch testId="assign-tobe-lines" />}
         />
       </header>
-      <div className="asg-col-body" role="listbox" aria-label={t("assign.tobe.title")} tabIndex={0} data-testid="assign-tobe-list" data-hv-pane="tobe"
+      <div className="asg-col-body" role="listbox" aria-label={t("assign.tobe.title")} tabIndex={0} data-testid="assign-tobe-list" data-hv-pane="tobe" data-fold-motion
         {...tip.handlers}
         onDoubleClick={(event) => {
           if (isRowDoubleClick(event.target, ".asg-node")) onOpenPreview();
@@ -133,6 +138,8 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
               followKey={links.sent.has(row.info.node.id) ? links.cursorKey : null}
               suggestRank={links.suggestRank.get(row.info.node.id) ?? null}
               isOpen={openNodes.has(row.info.node.id)}
+              lineLimit={readLineLimit(fullNodes, row.info.node.id)}
+              onShowAllLines={onShowAllLines}
               isFolded={foldedNodes.has(row.info.node.id)}
               t={t}
               onPick={onPickNode}
@@ -200,6 +207,9 @@ interface NodeRowProps {
   /** 커서 묶음의 추천 차례(1~3) */
   suggestRank: number | null;
   isOpen: boolean;
+  /** 펼친 글에 그릴 줄 수 - 저절로 연 섹션은 앞 줄만, 사람이 연 섹션은 null(모두) */
+  lineLimit: number | null;
+  onShowAllLines: (nodeId: number) => void;
   isFolded: boolean;
   t: TFunc;
   onPick: (nodeId: number) => void;
@@ -207,7 +217,7 @@ interface NodeRowProps {
   onFold: (nodeId: number) => void;
 }
 
-const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, search, matchKind, isPicked, isPointed, isOff, followKey, suggestRank, isOpen, isFolded, t, onPick, onToggle, onFold }: NodeRowProps) {
+const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, search, matchKind, isPicked, isPointed, isOff, followKey, suggestRank, isOpen, lineLimit, onShowAllLines, isFolded, t, onPick, onToggle, onFold }: NodeRowProps) {
   const { node, depth } = info;
   const marks = search === null || matchKind === null ? null : markSearchFields([node.label, node.title], search, matchKind);
   return (
@@ -265,31 +275,33 @@ const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, searc
           </>
         }
       />
-      {isOpen && <NodeLines nodeId={node.id} documentId={info.document.id} depth={depth} t={t} />}
+      {isOpen && <NodeLines nodeId={node.id} documentId={info.document.id} depth={depth} limit={lineLimit} t={t} onShowAll={onShowAllLines} />}
     </>
   );
 });
 
-/** 섹션의 글(읽기 전용) - 펼칠 때 받는다 */
-function NodeLines({ nodeId, documentId, depth, t }: { nodeId: number; documentId: number; depth: number; t: TFunc }) {
+/** 섹션의 글(읽기 전용) - 펼칠 때 받는다. limit이 있으면(저절로 연 섹션) 앞 줄만과 "+ n more" */
+function NodeLines({ nodeId, documentId, depth, limit, t, onShowAll }: { nodeId: number; documentId: number; depth: number; limit: number | null; t: TFunc; onShowAll: (nodeId: number) => void }) {
   const loaded = useLoaded((signal) => getTobeNodeLines(nodeId, signal), String(nodeId));
   const indent = { "--d": depth } as CSSProperties;
   if (loaded.data === null) {
     if (loaded.error !== null) return <LoadError error={loaded.error} onRetry={loaded.reload} testId={`assign-node-${nodeId}-lines-error`} compact />;
     return (
-      <div className="asg-node-lines" style={indent} data-testid={`assign-node-${nodeId}-lines-loading`}>
+      <div className="asg-node-lines" style={indent} data-tree-block data-testid={`assign-node-${nodeId}-lines-loading`}>
         <span className="sk h-3.5 w-3/4" aria-hidden />
       </div>
     );
   }
   const lines = loaded.data.lines.filter((line) => line.text !== "");
+  const shown = limit === null ? lines : lines.slice(0, limit);
   return (
-    <div className="asg-node-lines" style={indent} data-testid={`assign-node-${nodeId}-lines`}>
-      {lines.length === 0 ? <p className="text-ink-3">{t("assign.tobe.noText")}</p> : lines.map((line) => (
+    <div className="asg-node-lines" style={indent} data-tree-block data-testid={`assign-node-${nodeId}-lines`}>
+      {lines.length === 0 ? <p className="text-ink-3">{t("assign.tobe.noText")}</p> : shown.map((line) => (
             <p key={line.id}>
               <IconText text={line.text} tokens={line.icon_tokens} documentId={documentId} />
             </p>
           ))}
+      {shown.length < lines.length && <TreeLinesMore count={lines.length - shown.length} testId={`assign-node-${nodeId}-lines-more`} onOpen={() => onShowAll(nodeId)} />}
     </div>
   );
 }

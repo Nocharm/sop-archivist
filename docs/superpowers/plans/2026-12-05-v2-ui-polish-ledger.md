@@ -32,6 +32,7 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 - As-is 줄 · To-be 마디를 고르면(누르기 · j/k · 글쇠 이동 모두) 그 줄 아래 접힌 자손을 끝까지 펼친다. 다른 가지는 손대지 않고, 저절로 접지 않는다.
 - 펼치기 · 접기는 아코디언처럼 높이가 열리고 닫히는 움직임(약 160ms, ease-out, `prefers-reduced-motion`이면 없음). 움직임 동안 · 뒤 연결선 위치가 맞아야 한다(U3 재기).
 - 사람이 접은 줄은 다시 고를 때만 다시 펼친다.
+- (2026-12-05 지휘자 보탬) 트리는 처음부터 펼쳐져 있어 자손 펼침만으로는 달라지는 게 거의 없다 — "내용 확인이 쉽게"를 따라 고른 줄의 내용(→ 로 여는 줄 글 · 섹션 글)도 저절로 연다. 저절로 연 내용은 Tree마다 하나(아코디언, 다른 줄을 고르면 닫힘), 사람이 → 로 연 것은 그대로. 사용자 확인 대기.
 
 ### P4 `feat/ai-rank-wait` — AI 순위가 올 때까지 점 넷, 그동안 글쇠 막기
 - AI 순위가 켜져 있고 커서 묶음의 AI 순위를 기다리는 동안 추천 자리에는 목록 대신 점 넷 움직임(D19의 점)과 "AI 순위 확인 중"만. 글 추천 목록을 먼저 보이지 않는다.
@@ -61,7 +62,7 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 | P1 | `fix/shift-select-no-drag` | 끝 | `621b2d31` · v2.0.43 | vitest 1052 · lint · tsc · build OK · 스모크 assign: 239/239(BASE_URL 3787) | 에이전트 첫 고침(box-drag)은 Tree 줄에 안 닿아 지휘자가 줄 onMouseDown으로 고침 |
 | P4 | `feat/ai-rank-wait` | 끝 | `a9e60042` · v2.0.45 | pytest 1827 · seed 52 · ruff · vitest 1067 · build OK · 스모크 assign: 245/245 + 가짜 AI assign:ai · seeds:ai 25/25(BASE_URL 3807) | 가정: 기다림 상한 20초 · 기다리는 동안 추천 선 · To-be 밝힘도 숨김 · AI 켠 채 FULL 스모크면 추천 순서 단계가 AI 순서를 볼 수 있음 |
 | P7 | `feat/search-from-row` | 끝 | `9fd39918` · v2.0.44 | vitest 1056 · lint · tsc · build OK · 스모크 assign: 245/245(BASE_URL 3797) | 빈 문서 머리로 가는 추천 선 끝은 P5에서 볼 것 · 스모크 단언을 커서 줄 문서 예외로 고침 |
-| P3 | `feat/tree-auto-expand` | 진행 | | | |
+| P3 | `feat/tree-auto-expand` | 끝 | `28eae2a7` · v2.0.47 | vitest 1089 · lint · tsc · build OK · 스모크 assign: 272/272(BASE_URL 3827), 복잡 묶음 1728 화면 확인 | 가정: 고른 줄 내용 저절로 열기(아코디언) · 저절로 연 줄에서 → = 남김 · Shift/Ctrl 넓히기는 펼치지 않음 |
 | P6 | `feat/order-break-nav` | 끝 | `9ac0dd7a` · v2.0.46 | vitest 1069 · lint · tsc · build OK · 스모크 assign: 254/254 · 겹침 assign-layout 10 + LONG 10(BASE_URL 3817), 복잡 묶음에서 1080 · 1280 · 1920 화면 확인 | 가정: 알림은 견주기 창을 열지 않음(줄 ⚠가 연다) · 거름 칩 라벨은 화면 언어 |
 | P2·P5 | `feat/link-line-tones` | 대기 | | | |
 

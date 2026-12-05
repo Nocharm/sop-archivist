@@ -47,6 +47,24 @@ export function revealInFolds(folds: AsisFolds, shape: AsisTreeShape, groupId: n
   return groups === folds.groups && documents === folds.documents ? folds : { groups, documents };
 }
 
+/**
+ * 고른 줄과 그 아래 접힌 자손을 끝까지 편다(P3 - 고르면 끝까지 드릴인) - 두 Tree가 같이 쓴다(As-is는 묶음의 윗묶음, To-be는 마디의 윗마디를 readParent로).
+ * 다른 가지와 고른 줄 위의 접힘은 그대로 두고 저절로 접지 않는다. 바뀐 것이 없으면 같은 집합을 돌려준다(다시 그리지 않게)
+ */
+export function unfoldSubtree(folded: ReadonlySet<number>, rootId: number, readParent: (id: number) => number | undefined): ReadonlySet<number> {
+  let next: Set<number> | null = null;
+  for (const id of folded) {
+    // 접힌 줄에서 위로 올라가며 고른 줄을 만나면 그 아래다(자기 자신 포함) - 접힌 줄 수 × 깊이만 돈다
+    for (let up: number | undefined = id; up !== undefined; up = readParent(up)) {
+      if (up !== rootId) continue;
+      next ??= new Set(folded);
+      next.delete(id);
+      break;
+    }
+  }
+  return next ?? folded;
+}
+
 /** 거름 보기의 줄 톤 - match 맞는 줄 · kept 맞지 않지만 남긴 커서 줄 · ancestor 맞는 줄의 위 조상(톤 다운) · opened 누른 "⋯ n hidden"이 편 줄 */
 export type FilterTone = "match" | "kept" | "ancestor" | "opened";
 

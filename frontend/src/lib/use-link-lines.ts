@@ -1,4 +1,4 @@
-// 선 띠의 이펙트 - 두 Tree가 굴러가거나 크기가 바뀌거나 줄이 붙고 빠질 때마다 rAF 한 번에 끝 줄만 잰 뒤(읽기) SVG를 다시 쓴다(쓰기).
+// 선 띠의 이펙트 - 두 Tree가 굴러가거나 크기가 바뀌거나 줄이 붙고 빠질 때마다 rAF 한 번에 끝 줄만 잰 뒤(읽기) SVG를 다시 쓴다(쓰기). 펼치기 · 접기가 움직이는 동안은 프레임마다.
 // 수천 줄의 As-is에서도 줄마다 재지 않는다 - 커서 · 호버 묶음의 줄과 그 끝 줄(많아야 대여섯)만 읽는다. 무엇을 잇는지는 lib/link-lines.ts.
 // 마우스를 올린 묶음은 0.12초 머문 뒤에야 선을 긋고(시안 hover 120ms - 머묾은 호버 연결 lib/use-hover-links.ts가 함께 잰다), 커서를 옮기면 To-be Tree를 보낸 곳(없으면 추천 1)으로 굴린다.
 "use client";
@@ -22,6 +22,7 @@ import {
   stepFollow,
   type FollowState,
 } from "@/lib/link-lines";
+import { TREE_MOTION_EVENT } from "@/lib/use-tree-fold-motion";
 
 /** 마우스를 올린 뒤 짚기(호버 연결 · 회색 점선)까지(ms) - 지나가는 마우스에 선 · 칠이 번쩍이지 않게. 시안 3-8 호버와 같은 값 */
 export const HOVER_DWELL_MS = 120;
@@ -93,6 +94,8 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
   const [badges, setBadges] = useState<LinkBadges>(NO_BADGES);
   const endsRef = useRef(ends);
   const frameRef = useRef<number | null>(null);
+  // 펼치기 · 접기 움직임(lib/use-tree-fold-motion.ts)이 끝나는 때(performance.now 기준) - 그때까지는 프레임마다 다시 잰다
+  const motionUntilRef = useRef(0);
   const paintRef = useRef<() => void>(() => {});
   // 끝 줄 요소 - 끝이 바뀌거나 줄이 붙고 빠질 때만 다시 찾고, 굴리는 프레임에서는 찾아 둔 요소만 잰다(속성 선택자를 프레임마다 돌리지 않는다)
   const rowsRef = useRef<{ stale: boolean; origins: Map<number, Element | null>; ends: Map<string, Element | null> }>({ stale: true, origins: new Map(), ends: new Map() });
@@ -130,6 +133,8 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
       writePaths(svg, plan, gutter.clientWidth, gutter.clientHeight);
       const next: LinkBadges = { up: plan.up, down: plan.down, upY: Math.round(tobeBand.top + 6), downY: Math.round(tobeBand.bottom - 24), upKey: plan.upKey, downKey: plan.downKey };
       setBadges((prev) => (isSameBadges(prev, next) ? prev : next));
+      // 줄이 열리고 닫히는 동안은 끝 줄이 프레임마다 움직인다 - 끝날 때까지 이어 잰다(굴림 · 크기 알림은 오지 않는다)
+      if (performance.now() < motionUntilRef.current) schedule();
     };
     const schedule = () => {
       if (frameRef.current === null) frameRef.current = requestAnimationFrame(paint);
@@ -139,8 +144,15 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
       schedule();
     };
     paintRef.current = refind;
+    const follow = (event: Event) => {
+      const ms = event instanceof CustomEvent && typeof event.detail?.ms === "number" ? event.detail.ms : 0;
+      // 끝 프레임까지 한 번 더 - 마지막 움직임 프레임 뒤에 제자리를 잰다
+      motionUntilRef.current = Math.max(motionUntilRef.current, performance.now() + ms + 34);
+      refind();
+    };
     const scrollers = [asis, tobe].filter((el): el is HTMLElement => el !== null);
     for (const el of scrollers) el.addEventListener("scroll", schedule, { passive: true });
+    for (const el of scrollers) el.addEventListener(TREE_MOTION_EVENT, follow);
     // 시험의 jsdom에는 ResizeObserver가 없다(브라우저는 모두 있다) - 그때는 굴림 · 줄 바뀜으로만 다시 잰다
     const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
     resize?.observe(gutter);
@@ -154,6 +166,7 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
     schedule();
     return () => {
       for (const el of scrollers) el.removeEventListener("scroll", schedule);
+      for (const el of scrollers) el.removeEventListener(TREE_MOTION_EVENT, follow);
       resize?.disconnect();
       rows.disconnect();
       lines.disconnect();

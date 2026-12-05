@@ -20,7 +20,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { LoadMoreBlock } from "@/components/ui/load-more";
 import { Menu } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/tooltip";
-import { TreeDocHead, TreeGap, TreeInText, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
+import { TreeDocHead, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
 import type { AsisDocument, AsisGroup, AsisLine, AsisTable, GroupState, ResolvedTarget, SourceRef } from "@/lib/api-assign";
 import { preventModifierSelect } from "@/lib/box-drag";
 import type { TFunc } from "@/lib/api-errors";
@@ -40,6 +40,7 @@ import {
 } from "@/lib/assign-model";
 import { formatNodePaths } from "@/lib/hover-links";
 import { useI18n } from "@/lib/i18n";
+import { readLineLimit } from "@/lib/lines-open";
 import { listSentNodeIds } from "@/lib/link-lines";
 import type { AsisTreePlan, FilterTone } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
@@ -66,6 +67,10 @@ interface AsisTreeProps {
   pending: ReadonlyMap<string, PendingPick>;
   pick: PickState;
   openGroups: ReadonlySet<number>;
+  /** 사람이 연 묶음(→ · 점) - 저절로 연 묶음은 앞 줄만 그린다(lib/lines-open.ts) */
+  fullGroups: ReadonlySet<number>;
+  /** 저절로 연 묶음의 "+ n more"를 눌렀다 - 사람이 연 것으로 바꿔 모두 보인다 */
+  onShowAllLines: (groupId: number) => void;
   filter: StateFilter;
   /** 찾기 · 거름 보기가 바뀌면 바뀌는 열쇠(lib/use-tree-search.ts viewKey) - 긴 목록이 처음 한 묶음으로 */
   query: string;
@@ -159,7 +164,7 @@ export function AsisTree(props: AsisTreeProps) {
           }
         />
       </header>
-      <div className="asg-col-body" role="listbox" aria-multiselectable="true" aria-label={t("assign.asis.title")} tabIndex={0} data-testid="assign-asis-list" data-hv-pane="asis"
+      <div className="asg-col-body" role="listbox" aria-multiselectable="true" aria-label={t("assign.asis.title")} tabIndex={0} data-testid="assign-asis-list" data-hv-pane="asis" data-fold-motion
         {...tip.handlers}
         onDoubleClick={(event) => {
           if (isRowDoubleClick(event.target, ".asg-group, .asg-line")) props.onOpenPreview();
@@ -217,6 +222,8 @@ export function AsisTree(props: AsisTreeProps) {
               isLinked={linked.has(item.entry.group.id)}
               isSelected={selected.has(item.entry.group.id)}
               isOpen={props.openGroups.has(item.entry.group.id)}
+              lineLimit={readLineLimit(props.fullGroups, item.entry.group.id)}
+              onShowAllLines={props.onShowAllLines}
               pickedLines={pick.cursor === item.entry.group.id ? pick.lines : NO_LINES}
               canWrite={canWrite}
               canEdit={canWrite && props.renderEditItems !== undefined}
@@ -270,7 +277,7 @@ function EditMenu({ menu, label, onClose, children }: { menu: OpenMenu; label: s
 function UngroupedBlock({ document, canEdit, t, onMenu }: { document: AsisDocument; canEdit: boolean; t: TFunc; onMenu: (menu: OpenMenu) => void }) {
   const lines = document.ungrouped_lines ?? [];
   return (
-    <div className="asg-lines" data-testid={`assign-doc-${document.id}-ungrouped`}>
+    <div className="asg-lines" data-tree-block data-testid={`assign-doc-${document.id}-ungrouped`}>
       <div className="text-xs text-ink-3">{t("assign.edit.ungrouped", { n: lines.length })}</div>
       {lines.map((line) => (
         <HiddenLineRow key={line.id} line={line} subject={{ kind: "line", document, group: null, line }} canEdit={canEdit} t={t} onMenu={onMenu} />
@@ -378,6 +385,9 @@ interface GroupRowProps {
   isLinked: boolean;
   isSelected: boolean;
   isOpen: boolean;
+  /** 펼친 줄에 그릴 줄 수 - 저절로 연 묶음은 앞 줄만, 사람이 연 묶음은 null(모두) */
+  lineLimit: number | null;
+  onShowAllLines: (groupId: number) => void;
   pickedLines: readonly number[];
   canWrite: boolean;
   /** As-is 손질 도구를 쓸 수 있다 - 표 머리 줄 · 숨은 줄의 메뉴 단추를 보인다 */
@@ -391,7 +401,7 @@ interface GroupRowProps {
   onBreak: ((document: AsisDocument, group: AsisGroup) => void) | undefined;
 }
 
-const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, tone, search, matchKind, needsSummary, state, pendingPick, linePending, nodeIndex, isCursor, isLinked, isSelected, isOpen, pickedLines, canWrite, canEdit, t, onGroupClick, onLineClick, onToggle, onFold, onMenu, onBreak }: GroupRowProps) {
+const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, tone, search, matchKind, needsSummary, state, pendingPick, linePending, nodeIndex, isCursor, isLinked, isSelected, isOpen, lineLimit, onShowAllLines, pickedLines, canWrite, canEdit, t, onGroupClick, onLineClick, onToggle, onFold, onMenu, onBreak }: GroupRowProps) {
   const { group, document } = entry;
   const chips = buildGroupChips(state, pendingPick, nodeIndex, needsSummary);
   const decided = chips.find((chip) => chip.tone === "deleted" || chip.tone === "na")?.tone;
@@ -399,6 +409,8 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
   const subject: EditSubject = { kind: "group", document, group };
   const nBreaks = group.breaks?.length ?? 0;
   const marks = search === null || matchKind === null ? null : markSearchFields([group.key, group.heading_text], search, matchKind);
+  const lineRows = isOpen ? listLineRows(group.lines, document.tables) : [];
+  const shownRows = lineLimit === null ? lineRows : lineRows.slice(0, lineLimit);
   return (
     <>
       <TreeRow
@@ -488,8 +500,8 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
         }
       />
       {isOpen && (
-        <div className="asg-lines" style={{ "--d": depth } as CSSProperties} data-testid={`assign-group-${group.id}-lines`}>
-          {listLineRows(group.lines, document.tables).map((row) =>
+        <div className="asg-lines" style={{ "--d": depth } as CSSProperties} data-tree-block data-testid={`assign-group-${group.id}-lines`}>
+          {shownRows.map((row) =>
             row.type === "table" ? (
               <TableHeadRow key={`t${row.table.index}`} table={row.table} subject={{ kind: "table", document, table: row.table }} canEdit={canEdit} t={t} onMenu={onMenu} />
             ) : row.line.hidden === true ? (
@@ -511,6 +523,7 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
               />
             ),
           )}
+          {shownRows.length < lineRows.length && <TreeLinesMore count={lineRows.length - shownRows.length} testId={`assign-group-${group.id}-lines-more`} onOpen={() => onShowAllLines(group.id)} />}
         </div>
       )}
     </>

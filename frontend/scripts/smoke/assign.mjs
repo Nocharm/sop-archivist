@@ -268,22 +268,105 @@ export async function run() {
       check("a document after the first has the band before its head", await page.locator(`[data-testid="assign-doc-${asis[1].id}"]`).evaluate((head) => head.previousElementSibling?.classList.contains("tree-gap") === true));
 
       await page.locator(`[data-testid="assign-group-${groups["7.2"].id}-fold"]`).click();
-      check("the chevron of 7.2 folds 7.2.1 away", (await rowOf(groups["7.2.1"].id).count()) === 0);
+      // 접기는 닫히는 움직임(약 0.16초, P3) 뒤에 줄이 빠진다 - 빠질 때까지 다시 읽는다
+      check("the chevron of 7.2 folds 7.2.1 away", (await readUntil(() => rowOf(groups["7.2.1"].id).count(), (n) => n === 0)) === 0);
       await page.locator(`[data-testid="assign-group-${groups["7.2"].id}-fold"]`).click();
       await rowOf(groups["7.2.1"].id).waitFor({ timeout: T });
 
+      // 고르면 그 묶음의 줄이 저절로 열린다(사용자 요청 2026-12-05 P3 - 전에는 →로 열었다. →는 연 줄을 남기는 글쇠가 됐다)
       await clickGroup(page, groups["7.3"].id);
-      await page.keyboard.press("ArrowRight");
       await wait(page, `assign-group-${groups["7.3"].id}-lines`);
-      check("→ opens the lines of the cursor group", true);
+      check("picking the group opens its lines by itself", true);
       await page.keyboard.press("ArrowLeft");
-      check("← closes them", (await page.locator(`[data-testid="assign-group-${groups["7.3"].id}-lines"]`).count()) === 0);
+      check("← closes them", (await readUntil(() => page.locator(`[data-testid="assign-group-${groups["7.3"].id}-lines"]`).count(), (n) => n === 0)) === 0);
 
       await page.locator('[data-testid="assign-asis-lines"]').click();
       check("1L turns both trees to one line and is kept", (await page.evaluate(() => document.documentElement.getAttribute("data-tree-lines"))) === "1" && (await page.locator('[data-testid="assign-tobe-lines"]').innerText()) === "1L");
       await takeShot("assign-tree-rows-1l.png");
       await page.locator('[data-testid="assign-tobe-lines"]').click();
       check("2L brings two lines back", (await page.evaluate(() => window.localStorage.getItem("sopa.treeLines"))) === "2");
+    });
+  });
+
+  // 고르면 끝까지 펼침(P3): 접힌 부모를 누르면 손자까지 보이고 다른 가지는 그대로 - As-is 7.2(7.4는 접힌 채), To-be SOP의 Procedures › Procedure 1 › Leveling
+  await runStep("assign: picking a folded row unfolds everything under it, other branches stay folded", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, groups }) => {
+      const tobe = (await json(await callApi(page, "GET", `/bundles/${bundleId}/tobe`))).documents;
+      const sop = tobe.find((document) => document.doc_no === "SOP-QA-0101");
+      const sections = (sop?.nodes ?? []).filter((node) => node.level !== "line");
+      const byId = new Map(sections.map((node) => [node.id, node]));
+      const leveling = sections.find((node) => node.title === "Leveling");
+      const procedure = byId.get(leveling?.parent_id);
+      const procedures = byId.get(procedure?.parent_id);
+      const relationships = sections.find((node) => node.title === "Document Relationships");
+      const related = sections.find((node) => node.parent_id === relationships?.id);
+      check("the synthetic SOP has Procedures › Procedure 1 › Leveling and another branch with a section", procedures !== undefined && related !== undefined, JSON.stringify({ leveling: leveling?.id, procedure: procedure?.id, procedures: procedures?.id, related: related?.id }));
+      if (procedures === undefined || related === undefined) return;
+      await openAssign(page, bundleId);
+      const groupRow = (groupId) => page.locator(`[data-testid="assign-group-${groupId}"]`);
+      const nodeRow = (nodeId) => page.locator(`[data-testid="assign-node-${nodeId}"]`);
+      // 접기는 닫히는 움직임 뒤에 줄이 빠진다
+      const isGone = async (row) => (await readUntil(() => row.count(), (n) => n === 0)) === 0;
+
+      await page.locator(`[data-testid="assign-group-${groups["7.2"].id}-fold"]`).click();
+      await page.locator(`[data-testid="assign-group-${groups["7.4"].id}-fold"]`).click();
+      check("the chevrons fold 7.2.1 and 7.4.1 away", (await isGone(groupRow(groups["7.2.1"].id))) && (await isGone(groupRow(groups["7.4.1"].id))));
+      await clickGroup(page, groups["7.2"].id);
+      await groupRow(groups["7.2.1"].id).waitFor({ timeout: T });
+      check(
+        "picking the folded 7.2 shows 7.2.1, the folded 7.4 stays as it was",
+        (await groupRow(groups["7.4.1"].id).count()) === 0 && (await page.locator(`[data-testid="assign-group-${groups["7.4"].id}-fold"]`).getAttribute("aria-expanded")) === "false",
+      );
+
+      await page.locator(`[data-testid="assign-node-${procedure.id}-fold"]`).click();
+      check("the chevron of Procedure 1 folds Leveling away", await isGone(nodeRow(leveling.id)));
+      await page.locator(`[data-testid="assign-node-${procedures.id}-fold"]`).click();
+      await page.locator(`[data-testid="assign-node-${relationships.id}-fold"]`).click();
+      check("the chevrons fold Procedures and the other branch", (await isGone(nodeRow(procedure.id))) && (await isGone(nodeRow(related.id))));
+      await clickNode(page, procedures.id);
+      await nodeRow(leveling.id).waitFor({ timeout: T });
+      check("picking the folded Procedures shows down to its grandchild Leveling", (await nodeRow(procedure.id).count()) === 1 && (await nodeRow(procedures.id).getAttribute("data-picked")) === "");
+      check("the other branch stays folded", (await nodeRow(related.id).count()) === 0);
+      // 사람이 다시 접으면 다시 고를 때까지 접힌 채다
+      await page.locator(`[data-testid="assign-node-${procedures.id}-fold"]`).click();
+      check("folding the picked section again keeps it folded", (await isGone(nodeRow(procedure.id))) && (await nodeRow(procedures.id).getAttribute("data-picked")) === "");
+    });
+  });
+
+  // 고르면 내용이 열린다(P3 드릴인 · 아코디언): Tree마다 저절로 연 것은 하나 - 다음 줄을 고르면 앞 것은 닫히고, →로 연 것은 남고, ←로 닫은 것은 다시 고를 때까지 닫힌 채
+  await runStep("assign: picking a row opens its content, the next pick closes it, → keeps it", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, groups, nodes }) => {
+      await openAssign(page, bundleId);
+      const linesOf = (groupId) => page.locator(`[data-testid="assign-group-${groupId}-lines"]`);
+      const textOf = (nodeId) => page.locator(`[data-testid="assign-node-${nodeId}-lines"]`);
+      // 닫기는 닫히는 움직임(약 0.16초) 뒤에 빠진다
+      const isGone = async (locator) => (await readUntil(() => locator.count(), (n) => n === 0)) === 0;
+      // 닫히는 움직임보다 길게 기다린 뒤 남았는지 본다
+      const settle = () => page.waitForTimeout(500);
+
+      await clickGroup(page, groups["7.1"].id);
+      await linesOf(groups["7.1"].id).waitFor({ timeout: T });
+      await clickGroup(page, groups["7.3"].id);
+      await linesOf(groups["7.3"].id).waitFor({ timeout: T });
+      check("picking 7.3 opens its lines and closes the lines 7.1 opened by itself", await isGone(linesOf(groups["7.1"].id)));
+      await page.keyboard.press("ArrowRight");
+      await clickGroup(page, groups["7.5"].id);
+      await linesOf(groups["7.5"].id).waitFor({ timeout: T });
+      await settle();
+      check("the lines kept with → stay open when another group is picked", (await linesOf(groups["7.3"].id).count()) === 1);
+      await page.keyboard.press("ArrowLeft");
+      check("← closes the picked group's lines", await isGone(linesOf(groups["7.5"].id)));
+      await settle();
+      check("a group closed with ← stays closed until it is picked again", (await linesOf(groups["7.5"].id).count()) === 0);
+      await clickGroup(page, groups["7.5"].id);
+      await linesOf(groups["7.5"].id).waitFor({ timeout: T });
+
+      await clickNode(page, nodes["ch1/1.1"]);
+      await textOf(nodes["ch1/1.1"]).waitFor({ timeout: T });
+      await clickNode(page, nodes["ch1/1.2"]);
+      await textOf(nodes["ch1/1.2"]).waitFor({ timeout: T });
+      check("picking another section opens its text and closes the text the first one opened by itself", await isGone(textOf(nodes["ch1/1.1"])));
+      check("the To-be pick leaves the As-is lines as they were", (await linesOf(groups["7.5"].id).count()) === 1 && (await linesOf(groups["7.3"].id).count()) === 1);
     });
   });
 

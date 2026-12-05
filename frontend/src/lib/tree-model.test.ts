@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { AsisDocument } from "./api-assign";
 import { listGroupEntries } from "./assign-model";
-import { buildAsisTreeShape, planAsisRows, planFilterView } from "./tree-model";
+import { buildAsisTreeShape, planAsisRows, planFilterView, unfoldSubtree } from "./tree-model";
 
 const group = (id: number, key: string) => ({ id, key, heading_text: `Synthetic ${key}`, n_content_lines: 1, lines: [] });
 const DOCS: AsisDocument[] = [
@@ -121,5 +121,29 @@ describe("planAsisRows with a filtered view", () => {
 
   it("keeps a folded document folded", () => {
     expect(show(planAsisRows(entries, SHAPE, { groups: new Set(), documents: new Set([1]) }, null, { matches: new Set([4, 9]), openedGaps: new Set() }))).toEqual(["d1(1)", "d2(1)", "8:ancestor", "9"]);
+  });
+});
+
+describe("unfoldSubtree", () => {
+  // 1 ─ 2 ─ 3 ─ 4, 1 ─ 5, 6 ─ 7 (윗줄 id)
+  const PARENT = new Map<number, number>([[2, 1], [3, 2], [4, 3], [5, 1], [7, 6]]);
+  const readParent = (id: number) => PARENT.get(id);
+
+  it("unfolds the picked row and every folded row under it, down to the deepest", () => {
+    const next = unfoldSubtree(new Set([1, 3, 5]), 1, readParent);
+
+    expect([...next]).toEqual([]);
+  });
+
+  it("leaves folds in other branches and above the picked row alone", () => {
+    const next = unfoldSubtree(new Set([1, 3, 6]), 2, readParent);
+
+    expect([...next].sort()).toEqual([1, 6]);
+  });
+
+  it("returns the same set when nothing under the row is folded", () => {
+    const folded = new Set([6]);
+
+    expect(unfoldSubtree(folded, 1, readParent)).toBe(folded);
   });
 });

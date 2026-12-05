@@ -109,5 +109,9 @@
   /* 빠진 줄 "⋯ n hidden" - 더 낮은 톤의 얇은 한 줄(20px), 누르면 그 자리만 펼친다 */
   .tree-skip { display: grid; grid-template-columns: calc(var(--d, 0) * var(--ind) + 30px) minmax(0, 1fr); align-items: center; width: 100%; height: 20px; padding: 0 8px; border-bottom: 1px solid var(--line); background: var(--sunken); font: 500 11px / 16px var(--font-mono); color: var(--ink-4); text-align: left; opacity: 0.75; cursor: pointer; }
   .tree-skip:hover { opacity: 1; color: var(--ink-3); }
+  /* 저절로 연 줄 내용의 끝 "+ n more · show all"(P3) - 글 덩이 안의 흐린 한 줄, 누르면 모두 */
+  .tree-lines-more { justify-self: start; padding: 0 4px; border-radius: var(--r-1); font: 500 11px / 18px var(--font-mono); color: var(--ink-3); cursor: pointer; }
+  .tree-lines-more:hover { background: var(--hover); color: var(--ink); }
+  .tree-lines-more:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .tree-skip:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; opacity: 1; }
 }
