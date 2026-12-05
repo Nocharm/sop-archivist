@@ -424,12 +424,20 @@ export async function run() {
           (await getText(page, "assign-preview-tobe-point")).trim() !== "" && (await getText(page, "assign-preview-tobe-doc")).trim() !== "",
         JSON.stringify({ sentNodeIds, node: await page.locator('[data-testid="assign-preview-tobe"]').getAttribute("data-node") }),
       );
-      // 보낸 섹션은 원본에서 찾아 진하게 칠한다(자리는 서버 /tobe-places) - 못 찾았으면 머리에 흐린 알림이 선다
-      const painted = await page.locator('[data-testid="assign-preview-tobe-original"] .is-ov-picked').evaluateAll((els) => els.map((el) => el.textContent ?? "").join("|"));
+      // 보낸 섹션은 원본에서 찾아 진하게 칠한다(자리는 서버 /tobe-places) - 못 찾았으면 머리에 흐린 알림이 선다.
+      // 칠한 글이 보낸 마디의 제목이나 그 마디의 글(/tobe-nodes/{id}/lines)을 담는지 본다 - 끝 여덟 자로(앞은 자동 번호일 수 있다)
+      const painted = squash(await page.locator('[data-testid="assign-preview-tobe-original"] .is-ov-picked').evaluateAll((els) => els.map((el) => el.textContent ?? "").join("|")));
+      const nodes = new Map((await json(await callApi(page, "GET", `/bundles/${enBundleId}/tobe`))).documents.flatMap((document) => document.nodes.map((node) => [String(node.id), node])));
+      const sentTexts = [];
+      for (const nodeId of sentNodeIds) {
+        sentTexts.push(nodes.get(nodeId)?.title ?? "");
+        for (const line of (await json(await callApi(page, "GET", `/tobe-nodes/${nodeId}/lines`))).lines) sentTexts.push(line.text);
+      }
+      const isPainted = (text) => squash(text).length >= 8 && painted.includes(squash(text).slice(-8));
       check(
-        "the sent section is found and painted in the To-be original, with no not-found note",
-        Number(await original.getAttribute("data-picked")) >= 1 && (await original.getAttribute("data-missed")) === null && (await page.locator('[data-testid="assign-preview-tobe-note"]').count()) === 0 && squash(painted) !== "",
-        JSON.stringify({ picked: await original.getAttribute("data-picked"), painted: painted.slice(0, 120) }),
+        "the sent section is found and painted in the To-be original with its own title or text, with no not-found note",
+        Number(await original.getAttribute("data-picked")) >= 1 && (await original.getAttribute("data-missed")) === null && (await page.locator('[data-testid="assign-preview-tobe-note"]').count()) === 0 && sentTexts.some(isPainted),
+        JSON.stringify({ picked: await original.getAttribute("data-picked"), painted: painted.slice(0, 160), sent: sentTexts.slice(0, 4) }),
       );
       await takeShot("assign-preview-tobe-original.png");
 
