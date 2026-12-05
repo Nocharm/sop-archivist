@@ -1036,6 +1036,15 @@ export async function run() {
           await scrollTobeToEnd();
           await wait(page, "assign-links-up");
           check("an end scrolled away shows as ↑ n on the band instead of a line", Number(await page.locator('[data-testid="assign-links-up"]').getAttribute("data-count")) >= 1 && (await lines("to").count()) === 0);
+          // ↑는 선이 나가는 As-is 줄(커서 묶음 7.1) 바로 위에 뜬다 - 그 줄이 띠 위 끝에 가까우면 띠 안쪽 끝에 붙는다(사용자 요청 2026-12-06, placeLinkChips)
+          const [chipBox, groupBox, asisBox] = [await getBox(page, "assign-links-up"), await page.locator(`[data-testid="assign-group-${groups["7.1"].id}"]`).boundingBox(), await page.locator('[data-testid="assign-asis-list"]').boundingBox()];
+          const groupMid = groupBox === null ? Number.NaN : groupBox.y + groupBox.height / 2;
+          const chipBottom = chipBox === null ? Number.NaN : chipBox.y + chipBox.height;
+          check(
+            "↑ n sits just above the cursor group row, inside the band",
+            chipBox !== null && asisBox !== null && chipBox.y >= asisBox.y && ((chipBottom <= groupMid && groupMid - chipBottom <= 30) || chipBox.y <= asisBox.y + 10),
+            JSON.stringify({ chipBox, groupMid, asisBox }),
+          );
           // ↑는 그쪽의 보낸 곳(1.1)을 먼저 굴려 온다 - 다시 그어진 선이 보낸 곳의 실선인지 본다
           await page.locator('[data-testid="assign-links-up"]').click();
           await waitLine("to");
@@ -1058,7 +1067,8 @@ export async function run() {
   });
 
   // 선 톤(P2 · P5, 사용자 요청 2026-12-05) - 저장된 선은 멈춘 실선(data-tone strong, data-flow 없음 - 사용자 요청 2026-12-06), 추천 선은 한 단계 낮은 톤(low)이고
-  // 흐르는 것은 Enter 선(next)뿐, 하위 항목(Chapter 1 아래 1.1)에 닿는 선은 data-depth sub, Chapter에 닿는 선은 top. 보내기는 나무에서 고른 섹션 + Enter(U3 단계와 같은 길)
+  // 흐르는 것은 Enter 선(next)뿐, 하위 항목(Chapter 1 아래 1.1)에 닿는 선은 data-depth sub, Chapter에 닿는 선은 top. 보내기는 나무에서 고른 섹션 + Enter(U3 단계와 같은 길).
+  // 색(사용자 요청 2026-12-06) - Enter 선만 테마색(--accent), 저장 · 추천 선은 회색(하위 항목 끝은 채도 낮은 차가운 회색), 추천 점선은 성긴 둥근 점
   await runStep("assign: link line tones - the saved line is solid, guide lines sit a tone lower, a line to a sub-section has its own tone", {}, async ({ page }) => {
     await withAssignBundle(
       page,
@@ -1067,6 +1077,24 @@ export async function run() {
         const lines = (kind) => page.locator(`[data-testid="assign-links"] path[data-kind="${kind}"]`);
         const waitLine = (kind) => lines(kind).first().waitFor({ state: "attached", timeout: T });
         const [step, chapter] = [nodes["ch1/1.1"], nodes["ch1"]];
+        // 색을 RGB로 - 캔버스 한 점에 칠해 읽는다(oklch · color-mix 계산값을 한 꼴로). spread = 가장 큰 채널 - 가장 작은 채널(회색이면 작다)
+        const readColor = (locator, prop) => locator.evaluate((el, name) => {
+          const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+          ctx.fillStyle = getComputedStyle(el)[name];
+          ctx.fillRect(0, 0, 1, 1);
+          const rgb = [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+          return { rgb, spread: Math.max(...rgb) - Math.min(...rgb) };
+        }, prop);
+        const accent = await page.locator('[data-testid="assign-links"]').evaluate((gutter) => {
+          const probe = document.createElement("span");
+          probe.style.color = "var(--accent)";
+          gutter.append(probe);
+          const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+          ctx.fillStyle = getComputedStyle(probe).color;
+          probe.remove();
+          ctx.fillRect(0, 0, 1, 1);
+          return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+        });
 
         // 안 보낸 묶음 - 추천 선과 Enter 선, 추천 선은 모두 낮은 톤이고 흐르는 것은 Enter 선뿐이다
         await clickGroup(page, groups["7.1"].id);
@@ -1080,6 +1108,12 @@ export async function run() {
           sugTones.length + nextCount >= 1 && nextCount === 1 && sugTones.every((tone) => tone === "low") && (await page.locator('[data-testid="assign-links"] path[data-flow]:not([data-kind="next"])').count()) === 0,
           `${sugTones.join()} next=${nextCount}`,
         );
+        const nextColor = await readColor(lines("next").first(), "stroke");
+        check("the Enter line is drawn in the theme colour", nextColor.rgb.every((value, at) => Math.abs(value - accent[at]) <= 3), JSON.stringify({ nextColor, accent }));
+        // 추천이 하나뿐이면 추천 선이 없다(그 자리는 Enter 선) - 있으면 회색 · 둥근 끝 · 점 사이 6px 이상
+        const sugLook = (await lines("sug").count()) === 0 ? null : { ...(await readColor(lines("sug").first(), "stroke")), cap: await lines("sug").first().evaluate((path) => getComputedStyle(path).strokeLinecap), dash: await lines("sug").first().evaluate((path) => getComputedStyle(path).strokeDasharray) };
+        const sugGap = sugLook === null ? 0 : Number.parseFloat(sugLook.dash.split(/[ ,]+/)[1] ?? "0");
+        check("suggestion lines are grey round dots, spaced apart", sugLook === null || (sugLook.spread <= 40 && sugLook.cap === "round" && sugGap >= 6), JSON.stringify(sugLook));
 
         // 보낸 묶음 - 저장된 선은 strong에 멈춘 실선, 끝이 1.1(하위 항목)이라 sub
         await clickNode(page, step);
@@ -1090,6 +1124,8 @@ export async function run() {
         const sent = await lines("to").first().evaluate((path) => ({ tone: path.getAttribute("data-tone"), flow: path.hasAttribute("data-flow"), depth: path.getAttribute("data-depth"), animation: getComputedStyle(path).animationName }));
         check("the saved line is strong, solid and still", sent.tone === "strong" && !sent.flow && sent.animation === "none", JSON.stringify(sent));
         check("a line to a sub-section (1.1 under Chapter 1) has the sub tone", sent.depth === "sub", JSON.stringify(sent));
+        const subColor = await readColor(lines("to").first(), "stroke");
+        check("the saved line to a sub-section is a low-saturation grey, not the theme colour", subColor.spread <= 40 && subColor.spread * 2 < Math.max(...accent) - Math.min(...accent), JSON.stringify({ subColor, accent }));
 
         // Chapter로 보낸 묶음 - 맨 위 마디라 top
         await clickGroup(page, groups["7.2"].id);
@@ -1099,6 +1135,8 @@ export async function run() {
         await clickGroup(page, groups["7.2"].id);
         await waitLine("to");
         check("a line to a Chapter keeps the top tone", (await lines("to").first().getAttribute("data-depth")) === "top");
+        const topColor = await readColor(lines("to").first(), "stroke");
+        check("the saved line to a Chapter is a neutral grey", topColor.spread <= 12, JSON.stringify(topColor));
       },
       { asisFiles: RECOMMEND_FILES },
     );
