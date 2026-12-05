@@ -408,6 +408,38 @@ export async function run() {
     check("the pill clears the filter", (await page.locator('[data-testid="assign-search-filter"]').count()) === 0 && (await page.locator('[data-testid="assign-filter-all"]').getAttribute("aria-pressed")) === "true");
   });
 
+  // F로 고른 줄 글을 찾기에(P7, 사용자 요청 2026-12-05) - 읽기만 한다. 맞는 것 없는 문서는 이름 줄만(data-empty)
+  await runStep("assign: F puts the selected row's text into the find bar, and a document with no match shrinks to its name", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    const input = page.locator('[data-testid="assign-tree-search"]');
+    const bare = (text) => text.replace(/^[\s\d.]+/, "").trim().toLowerCase();
+    const row = page.locator(".asg-group").first();
+    await row.click();
+    const asisText = ((await row.locator(".tree-tx").first().textContent()) ?? "").trim().toLowerCase();
+    await page.keyboard.press("f");
+    check("F focuses the find bar", await input.evaluate((el) => el === document.activeElement));
+    const asisValue = (await input.inputValue()).toLowerCase();
+    check("after an As-is row, the bar holds that row's title text (number left out)", asisValue !== "" && asisText.includes(bare(asisValue)), JSON.stringify({ asisValue, asisText }));
+    check("the scope is Both", (await page.locator('[data-testid="assign-search-scope-both"]').getAttribute("aria-pressed")) === "true");
+    await input.press("Escape");
+
+    const node = page.locator(".asg-node").first();
+    await node.click();
+    const nodeText = ((await node.locator(".tree-tx").first().textContent()) ?? "").trim().toLowerCase();
+    await page.keyboard.press("f");
+    const nodeValue = (await input.inputValue()).toLowerCase();
+    check("after a To-be node (the last Tree picked), the bar holds that node's title text", nodeValue !== "" && nodeText.includes(bare(nodeValue)), JSON.stringify({ nodeValue, nodeText }));
+
+    await input.fill("zzzqqq no such text");
+    const heads = page.locator(".tree-doc");
+    const shrunk = await readUntil(
+      async () => ({ heads: await heads.count(), empty: await page.locator(".tree-doc[data-empty]").count(), gaps: await page.locator('[data-testid^="assign-asis-gap-"], [data-testid^="assign-tobe-gap-"]').count() }),
+      (value) => value.heads >= 1 && value.empty === value.heads && value.gaps === 0,
+    );
+    check("every document with no match is only its name row (data-empty), with no ⋯ n hidden row", shrunk.heads >= 1 && shrunk.empty === shrunk.heads && shrunk.gaps === 0, JSON.stringify(shrunk));
+    await input.press("Escape");
+  });
+
   // Preview 위아래 · 보기 차례 · 떠 있는 창(사용자 결정 2026-12-05 D21) - 읽기만 한다. 배치 기억은 끝에 지운다
   await runStep("assign: Preview splits As-is over To-be, O cycles the layout, the handle resizes, ⧉ floats it and ⇥ docks it back", {}, async ({ page, takeShot }) => {
     await openAssign(page, enBundleId);

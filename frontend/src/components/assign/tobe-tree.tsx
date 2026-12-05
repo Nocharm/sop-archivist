@@ -111,7 +111,7 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
           row.type === "document" ? (
             <Fragment key={`d${row.document.id}`}>
               {index > 0 && <TreeGap />}
-              <TobeDocumentRow document={row.document} isOpen={row.isOpen} nMatches={row.nMatches} isLinked={linked.has(`d${row.document.id}`)} t={t} onToggle={onToggleDocument} />
+              <TobeDocumentRow document={row.document} isOpen={row.isOpen} nMatches={row.nMatches} isEmpty={row.isEmpty === true} isLinked={linked.has(`d${row.document.id}`)} t={t} onToggle={onToggleDocument} />
             </Fragment>
           ) : row.type === "gap" ? (
             <TreeSkip key={`g${row.ids[0]}`} depth={row.depth} count={row.ids.length} isLinked={linked.has(`g${row.ids[0]}`)} testId={`assign-tobe-gap-${row.ids[0]}`} onOpen={() => onOpenGap?.(row.ids[0])} />
@@ -149,13 +149,14 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
 });
 
 /** nMatches - 찾는 동안 이 문서에서 맞은 섹션 수(0이면 머리를 흐린다) */
-const TobeDocumentRow = memo(function TobeDocumentRow({ document, isOpen, nMatches, isLinked, t, onToggle }: { document: TobeDocument; isOpen: boolean; nMatches: number | undefined; isLinked: boolean; t: TFunc; onToggle: (documentId: number) => void }) {
+const TobeDocumentRow = memo(function TobeDocumentRow({ document, isOpen, nMatches, isEmpty, isLinked, t, onToggle }: { document: TobeDocument; isOpen: boolean; nMatches: number | undefined; isEmpty: boolean; isLinked: boolean; t: TFunc; onToggle: (documentId: number) => void }) {
   return (
     <TreeDocHead
       as="button"
       aria-expanded={isOpen}
       data-testid={`assign-tobe-doc-${document.id}`}
       data-faded={nMatches === 0 ? "" : undefined}
+      data-empty={isEmpty ? "" : undefined}
       data-linked={isLinked ? "" : undefined}
       onClick={() => onToggle(document.id)}
       toggle={<TreeChevron isOpen={isOpen} />}
