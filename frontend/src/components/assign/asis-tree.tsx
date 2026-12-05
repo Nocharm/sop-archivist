@@ -654,6 +654,7 @@ function LineRow({ line, documentId, groupId, subject, chip, nodeHover, isSelect
     <div
       className="asg-line"
       role="option"
+      data-inherited={chip?.inherited ?? undefined}
       aria-selected={isSelected}
       data-testid={`assign-line-${line.id}`}
       data-selected={isSelected ? "" : undefined}
@@ -671,7 +672,7 @@ function LineRow({ line, documentId, groupId, subject, chip, nodeHover, isSelect
         <KeyTag line={line} t={t} />
         <IconText text={line.text} tokens={line.icon_tokens} documentId={documentId} />
       </span>
-      {chip && <StatusChip chip={chip} testId={`assign-line-${line.id}-chip`} t={t} nodeHover={nodeHover} />}
+      {chip && <StatusChip chip={chip} testId={`assign-line-${line.id}-chip`} t={t} nodeHover={nodeHover} isCompact />}
     </div>
   );
 }
