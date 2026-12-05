@@ -1,15 +1,17 @@
-// 배정 화면의 오른쪽 칸 - To-be 문서 → Chapter → 단계(WI) · 조항(SOP). 줄 마디(A · B)는 숨긴다(1단계는 섹션 깊이까지).
-// 마디를 누르면 가운데 판의 "고른 섹션"이 되고 두 번 누르면 바로 보낸다. 마디를 펼치면 그 섹션의 글을 읽기 전용으로 보인다.
+// 배정 화면의 오른쪽 칸(To-be Tree) - To-be 문서 → Chapter → 단계(WI) · 조항(SOP). 줄 마디(A · B)는 숨긴다(1단계는 섹션 깊이까지).
+// 마디 줄은 As-is Tree와 같은 Tree 줄 부품(components/ui/tree-row.tsx) - 아래 마디가 있으면 쉐브론(접기), 없으면 점(누르면 그 섹션의 글을 읽기 전용으로).
+// 마디를 누르면 가운데 판의 "고른 섹션"이 되고 두 번 누르면 바로 보낸다.
 "use client";
 
-import { ChevronDown, ChevronRight, ListTree, Search } from "lucide-react";
-import { memo } from "react";
+import { ListTree, Search } from "lucide-react";
+import { Fragment, memo, type CSSProperties } from "react";
 
 import { IconText } from "@/components/assign/icon-chip";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
 import { LoadMoreBlock } from "@/components/ui/load-more";
+import { TreeChevron, TreeDocHead, TreeGap, TreeLinesSwitch, TreePanelHead, TreeRow, TreeToggle } from "@/components/ui/tree-row";
 import { getTobeNodeLines, type TobeDocument } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
 import { formatAssignKey } from "@/lib/assign-keys";
@@ -18,7 +20,7 @@ import { useI18n } from "@/lib/i18n";
 import { useLoaded } from "@/lib/use-loaded";
 import { useProgressiveList } from "@/lib/use-progressive-list";
 
-const ROW_HEIGHT = 30; // 더 붙이는 자리의 높이(px) - 마디 줄 하나
+const ROW_HEIGHT = 29; // 더 붙이는 자리의 높이(px) - 마디 줄 하나(--row 28 + 테두리)
 const PAGE_SIZE = 120;
 
 interface TobeTreeProps {
@@ -33,16 +35,22 @@ interface TobeTreeProps {
   /** 처음부터 머리까지 그려 둘 문서(Documents에서 연 To-be 문서) - 아직 붙이지 않은 구간이어도 굴러 갈 수 있게 */
   focusDocumentId?: number | null;
   openNodes: ReadonlySet<number>;
+  /** 아래 마디를 접은 마디 */
+  foldedNodes: ReadonlySet<number>;
+  /** 판 머리의 수 - To-be 문서 · 보낼 수 있는 섹션 */
+  nDocuments: number;
+  nSections: number;
   canWrite: boolean;
   onQuery: (query: string) => void;
   onPickNode: (nodeId: number) => void;
   onSendNode: (nodeId: number) => void;
   onToggleNode: (nodeId: number) => void;
+  onFoldNode: (nodeId: number) => void;
   onToggleDocument: (documentId: number) => void;
 }
 
 /** memo - 왼쪽에서 커서를 옮기는 동안(받는 값이 그대로다) 오른쪽 나무는 다시 그리지 않는다 */
-export const TobeTree = memo(function TobeTree({ rows, hasDocuments, query, resetKey, counts, pickedNodeId, focusDocumentId = null, openNodes, canWrite, onQuery, onPickNode, onSendNode, onToggleNode, onToggleDocument }: TobeTreeProps) {
+export const TobeTree = memo(function TobeTree({ rows, hasDocuments, query, resetKey, counts, pickedNodeId, focusDocumentId = null, openNodes, foldedNodes, nDocuments, nSections, canWrite, onQuery, onPickNode, onSendNode, onToggleNode, onFoldNode, onToggleDocument }: TobeTreeProps) {
   const { t } = useI18n();
   const tip = useDelegatedTip();
   const pickedIndex = pickedNodeId === null ? -1 : rows.findIndex((row) => row.type === "node" && row.info.node.id === pickedNodeId);
@@ -52,6 +60,7 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, query, rese
   return (
     <section className="asg-col" data-testid="assign-tobe" aria-label={t("assign.tobe.title")}>
       <header className="asg-col-head">
+        <TreePanelHead title={t("tree.tobe.title")} meta={t("tree.meta.tobe", { docs: nDocuments, sections: nSections })} tools={<TreeLinesSwitch testId="assign-tobe-lines" />} />
         <label className="asg-search">
           <Search size={14} strokeWidth={1.5} aria-hidden />
           <input
@@ -78,9 +87,12 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, query, rese
             body={t(hasDocuments ? "assign.tobe.noMatchBody" : "assign.tobe.noneBody")}
           />
         )}
-        {list.visible.map((row) =>
+        {list.visible.map((row, index) =>
           row.type === "document" ? (
-            <TobeDocumentRow key={`d${row.document.id}`} document={row.document} isOpen={row.isOpen} t={t} onToggle={onToggleDocument} />
+            <Fragment key={`d${row.document.id}`}>
+              {index > 0 && <TreeGap />}
+              <TobeDocumentRow document={row.document} isOpen={row.isOpen} t={t} onToggle={onToggleDocument} />
+            </Fragment>
           ) : (
             <NodeRow
               key={row.info.node.id}
@@ -88,11 +100,13 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, query, rese
               count={counts.get(row.info.node.id) ?? 0}
               isPicked={pickedNodeId === row.info.node.id}
               isOpen={openNodes.has(row.info.node.id)}
+              isFolded={foldedNodes.has(row.info.node.id)}
               canWrite={canWrite}
               t={t}
               onPick={onPickNode}
               onSend={onSendNode}
               onToggle={onToggleNode}
+              onFold={onFoldNode}
             />
           ),
         )}
@@ -105,13 +119,16 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, query, rese
 
 const TobeDocumentRow = memo(function TobeDocumentRow({ document, isOpen, t, onToggle }: { document: TobeDocument; isOpen: boolean; t: TFunc; onToggle: (documentId: number) => void }) {
   return (
-    <button type="button" className="asg-doc w-full text-left" aria-expanded={isOpen} data-testid={`assign-tobe-doc-${document.id}`} onClick={() => onToggle(document.id)}>
-      {isOpen ? <ChevronDown size={14} strokeWidth={1.5} aria-hidden /> : <ChevronRight size={14} strokeWidth={1.5} aria-hidden />}
-      <span className="asg-key">{document.doc_no || t("assign.asis.noNumber")}</span>
-      <span className="asg-ellipsis text-ink-2">{document.title}</span>
-      <span className="flex-1" />
-      <span className="tag flex-none">{document.kind}</span>
-    </button>
+    <TreeDocHead
+      as="button"
+      aria-expanded={isOpen}
+      data-testid={`assign-tobe-doc-${document.id}`}
+      onClick={() => onToggle(document.id)}
+      toggle={<TreeChevron isOpen={isOpen} />}
+      number={document.doc_no || t("assign.asis.noNumber")}
+      title={document.title}
+      right={<span className="tree-typ">{document.kind}</span>}
+    />
   );
 });
 
@@ -120,22 +137,24 @@ interface NodeRowProps {
   count: number;
   isPicked: boolean;
   isOpen: boolean;
+  isFolded: boolean;
   canWrite: boolean;
   t: TFunc;
   onPick: (nodeId: number) => void;
   onSend: (nodeId: number) => void;
   onToggle: (nodeId: number) => void;
+  onFold: (nodeId: number) => void;
 }
 
-const NodeRow = memo(function NodeRow({ info, count, isPicked, isOpen, canWrite, t, onPick, onSend, onToggle }: NodeRowProps) {
+const NodeRow = memo(function NodeRow({ info, count, isPicked, isOpen, isFolded, canWrite, t, onPick, onSend, onToggle, onFold }: NodeRowProps) {
   const { node, depth } = info;
   return (
     <>
-      <div
+      <TreeRow
         className="asg-node"
+        depth={depth}
         role="option"
         aria-selected={isPicked}
-        style={{ paddingLeft: 8 + depth * 14 }}
         data-testid={`assign-node-${node.id}`}
         data-path={node.path}
         data-picked={isPicked ? "" : undefined}
@@ -143,30 +162,21 @@ const NodeRow = memo(function NodeRow({ info, count, isPicked, isOpen, canWrite,
         onDoubleClick={() => {
           if (canWrite) onSend(node.id);
         }}
-      >
-        <button
-          type="button"
-          className="asg-toggle"
-          aria-expanded={isOpen}
-          aria-label={t(isOpen ? "assign.tobe.hideText" : "assign.tobe.showText")}
-          data-tip={t(isOpen ? "assign.tobe.hideText" : "assign.tobe.showText")}
-          data-testid={`assign-node-${node.id}-toggle`}
-          onClick={(event) => {
-            event.stopPropagation();
-            onToggle(node.id);
-          }}
-          onDoubleClick={(event) => event.stopPropagation()}
-        >
-          {isOpen ? <ChevronDown size={14} strokeWidth={1.5} aria-hidden /> : <ChevronRight size={14} strokeWidth={1.5} aria-hidden />}
-        </button>
-        <span className="asg-group-text">
-          <span className="asg-key">{node.label}</span>
-          <span className="asg-ellipsis">{node.title}</span>
-        </span>
-        <span className="asg-count" data-zero={count === 0 ? "" : undefined} data-tip={t("assign.tobe.count", { n: count })} data-testid={`assign-node-${node.id}-count`} tabIndex={-1}>
-          {count}
-        </span>
-      </div>
+        toggle={
+          info.hasChildren ? (
+            <TreeToggle kind="fold" isOpen={!isFolded} label={t(isFolded ? "assign.tobe.unfold" : "assign.tobe.fold")} testId={`assign-node-${node.id}-fold`} onToggle={() => onFold(node.id)} />
+          ) : (
+            <TreeToggle kind="lines" isOpen={isOpen} label={t(isOpen ? "assign.tobe.hideText" : "assign.tobe.showText")} testId={`assign-node-${node.id}-toggle`} onToggle={() => onToggle(node.id)} />
+          )
+        }
+        number={node.label}
+        text={node.title}
+        right={
+          <span className="asg-count" data-zero={count === 0 ? "" : undefined} data-tip={t("assign.tobe.count", { n: count })} data-testid={`assign-node-${node.id}-count`} tabIndex={-1}>
+            {count}
+          </span>
+        }
+      />
       {isOpen && <NodeLines nodeId={node.id} documentId={info.document.id} depth={depth} t={t} />}
     </>
   );
@@ -175,7 +185,7 @@ const NodeRow = memo(function NodeRow({ info, count, isPicked, isOpen, canWrite,
 /** 섹션의 글(읽기 전용) - 펼칠 때 받는다 */
 function NodeLines({ nodeId, documentId, depth, t }: { nodeId: number; documentId: number; depth: number; t: TFunc }) {
   const loaded = useLoaded((signal) => getTobeNodeLines(nodeId, signal), String(nodeId));
-  const indent = { paddingLeft: 30 + depth * 14 };
+  const indent = { "--d": depth } as CSSProperties;
   if (loaded.data === null) {
     if (loaded.error !== null) return <LoadError error={loaded.error} onRetry={loaded.reload} testId={`assign-node-${nodeId}-lines-error`} compact />;
     return (

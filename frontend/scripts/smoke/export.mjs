@@ -46,7 +46,8 @@ export async function run() {
     await wait(page, "assign-board");
     await page.locator(`[data-testid="assign-group-${groupId}"][data-cursor]`).waitFor({ timeout: T });
     check("Go opens Assign with that group picked", true);
-    check("the picked group is unassigned", (await page.locator(`[data-testid="assign-group-${groupId}-chip"]`).getAttribute("data-tone")) === "unassigned");
+    // 미배정 묶음은 칩을 그리지 않는다(D7, 사용자 결정 2026-12-05) - 줄의 서버 상태로 본다
+    check("the picked group is unassigned", (await page.locator(`[data-testid="assign-group-${groupId}"]`).getAttribute("data-state")) === "unassigned" && (await page.locator(`[data-testid="assign-group-${groupId}-chip"]`).count()) === 0);
 
     await page.locator('[data-testid="assign-export"]').click();
     await page.waitForURL((url) => url.pathname === `/bundles/${enBundleId}/export`, { timeout: T });

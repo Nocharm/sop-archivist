@@ -119,7 +119,9 @@ let host: HTMLElement;
 const find = (testId: string) => host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
 const chip = (groupId: number) => {
   const el = find(`assign-group-${groupId}-chip`);
-  return { tone: el?.dataset.tone, text: el?.textContent?.trim(), isPending: el?.dataset.pending !== undefined };
+  // 미배정 묶음은 칩을 그리지 않는다(D7, 사용자 결정 2026-12-05) - 줄의 서버 상태로 읽는다
+  if (el === null) return { tone: find(`assign-group-${groupId}`)?.dataset.state === "unassigned" ? "unassigned" : undefined, text: "", isPending: false };
+  return { tone: el.dataset.tone, text: el.textContent?.trim(), isPending: el.dataset.pending !== undefined };
 };
 const cursor = () => Number(host.querySelector<HTMLElement>("[data-cursor]")?.dataset.testid?.replace("assign-group-", ""));
 const flush = () => act(async () => {
@@ -264,7 +266,7 @@ describe("AssignBoard", () => {
     await act(async () => refused.reject(ruleError(422, "line_target_not_open")));
     await flush();
 
-    expect(chip(101)).toEqual({ tone: "unassigned", text: "Unassigned", isPending: false });
+    expect(chip(101)).toEqual({ tone: "unassigned", text: "", isPending: false });
     expect(listToasts()[0]?.text).toBe("A line (A · B) cannot be a target yet. Pick its section.");
     expect(saveCalls()).toHaveLength(2);
     expect(chip(102)).toEqual({ tone: "node", text: "Chapter 2 › 2.1", isPending: false });
@@ -734,5 +736,80 @@ describe("assign board - unchanged (N10)", () => {
     } finally {
       narrow.remove();
     }
+  });
+
+  it("draws both trees with the tree row: No summary first with +1, → · ← open the cursor group's lines, a folded section hides the ones under it", async () => {
+    const changed = { ...row(101, 2), change_summary: "", unchanged: { state: "changed" as const, matched: 1, total: 2, override: null } };
+    api.getBundleMappings.mockResolvedValue({ ...mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]), rows: [changed] });
+    await mount();
+
+    // D8: 손볼 것(No summary)이 먼저, 보낸 곳은 +1 뒤 팝오버에
+    expect(chip(101).tone).toBe("noSummary");
+    expect(find("assign-group-101-chip")?.dataset.tones).toBe("noSummary node"); // 스모크는 첫 칩의 data-tones로 줄의 칩 전부를 읽는다
+    expect(find("assign-group-101-chip-more")?.textContent).toBe("+1");
+    expect(find("assign-group-101-chip-pop")).toBeNull(); // 팝오버는 열 때만 그린다
+    await click("assign-group-101-chip-more");
+    expect(cursor()).toBeNaN(); // +n을 누른 것은 줄 고르기로 번지지 않는다
+    expect([0, 1].map((index) => find(`assign-group-101-chip-pop-${index}`)?.dataset.tone)).toEqual(["noSummary", "node"]);
+    expect(chip(102)).toEqual({ tone: "unassigned", text: "", isPending: false }); // D7: 미배정은 칩이 없다
+
+    await click("assign-group-102");
+    await press("ArrowRight", "ArrowRight");
+    expect(find("assign-group-102-lines")).not.toBeNull();
+    expect(find("assign-group-102-toggle")?.getAttribute("aria-expanded")).toBe("true");
+    await press("ArrowLeft", "ArrowLeft");
+    expect(find("assign-group-102-lines")).toBeNull();
+
+    // To-be: Chapter 2 아래에 2.1이 있다 - 쉐브론이 접는다. 아래 마디가 없는 Chapter 3은 점(글 펼치기)
+    expect([find("assign-node-1-fold"), find("assign-node-4-toggle")].map((el) => el !== null)).toEqual([true, true]);
+    await click("assign-node-1-fold");
+    expect(find("assign-node-2")).toBeNull();
+    await click("assign-node-1-fold");
+    expect(find("assign-node-2")).not.toBeNull();
+  });
+
+  it("G finds the next unassigned group inside a folded document and unfolds it", async () => {
+    await mount();
+    await click("assign-group-101");
+    await click("assign-doc-1-fold");
+    expect(find("assign-group-102")).toBeNull(); // 접힌 문서 - 커서 묶음만 남는다
+
+    await press("KeyG", "g");
+
+    expect(cursor()).toBe(102); // 접힌 곳 안의 미배정도 건너뛰지 않는다
+    expect(find("assign-doc-1-fold")?.getAttribute("aria-expanded")).toBe("true");
+    expect(GROUP_IDS.every((id) => find(`assign-group-${id}`) !== null)).toBe(true);
+  });
+
+  it("→ · ← open the text of the section just picked in the To-be Tree, then the cursor group's lines once a group is picked", async () => {
+    api.getTobeNodeLines.mockResolvedValue({ lines: [{ id: 900, text: "Weigh the sample.", icon_tokens: [] }] });
+    await mount();
+    await click("assign-group-102");
+    await click("assign-node-1"); // Chapter 2 - 아래 마디가 있어 쉐브론은 접기다, 글은 글쇠로 연다
+
+    await press("ArrowRight", "ArrowRight");
+    await flush();
+    expect(find("assign-node-1-lines")?.textContent).toContain("Weigh the sample.");
+    expect(find("assign-group-102-lines")).toBeNull();
+    await press("ArrowLeft", "ArrowLeft");
+    expect(find("assign-node-1-lines")).toBeNull();
+
+    await click("assign-group-103");
+    await press("ArrowRight", "ArrowRight");
+    expect(find("assign-group-103-lines")).not.toBeNull();
+    expect(find("assign-node-1-lines")).toBeNull();
+  });
+
+  it("switches the row text of both trees between two lines and one, and keeps it in the browser", async () => {
+    await mount();
+    expect([find("assign-asis-lines")?.textContent, find("assign-tobe-lines")?.textContent]).toEqual(["2L", "2L"]);
+
+    await click("assign-asis-lines");
+
+    expect(document.documentElement.getAttribute("data-tree-lines")).toBe("1");
+    expect(window.localStorage.getItem("sopa.treeLines")).toBe("1");
+    expect([find("assign-asis-lines")?.textContent, find("assign-tobe-lines")?.textContent]).toEqual(["1L", "1L"]);
+    await click("assign-tobe-lines");
+    expect(document.documentElement.getAttribute("data-tree-lines")).toBe("2");
   });
 });

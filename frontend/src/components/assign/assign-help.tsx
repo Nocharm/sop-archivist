@@ -9,10 +9,10 @@ import { useI18n } from "@/lib/i18n";
 
 const BASE: Omit<Chip, "tone"> = { label: "", more: 0, inherited: null, isPending: false };
 const MARKS: readonly { chip: Chip; textKey: string }[] = [
-  { chip: { ...BASE, tone: "unassigned" }, textKey: "assign.mark.unassigned" },
   { chip: { ...BASE, tone: "node", label: "Chapter 2 › 2.1" }, textKey: "assign.mark.node" },
   { chip: { ...BASE, tone: "node", label: "2.1", more: 1 }, textKey: "assign.mark.more" },
   { chip: { ...BASE, tone: "node", label: "Chapter 2", inherited: "document" }, textKey: "assign.mark.inherited" },
+  { chip: { ...BASE, tone: "noSummary" }, textKey: "assign.mark.noSummary" },
   { chip: { ...BASE, tone: "split" }, textKey: "assign.mark.split" },
   { chip: { ...BASE, tone: "partial" }, textKey: "assign.mark.partial" },
   { chip: { ...BASE, tone: "deleted" }, textKey: "assign.mark.deleted" },

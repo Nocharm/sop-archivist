@@ -262,6 +262,8 @@ export interface NodeInfo {
   depth: number;
   /** 찾기에 쓰는 소문자 글(라벨 · 제목 · 첫 줄) */
   haystack: string;
+  /** 아래에 보낼 수 있는 마디(줄 마디가 아닌 것)가 있다 - Tree 줄의 쉐브론(D4) */
+  hasChildren: boolean;
 }
 
 export type NodeIndex = ReadonlyMap<number, NodeInfo>;
@@ -272,7 +274,8 @@ export function buildNodeIndex(documents: readonly TobeDocument[]): Map<number, 
     for (const node of document.nodes) {
       // nodes는 나무 차례라 윗마디가 먼저 온다
       const parent = node.parent_id === null ? undefined : index.get(node.parent_id);
-      index.set(node.id, { node, document, depth: parent === undefined ? 0 : parent.depth + 1, haystack: `${node.label} ${node.title} ${node.head_text}`.toLowerCase() });
+      if (parent !== undefined && isOpenTarget(node)) parent.hasChildren = true;
+      index.set(node.id, { node, document, depth: parent === undefined ? 0 : parent.depth + 1, haystack: `${node.label} ${node.title} ${node.head_text}`.toLowerCase(), hasChildren: false });
     }
   }
   return index;
@@ -307,17 +310,26 @@ export interface TobeView {
   query: string;
   /** 접어 둔 문서 */
   closedDocuments: ReadonlySet<number>;
+  /** 아래 마디를 접어 둔 마디 - 찾는 동안은 듣지 않는다 */
+  foldedNodes?: ReadonlySet<number>;
 }
 
-/** 오른쪽 나무의 줄 - 문서 머리와 그 아래 마디(줄 마디는 숨긴다). 찾는 글이 있으면 맞는 마디만(접힘과 상관없이) 보인다 */
+/** 오른쪽 나무의 줄 - 문서 머리와 그 아래 마디(줄 마디는 숨긴다). 찾는 글이 있으면 맞는 마디만(접힘과 상관없이) 보인다. 접은 마디의 아래 마디는 빠진다 */
 export function buildTobeRows(documents: readonly TobeDocument[], index: NodeIndex, view: TobeView): TobeRow[] {
   const needle = view.query.trim().toLowerCase();
+  const folded = needle === "" ? view.foldedNodes : undefined;
   const rows: TobeRow[] = [];
   for (const document of documents) {
     if (view.documentIds !== null && !view.documentIds.has(document.id)) continue;
     const isOpen = needle !== "" || !view.closedDocuments.has(document.id);
+    // nodes는 나무 차례라 윗마디가 먼저 온다 - 접힌 마디의 아래는 차례로 따라 빠진다
+    const hidden = new Set<number>();
     const nodes = isOpen
       ? document.nodes.flatMap((node) => {
+          if (folded !== undefined && node.parent_id !== null && (hidden.has(node.parent_id) || folded.has(node.parent_id))) {
+            hidden.add(node.id);
+            return [];
+          }
           const info = isOpenTarget(node) ? index.get(node.id) : undefined;
           return info !== undefined && (needle === "" || info.haystack.includes(needle)) ? [info] : [];
         })
@@ -331,7 +343,18 @@ export function buildTobeRows(documents: readonly TobeDocument[], index: NodeInd
 
 // --- 칩 ---
 
-export type ChipTone = "unassigned" | "node" | "deleted" | "na" | "split" | "partial" | "empty";
+export type ChipTone = "unassigned" | "node" | "deleted" | "na" | "split" | "partial" | "empty" | "noSummary" | "targetRemoved";
+
+/**
+ * 칩이 여럿인 줄은 이 차례의 첫 칩 하나와 +n(D8) - 손볼 것이 먼저: Target removed › No summary › Split(Partial) › 보낸 곳 › Deleted · N/A.
+ * Target removed는 서버가 보낼 자리(U10) - 값이 없으면 그리지 않는다. Unassigned는 줄에 그리지 않는다(D7, 남은 수는 문서 머리)
+ */
+export const CHIP_ORDER: Readonly<Record<ChipTone, number>> = { targetRemoved: 0, noSummary: 1, split: 2, partial: 2, node: 3, deleted: 4, na: 4, empty: 4, unassigned: 5 };
+
+/** 칩을 D8 차례로 - 같은 차례끼리는 받은 차례 그대로 */
+export function sortChips(chips: readonly Chip[]): Chip[] {
+  return [...chips].sort((a, b) => CHIP_ORDER[a.tone] - CHIP_ORDER[b.tone]);
+}
 
 export interface Chip {
   tone: ChipTone;
@@ -401,6 +424,32 @@ export function buildGroupChip(state: GroupState | undefined, pending: PendingPi
 export function readLineTargets(state: GroupState | undefined, lineId: number): readonly ResolvedTarget[] {
   if (state === undefined) return [];
   return state.line_targets === null ? state.targets : (state.line_targets[String(lineId)] ?? []);
+}
+
+/**
+ * 묶음 줄의 칩들(D7 · D8 차례) - 상태 칩(미배정이면 없음)과, 서버가 바뀐 행으로 본 그 묶음의 행에 요약이 비었으면 No summary.
+ * needsSummary는 listNoSummaryGroups가 서버 값으로 정한다(거름 Changed, no summary와 같은 뜻)
+ */
+export function buildGroupChips(state: GroupState | undefined, pending: PendingPick | undefined, index: NodeIndex, needsSummary: boolean): Chip[] {
+  const chips: Chip[] = [];
+  const main = buildGroupChip(state, pending, index);
+  if (main.tone !== "unassigned") chips.push(main);
+  if (needsSummary) chips.push({ ...NO_CHIP, tone: "noSummary" });
+  return sortChips(chips);
+}
+
+/** No summary 칩을 달 묶음 - 그 묶음 자신이나 그 안 줄의 행 가운데 서버가 바뀐 행으로 본 것의 Change summary가 빈 것 */
+export function listNoSummaryGroups(groups: Iterable<GroupState>, rows: ReadonlyMap<number, MappingRow>): Set<number> {
+  const ids = new Set<number>();
+  for (const state of groups) {
+    for (const id of listGroupMappingIds(state)) {
+      if (isChangedRow(rows.get(id), true)) {
+        ids.add(state.id);
+        break;
+      }
+    }
+  }
+  return ids;
 }
 
 /** 펼친 묶음 안 줄의 칩 - 대상이 없으면 null(칩을 그리지 않는다) */

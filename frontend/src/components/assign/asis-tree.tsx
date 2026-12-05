@@ -1,27 +1,29 @@
-// 배정 화면의 왼쪽 칸 - As-is 문서 → 번호 묶음 → 줄. 묶음 줄의 칩은 서버가 푼 상태를 그대로 보이고(보낸 것만 응답 전에 먼저),
-// 묶음을 펼치면 줄마다 자기 대상이나 물려받은 대상이 보인다. 그림 · 캡션 줄은 그 자리에 흐리게 보인다(고를 수 없다).
+// 배정 화면의 왼쪽 칸(As-is Tree) - As-is 문서 → 번호 묶음 → 줄. 묶음 줄은 To-be Tree와 같은 Tree 줄 부품(components/ui/tree-row.tsx)이고, 깊이 · 접기는
+// lib/tree-model.ts가 정한 줄 차례(planAsisRows)를 그린다. 묶음 줄의 칩은 서버가 푼 상태를 그대로 보이고(보낸 것만 응답 전에 먼저, 미배정은 칩 없음 - D7, 여럿이면 하나 + n - D8),
+// 묶음을 펼치면(점 · → · Space) 줄마다 자기 대상이나 물려받은 대상이 보인다. 그림 · 캡션 줄은 그 자리에 흐리게 보인다(고를 수 없다).
 // 긴 목록은 처음 한 묶음만 그리고 굴리는 만큼 붙인다(최악 묶음 1,300개) - 글쇠로 간 묶음은 늘 그려 둔다.
 // As-is 손질: 묶음 머리의 ⚠(번호 차례가 튄 곳 - 서버가 센다), 표 머리 줄(표 전체에 쓰는 도구의 손잡이), 사람이 정한 묶음 열쇠의 꼬리표,
 // 숨은 줄 보기(다른 언어 · 잡음 줄). 메뉴의 손질 항목과 창은 components/assign/asis-edit-tools.tsx가 준다.
 "use client";
 
-import { ChevronDown, ChevronRight, Image as ImageIcon, MoreHorizontal, Search, Table2, TriangleAlert } from "lucide-react";
-import { memo, useState, type MouseEvent, type ReactNode } from "react";
+import { Image as ImageIcon, MoreHorizontal, Search, Table2, TriangleAlert } from "lucide-react";
+import { memo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import { IconText } from "@/components/assign/icon-chip";
 import { SourceMenu, type SourceAction } from "@/components/assign/source-menu";
-import { StatusChip } from "@/components/assign/status-chip";
+import { StatusChip, StatusChips } from "@/components/assign/status-chip";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadMoreBlock } from "@/components/ui/load-more";
 import { Menu } from "@/components/ui/menu";
+import { TreeDocHead, TreeGap, TreeLinesSwitch, TreePanelHead, TreeRow, TreeToggle } from "@/components/ui/tree-row";
 import type { AsisDocument, AsisGroup, AsisLine, AsisTable, GroupState, ResolvedTarget, SourceRef } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
 import { listLineRows, type EditSubject } from "@/lib/asis-edit-model";
 import {
   STATE_FILTERS,
   buildDocumentChip,
-  buildGroupChip,
+  buildGroupChips,
   buildLineChip,
   type ClickMods,
   type GroupEntry,
@@ -31,19 +33,22 @@ import {
   type StateFilter,
 } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
+import type { AsisTreePlan } from "@/lib/tree-model";
 import { useProgressiveList } from "@/lib/use-progressive-list";
-
-type TreeItem = { type: "document"; document: AsisDocument } | { type: "group"; entry: GroupEntry } | { type: "ungrouped"; document: AsisDocument };
 
 const NO_LINES: readonly number[] = [];
 const NO_PENDING: ReadonlyMap<string, PendingPick> = new Map();
-const ROW_HEIGHT = 36; // 더 붙이는 자리의 높이(px) - 묶음 줄 하나
+const ROW_HEIGHT = 29; // 더 붙이는 자리의 높이(px) - 묶음 줄 하나(--row 28 + 테두리)
 
 interface AsisTreeProps {
-  /** 거름을 지난 묶음(문서 · 묶음 차례) */
-  entries: readonly GroupEntry[];
-  /** 거름 전의 묶음 수 - 빈 화면의 문구를 가른다 */
+  /** 거름 · 접기를 지난 줄 차례(lib/tree-model.ts planAsisRows) */
+  plan: AsisTreePlan;
+  /** 거름 전의 묶음 수 - 빈 화면의 문구를 가르고 판 머리에 보인다 */
   total: number;
+  /** As-is 문서 수 - 판 머리 */
+  nDocuments: number;
+  /** No summary 칩을 달 묶음(서버가 바뀐 행으로 본 행의 요약이 빈 묶음 - listNoSummaryGroups) */
+  noSummary: ReadonlySet<number>;
   groups: ReadonlyMap<number, GroupState>;
   documentTargets: ReadonlyMap<number, readonly ResolvedTarget[]>;
   documentProgress: ReadonlyMap<number, { assigned: number; groups: number }>;
@@ -61,6 +66,9 @@ interface AsisTreeProps {
   onGroupClick: (groupId: number, mods: ClickMods) => void;
   onLineClick: (groupId: number, lineId: number, mods: ClickMods) => void;
   onToggleGroup: (groupId: number) => void;
+  /** 아래 묶음 접기 · 펴기 */
+  onFoldGroup: (groupId: number) => void;
+  onFoldDocument: (documentId: number) => void;
   onMenuAction: (source: SourceRef, action: SourceAction) => void;
   /** 숨은 줄 보기(다른 언어 · 잡음 줄까지) */
   withHidden?: boolean;
@@ -84,33 +92,19 @@ function readMods(event: MouseEvent): ClickMods {
 
 export function AsisTree(props: AsisTreeProps) {
   const { t } = useI18n();
-  const { entries, total, pick, filter, query, canWrite } = props;
+  const { plan, total, pick, filter, query, canWrite } = props;
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const tip = useDelegatedTip();
 
-  const items: TreeItem[] = [];
-  let lastDocument: AsisDocument | null = null;
-  let cursorIndex = -1;
-  // 숨은 줄 보기일 때 문서의 묶음 뒤에 묶음 밖 줄(잡음 · 머리말 · 꼬리말)을 한 덩이로 둔다
-  const closeDocument = () => {
-    if (lastDocument !== null && (lastDocument.ungrouped_lines?.length ?? 0) > 0) items.push({ type: "ungrouped", document: lastDocument });
-  };
-  for (const entry of entries) {
-    if (entry.document.id !== lastDocument?.id) {
-      closeDocument();
-      items.push({ type: "document", document: entry.document });
-      lastDocument = entry.document;
-    }
-    if (entry.group.id === pick.cursor) cursorIndex = items.length;
-    items.push({ type: "group", entry });
-  }
-  closeDocument();
+  const items = plan.items;
+  const cursorIndex = pick.cursor === null ? -1 : items.findIndex((item) => item.type === "group" && item.entry.group.id === pick.cursor);
   const list = useProgressiveList(items, `${filter}|${query}`, { minVisible: cursorIndex + 1 });
   const selected = new Set(pick.groups);
 
   return (
     <section className="asg-col" data-testid="assign-asis" aria-label={t("assign.asis.title")}>
       <header className="asg-col-head">
+        <TreePanelHead title={t("tree.asis.title")} meta={t("tree.meta.asis", { docs: props.nDocuments, groups: total })} tools={<TreeLinesSwitch testId="assign-asis-lines" />} />
         <div className="flex flex-wrap items-center gap-1" role="group" aria-label={t("assign.filter.label")}>
           {STATE_FILTERS.map((key) => (
             <button key={key} type="button" className="chip-toggle" aria-pressed={filter === key} data-testid={`assign-filter-${key}`} onClick={() => props.onFilter(key)}>
@@ -139,7 +133,7 @@ export function AsisTree(props: AsisTreeProps) {
         )}
       </header>
       <div className="asg-col-body" role="listbox" aria-multiselectable="true" aria-label={t("assign.asis.title")} tabIndex={0} data-testid="assign-asis-list" {...tip.handlers}>
-        {entries.length === 0 && (
+        {items.length === 0 && (
           <EmptyState
             icon={Search}
             compact
@@ -148,12 +142,15 @@ export function AsisTree(props: AsisTreeProps) {
             body={t(total === 0 ? "assign.asis.noneBody" : "assign.asis.noMatchBody")}
           />
         )}
-        {list.visible.map((item) =>
+        {list.visible.map((item, index) =>
           item.type === "ungrouped" ? (
             <UngroupedBlock key={`u${item.document.id}`} document={item.document} canEdit={canWrite && props.renderEditItems !== undefined} t={t} onMenu={setMenu} />
           ) : item.type === "document" ? (
             <DocumentRow
               key={`d${item.document.id}`}
+              isFirst={index === 0}
+              isFolded={item.isFolded}
+              onFold={props.onFoldDocument}
               document={item.document}
               targets={props.documentTargets.get(item.document.id)}
               pendingPick={props.pending.get(`document:${item.document.id}`)}
@@ -167,6 +164,10 @@ export function AsisTree(props: AsisTreeProps) {
             <GroupRow
               key={item.entry.group.id}
               entry={item.entry}
+              depth={item.depth}
+              hasChildren={item.hasChildren}
+              isFolded={item.isFolded}
+              needsSummary={props.noSummary.has(item.entry.group.id)}
               state={props.groups.get(item.entry.group.id)}
               pendingPick={props.pending.get(`group:${item.entry.group.id}`)}
               // 줄의 낙관 칩은 펼친 묶음만 읽는다 - 접힌 행은 늘 같은 빈 표를 받아 보낼 때마다 다시 그려지지 않는다
@@ -182,6 +183,7 @@ export function AsisTree(props: AsisTreeProps) {
               onGroupClick={props.onGroupClick}
               onLineClick={props.onLineClick}
               onToggle={props.onToggleGroup}
+              onFold={props.onFoldGroup}
               onMenu={setMenu}
               onBreak={props.onBreak}
             />
@@ -237,6 +239,10 @@ function UngroupedBlock({ document, canEdit, t, onMenu }: { document: AsisDocume
 
 interface DocumentRowProps {
   document: AsisDocument;
+  /** 첫 문서 - 앞에 사이 띠를 두지 않는다 */
+  isFirst: boolean;
+  isFolded: boolean;
+  onFold: (documentId: number) => void;
   targets: readonly ResolvedTarget[] | undefined;
   pendingPick: PendingPick | undefined;
   progress: { assigned: number; groups: number } | undefined;
@@ -246,29 +252,35 @@ interface DocumentRowProps {
   onMenu: (menu: OpenMenu) => void;
 }
 
-const DocumentRow = memo(function DocumentRow({ document, targets, pendingPick, progress, nodeIndex, canWrite, t, onMenu }: DocumentRowProps) {
+const DocumentRow = memo(function DocumentRow({ document, isFirst, isFolded, onFold, targets, pendingPick, progress, nodeIndex, canWrite, t, onMenu }: DocumentRowProps) {
   const chip = buildDocumentChip(targets, pendingPick, nodeIndex);
   const source: SourceRef = { kind: "document", id: document.id };
   const subject: EditSubject = { kind: "document", document };
   return (
-    <div
-      className="asg-doc"
-      data-testid={`assign-doc-${document.id}`}
-      onContextMenu={(event) => {
-        const anchor = event.currentTarget.querySelector<HTMLElement>("[data-menu-anchor]");
-        if (!anchor) return;
-        event.preventDefault();
-        onMenu({ source, subject, anchor });
-      }}
-    >
-      <span className="asg-key">{document.doc_no || t("assign.asis.noNumber")}</span>
-      <span className="asg-ellipsis text-ink-2">{document.title}</span>
-      <span className="flex-1" />
-      {chip && <StatusChip chip={chip} testId={`assign-doc-${document.id}-chip`} t={t} />}
-      <span className="count" data-testid={`assign-doc-${document.id}-progress`}>
-        {progress ? `${progress.assigned} / ${progress.groups}` : "0 / 0"}
-      </span>
-      {canWrite && (
+    <>
+      {!isFirst && <TreeGap />}
+      <TreeDocHead
+        data-testid={`assign-doc-${document.id}`}
+        data-folded={isFolded ? "" : undefined}
+        onContextMenu={(event) => {
+          const anchor = event.currentTarget.querySelector<HTMLElement>("[data-menu-anchor]");
+          if (!anchor) return;
+          event.preventDefault();
+          onMenu({ source, subject, anchor });
+        }}
+        toggle={<TreeToggle kind="fold" isOpen={!isFolded} label={t(isFolded ? "assign.asis.unfoldDocument" : "assign.asis.foldDocument")} testId={`assign-doc-${document.id}-fold`} onToggle={() => onFold(document.id)} />}
+        number={document.doc_no || t("assign.asis.noNumber")}
+        title={document.title}
+        right={
+          <>
+            {chip && <StatusChip chip={chip} testId={`assign-doc-${document.id}-chip`} t={t} />}
+            {/* 남은 일은 여기와 띠의 수로 짚는다 - 줄에는 Unassigned 칩을 두지 않는다(D7) */}
+            <span className="tree-doc-count" data-testid={`assign-doc-${document.id}-progress`}>
+              {progress ? `${progress.assigned} / ${progress.groups}` : "0 / 0"}
+            </span>
+          </>
+        }
+        more={canWrite && (
         <button
           type="button"
           className="asg-more"
@@ -281,13 +293,20 @@ const DocumentRow = memo(function DocumentRow({ document, targets, pendingPick, 
         >
           <MoreHorizontal size={14} strokeWidth={1.5} aria-hidden />
         </button>
-      )}
-    </div>
+        )}
+      />
+    </>
   );
 });
 
 interface GroupRowProps {
   entry: GroupEntry;
+  /** 문서 안 깊이(lib/tree-model.ts) */
+  depth: number;
+  /** 아래 묶음이 있다 - 펼침 칸이 접기 쉐브론, 없으면 줄을 펼치는 점 */
+  hasChildren: boolean;
+  isFolded: boolean;
+  needsSummary: boolean;
   state: GroupState | undefined;
   /** 이 묶음에 줄 선 보내기(응답 전) */
   pendingPick: PendingPick | undefined;
@@ -305,26 +324,31 @@ interface GroupRowProps {
   onGroupClick: (groupId: number, mods: ClickMods) => void;
   onLineClick: (groupId: number, lineId: number, mods: ClickMods) => void;
   onToggle: (groupId: number) => void;
+  onFold: (groupId: number) => void;
   onMenu: (menu: OpenMenu) => void;
   onBreak: ((document: AsisDocument, group: AsisGroup) => void) | undefined;
 }
 
-const GroupRow = memo(function GroupRow({ entry, state, pendingPick, linePending, nodeIndex, isCursor, isSelected, isOpen, pickedLines, canWrite, canEdit, t, onGroupClick, onLineClick, onToggle, onMenu, onBreak }: GroupRowProps) {
+const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, needsSummary, state, pendingPick, linePending, nodeIndex, isCursor, isSelected, isOpen, pickedLines, canWrite, canEdit, t, onGroupClick, onLineClick, onToggle, onFold, onMenu, onBreak }: GroupRowProps) {
   const { group, document } = entry;
-  const chip = buildGroupChip(state, pendingPick, nodeIndex);
+  const chips = buildGroupChips(state, pendingPick, nodeIndex, needsSummary);
+  const decided = chips.find((chip) => chip.tone === "deleted" || chip.tone === "na")?.tone;
   const source: SourceRef = { kind: "group", id: group.id };
   const subject: EditSubject = { kind: "group", document, group };
   const nBreaks = group.breaks?.length ?? 0;
   return (
     <>
-      <div
+      <TreeRow
         className="asg-group"
+        depth={depth}
         role="option"
         aria-selected={isSelected}
         data-testid={`assign-group-${group.id}`}
         data-cursor={isCursor ? "" : undefined}
         data-selected={isSelected ? "" : undefined}
         data-state={state?.state ?? "unassigned"}
+        data-dim={decided !== undefined ? "" : undefined}
+        data-struck={decided === "deleted" ? "" : undefined}
         onClick={(event) => onGroupClick(group.id, readMods(event))}
         onContextMenu={(event) => {
           const anchor = event.currentTarget.querySelector<HTMLElement>("[data-menu-anchor]");
@@ -334,64 +358,60 @@ const GroupRow = memo(function GroupRow({ entry, state, pendingPick, linePending
           if (!isSelected) onGroupClick(group.id, { shift: false, ctrl: false });
           onMenu({ source, subject, anchor });
         }}
-      >
-        <button
-          type="button"
-          className="asg-toggle"
-          aria-expanded={isOpen}
-          aria-label={t(isOpen ? "assign.asis.collapse" : "assign.asis.expand")}
-          data-tip={t(isOpen ? "assign.asis.collapse" : "assign.asis.expand")}
-          data-testid={`assign-group-${group.id}-toggle`}
-          onClick={(event) => {
-            event.stopPropagation();
-            onToggle(group.id);
-          }}
-        >
-          {isOpen ? <ChevronDown size={14} strokeWidth={1.5} aria-hidden /> : <ChevronRight size={14} strokeWidth={1.5} aria-hidden />}
-        </button>
-        <span className="asg-group-text">
-          <span className="asg-key">{group.key}</span>
-          <span className="asg-ellipsis">{group.heading_text}</span>
-        </span>
-        {nBreaks > 0 && (
-          <button
-            type="button"
-            className="asg-break pill warn"
-            data-tip={t("assign.edit.breakTip")}
-            aria-label={t("assign.edit.breakTip")}
-            data-testid={`assign-group-${group.id}-break`}
-            data-count={nBreaks}
-            onClick={(event) => {
-              event.stopPropagation();
-              onBreak?.(document, group);
-            }}
-          >
-            <TriangleAlert size={12} strokeWidth={1.5} aria-hidden />
-            {nBreaks > 1 && <span className="tabular-nums">{nBreaks}</span>}
-          </button>
-        )}
-        <StatusChip chip={chip} testId={`assign-group-${group.id}-chip`} t={t} />
-        {canWrite && (
-          <button
-            type="button"
-            className="asg-more"
-            data-menu-anchor
-            data-tip={t("assign.menu.group")}
-            aria-label={t("assign.menu.group")}
-            aria-haspopup="menu"
-            data-testid={`assign-group-${group.id}-menu`}
-            onClick={(event) => {
-              event.stopPropagation();
-              if (!isSelected) onGroupClick(group.id, { shift: false, ctrl: false });
-              onMenu({ source, subject, anchor: event.currentTarget });
-            }}
-          >
-            <MoreHorizontal size={14} strokeWidth={1.5} aria-hidden />
-          </button>
-        )}
-      </div>
+        toggle={
+          hasChildren ? (
+            <TreeToggle kind="fold" isOpen={!isFolded} label={t(isFolded ? "assign.asis.unfold" : "assign.asis.fold")} testId={`assign-group-${group.id}-fold`} onToggle={() => onFold(group.id)} />
+          ) : (
+            <TreeToggle kind="lines" isOpen={isOpen} label={t(isOpen ? "assign.asis.collapse" : "assign.asis.expand")} testId={`assign-group-${group.id}-toggle`} onToggle={() => onToggle(group.id)} />
+          )
+        }
+        number={group.key}
+        text={group.heading_text}
+        right={
+          <>
+            {nBreaks > 0 && (
+              <button
+                type="button"
+                className="asg-break pill warn"
+                data-tip={t("assign.edit.breakTip")}
+                aria-label={t("assign.edit.breakTip")}
+                data-testid={`assign-group-${group.id}-break`}
+                data-count={nBreaks}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onBreak?.(document, group);
+                }}
+              >
+                <TriangleAlert size={12} strokeWidth={1.5} aria-hidden />
+                {nBreaks > 1 && <span className="tabular-nums">{nBreaks}</span>}
+              </button>
+            )}
+            <StatusChips chips={chips} testId={`assign-group-${group.id}-chip`} t={t} />
+          </>
+        }
+        more={
+          canWrite && (
+            <button
+              type="button"
+              className="tree-menu"
+              data-menu-anchor
+              data-tip={t("assign.menu.group")}
+              aria-label={t("assign.menu.group")}
+              aria-haspopup="menu"
+              data-testid={`assign-group-${group.id}-menu`}
+              onClick={(event) => {
+                event.stopPropagation();
+                if (!isSelected) onGroupClick(group.id, { shift: false, ctrl: false });
+                onMenu({ source, subject, anchor: event.currentTarget });
+              }}
+            >
+              <MoreHorizontal size={14} strokeWidth={1.5} aria-hidden />
+            </button>
+          )
+        }
+      />
       {isOpen && (
-        <div className="asg-lines" data-testid={`assign-group-${group.id}-lines`}>
+        <div className="asg-lines" style={{ "--d": depth } as CSSProperties} data-testid={`assign-group-${group.id}-lines`}>
           {listLineRows(group.lines, document.tables).map((row) =>
             row.type === "table" ? (
               <TableHeadRow key={`t${row.table.index}`} table={row.table} subject={{ kind: "table", document, table: row.table }} canEdit={canEdit} t={t} onMenu={onMenu} />

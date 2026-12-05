@@ -78,11 +78,30 @@ async function withAssignBundle(page, run, { asisFiles = ASIS_FILES } = {}) {
 }
 
 const chipOf = (page, groupId) => page.locator(`[data-testid="assign-group-${groupId}-chip"]`);
-/** 그 묶음의 칩이 서버 답까지 받아 그 색이 될 때까지 기다린다(보낸 직후의 낙관 칩은 data-pending) */
-const waitChip = (page, groupId, tone) => page.locator(`[data-testid="assign-group-${groupId}-chip"][data-tone="${tone}"]:not([data-pending])`).waitFor({ timeout: T });
+/**
+ * 그 묶음의 칩에 그 색이 서버 답까지 받아 들어올 때까지 기다린다(보낸 직후의 낙관 칩은 data-pending).
+ * 줄의 칩은 첫 칩 하나와 +n이고(D8 - 첫 칩은 가장 중요한 것, No summary가 보낸 곳보다 앞), 첫 칩의 data-tones가 줄의 칩 전부다.
+ * 미배정은 칩이 없다(D7) - 줄의 서버 상태가 unassigned이고 칩(기다리는 칩 포함)이 사라질 때까지
+ */
+const waitChip = (page, groupId, tone) =>
+  tone === "unassigned"
+    ? page.waitForFunction(
+        (id) => document.querySelector(`[data-testid="assign-group-${id}"]`)?.dataset.state === "unassigned" && document.querySelector(`[data-testid="assign-group-${id}-chip"]`) === null,
+        groupId,
+        { timeout: T },
+      )
+    : page.locator(`[data-testid="assign-group-${groupId}-chip"][data-tones~="${tone}"]:not([data-pending])`).waitFor({ timeout: T });
+/** 그 색의 칩 - 첫 칩이면 그것, 아니면 +n에 올려 연 팝오버 안의 칩(D8). 팝오버는 마우스가 +n 위에 있는 동안 열려 있다 */
+const toneChipOf = async (page, groupId, tone = "node") => {
+  const first = chipOf(page, groupId);
+  if ((await first.getAttribute("data-tone")) === tone) return first;
+  await page.locator(`[data-testid="assign-group-${groupId}-chip-more"]`).hover();
+  return page.locator(`[data-testid^="assign-group-${groupId}-chip-pop-"][data-tone="${tone}"]`).first();
+};
+const nodeChipText = async (page, groupId) => (await toneChipOf(page, groupId)).innerText();
 const cursorId = async (page) => Number((await page.locator('[data-testid^="assign-group-"][data-cursor]').getAttribute("data-testid")).replace("assign-group-", ""));
-const clickGroup = (page, groupId) => page.locator(`[data-testid="assign-group-${groupId}"] .asg-group-text`).click();
-const clickNode = (page, nodeId) => page.locator(`[data-testid="assign-node-${nodeId}"] .asg-group-text`).click();
+const clickGroup = (page, groupId) => page.locator(`[data-testid="assign-group-${groupId}"] .tree-tx`).click();
+const clickNode = (page, nodeId) => page.locator(`[data-testid="assign-node-${nodeId}"] .tree-tx`).click();
 const count = async (page, key) => Number((await page.locator(`[data-testid="assign-progress-${key}"] b`).innerText()).trim());
 const readMappings = async (page, bundleId) => json(await callApi(page, "GET", `/bundles/${bundleId}/mappings`));
 const readAsis = async (page, bundleId) => (await json(await callApi(page, "GET", `/bundles/${bundleId}/asis`))).documents[0];
@@ -107,9 +126,17 @@ export async function run() {
     await openAssign(page, enBundleId);
     const seeded = await readMappings(page, enBundleId);
     check("the strip shows the progress the server counted", (await count(page, "assigned")) === seeded.progress.assigned && (await count(page, "split")) === seeded.progress.split && seeded.progress.assigned === 4 && seeded.progress.split === 1, JSON.stringify(seeded.progress));
-    const tones = await page.locator('[data-testid^="assign-group-"][data-testid$="-chip"]').evaluateAll((chips) => chips.map((chip) => chip.dataset.tone));
-    check("the chips show assigned, split and deleted groups", ["node", "split", "deleted", "unassigned"].every((tone) => tones.includes(tone)), JSON.stringify(tones));
-    check("one group goes to two sections", (await page.locator('[data-testid^="assign-group-"][data-testid$="-chip"]', { hasText: "+1" }).count()) === 1);
+    // 줄의 칩 전부(+n 뒤 포함)는 첫 칩의 data-tones에 있다(D8, 사용자 결정 2026-12-05)
+    const tones = await page.locator('[data-testid^="assign-group-"][data-testid$="-chip"]').evaluateAll((chips) => chips.flatMap((chip) => (chip.dataset.tones ?? "").split(" ")));
+    // 미배정 묶음은 칩을 그리지 않는다(D7, 사용자 결정 2026-12-05) - 줄의 서버 상태(data-state)로 본다
+    const bareUnassigned = await page.locator('[data-testid^="assign-group-"][data-state="unassigned"]').evaluateAll((rows) => rows.filter((row) => row.querySelector('[data-testid$="-chip"]') === null).length);
+    check("the chips show assigned, split and deleted groups, unassigned groups show no chip", ["node", "split", "deleted"].every((tone) => tones.includes(tone)) && !tones.includes("unassigned") && bareUnassigned > 0, JSON.stringify({ tones, bareUnassigned }));
+    // 두 섹션으로 간 묶음은 보낸 곳 칩이 "첫 섹션 +1" - 그 칩이 +n 뒤에 있으면 팝오버를 열어 읽는다
+    const sentIds = await page.locator('[data-testid^="assign-group-"][data-testid$="-chip"][data-tones~="node"]').evaluateAll((chips) => chips.map((chip) => Number(chip.dataset.testid.split("-")[2])));
+    const sentTexts = [];
+    for (const id of sentIds) sentTexts.push((await nodeChipText(page, id)).replace(/\s+/g, ""));
+    await page.mouse.move(0, 0);
+    check("one group goes to two sections", sentTexts.filter((text) => text.includes("+1")).length === 1, JSON.stringify(sentTexts));
     check("the three columns and the help are there", (await page.locator('[data-testid="assign-asis"]').count()) === 1 && (await page.locator('[data-testid="assign-panel"]').count()) === 1 && (await page.locator('[data-testid="assign-tobe"]').count()) === 1 && (await page.locator('[data-testid="assign-help"]').count()) === 1);
     await page.keyboard.press("j");
     check("J picks the first group", (await page.locator('[data-testid^="assign-group-"][data-cursor]').count()) === 1 && (await page.locator('[data-testid="assign-panel-head"]').count()) === 1);
@@ -121,6 +148,40 @@ export async function run() {
     await page.locator('[data-testid="assign-export"]').click();
     await page.waitForURL(/\/bundles\/\d+\/export$/, { timeout: T });
     check("Export goes to the Export step", true);
+  });
+
+  // Tree 줄(D3~D6 · D10): 읽기만 한다 - 한/영 연달아 문서의 7.2 아래 7.2.1, 두 번째 As-is 문서 앞의 띠
+  await runStep("assign: tree rows indent, fold, open lines with the arrows, 2L / 1L", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId, asis, groups }) => {
+      await openAssign(page, bundleId);
+      const rowOf = (groupId) => page.locator(`[data-testid="assign-group-${groupId}"]`);
+      const textX = async (groupId) => (await rowOf(groupId).locator(".tree-tx").boundingBox()).x;
+      check("the panels are named As-is Tree and To-be Tree", (await page.locator('[data-testid="assign-asis"] .tree-title').innerText()) === "As-is Tree" && (await page.locator('[data-testid="assign-tobe"] .tree-title').innerText()) === "To-be Tree");
+      const height = (await rowOf(groups["7.1"].id).boundingBox()).height;
+      check("a one-line row is 28px", height >= 28 && height <= 29, String(height));
+      // 들여쓰기 칸(첫 칸)의 폭을 잰다 - 번호 칸은 44px 아래로 줄지 않아 7.2.1과 7.3의 글 x도 들여쓰기만큼 다르다
+      const indent = await rowOf(groups["7.2.1"].id).evaluate((row) => getComputedStyle(row).gridTemplateColumns.split(" ")[0]);
+      check("7.2.1 is indented one step under 7.2", indent === "14px" && (await textX(groups["7.2.1"].id)) > (await textX(groups["7.3"].id)), indent);
+      check("a document after the first has the band before its head", await page.locator(`[data-testid="assign-doc-${asis[1].id}"]`).evaluate((head) => head.previousElementSibling?.classList.contains("tree-gap") === true));
+
+      await page.locator(`[data-testid="assign-group-${groups["7.2"].id}-fold"]`).click();
+      check("the chevron of 7.2 folds 7.2.1 away", (await rowOf(groups["7.2.1"].id).count()) === 0);
+      await page.locator(`[data-testid="assign-group-${groups["7.2"].id}-fold"]`).click();
+      await rowOf(groups["7.2.1"].id).waitFor({ timeout: T });
+
+      await clickGroup(page, groups["7.3"].id);
+      await page.keyboard.press("ArrowRight");
+      await wait(page, `assign-group-${groups["7.3"].id}-lines`);
+      check("→ opens the lines of the cursor group", true);
+      await page.keyboard.press("ArrowLeft");
+      check("← closes them", (await page.locator(`[data-testid="assign-group-${groups["7.3"].id}-lines"]`).count()) === 0);
+
+      await page.locator('[data-testid="assign-asis-lines"]').click();
+      check("1L turns both trees to one line and is kept", (await page.evaluate(() => document.documentElement.getAttribute("data-tree-lines"))) === "1" && (await page.locator('[data-testid="assign-tobe-lines"]').innerText()) === "1L");
+      await takeShot("assign-tree-rows-1l.png");
+      await page.locator('[data-testid="assign-tobe-lines"]').click();
+      check("2L brings two lines back", (await page.evaluate(() => window.localStorage.getItem("sopa.treeLines"))) === "2");
+    });
   });
 
   // 원본 칸은 읽기만 한다 - 시드 묶음을 그대로 쓴다(시드 지문을 바꾸지 않는다)
@@ -204,7 +265,9 @@ export async function run() {
       check("a section picked for this group takes Enter from the first suggestion", (await page.locator('[data-testid="assign-recommend-enter"]').count()) === 0);
       await page.keyboard.press("Enter");
       await waitChip(page, groups["7.1"].id, "node");
-      check("the chip reads the section", (await chipOf(page, groups["7.1"].id).innerText()).includes("Chapter 1 › 1.1"), await chipOf(page, groups["7.1"].id).innerText());
+      const sentText = await nodeChipText(page, groups["7.1"].id);
+      await page.mouse.move(0, 0);
+      check("the chip reads the section", sentText.includes("Chapter 1 › 1.1"), sentText);
       check("the cursor moved to the next unassigned group", (await cursorId(page)) === groups["7.2"].id, String(await cursorId(page)));
       check("the strip counts one assigned", (await count(page, "assigned")) === 1 && (await count(page, "unassigned")) === total - 1);
       check("the section counts the group sent to it", (await getText(page, `assign-node-${nodes["ch1/1.1"]}-count`)).trim() === "1");
@@ -221,8 +284,12 @@ export async function run() {
       check("sending with the button stays on the group", (await cursorId(page)) === groups["7.1"].id);
       await clickNode(page, nodes["ch2/2.1"]);
       await page.keyboard.press("Control+Enter");
-      await page.locator(`[data-testid="assign-group-${groups["7.1"].id}-chip"]:not([data-pending])`, { hasText: "+1" }).waitFor({ timeout: T });
-      check("the chip shortens to the first section and +1", (await chipOf(page, groups["7.1"].id).innerText()).replace(/\s+/g, "").endsWith("1.1+1"), await chipOf(page, groups["7.1"].id).innerText());
+      // 보낸 곳 칩이 첫 칩이 아니면(D8) +n의 팝오버를 연 채 그 칩이 +1이 되기를 기다린다
+      await (await toneChipOf(page, groups["7.1"].id)).and(page.locator(":not([data-pending])")).filter({ hasText: "+1" }).waitFor({ timeout: T });
+      await chipOf(page, groups["7.1"].id).and(page.locator(":not([data-pending])")).waitFor({ timeout: T });
+      const twoText = await nodeChipText(page, groups["7.1"].id);
+      await page.mouse.move(0, 0);
+      check("the chip shortens to the first section and +1", twoText.replace(/\s+/g, "").endsWith("1.1+1"), twoText);
       check("both targets are listed in the panel", (await page.locator('[data-testid^="assign-target-"][data-testid$="-label"]').count()) === 2);
 
       // 덧붙일 사유 - 저장하면 목록에 쌓여 다른 묶음의 칸에서 고를 수 있다(N9-AC6)
@@ -309,15 +376,22 @@ export async function run() {
       await page.locator(`[data-testid="assign-menu-document-${second.id}-assign"]`).click();
       const content = second.groups.filter((item) => item.n_content_lines > 0);
       for (const item of content) await waitChip(page, item.id, "node");
-      const inherited = await Promise.all(content.map((item) => chipOf(page, item.id).getAttribute("data-inherited")));
+      // 물려받음은 보낸 곳 칩의 것이다 - 첫 칩이 아니면 팝오버에서(D8)
+      const inherited = [];
+      for (const item of content) inherited.push(await (await toneChipOf(page, item.id)).getAttribute("data-inherited"));
+      await page.mouse.move(0, 0);
       check("every group of the document shows the inherited chip", inherited.every((value) => value === "document"), JSON.stringify(inherited));
       check("the document row shows its target and progress", (await getText(page, `assign-doc-${second.id}-chip`)).includes("Chapter 1") && (await getText(page, `assign-doc-${second.id}-progress`)).trim() === `${content.length} / ${content.length}`, await getText(page, `assign-doc-${second.id}-progress`));
       await clickGroup(page, content[1].id);
       check("the panel says the group follows the document", (await page.locator('[data-testid="assign-targets-inherited"]').count()) === 1);
       await clickNode(page, nodes["ch2/2.1"]);
       await page.locator('[data-testid="assign-do-assign"]').click();
-      await page.locator(`[data-testid="assign-group-${content[1].id}-chip"]:not([data-pending]):not([data-inherited])`).waitFor({ timeout: T });
-      check("the group sent on its own has a chip of its own, the others still inherit", (await chipOf(page, content[1].id).innerText()).includes("Chapter 2 › 2.1") && (await chipOf(page, content[0].id).getAttribute("data-inherited")) === "document");
+      await (await toneChipOf(page, content[1].id)).and(page.locator(":not([data-pending]):not([data-inherited])")).waitFor({ timeout: T });
+      await chipOf(page, content[1].id).and(page.locator(":not([data-pending])")).waitFor({ timeout: T });
+      const ownText = await nodeChipText(page, content[1].id);
+      const othersFrom = await (await toneChipOf(page, content[0].id)).getAttribute("data-inherited");
+      await page.mouse.move(0, 0);
+      check("the group sent on its own has a chip of its own, the others still inherit", ownText.includes("Chapter 2 › 2.1") && othersFrom === "document", JSON.stringify({ ownText, othersFrom }));
       await takeShot("assign-inherited.png");
 
       // To-be 찾기(/) · 섹션 글 펼치기
@@ -336,7 +410,9 @@ export async function run() {
       await page.reload();
       await wait(page, "assign-board");
       await waitChip(page, group.id, "split");
-      check("the states are there after a reload", (await chipOf(page, content[0].id).getAttribute("data-inherited")) === "document" && (await count(page, "split")) === 1);
+      const fromAfter = await (await toneChipOf(page, content[0].id)).getAttribute("data-inherited");
+      await page.mouse.move(0, 0);
+      check("the states are there after a reload", fromAfter === "document" && (await count(page, "split")) === 1);
     });
   });
 
@@ -357,7 +433,9 @@ export async function run() {
         // 1로 보내면 칩이 바뀌고 다음 미배정으로, 행은 recommended로 남는다
         await page.keyboard.press("1");
         await waitChip(page, groups["7.1"].id, "node");
-        check("1 sends to the first suggestion", (await chipOf(page, groups["7.1"].id).innerText()).includes("Chapter 1 › 1.1"), await chipOf(page, groups["7.1"].id).innerText());
+        const firstText = await nodeChipText(page, groups["7.1"].id);
+        await page.mouse.move(0, 0);
+        check("1 sends to the first suggestion", firstText.includes("Chapter 1 › 1.1"), firstText);
         check("the cursor moved to the next unassigned group", (await cursorId(page)) === groups["7.2"].id, String(await cursorId(page)));
         check("the saved row says it came from a suggestion", (await readMappings(page, bundleId)).rows.map((row) => row.origin).join() === "recommended");
 

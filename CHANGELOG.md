@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.0.31 — 2026-12-05: Assign의 두 Tree(이름 **As-is Tree** · **To-be Tree**)가 같은 줄 부품으로 그려진다 — 줄 28px · 깊이마다 14px 들여쓰기, 아래 마디가 있으면 쉐브론(접기) · 없으면 점, 글 2줄까지(판 머리 **2L / 1L**, 두 Tree 함께 기억), 문서 머리 32px와 문서 사이 띠, 호버는 바탕만. 상태 칩은 영어 하나 + n(차례 No summary › Split › 보낸 곳 › Deleted · N/A, +n 호버 · 누르기 = 팝오버), Unassigned 칩은 없어지고 남은 수는 문서 머리. 커서 줄(또는 마지막으로 고른 To-be 마디)의 글은 → / ←로 펼치고 닫는다. 다음 미배정(G · 보낸 뒤)은 접힌 묶음 안도 찾아 펼친다.
 - v2.0.30 — 2026-12-05: Icons 이름 · Documents Plant · Instrument가 그 자리에서 고치는 편집 칸(평소 글만, 호버 테두리 · 연필/▾, Enter 저장 · 다음, Esc 되돌림) — Icons의 **Save** · **Clear** 단추는 없어지고 빈 칸 + Enter가 지우기. Documents 줄은 Plant · Instrument 열이 고정되고 머리 줄에 *optional*, 빈 칸은 흐린 "+ Plant", 주황 확인 알림과 Assign 띠의 plant 알림은 흐린 ⓘ 안내로.
 - v2.0.29 — 2026-12-05: Bundle 목록이 카드형 기본(번호 · 언어 · 내 역할 / 제목 두 줄 / 진행 막대 · 수 · 문서 수 / 멤버 이름 · 바꾼 날), ▦ / ☰로 목록형과 바꾸고 고른 보기를 기억한다. 목록 API에 `member_names`(owner 먼저) 더함.
 - v2.0.28 — 2026-12-04: Assign — 커서를 다른 묶음으로 옮긴 뒤 **Also to…**(`Ctrl+Enter`)가 앞 묶음에서 나무로 고른 섹션으로 보내던 것. 지금 묶음에서 고른 섹션만 쓰고, 없으면 단추가 꺼진다

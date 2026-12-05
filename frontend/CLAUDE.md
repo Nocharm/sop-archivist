@@ -31,6 +31,7 @@ v2(섹션 매핑)는 모듈마다 화면을 더해 간다 — 지금 있는 것�
 - **편집 칸(D26)** `components/ui/edit-field.tsx` `EditText`(글) · `MultiSelect appearance="field"`(고르기): 평소 글만 · 호버 때 테두리 + 커서(연필 · ▾) · 그 자리에서 고침(Enter = 저장 후 같은 `data-edit-scope` 안 다음 `data-edit-field`, Esc = 되돌림). Icons 이름 · Documents Plant · Instrument가 쓴다 — 새 즉시 저장 칸은 새로 짜지 않고 이것을 쓴다. 스타일 `.ef*`(`components.css`)
 - **화면 공통 부품**: 브라우저 기본 모양(체크박스·`title` 툴팁)을 쓰지 않는다 — `Checkbox`·`Tooltip`·`InfoTip`. 아이콘만 있는 표시는 호버·포커스에 툴팁, 수가 많으면 `useDelegatedTip`. 삭제류 `MorphButton`, 빈 화면 `EmptyState`, 알림 `toast.tsx`. → 11
   - 창은 `Modal`의 `size`(`sm`·`md`·`lg`·`xl`·`sheet`)로 폭을 고른다 — 새 창에 임의 폭 클래스를 쓰지 않는다.
+  - Tree 줄(As-is · To-be Tree, 앞으로 Export 남은 일)은 `components/ui/tree-row.tsx` 하나로 그린다 — 줄 높이 · 들여쓰기 · 호버는 토큰(`--row` · `--ind` · `--row-hover`), 2L/1L은 화면 설정 `treeLines`. 깊이 · 접기는 `lib/tree-model.ts`.
   - 사람 고르기 `subject-picker.tsx` · `lib/people-order.ts`는 부서명으로 찾지 않는다. 도메인 용어 Bundle·As-is·To-be·Step No.와 역할 Owner·Editor는 화면 언어와 상관없이 영어.
 - **사용 설명서(`/manual`)**: 글은 `frontend/public/manual/user-manual.md` 한 벌, `##`·`###`마다 자리 이름 `{#id}`가 있어야 한다(조각: `overview` · `bundles` · `documents` · `assign` · `export` · `admin`). `lib/manual-files.ts`(node:fs)는 브라우저 쪽 코드가 가져오지 않는다. 뷰어가 그리지 않는 문법은 `manual-content.test.ts`가 잡는다. → 12
 - **포커스 테두리**: 전역 `:focus-visible`(`base.css` `@layer base`)을 끄는 곳은 자기 포커스 표시를 반드시 그린다(레이어 밖으로 다시 빼지 않는다). → 13
