@@ -130,6 +130,14 @@ describe("useHoverSource", () => {
     // 종이 밖의 누르기는 줄을 고르지 않는다
     await act(async () => board.querySelector("#text")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     expect(picked).toEqual([100]);
+    // 글자를 끌어 고른 뒤의 누르기는 커서를 옮기지 않는다
+    const range = document.createRange();
+    range.selectNodeContents(board.querySelector("#text")!);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    await act(async () => para.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true })));
+    window.getSelection()!.removeAllRanges();
+    expect(picked).toEqual([100]);
   });
 });
 

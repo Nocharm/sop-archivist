@@ -44,6 +44,14 @@ function readHoverTarget(path: readonly EventTarget[]): HoverSource | null {
   return null;
 }
 
+/** 글자를 끌어 고른 뒤의 누르기인가 - 그때는 커서를 옮기지 않는다(원본 종이는 그림자 뿌리 안이라 그 뿌리의 고름도 본다) */
+function hasTextSelection(path: readonly EventTarget[]): boolean {
+  const first = path[0];
+  const root = first instanceof Node ? first.getRootNode() : null;
+  const shadowSelection = root instanceof ShadowRoot && "getSelection" in root && typeof root.getSelection === "function" ? (root.getSelection as () => Selection | null)() : null;
+  return [shadowSelection, window.getSelection()].some((selection) => selection !== null && selection.rangeCount > 0 && !selection.isCollapsed);
+}
+
 /**
  * 짚은 것 - 마우스가 data-hv 요소에 HOVER_DWELL_MS 머물거나 키보드 초점이 가면(마우스가 먼저), 떠나면 같은 시간 뒤에 null.
  * 원본 종이의 문단(`l:`)을 누르면 onPaperPick(그 줄 id) - 커서가 그 묶음으로(hv6)
@@ -105,8 +113,9 @@ export function useHoverSource(root: HTMLElement | null, onPaperPick?: (lineId: 
       settle();
     };
     const click = (event: MouseEvent) => {
-      const found = read(event);
-      if (found !== null && found.pane === "paper" && found.kind === "l") pickPaper(found.ids[0]);
+      const path = event.composedPath();
+      const found = readHoverTarget(path);
+      if (found !== null && found.pane === "paper" && found.kind === "l" && !hasTextSelection(path)) pickPaper(found.ids[0]);
     };
     root.addEventListener("mouseover", over);
     root.addEventListener("mouseleave", leave);
