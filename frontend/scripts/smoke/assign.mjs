@@ -347,7 +347,7 @@ export async function run() {
       const [asisBox, tobeBox] = [await getBox(page, "assign-original-pane"), await getBox(page, "assign-preview-tobe")];
       check(
         "the Preview tab shows the As-is original above the To-be pane, each with a 30px head",
-        (await mode()) === "split" && asisBox.y + asisBox.height <= tobeBox.y && (await page.locator('[data-testid="assign-preview-tobe-next"]').isVisible()) && Math.round((await page.locator('[data-testid="assign-original-pane"] .asg-pvhead').boundingBox()).height) === 30,
+        (await mode()) === "split" && asisBox.y + asisBox.height <= tobeBox.y && (await page.locator('[data-testid="assign-preview-tobe"] :is([data-testid="assign-preview-tobe-original"], [data-testid="assign-preview-tobe-empty"], [data-testid="assign-preview-tobe-wait"])').isVisible()) && Math.round((await page.locator('[data-testid="assign-original-pane"] .asg-pvhead').boundingBox()).height) === 30,
         JSON.stringify({ asis: [asisBox.y, asisBox.height], tobe: [tobeBox.y, tobeBox.height] }),
       );
       await takeShot("assign-preview-split.png");
@@ -398,6 +398,46 @@ export async function run() {
       check(
         "⇥ docks it back into the Preview tab and the drawing is kept",
         (await page.locator('[data-testid="assign-tab-preview"]').getAttribute("aria-selected")) === "true" && (await page.locator('[data-testid="assign-original"]').getAttribute("data-state")) === "ready" && (await page.locator('[data-testid="assign-original-loading"]').count()) === 0,
+      );
+    } finally {
+      await page.evaluate(() => ["sopa.assign.previewDock", "sopa.assign.previewSplit", "sopa.assign.previewFloat"].forEach((key) => window.localStorage.removeItem(key)));
+    }
+  });
+
+  // Preview의 To-be 판(U7, D22 · 장부 A4) - 데모 매핑이 섹션으로 보낸 묶음을 고르면 아래 판에 그 To-be 원본을 그리고 보낸 섹션을 칠한다. 읽기만 한다
+  await runStep("assign: Preview To-be draws the original and marks the sent section", {}, async ({ page, takeShot }) => {
+    const seeded = await readMappings(page, enBundleId);
+    const sent = seeded.groups.find((group) => group.targets.some((target) => target.kind === "node"));
+    if (sent === undefined) throw new Error("the seeded English bundle has no group sent to a section");
+    await page.goto(`${BASE}/bundles/${enBundleId}/assign?group=${sent.id}`);
+    await wait(page, "assign-board");
+    await page.locator(`[data-testid="assign-group-${sent.id}"][data-cursor]`).waitFor({ timeout: T });
+    const original = page.locator('[data-testid="assign-preview-tobe-original"]');
+    try {
+      await page.locator('[data-testid="assign-tab-preview"]').click();
+      await page.locator('[data-testid="assign-preview-tobe-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
+      await page.locator('[data-testid="assign-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
+      const sentNodeIds = sent.targets.filter((target) => target.kind === "node").map((target) => String(target.node_id));
+      check(
+        "the To-be pane draws the original of the sent section and names it on the head, under the As-is original",
+        (await page.locator('[data-testid="assign-preview"]').getAttribute("data-mode")) === "split" && sentNodeIds.includes(await page.locator('[data-testid="assign-preview-tobe"]').getAttribute("data-node")) &&
+          (await getText(page, "assign-preview-tobe-point")).trim() !== "" && (await getText(page, "assign-preview-tobe-doc")).trim() !== "",
+        JSON.stringify({ sentNodeIds, node: await page.locator('[data-testid="assign-preview-tobe"]').getAttribute("data-node") }),
+      );
+      // 보낸 섹션은 원본에서 찾아 진하게 칠한다(자리는 서버 /tobe-places) - 못 찾았으면 머리에 흐린 알림이 선다
+      const painted = await page.locator('[data-testid="assign-preview-tobe-original"] .is-ov-picked').evaluateAll((els) => els.map((el) => el.textContent ?? "").join("|"));
+      check(
+        "the sent section is found and painted in the To-be original, with no not-found note",
+        Number(await original.getAttribute("data-picked")) >= 1 && (await original.getAttribute("data-missed")) === null && (await page.locator('[data-testid="assign-preview-tobe-note"]').count()) === 0 && squash(painted) !== "",
+        JSON.stringify({ picked: await original.getAttribute("data-picked"), painted: painted.slice(0, 120) }),
+      );
+      await takeShot("assign-preview-tobe-original.png");
+
+      await page.keyboard.press("o");
+      await page.keyboard.press("o");
+      check(
+        "O to the To-be pane alone keeps the drawing and its paint",
+        (await page.locator('[data-testid="assign-preview"]').getAttribute("data-mode")) === "tobe" && (await original.getAttribute("data-state")) === "ready" && Number(await original.getAttribute("data-picked")) >= 1 && (await page.locator('[data-testid="assign-preview-tobe-original-loading"]').count()) === 0,
       );
     } finally {
       await page.evaluate(() => ["sopa.assign.previewDock", "sopa.assign.previewSplit", "sopa.assign.previewFloat"].forEach((key) => window.localStorage.removeItem(key)));

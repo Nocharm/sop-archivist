@@ -1,4 +1,5 @@
 // Preview 판 하나의 머리(30px, 시안 3-4 .pnh) - 판 이름(As-is · To-be) · 문서 이름 · 짚은 번호 알약 · ⤢(그 판만 크게) / ⬒(위아래로) 이것만.
+// To-be 판은 원본에서 섹션을 못 찾았을 때 알약 앞에 흐린 한마디를 더한다(U7).
 "use client";
 
 import { Maximize2, Rows2 } from "lucide-react";
@@ -17,13 +18,15 @@ interface PreviewPaneHeadProps {
   point: string | null;
   /** To-be 판의 알약은 파랑(보낸 곳 · 가리킨 추천) */
   isAccent?: boolean;
+  /** 흐린 한마디(원본에서 섹션을 못 찾음) - 없으면 null */
+  note?: string | null;
   /** 이 판만 보이는 중 - 단추가 ⬒(위아래로)다 */
   isSingle: boolean;
   onToggle: () => void;
   testId: string;
 }
 
-export function PreviewPaneHead({ label, doc, docTestId, point, isAccent = false, isSingle, onToggle, testId }: PreviewPaneHeadProps) {
+export function PreviewPaneHead({ label, doc, docTestId, point, isAccent = false, note = null, isSingle, onToggle, testId }: PreviewPaneHeadProps) {
   const { t } = useI18n();
   const toggleLabel = t(isSingle ? "assign.preview.both" : "assign.preview.only");
   const Icon = isSingle ? Rows2 : Maximize2;
@@ -34,6 +37,11 @@ export function PreviewPaneHead({ label, doc, docTestId, point, isAccent = false
         {doc}
       </span>
       <span className="flex-1" />
+      {note !== null && (
+        <span className="asg-pvhead-note" data-testid={`${testId}-note`}>
+          {note}
+        </span>
+      )}
       {point !== null && (
         <span className={isAccent ? "pill active asg-pvhead-pill" : "pill quiet asg-pvhead-pill"} data-testid={`${testId}-point`}>
           {point}

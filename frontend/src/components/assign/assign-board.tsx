@@ -93,6 +93,7 @@ import { setHelpOpen, useHelpPrefs } from "@/lib/help-prefs";
 import { useI18n } from "@/lib/i18n";
 import { navigate } from "@/lib/nav-buffer";
 import { readTobePreviewTarget } from "@/lib/preview-model";
+import { readTobePaint } from "@/lib/tobe-original-model";
 import { getStageHref } from "@/lib/stages";
 import { useAssignData, type AssignData, type AssignDataState } from "@/lib/use-assign-data";
 import { useAssignPreview } from "@/lib/use-assign-preview";
@@ -574,6 +575,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   // 좁은 단계(1280px 아래)의 오른쪽 칸 탭 줄에는 보기 고르기를 세우지 않는다 - 탭 줄이 칸(약 330px)을 넘어 접기 단추가 밀려난다. 판 머리 ⤢ · O가 같은 일을 한다
   const previewModes = <PreviewModeSwitch mode={preview.mode} onMode={preview.setMode} />;
   const previewTools = <PreviewTools dock={preview.dock} canSide={preview.canSide} onFloat={preview.toggleFloat} onSide={preview.toggleSide} />;
+  const tobePreviewTarget = readTobePreviewTarget(cursorState, pointedNodeId, nodeIndex, pickedForSubject ? pickedNodeId : null);
   const previewBody = preview.isMounted ? (
     <PreviewSplit
       mode={preview.mode}
@@ -581,8 +583,10 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       asis={<OriginalPane subject={originalSubject} point={cursorKey} repeating={repeating} isSingle={preview.mode === "asis"} onToggle={() => preview.setMode(preview.mode === "asis" ? "split" : "asis")} />}
       tobe={
         <TobePreviewPane
-          target={readTobePreviewTarget(cursorState, pointedNodeId, nodeIndex, pickedForSubject ? pickedNodeId : null)}
+          target={tobePreviewTarget}
+          paint={readTobePaint(tobePreviewTarget, cursorState, pointedNodeId, pickedForSubject ? pickedNodeId : null, nodeIndex)}
           fromKey={cursorKey}
+          repeating={repeating}
           isSingle={preview.mode === "tobe"}
           onToggle={() => preview.setMode(preview.mode === "tobe" ? "split" : "tobe")}
         />

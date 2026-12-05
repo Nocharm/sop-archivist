@@ -1,6 +1,6 @@
 // 배정 화면을 jsdom에 그려 가짜 API로 흐름을 본다 - 보낸 것만 화면이 먼저(K2), 거절은 그 칩만 되돌리고 뒤의 명령은 이어 간다,
 // revision 어긋남은 세 읽기를 다시 하고 이어 보낸다(K1 · N9-R12), 여러 개 D는 요청 하나, 입력 칸에서는 글쇠가 듣지 않는다.
-import { act, createElement } from "react";
+import { act, createElement, Fragment, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -24,20 +24,29 @@ const api = vi.hoisted(() => ({
   listJustificationPhrases: vi.fn(),
   getRecommendations: vi.fn(),
   getMappingCompare: vi.fn(),
+  getTobePlaces: vi.fn(),
 }));
 vi.mock("@/lib/api-assign", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-assign")>()), ...api }));
 vi.mock("@/lib/api-bundles", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-bundles")>()), getBundle: vi.fn(() => new Promise(() => {})) }));
 // 원본 그리기(그림자 뿌리 · 그리개)는 가짜로 - 화면이 어느 문서의 어느 줄을 따라가라고 넘기는지만 본다(그리기는 lib/use-original-render.test.ts · components/original/original-render.test.ts)
+// 판 머리(renderHead)는 진짜 부품처럼 원본 앞에 그린다 - To-be 판은 머리를 원본 부품에 맡긴다(못 찾음 표시가 머리에 선다, U7)
 vi.mock("@/components/original/original-view", () => ({
-  OriginalView: ({ docId, follow, testId }: { docId: number; follow?: { places: { id: number }[]; numbers: Map<number, string | null>; pickedIds: number[]; repeating: boolean }; testId: string }) =>
-    createElement("div", {
-      "data-testid": testId,
-      "data-doc": docId,
-      "data-picked": follow?.pickedIds.join(","),
-      "data-places": follow?.places.map((place) => place.id).join(","),
-      "data-numbers": follow === undefined ? undefined : [...follow.numbers].filter(([, number]) => number !== null).map(([id, number]) => `${id}=${number}`).join(","),
-      "data-repeating": follow?.repeating ? "" : undefined,
-    }),
+  OriginalView: ({ docId, follow, renderHead, testId }: { docId: number; follow?: { places: { id: number }[]; numbers: Map<number, string | null>; pickedIds: number[]; softIds?: number[]; leadId?: number; repeating: boolean }; renderHead?: (state: { isMissed: boolean }) => ReactNode; testId: string }) =>
+    createElement(
+      Fragment,
+      null,
+      renderHead?.({ isMissed: false }),
+      createElement("div", {
+        "data-testid": testId,
+        "data-doc": docId,
+        "data-picked": follow?.pickedIds.join(","),
+        "data-soft": follow?.softIds?.join(","),
+        "data-lead": follow?.leadId,
+        "data-places": follow?.places.map((place) => place.id).join(","),
+        "data-numbers": follow === undefined ? undefined : [...follow.numbers].filter(([, number]) => number !== null).map(([id, number]) => `${id}=${number}`).join(","),
+        "data-repeating": follow?.repeating ? "" : undefined,
+      }),
+    ),
 }));
 
 const BUNDLE_ID = 7;
@@ -154,6 +163,12 @@ beforeEach(() => {
   api.getBundleMappings.mockResolvedValue(mappings(5));
   api.listJustificationPhrases.mockResolvedValue({ phrases: [] });
   api.getRecommendations.mockResolvedValue(suggest([])); // 기본은 추천 없음 - 나무에서 고르는 길
+  // To-be 원본의 자리 · 자동 번호(서버가 읽을 때 셈한 값) - 2.1은 머리 칸 · 글 칸, Chapter 3은 글 칸 하나, 2.1 머리 칸에 자동 번호
+  api.getTobePlaces.mockResolvedValue({
+    document_id: 50,
+    places: [{ node_id: 2, xml_paths: ["document/body/tbl[2]/tr[4]/tc[1]", "document/body/tbl[2]/tr[5]/tc[1]"] }, { node_id: 4, xml_paths: ["document/body/tbl[3]/tr[3]/tc[1]"] }],
+    numbers: [{ xml_path: "document/body/tbl[2]/tr[4]/tc[1]", number: "2.1." }],
+  });
   api.saveMappings.mockImplementation(async (_bundleId: number, body: { revision: number; ops: MappingOp[] }) => answer(body.revision, body.ops));
   clearBundleStore();
   putBundle(BUNDLE);
@@ -1071,7 +1086,7 @@ describe("assign board - Preview (D21)", () => {
 
     expect(mode()).toBe("split");
     expect(find("assign-original-pane")).not.toBeNull();
-    expect(find("assign-preview-tobe-next")?.textContent).toBe("To-be original comes next"); // U7 전의 자리 문구
+    expect(find("assign-preview-tobe-empty")?.textContent).toContain("No To-be section to show"); // 보내지 않았고 추천도 고른 섹션도 없다(U7 전에는 자리 문구 "To-be original comes next")
     expect(find("assign-original-pane-point")?.textContent).toBe("7.2"); // 짚은 번호
     expect(find("assign-preview-mode-split")?.getAttribute("aria-pressed")).toBe("true");
 
@@ -1135,6 +1150,29 @@ describe("assign board - Preview (D21)", () => {
     await press("KeyJ", "j"); // 보내지 않은 묶음 - 가리킨 추천(처음엔 1)
     await flush();
     expect(find("assign-preview-tobe-point")?.textContent).toBe("Chapter 3 ← 7.2");
+  });
+
+  it("draws the To-be original once per document, paints the sent section strong and the pointed suggestion soft, and goes to the named one", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]));
+    api.getRecommendations.mockResolvedValue(suggest([4]));
+    await mount();
+    await click("assign-group-101");
+    await flush();
+    await click("assign-tab-preview");
+    await flush();
+
+    const original = () => find("assign-preview-tobe-original");
+    // 보낸 곳(2.1)을 진하게 칠하고 그리로 간다. 가리킨 추천(Chapter 3)은 옅게 - 자동 번호 자리가 마디 자리보다 앞이다
+    expect([original()?.dataset.doc, original()?.dataset.picked, original()?.dataset.soft, original()?.dataset.lead]).toEqual(["50", "2", "4", "2"]);
+    expect([original()?.dataset.places, original()?.dataset.numbers]).toEqual(["-1,2,4", "-1=2.1."]);
+    expect(find("assign-preview-tobe-point")?.textContent).toBe("2.1 ← 7.1"); // 판 머리는 원본 부품 앞에 그대로
+    const loads = api.getTobePlaces.mock.calls.length;
+
+    await press("KeyJ", "j"); // 보내지 않은 묶음 - 가리킨 추천(처음엔 1)을 옅게 칠하고 그리로 간다
+    await flush();
+    expect([original()?.dataset.picked, original()?.dataset.soft, original()?.dataset.lead]).toEqual(["", "4", "4"]);
+    expect(api.getTobePlaces.mock.calls.length).toBe(loads); // 같은 To-be 문서는 다시 받지 않는다
+    expect(loads).toBeLessThanOrEqual(1);
   });
 
   it("names on the To-be head the section a person double-clicked, even over the section the group went to", async () => {
