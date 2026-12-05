@@ -231,7 +231,7 @@ export async function run() {
     check("the Send tab hides it", true);
   });
 
-  // 좁은 창에서도 두 Tree와 오른쪽 칸이 나란하다(배치 B, 사용자 결정 2026-12-05 D10) - 전에는 1180px 아래에서 원본이 To-be 나무 자리에 섰고 찾기가 원본을 닫았다. 읽기만 한다
+  // 좁은 창에서도 두 Tree와 오른쪽 칸이 나란하다(배치 B, 사용자 결정 2026-12-05 D12) - 전에는 1180px 아래에서 원본이 To-be 나무 자리에 섰고 찾기가 원본을 닫았다. 읽기만 한다
   await runStep("assign: at 1100px both Trees and the right column stay side by side and / keeps the Preview open", {}, async ({ page }) => {
     await page.setViewportSize({ width: 1100, height: 720 });
     await openAssign(page, enBundleId);

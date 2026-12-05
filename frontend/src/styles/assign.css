@@ -39,7 +39,7 @@
   }
   .asg-halted { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-cap); color: var(--danger-ink); }
 
-  /* ---- 배치 B(사용자 결정 2026-12-05 D10): [Trees] [경계 7px] [오른쪽 칸]. 두 Tree와 오른쪽 칸은 어느 폭에서도 나란하다(1080px이 최소 - lib/width-stage.ts) ----
+  /* ---- 배치 B(사용자 결정 2026-12-05 D12): [Trees] [경계 7px] [오른쪽 칸]. 두 Tree와 오른쪽 칸은 어느 폭에서도 나란하다(1080px이 최소 - lib/width-stage.ts) ----
      오른쪽 칸의 폭은 기본이 비율이고, 경계를 끌어 정했으면(data-sized, --asg-right-w - lib/assign-layout.ts 360~720px) 그 값이되 Trees의 최소 폭을 넘지 못한다 */
   .asg-cols { --asg-trees-min: 640px; --asg-right-min: 360px; --asg-gut: 38px; display: grid; grid-template-columns: minmax(var(--asg-trees-min), 2.1fr) 7px minmax(var(--asg-right-min), 1fr); min-width: 0; min-height: 0; }
   .asg-cols[data-sized] { grid-template-columns: minmax(var(--asg-trees-min), 1fr) 7px clamp(var(--asg-right-min), var(--asg-right-w), max(var(--asg-right-min), calc(100% - var(--asg-trees-min) - 7px))); }

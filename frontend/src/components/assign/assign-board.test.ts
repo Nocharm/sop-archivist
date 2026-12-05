@@ -777,7 +777,7 @@ describe("assign board - unchanged (N10)", () => {
   });
 
   it("keeps the original open when the To-be tree is needed: the trees are never covered", async () => {
-    // 배치 B에서는 어느 폭에서도 두 Tree가 나란하다 - 원본이 나무 자리를 차지하던 1180px 아래의 규칙이 없다(사용자 결정 2026-12-05 D10)
+    // 배치 B에서는 어느 폭에서도 두 Tree가 나란하다 - 원본이 나무 자리를 차지하던 1180px 아래의 규칙이 없다(사용자 결정 2026-12-05 D12)
     const isOpen = () => find("assign-tab-preview")?.getAttribute("aria-selected") === "true";
     await mount();
     await click("assign-group-102");

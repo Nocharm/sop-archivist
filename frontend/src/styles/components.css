@@ -421,7 +421,7 @@
   .doc-end { display: flex; align-items: center; gap: 8px; min-height: 24px; }
   /* 줄 끝 단추 - 두 모양을 모두 그리고 목록 틀의 폭으로 고른다(좁으면 ⋯ 하나). 숨김은 opacity만 - 줄 안의 단추라 포인터가 닿으면 줄이 이미 올려져 있다.
      문턱 840px: 가장 넓은 SOP 줄(EQUIS 제안 칩 + "Unsaved N/A reason", 줄어드는 단계를 다 쓴 뒤 525px, en)이 묶음 모양에서 목록 틀 827px부터 한 줄에 든다(잰 값 2026-11-17).
-     .app의 최소 폭(1120px) 때문에 목록 틀은 1016px 아래로 내려가지 않아 실제 창에서는 늘 묶음이다 - ⋯는 틀이 더 좁아질 때(앞으로의 배치)의 대비이고 스모크가 틀 폭을 박아 시험한다 */
+     .app의 최소 폭(1080px, lib/width-stage.ts WIDTH_MIN - 2026-12-05 전에는 1120px) 때문에 목록 틀은 그 문턱 아래로 거의 내려가지 않아 실제 창에서는 늘 묶음이다 - ⋯는 틀이 더 좁아질 때(앞으로의 배치)의 대비이고 스모크가 틀 폭을 박아 시험한다 */
   .doc-acts { display: none; width: var(--doc-acts-w); justify-content: flex-end; gap: 2px; }
   .doc-more { display: inline-flex; width: 24px; }
   @container doc-list (min-width: 840px) {

@@ -17,7 +17,8 @@ const APP_MANUAL = process.env.MANUAL === "app";
 const OUT_DIR = APP_MANUAL ? resolve(SCRIPT_DIR, "../public/manual/img") : resolve(SCRIPT_DIR, "../../docs/manual/img");
 const BASE = process.env.BASE_URL ?? "http://localhost:3777";
 const CHROME = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-// 앱 안 설명서는 글 폭(700~860px)에 줄여 넣으니 앱이 받는 가장 좁은 폭(1120)으로 찍어 글자가 덜 줄게 한다
+// 앱 안 설명서는 글 폭(700~860px)에 줄여 넣으니 좁은 창으로 찍어 글자가 덜 줄게 한다. 앱의 최소 폭은 1080(src/lib/width-stage.ts WIDTH_MIN, 2026-12-05)이지만
+// 그림은 전부터 찍어 온 1120으로 둔다 - 폭을 바꾸면 설명서 그림 전부의 크기가 달라진다(바꿀 때는 정식 업데이트의 그림 갱신과 함께)
 const VIEWPORT = APP_MANUAL ? { width: 1120, height: 720 } : { width: 1440, height: 900 };
 const APP_HIDE_CSS = 'nextjs-portal, .tb span:has([data-testid="dev-user-switcher"]) { display: none !important; }';
 const T = 15000;

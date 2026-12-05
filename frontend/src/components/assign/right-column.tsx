@@ -1,4 +1,4 @@
-// 배정 화면의 오른쪽 칸(사용자 결정 2026-12-05 D12 · D16 · D17) - 아이콘 탭 Send(S) · Preview(O), 탭 몸, 도움말, 아래에 붙은 판단 단추(Assign · Also to… · Deleted · N/A · Clear).
+// 배정 화면의 오른쪽 칸(사용자 결정 2026-12-05 D16 탭 · 접기 · 바닥 판단 단추, D17 아이콘) - 아이콘 탭 Send(S) · Preview(O), 탭 몸, 도움말, 아래에 붙은 판단 단추(Assign · Also to… · Deleted · N/A · Clear).
 // 고른 탭만 이름과 글쇠를 펼치고 다른 탭은 올리면 이름이 뜬다. `]`로 접으면 44px 아이콘 레일이 되고(이 브라우저에 남는다 - lib/assign-layout.ts) 같은 아이콘의 판단 단추가 레일에 선다.
 // 탭 몸은 숨겨도 그대로 둔다(<Activity>) - Send의 사유 칸 · 펼친 비교, Preview가 그린 원본이 탭을 오가도 남는다. Preview는 처음 열 때 붙인다(preview가 null이 아닐 때).
 "use client";
