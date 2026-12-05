@@ -39,9 +39,14 @@ export interface BoxDragConfig<S> {
   onRefusedDrop?: (note: string) => void; // 못 놓는 자리(이유가 있는 refused)에 놓았을 때 한 번 - useBoxDrag가 알림을 붙인다
 }
 
-export function canStartDrag(press: Pick<PointerEvent, "button" | "altKey" | "ctrlKey" | "metaKey" | "pointerType">, isGuarded: boolean): boolean {
-  // Alt는 글자 긁기, Ctrl+클릭은 macOS 우클릭, 터치는 스크롤과 겹쳐 끌지 않는다. ⌘도 Ctrl과 같은 뜻이라(하나 더하기 · 빼기의 누름, 끄는 도중이면 더하기) 누른 채로는 시작하지 않는다
-  return press.button === 0 && !press.altKey && !press.ctrlKey && !press.metaKey && press.pointerType === "mouse" && !isGuarded;
+export function canStartDrag(press: Pick<PointerEvent, "button" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "pointerType">, isGuarded: boolean): boolean {
+  // Shift · Ctrl · ⌘ 누름은 고르기(범위 · 하나씩)일 뿐이라 끌기를 시작하지 않는다(사용자 요청 2026-12-05 P1). Alt는 글자 긁기, Ctrl+클릭은 macOS 우클릭, 터치는 스크롤과 겹쳐 끌지 않는다. ⌘도 Ctrl과 같은 뜻이라(하나 더하기 · 빼기의 누름, 끄는 도중이면 더하기) 누른 채로는 시작하지 않는다
+  return press.button === 0 && !press.altKey && !press.ctrlKey && !press.metaKey && !press.shiftKey && press.pointerType === "mouse" && !isGuarded;
+}
+
+/** Shift · Ctrl · ⌘로 누른 고르기 누름인가(Alt는 글자 긁기라 아니다) - 이때는 브라우저 글자 고르기(범위 파란 칠)가 같이 시작되지 않게 막는다 */
+export function isModifierSelectPress(press: Pick<PointerEvent, "button" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey">): boolean {
+  return press.button === 0 && !press.altKey && (press.shiftKey || press.ctrlKey || press.metaKey);
 }
 
 /** 가로로 넘치는 상자(넓은 표 등)의 가로 스크롤 막대를 눌렀나 - 막대 누름은 그 상자가 target이고 자리는 글 상자(client) 아래다. 막대만 빼고 상자 안은 그대로 끈다 */
@@ -219,12 +224,27 @@ interface Session {
   abort: () => void;
 }
 
+/** 수정 키 누름 동안 글자 고르기를 막는다 - selectstart를 막고 이미 고른 글자도 푼다. 누름이 끝나면(pointerup · cancel) 거둔다 */
+function blockModifierSelect(): void {
+  const block = (event: Event) => event.preventDefault();
+  const release = () => {
+    window.removeEventListener("selectstart", block, true);
+    window.removeEventListener("pointerup", release, true);
+    window.removeEventListener("pointercancel", release, true);
+  };
+  window.getSelection()?.removeAllRanges();
+  window.addEventListener("selectstart", block, true);
+  window.addEventListener("pointerup", release, true);
+  window.addEventListener("pointercancel", release, true);
+}
+
 export function attachBoxDrag<S>(root: HTMLElement, config: BoxDragConfig<S>): () => void {
   let session: Session | null = null;
 
   function handlePointerDown(event: PointerEvent): void {
     const target = event.target instanceof Element ? event.target : null;
     if (event.altKey && target?.closest(DRAG_BOX_SELECTOR)) altPressedOnBox = true;
+    if (target?.closest(DRAG_BOX_SELECTOR) && isModifierSelectPress(event)) blockModifierSelect();
     if (dragLive || session) return;
     if (!isPressForConfig(target?.closest(DRAG_HANDLE_SELECTOR) != null, config.handleOnly === true)) return;
     if (!canStartDrag(event, target?.closest(DRAG_GUARD_SELECTOR) != null || isOnHorizontalScrollbar(target, event.clientY))) return;
