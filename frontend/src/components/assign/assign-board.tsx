@@ -87,7 +87,7 @@ import { useLeaveGuard } from "@/lib/leave-guard";
 import { useLoaded } from "@/lib/use-loaded";
 import { useRecommendations } from "@/lib/use-recommendations";
 import { useScrollIntoView, type ScrollTarget } from "@/lib/use-scroll-into-view";
-import { buildAsisTreeShape, planAsisRows } from "@/lib/tree-model";
+import { buildAsisTreeShape, planAsisRows, revealInFolds } from "@/lib/tree-model";
 
 const NO_CANDIDATES: readonly RecommendCandidate[] = [];
 const NO_IDS: ReadonlySet<number> = new Set();
@@ -171,6 +171,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [pickedNodeId, setPickedNodeId] = useState<number | null>(null);
   // 나무에서 섹션을 고른 때의 커서 묶음 - 그 묶음에서는 Enter가 첫 추천이 아니라 고른 섹션으로 보낸다
   const [pickedFor, setPickedFor] = useState<number | null>(null);
+  // To-be 마디를 누른 때의 As-is 고름 - 고름이 그대로인 동안 → · ←는 그 마디의 글을 여닫는다(아래 마디가 있는 Chapter도). 묶음을 고르거나 옮기면 다시 커서 묶음의 줄
+  const [nodeKeysPick, setNodeKeysPick] = useState<PickState | null>(null);
   const [extraDraft, setExtraDraft] = useState("");
   const [phrasesVersion, setPhrasesVersion] = useState(0);
   const [scrollTo, setScrollTo] = useState<ScrollTarget | null>(startView.scrollTo);
@@ -216,6 +218,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     [visible, asisShape, foldedGroups, foldedAsisDocuments, rawPick.cursor],
   );
   const order = asisPlan.order;
+  const filteredOrder = useMemo(() => visible.map((entry) => entry.group.id), [visible]);
   const noSummaryGroups = useMemo(() => listNoSummaryGroups(view.groups.values(), view.rows), [view.groups, view.rows]);
   const nodeIndex = useMemo(() => buildNodeIndex(tobe), [tobe]);
   const unsettled = queue.unsettled;
@@ -270,7 +273,14 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   // 보내지 못해 멈춘 쓰기가 있으면 떠나기 전에 묻는다 - 떠나면 그 쓰기는 사라진다
   useLeaveGuard(queueState.halted !== null, setLeaveHref);
 
+  /** 그 묶음으로 간다 - 접힌 윗묶음 · 문서 안이면 펼쳐 보이게 한다(커서 묶음은 접힌 곳 안이어도 남지만 어디인지 보이게) */
   function moveTo(groupId: number) {
+    const entry = entryById.get(groupId);
+    if (entry !== undefined) {
+      const folds = revealInFolds({ groups: foldedGroups, documents: foldedAsisDocuments }, asisShape, groupId, entry.document.id);
+      setFoldedGroups(folds.groups);
+      setFoldedAsisDocuments(folds.documents);
+    }
     setPick(pickGroup(groupId));
     setScrollTo(scrollToGroup(groupId));
   }
@@ -339,7 +349,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   function goNextUnassigned(from: number | null, justSent: readonly SourceRef[] = []) {
     const skip = listPendingGroupIds(unsettled);
     for (const source of justSent) if (source.kind === "group") skip.add(source.id);
-    const next = findNextUnassigned(order, view.groups, from, skip);
+    // 거름만 지난 차례에서 찾는다 - 접힌 묶음 · 문서 안의 미배정도 건너뛰지 않는다(moveTo가 펼친다)
+    const next = findNextUnassigned(filteredOrder, view.groups, from, skip);
     if (next === null) showToast(t("assign.noUnassigned"), "info");
     else moveTo(next);
   }
@@ -377,12 +388,14 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const handlePickNode = useLatestCallback((nodeId: number) => {
     setPickedNodeId(nodeId);
     setPickedFor(pick.cursor);
+    setNodeKeysPick(rawPick);
   });
 
   const handleSendNode = useLatestCallback((nodeId: number) => {
     // 두 번 눌러 보냈다 - 클릭으로 보낸 것이라 커서는 그 자리에 둔다
     setPickedNodeId(nodeId);
     setPickedFor(pick.cursor);
+    setNodeKeysPick(rawPick);
     send(sources, [{ kind: "node", node_id: nodeId }], "set");
   });
 
@@ -423,13 +436,16 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         break;
       case "open_lines":
       case "close_lines": {
-        // → 펼치기 · ← 접기(커서 묶음의 줄) - 이미 그 상태면 그대로
+        // → 펼치기 · ← 접기 - 방금 누른 To-be 마디의 글, 아니면 커서 묶음의 줄. 이미 그 상태면 그대로
+        const isOpening = hit.id === "open_lines";
+        const setOpen = (prev: ReadonlySet<number>, id: number) => (prev.has(id) === isOpening ? prev : toggleId(prev, id));
+        const nodeId = nodeKeysPick === rawPick ? pickedNodeId : null;
+        if (nodeId !== null) {
+          setOpenNodes((prev) => setOpen(prev, nodeId));
+          break;
+        }
         const groupId = pick.cursor;
-        if (groupId === null) break;
-        setOpenGroups((prev) => {
-          if (prev.has(groupId) === (hit.id === "open_lines")) return prev;
-          return toggleId(prev, groupId);
-        });
+        if (groupId !== null) setOpenGroups((prev) => setOpen(prev, groupId));
         break;
       }
       case "assign":

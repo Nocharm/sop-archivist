@@ -8,23 +8,41 @@ export interface AsisTreeShape {
   depth: ReadonlyMap<number, number>;
   /** 아래 묶음이 있는 묶음 - 쉐브론을 그린다 */
   parents: ReadonlySet<number>;
+  /** 묶음 → 바로 위 묶음 */
+  parentOf: ReadonlyMap<number, number>;
 }
 
 /** 문서마다 묶음 차례대로 열쇠의 앞마디를 쌓아 깊이를 잰다(`7.2` 다음 `7.2.1`은 1, `7.3`은 다시 0). 앞마디 묶음이 없으면 깊이 0 */
 export function buildAsisTreeShape(documents: readonly AsisDocument[]): AsisTreeShape {
   const depth = new Map<number, number>();
   const parents = new Set<number>();
+  const parentOf = new Map<number, number>();
   for (const document of documents) {
     const stack: { id: number; key: string }[] = [];
     for (const group of document.groups) {
       while (stack.length > 0 && !group.key.startsWith(`${stack[stack.length - 1].key}.`)) stack.pop();
       const parent = stack.at(-1);
-      if (parent !== undefined) parents.add(parent.id);
+      if (parent !== undefined) {
+        parents.add(parent.id);
+        parentOf.set(group.id, parent.id);
+      }
       depth.set(group.id, stack.length);
       stack.push({ id: group.id, key: group.key });
     }
   }
-  return { depth, parents };
+  return { depth, parents, parentOf };
+}
+
+/** 그 묶음이 보이게 펼칠 접힘 - 접힌 윗묶음을 모두 빼고 그 문서의 접힘도 뺀다. 바뀐 것이 없으면 같은 집합을 돌려준다(다시 그리지 않게) */
+export function revealInFolds(folds: AsisFolds, shape: AsisTreeShape, groupId: number, documentId: number): AsisFolds {
+  let groups = folds.groups;
+  for (let up = shape.parentOf.get(groupId); up !== undefined; up = shape.parentOf.get(up)) {
+    if (!groups.has(up)) continue;
+    if (groups === folds.groups) groups = new Set(groups);
+    (groups as Set<number>).delete(up);
+  }
+  const documents = folds.documents.has(documentId) ? new Set([...folds.documents].filter((id) => id !== documentId)) : folds.documents;
+  return groups === folds.groups && documents === folds.documents ? folds : { groups, documents };
 }
 
 export type AsisTreeItem =

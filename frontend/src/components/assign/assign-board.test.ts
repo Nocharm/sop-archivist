@@ -745,6 +745,7 @@ describe("assign board - unchanged (N10)", () => {
 
     // D8: 손볼 것(No summary)이 먼저, 보낸 곳은 +1 뒤 팝오버에
     expect(chip(101).tone).toBe("noSummary");
+    expect(find("assign-group-101-chip")?.dataset.tones).toBe("noSummary node"); // 스모크는 첫 칩의 data-tones로 줄의 칩 전부를 읽는다
     expect(find("assign-group-101-chip-more")?.textContent).toBe("+1");
     expect(find("assign-group-101-chip-pop")).toBeNull(); // 팝오버는 열 때만 그린다
     await click("assign-group-101-chip-more");
@@ -765,6 +766,38 @@ describe("assign board - unchanged (N10)", () => {
     expect(find("assign-node-2")).toBeNull();
     await click("assign-node-1-fold");
     expect(find("assign-node-2")).not.toBeNull();
+  });
+
+  it("G finds the next unassigned group inside a folded document and unfolds it", async () => {
+    await mount();
+    await click("assign-group-101");
+    await click("assign-doc-1-fold");
+    expect(find("assign-group-102")).toBeNull(); // 접힌 문서 - 커서 묶음만 남는다
+
+    await press("KeyG", "g");
+
+    expect(cursor()).toBe(102); // 접힌 곳 안의 미배정도 건너뛰지 않는다
+    expect(find("assign-doc-1-fold")?.getAttribute("aria-expanded")).toBe("true");
+    expect(GROUP_IDS.every((id) => find(`assign-group-${id}`) !== null)).toBe(true);
+  });
+
+  it("→ · ← open the text of the section just picked in the To-be Tree, then the cursor group's lines once a group is picked", async () => {
+    api.getTobeNodeLines.mockResolvedValue({ lines: [{ id: 900, text: "Weigh the sample.", icon_tokens: [] }] });
+    await mount();
+    await click("assign-group-102");
+    await click("assign-node-1"); // Chapter 2 - 아래 마디가 있어 쉐브론은 접기다, 글은 글쇠로 연다
+
+    await press("ArrowRight", "ArrowRight");
+    await flush();
+    expect(find("assign-node-1-lines")?.textContent).toContain("Weigh the sample.");
+    expect(find("assign-group-102-lines")).toBeNull();
+    await press("ArrowLeft", "ArrowLeft");
+    expect(find("assign-node-1-lines")).toBeNull();
+
+    await click("assign-group-103");
+    await press("ArrowRight", "ArrowRight");
+    expect(find("assign-group-103-lines")).not.toBeNull();
+    expect(find("assign-node-1-lines")).toBeNull();
   });
 
   it("switches the row text of both trees between two lines and one, and keeps it in the browser", async () => {
