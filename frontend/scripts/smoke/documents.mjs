@@ -251,7 +251,8 @@ export async function run() {
       await page.reload();
       await page.locator(`[data-testid="documents-row-${wi.id}-delete"]`).click();
       await wait(page, "documents-delete-confirm");
-      check("the delete dialog counts the one mapping", (await getText(page, "documents-delete-confirm")).includes("1"), await getText(page, "documents-delete-confirm"));
+      // 파일 이름(WI-QA-0201)에도 1이 있다 - 수 문구 자체를 본다(en · ko documents.deleteSummary)
+      check("the delete dialog counts the one mapping", /(^|\D)1 mappings that point at this document|매핑 1개가/.test(await getText(page, "documents-delete-confirm")), await getText(page, "documents-delete-confirm"));
       await page.locator('[data-testid="documents-delete-confirm-confirm"]').click();
       await page.locator(`[data-testid="documents-row-${wi.id}"]`).waitFor({ state: "detached", timeout: T });
       const removed = (await readMappings()).groups.find((item) => item.id === group.id);
