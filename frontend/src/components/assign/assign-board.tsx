@@ -18,6 +18,7 @@ import { AssignHelp } from "@/components/assign/assign-help";
 import { PickPanel, type PanelSubject } from "@/components/assign/pick-panel";
 import { AxisNotice } from "@/components/assign/axis-notice";
 import { IconsNotice } from "@/components/assign/icons-notice";
+import { LinkGutter } from "@/components/assign/link-gutter";
 import { OriginalPane } from "@/components/assign/original-pane";
 import { ProgressStrip } from "@/components/assign/progress-strip";
 import { RightColumn, type RightTab } from "@/components/assign/right-column";
@@ -88,7 +89,9 @@ import { useAssignData, type AssignData, type AssignDataState } from "@/lib/use-
 import { useAssignQueue } from "@/lib/use-assign-queue";
 import { useKeyHandler } from "@/lib/use-key-handler";
 import { useLatestCallback } from "@/lib/use-latest-callback";
+import { useTobeLinks } from "@/lib/use-link-lines";
 import { useLeaveGuard } from "@/lib/leave-guard";
+import { buildTobeShown, listHoverEnds } from "@/lib/link-lines";
 import { useLoaded } from "@/lib/use-loaded";
 import { useRecommendations } from "@/lib/use-recommendations";
 import { useScrollIntoView, type ScrollTarget } from "@/lib/use-scroll-into-view";
@@ -247,6 +250,17 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const candidates = (headEntry === undefined ? undefined : recommendations.byGroup.get(headEntry.group.id)) ?? NO_CANDIDATES;
   // 나무에서 고른 섹션이 지금 고름의 것인가 - Shift로 넓혀 커서가 옮겨 가도 고를 때의 묶음이 고름 안에 있으면 그렇다
   const pickedForSubject = isPickedForSubject(pick, pickedFor);
+  // 두 Tree 사이의 선과 To-be 흐림(D11 · D13) - 커서 묶음의 서버 풀이와 그 묶음의 추천으로 무엇을 잇고 밝힐지 정한다(lib/link-lines.ts)
+  const tobeShown = useMemo(() => buildTobeShown(tobeRows, tobeQuery.trim() !== ""), [tobeRows, tobeQuery]);
+  const cursorGroup = pick.cursor === null ? undefined : entryById.get(pick.cursor)?.group;
+  const cursorGroupId = cursorGroup?.id ?? null;
+  const cursorKey = cursorGroup?.key ?? "";
+  const cursorState = cursorGroupId === null ? undefined : view.groups.get(cursorGroupId);
+  // 추천은 Send 탭 머리 묶음의 것 - 커서 묶음이 그 묶음일 때만 잇는다
+  const cursorCandidates = cursorGroupId !== null && headEntry?.group.id === cursorGroupId ? candidates : NO_CANDIDATES;
+  const isSearching = asisQuery.trim() !== "" || tobeQuery.trim() !== "";
+  const links = useTobeLinks({ cursorGroupId, cursorKey, state: cursorState, candidates: cursorCandidates, pickedNodeId, index: nodeIndex, shown: tobeShown, isSearching });
+  const readHoverEnds = (groupId: number | null) => listHoverEnds(groupId, links, groupId === null ? undefined : view.groups.get(groupId), nodeIndex, tobeShown);
   const originalSubject = previewMounted ? readOriginalPick(pick, entryById) : null;
 
   function openTab(tab: RightTab) {
@@ -563,7 +577,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               renderEditItems={canWrite ? edit.renderMenuItems : undefined}
               onBreak={handleBreak}
             />
-            <span className="asg-gut" aria-hidden />
+            <LinkGutter view={links} readHoverEnds={readHoverEnds} />
             <TobeTree
               rows={tobeRows}
               hasDocuments={tobe.length > 0}
@@ -575,6 +589,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               foldedNodes={foldedNodes}
               nDocuments={tobe.length}
               nSections={nodeIndex.size}
+              links={links}
               onPickNode={handlePickNode}
               onOpenPreview={handleOpenPreview}
               onToggleNode={handleToggleNode}
