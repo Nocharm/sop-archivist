@@ -23,18 +23,23 @@ import type { Band, TobeShown } from "@/lib/link-lines";
 import { useLatestCallback } from "@/lib/use-latest-callback";
 import { HOVER_DWELL_MS } from "@/lib/use-link-lines";
 
-interface FoundTarget {
-  pane: string | undefined;
-  raw: string;
-}
-
-/** 이벤트 길(그림자 뿌리 안까지)에서 가장 안쪽의 data-hv와 그것을 품은 판(data-hv-pane) - 판 밖이거나 짚을 것이 없으면 null */
-function findHoverTarget(path: readonly EventTarget[]): FoundTarget | null {
+/** 이벤트 길(그림자 뿌리 안까지)에서 가장 안쪽의 data-hv와 그것을 품은 판(data-hv-pane) - 판 밖이거나 짚을 것이 없으면 null.
+ * 가장 안쪽이 섹션(`n:` - 보낸 곳 칩)이면 그것을 품은 묶음 줄(`g:`)도 함께 읽는다 - 칩 위에서도 선 띠의 회색 점선은 그 묶음 것이다(U3 그대로) */
+function readHoverTarget(path: readonly EventTarget[]): HoverSource | null {
   let raw: string | undefined;
+  let around: string | undefined;
   for (const item of path) {
     if (!(item instanceof HTMLElement)) continue;
-    if (raw === undefined && item.dataset.hv !== undefined) raw = item.dataset.hv;
-    if (item.dataset.hvPane !== undefined) return raw === undefined ? null : { pane: item.dataset.hvPane, raw };
+    const hv = item.dataset.hv;
+    if (hv !== undefined) {
+      if (raw === undefined) raw = hv;
+      else if (around === undefined && hv.startsWith("g:")) around = hv;
+    }
+    if (item.dataset.hvPane === undefined) continue;
+    const source = parseHoverSource(item.dataset.hvPane, raw);
+    if (source === null || source.kind !== "n" || around === undefined) return source;
+    const group = Number(around.slice(2));
+    return Number.isInteger(group) ? { ...source, group } : source;
   }
   return null;
 }
@@ -63,10 +68,7 @@ export function useHoverSource(root: HTMLElement | null, onPaperPick?: (lineId: 
         setSource((prev) => (isSameHoverSource(prev, next) ? prev : next));
       }, HOVER_DWELL_MS);
     };
-    const read = (event: Event) => {
-      const found = findHoverTarget(event.composedPath());
-      return found === null ? null : parseHoverSource(found.pane, found.raw);
-    };
+    const read = (event: Event) => readHoverTarget(event.composedPath());
     const over = (event: MouseEvent) => {
       pointed = read(event);
       settle();

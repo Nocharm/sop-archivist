@@ -17,6 +17,8 @@ export interface HoverSource {
   pane: HoverPane;
   kind: HoverKind;
   ids: readonly number[];
+  /** 섹션(`n:`)을 짚었을 때 그것을 품은 묶음 줄 - As-is 줄의 보낸 곳 칩이면 그 묶음(선 띠의 회색 점선) */
+  group?: number;
 }
 
 const PANES: ReadonlySet<string> = new Set<HoverPane>(["asis", "tobe", "sheet", "paper", "send"]);
@@ -33,7 +35,7 @@ export function parseHoverSource(pane: string | undefined, raw: string | undefin
 /** 같은 짚기인가 - 같은 줄 안에서 칸 · 칩 사이를 움직여도 다시 그리지 않게 */
 export function isSameHoverSource(a: HoverSource | null, b: HoverSource | null): boolean {
   if (a === null || b === null) return a === b;
-  return a.pane === b.pane && a.kind === b.kind && a.ids.length === b.ids.length && a.ids.every((id, at) => id === b.ids[at]);
+  return a.pane === b.pane && a.kind === b.kind && a.group === b.group && a.ids.length === b.ids.length && a.ids.every((id, at) => id === b.ids[at]);
 }
 
 /** 서버 풀이를 양쪽으로 편 것 - 묶음 → 간 섹션, 섹션 → 거기로 간 묶음(As-is 차례), 줄 → 그 묶음 */
@@ -68,7 +70,7 @@ export interface HoverLinks {
   sheet: ReadonlySet<number>;
   paper: ReadonlySet<number>;
   nodes: ReadonlySet<number>;
-  /** 선 띠의 회색 점선을 그을 묶음 - As-is 줄 자신에 올렸을 때만(시안 drawLinks) */
+  /** 선 띠의 회색 점선을 그을 묶음 - As-is 줄(그 줄의 칩 포함)에 올렸을 때만(시안 drawLinks) */
   hoverGroupId: number | null;
 }
 
@@ -89,7 +91,7 @@ function collect(ids: readonly number[], map: ReadonlyMap<number, readonly numbe
 export function planHoverLinks(source: HoverSource | null, index: HoverIndex): HoverLinks {
   if (source === null) return NO_HOVER_LINKS;
   if (source.kind === "n") {
-    if (source.pane !== "tobe") return { ...NO_HOVER_LINKS, nodes: new Set(source.ids) };
+    if (source.pane !== "tobe") return { ...NO_HOVER_LINKS, nodes: new Set(source.ids), hoverGroupId: source.pane === "asis" ? (source.group ?? null) : null };
     const groups = collect(source.ids, index.groupsByNode);
     return { asis: groups, sheet: groups, paper: groups, nodes: NO_IDS, hoverGroupId: null };
   }

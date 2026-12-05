@@ -9,6 +9,7 @@ import {
   buildHoverIndex,
   countOffscreen,
   formatNodePaths,
+  isSameHoverSource,
   parseHoverSource,
   planHoverLinks,
   resolveLinkedAnchors,
@@ -94,6 +95,14 @@ describe("planHoverLinks", () => {
       expect(links.asis.size + links.sheet.size + links.paper.size).toBe(0);
       expect(links.hoverGroupId).toBeNull();
     }
+  });
+
+  it("hv3: a sent-to chip on an As-is row keeps U3's grey line of that row, a card in Send does not", () => {
+    const chip = planHoverLinks({ pane: "asis", kind: "n", ids: [3], group: 10 }, HOVER);
+    expect([...chip.nodes]).toEqual([3]);
+    expect(chip.hoverGroupId).toBe(10);
+    expect(planHoverLinks({ pane: "send", kind: "n", ids: [3], group: 10 }, HOVER).hoverGroupId).toBeNull();
+    expect(isSameHoverSource({ pane: "asis", kind: "n", ids: [3], group: 10 }, { pane: "asis", kind: "n", ids: [3], group: 11 })).toBe(false);
   });
 
   it("hv5: a sheet row points at its As-is row, its paragraphs and its sections - not at the sheet, and draws no line", () => {
