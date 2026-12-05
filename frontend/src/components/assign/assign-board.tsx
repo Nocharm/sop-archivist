@@ -58,7 +58,6 @@ import {
   countProgress,
   countStateFilters,
   extendPick,
-  filterGroupEntries,
   findNextUnassigned,
   getSourceKey,
   keepVisiblePick,
@@ -92,6 +91,7 @@ import { useAssignQueue } from "@/lib/use-assign-queue";
 import { useKeyHandler } from "@/lib/use-key-handler";
 import { useLatestCallback } from "@/lib/use-latest-callback";
 import { useTobeLinks } from "@/lib/use-link-lines";
+import { useTreeSearch } from "@/lib/use-tree-search";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { buildTobeShown, listAncestorIds, listHoverEnds } from "@/lib/link-lines";
 import { useLoaded } from "@/lib/use-loaded";
@@ -169,8 +169,6 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [rawPick, setPick] = useState<PickState>(startView.pick);
   const [openGroups, setOpenGroups] = useState<ReadonlySet<number>>(NO_IDS);
   const [filter, setFilter] = useState<StateFilter>("all");
-  const [asisQuery, setAsisQuery] = useState("");
-  const [tobeQuery, setTobeQuery] = useState("");
   const [tobeFilter, setTobeFilter] = useState<string[]>([]);
   const [closedDocuments, setClosedDocuments] = useState<ReadonlySet<number>>(NO_IDS);
   const [openNodes, setOpenNodes] = useState<ReadonlySet<number>>(NO_IDS);
@@ -223,17 +221,20 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
 
   const entries = useMemo(() => listGroupEntries(asis), [asis]);
   const entryById = useMemo(() => new Map(entries.map((entry) => [entry.group.id, entry])), [entries]);
-  const visible = useMemo(() => filterGroupEntries(entries, view.groups, filter, asisQuery, view.rows), [entries, view.groups, filter, asisQuery, view.rows]);
   const asisShape = useMemo(() => buildAsisTreeShape(asis), [asis]);
-  // 접힌 곳 안이어도 커서 묶음은 남긴다 - 글쇠 이동의 차례도 이 계획을 따른다(접힌 묶음은 건너뛴다)
+  const nodeIndex = useMemo(() => buildNodeIndex(tobe), [tobe]);
+  const tobeDocumentIds = useMemo(() => (tobeFilter.length === 0 ? null : new Set(tobeFilter.map(Number))), [tobeFilter]);
+  // 찾기 줄 하나(D14)와 거름 보기(D15) - 띠의 상태 거름 · 찾는 글이 두 Tree의 줄 계획에 걸린다(lib/use-tree-search.ts)
+  const search = useTreeSearch({ entries, states: view.groups, rows: view.rows, filter, tobe, nodeIndex, tobeDocumentIds });
+  const { asisMatches, openedAsisGaps } = search;
+  // 접힌 곳 안이어도 커서 묶음은 남긴다 - 글쇠 이동의 차례도 이 계획을 따른다(접힌 묶음은 건너뛴다). 거를 때는 거름 보기의 보이는 묶음 차례
   const asisPlan = useMemo(
-    () => planAsisRows(visible, asisShape, { groups: foldedGroups, documents: foldedAsisDocuments }, rawPick.cursor),
-    [visible, asisShape, foldedGroups, foldedAsisDocuments, rawPick.cursor],
+    () => planAsisRows(entries, asisShape, { groups: foldedGroups, documents: foldedAsisDocuments }, rawPick.cursor, asisMatches === null ? undefined : { matches: asisMatches, openedGaps: openedAsisGaps }),
+    [entries, asisShape, foldedGroups, foldedAsisDocuments, rawPick.cursor, asisMatches, openedAsisGaps],
   );
   const order = asisPlan.order;
-  const filteredOrder = useMemo(() => visible.map((entry) => entry.group.id), [visible]);
+  const filteredOrder = search.asisMatchOrder;
   const noSummaryGroups = useMemo(() => listNoSummaryGroups(view.groups.values(), view.rows), [view.groups, view.rows]);
-  const nodeIndex = useMemo(() => buildNodeIndex(tobe), [tobe]);
   const unsettled = queue.unsettled;
   const queueState = queue.state;
   const pending = useMemo(() => listPendingPicks([queueState.running, queueState.halted?.command ?? null, ...queueState.waiting].flatMap((command) => (command ? [command.payload] : []))), [queueState]);
@@ -242,8 +243,13 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const filterCounts = useMemo(() => countStateFilters(entries, view.groups, view.rows), [entries, view.groups, view.rows]);
   const documentProgress = useMemo(() => countDocumentProgress(view.groups.values()), [view.groups]);
   const nodeCounts = useMemo(() => countGroupsByNode(view.groups.values()), [view.groups]);
-  const tobeDocumentIds = useMemo(() => (tobeFilter.length === 0 ? null : new Set(tobeFilter.map(Number))), [tobeFilter]);
-  const tobeRows = useMemo(() => buildTobeRows(tobe, nodeIndex, { documentIds: tobeDocumentIds, query: tobeQuery, closedDocuments, foldedNodes }), [tobe, nodeIndex, tobeDocumentIds, tobeQuery, closedDocuments, foldedNodes]);
+  const { tobeQueryText, openedTobeGaps } = search;
+  // 찾는 동안 나무에서 고른 섹션은 맞지 않아도 남는다(커서 줄) - 찾지 않을 때는 섹션을 골라도 줄을 다시 짓지 않는다
+  const tobeKeep = tobeQueryText === "" ? null : pickedNodeId;
+  const tobeRows = useMemo(
+    () => buildTobeRows(tobe, nodeIndex, { documentIds: tobeDocumentIds, query: tobeQueryText, closedDocuments, foldedNodes, keep: tobeKeep, openedGaps: openedTobeGaps }),
+    [tobe, nodeIndex, tobeDocumentIds, tobeQueryText, closedDocuments, foldedNodes, tobeKeep, openedTobeGaps],
+  );
 
   // 거름이 가린 묶음은 고름에서 빠진다 - 상태를 고쳐 쓰지 않고 그릴 때 거른다
   const pick = keepVisiblePick(rawPick, order);
@@ -269,14 +275,15 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   // To-be Tree가 따로 칠하는 가리킨 섹션(처음엔 Enter가 갈 1) - 나무에서 사람이 고른 섹션(pickedNodeId)과 섞지 않는다. U3의 선 · 흐림도 이 값을 읽는다
   const pointedNodeId = shownPointer === null ? null : (candidates[shownPointer]?.node_id ?? null);
   // 두 Tree 사이의 선과 To-be 흐림(D11 · D13) - 커서 묶음의 서버 풀이와 그 묶음의 추천으로 무엇을 잇고 밝힐지 정한다(lib/link-lines.ts)
-  const tobeShown = useMemo(() => buildTobeShown(tobeRows, tobeQuery.trim() !== ""), [tobeRows, tobeQuery]);
+  const isTobeSearching = search.tobeQuery !== null;
+  const tobeShown = useMemo(() => buildTobeShown(tobeRows, isTobeSearching), [tobeRows, isTobeSearching]);
   const cursorGroup = pick.cursor === null ? undefined : entryById.get(pick.cursor)?.group;
   const cursorGroupId = cursorGroup?.id ?? null;
   const cursorKey = cursorGroup?.key ?? "";
   const cursorState = cursorGroupId === null ? undefined : view.groups.get(cursorGroupId);
   // 추천은 Send 탭 머리 묶음의 것 - 커서 묶음이 그 묶음일 때만 잇는다
   const cursorCandidates = cursorGroupId !== null && headEntry?.group.id === cursorGroupId ? candidates : NO_CANDIDATES;
-  const isSearching = asisQuery.trim() !== "" || tobeQuery.trim() !== "";
+  const isSearching = search.query !== null;
   const links = useTobeLinks({ cursorGroupId, cursorKey, state: cursorState, candidates: cursorCandidates, pickedNodeId, pointedNodeId: pointedCandidate?.node_id ?? null, index: nodeIndex, shown: tobeShown, isSearching });
   const readHoverEnds = (groupId: number | null) => listHoverEnds(groupId, links, groupId === null ? undefined : view.groups.get(groupId), nodeIndex, tobeShown);
   const originalSubject = previewMounted ? readOriginalPick(pick, entryById) : null;
@@ -366,7 +373,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     // 거름에 가려 있으면 거름을 푼다 - 그 묶음이 보여야 간다
     if (!order.includes(entry.group.id)) {
       setFilter("all");
-      setAsisQuery("");
+      search.setText("");
     }
     moveTo(entry.group.id);
     edit.openBreak(entry.document, entry.group);
@@ -448,6 +455,17 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     handlePickNode(nodeId);
     setScrollTo({ selector: `[data-testid="assign-node-${nodeId}"]`, block: "start" });
   });
+
+  // 찾기 줄의 Enter · Shift+Enter · ↑↓ - 다음 · 앞 결과로 간다(As-is 묶음은 커서, To-be 섹션은 고른 섹션)
+  function stepSearch(direction: 1 | -1) {
+    const hit = search.step(direction);
+    if (hit === null) return;
+    if (hit.tree === "asis") moveTo(hit.id);
+    else handleShowNode(hit.id);
+  }
+
+  const handleOpenAsisGap = useLatestCallback((firstId: number) => search.openGap("asis", firstId));
+  const handleOpenTobeGap = useLatestCallback((firstId: number) => search.openGap("tobe", firstId));
 
   // Tree의 줄을 두 번 눌렀다 - 첫 누르기가 고른 것을 Preview 탭에서 본다(D30: 두 번 눌러 보내기는 없다)
   const handleOpenPreview = useLatestCallback(() => {
@@ -533,9 +551,12 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       case "next_unassigned":
         goNextUnassigned(pick.cursor);
         break;
-      case "find":
-        document.querySelector<HTMLInputElement>('[data-testid="assign-tobe-search"]')?.focus();
+      case "find": {
+        const input = document.querySelector<HTMLInputElement>('[data-testid="assign-tree-search"]');
+        input?.focus();
+        input?.select();
         break;
+      }
       case "tab_send":
       case "tab_preview":
         openTab(hit.id === "tab_send" ? "send" : "preview");
@@ -602,7 +623,16 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       <AssignColumns
         trees={
           <div className="asg-trees">
-            <TreeSearchBar asisQuery={asisQuery} tobeQuery={tobeQuery} onAsisQuery={setAsisQuery} onTobeQuery={setTobeQuery} />
+            <TreeSearchBar
+              text={search.text}
+              onText={search.setText}
+              scope={search.scope}
+              onScope={search.setScope}
+              counts={search.counts}
+              filterName={filter === "all" ? null : t(`assign.filter.${filter}`)}
+              onClearFilter={() => setFilter("all")}
+              onStep={stepSearch}
+            />
             <AsisTree
               plan={asisPlan}
               total={entries.length}
@@ -616,7 +646,10 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               pick={pick}
               openGroups={openGroups}
               filter={filter}
-              query={asisQuery}
+              query={search.viewKey}
+              search={search.asisQuery}
+              nMatches={asisMatches === null ? null : asisMatches.size}
+              onOpenGap={handleOpenAsisGap}
               canWrite={canWrite}
               hasNode={pickedNodeId !== null}
               onGroupClick={handleGroupClick}
@@ -636,7 +669,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
             <TobeTree
               rows={tobeRows}
               hasDocuments={tobe.length > 0}
-              resetKey={`${tobeFilter.join(",")}|${tobeQuery}`}
+              resetKey={`${tobeFilter.join(",")}|${search.viewKey}`}
               counts={nodeCounts}
               pickedNodeId={pickedNodeId}
               pointedNodeId={pointedNodeId}
@@ -645,6 +678,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               foldedNodes={foldedNodes}
               nDocuments={tobe.length}
               nSections={nodeIndex.size}
+              search={search.tobeQuery}
+              filtered={search.tobeCount}
+              onOpenGap={handleOpenTobeGap}
               links={links}
               onPickNode={handlePickNode}
               onOpenPreview={handleOpenPreview}

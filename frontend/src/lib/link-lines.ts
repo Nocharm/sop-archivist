@@ -15,9 +15,9 @@ export const STICKY_HEAD_PX = 32;
 /** 선의 종류 - 커서 묶음 → 보낸 곳(실선) · → 추천(옅은 점선) · → 가리킨 추천(D20, 진한 실선), 호버한 묶음 → 그 곳(회색 점선) */
 export type LinkKind = "to" | "sug" | "pt" | "hov";
 
-/** To-be Tree에서 선의 끝이 닿는 줄 - 마디 줄, 또는 문서를 접었으면 그 문서 머리 */
+/** To-be Tree에서 선의 끝이 닿는 줄 - 마디 줄, 찾기 거름으로 빠졌으면 그 자리의 "⋯ n hidden"(id = 그 틈의 첫 섹션), 문서를 접었으면 그 문서 머리 */
 export interface TobeAnchor {
-  kind: "node" | "document";
+  kind: "node" | "gap" | "document";
   id: number;
 }
 
@@ -32,18 +32,22 @@ export interface LinkEnd {
 export interface TobeShown {
   nodes: ReadonlySet<number>;
   documents: ReadonlySet<number>;
-  /** 찾는 동안은 맞는 마디만 남아 있다 - 빠진 마디를 윗마디로 옮기지 않는다(거름 보기 "⋯ n hidden"은 U4) */
+  /** 찾기 거름으로 빠진 섹션 → 그 자리 "⋯ n hidden"의 이름(첫 섹션 id) - 그 섹션의 선은 그 줄에 닿는다(3-0 선 규칙) */
+  gaps: ReadonlyMap<number, number>;
+  /** 찾는 중 - 흐림을 쉰다(결과가 먼저) */
   isSearching: boolean;
 }
 
 export function buildTobeShown(rows: readonly TobeRow[], isSearching: boolean): TobeShown {
   const nodes = new Set<number>();
   const documents = new Set<number>();
+  const gaps = new Map<number, number>();
   for (const row of rows) {
     if (row.type === "node") nodes.add(row.info.node.id);
+    else if (row.type === "gap") for (const id of row.ids) gaps.set(id, row.ids[0]);
     else documents.add(row.document.id);
   }
-  return { nodes, documents, isSearching };
+  return { nodes, documents, gaps, isSearching };
 }
 
 /** 그 묶음이 간 마디(서버가 푼 값, 처음 나온 차례) - 줄마다 풀이가 있으면 그 전부. countGroupsByNode와 같은 읽기 */
@@ -69,35 +73,36 @@ export function listAncestorIds(nodeIds: readonly number[], index: NodeIndex): S
 }
 
 /**
- * 그 마디의 선이 닿을 줄 - 그려져 있으면 그 줄, 접힌 마디면 펼쳐진 가장 가까운 윗마디, 문서를 접었으면 그 문서 머리.
- * 문서 거름으로 빠졌거나 찾기에 맞지 않으면 null(긋지 않는다)
+ * 그 마디의 선이 닿을 줄 - 그려져 있으면 그 줄, 찾기 거름으로 빠졌으면 그 자리의 "⋯ n hidden", 접힌 마디(줄 마디)면 펼쳐진 가장 가까운 윗마디(또는 그 윗마디가 든 틈),
+ * 문서를 접었으면 그 문서 머리. 문서 거름으로 빠졌으면 null(긋지 않는다)
  */
 export function findTobeAnchor(nodeId: number, index: NodeIndex, shown: TobeShown): TobeAnchor | null {
   const info = index.get(nodeId);
   if (info === undefined) return null;
-  if (shown.nodes.has(nodeId)) return { kind: "node", id: nodeId };
-  if (shown.isSearching) return null;
-  let parentId = info.node.parent_id;
-  while (parentId !== null) {
-    if (shown.nodes.has(parentId)) return { kind: "node", id: parentId };
-    parentId = index.get(parentId)?.node.parent_id ?? null;
+  for (let id: number | null = nodeId; id !== null; id = index.get(id)?.node.parent_id ?? null) {
+    if (shown.nodes.has(id)) return { kind: "node", id };
+    const gap = shown.gaps.get(id);
+    if (gap !== undefined) return { kind: "gap", id: gap };
   }
   return shown.documents.has(info.document.id) ? { kind: "document", id: info.document.id } : null;
 }
 
+const ANCHOR_PREFIX: Record<TobeAnchor["kind"], string> = { node: "n", gap: "g", document: "d" };
+
 export function getAnchorKey(anchor: TobeAnchor): string {
-  return `${anchor.kind === "node" ? "n" : "d"}${anchor.id}`;
+  return `${ANCHOR_PREFIX[anchor.kind]}${anchor.id}`;
 }
 
-/** 끝 줄을 찾는 선택자 - To-be Tree의 마디 줄 · 문서 머리 testid */
+/** 끝 줄을 찾는 선택자 - To-be Tree의 마디 줄 · "⋯ n hidden" · 문서 머리 testid */
 export function selectTobeAnchor(anchor: TobeAnchor): string {
+  if (anchor.kind === "gap") return `[data-testid="assign-tobe-gap-${anchor.id}"]`;
   return anchor.kind === "node" ? `[data-testid="assign-node-${anchor.id}"]` : `[data-testid="assign-tobe-doc-${anchor.id}"]`;
 }
 
 /** 줄 열쇠(getAnchorKey) → To-be Tree의 줄 차례 - 아직 붙이지 않은 구간의 끝도 그려 두게(useProgressiveList minVisible) */
 export function buildTobeRowIndex(rows: readonly TobeRow[]): Map<string, number> {
   const index = new Map<string, number>();
-  rows.forEach((row, at) => index.set(row.type === "node" ? `n${row.info.node.id}` : `d${row.document.id}`, at));
+  rows.forEach((row, at) => index.set(row.type === "node" ? `n${row.info.node.id}` : row.type === "gap" ? `g${row.ids[0]}` : `d${row.document.id}`, at));
   return index;
 }
 

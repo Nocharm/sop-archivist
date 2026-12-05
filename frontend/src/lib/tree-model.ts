@@ -1,5 +1,6 @@
-// As-is Tree의 화면 계산 - 묶음의 깊이(같은 문서에서 열쇠의 앞마디가 되는 묶음 아래)와 접기 · 문서 접기를 지난 줄 차례.
+// As-is Tree의 화면 계산 - 묶음의 깊이(같은 문서에서 열쇠의 앞마디가 되는 묶음 아래)와 접기 · 문서 접기를 지난 줄 차례, 그리고 두 Tree가 함께 쓰는 거름 보기(planFilterView).
 // 묶음 열쇠는 서버 값이고(G15) 여기는 받은 열쇠끼리의 위아래만 본다 - 들여쓰기와 쉐브론에만 쓰는 보이기 계산이다(docs/design/2026-12-05-v2-ui-base.html 층 2, D3 · D4).
+// 거름 보기(3-1, D15): 찾기 · 거름 칩에 맞는 줄 + 위 조상(톤 다운) + 빠진 줄은 "⋯ n hidden" 한 줄 - 커서 줄은 맞지 않아도 남는다.
 import type { AsisDocument } from "./api-assign";
 import type { GroupEntry } from "./assign-model";
 
@@ -45,9 +46,64 @@ export function revealInFolds(folds: AsisFolds, shape: AsisTreeShape, groupId: n
   return groups === folds.groups && documents === folds.documents ? folds : { groups, documents };
 }
 
+/** 거름 보기의 줄 톤 - match 맞는 줄 · kept 맞지 않지만 남긴 커서 줄 · ancestor 맞는 줄의 위 조상(톤 다운) · opened 누른 "⋯ n hidden"이 편 줄 */
+export type FilterTone = "match" | "kept" | "ancestor" | "opened";
+
+export interface FilterRow {
+  id: number;
+  depth: number;
+  isMatch: boolean;
+  isKept: boolean;
+}
+
+export type FilterStep =
+  | { type: "row"; at: number; tone: FilterTone }
+  /** 이어서 빠진 줄 - 이름은 첫 줄 id, 깊이는 첫 줄의 것 */
+  | { type: "gap"; ids: number[]; depth: number };
+
+/**
+ * 거름 보기의 줄 계획(두 Tree가 같이 쓴다) - rows는 나무 차례(윗줄이 먼저)와 깊이. 맞는 줄과 남길 줄의 위 조상을 살리고, 이어서 빠진 줄은 하나의 틈으로 묶는다.
+ * openedGaps(틈의 첫 줄 id)에 든 틈은 그 자리만 펼친다. 조상은 깊이 쌓기로 한 번에 찾는다 - 긴 문서(수천 줄)에서도 줄 수에 비례한다
+ */
+export function planFilterView(rows: readonly FilterRow[], openedGaps: ReadonlySet<number>): FilterStep[] {
+  const tones: (FilterTone | null)[] = rows.map(() => null);
+  const stack: number[] = [];
+  rows.forEach((row, at) => {
+    while (stack.length > 0 && rows[stack[stack.length - 1]].depth >= row.depth) stack.pop();
+    if (row.isMatch || row.isKept) {
+      tones[at] = row.isMatch ? "match" : "kept";
+      // 위로 올라가며 조상을 살린다 - 이미 살아 있는 줄을 만나면 그 위도 살아 있다
+      for (let up = stack.length - 1; up >= 0 && tones[stack[up]] === null; up -= 1) tones[stack[up]] = "ancestor";
+    }
+    stack.push(at);
+  });
+  const steps: FilterStep[] = [];
+  let run: number[] = [];
+  const closeRun = () => {
+    if (run.length === 0) return;
+    if (openedGaps.has(rows[run[0]].id)) for (const at of run) steps.push({ type: "row", at, tone: "opened" });
+    else steps.push({ type: "gap", ids: run.map((at) => rows[at].id), depth: rows[run[0]].depth });
+    run = [];
+  };
+  tones.forEach((tone, at) => {
+    if (tone === null) {
+      run.push(at);
+      return;
+    }
+    closeRun();
+    steps.push({ type: "row", at, tone });
+  });
+  closeRun();
+  return steps;
+}
+
 export type AsisTreeItem =
-  | { type: "document"; document: AsisDocument; isFolded: boolean }
-  | { type: "group"; entry: GroupEntry; depth: number; hasChildren: boolean; isFolded: boolean }
+  /** nMatches - 거름 보기일 때 그 문서에서 맞은 묶음 수(머리에 보인다, 0이면 머리를 흐린다) */
+  | { type: "document"; document: AsisDocument; isFolded: boolean; nMatches?: number }
+  /** tone - 거름 보기일 때만 */
+  | { type: "group"; entry: GroupEntry; depth: number; hasChildren: boolean; isFolded: boolean; tone?: FilterTone }
+  /** 거름 보기에서 이어서 빠진 묶음 - "⋯ n hidden", 누르면 그 자리만 펼친다 */
+  | { type: "gap"; document: AsisDocument; ids: number[]; depth: number }
   /** 숨은 줄 보기일 때 문서 끝의 묶음 밖 줄(잡음 · 머리말 · 꼬리말) */
   | { type: "ungrouped"; document: AsisDocument };
 
@@ -58,6 +114,12 @@ export interface AsisFolds {
   documents: ReadonlySet<number>;
 }
 
+/** 거름 보기 - 맞는 묶음(상태 거름과 찾기를 함께 지난 것)과 펼친 틈 */
+export interface AsisFilterView {
+  matches: ReadonlySet<number>;
+  openedGaps: ReadonlySet<number>;
+}
+
 export interface AsisTreePlan {
   items: AsisTreeItem[];
   /** 보이는 묶음의 차례 - 글쇠 이동 · 범위 고르기가 이 차례를 쓴다(접힌 묶음은 건너뛴다) */
@@ -65,10 +127,12 @@ export interface AsisTreePlan {
 }
 
 /**
- * 거름을 지난 묶음(문서 · 묶음 차례)을 Tree 줄로 - 문서 머리 · 묶음 · 묶음 밖 줄. 접힌 묶음의 아래(더 깊은 묶음)와 접힌 문서의 묶음은 빠진다.
- * keep(커서 묶음)은 접힌 곳 안에 있어도 남긴다 - 글쇠로 간 묶음 · 다음 미배정이 사라지지 않게. 접힘은 그 묶음이 보일 때만 듣는다(거름에 빠진 윗묶음은 아래를 가리지 않는다)
+ * 묶음(문서 · 묶음 차례)을 Tree 줄로 - 문서 머리 · 묶음 · 묶음 밖 줄. 접힌 묶음의 아래(더 깊은 묶음)와 접힌 문서의 묶음은 빠진다.
+ * keep(커서 묶음)은 접힌 곳 안에 있어도 남긴다 - 글쇠로 간 묶음 · 다음 미배정이 사라지지 않게. 접힘은 그 묶음이 보일 때만 듣는다(거름에 빠진 윗묶음은 아래를 가리지 않는다).
+ * filter가 있으면 거름 보기(planFilterView) - 묶음 접힘은 듣지 않고(맞는 묶음이 접힌 곳에 숨지 않게) 문서 접힘만 듣는다
  */
-export function planAsisRows(entries: readonly GroupEntry[], shape: AsisTreeShape, folds: AsisFolds, keep: number | null): AsisTreePlan {
+export function planAsisRows(entries: readonly GroupEntry[], shape: AsisTreeShape, folds: AsisFolds, keep: number | null, filter?: AsisFilterView): AsisTreePlan {
+  if (filter !== undefined) return planFilteredAsisRows(entries, shape, folds, keep, filter);
   const items: AsisTreeItem[] = [];
   const order: number[] = [];
   let current: AsisDocument | null = null;
@@ -95,5 +159,38 @@ export function planAsisRows(entries: readonly GroupEntry[], shape: AsisTreeShap
     order.push(id);
   }
   closeDocument();
+  return { items, order };
+}
+
+function planFilteredAsisRows(entries: readonly GroupEntry[], shape: AsisTreeShape, folds: AsisFolds, keep: number | null, filter: AsisFilterView): AsisTreePlan {
+  const items: AsisTreeItem[] = [];
+  const order: number[] = [];
+  const flush = (document: AsisDocument, groups: readonly GroupEntry[]) => {
+    const rows = groups.map((entry) => ({ id: entry.group.id, depth: shape.depth.get(entry.group.id) ?? 0, isMatch: filter.matches.has(entry.group.id), isKept: entry.group.id === keep }));
+    const isFolded = folds.documents.has(document.id);
+    items.push({ type: "document", document, isFolded, nMatches: rows.filter((row) => row.isMatch).length });
+    // 접은 문서는 머리만 - 커서 묶음은 그래도 남긴다
+    const steps = isFolded ? rows.flatMap((row, at): FilterStep[] => (row.isKept ? [{ type: "row", at, tone: row.isMatch ? "match" : "kept" }] : [])) : planFilterView(rows, filter.openedGaps);
+    for (const step of steps) {
+      if (step.type === "gap") {
+        items.push({ type: "gap", document, ids: step.ids, depth: step.depth });
+        continue;
+      }
+      const entry = groups[step.at];
+      const id = entry.group.id;
+      items.push({ type: "group", entry, depth: rows[step.at].depth, hasChildren: shape.parents.has(id), isFolded: false, tone: step.tone });
+      order.push(id);
+    }
+    if (!isFolded && (document.ungrouped_lines?.length ?? 0) > 0) items.push({ type: "ungrouped", document });
+  };
+  let current: GroupEntry[] = [];
+  for (const entry of entries) {
+    if (current.length > 0 && current[0].document.id !== entry.document.id) {
+      flush(current[0].document, current);
+      current = [];
+    }
+    current.push(entry);
+  }
+  if (current.length > 0) flush(current[0].document, current);
   return { items, order };
 }

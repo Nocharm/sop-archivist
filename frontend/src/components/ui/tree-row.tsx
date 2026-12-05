@@ -7,6 +7,7 @@ import { createElement, type CSSProperties, type HTMLAttributes, type ReactNode 
 
 import { Tooltip } from "@/components/ui/tooltip";
 import { useI18n } from "@/lib/i18n";
+import type { MarkPiece } from "@/lib/tree-search";
 import { setUiPref, useUiPref } from "@/lib/use-ui-pref";
 
 type DataAttrs = { [key: `data-${string}`]: string | number | undefined };
@@ -142,5 +143,38 @@ export function TreeLinesSwitch({ testId }: { testId: string }) {
         {lines}L
       </button>
     </Tooltip>
+  );
+}
+
+/** 찾은 글의 칠(D14) - Exact는 진한 형광, In order는 옅은 형광, 밑줄 없음. 조각은 lib/tree-search.ts markSearchFields가 원래 글자 그대로 나눈다 */
+export function TreeMarks({ pieces }: { pieces: readonly MarkPiece[] }) {
+  return pieces.map((piece, at) =>
+    piece.mark === null ? (
+      piece.text
+    ) : (
+      <mark key={at} className="tree-mark" data-kind={piece.mark}>
+        {piece.text}
+      </mark>
+    ),
+  );
+}
+
+interface TreeSkipProps {
+  /** 빠진 첫 줄의 깊이 */
+  depth: number;
+  /** 빠진 줄 수 */
+  count: number;
+  testId: string;
+  onOpen: () => void;
+}
+
+/** 거름 보기(D15)에서 이어서 빠진 줄 - 더 낮은 톤의 얇은 한 줄 "⋯ n hidden", 누르면 그 자리만 펼친다 */
+export function TreeSkip({ depth, count, testId, onOpen }: TreeSkipProps) {
+  const { t } = useI18n();
+  return (
+    <button type="button" className="tree-skip" style={{ "--d": depth } as CSSProperties} aria-label={t("tree.skip.open", { n: count })} data-testid={testId} data-count={count} onClick={onOpen}>
+      <span aria-hidden />
+      <span>{t("tree.skip", { n: count })}</span>
+    </button>
   );
 }

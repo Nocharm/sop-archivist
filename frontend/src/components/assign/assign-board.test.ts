@@ -426,7 +426,7 @@ describe("AssignBoard", () => {
   it("keys do nothing while typing, and Enter needs a section", async () => {
     await mount();
     await click("assign-group-101");
-    const search = find("assign-asis-search") as HTMLInputElement;
+    const search = find("assign-tree-search") as HTMLInputElement;
 
     await press("KeyJ", "j", {}, search);
     await press("KeyD", "d", {}, search);
@@ -437,7 +437,73 @@ describe("AssignBoard", () => {
     expect(listToasts()[0]?.text).toBe("Pick a section in the To-be tree first.");
 
     await press("Slash", "/");
-    expect(document.activeElement).toBe(find("assign-tobe-search"));
+    expect(document.activeElement).toBe(find("assign-tree-search"));
+  });
+
+  it("one find bar filters both Trees: matches, toned parents and gap rows, Enter walks Exact hits As-is first, Esc clears (D14 · D15)", async () => {
+    const typeSearch = async (text: string) => {
+      const input = find("assign-tree-search") as HTMLInputElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, text);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await flush();
+    };
+    await mount();
+    const input = find("assign-tree-search") as HTMLInputElement;
+
+    await typeSearch("2");
+    // As-is: 7.2만 맞고 앞 · 뒤는 틈 하나씩, To-be: Chapter 2 · 2.1이 맞고 Chapter 3은 틈
+    expect(find("assign-group-102")).not.toBeNull();
+    expect(find("assign-group-101")).toBeNull();
+    expect(find("assign-asis-gap-101")?.dataset.count).toBe("1");
+    expect(find("assign-asis-gap-103")?.dataset.count).toBe("4");
+    expect(find("assign-tobe-gap-4")?.dataset.count).toBe("1");
+    expect(find("assign-search-exact")?.dataset.count).toBe("3");
+    expect(find("assign-group-102")?.querySelector('mark[data-kind="exact"]')?.textContent).toBe("2");
+
+    await press("Enter", "Enter", {}, input);
+    expect(cursor()).toBe(102);
+    await press("Enter", "Enter", {}, input);
+    expect(find("assign-node-1")?.dataset.picked).toBe("");
+    await press("Enter", "Enter", { shiftKey: true }, input);
+    expect(cursor()).toBe(102);
+
+    // 틈을 누르면 그 자리만 펼친다
+    await click("assign-asis-gap-101");
+    expect(find("assign-group-101")?.dataset.tone).toBe("opened");
+    expect(find("assign-asis-gap-103")).not.toBeNull();
+
+    // 범위 To-be - As-is는 거르지 않는다
+    await click("assign-search-scope-tobe");
+    expect(find("assign-group-101")?.dataset.tone).toBeUndefined();
+    expect(find("assign-tobe-gap-4")).not.toBeNull();
+    await click("assign-search-scope-both");
+
+    // In order는 옅은 칠
+    await typeSearch("synthetic 3");
+    expect([find("assign-search-exact")?.dataset.count, find("assign-search-order")?.dataset.count]).toEqual(["0", "1"]);
+    expect([...(find("assign-group-103")?.querySelectorAll("mark") ?? [])].map((mark) => [mark.textContent, mark.dataset.kind])).toEqual([["Synthetic", "order"], ["3", "order"]]);
+
+    await press("Escape", "Escape", {}, input);
+    expect(input.value).toBe("");
+    expect(find("assign-asis-gap-101")).toBeNull();
+    expect(find("assign-search-counts")).toBeNull();
+    expect(document.activeElement).toBe(find("assign-asis-list"));
+  });
+
+  it("a filter chip uses the same filtered view and shows its pill in the find bar", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]));
+    await mount();
+
+    await click("assign-filter-unassigned");
+    expect(find("assign-group-101")).toBeNull();
+    expect(find("assign-asis-gap-101")?.dataset.count).toBe("1");
+    expect(find("assign-search-filter")?.textContent).toContain("Filter · Unassigned");
+
+    await click("assign-search-filter-clear");
+    expect(find("assign-search-filter")).toBeNull();
+    expect(find("assign-group-101")).not.toBeNull();
   });
 
   it("waits for the reload after a refused undo, so a late read cannot cover the next save", async () => {
@@ -952,7 +1018,7 @@ describe("assign board - unchanged (N10)", () => {
 
     await press("Slash", "/"); // 찾기 - 찾기 줄은 늘 그려져 있다
     expect(isOpen()).toBe(true);
-    expect(document.activeElement).toBe(find("assign-tobe-search"));
+    expect(document.activeElement).toBe(find("assign-tree-search"));
     (document.activeElement as HTMLElement).blur();
 
     // 같은 글의 알림은 하나로 갈린다 - 새로 뜬 것인지는 id로 본다
@@ -967,7 +1033,7 @@ describe("assign board - unchanged (N10)", () => {
     await press("KeyS", "s");
     await press("Slash", "/");
     expect(isOpen()).toBe(false);
-    expect(document.activeElement).toBe(find("assign-tobe-search"));
+    expect(document.activeElement).toBe(find("assign-tree-search"));
   });
 
   it("draws both trees with the tree row: No summary first with +1, → · ← open the cursor group's lines, a folded section hides the ones under it", async () => {

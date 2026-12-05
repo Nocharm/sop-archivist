@@ -1,6 +1,6 @@
 // Smoke steps for the Assign step: sending from the tree (Enter → next unassigned), undo, 1:n, a note that joins the list, several groups with D,
 // the original view (Original draws the As-is file as pages and paints the picked group),
-// a line of its own (Split), a whole document (inherited chips), filters and search, section suggestions (1 sends, Prev after the group before),
+// a line of its own (Split), a whole document (inherited chips), filters and the one find bar (filtered view with gap rows), section suggestions (1 sends, Prev after the group before),
 // unchanged (Same text / Changed chips, Compare, Mark as unchanged), a save that follows someone else's change,
 // and the As-is edit tools (a break chip → Not a group start, a Shift range of lines → Move to group → Ctrl+Z),
 // and the bottom sheet (Space tap / hold → Result preview of the cursor's document, M → Match, Esc).
@@ -322,10 +322,44 @@ export async function run() {
 
     await page.keyboard.press("/");
     check("/ leaves the Preview open and the tree is there", (await page.locator('[data-testid="assign-tobe"]').isVisible()) && (await page.locator('[data-testid="assign-original-pane"]').isVisible()) && (await page.locator('[data-testid="assign-tab-preview"]').getAttribute("aria-selected")) === "true");
-    check("the To-be search has the focus", await page.locator('[data-testid="assign-tobe-search"]').evaluate((input) => input === document.activeElement));
+    check("the find bar has the focus", await page.locator('[data-testid="assign-tree-search"]').evaluate((input) => input === document.activeElement));
     // 좁은 모드(1280px 아래): 단계 레일 48px, 상단 막대의 언어 단추가 창 안에 든다
     const langBox = await getBox(page, "top-bar-lang");
     check("the stage rail is 48px and the language toggle is inside the window", Math.round((await getBox(page, "stage-nav")).width) === 48 && langBox.x + langBox.width <= 1100, JSON.stringify(langBox));
+  });
+
+  // 찾기 줄 하나 · 거름 보기(사용자 결정 2026-12-05 D14 · D15) - 두 Tree를 함께 찾고, 맞지 않는 줄은 "⋯ n hidden"으로 줄어든다. 읽기만 한다(시드 지문을 바꾸지 않는다)
+  await runStep("assign: one find bar filters both Trees, Enter walks the hits, a gap row opens its place and Esc clears", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    const keys = await page.locator(".asg-group .tree-no").allTextContents();
+    const key = keys.filter((text) => /\d+\.\d+/.test(text)).at(-1) ?? keys.at(-1) ?? "";
+    await page.keyboard.press("/");
+    const input = page.locator('[data-testid="assign-tree-search"]');
+    check("/ puts the cursor in the one find bar", await input.evaluate((el) => el === document.activeElement));
+    await page.keyboard.type(key);
+    await page.locator('[data-testid="assign-search-counts"]').waitFor({ timeout: T });
+    const exact = Number(await page.locator('[data-testid="assign-search-exact"]').getAttribute("data-count"));
+    check("a group number is found as Exact and painted strongly", exact >= 1 && (await page.locator('.asg-group mark.tree-mark[data-kind="exact"]').count()) >= 1, JSON.stringify({ key, exact }));
+    const gaps = page.locator('[data-testid^="assign-asis-gap-"], [data-testid^="assign-tobe-gap-"]');
+    check("the rows that do not match fold into ⋯ n hidden rows", (await gaps.count()) >= 1);
+    await input.press("Enter");
+    await page.locator(".asg-group[data-cursor]").waitFor({ timeout: T });
+    check("Enter moves the cursor to the first Exact hit", (await page.locator(".asg-group[data-cursor]").getAttribute("data-tone")) === "match");
+
+    const firstGap = gaps.first();
+    const gapId = await firstGap.getAttribute("data-testid");
+    await firstGap.click();
+    await page.locator(`[data-testid="${gapId}"]`).waitFor({ state: "detached", timeout: T });
+    check("a gap row opens only its place", (await page.locator('[data-tone="opened"]').count()) >= 1, String(gapId));
+
+    await input.focus();
+    await input.press("Escape");
+    check("Esc clears the find bar and the Trees show every row again", (await input.inputValue()) === "" && (await gaps.count()) === 0);
+
+    await page.locator('[data-testid="assign-filter-unassigned"]').click();
+    check("a filter chip shows its pill in the find bar", await page.locator('[data-testid="assign-search-filter"]').isVisible());
+    await page.locator('[data-testid="assign-search-filter-clear"]').click();
+    check("the pill clears the filter", (await page.locator('[data-testid="assign-search-filter"]').count()) === 0 && (await page.locator('[data-testid="assign-filter-all"]').getAttribute("aria-pressed")) === "true");
   });
 
   // 오른쪽 칸의 배치는 이 브라우저에 남는다 - 끝에 지워 다음 단계가 기본 배치에서 시작하게 한다. 저장은 하지 않는다(시드 지문을 바꾸지 않는다)
@@ -493,9 +527,14 @@ export async function run() {
       check("sending a line stays in the group", (await cursorId(page)) === group.id);
       await takeShot("assign-split.png");
 
-      // 거름 - Split만
+      // 거름 - Split만. 거름 보기(D15)라 위 묶음 7.2는 톤 다운으로 남고, 맞는 묶음은 그 하나다
       await page.locator('[data-testid="assign-filter-split"]').click();
-      check("the Split filter leaves that group only", (await page.locator('[data-testid^="assign-group-"][data-state]').count()) === 1 && (await page.locator(`[data-testid="assign-group-${group.id}"]`).count()) === 1);
+      check(
+        "the Split filter leaves that group only, under its parent group toned down",
+        (await page.locator('[data-testid^="assign-group-"][data-state]:not([data-tone="ancestor"])').count()) === 1 &&
+          (await page.locator(`[data-testid="assign-group-${group.id}"]`).count()) === 1 &&
+          (await page.locator(`[data-testid="assign-group-${groups["7.2"].id}"][data-tone="ancestor"]`).count()) === 1,
+      );
       await page.locator('[data-testid="assign-filter-all"]').click();
 
       // 그림 줄은 흐리게 보이기만 한다
@@ -529,14 +568,14 @@ export async function run() {
       check("the group sent on its own has a chip of its own, the others still inherit", ownText.includes("Chapter 2 › 2.1") && othersFrom === "document", JSON.stringify({ ownText, othersFrom }));
       await takeShot("assign-inherited.png");
 
-      // To-be 찾기(/) · 섹션 글 펼치기
+      // 찾기(/ - 두 Tree에 하나, D14) · 섹션 글 펼치기
       await clickGroup(page, group.id);
       await page.keyboard.press("/");
-      check("the slash key puts the cursor in the To-be search", await page.locator('[data-testid="assign-tobe-search"]').evaluate((el) => el === document.activeElement));
+      check("the slash key puts the cursor in the find bar", await page.locator('[data-testid="assign-tree-search"]').evaluate((el) => el === document.activeElement));
       await page.keyboard.type("Cleanup");
       await page.locator(`[data-testid="assign-node-${nodes["ch1/1.1"]}"]`).waitFor({ state: "detached", timeout: T });
       check("the search keeps the matching section", (await page.locator(`[data-testid="assign-node-${nodes["ch3"]}"]`).count()) === 1);
-      await page.locator('[data-testid="assign-tobe-search"]').fill("");
+      await page.locator('[data-testid="assign-tree-search"]').fill("");
       await page.locator(`[data-testid="assign-node-${nodes["ch1/1.1"]}-toggle"]`).click();
       await wait(page, `assign-node-${nodes["ch1/1.1"]}-lines`);
       check("a section opens to its text", (await getText(page, `assign-node-${nodes["ch1/1.1"]}-lines`)).trim().length > 0);
