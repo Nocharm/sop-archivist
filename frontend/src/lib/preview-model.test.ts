@@ -157,4 +157,11 @@ describe("the To-be pane head", () => {
     expect(readTobePreviewTarget(sent, 4, index, 2)).toEqual({ nodeId: 2, documentLabel: "WI-QA-0201", nodeLabel: "2.1", isSent: true });
     expect(readTobePreviewTarget(sent, 4, index, 99)).toEqual({ nodeId: 2, documentLabel: "WI-QA-0201", nodeLabel: "2.1", isSent: true }); // 지금 목록에 없는 마디는 건너뛴다
   });
+
+  it("names the suggestion a person pointed at before the sent section, but the first suggestion pointed by default comes after it", () => {
+    expect(readTobePreviewTarget(sent, 4, index, null, true)).toEqual({ nodeId: 4, documentLabel: "Cleaning WI", nodeLabel: "Chapter 3", isSent: false });
+    expect(readTobePreviewTarget(sent, 4, index, null, false)).toEqual({ nodeId: 2, documentLabel: "WI-QA-0201", nodeLabel: "2.1", isSent: true });
+    expect(readTobePreviewTarget(sent, 2, index, 4, true)?.nodeId).toBe(4); // 나무에서 고른 마디(두 번 누르기)가 그래도 먼저
+    expect(readTobePreviewTarget(sent, 99, index, null, true)?.nodeId).toBe(2); // 나무에 없는 추천은 건너뛴다
+  });
 });

@@ -1175,6 +1175,24 @@ describe("assign board - Preview (D21)", () => {
     expect(loads).toBeLessThanOrEqual(1);
   });
 
+  it("goes straight to the section a person points at on a sent group, while the first suggestion pointed by default leaves the sent one", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]));
+    api.getRecommendations.mockResolvedValue(suggest([4, 2]));
+    await mount();
+    await click("assign-group-101");
+    await flush();
+    await click("assign-tab-preview");
+    await flush();
+    const original = () => find("assign-preview-tobe-original");
+    expect([find("assign-preview-tobe-point")?.textContent, original()?.dataset.lead]).toEqual(["2.1 ← 7.1", "2"]); // 처음 가리킴(1번)은 보낸 곳 뒤
+
+    await press("Digit1", "1"); // 사람이 1을 가리켰다(첫 누르기 - 보내지 않는다)
+    await flush();
+
+    expect([find("assign-preview-tobe-point")?.textContent, original()?.dataset.lead, original()?.dataset.picked, original()?.dataset.soft]).toEqual(["Chapter 3 ← 7.1", "4", "2", "4"]);
+    expect(saveCalls()).toEqual([]);
+  });
+
   it("names on the To-be head the section a person double-clicked, even over the section the group went to", async () => {
     api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]));
     await mount();
