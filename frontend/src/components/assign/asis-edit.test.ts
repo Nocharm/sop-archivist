@@ -147,7 +147,7 @@ describe("As-is edit tools on the assign board", () => {
     editApi.postAsisEdit.mockResolvedValue(applied(7, moved));
     api.getBundleMappings.mockResolvedValue(mappings(7, moved));
 
-    await click("assign-group-104-toggle");
+    // 고른 104의 줄은 저절로 열려 있다(사용자 요청 2026-12-05 P3 - 점을 누르면 닫힌다)
     await click("assign-line-43");
     await click("assign-line-45", { shiftKey: true });
     await rightClick("assign-line-44"); // 고른 범위 위에서 메뉴를 연다 - 고름은 그대로다

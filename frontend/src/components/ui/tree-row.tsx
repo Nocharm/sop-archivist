@@ -177,6 +177,16 @@ export function TreeMarks({ pieces }: { pieces: readonly MarkPiece[] }) {
   );
 }
 
+/** 저절로 연 줄 내용의 끝 "+ n more · show all" - 고르면 열리는 내용은 앞 줄만 그린다(lib/lines-open.ts AUTO_OPEN_LINES), 누르면 모두(사람이 연 것이 된다) */
+export function TreeLinesMore({ count, testId, onOpen }: { count: number; testId: string; onOpen: () => void }) {
+  const { t } = useI18n();
+  return (
+    <button type="button" className="tree-lines-more" data-testid={testId} data-count={count} onClick={onOpen}>
+      {t("tree.lines.more", { n: count })}
+    </button>
+  );
+}
+
 interface TreeSkipProps {
   /** 빠진 첫 줄의 깊이 */
   depth: number;

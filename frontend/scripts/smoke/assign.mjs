@@ -273,10 +273,10 @@ export async function run() {
       await page.locator(`[data-testid="assign-group-${groups["7.2"].id}-fold"]`).click();
       await rowOf(groups["7.2.1"].id).waitFor({ timeout: T });
 
+      // 고르면 그 묶음의 줄이 저절로 열린다(사용자 요청 2026-12-05 P3 - 전에는 →로 열었다. →는 연 줄을 남기는 글쇠가 됐다)
       await clickGroup(page, groups["7.3"].id);
-      await page.keyboard.press("ArrowRight");
       await wait(page, `assign-group-${groups["7.3"].id}-lines`);
-      check("→ opens the lines of the cursor group", true);
+      check("picking the group opens its lines by itself", true);
       await page.keyboard.press("ArrowLeft");
       check("← closes them", (await readUntil(() => page.locator(`[data-testid="assign-group-${groups["7.3"].id}-lines"]`).count(), (n) => n === 0)) === 0);
 
@@ -330,6 +330,43 @@ export async function run() {
       // 사람이 다시 접으면 다시 고를 때까지 접힌 채다
       await page.locator(`[data-testid="assign-node-${procedures.id}-fold"]`).click();
       check("folding the picked section again keeps it folded", (await isGone(nodeRow(procedure.id))) && (await nodeRow(procedures.id).getAttribute("data-picked")) === "");
+    });
+  });
+
+  // 고르면 내용이 열린다(P3 드릴인 · 아코디언): Tree마다 저절로 연 것은 하나 - 다음 줄을 고르면 앞 것은 닫히고, →로 연 것은 남고, ←로 닫은 것은 다시 고를 때까지 닫힌 채
+  await runStep("assign: picking a row opens its content, the next pick closes it, → keeps it", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, groups, nodes }) => {
+      await openAssign(page, bundleId);
+      const linesOf = (groupId) => page.locator(`[data-testid="assign-group-${groupId}-lines"]`);
+      const textOf = (nodeId) => page.locator(`[data-testid="assign-node-${nodeId}-lines"]`);
+      // 닫기는 닫히는 움직임(약 0.16초) 뒤에 빠진다
+      const isGone = async (locator) => (await readUntil(() => locator.count(), (n) => n === 0)) === 0;
+      // 닫히는 움직임보다 길게 기다린 뒤 남았는지 본다
+      const settle = () => page.waitForTimeout(500);
+
+      await clickGroup(page, groups["7.1"].id);
+      await linesOf(groups["7.1"].id).waitFor({ timeout: T });
+      await clickGroup(page, groups["7.3"].id);
+      await linesOf(groups["7.3"].id).waitFor({ timeout: T });
+      check("picking 7.3 opens its lines and closes the lines 7.1 opened by itself", await isGone(linesOf(groups["7.1"].id)));
+      await page.keyboard.press("ArrowRight");
+      await clickGroup(page, groups["7.5"].id);
+      await linesOf(groups["7.5"].id).waitFor({ timeout: T });
+      await settle();
+      check("the lines kept with → stay open when another group is picked", (await linesOf(groups["7.3"].id).count()) === 1);
+      await page.keyboard.press("ArrowLeft");
+      check("← closes the picked group's lines", await isGone(linesOf(groups["7.5"].id)));
+      await settle();
+      check("a group closed with ← stays closed until it is picked again", (await linesOf(groups["7.5"].id).count()) === 0);
+      await clickGroup(page, groups["7.5"].id);
+      await linesOf(groups["7.5"].id).waitFor({ timeout: T });
+
+      await clickNode(page, nodes["ch1/1.1"]);
+      await textOf(nodes["ch1/1.1"]).waitFor({ timeout: T });
+      await clickNode(page, nodes["ch1/1.2"]);
+      await textOf(nodes["ch1/1.2"]).waitFor({ timeout: T });
+      check("picking another section opens its text and closes the text the first one opened by itself", await isGone(textOf(nodes["ch1/1.1"])));
+      check("the To-be pick leaves the As-is lines as they were", (await linesOf(groups["7.5"].id).count()) === 1 && (await linesOf(groups["7.3"].id).count()) === 1);
     });
   });
 

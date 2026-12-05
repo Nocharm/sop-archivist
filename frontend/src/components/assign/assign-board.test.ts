@@ -164,6 +164,8 @@ beforeEach(() => {
   api.getBundleMappings.mockResolvedValue(mappings(5));
   api.listJustificationPhrases.mockResolvedValue({ phrases: [] });
   api.getRecommendations.mockResolvedValue(suggest([])); // 기본은 추천 없음 - 나무에서 고르는 길
+  // 섹션을 고르면 그 글이 저절로 열린다(P3) - 기본은 빈 글
+  api.getTobeNodeLines.mockResolvedValue({ node_id: 0, lines: [], lang_fallback: false });
   // To-be 원본의 자리 · 자동 번호(서버가 읽을 때 셈한 값) - 2.1은 머리 칸 · 글 칸, Chapter 3은 글 칸 하나, 2.1 머리 칸에 자동 번호
   api.getTobePlaces.mockResolvedValue({
     document_id: 50,
@@ -423,7 +425,7 @@ describe("AssignBoard", () => {
     await click("assign-group-101");
     expect(find("assign-panel-state")?.dataset.state).toBe("split");
 
-    await click("assign-group-101-toggle");
+    // 고른 묶음의 줄은 저절로 열려 있다(사용자 요청 2026-12-05 P3 - 전에는 점으로 열었다, 지금 점을 누르면 닫힌다)
     await click("assign-line-1011");
     expect(find("assign-panel-state")?.dataset.state).toBe("assigned");
     expect(find("assign-panel-state")?.textContent).toBe("→ 1 section");
@@ -1003,7 +1005,7 @@ describe("assign board - unchanged (N10)", () => {
     expect(view()?.dataset.picked).toBe("1040,1041");
     expect(view()?.dataset.repeating).toBe("");
 
-    await click("assign-group-104-toggle");
+    // J로 고른 104의 줄은 저절로 열려 있다(P3 - 점을 누르면 닫힌다)
     await click("assign-line-1041");
     expect(view()?.dataset.picked).toBe("1041"); // 줄을 골랐으면 그 줄만
     expect(view()?.dataset.repeating).toBeUndefined();
@@ -1173,7 +1175,8 @@ describe("assign board - unchanged (N10)", () => {
     await press("ArrowRight", "ArrowRight");
     await flush();
     expect(find("assign-node-1-lines")?.textContent).toContain("Weigh the sample.");
-    expect(find("assign-group-102-lines")).toBeNull();
+    // To-be 섹션을 골라도 As-is에서 저절로 연 102의 줄은 그대로다 - 저절로 연 것은 Tree마다 하나(P3)
+    expect(find("assign-group-102-lines")).not.toBeNull();
     await press("ArrowLeft", "ArrowLeft");
     expect(find("assign-node-1-lines")).toBeNull();
 
