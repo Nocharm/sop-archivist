@@ -19,6 +19,8 @@ import { formatAssignKey } from "@/lib/assign-keys";
 import { formatNodeLabelWithDoc, type GroupEntry, type NodeIndex } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
 
+const QUOTE_LINES = 20; // 묶음 글 상자에 그리는 줄 수 - 긴 표 묶음에서 J마다 수백 줄을 그리지 않게. 나머지는 "+ n more"(전체는 Tree · Preview에서)
+
 export interface PanelSubject {
   /** 고른 것 가운데 첫 묶음 */
   entry: GroupEntry;
@@ -107,6 +109,7 @@ export function PickPanel(props: PickPanelProps) {
   const nHidden = group.lines.filter((line) => line.hidden === true).length;
   // 글 없는 줄(그림 · 빈 줄)은 묶음 글 상자에 넣지 않는다 - Tree에서 본다
   const textLines = group.lines.filter((line) => line.text !== "" || line.icon_tokens.length > 0);
+  const nMoreLines = textLines.length - QUOTE_LINES;
   return (
     <div className="asg-ins" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send">
       <header className="asg-ihd" data-testid="assign-panel-head">
@@ -133,11 +136,16 @@ export function PickPanel(props: PickPanelProps) {
       <div className="asg-ibd">
         {textLines.length > 0 && (
           <div className="asg-quote" data-testid="assign-panel-text">
-            {textLines.map((line) => (
+            {textLines.slice(0, QUOTE_LINES).map((line) => (
               <p key={line.id} data-dim={line.hidden === true || line.is_content === false ? "" : undefined}>
                 <IconText text={line.text} tokens={line.icon_tokens} documentId={document.id} />
               </p>
             ))}
+            {nMoreLines > 0 && (
+              <p data-dim="" data-testid="assign-panel-text-more">
+                {t("assign.inspector.moreLines", { n: nMoreLines })}
+              </p>
+            )}
           </div>
         )}
 

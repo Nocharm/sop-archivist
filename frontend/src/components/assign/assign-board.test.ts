@@ -413,6 +413,16 @@ describe("AssignBoard", () => {
     expect(host.querySelector('.asg-ish[data-tone="sent"]')).toBeNull();
   });
 
+  it("the group text box draws the first 20 lines of a long group and counts the rest", async () => {
+    const long = { id: 101, key: "7.1", heading_text: "Long table", n_content_lines: 25, lines: Array.from({ length: 25 }, (_, i) => line(5000 + i, `Row ${i + 1}`)) };
+    api.getBundleAsis.mockResolvedValue({ documents: [{ ...ASIS[0], groups: [long, ...ASIS[0].groups.slice(1)] }] });
+    await mount();
+    await click("assign-group-101");
+
+    expect(find("assign-panel-text")?.querySelectorAll("p:not([data-testid])")).toHaveLength(20);
+    expect(find("assign-panel-text-more")?.textContent).toBe("+ 5 more");
+  });
+
   it("keys do nothing while typing, and Enter needs a section", async () => {
     await mount();
     await click("assign-group-101");
