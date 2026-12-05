@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { AsisDocument } from "./api-assign";
 import { listGroupEntries } from "./assign-model";
-import { buildAsisTreeShape, planAsisRows, planFilterView, unfoldSubtree } from "./tree-model";
+import { buildAsisTreeShape, listSelectedAncestors, planAsisRows, planFilterView, unfoldSubtree } from "./tree-model";
 
 const group = (id: number, key: string) => ({ id, key, heading_text: `Synthetic ${key}`, n_content_lines: 1, lines: [] });
 const DOCS: AsisDocument[] = [
@@ -121,6 +121,25 @@ describe("planAsisRows with a filtered view", () => {
 
   it("keeps a folded document folded", () => {
     expect(show(planAsisRows(entries, SHAPE, { groups: new Set(), documents: new Set([1]) }, null, { matches: new Set([4, 9]), openedGaps: new Set() }))).toEqual(["d1(1)", "d2(1)", "8:ancestor", "9"]);
+  });
+});
+
+describe("listSelectedAncestors", () => {
+  // 1 ─ 2 ─ 3, 1 ─ 4 (윗줄 id) - 두 Tree가 윗줄 읽기만 바꿔 쓴다(As-is 묶음 열쇠 · To-be parent_id)
+  const PARENT = new Map<number, number>([[2, 1], [3, 2], [4, 1]]);
+  const readParent = (id: number) => PARENT.get(id);
+
+  it("lists every row above the picked row, nearest first, and not the row itself", () => {
+    const ancestors = listSelectedAncestors(3, readParent);
+
+    expect([...ancestors]).toEqual([2, 1]);
+  });
+
+  it("is empty for a top row, for nothing picked, and a loop in the parents does not hang", () => {
+    expect(listSelectedAncestors(1, readParent).size).toBe(0);
+    expect(listSelectedAncestors(null, readParent).size).toBe(0);
+    const loop = new Map<number, number>([[5, 6], [6, 5]]);
+    expect([...listSelectedAncestors(5, (id) => loop.get(id))]).toEqual([6]);
   });
 });
 

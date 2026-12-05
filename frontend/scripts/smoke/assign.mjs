@@ -1088,6 +1088,34 @@ export async function run() {
     );
   });
 
+  // 고른 하위 줄의 조상 톤(P5) - 읽기만 한다(시드 영어 묶음, 고르기는 저장하지 않는다): As-is 커서 묶음의 앞마디 묶음 · To-be 고른 마디의 윗마디에 data-ancestor-of-selected
+  await runStep("assign: picking a sub row puts a lower selection tone on the rows above it", {}, async ({ page }) => {
+    const asis = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/asis`))).documents;
+    const tobe = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/tobe`))).documents;
+    // 열쇠의 앞마디(7.2.1 → 7.2)가 같은 문서에 있는 묶음 - 화면의 나무(tree-model buildAsisTreeShape)도 그 아래에 둔다
+    const nested = asis
+      .flatMap((document) => document.groups.flatMap((group) => {
+        const parent = group.key.includes(".") ? document.groups.find((other) => other.key === group.key.slice(0, group.key.lastIndexOf("."))) : undefined;
+        return parent === undefined ? [] : [{ child: group, parent }];
+      }))
+      .at(0);
+    const sections = tobe.flatMap((document) => document.nodes.filter((node) => node.level !== "line"));
+    const subNode = sections.find((node) => node.parent_id !== null && sections.some((other) => other.id === node.parent_id));
+    check("the seed has an As-is group under another and a To-be section under another", nested !== undefined && subNode !== undefined, JSON.stringify({ child: nested?.child.key, node: subNode?.label }));
+    if (nested === undefined || subNode === undefined) return;
+    await openAssign(page, enBundleId);
+
+    await clickGroup(page, nested.child.id);
+    await page.locator(`[data-testid="assign-group-${nested.parent.id}"][data-ancestor-of-selected]`).waitFor({ timeout: T });
+    const child = page.locator(`[data-testid="assign-group-${nested.child.id}"]`);
+    check("the picked As-is sub group keeps the cursor tone, the group above it gets the lower tone", (await child.getAttribute("data-cursor")) === "" && (await child.getAttribute("data-ancestor-of-selected")) === null);
+
+    await clickNode(page, subNode.id);
+    await page.locator(`[data-testid="assign-node-${subNode.parent_id}"][data-ancestor-of-selected]`).waitFor({ timeout: T });
+    const node = page.locator(`[data-testid="assign-node-${subNode.id}"]`);
+    check("the picked To-be sub-section keeps the picked tone, the section above it gets the lower tone", (await node.getAttribute("data-picked")) === "" && (await node.getAttribute("data-ancestor-of-selected")) === null);
+  });
+
   // 호버 연결(U9 · D24, 시안 3-8 hv1~hv8): 읽기만 한다 - 시드 영어 묶음의 데모 매핑을 쓰고(시드 지문을 바꾸지 않는다), 추천(hv4)만 제 묶음을 만든다.
   // 0.12초 머문 뒤 짚힌 줄 · 행 · 문단에 data-linked가 서고, 짚은 줄 자신에는 서지 않는다
   await runStep("assign: hover links hv1 - an As-is row points at its section, its Preview paragraphs and its sheet rows", {}, async ({ page, takeShot }) => {

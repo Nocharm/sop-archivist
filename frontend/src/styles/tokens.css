@@ -170,6 +170,9 @@
   --lnk-hov: var(--ink-4);
   --lnk-sub: oklch(.52 .1 195);
   --lnk-sub-guide: color-mix(in oklab, var(--lnk-sub) 52%, var(--surface));
+  /* 고른 줄의 조상 줄(P5) - 고른 줄(--accent-tint · accent 막대)보다 한 단계 낮은 칠과 흐린 막대(--sel-mix가 테마마다 다르다) */
+  --sel-ancestor-bg: color-mix(in oklab, var(--accent) calc(var(--sel-mix) / 2), var(--surface));
+  --sel-ancestor-bar: var(--accent-line);
   /* 떠 있는 목록의 호버 행 - 다크에서도 보이게 accent를 섞는다(--sel-mix가 테마마다 다르다) */
   --menu-hover: color-mix(in oklab, var(--accent) calc(var(--sel-mix) + 4%), var(--raised));
   --st-ai-tint: color-mix(in oklab, var(--st-ai-fill) var(--tint), var(--surface));
