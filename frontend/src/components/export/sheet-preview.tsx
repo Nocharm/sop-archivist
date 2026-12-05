@@ -1,5 +1,5 @@
 // 시트 하나의 미리보기 - 서버가 지은 머리 · 행 · 흐린 칸 · 띠를 그대로 그린다(파일과 같은 모양, 띠와 흐림은 화면만).
-// 시트마다 앞 500행만 실려 온다 - 더 있으면 아래에 그 수를 알린다(파일에는 모두 있다).
+// 시트마다 앞 500행만 실려 온다 - 더 있으면 아래에 그 수를 알린다(파일에는 모두 있다). 배정 화면 바닥 시트(Result preview)도 이 표를 쓴다 - 고른 묶음의 행만 진하게(currentGroups).
 
 import type { PreviewSheet } from "@/lib/api-export";
 import { isGroupStart, isSharedCell, listBandTones, toColumnPercents } from "@/lib/export-model";
@@ -7,7 +7,14 @@ import { useI18n } from "@/lib/i18n";
 
 const WIDE_COLUMNS = 6; // 이보다 열이 많은 시트는 좁은 창에서 가로로 굴린다(9열 Restructuring · Documents)
 
-export function SheetPreview({ sheet, testId }: { sheet: PreviewSheet; testId: string }) {
+interface SheetPreviewProps {
+  sheet: PreviewSheet;
+  testId: string;
+  /** 진하게 칠할 행의 As-is 묶음(meta.group_id) - 배정 화면의 고른 묶음 */
+  currentGroups?: ReadonlySet<number>;
+}
+
+export function SheetPreview({ sheet, testId, currentGroups }: SheetPreviewProps) {
   const { t } = useI18n();
   const columnCount = sheet.headers.length;
   const percents = toColumnPercents(sheet.widths.length === columnCount ? sheet.widths : sheet.headers.map(() => 1));
@@ -48,7 +55,12 @@ export function SheetPreview({ sheet, testId }: { sheet: PreviewSheet; testId: s
               </tr>
             ) : (
               sheet.rows.map((row, index) => (
-                <tr key={index} data-group-start={isGroupStart(sheet.rows, index) ? "" : undefined} data-testid={`${testId}-row-${index}`}>
+                <tr
+                  key={index}
+                  data-group-start={isGroupStart(sheet.rows, index) ? "" : undefined}
+                  data-cur={row.meta !== null && currentGroups?.has(row.meta.group_id) ? "" : undefined}
+                  data-testid={`${testId}-row-${index}`}
+                >
                   {row.cells.map((text, column) => (
                     <td key={column} data-band={bandTones[column] ?? undefined} data-shared={isSharedCell(row, column) ? "" : undefined}>
                       {text}

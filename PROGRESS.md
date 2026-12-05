@@ -199,3 +199,7 @@
 ## 2026-12-05 — U3 연결선 · To-be 흐림 (v2 UI 개편)
 
 - 장부 D11 · D13: 무엇을 잇고 밝힐지는 `lib/link-lines.ts` 하나(서버가 준 보낸 곳 · 추천으로 화면이 계산), 선 띠는 SVG 하나 + rAF로 끝 줄만 잰다. 검토 반영: 따라 굴리기가 사람이 굴린 자리를 빼앗지 않게(`stepFollow`), 붙여 그린 줄 수가 커서마다 줄지 않게(`use-progressive-list`), 추천이 없으면 흐리지 않게(G16 — 지휘자 결정). 스모크 거짓 실패는 BASE_URL 없이 3777(다른 워크트리 서버)로 간 탓이었다.
+
+## 2026-12-05 — U8 바닥 시트 (v2 UI 개편)
+
+- 장부 D23: 시트 판정 · 높이는 `lib/bottom-sheet-model.ts`, 글쇠는 `lib/use-bottom-sheet.ts`(창 capture, 길게/짧게는 keyup까지). Result preview는 Export 미리보기 응답을 문서로 거르기만(Export와 같은 `SheetPreview`). 검토 막음(시트가 덮은 아래에서 커서 줄이 가려짐 — Tree 본문에 `scroll-padding-bottom`)과 500행 한계(서버 `limit_window`를 `around_group` 인자로 열기, 없으면 응답 그대로)를 고쳤다. 장부에 없는 동작 둘(Match를 보다 M = 닫힘 · Space 누르는 동안 M/탭 = 열어 둠)은 설명서에 적고 그대로 둠.

@@ -678,7 +678,7 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 - **한 행 = As-is 번호 묶음 하나**: 묶음 안 내용 줄(출력 언어로 보이는 제목 · 문장 · 칸 줄)을 차례로 보며 풀이(대상 집합)가 같은 줄끼리 이어진 구간으로 나누고, 구간마다 대상 하나에 한 행(`position` 차례). 대상이 없는 구간은 To-be 칸이 빈 한 행. 내용 줄이 없는 묶음(그림 · 캡션만)은 행이 없다. As-is 문서 차례는 문서 번호(없으면 파일 이름에서 확장자를 뗀 것)의 자연 차례, 같으면 올린 차례.
 - **칸**: `SOP No.` 문서 번호 · `Ver.` · `Step No.` 묶음 열쇠(`(front)`는 빈칸) · `Simple Description` 그 구간 첫 줄(번호 뗌, 글 속 아이콘 자리에 묶음 · 사전 이름 `[이름]`, 없으면 `[icon]`, 300자에서 `…`) · `Doc No.` To-be 문서 번호 · `Deleted` · `N/A` · `Title` To-be 문서 제목(삭제 · 범위 밖은 빈칸) · `Step No.` `format_step_no`(SOP `6.1.2`, WI 단계 `Chapter 2, 2.1`, WI Chapter `Chapter 3`, 부분은 라벨 그대로, 줄 마디 `B (Chapter 2, 2.1)`) · `Deleted` · `N/A` · `Change summary` 바뀌지 않음(N10)의 실효 상태가 같음이면 빈칸, 바뀜이면 사람이 쓴 요약, 비어 있으면 묶음 언어의 `Revised` · `수정`(Deleted · N/A 행은 사람이 쓴 글만) · `Justification` 묶음 사유 + 줄바꿈 + 덧붙임(미배정 행은 빈칸). 요약과 덧붙임은 그 구간의 줄들에게 그 대상을 준 매핑 행 전부(묶음 · 문서 행 + 줄 자신의 행)의 빈칸 아닌 글을 줄 차례로, 같은 글은 한 번, 줄바꿈으로 잇는다. As-is 문서 차례는 자연 차례(숫자 덩어리는 수로 — `SOP-9` < `SOP-10`)이고 `Documents` 시트도 같다. 시스템 값(머리 · `Deleted` · `N/A` · 경고 말)은 영어 한 벌, 내용 글만 출력 언어다.
 
-`GET /api/bundles/{id}/export/preview?app_version=` → 200
+`GET /api/bundles/{id}/export/preview?app_version=&around_group=` → 200
 
 ```json
 {
@@ -711,6 +711,7 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 
 - `rows`는 머리 줄 없이 시트마다 앞 500행(`MAX_PREVIEW_ROWS`), `total`은 파일의 자료 행 수다. `meta`(Restructuring 행만, 나머지 시트는 `null`)는 화면만 읽는다: `mapping_id`는 그 행의 대상을 준 매핑 행(미배정은 `null`), `shared_cols`는 같은 묶음의 윗행과 같은 칸(1 · 2 · 3 · 4 · 9번째 열 가운데, `cells` 자리 0부터) — 화면이 흐리게 그린다. 파일에는 값을 그대로 쓴다.
 - **남은 일(`unresolved`)**: 항목마다 수와 그 자리로 가는 앱 주소(`href`, 없으면 `null`). 어느 것도 받기를 막지 않는다. 지금 항목은 미배정 묶음 · 일부만 배정한 묶음(Go = 배정 화면 `?group=<Excel 차례의 첫 묶음>`), 본문 숫자가 마디를 열었을 수 있는 To-be 문서(`suspicious_section_number`), 거절 · 실패 문서, 바뀐 행인데 Change summary가 없는 매핑 행(`changedNoSummary` — 수는 문서째 행까지, Go는 묶음 · 줄 자신의 행 가운데 첫 것의 묶음이고 없으면 `null`, 파일에는 `Revised` · `수정`이 나간다), 변경 추적을 수락한 문서(`notice: true` — 알림만), 공장 없는 As-is(`undecidedPlants`, N07), 옛 꼴 점수인데 To-be로 둔 문서(`oldFormatTobe`, N05 — `template_rules.is_old_format`), 이름 없는 아이콘 종류(`unnamedIcons`, N06 — Go = 묶음 아이콘 판 `/bundles/{id}/icons`), 묶음 차례가 튄 자리(`orderBreaks`, N16 — `asis_groups.find_order_breaks`, 사람이 끈 것은 빠진다. Go = 배정 화면 `?group=<첫 자리의 묶음>`). 0인 항목도 싣는다(화면이 ✓로 접는다). `remaining`은 `notice`가 아닌 항목 수의 합이다.
+- `around_group`(선택, As-is 묶음 id ≥ 1 — 배정 화면 바닥 시트 D23)이면 시트마다 `rows`가 앞 500행 대신 그 묶음의 첫 행(`meta.group_id`)을 가운데로 한 500행 창이다(`sheet_model.limit_window`). `total`은 그대로 파일의 자료 행 수, 응답 꼴은 같다. 그 묶음의 행이 없는 시트(`Documents` · `Info`)와 이 묶음에 없는 id는 앞에서부터 — 인자 없는 응답과 같다. 숫자가 아니거나 0 이하면 422.
 - `app_version`(선택, `^[0-9A-Za-z.+-]*$` 20자까지)은 화면 빌드의 앱 버전이다 — backend는 버전을 모르므로 화면이 실어 `Info`에 적는다. 다른 꼴이면 422.
 
 `GET /api/bundles/{id}/export.xlsx?app_version=` → 200 `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `Content-Disposition: attachment; filename="BND-0004_Restructuring_<KST yyyymmdd-HHmm>.xlsx"`.

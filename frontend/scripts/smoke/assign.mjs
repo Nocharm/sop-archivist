@@ -2,7 +2,8 @@
 // the original view (Original draws the As-is file as pages and paints the picked group),
 // a line of its own (Split), a whole document (inherited chips), filters and search, section suggestions (1 sends, Prev after the group before),
 // unchanged (Same text / Changed chips, Compare, Mark as unchanged), a save that follows someone else's change,
-// and the As-is edit tools (a break chip → Not a group start, a Shift range of lines → Move to group → Ctrl+Z).
+// and the As-is edit tools (a break chip → Not a group start, a Shift range of lines → Move to group → Ctrl+Z),
+// and the bottom sheet (Space tap / hold → Result preview of the cursor's document, M → Match, Esc).
 // "assign:ai …" runs only when the backend has the AI section rank on (AI_ENABLED + AI_SECTION_RANK_ENABLED against the fake AI,
 // frontend/scripts/fake-ai-server.mjs) - with the rank off it prints a skip line and checks nothing.
 // Run through ../pw-smoke-sop.mjs (ONLY="assign:"). Saving bumps the bundle revision, so every step makes its own bundle from the seed's synthetic
@@ -148,6 +149,79 @@ export async function run() {
     await page.locator('[data-testid="assign-export"]').click();
     await page.waitForURL(/\/bundles\/\d+\/export$/, { timeout: T });
     check("Export goes to the Export step", true);
+  });
+
+  // 바닥 시트(D23): 읽기만 한다 - 시드 묶음을 그대로 쓴다(시드 지문을 바꾸지 않는다)
+  await runStep("assign: the bottom sheet - a Space tap keeps Result preview, M turns to Match, Esc closes, holding Space only peeks", {}, async ({ page, takeShot }) => {
+    await openAssign(page, enBundleId);
+    const sheet = page.locator('[data-testid="assign-sheet"]');
+    const preview = await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
+    const asisDocs = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/asis`))).documents;
+    /** 그 묶음이 든 As-is 문서의 결과 행 수와 그 묶음의 행 수 - 서버 미리보기 첫 시트에서 센다 */
+    const expectRows = (groupId) => {
+      const doc = asisDocs.find((item) => item.groups.some((group) => group.id === groupId));
+      const ids = new Set(doc.groups.map((group) => group.id));
+      const rows = preview.sheets[0].rows.filter((row) => row.meta !== null);
+      return { doc, inDoc: rows.filter((row) => ids.has(row.meta.group_id)).length, strong: rows.filter((row) => row.meta.group_id === groupId).length };
+    };
+    const strongRows = () => page.locator('[data-testid^="assign-sheet-result-row-"][data-cur]').count();
+
+    await page.keyboard.press("j");
+    const first = await cursorId(page);
+    await page.keyboard.press("Space");
+    await wait(page, "assign-sheet");
+    check("a tap of Space keeps the Result preview open", (await sheet.getAttribute("data-state")) === "kept" && (await sheet.getAttribute("data-tab")) === "result", await sheet.getAttribute("data-state"));
+    await page.locator('[data-testid="assign-sheet-result-sheet"] tbody tr').first().waitFor({ timeout: T });
+    const expected = expectRows(first);
+    check("the Result preview has the nine columns of the first sheet", (await page.locator('[data-testid="assign-sheet-result-headers"] th').count()) === 9);
+    check("only the rows of the cursor's As-is document", (await page.locator('[data-testid^="assign-sheet-result-row-"]').count()) === expected.inDoc, String(expected.inDoc));
+    check("the cursor group's rows are strong", (await strongRows()) === expected.strong, String(expected.strong));
+    await takeShot("assign-sheet-result.png");
+
+    await page.keyboard.press("j");
+    const second = await cursorId(page);
+    check("J still moves the cursor with the sheet open and the strong rows follow", second !== first && (await strongRows()) === expectRows(second).strong && (await sheet.count()) === 1, `${first} → ${second}`);
+    // 시트가 Trees 아래를 덮는다 - 몇 번 더 내려가도 커서 줄은 시트 위(보이는 자리)에 있다(두 Tree 본문의 아래 여백 · scroll-padding = 시트 높이)
+    for (let step = 0; step < 8; step += 1) await page.keyboard.press("j");
+    const rowBox = await page.locator(`[data-testid="assign-group-${await cursorId(page)}"]`).boundingBox();
+    const sheetTop = (await sheet.boundingBox()).y;
+    check("the cursor row stays above the open sheet", rowBox !== null && rowBox.y + rowBox.height <= sheetTop + 1, JSON.stringify({ rowBottom: rowBox && rowBox.y + rowBox.height, sheetTop }));
+
+    await page.keyboard.press("m");
+    await wait(page, "assign-sheet-match");
+    const doc = expectRows(await cursorId(page)).doc;
+    check("M turns the open sheet to Match", (await sheet.getAttribute("data-tab")) === "match" && (await sheet.getAttribute("data-state")) === "kept");
+    check("Match has one row per group of the document", (await page.locator('[data-testid="assign-sheet-match"] td[rowspan]').count()) === doc.groups.length, String(doc.groups.length));
+    const states = (await readMappings(page, enBundleId)).groups;
+    const unsent = doc.groups.find((group) => states.find((state) => state.id === group.id)?.state === "unassigned");
+    if (unsent !== undefined) check("a group not sent says not assigned yet", (await getText(page, `assign-sheet-match-${unsent.id}`)).includes("— not assigned yet"), await getText(page, `assign-sheet-match-${unsent.id}`));
+    await takeShot("assign-sheet-match.png");
+
+    const target = doc.groups[0].id;
+    await page.locator(`[data-testid="assign-sheet-match-${target}"] td[rowspan]`).click();
+    check("a Match row moves the cursor", (await cursorId(page)) === target, String(await cursorId(page)));
+    const section = page.locator('[data-testid^="assign-sheet-match-"][data-testid*="-node-"]').first();
+    if ((await section.count()) > 0) {
+      const nodeId = (await section.getAttribute("data-testid")).split("-node-")[1];
+      await section.click();
+      await page.locator(`[data-testid="assign-node-${nodeId}"][data-picked]`).waitFor({ timeout: T });
+      check("a section in Match picks that node in the To-be Tree", true);
+    }
+
+    await page.keyboard.press("Escape");
+    check("Esc closes the sheet", (await sheet.count()) === 0);
+    await page.keyboard.press("m");
+    await wait(page, "assign-sheet-match");
+    check("M opens a closed sheet on Match", (await sheet.getAttribute("data-tab")) === "match");
+    await page.keyboard.press("m");
+    check("M on Match closes it", (await sheet.count()) === 0);
+
+    await page.keyboard.down("Space");
+    await wait(page, "assign-sheet");
+    await page.waitForTimeout(450);
+    check("holding Space shows the sheet while held", (await sheet.getAttribute("data-state")) === "held");
+    await page.keyboard.up("Space");
+    check("letting Space go after a hold closes it", (await sheet.count()) === 0);
   });
 
   // Tree 줄(D3~D6 · D10): 읽기만 한다 - 한/영 연달아 문서의 7.2 아래 7.2.1, 두 번째 As-is 문서 앞의 띠
@@ -404,7 +478,8 @@ export async function run() {
       await page.locator('[data-testid="assign-do-assign"]').click();
       await waitChip(page, group.id, "node");
       await clickGroup(page, group.id);
-      await page.keyboard.press("Space");
+      // 줄 펼치기는 → (Space는 바닥 시트의 글쇠가 됐다 - 사용자 결정 2026-12-05 D23)
+      await page.keyboard.press("ArrowRight");
       await wait(page, `assign-group-${group.id}-lines`);
       check("the lines inherit the group's target", (await page.locator(`[data-testid="assign-line-${lines[0].id}-chip"]`).getAttribute("data-inherited")) === "group");
       await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).click();

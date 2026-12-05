@@ -15,7 +15,8 @@ describe("findAssignKey", () => {
     expect(press("KeyK", "k")).toBe("move_prev");
     expect(press("KeyJ", "J", { shiftKey: true })).toBe("extend_next");
     expect(press("KeyK", "K", { shiftKey: true })).toBe("extend_prev");
-    expect(press("Space", " ")).toBe("toggle_open");
+    expect(press("Space", " ")).toBe("sheet_result");
+    expect(press("KeyM", "m")).toBe("sheet_match");
     expect(press("Enter", "Enter")).toBe("assign");
     expect(press("NumpadEnter", "Enter")).toBe("assign");
     expect([press("Digit1", "1"), press("Digit2", "2"), press("Numpad3", "3")]).toEqual(["pick_1", "pick_2", "pick_3"]);
@@ -77,13 +78,14 @@ describe("key labels", () => {
     expect(formatAssignKey("deleted")).toBe("D");
     expect(formatAssignKey("undo")).toBe("Ctrl+Z");
     expect([formatAssignKey("tab_send"), formatAssignKey("tab_preview"), formatAssignKey("fold_right")]).toEqual(["S", "O", "]"]);
+    expect([formatAssignKey("sheet_result"), formatAssignKey("sheet_match")]).toEqual(["Space", "M"]);
   });
 
   it("groups the keys of one action into one help row, in table order", () => {
     const rows = listKeyHelpRows();
 
     expect(rows.find((row) => row.labelKey === "assign.key.pick")?.presses).toBe("1 · 2 · 3");
-    expect(rows.map((row) => row.presses).slice(0, 5)).toEqual(["J", "K", "Shift+J", "Shift+K", "Space"]);
+    expect(rows.map((row) => row.presses).slice(0, 5)).toEqual(["J", "K", "Shift+J", "Shift+K", "→ · ←"]);
     expect(rows).toHaveLength(new Set(ASSIGN_KEYS.map((entry) => entry.labelKey)).size);
   });
 
