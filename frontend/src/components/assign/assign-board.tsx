@@ -9,7 +9,7 @@
 "use client";
 
 import { Files } from "lucide-react";
-import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { useMemo, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
 
 import { useAsisEdit } from "@/components/assign/asis-edit-tools";
 import { AsisNotice, ParagraphExcelTool } from "@/components/assign/asis-notice";
@@ -41,6 +41,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
 import { showToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
+import { isAdvanceLive, readAdvanceDwell, readDwellKey } from "@/lib/advance-motion";
 import type { AsisEditResult } from "@/lib/api-asis-edit";
 import { listJustificationPhrases, type MappingOrigin, type MappingWrite, type RecommendCandidate, type SourceRef, type TargetInput } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
@@ -97,6 +98,7 @@ import { navigate } from "@/lib/nav-buffer";
 import { readTobePreviewTarget } from "@/lib/preview-model";
 import { readTobePaint } from "@/lib/tobe-original-model";
 import { getStageHref } from "@/lib/stages";
+import { isReducedMotion, useAdvanceMotion } from "@/lib/use-advance-motion";
 import { useAssignData, type AssignData, type AssignDataState } from "@/lib/use-assign-data";
 import { useAssignPreview } from "@/lib/use-assign-preview";
 import { useAssignQueue } from "@/lib/use-assign-queue";
@@ -134,9 +136,24 @@ const NO_IDS: ReadonlySet<number> = new Set();
 // 접힌 곳 안이어도 남는 As-is 줄 - 커서 묶음(planAsisRows keep). 접는 움직임이 이 줄은 닫지 않는다
 const ASIS_KEPT_ROW = ".tree-row[data-cursor]";
 
-/** 글쇠로 옮긴 묶음 - 이미 보이면 그대로 둔다 */
-function scrollToGroup(groupId: number): ScrollTarget {
-  return { selector: `[data-testid="assign-group-${groupId}"]`, block: "nearest" };
+/** 글쇠로 옮긴 묶음 - 이미 보이면 그대로 둔다. smooth - 보낸 뒤 넘어가기(가까우면 부드럽게 굴린다) */
+function scrollToGroup(groupId: number, smooth = false): ScrollTarget {
+  return { selector: `[data-testid="assign-group-${groupId}"]`, block: "nearest", smooth };
+}
+
+/** 보낸 뒤 머무는 넘어가기(lib/use-advance-motion.ts) - 보낼 때의 고름이 그대로일 때만 from 다음 미배정으로 간다 */
+interface AdvancePlan {
+  pick: PickState;
+  /** 확정 표시를 다는 묶음(보낸 묶음들) */
+  groupIds: readonly number[];
+  /** 보낸 섹션 - Send 탭의 그 카드에 확정 표시 */
+  nodeId: number;
+  from: number | null;
+  justSent: readonly SourceRef[];
+  /** 머무는 시간(ms) - 줄 아래 띠가 이 시간 동안 차오른다 */
+  dwellMs: number;
+  /** 보낼 때 읽은 매핑 revision - 머무는 동안 추천은 이 값으로 둔다(머무는 사이 온 응답으로 보낸 묶음의 덩이를 한 번 더 묻지 않게 - 넘어간 뒤 한 번만) */
+  revision: number;
 }
 
 /** 이미 있으면 같은 집합을 돌려준다 - 다시 그리지 않게 */
@@ -292,6 +309,11 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   // 거름이 가린 묶음은 고름에서 빠진다 - 상태를 고쳐 쓰지 않고 그릴 때 거른다
   const pick = keepVisiblePick(rawPick, order);
   const sources = listPickSources(pick);
+  // 보낸 뒤 넘어가기(사용자 요청 2026-12-06) - 확정 표시를 잠깐 보인 뒤 다음 미배정으로. 그 사이 고름이 바뀌었으면(누르기 · 찾기 · J/K) 넘어가지 않는다
+  const advanceMotion = useAdvanceMotion<AdvancePlan, PickState>((plan) => (isAdvanceLive(plan, rawPick) ? goNextUnassigned(plan.from, plan.justSent, true) : null));
+  const advancePlan = advanceMotion.pending;
+  const isDwelling = isAdvanceLive(advancePlan, rawPick);
+  const confirmedGroups = useMemo(() => (advancePlan === null ? NO_IDS : new Set(advancePlan.groupIds)), [advancePlan]);
   // Send 탭의 머리는 고른 것 가운데 첫 묶음이다(여럿을 골랐으면 그 수를 함께 보인다)
   const headEntry = pick.cursor === null ? undefined : entryById.get(pick.groups[0] ?? pick.cursor);
   // 추천은 고른 것 가운데 첫 묶음의 것 - 그 묶음이 든 100개 덩이를 한 번에 묻는다(덩이 안에서 움직이면 다시 묻지 않는다)
@@ -305,7 +327,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const nextAsked = readSuggestAsked(suggestAsked, headGroupId, isHeadAuto);
   if (nextAsked !== suggestAsked) setSuggestAsked(nextAsked);
   const isSuggestOn = isSuggestShown(nextAsked, headGroupId, isHeadAuto);
-  const recommendations = useRecommendations(bundleId, filterSuggestPage(pickRecommendPage(order, headGroupId), isAutoSuggest, nextAsked), tobeFilter, view.revision, {
+  const suggestRevision = isDwelling && advancePlan !== null ? advancePlan.revision : view.revision;
+  const recommendations = useRecommendations(bundleId, filterSuggestPage(pickRecommendPage(order, headGroupId), isAutoSuggest, nextAsked), tobeFilter, suggestRevision, {
     focusGroupId: headGroupId,
     isSent,
   });
@@ -423,8 +446,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     else settle();
   }
 
-  /** 그 묶음으로 간다 - 접힌 윗묶음 · 문서 안이면 펼쳐 보이게 하고(커서 묶음은 접힌 곳 안이어도 남지만 어디인지 보이게), 그 아래도 끝까지 편다(P3) */
-  function moveTo(groupId: number) {
+  /** 그 묶음으로 간다 - 접힌 윗묶음 · 문서 안이면 펼쳐 보이게 하고(커서 묶음은 접힌 곳 안이어도 남지만 어디인지 보이게), 그 아래도 끝까지 편다(P3). 새 고름을 돌려준다 */
+  function moveTo(groupId: number, smooth = false): PickState {
     const entry = entryById.get(groupId);
     if (entry !== undefined) {
       const folds = revealInFolds({ groups: foldedGroups, documents: foldedAsisDocuments }, asisShape, groupId, entry.document.id);
@@ -437,8 +460,10 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       }
     }
     autoOpenLines("group", groupId, true);
-    setPick(pickGroup(groupId));
-    setScrollTo(scrollToGroup(groupId));
+    const next = pickGroup(groupId);
+    setPick(next);
+    setScrollTo(scrollToGroup(groupId, smooth));
+    return next;
   }
 
   // 호버 연결(D24) - 짚은 것과 이어진 곳. 원본 종이의 문단을 누르면 커서가 그 묶음으로(hv6)
@@ -446,6 +471,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
 
   // 행(memo)에 내려가는 처리기는 늘 같은 함수다 - 커서를 옮길 때 바뀐 행만 다시 그린다
   const handleGroupClick = useLatestCallback((groupId: number, mods: ClickMods) => {
+    advanceMotion.cancel();
     setRepeating(false);
     // 그냥 누르기만 아래를 편다 - Shift · Ctrl은 고름을 넓히는 중이라 줄 차례를 바꾸지 않는다
     if (!mods.shift && !mods.ctrl) {
@@ -457,6 +483,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const handleLineClick = useLatestCallback((groupId: number, lineId: number, mods: ClickMods) => {
     const entry = entryById.get(groupId);
     const lineOrder = entry === undefined ? [] : listPickableLines(entry.group);
+    advanceMotion.cancel();
     setRepeating(false);
     setPick((prev) => clickLine(prev, groupId, lineOrder, lineId, mods));
   });
@@ -512,20 +539,21 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     moveTo(group.id);
   }
 
-  /** 다음 미배정 묶음으로 - 마지막으로 받은 상태로 고르고, 방금 보낸 것(응답 전)은 건너뛴다 */
-  function goNextUnassigned(from: number | null, justSent: readonly SourceRef[] = []) {
+  /** 다음 미배정 묶음으로 - 마지막으로 받은 상태로 고르고, 방금 보낸 것(응답 전)은 건너뛴다. 옮겼으면 새 고름, 없으면 null */
+  function goNextUnassigned(from: number | null, justSent: readonly SourceRef[] = [], smooth = false): PickState | null {
     const skip = listPendingGroupIds(unsettled);
     for (const source of justSent) if (source.kind === "group") skip.add(source.id);
     // 거름만 지난 차례에서 찾는다 - 접힌 묶음 · 문서 안의 미배정도 건너뛰지 않는다(moveTo가 펼친다)
     const next = findNextUnassigned(filteredOrder, view.groups, from, skip);
-    if (next === null) showToast(t("assign.noUnassigned"), "info");
-    else moveTo(next);
+    if (next !== null) return moveTo(next, smooth);
+    showToast(t("assign.noUnassigned"), "info");
+    return null;
   }
 
   /**
    * 보낸다 - chosen(가리킨 추천 카드 - 기본은 사람이 가리킨 카드)이 있으면 그 추천으로(Also도). 없으면 지금 고름에서 나무로 고른 섹션, 그다음 첫 추천, 그다음 전에 고른 섹션
    * (pickEnterTarget - Enter 선과 같은 판정). 추천을 다시 받는 중이면 추천으로는 보내지 않는다(보이는 후보가 낡았을 수 있다). 또 보내기는 늘 고른 섹션이다.
-   * advance면 다음 미배정으로 간다(글쇠로 보냈을 때)
+   * advance면 확정 표시로 잠깐 머문 뒤 다음 미배정으로 간다(글쇠로 보냈을 때 - lib/advance-motion.ts)
    */
   function assign(mode: "set" | "add", advance: boolean, chosen: RecommendCandidate | undefined = pointedCandidate) {
     // AI 순위를 기다리는 동안은 나무에서 고른 섹션으로도 보내지 않는다 - 단추가 꺼진 것과 같다(P4)
@@ -545,8 +573,11 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     if (!send(sources, [{ kind: "node", node_id: target.nodeId }], mode, target.origin)) return;
     // 보냈으면 가리킴을 푼다 - 같은 고름에 머물러도 다음 첫 누르기는 다시 가리킨다(남은 가리킴에 한 번 눌러 보내지거나, Also 뒤 숫자가 바로 바꾸어 보내지 않게)
     setPointer(null);
-    // 줄을 보냈으면 그 묶음에 머문다 - 남은 줄을 이어 본다
-    if (advance && pick.lines.length === 0) goNextUnassigned(pick.groups.at(-1) ?? pick.cursor, sources);
+    // 줄을 보냈으면 그 묶음에 머문다 - 남은 줄을 이어 본다(readAdvanceDwell이 null)
+    const dwellMs = readAdvanceDwell({ advance, nLines: pick.lines.length, isReduced: isReducedMotion() });
+    if (dwellMs === null) return;
+    const groupIds = sources.flatMap((source) => (source.kind === "group" ? [source.id] : []));
+    advanceMotion.start({ pick: rawPick, groupIds, nodeId: target.nodeId, from: pick.groups.at(-1) ?? pick.cursor, justSent: sources, dwellMs, revision: view.revision }, dwellMs);
   }
 
   /** 추천 카드를 가리킨다 - 사람이 가리켰을 때만 To-be Tree가 그 마디를 펼쳐(닫힌 문서 · 접힌 Chapter) 굴러 간다 */
@@ -576,10 +607,12 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   });
 
   const handlePickNode = useLatestCallback((nodeId: number) => {
+    // 넘어가기를 기다리는 동안 고른 섹션은 다음 묶음의 것 - 바로 넘어간 뒤 그 묶음에 매인다(보낸 묶음에 매이면 다음 묶음의 Enter가 고른 섹션이 아니라 첫 추천으로 간다)
+    const moved = isDwelling ? advanceMotion.finish() : null;
     setPointer(null);
     setPickedNodeId(nodeId);
-    setPickedFor(pick.cursor);
-    setNodeKeysPick(rawPick);
+    setPickedFor(moved === null ? pick.cursor : moved.cursor);
+    setNodeKeysPick(moved ?? rawPick);
     unfoldUnderNode(nodeId);
     autoOpenLines("node", nodeId, true);
   });
@@ -627,6 +660,15 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     event.preventDefault();
     // 쓰는 글쇠는 누르고 있어도 한 번만
     if (event.repeat && isWriteKey(hit.id)) return;
+    // 보낸 뒤 머무는 동안 - 보내는 글쇠는 바로 넘어가기만 하고 버린다(두 번 보내기 방지), 커서를 옮기는 글쇠 · 되돌리기는 넘어가기를 버리고 그대로 듣는다
+    if (isDwelling) {
+      const dwellKey = readDwellKey(hit.id);
+      if (dwellKey === "finish") {
+        advanceMotion.finish();
+        return;
+      }
+      if (dwellKey === "cancel") advanceMotion.cancel();
+    }
     // 고른 묶음의 AI 순위를 기다리는 동안(점 넷) 1 · 2 · 3 · Enter · Ctrl+Enter는 아무것도 하지 않는다 - 끝나면 바로 듣는다(P4)
     if (isAiWaiting && isHeldWhileAiRanks(hit.id)) return;
     setRepeating(event.repeat);
@@ -775,6 +817,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       ref={setBoard}
       className="asg-board"
       data-testid="assign-board"
+      // 보낸 뒤 넘어가기(styles/assign.css) - dwell: 확정 표시가 머무는 시간(--asg-dwell) 동안, arrive: 막 넘어와 커서 줄 · 오른쪽 칸이 바뀌는 동안
+      data-advance={isDwelling ? "dwell" : advanceMotion.arrive !== null ? "arrive" : undefined}
+      style={advancePlan === null ? undefined : ({ "--asg-dwell": `${advancePlan.dwellMs}ms` } as CSSProperties)}
       onClick={(event) => {
         // 마우스로 누른 단추에 포커스를 남기지 않는다 - 남으면 그 뒤의 Enter · Space가 그 단추(Deleted · Clear …)를 다시 누른다. 키보드로 누른 것(detail 0)은 그대로 둔다
         if (event.detail > 0 && event.target instanceof Element) event.target.closest<HTMLElement>("button")?.blur();
@@ -857,6 +902,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               onBreak={handleBreak}
               linked={hover.links.asis}
               cursorAncestors={asisAncestors}
+              confirmed={confirmedGroups}
             />
             <LinkGutter view={links} readHoverEnds={readHoverEnds} hoverGroupId={hover.links.hoverGroupId} humanPointedId={pointedCandidate?.node_id ?? null} />
             <TobeTree
@@ -912,6 +958,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               <PickPanel
                 subject={subject}
                 nodeIndex={nodeIndex}
+                confirmedNodeId={advancePlan !== null && headGroupId !== null && confirmedGroups.has(headGroupId) ? advancePlan.nodeId : null}
+                arrive={advanceMotion.arrive}
                 tobeDocuments={tobe}
                 tobeFilter={tobeFilter}
                 pickedNodeId={pickedNodeId}

@@ -41,6 +41,10 @@ export interface PanelSubject {
 interface PickPanelProps {
   subject: PanelSubject | null;
   nodeIndex: NodeIndex;
+  /** 방금 글쇠로 보낸 섹션(넘어가기를 기다리는 동안) - 그 보낸 곳 카드에 확정 표시 */
+  confirmedNodeId?: number | null;
+  /** 보낸 뒤 막 넘어온 동안 a · b(lib/use-advance-motion.ts) - 내용이 살짝 위로 밀리며 나타난다 */
+  arrive?: "a" | "b" | null;
   tobeDocuments: readonly TobeDocument[];
   /** 고른 To-be 문서(비어 있으면 전부) */
   tobeFilter: readonly string[];
@@ -106,7 +110,7 @@ export function PickPanel(props: PickPanelProps) {
 
   if (subject === null) {
     return (
-      <div className="asg-col-body grid content-start p-3" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send">
+      <div className="asg-col-body grid content-start p-3" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send" data-arrive={props.arrive ?? undefined}>
         <EmptyState icon={MousePointerClick} compact testId="assign-panel-empty" title={t("assign.panel.emptyTitle")} body={t("assign.panel.emptyBody", { next: formatAssignKey("move_next"), prev: formatAssignKey("move_prev") })} />
       </div>
     );
@@ -117,7 +121,7 @@ export function PickPanel(props: PickPanelProps) {
   const textLines = group.lines.filter((line) => line.text !== "" || line.icon_tokens.length > 0);
   const nMoreLines = textLines.length - QUOTE_LINES;
   return (
-    <div className="asg-ins" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send">
+    <div className="asg-ins" role="tabpanel" aria-label={t("assign.tab.send")} data-testid="assign-send" data-arrive={props.arrive ?? undefined}>
       <header className="asg-ihd" data-testid="assign-panel-head">
         <div className="asg-icrumb">
           <span className="asg-ellipsis">{document.doc_no || document.title}</span>
@@ -163,7 +167,7 @@ export function PickPanel(props: PickPanelProps) {
               {subject.rows.length > 0 && <b>{subject.rows.length}</b>}
               {subject.rows.length > 0 && <span className="asg-ish-hint">{t("assign.inspector.saved")}</span>}
             </h3>
-            <TargetList rows={subject.rows} inherited={subject.inherited} nodeIndex={nodeIndex} canWrite={canWrite} onRemove={props.onRemoveTarget} onEditExtra={props.onEditExtra} renderExtra={props.renderTargetExtra} />
+            <TargetList rows={subject.rows} inherited={subject.inherited} nodeIndex={nodeIndex} confirmedNodeId={props.confirmedNodeId ?? null} canWrite={canWrite} onRemove={props.onRemoveTarget} onEditExtra={props.onEditExtra} renderExtra={props.renderTargetExtra} />
           </section>
         )}
         {/* 여럿을 골랐으면 보낸 곳을 하나로 말할 수 없다 - ✓ Sent to 머리 없이 알리기만 */}

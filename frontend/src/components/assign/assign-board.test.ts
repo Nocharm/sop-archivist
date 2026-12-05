@@ -18,6 +18,13 @@ import type { RecentAiJobs } from "@/lib/api-ai";
 import { AI_RANK_WAIT_MS } from "@/lib/suggest-model";
 import { pokeAiJobs, useAiJobsPolling } from "@/lib/use-ai-jobs";
 
+// 보낸 뒤 넘어가기(사용자 요청 2026-12-06)의 머묾 - 시험에서는 짧게 두고 waitAdvance로 지나 보낸다(시간 · 글쇠 판정 자체는 lib/advance-motion.test.ts)
+const dwell = vi.hoisted(() => ({ ms: 1 }));
+vi.mock("@/lib/advance-motion", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/advance-motion")>();
+  return { ...actual, readAdvanceDwell: (input: Parameters<typeof actual.readAdvanceDwell>[0]) => (actual.readAdvanceDwell(input) === null ? null : dwell.ms) };
+});
+
 const api = vi.hoisted(() => ({
   getBundleAsis: vi.fn(),
   getBundleTobe: vi.fn(),
@@ -177,6 +184,11 @@ const press = (code: string, key: string, init: KeyboardEventInit = {}, target: 
     target.dispatchEvent(new KeyboardEvent("keydown", { key, code, bubbles: true, cancelable: true, ...init }));
   });
 const saveCalls = () => api.saveMappings.mock.calls.map(([, body]) => body as { revision: number; ops: MappingOp[] });
+/** 글쇠로 보낸 뒤 머묾이 지나 다음 미배정으로 넘어가기를 기다린다(사용자 요청 2026-12-06 - 전에는 보내는 즉시 옮겼다) */
+const waitAdvance = () =>
+  act(async () => {
+    await new Promise((done) => setTimeout(done, dwell.ms + 5));
+  });
 
 async function mount(group: string | null = null, doc: string | null = null) {
   await act(async () => {
@@ -201,6 +213,7 @@ async function mountWithAiJobs() {
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   Element.prototype.scrollIntoView = vi.fn();
+  dwell.ms = 1;
   for (const mock of Object.values(api)) mock.mockReset();
   api.getBundleAsis.mockResolvedValue({ documents: ASIS });
   api.getBundleTobe.mockResolvedValue({ documents: TOBE });
@@ -291,6 +304,7 @@ describe("AssignBoard", () => {
     expect(find("assign-picked-node")?.textContent).toContain("WI-QA-0201 › Chapter 2 › 2.1");
 
     await press("Enter", "Enter");
+    await waitAdvance();
 
     expect(saveCalls()).toEqual([{ revision: 5, ops: [{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 2 }], origin: "human" }] }]);
     expect(chip(101)).toEqual({ tone: "node", text: "Chapter 2 › 2.1", isPending: true });
@@ -316,6 +330,7 @@ describe("AssignBoard", () => {
     await click("assign-group-101");
 
     await press("Enter", "Enter");
+    await waitAdvance();
 
     expect(cursor()).toBe(103); // 마지막으로 받은 상태로는 102도 미배정이지만 방금 보낸 것이라 건너뛴다
     expect(saveCalls()).toHaveLength(1); // 둘째는 줄에 서 있다
@@ -328,6 +343,91 @@ describe("AssignBoard", () => {
     expect([chip(101).isPending, chip(102).isPending, chip(101).tone]).toEqual([false, false, "node"]);
   });
 
+  it("Enter marks the sent group and its card for a moment, then moves on with a smooth scroll (사용자 요청 2026-12-06)", async () => {
+    // Arrange
+    dwell.ms = 40;
+    await mount();
+    await click("assign-group-101");
+    await click("assign-node-2");
+
+    // Act
+    await press("Enter", "Enter");
+    await flush();
+
+    // Assert - 머무는 동안: 보낸 줄에 확정 표시 · ✓, 보낸 곳 카드에 확정 표시, 판은 dwell, 커서는 그대로
+    expect(find("assign-group-101")?.dataset.confirmed).toBe("");
+    expect(find("assign-group-101-confirmed")).not.toBeNull();
+    expect(find("assign-target-202")?.dataset.confirmed).toBe("");
+    expect(find("assign-board")?.dataset.advance).toBe("dwell");
+    expect(find("assign-board")?.style.getPropertyValue("--asg-dwell")).toBe("40ms");
+    expect(cursor()).toBe(101);
+
+    await waitAdvance();
+
+    // 넘어간 뒤: 다음 미배정, 표시는 빠지고, 판은 막 넘어온 잠깐 · Send 탭이 다시 나타나는 움직임, As-is Tree는 부드럽게 굴린다
+    expect(cursor()).toBe(102);
+    expect(host.querySelector("[data-confirmed]")).toBeNull();
+    expect(find("assign-board")?.dataset.advance).toBe("arrive");
+    expect(find("assign-send")?.dataset.arrive).toBe("a");
+    expect(vi.mocked(Element.prototype.scrollIntoView).mock.calls.at(-1)).toEqual([{ block: "nearest", behavior: "smooth" }]);
+  });
+
+  it("while it waits a move key goes where it says and drops the move, and a second Enter only hurries the move without sending", async () => {
+    // Arrange - K로 101에 가면 넘어가기(103)는 버린다
+    dwell.ms = 20;
+    await mount();
+    await click("assign-group-102");
+    await click("assign-node-2");
+    await press("Enter", "Enter");
+
+    // Act
+    await press("KeyK", "k");
+    await waitAdvance();
+
+    // Assert
+    expect(cursor()).toBe(101);
+    expect(find("assign-board")?.dataset.advance).toBeUndefined();
+
+    // 다시 Enter - 바로 다음 미배정(104)으로 가기만 하고, 그 묶음에는 보내지 않는다(두 번 보내기 방지)
+    dwell.ms = 10_000;
+    await click("assign-group-103");
+    await click("assign-node-4");
+    await press("Enter", "Enter");
+    await press("Enter", "Enter");
+    await flush();
+    expect(cursor()).toBe(104);
+    expect(saveCalls().map((call) => (call.ops[0] as { sources: { id: number }[] }).sources[0].id)).toEqual([102, 103]);
+  });
+
+  it("a section clicked while it waits belongs to the next group - the move happens at once and Enter sends there", async () => {
+    dwell.ms = 10_000;
+    await mount();
+    await click("assign-group-101");
+    await click("assign-node-2");
+    await press("Enter", "Enter");
+
+    await click("assign-node-4");
+    await press("Enter", "Enter");
+
+    expect(saveCalls().map((call) => call.ops[0])).toEqual([
+      { op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 2 }], origin: "human" },
+      { op: "set", sources: [{ kind: "group", id: 102 }], targets: [{ kind: "node", node_id: 4 }], origin: "human" },
+    ]);
+  });
+
+  it("a button send stays and does not wait to move", async () => {
+    dwell.ms = 10_000;
+    await mount();
+    await click("assign-group-101");
+    await click("assign-node-2");
+
+    await click("assign-do-assign");
+
+    expect(cursor()).toBe(101);
+    expect(find("assign-board")?.dataset.advance).toBeUndefined();
+    expect(host.querySelector("[data-confirmed]")).toBeNull();
+  });
+
   it("a refused save puts only that chip back and the queued one still goes out", async () => {
     // K2: 거절(4xx)되면 그 칩만 되돌리고 알린다 - 뒤에 줄 선 명령은 멈추지 않는다
     await mount();
@@ -336,6 +436,7 @@ describe("AssignBoard", () => {
     await click("assign-group-101");
     await click("assign-node-2");
     await press("Enter", "Enter"); // 101을 보내고 102로
+    await waitAdvance();
     await press("Enter", "Enter"); // 102도 보낸다 - 줄에 선다
 
     await act(async () => refused.reject(ruleError(422, "line_target_not_open")));
@@ -700,6 +801,7 @@ describe("AssignBoard", () => {
     await press("Enter", "Enter", { repeat: true });
     await press("KeyD", "d", { repeat: true });
     await flush();
+    await waitAdvance();
     expect(saveCalls()).toHaveLength(1);
     expect(cursor()).toBe(102);
 
@@ -715,6 +817,7 @@ describe("AssignBoard", () => {
     await click("assign-node-4");
     await press("Enter", "Enter");
     await flush();
+    await waitAdvance();
 
     expect(saveCalls()[0].ops[0]).toMatchObject({ op: "set", sources: [{ kind: "group", id: 103 }], targets: [{ kind: "node", node_id: 4 }] });
     expect(cursor()).toBe(104);
@@ -762,6 +865,7 @@ describe("AssignBoard", () => {
 
     await press("Enter", "Enter");
     await flush();
+    await waitAdvance();
     // 숫자 글쇠는 첫 번째가 가리키기, 같은 것 두 번째가 보내기다(사용자 결정 2026-12-05 D20)
     await press("Digit2", "2");
     await press("Digit2", "2");
@@ -792,6 +896,7 @@ describe("AssignBoard", () => {
     await press("Digit1", "1"); // 가리키고(D20)
     await press("Digit1", "1"); // 보낸다
     await flush();
+    await waitAdvance();
     expect(cursor()).toBe(102);
     await click("assign-recommend-deleted");
 
@@ -852,6 +957,7 @@ describe("AssignBoard", () => {
     await press("Digit1", "1"); // 가리키고(D20)
     await press("Digit1", "1"); // 보내면 revision이 바뀌어 추천을 다시 묻는다
     await flush();
+    await waitAdvance();
     expect(cursor()).toBe(102);
     expect(api.getRecommendations).toHaveBeenCalledTimes(2);
     expect(find("assign-recommend")?.dataset.loading).toBe("");
@@ -963,6 +1069,7 @@ describe("AssignBoard", () => {
     expect(find("assign-node-2")?.dataset.pointed).toBeUndefined();
 
     await press("Digit1", "1");
+    await waitAdvance();
     expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 4 }], origin: "recommended" }]);
     expect(cursor()).toBe(102);
   });
@@ -981,6 +1088,7 @@ describe("AssignBoard", () => {
     expect(saveCalls()).toHaveLength(0);
 
     await press("Enter", "Enter");
+    await waitAdvance();
     expect(saveCalls()[0].ops[0]).toEqual({ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 2 }], origin: "recommended" });
     expect(cursor()).toBe(102);
     await flush();
@@ -989,6 +1097,7 @@ describe("AssignBoard", () => {
     expect(saveCalls()).toHaveLength(1);
     expect(find("assign-recommend-3")?.dataset.armed).toBe("");
     await click("assign-recommend-3");
+    await waitAdvance();
     expect(saveCalls()[1].ops[0]).toEqual({ op: "set", sources: [{ kind: "group", id: 102 }], targets: [{ kind: "node", node_id: 1 }], origin: "recommended" });
     expect(cursor()).toBe(103);
   });
