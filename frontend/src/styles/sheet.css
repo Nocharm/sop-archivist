@@ -16,6 +16,9 @@
   .sv-t tbody tr[data-group-start] > td { border-top-color: var(--sheet-line-medium); }
   .sv-t tbody tr:first-child > td { border-top-color: transparent; }
   .sv-t td[data-band="tobe"] { background: var(--sheet-tobe); }
+  /* 고른 묶음의 행(배정 화면 바닥 시트) - 칠 + 왼쪽 막대, 흐린 칸도 진하게 */
+  .sv-t tbody tr[data-cur] > td { background: var(--sheet-picked); color: var(--sheet-ink); }
+  .sv-t tbody tr[data-cur] > td:first-child { box-shadow: inset 3px 0 0 var(--sheet-accent); }
   /* 같은 묶음에서 윗행과 같은 칸 - 미리보기에서만 흐리게(파일에는 값이 그대로 있다) */
   .sv-t td[data-shared] { color: var(--sheet-faint); }
   .sv-t td.sv-empty { color: var(--sheet-faint); font-style: italic; }

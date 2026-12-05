@@ -17,6 +17,7 @@ import { AssignColumns } from "@/components/assign/assign-columns";
 import { AssignHelp } from "@/components/assign/assign-help";
 import { PickPanel, type PanelSubject } from "@/components/assign/pick-panel";
 import { AxisNotice } from "@/components/assign/axis-notice";
+import { BottomSheet } from "@/components/assign/bottom-sheet";
 import { IconsNotice } from "@/components/assign/icons-notice";
 import { OriginalPane } from "@/components/assign/original-pane";
 import { ProgressStrip } from "@/components/assign/progress-strip";
@@ -38,6 +39,7 @@ import { humanizeApiError } from "@/lib/api-errors";
 import { countBreaks, findFirstBreakGroup, listPickableLines } from "@/lib/asis-edit-model";
 import { findAssignKey, hasKeyboardFocus, isTypingTarget, isWriteKey } from "@/lib/assign-keys";
 import { readAssignLayout, setRightFolded } from "@/lib/assign-layout";
+import { revealTobeNode } from "@/lib/bottom-sheet-model";
 import {
   buildClearCommand,
   buildEditExtraCommand,
@@ -386,6 +388,15 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     setNodeKeysPick(rawPick);
   });
 
+  // 바닥 시트 Match의 섹션을 눌렀다 - To-be Tree에서 그 마디가 보이게 펼치고 골라 그리로 굴린다
+  const handleShowNode = useLatestCallback((nodeId: number) => {
+    const shown = revealTobeNode(nodeId, nodeIndex, closedDocuments, foldedNodes);
+    setClosedDocuments(shown.closedDocuments);
+    setFoldedNodes(shown.foldedNodes);
+    handlePickNode(nodeId);
+    setScrollTo({ selector: `[data-testid="assign-node-${nodeId}"]`, block: "start" });
+  });
+
   // Tree의 줄을 두 번 눌렀다 - 첫 누르기가 고른 것을 Preview 탭에서 본다(D30: 두 번 눌러 보내기는 없다)
   const handleOpenPreview = useLatestCallback(() => {
     openTab("preview");
@@ -397,10 +408,11 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     // 창이나 메뉴가 떠 있으면 글쇠는 그 층의 것이다
     if (document.querySelector('[aria-modal="true"], .menu') !== null) return;
     const hit = findAssignKey(event);
-    if (hit === null) return;
-    if (hit.id === "assign" || hit.id === "toggle_open") {
-      // Enter · Space - 키보드로 간 단추(포커스 테두리가 보인다)에서는 그 단추의 것이다. 마우스로 누른 뒤 포커스만 남은 단추에서는 화면의 것이고,
-      // Space의 keyup이 그 단추를 누르지 않게 포커스를 뗀다
+    // Space · M은 바닥 시트의 것이다 - 누르고 있기 · 탁을 keyup까지 보고 시트가 정한다(lib/use-bottom-sheet.ts)
+    if (hit === null || hit.id === "sheet_result" || hit.id === "sheet_match") return;
+    if (hit.id === "assign") {
+      // Enter - 키보드로 간 단추(포커스 테두리가 보인다)에서는 그 단추의 것이다. 마우스로 누른 뒤 포커스만 남은 단추에서는 화면의 것이고,
+      // 그 단추가 다시 눌리지 않게 포커스를 뗀다
       const control = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("button, a, [role=combobox]") : null;
       if (control !== null && hasKeyboardFocus(control)) return;
       control?.blur();
@@ -424,9 +436,6 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         if (next.cursor !== null) setScrollTo(scrollToGroup(next.cursor));
         break;
       }
-      case "toggle_open":
-        if (pick.cursor !== null) setOpenGroups((prev) => toggleId(prev, pick.cursor ?? 0));
-        break;
       case "open_lines":
       case "close_lines": {
         // → 펼치기 · ← 접기 - 방금 누른 To-be 마디의 글, 아니면 커서 묶음의 줄. 이미 그 상태면 그대로
@@ -639,6 +648,19 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
             }
           />
         }
+      />
+      <BottomSheet
+        bundleId={bundleId}
+        revision={view.revision}
+        asis={asis}
+        entries={entries}
+        entryById={entryById}
+        pick={pick}
+        groups={view.groups}
+        noSummary={noSummaryGroups}
+        nodeIndex={nodeIndex}
+        onMoveTo={moveTo}
+        onShowNode={handleShowNode}
       />
       {edit.dialogs}
       {iconsChanged !== null && bundle && (

@@ -404,7 +404,8 @@ export async function run() {
       await page.locator('[data-testid="assign-do-assign"]').click();
       await waitChip(page, group.id, "node");
       await clickGroup(page, group.id);
-      await page.keyboard.press("Space");
+      // 줄 펼치기는 → (Space는 바닥 시트의 글쇠가 됐다 - 사용자 결정 2026-12-05 D23)
+      await page.keyboard.press("ArrowRight");
       await wait(page, `assign-group-${group.id}-lines`);
       check("the lines inherit the group's target", (await page.locator(`[data-testid="assign-line-${lines[0].id}-chip"]`).getAttribute("data-inherited")) === "group");
       await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).click();
