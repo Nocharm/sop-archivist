@@ -190,7 +190,7 @@ interface TreeSkipProps {
 export function TreeSkip({ depth, count, testId, onOpen }: TreeSkipProps) {
   const { t } = useI18n();
   return (
-    <button type="button" className="tree-skip" style={{ "--d": depth } as CSSProperties} aria-label={t("tree.skip.open", { n: count })} data-testid={testId} data-count={count} onClick={onOpen}>
+    <button type="button" className="tree-skip" style={{ "--d": depth } as CSSProperties} aria-label={`${t("tree.skip", { n: count })} · ${t("tree.skip.open")}`} data-testid={testId} data-count={count} onClick={onOpen}>
       <span aria-hidden />
       <span>{t("tree.skip", { n: count })}</span>
     </button>
