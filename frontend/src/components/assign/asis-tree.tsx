@@ -133,8 +133,8 @@ export function AsisTree(props: AsisTreeProps) {
   const list = useProgressiveList(items, `${filter}|${query}`, { minVisible: cursorIndex + 1 });
   const selected = new Set(pick.groups);
   const linked = props.linked ?? NO_GROUPS;
-  // 판 밖 수의 아래 구간 - 짚힌 묶음 가운데 지금 줄 차례에 든 것(접힌 · 걸러진 묶음은 그려지지 않는다)
-  const nLinked = linked.size === 0 ? 0 : items.reduce((n, item) => n + (item.type === "group" && linked.has(item.entry.group.id) ? 1 : 0), 0);
+  // 판 밖 수의 아래 구간 - 짚힌 묶음 가운데 지금 줄 차례에 든 것(접힌 묶음은 그려지지 않고, 걸러진 묶음은 그 틈 줄 하나로 센다)
+  const nLinked = linked.size === 0 ? 0 : items.reduce((n, item) => n + ((item.type === "group" && linked.has(item.entry.group.id)) || (item.type === "gap" && item.ids.some((id) => linked.has(id))) ? 1 : 0), 0);
 
   return (
     <section className="asg-col" data-testid="assign-asis" aria-label={t("assign.asis.title")}>
@@ -175,7 +175,7 @@ export function AsisTree(props: AsisTreeProps) {
         )}
         {list.visible.map((item, index) =>
           item.type === "gap" ? (
-            <TreeSkip key={`g${item.ids[0]}`} depth={item.depth} count={item.ids.length} testId={`assign-asis-gap-${item.ids[0]}`} onOpen={() => props.onOpenGap(item.ids[0])} />
+            <TreeSkip key={`g${item.ids[0]}`} depth={item.depth} count={item.ids.length} isLinked={item.ids.some((id) => linked.has(id))} testId={`assign-asis-gap-${item.ids[0]}`} onOpen={() => props.onOpenGap(item.ids[0])} />
           ) : item.type === "ungrouped" ? (
             <UngroupedBlock key={`u${item.document.id}`} document={item.document} canEdit={canWrite && props.renderEditItems !== undefined} t={t} onMenu={setMenu} />
           ) : item.type === "document" ? (
