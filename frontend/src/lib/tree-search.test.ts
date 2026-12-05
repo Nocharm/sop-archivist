@@ -1,0 +1,95 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+
+import { buildSearchHaystack, findSearchHits, isMarked, markSearchFields, matchSearch, normalizeSearchText, orderSearchHits, parseSearchQuery, stepSearchHit, type SearchQuery } from "./tree-search";
+
+const q = (raw: string) => parseSearchQuery(raw) as SearchQuery;
+const match = (fields: string[], raw: string) => matchSearch(buildSearchHaystack(fields), q(raw));
+/** 칠한 조각을 [글, 칠] 꼴로 - 칠 없는 조각은 글만 */
+const marks = (fields: string[], raw: string) => markSearchFields(fields, q(raw), matchSearch(buildSearchHaystack(fields), q(raw)) ?? "exact").map((pieces) => pieces.map((piece) => (piece.mark === null ? piece.text : [piece.text, piece.mark])));
+
+describe("parseSearchQuery", () => {
+  it("ignores case and runs of spaces, and is null for an empty query", () => {
+    expect(parseSearchQuery("  Zero   Balance ")).toEqual({ phrase: "zero balance", words: ["zero", "balance"] });
+    expect(parseSearchQuery("   ")).toBeNull();
+    expect(normalizeSearchText("A\tB \n  C")).toBe("a b c");
+  });
+});
+
+describe("matchSearch", () => {
+  it("is Exact when the words stand together as typed, case and spaces ignored", () => {
+    expect(match(["3.1", "Zero balance before you tare the pan."], "zero  BALANCE")).toBe("exact");
+  });
+
+  it("is In order when every word comes in order with other words between", () => {
+    expect(match(["3.1", "Zero the balance"], "zero balance")).toBe("order");
+    expect(match(["3.1", "Balance the zero"], "zero balance")).toBeNull(); // 차례가 다르면 맞지 않는다
+    expect(match(["3.1", "Zero the pan"], "zero balance")).toBeNull();
+  });
+
+  it("finds numbers, also across the number and the text", () => {
+    expect(match(["7.2.1", "Remove the rotor."], "7.2.1")).toBe("exact");
+    expect(match(["7.2.1", "Remove the rotor."], "7.2.1 remove")).toBe("exact");
+    expect(match(["7.2.10", "Clean"], "7.2.1")).toBe("exact"); // 붙은 그대로 - 번호 앞마디도 맞는다
+    expect(match(["7.3", "Clean"], "7.2")).toBeNull();
+  });
+
+  it("finds Korean text the same way", () => {
+    expect(match(["4.2", "로터를  분리한다."], "로터를 분리")).toBe("exact");
+    expect(match(["4.2", "로터를 천천히 분리한다."], "로터를 분리")).toBe("order");
+  });
+});
+
+describe("markSearchFields", () => {
+  it("paints every Exact place strongly, keeping the original letters", () => {
+    expect(marks(["3.1", "Zero balance, then zero BALANCE again"], "zero balance")).toEqual([["3.1"], [["Zero balance", "exact"], ", then ", ["zero BALANCE", "exact"], " again"]]);
+  });
+
+  it("paints the words of an In order match lightly, one by one", () => {
+    expect(marks(["3.1", "Zero the balance"], "zero balance")).toEqual([["3.1"], [["Zero", "order"], " the ", ["balance", "order"]]]);
+  });
+
+  it("maps a match over runs of spaces and across the number back to each field", () => {
+    expect(marks(["7.2.1", "Remove   the rotor"], "7.2.1 remove the")).toEqual([[["7.2.1", "exact"]], [["Remove   the", "exact"], " rotor"]]);
+    expect(marks(["4.2", "로터를 천천히 분리"], "로터를 분리")).toEqual([["4.2"], [["로터를", "order"], " 천천히 ", ["분리", "order"]]]);
+  });
+
+  it("paints nothing when the visible fields do not match (the hit was in hidden text)", () => {
+    expect(marks(["3.1", "Tare"], "zero")).toEqual([["3.1"], ["Tare"]]);
+    expect(isMarked(markSearchFields(["3.1", "Tare"], q("zero"), "exact"))).toBe(false);
+    expect(isMarked(markSearchFields(["3.1", "Zero"], q("zero"), "exact"))).toBe(true);
+  });
+
+  it("paints at the grade the row was judged, so a row judged In order by its text is not painted Exact by its heading", () => {
+    // 줄 글까지 본 판정이 In order면 머리에 낱말 하나가 붙어 있어도 진하게 칠하지 않는다
+    const pieces = markSearchFields(["3.1", "Zero the balance"], q("zero balance"), "order");
+    expect(pieces[1].filter((piece) => piece.mark !== null).map((piece) => piece.mark)).toEqual(["order", "order"]);
+    // 판정이 Exact(줄 글에서)인데 머리에는 낱말이 차례로만 있다 - 옅게 칠하지 않고 칠 없음(화면은 "in text")
+    expect(isMarked(markSearchFields(["3.1", "Zero the balance"], q("zero balance"), "exact"))).toBe(false);
+  });
+});
+
+describe("hits", () => {
+  const items = [
+    { id: 1, haystack: buildSearchHaystack(["1", "Zero the balance"]) },
+    { id: 2, haystack: buildSearchHaystack(["2", "Zero balance"]) },
+    { id: 3, haystack: buildSearchHaystack(["3", "Tare"]) },
+  ];
+
+  it("keeps the kind of every matching item in its order", () => {
+    expect([...findSearchHits(items, q("zero balance"))]).toEqual([[1, "order"], [2, "exact"]]);
+  });
+
+  it("goes through Exact hits first, As-is before To-be, then In order hits", () => {
+    const hits = orderSearchHits(new Map([[1, "order"], [2, "exact"]]), new Map([[9, "exact"], [8, "order"]]));
+    expect(hits.map((hit) => `${hit.tree}${hit.id}`)).toEqual(["asis2", "tobe9", "asis1", "tobe8"]);
+  });
+
+  it("steps forward and back around the ends", () => {
+    expect(stepSearchHit(-1, 3, 1)).toBe(0);
+    expect(stepSearchHit(-1, 3, -1)).toBe(2);
+    expect(stepSearchHit(2, 3, 1)).toBe(0);
+    expect(stepSearchHit(0, 3, -1)).toBe(2);
+    expect(stepSearchHit(0, 0, 1)).toBe(-1);
+  });
+});

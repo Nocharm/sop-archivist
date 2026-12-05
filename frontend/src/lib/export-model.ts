@@ -2,7 +2,54 @@
 // 값은 서버가 지어 보낸 것을 그대로 읽는다(남은 일 수 · 흐린 칸 · 주소) - 여기서는 그리는 자리만 정한다.
 // 열 비율 · 띠는 옛 시트 보기 모델(v1-final lib/sheet-view-model.ts)에서 옮겼다.
 
-import type { PreviewBand, PreviewRow, UnresolvedItem } from "@/lib/api-export";
+import type { PreviewBand, PreviewRow, UnresolvedGroup, UnresolvedItem } from "@/lib/api-export";
+import type { ChipTone } from "@/lib/assign-model";
+
+/** 항목이 묶음 줄에 붙이는 칩 - 미배정 · 번호 튐은 칩이 없다(할 일은 조용히, D7) */
+const ITEM_TONE: Readonly<Record<string, ChipTone>> = { partialGroups: "partial", changedNoSummary: "noSummary" };
+
+export interface RemainingRow {
+  group: UnresolvedGroup;
+  /** 칩 - Tree 줄과 같은 차례(D8) */
+  tones: ChipTone[];
+  /** 요약만 비었으면 "Write summary →", 아니면 "Assign →" */
+  action: "assign" | "summary";
+}
+
+export interface RemainingModel {
+  rows: RemainingRow[];
+  /** 서버가 묶음을 잘랐다고 알린 항목(groups_truncated) - 줄 끝에 알린다 */
+  moreKeys: string[];
+  /** 한 항목이 실은 묶음 수 가운데 가장 많은 것 - 안내 글의 "앞 n개" */
+  shown: number;
+}
+
+/** 묶음 단위 항목들을 묶음 하나 = 줄 하나로 합쳐 Excel 차례로 - 한 묶음이 여러 항목에 들면 칩을 모은다. 새 판정은 없고 서버 값을 놓을 자리만 정한다 */
+export function buildRemainingModel(items: readonly UnresolvedItem[]): RemainingModel {
+  const byGroup = new Map<number, RemainingRow>();
+  const moreKeys: string[] = [];
+  let shown = 0;
+  for (const item of items) {
+    if (item.notice || item.groups.length === 0) continue;
+    if (item.groups_truncated) moreKeys.push(item.key);
+    shown = Math.max(shown, item.groups.length);
+    const tone = ITEM_TONE[item.key];
+    for (const group of item.groups) {
+      const row = byGroup.get(group.group_id) ?? { group, tones: [], action: "assign" as const };
+      if (tone !== undefined && !row.tones.includes(tone)) row.tones.push(tone);
+      byGroup.set(group.group_id, row);
+    }
+  }
+  const rows = [...byGroup.values()].sort((a, b) => a.group.position - b.group.position);
+  for (const row of rows) row.action = row.tones.length === 1 && row.tones[0] === "noSummary" ? "summary" : "assign";
+  return { rows, moreKeys, shown };
+}
+
+/** 줄을 두 칸으로 - 앞 칸이 올림 반(시안 그대로). 좁아도 두 칸이 앞 칸 다음 칸 차례로 읽힌다 */
+export function splitInHalf<T>(rows: readonly T[]): [T[], T[]] {
+  const half = Math.ceil(rows.length / 2);
+  return [rows.slice(0, half), rows.slice(half)];
+}
 
 export interface UnresolvedGroups {
   /** 수가 있는 남은 일 - 줄마다 수와 Go */
@@ -15,7 +62,7 @@ export interface UnresolvedGroups {
 
 export function groupUnresolved(items: readonly UnresolvedItem[]): UnresolvedGroups {
   return {
-    open: items.filter((item) => !item.notice && item.count > 0),
+    open: items.filter((item) => !item.notice && item.count > 0 && item.groups.length === 0),
     done: items.filter((item) => !item.notice && item.count === 0),
     notices: items.filter((item) => item.notice && item.count > 0),
   };

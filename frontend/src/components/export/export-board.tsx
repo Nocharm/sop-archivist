@@ -1,4 +1,4 @@
-// Export 단계의 본문 - 위: 남은 일 목록(막지 않음) · 오른쪽 위 Download Excel, 가운데: 시트 탭 셋과 미리보기(시트마다 500행).
+// Export 단계의 본문 - 위: 남은 일 카드(묶음마다 Tree 줄 · 막지 않음), 아래: 시트 탭 · 범례 · Download Excel이 한 띠에 붙은 시트 미리보기(시트마다 500행).
 // 미리보기와 남은 일은 한 응답(GET …/export/preview)이고, 받기는 서버가 지은 파일을 그대로 저장한다.
 "use client";
 
@@ -56,22 +56,10 @@ function ExportDesk({ bundleId, preview }: { bundleId: number; preview: ExportPr
   return (
     <div className="grid gap-4" data-testid="export-board">
       <section className="grid gap-2">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <h2 className="min-w-0 flex-1 text-[15px] font-semibold">{t("export.remaining.title")}</h2>
-          {preview.remaining > 0 && (
-            <span className="text-[13px] text-ink-2" data-testid="export-remaining-hint">
-              {t("export.remaining.hint", { n: preview.remaining })}
-            </span>
-          )}
-          <button type="button" className="btn pri" data-testid="export-download" disabled={isDownloading} onClick={() => void handleDownload()}>
-            {isDownloading ? <Loader2 size={15} strokeWidth={1.75} className="animate-spin" aria-hidden /> : <Download size={15} strokeWidth={1.75} aria-hidden />}
-            {t("export.download")}
-          </button>
-        </div>
-        <UnresolvedList items={preview.unresolved} />
+        <UnresolvedList bundleId={bundleId} items={preview.unresolved} remaining={preview.remaining} />
       </section>
       <section className="grid min-w-0 gap-2">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="exp-sheet-strip">
           <div className="flex gap-0.5 rounded-md bg-sunken p-0.5" role="tablist" aria-label={t("export.sheets")}>
             {preview.sheets.map((item) => (
               <button
@@ -87,7 +75,16 @@ function ExportDesk({ bundleId, preview }: { bundleId: number; preview: ExportPr
               </button>
             ))}
           </div>
+          <span className="flex-1" />
+          <span className="exp-legend" data-testid="export-legend">
+            <i aria-hidden />
+            {t("export.legend.faint")}
+          </span>
           <span className="text-xs text-ink-3">{t("export.preview.limit", { n: PREVIEW_LIMIT })}</span>
+          <button type="button" className="btn pri" data-testid="export-download" disabled={isDownloading} onClick={() => void handleDownload()}>
+            {isDownloading ? <Loader2 size={15} strokeWidth={1.75} className="animate-spin" aria-hidden /> : <Download size={15} strokeWidth={1.75} aria-hidden />}
+            {t("export.download")}
+          </button>
         </div>
         {sheet !== undefined && (
           <div role="tabpanel" data-testid={`export-panel-${sheet.name.toLowerCase()}`}>

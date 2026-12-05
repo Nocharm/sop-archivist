@@ -23,6 +23,23 @@
   .sv-t td[data-shared] { color: var(--sheet-faint); }
   .sv-t td.sv-empty { color: var(--sheet-faint); font-style: italic; }
 
+  /* 남은 일(Export 위 카드, components/export/remaining-rows.tsx) - 머리 줄 + 두 칸 Tree 줄. 값은 시안 층 5 Export의 .ch · .gridx 그대로, 줄은 Tree 줄 부품 */
+  .exp-remain { border: 1px solid var(--line); border-radius: var(--r-2); background: var(--surface); }
+  .exp-remain-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 34px; padding: 4px 10px; border-bottom: 1px solid var(--line); font-size: var(--fs-ui); }
+  .exp-remain-kinds { min-width: 0; font-size: var(--fs-cap); color: var(--ink-3); }
+  .exp-remain-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .exp-remain-col { min-width: 0; }
+  .exp-remain-col + .exp-remain-col { border-left: 1px solid var(--line); }
+  .exp-remain-col .tree-row:last-child { border-bottom: 0; }
+  .exp-remain-doc { margin-left: 4px; font: var(--fs-micro) / 16px var(--font-mono); color: var(--ink-4); white-space: nowrap; }
+  .exp-remain-go { flex: none; padding: 0 2px; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--accent); white-space: nowrap; cursor: pointer; }
+  .exp-remain-go:hover { text-decoration: underline; }
+  .exp-remain-more { padding: 6px 10px; border-top: 1px solid var(--line); font-size: var(--fs-cap); color: var(--ink-3); }
+  /* 시트 위 띠: 탭 · (간격) · 범례 · 안내 · Download */
+  .exp-sheet-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+  .exp-legend { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-cap); color: var(--ink-3); }
+  .exp-legend i { width: 14px; height: 10px; border: 1px solid var(--line-2); border-radius: 2px; background: var(--sheet-paper); }
+
   /* 열 무리 띠 - 모델의 bands를 그릴 뿐(파일에는 없다) */
   .sv-band { padding: 2px 5px; font-size: 10px; line-height: 14px; font-weight: 600; text-align: left; color: var(--sheet-band-ink); border-bottom: 1px solid var(--sheet-line-thin); }
   .sv-band + .sv-band { border-left: 1px solid var(--sheet-paper); }

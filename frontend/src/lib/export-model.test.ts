@@ -2,10 +2,11 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { PreviewRow, UnresolvedItem } from "./api-export";
-import { groupUnresolved, isGroupStart, isSharedCell, listBandTones, toColumnPercents } from "./export-model";
+import type { PreviewRow, UnresolvedGroup, UnresolvedItem } from "./api-export";
+import { buildRemainingModel, groupUnresolved, isGroupStart, isSharedCell, listBandTones, splitInHalf, toColumnPercents } from "./export-model";
 
-const item = (key: string, count: number, extra: Partial<UnresolvedItem> = {}): UnresolvedItem => ({ key, count, href: `/bundles/4/assign?group=${count}`, notice: false, ...extra });
+const item = (key: string, count: number, extra: Partial<UnresolvedItem> = {}): UnresolvedItem => ({ key, count, href: `/bundles/4/assign?group=${count}`, notice: false, groups: [], groups_truncated: false, ...extra });
+const grp = (id: number, position: number): UnresolvedGroup => ({ group_id: id, position, key: `7.${id}`, doc_no: "SOP-QA-0101", title: `Step ${id}` });
 const row = (groupId: number | null, shared: number[] = []): PreviewRow => ({
   cells: ["SOP-QA-0101", "3", "7.5", "Record.", "", "", "", "", ""],
   meta: groupId === null ? null : { group_id: groupId, mapping_id: null, shared_cols: shared },
@@ -22,6 +23,45 @@ describe("groupUnresolved", () => {
     expect(groups.notices.map((entry) => entry.key)).toEqual(["trackedChanges"]);
     // Go는 서버가 보낸 주소 그대로 - 배정 화면의 그 묶음
     expect(groups.open[0].href).toBe("/bundles/4/assign?group=5");
+  });
+});
+
+describe("buildRemainingModel", () => {
+  it("merges group items into one row per group in Excel order and gathers chips", () => {
+    const items = [
+      item("unassignedGroups", 2, { groups: [grp(1, 0), grp(3, 2)] }),
+      item("partialGroups", 1, { groups: [grp(2, 1)] }),
+      item("changedNoSummary", 2, { groups: [grp(2, 1), grp(4, 3)] }),
+      item("sectionNumbers", 1),
+      item("trackedChanges", 1, { notice: true }),
+    ];
+
+    const { rows, moreKeys } = buildRemainingModel(items);
+
+    expect(rows.map((entry) => entry.group.group_id)).toEqual([1, 2, 3, 4]);
+    expect(rows.map((entry) => entry.tones)).toEqual([[], ["partial", "noSummary"], [], ["noSummary"]]);
+    // 요약만 비면 Write summary, 아니면 Assign
+    expect(rows.map((entry) => entry.action)).toEqual(["assign", "assign", "assign", "summary"]);
+    expect(moreKeys).toEqual([]);
+  });
+
+  it("names the items the server capped", () => {
+    const capped = [grp(1, 0), grp(2, 1)];
+
+    // 잘렸는지는 서버가 알린 값만 본다 - 개수로 짐작하지 않는다
+    expect(buildRemainingModel([item("unassignedGroups", 9, { groups: capped, groups_truncated: true })]).moreKeys).toEqual(["unassignedGroups"]);
+    expect(buildRemainingModel([item("unassignedGroups", 2, { groups: capped })]).moreKeys).toEqual([]);
+  });
+
+  it("splits into two columns with the first one longer", () => {
+    expect(splitInHalf([1, 2, 3, 4, 5])).toEqual([[1, 2, 3], [4, 5]]);
+    expect(splitInHalf([])).toEqual([[], []]);
+  });
+
+  it("keeps a group item whose rows have no group as a plain open item", () => {
+    const groups = groupUnresolved([item("changedNoSummary", 2, { href: null }), item("unassignedGroups", 1, { groups: [grp(1, 0)] })]);
+
+    expect(groups.open.map((entry) => entry.key)).toEqual(["changedNoSummary"]);
   });
 });
 

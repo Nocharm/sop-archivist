@@ -29,7 +29,7 @@ import {
   describeUnchanged,
   diffWords,
   extendPick,
-  filterGroupEntries,
+  findAsisMatches,
   filterPhrases,
   findNextUnassigned,
   formatNodeLabel,
@@ -54,6 +54,7 @@ import {
   STATE_FILTERS,
   type AssignCommand,
 } from "./assign-model";
+import { parseSearchQuery } from "./tree-search";
 
 const node = (id: number, parent_id: number | null, level: TobeNode["level"], label: string, title = "", head_text = ""): TobeNode => ({
   id, parent_id, path: `p${id}`, level, label, title, title_fallback: false, is_section: level !== "chapter", n_lines: 1, head_text,
@@ -103,7 +104,7 @@ describe("listGroupEntries · filters", () => {
       state(103, "partial", [], { 1004: [] }),
       state(201, "unassigned"),
     );
-    const ids = (filter: Parameters<typeof filterGroupEntries>[2], query = "") => filterGroupEntries(entries, sent, filter, query).map((entry) => entry.group.id);
+    const ids = (filter: Parameters<typeof findAsisMatches>[2], query = "") => findAsisMatches(entries, sent, filter, parseSearchQuery(query)).order;
 
     expect(ids("all")).toEqual(ORDER);
     expect(ids("unassigned")).toEqual([103, 201]); // 일부만 보낸 묶음도 손볼 것이 남았다
@@ -113,13 +114,14 @@ describe("listGroupEntries · filters", () => {
     expect(ids("all", "7.4")).toEqual([101, 102]);
     expect(ids("all", "stable")).toEqual([102]); // 줄 글에서도 찾는다
     expect(ids("unassigned", "deviation")).toEqual([201]);
+    expect(ids("all", "7.4   ZERO")).toEqual(ids("all", "7.4 zero")); // 연속 공백 · 대소문자 무시(lib/tree-search.ts)
   });
 
   it("keeps groups with no content out of every filter but All", () => {
     const entries = listGroupEntries(DOCS);
     const sent = states(state(101, "empty"));
 
-    expect(filterGroupEntries(entries, sent, "unassigned", "").map((entry) => entry.group.id)).toEqual([]);
+    expect(findAsisMatches(entries, sent, "unassigned", null).order).toEqual([]);
   });
 });
 
@@ -223,30 +225,41 @@ describe("node labels · tree rows", () => {
   it("hides line nodes and indents by depth", () => {
     const rows = buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "", closedDocuments: new Set() });
 
-    expect(rows.map((row) => (row.type === "document" ? row.document.doc_no : `${row.info.depth}:${row.info.node.label}`))).toEqual([
+    expect(rows.map((row) => (row.type === "document" ? row.document.doc_no : row.type === "gap" ? "gap" : `${row.info.depth}:${row.info.node.label}`))).toEqual([
       "WI-QA-0201", "0:Chapter 2", "1:2.1", "0:Chapter 3", "SOP-QA-0301", "0:6", "1:6.1", "2:6.1.2",
     ]);
   });
 
-  it("keeps only the chosen documents, folds closed ones and searches titles and first lines", () => {
+  it("keeps only the chosen documents, folds closed ones and filters by titles and first lines", () => {
     const rows = (view: Partial<Parameters<typeof buildTobeRows>[2]>) =>
-      buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "", closedDocuments: new Set(), ...view }).map((row) => (row.type === "document" ? row.document.id : row.info.node.id));
+      buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "", closedDocuments: new Set(), ...view }).map((row) => (row.type === "document" ? row.document.id : row.type === "gap" ? `g${row.ids.join("-")}` : row.info.node.id));
 
     expect(rows({ documentIds: new Set([51]) })).toEqual([51, 10, 11, 12]);
     expect(rows({ closedDocuments: new Set([50]) })).toEqual([50, 51, 10, 11, 12]);
-    expect(rows({ query: "deviation" })).toEqual([51, 11]); // 제목 · 첫 줄
-    expect(rows({ query: "2.1" })).toEqual([50, 2]);
-    expect(rows({ query: "record", closedDocuments: new Set([50]) })).toEqual([50, 2]); // 찾는 동안은 접힘을 넘는다
-    expect(rows({ query: "nothing here" })).toEqual([]);
+    // 거름 보기(D15) - 맞는 섹션 + 위 조상 + 빠진 섹션은 틈 하나("⋯ n hidden"), 맞는 것이 없는 문서도 머리와 틈으로 남는다
+    expect(rows({ query: "deviation" })).toEqual([50, "g1-2-4", 51, 10, 11, "g12"]); // 제목 · 첫 줄
+    expect(rows({ query: "2.1" })).toEqual([50, 1, 2, "g4", 51, "g10-11-12"]);
+    expect(rows({ query: "record", closedDocuments: new Set([50]) })).toEqual([50, 1, 2, "g4", 51, "g10-11-12"]); // 찾는 동안은 접힘을 넘는다
+    expect(rows({ query: "nothing here" })).toEqual([50, "g1-2-4", 51, "g10-11-12"]);
+    expect(rows({ query: "record weight" })).toEqual([50, 1, 2, "g4", 51, "g10-11-12"]); // In order도 맞는다
+  });
+
+  it("keeps the picked section and opens a pressed gap while searching", () => {
+    const rows = (view: Partial<Parameters<typeof buildTobeRows>[2]>) =>
+      buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "deviation", closedDocuments: new Set(), ...view }).map((row) => (row.type === "document" ? row.document.id : row.type === "gap" ? `g${row.ids.join("-")}` : `${row.info.node.id}${row.tone === "match" ? "" : `:${row.tone}`}`));
+
+    expect(rows({ keep: 2 })).toEqual([50, "1:ancestor", "2:kept", "g4", 51, "10:ancestor", "11", "g12"]);
+    expect(rows({ openedGaps: new Set([12]) })).toEqual([50, "g1-2-4", 51, "10:ancestor", "11", "12:opened"]);
+    expect(buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "deviation", closedDocuments: new Set() }).filter((row) => row.type === "document").map((row) => row.type === "document" && row.nMatches)).toEqual([0, 1]);
   });
 
   it("folds the sections under a folded section, but not while searching", () => {
     const rows = (view: Partial<Parameters<typeof buildTobeRows>[2]>) =>
-      buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "", closedDocuments: new Set(), ...view }).map((row) => (row.type === "document" ? row.document.id : row.info.node.id));
+      buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "", closedDocuments: new Set(), ...view }).map((row) => (row.type === "document" ? row.document.id : row.type === "gap" ? `g${row.ids.join("-")}` : row.info.node.id));
 
     expect(rows({ foldedNodes: new Set([10]) })).toEqual([50, 1, 2, 4, 51, 10]);
     expect(rows({ foldedNodes: new Set([11]) })).toEqual([50, 1, 2, 4, 51, 10, 11]);
-    expect(rows({ foldedNodes: new Set([10]), query: "retention" })).toEqual([51, 12]);
+    expect(rows({ foldedNodes: new Set([10]), query: "retention" })).toEqual([50, "g1-2-4", 51, 10, 11, 12]);
   });
 
   it("knows which sections have sections under them (line nodes do not count)", () => {
@@ -634,7 +647,7 @@ describe("unchanged chip and counts", () => {
       // 문서째 보내 물려받은 바뀐 행 - 이 묶음에서는 고칠 수 없어 거름에 걸리지 않는다
       state(105, "assigned", [target(2, "document", "node", 8)]),
     );
-    const ids = (filter: "changed" | "changedNoSummary") => filterGroupEntries(entries, sent, filter, "", rows).map((entry) => entry.group.id);
+    const ids = (filter: "changed" | "changedNoSummary") => findAsisMatches(entries, sent, filter, null, rows).order;
 
     expect(ids("changed")).toEqual([101, 102, 104]);
     expect(ids("changedNoSummary")).toEqual([101, 104]);
@@ -658,7 +671,7 @@ describe("unchanged chip and counts", () => {
 
     expect(counts).toEqual({ all: 5, unassigned: 2, split: 2, deleted: 1, changed: 0, changedNoSummary: 0 });
     for (const filter of STATE_FILTERS) {
-      if (filter !== "all") expect(counts[filter], filter).toBe(filterGroupEntries(entries, mixed, filter, "").length);
+      if (filter !== "all") expect(counts[filter], filter).toBe(findAsisMatches(entries, mixed, filter, null).order.length);
     }
   });
 

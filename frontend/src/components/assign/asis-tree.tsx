@@ -4,6 +4,7 @@
 // 긴 목록은 처음 한 묶음만 그리고 굴리는 만큼 붙인다(최악 묶음 1,300개) - 글쇠로 간 묶음은 늘 그려 둔다.
 // As-is 손질: 묶음 머리의 ⚠(번호 차례가 튄 곳 - 서버가 센다), 표 머리 줄(표 전체에 쓰는 도구의 손잡이), 사람이 정한 묶음 열쇠의 꼬리표,
 // 숨은 줄 보기(다른 언어 · 잡음 줄 - 판 머리의 눈 단추). 상태 거름과 찾기는 위쪽 띠 · 찾기 줄에 있다. 메뉴의 손질 항목과 창은 components/assign/asis-edit-tools.tsx가 준다.
+// 거를 때는 거름 보기(D15): 맞는 묶음 + 위 묶음(톤 다운) + 빠진 묶음은 "⋯ n hidden"(누르면 그 자리만), 찾은 글은 형광 칠(D14).
 "use client";
 
 import { Eye, EyeOff, Image as ImageIcon, MoreHorizontal, Search, Table2, TriangleAlert } from "lucide-react";
@@ -17,7 +18,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { LoadMoreBlock } from "@/components/ui/load-more";
 import { Menu } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/tooltip";
-import { TreeDocHead, TreeGap, TreeLinesSwitch, TreePanelHead, TreeRow, TreeToggle } from "@/components/ui/tree-row";
+import { TreeDocHead, TreeGap, TreeInText, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
 import type { AsisDocument, AsisGroup, AsisLine, AsisTable, GroupState, ResolvedTarget, SourceRef } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
 import { listLineRows, type EditSubject } from "@/lib/asis-edit-model";
@@ -34,7 +35,8 @@ import {
   type StateFilter,
 } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
-import type { AsisTreePlan } from "@/lib/tree-model";
+import type { AsisTreePlan, FilterTone } from "@/lib/tree-model";
+import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
 import { useProgressiveList } from "@/lib/use-progressive-list";
 
 const NO_LINES: readonly number[] = [];
@@ -58,7 +60,14 @@ interface AsisTreeProps {
   pick: PickState;
   openGroups: ReadonlySet<number>;
   filter: StateFilter;
+  /** 찾기 · 거름 보기가 바뀌면 바뀌는 열쇠(lib/use-tree-search.ts viewKey) - 긴 목록이 처음 한 묶음으로 */
   query: string;
+  /** As-is에 걸린 찾기 - 맞는 묶음의 번호 · 머리 글을 칠한다 */
+  search: SearchQuery | null;
+  /** 거름 보기일 때 맞는 묶음 수(판 머리 "n matched · m hidden") - 거르지 않으면 null */
+  nMatches: number | null;
+  /** "⋯ n hidden"을 눌렀다(첫 묶음 id) - 그 자리만 펼친다 */
+  onOpenGap: (firstId: number) => void;
   canWrite: boolean;
   /** 오른쪽 나무에서 고른 섹션이 있다 */
   hasNode: boolean;
@@ -109,7 +118,8 @@ export function AsisTree(props: AsisTreeProps) {
       <header className="asg-col-head">
         <TreePanelHead
           title={t("tree.asis.title")}
-          meta={t("tree.meta.asis", { docs: props.nDocuments, groups: total })}
+          meta={props.nMatches === null ? t("tree.meta.asis", { docs: props.nDocuments, groups: total }) : t("tree.meta.filtered", { matches: props.nMatches, hidden: total - props.nMatches })}
+          shortMeta={props.nMatches === null ? undefined : t("tree.meta.filteredShort", { matches: props.nMatches, total })}
           tools={
             <>
               <TreeLinesSwitch testId="assign-asis-lines" />
@@ -141,13 +151,16 @@ export function AsisTree(props: AsisTreeProps) {
           />
         )}
         {list.visible.map((item, index) =>
-          item.type === "ungrouped" ? (
+          item.type === "gap" ? (
+            <TreeSkip key={`g${item.ids[0]}`} depth={item.depth} count={item.ids.length} testId={`assign-asis-gap-${item.ids[0]}`} onOpen={() => props.onOpenGap(item.ids[0])} />
+          ) : item.type === "ungrouped" ? (
             <UngroupedBlock key={`u${item.document.id}`} document={item.document} canEdit={canWrite && props.renderEditItems !== undefined} t={t} onMenu={setMenu} />
           ) : item.type === "document" ? (
             <DocumentRow
               key={`d${item.document.id}`}
               isFirst={index === 0}
               isFolded={item.isFolded}
+              nMatches={item.nMatches}
               onFold={props.onFoldDocument}
               document={item.document}
               targets={props.documentTargets.get(item.document.id)}
@@ -165,6 +178,10 @@ export function AsisTree(props: AsisTreeProps) {
               depth={item.depth}
               hasChildren={item.hasChildren}
               isFolded={item.isFolded}
+              tone={item.tone}
+              // 위 묶음(톤 다운)은 칠하지 않는다 - 구조만 보인다
+              search={item.kind === undefined ? null : props.search}
+              matchKind={item.kind ?? null}
               needsSummary={props.noSummary.has(item.entry.group.id)}
               state={props.groups.get(item.entry.group.id)}
               pendingPick={props.pending.get(`group:${item.entry.group.id}`)}
@@ -240,6 +257,8 @@ interface DocumentRowProps {
   /** 첫 문서 - 앞에 사이 띠를 두지 않는다 */
   isFirst: boolean;
   isFolded: boolean;
+  /** 거름 보기일 때 이 문서에서 맞은 묶음 수 - 진행 수 대신 보이고, 0이면 머리를 흐린다 */
+  nMatches: number | undefined;
   onFold: (documentId: number) => void;
   targets: readonly ResolvedTarget[] | undefined;
   pendingPick: PendingPick | undefined;
@@ -250,7 +269,7 @@ interface DocumentRowProps {
   onMenu: (menu: OpenMenu) => void;
 }
 
-const DocumentRow = memo(function DocumentRow({ document, isFirst, isFolded, onFold, targets, pendingPick, progress, nodeIndex, canWrite, t, onMenu }: DocumentRowProps) {
+const DocumentRow = memo(function DocumentRow({ document, isFirst, isFolded, nMatches, onFold, targets, pendingPick, progress, nodeIndex, canWrite, t, onMenu }: DocumentRowProps) {
   const chip = buildDocumentChip(targets, pendingPick, nodeIndex);
   const source: SourceRef = { kind: "document", id: document.id };
   const subject: EditSubject = { kind: "document", document };
@@ -260,6 +279,7 @@ const DocumentRow = memo(function DocumentRow({ document, isFirst, isFolded, onF
       <TreeDocHead
         data-testid={`assign-doc-${document.id}`}
         data-folded={isFolded ? "" : undefined}
+        data-faded={nMatches === 0 ? "" : undefined}
         onContextMenu={(event) => {
           const anchor = event.currentTarget.querySelector<HTMLElement>("[data-menu-anchor]");
           if (!anchor) return;
@@ -273,9 +293,15 @@ const DocumentRow = memo(function DocumentRow({ document, isFirst, isFolded, onF
           <>
             {chip && <StatusChip chip={chip} testId={`assign-doc-${document.id}-chip`} t={t} />}
             {/* 남은 일은 여기와 띠의 수로 짚는다 - 줄에는 Unassigned 칩을 두지 않는다(D7) */}
-            <span className="tree-doc-count" data-testid={`assign-doc-${document.id}-progress`}>
-              {progress ? `${progress.assigned} / ${progress.groups}` : "0 / 0"}
-            </span>
+            {nMatches === undefined ? (
+              <span className="tree-doc-count" data-testid={`assign-doc-${document.id}-progress`}>
+                {progress ? `${progress.assigned} / ${progress.groups}` : "0 / 0"}
+              </span>
+            ) : (
+              <span className="tree-doc-count" data-testid={`assign-doc-${document.id}-matches`}>
+                {t("tree.doc.matches", { n: nMatches })}
+              </span>
+            )}
           </>
         }
         more={canWrite && (
@@ -304,6 +330,12 @@ interface GroupRowProps {
   /** 아래 묶음이 있다 - 펼침 칸이 접기 쉐브론, 없으면 줄을 펼치는 점 */
   hasChildren: boolean;
   isFolded: boolean;
+  /** 거름 보기의 톤 - ancestor는 톤 다운(구조만) */
+  tone: FilterTone | undefined;
+  /** 칠할 찾기 - 찾기에 맞은 묶음일 때만(조상 · 커서 · 펼친 틈은 칠하지 않는다) */
+  search: SearchQuery | null;
+  /** 그 묶음의 판정 - 칠 등급이 이것을 따른다(lib/tree-search.ts markSearchFields) */
+  matchKind: MatchKind | null;
   needsSummary: boolean;
   state: GroupState | undefined;
   /** 이 묶음에 줄 선 보내기(응답 전) */
@@ -327,13 +359,14 @@ interface GroupRowProps {
   onBreak: ((document: AsisDocument, group: AsisGroup) => void) | undefined;
 }
 
-const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, needsSummary, state, pendingPick, linePending, nodeIndex, isCursor, isSelected, isOpen, pickedLines, canWrite, canEdit, t, onGroupClick, onLineClick, onToggle, onFold, onMenu, onBreak }: GroupRowProps) {
+const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, tone, search, matchKind, needsSummary, state, pendingPick, linePending, nodeIndex, isCursor, isSelected, isOpen, pickedLines, canWrite, canEdit, t, onGroupClick, onLineClick, onToggle, onFold, onMenu, onBreak }: GroupRowProps) {
   const { group, document } = entry;
   const chips = buildGroupChips(state, pendingPick, nodeIndex, needsSummary);
   const decided = chips.find((chip) => chip.tone === "deleted" || chip.tone === "na")?.tone;
   const source: SourceRef = { kind: "group", id: group.id };
   const subject: EditSubject = { kind: "group", document, group };
   const nBreaks = group.breaks?.length ?? 0;
+  const marks = search === null || matchKind === null ? null : markSearchFields([group.key, group.heading_text], search, matchKind);
   return (
     <>
       <TreeRow
@@ -347,6 +380,7 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, n
         data-state={state?.state ?? "unassigned"}
         data-dim={decided !== undefined ? "" : undefined}
         data-struck={decided === "deleted" ? "" : undefined}
+        data-tone={tone}
         onClick={(event) => onGroupClick(group.id, readMods(event))}
         onContextMenu={(event) => {
           const anchor = event.currentTarget.querySelector<HTMLElement>("[data-menu-anchor]");
@@ -356,15 +390,25 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, n
           if (!isSelected) onGroupClick(group.id, { shift: false, ctrl: false });
           onMenu({ source, subject, anchor });
         }}
+        // 거름 보기(tone이 있다)는 묶음 접힘을 듣지 않는다 - 접기 단추를 두면 눌러도 화면은 그대로이고 접힘만 몰래 바뀐다
         toggle={
           hasChildren ? (
-            <TreeToggle kind="fold" isOpen={!isFolded} label={t(isFolded ? "assign.asis.unfold" : "assign.asis.fold")} testId={`assign-group-${group.id}-fold`} onToggle={() => onFold(group.id)} />
+            tone !== undefined ? null : <TreeToggle kind="fold" isOpen={!isFolded} label={t(isFolded ? "assign.asis.unfold" : "assign.asis.fold")} testId={`assign-group-${group.id}-fold`} onToggle={() => onFold(group.id)} />
           ) : (
             <TreeToggle kind="lines" isOpen={isOpen} label={t(isOpen ? "assign.asis.collapse" : "assign.asis.expand")} testId={`assign-group-${group.id}-toggle`} onToggle={() => onToggle(group.id)} />
           )
         }
-        number={group.key}
-        text={group.heading_text}
+        number={marks === null ? group.key : <TreeMarks pieces={marks[0]} />}
+        text={
+          marks === null ? (
+            group.heading_text
+          ) : (
+            <>
+              <TreeMarks pieces={marks[1]} />
+              {isMarked(marks) ? null : <TreeInText label={t("tree.inText")} tip={t("tree.inText.tip")} testId={`assign-group-${group.id}-intext`} />}
+            </>
+          )
+        }
         right={
           <>
             {nBreaks > 0 && (

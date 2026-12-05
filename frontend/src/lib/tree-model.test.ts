@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { AsisDocument } from "./api-assign";
 import { listGroupEntries } from "./assign-model";
-import { buildAsisTreeShape, planAsisRows } from "./tree-model";
+import { buildAsisTreeShape, planAsisRows, planFilterView } from "./tree-model";
 
 const group = (id: number, key: string) => ({ id, key, heading_text: `Synthetic ${key}`, n_content_lines: 1, lines: [] });
 const DOCS: AsisDocument[] = [
@@ -72,5 +72,53 @@ describe("planAsisRows", () => {
 
     expect(ids(planAsisRows(listGroupEntries(withNoise), shape, NONE, null)).at(-1)).toBe("u1");
     expect(ids(planAsisRows(listGroupEntries(withNoise), shape, { groups: new Set(), documents: new Set([1]) }, null))).toEqual(["d1"]);
+  });
+});
+
+describe("planFilterView", () => {
+  // Chapter 1(1) › 1.1(2) › 1.1.1(3) · 1.2(4) / Chapter 2(5) › 2.1(6)
+  const rows = (matches: number[], kept: number | null = null) =>
+    [[1, 0], [2, 1], [3, 2], [4, 1], [5, 0], [6, 1]].map(([id, depth]) => ({ id, depth, isMatch: matches.includes(id), isKept: id === kept }));
+  const show = (steps: ReturnType<typeof planFilterView>) => steps.map((step) => (step.type === "gap" ? `gap${step.ids.join("-")}@${step.depth}` : `${step.at + 1}:${step.tone}`));
+
+  it("keeps the matching rows and the parents above them, and folds each run of the rest into one gap at its first depth", () => {
+    expect(show(planFilterView(rows([3]), new Set()))).toEqual(["1:ancestor", "2:ancestor", "3:match", "gap4-5-6@1"]);
+    expect(show(planFilterView(rows([4, 6]), new Set()))).toEqual(["1:ancestor", "gap2-3@1", "4:match", "5:ancestor", "6:match"]);
+  });
+
+  it("keeps the cursor row even when it does not match", () => {
+    expect(show(planFilterView(rows([3], 6), new Set()))).toEqual(["1:ancestor", "2:ancestor", "3:match", "gap4@1", "5:ancestor", "6:kept"]);
+  });
+
+  it("opens only the gap that was pressed, named by its first row", () => {
+    expect(show(planFilterView(rows([3]), new Set([4])))).toEqual(["1:ancestor", "2:ancestor", "3:match", "4:opened", "5:opened", "6:opened"]);
+    expect(show(planFilterView(rows([]), new Set()))).toEqual(["gap1-2-3-4-5-6@0"]);
+  });
+});
+
+describe("planAsisRows with a filtered view", () => {
+  const entries = listGroupEntries(DOCS);
+  const show = (plan: ReturnType<typeof planAsisRows>) =>
+    plan.items.map((item) =>
+      item.type === "group" ? `${item.entry.group.id}${item.tone === "match" ? "" : `:${item.tone}`}` : item.type === "gap" ? `gap${item.ids.join("-")}` : `d${item.document.id}${item.type === "document" ? `(${item.nMatches})` : ""}`,
+    );
+
+  it("draws matches, their parent groups and gap rows per document, and keys move over the matches only - not the toned parents", () => {
+    const plan = planAsisRows(entries, SHAPE, NONE, null, { matches: new Set([4]), openedGaps: new Set() });
+
+    expect(show(plan)).toEqual(["d1(1)", "gap1-2", "3:ancestor", "4", "gap5-6-7", "d2(0)", "gap8-9"]);
+    expect(plan.order).toEqual([4]);
+    expect(plan.items.find((item) => item.type === "gap" && item.ids[0] === 5)).toMatchObject({ depth: 1 });
+  });
+
+  it("keeps the cursor group, opens a pressed gap and does not let a folded group hide a match", () => {
+    const plan = planAsisRows(entries, SHAPE, { groups: new Set([3]), documents: new Set() }, 9, { matches: new Set([4]), openedGaps: new Set([5]) });
+
+    expect(show(plan)).toEqual(["d1(1)", "gap1-2", "3:ancestor", "4", "5:opened", "6:opened", "7:opened", "d2(0)", "8:ancestor", "9:kept"]);
+    expect(plan.order).toEqual([4, 5, 6, 7, 9]);
+  });
+
+  it("keeps a folded document folded", () => {
+    expect(show(planAsisRows(entries, SHAPE, { groups: new Set(), documents: new Set([1]) }, null, { matches: new Set([4, 9]), openedGaps: new Set() }))).toEqual(["d1(1)", "d2(1)", "8:ancestor", "9"]);
   });
 });

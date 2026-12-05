@@ -156,6 +156,9 @@
   --hover: color-mix(in oklab, var(--ink) 5%, var(--surface));
   /* Tree row under the pointer - only the background darkens, number and text keep their ink (D9: the old fixed grey hid the number in dark) */
   --row-hover: #eceef1;
+  /* Find highlights (D14) - Exact as typed is the strong highlighter, words In order the light one; no underline. Text keeps its ink */
+  --find-exact: #fbe38e;
+  --find-order: #fdf1c4;
   /* 떠 있는 목록의 호버 행 - 다크에서도 보이게 accent를 섞는다(--sel-mix가 테마마다 다르다) */
   --menu-hover: color-mix(in oklab, var(--accent) calc(var(--sel-mix) + 4%), var(--raised));
   --st-ai-tint: color-mix(in oklab, var(--st-ai-fill) var(--tint), var(--surface));
@@ -247,6 +250,8 @@
   --chrome: oklch(.16 .006 260);
   --sel-mix: 16%;
   --row-hover: #272c34;
+  --find-exact: #6b5a1e;
+  --find-order: #40371a;
 
   --st-none-ink: oklch(.71 .0056 255);
   --st-none-fill: oklch(.52 .012 255);

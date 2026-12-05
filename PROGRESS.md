@@ -215,3 +215,15 @@
 ## 2026-12-05 — U6 Preview 위아래 · 창 · 옆 칸 (v2 UI 개편)
 
 - 장부 D21 · D30: 보기 차례 · 자리 · 2240 경계 · 창 한계는 `lib/preview-model.ts`, 기억은 `lib/preview-layout.ts`, 끌기는 `lib/use-pointer-drag.ts`. 원본 그리개는 늘 한 자리(옮기면 다 그린 원본을 옮겨 붙임, 다시 그리지 않음). 검토 반영: To-be 판 머리는 고른 마디 → 보낸 곳 → 가리킨 추천(사람이 두 번 누른 것이 이김 — 지휘자 결정), O 반복 무시, 좁은 단계 탭 줄 넘침(보기 고르기를 뺌 + 1100 스모크 좌표 단언), 옆 칸 끄면 접힌 칸 폄.
+
+## 2026-12-05 — U4 찾기 줄 · 거름 보기 (v2 UI 개편)
+
+- 장부 D14 · D15: 맞춤은 `lib/tree-search.ts` 하나(두 Tree 공용), 거름 계획은 `tree-model.planFilterView` 하나, 상태 거름 + 찾기는 `assign-model.findAsisMatches` 하나(옛 `filterGroupEntries` 사본 지움), 입력은 `useDeferredValue`. 검토 막음 반영: 조상 줄이 J/K · Shift 범위에 끼어 안 보이게 고른 채 Enter로 덮어쓰던 것(order에서 뺌 + 고른 표시가 톤을 이김). 화면 확인에서 본 것: 본문에서만 맞은 줄이 칠 없이 서던 것 → in text 꼬리표, 1080 머리 수 잘림 → `5 / 23`.
+
+## 2026-12-05 — U13 Export 남은 일 (v2 UI 개편)
+
+- 장부 D29: 줄 재료는 서버가 항목마다 묶음 목록(`UnresolvedItem.groups`, 항목마다 앞 200개 + `groups_truncated`)을 보내고 화면은 `export-model.buildRemainingModel`로 position 차례로 합치기만(수를 다시 세지 않음). 줄 제목은 Assign As-is 줄과 같은 `asis.build_heading_text`(번호가 두 번 보이던 것 고침). 게이트에서 응답을 통째 비교하던 `test_paragraph_excel` 하나가 깨져 필드 추가로 고침. Target removed는 Export 응답에 없어 넣지 않음.
+
+## 2026-12-05 — 초점 테 조각 고침 (v2 UI 개편 중 화면 확인)
+
+- U4 · U6 화면 확인에서 본 것: Tree 목록 칸의 2px 안쪽 테를 position: relative 줄들이 덮어 조각만 보였다(U2 이후 dev에도 있음). 칸에 커서 · 고른 줄이 있으면 칸 테를 끄고 그 줄에 테(없으면 칸 테 그대로).
