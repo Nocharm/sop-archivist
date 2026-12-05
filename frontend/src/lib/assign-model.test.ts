@@ -25,6 +25,7 @@ import {
   countDocumentProgress,
   countGroupsByNode,
   countProgress,
+  countStateFilters,
   describeUnchanged,
   diffWords,
   extendPick,
@@ -50,6 +51,7 @@ import {
   readOriginalPick,
   readStartView,
   sortChips,
+  STATE_FILTERS,
   type AssignCommand,
 } from "./assign-model";
 
@@ -622,6 +624,28 @@ describe("unchanged chip and counts", () => {
 
     expect(ids("changed")).toEqual([101, 102, 104]);
     expect(ids("changedNoSummary")).toEqual([101, 104]);
+    // 칩 옆의 수는 그 거름이 보이는 묶음 수다
+    expect(countStateFilters(entries, sent, rows)).toMatchObject({ all: 5, split: 1, changed: 3, changedNoSummary: 2 });
+  });
+
+  it("counts for each filter chip the groups that filter shows, leaving out groups with no content", () => {
+    const entries = listGroupEntries([{ id: 1, doc_no: "SOP-QA-0101", version: "1", title: "", last_edit_id: null, tables: [], groups: [101, 102, 103, 104, 105, 106].map((id) => ({ id, key: String(id), heading_text: "", n_content_lines: 1, lines: [] })) }]);
+    const mixed = states(
+      state(101, "unassigned"),
+      state(102, "assigned", [target(2, "group")]),
+      state(103, "assigned", [target(null, "group", "deleted")]),
+      state(104, "split", [], { 1: [target(2, "line")], 2: [target(4, "line")] }),
+      // 일부만 보낸 묶음은 Unassigned와 Split 양쪽에서 보인다
+      state(105, "partial", [], { 1: [target(2, "line")], 2: [] }),
+      state(106, "empty"),
+    );
+
+    const counts = countStateFilters(entries, mixed);
+
+    expect(counts).toEqual({ all: 5, unassigned: 2, split: 2, deleted: 1, changed: 0, changedNoSummary: 0 });
+    for (const filter of STATE_FILTERS) {
+      if (filter !== "all") expect(counts[filter], filter).toBe(filterGroupEntries(entries, mixed, filter, "").length);
+    }
   });
 
   it("puts the re-judged state of untouched rows into the view", () => {

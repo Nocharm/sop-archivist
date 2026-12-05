@@ -1,8 +1,9 @@
 // 묶음 안 화면의 틀 - 묶음을 읽어 머리 줄(코드 · 제목 · 출력 언어 · 내 역할 · 묶음 사유 · 구성원)을 그리고, 그 아래에 단계의 내용을 둔다.
+// 묶음 사유는 머리 줄 안에 한 줄로 줄여 두고 ▾로 펼친다(사용자 결정 2026-12-05 D16 - 사유 줄이 화면 높이를 늘 차지하지 않게).
 // 아직 없는 단계는 빈 화면(EmptyState)을 넘긴다. 묶음을 못 열면(없거나 구성원이 아님) 목록으로 가는 길만 보인다.
 "use client";
 
-import { Loader2, Pencil, Users } from "lucide-react";
+import { ChevronDown, Loader2, Pencil, Users } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { BundleLoadError } from "@/components/bundle-load-error";
@@ -28,6 +29,7 @@ export function BundleStage({ testId, children, fill = false }: BundleStageProps
   const bundleId = useRouteBundleId();
   const { bundle, error, reload } = useBundle(bundleId);
   const [open, setOpen] = useState<OpenModal>(null);
+  const [isJustificationOpen, setIsJustificationOpen] = useState(false);
 
   if (bundle === null) {
     if (error !== null) return <BundleLoadError error={error} onRetry={reload} testId={testId} />;
@@ -41,7 +43,7 @@ export function BundleStage({ testId, children, fill = false }: BundleStageProps
 
   return (
     <div className={`dense bg-surface ${fill ? "stage-fill" : "min-h-full"}`} data-testid={testId}>
-      <div className="flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-[var(--pad)] py-2">
+      <div className="flex min-h-[48px] items-center gap-x-3 border-b border-line px-[var(--pad)] py-1.5">
         <span className="font-mono text-[12px] text-ink-3" data-testid="bundle-code">
           {bundle.code}
         </span>
@@ -52,7 +54,15 @@ export function BundleStage({ testId, children, fill = false }: BundleStageProps
           {t(`bundles.lang.${bundle.output_lang}`)}
         </span>
         {bundle.my_role && <RoleTag role={bundle.my_role} testId="bundle-my-role" />}
-        <span className="flex-1" />
+        {bundle.default_justification === "" ? (
+          <span className="flex-1" />
+        ) : (
+          <button type="button" className="bundle-just" aria-expanded={isJustificationOpen} data-testid="bundle-justification" onClick={() => setIsJustificationOpen((isOpen) => !isOpen)}>
+            <span className="flex-none font-semibold">{t("bundles.field.justification")}</span>
+            <span className="min-w-0 truncate">{bundle.default_justification}</span>
+            <ChevronDown size={14} strokeWidth={1.5} className="bundle-just-chevron" aria-hidden />
+          </button>
+        )}
         <button type="button" className="btn ghost" data-testid="bundle-members" onClick={() => setOpen("members")}>
           <Users size={14} strokeWidth={1.5} aria-hidden />
           {t("members.title")}
@@ -65,9 +75,8 @@ export function BundleStage({ testId, children, fill = false }: BundleStageProps
           </button>
         )}
       </div>
-      {bundle.default_justification !== "" && (
-        <p className="border-b border-line px-[var(--pad)] py-2 text-[13px] text-ink-2" data-testid="bundle-justification">
-          <span className="mr-2 font-semibold text-ink-3">{t("bundles.field.justification")}</span>
+      {isJustificationOpen && bundle.default_justification !== "" && (
+        <p className="whitespace-pre-wrap border-b border-line px-[var(--pad)] py-2 text-[13px] text-ink-2" data-testid="bundle-justification-full">
           {bundle.default_justification}
         </p>
       )}

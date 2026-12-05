@@ -703,6 +703,23 @@ describe("assign board - unchanged (N10)", () => {
     expect(isSelected("preview")).toBe("false");
   });
 
+  it("shows the progress and each state filter once in the strip, the chip counting the groups it would show", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]));
+    await mount();
+
+    expect(find("assign-progress-meter")?.textContent).toContain("1 / 6");
+    expect(find("assign-filter-all")?.textContent).toBe("All6");
+    expect(find("assign-filter-unassigned")?.textContent).toBe("Unassigned5");
+    expect(find("assign-filter-changedNoSummary")?.textContent).toBe("No summary0");
+    // 거름 칩은 띠에만 있다 - As-is Tree 머리에는 없다
+    expect(find("assign-asis")?.querySelector('[data-testid^="assign-filter-"]')).toBeNull();
+
+    await click("assign-filter-unassigned");
+    expect(find("assign-filter-unassigned")?.getAttribute("aria-pressed")).toBe("true");
+    expect(find("assign-group-101")).toBeNull();
+    expect(find("assign-group-102")).not.toBeNull();
+  });
+
   it("folds the right column to an icon rail with ], keeps the decision buttons there, and S · O open it again", async () => {
     await mount();
     await click("assign-group-102");

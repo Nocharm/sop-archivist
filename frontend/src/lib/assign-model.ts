@@ -99,6 +99,20 @@ export function filterGroupEntries(
   return entries.filter(({ group }) => matchesStateFilter(states.get(group.id), filter, rows) && matchesGroupQuery(group, query));
 }
 
+/**
+ * 거름 칩마다 그 거름이 보일 묶음 수(찾는 글은 빼고) - 진행 띠의 칩 옆 수. 판정은 matchesStateFilter 하나다.
+ * 내용 줄이 없는 묶음(empty)은 어느 수에도 들지 않는다 - All은 진행 수의 묶음 수와 같다
+ */
+export function countStateFilters(entries: readonly GroupEntry[], states: ReadonlyMap<number, GroupState>, rows: ReadonlyMap<number, MappingRow> = new Map()): Record<StateFilter, number> {
+  const counts: Record<StateFilter, number> = { all: 0, unassigned: 0, split: 0, deleted: 0, changed: 0, changedNoSummary: 0 };
+  for (const { group } of entries) {
+    const state = states.get(group.id);
+    if (state === undefined || state.state === "empty") continue;
+    for (const filter of STATE_FILTERS) if (matchesStateFilter(state, filter, rows)) counts[filter] += 1;
+  }
+  return counts;
+}
+
 // --- 고름 ---
 
 export interface PickState {

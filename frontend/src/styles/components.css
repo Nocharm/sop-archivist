@@ -1203,6 +1203,11 @@
   .chip-toggle { height: 26px; padding: 0 10px; border-radius: 13px; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink-2); font-size: var(--fs-cap); cursor: pointer; transition: background var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast); }
   .chip-toggle:hover { background: var(--menu-hover); color: var(--ink); }
   .chip-toggle[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+  /* 묶음 머리 줄의 사유(components/bundles/bundle-stage.tsx) - 남는 폭에 한 줄로 줄여 두고 누르면 아래에 전부 */
+  .bundle-just { display: flex; flex: 1 1 0; align-items: center; gap: 8px; min-width: 80px; height: 28px; padding: 0 6px; border-radius: var(--r-2); font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-3); text-align: left; cursor: pointer; }
+  .bundle-just:hover { background: var(--hover); color: var(--ink-2); }
+  .bundle-just-chevron { flex: none; transition: transform var(--dur-fast); }
+  .bundle-just[aria-expanded="true"] .bundle-just-chevron { transform: rotate(180deg); }
 }
 
 /* ---- 문서 화면(2026-11-09): 버전 칸, 언어 배치 그림, 구분 표, 링크 제목, 미리보기 종이 ---- */

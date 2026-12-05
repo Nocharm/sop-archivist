@@ -9,13 +9,30 @@
   .stage-fill > .asg-board { flex: 1 1 auto; }
 
   .asg-board { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0; container-type: inline-size; }
-  .asg-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 44px; padding: 6px var(--pad); border-bottom: 1px solid var(--line); }
-  .asg-stat { display: inline-flex; align-items: baseline; gap: 5px; height: 24px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r-1); font-size: var(--fs-cap); line-height: 22px; color: var(--ink-2); white-space: nowrap; background: var(--surface); }
-  .asg-stat b { font-weight: 600; color: var(--ink); }
-  /* 손볼 것이 남은 수는 띠로 짚는다(바탕을 칠하지 않는다) */
-  .asg-stat[data-kind="unassigned"] { box-shadow: inset 0 -2px 0 var(--st-hold-ink); }
-  .asg-stat[data-kind="split"] { box-shadow: inset 0 -2px 0 var(--accent); }
-  .asg-stat[data-kind="partial"] { box-shadow: inset 0 -2px 0 var(--warn-ink); }
+  /* 띠(components/assign/progress-strip.tsx): 진행 수 · 거름 칩 · 다음 미배정 … 알림 · 되돌리기 · Export. 한 줄(40px)이 기본이고, 그래도 넘치면 자르지 않고 줄을 바꾼다 */
+  .asg-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 40px; padding: 4px var(--pad); border-bottom: 1px solid var(--line); }
+  .asg-prog { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-2); white-space: nowrap; }
+  .asg-prog b { font-weight: 600; color: var(--ink); }
+  .asg-prog-track { width: 90px; height: 6px; overflow: hidden; border-radius: 3px; background: var(--line); }
+  .asg-prog-track i { display: block; height: 100%; background: var(--accent); }
+  .asg-fchips { display: flex; flex: none; gap: 4px; }
+  .asg-fchip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; white-space: nowrap; }
+  .asg-fchip b { font: 500 var(--fs-micro) / 18px var(--font-mono); }
+  /* 좁을 때만 보이는 수(이름이 숨은 알림) */
+  .asg-strip-count { display: none; }
+  .asg-notice { position: relative; }
+  /* 좁은 띠 - 단추는 아이콘 + 글쇠, 알림은 아이콘 + 수만(알림의 단추는 알림 전체를 덮어 누를 자리가 된다). 시안의 창 폭 1500px 아래 = 본문 폭 1428px 아래(레일 72px) */
+  @container (width < 1428px) {
+    .asg-strip .asg-strip-label { display: none; }
+    .asg-strip .asg-strip-count { display: inline; }
+    .asg-prog-track { width: 64px; }
+    .asg-notice > button { position: absolute; inset: 0; margin: 0; opacity: 0; }
+    .asg-notice:has(> button:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+  }
+  /* 가장 좁은 폭(창 1200px 아래) - 드물게 쓰는 Deleted 거름 칩을 뺀다(걸려 있는 동안에는 둔다) */
+  @container (width < 1152px) {
+    .asg-fchip[data-filter="deleted"]:not([aria-pressed="true"]) { display: none; }
+  }
   .asg-halted { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-cap); color: var(--danger-ink); }
 
   /* ---- 배치 B(사용자 결정 2026-12-05 D10): [Trees] [경계 7px] [오른쪽 칸]. 두 Tree와 오른쪽 칸은 어느 폭에서도 나란하다(1080px이 최소 - lib/width-stage.ts) ----
@@ -76,6 +93,11 @@
   .asg-col-head { display: grid; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
   .asg-col-body { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
   .asg-col-body:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+  /* 판 머리의 작은 도구 단추(숨은 줄 보기) */
+  .asg-tool { display: inline-grid; place-items: center; width: 28px; height: 24px; border-radius: var(--r-2); color: var(--ink-3); cursor: pointer; }
+  .asg-tool:hover { background: var(--hover); color: var(--ink); }
+  .asg-tool[aria-pressed="true"] { background: var(--accent-tint); color: var(--accent); }
 
   .asg-search { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); color: var(--ink-3); }
   .asg-search:focus-within { border-color: var(--accent); }
@@ -162,7 +184,6 @@
   .asg-same { background: var(--surface); }
   .asg-same[data-state="same"] { color: var(--accent); border-color: var(--accent-line); }
   .asg-same[data-state="changed"] { color: var(--warn-ink); border-color: color-mix(in oklab, var(--warn-fill) 45%, var(--surface)); }
-  .asg-stat[data-kind="noSummary"] { box-shadow: inset 0 -2px 0 var(--warn-ink); }
   /* 두 단 비교 - 맺은 쌍은 한 줄, 같은 글(닻 · 이음 안 포함)은 흐리게, 차례로 맺은 쌍은 왼쪽 띠와 바뀐 낱말 밑줄 */
   .asg-compare { display: grid; max-height: 320px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-2); font-size: var(--fs-cap); line-height: var(--lh-cap); }
   .asg-cmp-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 10px; padding: 3px 8px; border-bottom: 1px solid var(--line); color: var(--ink); }

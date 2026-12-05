@@ -53,6 +53,7 @@ import {
   countDocumentProgress,
   countGroupsByNode,
   countProgress,
+  countStateFilters,
   extendPick,
   filterGroupEntries,
   findNextUnassigned,
@@ -225,6 +226,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const pending = useMemo(() => listPendingPicks([queueState.running, queueState.halted?.command ?? null, ...queueState.waiting].flatMap((command) => (command ? [command.payload] : []))), [queueState]);
   const progress = useMemo(() => countProgress(view.groups.values()), [view.groups]);
   const changes = useMemo(() => countChangedRows(view.rows.values()), [view.rows]);
+  const filterCounts = useMemo(() => countStateFilters(entries, view.groups, view.rows), [entries, view.groups, view.rows]);
   const documentProgress = useMemo(() => countDocumentProgress(view.groups.values()), [view.groups]);
   const nodeCounts = useMemo(() => countGroupsByNode(view.groups.values()), [view.groups]);
   const tobeDocumentIds = useMemo(() => (tobeFilter.length === 0 ? null : new Set(tobeFilter.map(Number))), [tobeFilter]);
@@ -511,6 +513,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       <ProgressStrip
         progress={progress}
         changes={changes}
+        filter={filter}
+        filterCounts={filterCounts}
+        onFilter={setFilter}
         canWrite={canWrite}
         nSending={unsettled.length}
         isHalted={queueState.halted !== null}
@@ -547,7 +552,6 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               query={asisQuery}
               canWrite={canWrite}
               hasNode={pickedNodeId !== null}
-              onFilter={setFilter}
               onGroupClick={handleGroupClick}
               onLineClick={handleLineClick}
               onToggleGroup={handleToggleGroup}
