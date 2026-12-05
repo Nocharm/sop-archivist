@@ -40,6 +40,18 @@
   .asg-cols { --asg-trees-min: 640px; --asg-right-min: 360px; --asg-gut: 38px; display: grid; grid-template-columns: minmax(var(--asg-trees-min), 2.1fr) 7px minmax(var(--asg-right-min), 1fr); min-width: 0; min-height: 0; }
   .asg-cols[data-sized] { grid-template-columns: minmax(var(--asg-trees-min), 1fr) 7px clamp(var(--asg-right-min), var(--asg-right-w), max(var(--asg-right-min), calc(100% - var(--asg-trees-min) - 7px))); }
 
+  /* 좁은 창(1280px 아래, lib/width-stage.ts) - 칸의 최소 폭과 선 띠를 줄인다: 1080px 창에서 Trees 560 · 오른쪽 칸 320 */
+  @media (width < 1280px) {
+    .asg-cols { --asg-trees-min: 560px; --asg-right-min: 320px; --asg-gut: 26px; grid-template-columns: minmax(var(--asg-trees-min), 2fr) 7px minmax(var(--asg-right-min), 0.95fr); }
+  }
+  /* 큰 창(2240px부터) - Preview가 옆 칸으로 설 수 있는 자리(data-side). 그 아래 폭에서는 옆 칸을 그리지 않는다 */
+  .asg-side { display: none; min-width: 0; min-height: 0; border-left: 1px solid var(--line-2); }
+  @media (width >= 2240px) {
+    .asg-cols[data-side]:not([data-folded]) { grid-template-columns: minmax(var(--asg-trees-min), 2.1fr) 7px minmax(var(--asg-right-min), 1fr) minmax(560px, 1.2fr); }
+    .asg-cols[data-side][data-sized] { grid-template-columns: minmax(var(--asg-trees-min), 1fr) 7px clamp(var(--asg-right-min), var(--asg-right-w), 720px) minmax(560px, 1.2fr); }
+    .asg-cols[data-side] > .asg-side { display: grid; }
+  }
+
   /* Trees: 찾기 줄(44px) 아래 As-is │ 선 띠 │ To-be. 선 띠는 지금 빈 칸이다(잇는 선은 뒤 스텝) */
   .asg-trees { display: grid; grid-template-columns: minmax(0, 1fr) var(--asg-gut) minmax(0, 1fr); grid-template-rows: 44px minmax(0, 1fr); min-width: 0; min-height: 0; }
   .asg-sbar { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; min-width: 0; border-bottom: 1px solid var(--line); }

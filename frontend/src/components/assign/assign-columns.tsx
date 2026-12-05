@@ -30,7 +30,7 @@ export function AssignColumns({ trees, right, side }: AssignColumnsProps) {
       {trees}
       <ColumnSplitter width={layout.rightWidth} />
       {right}
-      {side}
+      {side !== undefined && <div className="asg-side">{side}</div>}
     </div>
   );
 }

@@ -14,8 +14,3 @@ export function getWidthStage(width: number): WidthStage {
   if (width < WIDTH_NARROW_BELOW) return "narrow";
   return width >= WIDTH_LARGE_FROM ? "large" : "base";
 }
-
-/** 본문이 실제로 쓰는 폭 - 1080 아래로 줄지 않고(그 아래는 가로 스크롤) 2560에서 멈춘다 */
-export function clampContentWidth(width: number): number {
-  return Math.min(Math.max(width, WIDTH_MIN), WIDTH_MAX);
-}

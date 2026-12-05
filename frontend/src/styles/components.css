@@ -4,13 +4,9 @@
 @property --gap-layer-a { syntax: "<percentage>"; inherits: false; initial-value: 14%; }
 
 @layer components {
-  /* ---- 틀: 상단 막대 44px + 단계 이동(왼쪽 레일 72px 또는 상단 2단 38px) ---- */
-  .app {
-    display: grid;
-    grid-template-rows: 44px minmax(0, 1fr);
-    height: 100vh;
-    min-width: 1120px;
-  }
+  /* ---- 틀: 상단 막대 44px + 단계 이동(왼쪽 레일 72px - 좁은 창에서는 48px - 또는 상단 2단 38px) ---- */
+  /* 최소 폭 1080px(lib/width-stage.ts WIDTH_MIN) - 그 아래로는 줄이지 않고 가로로 굴린다 */
+  .app { display: grid; grid-template-rows: 44px minmax(0, 1fr); height: 100vh; min-width: 1080px; }
   .app-main { min-height: 0; overflow: auto; }
 
   .tb {
@@ -73,7 +69,8 @@
     box-shadow: -1px 0 0 var(--line), 1px 0 0 var(--line);
   }
   .page-wrap[data-width="wide"] { max-width: var(--page-max-wide); }
-  .page-wrap[data-width="desk"] { max-width: var(--page-max-desk); }
+  /* Assign(desk)은 옆 여백 없이 창을 채우고 2560px에서 멈춘다 - 두 Tree와 오른쪽 칸에 폭을 다 준다 */
+  .page-wrap[data-width="desk"] { width: 100%; max-width: var(--page-max-desk); }
 
   .stages {
     display: flex;
@@ -164,6 +161,15 @@
   :root[data-shell="rail"] .stg[aria-current="page"]::after { display: none; }
   :root[data-shell="rail"] .stg[aria-current="page"] .stg-n { background: var(--hl); border-color: var(--hl); color: var(--on-hl); }
   :root[data-shell="rail"] .stages :focus-visible { outline-color: var(--chrome-ink); }
+  /* 좁은 창(1280px 아래, lib/width-stage.ts) - 레일은 48px에 번호만 남고 이름은 올리면 뜬다(components/stage-nav.tsx). 상단 막대는 사용자 부서 글을 접어 언어 단추까지 든다 */
+  @media (width < 1280px) {
+    :root[data-shell="rail"] .frame { grid-template-columns: 48px minmax(0, 1fr); }
+    :root[data-shell="rail"] .stages { padding: 6px 4px; }
+    :root[data-shell="rail"] .stg { width: 40px; height: 40px; }
+    /* 이름은 화면 낭독기와 툴팁에 남긴다 - 그리지만 않는다 */
+    :root[data-shell="rail"] .stg-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .user-btn .tb-dim { display: none; }
+  }
 
   /* ---- 버튼과 작은 표시 ---- */
   .btn {

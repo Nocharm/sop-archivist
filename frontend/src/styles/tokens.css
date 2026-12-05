@@ -21,10 +21,10 @@
   --ind: 14px;
 
   /* Page width. Content stops growing past these so the eye does not sweep a 2560px row.
-     List and reading screens use page-max; the three-column work screens (split, classify, match) use page-max-wide; Assign alone uses page-max-desk. */
+     List and reading screens use page-max; the three-column work screens (split, classify, match) use page-max-wide; Assign alone uses page-max-desk (2560px, lib/width-stage.ts WIDTH_MAX: it fills the window up to there and is centered beyond). */
   --page-max: 1280px;
   --page-max-wide: 1600px;
-  --page-max-desk: 1920px;
+  --page-max-desk: 2560px;
 
   /* Motion. Enter is slow out, exit is fast. Pointer-opened layers move, keyboard flow changes content at once. */
   --dur-fast: 100ms;
@@ -269,6 +269,22 @@
   --shadow-2: 0 2px 6px oklch(0 0 0 / .5), 0 14px 40px oklch(0 0 0 / .5);
   /* 어두운 바탕에서는 42%로 창이 안 떠 보인다 */
   --scrim: color-mix(in oklab, black 62%, transparent);
+}
+
+/* Large screens (2240px and up, lib/width-stage.ts WIDTH_LARGE_FROM): one type step up (13 -> 14px) and tree rows 2px taller, so text stays readable
+   at arm's length on a 27-32" monitor (user decision 2026-12-05 D2). Spacing tokens stay as they are. */
+@media (width >= 2240px) {
+  :root {
+    --fs-micro: 12px;
+    --lh-micro: 17px;
+    --fs-cap: 13px;
+    --lh-cap: 19px;
+    --fs-ui: 14px;
+    --lh-ui: 22px;
+    --fs-body: 15px;
+    --lh-body: 24px;
+    --row: 30px;
+  }
 }
 
 /* Table screens: bundle list, documents, To-Be, outputs. */

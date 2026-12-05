@@ -1,5 +1,5 @@
 // 툴팁 - 150ms 뒤에 뜨고 네이티브 title을 쓰지 않는다. 비활성 버튼의 이유도 이것으로 보인다(감싼 span이 포인터를 받는다).
-// 기본은 위(자리가 모자라면 아래) - 아래에 두면 마우스 포인터가 글을 가린다. 화면 오른쪽 끝의 세로 레일은 side="left"로 안쪽에 연다.
+// 기본은 위(자리가 모자라면 아래) - 아래에 두면 마우스 포인터가 글을 가린다. 세로 레일의 단추는 side="left" · "right"로 화면 안쪽 옆에 연다.
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -20,8 +20,8 @@ interface TooltipProps {
   shrinks?: boolean;
   /** 감싼 것 안의 `data-clip` 글이 숨었거나(좁은 머리에서 아이콘 · 수만 남은 칩) 잘렸을 때만 띄운다 - 다 보이면 같은 말을 또 띄우지 않는다 */
   whenClipped?: boolean;
-  /** 뜨는 쪽 - left는 감싼 것의 왼쪽 옆(세로 레일의 아이콘 단추) */
-  side?: "top" | "left";
+  /** 뜨는 쪽 - left · right는 감싼 것의 옆(세로 레일의 아이콘 단추: 화면 오른쪽 끝의 레일은 left, 왼쪽 끝의 레일은 right) */
+  side?: "top" | "left" | "right";
 }
 
 /** `data-clip` 글이 그려지지 않았거나(display: none) 말줄임으로 잘렸나 */
@@ -45,7 +45,7 @@ export function Tooltip({ label, children, align = "center", suppressed = false,
       const tip = tipRef.current;
       if (!host || !tip) return;
       const anchor = host.getBoundingClientRect();
-      setPos(side === "left" ? placeBeside(anchor, tip.getBoundingClientRect(), "left") : placeAbove(anchor, tip.getBoundingClientRect(), align));
+      setPos(side === "top" ? placeAbove(anchor, tip.getBoundingClientRect(), align) : placeBeside(anchor, tip.getBoundingClientRect(), side));
     });
     return () => cancelAnimationFrame(frame);
   }, [open, align, suppressed, side]);
