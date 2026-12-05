@@ -524,6 +524,18 @@ export async function run() {
     check("the scope is Both", (await page.locator('[data-testid="assign-search-scope-both"]').getAttribute("aria-pressed")) === "true");
     await input.press("Escape");
 
+    // 묶음 안 줄을 골라 둔 채 F - 묶음 제목이 아니라 그 줄의 글(사용자 요청 2026-12-06)
+    await row.click();
+    await page.keyboard.press("ArrowRight");
+    const contentLine = page.locator(".asg-line:not([data-dim])").first();
+    await contentLine.waitFor({ timeout: T });
+    await contentLine.click();
+    const lineText = ((await contentLine.textContent()) ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+    await page.keyboard.press("f");
+    const lineValue = (await input.inputValue()).toLowerCase();
+    check("after a picked line inside a group, the bar holds that line's text (clipped to 80 characters)", lineValue !== "" && lineValue.length <= 80 && lineText.includes(bare(lineValue)), JSON.stringify({ lineValue, lineText }));
+    await input.press("Escape");
+
     const node = page.locator(".asg-node").first();
     await node.click();
     const nodeText = ((await node.locator(".tree-tx").first().textContent()) ?? "").trim().toLowerCase();

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { buildSearchHaystack, findSearchHits, isMarked, markSearchFields, matchSearch, normalizeSearchText, orderSearchHits, parseSearchQuery, pickSearchSeed, stepSearchHit, type SearchQuery } from "./tree-search";
+import { buildSearchHaystack, findSearchHits, isMarked, markSearchFields, matchSearch, normalizeSearchText, orderSearchHits, parseSearchQuery, clipSearchSeed, pickSearchSeed, stepSearchHit, type SearchQuery } from "./tree-search";
 
 const q = (raw: string) => parseSearchQuery(raw) as SearchQuery;
 const match = (fields: string[], raw: string) => matchSearch(buildSearchHaystack(fields), q(raw));
@@ -13,6 +13,14 @@ describe("parseSearchQuery", () => {
     expect(parseSearchQuery("  Zero   Balance ")).toEqual({ phrase: "zero balance", words: ["zero", "balance"] });
     expect(parseSearchQuery("   ")).toBeNull();
     expect(normalizeSearchText("A\tB \n  C")).toBe("a b c");
+  });
+});
+
+describe("clipSearchSeed", () => {
+  it("keeps short text, cuts long text at a word boundary within the limit, and hard-cuts one huge word", () => {
+    expect(clipSearchSeed("short text")).toBe("short text");
+    expect(clipSearchSeed("aaa bbb ccc", 8)).toBe("aaa bbb");
+    expect(clipSearchSeed("x".repeat(100))).toBe("x".repeat(80));
   });
 });
 
