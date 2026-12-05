@@ -188,6 +188,35 @@ def test_formula_like_text_stays_text(client: TestClient) -> None:
     assert sheet.cell(2, 3).value is None  # (front) 묶음의 Step No.는 빈칸
 
 
+def test_preview_window_around_a_group(ac1: Ac1Bundle, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 배정 화면 바닥 시트(D23): around_group이면 시트마다 그 묶음의 첫 행을 가운데로 한 창, 없으면 앞에서부터(Export 화면 그대로)
+    monkeypatch.setattr("app.sop.sheet_model.MAX_PREVIEW_ROWS", 2)
+    late = ac1.groups["8.1"]["id"]
+    url = f"/api/bundles/{ac1.bundle_id}/export/preview"
+
+    plain = ac1.preview().json()
+    around = ac1.client.get(f"{url}?around_group={late}", headers=OWNER).json()
+    missing = ac1.client.get(f"{url}?around_group=999999", headers=OWNER).json()
+
+    head_rows = _sheet(plain, "Restructuring")["rows"]
+    window_rows = _sheet(around, "Restructuring")["rows"]
+    assert [row["cells"][2] for row in head_rows] == ["7.4.1", "7.4.2"]
+    assert len(window_rows) == 2 and window_rows[-1]["meta"]["group_id"] == late
+    assert _sheet(around, "Restructuring")["total"] == _sheet(plain, "Restructuring")["total"] == 7
+    # 묶음 정보가 없는 시트 · 찾지 못한 묶음은 앞에서부터 - 인자 없는 응답과 같다
+    assert _sheet(around, "Documents") == _sheet(plain, "Documents")
+    assert missing["sheets"] == plain["sheets"]
+
+
+def test_preview_window_refuses_a_bad_group_and_outsiders(ac1: Ac1Bundle) -> None:
+    url = f"/api/bundles/{ac1.bundle_id}/export/preview"
+    group = ac1.groups["7.5"]["id"]
+
+    assert ac1.client.get(f"{url}?around_group=0", headers=OWNER).status_code == 422
+    assert ac1.client.get(f"{url}?around_group=x", headers=OWNER).status_code == 422
+    assert ac1.client.get(f"{url}?around_group={group}", headers=OUTSIDER).status_code == 404
+
+
 def test_export_opens_to_members_only(ac1: Ac1Bundle) -> None:
     assert ac1.preview(OUTSIDER).status_code == 404
     assert ac1.download(OUTSIDER).status_code == 404
