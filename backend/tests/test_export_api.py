@@ -133,14 +133,24 @@ def test_unresolved_items_link_to_the_assign_screen_and_do_not_block(ac1: Ac1Bun
     preview = ac1.preview().json()
 
     items = {item["key"]: item for item in preview["unresolved"]}
-    assert items["unassignedGroups"] == {
-        "key": "unassignedGroups", "count": 1, "href": f"/bundles/{ac1.bundle_id}/assign?group={ac1.groups['8.1']['id']}",
-        "notice": False,
+    unassigned_id = ac1.groups["8.1"]["id"]
+    unassigned = items["unassignedGroups"]
+    assert {key: unassigned[key] for key in ("key", "count", "href", "notice")} == {
+        "key": "unassignedGroups", "count": 1, "href": f"/bundles/{ac1.bundle_id}/assign?group={unassigned_id}", "notice": False,
     }
+    # 묶음 단위 항목은 줄로 그릴 재료(번호 · 글)도 싣는다 — Export 남은 일 줄이 읽는다
+    assert [(group["group_id"], group["key"]) for group in unassigned["groups"]] == [(unassigned_id, "8.1")]
+    assert unassigned["groups"][0]["title"] != ""
+    assert items["failedDocuments"]["groups"] == []  # 문서 항목은 묶음이 없다
     assert items["partialGroups"]["count"] == 0 and items["partialGroups"]["href"] is None
     assert items["failedDocuments"]["count"] == 0 and items["trackedChanges"]["notice"] is True
     # 이름 없는 아이콘 종류(N06) — 합성 WI Key Symbol 셋, Go는 묶음 아이콘 판
-    assert items["unnamedIcons"] == {"key": "unnamedIcons", "count": 3, "href": f"/bundles/{ac1.bundle_id}/icons", "notice": False}
+    assert items["unnamedIcons"] == {
+        "key": "unnamedIcons", "count": 3, "href": f"/bundles/{ac1.bundle_id}/icons", "notice": False, "groups": [],
+    }
+    # 요약 없는 바뀐 행 — 묶음 · 줄 자신의 행이 있는 묶음이 줄로 실린다(문서째 행은 수에만)
+    no_summary = items["changedNoSummary"]
+    assert [group["group_id"] for group in no_summary["groups"]] and len(no_summary["groups"]) <= no_summary["count"]
     info = {row["cells"][0]: row["cells"][1] for row in _sheet(preview, "Info")["rows"]}
     assert info["Unnamed icons"] == "3"
     assert preview["remaining"] == sum(item["count"] for item in preview["unresolved"] if not item["notice"]) >= 1
