@@ -671,6 +671,47 @@ describe("AssignBoard", () => {
     expect(cursor()).toBe(103);
   });
 
+  it("sending releases the pointer: after Assign or Also the next first press points again", async () => {
+    api.getRecommendations.mockResolvedValue(suggest([4, 2]));
+    await mount();
+    await click("assign-group-101");
+    await flush();
+
+    await press("Digit2", "2");
+    await click("assign-do-assign"); // 단추로 보내면 그 묶음에 머문다
+    expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 2 }], origin: "recommended" }]);
+    expect(cursor()).toBe(101);
+    await flush();
+    expect(find("assign-recommend-2")?.dataset.armed).toBeUndefined();
+
+    await press("Digit2", "2"); // 다시 가리키기만
+    expect(saveCalls()).toHaveLength(1);
+    await press("Enter", "Enter", { ctrlKey: true }); // Also도 가리킨 카드로
+    expect(saveCalls()[1].ops[0]).toMatchObject({ op: "add", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 2 }], origin: "recommended" });
+    await press("Digit1", "1"); // Also 뒤 숫자 한 번은 가리키기 - set으로 바꿔 보내지 않는다
+    expect(saveCalls()).toHaveLength(2);
+  });
+
+  it("a pointer belongs to its pick: moving away and back drops it, and a click in the To-be Tree takes over", async () => {
+    api.getRecommendations.mockResolvedValue(suggest([4, 2]));
+    await mount();
+    await click("assign-group-101");
+    await flush();
+
+    await press("Digit2", "2");
+    await press("KeyJ", "j");
+    await press("KeyK", "k");
+    expect(cursor()).toBe(101);
+    expect(find("assign-recommend-2")?.dataset.armed).toBeUndefined();
+    await press("Digit2", "2");
+    expect(saveCalls()).toHaveLength(0);
+
+    await click("assign-node-4");
+    expect(find("assign-recommend-2")?.dataset.armed).toBeUndefined();
+    await press("Enter", "Enter");
+    expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 4 }], origin: "human" }]);
+  });
+
   it("on the Preview tab the first 1 only points, so a suggestion out of sight is not sent at once", async () => {
     api.getRecommendations.mockResolvedValue(suggest([4]));
     await mount();

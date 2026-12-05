@@ -173,7 +173,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [pickedFor, setPickedFor] = useState<number | null>(null);
   // To-be 마디를 누른 때의 As-is 고름 - 고름이 그대로인 동안 → · ←는 그 마디의 글을 여닫는다(아래 마디가 있는 Chapter도). 묶음을 고르거나 옮기면 다시 커서 묶음의 줄
   const [nodeKeysPick, setNodeKeysPick] = useState<PickState | null>(null);
-  // 사람이 가리킨 추천 카드(D20 - 첫 누르기 가리킴, 같은 것 두 번째 보내기). 그 묶음에 매인다 - 나무에서 섹션을 누르면 풀린다
+  // 사람이 가리킨 추천 카드(D20 - 첫 누르기 가리킴, 같은 것 두 번째 보내기). 그때 고른 대상에 매인다 - 고름이 바뀌거나, 보내거나, 나무에서 섹션을 누르면 풀린다
   const [pointer, setPointer] = useState<SuggestPointer | null>(null);
   const [extraDraft, setExtraDraft] = useState("");
   const [phrasesVersion, setPhrasesVersion] = useState(0);
@@ -251,13 +251,12 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   // 나무에서 고른 섹션이 지금 고름의 것인가 - Shift로 넓혀 커서가 옮겨 가도 고를 때의 묶음이 고름 안에 있으면 그렇다
   const pickedForSubject = isPickedForSubject(pick, pickedFor);
   const originalSubject = previewMounted ? readOriginalPick(pick, entryById) : null;
-  // 추천 가리킴(lib/suggest-model.ts) - 머리 묶음이 바뀌면 지난 가리킴을 버린다(그리는 중에 맞춘다). 연결선 · Preview가 따라갈 섹션은
-  // readPointedNodeId(pointer, headGroupId, candidates, pickedForSubject) - 사람이 가리킨 카드, 없으면 Enter가 갈 첫 카드
-  const headGroupId = headEntry?.group.id ?? null;
-  if (pointer !== null && pointer.groupId !== headGroupId) setPointer(null);
-  const armedIndex = findPointedIndex(pointer, headGroupId, candidates);
+  // 추천 가리킴(lib/suggest-model.ts) - 고른 대상(묶음 · 줄들)이 바뀌면 지난 가리킴을 버린다(그리는 중에 맞춘다 - K로 돌아와도 남지 않는다)
+  const subjectKey = sources.length === 0 ? null : sources.map(getSourceKey).join(",");
+  if (pointer !== null && pointer.subject !== subjectKey) setPointer(null);
+  const armedIndex = findPointedIndex(pointer, subjectKey, candidates);
   const pointedCandidate = armedIndex === null ? undefined : candidates[armedIndex];
-  const shownPointer = readShownPointer(pointer, headGroupId, candidates, pickedForSubject);
+  const shownPointer = readShownPointer(pointer, subjectKey, candidates, pickedForSubject);
 
   function openTab(tab: RightTab) {
     if (tab === "preview") setPreviewMounted(true);
@@ -379,6 +378,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       return;
     }
     if (!send(sources, [{ kind: "node", node_id: target.nodeId }], mode, target.origin)) return;
+    // 보냈으면 가리킴을 푼다 - 같은 고름에 머물러도 다음 첫 누르기는 다시 가리킨다(남은 가리킴에 한 번 눌러 보내지거나, Also 뒤 숫자가 바로 바꾸어 보내지 않게)
+    setPointer(null);
     // 줄을 보냈으면 그 묶음에 머문다 - 남은 줄을 이어 본다
     if (advance && pick.lines.length === 0) goNextUnassigned(pick.groups.at(-1) ?? pick.cursor, sources);
   }
@@ -391,7 +392,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
 
   /** 숫자 글쇠 - 첫 누르기는 가리키고, 가리킨 그 카드를 한 번 더 누르면 보내고 다음 미배정으로(D20). Preview 탭 · 접은 칸에서도 같다(보이지 않는 추천이 바로 가지 않게) */
   function pressCandidate(index: number) {
-    const press = pressSuggestion(pointer, headGroupId, candidates, index, recommendations.isLoading);
+    const press = pressSuggestion(pointer, subjectKey, candidates, index, recommendations.isLoading);
     if (press.action === "point") pointAt(press.pointer);
     else if (press.action === "send") assign("set", true, press.candidate);
   }
@@ -477,7 +478,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         break;
       case "point_next":
       case "point_prev": {
-        const next = stepSuggestion(pointer, headGroupId, candidates, hit.id === "point_next" ? 1 : -1, pickedForSubject, recommendations.isLoading);
+        const next = stepSuggestion(pointer, subjectKey, candidates, hit.id === "point_next" ? 1 : -1, pickedForSubject, recommendations.isLoading);
         if (next !== null) pointAt(next);
         break;
       }

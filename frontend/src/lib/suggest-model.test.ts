@@ -8,53 +8,53 @@ const cards = (...nodeIds: number[]): RecommendCandidate[] => nodeIds.map((node_
 
 describe("pointing at a suggestion (D20)", () => {
   it("shows the first card as pointed until a person points, and none while a tree pick takes Enter", () => {
-    expect(readShownPointer(null, 101, cards(4, 2, 3), false)).toBe(0);
-    expect(readShownPointer(null, 101, cards(4, 2, 3), true)).toBeNull();
-    expect(readShownPointer(null, 101, [], false)).toBeNull();
-    expect(readShownPointer({ groupId: 101, nodeId: 2 }, 101, cards(4, 2, 3), true)).toBe(1); // 가리킨 것이 나무 고름보다 나중이다
+    expect(readShownPointer(null, "g101", cards(4, 2, 3), false)).toBe(0);
+    expect(readShownPointer(null, "g101", cards(4, 2, 3), true)).toBeNull();
+    expect(readShownPointer(null, "g101", [], false)).toBeNull();
+    expect(readShownPointer({ subject: "g101", nodeId: 2 }, "g101", cards(4, 2, 3), true)).toBe(1); // 가리킨 것이 나무 고름보다 나중이다
   });
 
   it("names the pointed section for the link lines and Preview", () => {
-    expect(readPointedNodeId(null, 101, cards(4, 2), false)).toBe(4);
-    expect(readPointedNodeId({ groupId: 101, nodeId: 2 }, 101, cards(4, 2), false)).toBe(2);
-    expect(readPointedNodeId(null, 101, cards(4, 2), true)).toBeNull();
+    expect(readPointedNodeId(null, "g101", cards(4, 2), false)).toBe(4);
+    expect(readPointedNodeId({ subject: "g101", nodeId: 2 }, "g101", cards(4, 2), false)).toBe(2);
+    expect(readPointedNodeId(null, "g101", cards(4, 2), true)).toBeNull();
   });
 
   it("drops a pointer of another group or of a section that left the list", () => {
-    expect(findPointedIndex({ groupId: 102, nodeId: 2 }, 101, cards(4, 2))).toBeNull();
-    expect(findPointedIndex({ groupId: 101, nodeId: 9 }, 101, cards(4, 2))).toBeNull();
-    expect(findPointedIndex({ groupId: 101, nodeId: 7 }, 101, cards(4, 2, 3, 7))).toBeNull(); // 넷째는 카드가 없다
-    expect(readShownPointer({ groupId: 101, nodeId: 9 }, 101, cards(4, 2), false)).toBe(0);
+    expect(findPointedIndex({ subject: "g102", nodeId: 2 }, "g101", cards(4, 2))).toBeNull();
+    expect(findPointedIndex({ subject: "g101", nodeId: 9 }, "g101", cards(4, 2))).toBeNull();
+    expect(findPointedIndex({ subject: "g101", nodeId: 7 }, "g101", cards(4, 2, 3, 7))).toBeNull(); // 넷째는 카드가 없다
+    expect(readShownPointer({ subject: "g101", nodeId: 9 }, "g101", cards(4, 2), false)).toBe(0);
   });
 
   it("points on the first press, sends on the second press of the same card", () => {
-    const first = pressSuggestion(null, 101, cards(4, 2), 0, false);
-    expect(first).toEqual({ action: "point", pointer: { groupId: 101, nodeId: 4 } });
+    const first = pressSuggestion(null, "g101", cards(4, 2), 0, false);
+    expect(first).toEqual({ action: "point", pointer: { subject: "g101", nodeId: 4 } });
 
-    const second = pressSuggestion({ groupId: 101, nodeId: 4 }, 101, cards(4, 2), 0, false);
+    const second = pressSuggestion({ subject: "g101", nodeId: 4 }, "g101", cards(4, 2), 0, false);
     expect(second).toEqual({ action: "send", candidate: { node_id: 4, basis: ["text"] } });
   });
 
   it("moves the pointer when another card is pressed, and follows the section if the list is reordered", () => {
-    expect(pressSuggestion({ groupId: 101, nodeId: 4 }, 101, cards(4, 2), 1, false)).toEqual({ action: "point", pointer: { groupId: 101, nodeId: 2 } });
+    expect(pressSuggestion({ subject: "g101", nodeId: 4 }, "g101", cards(4, 2), 1, false)).toEqual({ action: "point", pointer: { subject: "g101", nodeId: 2 } });
     // AI 순위가 와서 차례가 바뀌었다 - 1에 새 섹션이 오면 그 1은 처음 누른 것이다
-    expect(pressSuggestion({ groupId: 101, nodeId: 4 }, 101, cards(2, 4), 0, false)).toEqual({ action: "point", pointer: { groupId: 101, nodeId: 2 } });
+    expect(pressSuggestion({ subject: "g101", nodeId: 4 }, "g101", cards(2, 4), 0, false)).toEqual({ action: "point", pointer: { subject: "g101", nodeId: 2 } });
   });
 
   it("does nothing while the suggestions reload, or for a card that is not there", () => {
-    expect(pressSuggestion({ groupId: 101, nodeId: 4 }, 101, cards(4, 2), 0, true)).toEqual({ action: "none" });
-    expect(pressSuggestion(null, 101, cards(4), 2, false)).toEqual({ action: "none" });
+    expect(pressSuggestion({ subject: "g101", nodeId: 4 }, "g101", cards(4, 2), 0, true)).toEqual({ action: "none" });
+    expect(pressSuggestion(null, "g101", cards(4), 2, false)).toEqual({ action: "none" });
     expect(pressSuggestion(null, null, cards(4), 0, false)).toEqual({ action: "none" });
   });
 
   it("steps with the arrows from the shown pointer and stops at the ends", () => {
-    expect(stepSuggestion(null, 101, cards(4, 2, 3), 1, false, false)).toEqual({ groupId: 101, nodeId: 2 }); // 처음은 1을 가리킨다
-    expect(stepSuggestion({ groupId: 101, nodeId: 3 }, 101, cards(4, 2, 3), 1, false, false)).toEqual({ groupId: 101, nodeId: 3 });
-    expect(stepSuggestion({ groupId: 101, nodeId: 2 }, 101, cards(4, 2, 3), -1, false, false)).toEqual({ groupId: 101, nodeId: 4 });
-    expect(stepSuggestion(null, 101, cards(4, 2, 3), 1, true, false)).toEqual({ groupId: 101, nodeId: 4 }); // 나무 고름 뒤 ↓는 첫 카드부터
-    expect(stepSuggestion(null, 101, cards(4, 2, 3), -1, true, false)).toEqual({ groupId: 101, nodeId: 3 });
-    expect(stepSuggestion(null, 101, [], 1, false, false)).toBeNull();
-    expect(stepSuggestion(null, 101, cards(4, 2), 1, false, true)).toBeNull();
+    expect(stepSuggestion(null, "g101", cards(4, 2, 3), 1, false, false)).toEqual({ subject: "g101", nodeId: 2 }); // 처음은 1을 가리킨다
+    expect(stepSuggestion({ subject: "g101", nodeId: 3 }, "g101", cards(4, 2, 3), 1, false, false)).toEqual({ subject: "g101", nodeId: 3 });
+    expect(stepSuggestion({ subject: "g101", nodeId: 2 }, "g101", cards(4, 2, 3), -1, false, false)).toEqual({ subject: "g101", nodeId: 4 });
+    expect(stepSuggestion(null, "g101", cards(4, 2, 3), 1, true, false)).toEqual({ subject: "g101", nodeId: 4 }); // 나무 고름 뒤 ↓는 첫 카드부터
+    expect(stepSuggestion(null, "g101", cards(4, 2, 3), -1, true, false)).toEqual({ subject: "g101", nodeId: 3 });
+    expect(stepSuggestion(null, "g101", [], 1, false, false)).toBeNull();
+    expect(stepSuggestion(null, "g101", cards(4, 2), 1, false, true)).toBeNull();
   });
 });
 
