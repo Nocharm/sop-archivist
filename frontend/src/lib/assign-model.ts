@@ -27,7 +27,7 @@ import type {
   UnchangedOverride,
 } from "./api-assign";
 import type { IconToken } from "./api-icons";
-import { buildSearchHaystack, findSearchHits, matchSearch, parseSearchQuery, pickSearchSeed, type MatchKind, type SearchQuery } from "./tree-search";
+import { buildSearchHaystack, clipSearchSeed, findSearchHits, matchSearch, parseSearchQuery, pickSearchSeed, type MatchKind, type SearchQuery } from "./tree-search";
 import { isEmptyFilterDocument, planFilterView, type FilterTone } from "./tree-model";
 import type { ScrollTarget } from "./use-scroll-into-view";
 
@@ -356,6 +356,16 @@ export function readFindRowSeed(node: TobeNode | undefined, entry: GroupEntry | 
   if (node !== undefined) return pickSearchSeed(node.title, node.label);
   if (entry !== undefined) return pickSearchSeed(entry.group.heading_text, entry.group.key);
   return null;
+}
+
+/** F로 고른 As-is 내용 줄의 글 - 줄을 여럿 골랐으면 초점이 있는 줄(없거나 고른 줄이 아니면 처음 고른 줄) 하나. 번호는 빼고 80자 안에서 낱말 경계로 자른다. 고른 줄이 없거나 글이 비면 null */
+export function readFindLineSeed(entry: GroupEntry | undefined, lineIds: readonly number[], focusedLineId: number | null): string | null {
+  if (entry === undefined || lineIds.length === 0) return null;
+  const id = focusedLineId !== null && lineIds.includes(focusedLineId) ? focusedLineId : lineIds[0];
+  const line = entry.group.lines.find((candidate) => candidate.id === id);
+  if (line === undefined) return null;
+  const seed = pickSearchSeed(line.text, line.number ?? "");
+  return seed === "" ? null : clipSearchSeed(seed);
 }
 
 /** 마디의 화면 라벨 - 단계는 앞마디와 이어 `Chapter 2 › 2.1`, 그 밖에는 제 라벨 */

@@ -66,6 +66,7 @@ import {
   countStateFilters,
   extendPick,
   findNextUnassigned,
+  readFindLineSeed,
   readFindRowSeed,
   getSourceKey,
   keepVisiblePick,
@@ -666,7 +667,11 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       case "find_row": {
         // F - 마지막으로 고른 Tree의 줄 글을 찾기 칸에 넣고 찾는다(범위 Both). 고른 줄이 없으면 / 처럼 칸으로만 간다. → · ←와 같은 규칙으로 마지막 Tree를 가른다
         const nodeId = nodeKeysPick === rawPick ? pickedNodeId : null;
-        const seed = readFindRowSeed(nodeId === null ? undefined : nodeIndex.get(nodeId)?.node, pick.cursor === null ? undefined : entryById.get(pick.cursor));
+        const cursorEntry = pick.cursor === null ? undefined : entryById.get(pick.cursor);
+        // As-is가 마지막이고 묶음 안 줄을 골랐으면 묶음 제목이 아니라 그 줄의 글 - 초점이 있는 줄(assign-line-<id>)을 먼저 본다
+        const focusedLine = /^assign-line-(\d+)$/.exec(document.activeElement?.closest<HTMLElement>('[data-testid^="assign-line-"]')?.dataset.testid ?? "");
+        const lineSeed = nodeId === null ? readFindLineSeed(cursorEntry, pick.lines, focusedLine === null ? null : Number(focusedLine[1])) : null;
+        const seed = lineSeed ?? readFindRowSeed(nodeId === null ? undefined : nodeIndex.get(nodeId)?.node, cursorEntry);
         if (seed !== null) {
           search.setScope("both");
           search.setText(seed);
