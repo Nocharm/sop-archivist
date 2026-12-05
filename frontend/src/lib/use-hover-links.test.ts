@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { HoverSource } from "@/lib/hover-links";
-import { useHoverSource } from "@/lib/use-hover-links";
+import { useHoverEdge, useHoverSource } from "@/lib/use-hover-links";
 import { HOVER_DWELL_MS } from "@/lib/use-link-lines";
 
 // jsdom은 :focus-visible의 키보드 판단을 하지 않는다 - 키보드로 간 초점인지는 여기서 정한다
@@ -113,5 +113,80 @@ describe("useHoverSource", () => {
     // 종이 밖의 누르기는 줄을 고르지 않는다
     await act(async () => board.querySelector("#text")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     expect(picked).toEqual([100]);
+  });
+});
+
+describe("useHoverEdge", () => {
+  /** 요소마다 정한 상자 - jsdom은 배치를 하지 않는다 */
+  const boxes = new Map<Element, { top: number; bottom: number }>();
+  let restore: () => void;
+  let edgeHost: HTMLElement;
+  let edgeRoot: Root;
+
+  function EdgeProbe({ anchor }: { anchor: HTMLElement }) {
+    const edge = useHoverEdge(anchor, ".scroller", LINKS);
+    return createElement("output", { "data-edge": JSON.stringify(edge) });
+  }
+  const LINKS: ReadonlySet<number> = new Set([1]);
+  const readEdge = () => JSON.parse(edgeHost.querySelector("output")!.dataset.edge!) as { down: number; bottom: number };
+  const frame = () => act(async () => vi.advanceTimersByTime(20));
+
+  beforeEach(() => {
+    const original = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      const box = boxes.get(this) ?? { top: 0, bottom: 0 };
+      return { ...box, left: 0, right: 1000, x: 0, y: box.top, width: 1000, height: box.bottom - box.top, toJSON: () => box } as DOMRect;
+    };
+    restore = () => {
+      Element.prototype.getBoundingClientRect = original;
+    };
+    edgeHost = document.createElement("div");
+    document.body.append(edgeHost);
+    edgeRoot = createRoot(edgeHost);
+  });
+
+  afterEach(async () => {
+    await act(async () => edgeRoot.unmount());
+    edgeHost.remove();
+    boxes.clear();
+    restore();
+  });
+
+  it("counts a pointed row the bottom sheet covers as out of view and stands the count above the sheet, again when the sheet opens or closes", async () => {
+    const surface = document.createElement("div");
+    surface.className = "asg-board";
+    surface.innerHTML = '<section id="pane"><span id="anchor"></span><div class="scroller"><div data-linked id="linked"></div></div></section>';
+    board.append(surface);
+    const pane = surface.querySelector("#pane")!;
+    boxes.set(pane, { top: 0, bottom: 800 });
+    boxes.set(surface.querySelector(".scroller")!, { top: 0, bottom: 800 });
+    boxes.set(surface.querySelector("#linked")!, { top: 600, bottom: 620 });
+    await act(async () => edgeRoot.render(createElement(EdgeProbe, { anchor: surface.querySelector<HTMLElement>("#anchor")! })));
+    await frame();
+    expect(readEdge().down).toBe(0);
+
+    // 시트가 열린다 - 붙고 배정 화면에 --bsh-h가 선다. 시트 밑의 줄은 판 밖이고, 아래 표시는 시트 위(판 아래 끝에서 시트 높이 + 틈)
+    const sheet = document.createElement("section");
+    sheet.className = "bsh";
+    boxes.set(sheet, { top: 500, bottom: 800 });
+    await act(async () => {
+      surface.append(sheet);
+      surface.style.setProperty("--bsh-h", "300px");
+    });
+    await frame();
+    expect(readEdge()).toMatchObject({ down: 1, bottom: 306 });
+
+    // 시트를 낮추면(배정 화면의 --bsh-h가 바뀐다) 다시 잰다
+    boxes.set(sheet, { top: 700, bottom: 800 });
+    await act(async () => surface.style.setProperty("--bsh-h", "100px"));
+    await frame();
+    expect(readEdge().down).toBe(0);
+
+    await act(async () => {
+      sheet.remove();
+      surface.style.removeProperty("--bsh-h");
+    });
+    await frame();
+    expect(readEdge().down).toBe(0);
   });
 });

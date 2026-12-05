@@ -143,7 +143,7 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
         {list.hasMore && <LoadMoreBlock sentinelRef={list.sentinelRef} rowHeight={ROW_HEIGHT} testId="assign-tobe-more" />}
         {tip.node}
       </div>
-      <HoverEdge scroller='[data-testid="assign-tobe-list"]' links={linked} expected={linked.size} withSheet testId="assign-tobe-hover" />
+      <HoverEdge scroller='[data-testid="assign-tobe-list"]' links={linked} expected={linked.size} testId="assign-tobe-hover" />
     </section>
   );
 });

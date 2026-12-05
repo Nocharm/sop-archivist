@@ -14,15 +14,13 @@ interface HoverEdgeProps {
   links: ReadonlySet<unknown>;
   /** 칠할 줄의 수 - 그려진 줄보다 많으면 아직 붙이지 않은 아래 구간이다(긴 목록) */
   expected?: number;
-  /** 바닥 시트가 덮는 높이를 띠에서 뺀다(두 Tree) */
-  withSheet?: boolean;
   testId: string;
 }
 
-export function HoverEdge({ scroller, links, expected, withSheet = false, testId }: HoverEdgeProps) {
+export function HoverEdge({ scroller, links, expected, testId }: HoverEdgeProps) {
   const { t } = useI18n();
   const [anchor, setAnchor] = useState<HTMLSpanElement | null>(null);
-  const edge = useHoverEdge(anchor, scroller, links, expected, withSheet);
+  const edge = useHoverEdge(anchor, scroller, links, expected);
   return (
     <span ref={setAnchor} className="hv-edge">
       {edge.up > 0 && (

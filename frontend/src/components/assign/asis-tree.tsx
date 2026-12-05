@@ -231,7 +231,7 @@ export function AsisTree(props: AsisTreeProps) {
         {list.hasMore && <LoadMoreBlock sentinelRef={list.sentinelRef} rowHeight={ROW_HEIGHT} testId="assign-asis-more" />}
         {tip.node}
       </div>
-      <HoverEdge scroller='[data-testid="assign-asis-list"]' links={linked} expected={nLinked} withSheet testId="assign-asis-hover" />
+      <HoverEdge scroller='[data-testid="assign-asis-list"]' links={linked} expected={nLinked} testId="assign-asis-hover" />
       {menu &&
         (menu.source !== null ? (
           <SourceMenu

@@ -156,6 +156,8 @@ const LINKED_SELECTOR = "[data-linked]";
 const PAPER_HOST = ".ov-host";
 const PAPER_LINKED = ".is-ov-linked";
 const EDGE_GAP_PX = 6; // 판 가장자리에서 표시까지
+const SHEET_HOST = ".asg-board"; // 바닥 시트가 붙는 자리 - 시트를 열면 여기 style에 --bsh-h가 선다(lib/use-bottom-sheet.ts useSheetInset)
+const SHEET = ".bsh";
 
 function isSameEdge(a: HoverEdgeState, b: HoverEdgeState): boolean {
   return a.up === b.up && a.down === b.down && a.top === b.top && a.bottom === b.bottom;
@@ -170,9 +172,10 @@ function listLinked(scroller: HTMLElement): Element[] {
 
 /**
  * 판 가장자리 표시의 수와 자리 - anchor(판 안에 둔 표시 자리)의 부모가 판이고, 굴리는 칸은 그 안의 scrollerSelector.
- * links가 바뀌거나 굴리거나 크기가 바뀔 때 rAF 한 번에 짚힌 요소만 잰다. withSheet - 바닥 시트가 판 아래를 덮는 높이(--bsh-h)를 띠에서 뺀다(두 Tree)
+ * links가 바뀌거나 굴리거나 크기가 바뀌거나 바닥 시트가 열리고 닫히고 높이가 바뀔 때 rAF 한 번에 짚힌 요소만 잰다.
+ * 바닥 시트(.bsh - 배정 화면 전체 폭 바닥에 뜬다)가 덮은 아래는 보이는 띠에서 뺀다 - 시트 밑의 줄은 판 밖으로 세고, 아래 표시는 시트 위에 선다(시트 안의 판은 빼지 않는다)
  */
-export function useHoverEdge(anchor: HTMLElement | null, scrollerSelector: string, links: ReadonlySet<unknown>, expected?: number, withSheet = false): HoverEdgeState {
+export function useHoverEdge(anchor: HTMLElement | null, scrollerSelector: string, links: ReadonlySet<unknown>, expected?: number): HoverEdgeState {
   const [edge, setEdge] = useState<HoverEdgeState>(NO_EDGE);
   const isActive = links.size > 0;
   useEffect(() => {
@@ -182,8 +185,18 @@ export function useHoverEdge(anchor: HTMLElement | null, scrollerSelector: strin
       return () => cancelAnimationFrame(frame);
     }
     let frame = 0;
+    const board = pane.closest<HTMLElement>(SHEET_HOST);
+    const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => schedule());
+    let watchedSheet: Element | null = null;
     const measure = () => {
       frame = 0;
+      const sheet = board?.querySelector(SHEET) ?? null;
+      // 시트는 열 때 새로 붙는다 - 붙은 시트의 높이(끌기)를 듣는다
+      if (sheet !== watchedSheet) {
+        if (watchedSheet !== null) resize?.unobserve(watchedSheet);
+        if (sheet !== null) resize?.observe(sheet);
+        watchedSheet = sheet;
+      }
       const scroller = pane.querySelector<HTMLElement>(scrollerSelector);
       if (scroller === null) {
         setEdge(NO_EDGE);
@@ -191,8 +204,8 @@ export function useHoverEdge(anchor: HTMLElement | null, scrollerSelector: strin
       }
       const paneBox = pane.getBoundingClientRect();
       const box = scroller.getBoundingClientRect();
-      const inset = withSheet ? Number.parseFloat(getComputedStyle(scroller).getPropertyValue("--bsh-h")) || 0 : 0;
-      const band: Band = { top: box.top, bottom: box.bottom - inset };
+      const sheetTop = sheet === null || sheet.contains(scroller) ? Number.POSITIVE_INFINITY : sheet.getBoundingClientRect().top;
+      const band: Band = { top: box.top, bottom: Math.max(box.top, Math.min(box.bottom, sheetTop)) };
       const rows = listLinked(scroller).map((el) => {
         const rect = el.getBoundingClientRect();
         return { top: rect.top, bottom: rect.bottom };
@@ -205,15 +218,17 @@ export function useHoverEdge(anchor: HTMLElement | null, scrollerSelector: strin
       if (frame === 0) frame = requestAnimationFrame(measure);
     };
     schedule();
-    // 굴리는 칸은 첫 재기에서 찾는다 - 굴림(capture: 칸이 판 안 어디든)과 크기만 듣는다
+    // 굴리는 칸은 첫 재기에서 찾는다 - 굴림(capture: 칸이 판 안 어디든)과 크기, 시트의 열고 닫기(배정 화면의 --bsh-h · 시트가 붙고 떨어짐)를 듣는다
     pane.addEventListener("scroll", schedule, { capture: true, passive: true });
-    const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
     resize?.observe(pane);
+    const sheetChange = new MutationObserver(schedule);
+    if (board !== null) sheetChange.observe(board, { attributes: true, attributeFilter: ["style"], childList: true });
     return () => {
       pane.removeEventListener("scroll", schedule, { capture: true });
       resize?.disconnect();
+      sheetChange.disconnect();
       if (frame !== 0) cancelAnimationFrame(frame);
     };
-  }, [anchor, scrollerSelector, links, isActive, expected, withSheet]);
+  }, [anchor, scrollerSelector, links, isActive, expected]);
   return edge;
 }
