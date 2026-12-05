@@ -3,9 +3,9 @@
 import { describe, expect, it } from "vitest";
 
 import type { PreviewRow, UnresolvedGroup, UnresolvedItem } from "./api-export";
-import { buildRemainingModel, groupUnresolved, isGroupStart, isSharedCell, listBandTones, splitInHalf, toColumnPercents, UNRESOLVED_GROUPS_CAP } from "./export-model";
+import { buildRemainingModel, groupUnresolved, isGroupStart, isSharedCell, listBandTones, splitInHalf, toColumnPercents } from "./export-model";
 
-const item = (key: string, count: number, extra: Partial<UnresolvedItem> = {}): UnresolvedItem => ({ key, count, href: `/bundles/4/assign?group=${count}`, notice: false, groups: [], ...extra });
+const item = (key: string, count: number, extra: Partial<UnresolvedItem> = {}): UnresolvedItem => ({ key, count, href: `/bundles/4/assign?group=${count}`, notice: false, groups: [], groups_truncated: false, ...extra });
 const grp = (id: number, position: number): UnresolvedGroup => ({ group_id: id, position, key: `7.${id}`, doc_no: "SOP-QA-0101", title: `Step ${id}` });
 const row = (groupId: number | null, shared: number[] = []): PreviewRow => ({
   cells: ["SOP-QA-0101", "3", "7.5", "Record.", "", "", "", "", ""],
@@ -46,9 +46,11 @@ describe("buildRemainingModel", () => {
   });
 
   it("names the items the server capped", () => {
-    const capped = Array.from({ length: UNRESOLVED_GROUPS_CAP }, (_, index) => grp(index + 1, index));
+    const capped = [grp(1, 0), grp(2, 1)];
 
-    expect(buildRemainingModel([item("unassignedGroups", UNRESOLVED_GROUPS_CAP + 5, { groups: capped })]).moreKeys).toEqual(["unassignedGroups"]);
+    // 잘렸는지는 서버가 알린 값만 본다 - 개수로 짐작하지 않는다
+    expect(buildRemainingModel([item("unassignedGroups", 9, { groups: capped, groups_truncated: true })]).moreKeys).toEqual(["unassignedGroups"]);
+    expect(buildRemainingModel([item("unassignedGroups", 2, { groups: capped })]).moreKeys).toEqual([]);
   });
 
   it("splits into two columns with the first one longer", () => {

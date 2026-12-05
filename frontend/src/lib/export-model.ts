@@ -5,9 +5,6 @@
 import type { PreviewBand, PreviewRow, UnresolvedGroup, UnresolvedItem } from "@/lib/api-export";
 import type { ChipTone } from "@/lib/assign-model";
 
-/** 서버가 항목마다 보내는 묶음 수의 상한(backend MAX_UNRESOLVED_GROUPS) - 이만큼 실려 왔으면 더 있을 수 있다 */
-export const UNRESOLVED_GROUPS_CAP = 200;
-
 /** 항목이 묶음 줄에 붙이는 칩 - 미배정 · 번호 튐은 칩이 없다(할 일은 조용히, D7) */
 const ITEM_TONE: Readonly<Record<string, ChipTone>> = { partialGroups: "partial", changedNoSummary: "noSummary" };
 
@@ -21,17 +18,21 @@ export interface RemainingRow {
 
 export interface RemainingModel {
   rows: RemainingRow[];
-  /** 묶음 항목인데 서버가 앞 200개까지만 실어 더 있는 항목 - 그 수만 줄 끝에 알린다 */
+  /** 서버가 묶음을 잘랐다고 알린 항목(groups_truncated) - 줄 끝에 알린다 */
   moreKeys: string[];
+  /** 한 항목이 실은 묶음 수 가운데 가장 많은 것 - 안내 글의 "앞 n개" */
+  shown: number;
 }
 
 /** 묶음 단위 항목들을 묶음 하나 = 줄 하나로 합쳐 Excel 차례로 - 한 묶음이 여러 항목에 들면 칩을 모은다. 새 판정은 없고 서버 값을 놓을 자리만 정한다 */
 export function buildRemainingModel(items: readonly UnresolvedItem[]): RemainingModel {
   const byGroup = new Map<number, RemainingRow>();
   const moreKeys: string[] = [];
+  let shown = 0;
   for (const item of items) {
     if (item.notice || item.groups.length === 0) continue;
-    if (item.groups.length >= UNRESOLVED_GROUPS_CAP && item.count > item.groups.length) moreKeys.push(item.key);
+    if (item.groups_truncated) moreKeys.push(item.key);
+    shown = Math.max(shown, item.groups.length);
     const tone = ITEM_TONE[item.key];
     for (const group of item.groups) {
       const row = byGroup.get(group.group_id) ?? { group, tones: [], action: "assign" as const };
@@ -41,7 +42,7 @@ export function buildRemainingModel(items: readonly UnresolvedItem[]): Remaining
   }
   const rows = [...byGroup.values()].sort((a, b) => a.group.position - b.group.position);
   for (const row of rows) row.action = row.tones.length === 1 && row.tones[0] === "noSummary" ? "summary" : "assign";
-  return { rows, moreKeys };
+  return { rows, moreKeys, shown };
 }
 
 /** 줄을 두 칸으로 - 앞 칸이 올림 반(시안 그대로). 좁아도 두 칸이 앞 칸 다음 칸 차례로 읽힌다 */

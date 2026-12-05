@@ -140,13 +140,16 @@ def test_unresolved_items_link_to_the_assign_screen_and_do_not_block(ac1: Ac1Bun
     }
     # 묶음 단위 항목은 줄로 그릴 재료(번호 · 글)도 싣는다 — Export 남은 일 줄이 읽는다
     assert [(group["group_id"], group["key"]) for group in unassigned["groups"]] == [(unassigned_id, "8.1")]
-    assert unassigned["groups"][0]["title"] != ""
+    # 제목은 Assign As-is Tree 줄과 같은 머리 글(번호를 뺀 글) — 묶음 열쇠가 글 앞에 다시 붙지 않는다
+    title = unassigned["groups"][0]["title"]
+    assert title != "" and not title.startswith("8.1") and unassigned["groups_truncated"] is False
     assert items["failedDocuments"]["groups"] == []  # 문서 항목은 묶음이 없다
     assert items["partialGroups"]["count"] == 0 and items["partialGroups"]["href"] is None
     assert items["failedDocuments"]["count"] == 0 and items["trackedChanges"]["notice"] is True
     # 이름 없는 아이콘 종류(N06) — 합성 WI Key Symbol 셋, Go는 묶음 아이콘 판
     assert items["unnamedIcons"] == {
         "key": "unnamedIcons", "count": 3, "href": f"/bundles/{ac1.bundle_id}/icons", "notice": False, "groups": [],
+        "groups_truncated": False,
     }
     # 요약 없는 바뀐 행 — 묶음 · 줄 자신의 행이 있는 묶음이 줄로 실린다(문서째 행은 수에만)
     no_summary = items["changedNoSummary"]

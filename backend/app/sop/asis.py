@@ -248,7 +248,7 @@ async def load_bundle_asis(
         if with_hidden:
             out_lines = _merge_hidden(group_lines, out_lines, shown, names)
         item: dict[str, Any] = {
-            "id": group.id, "key": group.key, "heading_text": _build_heading_text(line for line, _ in visible),
+            "id": group.id, "key": group.key, "heading_text": build_heading_text(line for line, _ in visible),
             "n_content_lines": group.n_content_lines, "lines": out_lines,
         }
         if group.id in breaks_of:
@@ -309,7 +309,7 @@ def _merge_hidden(
     return merged
 
 
-def _build_heading_text(visible: Any) -> str:
+def build_heading_text(visible: Any) -> str:
     """묶음 머리 글 — 보이는 첫 글 줄에서 번호 범위를 뺀 글, MAX_HEADING_CHARS에서 줄인다."""
     for line in visible:
         if line.text.strip():

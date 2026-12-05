@@ -5,7 +5,7 @@ import { StatusChips } from "@/components/assign/status-chip";
 import { TreeDot, TreeRow } from "@/components/ui/tree-row";
 import type { UnresolvedItem } from "@/lib/api-export";
 import { sortChips, type Chip } from "@/lib/assign-model";
-import { buildRemainingModel, splitInHalf, UNRESOLVED_GROUPS_CAP, type RemainingRow } from "@/lib/export-model";
+import { buildRemainingModel, splitInHalf, type RemainingRow } from "@/lib/export-model";
 import { useI18n } from "@/lib/i18n";
 import { navigate } from "@/lib/nav-buffer";
 
@@ -13,7 +13,7 @@ const buildAssignHref = (bundleId: number, groupId: number) => `/bundles/${bundl
 
 export function RemainingRows({ bundleId, items, remaining }: { bundleId: number; items: readonly UnresolvedItem[]; remaining: number }) {
   const { t } = useI18n();
-  const { rows, moreKeys } = buildRemainingModel(items);
+  const { rows, moreKeys, shown } = buildRemainingModel(items);
   const counted = items.filter((item) => !item.notice && item.count > 0);
   const [left, right] = splitInHalf(rows);
   const first = rows[0];
@@ -23,7 +23,7 @@ export function RemainingRows({ bundleId, items, remaining }: { bundleId: number
         <b data-testid="export-remaining-hint">{t("export.remaining.headline", { n: remaining })}</b>
         <span className="exp-remain-kinds">
           {counted.map((item, index) => (
-            <span key={item.key} data-testid={`export-unresolved-${item.key}`} data-count={item.count}>
+            <span key={item.key} data-testid={`export-remaining-kind-${item.key}`} data-count={item.count}>
               {index > 0 && " · "}
               {t(`export.unresolved.${item.key}`)} {item.count}
             </span>
@@ -44,7 +44,7 @@ export function RemainingRows({ bundleId, items, remaining }: { bundleId: number
       )}
       {moreKeys.length > 0 && (
         <p className="exp-remain-more" data-testid="export-remaining-capped">
-          {t("export.remaining.capped", { n: UNRESOLVED_GROUPS_CAP })}
+          {t("export.remaining.capped", { n: shown })}
         </p>
       )}
     </div>

@@ -17,7 +17,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
-from app.sop.asis_groups import find_order_breaks, is_content_line, pick_visible_lines
+from app.sop.asis import build_heading_text
+from app.sop.asis_groups import find_order_breaks, pick_visible_lines
 from app.sop.axis import is_plant_undecided, load_axis_names
 from app.sop.constants import ASIS_SIDE, SOURCE_GROUP, SOURCE_LINE, TOBE_SIDE
 from app.sop.events import record_event
@@ -162,7 +163,7 @@ class UnresolvedGroup(BaseModel):
     position: int  # Excel 차례(0부터) — 여러 항목에 든 묶음을 화면이 한 줄로 합쳐 이 차례로 놓는다
     key: str  # 묶음 열쇠("7.4.1" · "(front)")
     doc_no: str  # As-is 문서 번호(없으면 빈 글)
-    title: str  # 출력 언어로 보이는 첫 내용 줄(없으면 빈 글)
+    title: str  # Assign As-is Tree 줄과 같은 제목(asis.build_heading_text — 번호를 뺀 머리 글, 없으면 빈 글)
 
 
 class UnresolvedItem(BaseModel):
@@ -173,6 +174,7 @@ class UnresolvedItem(BaseModel):
     href: str | None  # 그 자리로 가는 앱 안 주소(Go), 갈 곳이 없으면 None
     notice: bool = False
     groups: list[UnresolvedGroup] = []  # 묶음 단위 항목만(미배정 · 일부 · 번호 튐 · 요약 없음) — 앞 MAX_UNRESOLVED_GROUPS개, Excel 차례
+    groups_truncated: bool = False  # 묶음이 더 있는데 상한에서 잘랐다 — 화면은 이 값만 보고 "나머지는 Assign에서"를 알린다
 
 
 @dataclass(frozen=True)
@@ -186,32 +188,35 @@ def _documents_href(ctx: UnresolvedContext) -> str:
     return f"/bundles/{ctx.bundle_id}"
 
 
-def _describe_groups(ctx: UnresolvedContext, group_ids: Sequence[int]) -> list[UnresolvedGroup]:
-    """묶음 id들을 Excel 차례(ctx.resolved)로 줄 재료로 — 앞 MAX_UNRESOLVED_GROUPS개. 첫 줄 글은 시트의 Simple Description과 같은 보이는 내용 줄."""
+def _describe_groups(ctx: UnresolvedContext, group_ids: Sequence[int]) -> tuple[list[UnresolvedGroup], bool]:
+    """묶음 id들을 Excel 차례(ctx.resolved)로 줄 재료로 — 앞 MAX_UNRESOLVED_GROUPS개와 잘렸는지. 제목은 Assign As-is Tree 줄과 같은 함수."""
     wanted = set(group_ids)
     described = []
     for position, item in enumerate(ctx.resolved):
         if item.group.id not in wanted:
             continue
-        first = next(
-            (line for line, _ in pick_visible_lines(item.group.lines, ctx.snapshot.output_lang) if is_content_line(line)), None,
-        )
-        title = first.text.strip()[:TITLE_MAX_CHARS] if first is not None else ""
+        if len(described) >= MAX_UNRESOLVED_GROUPS:
+            return described, True
+        visible = pick_visible_lines(item.group.lines, ctx.snapshot.output_lang)
         described.append(
             UnresolvedGroup(
-                group_id=item.group.id, position=position, key=item.group.key, doc_no=item.document.doc_no, title=title,
+                group_id=item.group.id, position=position, key=item.group.key, doc_no=item.document.doc_no,
+                title=build_heading_text(line for line, _ in visible)[:TITLE_MAX_CHARS],
             ),
         )
-        if len(described) >= MAX_UNRESOLVED_GROUPS:
-            break
-    return described
+    return described, False
+
+
+def _build_group_item(ctx: UnresolvedContext, key: str, found: Sequence[int], href: str | None) -> UnresolvedItem:
+    groups, is_truncated = _describe_groups(ctx, found)
+    return UnresolvedItem(key=key, count=len(found), href=href, groups=groups, groups_truncated=is_truncated)
 
 
 def _count_groups(ctx: UnresolvedContext, key: str, state: str) -> UnresolvedItem:
     """그 상태의 묶음 수 — Go는 Excel 차례로 첫 묶음을 배정 화면에서 연다."""
     found = [item.group.id for item in ctx.resolved if item.state == state]
     href = f"/bundles/{ctx.bundle_id}/assign?group={found[0]}" if found else None
-    return UnresolvedItem(key=key, count=len(found), href=href, groups=_describe_groups(ctx, found))
+    return _build_group_item(ctx, key, found, href)
 
 
 def check_unassigned_groups(ctx: UnresolvedContext) -> UnresolvedItem:
@@ -231,7 +236,7 @@ def check_order_breaks(ctx: UnresolvedContext) -> UnresolvedItem:
         for group_id in document.order_break_groups
     ]
     href = f"/bundles/{ctx.bundle_id}/assign?group={found[0]}" if found else None
-    return UnresolvedItem(key="orderBreaks", count=len(found), href=href, groups=_describe_groups(ctx, found))
+    return _build_group_item(ctx, "orderBreaks", found, href)
 
 
 def _count_warned(ctx: UnresolvedContext, kind: str, side: str | None) -> int:
@@ -303,9 +308,8 @@ def check_changed_without_summary(ctx: UnresolvedContext) -> UnresolvedItem:
     )
     group_id = _find_source_group(ctx, first.source_kind, first.source_id) if first is not None else None
     href = f"/bundles/{ctx.bundle_id}/assign?group={group_id}" if group_id is not None else None
-    return UnresolvedItem(
-        key="changedNoSummary", count=count, href=href, groups=_describe_groups(ctx, _list_summary_groups(ctx)),
-    )
+    groups, is_truncated = _describe_groups(ctx, _list_summary_groups(ctx))
+    return UnresolvedItem(key="changedNoSummary", count=count, href=href, groups=groups, groups_truncated=is_truncated)
 
 
 def check_old_format_tobe(ctx: UnresolvedContext) -> UnresolvedItem:

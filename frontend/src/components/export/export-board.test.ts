@@ -15,9 +15,9 @@ const PREVIEW: ExportPreview = {
   file_name: "BND-0004_Restructuring_20261204-0930.xlsx",
   remaining: 3,
   unresolved: [
-    { key: "unassignedGroups", count: 1, href: "/bundles/4/assign?group=9", notice: false, groups: [{ group_id: 9, position: 0, key: "7.5", doc_no: "SOP-QA-0101", title: "Record the result." }] },
-    { key: "changedNoSummary", count: 1, href: "/bundles/4/assign?group=11", notice: false, groups: [{ group_id: 11, position: 1, key: "7.6", doc_no: "SOP-QA-0101", title: "Wipe the chamber." }] },
-    { key: "failedDocuments", count: 1, href: "/bundles/4", notice: false, groups: [] },
+    { key: "unassignedGroups", count: 1, href: "/bundles/4/assign?group=9", notice: false, groups_truncated: false, groups: [{ group_id: 9, position: 0, key: "7.5", doc_no: "SOP-QA-0101", title: "Record the result." }] },
+    { key: "changedNoSummary", count: 1, href: "/bundles/4/assign?group=11", notice: false, groups_truncated: false, groups: [{ group_id: 11, position: 1, key: "7.6", doc_no: "SOP-QA-0101", title: "Wipe the chamber." }] },
+    { key: "failedDocuments", count: 1, href: "/bundles/4", notice: false, groups_truncated: false, groups: [] },
   ],
   sheets: [
     { name: "Restructuring", headers: ["SOP No."], rows: [{ cells: ["SOP-QA-0101"], meta: { group_id: 9, mapping_id: null, shared_cols: [] } }], total: 1, widths: [1], bands: [], column_keys: null },
@@ -69,7 +69,7 @@ describe("ExportBoard", () => {
     await mount();
 
     expect(find("export-board")).not.toBeNull();
-    expect(find("export-unresolved-unassignedGroups")?.dataset.count).toBe("1");
+    expect(find("export-remaining-kind-unassignedGroups")?.dataset.count).toBe("1");
     expect(find("export-download")).not.toBeNull();
     expect(find("export-restructuring-row-0")?.textContent).toContain("SOP-QA-0101");
   });
