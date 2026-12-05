@@ -1,5 +1,5 @@
 // 두 Tree 사이의 선 띠(배치 B의 38px · 좁은 모드 26px 칸) - 커서 묶음 → 보낸 곳 흐르는 점선 · → 추천 옅은 점선, 마우스를 올린 묶음 → 그 곳 회색 점선(D13 · P2).
-// 하위 항목에 닿는 선은 다른 톤(P5), ↑ · ↓도 그쪽에 보낸 곳이 있으면 진하고 추천만이면 낮은 톤(lib/link-lines.ts readLinkTone · readAnchorDepth).
+// 묶음 안 줄 하나만 따로 보낸 섹션의 선은 그 줄에서 나간다(P8 - 내용을 접으면 묶음 줄에서, lib/link-lines.ts listSentOrigins). 하위 항목에 닿는 선은 다른 톤(P5), ↑ · ↓도 그쪽에 보낸 곳이 있으면 진하고 추천만이면 낮은 톤(lib/link-lines.ts readLinkTone · readAnchorDepth).
 // 마우스를 올린 묶음은 호버 연결(lib/use-hover-links.ts)이 정한 것 하나를 받는다 - 짚기와 회색 점선이 한 길이다.
 // 두 끝이 화면 안일 때만 긋고, 화면 밖으로 간 To-be 끝은 위 · 아래에 ↑ n · ↓ n(누르면 To-be Tree가 그쪽으로 굴러감). SVG 하나 - 재고 쓰는 일은
 // lib/use-link-lines.ts, 무엇을 잇는지는 lib/link-lines.ts. 설계: docs/design/2026-12-05-v2-ui-base.html 3-0 "긴 To-be 문서".

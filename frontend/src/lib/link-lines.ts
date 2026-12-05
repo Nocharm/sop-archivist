@@ -3,7 +3,7 @@
 // 설계: docs/design/2026-12-05-v2-ui-base.html 3-0 "보낸 묶음 · 안 보낸 묶음 · 긴 To-be 문서", 층 2 To-be 상태(사용자 결정 2026-12-05 D11 · D13).
 
 import type { GroupState, RecommendCandidate } from "@/lib/api-assign";
-import type { NodeIndex, TobeRow } from "@/lib/assign-model";
+import { hasOwnTargets, type NodeIndex, type TobeRow } from "@/lib/assign-model";
 
 /** 선 · 밝힘 · 차례 표시에 쓰는 추천 수 - Send 탭이 보이는 셋(숫자 글쇠 1~3)과 같다 */
 export const SUGGEST_LINKS = 3;
@@ -34,10 +34,18 @@ export interface TobeAnchor {
   id: number;
 }
 
+/** As-is Tree에서 선이 나가는 줄(P8) - 묶음 줄, 또는 자기 대상을 가진 내용 줄(`assign-line-<id>`) */
+export interface AsisAnchor {
+  kind: "group" | "line";
+  id: number;
+}
+
 export interface LinkEnd {
   kind: LinkKind;
-  /** 선이 나가는 As-is 묶음 */
+  /** 선이 나가는 As-is 묶음 - 줄에서 나가는 선도 그 줄이 그려지지 않았으면(묶음 내용을 접음 · 앞 줄만 보임) 이 묶음 줄에서 나간다 */
   groupId: number;
+  /** 선이 나가는 줄(listSentOrigins) */
+  origin: AsisAnchor;
   anchor: TobeAnchor;
   /** 끝 줄의 깊이(readAnchorDepth) */
   depth: LinkDepth;
@@ -72,6 +80,67 @@ export function listSentNodeIds(state: GroupState | undefined): number[] {
   const ids: number[] = [];
   for (const targets of lists) for (const target of targets) if (target.node_id !== null && !ids.includes(target.node_id)) ids.push(target.node_id);
   return ids;
+}
+
+/** 보낸 마디 하나와 그 선이 나가는 As-is 줄 */
+export interface SentOrigin {
+  nodeId: number;
+  origin: AsisAnchor;
+}
+
+/**
+ * 선의 시작 줄(P8, 사용자 승인 2026-12-05) - 서버가 줄마다 푼 대상(line_targets)과 그 줄의 상속 표시(via - 줄 칩의 "from group"과 같은 읽기 hasOwnTargets)만 읽는다.
+ * 자기 대상이 있는 줄(via line)의 마디는 그 줄에서, 묶음을 따르는 줄의 마디(묶음 대상)는 묶음 줄에서 나간다. 묶음 내용이 접혀 있으면(isOpen 거짓) 모두 묶음 줄에서.
+ * 같은 마디로 묶음과 줄이 함께 가면 묶음 줄 하나로(같은 줄 · 같은 마디도 하나). 차례는 묶음 줄의 것 먼저(처음 나온 차례), 그다음 줄의 것
+ */
+export function listSentOrigins(state: GroupState | undefined, isOpen: boolean): SentOrigin[] {
+  if (state === undefined || state.state === "empty") return [];
+  const group: AsisAnchor = { kind: "group", id: state.id };
+  const fromGroup: number[] = [];
+  const fromLines: SentOrigin[] = [];
+  const entries: [number | null, GroupState["targets"]][] = state.line_targets === null ? [[null, state.targets]] : Object.entries(state.line_targets).map(([key, targets]) => [Number(key), targets]);
+  for (const [lineId, targets] of entries) {
+    const isOwn = lineId !== null && isOpen && hasOwnTargets(targets, "line");
+    for (const target of targets) {
+      if (target.node_id === null) continue;
+      if (!isOwn) {
+        if (!fromGroup.includes(target.node_id)) fromGroup.push(target.node_id);
+      } else if (!fromLines.some((sent) => sent.nodeId === target.node_id && sent.origin.id === lineId)) {
+        fromLines.push({ nodeId: target.node_id, origin: { kind: "line", id: lineId } });
+      }
+    }
+  }
+  return [...fromGroup.map((nodeId) => ({ nodeId, origin: group })), ...fromLines.filter((sent) => !fromGroup.includes(sent.nodeId))];
+}
+
+const ASIS_PREFIX: Record<AsisAnchor["kind"], string> = { group: "g", line: "l" };
+
+/** As-is 시작 줄의 열쇠(`g12` 묶음 · `l34` 줄) - 호버 연결의 data-hv(g: · l:)와 같은 글자 */
+export function getAsisAnchorKey(anchor: AsisAnchor): string {
+  return `${ASIS_PREFIX[anchor.kind]}${anchor.id}`;
+}
+
+/** 시작 줄을 찾는 선택자 - As-is Tree의 묶음 줄 · 내용 줄 testid */
+export function selectAsisAnchor(anchor: AsisAnchor): string {
+  return anchor.kind === "group" ? `[data-testid="assign-group-${anchor.id}"]` : `[data-testid="assign-line-${anchor.id}"]`;
+}
+
+/**
+ * 보낸 마디들의 끝 - 같은 To-be 줄에 묶음 줄에서 이미 닿았으면 줄에서는 긋지 않는다(접혀 윗마디에 함께 닿는 것 포함). reached는 이미 그은 끝(열쇠 → 시작 줄 열쇠)
+ */
+function addSentEnds(ends: LinkEnd[], reached: Map<string, Set<string>>, kind: LinkKind, groupId: number, origins: readonly SentOrigin[], index: NodeIndex, shown: TobeShown) {
+  const groupKey = getAsisAnchorKey({ kind: "group", id: groupId });
+  for (const { nodeId, origin } of origins) {
+    const anchor = findTobeAnchor(nodeId, index, shown);
+    if (anchor === null) continue;
+    const key = getAnchorKey(anchor);
+    const from = reached.get(key) ?? new Set<string>();
+    const originKey = getAsisAnchorKey(origin);
+    if (from.has(groupKey) || from.has(originKey)) continue;
+    from.add(originKey);
+    reached.set(key, from);
+    ends.push({ kind, groupId, origin, anchor, depth: readAnchorDepth(anchor, index) });
+  }
 }
 
 /** 마디들의 윗마디 전부(자기는 빼고) */
@@ -169,7 +238,11 @@ export interface TobeLinkInput {
   shown: TobeShown;
   /** 어느 Tree에서든 찾는 중 - 흐림을 쉰다 */
   isSearching?: boolean;
+  /** 내용 줄을 펼친 As-is 묶음 - 그 안의 자기 대상을 가진 줄에서 선이 나간다(P8 listSentOrigins) */
+  openGroups?: ReadonlySet<number>;
 }
+
+const NO_OPEN_GROUPS: ReadonlySet<number> = new Set();
 
 export const NO_LINKS: TobeLinkView = { cursorGroupId: null, cursorKey: "", sent: new Set(), suggestRank: new Map(), bright: null, ends: [], follow: null };
 
@@ -178,7 +251,7 @@ export const NO_LINKS: TobeLinkView = { cursorGroupId: null, cursorKey: "", sent
  * 보낸 곳도 추천도 없으면(안 보낸 묶음에 추천이 꺼졌거나 · 못 받았거나 · 받는 중) 흐리지 않는다 - 추천 없이도 Tree가 그대로 쓰여야 한다(G16).
  * D13: 선은 커서 묶음 → 보낸 곳 · 추천(보낸 곳과 겹치는 추천은 실선 하나)
  */
-export function planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, pointedNodeId = null, index, shown, isSearching = false }: TobeLinkInput): TobeLinkView {
+export function planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, pointedNodeId = null, index, shown, isSearching = false, openGroups = NO_OPEN_GROUPS }: TobeLinkInput): TobeLinkView {
   if (cursorGroupId === null) return NO_LINKS;
   const sentIds = listSentNodeIds(state);
   const suggested = candidates.slice(0, SUGGEST_LINKS).map((candidate) => candidate.node_id);
@@ -189,30 +262,26 @@ export function planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pic
     if (pickedNodeId !== null) bright.add(pickedNodeId);
   }
   const ends: LinkEnd[] = [];
-  const seen = new Set<string>();
-  const addEnd = (kind: LinkKind, nodeId: number) => {
+  const reached = new Map<string, Set<string>>();
+  addSentEnds(ends, reached, "to", cursorGroupId, listSentOrigins(state, openGroups.has(cursorGroupId)), index, shown);
+  // 추천은 묶음의 것이라 묶음 줄에서 - 이미 선이 닿은 To-be 줄(보낸 곳)에는 긋지 않는다
+  const group: AsisAnchor = { kind: "group", id: cursorGroupId };
+  for (const nodeId of suggested) {
+    if (sentIds.includes(nodeId)) continue;
     const anchor = findTobeAnchor(nodeId, index, shown);
-    if (anchor === null || seen.has(getAnchorKey(anchor))) return;
-    seen.add(getAnchorKey(anchor));
-    ends.push({ kind, groupId: cursorGroupId, anchor, depth: readAnchorDepth(anchor, index) });
-  };
-  for (const nodeId of sentIds) addEnd("to", nodeId);
-  for (const nodeId of suggested) if (!sentIds.includes(nodeId)) addEnd(nodeId === pointedNodeId ? "pt" : "sug", nodeId);
+    if (anchor === null || reached.has(getAnchorKey(anchor))) continue;
+    reached.set(getAnchorKey(anchor), new Set([getAsisAnchorKey(group)]));
+    ends.push({ kind: nodeId === pointedNodeId ? "pt" : "sug", groupId: cursorGroupId, origin: group, anchor, depth: readAnchorDepth(anchor, index) });
+  }
   const follow = ends[0]?.anchor ?? null;
   return { cursorGroupId, cursorKey, sent: new Set(sentIds), suggestRank, bright, ends, follow };
 }
 
-/** 마우스를 올린 묶음의 선(회색 점선) - 커서 묶음이면 이미 그었으니 없다 */
-export function listHoverEnds(groupId: number | null, view: TobeLinkView, state: GroupState | undefined, index: NodeIndex, shown: TobeShown): LinkEnd[] {
+/** 마우스를 올린 묶음의 선(회색 점선) - 커서 묶음이면 이미 그었으니 없다. 시작 줄은 확정 선과 같은 규칙(listSentOrigins) */
+export function listHoverEnds(groupId: number | null, view: TobeLinkView, state: GroupState | undefined, index: NodeIndex, shown: TobeShown, openGroups: ReadonlySet<number> = NO_OPEN_GROUPS): LinkEnd[] {
   if (groupId === null || groupId === view.cursorGroupId) return [];
   const ends: LinkEnd[] = [];
-  const seen = new Set<string>();
-  for (const nodeId of listSentNodeIds(state)) {
-    const anchor = findTobeAnchor(nodeId, index, shown);
-    if (anchor === null || seen.has(getAnchorKey(anchor))) continue;
-    seen.add(getAnchorKey(anchor));
-    ends.push({ kind: "hov", groupId, anchor, depth: readAnchorDepth(anchor, index) });
-  }
+  addSentEnds(ends, new Map(), "hov", groupId, listSentOrigins(state, openGroups.has(groupId)), index, shown);
   return ends;
 }
 
@@ -223,8 +292,8 @@ export interface Band {
 }
 
 export interface LinkMeasure {
-  /** As-is 묶음 줄 가운데 y - 그려지지 않았으면 null */
-  origins: ReadonlyMap<number, number | null>;
+  /** As-is 시작 줄 가운데 y(getAsisAnchorKey 열쇠 - 줄에서 나가는 끝은 그 묶음 줄도 함께 잰다) - 그려지지 않았으면 null */
+  origins: ReadonlyMap<string, number | null>;
   /** 끝 줄 가운데 y(getAnchorKey 열쇠) - 그려지지 않았으면 null(아직 붙이지 않은 구간 = 아래) */
   ends: ReadonlyMap<string, number | null>;
   asis: Band;
@@ -234,6 +303,9 @@ export interface LinkMeasure {
 export interface LinkLine {
   kind: LinkKind;
   depth: LinkDepth;
+  /** 실제로 선이 나간 As-is 줄의 열쇠(줄이 그려지지 않아 묶음 줄로 옮겼으면 묶음의 것) · 닿은 To-be 줄의 열쇠 - SVG data-from · data-to */
+  from: string;
+  to: string;
   y1: number;
   y2: number;
 }
@@ -257,7 +329,10 @@ function isInBand(y: number, band: Band): "in" | "up" | "down" {
   return "in";
 }
 
-/** D13: 두 끝이 모두 화면 안일 때만 긋고, 밖으로 간 To-be 끝은 ↑ n · ↓ n으로 센다. 나가는 As-is 줄이 밖이면 긋지도 세지도 않는다 */
+/**
+ * D13: 두 끝이 모두 화면 안일 때만 긋고, 밖으로 간 To-be 끝은 ↑ n · ↓ n으로 센다(같은 To-be 줄은 한 번). 나가는 As-is 줄이 밖이면 긋지도 세지도 않는다.
+ * P8: 줄에서 나가는 끝은 그 줄이 그려지지 않았으면(묶음 내용을 접음 · 앞 줄만 보임) 묶음 줄에서 - 그렇게 옮겨 같은 두 끝이 되면 하나만
+ */
 export function planLinkPaint(ends: readonly LinkEnd[], measure: LinkMeasure): LinkPaint {
   const paint: LinkPaint = { lines: [], up: 0, down: 0, upKey: null, downKey: null, upTone: null, downTone: null };
   // 쪽마다 · 종류마다 가장 가까운 끝 - 위는 y가 가장 큰 것, 아래는 가장 작은 것(그리지 않은 끝은 맨 아래)
@@ -267,17 +342,27 @@ export function planLinkPaint(ends: readonly LinkEnd[], measure: LinkMeasure): L
     const held = nearest[side][kind];
     if (held === undefined || (side === "up" ? y > held.y : y < held.y)) nearest[side][kind] = { y, key };
   };
+  const drawn = new Set<string>();
+  const counted = new Set<string>();
   for (const end of ends) {
-    const y1 = measure.origins.get(end.groupId) ?? null;
+    let from = getAsisAnchorKey(end.origin);
+    let y1 = measure.origins.get(from) ?? null;
+    if (y1 === null && end.origin.kind === "line") {
+      from = getAsisAnchorKey({ kind: "group", id: end.groupId });
+      y1 = measure.origins.get(from) ?? null;
+    }
     if (y1 === null || isInBand(y1, measure.asis) !== "in") continue;
     const key = getAnchorKey(end.anchor);
+    if (drawn.has(`${end.kind}:${from}>${key}`)) continue;
+    drawn.add(`${end.kind}:${from}>${key}`);
     const y2 = measure.ends.get(key) ?? null;
     const where = y2 === null ? "down" : isInBand(y2, measure.tobe);
     if (where === "in" && y2 !== null) {
-      paint.lines.push({ kind: end.kind, depth: end.depth, y1, y2 });
+      paint.lines.push({ kind: end.kind, depth: end.depth, from, to: key, y1, y2 });
       continue;
     }
-    if (end.kind === "hov") continue;
+    if (end.kind === "hov" || counted.has(key)) continue;
+    counted.add(key);
     if (where === "up") {
       paint.up += 1;
       keep("up", end.kind, y2 ?? -Infinity, key);
@@ -294,7 +379,7 @@ export function planLinkPaint(ends: readonly LinkEnd[], measure: LinkMeasure): L
 }
 
 /** 선 하나 - 왼쪽 끝에서 오른쪽 끝으로 눕힌 S자(시안 drawLinks의 곡선 그대로) */
-export function buildLinkPath(line: LinkLine, width: number): string {
+export function buildLinkPath(line: Pick<LinkLine, "y1" | "y2">, width: number): string {
   const [y1, y2] = [line.y1.toFixed(1), line.y2.toFixed(1)];
   return `M0,${y1} C${(width * 0.55).toFixed(1)},${y1} ${(width * 0.45).toFixed(1)},${y2} ${width},${y2}`;
 }

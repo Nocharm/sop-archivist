@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.0.49 — 2026-12-05: Assign: an As-is line sent to its own To-be section now starts its link line at that line (the group's target stays on the group row; a folded group draws from the group row), and picking a line inside a group tones the group row down like its ancestors — 줄 하나만 따로 보낸 선은 그 줄에서, 줄을 고르면 묶음 줄은 조상 톤 (사용자 승인 2026-12-05)
 - v2.0.48 — 2026-12-05: Assign: 보낸 곳(확정) 선은 As-is → To-be로 흐르는 점선(움직임 줄이기면 실선)이고 추천 · 가리킨 추천 · 호버 선은 한 단계 낮은 톤. 끝이 하위 항목(맨 위 절 · Chapter 아래)인 선은 다른 색(청록). 하위 항목을 고르면 조상 줄은 한 단계 낮은 선택 톤. 화면 밖 ↑n/↓n도 같은 톤 규칙. 틈으로 간 선 끝을 ↑/↓로 따라갈 때 엉뚱한 줄로 가던 것 고침.
 - v2.0.47 — 2026-12-05: Assign: As-is 줄 · To-be 섹션을 고르면 접힌 자손을 끝까지 펼치고 그 줄의 내용(줄 글 · 섹션 글)을 저절로 연다 — 저절로 연 내용은 Tree마다 하나라 다음 줄을 고르면 닫힌다(→ 로 연 것은 남음, 긴 내용은 20줄 + show all). 펼치기 · 접기는 160ms 아코디언 움직임(움직임 줄이기 설정이면 없음).
 - v2.0.46 — 2026-12-05: Assign: 진행 띠에 **번호 튐 n** 거름 칩 — 누르면 번호 튐 묶음만(조상 흐리게 · "⋯ n hidden"), j/k로 그 사이를 옮긴다. 띠의 "번호 튐 n곳" 알림을 누르면 같은 거름이 켜지고 커서가 첫 번호 튐으로 간다. 줄 ⚠ 툴팁에 앞 번호 → 이 번호.

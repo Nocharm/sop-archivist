@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { AsisDocument } from "./api-assign";
 import { listGroupEntries } from "./assign-model";
-import { buildAsisTreeShape, listSelectedAncestors, planAsisRows, planFilterView, unfoldSubtree } from "./tree-model";
+import { buildAsisTreeShape, listAsisSelectedAncestors, listSelectedAncestors, planAsisRows, planFilterView, unfoldSubtree } from "./tree-model";
 
 const group = (id: number, key: string) => ({ id, key, heading_text: `Synthetic ${key}`, n_content_lines: 1, lines: [] });
 const DOCS: AsisDocument[] = [
@@ -140,6 +140,12 @@ describe("listSelectedAncestors", () => {
     expect(listSelectedAncestors(null, readParent).size).toBe(0);
     const loop = new Map<number, number>([[5, 6], [6, 5]]);
     expect([...listSelectedAncestors(5, (id) => loop.get(id))]).toEqual([6]);
+  });
+
+  it("puts the cursor group itself in the lower tone when a line inside it is picked, not when the group is (P8)", () => {
+    expect([...listAsisSelectedAncestors(3, [31], readParent)]).toEqual([3, 2, 1]);
+    expect([...listAsisSelectedAncestors(3, [], readParent)]).toEqual([2, 1]);
+    expect(listAsisSelectedAncestors(null, [31], readParent).size).toBe(0);
   });
 });
 
