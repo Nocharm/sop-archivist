@@ -192,6 +192,84 @@ describe("BottomSheet room under the trees", () => {
   });
 });
 
+/** 글쇠 하나를 init(repeat 등)과 함께 - 보낸 사건을 돌려준다(defaultPrevented를 본다) */
+async function keyWith(type: "keydown" | "keyup", code: string, keyName: string, init: KeyboardEventInit, at?: number, target: EventTarget = document.body): Promise<KeyboardEvent> {
+  const event = new KeyboardEvent(type, { key: keyName, code, bubbles: true, cancelable: true, ...init });
+  if (at !== undefined) Object.defineProperty(event, "timeStamp", { value: at });
+  await act(async () => {
+    target.dispatchEvent(event);
+  });
+  return event;
+}
+
+describe("BottomSheet key guards", () => {
+  it("ignores a held M's key repeat - the sheet stays on Match", async () => {
+    await mount();
+    await key("keydown", "KeyM", "m");
+    const repeat = await keyWith("keydown", "KeyM", "m", { repeat: true });
+
+    expect(find("assign-sheet")?.dataset.tab).toBe("match");
+    expect(repeat.defaultPrevented).toBe(true);
+  });
+
+  it("a Space repeat while held blocks the page scroll and keeps the first press time", async () => {
+    await mount();
+    await key("keydown", "Space", " ", 1000);
+    const repeat = await keyWith("keydown", "Space", " ", { repeat: true }, 1500);
+    await key("keyup", "Space", " ", 1550);
+
+    expect(repeat.defaultPrevented).toBe(true);
+    expect(find("assign-sheet")).toBeNull();
+  });
+
+  it("leaves Space to a button reached with the keyboard", async () => {
+    await mount();
+    const button = document.createElement("button");
+    document.body.appendChild(button);
+    button.focus();
+    const down = await keyWith("keydown", "Space", " ", {}, 1000, button);
+    await key("keyup", "Space", " ", 1050, button);
+
+    expect(down.defaultPrevented).toBe(false);
+    expect(find("assign-sheet")).toBeNull();
+    button.remove();
+  });
+
+  it("skips Space, M and Escape while a dialog or a menu is up", async () => {
+    await mount();
+    await key("keydown", "KeyM", "m");
+    const dialog = document.createElement("div");
+    dialog.setAttribute("aria-modal", "true");
+    document.body.appendChild(dialog);
+    const escape = await keyWith("keydown", "Escape", "Escape", {});
+    await key("keydown", "KeyM", "m");
+
+    expect(escape.defaultPrevented).toBe(false);
+    expect(find("assign-sheet")?.dataset.tab).toBe("match");
+    dialog.remove();
+
+    await key("keydown", "Escape", "Escape");
+    const menu = document.createElement("div");
+    menu.className = "menu";
+    document.body.appendChild(menu);
+    await tapSpace();
+    await key("keydown", "KeyM", "m");
+    expect(find("assign-sheet")).toBeNull();
+    menu.remove();
+  });
+
+  it("leaving the window while Space is held closes the sheet, a kept sheet stays", async () => {
+    await mount();
+    await key("keydown", "Space", " ", 1000);
+    await act(async () => window.dispatchEvent(new Event("blur")));
+    expect(find("assign-sheet")).toBeNull();
+
+    await tapSpace();
+    await act(async () => window.dispatchEvent(new Event("blur")));
+    expect(find("assign-sheet")?.dataset.state).toBe("kept");
+  });
+});
+
 describe("BottomSheet tabs", () => {
   it("Result preview shows the rows of the cursor's As-is document only, the picked group's rows strong", async () => {
     await mount();
