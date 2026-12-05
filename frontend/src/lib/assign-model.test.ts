@@ -41,6 +41,7 @@ import {
   pickAssignTarget,
   pickRecommendPage,
   getCandidateOrigin,
+  HIDDEN_WHEN_EMPTY,
   keepShownCandidates,
   listGroupEntries,
   listPendingGroupIds,
@@ -691,10 +692,32 @@ describe("unchanged chip and counts", () => {
 
     const counts = countStateFilters(entries, mixed);
 
-    expect(counts).toEqual({ all: 5, unassigned: 2, split: 2, deleted: 1, changed: 0, changedNoSummary: 0 });
+    expect(counts).toEqual({ all: 5, unassigned: 2, split: 2, deleted: 1, changed: 0, changedNoSummary: 0, breaks: 0 });
     for (const filter of STATE_FILTERS) {
       if (filter !== "all") expect(counts[filter], filter).toBe(findAsisMatches(entries, mixed, filter, null).order.length);
     }
+  });
+
+  it("filters and counts the groups the server marked with a number jump, even a group with no content", () => {
+    const jump = (prevKey: string) => ({ line_id: 1, text: "", table_index: null, prev_line_id: 2, prev_text: "", prev_key: prevKey, prev_table_index: null });
+    const groups = [
+      { id: 101, key: "15.0", heading_text: "", n_content_lines: 1, lines: [] },
+      { id: 102, key: "1", heading_text: "", n_content_lines: 1, lines: [], breaks: [jump("15.0")] },
+      { id: 103, key: "4.1", heading_text: "", n_content_lines: 1, lines: [] },
+      // 내용 줄이 없는 묶음이어도 서버가 짚었으면 번호 튐 거름에 든다(상태 거름의 수에는 들지 않는다)
+      { id: 104, key: "2", heading_text: "", n_content_lines: 0, lines: [], breaks: [jump("4.1")] },
+    ];
+    const entries = listGroupEntries([{ id: 1, doc_no: "SOP-QA-0115", version: "1", title: "", last_edit_id: null, tables: [], groups }]);
+    const mixed = states(state(101, "unassigned"), state(102, "assigned", [target(2, "group")]), state(103, "unassigned"), state(104, "empty"));
+
+    const found = findAsisMatches(entries, mixed, "breaks", null);
+    const counts = countStateFilters(entries, mixed);
+
+    expect(found.order).toEqual([102, 104]);
+    expect(counts.breaks).toBe(2);
+    expect(counts.all).toBe(3);
+    expect(HIDDEN_WHEN_EMPTY.has("breaks")).toBe(true);
+    expect(findAsisMatches(entries, mixed, "breaks", parseSearchQuery("4.1")).order).toEqual([]); // 찾기와 함께 걸린다
   });
 
   it("puts the re-judged state of untouched rows into the view", () => {

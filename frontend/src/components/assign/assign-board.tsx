@@ -389,17 +389,13 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     edit.handleResult(result, command);
   }
 
+  /** 띠의 번호 튐 알림 - 번호 튐 거름을 켜고(칩을 누른 것과 같다) 커서를 첫 번호 튐 묶음으로(P6). 찾는 글은 지운다 - 번호 튐이 모두 보이게. 견주기 창은 줄의 ⚠가 연다 */
   function openFirstBreak() {
     const group = findFirstBreakGroup(asis);
-    const entry = group === undefined ? undefined : entryById.get(group.id);
-    if (entry === undefined) return;
-    // 거름에 가려 있으면 거름을 푼다 - 그 묶음이 보여야 간다
-    if (!order.includes(entry.group.id)) {
-      setFilter("all");
-      search.setText("");
-    }
-    moveTo(entry.group.id);
-    edit.openBreak(entry.document, entry.group);
+    if (group === undefined || !entryById.has(group.id)) return;
+    setFilter("breaks");
+    search.setText("");
+    moveTo(group.id);
   }
 
   /** 다음 미배정 묶음으로 - 마지막으로 받은 상태로 고르고, 방금 보낸 것(응답 전)은 건너뛴다 */

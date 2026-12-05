@@ -114,6 +114,11 @@ export function findFirstBreakGroup(documents: readonly AsisDocument[]): AsisGro
   return undefined;
 }
 
+/** ⚠의 까닭 글 - 서버가 보낸 앞 번호 → 이 번호(prev_key · 묶음 열쇠, 화면이 번호를 다시 견주지 않는다). 여럿이면 " · "로 */
+export function formatBreakJumps(group: AsisGroup): string {
+  return (group.breaks ?? []).map((found) => `${found.prev_key} → ${group.key}`).join(" · ");
+}
+
 /** ⚠ 창의 두 줄 - 앞에 열쇠를 연 줄과 차례가 튄 줄. 표 안 줄이면 표째 도구(Not a group start)도 낸다 */
 export interface BreakSide {
   lineId: number;

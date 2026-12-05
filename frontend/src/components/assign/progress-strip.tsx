@@ -4,13 +4,13 @@
 // 보내지 못해 멈춘 쓰기가 있으면 그 까닭과 다시 시도 · 버리기를 여기에 보인다.
 "use client";
 
-import { ArrowRight, Download, Loader2, RotateCcw, SkipForward, Undo2, X } from "lucide-react";
+import { ArrowRight, Download, Loader2, RotateCcw, SkipForward, TriangleAlert, Undo2, X } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Tooltip } from "@/components/ui/tooltip";
 import type { MappingProgress } from "@/lib/api-assign";
 import { formatAssignKey } from "@/lib/assign-keys";
-import { STATE_FILTERS, type StateFilter } from "@/lib/assign-model";
+import { HIDDEN_WHEN_EMPTY, STATE_FILTERS, type StateFilter } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
 
 interface ProgressStripProps {
@@ -70,9 +70,11 @@ export function ProgressStrip({ progress, changes, filter, filterCounts, onFilte
         </span>
       </Tooltip>
       <div className="asg-fchips" role="group" aria-label={t("assign.filter.label")}>
-        {STATE_FILTERS.map((key) => (
+        {/* 번호 튐 칩은 서버가 짚은 묶음이 있을 때만(걸려 있는 동안에는 0이어도 둔다 - 풀 자리가 남게) */}
+        {STATE_FILTERS.filter((key) => !HIDDEN_WHEN_EMPTY.has(key) || filterCounts[key] > 0 || filter === key).map((key) => (
           <Tooltip key={key} label={t(`assign.filter.tip.${key}`, { n: filterCounts[key] })}>
             <button type="button" className="chip-toggle asg-fchip" aria-pressed={filter === key} data-filter={key} data-testid={`assign-filter-${key}`} onClick={() => onFilter(key)}>
+              {key === "breaks" && <TriangleAlert size={12} strokeWidth={1.5} aria-hidden />}
               {t(`assign.filter.${key}`)}
               <b className="tabular-nums">{filterCounts[key]}</b>
             </button>

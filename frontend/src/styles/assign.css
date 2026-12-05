@@ -33,9 +33,9 @@
     .asg-strip .asg-strip-count { display: inline; }
     .asg-prog-track { width: 64px; }
   }
-  /* 가장 좁은 폭(창 1200px 아래) - 드물게 쓰는 Deleted 거름 칩을 뺀다(걸려 있는 동안에는 둔다) */
+  /* 가장 좁은 폭(창 1200px 아래) - 드물게 쓰는 Deleted 거름 칩과, 띠 알림(⚠ 수)이 같은 일을 하는 번호 튐 칩을 뺀다(걸려 있는 동안에는 둔다) */
   @container (width < 1152px) {
-    .asg-fchip[data-filter="deleted"]:not([aria-pressed="true"]) { display: none; }
+    .asg-fchip:is([data-filter="deleted"], [data-filter="breaks"]):not([aria-pressed="true"]) { display: none; }
   }
   .asg-halted { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-cap); color: var(--danger-ink); }
 
