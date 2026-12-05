@@ -583,6 +583,154 @@ def test_a_group_that_disappears_takes_its_mappings_with_it(desk: Desk) -> None:
     assert [row["source_id"] for row in desk.read()["rows"]] == [desk.groups["7.4"]]
 
 
+# --- To-be 문서를 지워 보낸 곳이 사라진 묶음(Target removed, U10 · D25) ---
+
+
+def _delete_document(client: TestClient, desk: Desk, document_id: int) -> None:
+    response = client.delete(f"/api/documents/{document_id}?revision={desk.revision}", headers=OWNER)
+    assert response.status_code == 200, response.text
+
+
+def _removed(desk: Desk, headers: dict[str, str] = OWNER) -> dict[str, dict | None]:
+    by_id = {group["id"]: group["target_removed"] for group in desk.read(headers)["groups"]}
+    return {key: by_id[group_id] for key, group_id in desk.groups.items()}
+
+
+def _tobe_name(client: TestClient, desk: Desk, document_id: int) -> str:
+    documents = client.get(f"/api/bundles/{desk.bundle_id}/tobe", headers=OWNER).json()["documents"]
+    found = next(document for document in documents if document["id"] == document_id)
+    return found["doc_no"] or found["title"]
+
+
+def test_deleting_a_tobe_document_marks_the_groups_that_lost_their_target(client: TestClient, desk: Desk) -> None:
+    sop = _upload(client, desk.bundle_id, build_tobe_sop(), TOBE_SOP_FILE_NAME, "tobe")
+    tobe = client.get(f"/api/bundles/{desk.bundle_id}/tobe", headers=OWNER).json()["documents"]
+    clause = next(node["id"] for node in tobe[1]["nodes"] if node["path"] == "6.1")
+    desk.save(
+        _set([desk.group("7.4")], [desk.node("ch3")]),
+        _set([desk.group("7.5")], [desk.node("ch3"), {"kind": "node", "node_id": clause}]),  # 다른 문서의 곳이 남는다
+    )
+    name = _tobe_name(client, desk, desk.tobe_doc)
+
+    _delete_document(client, desk, desk.tobe_doc)
+    marks = _removed(desk)
+
+    assert marks["7.4"] is not None
+    assert (marks["7.4"]["document_name"], marks["7.4"]["actor"]) == (name, "qa.member")
+    assert marks["7.4"]["at"]
+    # 보낸 곳이 남은 묶음 · 처음부터 보내지 않은 묶음에는 까닭이 없다
+    assert marks["7.5"] is None and marks["(front)"] is None and marks["7.4.1"] is None
+    assert desk.states()["7.4"] == "unassigned"
+    # 기록에는 함께 지운 매핑의 As-is 대상(ID)과 문서 이름만 — 원문 글은 없다
+    event = run_in_session(lambda session: session.scalar(
+        select(BundleEvent).where(BundleEvent.bundle_id == desk.bundle_id, BundleEvent.kind == "document.delete")
+    ))
+    assert sorted(map(tuple, event.payload["removed_sources"])) == [("group", desk.groups["7.4"]), ("group", desk.groups["7.5"])]
+    assert event.payload["document_name"] == name
+    # 구성원이 아니면 묶음이 없는 것과 같다(그대로)
+    assert client.get(f"/api/bundles/{desk.bundle_id}/mappings", headers=OUTSIDER).status_code == 404
+    assert sop["side"] == "tobe"
+
+
+def test_sending_the_group_again_clears_the_mark(client: TestClient, desk: Desk) -> None:
+    sop = _upload(client, desk.bundle_id, build_tobe_sop(), TOBE_SOP_FILE_NAME, "tobe")
+    desk.save(_set([desk.group("7.4")], [desk.node("ch3")]))
+    _delete_document(client, desk, desk.tobe_doc)
+    tobe = client.get(f"/api/bundles/{desk.bundle_id}/tobe", headers=OWNER).json()["documents"]
+    clause = next(node["id"] for node in tobe[0]["nodes"] if node["path"] == "6.1")
+    assert tobe[0]["id"] == sop["id"]
+
+    write = desk.save(_set([desk.group("7.4")], [{"kind": "node", "node_id": clause}]))
+
+    # 저장 응답의 풀이도 같은 판정이다 — 화면은 다시 읽기 전에 칩을 내린다
+    assert [group["target_removed"] for group in write["groups"] if group["id"] == desk.groups["7.4"]] == [None]
+    assert _removed(desk)["7.4"] is None
+    # 지운 뒤 그 대상을 사람이 한 번 건드렸으면 옛 까닭은 끝났다 — 다시 비워도(Clear) 몇 달 전 까닭이 다시 뜨지 않는다
+    desk.save({"op": "clear", "sources": [desk.group("7.4")]})
+    assert desk.states()["7.4"] == "unassigned" and _removed(desk)["7.4"] is None
+
+
+def test_a_document_wide_target_sent_again_then_cleared_marks_no_other_group(client: TestClient, desk: Desk) -> None:
+    sop = _upload(client, desk.bundle_id, build_tobe_sop(), TOBE_SOP_FILE_NAME, "tobe")
+    asis_doc = {"kind": "document", "id": desk.asis_doc}
+    desk.save(_set([asis_doc], [desk.node("ch1")]), _set([desk.group("7.4")], [desk.node("ch3")]))
+    _delete_document(client, desk, desk.tobe_doc)
+    tobe = client.get(f"/api/bundles/{desk.bundle_id}/tobe", headers=OWNER).json()["documents"]
+    clause = next(node["id"] for node in tobe[0]["nodes"] if node["path"] == "6.1")
+    assert tobe[0]["id"] == sop["id"] and all(mark is not None for mark in _removed(desk).values())
+
+    desk.save(_set([asis_doc], [{"kind": "node", "node_id": clause}]))
+    desk.save({"op": "clear", "sources": [asis_doc]})
+    marks = _removed(desk)
+
+    # 건드린 열쇠(문서째)만 끝난다 — 문서째로 물려받던 묶음들에는 옛 까닭이 붙지 않고, 손대지 않은 7.4 자신의 행은 그대로 까닭이다
+    assert set(desk.states().values()) == {"unassigned"}
+    assert marks["7.4"] is not None
+    assert all(mark is None for key, mark in marks.items() if key != "7.4")
+
+
+def test_a_save_on_another_group_after_the_delete_leaves_the_mark(client: TestClient, desk: Desk) -> None:
+    sop = _upload(client, desk.bundle_id, build_tobe_sop(), TOBE_SOP_FILE_NAME, "tobe")
+    desk.save(_set([desk.group("7.4")], [desk.node("ch3")]))
+    _delete_document(client, desk, desk.tobe_doc)
+    clause = next(
+        node["id"] for node in client.get(f"/api/bundles/{desk.bundle_id}/tobe", headers=OWNER).json()["documents"][0]["nodes"]
+        if node["path"] == "6.1"
+    )
+
+    desk.save(_set([desk.group("7.5")], [{"kind": "node", "node_id": clause}]))
+
+    # 지우기만 있고 그 대상은 손댄 적이 없다 — 다른 묶음의 저장은 까닭을 끝내지 않는다
+    assert _removed(desk)["7.4"] is not None and sop["side"] == "tobe"
+
+
+def test_a_document_wide_or_line_target_lost_marks_the_groups_still_to_do(client: TestClient, desk: Desk) -> None:
+    sop = _upload(client, desk.bundle_id, build_tobe_sop(), TOBE_SOP_FILE_NAME, "tobe")
+    tobe = client.get(f"/api/bundles/{desk.bundle_id}/tobe", headers=OWNER).json()["documents"]
+    clause = next(node["id"] for node in tobe[1]["nodes"] if node["path"] == "6.1")
+    desk.save(
+        _set([{"kind": "document", "id": desk.asis_doc}], [desk.node("ch1")]),
+        _set([desk.group("7.5")], [{"kind": "node", "node_id": clause}]),
+        # 줄만 보낸 묶음(나머지 줄은 문서째 행을 물려받는다)
+        _set([{"kind": "line", "id": desk.lines["7.4.1"][0]}], [desk.node("ch3")]),
+    )
+
+    _delete_document(client, desk, desk.tobe_doc)
+    marks, states = _removed(desk), desk.states()
+
+    # 문서째 행이 사라져 할 일로 돌아간 묶음에는 까닭, 제 곳이 남은 7.5에는 없다
+    assert states["7.4"] == "unassigned" and marks["7.4"] is not None
+    assert states["7.5"] == "assigned" and marks["7.5"] is None
+    assert marks["7.4.1"] is not None  # 줄의 곳과 물려받던 곳이 함께 사라졌다
+    assert sop["side"] == "tobe"
+
+
+def test_deleting_an_asis_document_leaves_no_mark(client: TestClient, desk: Desk) -> None:
+    other = _upload(client, desk.bundle_id, CASES["S_INTERLEAVED"](), "SYNTHETIC_SOP-QA-0102 interleaved.docx", "asis")
+    desk.save(_set([{"kind": "document", "id": desk.asis_doc}], [desk.node("ch1")]))
+
+    _delete_document(client, desk, desk.asis_doc)
+
+    groups = desk.read()["groups"]
+    assert groups and all(group["document_id"] == other["id"] and group["target_removed"] is None for group in groups)
+    event = run_in_session(lambda session: session.scalar(
+        select(BundleEvent).where(BundleEvent.bundle_id == desk.bundle_id, BundleEvent.kind == "document.delete")
+    ))
+    assert "removed_sources" not in event.payload
+
+
+def test_a_mark_does_not_leak_into_another_bundle(client: TestClient, desk: Desk) -> None:
+    other = Desk(client)
+    desk.save(_set([desk.group("7.4")], [desk.node("ch3")]))
+    other.save(_set([other.group("7.4")], [other.node("ch3")]))
+
+    _delete_document(client, desk, desk.tobe_doc)
+
+    assert _removed(desk)["7.4"] is not None
+    assert all(mark is None for mark in _removed(other).values())
+    assert other.states()["7.4"] == "assigned"
+
+
 def test_bundle_list_and_overview_carry_the_progress(client: TestClient, desk: Desk) -> None:
     desk.save(_set([desk.group("7.4"), desk.group("7.5")], [desk.node("ch3")]))
     desk.save(_set([{"kind": "line", "id": desk.lines["7.4.1"][0]}], [{"kind": "na"}]))

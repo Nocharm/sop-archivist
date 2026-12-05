@@ -43,6 +43,8 @@ from app.sop.mapping_rules import (
     SourceKey,
     SourceRef,
     Target,
+    TargetRemoval,
+    find_target_removal,
     index_rows,
     read_group_state,
     resolve_targets,
@@ -68,6 +70,9 @@ from app.sop.unchanged_rules import OVERRIDE_CHANGED, STATE_SAME
 READY_STATUS = "ready"
 EVENT_SAVE = "mappings.save"
 EVENT_UNDO = "mappings.undo"
+# 문서 지우기 기록(documents.delete_document가 남긴다) — To-be 문서면 함께 지운 매핑의 As-is 대상을 `removed_sources`에 싣는다(D25)
+EVENT_DOCUMENT_DELETE = "document.delete"
+MAX_IN_PARAMS = 1000  # 한 IN 질의에 늘어놓는 id 수 — 지운 기록의 줄 id가 많아도 질의 매개변수 상한(sqlite · postgres) 아래로 나눠 묻는다
 LEVEL_LINE = "line"  # 1단계에서는 대상으로 받지 않는 마디 수준(2단계가 연다)
 MAX_OPS = 10  # 한 저장의 op 수 — 화면은 누른 한 번에 op 하나를 보낸다(대상 수와 곱해도 질의 매개변수 상한 아래)
 MAX_SOURCES = 2000  # op 하나의 As-is 대상 수 — 여러 개 고르기의 상한(최악 묶음의 번호 묶음 1,300개를 한 번에 고를 수 있게)
@@ -212,11 +217,20 @@ class MappingRowOut(BaseModel):
     unchanged: UnchangedOut | None = None
 
 
+class TargetRemovedOut(BaseModel):
+    """보낸 곳의 To-be 문서가 지워져 할 일로 돌아온 까닭(D25) — 어느 문서를 언제 누가 지웠나. 판정은 mapping_rules.find_target_removal."""
+
+    document_name: str  # 지울 때의 문서 번호(없으면 제목 · 파일 이름) — 문서 행은 이미 없다
+    at: KstDatetime
+    actor: str  # 지운 사람의 로그인 ID
+
+
 class GroupStateOut(BaseModel):
     """번호 묶음 하나의 풀이 — 화면은 이 값을 그린다(다시 풀지 않는다).
 
     targets는 묶음 머리의 대상(묶음 자신의 행, 없으면 문서의 행). line_targets는 그 묶음 안에 줄 자신의 행이 있을 때만 싣는
-    내용 줄마다의 풀이다 — 없으면 모든 내용 줄이 targets와 같다.
+    내용 줄마다의 풀이다 — 없으면 모든 내용 줄이 targets와 같다. target_removed는 보낸 곳의 To-be 문서가 지워져 할 일로 돌아온
+    묶음에만 있다(새로 보내면 사라진다).
     """
 
     id: int
@@ -224,6 +238,7 @@ class GroupStateOut(BaseModel):
     state: str  # unassigned | assigned | split | partial | empty
     targets: list[TargetOut]
     line_targets: dict[int, list[TargetOut]] | None = None
+    target_removed: TargetRemovedOut | None = None
 
 
 class DocumentTargetsOut(BaseModel):
@@ -387,14 +402,85 @@ async def _load_group_views(
     return views
 
 
-def _build_group_out(view: _GroupView) -> GroupStateOut:
+def _build_group_out(view: _GroupView, removal: TargetRemoval | None = None) -> GroupStateOut:
     return GroupStateOut(
         id=view.id, document_id=view.document_id, state=view.state, targets=_build_targets_out(view.targets),
         line_targets=(
             None if view.line_targets is None
             else {line_id: _build_targets_out(targets) for line_id, targets in view.line_targets.items()}
         ),
+        target_removed=(
+            None if removal is None
+            else TargetRemovedOut(document_name=removal.document_name, at=removal.at, actor=removal.actor)
+        ),
     )
+
+
+async def _load_target_removals(session: AsyncSession, bundle_id: int) -> tuple[list[TargetRemoval], dict[SourceKey, int]]:
+    """그 묶음에서 To-be 문서를 지우며 매핑을 함께 지운 기록(오래된 것부터)과, 첫 지우기 뒤 매핑 쓰기(저장 · 되돌리기)가 대상마다 남긴
+    마지막 기록 id — 묶음의 기록만 읽는다(bundle_id 색인). 지우기 기록이 없으면 매핑 쓰기 기록은 읽지 않는다."""
+    events = await session.execute(
+        select(BundleEvent.id, BundleEvent.at, BundleEvent.actor, BundleEvent.payload)
+        .where(BundleEvent.bundle_id == bundle_id, BundleEvent.kind == EVENT_DOCUMENT_DELETE)
+        .order_by(BundleEvent.id)
+    )
+    removals = [
+        TargetRemoval(
+            event_id=event_id, keys=frozenset((kind, source_id) for kind, source_id in payload["removed_sources"]),
+            document_name=payload.get("document_name", ""), at=at, actor=actor,
+        )
+        for event_id, at, actor, payload in events
+        if payload.get("removed_sources")
+    ]
+    touched: dict[SourceKey, int] = {}
+    if not removals:
+        return removals, touched
+    writes = await session.execute(
+        select(BundleEvent.id, BundleEvent.payload)
+        .where(
+            BundleEvent.bundle_id == bundle_id, BundleEvent.kind.in_((EVENT_SAVE, EVENT_UNDO)),
+            BundleEvent.id > removals[0].event_id,
+        )
+        .order_by(BundleEvent.id)
+    )
+    for event_id, payload in writes:
+        for kind, source_id in payload.get("sources", ()):
+            touched[(kind, source_id)] = event_id
+    return removals, touched
+
+
+async def _find_target_removals(
+    session: AsyncSession, bundle_id: int, views: Sequence[_GroupView], rows: Sequence[Mapping]
+) -> dict[int, TargetRemoval]:
+    """묶음마다 Target removed 까닭(D25) — 판정은 find_target_removal 하나. 묶음에 닿는 대상은 그 묶음 · 그 문서 · 지운 기록에 있는 그 안 줄."""
+    if not views:
+        return {}
+    removals, touched = await _load_target_removals(session, bundle_id)
+    if not removals:
+        return {}
+    by_source = index_rows(rows)
+    line_ids = sorted({
+        source_id for removal in removals for kind, source_id in removal.keys
+        if kind == SOURCE_LINE and not by_source.get((kind, source_id)) and touched.get((kind, source_id), 0) < removal.event_id
+    })
+    lines_of: dict[int, list[int]] = {}
+    for start in range(0, len(line_ids), MAX_IN_PARAMS):
+        found = await session.execute(
+            select(AsisLine.id, AsisLine.group_id)
+            .where(AsisLine.id.in_(line_ids[start:start + MAX_IN_PARAMS]), AsisLine.group_id.is_not(None))
+        )
+        for line_id, group_id in found:
+            lines_of.setdefault(group_id, []).append(line_id)
+    marks: dict[int, TargetRemoval] = {}
+    for view in views:
+        keys = [
+            (SOURCE_GROUP, view.id), (SOURCE_DOCUMENT, view.document_id),
+            *((SOURCE_LINE, line_id) for line_id in lines_of.get(view.id, ())),
+        ]
+        removal = find_target_removal(keys, view.state, removals, touched, by_source)
+        if removal is not None:
+            marks[view.id] = removal
+    return marks
 
 
 def _count_progress(views: Iterable[_GroupView]) -> ProgressOut:
@@ -450,10 +536,11 @@ async def load_bundle_mappings(session: AsyncSession, bundle: Bundle) -> Mapping
     rows = await _load_rows(session, [bundle.id])
     views = await _load_group_views(session, {bundle.id: bundle.output_lang}, rows)
     states = await judge_rows(session, bundle.id, bundle.output_lang, rows, rows)
+    removals = await _find_target_removals(session, bundle.id, views, rows)
     return MappingsOut(
         revision=bundle.revision, rows=[_build_row_out(row, states) for row in rows],
         documents=await _load_document_targets(session, bundle.id, rows),
-        groups=[_build_group_out(view) for view in views], progress=_count_progress(views),
+        groups=[_build_group_out(view, removals.get(view.id)) for view in views], progress=_count_progress(views),
         axis_undecided_asis=await count_undecided_asis(session, bundle.id),
         unnamed_icons=await count_unnamed_icons(session, bundle),
     )
@@ -707,11 +794,12 @@ async def _build_write_out(
     deleted = sorted(set(before_by_id) - after_ids)
     judged = await _list_rows_in_scope(session, rows, document_ids, group_ids)
     states = await judge_rows(session, bundle.id, bundle.output_lang, rows, judged)
+    removals = await _find_target_removals(session, bundle.id, views, rows)
     return MappingWriteOut(
         revision=bundle.revision, changed=bool(changed or deleted),
         rows_changed=[_build_row_out(row, states) for row in changed], rows_deleted=deleted,
         documents=await _load_document_targets(session, bundle.id, rows, document_ids=document_ids),
-        groups=[_build_group_out(view) for view in views],
+        groups=[_build_group_out(view, removals.get(view.id)) for view in views],
         unchanged={
             row.id: state.to_out(row.unchanged_override) if (state := states.get(row.id)) is not None else None
             for row in judged
@@ -996,10 +1084,11 @@ async def count_document_mappings(session: AsyncSession, document: Document) -> 
     ) or 0
 
 
-async def delete_document_mappings(session: AsyncSession, document: Document) -> None:
+async def delete_document_mappings(session: AsyncSession, document: Document) -> set[SourceKey]:
     """문서를 지우기 전에 그 문서를 가리키는 매핑과 사람이 지움 표시(SeedClear)를 지운다 — As-is 쪽 대상은 FK가 아니라 DB가 따라 지우지 않는다.
 
     지운 행이 닿던 번호 묶음의 예시도 새로 고친다(To-be 문서를 지우면 그 마디로 간 묶음, As-is 문서면 그 문서의 묶음).
+    지운 행의 As-is 대상을 돌려준다 — To-be 문서면 지우기 기록이 Target removed 까닭(D25)의 재료로 싣는다.
     """
     keys = {
         (row.source_kind, row.source_id)
@@ -1017,6 +1106,7 @@ async def delete_document_mappings(session: AsyncSession, document: Document) ->
     if keys:
         await session.flush()
         await _refresh_touched_examples(session, document.bundle_id, keys)
+    return keys
 
 
 async def delete_source_mappings(session: AsyncSession, kind: str, source_ids: Collection[int]) -> None:

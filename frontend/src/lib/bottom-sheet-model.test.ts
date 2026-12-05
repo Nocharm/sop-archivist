@@ -225,6 +225,13 @@ describe("buildMatchRows", () => {
     expect(rows.map((item) => item.needsSummary)).toEqual([false, false, true]);
   });
 
+  it("carries the server's Target removed reason as it is (D25)", () => {
+    const removal = { document_name: "WI-QA-0202", at: "2026-12-04T09:00:00+09:00", actor: "qa.member" };
+    const withRemoved = new Map(groups).set(72, { ...state(72, "unassigned"), target_removed: removal });
+
+    expect(buildMatchRows(ENTRIES, 1, withRemoved, INDEX, new Set()).map((item) => item.removal)).toEqual([null, removal, null]);
+  });
+
   it("lists nothing for a document with no groups", () => {
     expect(buildMatchRows(ENTRIES, null, groups, INDEX, new Set())).toEqual([]);
     expect(listDocumentGroupIds(ENTRIES, 2)).toEqual(new Set([81]));
