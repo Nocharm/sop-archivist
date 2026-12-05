@@ -80,6 +80,7 @@ export function TobePreviewPane({ target, paint, fromKey, repeating, isSingle, o
           docId={paint.documentId}
           follow={{ places: places.data.places, numbers: places.data.numbers, pickedIds: paint.strongIds, softIds: paint.softIds, leadId: paint.leadId, repeating }}
           renderHead={({ isMissed }) => renderHead(isMissed)}
+          shelf="tobe"
           testId="assign-preview-tobe-original"
         />
       )}

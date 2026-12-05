@@ -16,7 +16,7 @@ import { isFollowMissed, pickFollowTarget } from "@/lib/original-page-model";
 import type { OriginalPlace } from "@/lib/original-place-model";
 import { saveBlob } from "@/lib/save-file";
 import { useOriginalFollow } from "@/lib/use-original-follow";
-import { useOriginalRender } from "@/lib/use-original-render";
+import { useOriginalRender, type RenderShelf } from "@/lib/use-original-render";
 
 /** 따라가기 - 원본에서 찾을 줄들과 그 번호, 고른 줄들. 값은 모두 서버가 줄마다 보낸 것(/asis)이다 */
 export interface OriginalFollow {
@@ -40,6 +40,8 @@ export interface OriginalViewProps {
   follow?: OriginalFollow;
   /** 판 머리(Preview의 30px 머리) - 원본에서 자리를 못 찾았는지를 받아 그 자리에 흐린 표시를 한다. 주면 칸 위 알림 줄은 없다 */
   renderHead?: (state: { isMissed: boolean }) => ReactNode;
+  /** 그려 둔 원본을 둘 선반(lib/use-original-render RenderShelf) - Preview의 To-be 판만 "tobe" */
+  shelf?: RenderShelf;
   testId: string;
 }
 
@@ -47,9 +49,9 @@ const NO_PLACES: readonly OriginalPlace[] = [];
 const NO_NUMBERS: ReadonlyMap<number, string | null> = new Map();
 const NO_IDS: readonly number[] = [];
 
-export function OriginalView({ docId, follow, renderHead, testId }: OriginalViewProps) {
+export function OriginalView({ docId, follow, renderHead, shelf = "asis", testId }: OriginalViewProps) {
   const { t } = useI18n();
-  const { state, host, marks, pageCount, unnumbered, renderedDocId, drawn, retry } = useOriginalRender(docId, follow?.places ?? NO_PLACES, follow?.numbers ?? NO_NUMBERS);
+  const { state, host, marks, pageCount, unnumbered, renderedDocId, drawn, retry } = useOriginalRender(docId, follow?.places ?? NO_PLACES, follow?.numbers ?? NO_NUMBERS, shelf);
   const scroller = useRef<HTMLDivElement | null>(null);
   const target = pickFollowTarget({ renderedDocId, docId, pickedIds: follow?.pickedIds ?? NO_IDS, marks, softIds: follow?.softIds, leadId: follow?.leadId });
   const { page } = useOriginalFollow({ host, scroller, target, repeating: follow?.repeating ?? false, renderedDocId, drawn, pageCount });
