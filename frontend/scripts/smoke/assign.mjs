@@ -31,6 +31,16 @@ const EDIT_FILES = ["SYNTHETIC_asis_messy_groups.docx"];
 const ORIGINAL_T = 60000;
 
 const json = async (response) => response.json();
+/** 미룬 글(useDeferredValue)로 그리는 값 - isDone이 설 때까지(최대 T) 다시 읽고 마지막 값을 돌려준다. 단언은 부르는 쪽의 check가 그대로 한다 */
+async function readUntil(read, isDone) {
+  const end = Date.now() + T;
+  let value = await read();
+  while (!isDone(value) && Date.now() < end) {
+    await new Promise((done) => setTimeout(done, 100));
+    value = await read();
+  }
+  return value;
+}
 /** 빈 글자를 모두 뺀 글 - 줄 글(번호 포함)과 원본 문단의 글을 견준다 */
 const squash = (text) => text.replace(/\s+/g, "");
 /** 원본 칸의 종이에서 칠해진 문단 · 칸의 글(그림자 뿌리 안) */
@@ -338,13 +348,22 @@ export async function run() {
     check("/ puts the cursor in the one find bar", await input.evaluate((el) => el === document.activeElement));
     await page.keyboard.type(key);
     await page.locator('[data-testid="assign-search-counts"]').waitFor({ timeout: T });
-    const exact = Number(await page.locator('[data-testid="assign-search-exact"]').getAttribute("data-count"));
-    check("a group number is found as Exact and painted strongly", exact >= 1 && (await page.locator('.asg-group mark.tree-mark[data-kind="exact"]').count()) >= 1, JSON.stringify({ key, exact }));
+    // 수 · 칠 · 틈은 미룬 글로 그려진다 - 친 글 전부가 걸릴 때까지 다시 읽는다
     const gaps = page.locator('[data-testid^="assign-asis-gap-"], [data-testid^="assign-tobe-gap-"]');
-    check("the rows that do not match fold into ⋯ n hidden rows", (await gaps.count()) >= 1);
+    const found = await readUntil(
+      async () => ({
+        exact: Number(await page.locator('[data-testid="assign-search-exact"]').getAttribute("data-count")),
+        painted: await page.locator('.asg-group mark.tree-mark[data-kind="exact"]').count(),
+        gaps: await gaps.count(),
+      }),
+      (value) => value.exact >= 1 && value.painted >= 1 && value.gaps >= 1,
+    );
+    check("a group number is found as Exact and painted strongly", found.exact >= 1 && found.painted >= 1, JSON.stringify({ key, ...found }));
+    check("the rows that do not match fold into ⋯ n hidden rows", found.gaps >= 1);
     await input.press("Enter");
     await page.locator(".asg-group[data-cursor]").waitFor({ timeout: T });
-    check("Enter moves the cursor to the first Exact hit", (await page.locator(".asg-group[data-cursor]").getAttribute("data-tone")) === "match");
+    const cursorTone = await readUntil(() => page.locator(".asg-group[data-cursor]").getAttribute("data-tone"), (tone) => tone === "match");
+    check("Enter moves the cursor to the first Exact hit", cursorTone === "match");
 
     const firstGap = gaps.first();
     const gapId = await firstGap.getAttribute("data-testid");
@@ -354,7 +373,8 @@ export async function run() {
 
     await input.focus();
     await input.press("Escape");
-    check("Esc clears the find bar and the Trees show every row again", (await input.inputValue()) === "" && (await gaps.count()) === 0);
+    const gapsLeft = await readUntil(() => gaps.count(), (count) => count === 0);
+    check("Esc clears the find bar and the Trees show every row again", (await input.inputValue()) === "" && gapsLeft === 0);
 
     await page.locator('[data-testid="assign-filter-unassigned"]').click();
     check("a filter chip shows its pill in the find bar", await page.locator('[data-testid="assign-search-filter"]').isVisible());
