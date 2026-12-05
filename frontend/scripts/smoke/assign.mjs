@@ -3,7 +3,8 @@
 // a line of its own (Split), a whole document (inherited chips), filters and the one find bar (filtered view with gap rows), section suggestions (1 sends, Prev after the group before),
 // unchanged (Same text / Changed chips, Compare, Mark as unchanged), a save that follows someone else's change,
 // and the As-is edit tools (a break chip → Not a group start, a Shift range of lines → Move to group → Ctrl+Z),
-// and the bottom sheet (Space tap / hold → Result preview of the cursor's document, M → Match, Esc).
+// and the bottom sheet (Space tap / hold → Result preview of the cursor's document, M → Match, Esc),
+// and the hover links hv1~hv8 (a row, a section, a chip, a card, a sheet row or a paragraph points at what it is joined to; tooltips; the edge count).
 // "assign:ai …" runs only when the backend has the AI section rank on (AI_ENABLED + AI_SECTION_RANK_ENABLED against the fake AI,
 // frontend/scripts/fake-ai-server.mjs) - with the rank off it prints a skip line and checks nothing.
 // Run through ../pw-smoke-sop.mjs (ONLY="assign:"). Saving bumps the bundle revision, so every step makes its own bundle from the seed's synthetic
@@ -129,6 +130,24 @@ async function openAssign(page, bundleId) {
   await page.goto(`${BASE}/bundles/${bundleId}/assign`);
   await wait(page, "assign-board");
   await page.locator('[data-testid^="assign-group-"]').first().waitFor({ timeout: T });
+}
+
+/** 호버 연결(U9): 짚힌 줄 · 행 - 0.12초 머문 뒤 data-linked가 선다 */
+const linkedOf = (page, testId) => page.locator(`[data-testid="${testId}"][data-linked]`);
+const hoverRow = (page, groupId) => page.locator(`[data-testid="assign-group-${groupId}"] .tree-tx`).hover();
+/** 판 밖(상단 막대 왼쪽 위)으로 - 짚기가 풀린다 */
+const leaveBoard = (page) => page.mouse.move(0, 0);
+/** 첫 칩이 보낸 곳인 묶음과 그 칩이 짚는 섹션(data-hv의 첫 id) */
+async function pickSentGroup(page) {
+  const chip = page.locator('[data-testid^="assign-group-"][data-testid$="-chip"][data-tone="node"][data-hv]').first();
+  await chip.waitFor({ timeout: T });
+  return { chip, groupId: Number((await chip.getAttribute("data-testid")).split("-")[2]), nodeId: Number((await chip.getAttribute("data-hv")).slice(2).split(",")[0]) };
+}
+/** 그 묶음과 같은 As-is 문서의 다른 묶음 - 커서를 두면 시트 · Preview가 그 문서를 보인다 */
+async function findSibling(page, bundleId, groupId) {
+  const documents = (await json(await callApi(page, "GET", `/bundles/${bundleId}/asis`))).documents;
+  const document = documents.find((item) => item.groups.some((group) => group.id === groupId));
+  return { group: document.groups.find((group) => group.id === groupId), other: document.groups.find((group) => group.id !== groupId) };
 }
 
 export async function run() {
@@ -879,6 +898,199 @@ export async function run() {
       },
       { asisFiles: RECOMMEND_FILES },
     );
+  });
+
+  // 호버 연결(U9 · D24, 시안 3-8 hv1~hv8): 읽기만 한다 - 시드 영어 묶음의 데모 매핑을 쓰고(시드 지문을 바꾸지 않는다), 추천(hv4)만 제 묶음을 만든다.
+  // 0.12초 머문 뒤 짚힌 줄 · 행 · 문단에 data-linked가 서고, 짚은 줄 자신에는 서지 않는다
+  await runStep("assign: hover links hv1 - an As-is row points at its section, its Preview paragraphs and its sheet rows", {}, async ({ page, takeShot }) => {
+    await openAssign(page, enBundleId);
+    const { groupId, nodeId } = await pickSentGroup(page);
+    const { other } = await findSibling(page, enBundleId, groupId);
+    await clickGroup(page, other.id);
+    await hoverRow(page, groupId);
+    await linkedOf(page, `assign-node-${nodeId}`).waitFor({ state: "attached", timeout: T });
+    check("hovering an As-is row points at the section it went to, not at the row itself", (await linkedOf(page, `assign-group-${groupId}`).count()) === 0);
+
+    await leaveBoard(page);
+    await page.keyboard.press("Space");
+    await page.locator('[data-testid="assign-sheet-result-sheet"] tbody tr').first().waitFor({ timeout: T });
+    await hoverRow(page, groupId);
+    await page.locator('[data-testid^="assign-sheet-result-row-"][data-linked]').first().waitFor({ state: "attached", timeout: T });
+    const preview = await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
+    const want = preview.sheets[0].rows.filter((row) => row.meta !== null && row.meta.group_id === groupId).length;
+    check("its Result preview rows are marked", (await page.locator('[data-testid^="assign-sheet-result-row-"][data-linked]').count()) === want, String(want));
+    await page.keyboard.press("m");
+    await wait(page, "assign-sheet-match");
+    await leaveBoard(page);
+    await hoverRow(page, groupId);
+    await linkedOf(page, `assign-sheet-match-${groupId}`).waitFor({ state: "attached", timeout: T });
+    check("its Match row is marked", true);
+    await page.keyboard.press("Escape");
+
+    await page.keyboard.press("o");
+    await page.locator('[data-testid="assign-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
+    await leaveBoard(page);
+    await hoverRow(page, groupId);
+    await page.locator('[data-testid="assign-original"] .is-ov-linked').first().waitFor({ state: "attached", timeout: T });
+    check("its paragraphs on the Preview paper are marked", (await page.locator('[data-testid="assign-original"] .is-ov-linked').count()) >= 1);
+    await takeShot("assign-hover-links.png");
+    await leaveBoard(page);
+    await page.waitForFunction(() => document.querySelector("[data-linked]") === null, null, { timeout: T });
+    check("leaving lets go of every mark", true);
+  });
+
+  await runStep("assign: hover links hv2 - a To-be section points at the As-is groups sent there and its count says from which", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    const { groupId, nodeId } = await pickSentGroup(page);
+    const { group } = await findSibling(page, enBundleId, groupId);
+    await page.locator(`[data-testid="assign-node-${nodeId}"] .tree-tx`).hover();
+    await linkedOf(page, `assign-group-${groupId}`).waitFor({ state: "attached", timeout: T });
+    check("hovering a section points at the As-is group sent there, not at the section itself", (await linkedOf(page, `assign-node-${nodeId}`).count()) === 0);
+    const count = page.locator(`[data-testid="assign-node-${nodeId}-count"]`);
+    const tip = (await count.getAttribute("data-tip")) ?? "";
+    check("the count's tooltip lists the As-is numbers sent there", tip.includes("from") && tip.includes(group.key), tip);
+    await count.hover();
+    await wait(page, "paper-tip");
+    check("hovering the count shows it", (await getText(page, "paper-tip")).includes(group.key));
+  });
+
+  await runStep("assign: hover links hv3 - a sent-to chip spells the whole path and points at its section, so does the SENT TO card", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    const { groupId, nodeId, chip } = await pickSentGroup(page);
+    const tobe = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/tobe`))).documents;
+    const doc = tobe.find((item) => item.nodes.some((node) => node.id === nodeId));
+    const tip = (await chip.getAttribute("data-tip")) ?? "";
+    check("the chip's tooltip is the whole path from its To-be document, in English", tip.startsWith("Sent to ") && tip.includes(doc.doc_no || doc.title) && tip.includes(" › "), tip);
+    await chip.hover();
+    await linkedOf(page, `assign-node-${nodeId}`).waitFor({ state: "attached", timeout: T });
+    await wait(page, "paper-tip");
+    check("hovering the chip shows the path and points at its section", (await getText(page, "paper-tip")).startsWith("Sent to "));
+    await leaveBoard(page);
+    await clickGroup(page, groupId);
+    const card = page.locator('[data-testid^="assign-target-"][data-hv]').first();
+    await card.waitFor({ timeout: T });
+    const cardNode = (await card.getAttribute("data-hv")).slice(2);
+    await card.hover();
+    await linkedOf(page, `assign-node-${cardNode}`).waitFor({ state: "attached", timeout: T });
+    check("hovering a SENT TO card points at its section", true);
+  });
+
+  await runStep("assign: hover links hv4 - a suggestion card points at its section in the To-be Tree without picking it", {}, async ({ page }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups }) => {
+        await openAssign(page, bundleId);
+        await clickGroup(page, groups["7.1"].id);
+        const card = page.locator('[data-testid="assign-recommend-1"][data-node]');
+        await card.waitFor({ timeout: T });
+        const nodeId = await card.getAttribute("data-node");
+        await card.hover();
+        await linkedOf(page, `assign-node-${nodeId}`).waitFor({ state: "attached", timeout: T });
+        check("hovering a suggestion points at its section and does not arm it", (await page.locator('[data-testid^="assign-recommend-"][data-armed]').count()) === 0);
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
+  await runStep("assign: hover links hv5 - a sheet row points at its As-is row", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    const { groupId } = await pickSentGroup(page);
+    const { other } = await findSibling(page, enBundleId, groupId);
+    await clickGroup(page, other.id);
+    await page.keyboard.press("m");
+    await wait(page, "assign-sheet-match");
+    await page.locator(`[data-testid="assign-sheet-match-${groupId}"] td[rowspan]`).hover();
+    await linkedOf(page, `assign-group-${groupId}`).waitFor({ state: "attached", timeout: T });
+    check("hovering a Match row points at its As-is row", (await linkedOf(page, `assign-sheet-match-${groupId}`).count()) === 0);
+    await page.keyboard.press("Space");
+    const row = page.locator(`[data-testid^="assign-sheet-result-row-"][data-hv="g:${groupId}"]`).first();
+    await row.waitFor({ timeout: T });
+    await leaveBoard(page);
+    await page.waitForFunction((id) => document.querySelector(`[data-testid="assign-group-${id}"][data-linked]`) === null, groupId, { timeout: T });
+    await row.hover();
+    await linkedOf(page, `assign-group-${groupId}`).waitFor({ state: "attached", timeout: T });
+    check("hovering a Result preview row points at its As-is row", true);
+    await page.keyboard.press("Escape");
+  });
+
+  await runStep("assign: hover links hv6 - a paragraph on the Preview paper points at its group and a click moves the cursor there", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    const { groupId } = await pickSentGroup(page);
+    const { other, group } = await findSibling(page, enBundleId, groupId);
+    await clickGroup(page, other.id);
+    await page.keyboard.press("o");
+    await page.locator('[data-testid="assign-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
+    const paragraph = page.locator(group.lines.map((line) => `[data-testid="assign-original"] [data-hv="l:${line.id}"]`).join(", ")).first();
+    await paragraph.waitFor({ state: "attached", timeout: T });
+    await paragraph.hover();
+    await linkedOf(page, `assign-group-${groupId}`).waitFor({ state: "attached", timeout: T });
+    check("hovering a paragraph points at its As-is group", true);
+    await paragraph.click();
+    await page.locator(`[data-testid="assign-group-${groupId}"][data-cursor]`).waitFor({ timeout: T });
+    check("a click on the paragraph moves the cursor to its group", (await cursorId(page)) === groupId);
+  });
+
+  await runStep("assign: hover links hv7 - status chips carry their to-do as an English tooltip", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    const todo = { split: "Lines of this group go to different sections.", deleted: "Marked as deleted — the Excel row says Deleted." };
+    for (const [tone, text] of Object.entries(todo)) {
+      const head = page.locator(`[data-testid^="assign-group-"][data-testid$="-chip"][data-tone="${tone}"]`).first();
+      if ((await head.count()) > 0) {
+        check(`the ${tone} chip carries its to-do`, (await head.getAttribute("data-tip")) === text, await head.getAttribute("data-tip"));
+        continue;
+      }
+      // 첫 칩이 아니면 +n 팝오버의 그 칩 옆에 같은 글
+      const row = page.locator(`[data-testid^="assign-group-"][data-testid$="-chip"][data-tones~="${tone}"]`).first();
+      const id = (await row.getAttribute("data-testid")).split("-")[2];
+      await page.locator(`[data-testid="assign-group-${id}-chip-more"]`).hover();
+      check(`the ${tone} chip carries its to-do in the +n popover`, (await getText(page, `assign-group-${id}-chip-pop`)).includes(text));
+      await leaveBoard(page);
+    }
+    const split = page.locator('[data-testid^="assign-group-"][data-testid$="-chip"][data-tip]').first();
+    await split.hover();
+    await wait(page, "paper-tip");
+    check("hovering a chip shows its tooltip", (await getText(page, "paper-tip")) === (await split.getAttribute("data-tip")));
+  });
+
+  await runStep("assign: hover links hv8 - the progress count and the filter chips tell their breakdown, by mouse and by keyboard", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    const tooltip = page.locator('[role="tooltip"].tip');
+    await page.locator('[data-testid="assign-progress-meter"]').hover();
+    await tooltip.first().waitFor({ timeout: T });
+    const meterTip = await tooltip.first().innerText();
+    check("the progress count tells assigned · unassigned · split", ["Assigned", "Unassigned", "Split"].every((label) => meterTip.includes(label)), meterTip);
+    await leaveBoard(page);
+    await page.locator('[data-testid="assign-filter-split"]').hover();
+    await page.waitForFunction(() => [...document.querySelectorAll('[role="tooltip"].tip')].some((tip) => tip.textContent?.includes("different sections")), null, { timeout: T });
+    check("a filter chip tells what it shows and how many", true);
+    await leaveBoard(page);
+    await page.locator('[data-testid="assign-progress-meter"]').focus();
+    await page.waitForFunction(() => [...document.querySelectorAll('[role="tooltip"].tip')].some((tip) => tip.textContent?.includes("Unassigned")), null, { timeout: T });
+    check("keyboard focus on the progress count shows the same breakdown", true);
+  });
+
+  await runStep("assign: hover links - a pointed section out of view only counts on the edge, nothing scrolls", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    const { groupId, nodeId } = await pickSentGroup(page);
+    await page.setViewportSize({ width: VIEWPORT.width, height: 520 });
+    try {
+      const tobeList = page.locator('[data-testid="assign-tobe-list"]');
+      // 짚을 섹션이 판 밖에 가게 - 아래에 있으면 맨 위로, 위쪽이면 맨 아래로 굴린다
+      const scrollTop = await tobeList.evaluate((el, id) => {
+        const row = el.querySelector(`[data-testid="assign-node-${id}"]`);
+        const at = row.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+        el.scrollTop = at > el.clientHeight / 2 ? 0 : el.scrollHeight;
+        return el.scrollTop;
+      }, nodeId);
+      await hoverRow(page, groupId);
+      await linkedOf(page, `assign-node-${nodeId}`).waitFor({ state: "attached", timeout: T });
+      await page.locator('[data-testid="assign-tobe-hover-up"], [data-testid="assign-tobe-hover-down"]').first().waitFor({ timeout: T });
+      const edge = page.locator('[data-testid="assign-tobe-hover-up"], [data-testid="assign-tobe-hover-down"]').first();
+      check("the To-be edge says how many pointed rows are out of view", Number(await edge.getAttribute("data-count")) >= 1 && /more (above|below)/.test(await edge.innerText()), await edge.innerText());
+      check("the To-be Tree did not scroll", (await tobeList.evaluate((el) => el.scrollTop)) === scrollTop);
+    } finally {
+      await page.setViewportSize(VIEWPORT);
+    }
   });
 
   // AI 보조 순위(N12-AC1) - 가짜 AI가 켜진 개발 스택에서만. 처음엔 Text 후보, 작업이 끝나면 AI 꼬리표 후보로 바뀌고, 그것을 1로 보내면 origin ai

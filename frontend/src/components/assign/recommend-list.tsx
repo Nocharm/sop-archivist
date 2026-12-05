@@ -88,7 +88,7 @@ export function RecommendList(props: RecommendListProps) {
       <>
         <Orbs waiting={false} label={t("assign.recommend.finding")} />
         <div className="asg-sreveal">
-          <ol className="asg-slist" aria-busy={loading} data-testid="assign-recommend" data-loading={loading ? "" : undefined}>
+          <ol className="asg-slist" aria-busy={loading} data-testid="assign-recommend" data-loading={loading ? "" : undefined} data-hv-pane="send">
             {cards.map((candidate, index) => {
               const info = nodeIndex.get(candidate.node_id);
               const isPointed = index === pointed;
@@ -103,6 +103,8 @@ export function RecommendList(props: RecommendListProps) {
                     disabled={disabled || loading}
                     data-testid={`assign-recommend-${index + 1}`}
                     data-node={candidate.node_id}
+                    // 호버 연결(hv4) - 올리거나 키보드로 가면 Tree의 그 섹션을 짚는다
+                    data-hv={`n:${candidate.node_id}`}
                     onClick={() => (index === armed ? onSend(candidate) : onPoint(index))}
                   >
                     <kbd className="asg-tcard-n">{formatAssignKey(keys[index])}</kbd>

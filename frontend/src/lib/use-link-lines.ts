@@ -1,6 +1,6 @@
 // 선 띠의 이펙트 - 두 Tree가 굴러가거나 크기가 바뀌거나 줄이 붙고 빠질 때마다 rAF 한 번에 끝 줄만 잰 뒤(읽기) SVG를 다시 쓴다(쓰기).
 // 수천 줄의 As-is에서도 줄마다 재지 않는다 - 커서 · 호버 묶음의 줄과 그 끝 줄(많아야 대여섯)만 읽는다. 무엇을 잇는지는 lib/link-lines.ts.
-// 마우스를 올린 묶음은 0.12초 머문 뒤에야 선을 긋고(시안 hover 120ms), 커서를 옮기면 To-be Tree를 보낸 곳(없으면 추천 1)으로 굴린다.
+// 마우스를 올린 묶음은 0.12초 머문 뒤에야 선을 긋고(시안 hover 120ms - 머묾은 호버 연결 lib/use-hover-links.ts가 함께 잰다), 커서를 옮기면 To-be Tree를 보낸 곳(없으면 추천 1)으로 굴린다.
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
@@ -23,7 +23,7 @@ import {
   type FollowState,
 } from "@/lib/link-lines";
 
-/** 묶음에 마우스를 올린 뒤 선을 긋기까지(ms) - 지나가는 마우스에 선이 번쩍이지 않게. 시안 3-8 호버와 같은 값 */
+/** 마우스를 올린 뒤 짚기(호버 연결 · 회색 점선)까지(ms) - 지나가는 마우스에 선 · 칠이 번쩍이지 않게. 시안 3-8 호버와 같은 값 */
 export const HOVER_DWELL_MS = 120;
 const SVG_NS = "http://www.w3.org/2000/svg";
 const END_DOT_R = 2.5; // 끝 점 반지름(px) - 시안 circle r
@@ -228,39 +228,4 @@ export function useFollowScroll(gutter: HTMLElement | null, cursorGroupId: numbe
     if (next.cursor !== before) userScrolledRef.current = false;
     if (scroll) scrollTobeTo(gutter, followKey, "follow");
   }, [gutter, cursorGroupId, followKey]);
-}
-
-/** As-is Tree에서 마우스가 0.12초 머문 묶음 - 묶음 줄을 떠나면 같은 시간 뒤에 null */
-export function useHoverGroup(gutter: HTMLElement | null): number | null {
-  const [hovered, setHovered] = useState<number | null>(null);
-  useEffect(() => {
-    const { asis } = findTreeBodies(gutter);
-    if (asis === null) return;
-    let timer: number | null = null;
-    let pending: number | null = null;
-    const settle = (groupId: number | null) => {
-      // 같은 줄 안에서 움직이면(칸 · 칩 사이) 재던 시간을 다시 시작하지 않는다
-      if (groupId === pending) return;
-      pending = groupId;
-      if (timer !== null) window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        timer = null;
-        setHovered(groupId);
-      }, HOVER_DWELL_MS);
-    };
-    const over = (event: MouseEvent) => {
-      const row = event.target instanceof Element ? event.target.closest<HTMLElement>(".asg-group") : null;
-      const match = row?.dataset.testid?.match(/^assign-group-(\d+)$/);
-      settle(match ? Number(match[1]) : null);
-    };
-    const leave = () => settle(null);
-    asis.addEventListener("mouseover", over);
-    asis.addEventListener("mouseleave", leave);
-    return () => {
-      asis.removeEventListener("mouseover", over);
-      asis.removeEventListener("mouseleave", leave);
-      if (timer !== null) window.clearTimeout(timer);
-    };
-  }, [gutter]);
-  return hovered;
 }

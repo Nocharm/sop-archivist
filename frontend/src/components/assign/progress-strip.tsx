@@ -1,6 +1,6 @@
 // 배정 화면 위쪽의 띠(사용자 결정 2026-12-05 D15 - 거름 칩은 띠에 한 번만, D1 - 좁은 모드의 띠 단추는 아이콘 + 글쇠) - 진행 수(배정 / 묶음), 상태 거름 칩(칩마다 그 거름이 보일 묶음 수 - 거름과 수가 한 번만 나온다), 다음 미배정으로 가기,
 // 알림(다른 모듈이 notices 자리에 더한다), 되돌리기, Export. 진행 수의 속(배정 · 갈라짐 · 일부 · 미배정 · 바뀐 행 · 요약 없음 - 서버가 보낸 상태를 센 값)은 진행 수에 올리면 뜨고
-// 화면 낭독기에도 읽힌다. 좁은 폭에서는 단추의 이름이 숨고 아이콘과 글쇠만 남는다(styles/assign.css) - 그때는 올리면 이름이 뜬다.
+// 화면 낭독기에도 읽힌다(키보드 초점으로도 뜬다 - hv8). 거름 칩마다 그 거름이 무엇을 보이는지와 수가 툴팁으로 뜬다. 좁은 폭에서는 단추의 이름이 숨고 아이콘과 글쇠만 남는다(styles/assign.css) - 그때는 올리면 이름이 뜬다.
 // 보내지 못해 멈춘 쓰기가 있으면 그 까닭과 다시 시도 · 버리기를 여기에 보인다.
 "use client";
 
@@ -48,7 +48,7 @@ export function ProgressStrip({ progress, changes, filter, filterCounts, onFilte
   return (
     <div className="asg-strip" data-testid="assign-progress">
       <Tooltip align="start" label={details.slice(1).map(([, label, n]) => `${label} ${n}`).join(" · ")}>
-        <span className="asg-prog" role="group" aria-label={t("assign.progress.label")} data-testid="assign-progress-meter">
+        <span className="asg-prog" role="group" aria-label={t("assign.progress.label")} tabIndex={0} data-testid="assign-progress-meter">
           <span className="asg-prog-track" aria-hidden>
             <i style={{ width: `${percent}%` }} />
           </span>
@@ -71,10 +71,12 @@ export function ProgressStrip({ progress, changes, filter, filterCounts, onFilte
       </Tooltip>
       <div className="asg-fchips" role="group" aria-label={t("assign.filter.label")}>
         {STATE_FILTERS.map((key) => (
-          <button key={key} type="button" className="chip-toggle asg-fchip" aria-pressed={filter === key} data-filter={key} data-testid={`assign-filter-${key}`} onClick={() => onFilter(key)}>
-            {t(`assign.filter.${key}`)}
-            <b className="tabular-nums">{filterCounts[key]}</b>
-          </button>
+          <Tooltip key={key} label={t(`assign.filter.tip.${key}`, { n: filterCounts[key] })}>
+            <button type="button" className="chip-toggle asg-fchip" aria-pressed={filter === key} data-filter={key} data-testid={`assign-filter-${key}`} onClick={() => onFilter(key)}>
+              {t(`assign.filter.${key}`)}
+              <b className="tabular-nums">{filterCounts[key]}</b>
+            </button>
+          </Tooltip>
         ))}
       </div>
       <Tooltip whenClipped label={t("assign.nextUnassigned")}>

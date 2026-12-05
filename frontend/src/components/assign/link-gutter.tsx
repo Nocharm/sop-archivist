@@ -1,4 +1,5 @@
 // 두 Tree 사이의 선 띠(배치 B의 38px · 좁은 모드 26px 칸) - 커서 묶음 → 보낸 곳 실선 · → 추천 옅은 점선, 마우스를 올린 묶음 → 그 곳 회색 점선(D13).
+// 마우스를 올린 묶음은 호버 연결(lib/use-hover-links.ts)이 정한 것 하나를 받는다 - 짚기와 회색 점선이 한 길이다.
 // 두 끝이 화면 안일 때만 긋고, 화면 밖으로 간 To-be 끝은 위 · 아래에 ↑ n · ↓ n(누르면 To-be Tree가 그쪽으로 굴러감). SVG 하나 - 재고 쓰는 일은
 // lib/use-link-lines.ts, 무엇을 잇는지는 lib/link-lines.ts. 설계: docs/design/2026-12-05-v2-ui-base.html 3-0 "긴 To-be 문서".
 "use client";
@@ -8,22 +9,23 @@ import { useRef, useState } from "react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useI18n } from "@/lib/i18n";
 import type { LinkEnd, TobeLinkView } from "@/lib/link-lines";
-import { scrollTobeTo, useFollowScroll, useHoverGroup, useLinkLines } from "@/lib/use-link-lines";
+import { scrollTobeTo, useFollowScroll, useLinkLines } from "@/lib/use-link-lines";
 
 interface LinkGutterProps {
   view: TobeLinkView;
   /** 마우스를 올린 묶음의 선(회색 점선) - lib/link-lines.ts listHoverEnds */
   readHoverEnds: (groupId: number | null) => LinkEnd[];
+  /** 0.12초 머문 As-is 묶음(호버 연결의 hoverGroupId) - 그 묶음의 회색 점선 */
+  hoverGroupId?: number | null;
   /** 사람이 가리킨 추천 섹션(D20) - 그 굴림이 따라 굴리기보다 먼저다 */
   humanPointedId?: number | null;
 }
 
-export function LinkGutter({ view, readHoverEnds, humanPointedId = null }: LinkGutterProps) {
+export function LinkGutter({ view, readHoverEnds, hoverGroupId = null, humanPointedId = null }: LinkGutterProps) {
   const { t } = useI18n();
   const [gutter, setGutter] = useState<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
-  const hovered = useHoverGroup(gutter);
-  const hoverEnds = readHoverEnds(hovered);
+  const hoverEnds = readHoverEnds(hoverGroupId);
   const ends = hoverEnds.length === 0 ? view.ends : [...view.ends, ...hoverEnds];
   const badges = useLinkLines(gutter, svgRef, ends);
   useFollowScroll(gutter, view.cursorGroupId, view.follow, humanPointedId);

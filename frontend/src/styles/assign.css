@@ -134,7 +134,7 @@
 
   /* Preview 탭의 판(위 As-is / 아래 To-be) · 떠 있는 창 · 옆 칸은 styles/preview.css */
 
-  .asg-col { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; border-right: 1px solid var(--line); }
+  .asg-col { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; border-right: 1px solid var(--line); }
   .asg-col-head { display: grid; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
   .asg-col-body { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
   .asg-col-body:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -186,7 +186,7 @@
   /* To-be 마디와 커서 묶음(D11, 시안 층 2 To-be 상태): 상관없는 마디는 38%(마우스 · 키보드 포커스면 밝게 - 숨은 줄의 흐린 글 + 태그와 다른 표시),
      보낸 마디는 왼쪽 하늘색 막대(막대 쪽 모서리 직각) + ← 커서 묶음 번호, 추천 마디는 차례 */
   .asg-node[data-off] { opacity: 0.38; }
-  .asg-node[data-off]:is(:hover, :focus-visible, :focus-within) { opacity: 1; }
+  .asg-node[data-off]:is(:hover, :focus-visible, :focus-within, [data-linked]) { opacity: 1; }
   .asg-node[data-follow]::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 3px; background: var(--hl); }
   .asg-follow { font: 500 10.5px / 16px var(--font-mono); color: var(--accent); white-space: nowrap; }
   .asg-sug { padding: 0 4px; border: 1px solid var(--accent-line); border-radius: var(--r-1); background: var(--accent-tint); font: 600 10px / 14px var(--font-mono); color: var(--accent); }
@@ -315,6 +315,10 @@
   .asg-cmp-cell[data-empty] { color: var(--ink-4); }
   .asg-cmp-label { margin-right: 6px; font: 600 var(--fs-micro) / var(--lh-cap) var(--font-mono); color: var(--ink-3); }
   .asg-diff { background: none; color: var(--warn-ink); text-decoration: underline 2px color-mix(in oklab, var(--warn-fill) 60%, var(--surface)); text-underline-offset: 2px; }
+
+  /* 호버 연결(D24) - 짚은 곳이 판 밖이면 가장자리에 수만(시안 3-8 "↓ 2 more below"). 굴리지 않으니 누를 것이 아니다 - 포인터를 받지 않는다 */
+  .hv-edge { display: contents; }
+  .hv-more { position: absolute; left: 50%; z-index: 6; transform: translateX(-50%); padding: 0 8px; border: 1px dashed var(--accent-line); border-radius: 9px; background: var(--surface); box-shadow: var(--shadow-1); font: 500 var(--fs-micro) / 18px var(--font-ui); color: var(--accent); white-space: nowrap; pointer-events: none; }
 }
 
 /* 추천 늦게(D19)의 움직임 - 점이 오르내리고, 목록이 오면 점은 줄며 사라지고 목록은 아래에서 떠오른다 */

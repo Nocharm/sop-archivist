@@ -1,5 +1,6 @@
 // 시트 하나의 미리보기 - 서버가 지은 머리 · 행 · 흐린 칸 · 띠를 그대로 그린다(파일과 같은 모양, 띠와 흐림은 화면만).
-// 시트마다 앞 500행만 실려 온다 - 더 있으면 아래에 그 수를 알린다(파일에는 모두 있다). 배정 화면 바닥 시트(Result preview)도 이 표를 쓴다 - 고른 묶음의 행만 진하게(currentGroups).
+// 시트마다 앞 500행만 실려 온다 - 더 있으면 아래에 그 수를 알린다(파일에는 모두 있다). 배정 화면 바닥 시트(Result preview)도 이 표를 쓴다 - 고른 묶음의 행만 진하게(currentGroups),
+// 호버 연결이 짚은 묶음의 행은 점선 테(linkedGroups), 그때만 행이 `data-hv`로 짚힌다(Export 화면에는 없다).
 
 import type { PreviewSheet } from "@/lib/api-export";
 import { isGroupStart, isSharedCell, listBandTones, toColumnPercents } from "@/lib/export-model";
@@ -12,9 +13,11 @@ interface SheetPreviewProps {
   testId: string;
   /** 진하게 칠할 행의 As-is 묶음(meta.group_id) - 배정 화면의 고른 묶음 */
   currentGroups?: ReadonlySet<number>;
+  /** 호버로 짚힌 묶음(배정 화면) - 주면 행이 짚기 자리(data-hv)가 되고, 든 묶음의 행을 칠한다 */
+  linkedGroups?: ReadonlySet<number>;
 }
 
-export function SheetPreview({ sheet, testId, currentGroups }: SheetPreviewProps) {
+export function SheetPreview({ sheet, testId, currentGroups, linkedGroups }: SheetPreviewProps) {
   const { t } = useI18n();
   const columnCount = sheet.headers.length;
   const percents = toColumnPercents(sheet.widths.length === columnCount ? sheet.widths : sheet.headers.map(() => 1));
@@ -59,6 +62,8 @@ export function SheetPreview({ sheet, testId, currentGroups }: SheetPreviewProps
                   key={index}
                   data-group-start={isGroupStart(sheet.rows, index) ? "" : undefined}
                   data-cur={row.meta !== null && currentGroups?.has(row.meta.group_id) ? "" : undefined}
+                  data-linked={row.meta !== null && linkedGroups?.has(row.meta.group_id) ? "" : undefined}
+                  data-hv={row.meta !== null && linkedGroups !== undefined ? `g:${row.meta.group_id}` : undefined}
                   data-testid={`${testId}-row-${index}`}
                 >
                   {row.cells.map((text, column) => (
