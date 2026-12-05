@@ -9,6 +9,7 @@ import { listToasts } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
 import { setRightFolded } from "@/lib/assign-layout";
 import { setPreviewDock, setPreviewSplit } from "@/lib/preview-layout";
+import { clearTobePlaces } from "@/lib/use-tobe-places";
 import type { AsisDocument, GroupState, MappingOp, MappingRow, Mappings, MappingWrite, Recommendations, ResolvedTarget, TobeDocument } from "@/lib/api-assign";
 import type { Bundle } from "@/lib/api-bundles";
 import { clearBundleStore, putBundle, readBundleRevision } from "@/lib/bundle-store";
@@ -171,6 +172,7 @@ beforeEach(() => {
   });
   api.saveMappings.mockImplementation(async (_bundleId: number, body: { revision: number; ops: MappingOp[] }) => answer(body.revision, body.ops));
   clearBundleStore();
+  clearTobePlaces();
   putBundle(BUNDLE);
   host = document.createElement("div");
   document.body.append(host);
@@ -1171,8 +1173,16 @@ describe("assign board - Preview (D21)", () => {
     await press("KeyJ", "j"); // 보내지 않은 묶음 - 가리킨 추천(처음엔 1)을 옅게 칠하고 그리로 간다
     await flush();
     expect([original()?.dataset.picked, original()?.dataset.soft, original()?.dataset.lead]).toEqual(["", "4", "4"]);
-    expect(api.getTobePlaces.mock.calls.length).toBe(loads); // 같은 To-be 문서는 다시 받지 않는다
-    expect(loads).toBeLessThanOrEqual(1);
+    expect(loads).toBe(1);
+
+    // 떠 있는 창으로 옮겼다 돌아오면 판이 새로 붙는다 - 받아 둔 자리를 쓰고 다시 받지 않는다
+    await click("assign-preview-float-toggle");
+    await flush();
+    expect(find("assign-preview-float")?.contains(original())).toBe(true);
+    await click("assign-preview-float-dock");
+    await flush();
+    expect(original()?.dataset.places).toBe("-1,2,4");
+    expect(api.getTobePlaces).toHaveBeenCalledTimes(1);
   });
 
   it("goes straight to the section a person points at on a sent group, while the first suggestion pointed by default leaves the sent one", async () => {

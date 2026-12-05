@@ -15,6 +15,11 @@ function keepPlaces(documentId: number, places: TobeOriginalPlaces): void {
   while (kept.size > KEPT_LIMIT) kept.delete(kept.keys().next().value as number);
 }
 
+/** 받아 둔 자리를 모두 잊는다 - 시험이 문서마다 처음부터 받게 */
+export function clearTobePlaces(): void {
+  kept.clear();
+}
+
 /** 문서의 자리 · 번호 - 받기 전(또는 실패)에는 null. 문서 id가 null이면 받지 않는다 */
 export function useTobePlaces(documentId: number | null): { data: TobeOriginalPlaces | null; failed: boolean; retry: () => void } {
   const cached = documentId === null ? undefined : kept.get(documentId);
