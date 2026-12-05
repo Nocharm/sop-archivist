@@ -43,6 +43,7 @@ import {
   getCandidateOrigin,
   keepShownCandidates,
   listGroupEntries,
+  listNodeAncestors,
   listPendingGroupIds,
   listPendingPicks,
   listPickSources,
@@ -218,6 +219,12 @@ describe("node labels · tree rows", () => {
     expect(formatNodeLabel(12, INDEX)).toBe("6.1.2");
     expect(formatNodeLabelWithDoc(2, INDEX)).toBe("WI-QA-0201 › Chapter 2 › 2.1");
     expect(formatNodeLabel(999, INDEX)).toBe("#999");
+  });
+
+  it("lists a node's ancestors nearest first, so a pointed section inside folded nodes can be unfolded", () => {
+    expect(listNodeAncestors(12, INDEX)).toEqual([11, 10]);
+    expect(listNodeAncestors(10, INDEX)).toEqual([]);
+    expect(listNodeAncestors(999, INDEX)).toEqual([]);
   });
 
   it("hides line nodes and indents by depth", () => {

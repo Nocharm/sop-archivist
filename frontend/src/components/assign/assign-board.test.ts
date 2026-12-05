@@ -628,17 +628,20 @@ describe("AssignBoard", () => {
     await flush();
     expect(find("assign-recommend-1")?.dataset.pointed).toBe(""); // 처음엔 1을 가리킨다 - Enter가 갈 곳
     expect(find("assign-recommend-1")?.dataset.armed).toBeUndefined();
+    expect(find("assign-node-4")?.dataset.pointed).toBe(""); // 처음 모양도 나무가 따라 칠한다
 
     await press("Digit2", "2");
     expect(saveCalls()).toHaveLength(0);
     expect(cursor()).toBe(101);
     expect(find("assign-recommend-2")?.dataset.armed).toBe("");
     expect(find("assign-recommend-1")?.dataset.pointed).toBeUndefined();
-    expect(find("assign-node-2")?.dataset.picked).toBe(""); // To-be Tree 마디가 가리킨 섹션을 따라간다
+    expect(find("assign-node-2")?.dataset.pointed).toBe(""); // To-be Tree 마디가 가리킨 섹션을 따라간다(고른 섹션과 다른 칠)
+    expect(find("assign-node-2")?.dataset.picked).toBeUndefined();
 
     await press("Digit1", "1"); // 다른 번호 - 가리킴만 옮긴다
     expect(saveCalls()).toHaveLength(0);
-    expect(find("assign-node-4")?.dataset.picked).toBe("");
+    expect(find("assign-node-4")?.dataset.pointed).toBe("");
+    expect(find("assign-node-2")?.dataset.pointed).toBeUndefined();
 
     await press("Digit1", "1");
     expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 4 }], origin: "recommended" }]);
@@ -710,6 +713,25 @@ describe("AssignBoard", () => {
     expect(find("assign-recommend-2")?.dataset.armed).toBeUndefined();
     await press("Enter", "Enter");
     expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 4 }], origin: "human" }]);
+  });
+
+  it("pointing opens a closed To-be document and a folded Chapter so the pointed section shows, and leaves the Selected section alone", async () => {
+    api.getRecommendations.mockResolvedValue(suggest([4, 2]));
+    await mount();
+    await click("assign-node-1-fold");
+    expect(find("assign-node-2")).toBeNull();
+    await click("assign-group-101");
+    await flush();
+
+    await press("Digit2", "2");
+    expect(find("assign-node-2")?.dataset.pointed).toBe("");
+    expect(find("assign-picked-node")?.dataset.empty).toBe(""); // 가리킴은 고른 섹션이 아니다
+
+    await click("assign-tobe-doc-50");
+    expect(find("assign-node-4")).toBeNull();
+    await press("Digit1", "1");
+    expect(find("assign-node-4")?.dataset.pointed).toBe("");
+    expect(saveCalls()).toHaveLength(0);
   });
 
   it("on the Preview tab the first 1 only points, so a suggestion out of sight is not sent at once", async () => {

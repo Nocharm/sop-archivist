@@ -182,6 +182,8 @@
   .asg-chip-pop-row .asg-chip { max-width: 14ch; }
 
   /* ---- Send 탭(고르기 판) ---- */
+  /* 가리킨 추천 섹션(D20) - 고른 섹션(tree-row[data-picked]의 왼쪽 막대)과 다른 칠: 옅은 바탕 + 가는 테 */
+  .asg-node[data-pointed]:not([data-picked]) { background: var(--accent-tint); box-shadow: inset 0 0 0 1px var(--accent-line); }
   .asg-picked { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 4px 8px; border: 1px solid var(--line-2); border-radius: var(--r-1); font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink); box-shadow: inset 3px 0 0 var(--accent); }
   .asg-picked[data-empty] { color: var(--ink-3); box-shadow: inset 3px 0 0 var(--line-2); }
   .asg-field { height: 28px; min-width: 0; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); color: var(--ink); font-size: var(--fs-ui); }

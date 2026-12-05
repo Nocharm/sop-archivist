@@ -47,6 +47,7 @@ import {
   buildRemoveTargetCommand,
   buildSendCommand,
   buildTobeRows,
+  listNodeAncestors,
   clickGroup,
   clickLine,
   countChangedRows,
@@ -107,6 +108,11 @@ function toggleId(set: ReadonlySet<number>, id: number): Set<number> {
   const next = new Set(set);
   if (!next.delete(id)) next.add(id);
   return next;
+}
+
+/** 지울 것이 없으면 같은 집합을 돌려준다 - 다시 그리지 않게 */
+function removeIds(set: ReadonlySet<number>, ids: readonly number[]): ReadonlySet<number> {
+  return ids.some((id) => set.has(id)) ? new Set([...set].filter((id) => !ids.includes(id))) : set;
 }
 
 /** 주소로 여는 자리 - 페이지가 주소에서 읽어 넘긴다(lib/assign-model.ts `readStartView`) */
@@ -257,6 +263,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const armedIndex = findPointedIndex(pointer, subjectKey, candidates);
   const pointedCandidate = armedIndex === null ? undefined : candidates[armedIndex];
   const shownPointer = readShownPointer(pointer, subjectKey, candidates, pickedForSubject);
+  // To-be Tree가 따로 칠하는 가리킨 섹션(처음엔 Enter가 갈 1) - 나무에서 사람이 고른 섹션(pickedNodeId)과 섞지 않는다. U3의 선 · 흐림도 이 값을 읽는다
+  const pointedNodeId = shownPointer === null ? null : (candidates[shownPointer]?.node_id ?? null);
 
   function openTab(tab: RightTab) {
     if (tab === "preview") setPreviewMounted(true);
@@ -384,9 +392,15 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     if (advance && pick.lines.length === 0) goNextUnassigned(pick.groups.at(-1) ?? pick.cursor, sources);
   }
 
-  /** 추천 카드를 가리킨다 - To-be Tree가 그 마디로 따라간다 */
+  /** 추천 카드를 가리킨다 - 사람이 가리켰을 때만 To-be Tree가 그 마디를 펼쳐(닫힌 문서 · 접힌 Chapter) 굴러 간다 */
   function pointAt(next: SuggestPointer) {
     setPointer(next);
+    const info = nodeIndex.get(next.nodeId);
+    if (info !== undefined) {
+      const ancestors = listNodeAncestors(next.nodeId, nodeIndex);
+      setClosedDocuments((prev) => removeIds(prev, [info.document.id]));
+      setFoldedNodes((prev) => removeIds(prev, ancestors));
+    }
     setScrollTo({ selector: `[data-testid="assign-node-${next.nodeId}"]`, block: "nearest" });
   }
 
@@ -601,7 +615,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               hasDocuments={tobe.length > 0}
               resetKey={`${tobeFilter.join(",")}|${tobeQuery}`}
               counts={nodeCounts}
-              pickedNodeId={pointedCandidate?.node_id ?? pickedNodeId}
+              pickedNodeId={pickedNodeId}
+              pointedNodeId={pointedNodeId}
               focusDocumentId={startView.tobeDocumentId}
               openNodes={openNodes}
               foldedNodes={foldedNodes}
