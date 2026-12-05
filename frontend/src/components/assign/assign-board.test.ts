@@ -436,7 +436,7 @@ describe("AssignBoard", () => {
   it("keys do nothing while typing, and Enter needs a section", async () => {
     await mount();
     await click("assign-group-101");
-    const search = find("assign-asis-search") as HTMLInputElement;
+    const search = find("assign-tree-search") as HTMLInputElement;
 
     await press("KeyJ", "j", {}, search);
     await press("KeyD", "d", {}, search);
@@ -447,7 +447,129 @@ describe("AssignBoard", () => {
     expect(listToasts()[0]?.text).toBe("Pick a section in the To-be tree first.");
 
     await press("Slash", "/");
-    expect(document.activeElement).toBe(find("assign-tobe-search"));
+    expect(document.activeElement).toBe(find("assign-tree-search"));
+  });
+
+  it("one find bar filters both Trees: matches, toned parents and gap rows, Enter walks Exact hits As-is first, Esc clears (D14 · D15)", async () => {
+    const typeSearch = async (text: string) => {
+      const input = find("assign-tree-search") as HTMLInputElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, text);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await flush();
+    };
+    await mount();
+    const input = find("assign-tree-search") as HTMLInputElement;
+
+    await typeSearch("2");
+    // As-is: 7.2만 맞고 앞 · 뒤는 틈 하나씩, To-be: Chapter 2 · 2.1이 맞고 Chapter 3은 틈
+    expect(find("assign-group-102")).not.toBeNull();
+    expect(find("assign-group-101")).toBeNull();
+    expect(find("assign-asis-gap-101")?.dataset.count).toBe("1");
+    expect(find("assign-asis-gap-103")?.dataset.count).toBe("4");
+    expect(find("assign-tobe-gap-4")?.dataset.count).toBe("1");
+    expect(find("assign-search-exact")?.dataset.count).toBe("3");
+    // 판 머리의 수 - 좁은 창(1280 아래)은 짧은 꼴(CSS가 고른다)
+    expect([...host.querySelectorAll(".tree-meta-short")].map((meta) => meta.textContent)).toEqual(["1 / 6", "2 / 3"]);
+    expect(find("assign-group-102")?.querySelector('mark[data-kind="exact"]')?.textContent).toBe("2");
+    // 찾는 동안 섹션 접힘은 듣지 않는다 - 접기 단추도 없다
+    expect(find("assign-node-1")).not.toBeNull();
+    expect(find("assign-node-1-fold")).toBeNull();
+
+    await press("Enter", "Enter", {}, input);
+    expect(cursor()).toBe(102);
+    await press("Enter", "Enter", {}, input);
+    expect(find("assign-node-1")?.dataset.picked).toBe("");
+    await press("Enter", "Enter", { shiftKey: true }, input);
+    expect(cursor()).toBe(102);
+
+    // 틈을 누르면 그 자리만 펼친다
+    await click("assign-asis-gap-101");
+    expect(find("assign-group-101")?.dataset.tone).toBe("opened");
+    expect(find("assign-asis-gap-103")).not.toBeNull();
+
+    // 범위 To-be - As-is는 거르지 않는다
+    await click("assign-search-scope-tobe");
+    expect(find("assign-group-101")?.dataset.tone).toBeUndefined();
+    expect(find("assign-tobe-gap-4")).not.toBeNull();
+    await click("assign-search-scope-both");
+
+    // In order는 옅은 칠
+    await typeSearch("synthetic 3");
+    expect([find("assign-search-exact")?.dataset.count, find("assign-search-order")?.dataset.count]).toEqual(["0", "1"]);
+    expect([...(find("assign-group-103")?.querySelectorAll("mark") ?? [])].map((mark) => [mark.textContent, mark.dataset.kind])).toEqual([["Synthetic", "order"], ["3", "order"]]);
+
+    await press("Escape", "Escape", {}, input);
+    expect(input.value).toBe("");
+    expect(find("assign-asis-gap-101")).toBeNull();
+    expect(find("assign-search-counts")).toBeNull();
+    expect(find("assign-node-1-fold")).not.toBeNull();
+    expect(document.activeElement).toBe(find("assign-asis-list"));
+  });
+
+  it("a row that matched only in its lines carries an 'in text' tag instead of paint, and the paint grade follows the row's judgment", async () => {
+    const typeSearch = async (text: string) => {
+      const input = find("assign-tree-search") as HTMLInputElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, text);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await flush();
+    };
+    await mount();
+
+    // As-is: 줄 글 "Second line."에서만 맞는다 - 머리에 칠이 없고 꼬리표
+    await typeSearch("second");
+    expect(find("assign-group-101")?.querySelector("mark")).toBeNull();
+    expect(find("assign-group-101-intext")?.textContent).toBe("in text");
+    // To-be: 첫 줄 "Record the weight."에서만 맞는다
+    await typeSearch("weight");
+    expect(find("assign-node-2")?.querySelector("mark")).toBeNull();
+    expect(find("assign-node-2-intext")).not.toBeNull();
+
+    // 머리에서 맞으면 꼬리표 없이 칠만
+    await typeSearch("7.2");
+    expect(find("assign-group-102")?.querySelector('mark[data-kind="exact"]')?.textContent).toBe("7.2");
+    expect(find("assign-group-102-intext")).toBeNull();
+  });
+
+  it("Shift+J and Shift+click in a filtered view skip the toned parents, so a sent parent group is never picked over", async () => {
+    // 7.2 · 7.3은 보낸 위 묶음, 아래 7.2.1 · 7.3.1은 미배정 - Unassigned 거름에서 7.2 · 7.3은 조상 톤으로만 남는다
+    const keys = ["7.1", "7.2", "7.2.1", "7.3", "7.3.1", "7.4"];
+    api.getBundleAsis.mockResolvedValue({ documents: [{ ...ASIS[0], groups: ASIS[0].groups.map((group, index) => ({ ...group, key: keys[index] })) }] });
+    api.getBundleMappings.mockResolvedValue(mappings(5, GROUP_IDS.map((id) => (id === 102 || id === 104 ? sentTo(id, { kind: "node", node_id: 2 }) : unassigned(id)))));
+    await mount();
+    await click("assign-filter-unassigned");
+    expect([find("assign-group-102")?.dataset.tone, find("assign-group-104")?.dataset.tone]).toEqual(["ancestor", "ancestor"]);
+    // 거름 보기는 묶음 접힘을 듣지 않는다 - 접기 단추가 없다(거름을 풀면 돌아온다)
+    expect(find("assign-group-102-fold")).toBeNull();
+
+    await click("assign-group-101");
+    await press("KeyJ", "J", { shiftKey: true });
+    await press("KeyJ", "J", { shiftKey: true });
+    const selected = () => [...host.querySelectorAll<HTMLElement>("[data-selected]")].map((row) => row.dataset.testid);
+    expect(selected()).toEqual(["assign-group-101", "assign-group-103", "assign-group-105"]);
+
+    await click("assign-group-101");
+    await click("assign-group-106", { shiftKey: true });
+    expect(selected()).toEqual(["assign-group-101", "assign-group-103", "assign-group-105", "assign-group-106"]);
+    await click("assign-filter-all");
+    expect(find("assign-group-102-fold")).not.toBeNull();
+  });
+
+  it("a filter chip uses the same filtered view and shows its pill in the find bar", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]));
+    await mount();
+
+    await click("assign-filter-unassigned");
+    expect(find("assign-group-101")).toBeNull();
+    expect(find("assign-asis-gap-101")?.dataset.count).toBe("1");
+    expect(find("assign-search-filter")?.textContent).toContain("Filter · Unassigned");
+
+    await click("assign-search-filter-clear");
+    expect(find("assign-search-filter")).toBeNull();
+    expect(find("assign-group-101")).not.toBeNull();
   });
 
   it("waits for the reload after a refused undo, so a late read cannot cover the next save", async () => {
@@ -964,7 +1086,7 @@ describe("assign board - unchanged (N10)", () => {
 
     await press("Slash", "/"); // 찾기 - 찾기 줄은 늘 그려져 있다
     expect(isOpen()).toBe(true);
-    expect(document.activeElement).toBe(find("assign-tobe-search"));
+    expect(document.activeElement).toBe(find("assign-tree-search"));
     (document.activeElement as HTMLElement).blur();
 
     // 같은 글의 알림은 하나로 갈린다 - 새로 뜬 것인지는 id로 본다
@@ -979,7 +1101,7 @@ describe("assign board - unchanged (N10)", () => {
     await press("KeyS", "s");
     await press("Slash", "/");
     expect(isOpen()).toBe(false);
-    expect(document.activeElement).toBe(find("assign-tobe-search"));
+    expect(document.activeElement).toBe(find("assign-tree-search"));
   });
 
   it("draws both trees with the tree row: No summary first with +1, → · ← open the cursor group's lines, a folded section hides the ones under it", async () => {

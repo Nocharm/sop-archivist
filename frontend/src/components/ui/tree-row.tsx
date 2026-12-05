@@ -7,6 +7,7 @@ import { createElement, type CSSProperties, type HTMLAttributes, type ReactNode 
 
 import { Tooltip } from "@/components/ui/tooltip";
 import { useI18n } from "@/lib/i18n";
+import type { MarkPiece } from "@/lib/tree-search";
 import { setUiPref, useUiPref } from "@/lib/use-ui-pref";
 
 type DataAttrs = { [key: `data-${string}`]: string | number | undefined };
@@ -119,12 +120,21 @@ export function TreeDocHead({ as = "div", toggle, number, title, right, more, cl
   );
 }
 
-/** 판 머리 - 이름(As-is Tree · To-be Tree, 화면 언어와 상관없이) · 수 · 도구 */
-export function TreePanelHead({ title, meta, tools }: { title: string; meta: string; tools?: ReactNode }) {
+/** 판 머리 - 이름(As-is Tree · To-be Tree, 화면 언어와 상관없이) · 수 · 도구. shortMeta가 있으면 좁은 창(1280 아래, lib/width-stage.ts)에서 그 짧은 꼴을 보인다(CSS @media) */
+export function TreePanelHead({ title, meta, shortMeta, tools }: { title: string; meta: string; shortMeta?: string; tools?: ReactNode }) {
   return (
     <div className="tree-head">
       <h2 className="tree-title">{title}</h2>
-      <span className="tree-meta">{meta}</span>
+      {shortMeta === undefined ? (
+        <span className="tree-meta">{meta}</span>
+      ) : (
+        <span className="tree-meta">
+          <span className="tree-meta-long">{meta}</span>
+          <span className="tree-meta-short" data-tip={meta}>
+            {shortMeta}
+          </span>
+        </span>
+      )}
       <span className="flex-1" />
       {tools}
     </div>
@@ -142,5 +152,47 @@ export function TreeLinesSwitch({ testId }: { testId: string }) {
         {lines}L
       </button>
     </Tooltip>
+  );
+}
+
+/** 머리(번호 · 글)에는 없고 숨은 글(줄 글 · 첫 줄)에서만 맞은 줄의 흐린 표식 - 칠 없이 남은 줄이 왜 남았는지 */
+export function TreeInText({ label, tip, testId }: { label: string; tip: string; testId: string }) {
+  return (
+    <span className="tree-intext" data-tip={tip} data-testid={testId}>
+      {label}
+    </span>
+  );
+}
+
+/** 찾은 글의 칠(D14) - Exact는 진한 형광, In order는 옅은 형광, 밑줄 없음. 조각은 lib/tree-search.ts markSearchFields가 원래 글자 그대로 나눈다 */
+export function TreeMarks({ pieces }: { pieces: readonly MarkPiece[] }) {
+  return pieces.map((piece, at) =>
+    piece.mark === null ? (
+      piece.text
+    ) : (
+      <mark key={at} className="tree-mark" data-kind={piece.mark}>
+        {piece.text}
+      </mark>
+    ),
+  );
+}
+
+interface TreeSkipProps {
+  /** 빠진 첫 줄의 깊이 */
+  depth: number;
+  /** 빠진 줄 수 */
+  count: number;
+  testId: string;
+  onOpen: () => void;
+}
+
+/** 거름 보기(D15)에서 이어서 빠진 줄 - 더 낮은 톤의 얇은 한 줄 "⋯ n hidden", 누르면 그 자리만 펼친다 */
+export function TreeSkip({ depth, count, testId, onOpen }: TreeSkipProps) {
+  const { t } = useI18n();
+  return (
+    <button type="button" className="tree-skip" style={{ "--d": depth } as CSSProperties} aria-label={`${t("tree.skip", { n: count })} · ${t("tree.skip.open")}`} data-testid={testId} data-count={count} onClick={onOpen}>
+      <span aria-hidden />
+      <span>{t("tree.skip", { n: count })}</span>
+    </button>
   );
 }
