@@ -59,6 +59,8 @@ interface PickPanelProps {
   deletedHint: boolean;
   /** AI 순위를 기다리는 중 */
   aiPending: boolean;
+  /** 고른 묶음의 AI 순위를 기다린다 - 목록 대신 점 넷(suggest-model.isAiRankWaiting, P4) */
+  aiWaiting: boolean;
   bundleJustification: string;
   extraDraft: string;
   phrases: readonly Phrase[];
@@ -179,6 +181,7 @@ export function PickPanel(props: PickPanelProps) {
           disabled={!canWrite}
           deletedHint={props.deletedHint}
           aiPending={props.aiPending}
+          aiWaiting={props.aiWaiting}
           onPoint={props.onPointCandidate}
           onSend={props.onSendCandidate}
           onDeletedHint={props.onDeletedHint}

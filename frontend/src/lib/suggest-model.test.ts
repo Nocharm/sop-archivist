@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { RecommendCandidate } from "./api-assign";
-import { SUGGEST_REVEAL_MS, findPointedIndex, pressSuggestion, readPointedNodeId, readRevealDelay, readShownPointer, stepSuggestion } from "./suggest-model";
+import { AI_RANK_WAIT_MS, SUGGEST_REVEAL_MS, findPointedIndex, isAiRankWaiting, pressSuggestion, readPointedNodeId, readRevealDelay, readShownPointer, stepSuggestion } from "./suggest-model";
 
 const cards = (...nodeIds: number[]): RecommendCandidate[] => nodeIds.map((node_id) => ({ node_id, basis: ["text"] }));
 
@@ -63,5 +63,37 @@ describe("the late suggestion list (D19)", () => {
     expect(readRevealDelay(true)).toBe(SUGGEST_REVEAL_MS.sent);
     expect(readRevealDelay(false)).toBe(SUGGEST_REVEAL_MS.unsent);
     expect(SUGGEST_REVEAL_MS.sent).toBeGreaterThan(SUGGEST_REVEAL_MS.unsent);
+  });
+
+  it("waits 0.9 s on a sent group and 0.4 s on an unsent one (user request 2026-12-05 P4)", () => {
+    expect(SUGGEST_REVEAL_MS).toEqual({ sent: 900, unsent: 400 });
+  });
+});
+
+describe("waiting for the AI rank of the picked group (P4)", () => {
+  const waiting = { aiState: "pending", isGroupPending: true, isSent: false, failed: false, isTimedOut: false } as const;
+
+  it("waits while the AI is on and the server says this group's rank job is queued or running", () => {
+    expect(isAiRankWaiting(waiting)).toBe(true);
+  });
+
+  it("does not wait for a group whose rank is in, or that the server is not ranking, while other groups of the page still wait", () => {
+    expect(isAiRankWaiting({ ...waiting, isGroupPending: false })).toBe(false);
+  });
+
+  it("falls back to the Text suggestions when the AI is off, failed, or the request failed", () => {
+    expect(isAiRankWaiting({ ...waiting, aiState: "off", isGroupPending: false })).toBe(false);
+    expect(isAiRankWaiting({ ...waiting, aiState: "failed" })).toBe(false);
+    expect(isAiRankWaiting({ ...waiting, aiState: "ready" })).toBe(false);
+    expect(isAiRankWaiting({ ...waiting, failed: true })).toBe(false);
+  });
+
+  it("falls back to the Text suggestions once the wait times out", () => {
+    expect(isAiRankWaiting({ ...waiting, isTimedOut: true })).toBe(false);
+    expect(AI_RANK_WAIT_MS).toBeGreaterThan(SUGGEST_REVEAL_MS.sent);
+  });
+
+  it("does not wait on a group a person already sent - its list does not change", () => {
+    expect(isAiRankWaiting({ ...waiting, isSent: true })).toBe(false);
   });
 });

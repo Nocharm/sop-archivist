@@ -290,8 +290,8 @@ export interface RecommendCandidate {
 }
 
 export interface Recommendations {
-  /** deleted_hint - AI가 이 묶음은 삭제될 듯하다고 했다(Deleted? 칩만, 사람이 눌러야 삭제) */
-  items: { group_id: number; candidates: RecommendCandidate[]; deleted_hint: boolean }[];
+  /** deleted_hint - AI가 이 묶음은 삭제될 듯하다고 했다(Deleted? 칩만, 사람이 눌러야 삭제). ai_pending - 이 묶음의 AI 순위 작업이 대기 · 실행 중(P4 - 화면은 기다림을 보인다) */
+  items: { group_id: number; candidates: RecommendCandidate[]; deleted_hint: boolean; ai_pending: boolean }[];
   /** 공장 · 기기 거름에 남는 후보가 없어 거름을 풀었다 */
   axis_relaxed: boolean;
   /** AI 보조 순위(N12) - pending이면 상단 바 AI 작업 목록이 바뀔 때 다시 묻는다 */

@@ -84,6 +84,9 @@ class RecommendItemOut(BaseModel):
     group_id: int
     candidates: list[CandidateOut]
     deleted_hint: bool = False  # AI가 이 묶음은 삭제될 듯하다고 했다(N12-R7) — 화면은 Deleted? 칩만 보이고 사람이 눌러야 삭제된다
+    # 이 묶음의 AI 순위 작업이 대기 · 실행 중(이번 요청이 쌓은 것 포함) — 화면은 답이 올 때까지 글 추천 대신 기다림을 보인다(사용자 요청 2026-12-05 P4).
+    # ai.state는 요청한 덩이 전체의 것이라 묶음 하나가 기다리는지는 이 칸이 말한다
+    ai_pending: bool = False
 
 
 class AiStateOut(BaseModel):
@@ -466,15 +469,16 @@ def _get_schedule_lock(bundle_id: int) -> asyncio.Lock:
 async def _schedule_ai(
     session: AsyncSession, bundle: Bundle, inputs: Sequence[RankInput], ready: Collection[int], *,
     login_id: str, focus_group_id: int | None, tobe_doc_ids: Collection[int],
-) -> AiState:
-    """맞는 제안이 없는 미배정 묶음(글자 겹침 후보가 있는 것)을 작업으로 쌓고 응답의 ai.state를 정한다(N12-R6).
+) -> tuple[AiState, frozenset[int]]:
+    """맞는 제안이 없는 미배정 묶음(글자 겹침 후보가 있는 것)을 작업으로 쌓고 응답의 ai.state와 AI 순위를 기다리는 묶음(이번에 쌓았거나
+    대기 · 실행 중 — 최근에 실패한 묶음은 기다리지 않는다)을 정한다(N12-R6 · P4).
 
     대기 · 실행 중인 묶음은 다시 쌓지 않고, 마지막 작업이 실패한 묶음은 AI_FAILED_RETRY_SECONDS가 지나야 다시 쌓는다. 사람이 고른
     묶음(focus)이 든 덩이를 사람 순위로, 나머지는 미리 돌리기 순위로 쌓고, 이미 미리 돌리기로 줄 선 focus는 순위를 올린다.
     """
     wanted = [item for item in inputs if item.group_id not in ready and item.should_ask]
     if not wanted:
-        return "ready"
+        return "ready", frozenset()
     # 읽기(대기 · 실행 중인 작업)부터 커밋까지 묶음마다 하나씩 — 같은 묶음의 요청 둘이 "작업 없음"을 함께 읽고 둘 다 쌓지 않게(단일 워커라 프로세스 안 잠금이면 된다)
     async with _get_schedule_lock(bundle.id):
         job_state = await load_group_job_state(
@@ -494,9 +498,10 @@ async def _schedule_ai(
                 payload={"tobe_doc_ids": sorted(tobe_doc_ids)},
             )
         await session.commit()  # 잠금 안에서 커밋해야 다음 요청이 쌓인 작업을 본다(쓴 것은 작업 행뿐 — 라우터의 커밋은 빈 커밋이 된다)
-        if to_queue or any(item.group_id in job_state.active for item in wanted):
-            return "pending"
-        return "failed" if failed else "ready"
+        waiting = frozenset(to_queue) | frozenset(item.group_id for item in wanted if item.group_id in job_state.active)
+        if waiting:
+            return "pending", waiting
+        return ("failed" if failed else "ready"), frozenset()
 
 
 async def recommend_sections(session: AsyncSession, bundle: Bundle, body: RecommendIn, *, login_id: str) -> RecommendationsOut:
@@ -528,7 +533,7 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
         await wait_for_rebuild()
         inputs, examples_stale = await _build_rank_inputs_checked(session, bundle, ranked, wait_for_examples=False)
     suggestions = await _load_suggestions(session, [item.group_id for item in inputs])
-    items = []
+    merged = []
     ready: set[int] = set()
     for item in inputs:
         suggestion = suggestions.get(item.group_id)
@@ -536,14 +541,19 @@ async def recommend_sections(session: AsyncSession, bundle: Bundle, body: Recomm
         if matched:
             ready.add(item.group_id)
         found = merge_ai_candidates(item.text_found, suggestion.ranking if matched else ())
-        items.append(RecommendItemOut(
-            group_id=item.group_id,
-            candidates=[CandidateOut(node_id=node_id, basis=list(basis)) for node_id, basis in found],
-            deleted_hint=bool(matched and suggestion.deleted_likely),
-        ))
-    state = await _schedule_ai(
+        merged.append((item.group_id, found, bool(matched and suggestion.deleted_likely)))
+    state, waiting = await _schedule_ai(
         session, bundle, inputs, ready, login_id=login_id, focus_group_id=body.focus_group_id, tobe_doc_ids=body.tobe_doc_ids,
     )
+    items = [
+        RecommendItemOut(
+            group_id=group_id,
+            candidates=[CandidateOut(node_id=node_id, basis=list(basis)) for node_id, basis in found],
+            deleted_hint=deleted_hint,
+            ai_pending=group_id in waiting,
+        )
+        for group_id, found, deleted_hint in merged
+    ]
     return RecommendationsOut(items=items, axis_relaxed=ranked.relaxed, ai=AiStateOut(state=state))
 
 
