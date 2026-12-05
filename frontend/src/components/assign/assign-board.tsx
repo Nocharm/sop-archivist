@@ -580,7 +580,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       asis={<OriginalPane subject={originalSubject} point={cursorKey} repeating={repeating} isSingle={preview.mode === "asis"} onToggle={() => preview.setMode(preview.mode === "asis" ? "split" : "asis")} />}
       tobe={
         <TobePreviewPane
-          target={readTobePreviewTarget(cursorState, pointedNodeId, nodeIndex)}
+          target={readTobePreviewTarget(cursorState, pointedNodeId, nodeIndex, pickedForSubject ? pickedNodeId : null)}
           fromKey={cursorKey}
           isSingle={preview.mode === "tobe"}
           onToggle={() => preview.setMode(preview.mode === "tobe" ? "split" : "tobe")}

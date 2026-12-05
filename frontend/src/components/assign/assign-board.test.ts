@@ -1115,6 +1115,21 @@ describe("assign board - Preview (D21)", () => {
     expect(find("assign-preview-tobe-point")?.textContent).toBe("Chapter 3 ← 7.2");
   });
 
+  it("names on the To-be head the section a person double-clicked, even over the section the group went to", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]));
+    await mount();
+    await click("assign-group-101");
+    await flush();
+    await click("assign-node-4");
+    await act(async () => find("assign-node-4")?.querySelector(".tree-tx")?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    await flush();
+
+    expect(find("assign-preview")?.dataset.mode).toBe("tobe");
+    expect(find("assign-preview-tobe-point")?.textContent).toBe("Chapter 3 ← 7.1"); // 직접 누른 것이 보낸 곳(2.1)보다 먼저다
+    expect(find("assign-preview-tobe-doc")?.textContent).toBe("WI-QA-0201");
+    expect(saveCalls()).toEqual([]);
+  });
+
   it("floats with ⧉ over the trees while the right column keeps Send, docks back with ⇥, closes with × and not with Esc", async () => {
     await mount();
     await click("assign-group-102");

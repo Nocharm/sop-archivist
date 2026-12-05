@@ -131,15 +131,18 @@ export interface TobePreviewTarget {
   /** 문서 번호(없으면 제목) */
   documentLabel: string;
   nodeLabel: string;
-  /** 서버가 푼 보낸 곳이다(아니면 가리킨 추천) */
+  /** 서버가 푼 보낸 곳이다(아니면 고른 마디 · 가리킨 추천) */
   isSent: boolean;
 }
 
-/** To-be 판이 짚을 섹션 - 커서 묶음이 보낸 곳(서버가 푼 값의 첫 마디), 없으면 가리킨 추천(D22). 판정을 새로 하지 않고 받은 값을 고른다 */
-export function readTobePreviewTarget(state: GroupState | undefined, pointedNodeId: number | null, index: NodeIndex): TobePreviewTarget | null {
-  const sentId = listSentNodeIds(state).find((id) => index.has(id));
-  const nodeId = sentId ?? pointedNodeId;
+/** To-be 판이 짚을 섹션 - 사람이 지금 고름을 두고 나무에서 고른 마디(두 번 누르기 포함)가 먼저다(지휘자 결정 2026-12-05 - 직접 누른 것이 D22 "보낸 곳 먼저"를 이긴다).
+ *  고른 마디가 없으면 커서 묶음이 보낸 곳(서버가 푼 값의 첫 마디), 그것도 없으면 가리킨 추천(D22). 판정을 새로 하지 않고 받은 값을 고른다.
+ *  pickedNodeId는 지금 고름의 것일 때만 넘긴다(assign-board의 pickedForSubject) */
+export function readTobePreviewTarget(state: GroupState | undefined, pointedNodeId: number | null, index: NodeIndex, pickedNodeId: number | null = null): TobePreviewTarget | null {
+  const sentIds = listSentNodeIds(state).filter((id) => index.has(id));
+  const picked = pickedNodeId !== null && index.has(pickedNodeId) ? pickedNodeId : null;
+  const nodeId = picked ?? sentIds[0] ?? pointedNodeId;
   const info = nodeId === null ? undefined : index.get(nodeId);
   if (nodeId === null || info === undefined) return null;
-  return { nodeId, documentLabel: info.document.doc_no || info.document.title, nodeLabel: info.node.label, isSent: sentId !== undefined };
+  return { nodeId, documentLabel: info.document.doc_no || info.document.title, nodeLabel: info.node.label, isSent: sentIds.includes(nodeId) };
 }

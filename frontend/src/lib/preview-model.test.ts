@@ -151,4 +151,10 @@ describe("the To-be pane head", () => {
     expect(readTobePreviewTarget(undefined, null, index)).toBeNull();
     expect(readTobePreviewTarget(undefined, 99, index)).toBeNull();
   });
+
+  it("names the section a person picked for the selection before the sent one and the pointed suggestion", () => {
+    expect(readTobePreviewTarget(sent, 2, index, 4)).toEqual({ nodeId: 4, documentLabel: "Cleaning WI", nodeLabel: "Chapter 3", isSent: false });
+    expect(readTobePreviewTarget(sent, 4, index, 2)).toEqual({ nodeId: 2, documentLabel: "WI-QA-0201", nodeLabel: "2.1", isSent: true });
+    expect(readTobePreviewTarget(sent, 4, index, 99)).toEqual({ nodeId: 2, documentLabel: "WI-QA-0201", nodeLabel: "2.1", isSent: true }); // 지금 목록에 없는 마디는 건너뛴다
+  });
 });
