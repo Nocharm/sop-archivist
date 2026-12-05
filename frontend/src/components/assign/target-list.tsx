@@ -19,6 +19,8 @@ interface TargetListProps {
   /** 자기 행이 없을 때 위에서 물려받은 대상 */
   inherited: readonly ResolvedTarget[];
   nodeIndex: NodeIndex;
+  /** 방금 글쇠로 보낸 섹션 - 그 카드가 한 번 떠오르고 ✓가 튄다(넘어가기 전 확정 표시) */
+  confirmedNodeId?: number | null;
   canWrite: boolean;
   onRemove: (mappingId: number) => void;
   onEditExtra: (mappingId: number, text: string) => void;
@@ -31,7 +33,7 @@ function formatTarget(kind: MappingRow["target_kind"], nodeId: number | null, no
   return t(kind === "na" ? "assign.na" : "assign.deleted");
 }
 
-export function TargetList({ rows, inherited, nodeIndex, canWrite, onRemove, onEditExtra, renderExtra }: TargetListProps) {
+export function TargetList({ rows, inherited, nodeIndex, confirmedNodeId = null, canWrite, onRemove, onEditExtra, renderExtra }: TargetListProps) {
   const { t } = useI18n();
   if (rows.length === 0) {
     if (inherited.length === 0) return null;
@@ -53,6 +55,7 @@ export function TargetList({ rows, inherited, nodeIndex, canWrite, onRemove, onE
             className="asg-tcard hover-row"
             data-kind="sent"
             data-tone={row.target_kind}
+            data-confirmed={confirmedNodeId !== null && row.target_node_id === confirmedNodeId ? "" : undefined}
             data-testid={`assign-target-${row.id}`}
             // 호버 연결(hv3) - 보낸 곳 카드에 올리면 Tree의 그 섹션을 짚는다
             data-hv={node === undefined ? undefined : `n:${row.target_node_id}`}

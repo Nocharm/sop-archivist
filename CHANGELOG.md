@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.0.55 — 2026-12-06: Assign: a key send (Enter, 1/2/3) marks the sent group (✓, an accent bar filling under the row, the saved card and line rising) for about 0.4 s, then glides to the next unassigned group (smooth scroll when near, the Send tab sliding in); J/K or a click during the pause goes where you say, a second Enter only hurries the move; reduced motion keeps a short pause without movement — Enter 뒤 확정 표시 · 부드러운 넘어가기 (사용자 요청 2026-12-06)
 - v2.0.54 — 2026-12-06: Assign: a group that already has a saved target no longer fetches suggestions or draws suggestion lines by itself; the Send tab shows "Get suggestions", which loads them (AI rank included) on click — 저장된 묶음은 추천 받기를 눌러야 추천 (사용자 요청 2026-12-06)
 - v2.0.53 — 2026-12-06: Assign: saved (solid) and suggestion (dotted) link lines are grey, the dots larger and wider apart; the Enter line uses the theme accent; the ↑ n / ↓ n chips sit next to the row the lines start from instead of the band edges — 선은 회색 · 점선 성기게, Enter 선 테마색, ↑↓ 칩은 고른 줄 곁 (사용자 요청 2026-12-06)
 - v2.0.52 — 2026-12-06: Assign: lines that follow their group fade slightly and show only a small follow icon (the target is in its tooltip); a line's own chip shows just the last section label ("→ 5.1", full path in the tooltip); the Korean inspector button reads "Compare" — 따르는 줄은 흐린 글 + 아이콘, 줄 칩은 짧게, 견주기 → Compare (사용자 요청 2026-12-06)

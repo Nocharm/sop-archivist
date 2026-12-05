@@ -112,6 +112,21 @@ const toneChipOf = async (page, groupId, tone = "node") => {
 };
 const nodeChipText = async (page, groupId) => (await toneChipOf(page, groupId)).innerText();
 const cursorId = async (page) => Number((await page.locator('[data-testid^="assign-group-"][data-cursor]').getAttribute("data-testid")).replace("assign-group-", ""));
+// 글쇠로 보내면 확정 표시로 잠깐(약 0.4초 - lib/advance-motion.ts ADVANCE_DWELL_MS) 머문 뒤 다음 미배정으로 간다 - 커서가 그 묶음에 설 때까지 기다린다
+const waitCursor = (page, groupId) => page.locator(`[data-testid="assign-group-${groupId}"][data-cursor]`).waitFor({ timeout: T });
+// 머묾(0.4초)이 지나고도 넉넉한 때 - 넘어가지 않았어야 할 때 기다린다
+const ADVANCE_WAIT = 900;
+/** 보낸 순간의 확정 표시 - 그 묶음 줄의 data-confirmed · ✓, 판의 data-advance, 커서가 아직 그 줄인가(한 번에 읽는다 - 머묾이 짧다) */
+const readAdvanceMark = (page, groupId) =>
+  page.evaluate((id) => {
+    const row = document.querySelector(`[data-testid="assign-group-${id}"]`);
+    return {
+      confirmed: row?.hasAttribute("data-confirmed") ?? false,
+      check: document.querySelector(`[data-testid="assign-group-${id}-confirmed"]`) !== null,
+      advance: document.querySelector('[data-testid="assign-board"]')?.getAttribute("data-advance") ?? null,
+      cursor: row?.hasAttribute("data-cursor") ?? false,
+    };
+  }, groupId);
 const clickGroup = (page, groupId) => page.locator(`[data-testid="assign-group-${groupId}"] .tree-tx`).click();
 const clickNode = (page, nodeId) => page.locator(`[data-testid="assign-node-${nodeId}"] .tree-tx`).click();
 const count = async (page, key) => Number((await page.locator(`[data-testid="assign-progress-${key}"] b`).innerText()).trim());
@@ -786,6 +801,8 @@ export async function run() {
       const sentText = await nodeChipText(page, groups["7.1"].id);
       await page.mouse.move(0, 0);
       check("the chip reads the section", sentText.includes("Chapter 1 › 1.1"), sentText);
+      // 확정 표시로 잠깐 머문 뒤 넘어간다(사용자 요청 2026-12-06)
+      await waitCursor(page, groups["7.2"].id);
       check("the cursor moved to the next unassigned group", (await cursorId(page)) === groups["7.2"].id, String(await cursorId(page)));
       check("the strip counts one assigned", (await count(page, "assigned")) === 1 && (await count(page, "unassigned")) === total - 1);
       check("the section counts the group sent to it", (await getText(page, `assign-node-${nodes["ch1/1.1"]}-count`)).trim() === "1");
@@ -847,6 +864,53 @@ export async function run() {
         data: { revision, ops: [{ op: "set", sources: [{ kind: "group", id: groups["7.4"].id }], targets: [{ kind: "node", node_id: nodes["ch1/1.1/A"] }] }] },
       });
       check("a line node is refused with line_target_not_open", refused.status() === 422 && (await refused.json()).detail.code === "line_target_not_open", String(refused.status()));
+    });
+  });
+
+  // 보낸 뒤 넘어가기(사용자 요청 2026-12-06) - Enter로 보내면 그 묶음 줄에 확정 표시(data-confirmed · ✓)가 잠깐 서고(판 data-advance="dwell", 약 0.4초) 그 뒤 다음 미배정으로 간다.
+  // 머무는 동안 J는 넘어가기를 버리고 J가 가리킨 곳으로, 머무는 동안 다시 누른 Enter는 바로 넘어가기만 하고 새 묶음에 보내지 않는다(두 번 보내기 방지).
+  // 7.2 · 7.3을 단추로 먼저 보내 두어 차례상 다음 묶음(J)과 다음 미배정(넘어가기)이 갈린다
+  await runStep("assign: Enter marks the sent group, then moves on - J while it waits goes where J says, a second Enter only hurries the move", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, groups, nodes }) => {
+      await openAssign(page, bundleId);
+      for (const key of ["7.2", "7.3"]) {
+        await clickGroup(page, groups[key].id);
+        await clickNode(page, nodes["ch3"]);
+        await page.locator('[data-testid="assign-do-assign"]').click();
+        await waitChip(page, groups[key].id, "node");
+      }
+
+      // Enter - 확정 표시가 서고 커서는 잠깐 7.1에 머문 뒤, 보낸 7.2를 건너 다음 미배정 7.2.1로
+      await clickGroup(page, groups["7.1"].id);
+      await clickNode(page, nodes["ch1/1.1"]);
+      await page.keyboard.press("Enter");
+      const marked = await readAdvanceMark(page, groups["7.1"].id);
+      check("Enter marks the sent group with a check and stays on it for a moment", marked.confirmed && marked.check && marked.advance === "dwell" && marked.cursor, JSON.stringify(marked));
+      await waitCursor(page, groups["7.2.1"].id);
+      check("then it moves on to the next unassigned group and the mark goes", (await page.locator('[data-testid^="assign-group-"][data-confirmed]').count()) === 0, String(await cursorId(page)));
+
+      // 머무는 동안 J - 넘어가기(7.4)가 아니라 J가 가리킨 7.3(보냄)으로 가고, 머묾이 지나도 그대로
+      await clickNode(page, nodes["ch1/1.2"]);
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("j");
+      await page.waitForTimeout(ADVANCE_WAIT);
+      check("J while it waits goes to the next group in order, not to the next unassigned", (await cursorId(page)) === groups["7.3"].id, String(await cursorId(page)));
+      await waitChip(page, groups["7.2.1"].id, "node");
+
+      // 머무는 동안 다시 Enter - 바로 다음 미배정(7.4.1)으로 가기만 하고, 그 묶음에는 보내지 않는다
+      await clickGroup(page, groups["7.4"].id);
+      await clickNode(page, nodes["ch2/2.1"]);
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Enter");
+      await waitCursor(page, groups["7.4.1"].id);
+      await waitChip(page, groups["7.4"].id, "node");
+      await page.waitForTimeout(ADVANCE_WAIT);
+      const rows = (await readMappings(page, bundleId)).rows;
+      check(
+        "a second Enter while it waits only hurries the move - nothing is sent to the next group",
+        (await cursorId(page)) === groups["7.4.1"].id && rows.filter((row) => row.source_id === groups["7.4"].id).length === 1 && !rows.some((row) => row.source_id === groups["7.4.1"].id),
+        JSON.stringify({ cursor: await cursorId(page), rows: rows.map((row) => row.source_id) }),
+      );
     });
   });
 
@@ -966,6 +1030,7 @@ export async function run() {
         const firstText = await nodeChipText(page, groups["7.1"].id);
         await page.mouse.move(0, 0);
         check("1 sends to the first suggestion", firstText.includes("Chapter 1 › 1.1"), firstText);
+        await waitCursor(page, groups["7.2"].id);
         check("the cursor moved to the next unassigned group", (await cursorId(page)) === groups["7.2"].id, String(await cursorId(page)));
         check("the saved row says it came from a suggestion", (await readMappings(page, bundleId)).rows.map((row) => row.origin).join() === "recommended");
 
@@ -975,6 +1040,7 @@ export async function run() {
         await page.keyboard.press("Enter");
         await waitChip(page, groups["7.4"].id, "node");
         check("a section picked in the tree is sent as human", (await readMappings(page, bundleId)).rows.some((row) => row.source_id === groups["7.4"].id && row.origin === "human" && row.target_node_id === nodes["ch2/2.1"]));
+        await waitCursor(page, groups["7.5"].id);
         check("Enter after the send moved on to 7.5", (await cursorId(page)) === groups["7.5"].id, String(await cursorId(page)));
         await first(nodes["ch2/2.1"]).waitFor({ timeout: T });
         check("the next group's first suggestion is where the group before went, tagged Prev", (await page.locator('[data-testid="assign-recommend-1-prev"]').count()) === 1);
@@ -1195,6 +1261,8 @@ export async function run() {
         await clickNode(page, sentTo);
         await page.keyboard.press("Enter");
         await waitChip(page, groups["7.1"].id, "node");
+        // Enter는 잠깐 머문 뒤 다음 묶음으로 넘어간다(P14) - 머무는 사이 7.1을 누르면 넘어가기를 버리고 머물러 받은 목록이 남으니, 넘어간 뒤에 돌아온다
+        await page.waitForFunction(() => document.querySelector('[data-testid="assign-board"]')?.dataset.advance !== "dwell", null, { timeout: T });
 
         // 보낸 7.1로 돌아오면 저장 선만 - 추천 선 · 추천 차례 · 카드 없이 단추 하나
         await clickGroup(page, groups["7.1"].id);

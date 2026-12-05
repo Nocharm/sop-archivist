@@ -316,6 +316,24 @@
   .asg-slist { display: flex; flex-direction: column; gap: 6px; transition: opacity var(--dur-base); }
   .asg-slist[data-loading] { opacity: 0.5; }
 
+  /* ---- 보낸 뒤 넘어가기(사용자 요청 2026-12-06, lib/advance-motion.ts · use-advance-motion.ts) ----
+     머묾(.asg-board[data-advance="dwell"], 약 0.4초): 보낸 묶음 줄 아래 테마색 띠가 머무는 시간(--asg-dwell) 동안 왼쪽부터 차오르고 줄 끝에 ✓(테마색 원 - 보낸 곳 카드의 ✓와 같은 꼴),
+     보낸 곳 카드와 저장 선(실선)은 그 순간 떠오른다. 칠은 중립 줄 위 띠 · 원뿐 - 줄 바탕은 바꾸지 않는다.
+     막 넘어옴(data-advance="arrive", asg-arrive 180ms = ADVANCE_ARRIVE_MS): 커서 줄 칠이 새 줄로 옮겨 가고 Send 탭 내용은 살짝 위로 밀리며 나타난다 */
+  .asg-group[data-confirmed]::after { content: ""; position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; background: var(--accent); transform-origin: left center; pointer-events: none; animation: asg-confirm-fill var(--asg-dwell, 400ms) linear both; }
+  .asg-confirm { display: grid; flex: none; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); color: var(--on-accent); animation: asg-confirm-pop var(--dur-base) var(--ease-pop) both; }
+  .asg-tcard[data-confirmed] { animation: asg-confirm-rise var(--dur-slow) var(--ease-enter) both; }
+  .asg-tcard[data-confirmed] .asg-tcard-n { animation: asg-confirm-pop var(--dur-base) var(--ease-pop) both; }
+  .asg-board[data-advance="dwell"] .asg-links .lnk-to { animation: asg-link-draw var(--dur-slow) var(--ease-enter) both; }
+  .asg-board[data-advance] .asg-group { transition: background-color var(--dur-base) var(--ease-move), box-shadow var(--dur-base) var(--ease-move); }
+  :is(.asg-ins, .asg-col-body)[data-arrive="a"] > * { animation: asg-arrive-a 180ms var(--ease-enter) both; }
+  :is(.asg-ins, .asg-col-body)[data-arrive="b"] > * { animation: asg-arrive-b 180ms var(--ease-enter) both; }
+  /* 움직임 줄이기 - 띠는 다 찬 채, ✓ · 카드 · 선은 그대로 서고 아무것도 움직이지 않는다(머묾만 짧게 - ADVANCE_DWELL_REDUCED_MS) */
+  @media (prefers-reduced-motion: reduce) {
+    .asg-group[data-confirmed]::after, .asg-confirm, .asg-tcard[data-confirmed], .asg-tcard[data-confirmed] .asg-tcard-n, .asg-board[data-advance="dwell"] .asg-links .lnk-to, :is(.asg-ins, .asg-col-body)[data-arrive] > * { animation: none; }
+    .asg-board[data-advance] .asg-group { transition: none; }
+  }
+
   /* 추천 늦게(D19) - 칸 머리는 바로, 목록 자리에서 점 넷이 움직이다 --asg-reveal(lib/suggest-model.ts SUGGEST_REVEAL_MS) 뒤에 목록이 페이드로.
      답을 기다리는 동안(data-waiting) 점은 자리를 차지하고 멈추지 않는다. 색은 accent에서 AI 보라로 */
   .asg-sreveal { display: flex; flex-direction: column; gap: 6px; animation: asg-in 0.3s var(--ease-enter) var(--asg-reveal, 0ms) both; }
@@ -363,5 +381,31 @@
 }
 @keyframes asg-in {
   from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* 보낸 뒤 넘어가기의 움직임 - 띠가 차오르고, ✓가 튀고, 카드가 떠오르고, 저장 선이 왼쪽부터 그어지고, 넘어온 내용이 아래에서 올라온다(a · b는 같은 움직임 - 이름을 바꿔 다시 돌린다) */
+@keyframes asg-confirm-fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes asg-confirm-pop {
+  from { opacity: 0; transform: scale(0.5); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes asg-confirm-rise {
+  from { opacity: 0.4; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes asg-link-draw {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+@keyframes asg-arrive-a {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes asg-arrive-b {
+  from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
 }

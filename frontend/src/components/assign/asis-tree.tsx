@@ -8,7 +8,7 @@
 // 호버 연결(D24): 묶음 줄은 `data-hv`로 짚히고(hv1), 다른 판에서 짚은 묶음은 linked로 받아 점선 테를 두른다 - 판 밖이면 가장자리에 수만(components/assign/hover-edge.tsx).
 "use client";
 
-import { Eye, EyeOff, Image as ImageIcon, MoreHorizontal, Search, Table2, TriangleAlert } from "lucide-react";
+import { Check, Eye, EyeOff, Image as ImageIcon, MoreHorizontal, Search, Table2, TriangleAlert } from "lucide-react";
 import { memo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import { IconText } from "@/components/assign/icon-chip";
@@ -105,6 +105,8 @@ interface AsisTreeProps {
   linked?: ReadonlySet<number>;
   /** 커서 묶음의 조상 묶음(P5 - tree-model.listSelectedAncestors) - 한 단계 낮은 선택 톤 */
   cursorAncestors?: ReadonlySet<number>;
+  /** 방금 글쇠로 보내 넘어가기를 기다리는 묶음(lib/use-advance-motion.ts) - 줄 끝 ✓와 줄 아래 차오르는 띠 */
+  confirmed?: ReadonlySet<number>;
 }
 
 interface OpenMenu {
@@ -142,6 +144,7 @@ export function AsisTree(props: AsisTreeProps) {
   const selected = new Set(pick.groups);
   const linked = props.linked ?? NO_GROUPS;
   const cursorAncestors = props.cursorAncestors ?? NO_GROUPS;
+  const confirmed = props.confirmed ?? NO_GROUPS;
   // 판 밖 수의 아래 구간 - 짚힌 묶음 가운데 지금 줄 차례에 든 것(접힌 묶음은 그려지지 않고, 걸러진 묶음은 그 틈 줄 하나로 센다)
   const nLinked = linked.size === 0 ? 0 : items.reduce((n, item) => n + ((item.type === "group" && linked.has(item.entry.group.id)) || (item.type === "gap" && item.ids.some((id) => linked.has(id))) ? 1 : 0), 0);
 
@@ -223,6 +226,7 @@ export function AsisTree(props: AsisTreeProps) {
               nodeIndex={props.nodeIndex}
               isCursor={pick.cursor === item.entry.group.id}
               isAncestorOfCursor={cursorAncestors.has(item.entry.group.id)}
+              isConfirmed={confirmed.has(item.entry.group.id)}
               isLinked={linked.has(item.entry.group.id)}
               isSelected={selected.has(item.entry.group.id)}
               isOpen={props.openGroups.has(item.entry.group.id)}
@@ -387,6 +391,8 @@ interface GroupRowProps {
   isCursor: boolean;
   /** 커서 묶음의 조상 묶음이다(P5) - 한 단계 낮은 선택 톤 */
   isAncestorOfCursor: boolean;
+  /** 방금 글쇠로 보냈다 - 넘어가기 전 확정 표시(✓ · 차오르는 띠) */
+  isConfirmed: boolean;
   /** 다른 판에서 짚은 것과 이어졌다(호버 연결) - 점선 테 + 옅은 칠 */
   isLinked: boolean;
   isSelected: boolean;
@@ -407,7 +413,7 @@ interface GroupRowProps {
   onBreak: ((document: AsisDocument, group: AsisGroup) => void) | undefined;
 }
 
-const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, tone, search, matchKind, needsSummary, state, pendingPick, linePending, nodeIndex, isCursor, isAncestorOfCursor, isLinked, isSelected, isOpen, lineLimit, onShowAllLines, pickedLines, canWrite, canEdit, t, onGroupClick, onLineClick, onToggle, onFold, onMenu, onBreak }: GroupRowProps) {
+const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, tone, search, matchKind, needsSummary, state, pendingPick, linePending, nodeIndex, isCursor, isAncestorOfCursor, isConfirmed, isLinked, isSelected, isOpen, lineLimit, onShowAllLines, pickedLines, canWrite, canEdit, t, onGroupClick, onLineClick, onToggle, onFold, onMenu, onBreak }: GroupRowProps) {
   const { group, document } = entry;
   const chips = buildGroupChips(state, pendingPick, nodeIndex, needsSummary);
   const decided = chips.find((chip) => chip.tone === "deleted" || chip.tone === "na")?.tone;
@@ -427,6 +433,7 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
         data-testid={`assign-group-${group.id}`}
         data-cursor={isCursor ? "" : undefined}
         data-ancestor-of-selected={isAncestorOfCursor ? "" : undefined}
+        data-confirmed={isConfirmed ? "" : undefined}
         data-selected={isSelected ? "" : undefined}
         data-linked={isLinked ? "" : undefined}
         data-hv={`g:${group.id}`}
@@ -483,6 +490,11 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
               </button>
             )}
             <StatusChips chips={chips} testId={`assign-group-${group.id}-chip`} t={t} nodeHover={buildNodeHover(listSentNodeIds(state), pendingPick, nodeIndex, t)} />
+            {isConfirmed && (
+              <span className="asg-confirm" data-testid={`assign-group-${group.id}-confirmed`} aria-hidden>
+                <Check size={11} strokeWidth={3} />
+              </span>
+            )}
           </>
         }
         more={
