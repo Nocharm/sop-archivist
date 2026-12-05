@@ -22,7 +22,8 @@ import { pokeAiJobs, useAiJobsPolling } from "@/lib/use-ai-jobs";
 const dwell = vi.hoisted(() => ({ ms: 1 }));
 vi.mock("@/lib/advance-motion", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/advance-motion")>();
-  return { ...actual, readAdvanceDwell: (input: Parameters<typeof actual.readAdvanceDwell>[0]) => (actual.readAdvanceDwell(input) === null ? null : dwell.ms) };
+  // 넘어온 뒤 잠깐(arrive)도 길게 - 붐빌 때 180ms가 단언 전에 지나 버렸다
+  return { ...actual, ADVANCE_ARRIVE_MS: 60_000, readAdvanceDwell: (input: Parameters<typeof actual.readAdvanceDwell>[0]) => (actual.readAdvanceDwell(input) === null ? null : dwell.ms) };
 });
 
 const api = vi.hoisted(() => ({
@@ -344,8 +345,8 @@ describe("AssignBoard", () => {
   });
 
   it("Enter marks the sent group and its card for a moment, then moves on with a smooth scroll (사용자 요청 2026-12-06)", async () => {
-    // Arrange
-    dwell.ms = 40;
+    // Arrange - 머묾은 넉넉히(전체 시험이 붐빌 때 40ms는 단언 전에 지나 버렸다)
+    dwell.ms = 600;
     await mount();
     await click("assign-group-101");
     await click("assign-node-2");
@@ -359,7 +360,7 @@ describe("AssignBoard", () => {
     expect(find("assign-group-101-confirmed")).not.toBeNull();
     expect(find("assign-target-202")?.dataset.confirmed).toBe("");
     expect(find("assign-board")?.dataset.advance).toBe("dwell");
-    expect(find("assign-board")?.style.getPropertyValue("--asg-dwell")).toBe("40ms");
+    expect(find("assign-board")?.style.getPropertyValue("--asg-dwell")).toBe("600ms");
     expect(cursor()).toBe(101);
 
     await waitAdvance();
@@ -373,8 +374,8 @@ describe("AssignBoard", () => {
   });
 
   it("while it waits a move key goes where it says and drops the move, and a second Enter only hurries the move without sending", async () => {
-    // Arrange - K로 101에 가면 넘어가기(103)는 버린다
-    dwell.ms = 20;
+    // Arrange - K로 101에 가면 넘어가기(103)는 버린다. 머묾은 넉넉히(붐빌 때 K보다 먼저 지나지 않게)
+    dwell.ms = 600;
     await mount();
     await click("assign-group-102");
     await click("assign-node-2");
