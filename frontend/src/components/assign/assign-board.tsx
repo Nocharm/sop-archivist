@@ -3,11 +3,12 @@
 // 것만 응답 전에 먼저 보인다: 보낸 대상의 칩과 커서 이동(K2). 쓰기는 한 줄로 서서 나가고(lib/use-assign-queue.ts), 다른 사람이 먼저 고쳤으면
 // 다시 읽은 뒤 이어 보낸다(K1). 글쇠는 표 하나(lib/assign-keys.ts)가 정한다. As-is 손질(묶음 우회 도구 · 줄 다듬기 · 표 읽기)은 왼쪽 칸 메뉴에서
 // 같은 쓰기 줄에 서서 나간다(components/assign/asis-edit-tools.tsx) - Ctrl+Z는 이 화면에서 마지막으로 한 쓰기(매핑 저장이든 손질이든)를 되돌린다.
-// 원본 칸(Original · O)은 커서 묶음의 As-is 원본을 종이 모양으로 보이고 고른 묶음 · 줄을 칠해 따라간다(components/assign/original-pane.tsx) - 처음 열 때 붙이고 닫으면 <Activity>로 숨긴다.
+// 오른쪽 칸(components/assign/right-column.tsx)은 탭 Send(S) · Preview(O)와 아래에 붙은 판단 단추다. Preview는 커서 묶음의 As-is 원본을 종이 모양으로 보이고 고른 묶음 · 줄을 칠해
+// 따라간다(components/assign/original-pane.tsx) - 처음 열 때 붙이고 다른 탭에서는 숨겨 둔다.
 "use client";
 
 import { Files } from "lucide-react";
-import { Activity, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { useAsisEdit } from "@/components/assign/asis-edit-tools";
 import { AsisNotice } from "@/components/assign/asis-notice";
@@ -19,6 +20,7 @@ import { AxisNotice } from "@/components/assign/axis-notice";
 import { IconsNotice } from "@/components/assign/icons-notice";
 import { OriginalPane } from "@/components/assign/original-pane";
 import { ProgressStrip } from "@/components/assign/progress-strip";
+import { RightColumn, type RightTab } from "@/components/assign/right-column";
 import type { SourceAction } from "@/components/assign/source-menu";
 import { TobeTree } from "@/components/assign/tobe-tree";
 import { TreeSearchBar } from "@/components/assign/tree-search-bar";
@@ -35,6 +37,7 @@ import { listJustificationPhrases, type MappingOrigin, type MappingWrite, type R
 import { humanizeApiError } from "@/lib/api-errors";
 import { countBreaks, findFirstBreakGroup, listPickableLines } from "@/lib/asis-edit-model";
 import { findAssignKey, hasKeyboardFocus, isTypingTarget, isWriteKey } from "@/lib/assign-keys";
+import { readAssignLayout, setRightFolded } from "@/lib/assign-layout";
 import {
   buildClearCommand,
   buildEditExtraCommand,
@@ -174,8 +177,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [leaveHref, setLeaveHref] = useState<string | null>(null);
   // 아이콘 판 창 - null이면 닫힘, 열린 동안 이름을 저장했으면 true(닫을 때 줄 칩을 다시 읽는다)
   const [iconsChanged, setIconsChanged] = useState<boolean | null>(null);
-  // 원본 칸 - mounted는 한 번이라도 열었는가. 처음 보일 때 붙이고(숨긴 칸에서는 쪽 나누기가 잴 것이 없다) 그 뒤로는 <Activity>로 숨겨 그린 원본을 둔다
-  const [original, setOriginal] = useState({ mounted: false, open: false });
+  // 오른쪽 칸의 탭. Preview는 한 번이라도 열었을 때 붙인다 - 처음 보일 때 붙이고(숨긴 칸에서는 쪽 나누기가 잴 것이 없다) 그 뒤로는 숨겨 그린 원본을 둔다
+  const [rightTab, setRightTab] = useState<RightTab>("send");
+  const [previewMounted, setPreviewMounted] = useState(false);
   // 글쇠를 꾹 눌러 옮기는 중인가 - 원본이 움직임 없이 바로 따라간다
   const [repeating, setRepeating] = useState(false);
   const help = useHelpPrefs("assign");
@@ -229,7 +233,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   // 거름이 가린 묶음은 고름에서 빠진다 - 상태를 고쳐 쓰지 않고 그릴 때 거른다
   const pick = keepVisiblePick(rawPick, order);
   const sources = listPickSources(pick);
-  // 가운데 판의 머리는 고른 것 가운데 첫 묶음이다(여럿을 골랐으면 그 수를 함께 보인다)
+  // Send 탭의 머리는 고른 것 가운데 첫 묶음이다(여럿을 골랐으면 그 수를 함께 보인다)
   const headEntry = pick.cursor === null ? undefined : entryById.get(pick.groups[0] ?? pick.cursor);
   // 추천은 고른 것 가운데 첫 묶음의 것 - 그 묶음이 든 100개 덩이를 한 번에 묻는다(덩이 안에서 움직이면 다시 묻지 않는다)
   // 사람이 이미 보낸 묶음(배정됐거나 보내는 중) - AI 순위가 도착해도 그 후보는 바꿔 그리지 않는다(N12-R11). 렌더 중에 불린다
@@ -241,10 +245,16 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const candidates = (headEntry === undefined ? undefined : recommendations.byGroup.get(headEntry.group.id)) ?? NO_CANDIDATES;
   // 나무에서 고른 섹션이 지금 고름의 것인가 - Shift로 넓혀 커서가 옮겨 가도 고를 때의 묶음이 고름 안에 있으면 그렇다
   const pickedForSubject = isPickedForSubject(pick, pickedFor);
-  const originalSubject = original.mounted ? readOriginalPick(pick, entryById) : null;
+  const originalSubject = previewMounted ? readOriginalPick(pick, entryById) : null;
 
-  function toggleOriginal() {
-    setOriginal((prev) => ({ mounted: true, open: !prev.open }));
+  function openTab(tab: RightTab) {
+    if (tab === "preview") setPreviewMounted(true);
+    setRightTab(tab);
+  }
+
+  /** 글쇠로 연 탭 · 도움말은 접힌 칸에서 보이지 않는다 - 칸을 편다 */
+  function unfoldRight() {
+    if (readAssignLayout().rightFolded) setRightFolded(false);
   }
 
   /** 보낼 섹션이 없다 - 알린다(두 Tree는 어느 폭에서도 가려지지 않는다) */
@@ -459,10 +469,16 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       case "find":
         document.querySelector<HTMLInputElement>('[data-testid="assign-tobe-search"]')?.focus();
         break;
-      case "original":
-        if (!event.repeat) toggleOriginal();
+      case "tab_send":
+      case "tab_preview":
+        openTab(hit.id === "tab_send" ? "send" : "preview");
+        unfoldRight();
+        break;
+      case "fold_right":
+        if (!event.repeat) setRightFolded(!readAssignLayout().rightFolded);
         break;
       case "help":
+        if (!help.isOpen) unfoldRight();
         setHelpOpen("assign", !help.isOpen);
         break;
     }
@@ -512,7 +528,6 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         }
       />
       <AssignColumns
-        hasSheet={original.open}
         trees={
           <div className="asg-trees">
             <TreeSearchBar asisQuery={asisQuery} tobeQuery={tobeQuery} onAsisQuery={setAsisQuery} onTobeQuery={setTobeQuery} />
@@ -566,28 +581,12 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
           </div>
         }
         right={
-          <PickPanel
-            subject={subject}
-            nodeIndex={nodeIndex}
-            tobeDocuments={tobe}
-            tobeFilter={tobeFilter}
-            pickedNodeId={pickedNodeId}
-            canAlso={pickAlsoTarget(pickedNodeId, pickedForSubject) !== null}
-            candidates={candidates}
-            recommendFailed={recommendations.failed}
-            recommendLoading={recommendations.isLoading}
-            enterOnFirst={!pickedForSubject}
-            deletedHint={headEntry !== undefined && recommendations.deletedHints.has(headEntry.group.id)}
-            aiPending={recommendations.aiState === "pending"}
-            onDeletedHint={() => send(sources, [{ kind: "deleted" }], "set", "ai")}
-            bundleJustification={bundle?.default_justification ?? ""}
-            extraDraft={extraDraft}
-            phrases={phrases.data?.phrases ?? []}
+          <RightColumn
+            tab={rightTab}
+            onTab={openTab}
             canWrite={canWrite}
-            originalOpen={original.open}
-            onToggleOriginal={toggleOriginal}
-            onTobeFilter={setTobeFilter}
-            onExtraDraft={setExtraDraft}
+            canAssign={candidates.length > 0 || pickedNodeId !== null}
+            canAlso={pickAlsoTarget(pickedNodeId, pickedForSubject) !== null}
             onAssign={() => assign("set", false)}
             onAlso={() => assign("add", false)}
             onDeleted={() => send(sources, [{ kind: "deleted" }], "set")}
@@ -596,31 +595,48 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               if (sources.length === 0) showToast(t("assign.needSource"), "info");
               else enqueue(buildClearCommand(sources));
             }}
-            onPickCandidate={(candidate) => assign("set", false, candidate)}
-            onRemoveTarget={(mappingId) => {
-              if (singleSource !== null) enqueue(buildRemoveTargetCommand(singleSource, view.rowsBySource.get(getSourceKey(singleSource)) ?? [], mappingId));
-            }}
-            onEditExtra={(mappingId, text) => enqueue(buildEditExtraCommand(mappingId, text))}
-            renderTargetExtra={(row) => (
-              <UnchangedBox
-                bundleId={bundleId}
-                row={row}
-                revision={view.revision}
+            help={<AssignHelp />}
+            preview={previewMounted ? <OriginalPane subject={originalSubject} repeating={repeating} /> : null}
+            send={
+              <PickPanel
+                subject={subject}
+                nodeIndex={nodeIndex}
+                tobeDocuments={tobe}
+                tobeFilter={tobeFilter}
+                pickedNodeId={pickedNodeId}
+                candidates={candidates}
+                recommendFailed={recommendations.failed}
+                recommendLoading={recommendations.isLoading}
+                enterOnFirst={!pickedForSubject}
+                deletedHint={headEntry !== undefined && recommendations.deletedHints.has(headEntry.group.id)}
+                aiPending={recommendations.aiState === "pending"}
+                onDeletedHint={() => send(sources, [{ kind: "deleted" }], "set", "ai")}
+                bundleJustification={bundle?.default_justification ?? ""}
+                extraDraft={extraDraft}
+                phrases={phrases.data?.phrases ?? []}
                 canWrite={canWrite}
-                onOverride={(mappingId, override) => enqueue(buildOverrideCommand(mappingId, override))}
-                onEditSummary={(mappingId, text) => enqueue(buildEditSummaryCommand(mappingId, text))}
+                onTobeFilter={setTobeFilter}
+                onExtraDraft={setExtraDraft}
+                onPickCandidate={(candidate) => assign("set", false, candidate)}
+                onRemoveTarget={(mappingId) => {
+                  if (singleSource !== null) enqueue(buildRemoveTargetCommand(singleSource, view.rowsBySource.get(getSourceKey(singleSource)) ?? [], mappingId));
+                }}
+                onEditExtra={(mappingId, text) => enqueue(buildEditExtraCommand(mappingId, text))}
+                renderTargetExtra={(row) => (
+                  <UnchangedBox
+                    bundleId={bundleId}
+                    row={row}
+                    revision={view.revision}
+                    canWrite={canWrite}
+                    onOverride={(mappingId, override) => enqueue(buildOverrideCommand(mappingId, override))}
+                    onEditSummary={(mappingId, text) => enqueue(buildEditSummaryCommand(mappingId, text))}
+                  />
+                )}
               />
-            )}
-            footer={<AssignHelp />}
+            }
           />
         }
-      >
-        {original.mounted && (
-          <Activity mode={original.open ? "visible" : "hidden"}>
-            <OriginalPane subject={originalSubject} repeating={repeating} onClose={toggleOriginal} />
-          </Activity>
-        )}
-      </AssignColumns>
+      />
       {edit.dialogs}
       {iconsChanged !== null && bundle && (
         <Modal

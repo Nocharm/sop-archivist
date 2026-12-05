@@ -1,6 +1,6 @@
 // 배정 화면의 To-be Tree(두 Tree의 오른쪽) - To-be 문서 → Chapter → 단계(WI) · 조항(SOP). 줄 마디(A · B)는 숨긴다(1단계는 섹션 깊이까지).
 // 마디 줄은 As-is Tree와 같은 Tree 줄 부품(components/ui/tree-row.tsx) - 아래 마디가 있으면 쉐브론(접기), 없으면 점(누르면 그 섹션의 글을 읽기 전용으로).
-// 마디를 누르면 가운데 판의 "고른 섹션"이 되고 두 번 누르면 바로 보낸다.
+// 마디를 누르면 Send 탭의 "고른 섹션"이 되고 두 번 누르면 바로 보낸다.
 "use client";
 
 import { ListTree, Search } from "lucide-react";

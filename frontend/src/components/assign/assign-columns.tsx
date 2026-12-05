@@ -14,13 +14,9 @@ interface AssignColumnsProps {
   right: ReactNode;
   /** Preview 옆 칸(2240px부터) - 없으면 칸을 잡지 않는다 */
   side?: ReactNode;
-  /** 칸들 아래에 원본 시트가 열려 있다 */
-  hasSheet: boolean;
-  /** 원본 시트 */
-  children?: ReactNode;
 }
 
-export function AssignColumns({ trees, right, side, hasSheet, children }: AssignColumnsProps) {
+export function AssignColumns({ trees, right, side }: AssignColumnsProps) {
   const layout = useAssignLayout();
   const isSized = layout.rightWidth !== null && !layout.rightFolded;
   return (
@@ -29,14 +25,12 @@ export function AssignColumns({ trees, right, side, hasSheet, children }: Assign
       data-folded={layout.rightFolded ? "" : undefined}
       data-sized={isSized ? "" : undefined}
       data-side={side === undefined ? undefined : ""}
-      data-original={hasSheet ? "" : undefined}
       style={isSized ? ({ "--asg-right-w": `${layout.rightWidth}px` } as CSSProperties) : undefined}
     >
       {trees}
       <ColumnSplitter width={layout.rightWidth} />
       {right}
       {side}
-      {children}
     </div>
   );
 }
