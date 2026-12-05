@@ -1,5 +1,5 @@
-"""배정 물려받기 판정 — 줄의 To-be 대상(resolve_targets)과 묶음 상태(read_group_state). DB를 모르는 순수 함수이고, 이 판정은
-여기에만 둔다(G15) — 화면 · Excel · 진행 수 · 추천이 모두 이 함수가 낸 값을 쓴다.
+"""배정 물려받기 판정 — 줄의 To-be 대상(resolve_targets)과 묶음 상태(read_group_state), 보낸 곳이 지워진 까닭(find_target_removal).
+DB를 모르는 순수 함수이고, 이 판정은 여기에만 둔다(G15) — 화면 · Excel · 진행 수 · 추천이 모두 이 함수가 낸 값을 쓴다.
 
 As-is 대상은 문서 · 묶음 · 줄 셋이고 아래 것이 이긴다(줄 > 묶음 > 문서): 줄 자신의 행이 있으면 그것, 없으면 그 묶음의 행,
 그것도 없으면 그 문서의 행, 다 없으면 미배정이다. 한 대상의 여러 행(1:다)은 position 차례다.
@@ -7,6 +7,7 @@ As-is 대상은 문서 · 묶음 · 줄 셋이고 아래 것이 이긴다(줄 > 
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Protocol, TypeVar
 
 from app.sop.constants import GROUP_STATES, SOURCE_DOCUMENT, SOURCE_GROUP, SOURCE_LINE
@@ -92,3 +93,35 @@ def read_group_state(resolved_lines: Sequence[Sequence[Target]]) -> str:
     if frozenset() in target_sets:
         return STATE_UNASSIGNED if len(target_sets) == 1 else STATE_PARTIAL
     return STATE_ASSIGNED if len(target_sets) == 1 else STATE_SPLIT
+
+
+# 까닭을 남기는 묶음 상태 — 보낸 곳이 사라져 다시 할 일이 된 묶음만(제 곳이 남은 assigned · split에는 까닭이 필요 없다)
+_STATES_TO_DO = frozenset({STATE_UNASSIGNED, STATE_PARTIAL})
+
+
+@dataclass(frozen=True)
+class TargetRemoval:
+    """To-be 문서를 지울 때 함께 지운 매핑의 As-is 대상들 — `document.delete` 기록 한 줄(D25)."""
+
+    keys: frozenset[SourceKey]
+    document_name: str
+    at: datetime
+    actor: str
+
+
+def find_target_removal(
+    keys: Iterable[SourceKey], state: str, removals: Sequence[TargetRemoval],
+    rows_by_source: Mapping[SourceKey, Sequence[MappingRow]],
+) -> TargetRemoval | None:
+    """묶음의 Target removed 까닭(D25) — 묶음이 할 일(unassigned · partial)이고, 그 묶음에 닿는 대상(keys: 묶음 · 그 문서 · 그 안 줄)
+    가운데 To-be 문서를 지우며 행을 잃은 뒤로 제 행이 다시 생기지 않은 것이 있으면 가장 나중의 지우기. 없으면 None.
+
+    removals는 오래된 것부터. 새로 보내면(그 대상에 행이 생기거나 묶음이 다른 곳을 물려받아 할 일이 아니게 되면) 사라진다.
+    """
+    if state not in _STATES_TO_DO:
+        return None
+    lost = [key for key in keys if not rows_by_source.get(key)]
+    for removal in reversed(removals):
+        if any(key in removal.keys for key in lost):
+            return removal
+    return None

@@ -1,11 +1,20 @@
 """물려받기 판정 — resolve_targets(줄 > 묶음 > 문서, position 차례, 1:다)와 read_group_state(unassigned · assigned · split ·
-partial · empty)의 표 시험(N9-T1)."""
+partial · empty)의 표 시험(N9-T1), 보낸 곳이 지워진 까닭 find_target_removal(D25)."""
 
 from dataclasses import dataclass
+from datetime import datetime
 
 import pytest
 
-from app.sop.mapping_rules import SourceRef, Target, index_rows, read_group_state, resolve_targets
+from app.sop.mapping_rules import (
+    SourceRef,
+    Target,
+    TargetRemoval,
+    find_target_removal,
+    index_rows,
+    read_group_state,
+    resolve_targets,
+)
 
 
 @dataclass(frozen=True)
@@ -86,3 +95,35 @@ DELETED = [Target("deleted", None, "document", 4)]
 )
 def test_group_state_comes_from_its_content_lines(resolved: list[list[Target]], expected: str) -> None:
     assert read_group_state(resolved) == expected
+
+
+
+# --- 보낸 곳이 지워진 까닭(D25) ---
+
+OLD = TargetRemoval(keys=frozenset({("group", GROUP)}), document_name="WI-1", at=datetime(2026, 12, 1), actor="a")
+NEW = TargetRemoval(keys=frozenset({("document", DOC)}), document_name="WI-2", at=datetime(2026, 12, 2), actor="b")
+KEYS = [("group", GROUP), ("document", DOC), ("line", LINE)]
+
+
+@pytest.mark.parametrize(
+    ("state", "rows", "removals", "expected"),
+    [
+        ("unassigned", [], [OLD], OLD),
+        ("partial", [], [OLD], OLD),
+        ("unassigned", [], [OLD, NEW], NEW),  # 가장 나중의 지우기
+        ("unassigned", [], [], None),
+        # 그 묶음에 닿지 않는 대상의 지우기
+        ("unassigned", [], [TargetRemoval(frozenset({("group", 11)}), "WI-3", datetime(2026, 12, 3), "c")], None),
+        # 할 일이 아니면(다른 곳을 물려받거나 새로 보냈다) 까닭이 없다
+        ("assigned", [], [OLD], None),
+        ("split", [], [OLD], None),
+        ("empty", [], [OLD], None),
+        # 잃은 대상에 제 행이 다시 생겼으면 그 지우기는 끝났다 — 앞의 다른 지우기가 남으면 그것
+        ("partial", [GROUP_ROW], [OLD], None),
+        ("partial", [DOC_ROW], [OLD, NEW], OLD),
+    ],
+)
+def test_target_removal_marks_a_group_still_to_do(
+    state: str, rows: list[Row], removals: list[TargetRemoval], expected: TargetRemoval | None
+) -> None:
+    assert find_target_removal(KEYS, state, removals, index_rows(rows)) == expected
