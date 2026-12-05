@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.0.51 — 2026-12-06: Assign: saved link lines are solid and one step darker than suggestion lines; the flowing dashed line now shows where Enter will send (the pointed suggestion, else the section picked in the tree, else the first suggestion — from the picked lines when lines are picked) in its own violet tone — 저장 선은 실선, 흐르는 점선은 Enter가 보낼 곳(보라) (사용자 요청 2026-12-06)
 - v2.0.50 — 2026-12-06: Assign: with an As-is line (paragraph) picked inside a group, F fills the find bar with that line's text (clipped to 80 characters on a word boundary) instead of the group heading — 문단 줄을 고르고 F → 그 줄 글 (사용자 요청 2026-12-06)
 - v2.0.49 — 2026-12-05: Assign: an As-is line sent to its own To-be section now starts its link line at that line (the group's target stays on the group row; a folded group draws from the group row), and picking a line inside a group tones the group row down like its ancestors — 줄 하나만 따로 보낸 선은 그 줄에서, 줄을 고르면 묶음 줄은 조상 톤 (사용자 승인 2026-12-05)
 - v2.0.48 — 2026-12-05: Assign: 보낸 곳(확정) 선은 As-is → To-be로 흐르는 점선(움직임 줄이기면 실선)이고 추천 · 가리킨 추천 · 호버 선은 한 단계 낮은 톤. 끝이 하위 항목(맨 위 절 · Chapter 아래)인 선은 다른 색(청록). 하위 항목을 고르면 조상 줄은 한 단계 낮은 선택 톤. 화면 밖 ↑n/↓n도 같은 톤 규칙. 틈으로 간 선 끝을 ↑/↓로 따라갈 때 엉뚱한 줄로 가던 것 고침.

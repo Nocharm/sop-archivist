@@ -164,11 +164,15 @@
   /* 맞는 것 없는 문서의 이름 줄(P7) - 흐린 점선 테두리, 칠 없음. 바탕 · 줄 · 글이 한 단계씩 낮다 */
   --doc-empty-line: oklch(.85 .008 250);
   --doc-empty-ink: oklch(.56 .0054 255);
-  /* 선 띠(P2 · P5, 사용자 요청 2026-12-05) - 확정(보낸 곳)은 accent, 가이드(추천 · 가리킨 추천 · 호버)는 한 단계 낮게, 하위 항목에 닿는 선은 다른 색(청록 - accent 파랑 · AI 보라와 갈리게) */
-  --lnk-to: var(--accent);
+  /* 선 띠(P2 · P5, 사용자 요청 2026-12-05 · 12-06) - 저장된 곳(--lnk-saved 실선)은 추천 가이드(--lnk-guide 52%)보다 한 단계 진한 accent 섞음(72%), 호버는 회색,
+     하위 항목에 닿는 선은 다른 색(청록 - accent 파랑 · AI 보라와 갈리게, 같은 섞음 비율). Enter를 누르면 생길 선(--lnk-next, 흐르는 점선)은 파랑 · 청록과 갈리는 남보라 -
+     주황 · 빨강은 경고 뜻이라 피하고, AI 칩(hue 305)보다 파랑 쪽(285)으로 둔다. 섞음 비율을 올리면 저장 선이 Enter 선만큼 눈에 띄어 둘이 다시 겹쳐 보인다 */
+  --lnk-saved: color-mix(in oklab, var(--accent) 72%, var(--surface));
   --lnk-guide: color-mix(in oklab, var(--accent) 52%, var(--surface));
+  --lnk-next: oklch(.52 .19 285);
   --lnk-hov: var(--ink-4);
   --lnk-sub: oklch(.52 .1 195);
+  --lnk-saved-sub: color-mix(in oklab, var(--lnk-sub) 72%, var(--surface));
   --lnk-sub-guide: color-mix(in oklab, var(--lnk-sub) 52%, var(--surface));
   /* 고른 줄의 조상 줄(P5) - 고른 줄(--accent-tint · accent 막대)보다 한 단계 낮은 칠과 흐린 막대(--sel-mix가 테마마다 다르다) */
   --sel-ancestor-bg: color-mix(in oklab, var(--accent) calc(var(--sel-mix) / 2), var(--surface));
@@ -271,6 +275,7 @@
   --doc-empty-line: oklch(.40 .008 255);
   --doc-empty-ink: oklch(.64 .0056 255);
   --lnk-sub: oklch(.78 .1 195);
+  --lnk-next: oklch(.76 .13 285);
 
   --st-none-ink: oklch(.71 .0056 255);
   --st-none-fill: oklch(.52 .012 255);

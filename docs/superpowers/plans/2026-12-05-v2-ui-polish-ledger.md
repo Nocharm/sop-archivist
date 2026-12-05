@@ -76,7 +76,7 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 | P6 | `feat/order-break-nav` | 끝 | `9ac0dd7a` · v2.0.46 | vitest 1069 · lint · tsc · build OK · 스모크 assign: 254/254 · 겹침 assign-layout 10 + LONG 10(BASE_URL 3817), 복잡 묶음에서 1080 · 1280 · 1920 화면 확인 | 가정: 알림은 견주기 창을 열지 않음(줄 ⚠가 연다) · 거름 칩 라벨은 화면 언어 |
 | P2·P5 | `feat/link-line-tones` | 끝 | `1b43edcf` · v2.0.48 | vitest 1096 · lint · tsc · build OK · 스모크 assign: 282/282(BASE_URL 3837), 복잡 묶음 1728 라이트 · 다크 확인 | 가정: 하위 선 색 청록 · As-is 줄(line) 고르기는 묶음 줄 톤을 낮추지 않음 · 접혀 윗마디에 붙은 선은 윗마디 깊이 |
 | P8 | `fix/line-link-start` | 끝 | `edff5f47` · v2.0.49 | vitest 1103 · lint · tsc · build OK · 스모크 assign: 289/289(BASE_URL 3777), 복잡 묶음 1728 라이트 전/후 확인 | 가정: 추천 선은 묶음의 것이라 늘 묶음 줄에서 · 두 줄이 같은 마디로 따로 가면 줄마다 선 |
-| P9 | `fix/link-line-styles` | 진행 | | | |
+| P9 | `fix/link-line-styles` | 끝 | `15c48b8e` · v2.0.51 | vitest 1110 · lint · tsc · build OK · 스모크 assign: 296/296(BASE_URL 3787) | 가정: 보라 hue 285(AI 칩 305와 구별) · 처음부터 첫 추천에 Enter 선(D20 "처음엔 모두 옅은 점선"을 바꿈) · Enter 선은 하위 항목도 보라 한 색 |
 | P10 | `fix/find-line-seed` | 끝 | `20ace1fe` · v2.0.50 | vitest 1106 · lint · tsc · build OK · 스모크 assign: 290/290(BASE_URL 3787) | 가정: 80자 안 낱말 경계로 자름 · 여럿 고르면 초점 줄, 없으면 처음 고른 줄 |
 
 ## 이어 가기

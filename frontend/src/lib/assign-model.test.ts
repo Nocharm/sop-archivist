@@ -39,6 +39,7 @@ import {
   listNoSummaryGroups,
   pickAlsoTarget,
   pickAssignTarget,
+  pickEnterTarget,
   pickRecommendPage,
   getCandidateOrigin,
   HIDDEN_WHEN_EMPTY,
@@ -611,6 +612,19 @@ describe("section suggestions", () => {
     expect(target(null, false, true)).toBeNull();
     expect(target(3, false, true)).toBeNull();
     expect(target(3, true, true)).toEqual({ nodeId: 3, origin: "human" });
+  });
+
+  it("picks the Enter target - the pointed card first, then pickAssignTarget, nothing while the AI rank holds Enter (P4) or a pointed card is being reloaded", () => {
+    const candidates = [{ node_id: 7, basis: ["text" as const] }, { node_id: 8, basis: ["ai" as const] }];
+    const enter = (extra: Partial<Parameters<typeof pickEnterTarget>[0]> = {}) =>
+      pickEnterTarget({ candidates, isLoading: false, pickedNodeId: 3, pickedForSubject: true, pointed: undefined, isAiWaiting: false, ...extra });
+
+    expect(enter()).toEqual({ nodeId: 3, origin: "human" });
+    expect(enter({ pointed: candidates[1] })).toEqual({ nodeId: 8, origin: "ai" });
+    expect(enter({ pickedForSubject: false })).toEqual({ nodeId: 7, origin: "recommended" });
+    expect(enter({ isAiWaiting: true })).toBeNull();
+    expect(enter({ pointed: candidates[1], isAiWaiting: true })).toBeNull();
+    expect(enter({ pointed: candidates[1], isLoading: true })).toBeNull();
   });
 
   it("names the origin by the basis: ai when the AI ranked it, recommended otherwise (N12-R8)", () => {

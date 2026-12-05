@@ -78,7 +78,7 @@ import {
   moveCursor,
   isPickedForSubject,
   pickAlsoTarget,
-  pickAssignTarget,
+  pickEnterTarget,
   pickGroup,
   pickRecommendPage,
   getCandidateOrigin,
@@ -308,6 +308,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const shownPointer = readShownPointer(pointer, subjectKey, candidates, pickedForSubject);
   // To-be Tree가 따로 칠하는 가리킨 섹션(처음엔 Enter가 갈 1) - 나무에서 사람이 고른 섹션(pickedNodeId)과 섞지 않는다. U3의 선 · 흐림도 이 값을 읽는다
   const pointedNodeId = shownPointer === null ? null : (candidates[shownPointer]?.node_id ?? null);
+  // Enter가 지금 보낼 섹션 - 보내기(assign)와 두 Tree 사이의 흐르는 Enter 선이 같은 판정 하나를 읽는다(사용자 요청 2026-12-06)
+  const enterTarget = pickEnterTarget({ pointed: pointedCandidate, isAiWaiting, candidates, isLoading: recommendations.isLoading, pickedNodeId, pickedForSubject });
   // 두 Tree 사이의 선과 To-be 흐림(D11 · D13) - 커서 묶음의 서버 풀이와 그 묶음의 추천으로 무엇을 잇고 밝힐지 정한다(lib/link-lines.ts)
   const isTobeSearching = search.tobeQuery !== null;
   const tobeShown = useMemo(() => buildTobeShown(tobeRows, isTobeSearching), [tobeRows, isTobeSearching]);
@@ -319,7 +321,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const cursorCandidates = cursorGroupId !== null && headEntry?.group.id === cursorGroupId ? candidates : NO_CANDIDATES;
   const isSearching = search.query !== null;
   // 내용을 펼친 묶음에서는 자기 대상을 가진 줄에서 선이 나간다(P8 link-lines.listSentOrigins)
-  const links = useTobeLinks({ cursorGroupId, cursorKey, state: cursorState, candidates: cursorCandidates, pickedNodeId, pointedNodeId: pointedCandidate?.node_id ?? null, index: nodeIndex, shown: tobeShown, isSearching, openGroups });
+  const links = useTobeLinks({ cursorGroupId, cursorKey, state: cursorState, candidates: cursorCandidates, pickedNodeId, enterNodeId: enterTarget?.nodeId ?? null, enterLines: pick.lines, index: nodeIndex, shown: tobeShown, isSearching, openGroups });
   // 고른 줄이 하위 항목이면 그 조상 줄에 한 단계 낮은 선택 톤(P5) - As-is는 커서 묶음(그 안 줄을 골랐으면 커서 묶음 자신도 - P8), To-be는 나무에서 고른 마디.
   // 판정은 tree-model.listSelectedAncestors · listAsisSelectedAncestors 하나(깊이만큼 위로 걷는 값싼 계산 - 행은 참거짓만 받아 바뀐 줄만 다시 그린다)
   const asisAncestors = listAsisSelectedAncestors(cursorGroupId, pick.lines, (id) => asisShape.parentOf.get(id));
@@ -498,7 +500,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
 
   /**
    * 보낸다 - chosen(가리킨 추천 카드 - 기본은 사람이 가리킨 카드)이 있으면 그 추천으로(Also도). 없으면 지금 고름에서 나무로 고른 섹션, 그다음 첫 추천, 그다음 전에 고른 섹션
-   * (pickAssignTarget). 추천을 다시 받는 중이면 추천으로는 보내지 않는다(보이는 후보가 낡았을 수 있다). 또 보내기는 늘 고른 섹션이다.
+   * (pickEnterTarget - Enter 선과 같은 판정). 추천을 다시 받는 중이면 추천으로는 보내지 않는다(보이는 후보가 낡았을 수 있다). 또 보내기는 늘 고른 섹션이다.
    * advance면 다음 미배정으로 간다(글쇠로 보냈을 때)
    */
   function assign(mode: "set" | "add", advance: boolean, chosen: RecommendCandidate | undefined = pointedCandidate) {
@@ -506,10 +508,10 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     if (isAiWaiting) return;
     if (chosen !== undefined && recommendations.isLoading) return;
     const target =
-      chosen !== undefined
-        ? { nodeId: chosen.node_id, origin: getCandidateOrigin(chosen) }
-        : mode === "set"
-          ? pickAssignTarget({ candidates, isLoading: recommendations.isLoading, pickedNodeId, pickedForSubject })
+      mode === "set"
+        ? pickEnterTarget({ pointed: chosen, isAiWaiting, candidates, isLoading: recommendations.isLoading, pickedNodeId, pickedForSubject })
+        : chosen !== undefined
+          ? { nodeId: chosen.node_id, origin: getCandidateOrigin(chosen) }
           : pickAlsoTarget(pickedNodeId, pickedForSubject);
     if (target === null) {
       // 추천을 받는 중이면 말없이 둔다 - 곧 후보가 오거나 나무에서 고를 수 있다

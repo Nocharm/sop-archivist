@@ -1,6 +1,6 @@
 // 선 띠의 이펙트 - 두 Tree가 굴러가거나 크기가 바뀌거나 줄이 붙고 빠질 때마다 rAF 한 번에 끝 줄만 잰 뒤(읽기) SVG를 다시 쓴다(쓰기). 펼치기 · 접기가 움직이는 동안은 프레임마다.
 // 수천 줄의 As-is에서도 줄마다 재지 않는다 - 커서 · 호버 묶음의 줄(자기 대상을 가진 내용 줄 포함 - P8)과 그 끝 줄(많아야 대여섯)만 읽는다. 무엇을 잇는지는 lib/link-lines.ts.
-// 마우스를 올린 묶음은 0.12초 머문 뒤에야 선을 긋고(시안 hover 120ms - 머묾은 호버 연결 lib/use-hover-links.ts가 함께 잰다), 커서를 옮기면 To-be Tree를 보낸 곳(없으면 추천 1)으로 굴린다.
+// 마우스를 올린 묶음은 0.12초 머문 뒤에야 선을 긋고(시안 hover 120ms - 머묾은 호버 연결 lib/use-hover-links.ts가 함께 잰다), 커서를 옮기면 To-be Tree를 보낸 곳(없으면 Enter가 갈 곳 · 추천 1)으로 굴린다.
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
@@ -9,6 +9,7 @@ import {
   buildLinkPath,
   getAnchorKey,
   getAsisAnchorKey,
+  isLinkFlowing,
   selectAsisAnchor,
   parseAnchorKey,
   planLinkPaint,
@@ -54,10 +55,10 @@ function isSameBadges(a: LinkBadges, b: LinkBadges): boolean {
 }
 
 /** 커서 묶음에 맞춘 To-be 보이기(planTobeLinks) - 받는 값이 그대로면 같은 것을 돌려준다(To-be Tree가 다시 그리지 않게) */
-export function useTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, pointedNodeId, index, shown, isSearching, openGroups }: TobeLinkInput): TobeLinkView {
+export function useTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, enterNodeId, enterLines, index, shown, isSearching, openGroups }: TobeLinkInput): TobeLinkView {
   return useMemo(
-    () => planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, pointedNodeId, index, shown, isSearching, openGroups }),
-    [cursorGroupId, cursorKey, state, candidates, pickedNodeId, pointedNodeId, index, shown, isSearching, openGroups],
+    () => planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, enterNodeId, enterLines, index, shown, isSearching, openGroups }),
+    [cursorGroupId, cursorKey, state, candidates, pickedNodeId, enterNodeId, enterLines, index, shown, isSearching, openGroups],
   );
 }
 
@@ -80,7 +81,7 @@ function writePaths(svg: SVGSVGElement, paint: LinkPaint, width: number, height:
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   const nodes: SVGElement[] = [];
   for (const line of paint.lines) {
-    // 톤 · 깊이는 CSS가 칠한다(styles/assign.css .asg-links) - 확정(strong)은 As-is → To-be로 흐르는 점선, 하위 항목 끝(sub)은 다른 톤
+    // 톤 · 깊이는 CSS가 칠한다(styles/assign.css .asg-links) - 저장된 선은 실선, Enter 선(next)만 As-is → To-be로 흐르는 점선(data-flow), 하위 항목 끝(sub)은 다른 톤
     const tone = readLinkTone(line.kind);
     const path = document.createElementNS(SVG_NS, "path");
     path.setAttribute("d", buildLinkPath(line, width));
@@ -91,7 +92,7 @@ function writePaths(svg: SVGSVGElement, paint: LinkPaint, width: number, height:
     // 선이 실제로 나간 As-is 줄 · 닿은 To-be 줄(P8 - 묶음 줄 g · 자기 대상을 가진 내용 줄 l)
     path.setAttribute("data-from", line.from);
     path.setAttribute("data-to", line.to);
-    if (tone === "strong") path.setAttribute("data-flow", "");
+    if (isLinkFlowing(line.kind)) path.setAttribute("data-flow", "");
     const dot = document.createElementNS(SVG_NS, "circle");
     dot.setAttribute("cx", String(width - END_DOT_R));
     dot.setAttribute("cy", line.y2.toFixed(1));
