@@ -148,17 +148,16 @@ function spreadRange(folded: FoldedFields, from: number, to: number, mark: Match
 }
 
 /**
- * 그려진 칸(번호 · 글)의 칠 조각 - Exact가 든 자리는 모두 진하게, 없으면 In order 낱말을 옅게. 보이는 칸에 맞는 글이 없으면(숨은 글에서 맞았다) 칠 없음.
+ * 그려진 칸(번호 · 글)의 칠 조각 - kind는 그 줄의 판정(matchSearch)이다: exact면 Exact가 든 자리를 모두 진하게, order면 In order 낱말을 옅게. 칠 등급이 판정과 늘 같다.
+ * 보이는 칸에 그 종류로 맞는 글이 없으면(줄 글 · 첫 줄처럼 숨은 글에서 맞았다) 칠 없음 - 화면은 isMarked로 가려 "in text" 표식을 단다.
  * 칸마다 조각 목록을 돌려준다(원래 글자 그대로, 이어 붙이면 원래 글)
  */
-export function markSearchFields(fields: readonly string[], query: SearchQuery): MarkPiece[][] {
+export function markSearchFields(fields: readonly string[], query: SearchQuery, kind: MatchKind): MarkPiece[][] {
   const folded = foldFields(fields);
   const ranges: [number, number, MatchKind][][] = fields.map(() => []);
-  let from = folded.text.indexOf(query.phrase);
-  if (from >= 0) {
-    while (from >= 0) {
+  if (kind === "exact") {
+    for (let from = folded.text.indexOf(query.phrase); from >= 0; from = folded.text.indexOf(query.phrase, from + query.phrase.length)) {
       spreadRange(folded, from, from + query.phrase.length, "exact", ranges);
-      from = folded.text.indexOf(query.phrase, from + query.phrase.length);
     }
   } else if (query.words.length > 1) {
     for (const [start, end] of findInOrder(folded.text, query.words) ?? []) spreadRange(folded, start, end, "order", ranges);
@@ -175,4 +174,9 @@ export function markSearchFields(fields: readonly string[], query: SearchQuery):
     if (at < value.length || pieces.length === 0) pieces.push({ text: value.slice(at), mark: null });
     return pieces;
   });
+}
+
+/** 칠 조각에 칠한 곳이 하나라도 있나 - 없으면 숨은 글에서 맞은 줄이다 */
+export function isMarked(fields: readonly (readonly MarkPiece[])[]): boolean {
+  return fields.some((pieces) => pieces.some((piece) => piece.mark !== null));
 }

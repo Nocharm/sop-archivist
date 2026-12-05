@@ -226,11 +226,11 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const tobeDocumentIds = useMemo(() => (tobeFilter.length === 0 ? null : new Set(tobeFilter.map(Number))), [tobeFilter]);
   // 찾기 줄 하나(D14)와 거름 보기(D15) - 띠의 상태 거름 · 찾는 글이 두 Tree의 줄 계획에 걸린다(lib/use-tree-search.ts)
   const search = useTreeSearch({ entries, states: view.groups, rows: view.rows, filter, tobe, nodeIndex, tobeDocumentIds });
-  const { asisMatches, openedAsisGaps } = search;
+  const { asisMatches, asisHits, openedAsisGaps } = search;
   // 접힌 곳 안이어도 커서 묶음은 남긴다 - 글쇠 이동의 차례도 이 계획을 따른다(접힌 묶음은 건너뛴다). 거를 때는 거름 보기의 보이는 묶음 차례
   const asisPlan = useMemo(
-    () => planAsisRows(entries, asisShape, { groups: foldedGroups, documents: foldedAsisDocuments }, rawPick.cursor, asisMatches === null ? undefined : { matches: asisMatches, openedGaps: openedAsisGaps }),
-    [entries, asisShape, foldedGroups, foldedAsisDocuments, rawPick.cursor, asisMatches, openedAsisGaps],
+    () => planAsisRows(entries, asisShape, { groups: foldedGroups, documents: foldedAsisDocuments }, rawPick.cursor, asisMatches === null ? undefined : { matches: asisMatches, openedGaps: openedAsisGaps, hits: asisHits }),
+    [entries, asisShape, foldedGroups, foldedAsisDocuments, rawPick.cursor, asisMatches, openedAsisGaps, asisHits],
   );
   const order = asisPlan.order;
   const filteredOrder = search.asisMatchOrder;

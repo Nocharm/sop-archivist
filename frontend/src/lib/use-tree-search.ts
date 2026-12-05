@@ -40,6 +40,8 @@ export interface TreeSearch {
   tobeQueryText: string;
   /** As-is 거름 보기의 맞는 묶음(상태 거름과 찾기를 함께 지난 것) - 거르지 않으면 null */
   asisMatches: ReadonlySet<number> | null;
+  /** As-is에서 찾기에 맞은 묶음과 종류 - 칠 등급이 이것을 따른다 */
+  asisHits: ReadonlyMap<number, MatchKind>;
   /** 거름을 지난 묶음 차례 - 다음 미배정이 이 차례에서 찾는다(접힌 곳 안도) */
   asisMatchOrder: readonly number[];
   /** To-be 거름 보기에서 맞은 섹션 수와 보낼 수 있는 섹션 수(판 머리 "n matched · m hidden") - 찾지 않으면 null */
@@ -93,6 +95,7 @@ export function useTreeSearch({ entries, states, rows, filter, tobe, nodeIndex, 
     tobeQuery,
     tobeQueryText: tobeQuery === null ? "" : deferred,
     asisMatches: asis.matches,
+    asisHits: asis.hits,
     asisMatchOrder: asis.order,
     tobeCount,
     counts,

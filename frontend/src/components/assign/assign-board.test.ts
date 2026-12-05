@@ -496,6 +496,32 @@ describe("AssignBoard", () => {
     expect(document.activeElement).toBe(find("assign-asis-list"));
   });
 
+  it("a row that matched only in its lines carries an 'in text' tag instead of paint, and the paint grade follows the row's judgment", async () => {
+    const typeSearch = async (text: string) => {
+      const input = find("assign-tree-search") as HTMLInputElement;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, text);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await flush();
+    };
+    await mount();
+
+    // As-is: 줄 글 "Second line."에서만 맞는다 - 머리에 칠이 없고 꼬리표
+    await typeSearch("second");
+    expect(find("assign-group-101")?.querySelector("mark")).toBeNull();
+    expect(find("assign-group-101-intext")?.textContent).toBe("in text");
+    // To-be: 첫 줄 "Record the weight."에서만 맞는다
+    await typeSearch("weight");
+    expect(find("assign-node-2")?.querySelector("mark")).toBeNull();
+    expect(find("assign-node-2-intext")).not.toBeNull();
+
+    // 머리에서 맞으면 꼬리표 없이 칠만
+    await typeSearch("7.2");
+    expect(find("assign-group-102")?.querySelector('mark[data-kind="exact"]')?.textContent).toBe("7.2");
+    expect(find("assign-group-102-intext")).toBeNull();
+  });
+
   it("Shift+J and Shift+click in a filtered view skip the toned parents, so a sent parent group is never picked over", async () => {
     // 7.2 · 7.3은 보낸 위 묶음, 아래 7.2.1 · 7.3.1은 미배정 - Unassigned 거름에서 7.2 · 7.3은 조상 톤으로만 남는다
     const keys = ["7.1", "7.2", "7.2.1", "7.3", "7.3.1", "7.4"];

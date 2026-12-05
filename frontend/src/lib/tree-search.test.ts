@@ -1,12 +1,12 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { buildSearchHaystack, findSearchHits, markSearchFields, matchSearch, normalizeSearchText, orderSearchHits, parseSearchQuery, stepSearchHit, type SearchQuery } from "./tree-search";
+import { buildSearchHaystack, findSearchHits, isMarked, markSearchFields, matchSearch, normalizeSearchText, orderSearchHits, parseSearchQuery, stepSearchHit, type SearchQuery } from "./tree-search";
 
 const q = (raw: string) => parseSearchQuery(raw) as SearchQuery;
 const match = (fields: string[], raw: string) => matchSearch(buildSearchHaystack(fields), q(raw));
 /** 칠한 조각을 [글, 칠] 꼴로 - 칠 없는 조각은 글만 */
-const marks = (fields: string[], raw: string) => markSearchFields(fields, q(raw)).map((pieces) => pieces.map((piece) => (piece.mark === null ? piece.text : [piece.text, piece.mark])));
+const marks = (fields: string[], raw: string) => markSearchFields(fields, q(raw), matchSearch(buildSearchHaystack(fields), q(raw)) ?? "exact").map((pieces) => pieces.map((piece) => (piece.mark === null ? piece.text : [piece.text, piece.mark])));
 
 describe("parseSearchQuery", () => {
   it("ignores case and runs of spaces, and is null for an empty query", () => {
@@ -56,6 +56,16 @@ describe("markSearchFields", () => {
 
   it("paints nothing when the visible fields do not match (the hit was in hidden text)", () => {
     expect(marks(["3.1", "Tare"], "zero")).toEqual([["3.1"], ["Tare"]]);
+    expect(isMarked(markSearchFields(["3.1", "Tare"], q("zero"), "exact"))).toBe(false);
+    expect(isMarked(markSearchFields(["3.1", "Zero"], q("zero"), "exact"))).toBe(true);
+  });
+
+  it("paints at the grade the row was judged, so a row judged In order by its text is not painted Exact by its heading", () => {
+    // 줄 글까지 본 판정이 In order면 머리에 낱말 하나가 붙어 있어도 진하게 칠하지 않는다
+    const pieces = markSearchFields(["3.1", "Zero the balance"], q("zero balance"), "order");
+    expect(pieces[1].filter((piece) => piece.mark !== null).map((piece) => piece.mark)).toEqual(["order", "order"]);
+    // 판정이 Exact(줄 글에서)인데 머리에는 낱말이 차례로만 있다 - 옅게 칠하지 않고 칠 없음(화면은 "in text")
+    expect(isMarked(markSearchFields(["3.1", "Zero the balance"], q("zero balance"), "exact"))).toBe(false);
   });
 });
 

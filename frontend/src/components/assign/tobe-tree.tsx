@@ -13,7 +13,7 @@ import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
 import { LoadMoreBlock } from "@/components/ui/load-more";
-import { TreeChevron, TreeDocHead, TreeGap, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
+import { TreeChevron, TreeDocHead, TreeGap, TreeInText, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
 import { getTobeNodeLines, type TobeDocument } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
 import { isRowDoubleClick } from "@/lib/assign-keys";
@@ -21,7 +21,7 @@ import type { NodeInfo, TobeRow } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
 import { buildTobeRowIndex, getAnchorKey, type TobeLinkView } from "@/lib/link-lines";
 import type { FilterTone } from "@/lib/tree-model";
-import { markSearchFields, type SearchQuery } from "@/lib/tree-search";
+import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
 import { useLoaded } from "@/lib/use-loaded";
 import { useProgressiveList } from "@/lib/use-progressive-list";
 
@@ -113,7 +113,8 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
               count={counts.get(row.info.node.id) ?? 0}
               tone={row.tone}
               // 위 마디(톤 다운)는 칠하지 않는다 - 구조만 보인다
-              search={row.tone === "ancestor" ? null : search}
+              search={row.kind === undefined ? null : search}
+              matchKind={row.kind ?? null}
               isPicked={pickedNodeId === row.info.node.id}
               isPointed={pointedNodeId === row.info.node.id}
               isOff={links.bright !== null && !links.bright.has(row.info.node.id)}
@@ -166,8 +167,10 @@ interface NodeRowProps {
   count: number;
   /** 거름 보기의 톤 - ancestor는 톤 다운(구조만) */
   tone: FilterTone | undefined;
-  /** 칠할 찾기 - 없으면 칠 없음 */
+  /** 칠할 찾기 - 찾기에 맞은 섹션일 때만 */
   search: SearchQuery | null;
+  /** 그 섹션의 판정 - 칠 등급이 이것을 따른다 */
+  matchKind: MatchKind | null;
   isPicked: boolean;
   /** 가리킨 추천 섹션(D20) - 고른 섹션과 다른 칠 */
   isPointed: boolean;
@@ -185,9 +188,9 @@ interface NodeRowProps {
   onFold: (nodeId: number) => void;
 }
 
-const NodeRow = memo(function NodeRow({ info, count, tone, search, isPicked, isPointed, isOff, followKey, suggestRank, isOpen, isFolded, t, onPick, onToggle, onFold }: NodeRowProps) {
+const NodeRow = memo(function NodeRow({ info, count, tone, search, matchKind, isPicked, isPointed, isOff, followKey, suggestRank, isOpen, isFolded, t, onPick, onToggle, onFold }: NodeRowProps) {
   const { node, depth } = info;
-  const marks = search === null ? null : markSearchFields([node.label, node.title], search);
+  const marks = search === null || matchKind === null ? null : markSearchFields([node.label, node.title], search, matchKind);
   return (
     <>
       <TreeRow
@@ -212,7 +215,16 @@ const NodeRow = memo(function NodeRow({ info, count, tone, search, isPicked, isP
           )
         }
         number={marks === null ? node.label : <TreeMarks pieces={marks[0]} />}
-        text={marks === null ? node.title : <TreeMarks pieces={marks[1]} />}
+        text={
+          marks === null ? (
+            node.title
+          ) : (
+            <>
+              <TreeMarks pieces={marks[1]} />
+              {isMarked(marks) ? null : <TreeInText label={t("tree.inText")} tip={t("tree.inText.tip")} testId={`assign-node-${node.id}-intext`} />}
+            </>
+          )
+        }
         right={
           <>
             {followKey !== null && (

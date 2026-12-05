@@ -3,6 +3,7 @@
 // 거름 보기(3-1, D15): 찾기 · 거름 칩에 맞는 줄 + 위 조상(톤 다운) + 빠진 줄은 "⋯ n hidden" 한 줄 - 커서 줄은 맞지 않아도 남는다.
 import type { AsisDocument } from "./api-assign";
 import type { GroupEntry } from "./assign-model";
+import type { MatchKind } from "./tree-search";
 
 export interface AsisTreeShape {
   /** 묶음 → 깊이(0부터) - 앞에 나온 묶음 가운데 열쇠가 `그 열쇠.`로 시작하는 것의 수 */
@@ -100,8 +101,8 @@ export function planFilterView(rows: readonly FilterRow[], openedGaps: ReadonlyS
 export type AsisTreeItem =
   /** nMatches - 거름 보기일 때 그 문서에서 맞은 묶음 수(머리에 보인다, 0이면 머리를 흐린다) */
   | { type: "document"; document: AsisDocument; isFolded: boolean; nMatches?: number }
-  /** tone - 거름 보기일 때만 */
-  | { type: "group"; entry: GroupEntry; depth: number; hasChildren: boolean; isFolded: boolean; tone?: FilterTone }
+  /** tone - 거름 보기일 때만. kind - 찾기에 맞은 묶음의 판정(칠 등급이 이것을 따른다) */
+  | { type: "group"; entry: GroupEntry; depth: number; hasChildren: boolean; isFolded: boolean; tone?: FilterTone; kind?: MatchKind }
   /** 거름 보기에서 이어서 빠진 묶음 - "⋯ n hidden", 누르면 그 자리만 펼친다 */
   | { type: "gap"; document: AsisDocument; ids: number[]; depth: number }
   /** 숨은 줄 보기일 때 문서 끝의 묶음 밖 줄(잡음 · 머리말 · 꼬리말) */
@@ -118,6 +119,8 @@ export interface AsisFolds {
 export interface AsisFilterView {
   matches: ReadonlySet<number>;
   openedGaps: ReadonlySet<number>;
+  /** 찾기에 맞은 묶음과 그 종류(assign-model findAsisMatches) - 상태 거름만이면 비었다 */
+  hits?: ReadonlyMap<number, MatchKind>;
 }
 
 export interface AsisTreePlan {
@@ -178,7 +181,7 @@ function planFilteredAsisRows(entries: readonly GroupEntry[], shape: AsisTreeSha
       }
       const entry = groups[step.at];
       const id = entry.group.id;
-      items.push({ type: "group", entry, depth: rows[step.at].depth, hasChildren: shape.parents.has(id), isFolded: false, tone: step.tone });
+      items.push({ type: "group", entry, depth: rows[step.at].depth, hasChildren: shape.parents.has(id), isFolded: false, tone: step.tone, kind: filter.hits?.get(id) });
       // 조상은 구조만 보이는 줄이다 - J/K · Shift 범위에 끼면 거름이 숨긴 뜻(이미 보낸 위 묶음)까지 골라 덮어쓴다. 누르면 커서(kept)가 되어 차례에 든다
       if (step.tone !== "ancestor") order.push(id);
     }

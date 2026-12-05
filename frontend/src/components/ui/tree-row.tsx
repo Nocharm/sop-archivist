@@ -146,6 +146,15 @@ export function TreeLinesSwitch({ testId }: { testId: string }) {
   );
 }
 
+/** 머리(번호 · 글)에는 없고 숨은 글(줄 글 · 첫 줄)에서만 맞은 줄의 흐린 표식 - 칠 없이 남은 줄이 왜 남았는지 */
+export function TreeInText({ label, tip, testId }: { label: string; tip: string; testId: string }) {
+  return (
+    <span className="tree-intext" data-tip={tip} data-testid={testId}>
+      {label}
+    </span>
+  );
+}
+
 /** 찾은 글의 칠(D14) - Exact는 진한 형광, In order는 옅은 형광, 밑줄 없음. 조각은 lib/tree-search.ts markSearchFields가 원래 글자 그대로 나눈다 */
 export function TreeMarks({ pieces }: { pieces: readonly MarkPiece[] }) {
   return pieces.map((piece, at) =>

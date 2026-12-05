@@ -18,7 +18,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { LoadMoreBlock } from "@/components/ui/load-more";
 import { Menu } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/tooltip";
-import { TreeDocHead, TreeGap, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
+import { TreeDocHead, TreeGap, TreeInText, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
 import type { AsisDocument, AsisGroup, AsisLine, AsisTable, GroupState, ResolvedTarget, SourceRef } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
 import { listLineRows, type EditSubject } from "@/lib/asis-edit-model";
@@ -36,7 +36,7 @@ import {
 } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
 import type { AsisTreePlan, FilterTone } from "@/lib/tree-model";
-import { markSearchFields, type SearchQuery } from "@/lib/tree-search";
+import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
 import { useProgressiveList } from "@/lib/use-progressive-list";
 
 const NO_LINES: readonly number[] = [];
@@ -179,7 +179,8 @@ export function AsisTree(props: AsisTreeProps) {
               isFolded={item.isFolded}
               tone={item.tone}
               // 위 묶음(톤 다운)은 칠하지 않는다 - 구조만 보인다
-              search={item.tone === "ancestor" ? null : props.search}
+              search={item.kind === undefined ? null : props.search}
+              matchKind={item.kind ?? null}
               needsSummary={props.noSummary.has(item.entry.group.id)}
               state={props.groups.get(item.entry.group.id)}
               pendingPick={props.pending.get(`group:${item.entry.group.id}`)}
@@ -330,8 +331,10 @@ interface GroupRowProps {
   isFolded: boolean;
   /** 거름 보기의 톤 - ancestor는 톤 다운(구조만) */
   tone: FilterTone | undefined;
-  /** 칠할 찾기 - 없으면 칠 없음 */
+  /** 칠할 찾기 - 찾기에 맞은 묶음일 때만(조상 · 커서 · 펼친 틈은 칠하지 않는다) */
   search: SearchQuery | null;
+  /** 그 묶음의 판정 - 칠 등급이 이것을 따른다(lib/tree-search.ts markSearchFields) */
+  matchKind: MatchKind | null;
   needsSummary: boolean;
   state: GroupState | undefined;
   /** 이 묶음에 줄 선 보내기(응답 전) */
@@ -355,14 +358,14 @@ interface GroupRowProps {
   onBreak: ((document: AsisDocument, group: AsisGroup) => void) | undefined;
 }
 
-const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, tone, search, needsSummary, state, pendingPick, linePending, nodeIndex, isCursor, isSelected, isOpen, pickedLines, canWrite, canEdit, t, onGroupClick, onLineClick, onToggle, onFold, onMenu, onBreak }: GroupRowProps) {
+const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, tone, search, matchKind, needsSummary, state, pendingPick, linePending, nodeIndex, isCursor, isSelected, isOpen, pickedLines, canWrite, canEdit, t, onGroupClick, onLineClick, onToggle, onFold, onMenu, onBreak }: GroupRowProps) {
   const { group, document } = entry;
   const chips = buildGroupChips(state, pendingPick, nodeIndex, needsSummary);
   const decided = chips.find((chip) => chip.tone === "deleted" || chip.tone === "na")?.tone;
   const source: SourceRef = { kind: "group", id: group.id };
   const subject: EditSubject = { kind: "group", document, group };
   const nBreaks = group.breaks?.length ?? 0;
-  const marks = search === null ? null : markSearchFields([group.key, group.heading_text], search);
+  const marks = search === null || matchKind === null ? null : markSearchFields([group.key, group.heading_text], search, matchKind);
   return (
     <>
       <TreeRow
@@ -395,7 +398,16 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
           )
         }
         number={marks === null ? group.key : <TreeMarks pieces={marks[0]} />}
-        text={marks === null ? group.heading_text : <TreeMarks pieces={marks[1]} />}
+        text={
+          marks === null ? (
+            group.heading_text
+          ) : (
+            <>
+              <TreeMarks pieces={marks[1]} />
+              {isMarked(marks) ? null : <TreeInText label={t("tree.inText")} tip={t("tree.inText.tip")} testId={`assign-group-${group.id}-intext`} />}
+            </>
+          )
+        }
         right={
           <>
             {nBreaks > 0 && (

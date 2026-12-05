@@ -354,7 +354,7 @@ export type TobeRow =
   /** nMatches - 찾는 동안 그 문서에서 맞은 섹션 수(0이면 머리를 흐린다) */
   | { type: "document"; document: TobeDocument; isOpen: boolean; nMatches?: number }
   /** tone - 찾는 동안의 거름 보기 톤(lib/tree-model.ts planFilterView) */
-  | { type: "node"; info: NodeInfo; tone?: FilterTone }
+  | { type: "node"; info: NodeInfo; tone?: FilterTone; kind?: MatchKind }
   /** 찾는 동안 이어서 빠진 섹션 - "⋯ n hidden", 이름은 첫 섹션 id */
   | { type: "gap"; document: TobeDocument; ids: readonly number[]; depth: number };
 
@@ -415,11 +415,12 @@ function buildFilteredTobeRows(documents: readonly TobeDocument[], index: NodeIn
   for (const document of documents) {
     if (view.documentIds !== null && !view.documentIds.has(document.id)) continue;
     const infos = document.nodes.flatMap((node) => (isOpenTarget(node) ? (index.get(node.id) ?? []) : []));
-    const plan = infos.map((info) => ({ id: info.node.id, depth: info.depth, isMatch: matchSearch(info.haystack, query) !== null, isKept: info.node.id === view.keep }));
+    const kinds = infos.map((info) => matchSearch(info.haystack, query));
+    const plan = infos.map((info, at) => ({ id: info.node.id, depth: info.depth, isMatch: kinds[at] !== null, isKept: info.node.id === view.keep }));
     rows.push({ type: "document", document, isOpen: true, nMatches: plan.filter((row) => row.isMatch).length });
     for (const step of planFilterView(plan, view.openedGaps ?? NO_GAPS)) {
       if (step.type === "gap") rows.push({ type: "gap", document, ids: step.ids, depth: step.depth });
-      else rows.push({ type: "node", info: infos[step.at], tone: step.tone });
+      else rows.push({ type: "node", info: infos[step.at], tone: step.tone, kind: kinds[step.at] ?? undefined });
     }
   }
   return rows;
