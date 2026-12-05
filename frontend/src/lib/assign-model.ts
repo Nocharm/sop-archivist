@@ -3,6 +3,7 @@
 // 그대로 읽는다(G15). 여기 있는 것은 고르기 · 세기 · 글 짓기뿐이다(단어 차이는 보이기만 하는 표시다).
 
 import type { AsisEditInput } from "./api-asis-edit";
+import type { TFunc } from "./api-errors";
 import type {
   AsisDocument,
   AsisGroup,
@@ -516,6 +517,18 @@ export function describeTargets(targets: readonly TargetLike[], index: NodeIndex
   if (first.kind !== "node" || first.node_id == null) return { tone: first.kind === "na" ? "na" : "deleted", label: "", more: 0 };
   const more = targets.length - 1;
   return { tone: "node", label: more > 0 ? (index.get(first.node_id)?.node.label ?? `#${first.node_id}`) : formatNodeLabel(first.node_id, index), more };
+}
+
+/** 줄 칩의 짧은 글 - 전체 경로(`Chapter 5 › 5.1`)의 마지막 마디만(`5.1`). 전체 경로는 툴팁이 맡는다 */
+export function shortenChipLabel(label: string): string {
+  const at = label.lastIndexOf(" › ");
+  return at < 0 ? label : label.slice(at + 3);
+}
+
+/** 물려받은 줄 칩의 툴팁 - 무엇을 따르는지와 전체 경로(`Follows the group → Chapter 5 › 5.1`). 대상이 Deleted · N/A면 그 단어 */
+export function formatFollowTip(chip: Chip, t: TFunc): string {
+  const path = chip.label || t(chip.tone === "na" ? "assign.chip.na" : "assign.chip.deleted");
+  return t(`assign.chip.follows.${chip.inherited === "document" ? "document" : "group"}`, { path });
 }
 
 /** 응답 전에 화면이 먼저 보이는 것(K2) - 사람이 고른 대상 그대로 */
