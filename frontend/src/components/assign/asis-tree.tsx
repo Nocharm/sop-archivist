@@ -119,6 +119,7 @@ export function AsisTree(props: AsisTreeProps) {
         <TreePanelHead
           title={t("tree.asis.title")}
           meta={props.nMatches === null ? t("tree.meta.asis", { docs: props.nDocuments, groups: total }) : t("tree.meta.filtered", { matches: props.nMatches, hidden: total - props.nMatches })}
+          shortMeta={props.nMatches === null ? undefined : t("tree.meta.filteredShort", { matches: props.nMatches, total })}
           tools={
             <>
               <TreeLinesSwitch testId="assign-asis-lines" />

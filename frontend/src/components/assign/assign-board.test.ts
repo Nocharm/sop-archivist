@@ -460,6 +460,8 @@ describe("AssignBoard", () => {
     expect(find("assign-asis-gap-103")?.dataset.count).toBe("4");
     expect(find("assign-tobe-gap-4")?.dataset.count).toBe("1");
     expect(find("assign-search-exact")?.dataset.count).toBe("3");
+    // 판 머리의 수 - 좁은 창(1280 아래)은 짧은 꼴(CSS가 고른다)
+    expect([...host.querySelectorAll(".tree-meta-short")].map((meta) => meta.textContent)).toEqual(["1 / 6", "2 / 3"]);
     expect(find("assign-group-102")?.querySelector('mark[data-kind="exact"]')?.textContent).toBe("2");
     // 찾는 동안 섹션 접힘은 듣지 않는다 - 접기 단추도 없다
     expect(find("assign-node-1")).not.toBeNull();

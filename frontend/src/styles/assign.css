@@ -47,6 +47,9 @@
   /* 좁은 창(1280px 아래, lib/width-stage.ts) - 칸의 최소 폭과 선 띠를 줄인다: 1080px 창에서 Trees 560 · 오른쪽 칸 320 */
   @media (width < 1280px) {
     .asg-cols { --asg-trees-min: 560px; --asg-right-min: 320px; --asg-gut: 26px; grid-template-columns: minmax(var(--asg-trees-min), 2fr) 7px minmax(var(--asg-right-min), 0.95fr); }
+    /* 판 머리의 거름 수는 짧은 꼴(2 / 23) - 긴 꼴(2 matched · 21 hidden)은 1080 창에서 잘린다 */
+    .asg-trees .tree-meta-long { display: none; }
+    .asg-trees .tree-meta-short { display: inline; }
   }
   /* 큰 창(2240px부터) - Preview가 옆 칸으로 설 수 있는 자리(data-side). 그 아래 폭에서는 옆 칸을 그리지 않는다 */
   .asg-side { display: none; min-width: 0; min-height: 0; border-left: 1px solid var(--line-2); }

@@ -80,6 +80,7 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
         <TreePanelHead
           title={t("tree.tobe.title")}
           meta={filtered === null ? t("tree.meta.tobe", { docs: nDocuments, sections: nSections }) : t("tree.meta.filtered", { matches: filtered.matches, hidden: filtered.total - filtered.matches })}
+          shortMeta={filtered === null ? undefined : t("tree.meta.filteredShort", { matches: filtered.matches, total: filtered.total })}
           tools={<TreeLinesSwitch testId="assign-tobe-lines" />}
         />
       </header>

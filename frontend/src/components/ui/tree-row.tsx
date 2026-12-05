@@ -120,12 +120,21 @@ export function TreeDocHead({ as = "div", toggle, number, title, right, more, cl
   );
 }
 
-/** 판 머리 - 이름(As-is Tree · To-be Tree, 화면 언어와 상관없이) · 수 · 도구 */
-export function TreePanelHead({ title, meta, tools }: { title: string; meta: string; tools?: ReactNode }) {
+/** 판 머리 - 이름(As-is Tree · To-be Tree, 화면 언어와 상관없이) · 수 · 도구. shortMeta가 있으면 좁은 창(1280 아래, lib/width-stage.ts)에서 그 짧은 꼴을 보인다(CSS @media) */
+export function TreePanelHead({ title, meta, shortMeta, tools }: { title: string; meta: string; shortMeta?: string; tools?: ReactNode }) {
   return (
     <div className="tree-head">
       <h2 className="tree-title">{title}</h2>
-      <span className="tree-meta">{meta}</span>
+      {shortMeta === undefined ? (
+        <span className="tree-meta">{meta}</span>
+      ) : (
+        <span className="tree-meta">
+          <span className="tree-meta-long">{meta}</span>
+          <span className="tree-meta-short" data-tip={meta}>
+            {shortMeta}
+          </span>
+        </span>
+      )}
       <span className="flex-1" />
       {tools}
     </div>
