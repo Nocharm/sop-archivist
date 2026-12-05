@@ -541,6 +541,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       rows: source === null ? [] : (view.rowsBySource.get(getSourceKey(source)) ?? []),
       // 대상 자신의 행이 없을 때 보일 물려받은 대상 - 서버가 푼 값에서 자기 수준이 아닌 것만
       inherited: source === null ? [] : (source.kind === "line" ? readLineTargets(state, source.id) : (state?.targets ?? [])).filter((target) => target.via !== source.kind),
+      lineTargets: source?.kind === "line" ? readLineTargets(state, source.id) : null,
     };
   }
   const singleSource = sources.length === 1 ? sources[0] : null;

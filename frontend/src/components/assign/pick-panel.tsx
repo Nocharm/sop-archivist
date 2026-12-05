@@ -32,6 +32,8 @@ export interface PanelSubject {
   rows: readonly MappingRow[];
   /** 자기 행이 없을 때 물려받은 대상 */
   inherited: readonly ResolvedTarget[];
+  /** 줄 하나를 골랐을 때 서버가 그 줄에 푼 대상(GroupState.line_targets) - 알약이 묶음 상태 대신 그린다. 줄이 아니면 null */
+  lineTargets: readonly ResolvedTarget[] | null;
 }
 
 interface PickPanelProps {
@@ -73,17 +75,17 @@ interface PickPanelProps {
   renderTargetExtra?: (row: MappingRow) => ReactNode;
 }
 
-/** 머리의 상태 알약 - 서버가 푼 묶음 상태를 그린다(영어 낱말, D7) */
-function StatePill({ state, t }: { state: GroupState | undefined; t: TFunc }) {
-  const name = state?.state ?? "unassigned";
+/** 머리의 상태 알약 - 서버가 푼 묶음 상태를 그린다(영어 낱말, D7). 줄 하나를 골랐으면 서버가 그 줄에 푼 대상(lineTargets)을 그린다 - 묶음의 Split 같은 상태는 그 줄의 것이 아니다 */
+function StatePill({ state, lineTargets, t }: { state: GroupState | undefined; lineTargets: readonly ResolvedTarget[] | null; t: TFunc }) {
+  const name = lineTargets !== null ? (lineTargets.length === 0 ? "unassigned" : "assigned") : (state?.state ?? "unassigned");
   if (name === "unassigned") return <span className="asg-pill" data-testid="assign-panel-state" data-state={name}>{t("assign.inspector.notSent")}</span>;
   if (name !== "assigned") return <span className="asg-pill" data-tone={name === "empty" ? undefined : "acc"} data-testid="assign-panel-state" data-state={name}>{t(`assign.chip.${name}`)}</span>;
-  const first = state?.targets[0];
+  const targets = lineTargets ?? state?.targets ?? [];
+  const first = targets[0];
   if (first !== undefined && first.kind !== "node") {
     return <span className="asg-pill" data-tone={first.kind === "deleted" ? "danger" : undefined} data-testid="assign-panel-state" data-state={first.kind}>{t(first.kind === "na" ? "assign.chip.na" : "assign.chip.deleted")}</span>;
   }
-  const n = state?.targets.length ?? 0;
-  return <span className="asg-pill" data-tone="acc" data-testid="assign-panel-state" data-state={name}>{n === 1 ? t("assign.inspector.sectionOne") : t("assign.inspector.sectionMany", { n })}</span>;
+  return <span className="asg-pill" data-tone="acc" data-testid="assign-panel-state" data-state={name}>{targets.length === 1 ? t("assign.inspector.sectionOne") : t("assign.inspector.sectionMany", { n: targets.length })}</span>;
 }
 
 export function PickPanel(props: PickPanelProps) {
@@ -119,7 +121,7 @@ export function PickPanel(props: PickPanelProps) {
           <span className="asg-clamp">{group.heading_text}</span>
         </div>
         <div className="asg-imeta">
-          {isSingle && <StatePill state={subject.state} t={t} />}
+          {isSingle && <StatePill state={subject.state} lineTargets={subject.lineTargets} t={t} />}
           <span className="asg-pill" data-testid="assign-panel-count">
             {subject.nLines > 0 ? t("assign.panel.lines", { n: subject.nLines }) : subject.nGroups > 1 ? t("assign.panel.groups", { n: subject.nGroups }) : t("assign.panel.lineCount", { n: group.n_content_lines })}
           </span>
@@ -139,22 +141,22 @@ export function PickPanel(props: PickPanelProps) {
           </div>
         )}
 
-        {(hasSent || !isSingle) && (
+        {hasSent && (
           <section className="asg-isec" aria-label={t("assign.targets.title")}>
             <h3 className="asg-ish" data-tone="sent">
               <Check size={13} strokeWidth={2} aria-hidden />
               {t("assign.targets.title")}
-              {isSingle && subject.rows.length > 0 && <b>{subject.rows.length}</b>}
-              {isSingle && subject.rows.length > 0 && <span className="asg-ish-hint">{t("assign.inspector.saved")}</span>}
+              {subject.rows.length > 0 && <b>{subject.rows.length}</b>}
+              {subject.rows.length > 0 && <span className="asg-ish-hint">{t("assign.inspector.saved")}</span>}
             </h3>
-            {isSingle ? (
-              <TargetList rows={subject.rows} inherited={subject.inherited} nodeIndex={nodeIndex} canWrite={canWrite} onRemove={props.onRemoveTarget} onEditExtra={props.onEditExtra} renderExtra={props.renderTargetExtra} />
-            ) : (
-              <p className="text-xs text-ink-3" data-testid="assign-targets-many">
-                {t("assign.targets.many")}
-              </p>
-            )}
+            <TargetList rows={subject.rows} inherited={subject.inherited} nodeIndex={nodeIndex} canWrite={canWrite} onRemove={props.onRemoveTarget} onEditExtra={props.onEditExtra} renderExtra={props.renderTargetExtra} />
           </section>
+        )}
+        {/* 여럿을 골랐으면 보낸 곳을 하나로 말할 수 없다 - ✓ Sent to 머리 없이 알리기만 */}
+        {!isSingle && (
+          <p className="text-xs text-ink-3" data-testid="assign-targets-many">
+            {t("assign.targets.many")}
+          </p>
         )}
 
         <RecommendList

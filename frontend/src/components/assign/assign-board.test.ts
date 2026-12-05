@@ -390,6 +390,29 @@ describe("AssignBoard", () => {
     expect(find("assign-progress-split")?.textContent).toContain("1");
   });
 
+  it("with one line picked the state pill draws that line's targets, not the group's Split", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, [{ id: 101, document_id: 1, state: "split", targets: [], line_targets: { 1010: [], 1011: [{ kind: "node", node_id: 4, via: "line", mapping_id: 9 }] } }, ...[102, 103, 104, 105, 106].map(unassigned)]));
+    await mount();
+    await click("assign-group-101");
+    expect(find("assign-panel-state")?.dataset.state).toBe("split");
+
+    await click("assign-group-101-toggle");
+    await click("assign-line-1011");
+    expect(find("assign-panel-state")?.dataset.state).toBe("assigned");
+    expect(find("assign-panel-state")?.textContent).toBe("→ 1 section");
+    await click("assign-line-1010");
+    expect(find("assign-panel-state")?.dataset.state).toBe("unassigned");
+  });
+
+  it("with several groups picked the note stands alone, not under the Sent to head", async () => {
+    await mount();
+    await click("assign-group-101");
+    await press("KeyJ", "J", { shiftKey: true });
+    expect(find("assign-targets-many")).not.toBeNull();
+    expect(find("assign-targets-many")?.closest(".asg-isec")).toBeNull();
+    expect(host.querySelector('.asg-ish[data-tone="sent"]')).toBeNull();
+  });
+
   it("keys do nothing while typing, and Enter needs a section", async () => {
     await mount();
     await click("assign-group-101");
