@@ -3,7 +3,8 @@
 // 첫 누르기(카드 · 1 · 2 · 3 · ↑ ↓) = 가리킴(실선 테 + 글 3줄 + Enter 표시), 가리킨 카드를 한 번 더 = 보내기(lib/suggest-model.ts). 처음엔 1을 가리킨다.
 // 칸 머리는 바로 뜨고, 목록 자리에서 점 넷이 움직이다가 목록이 페이드로 나타난다(D19 - 늦춤은 revealMs, 묶음마다 다시 - 부르는 쪽이 묶음 id를 key로 준다).
 // AI 보조 순위(N12)가 켜져 있으면 AI 순위가 도착한 뒤 AI 꼬리표 후보가 앞에 오고, AI가 삭제될 듯하다고 한 묶음에는 Deleted? 칩이 선다
-// (누르면 Deleted로 보낸다 - 사람이 눌러야 삭제다). AI를 기다리는 동안은 칸 머리에 작은 표시만 둔다.
+// (누르면 Deleted로 보낸다 - 사람이 눌러야 삭제다). 고른 묶음의 AI 순위를 기다리는 동안은 글 추천 목록을 먼저 보이지 않고 점 넷과 "AI ranking…"만 둔다
+// (사용자 요청 2026-12-05 P4 - 판정은 lib/suggest-model.ts isAiRankWaiting, 그동안 글쇠 · 단추는 판이 막는다). 덩이의 다른 묶음만 기다리면 칸 머리에 작은 표시만 둔다.
 "use client";
 
 import { MousePointerClick, Sparkles } from "lucide-react";
@@ -34,8 +35,10 @@ interface RecommendListProps {
   disabled: boolean;
   /** AI가 이 묶음은 삭제될 듯하다고 했다 - Deleted? 칩 */
   deletedHint: boolean;
-  /** AI 순위를 기다리는 중(작업이 대기 · 실행 중) */
+  /** 덩이의 AI 순위를 기다리는 중(작업이 대기 · 실행 중) - 칸 머리의 작은 표시 */
   aiPending: boolean;
+  /** 이 묶음의 AI 순위를 기다린다 - 목록 대신 점 넷과 "AI ranking…"(P4) */
+  aiWaiting: boolean;
   /** 그 카드를 가리킨다 */
   onPoint: (index: number) => void;
   /** 가리킨 카드를 한 번 더 눌렀다 - 그 후보로 보낸다 */
@@ -57,7 +60,7 @@ function Orbs({ waiting, label }: { waiting: boolean; label: string }) {
 }
 
 export function RecommendList(props: RecommendListProps) {
-  const { candidates, failed, loading, pointed, armed, revealMs, nodeIndex, disabled, deletedHint, aiPending, onPoint, onSend, onDeletedHint } = props;
+  const { candidates, failed, loading, pointed, armed, revealMs, nodeIndex, disabled, deletedHint, aiPending, aiWaiting, onPoint, onSend, onDeletedHint } = props;
   const { t } = useI18n();
   const cards = candidates.slice(0, SUGGEST_LIMIT);
   const isWaiting = loading && cards.length === 0;
@@ -72,7 +75,14 @@ export function RecommendList(props: RecommendListProps) {
   );
   const keys = ["pick_1", "pick_2", "pick_3"] as const;
   let body;
-  if (isWaiting) body = <Orbs waiting label={t("assign.recommend.finding")} />;
+  if (aiWaiting)
+    body = (
+      <div className="asg-await" data-testid="assign-recommend-ai-wait">
+        <Orbs waiting label={t("assign.recommend.aiRanking")} />
+        <span aria-hidden>{t("assign.recommend.aiRanking")}</span>
+      </div>
+    );
+  else if (isWaiting) body = <Orbs waiting label={t("assign.recommend.finding")} />;
   else if (cards.length === 0)
     body = deletedChip || (
       <EmptyState
@@ -133,7 +143,7 @@ export function RecommendList(props: RecommendListProps) {
       <h3 className="asg-ish">
         {t("assign.recommend.title")}
         {cards.length > 0 && <b>{cards.length}</b>}
-        {aiPending && (
+        {aiPending && !aiWaiting && (
           <span className="asg-ish-ai" data-testid="assign-recommend-ai-pending">
             <Sparkles size={12} strokeWidth={1.5} aria-hidden />
             {t("assign.recommend.aiPending")}

@@ -109,6 +109,8 @@ def test_text_candidates_come_first_and_the_ai_rank_replaces_them(desk: Desk, ai
 
     assert before["ai"] == {"state": "pending"}
     assert _candidates(before, desk, "7.1")[0] == {"node_id": desk.node("ch1/1.1"), "basis": ["text"]}
+    # 작업을 기다리는 묶음마다 ai_pending — 화면은 그 묶음에서 글 추천 대신 기다림을 보인다(P4)
+    assert {item["group_id"] for item in before["items"] if item["ai_pending"]} == {desk.groups[key] for key in ("(front)", *KEYS)}
     jobs = _jobs()
     assert len({job.request_id for job in jobs}) == 1  # 한 요청은 한 request_id
     assert [(job.priority, len(job.group_ids)) for job in jobs] == [(AI_PRIORITY_USER, 5), (AI_PRIORITY_BACKGROUND, 1)]
@@ -121,6 +123,7 @@ def test_text_candidates_come_first_and_the_ai_rank_replaces_them(desk: Desk, ai
     assert [sorted(group["id"] for group in request["groups"]) for request in ai_on.requests][0] == sorted(desk.groups[key] for key in KEYS)
     after = _ask(desk, "(front)", *KEYS, focus="7.1")
     assert after["ai"] == {"state": "ready"} and len(_jobs()) == 2
+    assert not any(item["ai_pending"] for item in after["items"])
     first = _candidates(after, desk, "7.1")
     text_only = [candidate["node_id"] for candidate in _candidates(before, desk, "7.1")]
     assert first[0]["basis"][0] == "ai" and first[0]["node_id"] != text_only[0]
@@ -212,7 +215,9 @@ def test_unknown_ids_are_dropped_and_the_text_candidates_stay(desk: Desk, ai_on:
     after = _ask(desk, *KEYS, focus="7.1")
 
     assert after["ai"] == {"state": "ready"}
-    assert after["items"] == text_only  # 제안이 비어 글자 겹침 후보 그대로, Deleted? 없음
+    # 제안이 비어 글자 겹침 후보 그대로, Deleted? 없음 — 기다림(ai_pending)만 풀린다
+    assert all(item["ai_pending"] for item in text_only) and not any(item["ai_pending"] for item in after["items"])
+    assert [{**item, "ai_pending": False} for item in after["items"]] == [{**item, "ai_pending": False} for item in text_only]
     suggestions = run_in_session(lambda session: _scalars(session, select(AiSuggestion)))
     assert len(suggestions) == len(KEYS) and all(suggestion.ranking == [] for suggestion in suggestions)
 
@@ -257,7 +262,7 @@ def test_no_jobs_when_the_rank_is_off(desk: Desk, fake_ai: FakeAi, monkeypatch: 
     body = _ask(desk, *KEYS, focus="7.1")
 
     assert body["ai"] == {"state": "off"} and _jobs() == []
-    assert all(item["deleted_hint"] is False for item in body["items"])
+    assert all(item["deleted_hint"] is False and item["ai_pending"] is False for item in body["items"])
 
 
 def test_assigned_groups_are_not_asked(desk: Desk, ai_on: FakeAi) -> None:
@@ -293,6 +298,7 @@ def test_replies_and_logs_carry_no_text_or_score(client: TestClient, ai_on: Fake
     failed = _ask(second, *KEYS, focus="7.2")
 
     assert failed_ask["ai"] == {"state": "pending"} and failed["ai"] == {"state": "failed"}
+    assert any(item["ai_pending"] for item in failed_ask["items"]) and not any(item["ai_pending"] for item in failed["items"])  # 실패한 묶음은 기다리지 않는다
     assert _jobs()[-1].status == "failed" and _jobs()[-1].error == "invalid_reply"
     for body in (asked, answered, failed):
         text = json.dumps(body).lower()

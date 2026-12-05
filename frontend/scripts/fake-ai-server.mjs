@@ -12,6 +12,7 @@
 //   FAKE_AI_RANK=unknown이면 후보에 없는 id만 답한다(서버가 버려 글자 겹침 후보가 그대로 — N12-AC2),
 //   FAKE_AI_RANK=deleted면 순위 없이 deleted_likely만 참으로 답한다(Deleted? 칩).
 //   backend는 AI 설정에 더해 AI_SECTION_RANK_ENABLED=true여야 작업을 쌓는다.
+//   FAKE_AI_RANK_DELAY_MS(기본 1500)만큼 section_rank 답을 늦춘다 — 배정 화면이 AI 순위를 기다리는 동안의 점 넷 · 글쇠 쉼(P4)이 스모크에서 보이게. 0이면 바로 답한다.
 // GET /_requests는 받은 section_rank 요청의 data 구간을 최근 20개까지 돌려준다 — 다른 묶음의 확정이 예시로 들어갔는지 보는 용(N12-AC3, 로컬 전용).
 // data 구간이 없는 호출에는 {"ok": true}를 답한다 — 관리 화면의 연결 점검(ping) 배선 확인용. 사용량 집계용 usage는 늘 싣는다.
 import { createHash } from "node:crypto";
@@ -25,6 +26,7 @@ const FAKE_RULE_IDS = ["R01"]; // 규칙 문서에 있는 ID — 없는 ID는 ba
 const TEXT_UNIT_KINDS = ["sentence", "heading", "cell_sentence"]; // 고쳐 쓴 문장이 필요한 단위 — 표·그림은 자리만 고른다
 const SPLIT_REWRITES = process.env.FAKE_AI_SPLIT === "1";
 const RANK_MODE = process.env.FAKE_AI_RANK ?? "reverse"; // reverse · unknown · deleted
+const RANK_DELAY_MS = Number(process.env.FAKE_AI_RANK_DELAY_MS ?? 1500); // section_rank 답을 늦추는 시간(ms) — backend AI 타임아웃(60초)보다 훨씬 짧게, 늘리면 스모크 assign:ai가 그만큼 오래 걸린다
 const UNKNOWN_NODE_ID = 987654321; // 어느 묶음의 후보에도 없을 마디 id
 const KEPT_REQUESTS = 20; // GET /_requests가 돌려주는 최근 요청 수
 const rankRequests = [];
@@ -146,23 +148,24 @@ function readDataBlock(messages) {
   return match ? JSON.parse(match[2]) : null;
 }
 
-function buildReplyContent(messages) {
-  const data = readDataBlock(messages);
+function buildReplyContent(data) {
   const buildReply = TASK_REPLIES[data?.task];
   return buildReply ? JSON.stringify(buildReply(data)) : REPLY_CONTENT;
 }
 
 function handleChatCompletions(req, res) {
   readJsonBody(req, res, (request) => {
-    sendJson(res, 200, {
-      id: "chatcmpl-fake",
-      object: "chat.completion",
-      model: request.model || MODEL_ID,
-      choices: [
-        { index: 0, message: { role: "assistant", content: buildReplyContent(request.messages) }, finish_reason: "stop" },
-      ],
-      usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
-    });
+    const data = readDataBlock(request.messages);
+    const reply = () =>
+      sendJson(res, 200, {
+        id: "chatcmpl-fake",
+        object: "chat.completion",
+        model: request.model || MODEL_ID,
+        choices: [{ index: 0, message: { role: "assistant", content: buildReplyContent(data) }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+      });
+    if (data?.task === "section_rank" && RANK_DELAY_MS > 0) setTimeout(reply, RANK_DELAY_MS);
+    else reply();
   });
 }
 

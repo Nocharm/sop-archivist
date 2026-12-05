@@ -3,7 +3,7 @@
 // 첫 누르기(카드 · 1 · 2 · 3) = 가리킴, 같은 카드를 한 번 더 = 보내기. 가리킴은 그때 고른 대상(묶음 · 줄들의 열쇠 - subject) 하나에 매인다 - 고름이
 // 바뀌면 풀리고(부르는 쪽이 버린다), 보내고 나면 풀리고(다음 첫 누르기는 다시 가리킴), 목록이 바뀌어(AI 순위 도착) 그 섹션이 빠지면 처음 모양(1을 가리킴)으로 돌아간다. 차례가 바뀌면 섹션을 따라간다(같은 번호여도
 // 다른 섹션이면 처음 누른 것) - 사람이 보는 사이 바뀐 카드가 한 번에 보내지지 않게.
-import type { RecommendCandidate } from "./api-assign";
+import type { RecommendCandidate, Recommendations } from "./api-assign";
 
 /** 카드 수 - 숫자 글쇠 1 · 2 · 3과 같다(서버도 셋까지 보낸다) */
 export const SUGGEST_LIMIT = 3;
@@ -64,13 +64,40 @@ export function stepSuggestion(
 }
 
 /**
- * 묶음을 바꾼 뒤 추천 목록이 나타나기까지(ms, D19) - 머리 · 묶음 글 · 보낸 곳 · SUGGESTED 칸 머리는 바로 뜨고 목록 자리에서 점 넷이 움직이다 이만큼 뒤에
- * 목록이 페이드로 나타난다. 보낸 묶음은 보낸 곳을 먼저 읽게 길게, 안 보낸 묶음은 고르기를 막지 않게 짧게. 추천 응답(AI 순위 포함)을 기다리는 동안은
- * 점이 계속 움직이고 이 시간은 답이 온 때부터 센다(기다린 만큼 더). 늘리면 J로 훑을 때 목록이 늦게 보이고, 0이면 점 없이 바로 보인다.
- * 움직임 줄이기(prefers-reduced-motion)에서는 CSS가 점을 빼고 목록을 바로 보인다(styles/assign.css)
+ * 묶음을 바꾼 뒤 추천 목록이 나타나기까지(ms, D19 · 사용자 요청 2026-12-05 P4로 0.6 · 0.15초에서 늘림) - 머리 · 묶음 글 · 보낸 곳 · SUGGESTED 칸 머리는 바로 뜨고
+ * 목록 자리에서 점 넷이 움직이다 이만큼 뒤에 목록이 페이드로 나타난다. 보낸 묶음은 보낸 곳을 먼저 읽게 길게, 안 보낸 묶음은 짧게. 추천 응답이나 이 묶음의
+ * AI 순위(isAiRankWaiting)를 기다리는 동안은 점이 계속 움직이고 이 시간은 답이 온 때부터 센다(기다린 만큼 더). 늘리면 J로 훑을 때 목록이 늦게 보이고,
+ * 0이면 점 없이 바로 보인다. 움직임 줄이기(prefers-reduced-motion)에서는 CSS가 점을 빼고 목록을 바로 보인다(styles/assign.css)
  */
-export const SUGGEST_REVEAL_MS = { sent: 600, unsent: 150 } as const;
+export const SUGGEST_REVEAL_MS = { sent: 900, unsent: 400 } as const;
 
 export function readRevealDelay(isSent: boolean): number {
   return isSent ? SUGGEST_REVEAL_MS.sent : SUGGEST_REVEAL_MS.unsent;
+}
+
+/**
+ * 고른 묶음의 AI 순위를 기다리다 글 추천으로 떨어지기까지(ms, P4) - 사내 모델이 느리거나 앞 작업이 밀려도 사람을 이보다 오래 막지 않는다(서버의 AI 요청
+ * 타임아웃 60초보다 짧게). 늘리면 느린 AI에서 더 오래 막히고, 줄이면 AI 순위가 오기 전에 글 추천이 보이는 일이 잦아진다
+ */
+export const AI_RANK_WAIT_MS = 20_000;
+
+export interface AiRankWaitInput {
+  /** 추천 응답의 ai.state(덩이 전체) - off면 AI가 꺼져 있다 */
+  aiState: Recommendations["ai"]["state"];
+  /** 서버가 이 묶음의 AI 순위 작업이 대기 · 실행 중이라고 했다(items[].ai_pending) - 묶음 하나의 판정은 서버 값이다 */
+  isGroupPending: boolean;
+  /** 사람이 이미 보낸 묶음(배정됐거나 보내는 중) - AI 순위가 와도 목록을 바꾸지 않으니(N12-R11) 기다리지 않는다 */
+  isSent: boolean;
+  /** 추천 받기가 실패했다 */
+  failed: boolean;
+  /** AI_RANK_WAIT_MS가 지났다 */
+  isTimedOut: boolean;
+}
+
+/**
+ * 고른 묶음의 AI 순위를 기다리는가(사용자 요청 2026-12-05 P4) - 참이면 SUGGESTED 칸은 목록 대신 점 넷과 "AI ranking…"만 보이고, 1 · 2 · 3 · Enter ·
+ * Ctrl+Enter와 Assign · Also 단추가 아무것도 하지 않는다(assign-keys.isHeldWhileAiRanks). AI가 꺼졌거나 실패했거나 시간이 지나면 글 추천 목록으로 떨어진다
+ */
+export function isAiRankWaiting({ aiState, isGroupPending, isSent, failed, isTimedOut }: AiRankWaitInput): boolean {
+  return aiState === "pending" && isGroupPending && !isSent && !failed && !isTimedOut;
 }
