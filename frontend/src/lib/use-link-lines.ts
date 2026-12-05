@@ -12,6 +12,7 @@ import {
   isLinkFlowing,
   selectAsisAnchor,
   parseAnchorKey,
+  placeLinkChips,
   planLinkPaint,
   planRowScroll,
   planTobeLinks,
@@ -151,10 +152,13 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
       for (const [originKey, el] of found.origins) origins.set(originKey, middleOf(el?.isConnected ? el : null, box.top));
       for (const [key, el] of found.ends) at.set(key, middleOf(el?.isConnected ? el : null, box.top));
       const tobeBand: Band = { top: tobeBox.top - box.top, bottom: tobeBox.bottom - box.top };
-      const plan = planLinkPaint(list, { origins, ends: at, asis: { top: asisBox.top - box.top, bottom: asisBox.bottom - box.top }, tobe: tobeBand });
+      const asisBand: Band = { top: asisBox.top - box.top, bottom: asisBox.bottom - box.top };
+      const plan = planLinkPaint(list, { origins, ends: at, asis: asisBand, tobe: tobeBand });
       // 쓰기 - 선 띠 안의 SVG만(두 Tree의 배치는 건드리지 않는다)
       writePaths(svg, plan, gutter.clientWidth, gutter.clientHeight);
-      const next: LinkBadges = { up: plan.up, down: plan.down, upY: Math.round(tobeBand.top + 6), downY: Math.round(tobeBand.bottom - 24), upKey: plan.upKey, downKey: plan.downKey, upTone: plan.upTone, downTone: plan.downTone };
+      // ↑ · ↓는 선이 나가는 As-is 줄 곁에(사용자 요청 2026-12-06) - 그 줄을 모르면 띠 끝
+      const chips = placeLinkChips(plan.originSpan, asisBand, tobeBand, { up: plan.up > 0, down: plan.down > 0 });
+      const next: LinkBadges = { up: plan.up, down: plan.down, upY: chips.upY, downY: chips.downY, upKey: plan.upKey, downKey: plan.downKey, upTone: plan.upTone, downTone: plan.downTone };
       setBadges((prev) => (isSameBadges(prev, next) ? prev : next));
       // 줄이 열리고 닫히는 동안은 끝 줄이 프레임마다 움직인다 - 끝날 때까지 이어 잰다(굴림 · 크기 알림은 오지 않는다)
       if (performance.now() < motionUntilRef.current) schedule();
