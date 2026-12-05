@@ -27,8 +27,8 @@ import type {
   UnchangedOverride,
 } from "./api-assign";
 import type { IconToken } from "./api-icons";
-import { buildSearchHaystack, findSearchHits, matchSearch, parseSearchQuery, type MatchKind, type SearchQuery } from "./tree-search";
-import { planFilterView, type FilterTone } from "./tree-model";
+import { buildSearchHaystack, findSearchHits, matchSearch, parseSearchQuery, pickSearchSeed, type MatchKind, type SearchQuery } from "./tree-search";
+import { isEmptyFilterDocument, planFilterView, type FilterTone } from "./tree-model";
 import type { ScrollTarget } from "./use-scroll-into-view";
 
 // --- As-is 목록 ---
@@ -335,6 +335,13 @@ export function isOpenTarget(node: TobeNode): boolean {
   return node.level !== "line";
 }
 
+/** F로 고른 줄의 글(P7) - 마지막으로 고른 Tree의 줄이다: To-be 마디(node)가 있으면 그 제목(없으면 라벨), 아니면 As-is 커서 묶음의 머리 글(없으면 열쇠). 고른 줄이 없으면 null */
+export function readFindRowSeed(node: TobeNode | undefined, entry: GroupEntry | undefined): string | null {
+  if (node !== undefined) return pickSearchSeed(node.title, node.label);
+  if (entry !== undefined) return pickSearchSeed(entry.group.heading_text, entry.group.key);
+  return null;
+}
+
 /** 마디의 화면 라벨 - 단계는 앞마디와 이어 `Chapter 2 › 2.1`, 그 밖에는 제 라벨 */
 export function formatNodeLabel(nodeId: number, index: NodeIndex): string {
   const info = index.get(nodeId);
@@ -353,7 +360,7 @@ export function formatNodeLabelWithDoc(nodeId: number, index: NodeIndex): string
 
 export type TobeRow =
   /** nMatches - 찾는 동안 그 문서에서 맞은 섹션 수(0이면 머리를 흐린다) */
-  | { type: "document"; document: TobeDocument; isOpen: boolean; nMatches?: number }
+  | { type: "document"; document: TobeDocument; isOpen: boolean; nMatches?: number; isEmpty?: true }
   /** tone - 찾는 동안의 거름 보기 톤(lib/tree-model.ts planFilterView) */
   | { type: "node"; info: NodeInfo; tone?: FilterTone; kind?: MatchKind }
   /** 찾는 동안 이어서 빠진 섹션 - "⋯ n hidden", 이름은 첫 섹션 id */
@@ -418,8 +425,15 @@ function buildFilteredTobeRows(documents: readonly TobeDocument[], index: NodeIn
     const infos = document.nodes.flatMap((node) => (isOpenTarget(node) ? (index.get(node.id) ?? []) : []));
     const kinds = infos.map((info) => matchSearch(info.haystack, query));
     const plan = infos.map((info, at) => ({ id: info.node.id, depth: info.depth, isMatch: kinds[at] !== null, isKept: info.node.id === view.keep }));
-    rows.push({ type: "document", document, isOpen: true, nMatches: plan.filter((row) => row.isMatch).length });
-    for (const step of planFilterView(plan, view.openedGaps ?? NO_GAPS)) {
+    const nMatches = plan.filter((row) => row.isMatch).length;
+    const steps = planFilterView(plan, view.openedGaps ?? NO_GAPS);
+    // 맞는 마디도 남긴 마디도 없는 문서는 이름 줄만(P7) - "⋯ n hidden"도 없다
+    if (isEmptyFilterDocument(nMatches, steps)) {
+      rows.push({ type: "document", document, isOpen: true, nMatches, isEmpty: true });
+      continue;
+    }
+    rows.push({ type: "document", document, isOpen: true, nMatches });
+    for (const step of steps) {
       if (step.type === "gap") rows.push({ type: "gap", document, ids: step.ids, depth: step.depth });
       else rows.push({ type: "node", info: infos[step.at], tone: step.tone, kind: kinds[step.at] ?? undefined });
     }

@@ -29,6 +29,11 @@ describe("findAssignKey", () => {
     expect(press("KeyZ", "z", { ctrlKey: true })).toBe("undo");
     expect(press("KeyG", "g")).toBe("next_unassigned");
     expect(press("Slash", "/")).toBe("find");
+    expect(press("KeyF", "f")).toBe("find_row");
+    expect(press("KeyF", "ㄹ")).toBe("find_row");
+    expect(press("KeyF", "f", { ctrlKey: true })).toBeNull(); // 브라우저 찾기에 남긴다
+    expect(press("KeyF", "f", { metaKey: true })).toBeNull();
+    expect(press("KeyF", "F", { shiftKey: true })).toBeNull();
     expect(press("KeyS", "s")).toBe("tab_send");
     expect(press("KeyS", "ㄴ")).toBe("tab_send");
     expect(press("KeyO", "o")).toBe("tab_preview");

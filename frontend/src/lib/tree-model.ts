@@ -98,9 +98,14 @@ export function planFilterView(rows: readonly FilterRow[], openedGaps: ReadonlyS
   return steps;
 }
 
+/** 거름 보기에서 이름 줄만 남기는 문서인가 - 맞는 줄이 없고 남긴 줄(커서)도 없다. 두 Tree가 같은 판정을 쓴다 */
+export function isEmptyFilterDocument(nMatches: number, steps: readonly FilterStep[]): boolean {
+  return nMatches === 0 && !steps.some((step) => step.type === "row");
+}
+
 export type AsisTreeItem =
   /** nMatches - 거름 보기일 때 그 문서에서 맞은 묶음 수(머리에 보인다, 0이면 머리를 흐린다) */
-  | { type: "document"; document: AsisDocument; isFolded: boolean; nMatches?: number }
+  | { type: "document"; document: AsisDocument; isFolded: boolean; nMatches?: number; isEmpty?: true }
   /** tone - 거름 보기일 때만. kind - 찾기에 맞은 묶음의 판정(칠 등급이 이것을 따른다) */
   | { type: "group"; entry: GroupEntry; depth: number; hasChildren: boolean; isFolded: boolean; tone?: FilterTone; kind?: MatchKind }
   /** 거름 보기에서 이어서 빠진 묶음 - "⋯ n hidden", 누르면 그 자리만 펼친다 */
@@ -171,9 +176,15 @@ function planFilteredAsisRows(entries: readonly GroupEntry[], shape: AsisTreeSha
   const flush = (document: AsisDocument, groups: readonly GroupEntry[]) => {
     const rows = groups.map((entry) => ({ id: entry.group.id, depth: shape.depth.get(entry.group.id) ?? 0, isMatch: filter.matches.has(entry.group.id), isKept: entry.group.id === keep }));
     const isFolded = folds.documents.has(document.id);
-    items.push({ type: "document", document, isFolded, nMatches: rows.filter((row) => row.isMatch).length });
+    const nMatches = rows.filter((row) => row.isMatch).length;
     // 접은 문서는 머리만 - 커서 묶음은 그래도 남긴다
     const steps = isFolded ? rows.flatMap((row, at): FilterStep[] => (row.isKept ? [{ type: "row", at, tone: row.isMatch ? "match" : "kept" }] : [])) : planFilterView(rows, filter.openedGaps);
+    // 맞는 줄도 남긴 줄도 없는 문서는 이름 줄만(P7) - "⋯ n hidden"도 묶음 밖 줄도 없다
+    if (isEmptyFilterDocument(nMatches, steps)) {
+      items.push({ type: "document", document, isFolded, nMatches, isEmpty: true });
+      return;
+    }
+    items.push({ type: "document", document, isFolded, nMatches });
     for (const step of steps) {
       if (step.type === "gap") {
         items.push({ type: "gap", document, ids: step.ids, depth: step.depth });

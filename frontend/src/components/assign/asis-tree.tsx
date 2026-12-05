@@ -22,6 +22,7 @@ import { Menu } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { TreeDocHead, TreeGap, TreeInText, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
 import type { AsisDocument, AsisGroup, AsisLine, AsisTable, GroupState, ResolvedTarget, SourceRef } from "@/lib/api-assign";
+import { preventModifierSelect } from "@/lib/box-drag";
 import type { TFunc } from "@/lib/api-errors";
 import { listLineRows, type EditSubject } from "@/lib/asis-edit-model";
 import { isRowDoubleClick } from "@/lib/assign-keys";
@@ -184,6 +185,7 @@ export function AsisTree(props: AsisTreeProps) {
               isFirst={index === 0}
               isFolded={item.isFolded}
               nMatches={item.nMatches}
+              isEmpty={item.isEmpty === true}
               onFold={props.onFoldDocument}
               document={item.document}
               targets={props.documentTargets.get(item.document.id)}
@@ -284,6 +286,8 @@ interface DocumentRowProps {
   isFolded: boolean;
   /** 거름 보기일 때 이 문서에서 맞은 묶음 수 - 진행 수 대신 보이고, 0이면 머리를 흐린다 */
   nMatches: number | undefined;
+  /** 맞는 것 없는 문서 - 이름 줄만(P7) */
+  isEmpty: boolean;
   onFold: (documentId: number) => void;
   targets: readonly ResolvedTarget[] | undefined;
   pendingPick: PendingPick | undefined;
@@ -294,7 +298,7 @@ interface DocumentRowProps {
   onMenu: (menu: OpenMenu) => void;
 }
 
-const DocumentRow = memo(function DocumentRow({ document, isFirst, isFolded, nMatches, onFold, targets, pendingPick, progress, nodeIndex, canWrite, t, onMenu }: DocumentRowProps) {
+const DocumentRow = memo(function DocumentRow({ document, isFirst, isFolded, nMatches, isEmpty, onFold, targets, pendingPick, progress, nodeIndex, canWrite, t, onMenu }: DocumentRowProps) {
   const chip = buildDocumentChip(targets, pendingPick, nodeIndex);
   const source: SourceRef = { kind: "document", id: document.id };
   const subject: EditSubject = { kind: "document", document };
@@ -305,6 +309,7 @@ const DocumentRow = memo(function DocumentRow({ document, isFirst, isFolded, nMa
         data-testid={`assign-doc-${document.id}`}
         data-folded={isFolded ? "" : undefined}
         data-faded={nMatches === 0 ? "" : undefined}
+        data-empty={isEmpty ? "" : undefined}
         onContextMenu={(event) => {
           const anchor = event.currentTarget.querySelector<HTMLElement>("[data-menu-anchor]");
           if (!anchor) return;
@@ -410,6 +415,7 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
         data-dim={decided !== undefined ? "" : undefined}
         data-struck={decided === "deleted" ? "" : undefined}
         data-tone={tone}
+        onMouseDown={preventModifierSelect}
         onClick={(event) => onGroupClick(group.id, readMods(event))}
         onContextMenu={(event) => {
           const anchor = event.currentTarget.querySelector<HTMLElement>("[data-menu-anchor]");
@@ -631,6 +637,7 @@ function LineRow({ line, documentId, groupId, subject, chip, nodeHover, isSelect
       aria-selected={isSelected}
       data-testid={`assign-line-${line.id}`}
       data-selected={isSelected ? "" : undefined}
+      onMouseDown={preventModifierSelect}
       onClick={(event) => onLineClick(groupId, line.id, readMods(event))}
       onContextMenu={(event) => {
         if (!canWrite) return;

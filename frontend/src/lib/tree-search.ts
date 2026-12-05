@@ -25,6 +25,21 @@ export function buildSearchHaystack(fields: readonly string[]): string {
   return normalizeSearchText(fields.join(" "));
 }
 
+/** 번호로 쓰이는 앞머리 - 열쇠 · 라벨이 글머리에 그대로 들어 있을 때 떼는 글자(점 · 괄호 · 줄표 · 쌍점) */
+const LEAD_SEPARATORS = /^[\s.)\]:\-–·]+/;
+
+/**
+ * F로 고른 줄의 글을 찾기 칸에 넣을 때의 글(P7) - 번호를 뺀 제목, 제목이 비면 번호다. 제목 앞에 번호가 그대로 붙어 있으면(예: "7.2 Remove …") 그 번호를 뗀다.
+ * 두 Tree(묶음의 열쇠 · 머리 글, 마디의 라벨 · 제목)가 같은 함수를 쓴다
+ */
+export function pickSearchSeed(title: string, number: string): string {
+  const head = number.trim();
+  let text = title.trim();
+  if (head !== "" && text.toLowerCase().startsWith(head.toLowerCase())) text = text.slice(head.length).replace(LEAD_SEPARATORS, "");
+  text = text.replace(/\s+/g, " ").trim();
+  return text === "" ? head : text;
+}
+
 export function parseSearchQuery(raw: string): SearchQuery | null {
   const phrase = normalizeSearchText(raw);
   return phrase === "" ? null : { phrase, words: phrase.split(" ") };

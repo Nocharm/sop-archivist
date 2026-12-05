@@ -3,7 +3,7 @@
 
 export type AssignKeyId =
   | "move_next" | "move_prev" | "extend_next" | "extend_prev" | "open_lines" | "close_lines" | "assign" | "pick_1" | "pick_2" | "pick_3"
-  | "point_next" | "point_prev" | "also" | "deleted" | "na" | "undo" | "next_unassigned" | "find" | "tab_send" | "tab_preview" | "fold_right" | "sheet_result" | "sheet_match" | "help";
+  | "point_next" | "point_prev" | "also" | "deleted" | "na" | "undo" | "next_unassigned" | "find" | "find_row" | "tab_send" | "tab_preview" | "fold_right" | "sheet_result" | "sheet_match" | "help";
 
 export interface AssignKey {
   id: AssignKeyId;
@@ -33,6 +33,8 @@ export const ASSIGN_KEYS: readonly AssignKey[] = [
   { id: "undo", key: "ctrl+z", shift: false, labelKey: "assign.key.undo" },
   { id: "next_unassigned", key: "g", shift: false, labelKey: "assign.key.nextUnassigned" },
   { id: "find", key: "/", shift: false, labelKey: "assign.key.find" },
+  // F - 고른 줄(마지막으로 고른 Tree)의 글을 찾기 칸에 넣고 찾는다. 수정 키 없는 f만 - Ctrl+F는 브라우저 찾기에 남긴다
+  { id: "find_row", key: "f", shift: false, labelKey: "assign.key.findRow" },
   { id: "tab_send", key: "s", shift: false, labelKey: "assign.key.tabSend" },
   { id: "tab_preview", key: "o", shift: false, labelKey: "assign.key.tabPreview" },
   { id: "fold_right", key: "]", shift: false, labelKey: "assign.key.foldRight" },

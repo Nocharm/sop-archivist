@@ -66,6 +66,7 @@ import {
   countStateFilters,
   extendPick,
   findNextUnassigned,
+  readFindRowSeed,
   getSourceKey,
   keepVisiblePick,
   listGroupEntries,
@@ -575,6 +576,18 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       case "next_unassigned":
         goNextUnassigned(pick.cursor);
         break;
+      case "find_row": {
+        // F - 마지막으로 고른 Tree의 줄 글을 찾기 칸에 넣고 찾는다(범위 Both). 고른 줄이 없으면 / 처럼 칸으로만 간다. → · ←와 같은 규칙으로 마지막 Tree를 가른다
+        const nodeId = nodeKeysPick === rawPick ? pickedNodeId : null;
+        const seed = readFindRowSeed(nodeId === null ? undefined : nodeIndex.get(nodeId)?.node, pick.cursor === null ? undefined : entryById.get(pick.cursor));
+        if (seed !== null) {
+          search.setScope("both");
+          search.setText(seed);
+        }
+        const input = document.querySelector<HTMLInputElement>('[data-testid="assign-tree-search"]');
+        input?.focus();
+        break;
+      }
       case "find": {
         const input = document.querySelector<HTMLInputElement>('[data-testid="assign-tree-search"]');
         input?.focus();
