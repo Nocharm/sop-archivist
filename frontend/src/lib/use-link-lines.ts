@@ -94,6 +94,8 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
   const endsRef = useRef(ends);
   const frameRef = useRef<number | null>(null);
   const paintRef = useRef<() => void>(() => {});
+  // 끝 줄 요소 - 끝이 바뀌거나 줄이 붙고 빠질 때만 다시 찾고, 굴리는 프레임에서는 찾아 둔 요소만 잰다(속성 선택자를 프레임마다 돌리지 않는다)
+  const rowsRef = useRef<{ stale: boolean; origins: Map<number, Element | null>; ends: Map<string, Element | null> }>({ stale: true, origins: new Map(), ends: new Map() });
 
   useEffect(() => {
     if (gutter === null) return;
@@ -107,13 +109,21 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
       const asisBox = asis.getBoundingClientRect();
       const tobeBox = tobe.getBoundingClientRect();
       const list = endsRef.current;
+      const found = rowsRef.current;
+      if (found.stale) {
+        found.origins = new Map();
+        found.ends = new Map();
+        for (const end of list) {
+          if (!found.origins.has(end.groupId)) found.origins.set(end.groupId, asis.querySelector(`[data-testid="assign-group-${end.groupId}"]`));
+          const key = getAnchorKey(end.anchor);
+          if (!found.ends.has(key)) found.ends.set(key, tobe.querySelector(selectTobeAnchor(end.anchor)));
+        }
+        found.stale = false;
+      }
       const origins = new Map<number, number | null>();
       const at = new Map<string, number | null>();
-      for (const end of list) {
-        if (!origins.has(end.groupId)) origins.set(end.groupId, middleOf(asis.querySelector(`[data-testid="assign-group-${end.groupId}"]`), box.top));
-        const key = getAnchorKey(end.anchor);
-        if (!at.has(key)) at.set(key, middleOf(tobe.querySelector(selectTobeAnchor(end.anchor)), box.top));
-      }
+      for (const [groupId, el] of found.origins) origins.set(groupId, middleOf(el?.isConnected ? el : null, box.top));
+      for (const [key, el] of found.ends) at.set(key, middleOf(el?.isConnected ? el : null, box.top));
       const tobeBand: Band = { top: tobeBox.top - box.top, bottom: tobeBox.bottom - box.top };
       const plan = planLinkPaint(list, { origins, ends: at, asis: { top: asisBox.top - box.top, bottom: asisBox.bottom - box.top }, tobe: tobeBand });
       // 쓰기 - 선 띠 안의 SVG만(두 Tree의 배치는 건드리지 않는다)
@@ -124,7 +134,11 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
     const schedule = () => {
       if (frameRef.current === null) frameRef.current = requestAnimationFrame(paint);
     };
-    paintRef.current = schedule;
+    const refind = () => {
+      rowsRef.current.stale = true;
+      schedule();
+    };
+    paintRef.current = refind;
     const scrollers = [asis, tobe].filter((el): el is HTMLElement => el !== null);
     for (const el of scrollers) el.addEventListener("scroll", schedule, { passive: true });
     // 시험의 jsdom에는 ResizeObserver가 없다(브라우저는 모두 있다) - 그때는 굴림 · 줄 바뀜으로만 다시 잰다
@@ -132,7 +146,7 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
     resize?.observe(gutter);
     for (const el of scrollers) resize?.observe(el);
     // 줄이 붙고 빠지면(펼침 · 접힘 · 붙여 그리기 · 섹션 글 받음) 끝이 움직인다 - 속성(커서 표시)은 보지 않는다
-    const rows = new MutationObserver(schedule);
+    const rows = new MutationObserver(refind);
     for (const el of scrollers) rows.observe(el, { childList: true, subtree: true });
     // 2L / 1L은 <html data-tree-lines>로 줄 높이를 바꾼다
     const lines = new MutationObserver(schedule);
