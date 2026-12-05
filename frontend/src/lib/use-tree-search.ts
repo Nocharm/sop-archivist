@@ -7,7 +7,7 @@
 import { useDeferredValue, useMemo, useState } from "react";
 
 import type { GroupState, MappingRow, TobeDocument } from "./api-assign";
-import { findGroupMatch, findTobeHits, isOpenTarget, matchesStateFilter, type GroupEntry, type NodeIndex, type StateFilter } from "./assign-model";
+import { findAsisMatches, findTobeHits, isOpenTarget, type GroupEntry, type NodeIndex, type StateFilter } from "./assign-model";
 import { orderSearchHits, parseSearchQuery, stepSearchHit, type MatchKind, type SearchHit, type SearchQuery, type SearchScope } from "./tree-search";
 
 const NO_HITS: ReadonlyMap<number, MatchKind> = new Map();
@@ -67,21 +67,7 @@ export function useTreeSearch({ entries, states, rows, filter, tobe, nodeIndex, 
   const asisQuery = scope === "tobe" ? null : query;
   const tobeQuery = scope === "asis" ? null : query;
 
-  const asis = useMemo(() => {
-    if (filter === "all" && asisQuery === null) return { matches: null, order: entries.map((entry) => entry.group.id), hits: NO_HITS };
-    const hits = new Map<number, MatchKind>();
-    const matches = new Set<number>();
-    const order: number[] = [];
-    for (const { group } of entries) {
-      if (!matchesStateFilter(states.get(group.id), filter, rows)) continue;
-      const kind = asisQuery === null ? null : findGroupMatch(group, asisQuery);
-      if (asisQuery !== null && kind === null) continue;
-      if (kind !== null) hits.set(group.id, kind);
-      matches.add(group.id);
-      order.push(group.id);
-    }
-    return { matches, order, hits };
-  }, [entries, states, rows, filter, asisQuery]);
+  const asis = useMemo(() => findAsisMatches(entries, states, filter, asisQuery, rows), [entries, states, rows, filter, asisQuery]);
 
   const tobeHits = useMemo(() => (tobeQuery === null ? NO_HITS : findTobeHits(tobe, nodeIndex, tobeDocumentIds, tobeQuery)), [tobe, nodeIndex, tobeDocumentIds, tobeQuery]);
   const tobeTotal = useMemo(

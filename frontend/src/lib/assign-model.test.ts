@@ -29,7 +29,7 @@ import {
   describeUnchanged,
   diffWords,
   extendPick,
-  filterGroupEntries,
+  findAsisMatches,
   filterPhrases,
   findNextUnassigned,
   formatNodeLabel,
@@ -54,6 +54,7 @@ import {
   STATE_FILTERS,
   type AssignCommand,
 } from "./assign-model";
+import { parseSearchQuery } from "./tree-search";
 
 const node = (id: number, parent_id: number | null, level: TobeNode["level"], label: string, title = "", head_text = ""): TobeNode => ({
   id, parent_id, path: `p${id}`, level, label, title, title_fallback: false, is_section: level !== "chapter", n_lines: 1, head_text,
@@ -103,7 +104,7 @@ describe("listGroupEntries · filters", () => {
       state(103, "partial", [], { 1004: [] }),
       state(201, "unassigned"),
     );
-    const ids = (filter: Parameters<typeof filterGroupEntries>[2], query = "") => filterGroupEntries(entries, sent, filter, query).map((entry) => entry.group.id);
+    const ids = (filter: Parameters<typeof findAsisMatches>[2], query = "") => findAsisMatches(entries, sent, filter, parseSearchQuery(query)).order;
 
     expect(ids("all")).toEqual(ORDER);
     expect(ids("unassigned")).toEqual([103, 201]); // 일부만 보낸 묶음도 손볼 것이 남았다
@@ -120,7 +121,7 @@ describe("listGroupEntries · filters", () => {
     const entries = listGroupEntries(DOCS);
     const sent = states(state(101, "empty"));
 
-    expect(filterGroupEntries(entries, sent, "unassigned", "").map((entry) => entry.group.id)).toEqual([]);
+    expect(findAsisMatches(entries, sent, "unassigned", null).order).toEqual([]);
   });
 });
 
@@ -632,7 +633,7 @@ describe("unchanged chip and counts", () => {
       // 문서째 보내 물려받은 바뀐 행 - 이 묶음에서는 고칠 수 없어 거름에 걸리지 않는다
       state(105, "assigned", [target(2, "document", "node", 8)]),
     );
-    const ids = (filter: "changed" | "changedNoSummary") => filterGroupEntries(entries, sent, filter, "", rows).map((entry) => entry.group.id);
+    const ids = (filter: "changed" | "changedNoSummary") => findAsisMatches(entries, sent, filter, null, rows).order;
 
     expect(ids("changed")).toEqual([101, 102, 104]);
     expect(ids("changedNoSummary")).toEqual([101, 104]);
@@ -656,7 +657,7 @@ describe("unchanged chip and counts", () => {
 
     expect(counts).toEqual({ all: 5, unassigned: 2, split: 2, deleted: 1, changed: 0, changedNoSummary: 0 });
     for (const filter of STATE_FILTERS) {
-      if (filter !== "all") expect(counts[filter], filter).toBe(filterGroupEntries(entries, mixed, filter, "").length);
+      if (filter !== "all") expect(counts[filter], filter).toBe(findAsisMatches(entries, mixed, filter, null).order.length);
     }
   });
 

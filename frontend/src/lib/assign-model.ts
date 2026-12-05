@@ -99,21 +99,38 @@ export function findGroupMatch(group: AsisGroup, query: SearchQuery): MatchKind 
   return matchSearch(readGroupHaystack(group), query);
 }
 
-/** 찾는 글이 묶음에 맞나(대소문자 · 연속 공백 무시, 붙은 그대로나 낱말이 차례로) - 빈 글이면 모두 */
-export function matchesGroupQuery(group: AsisGroup, query: string): boolean {
-  const parsed = parseSearchQuery(query);
-  return parsed === null || findGroupMatch(group, parsed) !== null;
+/** 거름 보기의 맞는 묶음 - 띠의 상태 거름과 찾기를 함께 지난 것. 거르지 않으면 matches는 null이고 차례는 모두 */
+export interface AsisMatches {
+  matches: ReadonlySet<number> | null;
+  /** 거름을 지난 묶음 차례(접힌 곳 안도) - 다음 미배정 · 거름이 숨긴 묶음 찾기가 쓴다 */
+  order: number[];
+  /** 찾기에 맞은 묶음과 그 종류(Exact · In order) - 찾지 않으면 비었다 */
+  hits: ReadonlyMap<number, MatchKind>;
 }
 
-export function filterGroupEntries(
+const NO_MATCH_KINDS: ReadonlyMap<number, MatchKind> = new Map();
+
+/** 상태 거름(matchesStateFilter)과 찾기(findGroupMatch)를 함께 지난 묶음 - As-is 거름 보기 · 찾기 줄의 수가 이 하나를 쓴다 */
+export function findAsisMatches(
   entries: readonly GroupEntry[],
   states: ReadonlyMap<number, GroupState>,
   filter: StateFilter,
-  query: string,
+  query: SearchQuery | null,
   rows: ReadonlyMap<number, MappingRow> = new Map(),
-): GroupEntry[] {
-  if (filter === "all" && query.trim() === "") return entries as GroupEntry[];
-  return entries.filter(({ group }) => matchesStateFilter(states.get(group.id), filter, rows) && matchesGroupQuery(group, query));
+): AsisMatches {
+  if (filter === "all" && query === null) return { matches: null, order: entries.map((entry) => entry.group.id), hits: NO_MATCH_KINDS };
+  const hits = new Map<number, MatchKind>();
+  const matches = new Set<number>();
+  const order: number[] = [];
+  for (const { group } of entries) {
+    if (!matchesStateFilter(states.get(group.id), filter, rows)) continue;
+    const kind = query === null ? null : findGroupMatch(group, query);
+    if (query !== null && kind === null) continue;
+    if (kind !== null) hits.set(group.id, kind);
+    matches.add(group.id);
+    order.push(group.id);
+  }
+  return { matches, order, hits };
 }
 
 /**
