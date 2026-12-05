@@ -58,7 +58,7 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 
 | # | 브랜치 | 상태 | 커밋 · 버전 | 게이트 | 남은 것 |
 |---|---|---|---|---|---|
-| P1 | `fix/shift-select-no-drag` | 진행 | | | |
+| P1 | `fix/shift-select-no-drag` | 끝 | `621b2d31` · v2.0.43 | vitest 1052 · lint · tsc · build OK · 스모크 assign: 239/239(BASE_URL 3787) | 에이전트 첫 고침(box-drag)은 Tree 줄에 안 닿아 지휘자가 줄 onMouseDown으로 고침 |
 | P4 | `feat/ai-rank-wait` | 진행 | | | |
 | P7 | `feat/search-from-row` | 진행 | | | |
 | P3 | `feat/tree-auto-expand` | 대기 | | | |

@@ -287,6 +287,24 @@ export async function run() {
     });
   });
 
+  await runStep("assign: a Shift press on a Tree row only picks - no text selection and no drag card", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, groups }) => {
+      await openAssign(page, bundleId);
+      const rows = [page.locator(`[data-testid="assign-group-${groups["7.3"].id}"]`), page.locator('[data-testid^="assign-node-"].asg-node, [data-testid^="assign-node-"][role="option"]').first()];
+      for (const [index, row] of rows.entries()) {
+        const box = await row.boundingBox();
+        await page.keyboard.down("Shift");
+        await page.mouse.move(box.x + 40, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(box.x + 140, box.y + box.height / 2 + 20, { steps: 6 });
+        const during = await page.evaluate(() => ({ selected: window.getSelection()?.toString() ?? "", card: document.querySelector('[data-testid="drag-card"]') !== null, drag: document.documentElement.hasAttribute("data-box-drag") }));
+        await page.mouse.up();
+        await page.keyboard.up("Shift");
+        check(`Shift press on ${index === 0 ? "an As-is" : "a To-be"} row: empty selection, no drag card, no drag mark`, during.selected === "" && !during.card && !during.drag, JSON.stringify(during));
+      }
+    });
+  });
+
   // Preview 탭은 읽기만 한다 - 시드 묶음을 그대로 쓴다(시드 지문을 바꾸지 않는다)
   await runStep("assign: the Preview tab draws the As-is file as pages and paints the picked group", {}, async ({ page, takeShot }) => {
     await openAssign(page, enBundleId);

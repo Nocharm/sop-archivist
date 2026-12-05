@@ -311,7 +311,7 @@ Bundle 사유는 모든 행에 들어갑니다. 어떤 행에만 더 적을 말�
 | `Space` | 바닥 시트 **Result preview** — 누르고 있으면 보는 동안만, 탁 누르면 열어 둠 |
 | `M` | 바닥 시트 **Match** — 닫혀 있으면 열고, 보던 중이면 그 탭으로 |
 | `?` | 도움말 |
-| `Shift + click` | 범위 고르기 |
+| `Shift + click` | 범위 고르기 — 글자가 함께 칠해지거나 끌려가지 않습니다(글자를 긁으려면 `Alt`를 누른 채로) |
 | `Ctrl + click` | 낱개 더하기 · 빼기 |
 | `double-click` | Preview에서 그 문서만 크게(As-is 줄 → As-is, To-be 섹션 → To-be) |
 
