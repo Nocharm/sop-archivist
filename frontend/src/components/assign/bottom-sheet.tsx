@@ -5,7 +5,7 @@
 "use client";
 
 import { Download, Loader2 } from "lucide-react";
-import { useMemo, useState, type PointerEvent } from "react";
+import { useMemo, useRef, useState, type PointerEvent } from "react";
 
 import { StatusChip } from "@/components/assign/status-chip";
 import { SheetPreview } from "@/components/export/sheet-preview";
@@ -33,7 +33,7 @@ import {
 } from "@/lib/bottom-sheet-model";
 import { useI18n } from "@/lib/i18n";
 import { saveBlob } from "@/lib/save-file";
-import { useBottomSheet } from "@/lib/use-bottom-sheet";
+import { useBottomSheet, useSheetInset } from "@/lib/use-bottom-sheet";
 import { useLoaded } from "@/lib/use-loaded";
 import { useScrollIntoView, type ScrollTarget } from "@/lib/use-scroll-into-view";
 
@@ -71,7 +71,9 @@ export function BottomSheet({ bundleId, revision, asis, entries, entryById, pick
   const [isDownloading, setDownloading] = useState(false);
   // 받은 창의 가운데 묶음 - 처음 열 때의 커서, 그 뒤로는 창 밖 묶음으로 옮겼을 때만 바꾼다(창 안에서 움직이면 다시 받지 않는다)
   const [around, setAround] = useState<number | null>(null);
+  const sheetRef = useRef<HTMLElement>(null);
   const isOpen = isSheetOpen(state);
+  useSheetInset(sheetRef, isOpen ? height : null);
   // 렌더 중 상태 맞추기 - 받기 이펙트는 맞춘 열쇠 하나만 본다
   if (isOpen && around === null && pick.cursor !== null) setAround(pick.cursor);
 
@@ -130,7 +132,7 @@ export function BottomSheet({ bundleId, revision, asis, entries, entryById, pick
   }
 
   return (
-    <section className="bsh" style={{ height: `${height * 100}%` }} aria-label={t("assign.sheet.label")} data-testid="assign-sheet" data-state={state.phase} data-tab={state.tab}>
+    <section ref={sheetRef} className="bsh" style={{ height: `${height * 100}%` }} aria-label={t("assign.sheet.label")} data-testid="assign-sheet" data-state={state.phase} data-tab={state.tab}>
       <div
         className="bsh-grip"
         role="separator"

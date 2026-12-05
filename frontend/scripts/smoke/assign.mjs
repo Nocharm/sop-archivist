@@ -181,10 +181,15 @@ export async function run() {
     await page.keyboard.press("j");
     const second = await cursorId(page);
     check("J still moves the cursor with the sheet open and the strong rows follow", second !== first && (await strongRows()) === expectRows(second).strong && (await sheet.count()) === 1, `${first} → ${second}`);
+    // 시트가 Trees 아래를 덮는다 - 몇 번 더 내려가도 커서 줄은 시트 위(보이는 자리)에 있다(두 Tree 본문의 아래 여백 · scroll-padding = 시트 높이)
+    for (let step = 0; step < 8; step += 1) await page.keyboard.press("j");
+    const rowBox = await page.locator(`[data-testid="assign-group-${await cursorId(page)}"]`).boundingBox();
+    const sheetTop = (await sheet.boundingBox()).y;
+    check("the cursor row stays above the open sheet", rowBox !== null && rowBox.y + rowBox.height <= sheetTop + 1, JSON.stringify({ rowBottom: rowBox && rowBox.y + rowBox.height, sheetTop }));
 
     await page.keyboard.press("m");
     await wait(page, "assign-sheet-match");
-    const doc = expectRows(second).doc;
+    const doc = expectRows(await cursorId(page)).doc;
     check("M turns the open sheet to Match", (await sheet.getAttribute("data-tab")) === "match" && (await sheet.getAttribute("data-state")) === "kept");
     check("Match has one row per group of the document", (await page.locator('[data-testid="assign-sheet-match"] td[rowspan]').count()) === doc.groups.length, String(doc.groups.length));
     const states = (await readMappings(page, enBundleId)).groups;

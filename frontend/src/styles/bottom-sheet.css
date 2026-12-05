@@ -24,6 +24,10 @@
   .bsh-body > .sv { flex: 1 1 auto; min-height: 0; }
   .bsh-body .sv-frame { flex: 1 1 auto; min-height: 0; max-height: none; }
   .bsh-note { margin: 6px 0 0; font-size: 12px; color: var(--ink-3); }
+  /* 시트가 열린 동안 두 Tree 본문은 시트가 덮는 높이(--bsh-h, lib/use-bottom-sheet.ts useSheetInset이 .asg-board에 싣는다)만큼 아래를 비운다 -
+     글쇠 · Match 행으로 옮긴 커서 줄(scrollIntoView nearest)이 시트 밑에 가려지지 않고, 마지막 문서 끝도 시트 위로 올라온다 */
+  .asg-trees .asg-col-body { scroll-padding-bottom: var(--bsh-h, 0px); }
+  .asg-trees .asg-col-body::after { content: ""; display: block; height: var(--bsh-h, 0px); }
 
   /* Match 표 - As-is 묶음 글 44% | 화살표 22px | 간 곳 */
   .bsh-mt { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12.5px; line-height: 19px; }

@@ -181,6 +181,17 @@ describe("BottomSheet rows window", () => {
   });
 });
 
+describe("BottomSheet room under the trees", () => {
+  it("puts the covered height on the Assign board while open and takes it off when closed", async () => {
+    await mount();
+    await tapSpace();
+
+    expect(host.style.getPropertyValue("--bsh-h")).toMatch(/^\d+px$/);
+    await key("keydown", "Escape", "Escape");
+    expect(host.style.getPropertyValue("--bsh-h")).toBe("");
+  });
+});
+
 describe("BottomSheet tabs", () => {
   it("Result preview shows the rows of the cursor's As-is document only, the picked group's rows strong", async () => {
     await mount();

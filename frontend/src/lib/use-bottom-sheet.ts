@@ -1,9 +1,10 @@
 // 배정 화면 바닥 시트(D23)의 글쇠를 받는 훅 - Space 누르고 있기 · 탁 · M · Esc를 창에서 먼저(capture) 받아 상태 기계(lib/bottom-sheet-model.ts)를 굴린다.
 // Space는 keyup까지 봐야 길게/짧게를 가른다 - 배정 화면의 글쇠 처리(useKeyHandler, keydown만)보다 먼저 받아 기본 동작을 막으면 그쪽은 건너뛴다(defaultPrevented).
 // 창(aria-modal) · 메뉴가 떠 있거나 글을 치는 칸이면 손대지 않는다. 키보드로 간 단추 위의 Space는 그 단추의 것이다.
+// useSheetInset은 시트가 덮는 높이를 배정 화면에 실어 두 Tree가 그만큼 아래를 비우게 한다.
 "use client";
 
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useState, type RefObject } from "react";
 
 import { hasKeyboardFocus, isTypingTarget } from "./assign-keys";
 import { findSheetKey, isSheetOpen, isSpaceHeld, SHEET_CLOSED, stepSheet, type SheetEvent, type SheetState } from "./bottom-sheet-model";
@@ -23,6 +24,25 @@ function acceptSheetKey(event: KeyboardEvent, isSpace: boolean): boolean {
   if (control !== null && hasKeyboardFocus(control)) return false;
   control?.blur();
   return true;
+}
+
+/**
+ * 시트가 덮는 높이(px)를 배정 화면(.asg-board)의 --bsh-h로 싣는다 - 두 Tree 본문이 그만큼 아래 여백 · scroll-padding을 두어(styles/bottom-sheet.css)
+ * 커서 줄이 시트 밑에 가려지지 않고 마지막 줄도 시트 위로 올라온다. ratio가 null(닫힘)이면 지운다. 창 크기가 바뀌면 다시 잰다
+ */
+export function useSheetInset(sheetRef: RefObject<HTMLElement | null>, ratio: number | null): void {
+  useEffect(() => {
+    const host = sheetRef.current?.closest<HTMLElement>(".asg-board");
+    if (!host || ratio === null) return;
+    const apply = () => host.style.setProperty("--bsh-h", `${Math.round(host.clientHeight * ratio)}px`);
+    apply();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(apply);
+    observer?.observe(host);
+    return () => {
+      observer?.disconnect();
+      host.style.removeProperty("--bsh-h");
+    };
+  }, [sheetRef, ratio]);
 }
 
 export interface BottomSheetControl {
