@@ -569,6 +569,8 @@ export async function run() {
         await page.keyboard.press("1");
         await page.locator('[data-testid="assign-recommend-1"][data-armed]').waitFor({ timeout: T });
         check("the first 1 only points at the first suggestion", (await cursorId(page)) === groups["7.1"].id && (await readMappings(page, bundleId)).rows.length === 0, String(await cursorId(page)));
+        await page.locator('[data-testid="assign-links"] path[data-kind="pt"]').first().waitFor({ state: "attached", timeout: T });
+        check("the pointed suggestion's link line turns solid", (await page.locator('[data-testid="assign-links"] path[data-kind="pt"]').count()) === 1);
         await page.keyboard.press("1");
         await waitChip(page, groups["7.1"].id, "node");
         const firstText = await nodeChipText(page, groups["7.1"].id);

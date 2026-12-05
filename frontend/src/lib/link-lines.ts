@@ -126,7 +126,7 @@ export interface TobeLinkInput {
   /** 커서 묶음의 추천(받은 차례) - 다른 묶음의 것이면 빈 목록 */
   candidates: readonly RecommendCandidate[];
   pickedNodeId: number | null;
-  /** Send 탭에서 가리킨 추천 섹션(D20, 처음엔 Enter가 갈 1) - 추천 셋 안일 때만 그 선을 진하게 */
+  /** Send 탭에서 사람이 가리킨 추천 섹션(D20) - 추천 셋 안일 때만 그 선을 진하게. 처음 모양(1을 가리킴)은 넘기지 않는다 - 안 보낸 묶음의 추천 선은 모두 옅은 점선으로 시작한다 */
   pointedNodeId?: number | null;
   index: NodeIndex;
   shown: TobeShown;
