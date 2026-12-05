@@ -136,6 +136,7 @@ export const NO_LINKS: TobeLinkView = { cursorGroupId: null, cursorKey: "", sent
 
 /**
  * D11: 밝은 것 = 보낸 곳 · 그 윗마디 · 추천 1~3 · 고른 곳(안 보낸 묶음이면 추천 · 고른 곳만). 찾는 동안은 흐리지 않는다(결과가 먼저).
+ * 보낸 곳도 추천도 없으면(안 보낸 묶음에 추천이 꺼졌거나 · 못 받았거나 · 받는 중) 흐리지 않는다 - 추천 없이도 Tree가 그대로 쓰여야 한다(G16).
  * D13: 선은 커서 묶음 → 보낸 곳 · 추천(보낸 곳과 겹치는 추천은 실선 하나)
  */
 export function planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, index, shown, isSearching = false }: TobeLinkInput): TobeLinkView {
@@ -144,7 +145,7 @@ export function planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pic
   const suggested = candidates.slice(0, SUGGEST_LINKS).map((candidate) => candidate.node_id);
   const suggestRank = new Map(suggested.map((nodeId, at) => [nodeId, at + 1]));
   let bright: Set<number> | null = null;
-  if (!isSearching && !shown.isSearching) {
+  if (!isSearching && !shown.isSearching && (sentIds.length > 0 || suggested.length > 0)) {
     bright = new Set([...sentIds, ...listAncestorIds(sentIds, index), ...suggested]);
     if (pickedNodeId !== null) bright.add(pickedNodeId);
   }

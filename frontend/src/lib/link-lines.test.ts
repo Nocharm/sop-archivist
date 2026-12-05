@@ -88,7 +88,11 @@ describe("planTobeLinks", () => {
   it("an unsent group lights only its suggestions (and the picked section) - the rest of the tree goes dark", () => {
     const view = plan({ state: state(7, "unassigned"), candidates: cands(6, 11) });
     expect([...(view.bright ?? [])].sort((a, b) => a - b)).toEqual([6, 11]);
-    expect(plan({ state: state(7, "unassigned") }).bright?.size).toBe(0);
+  });
+
+  it("dims nothing when there is nothing to light - suggestions off, failed or still loading for an unsent group (G16)", () => {
+    expect(plan({ state: state(7, "unassigned") }).bright).toBeNull();
+    expect(plan({ state: state(7, "unassigned"), pickedNodeId: 5 }).bright).toBeNull();
   });
 
   it("rests while searching - the results come first", () => {
