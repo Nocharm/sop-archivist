@@ -319,6 +319,13 @@ export async function run() {
       JSON.stringify({ asis: [asisBox.x, asisBox.width], tobe: [tobeBox.x, tobeBox.width], panel: [panelBox.x, panelBox.width] }),
     );
     check("the decision buttons stay in the column under the tab", (await page.locator('[data-testid="assign-panel"]').isVisible()) && (await page.locator('[data-testid="assign-actions"]').isVisible()));
+    // 좁은 단계의 탭 줄(Preview 탭 · ⧉ · ▥ · 접기)이 칸을 넘지 않는다 - 보기 고르기는 이 폭에서 탭 줄에 서지 않는다
+    const foldBox = await getBox(page, "assign-fold");
+    check(
+      "the fold button stays inside the right column with the Preview tab open",
+      foldBox.x >= panelBox.x && foldBox.x + foldBox.width <= panelBox.x + panelBox.width && (await page.locator('[data-testid="assign-panel"] [data-testid="assign-preview-modes"]').count()) === 0,
+      JSON.stringify({ fold: [foldBox.x, foldBox.width], panel: [panelBox.x, panelBox.width] }),
+    );
 
     await page.keyboard.press("/");
     check("/ leaves the Preview open and the tree is there", (await page.locator('[data-testid="assign-tobe"]').isVisible()) && (await page.locator('[data-testid="assign-original-pane"]').isVisible()) && (await page.locator('[data-testid="assign-tab-preview"]').getAttribute("aria-selected")) === "true");

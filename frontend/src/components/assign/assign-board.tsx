@@ -570,7 +570,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     };
   }
   const singleSource = sources.length === 1 ? sources[0] : null;
-  // Preview(D21) - 한 번 보인 뒤로 붙여 두고, 서는 자리(오른쪽 칸 탭 · 떠 있는 창 · 옆 칸) 한 곳에만 그린다. 보기 고르기 · 도구도 그 자리 하나에만 선다
+  // Preview(D21) - 한 번 보인 뒤로 붙여 두고, 서는 자리(오른쪽 칸 탭 · 떠 있는 창 · 옆 칸) 한 곳에만 그린다. 보기 고르기 · 도구도 그 자리 하나에만 선다.
+  // 좁은 단계(1280px 아래)의 오른쪽 칸 탭 줄에는 보기 고르기를 세우지 않는다 - 탭 줄이 칸(약 330px)을 넘어 접기 단추가 밀려난다. 판 머리 ⤢ · O가 같은 일을 한다
   const previewModes = <PreviewModeSwitch mode={preview.mode} onMode={preview.setMode} />;
   const previewTools = <PreviewTools dock={preview.dock} canSide={preview.canSide} onFloat={preview.toggleFloat} onSide={preview.toggleSide} />;
   const previewBody = preview.isMounted ? (
@@ -700,7 +701,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
             help={<AssignHelp />}
             preview={preview.dock === "tab" ? previewBody : null}
             previewDock={preview.dock}
-            previewModes={previewModes}
+            previewModes={preview.isNarrow ? null : previewModes}
             previewTools={preview.dock === "side" ? null : previewTools}
             send={
               <PickPanel

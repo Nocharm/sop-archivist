@@ -1064,6 +1064,7 @@ describe("assign board - Preview (D21)", () => {
   const countPreviews = () => host.querySelectorAll('[data-testid="assign-preview"]').length;
 
   it("splits As-is over To-be, cycles with O, and a pane's ⤢ shows only that pane", async () => {
+    setWindowWidth(1440); // 보기 고르기가 탭 줄에 서는 폭(좁은 단계는 아래 시험)
     await mount();
     await click("assign-group-102");
     await click("assign-tab-preview");
@@ -1101,6 +1102,23 @@ describe("assign board - Preview (D21)", () => {
     expect(mode()).toBe("tobe");
     expect(countPreviews()).toBe(1);
     expect(saveCalls()).toEqual([]);
+  });
+
+  it("keeps the layout switch out of the right column's tab row under 1280px, where the pane heads and O do it", async () => {
+    await mount(); // 1024px - 좁은 단계
+    await click("assign-group-102");
+    await click("assign-tab-preview");
+    const panelModes = () => find("assign-panel")?.querySelector('[data-testid="assign-preview-modes"]') ?? null;
+
+    expect(panelModes()).toBeNull();
+    expect(find("assign-fold")).not.toBeNull();
+    await click("assign-preview-tobe-toggle"); // 판 머리 ⤢
+    expect(mode()).toBe("tobe");
+    await press("KeyO", "o");
+    expect(mode()).toBe("split");
+
+    await act(async () => setWindowWidth(1280));
+    expect(panelModes()).not.toBeNull();
   });
 
   it("names on the To-be head the section the cursor group went to, else the pointed suggestion", async () => {

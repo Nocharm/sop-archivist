@@ -21,6 +21,7 @@ import {
   type RightTab,
 } from "@/lib/preview-model";
 import { useWindowSize } from "@/lib/use-window-size";
+import { getWidthStage } from "@/lib/width-stage";
 
 export interface AssignPreview {
   /** 오른쪽 칸이 보일 탭 - Preview가 떠 있거나 옆 칸이면 Send */
@@ -30,6 +31,8 @@ export interface AssignPreview {
   dock: PreviewDock;
   /** 창이 옆 칸을 둘 만큼 넓다(2240px부터) */
   canSide: boolean;
+  /** 좁은 단계(1280px 아래) - 오른쪽 칸(약 330px) 탭 줄에 보기 고르기를 세우지 않는다(판 머리 ⤢ · O로 바꾼다) */
+  isNarrow: boolean;
   /** 한 번이라도 보였다 - 그 뒤로는 붙여 둔다(탭에서는 숨겨서) */
   isMounted: boolean;
   /** As-is 판의 몫 */
@@ -86,6 +89,7 @@ export function useAssignPreview(): AssignPreview {
     mode,
     dock,
     canSide: canDockSide(view.w),
+    isNarrow: getWidthStage(view.w) === "narrow",
     isMounted,
     split: layout.split,
     float: clampFloatRect(layout.float ?? placeFloatStart({ left: 0, top: 0, width: 0, height: 0 }, 0, view), view),
