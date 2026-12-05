@@ -18,6 +18,7 @@ import {
   listSentNodeIds,
   parseAnchorKey,
   planLinkPaint,
+  placeLinkChips,
   readAnchorDepth,
   readLinkTone,
   isLinkFlowing,
@@ -241,7 +242,7 @@ describe("planLinkPaint", () => {
   });
 
   it("draws and counts nothing from a cursor row that is off screen, and does not count hover lines", () => {
-    expect(planLinkPaint(ends, measure([[7, 900], [8, 300]], [["n3", 100], ["n11", 900]]))).toEqual({ lines: [], up: 0, down: 0, upKey: null, downKey: null, upTone: null, downTone: null });
+    expect(planLinkPaint(ends, measure([[7, 900], [8, 300]], [["n3", 100], ["n11", 900]]))).toEqual({ lines: [], up: 0, down: 0, upKey: null, downKey: null, upTone: null, downTone: null, originSpan: null });
     expect(planLinkPaint(ends, measure([[7, null], [8, null]], [["n3", 100]])).lines).toEqual([]);
   });
 
@@ -279,6 +280,43 @@ describe("planLinkPaint", () => {
     expect([up.up, up.upTone, up.upKey]).toEqual([2, "low", "n2"]);
     expect([below.down, below.downTone, below.downKey]).toEqual([1, "low", "n6"]);
     expect([mixed.down, mixed.downTone, mixed.downKey]).toEqual([2, "strong", "n3"]);
+  });
+
+  it("keeps the As-is rows the counted ends leave from - the group row, or the block of picked lines (사용자 요청 2026-12-06)", () => {
+    const picked: LinkEnd[] = [
+      { kind: "next", groupId: 7, origin: { kind: "line", id: 22 }, anchor: { kind: "node", id: 6 }, depth: "sub" },
+      { kind: "next", groupId: 7, origin: { kind: "line", id: 23 }, anchor: { kind: "node", id: 6 }, depth: "sub" },
+    ];
+
+    const fromGroup = planLinkPaint(ends, measure([[7, 200], [8, 300]], [["n3", 10], ["n10", 250], ["n6", 250], ["n2", 250], ["n11", 900]]));
+    const fromLines = planLinkPaint(picked, measure([[7, 200], ["l22", 240], ["l23", 260]], [["n6", 900]]));
+    const onScreen = planLinkPaint(ends, measure([[7, 200], [8, 300]], [["n3", 100], ["n10", 100], ["n6", 100], ["n2", 100], ["n11", 900]]));
+
+    expect(fromGroup.originSpan).toEqual({ top: 200, bottom: 200 });
+    expect([fromLines.down, fromLines.originSpan]).toEqual([1, { top: 240, bottom: 260 }]);
+    expect(onScreen.originSpan).toBeNull();
+  });
+});
+
+describe("placeLinkChips", () => {
+  const band = { top: 30, bottom: 630 };
+  const both = { up: true, down: true };
+
+  it("puts ↑ just above and ↓ just below the row the lines leave from (사용자 요청 2026-12-06)", () => {
+    expect(placeLinkChips({ top: 200, bottom: 200 }, band, band, both)).toEqual({ upY: 200 - 8 - 18, downY: 200 + 8 });
+    expect(placeLinkChips({ top: 240, bottom: 260 }, band, band, both)).toEqual({ upY: 240 - 8 - 18, downY: 260 + 8 });
+  });
+
+  it("falls back to the band ends without a row, or when the row is outside the band", () => {
+    expect(placeLinkChips(null, band, band, both)).toEqual({ upY: 36, downY: 630 - 6 - 18 });
+    expect(placeLinkChips({ top: 900, bottom: 900 }, band, band, both)).toEqual({ upY: 36, downY: 606 });
+    expect(placeLinkChips(null, band, { top: 50, bottom: 600 }, both)).toEqual({ upY: 56, downY: 576 });
+  });
+
+  it("holds the chips inside the band and stacks them next to each other when an end pushes them together", () => {
+    expect(placeLinkChips({ top: 40, bottom: 40 }, band, band, both)).toEqual({ upY: 36, downY: 36 + 18 + 2 });
+    expect(placeLinkChips({ top: 620, bottom: 620 }, band, band, both)).toEqual({ upY: 606 - 18 - 2, downY: 606 });
+    expect(placeLinkChips({ top: 40, bottom: 40 }, band, band, { up: true, down: false })).toEqual({ upY: 36, downY: 48 });
   });
 });
 

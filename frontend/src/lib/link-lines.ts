@@ -346,6 +346,8 @@ export interface LinkPaint {
   /** ↑ · ↓ 표시의 톤 - 그쪽에 보낸 곳이 하나라도 있으면 strong, 추천만이면 low(선과 같은 규칙), 수가 0이면 null */
   upTone: LinkTone | null;
   downTone: LinkTone | null;
+  /** 센 끝(↑ · ↓)이 나간 As-is 줄 가운데 y의 위 · 아래(묶음 줄 하나면 top = bottom, 고른 줄 여럿이면 그 덩어리) - 센 끝이 없으면 null. placeLinkChips가 칩을 그 곁에 둔다 */
+  originSpan: Band | null;
 }
 
 function isInBand(y: number, band: Band): "in" | "up" | "down" {
@@ -359,7 +361,7 @@ function isInBand(y: number, band: Band): "in" | "up" | "down" {
  * P8: 줄에서 나가는 끝은 그 줄이 그려지지 않았으면(묶음 내용을 접음 · 앞 줄만 보임) 묶음 줄에서 - 그렇게 옮겨 같은 두 끝이 되면 하나만
  */
 export function planLinkPaint(ends: readonly LinkEnd[], measure: LinkMeasure): LinkPaint {
-  const paint: LinkPaint = { lines: [], up: 0, down: 0, upKey: null, downKey: null, upTone: null, downTone: null };
+  const paint: LinkPaint = { lines: [], up: 0, down: 0, upKey: null, downKey: null, upTone: null, downTone: null, originSpan: null };
   // 쪽마다 · 종류마다 가장 가까운 끝 - 위는 y가 가장 큰 것, 아래는 가장 작은 것(그리지 않은 끝은 맨 아래)
   const nearest: Record<"up" | "down", Partial<Record<"to" | "sug", { y: number; key: string }>>> = { up: {}, down: {} };
   const keep = (side: "up" | "down", kind: "to" | "sug" | "next", y: number, key: string) => {
@@ -386,7 +388,11 @@ export function planLinkPaint(ends: readonly LinkEnd[], measure: LinkMeasure): L
       paint.lines.push({ kind: end.kind, depth: end.depth, from, to: key, y1, y2 });
       continue;
     }
-    if (end.kind === "hov" || counted.has(key)) continue;
+    if (end.kind === "hov") continue;
+    // 고른 줄 여럿에서 같은 To-be 줄로 가는 Enter 선은 한 번 세도 칩은 그 줄 덩어리 곁에
+    const span = paint.originSpan;
+    paint.originSpan = span === null ? { top: y1, bottom: y1 } : { top: Math.min(span.top, y1), bottom: Math.max(span.bottom, y1) };
+    if (counted.has(key)) continue;
     counted.add(key);
     if (where === "up") {
       paint.up += 1;
@@ -401,6 +407,34 @@ export function planLinkPaint(ends: readonly LinkEnd[], measure: LinkMeasure): L
   if (paint.up > 0) paint.upTone = nearest.up.to === undefined ? "low" : "strong";
   if (paint.down > 0) paint.downTone = nearest.down.to === undefined ? "low" : "strong";
   return paint;
+}
+
+/** ↑ · ↓ 칩 높이(px) - styles/assign.css .asg-gmore button(16px 줄 + 테두리 2). 바꾸면 칩끼리 · 띠 끝과의 자리가 어긋난다 */
+export const LINK_CHIP_H = 18;
+/** 시작 줄 가운데에서 칩 가장자리까지(px) - 그 사이로 나가는 선의 시작이 보인다. 줄이면 칩이 선 시작을 덮는다 */
+export const LINK_CHIP_GAP = 8;
+/** 띠 위 · 아래 끝에서 칩까지(px) - 예전 띠 끝 자리(위 +6 · 아래 -24)와 같다 */
+export const LINK_CHIP_INSET = 6;
+/** 위 · 아래 칩이 띠 끝에 밀려 붙을 때 둘 사이(px) */
+const LINK_CHIP_STACK = 2;
+
+/**
+ * ↑ · ↓ 칩의 자리(선 띠 기준 top, px - 사용자 요청 2026-12-06) - 선이 나가는 As-is 줄(planLinkPaint originSpan) 곁: ↑는 그 줄 바로 위, ↓는 바로 아래.
+ * 시작 줄을 모르거나 두 판의 띠 밖이면 예전처럼 띠 끝. 두 판이 함께 보이는 띠(위 · 아래 LINK_CHIP_INSET 안쪽)를 넘지 않게 붙들고, 끝에 밀려 둘이 겹치면 밀린 쪽 옆에 붙여 쌓는다
+ */
+export function placeLinkChips(span: Band | null, asis: Band, tobe: Band, has: { up: boolean; down: boolean }): { upY: number; downY: number } {
+  const top = Math.max(asis.top, tobe.top) + LINK_CHIP_INSET;
+  const bottom = Math.min(asis.bottom, tobe.bottom) - LINK_CHIP_INSET - LINK_CHIP_H;
+  const clamp = (y: number) => Math.round(Math.max(top, Math.min(bottom, y)));
+  if (span === null || span.bottom < top || span.top > bottom + LINK_CHIP_H) return { upY: Math.round(top), downY: Math.round(bottom) };
+  let upY = clamp(span.top - LINK_CHIP_GAP - LINK_CHIP_H);
+  let downY = clamp(span.bottom + LINK_CHIP_GAP);
+  if (has.up && has.down && downY - upY < LINK_CHIP_H + LINK_CHIP_STACK) {
+    // 위 끝에 밀렸으면 ↓를 그 밑에, 아래 끝에 밀렸으면 ↑를 그 위에
+    if (upY === Math.round(top)) downY = upY + LINK_CHIP_H + LINK_CHIP_STACK;
+    else upY = downY - LINK_CHIP_H - LINK_CHIP_STACK;
+  }
+  return { upY, downY };
 }
 
 /** 선 하나 - 왼쪽 끝에서 오른쪽 끝으로 눕힌 S자(시안 drawLinks의 곡선 그대로) */
