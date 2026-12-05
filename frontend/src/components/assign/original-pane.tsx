@@ -1,11 +1,12 @@
-// 배정 화면 오른쪽 칸의 Preview 탭 - 커서 묶음이 든 As-is 문서의 원본을 종이 모양으로 보이고, 고른 묶음(또는 줄)의 문단 · 표 칸을 칠해 그 자리로 간다.
+// Preview의 As-is 판(위, 사용자 결정 2026-12-05 D21) - 커서 묶음이 든 As-is 문서의 원본을 종이 모양으로 보이고, 고른 묶음(또는 줄)의 문단 · 표 칸을 칠해 그 자리로 간다.
 // 자리와 번호는 이미 받은 /asis 응답의 줄 값(xml_path · number)이다 - 따로 묻지 않고 화면이 셈하지 않는다. 그리기 · 따라가기는 components/original/original-view.tsx.
-// 탭을 처음 열 때 붙고 그 뒤로는 숨겨 둔다(components/assign/right-column.tsx) - 닫는 단추는 없다, Send 탭(S)으로 돌아간다.
+// 머리(30px)는 판 이름 · 문서 이름 · 짚은 번호 · ⤢(components/assign/preview-pane-head.tsx), 판을 나누는 것은 components/assign/preview-split.tsx.
 "use client";
 
 import { FileText } from "lucide-react";
 import { useMemo } from "react";
 
+import { PreviewPaneHead } from "@/components/assign/preview-pane-head";
 import { OriginalView } from "@/components/original/original-view";
 import { EmptyState } from "@/components/ui/empty-state";
 import type { AsisDocument } from "@/lib/api-assign";
@@ -16,11 +17,16 @@ import { listLinePlaces } from "@/lib/original-place-model";
 interface OriginalPaneProps {
   /** 보일 문서와 칠할 줄들(lib/assign-model readOriginalPick) - 고른 것이 없으면 null */
   subject: { document: AsisDocument; lineIds: readonly number[] } | null;
+  /** 짚은 번호(커서 묶음의 번호) - 없으면 "" */
+  point: string;
   /** 글쇠를 꾹 눌러 옮기는 중 - 움직임 없이 바로 간다 */
   repeating: boolean;
+  /** 이 판만 보이는 중(As-is만) */
+  isSingle: boolean;
+  onToggle: () => void;
 }
 
-export function OriginalPane({ subject, repeating }: OriginalPaneProps) {
+export function OriginalPane({ subject, point, repeating, isSingle, onToggle }: OriginalPaneProps) {
   const { t } = useI18n();
   const document = subject?.document ?? null;
   // 문서 객체가 같으면 같은 배열 · 표다 - 커서를 옮길 때마다 자리 서명을 다시 짓지 않는다(손질로 문서가 갈리면 새로 짓는다)
@@ -28,19 +34,16 @@ export function OriginalPane({ subject, repeating }: OriginalPaneProps) {
   const numbers = useMemo(() => (document === null ? new Map<number, string | null>() : readLineNumbers(document)), [document]);
 
   return (
-    <section className="asg-original" role="tabpanel" data-testid="assign-original-pane" aria-label={t("assign.tab.preview")}>
-      <header className="asg-original-head">
-        <FileText size={14} strokeWidth={1.5} aria-hidden className="flex-none text-ink-3" />
-        <span className="flex-none font-semibold text-ink">{t("original.paneTitle")}</span>
-        {document !== null && (
-          <>
-            <span className="asg-key" data-testid="assign-original-doc">
-              {document.doc_no || document.title}
-            </span>
-            {document.doc_no !== "" && <span className="asg-ellipsis text-ink-2">{document.title}</span>}
-          </>
-        )}
-      </header>
+    <section className="asg-pvpane" data-side="asis" data-testid="assign-original-pane" aria-label={t("assign.preview.asisPane")}>
+      <PreviewPaneHead
+        label={t("assign.preview.asis")}
+        doc={document === null ? "" : document.doc_no || document.title}
+        docTestId="assign-original-doc"
+        point={document === null || point === "" ? null : point}
+        isSingle={isSingle}
+        onToggle={onToggle}
+        testId="assign-original-pane"
+      />
       {subject === null || document === null ? (
         <div className="grid place-items-center overflow-auto">
           <EmptyState icon={FileText} compact testId="assign-original-empty" title={t("original.pickFirst")} />
