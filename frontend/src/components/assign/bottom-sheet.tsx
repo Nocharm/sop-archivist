@@ -7,10 +7,11 @@
 import { Download, Loader2 } from "lucide-react";
 import { useMemo, useRef, useState, type PointerEvent } from "react";
 
-import { StatusChip } from "@/components/assign/status-chip";
+import { formatChipTip, StatusChip } from "@/components/assign/status-chip";
 import { SheetPreview } from "@/components/export/sheet-preview";
 import { LoadError } from "@/components/ui/load-error";
 import { showToast } from "@/components/ui/toast";
+import { Tooltip } from "@/components/ui/tooltip";
 import type { AsisDocument, GroupState } from "@/lib/api-assign";
 import { humanizeApiError, type TFunc } from "@/lib/api-errors";
 import { downloadExport, getExportPreview } from "@/lib/api-export";
@@ -44,6 +45,17 @@ const TABS: readonly { id: SheetTab; labelKey: string; keyId: "sheet_result" | "
 ];
 
 const chipOf = (tone: ChipTone): Chip => ({ tone, label: "", more: 0, inherited: null, isPending: false });
+
+/** 보낸 곳의 To-be 문서가 지워진 까닭(D25) - 줄의 Target removed 칩과 같은 서버 값, 어느 문서를 언제 누가는 툴팁 */
+function RemovedChip({ row, t }: { row: MatchRow; t: TFunc }) {
+  if (row.removal === null) return null;
+  const chip: Chip = { ...chipOf("targetRemoved"), removal: row.removal };
+  return (
+    <Tooltip label={formatChipTip(chip, t)}>
+      <StatusChip chip={chip} testId={`assign-sheet-match-${row.groupId}-removed`} t={t} withTip={false} />
+    </Tooltip>
+  );
+}
 
 interface BottomSheetProps {
   bundleId: number;
@@ -270,7 +282,15 @@ function MatchTable({ rows, documentLabel, currentGroups, t, onMoveTo, onShowNod
                   →
                 </td>
                 {target === undefined ? (
-                  <td className="bsh-mt-empty">{row.isEmpty ? <StatusChip chip={chipOf("empty")} testId={`assign-sheet-match-${row.groupId}-chip`} t={t} /> : t("assign.sheet.notAssigned")}</td>
+                  <td className="bsh-mt-empty">
+                    {row.isEmpty ? (
+                      <StatusChip chip={chipOf("empty")} testId={`assign-sheet-match-${row.groupId}-chip`} t={t} />
+                    ) : (
+                      <>
+                        <RemovedChip row={row} t={t} /> {t("assign.sheet.notAssigned")}
+                      </>
+                    )}
+                  </td>
                 ) : target.kind === "node" && target.nodeId !== null ? (
                   <td>
                     <button
@@ -285,6 +305,7 @@ function MatchTable({ rows, documentLabel, currentGroups, t, onMoveTo, onShowNod
                       <span className="bsh-mt-path">{target.path}</span>
                       <span className="bsh-mt-title">
                         <b>{target.title}</b>
+                        {at === 0 && <RemovedChip row={row} t={t} />}
                         {row.needsSummary && at === 0 && <StatusChip chip={chipOf("noSummary")} testId={`assign-sheet-match-${row.groupId}-nosummary`} t={t} />}
                       </span>
                       {target.text !== "" && <span className="bsh-mt-text">{target.text}</span>}

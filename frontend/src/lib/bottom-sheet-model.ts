@@ -1,7 +1,7 @@
 // 배정 화면 바닥 시트(사용자 결정 2026-12-05 D23)의 순수 셈 - Space 누르고 있기 · 탁 · M · Esc 상태 기계, 시트 높이 한계와 기억,
 // 지금 As-is 문서로 거른 결과 행(서버가 지은 Export 미리보기 행을 보이기만 거른다 - 판정을 새로 하지 않는다), Match 행(서버가 푼 대상을 문서 차례로 편다).
 // 화면은 components/assign/bottom-sheet.tsx, 글쇠를 받는 훅은 lib/use-bottom-sheet.ts.
-import type { GroupState, ResolvedTarget } from "./api-assign";
+import type { GroupState, ResolvedTarget, TargetRemoved } from "./api-assign";
 import type { PreviewSheet } from "./api-export";
 import type { GroupEntry, NodeIndex } from "./assign-model";
 import { findAssignKey } from "./assign-keys";
@@ -165,6 +165,8 @@ export interface MatchRow {
   needsSummary: boolean;
   /** 내용 줄이 없는 묶음(그림뿐) */
   isEmpty: boolean;
+  /** 보낸 곳의 To-be 문서가 지워진 까닭(D25) - 줄의 Target removed 칩과 같은 서버 값 */
+  removal: TargetRemoved | null;
 }
 
 /** 마디의 문서 번호부터 그 마디까지의 라벨 - `WI-QA-0201 › Chapter 1 › 1.2` */
@@ -214,7 +216,7 @@ export function buildMatchRows(entries: readonly GroupEntry[], documentId: numbe
         seen.add(key);
         targets.push(describeTarget(target, index));
       }
-      return { groupId: entry.group.id, key: entry.group.key, text: formatGroupText(entry), targets, needsSummary: noSummary.has(entry.group.id), isEmpty: state?.state === "empty" };
+      return { groupId: entry.group.id, key: entry.group.key, text: formatGroupText(entry), targets, needsSummary: noSummary.has(entry.group.id), isEmpty: state?.state === "empty", removal: state?.target_removed ?? null };
     });
 }
 

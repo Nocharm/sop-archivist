@@ -1,5 +1,6 @@
 // 배정 상태 칩 - 묶음 · 줄 · 문서 줄 · Send 탭 · 도움말이 같이 쓴다. 무엇을 보일지(색 · 글 · 물려받음 · 기다림 · 차례)는 lib/assign-model.ts가 서버 풀이에서 정하고, 여기는 그리기만 한다.
 // 칩 글은 화면 언어와 상관없이 영어(D7). 줄에 칩이 여럿이면 첫 칩(CHIP_ORDER 차례) 하나와 +n - +n에 올리거나 누르거나 포커스가 가면 칩 전부와 할 일이 팝오버로 뜬다(D8).
+// Target removed 칩은 서버가 보낸 까닭(어느 문서를 언제 누가 지웠나, D25)을 `data-tip`에 싣는다 - 감싼 Tree의 useDelegatedTip이 띄운다.
 // 팝오버는 열 때만 그리고, 칩 묶음 왼쪽에 펼쳐 아래 줄의 칩 · +n 열을 덮지 않는다.
 "use client";
 
@@ -9,6 +10,7 @@ import { useRef, useState, type ReactNode } from "react";
 import type { Chip, ChipTone } from "@/lib/assign-model";
 import type { TFunc } from "@/lib/api-errors";
 import { hasKeyboardFocus } from "@/lib/assign-keys";
+import { formatKst } from "@/lib/datetime";
 import { useDelayedFlag } from "@/lib/use-delayed-flag";
 import { useDismiss } from "@/lib/use-dismiss";
 
@@ -31,15 +33,26 @@ interface StatusChipProps {
   tones?: string;
   /** 줄의 칩 가운데 답을 기다리는 것이 있다 - 첫 칩이 그 칩이 아니어도 */
   isRowPending?: boolean;
+  /** 까닭(Target removed)을 `data-tip`으로 - 팝오버 줄처럼 옆에 같은 글을 이미 적었으면 끈다 */
+  withTip?: boolean;
 }
 
-export function StatusChip({ chip, testId, t, tones, isRowPending = false }: StatusChipProps) {
+/** 칩의 할 일 글 - Target removed는 서버가 보낸 까닭(어느 문서를 언제 누가 지웠나)으로. 태그 설명은 화면 언어와 상관없이 영어(D7) */
+export function formatChipTip(chip: Chip, t: TFunc): string {
+  if (chip.removal !== undefined) {
+    return t("assign.chip.tip.targetRemovedBy", { doc: chip.removal.document_name, at: formatKst(chip.removal.at), actor: chip.removal.actor });
+  }
+  return t(`assign.chip.tip.${chip.tone}`);
+}
+
+export function StatusChip({ chip, testId, t, tones, isRowPending = false, withTip = true }: StatusChipProps) {
   const labelKey = TONE_LABEL[chip.tone];
   return (
     <span
       className="asg-chip"
       data-testid={testId}
       data-tone={chip.tone}
+      data-tip={withTip && chip.removal !== undefined ? formatChipTip(chip, t) : undefined}
       data-tones={tones}
       data-inherited={chip.inherited ?? undefined}
       data-pending={chip.isPending || isRowPending ? "" : undefined}
@@ -130,8 +143,8 @@ function ChipGroup({ chips, testId, t, head }: { chips: readonly Chip[]; testId:
         <span ref={fitChipPop} className="asg-chip-pop" role="tooltip" data-testid={`${testId}-pop`} onClick={(event) => event.stopPropagation()}>
           {chips.map((chip, index) => (
             <span key={`${chip.tone}-${index}`} className="asg-chip-pop-row">
-              <StatusChip chip={chip} testId={`${testId}-pop-${index}`} t={t} />
-              <span>{t(`assign.chip.tip.${chip.tone}`)}</span>
+              <StatusChip chip={chip} testId={`${testId}-pop-${index}`} t={t} withTip={false} />
+              <span>{formatChipTip(chip, t)}</span>
             </span>
           ))}
         </span>

@@ -98,7 +98,7 @@ interface Member {
 | `PATCH /documents/{id}` | owner · editor | `{revision, doc_no?, version?, title?, kind?, axis_plants?: id[], axis_instruments?: id[]}` (하나는 있어야 한다, 모르는 칸은 422). 공장 · 기기(N07)는 값 목록의 id이고 빈 목록은 "공통"(거르지 않음) — 없는 값 · 종류가 다른 값 · 꺼진 새 값은 422 `axis_value_unknown`, 저장하면 `axis.source`가 `human`이 되고 날값이 비워진다 | `{document, bundle_revision}` |
 | `POST /documents/{id}/side-answer` | owner · editor | `{revision, answer: "keep" \| "move"}` | `{document, bundle_revision}` — 옛 꼴 물음의 답(N5-R6, 아래). 읽은 To-be가 아니면 409 `document_not_tobe` |
 | `GET /documents/{id}/impact` | owner · editor | — | `{mappings: n}` — 지우면 함께 지워지는 매핑 수 |
-| `DELETE /documents/{id}?revision=N` | owner · editor | — | `{bundle_revision}` — 문서와 원본 · 추출 · 블록 · 표 · 그림 행 · To-be 마디와 줄, 그 문서를 가리키는 매핑까지(CASCADE) |
+| `DELETE /documents/{id}?revision=N` | owner · editor | — | `{bundle_revision}` — 문서와 원본 · 추출 · 블록 · 표 · 그림 행 · To-be 마디와 줄, 그 문서를 가리키는 매핑까지(CASCADE). To-be 문서면 함께 지운 매핑의 As-is 대상이 기록에 남아 그 묶음에 Target removed(5절)가 보인다 |
 | `GET /documents/{id}/images/{md5}` | 구성원 | `If-None-Match` 선택 | 그림 바이트 그대로(`ETag: "<md5>"`, `Cache-Control: private, max-age=86400`, 304). 래스터(png · jpeg · gif · bmp · tiff · webp)는 그 형식, 그 밖(EMF · WMF · SVG …)은 `application/octet-stream` — 화면이 EMF · WMF를 바꿔 그린다 |
 | `GET /documents/{id}/file` | 구성원 | — | 올린 원본 파일 바이트 그대로(docx, `Content-Disposition: attachment` — 올린 파일 이름, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`). 원본 보기(Assign의 **Original** · Documents 행의 **Original**)가 화면에서 종이 모양으로 그린다 — 칠할 자리는 따로 묻지 않고 As-is 줄 응답의 `xml_path`를 쓴다(3절). 원문이라 `bundle.admin`에게는 열지 않고(404 `document_not_found`), 받지 않았거나 읽지 못한 문서는 바이트가 없어 404 `file_not_found` |
 
@@ -603,6 +603,13 @@ interface GroupState {
   state: "unassigned" | "assigned" | "split" | "partial" | "empty";
   targets: Target[];                   // 묶음 머리의 대상 — 묶음 자신의 행, 없으면 문서의 행
   line_targets: Record<number, Target[]> | null;   // 그 묶음 안에 줄 자신의 행이 있을 때만: 내용 줄마다의 풀이. null이면 모든 내용 줄이 targets와 같다
+  target_removed: TargetRemoved | null;   // 보낸 곳의 To-be 문서가 지워져 할 일로 돌아온 묶음만(D25, 아래 "Target removed")
+}
+
+interface TargetRemoved {
+  document_name: string;               // 지울 때의 문서 번호(없으면 제목 · 파일 이름)
+  at: string;                          // 지운 때(KST ISO)
+  actor: string;                       // 지운 사람의 로그인 ID
 }
 
 interface MappingWrite {
@@ -636,6 +643,7 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 - **묶음 상태**는 그 묶음의 내용 줄(출력 언어로 보이는 제목 · 문장 · 칸 줄)마다 푼 대상으로 정한다. `unassigned` 모두 미배정 · `assigned` 모두 같은 대상 집합 · `split` 대상 집합이 둘 이상 · `partial` 일부만 미배정 · `empty` 내용 줄이 없음(그림만 — 진행 수와 Excel에서 빠진다).
 - **되돌리기**는 부른 사람의 아직 되돌리지 않은 마지막 `save` 하나를 되돌린다(다시 하기는 없다). 그 저장이 건드린 As-is 대상의 행을 저장 앞의 값으로 되살린다(행 id도 그대로). 그 대상의 지금 행이 그 저장이 남긴 값과 다르거나(다른 사람이 그 뒤에 고침) 되살릴 행의 마디 · 대상이 지워졌으면 409 `undo_conflict`다 — `revision_conflict`와 달리 다시 보내도 같으므로 화면은 알리기만 한다.
 - 쓰기마다 `bundles.revision`이 하나 오르고 `bundle_events`에 `mappings.save`(건드린 대상의 행 앞뒤 값, 원문 글 없음) · `mappings.undo` 한 줄이 남는다.
+- **Target removed**(D25, `mapping_rules.find_target_removal` 하나): To-be 문서를 지우면(`DELETE /documents/{id}`) 함께 지운 매핑의 As-is 대상(`[종류, id]`)과 문서 이름이 그 `document.delete` 기록의 `removed_sources` · `document_name`에 남는다(As-is 문서 지우기에는 없다). 읽을 때(`GET /mappings` · 저장 · 되돌리기 응답의 `groups`) 묶음이 할 일(`unassigned` · `partial`)이고 그 묶음에 닿는 대상(묶음 · 그 문서 · 그 안 줄) 가운데 지우기로 행을 잃은 뒤 매핑 쓰기(`mappings.save` · `mappings.undo` — set · add · clear · 되돌리기 모두)가 그 대상을 한 번도 건드리지 않은(지금 행도 없는) 것이 있으면 가장 나중의 지우기를 `target_removed`로 싣는다. 새로 보내면 사라지고, 그 뒤 Clear하거나 되돌려 할 일로 돌아가도 옛 까닭은 다시 뜨지 않는다. 열쇠 단위라 문서째 대상을 다시 보냈다 비워도 그 문서의 다른 묶음에는 옛 까닭이 붙지 않고, 손대지 않은 묶음 · 줄 자신의 대상이 잃은 까닭은 남는다. 다른 묶음의 저장은 까닭을 끝내지 않는다. 묶음을 지우면 기록도 함께 지워진다. 저장하는 값은 기록뿐이다(스키마 · 기존 행 그대로).
 
 거절 코드:
 
