@@ -1,0 +1,59 @@
+// 칩 +n 팝오버의 열고 닫기 - 올려 연 것은 칩 묶음을 떠나고 잠깐 뒤 닫히고, 누른 것은 바깥 누르기 · Esc까지 남는다(D8).
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { CHIP_POP_CLOSE_MS, StatusChips } from "@/components/assign/status-chip";
+import type { Chip } from "@/lib/assign-model";
+
+const base: Chip = { tone: "node", label: "Chapter 2 › 2.1", more: 0, inherited: null, isPending: false } as Chip;
+const CHIPS: Chip[] = [{ ...base, tone: "noSummary", label: "" }, base];
+
+let root: Root;
+let host: HTMLElement;
+const find = (testId: string) => host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+const isOpen = () => find("c-pop") !== null;
+// React는 pointerover · pointerout으로 들어감 · 떠남을 만든다
+const enter = (el: Element) => act(async () => el.dispatchEvent(new MouseEvent("pointerover", { bubbles: true, relatedTarget: document.body })));
+const leave = (el: Element) => act(async () => el.dispatchEvent(new MouseEvent("pointerout", { bubbles: true, relatedTarget: document.body })));
+const wait = (ms: number) => act(async () => vi.advanceTimersByTime(ms));
+
+beforeEach(async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.useFakeTimers();
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => root.render(createElement(StatusChips, { chips: CHIPS, testId: "c", t: (key: string) => key })));
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.useRealTimers();
+});
+
+describe("StatusChips +n popover", () => {
+  it("closes a hover-opened popover a moment after the pointer leaves, keeps a clicked one until an outside click or Esc", async () => {
+    const more = find("c-more")!;
+    expect(find("c")?.dataset.tones).toBe("noSummary node");
+
+    await enter(more);
+    expect(isOpen()).toBe(true);
+    await leave(more);
+    expect(isOpen()).toBe(true); // 팝오버로 건너가는 손을 봐준다
+    await wait(CHIP_POP_CLOSE_MS);
+    expect(isOpen()).toBe(false);
+
+    await act(async () => more.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    await leave(more);
+    await wait(CHIP_POP_CLOSE_MS * 3);
+    expect(isOpen()).toBe(true);
+    await act(async () => document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })));
+    expect(isOpen()).toBe(false);
+
+    await act(async () => more.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(isOpen()).toBe(false);
+  });
+});
