@@ -1,4 +1,4 @@
-// 배정 화면의 As-is 손질 자리 둘 - 위쪽 띠의 번호 튐 알림(⚠ 몇 곳인지, 누르면 첫 자리로)과 As-is Tree 머리의 문단 Excel 단추(받기 · 되받기).
+// 배정 화면의 As-is 손질 자리 둘 - 위쪽 띠의 번호 튐 알림(⚠ 몇 곳인지, 누르면 번호 튐 거름을 켜고 첫 자리로 - P6)과 As-is Tree 머리의 문단 Excel 단추(받기 · 되받기).
 // ⚠ 수는 서버가 묶음마다 센 값을 더한 것이다(lib/asis-edit-model.ts countBreaks) - 화면이 차례를 다시 셈하지 않는다.
 // 알림은 짧은 글만 보이고 풀이는 올리면 뜬다(좁은 띠에서는 아이콘과 수만, 알림 전체가 단추 - styles/assign.css .asg-notice).
 // 문단 Excel은 As-is 문서 전부의 일이라 띠가 아니라 As-is Tree 머리의 도구다(D1 · D15 - 띠는 어느 폭에서도 한 줄).
@@ -15,7 +15,7 @@ export function AsisNotice({ nBreaks, onOpenBreak }: { nBreaks: number; onOpenBr
   const { t } = useI18n();
   if (nBreaks <= 0) return null;
   return (
-    <Tooltip label={`${t("assign.edit.breakNotice", { n: nBreaks })} · ${t("assign.edit.breakNoticeOpen")}`}>
+    <Tooltip label={`${t("assign.edit.breakNotice", { n: nBreaks })} · ${t("assign.edit.breakNoticeTip")}`}>
       <span className="pill warn asg-notice" role="status" aria-label={t("assign.edit.breakNotice", { n: nBreaks })} data-testid="assign-break-notice" data-count={nBreaks}>
         <TriangleAlert size={12} strokeWidth={1.5} aria-hidden />
         <span className="asg-strip-label" aria-hidden>

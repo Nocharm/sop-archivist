@@ -1307,6 +1307,46 @@ export async function run() {
     }, { asisFiles: EDIT_FILES });
   });
 
+  // 번호 튐을 바로 찾아가기(P6, 사용자 요청 2026-12-05) - 읽기만 한다. 칩 수 = 알림 수, 칩 = 번호 튐 묶음만 + 조상, J/K는 번호 튐 사이, 알림 = 같은 거름 + 첫 번호 튐
+  await runStep("assign: the Number jumps chip shows only the jump groups, J walks them, and the strip notice opens the same view", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, groups }) => {
+      await openAssign(page, bundleId);
+      const jumps = [groups["1"].id, groups["6.2"].id];
+      const chip = page.locator('[data-testid="assign-filter-breaks"]');
+      const chipCount = (await chip.locator("b").innerText()).trim();
+      check("the Number jumps chip counts what the strip notice counts", chipCount === "2" && (await page.locator('[data-testid="assign-break-notice"]').getAttribute("data-count")) === chipCount, chipCount);
+      const tip = await page.locator(`[data-testid="assign-group-${groups["1"].id}-break"]`).getAttribute("data-tip");
+      check("the ⚠ tells the jump the server found (earlier number → this number)", (tip ?? "").includes("15.0 → 1"), tip);
+
+      /** 거름 보기의 줄 - 맞는 줄(match) id와, 맞지 않는데 그려진 줄의 톤 */
+      const readView = () =>
+        page.locator(".asg-group").evaluateAll((rows) => ({
+          match: rows.filter((row) => row.dataset.tone === "match").map((row) => Number(row.dataset.testid.replace("assign-group-", ""))),
+          others: rows.filter((row) => row.dataset.tone !== "match").map((row) => row.dataset.tone ?? "none"),
+        }));
+      const isJumpView = (view) => view.match.join(",") === jumps.join(",") && view.others.every((tone) => tone === "ancestor" || tone === "kept");
+      await chip.click();
+      const view = await readUntil(readView, isJumpView);
+      check("the chip shows only the jump groups and their ancestors", (await chip.getAttribute("aria-pressed")) === "true" && isJumpView(view), JSON.stringify(view));
+      check("the other groups fold into ⋯ n hidden rows", (await page.locator('[data-testid^="assign-asis-gap-"]').count()) >= 1);
+
+      await page.locator('[data-testid="assign-asis-list"]').focus();
+      await page.keyboard.press("j");
+      const first = await readUntil(() => cursorId(page), (id) => id === jumps[0]);
+      await page.keyboard.press("j");
+      const second = await readUntil(() => cursorId(page), (id) => id === jumps[1]);
+      check("J goes from one jump group to the next", first === jumps[0] && second === jumps[1], `${first} → ${second}`);
+
+      await page.locator('[data-testid="assign-filter-all"]').click();
+      await clickGroup(page, groups["4.1"].id);
+      await page.locator('[data-testid="assign-break-notice-open"]').click();
+      const after = await readUntil(readView, isJumpView);
+      const cursor = await readUntil(() => cursorId(page), (id) => id === jumps[0]);
+      check("the strip notice turns on the same filter and puts the cursor on the first jump", (await chip.getAttribute("aria-pressed")) === "true" && isJumpView(after) && cursor === jumps[0], JSON.stringify({ after, cursor }));
+      check("the notice does not open the compare dialog (the row's ⚠ does)", (await page.locator('[data-testid="assign-break-dialog"]').count()) === 0);
+    }, { asisFiles: EDIT_FILES });
+  });
+
   await runStep("assign: a Shift range of lines moves to a new group and Ctrl+Z brings it back", {}, async ({ page, takeShot }) => {
     await withAssignBundle(page, async ({ bundleId, groups }) => {
       await openAssign(page, bundleId);

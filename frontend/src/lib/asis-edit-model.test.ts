@@ -11,6 +11,7 @@ import {
   dropLastAsisUndo,
   filterGroupKeys,
   findFirstBreakGroup,
+  formatBreakJumps,
   findLineTable,
   listGroupKeys,
   listLineRows,
@@ -134,6 +135,8 @@ describe("breaks", () => {
     expect(findFirstBreakGroup(documents)?.id).toBe(2);
     expect(countBreaks([documents[1]])).toBe(0);
     expect(findFirstBreakGroup([documents[1]])).toBeUndefined();
+    expect(formatBreakJumps(documents[0].groups[1])).toBe("15.0 → 1"); // 서버가 보낸 앞 번호 → 이 묶음 열쇠
+    expect(formatBreakJumps(documents[0].groups[0])).toBe("");
   });
 
   it("reads both lines of a break", () => {

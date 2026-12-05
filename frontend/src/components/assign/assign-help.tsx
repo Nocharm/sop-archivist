@@ -1,6 +1,8 @@
 // 배정 화면의 도움말 판 - 글쇠 탭은 글쇠 표(lib/assign-keys.ts)를 그대로 그리고, 표시 탭은 상태 칩의 뜻을 보인다. 접힘과 탭은 이 브라우저에 남는다(? 글쇠로 여닫는다).
 "use client";
 
+import { TriangleAlert } from "lucide-react";
+
 import { StatusChip } from "@/components/assign/status-chip";
 import { HelpPanel } from "@/components/ui/help-panel";
 import { HELP_ONLY, listKeyHelpRows } from "@/lib/assign-keys";
@@ -30,12 +32,23 @@ export function AssignHelp() {
     <HelpPanel
       screen="assign"
       keys={keys}
-      marks={MARKS.map((mark, index) => (
-        <div key={mark.textKey} className="help-panel-row">
-          <StatusChip chip={mark.chip} testId={`assign-help-mark-${index}`} t={t} />
-          <span className="min-w-0">{t(mark.textKey)}</span>
-        </div>
-      ))}
+      marks={
+        <>
+          {MARKS.map((mark, index) => (
+            <div key={mark.textKey} className="help-panel-row">
+              <StatusChip chip={mark.chip} testId={`assign-help-mark-${index}`} t={t} />
+              <span className="min-w-0">{t(mark.textKey)}</span>
+            </div>
+          ))}
+          {/* 번호 튐 ⚠(P6) - 상태 칩이 아니라 줄 머리의 단추라 따로 그린다(As-is Tree의 ⚠와 같은 pill warn) */}
+          <div className="help-panel-row">
+            <span className="pill warn" data-testid="assign-help-mark-break">
+              <TriangleAlert size={12} strokeWidth={1.5} aria-hidden />
+            </span>
+            <span className="min-w-0">{t("assign.mark.break")}</span>
+          </div>
+        </>
+      }
     />
   );
 }

@@ -43,8 +43,16 @@ export function listGroupEntries(documents: readonly AsisDocument[]): GroupEntry
   return documents.flatMap((document) => document.groups.map((group) => ({ group, document })));
 }
 
-export const STATE_FILTERS = ["all", "unassigned", "split", "deleted", "changed", "changedNoSummary"] as const;
+export const STATE_FILTERS = ["all", "unassigned", "split", "deleted", "changed", "changedNoSummary", "breaks"] as const;
 export type StateFilter = (typeof STATE_FILTERS)[number];
+
+/** 띠에서 수가 0이면 숨기는 거름 칩 - 번호 튐(P6, 걸려 있는 동안에는 둔다) */
+export const HIDDEN_WHEN_EMPTY: ReadonlySet<StateFilter> = new Set<StateFilter>(["breaks"]);
+
+/** 번호 차례가 튄 묶음인가 - 서버가 보낸 group.breaks만 읽는다(asis_groups.find_order_breaks, G15 - 화면은 번호를 다시 견주지 않는다) */
+export function hasOrderBreak(group: AsisGroup): boolean {
+  return (group.breaks?.length ?? 0) > 0;
+}
 
 function hasDeleted(state: GroupState): boolean {
   if (state.line_targets !== null) return Object.values(state.line_targets).some((targets) => targets.some((target) => target.kind === "deleted"));
@@ -73,6 +81,8 @@ export function isChangedRow(row: MappingRow | undefined, noSummary = false): bo
  */
 export function matchesStateFilter(state: GroupState | undefined, filter: StateFilter, rows: ReadonlyMap<number, MappingRow> = new Map()): boolean {
   if (filter === "all") return true;
+  // 번호 튐은 매핑 상태가 아니라 묶음의 서버 값이다 - matchesGroupFilter가 본다
+  if (filter === "breaks") return false;
   if (state === undefined || state.state === "empty") return false;
   if (filter === "unassigned") return state.state === "unassigned" || state.state === "partial";
   if (filter === "split") return state.state === "split" || state.state === "partial";
@@ -81,6 +91,11 @@ export function matchesStateFilter(state: GroupState | undefined, filter: StateF
     return false;
   }
   return hasDeleted(state);
+}
+
+/** 그 묶음이 거름에 걸리나 - 번호 튐은 묶음의 서버 값(내용 줄이 없는 묶음도), 나머지는 매핑 상태(matchesStateFilter) */
+export function matchesGroupFilter(group: AsisGroup, state: GroupState | undefined, filter: StateFilter, rows: ReadonlyMap<number, MappingRow> = new Map()): boolean {
+  return filter === "breaks" ? hasOrderBreak(group) : matchesStateFilter(state, filter, rows);
 }
 
 // 묶음마다의 찾기 글(열쇠 · 머리 글 · 줄 글) - 받은 묶음 객체에 매어 한 번만 만든다(글자를 칠 때마다 수천 줄을 다시 고르지 않게, 다시 읽으면 새 객체라 새로 만든다)
@@ -111,7 +126,7 @@ export interface AsisMatches {
 
 const NO_MATCH_KINDS: ReadonlyMap<number, MatchKind> = new Map();
 
-/** 상태 거름(matchesStateFilter)과 찾기(findGroupMatch)를 함께 지난 묶음 - As-is 거름 보기 · 찾기 줄의 수가 이 하나를 쓴다 */
+/** 상태 거름(matchesGroupFilter)과 찾기(findGroupMatch)를 함께 지난 묶음 - As-is 거름 보기 · 찾기 줄의 수가 이 하나를 쓴다 */
 export function findAsisMatches(
   entries: readonly GroupEntry[],
   states: ReadonlyMap<number, GroupState>,
@@ -124,7 +139,7 @@ export function findAsisMatches(
   const matches = new Set<number>();
   const order: number[] = [];
   for (const { group } of entries) {
-    if (!matchesStateFilter(states.get(group.id), filter, rows)) continue;
+    if (!matchesGroupFilter(group, states.get(group.id), filter, rows)) continue;
     const kind = query === null ? null : findGroupMatch(group, query);
     if (query !== null && kind === null) continue;
     if (kind !== null) hits.set(group.id, kind);
@@ -135,15 +150,16 @@ export function findAsisMatches(
 }
 
 /**
- * 거름 칩마다 그 거름이 보일 묶음 수(찾는 글은 빼고) - 진행 띠의 칩 옆 수. 판정은 matchesStateFilter 하나다.
- * 내용 줄이 없는 묶음(empty)은 어느 수에도 들지 않는다 - All은 진행 수의 묶음 수와 같다
+ * 거름 칩마다 그 거름이 보일 묶음 수(찾는 글은 빼고) - 진행 띠의 칩 옆 수. 판정은 matchesGroupFilter 하나다.
+ * 내용 줄이 없는 묶음(empty)은 상태 거름의 수에 들지 않는다 - All은 진행 수의 묶음 수와 같다. 번호 튐은 서버가 짚은 묶음 전부(띠 알림의 수와 같다)
  */
 export function countStateFilters(entries: readonly GroupEntry[], states: ReadonlyMap<number, GroupState>, rows: ReadonlyMap<number, MappingRow> = new Map()): Record<StateFilter, number> {
-  const counts: Record<StateFilter, number> = { all: 0, unassigned: 0, split: 0, deleted: 0, changed: 0, changedNoSummary: 0 };
+  const counts: Record<StateFilter, number> = { all: 0, unassigned: 0, split: 0, deleted: 0, changed: 0, changedNoSummary: 0, breaks: 0 };
   for (const { group } of entries) {
+    if (hasOrderBreak(group)) counts.breaks += 1;
     const state = states.get(group.id);
     if (state === undefined || state.state === "empty") continue;
-    for (const filter of STATE_FILTERS) if (matchesStateFilter(state, filter, rows)) counts[filter] += 1;
+    for (const filter of STATE_FILTERS) if (filter !== "breaks" && matchesStateFilter(state, filter, rows)) counts[filter] += 1;
   }
   return counts;
 }
