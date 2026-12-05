@@ -76,7 +76,8 @@ describe("findTobeAnchor", () => {
     expect(findTobeAnchor(3, INDEX, searched)).toEqual({ kind: "node", id: 3 });
     expect(findTobeAnchor(4, INDEX, searched)).toEqual({ kind: "node", id: 3 }); // 줄 마디는 그 섹션
     expect(findTobeAnchor(6, INDEX, searched)).toEqual({ kind: "gap", id: 5 });
-    expect(findTobeAnchor(11, INDEX, searched)).toEqual({ kind: "gap", id: 10 });
+    // 맞는 것 없는 문서는 이름 줄만 남아 틈이 없다(P7) - 선은 그 문서 머리에 닿는다
+    expect(findTobeAnchor(11, INDEX, searched)).toEqual({ kind: "document", id: 51 });
     expect(getAnchorKey({ kind: "gap", id: 5 })).toBe("g5");
     expect(selectTobeAnchor({ kind: "gap", id: 5 })).toBe('[data-testid="assign-tobe-gap-5"]');
   });

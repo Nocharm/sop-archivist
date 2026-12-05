@@ -87,6 +87,10 @@
   .tree-doc-count { font: 500 11.5px / 18px var(--font-mono); color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .tree-typ { padding: 0 4px; border: 1px solid var(--line-2); border-radius: var(--r-1); font: 600 10.5px / 16px var(--font-mono); color: var(--ink-2); }
   .tree-doc[data-faded] { opacity: 0.55; }
+  /* 맞는 것이 없는 문서(P7) - 이름 줄만: 한 단계 더 낮은 톤, 점선 테두리 알약 느낌(칠 · 수 · 칩 · 메뉴 없음) */
+  .tree-doc[data-empty] { height: 26px; margin: 3px 6px; width: auto; border: 1px dashed var(--doc-empty-line); border-radius: var(--r-1); background: transparent; box-shadow: none; opacity: 0.8; }
+  .tree-doc[data-empty] :is(.tree-no, .tree-doc-title) { font-weight: 500; color: var(--doc-empty-ink); }
+  .tree-doc[data-empty] :is(.tree-doc-right, .asg-more, .tree-typ) { display: none; }
   .tree-doc .asg-more { opacity: 0.35; }
   .tree-doc:is(:hover, :focus-within) .asg-more, .tree-doc .asg-more[aria-expanded="true"] { opacity: 1; }
 

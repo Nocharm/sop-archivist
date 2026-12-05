@@ -247,3 +247,7 @@
 ## 2026-12-05 — P1 Shift · Ctrl 누르기는 고르기만 (v2 UI 다듬기)
 
 - Tree 줄은 끌기 상자가 아니라 box-drag 막음이 닿지 않았다 — 줄 onMouseDown에서 수정 키 누름의 기본 동작(범위 칠)을 막고 초점은 목록으로 직접 옮긴다(`preventModifierSelect`). 끌기 상자 쪽도 Shift 누름은 끌기 시작 안 함.
+
+## 2026-12-05 — P7 F 찾기 · 맞는 것 없는 문서는 이름만 (v2 UI 다듬기)
+
+- F는 → · ←와 같은 "마지막으로 고른 Tree" 규칙으로 줄을 고르고, 넣을 글은 `pickSearchSeed` 하나(번호 뗀 제목, 없으면 번호). 맞는 것 없는 문서는 `isEmptyFilterDocument`(두 Tree 공통)로 이름 줄만 — 커서 · 고른 마디를 품은 문서는 그 줄이 남는다(U4).

@@ -48,6 +48,7 @@ import {
   listPickSources,
   moveCursor,
   pickGroup,
+  readFindRowSeed,
   readOriginalPick,
   readStartView,
   sortChips,
@@ -236,12 +237,12 @@ describe("node labels · tree rows", () => {
 
     expect(rows({ documentIds: new Set([51]) })).toEqual([51, 10, 11, 12]);
     expect(rows({ closedDocuments: new Set([50]) })).toEqual([50, 51, 10, 11, 12]);
-    // 거름 보기(D15) - 맞는 섹션 + 위 조상 + 빠진 섹션은 틈 하나("⋯ n hidden"), 맞는 것이 없는 문서도 머리와 틈으로 남는다
-    expect(rows({ query: "deviation" })).toEqual([50, "g1-2-4", 51, 10, 11, "g12"]); // 제목 · 첫 줄
-    expect(rows({ query: "2.1" })).toEqual([50, 1, 2, "g4", 51, "g10-11-12"]);
-    expect(rows({ query: "record", closedDocuments: new Set([50]) })).toEqual([50, 1, 2, "g4", 51, "g10-11-12"]); // 찾는 동안은 접힘을 넘는다
-    expect(rows({ query: "nothing here" })).toEqual([50, "g1-2-4", 51, "g10-11-12"]);
-    expect(rows({ query: "record weight" })).toEqual([50, 1, 2, "g4", 51, "g10-11-12"]); // In order도 맞는다
+    // 거름 보기(D15) - 맞는 섹션 + 위 조상 + 빠진 섹션은 틈 하나("⋯ n hidden"), 맞는 것이 없는 문서는 머리 한 줄만(P7)
+    expect(rows({ query: "deviation" })).toEqual([50, 51, 10, 11, "g12"]); // 제목 · 첫 줄
+    expect(rows({ query: "2.1" })).toEqual([50, 1, 2, "g4", 51]);
+    expect(rows({ query: "record", closedDocuments: new Set([50]) })).toEqual([50, 1, 2, "g4", 51]); // 찾는 동안은 접힘을 넘는다
+    expect(rows({ query: "nothing here" })).toEqual([50, 51]);
+    expect(rows({ query: "record weight" })).toEqual([50, 1, 2, "g4", 51]); // In order도 맞는다
   });
 
   it("keeps the picked section and opens a pressed gap while searching", () => {
@@ -249,7 +250,12 @@ describe("node labels · tree rows", () => {
       buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "deviation", closedDocuments: new Set(), ...view }).map((row) => (row.type === "document" ? row.document.id : row.type === "gap" ? `g${row.ids.join("-")}` : `${row.info.node.id}${row.tone === "match" ? "" : `:${row.tone}`}`));
 
     expect(rows({ keep: 2 })).toEqual([50, "1:ancestor", "2:kept", "g4", 51, "10:ancestor", "11", "g12"]);
-    expect(rows({ openedGaps: new Set([12]) })).toEqual([50, "g1-2-4", 51, "10:ancestor", "11", "12:opened"]);
+    expect(rows({ openedGaps: new Set([12]) })).toEqual([50, 51, "10:ancestor", "11", "12:opened"]);
+    // 맞는 것이 없는 문서(50)만 이름 줄만이라는 표시를 단다 - 고른 섹션이 든 문서는 아니다
+    const empties = (view: Partial<Parameters<typeof buildTobeRows>[2]>) =>
+      buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "deviation", closedDocuments: new Set(), ...view }).flatMap((row) => (row.type === "document" ? [row.isEmpty === true] : []));
+    expect(empties({})).toEqual([true, false]);
+    expect(empties({ keep: 2 })).toEqual([false, false]);
     expect(buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "deviation", closedDocuments: new Set() }).filter((row) => row.type === "document").map((row) => row.type === "document" && row.nMatches)).toEqual([0, 1]);
   });
 
@@ -259,11 +265,27 @@ describe("node labels · tree rows", () => {
 
     expect(rows({ foldedNodes: new Set([10]) })).toEqual([50, 1, 2, 4, 51, 10]);
     expect(rows({ foldedNodes: new Set([11]) })).toEqual([50, 1, 2, 4, 51, 10, 11]);
-    expect(rows({ foldedNodes: new Set([10]), query: "retention" })).toEqual([50, "g1-2-4", 51, 10, 11, 12]);
+    expect(rows({ foldedNodes: new Set([10]), query: "retention" })).toEqual([50, 51, 10, 11, 12]);
   });
 
   it("knows which sections have sections under them (line nodes do not count)", () => {
     expect([1, 2, 4, 10, 11, 12].map((id) => INDEX.get(id)?.hasChildren)).toEqual([true, false, false, true, true, false]);
+  });
+});
+
+describe("readFindRowSeed", () => {
+  it("reads the To-be node's title when a node is the last picked row, else the As-is cursor group's heading, else nothing", () => {
+    const entry = listGroupEntries(DOCS).find((item) => item.group.id === 201);
+
+    expect(readFindRowSeed(WI.nodes[1], entry)).toBe("Record");
+    expect(readFindRowSeed(WI.nodes[3], undefined)).toBe("Cleanup");
+    expect(readFindRowSeed(undefined, entry)).toBe("Report any deviation");
+    expect(readFindRowSeed(undefined, undefined)).toBeNull();
+  });
+
+  it("falls back to the number when there is no title", () => {
+    expect(readFindRowSeed(node(20, null, "chapter", "Chapter 9"), undefined)).toBe("Chapter 9");
+    expect(readFindRowSeed(undefined, { document: DOCS[1], group: { ...DOCS[1].groups[0], heading_text: "" } })).toBe("8.1");
   });
 });
 

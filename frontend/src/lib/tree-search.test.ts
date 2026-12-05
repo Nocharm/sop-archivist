@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { buildSearchHaystack, findSearchHits, isMarked, markSearchFields, matchSearch, normalizeSearchText, orderSearchHits, parseSearchQuery, stepSearchHit, type SearchQuery } from "./tree-search";
+import { buildSearchHaystack, findSearchHits, isMarked, markSearchFields, matchSearch, normalizeSearchText, orderSearchHits, parseSearchQuery, pickSearchSeed, stepSearchHit, type SearchQuery } from "./tree-search";
 
 const q = (raw: string) => parseSearchQuery(raw) as SearchQuery;
 const match = (fields: string[], raw: string) => matchSearch(buildSearchHaystack(fields), q(raw));
@@ -13,6 +13,22 @@ describe("parseSearchQuery", () => {
     expect(parseSearchQuery("  Zero   Balance ")).toEqual({ phrase: "zero balance", words: ["zero", "balance"] });
     expect(parseSearchQuery("   ")).toBeNull();
     expect(normalizeSearchText("A\tB \n  C")).toBe("a b c");
+  });
+});
+
+describe("pickSearchSeed", () => {
+  it("is the title without the number, and the number when there is no title", () => {
+    expect(pickSearchSeed("Remove the pan", "7.2.1")).toBe("Remove the pan");
+    expect(pickSearchSeed("7.2.1 Remove the  pan", "7.2.1")).toBe("Remove the pan");
+    expect(pickSearchSeed("7.2.1. - Remove", "7.2.1")).toBe("Remove");
+    expect(pickSearchSeed("", "7.2.1")).toBe("7.2.1");
+    expect(pickSearchSeed("  7.2.1 ", "7.2.1")).toBe("7.2.1");
+    expect(pickSearchSeed("", "")).toBe("");
+  });
+
+  it("keeps a title that only starts like the number", () => {
+    expect(pickSearchSeed("Chapter 2 scope", "Chapter 2")).toBe("scope");
+    expect(pickSearchSeed("Scope of work", "2")).toBe("Scope of work");
   });
 });
 

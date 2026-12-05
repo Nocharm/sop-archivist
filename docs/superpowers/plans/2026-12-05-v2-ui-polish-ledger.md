@@ -60,7 +60,7 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 |---|---|---|---|---|---|
 | P1 | `fix/shift-select-no-drag` | 끝 | `621b2d31` · v2.0.43 | vitest 1052 · lint · tsc · build OK · 스모크 assign: 239/239(BASE_URL 3787) | 에이전트 첫 고침(box-drag)은 Tree 줄에 안 닿아 지휘자가 줄 onMouseDown으로 고침 |
 | P4 | `feat/ai-rank-wait` | 진행 | | | |
-| P7 | `feat/search-from-row` | 진행 | | | |
+| P7 | `feat/search-from-row` | 끝 | `9fd39918` · v2.0.44 | vitest 1056 · lint · tsc · build OK · 스모크 assign: 245/245(BASE_URL 3797) | 빈 문서 머리로 가는 추천 선 끝은 P5에서 볼 것 · 스모크 단언을 커서 줄 문서 예외로 고침 |
 | P3 | `feat/tree-auto-expand` | 대기 | | | |
 | P6 | `feat/order-break-nav` | 대기 | | | |
 | P2·P5 | `feat/link-line-tones` | 대기 | | | |

@@ -106,7 +106,8 @@ describe("planAsisRows with a filtered view", () => {
   it("draws matches, their parent groups and gap rows per document, and keys move over the matches only - not the toned parents", () => {
     const plan = planAsisRows(entries, SHAPE, NONE, null, { matches: new Set([4]), openedGaps: new Set() });
 
-    expect(show(plan)).toEqual(["d1(1)", "gap1-2", "3:ancestor", "4", "gap5-6-7", "d2(0)", "gap8-9"]);
+    expect(show(plan)).toEqual(["d1(1)", "gap1-2", "3:ancestor", "4", "gap5-6-7", "d2(0)"]);
+    expect(plan.items.filter((item) => item.type === "document").map((item) => item.type === "document" && item.isEmpty === true)).toEqual([false, true]); // 맞는 것 없는 문서는 이름 줄만(P7)
     expect(plan.order).toEqual([4]);
     expect(plan.items.find((item) => item.type === "gap" && item.ids[0] === 5)).toMatchObject({ depth: 1 });
   });
