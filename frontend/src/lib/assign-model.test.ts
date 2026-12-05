@@ -50,6 +50,7 @@ import {
   listPickSources,
   moveCursor,
   pickGroup,
+  readFindLineSeed,
   readFindRowSeed,
   readOriginalPick,
   readStartView,
@@ -272,6 +273,25 @@ describe("node labels · tree rows", () => {
 
   it("knows which sections have sections under them (line nodes do not count)", () => {
     expect([1, 2, 4, 10, 11, 12].map((id) => INDEX.get(id)?.hasChildren)).toEqual([true, false, false, true, true, false]);
+  });
+});
+
+describe("readFindLineSeed", () => {
+  const base = listGroupEntries(DOCS).find((item) => item.group.id === 102);
+  const entry = base === undefined ? undefined : { ...base, group: { ...base.group, lines: base.group.lines.map((item) => (item.id === 1002 ? { ...item, number: "7.4.2" } : item)) } };
+
+  it("reads the focused picked line's text, else the first picked line, and nothing when no line is picked", () => {
+    expect(readFindLineSeed(entry, [1003, 1002], 1002)).toBe("Zero the balance.");
+    expect(readFindLineSeed(entry, [1003, 1002], null)).toBe("Wait until stable.");
+    expect(readFindLineSeed(entry, [1003, 1002], 1004)).toBe("Wait until stable.");
+    expect(readFindLineSeed(entry, [], 1002)).toBeNull();
+    expect(readFindLineSeed(undefined, [1002], null)).toBeNull();
+  });
+
+  it("clips a long line to 80 characters at a word boundary", () => {
+    const long = Array.from({ length: 30 }, (_, i) => `word${i}`).join(" ");
+    const seed = readFindLineSeed({ document: DOCS[0], group: { ...DOCS[0].groups[0], lines: [line(5000, long)] } }, [5000], null);
+    expect(seed !== null && seed.length <= 80 && long.startsWith(seed) && long[seed.length] === " ").toBe(true);
   });
 });
 
