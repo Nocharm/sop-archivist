@@ -3,8 +3,8 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { CHIP_POP_CLOSE_MS, StatusChips } from "@/components/assign/status-chip";
-import type { Chip } from "@/lib/assign-model";
+import { CHIP_POP_CLOSE_MS, StatusChip, StatusChips } from "@/components/assign/status-chip";
+import { formatFollowTip, shortenChipLabel, type Chip } from "@/lib/assign-model";
 
 const base: Chip = { tone: "node", label: "Chapter 2 › 2.1", more: 0, inherited: null, isPending: false } as Chip;
 const CHIPS: Chip[] = [{ ...base, tone: "noSummary", label: "" }, base];
@@ -31,6 +31,24 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   vi.useRealTimers();
+});
+
+describe("compact line chip", () => {
+  it("shortens the label to the last part and tells what it follows in the tooltip", () => {
+    const t = (key: string, params?: Record<string, string | number>) => (params?.path ? `${key}:${params.path}` : key);
+    expect(shortenChipLabel("Chapter 5 › 5.1")).toBe("5.1");
+    expect(shortenChipLabel("Chapter 2")).toBe("Chapter 2");
+    expect(formatFollowTip({ ...base, inherited: "group" }, t)).toBe("assign.chip.follows.group:Chapter 2 › 2.1");
+    expect(formatFollowTip({ ...base, tone: "deleted", label: "", inherited: "document" }, t)).toBe("assign.chip.follows.document:assign.chip.deleted");
+  });
+
+  it("draws only an icon for an inherited chip, with the path as the tooltip", async () => {
+    const t = (key: string, params?: Record<string, string | number>) => (params?.path ? `${key}:${params.path}` : key);
+    await act(async () => root.render(createElement(StatusChip, { chip: { ...base, inherited: "group" }, testId: "c", t, isCompact: true })));
+    expect(find("c")?.textContent).toBe("2.1");
+    expect(find("c")?.dataset.tip).toBe("assign.chip.follows.group:Chapter 2 › 2.1");
+    expect(find("c-follow")).not.toBeNull();
+  });
 });
 
 describe("StatusChips +n popover", () => {
