@@ -9,7 +9,7 @@ from app.sop import ingest
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from app.sop.models import Block, Extraction
-from app.sop.tobe_places import PlaceBlock, PlaceLine, PlaceNode, build_node_places, read_place_titles
+from app.sop.tobe_places import PlaceBlock, PlaceLine, PlaceNode, build_node_places, read_block_numbers, read_place_titles
 from scripts.synthetic_tobe import TOBE_SOP_FILE_NAME, TOBE_WI_FILE_NAME, build_tobe_sop, build_tobe_wi
 from tests.access_helpers import add_grant, run_in_session
 from tests.sop_helpers import ADMIN, OUTSIDER, OWNER, create_bundle
@@ -89,6 +89,18 @@ def test_parts_and_nodes_without_any_line_have_no_heading_search_and_drop_out() 
     assert build_node_places(nodes, lines, blocks, "en") == {1: ["document/body/p[2]"]}
 
 
+def test_auto_numbers_are_read_like_asis_line_numbers_and_typed_ones_are_left_in_the_text() -> None:
+    blocks = [
+        PlaceBlock(0, "body", "6.1. Procedure 1", "document/body/p[1]", {"numbers": [[0, 5, "auto"]]}),
+        PlaceBlock(1, "body", "7.2 typed number", "document/body/p[2]", {"numbers": [[0, 4, "typed"]]}),
+        PlaceBlock(2, "body", "Plain text.", "document/body/p[3]", None),
+        PlaceBlock(3, "body", "Preparation", "document/body/tbl[1]/tr[1]/tc[1]", {"empty_labels": [[0, "Chapter 2. ", "SYN_Chapter"]]}),
+        PlaceBlock(4, "body", "1.", "document/body/p[4]", {"numbers": [[0, 2, "auto"]]}),  # 번호뿐인 문단은 번호가 아니다(As-is와 같다)
+    ]
+
+    assert read_block_numbers(blocks) == [("document/body/p[1]", "6.1."), ("document/body/tbl[1]/tr[1]/tc[1]", "Chapter 2.")]
+
+
 # --- API ---
 
 
@@ -161,6 +173,8 @@ def test_sop_clauses_follow_the_output_language_of_two_halves(client: TestClient
 
     assert (ko["6.1"], en["6.1"]) == (["6.1. 절차 1", "무게를 재기 전에 저울을 준비한다."], ["6.1. Procedure 1", "Prepare the balance before weighing."])
     assert en["7"] == ["7. Document Relationships"]  # 제목뿐인 조항은 머리 문단 하나
+    numbers = client.get(f"/api/documents/{en_doc['id']}/tobe-places", headers=OWNER).json()["numbers"]
+    assert [row["number"] for row in numbers][:7] == ["1.", "2.", "3.", "4.", "5.", "6.", "6.1."]  # 두 반쪽 모두의 자동 번호(문서 차례)
 
 
 def test_places_open_to_members_only_and_an_asis_document_has_none(client: TestClient) -> None:
@@ -174,4 +188,4 @@ def test_places_open_to_members_only_and_an_asis_document_has_none(client: TestC
 
     assert (outsider.status_code, outsider.json()["detail"]["code"]) == (404, "document_not_found")
     assert admin.status_code == 404  # 원문 자리라 묶음을 고치지 않는 관리자에게는 열지 않는다(원본 파일과 같다)
-    assert as_is.json() == {"document_id": asis["id"], "places": []}
+    assert as_is.json() == {"document_id": asis["id"], "places": [], "numbers": []}

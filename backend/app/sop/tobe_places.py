@@ -5,6 +5,7 @@
 블록들이고, 그 앞에 마디 제목이 든 머리 블록을 찾으면 맨 앞에 둔다(화면은 첫 자리로 굴린다). 머리 칸 · 제목 문단은 줄이 되지 않아(라벨 칸)
 줄만으로는 제목이 칠해지지 않는다. 글이 없는 마디(단계만 든 Chapter · 제목뿐인 조항)는 머리 블록 하나, 그것도 못 찾으면 아랫마디
 전부(`list_subtree_nodes`)의 첫 줄 블록 하나다. 한/영 두 반쪽 문서는 출력 언어 쪽 반쪽의 블록만 낸다.
+자동 번호(`read_block_numbers`)도 함께 낸다 — 원본 그리개는 번호를 세지 않고 서버가 읽은 값을 보인다(As-is 원본 보기와 같은 규칙).
 """
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -12,7 +13,8 @@ from dataclasses import dataclass
 
 from app.sop.constants import OUTPUT_LANGS
 from app.sop.identity_text import fold_blanks
-from app.sop.tobe_tree import LEVEL_PART, build_section_text, list_subtree_nodes
+from app.sop.numbering import NUMBER_AUTO, read_number_range
+from app.sop.tobe_tree import EMPTY_LABELS_SIGNAL, LEVEL_PART, build_section_text, list_subtree_nodes
 
 HEAD_LOOKBACK = 3  # 블록 수 — 첫 줄 블록 앞에서 머리(제목) 블록을 찾아 거슬러 오르는 한계. WI 단계 행 · Chapter 머리 행(라벨 칸 · 제목 칸)이 셋 안에 든다. 늘리면 목차 줄을 머리로 잡을 수 있다
 HEAD_TITLE_MIN_CHARS = 2  # 글자 — 이보다 짧은 제목은 아무 칸에나 들어 있어 머리를 찾는 데 쓰지 않는다
@@ -45,6 +47,7 @@ class PlaceBlock:
     part: str
     text: str
     xml_path: str
+    signals: Mapping[str, object] | None = None  # 추출 신호 — 자동 번호(numbers)만 읽는다
 
 
 def build_node_places(
@@ -102,6 +105,24 @@ def build_node_places(
         if found:
             places[node.id] = found
     return places
+
+
+def read_block_numbers(blocks: Iterable[PlaceBlock]) -> list[tuple[str, str]]:
+    """자동 번호가 든 블록의 (자리, 번호) — As-is 줄 번호와 같은 읽기(numbering.read_number_range — 블록 머리의 번호 범위, 뒤에 글이
+    있을 때만). 원본 그리개는 자동 번호를 세지 않고 서버가 읽은 이 값을 짝지어진 문단에 보인다(As-is 원본 보기와 같다)."""
+    found: list[tuple[str, str]] = []
+    for block in sorted(blocks, key=lambda one: one.seq):
+        if not block.xml_path or not block.signals:
+            continue
+        number = read_number_range([(block.seq, 0, len(block.text))], {block.seq: block.signals}, {block.seq: block.text})
+        if number is not None and number.source == NUMBER_AUTO:
+            found.append((block.xml_path, number.read))
+            continue
+        # 칸의 첫 문단이 글 없이 자동 번호뿐이다(Chapter 머리 칸 `Chapter 2.`) — 그 번호 글자는 신호에만 있다(추출기 11)
+        head_label = next((label for offset, label, *_ in block.signals.get(EMPTY_LABELS_SIGNAL) or () if offset == 0), None)
+        if isinstance(head_label, str) and head_label.strip():
+            found.append((block.xml_path, head_label.strip()))
+    return found
 
 
 def _find_first_line(

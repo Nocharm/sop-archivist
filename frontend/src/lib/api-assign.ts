@@ -127,6 +127,8 @@ export interface TobeNodeLines {
 export interface TobePlaces {
   document_id: number;
   places: { node_id: number; xml_paths: string[] }[];
+  /** 자동 번호 문단의 서버가 읽은 번호(As-is 줄의 number와 같은 읽기) - 원본 그리개는 번호를 세지 않는다 */
+  numbers: { xml_path: string; number: string }[];
 }
 
 // --- 매핑 (5절) ---
