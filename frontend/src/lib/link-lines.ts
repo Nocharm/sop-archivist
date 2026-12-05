@@ -248,6 +248,30 @@ export function buildLinkPath(line: LinkLine, width: number): string {
   return `M0,${y1} C${(width * 0.55).toFixed(1)},${y1} ${(width * 0.45).toFixed(1)},${y2} ${width},${y2}`;
 }
 
+/** 따라 굴리기의 기억 - 마지막으로 본 커서와, 커서를 옮긴 순간 따라갈 곳이 없어 기다리는 커서 */
+export interface FollowState {
+  /** undefined = 아직 첫 그림 전 */
+  cursor: number | null | undefined;
+  pending: number | null;
+}
+
+export const FOLLOW_START: FollowState = { cursor: undefined, pending: null };
+
+/**
+ * 커서가 바뀐 때만 To-be Tree를 따라 굴린다(첫 커서는 굴리지 않는다 - `?doc=`로 연 자리를 덮지 않게). 그 순간 따라갈 곳이 없었으면(추천을 받는 중)
+ * 처음 나타날 때 한 번만, 그사이 사람이 To-be Tree를 굴렸으면 굴리지 않는다. 같은 커서에서 따라갈 곳만 바뀌면(AI 순위가 늦게 옴 · 윗마디를 펼쳐 끝이 바뀜 ·
+ * 찾는 중) 사람이 굴린 자리를 빼앗지 않는다
+ */
+export function stepFollow(prev: FollowState, cursor: number | null, hasTarget: boolean, userScrolled: boolean): { next: FollowState; scroll: boolean } {
+  if (prev.cursor === undefined) return { next: { cursor, pending: null }, scroll: false };
+  if (cursor !== prev.cursor) {
+    if (cursor === null) return { next: { cursor, pending: null }, scroll: false };
+    return hasTarget ? { next: { cursor, pending: null }, scroll: true } : { next: { cursor, pending: cursor }, scroll: false };
+  }
+  if (prev.pending !== null && prev.pending === cursor && hasTarget) return { next: { cursor, pending: null }, scroll: !userScrolled };
+  return { next: prev, scroll: false };
+}
+
 /**
  * 그 줄이 보이게 굴릴 scrollTop - 이미 다 보이면(위에 붙은 문서 머리 밑은 빼고) null, 아니면 판 가운데로.
  * rowTop · rowBottom · view는 같은 기준(화면 y), scrollTop은 지금 값

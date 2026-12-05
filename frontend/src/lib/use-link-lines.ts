@@ -18,6 +18,9 @@ import {
   type TobeAnchor,
   type TobeLinkInput,
   type TobeLinkView,
+  FOLLOW_START,
+  stepFollow,
+  type FollowState,
 } from "@/lib/link-lines";
 
 /** 묶음에 마우스를 올린 뒤 선을 긋기까지(ms) - 지나가는 마우스에 선이 번쩍이지 않게. 시안 3-8 호버와 같은 값 */
@@ -174,21 +177,37 @@ export function scrollTobeTo(gutter: HTMLElement | null, key: string | null, mod
   if (next !== null) tobe.scrollTop = next;
 }
 
+/** 사람이 To-be Tree를 굴리는 입력 - 휠 · 터치 · 누르기(스크롤 막대 끌기 · 줄 고르기) · 글쇠. 화면이 scrollTop을 쓴 것은 이 이벤트를 내지 않는다 */
+const USER_SCROLL_EVENTS = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+
 /**
- * 커서를 옮기면 To-be Tree가 follow 줄로 굴러간다(이미 보이면 그대로). 처음 연 커서에서는 굴리지 않는다 -
- * Documents에서 To-be 문서를 열고 온 자리(`?doc=`)를 덮지 않게, 사람이 커서를 한 번 옮긴 뒤부터
+ * 커서를 옮기면 To-be Tree가 follow 줄로 굴러간다(이미 보이면 그대로). 언제 굴리는지는 lib/link-lines.ts stepFollow -
+ * 커서가 바뀐 때만, 그때 따라갈 곳이 없었으면 처음 나타날 때 한 번(그사이 사람이 굴렸으면 굴리지 않는다)
  */
 export function useFollowScroll(gutter: HTMLElement | null, cursorGroupId: number | null, follow: TobeAnchor | null): void {
-  const startRef = useRef<number | null | undefined>(undefined);
-  const movedRef = useRef(false);
+  const stateRef = useRef<FollowState>(FOLLOW_START);
+  const userScrolledRef = useRef(false);
   const followKey = follow === null ? null : getAnchorKey(follow);
+
   useEffect(() => {
-    if (startRef.current === undefined) {
-      startRef.current = cursorGroupId;
-      return;
-    }
-    if (cursorGroupId !== startRef.current) movedRef.current = true;
-    if (movedRef.current && cursorGroupId !== null) scrollTobeTo(gutter, followKey, "follow");
+    const { tobe } = findTreeBodies(gutter);
+    if (tobe === null) return;
+    const mark = () => {
+      userScrolledRef.current = true;
+    };
+    for (const name of USER_SCROLL_EVENTS) tobe.addEventListener(name, mark, { passive: true });
+    return () => {
+      for (const name of USER_SCROLL_EVENTS) tobe.removeEventListener(name, mark);
+    };
+  }, [gutter]);
+
+  useEffect(() => {
+    const before = stateRef.current.cursor;
+    const { next, scroll } = stepFollow(stateRef.current, cursorGroupId, followKey !== null, userScrolledRef.current);
+    stateRef.current = next;
+    // 새 커서부터 다시 센다 - 앞 커서에서 굴린 것은 새 커서의 기다림을 막지 않는다
+    if (next.cursor !== before) userScrolledRef.current = false;
+    if (scroll) scrollTobeTo(gutter, followKey, "follow");
   }, [gutter, cursorGroupId, followKey]);
 }
 
