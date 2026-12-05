@@ -5,6 +5,7 @@
 // As-is 손질: 묶음 머리의 ⚠(번호 차례가 튄 곳 - 서버가 센다), 표 머리 줄(표 전체에 쓰는 도구의 손잡이), 사람이 정한 묶음 열쇠의 꼬리표,
 // 숨은 줄 보기(다른 언어 · 잡음 줄 - 판 머리의 눈 단추). 상태 거름과 찾기는 위쪽 띠 · 찾기 줄에 있다. 메뉴의 손질 항목과 창은 components/assign/asis-edit-tools.tsx가 준다.
 // 거를 때는 거름 보기(D15): 맞는 묶음 + 위 묶음(톤 다운) + 빠진 묶음은 "⋯ n hidden"(누르면 그 자리만), 찾은 글은 형광 칠(D14).
+// 호버 연결(D24): 묶음 줄은 `data-hv`로 짚히고(hv1), 다른 판에서 짚은 묶음은 linked로 받아 점선 테를 두른다 - 판 밖이면 가장자리에 수만(components/assign/hover-edge.tsx).
 "use client";
 
 import { Eye, EyeOff, Image as ImageIcon, MoreHorizontal, Search, Table2, TriangleAlert } from "lucide-react";
@@ -12,7 +13,8 @@ import { memo, useState, type CSSProperties, type MouseEvent, type ReactNode } f
 
 import { IconText } from "@/components/assign/icon-chip";
 import { SourceMenu, type SourceAction } from "@/components/assign/source-menu";
-import { StatusChip, StatusChips } from "@/components/assign/status-chip";
+import { HoverEdge } from "@/components/assign/hover-edge";
+import { StatusChip, StatusChips, type NodeHover } from "@/components/assign/status-chip";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadMoreBlock } from "@/components/ui/load-more";
@@ -27,6 +29,7 @@ import {
   buildDocumentChip,
   buildGroupChips,
   buildLineChip,
+  readLineTargets,
   type ClickMods,
   type GroupEntry,
   type NodeIndex,
@@ -34,13 +37,16 @@ import {
   type PickState,
   type StateFilter,
 } from "@/lib/assign-model";
+import { formatNodePaths } from "@/lib/hover-links";
 import { useI18n } from "@/lib/i18n";
+import { listSentNodeIds } from "@/lib/link-lines";
 import type { AsisTreePlan, FilterTone } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
 import { useProgressiveList } from "@/lib/use-progressive-list";
 
 const NO_LINES: readonly number[] = [];
 const NO_PENDING: ReadonlyMap<string, PendingPick> = new Map();
+const NO_GROUPS: ReadonlySet<number> = new Set();
 const ROW_HEIGHT = 29; // 더 붙이는 자리의 높이(px) - 묶음 줄 하나(--row 28 + 테두리)
 
 interface AsisTreeProps {
@@ -89,6 +95,8 @@ interface AsisTreeProps {
   renderEditItems?: (subject: EditSubject, close: () => void) => ReactNode;
   /** 묶음 머리의 ⚠를 눌렀다 */
   onBreak?: (document: AsisDocument, group: AsisGroup) => void;
+  /** 다른 판에서 짚은 것과 이어진 묶음(호버 연결 - lib/hover-links.ts planHoverLinks) */
+  linked?: ReadonlySet<number>;
 }
 
 interface OpenMenu {
@@ -102,6 +110,18 @@ function readMods(event: MouseEvent): ClickMods {
   return { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey };
 }
 
+/** 대상 가운데 섹션 id */
+function listNodeIds(targets: readonly ResolvedTarget[] | undefined): number[] {
+  return (targets ?? []).flatMap((target) => (target.kind === "node" && target.node_id !== null ? [target.node_id] : []));
+}
+
+/** 보낸 곳 칩의 짚기와 온 경로(hv3) - 보내는 중(응답 전)이면 서버 풀이가 아직 아니라 두지 않는다 */
+function buildNodeHover(nodeIds: readonly number[], pending: PendingPick | undefined, nodeIndex: NodeIndex, t: TFunc): NodeHover | undefined {
+  if (pending !== undefined || nodeIds.length === 0) return undefined;
+  const path = formatNodePaths(nodeIds, nodeIndex);
+  return path === "" ? undefined : { hv: `n:${nodeIds.join(",")}`, tip: t("assign.chip.tip.sentTo", { path }) };
+}
+
 export function AsisTree(props: AsisTreeProps) {
   const { t } = useI18n();
   const { plan, total, pick, filter, query, canWrite } = props;
@@ -112,6 +132,9 @@ export function AsisTree(props: AsisTreeProps) {
   const cursorIndex = pick.cursor === null ? -1 : items.findIndex((item) => item.type === "group" && item.entry.group.id === pick.cursor);
   const list = useProgressiveList(items, `${filter}|${query}`, { minVisible: cursorIndex + 1 });
   const selected = new Set(pick.groups);
+  const linked = props.linked ?? NO_GROUPS;
+  // 판 밖 수의 아래 구간 - 짚힌 묶음 가운데 지금 줄 차례에 든 것(접힌 · 걸러진 묶음은 그려지지 않는다)
+  const nLinked = linked.size === 0 ? 0 : items.reduce((n, item) => n + (item.type === "group" && linked.has(item.entry.group.id) ? 1 : 0), 0);
 
   return (
     <section className="asg-col" data-testid="assign-asis" aria-label={t("assign.asis.title")}>
@@ -135,7 +158,7 @@ export function AsisTree(props: AsisTreeProps) {
           }
         />
       </header>
-      <div className="asg-col-body" role="listbox" aria-multiselectable="true" aria-label={t("assign.asis.title")} tabIndex={0} data-testid="assign-asis-list"
+      <div className="asg-col-body" role="listbox" aria-multiselectable="true" aria-label={t("assign.asis.title")} tabIndex={0} data-testid="assign-asis-list" data-hv-pane="asis"
         {...tip.handlers}
         onDoubleClick={(event) => {
           if (isRowDoubleClick(event.target, ".asg-group, .asg-line")) props.onOpenPreview();
@@ -189,6 +212,7 @@ export function AsisTree(props: AsisTreeProps) {
               linePending={props.openGroups.has(item.entry.group.id) ? props.pending : NO_PENDING}
               nodeIndex={props.nodeIndex}
               isCursor={pick.cursor === item.entry.group.id}
+              isLinked={linked.has(item.entry.group.id)}
               isSelected={selected.has(item.entry.group.id)}
               isOpen={props.openGroups.has(item.entry.group.id)}
               pickedLines={pick.cursor === item.entry.group.id ? pick.lines : NO_LINES}
@@ -207,6 +231,7 @@ export function AsisTree(props: AsisTreeProps) {
         {list.hasMore && <LoadMoreBlock sentinelRef={list.sentinelRef} rowHeight={ROW_HEIGHT} testId="assign-asis-more" />}
         {tip.node}
       </div>
+      <HoverEdge scroller='[data-testid="assign-asis-list"]' links={linked} expected={nLinked} withSheet testId="assign-asis-hover" />
       {menu &&
         (menu.source !== null ? (
           <SourceMenu
@@ -291,7 +316,7 @@ const DocumentRow = memo(function DocumentRow({ document, isFirst, isFolded, nMa
         title={document.title}
         right={
           <>
-            {chip && <StatusChip chip={chip} testId={`assign-doc-${document.id}-chip`} t={t} />}
+            {chip && <StatusChip chip={chip} testId={`assign-doc-${document.id}-chip`} t={t} nodeHover={buildNodeHover(listNodeIds(targets), pendingPick, nodeIndex, t)} />}
             {/* 남은 일은 여기와 띠의 수로 짚는다 - 줄에는 Unassigned 칩을 두지 않는다(D7) */}
             {nMatches === undefined ? (
               <span className="tree-doc-count" data-testid={`assign-doc-${document.id}-progress`}>
@@ -344,6 +369,8 @@ interface GroupRowProps {
   linePending: ReadonlyMap<string, PendingPick>;
   nodeIndex: NodeIndex;
   isCursor: boolean;
+  /** 다른 판에서 짚은 것과 이어졌다(호버 연결) - 점선 테 + 옅은 칠 */
+  isLinked: boolean;
   isSelected: boolean;
   isOpen: boolean;
   pickedLines: readonly number[];
@@ -359,7 +386,7 @@ interface GroupRowProps {
   onBreak: ((document: AsisDocument, group: AsisGroup) => void) | undefined;
 }
 
-const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, tone, search, matchKind, needsSummary, state, pendingPick, linePending, nodeIndex, isCursor, isSelected, isOpen, pickedLines, canWrite, canEdit, t, onGroupClick, onLineClick, onToggle, onFold, onMenu, onBreak }: GroupRowProps) {
+const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, tone, search, matchKind, needsSummary, state, pendingPick, linePending, nodeIndex, isCursor, isLinked, isSelected, isOpen, pickedLines, canWrite, canEdit, t, onGroupClick, onLineClick, onToggle, onFold, onMenu, onBreak }: GroupRowProps) {
   const { group, document } = entry;
   const chips = buildGroupChips(state, pendingPick, nodeIndex, needsSummary);
   const decided = chips.find((chip) => chip.tone === "deleted" || chip.tone === "na")?.tone;
@@ -377,6 +404,8 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
         data-testid={`assign-group-${group.id}`}
         data-cursor={isCursor ? "" : undefined}
         data-selected={isSelected ? "" : undefined}
+        data-linked={isLinked ? "" : undefined}
+        data-hv={`g:${group.id}`}
         data-state={state?.state ?? "unassigned"}
         data-dim={decided !== undefined ? "" : undefined}
         data-struck={decided === "deleted" ? "" : undefined}
@@ -428,7 +457,7 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
                 {nBreaks > 1 && <span className="tabular-nums">{nBreaks}</span>}
               </button>
             )}
-            <StatusChips chips={chips} testId={`assign-group-${group.id}-chip`} t={t} />
+            <StatusChips chips={chips} testId={`assign-group-${group.id}-chip`} t={t} nodeHover={buildNodeHover(listSentNodeIds(state), pendingPick, nodeIndex, t)} />
           </>
         }
         more={
@@ -467,6 +496,7 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
                 groupId={group.id}
                 subject={{ kind: "line", document, group, line: row.line }}
                 chip={row.line.is_content === false ? null : buildLineChip(state, row.line.id, linePending.get(`line:${row.line.id}`), nodeIndex)}
+                nodeHover={buildNodeHover(listNodeIds(readLineTargets(state, row.line.id)), linePending.get(`line:${row.line.id}`), nodeIndex, t)}
                 isSelected={pickedLines.includes(row.line.id)}
                 canWrite={canWrite}
                 t={t}
@@ -573,6 +603,8 @@ interface LineRowProps {
   groupId: number;
   subject: EditSubject;
   chip: ReturnType<typeof buildLineChip>;
+  /** 줄 칩의 보낸 곳 짚기와 경로(hv3) */
+  nodeHover: NodeHover | undefined;
   isSelected: boolean;
   canWrite: boolean;
   t: TFunc;
@@ -580,7 +612,7 @@ interface LineRowProps {
   onMenu: (menu: OpenMenu) => void;
 }
 
-function LineRow({ line, documentId, groupId, subject, chip, isSelected, canWrite, t, onLineClick, onMenu }: LineRowProps) {
+function LineRow({ line, documentId, groupId, subject, chip, nodeHover, isSelected, canWrite, t, onLineClick, onMenu }: LineRowProps) {
   // 내용 줄이 아닌 줄(그림 · 캡션 · 글 없는 줄)은 서버가 표시해 보낸다 - 흐리게 그 자리에 보이고 고르지 않는다
   if (line.is_content === false) {
     return (
@@ -612,7 +644,7 @@ function LineRow({ line, documentId, groupId, subject, chip, isSelected, canWrit
         <KeyTag line={line} t={t} />
         <IconText text={line.text} tokens={line.icon_tokens} documentId={documentId} />
       </span>
-      {chip && <StatusChip chip={chip} testId={`assign-line-${line.id}-chip`} t={t} />}
+      {chip && <StatusChip chip={chip} testId={`assign-line-${line.id}-chip`} t={t} nodeHover={nodeHover} />}
     </div>
   );
 }

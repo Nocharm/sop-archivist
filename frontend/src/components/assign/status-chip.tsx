@@ -1,6 +1,7 @@
 // 배정 상태 칩 - 묶음 · 줄 · 문서 줄 · Send 탭 · 도움말이 같이 쓴다. 무엇을 보일지(색 · 글 · 물려받음 · 기다림 · 차례)는 lib/assign-model.ts가 서버 풀이에서 정하고, 여기는 그리기만 한다.
 // 칩 글은 화면 언어와 상관없이 영어(D7). 줄에 칩이 여럿이면 첫 칩(CHIP_ORDER 차례) 하나와 +n - +n에 올리거나 누르거나 포커스가 가면 칩 전부와 할 일이 팝오버로 뜬다(D8).
-// Target removed 칩은 서버가 보낸 까닭(어느 문서를 언제 누가 지웠나, D25)을 `data-tip`에 싣는다 - 감싼 Tree의 useDelegatedTip이 띄운다.
+// Target removed 칩은 서버가 보낸 까닭(어느 문서를 언제 누가 지웠나, D25)을, No summary · Split · Deleted 같은 칩은 할 일을(hv7), 보낸 곳 칩은 온 경로를(hv3)
+// `data-tip`에 싣는다 - 감싼 Tree의 useDelegatedTip이 띄운다. 태그 설명은 화면 언어와 상관없이 영어(D7). 보낸 곳 칩은 `data-hv`로 Tree의 그 섹션을 짚는다(호버 연결).
 // 팝오버는 열 때만 그리고, 칩 묶음 왼쪽에 펼쳐 아래 줄의 칩 · +n 열을 덮지 않는다.
 "use client";
 
@@ -25,6 +26,21 @@ const TONE_LABEL: Partial<Record<ChipTone, string>> = {
   targetRemoved: "assign.chip.targetRemoved",
 };
 
+/** 보낸 곳 칩의 호버 연결 - 짚을 섹션(`n:3,4`)과 온 경로 툴팁(lib/hover-links.ts formatNodePaths) */
+export interface NodeHover {
+  hv: string;
+  tip: string;
+}
+
+/** 할 일을 툴팁으로 싣는 칩(hv7) - 보낸 곳(node)은 경로를, 미배정은 줄에 그리지 않는다(D7) */
+const TIP_TONES: ReadonlySet<ChipTone> = new Set<ChipTone>(["targetRemoved", "noSummary", "split", "partial", "deleted", "na", "empty"]);
+
+/** 칩의 툴팁 - 보낸 곳은 온 경로(없으면 띄우지 않는다), 나머지는 할 일 */
+function readChipTip(chip: Chip, t: TFunc, nodeHover: NodeHover | undefined): string | undefined {
+  if (chip.tone === "node") return nodeHover?.tip;
+  return chip.removal !== undefined || TIP_TONES.has(chip.tone) ? formatChipTip(chip, t) : undefined;
+}
+
 interface StatusChipProps {
   chip: Chip;
   testId: string;
@@ -33,8 +49,10 @@ interface StatusChipProps {
   tones?: string;
   /** 줄의 칩 가운데 답을 기다리는 것이 있다 - 첫 칩이 그 칩이 아니어도 */
   isRowPending?: boolean;
-  /** 까닭(Target removed)을 `data-tip`으로 - 팝오버 줄처럼 옆에 같은 글을 이미 적었으면 끈다 */
+  /** 할 일 · 까닭 · 경로를 `data-tip`으로 - 팝오버 줄처럼 옆에 같은 글을 이미 적었으면 끈다 */
   withTip?: boolean;
+  /** 보낸 곳 칩의 짚기와 경로(hv3) - 칩이 node일 때만 쓴다 */
+  nodeHover?: NodeHover;
 }
 
 /** 칩의 할 일 글 - Target removed는 서버가 보낸 까닭(어느 문서를 언제 누가 지웠나)으로. 태그 설명은 화면 언어와 상관없이 영어(D7) */
@@ -45,14 +63,15 @@ export function formatChipTip(chip: Chip, t: TFunc): string {
   return t(`assign.chip.tip.${chip.tone}`);
 }
 
-export function StatusChip({ chip, testId, t, tones, isRowPending = false, withTip = true }: StatusChipProps) {
+export function StatusChip({ chip, testId, t, tones, isRowPending = false, withTip = true, nodeHover }: StatusChipProps) {
   const labelKey = TONE_LABEL[chip.tone];
   return (
     <span
       className="asg-chip"
       data-testid={testId}
       data-tone={chip.tone}
-      data-tip={withTip && chip.removal !== undefined ? formatChipTip(chip, t) : undefined}
+      data-tip={withTip ? readChipTip(chip, t, nodeHover) : undefined}
+      data-hv={chip.tone === "node" ? nodeHover?.hv : undefined}
       data-tones={tones}
       data-inherited={chip.inherited ?? undefined}
       data-pending={chip.isPending || isRowPending ? "" : undefined}
@@ -69,12 +88,12 @@ export function StatusChip({ chip, testId, t, tones, isRowPending = false, withT
  * 줄 하나의 칩들(이미 D8 차례) - 첫 칩은 testId 그대로(줄의 칩 전부를 data-tones로), 나머지는 +n(`<testId>-more`) 뒤의 팝오버(`<testId>-pop`).
  * 칩이 없으면(미배정, D7) 아무것도 그리지 않는다. 열림 상태는 칩이 여럿인 줄에만 생긴다(ChipGroup)
  */
-export function StatusChips({ chips, testId, t }: { chips: readonly Chip[]; testId: string; t: TFunc }) {
+export function StatusChips({ chips, testId, t, nodeHover }: { chips: readonly Chip[]; testId: string; t: TFunc; nodeHover?: NodeHover }) {
   const first = chips[0];
   if (first === undefined) return null;
-  const head = <StatusChip chip={first} testId={testId} t={t} tones={chips.map((chip) => chip.tone).join(" ")} isRowPending={chips.some((chip) => chip.isPending)} />;
+  const head = <StatusChip chip={first} testId={testId} t={t} tones={chips.map((chip) => chip.tone).join(" ")} isRowPending={chips.some((chip) => chip.isPending)} nodeHover={nodeHover} />;
   if (chips.length === 1) return <span className="asg-chips">{head}</span>;
-  return <ChipGroup chips={chips} testId={testId} t={t} head={head} />;
+  return <ChipGroup chips={chips} testId={testId} t={t} head={head} nodeHover={nodeHover} />;
 }
 
 /** 올려서 연 팝오버가 +n과 팝오버를 둘 다 떠난 뒤 닫히기까지(ms) - 칩 사이 틈을 지나는 손을 봐준다. 늘리면 아래 줄의 +n을 훑을 때 앞 팝오버가 오래 남는다 */
@@ -89,7 +108,7 @@ type Hover = "in" | "out" | null;
  * +n에 올려 연 것은 칩 묶음(팝오버 포함)을 떠나고 CHIP_POP_CLOSE_MS 뒤 닫히고, 누르거나 키보드로 연 것은 바깥 누르기 · Esc까지 남는다.
  * 팝오버는 열 때만 그린다(긴 문서의 줄마다 붙지 않게)
  */
-function ChipGroup({ chips, testId, t, head }: { chips: readonly Chip[]; testId: string; t: TFunc; head: ReactNode }) {
+function ChipGroup({ chips, testId, t, head, nodeHover }: { chips: readonly Chip[]; testId: string; t: TFunc; head: ReactNode; nodeHover: NodeHover | undefined }) {
   const [hover, setHover] = useState<Hover>(null);
   const [isPinned, setPinned] = useState(false);
   const [isFocused, setFocused] = useState(false);
@@ -143,8 +162,8 @@ function ChipGroup({ chips, testId, t, head }: { chips: readonly Chip[]; testId:
         <span ref={fitChipPop} className="asg-chip-pop" role="tooltip" data-testid={`${testId}-pop`} onClick={(event) => event.stopPropagation()}>
           {chips.map((chip, index) => (
             <span key={`${chip.tone}-${index}`} className="asg-chip-pop-row">
-              <StatusChip chip={chip} testId={`${testId}-pop-${index}`} t={t} withTip={false} />
-              <span>{formatChipTip(chip, t)}</span>
+              <StatusChip chip={chip} testId={`${testId}-pop-${index}`} t={t} withTip={false} nodeHover={nodeHover} />
+              <span>{chip.tone === "node" && nodeHover !== undefined ? nodeHover.tip : formatChipTip(chip, t)}</span>
             </span>
           ))}
         </span>

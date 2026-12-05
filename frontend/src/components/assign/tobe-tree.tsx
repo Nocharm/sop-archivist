@@ -3,11 +3,13 @@
 // 마디를 누르면 Send 탭의 "고른 섹션"이 되고, 두 번 누르면 Preview 탭이 열린다(사용자 결정 2026-12-05 D30 - 두 번 눌러 보내기는 없다, 보내기는 Enter · 단추).
 // 커서 묶음과 상관없는 마디는 흐리고(D11), 커서 묶음이 보낸 마디에는 하늘색 막대와 `← 7.2.1`, 추천 마디에는 차례 - 무엇이 그런지는 links(lib/link-lines.ts planTobeLinks).
 // 찾는 동안은 거름 보기(D15): 맞는 마디 + 위 마디(톤 다운) + 빠진 마디는 "⋯ n hidden"(누르면 그 자리만), 찾은 글은 형광 칠(D14) - 줄 계획은 buildTobeRows.
+// 호버 연결(D24): 마디 줄은 `data-hv`로 짚히고(hv2 - 받은 수 배지 툴팁은 "from 7.1 · 7.2.1"), 다른 판에서 짚은 섹션은 그려진 줄의 열쇠(linked)로 받아 점선 테를 두른다.
 "use client";
 
 import { ListTree, Search } from "lucide-react";
 import { Fragment, memo, useMemo, type CSSProperties } from "react";
 
+import { HoverEdge } from "@/components/assign/hover-edge";
 import { IconText } from "@/components/assign/icon-chip";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -27,6 +29,8 @@ import { useProgressiveList } from "@/lib/use-progressive-list";
 
 const ROW_HEIGHT = 29; // 더 붙이는 자리의 높이(px) - 마디 줄 하나(--row 28 + 테두리)
 const PAGE_SIZE = 120;
+const NO_ANCHORS: ReadonlySet<string> = new Set();
+const NO_FROM: ReadonlyMap<number, string> = new Map();
 
 interface TobeTreeProps {
   rows: readonly TobeRow[];
@@ -55,6 +59,10 @@ interface TobeTreeProps {
   onOpenGap?: (firstId: number) => void;
   /** 커서 묶음에 맞춘 보이기 - 흐림 · 보낸 곳 막대 · 추천 차례, 선의 끝 줄은 아직 붙이지 않은 구간이어도 그려 둔다 */
   links: TobeLinkView;
+  /** 다른 판에서 짚은 것과 이어진 줄의 열쇠(n · g · d - lib/hover-links.ts resolveLinkedAnchors) */
+  linked?: ReadonlySet<string>;
+  /** 섹션 → 거기로 간 As-is 번호(받은 수 배지 툴팁) */
+  fromKeys?: ReadonlyMap<number, string>;
   onPickNode: (nodeId: number) => void;
   /** 마디 줄을 두 번 눌렀다 - Preview 탭을 연다 */
   onOpenPreview: () => void;
@@ -64,7 +72,7 @@ interface TobeTreeProps {
 }
 
 /** memo - 커서를 옮기면 links만 바뀐다: 마디 줄(memo)은 흐림 · 막대 · 차례 · 가리킴이 바뀐 줄만 다시 그린다 */
-export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, counts, pickedNodeId, pointedNodeId = null, focusDocumentId = null, openNodes, foldedNodes, nDocuments, nSections, search = null, filtered = null, onOpenGap, links, onPickNode, onOpenPreview, onToggleNode, onFoldNode, onToggleDocument }: TobeTreeProps) {
+export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, counts, pickedNodeId, pointedNodeId = null, focusDocumentId = null, openNodes, foldedNodes, nDocuments, nSections, search = null, filtered = null, onOpenGap, links, linked = NO_ANCHORS, fromKeys = NO_FROM, onPickNode, onOpenPreview, onToggleNode, onFoldNode, onToggleDocument }: TobeTreeProps) {
   const { t } = useI18n();
   const tip = useDelegatedTip();
   const findNodeIndex = (nodeId: number | null) => (nodeId === null ? -1 : rows.findIndex((row) => row.type === "node" && row.info.node.id === nodeId));
@@ -84,7 +92,7 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
           tools={<TreeLinesSwitch testId="assign-tobe-lines" />}
         />
       </header>
-      <div className="asg-col-body" role="listbox" aria-label={t("assign.tobe.title")} tabIndex={0} data-testid="assign-tobe-list"
+      <div className="asg-col-body" role="listbox" aria-label={t("assign.tobe.title")} tabIndex={0} data-testid="assign-tobe-list" data-hv-pane="tobe"
         {...tip.handlers}
         onDoubleClick={(event) => {
           if (isRowDoubleClick(event.target, ".asg-node")) onOpenPreview();
@@ -103,15 +111,17 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
           row.type === "document" ? (
             <Fragment key={`d${row.document.id}`}>
               {index > 0 && <TreeGap />}
-              <TobeDocumentRow document={row.document} isOpen={row.isOpen} nMatches={row.nMatches} t={t} onToggle={onToggleDocument} />
+              <TobeDocumentRow document={row.document} isOpen={row.isOpen} nMatches={row.nMatches} isLinked={linked.has(`d${row.document.id}`)} t={t} onToggle={onToggleDocument} />
             </Fragment>
           ) : row.type === "gap" ? (
-            <TreeSkip key={`g${row.ids[0]}`} depth={row.depth} count={row.ids.length} testId={`assign-tobe-gap-${row.ids[0]}`} onOpen={() => onOpenGap?.(row.ids[0])} />
+            <TreeSkip key={`g${row.ids[0]}`} depth={row.depth} count={row.ids.length} isLinked={linked.has(`g${row.ids[0]}`)} testId={`assign-tobe-gap-${row.ids[0]}`} onOpen={() => onOpenGap?.(row.ids[0])} />
           ) : (
             <NodeRow
               key={row.info.node.id}
               info={row.info}
               count={counts.get(row.info.node.id) ?? 0}
+              from={fromKeys.get(row.info.node.id) ?? ""}
+              isLinked={linked.has(`n${row.info.node.id}`)}
               tone={row.tone}
               // 위 마디(톤 다운)는 칠하지 않는다 - 구조만 보인다
               search={row.kind === undefined ? null : search}
@@ -133,18 +143,20 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
         {list.hasMore && <LoadMoreBlock sentinelRef={list.sentinelRef} rowHeight={ROW_HEIGHT} testId="assign-tobe-more" />}
         {tip.node}
       </div>
+      <HoverEdge scroller='[data-testid="assign-tobe-list"]' links={linked} expected={linked.size} withSheet testId="assign-tobe-hover" />
     </section>
   );
 });
 
 /** nMatches - 찾는 동안 이 문서에서 맞은 섹션 수(0이면 머리를 흐린다) */
-const TobeDocumentRow = memo(function TobeDocumentRow({ document, isOpen, nMatches, t, onToggle }: { document: TobeDocument; isOpen: boolean; nMatches: number | undefined; t: TFunc; onToggle: (documentId: number) => void }) {
+const TobeDocumentRow = memo(function TobeDocumentRow({ document, isOpen, nMatches, isLinked, t, onToggle }: { document: TobeDocument; isOpen: boolean; nMatches: number | undefined; isLinked: boolean; t: TFunc; onToggle: (documentId: number) => void }) {
   return (
     <TreeDocHead
       as="button"
       aria-expanded={isOpen}
       data-testid={`assign-tobe-doc-${document.id}`}
       data-faded={nMatches === 0 ? "" : undefined}
+      data-linked={isLinked ? "" : undefined}
       onClick={() => onToggle(document.id)}
       toggle={<TreeChevron isOpen={isOpen} />}
       number={document.doc_no || t("assign.asis.noNumber")}
@@ -166,6 +178,10 @@ const TobeDocumentRow = memo(function TobeDocumentRow({ document, isOpen, nMatch
 interface NodeRowProps {
   info: NodeInfo;
   count: number;
+  /** 거기로 간 As-is 번호("7.1 · 7.2.1") - 받은 수 배지 툴팁(hv2) */
+  from: string;
+  /** 다른 판에서 짚은 것과 이어졌다(호버 연결) */
+  isLinked: boolean;
   /** 거름 보기의 톤 - ancestor는 톤 다운(구조만) */
   tone: FilterTone | undefined;
   /** 칠할 찾기 - 찾기에 맞은 섹션일 때만 */
@@ -189,7 +205,7 @@ interface NodeRowProps {
   onFold: (nodeId: number) => void;
 }
 
-const NodeRow = memo(function NodeRow({ info, count, tone, search, matchKind, isPicked, isPointed, isOff, followKey, suggestRank, isOpen, isFolded, t, onPick, onToggle, onFold }: NodeRowProps) {
+const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, search, matchKind, isPicked, isPointed, isOff, followKey, suggestRank, isOpen, isFolded, t, onPick, onToggle, onFold }: NodeRowProps) {
   const { node, depth } = info;
   const marks = search === null || matchKind === null ? null : markSearchFields([node.label, node.title], search, matchKind);
   return (
@@ -205,6 +221,8 @@ const NodeRow = memo(function NodeRow({ info, count, tone, search, matchKind, is
         data-pointed={isPointed ? "" : undefined}
         data-off={isOff ? "" : undefined}
         data-follow={followKey === null ? undefined : ""}
+        data-linked={isLinked ? "" : undefined}
+        data-hv={`n:${node.id}`}
         data-tone={tone}
         onClick={() => onPick(node.id)}
         // 찾는 동안(tone이 있다)은 섹션 접힘을 듣지 않는다 - 접기 단추를 두면 눌러도 화면은 그대로이고 접힘만 몰래 바뀐다
@@ -238,7 +256,7 @@ const NodeRow = memo(function NodeRow({ info, count, tone, search, matchKind, is
                 {suggestRank}
               </span>
             )}
-            <span className="asg-count" data-zero={count === 0 ? "" : undefined} data-tip={t("assign.tobe.count", { n: count })} data-testid={`assign-node-${node.id}-count`} tabIndex={-1}>
+            <span className="asg-count" data-zero={count === 0 ? "" : undefined} data-tip={from === "" ? t("assign.tobe.count", { n: count }) : t("assign.tobe.countFrom", { n: count, keys: from })} data-testid={`assign-node-${node.id}-count`} tabIndex={-1}>
               {count}
             </span>
           </>

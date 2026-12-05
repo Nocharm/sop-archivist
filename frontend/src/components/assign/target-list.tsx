@@ -44,11 +44,19 @@ export function TargetList({ rows, inherited, nodeIndex, canWrite, onRemove, onE
     );
   }
   return (
-    <ul className="grid gap-1.5" data-testid="assign-targets">
+    <ul className="grid gap-1.5" data-testid="assign-targets" data-hv-pane="send">
       {rows.map((row) => {
         const node = row.target_kind === "node" && row.target_node_id !== null ? nodeIndex.get(row.target_node_id)?.node : undefined;
         return (
-          <li key={row.id} className="asg-tcard hover-row" data-kind="sent" data-tone={row.target_kind} data-testid={`assign-target-${row.id}`}>
+          <li
+            key={row.id}
+            className="asg-tcard hover-row"
+            data-kind="sent"
+            data-tone={row.target_kind}
+            data-testid={`assign-target-${row.id}`}
+            // 호버 연결(hv3) - 보낸 곳 카드에 올리면 Tree의 그 섹션을 짚는다
+            data-hv={node === undefined ? undefined : `n:${row.target_node_id}`}
+          >
             <span className="asg-tcard-n" aria-hidden>
               <Check size={11} strokeWidth={3} />
             </span>

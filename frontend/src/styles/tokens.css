@@ -149,6 +149,8 @@
   --sel-bg: color-mix(in oklab, var(--accent) var(--sel-mix), var(--surface));
   --accent-tint: color-mix(in oklab, var(--accent) 9%, var(--surface));
   --accent-line: color-mix(in oklab, var(--accent) 28%, var(--surface));
+  /* 호버 연결(D24)의 아주 옅은 칠 - 줄 바탕 위에 얹는다(투명과 섞어 아래 바탕 · 커서 칠이 비친다). 시안 .lk rgba(31,85,150,.07) */
+  --link-tint: color-mix(in oklab, var(--accent) 7%, transparent);
   --accent-hover: color-mix(in oklab, var(--accent) 88%, var(--ink));
   /* 꺼진 주 버튼(.btn.pri:disabled, 위에 opacity .5) - 라이트는 켜진 색 그대로라 흐려지면 옅은 파랑이 된다. 다크는 아래에서 바꾼다 */
   --pri-off-fill: var(--accent);
@@ -215,6 +217,8 @@
   --ov-desk: oklch(.88 .004 255);
   --ov-paper: #FFFFFF;
   --ov-paint: color-mix(in oklab, var(--sheet-accent) 16%, var(--ov-paper));
+  /* 원본 종이의 호버 연결 칠 - 종이는 다크에서도 흰색이라 종이 accent로 */
+  --ov-link: color-mix(in oklab, var(--sheet-accent) 7%, transparent);
 }
 
 /* Tokens only change here. Screens never branch on the theme. Light gets reviewed first, and the toggle ships after it. */

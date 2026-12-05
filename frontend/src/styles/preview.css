@@ -9,7 +9,7 @@
   .asg-pv[data-mode="split"] > [data-side="tobe"] { flex: calc(1 - var(--pv-top, var(--pv-split, 0.5))) 1 0; }
 
   /* 판 하나: 머리 30px 아래 종이(시안 .pane · .pnh) */
-  .asg-pvpane { display: grid; grid-template-rows: 30px minmax(0, 1fr); min-width: 0; min-height: 0; }
+  .asg-pvpane { position: relative; display: grid; grid-template-rows: 30px minmax(0, 1fr); min-width: 0; min-height: 0; }
   .asg-pvpane > .ov { border-radius: 0; }
   .asg-pvpane-wait { display: grid; place-items: center; min-height: 0; overflow: auto; background: var(--ov-desk); }
   .asg-pvhead { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 6px 0 10px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink); }

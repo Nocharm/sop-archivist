@@ -57,3 +57,23 @@ describe("StatusChips +n popover", () => {
     expect(isOpen()).toBe(false);
   });
 });
+
+describe("StatusChips tooltips (hover links hv3 · hv7)", () => {
+  it("puts the to-do on No summary · Split · Deleted chips, the whole path and the section to point at on a sent-to chip", async () => {
+    const tips = { hv: "n:2,6", tip: "Sent to WI › Chapter 2 › 2.1" };
+    await act(async () => root.render(createElement(StatusChips, { chips: CHIPS, testId: "c", t: (key: string) => key, nodeHover: tips })));
+    expect(find("c")?.dataset.tip).toBe("assign.chip.tip.noSummary");
+    await act(async () => find("c-more")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    const node = host.querySelector<HTMLElement>('[data-testid^="c-pop-"][data-tone="node"]');
+    expect(node?.dataset.hv).toBe("n:2,6");
+    expect(find("c-pop")?.textContent).toContain(tips.tip);
+
+    for (const tone of ["split", "deleted"] as const) {
+      await act(async () => root.render(createElement(StatusChips, { chips: [{ ...base, tone, label: "" }], testId: "c", t: (key: string) => key })));
+      expect(find("c")?.dataset.tip).toBe(`assign.chip.tip.${tone}`);
+    }
+    await act(async () => root.render(createElement(StatusChips, { chips: [base], testId: "c", t: (key: string) => key, nodeHover: tips })));
+    expect(find("c")?.dataset.tip).toBe(tips.tip);
+    expect(find("c")?.dataset.hv).toBe("n:2,6");
+  });
+});

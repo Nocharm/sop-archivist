@@ -1,6 +1,6 @@
 // 원본 보기 - 원본 DOCX를 회색 책상 위 종이(인쇄 미리보기)로 그리고 고른 As-is 줄들의 문단(칸)을 칠해 따라간다(읽기만).
 // Assign의 원본 칸(components/assign/original-pane.tsx)과 Documents의 원본 창(components/documents/original-modal.tsx)이 함께 쓴다 - 창은 따라가지 않는다(follow 없음).
-// 그리기는 lib/use-original-render.ts(그림자 뿌리 안), 칠 · 굴림 · 배율 · 쪽 칩은 lib/use-original-follow.ts - 이 파일에는 이펙트가 없다.
+// 그리기는 lib/use-original-render.ts(그림자 뿌리 안), 칠 · 굴림 · 배율 · 쪽 칩은 lib/use-original-follow.ts, 호버 연결(짚기 자리 · 짚힌 문단 칠)은 lib/use-original-links.ts - 이 파일에는 이펙트가 없다.
 // 설계 v1 2026-11-27-original-view(`git show v1-final:docs/architecture/decisions.md`) §5.2~5.5 (D7~D10), v2는 docs/architecture/frontend.md 3절 "원본 보기"
 "use client";
 
@@ -15,6 +15,7 @@ import { pickFollowTarget } from "@/lib/original-page-model";
 import type { OriginalPlace } from "@/lib/original-place-model";
 import { saveBlob } from "@/lib/save-file";
 import { useOriginalFollow } from "@/lib/use-original-follow";
+import { useOriginalLinks } from "@/lib/use-original-links";
 import { useOriginalRender } from "@/lib/use-original-render";
 
 /** 따라가기 - 원본에서 찾을 줄들과 그 번호, 고른 줄들. 값은 모두 서버가 줄마다 보낸 것(/asis)이다 */
@@ -33,6 +34,8 @@ export interface OriginalViewProps {
   docId: number;
   /** 없으면 원본만 보인다(칠 · 따라가기 · 번호 없음 - Documents의 창) */
   follow?: OriginalFollow;
+  /** 호버로 짚힌 줄들(배정 화면) - 주면 문단이 짚기 자리가 되고 그 줄들의 문단을 점선 테로 칠한다 */
+  linked?: readonly number[];
   testId: string;
 }
 
@@ -40,12 +43,13 @@ const NO_PLACES: readonly OriginalPlace[] = [];
 const NO_NUMBERS: ReadonlyMap<number, string | null> = new Map();
 const NO_IDS: readonly number[] = [];
 
-export function OriginalView({ docId, follow, testId }: OriginalViewProps) {
+export function OriginalView({ docId, follow, linked, testId }: OriginalViewProps) {
   const { t } = useI18n();
   const { state, host, marks, pageCount, unnumbered, renderedDocId, drawn, retry } = useOriginalRender(docId, follow?.places ?? NO_PLACES, follow?.numbers ?? NO_NUMBERS);
   const scroller = useRef<HTMLDivElement | null>(null);
   const target = pickFollowTarget({ renderedDocId, docId, pickedIds: follow?.pickedIds ?? NO_IDS, marks });
   const { page } = useOriginalFollow({ host, scroller, target, repeating: follow?.repeating ?? false, renderedDocId, drawn, pageCount });
+  useOriginalLinks({ host, marks, renderedDocId, drawn, linkedIds: linked });
   const isBusy = state === "loading";
   const isReady = state === "ready";
   const isMissed = isReady && target !== null && target.marks.every((mark) => mark.id === "");

@@ -2,11 +2,13 @@
 // Result preview는 Export 미리보기 응답(GET …/export/preview)의 첫 시트를 Export와 같은 표(SheetPreview)로, 커서 묶음이 든 As-is 문서의 행만 보인다 -
 // 행은 서버가 지은 그대로이고 문서로 거르기 · 고른 행 칠하기만 화면이 한다. Match는 서버가 푼 대상(GroupState)을 묶음 차례로 편 표다(lib/bottom-sheet-model.ts).
 // 열어 둔 채 배정 글쇠(Enter · 1/2/3 · J/K)와 줄 누르기가 그대로 듣는다 - 창(aria-modal)이 아니고, 시트는 커서를 따라간다. 글쇠는 lib/use-bottom-sheet.ts.
+// 호버 연결(hv5): 행은 `data-hv`로 짚히고(그 묶음의 As-is 줄 · 원본 문단을 칠한다), As-is 줄에 올리면 그 묶음의 행이 linked로 칠해진다.
 "use client";
 
 import { Download, Loader2 } from "lucide-react";
 import { useMemo, useRef, useState, type PointerEvent } from "react";
 
+import { HoverEdge } from "@/components/assign/hover-edge";
 import { formatChipTip, StatusChip } from "@/components/assign/status-chip";
 import { SheetPreview } from "@/components/export/sheet-preview";
 import { LoadError } from "@/components/ui/load-error";
@@ -44,6 +46,7 @@ const TABS: readonly { id: SheetTab; labelKey: string; keyId: "sheet_result" | "
   { id: "match", labelKey: "assign.sheet.tabMatch", keyId: "sheet_match" },
 ];
 
+const NO_GROUPS: ReadonlySet<number> = new Set();
 const chipOf = (tone: ChipTone): Chip => ({ tone, label: "", more: 0, inherited: null, isPending: false });
 
 /** 보낸 곳의 To-be 문서가 지워진 까닭(D25) - 줄의 Target removed 칩과 같은 서버 값, 어느 문서를 언제 누가는 툴팁 */
@@ -73,9 +76,11 @@ interface BottomSheetProps {
   onMoveTo: (groupId: number) => void;
   /** Match 오른쪽 섹션 누르기 - To-be Tree가 그 마디를 골라 보인다 */
   onShowNode: (nodeId: number) => void;
+  /** 다른 판에서 짚은 것과 이어진 묶음(호버 연결) - 그 행을 칠한다 */
+  linked?: ReadonlySet<number>;
 }
 
-export function BottomSheet({ bundleId, revision, asis, entries, entryById, pick, groups, noSummary, nodeIndex, onMoveTo, onShowNode }: BottomSheetProps) {
+export function BottomSheet({ bundleId, revision, asis, entries, entryById, pick, groups, noSummary, nodeIndex, onMoveTo, onShowNode, linked = NO_GROUPS }: BottomSheetProps) {
   const { t } = useI18n();
   const { sheet: state, dispatch } = useBottomSheet();
   const [height, setHeight] = useState(readSheetHeight);
@@ -199,11 +204,11 @@ export function BottomSheet({ bundleId, revision, asis, entries, entryById, pick
           </button>
         )}
       </header>
-      <div className="bsh-body" data-tab={state.tab}>
+      <div className="bsh-body" data-tab={state.tab} data-hv-pane="sheet">
         {state.tab === "result" ? (
           shownSheet !== null ? (
             <>
-              <SheetPreview sheet={shownSheet} testId="assign-sheet-result" currentGroups={currentGroups} />
+              <SheetPreview sheet={shownSheet} testId="assign-sheet-result" currentGroups={currentGroups} linkedGroups={linked} />
               {firstSheet !== undefined && isSheetCut(firstSheet) && (
                 <p className="bsh-note" data-testid="assign-sheet-truncated">
                   {t("assign.sheet.truncated", { n: firstSheet.rows.length, total: firstSheet.total })}
@@ -220,9 +225,10 @@ export function BottomSheet({ bundleId, revision, asis, entries, entryById, pick
             </div>
           )
         ) : (
-          <MatchTable rows={matchRows} documentLabel={asisDocument === null ? "" : asisDocument.doc_no || asisDocument.title} currentGroups={currentGroups} t={t} onMoveTo={onMoveTo} onShowNode={onShowNode} />
+          <MatchTable rows={matchRows} documentLabel={asisDocument === null ? "" : asisDocument.doc_no || asisDocument.title} currentGroups={currentGroups} linked={linked} t={t} onMoveTo={onMoveTo} onShowNode={onShowNode} />
         )}
       </div>
+      <HoverEdge scroller={state.tab === "result" ? ".sv-frame" : ".bsh-body"} links={linked} testId="assign-sheet-hover" />
     </section>
   );
 }
@@ -231,13 +237,15 @@ interface MatchTableProps {
   rows: readonly MatchRow[];
   documentLabel: string;
   currentGroups: ReadonlySet<number>;
+  /** 호버로 짚힌 묶음 */
+  linked: ReadonlySet<number>;
   t: TFunc;
   onMoveTo: (groupId: number) => void;
   onShowNode: (nodeId: number) => void;
 }
 
 /** As-is 묶음 글 | → | 간 To-be 섹션 - 여러 곳으로 간 묶음은 오른쪽만 여러 행(왼쪽 칸은 rowSpan) */
-function MatchTable({ rows, documentLabel, currentGroups, t, onMoveTo, onShowNode }: MatchTableProps) {
+function MatchTable({ rows, documentLabel, currentGroups, linked, t, onMoveTo, onShowNode }: MatchTableProps) {
   if (rows.length === 0) {
     return (
       <p className="bsh-note" data-testid="assign-sheet-match-empty">
@@ -269,6 +277,8 @@ function MatchTable({ rows, documentLabel, currentGroups, t, onMoveTo, onShowNod
               <tr
                 key={`${row.groupId}-${at}`}
                 data-cur={isCurrent ? "" : undefined}
+                data-linked={linked.has(row.groupId) ? "" : undefined}
+                data-hv={`g:${row.groupId}`}
                 data-testid={at === 0 ? `assign-sheet-match-${row.groupId}` : `assign-sheet-match-${row.groupId}-${at}`}
                 onClick={() => onMoveTo(row.groupId)}
               >

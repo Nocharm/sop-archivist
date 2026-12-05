@@ -333,6 +333,9 @@ div.${OV_CLASS}-wrapper > section.${OV_CLASS} { background: var(--ov-paper); box
 p.${AUTONUM_CLASS}::before { content: none !important; }
 p.${AUTONUM_CLASS}[data-ov-num]::before { content: attr(data-ov-num) !important; }
 .is-ov-flash { animation: ov-flash 700ms var(--ease-exit) both; }
+/* 호버 연결(D24) - 다른 판에서 짚은 묶음의 문단은 점선 테 + 아주 옅은 칠(고른 칠과 다른 모양). 짚기 자리 문단은 누르면 커서가 그 묶음으로 */
+.is-ov-linked { outline: 1px dashed var(--sheet-accent); outline-offset: 1px; background-image: linear-gradient(var(--ov-link), var(--ov-link)); }
+[data-hv] { cursor: pointer; }
 @keyframes ov-flash { 0%, 30% { outline: 3px solid var(--sheet-accent); outline-offset: 9px; } 100% { outline: 3px solid transparent; outline-offset: 9px; } }
 .${UNRENDERABLE_CLASS} { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; overflow: hidden; vertical-align: middle; padding: 2px; border: 1px solid var(--sheet-line-thin); background: repeating-linear-gradient(45deg, transparent 0 6px, var(--sheet-rail) 6px 8px); color: var(--sheet-ink); font: 600 10px / 1.2 var(--font-ui); text-align: center; white-space: normal; }
 @media (prefers-reduced-motion: reduce) { .is-ov-flash { animation: none; } }

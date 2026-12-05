@@ -5,6 +5,7 @@
 // 같은 쓰기 줄에 서서 나간다(components/assign/asis-edit-tools.tsx) - Ctrl+Z는 이 화면에서 마지막으로 한 쓰기(매핑 저장이든 손질이든)를 되돌린다.
 // 오른쪽 칸(components/assign/right-column.tsx)은 탭 Send(S) · Preview(O)와 아래에 붙은 판단 단추다. Preview는 위 As-is 원본(커서 묶음을 칠해 따라간다) / 아래 To-be 판이고
 // (components/assign/preview-split.tsx), 탭 · 떠 있는 창 · 2240px부터 옆 칸 가운데 한 자리에만 붙는다 - 탭 · 보기 · 자리 상태는 lib/use-assign-preview.ts.
+// 호버 연결(D24, hv1~hv8)은 판 전체에 듣는 곳 하나(lib/use-hover-links.ts) - 판마다 짚힌 id 집합만 내려보낸다.
 "use client";
 
 import { Files } from "lucide-react";
@@ -98,6 +99,7 @@ import { useAssignPreview } from "@/lib/use-assign-preview";
 import { useAssignQueue } from "@/lib/use-assign-queue";
 import { useKeyHandler } from "@/lib/use-key-handler";
 import { useLatestCallback } from "@/lib/use-latest-callback";
+import { useHoverLinks } from "@/lib/use-hover-links";
 import { useTobeLinks } from "@/lib/use-link-lines";
 import { useTreeSearch } from "@/lib/use-tree-search";
 import { useLeaveGuard } from "@/lib/leave-guard";
@@ -202,6 +204,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   // 글쇠를 꾹 눌러 옮기는 중인가 - 원본이 움직임 없이 바로 따라간다
   const [repeating, setRepeating] = useState(false);
   const help = useHelpPrefs("assign");
+  // 호버 연결이 듣는 판(.asg-board)
+  const [board, setBoard] = useState<HTMLDivElement | null>(null);
   const phrases = useLoaded((signal) => listJustificationPhrases(signal), String(phrasesVersion));
 
   const queue = useAssignQueue(bundleId, {
@@ -320,6 +324,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     setPick(pickGroup(groupId));
     setScrollTo(scrollToGroup(groupId));
   }
+
+  // 호버 연결(D24) - 짚은 것과 이어진 곳. 원본 종이의 문단을 누르면 커서가 그 묶음으로(hv6)
+  const hover = useHoverLinks({ root: board, groups: view.groups, entries, nodeIndex, tobeShown, onPaperPick: moveTo });
 
   // 행(memo)에 내려가는 처리기는 늘 같은 함수다 - 커서를 옮길 때 바뀐 행만 다시 그린다
   const handleGroupClick = useLatestCallback((groupId: number, mods: ClickMods) => {
@@ -599,7 +606,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     <PreviewSplit
       mode={preview.mode}
       split={preview.split}
-      asis={<OriginalPane subject={originalSubject} point={cursorKey} repeating={repeating} isSingle={preview.mode === "asis"} onToggle={() => preview.setMode(preview.mode === "asis" ? "split" : "asis")} />}
+      asis={<OriginalPane subject={originalSubject} point={cursorKey} repeating={repeating} isSingle={preview.mode === "asis"} onToggle={() => preview.setMode(preview.mode === "asis" ? "split" : "asis")} linked={hover.links.paper} />}
       tobe={
         <TobePreviewPane
           target={readTobePreviewTarget(cursorState, pointedNodeId, nodeIndex, pickedForSubject ? pickedNodeId : null)}
@@ -613,6 +620,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
 
   return (
     <div
+      ref={setBoard}
       className="asg-board"
       data-testid="assign-board"
       onClick={(event) => {
@@ -693,8 +701,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               onWithHidden={asisEdit.setWithHidden}
               renderEditItems={canWrite ? edit.renderMenuItems : undefined}
               onBreak={handleBreak}
+              linked={hover.links.asis}
             />
-            <LinkGutter view={links} readHoverEnds={readHoverEnds} humanPointedId={pointedCandidate?.node_id ?? null} />
+            <LinkGutter view={links} readHoverEnds={readHoverEnds} hoverGroupId={hover.links.hoverGroupId} humanPointedId={pointedCandidate?.node_id ?? null} />
             <TobeTree
               rows={tobeRows}
               hasDocuments={tobe.length > 0}
@@ -711,6 +720,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               filtered={search.tobeCount}
               onOpenGap={handleOpenTobeGap}
               links={links}
+              linked={hover.anchors}
+              fromKeys={hover.fromKeys}
               onPickNode={handlePickNode}
               onOpenPreview={handleOpenTobePreview}
               onToggleNode={handleToggleNode}
@@ -799,6 +810,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         nodeIndex={nodeIndex}
         onMoveTo={moveTo}
         onShowNode={handleShowNode}
+        linked={hover.links.sheet}
       />
       {edit.dialogs}
       {iconsChanged !== null && bundle && (
