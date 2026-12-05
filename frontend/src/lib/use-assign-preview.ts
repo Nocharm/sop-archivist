@@ -1,0 +1,134 @@
+// 배정 화면 오른쪽 칸의 탭과 Preview의 상태를 한곳에 - 고른 탭(Send · Preview), 보기(위아래 · As-is만 · To-be만), 서는 자리(탭 · 떠 있는 창 · 2240px부터 옆 칸),
+// 처음 보일 때 붙이기(숨긴 칸에서는 원본의 쪽 나누기가 잴 것이 없다). 판정은 lib/preview-model.ts, 기억은 lib/preview-layout.ts · lib/assign-layout.ts(접힘).
+// 원본 그리개는 늘 한 자리에만 붙는다 - 화면(assign-board)은 dock이 가리키는 한 곳에만 Preview를 그리고, 자리를 옮기면 그려 둔 원본을 옮겨 붙인다(lib/use-original-render.ts keptRenders).
+"use client";
+
+import { useState } from "react";
+
+import { readAssignLayout, setRightFolded, useAssignLayout } from "@/lib/assign-layout";
+import { readPreviewLayout, setPreviewDock, setPreviewFloat, usePreviewLayout } from "@/lib/preview-layout";
+import {
+  canDockSide,
+  clampFloatRect,
+  cyclePreviewMode,
+  isPreviewShown,
+  placeFloatStart,
+  readShownDock,
+  readShownTab,
+  type FloatRect,
+  type PreviewDock,
+  type PreviewMode,
+  type RightTab,
+} from "@/lib/preview-model";
+import { useWindowSize } from "@/lib/use-window-size";
+
+export interface AssignPreview {
+  /** 오른쪽 칸이 보일 탭 - Preview가 떠 있거나 옆 칸이면 Send */
+  tab: RightTab;
+  mode: PreviewMode;
+  /** 지금 서는 자리(옆 칸을 골랐어도 2240px 아래면 tab) */
+  dock: PreviewDock;
+  /** 창이 옆 칸을 둘 만큼 넓다(2240px부터) */
+  canSide: boolean;
+  /** 한 번이라도 보였다 - 그 뒤로는 붙여 둔다(탭에서는 숨겨서) */
+  isMounted: boolean;
+  /** As-is 판의 몫 */
+  split: number;
+  /** 떠 있는 창의 자리 · 크기 - 창 안으로 맞춘 값 */
+  float: FloatRect;
+  openTab: (tab: RightTab) => void;
+  /** O - 보이면 보기를 바꾸고(위아래 → As-is만 → To-be만), 아니면 Preview 탭을 연다(접힌 칸은 편다) */
+  pressPreviewKey: () => void;
+  /** Tree 줄 두 번 누르기 - 그 문서만 크게(D30) */
+  showOnly: (side: "asis" | "tobe") => void;
+  setMode: (mode: PreviewMode) => void;
+  /** ⧉ - 떠 있으면 탭으로, 아니면 띄운다(오른쪽 칸은 Send) */
+  toggleFloat: () => void;
+  /** ▥ - 옆 칸이면 탭으로, 아니면 옆 칸(2240px부터) */
+  toggleSide: () => void;
+  /** 떠 있는 창의 × - Preview를 닫는다(오른쪽 칸은 Send 그대로) */
+  closeFloat: () => void;
+}
+
+/** 글쇠 · 두 번 누르기로 연 Preview는 접힌 칸에서 보이지 않는다 - 칸을 편다 */
+function unfoldRight(): void {
+  if (readAssignLayout().rightFolded) setRightFolded(false);
+}
+
+/** 처음 띄울 때의 자리 - 배정 화면과 오른쪽 칸을 그 자리에서 잰다(이벤트 처리기에서만 부른다) */
+function measureFloatStart(view: { w: number; h: number }): FloatRect {
+  const board = document.querySelector('[data-testid="assign-board"]')?.getBoundingClientRect();
+  const panel = document.querySelector('[data-testid="assign-panel"]')?.getBoundingClientRect();
+  return placeFloatStart(board ?? { left: 0, top: 0, width: 0, height: 0 }, panel?.left ?? 0, view);
+}
+
+export function useAssignPreview(): AssignPreview {
+  const [rawTab, setTab] = useState<RightTab>("send");
+  const [mode, setMode] = useState<PreviewMode>("split");
+  const [isMounted, setMounted] = useState(false);
+  const layout = usePreviewLayout();
+  const view = useWindowSize();
+  const isFolded = useAssignLayout().rightFolded;
+  const dock = readShownDock(layout.dock, view.w);
+  const tab = readShownTab(rawTab, dock);
+  const isShown = isPreviewShown(dock, tab, isFolded);
+  // 렌더 중 상태 맞추기 - 처음 보이는 그림에서 붙인다
+  if (isShown && !isMounted) setMounted(true);
+
+  function openTab(next: RightTab) {
+    // 떠 있는 Preview의 탭을 누르면 탭으로 돌아온다(시안 3-5 - 떠 있는 동안 탭 아이콘에 ⧉ 표시)
+    if (next === "preview" && readPreviewLayout().dock === "float") setPreviewDock("tab");
+    setTab(next);
+  }
+
+  return {
+    tab,
+    mode,
+    dock,
+    canSide: canDockSide(view.w),
+    isMounted,
+    split: layout.split,
+    float: clampFloatRect(layout.float ?? placeFloatStart({ left: 0, top: 0, width: 0, height: 0 }, 0, view), view),
+    openTab,
+    pressPreviewKey() {
+      if (isShown) {
+        setMode(cyclePreviewMode);
+        return;
+      }
+      openTab("preview");
+      unfoldRight();
+    },
+    showOnly(side) {
+      setMode(side);
+      if (dock !== "tab") return;
+      setTab("preview");
+      unfoldRight();
+    },
+    setMode,
+    toggleFloat() {
+      if (dock === "float") {
+        setPreviewDock("tab");
+        setTab("preview");
+        unfoldRight();
+        return;
+      }
+      if (layout.float === null) setPreviewFloat(measureFloatStart(view));
+      setPreviewDock("float");
+      setTab("send");
+    },
+    toggleSide() {
+      if (dock === "side") {
+        setPreviewDock("tab");
+        setTab("preview");
+        return;
+      }
+      if (!canDockSide(view.w)) return;
+      setPreviewDock("side");
+      setTab("send");
+    },
+    closeFloat() {
+      setPreviewDock("tab");
+      setTab("send");
+    },
+  };
+}
