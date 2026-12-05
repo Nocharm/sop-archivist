@@ -267,6 +267,9 @@ export async function run() {
       await page.mouse.move(split.x + split.width / 2, split.y + 200);
       await page.mouse.down();
       await page.mouse.move(split.x + split.width / 2 - 80, split.y + 200, { steps: 4 });
+      // 저장된 폭이 없어도 끄는 동안 경계가 포인터를 따라온다(놓을 때에야 튀지 않는다)
+      const [midWidth, midSplit] = [await panelWidth(), await getBox(page, "assign-split")];
+      check("the border follows the pointer while it is dragged", Math.abs(midWidth - before - 80) <= 2 && Math.abs(midSplit.x - (split.x - 80)) <= 2, `${before} -> ${midWidth}, border x ${split.x} -> ${midSplit.x}`);
       await page.mouse.up();
       const dragged = await panelWidth();
       check("dragging the border 80px to the left widens the right column and is remembered", Math.abs(dragged - before - 80) <= 2 && Math.abs(Number(await readStored("sopa.assign.rightWidth")) - dragged) <= 1, `${before} -> ${dragged}`);
