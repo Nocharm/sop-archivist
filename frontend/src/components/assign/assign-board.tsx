@@ -321,7 +321,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const cursorCandidates = cursorGroupId !== null && headEntry?.group.id === cursorGroupId ? candidates : NO_CANDIDATES;
   const isSearching = search.query !== null;
   // 내용을 펼친 묶음에서는 자기 대상을 가진 줄에서 선이 나간다(P8 link-lines.listSentOrigins)
-  const links = useTobeLinks({ cursorGroupId, cursorKey, state: cursorState, candidates: cursorCandidates, pickedNodeId, enterNodeId: enterTarget?.nodeId ?? null, index: nodeIndex, shown: tobeShown, isSearching, openGroups });
+  const links = useTobeLinks({ cursorGroupId, cursorKey, state: cursorState, candidates: cursorCandidates, pickedNodeId, enterNodeId: enterTarget?.nodeId ?? null, enterLines: pick.lines, index: nodeIndex, shown: tobeShown, isSearching, openGroups });
   // 고른 줄이 하위 항목이면 그 조상 줄에 한 단계 낮은 선택 톤(P5) - As-is는 커서 묶음(그 안 줄을 골랐으면 커서 묶음 자신도 - P8), To-be는 나무에서 고른 마디.
   // 판정은 tree-model.listSelectedAncestors · listAsisSelectedAncestors 하나(깊이만큼 위로 걷는 값싼 계산 - 행은 참거짓만 받아 바뀐 줄만 다시 그린다)
   const asisAncestors = listAsisSelectedAncestors(cursorGroupId, pick.lines, (id) => asisShape.parentOf.get(id));

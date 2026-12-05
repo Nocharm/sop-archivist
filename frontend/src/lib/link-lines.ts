@@ -244,6 +244,8 @@ export interface TobeLinkInput {
    * 이미 보낸 곳이면 저장 선 하나로 둔다(사용자 요청 2026-12-06)
    */
   enterNodeId?: number | null;
+  /** Enter 선이 나가는 줄 - 묶음 안 줄을 골랐으면 그 줄들(Enter가 그 줄만 보낸다 - P8과 같은 시작 줄), 아니면 묶음 줄 하나. 줄이 그려지지 않았으면 planLinkPaint가 묶음 줄로 옮긴다 */
+  enterLines?: readonly number[];
   index: NodeIndex;
   shown: TobeShown;
   /** 어느 Tree에서든 찾는 중 - 흐림을 쉰다 */
@@ -253,6 +255,7 @@ export interface TobeLinkInput {
 }
 
 const NO_OPEN_GROUPS: ReadonlySet<number> = new Set();
+const NO_LINES: readonly number[] = [];
 
 export const NO_LINKS: TobeLinkView = { cursorGroupId: null, cursorKey: "", sent: new Set(), suggestRank: new Map(), bright: null, ends: [], follow: null };
 
@@ -261,7 +264,7 @@ export const NO_LINKS: TobeLinkView = { cursorGroupId: null, cursorKey: "", sent
  * 보낸 곳도 추천도 없으면(안 보낸 묶음에 추천이 꺼졌거나 · 못 받았거나 · 받는 중) 흐리지 않는다 - 추천 없이도 Tree가 그대로 쓰여야 한다(G16).
  * D13: 선은 커서 묶음 → 보낸 곳 · Enter가 보낼 곳 · 추천(보낸 곳과 겹치는 것은 저장 선 하나, Enter 선과 겹치는 추천은 Enter 선 하나)
  */
-export function planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, enterNodeId = null, index, shown, isSearching = false, openGroups = NO_OPEN_GROUPS }: TobeLinkInput): TobeLinkView {
+export function planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, enterNodeId = null, enterLines = NO_LINES, index, shown, isSearching = false, openGroups = NO_OPEN_GROUPS }: TobeLinkInput): TobeLinkView {
   if (cursorGroupId === null) return NO_LINKS;
   const sentIds = listSentNodeIds(state);
   const suggested = candidates.slice(0, SUGGEST_LINKS).map((candidate) => candidate.node_id);
@@ -284,7 +287,16 @@ export function planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pic
     reached.set(getAnchorKey(anchor), new Set([getAsisAnchorKey(group)]));
     ends.push({ kind, groupId: cursorGroupId, origin: group, anchor, depth: readAnchorDepth(anchor, index) });
   };
-  if (enterNodeId !== null) addGroupEnd("next", enterNodeId);
+  if (enterNodeId !== null && enterLines.length === 0) addGroupEnd("next", enterNodeId);
+  if (enterNodeId !== null && enterLines.length > 0 && !sentIds.includes(enterNodeId)) {
+    // 줄을 골랐으면 Enter 선은 고른 줄마다 - 보내지는 것이 그 줄들이다(P8 시작 줄 규칙과 같다)
+    const anchor = findTobeAnchor(enterNodeId, index, shown);
+    if (anchor !== null) {
+      const origins = enterLines.map((id): AsisAnchor => ({ kind: "line", id }));
+      reached.set(getAnchorKey(anchor), new Set(origins.map(getAsisAnchorKey)));
+      for (const origin of origins) ends.push({ kind: "next", groupId: cursorGroupId, origin, anchor, depth: readAnchorDepth(anchor, index) });
+    }
+  }
   for (const nodeId of suggested) addGroupEnd("sug", nodeId);
   const follow = ends[0]?.anchor ?? null;
   return { cursorGroupId, cursorKey, sent: new Set(sentIds), suggestRank, bright, ends, follow };
