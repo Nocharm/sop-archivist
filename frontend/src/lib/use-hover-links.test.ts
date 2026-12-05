@@ -27,6 +27,9 @@ const readSeen = (): HoverSource | null => {
   return raw === "" ? null : (JSON.parse(raw) as HoverSource);
 };
 
+/** 지워진 초점 요소의 focusout을 막는다 - 그런 브라우저에서도 짚기가 풀리는지 본다 */
+const stopFocusOut = (event: Event) => event.stopImmediatePropagation();
+
 const wait = (ms: number) => act(async () => vi.advanceTimersByTime(ms));
 const over = (el: Element) => act(async () => el.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, composed: true })));
 
@@ -51,6 +54,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  board.removeEventListener("focusout", stopFocusOut, true);
   await act(async () => root.unmount());
   host.remove();
   board.remove();
@@ -99,6 +103,19 @@ describe("useHoverSource", () => {
     // 마우스로 누른 단추의 초점은 짚기가 아니다
     keyboard.on = false;
     await act(async () => card.focus());
+    await wait(HOVER_DWELL_MS);
+    expect(readSeen()).toBeNull();
+  });
+
+  it("lets go of a focused card that is taken off the page, even with no focusout", async () => {
+    const card = board.querySelector<HTMLButtonElement>("#card")!;
+    await act(async () => card.focus());
+    await wait(HOVER_DWELL_MS);
+    expect(readSeen()).toEqual({ pane: "send", kind: "n", ids: [3] });
+    // 보낸 뒤 카드가 사라진다 - 브라우저가 focusout을 보내지 않는 경우를 흉내 낸다
+    board.removeEventListener("focusout", stopFocusOut, true);
+    board.addEventListener("focusout", stopFocusOut, true);
+    await act(async () => card.closest("li")!.remove());
     await wait(HOVER_DWELL_MS);
     expect(readSeen()).toBeNull();
   });

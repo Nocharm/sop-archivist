@@ -56,7 +56,19 @@ export function useHoverSource(root: HTMLElement | null, onPaperPick?: (lineId: 
     let timer: number | null = null;
     let pointed: HoverSource | null = null;
     let focused: HoverSource | null = null;
+    // 키보드 초점이 간 요소 - 그 요소가 지워지면(보낸 뒤 사라진 카드) focusout이 오지 않으니 바뀐 DOM에서 직접 확인한다
+    let focusedEl: Element | null = null;
     let pending: HoverSource | null = null;
+    const lost = new MutationObserver(() => {
+      if (focusedEl !== null && focusedEl.isConnected && document.activeElement === focusedEl) return;
+      dropFocus();
+      settle();
+    });
+    const dropFocus = () => {
+      focused = null;
+      focusedEl = null;
+      lost.disconnect();
+    };
     const settle = () => {
       const next = pointed ?? focused;
       // 같은 줄 안에서 칸 · 칩 사이를 움직이면 재던 시간을 다시 시작하지 않는다
@@ -79,11 +91,17 @@ export function useHoverSource(root: HTMLElement | null, onPaperPick?: (lineId: 
     };
     // 마우스로 누른 단추의 초점은 짚기가 아니다 - 키보드로 간 초점(:focus-visible)만
     const focusIn = (event: FocusEvent) => {
-      focused = event.target instanceof Element && hasKeyboardFocus(event.target) ? read(event) : null;
+      dropFocus();
+      const target = event.target;
+      focused = target instanceof Element && hasKeyboardFocus(target) ? read(event) : null;
+      if (focused !== null && target instanceof Element) {
+        focusedEl = target;
+        lost.observe(root, { childList: true, subtree: true });
+      }
       settle();
     };
     const focusOut = () => {
-      focused = null;
+      dropFocus();
       settle();
     };
     const click = (event: MouseEvent) => {
@@ -101,6 +119,7 @@ export function useHoverSource(root: HTMLElement | null, onPaperPick?: (lineId: 
       root.removeEventListener("focusin", focusIn);
       root.removeEventListener("focusout", focusOut);
       root.removeEventListener("click", click);
+      lost.disconnect();
       if (timer !== null) window.clearTimeout(timer);
     };
   }, [root, pickPaper]);
