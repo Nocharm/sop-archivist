@@ -541,8 +541,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         unfoldRight();
         break;
       case "tab_preview":
-        // O - 보이면 보기를 바꾸고(위아래 → As-is만 → To-be만), 아니면 Preview 탭을 연다
-        preview.pressPreviewKey();
+        // O - 보이면 보기를 바꾸고(위아래 → As-is만 → To-be만), 아니면 Preview 탭을 연다. 누르고 있어도 한 번만(되풀이로 보기가 빙빙 돌지 않게)
+        if (!event.repeat) preview.pressPreviewKey();
         break;
       case "fold_right":
         if (!event.repeat) setRightFolded(!readAssignLayout().rightFolded);

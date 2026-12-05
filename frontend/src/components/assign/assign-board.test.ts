@@ -1092,6 +1092,10 @@ describe("assign board - Preview (D21)", () => {
     await click("assign-preview-mode-tobe");
     expect(mode()).toBe("tobe");
 
+    await press("KeyO", "o", { repeat: true }); // 꾹 누른 되풀이는 무시한다
+    await press("KeyO", "o", { repeat: true });
+    expect(mode()).toBe("tobe");
+
     await press("KeyS", "s");
     await press("KeyO", "o"); // 숨어 있으면 O는 여는 것이다 - 보기는 그대로
     expect(mode()).toBe("tobe");
