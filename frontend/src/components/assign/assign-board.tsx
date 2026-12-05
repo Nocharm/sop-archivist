@@ -3,8 +3,8 @@
 // 것만 응답 전에 먼저 보인다: 보낸 대상의 칩과 커서 이동(K2). 쓰기는 한 줄로 서서 나가고(lib/use-assign-queue.ts), 다른 사람이 먼저 고쳤으면
 // 다시 읽은 뒤 이어 보낸다(K1). 글쇠는 표 하나(lib/assign-keys.ts)가 정한다. As-is 손질(묶음 우회 도구 · 줄 다듬기 · 표 읽기)은 왼쪽 칸 메뉴에서
 // 같은 쓰기 줄에 서서 나간다(components/assign/asis-edit-tools.tsx) - Ctrl+Z는 이 화면에서 마지막으로 한 쓰기(매핑 저장이든 손질이든)를 되돌린다.
-// 오른쪽 칸(components/assign/right-column.tsx)은 탭 Send(S) · Preview(O)와 아래에 붙은 판단 단추다. Preview는 커서 묶음의 As-is 원본을 종이 모양으로 보이고 고른 묶음 · 줄을 칠해
-// 따라간다(components/assign/original-pane.tsx) - 처음 열 때 붙이고 다른 탭에서는 숨겨 둔다.
+// 오른쪽 칸(components/assign/right-column.tsx)은 탭 Send(S) · Preview(O)와 아래에 붙은 판단 단추다. Preview는 위 As-is 원본(커서 묶음을 칠해 따라간다) / 아래 To-be 판이고
+// (components/assign/preview-split.tsx), 탭 · 떠 있는 창 · 2240px부터 옆 칸 가운데 한 자리에만 붙는다 - 탭 · 보기 · 자리 상태는 lib/use-assign-preview.ts.
 "use client";
 
 import { Files } from "lucide-react";
@@ -21,9 +21,15 @@ import { BottomSheet } from "@/components/assign/bottom-sheet";
 import { IconsNotice } from "@/components/assign/icons-notice";
 import { LinkGutter } from "@/components/assign/link-gutter";
 import { OriginalPane } from "@/components/assign/original-pane";
+import { PreviewFloat } from "@/components/assign/preview-float";
+import { PreviewModeSwitch } from "@/components/assign/preview-mode-switch";
+import { PreviewSide } from "@/components/assign/preview-side";
+import { PreviewSplit } from "@/components/assign/preview-split";
+import { PreviewTools } from "@/components/assign/preview-tools";
 import { ProgressStrip } from "@/components/assign/progress-strip";
-import { RightColumn, type RightTab } from "@/components/assign/right-column";
+import { RightColumn } from "@/components/assign/right-column";
 import type { SourceAction } from "@/components/assign/source-menu";
+import { TobePreviewPane } from "@/components/assign/tobe-preview-pane";
 import { TobeTree } from "@/components/assign/tobe-tree";
 import { TreeSearchBar } from "@/components/assign/tree-search-bar";
 import { UnchangedBox } from "@/components/assign/unchanged-box";
@@ -86,8 +92,10 @@ import { useBundle } from "@/lib/bundle-store";
 import { setHelpOpen, useHelpPrefs } from "@/lib/help-prefs";
 import { useI18n } from "@/lib/i18n";
 import { navigate } from "@/lib/nav-buffer";
+import { readTobePreviewTarget } from "@/lib/preview-model";
 import { getStageHref } from "@/lib/stages";
 import { useAssignData, type AssignData, type AssignDataState } from "@/lib/use-assign-data";
+import { useAssignPreview } from "@/lib/use-assign-preview";
 import { useAssignQueue } from "@/lib/use-assign-queue";
 import { useKeyHandler } from "@/lib/use-key-handler";
 import { useLatestCallback } from "@/lib/use-latest-callback";
@@ -191,9 +199,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [leaveHref, setLeaveHref] = useState<string | null>(null);
   // 아이콘 판 창 - null이면 닫힘, 열린 동안 이름을 저장했으면 true(닫을 때 줄 칩을 다시 읽는다)
   const [iconsChanged, setIconsChanged] = useState<boolean | null>(null);
-  // 오른쪽 칸의 탭. Preview는 한 번이라도 열었을 때 붙인다 - 처음 보일 때 붙이고(숨긴 칸에서는 쪽 나누기가 잴 것이 없다) 그 뒤로는 숨겨 그린 원본을 둔다
-  const [rightTab, setRightTab] = useState<RightTab>("send");
-  const [previewMounted, setPreviewMounted] = useState(false);
+  // 오른쪽 칸의 탭과 Preview(보기 · 자리) - 처음 보일 때 붙이고(숨긴 칸에서는 쪽 나누기가 잴 것이 없다) 그 뒤로는 그린 원본을 둔다
+  const preview = useAssignPreview();
   // 글쇠를 꾹 눌러 옮기는 중인가 - 원본이 움직임 없이 바로 따라간다
   const [repeating, setRepeating] = useState(false);
   const help = useHelpPrefs("assign");
@@ -279,12 +286,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const isSearching = asisQuery.trim() !== "" || tobeQuery.trim() !== "";
   const links = useTobeLinks({ cursorGroupId, cursorKey, state: cursorState, candidates: cursorCandidates, pickedNodeId, pointedNodeId: pointedCandidate?.node_id ?? null, index: nodeIndex, shown: tobeShown, isSearching });
   const readHoverEnds = (groupId: number | null) => listHoverEnds(groupId, links, groupId === null ? undefined : view.groups.get(groupId), nodeIndex, tobeShown);
-  const originalSubject = previewMounted ? readOriginalPick(pick, entryById) : null;
-
-  function openTab(tab: RightTab) {
-    if (tab === "preview") setPreviewMounted(true);
-    setRightTab(tab);
-  }
+  const originalSubject = preview.isMounted ? readOriginalPick(pick, entryById) : null;
 
   /** 글쇠로 연 탭 · 도움말은 접힌 칸에서 보이지 않는다 - 칸을 편다 */
   function unfoldRight() {
@@ -449,11 +451,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     setScrollTo({ selector: `[data-testid="assign-node-${nodeId}"]`, block: "start" });
   });
 
-  // Tree의 줄을 두 번 눌렀다 - 첫 누르기가 고른 것을 Preview 탭에서 본다(D30: 두 번 눌러 보내기는 없다)
-  const handleOpenPreview = useLatestCallback(() => {
-    openTab("preview");
-    unfoldRight();
-  });
+  // Tree의 줄을 두 번 눌렀다 - 첫 누르기가 고른 것을 Preview에서 그 문서만 크게 본다(D30: 두 번 눌러 보내기는 없다, As-is 줄이면 As-is만 · To-be 마디면 To-be만)
+  const handleOpenAsisPreview = useLatestCallback(() => preview.showOnly("asis"));
+  const handleOpenTobePreview = useLatestCallback(() => preview.showOnly("tobe"));
 
   useKeyHandler((event) => {
     if (event.defaultPrevented || isTypingTarget(event.target)) return;
@@ -537,9 +537,12 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         document.querySelector<HTMLInputElement>('[data-testid="assign-tobe-search"]')?.focus();
         break;
       case "tab_send":
-      case "tab_preview":
-        openTab(hit.id === "tab_send" ? "send" : "preview");
+        preview.openTab("send");
         unfoldRight();
+        break;
+      case "tab_preview":
+        // O - 보이면 보기를 바꾸고(위아래 → As-is만 → To-be만), 아니면 Preview 탭을 연다
+        preview.pressPreviewKey();
         break;
       case "fold_right":
         if (!event.repeat) setRightFolded(!readAssignLayout().rightFolded);
@@ -567,6 +570,24 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     };
   }
   const singleSource = sources.length === 1 ? sources[0] : null;
+  // Preview(D21) - 한 번 보인 뒤로 붙여 두고, 서는 자리(오른쪽 칸 탭 · 떠 있는 창 · 옆 칸) 한 곳에만 그린다. 보기 고르기 · 도구도 그 자리 하나에만 선다
+  const previewModes = <PreviewModeSwitch mode={preview.mode} onMode={preview.setMode} />;
+  const previewTools = <PreviewTools dock={preview.dock} canSide={preview.canSide} onFloat={preview.toggleFloat} onSide={preview.toggleSide} />;
+  const previewBody = preview.isMounted ? (
+    <PreviewSplit
+      mode={preview.mode}
+      split={preview.split}
+      asis={<OriginalPane subject={originalSubject} point={cursorKey} repeating={repeating} isSingle={preview.mode === "asis"} onToggle={() => preview.setMode(preview.mode === "asis" ? "split" : "asis")} />}
+      tobe={
+        <TobePreviewPane
+          target={readTobePreviewTarget(cursorState, pointedNodeId, nodeIndex)}
+          fromKey={cursorKey}
+          isSingle={preview.mode === "tobe"}
+          onToggle={() => preview.setMode(preview.mode === "tobe" ? "split" : "tobe")}
+        />
+      }
+    />
+  ) : null;
 
   return (
     <div
@@ -600,6 +621,13 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         }
       />
       <AssignColumns
+        side={
+          preview.dock === "side" && previewBody !== null ? (
+            <PreviewSide modes={previewModes} tools={previewTools}>
+              {previewBody}
+            </PreviewSide>
+          ) : undefined
+        }
         trees={
           <div className="asg-trees">
             <TreeSearchBar asisQuery={asisQuery} tobeQuery={tobeQuery} onAsisQuery={setAsisQuery} onTobeQuery={setTobeQuery} />
@@ -621,7 +649,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               hasNode={pickedNodeId !== null}
               onGroupClick={handleGroupClick}
               onLineClick={handleLineClick}
-              onOpenPreview={handleOpenPreview}
+              onOpenPreview={handleOpenAsisPreview}
               onToggleGroup={handleToggleGroup}
               onFoldGroup={handleFoldGroup}
               onFoldDocument={handleFoldAsisDocument}
@@ -647,7 +675,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               nSections={nodeIndex.size}
               links={links}
               onPickNode={handlePickNode}
-              onOpenPreview={handleOpenPreview}
+              onOpenPreview={handleOpenTobePreview}
               onToggleNode={handleToggleNode}
               onFoldNode={handleFoldNode}
               onToggleDocument={handleToggleDocument}
@@ -656,8 +684,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         }
         right={
           <RightColumn
-            tab={rightTab}
-            onTab={openTab}
+            tab={preview.tab}
+            onTab={preview.openTab}
             canWrite={canWrite}
             canAssign={candidates.length > 0 || pickedNodeId !== null}
             canAlso={pointedCandidate !== undefined || pickAlsoTarget(pickedNodeId, pickedForSubject) !== null}
@@ -670,7 +698,10 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               else enqueue(buildClearCommand(sources));
             }}
             help={<AssignHelp />}
-            preview={previewMounted ? <OriginalPane subject={originalSubject} repeating={repeating} /> : null}
+            preview={preview.dock === "tab" ? previewBody : null}
+            previewDock={preview.dock}
+            previewModes={previewModes}
+            previewTools={preview.dock === "side" ? null : previewTools}
             send={
               <PickPanel
                 subject={subject}
@@ -714,6 +745,11 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
           />
         }
       />
+      {preview.dock === "float" && previewBody !== null && (
+        <PreviewFloat rect={preview.float} modes={previewModes} onDock={preview.toggleFloat} onClose={preview.closeFloat}>
+          {previewBody}
+        </PreviewFloat>
+      )}
       <BottomSheet
         bundleId={bundleId}
         revision={view.revision}
