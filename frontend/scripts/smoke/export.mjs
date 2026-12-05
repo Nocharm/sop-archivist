@@ -33,15 +33,16 @@ export async function run() {
     const preview = await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
     const unassigned = preview.unresolved.find((item) => item.key === "unassignedGroups");
     await openExport(page);
-    const row = page.locator('[data-testid="export-unresolved-unassignedGroups"]');
+    const row = page.locator('[data-testid="export-remaining-kind-unassignedGroups"]');
     check("the seed bundle has unassigned groups left", unassigned.count > 0 && Number(await row.getAttribute("data-count")) === unassigned.count, JSON.stringify(unassigned));
     check("remaining items do not block the download", await page.locator('[data-testid="export-download"]').isEnabled());
-    check("the remaining count sits next to Download Excel", (await getText(page, "export-remaining-hint")).includes(String(preview.remaining)), await getText(page, "export-remaining-hint"));
+    check("the remaining count is in the card headline", (await getText(page, "export-remaining-hint")).includes(String(preview.remaining)), await getText(page, "export-remaining-hint"));
     check("items with nothing left fold into one ✓ line", (await page.locator('[data-testid="export-unresolved-done"]').count()) === 1);
     await takeShot("export-remaining.png");
 
     const groupId = Number(new URL(unassigned.href, BASE).searchParams.get("group"));
-    await page.locator('[data-testid="export-unresolved-unassignedGroups-go"]').click();
+    check("the first unassigned group is the first row's group", unassigned.groups[0].group_id === groupId, JSON.stringify(unassigned.groups[0]));
+    await page.locator(`[data-testid="export-remaining-go-${groupId}"]`).click();
     await page.waitForURL((url) => url.pathname === `/bundles/${enBundleId}/assign` && url.searchParams.get("group") === String(groupId), { timeout: T });
     await wait(page, "assign-board");
     await page.locator(`[data-testid="assign-group-${groupId}"][data-cursor]`).waitFor({ timeout: T });
@@ -53,6 +54,28 @@ export async function run() {
     await page.waitForURL((url) => url.pathname === `/bundles/${enBundleId}/export`, { timeout: T });
     await wait(page, "export-board");
     check("Export in the progress strip comes back", true);
+  });
+
+  await runStep("export: remaining rows are Tree rows", {}, async ({ page, takeShot }) => {
+    const preview = await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
+    const withGroups = preview.unresolved.filter((item) => !item.notice && item.groups.length > 0);
+    const wanted = new Set(withGroups.flatMap((item) => item.groups.map((group) => group.group_id)));
+    await openExport(page);
+    check("one Tree row per remaining group", (await page.locator('[data-testid^="export-remaining-row-"].tree-row').count()) === wanted.size, `${wanted.size} groups`);
+    check("the rows sit in two columns", (await page.locator(".exp-remain-col").count()) === 2);
+    const noSummary = preview.unresolved.find((item) => item.key === "changedNoSummary" && item.groups.length > 0);
+    if (noSummary !== undefined) {
+      const id = noSummary.groups[0].group_id;
+      check("a No summary group has the chip", ((await page.locator(`[data-testid="export-remaining-row-${id}-chip"]`).getAttribute("data-tones")) ?? "").includes("noSummary"));
+    }
+    const strip = await page.locator(".exp-sheet-strip").boundingBox();
+    const tab = await page.locator('[data-testid="export-tab-restructuring"]').boundingBox();
+    const download = await page.locator('[data-testid="export-download"]').boundingBox();
+    const table = await page.locator('[data-testid="export-restructuring-sheet"]').boundingBox();
+    check("tabs · legend · Download sit in one strip above the table", strip !== null && tab !== null && download !== null && table !== null && tab.y >= strip.y - 1 && download.y + download.height <= strip.y + strip.height + 1 && strip.y + strip.height <= table.y + 1);
+    check("the legend explains the faint cells", (await getText(page, "export-legend")).length > 0);
+    check("the page does not scroll sideways", await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+    await takeShot("export-remaining-rows.png");
   });
 
   await runStep("export: preview tabs", {}, async ({ page, takeShot }) => {

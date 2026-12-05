@@ -6,6 +6,15 @@ import { apiFetch, apiFetchBlobWithName } from "./api";
 /** 화면 빌드의 앱 버전 - backend는 버전을 모르므로 화면이 실어 Info 시트에 적게 한다(상단 바와 같은 값) */
 const APP_VERSION = process.env.APP_VERSION ?? "";
 
+/** 남은 일 항목에 든 번호 묶음 하나 - 서버가 Excel 차례(position)로 보낸다(묶음 단위 항목만) */
+export interface UnresolvedGroup {
+  group_id: number;
+  position: number;
+  key: string;
+  doc_no: string;
+  title: string;
+}
+
 export interface UnresolvedItem {
   /** 문구 열쇠 export.unresolved.<key> */
   key: string;
@@ -14,6 +23,10 @@ export interface UnresolvedItem {
   href: string | null;
   /** 알림만 - 남은 일 수에 들지 않는다 */
   notice: boolean;
+  /** 묶음 단위 항목(미배정 · 일부 · 번호 튐 · 요약 없음)의 묶음들 - 앞 200개까지, 다른 항목은 빈 목록 */
+  groups: UnresolvedGroup[];
+  /** 묶음이 더 있는데 서버가 상한(앞 200개)에서 잘랐다 - 화면은 이 값만 본다 */
+  groups_truncated: boolean;
 }
 
 export interface PreviewRowMeta {

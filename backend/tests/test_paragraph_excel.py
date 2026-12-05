@@ -409,10 +409,13 @@ def test_export_lists_order_breaks_per_bundle_until_they_are_fixed_or_dismissed(
         preview = client.get(f"/api/bundles/{desk.bundle_id}/export/preview", headers=OWNER).json()
         return next(item for item in preview["unresolved"] if item["key"] == "orderBreaks")
 
-    assert read_item() == {
+    item = read_item()
+    assert {key: item[key] for key in ("key", "count", "href", "notice")} == {
         "key": "orderBreaks", "count": 1, "href": f"/bundles/{desk.bundle_id}/assign?group={desk.group_id('1')}",
         "notice": False,
     }
+    # 응답에 묶음 목록이 더해졌다 — 묶음 하나, 잘리지 않음
+    assert [group["group_id"] for group in item["groups"]] == [desk.group_id("1")] and item["groups_truncated"] is False
     desk.edit("dismiss", line_ids=[desk.line("1. Purpose")], value=True)
     assert read_item()["count"] == 0 and read_item()["href"] is None
     desk.edit("dismiss", line_ids=[desk.line("1. Purpose")], value=False)

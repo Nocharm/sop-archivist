@@ -17,7 +17,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
-from app.sop.asis_groups import find_order_breaks
+from app.sop.asis import build_heading_text
+from app.sop.asis_groups import find_order_breaks, pick_visible_lines
 from app.sop.axis import is_plant_undecided, load_axis_names
 from app.sop.constants import ASIS_SIDE, SOURCE_GROUP, SOURCE_LINE, TOBE_SIDE
 from app.sop.events import record_event
@@ -151,6 +152,20 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
 # --- 남은 일 목록 (항목 하나 = 함수 하나) ---
 
 
+MAX_UNRESOLVED_GROUPS = 200  # 항목마다 줄로 보낼 묶음 수 상한 — 수천 묶음이어도 응답이 부풀지 않는다(수는 count가 전부 센다). 올리면 Export 목록이 길어진다
+TITLE_MAX_CHARS = 160  # 묶음 첫 줄 글을 자르는 길이 — 화면은 두 줄까지만 보인다
+
+
+class UnresolvedGroup(BaseModel):
+    """남은 일 항목에 든 번호 묶음 하나 — Export 남은 일 줄(번호 · 글 · Assign →)이 그린다. Excel 차례."""
+
+    group_id: int
+    position: int  # Excel 차례(0부터) — 여러 항목에 든 묶음을 화면이 한 줄로 합쳐 이 차례로 놓는다
+    key: str  # 묶음 열쇠("7.4.1" · "(front)")
+    doc_no: str  # As-is 문서 번호(없으면 빈 글)
+    title: str  # Assign As-is Tree 줄과 같은 제목(asis.build_heading_text — 번호를 뺀 머리 글, 없으면 빈 글)
+
+
 class UnresolvedItem(BaseModel):
     """남은 일 한 항목 — count가 0이면 화면이 ✓로 접는다. notice는 알림만(남은 일 수에 넣지 않는다)."""
 
@@ -158,6 +173,8 @@ class UnresolvedItem(BaseModel):
     count: int
     href: str | None  # 그 자리로 가는 앱 안 주소(Go), 갈 곳이 없으면 None
     notice: bool = False
+    groups: list[UnresolvedGroup] = []  # 묶음 단위 항목만(미배정 · 일부 · 번호 튐 · 요약 없음) — 앞 MAX_UNRESOLVED_GROUPS개, Excel 차례
+    groups_truncated: bool = False  # 묶음이 더 있는데 상한에서 잘랐다 — 화면은 이 값만 보고 "나머지는 Assign에서"를 알린다
 
 
 @dataclass(frozen=True)
@@ -171,11 +188,35 @@ def _documents_href(ctx: UnresolvedContext) -> str:
     return f"/bundles/{ctx.bundle_id}"
 
 
+def _describe_groups(ctx: UnresolvedContext, group_ids: Sequence[int]) -> tuple[list[UnresolvedGroup], bool]:
+    """묶음 id들을 Excel 차례(ctx.resolved)로 줄 재료로 — 앞 MAX_UNRESOLVED_GROUPS개와 잘렸는지. 제목은 Assign As-is Tree 줄과 같은 함수."""
+    wanted = set(group_ids)
+    described = []
+    for position, item in enumerate(ctx.resolved):
+        if item.group.id not in wanted:
+            continue
+        if len(described) >= MAX_UNRESOLVED_GROUPS:
+            return described, True
+        visible = pick_visible_lines(item.group.lines, ctx.snapshot.output_lang)
+        described.append(
+            UnresolvedGroup(
+                group_id=item.group.id, position=position, key=item.group.key, doc_no=item.document.doc_no,
+                title=build_heading_text(line for line, _ in visible)[:TITLE_MAX_CHARS],
+            ),
+        )
+    return described, False
+
+
+def _build_group_item(ctx: UnresolvedContext, key: str, found: Sequence[int], href: str | None) -> UnresolvedItem:
+    groups, is_truncated = _describe_groups(ctx, found)
+    return UnresolvedItem(key=key, count=len(found), href=href, groups=groups, groups_truncated=is_truncated)
+
+
 def _count_groups(ctx: UnresolvedContext, key: str, state: str) -> UnresolvedItem:
     """그 상태의 묶음 수 — Go는 Excel 차례로 첫 묶음을 배정 화면에서 연다."""
     found = [item.group.id for item in ctx.resolved if item.state == state]
     href = f"/bundles/{ctx.bundle_id}/assign?group={found[0]}" if found else None
-    return UnresolvedItem(key=key, count=len(found), href=href)
+    return _build_group_item(ctx, key, found, href)
 
 
 def check_unassigned_groups(ctx: UnresolvedContext) -> UnresolvedItem:
@@ -195,7 +236,7 @@ def check_order_breaks(ctx: UnresolvedContext) -> UnresolvedItem:
         for group_id in document.order_break_groups
     ]
     href = f"/bundles/{ctx.bundle_id}/assign?group={found[0]}" if found else None
-    return UnresolvedItem(key="orderBreaks", count=len(found), href=href)
+    return _build_group_item(ctx, "orderBreaks", found, href)
 
 
 def _count_warned(ctx: UnresolvedContext, kind: str, side: str | None) -> int:
@@ -239,6 +280,20 @@ def _find_source_group(ctx: UnresolvedContext, source_kind: str, source_id: int)
     return None
 
 
+def _list_summary_groups(ctx: UnresolvedContext) -> list[int]:
+    """요약 없는 바뀐 행이 묶음 · 줄 자신에게 있는 묶음 id — 배정 화면에서 요약을 쓸 수 있는 것만(문서째 행은 수에만 든다)."""
+    line_group = {line.id: item.group.id for item in ctx.resolved for line in item.group.lines}
+    found = []
+    for row in ctx.snapshot.mappings:
+        if row.unchanged_state != "changed" or row.change_summary.strip():
+            continue
+        if row.source_kind == SOURCE_GROUP:
+            found.append(row.source_id)
+        elif row.source_kind == SOURCE_LINE and row.source_id in line_group:
+            found.append(line_group[row.source_id])
+    return found
+
+
 def check_changed_without_summary(ctx: UnresolvedContext) -> UnresolvedItem:
     """바뀐 행인데 Change summary가 없는 매핑 행(N10) — Excel에는 `Revised` · `수정`이 나간다. 막지 않는다. 수는 모든 행(문서째 행도 Excel에
     나간다), Go는 배정 화면에서 고칠 수 있는 첫 행 — 묶음 · 줄 자신의 행 — 의 묶음이다(문서째 행은 묶음을 골라도 물려받은 칩만 보여 고칠 칸이
@@ -253,7 +308,8 @@ def check_changed_without_summary(ctx: UnresolvedContext) -> UnresolvedItem:
     )
     group_id = _find_source_group(ctx, first.source_kind, first.source_id) if first is not None else None
     href = f"/bundles/{ctx.bundle_id}/assign?group={group_id}" if group_id is not None else None
-    return UnresolvedItem(key="changedNoSummary", count=count, href=href)
+    groups, is_truncated = _describe_groups(ctx, _list_summary_groups(ctx))
+    return UnresolvedItem(key="changedNoSummary", count=count, href=href, groups=groups, groups_truncated=is_truncated)
 
 
 def check_old_format_tobe(ctx: UnresolvedContext) -> UnresolvedItem:

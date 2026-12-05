@@ -13,8 +13,12 @@ vi.mock("@/lib/api-export", async (importOriginal) => ({ ...(await importOrigina
 
 const PREVIEW: ExportPreview = {
   file_name: "BND-0004_Restructuring_20261204-0930.xlsx",
-  remaining: 1,
-  unresolved: [{ key: "unassignedGroups", count: 1, href: "/bundles/4/assign?group=9", notice: false }],
+  remaining: 3,
+  unresolved: [
+    { key: "unassignedGroups", count: 1, href: "/bundles/4/assign?group=9", notice: false, groups_truncated: false, groups: [{ group_id: 9, position: 0, key: "7.5", doc_no: "SOP-QA-0101", title: "Record the result." }] },
+    { key: "changedNoSummary", count: 1, href: "/bundles/4/assign?group=11", notice: false, groups_truncated: false, groups: [{ group_id: 11, position: 1, key: "7.6", doc_no: "SOP-QA-0101", title: "Wipe the chamber." }] },
+    { key: "failedDocuments", count: 1, href: "/bundles/4", notice: false, groups_truncated: false, groups: [] },
+  ],
   sheets: [
     { name: "Restructuring", headers: ["SOP No."], rows: [{ cells: ["SOP-QA-0101"], meta: { group_id: 9, mapping_id: null, shared_cols: [] } }], total: 1, widths: [1], bands: [], column_keys: null },
     { name: "Documents", headers: ["Side"], rows: [{ cells: ["As-is"], meta: null }], total: 1, widths: [1], bands: [], column_keys: null },
@@ -65,8 +69,23 @@ describe("ExportBoard", () => {
     await mount();
 
     expect(find("export-board")).not.toBeNull();
-    expect(find("export-unresolved-unassignedGroups")?.dataset.count).toBe("1");
+    expect(find("export-remaining-kind-unassignedGroups")?.dataset.count).toBe("1");
     expect(find("export-download")).not.toBeNull();
     expect(find("export-restructuring-row-0")?.textContent).toContain("SOP-QA-0101");
+  });
+
+  it("draws one Tree row per group with the chip and the verb link, and plain items as a count with Go", async () => {
+    api.getExportPreview.mockResolvedValue(PREVIEW);
+
+    await mount();
+
+    expect(find("export-remaining-hint")?.textContent).toContain("3");
+    expect(find("export-remaining-row-9")?.classList.contains("tree-row")).toBe(true);
+    expect(find("export-remaining-row-9-chip")).toBeNull(); // 미배정은 칩이 없다(D7)
+    expect(find("export-remaining-go-9")?.textContent).toBe("Assign →");
+    expect(find("export-remaining-row-11-chip")?.dataset.tone).toBe("noSummary");
+    expect(find("export-remaining-go-11")?.textContent).toBe("Write summary →");
+    expect(find("export-unresolved-failedDocuments-go")).not.toBeNull();
+    expect(find("export-legend")).not.toBeNull();
   });
 });

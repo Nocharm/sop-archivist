@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.0.39 — 2026-12-05: Export **남은 일**이 Tree 줄 두 칸으로 — 묶음마다 번호 · 머리 글 · 칩(Partial · No summary) · 줄 끝 **Assign →**(요약만 비었으면 **Write summary →**), 줄을 누르면 그 묶음으로 Assign이 열린다. 머리 줄 "n left before the file is complete" · 항목별 수 · **Go to Assign →**, 묶음 없는 항목(문서 · 아이콘)은 수와 Go 한 줄. 시트 탭 · 범례 · Download는 표 위 한 띠. Export 미리보기 응답 `unresolved[].groups`(앞 200개) · `groups_truncated`를 더함(기존 필드 그대로).
 - v2.0.38 — 2026-12-05: Assign 두 Tree 위 **찾기 줄 하나**(`/`): 입력 · **Exact n** · **In order n** · Both/As-is/To-be · ↑↓(Enter · Shift+Enter), Esc 지움. 대소문자 · 연속 공백 무시, 번호 · 한글도, 붙은 그대로 맞으면 진한 형광 · 낱말이 차례로 맞으면 옅은 형광, 본문에서만 맞으면 제목 끝에 흐린 **in text**. 찾기 · 띠 거름 칩은 같은 **거름 보기** — 맞는 줄 + 위 조상(흐리게) + 빠진 줄은 **⋯ n hidden**(누르면 그 자리만 펼침), 커서 줄은 남음, 조상 줄은 J/K · 범위 고르기에 들지 않음. 거르는 동안 접기 쉐브론은 숨김. 연결선은 빠진 마디면 ⋯ 줄에 닿는다.
 - v2.0.37 — 2026-12-05: Assign **Preview** 탭이 위 As-is / 아래 To-be(To-be 원본은 다음 판 — 자리 문구), 사이 손잡이로 높이(기억, 두 번 누르면 반반), 판 머리에 문서 · 짚은 번호 · ⤢. **`O`** 다시 = 위아래 → As-is만 → To-be만. Tree 줄 두 번 누르기 = 그 문서만 크게(To-be 마디면 그 마디의 문서). 탭 줄 **⧉** = 떠 있는 창(끌기 · 모서리 크기 · 기억, Esc로 안 닫힘), **▥** = 2240px부터 다섯째 칸(좁히면 저절로 탭). 1080~1279에서는 보기 고르기를 판 머리 · `O`로만.
 - v2.0.36 — 2026-12-05: To-be 문서를 지워 매핑이 사라진 As-is 묶음에 **Target removed** 칩(주황, 칩 맨 앞) — 호버하면 어느 문서를 언제 누가 지웠는지. 새로 보내거나 지운 뒤 그 대상을 한 번이라도 손대면(보내기 · Clear · 되돌리기) 사라지고, As-is 문서를 지울 때는 생기지 않는다. 바닥 시트 Match에도 같은 칩. `GET /mappings` · 저장 응답의 `groups[].target_removed`(스키마 그대로 — 지우기 기록 payload에 대상을 더함).
