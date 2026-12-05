@@ -2,7 +2,7 @@
 // 모핑 단추(.mbtn — 라벨 폭은 px로 손으로 맞춘 값이라 번역이 길어지면 조용히 겹친다)와 묶음 머리 줄. v2 화면이 열리는 대로 그 모듈이 장면을 더한다.
 // 전제: reset_db → seed_v2_demo 직후 backend 8777(DEV_ENFORCE_PERMISSIONS=true) + frontend 3777. DB를 바꾸지 않는다.
 // 실행(frontend/ 에서): node scripts/pw-overlap-audit.mjs — 겹침이 하나라도 있으면 종료 코드 1, 그 화면은 ../.shots/overlap-*.png
-// 선택 env: WIDTHS(기본 1280,1920) · LANGS(en,ko) · THEMES(light) · ONLY(장면 이름, 쉼표) · LONG=1(긴 이름·제목을 넣어 본다) · BUNDLE(기본 1 = 첫 시드 묶음)
+// 선택 env: WIDTHS(기본 1080,1280,1728,1920,2560 - src/lib/width-stage.ts의 경계를 양쪽에서 밟는 다섯 폭, 사용자 결정 2026-12-05 D1 · D2) · LANGS(en,ko) · THEMES(light) · ONLY(장면 이름, 쉼표) · LONG=1(긴 이름·제목을 넣어 본다) · BUNDLE(기본 1 = 첫 시드 묶음)
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { chromium } from "playwright-core";
@@ -12,7 +12,7 @@ const BASE = process.env.BASE_URL ?? "http://localhost:3777";
 const SHOTS = resolve(process.cwd(), "../.shots");
 const T = 15000;
 const BUNDLE = Number(process.env.BUNDLE ?? 1);
-const widths = (process.env.WIDTHS ?? "1280,1920").split(",").map(Number);
+const widths = (process.env.WIDTHS ?? "1080,1280,1728,1920,2560").split(",").map(Number);
 const langs = (process.env.LANGS ?? "en,ko").split(",");
 const themes = (process.env.THEMES ?? "light").split(",");
 const only = process.env.ONLY ? process.env.ONLY.split(",") : null;
@@ -144,7 +144,52 @@ const bundleHeadScene = {
   },
 };
 
-const scenes = [...mbtnScenes, bundleHeadScene].filter((scene) => !only || only.includes(scene.name));
+// Assign 배치 B(진행 띠 · 오른쪽 칸 · 접은 레일) - 띠의 단추와 판단 단추가 창 밖으로 나가거나 서로 덮지 않고, 접은 레일의 툴팁이 안쪽(왼쪽)으로 떠 창 안에 있다. 읽기만 한다
+// 띠의 글(.asg-strip-label)은 좁은 칸에서 일부러 감춘다(아이콘 + 숫자, 이름은 툴팁) - 잘림으로 세지 않는다
+const STRIP_SKIP = ".sr-only, .sr-only *, .asg-strip-label, .asg-prog-track, .asg-prog-track *";
+const assignScene = {
+  name: "assign-layout",
+  user: "qa.member",
+  run: async (page, report) => {
+    await page.goto(`${BASE}/bundles/${BUNDLE}/assign`);
+    await page.locator('[data-testid^="assign-group-"]').first().waitFor({ timeout: T });
+    await page.keyboard.press("j");
+    await page.waitForTimeout(300);
+    const audit = async (selector, skip = null) => {
+      for (const target of await page.locator(selector).all()) {
+        if (!(await target.isVisible())) continue;
+        const name = (await target.getAttribute("data-testid")) ?? selector;
+        const spill = await findSpill(target, skip);
+        if (spill.length > 0) report(name, spill.join(", "));
+        const { hits } = await findCovered(target);
+        if (hits.length > 0) report(name, hits.join(", "));
+      }
+    };
+    await audit('[data-testid="assign-progress-meter"], [data-testid^="assign-filter-"], [data-testid="assign-next-unassigned"], [data-testid="assign-undo"], [data-testid="assign-export"]', STRIP_SKIP);
+    await audit('[data-testid="assign-tab-send"], [data-testid="assign-tab-preview"], [data-testid="assign-fold"], [data-testid^="assign-do-"]');
+    await audit('[data-testid="assign-asis-search"], [data-testid="assign-tobe-search"]');
+    try {
+      await page.keyboard.press("]");
+      await page.locator('[data-testid="assign-rail"]').waitFor({ timeout: T });
+      await audit('[data-testid^="assign-rail-"], [data-testid="assign-unfold"]');
+      // 꺼진 단추(보낼 곳이 없는 Assign · Also)는 포인터를 받지 않아 툴팁을 재지 않는다
+      for (const icon of await page.locator('[data-testid^="assign-rail-"]:not(:disabled)').all()) {
+        await icon.hover();
+        const tip = page.locator('[role="tooltip"]').first();
+        await tip.waitFor({ timeout: T });
+        const [tipBox, iconBox] = [await tip.boundingBox(), await icon.boundingBox()];
+        if (tipBox.x < 0 || tipBox.x + tipBox.width > iconBox.x + 1) report(await icon.getAttribute("data-testid"), `tooltip does not open to the left of the rail (${Math.round(tipBox.x)}..${Math.round(tipBox.x + tipBox.width)} against ${Math.round(iconBox.x)})`);
+        await page.mouse.move(0, 0);
+        await tip.waitFor({ state: "detached", timeout: T });
+      }
+    } finally {
+      // 접힘은 이 브라우저에 남는다 - 컨텍스트는 장면마다 새로 열지만 남기지 않는다
+      await page.evaluate(() => window.localStorage.removeItem("sopa.assign.rightFolded"));
+    }
+  },
+};
+
+const scenes = [...mbtnScenes, bundleHeadScene, assignScene].filter((scene) => !only || only.includes(scene.name));
 const browser = await chromium.launch({ executablePath: CHROME, headless: true });
 let problems = 0;
 let runs = 0;
