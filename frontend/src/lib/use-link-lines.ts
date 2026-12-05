@@ -8,13 +8,16 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   buildLinkPath,
   getAnchorKey,
+  parseAnchorKey,
   planLinkPaint,
   planRowScroll,
   planTobeLinks,
+  readLinkTone,
   selectTobeAnchor,
   type Band,
   type LinkEnd,
   type LinkPaint,
+  type LinkTone,
   type TobeAnchor,
   type TobeLinkInput,
   type TobeLinkView,
@@ -37,12 +40,15 @@ export interface LinkBadges {
   downY: number;
   upKey: string | null;
   downKey: string | null;
+  /** ↑ · ↓의 톤 - 선과 같은 규칙(planLinkPaint upTone · downTone) */
+  upTone: LinkTone | null;
+  downTone: LinkTone | null;
 }
 
-const NO_BADGES: LinkBadges = { up: 0, down: 0, upY: 0, downY: 0, upKey: null, downKey: null };
+const NO_BADGES: LinkBadges = { up: 0, down: 0, upY: 0, downY: 0, upKey: null, downKey: null, upTone: null, downTone: null };
 
 function isSameBadges(a: LinkBadges, b: LinkBadges): boolean {
-  return a.up === b.up && a.down === b.down && a.upY === b.upY && a.downY === b.downY && a.upKey === b.upKey && a.downKey === b.downKey;
+  return a.up === b.up && a.down === b.down && a.upY === b.upY && a.downY === b.downY && a.upKey === b.upKey && a.downKey === b.downKey && a.upTone === b.upTone && a.downTone === b.downTone;
 }
 
 /** 커서 묶음에 맞춘 To-be 보이기(planTobeLinks) - 받는 값이 그대로면 같은 것을 돌려준다(To-be Tree가 다시 그리지 않게) */
@@ -72,15 +78,22 @@ function writePaths(svg: SVGSVGElement, paint: LinkPaint, width: number, height:
   svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   const nodes: SVGElement[] = [];
   for (const line of paint.lines) {
+    // 톤 · 깊이는 CSS가 칠한다(styles/assign.css .asg-links) - 확정(strong)은 As-is → To-be로 흐르는 점선, 하위 항목 끝(sub)은 다른 톤
+    const tone = readLinkTone(line.kind);
     const path = document.createElementNS(SVG_NS, "path");
     path.setAttribute("d", buildLinkPath(line, width));
     path.setAttribute("class", `lnk-${line.kind}`);
     path.setAttribute("data-kind", line.kind);
+    path.setAttribute("data-tone", tone);
+    path.setAttribute("data-depth", line.depth);
+    if (tone === "strong") path.setAttribute("data-flow", "");
     const dot = document.createElementNS(SVG_NS, "circle");
     dot.setAttribute("cx", String(width - END_DOT_R));
     dot.setAttribute("cy", line.y2.toFixed(1));
     dot.setAttribute("r", String(END_DOT_R));
     dot.setAttribute("class", `lnk-${line.kind}`);
+    dot.setAttribute("data-tone", tone);
+    dot.setAttribute("data-depth", line.depth);
     nodes.push(path, dot);
   }
   svg.replaceChildren(...nodes);
@@ -131,7 +144,7 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
       const plan = planLinkPaint(list, { origins, ends: at, asis: { top: asisBox.top - box.top, bottom: asisBox.bottom - box.top }, tobe: tobeBand });
       // 쓰기 - 선 띠 안의 SVG만(두 Tree의 배치는 건드리지 않는다)
       writePaths(svg, plan, gutter.clientWidth, gutter.clientHeight);
-      const next: LinkBadges = { up: plan.up, down: plan.down, upY: Math.round(tobeBand.top + 6), downY: Math.round(tobeBand.bottom - 24), upKey: plan.upKey, downKey: plan.downKey };
+      const next: LinkBadges = { up: plan.up, down: plan.down, upY: Math.round(tobeBand.top + 6), downY: Math.round(tobeBand.bottom - 24), upKey: plan.upKey, downKey: plan.downKey, upTone: plan.upTone, downTone: plan.downTone };
       setBadges((prev) => (isSameBadges(prev, next) ? prev : next));
       // 줄이 열리고 닫히는 동안은 끝 줄이 프레임마다 움직인다 - 끝날 때까지 이어 잰다(굴림 · 크기 알림은 오지 않는다)
       if (performance.now() < motionUntilRef.current) schedule();
@@ -191,8 +204,9 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
  */
 export function scrollTobeTo(gutter: HTMLElement | null, key: string | null, mode: "follow" | "jump"): void {
   const { tobe } = findTreeBodies(gutter);
-  if (tobe === null || key === null) return;
-  const anchor: TobeAnchor = { kind: key.startsWith("n") ? "node" : "document", id: Number(key.slice(1)) };
+  // 틈 열쇠(g)도 제 줄로 - 예전에는 n이 아니면 모두 문서 머리로 읽어 틈으로 간 끝이 엉뚱한 문서 머리(또는 아무 데도 아닌 곳)로 굴렀다(P5)
+  const anchor = key === null ? null : parseAnchorKey(key);
+  if (tobe === null || anchor === null) return;
   const row = tobe.querySelector(selectTobeAnchor(anchor));
   if (row === null) {
     if (mode === "jump") tobe.scrollTop = tobe.scrollHeight;

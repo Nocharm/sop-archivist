@@ -1043,6 +1043,51 @@ export async function run() {
     );
   });
 
+  // 선 톤(P2 · P5, 사용자 요청 2026-12-05) - 확정 선은 As-is → To-be로 흐르는 점선(data-tone strong · data-flow, CSS 움직임), 추천 선은 한 단계 낮은 톤(low),
+  // 하위 항목(Chapter 1 아래 1.1)에 닿는 선은 data-depth sub, Chapter에 닿는 선은 top. 보내기는 나무에서 고른 섹션 + Enter(U3 단계와 같은 길)
+  await runStep("assign: link line tones - the sent line flows, guide lines sit a tone lower, a line to a sub-section has its own tone", {}, async ({ page }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        await openAssign(page, bundleId);
+        const lines = (kind) => page.locator(`[data-testid="assign-links"] path[data-kind="${kind}"]`);
+        const waitLine = (kind) => lines(kind).first().waitFor({ state: "attached", timeout: T });
+        const [step, chapter] = [nodes["ch1/1.1"], nodes["ch1"]];
+
+        // 안 보낸 묶음 - 추천 선만, 모두 낮은 톤이고 흐르지 않는다
+        await clickGroup(page, groups["7.1"].id);
+        await page.locator(`[data-testid="assign-recommend-1"][data-node="${step}"]`).waitFor({ timeout: T });
+        await waitLine("sug");
+        const sugTones = await lines("sug").evaluateAll((paths) => paths.map((path) => path.getAttribute("data-tone")));
+        check(
+          "suggestion lines sit a tone lower and do not flow",
+          sugTones.length >= 1 && sugTones.every((tone) => tone === "low") && (await page.locator('[data-testid="assign-links"] path[data-flow]').count()) === 0,
+          sugTones.join(),
+        );
+
+        // 보낸 묶음 - 확정 선은 strong에 흐르는 움직임, 끝이 1.1(하위 항목)이라 sub
+        await clickNode(page, step);
+        await page.keyboard.press("Enter");
+        await waitChip(page, groups["7.1"].id, "node");
+        await clickGroup(page, groups["7.1"].id);
+        await waitLine("to");
+        const sent = await lines("to").first().evaluate((path) => ({ tone: path.getAttribute("data-tone"), flow: path.hasAttribute("data-flow"), depth: path.getAttribute("data-depth"), animation: getComputedStyle(path).animationName }));
+        check("the sent line is strong and flows from As-is to To-be", sent.tone === "strong" && sent.flow && sent.animation !== "none", JSON.stringify(sent));
+        check("a line to a sub-section (1.1 under Chapter 1) has the sub tone", sent.depth === "sub", JSON.stringify(sent));
+
+        // Chapter로 보낸 묶음 - 맨 위 마디라 top
+        await clickGroup(page, groups["7.2"].id);
+        await clickNode(page, chapter);
+        await page.keyboard.press("Enter");
+        await waitChip(page, groups["7.2"].id, "node");
+        await clickGroup(page, groups["7.2"].id);
+        await waitLine("to");
+        check("a line to a Chapter keeps the top tone", (await lines("to").first().getAttribute("data-depth")) === "top");
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
   // 호버 연결(U9 · D24, 시안 3-8 hv1~hv8): 읽기만 한다 - 시드 영어 묶음의 데모 매핑을 쓰고(시드 지문을 바꾸지 않는다), 추천(hv4)만 제 묶음을 만든다.
   // 0.12초 머문 뒤 짚힌 줄 · 행 · 문단에 data-linked가 서고, 짚은 줄 자신에는 서지 않는다
   await runStep("assign: hover links hv1 - an As-is row points at its section, its Preview paragraphs and its sheet rows", {}, async ({ page, takeShot }) => {

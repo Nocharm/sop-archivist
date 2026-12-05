@@ -13,7 +13,10 @@ import {
   selectTobeAnchor,
   listHoverEnds,
   listSentNodeIds,
+  parseAnchorKey,
   planLinkPaint,
+  readAnchorDepth,
+  readLinkTone,
   planRowScroll,
   stepFollow,
   FOLLOW_START,
@@ -142,11 +145,11 @@ describe("listHoverEnds", () => {
 
 describe("planLinkPaint", () => {
   const ends: LinkEnd[] = [
-    { kind: "to", groupId: 7, anchor: { kind: "node", id: 3 } },
-    { kind: "to", groupId: 7, anchor: { kind: "node", id: 10 } },
-    { kind: "sug", groupId: 7, anchor: { kind: "node", id: 6 } },
-    { kind: "sug", groupId: 7, anchor: { kind: "node", id: 2 } },
-    { kind: "hov", groupId: 8, anchor: { kind: "node", id: 11 } },
+    { kind: "to", groupId: 7, anchor: { kind: "node", id: 3 }, depth: "sub" },
+    { kind: "to", groupId: 7, anchor: { kind: "node", id: 10 }, depth: "top" },
+    { kind: "sug", groupId: 7, anchor: { kind: "node", id: 6 }, depth: "sub" },
+    { kind: "sug", groupId: 7, anchor: { kind: "node", id: 2 }, depth: "sub" },
+    { kind: "hov", groupId: 8, anchor: { kind: "node", id: 11 }, depth: "top" },
   ];
   const measure = (origins: [number, number | null][], at: [string, number | null][]): LinkMeasure => ({
     origins: new Map(origins), ends: new Map(at), asis: { top: 30, bottom: 630 }, tobe: { top: 30, bottom: 630 },
@@ -154,7 +157,7 @@ describe("planLinkPaint", () => {
 
   it("draws only the lines whose two ends are on screen and counts the To-be ends above and below (D13)", () => {
     const paint = planLinkPaint(ends, measure([[7, 200], [8, 300]], [["n3", 10], ["n10", 700], ["n6", 250], ["n2", 32], ["n11", 400]]));
-    expect(paint.lines).toEqual([{ kind: "sug", y1: 200, y2: 250 }, { kind: "hov", y1: 300, y2: 400 }]);
+    expect(paint.lines).toEqual([{ kind: "sug", depth: "sub", y1: 200, y2: 250 }, { kind: "hov", depth: "top", y1: 300, y2: 400 }]);
     expect([paint.up, paint.down]).toEqual([2, 1]);
   });
 
@@ -165,22 +168,53 @@ describe("planLinkPaint", () => {
 
   it("points at the nearest suggestion when no sent section is on that side", () => {
     const suggestions: LinkEnd[] = [
-      { kind: "sug", groupId: 7, anchor: { kind: "node", id: 6 } },
-      { kind: "sug", groupId: 7, anchor: { kind: "node", id: 2 } },
+      { kind: "sug", groupId: 7, anchor: { kind: "node", id: 6 }, depth: "sub" },
+      { kind: "sug", groupId: 7, anchor: { kind: "node", id: 2 }, depth: "sub" },
     ];
     const paint = planLinkPaint(suggestions, measure([[7, 200]], [["n6", -300], ["n2", -20]]));
     expect([paint.up, paint.upKey, paint.downKey]).toEqual([2, "n2", null]);
   });
 
   it("draws and counts nothing from a cursor row that is off screen, and does not count hover lines", () => {
-    expect(planLinkPaint(ends, measure([[7, 900], [8, 300]], [["n3", 100], ["n11", 900]]))).toEqual({ lines: [], up: 0, down: 0, upKey: null, downKey: null });
+    expect(planLinkPaint(ends, measure([[7, 900], [8, 300]], [["n3", 100], ["n11", 900]]))).toEqual({ lines: [], up: 0, down: 0, upKey: null, downKey: null, upTone: null, downTone: null });
     expect(planLinkPaint(ends, measure([[7, null], [8, null]], [["n3", 100]])).lines).toEqual([]);
+  });
+
+  it("tones ↑ · ↓ like the lines - strong when a sent section is on that side, low for suggestions only, none without a count (P2)", () => {
+    const paint = planLinkPaint(ends, measure([[7, 200]], [["n3", 900], ["n10", 250], ["n6", 10], ["n2", 20]]));
+
+    expect([paint.up, paint.upTone, paint.down, paint.downTone]).toEqual([2, "low", 1, "strong"]);
+    expect(planLinkPaint(ends, measure([[7, 200]], [["n3", 100], ["n10", 100], ["n6", 100], ["n2", 100]])).upTone).toBeNull();
+  });
+});
+
+describe("link tones and end depth (P2 · P5)", () => {
+  it("the sent line is strong, the guides (suggestion · pointed · hover) one tone lower", () => {
+    expect((["to", "sug", "pt", "hov"] as const).map(readLinkTone)).toEqual(["strong", "low", "low", "low"]);
+  });
+
+  it("an end on a sub-item (under a Chapter or a top clause) is sub, a Chapter · top clause · gap · document head is top", () => {
+    expect([readAnchorDepth({ kind: "node", id: 2 }, INDEX), readAnchorDepth({ kind: "node", id: 1 }, INDEX), readAnchorDepth({ kind: "node", id: 10 }, INDEX)]).toEqual(["sub", "top", "top"]);
+    expect([readAnchorDepth({ kind: "gap", id: 2 }, INDEX), readAnchorDepth({ kind: "document", id: 50 }, INDEX)]).toEqual(["top", "top"]);
+  });
+
+  it("each end carries the depth of the row it lands on - a folded sub-item lands on its Chapter and is top there", () => {
+    const view = plan({ state: state(7, "assigned", [target(2), target(10)]), candidates: cands(6, 11) });
+    expect(view.ends.map((end) => [end.kind, end.anchor.id, end.depth])).toEqual([["to", 2, "sub"], ["to", 10, "top"], ["sug", 6, "sub"], ["sug", 11, "top"]]);
+    const folded = buildTobeShown(buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "", closedDocuments: new Set(), foldedNodes: new Set([1]) }), false);
+    expect(plan({ state: state(7, "assigned", [target(2)]), shown: folded }).ends.map((end) => end.depth)).toEqual(["top"]);
+  });
+
+  it("reads an anchor key back, a gap key as a gap (not a document head), and nothing from a key it does not know", () => {
+    expect([parseAnchorKey("n3"), parseAnchorKey("g5"), parseAnchorKey("d50")]).toEqual([{ kind: "node", id: 3 }, { kind: "gap", id: 5 }, { kind: "document", id: 50 }]);
+    expect([parseAnchorKey("x1"), parseAnchorKey("n"), parseAnchorKey(""), parseAnchorKey("nx")]).toEqual([null, null, null, null]);
+    expect(parseAnchorKey(getAnchorKey({ kind: "gap", id: 7 }))).toEqual({ kind: "gap", id: 7 });
   });
 });
 
 describe("buildLinkPath", () => {
   it("lays an S curve from the left edge to the right edge of the band", () => {
-    expect(buildLinkPath({ kind: "to", y1: 10, y2: 50 }, 38)).toBe("M0,10.0 C20.9,10.0 17.1,50.0 38,50.0");
+    expect(buildLinkPath({ kind: "to", depth: "top", y1: 10, y2: 50 }, 38)).toBe("M0,10.0 C20.9,10.0 17.1,50.0 38,50.0");
   });
 });
 
