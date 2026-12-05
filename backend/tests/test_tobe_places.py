@@ -66,6 +66,30 @@ def test_lines_of_the_output_language_win_and_the_other_half_fills_in() -> None:
     assert places[2] == ["document/body/p[3]", "document/body/p[4]"]  # 국문 줄이 없는 마디는 영문 반쪽으로 대신
 
 
+def test_auto_number_label_cells_find_the_head_by_title_or_paint_only_the_lines() -> None:
+    # 자동 번호뿐인 라벨 칸(empty_labels) · 글 없는 번호 문단(labels_before)은 번호 글자가 블록 글에 없다 - 라벨로는 머리를 못 찾는다
+    label_cell = {"empty_labels": [[0, "1.1.", "WI Step"]]}
+    chapter_cell = {"empty_labels": [[0, "Chapter 2.", "WI Chapter"]]}
+    nodes = [_node(1, titles=read_place_titles({"ko": "", "en": "Level"}, "1.1")),
+             _node(2, section=False, level="chapter", titles=read_place_titles({"ko": "", "en": ""}, "Chapter 2")), _node(3, 2, titles=("Zz",))]
+    lines = [PlaceLine(1, "en", 0, 2), PlaceLine(3, "en", 1, 5)]
+    blocks = [PlaceBlock(0, "body", "", "document/body/tbl[1]/tr[1]/tc[1]", label_cell),  # 단계 라벨 칸 - 번호만
+              PlaceBlock(1, "body", "Level", "document/body/tbl[1]/tr[1]/tc[2]"),  # 단계 제목 칸
+              PlaceBlock(2, "body", "Look at the bubble.", "document/body/tbl[1]/tr[2]/tc[2]"),
+              PlaceBlock(3, "body", "", "document/body/tbl[2]/tr[1]/tc[1]", chapter_cell),  # 제목이 목차에서 온 Chapter의 머리 칸 - 번호만
+              PlaceBlock(4, "body", "Wipe", "document/body/tbl[2]/tr[2]/tc[2]"),
+              PlaceBlock(5, "body", "Wipe the pan.", "document/body/p[9]", {"labels_before": [["3.", "List Number"]]})]
+
+    places = build_node_places(nodes, lines, blocks, "en")
+    numbers = read_block_numbers(blocks)
+
+    assert places[1] == ["document/body/tbl[1]/tr[1]/tc[2]", "document/body/tbl[1]/tr[2]/tc[2]"]  # 제목 칸으로 머리를 찾는다
+    assert places[2] == ["document/body/p[9]"]  # 라벨이 블록 글에 없다 - 머리 없이 아래 첫 줄만
+    assert places[3] == ["document/body/p[9]"]  # 짧은 제목(Zz)은 머리를 찾지 않고 줄만
+    # 라벨 칸의 번호는 칸 자리에 걸고, 블록이 없는 번호 문단(labels_before)의 번호는 걸 자리가 없어 내지 않는다
+    assert numbers == [("document/body/tbl[1]/tr[1]/tc[1]", "1.1."), ("document/body/tbl[2]/tr[1]/tc[1]", "Chapter 2.")]
+
+
 def test_a_node_without_its_own_text_points_at_its_heading_or_the_first_line_below() -> None:
     # 단계만 든 Chapter(섹션이 아니고 제 줄이 없다)와 제목뿐인 조항, 그리고 머리를 못 찾는 Chapter
     nodes = [_node(1, section=False, level="chapter", titles=("Preparation", "Chapter 1")), _node(2, 1, titles=("Level",)),
