@@ -1261,6 +1261,8 @@ export async function run() {
         await clickNode(page, sentTo);
         await page.keyboard.press("Enter");
         await waitChip(page, groups["7.1"].id, "node");
+        // Enter는 잠깐 머문 뒤 다음 묶음으로 넘어간다(P14) - 머무는 사이 7.1을 누르면 넘어가기를 버리고 머물러 받은 목록이 남으니, 넘어간 뒤에 돌아온다
+        await page.waitForFunction(() => document.querySelector('[data-testid="assign-board"]')?.dataset.advance !== "dwell", null, { timeout: T });
 
         // 보낸 7.1로 돌아오면 저장 선만 - 추천 선 · 추천 차례 · 카드 없이 단추 하나
         await clickGroup(page, groups["7.1"].id);
