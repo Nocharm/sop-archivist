@@ -4,6 +4,7 @@ import type { PlaceMark } from "./original-place-model";
 import {
   PAGE_SLACK_PX,
   type FlowBox,
+  isFollowMissed,
   pickFollowTarget,
   planPageBreaks,
   planRowBreaks,
@@ -114,6 +115,23 @@ describe("pickFollowTarget", () => {
 
   it("keeps a missed mark so the view can say the place was not found", () => {
     expect(pickFollowTarget({ renderedDocId: 5, docId: 5, pickedIds: [4], marks })).toEqual({ marks: [mark("")] });
+    expect(isFollowMissed(pickFollowTarget({ renderedDocId: 5, docId: 5, pickedIds: [4], marks }))).toBe(true);
+    expect(isFollowMissed(pickFollowTarget({ renderedDocId: 5, docId: 5, pickedIds: [1], marks }))).toBe(false);
+  });
+
+  it("paints the sent places strong and the pointed ones soft, and goes to the lead (the To-be pane)", () => {
+    // 보낸 곳 1 · 2(진하게), 가리킨 추천 3(옅게 - 2와 같은 문단 sopa_1은 진한 칠에 이미 있다), 굴려 갈 곳은 3
+    const target = pickFollowTarget({ renderedDocId: 5, docId: 5, pickedIds: [1, 2], softIds: [3, 1], leadId: 3, marks });
+    expect(target).toEqual({ marks: [mark("sopa_0"), mark("sopa_1"), mark("sopa_2")], soft: [], lead: [mark("sopa_1")] });
+    expect(isFollowMissed(target)).toBe(false);
+  });
+
+  it("says a lead without a place in this original was not found, even with nothing to paint", () => {
+    const target = pickFollowTarget({ renderedDocId: 5, docId: 5, pickedIds: [], softIds: [99], leadId: 99, marks });
+    expect(target).toEqual({ marks: [], soft: [], lead: [] });
+    expect(isFollowMissed(target)).toBe(true);
+    expect(isFollowMissed(pickFollowTarget({ renderedDocId: 5, docId: 5, pickedIds: [], softIds: [4], leadId: 4, marks }))).toBe(true);
+    expect(pickFollowTarget({ renderedDocId: 4, docId: 5, pickedIds: [], leadId: 1, marks })).toBeNull();
   });
 });
 

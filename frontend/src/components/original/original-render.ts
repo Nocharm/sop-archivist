@@ -329,6 +329,8 @@ div.${OV_CLASS}-wrapper { background: transparent; padding: 16px 16px 0; }
 div.${OV_CLASS}-wrapper > section.${OV_CLASS} { background: var(--ov-paper); box-shadow: var(--shadow-1); margin-bottom: 16px; }
 /* 칠은 글자 밖으로 4px 번지고(그림자라 배치 · 쪽 나누기를 흔들지 않는다) 막대는 그 바깥 왼쪽 3px - 안쪽 막대는 첫 글자를 덮었다 */
 .is-ov-picked { background-color: var(--ov-paint) !important; box-shadow: 0 0 0 4px var(--ov-paint), -7px 0 0 0 var(--sheet-accent); }
+/* 옅은 칠(To-be 판의 가리킨 추천 · 고른 섹션, D22) - 막대 없이 바탕만 반쯤. 진한 칠(보낸 곳)과 겹치면 진한 쪽만 */
+.is-ov-soft { background-color: var(--ov-paint-soft) !important; box-shadow: 0 0 0 4px var(--ov-paint-soft); }
 /* 자동 번호는 서버가 줄에서 읽은 값만 - 그리개 번호(카운터)는 끄고 짝지어진 문단만 같은 ::before 자리에 그 값을(그리개의 글꼴 · 들여쓰기는 그대로) */
 p.${AUTONUM_CLASS}::before { content: none !important; }
 p.${AUTONUM_CLASS}[data-ov-num]::before { content: attr(data-ov-num) !important; }

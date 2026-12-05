@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "./api";
 import type { OriginalPlace, PlaceMark } from "./original-place-model";
-import { readRenderView, reduceOriginalRender, useOriginalRender, type OriginalRenderState, type OriginalRenderStatus } from "./use-original-render";
+import { readRenderView, reduceOriginalRender, useOriginalRender, type OriginalRenderState, type OriginalRenderStatus, type RenderShelf } from "./use-original-render";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -108,16 +108,20 @@ describe("original render lines", () => {
   const NO_PLACES: readonly OriginalPlace[] = [];
   const at = (id: number, n: number): OriginalPlace => ({ id, paths: [`document/body/p[${n}]`] });
 
-  function Probe({ docId, places, numbers }: { docId: number; places: readonly OriginalPlace[]; numbers: ReadonlyMap<number, string | null> }) {
-    const { host, state, marks: drawn, unnumbered, drawn: generation } = useOriginalRender(docId, places, numbers);
+  function Probe({ docId, places, numbers, shelf }: { docId: number; places: readonly OriginalPlace[]; numbers: ReadonlyMap<number, string | null>; shelf?: RenderShelf }) {
+    const { host, state, marks: drawn, unnumbered, drawn: generation } = useOriginalRender(docId, places, numbers, shelf);
     seen = { state, lines: [...drawn.keys()], unnumbered, drawn: generation };
     return createElement("div", { ref: host });
   }
-  const show = (docId: number, numbers: ReadonlyMap<number, string | null>, places: readonly OriginalPlace[] = NO_PLACES) =>
+  const show = (docId: number, numbers: ReadonlyMap<number, string | null>, places: readonly OriginalPlace[] = NO_PLACES, shelf?: RenderShelf) =>
     act(() => {
       if (root === null) root = createRoot(document.createElement("div"));
-      root.render(createElement(Probe, { docId, places, numbers }));
+      root.render(createElement(Probe, { docId, places, numbers, shelf }));
     });
+  const close = () => {
+    act(() => root?.unmount());
+    root = null;
+  };
   const settle = () =>
     act(async () => {
       for (let i = 0; i < 20; i += 1) await Promise.resolve();
@@ -215,6 +219,59 @@ describe("original render lines", () => {
 
     expect(fake.renders).toBe(1);
     expect(seen).toMatchObject({ state: "ready", lines: [] });
+  });
+
+  // Preview 위아래 - To-be 판이 문서를 여럿 넘겨도 As-is 판의 원본은 남는다(선반이 판마다 따로)
+  it("keeps the As-is drawings while the To-be pane goes through five documents", async () => {
+    for (const docId of [201, 202]) {
+      await show(docId, new Map());
+      await settle();
+    }
+    close();
+    for (const docId of [301, 302, 303, 304, 305]) {
+      await show(docId, new Map(), NO_PLACES, "tobe");
+      await settle();
+    }
+    close();
+    expect(fake.renders).toBe(7);
+
+    for (const docId of [201, 202]) {
+      await show(docId, new Map());
+      await settle();
+      expect(seen.state).toBe("ready");
+    }
+    expect(fake.renders).toBe(7); // As-is 둘은 다시 그리지 않는다
+    close();
+    await show(301, new Map(), NO_PLACES, "tobe"); // To-be 선반도 넷까지 - 맨 처음 것은 밀려났다
+    await settle();
+    expect(fake.renders).toBe(8);
+  });
+
+  it("keeps the document shown longest when it was used again while visible", async () => {
+    await show(401, new Map(), [at(1, 1)]);
+    await settle();
+    for (const docId of [402, 403, 404]) {
+      close();
+      await show(docId, new Map());
+      await settle();
+    }
+    close();
+    await show(401, new Map(), [at(1, 1)]); // 다시 보며 쓴다 - 맨 뒤로
+    await settle();
+    await show(401, new Map([[1, "3"]]), [at(1, 1)]); // 보는 동안 줄이 바뀌었다 - 그려 둔 것을 다시 쓴다
+    await settle();
+    close();
+    await show(405, new Map()); // 다섯째 - 오래 쓰지 않은 402가 밀려난다
+    await settle();
+    const before = fake.renders;
+    close();
+    await show(401, new Map(), [at(1, 1)]);
+    await settle();
+    expect(fake.renders).toBe(before);
+    close();
+    await show(402, new Map());
+    await settle();
+    expect(fake.renders).toBe(before + 1);
   });
 
   it("says there is no original when the server has no bytes, and shows an error for anything else", async () => {

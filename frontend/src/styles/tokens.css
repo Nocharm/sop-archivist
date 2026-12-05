@@ -217,6 +217,7 @@
   --ov-desk: oklch(.88 .004 255);
   --ov-paper: #FFFFFF;
   --ov-paint: color-mix(in oklab, var(--sheet-accent) 16%, var(--ov-paper));
+  --ov-paint-soft: color-mix(in oklab, var(--sheet-accent) 7%, var(--ov-paper)); /* To-be 판의 가리킨 추천 · 고른 섹션(옅은 칠) - 보낸 곳(--ov-paint)과 한눈에 갈리게 반쯤 */
   /* 원본 종이의 호버 연결 칠 - 종이는 다크에서도 흰색이라 종이 accent로 */
   --ov-link: color-mix(in oklab, var(--sheet-accent) 7%, transparent);
 }

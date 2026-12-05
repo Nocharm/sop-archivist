@@ -14,6 +14,7 @@
   .asg-pvpane-wait { display: grid; place-items: center; min-height: 0; overflow: auto; background: var(--ov-desk); }
   .asg-pvhead { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 6px 0 10px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink); }
   .asg-pvhead-doc { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px / 18px var(--font-mono); color: var(--ink-3); }
+  .asg-pvhead-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--ink-3); }
   .asg-pvhead-pill { flex: none; height: 18px; padding: 0 6px; font: 500 11px / 16px var(--font-mono); }
   .asg-pvhead-btn { display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-1); color: var(--ink-3); cursor: pointer; }
   .asg-pvhead-btn:hover { background: var(--hover); color: var(--ink); }

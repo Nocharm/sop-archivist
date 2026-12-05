@@ -2,7 +2,7 @@
 // 자리(places)와 번호(numbers)는 부르는 쪽이 준다 - 서버가 As-is 줄마다 보낸 xml_path · number다(/asis 응답, 따로 묻지 않는다).
 // 그린 뒤 줄이 바뀌면(As-is 손질 · 숨은 줄 보기 · 늦게 온 줄) 다시 그리지 않고 표지를 다시 짝짓고 번호만 다시 건다 - 심지 않은 자리가 생겼을 때만 다시 그린다.
 // host는 React가 자식을 두지 않는 빈 div다 - 그 그림자 뿌리 안에 그린다(그리개 CSS가 앱에 닿지 않게). 같은 문서는 다시 그리지 않는다 - <Activity>로 숨겼다 다시 보여도,
-// 칸 · 창을 닫아 부품이 떼어졌다 다시 붙어도(keptRenders) 그린 DOM을 그대로 옮겨 붙인다.
+// 칸 · 창을 닫아 부품이 떼어졌다 다시 붙어도(keptRenders) 그린 DOM을 그대로 옮겨 붙인다. 그려 둔 것은 판마다 따로 둔다(RenderShelf) - To-be 판이 문서를 넘겨도 As-is 판의 큰 원본을 밀어내지 않는다.
 // 상태 전이는 순수 함수 reduceOriginalRender(시험). 설계 v1 2026-11-27-original-view(`git show v1-final:docs/architecture/decisions.md`) §5.2·§5.5
 "use client";
 
@@ -74,16 +74,25 @@ export function reduceOriginalRender(state: OriginalRenderState, action: Origina
   }
 }
 
-// 그려 둔 원본 - 칸 · 창을 닫으면 부품이 떼어져도 다시 그리지 않는다(v1 설계 §5.2). 문서 넷까지, 오래된 것부터 버린다.
+// 그려 둔 원본 - 칸 · 창을 닫으면 부품이 떼어져도 다시 그리지 않는다(v1 설계 §5.2). 판(선반)마다 문서 넷까지, 오래 쓰지 않은 것부터 버린다.
 // byPath = 심어 둔 표지(경로 → 표지) - 다시 붙일 때 지금 줄들과 다시 짝짓는다
 type KeptRender = { styles: HTMLElement; body: HTMLElement; byPath: Map<string, PlaceMark>; pageCount: number };
-const KEPT_LIMIT = 4;
-const keptRenders = new Map<string, KeptRender>();
+/** 그려 둔 원본을 두는 선반 - asis = As-is 판 · Documents 창, tobe = Preview의 To-be 판. 선반마다 몫이 따로라 한 판이 다른 판의 원본을 밀어내지 않는다 */
+export type RenderShelf = "asis" | "tobe";
+const KEPT_LIMIT = 4; // 선반 하나의 문서 수 - 그린 DOM은 큰 문서에서 수십 MB다. 늘리면 메모리, 줄이면 J/K로 문서를 넘나들 때 다시 그린다
+const keptShelves: Record<RenderShelf, Map<string, KeptRender>> = { asis: new Map(), tobe: new Map() };
 
-function keepRender(key: string, kept: KeptRender): void {
-  keptRenders.delete(key);
-  keptRenders.set(key, kept);
-  while (keptRenders.size > KEPT_LIMIT) keptRenders.delete(keptRenders.keys().next().value as string);
+function keepRender(shelf: RenderShelf, key: string, kept: KeptRender): void {
+  const renders = keptShelves[shelf];
+  renders.delete(key);
+  renders.set(key, kept);
+  while (renders.size > KEPT_LIMIT) renders.delete(renders.keys().next().value as string);
+}
+
+/** 보이는 동안 쓴 원본은 맨 뒤로 - 오래 보고 있는 문서가 먼저 밀려나지 않는다 */
+function touchRender(shelf: RenderShelf, key: string): void {
+  const kept = keptShelves[shelf].get(key);
+  if (kept !== undefined) keepRender(shelf, key, kept);
 }
 
 function isMissingFile(error: unknown): boolean {
@@ -96,6 +105,8 @@ export function useOriginalRender(
   places: readonly OriginalPlace[],
   /** 줄 id → 서버가 읽은 번호(lib/original-numbering-model readLineNumbers) - 짝지어진 자동 번호 문단에 보인다 */
   numbers: ReadonlyMap<number, string | null>,
+  /** 그려 둔 원본을 둘 선반 - Preview의 To-be 판만 "tobe" */
+  shelf: RenderShelf = "asis",
 ): {
   state: OriginalRenderStatus;
   host: RefObject<HTMLDivElement | null>;
@@ -111,7 +122,7 @@ export function useOriginalRender(
   const key = String(docId);
   // 그려 둔 원본이 있으면 처음부터 보임 - 다시 열 때 쉬머가 번쩍이지 않게(표지 · 번호는 붙인 뒤 이펙트가 채운다)
   const [state, dispatch] = useReducer(reduceOriginalRender, key, (first): OriginalRenderState => {
-    const kept = keptRenders.get(first);
+    const kept = keptShelves[shelf].get(first);
     const fresh = readRenderView(null, first);
     return kept === undefined ? fresh : { ...fresh, status: "ready", pageCount: kept.pageCount, renderedDocId: docId };
   });
@@ -140,8 +151,10 @@ export function useOriginalRender(
     const target = host.current;
     const runKey = `${key}#${view.attempt}`;
     if (target === null) return;
+    const renders = keptShelves[shelf];
     if (doneRef.current === runKey) {
       // 그리기가 끝났다(Activity가 다시 보임 · 줄이 바뀜) - 줄이 바뀌었으면 표지를 다시 짝짓고 번호를 다시 건다
+      touchRender(shelf, key);
       const drawn = drawnRef.current;
       if (drawn === null || drawn.runKey !== runKey || appliedSigRef.current === linesSig) return;
       const marks = remapPlaceMarks(drawn.byPath, places);
@@ -150,7 +163,7 @@ export function useOriginalRender(
         return;
       }
       // 심지 않은 자리의 줄이 생겼다(숨은 줄 보기 등) - 그려 둔 것을 버리고 처음부터 다시 그린다
-      keptRenders.delete(key);
+      renders.delete(key);
       drawnRef.current = null;
       doneRef.current = "";
       dispatch({ type: "retry", key });
@@ -175,21 +188,21 @@ export function useOriginalRender(
       if (runRef.current === job) runRef.current = null;
     };
     // 그려 둔 원본은 바로 옮겨 붙인다(칠은 새 따라가기가 다시 한다) - 지금 줄들이 모두 심어 둔 자리일 때만
-    const kept = view.attempt === 0 ? keptRenders.get(key) : undefined;
+    const kept = view.attempt === 0 ? renders.get(key) : undefined;
     const keptMarks = kept === undefined ? null : remapPlaceMarks(kept.byPath, places);
     if (kept !== undefined && keptMarks === null) {
       // 그려 둔 뒤 심지 않은 자리의 줄이 생겼다 - 버리고 처음부터(쉬머를 보이며) 다시 그린다
-      keptRenders.delete(key);
+      renders.delete(key);
       stop();
       dispatch({ type: "retry", key });
       return;
     }
     if (kept !== undefined && keptMarks !== null) {
       openOriginalRoot(target, kept);
-      for (const painted of kept.body.querySelectorAll(".is-ov-picked")) painted.classList.remove("is-ov-picked");
+      for (const painted of kept.body.querySelectorAll(".is-ov-picked, .is-ov-soft")) painted.classList.remove("is-ov-picked", "is-ov-soft");
       const unnumbered = applyNumbers(kept.body, keptMarks);
       drawnRef.current = { runKey, body: kept.body, byPath: kept.byPath };
-      keepRender(key, kept);
+      keepRender(shelf, key, kept);
       stop();
       doneRef.current = runKey;
       dispatch({ type: "rendered", key, docId, marks: keptMarks, pageCount: kept.pageCount, unnumbered });
@@ -220,7 +233,7 @@ export function useOriginalRender(
       // 쪽 나누기 전에 - 번호 글자 폭도 종이 높이 셈에 들고, 복제한 머리말 · 꼬리말이 번호를 함께 가져간다
       const unnumbered = applyNumbers(body, marks);
       const pageCount = paginateRendered(body);
-      keepRender(key, { styles, body, byPath: planted.byPath, pageCount });
+      keepRender(shelf, key, { styles, body, byPath: planted.byPath, pageCount });
       drawnRef.current = { runKey, body, byPath: planted.byPath };
       stop();
       doneRef.current = runKey;
@@ -237,7 +250,7 @@ export function useOriginalRender(
     return () => {
       job.cancelled = true;
     };
-  }, [docId, key, view.attempt, linesSig, places]);
+  }, [docId, key, view.attempt, linesSig, places, shelf]);
 
   return {
     state: view.status,

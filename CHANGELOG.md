@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.0.41 — 2026-12-05: Assign **Preview** To-be 판에 To-be 원본(올린 DOCX)을 As-is와 같은 종이 모양으로 그린다 — 보낸 섹션은 진하게, 가리킨 추천 · 고른 섹션은 옅게 칠하고 따라 굴러간다. 짚는 차례는 사람이 가리킨 추천 → 나무에서 고르거나 두 번 누른 섹션 → 보낸 곳 → 첫 추천(사람이 나중에 한 것이 이긴다). 원본에서 섹션 자리를 못 찾으면 문서 맨 위와 판 머리의 흐린 **Section not found in the original**. 판마다 최근에 본 문서 넷까지 다시 그리지 않는다. 새 API `GET /documents/{id}/tobe-places`(자리 · 자동 번호, 읽을 때 셈 — 스키마 그대로).
 - v2.0.40 — 2026-12-05: Assign — 키보드로 쓴 뒤 As-is · To-be Tree 칸 가장자리에 파란 테가 틈 줄 · 문서 경계에서만 조각으로 보이던 것. 칸에 커서 · 고른 줄이 있으면 그 줄에 초점 테를 그린다
 - v2.0.39 — 2026-12-05: Export **남은 일**이 Tree 줄 두 칸으로 — 묶음마다 번호 · 머리 글 · 칩(Partial · No summary) · 줄 끝 **Assign →**(요약만 비었으면 **Write summary →**), 줄을 누르면 그 묶음으로 Assign이 열린다. 머리 줄 "n left before the file is complete" · 항목별 수 · **Go to Assign →**, 묶음 없는 항목(문서 · 아이콘)은 수와 Go 한 줄. 시트 탭 · 범례 · Download는 표 위 한 띠. Export 미리보기 응답 `unresolved[].groups`(앞 200개) · `groups_truncated`를 더함(기존 필드 그대로).
 - v2.0.38 — 2026-12-05: Assign 두 Tree 위 **찾기 줄 하나**(`/`): 입력 · **Exact n** · **In order n** · Both/As-is/To-be · ↑↓(Enter · Shift+Enter), Esc 지움. 대소문자 · 연속 공백 무시, 번호 · 한글도, 붙은 그대로 맞으면 진한 형광 · 낱말이 차례로 맞으면 옅은 형광, 본문에서만 맞으면 제목 끝에 흐린 **in text**. 찾기 · 띠 거름 칩은 같은 **거름 보기** — 맞는 줄 + 위 조상(흐리게) + 빠진 줄은 **⋯ n hidden**(누르면 그 자리만 펼침), 커서 줄은 남음, 조상 줄은 J/K · 범위 고르기에 들지 않음. 거르는 동안 접기 쉐브론은 숨김. 연결선은 빠진 마디면 ⋯ 줄에 닿는다.
