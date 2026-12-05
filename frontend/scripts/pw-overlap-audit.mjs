@@ -58,7 +58,8 @@ async function findCovered(locator) {
     }
     for (const other of root.querySelectorAll("input, textarea, select, [role=combobox], button")) {
       if (other === el || other.contains(el) || el.contains(other) || !isVisible(other)) continue;
-      if (overlaps(other.getBoundingClientRect())) hits.push(`${other.tagName.toLowerCase()} ${other.getAttribute("data-testid") ?? ""}`);
+      // 글자와 같이 넘침을 자르는 조상 밖은 보이지 않는다 - 스크롤 칸 아래로 굴러 내려간 칸을 겹침으로 잡지 않는다
+      if (overlaps(clip(other.getBoundingClientRect(), other.parentElement))) hits.push(`${other.tagName.toLowerCase()} ${other.getAttribute("data-testid") ?? ""}`);
     }
     return { hits: [...new Set(hits)], width: Math.round(box.width) };
   });
