@@ -280,6 +280,20 @@ describe("chips", () => {
     expect(tones(state(1, "unassigned"), { mode: "set", targets: [{ kind: "node", node_id: 2 }] }, INDEX, false)).toEqual(["node"]);
   });
 
+  it("puts Target removed first with who removed which document, and drops it once the person sends again (D25)", () => {
+    const removal = { document_name: "WI-QA-0202", at: "2026-12-04T09:00:00+09:00", actor: "qa.member" };
+    const removed: GroupState = { ...state(1, "unassigned"), target_removed: removal };
+    const partial: GroupState = { ...state(1, "partial"), target_removed: removal };
+
+    expect(buildGroupChips(removed, undefined, INDEX, false)).toEqual([{ tone: "targetRemoved", label: "", more: 0, inherited: null, isPending: false, removal }]);
+    expect(buildGroupChips(partial, undefined, INDEX, true).map((chip) => chip.tone)).toEqual(["targetRemoved", "noSummary", "partial"]);
+    // 서버가 까닭을 보내지 않으면 칩도 없다 - 화면이 셈하지 않는다
+    expect(buildGroupChips({ ...state(1, "unassigned"), target_removed: null }, undefined, INDEX, false)).toEqual([]);
+    // 새로 보낸 것은 응답 전에도 먼저 보이고 까닭은 내린다 - 지우기(clear)는 서버 답을 기다린다
+    expect(buildGroupChips(removed, { mode: "set", targets: [{ kind: "node", node_id: 2 }] }, INDEX, false).map((chip) => chip.tone)).toEqual(["node"]);
+    expect(buildGroupChips(removed, { mode: "clear", targets: [] }, INDEX, false).map((chip) => chip.tone)).toEqual(["targetRemoved"]);
+  });
+
   it("orders every mark the D8 way, Target removed first", () => {
     const chip = (tone: Parameters<typeof sortChips>[0][number]["tone"]) => ({ tone, label: "", more: 0, inherited: null, isPending: false });
 

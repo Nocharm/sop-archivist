@@ -21,6 +21,7 @@ import type {
   SourceRef,
   TargetInput,
   TargetKind,
+  TargetRemoved,
   TobeDocument,
   TobeNode,
   UnchangedOverride,
@@ -432,7 +433,7 @@ export type ChipTone = "unassigned" | "node" | "deleted" | "na" | "split" | "par
 
 /**
  * 칩이 여럿인 줄은 이 차례의 첫 칩 하나와 +n(D8) - 손볼 것이 먼저: Target removed › No summary › Split(Partial) › 보낸 곳 › Deleted · N/A.
- * Target removed는 서버가 보낼 자리(U10) - 값이 없으면 그리지 않는다. Unassigned는 줄에 그리지 않는다(D7, 남은 수는 문서 머리)
+ * Target removed는 서버가 보낸 GroupState.target_removed(U10 · D25) - 값이 없으면 그리지 않는다. Unassigned는 줄에 그리지 않는다(D7, 남은 수는 문서 머리)
  */
 export const CHIP_ORDER: Readonly<Record<ChipTone, number>> = { targetRemoved: 0, noSummary: 1, split: 2, partial: 2, node: 3, deleted: 4, na: 4, empty: 4, unassigned: 5 };
 
@@ -451,6 +452,8 @@ export interface Chip {
   inherited: "document" | "group" | null;
   /** 보냈지만 아직 응답이 오지 않았다 */
   isPending: boolean;
+  /** Target removed 칩만: 어느 문서를 언제 누가 지웠나(서버 값 그대로 - 툴팁이 읽는다) */
+  removal?: TargetRemoved;
 }
 
 const NO_CHIP: Omit<Chip, "tone"> = { label: "", more: 0, inherited: null, isPending: false };
@@ -512,11 +515,14 @@ export function readLineTargets(state: GroupState | undefined, lineId: number): 
 }
 
 /**
- * 묶음 줄의 칩들(D7 · D8 차례) - 상태 칩(미배정이면 없음)과, 서버가 바뀐 행으로 본 그 묶음의 행에 요약이 비었으면 No summary.
- * needsSummary는 listNoSummaryGroups가 서버 값으로 정한다(거름 Changed, no summary와 같은 뜻)
+ * 묶음 줄의 칩들(D7 · D8 차례) - 서버가 보낸 Target removed 까닭(D25), 상태 칩(미배정이면 없음)과, 서버가 바뀐 행으로 본 그 묶음의 행에
+ * 요약이 비었으면 No summary. needsSummary는 listNoSummaryGroups가 서버 값으로 정한다(거름 Changed, no summary와 같은 뜻).
+ * 사람이 새로 보낸 것(set · add)은 응답 전에 먼저 보이니 까닭도 그동안 내린다 - 지우기는 서버 답을 기다린다
  */
 export function buildGroupChips(state: GroupState | undefined, pending: PendingPick | undefined, index: NodeIndex, needsSummary: boolean): Chip[] {
   const chips: Chip[] = [];
+  const removal = state?.target_removed ?? null;
+  if (removal !== null && (pending === undefined || pending.mode === "clear")) chips.push({ ...NO_CHIP, tone: "targetRemoved", removal });
   const main = buildGroupChip(state, pending, index);
   if (main.tone !== "unassigned") chips.push(main);
   if (needsSummary) chips.push({ ...NO_CHIP, tone: "noSummary" });

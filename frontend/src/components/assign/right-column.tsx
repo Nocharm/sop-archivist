@@ -1,18 +1,20 @@
 // 배정 화면의 오른쪽 칸(사용자 결정 2026-12-05 D16 탭 · 접기 · 바닥 판단 단추, D17 아이콘) - 아이콘 탭 Send(S) · Preview(O), 탭 몸, 도움말, 아래에 붙은 판단 단추(Assign · Also to… · Deleted · N/A · Clear).
 // 고른 탭만 이름과 글쇠를 펼치고 다른 탭은 올리면 이름이 뜬다. `]`로 접으면 44px 아이콘 레일이 되고(이 브라우저에 남는다 - lib/assign-layout.ts) 같은 아이콘의 판단 단추가 레일에 선다.
 // 탭 몸은 숨겨도 그대로 둔다(<Activity>) - Send의 사유 칸 · 펼친 비교, Preview가 그린 원본이 탭을 오가도 남는다. Preview는 처음 열 때 붙인다(preview가 null이 아닐 때).
+// 탭 줄 끝 도구 ⧉ · ▥(components/assign/preview-tools.tsx, D21): Preview가 떠 있으면 탭 아이콘에 ⧉ 표시, 옆 칸이면 Preview 탭이 빠진다(그때 preview는 null - 원본은 한 자리에만 붙는다).
 "use client";
 
-import { Ban, CornerDownLeft, FileText, PanelRightClose, PanelRightOpen, Plus, RotateCcw, Send, Trash2, type LucideIcon } from "lucide-react";
+import { Ban, Copy, CornerDownLeft, FileText, PanelRightClose, PanelRightOpen, Plus, RotateCcw, Send, Trash2, type LucideIcon } from "lucide-react";
 import { Activity, type ReactNode } from "react";
 
 import { Tooltip } from "@/components/ui/tooltip";
 import { formatAssignKey, type AssignKeyId } from "@/lib/assign-keys";
 import { setRightFolded, useAssignLayout } from "@/lib/assign-layout";
 import { useI18n } from "@/lib/i18n";
+import type { PreviewDock, RightTab } from "@/lib/preview-model";
 import { BUTTON_ICON } from "@/lib/ui-classes";
 
-export type RightTab = "send" | "preview";
+export type { RightTab } from "@/lib/preview-model";
 type DecisionId = "assign" | "also" | "deleted" | "na" | "clear";
 
 const TABS: readonly { id: RightTab; icon: LucideIcon; labelKey: string; keyId: AssignKeyId }[] = [
@@ -48,6 +50,12 @@ interface RightColumnProps {
   preview: ReactNode | null;
   /** 탭 몸과 판단 단추 사이(도움말) */
   help?: ReactNode;
+  /** Preview가 서는 자리 - float면 탭 아이콘에 ⧉, side면 Preview 탭이 빠진다 */
+  previewDock: PreviewDock;
+  /** Preview 탭을 보는 동안 탭 줄에 서는 보기 고르기 */
+  previewModes: ReactNode;
+  /** 탭 줄 끝의 ⧉ · ▥ */
+  previewTools: ReactNode;
 }
 
 export function RightColumn(props: RightColumnProps) {
@@ -57,6 +65,10 @@ export function RightColumn(props: RightColumnProps) {
   const handlers: Record<DecisionId, () => void> = { assign: props.onAssign, also: props.onAlso, deleted: props.onDeleted, na: props.onNa, clear: props.onClear };
   const disabled: Record<DecisionId, boolean> = { assign: !props.canAssign, also: !props.canAlso, deleted: false, na: false, clear: false };
   const withKey = (label: string, keyId: AssignKeyId | null) => (keyId === null ? label : `${label} · ${formatAssignKey(keyId)}`);
+  // 옆 칸에 선 Preview는 탭이 아니다(시안 3-6) - 탭 줄과 레일에서 뺀다
+  const tabs = props.previewDock === "side" ? TABS.filter((entry) => entry.id !== "preview") : TABS;
+  const isFloating = props.previewDock === "float";
+  const tabLabel = (id: RightTab, labelKey: string) => (id === "preview" && isFloating ? `${t(labelKey)} · ${t("assign.preview.floating")}` : t(labelKey));
 
   function openTab(next: RightTab) {
     props.onTab(next);
@@ -67,8 +79,8 @@ export function RightColumn(props: RightColumnProps) {
     <section className="asg-right" data-testid="assign-panel" data-folded={isFolded ? "" : undefined} aria-label={t("assign.panel.title")}>
       {isFolded && (
         <div className="asg-rside" data-testid="assign-rail">
-          {TABS.map(({ id, icon: Icon, labelKey, keyId }) => (
-            <Tooltip key={id} side="left" label={withKey(t(labelKey), keyId)}>
+          {tabs.map(({ id, icon: Icon, labelKey, keyId }) => (
+            <Tooltip key={id} side="left" label={withKey(tabLabel(id, labelKey), keyId)}>
               <button type="button" className="asg-ri" data-on={tab === id ? "" : undefined} aria-label={t(labelKey)} data-testid={`assign-rail-tab-${id}`} onClick={() => openTab(id)}>
                 <Icon size={16} strokeWidth={1.5} aria-hidden />
               </button>
@@ -93,12 +105,22 @@ export function RightColumn(props: RightColumnProps) {
       )}
       <div className="asg-right-main">
         <div className="asg-rtabs" role="tablist" aria-label={t("assign.tabs.label")}>
-          {TABS.map(({ id, icon: Icon, labelKey, keyId }) => {
+          {tabs.map(({ id, icon: Icon, labelKey, keyId }) => {
             const isOn = tab === id;
             return (
-              <Tooltip key={id} label={withKey(t(labelKey), keyId)} suppressed={isOn}>
-                <button type="button" role="tab" className="asg-rtab" aria-selected={isOn} aria-label={t(labelKey)} data-testid={`assign-tab-${id}`} onClick={() => props.onTab(id)}>
+              <Tooltip key={id} label={withKey(tabLabel(id, labelKey), keyId)} suppressed={isOn}>
+                <button
+                  type="button"
+                  role="tab"
+                  className="asg-rtab"
+                  aria-selected={isOn}
+                  aria-label={t(labelKey)}
+                  data-floating={id === "preview" && isFloating ? "" : undefined}
+                  data-testid={`assign-tab-${id}`}
+                  onClick={() => props.onTab(id)}
+                >
                   <Icon size={16} strokeWidth={1.5} aria-hidden />
+                  {id === "preview" && isFloating && <Copy className="asg-rtab-mark" size={9} strokeWidth={2} aria-hidden />}
                   {isOn && (
                     <>
                       <span>{t(labelKey)}</span>
@@ -110,6 +132,8 @@ export function RightColumn(props: RightColumnProps) {
             );
           })}
           <span className="flex-1" />
+          {tab === "preview" && props.previewModes}
+          {props.previewTools}
           <Tooltip align="end" label={withKey(t("assign.tool.fold"), "fold_right")}>
             <button type="button" className={BUTTON_ICON} aria-label={t("assign.tool.fold")} data-testid="assign-fold" onClick={() => setRightFolded(true)}>
               <PanelRightClose size={16} strokeWidth={1.5} aria-hidden />

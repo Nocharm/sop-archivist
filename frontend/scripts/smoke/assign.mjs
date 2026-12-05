@@ -329,6 +329,13 @@ export async function run() {
       JSON.stringify({ asis: [asisBox.x, asisBox.width], tobe: [tobeBox.x, tobeBox.width], panel: [panelBox.x, panelBox.width] }),
     );
     check("the decision buttons stay in the column under the tab", (await page.locator('[data-testid="assign-panel"]').isVisible()) && (await page.locator('[data-testid="assign-actions"]').isVisible()));
+    // 좁은 단계의 탭 줄(Preview 탭 · ⧉ · ▥ · 접기)이 칸을 넘지 않는다 - 보기 고르기는 이 폭에서 탭 줄에 서지 않는다
+    const foldBox = await getBox(page, "assign-fold");
+    check(
+      "the fold button stays inside the right column with the Preview tab open",
+      foldBox.x >= panelBox.x && foldBox.x + foldBox.width <= panelBox.x + panelBox.width && (await page.locator('[data-testid="assign-panel"] [data-testid="assign-preview-modes"]').count()) === 0,
+      JSON.stringify({ fold: [foldBox.x, foldBox.width], panel: [panelBox.x, panelBox.width] }),
+    );
 
     await page.keyboard.press("/");
     check("/ leaves the Preview open and the tree is there", (await page.locator('[data-testid="assign-tobe"]').isVisible()) && (await page.locator('[data-testid="assign-original-pane"]').isVisible()) && (await page.locator('[data-testid="assign-tab-preview"]').getAttribute("aria-selected")) === "true");
@@ -382,6 +389,101 @@ export async function run() {
     check("the pill clears the filter", (await page.locator('[data-testid="assign-search-filter"]').count()) === 0 && (await page.locator('[data-testid="assign-filter-all"]').getAttribute("aria-pressed")) === "true");
   });
 
+  // Preview 위아래 · 보기 차례 · 떠 있는 창(사용자 결정 2026-12-05 D21) - 읽기만 한다. 배치 기억은 끝에 지운다
+  await runStep("assign: Preview splits As-is over To-be, O cycles the layout, the handle resizes, ⧉ floats it and ⇥ docks it back", {}, async ({ page, takeShot }) => {
+    await openAssign(page, enBundleId);
+    await page.keyboard.press("j");
+    const readStored = (key) => page.evaluate((name) => window.localStorage.getItem(name), key);
+    const mode = () => page.locator('[data-testid="assign-preview"]').getAttribute("data-mode");
+    try {
+      await page.locator('[data-testid="assign-tab-preview"]').click();
+      await page.locator('[data-testid="assign-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
+      const [asisBox, tobeBox] = [await getBox(page, "assign-original-pane"), await getBox(page, "assign-preview-tobe")];
+      check(
+        "the Preview tab shows the As-is original above the To-be pane, each with a 30px head",
+        (await mode()) === "split" && asisBox.y + asisBox.height <= tobeBox.y && (await page.locator('[data-testid="assign-preview-tobe-next"]').isVisible()) && Math.round((await page.locator('[data-testid="assign-original-pane"] .asg-pvhead').boundingBox()).height) === 30,
+        JSON.stringify({ asis: [asisBox.y, asisBox.height], tobe: [tobeBox.y, tobeBox.height] }),
+      );
+      await takeShot("assign-preview-split.png");
+
+      await page.keyboard.press("o");
+      check("O again shows only the As-is original", (await mode()) === "asis" && !(await page.locator('[data-testid="assign-preview-tobe"]').isVisible()));
+      await page.keyboard.press("o");
+      check("O again shows only the To-be pane", (await mode()) === "tobe" && !(await page.locator('[data-testid="assign-original-pane"]').isVisible()));
+      await page.keyboard.press("o");
+      check("O again goes back to As-is over To-be", (await mode()) === "split");
+
+      const handle = await getBox(page, "assign-preview-resize");
+      const before = (await getBox(page, "assign-original-pane")).height;
+      await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2 + 80, { steps: 4 });
+      await page.mouse.up();
+      const after = (await getBox(page, "assign-original-pane")).height;
+      check("dragging the handle down makes the As-is original taller and is remembered", after - before > 60 && Number(await readStored("sopa.assign.previewSplit")) > 0.5, `${before} -> ${after}`);
+      await page.locator('[data-testid="assign-preview-resize"]').dblclick();
+      check("a double-click on the handle goes back to half and half", (await readStored("sopa.assign.previewSplit")) === null && Math.abs((await getBox(page, "assign-original-pane")).height - before) <= 2);
+      check("the side column waits for a 2240px window", await page.locator('[data-testid="assign-preview-side-toggle"]').isDisabled());
+
+      await page.locator('[data-testid="assign-preview-float-toggle"]').click();
+      const float = page.locator('[data-testid="assign-preview-float"]');
+      await float.waitFor({ timeout: T });
+      const floatBox = await float.boundingBox();
+      check(
+        "⧉ floats the Preview inside the window while the right column turns to Send and the Preview tab is marked",
+        floatBox.x >= 0 && floatBox.y >= 0 && floatBox.x + floatBox.width <= VIEWPORT.width && floatBox.y + floatBox.height <= VIEWPORT.height &&
+          (await page.locator('[data-testid="assign-tab-send"]').getAttribute("aria-selected")) === "true" && (await page.locator('[data-testid="assign-tab-preview"]').getAttribute("data-floating")) === "" &&
+          (await page.locator('[data-testid="assign-preview"]').count()) === 1 && (await page.locator('[data-testid="assign-original"]').getAttribute("data-state")) === "ready",
+        JSON.stringify(floatBox),
+      );
+      await takeShot("assign-preview-float.png");
+      const bar = await getBox(page, "assign-preview-float-bar");
+      await page.mouse.move(bar.x + 40, bar.y + bar.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(bar.x - 60, bar.y + bar.height / 2 + 30, { steps: 4 });
+      await page.mouse.up();
+      const moved = await float.boundingBox();
+      check("dragging the head bar moves the window and the place is remembered", Math.abs(moved.x - (floatBox.x - 100)) <= 2 && Math.abs(moved.y - (floatBox.y + 30)) <= 2 && (await readStored("sopa.assign.previewFloat"))?.startsWith(`${Math.round(moved.x)},`), JSON.stringify(moved));
+      await page.keyboard.press("Escape");
+      check("Esc does not close the floating window", await float.isVisible());
+
+      await page.locator('[data-testid="assign-preview-float-dock"]').click();
+      await float.waitFor({ state: "detached", timeout: T });
+      check(
+        "⇥ docks it back into the Preview tab and the drawing is kept",
+        (await page.locator('[data-testid="assign-tab-preview"]').getAttribute("aria-selected")) === "true" && (await page.locator('[data-testid="assign-original"]').getAttribute("data-state")) === "ready" && (await page.locator('[data-testid="assign-original-loading"]').count()) === 0,
+      );
+    } finally {
+      await page.evaluate(() => ["sopa.assign.previewDock", "sopa.assign.previewSplit", "sopa.assign.previewFloat"].forEach((key) => window.localStorage.removeItem(key)));
+    }
+  });
+
+  // 2240px부터 Preview는 다섯째 칸에 설 수 있다(D21) - 창을 줄이면 저절로 탭으로. 읽기만 한다
+  await runStep("assign: at 2560px ▥ stands the Preview as a fifth column and it goes back to a tab under 2240px", {}, async ({ page, takeShot }) => {
+    await page.setViewportSize({ width: 2560, height: 1300 });
+    await openAssign(page, enBundleId);
+    await page.keyboard.press("j");
+    try {
+      await page.locator('[data-testid="assign-preview-side-toggle"]').click();
+      await page.locator('[data-testid="assign-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
+      const [panel, side] = [await getBox(page, "assign-panel"), await getBox(page, "assign-preview-side")];
+      check(
+        "▥ puts the Preview beside the right column, at least 560px wide, and takes it out of the tabs",
+        panel.x + panel.width <= side.x + 1 && side.width >= 560 && (await page.locator('[data-testid="assign-tab-preview"]').count()) === 0 && (await page.locator('[data-testid="assign-tab-send"]').getAttribute("aria-selected")) === "true",
+        JSON.stringify({ panel: [panel.x, panel.width], side: [side.x, side.width] }),
+      );
+      await takeShot("assign-preview-side.png");
+      await page.setViewportSize({ width: 2000, height: 1100 });
+      await page.locator('[data-testid="assign-preview-side"]').waitFor({ state: "detached", timeout: T });
+      check("under 2240px it goes back to a tab", (await page.locator('[data-testid="assign-tab-preview"]').count()) === 1);
+      await page.setViewportSize({ width: 2560, height: 1300 });
+      await page.locator('[data-testid="assign-preview-side"]').waitFor({ timeout: T });
+      check("widening the window brings the side column back", (await page.locator('[data-testid="assign-tab-preview"]').count()) === 0);
+    } finally {
+      await page.evaluate(() => window.localStorage.removeItem("sopa.assign.previewDock"));
+    }
+  });
+
   // 오른쪽 칸의 배치는 이 브라우저에 남는다 - 끝에 지워 다음 단계가 기본 배치에서 시작하게 한다. 저장은 하지 않는다(시드 지문을 바꾸지 않는다)
   await runStep("assign: the right column's border drags, ] folds it to an icon rail, a double-click opens Preview", {}, async ({ page }) => {
     await openAssign(page, enBundleId);
@@ -419,14 +521,20 @@ export async function run() {
       check("the rail's tooltip opens inward, to the left of the icon", tipBox.x + tipBox.width <= iconBox.x && (await tip.innerText()).includes("Deleted"), JSON.stringify(tipBox));
       await page.mouse.move(0, 0);
 
-      // D30: 줄을 두 번 누르면 Preview 탭이 열린다(접어 둔 칸도 편다) - 보내지 않는다
+      // D30: 줄을 두 번 누르면 Preview 탭에서 그 문서만 크게 열린다(접어 둔 칸도 편다) - 보내지 않는다. As-is 줄이면 As-is만, To-be 마디면 To-be만(D21)
       await page.locator('[data-testid^="assign-group-"][data-cursor] .tree-tx').dblclick();
       await page.locator('[data-testid="assign-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
-      check("a double-click on an As-is row unfolds the column on the Preview tab", (await page.locator('[data-testid="assign-tab-preview"]').getAttribute("aria-selected")) === "true" && (await page.locator('[data-testid="assign-rail"]').count()) === 0);
+      check(
+        "a double-click on an As-is row unfolds the column on the Preview tab with only the As-is original",
+        (await page.locator('[data-testid="assign-tab-preview"]').getAttribute("aria-selected")) === "true" && (await page.locator('[data-testid="assign-rail"]').count()) === 0 && (await page.locator('[data-testid="assign-preview"]').getAttribute("data-mode")) === "asis",
+      );
       await page.keyboard.press("s");
       await page.locator('[data-testid^="assign-node-"] .tree-tx').filter({ hasText: /\S/ }).first().dblclick();
-      await page.locator('[data-testid="assign-original-pane"]').waitFor({ state: "visible", timeout: T });
-      check("a double-click on a To-be section opens Preview too and nothing is saved", (await page.locator('[data-testid="assign-tab-preview"]').getAttribute("aria-selected")) === "true" && (await readMappings(page, enBundleId)).revision === revision);
+      await page.locator('[data-testid="assign-preview-tobe"]').waitFor({ state: "visible", timeout: T });
+      check(
+        "a double-click on a To-be section opens Preview with only the To-be pane and nothing is saved",
+        (await page.locator('[data-testid="assign-tab-preview"]').getAttribute("aria-selected")) === "true" && (await page.locator('[data-testid="assign-preview"]').getAttribute("data-mode")) === "tobe" && !(await page.locator('[data-testid="assign-original-pane"]').isVisible()) && (await readMappings(page, enBundleId)).revision === revision,
+      );
     } finally {
       await page.evaluate(() => {
         window.localStorage.removeItem("sopa.assign.rightWidth");

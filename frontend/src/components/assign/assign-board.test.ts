@@ -8,6 +8,7 @@ import { AssignBoard } from "@/components/assign/assign-board";
 import { listToasts } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
 import { setRightFolded } from "@/lib/assign-layout";
+import { setPreviewDock, setPreviewSplit } from "@/lib/preview-layout";
 import type { AsisDocument, GroupState, MappingOp, MappingRow, Mappings, MappingWrite, Recommendations, ResolvedTarget, TobeDocument } from "@/lib/api-assign";
 import type { Bundle } from "@/lib/api-bundles";
 import { clearBundleStore, putBundle, readBundleRevision } from "@/lib/bundle-store";
@@ -164,9 +165,18 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
-  // 오른쪽 칸의 접힘은 이 브라우저에 남는다 - 다음 시험은 펼친 칸에서 시작한다
+  // 오른쪽 칸의 접힘 · Preview 자리는 이 브라우저에 남는다 - 다음 시험은 펼친 칸 · 탭의 Preview에서 시작한다
   setRightFolded(false);
+  setPreviewDock("tab");
+  setPreviewSplit(null);
+  setWindowWidth(1024);
 });
+
+/** 창 폭을 바꾸고 resize를 알린다 - jsdom의 기본 폭은 1024px */
+function setWindowWidth(width: number) {
+  Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: width });
+  window.dispatchEvent(new Event("resize"));
+}
 
 describe("AssignBoard", () => {
   it("paints from the three reads sent side by side and hides line nodes", async () => {
@@ -984,11 +994,11 @@ describe("assign board - unchanged (N10)", () => {
     await press("KeyS", "s"); // Send 탭으로 - 그린 원본은 숨긴 채 둔다
     expect(isSelected("send")).toBe("true");
     expect(isSelected("preview")).toBe("false");
-    expect(find("assign-original-pane")?.style.display).toBe("none");
+    expect(find("assign-preview")?.style.display).toBe("none"); // 숨기는 것은 Preview 몸(위아래 판 묶음) 전체다
     expect(saveCalls()).toEqual([]); // 원본은 읽기만 한다
 
     await press("KeyO", "o");
-    expect(find("assign-original-pane")?.style.display).not.toBe("none");
+    expect(find("assign-preview")?.style.display).not.toBe("none");
     await click("assign-tab-send");
     expect(isSelected("preview")).toBe("false");
   });
@@ -1003,6 +1013,7 @@ describe("assign board - unchanged (N10)", () => {
     await doubleClick(find("assign-node-4")?.querySelector(".tree-tx")); // To-be 섹션 - 전에는 바로 보냈다
     await flush();
     expect(isPreview()).toBe(true);
+    expect(find("assign-preview")?.dataset.mode).toBe("tobe"); // 그 문서만 크게 - To-be 마디면 To-be만
     expect(find("assign-picked-node")?.textContent).toContain("Chapter 3"); // 고른 섹션은 그대로
     expect(saveCalls()).toEqual([]);
 
@@ -1010,6 +1021,7 @@ describe("assign board - unchanged (N10)", () => {
     await press("BracketRight", "]"); // 접어 둔 칸도 편다
     await doubleClick(find("assign-group-102")?.querySelector(".tree-tx")); // As-is 묶음
     expect(isPreview()).toBe(true);
+    expect(find("assign-preview")?.dataset.mode).toBe("asis");
     expect(find("assign-panel")?.hasAttribute("data-folded")).toBe(false);
 
     await press("KeyS", "s");
@@ -1054,11 +1066,11 @@ describe("assign board - unchanged (N10)", () => {
     await press("KeyO", "o"); // Preview 탭을 열며 편다
     expect(isFolded()).toBe(false);
     expect(find("assign-tab-preview")?.getAttribute("aria-selected")).toBe("true");
-    expect(find("assign-original-pane")?.style.display).not.toBe("none");
+    expect(find("assign-preview")?.style.display).not.toBe("none");
 
     await click("assign-fold");
     expect(isFolded()).toBe(true);
-    expect(find("assign-original-pane")?.style.display).toBe("none"); // 접은 동안 원본은 숨긴다
+    expect(find("assign-preview")?.style.display).toBe("none"); // 접은 동안 원본은 숨긴다
     await click("assign-rail-tab-send");
     expect(isFolded()).toBe(false);
     expect(find("assign-tab-send")?.getAttribute("aria-selected")).toBe("true");
@@ -1165,5 +1177,163 @@ describe("assign board - unchanged (N10)", () => {
     expect([find("assign-asis-lines")?.textContent, find("assign-tobe-lines")?.textContent]).toEqual(["1L", "1L"]);
     await click("assign-tobe-lines");
     expect(document.documentElement.getAttribute("data-tree-lines")).toBe("2");
+  });
+});
+
+describe("assign board - Preview (D21)", () => {
+  const mode = () => find("assign-preview")?.dataset.mode;
+  const isHidden = (testId: string) => find(testId)?.style.display === "none";
+  const countPreviews = () => host.querySelectorAll('[data-testid="assign-preview"]').length;
+
+  it("splits As-is over To-be, cycles with O, and a pane's ⤢ shows only that pane", async () => {
+    setWindowWidth(1440); // 보기 고르기가 탭 줄에 서는 폭(좁은 단계는 아래 시험)
+    await mount();
+    await click("assign-group-102");
+    await click("assign-tab-preview");
+
+    expect(mode()).toBe("split");
+    expect(find("assign-original-pane")).not.toBeNull();
+    expect(find("assign-preview-tobe-next")?.textContent).toBe("To-be original comes next"); // U7 전의 자리 문구
+    expect(find("assign-original-pane-point")?.textContent).toBe("7.2"); // 짚은 번호
+    expect(find("assign-preview-mode-split")?.getAttribute("aria-pressed")).toBe("true");
+
+    await press("KeyO", "o");
+    expect(mode()).toBe("asis");
+    expect(isHidden("assign-preview-tobe")).toBe(true);
+    expect(find("assign-preview-resize")).toBeNull();
+    await press("KeyO", "o");
+    expect(mode()).toBe("tobe");
+    expect(isHidden("assign-original-pane")).toBe(true);
+    await press("KeyO", "o");
+    expect(mode()).toBe("split");
+    expect(find("assign-tab-preview")?.getAttribute("aria-selected")).toBe("true"); // 보기만 바뀐다
+
+    await click("assign-original-pane-toggle");
+    expect(mode()).toBe("asis");
+    await click("assign-original-pane-toggle"); // ⬒ - 위아래로
+    expect(mode()).toBe("split");
+    await click("assign-preview-mode-tobe");
+    expect(mode()).toBe("tobe");
+
+    await press("KeyO", "o", { repeat: true }); // 꾹 누른 되풀이는 무시한다
+    await press("KeyO", "o", { repeat: true });
+    expect(mode()).toBe("tobe");
+
+    await press("KeyS", "s");
+    await press("KeyO", "o"); // 숨어 있으면 O는 여는 것이다 - 보기는 그대로
+    expect(mode()).toBe("tobe");
+    expect(countPreviews()).toBe(1);
+    expect(saveCalls()).toEqual([]);
+  });
+
+  it("keeps the layout switch out of the right column's tab row under 1280px, where the pane heads and O do it", async () => {
+    await mount(); // 1024px - 좁은 단계
+    await click("assign-group-102");
+    await click("assign-tab-preview");
+    const panelModes = () => find("assign-panel")?.querySelector('[data-testid="assign-preview-modes"]') ?? null;
+
+    expect(panelModes()).toBeNull();
+    expect(find("assign-fold")).not.toBeNull();
+    await click("assign-preview-tobe-toggle"); // 판 머리 ⤢
+    expect(mode()).toBe("tobe");
+    await press("KeyO", "o");
+    expect(mode()).toBe("split");
+
+    await act(async () => setWindowWidth(1280));
+    expect(panelModes()).not.toBeNull();
+  });
+
+  it("names on the To-be head the section the cursor group went to, else the pointed suggestion", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]));
+    api.getRecommendations.mockResolvedValue(suggest([4]));
+    await mount();
+    await click("assign-group-101");
+    await flush();
+    await click("assign-tab-preview");
+
+    expect(find("assign-preview-tobe-doc")?.textContent).toBe("WI-QA-0201");
+    expect(find("assign-preview-tobe-point")?.textContent).toBe("2.1 ← 7.1");
+
+    await press("KeyJ", "j"); // 보내지 않은 묶음 - 가리킨 추천(처음엔 1)
+    await flush();
+    expect(find("assign-preview-tobe-point")?.textContent).toBe("Chapter 3 ← 7.2");
+  });
+
+  it("names on the To-be head the section a person double-clicked, even over the section the group went to", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]));
+    await mount();
+    await click("assign-group-101");
+    await flush();
+    await click("assign-node-4");
+    await act(async () => find("assign-node-4")?.querySelector(".tree-tx")?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    await flush();
+
+    expect(find("assign-preview")?.dataset.mode).toBe("tobe");
+    expect(find("assign-preview-tobe-point")?.textContent).toBe("Chapter 3 ← 7.1"); // 직접 누른 것이 보낸 곳(2.1)보다 먼저다
+    expect(find("assign-preview-tobe-doc")?.textContent).toBe("WI-QA-0201");
+    expect(saveCalls()).toEqual([]);
+  });
+
+  it("floats with ⧉ over the trees while the right column keeps Send, docks back with ⇥, closes with × and not with Esc", async () => {
+    await mount();
+    await click("assign-group-102");
+    await click("assign-tab-preview");
+    await click("assign-preview-float-toggle");
+
+    expect(find("assign-preview-float")).not.toBeNull();
+    expect(find("assign-preview-float")?.contains(find("assign-preview"))).toBe(true);
+    expect(countPreviews()).toBe(1); // 원본은 한 자리에만 붙는다
+    expect(find("assign-tab-send")?.getAttribute("aria-selected")).toBe("true");
+    expect(find("assign-tab-preview")?.dataset.floating).toBe("");
+    expect(window.localStorage.getItem("sopa.assign.previewDock")).toBe("float");
+    expect(window.localStorage.getItem("sopa.assign.previewFloat")).toMatch(/^\d+,\d+,\d+,\d+$/); // 자리 · 크기를 기억한다
+
+    await press("Escape", "Escape");
+    expect(find("assign-preview-float")).not.toBeNull();
+    await press("KeyO", "o"); // 보이는 동안 O는 보기를 바꾼다
+    expect(mode()).toBe("asis");
+
+    await click("assign-preview-float-dock");
+    expect(find("assign-preview-float")).toBeNull();
+    expect(find("assign-tab-preview")?.getAttribute("aria-selected")).toBe("true");
+    expect(find("assign-panel")?.contains(find("assign-preview"))).toBe(true);
+    expect(mode()).toBe("asis"); // 자리를 옮겨도 보기는 그대로
+
+    await click("assign-preview-float-toggle");
+    await click("assign-preview-float-close");
+    expect(find("assign-preview-float")).toBeNull();
+    expect(find("assign-tab-send")?.getAttribute("aria-selected")).toBe("true");
+    expect(isHidden("assign-preview")).toBe(true);
+    expect(window.localStorage.getItem("sopa.assign.previewDock")).toBe("tab");
+  });
+
+  it("stands as a fifth column with ▥ from 2240px and goes back to the tab when the window narrows", async () => {
+    await mount();
+    await click("assign-group-102");
+    expect(find("assign-preview-side-toggle")?.hasAttribute("disabled")).toBe(true); // 1024px - 옆 칸은 2240px부터
+
+    await act(async () => setWindowWidth(2560));
+    await click("assign-preview-side-toggle");
+    expect(host.querySelector(".asg-cols")?.hasAttribute("data-side")).toBe(true);
+    expect(find("assign-preview-side")?.contains(find("assign-preview"))).toBe(true);
+    expect(find("assign-tab-preview")).toBeNull(); // 오른쪽 칸 탭에서 Preview가 빠진다
+    expect(find("assign-tab-send")?.getAttribute("aria-selected")).toBe("true");
+    expect(countPreviews()).toBe(1);
+    await press("KeyO", "o");
+    expect(mode()).toBe("asis");
+
+    await act(async () => setWindowWidth(2239));
+    expect(find("assign-preview-side")).toBeNull();
+    expect(find("assign-tab-preview")).not.toBeNull();
+    expect(window.localStorage.getItem("sopa.assign.previewDock")).toBe("side"); // 고른 것은 남는다
+    await act(async () => setWindowWidth(2240));
+    expect(find("assign-preview-side")).not.toBeNull();
+
+    await press("BracketRight", "]"); // 칸을 접어 둔 채
+    await click("assign-preview-side-toggle"); // 다시 누르면 탭으로 - 접힌 칸을 편다
+    expect(find("assign-preview-side")).toBeNull();
+    expect(find("assign-tab-preview")?.getAttribute("aria-selected")).toBe("true");
+    expect(find("assign-panel")?.hasAttribute("data-folded")).toBe(false);
+    expect(countPreviews()).toBe(1);
   });
 });

@@ -57,6 +57,8 @@
     .asg-cols[data-side]:not([data-folded]) { grid-template-columns: minmax(var(--asg-trees-min), 2.1fr) 7px minmax(var(--asg-right-min), 1fr) minmax(560px, 1.2fr); }
     .asg-cols[data-side][data-sized] { grid-template-columns: minmax(var(--asg-trees-min), 1fr) 7px clamp(var(--asg-right-min), var(--asg-right-w), 720px) minmax(560px, 1.2fr); }
     .asg-cols[data-side] > .asg-side { display: grid; }
+    /* 오른쪽 칸을 접어도 옆 칸의 Preview는 선다 - Trees · 44px 레일 · Preview */
+    .asg-cols[data-side][data-folded] { grid-template-columns: minmax(0, 1fr) 44px minmax(560px, 1.2fr); }
   }
 
   /* Trees: 찾기 줄(44px) 아래 As-is │ 선 띠 │ To-be */
@@ -130,10 +132,7 @@
   .asg-ri:disabled { cursor: not-allowed; opacity: 0.5; }
   .asg-ri[data-pri]:disabled { background: var(--pri-off-fill); color: var(--pri-off-ink); opacity: 1; }
 
-  /* Preview 탭(components/assign/original-pane.tsx) - 머리 한 줄 아래 원본 종이. 종이는 칸 모서리까지(둥근 모서리는 창 안에서만) */
-  .asg-original { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
-  .asg-original-head { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 30px; padding: 2px 10px; border-bottom: 1px solid var(--line); background: var(--sunken); font-size: var(--fs-cap); line-height: var(--lh-cap); }
-  .asg-original > .ov { border-radius: 0; }
+  /* Preview 탭의 판(위 As-is / 아래 To-be) · 떠 있는 창 · 옆 칸은 styles/preview.css */
 
   .asg-col { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; border-right: 1px solid var(--line); }
   .asg-col-head { display: grid; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
