@@ -59,12 +59,13 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 | # | 브랜치 | 상태 | 커밋 · 버전 | 게이트 | 남은 것 |
 |---|---|---|---|---|---|
 | P1 | `fix/shift-select-no-drag` | 끝 | `621b2d31` · v2.0.43 | vitest 1052 · lint · tsc · build OK · 스모크 assign: 239/239(BASE_URL 3787) | 에이전트 첫 고침(box-drag)은 Tree 줄에 안 닿아 지휘자가 줄 onMouseDown으로 고침 |
-| P4 | `feat/ai-rank-wait` | 진행 | | | |
+| P4 | `feat/ai-rank-wait` | 끝 | `a9e60042` · v2.0.45 | pytest 1827 · seed 52 · ruff · vitest 1067 · build OK · 스모크 assign: 245/245 + 가짜 AI assign:ai · seeds:ai 25/25(BASE_URL 3807) | 가정: 기다림 상한 20초 · 기다리는 동안 추천 선 · To-be 밝힘도 숨김 · AI 켠 채 FULL 스모크면 추천 순서 단계가 AI 순서를 볼 수 있음 |
 | P7 | `feat/search-from-row` | 끝 | `9fd39918` · v2.0.44 | vitest 1056 · lint · tsc · build OK · 스모크 assign: 245/245(BASE_URL 3797) | 빈 문서 머리로 가는 추천 선 끝은 P5에서 볼 것 · 스모크 단언을 커서 줄 문서 예외로 고침 |
-| P3 | `feat/tree-auto-expand` | 대기 | | | |
-| P6 | `feat/order-break-nav` | 대기 | | | |
+| P3 | `feat/tree-auto-expand` | 진행 | | | |
+| P6 | `feat/order-break-nav` | 끝 | `9ac0dd7a` · v2.0.46 | vitest 1069 · lint · tsc · build OK · 스모크 assign: 254/254 · 겹침 assign-layout 10 + LONG 10(BASE_URL 3817), 복잡 묶음에서 1080 · 1280 · 1920 화면 확인 | 가정: 알림은 견주기 창을 열지 않음(줄 ⚠가 연다) · 거름 칩 라벨은 화면 언어 |
 | P2·P5 | `feat/link-line-tones` | 대기 | | | |
 
 ## 이어 가기
 
 - 2026-12-05: 장부 작성, 앞 장부 가정 8개 사용자 답 "이대로". ① P1 ‖ P4 ‖ P7 시작.
+- 2026-12-05: P1 v2.0.43(에이전트 첫 고침이 Tree 줄에 안 닿아 지휘자가 줄 onMouseDown으로) · P7 v2.0.44 합침. ② P3 ‖ P6(opus) 시작, P4는 진행 중.

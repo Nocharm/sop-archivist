@@ -755,6 +755,7 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
     group_id: number;
     candidates: { node_id: number; basis: ("text" | "prev" | "ai")[] }[];
     deleted_hint: boolean;             // AI가 이 묶음은 삭제될 듯하다고 했다(N12-R7) — 화면은 Deleted? 칩만, 사람이 눌러야 삭제
+    ai_pending: boolean;               // 이 묶음의 AI 순위 작업이 대기 · 실행 중(이번 요청이 쌓은 것 포함, P4) — 화면은 답이 올 때까지 글 추천 대신 기다림
   }[];
   axis_relaxed: boolean;               // 공장 · 기기 거름(N07)에 남는 후보가 없어 거름을 풀었다
   ai: { state: "off" | "pending" | "ready" | "failed" };   // AI 보조 순위(N12-R6)
@@ -769,6 +770,7 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
   - 묶음마다 입력 해시(묶음 점수 글 + 글자 겹침 후보 위 8의 (마디 id, 섹션 글 해시) 집합 + 비슷한 확정 매핑 예시 4개의 내용 집합 — 차례 · 예시 id는 넣지 않는다)가 맞는 AI 제안이 있으면 합친다: AI 순위(그 묶음 후보 가운데 3개까지)가 먼저(`ai`, 글자 겹침 위 셋에도 있으면 그 `text` · `prev`를 뒤에) → 남은 자리는 글자 겹침 차례(겹친 것은 뺀다) → 모두 셋.
   - 맞는 제안이 없고 미배정(묶음 머리에도 그 안 줄에도 확정이 없음 — Split · Partial은 묻지 않는다)이며 글자 겹침 후보가 있는 묶음은 이 요청이 AI 작업(`section_rank`)을 쌓는다 — 10개씩 한 작업, 한 요청은 한 `request_id`, `focus_group_id`가 든 덩이는 사람 순위 · 나머지는 미리 돌리기 순위(이미 미리 돌리기로 줄 선 focus는 순위를 올린다). 이 요청이 쓰는 것은 작업 행뿐이다. 대기 · 실행 중인 묶음은 다시 쌓지 않고, 마지막 작업이 실패한 묶음은 5분 뒤에 다시 쌓는다. 예시 색인이 저장으로 낡았으면 이 요청은 지난 색인으로 답하고 뒤에서 다시 짓는다(기다리지 않는다). 화면은 덩이 안에서 커서를 옮기면 그 묶음 하나(`group_ids: [id]`, `focus_group_id: id`)를 따로 물어 순위를 올린다.
   - `ai.state`: `pending` 요청한 묶음 가운데 작업이 대기 · 실행 중(이번에 쌓은 것 포함) · `failed` 마지막 작업이 실패(5분 안) · `ready` 그 밖(맞는 제안이 있거나 물을 것이 없음). 화면은 `pending`이면 상단 바 AI 작업 목록(7.1절)이 바뀔 때 다시 묻는다. AI가 꺼지거나 실패해도 글자 겹침 후보는 그대로다(G16).
+  - `items[].ai_pending`: `ai.state`는 요청한 덩이 전체의 것이라, 묶음 하나가 AI 순위를 기다리는지는 이 칸이 말한다 — 이번에 쌓았거나 대기 · 실행 중인 작업에 든 묶음만 `true`(맞는 제안이 있거나 · 물을 것이 없거나 · 5분 안에 실패한 묶음, AI가 꺼졌으면 `false`). 배정 화면은 이 묶음을 고른 동안 목록 대신 점 넷과 "AI ranking…"을 보이고 숫자 글쇠 · `Enter` · `Ctrl+Enter`와 보내기 단추를 막는다(사용자 요청 2026-12-05 P4 — 20초가 지나면 글 추천으로 떨어진다).
 
 ## 7.1 AI 작업 목록 — `GET /api/ai/jobs/recent`
 

@@ -1236,8 +1236,10 @@ export async function run() {
     }
   });
 
-  // AI 보조 순위(N12-AC1) - 가짜 AI가 켜진 개발 스택에서만. 처음엔 Text 후보, 작업이 끝나면 AI 꼬리표 후보로 바뀌고, 그것을 1로 보내면 origin ai
-  await runStep("assign:ai the AI rank replaces the Text suggestions when it arrives", {}, async ({ page, takeShot }) => {
+  // AI 보조 순위(N12-AC1) - 가짜 AI가 켜진 개발 스택에서만. 고른 묶음의 AI 순위를 기다리는 동안은 목록 대신 점 넷이고 1 · Enter · Ctrl+Enter · 보내기 단추가 쉰다
+  // (사용자 요청 2026-12-05 P4 - 전에는 Text 후보가 먼저 보였다). 작업이 끝나면 AI 꼬리표 후보가 앞인 목록이 나타나고, 그것을 1로 보내면 origin ai.
+  // 가짜 AI는 섹션 순위 답을 FAKE_AI_RANK_DELAY_MS(기본 1500ms) 늦춰 실행기 주기(2초) · 상단 바 폴러(3초)와 함께 기다림이 몇 초 보인다
+  await runStep("assign:ai the AI rank arrives in place of the waiting dots, and keys wait with them", {}, async ({ page, takeShot }) => {
     const probe = await (await callApi(page, "POST", `/bundles/${enBundleId}/recommendations`, { data: { group_ids: [] } })).json();
     if (probe.ai?.state === "off") {
       console.log("SKIP assign:ai - the AI section rank is off (AI_ENABLED + AI_SECTION_RANK_ENABLED with the fake AI turn it on)");
@@ -1248,13 +1250,30 @@ export async function run() {
       async ({ bundleId, groups, nodes }) => {
         await openAssign(page, bundleId);
         await clickGroup(page, groups["7.1"].id);
-        // 글자 겹침 후보는 바로 - AI를 기다리는 표시와 함께
-        await page.locator(`[data-testid="assign-recommend-1"][data-node="${nodes["ch1/1.1"]}"]`).waitFor({ timeout: T });
-        check("the Text suggestion is there at once", (await page.locator('[data-testid="assign-recommend-1-text"]').count()) === 1);
-        // 가짜 AI는 후보 차례를 거꾸로 답한다 - 실행기 주기(2초) · 상단 바 폴러(3초)를 지나 AI 꼬리표 후보가 앞에 온다
+        // 글자 겹침 후보를 먼저 보이지 않는다 - 점 넷과 "Checking the AI rank…"만
+        const aiWait = page.locator('[data-testid="assign-recommend-ai-wait"]');
+        await aiWait.waitFor({ timeout: T });
+        check("the dots wait in place of the list while the AI ranks this group", (await page.locator('[data-testid="assign-recommend"], [data-testid="assign-recommend-1"]').count()) === 0);
+        check(
+          "Assign and Also are off while the dots wait",
+          (await page.locator('[data-testid="assign-do-assign"]').isDisabled()) && (await page.locator('[data-testid="assign-do-also"]').isDisabled()),
+        );
+        // 1 · Enter · Ctrl+Enter는 아무것도 하지 않는다 - 가리키지도(To-be 마디 data-pointed) 보내지도 않는다
+        await page.keyboard.press("1");
+        await page.keyboard.press("Enter");
+        await page.keyboard.press("Control+Enter");
+        await page.waitForTimeout(300);
+        const heldRows = (await readMappings(page, bundleId)).rows.filter((row) => row.source_id === groups["7.1"].id);
+        const pointedNodes = await page.locator('[data-testid^="assign-node-"][data-pointed]').count();
+        check("1 · Enter · Ctrl+Enter send nothing while the dots wait", (await aiWait.isVisible()) && heldRows.length === 0 && pointedNodes === 0, `rows=${heldRows.length} pointed=${pointedNodes}`);
+        // 가짜 AI는 후보 차례를 거꾸로 답한다 - 실행기 주기(2초) · 늦춤 · 상단 바 폴러(3초)를 지나 AI 꼬리표 후보가 앞인 목록이 나타난다
         await page.locator('[data-testid="assign-recommend-1-ai"]').waitFor({ timeout: 4 * T });
         const firstNode = Number(await page.locator('[data-testid="assign-recommend-1"]').getAttribute("data-node"));
-        check("the AI ranking comes first with the AI tag", firstNode !== nodes["ch1/1.1"] && (await page.locator('[data-testid^="assign-recommend-"][data-node]').count()) <= 3, String(firstNode));
+        check(
+          "the AI ranking comes first with the AI tag once the dots are gone",
+          firstNode !== nodes["ch1/1.1"] && (await page.locator('[data-testid^="assign-recommend-"][data-node]').count()) <= 3 && (await aiWait.count()) === 0,
+          String(firstNode),
+        );
         // 미리 돌리기 작업((front))이 남아 있으면 잠깐 더 기다림 표시가 남는다 - 사라질 때까지 기다린다
         await page.locator('[data-testid="assign-recommend-ai-pending"]').waitFor({ state: "detached", timeout: 4 * T });
         check("the pending mark is gone once every job of the page is done", true);
@@ -1387,6 +1406,46 @@ export async function run() {
       check("no break is left after the spec table is closed", (await page.locator('[data-testid$="-break"][data-count]').count()) === 0 && (await page.locator('[data-testid="assign-break-notice"]').count()) === 0);
       const afterTable = await readAsis(page, bundleId);
       check("the value cell is back in 6.1", afterTable.groups.map((group) => group.key).join(" ") === "(front) 1 4.1 6.1 6.2", afterTable.groups.map((group) => group.key).join(" "));
+    }, { asisFiles: EDIT_FILES });
+  });
+
+  // 번호 튐을 바로 찾아가기(P6, 사용자 요청 2026-12-05) - 읽기만 한다. 칩 수 = 알림 수, 칩 = 번호 튐 묶음만 + 조상, J/K는 번호 튐 사이, 알림 = 같은 거름 + 첫 번호 튐
+  await runStep("assign: the Number jumps chip shows only the jump groups, J walks them, and the strip notice opens the same view", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, groups }) => {
+      await openAssign(page, bundleId);
+      const jumps = [groups["1"].id, groups["6.2"].id];
+      const chip = page.locator('[data-testid="assign-filter-breaks"]');
+      const chipCount = (await chip.locator("b").innerText()).trim();
+      check("the Number jumps chip counts what the strip notice counts", chipCount === "2" && (await page.locator('[data-testid="assign-break-notice"]').getAttribute("data-count")) === chipCount, chipCount);
+      const tip = await page.locator(`[data-testid="assign-group-${groups["1"].id}-break"]`).getAttribute("data-tip");
+      check("the ⚠ tells the jump the server found (earlier number → this number)", (tip ?? "").includes("15.0 → 1"), tip);
+
+      /** 거름 보기의 줄 - 맞는 줄(match) id와, 맞지 않는데 그려진 줄의 톤 */
+      const readView = () =>
+        page.locator(".asg-group").evaluateAll((rows) => ({
+          match: rows.filter((row) => row.dataset.tone === "match").map((row) => Number(row.dataset.testid.replace("assign-group-", ""))),
+          others: rows.filter((row) => row.dataset.tone !== "match").map((row) => row.dataset.tone ?? "none"),
+        }));
+      const isJumpView = (view) => view.match.join(",") === jumps.join(",") && view.others.every((tone) => tone === "ancestor" || tone === "kept");
+      await chip.click();
+      const view = await readUntil(readView, isJumpView);
+      check("the chip shows only the jump groups and their ancestors", (await chip.getAttribute("aria-pressed")) === "true" && isJumpView(view), JSON.stringify(view));
+      check("the other groups fold into ⋯ n hidden rows", (await page.locator('[data-testid^="assign-asis-gap-"]').count()) >= 1);
+
+      await page.locator('[data-testid="assign-asis-list"]').focus();
+      await page.keyboard.press("j");
+      const first = await readUntil(() => cursorId(page), (id) => id === jumps[0]);
+      await page.keyboard.press("j");
+      const second = await readUntil(() => cursorId(page), (id) => id === jumps[1]);
+      check("J goes from one jump group to the next", first === jumps[0] && second === jumps[1], `${first} → ${second}`);
+
+      await page.locator('[data-testid="assign-filter-all"]').click();
+      await clickGroup(page, groups["4.1"].id);
+      await page.locator('[data-testid="assign-break-notice-open"]').click();
+      const after = await readUntil(readView, isJumpView);
+      const cursor = await readUntil(() => cursorId(page), (id) => id === jumps[0]);
+      check("the strip notice turns on the same filter and puts the cursor on the first jump", (await chip.getAttribute("aria-pressed")) === "true" && isJumpView(after) && cursor === jumps[0], JSON.stringify({ after, cursor }));
+      check("the notice does not open the compare dialog (the row's ⚠ does)", (await page.locator('[data-testid="assign-break-dialog"]').count()) === 0);
     }, { asisFiles: EDIT_FILES });
   });
 

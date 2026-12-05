@@ -41,7 +41,7 @@ node frontend/scripts/fake-ai-server.mjs
 #   backend를 AI_ENABLED=true AI_BASE_URL=http://localhost:9999/v1 AI_MODEL=fake AI_API_TOKEN=fake AI_ENDPOINTS="" 로 띄운다(관리 화면의 연결 점검 · 사내 AI로 부여 읽기).
 #   토큰이 비면 ai_client가 "Bearer " 헤더를 보내 호출이 실패하므로 가짜 서버에도 아무 값이나 넣는다.
 #   AI 보조 순위(N12)는 여기에 AI_SECTION_RANK_ENABLED=true를 더한다 — 그때만 작업이 쌓이고 실행기가 돈다. 스모크 assign:ai 단계는 이때만 돈다:
-#   QUIET=1 ONLY="assign:ai" node scripts/pw-smoke-sop.mjs  (가짜 AI 주소가 9999가 아니면 FAKE_AI_URL). FAKE_AI_RANK=unknown(후보에 없는 id) · deleted(Deleted? 칩)로 답을 바꾼다.
+#   QUIET=1 ONLY="assign:ai" node scripts/pw-smoke-sop.mjs  (가짜 AI 주소가 9999가 아니면 FAKE_AI_URL). FAKE_AI_RANK=unknown(후보에 없는 id) · deleted(Deleted? 칩)로 답을 바꾼다. 섹션 순위 답은 FAKE_AI_RANK_DELAY_MS(기본 1500, 0이면 바로)만큼 늦게 온다 — 배정 화면의 AI 순위 기다림(점 넷 · 글쇠 쉼)이 보이게.
 # 로컬 Claude 중계 — 실제 모델(기본 claude-sonnet-5-5, 사내 GLM-5.3 자리)로 AI 경로의 답 품질을 본다. 합성 자료만(요청이 이 PC 밖 Anthropic API로 나간다), 운영 · 개발 스택에서 돌리지 않는다
 (cd backend && .venv/bin/python -m scripts.claude_ai_proxy)   # 127.0.0.1:9998. 키는 ANTHROPIC_API_KEY 또는 ~/.config/sop-archivist/anthropic-key 첫 줄(저장소 밖, chmod 600)
 #   backend를 AI_ENABLED=true AI_BASE_URL=http://127.0.0.1:9998/v1 AI_MODEL=claude-sonnet-5-5 AI_API_TOKEN=local AI_ENDPOINTS="" (+ AI_SECTION_RANK_ENABLED=true)로 띄운다.
@@ -88,6 +88,7 @@ node frontend\scripts\fake-ai-server.mjs
 # 배포 스크립트 검증은 POSIX sh가 필요하다 — Git Bash에서 sh ci/test-deploy.sh, 아니면 GitLab의 deploy-script-test Job 결과를 본다
 # backend: $env:AI_ENABLED="true"; $env:AI_BASE_URL="http://localhost:9999/v1"; $env:AI_MODEL="fake"; $env:AI_API_TOKEN="fake"; $env:AI_ENDPOINTS=""
 #   AI 보조 순위까지: $env:AI_SECTION_RANK_ENABLED="true" — 스모크는 $env:QUIET="1"; $env:ONLY="assign:ai"; node scripts\pw-smoke-sop.mjs
+#   가짜 AI의 섹션 순위 늦춤: $env:FAKE_AI_RANK_DELAY_MS="0"(바로) — 기본 1500
 ```
 
 ```bash

@@ -23,6 +23,8 @@ export interface RecommendationsState {
   byGroup: ReadonlyMap<number, readonly RecommendCandidate[]>;
   /** AI가 삭제될 듯하다고 한 묶음 - Deleted? 칩(사람이 눌러야 삭제) */
   deletedHints: ReadonlySet<number>;
+  /** 서버가 AI 순위 작업이 대기 · 실행 중이라고 한 묶음(items[].ai_pending) - 기다림 판정은 suggest-model.isAiRankWaiting */
+  aiPendingGroups: ReadonlySet<number>;
   /** AI 보조 순위의 상태 - 꺼져 있거나 아직 받지 못했으면 off */
   aiState: AiRankState;
   /** 받기가 실패했다(이전 후보는 남는다) */
@@ -105,9 +107,11 @@ export function useRecommendations(
     return () => controller.abort();
   }, [bundleId, focusGroupId, shouldTellFocus, tobeKey]);
   const hints = data === null ? NO_HINTS : new Set(data.items.filter((item) => item.deleted_hint).map((item) => item.group_id));
+  const aiPendingGroups = data === null ? NO_HINTS : new Set(data.items.filter((item) => item.ai_pending).map((item) => item.group_id));
   return {
     byGroup: shown.data === data ? shown.byGroup : NO_GROUPS,
     deletedHints: hints,
+    aiPendingGroups,
     aiState: data?.ai.state ?? "off",
     failed: loaded.error !== null,
     isLoading: loaded.isLoading,

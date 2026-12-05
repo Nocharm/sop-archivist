@@ -135,6 +135,39 @@ describe("As-is edit tools on the assign board", () => {
     expect(find("assign-break-notice")).toBeNull();
     expect(api.getBundleMappings).toHaveBeenCalledTimes(2); // 묶음 상태는 서버가 다시 푼 값을 읽는다
     expect(find("assign-break-dialog")).toBeNull();
+    expect(find("assign-filter-breaks")).toBeNull(); // 번호 튐이 없으면 거름 칩도 숨는다
+  });
+
+  it("the Number jumps chip and the strip notice show only the jump groups, J/K go between them, and the ⚠ tells the jump", async () => {
+    const twoJumps: AsisDocument = { ...DOC, groups: [...DOC.groups.slice(0, 3), { ...DOC.groups[3], breaks: [{ ...BREAK, line_id: 40, text: "4.1 Responsibilities", prev_key: "9.9" }] }] };
+    api.getBundleAsis.mockResolvedValue({ documents: [twoJumps] });
+    api.getBundleMappings.mockResolvedValue(mappings(5, twoJumps));
+    await mount();
+    const cursor = () => host.querySelector<HTMLElement>(".asg-group[data-cursor]")?.dataset.testid;
+
+    expect(find("assign-filter-breaks")?.textContent).toBe("Number jumps2");
+    expect(find("assign-break-notice")?.dataset.count).toBe("2"); // 칩 수 = 알림 수
+    expect(find("assign-group-103-break")?.dataset.tip).toContain("15.0 → 1"); // 까닭은 서버가 보낸 앞 번호 → 이 번호
+
+    await click("assign-filter-breaks");
+    expect(find("assign-filter-breaks")?.getAttribute("aria-pressed")).toBe("true");
+    expect(groupIds()).toEqual([103, 104]); // 번호 튐 묶음만 - 나머지는 ⋯ n hidden
+    expect(find("assign-asis-gap-101")).not.toBeNull();
+    await press("KeyJ", "j");
+    expect(cursor()).toBe("assign-group-103");
+    await press("KeyJ", "j");
+    expect(cursor()).toBe("assign-group-104");
+    await press("KeyK", "k");
+    expect(cursor()).toBe("assign-group-103");
+
+    await click("assign-filter-all");
+    await click("assign-group-101");
+    expect(cursor()).toBe("assign-group-101");
+    await click("assign-break-notice-open"); // 알림 = 거름 켜기 + 첫 번호 튐으로
+    expect(find("assign-filter-breaks")?.getAttribute("aria-pressed")).toBe("true");
+    expect(cursor()).toBe("assign-group-103");
+    expect(groupIds()).toEqual([103, 104]);
+    expect(find("assign-break-dialog")).toBeNull(); // 견주기 창은 줄의 ⚠가 연다
   });
 
   it("a Shift range of lines goes to a group as a span, and Ctrl+Z undoes the edit before the mapping save", async () => {

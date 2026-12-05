@@ -45,7 +45,7 @@ import type { AsisEditResult } from "@/lib/api-asis-edit";
 import { listJustificationPhrases, type MappingOrigin, type MappingWrite, type RecommendCandidate, type SourceRef, type TargetInput } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
 import { countBreaks, findFirstBreakGroup, listPickableLines } from "@/lib/asis-edit-model";
-import { findAssignKey, hasKeyboardFocus, isTypingTarget, isWriteKey } from "@/lib/assign-keys";
+import { findAssignKey, hasKeyboardFocus, isHeldWhileAiRanks, isTypingTarget, isWriteKey } from "@/lib/assign-keys";
 import { readAssignLayout, setRightFolded } from "@/lib/assign-layout";
 import { revealTobeNode } from "@/lib/bottom-sheet-model";
 import {
@@ -99,6 +99,7 @@ import { getStageHref } from "@/lib/stages";
 import { useAssignData, type AssignData, type AssignDataState } from "@/lib/use-assign-data";
 import { useAssignPreview } from "@/lib/use-assign-preview";
 import { useAssignQueue } from "@/lib/use-assign-queue";
+import { useDelayedFlag } from "@/lib/use-delayed-flag";
 import { useKeyHandler } from "@/lib/use-key-handler";
 import { useLatestCallback } from "@/lib/use-latest-callback";
 import { useHoverLinks } from "@/lib/use-hover-links";
@@ -110,7 +111,7 @@ import { buildTobeShown, listAncestorIds, listHoverEnds } from "@/lib/link-lines
 import { useLoaded } from "@/lib/use-loaded";
 import { useRecommendations } from "@/lib/use-recommendations";
 import { useScrollIntoView, type ScrollTarget } from "@/lib/use-scroll-into-view";
-import { findPointedIndex, pressSuggestion, readRevealDelay, readShownPointer, stepSuggestion, type SuggestPointer } from "@/lib/suggest-model";
+import { AI_RANK_WAIT_MS, findPointedIndex, isAiRankWaiting, pressSuggestion, readRevealDelay, readShownPointer, stepSuggestion, type SuggestPointer } from "@/lib/suggest-model";
 import { buildAsisTreeShape, planAsisRows, revealInFolds, unfoldSubtree } from "@/lib/tree-model";
 import { NO_LINES_OPEN, closeLinesByPerson, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, settleClosing, type LinesOpen } from "@/lib/lines-open";
 
@@ -284,7 +285,18 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     focusGroupId: headEntry?.group.id ?? null,
     isSent,
   });
-  const candidates = (headEntry === undefined ? undefined : recommendations.byGroup.get(headEntry.group.id)) ?? NO_CANDIDATES;
+  // 고른 묶음의 AI 순위를 기다리는 동안(P4)은 글 추천을 보이지 않는다 - 목록 · 가리킴 · 선 · 숫자 글쇠 모두 후보가 없는 것처럼 두고, 보내기(Enter · Ctrl+Enter ·
+  // Assign · Also)는 아래 assign()과 단추가 막는다. 기다림이 AI_RANK_WAIT_MS를 넘으면(이 묶음에서) 글 추천으로 떨어진다
+  const headGroupId = headEntry?.group.id ?? null;
+  const aiWaitInput = {
+    aiState: recommendations.aiState,
+    isGroupPending: headGroupId !== null && recommendations.aiPendingGroups.has(headGroupId),
+    isSent: headGroupId !== null && isSent(headGroupId),
+    failed: recommendations.failed,
+  };
+  const isAiWaitTimedOut = useDelayedFlag(isAiRankWaiting({ ...aiWaitInput, isTimedOut: false }), AI_RANK_WAIT_MS, String(headGroupId));
+  const isAiWaiting = isAiRankWaiting({ ...aiWaitInput, isTimedOut: isAiWaitTimedOut });
+  const candidates = (headGroupId === null || isAiWaiting ? undefined : recommendations.byGroup.get(headGroupId)) ?? NO_CANDIDATES;
   // 나무에서 고른 섹션이 지금 고름의 것인가 - Shift로 넓혀 커서가 옮겨 가도 고를 때의 묶음이 고름 안에 있으면 그렇다
   const pickedForSubject = isPickedForSubject(pick, pickedFor);
   // 추천 가리킴(lib/suggest-model.ts) - 고른 대상(묶음 · 줄들)이 바뀌면 지난 가리킴을 버린다(그리는 중에 맞춘다 - K로 돌아와도 남지 않는다)
@@ -459,17 +471,13 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     edit.handleResult(result, command);
   }
 
+  /** 띠의 번호 튐 알림 - 번호 튐 거름을 켜고(칩을 누른 것과 같다) 커서를 첫 번호 튐 묶음으로(P6). 찾는 글은 지운다 - 번호 튐이 모두 보이게. 견주기 창은 줄의 ⚠가 연다 */
   function openFirstBreak() {
     const group = findFirstBreakGroup(asis);
-    const entry = group === undefined ? undefined : entryById.get(group.id);
-    if (entry === undefined) return;
-    // 거름에 가려 있으면 거름을 푼다 - 그 묶음이 보여야 간다
-    if (!order.includes(entry.group.id)) {
-      setFilter("all");
-      search.setText("");
-    }
-    moveTo(entry.group.id);
-    edit.openBreak(entry.document, entry.group);
+    if (group === undefined || !entryById.has(group.id)) return;
+    setFilter("breaks");
+    search.setText("");
+    moveTo(group.id);
   }
 
   /** 다음 미배정 묶음으로 - 마지막으로 받은 상태로 고르고, 방금 보낸 것(응답 전)은 건너뛴다 */
@@ -488,6 +496,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
    * advance면 다음 미배정으로 간다(글쇠로 보냈을 때)
    */
   function assign(mode: "set" | "add", advance: boolean, chosen: RecommendCandidate | undefined = pointedCandidate) {
+    // AI 순위를 기다리는 동안은 나무에서 고른 섹션으로도 보내지 않는다 - 단추가 꺼진 것과 같다(P4)
+    if (isAiWaiting) return;
     if (chosen !== undefined && recommendations.isLoading) return;
     const target =
       chosen !== undefined
@@ -585,6 +595,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     event.preventDefault();
     // 쓰는 글쇠는 누르고 있어도 한 번만
     if (event.repeat && isWriteKey(hit.id)) return;
+    // 고른 묶음의 AI 순위를 기다리는 동안(점 넷) 1 · 2 · 3 · Enter · Ctrl+Enter는 아무것도 하지 않는다 - 끝나면 바로 듣는다(P4)
+    if (isAiWaiting && isHeldWhileAiRanks(hit.id)) return;
     setRepeating(event.repeat);
     switch (hit.id) {
       case "move_next":
@@ -843,8 +855,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
             tab={preview.tab}
             onTab={preview.openTab}
             canWrite={canWrite}
-            canAssign={candidates.length > 0 || pickedNodeId !== null}
-            canAlso={pointedCandidate !== undefined || pickAlsoTarget(pickedNodeId, pickedForSubject) !== null}
+            canAssign={!isAiWaiting && (candidates.length > 0 || pickedNodeId !== null)}
+            canAlso={!isAiWaiting && (pointedCandidate !== undefined || pickAlsoTarget(pickedNodeId, pickedForSubject) !== null)}
             onAssign={() => assign("set", false)}
             onAlso={() => assign("add", false)}
             onDeleted={() => send(sources, [{ kind: "deleted" }], "set")}
@@ -873,6 +885,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
                 revealMs={readRevealDelay(headEntry !== undefined && isSent(headEntry.group.id))}
                 deletedHint={headEntry !== undefined && recommendations.deletedHints.has(headEntry.group.id)}
                 aiPending={recommendations.aiState === "pending"}
+                aiWaiting={isAiWaiting}
                 onDeletedHint={() => send(sources, [{ kind: "deleted" }], "set", "ai")}
                 bundleJustification={bundle?.default_justification ?? ""}
                 extraDraft={extraDraft}

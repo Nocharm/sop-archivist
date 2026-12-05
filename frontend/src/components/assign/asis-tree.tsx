@@ -24,7 +24,7 @@ import { TreeDocHead, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeM
 import type { AsisDocument, AsisGroup, AsisLine, AsisTable, GroupState, ResolvedTarget, SourceRef } from "@/lib/api-assign";
 import { preventModifierSelect } from "@/lib/box-drag";
 import type { TFunc } from "@/lib/api-errors";
-import { listLineRows, type EditSubject } from "@/lib/asis-edit-model";
+import { formatBreakJumps, listLineRows, type EditSubject } from "@/lib/asis-edit-model";
 import { isRowDoubleClick } from "@/lib/assign-keys";
 import {
   buildDocumentChip,
@@ -462,8 +462,8 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
               <button
                 type="button"
                 className="asg-break pill warn"
-                data-tip={t("assign.edit.breakTip")}
-                aria-label={t("assign.edit.breakTip")}
+                data-tip={t("assign.edit.breakTip", { jump: formatBreakJumps(group) })}
+                aria-label={t("assign.edit.breakTip", { jump: formatBreakJumps(group) })}
                 data-testid={`assign-group-${group.id}-break`}
                 data-count={nBreaks}
                 onClick={(event) => {

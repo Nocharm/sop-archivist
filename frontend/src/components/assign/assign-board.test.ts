@@ -14,6 +14,9 @@ import type { AsisDocument, GroupState, MappingOp, MappingRow, Mappings, Mapping
 import type { Bundle } from "@/lib/api-bundles";
 import { clearBundleStore, putBundle, readBundleRevision } from "@/lib/bundle-store";
 import { LangProvider } from "@/lib/i18n";
+import type { RecentAiJobs } from "@/lib/api-ai";
+import { AI_RANK_WAIT_MS } from "@/lib/suggest-model";
+import { pokeAiJobs, useAiJobsPolling } from "@/lib/use-ai-jobs";
 
 const api = vi.hoisted(() => ({
   getBundleAsis: vi.fn(),
@@ -28,6 +31,9 @@ const api = vi.hoisted(() => ({
   getTobePlaces: vi.fn(),
 }));
 vi.mock("@/lib/api-assign", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-assign")>()), ...api }));
+// 상단 바 AI 작업 목록 - AI 순위 도착은 이 목록의 묶음 지문이 바뀌어 추천을 다시 묻는 것으로 온다(폴러를 켠 시험에서만 불린다)
+const aiApi = vi.hoisted(() => ({ getRecentAiJobs: vi.fn() }));
+vi.mock("@/lib/api-ai", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-ai")>()), ...aiApi }));
 vi.mock("@/lib/api-bundles", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-bundles")>()), getBundle: vi.fn(() => new Promise(() => {})) }));
 // 원본 그리기(그림자 뿌리 · 그리개)는 가짜로 - 화면이 어느 문서의 어느 줄을 따라가라고 넘기는지만 본다(그리기는 lib/use-original-render.test.ts · components/original/original-render.test.ts)
 // 판 머리(renderHead)는 진짜 부품처럼 원본 앞에 그린다 - To-be 판은 머리를 원본 부품에 맡긴다(못 찾음 표시가 머리에 선다, U7)
@@ -121,9 +127,33 @@ function ruleError(status: number, code: string): ApiError {
 
 /** 묶음마다 같은 후보 목록(섹션 마디 id 차례)을 주는 추천 응답 */
 const suggest = (nodeIds: number[]): Recommendations => ({
-  items: GROUP_IDS.map((group_id) => ({ group_id, candidates: nodeIds.map((node_id) => ({ node_id, basis: ["text" as const] })), deleted_hint: false })),
+  items: GROUP_IDS.map((group_id) => ({ group_id, candidates: nodeIds.map((node_id) => ({ node_id, basis: ["text" as const] })), deleted_hint: false, ai_pending: false })),
   axis_relaxed: false,
   ai: { state: "off" },
+});
+
+/** AI 순위를 기다리는 추천 응답 - 글 후보는 왔고, waiting의 묶음은 서버가 AI 작업이 대기 · 실행 중이라고 한다(items[].ai_pending, P4) */
+const waitForAi = (nodeIds: number[], waiting: number[]): Recommendations => ({
+  ...suggest(nodeIds),
+  items: suggest(nodeIds).items.map((item) => ({ ...item, ai_pending: waiting.includes(item.group_id) })),
+  ai: { state: "pending" },
+});
+/** AI 순위가 온 뒤의 응답 - AI 꼬리표 후보(2)가 앞 */
+const rankedByAi = (): Recommendations => ({
+  items: GROUP_IDS.map((group_id) => ({ group_id, candidates: [{ node_id: 2, basis: ["ai", "text"] }, { node_id: 4, basis: ["text"] }], deleted_hint: false, ai_pending: false })),
+  axis_relaxed: false,
+  ai: { state: "ready" },
+});
+/** 상단 바 AI 작업 목록 - 이 묶음의 섹션 순위 요청 하나 */
+const aiJobs = ({ queued, done }: { queued: number; done: number }): RecentAiJobs => ({
+  server_time: "2026-12-05T09:00:00+09:00",
+  requests: [
+    {
+      request_id: "r1", bundle_id: BUNDLE_ID, bundle_code: "BND-0007", bundle_title: "SYNTHETIC", kind: "section_rank", bundles: 1, total: 1, groups: 1,
+      jobs: { queued, running: 0, done, failed: 0, stale: 0, cancelled: 0 }, error_counts: {}, background: false, requested_by_me: true,
+      created_at: "2026-12-05T09:00:00+09:00", started_at: null, finished_at: done > 0 ? "2026-12-05T09:00:05+09:00" : null,
+    },
+  ],
 });
 
 let root: Root;
@@ -151,6 +181,19 @@ const saveCalls = () => api.saveMappings.mock.calls.map(([, body]) => body as { 
 async function mount(group: string | null = null, doc: string | null = null) {
   await act(async () => {
     root.render(createElement(LangProvider, null, createElement(AssignBoard, { bundleId: BUNDLE_ID, start: { group, doc } })));
+  });
+  await flush();
+}
+
+/** 상단 바처럼 AI 작업 폴러를 켠 채 그린다 - AI 순위 도착(묶음 지문이 바뀜)을 pokeAiJobs로 부른다 */
+function AiJobsPoller() {
+  useAiJobsPolling("qa.ai-wait");
+  return null;
+}
+
+async function mountWithAiJobs() {
+  await act(async () => {
+    root.render(createElement(LangProvider, null, createElement(AiJobsPoller), createElement(AssignBoard, { bundleId: BUNDLE_ID, start: { group: null, doc: null } })));
   });
   await flush();
 }
@@ -735,6 +778,7 @@ describe("AssignBoard", () => {
         group_id,
         candidates: [{ node_id: 2, basis: ["ai" as const, "text" as const] }, { node_id: 4, basis: ["text" as const] }],
         deleted_hint: group_id === 102,
+        ai_pending: false,
       })),
       axis_relaxed: false,
       ai: { state: "ready" },
@@ -803,6 +847,74 @@ describe("AssignBoard", () => {
     await act(async () => reload.resolve(suggest([4])));
     await flush();
     expect(find("assign-recommend")?.dataset.loading).toBeUndefined();
+  });
+
+  it("while the AI ranks the picked group the dots wait in place of the list and 1 · Enter · Ctrl+Enter · the buttons send nothing, then the AI list comes (P4)", async () => {
+    api.getRecommendations.mockResolvedValueOnce(waitForAi([4, 2], [101])).mockResolvedValue(rankedByAi());
+    aiApi.getRecentAiJobs.mockResolvedValue(aiJobs({ queued: 1, done: 0 }));
+    await mountWithAiJobs();
+    await click("assign-group-101");
+    await flush();
+
+    expect(find("assign-recommend-ai-wait")).not.toBeNull();
+    expect(find("assign-recommend")).toBeNull(); // 글 추천 목록을 먼저 보이지 않는다
+    expect(find("assign-recommend-ai-pending")).toBeNull(); // 칸 머리 표시와 겹치지 않는다
+    expect(find("assign-do-assign")?.hasAttribute("disabled")).toBe(true);
+    expect(find("assign-do-also")?.hasAttribute("disabled")).toBe(true);
+    await click("assign-node-2"); // 나무에서 고른 섹션도 기다리는 동안은 보내지 않는다
+    await press("Digit1", "1");
+    await press("Enter", "Enter");
+    await press("Enter", "Enter", { ctrlKey: true });
+    expect(saveCalls()).toEqual([]);
+    expect(host.querySelector('[data-testid^="assign-node-"][data-pointed]')).toBeNull();
+
+    aiApi.getRecentAiJobs.mockResolvedValue(aiJobs({ queued: 0, done: 1 }));
+    await act(async () => pokeAiJobs());
+    await flush();
+
+    expect(find("assign-recommend-ai-wait")).toBeNull();
+    expect(find("assign-recommend-1-ai")).not.toBeNull();
+    await press("Digit1", "1");
+    await press("Digit1", "1");
+    expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 2 }], origin: "ai" }]);
+  });
+
+  it("waits only on the group the server is ranking: another group of the same chunk shows its Text list at once (P4)", async () => {
+    api.getRecommendations.mockResolvedValue(waitForAi([4, 2], [101]));
+    await mount();
+    await click("assign-group-101");
+    await flush();
+    expect(find("assign-recommend-ai-wait")).not.toBeNull();
+
+    await press("KeyJ", "j");
+    await flush();
+
+    expect(find("assign-recommend-ai-wait")).toBeNull();
+    expect(find("assign-recommend-1-text")).not.toBeNull();
+    expect(find("assign-recommend-ai-pending")).not.toBeNull(); // 덩이의 다른 묶음은 아직 기다린다 - 칸 머리 표시만
+  });
+
+  it("falls back to the Text suggestions once the AI rank takes longer than the wait (P4)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      api.getRecommendations.mockResolvedValue(waitForAi([4, 2], [101]));
+      await mount();
+      await click("assign-group-101");
+      await flush();
+      expect(find("assign-recommend-ai-wait")).not.toBeNull();
+
+      await act(async () => {
+        vi.advanceTimersByTime(AI_RANK_WAIT_MS);
+      });
+
+      expect(find("assign-recommend-ai-wait")).toBeNull();
+      expect(find("assign-recommend-1-text")).not.toBeNull();
+      await press("Digit1", "1");
+      await press("Digit1", "1");
+      expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 4 }], origin: "recommended" }]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("1 points at the first suggestion and the same key again sends it; another number moves the pointer and the tree follows (D20)", async () => {
