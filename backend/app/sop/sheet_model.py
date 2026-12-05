@@ -166,8 +166,11 @@ def limit_preview(model: WorkbookModel, max_rows: int = MAX_PREVIEW_ROWS) -> Wor
     return model.model_copy(update={"sheets": sheets})
 
 
-def limit_window(sheet: Sheet, head_rows: int, around_unit_id: int | None, max_rows: int = MAX_PREVIEW_ROWS) -> Sheet:
-    """Assign Space 미리보기의 창 — 머리 줄 head_rows개는 늘 싣고, 자료 줄은 around_unit_id의 첫 줄을 가운데로 max_rows줄까지.
+def limit_window(
+    sheet: Sheet, head_rows: int, around_unit_id: int | None, max_rows: int = MAX_PREVIEW_ROWS, *, around_group_id: int | None = None
+) -> Sheet:
+    """Assign 미리보기의 창 — 머리 줄 head_rows개는 늘 싣고, 자료 줄은 around_unit_id(또는 around_group_id — Restructuring 행의
+    meta.group_id, 배정 화면 바닥 시트 D23)의 첫 줄을 가운데로 max_rows줄까지. 찾지 못하면 앞에서부터.
 
     Restructuring 미리보기와 문단 Excel 미리보기가 같은 계약(truncated · offset)을 쓴다 — 화면의 다시 받기 규칙이 하나다.
     """
@@ -175,9 +178,13 @@ def limit_window(sheet: Sheet, head_rows: int, around_unit_id: int | None, max_r
     room = max_rows - head_rows
     if len(body) <= room:
         return sheet
-    centre = next(
-        (index for index, row in enumerate(body) if around_unit_id in (row.unit_id, *row.unit_ids)), 0
-    ) if around_unit_id is not None else 0
+
+    def is_around(row: SheetRow) -> bool:
+        if around_unit_id is not None and around_unit_id in (row.unit_id, *row.unit_ids):
+            return True
+        return around_group_id is not None and row.meta is not None and row.meta.group_id == around_group_id
+
+    centre = next((index for index, row in enumerate(body) if is_around(row)), 0)
     start = min(max(centre - room // 2, 0), len(body) - room)
     rows = [*sheet.rows[:head_rows], *body[start:start + room]]
     return sheet.model_copy(update={"rows": rows, "truncated": True, "offset": start})

@@ -329,17 +329,6 @@ export interface TobeView {
 }
 
 /** 오른쪽 나무의 줄 - 문서 머리와 그 아래 마디(줄 마디는 숨긴다). 찾는 글이 있으면 맞는 마디만(접힘과 상관없이) 보인다. 접은 마디의 아래 마디는 빠진다 */
-/** 마디 위로 이어진 윗마디들(가까운 것부터) - 가리킨 섹션이 접힌 Chapter 안이면 이것들을 펼친다 */
-export function listNodeAncestors(nodeId: number, index: NodeIndex): number[] {
-  const ancestors: number[] = [];
-  let parentId = index.get(nodeId)?.node.parent_id ?? null;
-  while (parentId !== null) {
-    ancestors.push(parentId);
-    parentId = index.get(parentId)?.node.parent_id ?? null;
-  }
-  return ancestors;
-}
-
 export function buildTobeRows(documents: readonly TobeDocument[], index: NodeIndex, view: TobeView): TobeRow[] {
   const needle = view.query.trim().toLowerCase();
   const folded = needle === "" ? view.foldedNodes : undefined;

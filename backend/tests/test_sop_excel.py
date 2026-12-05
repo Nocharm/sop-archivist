@@ -14,6 +14,7 @@ from app.sop.sheet_model import (
     R_HEADERS,
     R_PREVIEW_WIDTHS,
     SHEET_RESTRUCTURING,
+    RowMeta,
     WorkbookModel,
     limit_preview,
     limit_window,
@@ -100,3 +101,16 @@ def test_preview_limits_keep_the_total() -> None:
     # 머리 줄은 늘 싣고, 고른 줄을 가운데로 한 창은 끝을 넘지 않는다
     assert window.rows[0].kind == "header" and window.truncated
     assert [row.unit_id for row in window.rows[1:]] == [6, 7, 8, 9] and window.offset == 6
+
+
+def test_preview_window_centres_on_a_group_of_the_restructuring_rows() -> None:
+    sheet = _build_sheet(10)
+    rows = [sheet.rows[0], *(row.model_copy(update={"meta": RowMeta(group_id=100 + index // 2, mapping_id=None)}) for index, row in enumerate(sheet.rows[1:]))]
+    grouped = sheet.model_copy(update={"rows": rows})
+
+    window = limit_window(grouped, head_rows=1, around_unit_id=None, max_rows=5, around_group_id=102)
+    head = limit_window(grouped, head_rows=1, around_unit_id=None, max_rows=5, around_group_id=999)
+
+    # 102의 첫 행(자료 4번째)을 가운데로 넷, 없는 묶음이면 앞에서부터
+    assert [row.meta.group_id for row in window.rows[1:]] == [101, 101, 102, 102]
+    assert [row.meta.group_id for row in head.rows[1:]] == [100, 100, 101, 101]

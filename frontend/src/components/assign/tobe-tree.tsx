@@ -1,10 +1,11 @@
 // 배정 화면의 To-be Tree(두 Tree의 오른쪽) - To-be 문서 → Chapter → 단계(WI) · 조항(SOP). 줄 마디(A · B)는 숨긴다(1단계는 섹션 깊이까지).
 // 마디 줄은 As-is Tree와 같은 Tree 줄 부품(components/ui/tree-row.tsx) - 아래 마디가 있으면 쉐브론(접기), 없으면 점(누르면 그 섹션의 글을 읽기 전용으로).
 // 마디를 누르면 Send 탭의 "고른 섹션"이 되고, 두 번 누르면 Preview 탭이 열린다(사용자 결정 2026-12-05 D30 - 두 번 눌러 보내기는 없다, 보내기는 Enter · 단추).
+// 커서 묶음과 상관없는 마디는 흐리고(D11), 커서 묶음이 보낸 마디에는 하늘색 막대와 `← 7.2.1`, 추천 마디에는 차례 - 무엇이 그런지는 links(lib/link-lines.ts planTobeLinks).
 "use client";
 
 import { ListTree, Search } from "lucide-react";
-import { Fragment, memo, type CSSProperties } from "react";
+import { Fragment, memo, useMemo, type CSSProperties } from "react";
 
 import { IconText } from "@/components/assign/icon-chip";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
@@ -17,6 +18,7 @@ import type { TFunc } from "@/lib/api-errors";
 import { isRowDoubleClick } from "@/lib/assign-keys";
 import type { NodeInfo, TobeRow } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
+import { buildTobeRowIndex, getAnchorKey, type TobeLinkView } from "@/lib/link-lines";
 import { useLoaded } from "@/lib/use-loaded";
 import { useProgressiveList } from "@/lib/use-progressive-list";
 
@@ -42,6 +44,8 @@ interface TobeTreeProps {
   /** 판 머리의 수 - To-be 문서 · 보낼 수 있는 섹션 */
   nDocuments: number;
   nSections: number;
+  /** 커서 묶음에 맞춘 보이기 - 흐림 · 보낸 곳 막대 · 추천 차례, 선의 끝 줄은 아직 붙이지 않은 구간이어도 그려 둔다 */
+  links: TobeLinkView;
   onPickNode: (nodeId: number) => void;
   /** 마디 줄을 두 번 눌렀다 - Preview 탭을 연다 */
   onOpenPreview: () => void;
@@ -50,14 +54,16 @@ interface TobeTreeProps {
   onToggleDocument: (documentId: number) => void;
 }
 
-/** memo - 왼쪽에서 커서를 옮기는 동안(받는 값이 그대로다) 오른쪽 나무는 다시 그리지 않는다 */
-export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, counts, pickedNodeId, pointedNodeId = null, focusDocumentId = null, openNodes, foldedNodes, nDocuments, nSections, onPickNode, onOpenPreview, onToggleNode, onFoldNode, onToggleDocument }: TobeTreeProps) {
+/** memo - 커서를 옮기면 links만 바뀐다: 마디 줄(memo)은 흐림 · 막대 · 차례 · 가리킴이 바뀐 줄만 다시 그린다 */
+export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, counts, pickedNodeId, pointedNodeId = null, focusDocumentId = null, openNodes, foldedNodes, nDocuments, nSections, links, onPickNode, onOpenPreview, onToggleNode, onFoldNode, onToggleDocument }: TobeTreeProps) {
   const { t } = useI18n();
   const tip = useDelegatedTip();
   const findNodeIndex = (nodeId: number | null) => (nodeId === null ? -1 : rows.findIndex((row) => row.type === "node" && row.info.node.id === nodeId));
   const pickedIndex = Math.max(findNodeIndex(pickedNodeId), findNodeIndex(pointedNodeId));
   const focusIndex = focusDocumentId === null ? -1 : rows.findIndex((row) => row.type === "document" && row.document.id === focusDocumentId);
-  const list = useProgressiveList(rows, resetKey, { pageSize: PAGE_SIZE, minVisible: Math.max(pickedIndex, focusIndex) + 1 });
+  const rowIndex = useMemo(() => buildTobeRowIndex(rows), [rows]);
+  const linkIndex = Math.max(-1, ...links.ends.map((end) => rowIndex.get(getAnchorKey(end.anchor)) ?? -1));
+  const list = useProgressiveList(rows, resetKey, { pageSize: PAGE_SIZE, minVisible: Math.max(pickedIndex, focusIndex, linkIndex) + 1 });
 
   return (
     <section className="asg-col" data-testid="assign-tobe" aria-label={t("assign.tobe.title")}>
@@ -92,6 +98,9 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
               count={counts.get(row.info.node.id) ?? 0}
               isPicked={pickedNodeId === row.info.node.id}
               isPointed={pointedNodeId === row.info.node.id}
+              isOff={links.bright !== null && !links.bright.has(row.info.node.id)}
+              followKey={links.sent.has(row.info.node.id) ? links.cursorKey : null}
+              suggestRank={links.suggestRank.get(row.info.node.id) ?? null}
               isOpen={openNodes.has(row.info.node.id)}
               isFolded={foldedNodes.has(row.info.node.id)}
               t={t}
@@ -127,7 +136,14 @@ interface NodeRowProps {
   info: NodeInfo;
   count: number;
   isPicked: boolean;
+  /** 가리킨 추천 섹션(D20) - 고른 섹션과 다른 칠 */
   isPointed: boolean;
+  /** 커서 묶음과 상관없는 마디 - 38%(D11), 마우스를 올리면 밝아진다 */
+  isOff: boolean;
+  /** 커서 묶음이 보낸 마디면 그 묶음 번호 */
+  followKey: string | null;
+  /** 커서 묶음의 추천 차례(1~3) */
+  suggestRank: number | null;
   isOpen: boolean;
   isFolded: boolean;
   t: TFunc;
@@ -136,7 +152,7 @@ interface NodeRowProps {
   onFold: (nodeId: number) => void;
 }
 
-const NodeRow = memo(function NodeRow({ info, count, isPicked, isPointed, isOpen, isFolded, t, onPick, onToggle, onFold }: NodeRowProps) {
+const NodeRow = memo(function NodeRow({ info, count, isPicked, isPointed, isOff, followKey, suggestRank, isOpen, isFolded, t, onPick, onToggle, onFold }: NodeRowProps) {
   const { node, depth } = info;
   return (
     <>
@@ -149,6 +165,8 @@ const NodeRow = memo(function NodeRow({ info, count, isPicked, isPointed, isOpen
         data-path={node.path}
         data-picked={isPicked ? "" : undefined}
         data-pointed={isPointed ? "" : undefined}
+        data-off={isOff ? "" : undefined}
+        data-follow={followKey === null ? undefined : ""}
         onClick={() => onPick(node.id)}
         toggle={
           info.hasChildren ? (
@@ -160,9 +178,21 @@ const NodeRow = memo(function NodeRow({ info, count, isPicked, isPointed, isOpen
         number={node.label}
         text={node.title}
         right={
-          <span className="asg-count" data-zero={count === 0 ? "" : undefined} data-tip={t("assign.tobe.count", { n: count })} data-testid={`assign-node-${node.id}-count`} tabIndex={-1}>
-            {count}
-          </span>
+          <>
+            {followKey !== null && (
+              <span className="asg-follow" data-tip={t("assign.links.from", { key: followKey })} data-testid={`assign-node-${node.id}-follow`}>
+                ← {followKey}
+              </span>
+            )}
+            {suggestRank !== null && (
+              <span className="asg-sug" data-tip={t("assign.links.suggestion", { n: suggestRank })} data-testid={`assign-node-${node.id}-suggest`}>
+                {suggestRank}
+              </span>
+            )}
+            <span className="asg-count" data-zero={count === 0 ? "" : undefined} data-tip={t("assign.tobe.count", { n: count })} data-testid={`assign-node-${node.id}-count`} tabIndex={-1}>
+              {count}
+            </span>
+          </>
         }
       />
       {isOpen && <NodeLines nodeId={node.id} documentId={info.document.id} depth={depth} t={t} />}

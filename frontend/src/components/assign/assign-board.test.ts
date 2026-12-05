@@ -366,11 +366,11 @@ describe("AssignBoard", () => {
     expect(cursor()).toBe(102);
   });
 
-  it("Space opens the group, a clicked line is sent on its own, and Enter then stays in the group", async () => {
+  it("→ opens the group, a clicked line is sent on its own, and Enter then stays in the group", async () => {
     // N9-R9 · AC3: 줄을 고르면 그 줄 자신의 대상을 정한다 - 묶음 상태는 서버가 Split로 돌려준다
     await mount();
     await click("assign-group-101");
-    await press("Space", " ");
+    await press("ArrowRight", "ArrowRight");
     expect(find("assign-group-101-lines")).not.toBeNull();
     api.saveMappings.mockImplementationOnce(async (_bundleId: number, body: { revision: number }) => ({
       revision: body.revision + 1, changed: true, rows_changed: [], rows_deleted: [], documents: [],

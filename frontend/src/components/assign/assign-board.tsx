@@ -17,7 +17,9 @@ import { AssignColumns } from "@/components/assign/assign-columns";
 import { AssignHelp } from "@/components/assign/assign-help";
 import { PickPanel, type PanelSubject } from "@/components/assign/pick-panel";
 import { AxisNotice } from "@/components/assign/axis-notice";
+import { BottomSheet } from "@/components/assign/bottom-sheet";
 import { IconsNotice } from "@/components/assign/icons-notice";
+import { LinkGutter } from "@/components/assign/link-gutter";
 import { OriginalPane } from "@/components/assign/original-pane";
 import { ProgressStrip } from "@/components/assign/progress-strip";
 import { RightColumn, type RightTab } from "@/components/assign/right-column";
@@ -38,6 +40,7 @@ import { humanizeApiError } from "@/lib/api-errors";
 import { countBreaks, findFirstBreakGroup, listPickableLines } from "@/lib/asis-edit-model";
 import { findAssignKey, hasKeyboardFocus, isTypingTarget, isWriteKey } from "@/lib/assign-keys";
 import { readAssignLayout, setRightFolded } from "@/lib/assign-layout";
+import { revealTobeNode } from "@/lib/bottom-sheet-model";
 import {
   buildClearCommand,
   buildEditExtraCommand,
@@ -47,7 +50,6 @@ import {
   buildRemoveTargetCommand,
   buildSendCommand,
   buildTobeRows,
-  listNodeAncestors,
   clickGroup,
   clickLine,
   countChangedRows,
@@ -89,7 +91,9 @@ import { useAssignData, type AssignData, type AssignDataState } from "@/lib/use-
 import { useAssignQueue } from "@/lib/use-assign-queue";
 import { useKeyHandler } from "@/lib/use-key-handler";
 import { useLatestCallback } from "@/lib/use-latest-callback";
+import { useTobeLinks } from "@/lib/use-link-lines";
 import { useLeaveGuard } from "@/lib/leave-guard";
+import { buildTobeShown, listAncestorIds, listHoverEnds } from "@/lib/link-lines";
 import { useLoaded } from "@/lib/use-loaded";
 import { useRecommendations } from "@/lib/use-recommendations";
 import { useScrollIntoView, type ScrollTarget } from "@/lib/use-scroll-into-view";
@@ -256,7 +260,6 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const candidates = (headEntry === undefined ? undefined : recommendations.byGroup.get(headEntry.group.id)) ?? NO_CANDIDATES;
   // 나무에서 고른 섹션이 지금 고름의 것인가 - Shift로 넓혀 커서가 옮겨 가도 고를 때의 묶음이 고름 안에 있으면 그렇다
   const pickedForSubject = isPickedForSubject(pick, pickedFor);
-  const originalSubject = previewMounted ? readOriginalPick(pick, entryById) : null;
   // 추천 가리킴(lib/suggest-model.ts) - 고른 대상(묶음 · 줄들)이 바뀌면 지난 가리킴을 버린다(그리는 중에 맞춘다 - K로 돌아와도 남지 않는다)
   const subjectKey = sources.length === 0 ? null : sources.map(getSourceKey).join(",");
   if (pointer !== null && pointer.subject !== subjectKey) setPointer(null);
@@ -265,6 +268,18 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const shownPointer = readShownPointer(pointer, subjectKey, candidates, pickedForSubject);
   // To-be Tree가 따로 칠하는 가리킨 섹션(처음엔 Enter가 갈 1) - 나무에서 사람이 고른 섹션(pickedNodeId)과 섞지 않는다. U3의 선 · 흐림도 이 값을 읽는다
   const pointedNodeId = shownPointer === null ? null : (candidates[shownPointer]?.node_id ?? null);
+  // 두 Tree 사이의 선과 To-be 흐림(D11 · D13) - 커서 묶음의 서버 풀이와 그 묶음의 추천으로 무엇을 잇고 밝힐지 정한다(lib/link-lines.ts)
+  const tobeShown = useMemo(() => buildTobeShown(tobeRows, tobeQuery.trim() !== ""), [tobeRows, tobeQuery]);
+  const cursorGroup = pick.cursor === null ? undefined : entryById.get(pick.cursor)?.group;
+  const cursorGroupId = cursorGroup?.id ?? null;
+  const cursorKey = cursorGroup?.key ?? "";
+  const cursorState = cursorGroupId === null ? undefined : view.groups.get(cursorGroupId);
+  // 추천은 Send 탭 머리 묶음의 것 - 커서 묶음이 그 묶음일 때만 잇는다
+  const cursorCandidates = cursorGroupId !== null && headEntry?.group.id === cursorGroupId ? candidates : NO_CANDIDATES;
+  const isSearching = asisQuery.trim() !== "" || tobeQuery.trim() !== "";
+  const links = useTobeLinks({ cursorGroupId, cursorKey, state: cursorState, candidates: cursorCandidates, pickedNodeId, pointedNodeId, index: nodeIndex, shown: tobeShown, isSearching });
+  const readHoverEnds = (groupId: number | null) => listHoverEnds(groupId, links, groupId === null ? undefined : view.groups.get(groupId), nodeIndex, tobeShown);
+  const originalSubject = previewMounted ? readOriginalPick(pick, entryById) : null;
 
   function openTab(tab: RightTab) {
     if (tab === "preview") setPreviewMounted(true);
@@ -397,7 +412,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     setPointer(next);
     const info = nodeIndex.get(next.nodeId);
     if (info !== undefined) {
-      const ancestors = listNodeAncestors(next.nodeId, nodeIndex);
+      const ancestors = [...listAncestorIds([next.nodeId], nodeIndex)];
       setClosedDocuments((prev) => removeIds(prev, [info.document.id]));
       setFoldedNodes((prev) => removeIds(prev, ancestors));
     }
@@ -425,6 +440,15 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     setNodeKeysPick(rawPick);
   });
 
+  // 바닥 시트 Match의 섹션을 눌렀다 - To-be Tree에서 그 마디가 보이게 펼치고 골라 그리로 굴린다
+  const handleShowNode = useLatestCallback((nodeId: number) => {
+    const shown = revealTobeNode(nodeId, nodeIndex, closedDocuments, foldedNodes);
+    setClosedDocuments(shown.closedDocuments);
+    setFoldedNodes(shown.foldedNodes);
+    handlePickNode(nodeId);
+    setScrollTo({ selector: `[data-testid="assign-node-${nodeId}"]`, block: "start" });
+  });
+
   // Tree의 줄을 두 번 눌렀다 - 첫 누르기가 고른 것을 Preview 탭에서 본다(D30: 두 번 눌러 보내기는 없다)
   const handleOpenPreview = useLatestCallback(() => {
     openTab("preview");
@@ -436,12 +460,13 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     // 창이나 메뉴가 떠 있으면 글쇠는 그 층의 것이다
     if (document.querySelector('[aria-modal="true"], .menu') !== null) return;
     const hit = findAssignKey(event);
-    if (hit === null) return;
+    // Space · M은 바닥 시트의 것이다 - 누르고 있기 · 탁을 keyup까지 보고 시트가 정한다(lib/use-bottom-sheet.ts)
+    if (hit === null || hit.id === "sheet_result" || hit.id === "sheet_match") return;
     // ↑ · ↓는 가리킬 추천이 있을 때만 이 화면의 것이다 - 없으면 브라우저가 칸을 굴린다
     if ((hit.id === "point_next" || hit.id === "point_prev") && candidates.length === 0) return;
-    if (hit.id === "assign" || hit.id === "toggle_open") {
-      // Enter · Space - 키보드로 간 단추(포커스 테두리가 보인다)에서는 그 단추의 것이다. 마우스로 누른 뒤 포커스만 남은 단추에서는 화면의 것이고,
-      // Space의 keyup이 그 단추를 누르지 않게 포커스를 뗀다
+    if (hit.id === "assign") {
+      // Enter - 키보드로 간 단추(포커스 테두리가 보인다)에서는 그 단추의 것이다. 마우스로 누른 뒤 포커스만 남은 단추에서는 화면의 것이고,
+      // 그 단추가 다시 눌리지 않게 포커스를 뗀다
       const control = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("button, a, [role=combobox]") : null;
       if (control !== null && hasKeyboardFocus(control)) return;
       control?.blur();
@@ -465,9 +490,6 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         if (next.cursor !== null) setScrollTo(scrollToGroup(next.cursor));
         break;
       }
-      case "toggle_open":
-        if (pick.cursor !== null) setOpenGroups((prev) => toggleId(prev, pick.cursor ?? 0));
-        break;
       case "open_lines":
       case "close_lines": {
         // → 펼치기 · ← 접기 - 방금 누른 To-be 마디의 글, 아니면 커서 묶음의 줄. 이미 그 상태면 그대로
@@ -610,7 +632,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               renderEditItems={canWrite ? edit.renderMenuItems : undefined}
               onBreak={handleBreak}
             />
-            <span className="asg-gut" aria-hidden />
+            <LinkGutter view={links} readHoverEnds={readHoverEnds} humanPointedId={pointedCandidate?.node_id ?? null} />
             <TobeTree
               rows={tobeRows}
               hasDocuments={tobe.length > 0}
@@ -623,6 +645,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               foldedNodes={foldedNodes}
               nDocuments={tobe.length}
               nSections={nodeIndex.size}
+              links={links}
               onPickNode={handlePickNode}
               onOpenPreview={handleOpenPreview}
               onToggleNode={handleToggleNode}
@@ -690,6 +713,19 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
             }
           />
         }
+      />
+      <BottomSheet
+        bundleId={bundleId}
+        revision={view.revision}
+        asis={asis}
+        entries={entries}
+        entryById={entryById}
+        pick={pick}
+        groups={view.groups}
+        noSummary={noSummaryGroups}
+        nodeIndex={nodeIndex}
+        onMoveTo={moveTo}
+        onShowNode={handleShowNode}
       />
       {edit.dialogs}
       {iconsChanged !== null && bundle && (

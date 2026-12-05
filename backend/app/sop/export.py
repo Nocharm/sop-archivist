@@ -43,7 +43,8 @@ from app.sop.export_rows import (
 from app.sop.mapping_rules import STATE_PARTIAL, STATE_UNASSIGNED
 from app.sop.template_rules import is_old_format
 from app.sop.models import AsisGroup, AsisLine, Bundle, Document, Mapping, TobeNode
-from app.sop.sheet_model import MAX_PREVIEW_ROWS, RowMeta, Sheet, SheetBand, WorkbookModel
+from app.sop import sheet_model
+from app.sop.sheet_model import RowMeta, Sheet, SheetBand, WorkbookModel, limit_window
 from app.sop.unchanged import judge_rows
 
 logger = logging.getLogger(__name__)
@@ -328,7 +329,7 @@ class PreviewRowOut(BaseModel):
 class PreviewSheetOut(BaseModel):
     name: str
     headers: list[str]
-    rows: list[PreviewRowOut]  # 머리 줄 없이 앞 MAX_PREVIEW_ROWS행
+    rows: list[PreviewRowOut]  # 머리 줄 없이 앞 MAX_PREVIEW_ROWS행(around_group이면 그 묶음 첫 행을 가운데로 한 창)
     total: int  # 파일의 자료 행 수
     widths: list[int]  # 열 비율(미리보기 폭)
     bands: list[SheetBand]  # 머리 위 띠(Restructuring의 As-is · To-be) — 화면만
@@ -342,12 +343,15 @@ class ExportPreviewOut(BaseModel):
     sheets: list[PreviewSheetOut]
 
 
-def _build_preview_sheet(sheet: Sheet, max_rows: int) -> PreviewSheetOut:
+def _build_preview_sheet(sheet: Sheet, max_rows: int, around_group_id: int | None) -> PreviewSheetOut:
     header, body = sheet.rows[0], sheet.rows[1:]
+    if around_group_id is not None:
+        # 머리 줄 하나 + 자료 max_rows행 — 그 묶음의 첫 행을 가운데로(없으면 앞에서부터, 묶음이 meta에 없는 시트도 앞에서부터)
+        body = limit_window(sheet, head_rows=1, around_unit_id=None, max_rows=max_rows + 1, around_group_id=around_group_id).rows[1:]
     return PreviewSheetOut(
         name=sheet.name, headers=[cell.text for cell in header.cells],
         rows=[PreviewRowOut(cells=[cell.text for cell in row.cells], meta=row.meta) for row in body[:max_rows]],
-        total=len(body), widths=list(sheet.fit_widths or sheet.widths), bands=sheet.bands, column_keys=sheet.column_keys,
+        total=len(sheet.rows) - 1, widths=list(sheet.fit_widths or sheet.widths), bands=sheet.bands, column_keys=sheet.column_keys,
     )
 
 
@@ -356,15 +360,17 @@ def _make_stamp(actor: str, app_version: str) -> ExportStamp:
 
 
 async def load_export_preview(
-    session: AsyncSession, bundle: Bundle, *, actor: str, app_version: str, max_rows: int = MAX_PREVIEW_ROWS
+    session: AsyncSession, bundle: Bundle, *, actor: str, app_version: str, around_group_id: int | None = None
 ) -> ExportPreviewOut:
-    """남은 일 목록과 시트 셋의 미리보기(N11-R7 · R8) — 시트마다 앞 max_rows행, total은 파일의 행 수."""
+    """남은 일 목록과 시트 셋의 미리보기(N11-R7 · R8) — 시트마다 앞 MAX_PREVIEW_ROWS행, total은 파일의 행 수.
+    around_group_id(배정 화면 바닥 시트, D23)면 시트마다 그 묶음의 첫 행을 가운데로 한 창 — 긴 묶음의 뒤쪽 문서도 행이 실린다."""
+    max_rows = sheet_model.MAX_PREVIEW_ROWS  # 부를 때 읽는다 - 시험이 상한을 줄여 창을 본다
     stamp = _make_stamp(actor, app_version)
     built = build_export(await load_snapshot(session, bundle), stamp)
     unresolved = list_unresolved(UnresolvedContext(bundle_id=bundle.id, snapshot=built.snapshot, resolved=built.resolved))
     return ExportPreviewOut(
         file_name=build_export_file_name(bundle.id, FILE_NAME_TITLE, stamp.exported_at), remaining=count_remaining(unresolved),
-        unresolved=unresolved, sheets=[_build_preview_sheet(sheet, max_rows) for sheet in built.sheets],
+        unresolved=unresolved, sheets=[_build_preview_sheet(sheet, max_rows, around_group_id) for sheet in built.sheets],
     )
 
 

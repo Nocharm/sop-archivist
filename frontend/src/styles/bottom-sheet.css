@@ -1,0 +1,53 @@
+/* 배정 화면 바닥 시트(components/assign/bottom-sheet.tsx, 사용자 결정 2026-12-05 D23 · 시안 3-7) - 배정 화면 바닥에서 올라오는 시트, 높이는 화면 비율로 인라인(한계 · 기본은 lib/bottom-sheet-model.ts).
+   Result preview 탭의 표는 Export와 같은 .sv(styles/sheet.css) - 여기서는 시트 안에서 칸을 채우게만 한다. Match 탭은 .bsh-mt. */
+
+@layer components {
+  /* 시트가 붙는 자리 - 시트는 진행 띠 · Trees · 오른쪽 칸 위에 뜬다(창이 아니다: 배정 글쇠 · 줄 누르기가 그대로 듣는다) */
+  .asg-board { position: relative; }
+  .bsh { position: absolute; inset-inline: 0; bottom: 0; z-index: 20; display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line-2); background: var(--surface); box-shadow: 0 -10px 28px oklch(0 0 0 / .16); animation: bsh-in var(--dur-base) var(--ease-enter); }
+  @keyframes bsh-in { from { transform: translateY(100%); } }
+  @media (prefers-reduced-motion: reduce) { .bsh { animation: none; } }
+  /* 손잡이 - 보이는 막대는 ::before 44 × 4px, 누를 자리는 10px 띠 */
+  .bsh-grip { position: relative; flex: none; height: 10px; cursor: ns-resize; touch-action: none; }
+  .bsh-grip::before { content: ""; position: absolute; left: 50%; top: 3px; width: 44px; height: 4px; margin-left: -22px; border-radius: 2px; background: var(--line-2); }
+  .bsh-grip:hover::before, .bsh-grip[data-active]::before { background: var(--ink-3); }
+  .bsh-head { display: flex; flex: none; align-items: center; gap: 10px; min-width: 0; padding: 0 14px 8px; font-size: 12.5px; white-space: nowrap; }
+  .bsh-tabs { display: flex; flex: none; align-items: stretch; }
+  .bsh-tab { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px; border-bottom: 2px solid transparent; color: var(--ink-3); }
+  .bsh-tab:hover { color: var(--ink); }
+  .bsh-tab[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--ink); font-weight: 600; }
+  .bsh-scope { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-3); }
+  .bsh-sp { flex: 1; }
+  .bsh-body { flex: 1 1 auto; min-height: 0; padding: 0 14px 10px; overflow: auto; }
+  /* Result preview - 미리보기 틀이 남은 높이를 채우고 제 안에서 굴린다(머리 줄이 위에 붙게) */
+  .bsh-body[data-tab="result"] { display: flex; flex-direction: column; overflow: hidden; }
+  .bsh-body > .sv { flex: 1 1 auto; min-height: 0; }
+  .bsh-body .sv-frame { flex: 1 1 auto; min-height: 0; max-height: none; }
+  .bsh-note { margin: 6px 0 0; font-size: 12px; color: var(--ink-3); }
+  /* 시트가 열린 동안 두 Tree 본문은 시트가 덮는 높이(--bsh-h, lib/use-bottom-sheet.ts useSheetInset이 .asg-board에 싣는다)만큼 아래를 비운다 -
+     글쇠 · Match 행으로 옮긴 커서 줄(scrollIntoView nearest)이 시트 밑에 가려지지 않고, 마지막 문서 끝도 시트 위로 올라온다 */
+  .asg-trees .asg-col-body { scroll-padding-bottom: var(--bsh-h, 0px); }
+  .asg-trees .asg-col-body::after { content: ""; display: block; height: var(--bsh-h, 0px); }
+
+  /* Match 표 - As-is 묶음 글 44% | 화살표 22px | 간 곳 */
+  .bsh-mt { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12.5px; line-height: 19px; }
+  .bsh-mt col.bsh-mt-src { width: 44%; }
+  .bsh-mt col.bsh-mt-ar { width: 22px; }
+  .bsh-mt th { position: sticky; top: 0; z-index: 1; padding: 4px 8px; border-bottom: 1px solid var(--line); background: var(--sunken); color: var(--ink-3); font-weight: 600; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bsh-mt td { padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--ink-2); overflow: hidden; }
+  .bsh-mt tbody tr { cursor: pointer; }
+  .bsh-mt tbody tr:hover > td { background: var(--row-hover); }
+  .bsh-mt tr[data-cur] > td { background: var(--accent-tint); }
+  .bsh-mt tr[data-cur] > td[rowspan] { box-shadow: inset 3px 0 0 var(--accent); }
+  .bsh-mt-from { overflow-wrap: anywhere; }
+  .bsh-mt-no { margin-right: 6px; font: 600 11.5px / 18px var(--font-mono); color: var(--ink); }
+  .bsh-mt td.bsh-mt-arrow { padding-inline: 0; color: var(--ink-4); text-align: center; }
+  .bsh-mt td.bsh-mt-empty { color: var(--ink-4); }
+  /* 간 곳 - 누르면 To-be Tree가 그 섹션으로. 칸 전체가 단추 */
+  .bsh-mt-to { display: block; width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .bsh-mt-to:hover .bsh-mt-title b { text-decoration: underline; }
+  .bsh-mt-path { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px / 16px var(--font-mono); color: var(--ink-3); }
+  .bsh-mt-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .bsh-mt-title b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 600; }
+  .bsh-mt-text { display: block; overflow-wrap: anywhere; }
+}
