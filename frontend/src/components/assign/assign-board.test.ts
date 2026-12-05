@@ -492,6 +492,26 @@ describe("AssignBoard", () => {
     expect(document.activeElement).toBe(find("assign-asis-list"));
   });
 
+  it("Shift+J and Shift+click in a filtered view skip the toned parents, so a sent parent group is never picked over", async () => {
+    // 7.2 · 7.3은 보낸 위 묶음, 아래 7.2.1 · 7.3.1은 미배정 - Unassigned 거름에서 7.2 · 7.3은 조상 톤으로만 남는다
+    const keys = ["7.1", "7.2", "7.2.1", "7.3", "7.3.1", "7.4"];
+    api.getBundleAsis.mockResolvedValue({ documents: [{ ...ASIS[0], groups: ASIS[0].groups.map((group, index) => ({ ...group, key: keys[index] })) }] });
+    api.getBundleMappings.mockResolvedValue(mappings(5, GROUP_IDS.map((id) => (id === 102 || id === 104 ? sentTo(id, { kind: "node", node_id: 2 }) : unassigned(id)))));
+    await mount();
+    await click("assign-filter-unassigned");
+    expect([find("assign-group-102")?.dataset.tone, find("assign-group-104")?.dataset.tone]).toEqual(["ancestor", "ancestor"]);
+
+    await click("assign-group-101");
+    await press("KeyJ", "J", { shiftKey: true });
+    await press("KeyJ", "J", { shiftKey: true });
+    const selected = () => [...host.querySelectorAll<HTMLElement>("[data-selected]")].map((row) => row.dataset.testid);
+    expect(selected()).toEqual(["assign-group-101", "assign-group-103", "assign-group-105"]);
+
+    await click("assign-group-101");
+    await click("assign-group-106", { shiftKey: true });
+    expect(selected()).toEqual(["assign-group-101", "assign-group-103", "assign-group-105", "assign-group-106"]);
+  });
+
   it("a filter chip uses the same filtered view and shows its pill in the find bar", async () => {
     api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]));
     await mount();

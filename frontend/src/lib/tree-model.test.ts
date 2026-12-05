@@ -103,11 +103,11 @@ describe("planAsisRows with a filtered view", () => {
       item.type === "group" ? `${item.entry.group.id}${item.tone === "match" ? "" : `:${item.tone}`}` : item.type === "gap" ? `gap${item.ids.join("-")}` : `d${item.document.id}${item.type === "document" ? `(${item.nMatches})` : ""}`,
     );
 
-  it("draws matches, their parent groups and gap rows per document, and keys move over the drawn groups", () => {
+  it("draws matches, their parent groups and gap rows per document, and keys move over the matches only - not the toned parents", () => {
     const plan = planAsisRows(entries, SHAPE, NONE, null, { matches: new Set([4]), openedGaps: new Set() });
 
     expect(show(plan)).toEqual(["d1(1)", "gap1-2", "3:ancestor", "4", "gap5-6-7", "d2(0)", "gap8-9"]);
-    expect(plan.order).toEqual([3, 4]);
+    expect(plan.order).toEqual([4]);
     expect(plan.items.find((item) => item.type === "gap" && item.ids[0] === 5)).toMatchObject({ depth: 1 });
   });
 
@@ -115,6 +115,7 @@ describe("planAsisRows with a filtered view", () => {
     const plan = planAsisRows(entries, SHAPE, { groups: new Set([3]), documents: new Set() }, 9, { matches: new Set([4]), openedGaps: new Set([5]) });
 
     expect(show(plan)).toEqual(["d1(1)", "gap1-2", "3:ancestor", "4", "5:opened", "6:opened", "7:opened", "d2(0)", "8:ancestor", "9:kept"]);
+    expect(plan.order).toEqual([4, 5, 6, 7, 9]);
   });
 
   it("keeps a folded document folded", () => {

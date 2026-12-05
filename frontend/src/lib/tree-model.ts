@@ -122,7 +122,7 @@ export interface AsisFilterView {
 
 export interface AsisTreePlan {
   items: AsisTreeItem[];
-  /** 보이는 묶음의 차례 - 글쇠 이동 · 범위 고르기가 이 차례를 쓴다(접힌 묶음은 건너뛴다) */
+  /** 보이는 묶음의 차례 - 글쇠 이동 · 범위 고르기가 이 차례를 쓴다(접힌 묶음은 건너뛰고, 거름 보기에서는 맞는 · 커서 · 펼친 묶음만 - 조상은 뺀다) */
   order: number[];
 }
 
@@ -179,7 +179,8 @@ function planFilteredAsisRows(entries: readonly GroupEntry[], shape: AsisTreeSha
       const entry = groups[step.at];
       const id = entry.group.id;
       items.push({ type: "group", entry, depth: rows[step.at].depth, hasChildren: shape.parents.has(id), isFolded: false, tone: step.tone });
-      order.push(id);
+      // 조상은 구조만 보이는 줄이다 - J/K · Shift 범위에 끼면 거름이 숨긴 뜻(이미 보낸 위 묶음)까지 골라 덮어쓴다. 누르면 커서(kept)가 되어 차례에 든다
+      if (step.tone !== "ancestor") order.push(id);
     }
     if (!isFolded && (document.ungrouped_lines?.length ?? 0) > 0) items.push({ type: "ungrouped", document });
   };
