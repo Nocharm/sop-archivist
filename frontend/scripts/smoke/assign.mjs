@@ -449,12 +449,22 @@ export async function run() {
     check("after a To-be node (the last Tree picked), the bar holds that node's title text", nodeValue !== "" && nodeText.includes(bare(nodeValue)), JSON.stringify({ nodeValue, nodeText }));
 
     await input.fill("zzzqqq no such text");
-    const heads = page.locator(".tree-doc");
-    const shrunk = await readUntil(
-      async () => ({ heads: await heads.count(), empty: await page.locator(".tree-doc[data-empty]").count(), gaps: await page.locator('[data-testid^="assign-asis-gap-"], [data-testid^="assign-tobe-gap-"]').count() }),
-      (value) => value.heads >= 1 && value.empty === value.heads && value.gaps === 0,
-    );
-    check("every document with no match is only its name row (data-empty), with no ⋯ n hidden row", shrunk.heads >= 1 && shrunk.empty === shrunk.heads && shrunk.gaps === 0, JSON.stringify(shrunk));
+    // 커서 묶음 · 고른 마디는 찾는 동안에도 남는다(U4) - 그 줄을 품은 문서만 이름 줄이 아니어도 되고, 나머지는 모두 이름 줄만
+    const readShrunk = () => page.evaluate(() => {
+      const marks = [...document.querySelectorAll(".tree-doc, .tree-row[data-cursor], .tree-row[data-picked]")];
+      const holding = new Set();
+      let head = null;
+      for (const el of marks) {
+        if (el.classList.contains("tree-doc")) head = el;
+        else if (head) holding.add(head);
+      }
+      const heads = [...document.querySelectorAll(".tree-doc")];
+      const loose = heads.filter((el) => !el.hasAttribute("data-empty") && !holding.has(el)).length;
+      const emptyWithGap = heads.filter((el) => el.hasAttribute("data-empty") && el.nextElementSibling?.matches('[data-testid*="-gap-"]')).length;
+      return { heads: heads.length, empty: heads.filter((el) => el.hasAttribute("data-empty")).length, holding: holding.size, loose, emptyWithGap };
+    });
+    const shrunk = await readUntil(readShrunk, (value) => value.heads >= 1 && value.empty >= 1 && value.loose === 0 && value.emptyWithGap === 0);
+    check("every document with no match and no kept row is only its name row (data-empty), with no ⋯ n hidden row", shrunk.heads >= 1 && shrunk.empty >= 1 && shrunk.loose === 0 && shrunk.emptyWithGap === 0, JSON.stringify(shrunk));
     await input.press("Escape");
   });
 
