@@ -446,7 +446,7 @@ interface ParagraphImportOut {
 }
 ```
 
-## 4. To-be 섹션 나무 — `/api/bundles/{id}/tobe` · `/api/tobe-nodes/{id}/lines`
+## 4. To-be 섹션 나무 — `/api/bundles/{id}/tobe` · `/api/tobe-nodes/{id}/lines` · `/api/documents/{id}/tobe-places`
 
 To-be 문서는 **Ready가 되는 업로드 트랜잭션에서** 섹션 나무(마디 `tobe_nodes`, 줄 `tobe_lines`)로 읽힌다 — 따로 만드는 요청은 없고, 문서를 지우면 함께 지워진다. 읽기만 있고 **구성원(owner · editor)만** 연다: 원문 글이라 `bundle.admin`에게도 열지 않는다(그림 내려받기와 같다). 구성원이 아니면 있는 묶음은 404 `bundle_not_found`, 있는 마디는 404 `tobe_node_not_found`다.
 
@@ -454,6 +454,7 @@ To-be 문서는 **Ready가 되는 업로드 트랜잭션에서** 섹션 나무(�
 |---|---|---|---|
 | `GET /bundles/{id}/tobe` | 구성원 | — | `{documents: TobeDocument[]}` — 묶음의 Ready인 To-be 문서 전부(올린 차례)와 그 나무 |
 | `GET /tobe-nodes/{id}/lines` | 구성원 | `?all_langs=1` 선택 | `TobeLines` — 그 마디의 글. 화면이 섹션을 펼칠 때 부른다 |
+| `GET /documents/{id}/tobe-places` | 구성원 | — | `TobePlaces` — 그 To-be 문서의 마디마다 원본 자리(Preview의 To-be 판이 원본을 그리기 전에 문서마다 한 번, U7). As-is 문서면 `places: []` |
 
 나무를 읽는 법(backend `app/sop/tobe_tree.py`, 판정은 서버에만 있다):
 
@@ -496,6 +497,12 @@ interface TobeLines {
   lang_fallback: boolean;    // 출력 언어 줄이 없어 다른 언어 줄로 대신했다(all_langs면 늘 false)
 }
 
+interface TobePlaces {
+  document_id: number;
+  places: { node_id: number; xml_paths: string[] }[];  // 나무 차례, 자리가 없는 마디는 빠진다. xml_paths는 문서 차례(머리 블록을 찾았으면 맨 앞)
+  numbers: { xml_path: string; number: string }[];     // 자동 번호 문단의 서버가 읽은 번호(문서 차례, As-is 줄의 number와 같은 읽기 — "6.1." · 칸 첫 문단의 "Chapter 2.")
+}
+
 interface TobeLine {
   id: number;
   node_id: number;           // 이 줄이 바로 든 마디(섹션 아래의 줄 마디일 수 있다)
@@ -509,6 +516,7 @@ interface TobeLine {
 - **마디의 글**: 그 마디의 줄에 그 아래 마디의 줄을 문서 차례로 더한 것 — 아래에 있는 다른 섹션 마디(와 그 아래)는 뺀다(`build_section_text`, 추천과 "바뀌지 않음"이 같은 글을 쓴다). 단계 `1.1`의 글은 제 설명 행과 줄 마디 `A` · `A-1` · `B`의 글이고, 조항 `6`의 글에 `6.1`의 글은 들지 않는다. `n_lines` · `head_text`와 `/lines`가 모두 이 글이다.
 - **언어**: 화면은 묶음 출력 언어 한 세트만 본다. 그 마디에 출력 언어 줄이 하나도 없으면(한 언어 세트뿐인 문서, 국문 세트 앞에 한 번만 있는 문서 정보 표) 다른 언어 줄로 대신한다 — `/lines`는 `lang_fallback: true`. `?all_langs=1`이면 두 언어를 문서 차례로 낸다.
 - `label`은 그 마디만의 이름이다. 화면은 단계를 앞마디와 이어 `Chapter 2 › 2.1`처럼 보인다. Excel의 Step No. 꼴은 결과 Excel 모듈이 따로 정한다.
+- **원본 자리**(`/tobe-places`, backend `tobe_places.build_node_places`): 읽을 때 셈하고 저장하지 않는다(스키마 없음) — 줄의 `block_seq` → 그 문서 마지막 추출의 블록 `xml_path`(As-is 줄의 `xml_path`와 같은 꼴, 화면은 같은 원본 그리개로 칠한다). 마디 하나의 자리 = 마디의 글(위, 출력 언어 — 없으면 다른 언어)의 블록들, 그 앞에 마디 제목 · 라벨이 든 머리 블록(첫 줄 블록 앞 세 블록 안, 앞 마디의 줄을 만나기 전)을 찾으면 맨 앞. 글이 없는 마디(단계만 든 Chapter · 제목뿐인 조항)는 머리 블록 하나, 그것도 없으면 아래 마디 전부의 첫 줄 블록 하나. 한/영 두 반쪽 문서는 출력 언어 반쪽만. 원본 그리개는 자동 번호를 세지 않으니(As-is 원본 보기와 같은 규칙) `numbers`가 그 값을 준다(`tobe_places.read_block_numbers` → `numbering.read_number_range`). `/tobe` 응답(최악 1.28MB)에 싣지 않고 따로 둔 것은 화면이 보는 문서만 받게 하려는 것이다. 구성원이 아니면 404 `document_not_found`.
 
 거절 코드:
 

@@ -157,4 +157,16 @@ describe("the To-be pane head", () => {
     expect(readTobePreviewTarget(sent, 4, index, 2)).toEqual({ nodeId: 2, documentLabel: "WI-QA-0201", nodeLabel: "2.1", isSent: true });
     expect(readTobePreviewTarget(sent, 4, index, 99)).toEqual({ nodeId: 2, documentLabel: "WI-QA-0201", nodeLabel: "2.1", isSent: true }); // 지금 목록에 없는 마디는 건너뛴다
   });
+
+  it("names the suggestion a person pointed at before the sent section, but the first suggestion pointed by default comes after it", () => {
+    expect(readTobePreviewTarget(sent, 4, index, null, true)).toEqual({ nodeId: 4, documentLabel: "Cleaning WI", nodeLabel: "Chapter 3", isSent: false });
+    expect(readTobePreviewTarget(sent, 4, index, null, false)).toEqual({ nodeId: 2, documentLabel: "WI-QA-0201", nodeLabel: "2.1", isSent: true });
+    expect(readTobePreviewTarget(undefined, 2, index, 4, false)?.nodeId).toBe(4); // 처음 가리킴보다는 나무에서 고른 마디가 먼저
+    expect(readTobePreviewTarget(sent, 99, index, null, true)?.nodeId).toBe(2); // 나무에 없는 추천은 건너뛴다
+  });
+
+  it("names the suggestion a person pointed at over the section picked in the tree, since picking clears the pointer and the pointer came later", () => {
+    expect(readTobePreviewTarget(sent, 4, index, 2, true)).toEqual({ nodeId: 4, documentLabel: "Cleaning WI", nodeLabel: "Chapter 3", isSent: false });
+    expect(readTobePreviewTarget(sent, 99, index, 4, true)?.nodeId).toBe(4); // 나무에 없는 추천이면 고른 마디
+  });
 });
