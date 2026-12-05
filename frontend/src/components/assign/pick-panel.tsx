@@ -50,6 +50,10 @@ interface PickPanelProps {
   recommendFailed: boolean;
   /** 추천을 다시 받는 중 - 보이는 후보는 흐리게, 누를 수 없다 */
   recommendLoading: boolean;
+  /** 저장된 대상이 있는 묶음이라 추천을 저절로 받지 않았다 - 추천 자리에 Get suggestions 단추(suggest-model.isSuggestAuto) */
+  askNeeded: boolean;
+  /** Get suggestions - 이 묶음의 추천을 받는다 */
+  onAsk: () => void;
   /** 보이는 가리킴 · 사람이 가리킨 카드(lib/suggest-model.ts) */
   pointed: number | null;
   armed: number | null;
@@ -174,6 +178,8 @@ export function PickPanel(props: PickPanelProps) {
           candidates={props.candidates}
           failed={props.recommendFailed}
           loading={props.recommendLoading}
+          askNeeded={props.askNeeded}
+          onAsk={props.onAsk}
           pointed={props.pointed}
           armed={props.armed}
           revealMs={props.revealMs}

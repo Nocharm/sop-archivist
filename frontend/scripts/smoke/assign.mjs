@@ -1177,6 +1177,56 @@ export async function run() {
     );
   });
 
+  // 보낸 묶음은 눌러야 추천을 받는다(사용자 요청 2026-12-06) - 저장된 대상이 있는 묶음에 커서가 오면 추천 선 · 추천 차례 · 카드 없이 Get suggestions 단추만,
+  // 누르면 그때 받아 카드와 추천 선(1.1 - 보낸 곳 2.1과 다른 섹션)이 선다. 다른 묶음에 갔다 오면 다시 단추. 보내기는 나무에서 고른 섹션 + Enter(U3 단계와 같은 길)
+  await runStep("assign: a sent group shows Get suggestions instead of suggestions, and a click brings the list and its lines", {}, async ({ page }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        await openAssign(page, bundleId);
+        const lines = (kind) => page.locator(`[data-testid="assign-links"] path[data-kind="${kind}"]`);
+        const ask = page.locator('[data-testid="assign-recommend-ask"]');
+        const [step, sentTo] = [nodes["ch1/1.1"], nodes["ch2/2.1"]];
+
+        // 안 보낸 7.1은 저절로 받는다 - 1.1이 첫 추천. 나무에서 2.1을 골라 보낸다
+        await clickGroup(page, groups["7.1"].id);
+        await page.locator(`[data-testid="assign-recommend-1"][data-node="${step}"]`).waitFor({ timeout: T });
+        check("an unsent group gets its suggestions without a click", (await ask.count()) === 0);
+        await clickNode(page, sentTo);
+        await page.keyboard.press("Enter");
+        await waitChip(page, groups["7.1"].id, "node");
+
+        // 보낸 7.1로 돌아오면 저장 선만 - 추천 선 · 추천 차례 · 카드 없이 단추 하나
+        await clickGroup(page, groups["7.1"].id);
+        await lines("to").first().waitFor({ state: "attached", timeout: T });
+        await ask.waitFor({ timeout: T });
+        check(
+          "a sent group draws no suggestion line and shows Get suggestions instead of the cards",
+          (await lines("sug").count()) === 0 &&
+            (await page.locator(`[data-testid="assign-links"] path[data-to="n${step}"]`).count()) === 0 &&
+            (await page.locator(`[data-testid="assign-node-${step}-suggest"]`).count()) === 0 &&
+            (await page.locator('[data-testid^="assign-recommend-"][data-node]').count()) === 0,
+        );
+
+        // 누르면 그때 받는다 - 카드와 1.1로 가는 추천 선
+        await ask.click();
+        await page.locator(`[data-testid="assign-recommend-1"][data-node="${step}"]`).waitFor({ timeout: T });
+        await page.locator(`[data-testid="assign-links"] path[data-to="n${step}"]`).first().waitFor({ state: "attached", timeout: T });
+        check(
+          "Get suggestions brings the cards and a line to the suggested section",
+          (await ask.count()) === 0 && (await getText(page, `assign-node-${step}-suggest`)).trim() !== "" && (await page.locator('[data-testid^="assign-recommend-"][data-node]').count()) >= 1,
+        );
+
+        // 다른 묶음에 갔다 오면 다시 단추
+        await page.keyboard.press("j");
+        await page.keyboard.press("k");
+        await ask.waitFor({ timeout: T });
+        check("leaving and coming back shows the button again", (await cursorId(page)) === groups["7.1"].id && (await page.locator('[data-testid^="assign-recommend-"][data-node]').count()) === 0);
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
   // 줄 하나만 다른 섹션으로 보낸 묶음의 선 시작(P8, 사용자 승인 2026-12-05) - 묶음 7.2.1 → 1.2(A), 그 안 줄 하나 → Chapter 3(B). 내용을 펼친 동안 B로 가는 선은
   // 그 줄에서, A로 가는 선은 묶음 줄에서 나가고(path data-from · data-to, d의 시작 y), 내용을 접으면 B 선도 묶음 줄에서. 줄을 고르면 그 묶음 줄은 조상 톤
   await runStep("assign: a line sent elsewhere starts its link line at that line, the group's target at the group row, and a picked line tones its group down", {}, async ({ page }) => {

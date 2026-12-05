@@ -3,7 +3,7 @@
 // 첫 누르기(카드 · 1 · 2 · 3) = 가리킴, 같은 카드를 한 번 더 = 보내기. 가리킴은 그때 고른 대상(묶음 · 줄들의 열쇠 - subject) 하나에 매인다 - 고름이
 // 바뀌면 풀리고(부르는 쪽이 버린다), 보내고 나면 풀리고(다음 첫 누르기는 다시 가리킴), 목록이 바뀌어(AI 순위 도착) 그 섹션이 빠지면 처음 모양(1을 가리킴)으로 돌아간다. 차례가 바뀌면 섹션을 따라간다(같은 번호여도
 // 다른 섹션이면 처음 누른 것) - 사람이 보는 사이 바뀐 카드가 한 번에 보내지지 않게.
-import type { RecommendCandidate, Recommendations } from "./api-assign";
+import type { GroupStateName, RecommendCandidate, Recommendations } from "./api-assign";
 
 /** 카드 수 - 숫자 글쇠 1 · 2 · 3과 같다(서버도 셋까지 보낸다) */
 export const SUGGEST_LIMIT = 3;
@@ -100,4 +100,37 @@ export interface AiRankWaitInput {
  */
 export function isAiRankWaiting({ aiState, isGroupPending, isSent, failed, isTimedOut }: AiRankWaitInput): boolean {
   return aiState === "pending" && isGroupPending && !isSent && !failed && !isTimedOut;
+}
+
+// --- 보낸 묶음은 눌러야 받는다(사용자 요청 2026-12-06) ---
+
+/** 저장된 대상이 있는 묶음의 서버 상태(read_group_state) - 섹션이든 Deleted · N/A든 사람이 이미 정했으니 추천을 저절로 받지 않는다 */
+const SAVED_STATES: ReadonlySet<GroupStateName> = new Set(["assigned", "split", "partial"]);
+
+/**
+ * 이 묶음은 추천을 저절로 받나 - 저장된 대상이 없는 묶음(unassigned · 내용 줄이 없는 empty · 아직 읽지 못한 묶음)만. 저장된 대상이 있으면 추천 선 · 목록 없이
+ * Send 탭에 Get suggestions 단추만 두고, 덩이를 물을 때도 뺀다(filterSuggestPage). 판정은 서버가 보낸 상태 그대로다(보내는 중인 묶음은 아직 저절로)
+ */
+export function isSuggestAuto(state: GroupStateName | undefined): boolean {
+  return state === undefined || !SAVED_STATES.has(state);
+}
+
+/**
+ * Get suggestions를 누른 묶음(받은 추천을 보일 묶음)의 다음 값 - 렌더마다 머리 묶음(Send 탭 머리)으로 맞춘다. 저절로 받는 묶음에 커서가 오면 그 묶음이 되어
+ * 그 묶음에 머무는 동안 보내도(줄만 보내 Partial이 돼도) 목록이 남는다. 보낸 묶음이면 누른 그 묶음일 때만 남고, 다른 묶음에 가면 풀린다(돌아오면 다시 단추)
+ */
+export function readSuggestAsked(asked: number | null, headGroupId: number | null, isHeadAuto: boolean): number | null {
+  if (headGroupId === null) return null;
+  if (isHeadAuto) return headGroupId;
+  return asked === headGroupId ? asked : null;
+}
+
+/** 머리 묶음의 추천을 보이나 - 저절로 받는 묶음이거나 Get suggestions를 누른 묶음. 거짓이면 목록 · 추천 선 · To-be 밝힘 · 숫자 글쇠에 추천이 없다 */
+export function isSuggestShown(asked: number | null, headGroupId: number | null, isHeadAuto: boolean): boolean {
+  return headGroupId !== null && (isHeadAuto || asked === headGroupId);
+}
+
+/** 추천을 물을 묶음 - 덩이(assign-model.pickRecommendPage)에서 저절로 받지 않는 묶음을 뺀다(Get suggestions를 누른 묶음은 남긴다). 차례는 그대로 */
+export function filterSuggestPage(page: readonly number[], isAuto: (groupId: number) => boolean, asked: number | null): number[] {
+  return page.filter((groupId) => groupId === asked || isAuto(groupId));
 }

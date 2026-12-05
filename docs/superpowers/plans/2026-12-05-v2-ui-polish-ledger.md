@@ -88,7 +88,7 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 | P10 | `fix/find-line-seed` | 끝 | `20ace1fe` · v2.0.50 | vitest 1106 · lint · tsc · build OK · 스모크 assign: 290/290(BASE_URL 3787) | 가정: 80자 안 낱말 경계로 자름 · 여럿 고르면 초점 줄, 없으면 처음 고른 줄 |
 | P11 | `fix/link-gutter-look` | 끝 | `6f4e712b` · v2.0.53 | vitest 1116 · lint · tsc · build OK · 스모크 assign: 301/301(BASE_URL 3787), 복잡 묶음 1728 라이트 확인 | 가정: 호버 선은 짧은 대시 4/5 · 칩은 줄 가운데에서 8px · 여러 줄이면 덩어리 위 · 아래 |
 | P12 | `fix/line-chip-simple` | 끝 | `09de7bb4` · v2.0.52 | vitest 1112 · lint · tsc · build OK · 스모크 assign: 296/296(BASE_URL 3787), 복잡 묶음 1728 라이트 확인 | 가정: 짧은 칩은 묶음 안 줄 칩만(묶음 · 문서 줄 칩은 그대로) · +n 팝오버 안 칩은 그대로 |
-| P13 | `feat/suggest-on-demand` | 진행 | | | |
+| P13 | `feat/suggest-on-demand` | 끝 | `cdb7226c` · v2.0.54 | vitest 1121 · lint · tsc · build OK · 스모크 assign: 307/307 + 가짜 AI assign:ai 17/17(BASE_URL 3797) | 가정: 저장됨 = assigned · split · partial · 다른 묶음 갔다 오면 다시 단추(캐시에 있으면 바로) · 저절로 받던 묶음은 보낸 뒤 머무는 동안 목록 유지 |
 | P14 | `feat/assign-advance-motion` | 대기 | | | |
 
 ## 이어 가기
