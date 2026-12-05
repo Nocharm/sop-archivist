@@ -2,7 +2,21 @@
 import { describe, expect, it } from "vitest";
 
 import type { RecommendCandidate } from "./api-assign";
-import { AI_RANK_WAIT_MS, SUGGEST_REVEAL_MS, findPointedIndex, isAiRankWaiting, pressSuggestion, readPointedNodeId, readRevealDelay, readShownPointer, stepSuggestion } from "./suggest-model";
+import {
+  AI_RANK_WAIT_MS,
+  SUGGEST_REVEAL_MS,
+  filterSuggestPage,
+  findPointedIndex,
+  isAiRankWaiting,
+  isSuggestAuto,
+  isSuggestShown,
+  pressSuggestion,
+  readPointedNodeId,
+  readRevealDelay,
+  readShownPointer,
+  readSuggestAsked,
+  stepSuggestion,
+} from "./suggest-model";
 
 const cards = (...nodeIds: number[]): RecommendCandidate[] => nodeIds.map((node_id) => ({ node_id, basis: ["text"] }));
 
@@ -95,5 +109,41 @@ describe("waiting for the AI rank of the picked group (P4)", () => {
 
   it("does not wait on a group a person already sent - its list does not change", () => {
     expect(isAiRankWaiting({ ...waiting, isSent: true })).toBe(false);
+  });
+});
+
+describe("a group with a saved target asks for suggestions on Get suggestions (2026-12-06)", () => {
+  it("fetches by itself only for a group with no saved target", () => {
+    expect(isSuggestAuto("unassigned")).toBe(true);
+    expect(isSuggestAuto("empty")).toBe(true);
+    expect(isSuggestAuto(undefined)).toBe(true);
+    expect(isSuggestAuto("assigned")).toBe(false); // 섹션 · Deleted · N/A 모두 assigned다
+    expect(isSuggestAuto("split")).toBe(false);
+    expect(isSuggestAuto("partial")).toBe(false);
+  });
+
+  it("keeps what was asked while the cursor stays, and lets go on another group", () => {
+    expect(readSuggestAsked(null, 7, false)).toBeNull(); // 보낸 묶음에 왔다 - 단추
+    expect(readSuggestAsked(7, 7, false)).toBe(7); // 눌렀다 - 머무는 동안 남는다
+    expect(readSuggestAsked(7, 8, false)).toBeNull(); // 다른 보낸 묶음 - 풀린다(돌아와도 단추)
+    expect(readSuggestAsked(7, 9, true)).toBe(9); // 안 보낸 묶음 - 저절로, 그 묶음이 된다
+    expect(readSuggestAsked(9, 9, false)).toBe(9); // 그 묶음을 보내고 머물면(줄만 보내 Partial) 목록이 남는다
+    expect(readSuggestAsked(9, null, true)).toBeNull();
+  });
+
+  it("shows suggestions for an unsent group or the asked one only", () => {
+    expect(isSuggestShown(null, 7, true)).toBe(true);
+    expect(isSuggestShown(null, 7, false)).toBe(false);
+    expect(isSuggestShown(7, 7, false)).toBe(true);
+    expect(isSuggestShown(8, 7, false)).toBe(false);
+    expect(isSuggestShown(null, null, true)).toBe(false);
+  });
+
+  it("leaves saved groups out of the page request unless asked", () => {
+    const saved = new Set([2, 4]);
+    const isAuto = (groupId: number) => !saved.has(groupId);
+    expect(filterSuggestPage([1, 2, 3, 4], isAuto, null)).toEqual([1, 3]);
+    expect(filterSuggestPage([1, 2, 3, 4], isAuto, 4)).toEqual([1, 3, 4]);
+    expect(filterSuggestPage([2, 4], isAuto, null)).toEqual([]);
   });
 });

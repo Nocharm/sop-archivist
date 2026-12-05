@@ -112,7 +112,20 @@ import { buildTobeShown, listAncestorIds, listHoverEnds } from "@/lib/link-lines
 import { useLoaded } from "@/lib/use-loaded";
 import { useRecommendations } from "@/lib/use-recommendations";
 import { useScrollIntoView, type ScrollTarget } from "@/lib/use-scroll-into-view";
-import { AI_RANK_WAIT_MS, findPointedIndex, isAiRankWaiting, pressSuggestion, readRevealDelay, readShownPointer, stepSuggestion, type SuggestPointer } from "@/lib/suggest-model";
+import {
+  AI_RANK_WAIT_MS,
+  filterSuggestPage,
+  findPointedIndex,
+  isAiRankWaiting,
+  isSuggestAuto,
+  isSuggestShown,
+  pressSuggestion,
+  readRevealDelay,
+  readShownPointer,
+  readSuggestAsked,
+  stepSuggestion,
+  type SuggestPointer,
+} from "@/lib/suggest-model";
 import { buildAsisTreeShape, listAsisSelectedAncestors, listSelectedAncestors, planAsisRows, revealInFolds, unfoldSubtree } from "@/lib/tree-model";
 import { NO_LINES_OPEN, closeLinesByPerson, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, settleClosing, type LinesOpen } from "@/lib/lines-open";
 
@@ -203,6 +216,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [nodeKeysPick, setNodeKeysPick] = useState<PickState | null>(null);
   // 사람이 가리킨 추천 카드(D20 - 첫 누르기 가리킴, 같은 것 두 번째 보내기). 그때 고른 대상에 매인다 - 고름이 바뀌거나, 보내거나, 나무에서 섹션을 누르면 풀린다
   const [pointer, setPointer] = useState<SuggestPointer | null>(null);
+  // Get suggestions를 누른 묶음(보낸 묶음은 눌러야 추천을 받는다 - suggest-model.readSuggestAsked)
+  const [suggestAsked, setSuggestAsked] = useState<number | null>(null);
   const [extraDraft, setExtraDraft] = useState("");
   const [phrasesVersion, setPhrasesVersion] = useState(0);
   const [scrollTo, setScrollTo] = useState<ScrollTarget | null>(startView.scrollTo);
@@ -282,13 +297,22 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   // 추천은 고른 것 가운데 첫 묶음의 것 - 그 묶음이 든 100개 덩이를 한 번에 묻는다(덩이 안에서 움직이면 다시 묻지 않는다)
   // 사람이 이미 보낸 묶음(배정됐거나 보내는 중) - AI 순위가 도착해도 그 후보는 바꿔 그리지 않는다(N12-R11). 렌더 중에 불린다
   const isSent = (groupId: number) => (view.groups.get(groupId)?.state ?? "unassigned") !== "unassigned" || listPendingGroupIds(unsettled).has(groupId);
-  const recommendations = useRecommendations(bundleId, pickRecommendPage(order, headEntry?.group.id ?? null), tobeFilter, view.revision, {
-    focusGroupId: headEntry?.group.id ?? null,
+  // 저장된 대상이 있는 묶음은 추천을 저절로 받지 않는다 - Get suggestions를 누르면 그 묶음만 덩이에 넣어 받는다(사용자 요청 2026-12-06, 판정 suggest-model.isSuggestAuto).
+  // 누른 묶음은 머리 묶음이 바뀌면 그리는 중에 맞춘다(readSuggestAsked - 머무는 동안 남고, 다른 묶음에 가면 풀린다)
+  const headGroupId = headEntry?.group.id ?? null;
+  const isAutoSuggest = (groupId: number) => isSuggestAuto(view.groups.get(groupId)?.state);
+  const isHeadAuto = headGroupId !== null && isAutoSuggest(headGroupId);
+  const nextAsked = readSuggestAsked(suggestAsked, headGroupId, isHeadAuto);
+  if (nextAsked !== suggestAsked) setSuggestAsked(nextAsked);
+  const isSuggestOn = isSuggestShown(nextAsked, headGroupId, isHeadAuto);
+  const recommendations = useRecommendations(bundleId, filterSuggestPage(pickRecommendPage(order, headGroupId), isAutoSuggest, nextAsked), tobeFilter, view.revision, {
+    focusGroupId: headGroupId,
     isSent,
   });
+  // 추천을 보이지 않는 묶음(눌러야 받는 보낸 묶음)에서는 덩이를 다시 받는 중이어도 기다리지 않는다 - 나무에서 고른 섹션은 그대로 보낸다
+  const suggestLoading = isSuggestOn && recommendations.isLoading;
   // 고른 묶음의 AI 순위를 기다리는 동안(P4)은 글 추천을 보이지 않는다 - 목록 · 가리킴 · 선 · 숫자 글쇠 모두 후보가 없는 것처럼 두고, 보내기(Enter · Ctrl+Enter ·
   // Assign · Also)는 아래 assign()과 단추가 막는다. 기다림이 AI_RANK_WAIT_MS를 넘으면(이 묶음에서) 글 추천으로 떨어진다
-  const headGroupId = headEntry?.group.id ?? null;
   const aiWaitInput = {
     aiState: recommendations.aiState,
     isGroupPending: headGroupId !== null && recommendations.aiPendingGroups.has(headGroupId),
@@ -297,7 +321,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   };
   const isAiWaitTimedOut = useDelayedFlag(isAiRankWaiting({ ...aiWaitInput, isTimedOut: false }), AI_RANK_WAIT_MS, String(headGroupId));
   const isAiWaiting = isAiRankWaiting({ ...aiWaitInput, isTimedOut: isAiWaitTimedOut });
-  const candidates = (headGroupId === null || isAiWaiting ? undefined : recommendations.byGroup.get(headGroupId)) ?? NO_CANDIDATES;
+  const candidates = (headGroupId === null || isAiWaiting || !isSuggestOn ? undefined : recommendations.byGroup.get(headGroupId)) ?? NO_CANDIDATES;
   // 나무에서 고른 섹션이 지금 고름의 것인가 - Shift로 넓혀 커서가 옮겨 가도 고를 때의 묶음이 고름 안에 있으면 그렇다
   const pickedForSubject = isPickedForSubject(pick, pickedFor);
   // 추천 가리킴(lib/suggest-model.ts) - 고른 대상(묶음 · 줄들)이 바뀌면 지난 가리킴을 버린다(그리는 중에 맞춘다 - K로 돌아와도 남지 않는다)
@@ -309,7 +333,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   // To-be Tree가 따로 칠하는 가리킨 섹션(처음엔 Enter가 갈 1) - 나무에서 사람이 고른 섹션(pickedNodeId)과 섞지 않는다. U3의 선 · 흐림도 이 값을 읽는다
   const pointedNodeId = shownPointer === null ? null : (candidates[shownPointer]?.node_id ?? null);
   // Enter가 지금 보낼 섹션 - 보내기(assign)와 두 Tree 사이의 흐르는 Enter 선이 같은 판정 하나를 읽는다(사용자 요청 2026-12-06)
-  const enterTarget = pickEnterTarget({ pointed: pointedCandidate, isAiWaiting, candidates, isLoading: recommendations.isLoading, pickedNodeId, pickedForSubject });
+  const enterTarget = pickEnterTarget({ pointed: pointedCandidate, isAiWaiting, candidates, isLoading: suggestLoading, pickedNodeId, pickedForSubject });
   // 두 Tree 사이의 선과 To-be 흐림(D11 · D13) - 커서 묶음의 서버 풀이와 그 묶음의 추천으로 무엇을 잇고 밝힐지 정한다(lib/link-lines.ts)
   const isTobeSearching = search.tobeQuery !== null;
   const tobeShown = useMemo(() => buildTobeShown(tobeRows, isTobeSearching), [tobeRows, isTobeSearching]);
@@ -506,16 +530,16 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   function assign(mode: "set" | "add", advance: boolean, chosen: RecommendCandidate | undefined = pointedCandidate) {
     // AI 순위를 기다리는 동안은 나무에서 고른 섹션으로도 보내지 않는다 - 단추가 꺼진 것과 같다(P4)
     if (isAiWaiting) return;
-    if (chosen !== undefined && recommendations.isLoading) return;
+    if (chosen !== undefined && suggestLoading) return;
     const target =
       mode === "set"
-        ? pickEnterTarget({ pointed: chosen, isAiWaiting, candidates, isLoading: recommendations.isLoading, pickedNodeId, pickedForSubject })
+        ? pickEnterTarget({ pointed: chosen, isAiWaiting, candidates, isLoading: suggestLoading, pickedNodeId, pickedForSubject })
         : chosen !== undefined
           ? { nodeId: chosen.node_id, origin: getCandidateOrigin(chosen) }
           : pickAlsoTarget(pickedNodeId, pickedForSubject);
     if (target === null) {
       // 추천을 받는 중이면 말없이 둔다 - 곧 후보가 오거나 나무에서 고를 수 있다
-      if (!recommendations.isLoading) askForNode();
+      if (!suggestLoading) askForNode();
       return;
     }
     if (!send(sources, [{ kind: "node", node_id: target.nodeId }], mode, target.origin)) return;
@@ -539,7 +563,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
 
   /** 숫자 글쇠 - 첫 누르기는 가리키고, 가리킨 그 카드를 한 번 더 누르면 보내고 다음 미배정으로(D20). Preview 탭 · 접은 칸에서도 같다(보이지 않는 추천이 바로 가지 않게) */
   function pressCandidate(index: number) {
-    const press = pressSuggestion(pointer, subjectKey, candidates, index, recommendations.isLoading);
+    const press = pressSuggestion(pointer, subjectKey, candidates, index, suggestLoading);
     if (press.action === "point") pointAt(press.pointer);
     else if (press.action === "send") assign("set", true, press.candidate);
   }
@@ -647,7 +671,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         break;
       case "point_next":
       case "point_prev": {
-        const next = stepSuggestion(pointer, subjectKey, candidates, hit.id === "point_next" ? 1 : -1, pickedForSubject, recommendations.isLoading);
+        const next = stepSuggestion(pointer, subjectKey, candidates, hit.id === "point_next" ? 1 : -1, pickedForSubject, suggestLoading);
         if (next !== null) pointAt(next);
         break;
       }
@@ -893,11 +917,14 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
                 pickedNodeId={pickedNodeId}
                 candidates={candidates}
                 recommendFailed={recommendations.failed}
-                recommendLoading={recommendations.isLoading}
+                recommendLoading={suggestLoading}
+                askNeeded={headGroupId !== null && !isSuggestOn}
+                onAsk={() => setSuggestAsked(headGroupId)}
                 pointed={shownPointer}
                 armed={armedIndex}
-                revealMs={readRevealDelay(headEntry !== undefined && isSent(headEntry.group.id))}
-                deletedHint={headEntry !== undefined && recommendations.deletedHints.has(headEntry.group.id)}
+                // 눌러서 받은 목록은 짧게 - 긴 늦춤은 보낸 곳을 먼저 읽게 하려는 것인데 사람이 이미 추천을 청했다
+                revealMs={readRevealDelay(headGroupId !== null && isSent(headGroupId) && isHeadAuto)}
+                deletedHint={isSuggestOn && headGroupId !== null && recommendations.deletedHints.has(headGroupId)}
                 aiPending={recommendations.aiState === "pending"}
                 aiWaiting={isAiWaiting}
                 onDeletedHint={() => send(sources, [{ kind: "deleted" }], "set", "ai")}

@@ -5,9 +5,10 @@
 // AI 보조 순위(N12)가 켜져 있으면 AI 순위가 도착한 뒤 AI 꼬리표 후보가 앞에 오고, AI가 삭제될 듯하다고 한 묶음에는 Deleted? 칩이 선다
 // (누르면 Deleted로 보낸다 - 사람이 눌러야 삭제다). 고른 묶음의 AI 순위를 기다리는 동안은 글 추천 목록을 먼저 보이지 않고 점 넷과 "AI ranking…"만 둔다
 // (사용자 요청 2026-12-05 P4 - 판정은 lib/suggest-model.ts isAiRankWaiting, 그동안 글쇠 · 단추는 판이 막는다). 덩이의 다른 묶음만 기다리면 칸 머리에 작은 표시만 둔다.
+// 저장된 대상이 있는 묶음은 추천을 저절로 받지 않고 목록 자리에 Get suggestions 단추 하나만 둔다 - 누르면 그때 받는다(사용자 요청 2026-12-06, 판정 suggest-model.isSuggestAuto).
 "use client";
 
-import { MousePointerClick, Sparkles } from "lucide-react";
+import { Lightbulb, MousePointerClick, Sparkles } from "lucide-react";
 import type { CSSProperties } from "react";
 
 import { EmptyState } from "@/components/ui/empty-state";
@@ -25,6 +26,10 @@ interface RecommendListProps {
   failed: boolean;
   /** 다시 받는 중 - 보이는 후보는 앞 답의 것이라 흐리게 두고 누를 수 없게 한다(글쇠도 듣지 않는다 - 판이 막는다). 후보가 아직 없으면 점 넷만 */
   loading: boolean;
+  /** 저장된 대상이 있는 묶음이라 아직 받지 않았다 - 목록 대신 Get suggestions 단추 */
+  askNeeded: boolean;
+  /** Get suggestions를 눌렀다 */
+  onAsk: () => void;
   /** 보이는 가리킴(실선 테 · Enter가 갈 카드) - 없으면 null(나무에서 고른 섹션이 Enter를 받는다) */
   pointed: number | null;
   /** 사람이 가리킨 카드 - 이 카드를 한 번 더 누르면 보낸다 */
@@ -60,7 +65,7 @@ function Orbs({ waiting, label }: { waiting: boolean; label: string }) {
 }
 
 export function RecommendList(props: RecommendListProps) {
-  const { candidates, failed, loading, pointed, armed, revealMs, nodeIndex, disabled, deletedHint, aiPending, aiWaiting, onPoint, onSend, onDeletedHint } = props;
+  const { candidates, failed, loading, askNeeded, onAsk, pointed, armed, revealMs, nodeIndex, disabled, deletedHint, aiPending, aiWaiting, onPoint, onSend, onDeletedHint } = props;
   const { t } = useI18n();
   const cards = candidates.slice(0, SUGGEST_LIMIT);
   const isWaiting = loading && cards.length === 0;
@@ -75,7 +80,17 @@ export function RecommendList(props: RecommendListProps) {
   );
   const keys = ["pick_1", "pick_2", "pick_3"] as const;
   let body;
-  if (aiWaiting)
+  // 추천은 읽기만 하니 쓸 수 없는 사람도 받는다(disabled를 따르지 않는다)
+  if (askNeeded)
+    body = (
+      <div className="flex">
+        <button type="button" className="btn" data-testid="assign-recommend-ask" onClick={onAsk}>
+          <Lightbulb size={14} strokeWidth={1.5} aria-hidden />
+          {t("assign.recommend.ask")}
+        </button>
+      </div>
+    );
+  else if (aiWaiting)
     body = (
       <div className="asg-await" data-testid="assign-recommend-ai-wait">
         <Orbs waiting label={t("assign.recommend.aiRanking")} />

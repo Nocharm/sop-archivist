@@ -801,6 +801,29 @@ describe("AssignBoard", () => {
     ]);
   });
 
+  it("a group with a saved target asks for suggestions only on Get suggestions and keeps them while the cursor stays (2026-12-06)", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]));
+    api.getRecommendations.mockResolvedValue(suggest([4, 2]));
+    await mount();
+    await click("assign-group-101");
+    await flush();
+    expect(api.getRecommendations.mock.calls.at(-1)?.[1].group_ids).toEqual(GROUP_IDS.slice(1)); // 보낸 묶음은 덩이에서도 빠진다
+    expect([find("assign-recommend"), find("assign-recommend-1"), find("assign-recommend-ask") !== null]).toEqual([null, null, true]);
+    await press("Digit1", "1"); // 받기 전에는 1이 아무것도 하지 않는다
+    expect([document.querySelector('[data-testid^="assign-node-"][data-pointed]'), saveCalls()]).toEqual([null, []]);
+
+    await click("assign-recommend-ask");
+    await flush();
+
+    expect(api.getRecommendations.mock.calls.at(-1)?.[1].group_ids).toEqual(GROUP_IDS);
+    expect([find("assign-recommend-1")?.dataset.node, find("assign-recommend-ask")]).toEqual(["4", null]);
+    await press("KeyJ", "j");
+    await flush();
+    await press("KeyK", "k");
+    await flush();
+    expect([cursor(), find("assign-recommend-1"), find("assign-recommend-ask") !== null]).toEqual([101, null, true]); // 다른 묶음에 갔다 오면 다시 단추
+  });
+
   it("moving within the chunk does not reload the list but tells the server the picked group for the AI job (N12-R6)", async () => {
     api.getRecommendations.mockResolvedValue({ ...suggest([4, 2]), ai: { state: "pending" } });
     await mount();
@@ -1397,6 +1420,8 @@ describe("assign board - Preview (D21)", () => {
     await mount();
     await click("assign-group-101");
     await flush();
+    await click("assign-recommend-ask"); // 보낸 묶음은 눌러야 추천을 받는다(사용자 요청 2026-12-06)
+    await flush();
     await click("assign-tab-preview");
     await flush();
 
@@ -1427,6 +1452,8 @@ describe("assign board - Preview (D21)", () => {
     api.getRecommendations.mockResolvedValue(suggest([4, 2]));
     await mount();
     await click("assign-group-101");
+    await flush();
+    await click("assign-recommend-ask"); // 보낸 묶음은 눌러야 추천을 받는다(사용자 요청 2026-12-06)
     await flush();
     await click("assign-tab-preview");
     await flush();
