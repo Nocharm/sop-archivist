@@ -223,3 +223,7 @@
 ## 2026-12-05 — U13 Export 남은 일 (v2 UI 개편)
 
 - 장부 D29: 줄 재료는 서버가 항목마다 묶음 목록(`UnresolvedItem.groups`, 항목마다 앞 200개 + `groups_truncated`)을 보내고 화면은 `export-model.buildRemainingModel`로 position 차례로 합치기만(수를 다시 세지 않음). 줄 제목은 Assign As-is 줄과 같은 `asis.build_heading_text`(번호가 두 번 보이던 것 고침). 게이트에서 응답을 통째 비교하던 `test_paragraph_excel` 하나가 깨져 필드 추가로 고침. Target removed는 Export 응답에 없어 넣지 않음.
+
+## 2026-12-05 — 초점 테 조각 고침 (v2 UI 개편 중 화면 확인)
+
+- U4 · U6 화면 확인에서 본 것: Tree 목록 칸의 2px 안쪽 테를 position: relative 줄들이 덮어 조각만 보였다(U2 이후 dev에도 있음). 칸에 커서 · 고른 줄이 있으면 칸 테를 끄고 그 줄에 테(없으면 칸 테 그대로).
