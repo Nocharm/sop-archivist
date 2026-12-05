@@ -601,7 +601,7 @@ const en = {
   "assign.unchanged.byHuman": "set by hand",
   "assign.unchanged.markUnchanged": "Mark as unchanged",
   "assign.unchanged.markChanged": "Mark as changed",
-  "assign.compare.open": "견주기",
+  "assign.compare.open": "Compare",
   "assign.compare.title": "As-is and To-be lines side by side",
   "assign.compare.empty": "No lines to compare.",
   "assign.summary.title": "Change summary",
