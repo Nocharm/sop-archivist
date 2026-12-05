@@ -211,3 +211,11 @@
 ## 2026-12-05 — U10 Target removed (v2 UI 개편)
 
 - 장부 D25: 판정은 `mapping_rules.find_target_removal` 하나(서버), 저장은 `document.delete` 기록 payload의 `removed_sources` · `document_name`뿐(Alembic 없음). 검토 반영: "지금 행이 없는 대상"이 아니라 "지운 뒤로 손대지 않은 대상"으로 — 새로 보낸 뒤 Clear해도 몇 달 전 까닭이 다시 뜨지 않게(대상 열쇠 단위). 지우기 창 매핑 수 스모크 단언이 파일 이름의 1로 늘 통과하던 것을 고침. 남은 걱정: 지우기 기록이 있는 묶음은 그 뒤 저장 기록 payload를 읽을 때마다 훑는다(쓰기가 수천 번 쌓이면 무거워질 수 있음).
+
+## 2026-12-05 — U6 Preview 위아래 · 창 · 옆 칸 (v2 UI 개편)
+
+- 장부 D21 · D30: 보기 차례 · 자리 · 2240 경계 · 창 한계는 `lib/preview-model.ts`, 기억은 `lib/preview-layout.ts`, 끌기는 `lib/use-pointer-drag.ts`. 원본 그리개는 늘 한 자리(옮기면 다 그린 원본을 옮겨 붙임, 다시 그리지 않음). 검토 반영: To-be 판 머리는 고른 마디 → 보낸 곳 → 가리킨 추천(사람이 두 번 누른 것이 이김 — 지휘자 결정), O 반복 무시, 좁은 단계 탭 줄 넘침(보기 고르기를 뺌 + 1100 스모크 좌표 단언), 옆 칸 끄면 접힌 칸 폄.
+
+## 2026-12-05 — U4 찾기 줄 · 거름 보기 (v2 UI 개편)
+
+- 장부 D14 · D15: 맞춤은 `lib/tree-search.ts` 하나(두 Tree 공용), 거름 계획은 `tree-model.planFilterView` 하나, 상태 거름 + 찾기는 `assign-model.findAsisMatches` 하나(옛 `filterGroupEntries` 사본 지움), 입력은 `useDeferredValue`. 검토 막음 반영: 조상 줄이 J/K · Shift 범위에 끼어 안 보이게 고른 채 Enter로 덮어쓰던 것(order에서 뺌 + 고른 표시가 톤을 이김). 화면 확인에서 본 것: 본문에서만 맞은 줄이 칠 없이 서던 것 → in text 꼬리표, 1080 머리 수 잘림 → `5 / 23`.

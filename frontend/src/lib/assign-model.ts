@@ -27,6 +27,8 @@ import type {
   UnchangedOverride,
 } from "./api-assign";
 import type { IconToken } from "./api-icons";
+import { buildSearchHaystack, findSearchHits, matchSearch, parseSearchQuery, type MatchKind, type SearchQuery } from "./tree-search";
+import { planFilterView, type FilterTone } from "./tree-model";
 import type { ScrollTarget } from "./use-scroll-into-view";
 
 // --- As-is 목록 ---
@@ -81,23 +83,55 @@ export function matchesStateFilter(state: GroupState | undefined, filter: StateF
   return hasDeleted(state);
 }
 
-/** 찾는 글이 묶음의 열쇠 · 머리 글 · 줄 글에 있나(대소문자 무시) - 빈 글이면 모두 */
-export function matchesGroupQuery(group: AsisGroup, query: string): boolean {
-  const needle = query.trim().toLowerCase();
-  if (needle === "") return true;
-  if (group.key.toLowerCase().includes(needle) || group.heading_text.toLowerCase().includes(needle)) return true;
-  return group.lines.some((line) => line.text.toLowerCase().includes(needle));
+// 묶음마다의 찾기 글(열쇠 · 머리 글 · 줄 글) - 받은 묶음 객체에 매어 한 번만 만든다(글자를 칠 때마다 수천 줄을 다시 고르지 않게, 다시 읽으면 새 객체라 새로 만든다)
+const GROUP_HAYSTACKS = new WeakMap<AsisGroup, string>();
+
+function readGroupHaystack(group: AsisGroup): string {
+  let haystack = GROUP_HAYSTACKS.get(group);
+  if (haystack === undefined) {
+    haystack = buildSearchHaystack([group.key, group.heading_text, ...group.lines.map((line) => line.text)]);
+    GROUP_HAYSTACKS.set(group, haystack);
+  }
+  return haystack;
 }
 
-export function filterGroupEntries(
+/** 찾는 글이 묶음의 열쇠 · 머리 글 · 줄 글에 맞는 종류(Exact · In order - lib/tree-search.ts) */
+export function findGroupMatch(group: AsisGroup, query: SearchQuery): MatchKind | null {
+  return matchSearch(readGroupHaystack(group), query);
+}
+
+/** 거름 보기의 맞는 묶음 - 띠의 상태 거름과 찾기를 함께 지난 것. 거르지 않으면 matches는 null이고 차례는 모두 */
+export interface AsisMatches {
+  matches: ReadonlySet<number> | null;
+  /** 거름을 지난 묶음 차례(접힌 곳 안도) - 다음 미배정 · 거름이 숨긴 묶음 찾기가 쓴다 */
+  order: number[];
+  /** 찾기에 맞은 묶음과 그 종류(Exact · In order) - 찾지 않으면 비었다 */
+  hits: ReadonlyMap<number, MatchKind>;
+}
+
+const NO_MATCH_KINDS: ReadonlyMap<number, MatchKind> = new Map();
+
+/** 상태 거름(matchesStateFilter)과 찾기(findGroupMatch)를 함께 지난 묶음 - As-is 거름 보기 · 찾기 줄의 수가 이 하나를 쓴다 */
+export function findAsisMatches(
   entries: readonly GroupEntry[],
   states: ReadonlyMap<number, GroupState>,
   filter: StateFilter,
-  query: string,
+  query: SearchQuery | null,
   rows: ReadonlyMap<number, MappingRow> = new Map(),
-): GroupEntry[] {
-  if (filter === "all" && query.trim() === "") return entries as GroupEntry[];
-  return entries.filter(({ group }) => matchesStateFilter(states.get(group.id), filter, rows) && matchesGroupQuery(group, query));
+): AsisMatches {
+  if (filter === "all" && query === null) return { matches: null, order: entries.map((entry) => entry.group.id), hits: NO_MATCH_KINDS };
+  const hits = new Map<number, MatchKind>();
+  const matches = new Set<number>();
+  const order: number[] = [];
+  for (const { group } of entries) {
+    if (!matchesStateFilter(states.get(group.id), filter, rows)) continue;
+    const kind = query === null ? null : findGroupMatch(group, query);
+    if (query !== null && kind === null) continue;
+    if (kind !== null) hits.set(group.id, kind);
+    matches.add(group.id);
+    order.push(group.id);
+  }
+  return { matches, order, hits };
 }
 
 /**
@@ -275,7 +309,7 @@ export interface NodeInfo {
   document: TobeDocument;
   /** 문서 안 깊이(0부터) - 줄 마디를 뺀 나무에서 */
   depth: number;
-  /** 찾기에 쓰는 소문자 글(라벨 · 제목 · 첫 줄) */
+  /** 찾기 글(라벨 · 제목 · 첫 줄 - lib/tree-search.ts buildSearchHaystack) */
   haystack: string;
   /** 아래에 보낼 수 있는 마디(줄 마디가 아닌 것)가 있다 - Tree 줄의 쉐브론(D4) */
   hasChildren: boolean;
@@ -290,7 +324,7 @@ export function buildNodeIndex(documents: readonly TobeDocument[]): Map<number, 
       // nodes는 나무 차례라 윗마디가 먼저 온다
       const parent = node.parent_id === null ? undefined : index.get(node.parent_id);
       if (parent !== undefined && isOpenTarget(node)) parent.hasChildren = true;
-      index.set(node.id, { node, document, depth: parent === undefined ? 0 : parent.depth + 1, haystack: `${node.label} ${node.title} ${node.head_text}`.toLowerCase(), hasChildren: false });
+      index.set(node.id, { node, document, depth: parent === undefined ? 0 : parent.depth + 1, haystack: buildSearchHaystack([node.label, node.title, node.head_text]), hasChildren: false });
     }
   }
   return index;
@@ -317,7 +351,13 @@ export function formatNodeLabelWithDoc(nodeId: number, index: NodeIndex): string
   return head ? `${head} › ${formatNodeLabel(nodeId, index)}` : formatNodeLabel(nodeId, index);
 }
 
-export type TobeRow = { type: "document"; document: TobeDocument; isOpen: boolean } | { type: "node"; info: NodeInfo };
+export type TobeRow =
+  /** nMatches - 찾는 동안 그 문서에서 맞은 섹션 수(0이면 머리를 흐린다) */
+  | { type: "document"; document: TobeDocument; isOpen: boolean; nMatches?: number }
+  /** tone - 찾는 동안의 거름 보기 톤(lib/tree-model.ts planFilterView) */
+  | { type: "node"; info: NodeInfo; tone?: FilterTone; kind?: MatchKind }
+  /** 찾는 동안 이어서 빠진 섹션 - "⋯ n hidden", 이름은 첫 섹션 id */
+  | { type: "gap"; document: TobeDocument; ids: readonly number[]; depth: number };
 
 export interface TobeView {
   /** 고른 To-be 문서(없으면 전부) */
@@ -327,16 +367,32 @@ export interface TobeView {
   closedDocuments: ReadonlySet<number>;
   /** 아래 마디를 접어 둔 마디 - 찾는 동안은 듣지 않는다 */
   foldedNodes?: ReadonlySet<number>;
+  /** 찾는 동안에도 남길 마디(나무에서 고른 섹션 - 커서 줄) */
+  keep?: number | null;
+  /** 찾는 동안 펼친 "⋯ n hidden"(첫 섹션 id) */
+  openedGaps?: ReadonlySet<number>;
 }
 
-/** 오른쪽 나무의 줄 - 문서 머리와 그 아래 마디(줄 마디는 숨긴다). 찾는 글이 있으면 맞는 마디만(접힘과 상관없이) 보인다. 접은 마디의 아래 마디는 빠진다 */
+const NO_GAPS: ReadonlySet<number> = new Set();
+
+/** 찾는 글에 맞는 섹션(보낼 수 있는 마디, 고른 문서만) - 찾기 줄의 수 · Enter 차례. buildTobeRows와 같은 맞춤이다 */
+export function findTobeHits(documents: readonly TobeDocument[], index: NodeIndex, documentIds: ReadonlySet<number> | null, query: SearchQuery): Map<number, MatchKind> {
+  const items = documents.flatMap((document) => (documentIds !== null && !documentIds.has(document.id) ? [] : document.nodes.flatMap((node) => (isOpenTarget(node) ? (index.get(node.id) ?? []) : []))));
+  return findSearchHits(items.map((info) => ({ id: info.node.id, haystack: info.haystack })), query);
+}
+
+/**
+ * 오른쪽 나무의 줄 - 문서 머리와 그 아래 마디(줄 마디는 숨긴다). 접은 마디의 아래 마디는 빠진다.
+ * 찾는 글이 있으면 거름 보기(D15): 맞는 마디 + 위 조상(톤 다운) + 빠진 마디는 "⋯ n hidden" 한 줄, 고른 섹션(keep)은 맞지 않아도 남는다. 찾는 동안은 접힘을 넘는다
+ */
 export function buildTobeRows(documents: readonly TobeDocument[], index: NodeIndex, view: TobeView): TobeRow[] {
-  const needle = view.query.trim().toLowerCase();
-  const folded = needle === "" ? view.foldedNodes : undefined;
+  const query = parseSearchQuery(view.query);
+  if (query !== null) return buildFilteredTobeRows(documents, index, view, query);
+  const folded = view.foldedNodes;
   const rows: TobeRow[] = [];
   for (const document of documents) {
     if (view.documentIds !== null && !view.documentIds.has(document.id)) continue;
-    const isOpen = needle !== "" || !view.closedDocuments.has(document.id);
+    const isOpen = !view.closedDocuments.has(document.id);
     // nodes는 나무 차례라 윗마디가 먼저 온다 - 접힌 마디의 아래는 차례로 따라 빠진다
     const hidden = new Set<number>();
     const nodes = isOpen
@@ -346,12 +402,27 @@ export function buildTobeRows(documents: readonly TobeDocument[], index: NodeInd
             return [];
           }
           const info = isOpenTarget(node) ? index.get(node.id) : undefined;
-          return info !== undefined && (needle === "" || info.haystack.includes(needle)) ? [info] : [];
+          return info !== undefined ? [info] : [];
         })
       : [];
-    if (needle !== "" && nodes.length === 0) continue;
     rows.push({ type: "document", document, isOpen });
     for (const info of nodes) rows.push({ type: "node", info });
+  }
+  return rows;
+}
+
+function buildFilteredTobeRows(documents: readonly TobeDocument[], index: NodeIndex, view: TobeView, query: SearchQuery): TobeRow[] {
+  const rows: TobeRow[] = [];
+  for (const document of documents) {
+    if (view.documentIds !== null && !view.documentIds.has(document.id)) continue;
+    const infos = document.nodes.flatMap((node) => (isOpenTarget(node) ? (index.get(node.id) ?? []) : []));
+    const kinds = infos.map((info) => matchSearch(info.haystack, query));
+    const plan = infos.map((info, at) => ({ id: info.node.id, depth: info.depth, isMatch: kinds[at] !== null, isKept: info.node.id === view.keep }));
+    rows.push({ type: "document", document, isOpen: true, nMatches: plan.filter((row) => row.isMatch).length });
+    for (const step of planFilterView(plan, view.openedGaps ?? NO_GAPS)) {
+      if (step.type === "gap") rows.push({ type: "gap", document, ids: step.ids, depth: step.depth });
+      else rows.push({ type: "node", info: infos[step.at], tone: step.tone, kind: kinds[step.at] ?? undefined });
+    }
   }
   return rows;
 }

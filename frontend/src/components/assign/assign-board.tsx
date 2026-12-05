@@ -3,8 +3,8 @@
 // 것만 응답 전에 먼저 보인다: 보낸 대상의 칩과 커서 이동(K2). 쓰기는 한 줄로 서서 나가고(lib/use-assign-queue.ts), 다른 사람이 먼저 고쳤으면
 // 다시 읽은 뒤 이어 보낸다(K1). 글쇠는 표 하나(lib/assign-keys.ts)가 정한다. As-is 손질(묶음 우회 도구 · 줄 다듬기 · 표 읽기)은 왼쪽 칸 메뉴에서
 // 같은 쓰기 줄에 서서 나간다(components/assign/asis-edit-tools.tsx) - Ctrl+Z는 이 화면에서 마지막으로 한 쓰기(매핑 저장이든 손질이든)를 되돌린다.
-// 오른쪽 칸(components/assign/right-column.tsx)은 탭 Send(S) · Preview(O)와 아래에 붙은 판단 단추다. Preview는 커서 묶음의 As-is 원본을 종이 모양으로 보이고 고른 묶음 · 줄을 칠해
-// 따라간다(components/assign/original-pane.tsx) - 처음 열 때 붙이고 다른 탭에서는 숨겨 둔다.
+// 오른쪽 칸(components/assign/right-column.tsx)은 탭 Send(S) · Preview(O)와 아래에 붙은 판단 단추다. Preview는 위 As-is 원본(커서 묶음을 칠해 따라간다) / 아래 To-be 판이고
+// (components/assign/preview-split.tsx), 탭 · 떠 있는 창 · 2240px부터 옆 칸 가운데 한 자리에만 붙는다 - 탭 · 보기 · 자리 상태는 lib/use-assign-preview.ts.
 "use client";
 
 import { Files } from "lucide-react";
@@ -21,9 +21,15 @@ import { BottomSheet } from "@/components/assign/bottom-sheet";
 import { IconsNotice } from "@/components/assign/icons-notice";
 import { LinkGutter } from "@/components/assign/link-gutter";
 import { OriginalPane } from "@/components/assign/original-pane";
+import { PreviewFloat } from "@/components/assign/preview-float";
+import { PreviewModeSwitch } from "@/components/assign/preview-mode-switch";
+import { PreviewSide } from "@/components/assign/preview-side";
+import { PreviewSplit } from "@/components/assign/preview-split";
+import { PreviewTools } from "@/components/assign/preview-tools";
 import { ProgressStrip } from "@/components/assign/progress-strip";
-import { RightColumn, type RightTab } from "@/components/assign/right-column";
+import { RightColumn } from "@/components/assign/right-column";
 import type { SourceAction } from "@/components/assign/source-menu";
+import { TobePreviewPane } from "@/components/assign/tobe-preview-pane";
 import { TobeTree } from "@/components/assign/tobe-tree";
 import { TreeSearchBar } from "@/components/assign/tree-search-bar";
 import { UnchangedBox } from "@/components/assign/unchanged-box";
@@ -58,7 +64,6 @@ import {
   countProgress,
   countStateFilters,
   extendPick,
-  filterGroupEntries,
   findNextUnassigned,
   getSourceKey,
   keepVisiblePick,
@@ -86,12 +91,15 @@ import { useBundle } from "@/lib/bundle-store";
 import { setHelpOpen, useHelpPrefs } from "@/lib/help-prefs";
 import { useI18n } from "@/lib/i18n";
 import { navigate } from "@/lib/nav-buffer";
+import { readTobePreviewTarget } from "@/lib/preview-model";
 import { getStageHref } from "@/lib/stages";
 import { useAssignData, type AssignData, type AssignDataState } from "@/lib/use-assign-data";
+import { useAssignPreview } from "@/lib/use-assign-preview";
 import { useAssignQueue } from "@/lib/use-assign-queue";
 import { useKeyHandler } from "@/lib/use-key-handler";
 import { useLatestCallback } from "@/lib/use-latest-callback";
 import { useTobeLinks } from "@/lib/use-link-lines";
+import { useTreeSearch } from "@/lib/use-tree-search";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { buildTobeShown, listAncestorIds, listHoverEnds } from "@/lib/link-lines";
 import { useLoaded } from "@/lib/use-loaded";
@@ -169,8 +177,6 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [rawPick, setPick] = useState<PickState>(startView.pick);
   const [openGroups, setOpenGroups] = useState<ReadonlySet<number>>(NO_IDS);
   const [filter, setFilter] = useState<StateFilter>("all");
-  const [asisQuery, setAsisQuery] = useState("");
-  const [tobeQuery, setTobeQuery] = useState("");
   const [tobeFilter, setTobeFilter] = useState<string[]>([]);
   const [closedDocuments, setClosedDocuments] = useState<ReadonlySet<number>>(NO_IDS);
   const [openNodes, setOpenNodes] = useState<ReadonlySet<number>>(NO_IDS);
@@ -191,9 +197,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [leaveHref, setLeaveHref] = useState<string | null>(null);
   // 아이콘 판 창 - null이면 닫힘, 열린 동안 이름을 저장했으면 true(닫을 때 줄 칩을 다시 읽는다)
   const [iconsChanged, setIconsChanged] = useState<boolean | null>(null);
-  // 오른쪽 칸의 탭. Preview는 한 번이라도 열었을 때 붙인다 - 처음 보일 때 붙이고(숨긴 칸에서는 쪽 나누기가 잴 것이 없다) 그 뒤로는 숨겨 그린 원본을 둔다
-  const [rightTab, setRightTab] = useState<RightTab>("send");
-  const [previewMounted, setPreviewMounted] = useState(false);
+  // 오른쪽 칸의 탭과 Preview(보기 · 자리) - 처음 보일 때 붙이고(숨긴 칸에서는 쪽 나누기가 잴 것이 없다) 그 뒤로는 그린 원본을 둔다
+  const preview = useAssignPreview();
   // 글쇠를 꾹 눌러 옮기는 중인가 - 원본이 움직임 없이 바로 따라간다
   const [repeating, setRepeating] = useState(false);
   const help = useHelpPrefs("assign");
@@ -223,17 +228,20 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
 
   const entries = useMemo(() => listGroupEntries(asis), [asis]);
   const entryById = useMemo(() => new Map(entries.map((entry) => [entry.group.id, entry])), [entries]);
-  const visible = useMemo(() => filterGroupEntries(entries, view.groups, filter, asisQuery, view.rows), [entries, view.groups, filter, asisQuery, view.rows]);
   const asisShape = useMemo(() => buildAsisTreeShape(asis), [asis]);
-  // 접힌 곳 안이어도 커서 묶음은 남긴다 - 글쇠 이동의 차례도 이 계획을 따른다(접힌 묶음은 건너뛴다)
+  const nodeIndex = useMemo(() => buildNodeIndex(tobe), [tobe]);
+  const tobeDocumentIds = useMemo(() => (tobeFilter.length === 0 ? null : new Set(tobeFilter.map(Number))), [tobeFilter]);
+  // 찾기 줄 하나(D14)와 거름 보기(D15) - 띠의 상태 거름 · 찾는 글이 두 Tree의 줄 계획에 걸린다(lib/use-tree-search.ts)
+  const search = useTreeSearch({ entries, states: view.groups, rows: view.rows, filter, tobe, nodeIndex, tobeDocumentIds });
+  const { asisMatches, asisHits, openedAsisGaps } = search;
+  // 접힌 곳 안이어도 커서 묶음은 남긴다 - 글쇠 이동의 차례도 이 계획을 따른다(접힌 묶음은 건너뛴다). 거를 때는 거름 보기의 보이는 묶음 차례
   const asisPlan = useMemo(
-    () => planAsisRows(visible, asisShape, { groups: foldedGroups, documents: foldedAsisDocuments }, rawPick.cursor),
-    [visible, asisShape, foldedGroups, foldedAsisDocuments, rawPick.cursor],
+    () => planAsisRows(entries, asisShape, { groups: foldedGroups, documents: foldedAsisDocuments }, rawPick.cursor, asisMatches === null ? undefined : { matches: asisMatches, openedGaps: openedAsisGaps, hits: asisHits }),
+    [entries, asisShape, foldedGroups, foldedAsisDocuments, rawPick.cursor, asisMatches, openedAsisGaps, asisHits],
   );
   const order = asisPlan.order;
-  const filteredOrder = useMemo(() => visible.map((entry) => entry.group.id), [visible]);
+  const filteredOrder = search.asisMatchOrder;
   const noSummaryGroups = useMemo(() => listNoSummaryGroups(view.groups.values(), view.rows), [view.groups, view.rows]);
-  const nodeIndex = useMemo(() => buildNodeIndex(tobe), [tobe]);
   const unsettled = queue.unsettled;
   const queueState = queue.state;
   const pending = useMemo(() => listPendingPicks([queueState.running, queueState.halted?.command ?? null, ...queueState.waiting].flatMap((command) => (command ? [command.payload] : []))), [queueState]);
@@ -242,8 +250,13 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const filterCounts = useMemo(() => countStateFilters(entries, view.groups, view.rows), [entries, view.groups, view.rows]);
   const documentProgress = useMemo(() => countDocumentProgress(view.groups.values()), [view.groups]);
   const nodeCounts = useMemo(() => countGroupsByNode(view.groups.values()), [view.groups]);
-  const tobeDocumentIds = useMemo(() => (tobeFilter.length === 0 ? null : new Set(tobeFilter.map(Number))), [tobeFilter]);
-  const tobeRows = useMemo(() => buildTobeRows(tobe, nodeIndex, { documentIds: tobeDocumentIds, query: tobeQuery, closedDocuments, foldedNodes }), [tobe, nodeIndex, tobeDocumentIds, tobeQuery, closedDocuments, foldedNodes]);
+  const { tobeQueryText, openedTobeGaps } = search;
+  // 찾는 동안 나무에서 고른 섹션은 맞지 않아도 남는다(커서 줄) - 찾지 않을 때는 섹션을 골라도 줄을 다시 짓지 않는다
+  const tobeKeep = tobeQueryText === "" ? null : pickedNodeId;
+  const tobeRows = useMemo(
+    () => buildTobeRows(tobe, nodeIndex, { documentIds: tobeDocumentIds, query: tobeQueryText, closedDocuments, foldedNodes, keep: tobeKeep, openedGaps: openedTobeGaps }),
+    [tobe, nodeIndex, tobeDocumentIds, tobeQueryText, closedDocuments, foldedNodes, tobeKeep, openedTobeGaps],
+  );
 
   // 거름이 가린 묶음은 고름에서 빠진다 - 상태를 고쳐 쓰지 않고 그릴 때 거른다
   const pick = keepVisiblePick(rawPick, order);
@@ -269,22 +282,18 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   // To-be Tree가 따로 칠하는 가리킨 섹션(처음엔 Enter가 갈 1) - 나무에서 사람이 고른 섹션(pickedNodeId)과 섞지 않는다. U3의 선 · 흐림도 이 값을 읽는다
   const pointedNodeId = shownPointer === null ? null : (candidates[shownPointer]?.node_id ?? null);
   // 두 Tree 사이의 선과 To-be 흐림(D11 · D13) - 커서 묶음의 서버 풀이와 그 묶음의 추천으로 무엇을 잇고 밝힐지 정한다(lib/link-lines.ts)
-  const tobeShown = useMemo(() => buildTobeShown(tobeRows, tobeQuery.trim() !== ""), [tobeRows, tobeQuery]);
+  const isTobeSearching = search.tobeQuery !== null;
+  const tobeShown = useMemo(() => buildTobeShown(tobeRows, isTobeSearching), [tobeRows, isTobeSearching]);
   const cursorGroup = pick.cursor === null ? undefined : entryById.get(pick.cursor)?.group;
   const cursorGroupId = cursorGroup?.id ?? null;
   const cursorKey = cursorGroup?.key ?? "";
   const cursorState = cursorGroupId === null ? undefined : view.groups.get(cursorGroupId);
   // 추천은 Send 탭 머리 묶음의 것 - 커서 묶음이 그 묶음일 때만 잇는다
   const cursorCandidates = cursorGroupId !== null && headEntry?.group.id === cursorGroupId ? candidates : NO_CANDIDATES;
-  const isSearching = asisQuery.trim() !== "" || tobeQuery.trim() !== "";
+  const isSearching = search.query !== null;
   const links = useTobeLinks({ cursorGroupId, cursorKey, state: cursorState, candidates: cursorCandidates, pickedNodeId, pointedNodeId: pointedCandidate?.node_id ?? null, index: nodeIndex, shown: tobeShown, isSearching });
   const readHoverEnds = (groupId: number | null) => listHoverEnds(groupId, links, groupId === null ? undefined : view.groups.get(groupId), nodeIndex, tobeShown);
-  const originalSubject = previewMounted ? readOriginalPick(pick, entryById) : null;
-
-  function openTab(tab: RightTab) {
-    if (tab === "preview") setPreviewMounted(true);
-    setRightTab(tab);
-  }
+  const originalSubject = preview.isMounted ? readOriginalPick(pick, entryById) : null;
 
   /** 글쇠로 연 탭 · 도움말은 접힌 칸에서 보이지 않는다 - 칸을 편다 */
   function unfoldRight() {
@@ -366,7 +375,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     // 거름에 가려 있으면 거름을 푼다 - 그 묶음이 보여야 간다
     if (!order.includes(entry.group.id)) {
       setFilter("all");
-      setAsisQuery("");
+      search.setText("");
     }
     moveTo(entry.group.id);
     edit.openBreak(entry.document, entry.group);
@@ -449,11 +458,20 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     setScrollTo({ selector: `[data-testid="assign-node-${nodeId}"]`, block: "start" });
   });
 
-  // Tree의 줄을 두 번 눌렀다 - 첫 누르기가 고른 것을 Preview 탭에서 본다(D30: 두 번 눌러 보내기는 없다)
-  const handleOpenPreview = useLatestCallback(() => {
-    openTab("preview");
-    unfoldRight();
-  });
+  // 찾기 줄의 Enter · Shift+Enter · ↑↓ - 다음 · 앞 결과로 간다(As-is 묶음은 커서, To-be 섹션은 고른 섹션)
+  function stepSearch(direction: 1 | -1) {
+    const hit = search.step(direction);
+    if (hit === null) return;
+    if (hit.tree === "asis") moveTo(hit.id);
+    else handleShowNode(hit.id);
+  }
+
+  const handleOpenAsisGap = useLatestCallback((firstId: number) => search.openGap("asis", firstId));
+  const handleOpenTobeGap = useLatestCallback((firstId: number) => search.openGap("tobe", firstId));
+
+  // Tree의 줄을 두 번 눌렀다 - 첫 누르기가 고른 것을 Preview에서 그 문서만 크게 본다(D30: 두 번 눌러 보내기는 없다, As-is 줄이면 As-is만 · To-be 마디면 To-be만)
+  const handleOpenAsisPreview = useLatestCallback(() => preview.showOnly("asis"));
+  const handleOpenTobePreview = useLatestCallback(() => preview.showOnly("tobe"));
 
   useKeyHandler((event) => {
     if (event.defaultPrevented || isTypingTarget(event.target)) return;
@@ -533,13 +551,19 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       case "next_unassigned":
         goNextUnassigned(pick.cursor);
         break;
-      case "find":
-        document.querySelector<HTMLInputElement>('[data-testid="assign-tobe-search"]')?.focus();
+      case "find": {
+        const input = document.querySelector<HTMLInputElement>('[data-testid="assign-tree-search"]');
+        input?.focus();
+        input?.select();
         break;
+      }
       case "tab_send":
-      case "tab_preview":
-        openTab(hit.id === "tab_send" ? "send" : "preview");
+        preview.openTab("send");
         unfoldRight();
+        break;
+      case "tab_preview":
+        // O - 보이면 보기를 바꾸고(위아래 → As-is만 → To-be만), 아니면 Preview 탭을 연다. 누르고 있어도 한 번만(되풀이로 보기가 빙빙 돌지 않게)
+        if (!event.repeat) preview.pressPreviewKey();
         break;
       case "fold_right":
         if (!event.repeat) setRightFolded(!readAssignLayout().rightFolded);
@@ -567,6 +591,25 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     };
   }
   const singleSource = sources.length === 1 ? sources[0] : null;
+  // Preview(D21) - 한 번 보인 뒤로 붙여 두고, 서는 자리(오른쪽 칸 탭 · 떠 있는 창 · 옆 칸) 한 곳에만 그린다. 보기 고르기 · 도구도 그 자리 하나에만 선다.
+  // 좁은 단계(1280px 아래)의 오른쪽 칸 탭 줄에는 보기 고르기를 세우지 않는다 - 탭 줄이 칸(약 330px)을 넘어 접기 단추가 밀려난다. 판 머리 ⤢ · O가 같은 일을 한다
+  const previewModes = <PreviewModeSwitch mode={preview.mode} onMode={preview.setMode} />;
+  const previewTools = <PreviewTools dock={preview.dock} canSide={preview.canSide} onFloat={preview.toggleFloat} onSide={preview.toggleSide} />;
+  const previewBody = preview.isMounted ? (
+    <PreviewSplit
+      mode={preview.mode}
+      split={preview.split}
+      asis={<OriginalPane subject={originalSubject} point={cursorKey} repeating={repeating} isSingle={preview.mode === "asis"} onToggle={() => preview.setMode(preview.mode === "asis" ? "split" : "asis")} />}
+      tobe={
+        <TobePreviewPane
+          target={readTobePreviewTarget(cursorState, pointedNodeId, nodeIndex, pickedForSubject ? pickedNodeId : null)}
+          fromKey={cursorKey}
+          isSingle={preview.mode === "tobe"}
+          onToggle={() => preview.setMode(preview.mode === "tobe" ? "split" : "tobe")}
+        />
+      }
+    />
+  ) : null;
 
   return (
     <div
@@ -600,9 +643,25 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         }
       />
       <AssignColumns
+        side={
+          preview.dock === "side" && previewBody !== null ? (
+            <PreviewSide modes={previewModes} tools={previewTools}>
+              {previewBody}
+            </PreviewSide>
+          ) : undefined
+        }
         trees={
           <div className="asg-trees">
-            <TreeSearchBar asisQuery={asisQuery} tobeQuery={tobeQuery} onAsisQuery={setAsisQuery} onTobeQuery={setTobeQuery} />
+            <TreeSearchBar
+              text={search.text}
+              onText={search.setText}
+              scope={search.scope}
+              onScope={search.setScope}
+              counts={search.counts}
+              filterName={filter === "all" ? null : t(`assign.filter.${filter}`)}
+              onClearFilter={() => setFilter("all")}
+              onStep={stepSearch}
+            />
             <AsisTree
               plan={asisPlan}
               total={entries.length}
@@ -616,12 +675,15 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               pick={pick}
               openGroups={openGroups}
               filter={filter}
-              query={asisQuery}
+              query={search.viewKey}
+              search={search.asisQuery}
+              nMatches={asisMatches === null ? null : asisMatches.size}
+              onOpenGap={handleOpenAsisGap}
               canWrite={canWrite}
               hasNode={pickedNodeId !== null}
               onGroupClick={handleGroupClick}
               onLineClick={handleLineClick}
-              onOpenPreview={handleOpenPreview}
+              onOpenPreview={handleOpenAsisPreview}
               onToggleGroup={handleToggleGroup}
               onFoldGroup={handleFoldGroup}
               onFoldDocument={handleFoldAsisDocument}
@@ -636,7 +698,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
             <TobeTree
               rows={tobeRows}
               hasDocuments={tobe.length > 0}
-              resetKey={`${tobeFilter.join(",")}|${tobeQuery}`}
+              resetKey={`${tobeFilter.join(",")}|${search.viewKey}`}
               counts={nodeCounts}
               pickedNodeId={pickedNodeId}
               pointedNodeId={pointedNodeId}
@@ -645,9 +707,12 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               foldedNodes={foldedNodes}
               nDocuments={tobe.length}
               nSections={nodeIndex.size}
+              search={search.tobeQuery}
+              filtered={search.tobeCount}
+              onOpenGap={handleOpenTobeGap}
               links={links}
               onPickNode={handlePickNode}
-              onOpenPreview={handleOpenPreview}
+              onOpenPreview={handleOpenTobePreview}
               onToggleNode={handleToggleNode}
               onFoldNode={handleFoldNode}
               onToggleDocument={handleToggleDocument}
@@ -656,8 +721,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         }
         right={
           <RightColumn
-            tab={rightTab}
-            onTab={openTab}
+            tab={preview.tab}
+            onTab={preview.openTab}
             canWrite={canWrite}
             canAssign={candidates.length > 0 || pickedNodeId !== null}
             canAlso={pointedCandidate !== undefined || pickAlsoTarget(pickedNodeId, pickedForSubject) !== null}
@@ -670,7 +735,10 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               else enqueue(buildClearCommand(sources));
             }}
             help={<AssignHelp />}
-            preview={previewMounted ? <OriginalPane subject={originalSubject} repeating={repeating} /> : null}
+            preview={preview.dock === "tab" ? previewBody : null}
+            previewDock={preview.dock}
+            previewModes={preview.isNarrow ? null : previewModes}
+            previewTools={preview.dock === "side" ? null : previewTools}
             send={
               <PickPanel
                 subject={subject}
@@ -714,6 +782,11 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
           />
         }
       />
+      {preview.dock === "float" && previewBody !== null && (
+        <PreviewFloat rect={preview.float} modes={previewModes} onDock={preview.toggleFloat} onClose={preview.closeFloat}>
+          {previewBody}
+        </PreviewFloat>
+      )}
       <BottomSheet
         bundleId={bundleId}
         revision={view.revision}

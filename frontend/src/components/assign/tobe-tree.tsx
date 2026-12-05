@@ -2,6 +2,7 @@
 // 마디 줄은 As-is Tree와 같은 Tree 줄 부품(components/ui/tree-row.tsx) - 아래 마디가 있으면 쉐브론(접기), 없으면 점(누르면 그 섹션의 글을 읽기 전용으로).
 // 마디를 누르면 Send 탭의 "고른 섹션"이 되고, 두 번 누르면 Preview 탭이 열린다(사용자 결정 2026-12-05 D30 - 두 번 눌러 보내기는 없다, 보내기는 Enter · 단추).
 // 커서 묶음과 상관없는 마디는 흐리고(D11), 커서 묶음이 보낸 마디에는 하늘색 막대와 `← 7.2.1`, 추천 마디에는 차례 - 무엇이 그런지는 links(lib/link-lines.ts planTobeLinks).
+// 찾는 동안은 거름 보기(D15): 맞는 마디 + 위 마디(톤 다운) + 빠진 마디는 "⋯ n hidden"(누르면 그 자리만), 찾은 글은 형광 칠(D14) - 줄 계획은 buildTobeRows.
 "use client";
 
 import { ListTree, Search } from "lucide-react";
@@ -12,13 +13,15 @@ import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
 import { LoadMoreBlock } from "@/components/ui/load-more";
-import { TreeChevron, TreeDocHead, TreeGap, TreeLinesSwitch, TreePanelHead, TreeRow, TreeToggle } from "@/components/ui/tree-row";
+import { TreeChevron, TreeDocHead, TreeGap, TreeInText, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
 import { getTobeNodeLines, type TobeDocument } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
 import { isRowDoubleClick } from "@/lib/assign-keys";
 import type { NodeInfo, TobeRow } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
 import { buildTobeRowIndex, getAnchorKey, type TobeLinkView } from "@/lib/link-lines";
+import type { FilterTone } from "@/lib/tree-model";
+import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
 import { useLoaded } from "@/lib/use-loaded";
 import { useProgressiveList } from "@/lib/use-progressive-list";
 
@@ -44,6 +47,12 @@ interface TobeTreeProps {
   /** 판 머리의 수 - To-be 문서 · 보낼 수 있는 섹션 */
   nDocuments: number;
   nSections: number;
+  /** To-be에 걸린 찾기 - 맞는 마디의 번호 · 제목을 칠한다 */
+  search?: SearchQuery | null;
+  /** 찾는 동안 맞은 섹션 수와 보낼 수 있는 섹션 수(판 머리 "n matched · m hidden") - 찾지 않으면 null */
+  filtered?: { matches: number; total: number } | null;
+  /** "⋯ n hidden"을 눌렀다(첫 섹션 id) - 그 자리만 펼친다 */
+  onOpenGap?: (firstId: number) => void;
   /** 커서 묶음에 맞춘 보이기 - 흐림 · 보낸 곳 막대 · 추천 차례, 선의 끝 줄은 아직 붙이지 않은 구간이어도 그려 둔다 */
   links: TobeLinkView;
   onPickNode: (nodeId: number) => void;
@@ -55,7 +64,7 @@ interface TobeTreeProps {
 }
 
 /** memo - 커서를 옮기면 links만 바뀐다: 마디 줄(memo)은 흐림 · 막대 · 차례 · 가리킴이 바뀐 줄만 다시 그린다 */
-export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, counts, pickedNodeId, pointedNodeId = null, focusDocumentId = null, openNodes, foldedNodes, nDocuments, nSections, links, onPickNode, onOpenPreview, onToggleNode, onFoldNode, onToggleDocument }: TobeTreeProps) {
+export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, counts, pickedNodeId, pointedNodeId = null, focusDocumentId = null, openNodes, foldedNodes, nDocuments, nSections, search = null, filtered = null, onOpenGap, links, onPickNode, onOpenPreview, onToggleNode, onFoldNode, onToggleDocument }: TobeTreeProps) {
   const { t } = useI18n();
   const tip = useDelegatedTip();
   const findNodeIndex = (nodeId: number | null) => (nodeId === null ? -1 : rows.findIndex((row) => row.type === "node" && row.info.node.id === nodeId));
@@ -68,7 +77,12 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
   return (
     <section className="asg-col" data-testid="assign-tobe" aria-label={t("assign.tobe.title")}>
       <header className="asg-col-head">
-        <TreePanelHead title={t("tree.tobe.title")} meta={t("tree.meta.tobe", { docs: nDocuments, sections: nSections })} tools={<TreeLinesSwitch testId="assign-tobe-lines" />} />
+        <TreePanelHead
+          title={t("tree.tobe.title")}
+          meta={filtered === null ? t("tree.meta.tobe", { docs: nDocuments, sections: nSections }) : t("tree.meta.filtered", { matches: filtered.matches, hidden: filtered.total - filtered.matches })}
+          shortMeta={filtered === null ? undefined : t("tree.meta.filteredShort", { matches: filtered.matches, total: filtered.total })}
+          tools={<TreeLinesSwitch testId="assign-tobe-lines" />}
+        />
       </header>
       <div className="asg-col-body" role="listbox" aria-label={t("assign.tobe.title")} tabIndex={0} data-testid="assign-tobe-list"
         {...tip.handlers}
@@ -89,13 +103,19 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
           row.type === "document" ? (
             <Fragment key={`d${row.document.id}`}>
               {index > 0 && <TreeGap />}
-              <TobeDocumentRow document={row.document} isOpen={row.isOpen} t={t} onToggle={onToggleDocument} />
+              <TobeDocumentRow document={row.document} isOpen={row.isOpen} nMatches={row.nMatches} t={t} onToggle={onToggleDocument} />
             </Fragment>
+          ) : row.type === "gap" ? (
+            <TreeSkip key={`g${row.ids[0]}`} depth={row.depth} count={row.ids.length} testId={`assign-tobe-gap-${row.ids[0]}`} onOpen={() => onOpenGap?.(row.ids[0])} />
           ) : (
             <NodeRow
               key={row.info.node.id}
               info={row.info}
               count={counts.get(row.info.node.id) ?? 0}
+              tone={row.tone}
+              // 위 마디(톤 다운)는 칠하지 않는다 - 구조만 보인다
+              search={row.kind === undefined ? null : search}
+              matchKind={row.kind ?? null}
               isPicked={pickedNodeId === row.info.node.id}
               isPointed={pointedNodeId === row.info.node.id}
               isOff={links.bright !== null && !links.bright.has(row.info.node.id)}
@@ -117,17 +137,28 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
   );
 });
 
-const TobeDocumentRow = memo(function TobeDocumentRow({ document, isOpen, t, onToggle }: { document: TobeDocument; isOpen: boolean; t: TFunc; onToggle: (documentId: number) => void }) {
+/** nMatches - 찾는 동안 이 문서에서 맞은 섹션 수(0이면 머리를 흐린다) */
+const TobeDocumentRow = memo(function TobeDocumentRow({ document, isOpen, nMatches, t, onToggle }: { document: TobeDocument; isOpen: boolean; nMatches: number | undefined; t: TFunc; onToggle: (documentId: number) => void }) {
   return (
     <TreeDocHead
       as="button"
       aria-expanded={isOpen}
       data-testid={`assign-tobe-doc-${document.id}`}
+      data-faded={nMatches === 0 ? "" : undefined}
       onClick={() => onToggle(document.id)}
       toggle={<TreeChevron isOpen={isOpen} />}
       number={document.doc_no || t("assign.asis.noNumber")}
       title={document.title}
-      right={<span className="tree-typ">{document.kind}</span>}
+      right={
+        <>
+          {nMatches !== undefined && (
+            <span className="tree-doc-count" data-testid={`assign-tobe-doc-${document.id}-matches`}>
+              {t("tree.doc.matches", { n: nMatches })}
+            </span>
+          )}
+          <span className="tree-typ">{document.kind}</span>
+        </>
+      }
     />
   );
 });
@@ -135,6 +166,12 @@ const TobeDocumentRow = memo(function TobeDocumentRow({ document, isOpen, t, onT
 interface NodeRowProps {
   info: NodeInfo;
   count: number;
+  /** 거름 보기의 톤 - ancestor는 톤 다운(구조만) */
+  tone: FilterTone | undefined;
+  /** 칠할 찾기 - 찾기에 맞은 섹션일 때만 */
+  search: SearchQuery | null;
+  /** 그 섹션의 판정 - 칠 등급이 이것을 따른다 */
+  matchKind: MatchKind | null;
   isPicked: boolean;
   /** 가리킨 추천 섹션(D20) - 고른 섹션과 다른 칠 */
   isPointed: boolean;
@@ -152,8 +189,9 @@ interface NodeRowProps {
   onFold: (nodeId: number) => void;
 }
 
-const NodeRow = memo(function NodeRow({ info, count, isPicked, isPointed, isOff, followKey, suggestRank, isOpen, isFolded, t, onPick, onToggle, onFold }: NodeRowProps) {
+const NodeRow = memo(function NodeRow({ info, count, tone, search, matchKind, isPicked, isPointed, isOff, followKey, suggestRank, isOpen, isFolded, t, onPick, onToggle, onFold }: NodeRowProps) {
   const { node, depth } = info;
+  const marks = search === null || matchKind === null ? null : markSearchFields([node.label, node.title], search, matchKind);
   return (
     <>
       <TreeRow
@@ -167,16 +205,27 @@ const NodeRow = memo(function NodeRow({ info, count, isPicked, isPointed, isOff,
         data-pointed={isPointed ? "" : undefined}
         data-off={isOff ? "" : undefined}
         data-follow={followKey === null ? undefined : ""}
+        data-tone={tone}
         onClick={() => onPick(node.id)}
+        // 찾는 동안(tone이 있다)은 섹션 접힘을 듣지 않는다 - 접기 단추를 두면 눌러도 화면은 그대로이고 접힘만 몰래 바뀐다
         toggle={
           info.hasChildren ? (
-            <TreeToggle kind="fold" isOpen={!isFolded} label={t(isFolded ? "assign.tobe.unfold" : "assign.tobe.fold")} testId={`assign-node-${node.id}-fold`} onToggle={() => onFold(node.id)} />
+            tone !== undefined ? null : <TreeToggle kind="fold" isOpen={!isFolded} label={t(isFolded ? "assign.tobe.unfold" : "assign.tobe.fold")} testId={`assign-node-${node.id}-fold`} onToggle={() => onFold(node.id)} />
           ) : (
             <TreeToggle kind="lines" isOpen={isOpen} label={t(isOpen ? "assign.tobe.hideText" : "assign.tobe.showText")} testId={`assign-node-${node.id}-toggle`} onToggle={() => onToggle(node.id)} />
           )
         }
-        number={node.label}
-        text={node.title}
+        number={marks === null ? node.label : <TreeMarks pieces={marks[0]} />}
+        text={
+          marks === null ? (
+            node.title
+          ) : (
+            <>
+              <TreeMarks pieces={marks[1]} />
+              {isMarked(marks) ? null : <TreeInText label={t("tree.inText")} tip={t("tree.inText.tip")} testId={`assign-node-${node.id}-intext`} />}
+            </>
+          )
+        }
         right={
           <>
             {followKey !== null && (

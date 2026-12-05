@@ -9,6 +9,8 @@ import {
   buildTobeRowIndex,
   buildTobeShown,
   findTobeAnchor,
+  getAnchorKey,
+  selectTobeAnchor,
   listHoverEnds,
   listSentNodeIds,
   planLinkPaint,
@@ -68,10 +70,15 @@ describe("findTobeAnchor", () => {
     expect(findTobeAnchor(999, INDEX, SHOWN)).toBeNull();
   });
 
-  it("draws nothing for a section the search took away (the filtered view with its gap row comes later)", () => {
+  it("lands on the gap row of a section the search filtered away, and keeps a match on its own row", () => {
+    // 찾기 "1.2": Chapter 1(조상) · 틈[1.1] · 1.2 · 틈[Chapter 2 · 2.1] / SOP 틈[4 · 5] - 3-0 선 규칙 "거름으로 빠진 마디면 그 자리의 ⋯ n hidden에"
     const searched = buildTobeShown(buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "1.2", closedDocuments: new Set() }), true);
     expect(findTobeAnchor(3, INDEX, searched)).toEqual({ kind: "node", id: 3 });
-    expect(findTobeAnchor(6, INDEX, searched)).toBeNull();
+    expect(findTobeAnchor(4, INDEX, searched)).toEqual({ kind: "node", id: 3 }); // 줄 마디는 그 섹션
+    expect(findTobeAnchor(6, INDEX, searched)).toEqual({ kind: "gap", id: 5 });
+    expect(findTobeAnchor(11, INDEX, searched)).toEqual({ kind: "gap", id: 10 });
+    expect(getAnchorKey({ kind: "gap", id: 5 })).toBe("g5");
+    expect(selectTobeAnchor({ kind: "gap", id: 5 })).toBe('[data-testid="assign-tobe-gap-5"]');
   });
 });
 

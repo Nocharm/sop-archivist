@@ -6,6 +6,7 @@
   .tree-head { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 28px; }
   .tree-title { flex: none; font-size: 12.5px; font-weight: 600; line-height: 18px; color: var(--ink); white-space: nowrap; }
   .tree-meta { min-width: 0; overflow: hidden; font: 11.5px / 16px var(--font-mono); color: var(--ink-3); text-overflow: ellipsis; white-space: nowrap; }
+  .tree-meta-short { display: none; }
   .tree-lines { display: inline-grid; place-items: center; height: 24px; min-width: 28px; padding: 0 6px; border-radius: var(--r-2); font: 600 10.5px / 16px var(--font-mono); color: var(--ink-3); cursor: pointer; }
   .tree-lines:hover { background: var(--hover); color: var(--ink); }
 
@@ -83,6 +84,24 @@
   .tree-doc-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .tree-doc-count { font: 500 11.5px / 18px var(--font-mono); color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .tree-typ { padding: 0 4px; border: 1px solid var(--line-2); border-radius: var(--r-1); font: 600 10.5px / 16px var(--font-mono); color: var(--ink-2); }
+  .tree-doc[data-faded] { opacity: 0.55; }
   .tree-doc .asg-more { opacity: 0.35; }
   .tree-doc:is(:hover, :focus-within) .asg-more, .tree-doc .asg-more[aria-expanded="true"] { opacity: 1; }
+
+  /* ---- 찾기 · 거름 보기(3-1, D14 · D15) - 값은 시안 층 2 mark.ex · mark.od · .tr.anc · .gap 그대로 ---- */
+  /* 찾은 글: Exact 진한 형광 · In order 옅은 형광, 밑줄 없음 - 글 색은 그대로 */
+  .tree-mark { padding: 0 1px; border-radius: 2px; background: var(--find-exact); color: inherit; }
+  .tree-mark[data-kind="order"] { background: var(--find-order); }
+  /* 머리에는 없고 줄 글 · 첫 줄에서만 맞았다 - 머리 끝의 흐린 꼬리표(칠 없이 남은 줄이 왜 남았는지) */
+  .tree-intext { margin-left: 6px; font: 500 10.5px / 16px var(--font-mono); color: var(--ink-4); white-space: nowrap; }
+  /* 맞는 줄의 위 조상 - 톤 다운(구조만 보이게) */
+  /* 고른 · 커서 표시가 이긴다 - 톤 다운 바탕이 덮으면 고른 줄이 안 보인 채 Enter로 덮어쓴다 */
+  .tree-row[data-tone="ancestor"]:not([data-selected], [data-cursor]) { background: var(--sunken); }
+  .tree-row[data-tone="ancestor"]:not([data-selected], [data-cursor]) :is(.tree-no, .tree-tx) { color: var(--ink-4); }
+  .tree-row[data-tone="ancestor"]:not([data-selected], [data-cursor]) .tree-rt { opacity: 0.5; }
+  .tree-row[data-tone="ancestor"]:not([data-selected], [data-cursor]):hover { background: var(--row-hover); }
+  /* 빠진 줄 "⋯ n hidden" - 더 낮은 톤의 얇은 한 줄(20px), 누르면 그 자리만 펼친다 */
+  .tree-skip { display: grid; grid-template-columns: calc(var(--d, 0) * var(--ind) + 30px) minmax(0, 1fr); align-items: center; width: 100%; height: 20px; padding: 0 8px; border-bottom: 1px solid var(--line); background: var(--sunken); font: 500 11px / 16px var(--font-mono); color: var(--ink-4); text-align: left; opacity: 0.75; cursor: pointer; }
+  .tree-skip:hover { opacity: 1; color: var(--ink-3); }
+  .tree-skip:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; opacity: 1; }
 }
