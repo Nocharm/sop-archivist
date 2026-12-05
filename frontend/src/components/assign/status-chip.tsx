@@ -5,10 +5,10 @@
 // 팝오버는 열 때만 그리고, 칩 묶음 왼쪽에 펼쳐 아래 줄의 칩 · +n 열을 덮지 않는다.
 "use client";
 
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, CornerDownRight } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
-import type { Chip, ChipTone } from "@/lib/assign-model";
+import { formatFollowTip, shortenChipLabel, type Chip, type ChipTone } from "@/lib/assign-model";
 import type { TFunc } from "@/lib/api-errors";
 import { hasKeyboardFocus } from "@/lib/assign-keys";
 import { formatKst } from "@/lib/datetime";
@@ -53,6 +53,8 @@ interface StatusChipProps {
   withTip?: boolean;
   /** 보낸 곳 칩의 짚기와 경로(hv3) - 칩이 node일 때만 쓴다 */
   nodeHover?: NodeHover;
+  /** 묶음 안 줄의 칩 - 마지막 마디 라벨만 보이고, 물려받음은 글 대신 작은 아이콘(툴팁에 경로) */
+  isCompact?: boolean;
 }
 
 /** 칩의 할 일 글 - Target removed는 서버가 보낸 까닭(어느 문서를 언제 누가 지웠나)으로. 태그 설명은 화면 언어와 상관없이 영어(D7) */
@@ -63,23 +65,29 @@ export function formatChipTip(chip: Chip, t: TFunc): string {
   return t(`assign.chip.tip.${chip.tone}`);
 }
 
-export function StatusChip({ chip, testId, t, tones, isRowPending = false, withTip = true, nodeHover }: StatusChipProps) {
+export function StatusChip({ chip, testId, t, tones, isRowPending = false, withTip = true, nodeHover, isCompact = false }: StatusChipProps) {
   const labelKey = TONE_LABEL[chip.tone];
+  const followTip = isCompact && chip.inherited !== null ? formatFollowTip(chip, t) : undefined;
+  const text = labelKey ? t(labelKey) : isCompact ? shortenChipLabel(chip.label) : chip.label;
   return (
     <span
       className="asg-chip"
       data-testid={testId}
       data-tone={chip.tone}
-      data-tip={withTip ? readChipTip(chip, t, nodeHover) : undefined}
+      data-tip={withTip ? (followTip ?? readChipTip(chip, t, nodeHover)) : undefined}
       data-hv={chip.tone === "node" ? nodeHover?.hv : undefined}
       data-tones={tones}
       data-inherited={chip.inherited ?? undefined}
       data-pending={chip.isPending || isRowPending ? "" : undefined}
     >
       {chip.tone === "node" && <ArrowRight size={11} strokeWidth={1.5} className="asg-chip-arrow" aria-hidden />}
-      <span className="asg-chip-text">{labelKey ? t(labelKey) : chip.label}</span>
+      <span className="asg-chip-text">{text}</span>
       {chip.more > 0 && <span className="tabular-nums">+{chip.more}</span>}
-      {chip.inherited !== null && <span className="asg-chip-from">{t(`assign.chip.from.${chip.inherited}`)}</span>}
+      {chip.inherited !== null && (isCompact ? (
+        <CornerDownRight size={11} strokeWidth={1.5} className="asg-chip-follow" data-testid={`${testId}-follow`} aria-label={followTip} />
+      ) : (
+        <span className="asg-chip-from">{t(`assign.chip.from.${chip.inherited}`)}</span>
+      ))}
     </span>
   );
 }

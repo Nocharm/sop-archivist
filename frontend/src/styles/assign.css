@@ -232,6 +232,10 @@
   .asg-chip[data-tone="unassigned"] { border-color: var(--st-hold-line); background: var(--st-hold-tint); color: var(--st-hold-ink); }
   .asg-chip-from { color: var(--ink-3); font-size: var(--fs-micro); }
   .asg-chip[data-inherited] { border-style: dashed; opacity: 0.8; }
+  .asg-chip-follow { flex: none; color: var(--ink-3); }
+  /* 묶음에서 물려받은 줄은 글을 살짝 흐리게 - 고르거나 올리거나 초점이 가면 원래대로 */
+  .asg-line[data-inherited] > .asg-line-text { opacity: 0.7; }
+  .asg-line[data-inherited]:is(:hover, :focus-within, [data-selected]) > .asg-line-text { opacity: 1; }
   /* 보냈지만 답이 아직 오지 않았다 */
   .asg-chip[data-pending] { opacity: 0.6; border-style: dashed; }
   /* 칩 하나 + n(D8) - +n에 올리거나 누르면 칩 전부와 할 일. 팝오버는 줄 안에 떠서(위로 6px 다리) 마우스가 옮겨 가도 닫히지 않는다 */

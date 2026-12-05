@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.0.52 — 2026-12-06: Assign: lines that follow their group fade slightly and show only a small follow icon (the target is in its tooltip); a line's own chip shows just the last section label ("→ 5.1", full path in the tooltip); the Korean inspector button reads "Compare" — 따르는 줄은 흐린 글 + 아이콘, 줄 칩은 짧게, 견주기 → Compare (사용자 요청 2026-12-06)
 - v2.0.51 — 2026-12-06: Assign: saved link lines are solid and one step darker than suggestion lines; the flowing dashed line now shows where Enter will send (the pointed suggestion, else the section picked in the tree, else the first suggestion — from the picked lines when lines are picked) in its own violet tone — 저장 선은 실선, 흐르는 점선은 Enter가 보낼 곳(보라) (사용자 요청 2026-12-06)
 - v2.0.50 — 2026-12-06: Assign: with an As-is line (paragraph) picked inside a group, F fills the find bar with that line's text (clipped to 80 characters on a word boundary) instead of the group heading — 문단 줄을 고르고 F → 그 줄 글 (사용자 요청 2026-12-06)
 - v2.0.49 — 2026-12-05: Assign: an As-is line sent to its own To-be section now starts its link line at that line (the group's target stays on the group row; a folded group draws from the group row), and picking a line inside a group tones the group row down like its ancestors — 줄 하나만 따로 보낸 선은 그 줄에서, 줄을 고르면 묶음 줄은 조상 톤 (사용자 승인 2026-12-05)
