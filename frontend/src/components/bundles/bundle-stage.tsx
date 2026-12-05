@@ -1,5 +1,5 @@
 // 묶음 안 화면의 틀 - 묶음을 읽어 머리 줄(코드 · 제목 · 출력 언어 · 내 역할 · 묶음 사유 · 구성원)을 그리고, 그 아래에 단계의 내용을 둔다.
-// 묶음 사유는 머리 줄 안에 한 줄로 줄여 두고 ▾로 펼친다(사용자 결정 2026-12-05 D16 - 사유 줄이 화면 높이를 늘 차지하지 않게).
+// 묶음 사유는 머리 줄 안에 한 줄로 줄여 두고 ▾로 펼친다(사용자 결정 2026-12-05 D18 - 사유 줄이 화면 높이를 늘 차지하지 않게).
 // 아직 없는 단계는 빈 화면(EmptyState)을 넘긴다. 묶음을 못 열면(없거나 구성원이 아님) 목록으로 가는 길만 보인다.
 "use client";
 
@@ -43,7 +43,7 @@ export function BundleStage({ testId, children, fill = false }: BundleStageProps
 
   return (
     <div className={`dense bg-surface ${fill ? "stage-fill" : "min-h-full"}`} data-testid={testId}>
-      <div className="flex min-h-[48px] items-center gap-x-3 border-b border-line px-[var(--pad)] py-1.5">
+      <div className="bundle-head flex min-h-[48px] items-center gap-x-3 border-b border-line px-[var(--pad)] py-1.5">
         <span className="font-mono text-[12px] text-ink-3" data-testid="bundle-code">
           {bundle.code}
         </span>
@@ -58,8 +58,8 @@ export function BundleStage({ testId, children, fill = false }: BundleStageProps
           <span className="flex-1" />
         ) : (
           <button type="button" className="bundle-just" aria-expanded={isJustificationOpen} data-testid="bundle-justification" onClick={() => setIsJustificationOpen((isOpen) => !isOpen)}>
-            <span className="flex-none font-semibold">{t("bundles.field.justification")}</span>
-            <span className="min-w-0 truncate">{bundle.default_justification}</span>
+            <span className="bundle-just-label">{t("bundles.field.justification")}</span>
+            <span className="bundle-just-text">{bundle.default_justification}</span>
             <ChevronDown size={14} strokeWidth={1.5} className="bundle-just-chevron" aria-hidden />
           </button>
         )}
