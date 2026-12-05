@@ -45,10 +45,10 @@ function isSameBadges(a: LinkBadges, b: LinkBadges): boolean {
 }
 
 /** 커서 묶음에 맞춘 To-be 보이기(planTobeLinks) - 받는 값이 그대로면 같은 것을 돌려준다(To-be Tree가 다시 그리지 않게) */
-export function useTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, index, shown, isSearching }: TobeLinkInput): TobeLinkView {
+export function useTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, pointedNodeId, index, shown, isSearching }: TobeLinkInput): TobeLinkView {
   return useMemo(
-    () => planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, index, shown, isSearching }),
-    [cursorGroupId, cursorKey, state, candidates, pickedNodeId, index, shown, isSearching],
+    () => planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, pointedNodeId, index, shown, isSearching }),
+    [cursorGroupId, cursorKey, state, candidates, pickedNodeId, pointedNodeId, index, shown, isSearching],
   );
 }
 
@@ -196,9 +196,10 @@ const USER_SCROLL_EVENTS = ["wheel", "touchmove", "pointerdown", "keydown"] as c
 
 /**
  * 커서를 옮기면 To-be Tree가 follow 줄로 굴러간다(이미 보이면 그대로). 언제 굴리는지는 lib/link-lines.ts stepFollow -
- * 커서가 바뀐 때만, 그때 따라갈 곳이 없었으면 처음 나타날 때 한 번(그사이 사람이 굴렸으면 굴리지 않는다)
+ * 커서가 바뀐 때만, 그때 따라갈 곳이 없었으면 처음 나타날 때 한 번(그사이 사람이 굴렸으면 굴리지 않는다).
+ * humanPointedId - 사람이 추천을 가리키면(D20) 화면이 그 마디로 굴리니 사람이 굴린 것으로 친다(기다리던 따라 굴리기가 그 자리를 빼앗지 않게)
  */
-export function useFollowScroll(gutter: HTMLElement | null, cursorGroupId: number | null, follow: TobeAnchor | null): void {
+export function useFollowScroll(gutter: HTMLElement | null, cursorGroupId: number | null, follow: TobeAnchor | null, humanPointedId: number | null = null): void {
   const stateRef = useRef<FollowState>(FOLLOW_START);
   const userScrolledRef = useRef(false);
   const followKey = follow === null ? null : getAnchorKey(follow);
@@ -214,6 +215,10 @@ export function useFollowScroll(gutter: HTMLElement | null, cursorGroupId: numbe
       for (const name of USER_SCROLL_EVENTS) tobe.removeEventListener(name, mark);
     };
   }, [gutter]);
+
+  useEffect(() => {
+    if (humanPointedId !== null) userScrolledRef.current = true;
+  }, [humanPointedId]);
 
   useEffect(() => {
     const before = stateRef.current.cursor;

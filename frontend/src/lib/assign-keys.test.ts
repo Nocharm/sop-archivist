@@ -21,6 +21,7 @@ describe("findAssignKey", () => {
     expect(press("NumpadEnter", "Enter")).toBe("assign");
     expect([press("Digit1", "1"), press("Digit2", "2"), press("Numpad3", "3")]).toEqual(["pick_1", "pick_2", "pick_3"]);
     expect(press("Digit1", "!", { shiftKey: true })).toBeNull();
+    expect([press("ArrowDown", "ArrowDown"), press("ArrowUp", "ArrowUp")]).toEqual(["point_next", "point_prev"]);
     expect(press("Enter", "Enter", { ctrlKey: true })).toBe("also");
     expect(press("Enter", "Enter", { metaKey: true })).toBe("also");
     expect(press("KeyD", "d")).toBe("deleted");
@@ -85,6 +86,7 @@ describe("key labels", () => {
     const rows = listKeyHelpRows();
 
     expect(rows.find((row) => row.labelKey === "assign.key.pick")?.presses).toBe("1 · 2 · 3");
+    expect(rows.find((row) => row.labelKey === "assign.key.point")?.presses).toBe("↑ · ↓");
     expect(rows.map((row) => row.presses).slice(0, 5)).toEqual(["J", "K", "Shift+J", "Shift+K", "→ · ←"]);
     expect(rows).toHaveLength(new Set(ASSIGN_KEYS.map((entry) => entry.labelKey)).size);
   });

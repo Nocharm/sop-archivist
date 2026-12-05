@@ -203,3 +203,7 @@
 ## 2026-12-05 — U8 바닥 시트 (v2 UI 개편)
 
 - 장부 D23: 시트 판정 · 높이는 `lib/bottom-sheet-model.ts`, 글쇠는 `lib/use-bottom-sheet.ts`(창 capture, 길게/짧게는 keyup까지). Result preview는 Export 미리보기 응답을 문서로 거르기만(Export와 같은 `SheetPreview`). 검토 막음(시트가 덮은 아래에서 커서 줄이 가려짐 — Tree 본문에 `scroll-padding-bottom`)과 500행 한계(서버 `limit_window`를 `around_group` 인자로 열기, 없으면 응답 그대로)를 고쳤다. 장부에 없는 동작 둘(Match를 보다 M = 닫힘 · Space 누르는 동안 M/탭 = 열어 둠)은 설명서에 적고 그대로 둠.
+
+## 2026-12-05 — U5 Send 인스펙터 · 추천 (v2 UI 개편)
+
+- 장부 D18 · D19 · D20: 가리키기 규칙 · 늦춤은 `lib/suggest-model.ts` 하나, 같은 후보는 번호가 아니라 node id로 본다(AI 순위로 차례가 바뀐 뒤 같은 번호는 새 카드를 가리킬 뿐). 검토 반영: 보낸 뒤 가리킴 풀기(줄 · Also 뒤 첫 누르기가 바로 보내던 것), Tree에 `pointedNodeId`를 고른 섹션과 따로, 줄을 고르면 줄 상태 알약, 묶음 글은 앞 20줄. U3 · U8과 합치며 가리킨 추천 선은 진한 실선(`pt`, 사람이 가리켰을 때만), 가리킨 굴림이 따라 굴리기를 이긴다. 처음 상태(가리키기 전)에는 나무를 펼치지 않음(지휘자 결정).

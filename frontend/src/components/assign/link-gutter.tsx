@@ -14,9 +14,11 @@ interface LinkGutterProps {
   view: TobeLinkView;
   /** 마우스를 올린 묶음의 선(회색 점선) - lib/link-lines.ts listHoverEnds */
   readHoverEnds: (groupId: number | null) => LinkEnd[];
+  /** 사람이 가리킨 추천 섹션(D20) - 그 굴림이 따라 굴리기보다 먼저다 */
+  humanPointedId?: number | null;
 }
 
-export function LinkGutter({ view, readHoverEnds }: LinkGutterProps) {
+export function LinkGutter({ view, readHoverEnds, humanPointedId = null }: LinkGutterProps) {
   const { t } = useI18n();
   const [gutter, setGutter] = useState<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -24,7 +26,7 @@ export function LinkGutter({ view, readHoverEnds }: LinkGutterProps) {
   const hoverEnds = readHoverEnds(hovered);
   const ends = hoverEnds.length === 0 ? view.ends : [...view.ends, ...hoverEnds];
   const badges = useLinkLines(gutter, svgRef, ends);
-  useFollowScroll(gutter, view.cursorGroupId, view.follow);
+  useFollowScroll(gutter, view.cursorGroupId, view.follow, humanPointedId);
 
   return (
     <div ref={setGutter} className="asg-gut" data-testid="assign-links">

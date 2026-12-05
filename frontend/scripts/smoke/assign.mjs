@@ -565,7 +565,12 @@ export async function run() {
         check("Enter goes to the first suggestion", (await page.locator('[data-testid="assign-recommend-enter"]').count()) === 1);
         await takeShot("assign-recommend.png");
 
-        // 1로 보내면 칩이 바뀌고 다음 미배정으로, 행은 recommended로 남는다
+        // 1을 한 번 누르면 가리키기만 하고, 같은 1을 한 번 더 누르면 보낸다(사용자 결정 2026-12-05 D20) - 칩이 바뀌고 다음 미배정으로, 행은 recommended로 남는다
+        await page.keyboard.press("1");
+        await page.locator('[data-testid="assign-recommend-1"][data-armed]').waitFor({ timeout: T });
+        check("the first 1 only points at the first suggestion", (await cursorId(page)) === groups["7.1"].id && (await readMappings(page, bundleId)).rows.length === 0, String(await cursorId(page)));
+        await page.locator('[data-testid="assign-links"] path[data-kind="pt"]').first().waitFor({ state: "attached", timeout: T });
+        check("the pointed suggestion's link line turns solid", (await page.locator('[data-testid="assign-links"] path[data-kind="pt"]').count()) === 1);
         await page.keyboard.press("1");
         await waitChip(page, groups["7.1"].id, "node");
         const firstText = await nodeChipText(page, groups["7.1"].id);
@@ -685,6 +690,9 @@ export async function run() {
         check("the pending mark is gone once every job of the page is done", true);
         await takeShot("assign-ai-rank.png");
 
+        // 첫 1은 가리키기, 둘째 1이 보내기(사용자 결정 2026-12-05 D20)
+        await page.keyboard.press("1");
+        await page.locator('[data-testid="assign-recommend-1"][data-armed]').waitFor({ timeout: T });
         await page.keyboard.press("1");
         await waitChip(page, groups["7.1"].id, "node");
         const rows = (await readMappings(page, bundleId)).rows.filter((row) => row.source_id === groups["7.1"].id);

@@ -109,6 +109,12 @@ describe("planTobeLinks", () => {
     expect(view.follow).toEqual({ kind: "node", id: 3 });
   });
 
+  it("draws the pointed suggestion (D20) solid, keeps a pointed sent section solid as sent, and ignores a pointer outside the top three", () => {
+    expect(plan({ candidates: cands(6, 2), pointedNodeId: 2 }).ends.map((end) => [end.kind, end.anchor.id])).toEqual([["sug", 6], ["pt", 2]]);
+    expect(plan({ state: state(7, "assigned", [target(3)]), candidates: cands(3, 2), pointedNodeId: 3 }).ends.map((end) => end.kind)).toEqual(["to", "sug"]);
+    expect(plan({ candidates: cands(6, 2), pointedNodeId: 10 }).ends.map((end) => end.kind)).toEqual(["sug", "sug"]);
+  });
+
   it("follows the first suggestion when nothing is sent, and two folded ends share one line", () => {
     expect(plan({ candidates: cands(6, 2) }).follow).toEqual({ kind: "node", id: 6 });
     const folded = buildTobeShown(buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "", closedDocuments: new Set(), foldedNodes: new Set([1]) }), false);

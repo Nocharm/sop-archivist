@@ -12,8 +12,8 @@ export const LINK_EDGE_PX = 4;
 /** 위에 붙어 다니는 문서 머리 높이(px, styles/tree-row.css .tree-doc) - 그 밑에 깔린 줄은 보이지 않으니 따라 굴릴 때 화면 밖으로 친다 */
 export const STICKY_HEAD_PX = 32;
 
-/** 선의 종류 - 커서 묶음 → 보낸 곳(실선) · → 추천(옅은 점선), 호버한 묶음 → 그 곳(회색 점선) */
-export type LinkKind = "to" | "sug" | "hov";
+/** 선의 종류 - 커서 묶음 → 보낸 곳(실선) · → 추천(옅은 점선) · → 가리킨 추천(D20, 진한 실선), 호버한 묶음 → 그 곳(회색 점선) */
+export type LinkKind = "to" | "sug" | "pt" | "hov";
 
 /** To-be Tree에서 선의 끝이 닿는 줄 - 마디 줄, 또는 문서를 접었으면 그 문서 머리 */
 export interface TobeAnchor {
@@ -126,6 +126,8 @@ export interface TobeLinkInput {
   /** 커서 묶음의 추천(받은 차례) - 다른 묶음의 것이면 빈 목록 */
   candidates: readonly RecommendCandidate[];
   pickedNodeId: number | null;
+  /** Send 탭에서 사람이 가리킨 추천 섹션(D20) - 추천 셋 안일 때만 그 선을 진하게. 처음 모양(1을 가리킴)은 넘기지 않는다 - 안 보낸 묶음의 추천 선은 모두 옅은 점선으로 시작한다 */
+  pointedNodeId?: number | null;
   index: NodeIndex;
   shown: TobeShown;
   /** 어느 Tree에서든 찾는 중 - 흐림을 쉰다 */
@@ -139,7 +141,7 @@ export const NO_LINKS: TobeLinkView = { cursorGroupId: null, cursorKey: "", sent
  * 보낸 곳도 추천도 없으면(안 보낸 묶음에 추천이 꺼졌거나 · 못 받았거나 · 받는 중) 흐리지 않는다 - 추천 없이도 Tree가 그대로 쓰여야 한다(G16).
  * D13: 선은 커서 묶음 → 보낸 곳 · 추천(보낸 곳과 겹치는 추천은 실선 하나)
  */
-export function planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, index, shown, isSearching = false }: TobeLinkInput): TobeLinkView {
+export function planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, pointedNodeId = null, index, shown, isSearching = false }: TobeLinkInput): TobeLinkView {
   if (cursorGroupId === null) return NO_LINKS;
   const sentIds = listSentNodeIds(state);
   const suggested = candidates.slice(0, SUGGEST_LINKS).map((candidate) => candidate.node_id);
@@ -158,7 +160,7 @@ export function planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pic
     ends.push({ kind, groupId: cursorGroupId, anchor });
   };
   for (const nodeId of sentIds) addEnd("to", nodeId);
-  for (const nodeId of suggested) if (!sentIds.includes(nodeId)) addEnd("sug", nodeId);
+  for (const nodeId of suggested) if (!sentIds.includes(nodeId)) addEnd(nodeId === pointedNodeId ? "pt" : "sug", nodeId);
   const follow = ends[0]?.anchor ?? null;
   return { cursorGroupId, cursorKey, sent: new Set(sentIds), suggestRank, bright, ends, follow };
 }
@@ -219,7 +221,8 @@ export function planLinkPaint(ends: readonly LinkEnd[], measure: LinkMeasure): L
   const paint: LinkPaint = { lines: [], up: 0, down: 0, upKey: null, downKey: null };
   // 쪽마다 · 종류마다 가장 가까운 끝 - 위는 y가 가장 큰 것, 아래는 가장 작은 것(그리지 않은 끝은 맨 아래)
   const nearest: Record<"up" | "down", Partial<Record<"to" | "sug", { y: number; key: string }>>> = { up: {}, down: {} };
-  const keep = (side: "up" | "down", kind: "to" | "sug", y: number, key: string) => {
+  const keep = (side: "up" | "down", kind: "to" | "sug" | "pt", y: number, key: string) => {
+    if (kind === "pt") kind = "sug"; // 가리킨 추천도 ↑ · ↓에서는 추천이다
     const held = nearest[side][kind];
     if (held === undefined || (side === "up" ? y > held.y : y < held.y)) nearest[side][kind] = { y, key };
   };

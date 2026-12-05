@@ -390,6 +390,39 @@ describe("AssignBoard", () => {
     expect(find("assign-progress-split")?.textContent).toContain("1");
   });
 
+  it("with one line picked the state pill draws that line's targets, not the group's Split", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, [{ id: 101, document_id: 1, state: "split", targets: [], line_targets: { 1010: [], 1011: [{ kind: "node", node_id: 4, via: "line", mapping_id: 9 }] } }, ...[102, 103, 104, 105, 106].map(unassigned)]));
+    await mount();
+    await click("assign-group-101");
+    expect(find("assign-panel-state")?.dataset.state).toBe("split");
+
+    await click("assign-group-101-toggle");
+    await click("assign-line-1011");
+    expect(find("assign-panel-state")?.dataset.state).toBe("assigned");
+    expect(find("assign-panel-state")?.textContent).toBe("→ 1 section");
+    await click("assign-line-1010");
+    expect(find("assign-panel-state")?.dataset.state).toBe("unassigned");
+  });
+
+  it("with several groups picked the note stands alone, not under the Sent to head", async () => {
+    await mount();
+    await click("assign-group-101");
+    await press("KeyJ", "J", { shiftKey: true });
+    expect(find("assign-targets-many")).not.toBeNull();
+    expect(find("assign-targets-many")?.closest(".asg-isec")).toBeNull();
+    expect(host.querySelector('.asg-ish[data-tone="sent"]')).toBeNull();
+  });
+
+  it("the group text box draws the first 20 lines of a long group and counts the rest", async () => {
+    const long = { id: 101, key: "7.1", heading_text: "Long table", n_content_lines: 25, lines: Array.from({ length: 25 }, (_, i) => line(5000 + i, `Row ${i + 1}`)) };
+    api.getBundleAsis.mockResolvedValue({ documents: [{ ...ASIS[0], groups: [long, ...ASIS[0].groups.slice(1)] }] });
+    await mount();
+    await click("assign-group-101");
+
+    expect(find("assign-panel-text")?.querySelectorAll("p:not([data-testid])")).toHaveLength(20);
+    expect(find("assign-panel-text-more")?.textContent).toBe("+ 5 more");
+  });
+
   it("keys do nothing while typing, and Enter needs a section", async () => {
     await mount();
     await click("assign-group-101");
@@ -525,7 +558,7 @@ describe("AssignBoard", () => {
     expect(saveCalls()[0].ops).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }, { kind: "group", id: 102 }], targets: [{ kind: "node", node_id: 2 }], origin: "human" }]);
   });
 
-  it("without a tree pick Enter and 1 send to the first suggestion as recommended", async () => {
+  it("without a tree pick Enter and 2 twice send to the suggestions as recommended", async () => {
     api.getRecommendations.mockResolvedValue(suggest([4, 2]));
     await mount();
     await click("assign-group-101");
@@ -535,6 +568,8 @@ describe("AssignBoard", () => {
 
     await press("Enter", "Enter");
     await flush();
+    // 숫자 글쇠는 첫 번째가 가리키기, 같은 것 두 번째가 보내기다(사용자 결정 2026-12-05 D20)
+    await press("Digit2", "2");
     await press("Digit2", "2");
 
     expect(saveCalls().map((call) => call.ops[0])).toEqual([
@@ -559,7 +594,8 @@ describe("AssignBoard", () => {
     expect(find("assign-recommend-1-ai")).not.toBeNull();
     expect(find("assign-recommend-deleted")).toBeNull(); // 101에는 삭제 힌트가 없다
 
-    await press("Digit1", "1");
+    await press("Digit1", "1"); // 가리키고(D20)
+    await press("Digit1", "1"); // 보낸다
     await flush();
     expect(cursor()).toBe(102);
     await click("assign-recommend-deleted");
@@ -595,6 +631,7 @@ describe("AssignBoard", () => {
     await mount();
     await click("assign-group-101");
     await flush();
+    await press("Digit1", "1"); // 가리키고(D20)
     await press("Digit1", "1"); // 보내면 revision이 바뀌어 추천을 다시 묻는다
     await flush();
     expect(cursor()).toBe(102);
@@ -603,8 +640,10 @@ describe("AssignBoard", () => {
     expect(find("assign-recommend-1")?.hasAttribute("disabled")).toBe(true);
 
     await press("Digit1", "1");
+    await press("Digit1", "1");
+    await press("ArrowDown", "ArrowDown");
     await press("Enter", "Enter");
-    expect(saveCalls()).toHaveLength(1); // 낡은 후보로는 보내지 않는다
+    expect(saveCalls()).toHaveLength(1); // 낡은 후보로는 가리키지도 보내지도 않는다
 
     await click("assign-node-2");
     await press("Enter", "Enter");
@@ -613,6 +652,133 @@ describe("AssignBoard", () => {
     await act(async () => reload.resolve(suggest([4])));
     await flush();
     expect(find("assign-recommend")?.dataset.loading).toBeUndefined();
+  });
+
+  it("1 points at the first suggestion and the same key again sends it; another number moves the pointer and the tree follows (D20)", async () => {
+    api.getRecommendations.mockResolvedValue(suggest([4, 2]));
+    await mount();
+    await click("assign-group-101");
+    await flush();
+    expect(find("assign-recommend-1")?.dataset.pointed).toBe(""); // 처음엔 1을 가리킨다 - Enter가 갈 곳
+    expect(find("assign-recommend-1")?.dataset.armed).toBeUndefined();
+    expect(find("assign-node-4")?.dataset.pointed).toBe(""); // 처음 모양도 나무가 따라 칠한다
+
+    await press("Digit2", "2");
+    expect(saveCalls()).toHaveLength(0);
+    expect(cursor()).toBe(101);
+    expect(find("assign-recommend-2")?.dataset.armed).toBe("");
+    expect(find("assign-recommend-1")?.dataset.pointed).toBeUndefined();
+    expect(find("assign-node-2")?.dataset.pointed).toBe(""); // To-be Tree 마디가 가리킨 섹션을 따라간다(고른 섹션과 다른 칠)
+    expect(find("assign-node-2")?.dataset.picked).toBeUndefined();
+
+    await press("Digit1", "1"); // 다른 번호 - 가리킴만 옮긴다
+    expect(saveCalls()).toHaveLength(0);
+    expect(find("assign-node-4")?.dataset.pointed).toBe("");
+    expect(find("assign-node-2")?.dataset.pointed).toBeUndefined();
+
+    await press("Digit1", "1");
+    expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 4 }], origin: "recommended" }]);
+    expect(cursor()).toBe(102);
+  });
+
+  it("↑ · ↓ point, Enter sends the pointed suggestion, and a card is pointed by its first click and sent by the second", async () => {
+    api.getRecommendations.mockResolvedValue(suggest([4, 2, 1]));
+    await mount();
+    await click("assign-group-101");
+    await flush();
+
+    await press("ArrowDown", "ArrowDown");
+    await press("ArrowDown", "ArrowDown");
+    await press("ArrowUp", "ArrowUp");
+    expect(find("assign-recommend-2")?.dataset.armed).toBe("");
+    expect(find("assign-recommend-2")?.querySelector('[data-testid="assign-recommend-enter"]')).not.toBeNull();
+    expect(saveCalls()).toHaveLength(0);
+
+    await press("Enter", "Enter");
+    expect(saveCalls()[0].ops[0]).toEqual({ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 2 }], origin: "recommended" });
+    expect(cursor()).toBe(102);
+    await flush();
+
+    await click("assign-recommend-3");
+    expect(saveCalls()).toHaveLength(1);
+    expect(find("assign-recommend-3")?.dataset.armed).toBe("");
+    await click("assign-recommend-3");
+    expect(saveCalls()[1].ops[0]).toEqual({ op: "set", sources: [{ kind: "group", id: 102 }], targets: [{ kind: "node", node_id: 1 }], origin: "recommended" });
+    expect(cursor()).toBe(103);
+  });
+
+  it("sending releases the pointer: after Assign or Also the next first press points again", async () => {
+    api.getRecommendations.mockResolvedValue(suggest([4, 2]));
+    await mount();
+    await click("assign-group-101");
+    await flush();
+
+    await press("Digit2", "2");
+    await click("assign-do-assign"); // 단추로 보내면 그 묶음에 머문다
+    expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 2 }], origin: "recommended" }]);
+    expect(cursor()).toBe(101);
+    await flush();
+    expect(find("assign-recommend-2")?.dataset.armed).toBeUndefined();
+
+    await press("Digit2", "2"); // 다시 가리키기만
+    expect(saveCalls()).toHaveLength(1);
+    await press("Enter", "Enter", { ctrlKey: true }); // Also도 가리킨 카드로
+    expect(saveCalls()[1].ops[0]).toMatchObject({ op: "add", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 2 }], origin: "recommended" });
+    await press("Digit1", "1"); // Also 뒤 숫자 한 번은 가리키기 - set으로 바꿔 보내지 않는다
+    expect(saveCalls()).toHaveLength(2);
+  });
+
+  it("a pointer belongs to its pick: moving away and back drops it, and a click in the To-be Tree takes over", async () => {
+    api.getRecommendations.mockResolvedValue(suggest([4, 2]));
+    await mount();
+    await click("assign-group-101");
+    await flush();
+
+    await press("Digit2", "2");
+    await press("KeyJ", "j");
+    await press("KeyK", "k");
+    expect(cursor()).toBe(101);
+    expect(find("assign-recommend-2")?.dataset.armed).toBeUndefined();
+    await press("Digit2", "2");
+    expect(saveCalls()).toHaveLength(0);
+
+    await click("assign-node-4");
+    expect(find("assign-recommend-2")?.dataset.armed).toBeUndefined();
+    await press("Enter", "Enter");
+    expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 4 }], origin: "human" }]);
+  });
+
+  it("pointing opens a closed To-be document and a folded Chapter so the pointed section shows, and leaves the Selected section alone", async () => {
+    api.getRecommendations.mockResolvedValue(suggest([4, 2]));
+    await mount();
+    await click("assign-node-1-fold");
+    expect(find("assign-node-2")).toBeNull();
+    await click("assign-group-101");
+    await flush();
+
+    await press("Digit2", "2");
+    expect(find("assign-node-2")?.dataset.pointed).toBe("");
+    expect(find("assign-picked-node")?.dataset.empty).toBe(""); // 가리킴은 고른 섹션이 아니다
+
+    await click("assign-tobe-doc-50");
+    expect(find("assign-node-4")).toBeNull();
+    await press("Digit1", "1");
+    expect(find("assign-node-4")?.dataset.pointed).toBe("");
+    expect(saveCalls()).toHaveLength(0);
+  });
+
+  it("on the Preview tab the first 1 only points, so a suggestion out of sight is not sent at once", async () => {
+    api.getRecommendations.mockResolvedValue(suggest([4]));
+    await mount();
+    await click("assign-group-101");
+    await flush();
+    await press("KeyO", "o");
+
+    await press("Digit1", "1");
+    expect(saveCalls()).toHaveLength(0);
+    await press("Digit1", "1");
+
+    expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 4 }], origin: "recommended" }]);
   });
 });
 

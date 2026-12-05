@@ -32,7 +32,10 @@ interface TobeTreeProps {
   /** 문서 거름 · 찾는 글이 바뀌면 처음 한 묶음으로 돌아간다 */
   resetKey: string;
   counts: ReadonlyMap<number, number>;
+  /** 사람이 나무에서 고른 섹션("고른 섹션") - 왼쪽 막대 칠 */
   pickedNodeId: number | null;
+  /** 가리킨 추천 섹션(D20, 처음엔 Enter가 갈 1) - 고른 섹션과 다른 칠 */
+  pointedNodeId?: number | null;
   /** 처음부터 머리까지 그려 둘 문서(Documents에서 연 To-be 문서) - 아직 붙이지 않은 구간이어도 굴러 갈 수 있게 */
   focusDocumentId?: number | null;
   openNodes: ReadonlySet<number>;
@@ -51,11 +54,12 @@ interface TobeTreeProps {
   onToggleDocument: (documentId: number) => void;
 }
 
-/** memo - 커서를 옮기면 links만 바뀐다: 마디 줄(memo)은 흐림 · 막대 · 차례가 바뀐 줄만 다시 그린다 */
-export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, counts, pickedNodeId, focusDocumentId = null, openNodes, foldedNodes, nDocuments, nSections, links, onPickNode, onOpenPreview, onToggleNode, onFoldNode, onToggleDocument }: TobeTreeProps) {
+/** memo - 커서를 옮기면 links만 바뀐다: 마디 줄(memo)은 흐림 · 막대 · 차례 · 가리킴이 바뀐 줄만 다시 그린다 */
+export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, counts, pickedNodeId, pointedNodeId = null, focusDocumentId = null, openNodes, foldedNodes, nDocuments, nSections, links, onPickNode, onOpenPreview, onToggleNode, onFoldNode, onToggleDocument }: TobeTreeProps) {
   const { t } = useI18n();
   const tip = useDelegatedTip();
-  const pickedIndex = pickedNodeId === null ? -1 : rows.findIndex((row) => row.type === "node" && row.info.node.id === pickedNodeId);
+  const findNodeIndex = (nodeId: number | null) => (nodeId === null ? -1 : rows.findIndex((row) => row.type === "node" && row.info.node.id === nodeId));
+  const pickedIndex = Math.max(findNodeIndex(pickedNodeId), findNodeIndex(pointedNodeId));
   const focusIndex = focusDocumentId === null ? -1 : rows.findIndex((row) => row.type === "document" && row.document.id === focusDocumentId);
   const rowIndex = useMemo(() => buildTobeRowIndex(rows), [rows]);
   const linkIndex = Math.max(-1, ...links.ends.map((end) => rowIndex.get(getAnchorKey(end.anchor)) ?? -1));
@@ -93,6 +97,7 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
               info={row.info}
               count={counts.get(row.info.node.id) ?? 0}
               isPicked={pickedNodeId === row.info.node.id}
+              isPointed={pointedNodeId === row.info.node.id}
               isOff={links.bright !== null && !links.bright.has(row.info.node.id)}
               followKey={links.sent.has(row.info.node.id) ? links.cursorKey : null}
               suggestRank={links.suggestRank.get(row.info.node.id) ?? null}
@@ -131,6 +136,8 @@ interface NodeRowProps {
   info: NodeInfo;
   count: number;
   isPicked: boolean;
+  /** 가리킨 추천 섹션(D20) - 고른 섹션과 다른 칠 */
+  isPointed: boolean;
   /** 커서 묶음과 상관없는 마디 - 38%(D11), 마우스를 올리면 밝아진다 */
   isOff: boolean;
   /** 커서 묶음이 보낸 마디면 그 묶음 번호 */
@@ -145,7 +152,7 @@ interface NodeRowProps {
   onFold: (nodeId: number) => void;
 }
 
-const NodeRow = memo(function NodeRow({ info, count, isPicked, isOff, followKey, suggestRank, isOpen, isFolded, t, onPick, onToggle, onFold }: NodeRowProps) {
+const NodeRow = memo(function NodeRow({ info, count, isPicked, isPointed, isOff, followKey, suggestRank, isOpen, isFolded, t, onPick, onToggle, onFold }: NodeRowProps) {
   const { node, depth } = info;
   return (
     <>
@@ -157,6 +164,7 @@ const NodeRow = memo(function NodeRow({ info, count, isPicked, isOff, followKey,
         data-testid={`assign-node-${node.id}`}
         data-path={node.path}
         data-picked={isPicked ? "" : undefined}
+        data-pointed={isPointed ? "" : undefined}
         data-off={isOff ? "" : undefined}
         data-follow={followKey === null ? undefined : ""}
         onClick={() => onPick(node.id)}
