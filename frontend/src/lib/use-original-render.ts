@@ -186,7 +186,7 @@ export function useOriginalRender(
     }
     if (kept !== undefined && keptMarks !== null) {
       openOriginalRoot(target, kept);
-      for (const painted of kept.body.querySelectorAll(".is-ov-picked")) painted.classList.remove("is-ov-picked");
+      for (const painted of kept.body.querySelectorAll(".is-ov-picked, .is-ov-soft")) painted.classList.remove("is-ov-picked", "is-ov-soft");
       const unnumbered = applyNumbers(kept.body, keptMarks);
       drawnRef.current = { runKey, body: kept.body, byPath: kept.byPath };
       keepRender(key, kept);
