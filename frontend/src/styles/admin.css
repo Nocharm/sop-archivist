@@ -143,6 +143,10 @@
   .adm-matrix th.perm { min-width: 74px; max-width: 110px; text-align: center; overflow-wrap: break-word; }
   .adm-matrix td { height: 52px; padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
   .adm-matrix th.name, .adm-matrix td.name { min-width: 200px; max-width: 320px; padding-left: 16px; }
+  /* 이름 칸: 이름 · 설명, 좁은 모드에서는 그 오른쪽에 Edit · Delete(components/admin/access-roles.tsx hasActsInName) - 단추 자리(108px)만큼 이름 칸을 넓힌다 */
+  .adm-name-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .adm-name-row > .adm-two { flex: 1 1 auto; }
+  .adm-matrix[data-acts="name"] :is(th.name, td.name) { min-width: 300px; max-width: 380px; }
   .adm-matrix td.cell { text-align: center; }
   .adm-matrix td.act, .adm-matrix th.act { width: 90px; padding-right: 12px; }
   /* Grants 열은 옆으로 밀어도 늘 보인다 - 스크롤바가 숨는 맥에서 마지막 열이 반쯤 잘려 보이던 것(1120). 짝수 줄·호버 칠이 이 바탕을 덮으니 밑으로 지나가는 칸이 비치지 않는다 */

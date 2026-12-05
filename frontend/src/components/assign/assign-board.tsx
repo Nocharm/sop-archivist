@@ -1,26 +1,29 @@
-// Assign 단계의 본문 - 진행 띠 아래 세 칸: 왼쪽 As-is 나무 · 가운데 고르기 판 · 오른쪽 To-be 나무(좁으면 가운데 판이 왼쪽 칸 아래로 간다).
+// Assign 단계의 본문 - 진행 띠 아래 배치 B(사용자 결정 2026-12-05 D12): [찾기 줄 + As-is Tree │ 선 띠 │ To-be Tree] [경계] [오른쪽 칸](components/assign/assign-columns.tsx).
 // 첫 그림은 세 읽기(/asis · /tobe · /mappings)를 나란히 받고, 섹션 추천은 고른 묶음이 든 100개 덩이를 따로 묻는다(lib/use-recommendations.ts). 물려받은 칩 · Split · 진행 수는 서버가 푼 값을 그리고(G15), 사람이 고른
 // 것만 응답 전에 먼저 보인다: 보낸 대상의 칩과 커서 이동(K2). 쓰기는 한 줄로 서서 나가고(lib/use-assign-queue.ts), 다른 사람이 먼저 고쳤으면
 // 다시 읽은 뒤 이어 보낸다(K1). 글쇠는 표 하나(lib/assign-keys.ts)가 정한다. As-is 손질(묶음 우회 도구 · 줄 다듬기 · 표 읽기)은 왼쪽 칸 메뉴에서
 // 같은 쓰기 줄에 서서 나간다(components/assign/asis-edit-tools.tsx) - Ctrl+Z는 이 화면에서 마지막으로 한 쓰기(매핑 저장이든 손질이든)를 되돌린다.
-// 원본 칸(Original · O)은 커서 묶음의 As-is 원본을 종이 모양으로 보이고 고른 묶음 · 줄을 칠해 따라간다(components/assign/original-pane.tsx) - 처음 열 때 붙이고 닫으면 <Activity>로 숨긴다.
+// 오른쪽 칸(components/assign/right-column.tsx)은 탭 Send(S) · Preview(O)와 아래에 붙은 판단 단추다. Preview는 커서 묶음의 As-is 원본을 종이 모양으로 보이고 고른 묶음 · 줄을 칠해
+// 따라간다(components/assign/original-pane.tsx) - 처음 열 때 붙이고 다른 탭에서는 숨겨 둔다.
 "use client";
 
 import { Files } from "lucide-react";
-import { Activity, useMemo, useState } from "react";
-import { flushSync } from "react-dom";
+import { useMemo, useState } from "react";
 
 import { useAsisEdit } from "@/components/assign/asis-edit-tools";
-import { AsisNotice } from "@/components/assign/asis-notice";
+import { AsisNotice, ParagraphExcelTool } from "@/components/assign/asis-notice";
 import { AsisTree } from "@/components/assign/asis-tree";
+import { AssignColumns } from "@/components/assign/assign-columns";
 import { AssignHelp } from "@/components/assign/assign-help";
 import { PickPanel, type PanelSubject } from "@/components/assign/pick-panel";
 import { AxisNotice } from "@/components/assign/axis-notice";
 import { IconsNotice } from "@/components/assign/icons-notice";
 import { OriginalPane } from "@/components/assign/original-pane";
 import { ProgressStrip } from "@/components/assign/progress-strip";
+import { RightColumn, type RightTab } from "@/components/assign/right-column";
 import type { SourceAction } from "@/components/assign/source-menu";
 import { TobeTree } from "@/components/assign/tobe-tree";
+import { TreeSearchBar } from "@/components/assign/tree-search-bar";
 import { UnchangedBox } from "@/components/assign/unchanged-box";
 import { IconBoard } from "@/components/icons/icon-board";
 import { Modal } from "@/components/modal";
@@ -34,6 +37,7 @@ import { listJustificationPhrases, type MappingOrigin, type MappingWrite, type R
 import { humanizeApiError } from "@/lib/api-errors";
 import { countBreaks, findFirstBreakGroup, listPickableLines } from "@/lib/asis-edit-model";
 import { findAssignKey, hasKeyboardFocus, isTypingTarget, isWriteKey } from "@/lib/assign-keys";
+import { readAssignLayout, setRightFolded } from "@/lib/assign-layout";
 import {
   buildClearCommand,
   buildEditExtraCommand,
@@ -49,6 +53,7 @@ import {
   countDocumentProgress,
   countGroupsByNode,
   countProgress,
+  countStateFilters,
   extendPick,
   filterGroupEntries,
   findNextUnassigned,
@@ -95,12 +100,6 @@ const NO_IDS: ReadonlySet<number> = new Set();
 /** 글쇠로 옮긴 묶음 - 이미 보이면 그대로 둔다 */
 function scrollToGroup(groupId: number): ScrollTarget {
   return { selector: `[data-testid="assign-group-${groupId}"]`, block: "nearest" };
-}
-
-/** 원본 칸이 To-be 나무 자리를 차지하고 있는가 - 좁은 창(1180px 아래)에서 열어 두면 나무가 그려지지 않는다(styles/assign.css). 넓은 창의 아래 시트에서는 아니다 */
-function isTreeCovered(): boolean {
-  const tree = document.querySelector('[data-testid="assign-tobe"]');
-  return tree !== null && getComputedStyle(tree).display === "none";
 }
 
 function toggleId(set: ReadonlySet<number>, id: number): Set<number> {
@@ -179,8 +178,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [leaveHref, setLeaveHref] = useState<string | null>(null);
   // 아이콘 판 창 - null이면 닫힘, 열린 동안 이름을 저장했으면 true(닫을 때 줄 칩을 다시 읽는다)
   const [iconsChanged, setIconsChanged] = useState<boolean | null>(null);
-  // 원본 칸 - mounted는 한 번이라도 열었는가. 처음 보일 때 붙이고(숨긴 칸에서는 쪽 나누기가 잴 것이 없다) 그 뒤로는 <Activity>로 숨겨 그린 원본을 둔다
-  const [original, setOriginal] = useState({ mounted: false, open: false });
+  // 오른쪽 칸의 탭. Preview는 한 번이라도 열었을 때 붙인다 - 처음 보일 때 붙이고(숨긴 칸에서는 쪽 나누기가 잴 것이 없다) 그 뒤로는 숨겨 그린 원본을 둔다
+  const [rightTab, setRightTab] = useState<RightTab>("send");
+  const [previewMounted, setPreviewMounted] = useState(false);
   // 글쇠를 꾹 눌러 옮기는 중인가 - 원본이 움직임 없이 바로 따라간다
   const [repeating, setRepeating] = useState(false);
   const help = useHelpPrefs("assign");
@@ -226,6 +226,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const pending = useMemo(() => listPendingPicks([queueState.running, queueState.halted?.command ?? null, ...queueState.waiting].flatMap((command) => (command ? [command.payload] : []))), [queueState]);
   const progress = useMemo(() => countProgress(view.groups.values()), [view.groups]);
   const changes = useMemo(() => countChangedRows(view.rows.values()), [view.rows]);
+  const filterCounts = useMemo(() => countStateFilters(entries, view.groups, view.rows), [entries, view.groups, view.rows]);
   const documentProgress = useMemo(() => countDocumentProgress(view.groups.values()), [view.groups]);
   const nodeCounts = useMemo(() => countGroupsByNode(view.groups.values()), [view.groups]);
   const tobeDocumentIds = useMemo(() => (tobeFilter.length === 0 ? null : new Set(tobeFilter.map(Number))), [tobeFilter]);
@@ -234,7 +235,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   // 거름이 가린 묶음은 고름에서 빠진다 - 상태를 고쳐 쓰지 않고 그릴 때 거른다
   const pick = keepVisiblePick(rawPick, order);
   const sources = listPickSources(pick);
-  // 가운데 판의 머리는 고른 것 가운데 첫 묶음이다(여럿을 골랐으면 그 수를 함께 보인다)
+  // Send 탭의 머리는 고른 것 가운데 첫 묶음이다(여럿을 골랐으면 그 수를 함께 보인다)
   const headEntry = pick.cursor === null ? undefined : entryById.get(pick.groups[0] ?? pick.cursor);
   // 추천은 고른 것 가운데 첫 묶음의 것 - 그 묶음이 든 100개 덩이를 한 번에 묻는다(덩이 안에서 움직이면 다시 묻지 않는다)
   // 사람이 이미 보낸 묶음(배정됐거나 보내는 중) - AI 순위가 도착해도 그 후보는 바꿔 그리지 않는다(N12-R11). 렌더 중에 불린다
@@ -246,26 +247,20 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const candidates = (headEntry === undefined ? undefined : recommendations.byGroup.get(headEntry.group.id)) ?? NO_CANDIDATES;
   // 나무에서 고른 섹션이 지금 고름의 것인가 - Shift로 넓혀 커서가 옮겨 가도 고를 때의 묶음이 고름 안에 있으면 그렇다
   const pickedForSubject = isPickedForSubject(pick, pickedFor);
-  const originalSubject = original.mounted ? readOriginalPick(pick, entryById) : null;
+  const originalSubject = previewMounted ? readOriginalPick(pick, entryById) : null;
 
-  function toggleOriginal() {
-    setOriginal((prev) => ({ mounted: true, open: !prev.open }));
+  function openTab(tab: RightTab) {
+    if (tab === "preview") setPreviewMounted(true);
+    setRightTab(tab);
   }
 
-  /**
-   * 나무가 필요한 일(찾기 · 섹션을 골라야 하는 보내기) 앞에서 - 원본 칸이 나무 자리를 차지하고 있으면 닫아 나무를 돌려놓는다.
-   * now면 그 자리에서 그린다(돌아온 찾기 칸에 바로 초점을 줄 때). 넓은 창의 아래 시트는 나무를 가리지 않으니 그대로 둔다
-   */
-  function revealTree(now = false) {
-    if (!original.open || !isTreeCovered()) return;
-    const close = () => setOriginal({ mounted: true, open: false });
-    if (now) flushSync(close);
-    else close();
+  /** 글쇠로 연 탭 · 도움말은 접힌 칸에서 보이지 않는다 - 칸을 편다 */
+  function unfoldRight() {
+    if (readAssignLayout().rightFolded) setRightFolded(false);
   }
 
-  /** 보낼 섹션이 없다 - 알리고, 나무가 가려져 있으면 고를 수 있게 돌려놓는다 */
+  /** 보낼 섹션이 없다 - 알린다(두 Tree는 어느 폭에서도 가려지지 않는다) */
   function askForNode() {
-    revealTree();
     showToast(t("assign.needNode"), "info");
   }
 
@@ -391,12 +386,10 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     setNodeKeysPick(rawPick);
   });
 
-  const handleSendNode = useLatestCallback((nodeId: number) => {
-    // 두 번 눌러 보냈다 - 클릭으로 보낸 것이라 커서는 그 자리에 둔다
-    setPickedNodeId(nodeId);
-    setPickedFor(pick.cursor);
-    setNodeKeysPick(rawPick);
-    send(sources, [{ kind: "node", node_id: nodeId }], "set");
+  // Tree의 줄을 두 번 눌렀다 - 첫 누르기가 고른 것을 Preview 탭에서 본다(D30: 두 번 눌러 보내기는 없다)
+  const handleOpenPreview = useLatestCallback(() => {
+    openTab("preview");
+    unfoldRight();
   });
 
   useKeyHandler((event) => {
@@ -474,14 +467,18 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         goNextUnassigned(pick.cursor);
         break;
       case "find":
-        // 좁은 창에서 원본이 나무 자리에 서 있으면 찾기 칸이 그려지지 않아 초점이 가지 않는다 - 먼저 닫는다
-        revealTree(true);
         document.querySelector<HTMLInputElement>('[data-testid="assign-tobe-search"]')?.focus();
         break;
-      case "original":
-        if (!event.repeat) toggleOriginal();
+      case "tab_send":
+      case "tab_preview":
+        openTab(hit.id === "tab_send" ? "send" : "preview");
+        unfoldRight();
+        break;
+      case "fold_right":
+        if (!event.repeat) setRightFolded(!readAssignLayout().rightFolded);
         break;
       case "help":
+        if (!help.isOpen) unfoldRight();
         setHelpOpen("assign", !help.isOpen);
         break;
     }
@@ -514,6 +511,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       <ProgressStrip
         progress={progress}
         changes={changes}
+        filter={filter}
+        filterCounts={filterCounts}
+        onFilter={setFilter}
         canWrite={canWrite}
         nSending={unsettled.length}
         isHalted={queueState.halted !== null}
@@ -526,113 +526,120 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
           <>
             <AxisNotice count={data.axisUndecidedAsis} onOpen={() => navigate(getStageHref(bundleId, "documents"))} />
             <IconsNotice count={data.unnamedIcons} onOpen={() => setIconsChanged(false)} />
-            <AsisNotice nBreaks={countBreaks(asis)} canWrite={canWrite} onOpenBreak={openFirstBreak} onDownload={() => edit.downloadExcel(null)} onImport={edit.openExcelImport} />
+            <AsisNotice nBreaks={countBreaks(asis)} onOpenBreak={openFirstBreak} />
           </>
         }
       />
-      <div className="asg-cols" data-original={original.open ? "" : undefined}>
-        <AsisTree
-          plan={asisPlan}
-          total={entries.length}
-          nDocuments={asis.length}
-          noSummary={noSummaryGroups}
-          groups={view.groups}
-          documentTargets={view.documents}
-          documentProgress={documentProgress}
-          nodeIndex={nodeIndex}
-          pending={pending}
-          pick={pick}
-          openGroups={openGroups}
-          filter={filter}
-          query={asisQuery}
-          canWrite={canWrite}
-          hasNode={pickedNodeId !== null}
-          onFilter={setFilter}
-          onQuery={setAsisQuery}
-          onGroupClick={handleGroupClick}
-          onLineClick={handleLineClick}
-          onToggleGroup={handleToggleGroup}
-          onFoldGroup={handleFoldGroup}
-          onFoldDocument={handleFoldAsisDocument}
-          onMenuAction={handleMenuAction}
-          withHidden={asisEdit.withHidden}
-          onWithHidden={asisEdit.setWithHidden}
-          renderEditItems={canWrite ? edit.renderMenuItems : undefined}
-          onBreak={handleBreak}
-        />
-        <PickPanel
-          subject={subject}
-          nodeIndex={nodeIndex}
-          tobeDocuments={tobe}
-          tobeFilter={tobeFilter}
-          pickedNodeId={pickedNodeId}
-          canAlso={pickAlsoTarget(pickedNodeId, pickedForSubject) !== null}
-          candidates={candidates}
-          recommendFailed={recommendations.failed}
-          recommendLoading={recommendations.isLoading}
-          enterOnFirst={!pickedForSubject}
-          deletedHint={headEntry !== undefined && recommendations.deletedHints.has(headEntry.group.id)}
-          aiPending={recommendations.aiState === "pending"}
-          onDeletedHint={() => send(sources, [{ kind: "deleted" }], "set", "ai")}
-          bundleJustification={bundle?.default_justification ?? ""}
-          extraDraft={extraDraft}
-          phrases={phrases.data?.phrases ?? []}
-          canWrite={canWrite}
-          originalOpen={original.open}
-          onToggleOriginal={toggleOriginal}
-          onTobeFilter={setTobeFilter}
-          onExtraDraft={setExtraDraft}
-          onAssign={() => assign("set", false)}
-          onAlso={() => assign("add", false)}
-          onDeleted={() => send(sources, [{ kind: "deleted" }], "set")}
-          onNa={() => send(sources, [{ kind: "na" }], "set")}
-          onClear={() => {
-            if (sources.length === 0) showToast(t("assign.needSource"), "info");
-            else enqueue(buildClearCommand(sources));
-          }}
-          onPickCandidate={(candidate) => assign("set", false, candidate)}
-          onRemoveTarget={(mappingId) => {
-            if (singleSource !== null) enqueue(buildRemoveTargetCommand(singleSource, view.rowsBySource.get(getSourceKey(singleSource)) ?? [], mappingId));
-          }}
-          onEditExtra={(mappingId, text) => enqueue(buildEditExtraCommand(mappingId, text))}
-          renderTargetExtra={(row) => (
-            <UnchangedBox
-              bundleId={bundleId}
-              row={row}
-              revision={view.revision}
+      <AssignColumns
+        trees={
+          <div className="asg-trees">
+            <TreeSearchBar asisQuery={asisQuery} tobeQuery={tobeQuery} onAsisQuery={setAsisQuery} onTobeQuery={setTobeQuery} />
+            <AsisTree
+              plan={asisPlan}
+              total={entries.length}
+              nDocuments={asis.length}
+              noSummary={noSummaryGroups}
+              groups={view.groups}
+              documentTargets={view.documents}
+              documentProgress={documentProgress}
+              nodeIndex={nodeIndex}
+              pending={pending}
+              pick={pick}
+              openGroups={openGroups}
+              filter={filter}
+              query={asisQuery}
               canWrite={canWrite}
-              onOverride={(mappingId, override) => enqueue(buildOverrideCommand(mappingId, override))}
-              onEditSummary={(mappingId, text) => enqueue(buildEditSummaryCommand(mappingId, text))}
+              hasNode={pickedNodeId !== null}
+              onGroupClick={handleGroupClick}
+              onLineClick={handleLineClick}
+              onOpenPreview={handleOpenPreview}
+              onToggleGroup={handleToggleGroup}
+              onFoldGroup={handleFoldGroup}
+              onFoldDocument={handleFoldAsisDocument}
+              onMenuAction={handleMenuAction}
+              headTools={<ParagraphExcelTool canWrite={canWrite} onDownload={() => edit.downloadExcel(null)} onImport={edit.openExcelImport} />}
+              withHidden={asisEdit.withHidden}
+              onWithHidden={asisEdit.setWithHidden}
+              renderEditItems={canWrite ? edit.renderMenuItems : undefined}
+              onBreak={handleBreak}
             />
-          )}
-          footer={<AssignHelp />}
-        />
-        <TobeTree
-          rows={tobeRows}
-          hasDocuments={tobe.length > 0}
-          query={tobeQuery}
-          resetKey={`${tobeFilter.join(",")}|${tobeQuery}`}
-          counts={nodeCounts}
-          pickedNodeId={pickedNodeId}
-          focusDocumentId={startView.tobeDocumentId}
-          openNodes={openNodes}
-          foldedNodes={foldedNodes}
-          nDocuments={tobe.length}
-          nSections={nodeIndex.size}
-          canWrite={canWrite}
-          onQuery={setTobeQuery}
-          onPickNode={handlePickNode}
-          onSendNode={handleSendNode}
-          onToggleNode={handleToggleNode}
-          onFoldNode={handleFoldNode}
-          onToggleDocument={handleToggleDocument}
-        />
-        {original.mounted && (
-          <Activity mode={original.open ? "visible" : "hidden"}>
-            <OriginalPane subject={originalSubject} repeating={repeating} onClose={toggleOriginal} />
-          </Activity>
-        )}
-      </div>
+            <span className="asg-gut" aria-hidden />
+            <TobeTree
+              rows={tobeRows}
+              hasDocuments={tobe.length > 0}
+              resetKey={`${tobeFilter.join(",")}|${tobeQuery}`}
+              counts={nodeCounts}
+              pickedNodeId={pickedNodeId}
+              focusDocumentId={startView.tobeDocumentId}
+              openNodes={openNodes}
+              foldedNodes={foldedNodes}
+              nDocuments={tobe.length}
+              nSections={nodeIndex.size}
+              onPickNode={handlePickNode}
+              onOpenPreview={handleOpenPreview}
+              onToggleNode={handleToggleNode}
+              onFoldNode={handleFoldNode}
+              onToggleDocument={handleToggleDocument}
+            />
+          </div>
+        }
+        right={
+          <RightColumn
+            tab={rightTab}
+            onTab={openTab}
+            canWrite={canWrite}
+            canAssign={candidates.length > 0 || pickedNodeId !== null}
+            canAlso={pickAlsoTarget(pickedNodeId, pickedForSubject) !== null}
+            onAssign={() => assign("set", false)}
+            onAlso={() => assign("add", false)}
+            onDeleted={() => send(sources, [{ kind: "deleted" }], "set")}
+            onNa={() => send(sources, [{ kind: "na" }], "set")}
+            onClear={() => {
+              if (sources.length === 0) showToast(t("assign.needSource"), "info");
+              else enqueue(buildClearCommand(sources));
+            }}
+            help={<AssignHelp />}
+            preview={previewMounted ? <OriginalPane subject={originalSubject} repeating={repeating} /> : null}
+            send={
+              <PickPanel
+                subject={subject}
+                nodeIndex={nodeIndex}
+                tobeDocuments={tobe}
+                tobeFilter={tobeFilter}
+                pickedNodeId={pickedNodeId}
+                candidates={candidates}
+                recommendFailed={recommendations.failed}
+                recommendLoading={recommendations.isLoading}
+                enterOnFirst={!pickedForSubject}
+                deletedHint={headEntry !== undefined && recommendations.deletedHints.has(headEntry.group.id)}
+                aiPending={recommendations.aiState === "pending"}
+                onDeletedHint={() => send(sources, [{ kind: "deleted" }], "set", "ai")}
+                bundleJustification={bundle?.default_justification ?? ""}
+                extraDraft={extraDraft}
+                phrases={phrases.data?.phrases ?? []}
+                canWrite={canWrite}
+                onTobeFilter={setTobeFilter}
+                onExtraDraft={setExtraDraft}
+                onPickCandidate={(candidate) => assign("set", false, candidate)}
+                onRemoveTarget={(mappingId) => {
+                  if (singleSource !== null) enqueue(buildRemoveTargetCommand(singleSource, view.rowsBySource.get(getSourceKey(singleSource)) ?? [], mappingId));
+                }}
+                onEditExtra={(mappingId, text) => enqueue(buildEditExtraCommand(mappingId, text))}
+                renderTargetExtra={(row) => (
+                  <UnchangedBox
+                    bundleId={bundleId}
+                    row={row}
+                    revision={view.revision}
+                    canWrite={canWrite}
+                    onOverride={(mappingId, override) => enqueue(buildOverrideCommand(mappingId, override))}
+                    onEditSummary={(mappingId, text) => enqueue(buildEditSummaryCommand(mappingId, text))}
+                  />
+                )}
+              />
+            }
+          />
+        }
+      />
       {edit.dialogs}
       {iconsChanged !== null && bundle && (
         <Modal

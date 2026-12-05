@@ -1,4 +1,4 @@
-/* 배정 화면(Assign) - 진행 띠 아래 세 칸. 칸마다 따로 굴리므로 화면 틀이 남은 높이를 채운다. 값은 tokens.css만 쓴다.
+/* 배정 화면(Assign) - 진행 띠 아래 두 Tree와 오른쪽 칸(배치 B). 칸마다 따로 굴리므로 화면 틀이 남은 높이를 채운다. 값은 tokens.css만 쓴다.
    클래스는 asg- 접두다(components.css에 남은 옛 assign-* 규칙과 섞이지 않게). */
 
 @layer components {
@@ -9,45 +9,111 @@
   .stage-fill > .asg-board { flex: 1 1 auto; }
 
   .asg-board { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0; container-type: inline-size; }
-  .asg-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 44px; padding: 6px var(--pad); border-bottom: 1px solid var(--line); }
-  .asg-stat { display: inline-flex; align-items: baseline; gap: 5px; height: 24px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r-1); font-size: var(--fs-cap); line-height: 22px; color: var(--ink-2); white-space: nowrap; background: var(--surface); }
-  .asg-stat b { font-weight: 600; color: var(--ink); }
-  /* 손볼 것이 남은 수는 띠로 짚는다(바탕을 칠하지 않는다) */
-  .asg-stat[data-kind="unassigned"] { box-shadow: inset 0 -2px 0 var(--st-hold-ink); }
-  .asg-stat[data-kind="split"] { box-shadow: inset 0 -2px 0 var(--accent); }
-  .asg-stat[data-kind="partial"] { box-shadow: inset 0 -2px 0 var(--warn-ink); }
+  /* 띠(components/assign/progress-strip.tsx, D15): 진행 수 · 거름 칩 · 다음 미배정 … 알림 · 되돌리기 · Export. 어느 폭에서도 한 줄(40px)이다 -
+     알림은 늘 짧은 글이고(풀이는 툴팁), 좁으면 아래 두 단계로 더 줄인다. 줄바꿈은 멈춘 쓰기 알림처럼 드문 것이 겹칠 때의 마지막 대비다(자르지 않는다) */
+  .asg-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 40px; padding: 4px var(--pad); border-bottom: 1px solid var(--line); }
+  .asg-prog { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-2); white-space: nowrap; }
+  .asg-prog b { font-weight: 600; color: var(--ink); }
+  .asg-prog-track { width: 90px; height: 6px; overflow: hidden; border-radius: 3px; background: var(--line); }
+  .asg-prog-track i { display: block; height: 100%; background: var(--accent); }
+  .asg-fchips { display: flex; flex: none; gap: 4px; }
+  .asg-fchip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; white-space: nowrap; }
+  .asg-fchip b { font: 500 var(--fs-micro) / 18px var(--font-mono); }
+  /* 좁을 때만 보이는 수(이름이 숨은 알림) */
+  .asg-strip-count { display: none; }
+  /* 알림(공장 미지정 · 이름 없는 아이콘 · 번호 튐) - 짧은 글만 보이고 알림 전체가 누를 자리다: 안의 단추가 알림을 덮고 이름은 화면 낭독기에만 읽힌다 */
+  .asg-notice { position: relative; flex: none; white-space: nowrap; cursor: pointer; }
+  .asg-notice:hover { color: var(--ink); }
+  .asg-notice > button { position: absolute; inset: 0; margin: 0; overflow: hidden; opacity: 0; cursor: pointer; }
+  .asg-notice:has(> button:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+  /* 좁은 띠 - 단추는 아이콘 + 글쇠, 알림은 아이콘 + 수만, 진행 수는 이름 없이. 문턱은 본문 폭 1560px(레일 72px인 창 1632px):
+     넓은 꼴의 띠는 세 자리 수 · 번호 튐 알림까지 있으면 약 1470px이라(어림값, 잰 값 아님) 시안의 창 1500px보다 늦게 편다 - 16인치(1536)는 좁은 꼴, 1728부터 넓은 꼴 */
+  @container (width < 1560px) {
+    .asg-strip .asg-strip-label { display: none; }
+    .asg-strip .asg-strip-count { display: inline; }
+    .asg-prog-track { width: 64px; }
+  }
+  /* 가장 좁은 폭(창 1200px 아래) - 드물게 쓰는 Deleted 거름 칩을 뺀다(걸려 있는 동안에는 둔다) */
+  @container (width < 1152px) {
+    .asg-fchip[data-filter="deleted"]:not([aria-pressed="true"]) { display: none; }
+  }
   .asg-halted { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-cap); color: var(--danger-ink); }
 
-  .asg-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr) minmax(0, 1fr); grid-template-areas: "asis panel tobe"; min-height: 0; }
-  .asg-cols > [data-testid="assign-asis"] { grid-area: asis; }
-  .asg-cols > .asg-panel { grid-area: panel; }
-  .asg-cols > [data-testid="assign-tobe"] { grid-area: tobe; border-right: 0; }
-  /* 좁으면 가운데 판이 왼쪽 칸 아래로 간다 - 두 나무는 나란히 남는다 */
-  @container (max-width: 1180px) {
-    .asg-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1.1fr) minmax(0, 1fr); grid-template-areas: "asis tobe" "panel tobe"; }
-    .asg-cols > .asg-panel { border-top: 1px solid var(--line-2); }
+  /* ---- 배치 B(사용자 결정 2026-12-05 D12): [Trees] [경계 7px] [오른쪽 칸]. 두 Tree와 오른쪽 칸은 어느 폭에서도 나란하다(1080px이 최소 - lib/width-stage.ts) ----
+     오른쪽 칸의 폭은 기본이 비율이고, 경계를 끌어 정했으면(data-sized, --asg-right-w - lib/assign-layout.ts 360~720px) 그 값이되 Trees의 최소 폭을 넘지 못한다 */
+  .asg-cols { --asg-trees-min: 640px; --asg-right-min: 360px; --asg-gut: 38px; display: grid; grid-template-columns: minmax(var(--asg-trees-min), 2.1fr) 7px minmax(var(--asg-right-min), 1fr); min-width: 0; min-height: 0; }
+  .asg-cols[data-sized] { grid-template-columns: minmax(var(--asg-trees-min), 1fr) 7px clamp(var(--asg-right-min), var(--asg-right-w), max(var(--asg-right-min), calc(100% - var(--asg-trees-min) - 7px))); }
+
+  /* 좁은 창(1280px 아래, lib/width-stage.ts) - 칸의 최소 폭과 선 띠를 줄인다: 1080px 창에서 Trees 560 · 오른쪽 칸 320 */
+  @media (width < 1280px) {
+    .asg-cols { --asg-trees-min: 560px; --asg-right-min: 320px; --asg-gut: 26px; grid-template-columns: minmax(var(--asg-trees-min), 2fr) 7px minmax(var(--asg-right-min), 0.95fr); }
+  }
+  /* 큰 창(2240px부터) - Preview가 옆 칸으로 설 수 있는 자리(data-side). 그 아래 폭에서는 옆 칸을 그리지 않는다 */
+  .asg-side { display: none; min-width: 0; min-height: 0; border-left: 1px solid var(--line-2); }
+  @media (width >= 2240px) {
+    .asg-cols[data-side]:not([data-folded]) { grid-template-columns: minmax(var(--asg-trees-min), 2.1fr) 7px minmax(var(--asg-right-min), 1fr) minmax(560px, 1.2fr); }
+    .asg-cols[data-side][data-sized] { grid-template-columns: minmax(var(--asg-trees-min), 1fr) 7px clamp(var(--asg-right-min), var(--asg-right-w), 720px) minmax(560px, 1.2fr); }
+    .asg-cols[data-side] > .asg-side { display: grid; }
   }
 
-  /* 원본 칸(components/assign/original-pane.tsx) - 넓으면 세 칸 아래 시트(세 칸의 폭은 그대로, 종이는 제 폭으로 가운데), 좁으면 To-be 나무 자리에 선다
-     (나무는 숨고, 가운데 판의 추천으로는 그대로 보낸다). 닫힌 칸은 <Activity>가 숨겨 칸을 차지하지 않는다 */
-  .asg-cols[data-original] { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "asis panel tobe" "orig orig orig"; }
-  .asg-cols > .asg-original { grid-area: orig; }
-  .asg-original { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; border-top: 1px solid var(--line-2); }
-  .asg-original-head { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 30px; padding: 2px 6px 2px 10px; border-bottom: 1px solid var(--line); background: var(--sunken); font-size: var(--fs-cap); line-height: var(--lh-cap); }
-  /* 원본 종이는 칸 모서리까지 - 둥근 모서리는 창 안에서만 */
+  /* Trees: 찾기 줄(44px) 아래 As-is │ 선 띠 │ To-be. 선 띠는 지금 빈 칸이다(잇는 선은 뒤 스텝) */
+  .asg-trees { display: grid; grid-template-columns: minmax(0, 1fr) var(--asg-gut) minmax(0, 1fr); grid-template-rows: 44px minmax(0, 1fr); min-width: 0; min-height: 0; }
+  .asg-sbar { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; min-width: 0; border-bottom: 1px solid var(--line); }
+  .asg-sbar > .asg-search { margin: 0 10px; }
+  .asg-gut { border-right: 1px solid var(--line); background: var(--sunken); }
+  .asg-trees > [data-testid="assign-tobe"] { border-right: 0; }
+
+  /* 경계 - 끌면 오른쪽 칸 폭, 두 번 누르면 기본(components/assign/column-splitter.tsx) */
+  .asg-split { display: grid; place-items: center; border-inline: 1px solid var(--line-2); background: var(--bg); cursor: col-resize; touch-action: none; }
+  .asg-split::after { content: ""; width: 3px; height: 32px; border-radius: 2px; background: var(--line-2); }
+  .asg-split:is(:hover, :focus-visible, [data-dragging]) { background: var(--accent-tint); outline: none; }
+  .asg-split:is(:hover, :focus-visible, [data-dragging])::after { background: var(--accent); }
+
+  /* ---- 오른쪽 칸(components/assign/right-column.tsx): 탭 줄 40px · 탭 몸 · 도움말 · 아래에 붙은 판단 단추. 접으면(data-folded) 44px 아이콘 레일만 ---- */
+  .asg-cols[data-folded] { grid-template-columns: minmax(0, 1fr) 44px; }
+  .asg-cols[data-folded] > .asg-split { display: none; }
+  .asg-right { display: grid; min-width: 0; min-height: 0; }
+  .asg-right-main { display: grid; grid-template-rows: 40px minmax(0, 1fr); grid-auto-rows: auto; min-width: 0; min-height: 0; }
+  .asg-right[data-folded] > .asg-right-main { display: none; }
+  .asg-rtabs { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 0 6px; border-bottom: 1px solid var(--line); }
+  .asg-rtab { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; border-radius: var(--r-2); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--ink-3); white-space: nowrap; cursor: pointer; }
+  .asg-rtab:hover { background: var(--hover); color: var(--ink); }
+  .asg-rtab[aria-selected="true"] { background: var(--accent-tint); color: var(--accent); font-weight: 600; }
+  /* 탭 몸은 한 번에 하나만 그려진다(다른 탭은 <Activity>가 숨긴다) */
+  .asg-right-body { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); min-width: 0; min-height: 0; }
+  .asg-right-body > .asg-col-body { border-right: 0; }
+
+  /* 판단 단추 - 탭과 상관없이 칸 아래에 붙는다. 윗줄은 Assign(넓게) · Also, 아랫줄은 Deleted · N/A · Clear */
+  .asg-act { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--surface); }
+  .asg-act > .btn { height: 34px; justify-content: center; }
+  .asg-act-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
+  .asg-act-row > .btn { height: 28px; }
+
+  /* 접은 레일 - 탭 아이콘 · 판단 아이콘 · 펼치기. 이름은 안쪽(왼쪽)으로 뜨는 툴팁이 말한다 */
+  .asg-rside { display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 0; padding: 6px 0; overflow-y: auto; border-left: 1px solid var(--line-2); background: var(--sunken); }
+  .asg-rside hr { width: 24px; margin: 4px 0; border: 0; border-top: 1px solid var(--line-2); }
+  .asg-ri { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-3); color: var(--ink-3); cursor: pointer; }
+  .asg-ri:not(:disabled, [data-pri]):hover { background: var(--hover); color: var(--ink); }
+  .asg-ri[data-on] { background: var(--accent-tint); color: var(--accent); }
+  .asg-ri[data-pri] { background: var(--accent); color: var(--on-accent); }
+  .asg-ri[data-pri]:not(:disabled):hover { background: var(--accent-hover); }
+  .asg-ri:disabled { cursor: not-allowed; opacity: 0.5; }
+  .asg-ri[data-pri]:disabled { background: var(--pri-off-fill); color: var(--pri-off-ink); opacity: 1; }
+
+  /* Preview 탭(components/assign/original-pane.tsx) - 머리 한 줄 아래 원본 종이. 종이는 칸 모서리까지(둥근 모서리는 창 안에서만) */
+  .asg-original { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+  .asg-original-head { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 30px; padding: 2px 10px; border-bottom: 1px solid var(--line); background: var(--sunken); font-size: var(--fs-cap); line-height: var(--lh-cap); }
   .asg-original > .ov { border-radius: 0; }
-  .asg-original-toggle[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-tint); color: var(--ink); }
-  @container (max-width: 1180px) {
-    .asg-cols[data-original] { grid-template-rows: minmax(0, 1.1fr) minmax(0, 1fr); grid-template-areas: "asis orig" "panel orig"; }
-    .asg-cols[data-original] > [data-testid="assign-tobe"] { display: none; }
-    .asg-cols[data-original] > .asg-original { border-top: 0; }
-  }
 
   .asg-col { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; border-right: 1px solid var(--line); }
-  .asg-panel { grid-template-rows: minmax(0, 1fr) auto; }
   .asg-col-head { display: grid; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
   .asg-col-body { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
   .asg-col-body:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+  /* 판 머리의 작은 도구 단추(숨은 줄 보기) */
+  .asg-tool { display: inline-grid; place-items: center; width: 28px; height: 24px; border-radius: var(--r-2); color: var(--ink-3); cursor: pointer; }
+  .asg-tool:hover { background: var(--hover); color: var(--ink); }
+  .asg-tool:is([aria-pressed="true"], [aria-expanded="true"]) { background: var(--accent-tint); color: var(--accent); }
 
   .asg-search { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); color: var(--ink-3); }
   .asg-search:focus-within { border-color: var(--accent); }
@@ -115,7 +181,7 @@
   .asg-chip-pop-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: start; }
   .asg-chip-pop-row .asg-chip { max-width: 14ch; }
 
-  /* ---- 가운데 판 ---- */
+  /* ---- Send 탭(고르기 판) ---- */
   .asg-picked { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 4px 8px; border: 1px solid var(--line-2); border-radius: var(--r-1); font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink); box-shadow: inset 3px 0 0 var(--accent); }
   .asg-picked[data-empty] { color: var(--ink-3); box-shadow: inset 3px 0 0 var(--line-2); }
   .asg-field { height: 28px; min-width: 0; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); color: var(--ink); font-size: var(--fs-ui); }
@@ -134,7 +200,6 @@
   .asg-same { background: var(--surface); }
   .asg-same[data-state="same"] { color: var(--accent); border-color: var(--accent-line); }
   .asg-same[data-state="changed"] { color: var(--warn-ink); border-color: color-mix(in oklab, var(--warn-fill) 45%, var(--surface)); }
-  .asg-stat[data-kind="noSummary"] { box-shadow: inset 0 -2px 0 var(--warn-ink); }
   /* 두 단 비교 - 맺은 쌍은 한 줄, 같은 글(닻 · 이음 안 포함)은 흐리게, 차례로 맺은 쌍은 왼쪽 띠와 바뀐 낱말 밑줄 */
   .asg-compare { display: grid; max-height: 320px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-2); font-size: var(--fs-cap); line-height: var(--lh-cap); }
   .asg-cmp-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 10px; padding: 3px 8px; border-bottom: 1px solid var(--line); color: var(--ink); }

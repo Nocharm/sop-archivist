@@ -1,9 +1,9 @@
 // 배정 화면의 글쇠 표 하나 - 키 처리 · 도움말 판 · 단추의 글쇠 표시 · 설명서 대조 시험이 함께 읽는다. 글쇠를 더하면 이 표에 줄만 더한다.
-// 글자 글쇠는 글쇠 자리(code)로 읽는다 - 한글 입력 상태에서도 J · K · D · N이 듣는다. 기호(/ · ?)는 찍힌 글자로 읽는다(자판 배열마다 자리가 다르다).
+// 글자 글쇠는 글쇠 자리(code)로 읽는다 - 한글 입력 상태에서도 J · K · D · N이 듣는다. 기호(/ · ? · ])는 찍힌 글자로 읽는다(자판 배열마다 자리가 다르다).
 
 export type AssignKeyId =
   | "move_next" | "move_prev" | "extend_next" | "extend_prev" | "toggle_open" | "open_lines" | "close_lines" | "assign" | "pick_1" | "pick_2" | "pick_3"
-  | "also" | "deleted" | "na" | "undo" | "next_unassigned" | "find" | "original" | "help";
+  | "also" | "deleted" | "na" | "undo" | "next_unassigned" | "find" | "tab_send" | "tab_preview" | "fold_right" | "help";
 
 export interface AssignKey {
   id: AssignKeyId;
@@ -32,7 +32,9 @@ export const ASSIGN_KEYS: readonly AssignKey[] = [
   { id: "undo", key: "ctrl+z", shift: false, labelKey: "assign.key.undo" },
   { id: "next_unassigned", key: "g", shift: false, labelKey: "assign.key.nextUnassigned" },
   { id: "find", key: "/", shift: false, labelKey: "assign.key.find" },
-  { id: "original", key: "o", shift: false, labelKey: "assign.key.original" },
+  { id: "tab_send", key: "s", shift: false, labelKey: "assign.key.tabSend" },
+  { id: "tab_preview", key: "o", shift: false, labelKey: "assign.key.tabPreview" },
+  { id: "fold_right", key: "]", shift: false, labelKey: "assign.key.foldRight" },
   { id: "help", key: "?", shift: true, labelKey: "assign.key.help" },
 ];
 
@@ -46,14 +48,14 @@ export interface HelpOnlyKey {
 export const HELP_ONLY: readonly HelpOnlyKey[] = [
   { id: "range_click", press: "Shift + {click}", labelKey: "assign.key.rangeClick" },
   { id: "add_click", press: "Ctrl + {click}", labelKey: "assign.key.addClick" },
-  { id: "node_double", press: "{doubleClick}", labelKey: "assign.key.nodeDouble" },
+  { id: "row_double", press: "{doubleClick}", labelKey: "assign.key.rowDouble" },
 ];
 
 type KeyEventLike = Pick<KeyboardEvent, "key" | "code" | "shiftKey" | "ctrlKey" | "metaKey" | "altKey">;
 
 const LETTER_CODE = /^Key([A-Z])$/;
 // 찍힌 글자가 곧 그 글쇠인 기호 - 자판 배열에 따라 Shift와 함께 찍히기도 하니 Shift를 가리지 않는다
-const SHIFT_FREE: ReadonlySet<string> = new Set(["/", "?"]);
+const SHIFT_FREE: ReadonlySet<string> = new Set(["/", "?", "]"]);
 
 /** 표의 key 글자 - 글자는 글쇠 자리로 읽어 한글 입력(ㅓ · ㅏ)에 흔들리지 않고, 그 밖에는 찍힌 글자(소문자)다 */
 export function readKeyName(event: Pick<KeyboardEvent, "key" | "code">): string {
@@ -83,6 +85,15 @@ export function hasKeyboardFocus(element: Element): boolean {
   } catch {
     return true;
   }
+}
+
+/**
+ * Tree 줄을 두 번 누른 것인가(사용자 결정 2026-12-05 D30: 한 번 누르기 = 고르기, 두 번 누르기 = Preview 탭 열기) - 줄 안의 단추(접기 · 칩 +n · ⋯)를
+ * 두 번 누른 것은 그 단추의 일이다. rowSelector는 그 Tree의 줄(.asg-group, .asg-line · .asg-node)
+ */
+export function isRowDoubleClick(target: EventTarget | null, rowSelector: string): boolean {
+  if (typeof Element === "undefined" || !(target instanceof Element)) return false;
+  return target.closest(rowSelector) !== null && target.closest("button, a, input") === null;
 }
 
 /** 글을 치는 자리인가 - 입력 칸에 포커스가 있으면 글쇠는 그 칸의 것이다 */

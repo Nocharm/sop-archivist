@@ -99,10 +99,24 @@ export function filterGroupEntries(
   return entries.filter(({ group }) => matchesStateFilter(states.get(group.id), filter, rows) && matchesGroupQuery(group, query));
 }
 
+/**
+ * 거름 칩마다 그 거름이 보일 묶음 수(찾는 글은 빼고) - 진행 띠의 칩 옆 수. 판정은 matchesStateFilter 하나다.
+ * 내용 줄이 없는 묶음(empty)은 어느 수에도 들지 않는다 - All은 진행 수의 묶음 수와 같다
+ */
+export function countStateFilters(entries: readonly GroupEntry[], states: ReadonlyMap<number, GroupState>, rows: ReadonlyMap<number, MappingRow> = new Map()): Record<StateFilter, number> {
+  const counts: Record<StateFilter, number> = { all: 0, unassigned: 0, split: 0, deleted: 0, changed: 0, changedNoSummary: 0 };
+  for (const { group } of entries) {
+    const state = states.get(group.id);
+    if (state === undefined || state.state === "empty") continue;
+    for (const filter of STATE_FILTERS) if (matchesStateFilter(state, filter, rows)) counts[filter] += 1;
+  }
+  return counts;
+}
+
 // --- 고름 ---
 
 export interface PickState {
-  /** 지금 묶음(커서) - 가운데 판이 이 묶음을 보인다 */
+  /** 지금 묶음(커서) - Send 탭이 이 묶음을 보인다 */
   cursor: number | null;
   /** 범위의 한쪽 끝 - Shift로 넓힐 때 여기서부터 */
   anchor: number | null;
@@ -294,7 +308,7 @@ export function formatNodeLabel(nodeId: number, index: NodeIndex): string {
   return info.node.level === "step" && parent !== undefined ? `${parent.node.label} › ${info.node.label}` : info.node.label;
 }
 
-/** 문서 번호까지 붙인 라벨 - `WI-QA-0201 › Chapter 2 › 2.1`(가운데 판의 대상 목록) */
+/** 문서 번호까지 붙인 라벨 - `WI-QA-0201 › Chapter 2 › 2.1`(Send 탭의 대상 목록) */
 export function formatNodeLabelWithDoc(nodeId: number, index: NodeIndex): string {
   const info = index.get(nodeId);
   if (info === undefined) return `#${nodeId}`;

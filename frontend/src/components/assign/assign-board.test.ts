@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AssignBoard } from "@/components/assign/assign-board";
 import { listToasts } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
+import { setRightFolded } from "@/lib/assign-layout";
 import type { AsisDocument, GroupState, MappingOp, MappingRow, Mappings, MappingWrite, Recommendations, ResolvedTarget, TobeDocument } from "@/lib/api-assign";
 import type { Bundle } from "@/lib/api-bundles";
 import { clearBundleStore, putBundle, readBundleRevision } from "@/lib/bundle-store";
@@ -163,6 +164,8 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  // 오른쪽 칸의 접힘은 이 브라우저에 남는다 - 다음 시험은 펼친 칸에서 시작한다
+  setRightFolded(false);
 });
 
 describe("AssignBoard", () => {
@@ -478,14 +481,16 @@ describe("AssignBoard", () => {
     expect(cursor()).toBe(104);
   });
 
-  it("a double-click on a section sends at once, and the document menu sends the whole document", async () => {
+  it("a click on a section then Enter sends to it, and the document menu sends the whole document", async () => {
+    // 사용자 결정 2026-12-05 D30: 두 번 눌러 보내기는 없다 - 섹션을 누르고 Enter(또는 Assign)로 보낸다. Enter로 보냈으니 커서는 다음 미배정으로 간다
     await mount();
     await click("assign-group-103");
-    await act(async () => find("assign-node-4")?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    await click("assign-node-4");
+    await press("Enter", "Enter");
     await flush();
 
     expect(saveCalls()[0].ops[0]).toMatchObject({ op: "set", sources: [{ kind: "group", id: 103 }], targets: [{ kind: "node", node_id: 4 }] });
-    expect(cursor()).toBe(103);
+    expect(cursor()).toBe(104);
 
     // 문서째: 그 문서의 묶음이 물려받는다 - 서버가 푼 값(via document)을 흐린 칩으로 그린다
     api.saveMappings.mockImplementationOnce(async (_bundleId: number, body: { revision: number }) => ({
@@ -663,12 +668,13 @@ describe("assign board - unchanged (N10)", () => {
     expect(find("assign-original-pane")).toBeNull(); // 처음 열 때 붙인다
 
     await click("assign-group-102");
-    expect(find("assign-original-toggle")?.getAttribute("aria-pressed")).toBe("false");
-    await click("assign-original-toggle");
+    const isSelected = (tab: "send" | "preview") => find(`assign-tab-${tab}`)?.getAttribute("aria-selected");
+    expect(isSelected("preview")).toBe("false");
+    await click("assign-tab-preview");
 
     const view = () => find("assign-original");
-    expect(find("assign-original-toggle")?.getAttribute("aria-pressed")).toBe("true");
-    expect(host.querySelector(".asg-cols")?.hasAttribute("data-original")).toBe(true);
+    expect(isSelected("preview")).toBe("true");
+    expect(isSelected("send")).toBe("false");
     expect(find("assign-original-doc")?.textContent).toBe("SOP-QA-0101");
     expect(view()?.dataset.doc).toBe("1");
     expect(view()?.dataset.picked).toBe("1020,1021"); // 고른 묶음의 줄 전부
@@ -687,55 +693,115 @@ describe("assign board - unchanged (N10)", () => {
     expect(view()?.dataset.picked).toBe("1041"); // 줄을 골랐으면 그 줄만
     expect(view()?.dataset.repeating).toBeUndefined();
 
-    await press("KeyO", "o"); // 닫는다 - 그린 원본은 숨긴 채 둔다
-    expect(host.querySelector(".asg-cols")?.hasAttribute("data-original")).toBe(false);
-    expect(find("assign-original-toggle")?.getAttribute("aria-pressed")).toBe("false");
+    await press("KeyS", "s"); // Send 탭으로 - 그린 원본은 숨긴 채 둔다
+    expect(isSelected("send")).toBe("true");
+    expect(isSelected("preview")).toBe("false");
     expect(find("assign-original-pane")?.style.display).toBe("none");
     expect(saveCalls()).toEqual([]); // 원본은 읽기만 한다
 
     await press("KeyO", "o");
     expect(find("assign-original-pane")?.style.display).not.toBe("none");
-    await click("assign-original-close");
-    expect(host.querySelector(".asg-cols")?.hasAttribute("data-original")).toBe(false);
+    await click("assign-tab-send");
+    expect(isSelected("preview")).toBe("false");
   });
 
-  it("gives the To-be tree back when the original stands in its place and the tree is needed", async () => {
-    // 좁은 창(1180px 아래)의 규칙을 그대로 건다 - jsdom은 컨테이너 질의를 모른다(styles/assign.css)
-    const narrow = document.createElement("style");
-    narrow.textContent = '.asg-cols[data-original] > [data-testid="assign-tobe"] { display: none; }';
-    document.head.append(narrow);
-    const isOpen = () => host.querySelector(".asg-cols")?.hasAttribute("data-original");
-    try {
-      await mount();
-      await click("assign-group-102");
-      await click("assign-original-toggle");
-      expect(isOpen()).toBe(true);
+  it("a double-click on a row of either Tree opens the Preview tab and sends nothing", async () => {
+    const doubleClick = (target: Element | null | undefined) => act(async () => target?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    const isPreview = () => find("assign-tab-preview")?.getAttribute("aria-selected") === "true";
+    await mount();
+    await click("assign-group-103");
+    await click("assign-node-4");
 
-      await press("Slash", "/"); // 찾기 - 숨은 칸에는 초점이 가지 않는다
-      expect(isOpen()).toBe(false);
-      expect(document.activeElement).toBe(find("assign-tobe-search"));
-      (document.activeElement as HTMLElement).blur();
+    await doubleClick(find("assign-node-4")?.querySelector(".tree-tx")); // To-be 섹션 - 전에는 바로 보냈다
+    await flush();
+    expect(isPreview()).toBe(true);
+    expect(find("assign-picked-node")?.textContent).toContain("Chapter 3"); // 고른 섹션은 그대로
+    expect(saveCalls()).toEqual([]);
 
-      await press("KeyO", "o");
-      expect(isOpen()).toBe(true);
-      // 같은 글의 알림은 하나로 갈린다 - 새로 뜬 것인지는 id로 본다
-      const findAsked = () => listToasts().find((toast) => toast.text === "Pick a section in the To-be tree first.")?.id;
-      const asked = findAsked();
-      await press("Enter", "Enter", { ctrlKey: true }); // 또 보내기 - 고른 섹션이 없다, 나무에서 골라야 한다
-      expect(isOpen()).toBe(false);
-      expect(findAsked()).not.toBe(asked);
-      expect(findAsked()).toBeDefined();
-      expect(saveCalls()).toEqual([]);
+    await press("KeyS", "s");
+    await press("BracketRight", "]"); // 접어 둔 칸도 편다
+    await doubleClick(find("assign-group-102")?.querySelector(".tree-tx")); // As-is 묶음
+    expect(isPreview()).toBe(true);
+    expect(find("assign-panel")?.hasAttribute("data-folded")).toBe(false);
 
-      // 넓은 창(아래 시트)은 나무를 가리지 않는다 - 원본을 연 채 찾는다
-      narrow.remove();
-      await press("KeyO", "o");
-      await press("Slash", "/");
-      expect(isOpen()).toBe(true);
-      expect(document.activeElement).toBe(find("assign-tobe-search"));
-    } finally {
-      narrow.remove();
-    }
+    await press("KeyS", "s");
+    await doubleClick(find("assign-group-102-toggle")); // 줄 안의 단추를 두 번 누른 것은 그 단추의 일이다
+    expect(isPreview()).toBe(false);
+    expect(saveCalls()).toEqual([]);
+  });
+
+  it("shows the progress and each state filter once in the strip, the chip counting the groups it would show", async () => {
+    api.getBundleMappings.mockResolvedValue(mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]));
+    await mount();
+
+    expect(find("assign-progress-meter")?.textContent).toContain("1 / 6");
+    expect(find("assign-filter-all")?.textContent).toBe("All6");
+    expect(find("assign-filter-unassigned")?.textContent).toBe("Unassigned5");
+    expect(find("assign-filter-changedNoSummary")?.textContent).toBe("No summary0");
+    // 거름 칩은 띠에만 있다 - As-is Tree 머리에는 없다
+    expect(find("assign-asis")?.querySelector('[data-testid^="assign-filter-"]')).toBeNull();
+
+    await click("assign-filter-unassigned");
+    expect(find("assign-filter-unassigned")?.getAttribute("aria-pressed")).toBe("true");
+    expect(find("assign-group-101")).toBeNull();
+    expect(find("assign-group-102")).not.toBeNull();
+  });
+
+  it("folds the right column to an icon rail with ], keeps the decision buttons there, and S · O open it again", async () => {
+    await mount();
+    await click("assign-group-102");
+    const isFolded = () => find("assign-panel")?.hasAttribute("data-folded");
+    expect(isFolded()).toBe(false);
+    expect(find("assign-rail")).toBeNull();
+
+    await press("BracketRight", "]");
+    expect(isFolded()).toBe(true);
+    expect(host.querySelector(".asg-cols")?.hasAttribute("data-folded")).toBe(true);
+    expect(window.localStorage.getItem("sopa.assign.rightFolded")).toBe("1"); // 이 브라우저에 남는다
+
+    await click("assign-rail-deleted"); // 레일의 판단 단추 - 펼친 칸의 단추와 같은 일
+    await flush();
+    expect(saveCalls()[0].ops).toMatchObject([{ op: "set", sources: [{ kind: "group", id: 102 }], targets: [{ kind: "deleted" }] }]);
+
+    await press("KeyO", "o"); // Preview 탭을 열며 편다
+    expect(isFolded()).toBe(false);
+    expect(find("assign-tab-preview")?.getAttribute("aria-selected")).toBe("true");
+    expect(find("assign-original-pane")?.style.display).not.toBe("none");
+
+    await click("assign-fold");
+    expect(isFolded()).toBe(true);
+    expect(find("assign-original-pane")?.style.display).toBe("none"); // 접은 동안 원본은 숨긴다
+    await click("assign-rail-tab-send");
+    expect(isFolded()).toBe(false);
+    expect(find("assign-tab-send")?.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("keeps the original open when the To-be tree is needed: the trees are never covered", async () => {
+    // 배치 B에서는 어느 폭에서도 두 Tree가 나란하다 - 원본이 나무 자리를 차지하던 1180px 아래의 규칙이 없다(사용자 결정 2026-12-05 D12)
+    const isOpen = () => find("assign-tab-preview")?.getAttribute("aria-selected") === "true";
+    await mount();
+    await click("assign-group-102");
+    await click("assign-tab-preview");
+    expect(isOpen()).toBe(true);
+
+    await press("Slash", "/"); // 찾기 - 찾기 줄은 늘 그려져 있다
+    expect(isOpen()).toBe(true);
+    expect(document.activeElement).toBe(find("assign-tobe-search"));
+    (document.activeElement as HTMLElement).blur();
+
+    // 같은 글의 알림은 하나로 갈린다 - 새로 뜬 것인지는 id로 본다
+    const findAsked = () => listToasts().find((toast) => toast.text === "Pick a section in the To-be tree first.")?.id;
+    const asked = findAsked();
+    await press("Enter", "Enter", { ctrlKey: true }); // 또 보내기 - 고른 섹션이 없다, 나무에서 골라야 한다
+    expect(isOpen()).toBe(true);
+    expect(findAsked()).not.toBe(asked);
+    expect(findAsked()).toBeDefined();
+    expect(saveCalls()).toEqual([]);
+
+    await press("KeyS", "s");
+    await press("Slash", "/");
+    expect(isOpen()).toBe(false);
+    expect(document.activeElement).toBe(find("assign-tobe-search"));
   });
 
   it("draws both trees with the tree row: No summary first with +1, → · ← open the cursor group's lines, a folded section hides the ones under it", async () => {

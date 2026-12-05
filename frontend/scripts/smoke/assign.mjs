@@ -13,7 +13,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { BACKEND_DIR, BASE, T, callApi, check, enBundleId, findBackendPython, getText, runStep, wait } from "./common.mjs";
+import { BACKEND_DIR, BASE, T, callApi, check, enBundleId, findBackendPython, getBox, getText, runStep, wait } from "./common.mjs";
 
 // 업로드 · 추출(자식 프로세스)이 파일마다 몇 초 걸린다
 const UPLOAD_T = 90000;
@@ -137,7 +137,7 @@ export async function run() {
     for (const id of sentIds) sentTexts.push((await nodeChipText(page, id)).replace(/\s+/g, ""));
     await page.mouse.move(0, 0);
     check("one group goes to two sections", sentTexts.filter((text) => text.includes("+1")).length === 1, JSON.stringify(sentTexts));
-    check("the three columns and the help are there", (await page.locator('[data-testid="assign-asis"]').count()) === 1 && (await page.locator('[data-testid="assign-panel"]').count()) === 1 && (await page.locator('[data-testid="assign-tobe"]').count()) === 1 && (await page.locator('[data-testid="assign-help"]').count()) === 1);
+    check("both Trees, the right column and the help are there", (await page.locator('[data-testid="assign-asis"]').count()) === 1 && (await page.locator('[data-testid="assign-panel"]').count()) === 1 && (await page.locator('[data-testid="assign-tobe"]').count()) === 1 && (await page.locator('[data-testid="assign-help"]').count()) === 1);
     await page.keyboard.press("j");
     check("J picks the first group", (await page.locator('[data-testid^="assign-group-"][data-cursor]').count()) === 1 && (await page.locator('[data-testid="assign-panel-head"]').count()) === 1);
     await page.keyboard.press("?");
@@ -184,8 +184,8 @@ export async function run() {
     });
   });
 
-  // 원본 칸은 읽기만 한다 - 시드 묶음을 그대로 쓴다(시드 지문을 바꾸지 않는다)
-  await runStep("assign: Original draws the As-is file as pages and paints the picked group", {}, async ({ page, takeShot }) => {
+  // Preview 탭은 읽기만 한다 - 시드 묶음을 그대로 쓴다(시드 지문을 바꾸지 않는다)
+  await runStep("assign: the Preview tab draws the As-is file as pages and paints the picked group", {}, async ({ page, takeShot }) => {
     await openAssign(page, enBundleId);
     const asis = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/asis`))).documents;
     const groupById = new Map(asis.flatMap((document) => document.groups.map((group) => [group.id, group])));
@@ -193,8 +193,8 @@ export async function run() {
     const paintsGroup = (painted, groupId) => groupById.get(groupId).lines.some((line) => squash(line.text).length >= 8 && squash(painted).includes(squash(line.text).slice(-8)));
 
     await page.keyboard.press("j");
-    check("the original is not there before it is opened", (await page.locator('[data-testid="assign-original-pane"]').count()) === 0);
-    await page.locator('[data-testid="assign-original-toggle"]').click();
+    check("the original is not there before the Preview tab is opened", (await page.locator('[data-testid="assign-original-pane"]').count()) === 0);
+    await page.locator('[data-testid="assign-tab-preview"]').click();
     await page.locator('[data-testid="assign-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
     const painted = page.locator('[data-testid="assign-original"] .is-ov-picked');
     await painted.first().waitFor({ timeout: T });
@@ -202,7 +202,7 @@ export async function run() {
     const first = await cursorId(page);
     const firstPainted = await readPainted(page);
     check("the picked group's paragraphs are painted", (await painted.count()) >= 1 && paintsGroup(firstPainted, first), firstPainted.slice(0, 80));
-    check("the pane names the document and the button shows it is open", (await getText(page, "assign-original-doc")).trim() === (asis[0].doc_no || asis[0].title) && (await page.locator('[data-testid="assign-original-toggle"]').getAttribute("aria-pressed")) === "true");
+    check("the pane names the document and the Preview tab shows it is selected", (await getText(page, "assign-original-doc")).trim() === (asis[0].doc_no || asis[0].title) && (await page.locator('[data-testid="assign-tab-preview"]').getAttribute("aria-selected")) === "true");
     await takeShot("assign-original.png");
 
     // 커서를 옮기면 원본이 따라간다 - 칠이 다음 묶음으로 옮겨 간다
@@ -219,32 +219,92 @@ export async function run() {
     const second = await cursorId(page);
     check("J moves the paint to the next group", second !== first && paintsGroup(await readPainted(page), second), (await readPainted(page)).slice(0, 80));
 
-    // O로 닫으면 세 칸으로 돌아가고, 다시 열면 그려 둔 원본이 그대로 나온다(다시 그리지 않는다)
-    await page.keyboard.press("o");
+    // S로 Send 탭에 가면 원본은 숨고, O로 다시 열면 그려 둔 원본이 그대로 나온다(다시 그리지 않는다)
+    await page.keyboard.press("s");
     await page.locator('[data-testid="assign-original-pane"]').waitFor({ state: "hidden", timeout: T });
-    check("O closes the original and the To-be tree is there", (await page.locator('[data-testid="assign-tobe"]').isVisible()) && (await page.locator('[data-testid="assign-original-toggle"]').getAttribute("aria-pressed")) === "false");
+    check("S goes back to the Send tab and the To-be tree is there", (await page.locator('[data-testid="assign-tobe"]').isVisible()) && (await page.locator('[data-testid="assign-tab-preview"]').getAttribute("aria-selected")) === "false");
     await page.keyboard.press("o");
     await page.locator('[data-testid="assign-original-pane"]').waitFor({ state: "visible", timeout: T });
     check("opening it again shows the kept drawing at once", (await page.locator('[data-testid="assign-original"]').getAttribute("data-state")) === "ready" && (await page.locator('[data-testid="assign-original-loading"]').count()) === 0);
-    await page.locator('[data-testid="assign-original-close"]').click();
+    await page.locator('[data-testid="assign-tab-send"]').click();
     await page.locator('[data-testid="assign-original-pane"]').waitFor({ state: "hidden", timeout: T });
-    check("the close button closes it", true);
+    check("the Send tab hides it", true);
   });
 
-  // 좁은 창에서는 원본이 To-be 나무 자리에 선다 - 나무가 필요한 일(찾기)이 오면 원본이 닫히고 나무가 돌아온다. 읽기만 한다
-  await runStep("assign: under 1180px Original takes the tree's place and / brings the tree back", {}, async ({ page }) => {
+  // 좁은 창에서도 두 Tree와 오른쪽 칸이 나란하다(배치 B, 사용자 결정 2026-12-05 D12) - 전에는 1180px 아래에서 원본이 To-be 나무 자리에 섰고 찾기가 원본을 닫았다. 읽기만 한다
+  await runStep("assign: at 1100px both Trees and the right column stay side by side and / keeps the Preview open", {}, async ({ page }) => {
     await page.setViewportSize({ width: 1100, height: 720 });
     await openAssign(page, enBundleId);
     await page.keyboard.press("j");
-    await page.locator('[data-testid="assign-original-toggle"]').click();
+    await page.locator('[data-testid="assign-tab-preview"]').click();
     await page.locator('[data-testid="assign-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
-    check("the original stands where the To-be tree was", (await page.locator('[data-testid="assign-original-pane"]').isVisible()) && !(await page.locator('[data-testid="assign-tobe"]').isVisible()));
-    check("suggestions and the send buttons stay in the panel", (await page.locator('[data-testid="assign-panel"]').isVisible()) && (await page.locator('[data-testid="assign-actions"]').isVisible()));
+    const [asisBox, tobeBox, panelBox] = [await getBox(page, "assign-asis"), await getBox(page, "assign-tobe"), await getBox(page, "assign-panel")];
+    check(
+      "the Preview stands in the right column and both Trees stay beside it",
+      (await page.locator('[data-testid="assign-original-pane"]').isVisible()) && (await page.locator('[data-testid="assign-tobe"]').isVisible()) && asisBox.x + asisBox.width <= tobeBox.x && tobeBox.x + tobeBox.width <= panelBox.x && panelBox.x + panelBox.width <= 1100,
+      JSON.stringify({ asis: [asisBox.x, asisBox.width], tobe: [tobeBox.x, tobeBox.width], panel: [panelBox.x, panelBox.width] }),
+    );
+    check("the decision buttons stay in the column under the tab", (await page.locator('[data-testid="assign-panel"]').isVisible()) && (await page.locator('[data-testid="assign-actions"]').isVisible()));
 
     await page.keyboard.press("/");
-    await page.locator('[data-testid="assign-original-pane"]').waitFor({ state: "hidden", timeout: T });
-    check("/ closes the original and the tree is back", (await page.locator('[data-testid="assign-tobe"]').isVisible()) && (await page.locator('[data-testid="assign-original-toggle"]').getAttribute("aria-pressed")) === "false");
+    check("/ leaves the Preview open and the tree is there", (await page.locator('[data-testid="assign-tobe"]').isVisible()) && (await page.locator('[data-testid="assign-original-pane"]').isVisible()) && (await page.locator('[data-testid="assign-tab-preview"]').getAttribute("aria-selected")) === "true");
     check("the To-be search has the focus", await page.locator('[data-testid="assign-tobe-search"]').evaluate((input) => input === document.activeElement));
+    // 좁은 모드(1280px 아래): 단계 레일 48px, 상단 막대의 언어 단추가 창 안에 든다
+    const langBox = await getBox(page, "top-bar-lang");
+    check("the stage rail is 48px and the language toggle is inside the window", Math.round((await getBox(page, "stage-nav")).width) === 48 && langBox.x + langBox.width <= 1100, JSON.stringify(langBox));
+  });
+
+  // 오른쪽 칸의 배치는 이 브라우저에 남는다 - 끝에 지워 다음 단계가 기본 배치에서 시작하게 한다. 저장은 하지 않는다(시드 지문을 바꾸지 않는다)
+  await runStep("assign: the right column's border drags, ] folds it to an icon rail, a double-click opens Preview", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    await page.keyboard.press("j");
+    const panelWidth = async () => (await getBox(page, "assign-panel")).width;
+    const readStored = (key) => page.evaluate((name) => window.localStorage.getItem(name), key);
+    const revision = (await readMappings(page, enBundleId)).revision;
+    try {
+      const before = await panelWidth();
+      const split = await getBox(page, "assign-split");
+      await page.mouse.move(split.x + split.width / 2, split.y + 200);
+      await page.mouse.down();
+      await page.mouse.move(split.x + split.width / 2 - 80, split.y + 200, { steps: 4 });
+      // 저장된 폭이 없어도 끄는 동안 경계가 포인터를 따라온다(놓을 때에야 튀지 않는다)
+      const [midWidth, midSplit] = [await panelWidth(), await getBox(page, "assign-split")];
+      check("the border follows the pointer while it is dragged", Math.abs(midWidth - before - 80) <= 2 && Math.abs(midSplit.x - (split.x - 80)) <= 2, `${before} -> ${midWidth}, border x ${split.x} -> ${midSplit.x}`);
+      await page.mouse.up();
+      const dragged = await panelWidth();
+      check("dragging the border 80px to the left widens the right column and is remembered", Math.abs(dragged - before - 80) <= 2 && Math.abs(Number(await readStored("sopa.assign.rightWidth")) - dragged) <= 1, `${before} -> ${dragged}`);
+      await page.locator('[data-testid="assign-split"]').dblclick();
+      check("a double-click on the border goes back to the default width", Math.abs((await panelWidth()) - before) <= 1 && (await readStored("sopa.assign.rightWidth")) === null, String(await panelWidth()));
+
+      await page.keyboard.press("]");
+      await wait(page, "assign-rail");
+      check(
+        "] folds the right column to a 44px rail with the tab and decision icons",
+        Math.round(await panelWidth()) === 44 && (await page.locator('[data-testid^="assign-rail-"]').count()) === 7 && !(await page.locator('[data-testid="assign-actions"]').isVisible()) && (await readStored("sopa.assign.rightFolded")) === "1",
+        String(await panelWidth()),
+      );
+      // Deleted는 늘 켜져 있다(Assign · Also는 보낼 곳이 있을 때만 켜진다)
+      await page.locator('[data-testid="assign-rail-deleted"]').hover();
+      const tip = page.locator('[role="tooltip"]');
+      await tip.waitFor({ timeout: T });
+      const [tipBox, iconBox] = [await tip.boundingBox(), await getBox(page, "assign-rail-deleted")];
+      check("the rail's tooltip opens inward, to the left of the icon", tipBox.x + tipBox.width <= iconBox.x && (await tip.innerText()).includes("Deleted"), JSON.stringify(tipBox));
+      await page.mouse.move(0, 0);
+
+      // D30: 줄을 두 번 누르면 Preview 탭이 열린다(접어 둔 칸도 편다) - 보내지 않는다
+      await page.locator('[data-testid^="assign-group-"][data-cursor] .tree-tx').dblclick();
+      await page.locator('[data-testid="assign-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
+      check("a double-click on an As-is row unfolds the column on the Preview tab", (await page.locator('[data-testid="assign-tab-preview"]').getAttribute("aria-selected")) === "true" && (await page.locator('[data-testid="assign-rail"]').count()) === 0);
+      await page.keyboard.press("s");
+      await page.locator('[data-testid^="assign-node-"] .tree-tx').filter({ hasText: /\S/ }).first().dblclick();
+      await page.locator('[data-testid="assign-original-pane"]').waitFor({ state: "visible", timeout: T });
+      check("a double-click on a To-be section opens Preview too and nothing is saved", (await page.locator('[data-testid="assign-tab-preview"]').getAttribute("aria-selected")) === "true" && (await readMappings(page, enBundleId)).revision === revision);
+    } finally {
+      await page.evaluate(() => {
+        window.localStorage.removeItem("sopa.assign.rightWidth");
+        window.localStorage.removeItem("sopa.assign.rightFolded");
+      });
+    }
   });
 
   await runStep("assign: send with Enter, undo, 1:n, a note in the list, several with D", {}, async ({ page, takeShot }) => {

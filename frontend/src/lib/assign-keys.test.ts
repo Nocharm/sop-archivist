@@ -27,8 +27,11 @@ describe("findAssignKey", () => {
     expect(press("KeyZ", "z", { ctrlKey: true })).toBe("undo");
     expect(press("KeyG", "g")).toBe("next_unassigned");
     expect(press("Slash", "/")).toBe("find");
-    expect(press("KeyO", "o")).toBe("original");
-    expect(press("KeyO", "ㅐ")).toBe("original");
+    expect(press("KeyS", "s")).toBe("tab_send");
+    expect(press("KeyS", "ㄴ")).toBe("tab_send");
+    expect(press("KeyO", "o")).toBe("tab_preview");
+    expect(press("KeyO", "ㅐ")).toBe("tab_preview");
+    expect(press("BracketRight", "]")).toBe("fold_right");
     expect(press("Slash", "?", { shiftKey: true })).toBe("help");
   });
 
@@ -37,6 +40,7 @@ describe("findAssignKey", () => {
     expect(press("Minus", "?", { shiftKey: true })).toBe("help");
     expect(press("Slash", "?")).toBe("help");
     expect(press("NumpadDivide", "/")).toBe("find");
+    expect(press("Digit9", "]", { shiftKey: true })).toBe("fold_right"); // 닫는 대괄호가 Shift 자리에 있는 배열
   });
 
   it("reads letter keys by position so the Korean input mode does not kill them", () => {
@@ -53,6 +57,8 @@ describe("findAssignKey", () => {
     expect(press("KeyZ", "Z", { ctrlKey: true, shiftKey: true })).toBeNull(); // 다시 하기는 없다
     expect(press("Digit4", "4")).toBeNull();
     expect(press("Tab", "Tab")).toBeNull();
+    expect(press("KeyS", "s", { ctrlKey: true })).toBeNull(); // 저장은 브라우저의 것
+    expect(press("BracketLeft", "[")).toBeNull();
   });
 
   it("has no two rows for the same press", () => {
@@ -70,6 +76,7 @@ describe("key labels", () => {
     expect(formatKeyPress({ key: "?", shift: true })).toBe("?");
     expect(formatAssignKey("deleted")).toBe("D");
     expect(formatAssignKey("undo")).toBe("Ctrl+Z");
+    expect([formatAssignKey("tab_send"), formatAssignKey("tab_preview"), formatAssignKey("fold_right")]).toEqual(["S", "O", "]"]);
   });
 
   it("groups the keys of one action into one help row, in table order", () => {

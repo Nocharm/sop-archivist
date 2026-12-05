@@ -1,12 +1,12 @@
-// 배정 화면의 왼쪽 칸(As-is Tree) - As-is 문서 → 번호 묶음 → 줄. 묶음 줄은 To-be Tree와 같은 Tree 줄 부품(components/ui/tree-row.tsx)이고, 깊이 · 접기는
+// 배정 화면의 As-is Tree(두 Tree의 왼쪽) - As-is 문서 → 번호 묶음 → 줄. 묶음 줄은 To-be Tree와 같은 Tree 줄 부품(components/ui/tree-row.tsx)이고, 깊이 · 접기는
 // lib/tree-model.ts가 정한 줄 차례(planAsisRows)를 그린다. 묶음 줄의 칩은 서버가 푼 상태를 그대로 보이고(보낸 것만 응답 전에 먼저, 미배정은 칩 없음 - D7, 여럿이면 하나 + n - D8),
 // 묶음을 펼치면(점 · → · Space) 줄마다 자기 대상이나 물려받은 대상이 보인다. 그림 · 캡션 줄은 그 자리에 흐리게 보인다(고를 수 없다).
 // 긴 목록은 처음 한 묶음만 그리고 굴리는 만큼 붙인다(최악 묶음 1,300개) - 글쇠로 간 묶음은 늘 그려 둔다.
 // As-is 손질: 묶음 머리의 ⚠(번호 차례가 튄 곳 - 서버가 센다), 표 머리 줄(표 전체에 쓰는 도구의 손잡이), 사람이 정한 묶음 열쇠의 꼬리표,
-// 숨은 줄 보기(다른 언어 · 잡음 줄). 메뉴의 손질 항목과 창은 components/assign/asis-edit-tools.tsx가 준다.
+// 숨은 줄 보기(다른 언어 · 잡음 줄 - 판 머리의 눈 단추). 상태 거름과 찾기는 위쪽 띠 · 찾기 줄에 있다. 메뉴의 손질 항목과 창은 components/assign/asis-edit-tools.tsx가 준다.
 "use client";
 
-import { Image as ImageIcon, MoreHorizontal, Search, Table2, TriangleAlert } from "lucide-react";
+import { Eye, EyeOff, Image as ImageIcon, MoreHorizontal, Search, Table2, TriangleAlert } from "lucide-react";
 import { memo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import { IconText } from "@/components/assign/icon-chip";
@@ -16,12 +16,13 @@ import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadMoreBlock } from "@/components/ui/load-more";
 import { Menu } from "@/components/ui/menu";
+import { Tooltip } from "@/components/ui/tooltip";
 import { TreeDocHead, TreeGap, TreeLinesSwitch, TreePanelHead, TreeRow, TreeToggle } from "@/components/ui/tree-row";
 import type { AsisDocument, AsisGroup, AsisLine, AsisTable, GroupState, ResolvedTarget, SourceRef } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
 import { listLineRows, type EditSubject } from "@/lib/asis-edit-model";
+import { isRowDoubleClick } from "@/lib/assign-keys";
 import {
-  STATE_FILTERS,
   buildDocumentChip,
   buildGroupChips,
   buildLineChip,
@@ -61,15 +62,17 @@ interface AsisTreeProps {
   canWrite: boolean;
   /** 오른쪽 나무에서 고른 섹션이 있다 */
   hasNode: boolean;
-  onFilter: (filter: StateFilter) => void;
-  onQuery: (query: string) => void;
   onGroupClick: (groupId: number, mods: ClickMods) => void;
   onLineClick: (groupId: number, lineId: number, mods: ClickMods) => void;
+  /** 묶음 줄 · 줄을 두 번 눌렀다 - Preview 탭을 연다(첫 누르기가 이미 골랐다) */
+  onOpenPreview: () => void;
   onToggleGroup: (groupId: number) => void;
   /** 아래 묶음 접기 · 펴기 */
   onFoldGroup: (groupId: number) => void;
   onFoldDocument: (documentId: number) => void;
   onMenuAction: (source: SourceRef, action: SourceAction) => void;
+  /** 판 머리의 도구 자리에 더할 것(문단 Excel - As-is 손질 모듈의 단추) */
+  headTools?: ReactNode;
   /** 숨은 줄 보기(다른 언어 · 잡음 줄까지) */
   withHidden?: boolean;
   onWithHidden?: (withHidden: boolean) => void;
@@ -104,35 +107,30 @@ export function AsisTree(props: AsisTreeProps) {
   return (
     <section className="asg-col" data-testid="assign-asis" aria-label={t("assign.asis.title")}>
       <header className="asg-col-head">
-        <TreePanelHead title={t("tree.asis.title")} meta={t("tree.meta.asis", { docs: props.nDocuments, groups: total })} tools={<TreeLinesSwitch testId="assign-asis-lines" />} />
-        <div className="flex flex-wrap items-center gap-1" role="group" aria-label={t("assign.filter.label")}>
-          {STATE_FILTERS.map((key) => (
-            <button key={key} type="button" className="chip-toggle" aria-pressed={filter === key} data-testid={`assign-filter-${key}`} onClick={() => props.onFilter(key)}>
-              {t(`assign.filter.${key}`)}
-            </button>
-          ))}
-        </div>
-        <label className="asg-search">
-          <Search size={14} strokeWidth={1.5} aria-hidden />
-          <input
-            type="search"
-            value={query}
-            placeholder={t("assign.asis.search")}
-            aria-label={t("assign.asis.search")}
-            data-testid="assign-asis-search"
-            onChange={(event) => props.onQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") event.currentTarget.blur();
-            }}
-          />
-        </label>
-        {props.onWithHidden && (
-          <button type="button" className="chip-toggle w-fit" aria-pressed={props.withHidden === true} data-testid="assign-asis-hidden" onClick={() => props.onWithHidden?.(props.withHidden !== true)}>
-            {t("assign.edit.showHidden")}
-          </button>
-        )}
+        <TreePanelHead
+          title={t("tree.asis.title")}
+          meta={t("tree.meta.asis", { docs: props.nDocuments, groups: total })}
+          tools={
+            <>
+              <TreeLinesSwitch testId="assign-asis-lines" />
+              {props.headTools}
+              {props.onWithHidden && (
+                <Tooltip align="end" label={t("assign.edit.showHidden")}>
+                  <button type="button" className="asg-tool" aria-pressed={props.withHidden === true} aria-label={t("assign.edit.showHidden")} data-testid="assign-asis-hidden" onClick={() => props.onWithHidden?.(props.withHidden !== true)}>
+                    {props.withHidden === true ? <Eye size={14} strokeWidth={1.5} aria-hidden /> : <EyeOff size={14} strokeWidth={1.5} aria-hidden />}
+                  </button>
+                </Tooltip>
+              )}
+            </>
+          }
+        />
       </header>
-      <div className="asg-col-body" role="listbox" aria-multiselectable="true" aria-label={t("assign.asis.title")} tabIndex={0} data-testid="assign-asis-list" {...tip.handlers}>
+      <div className="asg-col-body" role="listbox" aria-multiselectable="true" aria-label={t("assign.asis.title")} tabIndex={0} data-testid="assign-asis-list"
+        {...tip.handlers}
+        onDoubleClick={(event) => {
+          if (isRowDoubleClick(event.target, ".asg-group, .asg-line")) props.onOpenPreview();
+        }}
+      >
         {items.length === 0 && (
           <EmptyState
             icon={Search}

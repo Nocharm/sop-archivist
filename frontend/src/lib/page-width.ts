@@ -1,4 +1,4 @@
-// 경로별 본문 폭 상한 - tokens.css --page-max(default 1280)·--page-max-wide(1600)·--page-max-desk(1920, Assign). 표·카드 목록과 칸 셋 화면은 넓게, 읽는 글(계정·설명서)은 1280
+// 경로별 본문 폭 상한 - tokens.css --page-max(default 1280)·--page-max-wide(1600)·--page-max-desk(2560, Assign - 옆 여백 없이 창을 채우고 거기서 멈춘다). 표·카드 목록과 칸 셋 화면은 넓게, 읽는 글(계정·설명서)은 1280
 import { parseBundlePath, type StageKey } from "@/lib/stages";
 
 export type PageWidth = "default" | "wide" | "desk";

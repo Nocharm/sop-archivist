@@ -1,18 +1,26 @@
-// 배정 화면 위쪽의 진행 띠 - 묶음 수 · 배정 · 갈라짐 · 일부 · 미배정(서버가 보낸 상태를 센 값), 바뀐 행 · 요약 없음(막지 않는다), 다음 미배정으로 가기, 되돌리기, Export.
-// 보내지 못해 멈춘 쓰기가 있으면 그 까닭과 다시 시도 · 버리기를 여기에 보인다. 아이콘 · 공장 미지정 알림은 그 모듈이 notices 자리에 더한다.
+// 배정 화면 위쪽의 띠(사용자 결정 2026-12-05 D15 - 거름 칩은 띠에 한 번만, D1 - 좁은 모드의 띠 단추는 아이콘 + 글쇠) - 진행 수(배정 / 묶음), 상태 거름 칩(칩마다 그 거름이 보일 묶음 수 - 거름과 수가 한 번만 나온다), 다음 미배정으로 가기,
+// 알림(다른 모듈이 notices 자리에 더한다), 되돌리기, Export. 진행 수의 속(배정 · 갈라짐 · 일부 · 미배정 · 바뀐 행 · 요약 없음 - 서버가 보낸 상태를 센 값)은 진행 수에 올리면 뜨고
+// 화면 낭독기에도 읽힌다. 좁은 폭에서는 단추의 이름이 숨고 아이콘과 글쇠만 남는다(styles/assign.css) - 그때는 올리면 이름이 뜬다.
+// 보내지 못해 멈춘 쓰기가 있으면 그 까닭과 다시 시도 · 버리기를 여기에 보인다.
 "use client";
 
 import { ArrowRight, Download, Loader2, RotateCcw, SkipForward, Undo2, X } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { Tooltip } from "@/components/ui/tooltip";
 import type { MappingProgress } from "@/lib/api-assign";
 import { formatAssignKey } from "@/lib/assign-keys";
+import { STATE_FILTERS, type StateFilter } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
 
 interface ProgressStripProps {
   progress: MappingProgress;
   /** 바뀐 매핑 행 수와 그 가운데 Change summary가 없는 수(서버가 보낸 바뀌지 않음을 센 값) */
   changes: { changed: number; noSummary: number };
+  /** 지금 건 상태 거름과, 거름마다 보일 묶음 수(lib/assign-model.ts countStateFilters) */
+  filter: StateFilter;
+  filterCounts: Record<StateFilter, number>;
+  onFilter: (filter: StateFilter) => void;
   canWrite: boolean;
   /** 보내는 중이거나 기다리는 쓰기 수 */
   nSending: number;
@@ -23,37 +31,63 @@ interface ProgressStripProps {
   onExport: () => void;
   onRetry: () => void;
   onDrop: () => void;
-  /** 다른 모듈의 알림(이름 없는 아이콘 · 공장 미지정) */
+  /** 다른 모듈의 알림(이름 없는 아이콘 · 공장 미지정 · 번호 튐) - 짧은 글만, 풀이는 툴팁(띠가 한 줄에 든다) */
   notices?: ReactNode;
 }
 
 const COUNTS = ["groups", "assigned", "split", "partial", "unassigned"] as const;
 
-export function ProgressStrip({ progress, changes, canWrite, nSending, isHalted, onNextUnassigned, onUndo, onExport, onRetry, onDrop, notices }: ProgressStripProps) {
+export function ProgressStrip({ progress, changes, filter, filterCounts, onFilter, canWrite, nSending, isHalted, onNextUnassigned, onUndo, onExport, onRetry, onDrop, notices }: ProgressStripProps) {
   const { t } = useI18n();
+  const details: [key: string, label: string, n: number][] = [
+    ...COUNTS.map((key): [string, string, number] => [key, t(`assign.progress.${key}`), progress[key]]),
+    ["changed", t("assign.progress.changed"), changes.changed],
+    ["noSummary", t("assign.progress.noSummary"), changes.noSummary],
+  ];
+  const percent = progress.groups === 0 ? 0 : Math.round((progress.assigned / progress.groups) * 100);
   return (
     <div className="asg-strip" data-testid="assign-progress">
-      {COUNTS.map((key) => (
-        <span key={key} className="asg-stat" data-kind={key} data-testid={`assign-progress-${key}`}>
-          {t(`assign.progress.${key}`)}
-          <b className="tabular-nums">{progress[key]}</b>
+      <Tooltip align="start" label={details.slice(1).map(([, label, n]) => `${label} ${n}`).join(" · ")}>
+        <span className="asg-prog" role="group" aria-label={t("assign.progress.label")} data-testid="assign-progress-meter">
+          <span className="asg-prog-track" aria-hidden>
+            <i style={{ width: `${percent}%` }} />
+          </span>
+          <b className="tabular-nums" aria-hidden>
+            {progress.assigned} / {progress.groups}
+          </b>
+          <span className="asg-strip-label" aria-hidden>
+            {t("assign.progress.assigned")}
+          </span>
+          {/* 진행 수의 속 - 낭독기와 올렸을 때의 풀이가 같은 값을 읽는다 */}
+          <span className="sr-only">
+            {details.map(([key, label, n]) => (
+              <span key={key} data-testid={`assign-progress-${key}`}>
+                {label}
+                <b>{n}</b>
+              </span>
+            ))}
+          </span>
         </span>
-      ))}
-      <span className="asg-stat" data-kind="changed" data-testid="assign-progress-changed">
-        {t("assign.progress.changed")}
-        <b className="tabular-nums">{changes.changed}</b>
-      </span>
-      <span className="asg-stat" data-kind="noSummary" data-testid="assign-progress-noSummary">
-        {t("assign.progress.noSummary")}
-        <b className="tabular-nums">{changes.noSummary}</b>
-      </span>
-      <button type="button" className="btn ghost" disabled={progress.unassigned === 0} data-testid="assign-next-unassigned" onClick={onNextUnassigned}>
-        <SkipForward size={14} strokeWidth={1.5} aria-hidden />
-        {t("assign.nextUnassigned")}
-        <kbd>{formatAssignKey("next_unassigned")}</kbd>
-      </button>
-      {notices}
+      </Tooltip>
+      <div className="asg-fchips" role="group" aria-label={t("assign.filter.label")}>
+        {STATE_FILTERS.map((key) => (
+          <button key={key} type="button" className="chip-toggle asg-fchip" aria-pressed={filter === key} data-filter={key} data-testid={`assign-filter-${key}`} onClick={() => onFilter(key)}>
+            {t(`assign.filter.${key}`)}
+            <b className="tabular-nums">{filterCounts[key]}</b>
+          </button>
+        ))}
+      </div>
+      <Tooltip whenClipped label={t("assign.nextUnassigned")}>
+        <button type="button" className="btn ghost" disabled={progress.unassigned === 0} aria-label={t("assign.nextUnassigned")} data-testid="assign-next-unassigned" onClick={onNextUnassigned}>
+          <SkipForward size={14} strokeWidth={1.5} aria-hidden />
+          <span className="asg-strip-label" data-clip>
+            {t("assign.nextUnassigned")}
+          </span>
+          <kbd>{formatAssignKey("next_unassigned")}</kbd>
+        </button>
+      </Tooltip>
       <span className="flex-1" />
+      {notices}
       {isHalted ? (
         <span className="asg-halted" role="alert" data-testid="assign-queue-halted">
           {t("assign.queue.halted", { n: nSending })}
@@ -75,14 +109,18 @@ export function ProgressStrip({ progress, changes, canWrite, nSending, isHalted,
         )
       )}
       {canWrite && (
-        <button type="button" className="btn ghost" data-testid="assign-undo" onClick={onUndo}>
-          <Undo2 size={14} strokeWidth={1.5} aria-hidden />
-          {t("assign.undo")}
-          <kbd>{formatAssignKey("undo")}</kbd>
-        </button>
+        <Tooltip whenClipped label={`${t("assign.undo")} · ${formatAssignKey("undo")}`}>
+          <button type="button" className="btn ghost" aria-label={t("assign.undo")} data-testid="assign-undo" onClick={onUndo}>
+            <Undo2 size={14} strokeWidth={1.5} aria-hidden />
+            <span className="asg-strip-label" data-clip>
+              {t("assign.undo")}
+            </span>
+            <kbd className="asg-strip-label">{formatAssignKey("undo")}</kbd>
+          </button>
+        </Tooltip>
       )}
       <button type="button" className="btn" data-testid="assign-export" onClick={onExport}>
-        <Download size={14} strokeWidth={1.5} aria-hidden />
+        <Download size={14} strokeWidth={1.5} className="asg-strip-label" aria-hidden />
         {t("stage.export")}
         <ArrowRight size={14} strokeWidth={1.5} aria-hidden />
       </button>

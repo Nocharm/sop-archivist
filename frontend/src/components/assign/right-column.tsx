@@ -1,0 +1,148 @@
+// 배정 화면의 오른쪽 칸(사용자 결정 2026-12-05 D16 탭 · 접기 · 바닥 판단 단추, D17 아이콘) - 아이콘 탭 Send(S) · Preview(O), 탭 몸, 도움말, 아래에 붙은 판단 단추(Assign · Also to… · Deleted · N/A · Clear).
+// 고른 탭만 이름과 글쇠를 펼치고 다른 탭은 올리면 이름이 뜬다. `]`로 접으면 44px 아이콘 레일이 되고(이 브라우저에 남는다 - lib/assign-layout.ts) 같은 아이콘의 판단 단추가 레일에 선다.
+// 탭 몸은 숨겨도 그대로 둔다(<Activity>) - Send의 사유 칸 · 펼친 비교, Preview가 그린 원본이 탭을 오가도 남는다. Preview는 처음 열 때 붙인다(preview가 null이 아닐 때).
+"use client";
+
+import { Ban, CornerDownLeft, FileText, PanelRightClose, PanelRightOpen, Plus, RotateCcw, Send, Trash2, type LucideIcon } from "lucide-react";
+import { Activity, type ReactNode } from "react";
+
+import { Tooltip } from "@/components/ui/tooltip";
+import { formatAssignKey, type AssignKeyId } from "@/lib/assign-keys";
+import { setRightFolded, useAssignLayout } from "@/lib/assign-layout";
+import { useI18n } from "@/lib/i18n";
+import { BUTTON_ICON } from "@/lib/ui-classes";
+
+export type RightTab = "send" | "preview";
+type DecisionId = "assign" | "also" | "deleted" | "na" | "clear";
+
+const TABS: readonly { id: RightTab; icon: LucideIcon; labelKey: string; keyId: AssignKeyId }[] = [
+  { id: "send", icon: Send, labelKey: "assign.tab.send", keyId: "tab_send" },
+  { id: "preview", icon: FileText, labelKey: "assign.tab.preview", keyId: "tab_preview" },
+];
+
+// 판단 단추 - 펼친 칸과 접은 레일이 같은 아이콘을 쓴다(D17). Clear에는 글쇠가 없다
+const DECISIONS: readonly { id: DecisionId; icon: LucideIcon; labelKey: string; keyId: AssignKeyId | null }[] = [
+  { id: "assign", icon: CornerDownLeft, labelKey: "assign.assign", keyId: "assign" },
+  { id: "also", icon: Plus, labelKey: "assign.also", keyId: "also" },
+  { id: "deleted", icon: Trash2, labelKey: "assign.deleted", keyId: "deleted" },
+  { id: "na", icon: Ban, labelKey: "assign.na", keyId: "na" },
+  { id: "clear", icon: RotateCcw, labelKey: "assign.clear", keyId: null },
+];
+
+interface RightColumnProps {
+  tab: RightTab;
+  onTab: (tab: RightTab) => void;
+  canWrite: boolean;
+  /** Assign이 보낼 곳이 있다(추천이나 나무에서 고른 섹션) */
+  canAssign: boolean;
+  /** Also가 보낼 섹션이 있다(지금 고름에서 고른 것) */
+  canAlso: boolean;
+  onAssign: () => void;
+  onAlso: () => void;
+  onDeleted: () => void;
+  onNa: () => void;
+  onClear: () => void;
+  /** Send 탭의 몸(고르기 판) */
+  send: ReactNode;
+  /** Preview 탭의 몸 - 한 번도 열지 않았으면 null */
+  preview: ReactNode | null;
+  /** 탭 몸과 판단 단추 사이(도움말) */
+  help?: ReactNode;
+}
+
+export function RightColumn(props: RightColumnProps) {
+  const { t } = useI18n();
+  const { tab, canWrite } = props;
+  const isFolded = useAssignLayout().rightFolded;
+  const handlers: Record<DecisionId, () => void> = { assign: props.onAssign, also: props.onAlso, deleted: props.onDeleted, na: props.onNa, clear: props.onClear };
+  const disabled: Record<DecisionId, boolean> = { assign: !props.canAssign, also: !props.canAlso, deleted: false, na: false, clear: false };
+  const withKey = (label: string, keyId: AssignKeyId | null) => (keyId === null ? label : `${label} · ${formatAssignKey(keyId)}`);
+
+  function openTab(next: RightTab) {
+    props.onTab(next);
+    setRightFolded(false);
+  }
+
+  return (
+    <section className="asg-right" data-testid="assign-panel" data-folded={isFolded ? "" : undefined} aria-label={t("assign.panel.title")}>
+      {isFolded && (
+        <div className="asg-rside" data-testid="assign-rail">
+          {TABS.map(({ id, icon: Icon, labelKey, keyId }) => (
+            <Tooltip key={id} side="left" label={withKey(t(labelKey), keyId)}>
+              <button type="button" className="asg-ri" data-on={tab === id ? "" : undefined} aria-label={t(labelKey)} data-testid={`assign-rail-tab-${id}`} onClick={() => openTab(id)}>
+                <Icon size={16} strokeWidth={1.5} aria-hidden />
+              </button>
+            </Tooltip>
+          ))}
+          <hr />
+          {canWrite &&
+            DECISIONS.map(({ id, icon: Icon, labelKey, keyId }) => (
+              <Tooltip key={id} side="left" label={withKey(t(labelKey), keyId)}>
+                <button type="button" className="asg-ri" data-pri={id === "assign" ? "" : undefined} disabled={disabled[id]} aria-label={t(labelKey)} data-testid={`assign-rail-${id}`} onClick={handlers[id]}>
+                  <Icon size={16} strokeWidth={1.5} aria-hidden />
+                </button>
+              </Tooltip>
+            ))}
+          <span className="flex-1" />
+          <Tooltip side="left" label={withKey(t("assign.tool.unfold"), "fold_right")}>
+            <button type="button" className="asg-ri" aria-label={t("assign.tool.unfold")} data-testid="assign-unfold" onClick={() => setRightFolded(false)}>
+              <PanelRightOpen size={16} strokeWidth={1.5} aria-hidden />
+            </button>
+          </Tooltip>
+        </div>
+      )}
+      <div className="asg-right-main">
+        <div className="asg-rtabs" role="tablist" aria-label={t("assign.tabs.label")}>
+          {TABS.map(({ id, icon: Icon, labelKey, keyId }) => {
+            const isOn = tab === id;
+            return (
+              <Tooltip key={id} label={withKey(t(labelKey), keyId)} suppressed={isOn}>
+                <button type="button" role="tab" className="asg-rtab" aria-selected={isOn} aria-label={t(labelKey)} data-testid={`assign-tab-${id}`} onClick={() => props.onTab(id)}>
+                  <Icon size={16} strokeWidth={1.5} aria-hidden />
+                  {isOn && (
+                    <>
+                      <span>{t(labelKey)}</span>
+                      <kbd>{formatAssignKey(keyId)}</kbd>
+                    </>
+                  )}
+                </button>
+              </Tooltip>
+            );
+          })}
+          <span className="flex-1" />
+          <Tooltip align="end" label={withKey(t("assign.tool.fold"), "fold_right")}>
+            <button type="button" className={BUTTON_ICON} aria-label={t("assign.tool.fold")} data-testid="assign-fold" onClick={() => setRightFolded(true)}>
+              <PanelRightClose size={16} strokeWidth={1.5} aria-hidden />
+            </button>
+          </Tooltip>
+        </div>
+        <div className="asg-right-body">
+          <Activity mode={tab === "send" ? "visible" : "hidden"}>{props.send}</Activity>
+          {/* 접은 동안에도 숨긴다 - 그려지지 않는 칸에서는 원본의 쪽 나누기가 잴 것이 없다 */}
+          {props.preview !== null && <Activity mode={tab === "preview" && !isFolded ? "visible" : "hidden"}>{props.preview}</Activity>}
+        </div>
+        {props.help}
+        {canWrite && (
+          <div className="asg-act" data-testid="assign-actions">
+            {DECISIONS.slice(0, 2).map(({ id, icon: Icon, labelKey, keyId }) => (
+              <button key={id} type="button" className={id === "assign" ? "btn pri" : "btn"} disabled={disabled[id]} data-testid={`assign-do-${id}`} onClick={handlers[id]}>
+                <Icon size={15} strokeWidth={1.5} aria-hidden />
+                {t(labelKey)}
+                {keyId !== null && <kbd>{formatAssignKey(keyId)}</kbd>}
+              </button>
+            ))}
+            <div className="asg-act-row">
+              {DECISIONS.slice(2).map(({ id, icon: Icon, labelKey, keyId }) => (
+                <button key={id} type="button" className="btn ghost" data-testid={`assign-do-${id}`} onClick={handlers[id]}>
+                  <Icon size={15} strokeWidth={1.5} aria-hidden />
+                  {t(labelKey)}
+                  {keyId !== null && <kbd>{formatAssignKey(keyId)}</kbd>}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
