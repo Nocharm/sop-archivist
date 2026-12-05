@@ -1,0 +1,261 @@
+// 선 띠의 이펙트 - 두 Tree가 굴러가거나 크기가 바뀌거나 줄이 붙고 빠질 때마다 rAF 한 번에 끝 줄만 잰 뒤(읽기) SVG를 다시 쓴다(쓰기).
+// 수천 줄의 As-is에서도 줄마다 재지 않는다 - 커서 · 호버 묶음의 줄과 그 끝 줄(많아야 대여섯)만 읽는다. 무엇을 잇는지는 lib/link-lines.ts.
+// 마우스를 올린 묶음은 0.12초 머문 뒤에야 선을 긋고(시안 hover 120ms), 커서를 옮기면 To-be Tree를 보낸 곳(없으면 추천 1)으로 굴린다.
+"use client";
+
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+
+import {
+  buildLinkPath,
+  getAnchorKey,
+  planLinkPaint,
+  planRowScroll,
+  planTobeLinks,
+  selectTobeAnchor,
+  type Band,
+  type LinkEnd,
+  type LinkPaint,
+  type TobeAnchor,
+  type TobeLinkInput,
+  type TobeLinkView,
+  FOLLOW_START,
+  stepFollow,
+  type FollowState,
+} from "@/lib/link-lines";
+
+/** 묶음에 마우스를 올린 뒤 선을 긋기까지(ms) - 지나가는 마우스에 선이 번쩍이지 않게. 시안 3-8 호버와 같은 값 */
+export const HOVER_DWELL_MS = 120;
+const SVG_NS = "http://www.w3.org/2000/svg";
+const END_DOT_R = 2.5; // 끝 점 반지름(px) - 시안 circle r
+
+export interface LinkBadges {
+  up: number;
+  down: number;
+  /** 선 띠 기준 ↑ · ↓ 자리(px) */
+  upY: number;
+  downY: number;
+  upKey: string | null;
+  downKey: string | null;
+}
+
+const NO_BADGES: LinkBadges = { up: 0, down: 0, upY: 0, downY: 0, upKey: null, downKey: null };
+
+function isSameBadges(a: LinkBadges, b: LinkBadges): boolean {
+  return a.up === b.up && a.down === b.down && a.upY === b.upY && a.downY === b.downY && a.upKey === b.upKey && a.downKey === b.downKey;
+}
+
+/** 커서 묶음에 맞춘 To-be 보이기(planTobeLinks) - 받는 값이 그대로면 같은 것을 돌려준다(To-be Tree가 다시 그리지 않게) */
+export function useTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, index, shown, isSearching }: TobeLinkInput): TobeLinkView {
+  return useMemo(
+    () => planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, index, shown, isSearching }),
+    [cursorGroupId, cursorKey, state, candidates, pickedNodeId, index, shown, isSearching],
+  );
+}
+
+/** 선 띠 옆의 두 판(굴리는 칸) - Trees 틀 안에서 testid로 찾는다 */
+export function findTreeBodies(gutter: HTMLElement | null): { asis: HTMLElement | null; tobe: HTMLElement | null } {
+  const trees = gutter?.closest(".asg-trees") ?? null;
+  return {
+    asis: trees?.querySelector<HTMLElement>('[data-testid="assign-asis-list"]') ?? null,
+    tobe: trees?.querySelector<HTMLElement>('[data-testid="assign-tobe-list"]') ?? null,
+  };
+}
+
+const middleOf = (el: Element | null, top: number): number | null => {
+  if (el === null) return null;
+  const rect = el.getBoundingClientRect();
+  return rect.top + rect.height / 2 - top;
+};
+
+function writePaths(svg: SVGSVGElement, paint: LinkPaint, width: number, height: number) {
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  const nodes: SVGElement[] = [];
+  for (const line of paint.lines) {
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", buildLinkPath(line, width));
+    path.setAttribute("class", `lnk-${line.kind}`);
+    path.setAttribute("data-kind", line.kind);
+    const dot = document.createElementNS(SVG_NS, "circle");
+    dot.setAttribute("cx", String(width - END_DOT_R));
+    dot.setAttribute("cy", line.y2.toFixed(1));
+    dot.setAttribute("r", String(END_DOT_R));
+    dot.setAttribute("class", `lnk-${line.kind}`);
+    nodes.push(path, dot);
+  }
+  svg.replaceChildren(...nodes);
+}
+
+/**
+ * ends를 그린다 - 두 Tree의 굴림 · 크기 바뀜 · 줄 붙고 빠짐(펼침 · 접힘 · 섹션 글 받음) · 2L/1L마다 rAF 한 번으로 모아 다시 잰다.
+ * 화면 밖 끝의 수는 상태로 돌려준다(바뀔 때만 다시 그린다)
+ */
+export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSVGElement | null>, ends: readonly LinkEnd[]): LinkBadges {
+  const [badges, setBadges] = useState<LinkBadges>(NO_BADGES);
+  const endsRef = useRef(ends);
+  const frameRef = useRef<number | null>(null);
+  const paintRef = useRef<() => void>(() => {});
+  // 끝 줄 요소 - 끝이 바뀌거나 줄이 붙고 빠질 때만 다시 찾고, 굴리는 프레임에서는 찾아 둔 요소만 잰다(속성 선택자를 프레임마다 돌리지 않는다)
+  const rowsRef = useRef<{ stale: boolean; origins: Map<number, Element | null>; ends: Map<string, Element | null> }>({ stale: true, origins: new Map(), ends: new Map() });
+
+  useEffect(() => {
+    if (gutter === null) return;
+    const { asis, tobe } = findTreeBodies(gutter);
+    const paint = () => {
+      frameRef.current = null;
+      const svg = svgRef.current;
+      if (svg === null || asis === null || tobe === null) return;
+      // 읽기 - 끝 줄과 판의 자리만
+      const box = gutter.getBoundingClientRect();
+      const asisBox = asis.getBoundingClientRect();
+      const tobeBox = tobe.getBoundingClientRect();
+      const list = endsRef.current;
+      const found = rowsRef.current;
+      if (found.stale) {
+        found.origins = new Map();
+        found.ends = new Map();
+        for (const end of list) {
+          if (!found.origins.has(end.groupId)) found.origins.set(end.groupId, asis.querySelector(`[data-testid="assign-group-${end.groupId}"]`));
+          const key = getAnchorKey(end.anchor);
+          if (!found.ends.has(key)) found.ends.set(key, tobe.querySelector(selectTobeAnchor(end.anchor)));
+        }
+        found.stale = false;
+      }
+      const origins = new Map<number, number | null>();
+      const at = new Map<string, number | null>();
+      for (const [groupId, el] of found.origins) origins.set(groupId, middleOf(el?.isConnected ? el : null, box.top));
+      for (const [key, el] of found.ends) at.set(key, middleOf(el?.isConnected ? el : null, box.top));
+      const tobeBand: Band = { top: tobeBox.top - box.top, bottom: tobeBox.bottom - box.top };
+      const plan = planLinkPaint(list, { origins, ends: at, asis: { top: asisBox.top - box.top, bottom: asisBox.bottom - box.top }, tobe: tobeBand });
+      // 쓰기 - 선 띠 안의 SVG만(두 Tree의 배치는 건드리지 않는다)
+      writePaths(svg, plan, gutter.clientWidth, gutter.clientHeight);
+      const next: LinkBadges = { up: plan.up, down: plan.down, upY: Math.round(tobeBand.top + 6), downY: Math.round(tobeBand.bottom - 24), upKey: plan.upKey, downKey: plan.downKey };
+      setBadges((prev) => (isSameBadges(prev, next) ? prev : next));
+    };
+    const schedule = () => {
+      if (frameRef.current === null) frameRef.current = requestAnimationFrame(paint);
+    };
+    const refind = () => {
+      rowsRef.current.stale = true;
+      schedule();
+    };
+    paintRef.current = refind;
+    const scrollers = [asis, tobe].filter((el): el is HTMLElement => el !== null);
+    for (const el of scrollers) el.addEventListener("scroll", schedule, { passive: true });
+    // 시험의 jsdom에는 ResizeObserver가 없다(브라우저는 모두 있다) - 그때는 굴림 · 줄 바뀜으로만 다시 잰다
+    const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
+    resize?.observe(gutter);
+    for (const el of scrollers) resize?.observe(el);
+    // 줄이 붙고 빠지면(펼침 · 접힘 · 붙여 그리기 · 섹션 글 받음) 끝이 움직인다 - 속성(커서 표시)은 보지 않는다
+    const rows = new MutationObserver(refind);
+    for (const el of scrollers) rows.observe(el, { childList: true, subtree: true });
+    // 2L / 1L은 <html data-tree-lines>로 줄 높이를 바꾼다
+    const lines = new MutationObserver(schedule);
+    lines.observe(document.documentElement, { attributes: true, attributeFilter: ["data-tree-lines"] });
+    schedule();
+    return () => {
+      for (const el of scrollers) el.removeEventListener("scroll", schedule);
+      resize?.disconnect();
+      rows.disconnect();
+      lines.disconnect();
+      if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+      frameRef.current = null;
+      paintRef.current = () => {};
+    };
+  }, [gutter, svgRef]);
+
+  // 그릴 끝이 바뀌었다(커서 · 보낸 곳 · 추천 · 호버) - 다음 프레임에 한 번
+  useEffect(() => {
+    endsRef.current = ends;
+    paintRef.current();
+  }, [ends]);
+
+  return badges;
+}
+
+/**
+ * To-be Tree에서 그 줄을 판 가운데로. follow(커서를 옮김)는 이미 보이면 그대로, jump(↑ · ↓)는 늘 가운데로 -
+ * jump에서 줄이 아직 붙지 않은 구간이면 끝까지 굴려 다음 묶음을 붙이게 한다
+ */
+export function scrollTobeTo(gutter: HTMLElement | null, key: string | null, mode: "follow" | "jump"): void {
+  const { tobe } = findTreeBodies(gutter);
+  if (tobe === null || key === null) return;
+  const anchor: TobeAnchor = { kind: key.startsWith("n") ? "node" : "document", id: Number(key.slice(1)) };
+  const row = tobe.querySelector(selectTobeAnchor(anchor));
+  if (row === null) {
+    if (mode === "jump") tobe.scrollTop = tobe.scrollHeight;
+    return;
+  }
+  const rowBox = row.getBoundingClientRect();
+  const viewBox = tobe.getBoundingClientRect();
+  const next = planRowScroll({ top: rowBox.top, bottom: rowBox.bottom }, { top: viewBox.top, bottom: viewBox.bottom }, tobe.scrollTop, mode === "jump");
+  if (next !== null) tobe.scrollTop = next;
+}
+
+/** 사람이 To-be Tree를 굴리는 입력 - 휠 · 터치 · 누르기(스크롤 막대 끌기 · 줄 고르기) · 글쇠. 화면이 scrollTop을 쓴 것은 이 이벤트를 내지 않는다 */
+const USER_SCROLL_EVENTS = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+
+/**
+ * 커서를 옮기면 To-be Tree가 follow 줄로 굴러간다(이미 보이면 그대로). 언제 굴리는지는 lib/link-lines.ts stepFollow -
+ * 커서가 바뀐 때만, 그때 따라갈 곳이 없었으면 처음 나타날 때 한 번(그사이 사람이 굴렸으면 굴리지 않는다)
+ */
+export function useFollowScroll(gutter: HTMLElement | null, cursorGroupId: number | null, follow: TobeAnchor | null): void {
+  const stateRef = useRef<FollowState>(FOLLOW_START);
+  const userScrolledRef = useRef(false);
+  const followKey = follow === null ? null : getAnchorKey(follow);
+
+  useEffect(() => {
+    const { tobe } = findTreeBodies(gutter);
+    if (tobe === null) return;
+    const mark = () => {
+      userScrolledRef.current = true;
+    };
+    for (const name of USER_SCROLL_EVENTS) tobe.addEventListener(name, mark, { passive: true });
+    return () => {
+      for (const name of USER_SCROLL_EVENTS) tobe.removeEventListener(name, mark);
+    };
+  }, [gutter]);
+
+  useEffect(() => {
+    const before = stateRef.current.cursor;
+    const { next, scroll } = stepFollow(stateRef.current, cursorGroupId, followKey !== null, userScrolledRef.current);
+    stateRef.current = next;
+    // 새 커서부터 다시 센다 - 앞 커서에서 굴린 것은 새 커서의 기다림을 막지 않는다
+    if (next.cursor !== before) userScrolledRef.current = false;
+    if (scroll) scrollTobeTo(gutter, followKey, "follow");
+  }, [gutter, cursorGroupId, followKey]);
+}
+
+/** As-is Tree에서 마우스가 0.12초 머문 묶음 - 묶음 줄을 떠나면 같은 시간 뒤에 null */
+export function useHoverGroup(gutter: HTMLElement | null): number | null {
+  const [hovered, setHovered] = useState<number | null>(null);
+  useEffect(() => {
+    const { asis } = findTreeBodies(gutter);
+    if (asis === null) return;
+    let timer: number | null = null;
+    let pending: number | null = null;
+    const settle = (groupId: number | null) => {
+      // 같은 줄 안에서 움직이면(칸 · 칩 사이) 재던 시간을 다시 시작하지 않는다
+      if (groupId === pending) return;
+      pending = groupId;
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = null;
+        setHovered(groupId);
+      }, HOVER_DWELL_MS);
+    };
+    const over = (event: MouseEvent) => {
+      const row = event.target instanceof Element ? event.target.closest<HTMLElement>(".asg-group") : null;
+      const match = row?.dataset.testid?.match(/^assign-group-(\d+)$/);
+      settle(match ? Number(match[1]) : null);
+    };
+    const leave = () => settle(null);
+    asis.addEventListener("mouseover", over);
+    asis.addEventListener("mouseleave", leave);
+    return () => {
+      asis.removeEventListener("mouseover", over);
+      asis.removeEventListener("mouseleave", leave);
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [gutter]);
+  return hovered;
+}

@@ -13,7 +13,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { BACKEND_DIR, BASE, T, callApi, check, enBundleId, findBackendPython, getBox, getText, runStep, wait } from "./common.mjs";
+import { BACKEND_DIR, BASE, T, VIEWPORT, callApi, check, enBundleId, findBackendPython, getBox, getText, runStep, wait } from "./common.mjs";
 
 // 업로드 · 추출(자식 프로세스)이 파일마다 몇 초 걸린다
 const UPLOAD_T = 90000;
@@ -508,6 +508,79 @@ export async function run() {
         check("Enter after the send moved on to 7.5", (await cursorId(page)) === groups["7.5"].id, String(await cursorId(page)));
         await first(nodes["ch2/2.1"]).waitFor({ timeout: T });
         check("the next group's first suggestion is where the group before went, tagged Prev", (await page.locator('[data-testid="assign-recommend-1-prev"]').count()) === 1);
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
+  // 선 띠 · To-be 흐림(D11 · D13, 사용자 결정 2026-12-05) - 저울 점검 As-is(추천 1순위가 정해져 있다)를 제 묶음에 올려 쓰고 지운다.
+  // 보내기는 나무에서 고른 섹션 + Enter로 한다(추천 숫자 글쇠의 동작은 D20에서 바뀐다 - 이 단계는 그와 상관없이 선 · 흐림만 본다)
+  await runStep("assign: link lines join the cursor group to its sections, the To-be Tree dims and follows", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        await openAssign(page, bundleId);
+        const nodeRow = (nodeId) => page.locator(`[data-testid="assign-node-${nodeId}"]`);
+        const lines = (kind) => page.locator(`[data-testid="assign-links"] path[data-kind="${kind}"]`);
+        const waitLine = (kind) => lines(kind).first().waitFor({ state: "attached", timeout: T });
+        const [step, chapter] = [nodes["ch1/1.1"], nodes["ch1"]];
+        check("the synthetic WI has Chapter 1 and 1.1", step !== undefined && chapter !== undefined, Object.keys(nodes).join(","));
+
+        // 안 보낸 묶음 - 추천으로 옅은 점선, 추천만 밝고 나머지 마디는 흐림, 추천 마디에 차례
+        await clickGroup(page, groups["7.1"].id);
+        await page.locator(`[data-testid="assign-recommend-1"][data-node="${step}"]`).waitFor({ timeout: T });
+        await waitLine("sug");
+        check("an unsent group draws faint lines to its suggestions and no solid line", (await lines("to").count()) === 0 && (await lines("sug").count()) >= 1);
+        check(
+          "the first suggestion is bright with its rank, sections unrelated to the cursor group are dimmed",
+          (await nodeRow(step).getAttribute("data-off")) === null && (await getText(page, `assign-node-${step}-suggest`)).trim() === "1" && (await nodeRow(chapter).getAttribute("data-off")) === "",
+        );
+
+        // 보낸 묶음 - 실선, 보낸 마디에 하늘색 막대와 ← 7.1, 그 윗마디도 밝다
+        await clickNode(page, step);
+        await page.keyboard.press("Enter");
+        await waitChip(page, groups["7.1"].id, "node");
+        await clickGroup(page, groups["7.1"].id);
+        await waitLine("to");
+        check("a sent group draws one solid line to its section", (await lines("to").count()) === 1);
+        check("the sent section has the bar and the cursor group's number", (await nodeRow(step).getAttribute("data-follow")) === "" && (await getText(page, `assign-node-${step}-follow`)).includes("7.1"));
+        check("the parent of the sent section is bright again", (await nodeRow(chapter).getAttribute("data-off")) === null);
+
+        // 다른 묶음에 마우스를 올리면 0.12초 뒤 그 묶음이 간 곳으로 회색 점선 - 커서는 안 보낸 7.2, 마우스는 보낸 7.1
+        await clickGroup(page, groups["7.2"].id);
+        await page.locator(`[data-testid="assign-group-${groups["7.1"].id}"] .tree-tx`).hover();
+        await waitLine("hov");
+        check("hovering a sent group draws a grey dashed line to where it went", (await lines("hov").count()) === 1);
+        await page.mouse.move(0, 0);
+        await page.waitForFunction(() => document.querySelectorAll('[data-testid="assign-links"] path[data-kind="hov"]').length === 0, null, { timeout: T });
+
+        // 화면 밖 - 낮은 창에서 To-be Tree를 끝까지 굴리면 1.1로 가는 선 대신 ↑ n, 누르면 그쪽 끝이 판 가운데로 와 선이 다시 그어진다
+        await clickGroup(page, groups["7.1"].id);
+        await page.setViewportSize({ width: VIEWPORT.width, height: 520 });
+        const tobeList = page.locator('[data-testid="assign-tobe-list"]');
+        const scrollTobeToEnd = () => tobeList.evaluate((el) => {
+          el.scrollTop = el.scrollHeight;
+        });
+        try {
+          await scrollTobeToEnd();
+          await wait(page, "assign-links-up");
+          check("an end scrolled away shows as ↑ n on the band instead of a line", Number(await page.locator('[data-testid="assign-links-up"]').getAttribute("data-count")) >= 1 && (await lines("to").count()) === 0);
+          // ↑는 그쪽의 보낸 곳(1.1)을 먼저 굴려 온다 - 다시 그어진 선이 보낸 곳의 실선인지 본다
+          await page.locator('[data-testid="assign-links-up"]').click();
+          await waitLine("to");
+          check("↑ rolls the sent section back and its solid line is drawn again", (await lines("to").count()) === 1);
+          await takeShot("assign-link-lines.png");
+
+          // 커서를 옮기면 To-be Tree가 보낸 곳으로 굴러간다(K로 7.1에 돌아온다)
+          await scrollTobeToEnd();
+          await page.keyboard.press("j");
+          await page.keyboard.press("k");
+          await waitLine("to");
+          const [row, list] = [await nodeRow(step).boundingBox(), await tobeList.boundingBox()];
+          check("moving the cursor rolls the To-be Tree to the sent section", row !== null && list !== null && row.y >= list.y && row.y + row.height <= list.y + list.height, JSON.stringify({ row, list }));
+        } finally {
+          await page.setViewportSize(VIEWPORT);
+        }
       },
       { asisFiles: RECOMMEND_FILES },
     );
