@@ -1,6 +1,6 @@
 // 배정 화면의 To-be Tree(두 Tree의 오른쪽) - To-be 문서 → Chapter → 단계(WI) · 조항(SOP). 줄 마디(A · B)는 숨긴다(1단계는 섹션 깊이까지).
 // 마디 줄은 As-is Tree와 같은 Tree 줄 부품(components/ui/tree-row.tsx) - 아래 마디가 있으면 쉐브론(접기), 없으면 점(누르면 그 섹션의 글을 읽기 전용으로).
-// 마디를 누르면 Send 탭의 "고른 섹션"이 되고 두 번 누르면 바로 보낸다.
+// 마디를 누르면 Send 탭의 "고른 섹션"이 되고, 두 번 누르면 Preview 탭이 열린다(사용자 결정 2026-12-05 D30 - 두 번 눌러 보내기는 없다, 보내기는 Enter · 단추).
 "use client";
 
 import { ListTree, Search } from "lucide-react";
@@ -14,6 +14,7 @@ import { LoadMoreBlock } from "@/components/ui/load-more";
 import { TreeChevron, TreeDocHead, TreeGap, TreeLinesSwitch, TreePanelHead, TreeRow, TreeToggle } from "@/components/ui/tree-row";
 import { getTobeNodeLines, type TobeDocument } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
+import { isRowDoubleClick } from "@/lib/assign-keys";
 import type { NodeInfo, TobeRow } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
 import { useLoaded } from "@/lib/use-loaded";
@@ -38,16 +39,16 @@ interface TobeTreeProps {
   /** 판 머리의 수 - To-be 문서 · 보낼 수 있는 섹션 */
   nDocuments: number;
   nSections: number;
-  canWrite: boolean;
   onPickNode: (nodeId: number) => void;
-  onSendNode: (nodeId: number) => void;
+  /** 마디 줄을 두 번 눌렀다 - Preview 탭을 연다 */
+  onOpenPreview: () => void;
   onToggleNode: (nodeId: number) => void;
   onFoldNode: (nodeId: number) => void;
   onToggleDocument: (documentId: number) => void;
 }
 
 /** memo - 왼쪽에서 커서를 옮기는 동안(받는 값이 그대로다) 오른쪽 나무는 다시 그리지 않는다 */
-export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, counts, pickedNodeId, focusDocumentId = null, openNodes, foldedNodes, nDocuments, nSections, canWrite, onPickNode, onSendNode, onToggleNode, onFoldNode, onToggleDocument }: TobeTreeProps) {
+export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, counts, pickedNodeId, focusDocumentId = null, openNodes, foldedNodes, nDocuments, nSections, onPickNode, onOpenPreview, onToggleNode, onFoldNode, onToggleDocument }: TobeTreeProps) {
   const { t } = useI18n();
   const tip = useDelegatedTip();
   const pickedIndex = pickedNodeId === null ? -1 : rows.findIndex((row) => row.type === "node" && row.info.node.id === pickedNodeId);
@@ -59,7 +60,12 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
       <header className="asg-col-head">
         <TreePanelHead title={t("tree.tobe.title")} meta={t("tree.meta.tobe", { docs: nDocuments, sections: nSections })} tools={<TreeLinesSwitch testId="assign-tobe-lines" />} />
       </header>
-      <div className="asg-col-body" role="listbox" aria-label={t("assign.tobe.title")} tabIndex={0} data-testid="assign-tobe-list" {...tip.handlers}>
+      <div className="asg-col-body" role="listbox" aria-label={t("assign.tobe.title")} tabIndex={0} data-testid="assign-tobe-list"
+        {...tip.handlers}
+        onDoubleClick={(event) => {
+          if (isRowDoubleClick(event.target, ".asg-node")) onOpenPreview();
+        }}
+      >
         {rows.length === 0 && (
           <EmptyState
             icon={hasDocuments ? Search : ListTree}
@@ -83,10 +89,8 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
               isPicked={pickedNodeId === row.info.node.id}
               isOpen={openNodes.has(row.info.node.id)}
               isFolded={foldedNodes.has(row.info.node.id)}
-              canWrite={canWrite}
               t={t}
               onPick={onPickNode}
-              onSend={onSendNode}
               onToggle={onToggleNode}
               onFold={onFoldNode}
             />
@@ -120,15 +124,13 @@ interface NodeRowProps {
   isPicked: boolean;
   isOpen: boolean;
   isFolded: boolean;
-  canWrite: boolean;
   t: TFunc;
   onPick: (nodeId: number) => void;
-  onSend: (nodeId: number) => void;
   onToggle: (nodeId: number) => void;
   onFold: (nodeId: number) => void;
 }
 
-const NodeRow = memo(function NodeRow({ info, count, isPicked, isOpen, isFolded, canWrite, t, onPick, onSend, onToggle, onFold }: NodeRowProps) {
+const NodeRow = memo(function NodeRow({ info, count, isPicked, isOpen, isFolded, t, onPick, onToggle, onFold }: NodeRowProps) {
   const { node, depth } = info;
   return (
     <>
@@ -141,9 +143,6 @@ const NodeRow = memo(function NodeRow({ info, count, isPicked, isOpen, isFolded,
         data-path={node.path}
         data-picked={isPicked ? "" : undefined}
         onClick={() => onPick(node.id)}
-        onDoubleClick={() => {
-          if (canWrite) onSend(node.id);
-        }}
         toggle={
           info.hasChildren ? (
             <TreeToggle kind="fold" isOpen={!isFolded} label={t(isFolded ? "assign.tobe.unfold" : "assign.tobe.fold")} testId={`assign-node-${node.id}-fold`} onToggle={() => onFold(node.id)} />

@@ -481,14 +481,16 @@ describe("AssignBoard", () => {
     expect(cursor()).toBe(104);
   });
 
-  it("a double-click on a section sends at once, and the document menu sends the whole document", async () => {
+  it("a click on a section then Enter sends to it, and the document menu sends the whole document", async () => {
+    // 사용자 결정 2026-12-05 D30: 두 번 눌러 보내기는 없다 - 섹션을 누르고 Enter(또는 Assign)로 보낸다. Enter로 보냈으니 커서는 다음 미배정으로 간다
     await mount();
     await click("assign-group-103");
-    await act(async () => find("assign-node-4")?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    await click("assign-node-4");
+    await press("Enter", "Enter");
     await flush();
 
     expect(saveCalls()[0].ops[0]).toMatchObject({ op: "set", sources: [{ kind: "group", id: 103 }], targets: [{ kind: "node", node_id: 4 }] });
-    expect(cursor()).toBe(103);
+    expect(cursor()).toBe(104);
 
     // 문서째: 그 문서의 묶음이 물려받는다 - 서버가 푼 값(via document)을 흐린 칩으로 그린다
     api.saveMappings.mockImplementationOnce(async (_bundleId: number, body: { revision: number }) => ({
@@ -701,6 +703,31 @@ describe("assign board - unchanged (N10)", () => {
     expect(find("assign-original-pane")?.style.display).not.toBe("none");
     await click("assign-tab-send");
     expect(isSelected("preview")).toBe("false");
+  });
+
+  it("a double-click on a row of either Tree opens the Preview tab and sends nothing", async () => {
+    const doubleClick = (target: Element | null | undefined) => act(async () => target?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    const isPreview = () => find("assign-tab-preview")?.getAttribute("aria-selected") === "true";
+    await mount();
+    await click("assign-group-103");
+    await click("assign-node-4");
+
+    await doubleClick(find("assign-node-4")?.querySelector(".tree-tx")); // To-be 섹션 - 전에는 바로 보냈다
+    await flush();
+    expect(isPreview()).toBe(true);
+    expect(find("assign-picked-node")?.textContent).toContain("Chapter 3"); // 고른 섹션은 그대로
+    expect(saveCalls()).toEqual([]);
+
+    await press("KeyS", "s");
+    await press("BracketRight", "]"); // 접어 둔 칸도 편다
+    await doubleClick(find("assign-group-102")?.querySelector(".tree-tx")); // As-is 묶음
+    expect(isPreview()).toBe(true);
+    expect(find("assign-panel")?.hasAttribute("data-folded")).toBe(false);
+
+    await press("KeyS", "s");
+    await doubleClick(find("assign-group-102-toggle")); // 줄 안의 단추를 두 번 누른 것은 그 단추의 일이다
+    expect(isPreview()).toBe(false);
+    expect(saveCalls()).toEqual([]);
   });
 
   it("shows the progress and each state filter once in the strip, the chip counting the groups it would show", async () => {

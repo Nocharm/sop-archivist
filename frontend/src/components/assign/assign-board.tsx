@@ -386,12 +386,10 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     setNodeKeysPick(rawPick);
   });
 
-  const handleSendNode = useLatestCallback((nodeId: number) => {
-    // 두 번 눌러 보냈다 - 클릭으로 보낸 것이라 커서는 그 자리에 둔다
-    setPickedNodeId(nodeId);
-    setPickedFor(pick.cursor);
-    setNodeKeysPick(rawPick);
-    send(sources, [{ kind: "node", node_id: nodeId }], "set");
+  // Tree의 줄을 두 번 눌렀다 - 첫 누르기가 고른 것을 Preview 탭에서 본다(D30: 두 번 눌러 보내기는 없다)
+  const handleOpenPreview = useLatestCallback(() => {
+    openTab("preview");
+    unfoldRight();
   });
 
   useKeyHandler((event) => {
@@ -554,6 +552,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               hasNode={pickedNodeId !== null}
               onGroupClick={handleGroupClick}
               onLineClick={handleLineClick}
+              onOpenPreview={handleOpenPreview}
               onToggleGroup={handleToggleGroup}
               onFoldGroup={handleFoldGroup}
               onFoldDocument={handleFoldAsisDocument}
@@ -575,9 +574,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               foldedNodes={foldedNodes}
               nDocuments={tobe.length}
               nSections={nodeIndex.size}
-              canWrite={canWrite}
               onPickNode={handlePickNode}
-              onSendNode={handleSendNode}
+              onOpenPreview={handleOpenPreview}
               onToggleNode={handleToggleNode}
               onFoldNode={handleFoldNode}
               onToggleDocument={handleToggleDocument}

@@ -48,7 +48,7 @@ export interface HelpOnlyKey {
 export const HELP_ONLY: readonly HelpOnlyKey[] = [
   { id: "range_click", press: "Shift + {click}", labelKey: "assign.key.rangeClick" },
   { id: "add_click", press: "Ctrl + {click}", labelKey: "assign.key.addClick" },
-  { id: "node_double", press: "{doubleClick}", labelKey: "assign.key.nodeDouble" },
+  { id: "row_double", press: "{doubleClick}", labelKey: "assign.key.rowDouble" },
 ];
 
 type KeyEventLike = Pick<KeyboardEvent, "key" | "code" | "shiftKey" | "ctrlKey" | "metaKey" | "altKey">;
@@ -85,6 +85,15 @@ export function hasKeyboardFocus(element: Element): boolean {
   } catch {
     return true;
   }
+}
+
+/**
+ * Tree 줄을 두 번 누른 것인가(사용자 결정 2026-12-05 D30: 한 번 누르기 = 고르기, 두 번 누르기 = Preview 탭 열기) - 줄 안의 단추(접기 · 칩 +n · ⋯)를
+ * 두 번 누른 것은 그 단추의 일이다. rowSelector는 그 Tree의 줄(.asg-group, .asg-line · .asg-node)
+ */
+export function isRowDoubleClick(target: EventTarget | null, rowSelector: string): boolean {
+  if (typeof Element === "undefined" || !(target instanceof Element)) return false;
+  return target.closest(rowSelector) !== null && target.closest("button, a, input") === null;
 }
 
 /** 글을 치는 자리인가 - 입력 칸에 포커스가 있으면 글쇠는 그 칸의 것이다 */

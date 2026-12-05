@@ -21,6 +21,7 @@ import { TreeDocHead, TreeGap, TreeLinesSwitch, TreePanelHead, TreeRow, TreeTogg
 import type { AsisDocument, AsisGroup, AsisLine, AsisTable, GroupState, ResolvedTarget, SourceRef } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
 import { listLineRows, type EditSubject } from "@/lib/asis-edit-model";
+import { isRowDoubleClick } from "@/lib/assign-keys";
 import {
   buildDocumentChip,
   buildGroupChips,
@@ -63,6 +64,8 @@ interface AsisTreeProps {
   hasNode: boolean;
   onGroupClick: (groupId: number, mods: ClickMods) => void;
   onLineClick: (groupId: number, lineId: number, mods: ClickMods) => void;
+  /** 묶음 줄 · 줄을 두 번 눌렀다 - Preview 탭을 연다(첫 누르기가 이미 골랐다) */
+  onOpenPreview: () => void;
   onToggleGroup: (groupId: number) => void;
   /** 아래 묶음 접기 · 펴기 */
   onFoldGroup: (groupId: number) => void;
@@ -119,7 +122,12 @@ export function AsisTree(props: AsisTreeProps) {
           }
         />
       </header>
-      <div className="asg-col-body" role="listbox" aria-multiselectable="true" aria-label={t("assign.asis.title")} tabIndex={0} data-testid="assign-asis-list" {...tip.handlers}>
+      <div className="asg-col-body" role="listbox" aria-multiselectable="true" aria-label={t("assign.asis.title")} tabIndex={0} data-testid="assign-asis-list"
+        {...tip.handlers}
+        onDoubleClick={(event) => {
+          if (isRowDoubleClick(event.target, ".asg-group, .asg-line")) props.onOpenPreview();
+        }}
+      >
         {items.length === 0 && (
           <EmptyState
             icon={Search}
