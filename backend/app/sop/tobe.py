@@ -22,7 +22,8 @@ from app.sop.errors import raise_rule
 from app.sop.icon_dictionary import load_icon_names
 from app.sop.icon_rules import name_tokens
 from app.sop.membership import ensure_active_account, ensure_known_roles, resolve_bundle_role
-from app.sop.models import Bundle, Document, TobeLine, TobeNode
+from app.sop.models import Block, Bundle, Document, Extraction, TobeLine, TobeNode
+from app.sop.tobe_places import PlaceBlock, PlaceLine, PlaceNode, build_node_places, read_place_titles
 from app.sop.tobe_tree import KIND_FIGURE, TreeDraft, build_section_text, format_node_label, list_section_nodes
 
 logger = logging.getLogger(__name__)
@@ -76,6 +77,18 @@ class TobeLinesOut(BaseModel):
     node_id: int
     lines: list[TobeLineOut]
     lang_fallback: bool  # 출력 언어 줄이 없어 다른 언어 줄로 대신했다(all_langs면 늘 false)
+
+
+class TobePlaceOut(BaseModel):
+    """마디 하나의 원본 자리 — 원본 보기가 칠할 블록의 xml_path들(문서 차례, 머리 블록을 찾았으면 맨 앞)."""
+
+    node_id: int
+    xml_paths: list[str]
+
+
+class TobePlacesOut(BaseModel):
+    document_id: int
+    places: list[TobePlaceOut]  # 나무 차례, 자리를 못 찾은 마디는 빠진다. As-is 문서면 빈 목록
 
 
 # --- 쓰기: 문서가 Ready가 되는 트랜잭션에서 ---
@@ -248,6 +261,46 @@ async def load_node_lines(session: AsyncSession, node: TobeNode, bundle: Bundle,
             )
             for line in lines
         ],
+    )
+
+
+async def load_tobe_places(session: AsyncSession, document: Document, bundle: Bundle) -> TobePlacesOut:
+    """To-be 문서의 마디마다 원본 자리(U7 · 장부 A4) — 읽을 때 셈하고 저장하지 않는다(tobe_places.build_node_places).
+    질의는 마디 · 줄 · 마지막 추출의 블록 셋이다. 블록 글은 머리 블록을 찾는 데만 쓰고 응답에 싣지 않는다."""
+    nodes = [
+        PlaceNode(row.id, row.parent_id, row.is_section, row.level, read_place_titles({"ko": row.title_ko, "en": row.title_en}, row.label))
+        for row in await session.execute(
+            select(
+                TobeNode.id, TobeNode.parent_id, TobeNode.is_section, TobeNode.level, TobeNode.title_ko, TobeNode.title_en,
+                TobeNode.label,
+            )
+            .where(TobeNode.document_id == document.id)
+            .order_by(TobeNode.order_index)
+        )
+    ]
+    if not nodes:
+        return TobePlacesOut(document_id=document.id, places=[])
+    lines = [
+        PlaceLine(row.node_id, row.lang, row.order_index, row.block_seq)
+        for row in await session.execute(
+            select(TobeLine.node_id, TobeLine.lang, TobeLine.order_index, TobeLine.block_seq)
+            .join(TobeNode, TobeNode.id == TobeLine.node_id)
+            .where(TobeNode.document_id == document.id)
+        )
+    ]
+    extraction_id = await session.scalar(
+        select(Extraction.id).where(Extraction.document_id == document.id).order_by(Extraction.id.desc()).limit(1)
+    )
+    blocks = [
+        PlaceBlock(row.seq, row.part, row.text, row.xml_path)
+        for row in await session.execute(
+            select(Block.seq, Block.part, Block.text, Block.xml_path).where(Block.extraction_id == extraction_id)
+        )
+    ]
+    found = build_node_places(nodes, lines, blocks, bundle.output_lang)
+    return TobePlacesOut(
+        document_id=document.id,
+        places=[TobePlaceOut(node_id=node.id, xml_paths=found[node.id]) for node in nodes if node.id in found],
     )
 
 

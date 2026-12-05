@@ -123,6 +123,12 @@ export interface TobeNodeLines {
   lang_fallback: boolean;
 }
 
+/** To-be 문서의 마디마다 원본 자리(U7) - 서버가 읽을 때 셈한 블록 xml_path들(문서 차례, 머리 블록을 찾았으면 맨 앞). 자리가 없는 마디는 빠진다 */
+export interface TobePlaces {
+  document_id: number;
+  places: { node_id: number; xml_paths: string[] }[];
+}
+
 // --- 매핑 (5절) ---
 
 export const SOURCE_KINDS = ["document", "group", "line"] as const;
@@ -307,6 +313,11 @@ export function getBundleTobe(bundleId: number, signal?: AbortSignal): Promise<{
 
 export function getTobeNodeLines(nodeId: number, signal?: AbortSignal): Promise<TobeNodeLines> {
   return apiFetch<TobeNodeLines>(`/tobe-nodes/${nodeId}/lines`, { signal });
+}
+
+/** Preview의 To-be 판이 원본을 그리기 전에 문서마다 한 번 - 같은 문서는 다시 받지 않는다(lib/use-tobe-places.ts) */
+export function getTobePlaces(documentId: number, signal?: AbortSignal): Promise<TobePlaces> {
+  return apiFetch<TobePlaces>(`/documents/${documentId}/tobe-places`, { signal });
 }
 
 export function getBundleMappings(bundleId: number, signal?: AbortSignal): Promise<Mappings> {

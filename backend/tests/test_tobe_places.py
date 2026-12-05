@@ -1,0 +1,177 @@
+"""To-be 마디의 원본 자리(U7 · 장부 A4) — 읽을 때 셈한다(스키마 없음). 머리 블록 찾기 · 출력 언어 반쪽 · 표 안 단계 · 구성원만."""
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.sop import ingest
+from app.sop.extract import worker
+from app.sop.extract.types import ExtractLimits
+from app.sop.models import Block, Extraction
+from app.sop.tobe_places import PlaceBlock, PlaceLine, PlaceNode, build_node_places, read_place_titles
+from scripts.synthetic_tobe import TOBE_SOP_FILE_NAME, TOBE_WI_FILE_NAME, build_tobe_sop, build_tobe_wi
+from tests.access_helpers import add_grant, run_in_session
+from tests.sop_helpers import ADMIN, OUTSIDER, OWNER, create_bundle
+
+DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+def _node(node_id: int, parent: int | None = None, *, section: bool = True, level: str = "step", titles: tuple[str, ...] = ()) -> PlaceNode:
+    return PlaceNode(node_id, parent, section, level, titles)
+
+
+def _block(seq: int, text: str, part: str = "body") -> PlaceBlock:
+    return PlaceBlock(seq, part, text, f"document/body/p[{seq + 1}]")
+
+
+# --- 셈(순수) ---
+
+
+def test_a_section_takes_its_heading_block_first_then_its_lines_in_document_order() -> None:
+    # 1.1 머리 문단(줄이 아니다) → 1.1 글 둘 → 줄 마디 A의 글(섹션이 아니라 1.1의 글에 든다) → 1.2 머리 → 1.2 글
+    nodes = [_node(1, titles=read_place_titles({"ko": "", "en": "Check the level"}, "1.1")), _node(2, 1, section=False, level="line"),
+             _node(3, titles=("Zero the balance",))]
+    lines = [PlaceLine(1, "en", 0, 1), PlaceLine(1, "en", 1, 2), PlaceLine(2, "en", 2, 3), PlaceLine(3, "en", 3, 5)]
+    blocks = [_block(0, "1.1. Check the level"), _block(1, "Look at the bubble."), _block(2, "It must be inside."),
+              _block(3, "Turn the feet."), _block(4, "1.2. Zero the balance"), _block(5, "Press zero.")]
+
+    places = build_node_places(nodes, lines, blocks, "en")
+
+    assert places[1] == ["document/body/p[1]", "document/body/p[2]", "document/body/p[3]", "document/body/p[4]"]
+    assert places[2] == ["document/body/p[4]"]  # 줄 마디 A는 제목이 없어 머리를 찾지 않는다
+    assert places[3] == ["document/body/p[5]", "document/body/p[6]"]
+
+
+def test_the_heading_search_stops_at_a_line_of_the_node_before_and_at_another_part() -> None:
+    nodes = [_node(1, titles=("Purpose",)), _node(2, titles=("Purpose",))]
+    # 2의 첫 줄 바로 앞이 1의 줄이다 - 그 앞의 "Purpose" 머리는 1의 것이라 2의 머리로 잡지 않는다
+    lines = [PlaceLine(1, "en", 0, 1), PlaceLine(2, "en", 1, 2), PlaceLine(1, "en", 2, 4)]
+    blocks = [_block(0, "1. Purpose"), _block(1, "Body one."), _block(2, "Body two."), _block(3, "Purpose", part="header"), _block(4, "Body three.")]
+
+    places = build_node_places(nodes, lines, blocks, "en")
+
+    assert places[2] == ["document/body/p[3]"]
+    assert places[1] == ["document/body/p[1]", "document/body/p[2]", "document/body/p[5]"]
+
+
+def test_lines_of_the_output_language_win_and_the_other_half_fills_in() -> None:
+    nodes = [_node(1, titles=("목적", "Purpose")), _node(2, titles=("범위", "Scope"))]
+    lines = [PlaceLine(1, "en", 0, 1), PlaceLine(2, "en", 1, 3), PlaceLine(1, "ko", 2, 5)]
+    blocks = [_block(0, "1. Purpose"), _block(1, "Weigh."), _block(2, "2. Scope"), _block(3, "Plant A."), _block(4, "1. 목적"), _block(5, "잰다.")]
+
+    places = build_node_places(nodes, lines, blocks, "ko")
+
+    assert places[1] == ["document/body/p[5]", "document/body/p[6]"]  # 국문 반쪽
+    assert places[2] == ["document/body/p[3]", "document/body/p[4]"]  # 국문 줄이 없는 마디는 영문 반쪽으로 대신
+
+
+def test_a_node_without_its_own_text_points_at_its_heading_or_the_first_line_below() -> None:
+    # 단계만 든 Chapter(섹션이 아니고 제 줄이 없다)와 제목뿐인 조항, 그리고 머리를 못 찾는 Chapter
+    nodes = [_node(1, section=False, level="chapter", titles=("Preparation", "Chapter 1")), _node(2, 1, titles=("Level",)),
+             _node(3, section=False, level="chapter", titles=("Cleanup",)), _node(4, 3, titles=("Wipe",))]
+    lines = [PlaceLine(2, "en", 0, 2), PlaceLine(4, "en", 1, 5)]
+    blocks = [_block(0, "Chapter 1. Preparation"), _block(1, "1.1. Level"), _block(2, "Look."), _block(3, "Chapter 2."), _block(4, "2.1. Wipe"),
+              _block(5, "Wipe the pan.")]
+
+    places = build_node_places(nodes, lines, blocks, "en")
+
+    assert places[1] == ["document/body/p[1]"]  # 머리 블록 하나
+    assert places[3] == ["document/body/p[6]"]  # 머리를 못 찾으면 아래 첫 줄
+    assert places[2] == ["document/body/p[2]", "document/body/p[3]"]
+
+
+def test_parts_and_nodes_without_any_line_have_no_heading_search_and_drop_out() -> None:
+    nodes = [_node(1, level="part", titles=("Document Information",)), _node(2, titles=("Empty",))]
+    lines = [PlaceLine(1, "ko", 0, 1)]
+    blocks = [_block(0, "Document Information"), _block(1, "Governing SOP")]
+
+    assert build_node_places(nodes, lines, blocks, "en") == {1: ["document/body/p[2]"]}
+
+
+# --- API ---
+
+
+@pytest.fixture(autouse=True)
+def permissions(
+    clean_bundles: None, clean_directory: None, enforce: None, demo_access: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.settings.settings.app_sysadmins", "dev.admin")
+    add_grant("user", "qa.member", permission="bundle.create")
+
+
+@pytest.fixture(autouse=True)
+def inline_extract(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def run_inline(data: bytes, file_format: str, limits: ExtractLimits, **_: object) -> worker.WorkerResult:
+        return worker.run_extraction(data, file_format, limits)
+
+    monkeypatch.setattr(ingest, "extract_in_subprocess", run_inline)
+
+
+def _upload(client: TestClient, bundle_id: int, data: bytes, name: str, side: str = "tobe") -> dict:
+    response = client.post(
+        f"/api/bundles/{bundle_id}/documents", data={"side": side}, files={"file": (name, data, DOCX_TYPE)}, headers=OWNER
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["document"]
+
+
+def _read_places(client: TestClient, bundle_id: int, document_id: int) -> dict[str, list[str]]:
+    """마디 경로 → 칠할 자리의 블록 글(자리를 DB의 블록과 짝지어 읽는다)."""
+    response = client.get(f"/api/documents/{document_id}/tobe-places", headers=OWNER)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["document_id"] == document_id
+    paths = {node["id"]: node["path"] for node in client.get(f"/api/bundles/{bundle_id}/tobe", headers=OWNER).json()["documents"][0]["nodes"]}
+
+    async def _load(session: AsyncSession) -> dict[str, str]:
+        extraction_id = await session.scalar(select(Extraction.id).where(Extraction.document_id == document_id))
+        return dict((await session.execute(select(Block.xml_path, Block.text).where(Block.extraction_id == extraction_id))).tuples().all())
+
+    text_of = run_in_session(_load)
+    return {paths[place["node_id"]]: [text_of[path] for path in place["xml_paths"]] for place in body["places"]}
+
+
+def test_wi_steps_inside_tables_start_at_their_heading_cell_in_the_output_half(client: TestClient) -> None:
+    korean, english = create_bundle(client, "SYNTHETIC ko"), create_bundle(client, "SYNTHETIC en", output_lang="en")
+    ko_doc = _upload(client, korean["id"], build_tobe_wi(), TOBE_WI_FILE_NAME)
+    en_doc = _upload(client, english["id"], build_tobe_wi(), TOBE_WI_FILE_NAME)
+
+    ko = _read_places(client, korean["id"], ko_doc["id"])
+    en = _read_places(client, english["id"], en_doc["id"])
+
+    assert ko["ch1/1.1"][:2] == ["1.1. 저울 수평 확인", "Instrument X의 수평계를 본다."]
+    assert en["ch1/1.1"][:2] == ["1.1. Check the balance level", "Look at the level indicator of Instrument X."]
+    # 단계의 글은 줄 마디(A · A-1 · B)까지 — 다른 섹션(1.2)은 빼고
+    assert len(ko["ch1/1.1"]) == 5 and "1.2. 영점 맞추기" not in ko["ch1/1.1"]
+    assert en["ch3"][0] == "Chapter 3."  # 제목이 목차에서 온 Chapter는 라벨로 머리를 찾는다
+    assert en["ch1/1.1/A/A-1"] == ["A-1", "Tell the supervisor if the bubble does not move."]
+    response = client.get(f"/api/documents/{en_doc['id']}/tobe-places", headers=OWNER).json()
+    step = next(place for place in response["places"] if place["xml_paths"][0].startswith("document/body/tbl["))
+    assert "/tc[" in step["xml_paths"][0]  # 표 안 단계는 칸 자리다
+
+
+def test_sop_clauses_follow_the_output_language_of_two_halves(client: TestClient) -> None:
+    korean, english = create_bundle(client, "SYNTHETIC ko"), create_bundle(client, "SYNTHETIC en", output_lang="en")
+    ko_doc = _upload(client, korean["id"], build_tobe_sop(), TOBE_SOP_FILE_NAME)
+    en_doc = _upload(client, english["id"], build_tobe_sop(), TOBE_SOP_FILE_NAME)
+
+    ko = _read_places(client, korean["id"], ko_doc["id"])
+    en = _read_places(client, english["id"], en_doc["id"])
+
+    assert (ko["6.1"], en["6.1"]) == (["6.1. 절차 1", "무게를 재기 전에 저울을 준비한다."], ["6.1. Procedure 1", "Prepare the balance before weighing."])
+    assert en["7"] == ["7. Document Relationships"]  # 제목뿐인 조항은 머리 문단 하나
+
+
+def test_places_open_to_members_only_and_an_asis_document_has_none(client: TestClient) -> None:
+    bundle = create_bundle(client)
+    tobe = _upload(client, bundle["id"], build_tobe_wi(), TOBE_WI_FILE_NAME)
+    asis = _upload(client, bundle["id"], build_tobe_wi(), TOBE_WI_FILE_NAME, side="asis")
+
+    outsider = client.get(f"/api/documents/{tobe['id']}/tobe-places", headers=OUTSIDER)
+    admin = client.get(f"/api/documents/{tobe['id']}/tobe-places", headers=ADMIN)
+    as_is = client.get(f"/api/documents/{asis['id']}/tobe-places", headers=OWNER)
+
+    assert (outsider.status_code, outsider.json()["detail"]["code"]) == (404, "document_not_found")
+    assert admin.status_code == 404  # 원문 자리라 묶음을 고치지 않는 관리자에게는 열지 않는다(원본 파일과 같다)
+    assert as_is.json() == {"document_id": asis["id"], "places": []}
