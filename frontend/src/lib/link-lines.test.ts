@@ -144,9 +144,18 @@ describe("planLinkPaint", () => {
     expect([paint.up, paint.down]).toEqual([2, 1]);
   });
 
-  it("points the arrows at the nearest end on that side, and counts an end not drawn yet (further down the list) as below", () => {
+  it("points the arrows at the nearest sent section on that side, and counts an end not drawn yet (further down the list) as below", () => {
     const paint = planLinkPaint(ends.slice(0, 4), measure([[7, 200]], [["n3", -400], ["n10", null], ["n6", 900], ["n2", 10]]));
-    expect([paint.up, paint.down, paint.upKey, paint.downKey]).toEqual([2, 2, "n2", "n6"]);
+    expect([paint.up, paint.down, paint.upKey, paint.downKey]).toEqual([2, 2, "n3", "n10"]);
+  });
+
+  it("points at the nearest suggestion when no sent section is on that side", () => {
+    const suggestions: LinkEnd[] = [
+      { kind: "sug", groupId: 7, anchor: { kind: "node", id: 6 } },
+      { kind: "sug", groupId: 7, anchor: { kind: "node", id: 2 } },
+    ];
+    const paint = planLinkPaint(suggestions, measure([[7, 200]], [["n6", -300], ["n2", -20]]));
+    expect([paint.up, paint.upKey, paint.downKey]).toEqual([2, "n2", null]);
   });
 
   it("draws and counts nothing from a cursor row that is off screen, and does not count hover lines", () => {

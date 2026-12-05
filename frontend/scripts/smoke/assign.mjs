@@ -565,9 +565,10 @@ export async function run() {
           await scrollTobeToEnd();
           await wait(page, "assign-links-up");
           check("an end scrolled away shows as ↑ n on the band instead of a line", Number(await page.locator('[data-testid="assign-links-up"]').getAttribute("data-count")) >= 1 && (await lines("to").count()) === 0);
+          // ↑는 그쪽의 보낸 곳(1.1)을 먼저 굴려 온다 - 다시 그어진 선이 보낸 곳의 실선인지 본다
           await page.locator('[data-testid="assign-links-up"]').click();
-          await page.waitForFunction(() => document.querySelectorAll('[data-testid="assign-links"] path').length > 0, null, { timeout: T });
-          check("↑ scrolls the To-be Tree that way and the line is drawn again", true);
+          await waitLine("to");
+          check("↑ rolls the sent section back and its solid line is drawn again", (await lines("to").count()) === 1);
           await takeShot("assign-link-lines.png");
 
           // 커서를 옮기면 To-be Tree가 보낸 곳으로 굴러간다(K로 7.1에 돌아온다)

@@ -203,7 +203,7 @@ export interface LinkPaint {
   /** 화면 밖 끝의 수 - 호버 선은 세지 않는다(시안 drawLinks) */
   up: number;
   down: number;
-  /** ↑ · ↓를 누르면 굴러 갈 끝 - 그쪽에서 가장 가까운 것 */
+  /** ↑ · ↓를 누르면 굴러 갈 끝 - 그쪽의 보낸 곳 가운데 가장 가까운 것, 보낸 곳이 없으면 추천 가운데 가장 가까운 것 */
   upKey: string | null;
   downKey: string | null;
 }
@@ -217,8 +217,12 @@ function isInBand(y: number, band: Band): "in" | "up" | "down" {
 /** D13: 두 끝이 모두 화면 안일 때만 긋고, 밖으로 간 To-be 끝은 ↑ n · ↓ n으로 센다. 나가는 As-is 줄이 밖이면 긋지도 세지도 않는다 */
 export function planLinkPaint(ends: readonly LinkEnd[], measure: LinkMeasure): LinkPaint {
   const paint: LinkPaint = { lines: [], up: 0, down: 0, upKey: null, downKey: null };
-  let upY = -Infinity;
-  let downY = Infinity;
+  // 쪽마다 · 종류마다 가장 가까운 끝 - 위는 y가 가장 큰 것, 아래는 가장 작은 것(그리지 않은 끝은 맨 아래)
+  const nearest: Record<"up" | "down", Partial<Record<"to" | "sug", { y: number; key: string }>>> = { up: {}, down: {} };
+  const keep = (side: "up" | "down", kind: "to" | "sug", y: number, key: string) => {
+    const held = nearest[side][kind];
+    if (held === undefined || (side === "up" ? y > held.y : y < held.y)) nearest[side][kind] = { y, key };
+  };
   for (const end of ends) {
     const y1 = measure.origins.get(end.groupId) ?? null;
     if (y1 === null || isInBand(y1, measure.asis) !== "in") continue;
@@ -232,13 +236,14 @@ export function planLinkPaint(ends: readonly LinkEnd[], measure: LinkMeasure): L
     if (end.kind === "hov") continue;
     if (where === "up") {
       paint.up += 1;
-      if (y2 !== null && y2 > upY) [upY, paint.upKey] = [y2, key];
+      keep("up", end.kind, y2 ?? -Infinity, key);
     } else {
       paint.down += 1;
-      const y = y2 ?? Infinity;
-      if (paint.downKey === null || y < downY) [downY, paint.downKey] = [y, key];
+      keep("down", end.kind, y2 ?? Infinity, key);
     }
   }
+  paint.upKey = (nearest.up.to ?? nearest.up.sug)?.key ?? null;
+  paint.downKey = (nearest.down.to ?? nearest.down.sug)?.key ?? null;
   return paint;
 }
 
