@@ -1,4 +1,4 @@
-// Assign 단계의 본문 - 진행 띠 아래 세 칸: 왼쪽 As-is 나무 · 가운데 고르기 판 · 오른쪽 To-be 나무(좁으면 가운데 판이 왼쪽 칸 아래로 간다).
+// Assign 단계의 본문 - 진행 띠 아래 배치 B(사용자 결정 2026-12-05 D10): [찾기 줄 + As-is Tree │ 선 띠 │ To-be Tree] [경계] [오른쪽 칸](components/assign/assign-columns.tsx).
 // 첫 그림은 세 읽기(/asis · /tobe · /mappings)를 나란히 받고, 섹션 추천은 고른 묶음이 든 100개 덩이를 따로 묻는다(lib/use-recommendations.ts). 물려받은 칩 · Split · 진행 수는 서버가 푼 값을 그리고(G15), 사람이 고른
 // 것만 응답 전에 먼저 보인다: 보낸 대상의 칩과 커서 이동(K2). 쓰기는 한 줄로 서서 나가고(lib/use-assign-queue.ts), 다른 사람이 먼저 고쳤으면
 // 다시 읽은 뒤 이어 보낸다(K1). 글쇠는 표 하나(lib/assign-keys.ts)가 정한다. As-is 손질(묶음 우회 도구 · 줄 다듬기 · 표 읽기)은 왼쪽 칸 메뉴에서
@@ -8,11 +8,11 @@
 
 import { Files } from "lucide-react";
 import { Activity, useMemo, useState } from "react";
-import { flushSync } from "react-dom";
 
 import { useAsisEdit } from "@/components/assign/asis-edit-tools";
 import { AsisNotice } from "@/components/assign/asis-notice";
 import { AsisTree } from "@/components/assign/asis-tree";
+import { AssignColumns } from "@/components/assign/assign-columns";
 import { AssignHelp } from "@/components/assign/assign-help";
 import { PickPanel, type PanelSubject } from "@/components/assign/pick-panel";
 import { AxisNotice } from "@/components/assign/axis-notice";
@@ -21,6 +21,7 @@ import { OriginalPane } from "@/components/assign/original-pane";
 import { ProgressStrip } from "@/components/assign/progress-strip";
 import type { SourceAction } from "@/components/assign/source-menu";
 import { TobeTree } from "@/components/assign/tobe-tree";
+import { TreeSearchBar } from "@/components/assign/tree-search-bar";
 import { UnchangedBox } from "@/components/assign/unchanged-box";
 import { IconBoard } from "@/components/icons/icon-board";
 import { Modal } from "@/components/modal";
@@ -95,12 +96,6 @@ const NO_IDS: ReadonlySet<number> = new Set();
 /** 글쇠로 옮긴 묶음 - 이미 보이면 그대로 둔다 */
 function scrollToGroup(groupId: number): ScrollTarget {
   return { selector: `[data-testid="assign-group-${groupId}"]`, block: "nearest" };
-}
-
-/** 원본 칸이 To-be 나무 자리를 차지하고 있는가 - 좁은 창(1180px 아래)에서 열어 두면 나무가 그려지지 않는다(styles/assign.css). 넓은 창의 아래 시트에서는 아니다 */
-function isTreeCovered(): boolean {
-  const tree = document.querySelector('[data-testid="assign-tobe"]');
-  return tree !== null && getComputedStyle(tree).display === "none";
 }
 
 function toggleId(set: ReadonlySet<number>, id: number): Set<number> {
@@ -252,20 +247,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     setOriginal((prev) => ({ mounted: true, open: !prev.open }));
   }
 
-  /**
-   * 나무가 필요한 일(찾기 · 섹션을 골라야 하는 보내기) 앞에서 - 원본 칸이 나무 자리를 차지하고 있으면 닫아 나무를 돌려놓는다.
-   * now면 그 자리에서 그린다(돌아온 찾기 칸에 바로 초점을 줄 때). 넓은 창의 아래 시트는 나무를 가리지 않으니 그대로 둔다
-   */
-  function revealTree(now = false) {
-    if (!original.open || !isTreeCovered()) return;
-    const close = () => setOriginal({ mounted: true, open: false });
-    if (now) flushSync(close);
-    else close();
-  }
-
-  /** 보낼 섹션이 없다 - 알리고, 나무가 가려져 있으면 고를 수 있게 돌려놓는다 */
+  /** 보낼 섹션이 없다 - 알린다(두 Tree는 어느 폭에서도 가려지지 않는다) */
   function askForNode() {
-    revealTree();
     showToast(t("assign.needNode"), "info");
   }
 
@@ -474,8 +457,6 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         goNextUnassigned(pick.cursor);
         break;
       case "find":
-        // 좁은 창에서 원본이 나무 자리에 서 있으면 찾기 칸이 그려지지 않아 초점이 가지 않는다 - 먼저 닫는다
-        revealTree(true);
         document.querySelector<HTMLInputElement>('[data-testid="assign-tobe-search"]')?.focus();
         break;
       case "original":
@@ -530,109 +511,116 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
           </>
         }
       />
-      <div className="asg-cols" data-original={original.open ? "" : undefined}>
-        <AsisTree
-          plan={asisPlan}
-          total={entries.length}
-          nDocuments={asis.length}
-          noSummary={noSummaryGroups}
-          groups={view.groups}
-          documentTargets={view.documents}
-          documentProgress={documentProgress}
-          nodeIndex={nodeIndex}
-          pending={pending}
-          pick={pick}
-          openGroups={openGroups}
-          filter={filter}
-          query={asisQuery}
-          canWrite={canWrite}
-          hasNode={pickedNodeId !== null}
-          onFilter={setFilter}
-          onQuery={setAsisQuery}
-          onGroupClick={handleGroupClick}
-          onLineClick={handleLineClick}
-          onToggleGroup={handleToggleGroup}
-          onFoldGroup={handleFoldGroup}
-          onFoldDocument={handleFoldAsisDocument}
-          onMenuAction={handleMenuAction}
-          withHidden={asisEdit.withHidden}
-          onWithHidden={asisEdit.setWithHidden}
-          renderEditItems={canWrite ? edit.renderMenuItems : undefined}
-          onBreak={handleBreak}
-        />
-        <PickPanel
-          subject={subject}
-          nodeIndex={nodeIndex}
-          tobeDocuments={tobe}
-          tobeFilter={tobeFilter}
-          pickedNodeId={pickedNodeId}
-          canAlso={pickAlsoTarget(pickedNodeId, pickedForSubject) !== null}
-          candidates={candidates}
-          recommendFailed={recommendations.failed}
-          recommendLoading={recommendations.isLoading}
-          enterOnFirst={!pickedForSubject}
-          deletedHint={headEntry !== undefined && recommendations.deletedHints.has(headEntry.group.id)}
-          aiPending={recommendations.aiState === "pending"}
-          onDeletedHint={() => send(sources, [{ kind: "deleted" }], "set", "ai")}
-          bundleJustification={bundle?.default_justification ?? ""}
-          extraDraft={extraDraft}
-          phrases={phrases.data?.phrases ?? []}
-          canWrite={canWrite}
-          originalOpen={original.open}
-          onToggleOriginal={toggleOriginal}
-          onTobeFilter={setTobeFilter}
-          onExtraDraft={setExtraDraft}
-          onAssign={() => assign("set", false)}
-          onAlso={() => assign("add", false)}
-          onDeleted={() => send(sources, [{ kind: "deleted" }], "set")}
-          onNa={() => send(sources, [{ kind: "na" }], "set")}
-          onClear={() => {
-            if (sources.length === 0) showToast(t("assign.needSource"), "info");
-            else enqueue(buildClearCommand(sources));
-          }}
-          onPickCandidate={(candidate) => assign("set", false, candidate)}
-          onRemoveTarget={(mappingId) => {
-            if (singleSource !== null) enqueue(buildRemoveTargetCommand(singleSource, view.rowsBySource.get(getSourceKey(singleSource)) ?? [], mappingId));
-          }}
-          onEditExtra={(mappingId, text) => enqueue(buildEditExtraCommand(mappingId, text))}
-          renderTargetExtra={(row) => (
-            <UnchangedBox
-              bundleId={bundleId}
-              row={row}
-              revision={view.revision}
+      <AssignColumns
+        hasSheet={original.open}
+        trees={
+          <div className="asg-trees">
+            <TreeSearchBar asisQuery={asisQuery} tobeQuery={tobeQuery} onAsisQuery={setAsisQuery} onTobeQuery={setTobeQuery} />
+            <AsisTree
+              plan={asisPlan}
+              total={entries.length}
+              nDocuments={asis.length}
+              noSummary={noSummaryGroups}
+              groups={view.groups}
+              documentTargets={view.documents}
+              documentProgress={documentProgress}
+              nodeIndex={nodeIndex}
+              pending={pending}
+              pick={pick}
+              openGroups={openGroups}
+              filter={filter}
+              query={asisQuery}
               canWrite={canWrite}
-              onOverride={(mappingId, override) => enqueue(buildOverrideCommand(mappingId, override))}
-              onEditSummary={(mappingId, text) => enqueue(buildEditSummaryCommand(mappingId, text))}
+              hasNode={pickedNodeId !== null}
+              onFilter={setFilter}
+              onGroupClick={handleGroupClick}
+              onLineClick={handleLineClick}
+              onToggleGroup={handleToggleGroup}
+              onFoldGroup={handleFoldGroup}
+              onFoldDocument={handleFoldAsisDocument}
+              onMenuAction={handleMenuAction}
+              withHidden={asisEdit.withHidden}
+              onWithHidden={asisEdit.setWithHidden}
+              renderEditItems={canWrite ? edit.renderMenuItems : undefined}
+              onBreak={handleBreak}
             />
-          )}
-          footer={<AssignHelp />}
-        />
-        <TobeTree
-          rows={tobeRows}
-          hasDocuments={tobe.length > 0}
-          query={tobeQuery}
-          resetKey={`${tobeFilter.join(",")}|${tobeQuery}`}
-          counts={nodeCounts}
-          pickedNodeId={pickedNodeId}
-          focusDocumentId={startView.tobeDocumentId}
-          openNodes={openNodes}
-          foldedNodes={foldedNodes}
-          nDocuments={tobe.length}
-          nSections={nodeIndex.size}
-          canWrite={canWrite}
-          onQuery={setTobeQuery}
-          onPickNode={handlePickNode}
-          onSendNode={handleSendNode}
-          onToggleNode={handleToggleNode}
-          onFoldNode={handleFoldNode}
-          onToggleDocument={handleToggleDocument}
-        />
+            <span className="asg-gut" aria-hidden />
+            <TobeTree
+              rows={tobeRows}
+              hasDocuments={tobe.length > 0}
+              resetKey={`${tobeFilter.join(",")}|${tobeQuery}`}
+              counts={nodeCounts}
+              pickedNodeId={pickedNodeId}
+              focusDocumentId={startView.tobeDocumentId}
+              openNodes={openNodes}
+              foldedNodes={foldedNodes}
+              nDocuments={tobe.length}
+              nSections={nodeIndex.size}
+              canWrite={canWrite}
+              onPickNode={handlePickNode}
+              onSendNode={handleSendNode}
+              onToggleNode={handleToggleNode}
+              onFoldNode={handleFoldNode}
+              onToggleDocument={handleToggleDocument}
+            />
+          </div>
+        }
+        right={
+          <PickPanel
+            subject={subject}
+            nodeIndex={nodeIndex}
+            tobeDocuments={tobe}
+            tobeFilter={tobeFilter}
+            pickedNodeId={pickedNodeId}
+            canAlso={pickAlsoTarget(pickedNodeId, pickedForSubject) !== null}
+            candidates={candidates}
+            recommendFailed={recommendations.failed}
+            recommendLoading={recommendations.isLoading}
+            enterOnFirst={!pickedForSubject}
+            deletedHint={headEntry !== undefined && recommendations.deletedHints.has(headEntry.group.id)}
+            aiPending={recommendations.aiState === "pending"}
+            onDeletedHint={() => send(sources, [{ kind: "deleted" }], "set", "ai")}
+            bundleJustification={bundle?.default_justification ?? ""}
+            extraDraft={extraDraft}
+            phrases={phrases.data?.phrases ?? []}
+            canWrite={canWrite}
+            originalOpen={original.open}
+            onToggleOriginal={toggleOriginal}
+            onTobeFilter={setTobeFilter}
+            onExtraDraft={setExtraDraft}
+            onAssign={() => assign("set", false)}
+            onAlso={() => assign("add", false)}
+            onDeleted={() => send(sources, [{ kind: "deleted" }], "set")}
+            onNa={() => send(sources, [{ kind: "na" }], "set")}
+            onClear={() => {
+              if (sources.length === 0) showToast(t("assign.needSource"), "info");
+              else enqueue(buildClearCommand(sources));
+            }}
+            onPickCandidate={(candidate) => assign("set", false, candidate)}
+            onRemoveTarget={(mappingId) => {
+              if (singleSource !== null) enqueue(buildRemoveTargetCommand(singleSource, view.rowsBySource.get(getSourceKey(singleSource)) ?? [], mappingId));
+            }}
+            onEditExtra={(mappingId, text) => enqueue(buildEditExtraCommand(mappingId, text))}
+            renderTargetExtra={(row) => (
+              <UnchangedBox
+                bundleId={bundleId}
+                row={row}
+                revision={view.revision}
+                canWrite={canWrite}
+                onOverride={(mappingId, override) => enqueue(buildOverrideCommand(mappingId, override))}
+                onEditSummary={(mappingId, text) => enqueue(buildEditSummaryCommand(mappingId, text))}
+              />
+            )}
+            footer={<AssignHelp />}
+          />
+        }
+      >
         {original.mounted && (
           <Activity mode={original.open ? "visible" : "hidden"}>
             <OriginalPane subject={originalSubject} repeating={repeating} onClose={toggleOriginal} />
           </Activity>
         )}
-      </div>
+      </AssignColumns>
       {edit.dialogs}
       {iconsChanged !== null && bundle && (
         <Modal

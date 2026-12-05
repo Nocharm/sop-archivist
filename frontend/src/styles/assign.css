@@ -1,4 +1,4 @@
-/* 배정 화면(Assign) - 진행 띠 아래 세 칸. 칸마다 따로 굴리므로 화면 틀이 남은 높이를 채운다. 값은 tokens.css만 쓴다.
+/* 배정 화면(Assign) - 진행 띠 아래 두 Tree와 오른쪽 칸(배치 B). 칸마다 따로 굴리므로 화면 틀이 남은 높이를 채운다. 값은 tokens.css만 쓴다.
    클래스는 asg- 접두다(components.css에 남은 옛 assign-* 규칙과 섞이지 않게). */
 
 @layer components {
@@ -18,33 +18,35 @@
   .asg-stat[data-kind="partial"] { box-shadow: inset 0 -2px 0 var(--warn-ink); }
   .asg-halted { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-cap); color: var(--danger-ink); }
 
-  .asg-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr) minmax(0, 1fr); grid-template-areas: "asis panel tobe"; min-height: 0; }
-  .asg-cols > [data-testid="assign-asis"] { grid-area: asis; }
-  .asg-cols > .asg-panel { grid-area: panel; }
-  .asg-cols > [data-testid="assign-tobe"] { grid-area: tobe; border-right: 0; }
-  /* 좁으면 가운데 판이 왼쪽 칸 아래로 간다 - 두 나무는 나란히 남는다 */
-  @container (max-width: 1180px) {
-    .asg-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1.1fr) minmax(0, 1fr); grid-template-areas: "asis tobe" "panel tobe"; }
-    .asg-cols > .asg-panel { border-top: 1px solid var(--line-2); }
-  }
+  /* ---- 배치 B(사용자 결정 2026-12-05 D10): [Trees] [경계 7px] [오른쪽 칸]. 두 Tree와 오른쪽 칸은 어느 폭에서도 나란하다(1080px이 최소 - lib/width-stage.ts) ----
+     오른쪽 칸의 폭은 기본이 비율이고, 경계를 끌어 정했으면(data-sized, --asg-right-w - lib/assign-layout.ts 360~720px) 그 값이되 Trees의 최소 폭을 넘지 못한다 */
+  .asg-cols { --asg-trees-min: 640px; --asg-right-min: 360px; --asg-gut: 38px; display: grid; grid-template-columns: minmax(var(--asg-trees-min), 2.1fr) 7px minmax(var(--asg-right-min), 1fr); min-width: 0; min-height: 0; }
+  .asg-cols[data-sized] { grid-template-columns: minmax(var(--asg-trees-min), 1fr) 7px clamp(var(--asg-right-min), var(--asg-right-w), max(var(--asg-right-min), calc(100% - var(--asg-trees-min) - 7px))); }
 
-  /* 원본 칸(components/assign/original-pane.tsx) - 넓으면 세 칸 아래 시트(세 칸의 폭은 그대로, 종이는 제 폭으로 가운데), 좁으면 To-be 나무 자리에 선다
-     (나무는 숨고, 가운데 판의 추천으로는 그대로 보낸다). 닫힌 칸은 <Activity>가 숨겨 칸을 차지하지 않는다 */
-  .asg-cols[data-original] { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "asis panel tobe" "orig orig orig"; }
-  .asg-cols > .asg-original { grid-area: orig; }
+  /* Trees: 찾기 줄(44px) 아래 As-is │ 선 띠 │ To-be. 선 띠는 지금 빈 칸이다(잇는 선은 뒤 스텝) */
+  .asg-trees { display: grid; grid-template-columns: minmax(0, 1fr) var(--asg-gut) minmax(0, 1fr); grid-template-rows: 44px minmax(0, 1fr); min-width: 0; min-height: 0; }
+  .asg-sbar { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; min-width: 0; border-bottom: 1px solid var(--line); }
+  .asg-sbar > .asg-search { margin: 0 10px; }
+  .asg-gut { border-right: 1px solid var(--line); background: var(--sunken); }
+  .asg-trees > [data-testid="assign-tobe"] { border-right: 0; }
+
+  /* 경계 - 끌면 오른쪽 칸 폭, 두 번 누르면 기본(components/assign/column-splitter.tsx) */
+  .asg-split { display: grid; place-items: center; border-inline: 1px solid var(--line-2); background: var(--bg); cursor: col-resize; touch-action: none; }
+  .asg-split::after { content: ""; width: 3px; height: 32px; border-radius: 2px; background: var(--line-2); }
+  .asg-split:is(:hover, :focus-visible, [data-dragging]) { background: var(--accent-tint); outline: none; }
+  .asg-split:is(:hover, :focus-visible, [data-dragging])::after { background: var(--accent); }
+
+  /* 원본 칸(components/assign/original-pane.tsx) - 칸들 아래 시트(칸의 폭은 그대로, 종이는 제 폭으로 가운데). 닫힌 칸은 <Activity>가 숨겨 칸을 차지하지 않는다 */
+  .asg-cols[data-original] { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  .asg-cols > .asg-original { grid-column: 1 / -1; grid-row: 2; }
   .asg-original { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; border-top: 1px solid var(--line-2); }
   .asg-original-head { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 30px; padding: 2px 6px 2px 10px; border-bottom: 1px solid var(--line); background: var(--sunken); font-size: var(--fs-cap); line-height: var(--lh-cap); }
   /* 원본 종이는 칸 모서리까지 - 둥근 모서리는 창 안에서만 */
   .asg-original > .ov { border-radius: 0; }
   .asg-original-toggle[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-tint); color: var(--ink); }
-  @container (max-width: 1180px) {
-    .asg-cols[data-original] { grid-template-rows: minmax(0, 1.1fr) minmax(0, 1fr); grid-template-areas: "asis orig" "panel orig"; }
-    .asg-cols[data-original] > [data-testid="assign-tobe"] { display: none; }
-    .asg-cols[data-original] > .asg-original { border-top: 0; }
-  }
 
   .asg-col { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; border-right: 1px solid var(--line); }
-  .asg-panel { grid-template-rows: minmax(0, 1fr) auto; }
+  .asg-panel { grid-template-rows: minmax(0, 1fr) auto; border-right: 0; }
   .asg-col-head { display: grid; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
   .asg-col-body { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
   .asg-col-body:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

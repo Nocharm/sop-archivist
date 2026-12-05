@@ -1,4 +1,4 @@
-// 배정 화면의 오른쪽 칸(To-be Tree) - To-be 문서 → Chapter → 단계(WI) · 조항(SOP). 줄 마디(A · B)는 숨긴다(1단계는 섹션 깊이까지).
+// 배정 화면의 To-be Tree(두 Tree의 오른쪽) - To-be 문서 → Chapter → 단계(WI) · 조항(SOP). 줄 마디(A · B)는 숨긴다(1단계는 섹션 깊이까지).
 // 마디 줄은 As-is Tree와 같은 Tree 줄 부품(components/ui/tree-row.tsx) - 아래 마디가 있으면 쉐브론(접기), 없으면 점(누르면 그 섹션의 글을 읽기 전용으로).
 // 마디를 누르면 가운데 판의 "고른 섹션"이 되고 두 번 누르면 바로 보낸다.
 "use client";
@@ -14,7 +14,6 @@ import { LoadMoreBlock } from "@/components/ui/load-more";
 import { TreeChevron, TreeDocHead, TreeGap, TreeLinesSwitch, TreePanelHead, TreeRow, TreeToggle } from "@/components/ui/tree-row";
 import { getTobeNodeLines, type TobeDocument } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
-import { formatAssignKey } from "@/lib/assign-keys";
 import type { NodeInfo, TobeRow } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
 import { useLoaded } from "@/lib/use-loaded";
@@ -27,7 +26,6 @@ interface TobeTreeProps {
   rows: readonly TobeRow[];
   /** To-be 문서가 하나도 없다 - 빈 화면의 문구를 가른다 */
   hasDocuments: boolean;
-  query: string;
   /** 문서 거름 · 찾는 글이 바뀌면 처음 한 묶음으로 돌아간다 */
   resetKey: string;
   counts: ReadonlyMap<number, number>;
@@ -41,7 +39,6 @@ interface TobeTreeProps {
   nDocuments: number;
   nSections: number;
   canWrite: boolean;
-  onQuery: (query: string) => void;
   onPickNode: (nodeId: number) => void;
   onSendNode: (nodeId: number) => void;
   onToggleNode: (nodeId: number) => void;
@@ -50,7 +47,7 @@ interface TobeTreeProps {
 }
 
 /** memo - 왼쪽에서 커서를 옮기는 동안(받는 값이 그대로다) 오른쪽 나무는 다시 그리지 않는다 */
-export const TobeTree = memo(function TobeTree({ rows, hasDocuments, query, resetKey, counts, pickedNodeId, focusDocumentId = null, openNodes, foldedNodes, nDocuments, nSections, canWrite, onQuery, onPickNode, onSendNode, onToggleNode, onFoldNode, onToggleDocument }: TobeTreeProps) {
+export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, counts, pickedNodeId, focusDocumentId = null, openNodes, foldedNodes, nDocuments, nSections, canWrite, onPickNode, onSendNode, onToggleNode, onFoldNode, onToggleDocument }: TobeTreeProps) {
   const { t } = useI18n();
   const tip = useDelegatedTip();
   const pickedIndex = pickedNodeId === null ? -1 : rows.findIndex((row) => row.type === "node" && row.info.node.id === pickedNodeId);
@@ -61,21 +58,6 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, query, rese
     <section className="asg-col" data-testid="assign-tobe" aria-label={t("assign.tobe.title")}>
       <header className="asg-col-head">
         <TreePanelHead title={t("tree.tobe.title")} meta={t("tree.meta.tobe", { docs: nDocuments, sections: nSections })} tools={<TreeLinesSwitch testId="assign-tobe-lines" />} />
-        <label className="asg-search">
-          <Search size={14} strokeWidth={1.5} aria-hidden />
-          <input
-            type="search"
-            value={query}
-            placeholder={t("assign.tobe.search")}
-            aria-label={t("assign.tobe.search")}
-            data-testid="assign-tobe-search"
-            onChange={(event) => onQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") event.currentTarget.blur();
-            }}
-          />
-          <kbd>{formatAssignKey("find")}</kbd>
-        </label>
       </header>
       <div className="asg-col-body" role="listbox" aria-label={t("assign.tobe.title")} tabIndex={0} data-testid="assign-tobe-list" {...tip.handlers}>
         {rows.length === 0 && (

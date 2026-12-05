@@ -1,6 +1,6 @@
 // 배정 화면의 원본 칸 - 커서 묶음이 든 As-is 문서의 원본을 종이 모양으로 보이고, 고른 묶음(또는 줄)의 문단 · 표 칸을 칠해 그 자리로 간다.
 // 자리와 번호는 이미 받은 /asis 응답의 줄 값(xml_path · number)이다 - 따로 묻지 않고 화면이 셈하지 않는다. 그리기 · 따라가기는 components/original/original-view.tsx.
-// 넓은 화면에서는 세 칸 아래 시트, 좁은 화면(1180px 아래)에서는 To-be 나무 자리에 선다(styles/assign.css .asg-original).
+// 칸들 아래 시트로 선다 - 두 Tree는 가리지 않는다(styles/assign.css .asg-original).
 "use client";
 
 import { FileText, X } from "lucide-react";

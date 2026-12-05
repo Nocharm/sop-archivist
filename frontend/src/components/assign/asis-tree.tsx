@@ -62,7 +62,6 @@ interface AsisTreeProps {
   /** 오른쪽 나무에서 고른 섹션이 있다 */
   hasNode: boolean;
   onFilter: (filter: StateFilter) => void;
-  onQuery: (query: string) => void;
   onGroupClick: (groupId: number, mods: ClickMods) => void;
   onLineClick: (groupId: number, lineId: number, mods: ClickMods) => void;
   onToggleGroup: (groupId: number) => void;
@@ -112,20 +111,6 @@ export function AsisTree(props: AsisTreeProps) {
             </button>
           ))}
         </div>
-        <label className="asg-search">
-          <Search size={14} strokeWidth={1.5} aria-hidden />
-          <input
-            type="search"
-            value={query}
-            placeholder={t("assign.asis.search")}
-            aria-label={t("assign.asis.search")}
-            data-testid="assign-asis-search"
-            onChange={(event) => props.onQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") event.currentTarget.blur();
-            }}
-          />
-        </label>
         {props.onWithHidden && (
           <button type="button" className="chip-toggle w-fit" aria-pressed={props.withHidden === true} data-testid="assign-asis-hidden" onClick={() => props.onWithHidden?.(props.withHidden !== true)}>
             {t("assign.edit.showHidden")}

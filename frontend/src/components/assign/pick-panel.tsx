@@ -1,4 +1,4 @@
-// 배정 화면의 가운데 칸(고르기 판) - 고른 As-is의 머리(원본 보기 단추 Original), 추천 자리, To-be 문서 거름, 보내기 단추(Assign · Also to… · Deleted · N/A · Clear),
+// 배정 화면의 오른쪽 칸(고르기 판) - 고른 As-is의 머리(원본 보기 단추 Original), 추천 자리, To-be 문서 거름, 보내기 단추(Assign · Also to… · Deleted · N/A · Clear),
 // 덧붙일 사유, 지금 대상 목록(대상마다 바뀌지 않음 - renderTargetExtra). 고른 것이 없으면 왼쪽에서 고르라고 알린다. 글쇠는 화면 전체가 받는다(lib/assign-keys.ts) - 단추는 같은 일을 한다.
 "use client";
 

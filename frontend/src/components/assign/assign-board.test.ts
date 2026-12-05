@@ -699,43 +699,32 @@ describe("assign board - unchanged (N10)", () => {
     expect(host.querySelector(".asg-cols")?.hasAttribute("data-original")).toBe(false);
   });
 
-  it("gives the To-be tree back when the original stands in its place and the tree is needed", async () => {
-    // 좁은 창(1180px 아래)의 규칙을 그대로 건다 - jsdom은 컨테이너 질의를 모른다(styles/assign.css)
-    const narrow = document.createElement("style");
-    narrow.textContent = '.asg-cols[data-original] > [data-testid="assign-tobe"] { display: none; }';
-    document.head.append(narrow);
+  it("keeps the original open when the To-be tree is needed: the trees are never covered", async () => {
+    // 배치 B에서는 어느 폭에서도 두 Tree가 나란하다 - 원본이 나무 자리를 차지하던 1180px 아래의 규칙이 없다(사용자 결정 2026-12-05 D10)
     const isOpen = () => host.querySelector(".asg-cols")?.hasAttribute("data-original");
-    try {
-      await mount();
-      await click("assign-group-102");
-      await click("assign-original-toggle");
-      expect(isOpen()).toBe(true);
+    await mount();
+    await click("assign-group-102");
+    await click("assign-original-toggle");
+    expect(isOpen()).toBe(true);
 
-      await press("Slash", "/"); // 찾기 - 숨은 칸에는 초점이 가지 않는다
-      expect(isOpen()).toBe(false);
-      expect(document.activeElement).toBe(find("assign-tobe-search"));
-      (document.activeElement as HTMLElement).blur();
+    await press("Slash", "/"); // 찾기 - 찾기 줄은 늘 그려져 있다
+    expect(isOpen()).toBe(true);
+    expect(document.activeElement).toBe(find("assign-tobe-search"));
+    (document.activeElement as HTMLElement).blur();
 
-      await press("KeyO", "o");
-      expect(isOpen()).toBe(true);
-      // 같은 글의 알림은 하나로 갈린다 - 새로 뜬 것인지는 id로 본다
-      const findAsked = () => listToasts().find((toast) => toast.text === "Pick a section in the To-be tree first.")?.id;
-      const asked = findAsked();
-      await press("Enter", "Enter", { ctrlKey: true }); // 또 보내기 - 고른 섹션이 없다, 나무에서 골라야 한다
-      expect(isOpen()).toBe(false);
-      expect(findAsked()).not.toBe(asked);
-      expect(findAsked()).toBeDefined();
-      expect(saveCalls()).toEqual([]);
+    // 같은 글의 알림은 하나로 갈린다 - 새로 뜬 것인지는 id로 본다
+    const findAsked = () => listToasts().find((toast) => toast.text === "Pick a section in the To-be tree first.")?.id;
+    const asked = findAsked();
+    await press("Enter", "Enter", { ctrlKey: true }); // 또 보내기 - 고른 섹션이 없다, 나무에서 골라야 한다
+    expect(isOpen()).toBe(true);
+    expect(findAsked()).not.toBe(asked);
+    expect(findAsked()).toBeDefined();
+    expect(saveCalls()).toEqual([]);
 
-      // 넓은 창(아래 시트)은 나무를 가리지 않는다 - 원본을 연 채 찾는다
-      narrow.remove();
-      await press("KeyO", "o");
-      await press("Slash", "/");
-      expect(isOpen()).toBe(true);
-      expect(document.activeElement).toBe(find("assign-tobe-search"));
-    } finally {
-      narrow.remove();
-    }
+    await press("KeyO", "o");
+    await press("Slash", "/");
+    expect(isOpen()).toBe(false);
+    expect(document.activeElement).toBe(find("assign-tobe-search"));
   });
 
   it("draws both trees with the tree row: No summary first with +1, → · ← open the cursor group's lines, a folded section hides the ones under it", async () => {
