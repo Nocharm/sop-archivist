@@ -18,6 +18,7 @@
 | [superpowers/specs/2026-12-03-sop-mapping-v2-design.md](superpowers/specs/2026-12-03-sop-mapping-v2-design.md) | **v2 제품 명세**: 섹션 매핑 재구성 — 목적과 범위, 사용자 결정 U1~U19 · 작성자 판단 D1~D17 · 착수 결정 K1~K10, 전역 제약 G1~G18, 용어와 표, 모듈 요약(N01~N16), 실사례 근거 숫자 |
 | [superpowers/plans/2026-12-03-v2-ledger.md](superpowers/plans/2026-12-03-v2-ledger.md) | v2 장부 — 착수 결정, 차례 · Alembic 번호, 모듈별 진행과 "아침에 볼 것" |
 | [superpowers/plans/2026-12-05-v2-ui-ledger.md](superpowers/plans/2026-12-05-v2-ui-ledger.md) | v2 UI 개편 장부 — 층 쌓기 시안 최종 결정 D1~D29, 스텝 U1~U13(브랜치 · model · 차례), 범위 밖, 진행. 시안 사본 [`design/2026-12-05-v2-ui-base.html`](design/2026-12-05-v2-ui-base.html)(브라우저로 열면 그대로 돈다) |
+| [superpowers/plans/2026-12-05-v2-ui-polish-ledger.md](superpowers/plans/2026-12-05-v2-ui-polish-ledger.md) | v2 UI 다듬기 장부 — 로컬 복잡 묶음으로 써 본 사용자 피드백 7(요청 원문 · 지휘자 해석), 스텝 P1~P7, 진행 |
 | [superpowers/plans/2026-12-04-v2-review-fixes.md](superpowers/plans/2026-12-04-v2-review-fixes.md) | v2 수정안 — dev v2.0.9 검토(실자료) 뒤 고칠 것 14가지(B1~B8 · C1 · C2 · A1~A4)와 결정 U-a~U-h. 진행은 장부 "후속 수정" |
 | [deploy/v2-reset.md](deploy/v2-reset.md) | v2로 올리기 전에 DB 비우기(스택마다 한 번) — 옛 v1 DB에서는 backend가 기동을 거절한다. 서버 절차 · 확인 · 로컬 |
 | [deploy/v2-seed.md](deploy/v2-seed.md) | 운영에 정답표 씨앗 넣기(N13) — 씨앗 묶음 만들기 → 실사례 문서 올리기 → 정답표 가져오기(열 확인) → 결과 수 읽는 법 → 추천 점검. 실사례는 운영에서만(G11) |
