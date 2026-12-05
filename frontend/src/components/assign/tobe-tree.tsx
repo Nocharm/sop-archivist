@@ -19,6 +19,7 @@ import { TreeChevron, TreeDocHead, TreeGap, TreeInText, TreeLinesSwitch, TreeMar
 import { getTobeNodeLines, type TobeDocument } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
 import { isRowDoubleClick } from "@/lib/assign-keys";
+import { preventModifierSelect } from "@/lib/box-drag";
 import type { NodeInfo, TobeRow } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
 import { buildTobeRowIndex, getAnchorKey, type TobeLinkView } from "@/lib/link-lines";
@@ -224,6 +225,7 @@ const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, searc
         data-linked={isLinked ? "" : undefined}
         data-hv={`n:${node.id}`}
         data-tone={tone}
+        onMouseDown={preventModifierSelect}
         onClick={() => onPick(node.id)}
         // 찾는 동안(tone이 있다)은 섹션 접힘을 듣지 않는다 - 접기 단추를 두면 눌러도 화면은 그대로이고 접힘만 몰래 바뀐다
         toggle={

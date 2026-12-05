@@ -22,6 +22,7 @@ import { Menu } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { TreeDocHead, TreeGap, TreeInText, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
 import type { AsisDocument, AsisGroup, AsisLine, AsisTable, GroupState, ResolvedTarget, SourceRef } from "@/lib/api-assign";
+import { preventModifierSelect } from "@/lib/box-drag";
 import type { TFunc } from "@/lib/api-errors";
 import { listLineRows, type EditSubject } from "@/lib/asis-edit-model";
 import { isRowDoubleClick } from "@/lib/assign-keys";
@@ -410,6 +411,7 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
         data-dim={decided !== undefined ? "" : undefined}
         data-struck={decided === "deleted" ? "" : undefined}
         data-tone={tone}
+        onMouseDown={preventModifierSelect}
         onClick={(event) => onGroupClick(group.id, readMods(event))}
         onContextMenu={(event) => {
           const anchor = event.currentTarget.querySelector<HTMLElement>("[data-menu-anchor]");
@@ -631,6 +633,7 @@ function LineRow({ line, documentId, groupId, subject, chip, nodeHover, isSelect
       aria-selected={isSelected}
       data-testid={`assign-line-${line.id}`}
       data-selected={isSelected ? "" : undefined}
+      onMouseDown={preventModifierSelect}
       onClick={(event) => onLineClick(groupId, line.id, readMods(event))}
       onContextMenu={(event) => {
         if (!canWrite) return;

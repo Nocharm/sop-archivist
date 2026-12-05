@@ -49,6 +49,13 @@ export function isModifierSelectPress(press: Pick<PointerEvent, "button" | "altK
   return press.button === 0 && !press.altKey && (press.shiftKey || press.ctrlKey || press.metaKey);
 }
 
+/** Shift · Ctrl · ⌘ 누름이면 mousedown 기본 동작(글자 범위 칠 · 초점 옮김)을 막고 초점만 줄을 품은 자리로 옮긴다 - Tree 줄처럼 끌기 상자가 아닌 고르기 줄의 onMouseDown에 쓴다 */
+export function preventModifierSelect(event: Pick<MouseEvent, "button" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "preventDefault" | "currentTarget">): void {
+  if (!isModifierSelectPress(event)) return;
+  event.preventDefault();
+  (event.currentTarget instanceof Element ? event.currentTarget.closest<HTMLElement>("[tabindex]") : null)?.focus({ preventScroll: true });
+}
+
 /** 가로로 넘치는 상자(넓은 표 등)의 가로 스크롤 막대를 눌렀나 - 막대 누름은 그 상자가 target이고 자리는 글 상자(client) 아래다. 막대만 빼고 상자 안은 그대로 끈다 */
 export function isOnHorizontalScrollbar(el: Element | null, clientY: number): boolean {
   if (!el || el.scrollWidth <= el.clientWidth) return false;
@@ -256,6 +263,14 @@ export function attachBoxDrag<S>(root: HTMLElement, config: BoxDragConfig<S>): (
     session = startSession(source, { x: event.clientX, y: event.clientY });
   }
 
+  // Shift+누르기의 범위 칠(고른 글자 늘리기)은 selectstart를 거치지 않는 mousedown 기본 동작이라 여기서 막는다. 막으면 초점도 옮겨지지 않으니 줄을 품은 초점 자리로 직접 옮긴다
+  function handleMouseDown(event: MouseEvent): void {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target?.closest(DRAG_BOX_SELECTOR) || !isModifierSelectPress(event)) return;
+    event.preventDefault();
+    target.closest<HTMLElement>("[tabindex]")?.focus({ preventScroll: true });
+  }
+
   function startSession(source: S, start: DragPoint): Session {
     let last = start;
     let on = false;
@@ -392,6 +407,7 @@ export function attachBoxDrag<S>(root: HTMLElement, config: BoxDragConfig<S>): (
   }
 
   root.addEventListener("pointerdown", handlePointerDown);
+  root.addEventListener("mousedown", handleMouseDown);
   if (attachedCount++ === 0) {
     addAltModeListeners();
     addStatus();
@@ -399,6 +415,7 @@ export function attachBoxDrag<S>(root: HTMLElement, config: BoxDragConfig<S>): (
 
   return () => {
     root.removeEventListener("pointerdown", handlePointerDown);
+    root.removeEventListener("mousedown", handleMouseDown);
     session?.abort();
     if (--attachedCount === 0) {
       removeAltModeListeners();
