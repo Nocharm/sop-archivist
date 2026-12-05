@@ -461,6 +461,9 @@ describe("AssignBoard", () => {
     expect(find("assign-tobe-gap-4")?.dataset.count).toBe("1");
     expect(find("assign-search-exact")?.dataset.count).toBe("3");
     expect(find("assign-group-102")?.querySelector('mark[data-kind="exact"]')?.textContent).toBe("2");
+    // 찾는 동안 섹션 접힘은 듣지 않는다 - 접기 단추도 없다
+    expect(find("assign-node-1")).not.toBeNull();
+    expect(find("assign-node-1-fold")).toBeNull();
 
     await press("Enter", "Enter", {}, input);
     expect(cursor()).toBe(102);
@@ -489,6 +492,7 @@ describe("AssignBoard", () => {
     expect(input.value).toBe("");
     expect(find("assign-asis-gap-101")).toBeNull();
     expect(find("assign-search-counts")).toBeNull();
+    expect(find("assign-node-1-fold")).not.toBeNull();
     expect(document.activeElement).toBe(find("assign-asis-list"));
   });
 
@@ -500,6 +504,8 @@ describe("AssignBoard", () => {
     await mount();
     await click("assign-filter-unassigned");
     expect([find("assign-group-102")?.dataset.tone, find("assign-group-104")?.dataset.tone]).toEqual(["ancestor", "ancestor"]);
+    // 거름 보기는 묶음 접힘을 듣지 않는다 - 접기 단추가 없다(거름을 풀면 돌아온다)
+    expect(find("assign-group-102-fold")).toBeNull();
 
     await click("assign-group-101");
     await press("KeyJ", "J", { shiftKey: true });
@@ -510,6 +516,8 @@ describe("AssignBoard", () => {
     await click("assign-group-101");
     await click("assign-group-106", { shiftKey: true });
     expect(selected()).toEqual(["assign-group-101", "assign-group-103", "assign-group-105", "assign-group-106"]);
+    await click("assign-filter-all");
+    expect(find("assign-group-102-fold")).not.toBeNull();
   });
 
   it("a filter chip uses the same filtered view and shows its pill in the find bar", async () => {

@@ -386,9 +386,10 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
           if (!isSelected) onGroupClick(group.id, { shift: false, ctrl: false });
           onMenu({ source, subject, anchor });
         }}
+        // 거름 보기(tone이 있다)는 묶음 접힘을 듣지 않는다 - 접기 단추를 두면 눌러도 화면은 그대로이고 접힘만 몰래 바뀐다
         toggle={
           hasChildren ? (
-            <TreeToggle kind="fold" isOpen={!isFolded} label={t(isFolded ? "assign.asis.unfold" : "assign.asis.fold")} testId={`assign-group-${group.id}-fold`} onToggle={() => onFold(group.id)} />
+            tone !== undefined ? null : <TreeToggle kind="fold" isOpen={!isFolded} label={t(isFolded ? "assign.asis.unfold" : "assign.asis.fold")} testId={`assign-group-${group.id}-fold`} onToggle={() => onFold(group.id)} />
           ) : (
             <TreeToggle kind="lines" isOpen={isOpen} label={t(isOpen ? "assign.asis.collapse" : "assign.asis.expand")} testId={`assign-group-${group.id}-toggle`} onToggle={() => onToggle(group.id)} />
           )
