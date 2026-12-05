@@ -202,6 +202,16 @@ export interface GroupState {
   targets: ResolvedTarget[];
   /** 그 묶음 안에 줄 자신의 행이 있을 때만: 내용 줄마다의 풀이. null이면 모든 내용 줄이 targets와 같다 */
   line_targets: Record<string, ResolvedTarget[]> | null;
+  /** 보낸 곳의 To-be 문서가 지워져 할 일로 돌아온 까닭(D25) - 서버가 계산한 값(mapping_rules.find_target_removal), 없으면 null */
+  target_removed?: TargetRemoved | null;
+}
+
+/** 어느 To-be 문서를 언제 누가 지웠나 - 문서 행은 이미 없어 이름은 지울 때의 번호(없으면 제목 · 파일 이름) */
+export interface TargetRemoved {
+  document_name: string;
+  at: string;
+  /** 지운 사람의 로그인 ID */
+  actor: string;
 }
 
 export interface DocumentTargets {

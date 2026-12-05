@@ -1,5 +1,5 @@
 // Smoke steps for the Documents step: upload to both columns, Ready rows, editing the info, refusing a PDF, deleting, opening a document in Assign,
-// opening the original file of a row as pages in a window.
+// opening the original file of a row as pages in a window, deleting a To-be document that a group went to (Target removed in Assign).
 // Run through ../pw-smoke-sop.mjs (ONLY="documents:"). The seeded bundles are read only; the upload step makes its own bundle and deletes it.
 // The .docx files are the seed's demo documents (backend scripts/demo_docs.py), written to a temp folder with the backend python.
 
@@ -214,6 +214,73 @@ export async function run() {
       await page.reload();
       await wait(page, `documents-row-${asis.id}-axis-plants`);
       check("the choice is there after a reload", (await page.locator(`[data-testid="documents-row-${asis.id}-axis-source"][data-source="human"]`).count()) === 1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      if (bundleId !== null) {
+        const bundle = await (await callApi(page, "GET", `/bundles/${bundleId}`)).json();
+        const deleted = await callApi(page, "DELETE", `/bundles/${bundleId}?revision=${bundle.revision}`);
+        check("the smoke bundle is deleted again", deleted.status() === 204, String(deleted.status()));
+      }
+    }
+  });
+
+  // D25: To-be 문서를 지우면 그리로 보냈던 묶음이 Assign에서 Target removed(주황)로 남고, 호버에 어느 문서를 언제 누가, 바닥 시트 Match에도 같은 칩.
+  // 새로 보내면(여기서는 Deleted) 사라진다. 묶음 상태 · 까닭은 서버 값(GET /mappings의 groups[].target_removed)
+  await runStep("documents: deleting a To-be document leaves Target removed on its groups in Assign", {}, async ({ page, takeShot }) => {
+    let bundleId = null;
+    const dir = writeSmokeFiles();
+    try {
+      const created = await callApi(page, "POST", "/bundles", { data: { title: "SYNTHETIC smoke target removed", output_lang: "ko" } });
+      bundleId = (await created.json()).id;
+      await page.goto(`${BASE}/bundles/${bundleId}`);
+      await wait(page, "documents-empty");
+      await page.locator('[data-testid="documents-file-asis"]').setInputFiles([join(dir, ASIS_FILES[0])]);
+      await page.locator('[data-testid="documents-file-tobe"]').setInputFiles([join(dir, TOBE_FILE)]);
+      await page.waitForFunction(() => document.querySelectorAll('[data-testid^="documents-upload-"][data-state]').length === 0, null, { timeout: UPLOAD_T });
+      const wi = (await listDocuments(page, bundleId)).find((doc) => doc.file_name === TOBE_FILE);
+      const asis = (await (await callApi(page, "GET", `/bundles/${bundleId}/asis`)).json()).documents[0];
+      const group = asis.groups.find((item) => item.n_content_lines > 0);
+      const node = (await (await callApi(page, "GET", `/bundles/${bundleId}/tobe`)).json()).documents[0].nodes.find((item) => item.path === "ch3");
+      const readMappings = async () => (await callApi(page, "GET", `/bundles/${bundleId}/mappings`)).json();
+      const sent = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
+        data: { revision: (await readMappings()).revision, ops: [{ op: "set", sources: [{ kind: "group", id: group.id }], targets: [{ kind: "node", node_id: node.id }] }] },
+      });
+      check("a group is sent to the WI", sent.status() === 200 && wi !== undefined, String(sent.status()));
+
+      // Documents에서 WI를 지운다 - 매핑이 하나라 몇 개가 함께 지워지는지 먼저 묻는다
+      await page.reload();
+      await page.locator(`[data-testid="documents-row-${wi.id}-delete"]`).click();
+      await wait(page, "documents-delete-confirm");
+      check("the delete dialog counts the one mapping", (await getText(page, "documents-delete-confirm")).includes("1"), await getText(page, "documents-delete-confirm"));
+      await page.locator('[data-testid="documents-delete-confirm-confirm"]').click();
+      await page.locator(`[data-testid="documents-row-${wi.id}"]`).waitFor({ state: "detached", timeout: T });
+      const removed = (await readMappings()).groups.find((item) => item.id === group.id);
+      check("the server sends the reason with the group", removed?.state === "unassigned" && removed.target_removed?.document_name === "WI-QA-0201" && removed.target_removed.actor === "qa.member", JSON.stringify(removed));
+
+      // Assign: 그 묶음 줄의 첫 칩이 Target removed(주황), 호버에 어느 문서를 언제 누가
+      await page.goto(`${BASE}/bundles/${bundleId}/assign?group=${group.id}`);
+      const chip = page.locator(`[data-testid="assign-group-${group.id}-chip"]`);
+      await chip.waitFor({ timeout: T });
+      check("the group's first chip is Target removed", (await chip.getAttribute("data-tone")) === "targetRemoved" && (await chip.innerText()).includes("Target removed"), String(await chip.getAttribute("data-tone")));
+      check("the group is still to do", (await page.locator(`[data-testid="assign-group-${group.id}"]`).getAttribute("data-state")) === "unassigned");
+      await chip.hover();
+      const tip = page.locator('[data-testid="paper-tip"]');
+      await tip.waitFor({ state: "visible", timeout: T });
+      check("hovering the chip says which document, when and who", /WI-QA-0201 was removed on \d{4}-\d{2}-\d{2} \d{2}:\d{2} by qa\.member/.test(await tip.innerText()), await tip.innerText());
+      await takeShot("documents-target-removed.png");
+
+      // 바닥 시트 Match에도 같은 칩
+      await page.keyboard.press("m");
+      await wait(page, "assign-sheet-match");
+      check("Match shows Target removed on the group", (await page.locator(`[data-testid="assign-sheet-match-${group.id}-removed"]`).count()) === 1);
+      await page.keyboard.press("Escape");
+      await page.locator('[data-testid="assign-sheet"]').waitFor({ state: "detached", timeout: T });
+
+      // 새로 보내면(Deleted) 칩이 사라진다
+      await page.locator('[data-testid="assign-do-deleted"]').click();
+      await page.locator(`[data-testid="assign-group-${group.id}-chip"][data-tone="deleted"]:not([data-pending])`).waitFor({ timeout: T });
+      check("sending the group again clears the mark", (await page.locator(`[data-testid="assign-group-${group.id}-chip"][data-tones*="targetRemoved"]`).count()) === 0);
+      check("the server agrees", (await readMappings()).groups.find((item) => item.id === group.id)?.target_removed === null);
     } finally {
       rmSync(dir, { recursive: true, force: true });
       if (bundleId !== null) {
