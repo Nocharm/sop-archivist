@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { GroupState, RecommendCandidate, ResolvedTarget, TobeDocument, TobeNode } from "./api-assign";
-import { buildNodeIndex, buildTobeRows } from "./assign-model";
+import { buildNodeIndex, buildTobeRows, pickEnterTarget } from "./assign-model";
 import {
   NO_LINKS,
   buildLinkPath,
@@ -20,6 +20,7 @@ import {
   planLinkPaint,
   readAnchorDepth,
   readLinkTone,
+  isLinkFlowing,
   planRowScroll,
   stepFollow,
   FOLLOW_START,
@@ -161,14 +162,35 @@ describe("planTobeLinks", () => {
     expect(view.follow).toEqual({ kind: "node", id: 3 });
   });
 
-  it("draws the pointed suggestion (D20) solid, keeps a pointed sent section solid as sent, and ignores a pointer outside the top three", () => {
-    expect(plan({ candidates: cands(6, 2), pointedNodeId: 2 }).ends.map((end) => [end.kind, end.anchor.id])).toEqual([["sug", 6], ["pt", 2]]);
-    expect(plan({ state: state(7, "assigned", [target(3)]), candidates: cands(3, 2), pointedNodeId: 3 }).ends.map((end) => end.kind)).toEqual(["to", "sug"]);
-    expect(plan({ candidates: cands(6, 2), pointedNodeId: 10 }).ends.map((end) => end.kind)).toEqual(["sug", "sug"]);
+  it("draws the Enter line (next) to where Enter sends - a suggestion or a section picked in the tree, before the other suggestions (사용자 요청 2026-12-06)", () => {
+    expect(plan({ candidates: cands(6, 2), enterNodeId: 2 }).ends.map((end) => [end.kind, end.anchor.id])).toEqual([["next", 2], ["sug", 6]]);
+    // 추천이 아닌 고른 섹션에도 선이 생긴다
+    expect(plan({ candidates: cands(6, 2), enterNodeId: 10 }).ends.map((end) => [end.kind, end.anchor.id])).toEqual([["next", 10], ["sug", 6], ["sug", 2]]);
+    expect(plan({ candidates: cands(6, 2) }).ends.map((end) => end.kind)).toEqual(["sug", "sug"]);
   });
 
-  it("follows the first suggestion when nothing is sent, and two folded ends share one line", () => {
+  it("draws no Enter line to a section already sent - the saved line stays alone there", () => {
+    expect(plan({ state: state(7, "assigned", [target(3)]), candidates: cands(3, 2), enterNodeId: 3 }).ends.map((end) => [end.kind, end.anchor.id])).toEqual([["to", 3], ["sug", 2]]);
+    // 줄 하나만 따로 보낸 곳도 보낸 곳이다
+    expect(plan({ state: state(7, "split", [target(3)], { 21: [target(3)], 22: [own(6)] }), enterNodeId: 6, openGroups: new Set([7]) }).ends.map((end) => end.kind)).toEqual(["to", "to"]);
+  });
+
+  it("draws the Enter line to the target Enter really picks (pickEnterTarget), and none while the AI rank holds Enter (P4)", () => {
+    const input = { candidates: cands(6, 2), isLoading: false, pickedNodeId: 10, pickedForSubject: true };
+    const enter = (extra: Partial<Parameters<typeof pickEnterTarget>[0]>) => pickEnterTarget({ ...input, pointed: undefined, isAiWaiting: false, ...extra })?.nodeId ?? null;
+    const nextOf = (enterNodeId: number | null) => plan({ candidates: cands(6, 2), enterNodeId }).ends.filter((end) => end.kind === "next").map((end) => end.anchor.id);
+
+    expect(nextOf(enter({}))).toEqual([10]);
+    expect(nextOf(enter({ pointed: cands(2)[0] }))).toEqual([2]);
+    expect(nextOf(enter({ pickedNodeId: null }))).toEqual([6]);
+    expect(nextOf(enter({ isAiWaiting: true }))).toEqual([]);
+    expect(nextOf(enter({ pickedNodeId: null, isLoading: true }))).toEqual([]);
+  });
+
+  it("follows the first suggestion when nothing is sent (the Enter target when there is one), and two folded ends share one line", () => {
     expect(plan({ candidates: cands(6, 2) }).follow).toEqual({ kind: "node", id: 6 });
+    expect(plan({ candidates: cands(6, 2), enterNodeId: 2 }).follow).toEqual({ kind: "node", id: 2 });
+    expect(plan({ state: state(7, "assigned", [target(3)]), candidates: cands(6), enterNodeId: 6 }).follow).toEqual({ kind: "node", id: 3 });
     const folded = buildTobeShown(buildTobeRows([WI, SOP], INDEX, { documentIds: null, query: "", closedDocuments: new Set(), foldedNodes: new Set([1]) }), false);
     const view = plan({ state: state(7, "assigned", [target(2), target(3)]), shown: folded });
     expect(view.ends.map((end) => [end.kind, end.anchor.id])).toEqual([["to", 1]]);
@@ -240,11 +262,28 @@ describe("planLinkPaint", () => {
     expect([paint.up, paint.upTone, paint.down, paint.downTone]).toEqual([2, "low", 1, "strong"]);
     expect(planLinkPaint(ends, measure([[7, 200]], [["n3", 100], ["n10", 100], ["n6", 100], ["n2", 100]])).upTone).toBeNull();
   });
+
+  it("counts the Enter line on ↑ · ↓ as a suggestion - low alone, strong when a saved section is on that side too", () => {
+    const withNext: LinkEnd[] = [
+      { kind: "to", groupId: 7, origin: G7, anchor: { kind: "node", id: 3 }, depth: "sub" },
+      { kind: "next", groupId: 7, origin: G7, anchor: { kind: "node", id: 6 }, depth: "sub" },
+      { kind: "sug", groupId: 7, origin: G7, anchor: { kind: "node", id: 2 }, depth: "sub" },
+    ];
+
+    const up = planLinkPaint(withNext, measure([[7, 200]], [["n3", 100], ["n6", 10], ["n2", 20]]));
+    const below = planLinkPaint(withNext, measure([[7, 200]], [["n3", 100], ["n6", 900], ["n2", 100]]));
+    const mixed = planLinkPaint(withNext, measure([[7, 200]], [["n3", 950], ["n6", 900], ["n2", 100]]));
+
+    expect([up.up, up.upTone, up.upKey]).toEqual([2, "low", "n2"]);
+    expect([below.down, below.downTone, below.downKey]).toEqual([1, "low", "n6"]);
+    expect([mixed.down, mixed.downTone, mixed.downKey]).toEqual([2, "strong", "n3"]);
+  });
 });
 
 describe("link tones and end depth (P2 · P5)", () => {
-  it("the sent line is strong, the guides (suggestion · pointed · hover) one tone lower", () => {
-    expect((["to", "sug", "pt", "hov"] as const).map(readLinkTone)).toEqual(["strong", "low", "low", "low"]);
+  it("the saved line is strong, the guides (suggestion · Enter line · hover) one tone lower, and only the Enter line flows (사용자 요청 2026-12-06)", () => {
+    expect((["to", "sug", "next", "hov"] as const).map(readLinkTone)).toEqual(["strong", "low", "low", "low"]);
+    expect((["to", "sug", "next", "hov"] as const).map(isLinkFlowing)).toEqual([false, false, true, false]);
   });
 
   it("an end on a sub-item (under a Chapter or a top clause) is sub, a Chapter · top clause · gap · document head is top", () => {

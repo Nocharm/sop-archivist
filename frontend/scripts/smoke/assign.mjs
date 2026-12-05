@@ -946,8 +946,9 @@ export async function run() {
         await page.keyboard.press("1");
         await page.locator('[data-testid="assign-recommend-1"][data-armed]').waitFor({ timeout: T });
         check("the first 1 only points at the first suggestion", (await cursorId(page)) === groups["7.1"].id && (await readMappings(page, bundleId)).rows.length === 0, String(await cursorId(page)));
-        await page.locator('[data-testid="assign-links"] path[data-kind="pt"]').first().waitFor({ state: "attached", timeout: T });
-        check("the pointed suggestion's link line turns solid", (await page.locator('[data-testid="assign-links"] path[data-kind="pt"]').count()) === 1);
+        // 가리킨 추천은 Enter가 갈 곳 - 그 선이 흐르는 Enter 선(next)이다(사용자 요청 2026-12-06, 전에는 가리킨 추천 실선 pt)
+        await page.locator(`[data-testid="assign-links"] path[data-kind="next"][data-to="n${nodes["ch1/1.1"]}"]`).first().waitFor({ state: "attached", timeout: T });
+        check("the pointed suggestion carries the Enter line", (await page.locator('[data-testid="assign-links"] path[data-kind="next"]').count()) === 1);
         await page.keyboard.press("1");
         await waitChip(page, groups["7.1"].id, "node");
         const firstText = await nodeChipText(page, groups["7.1"].id);
@@ -986,8 +987,9 @@ export async function run() {
         // 안 보낸 묶음 - 추천으로 옅은 점선, 추천만 밝고 나머지 마디는 흐림, 추천 마디에 차례
         await clickGroup(page, groups["7.1"].id);
         await page.locator(`[data-testid="assign-recommend-1"][data-node="${step}"]`).waitFor({ timeout: T });
-        await waitLine("sug");
-        check("an unsent group draws faint lines to its suggestions and no solid line", (await lines("to").count()) === 0 && (await lines("sug").count()) >= 1);
+        // 첫 추천에는 Enter 선(next)이 선다(사용자 요청 2026-12-06) - 추천 선 + Enter 선이 추천 수다
+        await waitLine("next");
+        check("an unsent group draws guide lines to its suggestions and no saved line", (await lines("to").count()) === 0 && (await lines("sug").count()) + (await lines("next").count()) >= 1);
         check(
           "the first suggestion is bright with its rank, sections unrelated to the cursor group are dimmed",
           (await nodeRow(step).getAttribute("data-off")) === null && (await getText(page, `assign-node-${step}-suggest`)).trim() === "1" && (await nodeRow(chapter).getAttribute("data-off")) === "",
@@ -1043,9 +1045,9 @@ export async function run() {
     );
   });
 
-  // 선 톤(P2 · P5, 사용자 요청 2026-12-05) - 확정 선은 As-is → To-be로 흐르는 점선(data-tone strong · data-flow, CSS 움직임), 추천 선은 한 단계 낮은 톤(low),
-  // 하위 항목(Chapter 1 아래 1.1)에 닿는 선은 data-depth sub, Chapter에 닿는 선은 top. 보내기는 나무에서 고른 섹션 + Enter(U3 단계와 같은 길)
-  await runStep("assign: link line tones - the sent line flows, guide lines sit a tone lower, a line to a sub-section has its own tone", {}, async ({ page }) => {
+  // 선 톤(P2 · P5, 사용자 요청 2026-12-05) - 저장된 선은 멈춘 실선(data-tone strong, data-flow 없음 - 사용자 요청 2026-12-06), 추천 선은 한 단계 낮은 톤(low)이고
+  // 흐르는 것은 Enter 선(next)뿐, 하위 항목(Chapter 1 아래 1.1)에 닿는 선은 data-depth sub, Chapter에 닿는 선은 top. 보내기는 나무에서 고른 섹션 + Enter(U3 단계와 같은 길)
+  await runStep("assign: link line tones - the saved line is solid, guide lines sit a tone lower, a line to a sub-section has its own tone", {}, async ({ page }) => {
     await withAssignBundle(
       page,
       async ({ bundleId, groups, nodes }) => {
@@ -1054,25 +1056,27 @@ export async function run() {
         const waitLine = (kind) => lines(kind).first().waitFor({ state: "attached", timeout: T });
         const [step, chapter] = [nodes["ch1/1.1"], nodes["ch1"]];
 
-        // 안 보낸 묶음 - 추천 선만, 모두 낮은 톤이고 흐르지 않는다
+        // 안 보낸 묶음 - 추천 선과 Enter 선, 추천 선은 모두 낮은 톤이고 흐르는 것은 Enter 선뿐이다
         await clickGroup(page, groups["7.1"].id);
         await page.locator(`[data-testid="assign-recommend-1"][data-node="${step}"]`).waitFor({ timeout: T });
-        await waitLine("sug");
+        // 첫 추천에는 Enter 선이 서니(추천이 하나뿐이면 추천 선은 없다) Enter 선을 기다리고, 추천 선 + Enter 선의 수가 예전 추천 선의 수다
+        await waitLine("next");
         const sugTones = await lines("sug").evaluateAll((paths) => paths.map((path) => path.getAttribute("data-tone")));
+        const nextCount = await lines("next").count();
         check(
-          "suggestion lines sit a tone lower and do not flow",
-          sugTones.length >= 1 && sugTones.every((tone) => tone === "low") && (await page.locator('[data-testid="assign-links"] path[data-flow]').count()) === 0,
-          sugTones.join(),
+          "suggestion lines sit a tone lower and only the Enter line flows",
+          sugTones.length + nextCount >= 1 && nextCount === 1 && sugTones.every((tone) => tone === "low") && (await page.locator('[data-testid="assign-links"] path[data-flow]:not([data-kind="next"])').count()) === 0,
+          `${sugTones.join()} next=${nextCount}`,
         );
 
-        // 보낸 묶음 - 확정 선은 strong에 흐르는 움직임, 끝이 1.1(하위 항목)이라 sub
+        // 보낸 묶음 - 저장된 선은 strong에 멈춘 실선, 끝이 1.1(하위 항목)이라 sub
         await clickNode(page, step);
         await page.keyboard.press("Enter");
         await waitChip(page, groups["7.1"].id, "node");
         await clickGroup(page, groups["7.1"].id);
         await waitLine("to");
         const sent = await lines("to").first().evaluate((path) => ({ tone: path.getAttribute("data-tone"), flow: path.hasAttribute("data-flow"), depth: path.getAttribute("data-depth"), animation: getComputedStyle(path).animationName }));
-        check("the sent line is strong and flows from As-is to To-be", sent.tone === "strong" && sent.flow && sent.animation !== "none", JSON.stringify(sent));
+        check("the saved line is strong, solid and still", sent.tone === "strong" && !sent.flow && sent.animation === "none", JSON.stringify(sent));
         check("a line to a sub-section (1.1 under Chapter 1) has the sub tone", sent.depth === "sub", JSON.stringify(sent));
 
         // Chapter로 보낸 묶음 - 맨 위 마디라 top
@@ -1083,6 +1087,41 @@ export async function run() {
         await clickGroup(page, groups["7.2"].id);
         await waitLine("to");
         check("a line to a Chapter keeps the top tone", (await lines("to").first().getAttribute("data-depth")) === "top");
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
+  // Enter 선(사용자 요청 2026-12-06) - Enter를 누르면 보낼 곳(pickEnterTarget - 가리킨 추천 · 나무에서 고른 섹션 · 첫 추천)에 흐르는 점선 하나(path data-kind next · data-flow).
+  // 나무에서 추천이 아닌 섹션을 골라도 선이 그리로 옮겨 가고, Enter는 그 선이 가리킨 곳으로 보낸다. 보낸 뒤 그 묶음으로 돌아오면 그 곳은 저장 선만
+  await runStep("assign: the Enter line flows to where Enter sends - the first suggestion, then a section picked in the tree", {}, async ({ page }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        await openAssign(page, bundleId);
+        const nextLines = page.locator('[data-testid="assign-links"] path[data-kind="next"]');
+        const nextTo = (nodeId) => page.locator(`[data-testid="assign-links"] path[data-kind="next"][data-to="n${nodeId}"]`);
+        const [first, picked] = [nodes["ch1/1.1"], nodes["ch2/2.1"]];
+
+        // 안 보낸 묶음 - 아무것도 가리키지 않아도 Enter가 갈 첫 추천에 흐르는 선
+        await clickGroup(page, groups["7.1"].id);
+        await page.locator(`[data-testid="assign-recommend-1"][data-node="${first}"]`).waitFor({ timeout: T });
+        await nextTo(first).first().waitFor({ state: "attached", timeout: T });
+        const line = await nextTo(first).first().evaluate((path) => ({ flow: path.hasAttribute("data-flow"), animation: getComputedStyle(path).animationName }));
+        check("the Enter line flows to the first suggestion", (await nextLines.count()) === 1 && line.flow && line.animation !== "none", JSON.stringify(line));
+
+        // 나무에서 고른 섹션 - Enter 선이 그리로 옮겨 가고 Enter가 그 곳으로 보낸다
+        await clickNode(page, picked);
+        await nextTo(picked).first().waitFor({ state: "attached", timeout: T });
+        check("a section picked in the tree takes the Enter line", (await nextLines.count()) === 1);
+        await page.keyboard.press("Enter");
+        await waitChip(page, groups["7.1"].id, "node");
+        check("Enter sends where the Enter line pointed", (await readMappings(page, bundleId)).rows.some((row) => row.source_id === groups["7.1"].id && row.target_node_id === picked));
+
+        // 보낸 묶음으로 돌아오면 그 곳은 저장 선(실선) 하나 - Enter 선을 따로 긋지 않는다
+        await clickGroup(page, groups["7.1"].id);
+        await page.locator(`[data-testid="assign-links"] path[data-kind="to"][data-to="n${picked}"]`).first().waitFor({ state: "attached", timeout: T });
+        check("a sent section keeps only its saved line", (await nextTo(picked).count()) === 0);
       },
       { asisFiles: RECOMMEND_FILES },
     );

@@ -12,20 +12,27 @@ export const LINK_EDGE_PX = 4;
 /** 위에 붙어 다니는 문서 머리 높이(px, styles/tree-row.css .tree-doc) - 그 밑에 깔린 줄은 보이지 않으니 따라 굴릴 때 화면 밖으로 친다 */
 export const STICKY_HEAD_PX = 32;
 
-/** 선의 종류 - 커서 묶음 → 보낸 곳(흐르는 점선) · → 추천(옅은 점선) · → 가리킨 추천(D20, 실선), 호버한 묶음 → 그 곳(회색 점선) */
-export type LinkKind = "to" | "sug" | "pt" | "hov";
+/**
+ * 선의 종류 - 커서 묶음 → 저장된 곳(to, 실선) · → Enter를 누르면 보낼 곳(next, 흐르는 점선 - 사용자 요청 2026-12-06) · → 추천(sug, 옅은 점선),
+ * 호버한 묶음 → 그 곳(hov, 회색 점선)
+ */
+export type LinkKind = "to" | "next" | "sug" | "hov";
 
-/** 선의 톤(P2, 사용자 요청 2026-12-05) - strong 확정(보낸 곳)은 또렷하게 흐르고, low 가이드(추천 · 가리킨 추천 · 호버)는 한 단계 낮다 */
+/** 선의 톤(P2, 사용자 요청 2026-12-05) - strong 확정(저장된 곳)은 또렷하고, low 가이드(추천 · Enter 선 · 호버)는 ↑ · ↓에서 한 단계 낮다 */
 export type LinkTone = "strong" | "low";
 
 /** 끝 줄의 깊이(P5) - top 맨 위 절 · Chapter, sub 그 아래 하위 항목(다른 톤의 선). 틈 · 문서 머리는 top */
 export type LinkDepth = "top" | "sub";
 
-const LINK_TONE: Readonly<Record<LinkKind, LinkTone>> = { to: "strong", sug: "low", pt: "low", hov: "low" };
+const LINK_TONE: Readonly<Record<LinkKind, LinkTone>> = { to: "strong", next: "low", sug: "low", hov: "low" };
 
-/** 선의 톤 - 흐르는 움직임도 strong에만 있다(styles/assign.css .asg-links [data-flow]) */
 export function readLinkTone(kind: LinkKind): LinkTone {
   return LINK_TONE[kind];
+}
+
+/** 흐르는 선(styles/assign.css .asg-links [data-flow]) - Enter를 누르면 생길 선만 흐른다. 저장된 선은 멈춘 실선(사용자 요청 2026-12-06) */
+export function isLinkFlowing(kind: LinkKind): boolean {
+  return kind === "next";
 }
 
 /** To-be Tree에서 선의 끝이 닿는 줄 - 마디 줄, 찾기 거름으로 빠졌으면 그 자리의 "⋯ n hidden"(id = 그 틈의 첫 섹션), 문서를 접었으면 그 문서 머리 */
@@ -218,9 +225,9 @@ export interface TobeLinkView {
   suggestRank: ReadonlyMap<number, number>;
   /** 밝은 마디 - null이면 흐리지 않는다(커서가 없거나 찾는 동안) */
   bright: ReadonlySet<number> | null;
-  /** 커서 묶음의 선(보낸 곳 · 추천) - 끝은 그려진 줄로 옮긴 뒤, 같은 줄에는 하나만 */
+  /** 커서 묶음의 선(보낸 곳 · Enter 선 · 추천) - 끝은 그려진 줄로 옮긴 뒤, 같은 줄에는 하나만 */
   ends: readonly LinkEnd[];
-  /** 커서를 옮기면 To-be Tree가 굴러 갈 줄 - 보낸 곳, 없으면 추천 1 */
+  /** 커서를 옮기면 To-be Tree가 굴러 갈 줄 - 보낸 곳, 없으면 Enter가 갈 곳(처음엔 추천 1), 그것도 없으면 추천 1 */
   follow: TobeAnchor | null;
 }
 
@@ -232,8 +239,11 @@ export interface TobeLinkInput {
   /** 커서 묶음의 추천(받은 차례) - 다른 묶음의 것이면 빈 목록 */
   candidates: readonly RecommendCandidate[];
   pickedNodeId: number | null;
-  /** Send 탭에서 사람이 가리킨 추천 섹션(D20) - 추천 셋 안일 때만 그 선을 진하게. 처음 모양(1을 가리킴)은 넘기지 않는다 - 안 보낸 묶음의 추천 선은 모두 옅은 점선으로 시작한다 */
-  pointedNodeId?: number | null;
+  /**
+   * Enter가 보낼 섹션(assign-model.pickEnterTarget - 가리킨 추천 · 나무에서 고른 섹션 · 첫 추천, AI 순위를 기다리는 동안은 null). 그 곳에 흐르는 Enter 선(next)을 긋는다 -
+   * 이미 보낸 곳이면 저장 선 하나로 둔다(사용자 요청 2026-12-06)
+   */
+  enterNodeId?: number | null;
   index: NodeIndex;
   shown: TobeShown;
   /** 어느 Tree에서든 찾는 중 - 흐림을 쉰다 */
@@ -249,9 +259,9 @@ export const NO_LINKS: TobeLinkView = { cursorGroupId: null, cursorKey: "", sent
 /**
  * D11: 밝은 것 = 보낸 곳 · 그 윗마디 · 추천 1~3 · 고른 곳(안 보낸 묶음이면 추천 · 고른 곳만). 찾는 동안은 흐리지 않는다(결과가 먼저).
  * 보낸 곳도 추천도 없으면(안 보낸 묶음에 추천이 꺼졌거나 · 못 받았거나 · 받는 중) 흐리지 않는다 - 추천 없이도 Tree가 그대로 쓰여야 한다(G16).
- * D13: 선은 커서 묶음 → 보낸 곳 · 추천(보낸 곳과 겹치는 추천은 실선 하나)
+ * D13: 선은 커서 묶음 → 보낸 곳 · Enter가 보낼 곳 · 추천(보낸 곳과 겹치는 것은 저장 선 하나, Enter 선과 겹치는 추천은 Enter 선 하나)
  */
-export function planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, pointedNodeId = null, index, shown, isSearching = false, openGroups = NO_OPEN_GROUPS }: TobeLinkInput): TobeLinkView {
+export function planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, enterNodeId = null, index, shown, isSearching = false, openGroups = NO_OPEN_GROUPS }: TobeLinkInput): TobeLinkView {
   if (cursorGroupId === null) return NO_LINKS;
   const sentIds = listSentNodeIds(state);
   const suggested = candidates.slice(0, SUGGEST_LINKS).map((candidate) => candidate.node_id);
@@ -260,19 +270,22 @@ export function planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pic
   if (!isSearching && !shown.isSearching && (sentIds.length > 0 || suggested.length > 0)) {
     bright = new Set([...sentIds, ...listAncestorIds(sentIds, index), ...suggested]);
     if (pickedNodeId !== null) bright.add(pickedNodeId);
+    if (enterNodeId !== null) bright.add(enterNodeId);
   }
   const ends: LinkEnd[] = [];
   const reached = new Map<string, Set<string>>();
   addSentEnds(ends, reached, "to", cursorGroupId, listSentOrigins(state, openGroups.has(cursorGroupId)), index, shown);
-  // 추천은 묶음의 것이라 묶음 줄에서 - 이미 선이 닿은 To-be 줄(보낸 곳)에는 긋지 않는다
+  // Enter 선 · 추천은 묶음 줄에서 - 이미 선이 닿은 To-be 줄(보낸 곳 · Enter가 갈 곳)에는 긋지 않는다
   const group: AsisAnchor = { kind: "group", id: cursorGroupId };
-  for (const nodeId of suggested) {
-    if (sentIds.includes(nodeId)) continue;
+  const addGroupEnd = (kind: "next" | "sug", nodeId: number) => {
+    if (sentIds.includes(nodeId)) return;
     const anchor = findTobeAnchor(nodeId, index, shown);
-    if (anchor === null || reached.has(getAnchorKey(anchor))) continue;
+    if (anchor === null || reached.has(getAnchorKey(anchor))) return;
     reached.set(getAnchorKey(anchor), new Set([getAsisAnchorKey(group)]));
-    ends.push({ kind: nodeId === pointedNodeId ? "pt" : "sug", groupId: cursorGroupId, origin: group, anchor, depth: readAnchorDepth(anchor, index) });
-  }
+    ends.push({ kind, groupId: cursorGroupId, origin: group, anchor, depth: readAnchorDepth(anchor, index) });
+  };
+  if (enterNodeId !== null) addGroupEnd("next", enterNodeId);
+  for (const nodeId of suggested) addGroupEnd("sug", nodeId);
   const follow = ends[0]?.anchor ?? null;
   return { cursorGroupId, cursorKey, sent: new Set(sentIds), suggestRank, bright, ends, follow };
 }
@@ -337,8 +350,8 @@ export function planLinkPaint(ends: readonly LinkEnd[], measure: LinkMeasure): L
   const paint: LinkPaint = { lines: [], up: 0, down: 0, upKey: null, downKey: null, upTone: null, downTone: null };
   // 쪽마다 · 종류마다 가장 가까운 끝 - 위는 y가 가장 큰 것, 아래는 가장 작은 것(그리지 않은 끝은 맨 아래)
   const nearest: Record<"up" | "down", Partial<Record<"to" | "sug", { y: number; key: string }>>> = { up: {}, down: {} };
-  const keep = (side: "up" | "down", kind: "to" | "sug" | "pt", y: number, key: string) => {
-    if (kind === "pt") kind = "sug"; // 가리킨 추천도 ↑ · ↓에서는 추천이다
+  const keep = (side: "up" | "down", kind: "to" | "sug" | "next", y: number, key: string) => {
+    if (kind === "next") kind = "sug"; // Enter 선도 ↑ · ↓에서는 추천이다(아직 저장 전 - 앞의 가리킨 추천 pt와 같은 자리)
     const held = nearest[side][kind];
     if (held === undefined || (side === "up" ? y > held.y : y < held.y)) nearest[side][kind] = { y, key };
   };
