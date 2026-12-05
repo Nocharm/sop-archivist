@@ -33,6 +33,7 @@ const ROW_HEIGHT = 29; // 더 붙이는 자리의 높이(px) - 마디 줄 하나
 const PAGE_SIZE = 120;
 const NO_ANCHORS: ReadonlySet<string> = new Set();
 const NO_FROM: ReadonlyMap<number, string> = new Map();
+const NO_IDS: ReadonlySet<number> = new Set();
 
 interface TobeTreeProps {
   rows: readonly TobeRow[];
@@ -43,6 +44,8 @@ interface TobeTreeProps {
   counts: ReadonlyMap<number, number>;
   /** 사람이 나무에서 고른 섹션("고른 섹션") - 왼쪽 막대 칠 */
   pickedNodeId: number | null;
+  /** 고른 섹션의 윗마디(P5 - tree-model.listSelectedAncestors) - 한 단계 낮은 선택 톤 */
+  pickedAncestors?: ReadonlySet<number>;
   /** 가리킨 추천 섹션(D20, 처음엔 Enter가 갈 1) - 고른 섹션과 다른 칠 */
   pointedNodeId?: number | null;
   /** 처음부터 머리까지 그려 둘 문서(Documents에서 연 To-be 문서) - 아직 붙이지 않은 구간이어도 굴러 갈 수 있게 */
@@ -78,7 +81,7 @@ interface TobeTreeProps {
 }
 
 /** memo - 커서를 옮기면 links만 바뀐다: 마디 줄(memo)은 흐림 · 막대 · 차례 · 가리킴이 바뀐 줄만 다시 그린다 */
-export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, counts, pickedNodeId, pointedNodeId = null, focusDocumentId = null, openNodes, fullNodes, onShowAllLines, foldedNodes, nDocuments, nSections, search = null, filtered = null, onOpenGap, links, linked = NO_ANCHORS, fromKeys = NO_FROM, onPickNode, onOpenPreview, onToggleNode, onFoldNode, onToggleDocument }: TobeTreeProps) {
+export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, counts, pickedNodeId, pickedAncestors = NO_IDS, pointedNodeId = null, focusDocumentId = null, openNodes, fullNodes, onShowAllLines, foldedNodes, nDocuments, nSections, search = null, filtered = null, onOpenGap, links, linked = NO_ANCHORS, fromKeys = NO_FROM, onPickNode, onOpenPreview, onToggleNode, onFoldNode, onToggleDocument }: TobeTreeProps) {
   const { t } = useI18n();
   const tip = useDelegatedTip();
   const findNodeIndex = (nodeId: number | null) => (nodeId === null ? -1 : rows.findIndex((row) => row.type === "node" && row.info.node.id === nodeId));
@@ -133,6 +136,7 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
               search={row.kind === undefined ? null : search}
               matchKind={row.kind ?? null}
               isPicked={pickedNodeId === row.info.node.id}
+              isAncestorOfPicked={pickedAncestors.has(row.info.node.id)}
               isPointed={pointedNodeId === row.info.node.id}
               isOff={links.bright !== null && !links.bright.has(row.info.node.id)}
               followKey={links.sent.has(row.info.node.id) ? links.cursorKey : null}
@@ -198,6 +202,8 @@ interface NodeRowProps {
   /** 그 섹션의 판정 - 칠 등급이 이것을 따른다 */
   matchKind: MatchKind | null;
   isPicked: boolean;
+  /** 고른 섹션의 윗마디다(P5) - 한 단계 낮은 선택 톤 */
+  isAncestorOfPicked: boolean;
   /** 가리킨 추천 섹션(D20) - 고른 섹션과 다른 칠 */
   isPointed: boolean;
   /** 커서 묶음과 상관없는 마디 - 38%(D11), 마우스를 올리면 밝아진다 */
@@ -217,7 +223,7 @@ interface NodeRowProps {
   onFold: (nodeId: number) => void;
 }
 
-const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, search, matchKind, isPicked, isPointed, isOff, followKey, suggestRank, isOpen, lineLimit, onShowAllLines, isFolded, t, onPick, onToggle, onFold }: NodeRowProps) {
+const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, search, matchKind, isPicked, isAncestorOfPicked, isPointed, isOff, followKey, suggestRank, isOpen, lineLimit, onShowAllLines, isFolded, t, onPick, onToggle, onFold }: NodeRowProps) {
   const { node, depth } = info;
   const marks = search === null || matchKind === null ? null : markSearchFields([node.label, node.title], search, matchKind);
   return (
@@ -230,6 +236,7 @@ const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, searc
         data-testid={`assign-node-${node.id}`}
         data-path={node.path}
         data-picked={isPicked ? "" : undefined}
+        data-ancestor-of-selected={isAncestorOfPicked ? "" : undefined}
         data-pointed={isPointed ? "" : undefined}
         data-off={isOff ? "" : undefined}
         data-follow={followKey === null ? undefined : ""}

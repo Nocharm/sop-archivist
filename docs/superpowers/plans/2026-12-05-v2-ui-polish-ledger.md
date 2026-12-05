@@ -64,9 +64,10 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 | P7 | `feat/search-from-row` | 끝 | `9fd39918` · v2.0.44 | vitest 1056 · lint · tsc · build OK · 스모크 assign: 245/245(BASE_URL 3797) | 빈 문서 머리로 가는 추천 선 끝은 P5에서 볼 것 · 스모크 단언을 커서 줄 문서 예외로 고침 |
 | P3 | `feat/tree-auto-expand` | 끝 | `28eae2a7` · v2.0.47 | vitest 1089 · lint · tsc · build OK · 스모크 assign: 272/272(BASE_URL 3827), 복잡 묶음 1728 화면 확인 | 가정: 고른 줄 내용 저절로 열기(아코디언) · 저절로 연 줄에서 → = 남김 · Shift/Ctrl 넓히기는 펼치지 않음 |
 | P6 | `feat/order-break-nav` | 끝 | `9ac0dd7a` · v2.0.46 | vitest 1069 · lint · tsc · build OK · 스모크 assign: 254/254 · 겹침 assign-layout 10 + LONG 10(BASE_URL 3817), 복잡 묶음에서 1080 · 1280 · 1920 화면 확인 | 가정: 알림은 견주기 창을 열지 않음(줄 ⚠가 연다) · 거름 칩 라벨은 화면 언어 |
-| P2·P5 | `feat/link-line-tones` | 대기 | | | |
+| P2·P5 | `feat/link-line-tones` | 끝 | `1b43edcf` · v2.0.48 | vitest 1096 · lint · tsc · build OK · 스모크 assign: 282/282(BASE_URL 3837), 복잡 묶음 1728 라이트 · 다크 확인 | 가정: 하위 선 색 청록 · As-is 줄(line) 고르기는 묶음 줄 톤을 낮추지 않음 · 접혀 윗마디에 붙은 선은 윗마디 깊이 |
 
 ## 이어 가기
 
 - 2026-12-05: 장부 작성, 앞 장부 가정 8개 사용자 답 "이대로". ① P1 ‖ P4 ‖ P7 시작.
 - 2026-12-05: P1 v2.0.43(에이전트 첫 고침이 Tree 줄에 안 닿아 지휘자가 줄 onMouseDown으로) · P7 v2.0.44 합침. ② P3 ‖ P6(opus) 시작, P4는 진행 중.
+- 2026-12-05: P4 v2.0.45 · P6 v2.0.46 · P3 v2.0.47(고른 줄 내용 저절로 열기까지 보탬) 합침. ③ P2+P5(opus) 시작.

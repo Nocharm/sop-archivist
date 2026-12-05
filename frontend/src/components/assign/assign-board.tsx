@@ -112,7 +112,7 @@ import { useLoaded } from "@/lib/use-loaded";
 import { useRecommendations } from "@/lib/use-recommendations";
 import { useScrollIntoView, type ScrollTarget } from "@/lib/use-scroll-into-view";
 import { AI_RANK_WAIT_MS, findPointedIndex, isAiRankWaiting, pressSuggestion, readRevealDelay, readShownPointer, stepSuggestion, type SuggestPointer } from "@/lib/suggest-model";
-import { buildAsisTreeShape, planAsisRows, revealInFolds, unfoldSubtree } from "@/lib/tree-model";
+import { buildAsisTreeShape, listSelectedAncestors, planAsisRows, revealInFolds, unfoldSubtree } from "@/lib/tree-model";
 import { NO_LINES_OPEN, closeLinesByPerson, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, settleClosing, type LinesOpen } from "@/lib/lines-open";
 
 const NO_CANDIDATES: readonly RecommendCandidate[] = [];
@@ -318,6 +318,10 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const cursorCandidates = cursorGroupId !== null && headEntry?.group.id === cursorGroupId ? candidates : NO_CANDIDATES;
   const isSearching = search.query !== null;
   const links = useTobeLinks({ cursorGroupId, cursorKey, state: cursorState, candidates: cursorCandidates, pickedNodeId, pointedNodeId: pointedCandidate?.node_id ?? null, index: nodeIndex, shown: tobeShown, isSearching });
+  // 고른 줄이 하위 항목이면 그 조상 줄에 한 단계 낮은 선택 톤(P5) - As-is는 커서 묶음, To-be는 나무에서 고른 마디. 판정은 tree-model.listSelectedAncestors 하나
+  // (깊이만큼 위로 걷는 값싼 계산 - 행은 참거짓만 받아 바뀐 줄만 다시 그린다)
+  const asisAncestors = listSelectedAncestors(cursorGroupId, (id) => asisShape.parentOf.get(id));
+  const tobeAncestors = listSelectedAncestors(pickedNodeId, (id) => nodeIndex.get(id)?.node.parent_id);
   const readHoverEnds = (groupId: number | null) => listHoverEnds(groupId, links, groupId === null ? undefined : view.groups.get(groupId), nodeIndex, tobeShown);
   const originalSubject = preview.isMounted ? readOriginalPick(pick, entryById) : null;
 
@@ -820,6 +824,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               renderEditItems={canWrite ? edit.renderMenuItems : undefined}
               onBreak={handleBreak}
               linked={hover.links.asis}
+              cursorAncestors={asisAncestors}
             />
             <LinkGutter view={links} readHoverEnds={readHoverEnds} hoverGroupId={hover.links.hoverGroupId} humanPointedId={pointedCandidate?.node_id ?? null} />
             <TobeTree
@@ -828,6 +833,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               resetKey={`${tobeFilter.join(",")}|${search.viewKey}`}
               counts={nodeCounts}
               pickedNodeId={pickedNodeId}
+              pickedAncestors={tobeAncestors}
               pointedNodeId={pointedNodeId}
               focusDocumentId={startView.tobeDocumentId}
               openNodes={openNodes}

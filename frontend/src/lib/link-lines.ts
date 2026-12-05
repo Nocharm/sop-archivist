@@ -12,8 +12,21 @@ export const LINK_EDGE_PX = 4;
 /** 위에 붙어 다니는 문서 머리 높이(px, styles/tree-row.css .tree-doc) - 그 밑에 깔린 줄은 보이지 않으니 따라 굴릴 때 화면 밖으로 친다 */
 export const STICKY_HEAD_PX = 32;
 
-/** 선의 종류 - 커서 묶음 → 보낸 곳(실선) · → 추천(옅은 점선) · → 가리킨 추천(D20, 진한 실선), 호버한 묶음 → 그 곳(회색 점선) */
+/** 선의 종류 - 커서 묶음 → 보낸 곳(흐르는 점선) · → 추천(옅은 점선) · → 가리킨 추천(D20, 실선), 호버한 묶음 → 그 곳(회색 점선) */
 export type LinkKind = "to" | "sug" | "pt" | "hov";
+
+/** 선의 톤(P2, 사용자 요청 2026-12-05) - strong 확정(보낸 곳)은 또렷하게 흐르고, low 가이드(추천 · 가리킨 추천 · 호버)는 한 단계 낮다 */
+export type LinkTone = "strong" | "low";
+
+/** 끝 줄의 깊이(P5) - top 맨 위 절 · Chapter, sub 그 아래 하위 항목(다른 톤의 선). 틈 · 문서 머리는 top */
+export type LinkDepth = "top" | "sub";
+
+const LINK_TONE: Readonly<Record<LinkKind, LinkTone>> = { to: "strong", sug: "low", pt: "low", hov: "low" };
+
+/** 선의 톤 - 흐르는 움직임도 strong에만 있다(styles/assign.css .asg-links [data-flow]) */
+export function readLinkTone(kind: LinkKind): LinkTone {
+  return LINK_TONE[kind];
+}
 
 /** To-be Tree에서 선의 끝이 닿는 줄 - 마디 줄, 찾기 거름으로 빠졌으면 그 자리의 "⋯ n hidden"(id = 그 틈의 첫 섹션), 문서를 접었으면 그 문서 머리 */
 export interface TobeAnchor {
@@ -26,6 +39,8 @@ export interface LinkEnd {
   /** 선이 나가는 As-is 묶음 */
   groupId: number;
   anchor: TobeAnchor;
+  /** 끝 줄의 깊이(readAnchorDepth) */
+  depth: LinkDepth;
 }
 
 /** 지금 그린 To-be 줄 - 문서 거름 · 접힘 · 찾기를 지난 것(buildTobeRows) */
@@ -87,10 +102,27 @@ export function findTobeAnchor(nodeId: number, index: NodeIndex, shown: TobeShow
   return shown.documents.has(info.document.id) ? { kind: "document", id: info.document.id } : null;
 }
 
+/**
+ * 끝 줄의 깊이(P5) - 선이 실제로 닿는 마디 줄이 맨 위(문서 바로 아래 - Chapter · 맨 위 절)가 아니면 sub. 접혀서 윗마디에 닿으면 그 윗마디의 깊이다.
+ * 틈("⋯ n hidden") · 문서 머리는 항목 줄이 아니라 top
+ */
+export function readAnchorDepth(anchor: TobeAnchor, index: NodeIndex): LinkDepth {
+  if (anchor.kind !== "node") return "top";
+  return (index.get(anchor.id)?.depth ?? 0) > 0 ? "sub" : "top";
+}
+
 const ANCHOR_PREFIX: Record<TobeAnchor["kind"], string> = { node: "n", gap: "g", document: "d" };
+const ANCHOR_KIND: Readonly<Record<string, TobeAnchor["kind"]>> = { n: "node", g: "gap", d: "document" };
 
 export function getAnchorKey(anchor: TobeAnchor): string {
   return `${ANCHOR_PREFIX[anchor.kind]}${anchor.id}`;
+}
+
+/** getAnchorKey의 거꾸로 - 모르는 열쇠면 null(틈 열쇠 g를 문서 머리로 읽지 않게) */
+export function parseAnchorKey(key: string): TobeAnchor | null {
+  const kind = ANCHOR_KIND[key.charAt(0)];
+  const id = Number(key.slice(1));
+  return kind === undefined || key.length < 2 || !Number.isInteger(id) ? null : { kind, id };
 }
 
 /** 끝 줄을 찾는 선택자 - To-be Tree의 마디 줄 · "⋯ n hidden" · 문서 머리 testid */
@@ -162,7 +194,7 @@ export function planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pic
     const anchor = findTobeAnchor(nodeId, index, shown);
     if (anchor === null || seen.has(getAnchorKey(anchor))) return;
     seen.add(getAnchorKey(anchor));
-    ends.push({ kind, groupId: cursorGroupId, anchor });
+    ends.push({ kind, groupId: cursorGroupId, anchor, depth: readAnchorDepth(anchor, index) });
   };
   for (const nodeId of sentIds) addEnd("to", nodeId);
   for (const nodeId of suggested) if (!sentIds.includes(nodeId)) addEnd(nodeId === pointedNodeId ? "pt" : "sug", nodeId);
@@ -179,7 +211,7 @@ export function listHoverEnds(groupId: number | null, view: TobeLinkView, state:
     const anchor = findTobeAnchor(nodeId, index, shown);
     if (anchor === null || seen.has(getAnchorKey(anchor))) continue;
     seen.add(getAnchorKey(anchor));
-    ends.push({ kind: "hov", groupId, anchor });
+    ends.push({ kind: "hov", groupId, anchor, depth: readAnchorDepth(anchor, index) });
   }
   return ends;
 }
@@ -201,6 +233,7 @@ export interface LinkMeasure {
 
 export interface LinkLine {
   kind: LinkKind;
+  depth: LinkDepth;
   y1: number;
   y2: number;
 }
@@ -213,6 +246,9 @@ export interface LinkPaint {
   /** ↑ · ↓를 누르면 굴러 갈 끝 - 그쪽의 보낸 곳 가운데 가장 가까운 것, 보낸 곳이 없으면 추천 가운데 가장 가까운 것 */
   upKey: string | null;
   downKey: string | null;
+  /** ↑ · ↓ 표시의 톤 - 그쪽에 보낸 곳이 하나라도 있으면 strong, 추천만이면 low(선과 같은 규칙), 수가 0이면 null */
+  upTone: LinkTone | null;
+  downTone: LinkTone | null;
 }
 
 function isInBand(y: number, band: Band): "in" | "up" | "down" {
@@ -223,7 +259,7 @@ function isInBand(y: number, band: Band): "in" | "up" | "down" {
 
 /** D13: 두 끝이 모두 화면 안일 때만 긋고, 밖으로 간 To-be 끝은 ↑ n · ↓ n으로 센다. 나가는 As-is 줄이 밖이면 긋지도 세지도 않는다 */
 export function planLinkPaint(ends: readonly LinkEnd[], measure: LinkMeasure): LinkPaint {
-  const paint: LinkPaint = { lines: [], up: 0, down: 0, upKey: null, downKey: null };
+  const paint: LinkPaint = { lines: [], up: 0, down: 0, upKey: null, downKey: null, upTone: null, downTone: null };
   // 쪽마다 · 종류마다 가장 가까운 끝 - 위는 y가 가장 큰 것, 아래는 가장 작은 것(그리지 않은 끝은 맨 아래)
   const nearest: Record<"up" | "down", Partial<Record<"to" | "sug", { y: number; key: string }>>> = { up: {}, down: {} };
   const keep = (side: "up" | "down", kind: "to" | "sug" | "pt", y: number, key: string) => {
@@ -238,7 +274,7 @@ export function planLinkPaint(ends: readonly LinkEnd[], measure: LinkMeasure): L
     const y2 = measure.ends.get(key) ?? null;
     const where = y2 === null ? "down" : isInBand(y2, measure.tobe);
     if (where === "in" && y2 !== null) {
-      paint.lines.push({ kind: end.kind, y1, y2 });
+      paint.lines.push({ kind: end.kind, depth: end.depth, y1, y2 });
       continue;
     }
     if (end.kind === "hov") continue;
@@ -252,6 +288,8 @@ export function planLinkPaint(ends: readonly LinkEnd[], measure: LinkMeasure): L
   }
   paint.upKey = (nearest.up.to ?? nearest.up.sug)?.key ?? null;
   paint.downKey = (nearest.down.to ?? nearest.down.sug)?.key ?? null;
+  if (paint.up > 0) paint.upTone = nearest.up.to === undefined ? "low" : "strong";
+  if (paint.down > 0) paint.downTone = nearest.down.to === undefined ? "low" : "strong";
   return paint;
 }
 

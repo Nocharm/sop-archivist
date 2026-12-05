@@ -1043,6 +1043,79 @@ export async function run() {
     );
   });
 
+  // 선 톤(P2 · P5, 사용자 요청 2026-12-05) - 확정 선은 As-is → To-be로 흐르는 점선(data-tone strong · data-flow, CSS 움직임), 추천 선은 한 단계 낮은 톤(low),
+  // 하위 항목(Chapter 1 아래 1.1)에 닿는 선은 data-depth sub, Chapter에 닿는 선은 top. 보내기는 나무에서 고른 섹션 + Enter(U3 단계와 같은 길)
+  await runStep("assign: link line tones - the sent line flows, guide lines sit a tone lower, a line to a sub-section has its own tone", {}, async ({ page }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        await openAssign(page, bundleId);
+        const lines = (kind) => page.locator(`[data-testid="assign-links"] path[data-kind="${kind}"]`);
+        const waitLine = (kind) => lines(kind).first().waitFor({ state: "attached", timeout: T });
+        const [step, chapter] = [nodes["ch1/1.1"], nodes["ch1"]];
+
+        // 안 보낸 묶음 - 추천 선만, 모두 낮은 톤이고 흐르지 않는다
+        await clickGroup(page, groups["7.1"].id);
+        await page.locator(`[data-testid="assign-recommend-1"][data-node="${step}"]`).waitFor({ timeout: T });
+        await waitLine("sug");
+        const sugTones = await lines("sug").evaluateAll((paths) => paths.map((path) => path.getAttribute("data-tone")));
+        check(
+          "suggestion lines sit a tone lower and do not flow",
+          sugTones.length >= 1 && sugTones.every((tone) => tone === "low") && (await page.locator('[data-testid="assign-links"] path[data-flow]').count()) === 0,
+          sugTones.join(),
+        );
+
+        // 보낸 묶음 - 확정 선은 strong에 흐르는 움직임, 끝이 1.1(하위 항목)이라 sub
+        await clickNode(page, step);
+        await page.keyboard.press("Enter");
+        await waitChip(page, groups["7.1"].id, "node");
+        await clickGroup(page, groups["7.1"].id);
+        await waitLine("to");
+        const sent = await lines("to").first().evaluate((path) => ({ tone: path.getAttribute("data-tone"), flow: path.hasAttribute("data-flow"), depth: path.getAttribute("data-depth"), animation: getComputedStyle(path).animationName }));
+        check("the sent line is strong and flows from As-is to To-be", sent.tone === "strong" && sent.flow && sent.animation !== "none", JSON.stringify(sent));
+        check("a line to a sub-section (1.1 under Chapter 1) has the sub tone", sent.depth === "sub", JSON.stringify(sent));
+
+        // Chapter로 보낸 묶음 - 맨 위 마디라 top
+        await clickGroup(page, groups["7.2"].id);
+        await clickNode(page, chapter);
+        await page.keyboard.press("Enter");
+        await waitChip(page, groups["7.2"].id, "node");
+        await clickGroup(page, groups["7.2"].id);
+        await waitLine("to");
+        check("a line to a Chapter keeps the top tone", (await lines("to").first().getAttribute("data-depth")) === "top");
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
+  // 고른 하위 줄의 조상 톤(P5) - 읽기만 한다(시드 영어 묶음, 고르기는 저장하지 않는다): As-is 커서 묶음의 앞마디 묶음 · To-be 고른 마디의 윗마디에 data-ancestor-of-selected
+  await runStep("assign: picking a sub row puts a lower selection tone on the rows above it", {}, async ({ page }) => {
+    const asis = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/asis`))).documents;
+    const tobe = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/tobe`))).documents;
+    // 열쇠의 앞마디(7.2.1 → 7.2)가 같은 문서에 있는 묶음 - 화면의 나무(tree-model buildAsisTreeShape)도 그 아래에 둔다
+    const nested = asis
+      .flatMap((document) => document.groups.flatMap((group) => {
+        const parent = group.key.includes(".") ? document.groups.find((other) => other.key === group.key.slice(0, group.key.lastIndexOf("."))) : undefined;
+        return parent === undefined ? [] : [{ child: group, parent }];
+      }))
+      .at(0);
+    const sections = tobe.flatMap((document) => document.nodes.filter((node) => node.level !== "line"));
+    const subNode = sections.find((node) => node.parent_id !== null && sections.some((other) => other.id === node.parent_id));
+    check("the seed has an As-is group under another and a To-be section under another", nested !== undefined && subNode !== undefined, JSON.stringify({ child: nested?.child.key, node: subNode?.label }));
+    if (nested === undefined || subNode === undefined) return;
+    await openAssign(page, enBundleId);
+
+    await clickGroup(page, nested.child.id);
+    await page.locator(`[data-testid="assign-group-${nested.parent.id}"][data-ancestor-of-selected]`).waitFor({ timeout: T });
+    const child = page.locator(`[data-testid="assign-group-${nested.child.id}"]`);
+    check("the picked As-is sub group keeps the cursor tone, the group above it gets the lower tone", (await child.getAttribute("data-cursor")) === "" && (await child.getAttribute("data-ancestor-of-selected")) === null);
+
+    await clickNode(page, subNode.id);
+    await page.locator(`[data-testid="assign-node-${subNode.parent_id}"][data-ancestor-of-selected]`).waitFor({ timeout: T });
+    const node = page.locator(`[data-testid="assign-node-${subNode.id}"]`);
+    check("the picked To-be sub-section keeps the picked tone, the section above it gets the lower tone", (await node.getAttribute("data-picked")) === "" && (await node.getAttribute("data-ancestor-of-selected")) === null);
+  });
+
   // 호버 연결(U9 · D24, 시안 3-8 hv1~hv8): 읽기만 한다 - 시드 영어 묶음의 데모 매핑을 쓰고(시드 지문을 바꾸지 않는다), 추천(hv4)만 제 묶음을 만든다.
   // 0.12초 머문 뒤 짚힌 줄 · 행 · 문단에 data-linked가 서고, 짚은 줄 자신에는 서지 않는다
   await runStep("assign: hover links hv1 - an As-is row points at its section, its Preview paragraphs and its sheet rows", {}, async ({ page, takeShot }) => {

@@ -164,6 +164,15 @@
   /* 맞는 것 없는 문서의 이름 줄(P7) - 흐린 점선 테두리, 칠 없음. 바탕 · 줄 · 글이 한 단계씩 낮다 */
   --doc-empty-line: oklch(.85 .008 250);
   --doc-empty-ink: oklch(.56 .0054 255);
+  /* 선 띠(P2 · P5, 사용자 요청 2026-12-05) - 확정(보낸 곳)은 accent, 가이드(추천 · 가리킨 추천 · 호버)는 한 단계 낮게, 하위 항목에 닿는 선은 다른 색(청록 - accent 파랑 · AI 보라와 갈리게) */
+  --lnk-to: var(--accent);
+  --lnk-guide: color-mix(in oklab, var(--accent) 52%, var(--surface));
+  --lnk-hov: var(--ink-4);
+  --lnk-sub: oklch(.52 .1 195);
+  --lnk-sub-guide: color-mix(in oklab, var(--lnk-sub) 52%, var(--surface));
+  /* 고른 줄의 조상 줄(P5) - 고른 줄(--accent-tint · accent 막대)보다 한 단계 낮은 칠과 흐린 막대(--sel-mix가 테마마다 다르다) */
+  --sel-ancestor-bg: color-mix(in oklab, var(--accent) calc(var(--sel-mix) / 2), var(--surface));
+  --sel-ancestor-bar: var(--accent-line);
   /* 떠 있는 목록의 호버 행 - 다크에서도 보이게 accent를 섞는다(--sel-mix가 테마마다 다르다) */
   --menu-hover: color-mix(in oklab, var(--accent) calc(var(--sel-mix) + 4%), var(--raised));
   --st-ai-tint: color-mix(in oklab, var(--st-ai-fill) var(--tint), var(--surface));
@@ -261,6 +270,7 @@
   --find-order: #40371a;
   --doc-empty-line: oklch(.40 .008 255);
   --doc-empty-ink: oklch(.64 .0056 255);
+  --lnk-sub: oklch(.78 .1 195);
 
   --st-none-ink: oklch(.71 .0056 255);
   --st-none-fill: oklch(.52 .012 255);

@@ -65,6 +65,17 @@ export function unfoldSubtree(folded: ReadonlySet<number>, rootId: number, readP
   return next ?? folded;
 }
 
+/**
+ * 고른 줄의 조상 줄(P5, 사용자 요청 2026-12-05) - 고른 줄이 하위 항목이면 이 줄들에 한 단계 낮은 선택 톤(`data-ancestor-of-selected`)을 단다.
+ * 두 Tree가 윗줄 읽기만 바꿔 쓴다(As-is 커서 묶음 - 열쇠의 앞마디 묶음, To-be 고른 마디 - parent_id). 가까운 것부터, 자기는 빼고
+ */
+export function listSelectedAncestors(id: number | null, readParent: (id: number) => number | null | undefined): ReadonlySet<number> {
+  const ancestors = new Set<number>();
+  if (id === null) return ancestors;
+  for (let up = readParent(id); up !== null && up !== undefined && up !== id && !ancestors.has(up); up = readParent(up)) ancestors.add(up);
+  return ancestors;
+}
+
 /** 거름 보기의 줄 톤 - match 맞는 줄 · kept 맞지 않지만 남긴 커서 줄 · ancestor 맞는 줄의 위 조상(톤 다운) · opened 누른 "⋯ n hidden"이 편 줄 */
 export type FilterTone = "match" | "kept" | "ancestor" | "opened";
 

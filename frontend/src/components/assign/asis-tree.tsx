@@ -103,6 +103,8 @@ interface AsisTreeProps {
   onBreak?: (document: AsisDocument, group: AsisGroup) => void;
   /** 다른 판에서 짚은 것과 이어진 묶음(호버 연결 - lib/hover-links.ts planHoverLinks) */
   linked?: ReadonlySet<number>;
+  /** 커서 묶음의 조상 묶음(P5 - tree-model.listSelectedAncestors) - 한 단계 낮은 선택 톤 */
+  cursorAncestors?: ReadonlySet<number>;
 }
 
 interface OpenMenu {
@@ -139,6 +141,7 @@ export function AsisTree(props: AsisTreeProps) {
   const list = useProgressiveList(items, `${filter}|${query}`, { minVisible: cursorIndex + 1 });
   const selected = new Set(pick.groups);
   const linked = props.linked ?? NO_GROUPS;
+  const cursorAncestors = props.cursorAncestors ?? NO_GROUPS;
   // 판 밖 수의 아래 구간 - 짚힌 묶음 가운데 지금 줄 차례에 든 것(접힌 묶음은 그려지지 않고, 걸러진 묶음은 그 틈 줄 하나로 센다)
   const nLinked = linked.size === 0 ? 0 : items.reduce((n, item) => n + ((item.type === "group" && linked.has(item.entry.group.id)) || (item.type === "gap" && item.ids.some((id) => linked.has(id))) ? 1 : 0), 0);
 
@@ -219,6 +222,7 @@ export function AsisTree(props: AsisTreeProps) {
               linePending={props.openGroups.has(item.entry.group.id) ? props.pending : NO_PENDING}
               nodeIndex={props.nodeIndex}
               isCursor={pick.cursor === item.entry.group.id}
+              isAncestorOfCursor={cursorAncestors.has(item.entry.group.id)}
               isLinked={linked.has(item.entry.group.id)}
               isSelected={selected.has(item.entry.group.id)}
               isOpen={props.openGroups.has(item.entry.group.id)}
@@ -381,6 +385,8 @@ interface GroupRowProps {
   linePending: ReadonlyMap<string, PendingPick>;
   nodeIndex: NodeIndex;
   isCursor: boolean;
+  /** 커서 묶음의 조상 묶음이다(P5) - 한 단계 낮은 선택 톤 */
+  isAncestorOfCursor: boolean;
   /** 다른 판에서 짚은 것과 이어졌다(호버 연결) - 점선 테 + 옅은 칠 */
   isLinked: boolean;
   isSelected: boolean;
@@ -401,7 +407,7 @@ interface GroupRowProps {
   onBreak: ((document: AsisDocument, group: AsisGroup) => void) | undefined;
 }
 
-const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, tone, search, matchKind, needsSummary, state, pendingPick, linePending, nodeIndex, isCursor, isLinked, isSelected, isOpen, lineLimit, onShowAllLines, pickedLines, canWrite, canEdit, t, onGroupClick, onLineClick, onToggle, onFold, onMenu, onBreak }: GroupRowProps) {
+const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, tone, search, matchKind, needsSummary, state, pendingPick, linePending, nodeIndex, isCursor, isAncestorOfCursor, isLinked, isSelected, isOpen, lineLimit, onShowAllLines, pickedLines, canWrite, canEdit, t, onGroupClick, onLineClick, onToggle, onFold, onMenu, onBreak }: GroupRowProps) {
   const { group, document } = entry;
   const chips = buildGroupChips(state, pendingPick, nodeIndex, needsSummary);
   const decided = chips.find((chip) => chip.tone === "deleted" || chip.tone === "na")?.tone;
@@ -420,6 +426,7 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
         aria-selected={isSelected}
         data-testid={`assign-group-${group.id}`}
         data-cursor={isCursor ? "" : undefined}
+        data-ancestor-of-selected={isAncestorOfCursor ? "" : undefined}
         data-selected={isSelected ? "" : undefined}
         data-linked={isLinked ? "" : undefined}
         data-hv={`g:${group.id}`}
