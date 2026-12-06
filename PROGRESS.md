@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v1.6.50(2026-11-27 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-06 — v2 설명서 그림 장면
+
+- 설명서 그림 장면을 시연 묶음(seed_v2_showcase, 제목으로 찾고 id는 API로) 기준 12장(Documents · Template 칩 · Assign · 추천 가리킴 · 찾기 · Batch · 보낸 카드 · 구조 고침 ⋯ · Preview · 바닥 시트 · Export · Admin Roles) 더하고 그림 줄 15개를 넣음 — 그림 파일은 지휘자가 뽑는다(그때까지 manual-content 그림 빠짐 검사만 실패). 글은 낡은 두 곳(세 단계가 아직 안 열렸다는 줄 · 축 거름 "업데이트에서 켜짐")과 Change summary `Revised`를 고침.
+
 ## 2026-12-06 — 그림 · 표 줄을 누르면 Preview가 그 자리로
 
 - 사용자 요청: As-is 그림 줄 · 표 머리 줄, To-be 펼친 글의 그림 · 표 줄을 누르면 열린 Preview가 원본의 그 자리로(닫혀 있으면 줄 앞 표지가 열고 감). 자리는 서버가 읽을 때 셈(`tobe_places.find_line_place` — WI 바깥 표는 틀이라 표 줄 아님, 스키마 없음), 굴림은 따라가기의 lead를 다시 써 새 이펙트 없음.
