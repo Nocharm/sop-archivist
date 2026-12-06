@@ -107,12 +107,13 @@ function writePaths(svg: SVGSVGElement, paint: LinkPaint, width: number, height:
 }
 
 /**
- * ends를 그린다 - 두 Tree의 굴림 · 크기 바뀜 · 줄 붙고 빠짐(펼침 · 접힘 · 섹션 글 받음) · 2L/1L마다 rAF 한 번으로 모아 다시 잰다.
+ * ends를 그린다(found - 찾는 동안 To-be에서 걸린 섹션, 그 마디로 가는 선만 - planLinkPaint) - 두 Tree의 굴림 · 크기 바뀜 · 줄 붙고 빠짐(펼침 · 접힘 · 섹션 글 받음) · 2L/1L마다 rAF 한 번으로 모아 다시 잰다.
  * 화면 밖 끝의 수는 상태로 돌려준다(바뀔 때만 다시 그린다)
  */
-export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSVGElement | null>, ends: readonly LinkEnd[]): LinkBadges {
+export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSVGElement | null>, ends: readonly LinkEnd[], found: ReadonlySet<number> | null = null): LinkBadges {
   const [badges, setBadges] = useState<LinkBadges>(NO_BADGES);
   const endsRef = useRef(ends);
+  const foundRef = useRef(found);
   const frameRef = useRef<number | null>(null);
   // 펼치기 · 접기 움직임(lib/use-tree-fold-motion.ts)이 끝나는 때(performance.now 기준) - 그때까지는 프레임마다 다시 잰다
   const motionUntilRef = useRef(0);
@@ -153,7 +154,7 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
       for (const [key, el] of found.ends) at.set(key, middleOf(el?.isConnected ? el : null, box.top));
       const tobeBand: Band = { top: tobeBox.top - box.top, bottom: tobeBox.bottom - box.top };
       const asisBand: Band = { top: asisBox.top - box.top, bottom: asisBox.bottom - box.top };
-      const plan = planLinkPaint(list, { origins, ends: at, asis: asisBand, tobe: tobeBand });
+      const plan = planLinkPaint(list, { origins, ends: at, asis: asisBand, tobe: tobeBand }, foundRef.current);
       // 쓰기 - 선 띠 안의 SVG만(두 Tree의 배치는 건드리지 않는다)
       writePaths(svg, plan, gutter.clientWidth, gutter.clientHeight);
       // ↑ · ↓는 선이 나가는 As-is 줄 곁에(사용자 요청 2026-12-06) - 그 줄을 모르면 띠 끝
@@ -203,11 +204,12 @@ export function useLinkLines(gutter: HTMLElement | null, svgRef: RefObject<SVGSV
     };
   }, [gutter, svgRef]);
 
-  // 그릴 끝이 바뀌었다(커서 · 보낸 곳 · 추천 · 호버) - 다음 프레임에 한 번
+  // 그릴 끝이 바뀌었다(커서 · 보낸 곳 · 추천 · 호버 · 찾기에 걸린 섹션) - 다음 프레임에 한 번
   useEffect(() => {
     endsRef.current = ends;
+    foundRef.current = found;
     paintRef.current();
-  }, [ends]);
+  }, [ends, found]);
 
   return badges;
 }

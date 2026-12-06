@@ -3,6 +3,8 @@
 // 마디를 누르면 Send 탭의 "고른 섹션"이 되고, 두 번 누르면 Preview 탭이 열린다(사용자 결정 2026-12-05 D30 - 두 번 눌러 보내기는 없다, 보내기는 Enter · 단추).
 // 커서 묶음과 상관없는 마디는 흐리고(D11), 커서 묶음이 보낸 마디에는 하늘색 막대와 `← 7.2.1`, 추천 마디에는 차례 - 무엇이 그런지는 links(lib/link-lines.ts planTobeLinks).
 // 찾는 동안은 거름 보기(D15): 맞는 마디 + 위 마디(톤 다운) + 빠진 마디는 "⋯ n hidden"(누르면 그 자리만), 찾은 글은 형광 칠(D14) - 줄 계획은 buildTobeRows.
+// 섹션이 줄 글로 걸렸으면 찾는 동안 걸린 줄만 섹션 줄 밑에 펼쳐 칠한다(사용자 요청 2026-12-06, As-is 묶음과 같은 모양) - 판정은 assign-model findNodeLineHits, 그릴 줄은
+// lines-open planShownLines, 글은 찾기용 묶음 줄(searchLines)에서. 사람이 연 섹션은 받은 글 모두 + 걸리지 않은 줄 흐림. 여는 상태는 바꾸지 않아 찾기를 지우면 원래대로다.
 // 호버 연결(D24): 마디 줄은 `data-hv`로 짚히고(hv2 - 받은 수 배지 툴팁은 "from 7.1 · 7.2.1"), 다른 판에서 짚은 섹션은 그려진 줄의 열쇠(linked)로 받아 점선 테를 두른다.
 // 구조 고침(2026-12-06 명세 §5): 섹션 줄 · 펼친 글 줄 · 문서 머리의 ⋯(오른쪽 클릭도) 메뉴 - 항목과 창은 components/assign/tobe-edit-tools.tsx가 준다.
 // 고친 섹션에는 "고침" 표시(누가 · 언제 · 무엇은 툴팁, 서버 값 edited), 펼친 글은 그 문서의 마지막 고침이 바뀌면 다시 받는다.
@@ -24,9 +26,9 @@ import type { TFunc } from "@/lib/api-errors";
 import { isRowDoubleClick } from "@/lib/assign-keys";
 import { formatKstShort } from "@/lib/datetime";
 import { preventModifierSelect } from "@/lib/box-drag";
-import type { NodeInfo, TobeRow } from "@/lib/assign-model";
+import { findNodeLineHits, type GroupLineHits, type NodeInfo, type TobeLineIndex, type TobeLineItem, type TobeNodeText, type TobeRow } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
-import { readLineLimit } from "@/lib/lines-open";
+import { planShownLines, readLineLimit, type ShownLines } from "@/lib/lines-open";
 import { buildTobeRowIndex, getAnchorKey, type TobeLinkView } from "@/lib/link-lines";
 import { getEditOpKey, type TobeEditSubject } from "@/lib/tobe-edit-model";
 import type { FilterTone } from "@/lib/tree-model";
@@ -39,6 +41,8 @@ const PAGE_SIZE = 120;
 const NO_ANCHORS: ReadonlySet<string> = new Set();
 const NO_FROM: ReadonlyMap<number, string> = new Map();
 const NO_IDS: ReadonlySet<number> = new Set();
+const NO_REVEALED: readonly number[] = [];
+const readItemId = (item: { id: number }) => item.id;
 
 interface TobeTreeProps {
   rows: readonly TobeRow[];
@@ -67,6 +71,8 @@ interface TobeTreeProps {
   nSections: number;
   /** To-be에 걸린 찾기 - 맞는 마디의 번호 · 제목을 칠한다 */
   search?: SearchQuery | null;
+  /** 찾기용 마디 글(assign-model buildTobeLineIndex) - 줄 글로 걸린 섹션의 걸린 줄을 펼쳐 칠한다. 받기 전이면 null */
+  searchLines?: TobeLineIndex | null;
   /** 찾는 동안 맞은 섹션 수와 보낼 수 있는 섹션 수(판 머리 "n matched · m hidden") - 찾지 않으면 null */
   filtered?: { matches: number; total: number } | null;
   /** "⋯ n hidden"을 눌렀다(첫 섹션 id) - 그 자리만 펼친다 */
@@ -122,7 +128,7 @@ function formatEditedTip(mark: TobeEditMark, t: TFunc): string {
 }
 
 /** memo - 커서를 옮기면 links만 바뀐다: 마디 줄(memo)은 흐림 · 막대 · 차례 · 가리킴이 바뀐 줄만 다시 그린다 */
-export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, counts, pickedNodeId, pickedAncestors = NO_IDS, pointedNodeId = null, focusDocumentId = null, openNodes, fullNodes, onShowAllLines, foldedNodes, nDocuments, nSections, search = null, filtered = null, onOpenGap, links, linked = NO_ANCHORS, fromKeys = NO_FROM, onPickNode, onOpenPreview, onToggleNode, onFoldNode, onToggleDocument, renderEditItems }: TobeTreeProps) {
+export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, counts, pickedNodeId, pickedAncestors = NO_IDS, pointedNodeId = null, focusDocumentId = null, openNodes, fullNodes, onShowAllLines, foldedNodes, nDocuments, nSections, search = null, searchLines = null, filtered = null, onOpenGap, links, linked = NO_ANCHORS, fromKeys = NO_FROM, onPickNode, onOpenPreview, onToggleNode, onFoldNode, onToggleDocument, renderEditItems }: TobeTreeProps) {
   const { t } = useI18n();
   const tip = useDelegatedTip();
   const [menu, setMenu] = useState<OpenMenu | null>(null);
@@ -179,6 +185,8 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
               // 위 마디(톤 다운)는 칠하지 않는다 - 구조만 보인다
               search={row.kind === undefined ? null : search}
               matchKind={row.kind ?? null}
+              hitText={row.kind === undefined || search === null ? undefined : searchLines?.get(row.info.node.id)}
+              lineHits={row.kind === undefined || search === null ? null : findNodeLineHits(searchLines?.get(row.info.node.id), search)}
               isPicked={pickedNodeId === row.info.node.id}
               isAncestorOfPicked={pickedAncestors.has(row.info.node.id)}
               isPointed={pointedNodeId === row.info.node.id}
@@ -318,6 +326,10 @@ interface NodeRowProps {
   search: SearchQuery | null;
   /** 그 섹션의 판정 - 칠 등급이 이것을 따른다 */
   matchKind: MatchKind | null;
+  /** 찾기용 마디 글 - 찾는 동안 걸린 줄을 펼칠 때 그 줄 글 */
+  hitText: TobeNodeText | undefined;
+  /** 줄마다의 찾기 판정(findNodeLineHits) - 찾지 않거나 맞지 않은 섹션은 null */
+  lineHits: GroupLineHits | null;
   isPicked: boolean;
   /** 고른 섹션의 윗마디다(P5) - 한 단계 낮은 선택 톤 */
   isAncestorOfPicked: boolean;
@@ -345,11 +357,14 @@ interface NodeRowProps {
   onMenu: (menu: OpenMenu) => void;
 }
 
-const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, search, matchKind, isPicked, isAncestorOfPicked, isPointed, isOff, followKey, suggestRank, isOpen, lineLimit, onShowAllLines, isFolded, t, onPick, onToggle, onFold, canEdit, openMenuId, onMenu }: NodeRowProps) {
+const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, search, matchKind, hitText, lineHits, isPicked, isAncestorOfPicked, isPointed, isOff, followKey, suggestRank, isOpen, lineLimit, onShowAllLines, isFolded, t, onPick, onToggle, onFold, canEdit, openMenuId, onMenu }: NodeRowProps) {
   const { node, depth } = info;
   const marks = search === null || matchKind === null ? null : markSearchFields([node.label, node.title], search, matchKind);
   const subject: TobeEditSubject = { kind: "node", document: info.document, node };
   const edited = node.edited ?? null;
+  // 줄 글로 걸렸으면 닫혔거나 저절로 연 섹션은 걸린 줄만(+ n more) - 그릴 줄은 lines-open planShownLines(As-is 묶음과 같은 규칙)
+  const hitPlan = hitText === undefined ? null : planShownLines(hitText.lines, readItemId, { isOpen, lineLimit, revealed: lineHits?.revealed ?? NO_REVEALED });
+  const lineSearch = search === null || lineHits === null || lineHits.hits.size === 0 ? null : { query: search, hits: lineHits.hits };
   return (
     <>
       <TreeRow
@@ -414,18 +429,48 @@ const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, searc
         }
         more={canEdit && <MoreButton className="tree-menu" label={t("assign.tobeEdit.nodeMenu")} testId={`assign-node-${node.id}-menu`} isExpanded={openMenuId === `node-${node.id}`} onOpen={(event) => openFrom(event, subject, onMenu)} />}
       />
-      {isOpen && (
-        <NodeLines nodeId={node.id} document={info.document} depth={depth} limit={lineLimit} canEdit={canEdit} openMenuId={openMenuId} t={t} onShowAll={onShowAllLines} onMenu={onMenu} />
+      {hitPlan !== null && hitPlan.isHitView && lineSearch !== null ? (
+        <NodeHitLines nodeId={node.id} depth={depth} plan={hitPlan} search={lineSearch} onShowAll={onShowAllLines} />
+      ) : (
+        isOpen && <NodeLines nodeId={node.id} document={info.document} depth={depth} limit={lineLimit} search={lineSearch} canEdit={canEdit} openMenuId={openMenuId} t={t} onShowAll={onShowAllLines} onMenu={onMenu} />
       )}
     </>
   );
 });
+
+/** 펼친 섹션의 줄 찾기 - 걸린 줄과 그 줄의 종류(assign-model findNodeLineHits). 걸린 줄이 없거나 찾지 않으면 null */
+type LineSearch = { query: SearchQuery; hits: ReadonlyMap<number, MatchKind> } | null;
+
+/** 줄 글 - 찾기에 걸린 줄이면 그 줄의 종류로 칠한다(tree-search markSearchFields). 아이콘이 든 줄은 글을 나눠 그리니 칠 없이 둔다(줄의 data-search-hit는 단다 - As-is와 같다) */
+function renderLineText(text: string, kind: MatchKind | undefined, search: LineSearch, plain: ReactNode): ReactNode {
+  if (search === null || kind === undefined || text === "") return plain;
+  return <TreeMarks pieces={markSearchFields([text], search.query, kind)[0]} />;
+}
+
+/** 찾는 동안 줄 글로 걸린 섹션의 걸린 줄만(닫혔거나 저절로 연 섹션) - 글은 찾기용 묶음 줄에서(섹션마다 받지 않는다). 구조 고침 ⋯는 섹션을 열면(+ n more) 보인다 */
+function NodeHitLines({ nodeId, depth, plan, search, onShowAll }: { nodeId: number; depth: number; plan: ShownLines<TobeLineItem>; search: NonNullable<LineSearch>; onShowAll: (nodeId: number) => void }) {
+  return (
+    <div className="asg-node-lines" style={{ "--d": depth } as CSSProperties} data-tree-block data-search-lines="" data-testid={`assign-node-${nodeId}-lines`}>
+      {plan.rows.map((line) => {
+        const kind = search.hits.get(line.id);
+        return (
+          <div key={line.id} className="asg-tline" data-testid={`assign-tobe-line-${line.id}`} data-search-hit={kind}>
+            <span className="asg-tline-text">{renderLineText(line.text, kind, search, line.text)}</span>
+          </div>
+        );
+      })}
+      {plan.more > 0 && <TreeLinesMore count={plan.more} testId={`assign-node-${nodeId}-lines-more`} onOpen={() => onShowAll(nodeId)} />}
+    </div>
+  );
+}
 
 interface NodeLinesProps {
   nodeId: number;
   document: TobeDocument;
   depth: number;
   limit: number | null;
+  /** 찾는 동안 이 섹션의 걸린 줄 - 칠하고 data-search-hit, 걸리지 않은 줄은 data-search-miss(흐리게) */
+  search: LineSearch;
   canEdit: boolean;
   openMenuId: string | null;
   t: TFunc;
@@ -435,7 +480,7 @@ interface NodeLinesProps {
 
 /** 섹션의 글(읽기 전용) - 펼칠 때 받고, 그 문서의 구조가 고쳐지면(마지막 고침 id가 바뀌면) 다시 받는다. limit이 있으면(저절로 연 섹션) 앞 줄만과 "+ n more".
  * 줄 끝 ⋯는 구조 고침(새 섹션 · 앞뒤 섹션으로) - 무엇이 켜지는지는 서버가 보낸 줄의 경계(edge)와 새 섹션 가능(can_promote)이 정한다 */
-function NodeLines({ nodeId, document, depth, limit, canEdit, openMenuId, t, onShowAll, onMenu }: NodeLinesProps) {
+function NodeLines({ nodeId, document, depth, limit, search, canEdit, openMenuId, t, onShowAll, onMenu }: NodeLinesProps) {
   const loaded = useLoaded((signal) => getTobeNodeLines(nodeId, signal), `${nodeId}:${document.last_edit?.id ?? 0}`);
   const indent = { "--d": depth } as CSSProperties;
   if (loaded.data === null) {
@@ -447,21 +492,29 @@ function NodeLines({ nodeId, document, depth, limit, canEdit, openMenuId, t, onS
     );
   }
   const lines = loaded.data.lines.filter((line) => line.text !== "");
-  const shown = limit === null ? lines : lines.slice(0, limit);
+  const shown = planShownLines(lines, readItemId, { isOpen: true, lineLimit: limit, revealed: NO_REVEALED });
   return (
     <div className="asg-node-lines" style={indent} data-tree-block data-testid={`assign-node-${nodeId}-lines`}>
-      {lines.length === 0 ? <p className="text-ink-3">{t("assign.tobe.noText")}</p> : shown.map((line) => {
+      {lines.length === 0 ? <p className="text-ink-3">{t("assign.tobe.noText")}</p> : shown.rows.map((line) => {
             const subject: TobeEditSubject = { kind: "line", document, nodeId, line };
+            const hit = search?.hits.get(line.id);
             return (
-              <div key={line.id} className="asg-tline" data-testid={`assign-tobe-line-${line.id}`} onContextMenu={canEdit ? (event) => openFromRow(event, subject, onMenu) : undefined}>
+              <div
+                key={line.id}
+                className="asg-tline"
+                data-testid={`assign-tobe-line-${line.id}`}
+                data-search-hit={hit}
+                data-search-miss={search !== null && hit === undefined ? "" : undefined}
+                onContextMenu={canEdit ? (event) => openFromRow(event, subject, onMenu) : undefined}
+              >
                 <span className="asg-tline-text">
-                  <IconText text={line.text} tokens={line.icon_tokens} documentId={document.id} />
+                  {renderLineText(line.text, line.icon_tokens.length > 0 ? undefined : hit, search, <IconText text={line.text} tokens={line.icon_tokens} documentId={document.id} />)}
                 </span>
                 {canEdit && <MoreButton className="asg-more" label={t("assign.tobeEdit.lineMenu")} testId={`assign-tobe-line-${line.id}-menu`} isExpanded={openMenuId === `line-${line.id}`} onOpen={(event) => openFrom(event, subject, onMenu)} />}
               </div>
             );
           })}
-      {shown.length < lines.length && <TreeLinesMore count={lines.length - shown.length} testId={`assign-node-${nodeId}-lines-more`} onOpen={() => onShowAll(nodeId)} />}
+      {shown.more > 0 && <TreeLinesMore count={shown.more} testId={`assign-node-${nodeId}-lines-more`} onOpen={() => onShowAll(nodeId)} />}
     </div>
   );
 }

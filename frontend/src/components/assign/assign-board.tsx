@@ -46,7 +46,7 @@ import { ApiError } from "@/lib/api";
 import { isAdvanceLive, readAdvanceDwell, readDwellKey } from "@/lib/advance-motion";
 import type { AsisEditResult } from "@/lib/api-asis-edit";
 import type { TobeEditResult } from "@/lib/api-tobe-edit";
-import { listJustificationPhrases, type MappingOrigin, type MappingWrite, type RecommendCandidate, type SourceRef, type TargetInput } from "@/lib/api-assign";
+import { getBundleTobeLines, listJustificationPhrases, type MappingOrigin, type MappingWrite, type RecommendCandidate, type SourceRef, type TargetInput } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
 import { countBreaks, findFirstBreakGroup, listPickableLines } from "@/lib/asis-edit-model";
 import { findAssignKey, hasKeyboardFocus, isHeldWhileAiRanks, isTypingTarget, isWriteKey } from "@/lib/assign-keys";
@@ -73,6 +73,7 @@ import {
   extendPick,
   findNextUnassigned,
   findGroupLineHits,
+  findNodeLineHits,
   readFindLineSeed,
   readFindRowSeed,
   getSourceKey,
@@ -300,7 +301,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   if (pickedNodeId !== null && !nodeIndex.has(pickedNodeId)) setPickedNodeId(null);
   const tobeDocumentIds = useMemo(() => (tobeFilter.length === 0 ? null : new Set(tobeFilter.map(Number))), [tobeFilter]);
   // 찾기 줄 하나(D14)와 거름 보기(D15) - 띠의 상태 거름 · 찾는 글이 두 Tree의 줄 계획에 걸린다(lib/use-tree-search.ts)
-  const search = useTreeSearch({ entries, states: view.groups, rows: view.rows, filter, tobe, nodeIndex, tobeDocumentIds });
+  // To-be 찾기는 섹션의 줄 글까지(사용자 요청 2026-12-06) - 줄은 To-be에 찾기가 걸릴 때 한 번 받고, 문서 · 구조 고침이 바뀌면 다시 받는다
+  const tobeLinesKey = `${bundleId}|${tobe.map((document) => `${document.id}:${document.last_edit?.id ?? 0}`).join(",")}`;
+  const search = useTreeSearch({ entries, states: view.groups, rows: view.rows, filter, tobe, nodeIndex, tobeDocumentIds, loadTobeLines: (signal) => getBundleTobeLines(bundleId, signal), tobeLinesKey });
   const { asisMatches, asisHits, openedAsisGaps } = search;
   // 접힌 곳 안이어도 커서 묶음은 남긴다 - 글쇠 이동의 차례도 이 계획을 따른다(접힌 묶음은 건너뛴다). 거를 때는 거름 보기의 보이는 묶음 차례
   const asisPlan = useMemo(
@@ -318,12 +321,12 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const filterCounts = useMemo(() => countStateFilters(entries, view.groups, view.rows), [entries, view.groups, view.rows]);
   const documentProgress = useMemo(() => countDocumentProgress(view.groups.values()), [view.groups]);
   const nodeCounts = useMemo(() => countGroupsByNode(view.groups.values()), [view.groups]);
-  const { tobeQueryText, openedTobeGaps } = search;
+  const { tobeQueryText, openedTobeGaps, tobeLines: tobeSearchLines } = search;
   // 찾는 동안 나무에서 고른 섹션은 맞지 않아도 남는다(커서 줄) - 찾지 않을 때는 섹션을 골라도 줄을 다시 짓지 않는다
   const tobeKeep = tobeQueryText === "" ? null : pickedNodeId;
   const tobeRows = useMemo(
-    () => buildTobeRows(tobe, nodeIndex, { documentIds: tobeDocumentIds, query: tobeQueryText, closedDocuments, foldedNodes, keep: tobeKeep, openedGaps: openedTobeGaps }),
-    [tobe, nodeIndex, tobeDocumentIds, tobeQueryText, closedDocuments, foldedNodes, tobeKeep, openedTobeGaps],
+    () => buildTobeRows(tobe, nodeIndex, { documentIds: tobeDocumentIds, query: tobeQueryText, closedDocuments, foldedNodes, keep: tobeKeep, openedGaps: openedTobeGaps, lines: tobeSearchLines }),
+    [tobe, nodeIndex, tobeDocumentIds, tobeQueryText, closedDocuments, foldedNodes, tobeKeep, openedTobeGaps, tobeSearchLines],
   );
 
   // 거름이 가린 묶음은 고름에서 빠진다 - 상태를 고쳐 쓰지 않고 그릴 때 거른다
@@ -660,6 +663,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     if (hit === null) return;
     if (hit.tree === "tobe") {
       handleShowNode(hit.id);
+      // 줄 글로 걸린 섹션이면 첫 걸린 줄로 굴린다(사용자 요청 2026-12-06) - 걸린 줄은 섹션 줄 바로 아래에 펼쳐져 있다(lines-open planShownLines)
+      const firstLine = search.tobeQuery === null ? undefined : findNodeLineHits(search.tobeLines?.get(hit.id), search.tobeQuery).revealed[0];
+      if (firstLine !== undefined) setScrollTo({ selector: `[data-testid="assign-tobe-line-${firstLine}"]`, block: "nearest" });
       return;
     }
     moveTo(hit.id);
@@ -943,7 +949,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               cursorAncestors={asisAncestors}
               confirmed={confirmedGroups}
             />
-            <LinkGutter view={links} readHoverEnds={readHoverEnds} hoverGroupId={hover.links.hoverGroupId} humanPointedId={pointedCandidate?.node_id ?? null} />
+            <LinkGutter view={links} readHoverEnds={readHoverEnds} hoverGroupId={hover.links.hoverGroupId} humanPointedId={pointedCandidate?.node_id ?? null} found={search.tobeHitIds} />
             <TobeTree
               rows={tobeRows}
               hasDocuments={tobe.length > 0}
@@ -960,6 +966,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               nDocuments={tobe.length}
               nSections={nodeIndex.size}
               search={search.tobeQuery}
+              searchLines={tobeSearchLines}
               filtered={search.tobeCount}
               onOpenGap={handleOpenTobeGap}
               links={links}

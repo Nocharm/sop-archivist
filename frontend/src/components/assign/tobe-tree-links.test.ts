@@ -5,9 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { TobeTree } from "@/components/assign/tobe-tree";
 import type { GroupState, TobeDocument, TobeNode } from "@/lib/api-assign";
-import { buildNodeIndex, buildTobeRows } from "@/lib/assign-model";
+import { buildNodeIndex, buildTobeLineIndex, buildTobeRows } from "@/lib/assign-model";
 import { LangProvider } from "@/lib/i18n";
 import { NO_LINKS, buildTobeShown, planTobeLinks, type TobeLinkView } from "@/lib/link-lines";
+import { parseSearchQuery } from "@/lib/tree-search";
 
 const node = (id: number, parent_id: number | null, level: TobeNode["level"], label: string): TobeNode => ({
   id, parent_id, path: `p${id}`, level, label, title: `Title ${label}`, title_fallback: false, is_section: level !== "chapter", n_lines: 1, head_text: "",
@@ -24,7 +25,7 @@ const find = (testId: string) => host.querySelector<HTMLElement>(`[data-testid="
 const isOff = (nodeId: number) => find(`assign-node-${nodeId}`)?.dataset.off !== undefined;
 const noop = () => {};
 
-async function render(links: TobeLinkView) {
+async function render(links: TobeLinkView, view: Partial<Parameters<typeof TobeTree>[0]> = {}) {
   await act(async () => {
     root.render(
       createElement(
@@ -33,6 +34,7 @@ async function render(links: TobeLinkView) {
         createElement(TobeTree, {
           rows: ROWS, hasDocuments: true, resetKey: "", counts: new Map<number, number>(), pickedNodeId: null, openNodes: new Set<number>(), fullNodes: new Set<number>(), onShowAllLines: noop, foldedNodes: new Set<number>(), nDocuments: 1, nSections: 4, links,
           onPickNode: noop, onOpenPreview: noop, onToggleNode: noop, onFoldNode: noop, onToggleDocument: noop,
+          ...view,
         }),
       ),
     );
@@ -70,5 +72,35 @@ describe("TobeTree links", () => {
     await render(planTobeLinks({ cursorGroupId: 7, cursorKey: "7.3", state: undefined, candidates: [{ node_id: 2, basis: ["text"] }], pickedNodeId: null, index: INDEX, shown: SHOWN }));
     expect([1, 2, 3, 4].map(isOff)).toEqual([true, false, true, true]);
     expect(host.querySelector("[data-follow]")).toBeNull();
+  });
+});
+
+describe("TobeTree find by section lines (사용자 요청 2026-12-06)", () => {
+  const LINES = buildTobeLineIndex([
+    { node_id: 2, line_id: 201, text: "Tare the balance.", order: 1 },
+    { node_id: 2, line_id: 202, text: "Close the door.", order: 2 },
+    { node_id: 2, line_id: 203, text: "Tare it again after cleaning.", order: 3 },
+  ], INDEX);
+  const searching = (text: string) => ({
+    rows: buildTobeRows([WI], INDEX, { documentIds: null, query: text, closedDocuments: new Set(), lines: LINES }),
+    search: parseSearchQuery(text),
+    searchLines: LINES,
+  });
+
+  it("opens a section found by its lines to only the hit lines, painted with their kind, and the rest is one + n more row", async () => {
+    await render(NO_LINKS, searching("tare"));
+
+    expect(find("assign-node-2-lines")?.dataset.searchLines).toBe("");
+    expect([...host.querySelectorAll<HTMLElement>(".asg-tline")].map((row) => [row.dataset.testid, row.dataset.searchHit])).toEqual([["assign-tobe-line-201", "exact"], ["assign-tobe-line-203", "exact"]]);
+    expect(find("assign-tobe-line-201")?.querySelector('mark.tree-mark[data-kind="exact"]')?.textContent).toBe("Tare");
+    expect(find("assign-node-2-lines-more")?.dataset.count).toBe("1");
+  });
+
+  it("puts the section back as it was (closed) when the find bar is cleared", async () => {
+    await render(NO_LINKS, searching("tare"));
+    await render(NO_LINKS);
+
+    expect(find("assign-node-2-lines")).toBeNull();
+    expect(host.querySelector(".asg-tline")).toBeNull();
   });
 });

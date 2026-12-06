@@ -17,7 +17,9 @@ from app.sop.tobe import (
     TobeNodeContext,
     TobeOut,
     TobePlacesOut,
+    TobeSearchLinesOut,
     list_bundle_tobe,
+    list_bundle_tobe_lines,
     load_node_lines,
     load_tobe_places,
     require_tobe_node_role,
@@ -37,6 +39,14 @@ async def get_bundle_tobe(
     ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
 ) -> TobeOut:
     return await list_bundle_tobe(session, ctx.bundle)
+
+
+@router.get("/bundles/{bundle_id}/tobe/lines", response_model=TobeSearchLinesOut)
+async def get_bundle_tobe_lines(
+    ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+) -> TobeSearchLinesOut:
+    """To-be 찾기가 줄 글까지 보게 묶음의 마디마다 글을 한 번에 — 화면은 찾기를 시작할 때 받고 구조가 바뀌면 다시 받는다."""
+    return await list_bundle_tobe_lines(session, ctx.bundle)
 
 
 @router.post("/bundles/{bundle_id}/tobe/edits")

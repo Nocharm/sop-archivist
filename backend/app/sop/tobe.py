@@ -27,7 +27,7 @@ from app.sop.models import Block, Bundle, Document, Extraction, TobeEdit, TobeLi
 from app.sop.tobe_live import select_live_nodes
 from app.sop.tobe_places import PlaceBlock, PlaceLine, PlaceNode, build_node_places, read_block_numbers, read_place_titles
 from app.sop.tobe_structure import PromoteBlock, find_line_edges, map_previous_sections, map_promote_blocks
-from app.sop.tobe_tree import KIND_FIGURE, TreeDraft, build_section_text, format_node_label, list_section_nodes
+from app.sop.tobe_tree import KIND_FIGURE, LEVEL_LINE, TreeDraft, build_section_text, format_node_label, list_section_nodes
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +99,19 @@ class TobeLinesOut(BaseModel):
     node_id: int
     lines: list[TobeLineOut]
     lang_fallback: bool  # 출력 언어 줄이 없어 다른 언어 줄로 대신했다(all_langs면 늘 false)
+
+
+class TobeSearchLineOut(BaseModel):
+    """찾기용 줄 하나 — 나무에 보이는 마디(node_id)의 글(/tobe-nodes/{id}/lines와 같은 범위 · 같은 언어 고르기)에 든 줄."""
+
+    node_id: int  # 나무에 보이는 마디(줄 마디가 아닌 것) — 줄이 바로 든 마디가 아니라 그 글을 펼치는 마디
+    line_id: int  # 그 줄(tobe_lines.id) — 펼친 글 줄의 id와 같다
+    text: str
+    order: int  # 문서 안 줄 차례(order_index)
+
+
+class TobeSearchLinesOut(BaseModel):
+    lines: list[TobeSearchLineOut]  # 문서 차례 · 나무 차례 · 줄 차례, 글이 빈 줄은 뺀다
 
 
 class TobePlaceOut(BaseModel):
@@ -334,6 +347,62 @@ async def load_node_lines(session: AsyncSession, node: TobeNode, bundle: Bundle,
             for line in lines
         ],
     )
+
+
+@dataclass(frozen=True)
+class _SearchLine:
+    id: int
+    node_id: int
+    lang: str
+    text: str
+    order_index: int
+
+
+async def list_bundle_tobe_lines(session: AsyncSession, bundle: Bundle) -> TobeSearchLinesOut:
+    """묶음 To-be 나무의 보이는 마디마다 그 글의 줄(사용자 요청 2026-12-06 — To-be 찾기가 줄 글까지 본다). 마디마다의 글은
+    load_node_lines와 같은 규칙이다: build_section_text(아래 줄 마디까지, 다른 섹션은 빼고) · 출력 언어, 없으면 다른 언어. 숨긴 마디는
+    select_live_nodes가 거른다. 질의는 문서 · 마디 · 줄 셋이고 경계 · 새 섹션 판정 · 아이콘 이름은 싣지 않는다(찾기는 글만 본다)."""
+    document_ids = list(await session.scalars(
+        select(Document.id)
+        .where(Document.bundle_id == bundle.id, Document.side == TOBE_SIDE, Document.status == "ready")
+        .order_by(Document.id)
+    ))
+    if not document_ids:
+        return TobeSearchLinesOut(lines=[])
+    refs: dict[int, _NodeRef] = {}
+    below: dict[int | None, list[_NodeRef]] = {}
+    shown: list[_NodeRef] = []
+    for node_id, parent_id, is_section, level, order_index, path in await session.execute(
+        select_live_nodes(TobeNode.id, TobeNode.parent_id, TobeNode.is_section, TobeNode.level, TobeNode.order_index, TobeNode.path)
+        .where(TobeNode.document_id.in_(document_ids))
+        .order_by(TobeNode.document_id, TobeNode.order_index)
+    ):
+        refs[node_id] = _NodeRef(node_id, is_section, parent_id, level, order_index, path)
+        below.setdefault(parent_id, []).append(refs[node_id])
+        if level != LEVEL_LINE:
+            shown.append(refs[node_id])
+    lines_by_node: dict[int, list[_SearchLine]] = {}
+    for line_id, node_id, lang, text, order_index in await session.execute(
+        select(TobeLine.id, TobeLine.node_id, TobeLine.lang, TobeLine.text, TobeLine.order_index)
+        .join(TobeNode, TobeNode.id == TobeLine.node_id)
+        .where(TobeNode.document_id.in_(document_ids), TobeNode.retired_edit_id.is_(None))
+    ):
+        lines_by_node.setdefault(node_id, []).append(_SearchLine(line_id, node_id, lang, text, order_index))
+    output_lang, other = bundle.output_lang, _OTHER_LANG[bundle.output_lang]
+
+    def get_children(ref: _NodeRef) -> list[_NodeRef]:
+        return below.get(ref.id, [])
+
+    def get_lines(ref: _NodeRef) -> list[_SearchLine]:
+        return lines_by_node.get(ref.id, [])
+
+    out: list[TobeSearchLineOut] = []
+    for ref in shown:
+        lines = build_section_text(ref, output_lang, get_children, get_lines) or build_section_text(ref, other, get_children, get_lines)
+        out.extend(
+            TobeSearchLineOut(node_id=ref.id, line_id=line.id, text=line.text, order=line.order_index) for line in lines if line.text
+        )
+    return TobeSearchLinesOut(lines=out)
 
 
 async def load_tobe_places(session: AsyncSession, document: Document, bundle: Bundle) -> TobePlacesOut:

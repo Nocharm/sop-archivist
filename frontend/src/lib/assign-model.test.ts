@@ -19,6 +19,7 @@ import {
   buildOverrideCommand,
   buildRemoveTargetCommand,
   buildSendCommand,
+  buildTobeLineIndex,
   buildTobeRows,
   clickGroup,
   clickLine,
@@ -32,6 +33,8 @@ import {
   extendPick,
   findAsisMatches,
   findGroupLineHits,
+  findNodeLineHits,
+  findTobeHits,
   filterPhrases,
   findNextUnassigned,
   formatNodeLabel,
@@ -246,6 +249,43 @@ describe("findGroupLineHits", () => {
   });
 });
 
+describe("findNodeLineHits", () => {
+  const lines = buildTobeLineIndex([
+    { node_id: 11, line_id: 1, text: "Report any deviation.", order: 1 },
+    { node_id: 11, line_id: 2, text: "Wait for the reading to stay stable.", order: 2 },
+    { node_id: 11, line_id: 3, text: "Wait stable", order: 3 },
+    { node_id: 11, line_id: 4, text: "Close the door.", order: 4 },
+  ], INDEX);
+  const query = (text: string) => parseSearchQuery(text)!;
+
+  it("finds the section lines a word is in and reveals every one of them - a To-be section text has no heading line", () => {
+    const found = findNodeLineHits(lines.get(11), query("deviation"));
+
+    expect([...found.hits]).toEqual([[1, "exact"]]);
+    expect(found.revealed).toEqual([1]);
+  });
+
+  it("judges each line like the As-is lines - Exact strong, words in order on one line light", () => {
+    const tobe = findNodeLineHits(lines.get(11), query("wait stable"));
+    const asis = findGroupLineHits({ id: 900, key: "7.4.2", heading_text: "Zero", n_content_lines: 2, lines: [line(2, "Wait for the reading to stay stable."), line(3, "Wait stable")] }, query("wait stable"));
+
+    expect([...tobe.hits]).toEqual([[2, "order"], [3, "exact"]]);
+    expect([...asis.hits]).toEqual([[2, "order"], [3, "exact"]]);
+  });
+
+  it("finds no line when the section matched only across lines, or has no lines", () => {
+    expect(findTobeHits([SOP], INDEX, null, query("deviation door"), lines).get(11)).toBe("order");
+    expect(findNodeLineHits(lines.get(11), query("deviation door")).hits.size).toBe(0);
+    expect(findNodeLineHits(undefined, query("deviation")).revealed).toEqual([]);
+  });
+
+  it("keeps one answer per section text and query", () => {
+    const asked = query("door");
+
+    expect(findNodeLineHits(lines.get(11), asked)).toBe(findNodeLineHits(lines.get(11), asked));
+  });
+});
+
 describe("findNextUnassigned", () => {
   const sent = states(state(101, "unassigned"), state(102, "assigned"), state(103, "unassigned"), state(201, "unassigned"));
 
@@ -321,6 +361,23 @@ describe("node labels · tree rows", () => {
     expect(rows({ foldedNodes: new Set([10]) })).toEqual([50, 1, 2, 4, 51, 10]);
     expect(rows({ foldedNodes: new Set([11]) })).toEqual([50, 1, 2, 4, 51, 10, 11]);
     expect(rows({ foldedNodes: new Set([10]), query: "retention" })).toEqual([50, 51, 10, 11, 12]);
+  });
+
+  it("filters by the lines of a section once the bundle lines arrived, and the line node's text counts for its section", () => {
+    // 2.1의 글 = 제 줄 + 줄 마디 A의 줄(서버가 섹션 글로 모아 보낸다) - 나무에 없는 마디(99)의 줄은 버린다
+    const lines = buildTobeLineIndex([
+      { node_id: 2, line_id: 201, text: "Record the weight.", order: 1 },
+      { node_id: 2, line_id: 202, text: "Tare the balance before weighing.", order: 2 },
+      { node_id: 12, line_id: 1201, text: "Keep the logbook for five years.", order: 3 },
+      { node_id: 99, line_id: 9901, text: "logbook elsewhere", order: 4 },
+    ], INDEX);
+    const rows = (query: string, withLines = true) =>
+      buildTobeRows([WI, SOP], INDEX, { documentIds: null, query, closedDocuments: new Set(), lines: withLines ? lines : null }).map((row) => (row.type === "document" ? row.document.id : row.type === "gap" ? `g${row.ids.join("-")}` : row.info.node.id));
+
+    expect(rows("logbook")).toEqual([50, 51, 10, 11, 12]);
+    expect(rows("logbook", false)).toEqual([50, 51]); // 줄을 받기 전에는 라벨 · 제목 · 첫 줄만
+    expect([...findTobeHits([WI, SOP], INDEX, null, parseSearchQuery("tare balance")!, lines)]).toEqual([[2, "order"]]);
+    expect([...lines.keys()]).toEqual([2, 12]);
   });
 
   it("knows which sections have sections under them (line nodes do not count)", () => {
