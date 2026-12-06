@@ -197,11 +197,12 @@ def test_the_tree_carries_can_demote_edges_and_no_edit_yet(desk: Desk) -> None:
         "1": False, "2": True, "6.1": False, "6.2": True, "part:app1": False,
     }
     assert all(node["edited"] is None for node in nodes.values())
-    # 줄마다 경계: 언어 줄 차례에서 앞(뒤) 줄의 섹션이 다르면 — 문서 맨 앞 줄은 앞 섹션이 없고, 한 줄뿐인 섹션은 both
+    # 줄마다 경계: 언어 줄 차례에서 앞(뒤) 줄의 섹션이 다르면 — 문서 맨 앞 줄은 앞 섹션이 없고, 그 언어에서 섹션의 마지막 남은 줄은
+    # 보내지 못한다(섹션이 비지 않게 — 언어마다 한 줄뿐인 조항 1 · 6.1은 경계가 없다)
     first, second = desk.lines(nodes["1"]["id"]), desk.lines(nodes["2"]["id"])
-    assert [line["edge"] for line in first] == ["last", "last"]
+    assert [line["edge"] for line in first] == [None, None]
     assert [line["edge"] for line in second if line["lang"] == "ko"] == ["first", *[None] * 12, "last"]
-    assert {line["edge"] for line in desk.lines(nodes["6.1"]["id"])} == {"both"}
+    assert {line["edge"] for line in desk.lines(nodes["6.1"]["id"])} == {None}
     # WI: 단계가 있는 Chapter의 Key Point 줄(섹션 없음)은 옮기지 않고, 그 쪽으로도 옮기지 않는다
     wi = desk.nodes(desk.wi)
     assert {line["edge"] for line in desk.lines(wi["ch1/1.1"]["id"])} == {None, "last"}
@@ -238,11 +239,28 @@ def test_moving_edge_lines_to_the_previous_section_and_undoing_it(desk: Desk) ->
 
 def test_moving_last_lines_to_the_next_section(desk: Desk) -> None:
     nodes = desk.nodes(desk.sop)
-    tail = [line["id"] for line in desk.lines(nodes["1"]["id"])]  # 조항 1의 줄은 언어마다 하나 — 둘 다 끝 줄
+    tail = [line["id"] for line in desk.lines(nodes["2"]["id"]) if line["edge"] == "last"]  # 조항 2의 국문 · 영문 끝 줄
 
     desk.edit(desk.sop, op="move_lines", line_ids=tail, direction="next")
 
-    assert desk.lines(nodes["1"]["id"]) == [] and desk.nodes(desk.sop)["2"]["n_lines"] == 15
+    after = desk.nodes(desk.sop)
+    assert (after["2"]["n_lines"], after["3"]["n_lines"]) == (nodes["2"]["n_lines"] - 1, nodes["3"]["n_lines"] + 1)
+
+
+def test_moving_lines_keeps_a_line_of_each_language_in_the_section(desk: Desk) -> None:
+    # 섹션의 줄을 그 언어에서 모두 보내면 매핑이 걸린 채 빈 섹션이 남는다 — 거절한다(합치기는 앞 섹션에 합치기로)
+    nodes = desk.nodes(desk.sop)
+    only = [line["id"] for line in desk.lines(nodes["1"]["id"])]  # 조항 1의 줄은 언어마다 하나
+    every_ko = [line["id"] for line in desk.lines(nodes["2"]["id"]) if line["lang"] == "ko"]
+    revision = desk.revision
+
+    alone = desk.post_edit(desk.sop, op="move_lines", line_ids=only, direction="next")
+    whole = desk.post_edit(desk.sop, op="move_lines", line_ids=every_ko, direction="prev")
+
+    assert [(r.status_code, r.json()["detail"]["code"], r.json()["detail"]["reason"]) for r in (alone, whole)] == [
+        (422, "tobe_line_not_at_edge", "empty_section"),
+    ] * 2
+    assert desk.revision == revision
 
 
 def test_only_edge_lines_move(desk: Desk) -> None:
@@ -429,6 +447,35 @@ def test_undo_stops_when_moved_mappings_changed(desk: Desk) -> None:
     assert (response.json()["detail"]["code"], response.json()["detail"]["reason"]) == ("undo_conflict", "tobe_mappings")
 
 
+@pytest.mark.parametrize("change", ["deleted", "clear"])
+def test_undo_stops_when_a_merged_twin_source_changed(desk: Desk, change: str) -> None:
+    # 두 섹션 모두에 보낸 묶음은 합칠 때 뒤 섹션 행을 지운다(same). 그 뒤 그 묶음을 Deleted로 저장하거나 비웠으면, 되돌리기가 지운 행을
+    # 되살리면 Deleted 행과 마디 행이 함께 남거나 사람이 비운 묶음이 다시 채워진다 — 충돌로 멈춘다
+    nodes = desk.nodes(desk.sop)
+    first, second = nodes["6.1"]["id"], nodes["6.2"]["id"]
+    group = desk.groups["7.4.2"]
+    assert desk.save("7.4.2", first, second).status_code == 200
+    desk.edit(desk.sop, op="demote", node_id=second, confirm=True)
+    sources = [{"kind": "group", "id": group}]
+    op = {"op": "set", "sources": sources, "targets": [{"kind": "deleted"}]} if change == "deleted" else {"op": "clear", "sources": sources}
+    saved = desk.client.post(
+        f"/api/bundles/{desk.bundle_id}/mappings/save", json={"revision": desk.revision, "ops": [op]}, headers=OWNER
+    )
+    assert saved.status_code == 200, saved.text
+
+    def rows() -> list[tuple]:
+        out = desk.client.get(f"/api/bundles/{desk.bundle_id}/mappings", headers=OWNER).json()
+        return sorted((row["target_kind"], row["target_node_id"] or 0) for row in out["rows"] if row["source_id"] == group)
+
+    kept = rows()
+    response = desk.post_undo(desk.sop)
+
+    assert (response.status_code, response.json()["detail"]["code"], response.json()["detail"]["reason"]) == (
+        409, "undo_conflict", "tobe_mappings",
+    )
+    assert rows() == kept and "6.2" not in desk.nodes(desk.sop)
+
+
 # --- ④ 번호 · 제목 고치기 ---
 
 
@@ -541,6 +588,27 @@ def test_the_recommend_index_is_built_again_after_an_edit_and_its_undo(desk: Des
     recommend_once()
 
     assert len(builds) == 3
+
+
+def test_undoing_an_older_edit_drops_its_section_from_the_index(desk: Desk) -> None:
+    # 묶음의 마지막 고침이 다른 문서의 것이어도(되돌린 고침이 마지막이 아니어도) 색인을 다시 지어 지운 새 섹션이 남지 않는다
+    nodes = desk.nodes(desk.sop)
+    pivot = next(line for line in desk.lines(nodes["2"]["id"]) if line["text"].startswith("Out of Scope: 수분"))
+    out = desk.edit(desk.sop, op="promote", line_ids=[pivot["id"]], label="2.9")
+    new_id = next(node["id"] for node in out["document"]["nodes"] if node["label"] == "2.9")
+    url = f"/api/bundles/{desk.bundle_id}/recommendations"
+
+    def indexed() -> set[int]:
+        assert desk.client.post(url, json={"group_ids": [desk.groups["7.4.1"]]}, headers=OWNER).status_code == 200
+        return {node_id for key, cached in recommend._INDEX_CACHE.items() if key[0] == desk.bundle_id for node_id in cached.text_hashes}
+
+    assert new_id in indexed()
+    desk.edit(desk.wi, op="relabel", node_id=desk.nodes(desk.wi)["ch3"]["id"], title_ko="정리하기")
+    assert new_id in indexed()
+
+    desk.undo(desk.sop)
+
+    assert new_id not in indexed()
 
 
 # --- 번호 읽기(순수) ---

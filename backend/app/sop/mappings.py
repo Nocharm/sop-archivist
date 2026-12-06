@@ -1212,6 +1212,11 @@ def snapshot_mapping(row: Mapping) -> dict[str, Any]:
     return _snapshot(row)
 
 
+async def list_source_snapshots(session: AsyncSession, bundle_id: int, keys: Collection[SourceKey]) -> list[dict[str, Any]]:
+    """그 As-is 대상들의 지금 행 스냅숏 — To-be 합치기가 고친 직후 그 대상들의 모습을 남기고, 되돌리기가 그사이 바뀌었는지 견준다."""
+    return [_snapshot(row) for row in _sort_rows(await _load_source_rows(session, bundle_id, keys))]
+
+
 def is_same_mapping(left: dict[str, Any], right: dict[str, Any]) -> bool:
     """두 스냅숏이 같은 행 값인가 — 되돌리기 전에 그 행이 그사이 바뀌지 않았는지 본다."""
     return _pick_compared(left) == _pick_compared(right)

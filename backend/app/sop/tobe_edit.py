@@ -30,12 +30,18 @@ from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.examples import refresh_examples
 from app.sop.mapping_rules import SourceKey
-from app.sop.mappings import is_same_mapping, list_affected_groups, restore_mapping, snapshot_mapping
+from app.sop.mappings import (
+    is_same_mapping,
+    list_affected_groups,
+    list_source_snapshots,
+    restore_mapping,
+    snapshot_mapping,
+)
 from app.sop.membership import lock_bundle
 from app.sop.models import Bundle, Document, Mapping, TobeEdit, TobeLine, TobeNode
 from app.sop.schemas import NO_NUL
 from app.sop.tobe import list_bundle_tobe
-from app.sop.tobe_structure import list_lang_runs, map_node_sections, map_previous_sections
+from app.sop.tobe_structure import leaves_section_empty, list_lang_runs, map_node_sections, map_previous_sections
 from app.sop.tobe_tree import (
     KIND_HEADING,
     LABEL_MAX_CHARS,
@@ -194,7 +200,8 @@ def _flatten(text: str) -> str:
 
 def _apply_move_lines(state: _State, body: TobeEditIn) -> None:
     """경계에 닿은 연속 줄을 앞(뒤) 섹션으로 — 줄은 언어 줄 차례에서 바로 앞(뒤) 줄의 마디로 간다(마디 안 줄이 이어진 채로).
-    고른 줄은 모두 한 섹션 것이고, 언어마다 이어져 있고, 그 끝이 섹션 경계에 닿아야 한다 — 아니면 422 tobe_line_not_at_edge."""
+    고른 줄은 모두 한 섹션 것이고, 언어마다 이어져 있고, 그 끝이 섹션 경계에 닿아야 하고, 보낸 뒤 섹션에 그 언어 줄이 남아야 한다
+    (tobe_structure.leaves_section_empty — 매핑이 걸린 빈 섹션을 만들지 않는다) — 아니면 422 tobe_line_not_at_edge."""
     picked = _pick_lines(state, body.line_ids)
     section_of = map_node_sections(state.live_nodes())
     sections = {section_of.get(line.node_id) for line in picked}
@@ -215,6 +222,8 @@ def _apply_move_lines(state: _State, body: TobeEditIn) -> None:
         target = section_of.get(neighbor.node_id) if neighbor is not None else None
         if neighbor is None or target is None or target == own:
             raise_rule(422, "tobe_line_not_at_edge", line_ids=body.line_ids[:10], reason="edge")
+        if leaves_section_empty(sum(1 for line in run if section_of.get(line.node_id) == own), high - low + 1):
+            raise_rule(422, "tobe_line_not_at_edge", line_ids=body.line_ids[:10], reason="empty_section")
         state.touched.update({own, target})
         moves.extend((line, neighbor.node_id) for line in run[low:high + 1])
     state.payload["lines"] = [{"id": line.id, "node_id": line.node_id} for line, _ in moves]
@@ -462,6 +471,10 @@ async def _load_document_out(state: _State) -> dict[str, Any] | None:
     return out.documents[0].model_dump(mode="json") if out.documents else None
 
 
+def _list_source_keys(snapshots: Sequence[dict[str, Any]]) -> list[SourceKey]:
+    return list(dict.fromkeys((snapshot["source_kind"], snapshot["source_id"]) for snapshot in snapshots))
+
+
 def _count_changes(payload: dict[str, Any]) -> tuple[int, int]:
     return len(payload.get("lines", ())), len(payload.get("children", ()))
 
@@ -476,9 +489,15 @@ async def finish_edit(state: _State, op: str, *, confirm: bool) -> dict[str, Any
                 "document": await _load_document_out(state)}
     if state.moved and not confirm:
         return {"applied": False, "changed": True, "revision": bundle.revision, "moved_mappings": state.moved, "document": None}
+    sources = _list_source_keys(state.mappings_before)
     edit = TobeEdit(document_id=state.document.id, actor=state.actor, op=op, payload={
         **state.payload, "nodes": sorted(state.touched),
-        "mappings": {"before": state.mappings_before, "after": [snapshot_mapping(row) for row in state.moved_rows]},
+        "mappings": {
+            "before": state.mappings_before, "after": [snapshot_mapping(row) for row in state.moved_rows],
+            # 옮긴 매핑의 As-is 대상마다 고친 직후의 행 전부 — 되돌리기가 그 대상이 그사이 바뀌었는지(Deleted 저장 · 비움 · 다른 대상) 본다
+            "sources": [list(key) for key in sources],
+            "sources_after": await list_source_snapshots(state.session, state.bundle.id, sources) if sources else [],
+        },
         "moved_mappings": state.moved,
     })
     session.add(edit)
@@ -527,23 +546,31 @@ def _restore_places(state: _State, payload: dict[str, Any]) -> None:
         state.nodes[item["id"]].parent_id = item["parent_id"]
 
 
+def _is_same_rows(recorded: Sequence[dict[str, Any]], current: Sequence[dict[str, Any]]) -> bool:
+    """두 행 스냅숏 묶음이 같은 행 · 같은 값인가(id로 짝짓는다)."""
+    by_id = {snapshot["id"]: snapshot for snapshot in current}
+    return len(by_id) == len(recorded) and all(
+        snapshot["id"] in by_id and is_same_mapping(by_id[snapshot["id"]], snapshot) for snapshot in recorded
+    )
+
+
 async def _restore_mappings(state: _State, edit: TobeEdit) -> None:
-    """합치기가 옮긴 매핑을 되살린다 — 그 고침이 남긴 행이 그사이 바뀌었으면 409 undo_conflict(reason tobe_mappings)."""
+    """합치기가 옮긴 매핑을 되살린다 — 옮긴 매핑의 As-is 대상마다 지금 행이 고친 직후와 다르면 409 undo_conflict(reason tobe_mappings).
+
+    옮겨 남은 행만 보지 않고 대상의 행 전부를 본다: 앞 섹션에도 보내져 지운 행(same)은 남은 행이 없어, 그 대상을 그사이 Deleted로
+    저장하거나 비웠어도 옮겨 남은 행 대조로는 모른다 — 그대로 되살리면 Deleted 행과 마디 행이 함께 남거나 비운 대상이 다시 채워진다."""
     session, bundle = state.session, state.bundle
-    after: list[dict[str, Any]] = edit.payload["mappings"]["after"]
-    before: list[dict[str, Any]] = edit.payload["mappings"]["before"]
-    ids = [snapshot["id"] for snapshot in after]
-    left = {
-        row.id: row
-        for row in await session.scalars(
-            select(Mapping).where(Mapping.bundle_id == bundle.id, Mapping.id.in_(ids)).execution_options(populate_existing=True)
-        )
-    } if ids else {}
-    if any(
-        snapshot["id"] not in left or not is_same_mapping(snapshot_mapping(left[snapshot["id"]]), snapshot) for snapshot in after
-    ):
+    mappings: dict[str, Any] = edit.payload["mappings"]
+    before: list[dict[str, Any]] = mappings["before"]
+    keys: list[SourceKey] = [(kind, source_id) for kind, source_id in mappings["sources"]]
+    current = await list_source_snapshots(session, bundle.id, keys) if keys else []
+    if not _is_same_rows(mappings["sources_after"], current):
         raise_rule(409, "undo_conflict", edit_id=edit.id, reason="tobe_mappings")
-    for row in left.values():
+    ids = [snapshot["id"] for snapshot in mappings["after"]]  # 옮겨 남은 행 — 지우고 고치기 전 값으로 되살린다
+    left = list(await session.scalars(
+        select(Mapping).where(Mapping.bundle_id == bundle.id, Mapping.id.in_(ids)).execution_options(populate_existing=True)
+    )) if ids else []
+    for row in left:
         await session.delete(row)
     await session.flush()
     for snapshot in before:
