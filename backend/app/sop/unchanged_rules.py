@@ -9,7 +9,8 @@
 (섹션 안 줄 번호는 다시 매겨지는 일이 흔해 닻으로 믿기 어렵다).
 """
 
-from bisect import bisect_left, insort
+import re
+from bisect import bisect_left, bisect_right, insort
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
@@ -28,6 +29,31 @@ BASIS_WEAK = "weak"  # 약한 글이라 셈에서 뺀 As-is 줄(Judgement.bases�
 CONTAINED_MIN_CHARS = 15
 # 셈에서 빼는 짧은 문구 — 옛 금지 문구 표는 걷었다. 이 셋은 어차피 약한 글(IDENTITY_MIN_CHARS 아래)이지만 뜻을 적어 둔다 [B]
 WEAK_PHRASES = frozenset(normalize_stop_phrase(text) for text in ("Note", "N/A", "-"))
+# 차례 쌍의 하한(내용어 Dice 계수 0~1, Change summary만 — 비교 보기의 차례 쌍은 하한 없이 그대로) — 기능어 · 문장부호를 뺀 낱말이 이만큼도
+# 겹치지 않는 두 줄은 맺지 않는다(마디 제목 "Cleaning"과 첫 As-is 줄처럼 남남인 줄이 낱말 차이로 섞이지 않게). 높이면 낱말 몇 개를 고친
+# 짧은 줄도 맺지 못해 빠짐 + 더함으로 갈라지고, 낮추면 남남인 줄이 맺힌다
+MIN_CONTENT_RATIO = 0.3
+# 차례 쌍을 찾을 때 커서(닻 · 앞서 맺은 줄)에서 볼 To-be 줄 수 — 고친 줄은 닻 곁에 있다. 행마다 큰 섹션(1,500줄) 전부를 견주지 않게 하는
+# 상한이다(닻이 하나도 없는 구간의 첫 줄만 구간 전부를 본다). 늘리면 닻에서 먼 줄도 맺지만 행마다 견주는 수가 늘어난다
+GAP_SEARCH_LINES = 64
+# 내용어에서 빼는 기능어(영어 관사 · 전치사 · 접속사 · be 동사 · 대명사 — casefold 꼴). 한국어는 어절 끝 조사를 뗀다(_KO_PARTICLES)
+FUNCTION_WORDS = frozenset(
+    "a an the of to in on at for from by with and or nor but if then than as is are was were be been being it its this that these "
+    "those there here into onto over under after before per via not no all any each every such which who whom whose what when where"
+    .split()
+)
+_KO_PARTICLES = ("에서는", "으로", "에서", "에게", "까지", "부터", "은", "는", "이", "가", "을", "를", "의", "에", "로", "와", "과", "도", "만")
+_WORD = re.compile(r"\w+")
+_HANGUL_WORD = re.compile("[가-힣]")
+
+
+def _strip_particle(word: str) -> str:
+    """한국어 어절의 끝 조사를 뗀 어간(남는 글이 없으면 그대로) — 내용어를 견줄 때만 쓴다."""
+    if _HANGUL_WORD.search(word):
+        for particle in _KO_PARTICLES:
+            if word.endswith(particle) and len(word) > len(particle):
+                return word[: -len(particle)]
+    return word
 
 
 @dataclass(frozen=True)
@@ -60,6 +86,12 @@ class CompareLine:
         return normalize_identity(self.compare_text, self.number_len)
 
     @cached_property
+    def content_words(self) -> frozenset[str]:
+        """내용어 — 견줄 글(key)의 낱말을 casefold해 기능어(FUNCTION_WORDS)를 빼고 한국어 조사를 뗀 것. 차례 쌍의 하한(content_ratio)만 쓴다."""
+        words = (_strip_particle(word.casefold()) for word in _WORD.findall(self.key))
+        return frozenset(word for word in words if word not in FUNCTION_WORDS)
+
+    @cached_property
     def closes_with_period(self) -> bool:
         """원문 끝에 마침표가 있었나 — 정규화가 뗀 끝 마침표를 이은 글에서만 되살린다."""
         return fold_blanks(self.compare_text).endswith(".") and self.key != "" and not self.key.endswith(".")
@@ -87,6 +119,16 @@ class Judgement:
     total: int
     bases: tuple[str | None, ...]  # As-is 줄마다 same · contained · weak · None(못 맺음)
     partners: tuple[int | None, ...] = ()  # As-is 줄마다 같은 글로 맺은 To-be 줄의 자리(same일 때만) — 비교 보기가 판정과 같은 쌍을 보이게
+    # As-is 줄마다 경계 관대 맞추기로 든 To-be 줄들의 자리(contained일 때만, 문서 차례) — Change summary가 그 줄들을 맺은 것으로 본다
+    covers: tuple[tuple[int, ...], ...] = ()
+
+
+def content_ratio(asis: CompareLine, tobe: CompareLine) -> float:
+    """두 줄의 내용어 Dice 계수(0~1) — 차례 쌍의 하한(MIN_CONTENT_RATIO)을 견준다. 한쪽이라도 내용어가 없으면 0."""
+    left, right = asis.content_words, tobe.content_words
+    if not left or not right:
+        return 0.0
+    return 2 * len(left & right) / (len(left) + len(right))
 
 
 def is_weak_line(line: CompareLine) -> bool:
@@ -94,15 +136,16 @@ def is_weak_line(line: CompareLine) -> bool:
     return is_identity_too_weak(line.key, WEAK_PHRASES)
 
 
-def _pick_langs(asis_lines: Sequence[CompareLine]) -> list[str]:
-    """As-is 줄마다 견줄 언어 — 제 언어, neutral이면 바로 앞(없으면 뒤) 언어 줄의 언어. 모두 neutral이면 neutral(아무 언어와도 견준다)."""
+def _pick_langs(asis_lines: Sequence[CompareLine], fallback: str = NEUTRAL) -> list[str]:
+    """As-is 줄마다 견줄 언어 — 제 언어, neutral이면 바로 앞(없으면 뒤) 언어 줄의 언어. 모두 neutral이면 fallback(기본 neutral — 아무 언어와도
+    견준다. Change summary는 묶음 출력 언어를 넘겨 그 언어 To-be 줄과만 견준다)."""
     langs: list[str] = []
     last: str | None = None
     for line in asis_lines:
         if line.lang != NEUTRAL:
             last = line.lang
         langs.append(line.lang if line.lang != NEUTRAL else (last or ""))
-    first = next((lang for lang in langs if lang), NEUTRAL)
+    first = next((lang for lang in langs if lang), fallback)
     return [lang or first for lang in langs]
 
 
@@ -117,6 +160,8 @@ class TobeIndex:
         self.lines = lines
         self._positions: dict[str, dict[str, tuple[int, ...]]] = {}
         self._joined: dict[str, tuple[str, dict[int, tuple[int, int]]]] = {}
+        self._starts: dict[str, tuple[list[int], list[tuple[int, int, int]]]] = {}
+        self.shown: dict[int, str] = {}  # 줄 자리 → 조각에 쓰는 글(change_summary가 채운다 — 같은 마디로 간 행이 많아도 줄마다 한 번)
 
     def _pick(self, lang: str) -> list[int]:
         return [index for index, line in enumerate(self.lines) if lang == NEUTRAL or line.lang == lang]
@@ -150,6 +195,21 @@ class TobeIndex:
                 cursor += len(piece)
             found = self._joined[lang] = (" ".join(pieces), spans)
         return found
+
+    def find_covering(self, lang: str, start: int, end: int) -> tuple[int, ...]:
+        """이은 글(get_joined)의 [start, end)에 걸친 To-be 줄 자리들(문서 차례)."""
+        found = self._starts.get(lang)
+        if found is None:
+            items = sorted((span[0], span[1], index) for index, span in self.get_joined(lang)[1].items())
+            found = self._starts[lang] = ([item[0] for item in items], items)
+        starts, items = found
+        at = max(bisect_right(starts, start) - 1, 0)
+        covered: list[int] = []
+        while at < len(items) and items[at][0] < end:
+            if items[at][1] > start:
+                covered.append(items[at][2])
+            at += 1
+        return tuple(covered)
 
 
 def _is_word_edge(text: str, start: int, end: int) -> bool:
@@ -189,6 +249,7 @@ def judge_unchanged(asis_lines: Sequence[CompareLine], tobe: Sequence[CompareLin
     cursors: dict[tuple[str, str], int] = {}
     bases: list[str | None] = [None] * len(asis_lines)
     partners: list[int | None] = [None] * len(asis_lines)
+    covers: list[tuple[int, ...]] = [()] * len(asis_lines)
     all_langs = tuple(dict.fromkeys(line.lang for line in index.lines))
     total = matched = 0
     for at, line in enumerate(asis_lines):
@@ -213,10 +274,10 @@ def judge_unchanged(asis_lines: Sequence[CompareLine], tobe: Sequence[CompareLin
         if hit is None:
             continue
         insort(taken, hit)
-        bases[at] = BASIS_CONTAINED
+        bases[at], covers[at] = BASIS_CONTAINED, index.find_covering(langs[at], *hit)
         matched += 1
     state = STATE_EMPTY if total == 0 else STATE_SAME if matched == total else STATE_CHANGED
-    return Judgement(state=state, matched=matched, total=total, bases=tuple(bases), partners=tuple(partners))
+    return Judgement(state=state, matched=matched, total=total, bases=tuple(bases), partners=tuple(partners), covers=tuple(covers))
 
 
 def _take_same(
@@ -273,10 +334,12 @@ def _find_anchors(asis: Sequence[int], tobe: Sequence[int], asis_lines: Sequence
 
     뒤에서부터 센다(As-is를 뒤에서, 같은 줄의 To-be 후보는 앞에서) — 길이가 같은 줄이 여럿이면 앞쪽 As-is 줄을 닻으로 잡는다.
     """
+    wanted = {asis_lines[index].key for index in asis}  # As-is에 없는 글의 To-be 줄은 닻이 못 된다 — 큰 섹션에서 자리 목록을 짓지 않게
     positions: dict[str, list[int]] = {}
     for at, index in enumerate(tobe):
-        if tobe_lines[index].key:
-            positions.setdefault(tobe_lines[index].key, []).append(at)
+        key = tobe_lines[index].key
+        if key and key in wanted:
+            positions.setdefault(key, []).append(at)
     tails: list[int] = []  # 길이 k+1 줄의 끝 값(-To-be 자리) 가운데 가장 작은 것
     tail_nodes: list[int] = []
     nodes: list[tuple[int, int, int]] = []  # (As-is 자리, To-be 자리, 앞 마디)
@@ -299,41 +362,93 @@ def _find_anchors(asis: Sequence[int], tobe: Sequence[int], asis_lines: Sequence
     return anchors  # 마지막에 넣은 마디부터 거슬러 오르면 As-is 차례가 늘어난다
 
 
-def _align_one_lang(asis: Sequence[int], tobe: Sequence[int], asis_lines: Sequence[CompareLine], tobe_lines: Sequence[CompareLine]) -> list[Pair]:
+def _pair_gap_by_content(
+    gap_a: Sequence[int], gap_t: Sequence[int], asis_lines: Sequence[CompareLine], tobe_lines: Sequence[CompareLine], *,
+    min_ratio: float, backward: bool, open_start: bool,
+) -> list[Pair]:
+    """닻 사이 구간의 차례 쌍(하한 있음) — As-is 줄마다 커서에서 GAP_SEARCH_LINES줄 안의 To-be 줄 가운데 내용어가 가장 많이 겹치는 줄(같으면 앞
+    줄, min_ratio 이상)과 맺고 커서를 그 뒤로 옮긴다(두 쪽 차례가 함께 늘어난다). backward면 닻 쪽(구간 끝)에서부터 거꾸로 — 첫 닻 앞 구간.
+    open_start면(닻이 없는 구간) 처음 맺기 전까지는 구간 전부를 본다. 쌍은 보일 차례로 — 맺은 쌍마다 그 앞의 짝 없는 As-is · To-be를 먼저."""
+    order_a = list(reversed(gap_a)) if backward else list(gap_a)
+    order_t = list(reversed(gap_t)) if backward else list(gap_t)
+    matched: list[tuple[int, int]] = []
+    cursor = 0
+    for a_pos, a_index in enumerate(order_a):
+        limit = len(order_t) if open_start and not matched else min(cursor + GAP_SEARCH_LINES, len(order_t))
+        best, best_ratio = None, min_ratio
+        for t_pos in range(cursor, limit):
+            ratio = content_ratio(asis_lines[a_index], tobe_lines[order_t[t_pos]])
+            if ratio > best_ratio or (best is None and ratio >= best_ratio):
+                best, best_ratio = t_pos, ratio
+        if best is not None:
+            matched.append((a_pos, best))
+            cursor = best + 1
+    if backward:
+        matched = [(len(order_a) - 1 - a_pos, len(order_t) - 1 - t_pos) for a_pos, t_pos in reversed(matched)]
+    pairs: list[Pair] = []
+    a_next = t_next = 0
+    for a_pos, t_pos in [*matched, (len(gap_a), len(gap_t))]:
+        pairs += [Pair(index, None, BASIS_NONE) for index in gap_a[a_next:a_pos]]
+        pairs += [Pair(None, index, BASIS_NONE) for index in gap_t[t_next:t_pos]]
+        if a_pos < len(gap_a):
+            pairs.append(Pair(gap_a[a_pos], gap_t[t_pos], BASIS_ORDER))
+        a_next, t_next = a_pos + 1, t_pos + 1
+    return pairs
+
+
+def _align_one_lang(
+    asis: Sequence[int], tobe: Sequence[int], asis_lines: Sequence[CompareLine], tobe_lines: Sequence[CompareLine],
+    min_ratio: float | None = None,
+) -> list[Pair]:
     pairs: list[Pair] = []
     a_from = t_from = 0
-    for a_at, t_at in [*_find_anchors(asis, tobe, asis_lines, tobe_lines), (len(asis), len(tobe))]:
+    anchors = _find_anchors(asis, tobe, asis_lines, tobe_lines)
+    for a_at, t_at in [*anchors, (len(asis), len(tobe))]:
         gap_a, gap_t = asis[a_from:a_at], tobe[t_from:t_at]
-        shared = min(len(gap_a), len(gap_t))
-        pairs += [Pair(gap_a[k], gap_t[k], BASIS_ORDER) for k in range(shared)]
-        pairs += [Pair(index, None, BASIS_NONE) for index in gap_a[shared:]]
-        pairs += [Pair(None, index, BASIS_NONE) for index in gap_t[shared:]]
+        if min_ratio is not None:
+            pairs += _pair_gap_by_content(
+                gap_a, gap_t, asis_lines, tobe_lines, min_ratio=min_ratio,
+                backward=a_from == 0 and a_at < len(asis), open_start=not anchors,
+            )
+        else:
+            shared = min(len(gap_a), len(gap_t))
+            pairs += [Pair(gap_a[k], gap_t[k], BASIS_ORDER) for k in range(shared)]
+            pairs += [Pair(index, None, BASIS_NONE) for index in gap_a[shared:]]
+            pairs += [Pair(None, index, BASIS_NONE) for index in gap_t[shared:]]
         if a_at < len(asis):
             pairs.append(Pair(asis[a_at], tobe[t_at], BASIS_SAME))
         a_from, t_from = a_at + 1, t_at + 1
     return pairs
 
 
-def align_lines(asis_lines: Sequence[CompareLine], tobe_lines: Sequence[CompareLine]) -> list[Pair]:
-    """섹션 안 줄 맞추기(N10-R3) — 비교 보기와 2단계(N15)가 쓴다. 언어끼리만 맺는다.
+def align_lines(
+    asis_lines: Sequence[CompareLine], tobe_lines: Sequence[CompareLine], *, fallback_lang: str = NEUTRAL,
+    min_ratio: float | None = None,
+) -> list[Pair]:
+    """섹션 안 줄 맞추기(N10-R3) — 비교 보기와 2단계(N15) · Change summary가 쓴다. 언어끼리만 맺는다.
 
     ① 닻: 같은 글로 맺은 쌍 가운데 두 쪽 차례가 모두 늘어나는 가장 긴 줄(LIS). ② 차례: 닻 사이 구간에 남은 As-is 줄과 To-be 줄을 앞에서부터
-    하나씩 맺고, 남는 쪽은 짝 없음. 유사도 하한은 두지 않는다. 쌍은 보일 차례다 — 언어마다(As-is에 처음 나온 차례), 구간마다 차례 쌍 ·
-    남은 As-is · 남은 To-be · 닻. As-is에 없는 언어의 To-be 줄은 싣지 않는다.
+    하나씩 맺고, 남는 쪽은 짝 없음. 쌍은 보일 차례다 — 언어마다(As-is에 처음 나온 차례), 구간마다 차례 쌍 · 남은 As-is · 남은 To-be · 닻.
+    As-is에 없는 언어의 To-be 줄은 싣지 않는다. 비교 보기는 유사도 하한을 두지 않는다. min_ratio를 주면(Change summary) 차례 쌍은 내용어가
+    min_ratio 이상 겹치는 줄끼리만 맺고 그 사이 줄은 짝 없음이다(_pair_gap_by_content). fallback_lang은 As-is 줄이 모두 neutral일 때 견줄
+    언어(_pick_langs).
     """
-    langs = _pick_langs(asis_lines)
+    langs = _pick_langs(asis_lines, fallback_lang)
     pairs: list[Pair] = []
     for lang in dict.fromkeys(langs):
         asis = [index for index, line_lang in enumerate(langs) if line_lang == lang]
         tobe = [index for index, line in enumerate(tobe_lines) if lang == NEUTRAL or line.lang == lang]
-        pairs += _align_one_lang(asis, tobe, asis_lines, tobe_lines)
+        pairs += _align_one_lang(asis, tobe, asis_lines, tobe_lines, min_ratio)
     return pairs
 
 
-def align_with_judgement(asis_lines: Sequence[CompareLine], tobe_lines: Sequence[CompareLine], judgement: Judgement) -> list[Pair]:
-    """비교 보기의 쌍 — align_lines에서 시작해 판정이 같은 글로 맺은 줄은 그 짝으로 고친다(차례가 엇갈린 같은 글 둘이 칩은 Same text인데
-    한쪽이 짝 없음으로 보이지 않게). 경계 관대 맞추기로 맺은 As-is 줄은 basis가 contained다."""
-    pairs = align_lines(asis_lines, tobe_lines)
+def align_with_judgement(
+    asis_lines: Sequence[CompareLine], tobe_lines: Sequence[CompareLine], judgement: Judgement, *, fallback_lang: str = NEUTRAL,
+    min_ratio: float | None = None,
+) -> list[Pair]:
+    """비교 보기 · Change summary의 쌍 — align_lines에서 시작해 판정이 같은 글로 맺은 줄은 그 짝으로 고친다(차례가 엇갈린 같은 글 둘이 칩은
+    Same text인데 한쪽이 짝 없음으로 보이지 않게). 경계 관대 맞추기로 맺은 As-is 줄은 basis가 contained다."""
+    pairs = align_lines(asis_lines, tobe_lines, fallback_lang=fallback_lang, min_ratio=min_ratio)
     aligned = {(pair.asis_index, pair.tobe_index) for pair in pairs if pair.basis == BASIS_SAME}
     moved = {
         at: partner

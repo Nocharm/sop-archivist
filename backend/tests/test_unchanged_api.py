@@ -186,7 +186,8 @@ def test_a_changed_row_shows_the_computed_change_and_asks_for_a_justification(de
     segments = found["segments"]["7"]
     assert found["cells"][7] == "".join(piece["text"] for piece in segments)  # 칸 글 = 조각 글을 이은 것
     assert {"kind": "del", "text": "적는다"} in segments and {"kind": "add", "text": "남긴다"} in segments
-    assert any(piece["kind"] == "add" and EXTRA_LINE in piece["text"] for piece in segments)  # To-be에 더 있는 줄도 모두 보인다
+    # 맺은 To-be 줄(A · B) 뒤의 줄은 이 행의 글이 아니라 싣지 않는다(검토 지적 — 범위 밖 To-be 줄, N10 "To-be에 더 있는 줄은 따지지 않는다")
+    assert not any(EXTRA_LINE in piece["text"] for piece in segments)
     assert found["cells"][8] == ""  # 묶음 사유("합성 사유.")는 행에 넣지 않는다 — Info에만
     item = desk.unresolved()["changedNoJustification"]
     assert (item["count"], item["href"]) == (1, f"/bundles/{desk.bundle_id}/assign?group={desk.groups['7.4.1']['id']}")

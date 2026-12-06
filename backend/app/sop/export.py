@@ -12,7 +12,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,8 +37,8 @@ from app.sop.export_rows import (
     build_info_sheet,
     build_restructuring_rows,
     build_restructuring_sheet,
-    count_changed_rows,
     count_export,
+    list_row_sources,
     resolve_groups,
 )
 from app.sop.mapping_rules import STATE_PARTIAL, STATE_UNASSIGNED
@@ -48,7 +48,6 @@ from app.sop.tobe_live import select_live_nodes
 from app.sop import sheet_model
 from app.sop.sheet_model import ChangeSegment, RowMeta, Sheet, SheetBand, WorkbookModel, limit_window
 from app.sop.unchanged import judge_with_inputs, load_compare_inputs
-from app.sop.unchanged_rules import is_changed_without_justification
 
 logger = logging.getLogger(__name__)
 
@@ -276,48 +275,21 @@ def check_undecided_plants(ctx: UnresolvedContext) -> UnresolvedItem:
     return UnresolvedItem(key="undecidedPlants", count=count, href=_documents_href(ctx))
 
 
-def _find_source_group(ctx: UnresolvedContext, source_kind: str, source_id: int) -> int | None:
-    """매핑 행의 As-is 대상이 든 번호 묶음 — 묶음은 그 묶음, 줄은 그 줄의 묶음."""
-    for item in ctx.resolved:
-        if (
-            (source_kind == SOURCE_GROUP and item.group.id == source_id)
-            or (source_kind == SOURCE_LINE and any(line.id == source_id for line in item.group.lines))
-        ):
-            return item.group.id
-    return None
-
-
-def _list_justification_groups(ctx: UnresolvedContext) -> list[int]:
-    """사유 없는 바뀐 행이 묶음 · 줄 자신에게 있는 묶음 id — 배정 화면에서 사유를 쓸 수 있는 것만(문서째 행은 수에만 든다)."""
-    line_group = {line.id: item.group.id for item in ctx.resolved for line in item.group.lines}
-    found = []
-    for row in ctx.snapshot.mappings:
-        if not is_changed_without_justification(row.unchanged_state, row.justification_extra):
-            continue
-        if row.source_kind == SOURCE_GROUP:
-            found.append(row.source_id)
-        elif row.source_kind == SOURCE_LINE and row.source_id in line_group:
-            found.append(line_group[row.source_id])
-    return found
-
-
 def check_changed_without_justification(ctx: UnresolvedContext) -> UnresolvedItem:
-    """바뀐 행인데 사람 Justification이 빈 매핑 행(N10, 사용자 결정 2026-12-06 — 판정 `unchanged_rules.is_changed_without_justification`).
-    막지 않는다. 수는 모든 행(문서째 행도 Excel에 나간다), Go는 배정 화면에서 고칠 수 있는 첫 행 — 묶음 · 줄 자신의 행 — 의 묶음이다(문서째
-    행은 묶음을 골라도 물려받은 칩만 보여 고칠 칸이 없다). 그런 행이 없으면 Go가 없다."""
-    count = count_changed_rows(ctx.snapshot.mappings)[1]
-    first = next(
-        (
-            row for row in ctx.snapshot.mappings
-            if is_changed_without_justification(row.unchanged_state, row.justification_extra)
-            and row.source_kind in (SOURCE_GROUP, SOURCE_LINE)
-        ),
-        None,
-    )
-    group_id = _find_source_group(ctx, first.source_kind, first.source_id) if first is not None else None
-    href = f"/bundles/{ctx.bundle_id}/assign?group={group_id}" if group_id is not None else None
-    groups, is_truncated = _describe_groups(ctx, _list_justification_groups(ctx))
-    return UnresolvedItem(key="changedNoJustification", count=count, href=href, groups=groups, groups_truncated=is_truncated)
+    """바뀐 행인데 Justification 칸이 빈 자료 행(N10, 사용자 결정 2026-12-06 — 판정 `export_rows.RowSource.lacks_justification`, 칸과 같은
+    기준: 그 행을 덮는 매핑 행들의 사유를 모은 글이 비었나). 막지 않는다. 수는 Excel 행 전부(문서째 행만 덮는 행도 나간다), 묶음 줄 · Go는
+    배정 화면에서 사유를 쓸 수 있는 행 — 묶음 · 줄 자신의 매핑 행이 덮는 행 — 의 묶음이다(문서째 행만 덮으면 묶음을 골라도 물려받은 칩만
+    보여 고칠 칸이 없다). 그런 행이 없으면 Go가 없다."""
+    missing = [source for source in list_row_sources(ctx.snapshot, ctx.resolved) if source.lacks_justification]
+    editable = [
+        source.resolved.group.id
+        for source in missing
+        if any(item.source_kind in (SOURCE_GROUP, SOURCE_LINE) for item in source.covering)
+    ]
+    group_ids = list(dict.fromkeys(editable))
+    href = f"/bundles/{ctx.bundle_id}/assign?group={group_ids[0]}" if group_ids else None
+    groups, is_truncated = _describe_groups(ctx, group_ids)
+    return UnresolvedItem(key="changedNoJustification", count=len(missing), href=href, groups=groups, groups_truncated=is_truncated)
 
 
 def check_old_format_tobe(ctx: UnresolvedContext) -> UnresolvedItem:
@@ -377,7 +349,7 @@ class BuiltExport:
 
 def build_export(snapshot: BundleSnapshot, stamp: ExportStamp) -> BuiltExport:
     resolved = resolve_groups(snapshot)
-    rows = build_restructuring_rows(snapshot)
+    rows = build_restructuring_rows(snapshot, resolved)
     sheets = [
         build_restructuring_sheet(rows), build_documents_sheet(snapshot),
         build_info_sheet(snapshot, count_export(resolved, rows), stamp),
@@ -388,8 +360,9 @@ def build_export(snapshot: BundleSnapshot, stamp: ExportStamp) -> BuiltExport:
 class PreviewRowOut(BaseModel):
     cells: list[str]
     meta: RowMeta | None  # Restructuring 자료 행만 — 화면만 읽는다
-    # 서식 있는 칸(Change summary) — 칸 자리(cells 0부터) → 조각. 그 칸의 cells 글은 조각 글을 이은 것과 같다. 화면은 같은 색으로 그린다
-    segments: dict[int, list[ChangeSegment]] = {}
+    # 서식 있는 칸(Change summary) — 칸 자리(cells 0부터) → 조각. 그 칸의 cells 글은 조각 글을 이은 것과 같다. 화면은 같은 색으로 그린다.
+    # 바뀐 행만 싣는다 — 빈 값이면 응답에서 키째 뺀다(같음 · 미배정 행이 수천 줄이어도 응답이 부풀지 않게, 화면 타입은 선택 칸)
+    segments: dict[int, list[ChangeSegment]] = Field(default_factory=dict, exclude_if=lambda value: not value)
 
 
 class PreviewSheetOut(BaseModel):

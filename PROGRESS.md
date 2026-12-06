@@ -252,6 +252,11 @@
 - 가정: 쓰기 API의 `change_summary`는 받아도 무시(옛 화면 호환), 같은 사유 판정은 앞뒤 공백만. 시드는 스텝 2에서 행 사유를 그대로 저장하게 고침(기본 사유와 같아도).
 - 스텝 2 화면: Assign 입력은 사유 하나(Change summary 칸 없앰, 다시 쓰기 = 이 Bundle 사유 + 공용 목록, 고르면 글 복사), Batch 탭에 사유 갈래(고유값 · 정렬 · 거름 · 고치면 같은 글 행 전부를 쓰기 줄 `justification_replace` 한 번 — Ctrl+Z 한 번), Export · 바닥 시트 미리보기는 서버 조각을 빨강 취소선 · 초록으로, "No summary" → "No justification".
 
+## 2026-12-06 — Batch 줄의 To-be 펼침 · Unassign / Mark Deleted 구분 · 찾기 결과 없음 (fix/assign-batch-focus-labels-empty)
+
+- 사용자 요청 셋: Batch 줄을 누르면 To-be 섹션도 펼쳐 굴려 보이고(고르지는 않음), 판단 단추 "지우기"를 **Unassign · 배정 풀기**(링크 끊기 아이콘) · "Deleted"를 **Mark Deleted · Deleted로 표시**로 갈라 툴팁에 무엇이 저장되는지 적음(Excel · 칩의 Deleted는 그대로).
+- 찾는 글에 맞은 것이 없는 Tree 칸은 이름 줄 대신 결과 없음 빈 상태(**Clear find**), 찾기 전 To-be 고름이 찾기에 걸리지 않으면 찾는 동안 없는 것(`readFoundPick` — 선 거름과 같은 `tobeHitIds`, 찾기를 지우면 돌아옴).
+
 ## 2026-12-06 — P21 Batch 펼침 · 배정 풀기/Deleted로 표시 · 찾기 결과 없음 (v2 UI 다듬기 후속)
 
 - 사용자: Batch 줄 누르면 To-be는 안 펴짐 · 지우기와 Deleted가 헷갈림 · 결과 없을 때 마지막 고른 To-be가 살아 있어 헷갈림. revealTobeNode 재사용, 숨긴 고름은 readFoundPick 한 곳(P20 찾기 걸린 섹션 집합)에서 빼고 값은 남김. 저장된 선 톤 스모크는 떨어진 path를 읽던 흔들림(두 번째)이라 한 틱 안에서 읽게 고침.

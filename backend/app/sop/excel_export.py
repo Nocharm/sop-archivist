@@ -20,6 +20,7 @@ from openpyxl.drawing.image import Image as SheetImage
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
+from openpyxl.xml.constants import XML_NS
 
 from app.clock import KST
 from app.sop.bundle_code import format_bundle_code
@@ -55,6 +56,18 @@ _ROW_BORDERS = {
     "group_start": Border(top=Side("medium", color="FF5F6368")),
     "in_group": Border(top=Side("thin", color=FAINT_COLOR)),
 }
+
+
+class _PreservedRichText(CellRichText):
+    """서식 있는 글 — 공백 · 줄바꿈만 든 run에도 xml:space="preserve"를 붙인다. openpyxl(whitespace)은 앞뒤 공백이 있는 글자 run에만 붙여, 문단
+    사이 "\n"만 든 같음 조각을 Excel이 지워 두 문단이 붙는다."""
+
+    def to_tree(self):  # noqa: ANN201 -- openpyxl Element(lxml · ElementTree 가운데 설치된 것)
+        tree = super().to_tree()
+        for text in tree.iter("t"):
+            if text.text and not text.text.strip():
+                text.set(f"{{{XML_NS}}}space", "preserve")
+        return tree
 
 
 @dataclass(frozen=True)
@@ -97,7 +110,7 @@ def write_rich_cell(cell: Cell, segments: "Sequence[ChangeSegment]") -> None:
     if len(joined) > CELL_TEXT_LIMIT:
         raise ValueError(f"cell text longer than {CELL_TEXT_LIMIT}: {len(joined)}")
     font_of = {segment.kind: _SEGMENT_FONTS.get(segment.kind) for segment in segments}
-    cell.value = CellRichText(
+    cell.value = _PreservedRichText(
         *(
             TextBlock(font_of[segment.kind], text) if font_of[segment.kind] is not None else text
             for segment, text in zip(segments, texts, strict=True)
