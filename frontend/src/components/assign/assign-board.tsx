@@ -646,14 +646,20 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     revealInTobe(next.nodeId);
   }
 
-  /** To-be Tree에서 그 섹션이 보이게 - 닫힌 문서 · 접힌 윗마디 펼침, 내용 줄 펼침, 굴림, To-be 포커스를 그 섹션으로(Batch 줄 · 추천 카드가 같이 쓴다) */
+  /** To-be Tree에서 그 섹션이 보이게 - 닫힌 문서 · 접힌 윗마디 펼침, 내용 줄 펼침, 굴림, To-be 포커스를 그 섹션으로(Batch 줄 · 추천 카드가 같이 쓴다).
+   * 굴림은 머리를 판 가운데 조금 위에 두어 펼친 내용이 보이게(사용자 요청 2026-12-06 - 판 끝에 겨우 걸리면 아래 아코디언이 보이지 않았다, lib/link-lines.ts planRevealScroll) */
   function revealInTobe(nodeId: number) {
     const shown = revealTobeNode(nodeId, nodeIndex, closedDocuments, foldedNodes);
     setClosedDocuments(shown.closedDocuments);
     setFoldedNodes(shown.foldedNodes);
     autoOpenLines("node", nodeId, true);
     setTobeFocus(nodeId);
-    setTobeScrollTo({ selector: `[data-testid="assign-node-${nodeId}"]`, block: "nearest" });
+    setTobeScrollTo({
+      selector: `[data-testid="assign-node-${nodeId}"]`,
+      block: "reveal",
+      content: `[data-testid="assign-node-${nodeId}-lines"], [data-testid="assign-node-${nodeId}-lines-loading"]`,
+      pending: `[data-testid="assign-node-${nodeId}-lines-loading"]`,
+    });
   }
 
   /** 숫자 글쇠 - 첫 누르기는 가리키고, 가리킨 그 카드를 한 번 더 누르면 보내고 다음 미배정으로(D20). Preview 탭 · 접은 칸에서도 같다(보이지 않는 추천이 바로 가지 않게) */

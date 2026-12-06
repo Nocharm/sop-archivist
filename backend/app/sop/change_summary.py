@@ -17,9 +17,8 @@ from difflib import SequenceMatcher
 from app.sop.excel_export import CELL_TEXT_LIMIT
 from app.sop.icon_rules import insert_icon_marks
 from app.sop.numbering import get_content_start
-from app.sop.segment import trim_blank_range
+from app.sop.segment import NEUTRAL, is_blank_char, trim_blank_range
 from app.sop.sheet_model import ChangeSegment, SegmentKind
-from app.sop.segment import NEUTRAL
 from app.sop.unchanged_rules import (
     BASIS_CONTAINED,
     BASIS_SAME,
@@ -36,7 +35,9 @@ KIND_SAME: SegmentKind = "same"
 KIND_DEL: SegmentKind = "del"
 KIND_ADD: SegmentKind = "add"
 PARAGRAPH_BREAK = "\n"  # 문단 사이 — 같음 조각으로 넣는다
-ELLIPSIS = "…"
+ELLIPSIS = "…"  # 줄인 자리 표지 — 같음 조각 안의 생략(CONTEXT_WORDS 밖)과 칸 글 상한에서 자른 뒤에 같은 글자를 쓴다(새 조각 갈래 없이 같음으로)
+# 바뀐 곳 앞뒤로 남기는 같은 낱말 수(사용자 요청 2026-12-06 "앞뒤 2개 정도만, 나머지는 …") — 늘리면 맥락이 길어지고 칸이 다시 문서 전체에 가까워진다
+CONTEXT_WORDS = 2
 # 칸 글 상한(UTF-16 단위) — Excel 칸 하나의 한계에서 "…" 한 자리를 남긴다. 넘는 뒤쪽은 자른다(큰 섹션으로 보낸 행)
 MAX_SUMMARY_UNITS = CELL_TEXT_LIMIT - len(ELLIPSIS)
 # 두 문단의 낱말이 이만큼(SequenceMatcher.ratio, 0~1)도 겹치지 않으면 낱말 차이 대신 문단째 빠짐 + 더함 — 낮추면 남남인 두 문단이
@@ -142,6 +143,59 @@ def _merge(pieces: Sequence[ChangeSegment]) -> list[ChangeSegment]:
     return merged
 
 
+def _join_omitted(gap: str, *, before: bool, after: bool) -> str:
+    """생략한 글 gap 자리에 놓을 글 — "…" 하나, 남긴 낱말과 빈 글자로 떨어져 있던 쪽(before · after)에만 빈칸 하나. 줄바꿈은 남기지 않는다."""
+    lead = " " if before and gap and is_blank_char(gap[0]) else ""
+    trail = " " if after and gap and is_blank_char(gap[-1]) else ""
+    return lead + ELLIPSIS + trail
+
+
+def _find_words(text: str) -> list[tuple[int, int]]:
+    """빈 글자로 나뉜 덩어리(영어 낱말 · 한국어 어절, 붙은 문장부호 포함)의 [시작, 끝) — 맥락 낱말 수를 세는 단위. 낱말 차이의 토큰(_TOKEN)은
+    문장부호 하나도 낱말이라 `Wear gloves.`의 마침표 하나를 "…"로 바꾸게 되어, 셀 때는 띄어 쓴 덩어리로 본다."""
+    words: list[tuple[int, int]] = []
+    start: int | None = None
+    for at, char in enumerate(text):
+        if is_blank_char(char):
+            if start is not None:
+                words.append((start, at))
+                start = None
+        elif start is None:
+            start = at
+    if start is not None:
+        words.append((start, len(text)))
+    return words
+
+
+def _shorten_same(text: str, *, keep_head: bool, keep_tail: bool) -> str:
+    """같음 조각 하나를 바뀐 곳 쪽의 낱말 CONTEXT_WORDS개씩만 남기고 가운데를 "…"로 — keep_head는 앞에 바뀐 곳이 있어 첫 낱말들을 남길 때,
+    keep_tail은 뒤에 바뀐 곳이 있어 끝 낱말들을 남길 때. 남길 낱말이 다 들어가면(사이 조각은 2+2개 이하) 그대로. 남긴 낱말 앞뒤의 빈 글자
+    (줄바꿈 포함)는 바뀐 곳에 붙은 맥락이라 그대로 둔다."""
+    words = _find_words(text)
+    head = CONTEXT_WORDS if keep_head else 0
+    tail = CONTEXT_WORDS if keep_tail else 0
+    if len(words) <= head + tail:
+        return text
+    start = words[head - 1][1] if head else 0
+    end = words[len(words) - tail][0] if tail else len(text)
+    return text[:start] + _join_omitted(text[start:end], before=bool(head), after=bool(tail)) + text[end:]
+
+
+def shorten_segments(pieces: Sequence[ChangeSegment]) -> list[ChangeSegment]:
+    """Change summary를 바뀐 곳 둘레로 줄인다(사용자 요청 2026-12-06) — 빠짐 · 더함은 그대로 다, 같음 조각은 바로 앞 · 뒤 바뀜 쪽의
+    CONTEXT_WORDS 낱말만 남기고 나머지는 같음 조각 안의 "…" 하나(맨 앞 조각은 끝 낱말만, 맨 끝 조각은 첫 낱말만). 낱말은 띄어 쓴
+    덩어리(_find_words)이고, 생략한 구간의 줄바꿈은 "…"에 묻힌다(문단 여럿을 건너뛰어도 "…" 한 번). 칸 글은 줄인 조각을 이은 글이다."""
+    out: list[ChangeSegment] = []
+    for at, piece in enumerate(pieces):
+        if piece.kind != KIND_SAME:
+            out.append(piece)
+            continue
+        changed_before = any(other.kind != KIND_SAME for other in pieces[:at])
+        changed_after = any(other.kind != KIND_SAME for other in pieces[at + 1:])
+        out.append(_make(KIND_SAME, _shorten_same(piece.text, keep_head=changed_before, keep_tail=changed_after)))
+    return _merge(out)
+
+
 def _count_units(text: str) -> int:
     """Excel처럼 UTF-16 단위로 센 길이."""
     return len(text) + sum(1 for char in text if ord(char) > 0xFFFF)
@@ -205,7 +259,8 @@ def build_change_segments(
 ) -> list[ChangeSegment]:
     """Change summary 조각 — 이 계산은 이 함수 하나다(G15). As-is 줄(그 행이 덮는 보이는 내용 줄, 문서 차례)과 대상 섹션 줄(마디와 그 아래
     전부 — unchanged.CompareInputs.list_tobe_lines)을 judge_unchanged · align_with_judgement로 맺어, 쌍의 보일 차례대로 문단 조각을 줄바꿈으로
-    잇는다. 빠짐 · 더함이 하나도 없으면(같음) 빈 목록. 글은 MAX_SUMMARY_UNITS에서 자른다.
+    잇는다. 빠짐 · 더함이 하나도 없으면(같음) 빈 목록. 같음 조각은 바뀐 곳 앞뒤 CONTEXT_WORDS 낱말만 남기고(shorten_segments) 글은
+    MAX_SUMMARY_UNITS에서 자른다.
 
     - 맺기: 같은 글(닻)은 같음, 경계 관대로 맺은 줄(contained)은 낱말 차이보다 먼저 — 든 To-be 줄들과 견줘 문단만 나뉘었으면 같음, 차례 쌍은
       내용어가 MIN_CONTENT_RATIO 이상 겹칠 때만 맺어 낱말 차이, 짝 없는 As-is는 빠짐.
@@ -269,4 +324,4 @@ def build_change_segments(
     merged = _merge(pieces)
     if all(piece.kind == KIND_SAME for piece in merged):
         return []
-    return _cap(merged)
+    return _cap(shorten_segments(merged))

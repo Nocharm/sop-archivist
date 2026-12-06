@@ -1243,6 +1243,17 @@ export async function run() {
         await page.locator('[data-testid="assign-recommend-1"][data-armed]').waitFor({ timeout: T });
         await page.locator(`[data-testid="assign-node-${nodeId}-lines"]`).waitFor({ timeout: T });
         check("the pointed section shows its lines and the pointed paint", (await page.locator(`[data-testid="assign-node-${nodeId}"][data-pointed]`).count()) === 1);
+        // 굴림은 머리를 판 가운데 조금 위에 두어 펼친 내용이 보이게(사용자 요청 2026-12-06 - 판 끝에 겨우 걸리면 아코디언이 보이지 않았다). 아코디언 · 내용 받기가 끝날 때까지 기다린다
+        const readPlace = (id) => {
+          const pane = document.querySelector('[data-testid="assign-tobe-list"]')?.getBoundingClientRect();
+          const head = document.querySelector(`[data-testid="assign-node-${id}"]`)?.getBoundingClientRect();
+          const last = [...document.querySelectorAll(`[data-testid="assign-node-${id}-lines"] .asg-tline`)].at(-1)?.getBoundingClientRect();
+          if (pane === undefined || head === undefined || last === undefined) return null;
+          return { headInUpperHalf: head.top >= pane.top && head.bottom <= pane.top + pane.height / 2, lastInside: last.top >= pane.top && last.bottom <= pane.bottom };
+        };
+        let place = await page.evaluate(readPlace, nodeId);
+        for (const until = Date.now() + T; !(place?.headInUpperHalf && place?.lastInside) && Date.now() < until; place = await page.evaluate(readPlace, nodeId)) await page.waitForTimeout(100);
+        check("the pointed section's head sits in the upper half of the To-be pane and its last opened line is inside it", place?.headInUpperHalf === true && place?.lastInside === true, JSON.stringify(place));
         check("pointing does not pick a section or save", (await page.locator('[data-testid="assign-picked-node"][data-empty]').count()) === 1 && (await readMappings(page, bundleId)).rows.length === 0);
       },
       { asisFiles: RECOMMEND_FILES },

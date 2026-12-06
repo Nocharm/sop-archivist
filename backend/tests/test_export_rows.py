@@ -228,10 +228,10 @@ def test_change_summary_is_computed_per_run_and_target_when_the_row_changed() ->
 
     assert [_segments(row) for row in rows] == [
         [],
-        [("same", "Zero the balance after "), ("add", "a "), ("same", "warm-up "), ("add", "of 30 minutes"), ("same", ".")],
-        [("same", "Clean the pan with a "), ("del", "soft brush"), ("add", "dry cloth"), ("same", ".")],
+        [("same", "… balance after "), ("add", "a "), ("same", "warm-up "), ("add", "of 30 minutes"), ("same", ".")],
+        [("same", "… with a "), ("del", "soft brush"), ("add", "dry cloth"), ("same", ".")],
         [],
-        [("same", "Record the result in the logbook "), ("add", "and keep it for 5 years"), ("same", ".")],
+        [("same", "… the logbook "), ("add", "and keep it for 5 years"), ("same", ".")],
         [],
         [],
     ]
