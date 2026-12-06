@@ -1408,7 +1408,13 @@ export async function run() {
         await waitChip(page, groups["7.1"].id, "node");
         await clickGroup(page, groups["7.1"].id);
         await waitLine("to");
-        const sent = await lines("to").first().evaluate((path) => ({ tone: path.getAttribute("data-tone"), flow: path.hasAttribute("data-flow"), depth: path.getAttribute("data-depth"), animation: getComputedStyle(path).animationName }));
+        // 선은 다시 그려지며 path가 바뀐다 - 떨어진 path의 계산 스타일은 빈 글이라, 연결된 path를 한 틱 안에서 읽는다
+        const sent = await page.waitForFunction(() => {
+          const path = document.querySelector('[data-testid="assign-links"] path[data-kind="to"]');
+          if (!path || !path.isConnected) return null;
+          const animation = getComputedStyle(path).animationName;
+          return animation === "" ? null : { tone: path.getAttribute("data-tone"), flow: path.hasAttribute("data-flow"), depth: path.getAttribute("data-depth"), animation };
+        }, null, { timeout: T }).then((handle) => handle.jsonValue());
         check("the saved line is strong, solid and still", sent.tone === "strong" && !sent.flow && sent.animation === "none", JSON.stringify(sent));
         check("a line to a sub-section (1.1 under Chapter 1) has the sub tone", sent.depth === "sub", JSON.stringify(sent));
         const subColor = await readColor(lines("to").first(), "stroke");
