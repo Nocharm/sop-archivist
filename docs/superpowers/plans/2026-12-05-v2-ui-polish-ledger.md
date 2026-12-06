@@ -68,6 +68,10 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 - P14 `feat/assign-advance-motion`: Enter로 보낸 뒤 잠깐 멈추고 부드럽게 다음 묶음으로(P13 뒤).
 - A/B안(확정 선 모두 보이기 · 화면 밖 끝 꼬리표): 사용자 "이대로" — 하지 않음.
 
+### P15 `fix/picked-line-while-ai` (사용자 요청 2026-12-06)
+- 원문: "엔터로 넘어간다음 넘어간뒤 클릭하면 연결선 자체는 AI추천 로딩 후에 나옴, 로딩 중이어도 내가 클릭했던 확정 라인은 바로 뜨는게 맞아보이는데"
+- 재현(로컬 Claude 중계): AI 순위를 기다리는 동안 To-be에서 고른 섹션의 선이 약 6초 뒤에야 보임 — pickEnterTarget이 기다리는 동안 null. 고른 섹션 선은 바로, 흐르지 않는 옅은 테마색 실선(held)으로, 순위가 오면 흐름. Enter 막기(P4)는 그대로.
+
 ## 2. 차례
 
 ① P1(sonnet) ‖ P4(opus) ‖ P7(sonnet) → ② P3(opus) ‖ P6(opus) → ③ P2+P5(opus) → 마지막 검증(새 워크트리, FULL 스모크 + 감사 넷, 로컬 복잡 묶음 + Claude 중계로 화면 확인).
@@ -90,6 +94,7 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 | P12 | `fix/line-chip-simple` | 끝 | `09de7bb4` · v2.0.52 | vitest 1112 · lint · tsc · build OK · 스모크 assign: 296/296(BASE_URL 3787), 복잡 묶음 1728 라이트 확인 | 가정: 짧은 칩은 묶음 안 줄 칩만(묶음 · 문서 줄 칩은 그대로) · +n 팝오버 안 칩은 그대로 |
 | P13 | `feat/suggest-on-demand` | 끝 | `cdb7226c` · v2.0.54 | vitest 1121 · lint · tsc · build OK · 스모크 assign: 307/307 + 가짜 AI assign:ai 17/17(BASE_URL 3797) | 가정: 저장됨 = assigned · split · partial · 다른 묶음 갔다 오면 다시 단추(캐시에 있으면 바로) · 저절로 받던 묶음은 보낸 뒤 머무는 동안 목록 유지 |
 | P14 | `feat/assign-advance-motion` | 끝 | `a2b25e5c` · v2.0.55 | vitest 1138(3회 연속) · lint · tsc · build OK · 스모크 assign: 313/313 + 가짜 AI assign:ai 17/17(BASE_URL 3787) | 가정: 머무는 동안 숫자 · Ctrl+Enter · D · N도 버림 · 머무는 동안 To-be 섹션을 누르면 바로 넘어가 다음 묶음의 고른 섹션 · 단추로 보내거나 줄을 보내면 머물지 않음 |
+| P15 | `fix/picked-line-while-ai` | 진행 | | | |
 
 ## 이어 가기
 
