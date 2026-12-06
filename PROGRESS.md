@@ -327,3 +327,12 @@
 ## 2026-12-06 — 시연 시드 seed_v2_showcase
 
 - 사용자 요청 "로컬 DB를 지우고 배치 · 검색 · 트리 수준 조절을 시험할 데모 DB로": 데모 시드(스모크 전제)는 그대로 두고 따로 시연 묶음 하나 — As-is · To-be가 같은 글 상수를 써 Batch 후보 수를 설계로 정하고, 잘못 읽힌 To-be 세 곳을 넣었다. 숫자는 앱 판정 함수로 셈해 찍고 시험이 범위를 본다(As-is 묶음 깊이는 세 마디 상수라 4~5단은 To-be만).
+
+## 2026-12-06 — Batch 줄의 To-be 펼침 · Unassign / Mark Deleted 구분 · 찾기 결과 없음 (fix/assign-batch-focus-labels-empty)
+
+- 사용자 요청 셋: Batch 줄을 누르면 To-be 섹션도 펼쳐 굴려 보이고(고르지는 않음), 판단 단추 "지우기"를 **Unassign · 배정 풀기**(링크 끊기 아이콘) · "Deleted"를 **Mark Deleted · Deleted로 표시**로 갈라 툴팁에 무엇이 저장되는지 적음(Excel · 칩의 Deleted는 그대로).
+- 찾는 글에 맞은 것이 없는 Tree 칸은 이름 줄 대신 결과 없음 빈 상태(**Clear find**), 찾기 전 To-be 고름이 찾기에 걸리지 않으면 찾는 동안 없는 것(`readFoundPick` — 선 거름과 같은 `tobeHitIds`, 찾기를 지우면 돌아옴).
+
+## 2026-12-06 — P21 Batch 펼침 · 배정 풀기/Deleted로 표시 · 찾기 결과 없음 (v2 UI 다듬기 후속)
+
+- 사용자: Batch 줄 누르면 To-be는 안 펴짐 · 지우기와 Deleted가 헷갈림 · 결과 없을 때 마지막 고른 To-be가 살아 있어 헷갈림. revealTobeNode 재사용, 숨긴 고름은 readFoundPick 한 곳(P20 찾기 걸린 섹션 집합)에서 빼고 값은 남김. 저장된 선 톤 스모크는 떨어진 path를 읽던 흔들림(두 번째)이라 한 틱 안에서 읽게 고침.

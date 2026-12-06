@@ -1,7 +1,7 @@
 // 배정 화면 오른쪽 칸의 Batch 탭(사용자 결정 2026-12-06) - 보내지 않은 As-is 묶음 가운데 To-be 섹션 하나와 글자까지 같은 것을 훑어보고 한 번에 보낸다.
 // 무엇이 같은지는 서버(GET /exact-matches - exact_match.match_exact_sections)가 정하고 이 판은 그 목록을 그린다(G15, 판정 사본 없음).
 // 위: 가벼운 요약(후보 · 애매 수, As-is 문서마다의 수 - 누르면 그 문서만). 가운데: 목록(묶음 번호 · 제목 → To-be 문서 › 섹션, 줄 수 - 기본 모두 체크,
-// 줄을 누르면 그 묶음으로 커서가 간다). 아래: "n개 보내기"(쓰기 줄의 exact_send 하나 - Ctrl+Z 한 번이 모두 되돌린다)와 보낸 결과 한 줄.
+// 줄을 누르면 그 묶음으로 커서가 가고 To-be Tree는 그 섹션을 펼쳐 보인다 - 고르지는 않는다). 아래: "n개 보내기"(쓰기 줄의 exact_send 하나 - Ctrl+Z 한 번이 모두 되돌린다)와 보낸 결과 한 줄.
 // 목록은 탭이 보이는 동안 매핑 revision이 바뀔 때마다 다시 받는다(숨긴 탭은 <Activity>가 받기를 멈춘다). 셈은 lib/batch-model.ts.
 "use client";
 
@@ -19,6 +19,7 @@ import {
   countByDocument,
   listCheckedMatches,
   listShownMatches,
+  readBatchFocus,
   readCheckAll,
   readShownDocument,
   setAllChecked,
@@ -44,8 +45,8 @@ interface BatchPanelProps {
   /** 마지막으로 받아들여진 Batch 보내기의 결과(서버 수) */
   result: BatchResult | null;
   onSend: (items: readonly ExactMatch[]) => void;
-  /** 줄을 눌렀다 - 그 As-is 묶음으로 커서를 옮긴다(Send 탭과 같은 고르기) */
-  onPick: (groupId: number) => void;
+  /** 줄을 눌렀다 - 그 As-is 묶음으로 커서를 옮기고(Send 탭과 같은 고르기) To-be Tree에서 그 섹션을 보이게 한다(nodeId null이면 나무에 없는 섹션) */
+  onPick: (groupId: number, nodeId: number | null) => void;
 }
 
 export function BatchPanel({ bundleId, revision, asis, nodeIndex, cursorGroupId, canWrite, isSending, result, onSend, onPick }: BatchPanelProps) {
@@ -138,7 +139,10 @@ export function BatchPanel({ bundleId, revision, asis, nodeIndex, cursorGroupId,
                       testId={`assign-batch-check-${item.group_id}`}
                       onChange={(isChecked) => setUnchecked(setOneChecked(unchecked, item.group_id, isChecked))}
                     />
-                    <button type="button" className="asg-bat-go" data-testid={`assign-batch-go-${item.group_id}`} onClick={() => onPick(item.group_id)}>
+                    <button type="button" className="asg-bat-go" data-testid={`assign-batch-go-${item.group_id}`} onClick={() => {
+                        const focus = readBatchFocus(item, nodeIndex);
+                        onPick(focus.groupId, focus.nodeId);
+                      }}>
                       <span className="asg-bat-from">
                         <span className="asg-bat-key">{item.group_key}</span>
                         <span className="asg-ellipsis">{item.heading}</span>

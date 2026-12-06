@@ -15,6 +15,14 @@ export interface SearchQuery {
   words: readonly string[];
 }
 
+/**
+ * 찾기 결과 없음(사용자 요청 2026-12-06) - 그 Tree에 찾는 글이 걸렸는데 맞은 것이 하나도 없다. 두 Tree가 이것으로 빈 상태를 가른다(한쪽만 0이면 그쪽만).
+ * isPending - 찾기 글을 아직 받는 중(To-be 줄 글)이면 아니다: 받기 전 맞춤은 라벨 · 제목 · 첫 줄뿐이라 "없음"이 잠깐 떴다 사라진다
+ */
+export function isSearchEmpty(query: SearchQuery | null, nMatches: number | null | undefined, isPending = false): boolean {
+  return query !== null && !isPending && nMatches === 0;
+}
+
 /** 찾기에 쓰는 글 - 소문자, 연속 공백은 하나, 앞뒤 공백 없음 */
 export function normalizeSearchText(text: string): string {
   return text.toLowerCase().replace(/\s+/g, " ").trim();

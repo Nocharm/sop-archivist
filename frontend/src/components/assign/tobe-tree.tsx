@@ -15,6 +15,7 @@ import { Fragment, memo, useMemo, useState, type CSSProperties, type MouseEvent,
 
 import { HoverEdge } from "@/components/assign/hover-edge";
 import { IconText } from "@/components/assign/icon-chip";
+import { TreeSearchEmpty } from "@/components/assign/tree-search-bar";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
@@ -42,6 +43,7 @@ const NO_ANCHORS: ReadonlySet<string> = new Set();
 const NO_FROM: ReadonlyMap<number, string> = new Map();
 const NO_IDS: ReadonlySet<number> = new Set();
 const NO_REVEALED: readonly number[] = [];
+const NO_ROWS: readonly TobeRow[] = [];
 const readItemId = (item: { id: number }) => item.id;
 
 interface TobeTreeProps {
@@ -59,6 +61,8 @@ interface TobeTreeProps {
   pointedNodeId?: number | null;
   /** 처음부터 머리까지 그려 둘 문서(Documents에서 연 To-be 문서) - 아직 붙이지 않은 구간이어도 굴러 갈 수 있게 */
   focusDocumentId?: number | null;
+  /** 그 줄까지 그려 둘 섹션(Batch 탭에서 누른 후보가 갈 섹션) - 고르지 않고 굴러 가 보이게만 */
+  focusNodeId?: number | null;
   openNodes: ReadonlySet<number>;
   /** 사람이 글을 연 섹션(→ · 점) - 저절로 연 섹션은 글을 앞 줄만 그린다(lib/lines-open.ts) */
   fullNodes: ReadonlySet<number>;
@@ -77,6 +81,10 @@ interface TobeTreeProps {
   filtered?: { matches: number; total: number } | null;
   /** "⋯ n hidden"을 눌렀다(첫 섹션 id) - 그 자리만 펼친다 */
   onOpenGap?: (firstId: number) => void;
+  /** 찾기 결과 없음(tree-search isSearchEmpty)이면 찾는 글 - 걸러진 문서 머리 대신 빈 상태가 선다(사용자 요청 2026-12-06). 아니면 null */
+  noResultText?: string | null;
+  /** 빈 상태의 Clear find - 늘 같은 함수를 준다(memo) */
+  onClearSearch?: () => void;
   /** 커서 묶음에 맞춘 보이기 - 흐림 · 보낸 곳 막대 · 추천 차례, 선의 끝 줄은 아직 붙이지 않은 구간이어도 그려 둔다 */
   links: TobeLinkView;
   /** 다른 판에서 짚은 것과 이어진 줄의 열쇠(n · g · d - lib/hover-links.ts resolveLinkedAnchors) */
@@ -128,14 +136,16 @@ function formatEditedTip(mark: TobeEditMark, t: TFunc): string {
 }
 
 /** memo - 커서를 옮기면 links만 바뀐다: 마디 줄(memo)은 흐림 · 막대 · 차례 · 가리킴이 바뀐 줄만 다시 그린다 */
-export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, counts, pickedNodeId, pickedAncestors = NO_IDS, pointedNodeId = null, focusDocumentId = null, openNodes, fullNodes, onShowAllLines, foldedNodes, nDocuments, nSections, search = null, searchLines = null, filtered = null, onOpenGap, links, linked = NO_ANCHORS, fromKeys = NO_FROM, onPickNode, onOpenPreview, onToggleNode, onFoldNode, onToggleDocument, renderEditItems }: TobeTreeProps) {
+export const TobeTree = memo(function TobeTree({ rows: allRows, hasDocuments, resetKey, counts, pickedNodeId, pickedAncestors = NO_IDS, pointedNodeId = null, focusDocumentId = null, focusNodeId = null, openNodes, fullNodes, onShowAllLines, foldedNodes, nDocuments, nSections, search = null, searchLines = null, filtered = null, onOpenGap, noResultText = null, onClearSearch, links, linked = NO_ANCHORS, fromKeys = NO_FROM, onPickNode, onOpenPreview, onToggleNode, onFoldNode, onToggleDocument, renderEditItems }: TobeTreeProps) {
   const { t } = useI18n();
   const tip = useDelegatedTip();
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const canEdit = renderEditItems !== undefined;
+  // 찾기 결과 없음이면 줄을 그리지 않는다 - 맞은 것 없는 문서 머리만 남아 "무언가 걸렸다"로 읽히지 않게
+  const rows = noResultText === null ? allRows : NO_ROWS;
   const openMenu = canEdit ? menu : null;
   const findNodeIndex = (nodeId: number | null) => (nodeId === null ? -1 : rows.findIndex((row) => row.type === "node" && row.info.node.id === nodeId));
-  const pickedIndex = Math.max(findNodeIndex(pickedNodeId), findNodeIndex(pointedNodeId));
+  const pickedIndex = Math.max(findNodeIndex(pickedNodeId), findNodeIndex(pointedNodeId), findNodeIndex(focusNodeId));
   const focusIndex = focusDocumentId === null ? -1 : rows.findIndex((row) => row.type === "document" && row.document.id === focusDocumentId);
   const rowIndex = useMemo(() => buildTobeRowIndex(rows), [rows]);
   const linkIndex = Math.max(-1, ...links.ends.map((end) => rowIndex.get(getAnchorKey(end.anchor)) ?? -1));
@@ -157,7 +167,8 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
           if (isRowDoubleClick(event.target, ".asg-node")) onOpenPreview();
         }}
       >
-        {rows.length === 0 && (
+        {noResultText !== null && <TreeSearchEmpty tree="tobe" text={noResultText} onClear={() => onClearSearch?.()} />}
+        {rows.length === 0 && noResultText === null && (
           <EmptyState
             icon={hasDocuments ? Search : ListTree}
             compact

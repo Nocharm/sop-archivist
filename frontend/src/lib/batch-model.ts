@@ -56,6 +56,17 @@ export function setOneChecked(unchecked: ReadonlySet<number>, groupId: number, i
   return next;
 }
 
+export interface BatchFocus {
+  groupId: number;
+  /** 그 후보가 갈 To-be 섹션 - 화면의 나무에 없으면(그새 합쳐지거나 지워짐) null */
+  nodeId: number | null;
+}
+
+/** 목록 줄을 눌렀다 - 커서가 갈 As-is 묶음과 To-be Tree에서 보이게 할 섹션(고르지는 않는다 - 보내기는 Batch 단추로만, 사용자 요청 2026-12-06) */
+export function readBatchFocus(item: ExactMatch, nodeIndex: ReadonlyMap<number, unknown>): BatchFocus {
+  return { groupId: item.group_id, nodeId: nodeIndex.has(item.node_id) ? item.node_id : null };
+}
+
 export interface BatchResult {
   sent: number;
   skipped: number;

@@ -57,6 +57,7 @@ import {
   pickGroup,
   readFindLineSeed,
   readFindRowSeed,
+  readFoundPick,
   readOriginalPick,
   readStartView,
   sortChips,
@@ -750,6 +751,22 @@ describe("section suggestions", () => {
     expect(enter({ isAiWaiting: true, pickedForSubject: false })).toBeNull();
     expect(enter({ isAiWaiting: true, pickedNodeId: null })).toBeNull();
     expect(enter({ pointed: candidates[1], isLoading: true })).toBeNull();
+  });
+
+  it("treats a tree pick the To-be find hides as no pick - Enter falls back as if nothing was picked, and the pick comes back when the find is cleared", () => {
+    const candidates = [{ node_id: 7, basis: ["text" as const] }];
+    const found = new Set([7, 8]);
+    const enter = (pickedNodeId: number | null) => pickEnterTarget({ candidates, isLoading: false, pickedNodeId, pickedForSubject: true, pointed: undefined, isAiWaiting: false });
+
+    expect(readFoundPick(3, null, false)).toBe(3);
+    expect(readFoundPick(8, found, false)).toBe(8);
+    expect(readFoundPick(3, found, false)).toBeNull();
+    expect(readFoundPick(null, found, false)).toBeNull();
+    // 찾는 동안 걸러 보이는 나무에서 누른 고름(위 마디 · 펼친 "⋯ n hidden")은 그 찾기가 숨긴 것이 아니다
+    expect(readFoundPick(3, found, true)).toBe(3);
+    expect(enter(readFoundPick(3, found, false))).toEqual({ nodeId: 7, origin: "recommended" });
+    expect(pickEnterTarget({ candidates: [], isLoading: false, pickedNodeId: readFoundPick(3, found, false), pickedForSubject: true, pointed: undefined, isAiWaiting: true })).toBeNull();
+    expect(enter(readFoundPick(3, null, false))).toEqual({ nodeId: 3, origin: "human" });
   });
 
   it("names the origin by the basis: ai when the AI ranked it, recommended otherwise (N12-R8)", () => {

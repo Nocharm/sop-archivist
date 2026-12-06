@@ -76,6 +76,7 @@ import {
   findNodeLineHits,
   readFindLineSeed,
   readFindRowSeed,
+  readFoundPick,
   getSourceKey,
   keepVisiblePick,
   listGroupEntries,
@@ -116,6 +117,7 @@ import { useHoverLinks } from "@/lib/use-hover-links";
 import { useTobeLinks } from "@/lib/use-link-lines";
 import { forgetTobePlaces } from "@/lib/use-tobe-places";
 import { useTreeFoldMotion } from "@/lib/use-tree-fold-motion";
+import { isSearchEmpty } from "@/lib/tree-search";
 import { useTreeSearch } from "@/lib/use-tree-search";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { buildTobeShown, listAncestorIds, listHoverEnds } from "@/lib/link-lines";
@@ -236,7 +238,10 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [foldedGroups, setFoldedGroups] = useState<ReadonlySet<number>>(NO_IDS);
   const [foldedAsisDocuments, setFoldedAsisDocuments] = useState<ReadonlySet<number>>(NO_IDS);
   const [foldedNodes, setFoldedNodes] = useState<ReadonlySet<number>>(NO_IDS);
-  const [pickedNodeId, setPickedNodeId] = useState<number | null>(null);
+  // 나무에서 고른 섹션 - 화면 · 보내기는 찾기로 숨긴 고름을 뺀 pickedNodeId(아래 readFoundPick)를 읽는다
+  const [rawPickedNodeId, setPickedNodeId] = useState<number | null>(null);
+  // 섹션을 고른 때의 거름 보기(use-tree-search viewKey) - 그 보기에서 누른 위 마디 · 펼친 틈의 섹션은 찾기가 숨긴 고름이 아니다
+  const [pickedView, setPickedView] = useState<string | null>(null);
   // 나무에서 섹션을 고른 때의 커서 묶음 - 그 묶음에서는 Enter가 첫 추천이 아니라 고른 섹션으로 보낸다
   const [pickedFor, setPickedFor] = useState<number | null>(null);
   // To-be 마디를 누른 때의 As-is 고름 - 고름이 그대로인 동안 → · ←는 그 마디의 글을 여닫는다(아래 마디가 있는 Chapter도). 묶음을 고르거나 옮기면 다시 커서 묶음의 줄
@@ -248,6 +253,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [extraDraft, setExtraDraft] = useState("");
   const [phrasesVersion, setPhrasesVersion] = useState(0);
   const [scrollTo, setScrollTo] = useState<ScrollTarget | null>(startView.scrollTo);
+  // Batch 탭 줄을 누른 후보의 To-be 섹션(사용자 요청 2026-12-06) - 고르지 않고 To-be Tree가 그 줄까지 그려 굴러 가 보이게만. As-is 커서와 함께 굴리니 굴림을 따로 둔다
+  const [tobeFocus, setTobeFocus] = useState<number | null>(null);
+  const [tobeScrollTo, setTobeScrollTo] = useState<ScrollTarget | null>(null);
   const [leaveHref, setLeaveHref] = useState<string | null>(null);
   // 아이콘 판 창 - null이면 닫힘, 열린 동안 이름을 저장했으면 true(닫을 때 줄 칩을 다시 읽는다)
   const [iconsChanged, setIconsChanged] = useState<boolean | null>(null);
@@ -298,13 +306,19 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const asisShape = useMemo(() => buildAsisTreeShape(asis), [asis]);
   const nodeIndex = useMemo(() => buildNodeIndex(tobe), [tobe]);
   // 고른 섹션이 받은 나무에 없으면(합쳐 숨김 · 새 섹션 되돌리기 · 남의 고침) 비운다 - Enter가 없는 섹션으로 보내 422를 되풀이하지 않게
-  if (pickedNodeId !== null && !nodeIndex.has(pickedNodeId)) setPickedNodeId(null);
+  if (rawPickedNodeId !== null && !nodeIndex.has(rawPickedNodeId)) setPickedNodeId(null);
   const tobeDocumentIds = useMemo(() => (tobeFilter.length === 0 ? null : new Set(tobeFilter.map(Number))), [tobeFilter]);
   // 찾기 줄 하나(D14)와 거름 보기(D15) - 띠의 상태 거름 · 찾는 글이 두 Tree의 줄 계획에 걸린다(lib/use-tree-search.ts)
   // To-be 찾기는 섹션의 줄 글까지(사용자 요청 2026-12-06) - 줄은 To-be에 찾기가 걸릴 때 한 번 받고, 문서 · 구조 고침이 바뀌면 다시 받는다
   const tobeLinesKey = `${bundleId}|${tobe.map((document) => `${document.id}:${document.last_edit?.id ?? 0}`).join(",")}`;
   const search = useTreeSearch({ entries, states: view.groups, rows: view.rows, filter, tobe, nodeIndex, tobeDocumentIds, loadTobeLines: (signal) => getBundleTobeLines(bundleId, signal), tobeLinesKey });
   const { asisMatches, asisHits, openedAsisGaps } = search;
+  // 찾기로 숨긴 고름은 없는 것(사용자 요청 2026-12-06, assign-model.readFoundPick - 선 띠의 찾기 거름과 같은 집합 tobeHitIds). 고름 칠 · Send 탭의 Selected section ·
+  // Enter · Also · 단추 켜짐 · 선이 모두 이 값을 읽는다. 고름 값은 남아 찾기를 지우면 돌아온다
+  const pickedNodeId = readFoundPick(rawPickedNodeId, search.tobeHitIds, pickedView === search.viewKey);
+  // 찾기 결과 없음(tree-search.isSearchEmpty) - 그 Tree 칸에 찾는 글과 빈 상태(한쪽만 없으면 그쪽만)
+  const asisNoResult = isSearchEmpty(search.asisQuery, asisMatches?.size) ? search.text : null;
+  const tobeNoResult = isSearchEmpty(search.tobeQuery, search.tobeCount?.matches, search.isTobeLinesPending) ? search.text : null;
   // 접힌 곳 안이어도 커서 묶음은 남긴다 - 글쇠 이동의 차례도 이 계획을 따른다(접힌 묶음은 건너뛴다). 거를 때는 거름 보기의 보이는 묶음 차례
   const asisPlan = useMemo(
     () => planAsisRows(entries, asisShape, { groups: foldedGroups, documents: foldedAsisDocuments }, rawPick.cursor, asisMatches === null ? undefined : { matches: asisMatches, openedGaps: openedAsisGaps, hits: asisHits }),
@@ -322,7 +336,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const documentProgress = useMemo(() => countDocumentProgress(view.groups.values()), [view.groups]);
   const nodeCounts = useMemo(() => countGroupsByNode(view.groups.values()), [view.groups]);
   const { tobeQueryText, openedTobeGaps, tobeLines: tobeSearchLines } = search;
-  // 찾는 동안 나무에서 고른 섹션은 맞지 않아도 남는다(커서 줄) - 찾지 않을 때는 섹션을 골라도 줄을 다시 짓지 않는다
+  // 찾는 동안 남은 고름(readFoundPick을 지난 것 - 지금 보기에서 누른 위 마디 · 펼친 틈의 섹션)은 맞지 않아도 남는다 - 찾지 않을 때는 섹션을 골라도 줄을 다시 짓지 않는다
   const tobeKeep = tobeQueryText === "" ? null : pickedNodeId;
   const tobeRows = useMemo(
     () => buildTobeRows(tobe, nodeIndex, { documentIds: tobeDocumentIds, query: tobeQueryText, closedDocuments, foldedNodes, keep: tobeKeep, openedGaps: openedTobeGaps, lines: tobeSearchLines }),
@@ -410,6 +424,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   }
 
   useScrollIntoView(scrollTo);
+  useScrollIntoView(tobeScrollTo);
   // 보내지 못해 멈춘 쓰기가 있으면 떠나기 전에 묻는다 - 떠나면 그 쓰기는 사라진다
   useLeaveGuard(queueState.halted !== null, setLeaveHref);
 
@@ -642,6 +657,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     const moved = isDwelling ? advanceMotion.finish() : null;
     setPointer(null);
     setPickedNodeId(nodeId);
+    setPickedView(search.viewKey);
     setPickedFor(moved === null ? pick.cursor : moved.cursor);
     setNodeKeysPick(moved ?? rawPick);
     unfoldUnderNode(nodeId);
@@ -655,6 +671,19 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     setFoldedNodes(shown.foldedNodes);
     handlePickNode(nodeId);
     setScrollTo({ selector: `[data-testid="assign-node-${nodeId}"]`, block: "start" });
+  });
+
+  // Batch 탭 줄을 눌렀다(사용자 요청 2026-12-06) - As-is는 그 묶음으로 커서(내용이 저절로 열린다), To-be는 그 후보가 갈 섹션을 펼쳐(닫힌 문서 · 접힌 윗마디) 글을 열고 굴러 간다.
+  // 고르지는 않는다 - 보내기는 Batch 단추로만, Enter가 그 섹션으로 가지 않는다(가정 - 고르려면 나무에서 누른다)
+  const handleBatchPick = useLatestCallback((groupId: number, nodeId: number | null) => {
+    moveTo(groupId);
+    if (nodeId === null) return;
+    const shown = revealTobeNode(nodeId, nodeIndex, closedDocuments, foldedNodes);
+    setClosedDocuments(shown.closedDocuments);
+    setFoldedNodes(shown.foldedNodes);
+    autoOpenLines("node", nodeId, true);
+    setTobeFocus(nodeId);
+    setTobeScrollTo({ selector: `[data-testid="assign-node-${nodeId}"]`, block: "nearest" });
   });
 
   // 찾기 줄의 Enter · Shift+Enter · ↑↓ - 다음 · 앞 결과로 간다(As-is 묶음은 커서, To-be 섹션은 고른 섹션)
@@ -676,6 +705,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   }
 
   const handleOpenAsisGap = useLatestCallback((firstId: number) => search.openGap("asis", firstId));
+  const handleClearSearch = useLatestCallback(() => search.setText(""));
   const handleOpenTobeGap = useLatestCallback((firstId: number) => search.openGap("tobe", firstId));
 
   // Tree의 줄을 두 번 눌렀다 - 첫 누르기가 고른 것을 Preview에서 그 문서만 크게 본다(D30: 두 번 눌러 보내기는 없다, As-is 줄이면 As-is만 · To-be 마디면 To-be만)
@@ -866,7 +896,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       data-advance={isDwelling ? "dwell" : advanceMotion.arrive !== null ? "arrive" : undefined}
       style={advancePlan === null ? undefined : ({ "--asg-dwell": `${advancePlan.dwellMs}ms` } as CSSProperties)}
       onClick={(event) => {
-        // 마우스로 누른 단추에 포커스를 남기지 않는다 - 남으면 그 뒤의 Enter · Space가 그 단추(Deleted · Clear …)를 다시 누른다. 키보드로 누른 것(detail 0)은 그대로 둔다
+        // 마우스로 누른 단추에 포커스를 남기지 않는다 - 남으면 그 뒤의 Enter · Space가 그 단추(Mark Deleted · Unassign …)를 다시 누른다. 키보드로 누른 것(detail 0)은 그대로 둔다
         if (event.detail > 0 && event.target instanceof Element) event.target.closest<HTMLElement>("button")?.blur();
       }}
     >
@@ -931,6 +961,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               search={search.asisQuery}
               nMatches={asisMatches === null ? null : asisMatches.size}
               onOpenGap={handleOpenAsisGap}
+              noResultText={asisNoResult}
+              onClearSearch={handleClearSearch}
               canWrite={canWrite}
               hasNode={pickedNodeId !== null}
               onGroupClick={handleGroupClick}
@@ -959,6 +991,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               pickedAncestors={tobeAncestors}
               pointedNodeId={pointedNodeId}
               focusDocumentId={startView.tobeDocumentId}
+              focusNodeId={tobeFocus}
               openNodes={openNodes}
               fullNodes={tobeLines.manual}
               onShowAllLines={handleShowAllNodeLines}
@@ -969,6 +1002,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               searchLines={tobeSearchLines}
               filtered={search.tobeCount}
               onOpenGap={handleOpenTobeGap}
+              noResultText={tobeNoResult}
+              onClearSearch={handleClearSearch}
               links={links}
               linked={hover.anchors}
               fromKeys={hover.fromKeys}
@@ -1013,7 +1048,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
                     setBatchResult(null);
                     enqueue(buildExactSendCommand(items));
                   }}
-                  onPick={moveTo}
+                  onPick={handleBatchPick}
                 />
               ) : null
             }
