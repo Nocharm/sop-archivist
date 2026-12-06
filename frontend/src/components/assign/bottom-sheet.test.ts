@@ -75,7 +75,7 @@ async function mount(pick = pickGroup(101)) {
         LangProvider,
         null,
         createElement(BottomSheet, {
-          bundleId: 7, revision: 3, asis: ASIS, entries: ENTRIES, entryById: ENTRY_BY_ID, pick, groups: GROUPS, noSummary: new Set([101]),
+          bundleId: 7, revision: 3, asis: ASIS, entries: ENTRIES, entryById: ENTRY_BY_ID, pick, groups: GROUPS, noJustification: new Set([101]),
           nodeIndex: buildNodeIndex(TOBE), onMoveTo, onShowNode,
         }),
       ),
@@ -282,7 +282,7 @@ describe("BottomSheet tabs", () => {
     expect(find("assign-sheet-result-headers")?.children).toHaveLength(9);
   });
 
-  it("Match lists where each group went, with No summary and not assigned yet", async () => {
+  it("Match lists where each group went, with No justification and not assigned yet", async () => {
     await mount();
     await key("keydown", "KeyM", "m");
 
@@ -290,7 +290,7 @@ describe("BottomSheet tabs", () => {
     expect(sent?.dataset.cur).toBe("");
     expect(find("assign-sheet-match-101-node-2")?.textContent).toContain("WI-QA-0201 › Chapter 1 › 1.2");
     expect(find("assign-sheet-match-101-node-2")?.textContent).toContain("Zero the balance");
-    expect(find("assign-sheet-match-101-nosummary")).not.toBeNull();
+    expect(find("assign-sheet-match-101-nojustification")).not.toBeNull();
     expect(find("assign-sheet-match-102")?.textContent).toContain("— not assigned yet");
     expect(find("assign-sheet-match-201")).toBeNull();
   });

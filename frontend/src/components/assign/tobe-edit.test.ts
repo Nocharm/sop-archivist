@@ -22,6 +22,8 @@ const api = vi.hoisted(() => ({
   saveMappings: vi.fn(),
   undoMappings: vi.fn(),
   listJustificationPhrases: vi.fn(),
+  listBundleJustifications: vi.fn(),
+  replaceJustifications: vi.fn(),
   getRecommendations: vi.fn(),
 }));
 const editApi = vi.hoisted(() => ({ postTobeEdit: vi.fn(), undoTobeEdit: vi.fn() }));
@@ -103,6 +105,7 @@ beforeEach(() => {
   api.getBundleMappings.mockResolvedValue(mappings(5));
   api.getTobeNodeLines.mockResolvedValue({ node_id: 3, lines: LINES, lang_fallback: false });
   api.listJustificationPhrases.mockResolvedValue({ phrases: [] });
+  api.listBundleJustifications.mockResolvedValue({ items: [], revision: 5 });
   api.getRecommendations.mockResolvedValue({ items: [], axis_relaxed: false, ai: { state: "off" } });
   clearBundleStore();
   putBundle(BUNDLE);

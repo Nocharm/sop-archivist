@@ -36,7 +36,7 @@ from app.sop.constants import (
     TARGET_NODE,
     TOBE_SIDE,
 )
-from app.routers.bundles import MAX_JUSTIFICATION_CHARS  # 묶음 사유 상한(2,000자) — 줄 사유 상한(1,000자)으로 자르면 같은 글이 행마다 덧붙는다
+from app.routers.bundles import MAX_JUSTIFICATION_CHARS  # 묶음 사유 상한(2,000자) — 묶음 사유(Info 시트)에는 글이 온전히 남는다
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.identity_text import normalize_identity
@@ -623,11 +623,11 @@ def _join_texts(texts: Sequence[str], limit: int) -> str:
     return "\n".join(dict.fromkeys(text for text in texts if text))[:limit]
 
 
-def _build_rows(answers: Sequence[_Answer], default_justification: str) -> tuple[SeedRowIn, ...]:
+def _build_rows(answers: Sequence[_Answer]) -> tuple[SeedRowIn, ...]:
     """한 대상의 행들 — 대상마다 한 행, 글 칸은 그 대상에 든 정답표 줄들의 것을 잇는다. 요약이 있으면 뒤집은 값 changed(N10 규칙: 글을
-    쓴 것은 바뀌었다는 뜻)."""
+    쓴 것은 바뀌었다는 뜻). 사유는 묶음 사유와 같아도 행에 그대로 둔다 — Excel Justification은 행의 사유만 싣는다(사용자 결정 2026-12-06)."""
     targets = _merge_targets([hit for answer in answers for hit in answer.hits])
-    extras = [answer.row.justification for answer in answers if answer.row.justification != default_justification]
+    extras = [answer.row.justification for answer in answers]
     summary = _join_texts([answer.row.change for answer in answers], MAX_SUMMARY_CHARS)
     return tuple(
         SeedRowIn(
@@ -645,7 +645,7 @@ def _build_target_set(answers: Sequence[_Answer]) -> frozenset[tuple[str, int | 
     return frozenset((hit.kind, hit.node_id) for hit in _merge_targets([hit for answer in answers for hit in answer.hits]))
 
 
-def plan_seed_rows(answers: Sequence[_Answer], default_justification: str) -> dict[SourceKey, tuple[SeedRowIn, ...]]:
+def plan_seed_rows(answers: Sequence[_Answer]) -> dict[SourceKey, tuple[SeedRowIn, ...]]:
     """번호 묶음마다 줄여 쓰기(N13-R5) — 정답표에 나온 줄들(과 글 칸이 빈 묶음째 줄)의 대상 집합이 하나면 묶음 매핑 하나, 아니면 줄
     매핑(묶음째 줄이 있으면 묶음 매핑에 더해 다른 줄만 줄 매핑). 정답표에 나오지 않은 줄은 메우지 않는다(U12)."""
     by_group: dict[int, list[_Answer]] = {}
@@ -661,15 +661,15 @@ def plan_seed_rows(answers: Sequence[_Answer], default_justification: str) -> di
         line_sets = {key: _build_target_set(items) for key, items in by_line.items()}
         if whole:
             group_set = _build_target_set(whole)
-            planned[(SOURCE_GROUP, group_id)] = _build_rows(whole, default_justification)
+            planned[(SOURCE_GROUP, group_id)] = _build_rows(whole)
             for key, items in by_line.items():
                 if line_sets[key] != group_set:
-                    planned[key] = _build_rows(items, default_justification)
+                    planned[key] = _build_rows(items)
         elif len(set(line_sets.values())) == 1:
-            planned[(SOURCE_GROUP, group_id)] = _build_rows(found, default_justification)
+            planned[(SOURCE_GROUP, group_id)] = _build_rows(found)
         else:
             for key, items in by_line.items():
-                planned[key] = _build_rows(items, default_justification)
+                planned[key] = _build_rows(items)
     return {key: rows for key, rows in planned.items() if rows}
 
 
@@ -773,7 +773,7 @@ async def import_answer_rows(
     group_docs = await _find_group_documents(session, {answer.group_id for answer in answers})
     blocked = {group_id for group_id, document_id in group_docs.items() if group_id in human_groups or document_id in human_docs}
     result.kept_human_groups = len(blocked)
-    planned = plan_seed_rows([answer for answer in answers if answer.group_id not in blocked], default)
+    planned = plan_seed_rows([answer for answer in answers if answer.group_id not in blocked])
     seeded_groups = await _find_seeded_groups(session, seeded)
     seeded_docs = await _find_group_documents(session, set(seeded_groups.values()))
     clear = tuple(

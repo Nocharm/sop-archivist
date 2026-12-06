@@ -234,18 +234,18 @@ def test_justifications_and_change_summaries_land_on_the_bundle_and_rows(client:
     assert {row["justification_extra"] for row in rows if row["source_id"] == press} == {"Split between WI and SOP."}
     shortened = next(row for row in rows if row["source_id"] == wait)
     assert (shortened["change_summary"], shortened["unchanged_override"]) == ("Shortened.", "changed")
-    # 묶음 사유와 같은 글은 덧붙이지 않는다
-    assert all(row["justification_extra"] != DEFAULT_JUSTIFICATION for row in rows)
+    # 묶음 사유와 같은 글도 행에 그대로 둔다 - Excel Justification은 행의 사유만 싣는다(사용자 결정 2026-12-06)
+    assert any(row["justification_extra"] == DEFAULT_JUSTIFICATION for row in rows)
 
 
-def test_a_long_shared_justification_is_kept_whole_on_the_bundle_not_copied_to_each_row(client: TestClient, desk: SeedDesk) -> None:
+def test_a_long_shared_justification_is_kept_whole_on_the_bundle_and_cut_at_the_row_limit(client: TestClient, desk: SeedDesk) -> None:
     long_text = "Shared reason. " * 100  # 1,500자 — 묶음 사유 상한(2,000) 안, 줄 사유 상한(1,000) 밖
     lines = [type(line)(**{**line.__dict__, "justification": long_text.strip()}) for line in ANSWER_LINES]
 
     assert desk.import_sheet(build_answer_sheet("A", lines)).status_code == 200
 
     assert get_bundle(client, desk.bundle_id, SEEDER)["default_justification"] == long_text.strip()
-    assert all(row["justification_extra"] == "" for row in desk.mappings()["rows"])
+    assert all(row["justification_extra"] == long_text.strip()[:1000] for row in desk.mappings()["rows"])
 
 
 def test_the_import_refreshes_the_seed_examples(client: TestClient, desk: SeedDesk) -> None:

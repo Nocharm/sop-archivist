@@ -1,5 +1,5 @@
 // Send 탭 인스펙터의 ✓ SENT TO 칸(사용자 결정 2026-12-05 D18) - 고른 As-is 대상 자신의 행마다 보낸 곳 카드(파란 칠 + 왼쪽 막대 + ✓, 저장됨): 경로 · 제목 · 첫 줄,
-// 덧붙인 사유(고치기), 호버하면 × 빼기. 대상마다의 "바뀌지 않음" 상태 · Compare · Change summary는 renderExtra 자리에 온다(unchanged-box.tsx).
+// 그 행의 사유(Justification - 고치기 · 다시 쓰기 제안, justification-box.tsx), 호버하면 × 빼기. 대상마다의 "바뀌지 않음" 상태 · Compare는 renderExtra 자리에 온다(unchanged-box.tsx).
 // 자기 행이 없고 위에서 물려받았으면 그 대상을 흐린 칩으로 보인다. 보낸 곳이 없으면 칸을 그리지 않는다(부르는 쪽이 정한다).
 "use client";
 
@@ -7,9 +7,9 @@ import { Check, X } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { StatusChip } from "@/components/assign/status-chip";
-import { CommitInput } from "@/components/ui/commit-input";
+import { JustificationField } from "@/components/assign/justification-box";
 import { MorphButton } from "@/components/ui/morph-button";
-import { JUSTIFICATION_EXTRA_MAX, type MappingRow, type ResolvedTarget } from "@/lib/api-assign";
+import type { BundleJustification, MappingRow, Phrase, ResolvedTarget } from "@/lib/api-assign";
 import { describeTargets, formatNodeLabelWithDoc, type NodeIndex } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
 
@@ -24,6 +24,9 @@ interface TargetListProps {
   canWrite: boolean;
   onRemove: (mappingId: number) => void;
   onEditExtra: (mappingId: number, text: string) => void;
+  /** 다시 쓰기 제안 - 이 묶음에서 쓴 사유 · 전사 사유 목록 */
+  own: readonly BundleJustification[];
+  phrases: readonly Phrase[];
   /** 행마다 덧붙이는 것(다른 모듈) */
   renderExtra?: (row: MappingRow) => ReactNode;
 }
@@ -33,7 +36,7 @@ function formatTarget(kind: MappingRow["target_kind"], nodeId: number | null, no
   return t(kind === "na" ? "assign.na" : "assign.deleted");
 }
 
-export function TargetList({ rows, inherited, nodeIndex, confirmedNodeId = null, canWrite, onRemove, onEditExtra, renderExtra }: TargetListProps) {
+export function TargetList({ rows, inherited, nodeIndex, confirmedNodeId = null, canWrite, onRemove, onEditExtra, own, phrases, renderExtra }: TargetListProps) {
   const { t } = useI18n();
   if (rows.length === 0) {
     if (inherited.length === 0) return null;
@@ -72,13 +75,11 @@ export function TargetList({ rows, inherited, nodeIndex, confirmedNodeId = null,
             {node !== undefined && node.title !== "" && <span className="asg-tcard-t">{node.title}</span>}
             {node !== undefined && node.head_text !== "" && <span className="asg-tcard-s">{node.head_text}</span>}
             <div className="asg-tcard-more">
-              <CommitInput
+              <JustificationField
                 value={row.justification_extra}
                 testId={`assign-target-${row.id}-extra`}
-                className="asg-field w-full"
-                placeholder={t("assign.extra.placeholder")}
-                ariaLabel={t("assign.extra.title")}
-                maxLength={JUSTIFICATION_EXTRA_MAX}
+                own={own}
+                phrases={phrases}
                 disabled={!canWrite}
                 onCommit={(text) => onEditExtra(row.id, text)}
               />

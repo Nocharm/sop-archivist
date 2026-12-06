@@ -46,7 +46,7 @@ export function listGroupEntries(documents: readonly AsisDocument[]): GroupEntry
   return documents.flatMap((document) => document.groups.map((group) => ({ group, document })));
 }
 
-export const STATE_FILTERS = ["all", "unassigned", "split", "deleted", "changed", "changedNoSummary", "breaks"] as const;
+export const STATE_FILTERS = ["all", "unassigned", "split", "deleted", "changed", "changedNoJustification", "breaks"] as const;
 export type StateFilter = (typeof STATE_FILTERS)[number];
 
 /** 띠에서 수가 0이면 숨기는 거름 칩 - 번호 튐(P6, 걸려 있는 동안에는 둔다) */
@@ -72,15 +72,15 @@ function listGroupMappingIds(state: GroupState): Set<number> {
   return new Set([...own, ...lines].map((target) => target.mapping_id));
 }
 
-/** 바뀐 행인가(서버가 보낸 실효 상태) - noSummary면 Change summary가 빈 것만 */
-export function isChangedRow(row: MappingRow | undefined, noSummary = false): boolean {
+/** 바뀐 행인가(서버가 보낸 실효 상태) - noJustification면 서버가 사유 없음으로 본 것만(unchanged.no_justification - 판정 is_changed_without_justification, G15) */
+export function isChangedRow(row: MappingRow | undefined, noJustification = false): boolean {
   if (row?.unchanged?.state !== "changed") return false;
-  return !noSummary || row.change_summary.trim() === "";
+  return !noJustification || row.unchanged.no_justification;
 }
 
 /**
- * 거름에 걸리나 - 미배정에는 일부만 보낸 묶음(partial)도, 갈라짐에는 partial도 든다(둘 다 손볼 것이 남았다). 바뀜 · 요약 없음은 묶음 자신의 행이나
- * 그 안 줄 자신의 행 가운데 바뀐 행(요약 없는 행)이 있는 묶음이다(rows - 서버가 보낸 행). 내용 줄이 없는 묶음은 전부에서만 보인다
+ * 거름에 걸리나 - 미배정에는 일부만 보낸 묶음(partial)도, 갈라짐에는 partial도 든다(둘 다 손볼 것이 남았다). 바뀜 · 사유 없음은 묶음 자신의 행이나
+ * 그 안 줄 자신의 행 가운데 바뀐 행(사유 없는 행)이 있는 묶음이다(rows - 서버가 보낸 행). 내용 줄이 없는 묶음은 전부에서만 보인다
  */
 export function matchesStateFilter(state: GroupState | undefined, filter: StateFilter, rows: ReadonlyMap<number, MappingRow> = new Map()): boolean {
   if (filter === "all") return true;
@@ -89,8 +89,8 @@ export function matchesStateFilter(state: GroupState | undefined, filter: StateF
   if (state === undefined || state.state === "empty") return false;
   if (filter === "unassigned") return state.state === "unassigned" || state.state === "partial";
   if (filter === "split") return state.state === "split" || state.state === "partial";
-  if (filter === "changed" || filter === "changedNoSummary") {
-    for (const id of listGroupMappingIds(state)) if (isChangedRow(rows.get(id), filter === "changedNoSummary")) return true;
+  if (filter === "changed" || filter === "changedNoJustification") {
+    for (const id of listGroupMappingIds(state)) if (isChangedRow(rows.get(id), filter === "changedNoJustification")) return true;
     return false;
   }
   return hasDeleted(state);
@@ -196,7 +196,7 @@ export function findAsisMatches(
  * 내용 줄이 없는 묶음(empty)은 상태 거름의 수에 들지 않는다 - All은 진행 수의 묶음 수와 같다. 번호 튐은 서버가 짚은 묶음 전부(띠 알림의 수와 같다)
  */
 export function countStateFilters(entries: readonly GroupEntry[], states: ReadonlyMap<number, GroupState>, rows: ReadonlyMap<number, MappingRow> = new Map()): Record<StateFilter, number> {
-  const counts: Record<StateFilter, number> = { all: 0, unassigned: 0, split: 0, deleted: 0, changed: 0, changedNoSummary: 0, breaks: 0 };
+  const counts: Record<StateFilter, number> = { all: 0, unassigned: 0, split: 0, deleted: 0, changed: 0, changedNoJustification: 0, breaks: 0 };
   for (const { group } of entries) {
     if (hasOrderBreak(group)) counts.breaks += 1;
     const state = states.get(group.id);
@@ -570,13 +570,13 @@ function buildFilteredTobeRows(documents: readonly TobeDocument[], index: NodeIn
 
 // --- 칩 ---
 
-export type ChipTone = "unassigned" | "node" | "deleted" | "na" | "split" | "partial" | "empty" | "noSummary" | "targetRemoved";
+export type ChipTone = "unassigned" | "node" | "deleted" | "na" | "split" | "partial" | "empty" | "noJustification" | "targetRemoved";
 
 /**
- * 칩이 여럿인 줄은 이 차례의 첫 칩 하나와 +n(D8) - 손볼 것이 먼저: Target removed › No summary › Split(Partial) › 보낸 곳 › Deleted · N/A.
+ * 칩이 여럿인 줄은 이 차례의 첫 칩 하나와 +n(D8) - 손볼 것이 먼저: Target removed › No justification › Split(Partial) › 보낸 곳 › Deleted · N/A.
  * Target removed는 서버가 보낸 GroupState.target_removed(U10 · D25) - 값이 없으면 그리지 않는다. Unassigned는 줄에 그리지 않는다(D7, 남은 수는 문서 머리)
  */
-export const CHIP_ORDER: Readonly<Record<ChipTone, number>> = { targetRemoved: 0, noSummary: 1, split: 2, partial: 2, node: 3, deleted: 4, na: 4, empty: 4, unassigned: 5 };
+export const CHIP_ORDER: Readonly<Record<ChipTone, number>> = { targetRemoved: 0, noJustification: 1, split: 2, partial: 2, node: 3, deleted: 4, na: 4, empty: 4, unassigned: 5 };
 
 /** 칩을 D8 차례로 - 같은 차례끼리는 받은 차례 그대로 */
 export function sortChips(chips: readonly Chip[]): Chip[] {
@@ -674,21 +674,21 @@ export function readLineTargets(state: GroupState | undefined, lineId: number): 
 
 /**
  * 묶음 줄의 칩들(D7 · D8 차례) - 서버가 보낸 Target removed 까닭(D25), 상태 칩(미배정이면 없음)과, 서버가 바뀐 행으로 본 그 묶음의 행에
- * 요약이 비었으면 No summary. needsSummary는 listNoSummaryGroups가 서버 값으로 정한다(거름 Changed, no summary와 같은 뜻).
+ * 사유가 비었으면 No justification. needsJustification는 listNoJustificationGroups가 서버 값으로 정한다(거름 No justification과 같은 뜻).
  * 사람이 새로 보낸 것(set · add)은 응답 전에 먼저 보이니 까닭도 그동안 내린다 - 지우기는 서버 답을 기다린다
  */
-export function buildGroupChips(state: GroupState | undefined, pending: PendingPick | undefined, index: NodeIndex, needsSummary: boolean): Chip[] {
+export function buildGroupChips(state: GroupState | undefined, pending: PendingPick | undefined, index: NodeIndex, needsJustification: boolean): Chip[] {
   const chips: Chip[] = [];
   const removal = state?.target_removed ?? null;
   if (removal !== null && (pending === undefined || pending.mode === "clear")) chips.push({ ...NO_CHIP, tone: "targetRemoved", removal });
   const main = buildGroupChip(state, pending, index);
   if (main.tone !== "unassigned") chips.push(main);
-  if (needsSummary) chips.push({ ...NO_CHIP, tone: "noSummary" });
+  if (needsJustification) chips.push({ ...NO_CHIP, tone: "noJustification" });
   return sortChips(chips);
 }
 
-/** No summary 칩을 달 묶음 - 그 묶음 자신이나 그 안 줄의 행 가운데 서버가 바뀐 행으로 본 것의 Change summary가 빈 것 */
-export function listNoSummaryGroups(groups: Iterable<GroupState>, rows: ReadonlyMap<number, MappingRow>): Set<number> {
+/** No justification 칩을 달 묶음 - 그 묶음 자신이나 그 안 줄의 행 가운데 서버가 사유 없음(no_justification)으로 본 것이 있는 묶음 */
+export function listNoJustificationGroups(groups: Iterable<GroupState>, rows: ReadonlyMap<number, MappingRow>): Set<number> {
   const ids = new Set<number>();
   for (const state of groups) {
     for (const id of listGroupMappingIds(state)) {
@@ -826,6 +826,8 @@ export type AssignCommand =
   | { type: "asis_undo"; documentId: number }
   /** Batch 탭의 후보를 한꺼번에(POST /exact-matches/send) - 저장 한 번이라 되돌리기도 한 번. 서버가 다시 판정해 그새 배정된 것은 건너뛴다 */
   | { type: "exact_send"; items: readonly { group_id: number; node_id: number }[] }
+  /** Batch 탭 사유 갈래(2026-12-06 명세 §3) - 사유가 from과 같은 행 전부를 to로(POST /justifications/replace). 저장 한 번이라 Ctrl+Z도 한 번. 같은 글 판정은 서버 */
+  | { type: "justification_replace"; from: string; to: string }
   /** To-be 구조 고침 하나(2026-12-06 명세) - 같은 줄에 선다(묶음 revision을 올린다). Ctrl+Z의 차례 기억에는 들지 않는다(문서 메뉴로 되돌린다) */
   | { type: "tobe_edit"; input: TobeEditInput }
   /** 그 문서의 마지막 구조 고침을 되돌린다(To-be 문서 머리 메뉴) - confirm은 새 섹션에 보낸 매핑이 원래 섹션으로 옮겨지는 것을 확인했다 */
@@ -859,11 +861,6 @@ export function buildRemoveTargetCommand(source: SourceRef, rows: readonly Mappi
   return { type: "save", ops: [{ op: "set", sources: [source], targets }], sources: [source], pick: { mode: "set", targets } };
 }
 
-/** Change summary를 고친다 - 그 행만. 같음인 행에 쓰면 서버가 "바뀜"(사람이 고침)도 함께 저장한다 */
-export function buildEditSummaryCommand(mappingId: number, changeSummary: string): AssignCommand {
-  return { type: "save", ops: [{ op: "edit", mapping_id: mappingId, change_summary: changeSummary.trim() }], sources: [], pick: null };
-}
-
 /** 바뀌지 않음 판정을 뒤집는다(Mark as unchanged · Mark as changed) - null이면 기계 판정으로 되돌린다 */
 export function buildOverrideCommand(mappingId: number, override: UnchangedOverride): AssignCommand {
   return { type: "save", ops: [{ op: "edit", mapping_id: mappingId, unchanged_override: override }], sources: [], pick: null };
@@ -877,6 +874,11 @@ export function buildEditExtraCommand(mappingId: number, justificationExtra: str
 /** Batch 탭에서 고른 후보 → 한꺼번에 보내는 명령 하나(묶음마다 그 섹션으로) */
 export function buildExactSendCommand(items: readonly { group_id: number; node_id: number }[]): AssignCommand {
   return { type: "exact_send", items: items.map((item) => ({ group_id: item.group_id, node_id: item.node_id })) };
+}
+
+/** Batch 사유 갈래에서 고친 글 → 같은 글 행 전부를 바꾸는 명령 하나(to가 비면 지우기). 앞뒤 공백만 걷는다 - 같은 글인지는 서버가 본다 */
+export function buildJustificationReplaceCommand(from: string, to: string): AssignCommand {
+  return { type: "justification_replace", from, to: to.trim() };
 }
 
 /** 줄 선 명령들 → 대상마다 마지막으로 고른 것(칩이 그릴 낙관 표시) */
@@ -1037,16 +1039,16 @@ export function describeUnchanged(row: MappingRow): UnchangedChip | null {
   return { tone: "changed", labelKey: byHuman ? "assign.unchanged.changed" : "assign.unchanged.changedCount", params, byHuman };
 }
 
-/** 진행 띠의 "바뀐 행 · 요약 없음" - 서버가 보낸 실효 상태를 센다 */
-export function countChangedRows(rows: Iterable<MappingRow>): { changed: number; noSummary: number } {
+/** 진행 띠의 "바뀐 행 · 사유 없음" - 서버가 보낸 실효 상태 · 사유 없음을 센다 */
+export function countChangedRows(rows: Iterable<MappingRow>): { changed: number; noJustification: number } {
   let changed = 0;
-  let noSummary = 0;
+  let noJustification = 0;
   for (const row of rows) {
     if (!isChangedRow(row)) continue;
     changed += 1;
-    if (row.change_summary.trim() === "") noSummary += 1;
+    if (row.unchanged?.no_justification === true) noJustification += 1;
   }
-  return { changed, noSummary };
+  return { changed, noJustification };
 }
 
 export interface DiffPart {

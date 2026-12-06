@@ -1,9 +1,10 @@
 // 시트 하나의 미리보기 - 서버가 지은 머리 · 행 · 흐린 칸 · 띠를 그대로 그린다(파일과 같은 모양, 띠와 흐림은 화면만).
 // 시트마다 앞 500행만 실려 온다 - 더 있으면 아래에 그 수를 알린다(파일에는 모두 있다). 배정 화면 바닥 시트(Result preview)도 이 표를 쓴다 - 고른 묶음의 행만 진하게(currentGroups),
 // 호버 연결이 짚은 묶음의 행은 점선 테(linkedGroups), 그때만 행이 `data-hv`로 짚힌다(Export 화면에는 없다).
+// 서식 있는 칸(Change summary - row.segments)은 서버가 계산한 조각을 파일과 같은 색으로 그린다: 빠진 글 빨강 취소선 · 더한 글 초록 · 같은 글 그대로(화면은 계산하지 않는다, G15).
 
 import type { PreviewSheet } from "@/lib/api-export";
-import { isGroupStart, isSharedCell, listBandTones, toColumnPercents } from "@/lib/export-model";
+import { isGroupStart, isSharedCell, listBandTones, readCellSegments, toColumnPercents } from "@/lib/export-model";
 import { useI18n } from "@/lib/i18n";
 
 const WIDE_COLUMNS = 6; // 이보다 열이 많은 시트는 좁은 창에서 가로로 굴린다(9열 Restructuring · Documents)
@@ -66,11 +67,20 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups }: She
                   data-hv={row.meta !== null && linkedGroups !== undefined ? `g:${row.meta.group_id}` : undefined}
                   data-testid={`${testId}-row-${index}`}
                 >
-                  {row.cells.map((text, column) => (
-                    <td key={column} data-band={bandTones[column] ?? undefined} data-shared={isSharedCell(row, column) ? "" : undefined}>
-                      {text}
-                    </td>
-                  ))}
+                  {row.cells.map((text, column) => {
+                    const segments = readCellSegments(row, column);
+                    return (
+                      <td key={column} data-band={bandTones[column] ?? undefined} data-shared={isSharedCell(row, column) ? "" : undefined} data-rich={segments === null ? undefined : ""}>
+                        {segments === null
+                          ? text
+                          : segments.map((segment, at) => (
+                              <span key={at} className="sv-seg" data-kind={segment.kind}>
+                                {segment.text}
+                              </span>
+                            ))}
+                      </td>
+                    );
+                  })}
                 </tr>
               ))
             )}

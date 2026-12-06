@@ -3,7 +3,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { PreviewRow, UnresolvedGroup, UnresolvedItem } from "./api-export";
-import { buildRemainingModel, groupUnresolved, isGroupStart, isSharedCell, listBandTones, splitInHalf, toColumnPercents } from "./export-model";
+import { buildRemainingModel, groupUnresolved, isGroupStart, isSharedCell,
+  readCellSegments, listBandTones, splitInHalf, toColumnPercents } from "./export-model";
 
 const item = (key: string, count: number, extra: Partial<UnresolvedItem> = {}): UnresolvedItem => ({ key, count, href: `/bundles/4/assign?group=${count}`, notice: false, groups: [], groups_truncated: false, ...extra });
 const grp = (id: number, position: number): UnresolvedGroup => ({ group_id: id, position, key: `7.${id}`, doc_no: "SOP-QA-0101", title: `Step ${id}` });
@@ -31,7 +32,7 @@ describe("buildRemainingModel", () => {
     const items = [
       item("unassignedGroups", 2, { groups: [grp(1, 0), grp(3, 2)] }),
       item("partialGroups", 1, { groups: [grp(2, 1)] }),
-      item("changedNoSummary", 2, { groups: [grp(2, 1), grp(4, 3)] }),
+      item("changedNoJustification", 2, { groups: [grp(2, 1), grp(4, 3)] }),
       item("sectionNumbers", 1),
       item("trackedChanges", 1, { notice: true }),
     ];
@@ -39,9 +40,9 @@ describe("buildRemainingModel", () => {
     const { rows, moreKeys } = buildRemainingModel(items);
 
     expect(rows.map((entry) => entry.group.group_id)).toEqual([1, 2, 3, 4]);
-    expect(rows.map((entry) => entry.tones)).toEqual([[], ["partial", "noSummary"], [], ["noSummary"]]);
-    // 요약만 비면 Write summary, 아니면 Assign
-    expect(rows.map((entry) => entry.action)).toEqual(["assign", "assign", "assign", "summary"]);
+    expect(rows.map((entry) => entry.tones)).toEqual([[], ["partial", "noJustification"], [], ["noJustification"]]);
+    // 사유만 비면 Write justification, 아니면 Assign
+    expect(rows.map((entry) => entry.action)).toEqual(["assign", "assign", "assign", "justification"]);
     expect(moreKeys).toEqual([]);
   });
 
@@ -59,9 +60,9 @@ describe("buildRemainingModel", () => {
   });
 
   it("keeps a group item whose rows have no group as a plain open item", () => {
-    const groups = groupUnresolved([item("changedNoSummary", 2, { href: null }), item("unassignedGroups", 1, { groups: [grp(1, 0)] })]);
+    const groups = groupUnresolved([item("changedNoJustification", 2, { href: null }), item("unassignedGroups", 1, { groups: [grp(1, 0)] })]);
 
-    expect(groups.open.map((entry) => entry.key)).toEqual(["changedNoSummary"]);
+    expect(groups.open.map((entry) => entry.key)).toEqual(["changedNoJustification"]);
   });
 });
 
@@ -77,6 +78,18 @@ describe("shared cells", () => {
     const rows = [row(7), row(7), row(8), row(null), row(null)];
 
     expect(rows.map((_, index) => isGroupStart(rows, index))).toEqual([true, false, true, true, true]);
+  });
+});
+
+describe("Change summary pieces", () => {
+  it("reads the pieces the server computed for a cell, and none for plain or empty cells", () => {
+    const pieces = [{ kind: "same" as const, text: "Record " }, { kind: "del" as const, text: "it" }, { kind: "add" as const, text: "the result" }];
+    const rich = { ...row(7), segments: { "7": pieces, "8": [] } };
+
+    expect(readCellSegments(rich, 7)).toEqual(pieces);
+    expect(readCellSegments(rich, 8)).toBeNull();
+    expect(readCellSegments(rich, 0)).toBeNull();
+    expect(readCellSegments(row(7), 7)).toBeNull();
   });
 });
 

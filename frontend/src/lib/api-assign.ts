@@ -175,8 +175,6 @@ export type GroupStateName = (typeof GROUP_STATES)[number];
 
 /** 입력 상한 - backend app/sop/mappings.py의 MAX_EXTRA_CHARS와 같다 */
 export const JUSTIFICATION_EXTRA_MAX = 1000;
-/** 입력 상한 - backend app/sop/mappings.py의 MAX_SUMMARY_CHARS와 같다 */
-export const CHANGE_SUMMARY_MAX = 2000;
 
 export interface SourceRef {
   kind: SourceKind;
@@ -218,8 +216,8 @@ export interface Unchanged {
   matched: number;
   total: number;
   override: UnchangedOverride;
-  /** 바뀐 행인데 사람 Justification이 비었다(서버 판정 is_changed_without_justification) - 화면 2단계(feat/justification-2-screen)가 쓴다 */
-  no_justification?: boolean;
+  /** 바뀐 행인데 사람 Justification이 비었다(서버 판정 is_changed_without_justification) - 거름 "사유 없음" · 칩 No justification이 이 값만 읽는다 */
+  no_justification: boolean;
 }
 
 export type CompareBasis = "same" | "contained" | "order" | "none";
@@ -298,7 +296,7 @@ export type MappingOp =
   | { op: "set"; sources: SourceRef[]; targets: TargetInput[]; justification_extra?: string; origin?: MappingOrigin }
   | { op: "add"; sources: SourceRef[]; targets: TargetInput[]; justification_extra?: string; origin?: MappingOrigin }
   | { op: "clear"; sources: SourceRef[] }
-  | { op: "edit"; mapping_id: number; justification_extra?: string; change_summary?: string; unchanged_override?: UnchangedOverride };
+  | { op: "edit"; mapping_id: number; justification_extra?: string; unchanged_override?: UnchangedOverride };
 
 export interface Phrase {
   id: number;
@@ -417,6 +415,24 @@ export function getExactMatches(bundleId: number, signal?: AbortSignal): Promise
 /** 고른 후보를 한 번의 저장으로 - 되돌리기 한 번 */
 export function sendExactMatches(bundleId: number, body: { revision: number; items: { group_id: number; node_id: number }[] }): Promise<ExactSendResult> {
   return apiFetch<ExactSendResult>(`/bundles/${bundleId}/exact-matches/send`, { method: "POST", body: JSON.stringify(body) });
+}
+
+/** 이 묶음 행들의 Justification 고유값 하나 - 같은 글 판정은 서버(mappings.normalize_justification) */
+export interface BundleJustification {
+  text: string;
+  /** 그 글을 가진 매핑 행 수 */
+  rows: number;
+  /** 그 행들이 덮는 번호 묶음 수 */
+  groups: number;
+}
+
+export function listBundleJustifications(bundleId: number, signal?: AbortSignal): Promise<{ items: BundleJustification[]; revision: number }> {
+  return apiFetch<{ items: BundleJustification[]; revision: number }>(`/bundles/${bundleId}/justifications`, { signal });
+}
+
+/** 사유가 from과 같은 행 전부를 to로(빈 글이면 지우기) - 한 번의 저장, 되돌리기 한 번 */
+export function replaceJustifications(bundleId: number, body: { revision: number; from: string; to: string }): Promise<MappingWrite> {
+  return apiFetch<MappingWrite>(`/bundles/${bundleId}/justifications/replace`, { method: "POST", body: JSON.stringify(body) });
 }
 
 export function listJustificationPhrases(signal?: AbortSignal): Promise<{ phrases: Phrase[] }> {

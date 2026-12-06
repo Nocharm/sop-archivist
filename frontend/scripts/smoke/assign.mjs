@@ -92,7 +92,7 @@ async function withAssignBundle(page, run, { asisFiles = ASIS_FILES } = {}) {
 const chipOf = (page, groupId) => page.locator(`[data-testid="assign-group-${groupId}-chip"]`);
 /**
  * 그 묶음의 칩에 그 색이 서버 답까지 받아 들어올 때까지 기다린다(보낸 직후의 낙관 칩은 data-pending).
- * 줄의 칩은 첫 칩 하나와 +n이고(D8 - 첫 칩은 가장 중요한 것, No summary가 보낸 곳보다 앞), 첫 칩의 data-tones가 줄의 칩 전부다.
+ * 줄의 칩은 첫 칩 하나와 +n이고(D8 - 첫 칩은 가장 중요한 것, No justification이 보낸 곳보다 앞), 첫 칩의 data-tones가 줄의 칩 전부다.
  * 미배정은 칩이 없다(D7) - 줄의 서버 상태가 unassigned이고 칩(기다리는 칩 포함)이 사라질 때까지
  */
 const waitChip = (page, groupId, tone) =>
@@ -1353,6 +1353,68 @@ export async function run() {
     );
   });
 
+  // Batch 탭 사유 갈래(사용자 결정 2026-12-06) - 같은 사유를 가진 묶음 둘과 다른 사유 하나를 저장해 두고, 갈래를 바꿔 고유값(행 수 · 묶음 수)과 정렬 · 거름을 본 뒤
+  // 한 값을 고치면 확인 한 줄(Rows to change: 2)과 함께 같은 글의 행 둘이 한 저장(revision +1)으로 바뀌고, Ctrl+Z 한 번이 되돌린다
+  await runStep("assign: the Batch justification view replaces every row with the same text, and Ctrl+Z takes it back", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        const [merged, split, next] = ["SYNTHETIC reason: merged.", "SYNTHETIC reason: split.", "SYNTHETIC reason: regrouped."];
+        const saved = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
+          devUser: "qa.member",
+          data: {
+            revision: (await readMappings(page, bundleId)).revision,
+            ops: [
+              { op: "set", sources: [{ kind: "group", id: groups["7.1"].id }], targets: [{ kind: "node", node_id: nodes["ch1/1.1"] }], justification_extra: merged },
+              { op: "set", sources: [{ kind: "group", id: groups["7.2"].id }], targets: [{ kind: "node", node_id: nodes["ch1/1.2"] }], justification_extra: merged },
+              { op: "set", sources: [{ kind: "group", id: groups["7.3"].id }], targets: [{ kind: "node", node_id: nodes["ch3"] }], justification_extra: split },
+            ],
+          },
+        });
+        check("three groups are sent with two justifications", saved.status() === 200, String(saved.status()));
+        await openAssign(page, bundleId);
+        await clickGroup(page, groups["7.1"].id);
+        await page.keyboard.press("b");
+        await page.locator('[data-testid="assign-tab-batch"][aria-selected="true"]').waitFor({ timeout: T });
+        await page.locator('[data-testid="assign-batch-mode-justification"]').click();
+        await wait(page, "assign-batch-just-list");
+        const items = page.locator('[data-testid^="assign-batch-just-item-"]');
+        const mergedItem = items.filter({ hasText: merged });
+        check("the view lists each justification once with its rows and groups", (await items.count()) === 2 && (await mergedItem.locator('[data-testid^="assign-batch-just-n-"]').innerText()).trim() === "Rows 2 · groups 2", await mergedItem.innerText());
+
+        await page.locator('[data-testid="assign-batch-just-sort"]').click();
+        check("the sort button turns the list descending", (await page.locator('[data-testid="assign-batch-just-sort"]').getAttribute("data-order")) === "desc" && (await items.first().innerText()).includes(split), await items.first().innerText());
+        await page.locator('[data-testid="assign-batch-just-filter"]').fill("merged");
+        check("the filter keeps the matching text only", (await items.count()) === 1 && (await getText(page, "assign-batch-just-count")).trim() === "1/2", await getText(page, "assign-batch-just-count"));
+        await page.locator('[data-testid="assign-batch-just-filter"]').fill("");
+        await page.locator('[data-testid="assign-batch-just-sort"]').click();
+
+        const before = (await readMappings(page, bundleId)).revision;
+        await mergedItem.locator('[data-testid^="assign-batch-just-edit-"]').click();
+        await page.locator('[data-testid="assign-batch-just-input"]').fill(next);
+        check("editing says how many rows change before replacing", (await getText(page, "assign-batch-just-plan")).trim() === "Rows to change: 2", await getText(page, "assign-batch-just-plan"));
+        await takeShot("assign-batch-justification.png");
+        await page.locator('[data-testid="assign-batch-just-confirm"]').click();
+        await wait(page, "assign-batch-just-result");
+        await items.filter({ hasText: next }).waitFor({ timeout: T });
+        const after = await readMappings(page, bundleId);
+        const textOf = (groupId) => after.rows.find((row) => row.source_id === groupId)?.justification_extra;
+        check(
+          "one save replaced both rows with that text and left the other",
+          after.revision === before + 1 && textOf(groups["7.1"].id) === next && textOf(groups["7.2"].id) === next && textOf(groups["7.3"].id) === split,
+          JSON.stringify(after.rows.map((row) => [row.source_id, row.justification_extra])),
+        );
+        check("the result line counts the changed rows", (await getText(page, "assign-batch-just-result")).trim() === "Rows changed: 2", await getText(page, "assign-batch-just-result"));
+
+        await page.keyboard.press("Control+z");
+        await items.filter({ hasText: merged }).waitFor({ timeout: T });
+        const undone = await readMappings(page, bundleId);
+        check("one Ctrl+Z brings the old text back on both rows", [groups["7.1"].id, groups["7.2"].id].every((groupId) => undone.rows.find((row) => row.source_id === groupId)?.justification_extra === merged));
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
   // 선 톤(P2 · P5, 사용자 요청 2026-12-05) - 저장된 선은 멈춘 실선(data-tone strong, data-flow 없음 - 사용자 요청 2026-12-06), 추천 선은 한 단계 낮은 톤(low)이고
   // 흐르는 것은 Enter 선(next)뿐, 하위 항목(Chapter 1 아래 1.1)에 닿는 선은 data-depth sub, Chapter에 닿는 선은 top. 보내기는 나무에서 고른 섹션 + Enter(U3 단계와 같은 길).
   // 색(사용자 요청 2026-12-06) - Enter 선만 테마색(--accent), 저장 · 추천 선은 회색(하위 항목 끝은 채도 낮은 차가운 회색), 추천 점선은 성긴 둥근 점
@@ -1908,13 +1970,14 @@ export async function run() {
         const changed = rows.find((row) => row.source_id === groups["7.2"].id);
         check("the server judged one row same and one changed", same?.unchanged?.state === "same" && changed?.unchanged?.state === "changed", JSON.stringify([same?.unchanged, changed?.unchanged]));
         await openAssign(page, bundleId);
-        check("the strip counts one changed row without a summary", (await count(page, "changed")) === 1 && (await count(page, "noSummary")) === 1);
+        check("the strip counts one changed row without a justification", (await count(page, "changed")) === 1 && (await count(page, "noJustification")) === 1);
 
         await clickGroup(page, groups["7.1"].id);
         const sameChip = page.locator(`[data-testid="assign-target-${same.id}-unchanged"]`);
         await sameChip.waitFor({ timeout: T });
         check("the same-text row reads Same text", (await sameChip.getAttribute("data-state")) === "same" && (await sameChip.innerText()).trim() === "Same text", await sameChip.innerText());
-        check("its Change summary is folded", (await page.locator(`[data-testid="assign-target-${same.id}-summary-toggle"]`).getAttribute("aria-expanded")) === "false");
+        // 사람이 쓰는 칸은 사유 하나 - 같은 글인 행에도 있고, Change summary 입력은 없다(결과 Excel이 계산한다, 사용자 결정 2026-12-06)
+        check("its card has the Justification field and no Change summary input", (await page.locator(`[data-testid="assign-target-${same.id}-extra"]`).count()) === 1 && (await page.locator(`[data-testid="assign-target-${same.id}-summary"], [data-testid="assign-target-${same.id}-summary-toggle"]`).count()) === 0);
 
         await clickGroup(page, groups["7.2"].id);
         const chip = page.locator(`[data-testid="assign-target-${changed.id}-unchanged"]`);

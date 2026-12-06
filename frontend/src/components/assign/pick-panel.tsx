@@ -1,4 +1,4 @@
-// 배정 화면 오른쪽 칸의 Send 탭 = 인스펙터(사용자 결정 2026-12-05 D18). 위에서 아래로: 머리(문서 · 번호 + 묶음 제목 16px · 상태 알약, 덧붙일 사유는 머리 줄 ▾) →
+// 배정 화면 오른쪽 칸의 Send 탭 = 인스펙터(사용자 결정 2026-12-05 D18). 위에서 아래로: 머리(문서 · 번호 + 묶음 제목 16px · 상태 알약, 다음에 보낼 사유(Justification)는 머리 줄 ▾) →
 // 묶음 글(흰 상자 + 왼쪽 막대, 숨은 언어 줄은 흐리게) → ✓ SENT TO(보낸 곳 카드 - target-list.tsx, 안 보낸 묶음이면 칸이 없다) → SUGGESTED(추천 카드 - recommend-list.tsx)
 // → 나무에서 고른 섹션 · To-be 문서 거름. 본문은 옅은 바탕, 카드는 흰 바탕이라 칸 이름과 카드가 떠 보인다. 고른 것이 없으면 왼쪽에서 고르라고 알린다.
 // 판단 단추와 탭은 칸의 것이다(components/assign/right-column.tsx). 글쇠는 화면 전체가 받는다(lib/assign-keys.ts).
@@ -14,7 +14,7 @@ import { TargetList } from "@/components/assign/target-list";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MultiSelect } from "@/components/ui/multi-select";
 import type { TFunc } from "@/lib/api-errors";
-import type { GroupState, MappingRow, Phrase, RecommendCandidate, ResolvedTarget, TobeDocument } from "@/lib/api-assign";
+import type { BundleJustification, GroupState, MappingRow, Phrase, RecommendCandidate, ResolvedTarget, TobeDocument } from "@/lib/api-assign";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { formatNodeLabelWithDoc, type GroupEntry, type NodeIndex } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
@@ -69,7 +69,8 @@ interface PickPanelProps {
   aiPending: boolean;
   /** 고른 묶음의 AI 순위를 기다린다 - 목록 대신 점 넷(suggest-model.isAiRankWaiting, P4) */
   aiWaiting: boolean;
-  bundleJustification: string;
+  /** 이 묶음에서 쓴 사유(GET /justifications) - 다시 쓰기 제안 */
+  ownJustifications: readonly BundleJustification[];
   extraDraft: string;
   phrases: readonly Phrase[];
   canWrite: boolean;
@@ -83,7 +84,7 @@ interface PickPanelProps {
   onDeletedHint: () => void;
   onRemoveTarget: (mappingId: number) => void;
   onEditExtra: (mappingId: number, text: string) => void;
-  /** 대상 행마다 덧붙이는 것(바뀌지 않음 - 칩 · Compare · Change summary) */
+  /** 대상 행마다 덧붙이는 것(바뀌지 않음 - 칩 · Compare · 판정 뒤집기) */
   renderTargetExtra?: (row: MappingRow) => ReactNode;
 }
 
@@ -140,7 +141,7 @@ export function PickPanel(props: PickPanelProps) {
           </span>
           {nHidden > 0 && <span className="asg-pill">{t("assign.inspector.hidden", { n: nHidden })}</span>}
         </div>
-        <JustificationBox shown={isNoteShown} bundleJustification={props.bundleJustification} draft={props.extraDraft} onDraft={props.onExtraDraft} phrases={props.phrases} disabled={!canWrite} />
+        <JustificationBox shown={isNoteShown} draft={props.extraDraft} onDraft={props.onExtraDraft} own={props.ownJustifications} phrases={props.phrases} disabled={!canWrite} />
       </header>
 
       <div className="asg-ibd">
@@ -167,7 +168,7 @@ export function PickPanel(props: PickPanelProps) {
               {subject.rows.length > 0 && <b>{subject.rows.length}</b>}
               {subject.rows.length > 0 && <span className="asg-ish-hint">{t("assign.inspector.saved")}</span>}
             </h3>
-            <TargetList rows={subject.rows} inherited={subject.inherited} nodeIndex={nodeIndex} confirmedNodeId={props.confirmedNodeId ?? null} canWrite={canWrite} onRemove={props.onRemoveTarget} onEditExtra={props.onEditExtra} renderExtra={props.renderTargetExtra} />
+            <TargetList rows={subject.rows} inherited={subject.inherited} nodeIndex={nodeIndex} confirmedNodeId={props.confirmedNodeId ?? null} canWrite={canWrite} onRemove={props.onRemoveTarget} onEditExtra={props.onEditExtra} own={props.ownJustifications} phrases={props.phrases} renderExtra={props.renderTargetExtra} />
           </section>
         )}
         {/* 여럿을 골랐으면 보낸 곳을 하나로 말할 수 없다 - ✓ Sent to 머리 없이 알리기만 */}
