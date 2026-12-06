@@ -63,7 +63,7 @@ let showcasePromise = null;
 function loadShowcase() {
   showcasePromise ??= (async () => {
     const row = (await getJson("/bundles")).find((bundle) => bundle.title === SHOWCASE_TITLE);
-    if (!row) throw new Error(`showcase bundle "${SHOWCASE_TITLE}" not found - run backend: .venv/bin/python -m scripts.seed_v2_showcase`);
+    if (!row) throw new Error(`showcase bundle "${SHOWCASE_TITLE}" not found - run scripts.seed_v2_showcase in backend/ with its venv python`);
     const [{ documents: asis }, { documents: tobe }] = await Promise.all([getJson(`/bundles/${row.id}/asis`), getJson(`/bundles/${row.id}/tobe`)]);
     const pickDoc = (docNo) => {
       const found = [...asis, ...tobe].find((document) => document.doc_no === docNo);
