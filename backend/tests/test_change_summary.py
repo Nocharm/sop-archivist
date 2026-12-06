@@ -1,9 +1,10 @@
 """Change summary 계산(사용자 결정 2026-12-06) — 같음은 빈 목록, 바뀐 문단 안은 낱말 차이, 빠진 문단은 빨강 · 더한 문단은 초록, 한글 어절은
-글자 차이, 칸 글 상한에서 자르기, 줄 맞추기 · 정규화는 바뀌지 않음(N10)의 것."""
+글자 차이, 같음 조각은 바뀐 곳 앞뒤 두 낱말만(나머지는 "…"), 칸 글 상한에서 자르기, 줄 맞추기 · 정규화는 바뀌지 않음(N10)의 것."""
 
 from app.sop import change_summary
-from app.sop.change_summary import ELLIPSIS, build_change_segments, diff_words
+from app.sop.change_summary import ELLIPSIS, build_change_segments, diff_words, shorten_segments
 from app.sop.segment import NEUTRAL
+from app.sop.sheet_model import ChangeSegment
 from app.sop.unchanged_rules import CompareLine, make_compare_line
 
 
@@ -25,11 +26,11 @@ def test_same_text_is_an_empty_list_even_with_numbers_and_spacing() -> None:
     assert build_change_segments(asis, _tobe("Wipe  the chamber with a dry cloth", "Record the result.")) == []
 
 
-def test_one_changed_word_shows_the_whole_paragraph_with_the_word_marked() -> None:
+def test_one_changed_word_shows_two_words_either_side_with_the_word_marked() -> None:
     segments = build_change_segments(_asis("7.4.1 Wipe the chamber with a dry cloth.", number_len=6), _tobe("Wipe the bench with a dry cloth."))
 
-    # 번호는 떼고, 같은 낱말은 그대로, 빠진 낱말은 del, 더한 낱말은 add
-    assert _pieces(segments) == [("same", "Wipe the "), ("del", "chamber "), ("add", "bench "), ("same", "with a dry cloth.")]
+    # 번호는 떼고, 빠진 낱말은 del, 더한 낱말은 add, 같은 낱말은 바뀐 곳 앞뒤 두 개만(사용자 요청 2026-12-06 — 나머지는 "…")
+    assert _pieces(segments) == [("same", "Wipe the "), ("del", "chamber "), ("add", "bench "), ("same", "with a …")]
 
 
 def test_a_missing_paragraph_is_deleted_and_tobe_lines_past_the_partners_are_left_out() -> None:
@@ -40,13 +41,13 @@ def test_a_missing_paragraph_is_deleted_and_tobe_lines_past_the_partners_are_lef
 
     # 둘째 As-is 문단은 내용어가 겹치는 To-be 줄이 없어 빠짐. 맺은 To-be 줄(첫 줄) 뒤의 줄은 이 행의 글이 아니라 싣지 않는다(N10 — To-be에
     # 더 있는 줄은 따지지 않는다)
-    assert _pieces(segments) == [("same", "Check the level indicator.\n"), ("del", "Report any deviation to the supervisor.")]
+    assert _pieces(segments) == [("same", "… level indicator.\n"), ("del", "Report any deviation to the supervisor.")]
 
 
 def test_only_a_deleted_paragraph() -> None:
     segments = build_change_segments(_asis("Check the level indicator.", "Report any deviation."), _tobe("Check the level indicator."))
 
-    assert _pieces(segments) == [("same", "Check the level indicator.\n"), ("del", "Report any deviation.")]
+    assert _pieces(segments) == [("same", "… level indicator.\n"), ("del", "Report any deviation.")]
 
 
 def test_an_added_paragraph_between_the_partners_is_added() -> None:
@@ -55,7 +56,7 @@ def test_an_added_paragraph_between_the_partners_is_added() -> None:
 
     # 같은 글로 맺은 두 줄 사이에 낀 To-be 줄만 더함
     assert _pieces(build_change_segments(asis, tobe)) == [
-        ("same", "Check the level indicator.\n"), ("add", "Then zero the balance."), ("same", "\nRecord the zero value in the logbook."),
+        ("same", "… level indicator.\n"), ("add", "Then zero the balance."), ("same", "\nRecord the …"),
     ]
 
 
@@ -70,7 +71,7 @@ def test_only_the_tobe_lines_between_the_first_and_last_partner_show() -> None:
 
     assert _pieces(build_change_segments(asis, tobe)) == [
         ("same", "Wipe the "), ("del", "chamber "), ("add", "bench "), ("same", "with a dry cloth.\n"), ("add", "Let it dry for five minutes."),
-        ("same", "\nRecord the result in the logbook."),
+        ("same", "\nRecord the …"),
     ]
 
 
@@ -92,7 +93,7 @@ def test_a_paragraph_only_split_in_two_is_the_same() -> None:
     asis = [*whole, *_asis("Report any deviation to the supervisor.")]
     tobe = [*split, *_tobe("Report any deviation to the QA manager.")]
     assert _pieces(build_change_segments(asis, tobe)) == [
-        ("same", "Wipe the chamber with a dry cloth.\nRecord the result in the logbook.\nReport any deviation to the "), ("del", "supervisor"),
+        ("same", "… to the "), ("del", "supervisor"),
         ("add", "QA manager"), ("same", "."),
     ]
 
@@ -103,7 +104,7 @@ def test_a_contained_line_shows_what_the_tobe_paragraph_added_around_it() -> Non
 
     # 든 To-be 문단이 앞에 더한 문장은 더함, As-is 문장은 같음(낱말 차이보다 먼저 contained를 본다 — 겹침이 적어도 문단째 바뀌지 않는다)
     assert _pieces(build_change_segments(asis, tobe))[:2] == [
-        ("add", "Switch it off. "), ("same", "Wipe the chamber with a dry cloth.\nReport any deviation to the "),
+        ("add", "Switch it off. "), ("same", "Wipe the … to the "),
     ]
 
 
@@ -113,7 +114,7 @@ def test_a_section_title_is_not_paired_with_an_unrelated_first_line() -> None:
     tobe = [make_compare_line(None, "en", "Cleaning of equipment", node_id=100), *_tobe("Wipe the bench with a dry cloth.")]
 
     assert _pieces(build_change_segments(asis, tobe)) == [
-        ("same", "Wipe the "), ("del", "chamber "), ("add", "bench "), ("same", "with a dry cloth."),
+        ("same", "Wipe the "), ("del", "chamber "), ("add", "bench "), ("same", "with a …"),
     ]
 
 
@@ -163,3 +164,63 @@ def test_icons_show_by_name_and_the_cell_text_is_capped(monkeypatch) -> None:  #
     monkeypatch.setattr(change_summary, "MAX_SUMMARY_UNITS", 12)
     capped = build_change_segments(_asis("Short.", "Done here now."), _tobe("Short.", "A very long added paragraph.", "Done here now."))
     assert _pieces(capped) == [("same", "Short.\n"), ("add", "A ver"), ("same", ELLIPSIS)]
+
+
+def _shorten(*pieces: tuple[str, str]) -> list[tuple[str, str]]:
+    return _pieces(shorten_segments([ChangeSegment(kind=kind, text=text) for kind, text in pieces]))  # type: ignore[arg-type] -- 시험의 갈래 글
+
+
+def test_the_leading_same_keeps_its_last_two_words() -> None:
+    assert _shorten(("same", "Weigh the sample on the analytical balance "), ("del", "twice"), ("same", ".")) == [
+        ("same", "… analytical balance "), ("del", "twice"), ("same", "."),
+    ]
+
+
+def test_the_trailing_same_keeps_its_first_two_words() -> None:
+    assert _shorten(("add", "Then "), ("same", "record the weight in the logbook.")) == [("add", "Then "), ("same", "record the …")]
+
+
+def test_a_long_same_between_two_changes_keeps_two_words_on_each_side() -> None:
+    assert _shorten(("del", "Wipe"), ("same", " the chamber with a dry cloth and "), ("add", "dry")) == [
+        ("del", "Wipe"), ("same", " the chamber … cloth and "), ("add", "dry"),
+    ]
+
+
+def test_a_short_same_between_two_changes_stays_whole() -> None:
+    # 2 + 2 낱말 이하면 줄이지 않는다
+    pieces = (("del", "Wipe"), ("add", "Clean"), ("same", " the chamber with a "), ("del", "brush"), ("add", "cloth"))
+
+    assert _shorten(*pieces) == list(pieces)
+
+
+def test_korean_words_are_counted_by_eojeol() -> None:
+    pieces = (("same", "작업자는 저울의 수평을 확인하고 결과를 일지에 "), ("del", "적는다"), ("add", "남긴다"), ("same", "."))
+
+    assert _shorten(*pieces) == [("same", "… 결과를 일지에 "), ("del", "적는다"), ("add", "남긴다"), ("same", ".")]
+
+
+def test_skipped_paragraphs_fold_into_one_mark_and_kept_line_breaks_stay() -> None:
+    # 생략한 구간의 줄바꿈(문단 셋)은 "…" 하나에 묻히고, 남긴 맥락 안의 줄바꿈은 그대로
+    pieces = (("del", "Old."), ("same", "\nCheck the level.\nZero the balance.\nWipe the pan.\nRecord the "), ("add", "weight"))
+
+    assert _shorten(*pieces) == [("del", "Old."), ("same", "\nCheck the … Record the "), ("add", "weight")]
+
+
+def test_a_change_at_the_very_start_or_everything_changed_keeps_the_changes_whole() -> None:
+    assert _shorten(("del", "Old first words "), ("same", "stay as they were in the text.")) == [
+        ("del", "Old first words "), ("same", "stay as …"),
+    ]
+    # 빠짐 · 더함만이면 줄일 같음 조각이 없다 — 바뀐 글은 다 싣는다
+    everything = (("del", "Report any deviation to the supervisor."), ("same", "\n"), ("add", "Close the cover after use."))
+    assert _shorten(*everything) == list(everything)
+
+
+def test_the_shortened_cell_text_comes_from_build_change_segments_with_english_and_korean() -> None:
+    english = build_change_segments(_asis("Record the result in the logbook and sign it."), _tobe("Record the result in the logbook and date it."))
+    korean = build_change_segments(
+        [make_compare_line(1, "ko", "작업자는 저울의 수평을 확인하고 결과를 일지에 적는다.")],
+        [make_compare_line(None, "ko", "작업자는 저울의 수평을 확인하고 결과를 일지에 남긴다.", node_id=100)],
+    )
+
+    assert "".join(piece.text for piece in english) == "… logbook and sign date it."
+    assert "".join(piece.text for piece in korean) == "… 결과를 일지에 적는다남긴다."

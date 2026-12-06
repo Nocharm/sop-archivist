@@ -277,3 +277,7 @@
 ## 2026-12-06 — P24 Justification · Change summary 재구성 (모음 feat/justification)
 
 - 사용자: Change summary는 코드가 Compare 내용으로(빨강 · 초록), Justification은 사람이 쓰는 사유 · v1처럼 다시 쓰기 · 묶음 단위 · 글 자체로 이어 일괄 바꾸기(오름 · 내림 고유값 목록). 서버(계산 · replace API) → 화면 → 검토 두 번(남의 글 실림 · 성능 · 맺기 순서 · 줄바꿈 · 여러 줄 사유 등 12건) 고침. mappings.change_summary는 쓰지 않음(Alembic 없음).
+
+## 2026-12-06 — Change summary 앞뒤 두 낱말 (fix/change-summary-ellipsis)
+
+- 사용자: 바뀌지 않은 글을 다 쓰지 말고 바뀐 곳 앞뒤 2낱말만, 나머지는 "…". `change_summary.shorten_segments` 하나가 같음 조각만 줄여 Excel · 미리보기 · 칸 글이 같은 결과(새 조각 갈래 없음). 낱말은 띄어 쓴 덩어리로 셈 — 낱말 차이 토큰은 마침표 하나도 낱말이라 `Wear gloves.`가 `Wear gloves…`가 되어서.
