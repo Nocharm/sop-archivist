@@ -6,12 +6,14 @@
 // 숨은 줄 보기(다른 언어 · 잡음 줄 - 판 머리의 눈 단추). 상태 거름과 찾기는 위쪽 띠 · 찾기 줄에 있다. 메뉴의 손질 항목과 창은 components/assign/asis-edit-tools.tsx가 준다.
 // 거를 때는 거름 보기(D15): 맞는 묶음 + 위 묶음(톤 다운) + 빠진 묶음은 "⋯ n hidden"(누르면 그 자리만), 찾은 글은 형광 칠(D14).
 // 호버 연결(D24): 묶음 줄은 `data-hv`로 짚히고(hv1), 다른 판에서 짚은 묶음은 linked로 받아 점선 테를 두른다 - 판 밖이면 가장자리에 수만(components/assign/hover-edge.tsx).
+// 그림 줄 · 표 머리 줄(사용자 요청 2026-12-06)은 누르면 열린 Preview가 원본의 그 그림 · 표로 가고, 앞 아이콘 표지(components/assign/jump-mark.tsx)는 Preview를 열고 간다 - 자리는 서버 값(xml_path).
 "use client";
 
 import { Check, Eye, EyeOff, Image as ImageIcon, MoreHorizontal, Search, Table2, TriangleAlert } from "lucide-react";
 import { memo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import { IconText } from "@/components/assign/icon-chip";
+import { JumpMark } from "@/components/assign/jump-mark";
 import { SourceMenu, type SourceAction } from "@/components/assign/source-menu";
 import { HoverEdge } from "@/components/assign/hover-edge";
 import { StatusChip, StatusChips, type NodeHover } from "@/components/assign/status-chip";
@@ -44,6 +46,7 @@ import { formatNodePaths } from "@/lib/hover-links";
 import { useI18n } from "@/lib/i18n";
 import { planShownLines, readLineLimit } from "@/lib/lines-open";
 import { listSentNodeIds } from "@/lib/link-lines";
+import { readAsisFigurePath, readAsisTablePath, type JumpRequest } from "@/lib/preview-jump-model";
 import type { AsisTreePlan, FilterTone } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
 import { useProgressiveList } from "@/lib/use-progressive-list";
@@ -93,6 +96,8 @@ interface AsisTreeProps {
   onLineClick: (groupId: number, lineId: number, mods: ClickMods) => void;
   /** 묶음 줄 · 줄을 두 번 눌렀다 - Preview 탭을 연다(첫 누르기가 이미 골랐다) */
   onOpenPreview: () => void;
+  /** 그림 줄 · 표 머리 줄을 눌렀다(reveal: 앞 표지를 눌러 Preview를 열고 간다) - lib/preview-jump-model */
+  onJump: (request: JumpRequest, reveal: boolean) => void;
   onToggleGroup: (groupId: number) => void;
   /** 아래 묶음 접기 · 펴기 */
   onFoldGroup: (groupId: number) => void;
@@ -251,6 +256,7 @@ export function AsisTree(props: AsisTreeProps) {
               onFold={props.onFoldGroup}
               onMenu={setMenu}
               onBreak={props.onBreak}
+              onJump={props.onJump}
             />
           ),
         )}
@@ -420,9 +426,10 @@ interface GroupRowProps {
   onFold: (groupId: number) => void;
   onMenu: (menu: OpenMenu) => void;
   onBreak: ((document: AsisDocument, group: AsisGroup) => void) | undefined;
+  onJump: (request: JumpRequest, reveal: boolean) => void;
 }
 
-const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, tone, search, matchKind, needsJustification, state, pendingPick, linePending, nodeIndex, isCursor, isAncestorOfCursor, isConfirmed, isLinked, isSelected, isOpen, lineLimit, onShowAllLines, pickedLines, canWrite, canEdit, t, onGroupClick, onLineClick, onToggle, onFold, onMenu, onBreak }: GroupRowProps) {
+const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, tone, search, matchKind, needsJustification, state, pendingPick, linePending, nodeIndex, isCursor, isAncestorOfCursor, isConfirmed, isLinked, isSelected, isOpen, lineLimit, onShowAllLines, pickedLines, canWrite, canEdit, t, onGroupClick, onLineClick, onToggle, onFold, onMenu, onBreak, onJump }: GroupRowProps) {
   const { group, document } = entry;
   const chips = buildGroupChips(state, pendingPick, nodeIndex, needsJustification);
   const decided = chips.find((chip) => chip.tone === "deleted" || chip.tone === "na")?.tone;
@@ -537,7 +544,7 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
         <div className="asg-lines" style={{ "--d": depth } as CSSProperties} data-tree-block data-search-lines={shown.isHitView ? "" : undefined} data-testid={`assign-group-${group.id}-lines`}>
           {shown.rows.map((row) =>
             row.type === "table" ? (
-              <TableHeadRow key={`t${row.table.index}`} table={row.table} subject={{ kind: "table", document, table: row.table }} canEdit={canEdit} t={t} onMenu={onMenu} />
+              <TableHeadRow key={`t${row.table.index}`} table={row.table} documentId={document.id} subject={{ kind: "table", document, table: row.table }} canEdit={canEdit} t={t} onMenu={onMenu} onJump={onJump} />
             ) : row.line.hidden === true ? (
               <HiddenLineRow key={row.line.id} line={row.line} subject={{ kind: "line", document, group, line: row.line }} search={lineSearch} canEdit={canEdit} t={t} onMenu={onMenu} />
             ) : (
@@ -555,6 +562,7 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
                 t={t}
                 onLineClick={onLineClick}
                 onMenu={onMenu}
+                onJump={onJump}
               />
             ),
           )}
@@ -565,14 +573,18 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
   );
 });
 
-/** 표 머리 줄 - 그 표(안쪽 표 포함)의 줄 전부에 쓰는 도구의 손잡이. 읽는 방식(문단마다 · 행마다)을 함께 보인다 */
-function TableHeadRow({ table, subject, canEdit, t, onMenu }: { table: AsisTable; subject: EditSubject; canEdit: boolean; t: TFunc; onMenu: (menu: OpenMenu) => void }) {
+/** 표 머리 줄 - 그 표(안쪽 표 포함)의 줄 전부에 쓰는 도구의 손잡이. 읽는 방식(문단마다 · 행마다)을 함께 보인다. 누르면 열린 Preview가 원본의 그 표로 간다 */
+function TableHeadRow({ table, documentId, subject, canEdit, t, onMenu, onJump }: { table: AsisTable; documentId: number; subject: EditSubject; canEdit: boolean; t: TFunc; onMenu: (menu: OpenMenu) => void; onJump: (request: JumpRequest, reveal: boolean) => void }) {
+  const path = readAsisTablePath(table);
+  const request: JumpRequest | null = path === null ? null : { side: "asis", documentId, path, nodeId: null };
   return (
     <div
       className="asg-line asg-table-head"
       data-dim
+      data-jump={request === null ? undefined : ""}
       data-testid={`assign-table-${table.index}`}
       data-read-as={table.read_as}
+      onClick={request === null ? undefined : () => onJump(request, false)}
       onContextMenu={(event) => {
         const anchor = event.currentTarget.querySelector<HTMLElement>("[data-menu-anchor]");
         if (!anchor) return;
@@ -581,7 +593,11 @@ function TableHeadRow({ table, subject, canEdit, t, onMenu }: { table: AsisTable
       }}
     >
       <span className="asg-line-text">
-        <Table2 size={13} strokeWidth={1.5} className="mr-1 inline-block align-[-2px]" aria-hidden />
+        {request === null ? (
+          <Table2 size={13} strokeWidth={1.5} className="mr-1 inline-block align-[-2px]" aria-hidden />
+        ) : (
+          <JumpMark kind="table" label={t("assign.preview.showIn")} testId={`assign-table-${table.index}-jump`} onReveal={() => onJump(request, true)} />
+        )}
         {t("assign.edit.tableHead", { rows: table.n_rows, cols: table.n_cols, mode: t(`assign.edit.readName.${table.read_as}`) })}
       </span>
       {canEdit && (
@@ -687,16 +703,31 @@ interface LineRowProps {
   t: TFunc;
   onLineClick: (groupId: number, lineId: number, mods: ClickMods) => void;
   onMenu: (menu: OpenMenu) => void;
+  onJump: (request: JumpRequest, reveal: boolean) => void;
 }
 
-function LineRow({ line, documentId, groupId, subject, chip, nodeHover, isSelected, search, canWrite, t, onLineClick, onMenu }: LineRowProps) {
+function LineRow({ line, documentId, groupId, subject, chip, nodeHover, isSelected, search, canWrite, t, onLineClick, onMenu, onJump }: LineRowProps) {
   const hit = search?.hits.get(line.id);
-  // 내용 줄이 아닌 줄(그림 · 캡션 · 글 없는 줄)은 서버가 표시해 보낸다 - 흐리게 그 자리에 보이고 고르지 않는다
+  // 내용 줄이 아닌 줄(그림 · 캡션 · 글 없는 줄)은 서버가 표시해 보낸다 - 흐리게 그 자리에 보이고 고르지 않는다. 그림 줄은 누르면 열린 Preview가 그 그림으로 간다
   if (line.is_content === false) {
+    const path = readAsisFigurePath(line);
+    const request: JumpRequest | null = path === null ? null : { side: "asis", documentId, path, nodeId: null };
     return (
-      <div className="asg-line" data-dim data-search-hit={hit} data-testid={`assign-line-${line.id}`} data-kind={line.kind}>
+      <div
+        className="asg-line"
+        data-dim
+        data-jump={request === null ? undefined : ""}
+        data-search-hit={hit}
+        data-testid={`assign-line-${line.id}`}
+        data-kind={line.kind}
+        onClick={request === null ? undefined : () => onJump(request, false)}
+      >
         <span className="asg-line-text">
-          {line.kind === "figure" && <ImageIcon size={13} strokeWidth={1.5} className="mr-1 inline-block align-[-2px]" aria-hidden />}
+          {request !== null ? (
+            <JumpMark kind="figure" label={t("assign.preview.showIn")} testId={`assign-line-${line.id}-jump`} onReveal={() => onJump(request, true)} />
+          ) : (
+            line.kind === "figure" && <ImageIcon size={13} strokeWidth={1.5} className="mr-1 inline-block align-[-2px]" aria-hidden />
+          )}
           {renderLineText(line, search, line.text || t(`assign.asis.kind.${line.kind === "figure" ? "figure" : "blank"}`))}
         </span>
       </div>

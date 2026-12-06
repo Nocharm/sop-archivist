@@ -44,6 +44,10 @@ export interface AssignPreview {
   pressPreviewKey: () => void;
   /** Tree 줄 두 번 누르기 - 그 문서만 크게(D30) */
   showOnly: (side: "asis" | "tobe") => void;
+  /** Preview가 지금 화면에 보인다(탭이면 펼친 칸의 Preview 탭, 떠 있거나 옆 칸이면 늘) */
+  isShown: boolean;
+  /** 줄의 "Show in Preview" 표지 - 그 판이 보이게(다른 판만 보는 중이면 위아래로) 하고, 보이지 않으면 Preview 탭을 연다(접힌 칸은 편다). 보기를 돌리지 않는다 */
+  reveal: (side: "asis" | "tobe") => void;
   setMode: (mode: PreviewMode) => void;
   /** ⧉ - 떠 있으면 탭으로, 아니면 띄운다(오른쪽 칸은 Send) */
   toggleFloat: () => void;
@@ -99,6 +103,13 @@ export function useAssignPreview(): AssignPreview {
         setMode(cyclePreviewMode);
         return;
       }
+      openTab("preview");
+      unfoldRight();
+    },
+    isShown,
+    reveal(side) {
+      if (mode !== "split" && mode !== side) setMode("split");
+      if (isShown) return;
       openTab("preview");
       unfoldRight();
     },

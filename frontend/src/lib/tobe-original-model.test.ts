@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { GroupState, TobeNode } from "./api-assign";
 import { buildNodeIndex } from "./assign-model";
+import { findPlaceId } from "./original-place-model";
 import { readTobePreviewTarget } from "./preview-model";
 import { readTobeOriginalPlaces, readTobePaint } from "./tobe-original-model";
 
@@ -14,6 +15,7 @@ describe("readTobeOriginalPlaces", () => {
         { node_id: 3, xml_paths: [] },
       ],
       numbers: [{ xml_path: "document/body/tbl[8]/tr[4]/tc[1]", number: "1.1." }],
+      line_paths: [],
     });
 
     // 번호 자리가 앞이라 같은 문단을 마디 자리보다 먼저 짝짓는다 - 그리개는 먼저 짝지은 자리의 번호를 건다
@@ -22,6 +24,24 @@ describe("readTobeOriginalPlaces", () => {
       { id: 2, paths: ["document/body/tbl[8]/tr[4]/tc[1]", "document/body/tbl[8]/tr[5]/tc[1]"] },
     ]);
     expect([...read.numbers]).toEqual([[-1, "1.1."]]);
+  });
+
+  it("adds the figure and table line places after the sections, each found by its own path", () => {
+    const read = readTobeOriginalPlaces({
+      document_id: 50,
+      places: [{ node_id: 2, xml_paths: ["document/body/tbl[7]/tr[1]/tc[1]", "document/body/tbl[7]/tr[2]/tc[1]/p[1]"] }],
+      numbers: [{ xml_path: "document/body/p[3]", number: "6." }],
+      line_paths: ["document/body/tbl[7]", "document/body/tbl[7]/tr[2]/tc[1]/p[1]"],
+    });
+
+    // 번호 자리(-1) 다음 음수 id - 마디 id와 겹치지 않고 번호 짝짓기(앞 자리부터)를 흔들지 않게 맨 뒤
+    expect(read.places.slice(2)).toEqual([
+      { id: -2, paths: ["document/body/tbl[7]"] },
+      { id: -3, paths: ["document/body/tbl[7]/tr[2]/tc[1]/p[1]"] },
+    ]);
+    // 마디 자리에도 든 그림 문단이지만 짚기는 그 경로 하나만 가진 자리로 간다
+    expect(findPlaceId(read.places, "document/body/tbl[7]/tr[2]/tc[1]/p[1]")).toBe(-3);
+    expect(findPlaceId(read.places, "document/body/tbl[99]")).toBeUndefined();
   });
 });
 

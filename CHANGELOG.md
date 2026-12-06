@@ -4,6 +4,16 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+## v2.0.69 — 2026-12-06
+
+- **범위**: v2.0.68 뒤 — 그림 · 표 줄을 누르면 Preview가 원본의 그 자리로(v2.0.69), 사용 설명서 그림 15장과 낡은 글 고침(문서만). 줄마다의 기록은 아래 그대로다.
+- **배포 메모**:
+  - v2.0.68이 운영에 아직 올라가지 않았으면 이 번호로 바로 올린다 — **아래 v2.0.68의 배포 메모(운영 DB 한 번 비우기 · 백업 확인 · `0011`이 `ai_jobs` rank_eval 행 지움 · env · 역할 다시 주기 · 씨앗 다시 넣기)가 그대로 적용된다.**
+  - v2.0.68 뒤 Alembic 리비전 없음(새 리비전 · 기존 행 바꿈 없음). API는 As-is 표에 `xml_path`, To-be 줄에 그림 · 표 자리 `place`를 더해 보낼 뿐(읽기만). env · 의존성 · 베이스 이미지 변경 없음.
+- **검증과 한계**(feat/preview-jump-figure를 dev와 합친 상태): pytest 1987 · ruff · vitest 1247 · lint · tsc · `npm run build` 경고 0, 스모크 `assign:,export:` 422 통과 · 새 단계 1 실패(시험이 묶음 내용 줄을 열지 않음 — 시험을 고쳐 ALL PASS 13), 배치 146 · 겹침 100(라이트 · 다크) · 대비 ALL PASS. 설명서 그림 15장은 시연 묶음으로 뽑아 눈으로 확인. `FULL=1` 전체 스모크는 v2.0.67에서 돌린 것(위 v2.0.68 항목)을 기준으로 하고 이번에는 바뀐 화면만 다시 봤다.
+
+- v2.0.69 — 2026-12-06: Assign: pressing a figure or table row in the As-is or To-be Tree takes an open Preview to that figure or table in the original and outlines it for a moment (the picked group or section keeps its paint); a small figure/table mark on the row ("Show in Preview") opens the Preview tab and goes there — 그림 · 표 줄을 누르면 Preview의 그 자리로 (사용자 요청 2026-12-06)
+
 ## v2.0.68 — 2026-12-06
 
 - **범위**: v2 첫 정식 업데이트 — v1(운영 v1.5.0)을 걷어 내고 새로 짠 v2(섹션 매핑) 2.0.0~2.0.68. 문서를 줄로 쪼개 번호 묶음으로 묶고(As-is 손질) → 묶음마다 To-be 섹션을 고르고(추천 · AI 보조 순위 · Batch · 찾기 · To-be 구조 바로잡기) → 9열 Excel(Change summary는 계산, Justification은 사람 사유). 줄마다의 기록은 아래 그대로다.

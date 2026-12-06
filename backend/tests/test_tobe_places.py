@@ -9,7 +9,18 @@ from app.sop import ingest
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from app.sop.models import Block, Extraction
-from app.sop.tobe_places import PlaceBlock, PlaceLine, PlaceNode, build_node_places, read_block_numbers, read_place_titles
+from app.sop.tobe_places import (
+    LineBlock,
+    PlaceBlock,
+    PlaceLine,
+    PlaceNode,
+    PlaceTable,
+    build_node_places,
+    find_line_place,
+    has_frame_tables,
+    read_block_numbers,
+    read_place_titles,
+)
 from scripts.synthetic_tobe import TOBE_SOP_FILE_NAME, TOBE_WI_FILE_NAME, build_tobe_sop, build_tobe_wi
 from tests.access_helpers import add_grant, run_in_session
 from tests.sop_helpers import ADMIN, OUTSIDER, OWNER, create_bundle
@@ -125,6 +136,33 @@ def test_auto_numbers_are_read_like_asis_line_numbers_and_typed_ones_are_left_in
     assert read_block_numbers(blocks) == [("document/body/p[1]", "6.1."), ("document/body/tbl[1]/tr[1]/tc[1]", "Chapter 2.")]
 
 
+def test_a_figure_line_goes_to_its_block_and_a_table_cell_line_to_the_whole_table() -> None:
+    # 그림 · 표 줄을 누르면 원본의 그 자리로(사용자 요청 2026-12-06) — 표 칸 줄은 칸이 아니라 그 표 전체
+    tables = {10: PlaceTable(10, None, "document/body/tbl[1]"), 11: PlaceTable(11, 10, "document/body/tbl[1]/tr[2]/tc[1]/tbl[1]")}
+    figure = LineBlock(3, "document/body/p[4]")
+    cell = LineBlock(4, "document/body/tbl[1]/tr[1]/tc[1]", table_id=10)
+    inner = LineBlock(5, "document/body/tbl[1]/tr[2]/tc[1]/tbl[1]/tr[1]/tc[1]", table_id=11)
+
+    assert find_line_place("figure", figure, tables, frame_tables=False) == ("figure", "document/body/p[4]")
+    assert find_line_place("cell", cell, tables, frame_tables=False) == ("table", "document/body/tbl[1]")
+    assert find_line_place("cell", inner, tables, frame_tables=False) == ("table", "document/body/tbl[1]/tr[2]/tc[1]/tbl[1]")  # 안쪽 표는 제 표
+    assert find_line_place("sentence", LineBlock(6, "document/body/p[7]"), tables, frame_tables=False) is None
+    assert find_line_place("figure", LineBlock(7, ""), tables, frame_tables=False) is None  # 자리를 모르는 그림
+    assert find_line_place("cell", None, tables, frame_tables=False) is None  # 블록을 못 찾은 줄
+
+
+def test_wi_outer_tables_are_the_frame_so_only_tables_inside_a_cell_are_table_lines() -> None:
+    tables = {10: PlaceTable(10, None, "document/body/tbl[1]"), 11: PlaceTable(11, 10, "document/body/tbl[1]/tr[2]/tc[1]/tbl[1]")}
+    cell = LineBlock(4, "document/body/tbl[1]/tr[1]/tc[1]", table_id=10)
+    inner = LineBlock(5, "document/body/tbl[1]/tr[2]/tc[1]/tbl[1]/tr[1]/tc[1]", table_id=11)
+    figure_in_step = LineBlock(6, "document/body/tbl[1]/tr[3]/tc[2]/p[1]", table_id=10)
+
+    assert has_frame_tables(["chapter", "step", "line"]) and not has_frame_tables(["clause", "part"])
+    assert find_line_place("cell", cell, tables, frame_tables=True) is None  # Chapter 표 · 단계 행의 글
+    assert find_line_place("cell", inner, tables, frame_tables=True) == ("table", "document/body/tbl[1]/tr[2]/tc[1]/tbl[1]")
+    assert find_line_place("figure", figure_in_step, tables, frame_tables=True) == ("figure", "document/body/tbl[1]/tr[3]/tc[2]/p[1]")
+
+
 # --- API ---
 
 
@@ -212,4 +250,40 @@ def test_places_open_to_members_only_and_an_asis_document_has_none(client: TestC
 
     assert (outsider.status_code, outsider.json()["detail"]["code"]) == (404, "document_not_found")
     assert admin.status_code == 404  # 원문 자리라 묶음을 고치지 않는 관리자에게는 열지 않는다(원본 파일과 같다)
-    assert as_is.json() == {"document_id": asis["id"], "places": [], "numbers": []}
+    assert as_is.json() == {"document_id": asis["id"], "places": [], "numbers": [], "line_paths": []}
+
+
+def _read_line_places(client: TestClient, bundle_id: int) -> dict[str, list[tuple[str, str, str]]]:
+    """마디 경로 → 펼친 글에서 자리가 있는 줄의 (종류, 글, 자리)."""
+    nodes = client.get(f"/api/bundles/{bundle_id}/tobe", headers=OWNER).json()["documents"][0]["nodes"]
+    found: dict[str, list[tuple[str, str, str]]] = {}
+    for node in nodes:
+        lines = client.get(f"/api/tobe-nodes/{node['id']}/lines", headers=OWNER).json()["lines"]
+        placed = [(line["place"]["kind"], line["text"], line["place"]["xml_path"]) for line in lines if line["place"] is not None]
+        if placed:
+            found[node["path"]] = placed
+    return found
+
+
+def test_sop_table_and_figure_lines_carry_their_place_and_the_places_plant_them(client: TestClient) -> None:
+    bundle = create_bundle(client, "SYNTHETIC en", output_lang="en")
+    document = _upload(client, bundle["id"], build_tobe_sop(), TOBE_SOP_FILE_NAME)
+
+    lines = _read_line_places(client, bundle["id"])
+    line_paths = client.get(f"/api/documents/{document['id']}/tobe-places", headers=OWNER).json()["line_paths"]
+
+    assert lines["3"][:2] == [("table", "Term", "document/body/tbl[4]"), ("table", "Definition", "document/body/tbl[4]")]
+    assert [kind for kind, _, _ in lines["6"]] == ["table", "figure"]  # 흐름도 표의 글 칸과 그 칸의 그림
+    assert lines["6"][1][2].startswith(lines["6"][0][2] + "/")  # 그림은 표 안의 제 문단
+    shown = {path for placed in lines.values() for _, _, path in placed}
+    assert shown <= set(line_paths) and len(line_paths) == len(set(line_paths))  # 펼친 글의 자리는 모두 미리 심는다
+
+
+def test_wi_step_lines_are_not_table_lines_but_the_flow_figure_is(client: TestClient) -> None:
+    bundle = create_bundle(client, "SYNTHETIC en", output_lang="en")
+    _upload(client, bundle["id"], build_tobe_wi(), TOBE_WI_FILE_NAME)
+
+    lines = _read_line_places(client, bundle["id"])
+
+    assert list(lines) == ["part:flow"]  # 단계 행(Chapter 표)의 글에는 자리를 싣지 않는다
+    assert [kind for kind, _, _ in lines["part:flow"]] == ["figure"]

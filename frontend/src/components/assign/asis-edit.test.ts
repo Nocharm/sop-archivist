@@ -40,7 +40,7 @@ const group = (id: number, key: string, lines: AsisLine[], extra: Partial<AsisGr
 const BREAK = { line_id: 30, text: "1. Purpose", table_index: null, prev_line_id: 21, prev_text: "15.0", prev_key: "15.0", prev_table_index: 0 };
 const DOC: AsisDocument = {
   id: 1, doc_no: "SOP-QA-0115", version: "1.0", title: "Spectrometer use", last_edit_id: null,
-  tables: [{ index: 0, parent_index: null, n_rows: 2, n_cols: 2, read_as: "paragraphs", read_as_auto: "paragraphs" }],
+  tables: [{ index: 0, parent_index: null, n_rows: 2, n_cols: 2, read_as: "paragraphs", read_as_auto: "paragraphs", xml_path: "" }],
   groups: [
     group(101, "(front)", [line(20, "Document No.", { kind: "cell", table_index: 0 })]),
     group(102, "15.0", [line(21, "15.0", { kind: "cell", table_index: 0 })]),

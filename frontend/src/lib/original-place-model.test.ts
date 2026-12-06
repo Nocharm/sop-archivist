@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { MARK_PREFIX, listLinePlaces, plantPlaceMarks, remapPlaceMarks, type OriginalPlace } from "./original-place-model";
+import { MARK_PREFIX, findPlaceId, getTablePlaceId, listLinePlaces, plantPlaceMarks, remapPlaceMarks, type OriginalPlace } from "./original-place-model";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const NS = `xmlns:w="${W}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"`;
@@ -223,5 +223,40 @@ describe("listLinePlaces", () => {
 
     expect(listLinePlaces(document)).toEqual([place(1, "document/body/p[1]"), place(3, "document/body/tbl[1]/tr[1]/tc[1]"), place(4, "header1/p[1]")]);
     expect(listLinePlaces({ groups: [] })).toEqual([]);
+  });
+
+  it("adds every table with a place after the lines, under ids that never meet a line id", () => {
+    // 표 머리 줄을 누르면 Preview가 그 표로 간다(사용자 요청 2026-12-06) - 표 자리는 미리 심어 다시 그리지 않는다
+    const document = {
+      groups: [{ lines: [{ id: 3, xml_path: "document/body/tbl[1]/tr[1]/tc[1]" }] }],
+      tables: [{ index: 0, xml_path: "document/body/tbl[1]" }, { index: 1, xml_path: "" }, { index: 2, xml_path: "document/body/tbl[1]/tr[2]/tc[1]/tbl[1]" }],
+    };
+
+    const places = listLinePlaces(document);
+
+    expect(places).toEqual([place(3, "document/body/tbl[1]/tr[1]/tc[1]"), place(-1, "document/body/tbl[1]"), place(-3, "document/body/tbl[1]/tr[2]/tc[1]/tbl[1]")]);
+    expect(getTablePlaceId(0)).toBe(-1);
+    expect(findPlaceId(places, "document/body/tbl[1]")).toBe(-1);
+    expect(findPlaceId(places, "document/body/tbl[9]")).toBeUndefined();
+  });
+});
+
+describe("findPlaceId", () => {
+  it("finds only a place that holds that one path - a To-be section holding the same block is not a jump place", () => {
+    const places = [place(2, "document/body/p[3]", "document/body/p[4]"), place(-5, "document/body/p[4]")];
+
+    expect(findPlaceId(places, "document/body/p[4]")).toBe(-5);
+    expect(findPlaceId(places, "document/body/p[3]")).toBeUndefined();
+  });
+});
+
+describe("plantPlaceMarks for a table place", () => {
+  it("marks the first paragraph of the table and paints the whole table", () => {
+    const table = `<w:tbl><w:tr><w:tc>${para("cell one")}</w:tc><w:tc>${para("cell two")}</w:tc></w:tr></w:tbl>`;
+    const result = plantPlaceMarks({ document: docXml(para("before") + table) }, [place(-1, "document/body/tbl[1]")]);
+
+    const [mark] = result.marks.get(-1) ?? [];
+    expect(mark).toMatchObject({ paint: "table", exact: true });
+    expect(readMarkedText(result.parts.document, mark.id)).toEqual(["cell one"]);
   });
 });

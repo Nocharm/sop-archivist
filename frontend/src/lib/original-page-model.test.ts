@@ -126,6 +126,12 @@ describe("pickFollowTarget", () => {
     expect(isFollowMissed(target)).toBe(false);
   });
 
+  it("carries the jump count so pressing the same figure again goes back to it", () => {
+    // 그림 · 표 줄 짚기(사용자 요청 2026-12-06) - 같은 자리여도 수가 바뀌면 따라가기가 다시 굴린다
+    expect(pickFollowTarget({ renderedDocId: 5, docId: 5, pickedIds: [1], leadId: 3, nonce: 2, marks })).toEqual({ marks: [mark("sopa_0")], soft: [], lead: [mark("sopa_1")], nonce: 2 });
+    expect(pickFollowTarget({ renderedDocId: 5, docId: 5, pickedIds: [1], leadId: 3, marks })).not.toHaveProperty("nonce");
+  });
+
   it("says a lead without a place in this original was not found, even with nothing to paint", () => {
     const target = pickFollowTarget({ renderedDocId: 5, docId: 5, pickedIds: [], softIds: [99], leadId: 99, marks });
     expect(target).toEqual({ marks: [], soft: [], lead: [] });

@@ -231,6 +231,7 @@ beforeEach(() => {
     document_id: 50,
     places: [{ node_id: 2, xml_paths: ["document/body/tbl[2]/tr[4]/tc[1]", "document/body/tbl[2]/tr[5]/tc[1]"] }, { node_id: 4, xml_paths: ["document/body/tbl[3]/tr[3]/tc[1]"] }],
     numbers: [{ xml_path: "document/body/tbl[2]/tr[4]/tc[1]", number: "2.1." }],
+    line_paths: [],
   });
   api.saveMappings.mockImplementation(async (_bundleId: number, body: { revision: number; ops: MappingOp[] }) => answer(body.revision, body.ops));
   clearBundleStore();

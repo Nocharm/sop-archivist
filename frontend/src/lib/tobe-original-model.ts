@@ -19,7 +19,9 @@ export function readTobeOriginalPlaces(response: TobePlaces): TobeOriginalPlaces
   const numberId = (index: number) => -(index + 1);
   const numbered = response.numbers.map((row, index): OriginalPlace => ({ id: numberId(index), paths: [row.xml_path] }));
   const sections = response.places.filter((place) => place.xml_paths.length > 0).map((place): OriginalPlace => ({ id: place.node_id, paths: place.xml_paths }));
-  return { places: [...numbered, ...sections], numbers: new Map(response.numbers.map((row, index) => [numberId(index), row.number])) };
+  // 그림 · 표 줄의 자리(사용자 요청 2026-12-06) - 번호 자리 뒤의 음수 id, 마디 뒤에 둔다(번호는 앞 자리부터 짝짓는다). 짚기는 경로로 찾는다(original-place-model findPlaceId)
+  const lines = response.line_paths.map((path, index): OriginalPlace => ({ id: numberId(response.numbers.length + index), paths: [path] }));
+  return { places: [...numbered, ...sections, ...lines], numbers: new Map(response.numbers.map((row, index) => [numberId(index), row.number])) };
 }
 
 /** To-be 판이 칠하고 굴릴 마디 - 모두 짚은 섹션(target)의 문서 안 마디다 */
@@ -31,6 +33,8 @@ export interface TobePaint {
   strongIds: number[];
   /** 옅게 - 가리킨 추천 · 나무에서 고른 마디(보낸 곳이면 진한 쪽만) */
   softIds: number[];
+  /** 그림 · 표 줄을 눌러 짚은 자리(lib/preview-jump-model applyTobeJump) - 있으면 leadId 대신 그 자리로 간다 */
+  jump?: { path: string; seq: number };
 }
 
 /** pickedNodeId는 지금 고름의 것일 때만 넘긴다(readTobePreviewTarget과 같다). 짚은 섹션이 없거나 나무에 없으면 null */
