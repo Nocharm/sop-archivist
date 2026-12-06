@@ -26,7 +26,7 @@ from app.sop.membership import ensure_active_account, ensure_known_roles, resolv
 from app.sop.models import Block, Bundle, Document, Extraction, TobeEdit, TobeLine, TobeNode
 from app.sop.tobe_live import select_live_nodes
 from app.sop.tobe_places import PlaceBlock, PlaceLine, PlaceNode, build_node_places, read_block_numbers, read_place_titles
-from app.sop.tobe_structure import find_line_edges, map_previous_sections
+from app.sop.tobe_structure import PromoteBlock, find_line_edges, map_previous_sections, map_promote_blocks
 from app.sop.tobe_tree import KIND_FIGURE, TreeDraft, build_section_text, format_node_label, list_section_nodes
 
 logger = logging.getLogger(__name__)
@@ -89,6 +89,10 @@ class TobeLineOut(BaseModel):
     # 섹션 경계에 닿았나(tobe_structure.find_line_edges) — first는 앞 섹션으로, last는 뒤 섹션으로 보낼 수 있다. 그 언어에서 섹션의
     # 마지막 남은 줄은 null(보내면 섹션이 빈다)
     edge: Literal["first", "last"] | None = None
+    # 이 줄에서 새 섹션을 시작할 수 있나(tobe_structure.map_promote_blocks — promote 검사와 같은 함수). 못 하면 promote_reason에 까닭
+    # (section · nested · first_line · too_deep — 거절 코드 tobe_promote_not_allowed의 reason). 번호 꼴은 보내 봐야 안다
+    can_promote: bool = False
+    promote_reason: PromoteBlock | None = None
 
 
 class TobeLinesOut(BaseModel):
@@ -287,20 +291,22 @@ async def load_node_lines(session: AsyncSession, node: TobeNode, bundle: Bundle,
     """그 마디의 글(build_section_text) — 출력 언어 줄, 하나도 없으면 다른 언어 줄(lang_fallback). all_langs면 두 언어를 문서 차례로."""
     output_lang = bundle.output_lang
     rows = await session.execute(
-        select_live_nodes(TobeNode.id, TobeNode.parent_id, TobeNode.is_section, TobeNode.level, TobeNode.order_index)
+        select_live_nodes(TobeNode.id, TobeNode.parent_id, TobeNode.is_section, TobeNode.level, TobeNode.order_index, TobeNode.path)
         .where(TobeNode.document_id == node.document_id)
     )
     below: dict[int, list[_NodeRef]] = {}
     refs: dict[int, _NodeRef] = {}
-    for node_id, parent_id, is_section, level, order_index in rows:
-        refs[node_id] = _NodeRef(node_id, is_section, parent_id, level, order_index)
+    for node_id, parent_id, is_section, level, order_index, path in rows:
+        refs[node_id] = _NodeRef(node_id, is_section, parent_id, level, order_index, path)
         below.setdefault(parent_id, []).append(refs[node_id])
-    # 경계 판정은 문서 전체의 줄 차례로 한다(tobe_structure.find_line_edges) — 글 없이 id · 마디 · 언어 · 차례만 읽는다
-    edges = find_line_edges(refs, await session.execute(
+    # 경계 · 새 섹션 판정은 문서 전체의 줄 차례로 한다(tobe_structure.find_line_edges · map_promote_blocks) — 글 없이 id · 마디 · 언어 · 차례만 읽는다
+    order = list(await session.execute(
         select(TobeLine.id, TobeLine.node_id, TobeLine.lang, TobeLine.order_index)
         .join(TobeNode, TobeNode.id == TobeLine.node_id)
         .where(TobeNode.document_id == node.document_id)
     ))
+    edges = find_line_edges(refs, order)
+    promote_blocks = map_promote_blocks(refs, order)
     # 다른 섹션으로 내려가지 않는 범위의 마디만 줄을 읽는다
     scope = list_section_nodes(refs[node.id], lambda ref: below.get(ref.id, ()))
     lines_by_node: dict[int, list[TobeLine]] = {}
@@ -323,6 +329,7 @@ async def load_node_lines(session: AsyncSession, node: TobeNode, bundle: Bundle,
             TobeLineOut(
                 id=line.id, node_id=line.node_id, lang=line.lang, kind=line.kind, text=line.text,
                 icon_tokens=name_tokens(line.icon_tokens or (), names), edge=edges.get(line.id),
+                can_promote=line.id not in promote_blocks, promote_reason=promote_blocks.get(line.id),
             )
             for line in lines
         ],
@@ -377,6 +384,7 @@ class _NodeRef:
     parent_id: int | None
     level: str
     order_index: int
+    path: str
 
 
 # --- 마디 경로의 접근 ---

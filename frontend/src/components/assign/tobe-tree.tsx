@@ -9,7 +9,7 @@
 "use client";
 
 import { ListTree, MoreHorizontal, PencilLine, Search } from "lucide-react";
-import { Fragment, memo, useMemo, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { Fragment, memo, useMemo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import { HoverEdge } from "@/components/assign/hover-edge";
 import { IconText } from "@/components/assign/icon-chip";
@@ -28,7 +28,7 @@ import type { NodeInfo, TobeRow } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
 import { readLineLimit } from "@/lib/lines-open";
 import { buildTobeRowIndex, getAnchorKey, type TobeLinkView } from "@/lib/link-lines";
-import { getEditOpKey, isSectionFirstLine, type TobeEditSubject } from "@/lib/tobe-edit-model";
+import { getEditOpKey, type TobeEditSubject } from "@/lib/tobe-edit-model";
 import type { FilterTone } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
 import { useLoaded } from "@/lib/use-loaded";
@@ -92,11 +92,19 @@ interface OpenMenu {
   anchor: HTMLElement;
 }
 
-/** 메뉴의 열쇠 - testid · 다시 열 때 새로 그린다 */
+/** 메뉴의 열쇠 - testid · 다시 열 때 새로 그린다 · 연 ⋯의 aria-expanded */
 function readMenuId(subject: TobeEditSubject): string {
   if (subject.kind === "node") return `node-${subject.node.id}`;
   if (subject.kind === "line") return `line-${subject.line.id}`;
   return `document-${subject.document.id}`;
+}
+
+/** 연 메뉴가 그 섹션 줄(과 펼친 글)의 것이면 메뉴 열쇠 - 줄(memo)에는 제 것만 내려 메뉴를 열고 닫을 때 그 줄만 다시 그린다 */
+function readNodeMenuId(menu: OpenMenu | null, nodeId: number): string | null {
+  if (menu === null) return null;
+  const { subject } = menu;
+  const owner = subject.kind === "node" ? subject.node.id : subject.kind === "line" ? subject.nodeId : null;
+  return owner === nodeId ? readMenuId(subject) : null;
 }
 
 /** 줄 끝 ⋯를 눌렀다 · 줄에서 오른쪽 클릭했다 - 고르기 · 접기로 번지지 않는다 */
@@ -119,6 +127,7 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
   const tip = useDelegatedTip();
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const canEdit = renderEditItems !== undefined;
+  const openMenu = canEdit ? menu : null;
   const findNodeIndex = (nodeId: number | null) => (nodeId === null ? -1 : rows.findIndex((row) => row.type === "node" && row.info.node.id === nodeId));
   const pickedIndex = Math.max(findNodeIndex(pickedNodeId), findNodeIndex(pointedNodeId));
   const focusIndex = focusDocumentId === null ? -1 : rows.findIndex((row) => row.type === "document" && row.document.id === focusDocumentId);
@@ -155,7 +164,7 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
           row.type === "document" ? (
             <Fragment key={`d${row.document.id}`}>
               {index > 0 && <TreeGap />}
-              <TobeDocumentRow document={row.document} isOpen={row.isOpen} nMatches={row.nMatches} isEmpty={row.isEmpty === true} isLinked={linked.has(`d${row.document.id}`)} canEdit={canEdit} t={t} onToggle={onToggleDocument} onMenu={setMenu} />
+              <TobeDocumentRow document={row.document} isOpen={row.isOpen} nMatches={row.nMatches} isEmpty={row.isEmpty === true} isLinked={linked.has(`d${row.document.id}`)} canEdit={canEdit} isMenuOpen={openMenu !== null && readMenuId(openMenu.subject) === `document-${row.document.id}`} t={t} onToggle={onToggleDocument} onMenu={setMenu} />
             </Fragment>
           ) : row.type === "gap" ? (
             <TreeSkip key={`g${row.ids[0]}`} depth={row.depth} count={row.ids.length} isLinked={linked.has(`g${row.ids[0]}`)} testId={`assign-tobe-gap-${row.ids[0]}`} onOpen={() => onOpenGap?.(row.ids[0])} />
@@ -185,6 +194,7 @@ export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, c
               onToggle={onToggleNode}
               onFold={onFoldNode}
               canEdit={canEdit}
+              openMenuId={readNodeMenuId(openMenu, row.info.node.id)}
               onMenu={setMenu}
             />
           ),
@@ -217,8 +227,9 @@ function TobeEditMenu({ menu, label, onClose, children }: { menu: OpenMenu; labe
   );
 }
 
-/** 줄 끝 ⋯ - 줄에 올리거나 포커스일 때만 보인다(.tree-menu · .asg-more) */
-function MoreButton({ className, label, testId, onOpen }: { className: string; label: string; testId: string; onOpen: (event: MouseEvent<HTMLElement>) => void }) {
+/** 줄 끝 ⋯ - 줄에 올리거나 포커스일 때만 보인다(.tree-menu · .asg-more, 연 동안은 aria-expanded로 늘). 글쇠는 기본 단추 그대로(As-is ⋯와 같다) -
+ * 키보드로 간 ⋯의 Enter · Space는 메뉴를 열고, 마우스로 누른 뒤 포커스만 남은 ⋯에서는 화면의 글쇠(Enter 보내기 · J/K · Space 시트)다 */
+function MoreButton({ className, label, testId, isExpanded, onOpen }: { className: string; label: string; testId: string; isExpanded: boolean; onOpen: (event: MouseEvent<HTMLElement>) => void }) {
   return (
     <button
       type="button"
@@ -227,10 +238,10 @@ function MoreButton({ className, label, testId, onOpen }: { className: string; l
       data-tip={label}
       aria-label={label}
       aria-haspopup="menu"
+      aria-expanded={isExpanded}
       data-testid={testId}
       onClick={onOpen}
       onDoubleClick={(event) => event.stopPropagation()}
-      onKeyDown={(event) => event.stopPropagation()}
     >
       <MoreHorizontal size={14} strokeWidth={1.5} aria-hidden />
     </button>
@@ -243,7 +254,8 @@ function openFromRow(event: MouseEvent<HTMLElement>, subject: TobeEditSubject, o
   if (anchor) openFrom(event, subject, onMenu, anchor);
 }
 
-/** nMatches - 찾는 동안 이 문서에서 맞은 섹션 수(0이면 머리를 흐린다). 머리 전체가 접기 단추이고(role=button - 안에 ⋯ 단추가 있어 button으로 두지 못한다), ⋯는 구조 고침 되돌리기 */
+/** nMatches - 찾는 동안 이 문서에서 맞은 섹션 수(0이면 머리를 흐린다). 머리 전체가 접기 단추이고(TreeDocHead button - 기본 단추라 Enter · Space는
+ * 배정 화면의 규칙을 따른다), ⋯(구조 고침 되돌리기)는 그 단추의 형제다 */
 const TobeDocumentRow = memo(function TobeDocumentRow({
   document,
   isOpen,
@@ -251,6 +263,7 @@ const TobeDocumentRow = memo(function TobeDocumentRow({
   isEmpty,
   isLinked,
   canEdit,
+  isMenuOpen,
   t,
   onToggle,
   onMenu,
@@ -261,6 +274,7 @@ const TobeDocumentRow = memo(function TobeDocumentRow({
   isEmpty: boolean;
   isLinked: boolean;
   canEdit: boolean;
+  isMenuOpen: boolean;
   t: TFunc;
   onToggle: (documentId: number) => void;
   onMenu: (menu: OpenMenu) => void;
@@ -268,21 +282,10 @@ const TobeDocumentRow = memo(function TobeDocumentRow({
   const subject: TobeEditSubject = { kind: "document", document };
   return (
     <TreeDocHead
-      role="button"
-      tabIndex={0}
-      aria-expanded={isOpen}
-      data-testid={`assign-tobe-doc-${document.id}`}
+      button={{ "aria-expanded": isOpen, "data-testid": `assign-tobe-doc-${document.id}`, onClick: () => onToggle(document.id) }}
       data-faded={nMatches === 0 ? "" : undefined}
       data-empty={isEmpty ? "" : undefined}
       data-linked={isLinked ? "" : undefined}
-      onClick={() => onToggle(document.id)}
-      onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
-        if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
-        // 화면 글쇠(Enter 보내기 · Space 시트)로 번지지 않게 - 키보드로 간 접기 단추의 것이다
-        event.preventDefault();
-        event.stopPropagation();
-        onToggle(document.id);
-      }}
       onContextMenu={canEdit ? (event) => openFromRow(event, subject, onMenu) : undefined}
       toggle={<TreeChevron isOpen={isOpen} />}
       number={document.doc_no || t("assign.asis.noNumber")}
@@ -297,7 +300,7 @@ const TobeDocumentRow = memo(function TobeDocumentRow({
           <span className="tree-typ">{document.kind}</span>
         </>
       }
-      more={canEdit && <MoreButton className="asg-more" label={t("assign.menu.document")} testId={`assign-tobe-doc-${document.id}-menu`} onOpen={(event) => openFrom(event, subject, onMenu)} />}
+      more={canEdit && !isEmpty && <MoreButton className="asg-more" label={t("assign.menu.document")} testId={`assign-tobe-doc-${document.id}-menu`} isExpanded={isMenuOpen} onOpen={(event) => openFrom(event, subject, onMenu)} />}
     />
   );
 });
@@ -337,10 +340,12 @@ interface NodeRowProps {
   onFold: (nodeId: number) => void;
   /** 구조 고침 메뉴를 쓸 수 있다 - 섹션 줄과 펼친 글 줄 끝에 ⋯ */
   canEdit: boolean;
+  /** 이 섹션 줄이나 그 글 줄의 메뉴가 열려 있으면 그 열쇠(readMenuId) - 연 ⋯의 aria-expanded */
+  openMenuId: string | null;
   onMenu: (menu: OpenMenu) => void;
 }
 
-const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, search, matchKind, isPicked, isAncestorOfPicked, isPointed, isOff, followKey, suggestRank, isOpen, lineLimit, onShowAllLines, isFolded, t, onPick, onToggle, onFold, canEdit, onMenu }: NodeRowProps) {
+const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, search, matchKind, isPicked, isAncestorOfPicked, isPointed, isOff, followKey, suggestRank, isOpen, lineLimit, onShowAllLines, isFolded, t, onPick, onToggle, onFold, canEdit, openMenuId, onMenu }: NodeRowProps) {
   const { node, depth } = info;
   const marks = search === null || matchKind === null ? null : markSearchFields([node.label, node.title], search, matchKind);
   const subject: TobeEditSubject = { kind: "node", document: info.document, node };
@@ -407,10 +412,10 @@ const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, searc
             </span>
           </>
         }
-        more={canEdit && <MoreButton className="tree-menu" label={t("assign.tobeEdit.nodeMenu")} testId={`assign-node-${node.id}-menu`} onOpen={(event) => openFrom(event, subject, onMenu)} />}
+        more={canEdit && <MoreButton className="tree-menu" label={t("assign.tobeEdit.nodeMenu")} testId={`assign-node-${node.id}-menu`} isExpanded={openMenuId === `node-${node.id}`} onOpen={(event) => openFrom(event, subject, onMenu)} />}
       />
       {isOpen && (
-        <NodeLines nodeId={node.id} document={info.document} depth={depth} limit={lineLimit} canEdit={canEdit} t={t} onShowAll={onShowAllLines} onMenu={onMenu} />
+        <NodeLines nodeId={node.id} document={info.document} depth={depth} limit={lineLimit} canEdit={canEdit} openMenuId={openMenuId} t={t} onShowAll={onShowAllLines} onMenu={onMenu} />
       )}
     </>
   );
@@ -422,14 +427,15 @@ interface NodeLinesProps {
   depth: number;
   limit: number | null;
   canEdit: boolean;
+  openMenuId: string | null;
   t: TFunc;
   onShowAll: (nodeId: number) => void;
   onMenu: (menu: OpenMenu) => void;
 }
 
 /** 섹션의 글(읽기 전용) - 펼칠 때 받고, 그 문서의 구조가 고쳐지면(마지막 고침 id가 바뀌면) 다시 받는다. limit이 있으면(저절로 연 섹션) 앞 줄만과 "+ n more".
- * 줄 끝 ⋯는 구조 고침(새 섹션 · 앞뒤 섹션으로) - 무엇이 켜지는지는 서버가 보낸 줄의 경계(edge)와 글 차례가 정한다 */
-function NodeLines({ nodeId, document, depth, limit, canEdit, t, onShowAll, onMenu }: NodeLinesProps) {
+ * 줄 끝 ⋯는 구조 고침(새 섹션 · 앞뒤 섹션으로) - 무엇이 켜지는지는 서버가 보낸 줄의 경계(edge)와 새 섹션 가능(can_promote)이 정한다 */
+function NodeLines({ nodeId, document, depth, limit, canEdit, openMenuId, t, onShowAll, onMenu }: NodeLinesProps) {
   const loaded = useLoaded((signal) => getTobeNodeLines(nodeId, signal), `${nodeId}:${document.last_edit?.id ?? 0}`);
   const indent = { "--d": depth } as CSSProperties;
   if (loaded.data === null) {
@@ -440,19 +446,18 @@ function NodeLines({ nodeId, document, depth, limit, canEdit, t, onShowAll, onMe
       </div>
     );
   }
-  const all = loaded.data.lines;
-  const lines = all.filter((line) => line.text !== "");
+  const lines = loaded.data.lines.filter((line) => line.text !== "");
   const shown = limit === null ? lines : lines.slice(0, limit);
   return (
     <div className="asg-node-lines" style={indent} data-tree-block data-testid={`assign-node-${nodeId}-lines`}>
       {lines.length === 0 ? <p className="text-ink-3">{t("assign.tobe.noText")}</p> : shown.map((line) => {
-            const subject: TobeEditSubject = { kind: "line", document, nodeId, line, isFirst: isSectionFirstLine(all, line.id) };
+            const subject: TobeEditSubject = { kind: "line", document, nodeId, line };
             return (
               <div key={line.id} className="asg-tline" data-testid={`assign-tobe-line-${line.id}`} onContextMenu={canEdit ? (event) => openFromRow(event, subject, onMenu) : undefined}>
                 <span className="asg-tline-text">
                   <IconText text={line.text} tokens={line.icon_tokens} documentId={document.id} />
                 </span>
-                {canEdit && <MoreButton className="asg-more" label={t("assign.tobeEdit.lineMenu")} testId={`assign-tobe-line-${line.id}-menu`} onOpen={(event) => openFrom(event, subject, onMenu)} />}
+                {canEdit && <MoreButton className="asg-more" label={t("assign.tobeEdit.lineMenu")} testId={`assign-tobe-line-${line.id}-menu`} isExpanded={openMenuId === `line-${line.id}`} onOpen={(event) => openFrom(event, subject, onMenu)} />}
               </div>
             );
           })}

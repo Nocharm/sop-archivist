@@ -1,5 +1,6 @@
 // 배정 화면의 To-be 구조 고침을 jsdom에 그려 가짜 API로 본다 - 메뉴 항목이 서버 값(can_demote · edge · 글 차례)으로 켜지고, 새 섹션 시작 → 나무 · "고침" 표시,
 // 매핑이 옮겨지는 합치기의 확인 창 → confirm으로 다시, 문서 머리의 되돌리기(남의 고침이면 까닭), 서버가 번호를 받지 않으면 번호 창을 다시, Ctrl+Z는 구조 고침을 되돌리지 않는다.
+// 글쇠: 마우스로 연 ⋯ · 누른 문서 머리에 포커스만 남으면 글쇠는 화면(Enter 보내기 · Space 시트)의 것이고, 나무에서 사라진 섹션은 고른 섹션에서 빠진다.
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,6 +25,9 @@ const api = vi.hoisted(() => ({
   getRecommendations: vi.fn(),
 }));
 const editApi = vi.hoisted(() => ({ postTobeEdit: vi.fn(), undoTobeEdit: vi.fn() }));
+// jsdom은 :focus-visible의 키보드 판단을 하지 않는다 - 키보드로 간 초점인지는 여기서 정한다(기본은 마우스로 누른 뒤 남은 포커스)
+const keyboard = vi.hoisted(() => ({ on: false }));
+vi.mock("@/lib/assign-keys", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/assign-keys")>()), hasKeyboardFocus: () => keyboard.on }));
 vi.mock("@/lib/api-assign", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-assign")>()), ...api }));
 vi.mock("@/lib/api-tobe-edit", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-tobe-edit")>()), ...editApi }));
 vi.mock("@/lib/api-bundles", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-bundles")>()), getBundle: vi.fn(() => new Promise(() => {})) }));
@@ -40,8 +44,10 @@ const node = (id: number, label: string, extra: Partial<TobeNode> = {}): TobeNod
 });
 const mark = (id: number, op: TobeEditMark["op"], actor = "qa.member"): TobeEditMark => ({ id, actor, at: "2026-12-06T10:30:00+09:00", op });
 const DOC: TobeDocument = { id: 50, doc_no: "SOP-QA-0101", version: "1.0", title: "Weighing", kind: "SOP", nodes: [node(2, "1"), node(3, "2", { can_demote: true }), node(4, "3", { can_demote: true })], last_edit: null };
-const tline = (id: number, edge: TobeLine["edge"]): TobeLine => ({ id, node_id: 3, lang: "en", kind: "sentence", text: `SYNTHETIC line ${id}`, icon_tokens: [], edge });
-const LINES = [tline(301, "first"), tline(302, null), tline(303, "last")];
+const tline = (id: number, edge: TobeLine["edge"], canPromote = true): TobeLine => ({
+  id, node_id: 3, lang: "en", kind: "sentence", text: `SYNTHETIC line ${id}`, icon_tokens: [], edge, can_promote: canPromote, promote_reason: canPromote ? null : "first_line",
+});
+const LINES = [tline(301, "first", false), tline(302, null), tline(303, "last")];
 const stateOf = (id: number): GroupState => ({ id, document_id: 1, state: "unassigned", targets: [], line_targets: null });
 const mappings = (revision: number): Mappings => ({
   revision, rows: [], documents: [{ id: 1, targets: [] }], groups: [stateOf(101)], axis_undecided_asis: 0, unnamed_icons: 0, progress: { groups: 1, assigned: 0, split: 0, partial: 0, unassigned: 1 },
@@ -73,6 +79,12 @@ async function openLineMenu(lineId: number) {
   await click(`assign-tobe-line-${lineId}-menu`);
 }
 const isOff = (testId: string) => find(testId)?.getAttribute("aria-disabled") === "true";
+/** 그 요소에서 글쇠를 누른다 - 화면(창의 글쇠 처리)이나 시트가 받았으면 기본 동작을 막는다 */
+async function pressOn(testId: string, code: string, key: string): Promise<KeyboardEvent> {
+  const event = new KeyboardEvent("keydown", { key, code, bubbles: true, cancelable: true });
+  await act(async () => find(testId)?.dispatchEvent(event));
+  return event;
+}
 
 async function mount() {
   await act(async () => {
@@ -84,6 +96,7 @@ async function mount() {
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   Element.prototype.scrollIntoView = vi.fn();
+  keyboard.on = false;
   for (const mock of [...Object.values(api), ...Object.values(editApi)]) mock.mockReset();
   api.getBundleAsis.mockResolvedValue({ documents: [ASIS] });
   api.getBundleTobe.mockResolvedValue({ documents: [DOC] });
@@ -121,6 +134,7 @@ describe("To-be structure fix on the assign board", () => {
     await openLineMenu(301);
     expect(find("assign-tobe-menu-line-301")).not.toBeNull();
     expect([isOff("assign-tobe-edit-promote"), isOff("assign-tobe-edit-move-prev"), isOff("assign-tobe-edit-move-next")]).toEqual([true, false, true]);
+    expect(find("assign-tobe-edit-promote")?.dataset.tip).toBe("A section's first line cannot start a new section. The section would be left empty."); // 서버 can_promote의 까닭
     await press("Escape", "Escape");
     await openLineMenu(302);
     expect([isOff("assign-tobe-edit-promote"), isOff("assign-tobe-edit-move-prev"), isOff("assign-tobe-edit-move-next")]).toEqual([false, true, true]);
@@ -244,8 +258,8 @@ describe("To-be structure fix on the assign board", () => {
     await act(async () => find("assign-tobe-label-confirm")?.click());
     await flush();
     expect(editCalls()[0]).toEqual({ document_id: 50, op: "promote", line_ids: [302], revision: 5, base_edit_id: null }); // 비우면 서버가 줄 앞 번호를 읽는다
-    expect(find("assign-tobe-label-error")?.textContent).toBe("Enter a number in the form this level uses (for example Chapter 3, 2.2 or 6.1.3).");
-    expect(listToasts().some((toast) => toast.text.startsWith("Enter a number in the form"))).toBe(false); // 알림 대신 창
+    expect(find("assign-tobe-label-error")?.textContent).toBe("No number was found at the start of the line. Enter the number of the new section."); // 세부 문구 rule.tobe_label_invalid.missing
+    expect(listToasts().some((toast) => toast.text.startsWith("No number was found"))).toBe(false); // 알림 대신 창
     await type("assign-tobe-label-input", "2.9");
     await act(async () => find("assign-tobe-label-confirm")?.click());
     await flush();
@@ -255,5 +269,75 @@ describe("To-be structure fix on the assign board", () => {
     await flush();
     expect(editApi.undoTobeEdit).not.toHaveBeenCalled(); // Ctrl+Z는 매핑 · As-is 손질만
     expect(api.undoMappings).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("keys and picks around the structure fix", () => {
+  it("a mouse-opened ⋯ says it is expanded, and once closed its leftover focus hands keys to the board", async () => {
+    await mount();
+    expect(find("assign-node-3-menu")?.getAttribute("aria-expanded")).toBe("false");
+    await click("assign-node-3-menu");
+    expect(find("assign-node-3-menu")?.getAttribute("aria-expanded")).toBe("true");
+    await press("Escape", "Escape");
+    expect(find("assign-node-3-menu")?.getAttribute("aria-expanded")).toBe("false");
+    await click("assign-tobe-doc-50-menu");
+    expect(find("assign-tobe-doc-50-menu")?.getAttribute("aria-expanded")).toBe("true");
+    await press("Escape", "Escape");
+
+    // 메뉴가 닫혀 있으면 J(커서) · Enter(보내기)는 화면의 것 - ⋯가 삼키지 않는다
+    expect((await pressOn("assign-node-3-menu", "KeyJ", "j")).defaultPrevented).toBe(true);
+    expect((await pressOn("assign-node-3-menu", "Enter", "Enter")).defaultPrevented).toBe(true);
+    expect(find(`assign-tobe-menu-node-3`)).toBeNull(); // 메뉴를 다시 열지 않았다
+  });
+
+  it("the document head is a button with its ⋯ beside it - a mouse-pressed head leaves Enter to the board and Space to the sheet", async () => {
+    await mount();
+    const head = find("assign-tobe-doc-50");
+    expect(head?.tagName).toBe("BUTTON");
+    expect(head?.querySelector("button")).toBeNull(); // 단추 안에 단추를 두지 않는다
+    expect(head?.parentElement?.querySelector('[data-testid="assign-tobe-doc-50-menu"]')).not.toBeNull();
+    expect(head?.getAttribute("aria-expanded")).toBe("true");
+
+    expect((await pressOn("assign-tobe-doc-50", "Enter", "Enter")).defaultPrevented).toBe(true); // 화면의 보내기
+    expect(find("assign-tobe-doc-50")?.getAttribute("aria-expanded")).toBe("true"); // 접지 않았다
+    keyboard.on = true; // 키보드로 간 머리에서는 그 단추의 것 - 화면은 손대지 않고 브라우저가 단추를 누른다
+    expect((await pressOn("assign-tobe-doc-50", "Enter", "Enter")).defaultPrevented).toBe(false);
+    keyboard.on = false;
+    expect((await pressOn("assign-tobe-doc-50", "Space", " ")).defaultPrevented).toBe(true); // 시트의 Space
+    expect(find("assign-tobe-doc-50")?.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("a section gone from the received tree stops being the picked one, and a send refused for a merged section reads the tree again", async () => {
+    await mount();
+    const refused = new ApiError(422, "target_node_merged");
+    refused.rule = { code: "target_node_merged", node_ids: [4] };
+    api.saveMappings.mockRejectedValueOnce(refused);
+    api.getBundleTobe.mockResolvedValue({ documents: [{ ...DOC, nodes: [DOC.nodes[0], DOC.nodes[1]] }] }); // 남이 4를 3에 합쳤다
+    await click("assign-group-101");
+    await click("assign-node-4");
+    await click("assign-do-assign");
+    await flush();
+
+    expect(api.saveMappings).toHaveBeenCalledTimes(1);
+    expect(listToasts().some((toast) => toast.text === "That section was merged into the section before it. The latest To-be tree is loaded.")).toBe(true);
+    expect(api.getBundleTobe).toHaveBeenCalledTimes(2); // 문구대로 최신 나무를 다시 읽었다
+    expect(find("assign-node-4")).toBeNull();
+    await click("assign-group-101");
+    await press("Enter", "Enter");
+    await flush();
+    expect(api.saveMappings).toHaveBeenCalledTimes(1); // 사라진 섹션으로 다시 보내지 않는다
+
+    // 내가 합쳐 숨긴 섹션도 고른 섹션에서 빠진다
+    await click("assign-node-3");
+    editApi.postTobeEdit.mockResolvedValueOnce(applied(6, { ...DOC, last_edit: mark(12, "demote"), nodes: [node(2, "1", { edited: mark(12, "demote") })] }));
+    api.getBundleMappings.mockResolvedValue(mappings(6));
+    await click("assign-node-3-menu");
+    await click("assign-tobe-edit-demote");
+    await flush();
+    expect(find("assign-node-3")).toBeNull();
+    await click("assign-group-101");
+    await press("Enter", "Enter");
+    await flush();
+    expect(api.saveMappings).toHaveBeenCalledTimes(1);
   });
 });

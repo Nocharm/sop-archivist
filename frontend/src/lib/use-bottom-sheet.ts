@@ -20,7 +20,7 @@ function isLayerOpen(): boolean {
 function acceptSheetKey(event: KeyboardEvent, isSpace: boolean): boolean {
   if (isTypingTarget(event.target) || isLayerOpen()) return false;
   if (!isSpace) return true;
-  const control = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("button, a, [role=button], [role=combobox]") : null;
+  const control = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("button, a, [role=combobox]") : null;
   if (control !== null && hasKeyboardFocus(control)) return false;
   control?.blur();
   return true;

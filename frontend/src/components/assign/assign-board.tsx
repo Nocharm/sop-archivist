@@ -140,6 +140,8 @@ import { NO_LINES_OPEN, closeLinesByPerson, isLinesOpen, listOpenLines, openLine
 
 const NO_CANDIDATES: readonly RecommendCandidate[] = [];
 const NO_IDS: ReadonlySet<number> = new Set();
+// 화면의 To-be 나무가 낡아 거절된 보내기(합쳐 숨긴 섹션 · 묶음에 없는 섹션) - 최신 나무를 다시 읽는다(문구 "최신 To-be 나무를 불러왔습니다")
+const STALE_TARGET_CODES: ReadonlySet<string> = new Set(["target_node_merged", "target_node_not_in_bundle"]);
 // 접힌 곳 안이어도 남는 As-is 줄 - 커서 묶음(planAsisRows keep). 접는 움직임이 이 줄은 닫지 않는다
 const ASIS_KEPT_ROW = ".tree-row[data-cursor]";
 
@@ -284,9 +286,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       // 새 섹션 번호를 받지 않았으면 알림 대신 번호 창을 까닭과 함께 다시 연다(줄의 다른 명령은 그대로 이어 간다)
       if (tobeEdit.handleRefused(error, command)) return;
       showToast(humanizeApiError(error, t), "error");
-      // 되돌리기 거절 · 지워진 대상처럼 화면이 낡았을 수 있는 거절(409 · 404)은 다시 읽어 맞춘다. 줄이 이 읽기를 기다린다 -
+      // 되돌리기 거절 · 지워진 대상처럼 화면이 낡았을 수 있는 거절(409 · 404, 낡은 To-be 섹션으로 보낸 422)은 다시 읽어 맞춘다. 줄이 이 읽기를 기다린다 -
       // 기다리지 않으면 뒤 명령의 응답을 넣은 다음에 이 읽기(그 저장 앞의 값)가 도착해 방금 보낸 칩을 미배정으로 덮는다
-      if (error instanceof ApiError && (error.status === 409 || error.status === 404)) await reload();
+      if (error instanceof ApiError && (error.status === 409 || error.status === 404 || (error.status === 422 && STALE_TARGET_CODES.has(error.rule?.code ?? "")))) await reload();
     },
   });
 
@@ -294,6 +296,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const entryById = useMemo(() => new Map(entries.map((entry) => [entry.group.id, entry])), [entries]);
   const asisShape = useMemo(() => buildAsisTreeShape(asis), [asis]);
   const nodeIndex = useMemo(() => buildNodeIndex(tobe), [tobe]);
+  // 고른 섹션이 받은 나무에 없으면(합쳐 숨김 · 새 섹션 되돌리기 · 남의 고침) 비운다 - Enter가 없는 섹션으로 보내 422를 되풀이하지 않게
+  if (pickedNodeId !== null && !nodeIndex.has(pickedNodeId)) setPickedNodeId(null);
   const tobeDocumentIds = useMemo(() => (tobeFilter.length === 0 ? null : new Set(tobeFilter.map(Number))), [tobeFilter]);
   // 찾기 줄 하나(D14)와 거름 보기(D15) - 띠의 상태 거름 · 찾는 글이 두 Tree의 줄 계획에 걸린다(lib/use-tree-search.ts)
   const search = useTreeSearch({ entries, states: view.groups, rows: view.rows, filter, tobe, nodeIndex, tobeDocumentIds });
@@ -684,7 +688,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     if (hit.id === "assign") {
       // Enter - 키보드로 간 단추(포커스 테두리가 보인다)에서는 그 단추의 것이다. 마우스로 누른 뒤 포커스만 남은 단추에서는 화면의 것이고,
       // 그 단추가 다시 눌리지 않게 포커스를 뗀다
-      const control = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("button, a, [role=button], [role=combobox]") : null;
+      const control = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("button, a, [role=combobox]") : null;
       if (control !== null && hasKeyboardFocus(control)) return;
       control?.blur();
     }

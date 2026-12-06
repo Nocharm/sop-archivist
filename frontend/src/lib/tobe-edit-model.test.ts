@@ -1,4 +1,4 @@
-// To-be 구조 고침의 메뉴 모델 - 항목이 켜지는지는 서버가 보낸 can_demote · edge와 글 차례만 읽는다(사본 없음), 고침 입력 · 확인 창의 수.
+// To-be 구조 고침의 메뉴 모델 - 항목이 켜지는지는 서버가 보낸 can_demote · edge · can_promote만 읽는다(사본 없음), 고침 입력 · 확인 창의 수.
 import { describe, expect, it } from "vitest";
 
 import type { TobeDocument, TobeLine, TobeNode } from "./api-assign";
@@ -9,7 +9,6 @@ import {
   buildPromoteInput,
   buildRelabelInput,
   countMovedSources,
-  isSectionFirstLine,
   readInitialTitle,
   readLineMenu,
   readMoveTarget,
@@ -21,7 +20,7 @@ import {
 const node = (extra: Partial<TobeNode> = {}): TobeNode => ({
   id: 3, parent_id: null, path: "2", level: "clause", label: "2", title: "Scope", title_fallback: false, is_section: true, n_lines: 3, head_text: "", ...extra,
 });
-const line = (id: number, edge: TobeLine["edge"] = null): TobeLine => ({ id, node_id: 3, lang: "en", kind: "sentence", text: `SYNTHETIC line ${id}`, icon_tokens: [], edge });
+const line = (id: number, edge: TobeLine["edge"] = null, can_promote = true): TobeLine => ({ id, node_id: 3, lang: "en", kind: "sentence", text: `SYNTHETIC line ${id}`, icon_tokens: [], edge, can_promote, promote_reason: can_promote ? null : "first_line" });
 const doc = (extra: Partial<TobeDocument> = {}): TobeDocument => ({ id: 50, doc_no: "SOP-QA-0101", version: "1.0", title: "Weighing", kind: "SOP", nodes: [node()], ...extra });
 const moved = (source_id: number, mode: TobeMovedMapping["mode"] = "moved", source_kind: TobeMovedMapping["source_kind"] = "group"): TobeMovedMapping => ({ source_kind, source_id, from_node_id: 3, to_node_id: 2, mode });
 
@@ -33,24 +32,22 @@ describe("menu states come from the server's values", () => {
     expect(readNodeMenu(node()).relabel.enabled).toBe(true);
   });
 
-  it("sending a line before or after follows its edge, a new section waits for a line past the first", () => {
-    const states = (edge: TobeLine["edge"], isFirst = false) => {
-      const menu = readLineMenu(line(1, edge), isFirst);
+  it("sending a line before or after follows its edge, a new section follows the server's can_promote with its reason", () => {
+    const states = (edge: TobeLine["edge"], canPromote = true) => {
+      const menu = readLineMenu(line(1, edge, canPromote));
       return [menu.promote.enabled, menu.movePrev.enabled, menu.moveNext.enabled];
     };
-    expect(states("first", true)).toEqual([false, true, false]);
+    expect(states("first", false)).toEqual([false, true, false]);
     expect(states("last")).toEqual([true, false, true]);
-    expect(states("both", true)).toEqual([false, true, true]);
     expect(states(null)).toEqual([true, false, false]);
-    expect(readLineMenu(line(1, null), false).movePrev.reason).toBe("assign.tobeEdit.movePrevOff");
-    expect(readLineMenu(line(1, null), true).promote.reason).toBe("assign.tobeEdit.promoteOff");
+    expect(readLineMenu(line(1, null)).movePrev.reason).toBe("assign.tobeEdit.movePrevOff");
+    expect(readLineMenu(line(1, null, false)).promote.reason).toBe("rule.tobe_promote_not_allowed.first_line");
+    expect(readLineMenu({ ...line(1, null, false), promote_reason: "nested" }).promote.reason).toBe("rule.tobe_promote_not_allowed.nested");
   });
 
-  it("the first line is the first one the server sent, figures included", () => {
-    const lines = [line(9), line(10), line(11)];
-    expect(isSectionFirstLine(lines, 9)).toBe(true);
-    expect(isSectionFirstLine(lines, 10)).toBe(false);
-    expect(isSectionFirstLine([], 9)).toBe(false);
+  it("a line sent without can_promote (an older server) cannot start a section, with the general reason", () => {
+    const old: TobeLine = { id: 9, node_id: 3, lang: "en", kind: "sentence", text: "SYNTHETIC line 9", icon_tokens: [] };
+    expect(readLineMenu(old).promote).toEqual({ enabled: false, reason: "rule.tobe_promote_not_allowed" });
   });
 
   it("undo is on once the document has a structure fix", () => {

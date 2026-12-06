@@ -1,6 +1,6 @@
 // To-be 구조 고침 도구(2026-12-06 명세 §5) - To-be Tree 메뉴(섹션 줄 · 펼친 글 줄 · 문서 머리의 ⋯)의 항목과 그 창들을 한데 묶는다.
 // 섹션: 번호 · 제목 고치기 · 앞 섹션에 합치기, 글 줄: 여기서 새 섹션 시작 · 앞(뒤) 섹션으로 보내기, 문서: 마지막 구조 고침 되돌리기.
-// 항목이 켜지는지는 서버가 보낸 can_demote · edge를 읽고(lib/tobe-edit-model.ts - 사본 없음), 고침은 배정 화면의 쓰기 줄에 서서 나간다
+// 항목이 켜지는지는 서버가 보낸 can_demote · edge · can_promote를 읽고(lib/tobe-edit-model.ts - 사본 없음), 고침은 배정 화면의 쓰기 줄에 서서 나간다
 // (tobe_edit · tobe_undo - lib/use-assign-queue.ts). 매핑이 옮겨진다는 답(applied: false)이 오면 확인 창을 띄워 confirm을 실어 다시 보낸다.
 "use client";
 
@@ -123,7 +123,7 @@ export function useTobeEdit({ nodeIndex, lang, enqueue }: TobeEditArgs): TobeEdi
       );
     }
     const { line } = subject;
-    const items = readLineMenu(line, subject.isFirst);
+    const items = readLineMenu(line);
     return (
       <>
         <div className="menu-label">{t("assign.tobeEdit.menu")}</div>

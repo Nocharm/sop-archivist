@@ -1,4 +1,4 @@
-// To-be 구조 고침의 화면 규칙 - 메뉴 항목이 켜지는지(서버가 보낸 can_demote · edge만 읽는다 - tobe_structure의 사본을 두지 않는다, G15),
+// To-be 구조 고침의 화면 규칙 - 메뉴 항목이 켜지는지(서버가 보낸 can_demote · edge · can_promote만 읽는다 - tobe_structure의 사본을 두지 않는다, G15),
 // 고침 입력 만들기, 확인 창의 수 · 받는 섹션, "고침" 표시의 글. 판정은 서버가 다시 한다 - 여기서 켠 항목도 서버가 거절할 수 있고(그 까닭은 rule.* 문구).
 
 import type { TobeDocument, TobeEditMark, TobeLine, TobeNode } from "./api-assign";
@@ -7,8 +7,7 @@ import type { TobeEditInput, TobeMovedMapping } from "./api-tobe-edit";
 /** 메뉴를 연 대상 - 섹션 줄 · 펼친 섹션의 글 줄 · 문서 머리 */
 export type TobeEditSubject =
   | { kind: "node"; document: TobeDocument; node: TobeNode }
-  /** isFirst - 서버가 보낸 섹션 글(/lines)의 첫 줄인가 */
-  | { kind: "line"; document: TobeDocument; nodeId: number; line: TobeLine; isFirst: boolean }
+  | { kind: "line"; document: TobeDocument; nodeId: number; line: TobeLine }
   | { kind: "document"; document: TobeDocument };
 
 /** 메뉴 항목 하나 - 꺼졌으면 까닭(i18n 열쇠, 흐린 항목의 툴팁) */
@@ -25,24 +24,21 @@ export function readNodeMenu(node: TobeNode): { relabel: TobeMenuItem; demote: T
   return { relabel: ON, demote: node.can_demote === true ? ON : off("assign.tobeEdit.demoteOff") };
 }
 
-/** 글 줄의 ⋯ - 새 섹션은 섹션 첫 줄이 아닐 때, 앞(뒤) 섹션으로는 서버가 그 경계에 닿았다고 보낸 줄만 */
-export function readLineMenu(line: TobeLine, isFirst: boolean): { promote: TobeMenuItem; movePrev: TobeMenuItem; moveNext: TobeMenuItem } {
+/** 글 줄의 ⋯ - 새 섹션은 서버가 can_promote로 보낸 줄만(꺼진 까닭은 거절 코드의 세부 문구 rule.tobe_promote_not_allowed.<까닭> - 보내면 받을 문구와 같다),
+ * 앞(뒤) 섹션으로는 서버가 그 경계에 닿았다고 보낸 줄만 */
+export function readLineMenu(line: TobeLine): { promote: TobeMenuItem; movePrev: TobeMenuItem; moveNext: TobeMenuItem } {
   const edge = line.edge ?? null;
+  const block = line.promote_reason ?? null;
   return {
-    promote: isFirst ? off("assign.tobeEdit.promoteOff") : ON,
-    movePrev: edge === "first" || edge === "both" ? ON : off("assign.tobeEdit.movePrevOff"),
-    moveNext: edge === "last" || edge === "both" ? ON : off("assign.tobeEdit.moveNextOff"),
+    promote: line.can_promote === true ? ON : off(block === null ? "rule.tobe_promote_not_allowed" : `rule.tobe_promote_not_allowed.${block}`),
+    movePrev: edge === "first" ? ON : off("assign.tobeEdit.movePrevOff"),
+    moveNext: edge === "last" ? ON : off("assign.tobeEdit.moveNextOff"),
   };
 }
 
 /** 문서 머리 ⋯의 되돌리기 - 그 문서에 고침이 있을 때만(남의 것이면 서버가 undo_conflict로 거절한다) */
 export function readUndoItem(document: TobeDocument): TobeMenuItem {
   return document.last_edit ? ON : off("assign.tobeEdit.undoOff");
-}
-
-/** 서버가 보낸 섹션 글(문서 차례)의 첫 줄인가 - 새 섹션을 열 수 없는 줄(서버 reason first_line). 순서는 서버 값이고 화면은 셈하지 않는다 */
-export function isSectionFirstLine(lines: readonly TobeLine[], lineId: number): boolean {
-  return lines.length > 0 && lines[0].id === lineId;
 }
 
 export function buildMoveInput(documentId: number, lineId: number, direction: "prev" | "next"): TobeEditInput {
