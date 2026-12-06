@@ -106,6 +106,7 @@ import { setHelpOpen, useHelpPrefs } from "@/lib/help-prefs";
 import { useI18n } from "@/lib/i18n";
 import { countReplacedRows } from "@/lib/justification-model";
 import { navigate } from "@/lib/nav-buffer";
+import { applyAsisJump, applyTobeJump, formatJumpBasis, pickActiveJump, type JumpRequest, type PreviewJump } from "@/lib/preview-jump-model";
 import { readTobePreviewTarget } from "@/lib/preview-model";
 import { readTobePaint } from "@/lib/tobe-original-model";
 import { getStageHref } from "@/lib/stages";
@@ -267,6 +268,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [iconsChanged, setIconsChanged] = useState<boolean | null>(null);
   // 오른쪽 칸의 탭과 Preview(보기 · 자리) - 처음 보일 때 붙이고(숨긴 칸에서는 쪽 나누기가 잴 것이 없다) 그 뒤로는 그린 원본을 둔다
   const preview = useAssignPreview();
+  // 그림 · 표 줄을 눌러 짚은 원본 자리(사용자 요청 2026-12-06) - 고름이 바뀌면 끝난다(lib/preview-jump-model pickActiveJump)
+  const [jump, setJump] = useState<PreviewJump | null>(null);
   // Batch 탭 - 처음 열 때 붙이고(그 전에는 목록을 받지 않는다) 마지막으로 받아들여진 보내기의 결과 수를 둔다
   const [isBatchMounted, setBatchMounted] = useState(false);
   if (preview.tab === "batch" && !isBatchMounted) setBatchMounted(true);
@@ -423,7 +426,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const asisAncestors = listAsisSelectedAncestors(cursorGroupId, pick.lines, (id) => asisShape.parentOf.get(id));
   const tobeAncestors = listSelectedAncestors(pickedNodeId, (id) => nodeIndex.get(id)?.node.parent_id);
   const readHoverEnds = (groupId: number | null) => listHoverEnds(groupId, links, groupId === null ? undefined : view.groups.get(groupId), nodeIndex, tobeShown, openGroups);
-  const originalSubject = preview.isMounted ? readOriginalPick(pick, entryById) : null;
+  const jumpBasis = formatJumpBasis(pick, pickedNodeId, pointedNodeId);
+  const originalSubject = preview.isMounted ? applyAsisJump(readOriginalPick(pick, entryById), pickActiveJump(jump, "asis", jumpBasis), asis) : null;
 
   /** 글쇠로 연 탭 · 도움말은 접힌 칸에서 보이지 않는다 - 칸을 편다 */
   function unfoldRight() {
@@ -730,6 +734,11 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   // Tree의 줄을 두 번 눌렀다 - 첫 누르기가 고른 것을 Preview에서 그 문서만 크게 본다(D30: 두 번 눌러 보내기는 없다, As-is 줄이면 As-is만 · To-be 마디면 To-be만)
   const handleOpenAsisPreview = useLatestCallback(() => preview.showOnly("asis"));
   const handleOpenTobePreview = useLatestCallback(() => preview.showOnly("tobe"));
+  // 그림 · 표 줄을 눌렀다 - 열린 Preview가 그 자리로 간다(닫혀 있으면 열지 않는다). 줄의 표지(reveal)는 Preview를 열고 그 판을 보인 뒤 간다
+  const handleJump = useLatestCallback((request: JumpRequest, reveal: boolean) => {
+    setJump({ ...request, seq: (jump?.seq ?? 0) + 1, basis: jumpBasis });
+    if (reveal) preview.reveal(request.side);
+  });
 
   useKeyHandler((event) => {
     if (event.defaultPrevented || isTypingTarget(event.target)) return;
@@ -888,6 +897,13 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const previewTools = <PreviewTools dock={preview.dock} canSide={preview.canSide} onFloat={preview.toggleFloat} onSide={preview.toggleSide} />;
   // 사람이 가리킨 추천(armedIndex)은 보낸 곳보다 먼저 짚는다 - 처음 가리킴(1번)은 보낸 곳 뒤
   const tobePreviewTarget = readTobePreviewTarget(cursorState, pointedNodeId, nodeIndex, pickedForSubject ? pickedNodeId : null, armedIndex !== null);
+  // 그림 · 표 줄을 눌러 짚었으면 그 자리로(다른 문서면 그 문서를 연다) - lib/preview-jump-model applyTobeJump
+  const tobePreview = applyTobeJump(
+    tobePreviewTarget,
+    readTobePaint(tobePreviewTarget, cursorState, pointedNodeId, pickedForSubject ? pickedNodeId : null, nodeIndex),
+    pickActiveJump(jump, "tobe", jumpBasis),
+    nodeIndex,
+  );
   const previewBody = preview.isMounted ? (
     <PreviewSplit
       mode={preview.mode}
@@ -895,8 +911,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       asis={<OriginalPane subject={originalSubject} point={cursorKey} repeating={repeating} isSingle={preview.mode === "asis"} onToggle={() => preview.setMode(preview.mode === "asis" ? "split" : "asis")} linked={hover.links.paper} />}
       tobe={
         <TobePreviewPane
-          target={tobePreviewTarget}
-          paint={readTobePaint(tobePreviewTarget, cursorState, pointedNodeId, pickedForSubject ? pickedNodeId : null, nodeIndex)}
+          target={tobePreview.target}
+          paint={tobePreview.paint}
           fromKey={cursorKey}
           repeating={repeating}
           isSingle={preview.mode === "tobe"}
@@ -987,6 +1003,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               onGroupClick={handleGroupClick}
               onLineClick={handleLineClick}
               onOpenPreview={handleOpenAsisPreview}
+              onJump={handleJump}
               onToggleGroup={handleToggleGroup}
               onFoldGroup={handleFoldGroup}
               onFoldDocument={handleFoldAsisDocument}
@@ -1028,6 +1045,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               fromKeys={hover.fromKeys}
               onPickNode={handlePickNode}
               onOpenPreview={handleOpenTobePreview}
+              onJump={handleJump}
               onToggleNode={handleToggleNode}
               onFoldNode={handleFoldNode}
               onToggleDocument={handleToggleDocument}

@@ -23,9 +23,21 @@ from app.sop.errors import raise_rule
 from app.sop.icon_dictionary import load_icon_names
 from app.sop.icon_rules import name_tokens
 from app.sop.membership import ensure_active_account, ensure_known_roles, resolve_bundle_role
-from app.sop.models import Block, Bundle, Document, Extraction, TobeEdit, TobeLine, TobeNode
+from app.sop.models import Block, Bundle, DocTable, Document, Extraction, TobeEdit, TobeLine, TobeNode
 from app.sop.tobe_live import select_live_nodes
-from app.sop.tobe_places import PlaceBlock, PlaceLine, PlaceNode, build_node_places, read_block_numbers, read_place_titles
+from app.sop.tobe_places import (
+    LineBlock,
+    LinePlaceKind,
+    PlaceBlock,
+    PlaceLine,
+    PlaceNode,
+    PlaceTable,
+    build_node_places,
+    find_line_place,
+    has_frame_tables,
+    read_block_numbers,
+    read_place_titles,
+)
 from app.sop.tobe_structure import PromoteBlock, find_line_edges, map_previous_sections, map_promote_blocks
 from app.sop.tobe_tree import KIND_FIGURE, LEVEL_LINE, TreeDraft, build_section_text, format_node_label, list_section_nodes
 
@@ -79,6 +91,13 @@ class TobeOut(BaseModel):
     documents: list[TobeDocumentOut]
 
 
+class TobeLinePlaceOut(BaseModel):
+    """줄 하나의 원본 자리(tobe_places.find_line_place) — 그림 줄은 그 블록, 내용 표의 칸 줄은 그 표 전체. 화면은 이 줄을 누르면 Preview의 그 자리로 간다."""
+
+    kind: LinePlaceKind
+    xml_path: str
+
+
 class TobeLineOut(BaseModel):
     id: int
     node_id: int  # 이 줄이 바로 든 마디(섹션 아래의 줄 마디일 수 있다)
@@ -93,6 +112,7 @@ class TobeLineOut(BaseModel):
     # (section · nested · first_line · too_deep — 거절 코드 tobe_promote_not_allowed의 reason). 번호 꼴은 보내 봐야 안다
     can_promote: bool = False
     promote_reason: PromoteBlock | None = None
+    place: TobeLinePlaceOut | None = None  # 그림 · 표 줄만(tobe_places.find_line_place) — 그 밖의 줄은 null
 
 
 class TobeLinesOut(BaseModel):
@@ -132,6 +152,7 @@ class TobePlacesOut(BaseModel):
     document_id: int
     places: list[TobePlaceOut]  # 나무 차례, 자리를 못 찾은 마디는 빠진다. As-is 문서면 빈 목록
     numbers: list[TobeNumberOut]  # 문서 차례
+    line_paths: list[str]  # 그림 · 표 줄의 자리(TobeLineOut.place의 xml_path)를 한 번씩, 문서 차례 — 원본 그리개가 미리 표지를 심는다
 
 
 # --- 쓰기: 문서가 Ready가 되는 트랜잭션에서 ---
@@ -336,6 +357,8 @@ async def load_node_lines(session: AsyncSession, node: TobeNode, bundle: Bundle,
         lines = gather(_OTHER_LANG[output_lang])
         lang_fallback = bool(lines)
     names = await load_icon_names(session, bundle.id, output_lang) if any(line.icon_tokens for line in lines) else {}
+    line_blocks, tables = await _load_line_place_inputs(session, node.document_id, {line.block_seq for line in lines})
+    frame_tables = has_frame_tables(ref.level for ref in refs.values())
     return TobeLinesOut(
         node_id=node.id, lang_fallback=lang_fallback,
         lines=[
@@ -343,10 +366,45 @@ async def load_node_lines(session: AsyncSession, node: TobeNode, bundle: Bundle,
                 id=line.id, node_id=line.node_id, lang=line.lang, kind=line.kind, text=line.text,
                 icon_tokens=name_tokens(line.icon_tokens or (), names), edge=edges.get(line.id),
                 can_promote=line.id not in promote_blocks, promote_reason=promote_blocks.get(line.id),
+                place=_to_place_out(find_line_place(line.kind, line_blocks.get(line.block_seq), tables, frame_tables=frame_tables)),
             )
             for line in lines
         ],
     )
+
+
+def _to_place_out(place: tuple[LinePlaceKind, str] | None) -> TobeLinePlaceOut | None:
+    return None if place is None else TobeLinePlaceOut(kind=place[0], xml_path=place[1])
+
+
+async def _load_latest_extraction_id(session: AsyncSession, document_id: int) -> int | None:
+    return await session.scalar(
+        select(Extraction.id).where(Extraction.document_id == document_id).order_by(Extraction.id.desc()).limit(1)
+    )
+
+
+async def _load_place_tables(session: AsyncSession, extraction_id: int | None) -> dict[int, PlaceTable]:
+    rows = await session.execute(
+        select(DocTable.id, DocTable.parent_table_id, DocTable.xml_path).where(DocTable.extraction_id == extraction_id)
+    )
+    return {row.id: PlaceTable(row.id, row.parent_table_id, row.xml_path) for row in rows}
+
+
+async def _load_line_place_inputs(
+    session: AsyncSession, document_id: int, seqs: set[int]
+) -> tuple[dict[int, LineBlock], dict[int, PlaceTable]]:
+    """줄 자리 셈의 재료 — 그 문서 마지막 추출에서 줄들이 난 블록과 표(tobe_places.find_line_place)."""
+    if not seqs:
+        return {}, {}
+    extraction_id = await _load_latest_extraction_id(session, document_id)
+    blocks = {
+        row.seq: LineBlock(row.seq, row.xml_path, row.table_id)
+        for row in await session.execute(
+            select(Block.seq, Block.xml_path, Block.table_id).where(Block.extraction_id == extraction_id, Block.seq.in_(seqs))
+        )
+    }
+    tables = await _load_place_tables(session, extraction_id) if any(block.table_id is not None for block in blocks.values()) else {}
+    return blocks, tables
 
 
 @dataclass(frozen=True)
@@ -420,29 +478,33 @@ async def load_tobe_places(session: AsyncSession, document: Document, bundle: Bu
         )
     ]
     if not nodes:
-        return TobePlacesOut(document_id=document.id, places=[], numbers=[])
-    lines = [
-        PlaceLine(row.node_id, row.lang, row.order_index, row.block_seq)
-        for row in await session.execute(
-            select(TobeLine.node_id, TobeLine.lang, TobeLine.order_index, TobeLine.block_seq)
-            .join(TobeNode, TobeNode.id == TobeLine.node_id)
-            .where(TobeNode.document_id == document.id)
-        )
-    ]
-    extraction_id = await session.scalar(
-        select(Extraction.id).where(Extraction.document_id == document.id).order_by(Extraction.id.desc()).limit(1)
-    )
-    blocks = [
-        PlaceBlock(row.seq, row.part, row.text, row.xml_path, row.signals)
-        for row in await session.execute(
-            select(Block.seq, Block.part, Block.text, Block.xml_path, Block.signals).where(Block.extraction_id == extraction_id)
-        )
-    ]
+        return TobePlacesOut(document_id=document.id, places=[], numbers=[], line_paths=[])
+    line_rows = list(await session.execute(
+        select(TobeLine.node_id, TobeLine.lang, TobeLine.order_index, TobeLine.block_seq, TobeLine.kind)
+        .join(TobeNode, TobeNode.id == TobeLine.node_id)
+        .where(TobeNode.document_id == document.id)
+    ))
+    lines = [PlaceLine(row.node_id, row.lang, row.order_index, row.block_seq) for row in line_rows]
+    extraction_id = await _load_latest_extraction_id(session, document.id)
+    block_rows = list(await session.execute(
+        select(Block.seq, Block.part, Block.text, Block.xml_path, Block.signals, Block.table_id).where(Block.extraction_id == extraction_id)
+    ))
+    blocks = [PlaceBlock(row.seq, row.part, row.text, row.xml_path, row.signals) for row in block_rows]
     found = build_node_places(nodes, lines, blocks, bundle.output_lang)
+    # 그림 · 표 줄의 자리 — 펼친 글(load_node_lines)의 place와 같은 셈, 원본 그리개가 그릴 때 함께 심는다(누를 때 다시 그리지 않게)
+    line_blocks = {row.seq: LineBlock(row.seq, row.xml_path, row.table_id) for row in block_rows}
+    tables = await _load_place_tables(session, extraction_id) if any(row.table_id is not None for row in block_rows) else {}
+    frame_tables = has_frame_tables(node.level for node in nodes)
+    line_paths: dict[str, None] = {}
+    for row in sorted(line_rows, key=lambda one: one.order_index):
+        place = find_line_place(row.kind, line_blocks.get(row.block_seq), tables, frame_tables=frame_tables)
+        if place is not None:
+            line_paths.setdefault(place[1])
     return TobePlacesOut(
         document_id=document.id,
         places=[TobePlaceOut(node_id=node.id, xml_paths=found[node.id]) for node in nodes if node.id in found],
         numbers=[TobeNumberOut(xml_path=path, number=number) for path, number in read_block_numbers(blocks)],
+        line_paths=list(line_paths),
     )
 
 

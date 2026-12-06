@@ -29,8 +29,10 @@ export interface OriginalFollow {
   pickedIds: readonly number[];
   /** 옅게 칠할 자리들(To-be 판의 가리킨 추천 · 고른 섹션) - 진한 칠과 같은 문단이면 진한 쪽만 */
   softIds?: readonly number[];
-  /** 굴려 갈 자리(To-be 판이 짚은 섹션) - 주면 그 자리로 가고, 원본에서 못 찾으면 문서 맨 위로 간다 */
+  /** 굴려 갈 자리(To-be 판이 짚은 섹션 · 그림 · 표 줄을 눌러 짚은 자리) - 주면 그 자리로 가고, 원본에서 못 찾으면 문서 맨 위로 간다 */
   leadId?: number;
+  /** 짚기를 다시 누른 수(lib/preview-jump-model) - 바뀌면 같은 자리여도 다시 굴려 간다 */
+  nonce?: number;
   /** 글쇠를 꾹 누른 반복 중 - 움직임 없이 바로 간다 */
   repeating: boolean;
 }
@@ -56,7 +58,7 @@ export function OriginalView({ docId, follow, linked, renderHead, shelf = "asis"
   const { t } = useI18n();
   const { state, host, marks, pageCount, unnumbered, renderedDocId, drawn, retry } = useOriginalRender(docId, follow?.places ?? NO_PLACES, follow?.numbers ?? NO_NUMBERS, shelf);
   const scroller = useRef<HTMLDivElement | null>(null);
-  const target = pickFollowTarget({ renderedDocId, docId, pickedIds: follow?.pickedIds ?? NO_IDS, marks, softIds: follow?.softIds, leadId: follow?.leadId });
+  const target = pickFollowTarget({ renderedDocId, docId, pickedIds: follow?.pickedIds ?? NO_IDS, marks, softIds: follow?.softIds, leadId: follow?.leadId, nonce: follow?.nonce });
   const { page } = useOriginalFollow({ host, scroller, target, repeating: follow?.repeating ?? false, renderedDocId, drawn, pageCount });
   useOriginalLinks({ host, marks, renderedDocId, drawn, linkedIds: linked });
   const isBusy = state === "loading";

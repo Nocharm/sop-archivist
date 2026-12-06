@@ -33,7 +33,7 @@ async function render(links: TobeLinkView, view: Partial<Parameters<typeof TobeT
         null,
         createElement(TobeTree, {
           rows: ROWS, hasDocuments: true, resetKey: "", counts: new Map<number, number>(), pickedNodeId: null, openNodes: new Set<number>(), fullNodes: new Set<number>(), onShowAllLines: noop, foldedNodes: new Set<number>(), nDocuments: 1, nSections: 4, links,
-          onPickNode: noop, onOpenPreview: noop, onToggleNode: noop, onFoldNode: noop, onToggleDocument: noop,
+          onPickNode: noop, onOpenPreview: noop, onJump: noop, onToggleNode: noop, onFoldNode: noop, onToggleDocument: noop,
           ...view,
         }),
       ),

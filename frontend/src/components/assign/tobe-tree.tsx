@@ -8,6 +8,7 @@
 // 호버 연결(D24): 마디 줄은 `data-hv`로 짚히고(hv2 - 받은 수 배지 툴팁은 "from 7.1 · 7.2.1"), 다른 판에서 짚은 섹션은 그려진 줄의 열쇠(linked)로 받아 점선 테를 두른다.
 // 구조 고침(2026-12-06 명세 §5): 섹션 줄 · 펼친 글 줄 · 문서 머리의 ⋯(오른쪽 클릭도) 메뉴 - 항목과 창은 components/assign/tobe-edit-tools.tsx가 준다.
 // 고친 섹션에는 "고침" 표시(누가 · 언제 · 무엇은 툴팁, 서버 값 edited), 펼친 글은 그 문서의 마지막 고침이 바뀌면 다시 받는다.
+// 펼친 글의 그림 · 표 줄(사용자 요청 2026-12-06 - 서버 값 place)은 누르면 열린 Preview가 원본의 그 그림 · 표로 가고, 앞 아이콘 표지(components/assign/jump-mark.tsx)는 Preview를 열고 간다.
 "use client";
 
 import { ListTree, MoreHorizontal, PencilLine, Search } from "lucide-react";
@@ -15,6 +16,7 @@ import { Fragment, memo, useMemo, useState, type CSSProperties, type MouseEvent,
 
 import { HoverEdge } from "@/components/assign/hover-edge";
 import { IconText } from "@/components/assign/icon-chip";
+import { JumpMark } from "@/components/assign/jump-mark";
 import { TreeSearchEmpty } from "@/components/assign/tree-search-bar";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -31,6 +33,7 @@ import { findNodeLineHits, type GroupLineHits, type NodeInfo, type TobeLineIndex
 import { useI18n } from "@/lib/i18n";
 import { planShownLines, readLineLimit, type ShownLines } from "@/lib/lines-open";
 import { buildTobeRowIndex, getAnchorKey, type TobeLinkView } from "@/lib/link-lines";
+import { isShownTobeLine, listTobeJumpMarks, readTobeLinePath, type JumpRequest } from "@/lib/preview-jump-model";
 import { getEditOpKey, type TobeEditSubject } from "@/lib/tobe-edit-model";
 import type { FilterTone } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
@@ -94,6 +97,8 @@ interface TobeTreeProps {
   onPickNode: (nodeId: number) => void;
   /** 마디 줄을 두 번 눌렀다 - Preview 탭을 연다 */
   onOpenPreview: () => void;
+  /** 펼친 글의 그림 · 표 줄을 눌렀다(reveal: 앞 표지를 눌러 Preview를 열고 간다) - lib/preview-jump-model */
+  onJump: (request: JumpRequest, reveal: boolean) => void;
   onToggleNode: (nodeId: number) => void;
   onFoldNode: (nodeId: number) => void;
   onToggleDocument: (documentId: number) => void;
@@ -136,7 +141,7 @@ function formatEditedTip(mark: TobeEditMark, t: TFunc): string {
 }
 
 /** memo - 커서를 옮기면 links만 바뀐다: 마디 줄(memo)은 흐림 · 막대 · 차례 · 가리킴이 바뀐 줄만 다시 그린다 */
-export const TobeTree = memo(function TobeTree({ rows: allRows, hasDocuments, resetKey, counts, pickedNodeId, pickedAncestors = NO_IDS, pointedNodeId = null, focusDocumentId = null, focusNodeId = null, openNodes, fullNodes, onShowAllLines, foldedNodes, nDocuments, nSections, search = null, searchLines = null, filtered = null, onOpenGap, noResultText = null, onClearSearch, links, linked = NO_ANCHORS, fromKeys = NO_FROM, onPickNode, onOpenPreview, onToggleNode, onFoldNode, onToggleDocument, renderEditItems }: TobeTreeProps) {
+export const TobeTree = memo(function TobeTree({ rows: allRows, hasDocuments, resetKey, counts, pickedNodeId, pickedAncestors = NO_IDS, pointedNodeId = null, focusDocumentId = null, focusNodeId = null, openNodes, fullNodes, onShowAllLines, foldedNodes, nDocuments, nSections, search = null, searchLines = null, filtered = null, onOpenGap, noResultText = null, onClearSearch, links, linked = NO_ANCHORS, fromKeys = NO_FROM, onPickNode, onOpenPreview, onJump, onToggleNode, onFoldNode, onToggleDocument, renderEditItems }: TobeTreeProps) {
   const { t } = useI18n();
   const tip = useDelegatedTip();
   const [menu, setMenu] = useState<OpenMenu | null>(null);
@@ -215,6 +220,7 @@ export const TobeTree = memo(function TobeTree({ rows: allRows, hasDocuments, re
               canEdit={canEdit}
               openMenuId={readNodeMenuId(openMenu, row.info.node.id)}
               onMenu={setMenu}
+              onJump={onJump}
             />
           ),
         )}
@@ -366,9 +372,10 @@ interface NodeRowProps {
   /** 이 섹션 줄이나 그 글 줄의 메뉴가 열려 있으면 그 열쇠(readMenuId) - 연 ⋯의 aria-expanded */
   openMenuId: string | null;
   onMenu: (menu: OpenMenu) => void;
+  onJump: (request: JumpRequest, reveal: boolean) => void;
 }
 
-const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, search, matchKind, hitText, lineHits, isPicked, isAncestorOfPicked, isPointed, isOff, followKey, suggestRank, isOpen, lineLimit, onShowAllLines, isFolded, t, onPick, onToggle, onFold, canEdit, openMenuId, onMenu }: NodeRowProps) {
+const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, search, matchKind, hitText, lineHits, isPicked, isAncestorOfPicked, isPointed, isOff, followKey, suggestRank, isOpen, lineLimit, onShowAllLines, isFolded, t, onPick, onToggle, onFold, canEdit, openMenuId, onMenu, onJump }: NodeRowProps) {
   const { node, depth } = info;
   const marks = search === null || matchKind === null ? null : markSearchFields([node.label, node.title], search, matchKind);
   const subject: TobeEditSubject = { kind: "node", document: info.document, node };
@@ -445,7 +452,7 @@ const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, searc
       {hitPlan !== null && hitPlan.isHitView && lineSearch !== null ? (
         <NodeHitLines nodeId={node.id} depth={depth} plan={hitPlan} search={lineSearch} onShowAll={onShowAllLines} />
       ) : (
-        isOpen && <NodeLines nodeId={node.id} document={info.document} depth={depth} limit={lineLimit} search={lineSearch} canEdit={canEdit} openMenuId={openMenuId} t={t} onShowAll={onShowAllLines} onMenu={onMenu} />
+        isOpen && <NodeLines nodeId={node.id} document={info.document} depth={depth} limit={lineLimit} search={lineSearch} canEdit={canEdit} openMenuId={openMenuId} t={t} onShowAll={onShowAllLines} onMenu={onMenu} onJump={onJump} />
       )}
     </>
   );
@@ -499,11 +506,12 @@ interface NodeLinesProps {
   t: TFunc;
   onShowAll: (nodeId: number) => void;
   onMenu: (menu: OpenMenu) => void;
+  onJump: (request: JumpRequest, reveal: boolean) => void;
 }
 
 /** 섹션의 글(읽기 전용) - 펼칠 때 받고, 그 문서의 구조가 고쳐지면(마지막 고침 id가 바뀌면) 다시 받는다. limit이 있으면(저절로 연 섹션) 앞 줄만과 "+ n more".
  * 줄 끝 ⋯는 구조 고침(새 섹션 · 앞뒤 섹션으로) - 무엇이 켜지는지는 서버가 보낸 줄의 경계(edge)와 새 섹션 가능(can_promote)이 정한다 */
-function NodeLines({ nodeId, document, depth, limit, search, canEdit, openMenuId, t, onShowAll, onMenu }: NodeLinesProps) {
+function NodeLines({ nodeId, document, depth, limit, search, canEdit, openMenuId, t, onShowAll, onMenu, onJump }: NodeLinesProps) {
   const loaded = useLoaded((signal) => getTobeNodeLines(nodeId, signal), `${nodeId}:${document.last_edit?.id ?? 0}`);
   const indent = { "--d": depth } as CSSProperties;
   if (loaded.data === null) {
@@ -514,24 +522,39 @@ function NodeLines({ nodeId, document, depth, limit, search, canEdit, openMenuId
       </div>
     );
   }
-  const lines = loaded.data.lines.filter((line) => line.text !== "");
+  // 글이 빈 줄은 빼되 자리가 있는 그림 줄은 "Figure"로 남긴다 - 누르면 Preview가 그 그림으로 간다(lib/preview-jump-model)
+  const lines = loaded.data.lines.filter(isShownTobeLine);
   const shown = planShownLines(lines, readItemId, { isOpen: true, lineLimit: limit, revealed: NO_REVEALED });
+  const jumpMarks = listTobeJumpMarks(lines);
   return (
     <div className="asg-node-lines" style={indent} data-tree-block data-testid={`assign-node-${nodeId}-lines`}>
       {lines.length === 0 ? <p className="text-ink-3">{t("assign.tobe.noText")}</p> : shown.rows.map((line) => {
             const subject: TobeEditSubject = { kind: "line", document, nodeId, line };
             const hit = search?.hits.get(line.id);
+            const path = readTobeLinePath(line);
+            const request: JumpRequest | null = path === null ? null : { side: "tobe", documentId: document.id, path, nodeId };
+            const isFigure = line.place?.kind === "figure" && line.text === "";
             return (
               <div
                 key={line.id}
                 className="asg-tline"
                 data-testid={`assign-tobe-line-${line.id}`}
+                data-jump={request === null ? undefined : ""}
+                data-kind={line.place?.kind}
                 data-search-hit={hit}
                 data-search-miss={search !== null && hit === undefined ? "" : undefined}
+                onClick={request === null ? undefined : () => onJump(request, false)}
                 onContextMenu={canEdit ? (event) => openFromRow(event, subject, onMenu) : undefined}
               >
+                {request !== null && line.place != null && jumpMarks.has(line.id) && (
+                  <JumpMark kind={line.place.kind} label={t("assign.preview.showIn")} testId={`assign-tobe-line-${line.id}-jump`} onReveal={() => onJump(request, true)} />
+                )}
                 <span className="asg-tline-text">
-                  {renderLineText(line.id, line.text, hit, search, <IconText text={line.text} tokens={line.icon_tokens} documentId={document.id} />, line.icon_tokens.length > 0)}
+                  {isFigure ? (
+                    <span className="text-ink-3">{t("assign.asis.kind.figure")}</span>
+                  ) : (
+                    renderLineText(line.id, line.text, hit, search, <IconText text={line.text} tokens={line.icon_tokens} documentId={document.id} />, line.icon_tokens.length > 0)
+                  )}
                 </span>
                 {canEdit && <MoreButton className="asg-more" label={t("assign.tobeEdit.lineMenu")} testId={`assign-tobe-line-${line.id}-menu`} isExpanded={openMenuId === `line-${line.id}`} onOpen={(event) => openFrom(event, subject, onMenu)} />}
               </div>

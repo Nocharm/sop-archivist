@@ -919,6 +919,90 @@ export async function run() {
     }
   });
 
+  // 그림 · 표 줄 짚기(사용자 요청 2026-12-06) - As-is 표 머리 줄 · 그림 줄, To-be 펼친 글의 표 줄을 누르면 열린 Preview가 원본의 그 표 · 그림으로 굴러 가 번쩍이고,
+  // Preview가 닫혀 있으면 줄 앞 표지(Show in Preview)가 열고 간다. 자리는 서버 값(/asis tables[].xml_path · 줄 xml_path, /tobe-nodes/{id}/lines place). 읽기만 한다
+  await runStep("assign: pressing a figure or table row takes the Preview to that figure or table in the original", {}, async ({ page, takeShot }) => {
+    /** 판의 굴려 간 자리(그림자 뿌리 안 [data-ov-lead]) - 태그 · 그림이 들었나 · 판 안에 보이나 */
+    const readLead = (testId) =>
+      page.evaluate((id) => {
+        const ov = document.querySelector(`[data-testid="${id}"]`);
+        const lead = ov?.querySelector(".ov-host")?.shadowRoot?.querySelector("[data-ov-lead]");
+        const scroller = ov?.querySelector(".ov-scroll");
+        if (!lead || !scroller) return null;
+        const [box, view] = [lead.getBoundingClientRect(), scroller.getBoundingClientRect()];
+        return { tag: lead.tagName, hasImage: lead.querySelector("img, svg, canvas") !== null, inView: box.height > 0 && box.bottom > view.top && box.top < view.bottom };
+      }, testId);
+    const waitLead = (testId, isWanted) => readUntil(() => readLead(testId), (lead) => lead !== null && lead.inView && isWanted(lead));
+
+    const asis = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/asis`))).documents;
+    const tableHit = asis.flatMap((document) => document.tables.filter((table) => table.read_as !== "heading" && table.xml_path).map((table) => ({ table, group: document.groups.find((group) => group.lines.some((line) => line.table_index === table.index)) }))).find((hit) => hit.group !== undefined);
+    const figureHit = asis.flatMap((document) => document.groups.map((group) => ({ group, line: group.lines.find((line) => line.kind === "figure" && line.xml_path) }))).find((hit) => hit.line !== undefined);
+    if (tableHit === undefined || figureHit === undefined) throw new Error("the seeded English bundle has no As-is table head or figure line with a place (backend scripts/demo_docs.py build_balance_sop)");
+    try {
+      // 표가 든 묶음을 고르고(내용 줄이 저절로 열린다) Preview를 연 뒤 표 머리 줄을 누른다
+      await page.goto(`${BASE}/bundles/${enBundleId}/assign?group=${tableHit.group.id}`);
+      await wait(page, "assign-board");
+      await page.locator(`[data-testid="assign-group-${tableHit.group.id}"][data-cursor]`).waitFor({ timeout: T });
+      // ?group=은 고르기만 하고 내용 줄은 누를 때 열린다(lines-open) - 묶음 줄을 눌러 연다
+      await clickGroup(page, tableHit.group.id);
+      await page.locator(`[data-testid="assign-group-${tableHit.group.id}-lines"]`).waitFor({ timeout: T });
+      await page.locator('[data-testid="assign-tab-preview"]').click();
+      await page.locator('[data-testid="assign-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
+      await page.locator(`[data-testid="assign-group-${tableHit.group.id}-lines"] [data-testid="assign-table-${tableHit.table.index}"][data-jump]`).click();
+      const table = await waitLead("assign-original", (lead) => lead.tag === "TABLE");
+      check("pressing the As-is table head row takes the As-is original to that table and it is in the pane", table?.tag === "TABLE" && table.inView === true, JSON.stringify(table));
+      await takeShot("assign-jump-table.png");
+
+      // 그림 줄 - 그 그림 문단으로
+      await page.goto(`${BASE}/bundles/${enBundleId}/assign?group=${figureHit.group.id}`);
+      await wait(page, "assign-board");
+      await page.locator(`[data-testid="assign-group-${figureHit.group.id}"][data-cursor]`).waitFor({ timeout: T });
+      await clickGroup(page, figureHit.group.id);
+      await page.locator(`[data-testid="assign-group-${figureHit.group.id}-lines"]`).waitFor({ timeout: T });
+      await page.locator('[data-testid="assign-tab-preview"]').click();
+      await page.locator('[data-testid="assign-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
+      await page.locator(`[data-testid="assign-line-${figureHit.line.id}"][data-jump]`).click();
+      const figure = await waitLead("assign-original", (lead) => lead.hasImage);
+      check("pressing the As-is figure line takes the As-is original to the paragraph holding that figure", figure?.hasImage === true && figure.inView === true, JSON.stringify(figure));
+
+      // Preview가 닫혀 있으면 줄을 눌러도 열지 않고, 앞 표지가 열고 간다
+      await page.locator('[data-testid="assign-tab-send"]').click();
+      await page.locator('[data-testid="assign-original-pane"]').waitFor({ state: "hidden", timeout: T });
+      await page.locator(`[data-testid="assign-line-${figureHit.line.id}"]`).click();
+      check("pressing the row with the Preview closed does not open it", (await page.locator('[data-testid="assign-tab-preview"]').getAttribute("aria-selected")) === "false");
+      await page.locator(`[data-testid="assign-line-${figureHit.line.id}-jump"]`).click();
+      await page.locator('[data-testid="assign-original-pane"]').waitFor({ state: "visible", timeout: T });
+      const revealed = await waitLead("assign-original", (lead) => lead.hasImage);
+      check("the Show in Preview mark opens the Preview tab and goes to the figure", (await page.locator('[data-testid="assign-tab-preview"]').getAttribute("aria-selected")) === "true" && revealed?.inView === true, JSON.stringify(revealed));
+
+      // To-be 펼친 글의 표 줄 - 아래 To-be 판이 그 표로
+      const tobe = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/tobe`))).documents;
+      let tobeHit;
+      for (const document of tobe) {
+        for (const node of document.nodes.filter((one) => one.is_section)) {
+          const line = (await json(await callApi(page, "GET", `/tobe-nodes/${node.id}/lines`))).lines.find((one) => one.place?.kind === "table");
+          if (line !== undefined) {
+            tobeHit = { document, node, line };
+            break;
+          }
+        }
+        if (tobeHit !== undefined) break;
+      }
+      if (tobeHit === undefined) throw new Error("the seeded English bundle has no To-be table line (backend scripts/synthetic_tobe.py build_tobe_sop)");
+      await page.goto(`${BASE}/bundles/${enBundleId}/assign?doc=${tobeHit.document.id}`);
+      await wait(page, "assign-board");
+      // 섹션을 고르면 글이 저절로 열린다 - 고른 묶음이 없어도 짚기가 그 문서를 연다(lib/preview-jump-model applyTobeJump)
+      await page.locator(`[data-testid="assign-node-${tobeHit.node.id}"]`).click();
+      await page.locator(`[data-testid="assign-tab-preview"]`).click();
+      await page.locator(`[data-testid="assign-tobe-line-${tobeHit.line.id}"][data-jump]`).click();
+      await page.locator('[data-testid="assign-preview-tobe-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
+      const tobeTable = await waitLead("assign-preview-tobe-original", (lead) => lead.tag === "TABLE");
+      check("pressing a To-be table line takes the To-be original to that table and it is in the pane", tobeTable?.tag === "TABLE" && tobeTable.inView === true, JSON.stringify(tobeTable));
+    } finally {
+      await page.evaluate(() => ["sopa.assign.previewDock", "sopa.assign.previewSplit", "sopa.assign.previewFloat"].forEach((key) => window.localStorage.removeItem(key)));
+    }
+  });
+
   // 2240px부터 Preview는 다섯째 칸에 설 수 있다(D21) - 창을 줄이면 저절로 탭으로. 읽기만 한다
   await runStep("assign: at 2560px ▥ stands the Preview as a fifth column and it goes back to a tab under 2240px", {}, async ({ page, takeShot }) => {
     await page.setViewportSize({ width: 2560, height: 1300 });

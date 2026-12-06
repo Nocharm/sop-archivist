@@ -57,6 +57,8 @@ export interface AsisTable {
   read_as: TableReadAs;
   /** 처음 자동 값 - heading이면 띠 표다 */
   read_as_auto: TableReadAs;
+  /** 원본의 그 표 자리(마지막 추출의 표) - 표 머리 줄을 누르면 Preview가 이 표로 간다(사용자 요청 2026-12-06). 모르면 "" */
+  xml_path: string;
 }
 
 export interface AsisGroup {
@@ -135,6 +137,8 @@ export interface TobeLine {
   can_promote?: boolean;
   /** 못 하면 까닭 - 거절 코드 tobe_promote_not_allowed의 reason과 같은 낱말 */
   promote_reason?: "section" | "nested" | "first_line" | "too_deep" | null;
+  /** 그림 · 표 줄의 원본 자리(서버 판정 tobe_places.find_line_place - 그림은 그 문단, 표 칸 줄은 그 표 전체). 그 밖의 줄은 null */
+  place?: { kind: "figure" | "table"; xml_path: string } | null;
 }
 
 export interface TobeNodeLines {
@@ -162,6 +166,8 @@ export interface TobePlaces {
   places: { node_id: number; xml_paths: string[] }[];
   /** 자동 번호 문단의 서버가 읽은 번호(As-is 줄의 number와 같은 읽기) - 원본 그리개는 번호를 세지 않는다 */
   numbers: { xml_path: string; number: string }[];
+  /** 그림 · 표 줄의 자리(TobeLine.place의 xml_path)를 한 번씩 - 원본 그리개가 그릴 때 함께 심는다(줄을 눌러도 다시 그리지 않게) */
+  line_paths: string[];
 }
 
 // --- 매핑 (5절) ---

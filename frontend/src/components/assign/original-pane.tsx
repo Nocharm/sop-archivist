@@ -2,6 +2,7 @@
 // 자리와 번호는 이미 받은 /asis 응답의 줄 값(xml_path · number)이다 - 따로 묻지 않고 화면이 셈하지 않는다. 그리기 · 따라가기는 components/original/original-view.tsx.
 // 머리(30px)는 판 이름 · 문서 이름 · 짚은 번호 · ⤢(components/assign/preview-pane-head.tsx), 판을 나누는 것은 components/assign/preview-split.tsx.
 // 호버 연결(hv1 · hv5 · hv6): 종이 문단에 올리면 그 묶음을 짚고(누르면 커서가 그 묶음으로), 다른 판에서 짚은 묶음의 문단은 점선 테 - 판 밖이면 가장자리에 수만.
+// 그림 · 표 줄 짚기(사용자 요청 2026-12-06): Tree의 그림 줄 · 표 머리 줄을 누르면 고른 칠은 그대로 두고 그 그림 · 표로 굴려 가 번쩍인다(lib/preview-jump-model applyAsisJump).
 "use client";
 
 import { FileText } from "lucide-react";
@@ -11,14 +12,14 @@ import { HoverEdge } from "@/components/assign/hover-edge";
 import { PreviewPaneHead } from "@/components/assign/preview-pane-head";
 import { OriginalView } from "@/components/original/original-view";
 import { EmptyState } from "@/components/ui/empty-state";
-import type { AsisDocument } from "@/lib/api-assign";
 import { useI18n } from "@/lib/i18n";
 import { readLineNumbers } from "@/lib/original-numbering-model";
-import { listLinePlaces } from "@/lib/original-place-model";
+import { findPlaceId, listLinePlaces } from "@/lib/original-place-model";
+import type { AsisPreviewSubject } from "@/lib/preview-jump-model";
 
 interface OriginalPaneProps {
-  /** 보일 문서와 칠할 줄들(lib/assign-model readOriginalPick) - 고른 것이 없으면 null */
-  subject: { document: AsisDocument; lineIds: readonly number[] } | null;
+  /** 보일 문서와 칠할 줄들(lib/assign-model readOriginalPick)과 그림 · 표 줄 짚기(lib/preview-jump-model applyAsisJump) - 고른 것이 없으면 null */
+  subject: AsisPreviewSubject | null;
   /** 짚은 번호(커서 묶음의 번호) - 없으면 "" */
   point: string;
   /** 글쇠를 꾹 눌러 옮기는 중 - 움직임 없이 바로 간다 */
@@ -38,6 +39,7 @@ export function OriginalPane({ subject, point, repeating, isSingle, onToggle, li
   // 문서 객체가 같으면 같은 배열 · 표다 - 커서를 옮길 때마다 자리 서명을 다시 짓지 않는다(손질로 문서가 갈리면 새로 짓는다)
   const places = useMemo(() => (document === null ? [] : listLinePlaces(document)), [document]);
   const numbers = useMemo(() => (document === null ? new Map<number, string | null>() : readLineNumbers(document)), [document]);
+  const leadId = subject?.jump == null ? undefined : findPlaceId(places, subject.jump.path);
   const linkedLines = useMemo(() => (document === null || linked.size === 0 ? [] : document.groups.filter((group) => linked.has(group.id)).flatMap((group) => group.lines.map((line) => line.id))), [document, linked]);
 
   return (
@@ -56,7 +58,7 @@ export function OriginalPane({ subject, point, repeating, isSingle, onToggle, li
           <EmptyState icon={FileText} compact testId="assign-original-empty" title={t("original.pickFirst")} />
         </div>
       ) : (
-        <OriginalView docId={document.id} follow={{ places, numbers, pickedIds: subject.lineIds, repeating }} linked={linkedLines} testId="assign-original" />
+        <OriginalView docId={document.id} follow={{ places, numbers, pickedIds: subject.lineIds, leadId, nonce: leadId === undefined ? undefined : subject.jump?.seq, repeating }} linked={linkedLines} testId="assign-original" />
       )}
       <HoverEdge scroller=".ov-scroll" links={linked} testId="assign-original-hover" />
     </section>
