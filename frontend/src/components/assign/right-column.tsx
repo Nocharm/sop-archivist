@@ -1,10 +1,10 @@
-// 배정 화면의 오른쪽 칸(사용자 결정 2026-12-05 D16 탭 · 접기 · 바닥 판단 단추, D17 아이콘) - 아이콘 탭 Send(S) · Preview(O) · Batch(B, 사용자 결정 2026-12-06), 탭 몸, 도움말, 아래에 붙은 판단 단추(Assign · Also to… · Deleted · N/A · Clear).
+// 배정 화면의 오른쪽 칸(사용자 결정 2026-12-05 D16 탭 · 접기 · 바닥 판단 단추, D17 아이콘) - 아이콘 탭 Send(S) · Preview(O) · Batch(B, 사용자 결정 2026-12-06), 탭 몸, 도움말, 아래에 붙은 판단 단추(Assign · Also to… · Mark Deleted · N/A · Unassign).
 // 고른 탭만 이름과 글쇠를 펼치고 다른 탭은 올리면 이름이 뜬다. `]`로 접으면 44px 아이콘 레일이 되고(이 브라우저에 남는다 - lib/assign-layout.ts) 같은 아이콘의 판단 단추가 레일에 선다.
 // 탭 몸은 숨겨도 그대로 둔다(<Activity>) - Send의 사유 칸 · 펼친 비교, Preview가 그린 원본, Batch의 체크가 탭을 오가도 남는다. Preview · Batch는 처음 열 때 붙인다(null이 아닐 때).
 // 탭 줄 끝 도구 ⧉ · ▥(components/assign/preview-tools.tsx, D21): Preview가 떠 있으면 탭 아이콘에 ⧉ 표시, 옆 칸이면 Preview 탭이 빠진다(그때 preview는 null - 원본은 한 자리에만 붙는다).
 "use client";
 
-import { Ban, Copy, CopyCheck, CornerDownLeft, FileText, PanelRightClose, PanelRightOpen, Plus, RotateCcw, Send, Trash2, type LucideIcon } from "lucide-react";
+import { Ban, Copy, CopyCheck, CornerDownLeft, FileText, PanelRightClose, PanelRightOpen, Plus, Send, Trash2, Unlink, type LucideIcon } from "lucide-react";
 import { Activity, type ReactNode } from "react";
 
 import { Tooltip } from "@/components/ui/tooltip";
@@ -23,13 +23,14 @@ const TABS: readonly { id: RightTab; icon: LucideIcon; labelKey: string; keyId: 
   { id: "batch", icon: CopyCheck, labelKey: "assign.tab.batch", keyId: "tab_batch" },
 ];
 
-// 판단 단추 - 펼친 칸과 접은 레일이 같은 아이콘을 쓴다(D17). Clear에는 글쇠가 없다
-const DECISIONS: readonly { id: DecisionId; icon: LucideIcon; labelKey: string; keyId: AssignKeyId | null }[] = [
-  { id: "assign", icon: CornerDownLeft, labelKey: "assign.assign", keyId: "assign" },
-  { id: "also", icon: Plus, labelKey: "assign.also", keyId: "also" },
-  { id: "deleted", icon: Trash2, labelKey: "assign.deleted", keyId: "deleted" },
-  { id: "na", icon: Ban, labelKey: "assign.na", keyId: "na" },
-  { id: "clear", icon: RotateCcw, labelKey: "assign.clear", keyId: null },
+// 판단 단추 - 펼친 칸과 접은 레일이 같은 아이콘을 쓴다(D17). Unassign에는 글쇠가 없다.
+// 미배정으로 되돌리기(Unassign · 링크 끊기)와 To-be에서 없어진 내용으로 저장(Mark Deleted · 휴지통)을 헷갈리지 않게 라벨 · 아이콘을 가르고, 무엇이 저장되는지는 툴팁 한 줄(tipKey - 사용자 요청 2026-12-06)
+const DECISIONS: readonly { id: DecisionId; icon: LucideIcon; labelKey: string; keyId: AssignKeyId | null; tipKey: string | null }[] = [
+  { id: "assign", icon: CornerDownLeft, labelKey: "assign.assign", keyId: "assign", tipKey: null },
+  { id: "also", icon: Plus, labelKey: "assign.also", keyId: "also", tipKey: null },
+  { id: "deleted", icon: Trash2, labelKey: "assign.markDeleted", keyId: "deleted", tipKey: "assign.markDeletedTip" },
+  { id: "na", icon: Ban, labelKey: "assign.na", keyId: "na", tipKey: "assign.naTip" },
+  { id: "clear", icon: Unlink, labelKey: "assign.clear", keyId: null, tipKey: "assign.unassignTip" },
 ];
 
 interface RightColumnProps {
@@ -68,6 +69,7 @@ export function RightColumn(props: RightColumnProps) {
   const handlers: Record<DecisionId, () => void> = { assign: props.onAssign, also: props.onAlso, deleted: props.onDeleted, na: props.onNa, clear: props.onClear };
   const disabled: Record<DecisionId, boolean> = { assign: !props.canAssign, also: !props.canAlso, deleted: false, na: false, clear: false };
   const withKey = (label: string, keyId: AssignKeyId | null) => (keyId === null ? label : `${label} · ${formatAssignKey(keyId)}`);
+  const withTip = (label: string, tipKey: string | null) => (tipKey === null ? label : `${label} — ${t(tipKey)}`);
   // 옆 칸에 선 Preview는 탭이 아니다(시안 3-6) - 탭 줄과 레일에서 뺀다
   const tabs = props.previewDock === "side" ? TABS.filter((entry) => entry.id !== "preview") : TABS;
   const isFloating = props.previewDock === "float";
@@ -91,8 +93,8 @@ export function RightColumn(props: RightColumnProps) {
           ))}
           <hr />
           {canWrite &&
-            DECISIONS.map(({ id, icon: Icon, labelKey, keyId }) => (
-              <Tooltip key={id} side="left" label={withKey(t(labelKey), keyId)}>
+            DECISIONS.map(({ id, icon: Icon, labelKey, keyId, tipKey }) => (
+              <Tooltip key={id} side="left" label={withTip(withKey(t(labelKey), keyId), tipKey)}>
                 <button type="button" className="asg-ri" data-pri={id === "assign" ? "" : undefined} disabled={disabled[id]} aria-label={t(labelKey)} data-testid={`assign-rail-${id}`} onClick={handlers[id]}>
                   <Icon size={16} strokeWidth={1.5} aria-hidden />
                 </button>
@@ -161,12 +163,14 @@ export function RightColumn(props: RightColumnProps) {
               </button>
             ))}
             <div className="asg-act-row">
-              {DECISIONS.slice(2).map(({ id, icon: Icon, labelKey, keyId }) => (
-                <button key={id} type="button" className="btn ghost" data-testid={`assign-do-${id}`} onClick={handlers[id]}>
-                  <Icon size={15} strokeWidth={1.5} aria-hidden />
-                  {t(labelKey)}
-                  {keyId !== null && <kbd>{formatAssignKey(keyId)}</kbd>}
-                </button>
+              {DECISIONS.slice(2).map(({ id, icon: Icon, labelKey, keyId, tipKey }) => (
+                <Tooltip key={id} label={tipKey === null ? t(labelKey) : t(tipKey)}>
+                  <button type="button" className="btn ghost" data-testid={`assign-do-${id}`} onClick={handlers[id]}>
+                    <Icon size={15} strokeWidth={1.5} aria-hidden />
+                    {t(labelKey)}
+                    {keyId !== null && <kbd>{formatAssignKey(keyId)}</kbd>}
+                  </button>
+                </Tooltip>
               ))}
             </div>
           </div>

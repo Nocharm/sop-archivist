@@ -883,7 +883,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       data-advance={isDwelling ? "dwell" : advanceMotion.arrive !== null ? "arrive" : undefined}
       style={advancePlan === null ? undefined : ({ "--asg-dwell": `${advancePlan.dwellMs}ms` } as CSSProperties)}
       onClick={(event) => {
-        // 마우스로 누른 단추에 포커스를 남기지 않는다 - 남으면 그 뒤의 Enter · Space가 그 단추(Deleted · Clear …)를 다시 누른다. 키보드로 누른 것(detail 0)은 그대로 둔다
+        // 마우스로 누른 단추에 포커스를 남기지 않는다 - 남으면 그 뒤의 Enter · Space가 그 단추(Mark Deleted · Unassign …)를 다시 누른다. 키보드로 누른 것(detail 0)은 그대로 둔다
         if (event.detail > 0 && event.target instanceof Element) event.target.closest<HTMLElement>("button")?.blur();
       }}
     >

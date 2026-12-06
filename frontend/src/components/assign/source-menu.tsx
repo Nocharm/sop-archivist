@@ -1,8 +1,8 @@
-// As-is 줄 · 묶음 · 문서의 메뉴(오른쪽 클릭 또는 줄 끝 ⋯) - 그 대상을 오른쪽에서 고른 섹션으로 보내거나 Deleted · N/A · Clear.
+// As-is 줄 · 묶음 · 문서의 메뉴(오른쪽 클릭 또는 줄 끝 ⋯) - 그 대상을 오른쪽에서 고른 섹션으로 보내거나 Mark Deleted · N/A · Unassign(판단 단추와 같은 말 · 아이콘).
 // As-is 손질 도구(나누기 · 붙이기 · 언어 · 잡음 · 표 읽기 · 묶음 열쇠)는 그 모듈이 extra 자리에 항목을 더한다.
 "use client";
 
-import { Ban, CornerDownRight, Eraser, Plus, Trash2 } from "lucide-react";
+import { Ban, CornerDownRight, Plus, Trash2, Unlink } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { Menu } from "@/components/ui/menu";
@@ -50,7 +50,7 @@ export function SourceMenu({ anchor, source, hasNode, onAction, onClose, extra }
       </button>
       <button type="button" role="menuitem" className="menu-item" data-testid={`${testId}-deleted`} onClick={() => run("deleted")}>
         <Trash2 size={14} strokeWidth={1.5} aria-hidden />
-        <span className="flex-1">{t("assign.deleted")}</span>
+        <span className="flex-1">{t("assign.markDeleted")}</span>
         {showKeys && <kbd>{formatAssignKey("deleted")}</kbd>}
       </button>
       <button type="button" role="menuitem" className="menu-item" data-testid={`${testId}-na`} onClick={() => run("na")}>
@@ -60,7 +60,7 @@ export function SourceMenu({ anchor, source, hasNode, onAction, onClose, extra }
       </button>
       <div className="menu-sep" role="separator" />
       <button type="button" role="menuitem" className="menu-item" data-testid={`${testId}-clear`} onClick={() => run("clear")}>
-        <Eraser size={14} strokeWidth={1.5} aria-hidden />
+        <Unlink size={14} strokeWidth={1.5} aria-hidden />
         <span className="flex-1">{t("assign.clear")}</span>
       </button>
       {extra}
