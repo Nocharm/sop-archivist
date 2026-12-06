@@ -1,13 +1,18 @@
 // 두 Tree 위의 찾기 줄 하나(44px, 사용자 결정 2026-12-05 D14 · 시안 3-1) - 입력 · Exact n · In order n · 범위 Both | As-is | To-be · ↑↓, 띠의 거름 칩이 걸려 있으면 "Filter · Unassigned ✕".
 // / 로 들어오고(assign-board), Enter · Shift+Enter = 다음 · 앞 결과, Esc = 지우고 Tree로. 맞춤 · 수는 lib/use-tree-search.ts가 정해 넘긴다 - 여기는 그리기만 한다.
+// 찾기 결과 없음(사용자 요청 2026-12-06)의 Tree 칸 빈 상태 TreeSearchEmpty도 여기 하나 - 두 Tree가 같은 것을 쓴다(언제 서는지는 lib/tree-search.ts isSearchEmpty).
 "use client";
 
-import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Search, SearchX, X } from "lucide-react";
 
+import { EmptyState } from "@/components/ui/empty-state";
 import { Tooltip } from "@/components/ui/tooltip";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
 import { SEARCH_SCOPES, type SearchScope } from "@/lib/tree-search";
+import { BUTTON_SECONDARY } from "@/lib/ui-classes";
+
+const SHOWN_QUERY_MAX = 40; // 빈 상태 제목에 보일 찾는 글의 최대 글자 수 - 넘으면 말줄임(긴 글이 칸을 여러 줄 덮지 않게)
 
 interface TreeSearchBarProps {
   text: string;
@@ -26,6 +31,36 @@ interface TreeSearchBarProps {
 /** Esc 뒤에 갈 Tree - 범위가 To-be면 To-be Tree, 아니면 As-is Tree */
 function focusTree(scope: SearchScope) {
   document.querySelector<HTMLElement>(`[data-testid="${scope === "tobe" ? "assign-tobe-list" : "assign-asis-list"}"]`)?.focus();
+}
+
+/** 찾기 결과 없음 - 그 Tree 칸에 찾는 글과 함께 "맞는 결과가 없습니다" · Esc 안내 · Clear find(지우고 그 Tree로). 걸러진 문서 머리 대신 선다 */
+export function TreeSearchEmpty({ tree, text, onClear }: { tree: "asis" | "tobe"; text: string; onClear: () => void }) {
+  const { t } = useI18n();
+  const shown = text.trim();
+  const q = shown.length > SHOWN_QUERY_MAX ? `${shown.slice(0, SHOWN_QUERY_MAX)}…` : shown;
+  const testId = `assign-${tree}-no-result`;
+  return (
+    <EmptyState
+      icon={SearchX}
+      compact
+      testId={testId}
+      title={t("assign.search.noResultTitle", { q })}
+      body={t("assign.search.noResultBody")}
+      action={
+        <button
+          type="button"
+          className={BUTTON_SECONDARY}
+          data-testid={`${testId}-clear`}
+          onClick={() => {
+            onClear();
+            focusTree(tree);
+          }}
+        >
+          {t("assign.search.clearFind")}
+        </button>
+      }
+    />
+  );
 }
 
 export function TreeSearchBar({ text, onText, scope, onScope, counts, filterName, onClearFilter, onStep }: TreeSearchBarProps) {

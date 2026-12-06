@@ -15,6 +15,7 @@ import { IconText } from "@/components/assign/icon-chip";
 import { SourceMenu, type SourceAction } from "@/components/assign/source-menu";
 import { HoverEdge } from "@/components/assign/hover-edge";
 import { StatusChip, StatusChips, type NodeHover } from "@/components/assign/status-chip";
+import { TreeSearchEmpty } from "@/components/assign/tree-search-bar";
 import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadMoreBlock } from "@/components/ui/load-more";
@@ -79,6 +80,10 @@ interface AsisTreeProps {
   search: SearchQuery | null;
   /** 거름 보기일 때 맞는 묶음 수(판 머리 "n matched · m hidden") - 거르지 않으면 null */
   nMatches: number | null;
+  /** 찾기 결과 없음(tree-search isSearchEmpty)이면 찾는 글 - 걸러진 문서 머리 · 커서 줄 대신 빈 상태가 선다(사용자 요청 2026-12-06). 아니면 null */
+  noResultText?: string | null;
+  /** 빈 상태의 Clear find */
+  onClearSearch?: () => void;
   /** "⋯ n hidden"을 눌렀다(첫 묶음 id) - 그 자리만 펼친다 */
   onOpenGap: (firstId: number) => void;
   canWrite: boolean;
@@ -139,7 +144,9 @@ export function AsisTree(props: AsisTreeProps) {
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const tip = useDelegatedTip();
 
-  const items = plan.items;
+  // 찾기 결과 없음이면 줄을 그리지 않는다 - 맞은 것 없는 문서 머리 · 남긴 커서 줄이 "무언가 걸렸다"로 읽히지 않게
+  const noResultText = props.noResultText ?? null;
+  const items = noResultText === null ? plan.items : [];
   const cursorIndex = pick.cursor === null ? -1 : items.findIndex((item) => item.type === "group" && item.entry.group.id === pick.cursor);
   const list = useProgressiveList(items, `${filter}|${query}`, { minVisible: cursorIndex + 1 });
   const selected = new Set(pick.groups);
@@ -177,7 +184,8 @@ export function AsisTree(props: AsisTreeProps) {
           if (isRowDoubleClick(event.target, ".asg-group, .asg-line")) props.onOpenPreview();
         }}
       >
-        {items.length === 0 && (
+        {noResultText !== null && <TreeSearchEmpty tree="asis" text={noResultText} onClear={() => props.onClearSearch?.()} />}
+        {items.length === 0 && noResultText === null && (
           <EmptyState
             icon={Search}
             compact
