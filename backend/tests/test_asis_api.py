@@ -89,6 +89,18 @@ def test_upload_writes_lines_groups_and_tables_and_counts_them(client: TestClien
     assert listed[0]["counts"] == {"lines": 8, "groups": 5}
 
 
+def test_tables_carry_their_place_in_the_original(client: TestClient) -> None:
+    # 표 머리 줄을 누르면 Preview가 원본의 그 표로 간다(사용자 요청 2026-12-06) — 자리는 마지막 추출의 표 xml_path
+    bundle = create_bundle(client)
+    _upload(client, bundle["id"], CASES["S_AC1"], "SYNTHETIC_SOP-QA-0101 AC1.docx")
+
+    [document] = _get_asis(client, bundle["id"])["documents"]
+
+    assert [table["xml_path"] for table in document["tables"]] == ["document/body/tbl[1]"]
+    table_lines = [line for group in document["groups"] for line in group["lines"] if line.get("table_index") == 0]
+    assert table_lines and all(line["xml_path"].startswith("document/body/tbl[1]/") for line in table_lines)
+
+
 def test_asis_returns_every_document_with_groups_in_order(client: TestClient) -> None:
     bundle = create_bundle(client)
     document = _upload(client, bundle["id"], CASES["S_AC1"], "SYNTHETIC_SOP-QA-0101 AC1.docx")

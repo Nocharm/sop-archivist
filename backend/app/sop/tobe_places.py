@@ -6,15 +6,25 @@
 줄만으로는 제목이 칠해지지 않는다. 글이 없는 마디(단계만 든 Chapter · 제목뿐인 조항)는 머리 블록 하나, 그것도 못 찾으면 아랫마디
 전부(`list_subtree_nodes`)의 첫 줄 블록 하나다. 한/영 두 반쪽 문서는 출력 언어 쪽 반쪽의 블록만 낸다.
 자동 번호(`read_block_numbers`)도 함께 낸다 — 원본 그리개는 번호를 세지 않고 서버가 읽은 값을 보인다(As-is 원본 보기와 같은 규칙).
+줄 하나의 자리(`find_line_place`, 사용자 요청 2026-12-06 — 그림 · 표 줄을 누르면 원본의 그 자리로)도 여기서 정한다: 그림 줄은 그 블록,
+표 칸 줄은 그 칸이 든 표 전체. WI 꼴(Chapter 마디가 있다)의 바깥 표는 문서의 틀(Chapter 표 · 단계 행)이라 표 줄로 치지 않는다.
 """
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Final, Literal
 
 from app.sop.constants import OUTPUT_LANGS
 from app.sop.identity_text import fold_blanks
 from app.sop.numbering import NUMBER_AUTO, read_number_range
-from app.sop.tobe_tree import EMPTY_LABELS_SIGNAL, LEVEL_PART, build_section_text, list_subtree_nodes
+from app.sop.tobe_tree import (
+    EMPTY_LABELS_SIGNAL,
+    KIND_FIGURE,
+    LEVEL_CHAPTER,
+    LEVEL_PART,
+    build_section_text,
+    list_subtree_nodes,
+)
 
 HEAD_LOOKBACK = 3  # 블록 수 — 첫 줄 블록 앞에서 머리(제목) 블록을 찾아 거슬러 오르는 한계. WI 단계 행 · Chapter 머리 행(라벨 칸 · 제목 칸)이 셋 안에 든다. 늘리면 목차 줄을 머리로 잡을 수 있다
 HEAD_TITLE_MIN_CHARS = 2  # 글자 — 이보다 짧은 제목은 아무 칸에나 들어 있어 머리를 찾는 데 쓰지 않는다
@@ -48,6 +58,49 @@ class PlaceBlock:
     text: str
     xml_path: str
     signals: Mapping[str, object] | None = None  # 추출 신호 — 자동 번호(numbers)만 읽는다
+
+
+LinePlaceKind = Literal["figure", "table"]
+LINE_PLACE_FIGURE: Final = "figure"  # 줄 자리 종류 — 그 그림 문단
+LINE_PLACE_TABLE: Final = "table"  # 그 칸이 든 표 전체(원본 그리개가 표를 칠한다)
+
+
+@dataclass(frozen=True)
+class LineBlock:
+    """줄 자리 셈에 쓰는 블록 칸 — table_id는 칸이 든 표(doc_tables.id, 표 밖이면 None)."""
+
+    seq: int
+    xml_path: str
+    table_id: int | None = None
+
+
+@dataclass(frozen=True)
+class PlaceTable:
+    """줄 자리 셈에 쓰는 표 칸 — parent_id는 칸 안의 표면 바깥 표(doc_tables.id)."""
+
+    id: int
+    parent_id: int | None
+    xml_path: str
+
+
+def has_frame_tables(levels: Iterable[str]) -> bool:
+    """WI 꼴인가 — Chapter 마디는 WI 읽기(tobe_tree._WiReader)만 만든다. 그 문서의 바깥 표는 Chapter 표 · 단계 행이라 내용 표가 아니다."""
+    return any(level == LEVEL_CHAPTER for level in levels)
+
+
+def find_line_place(
+    kind: str, block: LineBlock | None, tables: Mapping[int, PlaceTable], *, frame_tables: bool
+) -> tuple[LinePlaceKind, str] | None:
+    """줄 하나의 원본 자리(종류, xml_path) — 그림 줄은 그 블록, 내용 표의 칸 줄은 그 표 전체, 그 밖은 None(화면은 섹션 자리로 충분하다).
+    frame_tables면(has_frame_tables) 바깥 표의 칸 줄은 틀의 글이라 None이고, 칸 안의 표만 표 줄이다."""
+    if block is None:
+        return None
+    if kind == KIND_FIGURE:
+        return (LINE_PLACE_FIGURE, block.xml_path) if block.xml_path else None
+    table = None if block.table_id is None else tables.get(block.table_id)
+    if table is None or not table.xml_path or (frame_tables and table.parent_id is None):
+        return None
+    return LINE_PLACE_TABLE, table.xml_path
 
 
 def build_node_places(

@@ -171,7 +171,7 @@ async def load_bundle_asis(
     싣고(`hidden: true`), 어느 묶음에도 들지 않는 줄(잡음 · 머리말 · 꼬리말 · 각주 · 미주)은 문서의 `ungrouped_lines`에 싣는다. 응답이 크므로 Pydantic 모델을 거치지
     않고 dict로 짓는다 — 꼴은 api-contract.md §As-is.
 
-    손질(N16)이 읽는 값도 여기서 싣는다: 문서의 `last_edit_id`(다음 손질의 base_edit_id) · `tables`(표마다 읽는 방식), 묶음의
+    손질(N16)이 읽는 값도 여기서 싣는다: 문서의 `last_edit_id`(다음 손질의 base_edit_id) · `tables`(표마다 읽는 방식 · 원본 자리 `xml_path`), 묶음의
     `breaks`(차례 튐 ⚠ — asis_groups.find_order_breaks, 화면은 다시 셈하지 않는다), 줄의 `key_start` · `key_pin` · `table_index` ·
     `edited`(있을 때만).
     """
@@ -203,6 +203,18 @@ async def load_bundle_asis(
         .where(AsisLine.document_id.in_(found_ids))
         .order_by(AsisLine.document_id, AsisLine.order_index, AsisLine.id)
     ))
+    # 표 자리(원본 보기가 표 머리 줄에서 그 표로 간다) — 문서마다 마지막 추출의 표 행(doc_tables.table_index = asis_tables.table_index)
+    latest = (
+        select(Extraction.document_id, func.max(Extraction.id).label("extraction_id"))
+        .where(Extraction.document_id.in_(found_ids)).group_by(Extraction.document_id).subquery()
+    )
+    table_paths: dict[tuple[int, int], str] = {
+        (document_id, table_index): xml_path
+        for document_id, table_index, xml_path in await session.execute(
+            select(latest.c.document_id, DocTable.table_index, DocTable.xml_path)
+            .join(latest, DocTable.extraction_id == latest.c.extraction_id)
+        )
+    }
     tables_of: dict[int, list[dict[str, Any]]] = {}
     for table in await session.execute(
         select(
@@ -215,6 +227,7 @@ async def load_bundle_asis(
         tables_of.setdefault(table.document_id, []).append({
             "index": table.table_index, "parent_index": table.parent_index, "n_rows": table.n_rows,
             "n_cols": table.n_cols, "read_as": table.read_as, "read_as_auto": table.read_as_auto,
+            "xml_path": table_paths.get((table.document_id, table.table_index), ""),
         })
     last_edits = dict((await session.execute(
         select(AsisEdit.document_id, func.max(AsisEdit.id)).where(AsisEdit.document_id.in_(found_ids))
