@@ -4,6 +4,7 @@
 2단계(_BlockWriter)는 캡션 문단을 그림·표에 이은 뒤 레코드를 블록으로 바꾸며 seq·구역 이름·쪽을 매긴다.
 """
 
+import hashlib
 import posixpath
 import re
 import zipfile
@@ -22,6 +23,7 @@ from app.sop.extract.drawing import SIGNAL_DRAWING, read_drawing
 from app.sop.extract.types import (
     DRAWING_IMAGE_PART,
     ExtractedBlock,
+    ExtractedImage,
     ExtractedTable,
     ExtractedWarning,
     ExtractionRejected,
@@ -39,6 +41,7 @@ A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 M = "http://schemas.openxmlformats.org/officeDocument/2006/math"
 PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
+WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
 
 PART_BODY, PART_HEADER, PART_FOOTER, PART_FOOTNOTE, PART_ENDNOTE, PART_TEXTBOX = BLOCK_PARTS
 KIND_PARAGRAPH, KIND_TABLE_CELL, KIND_FIGURE = BLOCK_KINDS
@@ -49,8 +52,32 @@ FLAG_IMAGE_PART_TOO_LONG = "image_part_too_long"
 # 캡션 문단 블록이 제 그림·표를 가리키는 표시 — "caption_of:<그림 블록 seq | 표 첫 칸 블록 seq>"
 FLAG_CAPTION_OF = "caption_of"
 WARNING_MERGED_CELL_CONTENT = "merged_cell_content"
+# 변경 추적을 모두 수락한 모습으로 읽었다 — 문서 경고 칩이 센 값(detail)을 보인다(N2-R3)
+WARNING_TRACKED_CHANGES_ACCEPTED = "tracked_changes_accepted"
 # 구조 신호의 열쇠와 값 — 뜻은 extract.types의 ExtractedBlock·ExtractedTable docstring
 SIGNAL_NUMBERS, SIGNAL_PARAS, SIGNAL_TOC, SIGNAL_INLINE = "numbers", "paras", "toc", "inline"
+SIGNAL_SIZE = "size"  # 그림 블록의 크기 {"cx", "cy"}(EMU) — 아이콘 판정(N06 is_icon_size)의 날값
+# 문단 스타일 이름(styles.xml의 w:name, 없으면 styleId — 적힌 대소문자 그대로). 칸 블록은 글이 있는 첫 문단의 것.
+# To-be 나무(tobe_tree)가 템플릿 스타일 꼬리([Kor] · [Eng]) · Appendix title · _Text <k>_ 를 읽는다
+SIGNAL_STYLE = "style"
+STYLE_NAME_MAX_CHARS = 100  # 신호에 남기는 스타일 이름 길이 — 블록마다 실리므로 조작한 긴 이름이 곱으로 불지 않게
+# 글 없이 자동 번호만 든 문단의 번호 글자 — 글에는 붙이지 않고(번호만 있는 줄이 생기지 않게) 신호로만 남긴다.
+# 칸 블록: "empty_labels" [[그 문단이 놓인 칸 글 안 자리, 번호 글자, 스타일 이름], …]
+# 그 밖: "labels_before" [[번호 글자, 스타일 이름], …] — 바로 앞 블록과 이 블록 사이에 있던 본문 문단들(블록이 없어 뒤 블록에 싣는다)
+# To-be 나무가 자동 번호뿐인 Chapter 머리 칸 · 단계 칸 · 부록 제목을 읽는다
+SIGNAL_EMPTY_LABELS, SIGNAL_LABELS_BEFORE = "empty_labels", "labels_before"
+EMPTY_LABEL_MAX_CHARS = 60  # 신호에 남기는 번호 글자 길이
+MAX_EMPTY_LABELS = 20  # 블록 하나에 남기는 수 — 빈 번호 문단을 끝없이 넣은 파일이 신호를 불리지 못하게
+# VML style 길이 단위 → EMU(1pt = 12,700) — 그 밖의 단위(px 등)는 화면 해상도에 기대므로 읽지 않는다
+_VML_EMU_PER_UNIT = {"pt": 12_700, "in": 914_400, "cm": 360_000, "mm": 36_000}
+_VML_LENGTH_RE = re.compile(r"(?:^|;)\s*(width|height)\s*:\s*(\d+(?:\.\d+)?)\s*([a-z]*)\s*(?=;|$)", re.IGNORECASE)
+MAX_EMU = 2_147_483_647  # doc_images.cx · cy(INTEGER) 상한 — 조작한 큰 값은 크기 없음으로 본다
+# 그림 파일 확장자 → MIME(doc_images.content_type) — 모르는 확장자는 application/octet-stream
+IMAGE_CONTENT_TYPES = {
+    "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "bmp": "image/bmp",
+    "tif": "image/tiff", "tiff": "image/tiff", "webp": "image/webp", "emf": "image/x-emf", "wmf": "image/x-wmf",
+    "svg": "image/svg+xml",
+}
 SIGNAL_CAPTIONS = "captions"
 SIGNAL_WIDTHS, SIGNAL_FIRST_ROW, SIGNAL_BAND, SIGNAL_PLACE = "widths", "first_row", "band", "place"
 NUMBER_AUTO, NUMBER_TYPED, NUMBER_CELL = "auto", "typed", "cell"
@@ -135,6 +162,9 @@ W_INSTR_TEXT, W_DEL_TEXT, W_DEL_INSTR_TEXT = _w("instrText"), _w("delText"), _w(
 W_LAST_RENDERED_PAGE_BREAK, W_TXBX_CONTENT = _w("lastRenderedPageBreak"), _w("txbxContent")
 W_DRAWING, W_PICT, W_OBJECT = _w("drawing"), _w("pict"), _w("object")
 W_INS, W_DEL, W_MOVE_FROM, W_MOVE_TO, W_ALT_CHUNK = _w("ins"), _w("del"), _w("moveFrom"), _w("moveTo"), _w("altChunk")
+W_MOVE_FROM_RANGE_START, W_MOVE_TO_RANGE_START = _w("moveFromRangeStart"), _w("moveToRangeStart")
+W_CELL_INS, W_CELL_DEL = _w("cellIns"), _w("cellDel")
+W_ID, W_FOOTNOTE_REFERENCE, W_ENDNOTE_REFERENCE = _w("id"), _w("footnoteReference"), _w("endnoteReference")
 W_STYLE, W_NAME, W_BASED_ON, W_FOOTNOTE, W_ENDNOTE = _w("style"), _w("name"), _w("basedOn"), _w("footnote"), _w("endnote")
 W_VAL, W_TYPE, W_CHAR, W_STYLE_ID = _w("val"), _w("type"), _w("char"), _w("styleId")
 W_BOOKMARK_START = _w("bookmarkStart")
@@ -144,6 +174,7 @@ MC_ALTERNATE_CONTENT, MC_CHOICE, MC_FALLBACK = (
     f"{{{MC}}}AlternateContent", f"{{{MC}}}Choice", f"{{{MC}}}Fallback",
 )
 A_BLIP, V_IMAGEDATA, M_T = f"{{{A}}}blip", f"{{{V}}}imagedata", f"{{{M}}}t"
+WP_INLINE, WP_ANCHOR, WP_EXTENT = f"{{{WP}}}inline", f"{{{WP}}}anchor", f"{{{WP}}}extent"
 R_EMBED, R_ID = f"{{{R}}}embed", f"{{{R}}}id"
 PKG_RELATIONSHIP = f"{{{PKG_REL}}}Relationship"
 
@@ -152,6 +183,8 @@ _ROW_TAGS = frozenset({W_TR})
 _CELL_TAGS = frozenset({W_TC})
 # (part 코드, 주석 요소, 관계 종류) — 각주 다음 미주
 _NOTE_KINDS = ((PART_FOOTNOTE, W_FOOTNOTE, "footnotes"), (PART_ENDNOTE, W_ENDNOTE, "endnotes"))
+# 주석 요소 → 본문에서 그 주석을 가리키는 참조 요소
+_NOTE_REFERENCE_TAGS = {W_FOOTNOTE: W_FOOTNOTE_REFERENCE, W_ENDNOTE: W_ENDNOTE_REFERENCE}
 # 글자가 없는 속성 요소 — 특히 w:pPr 안의 w:tabs/w:tab(탭 위치 정의)을 탭 글자로 읽지 않으려고 건너뛴다
 _PROPERTY_TAGS = frozenset({
     W_PPR, W_RPR, W_SECT_PR, W_SDT_PR, W_SDT_END_PR, W_CUSTOM_XML_PR,
@@ -161,7 +194,22 @@ _PROPERTY_TAGS = frozenset({
 _INLINE_SKIP_TAGS = _PROPERTY_TAGS | {W_INSTR_TEXT, W_DEL_TEXT, W_DEL_INSTR_TEXT}
 _RUN_CHARS = {W_TAB: "\t", W_PTAB: "\t", W_CR: "\n", W_NO_BREAK_HYPHEN: "-", W_SOFT_HYPHEN: ""}
 _FIGURE_TAGS = frozenset({W_DRAWING, W_PICT, W_OBJECT})
+# 변경 추적 수락(_accept_revisions)의 요소 갈래
 _TRACKED_CHANGE_TAGS = frozenset({W_INS, W_DEL, W_MOVE_FROM, W_MOVE_TO})
+_DROPPED_REVISION_TAGS = frozenset({W_DEL, W_MOVE_FROM})  # 내용째 지운다
+_UNWRAPPED_REVISION_TAGS = frozenset({W_INS, W_MOVE_TO})  # 껍데기만 벗긴다
+# 이 요소 안의 ins · del · moveFrom · moveTo는 글을 감싼 것이 아니라 문단 기호 · 행의 표지다 — 문단 · 행에서 정한다
+_REVISION_MARK_HOLDERS = frozenset({W_RPR, W_TR_PR})
+_RANGE_MARK_TAGS = frozenset(
+    _w(f"{kind}Range{edge}") for kind in ("moveFrom", "moveTo", "customXmlDel", "customXmlIns") for edge in ("Start", "End")
+)
+_FORMAT_CHANGE_TAGS = frozenset(
+    _w(name)
+    for name in (
+        "rPrChange", "pPrChange", "sectPrChange", "tblPrChange", "tblGridChange", "trPrChange", "tcPrChange",
+        "numberingChange",
+    )
+)
 _SEPARATOR_NOTE_TYPES = frozenset({"separator", "continuationSeparator"})
 
 
@@ -220,6 +268,7 @@ class _ParaStyle:
     number: _ParaNumber | None
     is_caption: bool
     is_toc: bool = False  # Word 목차 스타일(toc 1 …)
+    name: str = ""  # 스타일 이름(적힌 대소문자 그대로, STYLE_NAME_MAX_CHARS까지) — 스타일이 걸리지 않은 문단은 ""
 
 
 @dataclass(frozen=True)
@@ -366,6 +415,11 @@ class _FigureRef:
     vml_rel_id: str | None = None  # a:blip이 없는 옛 VML 그림·OLE 미리보기
     drawing: dict[str, object] | None = None  # 도형 캔버스·묶음이면 그 도형 그림 재료(extract.drawing.read_drawing)
     at: int = 0  # 그림 요소를 만났을 때까지 모은 문단 글자 수 — 써 넣을 자동 번호 앞머리는 아직 없다
+    cx: int | None = None  # 문서에 적힌 그림 폭(EMU) — DrawingML wp:extent, VML style. 읽지 못하면 None
+    cy: int | None = None  # 그림 높이(EMU)
+
+    def get_size(self) -> tuple[int, int] | None:
+        return (self.cx, self.cy) if self.cx is not None and self.cy is not None else None
 
 
 @dataclass
@@ -416,12 +470,14 @@ class _ParaRecord:
     image_part: str | None
     slot: tuple[int, int]  # (컨테이너 번호, 컨테이너 안 순번) — 캡션이 "바로 앞·뒤 문단"인지 판정한다
     number: tuple[int, str] | None = None  # 글 앞 번호 라벨의 (끝 자리, 출처)
+    empty_label: str | None = None  # 글이 없어 붙이지 않은 자동 번호 글자
     toc: tuple[str, ...] = ()  # 목차로 보이는 까닭들
     # 이 문단이 캡션인 묶음 — ("figure", 그림 레코드의 목록 위치) | ("table", table_index)
     caption_for: tuple[Literal["figure", "table"], int] | None = None
     # 그림 블록의 그림이 놓인 text 안 자리 — 글이 없어 문단 블록을 내지 않는 그림만 든 문단은 None(자리 신호 없음)
     figure_at: int | None = None
     drawing: dict[str, object] | None = None  # 그림 블록이 도형 그림이면 그 재료
+    figure_size: tuple[int, int] | None = None  # 그림 블록의 (cx, cy) EMU — 읽지 못했으면 None
 
 
 @dataclass
@@ -443,6 +499,8 @@ class _CellRecord:
     numbers: tuple[tuple[int, int, str], ...] = ()  # 칸 글 안 번호 라벨들의 (시작, 끝, 출처)
     para_starts: tuple[int, ...] = ()  # 칸 안 문단들의 시작 자리
     captions: tuple[tuple[int, int, int], ...] = ()  # 칸 안 안쪽 표의 캡션 줄 (시작, 끝, 안쪽 표 번호)
+    style_name: str = ""  # 글이 있는 첫 문단의 스타일 이름
+    empty_labels: tuple[tuple[int, str, str], ...] = ()  # 글 없이 자동 번호만 든 문단들의 (칸 글 안 자리, 번호 글자, 스타일 이름)
 
 
 @dataclass
@@ -459,6 +517,7 @@ class _CellFigureRecord:
     col_index: int
     at: int  # 그림이 놓인 칸 글(문단을 "\n"으로 이은 것) 안 자리
     drawing: dict[str, object] | None = None  # 도형 그림이면 그 재료
+    size: tuple[int, int] | None = None  # (cx, cy) EMU — 읽지 못했으면 None
 
 
 _Record = _ParaRecord | _CellRecord | _CellFigureRecord
@@ -469,7 +528,7 @@ def read_docx(data: bytes, limits: ExtractLimits) -> ExtractResult:
 
     부분 순서는 본문 → 머리말들 → 꼬리말들(document.xml.rels 순서) → 각주 → 미주.
     """
-    with _open_zip(data, limits) as archive:
+    with open_safe_zip(data, limits) as archive:
         document = _load_part(archive, DOCUMENT_PART)
         styles = _load_styles(archive, document.relationships)
         numbering = _load_numbering(archive, document.relationships, styles)
@@ -480,7 +539,16 @@ def read_docx(data: bytes, limits: ExtractLimits) -> ExtractResult:
             for part_code, note_tag, rel_kind in _NOTE_KINDS
             for name in _find_targets(document.relationships, rel_kind)[:1]
         ]
-    _check_revisions(part.root for part in (document, *headers, *footers, *(note[2] for note in notes)))
+    roots = [part.root for part in (document, *headers, *footers, *(note[2] for note in notes))]
+    _check_alt_chunk(roots)
+    referring = roots[: 1 + len(headers) + len(footers)]
+    references_before = _list_note_references(referring)
+    revisions = RevisionCounts()
+    for root in roots:
+        revisions.add(_accept_revisions(root))
+    # 참조가 지운 글에 들어 있던 주석은 수락하면 문서에서 사라진다 — 읽지 않는다(참조가 원래 없던 주석은 그대로 읽는다)
+    references_after = _list_note_references(referring)
+    dropped_notes = {tag: references_before[tag] - references_after[tag] for tag in _NOTE_REFERENCE_TAGS}
 
     body = document.root.find(W_BODY)
     if body is None:
@@ -495,7 +563,7 @@ def read_docx(data: bytes, limits: ExtractLimits) -> ExtractResult:
     for part_code, note_tag, part in notes:
         context = _PartContext(part_code, False, part.get_rel_targets())
         for note, note_path in _iter_tagged(part.root, part.label, {note_tag}):
-            if note.get(W_TYPE) not in _SEPARATOR_NOTE_TYPES:
+            if note.get(W_TYPE) not in _SEPARATOR_NOTE_TYPES and note.get(W_ID) not in dropped_notes[note_tag]:
                 collector.read_container(note, note_path, context, None, NO_PAGE_MARKS, collector.records)
 
     writer = _build_blocks(
@@ -506,12 +574,38 @@ def read_docx(data: bytes, limits: ExtractLimits) -> ExtractResult:
         raise ExtractionRejected("too_many_chars")
     if not any(block.kind == KIND_FIGURE or has_visible_char(block.text) for block in blocks):
         raise ExtractionRejected("empty_document")
+    with open_safe_zip(data, limits) as archive:
+        images = _read_images(archive, blocks)
+    warnings = writer.build_warnings()
+    if revisions.get_total():
+        warnings += (ExtractedWarning(WARNING_TRACKED_CHANGES_ACCEPTED, None, revisions.build_detail()),)
     return ExtractResult(
         blocks=tuple(blocks),
         tables=tuple(sorted(collector.tables, key=lambda table: table.index)),
-        warnings=writer.build_warnings(),
+        warnings=warnings,
+        images=images,
         has_language_halves=_has_language_halves(body, styles),
     )
+
+
+def _read_images(archive: zipfile.ZipFile, blocks: Iterable[ExtractedBlock]) -> tuple[ExtractedImage, ...]:
+    """그림 블록이 가리키는 그림 파일마다 MD5 — 아이콘 종류를 가르는 열쇠(N06). 도형 그림과 파일 안에 없는 대상은 뺀다."""
+    images: dict[str, ExtractedImage] = {}
+    for block in blocks:
+        part = block.image_part
+        if block.kind != KIND_FIGURE or not part or part == DRAWING_IMAGE_PART or part in images:
+            continue
+        content = _read_entry(archive, part)
+        if content is None:  # 외부 링크 그림 · 잘린 부분 이름
+            continue
+        extension = part.rsplit(".", 1)[-1].lower() if "." in part else ""
+        images[part] = ExtractedImage(
+            part=part,
+            # 보안 해시가 아니라 같은 그림을 가리는 열쇠다
+            md5=hashlib.md5(content, usedforsecurity=False).hexdigest(),
+            content_type=IMAGE_CONTENT_TYPES.get(extension, "application/octet-stream"),
+        )
+    return tuple(images.values())
 
 
 def _has_language_halves(body: Element, styles: dict[str, _Style]) -> bool:
@@ -533,8 +627,9 @@ def _has_language_halves(body: Element, styles: dict[str, _Style]) -> bool:
     return len(style_halves) == 2
 
 
-def _open_zip(data: bytes, limits: ExtractLimits) -> zipfile.ZipFile:
-    """ZIP 열기와 안전 검사 — 항목 수·풀린 크기(헤더 기준, 읽기도 그 크기에서 멈춘다)·압축 비율·경로."""
+def open_safe_zip(data: bytes, limits: ExtractLimits) -> zipfile.ZipFile:
+    """ZIP 열기와 안전 검사 — 항목 수·풀린 크기(헤더 기준, 읽기도 그 크기에서 멈춘다)·압축 비율·경로.
+    ZIP으로 된 파일을 푸는 곳은 모두 이 검사를 거친다(DOCX 추출 · 문단 Excel 되받기) — 둘째 안전 규칙을 만들지 않는다."""
     if data[:4] == OLE_SIGNATURE:
         raise ExtractionRejected("not_a_zip_or_encrypted")
     try:
@@ -736,13 +831,165 @@ def _read_section_refs(document: _Part) -> dict[str, tuple[str, ...]]:
     return {label: tuple(flags) for label, flags in refs.items()}
 
 
-def _check_revisions(roots: Iterable[Element]) -> None:
-    """변경 추적은 어느 쪽을 원문으로 볼지 정하기 전에는 받지 않는다. altChunk는 다른 문서를 끼운 것이라 받지 않는다."""
-    tags = {element.tag for root in roots for element in root.iter()}
-    if tags & _TRACKED_CHANGE_TAGS:
-        raise ExtractionRejected("tracked_changes")
-    if W_ALT_CHUNK in tags:
+def _check_alt_chunk(roots: Iterable[Element]) -> None:
+    """altChunk는 다른 문서를 끼운 것이라 받지 않는다."""
+    if any(element.tag == W_ALT_CHUNK for root in roots for element in root.iter()):
         raise ExtractionRejected("alt_chunk")
+
+
+@dataclass
+class RevisionCounts:
+    """수락한 변경 추적의 수 — 경고 tracked_changes_accepted의 detail. 이동은 이름 붙은 이동 범위 하나가 하나다."""
+
+    insertions: int = 0
+    deletions: int = 0
+    moves: int = 0
+    format_changes: int = 0
+
+    def add(self, other: "RevisionCounts") -> None:
+        self.insertions += other.insertions
+        self.deletions += other.deletions
+        self.moves += other.moves
+        self.format_changes += other.format_changes
+
+    def get_total(self) -> int:
+        return self.insertions + self.deletions + self.moves + self.format_changes
+
+    def build_detail(self) -> dict[str, str | int]:
+        return {
+            "insertions": self.insertions, "deletions": self.deletions, "moves": self.moves,
+            "format_changes": self.format_changes, "total": self.get_total(),
+        }
+
+
+def _accept_revisions(root: Element) -> RevisionCounts:
+    """변경 추적을 모두 수락한 나무로 고친다(읽기 전에, 제자리에서) — 고친 뒤 자동 번호를 세므로 지워진 문단은 번호를 먹지 않는다.
+
+    지움(w:del · w:moveFrom)과 범위 표시는 내용째 지우고, 삽입(w:ins · w:moveTo)은 껍데기만 벗기며, 서식 바꿈 기록은 지운다.
+    칸 지움(cellDel)은 칸을, 행 지움(trPr/del)은 행을 지운다. 문단 기호 지움은 문단을 합치지 않고 표지만 지운다 —
+    다만 수락하면 글이 하나도 남지 않는 문단(통째로 지운 문단)은 문단째 지운다(Word도 빈 문단을 남기지 않는다).
+    """
+    acceptor = _RevisionAcceptor()
+    acceptor.accept(root)
+    counts = acceptor.counts
+    # 이동 범위에 이름이 없으면(드문 저장 꼴) 이동 뒤 자리 수로 센다
+    counts.moves = len(acceptor.move_names) or acceptor.move_to_count
+    return counts
+
+
+class _RevisionAcceptor:
+    def __init__(self) -> None:
+        self.counts = RevisionCounts()
+        self.move_names: set[str] = set()
+        self.move_to_count = 0
+
+    def accept(self, parent: Element) -> None:
+        holds_marks = parent.tag in _REVISION_MARK_HOLDERS
+        kept: list[Element] = []
+        changed = False
+        for child in parent:
+            tag = child.tag
+            if holds_marks and tag in _TRACKED_CHANGE_TAGS:
+                changed = True  # 문단 기호 · 행의 표지 — 문단 · 행을 어떻게 할지는 그 위에서 정했다
+                continue
+            if self._drops(child, tag):
+                changed = True
+                continue
+            is_mark_deleted = tag == W_P and _is_paragraph_mark_deleted(child)
+            self._count_marks(child, tag)
+            self.accept(child)
+            if tag in _UNWRAPPED_REVISION_TAGS:
+                if tag == W_INS:
+                    self.counts.insertions += 1
+                else:
+                    self.move_to_count += 1
+                kept.extend(child)
+                changed = True
+            elif is_mark_deleted and not _has_visible_content(child):
+                changed = True
+            else:
+                kept.append(child)
+        if changed:
+            parent[:] = kept
+
+    def _count_marks(self, child: Element, tag: object) -> None:
+        """문단 기호 · 행 표지의 변경을 센다 — 글 쪽에 같은 변경이 없을 때만(빈 줄을 지운 것처럼 표지가 그 변경의 전부일 때).
+        글 쪽에 지움 · 삽입이 있으면 그것으로 이미 셌다. 이동(moveFrom · moveTo 표지)은 이동 범위로 센다."""
+        if tag == W_P:
+            marks = _read_paragraph_marks(child)
+            if W_DEL in marks and not _has_tracked_content(child, _DROPPED_REVISION_TAGS):
+                self.counts.deletions += 1
+            if W_INS in marks and not _has_tracked_content(child, _UNWRAPPED_REVISION_TAGS):
+                self.counts.insertions += 1
+        elif tag == W_TR and _has_mark(child, W_TR_PR, W_INS) and not _has_tracked_content(child, _UNWRAPPED_REVISION_TAGS | {W_CELL_INS}):
+            self.counts.insertions += 1
+
+    def _drops(self, child: Element, tag: object) -> bool:
+        """child를 내용째 지우는가 — 센 값도 여기서 더한다."""
+        if tag in _DROPPED_REVISION_TAGS:
+            self.counts.deletions += tag == W_DEL  # 이동 전 자리(moveFrom)는 이동으로 센다
+            return True
+        if tag in _RANGE_MARK_TAGS:
+            name = child.get(W_NAME)
+            if name and tag in (W_MOVE_FROM_RANGE_START, W_MOVE_TO_RANGE_START):
+                self.move_names.add(name)
+            return True
+        if tag in _FORMAT_CHANGE_TAGS:
+            self.counts.format_changes += 1
+            return True
+        if tag == W_CELL_INS:
+            self.counts.insertions += 1  # 칸은 남기고 표지만 지운다
+            return True
+        if (tag == W_TR and _has_mark(child, W_TR_PR, W_DEL)) or (tag == W_TC and _has_mark(child, W_TC_PR, W_CELL_DEL)):
+            self.counts.deletions += 1
+            return True
+        return False
+
+
+def _list_note_references(roots: Iterable[Element]) -> dict[str, set[str]]:
+    """주석 종류(w:footnote · w:endnote)마다 본문 · 머리말 · 꼬리말이 가리키는 주석 id."""
+    found: dict[str, set[str]] = {tag: set() for tag in _NOTE_REFERENCE_TAGS}
+    reference_kinds = {reference: note for note, reference in _NOTE_REFERENCE_TAGS.items()}
+    for root in roots:
+        for element in root.iter():
+            note = reference_kinds.get(element.tag)
+            if note is not None and element.get(W_ID) is not None:
+                found[note].add(element.get(W_ID, ""))
+    return found
+
+
+def _has_tracked_content(element: Element, tags: frozenset[str]) -> bool:
+    """속성(w:pPr · w:trPr) 밖, 글 쪽에 그 변경 추적 요소가 있는가 — 표지만 바뀐 문단 · 행을 가린다."""
+    return any(
+        node.tag in tags for child in element if child.tag not in (W_PPR, W_TR_PR) for node in child.iter()
+    )
+
+
+def _read_paragraph_marks(paragraph: Element) -> set[str]:
+    """문단 기호의 변경 추적 표지(w:pPr/w:rPr 아래 ins · del · moveFrom · moveTo)."""
+    p_pr = paragraph.find(W_PPR)
+    r_pr = p_pr.find(W_RPR) if p_pr is not None else None
+    return {mark.tag for mark in r_pr if mark.tag in _TRACKED_CHANGE_TAGS} if r_pr is not None else set()
+
+
+def _has_mark(element: Element, holder_tag: str, mark_tag: str) -> bool:
+    holder = element.find(holder_tag)
+    return holder is not None and holder.find(mark_tag) is not None
+
+
+def _is_paragraph_mark_deleted(paragraph: Element) -> bool:
+    """문단 기호가 지워졌다(w:pPr/w:rPr/w:del · w:moveFrom)."""
+    p_pr = paragraph.find(W_PPR)
+    r_pr = p_pr.find(W_RPR) if p_pr is not None else None
+    return r_pr is not None and any(mark.tag in _DROPPED_REVISION_TAGS for mark in r_pr)
+
+
+def _has_visible_content(paragraph: Element) -> bool:
+    """수락한 뒤에도 글자나 그림이 남았는가 — 빈 문단은 지운 문단이다."""
+    return any(
+        (element.tag in (W_T, M_T) and element.text) or element.tag in _FIGURE_TAGS or element.tag == W_SYM
+        for element in paragraph.iter()
+    )
 
 
 def _iter_tagged(parent: Element, path: str, wanted: Iterable[str]) -> Iterator[tuple[Element, str]]:
@@ -806,16 +1053,53 @@ def _walk_inline(parent: Element, read: _InlineRead) -> None:
             drawing = read_drawing(child) if tag == W_DRAWING else None
             if drawing is not None:
                 # 도형 그림은 통째로 그림 하나다 — 안의 글상자를 상자 글 문단으로 모으지 않게 내려가지 않는다
-                read.figures.append(_FigureRef(drawing=drawing, at=read.length))
+                read.figures.append(_FigureRef(drawing=drawing, at=read.length, **_read_figure_size(child)))
                 continue
             # 그림 요소는 서로 겹쳐 놓이지 않으므로(상자 글은 따로 모은다) 안쪽 그림 관계는 마지막 그림 요소의 것이다
             if tag in _FIGURE_TAGS:
-                read.figures.append(_FigureRef(at=read.length))
+                read.figures.append(_FigureRef(at=read.length, **_read_figure_size(child)))
             elif tag == A_BLIP and read.figures and read.figures[-1].blip_rel_id is None:
                 read.figures[-1].blip_rel_id = child.get(R_EMBED)
             elif tag == V_IMAGEDATA and read.figures and read.figures[-1].vml_rel_id is None:
                 read.figures[-1].vml_rel_id = child.get(R_ID)
             _walk_inline(child, read)
+
+
+def _read_figure_size(figure: Element) -> dict[str, int | None]:
+    """그림 요소의 크기(EMU) {"cx", "cy"} — DrawingML은 감싼 wp:inline · wp:anchor의 wp:extent, VML(w:pict · w:object)은
+    v:shape 등의 style에 적힌 width · height. 읽지 못한 값은 None."""
+    if figure.tag == W_DRAWING:
+        for holder in figure:
+            if holder.tag in (WP_INLINE, WP_ANCHOR):
+                extent = holder.find(WP_EXTENT)
+                if extent is None:
+                    break
+                return {"cx": _read_emu(extent.get("cx")), "cy": _read_emu(extent.get("cy"))}
+        return {"cx": None, "cy": None}
+    for element in figure.iter():
+        style = element.get("style") if isinstance(element.tag, str) and element.tag.startswith(f"{{{V}}}") else None
+        if style and "width" in style:
+            return _read_vml_size(style)
+    return {"cx": None, "cy": None}
+
+
+def _read_emu(value: str | None) -> int | None:
+    if value is None or not value.isdigit():
+        return None
+    emu = int(value)
+    return emu if emu <= MAX_EMU else None
+
+
+def _read_vml_size(style: str) -> dict[str, int | None]:
+    """VML style("width:28.35pt;height:28.35pt")의 폭 · 높이를 EMU로 — pt × 12,700 등. 모르는 단위는 None."""
+    size: dict[str, int | None] = {"cx": None, "cy": None}
+    for match in _VML_LENGTH_RE.finditer(style):
+        per_unit = _VML_EMU_PER_UNIT.get(match.group(3).lower())
+        if per_unit is None:
+            continue
+        emu = round(float(match.group(2)) * per_unit)
+        size["cx" if match.group(1).lower() == "width" else "cy"] = emu if emu <= MAX_EMU else None
+    return size
 
 
 def _read_sym(element: Element) -> str:
@@ -876,7 +1160,8 @@ def _read_para_style(paragraph: Element, styles: dict[str, _Style]) -> _ParaStyl
     style_id = style_element.get(W_VAL) if style_element is not None else None
     chain = list(_iter_style_chain(style_id, styles))
     # styles.xml에 없는 스타일은 styleId를 이름 삼는다(Heading1·제목1처럼 이름이 id에 남는 경우가 많다)
-    name = (chain[0].name if chain and chain[0].name else style_id or "").strip().lower()
+    raw_name = (chain[0].name if chain and chain[0].name else style_id or "").strip()
+    name = raw_name.lower()
     heading_match = _HEADING_STYLE_RE.fullmatch(name)
     if heading_match is not None:
         heading_level: int | None = int(heading_match.group(1))
@@ -889,7 +1174,7 @@ def _read_para_style(paragraph: Element, styles: dict[str, _Style]) -> _ParaStyl
     number = _read_para_number(_read_numbering(p_pr), style_id, chain)
     return _ParaStyle(
         heading_level=heading_level, number=number, is_caption=name == "caption",
-        is_toc=_TOC_STYLE_RE.fullmatch(name) is not None,
+        is_toc=_TOC_STYLE_RE.fullmatch(name) is not None, name=raw_name[:STYLE_NAME_MAX_CHARS],
     )
 
 
@@ -970,7 +1255,7 @@ class _Collector:
         read, para_marks = self._read_runs(paragraph, marks, host_marks)
         style = _read_para_style(paragraph, self.styles)
         raw = "".join(read.pieces)
-        text, is_number_unresolved, number = self._add_number(raw, style)
+        text, is_number_unresolved, number, empty_label = self._add_number(raw, style)
         figure = read.pick_image_figure()
         out.append(
             _ParaRecord(
@@ -984,8 +1269,10 @@ class _Collector:
                 has_figure=bool(read.figures),
                 image_part=_get_image_part(context, figure),
                 drawing=figure.drawing if figure is not None else None,
+                figure_size=figure.get_size() if figure is not None else None,
                 slot=slot,
                 number=number,
+                empty_label=empty_label,
                 toc=self._read_toc(paragraph, style, text) if context.part == PART_BODY else (),
                 # 써 넣은 자동 번호는 글 앞머리라 그 길이(len(text) - len(raw))만큼 뒤로 민다
                 figure_at=figure.at + len(text) - len(raw) if figure is not None and text else None,
@@ -993,20 +1280,22 @@ class _Collector:
         )
         self._read_textboxes(read.textboxes, path, context, para_marks, out)
 
-    def _add_number(self, text: str, style: _ParaStyle) -> tuple[str, bool, tuple[int, str] | None]:
-        """자동 번호를 글 앞에 붙인다 — (글, 번호를 못 풀었는지, 번호 라벨의 (끝 자리, 출처)).
+    def _add_number(self, text: str, style: _ParaStyle) -> tuple[str, bool, tuple[int, str] | None, str | None]:
+        """자동 번호를 글 앞에 붙인다 — (글, 번호를 못 풀었는지, 번호 라벨의 (끝 자리, 출처), 글이 없어 붙이지 않은 번호 글자).
 
         번호 문단마다 한 번만 불러야 카운터가 Word와 맞는다. 글이 없는 번호 문단(빈 줄·그림만 있는 문단)은 Word에서 번호가
-        보여도 붙이지 않는다 — 번호만 있는 단위가 생기지 않게 카운터만 나아간다.
+        보여도 붙이지 않는다 — 번호만 있는 단위가 생기지 않게 카운터만 나아간다. 그 번호 글자는 따로 돌려주어 신호로만 남긴다
+        (글머리표처럼 글자 · 숫자가 없는 것은 남기지 않는다).
         """
         if style.number is None:
-            return text, False, _find_number(text, "")
+            return text, False, _find_number(text, ""), None
         label = self.numbering.take_label(style.number)
         if label is None:
-            return text, True, _find_number(text, "")
+            return text, True, _find_number(text, ""), None
         if not text:
-            return text, False, None
-        return label + text, False, _find_number(text, label)
+            bare = label.rstrip()[:EMPTY_LABEL_MAX_CHARS]
+            return text, False, None, bare if any(ch.isalnum() for ch in bare) else None
+        return label + text, False, _find_number(text, label), None
 
     def _read_toc(self, paragraph: Element, style: _ParaStyle, text: str) -> tuple[str, ...]:
         """본문 문단이 목차로 보이는 까닭들 — 판정(어느 까닭이면 목차로 다룰지)은 읽는 쪽이 한다."""
@@ -1138,13 +1427,19 @@ class _Collector:
         after: list[_Record] = []
         para_shapes: list[_CellPara] = []
         inner_tables: list[tuple[int, int]] = []  # (그 칸에서 표 앞에 있던 문단 수, 안쪽 표 번호)
+        style_name = ""
+        empty_labels: list[tuple[int, str, str]] = []
         for item, item_path in _iter_tagged(cell, path, _BLOCK_TAGS):
             if item.tag == W_P:
                 read, para_marks = self._read_runs(item, marks, host_marks)
                 raw = "".join(read.pieces)
                 style = _read_para_style(item, self.styles)
-                text, is_unresolved, number = self._add_number(raw, style)
+                text, is_unresolved, number, empty_label = self._add_number(raw, style)
                 para_shapes.append(_read_cell_para(text, style, bool(read.figures)))
+                if empty_label is not None and len(empty_labels) < MAX_EMPTY_LABELS:
+                    empty_labels.append((offset, empty_label, style.name))
+                if not style_name and has_visible_char(text):
+                    style_name = style.name
                 if number is not None:
                     numbers.append((offset, offset + number[0], number[1]))
                 para_starts.append(offset)
@@ -1162,6 +1457,7 @@ class _Collector:
                         marks=para_marks,
                         image_part=_get_image_part(context, figure),
                         drawing=figure.drawing,
+                        size=figure.get_size(),
                         table_index=table_index,
                         row_index=row_index,
                         col_index=col_index,
@@ -1194,6 +1490,8 @@ class _Collector:
             numbers=tuple(numbers),
             para_starts=tuple(para_starts),
             captions=_find_cell_captions(cell_text, para_starts, para_shapes, inner_tables),
+            style_name=style_name,
+            empty_labels=tuple(empty_labels),
         )
         return record, figures + after
 
@@ -1403,6 +1701,7 @@ class _BlockWriter:
         self._figure_seqs: dict[int, int] = {}  # 그림 문단 레코드의 목록 위치 → 그림 블록 seq
         self._first_cell_seqs: dict[int, int] = {}  # table_index → 첫 칸 블록 seq
         self._caption_seqs: list[tuple[int, tuple[Literal["figure", "table"], int]]] = []  # (캡션 블록 seq, 묶음)
+        self._labels_before: list[list[str]] = []  # 아직 실을 블록을 못 만난, 글 없는 본문 번호 문단들의 [번호 글자, 스타일 이름]
         self._cell_captions: list[tuple[int, tuple[tuple[int, int, int], ...]]] = []  # (칸 블록 seq, 칸 안 캡션 줄들)
 
     def add_paragraph(self, record: _ParaRecord, index: int) -> None:
@@ -1410,6 +1709,8 @@ class _BlockWriter:
 
         index는 레코드 목록 위치 — 캡션 문단이 가리키는 그림을 그림 블록 seq로 바꿀 때 쓴다.
         """
+        if record.empty_label is not None and record.part == PART_BODY and len(self._labels_before) < MAX_EMPTY_LABELS:
+            self._labels_before.append([record.empty_label, record.style.name])  # 다음에 내는 블록이 싣는다
         if record.text:
             is_clause = _CLAUSE_LINE_RE.match(record.text) is not None
             previous_shifted, self._shifted_lang = self._shifted_lang, None
@@ -1432,6 +1733,8 @@ class _BlockWriter:
                 signals[SIGNAL_NUMBERS] = [[0, *record.number]]
             if record.toc:
                 signals[SIGNAL_TOC] = list(record.toc)
+            if record.style.name:
+                signals[SIGNAL_STYLE] = record.style.name
             self._append(
                 record, KIND_PARAGRAPH, record.text,
                 heading_level=record.style.heading_level, flags=flags, signals=signals,
@@ -1444,6 +1747,8 @@ class _BlockWriter:
             figure_signals: dict[str, object] = {SIGNAL_INLINE: {"at": record.figure_at}} if record.figure_at is not None else {}
             if record.drawing is not None:
                 figure_signals[SIGNAL_DRAWING] = record.drawing
+            if record.figure_size is not None:
+                figure_signals[SIGNAL_SIZE] = {"cx": record.figure_size[0], "cy": record.figure_size[1]}
             self._append(
                 record, KIND_FIGURE, "", image_part=record.image_part, flags=flags, signals=figure_signals,
             )
@@ -1467,6 +1772,10 @@ class _BlockWriter:
             signals[SIGNAL_NUMBERS] = [list(number) for number in record.numbers]
         if len(record.para_starts) > 1:
             signals[SIGNAL_PARAS] = list(record.para_starts)
+        if record.style_name:
+            signals[SIGNAL_STYLE] = record.style_name
+        if record.empty_labels:
+            signals[SIGNAL_EMPTY_LABELS] = [list(label) for label in record.empty_labels]
         if record.captions:
             self._cell_captions.append((len(self.blocks), record.captions))
         self._append(
@@ -1492,7 +1801,11 @@ class _BlockWriter:
             col_index=record.col_index,
             image_part=record.image_part,
             # 자리는 앞선 이 칸 블록의 글 안이다
-            signals={SIGNAL_INLINE: {"at": record.at}, **({SIGNAL_DRAWING: record.drawing} if record.drawing else {})},
+            signals={
+                SIGNAL_INLINE: {"at": record.at},
+                **({SIGNAL_DRAWING: record.drawing} if record.drawing else {}),
+                **({SIGNAL_SIZE: {"cx": record.size[0], "cy": record.size[1]}} if record.size else {}),
+            },
         )
 
     def link_captions(self) -> None:
@@ -1569,6 +1882,9 @@ class _BlockWriter:
         if record.in_body:
             page = self._get_page(record.marks)
             self._body_chars += len(text)
+        if self._labels_before:
+            signals = {**(signals or {}), SIGNAL_LABELS_BEFORE: self._labels_before}
+            self._labels_before = []
         self.blocks.append(
             ExtractedBlock(
                 seq=len(self.blocks),

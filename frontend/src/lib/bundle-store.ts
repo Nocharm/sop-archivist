@@ -3,7 +3,7 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 
-import { getBundle, type Bundle } from "./api-sop";
+import { getBundle, type Bundle } from "./api-bundles";
 
 interface Entry {
   bundle: Bundle | null;
@@ -58,7 +58,7 @@ export function loadBundle(bundleId: number): Promise<void> {
   return tracked;
 }
 
-/** 로그아웃·사용자 전환 때 - 앞 사용자의 묶음(멤버 실명 포함)이 다음 사용자에게 보이지 않게 모두 잊고, 도는 요청의 응답도 버린다 */
+/** 로그아웃·사용자 전환 때 - 앞 사용자의 묶음(구성원 실명 포함)이 다음 사용자에게 보이지 않게 모두 잊고, 도는 요청의 응답도 버린다 */
 export function clearBundleStore(): void {
   entries.clear();
   inflight.clear();
@@ -77,8 +77,16 @@ export function putBundle(bundle: Bundle): void {
   setEntry(bundle.id, { bundle, error: null, loading: false });
 }
 
+/** 묶음을 지운 뒤 - 캐시에서 빼고 그 전에 시작한 요청의 응답도 버린다(지운 묶음을 다시 그리지 않게) */
+export function removeBundle(bundleId: number): void {
+  latest.set(bundleId, ++sequence);
+  entries.delete(bundleId);
+  inflight.delete(bundleId);
+  emit();
+}
+
 /**
- * 캐시된 묶음의 revision만 바꾼다 - 저장 응답이 묶음 전체가 아니라 revision만 줄 때(결과물 C 순서 저장). 그 전에 시작한 요청은 버린다(putBundle과 같은 순번).
+ * 캐시된 묶음의 revision만 바꾼다 - 저장 응답이 묶음 전체가 아니라 revision만 줄 때(묶음 아래의 쓰기). 그 전에 시작한 요청은 버린다(putBundle과 같은 순번).
  * 캐시에 묶음이 없거나 바깥 다시 읽기가 같거나 더 새 revision을 이미 넣었으면 아무것도 하지 않는다(revision은 내려가지 않는다).
  */
 export function setBundleRevision(bundleId: number, revision: number): void {
@@ -99,7 +107,7 @@ export function useBundle(bundleId: number | null): Entry & { reload: () => void
     () => (bundleId === null ? EMPTY : (entries.get(bundleId) ?? EMPTY)),
     () => EMPTY,
   );
-  // 캐시가 있어도 들어올 때마다 다시 부른다 - 다른 사람이 돌려보내거나 고친 묶음이 세션 내내 낡지 않게(그동안 캐시 값이 보인다)
+  // 캐시가 있어도 들어올 때마다 다시 부른다 - 다른 사람이 고친 묶음이 세션 내내 낡지 않게(그동안 캐시 값이 보인다)
   useEffect(() => {
     if (bundleId !== null) refreshOnEntry(bundleId);
   }, [bundleId]);

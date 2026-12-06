@@ -1,0 +1,97 @@
+// 시트 하나의 미리보기 - 서버가 지은 머리 · 행 · 흐린 칸 · 띠를 그대로 그린다(파일과 같은 모양, 띠와 흐림은 화면만).
+// 시트마다 앞 500행만 실려 온다 - 더 있으면 아래에 그 수를 알린다(파일에는 모두 있다). 배정 화면 바닥 시트(Result preview)도 이 표를 쓴다 - 고른 묶음의 행만 진하게(currentGroups),
+// 호버 연결이 짚은 묶음의 행은 점선 테(linkedGroups), 그때만 행이 `data-hv`로 짚힌다(Export 화면에는 없다).
+// 서식 있는 칸(Change summary - row.segments)은 서버가 계산한 조각을 파일과 같은 색으로 그린다: 빠진 글 빨강 취소선 · 더한 글 초록 · 같은 글 그대로(화면은 계산하지 않는다, G15).
+
+import type { PreviewSheet } from "@/lib/api-export";
+import { isGroupStart, isSharedCell, listBandTones, readCellSegments, toColumnPercents } from "@/lib/export-model";
+import { useI18n } from "@/lib/i18n";
+
+const WIDE_COLUMNS = 6; // 이보다 열이 많은 시트는 좁은 창에서 가로로 굴린다(9열 Restructuring · Documents)
+
+interface SheetPreviewProps {
+  sheet: PreviewSheet;
+  testId: string;
+  /** 진하게 칠할 행의 As-is 묶음(meta.group_id) - 배정 화면의 고른 묶음 */
+  currentGroups?: ReadonlySet<number>;
+  /** 호버로 짚힌 묶음(배정 화면) - 주면 행이 짚기 자리(data-hv)가 되고, 든 묶음의 행을 칠한다 */
+  linkedGroups?: ReadonlySet<number>;
+}
+
+export function SheetPreview({ sheet, testId, currentGroups, linkedGroups }: SheetPreviewProps) {
+  const { t } = useI18n();
+  const columnCount = sheet.headers.length;
+  const percents = toColumnPercents(sheet.widths.length === columnCount ? sheet.widths : sheet.headers.map(() => 1));
+  const bandTones = listBandTones(sheet.bands, columnCount);
+  return (
+    <div className="sv">
+      <div className="sv-frame" role="region" aria-label={sheet.name} tabIndex={0} data-testid={`${testId}-sheet`}>
+        <table className="sv-t" data-wide={columnCount > WIDE_COLUMNS ? "" : undefined}>
+          <colgroup>
+            {percents.map((percent, index) => (
+              <col key={index} style={{ width: `${percent}%` }} />
+            ))}
+          </colgroup>
+          <thead>
+            {sheet.bands.length > 0 && (
+              <tr>
+                {sheet.bands.map((band) => (
+                  <th key={band.label} colSpan={band.span} className="sv-band" data-tone={band.tone}>
+                    {band.label}
+                  </th>
+                ))}
+              </tr>
+            )}
+            <tr data-testid={`${testId}-headers`}>
+              {sheet.headers.map((header, index) => (
+                <th key={index} className="sv-head" scope="col">
+                  {header}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {sheet.rows.length === 0 ? (
+              <tr>
+                <td colSpan={Math.max(columnCount, 1)} className="sv-empty" data-testid={`${testId}-no-rows`}>
+                  {t("export.preview.noRows")}
+                </td>
+              </tr>
+            ) : (
+              sheet.rows.map((row, index) => (
+                <tr
+                  key={index}
+                  data-group-start={isGroupStart(sheet.rows, index) ? "" : undefined}
+                  data-cur={row.meta !== null && currentGroups?.has(row.meta.group_id) ? "" : undefined}
+                  data-linked={row.meta !== null && linkedGroups?.has(row.meta.group_id) ? "" : undefined}
+                  data-hv={row.meta !== null && linkedGroups !== undefined ? `g:${row.meta.group_id}` : undefined}
+                  data-testid={`${testId}-row-${index}`}
+                >
+                  {row.cells.map((text, column) => {
+                    const segments = readCellSegments(row, column);
+                    return (
+                      <td key={column} data-band={bandTones[column] ?? undefined} data-shared={isSharedCell(row, column) ? "" : undefined} data-rich={segments === null ? undefined : ""}>
+                        {segments === null
+                          ? text
+                          : segments.map((segment, at) => (
+                              <span key={at} className="sv-seg" data-kind={segment.kind}>
+                                {segment.text}
+                              </span>
+                            ))}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+      {sheet.total > sheet.rows.length && (
+        <p className="text-[13px] text-ink-2" data-testid={`${testId}-truncated`}>
+          {t("export.preview.truncated", { n: sheet.rows.length, total: sheet.total })}
+        </p>
+      )}
+    </div>
+  );
+}

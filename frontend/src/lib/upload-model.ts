@@ -1,74 +1,123 @@
-// 올리기 창의 순수 규칙 - 파일 이름에서 문서 번호를 읽고(서버 app/sop/filename.py와 같은 식), 그 번호로 Old·New를 먼저 고르며,
-// New 파일이 목록의 어느 줄에 붙는지 정한다. 서버가 같은 검사를 다시 한다 - 여기는 올리기 전에 미리 알려 주는 몫이다.
-import type { TargetDoc, TargetDocType } from "./api-sop";
+// 업로드의 순수 흐름(착수 결정 K3) - 고르기 → 모두 읽기 → 차례로 보내기 → 줄마다 상태.
+// 사내 PC의 DRM 프로그램은 파일을 고른 직후 잠깐만 복호화해 준다 - 여러 파일을 하나씩 읽으며 보내면 뒤 파일이 거절됐다.
+// 그래서 고르거나 놓은 그 이벤트 처리 안에서 모든 File을 읽기 시작해 바이트를 메모리에 두고, 서버에는 그 바이트를 하나씩 차례로 보낸다
+// (서버는 동시에 둘까지 파싱한다 - N2-R1). 읽기가 실패한 파일은 그 줄에 까닭을 보이고 나머지는 보낸다.
+// 서버 상한(max_file_bytes)을 넘는 파일은 읽지도 보내지도 않고 그 줄에서 거절한다. 보낸 파일의 바이트는 바로 놓는다(묶음 전체를 메모리에 쥐지 않게).
+import type { DocSide } from "./api-documents";
 
-// 확장자는 글자로 시작하는 끝 조각만 - "Rev.2"의 ".2" 같은 버전을 확장자로 잘라 내지 않게(서버와 같다)
-const EXTENSION_RE = /\.[A-Za-z][A-Za-z0-9]{0,7}$/;
-const CODE_RE = /(?<![A-Za-z0-9])([A-Z]{2,}(?:-[A-Z0-9]{1,8})*-\d{1,6})(?![A-Za-z0-9])/;
-// documents.doc_code 길이 - 넘는 값은 번호로 치지 않는다
-const MAX_CODE_CHARS = 100;
+export type ReadOutcome = { ok: true; bytes: ArrayBuffer } | { ok: false; error: unknown };
 
-/** 파일 이름의 첫 문서 번호 - 없으면 "" */
-export function readFileCode(fileName: string): string {
-  const stem = fileName.normalize("NFC").replace(EXTENSION_RE, "").replaceAll("_", " ");
-  const code = CODE_RE.exec(stem)?.[1] ?? "";
-  return code.length > MAX_CODE_CHARS ? "" : code;
-}
-
-export type UploadSide = "old" | "new";
-
-/** 앱이 먼저 고르는 쪽 - 번호가 New 목록에 있으면 New. 그 번호가 이미 올린 Old 문서의 번호이기도 하면 Old로 둔다 */
-export function guessUploadSide(code: string, newCodes: ReadonlySet<string>, oldCodes: ReadonlySet<string>): UploadSide {
-  return code !== "" && newCodes.has(code) && !oldCodes.has(code) ? "new" : "old";
-}
-
-export type NewUploadPlan =
-  /** 번호가 같은 빈 줄에 붙는다 - 종류·상위 SOP는 그 줄의 것 */
-  | { kind: "attach"; code: string }
-  /** 줄이 새로 생긴다 - 종류와 상위 SOP를 고른다 */
-  | { kind: "create" }
-  /** 그 번호의 줄에 붙일 수 없다 - 까닭의 문구 키 */
-  | { kind: "blocked"; reasonKey: string };
-
-type ListedDoc = Pick<TargetDoc, "id" | "code" | "entrance" | "document_id">;
-
-/** New로 올릴 파일이 목록에서 갈 자리. usedDocIds는 문장이 든 줄(붙이면 그 문장들의 자리가 없어진다) */
-export function planNewUpload(code: string, docs: readonly ListedDoc[], usedDocIds: ReadonlySet<number>): NewUploadPlan {
-  const row = code === "" ? undefined : docs.find((doc) => doc.code === code);
-  if (row === undefined) return { kind: "create" };
-  if (row.entrance === "match" || row.document_id !== null) return { kind: "blocked", reasonKey: "upload.why.hasFile" };
-  if (usedDocIds.has(row.id)) return { kind: "blocked", reasonKey: "upload.why.inUse" };
-  return { kind: "attach", code };
-}
-
-/** 고른 파일 한 줄 - side가 null이면 앱이 고른 쪽을 쓴다(사람이 누르거나 끌거나 묶음에 놓으면 그 값) */
+/** 고른 파일 하나 - 바이트는 고르는 순간 읽기 시작한 약속이다(File을 다시 읽지 않는다).
+ *  null = 읽지 않음(상한을 넘음) 또는 보낸 뒤 놓음 */
 export interface PickedFile {
   id: string;
-  file: File;
-  side: UploadSide | null;
-  docType: TargetDocType;
-  parentCode: string;
+  side: DocSide;
+  name: string;
+  size: number;
+  bytes: Promise<ReadOutcome> | null;
+  /** 읽지 않고 거절한 까닭 - 상한을 넘으면 "too_large" */
+  refusal: "too_large" | null;
 }
 
-/** 고른 목록에 파일을 더한다 - 이름과 크기가 같은 파일은 다시 더하지 않는다(더하는 파일끼리도). 있던 줄은 그대로다 */
-export function addPickedFiles(picked: readonly PickedFile[], files: readonly File[], side: UploadSide | null, makeId: () => string): PickedFile[] {
-  const next = [...picked];
-  for (const file of files) {
-    if (next.some((item) => item.file.name === file.name && item.file.size === file.size)) continue;
-    next.push({ id: makeId(), file, side, docType: "sop", parentCode: "" });
+/** reading → (waiting → sending → done | sendError) | readError, 상한을 넘으면 처음부터 tooLarge */
+export type UploadState = "reading" | "waiting" | "sending" | "done" | "readError" | "sendError" | "tooLarge";
+
+/** 화면의 처리 중 줄 하나 */
+export interface UploadItem {
+  id: string;
+  side: DocSide;
+  name: string;
+  size: number;
+  state: UploadState;
+  error: unknown;
+}
+
+export interface UploadPatch<T> {
+  state: UploadState;
+  error?: unknown;
+  /** done일 때 보내기의 응답 */
+  result?: T;
+}
+
+function readFile(file: File): Promise<ArrayBuffer> {
+  return file.arrayBuffer();
+}
+
+export interface PickOptions {
+  /** 서버 업로드 상한(바이트) - 넘는 파일은 읽지 않는다. null이면 모른다(모두 읽는다, 서버가 거절한다) */
+  maxBytes: number | null;
+  read?: (file: File) => Promise<ArrayBuffer>;
+}
+
+/** 고른 파일들의 읽기를 지금 모두 시작한다 - 고르기 · 놓기 이벤트 처리 안에서 부른다(await 없이). 읽기 실패는 던지지 않고 결과에 담는다 */
+export function pickFiles(files: readonly File[], side: DocSide, makeId: () => string, { maxBytes, read = readFile }: PickOptions): PickedFile[] {
+  return files.map((file) => {
+    if (maxBytes !== null && file.size > maxBytes) {
+      return { id: makeId(), side, name: file.name, size: file.size, bytes: null, refusal: "too_large" };
+    }
+    let started: Promise<ArrayBuffer>;
+    try {
+      started = read(file);
+    } catch (error) {
+      started = Promise.reject(error);
+    }
+    const bytes = started.then(
+      (buffer): ReadOutcome => ({ ok: true, bytes: buffer }),
+      (error: unknown): ReadOutcome => ({ ok: false, error }),
+    );
+    return { id: makeId(), side, name: file.name, size: file.size, bytes, refusal: null };
+  });
+}
+
+export function buildUploadItems(picked: readonly PickedFile[]): UploadItem[] {
+  return picked.map(({ id, side, name, size, refusal }) => ({ id, side, name, size, state: refusal ? "tooLarge" : "reading", error: null }));
+}
+
+/**
+ * 모든 읽기가 끝나기를 기다린 뒤, 읽힌 파일을 고른 차례로 하나씩 보낸다 - 보내기 하나가 끝나야 다음을 보낸다.
+ * 읽기 실패(readError)와 보내기 거절(sendError)은 그 줄만 표시하고 다음 파일로 간다. 읽지 않은 파일(상한 넘음)은 건너뛴다.
+ * 보내기가 끝난 파일(그리고 읽기가 실패한 파일)의 바이트는 그 자리에서 놓는다(item.bytes = null).
+ */
+export async function sendInOrder<T>(
+  picked: PickedFile[],
+  send: (file: { bytes: ArrayBuffer; name: string; side: DocSide }) => Promise<T>,
+  onUpdate: (id: string, patch: UploadPatch<T>) => void,
+): Promise<void> {
+  const reading = picked.filter((item) => item.bytes !== null);
+  const outcomes: (ReadOutcome | null)[] = await Promise.all(reading.map((item) => item.bytes));
+  reading.forEach((item, index) => {
+    const outcome = outcomes[index];
+    if (outcome?.ok) {
+      onUpdate(item.id, { state: "waiting" });
+      return;
+    }
+    item.bytes = null;
+    outcomes[index] = null;
+    onUpdate(item.id, { state: "readError", error: outcome?.error });
+  });
+  for (const [index, item] of reading.entries()) {
+    const outcome = outcomes[index];
+    if (!outcome?.ok) continue;
+    onUpdate(item.id, { state: "sending" });
+    try {
+      const result = await send({ bytes: outcome.bytes, name: item.name, side: item.side });
+      onUpdate(item.id, { state: "done", result });
+    } catch (error) {
+      onUpdate(item.id, { state: "sendError", error });
+    } finally {
+      // 이 파일의 바이트를 쥐는 곳 둘(약속 · 결과 목록)을 놓는다 - 다음 파일을 보내는 동안 앞 파일이 메모리에 남지 않게
+      item.bytes = null;
+      outcomes[index] = null;
+    }
   }
-  return next;
 }
 
-/** 줄이나 파일을 놓은 묶음이 정하는 쪽 - 같은 묶음이거나 묶음 밖이면 null(바뀌지 않는다) */
-export function resolveSideDrop(current: UploadSide | null, zone: UploadSide | null): UploadSide | null {
-  return zone === current ? null : zone;
-}
-
-/** 올리는 차례 - Old인 줄의 자리(고른 순서) 다음에 New인 줄의 자리 */
-export function listUploadOrder(sides: readonly UploadSide[]): number[] {
-  const indexes = sides.map((_, index) => index);
-  return [...indexes.filter((index) => sides[index] === "old"), ...indexes.filter((index) => sides[index] === "new")];
+/**
+ * 업로드 응답의 묶음 revision을 받아들일지 - 업로드는 revision을 검사하지 않으므로(K1), 응답 값이 지금+1이 아니면 그 사이에 다른 사람이
+ * 쓴 것이다. 그 값을 그대로 받으면 남의 쓰기를 건너뛴 화면이 다음 고치기에서 409 없이 덮어쓴다 - 그때는 묶음과 목록을 다시 읽는다.
+ */
+export function decideUploadRevision(current: number | null, next: number): "take" | "reload" {
+  return current !== null && next === current + 1 ? "take" : "reload";
 }
 
 const BYTES_PER_KB = 1024;

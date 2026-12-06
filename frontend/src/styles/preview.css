@@ -1,0 +1,57 @@
+/* Preview(사용자 결정 2026-12-05 D21, 시안 3-4 · 3-5 · 3-6) - 위 As-is / 아래 To-be 판(components/assign/preview-split.tsx), 떠 있는 창(preview-float.tsx), 2240px부터 옆 칸(preview-side.tsx).
+   폭 단계(@media)는 쓰지 않는다 - 옆 칸의 칸 틀은 styles/assign.css .asg-cols[data-side]. 값은 tokens.css만 쓴다. */
+
+@layer components {
+  /* 판 묶음 - 위아래 몫은 저장값(--pv-split), 끄는 동안은 --pv-top이 덮는다. 한 판만 볼 때 다른 판은 <Activity>가 숨긴다 */
+  .asg-pv { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; background: var(--surface); }
+  .asg-pv > .asg-pvpane { flex: 1 1 0; }
+  .asg-pv[data-mode="split"] > [data-side="asis"] { flex: var(--pv-top, var(--pv-split, 0.5)) 1 0; }
+  .asg-pv[data-mode="split"] > [data-side="tobe"] { flex: calc(1 - var(--pv-top, var(--pv-split, 0.5))) 1 0; }
+
+  /* 판 하나: 머리 30px 아래 종이(시안 .pane · .pnh) */
+  .asg-pvpane { position: relative; display: grid; grid-template-rows: 30px minmax(0, 1fr); min-width: 0; min-height: 0; }
+  .asg-pvpane > .ov { border-radius: 0; }
+  .asg-pvpane-wait { display: grid; place-items: center; min-height: 0; overflow: auto; background: var(--ov-desk); }
+  .asg-pvhead { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 6px 0 10px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink); }
+  .asg-pvhead-doc { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px / 18px var(--font-mono); color: var(--ink-3); }
+  .asg-pvhead-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--ink-3); }
+  .asg-pvhead-pill { flex: none; height: 18px; padding: 0 6px; font: 500 11px / 16px var(--font-mono); }
+  .asg-pvhead-btn { display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-1); color: var(--ink-3); cursor: pointer; }
+  .asg-pvhead-btn:hover { background: var(--hover); color: var(--ink); }
+
+  /* 위아래 손잡이(7px) - 끌면 As-is 판의 높이, 두 번 누르면 반반(시안 .divider). 오른쪽 칸 경계(.asg-split)와 같은 칠 */
+  .asg-pvdiv { flex: none; display: grid; place-items: center; height: 7px; background: var(--line); cursor: row-resize; touch-action: none; }
+  .asg-pvdiv::after { content: ""; width: 36px; height: 3px; border-radius: 2px; background: var(--line-2); }
+  .asg-pvdiv:is(:hover, :focus-visible, [data-dragging]) { background: var(--accent-tint); outline: none; }
+  .asg-pvdiv:is(:hover, :focus-visible, [data-dragging])::after { background: var(--accent); }
+
+  /* 보기 고르기 ⬒ | As-is | To-be(시안 .pvseg) - 고른 것만 진하게 */
+  .asg-pvseg { display: inline-flex; flex: none; margin-right: 4px; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r-2); font-size: 11.5px; line-height: 18px; }
+  .asg-pvseg > button { display: inline-flex; align-items: center; padding: 1px 7px; color: var(--ink-3); cursor: pointer; }
+  .asg-pvseg > button + button { border-left: 1px solid var(--line-2); }
+  .asg-pvseg > button:hover { background: var(--hover); color: var(--ink); }
+  .asg-pvseg > button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+
+  /* 탭 줄 도구 ⧉ · ▥ - 켜진 것은 탭처럼 파랗게, ▥는 2240px 아래에서 흐리게 꺼진다 */
+  .asg-rtool[aria-pressed="true"] { background: var(--accent-tint); color: var(--accent); }
+  .asg-rtool:disabled { opacity: 0.35; cursor: not-allowed; }
+  /* 떠 있는 동안 Preview 탭 아이콘에 붙는 ⧉ */
+  .asg-rtab { position: relative; }
+  .asg-rtab-mark { position: absolute; top: 4px; left: 19px; color: var(--accent); }
+  /* 옆 칸 머리의 Preview 이름 - 탭이 아니라 고른 탭 모양의 이름 */
+  .asg-rtab[data-on] { background: var(--accent-tint); color: var(--accent); font-weight: 600; cursor: default; }
+
+  /* 떠 있는 창(시안 .float · .fbar) - 창 기준 자리(position: fixed), 바닥 시트(20) 위 · 메뉴 · 창(55~) 아래 */
+  .asg-pvf { position: fixed; z-index: 30; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--r-3); background: var(--surface); box-shadow: var(--shadow-2); }
+  .asg-pvf-bar { flex: none; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 10px; border-bottom: 1px solid var(--line); background: var(--sunken); font-size: var(--fs-cap); color: var(--ink); cursor: move; touch-action: none; user-select: none; }
+  .asg-pvf-bar[data-dragging] { cursor: grabbing; }
+  .asg-pvf-bar > :is(button, span):not(.flex-1) { cursor: default; } /* 단추 · 보기 고르기만 - 이름과 단추 사이 빈 칸(span.flex-1)도 잡고 끄는 자리다 */
+  .asg-pvf-body { flex: 1 1 auto; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 0; }
+  .asg-pvf-grip { position: absolute; right: 0; bottom: 0; z-index: 1; width: 14px; height: 14px; cursor: nwse-resize; touch-action: none; }
+  .asg-pvf-grip::after { content: ""; position: absolute; right: 3px; bottom: 3px; width: 7px; height: 7px; border-right: 2px solid var(--line-2); border-bottom: 2px solid var(--line-2); }
+  .asg-pvf-grip:hover::after, .asg-pvf-grip[data-dragging]::after { border-color: var(--accent); }
+
+  /* 옆 칸(2240px부터 다섯째 칸) - 머리 40px 아래 판 묶음 */
+  .asg-pvside { display: grid; grid-template-rows: 40px minmax(0, 1fr); min-width: 0; min-height: 0; }
+  .asg-pvside-body { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 0; }
+}

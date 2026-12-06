@@ -4,7 +4,6 @@ import asyncio
 import os
 import pathlib
 from collections.abc import Iterator
-from typing import Any
 
 # app.settings import 전에 테스트 DB로 고정 — 개발용 dev.db를 건드리지 않는다.
 # cwd와 무관하게 backend/ 아래 같은 파일을 쓰고(.gitignore의 test_*.db), 세션마다 새로 시작한다.
@@ -21,16 +20,13 @@ os.environ["DEV_USER"] = "dev.admin"
 os.environ["DEV_ENFORCE_PERMISSIONS"] = "false"
 os.environ["APP_SYSADMINS"] = ""
 os.environ["AI_ENABLED"] = "false"
-os.environ["EMBED_ENABLED"] = "false"  # 켜져 있으면 lifespan이 AI 워커를 띄워 시험의 run_jobs()와 작업을 다툰다
+os.environ["EMBED_ENABLED"] = "false"
 os.environ["N8N_HR_URL"] = ""
 os.environ["N8N_HR_TOKEN"] = ""
-os.environ["N8N_QUERY_URL"] = ""  # EQUIS 조회는 꺼진 채로 시작한다 — 켜는 시험은 settings를 런타임에 바꾼다
-os.environ["EQUIS_EDW_TABLE"] = ""
-os.environ["EQUIS_DOC_URL_BASE"] = ""
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import delete, inspect, select  # noqa: E402
+from sqlalchemy import delete  # noqa: E402
 
 from app.db import SessionLocal  # noqa: E402
 from app.dev_users import seed_demo_access, seed_dev_directory  # noqa: E402
@@ -47,9 +43,13 @@ from app.models import (  # noqa: E402
     RolePermission,
 )
 from app.settings import settings  # noqa: E402
-from app.sop.models import Bundle, BundleDeletionRecord, EquisLookup, GuidelineVersion  # noqa: E402
-from app.sop.segment import RULE_LEGACY  # noqa: E402
+from app.sop.models import AxisValue, Bundle, IconKind, JustificationPhrase, Template  # noqa: E402
 from tests.fake_ai import FakeAi, install_fake_ai  # noqa: E402
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    # 규모 시험(최악 합성 묶음) — 한 번에 수 초가 든다. `-m "not slow"`로 뺄 수 있다
+    config.addinivalue_line("markers", "slow: scale test on the worst synthetic bundle (takes seconds)")
 
 
 @pytest.fixture(scope="session")
@@ -123,67 +123,25 @@ def clean_ai_usage(client: TestClient) -> Iterator[None]:
     _reset_ai_usage()
 
 
-def _reset_sop() -> None:
+def _reset_bundles() -> None:
     async def _run() -> None:
         async with SessionLocal() as session:
-            # 묶음 삭제가 나머지 SOP 표를 CASCADE로 지운다. 삭제 기록과 EQUIS 조회 결과는 FK가 없어 따로 지운다
-            for model in (Bundle, BundleDeletionRecord, EquisLookup):
-                await session.execute(delete(model))
+            await session.execute(delete(Bundle))  # 묶음 아래 표는 CASCADE로 지워진다
+            await session.execute(delete(JustificationPhrase))  # 사유 목록도 묶음 밖이라 시험 사이에 새지 않게
+            await session.execute(delete(AxisValue))  # 공장 · 기기 값 목록(N07)은 묶음 밖이라 따로 비운다
+            await session.execute(delete(Template))  # 공식 템플릿(N05)도 묶음 밖 — 남으면 다른 시험의 참고 값이 바뀐다
+            await session.execute(delete(IconKind))  # 아이콘 사전(N06)도 묶음 밖 — 남으면 다른 시험의 토큰 이름이 바뀐다
             await session.commit()
 
     asyncio.run(_run())
 
 
 @pytest.fixture
-def clean_sop(client: TestClient) -> Iterator[None]:
-    """SOP 묶음과 삭제 기록을 비운 채로 시작하고 끝낸다 — 세션이 DB 하나를 공유해 다른 테스트의 묶음이 목록·집계에 새지 않게."""
-    _reset_sop()
+def clean_bundles(client: TestClient) -> Iterator[None]:
+    """묶음을 비운 채로 시작하고 끝낸다 — 세션이 DB 하나를 공유해 다른 테스트의 묶음이 목록에 새지 않게."""
+    _reset_bundles()
     yield
-    _reset_sop()
-
-
-@pytest.fixture
-def legacy_ref_proposals(monkeypatch: pytest.MonkeyPatch) -> None:
-    """올리는 문서를 추출기 5로 적는다 — REF를 글에서 제안하던 옛 추출(refs.FIRST_SECTION_REF_VERSION 전)의 길을 보는 시험용.
-
-    새 추출은 Reference 절 아래 줄만 쪼갤 때 확정하고 제안하지 않는다(test_sop_ref_section.py). 블록은 5와 6이 같다.
-    """
-    monkeypatch.setattr("app.sop.ingest.EXTRACTOR_VERSION", "5")
-
-
-@pytest.fixture
-def legacy_split_rule(monkeypatch: pytest.MonkeyPatch) -> None:
-    """올리는 문서를 쪼개기 규칙 1(문장마다)로 쪼갠다 — 이미 올린 문서의 길을 보는 시험용.
-
-    쪼개기를 보지 않는 시험이 합성 문서의 문장 하나를 글로 찾는다. 운영에 있는 문서는 모두 규칙 1이라 그 길의 검증이 그대로 필요하다
-    (규칙 2의 쪼개기는 test_sop_split_golden.py, 규칙 2로 끝까지 가는 길은 test_sop_e2e.py가 본다).
-    """
-    monkeypatch.setattr("app.sop.ingest.NEW_SPLIT_RULE", RULE_LEGACY)
-
-
-@pytest.fixture
-def restore_guidelines(client: TestClient) -> Iterator[None]:
-    """지침·프롬프트 버전 표를 테스트 전 상태로 되돌린다.
-
-    lifespan이 키마다 v1을 한 번만 시드하고 표는 세션이 공유하며, 다른 AI 테스트가 활성 버전을 읽는다.
-    그래서 버전을 더하거나 활성을 바꾸거나 지우는 테스트는 앞뒤로 이 픽스처를 써서 실행 순서에 기대지 않게 한다.
-    """
-    columns = [attr.key for attr in inspect(GuidelineVersion).mapper.column_attrs]
-
-    async def _read() -> list[dict[str, Any]]:
-        async with SessionLocal() as session:
-            rows = await session.scalars(select(GuidelineVersion))
-            return [{column: getattr(row, column) for column in columns} for row in rows]
-
-    async def _restore(saved: list[dict[str, Any]]) -> None:
-        async with SessionLocal() as session:
-            await session.execute(delete(GuidelineVersion))
-            session.add_all(GuidelineVersion(**row) for row in saved)
-            await session.commit()
-
-    saved_rows = asyncio.run(_read())
-    yield
-    asyncio.run(_restore(saved_rows))
+    _reset_bundles()
 
 
 @pytest.fixture
@@ -193,26 +151,6 @@ def fake_ai(monkeypatch: pytest.MonkeyPatch) -> FakeAi:
     시험 인자로 쓰는 픽스처라 모듈에서 import하면 F811이 나서 여기에 둔다.
     """
     return install_fake_ai(monkeypatch, chat=lambda data: "{}")
-
-
-@pytest.fixture
-def auto_prepare(fake_ai: FakeAi, monkeypatch: pytest.MonkeyPatch) -> FakeAi:
-    """fake_ai 위에 저절로 서는 AI(업로드 뒤 묶기 계획 등)를 켠다 — 같은 FakeAi를 돌려준다."""
-    monkeypatch.setattr(settings, "ai_auto_prepare", True)
-    return fake_ai
-
-
-@pytest.fixture
-def hidden_ai_on(monkeypatch: pytest.MonkeyPatch) -> None:
-    """숨긴 AI(자동 칸 추천 · 계획의 삭제 후보)를 켠다 — 코드를 지우지 않은 숨긴 길을 계속 보는 시험용(쪼개기 먼저 설계 §5 H4)."""
-    monkeypatch.setattr("app.sop.ai.constants.AUTO_CLASSIFY", True)
-    monkeypatch.setattr("app.sop.ai.constants.PLAN_DELETES", True)
-
-
-@pytest.fixture
-def c_sheet_on(monkeypatch: pytest.MonkeyPatch) -> None:
-    """숨긴 Excel C 시트를 켠다 — 지우지 않은 C 시트의 내용을 계속 보는 시험용(쪼개기 먼저 설계 §14)."""
-    monkeypatch.setattr("app.sop.sheet_model.SHOW_C_SHEET", True)
 
 
 @pytest.fixture

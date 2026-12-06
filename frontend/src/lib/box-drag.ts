@@ -1,7 +1,7 @@
 // 상자 전체를 끄는 공통 포인터 끌기 엔진 - 손잡이 없이 4px 넘게 움직이면 끌기, 한 줄 표가 따라오고 놓을 자리 표시는 DOM 속성과 점 달린 선 하나로만 한다.
 // 놓을 자리의 글(이유 · 갈 곳)은 화면 밖 상태 글(drag-status)에 둔다 - 읽기 프로그램과 스모크가 같은 글을 읽는다. 표 끝에는 갈 곳만 짧게(dest, 놓을 수 있을 때).
 // React를 모른다(React 상태를 프레임마다 바꾸지 않는다). 쓰는 쪽은 `attachBoxDrag`나 `useBoxDrag`로 붙인다.
-// 설계: 2026-11-16-drag-and-drop §4, 모양은 2026-11-20-assign-mockup1 D7 (docs/architecture/decisions.md)
+// 설계: 2026-11-16-drag-and-drop §4, 모양은 2026-11-20-assign-mockup1 D7 (태그 `v1-final`의 docs/architecture/decisions.md)
 import { createDropLine, type DropLine, type DropLineAt } from "@/lib/drop-line";
 
 export const DRAG_THRESHOLD_PX = 4;
@@ -18,6 +18,8 @@ const DRAG_BOX_SELECTOR = "[data-drag-box]";
 
 export interface DragPoint { x: number; y: number } // clientX·clientY
 export interface DragCard { id: string; text: string; count: string | null } // count는 이미 번역한 글("3 lines")
+/** 끄는 도중 누르고 있는 글쇠 - add는 Ctrl 또는 ⌘(맥에서 Ctrl+누름은 우클릭이라 끌기가 시작되지 않는다). 놓기의 뜻을 바꾸는 화면이 읽는다(Assign: 더해 잇기) */
+export interface DragKeys { add: boolean }
 /**
  * state "ok" = 놓을 수 있음, "refused" = 못 놓음(note가 이유), "none" = 놓을 자리 밖. note는 상태 글로만 간다.
  * dest는 표 끝에 짧게 보일 갈 곳("→ 5.2 · indent", "→ link") - ok일 때만 그린다. 거절 이유는 표에 적지 않는다(놓으면 알림).
@@ -31,15 +33,27 @@ export interface BoxDragConfig<S> {
   getCard: (source: S) => DragCard;
   getScrollers: () => readonly HTMLElement[]; // 출발 칸과 다른 스크롤 칸도 넣을 수 있다 - 포인터가 든 칸만 민다
   onStart?: (source: S, start: DragPoint) => void; // 문턱을 넘은 뒤 한 번
-  onMove: (source: S, point: DragPoint, start: DragPoint) => DragHover; // pointermove마다, 자동 스크롤로 밀린 뒤에도
-  onDrop: (source: S, point: DragPoint, start: DragPoint) => void; // 놓았을 때만(취소는 부르지 않는다)
+  onMove: (source: S, point: DragPoint, start: DragPoint, keys: DragKeys) => DragHover; // pointermove마다, 자동 스크롤로 밀린 뒤에도, 끄는 도중 Ctrl · ⌘를 누르고 뗄 때도
+  onDrop: (source: S, point: DragPoint, start: DragPoint, keys: DragKeys) => void; // 놓았을 때만(취소는 부르지 않는다)
   onEnd?: (source: S, cancelled: boolean) => void; // 놓기·취소 뒤 한 번 - 표시 치우기
   onRefusedDrop?: (note: string) => void; // 못 놓는 자리(이유가 있는 refused)에 놓았을 때 한 번 - useBoxDrag가 알림을 붙인다
 }
 
-export function canStartDrag(press: Pick<PointerEvent, "button" | "altKey" | "ctrlKey" | "pointerType">, isGuarded: boolean): boolean {
-  // Alt는 글자 긁기, Ctrl+클릭은 macOS 우클릭, 터치는 스크롤과 겹쳐 끌지 않는다
-  return press.button === 0 && !press.altKey && !press.ctrlKey && press.pointerType === "mouse" && !isGuarded;
+export function canStartDrag(press: Pick<PointerEvent, "button" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "pointerType">, isGuarded: boolean): boolean {
+  // Shift · Ctrl · ⌘ 누름은 고르기(범위 · 하나씩)일 뿐이라 끌기를 시작하지 않는다(사용자 요청 2026-12-05 P1). Alt는 글자 긁기, Ctrl+클릭은 macOS 우클릭, 터치는 스크롤과 겹쳐 끌지 않는다. ⌘도 Ctrl과 같은 뜻이라(하나 더하기 · 빼기의 누름, 끄는 도중이면 더하기) 누른 채로는 시작하지 않는다
+  return press.button === 0 && !press.altKey && !press.ctrlKey && !press.metaKey && !press.shiftKey && press.pointerType === "mouse" && !isGuarded;
+}
+
+/** Shift · Ctrl · ⌘로 누른 고르기 누름인가(Alt는 글자 긁기라 아니다) - 이때는 브라우저 글자 고르기(범위 파란 칠)가 같이 시작되지 않게 막는다 */
+export function isModifierSelectPress(press: Pick<PointerEvent, "button" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey">): boolean {
+  return press.button === 0 && !press.altKey && (press.shiftKey || press.ctrlKey || press.metaKey);
+}
+
+/** Shift · Ctrl · ⌘ 누름이면 mousedown 기본 동작(글자 범위 칠 · 초점 옮김)을 막고 초점만 줄을 품은 자리로 옮긴다 - Tree 줄처럼 끌기 상자가 아닌 고르기 줄의 onMouseDown에 쓴다 */
+export function preventModifierSelect(event: Pick<MouseEvent, "button" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "preventDefault" | "currentTarget">): void {
+  if (!isModifierSelectPress(event)) return;
+  event.preventDefault();
+  (event.currentTarget instanceof Element ? event.currentTarget.closest<HTMLElement>("[tabindex]") : null)?.focus({ preventScroll: true });
 }
 
 /** 가로로 넘치는 상자(넓은 표 등)의 가로 스크롤 막대를 눌렀나 - 막대 누름은 그 상자가 target이고 자리는 글 상자(client) 아래다. 막대만 빼고 상자 안은 그대로 끈다 */
@@ -217,12 +231,27 @@ interface Session {
   abort: () => void;
 }
 
+/** 수정 키 누름 동안 글자 고르기를 막는다 - selectstart를 막고 이미 고른 글자도 푼다. 누름이 끝나면(pointerup · cancel) 거둔다 */
+function blockModifierSelect(): void {
+  const block = (event: Event) => event.preventDefault();
+  const release = () => {
+    window.removeEventListener("selectstart", block, true);
+    window.removeEventListener("pointerup", release, true);
+    window.removeEventListener("pointercancel", release, true);
+  };
+  window.getSelection()?.removeAllRanges();
+  window.addEventListener("selectstart", block, true);
+  window.addEventListener("pointerup", release, true);
+  window.addEventListener("pointercancel", release, true);
+}
+
 export function attachBoxDrag<S>(root: HTMLElement, config: BoxDragConfig<S>): () => void {
   let session: Session | null = null;
 
   function handlePointerDown(event: PointerEvent): void {
     const target = event.target instanceof Element ? event.target : null;
     if (event.altKey && target?.closest(DRAG_BOX_SELECTOR)) altPressedOnBox = true;
+    if (target?.closest(DRAG_BOX_SELECTOR) && isModifierSelectPress(event)) blockModifierSelect();
     if (dragLive || session) return;
     if (!isPressForConfig(target?.closest(DRAG_HANDLE_SELECTOR) != null, config.handleOnly === true)) return;
     if (!canStartDrag(event, target?.closest(DRAG_GUARD_SELECTOR) != null || isOnHorizontalScrollbar(target, event.clientY))) return;
@@ -234,9 +263,19 @@ export function attachBoxDrag<S>(root: HTMLElement, config: BoxDragConfig<S>): (
     session = startSession(source, { x: event.clientX, y: event.clientY });
   }
 
+  // Shift+누르기의 범위 칠(고른 글자 늘리기)은 selectstart를 거치지 않는 mousedown 기본 동작이라 여기서 막는다. 막으면 초점도 옮겨지지 않으니 줄을 품은 초점 자리로 직접 옮긴다
+  function handleMouseDown(event: MouseEvent): void {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target?.closest(DRAG_BOX_SELECTOR) || !isModifierSelectPress(event)) return;
+    event.preventDefault();
+    target.closest<HTMLElement>("[tabindex]")?.focus({ preventScroll: true });
+  }
+
   function startSession(source: S, start: DragPoint): Session {
     let last = start;
     let on = false;
+    // 끄는 도중의 Ctrl · ⌘ - 포인터 이벤트가 실어 온 값이 기준이고, 포인터를 멈춘 채 누르고 떼는 것은 글쇠 이벤트로 따라간다(시작 때의 Ctrl은 canStartDrag가 막는다)
+    let keys: DragKeys = { add: false };
     let view: CardView | null = null;
     let hoverTarget: HTMLElement | null = null;
     let lastHover: DragHover | null = null;
@@ -248,7 +287,7 @@ export function attachBoxDrag<S>(root: HTMLElement, config: BoxDragConfig<S>): (
 
     function render(): void {
       if (!view) return;
-      lastHover = config.onMove(source, last, start);
+      lastHover = config.onMove(source, last, start, keys);
       hoverTarget = applyHover(view, lastHover, hoverTarget);
       if (lastHover.line) (line ??= createDropLine(root)).show(lastHover.line);
       else line?.hide();
@@ -270,6 +309,7 @@ export function attachBoxDrag<S>(root: HTMLElement, config: BoxDragConfig<S>): (
 
     function handleMove(event: PointerEvent): void {
       last = { x: event.clientX, y: event.clientY };
+      keys = { add: event.ctrlKey || event.metaKey };
       if (!on) {
         if (!hasPassedThreshold(last.x - start.x, last.y - start.y)) return;
         on = true;
@@ -286,8 +326,17 @@ export function attachBoxDrag<S>(root: HTMLElement, config: BoxDragConfig<S>): (
     }
 
     function handleKey(event: KeyboardEvent): void {
+      // 끄는 도중 Ctrl · ⌘를 누르고 뗌 - 포인터가 멈춰 있어도 놓을 자리의 뜻(표 끝 글)을 바로 다시 읽는다. 글쇠는 삼키지 않는다
+      if (on && (event.key === "Control" || event.key === "Meta")) {
+        const add = event.type === "keydown";
+        if (keys.add !== add) {
+          keys = { add };
+          render();
+        }
+        return;
+      }
       // 아직 끌기가 아닌 누름에서는 Esc를 건드리지 않는다 - 줄의 Esc(고름 놓기)·메뉴 닫기가 그대로 받고, 누름은 끌기나 클릭이 될 수 있다
-      if (event.key !== "Escape" || !on) return;
+      if (event.type !== "keydown" || event.key !== "Escape" || !on) return;
       event.preventDefault();
       event.stopPropagation();
       stop(true);
@@ -295,6 +344,7 @@ export function attachBoxDrag<S>(root: HTMLElement, config: BoxDragConfig<S>): (
 
     const handleUp = (event: PointerEvent) => {
       last = { x: event.clientX, y: event.clientY }; // 놓은 자리가 마지막 move와 다를 수 있다
+      keys = { add: event.ctrlKey || event.metaKey };
       stop(false);
     };
     const handleCancel = () => stop(true);
@@ -310,6 +360,7 @@ export function attachBoxDrag<S>(root: HTMLElement, config: BoxDragConfig<S>): (
       window.removeEventListener("blur", handleCancel);
       document.removeEventListener("visibilitychange", handleHide);
       window.removeEventListener("keydown", handleKey, true);
+      window.removeEventListener("keyup", handleKey, true);
       window.removeEventListener("selectstart", block, true);
       window.removeEventListener("dragstart", block, true);
       window.cancelAnimationFrame(raf);
@@ -336,7 +387,7 @@ export function attachBoxDrag<S>(root: HTMLElement, config: BoxDragConfig<S>): (
       const refusal = !cancelled && lastHover?.state === "refused" ? lastHover.note : undefined;
       // onDrop이 던져도 표시는 치운다 - 오류는 그대로 올라간다
       try {
-        if (!cancelled) config.onDrop(source, last, start);
+        if (!cancelled) config.onDrop(source, last, start, keys);
         if (refusal) config.onRefusedDrop?.(refusal);
       } finally {
         config.onEnd?.(source, cancelled);
@@ -349,12 +400,14 @@ export function attachBoxDrag<S>(root: HTMLElement, config: BoxDragConfig<S>): (
     window.addEventListener("blur", handleCancel);
     document.addEventListener("visibilitychange", handleHide);
     window.addEventListener("keydown", handleKey, true);
+    window.addEventListener("keyup", handleKey, true);
     window.addEventListener("selectstart", block, true);
     window.addEventListener("dragstart", block, true);
     return { abort: () => stop(true) };
   }
 
   root.addEventListener("pointerdown", handlePointerDown);
+  root.addEventListener("mousedown", handleMouseDown);
   if (attachedCount++ === 0) {
     addAltModeListeners();
     addStatus();
@@ -362,6 +415,7 @@ export function attachBoxDrag<S>(root: HTMLElement, config: BoxDragConfig<S>): (
 
   return () => {
     root.removeEventListener("pointerdown", handlePointerDown);
+    root.removeEventListener("mousedown", handleMouseDown);
     session?.abort();
     if (--attachedCount === 0) {
       removeAltModeListeners();

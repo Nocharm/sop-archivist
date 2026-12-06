@@ -1,0 +1,155 @@
+// 배정 화면의 자료 - As-is 묶음 · To-be 나무 · 매핑 세 읽기를 나란히 보내고(N9-R6), 쓰기 응답은 다시 읽지 않고 그 자리에 넣는다.
+// 다른 사람이 먼저 고쳐 어긋났으면(409) reload()가 셋을 다시 읽는다 - 끝난 뒤에 줄 선 쓰기가 이어 나가게 약속(Promise)을 돌려준다(K1).
+// 쓰기가 싣는 revision은 묶음 캐시의 것이 아니라 이 화면이 매핑을 읽은(또는 쓴) 때의 것이다 - 묶음 제목 · 구성원을 고치거나 다른 화면이 묶음을
+// 다시 읽어 캐시의 revision만 앞서가면, 낡은 매핑 화면이 409 없이 저장해 버린다.
+"use client";
+
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+
+import type { AsisEditResult } from "./api-asis-edit";
+import type { TobeEditResult } from "./api-tobe-edit";
+import { getBundleAsis, getBundleMappings, getBundleTobe, type AsisDocument, type MappingWrite, type TobeDocument } from "./api-assign";
+import { replaceDocument } from "./asis-edit-model";
+import { replaceTobeDocument } from "./tobe-edit-model";
+import { applyMappingWrite, buildMappingView, hasRevisionGap, type MappingView } from "./assign-model";
+import { setBundleRevision } from "./bundle-store";
+
+export interface AssignData {
+  asis: AsisDocument[];
+  tobe: TobeDocument[];
+  view: MappingView;
+  /** 공장을 정하지 않은 As-is 문서 수(N7-R4) - 위쪽 알림. 막지 않는다 */
+  axisUndecidedAsis: number;
+  /** 이름 없는 아이콘 종류 수(N6-R5, 매핑 읽기의 `unnamed_icons`) - 위쪽 알림. 막지 않는다. 판은 창을 열 때 따로 읽는다 */
+  unnamedIcons: number;
+}
+
+export interface AssignDataState {
+  /** 아직 읽지 못했으면 null - 다시 읽는 동안에는 앞의 값이 그대로 보인다 */
+  data: AssignData | null;
+  error: unknown;
+  isLoading: boolean;
+  /** 세 읽기를 다시 한다 - 끝나면(실패해도) 풀린다. 실패는 error에 남는다 */
+  reload: () => Promise<void>;
+  /** 저장 · 되돌리기 응답을 넣는다 */
+  applyWrite: (write: MappingWrite) => void;
+  /** 이 화면이 보고 있는 매핑의 revision(마지막으로 읽었거나 쓴 때) - 다음 쓰기가 싣는다. 아직 읽지 못했으면 null */
+  readRevision: () => number | null;
+  /** 숨은 줄 보기(다른 언어 · 잡음 줄까지) - 바꾸면 As-is를 다시 읽는다 */
+  withHidden: boolean;
+  setWithHidden: (withHidden: boolean) => void;
+  /** As-is 손질 응답을 넣는다 - 그 문서를 갈아 끼우고 매핑(묶음 상태 · 옮겨진 행)을 다시 읽는다. 끝나면 풀린다 */
+  applyAsisEdit: (result: AsisEditResult) => Promise<void>;
+  /** 그 문서의 마지막 As-is 손질 id - 다음 손질이 싣는다 */
+  readEditId: (documentId: number) => number | null;
+  /** To-be 구조 고침 응답을 넣는다 - 그 문서의 나무를 갈아 끼우고 매핑(옮겨진 행 · 받은 수)을 다시 읽는다. 끝나면 풀린다 */
+  applyTobeEdit: (result: TobeEditResult) => Promise<void>;
+  /** 그 To-be 문서의 마지막 구조 고침 id - 다음 고침 · 되돌리기가 싣는다 */
+  readTobeEditId: (documentId: number) => number | null;
+}
+
+interface Loaded {
+  bundleId: number;
+  data: AssignData | null;
+  error: unknown;
+  isLoading: boolean;
+}
+
+export function useAssignData(bundleId: number): AssignDataState {
+  const [state, setState] = useState<Loaded>({ bundleId, data: null, error: null, isLoading: true });
+  // 가장 나중에 시작한 읽기만 반영한다 - 늦게 끝난 앞 읽기가 새 값을 덮지 않게
+  const latest = useRef(0);
+  const viewRevision = useRef<number | null>(null);
+  const [withHidden, setHidden] = useState(false);
+  // 읽기 · 손질이 나갈 때의 보기 - 단추를 누른 그 순간부터 다음 읽기가 따른다
+  const hidden = useRef(false);
+  // 손질 응답의 문서를 넣은 값 - 다음 손질이 싣는 마지막 손질 id를 렌더를 기다리지 않고 읽는다
+  const editIds = useRef(new Map<number, number | null>());
+  // To-be 문서의 마지막 구조 고침 id - 같은 까닭으로 렌더를 기다리지 않고 읽는다
+  const tobeEditIds = useRef(new Map<number, number | null>());
+
+  async function load(): Promise<void> {
+    const mine = ++latest.current;
+    setState((prev) => (prev.bundleId === bundleId ? { ...prev, isLoading: true } : { bundleId, data: null, error: null, isLoading: true }));
+    try {
+      const [asis, tobe, mappings] = await Promise.all([getBundleAsis(bundleId, undefined, hidden.current), getBundleTobe(bundleId), getBundleMappings(bundleId)]);
+      if (mine !== latest.current) return;
+      viewRevision.current = mappings.revision;
+      editIds.current = new Map(asis.documents.map((document) => [document.id, document.last_edit_id]));
+      tobeEditIds.current = new Map(tobe.documents.map((document) => [document.id, document.last_edit?.id ?? null]));
+      // 묶음 캐시도 따라오게 한다(내려가지는 않는다) - 다른 화면의 쓰기가 싣는 값
+      setBundleRevision(bundleId, mappings.revision);
+      setState({ bundleId, data: { asis: asis.documents, tobe: tobe.documents, view: buildMappingView(mappings), axisUndecidedAsis: mappings.axis_undecided_asis, unnamedIcons: mappings.unnamed_icons }, error: null, isLoading: false });
+    } catch (error) {
+      if (mine !== latest.current) return;
+      setState((prev) => ({ bundleId, data: prev.bundleId === bundleId ? prev.data : null, error, isLoading: false }));
+    }
+  }
+
+  /** 손질 · 구조 고침의 응답 - revision을 따르고 고친 문서를 갈아 끼운 뒤 매핑을 다시 읽는다(묶음이 생기고 사라지고 매핑이 옮겨졌을 수 있다 -
+   * 서버가 다시 푼 값을 읽는다, 화면이 풀지 않는다). 고친 문서가 없으면(확인을 기다리는 답) revision만 따른다 */
+  async function applyEdited(revision: number, replace: ((data: AssignData) => AssignData) | null): Promise<void> {
+    const skipped = hasRevisionGap(viewRevision.current, revision);
+    viewRevision.current = revision;
+    setBundleRevision(bundleId, revision);
+    if (replace === null) {
+      if (skipped) await load();
+      return;
+    }
+    const mine = ++latest.current;
+    setState((prev) => (prev.data === null ? prev : { ...prev, data: replace(prev.data) }));
+    try {
+      const mappings = await getBundleMappings(bundleId);
+      if (mine !== latest.current) return;
+      viewRevision.current = mappings.revision;
+      setBundleRevision(bundleId, mappings.revision);
+      setState((prev) => (prev.data === null ? prev : { ...prev, data: { ...prev.data, view: buildMappingView(mappings), axisUndecidedAsis: mappings.axis_undecided_asis, unnamedIcons: mappings.unnamed_icons } }));
+    } catch (error) {
+      if (mine === latest.current) setState((prev) => ({ ...prev, error }));
+    }
+  }
+
+  const loadOnEntry = useEffectEvent(() => void load());
+  useEffect(() => {
+    loadOnEntry();
+    return () => {
+      // 떠난 뒤 끝난 읽기는 버린다
+      latest.current += 1;
+    };
+  }, [bundleId]);
+
+  const isCurrent = state.bundleId === bundleId;
+  return {
+    data: isCurrent ? state.data : null,
+    error: isCurrent ? state.error : null,
+    isLoading: !isCurrent || state.isLoading,
+    reload: load,
+    applyWrite: (write) => {
+      const skipped = hasRevisionGap(viewRevision.current, write.revision);
+      viewRevision.current = write.revision;
+      setBundleRevision(bundleId, write.revision);
+      setState((prev) => (prev.data === null ? prev : { ...prev, data: { ...prev.data, view: applyMappingWrite(prev.data.view, write) } }));
+      // 남의 쓰기가 끼었으면 그 변경은 이 응답에 없다 - 세 읽기를 다시 한다(K1의 revision 어긋남과 같은 길, 줄 선 쓰기는 이어 간다)
+      if (skipped) void load();
+    },
+    readRevision: () => viewRevision.current,
+    withHidden,
+    setWithHidden: (next) => {
+      hidden.current = next;
+      setHidden(next);
+      void load();
+    },
+    applyAsisEdit: async (result) => {
+      const changed = result.document;
+      if (changed !== null) editIds.current.set(changed.id, changed.last_edit_id);
+      await applyEdited(result.revision, changed === null ? null : (data) => ({ ...data, asis: replaceDocument(data.asis, changed) }));
+    },
+    applyTobeEdit: async (result) => {
+      const changed = result.document;
+      if (changed !== null) tobeEditIds.current.set(changed.id, changed.last_edit?.id ?? null);
+      await applyEdited(result.revision, changed === null ? null : (data) => ({ ...data, tobe: replaceTobeDocument(data.tobe, changed) }));
+    },
+    readTobeEditId: (documentId) => tobeEditIds.current.get(documentId) ?? null,
+    readEditId: (documentId) => editIds.current.get(documentId) ?? null,
+  };
+}

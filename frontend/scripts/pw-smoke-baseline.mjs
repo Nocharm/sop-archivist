@@ -703,7 +703,7 @@ await runStep("admin leftovers as qa.lead", { devUser: "qa.lead" }, async ({ pag
   await findById(page, "grants-search").fill("dev.admin");
   await findById(page, "grants-subject-user:dev.admin").click();
   await wait(page, "effective-sysadmin");
-  check("a system administrator is explained and holds all eight permissions", (await findByPrefix(page, "effective-perm-").count()) === 8);
+  check("a system administrator is explained and holds all seven permissions", (await findByPrefix(page, "effective-perm-").count()) === 7);
   check("a known, active sysadmin gets no directory note", (await countById(page, "effective-sysadmin-note")) === 0);
 
   // 디렉터리에 아직 없는 부트스트랩 sysadmin(APP_SYSADMINS) - 백엔드는 known=false여도 권한 전부를 돌려준다. dev.admin은 실제 응답을 쓰려고 로그인 ID를 따로 잡는다.
@@ -723,43 +723,6 @@ await runStep("admin leftovers as qa.lead", { devUser: "qa.lead" }, async ({ pag
   await takeShot("baseline-admin-lookup-bootstrap.png");
 });
 
-// 표준 골격(Outline) - sysadmin에게만 탭이 보이고, 제목 하나를 고쳐 저장하면 다시 읽어도 남는다. 끝에 원래 제목으로 되돌린다
-await runStep("admin outline as dev.admin", { devUser: "dev.admin" }, async ({ page, takeShot }) => {
-  await page.goto(`${BASE}/admin?tab=outline`);
-  await wait(page, "admin-outline-table");
-  const numbers = await page.locator('[data-testid^="admin-outline-row-"][data-testid$="-number"]').allTextContents();
-  check("the outline lists numbered items from 1", numbers.length > 0 && numbers[0] === "1", numbers.join(" "));
-  const save = page.locator('[data-testid="admin-outline-save"]');
-  check("Save is off until something changes", await save.isDisabled());
-  // 한 줄 56px 안 - 키는 영문 제목 아래 한 줄, 하위 항목 칸은 눌러 펼친다
-  const rowHeights = await page.locator('[data-testid="admin-outline-table"] tbody > tr').evaluateAll((rows) => rows.map((row) => Math.round(row.getBoundingClientRect().height)));
-  check("every outline row fits one line", Math.max(...rowHeights) <= 58, rowHeights.join(" "));
-  const namesButton = page.locator('[data-testid^="admin-outline-row-"][data-testid$="-children"]').first();
-  await namesButton.click();
-  const subRow = page.locator('[data-testid$="-children-row"]').first();
-  await subRow.waitFor({ state: "visible", timeout: T });
-  check("sub-item fields unfold under the row", (await subRow.locator("input").count()) >= 1 && (await namesButton.getAttribute("aria-expanded")) === "true");
-  await namesButton.click();
-  await subRow.waitFor({ state: "detached", timeout: T });
-  check("the menu is grouped", (await countById(page, "admin-nav-people")) === 1 && (await countById(page, "admin-nav-ops")) === 1 && (await countById(page, "admin-nav-standard")) === 1);
-  const firstRow = page.locator('[data-testid^="admin-outline-row-"][data-testid$="-title-en"]').first();
-  const original = await firstRow.inputValue();
-  const isOutlinePut = (response) => response.url().includes("/api/admin/outline") && response.request().method() === "PUT";
-  const putTitle = async (title) => {
-    await firstRow.fill(title);
-    const saved = page.waitForResponse(isOutlinePut, { timeout: T });
-    await save.click();
-    return (await saved).status();
-  };
-  check("an edited title saves", (await putTitle(`${original} smoke`)) === 200);
-  await takeShot("admin-outline.png");
-  await page.reload();
-  await wait(page, "admin-outline-table");
-  check("the saved title is still there after a reload", (await firstRow.inputValue()) === `${original} smoke`, await firstRow.inputValue());
-  check("the title goes back", (await putTitle(original)) === 200);
-});
-
-// Bundle 상태 거르기 · 진행 막대 · 구성원 요약, AI 지침 읽을 이름 · 버전 타임라인(본문은 상자 스크롤 없이)
 // 변경 기록 이어 불러오기 - 30건씩, 끝에 닿으면 마지막 기록 id 앞부터 받는다
 await runStep("audit log keeps loading older records", { devUser: "qa.lead" }, async ({ page }) => {
   const asked = [];
@@ -781,46 +744,6 @@ await runStep("audit log keeps loading older records", { devUser: "qa.lead" }, a
   }, null, { timeout: T });
   // 첫 묶음은 개발 모드(StrictMode)에서 두 번 물을 수 있다 - 이어 부른 커서만 본다
   check("older records are asked for by the last id", [...new Set(asked)].join(",") === ",71,41", asked.join(","));
-});
-
-await runStep("admin bundles and guidelines as dev.admin", { devUser: "dev.admin" }, async ({ page, takeShot }) => {
-  await page.goto(`${BASE}/admin?tab=bundles`);
-  // 목록 틀은 쉬머일 때도 있다 - 첫 줄이 올 때까지 기다린다
-  await page.locator('[data-testid^="admin-bundle-link-"]').first().waitFor({ state: "visible", timeout: T });
-  const total = await page.locator('[data-testid^="admin-bundle-link-"]').count();
-  await findById(page, "admin-bundles-status-in_review").click();
-  const inReview = await page.locator('[data-testid^="admin-bundle-link-"]').count();
-  check("the status pill filters bundles", inReview > 0 && inReview < total, `${inReview} of ${total}`);
-  await findById(page, "admin-bundles-status-all").click();
-  check("progress is shown as a bar", (await page.locator(".adm-bar-track").count()) > 0);
-  const people = page.locator('[data-testid^="admin-bundle-people-"]').first();
-  check("the member summary reads the names", ((await people.getAttribute("aria-label")) ?? "").includes("("), (await people.getAttribute("aria-label")) ?? "");
-  await page.setViewportSize({ width: 1120, height: 800 });
-  check("the member summary stays on a narrow window", await people.isVisible());
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await takeShot("admin-bundles.png");
-
-  await page.goto(`${BASE}/admin?tab=guidelines`);
-  await wait(page, "guideline-content");
-  const firstKey = await getText(page, "guideline-key-rules");
-  check("a guideline has a readable name and keeps its key", firstKey.includes("Restructuring rules") && firstKey.includes("rules"), firstKey);
-  check("the version list has the active version", (await getText(page, "guideline-versions")).includes("Active"));
-  const boxed = await findById(page, "guideline-content").evaluate((el) => {
-    let node = el.parentElement;
-    while (node && node.tagName !== "MAIN") {
-      if (node.scrollHeight > node.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(node).overflowY) && node.clientHeight <= 600) return true;
-      node = node.parentElement;
-    }
-    return false;
-  });
-  check("the guideline text is not boxed into an inner scroll", !boxed);
-  await takeShot("admin-guidelines.png");
-});
-
-await runStep("admin outline is hidden without the permission", { devUser: "qa.lead" }, async ({ page }) => {
-  await page.goto(`${BASE}/admin`);
-  await wait(page, "admin-tab-access");
-  check("no Outline tab for a user without outline.manage", (await page.locator('[data-testid="admin-tab-outline"]').count()) === 0);
 });
 
 // 15) 사용 설명서 - 로그인 전에 받은 조각 링크가 로그인 뒤 같은 조각으로 돌아오고, 읽음 표시가 읽은 양에 잡히며, 상단 바 도움말이 지금 화면을 설명하는 조각을 가리킨다
@@ -883,15 +806,15 @@ await runStep("grants with AI as qa.lead", { devUser: "qa.lead", allowConsoleErr
 });
 
 await runStep("manual", {}, async ({ page, takeShot }) => {
-  await page.goto(`${BASE}/manual#account`);
+  await page.goto(`${BASE}/manual#admin`);
   await wait(page, "login-dev-user-qa.member");
   check("a logged-out manual link lands on /login", new URL(page.url()).pathname === "/login", page.url());
   await page.locator('[data-testid="login-dev-user-qa.member"]').click();
-  await wait(page, "manual-unit-account");
-  await page.locator('[data-testid="manual-toc-account"][aria-current="true"]').waitFor({ timeout: T });
+  await wait(page, "manual-unit-admin");
+  await page.locator('[data-testid="manual-toc-admin"][aria-current="true"]').waitFor({ timeout: T });
   const landed = new URL(page.url());
-  check("sign-in returns to the same piece", landed.pathname === "/manual" && landed.hash === "#account", page.url());
-  check("the linked piece is the current one", (await page.locator('[data-testid="manual-unit-account"]').getAttribute("data-current")) !== null);
+  check("sign-in returns to the same piece", landed.pathname === "/manual" && landed.hash === "#admin", page.url());
+  check("the linked piece is the current one", (await page.locator('[data-testid="manual-unit-admin"]').getAttribute("data-current")) !== null);
   check("the help link is hidden on the manual itself", (await page.locator('[data-testid="top-bar-manual"]').count()) === 0);
   check("an English screen says the manual is Korean only", await page.locator('[data-testid="manual-korean-only"]').isVisible());
 
@@ -899,31 +822,31 @@ await runStep("manual", {}, async ({ page, takeShot }) => {
   const total = /^0 of (\d+) read$/.exec(before)?.[1];
   check("nothing is read at first", total !== undefined, before);
   await page.keyboard.press("Enter");
-  await page.locator('[data-testid="manual-unit-account"][data-state="read"]').waitFor({ timeout: T });
+  await page.locator('[data-testid="manual-unit-admin"][data-state="read"]').waitFor({ timeout: T });
   check("Enter marks the current piece as read", (await getText(page, "manual-progress")) === `1 of ${total} read`, await getText(page, "manual-progress"));
-  check("the piece shows Read", (await getText(page, "manual-unit-account-state")).includes("Read"), await getText(page, "manual-unit-account-state"));
+  check("the piece shows Read", (await getText(page, "manual-unit-admin-state")).includes("Read"), await getText(page, "manual-unit-admin-state"));
   await takeShot("baseline-manual.png");
   await page.reload();
-  await wait(page, "manual-unit-account");
+  await wait(page, "manual-unit-admin");
   check("the mark survives a reload", (await getText(page, "manual-progress")) === `1 of ${total} read`, await getText(page, "manual-progress"));
-  await page.locator('[data-testid="manual-unit-account-unmark"]').click();
-  await page.locator('[data-testid="manual-unit-account"][data-state="unread"]').waitFor({ timeout: T });
+  await page.locator('[data-testid="manual-unit-admin-unmark"]').click();
+  await page.locator('[data-testid="manual-unit-admin"][data-state="unread"]').waitFor({ timeout: T });
   check("Unmark clears it", (await getText(page, "manual-progress")) === before, await getText(page, "manual-progress"));
 
   await page.locator('[data-testid="manual-search"]').fill("zzzz-no-such-word");
   await wait(page, "manual-empty");
   await page.locator('[data-testid="manual-empty-clear"]').click();
-  await wait(page, "manual-unit-account");
+  await wait(page, "manual-unit-admin");
   check("clearing an empty search brings the pieces back", (await page.locator("section.manual-unit").count()) === Number(total));
 
   // 도움말은 새 탭으로 열린다 - 가리키는 자리만 본다
   await page.goto(`${BASE}/account`);
   await wait(page, "top-bar-manual");
   const accountLink = page.locator('[data-testid="top-bar-manual"]');
-  check("the help link on /account points at the account piece", (await accountLink.getAttribute("href")) === "/manual#account" && (await accountLink.getAttribute("target")) === "_blank", (await accountLink.getAttribute("href")) ?? "");
+  check("the help link on /account points at the account and admin piece", (await accountLink.getAttribute("href")) === "/manual#admin" && (await accountLink.getAttribute("target")) === "_blank", (await accountLink.getAttribute("href")) ?? "");
   await page.goto(`${BASE}/`);
   await wait(page, "top-bar-manual");
-  check("the help link on the Bundle list points at getting started", (await page.locator('[data-testid="top-bar-manual"]').getAttribute("href")) === "/manual#start");
+  check("the help link on the Bundle list points at the Bundle piece", (await page.locator('[data-testid="top-bar-manual"]').getAttribute("href")) === "/manual#bundles");
 });
 
 await browser.close();

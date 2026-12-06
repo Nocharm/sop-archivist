@@ -6,7 +6,7 @@ from collections import Counter
 import numpy as np
 import pytest
 
-from app.sop.ai.similarity import cosine_matrix, text_similarity, top_k_indices
+from app.sop.ai.similarity import cosine_matrix, text_similarity, find_top_k_indices
 
 
 def test_cosine_matrix_scores_every_query_against_every_item() -> None:
@@ -38,27 +38,27 @@ def test_cosine_matrix_with_no_items_is_an_empty_column() -> None:
 
 
 def test_top_k_returns_the_highest_scores_first() -> None:
-    assert top_k_indices(np.array([0.1, 0.9, 0.5, 0.7], dtype=np.float32), 2) == [1, 3]
+    assert find_top_k_indices(np.array([0.1, 0.9, 0.5, 0.7], dtype=np.float32), 2) == [1, 3]
 
 
 def test_top_k_breaks_ties_by_position() -> None:
     scores = np.array([0.5, 0.9, 0.5, 0.9, 0.5], dtype=np.float32)
 
-    assert top_k_indices(scores, 3) == [1, 3, 0]
-    assert top_k_indices(scores, 5) == [1, 3, 0, 2, 4]
+    assert find_top_k_indices(scores, 3) == [1, 3, 0]
+    assert find_top_k_indices(scores, 5) == [1, 3, 0, 2, 4]
 
 
 def test_top_k_handles_k_beyond_the_length_and_non_positive_k() -> None:
     scores = np.array([0.2, 0.8], dtype=np.float32)
 
-    assert top_k_indices(scores, 10) == [1, 0]
-    assert top_k_indices(scores, 0) == []
-    assert top_k_indices(scores, -1) == []
-    assert top_k_indices(np.array([], dtype=np.float32), 3) == []
+    assert find_top_k_indices(scores, 10) == [1, 0]
+    assert find_top_k_indices(scores, 0) == []
+    assert find_top_k_indices(scores, -1) == []
+    assert find_top_k_indices(np.array([], dtype=np.float32), 3) == []
 
 
 def test_top_k_returns_plain_ints() -> None:
-    [first] = top_k_indices(np.array([0.3], dtype=np.float32), 1)
+    [first] = find_top_k_indices(np.array([0.3], dtype=np.float32), 1)
 
     assert type(first) is int
 

@@ -1,4 +1,6 @@
-"""로컬 데모 DB 초기화 — Alembic base로 내렸다 head로 올린 뒤 지침·dev 디렉터리·데모 권한을 시드한다. 운영 실행 금지.
+"""로컬 데모 DB 초기화 — Alembic base로 내렸다 head로 올린 뒤 dev 디렉터리·데모 권한을 시드한다. 운영 실행 금지.
+
+옛 v1 스키마가 든 DB(옛 backend/dev.db)는 표를 모두 지우고 v2 기준선부터 다시 만든다 — 옛 자료는 옮기지 않는다.
 
 대상은 DATABASE_URL(기본 backend/dev.db sqlite). postgres에 HR 직원이 있으면 운영 DB로 보고 아무것도
 지우지 않은 채 종료 코드 1로 멈춘다 — 운영 이미지에도 이 스크립트가 실려 있어, 접속 대상 하나만 틀려도
@@ -15,19 +17,18 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import func, inspect, select
+from sqlalchemy import MetaData, func, inspect, pool, select
+from sqlalchemy.ext.asyncio import create_async_engine
 
-from app.db import SessionLocal, engine, run_migrations
+from app.db import SessionLocal, engine, read_schema_state, run_migrations
 from app.dev_users import seed_demo_access, seed_dev_directory
 from app.models import AccessGrant, Department, Employee, Role, RolePermission
-from app.sop.ai.guidelines import seed_guidelines
-from app.sop.models import GuidelineVersion
-from app.sop.outline import seed_outline_standard
+from app.settings import settings
 
 _ALEMBIC_INI = Path(__file__).resolve().parent.parent / "alembic.ini"
 
 # 리셋 뒤 행 수를 찍어 확인하는 테이블
-_VERIFY_MODELS = (Employee, Department, Role, RolePermission, AccessGrant, GuidelineVersion)
+_VERIFY_MODELS = (Employee, Department, Role, RolePermission, AccessGrant)
 
 
 def should_refuse_reset(is_postgres: bool, hr_rows: int) -> bool:
@@ -45,9 +46,27 @@ async def count_hr_rows() -> int:
         ) or 0
 
 
+async def _drop_every_table() -> None:
+    """옛 v1 DB를 비운다 — 옛 리비전 파일이 없어 downgrade로는 내릴 수 없다. 있는 표를 읽어 모두 지운다."""
+    connectable = create_async_engine(settings.database_url, poolclass=pool.NullPool, hide_parameters=True)
+    try:
+        async with connectable.begin() as connection:
+            metadata = MetaData()
+            await connection.run_sync(metadata.reflect)
+            await connection.run_sync(metadata.drop_all)
+    finally:
+        await connectable.dispose()
+
+
 def _rebuild_schema() -> None:
     # URL은 env.py가 settings.database_url에서 가져온다 — 앱 엔진과 같은 대상
-    command.downgrade(Config(str(_ALEMBIC_INI)), "base")
+    config = Config(str(_ALEMBIC_INI))
+    state = asyncio.run(read_schema_state(settings.database_url))
+    if state.is_v1:
+        asyncio.run(_drop_every_table())
+        print(f"schema  dropped the old v1 tables (revision {state.revision})")
+    else:
+        command.downgrade(config, "base")
     run_migrations()
 
 
@@ -68,9 +87,6 @@ async def main() -> int:
         print("schema  alembic base -> head")
 
         async with SessionLocal() as session:
-            # 지침은 앱 lifespan도 시드하지만 떠 있는 백엔드는 다시 돌지 않는다 — 비워 두면 재시작 전까지 export.xlsx가 500이다
-            await seed_guidelines(session)
-            await seed_outline_standard(session)  # 커밋은 아래 시드가 함께 한다
             await seed_dev_directory(session)
             await seed_demo_access(session)
             counts = {

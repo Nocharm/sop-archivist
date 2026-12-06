@@ -4,6 +4,7 @@ import type { PlaceMark } from "./original-place-model";
 import {
   PAGE_SLACK_PX,
   type FlowBox,
+  isFollowMissed,
   pickFollowTarget,
   planPageBreaks,
   planRowBreaks,
@@ -81,26 +82,56 @@ describe("readFollowMotion", () => {
 });
 
 describe("pickFollowTarget", () => {
-  const mark = (id: string): PlaceMark => ({ id, paint: "p", exact: true, page: 1 });
+  const mark = (id: string): PlaceMark => ({ id, paint: "p", exact: true });
   const marks = new Map<number, PlaceMark[]>([
     [1, [mark("sopa_0")]],
     [2, [mark("sopa_1"), mark("sopa_2")]],
+    [3, [mark("sopa_1")]],
+    [4, [mark("")]],
   ]);
 
   it("uses the latest pick after rendering", () => {
-    expect(pickFollowTarget({ renderedDocId: 5, docId: 5, pickedUnitIds: [1], marks })?.unitId).toBe(1);
-    const later = pickFollowTarget({ renderedDocId: 5, docId: 5, pickedUnitIds: [2], marks });
-    expect(later).toEqual({ unitId: 2, marks: [mark("sopa_1"), mark("sopa_2")] });
+    expect(pickFollowTarget({ renderedDocId: 5, docId: 5, pickedIds: [1], marks })).toEqual({ marks: [mark("sopa_0")] });
+    const later = pickFollowTarget({ renderedDocId: 5, docId: 5, pickedIds: [2], marks });
+    expect(later).toEqual({ marks: [mark("sopa_1"), mark("sopa_2")] });
+  });
+
+  it("gathers the marks of every picked line in pick order, one per paragraph", () => {
+    // 번호 묶음 하나의 줄들 - 줄 2와 3은 같은 문단에서 났다
+    const target = pickFollowTarget({ renderedDocId: 5, docId: 5, pickedIds: [2, 3, 1], marks });
+    expect(target?.marks.map((one) => one.id)).toEqual(["sopa_1", "sopa_2", "sopa_0"]);
   });
 
   it("drops a stale render when the document changes", () => {
-    expect(pickFollowTarget({ renderedDocId: 5, docId: 6, pickedUnitIds: [1], marks })).toBeNull();
-    expect(pickFollowTarget({ renderedDocId: null, docId: 6, pickedUnitIds: [1], marks })).toBeNull();
+    expect(pickFollowTarget({ renderedDocId: 5, docId: 6, pickedIds: [1], marks })).toBeNull();
+    expect(pickFollowTarget({ renderedDocId: null, docId: 6, pickedIds: [1], marks })).toBeNull();
   });
 
-  it("skips picked units without marks", () => {
-    expect(pickFollowTarget({ renderedDocId: 5, docId: 5, pickedUnitIds: [99, 2], marks })?.unitId).toBe(2);
-    expect(pickFollowTarget({ renderedDocId: 5, docId: 5, pickedUnitIds: [99], marks })).toBeNull();
+  it("skips picked lines without a place in this original", () => {
+    expect(pickFollowTarget({ renderedDocId: 5, docId: 5, pickedIds: [99, 2], marks })?.marks[0].id).toBe("sopa_1");
+    expect(pickFollowTarget({ renderedDocId: 5, docId: 5, pickedIds: [99], marks })).toBeNull();
+    expect(pickFollowTarget({ renderedDocId: 5, docId: 5, pickedIds: [], marks })).toBeNull();
+  });
+
+  it("keeps a missed mark so the view can say the place was not found", () => {
+    expect(pickFollowTarget({ renderedDocId: 5, docId: 5, pickedIds: [4], marks })).toEqual({ marks: [mark("")] });
+    expect(isFollowMissed(pickFollowTarget({ renderedDocId: 5, docId: 5, pickedIds: [4], marks }))).toBe(true);
+    expect(isFollowMissed(pickFollowTarget({ renderedDocId: 5, docId: 5, pickedIds: [1], marks }))).toBe(false);
+  });
+
+  it("paints the sent places strong and the pointed ones soft, and goes to the lead (the To-be pane)", () => {
+    // 보낸 곳 1 · 2(진하게), 가리킨 추천 3(옅게 - 2와 같은 문단 sopa_1은 진한 칠에 이미 있다), 굴려 갈 곳은 3
+    const target = pickFollowTarget({ renderedDocId: 5, docId: 5, pickedIds: [1, 2], softIds: [3, 1], leadId: 3, marks });
+    expect(target).toEqual({ marks: [mark("sopa_0"), mark("sopa_1"), mark("sopa_2")], soft: [], lead: [mark("sopa_1")] });
+    expect(isFollowMissed(target)).toBe(false);
+  });
+
+  it("says a lead without a place in this original was not found, even with nothing to paint", () => {
+    const target = pickFollowTarget({ renderedDocId: 5, docId: 5, pickedIds: [], softIds: [99], leadId: 99, marks });
+    expect(target).toEqual({ marks: [], soft: [], lead: [] });
+    expect(isFollowMissed(target)).toBe(true);
+    expect(isFollowMissed(pickFollowTarget({ renderedDocId: 5, docId: 5, pickedIds: [], softIds: [4], leadId: 4, marks }))).toBe(true);
+    expect(pickFollowTarget({ renderedDocId: 4, docId: 5, pickedIds: [], leadId: 1, marks })).toBeNull();
   });
 });
 

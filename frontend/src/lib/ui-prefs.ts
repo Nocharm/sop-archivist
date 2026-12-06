@@ -7,6 +7,8 @@ export const UI_PREFS = {
   sourceFontKo: { key: "sopa.sourceFontKo", attr: "data-src-ko", values: ["pretendard", "malgun", "batang"], fallback: "pretendard" },
   // 다크는 토큰만 바꾼다(tokens.css :root[data-theme="dark"]) - 화면 코드는 테마를 분기하지 않는다
   theme: { key: "sopa.theme", attr: "data-theme", values: ["light", "dark"], fallback: "light" },
+  // As-is · To-be Tree 줄 글의 줄 수(2L / 1L) - 두 Tree가 함께 따른다(styles/tree-row.css, D5)
+  treeLines: { key: "sopa.treeLines", attr: "data-tree-lines", values: ["2", "1"], fallback: "2" },
   sourceFontEn: {
     key: "sopa.sourceFontEn",
     attr: "data-src-en",

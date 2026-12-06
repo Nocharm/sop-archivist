@@ -1,8 +1,13 @@
-// 원본 DOCX의 부분 XML에 Unit 자리 표지(책갈피)를 심는 순수 모델 - 그리개가 책갈피를 <span id>로 그리므로 표지 id로 문단을 찾는다.
-// 경로 규칙은 추출기 backend/app/sop/extract/docx_reader.py `_iter_tagged`·`_read_textboxes`의 사본이다(바꾸면 함께).
-// 설계 2026-11-27-original-view(docs/architecture/decisions.md) §5.2
+// 원본 DOCX의 부분 XML에 As-is 줄 자리 표지(책갈피)를 심는 순수 모델 - 그리개가 책갈피를 <span id>로 그리므로 표지 id로 문단을 찾는다.
+// 자리는 서버가 줄마다 보낸 `xml_path`다(/asis 응답 - v1의 자리 조회를 대신한다). 경로를 따라가는 규칙은 추출기
+// backend/app/sop/extract/docx_reader.py `_iter_tagged`·`_read_textboxes`의 사본이다(바꾸면 함께).
+// 설계 v1 2026-11-27-original-view(`git show v1-final:docs/architecture/decisions.md`) §5.2, v2는 docs/architecture/frontend.md 3절 "원본 보기"
 
-import type { OriginalPlace } from "./api-sop";
+/** 원본에서 찾을 대상 하나(As-is 줄) - paths는 그 줄이 난 원본 블록의 자리(xml_path) */
+export interface OriginalPlace {
+  id: number;
+  paths: readonly string[];
+}
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
@@ -10,13 +15,14 @@ const MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 /** 표지 책갈피 이름 접두 - 그린 DOM에서 요소 id가 된다 */
 export const MARK_PREFIX = "sopa_";
 
-/** 칠할 요소 - 문단 p, 표 칸 td, 표 전체 table(표 Unit) */
+/** 칠할 요소 - 문단 p, 표 칸 td, 표 전체 table(표 경로) */
 export type PlacePaint = "p" | "td" | "table";
 
-/** Unit 블록 하나의 표지. id ""는 못 찾음, exact false는 가장 가까운 상위 요소로 물러난 표지 */
-export type PlaceMark = { id: string; paint: PlacePaint; exact: boolean; page: number | null };
+/** 자리 하나의 표지. id ""는 못 찾음, exact false는 가장 가까운 상위 요소로 물러난 표지 */
+export type PlaceMark = { id: string; paint: PlacePaint; exact: boolean };
 
-export type PlantedMarks = { parts: Record<string, string>; marks: Map<number, PlaceMark[]>; missed: number };
+/** byPath는 경로 → 표지 - 그린 뒤 줄이 바뀌어도(나누기 · 숨은 줄 보기) 같은 경로면 다시 그리지 않고 remapPlaceMarks로 다시 짝짓는다 */
+export type PlantedMarks = { parts: Record<string, string>; marks: Map<number, PlaceMark[]>; byPath: Map<string, PlaceMark>; missed: number };
 
 // 경로 조각 "태그[같은 태그 형제 중 1부터 순번]" - 순번이 없는 조각(document 뒤의 body)은 1번째
 const SEGMENT_RE = /^([A-Za-z][\w.-]*)(?:\[(\d+)\])?$/;
@@ -237,12 +243,12 @@ function insertBookmarkNode(p: Element, id: string, name: string): void {
   p.insertBefore(end, before);
 }
 
-/** 원본 부분 XML에 Unit 블록마다 책갈피 표지를 심는다 - parts 키는 xml_path 첫 조각(word/<키>.xml), 바꾼 부분만 다시 쓴다 */
+/** 원본 부분 XML에 자리마다 책갈피 표지를 심는다 - parts 키는 xml_path 첫 조각(word/<키>.xml), 바꾼 부분만 다시 쓴다 */
 export function plantPlaceMarks(parts: Record<string, string>, places: readonly OriginalPlace[]): PlantedMarks {
   let nextId = readMaxBookmarkId(parts) + 1;
   const docs = new Map<string, { root: Element; walker: PartWalker; inserts: Map<Element, { id: string; name: string }> } | null>();
   const nameOf = new Map<Element, string>(); // 같은 문단은 표지 하나를 함께 쓴다
-  const byPath = new Map<string, Omit<PlaceMark, "page">>();
+  const byPath = new Map<string, PlaceMark>();
   let missed = 0;
 
   const openPart = (key: string) => {
@@ -255,13 +261,13 @@ export function plantPlaceMarks(parts: Record<string, string>, places: readonly 
     return docs.get(key) ?? null;
   };
 
-  const resolvePath = (path: string): Omit<PlaceMark, "page"> => {
+  const resolvePath = (path: string): PlaceMark => {
     const known = byPath.get(path);
     if (known !== undefined) return known;
     const [key, ...segments] = path.split("/");
     const part = openPart(key);
     const resolved = part === null ? null : part.walker.resolve(part.root, segments);
-    let mark: Omit<PlaceMark, "page">;
+    let mark: PlaceMark;
     if (part === null || resolved === null) {
       missed += 1;
       mark = { id: "", paint: "p", exact: false };
@@ -281,12 +287,7 @@ export function plantPlaceMarks(parts: Record<string, string>, places: readonly 
   };
 
   const marks = new Map<number, PlaceMark[]>();
-  for (const unit of places) {
-    marks.set(
-      unit.unit_id,
-      unit.blocks.map((block) => ({ ...resolvePath(block.path), page: block.page })),
-    );
-  }
+  for (const place of places) marks.set(place.id, place.paths.map(resolvePath));
 
   const out = { ...parts };
   for (const [key, part] of docs) {
@@ -307,5 +308,28 @@ export function plantPlaceMarks(parts: Record<string, string>, places: readonly 
     for (const [el, { id, name }] of part.inserts) insertBookmarkNode(el, id, name);
     out[key] = new XMLSerializer().serializeToString(part.root.ownerDocument);
   }
-  return { parts: out, marks, missed };
+  return { parts: out, marks, byPath, missed };
+}
+
+/** 그려 둔 원본의 표지(byPath)로 자리들을 다시 짝짓는다 - 심지 않은 경로가 하나라도 있으면 null(다시 그려야 한다) */
+export function remapPlaceMarks(byPath: ReadonlyMap<string, PlaceMark>, places: readonly OriginalPlace[]): Map<number, PlaceMark[]> | null {
+  const marks = new Map<number, PlaceMark[]>();
+  for (const place of places) {
+    const found: PlaceMark[] = [];
+    for (const path of place.paths) {
+      const mark = byPath.get(path);
+      if (mark === undefined) return null;
+      found.push(mark);
+    }
+    marks.set(place.id, found);
+  }
+  return marks;
+}
+
+type PlacedLine = { id: number; xml_path: string };
+
+/** As-is 문서의 줄들(/asis 응답 - 묶음 안 줄과, 숨은 줄 보기일 때의 묶음 밖 줄) → 원본에서 찾을 자리들. 자리가 없는 줄("")은 뺀다 */
+export function listLinePlaces(document: { groups: readonly { lines: readonly PlacedLine[] }[]; ungrouped_lines?: readonly PlacedLine[] }): OriginalPlace[] {
+  const lines = [...document.groups.flatMap((group) => group.lines), ...(document.ungrouped_lines ?? [])];
+  return lines.filter((line) => line.xml_path !== "").map((line) => ({ id: line.id, paths: [line.xml_path] }));
 }

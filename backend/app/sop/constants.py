@@ -1,70 +1,91 @@
-"""SOP 재구성의 코드 값 — DB CHECK, 검증, 화면 표시가 모두 이 튜플을 단일 소스로 쓴다."""
+"""SOP 섹션 매핑의 코드 값 — DB CHECK, 검증, 화면 표시가 모두 이 튜플을 단일 소스로 쓴다."""
 
-from typing import Literal, get_args
-
-BUNDLE_STATUSES = ("in_progress", "in_review", "done")
-MEMBER_ROLES = ("author", "reviewer")
-DOC_SIDES = ("old", "new")
-DOC_STATUSES = ("ready", "rejected", "failed")
+MEMBER_ROLES = ("owner", "editor")  # 묶음 구성원 역할 — 화면 순서도 이 차례(owner 먼저)
+OWNER_ROLE, EDITOR_ROLE = MEMBER_ROLES
+OUTPUT_LANGS = ("ko", "en")  # 묶음을 만들 때 한 번 고르는 출력 언어 — 화면과 Excel이 이 한 세트만 보인다(만든 뒤 바꾸지 않는다)
 LANGUAGE_LAYOUTS = ("ko_en_interleaved", "ko_en_separate", "en_only", "ko_only")
 BLOCK_PARTS = ("body", "header", "footer", "footnote", "endnote", "textbox")
 BLOCK_KINDS = ("paragraph", "table_cell", "figure")
-UNIT_KINDS = ("sentence", "heading", "figure", "table", "cell_sentence", "caption")
-COVER_KINDS = ("sentence", "heading", "figure", "cell_sentence", "caption")
-LANGS = ("ko", "en", "neutral")
-DISPOSITIONS = ("unassigned", "assigned", "delete", "move_external")
-STATUSES = ("unassigned", "ai_suggested", "confirmed", "on_hold")
-TARGET_KINDS = ("sentence", "table", "figure", "slot_heading")
-# 새 SOP 칸 제목에 이은 옛 제목(제품 명세 §7.13 칸 제목) — 칸·언어마다 하나, 글은 칸 이름, 번호를 세지 않고 다른 문서의 같은 제목은 출처만 더한다
-SLOT_HEADING = "slot_heading"
-ORIGINS = ("units", "translation", "new_doc")
-# 글자 비교 종류는 그대로·고침 둘이고 서버가 글·표 모양으로 정한다(설계 2026-11-20-change-type-two D1·D2). 나머지는 구조에서 나온다
-CHANGE_TYPES = ("as_is", "rewritten", "split", "merged", "translated", "deleted", "new", "heading")
-TARGET_DOC_TYPES = ("sop", "wi")
-ENTRANCES = ("assign", "match")
-WI_PARTS = ("instruction", "why")
-# SOP 골격 항목의 종류 — 직접 줄을 받는지·세는지·하위를 두는지를 가른다(outline.DocOutline이 읽는다)
-OutlineKind = Literal["general", "category_table", "named_children", "auto_list", "group"]
-OUTLINE_KINDS: tuple[OutlineKind, ...] = get_args(OutlineKind)
-OutlineOrigin = Literal["standard", "declared", "custom"]  # 문서 사본 항목이 온 곳: 표준에서 복사 | 문서가 선언 | 사용자 항목
-OUTLINE_ORIGINS: tuple[OutlineOrigin, ...] = get_args(OutlineOrigin)
-SEMANTIC_CHECK_KEYS = ("numbers", "conditions", "tables", "figures")
-SYSTEM_HOLD_RELATED_CHANGED = "system:related_unit_changed"  # 화면은 "관련 단위가 바뀜"으로 보인다
-MAX_PAIR_SIDE = 3  # 한/영 짝 한쪽 최대 단위 수(작은 다대다)
-PAIR_CONFIRMED = "confirmed"  # unit_pairs.status — 사람이 맺거나 확인한 짝(제안은 units.PAIR_SUGGESTED)
-PAIR_SOURCE_HUMAN = "human"  # unit_pairs.source — 사람이 맺은 짝
-# 새 문장 들여쓰기 최대 깊이 — 9면 칸 번호 아래로 열 단계(6.1.1 … 6.1.1.1.1.1.1.1.1.1)까지. 순서 바꾸기 입력의 상한이다
-MAX_INDENT_LEVEL = 9
-# 글머리 기호 줄의 깊이는 0~2 세 단계(• ○ ▪)다. 저장 상한(MAX_INDENT_LEVEL)과 따로 읽을 때 눌러 읽는다 — 번호 줄과 따로 세어
-# 앞 글머리 기호 줄 깊이 + 1을 넘지 못한다(outputs.get_bullet_depths). 프런트 section-number.ts MAX_BULLET_LEVEL·BULLET_SYMBOLS와 같은 값
-MAX_BULLET_LEVEL = 2
+MAX_PAIR_SIDE = 3  # 한/영 짝 한쪽 최대 줄 수(작은 다대다) — segment의 조항 짝 짓기가 쓴다
+# 글머리 기호 줄의 깊이는 0~2 세 단계(• ○ ▪) — 번호 칸(numbering)이 기호를 번호와 가른다
 BULLET_SYMBOLS = ("•", "○", "▪")
-# 영어 표의 짝 한글 표(table_follow.py) — 점수가 이보다 낮으면 짝이 없다. 합성 자료 기준, 실제 문서로 재설정
-TABLE_FOLLOW_THRESHOLD = 0.6
-# 위 두 후보의 점수 차가 이보다 작으면 사람이 고른다 — 합성 자료 기준, 실제 문서로 재설정
-TABLE_FOLLOW_MARGIN = 0.1
-# 짝 표 안 행 짝(table_follow.match_rows) — 한글 줄(조각)과 영어 줄의 점수가 이보다 낮으면 잇지 않는다. 합성 자료 기준, 실제 문서로 재설정
-ROW_MATCH_THRESHOLD = 0.5
-# 새 문장 번호 표시 — 번호(기본) | 번호 생략 | 주석(번호 없이 기울임) | 글머리 기호. 번호가 아닌 줄은 번호를 받지 않고 다음 번호 줄이 이어 센다.
-# 글머리 기호 줄은 결과물 A·Excel의 No.에 그 절(번호 없는 범주면 가장 가까운 번호 있는 상위 절)의 번호를 적는다(outputs.number_bullets).
-# 값은 8자까지다(target_sentences.number_style). SOP 줄의 기본값은 놓인 골격 항목의 default_style이다(target_placement)
-NumberStyle = Literal["numbered", "omitted", "note", "bullet"]
-NUMBER_STYLES: tuple[NumberStyle, ...] = get_args(NumberStyle)
-NUMBERED, NUMBER_OMITTED, NUMBER_NOTE, NUMBER_BULLET = NUMBER_STYLES
-
-# --- AI 층(계획 2) ---
-# "match"는 계획이 쓰는 제안의 종류다. 같은 이름의 LLM 작업은 걷었고(설계 2026-11-20-change-type-two D6) 옛 작업 행 때문에 작업 쪽 CHECK에도 남는다
-AI_JOB_KINDS = ("classify", "translate", "match_plan", "match", "pair", "split", "doc_meta", "tobe_list", "unwrap_order", "table_follow")
-AI_RETIRED_JOB_KINDS = ("match",)  # 핸들러가 없는 옛 작업 종류 — 다시 시도로 줄 세우지 않는다(돌면 internal 실패다)
+DOC_SIDES = ("asis", "tobe")  # 문서가 놓인 쪽 — As-is(옛 SOP) · To-be(새 SOP · WI)
+ASIS_SIDE, TOBE_SIDE = DOC_SIDES
+DOC_KINDS = ("SOP", "WI", "other")  # 문서 종류 — To-be는 Excel의 문서 칸이 쓰고, As-is도 담아 둔다
+DOC_STATUSES = ("ready", "rejected", "failed")  # 업로드 결과 — rejected는 받지 않는 파일, failed는 추출이 끝나지 못함
+# --- As-is 줄 · 번호 묶음(N03) ---
+# 줄 종류 — 칸 줄은 v1의 cell_sentence, table은 데이터 표 자리(글 없음, 캡션 · 잡음이 표를 따르는 데 쓴다)
+ASIS_LINE_KINDS = ("heading", "sentence", "cell", "figure", "caption", "table")
+LINE_LANGS = ("ko", "en", "neutral")  # 줄 언어 — 숫자 · 기호뿐인 줄은 neutral
+# 번호 칸 출처 — auto(Word 자동 번호) · typed(타자 번호) · cell(띠 표 · 번호 칸) · pair(번역 조항이 물려받음)
+NUMBER_SOURCES = ("auto", "typed", "cell", "pair")
+# 표 읽는 방식 — paragraphs(칸 안 문단마다 한 줄) · rows(행마다 한 줄, 칸 글을 " | "로 이음) · heading(띠 표, 제목 줄 하나)
+TABLE_READ_AS = ("paragraphs", "rows", "heading")
+FRONT_KEY = "(front)"  # 첫 여는 번호 앞 줄들의 묶음 열쇠
+# --- As-is 손질(N16) ---
+# 손질 기록의 종류(asis_edits.op) — 기록 하나가 되돌리기 한 번이다. dismiss는 차례 튐 ⚠를 끄고 켠 것
+ASIS_EDIT_OPS = ("key_start", "key_pin", "reset", "split", "join", "lang", "noise", "read_as", "excel_import", "dismiss")
+GROUP_KEY_MAX = 100  # 사람이 적는 묶음 열쇠 글자 수 상한(asis_groups.key 칸 길이)
+# 본문 흐름 밖의 부분 — 추출기가 머리말 · 꼬리말 · 각주 · 미주를 본문 뒤에 읽어 둔다. 묶음에 들지 않는다(문서 끝 묶음에 붙거나
+# 그 안 "1.0" 칸이 묶음을 열지 않게). 각주 글은 그래서 어느 묶음 · Excel에도 가지 않는다(with_hidden 보기에만)
+OUTSIDE_FLOW_PARTS = ("header", "footer", "footnote", "endnote")
+# To-be 마디의 수준 — WI는 chapter → step(n.m) → line(A · B · A-1), SOP는 clause(조항), 몸통 밖 부분과 부록은 part
+TOBE_LEVELS = ("chapter", "step", "line", "clause", "part")
+# To-be 줄의 종류 — key_point는 WI Chapter 표의 Key Point 행과 첫 단계 전까지의 행
+TOBE_LINE_KINDS = ("sentence", "cell", "heading", "figure", "caption", "key_point")
+# To-be 구조 고침의 종류(tobe_edits.op, 2026-12-06 명세) — 기록 하나가 되돌리기 한 번이다. move_lines(경계 옮기기) · promote(새 섹션
+# 시작) · demote(앞 섹션에 합치기) · relabel(번호 · 제목 고치기)
+TOBE_EDIT_OPS = ("move_lines", "promote", "demote", "relabel")
+# --- 매핑(N09) ---
+# As-is 쪽 대상 — 아래 것이 이긴다(줄 > 묶음 > 문서, mapping_rules.resolve_targets). 차례는 넓은 것부터
+MAPPING_SOURCE_KINDS = ("document", "group", "line")
+SOURCE_DOCUMENT, SOURCE_GROUP, SOURCE_LINE = MAPPING_SOURCE_KINDS
+# To-be 쪽 대상 — 마디 · Deleted(삭제) · N/A(범위 밖). deleted · na는 그 대상의 하나뿐인 행이다
+MAPPING_TARGET_KINDS = ("node", "deleted", "na")
+TARGET_NODE, TARGET_DELETED, TARGET_NA = MAPPING_TARGET_KINDS
+# 사람이 무엇을 눌러 받았는지 — human(나무에서 고름) · recommended(추천) · ai(AI 순위 제안) · seed(정답표 씨앗)
+MAPPING_ORIGINS = ("human", "recommended", "ai", "seed")
+ORIGIN_HUMAN, ORIGIN_RECOMMENDED, ORIGIN_AI, ORIGIN_SEED = MAPPING_ORIGINS
+# 사람이 "바뀌지 않음" 판정을 뒤집은 값(N10) — 뒤집지 않았으면 NULL
+UNCHANGED_OVERRIDES = ("changed", "unchanged")
+# 묶음 상태(mapping_rules.read_group_state) — empty는 내용 줄이 없는 묶음(진행 수 · Excel에서 빠진다)
+GROUP_STATES = ("unassigned", "assigned", "split", "partial", "empty")
+# --- 공장 · 기기 값(N07) ---
+AXIS_KINDS = ("plant", "instrument")  # 값 목록의 종류 — 공장(Building 칸) · 기기(Manufacturer · Model Name 칸)
+PLANT_KIND, INSTRUMENT_KIND = AXIS_KINDS
+# 문서의 축 값이 어디서 왔는지 — template(To-be 표) · title(제목 · 파일 이름) · both · human(사람이 저장 — 자동 읽기가 덮지 않는다). 비면 NULL
+AXIS_SOURCES = ("template", "title", "both", "human")
+AXIS_RAW_MAX = 100  # 목록에 없는 표 값(날값)을 담는 글자 수 상한
+# --- 템플릿 점수(N05) ---
+TEMPLATE_KINDS = ("SOP", "WI", "general")  # 관리자가 올리는 공식 템플릿 종류 — 종류마다 가장 최근 것이 활성이다
+# 문서 종류가 어디서 왔는지 — guess(업로드 때 짐작) · human(사람이 고침 — 다시 짐작하지 않는다)
+KIND_SOURCES = ("guess", "human")
+# --- 아이콘 사전(N06) ---
+ICON_ORIGINS = ("template", "admin")  # 사전 행이 어디서 왔는지 — template(공식 템플릿의 작은 그림 씨앗) · admin(관리자가 묶음 이름에서 올림)
+ICON_ORIGIN_TEMPLATE, ICON_ORIGIN_ADMIN = ICON_ORIGINS
+# 사전 행의 상태 — candidate(템플릿 씨앗, 관리자가 아직 올리지 않음) · active(사전 — 이름이 자동으로 붙는다) · dismissed(후보에서 뺌)
+ICON_STATUSES = ("candidate", "active", "dismissed")
+ICON_CANDIDATE, ICON_ACTIVE, ICON_DISMISSED = ICON_STATUSES
+ICON_NAME_MAX = 100  # 아이콘 이름 글자 수 상한(한 언어) — 칩 · 견줄 글 · Excel에 들어가는 짧은 이름
+ICON_SAMPLE_MAX_BYTES = 64 * 1024  # 사전 행에 담는 그림 바이트 상한 — 넘으면 담지 않는다(그림은 묶음 문서 · 템플릿에서 다시 읽는다)
+# --- AI 보조 순위(N12) ---
+# 작업 종류 — section_rank(N08 후보의 순위를 사내 모델이 다시 매김) · rank_eval(추천 점검의 AI 칸, N13 — 확정 매핑이 있는 묶음을 그 묶음
+# 예시를 빼고 다시 매겨 맞음 수만 센다). 새 종류는 여기와 HANDLERS(app/sop/ai/handlers.py) · 화면 이름(i18n ai.kind.<kind>)에 함께 더한다
+AI_JOB_KINDS = ("section_rank", "rank_eval")
+AI_KIND_SECTION_RANK, AI_KIND_RANK_EVAL = AI_JOB_KINDS
+# 작업 상태 — queued → running → done | failed | stale(입력이 바뀌어 쓰지 않음) | cancelled(묶음이 지워짐 등)
 AI_JOB_STATUSES = ("queued", "running", "done", "failed", "stale", "cancelled")
-AI_SUGGESTION_RESULTS = ("applied", "stale", "invalid")  # 적용됨 | 낡아서 안 씀 | 응답이 규칙 위반
-# 작업 순위 — 작은 수가 먼저 나간다. 같은 순위 안에서는 id 순
-AI_PRIORITY_PLAN = 0  # 짝 맞추기 계획(입구 2) — 묶기 먼저라 맨 앞(분류는 계획이 남긴 미배정을 받는다)
-AI_PRIORITY_USER = 1  # 사람이 누른 요청
-AI_PRIORITY_PRE_CLASSIFY = 2  # 미리 돌리기: 분류
-AI_ADOPTIONS = ("as_is", "edited", "rejected")  # 사람의 결과: 그대로 채택 | 고쳐서 채택 | 버림
-GUIDELINE_KEYS = (
-    "rules", "prompt.classify", "prompt.translate", "prompt.split", "prompt.doc_meta", "prompt.tobe_list",
-    "prompt.unwrap_order", "prompt.grant", "prompt.table_follow",
-)
-SYSTEM_HOLD_AI_INVALID = "system:ai_invalid_response"  # AI 응답이 규칙을 어겨 보류된 행 — 화면은 "AI 응답 무효"로 보인다
+AI_ACTIVE_STATUSES = ("queued", "running")
+# 꺼내는 순서(작을수록 먼저) — 사람이 고른 묶음이 든 작업이 보이기만 하는 묶음의 미리 돌리기보다 먼저, 추천 점검(rank_eval)은 늘 맨 뒤
+# (점검 한 번이 1,000작업까지 쌓여도 뒤에 온 사람의 작업이 먼저 돈다 — 수정안 B4). 칸에 CHECK가 없어 값만 더한다
+AI_PRIORITY_USER = 1
+AI_PRIORITY_BACKGROUND = 5
+AI_PRIORITY_EVAL = 9
+# 예시(mapping_examples)가 어디서 왔는지 — bundle(보통 묶음의 확정 매핑) · seed(정답표 씨앗 묶음, N13)
+EXAMPLE_SOURCES = ("bundle", "seed")
+EXAMPLE_SOURCE_BUNDLE, EXAMPLE_SOURCE_SEED = EXAMPLE_SOURCES
+# --- 정답표 씨앗 · 추천 점검(N13) ---
+# 추천 점검 한 번의 종류 — text(글자 겹침, evaluate_bundle을 바로) · ai(AI 보조 순위, rank_eval 작업으로 뒤에서)
+EVAL_KINDS = ("text", "ai")
+EVAL_KIND_TEXT, EVAL_KIND_AI = EVAL_KINDS
+SEED_LINE_LABEL_MAX = 40  # 매핑에 남기는 정답표 줄 글자(`B` · `B, C` · `C-5`) 상한 — 2단계(N15)가 읽는다

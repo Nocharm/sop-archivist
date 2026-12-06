@@ -14,6 +14,9 @@ from app.sop.noise import NOISE_TOC, find_toc_block_ids
 # 이미 올린 문서는 1이고 편집(제목 ↔ 문장 · 띠 표)까지 1로 다시 만든다 — 규칙을 바꿔도 예전 문서의 박스는 바뀌지 않는다
 RULE_LEGACY = 1
 RULE_PARAGRAPH = 2
+# 3은 쪼개기가 2와 같고, 새 문서(New)의 제목도 이을 수 있는 새 문장을 갖는다(v1.6.50 F8). 이미 올린 New 문서(규칙 1 · 2)는 제목 새 문장이
+# 없는 그대로다 — 뒤에 편집해도 생기지 않아 새 문장의 차례(order_index)가 밀리지 않는다. 화면 사본 new-overlay-model RULE_HEADING_TARGET
+RULE_HEADING_TARGET = 3
 # 공백 외에 "빈 글자"로 보는 보이지 않는 글자 — ZWSP·ZWNJ·ZWJ·WORD JOINER·BOM(ZWNBSP)
 INVISIBLE_CHARS = "\u200b\u200c\u200d\u2060\ufeff"
 # Postgres text에 못 넣는 글자 — NUL, 그리고 UTF-8로 인코딩되지 않아 드라이버 오류 메시지에 글이 통째로 실리는 짝 없는 서로게이트
@@ -488,6 +491,11 @@ def read_band_level(signals: Mapping[str, object] | None) -> int | None:
     """띠 표 번호의 제목 단계(점으로 나뉜 자리 수 — "7" 1, "7.4" 2), 띠 표가 아니면 None."""
     band = (signals or {}).get(BAND_SIGNAL)
     return int(band["level"]) if isinstance(band, Mapping) else None
+
+
+def read_heading_level(heading_level: int | None, band_signals: Mapping[str, object] | None) -> int | None:
+    """제목 단위의 단계 — 제목 스타일의 단계, 없으면 띠 표 번호의 단계. 절 경로(match)와 숨긴 구역의 끝(hidden_sections)이 함께 쓴다."""
+    return heading_level if heading_level is not None else read_band_level(band_signals)
 
 
 def is_certain_band(signals: Mapping[str, object] | None, parent_table_id: int | None, part: str) -> bool:

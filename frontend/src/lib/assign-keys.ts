@@ -1,0 +1,152 @@
+// 배정 화면의 글쇠 표 하나 - 키 처리 · 도움말 판 · 단추의 글쇠 표시 · 설명서 대조 시험이 함께 읽는다. 글쇠를 더하면 이 표에 줄만 더한다.
+// 글자 글쇠는 글쇠 자리(code)로 읽는다 - 한글 입력 상태에서도 J · K · D · N이 듣는다. 기호(/ · ? · ])는 찍힌 글자로 읽는다(자판 배열마다 자리가 다르다).
+
+export type AssignKeyId =
+  | "move_next" | "move_prev" | "extend_next" | "extend_prev" | "open_lines" | "close_lines" | "assign" | "pick_1" | "pick_2" | "pick_3"
+  | "point_next" | "point_prev" | "also" | "deleted" | "na" | "undo" | "next_unassigned" | "find" | "find_row" | "tab_send" | "tab_preview" | "tab_batch" | "fold_right" | "sheet_result" | "sheet_match" | "help";
+
+export interface AssignKey {
+  id: AssignKeyId;
+  /** 글쇠 이름(소문자) - Ctrl(⌘) 조합은 "ctrl+" 앞머리 */
+  key: string;
+  shift: boolean;
+  /** 도움말 · 설명서에 적는 일(i18n 키) */
+  labelKey: string;
+}
+
+export const ASSIGN_KEYS: readonly AssignKey[] = [
+  { id: "move_next", key: "j", shift: false, labelKey: "assign.key.moveNext" },
+  { id: "move_prev", key: "k", shift: false, labelKey: "assign.key.movePrev" },
+  { id: "extend_next", key: "j", shift: true, labelKey: "assign.key.extendNext" },
+  { id: "extend_prev", key: "k", shift: true, labelKey: "assign.key.extendPrev" },
+  { id: "open_lines", key: "arrowright", shift: false, labelKey: "assign.key.lines" },
+  { id: "close_lines", key: "arrowleft", shift: false, labelKey: "assign.key.lines" },
+  { id: "assign", key: "enter", shift: false, labelKey: "assign.key.assign" },
+  { id: "pick_1", key: "1", shift: false, labelKey: "assign.key.pick" },
+  { id: "pick_2", key: "2", shift: false, labelKey: "assign.key.pick" },
+  { id: "pick_3", key: "3", shift: false, labelKey: "assign.key.pick" },
+  { id: "point_prev", key: "arrowup", shift: false, labelKey: "assign.key.point" },
+  { id: "point_next", key: "arrowdown", shift: false, labelKey: "assign.key.point" },
+  { id: "also", key: "ctrl+enter", shift: false, labelKey: "assign.key.also" },
+  { id: "deleted", key: "d", shift: false, labelKey: "assign.key.deleted" },
+  { id: "na", key: "n", shift: false, labelKey: "assign.key.na" },
+  { id: "undo", key: "ctrl+z", shift: false, labelKey: "assign.key.undo" },
+  { id: "next_unassigned", key: "g", shift: false, labelKey: "assign.key.nextUnassigned" },
+  { id: "find", key: "/", shift: false, labelKey: "assign.key.find" },
+  // F - 고른 줄(마지막으로 고른 Tree)의 글을 찾기 칸에 넣고 찾는다. 수정 키 없는 f만 - Ctrl+F는 브라우저 찾기에 남긴다
+  { id: "find_row", key: "f", shift: false, labelKey: "assign.key.findRow" },
+  { id: "tab_send", key: "s", shift: false, labelKey: "assign.key.tabSend" },
+  { id: "tab_preview", key: "o", shift: false, labelKey: "assign.key.tabPreview" },
+  // B - Batch 탭(사용자 결정 2026-12-06). 비어 있던 글자에서 탭 이름의 첫 글자를 골랐다
+  { id: "tab_batch", key: "b", shift: false, labelKey: "assign.key.tabBatch" },
+  { id: "fold_right", key: "]", shift: false, labelKey: "assign.key.foldRight" },
+  // 바닥 시트(D23) - 누르고 있기 · 탁 · 탭 바꾸기는 시트의 훅(lib/use-bottom-sheet.ts)이 keyup까지 받아 정한다. 줄 펼치기였던 Space는 → · ←가 맡는다
+  { id: "sheet_result", key: " ", shift: false, labelKey: "assign.key.sheetResult" },
+  { id: "sheet_match", key: "m", shift: false, labelKey: "assign.key.sheetMatch" },
+  { id: "help", key: "?", shift: true, labelKey: "assign.key.help" },
+];
+
+/** 글쇠 처리에는 없고 도움말 · 설명서에만 있는 손짓 - {click}은 화면 언어의 낱말로 바뀐다 */
+export interface HelpOnlyKey {
+  id: string;
+  press: string;
+  labelKey: string;
+}
+
+export const HELP_ONLY: readonly HelpOnlyKey[] = [
+  { id: "range_click", press: "Shift + {click}", labelKey: "assign.key.rangeClick" },
+  { id: "add_click", press: "Ctrl + {click}", labelKey: "assign.key.addClick" },
+  { id: "row_double", press: "{doubleClick}", labelKey: "assign.key.rowDouble" },
+];
+
+type KeyEventLike = Pick<KeyboardEvent, "key" | "code" | "shiftKey" | "ctrlKey" | "metaKey" | "altKey">;
+
+const LETTER_CODE = /^Key([A-Z])$/;
+// 찍힌 글자가 곧 그 글쇠인 기호 - 자판 배열에 따라 Shift와 함께 찍히기도 하니 Shift를 가리지 않는다
+const SHIFT_FREE: ReadonlySet<string> = new Set(["/", "?", "]"]);
+
+/** 표의 key 글자 - 글자는 글쇠 자리로 읽어 한글 입력(ㅓ · ㅏ)에 흔들리지 않고, 그 밖에는 찍힌 글자(소문자)다 */
+export function readKeyName(event: Pick<KeyboardEvent, "key" | "code">): string {
+  const letter = LETTER_CODE.exec(event.code);
+  return letter ? letter[1].toLowerCase() : event.key.toLowerCase();
+}
+
+/** 누른 글쇠가 표의 어느 줄인가 - Alt 조합과 표에 없는 글쇠는 null(브라우저에 맡긴다) */
+export function findAssignKey(event: KeyEventLike): AssignKey | null {
+  if (event.altKey) return null;
+  const isCtrl = event.ctrlKey || event.metaKey;
+  const key = `${isCtrl ? "ctrl+" : ""}${readKeyName(event)}`;
+  return ASSIGN_KEYS.find((entry) => entry.key === key && (entry.shift === event.shiftKey || SHIFT_FREE.has(key))) ?? null;
+}
+
+/** 쓰는 글쇠 - 누르고 있어 되풀이되는 것(event.repeat)은 받지 않는다(Enter를 누르고 있으면 같은 섹션이 목록을 따라 내려가며 보내진다) */
+const WRITE_KEYS: ReadonlySet<AssignKeyId> = new Set(["assign", "pick_1", "pick_2", "pick_3", "also", "deleted", "na", "undo"]);
+
+export function isWriteKey(id: AssignKeyId): boolean {
+  return WRITE_KEYS.has(id);
+}
+
+/** 고른 묶음의 AI 순위를 기다리는 동안(suggest-model.isAiRankWaiting) 듣지 않는 글쇠 - 추천 차례로 보내는 1 · 2 · 3(P4). Enter · Ctrl+Enter는 나무에서 고른 섹션이 있으면 듣는다(assign-model.pickEnterTarget, 사용자 요청 2026-12-06) */
+const AI_WAIT_HELD_KEYS: ReadonlySet<AssignKeyId> = new Set(["pick_1", "pick_2", "pick_3"]);
+
+export function isHeldWhileAiRanks(id: AssignKeyId): boolean {
+  return AI_WAIT_HELD_KEYS.has(id);
+}
+
+/** 키보드로 포커스가 간 요소인가(포커스 테두리가 보인다) - 마우스로 누른 뒤 포커스만 남은 단추와 가른다. 판정을 모르는 환경에서는 그렇다고 본다 */
+export function hasKeyboardFocus(element: Element): boolean {
+  try {
+    return element.matches(":focus-visible");
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Tree 줄을 두 번 누른 것인가(사용자 결정 2026-12-05 D30: 한 번 누르기 = 고르기, 두 번 누르기 = Preview 탭 열기) - 줄 안의 단추(접기 · 칩 +n · ⋯)를
+ * 두 번 누른 것은 그 단추의 일이다. rowSelector는 그 Tree의 줄(.asg-group, .asg-line · .asg-node)
+ */
+export function isRowDoubleClick(target: EventTarget | null, rowSelector: string): boolean {
+  if (typeof Element === "undefined" || !(target instanceof Element)) return false;
+  return target.closest(rowSelector) !== null && target.closest("button, a, input") === null;
+}
+
+/** 글을 치는 자리인가 - 입력 칸에 포커스가 있으면 글쇠는 그 칸의 것이다 */
+export function isTypingTarget(target: EventTarget | null): boolean {
+  if (typeof HTMLElement === "undefined" || !(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT";
+}
+
+const KEY_NAMES: Record<string, string> = { enter: "Enter", " ": "Space", arrowright: "→", arrowleft: "←", arrowdown: "↓", arrowup: "↑" };
+
+/** 표의 한 줄을 글쇠 글로 - "J" · "Shift+J" · "Ctrl+Enter" · "?" */
+export function formatKeyPress({ key, shift }: Pick<AssignKey, "key" | "shift">): string {
+  const isCtrl = key.startsWith("ctrl+");
+  const name = isCtrl ? key.slice("ctrl+".length) : key;
+  // 물음표에는 Shift를 적지 않는다 - 글자가 이미 말한다
+  return `${isCtrl ? "Ctrl+" : ""}${shift && name !== "?" ? "Shift+" : ""}${KEY_NAMES[name] ?? name.toUpperCase()}`;
+}
+
+/** 그 일의 글쇠 - 단추 옆 글쇠 표시 */
+export function formatAssignKey(id: AssignKeyId): string {
+  const entry = ASSIGN_KEYS.find((item) => item.id === id);
+  return entry === undefined ? "" : formatKeyPress(entry);
+}
+
+export interface KeyHelpRow {
+  /** 같은 일의 글쇠들("1 · 2 · 3") */
+  presses: string;
+  labelKey: string;
+}
+
+/** 도움말 · 설명서의 줄 - 같은 일(labelKey)의 글쇠는 한 줄로 모은다, 표의 차례 그대로 */
+export function listKeyHelpRows(): KeyHelpRow[] {
+  const rows: KeyHelpRow[] = [];
+  for (const entry of ASSIGN_KEYS) {
+    const press = formatKeyPress(entry);
+    const same = rows.find((row) => row.labelKey === entry.labelKey);
+    if (same) same.presses = `${same.presses} · ${press}`;
+    else rows.push({ presses: press, labelKey: entry.labelKey });
+  }
+  return rows;
+}

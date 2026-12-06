@@ -1,6 +1,6 @@
 // 설명서 원문(public/manual/user-manual.md)이 화면·코드와 어긋나지 않는지 본다 - 자리 이름·그림·권한 키·버전·화면 라벨.
 // 화면 라벨이나 권한을 바꾸고 설명서를 그대로 두면 여기서 걸린다(설명서는 업데이트마다 따라간다).
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -13,7 +13,7 @@ import { listImageRefs, MANUAL_ASSET_BASE, MANUAL_PAGE_SECTION, MANUAL_STAGE_SEC
 import { MANUAL_DIR, readImageSizes, readManualSource } from "./manual-files";
 
 // 화면 문구 사전에 없는 화면 글자 - 코드에 그대로 박혀 있는 것만 둔다
-const LABELS_OUTSIDE_MESSAGES = new Set(["EN", "KO", "REF", "Synthetic data"]);
+const LABELS_OUTSIDE_MESSAGES = new Set(["EN", "KO"]);
 
 const HANGUL = /[ㄱ-ㆎ가-힣]/;
 
@@ -57,7 +57,9 @@ describe("user manual text", () => {
   it("shows every image it names and leaves no unused image in the folder", async () => {
     const refs = listImageRefs(source);
     const sizes = await readImageSizes(source);
-    const files = readdirSync(join(MANUAL_DIR, "img")).map((name) => `img/${name}`);
+    // 그림은 정식 업데이트 때 넣는다 - 그 전에는 폴더가 없을 수 있다
+    const imageDir = join(MANUAL_DIR, "img");
+    const files = existsSync(imageDir) ? readdirSync(imageDir).map((name) => `img/${name}`) : [];
 
     expect(refs.filter((ref) => !sizes[ref])).toEqual([]);
     expect(files.filter((file) => !refs.includes(file))).toEqual([]);

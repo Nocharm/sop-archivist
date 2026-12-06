@@ -2,7 +2,7 @@
 /**
  * Source rules lint cannot express: the effect/timer budget, Tailwind display utilities doubled
  * on one element, custom CSS class names that Tailwind also generates, hover rules that re-lay out
- * siblings, and eslint-disable reasons.
+ * siblings, the lazily loaded original-view renderer, and eslint-disable reasons.
  * Plan: 2026-11-19-trust-foundation-plan.md (step 1).
  */
 
@@ -212,7 +212,6 @@ const PATH_RULES: PathRule[] = [
     files: /\.tsx$/,
     allowed: {
       "src/components/ui/checkbox.tsx": "the shared Checkbox draws over a hidden native input",
-      "src/components/paper/number-cell.tsx": "existing at the 2026-11-19 baseline; move to Checkbox in its own branch",
     },
     fix: "use components/ui/checkbox.tsx Checkbox",
   },
@@ -239,10 +238,18 @@ const PATH_RULES: PathRule[] = [
     pattern: /(?:^|[^.\w$]|\b(?:window|globalThis|self)\.)fetch\(/,
     files: /\.tsx?$/,
     allowed: {
-      "src/lib/api.ts": "the shared path (apiFetch) - the practice screen's fake server cuts in there",
+      "src/lib/api.ts": "the shared path (apiFetch) - identity headers and error shapes are decided there",
       "src/lib/auth-mode.ts": "reads the auth mode once at boot, before any identity exists",
     },
-    fix: "call apiFetch (src/lib/api.ts) - the practice screen's fake server cuts in at that one place, a raw fetch would reach the real server",
+    fix: "call apiFetch (src/lib/api.ts) - a raw fetch skips the identity header and the ApiError shape",
+  },
+  {
+    name: "To-be structure verdicts",
+    // 경계(edge) · 합칠 앞 섹션(can_demote) · 새 섹션 시작(can_promote)은 서버 tobe_structure가 정해 보낸다(G15) - 화면은 메뉴 모델 한 곳에서만 읽는다
+    pattern: /\.(?:edge|can_demote|can_promote|promote_reason)\b/,
+    files: /\.tsx?$/,
+    allowed: { "src/lib/tobe-edit-model.ts": "the one place that turns the server's edge · can_demote · can_promote into menu states" },
+    fix: "read the menu state from lib/tobe-edit-model.ts (readLineMenu · readNodeMenu) - do not decide edges, merges or new sections on the screen",
   },
 ];
 
@@ -270,6 +277,7 @@ describe("one path per concern", () => {
       dangerouslySetInnerHTML: "<div dangerouslySetInnerHTML={{ __html: x }} />",
       "native title tooltip": '<span title="Delete">',
       "raw fetch to the API": "const res = await fetch(`/api/bundles/${id}`);",
+      "To-be structure verdicts": 'const canMerge = node.can_demote && line.edge === "first";',
     };
     for (const rule of PATH_RULES) expect(rule.pattern.test(sample[rule.name]), rule.name).toBe(true);
     expect(PATH_RULES[6].pattern.test('<Tooltip title="Delete">')).toBe(false);
@@ -307,6 +315,25 @@ describe("hover never re-lays out siblings", () => {
     expect(findHoverRelayout(".row:has(> .b:hover) > .a { max-width: 0; }")).toHaveLength(1);
     expect(findHoverRelayout("@container (max-width: 9px) { .row:has(> .b:focus-visible) > .a { display: none; } }")).toHaveLength(1);
     expect(findHoverRelayout(".row:has(> .b:hover) > .a { opacity: .5; color: var(--ink); }")).toEqual([]);
+  });
+});
+
+// The original view's renderer (docx-preview + jszip, and emf-converter for EMF/WMF pictures) is several hundred KB.
+// It may only arrive when someone opens an original - a static import would put it in the first-load bundle of Assign and Documents.
+const LAZY_ONLY = /^\s*import\s+(?!type\b)[^;]*?from\s+["'](?:docx-preview|jszip|emf-converter(?:\/[\w-]+)?)["']/m;
+
+describe("the original view's renderer", () => {
+  it("is loaded with import() only", () => {
+    const problems = productSources.filter((path) => LAZY_ONLY.test(stripComments(readFileSync(path, "utf8")))).map(toKey);
+    expect(problems, 'Fix: load it inside the function that needs it - const docx = await import("docx-preview") - and keep top-level imports to `import type`').toEqual([]);
+  });
+
+  it("catches a static import and lets a type import and import() through", () => {
+    expect(LAZY_ONLY.test('import JSZip from "jszip";')).toBe(true);
+    expect(LAZY_ONLY.test('import { renderAsync } from "docx-preview";')).toBe(true);
+    expect(LAZY_ONLY.test('import { convertMetafileToDataUrl } from "emf-converter/lite";')).toBe(true);
+    expect(LAZY_ONLY.test('import type JSZip from "jszip";')).toBe(false);
+    expect(LAZY_ONLY.test('const docx = await import("docx-preview");')).toBe(false);
   });
 });
 

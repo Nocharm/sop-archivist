@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { OriginalPlace } from "./api-sop";
-import { MARK_PREFIX, plantPlaceMarks } from "./original-place-model";
+import { MARK_PREFIX, listLinePlaces, plantPlaceMarks, remapPlaceMarks, type OriginalPlace } from "./original-place-model";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const NS = `xmlns:w="${W}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"`;
@@ -9,10 +8,7 @@ const NS = `xmlns:w="${W}" xmlns:mc="http://schemas.openxmlformats.org/markup-co
 const para = (text: string, withPPr = true) =>
   `<w:p>${withPPr ? '<w:pPr><w:pStyle w:val="Body"/></w:pPr>' : ""}<w:r><w:t>${text}</w:t></w:r></w:p>`;
 const docXml = (body: string) => `<?xml version="1.0" encoding="UTF-8"?><w:document ${NS}><w:body>${body}</w:body></w:document>`;
-const place = (unitId: number, ...paths: string[]): OriginalPlace => ({
-  unit_id: unitId,
-  blocks: paths.map((path) => ({ path, page: 1 })),
-});
+const place = (id: number, ...paths: string[]): OriginalPlace => ({ id, paths });
 
 function parse(xml: string): Document {
   return new DOMParser().parseFromString(xml, "application/xml");
@@ -37,7 +33,7 @@ describe("plantPlaceMarks", () => {
     const kids = [...second.children].map((child) => child.localName);
     expect(kids.slice(0, 3)).toEqual(["pPr", "bookmarkStart", "bookmarkEnd"]);
     expect(second.children[1].getAttributeNS(W, "name")).toBe(`${MARK_PREFIX}0`);
-    expect(result.marks.get(7)?.[0]).toEqual({ id: "sopa_0", paint: "p", exact: true, page: 1 });
+    expect(result.marks.get(7)?.[0]).toEqual({ id: "sopa_0", paint: "p", exact: true });
     expect(result.missed).toBe(0);
   });
 
@@ -136,12 +132,10 @@ describe("plantPlaceMarks", () => {
 
   it("falls back to the nearest ancestor for a shortened path", () => {
     const table = `<w:tbl><w:tr><w:tc>${para("cell")}</w:tc></w:tr></w:tbl>`;
-    const result = plantPlaceMarks({ document: docXml(table) }, [
-      { unit_id: 4, blocks: [{ path: "document/body/tbl[1]/…/p[3]", page: 2 }] },
-    ]);
+    const result = plantPlaceMarks({ document: docXml(table) }, [place(4, "document/body/tbl[1]/…/p[3]")]);
 
     const mark = result.marks.get(4)?.[0];
-    expect(mark).toMatchObject({ exact: false, page: 2 });
+    expect(mark).toMatchObject({ exact: false });
     expect(mark?.id).not.toBe("");
     expect(readMarkedText(result.parts.document, mark?.id ?? "")).toEqual(["cell"]);
     expect(result.missed).toBe(0);
@@ -154,10 +148,8 @@ describe("plantPlaceMarks", () => {
   });
 
   it("reports a missed path", () => {
-    const result = plantPlaceMarks({ document: docXml(para("only")) }, [
-      { unit_id: 9, blocks: [{ path: "document/body/p[99]", page: 3 }] },
-    ]);
-    expect(result.marks.get(9)?.[0]).toEqual({ id: "", paint: "p", exact: false, page: 3 });
+    const result = plantPlaceMarks({ document: docXml(para("only")) }, [place(9, "document/body/p[99]")]);
+    expect(result.marks.get(9)?.[0]).toEqual({ id: "", paint: "p", exact: false });
     expect(result.missed).toBe(1);
   });
 
@@ -195,5 +187,41 @@ describe("plantPlaceMarks", () => {
     expect(result.missed).toBe(0);
     expect(result.marks.get(3000)?.[0].id).toBe("sopa_2999");
     expect(took).toBeLessThan(1500);
+  });
+});
+
+describe("remapPlaceMarks", () => {
+  const planted = plantPlaceMarks({ document: docXml(para("a") + para("b")) }, [place(1, "document/body/p[1]"), place(2, "document/body/p[2]")]);
+
+  it("pairs new line ids with the marks already planted at the same paths", () => {
+    // 줄 2를 둘로 나눴다 - 두 줄 모두 같은 문단에서 났다
+    const marks = remapPlaceMarks(planted.byPath, [place(1, "document/body/p[1]"), place(8, "document/body/p[2]"), place(9, "document/body/p[2]")]);
+
+    expect(marks?.get(8)).toEqual(planted.marks.get(2));
+    expect(marks?.get(9)).toEqual(planted.marks.get(2));
+    expect(marks?.has(2)).toBe(false);
+  });
+
+  it("asks for a new drawing when a path was never planted", () => {
+    expect(remapPlaceMarks(planted.byPath, [place(1, "document/body/p[1]"), place(3, "document/body/p[3]")])).toBeNull();
+  });
+
+  it("keeps an empty set of places", () => {
+    expect(remapPlaceMarks(planted.byPath, [])?.size).toBe(0);
+  });
+});
+
+describe("listLinePlaces", () => {
+  it("lists every line with a place, grouped lines first and then the lines outside any group", () => {
+    const document = {
+      groups: [
+        { lines: [{ id: 1, xml_path: "document/body/p[1]" }, { id: 2, xml_path: "" }] },
+        { lines: [{ id: 3, xml_path: "document/body/tbl[1]/tr[1]/tc[1]" }] },
+      ],
+      ungrouped_lines: [{ id: 4, xml_path: "header1/p[1]" }],
+    };
+
+    expect(listLinePlaces(document)).toEqual([place(1, "document/body/p[1]"), place(3, "document/body/tbl[1]/tr[1]/tc[1]"), place(4, "header1/p[1]")]);
+    expect(listLinePlaces({ groups: [] })).toEqual([]);
   });
 });

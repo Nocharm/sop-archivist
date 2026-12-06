@@ -109,7 +109,7 @@ docker exec -i $DB sh -c 'psql -U dbviewer_ro -d "$POSTGRES_DB" -tAc "SELECT cou
 
 ✅ 통과 기준: 소스를 고른 뒤 `employees` 미리보기에 행이 보이고, `login_records`는 권한 오류로 안 열린다(REVOKE 반영).
 
-⚠️ **`document_files`는 미리보기를 열지 않는다.** `content` 칸(bytea)에 업로드한 원본 파일이 통째로 들어 있어, 미리보기가 파일 전체를 내려받는다(실측 2026-11-10). 권한으로 막은 것이 아니라 운영 규칙이다. 파일 이름·크기·해시는 `documents`(`file_name`·`size_bytes`·`sha256`)에서 본다.
+⚠️ **`document_files`와 `templates`는 미리보기를 열지 않는다.** 둘 다 `content` 칸(bytea)에 올린 원본 파일(문서 · 공식 템플릿)이 통째로 들어 있어, 미리보기가 파일 전체를 내려받는다(실측 2026-11-10, `templates`는 N05에서 같은 꼴로 더했다). 권한으로 막은 것이 아니라 운영 규칙이다. 파일 이름·크기·해시는 `documents`(`file_name`·`size_bytes`·`sha256`)에서, 템플릿은 `content`를 뺀 칸(`templates`의 `kind`·`file_name`·`size_bytes`)만 골라 본다. `documents.template_facts`(JSON)에도 문단 · 표 칸 글의 앞 200자씩이 들어 있다.
 
 ## 5. 되돌리기 · 트러블슈팅
 

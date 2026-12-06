@@ -1,0 +1,107 @@
+// 내보내기 화면의 셈 - 남은 일 목록 나누기(0인 항목 접기 · 알림 · Go 주소), 흐린 칸, 묶음 첫 행, 열 비율 · 띠
+
+import { describe, expect, it } from "vitest";
+
+import type { PreviewRow, UnresolvedGroup, UnresolvedItem } from "./api-export";
+import { buildRemainingModel, groupUnresolved, isGroupStart, isSharedCell,
+  readCellSegments, listBandTones, splitInHalf, toColumnPercents } from "./export-model";
+
+const item = (key: string, count: number, extra: Partial<UnresolvedItem> = {}): UnresolvedItem => ({ key, count, href: `/bundles/4/assign?group=${count}`, notice: false, groups: [], groups_truncated: false, ...extra });
+const grp = (id: number, position: number): UnresolvedGroup => ({ group_id: id, position, key: `7.${id}`, doc_no: "SOP-QA-0101", title: `Step ${id}` });
+const row = (groupId: number | null, shared: number[] = []): PreviewRow => ({
+  cells: ["SOP-QA-0101", "3", "7.5", "Record.", "", "", "", "", ""],
+  meta: groupId === null ? null : { group_id: groupId, mapping_id: null, shared_cols: shared },
+});
+
+describe("groupUnresolved", () => {
+  it("keeps items with a count as rows, folds zeros and shows notices only when they have a count", () => {
+    const items = [item("unassignedGroups", 5), item("partialGroups", 0), item("failedDocuments", 0), item("trackedChanges", 1, { notice: true }), item("other", 0, { notice: true })];
+
+    const groups = groupUnresolved(items);
+
+    expect(groups.open.map((entry) => entry.key)).toEqual(["unassignedGroups"]);
+    expect(groups.done.map((entry) => entry.key)).toEqual(["partialGroups", "failedDocuments"]);
+    expect(groups.notices.map((entry) => entry.key)).toEqual(["trackedChanges"]);
+    // Go는 서버가 보낸 주소 그대로 - 배정 화면의 그 묶음
+    expect(groups.open[0].href).toBe("/bundles/4/assign?group=5");
+  });
+});
+
+describe("buildRemainingModel", () => {
+  it("merges group items into one row per group in Excel order and gathers chips", () => {
+    const items = [
+      item("unassignedGroups", 2, { groups: [grp(1, 0), grp(3, 2)] }),
+      item("partialGroups", 1, { groups: [grp(2, 1)] }),
+      item("changedNoJustification", 2, { groups: [grp(2, 1), grp(4, 3)] }),
+      item("sectionNumbers", 1),
+      item("trackedChanges", 1, { notice: true }),
+    ];
+
+    const { rows, moreKeys } = buildRemainingModel(items);
+
+    expect(rows.map((entry) => entry.group.group_id)).toEqual([1, 2, 3, 4]);
+    expect(rows.map((entry) => entry.tones)).toEqual([[], ["partial", "noJustification"], [], ["noJustification"]]);
+    // 사유만 비면 Write justification, 아니면 Assign
+    expect(rows.map((entry) => entry.action)).toEqual(["assign", "assign", "assign", "justification"]);
+    expect(moreKeys).toEqual([]);
+  });
+
+  it("names the items the server capped", () => {
+    const capped = [grp(1, 0), grp(2, 1)];
+
+    // 잘렸는지는 서버가 알린 값만 본다 - 개수로 짐작하지 않는다
+    expect(buildRemainingModel([item("unassignedGroups", 9, { groups: capped, groups_truncated: true })]).moreKeys).toEqual(["unassignedGroups"]);
+    expect(buildRemainingModel([item("unassignedGroups", 2, { groups: capped })]).moreKeys).toEqual([]);
+  });
+
+  it("splits into two columns with the first one longer", () => {
+    expect(splitInHalf([1, 2, 3, 4, 5])).toEqual([[1, 2, 3], [4, 5]]);
+    expect(splitInHalf([])).toEqual([[], []]);
+  });
+
+  it("keeps a group item whose rows have no group as a plain open item", () => {
+    const groups = groupUnresolved([item("changedNoJustification", 2, { href: null }), item("unassignedGroups", 1, { groups: [grp(1, 0)] })]);
+
+    expect(groups.open.map((entry) => entry.key)).toEqual(["changedNoJustification"]);
+  });
+});
+
+describe("shared cells", () => {
+  it("reads the columns the server marked", () => {
+    const shared = row(7, [0, 1, 2]);
+
+    expect([0, 1, 2, 3, 8].map((column) => isSharedCell(shared, column))).toEqual([true, true, true, false, false]);
+    expect(isSharedCell(row(null), 0)).toBe(false);
+  });
+
+  it("starts a group where the group id changes and treats rows without meta as their own", () => {
+    const rows = [row(7), row(7), row(8), row(null), row(null)];
+
+    expect(rows.map((_, index) => isGroupStart(rows, index))).toEqual([true, false, true, true, true]);
+  });
+});
+
+describe("Change summary pieces", () => {
+  it("reads the pieces the server computed for a cell, and none for plain or empty cells", () => {
+    const pieces = [{ kind: "same" as const, text: "Record " }, { kind: "del" as const, text: "it" }, { kind: "add" as const, text: "the result" }];
+    const rich = { ...row(7), segments: { "7": pieces, "8": [] } };
+
+    expect(readCellSegments(rich, 7)).toEqual(pieces);
+    expect(readCellSegments(rich, 8)).toBeNull();
+    expect(readCellSegments(rich, 0)).toBeNull();
+    expect(readCellSegments(row(7), 7)).toBeNull();
+  });
+});
+
+describe("column layout", () => {
+  it("turns ratios into percents that add up to 100", () => {
+    const percents = toColumnPercents([1, 1, 2]);
+
+    expect(percents).toEqual([25, 25, 50]);
+    expect(toColumnPercents([0, 0])).toEqual([50, 50]);
+  });
+
+  it("spreads band tones over their columns", () => {
+    expect(listBandTones([{ label: "As-is", span: 2, tone: "asis" }, { label: "To-be", span: 1, tone: "tobe" }], 4)).toEqual(["asis", "asis", "tobe", null]);
+  });
+});

@@ -23,6 +23,7 @@ import { applyRoleChanges, countHolders, isSameRole, toggleChange, type RoleChan
 import { BUTTON_PRIMARY, BUTTON_SECONDARY } from "@/lib/ui-classes";
 import { useLoaded } from "@/lib/use-loaded";
 import { useSubjectDirectory } from "@/lib/use-subject-names";
+import { useWidthStage } from "@/lib/use-width-stage";
 
 const NO_CHANGES: RoleChanges = new Map();
 
@@ -89,6 +90,9 @@ export function AccessRoles({ onOpenGrants }: { onOpenGrants: (roleId: number) =
   const [changes, setChanges] = useState<RoleChanges>(NO_CHANGES);
   const [isConfirming, setIsConfirming] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  // 좁은 모드(창 1280px 아래)에서는 표가 본문 틀보다 넓어 옆으로 굴린다 - 줄 끝에 붙여 둔(sticky) 단추 칸이 그 밑으로 지나가는 "받은 대상" 칸을 덮고,
+  // 펼친 라벨이 그 글 위에 겹쳤다(겹침 감사 admin-roles 1080). 그때는 Edit · Delete를 이름 칸 안에 둔다 - 굴리지 않아도 보이고 펼쳐도 제 자리 안이다
+  const hasActsInName = useWidthStage() === "narrow";
 
   const data = roles.data ?? [];
   const changedRoles = data.filter((role) => changes.has(role.id));
@@ -147,7 +151,7 @@ export function AccessRoles({ onOpenGrants }: { onOpenGrants: (roleId: number) =
       {data.length > 0 && (
         <>
           <div className="adm-matrix-wrap">
-            <table className="adm-matrix" data-testid="roles-list">
+            <table className="adm-matrix" data-acts={hasActsInName ? "name" : "end"} data-testid="roles-list">
               <thead>
                 <tr>
                   <th rowSpan={2} className="name">{t("roles.form.name")}</th>
@@ -157,9 +161,11 @@ export function AccessRoles({ onOpenGrants }: { onOpenGrants: (roleId: number) =
                     </th>
                   ))}
                   <th rowSpan={2}>{t("roles.matrix.holders")}</th>
-                  <th rowSpan={2} className="act">
-                    <span className="sr-only">{t("common.edit")}</span>
-                  </th>
+                  {!hasActsInName && (
+                    <th rowSpan={2} className="act">
+                      <span className="sr-only">{t("common.edit")}</span>
+                    </th>
+                  )}
                 </tr>
                 <tr>
                   {PERMISSIONS.map((key) => (
@@ -175,13 +181,23 @@ export function AccessRoles({ onOpenGrants }: { onOpenGrants: (roleId: number) =
                 {data.map((role) => {
                   const pending = changes.get(role.id);
                   const held = applyRoleChanges(role.permissions, pending);
+                  const acts = (
+                    <>
+                      <MorphButton icon={Pencil} label={t("common.edit")} testId={`role-edit-${role.id}`} onClick={() => setFormTarget(role)} />
+                      <MorphButton icon={Trash2} tone="danger" label={t("common.delete")} testId={`role-delete-${role.id}`} onClick={() => setDeleteTarget(role)} />
+                    </>
+                  );
                   return (
                     <tr key={role.id} data-testid={`role-row-${role.id}`} data-changed={pending ? "" : undefined}>
                       <td className="name">
-                        <span className="adm-two">
-                          {/* 띄어쓰기 없는 긴 이름도 두 줄까지 - 전체 이름은 편집 창 · 칸 aria-label에 있다(감사 A11, 줄 140px 이하) */}
-                          <span className="adm-t1"><span className="clamp-2">{role.name}</span></span>
-                          {role.description && <span className="adm-t2 clamp-2">{role.description}</span>}
+                        <span className="adm-name-row">
+                          <span className="adm-two">
+                            {/* 띄어쓰기 없는 긴 이름도 두 줄까지 - 전체 이름은 편집 창 · 칸 aria-label에 있다(감사 A11, 줄 140px 이하) */}
+                            <span className="adm-t1"><span className="clamp-2">{role.name}</span></span>
+                            {role.description && <span className="adm-t2 clamp-2">{role.description}</span>}
+                          </span>
+                          {/* 라벨이 다 펼쳐질 폭(펼친 단추 66px + 사이 2px + 아이콘 단추 32px, 여유 8px)을 잡아 둔다 - 펼쳐도 이름 글을 덮지 않는다 */}
+                          {hasActsInName && <div className="mbtn-set w-[108px] flex-none">{acts}</div>}
                         </span>
                       </td>
                       {PERMISSIONS.map((key: PermissionKey) => {
@@ -208,13 +224,12 @@ export function AccessRoles({ onOpenGrants }: { onOpenGrants: (roleId: number) =
                       <td>
                         <RoleHolders role={role} holders={(grants.data ?? []).filter((grant) => grant.role_id === role.id)} names={directory.names} onOpenGrants={() => onOpenGrants(role.id)} />
                       </td>
-                      <td className="act">
-                        {/* 아이콘 단추 둘의 폭(32px × 2 + 사이 2px)을 고정해 라벨이 펼쳐져도 옆 칸이 밀리지 않게 한다 */}
-                        <div className="mbtn-set w-[66px]">
-                          <MorphButton icon={Pencil} label={t("common.edit")} testId={`role-edit-${role.id}`} onClick={() => setFormTarget(role)} />
-                          <MorphButton icon={Trash2} tone="danger" label={t("common.delete")} testId={`role-delete-${role.id}`} onClick={() => setDeleteTarget(role)} />
-                        </div>
-                      </td>
+                      {!hasActsInName && (
+                        <td className="act">
+                          {/* 아이콘 단추 둘의 폭(32px × 2 + 사이 2px)을 고정해 라벨이 펼쳐져도 옆 칸이 밀리지 않게 한다 */}
+                          <div className="mbtn-set w-[66px]">{acts}</div>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}

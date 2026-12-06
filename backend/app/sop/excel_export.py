@@ -14,16 +14,21 @@ from typing import TYPE_CHECKING
 
 from openpyxl import Workbook
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE, Cell
+from openpyxl.cell.rich_text import CellRichText, TextBlock
+from openpyxl.cell.text import InlineFont
 from openpyxl.drawing.image import Image as SheetImage
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
+from openpyxl.xml.constants import XML_NS
 
 from app.clock import KST
 from app.sop.bundle_code import format_bundle_code
 
 if TYPE_CHECKING:  # sheet_model이 이 모듈의 칸 쓰기·파일 이름을 불러 쓰므로 타입만 가져온다
-    from app.sop.sheet_model import Sheet, SheetCell, WorkbookModel
+    from collections.abc import Sequence
+
+    from app.sop.sheet_model import ChangeSegment, Sheet, SheetCell, WorkbookModel
 
 CELL_TEXT_LIMIT = 32767  # Excel 칸 하나의 글자 수 한계(UTF-16 단위)
 MAX_FILE_NAME_TITLE_CHARS = 150
@@ -40,10 +45,29 @@ FAINT_COLOR = "FF9AA0A6"  # 흐린 글자 — 묶음 안 테두리와 같은 회
 _HEADER_FILL = PatternFill("solid", fgColor="FF2B2F36")
 _HEADER_FONT = Font(bold=True, color="FFFFFFFF")
 _HEADER_BORDER = Border(bottom=Side("thick", color="FF202124"))
+# Change summary 조각(사용자 결정 2026-12-06) — 빠진 글은 빨강 취소선, 더한 글은 초록. 같은 글은 칸의 기본 글꼴
+DELETED_COLOR = "FFD93025"
+ADDED_COLOR = "FF188038"
+_SEGMENT_FONTS = {
+    "del": InlineFont(color=DELETED_COLOR, strike=True),
+    "add": InlineFont(color=ADDED_COLOR),
+}
 _ROW_BORDERS = {
     "group_start": Border(top=Side("medium", color="FF5F6368")),
     "in_group": Border(top=Side("thin", color=FAINT_COLOR)),
 }
+
+
+class _PreservedRichText(CellRichText):
+    """서식 있는 글 — 공백 · 줄바꿈만 든 run에도 xml:space="preserve"를 붙인다. openpyxl(whitespace)은 앞뒤 공백이 있는 글자 run에만 붙여, 문단
+    사이 "\n"만 든 같음 조각을 Excel이 지워 두 문단이 붙는다."""
+
+    def to_tree(self):  # noqa: ANN201 -- openpyxl Element(lxml · ElementTree 가운데 설치된 것)
+        tree = super().to_tree()
+        for text in tree.iter("t"):
+            if text.text and not text.text.strip():
+                text.set(f"{{{XML_NS}}}space", "preserve")
+        return tree
 
 
 @dataclass(frozen=True)
@@ -76,6 +100,25 @@ def write_text_cell(cell: Cell, value: str) -> None:
     cell.data_type = "s"  # 값이 =로 시작하면 openpyxl은 수식(f)으로, #N/A 같은 글은 오류(e)로 읽는다
     if text.startswith(_FORMULA_LEADS):
         cell.quotePrefix = True  # 사람이 칸을 고쳐 다시 넣어도 수식으로 바뀌지 않게 한다
+
+
+def write_rich_cell(cell: Cell, segments: "Sequence[ChangeSegment]") -> None:
+    """서식 있는 글 칸 하나(Change summary) — 조각마다 글꼴(_SEGMENT_FONTS), 같음은 기본 글꼴. 글은 write_text_cell과 같은 규칙(못 쓰는 문자는
+    대체 문자, 32,767자 넘으면 오류 — 조각은 change_summary가 상한에서 잘라 온다, =로 시작해도 글)."""
+    texts = [clean_cell_text(segment.text) for segment in segments]
+    joined = "".join(texts)
+    if len(joined) > CELL_TEXT_LIMIT:
+        raise ValueError(f"cell text longer than {CELL_TEXT_LIMIT}: {len(joined)}")
+    font_of = {segment.kind: _SEGMENT_FONTS.get(segment.kind) for segment in segments}
+    cell.value = _PreservedRichText(
+        *(
+            TextBlock(font_of[segment.kind], text) if font_of[segment.kind] is not None else text
+            for segment, text in zip(segments, texts, strict=True)
+            if text
+        )
+    )
+    if joined.startswith(_FORMULA_LEADS):
+        cell.quotePrefix = True
 
 
 def split_cell_text(text: str, limit: int = CELL_TEXT_LIMIT) -> list[str]:
@@ -135,6 +178,12 @@ def _get_font(cell: "SheetCell") -> Font | None:
     return _FONTS[key] if any(key) else None
 
 
+def _count_frozen_rows(freeze: str | None) -> int:
+    """freeze "A2" → 1(위 한 줄이 붙박이), None → 0."""
+    found = re.search(r"\d+", freeze or "")
+    return int(found.group()) - 1 if found is not None else 0
+
+
 def _write_sheet(sheet: Worksheet, model: "Sheet") -> None:
     """줄마다 칸 글과 모양을 모델 그대로 — 머리 모양은 칸의 head, 접기는 줄의 wrap, 묶음 줄은 줄 종류대로 열 전체에 위 테두리."""
     for row_no, row in enumerate(model.rows, start=1):
@@ -149,6 +198,8 @@ def _write_sheet(sheet: Worksheet, model: "Sheet") -> None:
                 continue
             if cell_model.numeric:
                 cell.value = int(cell_model.text)
+            elif cell_model.segments:
+                write_rich_cell(cell, cell_model.segments)
             else:
                 write_text_cell(cell, cell_model.text)
             if row.wrap:
@@ -162,17 +213,29 @@ def _write_sheet(sheet: Worksheet, model: "Sheet") -> None:
     if model.freeze is not None:
         sheet.freeze_panes = model.freeze
     if model.filter_columns:
-        sheet.auto_filter.ref = f"A2:{get_column_letter(model.filter_columns)}{max(len(model.rows), 2)}"
+        # 자동 거름은 고정한 줄의 마지막 줄(머리 줄)에 건다 — freeze "A2"면 1행, 머리 위에 줄이 하나 더 있는 "A3"이면 2행
+        header_row = max(_count_frozen_rows(model.freeze), 1)
+        last_row = max(len(model.rows), header_row + 1)
+        sheet.auto_filter.ref = f"A{header_row}:{get_column_letter(model.filter_columns)}{last_row}"
     if model.image_png is not None and model.image_row is not None:
         sheet.add_image(SheetImage(BytesIO(base64.b64decode(model.image_png))), f"A{model.image_row}")
 
 
-def build_workbook(model: "WorkbookModel") -> bytes:
-    """시트 모델을 .xlsx 바이트로 — 순수 계산이라 이벤트 루프 밖 스레드에서 부른다."""
+def make_workbook(model: "WorkbookModel") -> Workbook:
+    """시트 모델을 통합 문서로 — 파일로 쓰기 전에 손볼 것(칸 잠금 · 파일 속성)이 있는 쪽(문단 Excel)이 받아 쓴다."""
     workbook = Workbook()
     workbook.remove(workbook.active)
     for sheet in model.sheets:
         _write_sheet(workbook.create_sheet(sheet.name), sheet)
+    return workbook
+
+
+def save_workbook(workbook: Workbook) -> bytes:
     buffer = BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()
+
+
+def build_workbook(model: "WorkbookModel") -> bytes:
+    """시트 모델을 .xlsx 바이트로 — 순수 계산이라 이벤트 루프 밖 스레드에서 부른다."""
+    return save_workbook(make_workbook(model))

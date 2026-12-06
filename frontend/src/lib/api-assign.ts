@@ -1,0 +1,448 @@
+// 배정 화면의 API - As-is 번호 묶음 · To-be 섹션 나무 · 매핑(읽기 · 저장 · 되돌리기 · 비교 보기) · 사유 목록 · 섹션 추천(docs/architecture/api-contract.md 3~5 · 7절).
+// 물려받기와 묶음 상태는 서버가 풀어 보낸다(GroupState) - 화면은 그 값을 그리고 다시 풀지 않는다.
+
+import { apiFetch } from "./api";
+import type { IconToken } from "./api-icons";
+
+// --- As-is (3절) ---
+
+export interface AsisLine {
+  id: number;
+  kind: "heading" | "sentence" | "cell" | "figure" | "caption";
+  lang: "ko" | "en" | "neutral";
+  text: string;
+  number: string | null;
+  /** 글 속 아이콘 - name은 묶음 · 사전 이름(출력 언어), 없으면 null(N6-R7) */
+  icon_tokens: IconToken[];
+  block_seq: number;
+  xml_path: string;
+  lang_fallback?: true;
+  /** 내용 줄이 아닌 줄(그림 · 캡션 · 글 없는 줄)에만 - 흐리게 보이고 줄 단위 배정 대상이 아니다 */
+  is_content?: false;
+  /** 숨은 줄 보기(with_hidden)일 때 기본 보기에서 빠지는 줄 - 다른 언어 · 잡음 */
+  hidden?: true;
+  /** 묶음에 들지 않은 줄(ungrouped_lines)에만 - 잡음의 까닭과 문서의 부분 */
+  noise_kind?: "toc" | "front" | "history" | null;
+  part?: string;
+  // 아래는 As-is 손질이 읽는 값 - 있을 때만 온다
+  /** 표 안 줄의 표 순번 */
+  table_index?: number;
+  /** 사람이 정한 묶음 시작 - ""는 "여기서 묶음을 열지 않음" */
+  key_start?: string;
+  /** 사람이 이 줄만 옮긴 묶음 */
+  key_pin?: string;
+  is_noise?: true;
+  /** 나누거나 붙인 줄 */
+  edited?: true;
+}
+
+/** 번호 차례가 튄 자리(⚠) - 서버가 센다. 두 줄을 다 싣는다 */
+export interface AsisBreak {
+  line_id: number;
+  text: string;
+  table_index: number | null;
+  prev_line_id: number;
+  prev_text: string;
+  prev_key: string;
+  prev_table_index: number | null;
+}
+
+export type TableReadAs = "paragraphs" | "rows" | "heading";
+
+export interface AsisTable {
+  index: number;
+  parent_index: number | null;
+  n_rows: number;
+  n_cols: number;
+  read_as: TableReadAs;
+  /** 처음 자동 값 - heading이면 띠 표다 */
+  read_as_auto: TableReadAs;
+}
+
+export interface AsisGroup {
+  id: number;
+  key: string;
+  heading_text: string;
+  n_content_lines: number;
+  lines: AsisLine[];
+  breaks?: AsisBreak[];
+}
+
+export interface AsisDocument {
+  id: number;
+  doc_no: string;
+  version: string;
+  title: string;
+  /** 이 문서의 마지막 손질 id - 다음 손질 · 되돌리기가 싣는다 */
+  last_edit_id: number | null;
+  tables: AsisTable[];
+  groups: AsisGroup[];
+  /** 숨은 줄 보기일 때만 - 어느 묶음에도 들지 않는 줄(잡음 · 머리말 · 꼬리말 · 각주) */
+  ungrouped_lines?: AsisLine[];
+}
+
+// --- To-be (4절) ---
+
+export type TobeLevel = "chapter" | "step" | "line" | "clause" | "part";
+
+/** To-be 구조 고침 한 번(2026-12-06 명세) - 누가 · 언제 · 무엇. 화면의 "고침" 표시와 다음 고침의 base_edit_id(id) */
+export interface TobeEditMark {
+  id: number;
+  actor: string;
+  at: string;
+  op: "move_lines" | "promote" | "demote" | "relabel";
+}
+
+export interface TobeNode {
+  id: number;
+  parent_id: number | null;
+  path: string;
+  level: TobeLevel;
+  label: string;
+  title: string;
+  title_fallback: boolean;
+  is_section: boolean;
+  n_lines: number;
+  head_text: string;
+  /** 앞 섹션에 합칠 수 있다 - 서버 판정(tobe_structure.map_previous_sections) */
+  can_demote?: boolean;
+  /** 이 마디를 건드린 마지막 구조 고침 */
+  edited?: TobeEditMark | null;
+}
+
+export interface TobeDocument {
+  id: number;
+  doc_no: string;
+  version: string;
+  title: string;
+  kind: string;
+  nodes: TobeNode[];
+  /** 그 문서의 마지막 구조 고침 - id가 다음 고침 · 되돌리기의 base_edit_id */
+  last_edit?: TobeEditMark | null;
+}
+
+export interface TobeLine {
+  id: number;
+  node_id: number;
+  lang: string;
+  kind: string;
+  text: string;
+  /** 글 속 아이콘(N6-R7) - 그림 줄은 at 0인 큰 그림 하나라 칩으로 그리지 않는다 */
+  icon_tokens: IconToken[];
+  /** 섹션 경계에 닿았나 - first는 앞 섹션으로, last는 뒤 섹션으로 보낼 수 있다(서버 판정 tobe_structure.find_line_edges - 한 줄이 둘 다인 일은 없다) */
+  edge?: "first" | "last" | null;
+  /** 이 줄에서 새 섹션을 시작할 수 있나(서버 판정 tobe_structure.map_promote_blocks - promote 검사와 같은 함수) */
+  can_promote?: boolean;
+  /** 못 하면 까닭 - 거절 코드 tobe_promote_not_allowed의 reason과 같은 낱말 */
+  promote_reason?: "section" | "nested" | "first_line" | "too_deep" | null;
+}
+
+export interface TobeNodeLines {
+  node_id: number;
+  lines: TobeLine[];
+  lang_fallback: boolean;
+}
+
+/** 찾기용 줄 하나(사용자 요청 2026-12-06) - 나무에 보이는 마디(node_id)의 글에 든 줄. 마디마다의 글은 펼친 글(getTobeNodeLines)과 같은 범위 · 같은 언어다 */
+export interface TobeSearchLine {
+  node_id: number;
+  /** 펼친 글 줄의 id와 같다(`assign-tobe-line-<id>`) */
+  line_id: number;
+  text: string;
+  order: number;
+}
+
+export interface TobeSearchLines {
+  lines: TobeSearchLine[];
+}
+
+/** To-be 문서의 마디마다 원본 자리(U7) - 서버가 읽을 때 셈한 블록 xml_path들(문서 차례, 머리 블록을 찾았으면 맨 앞). 자리가 없는 마디는 빠진다 */
+export interface TobePlaces {
+  document_id: number;
+  places: { node_id: number; xml_paths: string[] }[];
+  /** 자동 번호 문단의 서버가 읽은 번호(As-is 줄의 number와 같은 읽기) - 원본 그리개는 번호를 세지 않는다 */
+  numbers: { xml_path: string; number: string }[];
+}
+
+// --- 매핑 (5절) ---
+
+export const SOURCE_KINDS = ["document", "group", "line"] as const;
+export type SourceKind = (typeof SOURCE_KINDS)[number];
+export type TargetKind = "node" | "deleted" | "na";
+export type MappingOrigin = "human" | "recommended" | "ai" | "seed";
+export const GROUP_STATES = ["unassigned", "assigned", "split", "partial", "empty"] as const;
+export type GroupStateName = (typeof GROUP_STATES)[number];
+
+/** 입력 상한 - backend app/sop/mappings.py의 MAX_EXTRA_CHARS와 같다 */
+export const JUSTIFICATION_EXTRA_MAX = 1000;
+
+export interface SourceRef {
+  kind: SourceKind;
+  id: number;
+}
+
+export type TargetInput = { kind: "node"; node_id: number } | { kind: "deleted" | "na" };
+
+export interface ResolvedTarget {
+  kind: TargetKind;
+  node_id: number | null;
+  /** 어느 대상의 행에서 왔나 - 묶음 머리에서 document면 물려받은 것 */
+  via: SourceKind;
+  mapping_id: number;
+}
+
+export interface MappingRow {
+  id: number;
+  source_kind: SourceKind;
+  source_id: number;
+  target_kind: TargetKind;
+  target_node_id: number | null;
+  position: number;
+  justification_extra: string;
+  change_summary: string;
+  unchanged_override: UnchangedOverride;
+  origin: MappingOrigin;
+  updated_by: string;
+  updated_at: string;
+  /** 바뀌지 않음(N10) - 서버가 읽을 때 계산한 값. Deleted · N/A 행은 null */
+  unchanged: Unchanged | null;
+}
+
+export type UnchangedOverride = "changed" | "unchanged" | null;
+
+/** 바뀌지 않음 - state는 실효 상태(사람이 뒤집은 값 > 기계 판정), matched/total은 기계 판정의 수 */
+export interface Unchanged {
+  state: "same" | "changed";
+  matched: number;
+  total: number;
+  override: UnchangedOverride;
+  /** 바뀐 행인데 사람 Justification이 비었다(서버 판정 is_changed_without_justification) - 거름 "사유 없음" · 칩 No justification이 이 값만 읽는다 */
+  no_justification: boolean;
+}
+
+export type CompareBasis = "same" | "contained" | "order" | "none";
+
+/** 비교 보기(N10-R5) - 쌍의 자리는 asis · tobe 목록의 차례(0부터), 짝이 없으면 null */
+export interface MappingCompare {
+  state: "same" | "changed" | null;
+  machine_state: "same" | "changed" | "empty" | null;
+  override: UnchangedOverride;
+  matched: number;
+  total: number;
+  /** icon_tokens는 판정이 견준 이름을 실은 토큰(N6-R8), document_id는 그 그림을 읽을 문서 */
+  asis: { line_id: number; document_id: number; text: string; icon_tokens: IconToken[] }[];
+  tobe: { line_id: number | null; node_id: number; node_label: string; document_id: number; text: string; icon_tokens: IconToken[] }[];
+  pairs: { asis_index: number | null; tobe_index: number | null; asis_line_id: number | null; tobe_line_id: number | null; basis: CompareBasis }[];
+}
+
+export interface GroupState {
+  id: number;
+  document_id: number;
+  state: GroupStateName;
+  /** 묶음 머리의 대상 - 묶음 자신의 행, 없으면 문서의 행 */
+  targets: ResolvedTarget[];
+  /** 그 묶음 안에 줄 자신의 행이 있을 때만: 내용 줄마다의 풀이. null이면 모든 내용 줄이 targets와 같다 */
+  line_targets: Record<string, ResolvedTarget[]> | null;
+  /** 보낸 곳의 To-be 문서가 지워져 할 일로 돌아온 까닭(D25) - 서버가 계산한 값(mapping_rules.find_target_removal), 없으면 null */
+  target_removed?: TargetRemoved | null;
+}
+
+/** 어느 To-be 문서를 언제 누가 지웠나 - 문서 행은 이미 없어 이름은 지울 때의 번호(없으면 제목 · 파일 이름) */
+export interface TargetRemoved {
+  document_name: string;
+  at: string;
+  /** 지운 사람의 로그인 ID */
+  actor: string;
+}
+
+export interface DocumentTargets {
+  id: number;
+  targets: ResolvedTarget[];
+}
+
+export interface MappingProgress {
+  groups: number;
+  assigned: number;
+  split: number;
+  partial: number;
+  unassigned: number;
+}
+
+export interface Mappings {
+  revision: number;
+  rows: MappingRow[];
+  documents: DocumentTargets[];
+  groups: GroupState[];
+  progress: MappingProgress;
+  /** 공장을 정하지 않은 As-is 문서 수(N07) */
+  axis_undecided_asis: number;
+  /** 이름 없는 아이콘 종류 수(N6-R5) - 위쪽 알림. 판은 열 때 따로 읽는다 */
+  unnamed_icons: number;
+}
+
+export interface MappingWrite {
+  revision: number;
+  /** 바뀐 것이 없으면 false - revision도 그대로이고 되돌리기 한 번도 생기지 않는다(같은 대상을 또 보냄) */
+  changed: boolean;
+  rows_changed: MappingRow[];
+  rows_deleted: number[];
+  documents: DocumentTargets[];
+  groups: GroupState[];
+  /** 그 쓰기가 닿은 문서 · 묶음의 행마다 다시 계산한 바뀌지 않음(열쇠는 매핑 id) - 바뀐 행이 아니어도 견줄 줄이 달라졌을 수 있다 */
+  unchanged: Record<string, Unchanged | null>;
+}
+
+export type MappingOp =
+  | { op: "set"; sources: SourceRef[]; targets: TargetInput[]; justification_extra?: string; origin?: MappingOrigin }
+  | { op: "add"; sources: SourceRef[]; targets: TargetInput[]; justification_extra?: string; origin?: MappingOrigin }
+  | { op: "clear"; sources: SourceRef[] }
+  | { op: "edit"; mapping_id: number; justification_extra?: string; unchanged_override?: UnchangedOverride };
+
+export interface Phrase {
+  id: number;
+  text: string;
+  lang: "ko" | "en";
+  use_count: number;
+}
+
+export interface AdminPhrase extends Phrase {
+  last_used_at: string;
+  created_by: string;
+  active: boolean;
+}
+
+// --- 섹션 추천 (7절) ---
+
+export const RECOMMEND_BASES = ["text", "prev", "ai"] as const;
+export type RecommendBasis = (typeof RECOMMEND_BASES)[number];
+
+/** 추천 후보 하나 - 점수는 오지 않고 차례가 순위다. basis는 근거 꼬리표(글자 겹침 · 앞 묶음이 간 곳 · AI) */
+export interface RecommendCandidate {
+  node_id: number;
+  basis: RecommendBasis[];
+}
+
+export interface Recommendations {
+  /** deleted_hint - AI가 이 묶음은 삭제될 듯하다고 했다(Deleted? 칩만, 사람이 눌러야 삭제). ai_pending - 이 묶음의 AI 순위 작업이 대기 · 실행 중(P4 - 화면은 기다림을 보인다) */
+  items: { group_id: number; candidates: RecommendCandidate[]; deleted_hint: boolean; ai_pending: boolean }[];
+  /** 공장 · 기기 거름에 남는 후보가 없어 거름을 풀었다 */
+  axis_relaxed: boolean;
+  /** AI 보조 순위(N12) - pending이면 상단 바 AI 작업 목록이 바뀔 때 다시 묻는다 */
+  ai: { state: "off" | "pending" | "ready" | "failed" };
+}
+
+/** 묶음 100개까지의 후보 셋 - tobe_doc_ids는 사람이 고른 To-be 문서 거름(비면 거르지 않는다), focus_group_id는 사람이 고른 묶음(AI 작업 순위).
+ *  매핑에는 쓰지 않는다(AI가 켜져 있으면 서버가 AI 작업만 쌓는다) */
+export function getRecommendations(bundleId: number, body: { group_ids: number[]; tobe_doc_ids: number[]; focus_group_id?: number }, signal?: AbortSignal): Promise<Recommendations> {
+  return apiFetch<Recommendations>(`/bundles/${bundleId}/recommendations`, { method: "POST", body: JSON.stringify(body), signal });
+}
+
+/** withHidden이면 다른 언어 줄과 잡음 줄도 싣는다(숨은 줄 보기) */
+export function getBundleAsis(bundleId: number, signal?: AbortSignal, withHidden = false): Promise<{ documents: AsisDocument[] }> {
+  return apiFetch<{ documents: AsisDocument[] }>(`/bundles/${bundleId}/asis${withHidden ? "?with_hidden=1" : ""}`, { signal });
+}
+
+export function getBundleTobe(bundleId: number, signal?: AbortSignal): Promise<{ documents: TobeDocument[] }> {
+  return apiFetch<{ documents: TobeDocument[] }>(`/bundles/${bundleId}/tobe`, { signal });
+}
+
+export function getTobeNodeLines(nodeId: number, signal?: AbortSignal): Promise<TobeNodeLines> {
+  return apiFetch<TobeNodeLines>(`/tobe-nodes/${nodeId}/lines`, { signal });
+}
+
+/** To-be 찾기가 줄 글까지 보게 묶음의 마디마다 글을 한 번에 - 찾기를 시작할 때 받고, 구조 고침 · 문서가 바뀌면 다시(lib/use-tree-search.ts) */
+export function getBundleTobeLines(bundleId: number, signal?: AbortSignal): Promise<TobeSearchLines> {
+  return apiFetch<TobeSearchLines>(`/bundles/${bundleId}/tobe/lines`, { signal });
+}
+
+/** Preview의 To-be 판이 원본을 그리기 전에 문서마다 한 번 - 같은 문서는 다시 받지 않는다(lib/use-tobe-places.ts) */
+export function getTobePlaces(documentId: number, signal?: AbortSignal): Promise<TobePlaces> {
+  return apiFetch<TobePlaces>(`/documents/${documentId}/tobe-places`, { signal });
+}
+
+export function getBundleMappings(bundleId: number, signal?: AbortSignal): Promise<Mappings> {
+  return apiFetch<Mappings>(`/bundles/${bundleId}/mappings`, { signal });
+}
+
+/** 매핑 행 하나의 두 단 비교(바뀌지 않음) - 읽기만 한다 */
+export function getMappingCompare(bundleId: number, mappingId: number, signal?: AbortSignal): Promise<MappingCompare> {
+  return apiFetch<MappingCompare>(`/bundles/${bundleId}/mappings/${mappingId}/compare`, { signal });
+}
+
+export function saveMappings(bundleId: number, body: { revision: number; ops: MappingOp[] }): Promise<MappingWrite> {
+  return apiFetch<MappingWrite>(`/bundles/${bundleId}/mappings/save`, { method: "POST", body: JSON.stringify(body) });
+}
+
+export function undoMappings(bundleId: number, revision: number): Promise<MappingWrite> {
+  return apiFetch<MappingWrite>(`/bundles/${bundleId}/mappings/undo`, { method: "POST", body: JSON.stringify({ revision }) });
+}
+
+// --- Batch - 글자까지 같은 섹션(5절 "Batch") ---
+
+/** 보내지 않은 묶음 하나와 글자까지 같은 섹션 하나 - 판정은 서버(exact_match.match_exact_sections)가 한다 */
+export interface ExactMatch {
+  group_id: number;
+  group_key: string;
+  /** 묶음 머리 글(/asis의 heading_text) */
+  heading: string;
+  /** As-is 문서 */
+  document_id: number;
+  node_id: number;
+  tobe_document_id: number;
+  /** 마디 라벨("2.1") - 화면은 나무의 라벨(formatNodeLabelWithDoc)을 먼저 쓴다 */
+  node_label: string;
+  /** 견준 As-is 줄 수(머리 줄 뺌) */
+  n_lines: number;
+}
+
+export interface ExactMatches {
+  revision: number;
+  items: ExactMatch[];
+  /** ambiguous - 같은 글의 섹션이 둘 이상이라 목록에 싣지 않은 묶음 수 */
+  counts: { candidates: number; ambiguous: number };
+}
+
+/** 저장 응답에 보낸 수 · 건너뛴 수(보내는 순간 다시 판정해 더는 후보가 아닌 것 - 그새 배정됨) */
+export interface ExactSendResult extends MappingWrite {
+  sent: number;
+  skipped: number;
+}
+
+export function getExactMatches(bundleId: number, signal?: AbortSignal): Promise<ExactMatches> {
+  return apiFetch<ExactMatches>(`/bundles/${bundleId}/exact-matches`, { signal });
+}
+
+/** 고른 후보를 한 번의 저장으로 - 되돌리기 한 번 */
+export function sendExactMatches(bundleId: number, body: { revision: number; items: { group_id: number; node_id: number }[] }): Promise<ExactSendResult> {
+  return apiFetch<ExactSendResult>(`/bundles/${bundleId}/exact-matches/send`, { method: "POST", body: JSON.stringify(body) });
+}
+
+/** 이 묶음 행들의 Justification 고유값 하나 - 같은 글 판정은 서버(mappings.normalize_justification) */
+export interface BundleJustification {
+  text: string;
+  /** 그 글을 가진 매핑 행 수 */
+  rows: number;
+  /** 그 행들이 덮는 번호 묶음 수 */
+  groups: number;
+}
+
+export function listBundleJustifications(bundleId: number, signal?: AbortSignal): Promise<{ items: BundleJustification[]; revision: number }> {
+  return apiFetch<{ items: BundleJustification[]; revision: number }>(`/bundles/${bundleId}/justifications`, { signal });
+}
+
+/** 사유가 from과 같은 행 전부를 to로(빈 글이면 지우기) - 한 번의 저장, 되돌리기 한 번 */
+export function replaceJustifications(bundleId: number, body: { revision: number; from: string; to: string }): Promise<MappingWrite> {
+  return apiFetch<MappingWrite>(`/bundles/${bundleId}/justifications/replace`, { method: "POST", body: JSON.stringify(body) });
+}
+
+export function listJustificationPhrases(signal?: AbortSignal): Promise<{ phrases: Phrase[] }> {
+  return apiFetch<{ phrases: Phrase[] }>("/justification-phrases", { signal });
+}
+
+export function listAdminPhrases(signal?: AbortSignal): Promise<{ phrases: AdminPhrase[] }> {
+  return apiFetch<{ phrases: AdminPhrase[] }>("/admin/justification-phrases", { signal });
+}
+
+export function updateAdminPhrase(phraseId: number, body: { text?: string; active?: boolean }): Promise<AdminPhrase> {
+  return apiFetch<AdminPhrase>(`/admin/justification-phrases/${phraseId}`, { method: "PATCH", body: JSON.stringify(body) });
+}

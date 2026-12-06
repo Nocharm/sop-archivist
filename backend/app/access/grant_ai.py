@@ -4,6 +4,8 @@
 AI 페이로드에는 관리자의 글과 역할 이름·권한 키만 싣는다 — 직원 명단은 보내지 않고, 이름은 서버가 응답을 받은 뒤 맞춘다.
 """
 
+import asyncio
+from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
@@ -12,11 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.catalog import PERMISSIONS
 from app.models import Department, Employee, Role
-from app.sop.ai.guidelines import GuidelineRef, load_active_guidelines
 from app.sop.ai.llm import AiStr, build_messages, call_llm, parse_reply
 
 GRANT_AI_FEATURE = "grant_ai"  # 사용량 표의 기능 이름
-GRANT_AI_GUIDELINE = "prompt.grant"
+# 프롬프트는 app/ 안에 둔다 — 도커 이미지가 app/만 복사한다
+GRANT_AI_PROMPT_FILE = Path(__file__).resolve().parent / "prompt.grant.md"
 MAX_GRANT_AI_TEXT_CHARS = 4000  # 관리자가 한 번에 보내는 지시 — 한 화면 분량, 응답이 모델 출력 한도를 넘지 않게
 MAX_GRANT_AI_LINES = 200  # 일괄 저장 상한(MAX_BATCH_GRANTS)과 같은 크기
 MAX_GRANT_AI_ITEMS = 50  # 한 줄의 대상·역할·권한 각각
@@ -37,7 +39,7 @@ class _ReplyLine(BaseModel):
 
 
 class GrantAiReply(BaseModel):
-    """AI 응답 — 프롬프트 시드(seeds/prompt.grant.md)의 응답 예시와 같은 필드."""
+    """AI 응답 — 프롬프트(prompt.grant.md)의 응답 예시와 같은 필드."""
 
     lines: list[_ReplyLine] = Field(max_length=MAX_GRANT_AI_LINES)
 
@@ -76,20 +78,20 @@ class GrantAiOut(BaseModel):
     model: str
 
 
-async def load_grant_ai_context(session: AsyncSession) -> tuple[GuidelineRef, list[Role]]:
-    """AI 호출 전에 읽을 것 — 활성 지침과 역할 목록(호출 동안 세션을 잡지 않으려고 먼저 읽는다)."""
-    guidelines = await load_active_guidelines(session, [GRANT_AI_GUIDELINE])
+async def load_grant_ai_context(session: AsyncSession) -> tuple[str, list[Role]]:
+    """AI 호출 전에 읽을 것 — 프롬프트 글과 역할 목록(호출 동안 세션을 잡지 않으려고 먼저 읽는다)."""
+    prompt = await asyncio.to_thread(GRANT_AI_PROMPT_FILE.read_text, encoding="utf-8")
     roles = list(await session.scalars(select(Role).order_by(Role.id)))
-    return guidelines[GRANT_AI_GUIDELINE], roles
+    return prompt, roles
 
 
 async def read_grant_text(
-    *, login_id: str, text: str, guideline: GuidelineRef, role_names: list[str]
+    *, login_id: str, text: str, prompt: str, role_names: list[str]
 ) -> tuple[GrantAiReply | None, str]:
     """지시를 AI에 한 번 보낸다(세션 없이). 응답을 읽지 못하면 (None, 모델) — 호출 실패는 AiCallFailed로 올라간다."""
     payload = {"task": "grant", "text": text, "roles": role_names, "permissions": list(PERMISSIONS)}
     reply = await call_llm(
-        login_id=login_id, feature=GRANT_AI_FEATURE, messages=build_messages([guideline], payload), reasoning="low"
+        login_id=login_id, feature=GRANT_AI_FEATURE, messages=build_messages([prompt], payload), reasoning="low"
     )
     return parse_reply(reply.content, GrantAiReply), reply.model
 

@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-import { placeAbove, placeBeside, type FloatingPos } from "@/components/ui/floating";
+import { placeAbove, placeBelow, placeBeside, type FloatingPos } from "@/components/ui/floating";
 import { isBoxDragActive } from "@/lib/box-drag";
 
 const SHOW_DELAY_MS = 150;
@@ -40,10 +40,12 @@ export function useDelegatedTip(): DelegatedTip {
       const host = hostRef.current;
       const tip = tipRef.current;
       if (host && tip) {
-        // 기본은 위 - 아래에 두면 마우스 포인터가 글을 가린다. data-tip-side="right" - 목록 항목 옆(모자라면 왼쪽)
+        // 기본은 위 - 아래에 두면 마우스 포인터가 글을 가린다. data-tip-side="right" - 목록 항목 옆(모자라면 왼쪽),
+        // "below" - 다루는 글 바로 아래의 단추 줄(고른 박스의 단추 줄)이라 위로 띄우면 그 글을 덮는다(모자라면 위)
         const rect = host.getBoundingClientRect();
         const size = tip.getBoundingClientRect();
-        setPos(host.dataset.tipSide === "right" ? placeBeside(rect, size) : placeAbove(rect, size, "center"));
+        const side = host.dataset.tipSide;
+        setPos(side === "right" ? placeBeside(rect, size) : side === "below" ? placeBelow(rect, size, "center") : placeAbove(rect, size, "center"));
       }
     });
     return () => cancelAnimationFrame(frame);

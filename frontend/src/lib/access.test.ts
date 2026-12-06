@@ -35,12 +35,12 @@ describe("access", () => {
   });
 
   it("admin stays closed for a permission that has no admin tab", () => {
-    // 묶음·지침 권한은 관리 탭이 없어 관리 화면을 열지 않는다(탭은 프런트 단계에서 생긴다)
+    // 묶음 권한은 관리 탭이 없어 관리 화면을 열지 않는다
     expect(canSeeAdmin({ ...BASE_ME, permissions: ["bundle.create"] })).toBe(false);
   });
 
-  it("admin opens for the outline permission", () => {
-    expect(canSeeAdmin({ ...BASE_ME, permissions: ["outline.manage"] })).toBe(true);
+  it("admin opens for reference data now that the justification list is there", () => {
+    expect(canSeeAdmin({ ...BASE_ME, permissions: ["reference.manage"] })).toBe(true);
   });
 
   it("admin hidden without permissions", () => {
@@ -59,8 +59,7 @@ describe("access", () => {
       "system.view",
       "bundle.create",
       "bundle.admin",
-      "guideline.manage",
-      "outline.manage",
+      "reference.manage",
     ]);
   });
 

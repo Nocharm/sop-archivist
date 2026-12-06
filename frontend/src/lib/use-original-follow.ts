@@ -1,22 +1,23 @@
-// 원본 보기의 따라가기 · 배율 · 쪽 칩 - 고른 Unit의 문단(칸)을 칠하고 거리별 움직임(D8)으로 가운데로 데려간다.
+// 원본 보기의 따라가기 · 배율 · 쪽 칩 - 고른 줄들의 문단(칸)을 칠하고 첫 문단을 거리별 움직임(D8)으로 가운데로 데려간다.
+// To-be 판(U7)은 진한 칠(보낸 곳) · 옅은 칠(가리킨 추천 · 고른 마디)을 함께 하고 굴려 갈 자리(lead)를 따로 주며, 그 자리를 못 찾으면 문서 맨 위로 간다.
 // 판정은 순수 모델 lib/original-page-model.ts readFollowMotion, 여기는 DOM에 칠하고 굴리는 일만. 흐림의 끝은 animationend로 기다린다.
-// 설계 2026-11-27-original-view(docs/architecture/decisions.md) §5.3·§5.4
+// 설계 v1 2026-11-27-original-view(`git show v1-final:docs/architecture/decisions.md`) §5.3·§5.4
 "use client";
 
 import { useEffect, useEffectEvent, useState, type RefObject } from "react";
 
-import { pickFollowTarget, readCssLength, readFollowMotion } from "@/lib/original-page-model";
+import { readCssLength, readFollowMotion, type FollowTarget } from "@/lib/original-page-model";
+import type { PlaceMark } from "@/lib/original-place-model";
 
 /** 부드럽게 굴리는 시간(D8 0.25초) */
 const SMOOTH_MS = 250;
 const PICKED_CLASS = "is-ov-picked";
+const SOFT_CLASS = "is-ov-soft";
 const FLASH_CLASS = "is-ov-flash";
 const PAGE_SELECTOR = "section.sopa-ov";
 // components.css .ov-host[data-ov-fade]의 키프레임 이름
 const FADE_OUT = "ov-dim";
 const FADE_IN = "ov-undim";
-
-type FollowTarget = ReturnType<typeof pickFollowTarget>;
 
 // DOM 바꾸기는 훅 밖 함수로 - 훅 인자(ref)에서 온 값을 훅 안에서 바로 고치면 React 컴파일러 규칙에 걸린다
 function setScrollTop(el: HTMLElement, top: number): void {
@@ -42,9 +43,9 @@ function isReducedMotion(): boolean {
 }
 
 /** 칠할 요소들 - 표지가 고른 것(p · td · table)의 가장 가까운 요소. 그린 DOM에 없는 표지는 건너뛴다 */
-function findPaintTargets(root: ShadowRoot | HTMLElement, target: NonNullable<FollowTarget>): HTMLElement[] {
+function findPaintTargets(root: ShadowRoot | HTMLElement, marks: readonly PlaceMark[]): HTMLElement[] {
   const found = new Set<HTMLElement>();
-  for (const mark of target.marks) {
+  for (const mark of marks) {
     if (mark.id === "") continue;
     const anchor = root instanceof HTMLElement ? root.querySelector(`[id="${mark.id}"]`) : root.getElementById(mark.id);
     const el = anchor?.closest<HTMLElement>(mark.paint) ?? null;
@@ -70,15 +71,18 @@ function flash(el: HTMLElement): void {
 export function useOriginalFollow(input: {
   host: RefObject<HTMLElement | null>;
   scroller: RefObject<HTMLElement | null>;
-  target: FollowTarget;
+  target: FollowTarget | null;
   repeating: boolean;
   /** 그리기가 끝난 문서 - 바뀌면 배율과 쪽 칩을 다시 건다 */
   renderedDocId: number | null;
+  /** 그린 횟수 - 같은 문서를 다시 그리면(새 DOM) 바뀐다. 문서 id만으로는 옛 DOM에 붙은 채 남는다 */
+  drawn: number;
   pageCount: number;
 }): { page: number } {
-  const { host, scroller, target, repeating, renderedDocId, pageCount } = input;
+  const { host, scroller, target, repeating, renderedDocId, drawn, pageCount } = input;
   const [page, setPage] = useState(1);
-  const targetKey = target === null ? "" : `${target.unitId}:${target.marks.map((mark) => `${mark.id}@${mark.page}`).join(",")}`;
+  const readKey = (marks: readonly PlaceMark[] | undefined) => (marks ?? []).map((mark) => `${mark.id}/${mark.paint}`).join(",");
+  const targetKey = target === null ? "" : `${readKey(target.marks)}|${readKey(target.soft)}|${target.lead === undefined ? "-" : readKey(target.lead)}`;
   const readTarget = useEffectEvent(() => target);
   const readRepeating = useEffectEvent(() => repeating);
 
@@ -121,23 +125,26 @@ export function useOriginalFollow(input: {
       scrollEl.removeEventListener("scroll", schedule);
       if (frame !== 0) cancelAnimationFrame(frame);
     };
-  }, [host, scroller, renderedDocId, pageCount]);
+  }, [host, scroller, renderedDocId, drawn, pageCount]);
 
-  // 칠하고 데려가기 - 고른 것이 바뀔 때만(같은 고름의 새 객체로는 다시 굴리지 않는다)
+  // 칠하고 데려가기 - 고른 것이 바뀔 때만(같은 고름의 새 객체로는 다시 굴리지 않는다). 고른 줄이 여럿이면 모두 칠하고 첫 문단으로 간다
   useEffect(() => {
     const scrollEl = scroller.current;
     const hostEl = host.current;
     const current = readTarget();
     if (scrollEl === null || hostEl === null) return;
     const root = readRoot(hostEl);
-    for (const old of root.querySelectorAll(`.${PICKED_CLASS}`)) old.classList.remove(PICKED_CLASS);
+    for (const old of root.querySelectorAll(`.${PICKED_CLASS}, .${SOFT_CLASS}`)) old.classList.remove(PICKED_CLASS, SOFT_CLASS);
     if (current === null) return;
-    const painted = findPaintTargets(root, current);
+    const painted = findPaintTargets(root, current.marks);
     for (const el of painted) el.classList.add(PICKED_CLASS);
-    // 표지를 못 찾으면 그 블록의 쪽 머리로
-    const fallbackPage = current.marks.find((mark) => mark.page !== null)?.page ?? null;
-    const goal = painted[0] ?? (fallbackPage === null ? null : root.querySelectorAll<HTMLElement>(PAGE_SELECTOR)[fallbackPage - 1] ?? null);
-    if (goal === null) return;
+    for (const el of findPaintTargets(root, current.soft ?? [])) if (!el.classList.contains(PICKED_CLASS)) el.classList.add(SOFT_CLASS);
+    // 표지를 못 찾은 줄은 갈 곳이 없다(서버가 줄에 쪽을 싣지 않는다) - 보던 자리에 둔다. 굴려 갈 자리(lead)를 준 따라가기는 문서 맨 위로
+    const goal = current.lead === undefined ? (painted[0] ?? null) : (findPaintTargets(root, current.lead)[0] ?? null);
+    if (goal === null) {
+      if (current.lead !== undefined) setScrollTop(scrollEl, 0);
+      return;
+    }
 
     const reduced = isReducedMotion();
     const { top, bottom } = measureIn(scrollEl, goal);
@@ -146,7 +153,7 @@ export function useOriginalFollow(input: {
     const destination = Math.max(0, Math.min(centered, scrollEl.scrollHeight - viewHeight));
     const motion = readFollowMotion({ scrollTop: scrollEl.scrollTop, viewHeight, targetTop: top, targetBottom: bottom, repeating: readRepeating(), reduced });
     const arrive = () => {
-      if (!reduced && painted.length > 0) flash(painted[0]);
+      if (!reduced) flash(goal);
     };
 
     let frame = 0;
@@ -194,7 +201,7 @@ export function useOriginalFollow(input: {
         setFade(hostEl, null);
       }
     };
-  }, [host, scroller, targetKey, renderedDocId]);
+  }, [host, scroller, targetKey, renderedDocId, drawn]);
 
   return { page: Math.min(page, Math.max(1, pageCount)) };
 }

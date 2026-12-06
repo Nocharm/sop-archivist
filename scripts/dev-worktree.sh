@@ -3,6 +3,7 @@
 # 왜: 워크트리마다 node_modules · backend venv · 시드 DB · 서버를 손으로 갖추다 거짓 스모크 실패가 되풀이됐다(2026-11-20 B1 · B4).
 #
 #   scripts/dev-worktree.sh new <branch> [dir]   origin/dev에서 브랜치 워크트리(기본 ../sop-wt-<브랜치 끝 이름>) + node_modules + 시드 스냅숏
+#                                                모음 브랜치에서 딸 때는 BASE=origin/feat/<모음> scripts/dev-worktree.sh new …
 #   scripts/dev-worktree.sh up [frontend-port]   (워크트리 안에서) DB를 시드로 되돌리고 backend(포트+5000) · frontend를 뒤에서 띄운다. 기본 3777 · 8777
 #   scripts/dev-worktree.sh reset                backend만 내려 DB를 시드로 되돌리고 다시 띄운다 - 스모크를 다시 돌리기 전에(frontend는 그대로)
 #   scripts/dev-worktree.sh seed                 시드 스냅숏을 다시 만든다 - Alembic 리비전 · 시드 스크립트를 바꾼 브랜치에서
@@ -63,8 +64,8 @@ cmd_seed() {
   need_venv
   mkdir -p "$DEV"
   rm -f "$DEV/seed.db"
-  echo "seeding $DEV/seed.db (reset_db → seed_sop_demo, about a minute)…"
-  if ! (cd "$ROOT/backend" && DATABASE_URL=$(db_url "$DEV/seed.db") AUTH_MODE=dev "$VENV/python" -m scripts.reset_db && DATABASE_URL=$(db_url "$DEV/seed.db") AUTH_MODE=dev "$VENV/python" -m scripts.seed_sop_demo) >"$DEV/seed.log" 2>&1; then
+  echo "seeding $DEV/seed.db (reset_db → seed_v2_demo)…"
+  if ! (cd "$ROOT/backend" && DATABASE_URL=$(db_url "$DEV/seed.db") AUTH_MODE=dev "$VENV/python" -m scripts.reset_db && DATABASE_URL=$(db_url "$DEV/seed.db") AUTH_MODE=dev "$VENV/python" -m scripts.seed_v2_demo) >"$DEV/seed.log" 2>&1; then
     tail -20 "$DEV/seed.log" >&2
     die "seeding failed (log above: $DEV/seed.log)"
   fi
@@ -94,8 +95,8 @@ start_frontend() {
   die "next dev keeps stopping (log above: $DEV/frontend.log)"
 }
 
-# 스모크와 같은 길(frontend 프록시)로 묶음별 "updated_at#마지막 사건 id"를 적는다 - 스모크의 checkSeedFingerprint가 같은 식으로 견준다.
-# 판단 · 편집은 묶음 updated_at을 바꾸지 않아 History 사건(/events)이 필요하다
+# 스모크와 같은 길(frontend 프록시)로 묶음별 "updated_at#revision"을 적는다 - 스모크의 checkSeedFingerprint가 같은 식으로 견준다.
+# 묶음 아래의 쓰기는 모두 bundles.revision을 올리므로 revision이 그대로면 그 묶음은 시드 그대로다. 시드의 owner(qa.member)로 읽는다
 write_fingerprint() {
   local base="http://localhost:$1"
   "$VENV/python" -I - "$base" "$DEV/seed-fingerprint.json" <<'PY'
@@ -104,9 +105,9 @@ base, out = sys.argv[1], sys.argv[2]
 def get(path):
     return json.load(urllib.request.urlopen(urllib.request.Request(f"{base}/api{path}", headers={"X-Dev-User": "qa.member"})))
 marks = {}
-for bundle in get("/bundles"):
-    events = get(f"/bundles/{bundle['id']}/events?limit=1")
-    marks[bundle["code"]] = f"{bundle['updated_at']}#{events[0]['id'] if events else 0}"
+for row in get("/bundles"):
+    bundle = get(f"/bundles/{row['id']}")
+    marks[bundle["code"]] = f"{bundle['updated_at']}#{bundle['revision']}"
 with open(out, "w", encoding="utf-8") as handle:
     json.dump({"base": base, "bundles": marks}, handle, ensure_ascii=False, indent=1)
 PY
@@ -122,7 +123,7 @@ cmd_new() {
     git -C "$MAIN" worktree add "$dir" "$branch"
   else
     # --no-track: origin/dev를 upstream으로 두면 git push가 dev로 갈 수 있다
-    git -C "$MAIN" worktree add --no-track -b "$branch" "$dir" origin/dev
+    git -C "$MAIN" worktree add --no-track -b "$branch" "$dir" "${BASE:-origin/dev}"
   fi
   if [ -d "$MAIN/frontend/node_modules" ] && cmp -s "$MAIN/frontend/package-lock.json" "$dir/frontend/package-lock.json"; then
     echo "cloning node_modules from $MAIN (APFS clone - a symlink is rejected by turbopack)…"
@@ -159,7 +160,7 @@ cmd_up() {
   start_frontend "$FE" "$BE"
   write_fingerprint "$FE"
   echo "up: frontend http://localhost:$FE · backend :$BE · DB $DEV/work.db (fresh seed)"
-  echo "  smoke: cd frontend && BASE_URL=http://localhost:$FE QUIET=1 ONLY=\"assign:\" node scripts/pw-smoke-sop.mjs"
+  echo "  smoke: cd frontend && BASE_URL=http://localhost:$FE QUIET=1 ONLY=\"bundles:\" node scripts/pw-smoke-sop.mjs"
   echo "  logs: $DEV/backend.log · $DEV/frontend.log"
 }
 

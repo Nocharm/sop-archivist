@@ -1,0 +1,203 @@
+"""문서 API — 업로드(파일 하나에 요청 하나) · 목록 · 정보 고치기 · 지우기 영향 · 지우기 · 그림 · 원본 파일 내려받기.
+
+묶음 아래의 문서는 그 묶음의 구성원(쓰기는 owner · editor)만 연다 — 아니면 있는 문서도 404다.
+"""
+
+from typing import Annotated, Literal, Self
+
+from fastapi import APIRouter, Depends, File, Form, Header, Path, Query, Response, UploadFile
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db import get_session
+from app.sop.constants import EDITOR_ROLE, OWNER_ROLE
+from app.sop.documents import (
+    DocumentContext,
+    DocumentOut,
+    ImpactOut,
+    build_content_disposition,
+    count_document_impact,
+    delete_document,
+    find_image_md5,
+    list_documents,
+    load_document_out,
+    load_image_file,
+    load_original_file,
+    require_document_role,
+    update_document,
+)
+from app.sop.ingest import get_max_file_bytes, ingest_upload
+from app.sop.membership import BundleContext, require_bundle_role
+from app.sop.schemas import NO_NUL
+from app.sop.side_question import answer_side_question
+
+router = APIRouter(prefix="/api", tags=["documents"])
+
+_require_bundle_reader = require_bundle_role(OWNER_ROLE, EDITOR_ROLE, admin=True)
+_require_bundle_writer = require_bundle_role(OWNER_ROLE, EDITOR_ROLE)
+_require_reader = require_document_role(OWNER_ROLE, EDITOR_ROLE, admin=True)
+_require_writer = require_document_role(OWNER_ROLE, EDITOR_ROLE)
+# 그림 · 원본 파일은 구성원만(N2-R6) — 원문이라 묶음을 고치지 않는 관리자에게는 열지 않는다
+_require_member = require_document_role(OWNER_ROLE, EDITOR_ROLE)
+
+Revision = Annotated[int, Field(ge=1)]
+DocNo = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100), NO_NUL]
+Version = Annotated[str, StringConstraints(strip_whitespace=True, max_length=50), NO_NUL]
+Title = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500), NO_NUL]
+AxisIds = Annotated[list[Annotated[int, Field(ge=1, le=2_147_483_647)]], Field(max_length=50)]
+Md5Path = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
+DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"  # 받는 파일은 docx뿐이다(D8)
+
+
+class DocumentWriteOut(BaseModel):
+    """문서 쓰기의 응답 — 바뀐 문서와 묶음의 새 revision(화면이 다음 쓰기에 싣는다)."""
+
+    document: DocumentOut
+    bundle_revision: int
+
+
+class DocumentListOut(BaseModel):
+    documents: list[DocumentOut]
+    bundle_revision: int
+    # 업로드 상한(바이트, Settings SOP_MAX_FILE_MB) — 화면이 넘는 파일을 읽거나 보내지 않고 그 줄에서 거절한다
+    max_file_bytes: int
+
+
+class BundleRevisionOut(BaseModel):
+    bundle_revision: int
+
+
+class DocumentUpdateIn(BaseModel):
+    # 모르는 칸은 422 — 쪽(side)은 바꾸지 못한다(지우고 다시 올린다)
+    model_config = ConfigDict(extra="forbid")
+
+    revision: Revision
+    doc_no: DocNo | None = None
+    version: Version | None = None
+    title: Title | None = None
+    kind: Literal["SOP", "WI", "other"] | None = None
+    # 공장 · 기기(N07) — 값 목록의 id. 빈 목록은 "공통"(거르지 않음). 저장하면 출처가 human이 된다
+    axis_plants: AxisIds | None = None
+    axis_instruments: AxisIds | None = None
+
+    @model_validator(mode="after")
+    def check_something_to_change(self) -> Self:
+        if all(
+            value is None
+            for value in (self.doc_no, self.version, self.title, self.kind, self.axis_plants, self.axis_instruments)
+        ):
+            raise ValueError("doc_no, version, title, kind, axis_plants or axis_instruments is required")
+        return self
+
+
+@router.get("/bundles/{bundle_id}/documents", response_model=DocumentListOut)
+async def get_documents(
+    ctx: BundleContext = Depends(_require_bundle_reader), session: AsyncSession = Depends(get_session)
+) -> DocumentListOut:
+    documents = await list_documents(session, ctx.bundle.id)
+    await session.commit()  # 활성 템플릿이 바뀌어 다시 매긴 참고 값(N5-R8)을 남긴다 — 바뀐 것이 없으면 빈 커밋
+    return DocumentListOut(documents=documents, bundle_revision=ctx.bundle.revision, max_file_bytes=get_max_file_bytes())
+
+
+@router.post("/bundles/{bundle_id}/documents", response_model=DocumentWriteOut, status_code=201)
+async def upload_document(
+    file: UploadFile = File(),
+    side: Literal["asis", "tobe"] = Form(),
+    ctx: BundleContext = Depends(_require_bundle_writer),
+    session: AsyncSession = Depends(get_session),
+) -> DocumentWriteOut:
+    # 상한보다 1바이트 더 읽어 넘었는지만 안다 — 큰 파일을 통째로 메모리에 올리지 않는다
+    data = await file.read(get_max_file_bytes() + 1)
+    uploaded = await ingest_upload(
+        session, bundle=ctx.bundle, side=side, file_name=file.filename or "", data=data, actor=ctx.login_id
+    )
+    return DocumentWriteOut(
+        document=await load_document_out(session, uploaded.document), bundle_revision=uploaded.bundle_revision
+    )
+
+
+@router.patch("/documents/{document_id}", response_model=DocumentWriteOut)
+async def patch_document(
+    body: DocumentUpdateIn,
+    ctx: DocumentContext = Depends(_require_writer),
+    session: AsyncSession = Depends(get_session),
+) -> DocumentWriteOut:
+    changes = body.model_dump(exclude={"revision"}, exclude_none=True)
+    await update_document(session, ctx, revision=body.revision, changes=changes, actor=ctx.login_id)
+    await session.commit()
+    return DocumentWriteOut(document=await load_document_out(session, ctx.document), bundle_revision=ctx.bundle.revision)
+
+
+class SideAnswerIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    revision: Revision
+    answer: Literal["keep", "move"]  # keep = To-be로 둔다(창을 닫아도 keep), move = As-is로 옮긴다
+
+
+@router.post("/documents/{document_id}/side-answer", response_model=DocumentWriteOut)
+async def post_side_answer(
+    body: SideAnswerIn,
+    ctx: DocumentContext = Depends(_require_writer),
+    session: AsyncSession = Depends(get_session),
+) -> DocumentWriteOut:
+    """옛 꼴 물음의 답(N5-R6) — 바뀐 문서(옮겼으면 As-is 줄의 counts)와 새 revision."""
+    await answer_side_question(session, ctx, revision=body.revision, answer=body.answer, actor=ctx.login_id)
+    await session.commit()
+    return DocumentWriteOut(document=await load_document_out(session, ctx.document), bundle_revision=ctx.bundle.revision)
+
+
+@router.get("/documents/{document_id}/impact", response_model=ImpactOut)
+async def get_document_impact(
+    ctx: DocumentContext = Depends(_require_writer), session: AsyncSession = Depends(get_session)
+) -> ImpactOut:
+    return await count_document_impact(session, ctx.document)
+
+
+@router.delete("/documents/{document_id}", response_model=BundleRevisionOut)
+async def remove_document(
+    revision: Revision = Query(),
+    ctx: DocumentContext = Depends(_require_writer),
+    session: AsyncSession = Depends(get_session),
+) -> BundleRevisionOut:
+    await delete_document(session, ctx, revision=revision, actor=ctx.login_id)
+    await session.commit()
+    return BundleRevisionOut(bundle_revision=ctx.bundle.revision)
+
+
+@router.get("/documents/{document_id}/images/{md5}")
+async def get_document_image(
+    md5: Md5Path,
+    ctx: DocumentContext = Depends(_require_member),
+    session: AsyncSession = Depends(get_session),
+    if_none_match: Annotated[str | None, Header()] = None,
+) -> Response:
+    image = await find_image_md5(session, ctx.document, md5)
+    # 같은 MD5는 같은 바이트다 — 화면이 그림을 다시 그릴 때마다 받지 않게
+    headers = {"ETag": f'"{md5}"', "Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"}
+    if _matches_etag(if_none_match, headers["ETag"]):
+        return Response(status_code=304, headers=headers)
+    loaded = await load_image_file(session, ctx.document, image)
+    return Response(content=loaded.content, media_type=loaded.media_type, headers=headers)
+
+
+@router.get("/documents/{document_id}/file")
+async def get_document_file(
+    ctx: DocumentContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+) -> Response:
+    """올린 원본 파일 그대로(원본 보기가 화면에서 종이 모양으로 그린다) — 원문이라 캐시에 남기지 않는다."""
+    content = await load_original_file(session, ctx.document)
+    headers = {
+        "Content-Disposition": build_content_disposition(ctx.document.file_name),
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+    }
+    return Response(content=content, media_type=DOCX_MEDIA_TYPE, headers=headers)
+
+
+def _matches_etag(if_none_match: str | None, etag: str) -> bool:
+    """If-None-Match가 etag와 맞는지 — `*` · 쉼표 목록 · 약한 접두(W/)를 받는다."""
+    if if_none_match is None:
+        return False
+    candidates = [part.strip().removeprefix("W/") for part in if_none_match.split(",")]
+    return "*" in candidates or etag in candidates

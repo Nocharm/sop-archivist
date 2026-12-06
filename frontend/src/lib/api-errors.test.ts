@@ -163,8 +163,8 @@ describe("humanizeApiError rule rejections", () => {
   }
 
   it("reads a known rule code with its context", () => {
-    const text = humanizeApiError(makeRuleError(409, { code: "confirm_required", unit_ids: [1, 2, 3] }), makeTranslator("en"));
-    expect(text).toContain("3");
+    const text = humanizeApiError(makeRuleError(422, { code: "too_many_members", limit: 200 }), makeTranslator("en"));
+    expect(text).toBe("A bundle can have up to 200 members.");
   });
 
   it("never shows the raw JSON of an unknown rule, even on 422", () => {

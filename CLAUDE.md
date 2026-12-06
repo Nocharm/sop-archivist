@@ -2,11 +2,11 @@
 
 ## Project
 
-**SOP Archivist — SOP Restructuring T/F가 쓰는 사내 AI 에이전트 웹 서비스** (FastAPI + Next.js, 사내 서버에 docker compose로 배포). 옛 SOP 묶음을 새 SOP·WI 구조로 다시 짜는 일(문서 쪼개기 → 배정·고쳐 쓰기 → 결과물 A·B·C·Excel → 검토)을 돕는다. **제품 명세: [`docs/superpowers/specs/2026-11-05-sop-restructuring-e2e-design.md`](docs/superpowers/specs/2026-11-05-sop-restructuring-e2e-design.md)**(판단 기준 `docs/domain/`), 기반 명세 `docs/superpowers/specs/2026-11-04-sop-archivist-baseline-design.md`, 프런트와 맞춘 API 계약은 `docs/architecture/api-contract.md`, 프런트 디자인 기초 `frontend/docs/design/2026-11-07-frontend-design-foundations.md`.
+**SOP Archivist — SOP Restructuring T/F가 쓰는 사내 웹 서비스** (FastAPI + Next.js, 사내 서버에 docker compose로 배포). 옛 SOP(As-is)가 새 SOP·WI(To-be)의 어느 섹션으로 갔는지 정리해 첨부 Excel을 낸다: As-is 문서를 줄로 쪼개 번호 묶음으로 묶기 → 사람이 묶음마다 To-be 섹션 고르기(앱은 추천으로 거든다) → 결과 Excel(첫 시트 9열, 한 언어). **제품 명세: [`docs/superpowers/specs/2026-12-03-sop-mapping-v2-design.md`](docs/superpowers/specs/2026-12-03-sop-mapping-v2-design.md)**, 진행 장부는 두지 않는다(끝난 설계 · 계획의 결정은 제품 명세 §2.3으로 옮겼다), 프런트와 맞춘 API 계약은 `docs/architecture/api-contract.md`, 프런트 디자인 기초 `frontend/docs/design/2026-11-07-frontend-design-foundations.md`. 옛 명세 둘(`2026-11-05-…-e2e-design.md` · `2026-11-04-…-baseline-design.md`)은 v1 기준이다 — 인증 · 권한 · 디렉터리 · 배포는 기반 명세가 지금도 맞다.
 
-> 상태: **v1.6.50 — 정식 업데이트 준비 2026-11-27**(다음 `dev` 번호는 1.7.0부터. 운영 배포는 사용자가 GitLab 파이프라인으로 올린 뒤 `CHANGELOG.md`에 날짜를 적는다. 직전 운영 배포는 v1.5.0, 2026-11-23 무렵. 운영 :7777, 개발 스택 :4444). 기능 이력은 `CHANGELOG.md`, 지금 진행은 `PROGRESS.md`. **2026-11-20부터 실사용자가 운영에 접속해 실제 데이터가 쌓인다** — 운영 DB는 지울 수 없는 자료다: Alembic 리비전이 기존 행을 지우거나 바꾸면 사용자 승인을 받고 CHANGELOG 배포 메모에 굵게 적으며, 배포 전 백업(`docs/deploy/backup.md`)을 확인한다. AI 층은 합성 SOP·가짜 AI로만 검증했고 유사도 임계값은 합성 자료로 잡은 값이다(실제 자료로 다시 정한다).
-> **DB**: 로컬은 sqlite 파일(연결마다 `PRAGMA foreign_keys=ON`), 서버는 postgres. 스키마는 **Alembic**(backend 기동 때 head까지 자동 적용).
-> **원칙**: AI는 제안만 하고 사람이 줄마다 확정한다 — AI가 꺼지거나 실패해도 사람 경로는 돈다. AI는 사내 모델로만 부른다(외부 모델·MCP 금지) — 직원 실명·로그인 ID는 그 기능에 필요할 때 실어도 된다(사용자 결정 2026-11-26, 전에는 실명 금지). 공개 저장소라 실서버 IP·사내 호스트명·시크릿은 추적 파일에 넣지 않는다(`<server-ip>` 등).
+> 상태: **v2 첫 정식 업데이트 v2.0.68 준비(2026-12-06, 태그 `v2.0.68`)** — 문장마다 잇고 서비스 안에서 검토하던 옛 앱(v1)은 태그 `v1-final`에 남기고(`git show v1-final:<경로>`), 같은 저장소 · 같은 배포 자리에서 앱 코드를 새로 짠다. 모음 `feat/v2`를 `dev`에 합치는 푸시가 2.0.0이고 그 뒤로 PATCH를 올린다. 운영(:7777)은 v1.5.0(2026-11-23 무렵)이고 v2.0.68 운영 배포(DB 비우기 포함)는 사용자가 GitLab에서 한다. 기능 이력은 `CHANGELOG.md`, 지금 진행은 `PROGRESS.md`. **운영 DB는 v2 첫 배포 때 사용자 결정(2026-12-03)으로 한 번 비운 뒤부터 다시 지울 수 없는 자료다**(개발 스택 :4444도 v2를 올리기 전에 한 번 비운다 — `docs/deploy/v2-reset.md`, 비우지 않은 옛 DB에서는 backend가 기동을 거절한다). 그 뒤로는 Alembic 리비전이 기존 행을 지우거나 바꾸면 사용자 승인을 받고 CHANGELOG 배포 메모에 굵게 적으며, 배포 전 백업(`docs/deploy/backup.md`)을 확인한다. 추천과 AI 순위는 합성 자료와 실사례 자료로 검증한다.
+> **DB**: 로컬은 sqlite 파일(연결마다 `PRAGMA foreign_keys=ON`), 서버는 postgres. 스키마는 **Alembic**(backend 기동 때 head까지 자동 적용, v2 기준선 `0001`).
+> **원칙**: 정하는 것은 사람이다 — 매핑에는 사람의 저장만 남고, 추천 · AI 순위 · "바뀌지 않음" 판정은 읽을 때 계산하거나 제안으로만 둔다. AI나 임베딩이 꺼져도 모든 화면과 Excel이 돈다. 서비스 안 검토 · 승인은 없다. AI는 사내 모델로만 부른다(외부 모델·MCP 금지) — 직원 실명·로그인 ID는 그 기능에 필요할 때 실어도 된다(사용자 결정 2026-11-26, 전에는 실명 금지). 공개 저장소라 실서버 IP·사내 호스트명·시크릿은 추적 파일에 넣지 않는다(`<server-ip>` 등). **실사례 문서(인계 `02-real-cases` · 실사례 docx · 정답표 · 템플릿)는 진짜 정보를 가린 자료라 다른 문서와 똑같이 쓴다** — 저장소 · 시험 · 커밋 · 아티팩트 · 개발 스택 어디든 (사용자 결정 2026-12-04).
 
 ## Commands
 
@@ -16,7 +16,8 @@
 # backend/ — 배포 런타임과 같은 Python 3.11 venv
 python3.11 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m scripts.reset_db        # 로컬 데모 DB(backend/dev.db). 서버 실행 금지
-.venv/bin/python -m scripts.seed_sop_demo   # 합성 SOP 묶음 4개 + 지도용 2개 + 목차 1개(로컬 전용, AUTH_MODE=dev). 극단 자료는 seed_sop_worst
+.venv/bin/python -m scripts.seed_v2_demo   # 합성 묶음 둘(ko · en, owner qa.member에게 bundle.create 부여). 로컬 전용(AUTH_MODE=dev)
+.venv/bin/python -m scripts.seed_v2_showcase   # 시연 묶음 하나(Batch · 찾기 · 트리 깊이 · To-be 구조 고침, 끝에 장면별 숫자). 로컬 전용
 AUTH_MODE=dev DEV_ENFORCE_PERMISSIONS=true APP_SYSADMINS=dev.admin .venv/bin/uvicorn app.main:app --reload --port 8777
 .venv/bin/python -m pytest tests/ -q -n auto   # 작업자마다 DB 파일이 따로. 한 파일만 볼 때는 -n 없이, 고친 뒤 다시 볼 때는 --lf(지난번 실패만) — 전체는 커밋 전에 한 번
 .venv/bin/ruff check app/ tests/
@@ -25,11 +26,12 @@ AUTH_MODE=dev DEV_ENFORCE_PERMISSIONS=true APP_SYSADMINS=dev.admin .venv/bin/uvi
 npm install && npm run dev                  # :3777, /api는 BACKEND_URL(기본 :8777)로 프록시
 npm run build                               # 경고 0이어야 한다. next dev를 먼저 내린다
 npm run lint && npx tsc --noEmit -p tsconfig.json && npx vitest run   # 커밋 전 필수
-# 브라우저 검증(npm i --no-save playwright-core, 시스템 Chrome): scripts/pw-smoke-sop.mjs · pw-layout-audit.mjs(DS=worst) · pw-overlap-audit.mjs · pw-contrast-audit.mjs · pw-manual-shots.mjs
-# 평소(변경마다)는 고친 화면의 스모크만: QUIET=1 ONLY="assign:" node scripts/pw-smoke-sop.mjs  (전체 스모크는 FULL=1 — 감사 넷과 함께 dev→main 전, 또는 공용 부품·API 층을 고쳤을 때만, 사용자 결정 2026-11-16. ONLY도 FULL도 없으면 실행기가 멈춘다)
+# 브라우저 검증(npm i --no-save playwright-core, 시스템 Chrome): scripts/pw-smoke-sop.mjs · pw-smoke-baseline.mjs · pw-layout-audit.mjs · pw-overlap-audit.mjs · pw-contrast-audit.mjs · pw-manual-shots.mjs
+# 평소(변경마다)는 고친 화면의 스모크만: QUIET=1 ONLY="bundles:" node scripts/pw-smoke-sop.mjs  (전체 스모크는 FULL=1 — 감사 넷과 함께 dev→main 전, 또는 공용 부품·API 층을 고쳤을 때만, 사용자 결정 2026-11-16. ONLY도 FULL도 없으면 실행기가 멈춘다)
 # 스모크가 실패하면 고친 뒤 화면 전체가 아니라 실패한 단계만: scripts/dev-worktree.sh reset → QUIET=1 ONLY_FAILED=1 node scripts/pw-smoke-sop.mjs  (실패 단계 이름은 .dev/smoke-failed.txt)
 scripts/dev-worktree.sh new <branch>        # 맥: 워크트리 + node_modules + 시드 스냅숏. 워크트리 안에서 up [포트] · reset(스모크 전 DB를 시드로) · down
-node frontend/scripts/fake-ai-server.mjs    # 가짜 AI :9999(저장소 루트에서, FAKE_AI_SPLIT=1이면 나눔). 배선 확인용, 정확도 근거 아님
+node frontend/scripts/fake-ai-server.mjs    # 가짜 AI :9999(저장소 루트에서). 배선 확인용, 정확도 근거 아님
+(cd backend && .venv/bin/python -m scripts.claude_ai_proxy)   # 로컬 Claude 중계 :9998(합성 자료만, 외부 API로 나감 — 키 ANTHROPIC_API_KEY). 답 품질 확인용
 # dev 인증 = localStorage `sopa.devUser` / 헤더 `X-Dev-User`. 권한 차등은 DEV_ENFORCE_PERMISSIONS=true(dev.admin이 sysadmin)
 ```
 
@@ -47,20 +49,21 @@ node frontend/scripts/fake-ai-server.mjs    # 가짜 AI :9999(저장소 루트�
 
 ## 신뢰 기반 — 교정은 검사로
 
-같은 화면의 fix가 되풀이되지 않게 세운 검사: `frontend/src/source-rules.test.ts`·`effect-baseline.json`, `backend/tests/test_invariants.py`, `rule-cases.json` 대조, 편집 hook `.claude/hooks/lint-edited.sh`, 기능 맵 `docs/qa/feature-map.md`(사용자 결정 2026-11-19).
+같은 화면의 fix가 되풀이되지 않게 세운 검사: `frontend/src/source-rules.test.ts`·`frontend/effect-baseline.json`, `backend/tests/test_invariants.py`, `rule-cases.json` 대조(화면이 사본을 둔 규칙만 — 지금은 같은 글 정규화 하나), 편집 hook `.claude/hooks/lint-edited.sh`, 기능 맵 `docs/qa/feature-map.md`(사용자 결정 2026-11-19).
 
+- **판정은 한 곳에** — 묶음 열쇠 · 섹션 · Step No. 꼴 · 같은 글 · 물려받기 · 바뀌지 않음 같은 판정은 서버 함수 하나만 두고, 화면은 서버가 계산해 보낸 값을 그린다(사본을 두지 않는다. 제품 명세 §3 G15).
 - **같은 교정이나 같은 종류의 fix가 두 번째면 `/harden`** — 설계로 못 하게 → lint·타입·소스 검사 → 실행 검증 → 그래도 안 될 때만 산문 한 줄(왜 검사로 못 하는지와 함께). lint·시험 메시지에는 고치는 방법까지 적는다.
 - **스모크 기대값을 낮추거나 단계를 빼서 통과시키지 않는다** — 필요하면 사용자 승인을 받고 커밋 메시지에 사유를 적는다.
 
 ## Architecture
 
-모노레포, docker compose 프로젝트 `sop-archivist`의 서비스 5개를 nginx 뒤에 둔다: **proxy** nginx 1.27(`/api` → backend, 나머지 → frontend, 노출 `APP_PORT`. X-Frame-Options·frame-ancestors를 붙이지 않는다 — Keycloak silent 갱신이 `/login`을 iframe으로 부른다) · **frontend** Next.js 16 · React 19 · Tailwind 4 · `oidc-client-ts`(UI 영어 기본 + 한국어, 라이트·다크) · **backend** Python 3.11 · FastAPI · SQLAlchemy(async) · Alembic · Pydantic · **db** PostgreSQL 16(`dbv-shared` 별칭 `sop-archivist-db`, db-viewer 읽기 전용) · **db-backup** 일간 04:00 KST `pg_dump -Fc` 14일 보존(`docs/deploy/backup.md`).
+모노레포, docker compose 프로젝트 `sop-archivist`의 서비스 5개를 nginx 뒤에 둔다: **proxy** nginx 1.27(`/api` → backend, 나머지 → frontend, 노출 `APP_PORT`, JSON · CSS · JS 응답은 gzip. X-Frame-Options·frame-ancestors를 붙이지 않는다 — Keycloak silent 갱신이 `/login`을 iframe으로 부른다) · **frontend** Next.js 16 · React 19 · Tailwind 4 · `oidc-client-ts`(UI 영어 기본 + 한국어, 라이트·다크) · **backend** Python 3.11 · FastAPI · SQLAlchemy(async) · Alembic · Pydantic · **db** PostgreSQL 16(`dbv-shared` 별칭 `sop-archivist-db`, db-viewer 읽기 전용) · **db-backup** 일간 04:00 KST `pg_dump -Fc` 14일 보존(`docs/deploy/backup.md`).
 
 **경계:** 브라우저 → `:7777` nginx → (Next.js | FastAPI) → PostgreSQL. 로컬은 Next rewrites가 `/api`를 `BACKEND_URL`로 넘긴다. 입력 검증은 backend API 경계. 인증은 Keycloak realm `ai-portal`의 public 클라이언트 `sop-archivist-frontend`, 주소는 `.env`(`docs/deploy/setup-once.md` A5).
 
-**디렉터리:** `backend/`(앱·Alembic·시드 `scripts/`·tests) · `frontend/`(src/app·components·lib, `scripts/` 스모크·가짜 AI) · `nginx/` · `scripts/db-backup.sh` · `ci/`(`deploy.sh`·`test-deploy.sh`, `.gitlab-ci.yml`이 부름) · `docs/`(인덱스 `docs/README.md`).
+**디렉터리:** `backend/`(앱·Alembic·시드 `scripts/`·tests) · `frontend/`(src/app·components·lib, `scripts/` 스모크·감사·가짜 AI) · `nginx/` · `scripts/db-backup.sh` · `ci/`(`deploy.sh`·`test-deploy.sh`, `.gitlab-ci.yml`이 부름) · `docs/`(인덱스 `docs/README.md`).
 
-**세부 구조는 폴더별 CLAUDE.md에** — 그 폴더의 파일을 읽을 때 함께 실리고, 실리지 않은 채 그 폴더를 고치게 되면 먼저 직접 읽는다. 폴더 CLAUDE.md는 모듈마다 한두 줄과 불변식만 싣고, 줄 끝 `→ N`이 가리키는 긴 설명은 `docs/architecture/backend.md`·`frontend.md`의 N절에 있다(구조를 바꾸면 둘 다 같은 커밋에서). [`backend/CLAUDE.md`](backend/CLAUDE.md)(핵심 모듈·AI 제안 층 불변식·SOP 규칙 이중 사용 지점, Python·설정 규칙을 불러옴) · [`frontend/CLAUDE.md`](frontend/CLAUDE.md)(핵심 구조·공통 부품·사용 설명서, TypeScript·식별자 규칙을 불러옴).
+**세부 구조는 폴더별 CLAUDE.md에** — 그 폴더의 파일을 읽을 때 함께 실리고, 실리지 않은 채 그 폴더를 고치게 되면 먼저 직접 읽는다. 폴더 CLAUDE.md는 모듈마다 한두 줄과 불변식만 싣고, 줄 끝 `→ N`이 가리키는 긴 설명은 `docs/architecture/backend.md`·`frontend.md`의 N절에 있다(구조를 바꾸면 둘 다 같은 커밋에서). [`backend/CLAUDE.md`](backend/CLAUDE.md)(핵심 모듈·AI 층 불변식·한 곳에만 두는 판정, Python·설정 규칙을 불러옴) · [`frontend/CLAUDE.md`](frontend/CLAUDE.md)(핵심 구조·공통 부품·사용 설명서, TypeScript·식별자 규칙을 불러옴).
 
 ## 체크리스트 — 같이 움직여야 하는 곳
 
@@ -68,7 +71,7 @@ node frontend/scripts/fake-ai-server.mjs    # 가짜 AI :9999(저장소 루트�
 
 - **새 권한(permission) — 3곳을 한 커밋에서:** backend `app/access/catalog.py` `PERMISSIONS` ↔ frontend `src/lib/access.ts` `PERMISSIONS`(같은 값·순서) ↔ i18n `permission.<key>`(en·ko). 키가 `permission.`으로 시작하면 메시지 키는 `permission.permission.manage`. 라우트는 `Depends(require_permission("<key>"))`(모르는 키는 import 때 `ValueError`). 카탈로그에서 뺀 키는 저장된 역할·부여에서 조용히 버려진다.
 - **새 env — 3곳:** `app/settings.py` · `.env.example` · `docker-compose.yml` backend `environment:`(`VAR: ${VAR:-}`). backend에 `env_file`이 없어 compose에 빠지면 서버에서만 조용히 기본값이다. 빈 문자열이 기동을 죽이는 int/bool은 Settings 기본값과 같은 폴백. 시크릿 값은 어디에도 쓰지 않는다.
-- **새 업무 규칙 거절 코드(`raise_rule`) = 프런트 문구:** 화면에서 닿는 코드면 `rule.<code>` en·ko(세부 사유는 `rule.<code>.<reason>`). 없으면 상태 코드 문구로 떨어진다.
+- **새 업무 규칙 거절 코드(`raise_rule`) = 프런트 문구:** `rule.<code>` en·ko를 같은 커밋에서(세부 사유는 `rule.<code>.<reason>`). 없으면 상태 코드 문구로 떨어진다 — backend `tests/test_invariants.py`가 코드마다 두 언어 문구가 있는지 본다.
 - **화면·동작·라벨을 바꾸면 사용 설명서(`frontend/public/manual/user-manual.md`)의 글도 같은 커밋에서** — backend만 고쳐 동작이 달라질 때도. 그림은 정식 업데이트 준비 때 바뀐 장면만(세부 `frontend/CLAUDE.md`, 설명서 버전 `docs/deploy/release.md`).
 
 ## Operations / Deployment
@@ -80,18 +83,19 @@ node frontend/scripts/fake-ai-server.mjs    # 가짜 AI :9999(저장소 루트�
 | **배포는 사내 GitLab 파이프라인만**(사용자 결정 2026-11-09) | 서버에서 직접 compose 하지 않는다. `.gitlab-ci.yml`(test 자동, `deploy-dev` dev push마다 자동·테스트를 기다리지 않음, `deploy-production` main 수동 ▶) → 배포 러너가 `ci/deploy.sh`로 `compose up -d --build`. `.env`는 서버 배포 폴더에만(가드 `AUTH_MODE=keycloak`·`BACKUP_DIR`, 스택마다 포트·별칭 대조). docker 호출은 빈 환경(`env -i`). `set -x`·`.env`/`compose config` 출력·`down`·`prune`·`--remove-orphans` 금지. 절차·복구 `docs/deploy/gitlab-runner.md` |
 | 서버 71번, bpm 옆 | 별도 compose 스택·postgres. 포트 운영 **7777**·개발 **4444**(9900·9901·9910은 bpm). 개발 스택은 프로젝트 `sop-archivist-dev`, DB·배포 폴더·별칭이 따로, 백업 사이드카 없음 |
 | 서버는 Docker Hub 차단 | 베이스 이미지는 bpm과 **같은 태그만**(`python:3.11-slim`·`node:24.22.1-alpine`·`nginx:1.27-alpine`·`postgres:16-alpine`), 바꾸면 amd64 tar 반입. Dockerfile에 `# syntax=` 금지. Docker 규칙 `rules/backend/docker.md`(Dockerfile·compose를 고치기 전에 읽는다) |
-| 서버 빌드 때 외부 다운로드 금지(PyPI·npm만) | 글꼴은 저장소에(backend `app/sop/assets/fonts/`, frontend `src/app/fonts/` `next/font/local`). 새 backend 의존성은 Python 3.11 linux x86_64 휠 확인 후. `numpy`는 `onnxruntime`이 들여오는 버전에 고정 |
+| 서버 빌드 때 외부 다운로드 금지(PyPI·npm만) | 글꼴은 저장소에(frontend `src/app/fonts/` `next/font/local`). 새 backend 의존성은 Python 3.11 linux x86_64 휠 확인 후. `numpy`는 `onnxruntime`이 들여오는 버전에 고정 |
 | 배포 런타임 Python 3.11 | `backend/ruff.toml` `target-version = "py311"`(로컬 3.12 문법 사고, bpm) |
 | backend에 `env_file` 없음 | 모든 backend env를 compose `environment:`에 매핑(위 체크리스트) |
 | 서버는 평문 HTTP 원격 IP | `crypto.randomUUID`·`crypto.subtle`·Clipboard 불가 → `genId`·`copyText` 폴백. Keycloak PKCE는 선택(앱이 `crypto.subtle`이 있을 때만 켠다). 검증은 localhost가 아닌 LAN IP로 |
 | 로그인 콜백 `<origin>/login` | Keycloak Valid redirect·post logout URIs `http://<server-ip>:7777/*`, Web origins `http://<server-ip>:7777` — 포트·도메인마다 등록 |
-| 운영 DB에 dev 모드 금지(헤더를 믿고 가짜 직원·부서를 DB에 넣어 keycloak으로 바꿔도 남는다) | 운영 `.env` `AUTH_MODE=keycloak`(배포 스크립트가 거절). 개발 스택만 dev + `DEV_ENFORCE_PERMISSIONS=true`(실제 SOP 원문을 올리지 않는다). `scripts.reset_db`도 서버 금지(`docs/deploy/setup-once.md` C절) |
-| Alembic, 단일 워커 | 기동 때 `upgrade head` — Dockerfile에 `--workers` 금지. 모델을 바꾸면 리비전 필수 |
+| 운영 DB에 dev 모드 금지(헤더를 믿고 가짜 직원·부서를 DB에 넣어 keycloak으로 바꿔도 남는다) | 운영 `.env` `AUTH_MODE=keycloak`(배포 스크립트가 거절). 개발 스택만 dev + `DEV_ENFORCE_PERMISSIONS=true`(사내 서버라 실제 문서를 올려도 된다 (사용자 결정 2026-12-04)). `scripts.reset_db` · `scripts.seed_v2_demo`도 서버 금지(`docs/deploy/setup-once.md` C절) |
+| 옛 v1 DB에는 v2가 뜨지 않는다 | backend가 기동 때 DB의 표를 보고 v1 스키마면 `old v1 schema found …` 한 줄을 남기고 멈춘다(자료는 그대로). 이 문구가 아닌 Alembic 오류(코드보다 앞선 v2 리비전 — 이미지를 되돌린 경우)에는 DB를 비우지 않는다. 사람이 한 번 비운 뒤 다시 올린다 — `docs/deploy/v2-reset.md`. `ci/deploy.sh`는 DB를 비우지 않는다 |
+| Alembic, 단일 워커 | 기동 때 `upgrade head` — Dockerfile에 `--workers` 금지. 모델을 바꾸면 리비전 필수(v2는 `0001` 기준선에 더하기만) |
 | backend 메모리 2G | 업로드 파싱 자식이 최악 문서에서 ~660MiB를 더 쓴다. `memory: 2G`·`MALLOC_ARENA_MAX`·`SOP_PARSE_MEMORY_MB`(2048)를 낮추지 않는다(자식 `RLIMIT_AS`는 `MALLOC_ARENA_MAX=2`와 함께일 때만 충분). 동시 파싱 최대 2(`docs/qa/2026-11-sop-parse-dependencies.md`) |
 | 백업은 root 전용 `0700` | 덤프에 직원 전 행·SOP 원문(대외비). 목록·복사·복원은 `sudo`. 오프서버 사본도 사적으로. db-viewer는 `dbviewer_ro`로만 — SOP 원문 표까지 조회 공개(사용자 결정), `login_records` 제외·`document_files` 미리보기 금지(`docs/deploy/db-viewer-readonly.md`) |
 | 줄바꿈 | `.gitattributes` `* text=auto eol=lf`(ps1/bat/cmd만 CRLF) |
 | 로컬 검증 PC는 Windows·Docker 없음, 맥은 3000/8000을 db-viewer가 점유 | 로컬 명령은 bash·PowerShell 병기(문서), 로컬 DB는 sqlite, dev 포트 frontend **3777**·backend **8777** |
-| 공개 저장소 `Nocharm/sop-archivist` | 실서버 IP·사내 호스트명은 플레이스홀더(회사명·사설 대역은 유지, bpm과 같음), 시크릿·`.env`·실제 SOP 원문은 추적 금지(테스트·데모 문서는 합성, 파일 이름 `SYNTHETIC_`) |
+| 공개 저장소 `Nocharm/sop-archivist` | 실서버 IP·사내 호스트명은 플레이스홀더(회사명·사설 대역은 유지, bpm과 같음), 시크릿·`.env`는 추적 금지. 시험·데모 문서는 합성(`SYNTHETIC_`)이든 가린 실사례든 된다 (사용자 결정 2026-12-04) |
 
 ## Lessons — 시행착오 방지
 

@@ -1,0 +1,105 @@
+// 묶음 API - 목록 · 만들기 · 개요 · 고치기 · 삭제 · 구성원(docs/architecture/api-contract.md "묶음"). 쓰기는 읽은 revision을 싣고, 어긋나면 409 revision_conflict.
+
+import { apiFetch } from "./api";
+
+export const OUTPUT_LANGS = ["ko", "en"] as const;
+/** 묶음을 만들 때 한 번 고르는 출력 언어 - 화면과 Excel이 이 한 세트만 보인다(만든 뒤 바꾸지 못한다) */
+export type OutputLang = (typeof OUTPUT_LANGS)[number];
+
+export const MEMBER_ROLES = ["owner", "editor"] as const;
+export type MemberRole = (typeof MEMBER_ROLES)[number];
+
+/** 입력 상한 - backend routers/bundles.py의 BundleTitle · Justification과 같다 */
+export const BUNDLE_TITLE_MAX = 200;
+export const JUSTIFICATION_MAX = 2000;
+
+export interface BundleProgress {
+  /** As-is 번호 묶음 수 */
+  groups: number;
+  /** 그 가운데 To-be가 정해진 수 */
+  assigned: number;
+}
+
+export interface BundleListItem {
+  id: number;
+  code: string;
+  title: string;
+  output_lang: OutputLang;
+  /** 구성원이 아닌 채 보는 묶음(bundle.admin)이면 null */
+  my_role: MemberRole | null;
+  n_asis_docs: number;
+  n_tobe_docs: number;
+  progress: BundleProgress;
+  updated_at: string;
+  /** owner 먼저 - Bundle 카드의 멤버 줄. 이름이 비면 login_id로 보인다 */
+  member_names: BundleMemberName[];
+}
+
+export interface BundleMemberName {
+  login_id: string;
+  name: string;
+  korean_name: string;
+}
+
+export interface BundleMember {
+  login_id: string;
+  role: MemberRole;
+  name: string;
+  korean_name: string;
+  /** 직원 목록에 없거나 퇴직자면 false - 묶음을 열지 못하는 구성원 */
+  active: boolean;
+}
+
+export interface Bundle extends BundleListItem {
+  default_justification: string;
+  members: BundleMember[];
+  revision: number;
+  /** owner이거나 bundle.admin — 구성원 창의 고치기를 연다(서버가 정한다) */
+  can_manage_members: boolean;
+  /** 삭제 라우트와 같은 판정(owner · bundle.admin) - 묶음 지우기를 연다 */
+  can_delete: boolean;
+  /** 지울 때 함께 사라지는 문서 · 매핑 수(서버가 센다) */
+  n_documents: number;
+  n_mappings: number;
+}
+
+export interface BundleCreateInput {
+  title: string;
+  output_lang: OutputLang;
+  default_justification: string;
+}
+
+export interface BundleUpdateInput {
+  revision: number;
+  title?: string;
+  default_justification?: string;
+}
+
+export function listBundles(): Promise<BundleListItem[]> {
+  return apiFetch<BundleListItem[]>("/bundles");
+}
+
+export function createBundle(body: BundleCreateInput): Promise<Bundle> {
+  return apiFetch<Bundle>("/bundles", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function getBundle(bundleId: number): Promise<Bundle> {
+  return apiFetch<Bundle>(`/bundles/${bundleId}`);
+}
+
+export function updateBundle(bundleId: number, body: BundleUpdateInput): Promise<Bundle> {
+  return apiFetch<Bundle>(`/bundles/${bundleId}`, { method: "PATCH", body: JSON.stringify(body) });
+}
+
+export function deleteBundle(bundleId: number, revision: number): Promise<void> {
+  return apiFetch<void>(`/bundles/${bundleId}?revision=${revision}`, { method: "DELETE" });
+}
+
+/** 구성원을 더하거나, 이미 있으면 역할을 바꾼다 */
+export function putBundleMember(bundleId: number, body: { revision: number; login_id: string; role: MemberRole }): Promise<Bundle> {
+  return apiFetch<Bundle>(`/bundles/${bundleId}/members`, { method: "POST", body: JSON.stringify(body) });
+}
+
+export function removeBundleMember(bundleId: number, loginId: string, revision: number): Promise<Bundle> {
+  return apiFetch<Bundle>(`/bundles/${bundleId}/members/${encodeURIComponent(loginId)}?revision=${revision}`, { method: "DELETE" });
+}

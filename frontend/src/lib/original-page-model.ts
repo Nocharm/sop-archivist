@@ -1,5 +1,5 @@
-// 원본 보기의 쪽 나누기 셈과 따라가기 판정 - DOM 없이 잰 값만 받는다(옮기기는 components/assign/original-render.ts).
-// 설계 2026-11-27-original-view(docs/architecture/decisions.md) §5.3·§5.4 (D7·D8)
+// 원본 보기의 쪽 나누기 셈과 따라가기 판정 - DOM 없이 잰 값만 받는다(옮기기는 components/original/original-render.ts).
+// 설계 v1 2026-11-27-original-view(`git show v1-final:docs/architecture/decisions.md`) §5.3·§5.4 (D7·D8)
 
 import type { PlaceMark } from "./original-place-model";
 
@@ -91,17 +91,53 @@ export function readFollowMotion(input: {
   return distance <= SMOOTH_SCREENS * viewHeight ? "smooth" : "fade";
 }
 
-/** 따라갈 Unit과 그 표지들 - 그린 문서가 지금 문서가 아니면 null(낡은 그리기를 쓰지 않는다), 고른 것 중 표지가 있는 첫 Unit */
+/** 따라갈 표지 - marks는 진하게 칠한다. soft(옅게 칠함)와 lead(굴려 갈 자리)는 leadId를 준 따라가기(To-be 판)에만 있다 */
+export interface FollowTarget {
+  marks: readonly PlaceMark[];
+  soft?: readonly PlaceMark[];
+  lead?: readonly PlaceMark[];
+}
+
+/** 자리들의 표지를 차례대로(같은 문단은 한 번, seen을 함께 쓰면 앞에서 모은 문단도 건너뛴다). hasPlace = 표지가 하나라도 있었다 */
+function gatherMarks(ids: readonly number[], marks: ReadonlyMap<number, readonly PlaceMark[]>, seen: Set<string>): { found: PlaceMark[]; hasPlace: boolean } {
+  const found: PlaceMark[] = [];
+  let hasPlace = false;
+  for (const id of ids) {
+    for (const mark of marks.get(id) ?? []) {
+      hasPlace = true;
+      // 못 찾은 표지("")도 하나는 남긴다 - 모두 못 찾았을 때 "자리를 못 찾았어요"를 알린다
+      if (seen.has(mark.id)) continue;
+      seen.add(mark.id);
+      found.push(mark);
+    }
+  }
+  return { found, hasPlace };
+}
+
+/**
+ * 따라갈 표지들 - 고른 줄들의 표지를 고른 차례대로 모은다(같은 문단은 한 번). 원본은 첫 표지로 가고 모두 칠한다.
+ * 그린 문서가 지금 문서가 아니면 null(낡은 그리기를 쓰지 않는다), 고른 줄 가운데 이 원본에 자리가 있는 줄이 없어도 null.
+ * leadId를 주면(To-be 판 - 보낸 곳 진하게 · 가리킨 추천 옅게, 굴려 갈 마디는 따로) softIds를 옅은 칠로 모으고 lead에 그 자리의 표지를 둔다 -
+ * 이때는 자리가 없어도 null이 아니다(lead가 비면 "원본에서 못 찾음"을 알린다)
+ */
 export function pickFollowTarget(input: {
   renderedDocId: number | null;
   docId: number;
-  pickedUnitIds: readonly number[];
+  pickedIds: readonly number[];
   marks: ReadonlyMap<number, readonly PlaceMark[]>;
-}): { unitId: number; marks: readonly PlaceMark[] } | null {
+  softIds?: readonly number[];
+  leadId?: number;
+}): FollowTarget | null {
   if (input.renderedDocId !== input.docId) return null;
-  for (const unitId of input.pickedUnitIds) {
-    const marks = input.marks.get(unitId);
-    if (marks !== undefined && marks.length > 0) return { unitId, marks };
-  }
-  return null;
+  const seen = new Set<string>();
+  const strong = gatherMarks(input.pickedIds, input.marks, seen);
+  if (input.leadId === undefined) return strong.hasPlace ? { marks: strong.found } : null;
+  const soft = gatherMarks(input.softIds ?? [], input.marks, seen).found;
+  const lead = gatherMarks([input.leadId], input.marks, new Set()).found;
+  return { marks: strong.found, soft, lead };
+}
+
+/** 원본에서 갈 자리를 못 찾았나 - 굴려 갈 표지(lead, 없으면 칠할 표지)가 모두 못 찾은 것("")이거나 하나도 없다 */
+export function isFollowMissed(target: FollowTarget | null): boolean {
+  return target !== null && (target.lead ?? target.marks).every((mark) => mark.id === "");
 }

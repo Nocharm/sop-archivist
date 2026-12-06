@@ -1,0 +1,96 @@
+// 결과 Excel의 API - 미리보기(남은 일 목록 + 시트 셋)와 .xlsx 받기(docs/architecture/api-contract.md 6절).
+// 행 · 흐린 칸 · 남은 일 수는 서버가 지어 보낸다 - 화면은 그 값을 그리고 다시 짓지 않는다.
+
+import { apiFetch, apiFetchBlobWithName } from "./api";
+
+/** 화면 빌드의 앱 버전 - backend는 버전을 모르므로 화면이 실어 Info 시트에 적게 한다(상단 바와 같은 값) */
+const APP_VERSION = process.env.APP_VERSION ?? "";
+
+/** 남은 일 항목에 든 번호 묶음 하나 - 서버가 Excel 차례(position)로 보낸다(묶음 단위 항목만) */
+export interface UnresolvedGroup {
+  group_id: number;
+  position: number;
+  key: string;
+  doc_no: string;
+  title: string;
+}
+
+export interface UnresolvedItem {
+  /** 문구 열쇠 export.unresolved.<key> */
+  key: string;
+  count: number;
+  /** 그 자리로 가는 앱 안 주소(Go) - 갈 곳이 없으면 null */
+  href: string | null;
+  /** 알림만 - 남은 일 수에 들지 않는다 */
+  notice: boolean;
+  /** 묶음 단위 항목(미배정 · 일부 · 번호 튐 · 사유 없음)의 묶음들 - 앞 200개까지, 다른 항목은 빈 목록 */
+  groups: UnresolvedGroup[];
+  /** 묶음이 더 있는데 서버가 상한(앞 200개)에서 잘랐다 - 화면은 이 값만 본다 */
+  groups_truncated: boolean;
+}
+
+export interface PreviewRowMeta {
+  group_id: number;
+  mapping_id: number | null;
+  /** 같은 묶음의 윗행과 같은 칸(cells 자리 0부터) - 흐리게 그린다 */
+  shared_cols: number[];
+}
+
+/** Change summary 조각(서버가 계산) - same 그대로 · del 빨강 취소선 · add 초록 */
+export interface ChangeSegment {
+  kind: "same" | "del" | "add";
+  text: string;
+}
+
+export interface PreviewRow {
+  cells: string[];
+  meta: PreviewRowMeta | null;
+  /** 서식 있는 칸 - 칸 자리(cells 0부터, JSON 열쇠는 글) → 조각. 그 칸의 cells 글은 조각 글을 이은 것 */
+  segments?: Record<string, ChangeSegment[]>;
+}
+
+export interface PreviewBand {
+  label: string;
+  span: number;
+  tone: "asis" | "tobe" | "decision" | "tracking";
+}
+
+export interface PreviewSheet {
+  name: string;
+  headers: string[];
+  /** 머리 줄 없이 앞 500행 */
+  rows: PreviewRow[];
+  /** 파일의 자료 행 수 */
+  total: number;
+  /** 열 비율 */
+  widths: number[];
+  bands: PreviewBand[];
+  column_keys: string[] | null;
+}
+
+export interface ExportPreview {
+  file_name: string;
+  /** 남은 일 수(알림 항목 제외) */
+  remaining: number;
+  unresolved: UnresolvedItem[];
+  sheets: PreviewSheet[];
+}
+
+function buildVersionQuery(extra: Record<string, string> = {}): string {
+  const params = new URLSearchParams(extra);
+  if (APP_VERSION) params.set("app_version", APP_VERSION);
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
+
+/** 미리보기 - aroundGroup(배정 화면 바닥 시트)이면 시트마다 그 As-is 묶음의 첫 행을 가운데로 한 500행 창, 없으면 앞 500행(6절) */
+export function getExportPreview(bundleId: number, signal?: AbortSignal, aroundGroup?: number): Promise<ExportPreview> {
+  const extra: Record<string, string> = aroundGroup === undefined ? {} : { around_group: String(aroundGroup) };
+  return apiFetch<ExportPreview>(`/bundles/${bundleId}/export/preview${buildVersionQuery(extra)}`, { signal });
+}
+
+/** 결과 Excel을 받는다 - 이름은 서버가 지은 것(묶음 코드 · Restructuring · KST 시각), 헤더가 없으면 fallbackName */
+export async function downloadExport(bundleId: number, fallbackName: string): Promise<{ blob: Blob; fileName: string }> {
+  const { blob, fileName } = await apiFetchBlobWithName(`/bundles/${bundleId}/export.xlsx${buildVersionQuery()}`);
+  return { blob, fileName: fileName ?? fallbackName };
+}

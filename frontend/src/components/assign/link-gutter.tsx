@@ -1,0 +1,61 @@
+// 두 Tree 사이의 선 띠(배치 B의 38px · 좁은 모드 26px 칸) - 커서 묶음 → 저장된 곳 실선 · → Enter를 누르면 보낼 곳 흐르는 점선(사용자 요청 2026-12-06) · → 추천 옅은 점선,
+// 마우스를 올린 묶음 → 그 곳 회색 점선(D13 · P2).
+// 묶음 안 줄 하나만 따로 보낸 섹션의 선은 그 줄에서 나간다(P8 - 내용을 접으면 묶음 줄에서, lib/link-lines.ts listSentOrigins). 하위 항목에 닿는 선은 다른 톤(P5), ↑ · ↓도 그쪽에 보낸 곳이 있으면 진하고 추천만이면 낮은 톤(lib/link-lines.ts readLinkTone · readAnchorDepth).
+// 마우스를 올린 묶음은 호버 연결(lib/use-hover-links.ts)이 정한 것 하나를 받는다 - 짚기와 회색 점선이 한 길이다.
+// To-be가 찾기로 걸러 보이는 동안은 찾기에 걸린 섹션으로 가는 선만 긋는다(사용자 요청 2026-12-06 - 걸리지 않은 섹션의 선이 "⋯ n hidden"으로 가면 인식을 방해한다).
+// 두 끝이 화면 안일 때만 긋고, 화면 밖으로 간 To-be 끝은 ↑ n · ↓ n(누르면 To-be Tree가 그쪽으로 굴러감) - 선이 나가는 As-is 줄 바로 위 · 아래에 뜬다(사용자 요청 2026-12-06, lib/link-lines.ts placeLinkChips). SVG 하나 - 재고 쓰는 일은
+// lib/use-link-lines.ts, 무엇을 잇는지는 lib/link-lines.ts. 설계: docs/design/2026-12-05-v2-ui-base.html 3-0 "긴 To-be 문서".
+"use client";
+
+import { useRef, useState } from "react";
+
+import { Tooltip } from "@/components/ui/tooltip";
+import { useI18n } from "@/lib/i18n";
+import type { LinkEnd, TobeLinkView } from "@/lib/link-lines";
+import { scrollTobeTo, useFollowScroll, useLinkLines } from "@/lib/use-link-lines";
+
+interface LinkGutterProps {
+  view: TobeLinkView;
+  /** 마우스를 올린 묶음의 선(회색 점선) - lib/link-lines.ts listHoverEnds */
+  readHoverEnds: (groupId: number | null) => LinkEnd[];
+  /** 0.12초 머문 As-is 묶음(호버 연결의 hoverGroupId) - 그 묶음의 회색 점선 */
+  hoverGroupId?: number | null;
+  /** 사람이 가리킨 추천 섹션(D20) - 그 굴림이 따라 굴리기보다 먼저다 */
+  humanPointedId?: number | null;
+  /** To-be가 찾기로 걸러 보이는 동안 찾기에 걸린 섹션 - 그 마디로 가는 선만 긋는다(사용자 요청 2026-12-06, lib/link-lines.ts planLinkPaint). 아니면 null */
+  found?: ReadonlySet<number> | null;
+}
+
+export function LinkGutter({ view, readHoverEnds, hoverGroupId = null, humanPointedId = null, found = null }: LinkGutterProps) {
+  const { t } = useI18n();
+  const [gutter, setGutter] = useState<HTMLDivElement | null>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const hoverEnds = readHoverEnds(hoverGroupId);
+  const ends = hoverEnds.length === 0 ? view.ends : [...view.ends, ...hoverEnds];
+  const badges = useLinkLines(gutter, svgRef, ends, found);
+  useFollowScroll(gutter, view.cursorGroupId, view.follow, humanPointedId);
+
+  return (
+    <div ref={setGutter} className="asg-gut" data-testid="assign-links">
+      <svg ref={svgRef} className="asg-links" aria-hidden />
+      {badges.up > 0 && (
+        <span className="asg-gmore" style={{ top: badges.upY }} data-tone={badges.upTone ?? undefined}>
+          <Tooltip label={t("assign.links.moreAbove", { n: badges.up })}>
+            <button type="button" aria-label={t("assign.links.moreAbove", { n: badges.up })} data-testid="assign-links-up" data-count={badges.up} data-tone={badges.upTone ?? undefined} onClick={() => scrollTobeTo(gutter, badges.upKey, "jump")}>
+              ↑ {badges.up}
+            </button>
+          </Tooltip>
+        </span>
+      )}
+      {badges.down > 0 && (
+        <span className="asg-gmore" style={{ top: badges.downY }} data-tone={badges.downTone ?? undefined}>
+          <Tooltip label={t("assign.links.moreBelow", { n: badges.down })}>
+            <button type="button" aria-label={t("assign.links.moreBelow", { n: badges.down })} data-testid="assign-links-down" data-count={badges.down} data-tone={badges.downTone ?? undefined} onClick={() => scrollTobeTo(gutter, badges.downKey, "jump")}>
+              ↓ {badges.down}
+            </button>
+          </Tooltip>
+        </span>
+      )}
+    </div>
+  );
+}

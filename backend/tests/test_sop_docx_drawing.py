@@ -1,23 +1,16 @@
-"""도형 그림(업무흐름도) — 도형 캔버스·묶음을 그림 블록 하나로 읽고(도형 안 글은 문단이 아니라 그림 안 글), 보낼 때 PNG로 그린다."""
+"""도형 그림(업무흐름도) — 도형 캔버스·묶음을 그림 블록 하나로 읽는다(도형 안 글은 문단이 아니라 그림 안 글)."""
 
-from io import BytesIO
-from time import perf_counter
 
 import pytest
-from fastapi.testclient import TestClient
-from PIL import Image
 
-from app.sop.drawing_image import MAX_HEIGHT, MAX_WIDTH, render_drawing_png
 from app.sop.extract.docx_reader import read_docx
-from app.sop.extract.drawing import MAX_ITEMS, SIGNAL_DRAWING, list_drawing_texts
+from app.sop.extract.drawing import SIGNAL_DRAWING, list_drawing_texts
 from app.sop.extract.types import DRAWING_IMAGE_PART, ExtractResult
 from tests.docx_factory import (
-    FLOW_SHAPES, TINY_PNG, build_docx, make_canvas_run, make_drawing_run, make_flow_shape_xml, make_grid_table, make_textbox_run, p,
+    FLOW_SHAPES, TINY_PNG, build_docx, make_canvas_run, make_drawing_run, make_grid_table, make_textbox_run, p,
 )
-from tests.sop_helpers import AUTHOR, create_bundle, get_view, upload
 from tests.test_sop_docx_reader import LIMITS
 
-pytestmark = pytest.mark.usefixtures("clean_sop")
 
 FLOW_TEXTS = [text for *_, text in FLOW_SHAPES]
 
@@ -81,72 +74,3 @@ def test_canvas_without_shapes_is_not_a_drawing() -> None:
     result = _read(f"<w:p>{make_canvas_run('')}</w:p>")
 
     assert [(block.kind, block.image_part) for block in result.blocks] == [("figure", None)]
-
-
-def test_render_draws_a_png_and_unknown_shapes_as_boxes() -> None:
-    shapes = make_flow_shape_xml("cloudCallout", (0, 0, 1828800, 457200), "모르는 모양") + make_flow_shape_xml(
-        "bentConnector3", (0, 457200, 914400, 457200), connector=True
-    )
-    drawing = _figures(_read(f"<w:p>{make_canvas_run(shapes)}</w:p>"))[0].signals[SIGNAL_DRAWING]
-
-    image = Image.open(BytesIO(render_drawing_png(drawing)))
-
-    assert image.format == "PNG"
-    # 4.5인치(432px) 캔버스를 1.4배로 + 여백
-    assert image.size == (round(4114800 / 9525 * 1.4) + 16, round(3429000 / 9525 * 1.4) + 16)
-    # 모르는 모양도 테두리를 그린다 — 도형 왼쪽 위 모서리 근처에 잉크가 있다
-    assert image.convert("L").crop((8, 8, 20, 20)).getextrema()[0] < 128
-
-
-def test_render_rejects_a_drawing_without_size() -> None:
-    with pytest.raises(ValueError):
-        render_drawing_png({"w": 0, "h": 100, "items": []})
-
-
-def test_huge_canvas_stays_within_limits() -> None:
-    """도형이 상한보다 많은 캔버스 — 남기는 도형 수와 그림 크기가 상한 안이고 빨리 끝난다."""
-    shapes = "".join(
-        make_flow_shape_xml("rect", ((index % 20) * 600000, (index // 20) * 300000, 500000, 200000), f"상자 {index}")
-        for index in range(MAX_ITEMS + 100)
-    )
-    drawing = _figures(_read(f"<w:p>{make_canvas_run(shapes)}</w:p>"))[0].signals[SIGNAL_DRAWING]
-
-    started = perf_counter()
-    image = Image.open(BytesIO(render_drawing_png(drawing)))
-
-    assert len(drawing["items"]) == MAX_ITEMS
-    assert image.width <= MAX_WIDTH and image.height <= MAX_HEIGHT
-    assert perf_counter() - started < 10
-
-
-def test_figure_endpoint_draws_the_flowchart_and_view_lists_its_texts(client: TestClient) -> None:
-    bundle = create_bundle(client)
-    data = build_docx(p("본문 문장이다.") + _flow_in_cell(make_canvas_run(wrapped=True)))
-    doc = upload(client, bundle["id"], data, "SYNTHETIC_SOP-QC-00077_flow.docx").json()
-    view = get_view(client, bundle["id"], doc["id"])
-    figure = next(block for block in view["blocks"] if block["kind"] == "figure")
-
-    image = client.get(f"/api/bundles/{bundle['id']}/documents/{doc['id']}/figures/{figure['id']}", headers=AUTHOR)
-
-    assert figure["has_image"] is True
-    assert figure["figure_texts"] == FLOW_TEXTS
-    assert all(block["figure_texts"] == [] for block in view["blocks"] if block["kind"] != "figure")
-    assert not any("공정 시작" in unit["text"] for unit in view["units"])
-    assert image.status_code == 200
-    assert image.headers["content-type"] == "image/png"
-    assert Image.open(BytesIO(image.content)).format == "PNG"
-
-
-def test_render_ignores_huge_line_widths_and_text_sizes() -> None:
-    """문서가 적은 선 굵기 · 글자 크기는 믿지 않는다 — 조작한 큰 값도 상한 안에서 금방 그린다."""
-    item = {
-        "geom": "rect", "x": 0, "y": 0, "w": 914400, "h": 457200, "rot": 0, "fh": False, "fv": False, "line": True,
-        "lw": 10**12, "head": "", "tail": "triangle", "conn": False, "text": "가" * 300, "sz": 10**9,
-    }
-    drawing = {"w": 914400, "h": 457200, "items": [item, {**item, "geom": "line", "conn": True, "text": ""}]}
-
-    started = perf_counter()
-    image = Image.open(BytesIO(render_drawing_png(drawing)))
-
-    assert image.format == "PNG"
-    assert perf_counter() - started < 5

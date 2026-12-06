@@ -1,224 +1,196 @@
-"""AI 작업 큐의 DB 쪽 — 쌓기·취소·다시 시도·집계. 실행은 runner가 하고, 커밋은 모두 호출부가 해서 요청 기록과 한 트랜잭션으로 묶인다."""
+"""AI 작업 큐의 DB 쪽 — 쌓기 · 순위 올리기 · 묶음의 작업 상태 읽기 · 상단 바 최근 요청. 실행은 runner가 하고, 커밋은 부른 쪽이 한다.
+
+옛 v1 `app/sop/ai/jobs.py`(`git show v1-final:…`)의 꼴을 v2 대상(번호 묶음 id 목록)에 맞췄다. 로그를 남기지 않는다.
+"""
 
 from collections import Counter
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import NamedTuple
+from datetime import datetime, timedelta
 
-from sqlalchemy import ColumnElement, func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
-from app.sop.ai.constants import MAX_JOBS_PER_REQUEST, MAX_SKIPPED_REPORTED
-from app.sop.ai.schemas import AiJobCounts, AiRequestOut, SkippedOut
-from app.sop.constants import AI_PRIORITY_USER, AI_RETIRED_JOB_KINDS
-from app.sop.errors import raise_rule
-from app.sop.groups import iter_chunks
-from app.sop.models import AiJob, generate_request_id
+from app.sop.constants import AI_ACTIVE_STATUSES, AI_KIND_RANK_EVAL, AI_PRIORITY_BACKGROUND, AI_PRIORITY_USER
+from app.sop.models import AiJob, Bundle, BundleMember, generate_request_id
 
-ACTIVE_JOB_STATUSES = ("queued", "running")
+GROUPS_PER_JOB = 10  # 작업 하나의 번호 묶음 수(N12-R6) — 늘리면 프롬프트가 그만큼 길어진다
+RECENT_HOURS = 24  # 상단 바 목록이 보이는 끝난 작업의 범위(시간)
+MAX_RECENT_REQUESTS = 50  # 상단 바 목록의 요청 수 상한(최신 차례)
 
 
-@dataclass(frozen=True)
-class JobItem:
-    """쌓을 작업 한 줄 — 무엇을 하는지는 kind가 정하고 이 값은 대상과 종류별 인자만 담는다."""
-
-    document_id: int | None = None
-    unit_ids: Sequence[int] = field(default_factory=list)
-    target_ids: Sequence[int] = field(default_factory=list)
-    payload: dict[str, object] = field(default_factory=dict)
+def iter_group_chunks(group_ids: Sequence[int], size: int = GROUPS_PER_JOB) -> Iterable[list[int]]:
+    for start in range(0, len(group_ids), size):
+        yield list(group_ids[start:start + size])
 
 
-class JobBreakdown(NamedTuple):
-    """상태 응답의 작업 집계."""
-
-    jobs: AiJobCounts
-    by_kind: dict[str, AiJobCounts]
-    failed_errors: dict[str, int]
-    user_active: int  # queued·running 가운데 사람 순위(priority <= AI_PRIORITY_USER)인 수 — 승격된 미리 돌리기 작업도 센다
-
-
-def _build_job_filter(bundle_id: int, kind: str | None) -> list[ColumnElement[bool]]:
-    conditions = [AiJob.bundle_id == bundle_id]
-    if kind is not None:
-        conditions.append(AiJob.kind == kind)
-    return conditions
-
-
-def cap_job_items(items: Sequence[JobItem], skipped: Sequence[SkippedOut]) -> tuple[list[JobItem], list[SkippedOut]]:
-    """요청 한 번의 작업을 MAX_JOBS_PER_REQUEST로 자르고 넘은 단위를 limit_reached로 덧붙인다 — 단위를 작업으로 나누는 요청이 쓴다.
-
-    조용히 빠지면 사람이 전부 요청됐다고 믿는다. `POST /match`는 일부러 자르지 않는다 — 계획 작업이 그룹을 쌓을 때는 알릴 요청자가 없고, 다시 돌리면 앞쪽을 또 받는다.
-    """
-    over = [
-        SkippedOut(unit_id=unit_id, reason="limit_reached")
-        for item in items[MAX_JOBS_PER_REQUEST:]
-        for unit_id in item.unit_ids
-    ]
-    return list(items[:MAX_JOBS_PER_REQUEST]), [*skipped, *over]
-
-
-def ensure_units_found(requested: Collection[int], found: Collection[int]) -> None:
-    """고른 단위가 범위에 모두 있어야 한다 — 없으면 404. 응답이 요청만큼 커지지 않게 id는 앞쪽만 싣고 전체 수를 함께 알린다."""
-    missing = sorted(set(requested) - set(found))
-    if missing:
-        raise_rule(404, "unit_not_found", unit_ids=missing[:MAX_SKIPPED_REPORTED], missing_total=len(missing))
-
-
-def build_request_out(queued: int, skipped: Sequence[SkippedOut], request_id: str | None = None) -> AiRequestOut:
-    """요청 응답 — 건너뛴 단위는 앞쪽만 싣고 전체 수는 따로 알린다."""
-    return AiRequestOut(
-        queued=queued,
-        request_id=request_id,
-        skipped_total=len(skipped),
-        skipped=list(skipped[:MAX_SKIPPED_REPORTED]),
-        skipped_by_reason=dict(Counter(item.reason for item in skipped)),
-    )
-
-
-def enqueue_jobs(
+def enqueue_group_jobs(
     session: AsyncSession,
     *,
     bundle_id: int,
     kind: str,
     requested_by: str,
-    items: Sequence[JobItem],
+    first: Sequence[int],
+    rest: Sequence[int],
+    payload: dict[str, object],
+    rest_priority: int = AI_PRIORITY_BACKGROUND,
     request_id: str | None = None,
-    priority: int = AI_PRIORITY_USER,
-    background: bool = False,
 ) -> list[AiJob]:
-    """행만 추가한다 — id는 flush 뒤에 생긴다. 한 번에 쌓은 작업은 같은 request_id를 받고, 넘겨받으면(계획 작업의 뒤 작업) 그 값을 잇는다. priority는 꺼내는 순서, background는 미리 돌리기 표시다."""
+    """번호 묶음을 GROUPS_PER_JOB개씩 작업으로 쌓는다 — 한 요청은 한 request_id(여러 묶음에 걸친 요청은 부른 쪽이 같은 값을 넘긴다).
+    first(사람이 고른 묶음이 든 덩이)는 사람 순위, rest는 rest_priority(기본 미리 돌리기, 추천 점검은 AI_PRIORITY_EVAL)다.
+    행만 더한다(id는 flush 뒤)."""
     request_id = request_id or generate_request_id()
     jobs = [
         AiJob(
-            bundle_id=bundle_id,
-            kind=kind,
-            status="queued",
-            document_id=item.document_id,
-            unit_ids=list(item.unit_ids),
-            target_ids=list(item.target_ids),
-            payload=item.payload,
-            requested_by=requested_by,
-            request_id=request_id,
-            priority=priority,
-            background=background,
+            bundle_id=bundle_id, kind=kind, status="queued", group_ids=chunk, payload=payload, requested_by=requested_by,
+            request_id=request_id, priority=priority, background=priority != AI_PRIORITY_USER,
         )
-        for item in items
+        for ids, priority in ((first, AI_PRIORITY_USER), (rest, rest_priority))
+        for chunk in iter_group_chunks(ids)
     ]
     session.add_all(jobs)
     return jobs
 
 
-async def find_active_unit_ids(session: AsyncSession, bundle_id: int, kinds: Collection[str]) -> set[int]:
-    """대기·실행 중 작업이 잡고 있는 단위들 — 같은 단위를 두 번 쌓지 않게 요청이 거른다."""
-    rows = await session.scalars(
-        select(AiJob.unit_ids).where(
-            AiJob.bundle_id == bundle_id, AiJob.kind.in_(kinds), AiJob.status.in_(ACTIVE_JOB_STATUSES)
+@dataclass
+class GroupJobState:
+    """묶음들의 작업 상태 — active는 대기 · 실행 중인 작업에 든 묶음, recently_failed는 마지막으로 끝난 작업이 failed_since 뒤에
+    실패한 묶음, queued_background는 묶음 → 그것이 든 대기 중 미리 돌리기 작업 id."""
+
+    active: set[int] = field(default_factory=set)
+    recently_failed: set[int] = field(default_factory=set)
+    queued_background: dict[int, int] = field(default_factory=dict)
+
+
+async def load_group_job_state(
+    session: AsyncSession, bundle_id: int, kind: str, group_ids: Collection[int], *, failed_since: datetime
+) -> GroupJobState:
+    """그 묶음들의 작업 상태 — group_ids는 JSON 칸이라 읽은 뒤 가린다(대기 · 실행 중과 하루 안에 끝난 작업만 읽는다).
+    시각 견주기는 DB에서 한다(sqlite는 시간대 없는 값을 돌려준다)."""
+    wanted = set(group_ids)
+    state = GroupJobState()
+    if not wanted:
+        return state
+    since = now() - timedelta(hours=RECENT_HOURS)
+    rows = (await session.execute(
+        select(AiJob.id, AiJob.status, AiJob.group_ids, AiJob.priority, (AiJob.finished_at >= failed_since).label("is_recent"))
+        .where(
+            AiJob.bundle_id == bundle_id, AiJob.kind == kind,
+            or_(AiJob.status.in_(AI_ACTIVE_STATUSES), AiJob.finished_at >= since),
         )
+        .order_by(AiJob.id)
+    )).all()
+    last_finished: dict[int, bool] = {}  # 묶음 → 마지막으로 끝난 작업이 최근에 실패했나
+    for row in rows:
+        mine = wanted.intersection(row.group_ids or ())
+        if row.status in AI_ACTIVE_STATUSES:
+            state.active |= mine
+            if row.status == "queued" and row.priority > AI_PRIORITY_USER:
+                for group_id in mine:
+                    state.queued_background.setdefault(group_id, row.id)
+        else:
+            for group_id in mine:
+                last_finished[group_id] = row.status == "failed" and bool(row.is_recent)  # id 차례라 마지막 것이 남는다
+    state.recently_failed = {group_id for group_id, failed in last_finished.items() if failed and group_id not in state.active}
+    return state
+
+
+async def promote_jobs(session: AsyncSession, job_ids: Collection[int]) -> int:
+    """대기 중인 미리 돌리기 작업을 사람 순위로 올린다 — 사람이 그 묶음을 골랐다. 그사이 꺼내 간 작업은 그대로 둔다."""
+    if not job_ids:
+        return 0
+    result = await session.execute(
+        update(AiJob)
+        .where(AiJob.id.in_(list(job_ids)), AiJob.status == "queued")
+        .values(priority=AI_PRIORITY_USER)
+        .execution_options(synchronize_session=False)
     )
-    return {unit_id for unit_ids in rows for unit_id in unit_ids}
+    return result.rowcount
 
 
-async def promote_queued_jobs(
-    session: AsyncSession,
-    bundle_id: int,
-    kind: str,
-    *,
-    unit_ids: Collection[int] | None = None,
-    document_id: int | None = None,
-) -> tuple[int, set[int]]:
-    """줄 선 미리 돌리기 작업의 순위를 사람 요청 순위로 올리고 (올린 작업 수, 그 작업들이 잡은 단위 id)를 돌려준다.
+# --- 상단 바 최근 요청 ---
 
-    unit_ids는 작업의 단위와 하나라도 겹치는 것, document_id는 그 문서의 것, 둘 다 None이면 그 종류 전부다. unit_ids는 JSON 열이라
-    SQL로 가리지 못하고 읽은 뒤 가린다. background와 request_id는 그대로 둔다 — 미리 돌린 작업이라는 표시와 진행 묶음은 그대로다.
+
+@dataclass
+class RecentRequest:
+    """요청 한 번의 작업들 — bundle_*는 대표 묶음(그 요청이 처음 쌓은 묶음), bundle_ids는 든 묶음 전부(추천 점검은 여럿일 수 있다)."""
+
+    request_id: str
+    bundle_id: int
+    bundle_code: str
+    bundle_title: str
+    kind: str
+    requested_by: str
+    background: bool
+    bundle_ids: set[int] = field(default_factory=set)
+    counts: Counter[str] = field(default_factory=Counter)
+    errors: Counter[str] = field(default_factory=Counter)
+    groups: int = 0
+    created_at: datetime | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+
+
+async def list_recent_requests(session: AsyncSession, login_id: str) -> list[RecentRequest]:
+    """내가 구성원인 묶음의 대기 · 실행 중과 하루 안에 끝난 작업(과 내가 요청한 추천 점검 작업)을 요청(request_id)으로 묶는다 — 최신 요청부터.
+
+    먼저 최신 요청 MAX_RECENT_REQUESTS개를 고르고, 그 요청들의 작업을 DB에서 (요청, 묶음, 상태, 실패 코드)로 세어 읽는다 — 작업 행 수로
+    자르지 않으니 큰 점검(1,000작업)이 먼저 쌓인 사람의 요청을 목록 밖으로 밀지 않고, 수도 잘리지 않는다(수정안 B4).
+    요청이 끝난 때(finished_at)는 그 요청의 작업이 모두 끝났을 때 마지막 작업이 끝난 때다(돌고 있으면 None).
     """
-    rows = (
-        await session.execute(
-            select(AiJob.id, AiJob.document_id, AiJob.unit_ids).where(
-                *_build_job_filter(bundle_id, kind), AiJob.status == "queued", AiJob.priority > AI_PRIORITY_USER
+    since = now() - timedelta(hours=RECENT_HOURS)
+    is_member = (BundleMember.bundle_id == AiJob.bundle_id) & (BundleMember.login_id == login_id)
+    visible = (
+        or_(AiJob.status.in_(AI_ACTIVE_STATUSES), AiJob.finished_at >= since),
+        # 추천 점검(N13)은 관리자가 구성원이 아닌 묶음에도 돌린다 — 내가 요청한 점검 작업은 구성원이 아니어도 보인다
+        or_(BundleMember.login_id.is_not(None), (AiJob.kind == AI_KIND_RANK_EVAL) & (AiJob.requested_by == login_id)),
+    )
+    last_id = func.max(AiJob.id)
+    latest = (await session.execute(
+        select(AiJob.request_id)
+        .outerjoin(BundleMember, is_member)
+        .where(*visible)
+        .group_by(AiJob.request_id)
+        .order_by(last_id.desc())
+        .limit(MAX_RECENT_REQUESTS)
+    )).scalars().all()
+    if not latest:
+        return []
+    keys = (AiJob.request_id, AiJob.bundle_id, Bundle.code, Bundle.title, AiJob.kind, AiJob.status, AiJob.error, AiJob.requested_by, AiJob.background)
+    rows = (await session.execute(
+        select(
+            *keys, func.count().label("jobs"), func.sum(func.json_array_length(AiJob.group_ids)).label("groups"),
+            func.min(AiJob.created_at).label("created_at"), func.min(AiJob.started_at).label("started_at"),
+            func.max(AiJob.finished_at).label("finished_at"),
+        )
+        .join(Bundle, Bundle.id == AiJob.bundle_id)
+        .outerjoin(BundleMember, is_member)
+        .where(*visible, AiJob.request_id.in_(latest))
+        .group_by(*keys)
+        .order_by(func.min(AiJob.id))  # 요청마다 처음 쌓은 묶음이 먼저 와서 대표 묶음이 된다
+    )).all()
+    requests: dict[str, RecentRequest | None] = dict.fromkeys(latest)  # 최신 차례 자리를 먼저 잡는다
+    for row in rows:
+        request = requests[row.request_id]
+        if request is None:
+            request = requests[row.request_id] = RecentRequest(
+                request_id=row.request_id, bundle_id=row.bundle_id, bundle_code=row.code, bundle_title=row.title,
+                kind=row.kind, requested_by=row.requested_by, background=row.background,
             )
-        )
-    ).all()
-    wanted = None if unit_ids is None else set(unit_ids)
-    chosen = [
-        row for row in rows
-        if (wanted is None or wanted & set(row.unit_ids)) and (document_id is None or row.document_id == document_id)
-    ]
-    # 수와 단위는 UPDATE가 실제로 바꾼 행에서 — 읽은 뒤 실행기가 꺼내 간 작업은 올리지 않았으니 세지 않는다
-    promoted: list[list[int]] = []
-    for chunk in iter_chunks([row.id for row in chosen]):
-        result = await session.execute(
-            update(AiJob)
-            .where(AiJob.id.in_(chunk), AiJob.status == "queued")
-            .values(priority=AI_PRIORITY_USER)
-            .returning(AiJob.unit_ids)
-            .execution_options(synchronize_session=False)
-        )
-        promoted.extend(result.scalars())
-    return len(promoted), {unit_id for job_unit_ids in promoted for unit_id in job_unit_ids}
-
-
-async def cancel_active_jobs(session: AsyncSession, bundle_id: int, kind: str | None = None) -> int:
-    """대기·실행 중 작업을 취소하고 건수를 돌려준다 — 실행 중이던 작업의 결과는 실행기가 버린다.
-
-    UPDATE 한 문장이라 행도 원문도 읽지 않는다(검토 요청이 잠근 채 부른다).
-    """
-    result = await session.execute(
-        update(AiJob)
-        .where(*_build_job_filter(bundle_id, kind), AiJob.status.in_(ACTIVE_JOB_STATUSES))
-        .values(status="cancelled", finished_at=now())
-        .execution_options(synchronize_session=False)
-    )
-    return result.rowcount
-
-
-async def retry_failed_jobs(session: AsyncSession, bundle_id: int, kind: str | None = None) -> int:
-    """실패한 작업만 다시 쌓고 건수를 돌려준다 — 낡음·취소는 사람이 새로 요청한다. 걷은 종류의 옛 실패는 돌 핸들러가 없어 그대로 둔다."""
-    result = await session.execute(
-        update(AiJob)
-        .where(
-            *_build_job_filter(bundle_id, kind), AiJob.status == "failed", AiJob.kind.not_in(AI_RETIRED_JOB_KINDS)
-        )
-        .values(status="queued", attempts=0, error="", started_at=None, finished_at=None)
-        .execution_options(synchronize_session=False)
-    )
-    return result.rowcount
-
-
-async def load_job_counts(session: AsyncSession, bundle_id: int) -> AiJobCounts:
-    rows = await session.execute(
-        select(AiJob.status, func.count()).where(AiJob.bundle_id == bundle_id).group_by(AiJob.status)
-    )
-    return AiJobCounts.model_validate({status: count for status, count in rows})
-
-
-async def load_job_breakdown(session: AsyncSession, bundle_id: int) -> JobBreakdown:
-    """전체·종류별 상태 수와 실패 코드별 수를 질의 한 번으로, 사람 순위로 도는 작업 수를 한 번 더 읽는다."""
-    rows = await session.execute(
-        select(AiJob.kind, AiJob.status, AiJob.error, func.count())
-        .where(AiJob.bundle_id == bundle_id)
-        .group_by(AiJob.kind, AiJob.status, AiJob.error)
-    )
-    totals: Counter[str] = Counter()
-    by_kind: dict[str, Counter[str]] = {}
-    failed_errors: Counter[str] = Counter()
-    for kind, status, error, count in rows:
-        totals[status] += count
-        by_kind.setdefault(kind, Counter())[status] += count
-        if status == "failed":
-            failed_errors[error] += count
-    user_active = await session.scalar(
-        select(func.count())
-        .select_from(AiJob)
-        .where(
-            AiJob.bundle_id == bundle_id,
-            AiJob.status.in_(("queued", "running")),
-            AiJob.priority <= AI_PRIORITY_USER,
-        )
-    )
-    return JobBreakdown(
-        jobs=AiJobCounts.model_validate(totals),
-        by_kind={kind: AiJobCounts.model_validate(counts) for kind, counts in by_kind.items()},
-        failed_errors=dict(failed_errors),
-        user_active=user_active or 0,
-    )
+        request.bundle_ids.add(row.bundle_id)
+        request.counts[row.status] += row.jobs
+        if row.status == "failed" and row.error:
+            request.errors[row.error] += row.jobs
+        request.groups += int(row.groups or 0)
+        request.background = request.background and row.background
+        request.created_at = min(filter(None, (request.created_at, row.created_at)), default=None)
+        if row.started_at is not None:
+            request.started_at = min(filter(None, (request.started_at, row.started_at)), default=None)
+        if row.finished_at is not None:
+            request.finished_at = max(filter(None, (request.finished_at, row.finished_at)), default=None)
+    found = [request for request in requests.values() if request is not None]
+    for request in found:
+        if any(request.counts[status] for status in AI_ACTIVE_STATUSES):
+            request.finished_at = None
+    return found

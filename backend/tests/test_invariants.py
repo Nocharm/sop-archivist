@@ -1,6 +1,6 @@
-"""Source invariants that backend/CLAUDE.md used to state only in prose — one place per rule, AI suggests only, recorded AI calls.
+"""Source invariants that backend/CLAUDE.md used to state only in prose — one place per rule, recorded AI calls, no source text in logs.
 
-Each failure message says how to fix the cause. Plan: 2026-11-19-trust-foundation-plan.md (step 2).
+Each failure message says how to fix the cause.
 """
 
 import ast
@@ -32,10 +32,6 @@ def _find(predicate: Predicate, paths: Iterable[Path], allowed: frozenset[str] =
     ]
 
 
-def _is_empty_string(node: ast.AST) -> bool:
-    return isinstance(node, ast.Constant) and node.value == ""
-
-
 def uses_isspace(node: ast.AST) -> bool:
     return isinstance(node, ast.Attribute) and node.attr == "isspace"
 
@@ -50,50 +46,6 @@ def uses_call_ai(node: ast.AST) -> bool:
     return isinstance(node, ast.ImportFrom) and any(alias.name == "call_ai" for alias in node.names)
 
 
-def writes_confirmed_text(node: ast.AST) -> bool:
-    if isinstance(node, ast.keyword) and node.arg == "confirmed_text":
-        return not _is_empty_string(node.value)
-    if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
-        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-        return any(isinstance(t, ast.Attribute) and t.attr == "confirmed_text" for t in targets)
-    if isinstance(node, ast.Dict):
-        return any(
-            isinstance(k, ast.Constant) and k.value == "confirmed_text" and not _is_empty_string(v)
-            for k, v in zip(node.keys, node.values, strict=True)
-        )
-    return False
-
-
-_DECIDED_MODELS = frozenset({"UnitDecision", "TargetSentence", "TargetSource"})
-# Columns only decisions / New sentences have — status is left out because AiJob.status is the runner's to set
-_DECIDED_COLUMNS = frozenset({
-    "disposition", "move_target_code", "hold_reason", "confirmed_by", "confirmed_at", "suggestion_id", "revision",
-    "ai_text", "change_type", "order_index", "number_style", "parent_target_id",
-})
-# Paths that write decisions / New sentences for the caller
-_DECIDING_CALLS = frozenset({
-    "reset_decision", "reset_target", "detach_units", "sweep_translations", "settle_pairs", "apply_slot_heading_status",
-    "sync_new_doc_targets", "save_group", "dispose_units",
-})
-
-
-def _iter_assigned(node: ast.AST) -> Iterable[ast.AST]:
-    targets = node.targets if isinstance(node, ast.Assign) else [node.target]  # type: ignore[attr-defined]
-    for target in targets:
-        yield from (target.elts if isinstance(target, ast.Tuple) else [target])
-
-
-def writes_decision_or_target(node: ast.AST) -> bool:
-    if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
-        return any(isinstance(t, ast.Attribute) and t.attr in _DECIDED_COLUMNS for t in _iter_assigned(node))
-    if not isinstance(node, ast.Call):
-        return False
-    name = ast.unparse(node.func).rsplit(".", 1)[-1]
-    if name in _DECIDED_MODELS or name in _DECIDING_CALLS:
-        return True
-    return name in {"insert", "update", "delete"} and any(ast.unparse(arg) in _DECIDED_MODELS for arg in node.args)
-
-
 def compute_holds_session(node: ast.AST) -> bool:
     if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) or node.name != "compute":
         return False
@@ -103,18 +55,49 @@ def compute_holds_session(node: ast.AST) -> bool:
     return any(isinstance(n, ast.Name) and n.id in {"SessionLocal", "get_session"} for n in ast.walk(node))
 
 
+def touches_mappings(node: ast.AST) -> bool:
+    """The Mapping model or the mapping write service imported, or the mappings table named in SQL text."""
+    if isinstance(node, ast.ImportFrom):
+        if node.module == "app.sop.mappings":
+            return True
+        return node.module == "app.sop.models" and any(alias.name == "Mapping" for alias in node.names)
+    return isinstance(node, ast.Constant) and isinstance(node.value, str) and re.search(r"\b(?:into|update|from)\s+mappings\b", node.value, re.I) is not None
+
+
+def imports_external_model_sdk(node: ast.AST) -> bool:
+    """An external model vendor SDK imported (anthropic · openai)."""
+    vendors = {"anthropic", "openai"}
+    if isinstance(node, ast.Import):
+        return any(alias.name.split(".")[0] in vendors for alias in node.names)
+    return isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] in vendors
+
+
 def raises_http_exception(node: ast.AST) -> bool:
     return isinstance(node, ast.Call) and ast.unparse(node.func).endswith("HTTPException")
+
+
+def logs_with_traceback(node: ast.AST) -> bool:
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "exception"
+
+
+def reads_tobe_nodes_directly(node: ast.AST) -> bool:
+    """`select(TobeNode…)` · `select_from(TobeNode)` — a To-be node list read that skips tobe_live.select_live_nodes."""
+    if not isinstance(node, ast.Call) or not node.args or ast.unparse(node.func).rsplit(".", 1)[-1] not in {"select", "select_from"}:
+        return False
+    root = node.args[0]
+    while isinstance(root, ast.Attribute):
+        root = root.value
+    return isinstance(root, ast.Name) and root.id == "TobeNode"
 
 
 BARE_NOQA = re.compile(r"#\s*noqa(?::\s*[A-Z]+[0-9]+(?:\s*,\s*[A-Z]+[0-9]+)*)?\s*$")
 
 
 def test_blank_char_judgment_lives_in_segment() -> None:
-    # The coverage invariant (every visible char covered once) stands on segment.is_blank_char / has_visible_char.
+    # Splitting and text comparison stand on one blank-character rule: segment.is_blank_char / has_visible_char.
     allowed = frozenset({
         "app/sop/segment.py",
-        "app/sop/filename.py",  # splits a file name into words; not unit text, never feeds coverage
+        "app/sop/filename.py",  # splits a file name into words; not line text
     })
     found = _find(uses_isspace, APP.rglob("*.py"), allowed)
     assert found == [], f"Use segment.is_blank_char / has_visible_char instead of str.isspace(): {found}"
@@ -131,21 +114,11 @@ def test_ai_calls_go_through_the_recorded_wrapper() -> None:
     assert found == [], f"Call AI through app.ai_usage.call_ai_recorded, not call_ai: {found}"
 
 
-def test_ai_layer_never_writes_confirmed_text() -> None:
-    # AI suggests only: a person's confirmed text is never written by app/sop/ai (new rows start with "").
-    found = _find(writes_confirmed_text, (APP / "sop" / "ai").rglob("*.py"))
-    assert found == [], f"The AI layer writes ai_text and suggestions only; confirmed_text belongs to people: {found}"
-
-
-def test_ai_handlers_write_only_suggestions() -> None:
-    # AI suggests only (design 2026-11-19-ai-suggest-only D1): classify / match write ai_suggestions rows; a person's save writes
-    # decisions, New sentences and their source links when they take a suggestion. Translation (D5) and pairing (D6) stay as they were.
-    allowed = frozenset({"app/sop/ai/translate.py", "app/sop/ai/pairing.py"})
-    found = _find(writes_decision_or_target, (APP / "sop" / "ai").rglob("*.py"), allowed)
-    assert found == [], (
-        "AI handlers write only ai_suggestions rows: put the place, rewrites, links and change types in the suggestion's content "
-        f"and let the person's save (decisions.save_group with suggestion_id) write decisions and New sentences: {found}"
-    )
+def test_app_calls_no_external_model() -> None:
+    # AI goes only to the in-house model (OpenAI-compatible HTTP in app/ai_client.py). The Claude relay for local tests is
+    # scripts/claude_ai_proxy.py, outside the app, with anthropic only in requirements-dev.txt.
+    found = _find(imports_external_model_sdk, APP.rglob("*.py"))
+    assert found == [], f"Keep vendor model SDKs out of app/ — point AI_BASE_URL at scripts/claude_ai_proxy.py for local tests: {found}"
 
 
 def test_ai_compute_holds_no_db_session() -> None:
@@ -154,11 +127,38 @@ def test_ai_compute_holds_no_db_session() -> None:
     assert found == [], f"compute() takes immutable values from load(); open sessions only in load/apply: {found}"
 
 
+def test_ai_handlers_never_write_mappings() -> None:
+    # G9: mappings hold only what a person saved. AI results go to ai_suggestions; the person clicks to save (origin = ai).
+    found = _find(touches_mappings, (APP / "sop" / "ai").rglob("*.py"))
+    assert found == [], f"AI code writes suggestion rows only (ai_suggestions); read mappings through recommend/mapping_rules: {found}"
+
+
 def test_business_rejections_use_raise_rule() -> None:
-    # One error shape for the SOP API: detail={"code", ...context}, which the frontend maps to rule.<code> text.
-    paths = [*(APP / "sop").rglob("*.py"), *(APP / "routers").glob("sop_*.py")]
+    # One error shape for the bundle API: detail={"code", ...context}, which the frontend maps to rule.<code> text.
+    paths = [
+        *(APP / "sop").rglob("*.py"), APP / "routers" / "bundles.py", APP / "routers" / "tobe.py",
+        APP / "routers" / "mappings.py",
+    ]
     found = _find(raises_http_exception, paths, frozenset({"app/sop/errors.py"}))
     assert found == [], f"Raise SOP rejections with app.sop.errors.raise_rule(status, code, **context): {found}"
+
+
+def test_sop_logs_carry_no_traceback() -> None:
+    # A traceback prints local values, and under app/sop those are SOP source text, prompts and AI replies.
+    found = _find(logs_with_traceback, (APP / "sop").rglob("*.py"))
+    assert found == [], f"Log ids, counts, status codes and type(exc).__name__ with logger.error, not logger.exception: {found}"
+
+
+def test_tobe_node_lists_skip_merged_nodes() -> None:
+    """A node merged into the section before it (To-be structure edit, tobe_nodes.retired_edit_id) stays as a row so its
+    mapping ids can come back on undo — every read that lists nodes as sections must hide it, through one function (G15).
+
+    How to fix: start the query with `app.sop.tobe_live.select_live_nodes(TobeNode.id, …)` instead of `select(TobeNode…)`.
+    Only the structure edit and its undo (app/sop/tobe_edit.py) read hidden nodes.
+    """
+    allowed = frozenset({"app/sop/tobe_live.py", "app/sop/tobe_edit.py"})
+    found = _find(reads_tobe_nodes_directly, APP.rglob("*.py"), allowed)
+    assert found == [], f"Read To-be nodes through tobe_live.select_live_nodes(...), not select(TobeNode…): {found}"
 
 
 def test_noqa_comments_give_a_reason() -> None:
@@ -175,16 +175,17 @@ def test_noqa_comments_give_a_reason() -> None:
         (uses_isspace, "ok = ch.isspace()", "ok = is_blank_char(ch)"),
         (uses_create_all, "Base.metadata.create_all(engine)", "command.upgrade(config, 'head')"),
         (uses_call_ai, "from app.ai_client import call_ai", "from app.ai_usage import call_ai_recorded"),
-        (writes_confirmed_text, "TargetSentence(confirmed_text=reply)", "TargetSentence(confirmed_text='', ai_text=reply)"),
-        (writes_confirmed_text, "row.confirmed_text = reply", "row.ai_text = reply"),
-        (writes_decision_or_target, "decision.status, decision.disposition = 'ai_suggested', 'assigned'", "suggestion.result = 'stale'"),
-        (writes_decision_or_target, "decision.revision += 1", "job.status = 'done'"),
-        (writes_decision_or_target, "session.add(TargetSentence(ai_text=text))", "session.add(AiSuggestion(content=content))"),
-        (writes_decision_or_target, "await session.execute(insert(TargetSource), rows)", "await session.execute(update(AiJob))"),
-        (writes_decision_or_target, "await sweep_translations(session, bundle_id, ids)", "await load_live_suggestions(session, 1, kinds)"),
         (compute_holds_session, "async def compute(self, job, loaded, session): ...", "async def compute(self, job, loaded): ..."),
         (compute_holds_session, "async def compute(self, job, loaded):\n    async with SessionLocal() as s: ...", "async def load(self): SessionLocal()"),
+        (touches_mappings, "from app.sop.models import AiSuggestion, Mapping", "from app.sop.models import AiSuggestion"),
+        (touches_mappings, "from app.sop.mappings import save_mappings", "from collections.abc import Mapping"),
+        (touches_mappings, "text('INSERT INTO mappings (id) VALUES (1)')", "text('INSERT INTO ai_suggestions (id) VALUES (1)')"),
+        (imports_external_model_sdk, "from anthropic import AsyncAnthropic", "from app.ai_client import call_ai"),
+        (imports_external_model_sdk, "import openai.types", "import operator"),
         (raises_http_exception, "raise HTTPException(409, 'taken')", "raise_rule(409, 'taken')"),
+        (logs_with_traceback, "logger.exception('job failed')", "logger.error('job failed: %s', type(exc).__name__)"),
+        (reads_tobe_nodes_directly, "select(TobeNode.id, TobeNode.level)", "select_live_nodes(TobeNode.id, TobeNode.level)"),
+        (reads_tobe_nodes_directly, "select(func.count()).select_from(TobeNode)", "select(TobeLine.node_id).join(TobeNode)"),
     ],
 )
 def test_predicates_catch_the_bad_form_only(predicate: Predicate, bad: str, good: str) -> None:
@@ -197,18 +198,63 @@ def test_noqa_pattern_needs_text_after_the_codes() -> None:
     assert not BARE_NOQA.search("x = 1  # noqa: F401 -- fixture found by name")
 
 
-def test_waiting_kinds_are_the_offered_kinds_the_frontend_does_not_hide() -> None:
-    """개요의 "AI 제안 대기"는 화면이 숨기지 않은 받는 종류만 센다 — 한쪽 목록만 고치면 개요 수와 화면(알약 · 카드)이 어긋난다.
+def _list_rule_codes() -> dict[str, str]:
+    """Every literal code passed to raise_rule under app/ -> the first `file:line` that raises it."""
+    codes: dict[str, str] = {}
+    for path in sorted(APP.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not (isinstance(node, ast.Call) and ast.unparse(node.func).rsplit(".", 1)[-1] == "raise_rule"):
+                continue
+            if len(node.args) >= 2 and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str):
+                codes.setdefault(node.args[1].value, f"{_rel(path)}:{node.lineno}")
+    return codes
 
-    How to fix: backend `app/sop/ai/constants.py` WAITING_KINDS must equal `apply.OFFERED_KINDS` minus frontend
-    `HIDDEN_AI_KINDS` (`frontend/src/lib/ai-suggestion-model.ts`) — change both lists in the same commit.
+
+def _read_message_keys(source: str, name: str) -> set[str]:
+    """Keys of the `const <name> … = { … };` block of frontend i18n-messages.ts."""
+    block = re.search(rf"^const {name}\b[^\n]*= \{{\n(.*?)^\}};", source, re.MULTILINE | re.DOTALL)
+    assert block, f"`const {name} = {{ … }};` not found in i18n-messages.ts — update this test's pattern with it"
+    return set(re.findall(r'^  "([^"]+)":', block.group(1), re.MULTILINE))
+
+
+def test_every_rule_code_has_a_message_in_both_languages() -> None:
+    """A rejection the screen cannot name falls back to the bare status text ("Conflict", "Forbidden").
+
+    How to fix: add `"rule.<code>": "<sentence>"` to both `en` and `ko` in frontend/src/lib/i18n-messages.ts in the same
+    commit as the raise_rule call (context values are available as {name} in the sentence).
     """
-    from app.sop.ai.apply import OFFERED_KINDS
-    from app.sop.ai.constants import WAITING_KINDS
+    codes = _list_rule_codes()
+    source = (APP.parents[1] / "frontend" / "src" / "lib" / "i18n-messages.ts").read_text(encoding="utf-8")
+    missing = [
+        f"{lang} rule.{code} (raised at {where})"
+        for lang in ("en", "ko")
+        for code, where in sorted(codes.items())
+        if f"rule.{code}" not in _read_message_keys(source, lang)
+    ]
 
-    source = (APP.parents[1] / "frontend" / "src" / "lib" / "ai-suggestion-model.ts").read_text(encoding="utf-8")
-    found = re.search(r"HIDDEN_AI_KINDS[^=]*=\s*new Set\(\[([^\]]*)\]\)", source)
-    assert found, "HIDDEN_AI_KINDS declaration not found in ai-suggestion-model.ts — update this test's pattern with it"
-    hidden = set(re.findall(r'"([^"]+)"', found.group(1)))
+    assert codes, "no raise_rule call found under app/ — the collector no longer matches how rejections are raised"
+    assert missing == [], f"Add these messages to frontend/src/lib/i18n-messages.ts: {missing}"
 
-    assert set(WAITING_KINDS) == set(OFFERED_KINDS) - hidden
+
+# Words a field name would use for a closeness number — a suggestion read tells the reason by name (basis) only
+SCORE_WORDS = ("score", "similarity", "distance", "confidence", "cosine", "rank", "weight")
+
+
+def test_suggestion_reads_carry_no_score() -> None:
+    """추천 읽기(섹션 추천 N08)의 응답에는 점수 · 순위 숫자 칸이 없다 — 근거는 이름(basis)으로만, 순위는 목록 차례로 낸다(G8 · N8-AC4).
+
+    How to fix: drop the score-like field from the response model and keep the number inside the server (order the
+    candidates before the response is built). A new suggestion read model goes into the list below.
+    """
+    from app.sop.recommend import AiStateOut, CandidateOut, RecommendationsOut, RecommendItemOut
+
+    models = (RecommendationsOut, RecommendItemOut, CandidateOut, AiStateOut)
+    leaked = [
+        f"{model.__name__}.{name}"
+        for model in models
+        for name in model.model_fields
+        if any(word in name.lower() for word in SCORE_WORDS)
+    ]
+
+    assert leaked == []
+    assert set(CandidateOut.model_fields) == {"node_id", "basis"}

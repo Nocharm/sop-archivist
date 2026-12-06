@@ -10,18 +10,45 @@ import {
   getEdgeScrollDir,
   hasPassedThreshold,
   isBoxDragActive,
+  isModifierSelectPress,
+  preventModifierSelect,
   isPressForConfig,
   pickUnderPoint,
   type BoxDragConfig,
   type DragHover,
+  type DragKeys,
+  type DragPoint,
 } from "@/lib/box-drag";
 
 describe("drag decisions", () => {
-  const press = { button: 0, altKey: false, ctrlKey: false, pointerType: "mouse" };
+  const press = { button: 0, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, pointerType: "mouse" };
   it("canStartDrag: only a plain left mouse press outside guarded children", () => {
     expect(canStartDrag(press, false)).toBe(true);
-    for (const bad of [{ button: 2 }, { ctrlKey: true }, { altKey: true }, { pointerType: "touch" }]) expect(canStartDrag({ ...press, ...bad }, false)).toBe(false);
+    for (const bad of [{ button: 2 }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { pointerType: "touch" }]) expect(canStartDrag({ ...press, ...bad }, false)).toBe(false);
     expect(canStartDrag(press, true)).toBe(false);
+  });
+  it("preventModifierSelect: a Shift press on a Tree row stops the native range paint and focuses the list; a plain press is left alone", () => {
+    const list = document.createElement("div");
+    list.tabIndex = 0;
+    const row = document.createElement("div");
+    list.append(row);
+    document.body.append(list);
+    const make = (shiftKey: boolean) => ({ button: 0, altKey: false, ctrlKey: false, metaKey: false, shiftKey, currentTarget: row, preventDefault: vi.fn() });
+    const plain = make(false);
+    preventModifierSelect(plain);
+    expect(plain.preventDefault).not.toHaveBeenCalled();
+    const shifted = make(true);
+    preventModifierSelect(shifted);
+    expect(shifted.preventDefault).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(list);
+    list.remove();
+  });
+
+  it("isModifierSelectPress: Shift, Ctrl and Cmd presses are selection presses; Alt (text scratch) and plain presses are not", () => {
+    expect(isModifierSelectPress(press)).toBe(false);
+    for (const on of [{ shiftKey: true }, { ctrlKey: true }, { metaKey: true }]) expect(isModifierSelectPress({ ...press, ...on })).toBe(true);
+    expect(isModifierSelectPress({ ...press, shiftKey: true, altKey: true })).toBe(false);
+    expect(isModifierSelectPress({ ...press, shiftKey: true, button: 2 })).toBe(false);
   });
   it("hasPassedThreshold: a drag from 4px of travel", () => {
     expect([hasPassedThreshold(3.9, 0), hasPassedThreshold(4, 0), hasPassedThreshold(3, 3)]).toEqual([false, true, true]);
@@ -113,6 +140,23 @@ describe("attachBoxDrag", () => {
     html.removeAttribute("data-box-select");
   });
 
+  it("a Shift press never starts a drag and blocks text selection until the press ends; a plain press does not block", () => {
+    const pick = vi.fn((): string | null => "src");
+    attach({ pick });
+    const startSelect = () => {
+      const event = new Event("selectstart", { cancelable: true });
+      document.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    press(box.querySelector("p")!, 10, 10, { shiftKey: true });
+    move(40, 40);
+    expect([pick.mock.calls.length, card(), html.hasAttribute("data-box-drag"), startSelect()]).toEqual([0, null, false, true]);
+    release(40, 40);
+    expect(startSelect()).toBe(false);
+    press(box.querySelector("p")!, 10, 10, { altKey: true, shiftKey: true });
+    expect(startSelect()).toBe(false);
+    release(10, 10);
+  });
   it("a handle press goes only to the handle drag, a press elsewhere only to the whole-box drag", () => {
     expect([isPressForConfig(true, true), isPressForConfig(false, false), isPressForConfig(true, false), isPressForConfig(false, true)]).toEqual([true, true, false, false]);
     const handle = document.createElement("span");
@@ -331,7 +375,7 @@ describe("attachBoxDrag", () => {
     move(30, 10);
     release(31, 12);
     expect(config.onDrop).toHaveBeenCalledTimes(1);
-    expect(config.onDrop).toHaveBeenCalledWith("src", { x: 31, y: 12 }, { x: 10, y: 10 });
+    expect(config.onDrop).toHaveBeenCalledWith("src", { x: 31, y: 12 }, { x: 10, y: 10 }, { add: false });
     expect(config.onEnd).toHaveBeenCalledWith("src", false);
     box.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     expect(clicks).toHaveBeenCalledTimes(0);
@@ -367,6 +411,42 @@ describe("attachBoxDrag", () => {
     expect(target.hasAttribute("data-drop")).toBe(false);
     expect(status()!.textContent).toBe("");
     target.remove();
+  });
+
+  it("tells every move and the drop whether Ctrl or Cmd is held - pressed mid-drag it re-reads the place without a mouse move (F3-R8)", () => {
+    const onMove = vi.fn((_source: string, _point: DragPoint, _start: DragPoint, keys: DragKeys): DragHover => ({ state: "ok", dest: keys.add ? "+ add" : "→ replace" }));
+    const config = attach({ onMove });
+    const dest = () => card()!.querySelector(".drag-card-dest")!.textContent;
+    press(box);
+    move(30, 10);
+    expect([onMove.mock.lastCall?.[3], dest()]).toEqual([{ add: false }, "→ replace"]);
+    key("keydown", "Control");
+    expect([onMove.mock.lastCall?.[3], dest()]).toEqual([{ add: true }, "+ add"]);
+    key("keyup", "Control");
+    expect(dest()).toBe("→ replace");
+    key("keydown", "Meta");
+    expect(dest()).toBe("+ add");
+    window.dispatchEvent(mouse("pointerup", 30, 10, { metaKey: true }));
+    expect(config.onDrop).toHaveBeenCalledWith("src", { x: 30, y: 10 }, { x: 10, y: 10 }, { add: true });
+  });
+
+  it("reads the key from the pointer events too, and a drag never starts with Ctrl or Cmd already down", () => {
+    type Args = [source: string, point: DragPoint, start: DragPoint, keys: DragKeys];
+    const onMove = vi.fn<(...args: Args) => DragHover>(() => ({ state: "ok" }));
+    const onDrop = vi.fn<(...args: Args) => void>();
+    const config = attach({ onMove, onDrop });
+    for (const held of [{ ctrlKey: true }, { metaKey: true }]) {
+      press(box, 10, 10, held);
+      move(30, 10);
+      expect(config.onStart).not.toHaveBeenCalled();
+      release(30, 10);
+    }
+    press(box);
+    move(30, 10);
+    window.dispatchEvent(mouse("pointermove", 31, 10, { ctrlKey: true }));
+    expect(onMove.mock.lastCall?.[3]).toEqual({ add: true });
+    window.dispatchEvent(mouse("pointerup", 31, 10, { ctrlKey: false }));
+    expect(onDrop.mock.lastCall?.[3]).toEqual({ add: false });
   });
 
   it("keeps one status text while attached and removes it with the last detach", () => {

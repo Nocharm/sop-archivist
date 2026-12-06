@@ -1,307 +1,191 @@
-"""문단 Excel — 문서를 쪼갠 단위 한 줄씩 다섯 열(Section No. · Text · Lang · Number note · Remark)로 내려받는다(시안 2 D4).
+"""문단 Excel(N16-R9) — As-is 문서의 줄을 한 줄씩 여덟 열로 내려받고, 같은 파일의 Group · Noise 칸만 되받아 묶음 열쇠와 잡음
+표시를 한꺼번에 고친다(수백 줄을 화면에서 하나씩 옮기지 않고 Excel 거름 · 채우기로).
 
-본문(body)만 쓴다 — 머리말·꼬리말·각주·글상자는 Old 칸의 다른 탭이다. 줄은 시트 모델(sheet_model.Sheet)로 한 번 짓고 xlsx와
-Assign Space 미리 보기가 같은 모델을 쓴다. 숨은 값(Unit ID · 그룹 · 상태)은 싣지 않는다 — 미리 보기만 줄마다 unit_id를 단다.
-- 줄 차례: 원문 순서 + 짝 카드 안 사람이 바꾼 순서(pair_order.py) + 벗긴 표 덩이 안 순서(unwrap_order.py) — Assign 용지와 같다.
-- 벗긴 표의 칸 줄은 보통 줄이다(벗긴 것은 문단). 아직 표인 데이터 표는 고를 수 있고, 넣으면 표 한 행이 한 줄(칸 글을 ` | `로 이음).
-- 그림은 제자리에 `[Figure] 캡션` 한 줄(그 그림에 묶인 캡션은 따로 줄을 두지 않는다).
-- 편집 반영(B9): 확정 삭제한 줄은 지우지 않고 Remark "Deleted"(사유가 있으면 "Deleted — 사유") · Text 취소선 · 회색 · Lang 빈 칸(미리 보기는
-  `deleted`로 숨긴다). 저절로 삭제된 본문 앞부분 · 개정 이력도 같다(사유를 적지 않았으면 정한 문구, 번호까지 글). 원문에서 이어진 줄이 확정 배정으로 같은 새 문장 하나에 가면 한 행. 점 기호 줄의 Section No.는 "5.1 •"이고 Text에
-  기호가 없다. Text 칸 들여쓰기 = 용지의 번호 칸 단계(numbering.build_row_levels) − 1.
-설계: 2026-11-20-assign-mockup2 D4 (docs/architecture/decisions.md)
+시트 짜기는 v1 `paragraph_excel.py`(태그 v1-final)의 다섯 열(Section No. · Text · Lang · Number note · Remark)을 옮기고 앞에
+Line ID(잠금) · Group(지금 묶음 열쇠) · Noise(Y/N)를 더했다. Section No.는 `numbering.build_section_numbers`, 글 칸 쓰기는
+`excel_export.write_text_cell`(시트 모델을 거쳐). 잡음 줄은 v1의 지운 줄처럼 회색 취소선이다.
+
+되받은 파일은 openpyxl에 넘기기 전에 DOCX와 같은 ZIP 안전 검사(extract.docx_reader.open_safe_zip — 풀린 크기 · 항목 수 · 압축 비율)를
+거치고, 읽는 양도 묶는다(시트 수 · 열 여덟 · 줄 수) — 풀면 수 GB가 되는 xlsx가 backend 메모리를 다 쓰지 못하게.
+
+되받기는 글을 읽지 않는다 — 줄은 Line ID로 찾는다. 받은 뒤 그 문서를 손질했으면(파일 속성에 적어 둔 그 문서의 마지막 손질 id가
+지금과 다르거나, 줄이 나뉘고 붙어 Line ID가 없거나 남으면) 받지 않고 다시 내려받게 한다(409 excel_lines_changed). 쓰기는 As-is
+손질의 길(asis_edit.begin_edit · finish_edit)을 그대로 타서 문서마다 손질 기록 한 줄(op excel_import, 되돌리기 한 번)이 남는다.
 """
 
+import asyncio
+import json
+import logging
+import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from io import BytesIO
 from typing import Any
 
-from sqlalchemy import select
+from openpyxl import load_workbook
+from openpyxl.packaging.custom import StringProperty
+from openpyxl.styles import Protection
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop.captions import CAPTION_KIND, join_caption_texts
-from app.sop.constants import BULLET_SYMBOLS
-from app.sop.editing import load_continued_numbers
-from app.sop.excel_export import build_workbook, clean_cell_text, split_cell_text
-from app.sop.models import Document, SourceBlock, SourceTable, TargetSource, Unit, UnitDecision, UnitPairMember
-from app.sop.noise import NOISE_FRONT, NOISE_HISTORY, NOISE_TOC
-from app.sop.numbering import (
-    NUMBER_CELL,
-    NUMBERED_KINDS,
-    SECTION_KIND,
-    LevelRow,
-    build_row_levels,
-    build_section_numbers,
-    get_number,
-    get_number_note,
-    is_continued_number,
-    is_read_from_text,
-    strip_number,
+from app.clock import now
+from app.sop.asis_edit import (
+    READY_STATUS,
+    clean_group_key,
+    finish_edit,
+    get_last_edit_id,
+    load_asis_document,
+    load_state,
+    set_noise,
+    sync_table_noise,
 )
-from app.sop.output_labels import FIGURE_MARKER, LABELS
-from app.sop.pair_order import order_pair_card
-from app.sop.sheet_model import MAX_PREVIEW_ROWS, Sheet, SheetCell, SheetRow, WorkbookModel, limit_window
-from app.sop.units import UNIT_ACTIVE, get_latest_extraction_id
-from app.sop.unwrap_order import UnwrapTable, find_line_table, order_unwrapped_lines, read_unwrap_tables
+from app.sop.asis_groups import is_outside_flow, list_line_keys
+from app.sop.constants import ASIS_SIDE, BULLET_SYMBOLS, GROUP_KEY_MAX, OUTSIDE_FLOW_PARTS
+from app.sop.errors import check_revision, raise_rule
+from app.sop.events import record_event
+from app.sop.excel_export import build_export_file_name, clean_cell_text, make_workbook, save_workbook, split_cell_text
+from app.sop.extract.docx_reader import open_safe_zip
+from app.sop.extract.types import ExtractionRejected, ExtractLimits
+from app.sop.ingest import MAX_COMPRESSION_RATIO, MAX_ZIP_ENTRIES
+from app.sop.membership import lock_bundle
+from app.sop.models import AsisGroup, AsisLine, Bundle, Document
+from app.sop.numbering import NUMBER_TYPED, NUMBERED_KINDS, LevelRow, build_row_levels, build_section_numbers, get_content_start
+from app.sop.sheet_model import Sheet, SheetCell, SheetRow, WorkbookModel
 
-PARAGRAPH_HEADERS = ("Section No.", "Text", "Lang", "Number note", "Remark")
-PARAGRAPH_WIDTHS = (12, 90, 6, 18, 40)  # 글자 수 — 긴 글은 칸 안에서 접는다
-PARAGRAPH_HEAD_ROWS = 1  # 머리 줄 — 미리 보기 창을 잘라도 늘 싣는다(freeze "A2")
-NUMBER_NOTE = "Source {read} → {now}"  # 사람이 고친 번호의 원문 번호 — 번호 없음으로 바꿨으면 now가 NO_NUMBER_NOTE
-NO_NUMBER_NOTE = "none"
-DELETED_REMARK = "Deleted"  # 확정 삭제한 줄의 Remark — 사유가 있으면 "Deleted — 사유"
-READ_FROM_TEXT_NOTE = "Read from text"  # 본문 줄 글 앞 타자 번호를 저절로 번호로 읽음(사람이 고치지 않음) — 틀렸으면 번호 칸에서 고친다
-ORIGINAL_NOTE = "Original {read}"  # 벗긴 표에서 위 번호 아래로 이어 매긴 칸 번호의 원래 번호(11-23 명세 D1-R7)
-CELL_JOINER = " | "  # 아직 표인 데이터 표 한 행의 칸 글 사이
-_LANG_LABELS = {"ko": "KO", "en": "EN", "ref": "REF"}  # 중립은 빈 칸
-_STRUCK_NOISE_KINDS = (NOISE_FRONT, NOISE_HISTORY)  # 확정 삭제한 줄처럼 싣는 저절로 삭제된 줄
-_NOISE_REMARKS = LABELS["en"].noise_remarks  # 이 시트의 글은 영어다(머리 · 노트와 같다)
-_SKIPPED_KINDS = ("table",)  # 칸 문장을 묶는 단위 — 자기 글이 없다(행 줄의 Remark만 준다)
+logger = logging.getLogger(__name__)
+
+PARAGRAPH_HEADERS = ("Line ID", "Group", "Noise", "Section No.", "Text", "Lang", "Number note", "Remark")
+PARAGRAPH_WIDTHS = (9, 14, 7, 12, 90, 6, 18, 30)  # 글자 수 — 긴 글은 칸 안에서 접는다
+ID_COLUMN, GROUP_COLUMN, NOISE_COLUMN = 1, 2, 3  # 되받기가 읽는 칸(1부터) — 머리 글로 다시 찾고, 못 찾으면 이 자리
+_TEXT_COLUMN = PARAGRAPH_HEADERS.index("Text")
+NOISE_YES, NOISE_NO = "Y", "N"
+_NOISE_WORDS = {"y": True, "yes": True, "true": True, "1": True, "n": False, "no": False, "false": False, "0": False}
+EDIT_STAMP_PROP = "sopa.asis_edits"  # 파일 속성 이름 — 값은 {"<문서 id>": 그 문서의 마지막 손질 id(없으면 0)} JSON
+FILE_NAME_TITLE = "Paragraphs"  # 파일 이름 = 묶음 코드 · Paragraphs · KST 시각
+EVENT_DOWNLOAD = "asis.paragraph_excel"
+MAX_EXCEL_BYTES = 20 * 1024 * 1024  # 되받는 파일 크기 상한 — 최악 문서(7,000줄)의 문단 Excel이 1MiB 안쪽이다
+# 되받는 파일을 풀었을 때의 크기 상한(헤더 기준) — openpyxl은 공유 문자열을 통째로 메모리에 올린다. 최악 묶음의 문단 Excel은 수 MiB다
+MAX_EXCEL_UNZIPPED_BYTES = 64 * 1024 * 1024
+MAX_SHEET_ROWS = 200_000  # 되받을 때 시트마다 읽는 줄 수 상한 — 끝없이 긴 시트를 읽지 않는다
+LINE_MARGIN = 100  # 묶음의 줄 수보다 이만큼 더 많은 Line ID가 나오면 읽기를 멈춘다(이 묶음의 파일이 아니다)
+_UNSAFE_REASONS = ("unsafe_zip", "drm_protected")  # 같은 이름의 거절 코드로 알리는 까닭(그 밖에는 excel_unreadable)
+FIGURE_MARKER = "[Figure]"
+READ_FROM_TEXT_NOTE = "Read from text"  # 줄 글 앞 타자 번호를 번호로 읽었다(v1 문단 Excel의 번호 노트)
+_LANG_LABELS = {"ko": "KO", "en": "EN"}  # 중립은 빈 칸
+_NOISE_REMARKS = {"toc": "Noise — table of contents", "front": "Noise — front matter", "history": "Noise — revision history"}
+HAND_NOISE_REMARK = "Noise — marked by hand"
+_NUMBER_KINDS = {"cell": "cell_sentence"}  # v1 번호 칸 종류 이름(numbering.NUMBERED_KINDS)
 _SHEET_NAME_LIMIT = 31  # Excel 시트 이름 최대 글자 수
 _SHEET_NAME_FORBIDDEN = str.maketrans({char: "_" for char in "[]:*?/\\"})
 
 
 @dataclass(frozen=True)
-class ParagraphInclude:
-    """받을 때 넣을 것 넷 — 표 · 삭제한 줄(확정 삭제 + 본문 앞부분 · 개정 이력) · 그림 자리 · 옛 문서 목차. 처음 값은 지금 파일에서 목차만 뺀 것."""
+class ParagraphLine:
+    """시트 한 줄이 될 As-is 줄 — group_key는 지금 묶음 열쇠(잡음 줄은 None)."""
 
-    tables: bool = True
-    deleted: bool = True
-    figures: bool = True
-    toc: bool = False
-
-
-DEFAULT_INCLUDE = ParagraphInclude()
-
-
-@dataclass(frozen=True)
-class UnitLine:
-    """줄을 짓는 데 필요한 단위 한 개 — 첫 범위의 블록이 쪽(part)·칸 열을 정한다. text는 번호를 뺀 내용, number는 번호 칸 값."""
-
-    unit_id: int
+    line_id: int
     kind: str
+    lang: str
     text: str
-    part: str
-    block_id: int
-    table_id: int | None = None
-    row_index: int | None = None
-    col_index: int | None = None
-    group_unit_id: int | None = None  # 묶인 단위(아직 표인 표의 칸 문장 · 캡션)의 묶음 단위
-    lang: str = "neutral"
-    number: str | None = None
-    number_note: str = ""
-    remark: str = ""
-    deleted: bool = False  # 확정 삭제한 줄
-    target_id: int | None = None  # 확정 배정으로 간 새 문장이 하나뿐이면 그 문장 — 이어진 줄이 같은 문장이면 한 행
-    blocks: tuple[int, ...] = ()  # 줄이 든 벗긴 표 덩이의 사슬(바깥 → 안쪽, 맨 끝이 unwrap_order.find_line_table)
-    is_cell_number: bool = False  # 덩이의 숫자만 든 칸에서 읽은 번호(사람이 고치지 않음) — 덩이 안에서만 Section No.
-    pair_id: int | None = None
-    indent_shift: int = 0
-    noise: bool = False  # 저절로 삭제된 줄(잡음 표시) — 번호 칸이 없다
-    auto_deleted: bool = False  # 그 가운데 지운 줄로 싣는 것(본문 앞부분 · 개정 이력) — 목차 줄은 아직 보통 줄처럼 싣는다
+    number: str | None
+    number_hidden_len: int
+    number_source: str | None
+    is_noise: bool
+    noise_kind: str | None
+    group_key: str | None
+    key_start: str | None = None
+    key_pin: str | None = None
+    edited: bool = False
 
 
 @dataclass(frozen=True)
-class _Entry:
-    """시트 한 줄이 될 것 — lang · number · blocks · is_cell_number는 섹션 번호 세기(numbering.SectionLine)용."""
+class _SectionEntry:
+    """섹션 번호 세기(numbering.SectionLine)의 줄 — v2에는 벗긴 표 덩이가 없어 blocks는 늘 비고 칸 번호도 없다."""
 
-    unit_id: int
     lang: str
     number: str | None
-    text: str
-    note: str = ""
-    remark: str = ""
     blocks: tuple[int, ...] = ()
     is_cell_number: bool = False
-    deleted: bool = False
-    target_id: int | None = None
-    has_section: bool = True  # 저절로 삭제된 줄은 절 번호를 이어받지 않는다
-    is_figure: bool = False
-    is_toc: bool = False  # 저절로 삭제된 줄 가운데 옛 문서 목차(본문 앞부분 · 개정 이력은 deleted)
 
 
-def format_number_note(read: str | None, now: str | None) -> str:
-    """번호 노트 칸 — 원문 번호가 있으면 `Source 3. → 4.`(번호 없음이면 `→ none`), 없으면 빈 칸."""
-    return NUMBER_NOTE.format(read=read, now=now or NO_NUMBER_NOTE) if read else ""
+def is_exported_line(kind: str, part: str) -> bool:
+    """문단 Excel에 싣는 줄인가 — 표 자리 줄(글 없음)과 머리말 · 꼬리말 · 각주 · 미주(묶음에 들 수 없는 줄)는 뺀다. 내려받기와
+    되받기의 줄 대조가 같은 조건을 쓴다."""
+    return kind != "table" and part not in OUTSIDE_FLOW_PARTS
 
 
 def _format_section(section: str | None, number: str | None) -> str:
-    """Section No. 칸 — 점 기호 줄은 물려받은 번호 뒤에 그 기호("5.1 •"), 번호가 없으면 기호만."""
+    """Section No. 칸 — 점 기호 줄은 물려받은 번호 뒤에 그 기호("5.1 •"), 번호가 없으면 기호만(v1)."""
     if number in BULLET_SYMBOLS:
-        return f"{section} {number}" if section else number
+        return f"{section} {number}" if section else str(number)
     return section or ""
 
 
-def _is_table_cell(line: UnitLine) -> bool:
-    """아직 표인 데이터 표의 칸 문장인가 — 벗긴 표의 칸 줄은 묶음이 풀려(group_unit_id 없음) 보통 줄이다."""
-    return line.kind == "cell_sentence" and line.group_unit_id is not None
+def _build_remark(line: ParagraphLine) -> str:
+    notes = []
+    if line.is_noise:
+        notes.append(_NOISE_REMARKS.get(line.noise_kind or "", HAND_NOISE_REMARK))
+    if line.key_pin is not None:
+        notes.append("Moved to group")
+    elif line.key_start == "":
+        notes.append("Not a group start")
+    elif line.key_start is not None:
+        notes.append("Group start")
+    if line.edited:
+        notes.append("Split or joined")
+    return " / ".join(notes)
 
 
-def _list_entries(lines: Sequence[UnitLine], include_tables: bool) -> list[_Entry]:
-    body = [line for line in lines if line.part == "body"]
-    figures = {line.unit_id for line in body if line.kind == "figure"}
-    captions: dict[int, list[tuple[str, str]]] = {}
-    for line in body:
-        if line.kind == CAPTION_KIND and line.group_unit_id in figures:
-            captions.setdefault(line.group_unit_id, []).append((line.lang, line.text))
-    table_lines = {line.unit_id: line for line in body if line.kind in _SKIPPED_KINDS}
-    cells: dict[tuple[int, int | None], dict[int, list[UnitLine]]] = {}
-    for line in body:
-        if _is_table_cell(line):
-            cells.setdefault((line.group_unit_id, line.row_index), {}).setdefault(line.col_index or 0, []).append(line)
-    entries: list[_Entry] = []
-    written: set[tuple[int, int | None]] = set()
-    for line in body:
-        if line.kind in _SKIPPED_KINDS or (line.kind == CAPTION_KIND and line.group_unit_id in figures):
-            continue
-        if _is_table_cell(line):
-            key = (line.group_unit_id, line.row_index)
-            if not include_tables or key in written:
-                continue
-            # 표 단위의 Remark는 그 표의 첫 행에만
-            table = table_lines.get(line.group_unit_id)
-            first_row = not any(table_id == line.group_unit_id for table_id, _ in written)
-            written.add(key)
-            columns = cells[key]
-            text = CELL_JOINER.join(_join_cell(columns.get(index, [])) for index in range(max(columns) + 1))
-            entries.append(_Entry(
-                line.group_unit_id, "neutral", None, text, remark=table.remark if table and first_row else "",
-                blocks=table.blocks if table else (), deleted=bool(table and table.deleted),
-                has_section=not (table and table.auto_deleted),
-            ))
-            continue
-        if line.kind == "figure":
-            caption = join_caption_texts(captions.get(line.unit_id, ()))
-            text = " ".join(part for part in (FIGURE_MARKER, line.text, caption) if part)
-            entries.append(_Entry(line.unit_id, line.lang, None, text, remark=line.remark, blocks=line.blocks, deleted=line.deleted,
-                                  has_section=not line.auto_deleted, is_figure=True))
-            continue
-        entries.append(_Entry(
-            line.unit_id, line.lang, line.number, line.text, line.number_note, line.remark, line.blocks, line.is_cell_number,
-            line.deleted, line.target_id, has_section=not line.auto_deleted, is_toc=line.noise and not line.auto_deleted,
-        ))
-    return entries
-
-
-def _group_entries(entries: Sequence[_Entry]) -> list[list[int]]:
-    """한 행이 될 줄 무리(index) — 원문에서 이어진 줄이 확정 배정으로 같은 새 문장 하나에 가면 한 무리(9-c), 나머지는 한 줄씩."""
-    groups: list[list[int]] = []
-    for index, entry in enumerate(entries):
-        if groups and entry.target_id is not None and entries[groups[-1][-1]].target_id == entry.target_id:
-            groups[-1].append(index)
-        else:
-            groups.append([index])
-    return groups
-
-
-def _get_levels(lines: Sequence[UnitLine]) -> dict[int, int]:
-    """단위마다 용지의 번호 칸 단계 — 용지 줄(묶이지 않은 본문 단위)을 문서 순서로, 짝 카드는 첫 줄 단계(numbering.build_row_levels)."""
-    rows = [line for line in lines if line.part == "body" and line.group_unit_id is None]
-    level_rows: list[LevelRow] = []
-    card_start = 0
-    for index, line in enumerate(rows):
-        same_card = index > 0 and line.pair_id is not None and rows[index - 1].pair_id == line.pair_id
-        if not same_card:
-            card_start = index
-        level_rows.append(LevelRow(
-            label=line.number or "", shift=line.indent_shift, has_cell=line.kind in NUMBERED_KINDS and not line.noise,
-            pair_top=card_start if same_card else None,
-        ))
-    return {line.unit_id: level for line, level in zip(rows, build_row_levels(level_rows), strict=True)}
-
-
-def _join_cell(units: Sequence[UnitLine]) -> str:
-    """한 칸의 문장들 — 같은 문단에서 나뉜 문장은 띄어 쓰고, 다른 문단은 줄을 바꾼다(Word 칸 복사와 같게)."""
-    text = ""
-    for index, unit in enumerate(units):
-        if index > 0:
-            text += " " if unit.block_id == units[index - 1].block_id else "\n"
-        text += unit.text
-    return text
-
-
-_TEXT_COLUMN = PARAGRAPH_HEADERS.index("Text")
-
-
-def _make_row(
-    texts: Sequence[str], *, head: bool = False, unit_id: int | None = None, unit_ids: Sequence[int] = (), indent: int = 0,
-    deleted: bool = False, toc: bool = False,
-) -> SheetRow:
+def _make_row(texts: Sequence[str], *, head: bool = False, line_id: int | None = None, indent: int = 0, struck: bool = False) -> SheetRow:
     cells = [SheetCell(text=clean_cell_text(text), head=head and bool(text)) for text in texts]
     if not head:
-        cells[_TEXT_COLUMN] = cells[_TEXT_COLUMN].model_copy(update={"indent": indent, "faint": deleted, "strike": deleted})
-    return SheetRow(
-        kind="header" if head else "in_group", wrap=True, cells=cells, unit_id=unit_id, deleted=deleted, unit_ids=list(unit_ids),
-        toc=toc, noise=NOISE_TOC if toc else None,
-    )
+        cells[_TEXT_COLUMN] = cells[_TEXT_COLUMN].model_copy(update={"indent": indent, "faint": struck, "strike": struck})
+        cells[ID_COLUMN - 1] = cells[ID_COLUMN - 1].model_copy(update={"numeric": bool(texts[ID_COLUMN - 1])})
+    return SheetRow(kind="header" if head else "in_group", wrap=True, cells=cells, unit_id=line_id, deleted=struck)
 
 
-def _format_remark(remarks: Sequence[str], deleted: bool) -> str:
-    remark = " / ".join(remark for remark in remarks if remark)
-    if not deleted:
-        return remark
-    return f"{DELETED_REMARK} — {remark}" if remark else DELETED_REMARK
-
-
-def _is_left_out(entry: _Entry, include: ParagraphInclude, preview: bool) -> bool:
-    """받는 파일에서 빠질 줄인가 — 미리 보기는 그림 자리를 늘 빼고, 삭제 줄 · 목차는 화면이 숨기거나 접으니 싣는다."""
-    if entry.is_figure and (preview or not include.figures):
-        return True
-    if entry.is_toc:
-        return not (include.toc or preview)
-    return entry.deleted and not include.deleted
-
-
-def build_paragraph_sheet(
-    lines: Sequence[UnitLine], include: ParagraphInclude = DEFAULT_INCLUDE, name: str = "Sheet", *, preview: bool = False
-) -> Sheet:
-    """용지 순서의 단위 → 문단 Excel 시트 모델. 한 칸에 넘치는 글은 다음 줄 같은 열로 이어 쓴다(이어진 줄도 같은 unit_id).
-
-    preview면 그림 자리를 빼고 목차 줄에 toc · noise를 달아 화면이 한 줄로 접게 한다. 섹션 번호는 빠질 줄까지 세어(받는 것과 무관하게) 같다.
-    """
-    entries = _list_entries(lines, include.tables)
-    sections = build_section_numbers(entries)
-    levels = _get_levels(lines)
+def build_paragraph_sheet(lines: Sequence[ParagraphLine], name: str = "Sheet") -> Sheet:
+    """문서 차례의 As-is 줄 → 문단 Excel 시트 모델(순수). 한 칸에 넘치는 글은 다음 줄 같은 열로 이어 쓴다 — 이어진 줄은 Line ID ·
+    Group · Noise 칸이 비어 되받기가 건너뛴다. 잡음 줄은 번호 칸이 없어 번호까지 글이고 섹션 번호를 이어받지 않는다(v1)."""
+    sections = build_section_numbers([
+        _SectionEntry(lang=line.lang, number=None if line.is_noise else line.number) for line in lines
+    ])
+    levels = build_row_levels([
+        LevelRow(
+            label=(line.number or "") if not line.is_noise else "",
+            has_cell=_NUMBER_KINDS.get(line.kind, line.kind) in NUMBERED_KINDS and not line.is_noise,
+        )
+        for line in lines
+    ])
     rows = [_make_row(PARAGRAPH_HEADERS, head=True)]
-    for group in _group_entries(entries):
-        members = [entries[index] for index in group]
-        first = members[0]
-        if _is_left_out(first, include, preview):
-            continue
-        langs = {member.lang for member in members}
+    for line, section, level in zip(lines, sections, levels, strict=True):
+        content = line.text if line.is_noise else line.text[get_content_start(line.text, line.number_hidden_len):]
+        if line.kind == "figure":
+            content = " ".join(part for part in (FIGURE_MARKER, content) if part)
+        is_read_from_text = (
+            not line.is_noise and line.number_source == NUMBER_TYPED and bool(line.number) and line.kind != "heading"
+        )
         texts = [
-            _format_section(sections[group[0]], first.number) if first.has_section else "",
-            " ".join(member.text for member in members),
-            "" if first.deleted or len(langs) > 1 else _LANG_LABELS.get(first.lang, ""),
-            first.note,
-            _format_remark([member.remark for member in members], first.deleted),
+            str(line.line_id), line.group_key or "", NOISE_YES if line.is_noise else NOISE_NO,
+            "" if line.is_noise else _format_section(section, line.number), content,
+            "" if line.is_noise else _LANG_LABELS.get(line.lang, ""),
+            READ_FROM_TEXT_NOTE if is_read_from_text else "", _build_remark(line),
         ]
-        unit_ids = [member.unit_id for member in members] if len(members) > 1 else []
-        chunks = [split_cell_text(text) for text in texts]
-        for part in range(max(len(chunk) for chunk in chunks)):
+        chunks = split_cell_text(content)
+        for part, chunk in enumerate(chunks):
+            head = texts if part == 0 else ["", "", "", texts[3], "", texts[5], "", ""]
             rows.append(_make_row(
-                [chunk[part] if part < len(chunk) else "" for chunk in chunks], unit_id=first.unit_id, unit_ids=unit_ids,
-                indent=levels.get(first.unit_id, 1) - 1, deleted=first.deleted, toc=preview and first.is_toc,
+                [*head[:_TEXT_COLUMN], chunk, *head[_TEXT_COLUMN + 1:]], line_id=line.line_id, indent=level - 1,
+                struck=line.is_noise,
             ))
     return Sheet(
-        name=name, widths=list(PARAGRAPH_WIDTHS), rows=rows, freeze="A2", filter_columns=0, image_png=None, image_row=None,
-        total_rows=len(rows), truncated=False,
+        name=name, widths=list(PARAGRAPH_WIDTHS), rows=rows, freeze="A2", filter_columns=len(PARAGRAPH_HEADERS),
+        image_png=None, image_row=None, total_rows=len(rows), truncated=False,
     )
-
-
-def build_paragraph_preview(
-    lines: Sequence[UnitLine], include: ParagraphInclude, name: str, around_unit_id: int | None, max_rows: int = MAX_PREVIEW_ROWS
-) -> Sheet:
-    """Assign Space 미리 보기 — 받을 파일의 줄에서 그림 자리를 빼고 목차를 접을 표시를 단 시트를 고른 단위 가운데로 max_rows줄까지."""
-    return limit_window(build_paragraph_sheet(lines, include, name, preview=True), PARAGRAPH_HEAD_ROWS, around_unit_id, max_rows)
-
-
-def build_paragraph_file(sheets: Sequence[Sheet]) -> bytes:
-    """문단 Excel 시트들 → .xlsx 바이트(결과물 Excel과 같은 시트 쓰기). 순수 계산이라 스레드에서 부른다."""
-    return build_workbook(WorkbookModel(file_name="", sheets=list(sheets) or [build_paragraph_sheet([])]))
 
 
 def make_sheet_name(name: str, taken: set[str]) -> str:
-    """시트 이름 — 못 쓰는 글자는 `_`, 31자까지, 겹치면 ` (2)`… 를 붙인다. 고른 이름을 taken에 더한다."""
+    """시트 이름 — 못 쓰는 글자는 `_`, 31자까지, 겹치면 ` (2)`… 를 붙인다. 고른 이름을 taken에 더한다(v1)."""
     base = (name.translate(_SHEET_NAME_FORBIDDEN).strip() or "Sheet")[:_SHEET_NAME_LIMIT]
     candidate, number = base, 2
     while candidate.lower() in taken:
@@ -312,133 +196,266 @@ def make_sheet_name(name: str, taken: set[str]) -> str:
     return candidate
 
 
-async def load_unit_lines(session: AsyncSession, document: Document) -> list[UnitLine]:
-    """문서 최신 추출의 활성 단위를 용지 순서로(번호 칸 값 · 노트 · 판단 Remark까지 한 번에). 추출이 없으면 빈 목록."""
-    extraction_id = await get_latest_extraction_id(session, document.id)
-    if extraction_id is None:
-        return []
-    blocks = {
-        row.id: row
-        for row in await session.execute(
-            select(SourceBlock.id, SourceBlock.seq, SourceBlock.part, SourceBlock.col_index, SourceBlock.table_id).where(
-                SourceBlock.extraction_id == extraction_id
-            )
+def build_paragraph_file(sheets: Sequence[Sheet], stamp: Mapping[int, int]) -> bytes:
+    """문단 Excel 시트들 → .xlsx 바이트. Line ID 열만 잠그고(다른 칸은 고치고 거르고 채울 수 있다) Group 칸은 글 서식으로 둔다 —
+    "7.10"을 치면 숫자 7.1로 바뀌는 것을 막는다. 파일 속성에 문서마다의 마지막 손질 id를 적는다. 순수 계산이라 스레드에서 부른다."""
+    workbook = make_workbook(WorkbookModel(file_name="", sheets=list(sheets) or [build_paragraph_sheet([])]))
+    unlocked = Protection(locked=False)
+    for sheet in workbook.worksheets:
+        for row in sheet.iter_rows(min_row=2, min_col=GROUP_COLUMN, max_col=len(PARAGRAPH_HEADERS)):
+            for cell in row:
+                cell.protection = unlocked
+                if cell.column == GROUP_COLUMN:
+                    cell.number_format = "@"
+        sheet.protection.sheet = True
+        # 잠근 시트에서도 거름 · 정렬 · 칸 서식은 열어 둔다(False = 막지 않음)
+        sheet.protection.autoFilter = False
+        sheet.protection.sort = False
+        sheet.protection.formatCells = False
+        sheet.protection.formatColumns = False
+        sheet.protection.formatRows = False
+    workbook.custom_doc_props.append(
+        StringProperty(name=EDIT_STAMP_PROP, value=json.dumps({str(doc_id): edit_id for doc_id, edit_id in stamp.items()}))
+    )
+    return save_workbook(workbook)
+
+
+# --- 내려받기 ---
+
+
+async def _load_paragraph_lines(session: AsyncSession, document_id: int) -> list[ParagraphLine]:
+    rows = await session.execute(
+        select(
+            AsisLine.id, AsisLine.kind, AsisLine.part, AsisLine.lang, AsisLine.text, AsisLine.number,
+            AsisLine.number_hidden_len, AsisLine.number_source, AsisLine.is_noise, AsisLine.noise_kind, AsisLine.key_start,
+            AsisLine.key_pin, AsisLine.edited_from, AsisGroup.key,
         )
-    }
-    tables = read_unwrap_tables((await session.execute(
-        select(SourceTable.id, SourceTable.parent_table_id, SourceTable.is_layout, SourceTable.signals)
-        .where(SourceTable.extraction_id == extraction_id)
-    )).tuples().all())
-    pair_of: dict[int, int] = dict((await session.execute(
-        select(UnitPairMember.unit_id, UnitPairMember.pair_id)
-        .join(Unit, Unit.id == UnitPairMember.unit_id)
-        .where(Unit.extraction_id == extraction_id, Unit.status == UNIT_ACTIVE)
-    )).tuples().all())
-    # 벗긴 표 덩이 순서 뒤에 짝 카드 안 순서 — 용지(paper.tsx)와 같은 차례로 편다
-    units = _order_pair_cards(
-        _order_unwrapped(
-            list(await session.scalars(
-                select(Unit)
-                .where(Unit.extraction_id == extraction_id, Unit.status == UNIT_ACTIVE)
-                .order_by(Unit.pos_seq, Unit.pos_start, Unit.id)
-            )),
-            blocks, tables,
-        ),
-        pair_of,
+        .outerjoin(AsisGroup, AsisGroup.id == AsisLine.group_id)
+        .where(AsisLine.document_id == document_id)
+        .order_by(AsisLine.order_index, AsisLine.id)
     )
-    decisions = {
-        unit_id: (disposition, status, reason)
-        for unit_id, disposition, status, reason in (await session.execute(
-            select(UnitDecision.unit_id, UnitDecision.disposition, UnitDecision.status, UnitDecision.reason)
-            .join(Unit, Unit.id == UnitDecision.unit_id)
-            .where(Unit.extraction_id == extraction_id, Unit.status == UNIT_ACTIVE)
-        )).tuples().all()
-    }
-    targets: dict[int, set[int]] = {}
-    for unit_id, target_id in (await session.execute(
-        select(TargetSource.unit_id, TargetSource.target_id)
-        .join(Unit, Unit.id == TargetSource.unit_id)
-        .where(Unit.extraction_id == extraction_id, Unit.status == UNIT_ACTIVE)
-    )).tuples().all():
-        targets.setdefault(unit_id, set()).add(target_id)
-    block_at = {block.seq: block for block in blocks.values()}
-    continued = await load_continued_numbers(session, document.id)
-    lines: list[UnitLine] = []
-    for unit in units:
-        # 그림·표 단위는 범위가 없고 정렬 키(pos_seq)가 제 블록의 seq다
-        block = blocks[unit.spans[0][0]] if unit.spans else block_at.get(unit.pos_seq)
-        if block is None:
-            continue
-        auto_deleted = unit.noise_kind in _STRUCK_NOISE_KINDS
-        # 저절로 삭제된 줄은 번호 칸이 없어 번호까지 글이다(용지와 같다)
-        number = get_number(unit) if unit.noise_kind is None else None
-        disposition, status, reason = decisions.get(unit.id, ("", "", ""))
-        confirmed = status == "confirmed"
-        unit_targets = targets.get(unit.id, set())
-        lines.append(UnitLine(
-            unit_id=unit.id, kind=unit.kind, text=strip_number(unit.text, unit) if unit.noise_kind is None else unit.text, part=block.part, block_id=block.id,
-            table_id=unit.table_id, row_index=unit.row_index, col_index=block.col_index, group_unit_id=unit.group_unit_id,
-            lang=unit.lang, number=number,
-            number_note="" if unit.noise_kind is not None
-            else READ_FROM_TEXT_NOTE if is_read_from_text(unit)
-            else ORIGINAL_NOTE.format(read=unit.number_read) if is_continued_number(unit.id, unit.number_set, continued)
-            else format_number_note(get_number_note(unit), number),
-            remark=(unit.noise_reason or _NOISE_REMARKS[unit.noise_kind]) if auto_deleted else reason,
-            deleted=auto_deleted or (confirmed and disposition == "delete"),
-            target_id=next(iter(unit_targets)) if confirmed and disposition == "assigned" and len(unit_targets) == 1 else None,
-            blocks=() if unit.group_unit_id is not None else _list_blocks(find_line_table(unit.kind, unit.table_id, block.table_id, tables), tables),
-            # 띠 표 제목 줄(번호 칸 + 제목 칸)의 칸 번호는 절 번호라 덩이 밖으로 이어진다. 위 번호 아래로 이어 매긴 칸 번호(5.1)도 칸 번호다 —
-            # 표 뒤 문단은 표 앞 번호(5)로 돌아간다
-            is_cell_number=unit.number_source == NUMBER_CELL
-            and (unit.number_set is None or is_continued_number(unit.id, unit.number_set, continued))
-            and unit.kind != SECTION_KIND,
-            pair_id=pair_of.get(unit.id),
-            indent_shift=unit.indent_shift,
-            noise=unit.noise_kind is not None, auto_deleted=auto_deleted,
+    return [
+        ParagraphLine(
+            line_id=row.id, kind=row.kind, lang=row.lang, text=row.text, number=row.number,
+            number_hidden_len=row.number_hidden_len, number_source=row.number_source, is_noise=row.is_noise,
+            noise_kind=row.noise_kind, group_key=row.key, key_start=row.key_start, key_pin=row.key_pin,
+            edited=bool(row.edited_from),
+        )
+        for row in rows if is_exported_line(row.kind, row.part)
+    ]
+
+
+async def create_paragraph_file(
+    session: AsyncSession, bundle: Bundle, *, document_id: int | None, actor: str
+) -> tuple[str, bytes]:
+    """문단 Excel 파일 — (파일 이름, .xlsx 바이트). 문서 하나 또는 묶음의 읽은 As-is 문서 전부(문서마다 시트 하나, 시트 이름은 문서
+    번호). 기록 한 줄을 더하고(revision은 그대로) 커밋은 부르는 쪽이 한다."""
+    if document_id is not None:
+        documents = [await load_asis_document(session, bundle, document_id)]
+    else:
+        documents = list(await session.scalars(
+            select(Document)
+            .where(Document.bundle_id == bundle.id, Document.side == ASIS_SIDE, Document.status == READY_STATUS)
+            .order_by(Document.id)
         ))
-    return lines
-
-
-def _list_blocks(innermost: int | None, tables: Mapping[int, UnwrapTable]) -> tuple[int, ...]:
-    """줄이 든 벗긴 표 덩이의 사슬(바깥 → 안쪽) — 안쪽 덩이에서 바깥으로 올라가며 벗긴 표만 모은다."""
-    chain: list[int] = []
-    table_id = innermost
-    while table_id is not None and table_id in tables:
-        if tables[table_id].is_unwrapped:
-            chain.append(table_id)
-        table_id = tables[table_id].parent_id
-    return tuple(reversed(chain))
-
-
-def _order_unwrapped(units: Sequence[Unit], blocks: Mapping[int, Any], tables: Mapping[int, UnwrapTable]) -> list[Unit]:
-    """벗긴 표 덩이 안만 사람이 바꾼 순서로(unwrap_order.py) — 묶인 단위(표의 칸 문장 · 캡션)는 제 묶음 줄을 따라간다."""
-    by_id = {unit.id: unit for unit in units}
-    block_at = {block.seq: block for block in blocks.values()}
-
-    def find_block(line_id: int) -> int | None:
-        unit = by_id.get(line_id)
-        if unit is None or unit.group_unit_id is not None:
-            return None
-        block = blocks.get(unit.spans[0][0]) if unit.spans else block_at.get(unit.pos_seq)
-        return find_line_table(unit.kind, unit.table_id, None if block is None else block.table_id, tables)
-
-    return order_unwrapped_lines(
-        units,
-        lambda unit: unit.id if unit.group_unit_id is None else unit.group_unit_id,
-        find_block,
-        lambda line_id: by_id[line_id].unwrap_seq,
+    sheets: list[Sheet] = []
+    stamp: dict[int, int] = {}
+    taken: set[str] = set()
+    n_lines = 0
+    for document in documents:
+        lines = await _load_paragraph_lines(session, document.id)
+        n_lines += len(lines)
+        name = make_sheet_name(document.doc_no or document.title or f"Document {document.id}", taken)
+        sheets.append(build_paragraph_sheet(lines, name))
+        stamp[document.id] = await get_last_edit_id(session, document.id) or 0
+    file_name = build_export_file_name(bundle.id, FILE_NAME_TITLE, now())
+    data = await asyncio.to_thread(build_paragraph_file, sheets, stamp)
+    record_event(
+        session, bundle_id=bundle.id, actor=actor, kind=EVENT_DOWNLOAD,
+        payload={"documents": [document.id for document in documents], "lines": n_lines},
     )
+    logger.info("paragraph excel: bundle=%d documents=%d lines=%d bytes=%d", bundle.id, len(documents), n_lines, len(data))
+    return file_name, data
 
 
-def _order_pair_cards(units: Sequence[Unit], pair_of: dict[int, int]) -> list[Unit]:
-    """원문 순서에서 같은 짝이 끊김 없이 이어진 줄(용지의 한 카드)만 그 카드 안 순서로 — 떨어진 구성원은 제자리다."""
-    ordered: list[Unit] = []
-    start = 0
-    while start < len(units):
-        pair_id = pair_of.get(units[start].id)
-        end = start + 1
-        while pair_id is not None and end < len(units) and pair_of.get(units[end].id) == pair_id:
-            end += 1
-        ordered += order_pair_card(units[start:end], lambda unit: unit.pair_seq)
-        start = end
-    return ordered
+# --- 되받기 ---
+
+
+@dataclass(frozen=True)
+class FileRow:
+    line_id: int
+    group: str  # 빈 글이면 "흐름을 따름"
+    noise: bool | None  # 칸이 비었거나 알 수 없는 글이면 None(그대로 둔다)
+
+
+@dataclass(frozen=True)
+class ParsedFile:
+    stamp: dict[int, int] | None  # 파일 속성의 문서 → 마지막 손질 id, 속성이 없으면 None(Line ID로만 대조한다)
+    rows: list[FileRow]
+
+
+class ExcelUnreadableError(Exception):
+    """되받은 파일을 문단 Excel로 읽지 못했다 — reason은 화면 문구의 갈래."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def read_cell_text(value: object) -> str:
+    """칸 값 → 글. 숫자로 바뀐 칸(7.2)도 글로 읽는다 — 정답표 씨앗 읽기(seed_sheet)도 쓴다."""
+    if value is None:
+        return ""
+    if isinstance(value, float):
+        return str(int(value)) if value.is_integer() else f"{value:.10g}"
+    return str(value).strip()
+
+
+def _read_line_id(value: object) -> int | None:
+    text = read_cell_text(value)
+    return int(text) if text.isascii() and text.isdigit() and len(text) <= 10 else None
+
+
+def check_excel_zip(data: bytes) -> None:
+    """되받은 파일을 풀어도 되는지 — DOCX 업로드와 같은 검사(항목 수 · 풀린 크기 · 압축 비율 · 경로)에 xlsx의 풀린 크기 상한을
+    넣는다. 안 되면 ExcelUnreadableError(unsafe_zip · drm_protected · not_xlsx). 헤더만 읽는다(풀지 않는다)."""
+    limits = ExtractLimits(
+        max_unzipped_bytes=MAX_EXCEL_UNZIPPED_BYTES, max_zip_entries=MAX_ZIP_ENTRIES,
+        max_compression_ratio=MAX_COMPRESSION_RATIO, max_chars=0,
+    )
+    try:
+        open_safe_zip(data, limits).close()
+    except ExtractionRejected as error:
+        raise ExcelUnreadableError(error.code if error.code in _UNSAFE_REASONS else "not_xlsx") from error
+
+
+def read_paragraph_file(data: bytes, *, max_sheets: int | None = None, max_lines: int | None = None) -> ParsedFile:
+    """되받은 .xlsx에서 줄마다 (Line ID, Group, Noise)만 읽는다 — 글은 읽지 않는다. 같은 Line ID가 또 나오면 첫 줄만 쓴다.
+    읽지 못하면 ExcelUnreadableError. 순수 계산이라 스레드에서 부른다.
+
+    openpyxl에 넘기기 전에 ZIP 안전 검사를 한다(check_excel_zip). 읽는 양도 묶는다: 앞 max_sheets 시트만(내려받은 파일은 문서마다
+    시트 하나), 앞 여덟 열만, Line ID가 max_lines를 넘으면 멈춘다(too_many_lines)."""
+    check_excel_zip(data)
+    try:
+        workbook = load_workbook(BytesIO(data), read_only=True, data_only=True)
+    except (zipfile.BadZipFile, KeyError, ValueError, OSError) as error:
+        raise ExcelUnreadableError("not_xlsx") from error
+    try:
+        stamp: dict[int, int] | None = None
+        for prop in workbook.custom_doc_props.props:
+            if prop.name == EDIT_STAMP_PROP:
+                try:
+                    stamp = {int(doc_id): int(edit_id) for doc_id, edit_id in json.loads(prop.value).items()}
+                except (TypeError, ValueError, AttributeError) as error:
+                    raise ExcelUnreadableError("bad_stamp") from error
+        rows: dict[int, FileRow] = {}
+        for sheet in workbook.worksheets[:max_sheets]:
+            columns = {"line id": ID_COLUMN, "group": GROUP_COLUMN, "noise": NOISE_COLUMN}
+            rows_read = sheet.iter_rows(max_row=MAX_SHEET_ROWS, max_col=len(PARAGRAPH_HEADERS), values_only=True)
+            for index, values in enumerate(rows_read):
+                if index == 0:
+                    found = {read_cell_text(value).lower(): column for column, value in enumerate(values, start=1)}
+                    if not all(name in found for name in columns):
+                        raise ExcelUnreadableError("no_columns")
+                    columns = {name: found[name] for name in columns}
+                    continue
+
+                def cell(name: str, values: Sequence[object] = values, columns: Mapping[str, int] = columns) -> object:
+                    return values[columns[name] - 1] if columns[name] - 1 < len(values) else None
+
+                line_id = _read_line_id(cell("line id"))
+                if line_id is None or line_id in rows:
+                    continue
+                group = " ".join(read_cell_text(cell("group")).split())
+                if len(group) > GROUP_KEY_MAX:
+                    raise ExcelUnreadableError("group_too_long")
+                rows[line_id] = FileRow(
+                    line_id=line_id, group=group, noise=_NOISE_WORDS.get(read_cell_text(cell("noise")).lower()),
+                )
+                if max_lines is not None and len(rows) > max_lines:
+                    raise ExcelUnreadableError("too_many_lines")
+        return ParsedFile(stamp=stamp, rows=list(rows.values()))
+    finally:
+        workbook.close()
+
+
+async def import_paragraph_file(
+    session: AsyncSession, bundle: Bundle, data: bytes, *, revision: int | None, apply: bool, actor: str
+) -> dict[str, Any]:
+    """문단 Excel 되받기 — apply가 거짓이면 써 본 뒤 무엇이 바뀌는지만 세어 돌려주고(부르는 쪽이 물린다), 참이면 쓴다.
+
+    문서마다: 잡음 표시를 먼저 고치고, 고정(key_pin)을 뺀 흐름 열쇠와 Group 칸을 견주어 다르면 그 값으로 고정하고 같으면(또는 칸이
+    비었으면) 고정을 푼다. 줄의 key_start · 글은 건드리지 않는다. 받은 뒤 손질한 문서가 하나라도 있으면 아무것도 쓰지 않는다.
+    """
+    if len(data) > MAX_EXCEL_BYTES:
+        raise_rule(413, "too_large", max_bytes=MAX_EXCEL_BYTES)
+    # 이 묶음에서 나올 수 있는 시트 · 줄 수만큼만 읽는다
+    n_documents, n_lines = (await session.execute(
+        select(func.count(func.distinct(Document.id)), func.count(AsisLine.id))
+        .select_from(Document).outerjoin(AsisLine, AsisLine.document_id == Document.id)
+        .where(Document.bundle_id == bundle.id, Document.side == ASIS_SIDE, Document.status == READY_STATUS)
+    )).one()
+    try:
+        parsed = await asyncio.to_thread(
+            read_paragraph_file, data, max_sheets=max(n_documents, 1), max_lines=n_lines + LINE_MARGIN
+        )
+    except ExcelUnreadableError as error:
+        if error.reason == "unsafe_zip":
+            raise_rule(422, "unsafe_zip")
+        if error.reason == "drm_protected":
+            raise_rule(422, "drm_protected")
+        raise_rule(422, "excel_unreadable", reason=error.reason)
+    await lock_bundle(session, bundle)
+    if revision is not None:
+        check_revision("bundle", bundle.id, revision, bundle.revision)
+    wanted = {row.line_id: row for row in parsed.rows}
+    if not wanted:
+        raise_rule(422, "excel_unreadable", reason="no_lines")
+    owners = dict((await session.execute(
+        select(AsisLine.id, AsisLine.document_id)
+        .join(Document, Document.id == AsisLine.document_id)
+        .where(
+            AsisLine.id.in_(wanted), Document.bundle_id == bundle.id, Document.side == ASIS_SIDE,
+            Document.status == READY_STATUS,
+        )
+    )).tuples().all())
+    if len(owners) != len(wanted):
+        # 이 묶음에 없는 Line ID — 내려받은 뒤 줄이 붙어 사라졌거나 다른 묶음의 파일이다
+        raise_rule(409, "excel_lines_changed", missing=len(wanted) - len(owners))
+    summaries = []
+    for document_id in sorted(set(owners.values())):
+        document = await load_asis_document(session, bundle, document_id)
+        state = await load_state(session, bundle, document, actor)
+        in_file = {line_id for line_id, owner in owners.items() if owner == document_id}
+        exported = {line.id for line in state.lines if is_exported_line(line.kind, line.part)}
+        last_edit_id = await get_last_edit_id(session, document_id) or 0
+        is_stale = parsed.stamp is not None and parsed.stamp.get(document_id) != last_edit_id
+        if is_stale or in_file != exported:
+            raise_rule(409, "excel_lines_changed", document_id=document_id)
+        ids = [line.id for line in state.lines]
+        before = dict(zip(ids, list_line_keys(state.lines), strict=True))
+        noisy = [
+            line for line in state.lines
+            if (row := wanted.get(line.id)) is not None and row.noise is not None and set_noise(state, line, row.noise)
+        ]
+        n_noise = len(noisy)
+        sync_table_noise(state, {line.table_index for line in noisy})
+        flow = dict(zip(ids, list_line_keys(state.lines, without_pins=True), strict=True))
+        for line in state.lines:
+            row = wanted.get(line.id)
+            if row is None or is_outside_flow(line):
+                continue
+            pin = None if row.group in ("", flow[line.id]) else clean_group_key(row.group)
+            if line.key_pin != pin:
+                state.touch(line)
+                line.key_pin = pin
+        after = dict(zip(ids, list_line_keys(state.lines), strict=True))
+        result = await finish_edit(state, "excel_import", confirm=apply, with_hidden=False)
+        summaries.append({
+            "document_id": document_id, "doc_no": document.doc_no, "title": document.title,
+            "changed_lines": sum(1 for line_id in ids if before[line_id] != after[line_id]), "noise_lines": n_noise,
+            "new_groups": len({key for key in after.values() if key is not None} - set(before.values())),
+            "vanishing_groups": len({key for key in before.values() if key is not None} - set(after.values())),
+            "vanishing_with_mappings": len(result["moved_mappings"]), "moved_mappings": result["moved_mappings"],
+        })
+    return {"applied": apply, "revision": bundle.revision, "documents": summaries}

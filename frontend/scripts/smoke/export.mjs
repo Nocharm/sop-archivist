@@ -1,0 +1,141 @@
+// Smoke steps for the Export step: the remaining-items list (Go opens Assign on that group, then back; changed rows without a justification read
+// "No justification" - 2026-12-06), the three sheet tabs of the preview (the Change summary cell draws the server's pieces in colour), and Download Excel (the file is opened with openpyxl to read its sheet names and header row).
+// Run through ../pw-smoke-sop.mjs (ONLY="export:"). Uses the English seed bundle and its demo mappings as they are - reading the preview and
+// downloading do not bump the bundle revision (the download only adds a bundle_events line), so the seed fingerprint stays.
+
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { BASE, T, callApi, check, enBundleId, findBackendPython, getText, runStep, wait } from "./common.mjs";
+
+const R_HEADERS = ["SOP No.", "Ver.", "Step No.", "Simple Description", "Doc No.", "Title", "Step No.", "Change summary", "Justification"];
+const FILE_NAME = /^BND-\d{4}_Restructuring_\d{8}-\d{4}\.xlsx$/;
+// 받은 xlsx를 읽는다 - 시트 이름과 시트마다 머리 줄(JSON 한 줄)
+const READ_XLSX = [
+  "import json, sys",
+  "from openpyxl import load_workbook",
+  "book = load_workbook(sys.argv[1], read_only=True)",
+  "print(json.dumps({name: [cell.value for cell in next(book[name].iter_rows(max_row=1))] for name in book.sheetnames}))",
+].join("\n");
+
+const json = async (response) => response.json();
+const readHeaders = async (page, sheet) => page.locator(`[data-testid="export-${sheet}-headers"] th`).allInnerTexts();
+
+async function openExport(page) {
+  await page.goto(`${BASE}/bundles/${enBundleId}/export`);
+  await wait(page, "export-board");
+}
+
+export async function run() {
+  await runStep("export: remaining items and Go to the group", {}, async ({ page, takeShot }) => {
+    const preview = await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
+    const unassigned = preview.unresolved.find((item) => item.key === "unassignedGroups");
+    await openExport(page);
+    const row = page.locator('[data-testid="export-remaining-kind-unassignedGroups"]');
+    check("the seed bundle has unassigned groups left", unassigned.count > 0 && Number(await row.getAttribute("data-count")) === unassigned.count, JSON.stringify(unassigned));
+    check("remaining items do not block the download", await page.locator('[data-testid="export-download"]').isEnabled());
+    check("the remaining count is in the card headline", (await getText(page, "export-remaining-hint")).includes(String(preview.remaining)), await getText(page, "export-remaining-hint"));
+    check("items with nothing left fold into one ✓ line", (await page.locator('[data-testid="export-unresolved-done"]').count()) === 1);
+    await takeShot("export-remaining.png");
+
+    const groupId = Number(new URL(unassigned.href, BASE).searchParams.get("group"));
+    check("the first unassigned group is the first row's group", unassigned.groups[0].group_id === groupId, JSON.stringify(unassigned.groups[0]));
+    await page.locator(`[data-testid="export-remaining-go-${groupId}"]`).click();
+    await page.waitForURL((url) => url.pathname === `/bundles/${enBundleId}/assign` && url.searchParams.get("group") === String(groupId), { timeout: T });
+    await wait(page, "assign-board");
+    await page.locator(`[data-testid="assign-group-${groupId}"][data-cursor]`).waitFor({ timeout: T });
+    check("Go opens Assign with that group picked", true);
+    // 미배정 묶음은 칩을 그리지 않는다(D7, 사용자 결정 2026-12-05) - 줄의 서버 상태로 본다
+    check("the picked group is unassigned", (await page.locator(`[data-testid="assign-group-${groupId}"]`).getAttribute("data-state")) === "unassigned" && (await page.locator(`[data-testid="assign-group-${groupId}-chip"]`).count()) === 0);
+
+    await page.locator('[data-testid="assign-export"]').click();
+    await page.waitForURL((url) => url.pathname === `/bundles/${enBundleId}/export`, { timeout: T });
+    await wait(page, "export-board");
+    check("Export in the progress strip comes back", true);
+  });
+
+  await runStep("export: remaining rows are Tree rows", {}, async ({ page, takeShot }) => {
+    const preview = await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
+    const withGroups = preview.unresolved.filter((item) => !item.notice && item.groups.length > 0);
+    const wanted = new Set(withGroups.flatMap((item) => item.groups.map((group) => group.group_id)));
+    await openExport(page);
+    check("one Tree row per remaining group", (await page.locator('[data-testid^="export-remaining-row-"].tree-row').count()) === wanted.size, `${wanted.size} groups`);
+    check("the rows sit in two columns", (await page.locator(".exp-remain-col").count()) === 2);
+    const noJustification = preview.unresolved.find((item) => item.key === "changedNoJustification" && item.groups.length > 0);
+    if (noJustification !== undefined) {
+      const id = noJustification.groups[0].group_id;
+      check("a No justification group has the chip", ((await page.locator(`[data-testid="export-remaining-row-${id}-chip"]`).getAttribute("data-tones")) ?? "").includes("noJustification"));
+    }
+    // 바뀐 행인데 사유가 빈 것은 "사유 없음"(사용자 결정 2026-12-06 - 전 "요약 없음") - 수가 있으면 머리 줄, 0이면 ✓ 줄에 같은 이름으로 선다
+    const noJustificationItem = preview.unresolved.find((item) => item.key === "changedNoJustification");
+    const itemLine = noJustificationItem !== undefined && noJustificationItem.count > 0 ? '[data-testid="export-remaining-kind-changedNoJustification"]' : '[data-testid="export-unresolved-done"]';
+    const itemText = noJustificationItem === undefined ? "" : await page.locator(itemLine).innerText();
+    check("the remaining list names changed rows without a justification, not a summary", itemText.includes("Changed rows with no justification") && !/summary/i.test(itemText), itemText);
+    const strip = await page.locator(".exp-sheet-strip").boundingBox();
+    const tab = await page.locator('[data-testid="export-tab-restructuring"]').boundingBox();
+    const download = await page.locator('[data-testid="export-download"]').boundingBox();
+    const table = await page.locator('[data-testid="export-restructuring-sheet"]').boundingBox();
+    check("tabs · legend · Download sit in one strip above the table", strip !== null && tab !== null && download !== null && table !== null && tab.y >= strip.y - 1 && download.y + download.height <= strip.y + strip.height + 1 && strip.y + strip.height <= table.y + 1);
+    check("the legend explains the faint cells", (await getText(page, "export-legend")).length > 0);
+    check("the page does not scroll sideways", await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+    await takeShot("export-remaining-rows.png");
+  });
+
+  await runStep("export: preview tabs", {}, async ({ page, takeShot }) => {
+    await openExport(page);
+    check("Restructuring is the first tab", (await page.locator('[data-testid="export-tab-restructuring"]').getAttribute("aria-selected")) === "true");
+    check("the nine headers of the first sheet", JSON.stringify(await readHeaders(page, "restructuring")) === JSON.stringify(R_HEADERS), JSON.stringify(await readHeaders(page, "restructuring")));
+    const body = await page.locator('[data-testid="export-restructuring-sheet"] tbody').innerText();
+    check("a deleted group reads Deleted", body.includes("Deleted"));
+    check("cells shared with the row above are faint in the preview", (await page.locator('[data-testid="export-restructuring-sheet"] td[data-shared]').count()) > 0);
+    check("the As-is · To-be bands are drawn", (await page.locator('[data-testid="export-restructuring-sheet"] .sv-band').count()) === 2);
+    // Change summary는 서버가 계산한 조각(segments)을 파일과 같은 색으로 그린다 - 빠진 글 빨강 취소선 · 더한 글 초록(화면은 계산하지 않는다)
+    const preview = await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
+    const pieces = preview.sheets[0].rows.flatMap((row) => Object.values(row.segments ?? {}).flat());
+    const shownPieces = page.locator('[data-testid="export-restructuring-sheet"] td[data-rich] .sv-seg');
+    check("the Change summary cells draw every piece the server sent", pieces.length > 0 && (await shownPieces.count()) === pieces.length, `${pieces.length} pieces, ${await shownPieces.count()} drawn`);
+    const look = await page.evaluate(() => {
+      const read = (kind) => {
+        const piece = document.querySelector(`[data-testid="export-restructuring-sheet"] .sv-seg[data-kind="${kind}"]`);
+        return piece === null ? null : { color: getComputedStyle(piece).color, line: getComputedStyle(piece).textDecorationLine };
+      };
+      return { del: read("del"), add: read("add"), same: read("same") };
+    });
+    check(
+      "deleted words are red and struck through, added words green, kept words plain",
+      (look.del === null || (look.del.line.includes("line-through") && look.del.color !== look.same?.color)) && (look.add === null || (!look.add.line.includes("line-through") && look.add.color !== look.same?.color)) && (look.del !== null || look.add !== null),
+      JSON.stringify(look),
+    );
+    await takeShot("export-restructuring.png");
+
+    await page.locator('[data-testid="export-tab-documents"]').click();
+    await wait(page, "export-documents-sheet");
+    check("the Documents tab lists the documents", (await readHeaders(page, "documents"))[0] === "Side" && (await page.locator('[data-testid^="export-documents-row-"]').count()) > 0);
+    await page.locator('[data-testid="export-tab-info"]').click();
+    await wait(page, "export-info-sheet");
+    check("the Info tab has two columns", JSON.stringify(await readHeaders(page, "info")) === JSON.stringify(["Item", "Value"]));
+    check("Info names the bundle", (await page.locator('[data-testid="export-info-sheet"] tbody').innerText()).includes("BND-"));
+  });
+
+  await runStep("export: download excel", {}, async ({ page }) => {
+    const before = await json(await callApi(page, "GET", `/bundles/${enBundleId}`));
+    await openExport(page);
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: T }), page.locator('[data-testid="export-download"]').click()]);
+    const name = download.suggestedFilename();
+    check("the file is named code · Restructuring · time", FILE_NAME.test(name), name);
+    const dir = mkdtempSync(join(tmpdir(), "sopa-smoke-export-"));
+    try {
+      const path = join(dir, name);
+      await download.saveAs(path);
+      const sheets = JSON.parse(String(execFileSync(findBackendPython(), ["-I", "-c", READ_XLSX, path])));
+      check("the file has the three sheets", JSON.stringify(Object.keys(sheets)) === JSON.stringify(["Restructuring", "Documents", "Info"]), JSON.stringify(Object.keys(sheets)));
+      check("the file's first row is the nine headers", JSON.stringify(sheets.Restructuring) === JSON.stringify(R_HEADERS), JSON.stringify(sheets.Restructuring));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const after = await json(await callApi(page, "GET", `/bundles/${enBundleId}`));
+    check("downloading leaves the bundle revision as it was", after.revision === before.revision && after.updated_at === before.updated_at, `${before.revision} → ${after.revision}`);
+  });
+}

@@ -1,0 +1,323 @@
+<title>v2 후속 수정 확인판</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Noto+Serif+KR:wght@400;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* layout: 한 줄 요약 → 먼저 할 일 → 항목 카드(왼쪽 원본 문서 모양 · 오른쪽 앱 화면, "지금 ↔ 고친 뒤"가 번갈아 움직이고 바뀐 자리를 칠함) → 체크 · 메모(db) */
+:root{
+  --bg:#f3f4f6; --tile:#ffffff; --fg:#1c2027; --muted:#5b6470; --line:#dcdfe4; --accent:#3d5f8a; --accent-soft:#e6edf5;
+  --hl:#f2c94c; --hl-soft:#fdf3cf; --bad:#b4442e; --bad-soft:#f8e3de; --good:#2d7a4e; --good-soft:#e2f1e8;
+  --paper:#ffffff; --paper-ink:#20242a; --paper-rule:#c9ced6; --desk:#e4e7eb;
+  --sans:"Noto Sans KR",system-ui,-apple-system,"Apple SD Gothic Neo",sans-serif; --serif:"Noto Serif KR","Apple SD Gothic Neo",serif; --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#14171b;--tile:#1c2026;--fg:#e3e6ea;--muted:#9aa3ae;--line:#2e343c;--accent:#8db0d8;--accent-soft:#22303f;--hl:#e0b43c;--hl-soft:#3b331b;--bad:#e3826d;--bad-soft:#3a2420;--good:#6cc493;--good-soft:#1d3127;--paper:#f4f2ee;--paper-ink:#20242a;--paper-rule:#c3c7ce;--desk:#262b32;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#14171b;--tile:#1c2026;--fg:#e3e6ea;--muted:#9aa3ae;--line:#2e343c;--accent:#8db0d8;--accent-soft:#22303f;--hl:#e0b43c;--hl-soft:#3b331b;--bad:#e3826d;--bad-soft:#3a2420;--good:#6cc493;--good-soft:#1d3127;--paper:#f4f2ee;--paper-ink:#20242a;--paper-rule:#c3c7ce;--desk:#262b32;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:15px;line-height:1.6}
+.wrap{max-width:980px;margin:0 auto;padding-block:20px 64px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:16px}
+h1{font-size:1.4rem;margin:0;text-wrap:balance} h2{font-size:1.08rem;margin:12px 0 0;text-wrap:balance}
+p{margin:0} code{font-family:var(--mono);font-size:.86em} ul{margin:0;padding-left:1.2em}
+.box{background:var(--tile);border:1px solid var(--line);border-radius:8px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.lead{border-left:4px solid var(--accent);border-radius:0 8px 8px 0}
+.warnbox{border-left:4px solid var(--hl);border-radius:0 8px 8px 0}
+.note{font-size:.85rem;color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:.84rem;color:var(--muted);align-items:center}
+.sw{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:-1px;margin-right:4px}
+
+/* 카드 */
+.card{background:var(--tile);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.card.done{border-color:var(--good)}
+.card-head{display:flex;gap:10px;align-items:baseline;padding:12px 16px 4px;flex-wrap:wrap}
+.tag{font-family:var(--mono);font-size:.74rem;border:1px solid var(--line);border-radius:4px;padding:0 6px;color:var(--muted);white-space:nowrap}
+.card-title{font-weight:700;font-size:1.02rem}
+.card-what{padding:0 16px 10px;color:var(--muted);font-size:.92rem}
+.stage{position:relative;background:var(--desk);border-block:1px solid var(--line);padding:14px 16px}
+.stage-bar{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--tile)}
+.seg button{font:inherit;font-size:.82rem;border:0;background:transparent;color:var(--muted);padding:3px 12px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--tile)}
+.play{font:inherit;font-size:.8rem;border:1px solid var(--line);border-radius:6px;background:var(--tile);color:var(--muted);padding:3px 10px;cursor:pointer}
+.seg button:focus-visible,.play:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.state-label{font-size:.82rem;font-weight:700}
+.stage[data-state="before"] .state-label{color:var(--bad)} .stage[data-state="after"] .state-label{color:var(--good)}
+.panes{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:14px;align-items:start}
+@media (max-width:720px){.panes{grid-template-columns:minmax(0,1fr)}}
+.pane-cap{font-size:.74rem;color:var(--muted);margin-bottom:4px;letter-spacing:.02em}
+/* 두 상태를 같은 칸에 겹쳐 두고 흐리게 바꾼다 - 높이가 튀지 않게 */
+.xf{display:grid}
+.xf>.b,.xf>.a{grid-area:1/1;transition:opacity .45s ease}
+.stage[data-state="before"] .xf>.a{opacity:0;visibility:hidden}
+.stage[data-state="after"] .xf>.b{opacity:0;visibility:hidden}
+.stage[data-state="before"] .only-a{display:none} .stage[data-state="after"] .only-b{display:none}
+
+/* 종이 문서 */
+.paper{background:var(--paper);color:var(--paper-ink);border-radius:2px;box-shadow:0 1px 2px rgba(0,0,0,.12),0 6px 18px rgba(0,0,0,.08);padding:14px 16px;font-family:var(--serif);font-size:.8rem;line-height:1.55;display:flex;flex-direction:column;gap:5px;min-width:0}
+.paper .hd{font-family:var(--sans);font-size:.66rem;color:#6b7280;display:flex;justify-content:space-between;border-bottom:1px solid var(--paper-rule);padding-bottom:3px;margin-bottom:2px}
+.paper h4{margin:4px 0 0;font-family:var(--sans);font-size:.82rem;font-weight:700}
+.paper table{border-collapse:collapse;width:100%;font-size:.74rem;table-layout:fixed}
+.paper td,.paper th{border:1px solid var(--paper-rule);padding:2px 5px;vertical-align:top;overflow-wrap:anywhere}
+.paper th{background:#eef0f3;font-family:var(--sans);font-weight:600;text-align:left}
+.paper .lab{width:2.6em;text-align:center;font-family:var(--sans);font-weight:700}
+.fig{display:inline-block;width:34px;height:22px;border:1px solid var(--paper-rule);background:repeating-linear-gradient(135deg,#e6e9ee 0 4px,#f6f7f9 4px 8px);vertical-align:middle;margin-right:3px}
+.half{border-top:2px dashed var(--paper-rule);margin-top:4px;padding-top:4px;font-family:var(--sans);font-size:.64rem;color:#6b7280}
+.mark{background:var(--hl-soft);outline:2px solid var(--hl);outline-offset:1px;border-radius:2px;animation:pulse 1.6s ease-in-out infinite}
+.mark-bad{background:var(--bad-soft);outline:2px solid var(--bad);outline-offset:1px;border-radius:2px}
+.mark-good{background:var(--good-soft);outline:2px solid var(--good);outline-offset:1px;border-radius:2px}
+@keyframes pulse{50%{outline-color:transparent}}
+
+/* 앱 화면 */
+.app{background:var(--tile);border:1px solid var(--line);border-radius:6px;font-size:.82rem;overflow:hidden;min-width:0}
+.app-top{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 10px;border-bottom:1px solid var(--line);font-size:.74rem;color:var(--muted);background:var(--bg)}
+.r{display:flex;align-items:center;gap:8px;padding:5px 10px;border-bottom:1px solid var(--line);min-width:0}
+.r:last-child{border-bottom:0}
+.k{font-family:var(--mono);font-size:.76rem;color:var(--muted);min-width:44px}
+.t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip{font-size:.7rem;border:1px solid var(--line);border-radius:4px;padding:0 6px;white-space:nowrap;color:var(--muted)}
+.chip.warn{border-color:var(--hl);background:var(--hl-soft);color:var(--fg);font-weight:700}
+.chip.bad{border-color:var(--bad);background:var(--bad-soft);color:var(--bad);font-weight:700}
+.chip.good{border-color:var(--good);background:var(--good-soft);color:var(--good);font-weight:700}
+.chip.lang{font-family:var(--mono)}
+.ind{padding-left:24px}.ind2{padding-left:40px}
+.btn{font-size:.74rem;border:1px solid var(--line);border-radius:5px;padding:1px 8px;background:var(--bg);white-space:nowrap}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--tile)}
+.btn.danger{border-color:var(--bad);color:var(--bad)}
+.tabs{display:flex;gap:4px;padding:6px 8px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.tab{font-size:.74rem;border:1px solid var(--line);border-radius:5px;padding:1px 8px;color:var(--muted)}
+.log{font-family:var(--mono);font-size:.7rem;background:#11151a;color:#cfd6df;border-radius:6px;padding:8px 10px;line-height:1.6;overflow-x:auto;white-space:pre}
+.log .new{color:#f2c94c}
+.lane{display:grid;grid-template-columns:3.2em minmax(0,1fr);gap:4px 8px;align-items:center;font-size:.78rem}
+.lane .who{font-weight:700;font-size:.74rem;color:var(--muted)}
+.ev{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:0 6px;background:var(--tile);margin:1px 4px 1px 0;white-space:nowrap}
+.flow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:.78rem}
+.arrow{color:var(--muted)}
+.typed{font-family:var(--mono);border-bottom:1px solid var(--fg);padding:0 2px}
+
+/* 아래 체크 */
+.check{display:flex;flex-direction:column;gap:8px;padding:10px 16px 14px}
+.check-row{display:flex;gap:10px;align-items:flex-start}
+.check-row input{margin-top:4px;width:18px;height:18px;accent-color:var(--good);flex:none}
+.how{font-size:.9rem}
+textarea{width:100%;box-sizing:border-box;min-height:40px;font:inherit;font-size:.9rem;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+textarea:focus,.check-row input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.count{font-size:.9rem;color:var(--muted)}
+.small-list{display:grid;gap:6px;font-size:.88rem}
+@media (prefers-reduced-motion: reduce){.mark{animation:none}.xf>.b,.xf>.a{transition:none}}
+</style>
+
+<div class="wrap">
+  <h1>v2 후속 수정 확인판 (dev v2.0.25)</h1>
+  <section class="box lead">
+    <p><b>한 줄로:</b> 검토 수정안 14가지가 모두 <code>dev</code>에 들어갔습니다(v2.0.10 ~ v2.0.25). 카드마다 왼쪽은 그 고침이 다루는 원본 문서의 모양, 오른쪽은 앱 화면입니다. <b>지금</b>과 <b>고친 뒤</b>가 번갈아 움직이고, 바뀐 자리를 칠해 두었습니다. 화면이나 실자료로 확인하면 체크하고 메모를 남겨 주세요. 저장됩니다.</p>
+    <div class="legend"><span><span class="sw" style="background:var(--hl-soft);outline:2px solid var(--hl)"></span>눈여겨볼 자리</span><span><span class="sw" style="background:var(--bad-soft);outline:2px solid var(--bad)"></span>지금 틀리는 곳</span><span><span class="sw" style="background:var(--good-soft);outline:2px solid var(--good)"></span>고친 뒤</span></div>
+    <p class="note">문서 그림은 검토에서 본 실제 문서의 꼴(번호 · 표 · 언어 배치)을 그대로 본뜨고 글은 줄였습니다. 문서 번호는 검토 보고의 것입니다.</p>
+    <p class="count" id="count">저장소에 연결하는 중…</p>
+  </section>
+
+  <section class="box warnbox">
+    <b>먼저 할 일</b>
+    <ul>
+      <li>:4444에 올리기 전 개발 스택 DB 비우기는 그대로입니다(<code>docs/deploy/v2-reset.md</code>).</li>
+      <li>이미 올린 To-be 문서는 <b>지우고 다시 올려야</b> B1 · B5 · B8이 반영됩니다. 그 문서의 매핑도 함께 지워집니다.</li>
+      <li><code>AI_SECTION_RANK_ENABLED</code>는 아래 B4 확인 뒤에 켜세요.</li>
+    </ul>
+  </section>
+
+  <h2>문서 읽기가 바뀐 것</h2>
+  <div id="g-read" class="box" style="padding:0;background:none;border:0;gap:16px"></div>
+  <h2>Seed · 동시 작업 · AI</h2>
+  <div id="g-flow" class="box" style="padding:0;background:none;border:0;gap:16px"></div>
+  <h2>새 화면</h2>
+  <div id="g-new" class="box" style="padding:0;background:none;border:0;gap:16px"></div>
+
+  <h2>회사 PC 실자료로만 볼 것</h2>
+  <div id="g-real" class="box" style="padding:0;background:none;border:0;gap:16px"></div>
+
+  <section class="box">
+    <b>함께 들어간 작은 고침 (B7, 화면 확인은 따로 없음)</b>
+    <div class="small-list">
+      <span>· 다른 관리자가 먼저 고쳤으면 Seed 가져오기가 거절된다 · 긴 공통 근거가 행마다 복사되지 않는다 · xlsx를 읽는 동안 DB 연결을 놓는다.</span>
+      <span>· 구성원이 아닌 Seed 묶음은 링크 대신 글과 안내로 보인다 · 상단 AI 목록의 점검 줄은 점검 탭을 열 수 있는 사람에게만 링크.</span>
+      <span>· 저장 뒤 AI 예시 색인이 낡았으면 다시 지은 뒤 작업을 쌓는다(“AI 기다림”에 멈추지 않음) · 같은 묶음 추천 요청이 겹쳐도 작업은 한 번 · AI를 끄면 점검이 Running 대신 Not finished.</span>
+      <span>· 바뀐 것 없는 Edit bundle 저장은 revision을 올리지 않는다 · 남의 쓰기로 revision이 건너뛰면 배정 화면이 다시 읽는다.</span>
+    </div>
+  </section>
+
+  <section class="box">
+    <b>열려 있던 물음 둘 — 지금대로로 정함 (12-04, 추천으로 위임받아)</b>
+    <ul>
+      <li><b>참고 매핑표에 없는 묶음 안 줄도 그 묶음의 답을 물려받는다.</b> 앱의 단위가 번호 묶음이고, 매핑표가 적지 않은 줄은 대개 같은 단계의 본문 · 글머리표입니다. 매핑표 안에서 한 묶음의 줄이 서로 다른 곳으로 가면 이미 줄 단위로 저장돼 물려받지 않습니다. 틀린 곳은 Assign에서 고치면 다시 가져와도 남습니다(B2).</li>
+      <li><b>추천 점검은 Seed + 내가 열 수 있는 묶음만.</b> 다른 팀 묶음의 확정 매핑을 보이려면 새 권한이 필요한데, 점검은 Seed로 충분하고 bundle.admin은 이미 모든 묶음을 고를 수 있습니다.</li>
+    </ul>
+  </section>
+</div>
+
+<script>
+(function(){
+  // [db 열쇠, 묶음, 꼬리표, 제목, 무엇이 바뀌었나, 문서 그림(전 | 후 | 둘 다), 앱 그림(전, 후), 확인하는 법]
+  var DOC_C1 = '<div class="paper"><div class="hd"><span>SOP-QC-00016</span><span>표지</span></div><table><tr><th style="width:38%">Document No.</th><td>SOP-QC-00016</td></tr><tr><th>Ver.</th><td><span class="mark">3.0</span></td></tr><tr><th>Effective Date</th><td>2026-12-01</td></tr></table><h4>1. 목적</h4><div>이 문서는 시험 절차를 정한다.</div><h4>2. 적용 범위</h4><div>품질관리팀에 적용한다.</div></div>';
+  var APP_C1_B = '<div class="app"><div class="app-top"><span>Assign · 왼쪽 칸</span><span>⚠ 0</span></div><div class="r"><span class="k">3.0</span><span class="t mark-bad">Ver. 3.0 · Effective Date …</span><span class="chip">Unassigned</span></div><div class="r"><span class="k">1</span><span class="t">목적</span><span class="chip">Unassigned</span></div><div class="r"><span class="k">2</span><span class="t">적용 범위</span><span class="chip">Unassigned</span></div></div>';
+  var APP_C1_A = '<div class="app"><div class="app-top"><span>Assign · 왼쪽 칸</span><span>⚠ 1</span></div><div class="r"><span class="k">3.0</span><span class="t">Ver. 3.0 · Effective Date …</span><span class="chip">Unassigned</span></div><div class="r mark-good"><span class="k">1</span><span class="t">목적</span><span class="chip warn">⚠ 3.0 다음에 1</span></div><div class="r"><span class="k">2</span><span class="t">적용 범위</span><span class="chip">Unassigned</span></div></div>';
+
+  var DOC_B1 = '<div class="paper"><div class="hd"><span>SOP-00088 Gold Particle Tester</span><span>To-be SOP</span></div><div class="half">영문 반쪽</div><h4>1 Purpose</h4><div>This document describes …</div><h4>2 Scope</h4><div class="half">국문 반쪽 — 한글 38줄, 영어 표 · 공장 이름 44줄</div><h4 class="mark">1 목적</h4><div class="mark">본 문서의 목적은 …</div><table><tr><th>Site</th><th>Building</th><th>Functional Unit</th></tr><tr><td>Plant A</td><td>Building 1</td><td>QC</td></tr></table><h4>2 적용 범위</h4></div>';
+  var APP_B1_B = '<div class="app"><div class="app-top"><span>Documents · SOP-00088</span><span class="chip bad">Duplicate sections 36</span></div><div class="r"><span class="k">1</span><span class="t">Purpose</span><span class="chip lang">en</span></div><div class="r mark-bad"><span class="k">1#2</span><span class="t">목적</span><span class="chip lang">en</span></div><div class="r"><span class="k">2</span><span class="t">Scope</span><span class="chip lang">en</span></div><div class="r mark-bad"><span class="k">2#2</span><span class="t">적용 범위</span><span class="chip lang">en</span></div></div>';
+  var APP_B1_A = '<div class="app"><div class="app-top"><span>Documents · SOP-00088</span><span class="chip good">경고 없음</span></div><div class="r mark-good"><span class="k">1</span><span class="t">Purpose · 목적</span><span class="chip lang">en+ko</span></div><div class="r mark-good"><span class="k">2</span><span class="t">Scope · 적용 범위</span><span class="chip lang">en+ko</span></div><div class="r"><span class="k">3</span><span class="t">Responsibility · 책임</span><span class="chip lang">en+ko</span></div></div>';
+
+  var DOC_B8 = '<div class="paper"><div class="hd"><span>WI-00515 Manual Gold Particle Test</span><span>Chapter 1 · 1.2</span></div><table><tr><td class="lab">A</td><td>작은 아이템들과 filter를 아래 그림처럼 연결한다.</td></tr><tr><td class="lab mark" rowspan="2">A</td><td><span class="fig"></span><span class="fig"></span>구성(P1, …)</td></tr><tr><td><span class="fig"></span><span class="fig"></span>… (P3, …)</td></tr><tr><td class="lab mark">A</td><td><span class="fig"></span><span class="fig"></span>… (압력센서 …)</td></tr><tr><td class="lab">A-1</td><td>밸브를 연다.</td></tr><tr><td class="lab">A-2</td><td>압력을 기록한다.</td></tr></table><div class="half">작성자가 그림 행마다 라벨 A를 다시 적었다(국문 · 영문 표 같은 꼴)</div></div>';
+  var APP_B8_B = '<div class="app"><div class="app-top"><span>To-be 나무 · 1.2</span><span class="chip bad">Duplicate sections 4</span></div><div class="r"><span class="k">A</span><span class="t">작은 아이템들과 filter를 …</span></div><div class="r mark-bad"><span class="k">A#2</span><span class="t">(그림만)</span></div><div class="r mark-bad"><span class="k">A#3</span><span class="t">(그림만)</span></div><div class="r ind"><span class="k">A-1</span><span class="t">밸브를 연다.</span></div><div class="r ind"><span class="k">A-2</span><span class="t">압력을 기록한다.</span></div></div>';
+  var APP_B8_A = '<div class="app"><div class="app-top"><span>To-be 나무 · 1.2</span><span class="chip good">경고 없음</span></div><div class="r mark-good"><span class="k">A</span><span class="t">작은 아이템들과 filter를 … + 그림 6</span></div><div class="r ind"><span class="k">A-1</span><span class="t">밸브를 연다.</span></div><div class="r ind"><span class="k">A-2</span><span class="t">압력을 기록한다.</span></div><div class="r"><span class="k"></span><span class="t note">사이에 다른 라벨이 끼면(A → B → A) 지금처럼 경고</span></div></div>';
+
+  var DOC_B5 = '<div class="paper"><div class="hd"><span>WI-00439</span><span>Equipment information</span></div><table><tr><th>Equipment</th><th class="mark">Manufacturer/ Model</th><th>Qty</th></tr><tr><td>Balance</td><td class="mark">Maker A<br>X-200</td><td>1</td></tr><tr><td>Centrifuge</td><td>Maker B / C-50</td><td>1</td></tr></table><div class="half">실제 WI 37개는 머리가 한 칸(12번 나옴) — 따로 칸(Manufacturer | Model Name)만 찾아 0/37</div></div>';
+  var APP_B5_B = '<div class="app"><div class="app-top"><span>Documents · Plant · Instrument</span></div><div class="r"><span class="k">Plant</span><span class="t">Building 1</span><span class="chip">표</span></div><div class="r mark-bad"><span class="k">Instr.</span><span class="t">— (표에서 못 읽음, 제목에서만)</span></div></div>';
+  var APP_B5_A = '<div class="app"><div class="app-top"><span>Documents · Plant · Instrument</span></div><div class="r"><span class="k">Plant</span><span class="t">Building 1</span><span class="chip">표</span></div><div class="r mark-good"><span class="k">Instr.</span><span class="t">Maker A X-200 · Maker B C-50</span><span class="chip good">표</span></div><div class="r"><span class="k"></span><span class="t note">줄바꿈 → 첫 줄 제조사 · / → 한 번 나눔 · 없으면 전체가 모델</span></div></div>';
+
+  var APP_C2_B = '<div class="app"><div class="app-top"><span>관리 (ko 화면)</span></div><div class="tabs"><span class="tab">Access</span><span class="tab mark-bad">템플릿</span><span class="tab mark-bad">공장 · 기기</span><span class="tab mark-bad">정답표 씨앗</span><span class="tab">Icons</span></div><div class="r"><span class="t">Documents 줄: <span class="mark-bad">공장: 공통</span> · <span class="mark-bad">템플릿</span> 점수 83</span></div></div>';
+  var APP_C2_A = '<div class="app"><div class="app-top"><span>관리 (ko 화면)</span></div><div class="tabs"><span class="tab">Access</span><span class="tab mark-good">Templates</span><span class="tab mark-good">Plant · Instrument</span><span class="tab mark-good">Seeds</span><span class="tab">Icons</span></div><div class="r"><span class="t">Documents 줄: <span class="mark-good">Plant: Common</span> · <span class="mark-good">Template</span> 점수 83</span></div></div>';
+  var DOC_C2 = '<div class="paper"><div class="hd"><span>참고 매핑표 (Attachment 1. Line by line assessment)</span><span>xlsx</span></div><table><tr><th>As-is Step</th><th>To-be Doc</th><th>To-be Step</th></tr><tr><td>7.3.3.2.2</td><td class="mark" rowspan="3">WI-00460</td><td class="mark" rowspan="3">7.2.B</td></tr><tr><td>7.3.3.2.3</td></tr><tr><td>7.3.3.2.4</td></tr></table><div class="half">세로 병합 칸은 첫 행만 읽힌다 → 나머지는 N/A. 설명서 Seeds 절에 “병합을 풀거나, 가져온 뒤 색선으로 고치세요” 안내를 더함(코드는 그대로 — 결정 U-c)</div></div>';
+
+  var DOC_SEED = '<div class="paper"><div class="hd"><span>참고 매핑표</span><span>Seed 묶음</span></div><table><tr><th>As-is Step</th><th>To-be Step</th></tr><tr><td>7.2</td><td class="mark">WI-00460 › 3.1 (틀린 답)</td></tr><tr><td>7.3</td><td>WI-00460 › 3.2</td></tr></table></div>';
+  var APP_B2_B = '<div class="app"><div class="app-top"><span>Seed 묶음 · Assign</span></div><div class="flow" style="padding:8px 10px"><span class="ev">① 가져오기: 7.2 → 3.1</span><span class="arrow">→</span><span class="ev">② 사람이 Clear (빈칸)</span><span class="arrow">→</span><span class="ev">③ 다시 가져오기</span></div><div class="r mark-bad"><span class="k">7.2</span><span class="t">3.1 이 되살아남</span><span class="chip bad">Seed</span></div></div>';
+  var APP_B2_A = '<div class="app"><div class="app-top"><span>Seed 묶음 · Assign</span></div><div class="flow" style="padding:8px 10px"><span class="ev">① 가져오기: 7.2 → 3.1</span><span class="arrow">→</span><span class="ev">② 사람이 Clear (빈칸)</span><span class="arrow">→</span><span class="ev">③ 다시 가져오기</span></div><div class="r mark-good"><span class="k">7.2</span><span class="t">빈 채로 남음 (사람이 고친 것)</span><span class="chip">Unassigned</span></div></div>';
+
+  var APP_B3_B = '<div class="app"><div class="app-top"><span>같은 As-is 문서, 두 사람</span></div><div style="padding:8px 10px" class="lane"><span class="who">A</span><span><span class="ev">줄 묶기 줄 섬 (본 판 7)</span></span><span class="who">B</span><span><span class="ev">손질 저장 → 판 8</span></span><span class="who">A</span><span><span class="ev mark-bad">409 → 판 8로 다시 보냄 → 통과</span></span><span class="who"></span><span class="note">A가 보지 못한 B의 결과 위에 A의 손질 · Ctrl+Z가 B 것을 되돌릴 수 있음</span></div></div>';
+  var APP_B3_A = '<div class="app"><div class="app-top"><span>같은 As-is 문서, 두 사람</span></div><div style="padding:8px 10px" class="lane"><span class="who">A</span><span><span class="ev">줄 묶기 줄 섬 (본 판 7)</span></span><span class="who">B</span><span><span class="ev">손질 저장 → 판 8</span></span><span class="who">A</span><span><span class="ev mark-good">409 → 다시 보내지 않음 · 다시 읽고 토스트 한 줄</span></span><span class="who"></span><span class="note">Ctrl+Z는 내 손질만 — 마지막 손질이 B 것이면 “다른 사람의 손질” 사유로 거절</span></div></div>';
+
+  var APP_B4_B = '<div class="app"><div class="app-top"><span>AI 작업 줄 (먼저 도는 차례)</span></div><div class="r mark-bad"><span class="k">1~1000</span><span class="t">추천 점검 50묶음</span><span class="chip">rank_eval</span></div><div class="r"><span class="k">1001</span><span class="t">사람의 추천 순위</span><span class="chip">section_rank</span></div><div class="r"><span class="t note">상단 AI 목록: 점검이 묶음마다 한 줄 → 사람 요청이 목록 밖으로</span></div></div>';
+  var APP_B4_A = '<div class="app"><div class="app-top"><span>AI 작업 줄 (먼저 도는 차례)</span></div><div class="r mark-good"><span class="k">1</span><span class="t">사람의 추천 순위</span><span class="chip">section_rank</span></div><div class="r"><span class="k">2~1001</span><span class="t">추천 점검 50묶음 (낮은 우선순위)</span><span class="chip">rank_eval</span></div><div class="r mark-good"><span class="t">상단 AI 목록: <b>Recommendation check · 50 bundles</b> 한 줄</span></div></div>';
+
+  var APP_B6_B = '<div class="log">INFO:     127.0.0.1 - "POST /api/admin/templates HTTP/1.1" 200\nINFO:     127.0.0.1 - "GET /api/admin/templates HTTP/1.1" 200</div>';
+  var APP_B6_A = '<div class="log">INFO:     127.0.0.1 - "POST /api/admin/templates HTTP/1.1" 200\n<span class="new">2026-12-04 21:10 INFO app.sop.templates template upload: id=3 kind=WI icon_candidates=4</span>\nINFO:     127.0.0.1 - "GET /api/admin/templates HTTP/1.1" 200</div>';
+
+  var APP_A1_B = '<div class="app"><div class="app-top"><span>Edit bundle</span><span class="btn">Close</span></div><div class="r"><span class="k">Title</span><span class="t">원심분리기 재구성</span></div><div class="r"><span class="k"></span><span class="t note mark-bad">묶음을 지우는 화면이 없었다 (API만 있음)</span></div></div>';
+  var APP_A1_A = '<div class="app"><div class="app-top"><span>Edit bundle</span><span class="btn">Close</span></div><div class="r"><span class="k">Title</span><span class="t">원심분리기 재구성</span></div><div class="r mark-good" style="flex-direction:column;align-items:flex-start;gap:4px"><span style="font-weight:700;color:var(--bad)">Delete bundle</span><span class="note">문서 6개 · 매핑 42개가 함께 지워집니다. 먼저 Excel을 받아 두세요.</span><span>제목을 그대로 치세요: <span class="typed">원심분리기 재구성</span></span><span class="btn danger">Delete</span></div></div>';
+
+  var APP_A2_B = '<div class="app"><div class="app-top"><span>관리 › Icons</span></div><div class="r"><span class="fig"></span><span class="t">Why (후보)</span><span class="btn">Dismiss</span></div><div class="r mark-bad"><span class="t note">뺀 것은 목록도 Restore도 없음 · 같은 그림의 Template을 올려도 안 돌아옴</span></div></div>';
+  var APP_A2_A = '<div class="app"><div class="app-top"><span>관리 › Icons · 뺀 것</span></div><div class="r mark-good"><span class="fig"></span><span class="t">Why · 뺀 사람 qa.lead · 12-04</span><span class="btn primary">Restore</span></div><div class="r"><span class="t note">공식 Template을 올리면 그 그림의 뺀 종류도 후보로 돌아오고 이름 · 그림이 채워진다</span></div></div>';
+
+  var APP_A3_B = '<div class="app"><div class="app-top"><span>Documents</span></div><div class="r"><span class="k">As-is</span><span class="t">SOP-QA-0101 Balance use</span><span class="btn">Paragraph Excel</span><span class="btn danger">Delete</span></div><div class="r"><span class="t note mark-bad">행을 눌러 그 문서로 들어갈 길이 없음</span></div></div>';
+  var APP_A3_A = '<div class="app"><div class="app-top"><span>Documents</span></div><div class="r"><span class="k">As-is</span><span class="t"><u>SOP-QA-0101 Balance use</u></span><span class="btn primary mark-good">Open in Assign</span><span class="btn">Original</span></div><div class="r"><span class="t">→ Assign <code>?doc=</code>: As-is는 첫 번호 묶음을 고르고 왼쪽을 그 문서로, To-be는 오른쪽 나무를 그 문서로</span></div></div>';
+
+  var DOC_A4 = '<div class="paper" id="a4paper"><div class="hd"><span>SOP-MFE-00706 (원본 DOCX)</span><span>p. 12</span></div><h4>7.3 Media Preparation</h4><div data-g="0">7.3.1 Weigh the components …</div><div data-g="1">7.3.2 Dissolve in purified water …</div><table><tr><td class="lab">7.3.3</td><td data-g="2">Adjust the pH to 7.2 ± 0.1 …</td></tr><tr><td class="lab">7.3.4</td><td data-g="3">Filter through 0.2 µm …</td></tr></table><div data-g="4">7.4 Hold the medium at 2–8 °C …</div></div>';
+  var APP_A4 = '<div class="app"><div class="app-top"><span>Assign · 고르기 판</span><span class="btn primary">Original (O)</span></div><div class="r" data-c="0"><span class="k">7.3.1</span><span class="t">Weigh the components</span></div><div class="r" data-c="1"><span class="k">7.3.2</span><span class="t">Dissolve in purified water</span></div><div class="r" data-c="2"><span class="k">7.3.3</span><span class="t">Adjust the pH</span></div><div class="r" data-c="3"><span class="k">7.3.4</span><span class="t">Filter through 0.2 µm</span></div><div class="r" data-c="4"><span class="k">7.4</span><span class="t">Hold the medium</span></div><div class="r"><span class="t note">J로 내려가면 원본의 그 문단이 칠해지고 그 자리로 굴러간다</span></div></div>';
+
+  var ITEMS = {
+    "g-read": [
+      ["s-break","C1","⚠ 언어와 상관없이","⚠(번호 차례가 거꾸로 간 곳)를 이제 언어와 상관없이 바로 앞에 열린 번호와 견줍니다. 한글 문서 표지의 영어 판 번호가 엉뚱한 묶음을 만들어도 이제 표시가 뜹니다.",DOC_C1,DOC_C1,APP_C1_B,APP_C1_A,"한글 문서 표지의 영어 판 번호(3.0 같은 것) · 사양표 값 칸에 ⚠가 뜨는지, 한/영 반쪽 문서에는 헛 ⚠가 없는지. ⚠를 눌러 Not a group start 한 번에 풀리는지."],
+      ["s-tobe","B1","To-be 두 반쪽은 다른 언어","국문 반쪽 안의 영어 표 · 공장 이름 때문에 두 반쪽이 모두 en으로 읽혀 국문 섹션이 #2로 한 번 더 생겼습니다. 한국어 줄 비율이 뚜렷이(20%p 넘게) 큰 반쪽을 ko로 정합니다.",DOC_B1,DOC_B1,APP_B1_B,APP_B1_A,"SOP-00088을 지우고 다시 올려 Duplicate sections가 사라지고, 국문 제목 · 줄이 ko로 들어가는지(한 언어 Excel · Same text)."],
+      ["s-label","B8","같은 라벨이 바로 다시 나오면 같은 마디","그림 행마다 라벨 A를 다시 적은 표에서 A#2 · A#3이 생겼습니다. 바로 앞 라벨 행과 같은 라벨이면 그 마디의 이어짐으로 읽습니다.",DOC_B8,DOC_B8,APP_B8_B,APP_B8_A,"WI-00515 · WI-00453을 지우고 다시 올려 경고가 사라지는지."],
+      ["s-equip","B5","WI 합친 머리 칸에서 기기 읽기","장비 표의 머리가 Manufacturer/ Model 한 칸이라 표에서 기기를 하나도 못 읽었습니다. 합친 칸도 머리로 보고 값을 제조사 · 모델로 나눕니다.",DOC_B5,DOC_B5,APP_B5_B,APP_B5_A,"WI 하나를 다시 올려 Documents의 Instrument 칸에 표에서 읽은 값이 나오는지."],
+      ["s-terms","C2","화면 용어","정답표는 참고 매핑표로, ko 화면에서도 Template · Plant · Instrument · Common · Seed는 영어로 씁니다. 세로 병합 칸은 이어받지 않고 설명서에 우회 안내를 적었습니다.",DOC_C2,DOC_C2,APP_C2_B,APP_C2_A,"ko 화면의 관리 탭 이름 · 문서 줄 글이 자연스러운지, 설명서 Seeds 절의 병합 칸 안내가 알아듣기 쉬운지."]
+    ],
+    "g-flow": [
+      ["s-seed","B2","지운 Seed 답은 다시 가져와도 빈 채로","틀린 Seed 답을 Clear로 지우면 사람 행이 남지 않아, 다시 가져올 때 그 답이 되살아났습니다. 사람이 지운 대상을 따로 기억해 건너뜁니다.",DOC_SEED,DOC_SEED,APP_B2_B,APP_B2_A,"Seed 묶음에서 틀린 답을 Clear → 참고 매핑표 다시 가져오기 → 그 대상이 빈 채로 남는지. 가져오기 창의 ‘칸 없음’ 경고가 칸을 고르면 사라지는지(B7)."],
+      ["s-asis","B3","As-is 손질은 본 판으로","두 사람이 같은 문서를 손질할 때 A의 요청이 B의 결과 위에 조용히 적용됐습니다. 이제 다시 보내지 않고 알리며, Ctrl+Z는 내 손질만 되돌립니다.",null,null,APP_B3_B,APP_B3_A,"두 브라우저(두 사람)로 같은 문서를 손질 — 토스트 문구와 Ctrl+Z 거절 문구가 알아듣기 쉬운지."],
+      ["s-eval","B4","추천 점검은 사람 작업 뒤로","50묶음 점검이 뒤에 온 사람의 추천보다 먼저 돌고, 상단 목록을 차지했습니다. 점검은 낮은 우선순위, 상단에는 한 줄입니다.",null,null,APP_B4_B,APP_B4_A,"AI를 켠 뒤 관리 › Recommendation check를 한 번 — 상단 AI 목록이 뜨고 “n bundles” 한 줄인지(집계를 postgres에서 처음 돌린다). 그 뒤에 AI_SECTION_RANK_ENABLED를 켠다."],
+      ["s-log","B6","서버 로그에 앱 INFO","업로드 · 템플릿 · 내보내기 줄이 서버 로그에 안 찍혔습니다. 이제 찍히고, 원문은 싣지 않습니다(id · 수만).",null,null,APP_B6_B,APP_B6_A,"Template을 하나 올린 뒤 backend 로그에 template upload: 줄이 보이는지."]
+    ],
+    "g-new": [
+      ["s-del","A1","묶음 지우기","Edit bundle 창 아래에서 묶음을 지웁니다(owner · bundle.admin, 휴지통 없이). 제목을 그대로 쳐야 지우기가 켜집니다.",null,null,APP_A1_B,APP_A1_A,"위험 영역 배치와 색, 확인 창 줄바꿈, 지운 뒤 목록으로 돌아가는지."],
+      ["s-icon","A2","뺀 아이콘 되살리기","Dismiss한 아이콘을 되돌릴 길이 없어 DB를 손으로 지워야 했습니다. 뺀 것 목록과 Restore, 그리고 Template 업로드도 되살립니다.",null,null,APP_A2_B,APP_A2_A,"관리 › Icons에서 Dismiss → 뺀 것 목록 → Restore, 그리고 Dismiss 뒤 공식 Template 업로드로 후보가 돌아오는지."],
+      ["s-drill","A3","Documents → 그 문서를 고른 Assign","Documents 행에서 문서로 들어갈 길이 없었습니다. Open in Assign과 파일 이름 링크를 달았습니다.",null,null,APP_A3_B,APP_A3_A,"As-is 행 → 첫 묶음이 골라지는지, To-be 행 → 오른쪽 나무가 그 문서로 가는지."],
+      ["s-orig","A4","Assign 원본 보기","원본 DOCX를 종이 모양으로 그리고, 고른 번호 묶음의 문단을 칠해 따라갑니다. 좁은 화면(1180px 아래)에서는 To-be 나무 자리를 쓰고 / 로 나무를 되찾습니다.","A4","A4",APP_A4,APP_A4,"Original(글쇠 O) — 종이 모양 · 칠 · J로 따라가기, 좁은 화면의 / , 다크, LAN IP 평문 HTTP. Documents 행 Original 창."]
+    ],
+    "g-real": [
+      ["r-tobe","B1 · B8","To-be Duplicate sections 다시 세기","실제 To-be 41개에서 #2가 생기는 문서가 SOP 템플릿 0 · To-be SOP 0 · To-be WI 3이어야 합니다. 남는 셋(WI-00454 · 00457 · 00340)은 원문 오기라 경고가 맞습니다.",null,null,null,null,"점검 스크립트나 다시 올린 문서의 Documents 경고로 숫자를 적어 주세요."],
+      ["r-equip","B5","실제 Manufacturer/ Model 값 모양","값을 나누는 규칙(줄바꿈 · / · 없으면 전체)은 실값을 못 보고 정했습니다.",null,null,null,null,"실제 값이 어느 꼴인지, 다시 올린 WI에서 기기가 0보다 많이 읽히는지."],
+      ["r-orig","A4","큰 문서 원본","합성 최악 문서(382줄 · 30쪽)는 첫 그림 0.6초, J 따라가기 3~7ms였습니다.",null,null,null,null,"복잡 DS 큰 As-is(6,690줄)를 Original로 열어 첫 그림 시간 · J 따라가기, 실제 SOP의 EMF 그림이 5초 안에 그려지는지."],
+      ["r-merge","C2","병합 칸 우회","복잡 DS 참고 매핑표의 세로 병합 한 곳(F · G · H 6178:6182)은 이어받지 않습니다.",null,null,null,null,"설명서 안내대로 풀거나 가져온 뒤 색선으로 고쳐 보고 안내가 충분한지."]
+    ]
+  };
+
+  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var db = null, countEl = document.getElementById("count"), timers = {}, stages = [];
+  function h(tag, cls, html){ var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
+
+  function buildStage(it){
+    var key = it[0], docB = it[5], docA = it[6], appB = it[7], appA = it[8];
+    if (!appB) return null;
+    var stage = h("div","stage"); stage.dataset.state = "after";
+    var bar = h("div","stage-bar");
+    var seg = h("div","seg"); seg.setAttribute("role","group"); seg.setAttribute("aria-label","보기 고르기");
+    var bBefore = h("button",null,"지금"); bBefore.type = "button"; bBefore.id = "seg-b-"+key;
+    var bAfter = h("button",null,"고친 뒤"); bAfter.type = "button"; bAfter.id = "seg-a-"+key;
+    seg.appendChild(bBefore); seg.appendChild(bAfter);
+    var label = h("span","state-label");
+    var play = h("button","play"); play.type = "button"; play.id = "play-"+key;
+    bar.appendChild(seg); bar.appendChild(label); bar.appendChild(play);
+    stage.appendChild(bar);
+    var panes = h("div","panes");
+    if (docB === "A4") {
+      var p1 = h("div"); p1.appendChild(h("div","pane-cap","원본 문서 (Original 칸)")); p1.appendChild(h("div",null,DOC_A4)); panes.appendChild(p1);
+      var p2 = h("div"); p2.appendChild(h("div","pane-cap","Assign 화면")); p2.appendChild(h("div",null,APP_A4)); panes.appendChild(p2);
+      stage.dataset.state = "after"; seg.hidden = true; label.textContent = "J로 내려가는 흐름";
+    } else {
+      if (docB) { var d = h("div"); d.appendChild(h("div","pane-cap","원본 문서")); var dx = h("div","xf"); dx.appendChild(h("div","b",docB)); dx.appendChild(h("div","a",docA)); d.appendChild(dx); panes.appendChild(d); }
+      var a = h("div"); a.appendChild(h("div","pane-cap","앱 화면")); var ax = h("div","xf"); ax.appendChild(h("div","b",appB)); ax.appendChild(h("div","a",appA)); a.appendChild(ax); panes.appendChild(a);
+      if (!docB) panes.style.gridTemplateColumns = "minmax(0,1fr)";
+    }
+    stage.appendChild(panes);
+    var st = { key:key, stage:stage, bBefore:bBefore, bAfter:bAfter, label:label, play:play, auto:!reduce, a4: docB === "A4", step:0 };
+    function set(s){ stage.dataset.state = s; bBefore.setAttribute("aria-pressed", s === "before"); bAfter.setAttribute("aria-pressed", s === "after"); if (!st.a4) label.textContent = s === "before" ? "지금 — 틀리는 곳" : "고친 뒤"; }
+    st.set = set; set("after");
+    bBefore.addEventListener("click", function(){ st.auto = false; set("before"); syncPlay(st); });
+    bAfter.addEventListener("click", function(){ st.auto = false; set("after"); syncPlay(st); });
+    play.addEventListener("click", function(){ st.auto = !st.auto; syncPlay(st); });
+    syncPlay(st);
+    stages.push(st);
+    return stage;
+  }
+  function syncPlay(st){ st.play.textContent = st.auto ? "❚❚ 멈춤" : "▶ 움직이기"; st.play.setAttribute("aria-pressed", st.auto); }
+  function paintA4(st){
+    var root = st.stage, n = st.step % 5;
+    root.querySelectorAll("[data-g]").forEach(function(e){ e.className = e.dataset.g == n ? "mark" : ""; });
+    root.querySelectorAll("[data-c]").forEach(function(e){ e.classList.toggle("mark-good", e.dataset.c == n); });
+  }
+  // 한 박자마다 화면에 보이는 카드만 넘긴다 - 쉬는 화면(첫 그림)은 '고친 뒤'
+  setInterval(function(){
+    stages.forEach(function(st){
+      if (!st.auto) return;
+      var r = st.stage.getBoundingClientRect(); if (r.bottom < 0 || r.top > window.innerHeight) return;
+      if (st.a4) { st.step++; paintA4(st); } else st.set(st.stage.dataset.state === "after" ? "before" : "after");
+    });
+  }, 2600);
+
+  function buildCard(it, host){
+    var key = it[0];
+    var card = h("article","card"); card.dataset.key = key;
+    var head = h("div","card-head"); head.appendChild(h("span","tag",it[1])); var tt = h("span","card-title"); tt.textContent = it[2]; head.appendChild(tt);
+    card.appendChild(head);
+    var what = h("div","card-what"); what.textContent = it[3]; card.appendChild(what);
+    var stage = buildStage([key,it[1],it[2],it[3],null,it[4],it[5],it[6],it[7]]);
+    if (stage) card.appendChild(stage);
+    var check = h("div","check");
+    var row = h("label","check-row");
+    var cb = document.createElement("input"); cb.type = "checkbox"; cb.id = "cb-"+key;
+    var how = h("span","how"); how.textContent = "확인: " + it[8];
+    row.appendChild(cb); row.appendChild(how); check.appendChild(row);
+    var ta = document.createElement("textarea"); ta.id = "note-"+key; ta.placeholder = "메모(문제 · 숫자 · 스크린샷 위치)";
+    check.appendChild(ta); card.appendChild(check);
+    host.appendChild(card);
+    cb.addEventListener("change", function(){ card.classList.toggle("done", cb.checked); save(key); });
+    ta.addEventListener("input", function(){ clearTimeout(timers[key]); timers[key] = setTimeout(function(){ save(key); }, 900); });
+  }
+  Object.keys(ITEMS).forEach(function(g){ var host = document.getElementById(g); ITEMS[g].forEach(function(it){ buildCard(it, host); }); });
+  stages.forEach(function(st){ if (st.a4) paintA4(st); });
+
+  var TOTAL = Object.keys(ITEMS).reduce(function(n,g){ return n + ITEMS[g].length; }, 0);
+  function updateCount(){ if (!db) return; countEl.textContent = "확인 " + document.querySelectorAll(".card.done").length + " / " + TOTAL + " — 체크하거나 메모를 쓰면 바로 저장됩니다."; }
+  function save(k){
+    if (!db) { countEl.textContent = "저장소에 연결되지 않았습니다. 세션에 말씀해 주세요."; return; }
+    var cb = document.getElementById("cb-"+k), ta = document.getElementById("note-"+k);
+    db.doc("checks2/"+k).set({ done: cb.checked, note: ta.value, at: new Date().toISOString() }).then(updateCount, function(){ countEl.textContent = "저장 실패 — 다시 눌러 주세요."; });
+  }
+  var wait = setTimeout(function(){ if (!db) countEl.textContent = "저장소에 연결하지 못했습니다. 세션에 말씀해 주세요."; }, 10000);
+  if (window.claude && window.claude.use) {
+    window.claude.use("db").then(function(d){
+      clearTimeout(wait);
+      if (!d) { countEl.textContent = "이 보기에서는 저장할 수 없습니다. 세션에 말씀해 주세요."; return; }
+      db = d; updateCount();
+      db.collection("checks2").onSnapshot(function(snap){
+        snap.docs.forEach(function(s){ var v = s.data() || {}, k = s.id; var cb = document.getElementById("cb-"+k), ta = document.getElementById("note-"+k); if (!cb) return; cb.checked = !!v.done; cb.closest(".card").classList.toggle("done", !!v.done); if (document.activeElement !== ta && typeof v.note === "string") ta.value = v.note; });
+        updateCount();
+      });
+    });
+  } else countEl.textContent = "이 보기에서는 저장할 수 없습니다(저장소 밖에서 연 사본).";
+})();
+</script>

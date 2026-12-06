@@ -1,230 +1,36 @@
 """Write frontend/src/lib/rule-cases.json — inputs and backend answers for the rules the frontend copies.
 
-The frontend keeps copies of a few backend rules to preview before the save answer arrives (caption candidate order, line numbers,
-number follow, constants). `tests/test_rule_cases.py` fails when this file is stale and `rule-cases.test.ts` fails when a
-frontend copy answers differently, so a rule change on either side breaks CI until both agree.
+A screen draws what the server computed and keeps no copy of a judgment. Where a copy is unavoidable (to preview before the
+save answer arrives) it is listed here: `tests/test_rule_cases.py` fails when the file is stale and `rule-cases.test.ts` fails
+when the frontend copy answers differently, so a rule change on either side breaks CI until both agree.
+Copies today: identity_text.normalize_identity (frontend lib/identity-text.ts normalizeIdentity).
 
 Run from backend/: `.venv/bin/python -m scripts.dump_rule_cases`
 """
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
-from app.sop import constants
-from app.sop.caption_slot import PlaceBlock, build_block_places
-from app.sop.numbering import MAX_NUMBER_CHARS, MAX_ROW_LEVEL, FlowLine, LevelRow, build_row_levels, plan_continue, plan_follow
-from app.sop.outputs import get_bullet_depths, number_lines
-from app.sop.renumber import FIGURE_CAPTION_RE, TABLE_CAPTION_RE
-from app.sop.unwrap_order import order_unwrapped, order_unwrapped_lines
+from app.sop.identity_text import normalize_identity
 
 OUT = Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "rule-cases.json"
 
-# Caption heads (renumber.TABLE_CAPTION_RE · FIGURE_CAPTION_RE) — the frontend reads the same head to judge a caption's shape.
-CAPTION_HEAD_SAMPLES = [
-    "표 1. 조제 탱크", "Table 3: Limits", "표 1에 따라", "<표 1> 운전 조건", "[Table 3] Limits", "(표 2) 조건", "표-1 조건",
-    "Table-1 Limits", "[표 4]", "<그림 2> 펌프", "Fig.6 Lid", "Figure-7", "그림 3 펌프", "표 3-1 목록", "도표 3", "(표 2 참조",
+# Same-text normalization (identity_text.normalize_identity): numbers, bullets, blanks, quote and dash shapes, one closing period.
+IDENTITY_SAMPLES = [
+    "1.1 Record the log.", "7.1.3 Record the log.", "Record the log", "Record the log..", "record the log", "1. Record", "12.5 %",
+    "\u2022 기록한다.", "- 기록한다", "\u00b7 기록한다", "\u25a0 기록한다", "*주의", "-5 \u00b0C or lower", "- ", "-",
+    "C-1 Check", "C-1. Check", "QA-12-3 Check", "pH-7 buffer", "a) Check", "(1) Check", "(a)Check", "가) 점검한다", "a. Check",
+    "\u2460 Check", "\u2460Check", "\u2460", "1.2", "6.1.", "3 times a day", "\uff11.\uff11 전각 번호",
+    "Record   the\tlog", "  Record the log  ", "Record\u3000the log", "Record\u00a0the log", "Rec\u200bord the log",
+    "Record\x1cthe\x85log", "\ufeffRecord the log", "\u201cReady\u201d is shown", "the operator\u2019s log",
+    "2\u20138 \u00b0C", "2\u20148 \u00b0C", "2\u22128", "\u2013 기록한다", "\u2022 1.1 a) \u2460 Record the log.", ".", "", " ",
 ]
-
-NUMBER_LINES_INPUTS: list[tuple[str, list[int | None]]] = [
-    ("5", [0, 0, 1, 1, 2, 0]),
-    ("5", [None, 0, 1, None, 1]),
-    ("5", [2, 0]),  # first numbered line deeper than 0 reads as 0
-    ("5", [0, 3, 3]),  # a jump of more than one level reads as one level
-    ("3.2", [0, 1, 2, 1, 0, 1]),
-    ("1", []),
-    ("1", [None, None]),
-    ("7", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]),
-]
-
-PLAN_FOLLOW_INPUTS: list[tuple[list[str | None], int, str]] = [
-    (["1", "2", "3"], 0, "4"),
-    (["1", "2", "3"], 1, "7"),
-    (["1.1", "1.2", "1.3"], 0, "2.1"),
-    (["1", "1.1", "1.2", "2"], 1, "1.5"),
-    ([None, "2", "3"], 1, "5"),
-    (["a)", "b)", "c)"], 0, "d)"),
-    (["(1)", "(2)", "(3)"], 0, "(4)"),
-    (["A.", "B.", "C."], 1, "F."),
-    (["1", "2", "3"], 2, "9"),
-    (["1", "2"], 0, "x"),
-    (["5.1", "5.2", "5.4"], 1, "5.2"),  # D1 answer table: 5.2 + 5.3 merged, the rest is pulled
-]
-
-# Unwrapped table numbering (numbering.plan_continue, 11-23 spec D1): (number, lang, kind, table_id, is_cell) per line; table 9 is unwrapped.
-_H, _B, _C = "heading", "sentence", "cell_sentence"
-PLAN_CONTINUE_INPUTS: list[list[tuple[str | None, str, str, int | None, bool]]] = [
-    [("5", "ko", _H, None, False), ("1", "ko", _C, 9, True), ("2", "ko", _C, 9, True), ("3", "ko", _C, 9, True)],
-    [("5", "ko", _H, None, False), ("5.1", "ko", _C, 8, False), ("5.2", "ko", _C, 8, False), ("5.3", "ko", _C, 8, False),
-     ("1", "ko", _C, 9, True), ("2", "ko", _C, 9, True)],  # second table under the same heading goes on
-    [("5", "ko", _H, None, False), ("5.1", "ko", _B, None, False), ("1", "ko", _C, 9, True), ("2", "ko", _C, 9, True)],
-    [("5.2", "ko", _B, None, False), ("1", "ko", _C, 9, True), ("2", "ko", _C, 9, True)],  # no 5 above: under 5.2
-    [("5", "ko", _H, None, False), ("1)", "ko", _B, None, False), ("1", "ko", _C, 9, True), ("2", "ko", _C, 9, True)],
-    [("5", "ko", _H, None, False), ("•", "ko", _B, None, False), ("1", "ko", _C, 9, True), ("2", "ko", _C, 9, True)],
-    [("1", "ko", _C, 9, True), ("2", "ko", _C, 9, True), ("3", "ko", _C, 9, True)],  # no number above: as is
-    [("5", "ko", _H, None, False), ("5.1", "ko", _B, None, False), ("5", "en", _H, None, False), ("1", "en", _C, 9, True),
-     ("2", "en", _C, 9, True)],  # the English half counts on its own
-    [("5", "ko", _H, None, False), ("5", "en", _H, None, False), ("1", "ko", _C, 9, True), ("1", "en", _C, 9, True),
-     ("2", "ko", _C, 9, True), ("2", "en", _C, 9, True)],  # alternating languages share the numbers
-    [("5", "ko", _H, None, False), ("7", "ko", _C, 9, False), ("1", "ko", _C, 9, True)],  # a number a person fixed stays
-    [("5.", "ko", _H, None, False), ("1.", "ko", _C, 9, True), ("1.1", "ko", _C, 9, True), ("2", "ko", _C, 9, True),
-     ("•", "ko", _C, 9, False), ("A-1", "ko", _C, 9, True)],  # trailing dot, deeper cell, other kinds
-]
-
-# (number_style, indent_level) per line of one section; bullet lines count apart from numbered ones.
-BULLET_INPUTS: list[list[tuple[str, int]]] = [
-    [("bullet", 0), ("bullet", 1), ("bullet", 2), ("bullet", 3)],
-    [("bullet", 2), ("bullet", 2)],  # first bullet line reads as 0
-    [("bullet", 0), ("numbered", 3), ("bullet", 1), ("omitted", 0), ("bullet", 2)],
-    [("numbered", 0), ("note", 1), ("bullet", 1)],
-]
-
-# (unit id, unwrap_seq, source position) per line of one unwrapped table block, given out of source order on purpose.
-UNWRAP_ORDER_INPUTS: list[list[tuple[int, int | None, int]]] = [
-    [(1, None, 0), (2, None, 1), (3, None, 2)],  # never reordered: source order
-    [(1, 2, 0), (2, 0, 1), (3, 1, 2)],  # reordered
-    [(1, 1, 0), (4, None, 1), (5, None, 2), (3, 0, 3)],  # lines still without a value borrow the line before them
-    [(4, None, 0), (2, 0, 1), (3, 1, 2)],  # nothing to borrow at the top: before every set line
-    [(3, 0, 2), (1, None, 0), (2, 1, 1)],  # positions decide the borrowing, not list order
-    [(1, 1, 0), (2, 2, 1), (6, 0, 2), (7, 0, 3)],  # split pieces inherit the moved line's value: they stay on top in source order
-    [(1, 2, 0), (7, 0, 1), (5, 1, 3)],  # a join keeps the first joined line's value
-    [(1, 0, 0), (2, 0, 1), (3, None, 2)],  # stale equal values keep source order
-]
-
-# Items in the order on screen: (id, line unit or None, block of that line or None); lines' seqs. Items of one line move together.
-UNWRAP_LINES_INPUTS: list[tuple[list[tuple[int, int | None, int | None]], dict[int, int]]] = [
-    (
-        [(10, None, None), (20, 20, 7), (21, 21, 7), (30, 30, 7), (31, 30, 7), (32, 30, 7), (22, 22, 7), (50, 50, 7),
-         (40, 40, 7), (41, 41, 7)],
-        {40: 0, 20: 1, 21: 2, 30: 3, 22: 4, 50: 5, 41: 6},
-    ),
-    (
-        [(20, 20, 7), (21, 21, 7), (31, 31, 8), (32, 32, 8), (22, 22, 7)],  # an inner unwrapped table keeps its slots
-        {22: 0, 20: 1, 21: 2, 32: 0},
-    ),
-]
-
-# Paper rows in order: (number label, indent_shift, has a number cell, index of the pair card's first row or None).
-ROW_LEVEL_INPUTS: list[list[tuple[str, int, bool, int | None]]] = [
-    [("5", 0, True, None), ("5.1", 0, True, None), ("•", 0, True, None), ("", 0, True, None), ("", -1, True, None)],
-    [("", 0, True, None), ("○", 0, True, None), ("▪", 2, True, None), ("", 1, True, None), ("", 0, False, None)],
-    [("3", 0, True, None), ("가.", 0, True, None), ("", 2, True, None), ("4", 0, True, None), ("", 0, True, 3), ("•", 9, True, None)],
-    [("1.2.3.4.5.6.7.8.9", 0, True, None), ("•", 0, True, None), ("", -9, True, None), ("2", 5, True, None)],
-]
-
-# Blank-text judgment must match segment.is_blank_char: Python str.isspace() plus INVISIBLE_CHARS.
-BLANK_SAMPLES = ["", " ", "\t\n", "　", " ", "​", "﻿", "⁠", "\x1c", "\x85", "᠎", "a", " ​가"]
-
-
-def _place_case(blocks: list[dict[str, Any]], tables: list[dict[str, Any]]) -> dict[str, Any]:
-    parent_of = {table["id"]: table["parent_table_id"] for table in tables}
-    places = build_block_places([PlaceBlock(**block) for block in blocks], parent_of)
-    return {"blocks": blocks, "tables": tables, "places": {str(k): v for k, v in sorted(places.items())}}
-
-
-def _build_place_cases() -> list[dict[str, Any]]:
-    blank_blocks = [
-        {"id": i + 1, "seq": i, "kind": "paragraph", "text": text, "table_id": None} for i, text in enumerate(BLANK_SAMPLES)
-    ]
-    nested = [
-        {"id": 1, "seq": 0, "kind": "paragraph", "text": "Intro", "table_id": None},
-        {"id": 2, "seq": 1, "kind": "table_cell", "text": "a", "table_id": 10},
-        {"id": 3, "seq": 2, "kind": "table_cell", "text": "", "table_id": 11},
-        {"id": 4, "seq": 3, "kind": "table_cell", "text": "b", "table_id": 10},
-        {"id": 5, "seq": 4, "kind": "table_cell", "text": "c", "table_id": 12},
-        {"id": 6, "seq": 5, "kind": "figure", "text": "", "table_id": None},
-        {"id": 7, "seq": 6, "kind": "paragraph", "text": " ", "table_id": None},
-        {"id": 8, "seq": 7, "kind": "paragraph", "text": "Table 1. Caption", "table_id": None},
-    ]
-    nested_tables = [
-        {"id": 10, "parent_table_id": None},
-        {"id": 11, "parent_table_id": 10},
-        {"id": 12, "parent_table_id": None},
-    ]
-    shuffled = [dict(block, seq=100 - block["seq"]) for block in nested]  # places follow seq, not list order
-    return [_place_case(blank_blocks, []), _place_case(nested, nested_tables), _place_case(shuffled, nested_tables)]
 
 
 def build_rule_cases() -> dict[str, Any]:
     return {
-        "_comment": "Generated by backend/scripts/dump_rule_cases.py — do not edit by hand.",
-        "constants": {
-            "MAX_INDENT_LEVEL": constants.MAX_INDENT_LEVEL,
-            "MAX_BULLET_LEVEL": constants.MAX_BULLET_LEVEL,
-            "BULLET_SYMBOLS": list(constants.BULLET_SYMBOLS),
-            "NUMBER_STYLES": list(constants.NUMBER_STYLES),
-            "MAX_NUMBER_CHARS": MAX_NUMBER_CHARS,
-            "MAX_ROW_LEVEL": MAX_ROW_LEVEL,
-        },
-        "number_lines": [
-            {"base": base, "depths": depths, "numbers": number_lines(base, depths)} for base, depths in NUMBER_LINES_INPUTS
-        ],
-        "plan_follow": [
-            {
-                "numbers": numbers,
-                "index": index,
-                "next": new,
-                "follow": {str(k): v for k, v in sorted(plan_follow(numbers, index, new).items())},
-            }
-            for numbers, index, new in PLAN_FOLLOW_INPUTS
-        ],
-        "plan_continue": [
-            {
-                "lines": [
-                    {"number": number, "lang": lang, "kind": kind, "table_id": table_id, "is_cell": is_cell}
-                    for number, lang, kind, table_id, is_cell in lines
-                ],
-                "table_id": 9,
-                "changes": {
-                    str(k): v for k, v in sorted(plan_continue([FlowLine(*line) for line in lines], 9).items())
-                },
-            }
-            for lines in PLAN_CONTINUE_INPUTS
-        ],
-        "block_places": _build_place_cases(),
-        "caption_heads": [
-            {
-                "text": text,
-                "table": (match.group(1) if (match := TABLE_CAPTION_RE.match(text)) else None),
-                "figure": (match.group(1) if (match := FIGURE_CAPTION_RE.match(text)) else None),
-            }
-            for text in CAPTION_HEAD_SAMPLES
-        ],
-        "bullet_depths": [
-            {
-                "items": [{"number_style": style, "indent_level": level} for style, level in items],
-                "depths": get_bullet_depths([SimpleNamespace(number_style=style, indent_level=level) for style, level in items]),
-            }
-            for items in BULLET_INPUTS
-        ],
-        "row_levels": [
-            {
-                "rows": [{"label": label, "shift": shift, "has_cell": has_cell, "pair_top": top} for label, shift, has_cell, top in rows],
-                "levels": build_row_levels([LevelRow(*row) for row in rows]),
-            }
-            for rows in ROW_LEVEL_INPUTS
-        ],
-        "unwrap_order": [
-            {
-                "lines": [{"id": unit_id, "seq": seq, "pos": pos} for unit_id, seq, pos in lines],
-                "order": [line[0] for line in order_unwrapped(lines, lambda line: line[1], lambda line: (line[2],))],
-            }
-            for lines in UNWRAP_ORDER_INPUTS
-        ],
-        "unwrap_lines": [
-            {
-                "items": [{"id": item_id, "line": line, "block": block} for item_id, line, block in items],
-                "seqs": {str(line): seq for line, seq in sorted(seqs.items())},
-                "order": [
-                    item[0]
-                    for item in order_unwrapped_lines(
-                        items, lambda item: item[1], {item[1]: item[2] for item in items}.get, seqs.get
-                    )
-                ],
-            }
-            for items, seqs in UNWRAP_LINES_INPUTS
-        ],
+        "identity_text": [{"text": text, "normalized": normalize_identity(text)} for text in IDENTITY_SAMPLES],
     }
 
 

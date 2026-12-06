@@ -1,8 +1,14 @@
 # SOP Archivist
 
-SOP Restructuring T/F가 쓰는 사내 AI 에이전트 웹 서비스 (FastAPI + Next.js, 사내 서버에 docker compose로 배포). 사용자는 전 부서의 SOP 담당자다.
+SOP Restructuring T/F가 쓰는 사내 웹 서비스 (FastAPI + Next.js, 사내 서버에 docker compose로 배포). 사용자는 전 부서의 SOP 담당자다.
 
-현재 **v1.6.50**(2026-11-27 정식 업데이트, 버전별 변경은 [`CHANGELOG.md`](CHANGELOG.md)). 기반 세팅(**사내 로그인(Keycloak)·직원 디렉터리(HR 웹훅 동기화)·사내 AI 연결·표 기반 권한 체계·관리 화면·DB 자동 백업**) 위에 SOP 재구성의 결정적 코어와 AI 제안 층을 얹었다. 옛 SOP·WI를 묶음으로 올리면(DOCX 기본, 텍스트 PDF 보조) 원문을 빠짐없이 추출해 문장 단위로 쪼개고(Split), 작성자가 Unit마다 새 SOP·WI의 칸(회사 템플릿 1–9장)이나 이미 쓴 새 문서의 문장으로 보내 확정한다(Assign — 끌어다 놓기·표 풀기·되돌리기 포함, 순서와 깊이는 Order). 확정 결과로 결과물 A(문장 비교)·B(맵핑 흐름)·C(새 문서 기준 묶음)를 코드가 한 벌로 계산해 Excel(미리보기 포함)로 내보내고 검토를 요청한다. AI는 작성자가 요청할 때 제안만 하고(칸·고쳐 쓰기·번역·짝·나누기) 사람이 줄마다 확정하며, AI가 꺼지거나 실패해도 사람 경로는 그대로 돈다. AI 층은 합성 SOP와 가짜 AI로만 검증했고 실제 사내 모델·실제 SOP로는 아직 시험하지 않았다. 사용법은 앱 안의 사용 설명서(`/manual`, 글은 [`frontend/public/manual/user-manual.md`](frontend/public/manual/user-manual.md))에 있다. 설계: [`docs/superpowers/specs/2026-11-05-sop-restructuring-e2e-design.md`](docs/superpowers/specs/2026-11-05-sop-restructuring-e2e-design.md).
+옛 SOP(As-is)가 새 SOP·WI(To-be)의 **어느 섹션으로 갔는지** 정리해 첨부 Excel을 내는 일을 돕는다.
+
+1. **As-is 쪼개기** — 올린 As-is 문서(DOCX)를 줄로 쪼개고 번호 묶음으로 묶는다.
+2. **섹션 매핑** — 올린 To-be 문서를 섹션 나무로 읽고, 사람이 묶음마다 섹션을 고른다. 앱은 추천으로 거든다(정하는 것은 사람이다).
+3. **결과 Excel** — 첫 시트 9열에, 묶음을 만들 때 고른 한 언어로 낸다. 검토는 서비스 밖에서 한다.
+
+현재 **v2.0.68**(v2 첫 정식 업데이트, 2026-12-06 — 버전별 변경은 [`CHANGELOG.md`](CHANGELOG.md)). 기반(**사내 로그인(Keycloak)·직원 디렉터리(HR 웹훅 동기화)·사내 AI 연결·표 기반 권한 체계·관리 화면·DB 자동 백업**) 위에 묶음(Bundle) · 문서 올리기와 As-is 손질 · 배정(추천 · AI 보조 순위 · Batch · 찾기 · To-be 구조 바로잡기) · 9열 Excel이 있다. 문장마다 잇고 서비스 안에서 검토하던 옛 앱(v1.7.29까지)은 태그 `v1-final`에 남아 있다. 제품 명세: [`docs/superpowers/specs/2026-12-03-sop-mapping-v2-design.md`](docs/superpowers/specs/2026-12-03-sop-mapping-v2-design.md).
 
 ## 로컬 실행 (Docker 없이)
 
@@ -12,7 +18,9 @@ SOP Restructuring T/F가 쓰는 사내 AI 에이전트 웹 서비스 (FastAPI + 
 # === bash (macOS/Linux) ===
 # 1) backend (backend/ 에서)
 python3.11 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m scripts.reset_db                     # 데모 DB(dev 직원·부서·데모 권한) 만들기
+.venv/bin/python -m scripts.reset_db                     # 데모 DB(dev 직원·부서·데모 권한) 만들기 — 옛 v1 dev.db면 비우고 다시 만든다
+.venv/bin/python -m scripts.seed_v2_demo                 # 합성 묶음 둘(ko · en) + qa.member에게 묶음 만들기 권한
+.venv/bin/python -m scripts.seed_v2_showcase             # (선택) 시연 묶음 하나 — Batch · 찾기 · 트리 깊이 · To-be 구조 고침
 AUTH_MODE=dev DEV_ENFORCE_PERMISSIONS=true APP_SYSADMINS=dev.admin .venv/bin/uvicorn app.main:app --reload --port 8777
 
 # 2) frontend (frontend/ 에서, 다른 터미널)
@@ -25,6 +33,8 @@ npm run dev                                              # http://localhost:3777
 # 1) backend (backend\ 에서)
 py -3.11 -m venv .venv; .venv\Scripts\pip install -r requirements-dev.txt
 .venv\Scripts\python -m scripts.reset_db
+.venv\Scripts\python -m scripts.seed_v2_demo
+.venv\Scripts\python -m scripts.seed_v2_showcase
 $env:AUTH_MODE="dev"; $env:DEV_ENFORCE_PERMISSIONS="true"; $env:APP_SYSADMINS="dev.admin"; .venv\Scripts\uvicorn app.main:app --reload --port 8777
 
 # 2) frontend (frontend\ 에서, 다른 터미널)
@@ -36,32 +46,32 @@ npm run dev
 
 > `reset_db`는 모든 테이블을 지우고 다시 만드는 **로컬 전용** 스크립트다. 서버에서 실행하지 않는다.
 
-### SOP 데모 묶음 (로컬 전용, 운영 DB 금지)
+### 데모 묶음 (로컬 전용, 운영 DB 금지)
 
-데모 데이터는 합성 SOP 묶음 4개(쪼개기 직후·분류 절반·검토 대기·AI 제안)와 그 뒤에 참조 지도용 묶음 2개(5번은 같은 구성원, 6번은 `prod.member` 혼자)를 앱 API 경로 그대로 만든다. AI 제안 묶음은 프로세스 안의 가짜 AI가 합성 정답으로 답한 제안이고 실제 모델을 부르지 않는다. 작성자는 `qa.member`, 검토자는 `qa.lead`(dev 사용자)다. 같은 제목의 묶음이 이미 있으면 건너뛰므로 다시 돌려도 된다. `AUTH_MODE=dev`가 아니거나 HR 직원이 든 postgres면 아무것도 만들지 않고 멈춘다. backend 의존성은 `requirements-dev.txt`(합성 DOCX 생성용 `python-docx` 포함)로 설치해야 한다.
+`scripts.seed_v2_demo`는 합성 묶음 둘(`SYNTHETIC …`, 출력 언어 ko 하나 · en 하나)을 만든다. owner는 `qa.member`, editor는 `qa.lead`(dev 사용자)이고, `qa.member`에게 `bundle.create`를 직접 부여해 권한 판정을 켠 서버에서도 **New bundle**을 쓸 수 있다. 같은 제목의 묶음이 이미 있으면 건너뛰므로 다시 돌려도 된다. `AUTH_MODE=dev`가 아니면 아무것도 만들지 않고 멈춘다. 문서와 매핑은 그 기능이 들어오는 대로 시드에 더한다. 실제 SOP 원문 · 정답표 · 회사 템플릿은 저장소와 개발 스택에 넣지 않는다.
 
 ```bash
-# === bash (macOS/Linux) === (backend/ 에서)
-.venv/bin/python -m scripts.seed_sop_demo
+# === bash (macOS/Linux) ===
 # API 문서(OpenAPI): backend를 띄운 뒤 http://localhost:8777/docs. 호출은 dev 헤더로 — curl -H "X-Dev-User: qa.member" http://localhost:8777/api/bundles
 ```
 
 ```powershell
-# === PowerShell (Windows) === (backend\ 에서)
-.venv\Scripts\python -m scripts.seed_sop_demo
+# === PowerShell (Windows) ===
 # API 문서(OpenAPI): backend를 띄운 뒤 http://localhost:8777/docs. 호출은 dev 헤더로 — Invoke-RestMethod -Headers @{"X-Dev-User"="qa.member"} http://localhost:8777/api/bundles
 ```
 
+> 옛 v1 DB로는 backend가 뜨지 않는다(`old v1 schema found …`). 로컬은 `scripts.reset_db`가 비우고, 서버는 [`docs/deploy/v2-reset.md`](docs/deploy/v2-reset.md)대로 한 번 비운다.
+
 ### AI·임베딩 서버 (선택)
 
-AI 제안은 사내 채팅 모델(`AI_*`)과 별개의 사내 임베딩 모델(`EMBED_*`, OpenAI 호환 `/embeddings`)을 쓴다. 둘 다 기본은 꺼짐이고, 꺼져 있어도 사람이 끝까지 가는 경로(업로드부터 검토 완료까지)는 그대로 돈다. SOP 원문은 이 두 주소로만 나간다. 값과 설명은 [`.env.example`](.env.example)이 전체 목록이고, 시크릿(`*_API_TOKEN`)은 커밋하지 않는다.
+AI는 사내 채팅 모델(`AI_*`)과 별개의 사내 임베딩 모델(`EMBED_*`, OpenAI 호환 `/embeddings`)을 쓴다. 둘 다 기본은 꺼짐이고, 꺼져 있어도 모든 화면과 Excel이 돈다(추천은 글자 겹침만으로 나온다). SOP 원문은 이 두 주소로만 나간다. 값과 설명은 [`.env.example`](.env.example)이 전체 목록이고, 시크릿(`*_API_TOKEN`)은 커밋하지 않는다.
 
 | 키 | 뜻 |
 |---|---|
-| `AI_ENABLED` / `AI_BASE_URL` / `AI_API_TOKEN` / `AI_MODEL` | 채팅 모델. 분류·고쳐 쓰기·번역·입구 2 변경 종류·나누기 제안·새 문서 목록 읽기가 쓴다 |
-| `EMBED_ENABLED` / `EMBED_BASE_URL` / `EMBED_API_TOKEN` / `EMBED_MODEL` | 임베딩 모델. 후보 칸 추리기·입구 2 짝·한/영 따로 짝 제안이 쓴다. 꺼져 있으면 후보는 전체 칸이나 글자 유사도로 줄이고, 한/영 따로 짝 요청은 409 `embedding_disabled`다 |
+| `AI_ENABLED` / `AI_BASE_URL` / `AI_API_TOKEN` / `AI_MODEL` | 채팅 모델. 지금은 관리 화면의 연결 점검과 사내 AI로 부여 읽기가 쓴다(섹션 추천의 AI 보조 순위는 뒤에 들어온다) |
+| `EMBED_ENABLED` / `EMBED_BASE_URL` / `EMBED_API_TOKEN` / `EMBED_MODEL` | 임베딩 모델. 지금 쓰는 기능은 없다 |
 
-로컬에서 배선만 확인할 때는 가짜 AI 서버(`frontend/scripts/fake-ai-server.mjs`)를 쓴다. 명령은 [`docs/qa/verification-commands.md`](docs/qa/verification-commands.md)에 있고, 응답이 고정이라 정확도의 근거가 아니다.
+로컬에서 배선만 확인할 때는 가짜 AI 서버(`frontend/scripts/fake-ai-server.mjs`)를 쓴다. 명령은 [`docs/qa/verification-commands.md`](docs/qa/verification-commands.md)에 있고, 응답이 고정이라 정확도의 근거가 아니다. 답의 질까지 보려면 로컬 Claude 중계(`backend/scripts/claude_ai_proxy.py`, 합성 자료 전용 — 요청이 Anthropic API로 나간다)를 같은 문서대로 띄운다.
 
 ## 서버 배포
 
@@ -78,8 +88,8 @@ AI 제안은 사내 채팅 모델(`AI_*`)과 별개의 사내 임베딩 모델(`
 ## 디렉터리 구조
 
 ```
-backend/    # FastAPI 앱(app/, SOP 재구성 코어는 app/sop/), Alembic 마이그레이션(alembic/), 로컬 시드·합성 SOP 생성기(scripts/), tests/
-frontend/   # Next.js 앱(src/app 라우트, src/components, src/lib), scripts/ = 브라우저 스모크·가짜 AI
+backend/    # FastAPI 앱(app/, 섹션 매핑 코어는 app/sop/), Alembic 마이그레이션(alembic/, v2 기준선 0001), 로컬 시드·합성 DOCX 부품(scripts/), tests/
+frontend/   # Next.js 앱(src/app 라우트, src/components, src/lib), scripts/ = 브라우저 스모크·감사·가짜 AI
 nginx/      # 앱 리버스 프록시 설정
 scripts/    # db-backup.sh (백업 사이드카)
 ci/         # deploy.sh(GitLab 배포 Job 본체) · test-deploy.sh(가짜 docker로 배포 스크립트 검증)
@@ -91,7 +101,7 @@ docker-compose.yml   # proxy · frontend · backend · db · db-backup
 ## 문서
 
 - 문서 인덱스: [`docs/README.md`](docs/README.md)
-- 설계 명세: [`SOP 재구성 End-to-End 설계`](docs/superpowers/specs/2026-11-05-sop-restructuring-e2e-design.md)(제품), [`기반 세팅 설계`](docs/superpowers/specs/2026-11-04-sop-archivist-baseline-design.md)
+- 설계 명세: [`섹션 매핑 v2 설계`](docs/superpowers/specs/2026-12-03-sop-mapping-v2-design.md)(제품), [`기반 세팅 설계`](docs/superpowers/specs/2026-11-04-sop-archivist-baseline-design.md)(인증 · 권한 · 배포), 옛 v1 제품 명세 [`SOP 재구성 End-to-End 설계`](docs/superpowers/specs/2026-11-05-sop-restructuring-e2e-design.md)
 - 파싱 의존성·메모리 실측: [`docs/qa/2026-11-sop-parse-dependencies.md`](docs/qa/2026-11-sop-parse-dependencies.md), 프런트 디자인 기초: [`frontend/docs/design/2026-11-07-frontend-design-foundations.md`](frontend/docs/design/2026-11-07-frontend-design-foundations.md)
-- 프런트와 맞춘 AI API 계약: [`docs/architecture/api-contract.md`](docs/architecture/api-contract.md), 끝난 기능 설계에서 아직 인용되는 부분: [`docs/architecture/decisions.md`](docs/architecture/decisions.md)
+- 프런트와 맞춘 API 계약(v2): [`docs/architecture/api-contract.md`](docs/architecture/api-contract.md), v2로 올리기 전 DB 비우기: [`docs/deploy/v2-reset.md`](docs/deploy/v2-reset.md)
 - 작업 가이드(명령·구조·체크리스트): [`CLAUDE.md`](CLAUDE.md)(backend·frontend 세부는 [`backend/CLAUDE.md`](backend/CLAUDE.md)·[`frontend/CLAUDE.md`](frontend/CLAUDE.md)), 변경 기록: [`CHANGELOG.md`](CHANGELOG.md), 진행 현황: [`PROGRESS.md`](PROGRESS.md)
