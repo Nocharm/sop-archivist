@@ -84,8 +84,8 @@ export function isWriteKey(id: AssignKeyId): boolean {
   return WRITE_KEYS.has(id);
 }
 
-/** 고른 묶음의 AI 순위를 기다리는 동안(suggest-model.isAiRankWaiting) 듣지 않는 글쇠 - 추천 · 나무 고름으로 보내는 것들이고, Assign · Also 단추와 추천 카드가 같은 때 꺼진다(P4) */
-const AI_WAIT_HELD_KEYS: ReadonlySet<AssignKeyId> = new Set(["assign", "pick_1", "pick_2", "pick_3", "also"]);
+/** 고른 묶음의 AI 순위를 기다리는 동안(suggest-model.isAiRankWaiting) 듣지 않는 글쇠 - 추천 차례로 보내는 1 · 2 · 3(P4). Enter · Ctrl+Enter는 나무에서 고른 섹션이 있으면 듣는다(assign-model.pickEnterTarget, 사용자 요청 2026-12-06) */
+const AI_WAIT_HELD_KEYS: ReadonlySet<AssignKeyId> = new Set(["pick_1", "pick_2", "pick_3"]);
 
 export function isHeldWhileAiRanks(id: AssignKeyId): boolean {
   return AI_WAIT_HELD_KEYS.has(id);

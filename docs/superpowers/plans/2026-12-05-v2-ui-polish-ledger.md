@@ -72,6 +72,10 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 - 원문: "엔터로 넘어간다음 넘어간뒤 클릭하면 연결선 자체는 AI추천 로딩 후에 나옴, 로딩 중이어도 내가 클릭했던 확정 라인은 바로 뜨는게 맞아보이는데"
 - 재현(로컬 Claude 중계): AI 순위를 기다리는 동안 To-be에서 고른 섹션의 선이 약 6초 뒤에야 보임 — pickEnterTarget이 기다리는 동안 null. 고른 섹션 선은 바로, 흐르지 않는 옅은 테마색 실선(held)으로, 순위가 오면 흐름. Enter 막기(P4)는 그대로.
 
+### P16 `fix/enter-picked-while-ai` · P17 `fix/asis-line-search-mark` (사용자 "둘다 진행" 2026-12-06)
+- P16: AI 순위를 기다리는 동안에도 To-be Tree에서 사람이 고른 섹션이 있으면 Enter로 보낸다(첫 추천으로 갈 Enter와 1·2·3은 그대로 막음). P15의 held 선은 지움.
+- P17: As-is 찾기가 문단 글로 걸린 묶음은 내용을 펼치고 걸린 문단을 칠한다. To-be 문단 검색 · 구조 고치기 · 문단 매핑은 설계로(결정 페이지 https://claude.ai/artifact/DJkwwYQxg6cLESHwskWczy).
+
 ## 2. 차례
 
 ① P1(sonnet) ‖ P4(opus) ‖ P7(sonnet) → ② P3(opus) ‖ P6(opus) → ③ P2+P5(opus) → 마지막 검증(새 워크트리, FULL 스모크 + 감사 넷, 로컬 복잡 묶음 + Claude 중계로 화면 확인).
@@ -95,6 +99,8 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 | P13 | `feat/suggest-on-demand` | 끝 | `cdb7226c` · v2.0.54 | vitest 1121 · lint · tsc · build OK · 스모크 assign: 307/307 + 가짜 AI assign:ai 17/17(BASE_URL 3797) | 가정: 저장됨 = assigned · split · partial · 다른 묶음 갔다 오면 다시 단추(캐시에 있으면 바로) · 저절로 받던 묶음은 보낸 뒤 머무는 동안 목록 유지 |
 | P14 | `feat/assign-advance-motion` | 끝 | `a2b25e5c` · v2.0.55 | vitest 1138(3회 연속) · lint · tsc · build OK · 스모크 assign: 313/313 + 가짜 AI assign:ai 17/17(BASE_URL 3787) | 가정: 머무는 동안 숫자 · Ctrl+Enter · D · N도 버림 · 머무는 동안 To-be 섹션을 누르면 바로 넘어가 다음 묶음의 고른 섹션 · 단추로 보내거나 줄을 보내면 머물지 않음 |
 | P15 | `fix/picked-line-while-ai` | 끝 | 6cf88e3b · v2.0.56 | vitest 1138 · lint · tsc · build OK · 스모크 assign: 313/313(BASE_URL 3787), Claude 중계로 기다리는 동안 선 6ms 확인 | 가정: 기다리는 동안 선은 옅은(.6) 테마색 실선, 풀리면 흐름 · 스모크 단계는 넣지 않음(단위 시험만) |
+| P16 | `fix/enter-picked-while-ai` | 끝 | `8a61756c` · v2.0.57 | vitest 1139 · lint · tsc · build OK · 스모크 assign: 314/314 + 가짜 AI assign:ai 21/21(BASE_URL 3787) | 가정: 고른 섹션 없이 Enter는 말없이 쉼(섹션 고르라는 안내 없음) |
+| P17 | `fix/asis-line-search-mark` | 진행 | | | |
 
 ## 이어 가기
 
