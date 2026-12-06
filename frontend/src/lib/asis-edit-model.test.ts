@@ -31,7 +31,7 @@ function line(id: number, extra: Partial<AsisLine> = {}): AsisLine {
 }
 
 function table(index: number, extra: Partial<AsisTable> = {}): AsisTable {
-  return { index, parent_index: null, n_rows: 2, n_cols: 2, read_as: "paragraphs", read_as_auto: "paragraphs", ...extra };
+  return { index, parent_index: null, n_rows: 2, n_cols: 2, read_as: "paragraphs", read_as_auto: "paragraphs", xml_path: "", ...extra };
 }
 
 function group(id: number, key: string, extra: Partial<AsisGroup> = {}): AsisGroup {

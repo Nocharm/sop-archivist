@@ -14,6 +14,8 @@ const SMOOTH_MS = 250;
 const PICKED_CLASS = "is-ov-picked";
 const SOFT_CLASS = "is-ov-soft";
 const FLASH_CLASS = "is-ov-flash";
+// 굴려 간 자리(lead)에 남기는 표시 - 다음 따라가기가 지운다. 스모크가 그 자리(그림 · 표 줄 짚기)가 판 안에 보이는지 잰다
+const LEAD_ATTR = "data-ov-lead";
 const PAGE_SELECTOR = "section.sopa-ov";
 // components.css .ov-host[data-ov-fade]의 키프레임 이름
 const FADE_OUT = "ov-dim";
@@ -82,7 +84,7 @@ export function useOriginalFollow(input: {
   const { host, scroller, target, repeating, renderedDocId, drawn, pageCount } = input;
   const [page, setPage] = useState(1);
   const readKey = (marks: readonly PlaceMark[] | undefined) => (marks ?? []).map((mark) => `${mark.id}/${mark.paint}`).join(",");
-  const targetKey = target === null ? "" : `${readKey(target.marks)}|${readKey(target.soft)}|${target.lead === undefined ? "-" : readKey(target.lead)}`;
+  const targetKey = target === null ? "" : `${readKey(target.marks)}|${readKey(target.soft)}|${target.lead === undefined ? "-" : readKey(target.lead)}|${target.nonce ?? "-"}`;
   const readTarget = useEffectEvent(() => target);
   const readRepeating = useEffectEvent(() => repeating);
 
@@ -135,6 +137,7 @@ export function useOriginalFollow(input: {
     if (scrollEl === null || hostEl === null) return;
     const root = readRoot(hostEl);
     for (const old of root.querySelectorAll(`.${PICKED_CLASS}, .${SOFT_CLASS}`)) old.classList.remove(PICKED_CLASS, SOFT_CLASS);
+    for (const old of root.querySelectorAll(`[${LEAD_ATTR}]`)) old.removeAttribute(LEAD_ATTR);
     if (current === null) return;
     const painted = findPaintTargets(root, current.marks);
     for (const el of painted) el.classList.add(PICKED_CLASS);
@@ -145,6 +148,7 @@ export function useOriginalFollow(input: {
       if (current.lead !== undefined) setScrollTop(scrollEl, 0);
       return;
     }
+    if (current.lead !== undefined) goal.setAttribute(LEAD_ATTR, "");
 
     const reduced = isReducedMotion();
     const { top, bottom } = measureIn(scrollEl, goal);

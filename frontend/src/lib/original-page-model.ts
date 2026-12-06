@@ -96,6 +96,8 @@ export interface FollowTarget {
   marks: readonly PlaceMark[];
   soft?: readonly PlaceMark[];
   lead?: readonly PlaceMark[];
+  /** 같은 자리로 다시 가게 하는 수(그림 · 표 줄을 다시 눌렀다 - lib/preview-jump-model) - 바뀌면 같은 표지여도 다시 굴린다 */
+  nonce?: number;
 }
 
 /** 자리들의 표지를 차례대로(같은 문단은 한 번, seen을 함께 쓰면 앞에서 모은 문단도 건너뛴다). hasPlace = 표지가 하나라도 있었다 */
@@ -127,6 +129,7 @@ export function pickFollowTarget(input: {
   marks: ReadonlyMap<number, readonly PlaceMark[]>;
   softIds?: readonly number[];
   leadId?: number;
+  nonce?: number;
 }): FollowTarget | null {
   if (input.renderedDocId !== input.docId) return null;
   const seen = new Set<string>();
@@ -134,7 +137,7 @@ export function pickFollowTarget(input: {
   if (input.leadId === undefined) return strong.hasPlace ? { marks: strong.found } : null;
   const soft = gatherMarks(input.softIds ?? [], input.marks, seen).found;
   const lead = gatherMarks([input.leadId], input.marks, new Set()).found;
-  return { marks: strong.found, soft, lead };
+  return input.nonce === undefined ? { marks: strong.found, soft, lead } : { marks: strong.found, soft, lead, nonce: input.nonce };
 }
 
 /** 원본에서 갈 자리를 못 찾았나 - 굴려 갈 표지(lead, 없으면 칠할 표지)가 모두 못 찾은 것("")이거나 하나도 없다 */

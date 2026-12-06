@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v1.6.50(2026-11-27 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-06 — 그림 · 표 줄을 누르면 Preview가 그 자리로
+
+- 사용자 요청: As-is 그림 줄 · 표 머리 줄, To-be 펼친 글의 그림 · 표 줄을 누르면 열린 Preview가 원본의 그 자리로(닫혀 있으면 줄 앞 표지가 열고 감). 자리는 서버가 읽을 때 셈(`tobe_places.find_line_place` — WI 바깥 표는 틀이라 표 줄 아님, 스키마 없음), 굴림은 따라가기의 lead를 다시 써 새 이펙트 없음.
+
 ## 2026-12-06 — v2 첫 정식 업데이트 전 문서 정리
 
 - 끝난 설계 · 계획 17개(계획 7 · 설계 4 · v1.6.50 명세 폴더 · 2차 피드백 명세)를 지움. 아직 인용되는 결정(검토 U-a~U-h · 화면 UI-D1~D30 · 다듬기 · Justification/Change summary · To-be 구조 고침 불변식)은 제품 명세 §2.3으로 옮기고 코드 주석 · 문서 참조를 그 자리로 고침(git history가 보존).

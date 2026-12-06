@@ -10,11 +10,12 @@ import type { PlaceMark } from "@/lib/original-place-model";
 import type { TobeOriginalPlaces } from "@/lib/tobe-original-model";
 
 // 2.1(마디 2)만 원본에 표지가 있다 - Chapter 3(마디 4)은 자리를 못 찾은 섹션
-const MARKS = new Map<number, PlaceMark[]>([[2, [{ id: "sopa_0", paint: "p", exact: true }]]]);
+const MARKS = new Map<number, PlaceMark[]>([[2, [{ id: "sopa_0", paint: "p", exact: true }]], [-7, [{ id: "sopa_9", paint: "table", exact: true }]]]);
 vi.mock("@/lib/use-original-render", () => ({
   useOriginalRender: (docId: number) => ({ state: "ready", host: useRef<HTMLDivElement | null>(null), marks: MARKS, pageCount: 0, unnumbered: 0, renderedDocId: docId, drawn: 1, error: null, retry: () => undefined }),
 }));
-const PLACES: TobeOriginalPlaces = { places: [{ id: 2, paths: ["document/body/p[3]"] }, { id: 4, paths: ["document/body/p[9]"] }], numbers: new Map() };
+// -7은 서버가 line_paths로 보낸 표 줄 자리(그림 · 표 줄 짚기, 사용자 요청 2026-12-06)
+const PLACES: TobeOriginalPlaces = { places: [{ id: 2, paths: ["document/body/p[3]"] }, { id: 4, paths: ["document/body/p[9]"] }, { id: -7, paths: ["document/body/tbl[2]"] }], numbers: new Map() };
 vi.mock("@/lib/use-tobe-places", () => ({ useTobePlaces: () => ({ data: PLACES, failed: false, retry: () => undefined }) }));
 
 let root: Root;
@@ -23,10 +24,10 @@ const scrolled = new WeakMap<Element, number>();
 const scrollTop = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
 const find = (testId: string) => host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
 
-function show(leadId: number) {
+function show(leadId: number, jump?: { path: string; seq: number }) {
   const target = { nodeId: leadId, documentLabel: "WI-QA-0201", nodeLabel: leadId === 2 ? "2.1" : "Chapter 3", isSent: leadId === 2 };
   return act(async () => {
-    root.render(createElement(LangProvider, null, createElement(TobePreviewPane, { target, paint: { documentId: 50, leadId, strongIds: [2], softIds: leadId === 2 ? [] : [leadId] }, fromKey: "7.1", repeating: false, isSingle: false, onToggle: () => undefined })));
+    root.render(createElement(LangProvider, null, createElement(TobePreviewPane, { target, paint: { documentId: 50, leadId, strongIds: [2], softIds: leadId === 2 ? [] : [leadId], jump }, fromKey: "7.1", repeating: false, isSingle: false, onToggle: () => undefined })));
   });
 }
 
@@ -64,5 +65,16 @@ describe("the To-be pane when the section is not in the original", () => {
 
     expect(find("assign-preview-tobe-original")?.dataset.missed).toBeUndefined();
     expect(find("assign-preview-tobe-note")).toBeNull();
+  });
+});
+
+describe("the To-be pane when a figure or table line was pressed", () => {
+  it("goes to the line's place instead of the section, and back to the section for a path it never planted", async () => {
+    // 섹션(Chapter 3)은 원본에 없지만 누른 표 줄의 자리는 있다 - 짚기가 섹션보다 먼저
+    await show(4, { path: "document/body/tbl[2]", seq: 1 });
+    expect(find("assign-preview-tobe-original")?.dataset.missed).toBeUndefined();
+
+    await show(4, { path: "document/body/tbl[99]", seq: 2 });
+    expect(find("assign-preview-tobe-original")?.dataset.missed).toBe("");
   });
 });
