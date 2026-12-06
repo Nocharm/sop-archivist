@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING
 
 from openpyxl import Workbook
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE, Cell
+from openpyxl.cell.rich_text import CellRichText, TextBlock
+from openpyxl.cell.text import InlineFont
 from openpyxl.drawing.image import Image as SheetImage
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
@@ -23,7 +25,9 @@ from app.clock import KST
 from app.sop.bundle_code import format_bundle_code
 
 if TYPE_CHECKING:  # sheet_model이 이 모듈의 칸 쓰기·파일 이름을 불러 쓰므로 타입만 가져온다
-    from app.sop.sheet_model import Sheet, SheetCell, WorkbookModel
+    from collections.abc import Sequence
+
+    from app.sop.sheet_model import ChangeSegment, Sheet, SheetCell, WorkbookModel
 
 CELL_TEXT_LIMIT = 32767  # Excel 칸 하나의 글자 수 한계(UTF-16 단위)
 MAX_FILE_NAME_TITLE_CHARS = 150
@@ -40,6 +44,13 @@ FAINT_COLOR = "FF9AA0A6"  # 흐린 글자 — 묶음 안 테두리와 같은 회
 _HEADER_FILL = PatternFill("solid", fgColor="FF2B2F36")
 _HEADER_FONT = Font(bold=True, color="FFFFFFFF")
 _HEADER_BORDER = Border(bottom=Side("thick", color="FF202124"))
+# Change summary 조각(사용자 결정 2026-12-06) — 빠진 글은 빨강 취소선, 더한 글은 초록. 같은 글은 칸의 기본 글꼴
+DELETED_COLOR = "FFD93025"
+ADDED_COLOR = "FF188038"
+_SEGMENT_FONTS = {
+    "del": InlineFont(color=DELETED_COLOR, strike=True),
+    "add": InlineFont(color=ADDED_COLOR),
+}
 _ROW_BORDERS = {
     "group_start": Border(top=Side("medium", color="FF5F6368")),
     "in_group": Border(top=Side("thin", color=FAINT_COLOR)),
@@ -76,6 +87,25 @@ def write_text_cell(cell: Cell, value: str) -> None:
     cell.data_type = "s"  # 값이 =로 시작하면 openpyxl은 수식(f)으로, #N/A 같은 글은 오류(e)로 읽는다
     if text.startswith(_FORMULA_LEADS):
         cell.quotePrefix = True  # 사람이 칸을 고쳐 다시 넣어도 수식으로 바뀌지 않게 한다
+
+
+def write_rich_cell(cell: Cell, segments: "Sequence[ChangeSegment]") -> None:
+    """서식 있는 글 칸 하나(Change summary) — 조각마다 글꼴(_SEGMENT_FONTS), 같음은 기본 글꼴. 글은 write_text_cell과 같은 규칙(못 쓰는 문자는
+    대체 문자, 32,767자 넘으면 오류 — 조각은 change_summary가 상한에서 잘라 온다, =로 시작해도 글)."""
+    texts = [clean_cell_text(segment.text) for segment in segments]
+    joined = "".join(texts)
+    if len(joined) > CELL_TEXT_LIMIT:
+        raise ValueError(f"cell text longer than {CELL_TEXT_LIMIT}: {len(joined)}")
+    font_of = {segment.kind: _SEGMENT_FONTS.get(segment.kind) for segment in segments}
+    cell.value = CellRichText(
+        *(
+            TextBlock(font_of[segment.kind], text) if font_of[segment.kind] is not None else text
+            for segment, text in zip(segments, texts, strict=True)
+            if text
+        )
+    )
+    if joined.startswith(_FORMULA_LEADS):
+        cell.quotePrefix = True
 
 
 def split_cell_text(text: str, limit: int = CELL_TEXT_LIMIT) -> list[str]:
@@ -155,6 +185,8 @@ def _write_sheet(sheet: Worksheet, model: "Sheet") -> None:
                 continue
             if cell_model.numeric:
                 cell.value = int(cell_model.text)
+            elif cell_model.segments:
+                write_rich_cell(cell, cell_model.segments)
             else:
                 write_text_cell(cell, cell_model.text)
             if row.wrap:

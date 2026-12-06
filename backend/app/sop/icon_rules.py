@@ -3,6 +3,7 @@
 - 그림 블록이 아이콘인가: `is_icon_block`(크기 신호를 is_icon_size로)
 - 이름 고르기: `resolve_icon_name` — 묶음 이름 > 사전 이름 > 다른 묶음에서 붙인 이름(제안만) > 없음(N6-R4)
 - 견줄 글: `build_compare_text` — 줄 글의 아이콘 자리마다 `[이름]`(없으면 `[#md5 앞 8자]`)을 끼운다(N6-R8)
+- Excel에 보이는 글: `insert_icon_marks` — 아이콘 자리마다 `[이름]`(없으면 `[icon]`), Simple Description과 Change summary가 함께 쓴다
 - 템플릿 씨앗: `find_template_icon_seeds` — 템플릿의 작은 그림과 Key Symbol 칸의 영어 이름(N6-R2)
 """
 
@@ -19,6 +20,7 @@ NAME_BUNDLE, NAME_DICTIONARY, NAME_SUGGESTION = "bundle", "dictionary", "suggest
 # 아이콘을 품는 줄 종류 — 글 줄만. 제목 · 그림 · 캡션 · 표 자리 줄은 품지 않는다(To-be에서 제목은 줄이 아니라 마디 제목이다)
 ICON_HOST_KINDS = frozenset({"sentence", "cell", "key_point"})
 UNNAMED_MARK_CHARS = 8  # 이름 없는 토큰의 견줄 글 `[#<MD5 앞 8자>]` — 종류를 가르기에 충분하고 글을 길게 늘리지 않는다
+ICON_TEXT = "[icon]"  # Excel에 보이는 글의 이름 없는 그림 자리 — 이름이 있으면 `[이름]`(N06)
 KEY_SYMBOL_LABEL = "key symbol"  # WI 템플릿 문서 정보 표의 행 머리(소문자) — 그 행 칸의 그림이 이름을 가진 씨앗이다
 
 
@@ -107,6 +109,20 @@ def build_compare_text(line: TokenLine, names: Mapping[str, str], *, start: int 
     joined = "".join(pieces)
     head = text[:start]  # 번호 범위는 글자 그대로 둔다(접으면 number_len이 어긋난다) — 첫 조각이 늘 text[:start]로 시작한다
     return head + " ".join(joined[len(head):].split())
+
+
+def insert_icon_marks(text: str, tokens: Iterable[Mapping[str, object]], names: Mapping[str, str], *, start: int = 0) -> str:
+    """Excel에 보이는 글 — 줄 글의 start(번호 뒤)부터, 아이콘 자리(at)마다 `[이름]`, 이름이 없으면 `[icon]`을 끼운다. start 앞 자리의
+    토큰은 start에 둔다. 앞뒤 빈 글자는 그대로 둔다(자르는 것은 부르는 쪽)."""
+    pieces: list[str] = []
+    cursor = start
+    for token in sorted(tokens, key=lambda token: int(str(token["at"]))):
+        at = min(max(int(str(token["at"])), start), len(text))
+        name = names.get(str(token["md5"]))
+        pieces += [text[cursor:at], f"[{name}]" if name else ICON_TEXT]
+        cursor = at
+    pieces.append(text[cursor:])
+    return "".join(pieces)
 
 
 def can_host_icon(kind: str, text: str, *, opens_group: bool = False, is_noise: bool = False) -> bool:

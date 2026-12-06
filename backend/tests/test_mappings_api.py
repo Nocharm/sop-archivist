@@ -1,5 +1,5 @@
 """매핑 API — 저장(set · add · clear · edit, 검사 거절, revision — N9-T2), 되돌리기(N9-T3), 사유 목록(N9-T4), 읽기와 진행 수,
-물려받은 풀이(AC2 · AC3 · AC5 · AC7), 문서를 지우면 그 매핑도(N2-R10)."""
+물려받은 풀이(AC2 · AC3 · AC5 · AC7), 문서를 지우면 그 매핑도(N2-R10), Justification 고유값 · 일괄 바꾸기(사용자 결정 2026-12-06)."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -265,15 +265,16 @@ def test_edit_changes_only_the_sent_fields(desk: Desk) -> None:
     out = desk.save({"op": "edit", "mapping_id": row["id"], "change_summary": "Wording only.", "unchanged_override": "changed"})
 
     edited = out["rows_changed"][0]
+    # change_summary는 받아도 쓰지 않는다(사용자 결정 2026-12-06 — Change summary는 기계가 계산한다)
     assert (edited["justification_extra"], edited["change_summary"], edited["unchanged_override"]) == (
-        "First.", "Wording only.", "changed",
+        "First.", "", "changed",
     )
     assert [(group["id"], group["state"]) for group in out["groups"]] == [(desk.groups["7.4"], "assigned")]  # 풀이는 그대로
 
     cleared = desk.save({"op": "edit", "mapping_id": row["id"], "unchanged_override": None, "justification_extra": ""})
 
     assert (cleared["rows_changed"][0]["unchanged_override"], cleared["rows_changed"][0]["justification_extra"]) == (None, "")
-    assert cleared["rows_changed"][0]["change_summary"] == "Wording only."
+    assert cleared["rows_changed"][0]["change_summary"] == ""
 
 
 def test_save_records_one_event_without_source_text(desk: Desk) -> None:
@@ -739,3 +740,80 @@ def test_bundle_list_and_overview_carry_the_progress(client: TestClient, desk: D
 
     assert get_bundle(client, desk.bundle_id)["progress"] == {"groups": 5, "assigned": 2}
     assert [item["progress"] for item in listed if item["id"] == desk.bundle_id] == [{"groups": 5, "assigned": 2}]
+
+
+# --- Justification 고유값 · 일괄 바꾸기 (사용자 결정 2026-12-06) ---
+
+
+def _list_justifications(desk: Desk, headers: dict[str, str] = OWNER):  # noqa: ANN202 -- httpx 응답
+    return desk.client.get(f"/api/bundles/{desk.bundle_id}/justifications", headers=headers)
+
+
+def _replace_justification(desk: Desk, old: str, new: str, *, revision: int | None = None, headers: dict[str, str] = OWNER):  # noqa: ANN202 -- httpx 응답
+    body = {"revision": revision if revision is not None else desk.revision, "from": old, "to": new}
+    return desk.client.post(f"/api/bundles/{desk.bundle_id}/justifications/replace", json=body, headers=headers)
+
+
+def _seed_justifications(desk: Desk) -> None:
+    """7.4 · 7.5 묶음 행은 "Reworded."(7.5는 DB에 앞뒤 공백까지), 7.4.1 첫 줄 행은 "Moved."."""
+    desk.save(
+        _set([desk.group("7.4"), desk.group("7.5")], [desk.node("ch3")], justification_extra="Reworded."),
+        _set([{"kind": "line", "id": desk.lines["7.4.1"][0]}], [desk.node("ch3")], justification_extra="Moved."),
+    )
+
+    async def _pad(session: AsyncSession) -> None:
+        row = await session.scalar(select(Mapping).where(Mapping.source_kind == "group", Mapping.source_id == desk.groups["7.5"]))
+        row.justification_extra = "  Reworded. "
+        await session.commit()
+
+    run_in_session(_pad)
+
+
+def test_justifications_list_distinct_texts_with_rows_and_groups(desk: Desk) -> None:
+    _seed_justifications(desk)
+
+    response = _list_justifications(desk)
+
+    assert response.status_code == 200, response.text
+    # 앞뒤 공백만 무시하고 같은 글 — 글 차례(대소문자를 접어서), 빈 사유는 싣지 않는다
+    assert response.json() == {
+        "items": [{"text": "Moved.", "rows": 1, "groups": 1}, {"text": "Reworded.", "rows": 2, "groups": 2}],
+        "revision": desk.revision,
+    }
+    assert _list_justifications(desk, OUTSIDER).status_code == 404  # 매핑 읽기와 같게 구성원만
+
+
+def test_replace_rewrites_every_row_with_that_text_in_one_save_and_one_undo(desk: Desk) -> None:
+    _seed_justifications(desk)
+    before = desk.revision
+
+    response = _replace_justification(desk, " Reworded. ", "Wording aligned.")
+
+    assert response.status_code == 200, response.text
+    out = response.json()
+    assert (out["changed"], out["revision"]) == (True, before + 1)
+    assert sorted(row["source_id"] for row in out["rows_changed"]) == sorted([desk.groups["7.4"], desk.groups["7.5"]])
+    assert {row["justification_extra"] for row in out["rows_changed"]} == {"Wording aligned."}
+    assert [item["text"] for item in _list_justifications(desk).json()["items"]] == ["Moved.", "Wording aligned."]
+    phrases = desk.client.get("/api/justification-phrases", headers=OWNER).json()["phrases"]
+    assert "Wording aligned." in {phrase["text"] for phrase in phrases}  # 쓴 글은 사유 목록에 오른다
+
+    undone = desk.undo()  # Ctrl+Z 한 번이 두 행을 함께 되돌린다
+    assert undone.status_code == 200, undone.text
+    assert [item["text"] for item in _list_justifications(desk).json()["items"]] == ["Moved.", "Reworded."]
+
+    cleared = _replace_justification(desk, "Reworded.", "")  # 빈 글로 바꾸기 = 지우기
+    assert cleared.status_code == 200, cleared.text
+    assert [item["text"] for item in _list_justifications(desk).json()["items"]] == ["Moved."]
+
+
+def test_replace_rejects_an_unknown_text_a_stale_list_and_outsiders(desk: Desk) -> None:
+    _seed_justifications(desk)
+
+    missing = _replace_justification(desk, "Never written.", "x")
+    assert (missing.status_code, missing.json()["detail"]["code"]) == (404, "justification_not_found")
+    stale = _replace_justification(desk, "Moved.", "x", revision=desk.revision - 1)
+    assert (stale.status_code, stale.json()["detail"]["code"]) == (409, "revision_conflict")
+    assert _replace_justification(desk, "Moved.", "x", headers=OUTSIDER).status_code == 404
+    assert _replace_justification(desk, "   ", "x").status_code == 422  # 바꿀 글은 비울 수 없다
+    assert _replace_justification(desk, "Moved.", "x" * 1001).status_code == 422  # 사유 상한 1,000자

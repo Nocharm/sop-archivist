@@ -36,9 +36,17 @@ export interface PreviewRowMeta {
   shared_cols: number[];
 }
 
+/** Change summary 조각(서버가 계산) - same 그대로 · del 빨강 취소선 · add 초록 */
+export interface ChangeSegment {
+  kind: "same" | "del" | "add";
+  text: string;
+}
+
 export interface PreviewRow {
   cells: string[];
   meta: PreviewRowMeta | null;
+  /** 서식 있는 칸 - 칸 자리(cells 0부터, JSON 열쇠는 글) → 조각. 그 칸의 cells 글은 조각 글을 이은 것 */
+  segments?: Record<string, ChangeSegment[]>;
 }
 
 export interface PreviewBand {

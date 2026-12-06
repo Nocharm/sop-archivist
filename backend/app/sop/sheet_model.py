@@ -14,6 +14,7 @@ from app.sop.excel_export import clean_cell_text
 
 RowKind = Literal["status", "header", "group_start", "in_group", "doc", "section", "plain"]
 CellTone = Literal["ok", "ai", "del", "un"]  # 상태 칩 색 — 확정·AI 제안·삭제(흐림)·미배정
+SegmentKind = Literal["same", "del", "add"]  # Change summary 조각 — 같음 · 빠짐(빨강 취소선) · 더함(초록)
 BandTone = Literal["asis", "tobe", "decision", "tracking"]
 
 SHEET_RESTRUCTURING = "Restructuring"
@@ -37,6 +38,14 @@ MAX_PREVIEW_ROWS = 500  # 시트마다 미리보기 줄 상한 — 파일에는 
 _NO_WRAP_KINDS = ("status", "plain")  # 상태 줄·제목·이름 칸은 옆 칸으로 넘쳐 보이게 접지 않는다
 
 
+class ChangeSegment(BaseModel):
+    """Change summary 칸의 조각 하나(사용자 결정 2026-12-06) — 계산은 change_summary.build_change_segments 하나, xlsx는 서식 있는 글로,
+    미리보기는 같은 색으로 그린다(화면은 계산하지 않는다)."""
+
+    kind: SegmentKind
+    text: str
+
+
 class SheetCell(BaseModel):
     """칸 하나 — 미리보기와 xlsx가 이 값만 보고 그린다(모양을 다시 판정하지 않는다)."""
 
@@ -49,6 +58,8 @@ class SheetCell(BaseModel):
     indent: int = 0  # 칸 안 들여쓰기 단계(C 시트 글머리 기호 줄의 Item 칸 · 문단 Excel Text 칸) — xlsx 맞춤 indent, 미리보기는 단계만큼 안쪽 여백
     strike: bool = False  # 취소선(문단 Excel의 지운 줄 Text 칸, 흐림과 함께)
     tone: CellTone | None = None  # 미리보기 전용 — 색 칩으로 그리는 칸(A의 Status)의 색. 화면이 글자를 보고 색을 정하지 않는다
+    # 서식 있는 글(Change summary) — 있으면 text는 조각 글을 이은 것과 같고, xlsx는 조각마다 글꼴을 입힌다(del 빨강 취소선 · add 초록)
+    segments: list[ChangeSegment] | None = None
 
 
 class RowMeta(BaseModel):
@@ -120,19 +131,25 @@ def make_row(
     italic: Collection[int] = (),
     numeric: Collection[int] = (),
     indents: Mapping[int, int] | None = None,
+    segments: Mapping[int, Sequence[ChangeSegment]] | None = None,
 ) -> SheetRow:
     """칸 글 목록으로 한 줄 — 글은 여기서 한 번 clean_cell_text를 거친다. 모양 집합은 1부터 센 열 번호다.
 
     머리 모양은 글이 있는 머리 줄 칸에만(B의 두 칸짜리 Item·Value 머리가 뒤 열까지 칠하지 않게), 상태·plain 줄은 접지 않는다.
-    indents는 열 번호(1부터) → 들여쓰기 단계다.
+    indents는 열 번호(1부터) → 들여쓰기 단계다. segments는 열 번호 → 서식 있는 조각(빈 목록이면 서식 없음) — 그 칸의 글은 조각 글을 이은
+    것으로 바꾼다(texts의 값은 쓰지 않는다).
     """
     cells = []
     for column, raw in enumerate(texts, start=1):
-        text = clean_cell_text(raw)
+        pieces = [
+            ChangeSegment(kind=piece.kind, text=clean_cell_text(piece.text)) for piece in (segments or {}).get(column, ())
+        ]
+        text = "".join(piece.text for piece in pieces) if pieces else clean_cell_text(raw)
         cells.append(
             SheetCell(
                 text=text, head=kind == "header" and bool(text), bold=column in bold, italic=column in italic,
                 numeric=column in numeric and bool(text), indent=(indents or {}).get(column, 0) if text else 0,
+                segments=pieces or None,
             )
         )
     return SheetRow(kind=kind, wrap=kind not in _NO_WRAP_KINDS, cells=cells)

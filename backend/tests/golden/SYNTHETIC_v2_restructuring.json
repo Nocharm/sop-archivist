@@ -9,7 +9,7 @@
    "SYNTHETIC tobe",
    "Chapter 1, 1.1",
    "",
-   "Synthetic: per-instrument SOPs regrouped."
+   ""
   ],
   [
    "SOP-QA-0101",
@@ -19,8 +19,8 @@
    "WI-QA-0201",
    "SYNTHETIC tobe",
    "Chapter 1, 1.2",
-   "Revised",
-   "Synthetic: per-instrument SOPs regrouped."
+   "Zero the balance after warm-up.\nWait until the display is stable.\nPress the zero key.\nConfirm that the display shows 0.0000 g.",
+   ""
   ],
   [
    "SOP-QA-0101",
@@ -30,8 +30,8 @@
    "WI-QA-0201",
    "SYNTHETIC tobe",
    "Chapter 3",
-   "Revised",
-   "Synthetic: per-instrument SOPs regrouped.\nCleaning moved to Chapter 3."
+   "Clean the pan with a soft brush.\nCleanup\nUse dry wipes only.\n1. No sample may remain on the pan.\nWipe the pan with a dry wipe.\nDiscard the used wipe in the designated bin.",
+   "Cleaning moved to Chapter 3."
   ],
   [
    "SOP-QA-0101",
@@ -41,8 +41,8 @@
    "WI-QA-0201",
    "SYNTHETIC tobe",
    "Chapter 2, 2.1",
-   "Revised",
-   "Synthetic: per-instrument SOPs regrouped."
+   "Record the result in the logbook.\nWeigh the sample\nPlace the sample container on the center of the pan.\nWrite the displayed value on the record sheet.",
+   ""
   ],
   [
    "SOP-QA-0101",
@@ -52,8 +52,8 @@
    "SOP-QA-0101",
    "SYNTHETIC tobe",
    "6.1.1",
-   "Revised",
-   "Synthetic: per-instrument SOPs regrouped."
+   "Record the result in the logbook.\nLeveling\nCenter the level bubble.",
+   ""
   ],
   [
    "SOP-QA-0101",
@@ -64,7 +64,7 @@
    "",
    "Deleted",
    "",
-   "Synthetic: per-instrument SOPs regrouped."
+   ""
   ],
   [
    "SOP-QA-0101",
