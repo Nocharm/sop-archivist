@@ -310,3 +310,8 @@
 ## 2026-12-06 — P17 As-is 찾기 문단 칠 (v2 UI 다듬기 후속)
 
 - 로컬에서 써 본 사용자 요청: 문단 수준 검색이 칠이 없어 안 되는 것처럼 보임 — haystack은 문단 글까지인데 칠은 머리만이었다. findGroupLineHits(판정) · planShownLines(그릴 줄) 한 곳씩, 열림 상태는 건드리지 않음. To-be 문단 검색은 설계(결정 페이지)로.
+
+## 2026-12-06 — Batch 탭: 글자까지 같은 섹션 하나인 묶음을 한꺼번에
+
+- 사용자 결정 2026-12-06 "섹션 단위로(문단 말고) 글자까지 같은 것 / 오른쪽 새 탭". 판정은 서버 `exact_match.match_exact_sections` 한 곳(머리 줄 뺀 내용 줄의 normalize_identity 이음 = 섹션 제목 뺀 섹션 글, 섹션 하나만 같을 때 후보 · 둘 이상은 애매 수, 해시 맵). 537섹션 최악 묶음 0.30초.
+- 보내기는 saveMappings(ops 10개 · 409 다시 보내기가 그새 배정을 덮을 수 있음) 대신 새 `POST /exact-matches/send` — 잠근 채 다시 판정해 apply_mapping_ops 한 번이라 revision 하나 · Ctrl+Z 한 번, 그새 배정은 건너뛴 수로. 화면은 쓰기 줄의 `exact_send` 명령, 글쇠 B.

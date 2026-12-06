@@ -339,6 +339,46 @@ export function undoMappings(bundleId: number, revision: number): Promise<Mappin
   return apiFetch<MappingWrite>(`/bundles/${bundleId}/mappings/undo`, { method: "POST", body: JSON.stringify({ revision }) });
 }
 
+// --- Batch - 글자까지 같은 섹션(5절 "Batch") ---
+
+/** 보내지 않은 묶음 하나와 글자까지 같은 섹션 하나 - 판정은 서버(exact_match.match_exact_sections)가 한다 */
+export interface ExactMatch {
+  group_id: number;
+  group_key: string;
+  /** 묶음 머리 글(/asis의 heading_text) */
+  heading: string;
+  /** As-is 문서 */
+  document_id: number;
+  node_id: number;
+  tobe_document_id: number;
+  /** 마디 라벨("2.1") - 화면은 나무의 라벨(formatNodeLabelWithDoc)을 먼저 쓴다 */
+  node_label: string;
+  /** 견준 As-is 줄 수(머리 줄 뺌) */
+  n_lines: number;
+}
+
+export interface ExactMatches {
+  revision: number;
+  items: ExactMatch[];
+  /** ambiguous - 같은 글의 섹션이 둘 이상이라 목록에 싣지 않은 묶음 수 */
+  counts: { candidates: number; ambiguous: number };
+}
+
+/** 저장 응답에 보낸 수 · 건너뛴 수(보내는 순간 다시 판정해 더는 후보가 아닌 것 - 그새 배정됨) */
+export interface ExactSendResult extends MappingWrite {
+  sent: number;
+  skipped: number;
+}
+
+export function getExactMatches(bundleId: number, signal?: AbortSignal): Promise<ExactMatches> {
+  return apiFetch<ExactMatches>(`/bundles/${bundleId}/exact-matches`, { signal });
+}
+
+/** 고른 후보를 한 번의 저장으로 - 되돌리기 한 번 */
+export function sendExactMatches(bundleId: number, body: { revision: number; items: { group_id: number; node_id: number }[] }): Promise<ExactSendResult> {
+  return apiFetch<ExactSendResult>(`/bundles/${bundleId}/exact-matches/send`, { method: "POST", body: JSON.stringify(body) });
+}
+
 export function listJustificationPhrases(signal?: AbortSignal): Promise<{ phrases: Phrase[] }> {
   return apiFetch<{ phrases: Phrase[] }>("/justification-phrases", { signal });
 }
