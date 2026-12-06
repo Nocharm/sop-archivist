@@ -17,6 +17,7 @@
 python3.11 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m scripts.reset_db        # 로컬 데모 DB(backend/dev.db). 서버 실행 금지
 .venv/bin/python -m scripts.seed_v2_demo   # 합성 묶음 둘(ko · en, owner qa.member에게 bundle.create 부여). 로컬 전용(AUTH_MODE=dev)
+.venv/bin/python -m scripts.seed_v2_showcase   # 시연 묶음 하나(Batch · 찾기 · 트리 깊이 · To-be 구조 고침, 끝에 장면별 숫자). 로컬 전용
 AUTH_MODE=dev DEV_ENFORCE_PERMISSIONS=true APP_SYSADMINS=dev.admin .venv/bin/uvicorn app.main:app --reload --port 8777
 .venv/bin/python -m pytest tests/ -q -n auto   # 작업자마다 DB 파일이 따로. 한 파일만 볼 때는 -n 없이, 고친 뒤 다시 볼 때는 --lf(지난번 실패만) — 전체는 커밋 전에 한 번
 .venv/bin/ruff check app/ tests/
