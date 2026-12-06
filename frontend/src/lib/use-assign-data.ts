@@ -7,8 +7,10 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { AsisEditResult } from "./api-asis-edit";
+import type { TobeEditResult } from "./api-tobe-edit";
 import { getBundleAsis, getBundleMappings, getBundleTobe, type AsisDocument, type MappingWrite, type TobeDocument } from "./api-assign";
 import { replaceDocument } from "./asis-edit-model";
+import { replaceTobeDocument } from "./tobe-edit-model";
 import { applyMappingWrite, buildMappingView, hasRevisionGap, type MappingView } from "./assign-model";
 import { setBundleRevision } from "./bundle-store";
 
@@ -40,6 +42,10 @@ export interface AssignDataState {
   applyAsisEdit: (result: AsisEditResult) => Promise<void>;
   /** 그 문서의 마지막 As-is 손질 id - 다음 손질이 싣는다 */
   readEditId: (documentId: number) => number | null;
+  /** To-be 구조 고침 응답을 넣는다 - 그 문서의 나무를 갈아 끼우고 매핑(옮겨진 행 · 받은 수)을 다시 읽는다. 끝나면 풀린다 */
+  applyTobeEdit: (result: TobeEditResult) => Promise<void>;
+  /** 그 To-be 문서의 마지막 구조 고침 id - 다음 고침 · 되돌리기가 싣는다 */
+  readTobeEditId: (documentId: number) => number | null;
 }
 
 interface Loaded {
@@ -59,6 +65,8 @@ export function useAssignData(bundleId: number): AssignDataState {
   const hidden = useRef(false);
   // 손질 응답의 문서를 넣은 값 - 다음 손질이 싣는 마지막 손질 id를 렌더를 기다리지 않고 읽는다
   const editIds = useRef(new Map<number, number | null>());
+  // To-be 문서의 마지막 구조 고침 id - 같은 까닭으로 렌더를 기다리지 않고 읽는다
+  const tobeEditIds = useRef(new Map<number, number | null>());
 
   async function load(): Promise<void> {
     const mine = ++latest.current;
@@ -68,12 +76,36 @@ export function useAssignData(bundleId: number): AssignDataState {
       if (mine !== latest.current) return;
       viewRevision.current = mappings.revision;
       editIds.current = new Map(asis.documents.map((document) => [document.id, document.last_edit_id]));
+      tobeEditIds.current = new Map(tobe.documents.map((document) => [document.id, document.last_edit?.id ?? null]));
       // 묶음 캐시도 따라오게 한다(내려가지는 않는다) - 다른 화면의 쓰기가 싣는 값
       setBundleRevision(bundleId, mappings.revision);
       setState({ bundleId, data: { asis: asis.documents, tobe: tobe.documents, view: buildMappingView(mappings), axisUndecidedAsis: mappings.axis_undecided_asis, unnamedIcons: mappings.unnamed_icons }, error: null, isLoading: false });
     } catch (error) {
       if (mine !== latest.current) return;
       setState((prev) => ({ bundleId, data: prev.bundleId === bundleId ? prev.data : null, error, isLoading: false }));
+    }
+  }
+
+  /** 손질 · 구조 고침의 응답 - revision을 따르고 고친 문서를 갈아 끼운 뒤 매핑을 다시 읽는다(묶음이 생기고 사라지고 매핑이 옮겨졌을 수 있다 -
+   * 서버가 다시 푼 값을 읽는다, 화면이 풀지 않는다). 고친 문서가 없으면(확인을 기다리는 답) revision만 따른다 */
+  async function applyEdited(revision: number, replace: ((data: AssignData) => AssignData) | null): Promise<void> {
+    const skipped = hasRevisionGap(viewRevision.current, revision);
+    viewRevision.current = revision;
+    setBundleRevision(bundleId, revision);
+    if (replace === null) {
+      if (skipped) await load();
+      return;
+    }
+    const mine = ++latest.current;
+    setState((prev) => (prev.data === null ? prev : { ...prev, data: replace(prev.data) }));
+    try {
+      const mappings = await getBundleMappings(bundleId);
+      if (mine !== latest.current) return;
+      viewRevision.current = mappings.revision;
+      setBundleRevision(bundleId, mappings.revision);
+      setState((prev) => (prev.data === null ? prev : { ...prev, data: { ...prev.data, view: buildMappingView(mappings), axisUndecidedAsis: mappings.axis_undecided_asis, unnamedIcons: mappings.unnamed_icons } }));
+    } catch (error) {
+      if (mine === latest.current) setState((prev) => ({ ...prev, error }));
     }
   }
 
@@ -108,28 +140,16 @@ export function useAssignData(bundleId: number): AssignDataState {
       void load();
     },
     applyAsisEdit: async (result) => {
-      const skipped = hasRevisionGap(viewRevision.current, result.revision);
-      viewRevision.current = result.revision;
-      setBundleRevision(bundleId, result.revision);
       const changed = result.document;
-      if (changed === null) {
-        if (skipped) await load();
-        return;
-      }
-      editIds.current.set(changed.id, changed.last_edit_id);
-      const mine = ++latest.current;
-      setState((prev) => (prev.data === null ? prev : { ...prev, data: { ...prev.data, asis: replaceDocument(prev.data.asis, changed) } }));
-      try {
-        // 묶음이 생기고 사라지고 매핑이 옮겨졌을 수 있다 - 서버가 다시 푼 값을 읽는다(화면이 풀지 않는다)
-        const mappings = await getBundleMappings(bundleId);
-        if (mine !== latest.current) return;
-        viewRevision.current = mappings.revision;
-        setBundleRevision(bundleId, mappings.revision);
-        setState((prev) => (prev.data === null ? prev : { ...prev, data: { ...prev.data, view: buildMappingView(mappings), axisUndecidedAsis: mappings.axis_undecided_asis, unnamedIcons: mappings.unnamed_icons } }));
-      } catch (error) {
-        if (mine === latest.current) setState((prev) => ({ ...prev, error }));
-      }
+      if (changed !== null) editIds.current.set(changed.id, changed.last_edit_id);
+      await applyEdited(result.revision, changed === null ? null : (data) => ({ ...data, asis: replaceDocument(data.asis, changed) }));
     },
+    applyTobeEdit: async (result) => {
+      const changed = result.document;
+      if (changed !== null) tobeEditIds.current.set(changed.id, changed.last_edit?.id ?? null);
+      await applyEdited(result.revision, changed === null ? null : (data) => ({ ...data, tobe: replaceTobeDocument(data.tobe, changed) }));
+    },
+    readTobeEditId: (documentId) => tobeEditIds.current.get(documentId) ?? null,
     readEditId: (documentId) => editIds.current.get(documentId) ?? null,
   };
 }

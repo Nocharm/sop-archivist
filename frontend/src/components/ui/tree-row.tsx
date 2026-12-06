@@ -3,7 +3,7 @@
 // <html data-tree-lines>가 정해(lib/ui-prefs.ts) 줄은 상태를 들지 않는다 - 수천 줄에서도 줄 하나는 div 하나와 칸 여섯이다. 모양은 styles/tree-row.css.
 "use client";
 
-import { createElement, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
+import { type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
 
 import { Tooltip } from "@/components/ui/tooltip";
 import { useI18n } from "@/lib/i18n";
@@ -97,9 +97,10 @@ export function TreeGap() {
   return <div className="tree-gap" aria-hidden />;
 }
 
-interface TreeDocHeadProps extends Omit<HTMLAttributes<HTMLElement>, "children" | "title">, DataAttrs {
-  /** button이면 머리 전체가 접기 단추(To-be), div면 안에 단추를 둔다(As-is - 메뉴가 함께 있다) */
-  as?: "div" | "button";
+interface TreeDocHeadProps extends Omit<HTMLAttributes<HTMLDivElement>, "children" | "title">, DataAttrs {
+  /** 있으면 머리 전체를 누르는 접기 단추(To-be) - 펼침 · 번호 · 제목 · 오른쪽을 이 단추 안에 그리고 ⋯(more)는 단추의 형제로 둔다(단추 안에
+   * 단추를 두지 않는다 - 글쇠는 기본 단추 그대로라 배정 화면의 Enter · Space 규칙(hasKeyboardFocus)을 따른다). 없으면 펼침 칸에 단추를 둔다(As-is) */
+  button?: ButtonHTMLAttributes<HTMLButtonElement> & DataAttrs;
   toggle: ReactNode;
   number: ReactNode;
   title: ReactNode;
@@ -108,15 +109,26 @@ interface TreeDocHeadProps extends Omit<HTMLAttributes<HTMLElement>, "children" 
 }
 
 /** 문서 머리 32px - 위에 붙어 다닌다 */
-export function TreeDocHead({ as = "div", toggle, number, title, right, more, className, ...rest }: TreeDocHeadProps) {
-  return createElement(
-    as,
-    { ...rest, ...(as === "button" ? { type: "button" } : {}), className: className ? `tree-doc ${className}` : "tree-doc" },
-    <span className="tree-tog">{toggle}</span>,
-    <span className="tree-no">{number}</span>,
-    <span className="tree-doc-title">{title}</span>,
-    <span className="tree-doc-right">{right}</span>,
-    <span className="tree-more">{more}</span>,
+export function TreeDocHead({ button, toggle, number, title, right, more, className, ...rest }: TreeDocHeadProps) {
+  const head = (
+    <>
+      <span className="tree-tog">{toggle}</span>
+      <span className="tree-no">{number}</span>
+      <span className="tree-doc-title">{title}</span>
+      <span className="tree-doc-right">{right}</span>
+    </>
+  );
+  return (
+    <div {...rest} className={className ? `tree-doc ${className}` : "tree-doc"} data-hit={button === undefined ? undefined : ""}>
+      {button === undefined ? (
+        head
+      ) : (
+        <button type="button" {...button} className="tree-doc-hit">
+          {head}
+        </button>
+      )}
+      <span className="tree-more">{more}</span>
+    </div>
   );
 }
 

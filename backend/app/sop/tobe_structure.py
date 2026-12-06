@@ -1,6 +1,6 @@
 """To-be 구조 고침의 판정(2026-12-06 명세) — 줄이 섹션 경계에 닿았나(`find_line_edges`), 보내면 섹션이 비나(`leaves_section_empty`),
-합칠 앞 섹션(`find_previous_section`).
-순수 계산이다(DB 없음). `/tobe` 읽기(can_demote · edge)와 고침 검사(tobe_edit)가 이 함수들을 같이 쓴다 — 화면은 사본을 두지 않는다(G15).
+합칠 앞 섹션(`find_previous_section`), 줄을 새 섹션 머리로 올리지 못하는 까닭(`map_promote_blocks` · `is_new_path_too_deep`).
+순수 계산이다(DB 없음). `/tobe` 읽기(can_demote · edge · can_promote)와 고침 검사(tobe_edit)가 이 함수들을 같이 쓴다 — 화면은 사본을 두지 않는다(G15).
 
 받는 마디는 보이는 마디만이다(숨긴 마디는 tobe_live가 거른다). 줄의 섹션은 `tobe_tree.find_section_node` 하나로 정한다. 경계는 언어마다
 따로 본다 — 두 언어 세트는 문서의 다른 자리(국문 반쪽 · 영문 반쪽)에 놓여, 한 언어의 줄 차례에서만 앞뒤 줄이 이웃이다.
@@ -15,6 +15,11 @@ from app.sop.tobe_tree import find_section_node
 Edge = Literal["first", "last"]
 EDGE_FIRST, EDGE_LAST = "first", "last"
 MIN_KEPT_LINES = 1  # 경계 옮기기 뒤 섹션이 언어마다 남겨야 하는 줄 수 — 0이면 매핑이 걸린 채 빈 섹션이 생긴다(합치기는 demote로)
+# 새 섹션 시작(promote)을 거절하는 까닭 — 거절 코드 tobe_promote_not_allowed의 reason과 같은 낱말(화면 문구 rule.tobe_promote_not_allowed.<까닭>)
+PromoteBlock = Literal["section", "nested", "first_line", "too_deep"]
+PATH_MAX = 200  # tobe_nodes.path 길이
+NEW_PATH_SEGMENT = "edit:"  # 새 섹션의 경로 꼬리(`<부모 경로>/edit:<고침 id>`) — 읽은 경로와 겹치지 않는다(화면 · Excel은 경로를 보이지 않는다)
+MAX_EDIT_ID = 2_147_483_647  # 경로 길이를 셀 때 고침 id의 가장 긴 값(int4 최댓값)
 
 
 class StructNode(Protocol):
@@ -34,6 +39,11 @@ class StructNode(Protocol):
     def order_index(self) -> int: ...
 
 
+class PathNode(StructNode, Protocol):
+    @property
+    def path(self) -> str: ...
+
+
 class StructLine(Protocol):
     @property
     def id(self) -> int: ...
@@ -49,6 +59,7 @@ class StructLine(Protocol):
 
 
 NodeT = TypeVar("NodeT", bound=StructNode)
+PathNodeT = TypeVar("PathNodeT", bound=PathNode)
 LineT = TypeVar("LineT", bound=StructLine)
 
 
@@ -126,3 +137,38 @@ def find_previous_section(node: NodeT, nodes: Mapping[int, NodeT]) -> NodeT | No
     """그 마디를 합칠 앞 섹션(map_previous_sections와 같은 규칙) — 없으면 None."""
     previous = map_previous_sections(nodes).get(node.id)
     return nodes[previous] if previous is not None else None
+
+
+def is_new_path_too_deep(parent_path: str | None) -> bool:
+    """그 부모 아래 새 섹션의 경로(`<부모 경로>/edit:<고침 id>`)가 tobe_nodes.path 길이를 넘는가 — 고침 id는 가장 긴 값으로 셈한다."""
+    prefix = f"{parent_path}/" if parent_path is not None else ""
+    return len(f"{prefix}{NEW_PATH_SEGMENT}{MAX_EDIT_ID}") > PATH_MAX
+
+
+def map_promote_blocks(nodes: Mapping[int, PathNodeT], lines: Iterable[LineT]) -> dict[int, PromoteBlock]:
+    """줄 → 그 줄을 새 섹션 머리로 올리지 못하는 까닭(올릴 수 있는 줄은 빠진다). 받는 줄은 문서의 모든 줄이다(언어 줄 차례의 이웃을 본다).
+
+    차례대로 본다: section(섹션이 없는 줄 — 단계가 있는 Chapter의 Key Point) → nested(섹션 자신의 줄도, 아랫마디가 없는 바로 아래 줄
+    마디(WI A · B)의 줄도 아니다) → first_line(그 언어에서 섹션의 첫 줄 — 원래 섹션이 빈다) → too_deep(새 섹션의 경로가 너무 길다).
+    번호 꼴(tobe_label_invalid)은 사람이 적는 번호에 달려 여기서 보지 않는다.
+    """
+    section_of = map_node_sections(nodes)
+    has_children = {node.parent_id for node in nodes.values()}
+    blocks: dict[int, PromoteBlock] = {}
+    for run in list_lang_runs(lines).values():
+        for index, line in enumerate(run):
+            section_id = section_of.get(line.node_id)
+            if section_id is None:
+                blocks[line.id] = "section"
+                continue
+            holder = nodes[line.node_id]
+            if holder.id != section_id and (holder.parent_id != section_id or holder.id in has_children):
+                blocks[line.id] = "nested"
+            elif index == 0 or section_of.get(run[index - 1].node_id) != section_id:
+                blocks[line.id] = "first_line"
+            else:
+                parent_id = nodes[section_id].parent_id
+                parent = nodes.get(parent_id) if parent_id is not None else None
+                if is_new_path_too_deep(parent.path if parent is not None else None):
+                    blocks[line.id] = "too_deep"
+    return blocks

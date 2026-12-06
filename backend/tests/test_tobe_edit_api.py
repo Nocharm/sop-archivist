@@ -2,6 +2,7 @@
 옮기기(confirm), 판 어긋남, 숨긴 마디로 저장 거절, Excel Step No., 추천 색인 다시 짓기, 줄 차례 불변식. 합성 To-be(scripts.synthetic_tobe)로."""
 
 from collections.abc import Iterator
+from dataclasses import dataclass
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,6 +13,7 @@ from app.sop import ingest, recommend
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from app.sop.models import BundleEvent, TobeEdit, TobeLine, TobeNode
+from app.sop.tobe_structure import is_new_path_too_deep, map_promote_blocks
 from app.sop.tobe_tree import parse_node_label, read_head_label
 from scripts.synthetic_tobe import TOBE_SOP_FILE_NAME, TOBE_WI_FILE_NAME, build_tobe_sop, build_tobe_wi
 from tests.access_helpers import add_grant, run_in_session
@@ -207,6 +209,52 @@ def test_the_tree_carries_can_demote_edges_and_no_edit_yet(desk: Desk) -> None:
     wi = desk.nodes(desk.wi)
     assert {line["edge"] for line in desk.lines(wi["ch1/1.1"]["id"])} == {None, "last"}
     assert [line["edge"] for line in desk.lines(wi["ch1"]["id"])] == [None, None]
+
+
+def test_the_lines_carry_can_promote_from_the_promote_check(desk: Desk) -> None:
+    sop, wi = desk.nodes(desk.sop), desk.nodes(desk.wi)
+    # 그 언어에서 섹션의 첫 줄은 새 섹션을 열지 못하고(원래 섹션이 빈다), 그 뒤 줄은 연다
+    second = [line for line in desk.lines(sop["2"]["id"]) if line["lang"] == "ko"]
+    assert (second[0]["can_promote"], second[0]["promote_reason"]) == (False, "first_line")
+    assert {(line["can_promote"], line["promote_reason"]) for line in second[1:]} == {(True, None)}
+    # 아랫마디가 있는 줄 마디(WI A — 아래에 A-1)의 줄은 nested, 단계가 있는 Chapter의 Key Point 줄(섹션 없음)은 section
+    nested = [line for line in desk.lines(wi["ch1/1.1/A"]["id"], "") if line["node_id"] == wi["ch1/1.1/A"]["id"]]
+    assert nested and {(line["can_promote"], line["promote_reason"]) for line in nested} == {(False, "nested")}
+    assert {(line["can_promote"], line["promote_reason"]) for line in desk.lines(wi["ch1"]["id"])} == {(False, "section")}
+
+    # 막힌 줄을 보내면 promote 검사가 같은 까닭으로 거절한다 — 화면은 이 값만 읽는다
+    refused = [
+        desk.post_edit(desk.sop, op="promote", line_ids=[second[0]["id"]], label="2.9"),
+        desk.post_edit(desk.wi, op="promote", line_ids=[nested[0]["id"]], label="1.3"),
+    ]
+    assert [r.json()["detail"]["reason"] for r in refused] == ["first_line", "nested"]
+
+
+@dataclass(frozen=True)
+class _Node:
+    id: int
+    parent_id: int | None
+    is_section: bool
+    level: str
+    order_index: int
+    path: str
+
+
+@dataclass(frozen=True)
+class _Line:
+    id: int
+    node_id: int
+    lang: str
+    order_index: int
+
+
+def test_promote_blocks_read_too_deep_from_the_parent_path() -> None:
+    deep = "x" * 190  # 부모 경로 190자 + "/edit:" + 고침 id 10자리 = 206자 > tobe_nodes.path 200자
+    nodes = {1: _Node(1, None, False, "chapter", 0, deep), 2: _Node(2, 1, True, "step", 1, f"{deep}/s")}
+    lines = [_Line(10, 2, "en", 0), _Line(11, 2, "en", 1)]
+
+    assert map_promote_blocks(nodes, lines) == {10: "first_line", 11: "too_deep"}
+    assert (is_new_path_too_deep(None), is_new_path_too_deep(deep)) == (False, True)
 
 
 # --- ① 경계 옮기기 ---

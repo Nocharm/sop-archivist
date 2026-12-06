@@ -1934,4 +1934,78 @@ export async function run() {
       check("no mapping save was undone or made", (await readMappings(page, bundleId)).rows.length === 0);
     }, { asisFiles: EDIT_FILES });
   });
+  // To-be 구조 바로잡기(사용자 결정 2026-12-06) - 줄 ⋯ → 새 섹션 시작 → 나무에 새 섹션 · "고침" 표시, 매핑을 보낸 섹션을 앞 섹션에 합치기 → 확인 창 →
+  // 칩이 앞 섹션으로, 문서 머리 ⋯의 되돌리기 두 번(둘째는 새 섹션의 매핑을 원래 섹션으로 옮기는 확인)으로 나무가 원래대로
+  await runStep("assign: a To-be line starts a new section, merging it back moves its chip after a confirm, and two undos restore the tree", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId, groups }) => {
+      const readSop = async () => (await json(await callApi(page, "GET", `/bundles/${bundleId}/tobe`))).documents.find((document) => document.doc_no === "SOP-QA-0101");
+      const sop = await readSop();
+      const paths = sop.nodes.map((node) => node.path).join(" ");
+      const scope = sop.nodes.find((node) => node.path === "2");
+      // 칩 끝이 그 섹션 번호인가(칩은 "문서 › … › 번호")
+      const endsAt = (text, label) => { const tail = text.trim(); return tail === label || tail.endsWith(` ${label}`) || tail.endsWith(`›${label}`); };
+      const lines = (await json(await callApi(page, "GET", `/tobe-nodes/${scope.id}/lines`))).lines;
+      const pivot = lines.find((line) => line.text.startsWith("Out of Scope"));
+      check("the Scope section's second line is the Out of Scope line", lines[0]?.text.startsWith("In Scope") && pivot !== undefined, lines.map((line) => line.text).join(" | "));
+      await openAssign(page, bundleId);
+
+      // 섹션 첫 줄은 새 섹션을 열지 못한다(서버가 보낸 글 차례) - 흐린 항목
+      await page.locator(`[data-testid="assign-node-${scope.id}-toggle"]`).click();
+      await page.locator(`[data-testid="assign-tobe-line-${lines[0].id}"]`).hover();
+      await page.locator(`[data-testid="assign-tobe-line-${lines[0].id}-menu"]`).click();
+      check("the first line cannot start a new section", (await page.locator('[data-testid="assign-tobe-edit-promote"]').getAttribute("aria-disabled")) === "true");
+      await page.keyboard.press("Escape");
+
+      await page.locator(`[data-testid="assign-tobe-line-${pivot.id}"]`).hover();
+      await page.locator(`[data-testid="assign-tobe-line-${pivot.id}-menu"]`).click();
+      await page.locator('[data-testid="assign-tobe-edit-promote"]').click();
+      await wait(page, "assign-tobe-label-dialog");
+      await page.locator('[data-testid="assign-tobe-label-input"]').fill("2.9");
+      await page.locator('[data-testid="assign-tobe-label-confirm"]').click();
+      await page.locator('[data-path^="edit:"]').first().waitFor({ timeout: T });
+      const newId = Number((await page.locator('[data-path^="edit:"]').first().getAttribute("data-testid")).replace("assign-node-", ""));
+      check("the new section 2.9 shows in the tree", (await getText(page, `assign-node-${newId}`)).includes("2.9"), await getText(page, `assign-node-${newId}`));
+      check("the new section and the section it came from carry the edited mark", (await page.locator(`[data-testid="assign-node-${newId}-edited"]`).getAttribute("data-op")) === "promote" && (await page.locator(`[data-testid="assign-node-${scope.id}-edited"]`).count()) === 1);
+      check("the server has the promote as the document's last fix", (await readSop()).last_edit?.op === "promote");
+      await takeShot("assign-tobe-promote.png");
+
+      // 7.1을 새 섹션으로 보낸 뒤 그 섹션을 앞 섹션(2)에 합친다 - 매핑이 옮겨지니 확인 창
+      await clickGroup(page, groups["7.1"].id);
+      await clickNode(page, newId);
+      await page.keyboard.press("Enter");
+      await waitChip(page, groups["7.1"].id, "node");
+      const sentText = await readUntil(() => nodeChipText(page, groups["7.1"].id), (text) => endsAt(text, "2.9"));
+      check("the chip reads the new section", endsAt(sentText, "2.9"), sentText);
+      await page.locator(`[data-testid="assign-node-${newId}"] .tree-tx`).hover();
+      await page.locator(`[data-testid="assign-node-${newId}-menu"]`).click();
+      await page.locator('[data-testid="assign-tobe-edit-demote"]').click();
+      await wait(page, "assign-tobe-confirm");
+      const asked = await getText(page, "assign-tobe-confirm-text");
+      check("the confirm says one group moves to the Scope section", asked.includes("1 group(s)") && asked.includes(`section ${scope.label} `), asked);
+      await page.locator('[data-testid="assign-tobe-confirm-confirm"]').click();
+      await page.locator(`[data-testid="assign-node-${newId}"]`).waitFor({ state: "detached", timeout: T });
+      const mergedText = await readUntil(() => nodeChipText(page, groups["7.1"].id), (text) => endsAt(text, scope.label));
+      check("the chip moved to the Scope section", endsAt(mergedText, scope.label), mergedText);
+      const mergedRows = (await readMappings(page, bundleId)).rows;
+      check("the server moved the mapping to the Scope section", mergedRows.length === 1 && mergedRows[0].target_node_id === scope.id, JSON.stringify(mergedRows.map((row) => row.target_node_id)));
+
+      // 되돌리기 하나 - 합치기가 풀려 새 섹션과 그 매핑이 돌아온다
+      await page.locator(`[data-testid="assign-tobe-doc-${sop.id}-menu"]`).click();
+      await page.locator('[data-testid="assign-tobe-edit-undo"]').click();
+      await page.locator(`[data-testid="assign-node-${newId}"]`).waitFor({ timeout: T });
+      const backText = await readUntil(() => nodeChipText(page, groups["7.1"].id), (text) => endsAt(text, "2.9"));
+      check("the first undo brings the section and its chip back", endsAt(backText, "2.9"), backText);
+
+      // 되돌리기 둘 - 새 섹션에 보낸 매핑이 원래 섹션으로 옮겨지니 확인 창, 그 뒤 나무가 처음 모양
+      await page.locator(`[data-testid="assign-tobe-doc-${sop.id}-menu"]`).click();
+      await page.locator('[data-testid="assign-tobe-edit-undo"]').click();
+      await wait(page, "assign-tobe-confirm");
+      await page.locator('[data-testid="assign-tobe-confirm-confirm"]').click();
+      await page.locator(`[data-testid="assign-node-${newId}"]`).waitFor({ state: "detached", timeout: T });
+      const restored = await readSop();
+      check("two undos restore the tree", restored.last_edit === null && restored.nodes.map((node) => node.path).join(" ") === paths && (await page.locator(".asg-node[data-edited]").count()) === 0, restored.nodes.map((node) => node.path).join(" "));
+      const restoredText = await readUntil(() => nodeChipText(page, groups["7.1"].id), (text) => endsAt(text, scope.label));
+      check("the mapping stays on the Scope section", endsAt(restoredText, scope.label), restoredText);
+    });
+  });
 }

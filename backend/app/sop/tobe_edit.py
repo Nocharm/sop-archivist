@@ -41,7 +41,15 @@ from app.sop.membership import lock_bundle
 from app.sop.models import Bundle, Document, Mapping, TobeEdit, TobeLine, TobeNode
 from app.sop.schemas import NO_NUL
 from app.sop.tobe import list_bundle_tobe
-from app.sop.tobe_structure import leaves_section_empty, list_lang_runs, map_node_sections, map_previous_sections
+from app.sop.tobe_structure import (
+    NEW_PATH_SEGMENT,
+    is_new_path_too_deep,
+    leaves_section_empty,
+    list_lang_runs,
+    map_node_sections,
+    map_previous_sections,
+    map_promote_blocks,
+)
 from app.sop.tobe_tree import (
     KIND_HEADING,
     LABEL_MAX_CHARS,
@@ -55,8 +63,6 @@ READY_STATUS = "ready"
 EVENT_EDIT = "tobe.edit"
 EVENT_UNDO = "tobe.undo"
 MAX_MOVE_LINES = 2_000  # 경계 옮기기 한 번이 받는 줄 수 — 섹션 하나의 줄을 통째로 옮길 수 있게
-PATH_MAX = 200  # tobe_nodes.path 길이
-NEW_PATH_SEGMENT = "edit:"  # 새 섹션의 경로 꼬리(`<부모 경로>/edit:<고침 id>`) — 읽은 경로와 겹치지 않는다(화면 · Excel은 경로를 보이지 않는다)
 
 DbId = Annotated[int, Field(ge=1, le=2_147_483_647)]
 Revision = Annotated[int, Field(ge=1)]
@@ -288,16 +294,12 @@ async def _apply_promote(state: _State, body: TobeEditIn) -> None:
     if len(sections) != 1 or None in sections:
         raise_rule(422, "tobe_promote_not_allowed", line_ids=body.line_ids, reason="section")
     section = live[sections.pop()]
-    runs = list_lang_runs(state.lines.values())
-    has_children = {node.parent_id for node in live.values()}
+    # 줄마다의 까닭은 /lines의 can_promote와 같은 함수(tobe_structure.map_promote_blocks) — too_deep은 번호를 읽은 뒤에 본다
+    blocks = map_promote_blocks(live, state.lines.values())
     for line in picked:
-        holder = live[line.node_id]
-        if holder.id != section.id and (holder.parent_id != section.id or holder.id in has_children):
-            raise_rule(422, "tobe_promote_not_allowed", line_ids=[line.id], reason="nested")
-        run = runs[line.lang]
-        at = next(index for index, item in enumerate(run) if item.id == line.id)
-        if at == 0 or section_of.get(run[at - 1].node_id) != section.id:
-            raise_rule(422, "tobe_promote_not_allowed", line_ids=[line.id], reason="first_line")
+        block = blocks.get(line.id)
+        if block in ("nested", "first_line"):
+            raise_rule(422, "tobe_promote_not_allowed", line_ids=[line.id], reason=block)
     primary = picked[0]
     label, parts = _read_promote_label(section, body, primary)
     titles = {"ko": "", "en": ""}
@@ -330,7 +332,7 @@ async def _apply_promote(state: _State, body: TobeEditIn) -> None:
     await _shift_nodes(state, insert_at, 1)
     parent = state.nodes.get(section.parent_id) if section.parent_id is not None else None
     prefix = f"{parent.path}/" if parent is not None else ""
-    if len(f"{prefix}{NEW_PATH_SEGMENT}{2_147_483_647}") > PATH_MAX:
+    if is_new_path_too_deep(parent.path if parent is not None else None):
         raise_rule(422, "tobe_promote_not_allowed", line_ids=body.line_ids, reason="too_deep")
     node = TobeNode(
         document_id=state.document.id, parent_id=section.parent_id, path=f"{prefix}{NEW_PATH_SEGMENT}new", level=section.level,
