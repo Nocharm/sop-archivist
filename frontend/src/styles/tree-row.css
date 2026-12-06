@@ -80,7 +80,7 @@
     color: var(--ink-2);
     text-align: left;
   }
-  button.tree-doc { cursor: pointer; }
+  button.tree-doc, .tree-doc[role="button"] { cursor: pointer; }
   .tree-doc > .tree-no { font: 600 var(--fs-cap) / 18px var(--font-mono); color: var(--ink); }
   .tree-doc-title { min-width: 0; overflow: hidden; font-weight: 600; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
   .tree-doc-right { display: flex; align-items: center; gap: 6px; min-width: 0; }

@@ -311,17 +311,6 @@
 
 - 로컬에서 써 본 사용자 요청: 문단 수준 검색이 칠이 없어 안 되는 것처럼 보임 — haystack은 문단 글까지인데 칠은 머리만이었다. findGroupLineHits(판정) · planShownLines(그릴 줄) 한 곳씩, 열림 상태는 건드리지 않음. To-be 문단 검색은 설계(결정 페이지)로.
 
-@@<<<<<<< /var/folders/yt/cqttp1sn2pd3z0xng52k34cr0000gn/T/tmpujreyycm/2@@
-
-## 2026-12-06 — To-be 구조 고침 스텝 1 서버 (feat/tobe-edit-1-server)
-
-- 잘못 읽힌 To-be 섹션 경계 · 머리를 다시 올리지 않고 고친다(명세 2026-12-06 §1~§4, 사용자 결정 2026-12-06) — `POST /tobe/edits`(move_lines · promote · demote · relabel) · `/tobe/undo`, 0013(`tobe_edits` · `tobe_nodes.retired_edit_id`, 더하기만). 줄 `order_index`는 바꾸지 않고, 합친 섹션은 숨기며 매핑은 앞 섹션으로 confirm(Q1).
-- 숨긴 마디를 모든 독자가 빼도록 `tobe_live.select_live_nodes` 한 곳 + `test_invariants` 소스 검사, 경계 · 앞 섹션 판정은 `tobe_structure` 하나(`/tobe` `can_demote` · `/lines` `edge`). 추천 색인 해시에 마지막 고침 id. 화면은 스텝 2.
-
-@@||||||| /var/folders/yt/cqttp1sn2pd3z0xng52k34cr0000gn/T/tmpujreyycm/1@@
-
-@@=======@@
-
 ## 2026-12-06 — Batch 탭: 글자까지 같은 섹션 하나인 묶음을 한꺼번에
 
 - 사용자 결정 2026-12-06 "섹션 단위로(문단 말고) 글자까지 같은 것 / 오른쪽 새 탭". 판정은 서버 `exact_match.match_exact_sections` 한 곳(머리 줄 뺀 내용 줄의 normalize_identity 이음 = 섹션 제목 뺀 섹션 글, 섹션 하나만 같을 때 후보 · 둘 이상은 애매 수, 해시 맵). 537섹션 최악 묶음 0.30초.
@@ -331,4 +320,12 @@
 
 - 사용자 요청 "완전히 같은 문단구조는 일괄로 + 가벼운 결과보고 대시보드를 우측에" → 확인 "섹션 단위, 글자까지 같은 것", "오른쪽 새 탭". 판정 exact_match.py 하나(머리 줄 빼고 normalize_identity, 섹션 하나일 때만), 보내기는 새 경로 POST /exact-matches/send(묶음 잠금 · 다시 판정 · 한 revision — 기존 저장은 10건씩 나뉘어 되돌리기가 여러 번이라).
 
-@@>>>>>>> /var/folders/yt/cqttp1sn2pd3z0xng52k34cr0000gn/T/tmpujreyycm/3@@
+## 2026-12-06 — To-be 구조 고침 스텝 1 서버 (feat/tobe-edit-1-server)
+
+- 잘못 읽힌 To-be 섹션 경계 · 머리를 다시 올리지 않고 고친다(명세 2026-12-06 §1~§4, 사용자 결정 2026-12-06) — `POST /tobe/edits`(move_lines · promote · demote · relabel) · `/tobe/undo`, 0013(`tobe_edits` · `tobe_nodes.retired_edit_id`, 더하기만). 줄 `order_index`는 바꾸지 않고, 합친 섹션은 숨기며 매핑은 앞 섹션으로 confirm(Q1).
+- 숨긴 마디를 모든 독자가 빼도록 `tobe_live.select_live_nodes` 한 곳 + `test_invariants` 소스 검사, 경계 · 앞 섹션 판정은 `tobe_structure` 하나(`/tobe` `can_demote` · `/lines` `edge`). 추천 색인 해시에 마지막 고침 id. 화면은 스텝 2.
+
+## 2026-12-06 — To-be 구조 고침 스텝 2 화면 (feat/tobe-edit-2-menu)
+
+- To-be Tree의 섹션 · 펼친 글 줄 · 문서 머리 ⋯(오른쪽 클릭도)에 구조 고침(번호 · 제목 · 앞 섹션에 합치기 · 새 섹션 시작 · 앞뒤 섹션으로 · 마지막 고침 되돌리기)과 "고침" 표시 — 사용자 결정 2026-12-06(명세 §5 · §6 스텝 2). 켜짐은 서버 `can_demote` · `edge` · 글 차례만 읽고(`tobe-edit-model` 한 곳, source-rules가 다른 파일의 `.edge` · `.can_demote`를 막음), 매핑이 옮겨지면 확인 창 → confirm으로 다시.
+- 고침은 배정 쓰기 줄에 서고(`tobe_edit` · `tobe_undo`, 판 = 그 문서의 마지막 고침 id, 409 `tobe_document`는 다시 보내지 않음) Ctrl+Z 차례 기억에는 넣지 않는다(문서 머리 되돌리기만). 고친 뒤 /tobe 문서 · /mappings · 추천 · 펼친 글을 다시 받는다.

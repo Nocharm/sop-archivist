@@ -243,6 +243,14 @@ const PATH_RULES: PathRule[] = [
     },
     fix: "call apiFetch (src/lib/api.ts) - a raw fetch skips the identity header and the ApiError shape",
   },
+  {
+    name: "To-be structure verdicts",
+    // 경계(edge) · 합칠 앞 섹션(can_demote)은 서버 tobe_structure가 정해 보낸다(G15) - 화면은 메뉴 모델 한 곳에서만 읽는다
+    pattern: /\.(?:edge|can_demote)\b/,
+    files: /\.tsx?$/,
+    allowed: { "src/lib/tobe-edit-model.ts": "the one place that turns the server's edge · can_demote into menu states" },
+    fix: "read the menu state from lib/tobe-edit-model.ts (readLineMenu · readNodeMenu) - do not decide edges or merges on the screen",
+  },
 ];
 
 describe("one path per concern", () => {
@@ -269,6 +277,7 @@ describe("one path per concern", () => {
       dangerouslySetInnerHTML: "<div dangerouslySetInnerHTML={{ __html: x }} />",
       "native title tooltip": '<span title="Delete">',
       "raw fetch to the API": "const res = await fetch(`/api/bundles/${id}`);",
+      "To-be structure verdicts": 'const canMerge = node.can_demote && line.edge === "first";',
     };
     for (const rule of PATH_RULES) expect(rule.pattern.test(sample[rule.name]), rule.name).toBe(true);
     expect(PATH_RULES[6].pattern.test('<Tooltip title="Delete">')).toBe(false);

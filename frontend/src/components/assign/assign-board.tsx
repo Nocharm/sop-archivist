@@ -32,6 +32,7 @@ import { ProgressStrip } from "@/components/assign/progress-strip";
 import { RightColumn } from "@/components/assign/right-column";
 import type { SourceAction } from "@/components/assign/source-menu";
 import { TobePreviewPane } from "@/components/assign/tobe-preview-pane";
+import { useTobeEdit } from "@/components/assign/tobe-edit-tools";
 import { TobeTree } from "@/components/assign/tobe-tree";
 import { TreeSearchBar } from "@/components/assign/tree-search-bar";
 import { UnchangedBox } from "@/components/assign/unchanged-box";
@@ -44,6 +45,7 @@ import { showToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
 import { isAdvanceLive, readAdvanceDwell, readDwellKey } from "@/lib/advance-motion";
 import type { AsisEditResult } from "@/lib/api-asis-edit";
+import type { TobeEditResult } from "@/lib/api-tobe-edit";
 import { listJustificationPhrases, type MappingOrigin, type MappingWrite, type RecommendCandidate, type SourceRef, type TargetInput } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
 import { countBreaks, findFirstBreakGroup, listPickableLines } from "@/lib/asis-edit-model";
@@ -111,6 +113,7 @@ import { useKeyHandler } from "@/lib/use-key-handler";
 import { useLatestCallback } from "@/lib/use-latest-callback";
 import { useHoverLinks } from "@/lib/use-hover-links";
 import { useTobeLinks } from "@/lib/use-link-lines";
+import { forgetTobePlaces } from "@/lib/use-tobe-places";
 import { useTreeFoldMotion } from "@/lib/use-tree-fold-motion";
 import { useTreeSearch } from "@/lib/use-tree-search";
 import { useLeaveGuard } from "@/lib/leave-guard";
@@ -204,7 +207,7 @@ interface AssignDeskProps {
   applyWrite: (write: MappingWrite) => void;
   readRevision: () => number | null;
   /** As-is 손질이 쓰는 자료 길 - 숨은 줄 보기, 손질 응답 넣기, 문서의 마지막 손질 id */
-  asisEdit: Pick<AssignDataState, "withHidden" | "setWithHidden" | "applyAsisEdit" | "readEditId">;
+  asisEdit: Pick<AssignDataState, "withHidden" | "setWithHidden" | "applyAsisEdit" | "readEditId" | "applyTobeEdit" | "readTobeEditId">;
   /** 주소로 여는 자리(`?group=` · `?doc=`) */
   start: AssignStart;
 }
@@ -265,6 +268,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     readEditId: asisEdit.readEditId,
     readWithHidden: () => asisEdit.withHidden,
     onAsis: (result, command) => handleAsisResult(result, command),
+    readTobeEditId: asisEdit.readTobeEditId,
+    onTobe: (result, command) => handleTobeResult(result, command),
     onWrite(write, command) {
       applyWrite(write);
       if (command.type === "exact_send") setBatchResult(readBatchResult(write));
@@ -275,7 +280,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       await reload();
       showToast(t("assign.reloaded"), "info");
     },
-    async onRefused(error) {
+    async onRefused(error, command) {
+      // 새 섹션 번호를 받지 않았으면 알림 대신 번호 창을 까닭과 함께 다시 연다(줄의 다른 명령은 그대로 이어 간다)
+      if (tobeEdit.handleRefused(error, command)) return;
       showToast(humanizeApiError(error, t), "error");
       // 되돌리기 거절 · 지워진 대상처럼 화면이 낡았을 수 있는 거절(409 · 404)은 다시 읽어 맞춘다. 줄이 이 읽기를 기다린다 -
       // 기다리지 않으면 뒤 명령의 응답을 넣은 다음에 이 읽기(그 저장 앞의 값)가 도착해 방금 보낸 칩을 미배정으로 덮는다
@@ -528,6 +535,16 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
 
   const edit = useAsisEdit({ bundleId, pick, nodeIndex, isBusy: unsettled.length > 0, enqueue, readRevision, reload });
   const handleBreak = useLatestCallback(edit.openBreak);
+  const tobeEdit = useTobeEdit({ nodeIndex, lang: bundle?.output_lang === "ko" ? "ko" : "en", enqueue });
+
+  /** To-be 구조 고침 · 되돌리기의 응답 - 그 문서의 나무를 갈아 끼우고 매핑을 다시 읽은 뒤(줄이 기다린다, 추천은 새 revision으로 다시 묻는다) 확인 창 · 알림을 띄운다 */
+  async function handleTobeResult(result: TobeEditResult, command: AssignCommand) {
+    if (result.applied && result.changed && result.document !== null) {
+      forgetTobePlaces(result.document.id);
+      await asisEdit.applyTobeEdit(result);
+    }
+    tobeEdit.handleResult(result, command);
+  }
 
   /** As-is 손질 · 손질 되돌리기의 응답 - 그 문서를 갈아 끼우고 매핑을 다시 읽은 뒤(줄이 기다린다) 확인 창 · 알림을 띄운다 */
   async function handleAsisResult(result: AsisEditResult, command: AssignCommand) {
@@ -667,7 +684,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     if (hit.id === "assign") {
       // Enter - 키보드로 간 단추(포커스 테두리가 보인다)에서는 그 단추의 것이다. 마우스로 누른 뒤 포커스만 남은 단추에서는 화면의 것이고,
       // 그 단추가 다시 눌리지 않게 포커스를 뗀다
-      const control = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("button, a, [role=combobox]") : null;
+      const control = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("button, a, [role=button], [role=combobox]") : null;
       if (control !== null && hasKeyboardFocus(control)) return;
       control?.blur();
     }
@@ -949,6 +966,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               onToggleNode={handleToggleNode}
               onFoldNode={handleFoldNode}
               onToggleDocument={handleToggleDocument}
+              renderEditItems={canWrite ? tobeEdit.renderMenuItems : undefined}
             />
           </div>
         }
@@ -1060,6 +1078,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         linked={hover.links.sheet}
       />
       {edit.dialogs}
+      {tobeEdit.dialogs}
       {iconsChanged !== null && bundle && (
         <Modal
           title={t("icons.title")}
