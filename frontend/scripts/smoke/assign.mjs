@@ -524,6 +524,49 @@ export async function run() {
     check("the pill clears the filter", (await page.locator('[data-testid="assign-search-filter"]').count()) === 0 && (await page.locator('[data-testid="assign-filter-all"]').getAttribute("aria-pressed")) === "true");
   });
 
+  // 내용 줄 글로 걸린 묶음(사용자 요청 2026-12-06) - 찾는 동안 그 묶음의 걸린 줄만 펼쳐 칠하고, 찾기를 지우면 원래대로. 읽기만 한다
+  await runStep("assign: a word only in a content line opens that group's hit lines and paints them, and clearing the find bar closes them again", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    // 처음 고른 묶음은 저절로 열려 있다 - 그 묶음은 건너뛴다
+    const cursorId = await page.locator(".asg-group[data-cursor]").evaluateAll((rows) => Number(rows[0]?.getAttribute("data-testid")?.replace("assign-group-", "") ?? NaN));
+    const documents = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/asis`))).documents;
+    // 머리 글 줄(보이는 첫 글 줄) 밖의 내용 줄에만 있는 낱말 - 묶음 번호 · 머리 글에는 없다. 그 줄이 든 첫 묶음(차례가 앞이라 늘 그려진다)
+    let picked = null;
+    for (const group of documents.flatMap((document) => document.groups)) {
+      if (picked !== null || group.id === cursorId) continue;
+      const head = `${group.key} ${group.heading_text}`.toLowerCase();
+      const textLines = group.lines.filter((line) => line.hidden !== true && line.text.trim() !== "");
+      for (const line of textLines.slice(1)) {
+        if (line.is_content === false || line.icon_tokens.length > 0) continue;
+        const word = (line.text.match(/[A-Za-z]{6,}/g) ?? []).find((candidate) => !head.includes(candidate.toLowerCase()));
+        if (word !== undefined) {
+          picked = { groupId: group.id, lineId: line.id, word };
+          break;
+        }
+      }
+    }
+    check("the seed has a group with a word only in a content line", picked !== null);
+    if (picked === null) return;
+    const block = page.locator(`[data-testid="assign-group-${picked.groupId}-lines"]`);
+    check("the group's lines are closed before the search", (await block.count()) === 0, JSON.stringify(picked));
+
+    await page.keyboard.press("/");
+    const input = page.locator('[data-testid="assign-tree-search"]');
+    await page.keyboard.type(picked.word);
+    await block.and(page.locator("[data-search-lines]")).waitFor({ timeout: T });
+    check("while searching, the group opens to only its hit lines", await block.isVisible(), JSON.stringify(picked));
+    const hitLine = page.locator(`[data-testid="assign-line-${picked.lineId}"]`);
+    check(
+      "the hit line is painted strongly as Exact",
+      (await hitLine.getAttribute("data-search-hit")) === "exact" && (await hitLine.locator('mark.tree-mark[data-kind="exact"]').count()) >= 1,
+      JSON.stringify({ ...picked, hit: await hitLine.getAttribute("data-search-hit") }),
+    );
+
+    await input.fill("");
+    await block.waitFor({ state: "detached", timeout: T });
+    check("clearing the find bar puts the group's lines back as they were (closed)", (await block.count()) === 0);
+  });
+
   // F로 고른 줄 글을 찾기에(P7, 사용자 요청 2026-12-05) - 읽기만 한다. 맞는 것 없는 문서는 이름 줄만(data-empty)
   await runStep("assign: F puts the selected row's text into the find bar, and a document with no match shrinks to its name", {}, async ({ page }) => {
     await openAssign(page, enBundleId);

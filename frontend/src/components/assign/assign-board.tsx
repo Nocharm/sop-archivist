@@ -67,6 +67,7 @@ import {
   countStateFilters,
   extendPick,
   findNextUnassigned,
+  findGroupLineHits,
   readFindLineSeed,
   readFindRowSeed,
   getSourceKey,
@@ -632,8 +633,15 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   function stepSearch(direction: 1 | -1) {
     const hit = search.step(direction);
     if (hit === null) return;
-    if (hit.tree === "asis") moveTo(hit.id);
-    else handleShowNode(hit.id);
+    if (hit.tree === "tobe") {
+      handleShowNode(hit.id);
+      return;
+    }
+    moveTo(hit.id);
+    // 줄 글로 걸린 묶음이면 첫 걸린 줄이 보이게 굴린다(사용자 요청 2026-12-06) - 걸린 줄은 묶음 줄 바로 아래에 펼쳐져 있다(lines-open planShownLines)
+    const group = entryById.get(hit.id)?.group;
+    const lineId = group === undefined || search.asisQuery === null ? undefined : findGroupLineHits(group, search.asisQuery).revealed[0];
+    if (lineId !== undefined) setScrollTo({ selector: `[data-testid="assign-line-${lineId}"]`, block: "nearest" });
   }
 
   const handleOpenAsisGap = useLatestCallback((firstId: number) => search.openGap("asis", firstId));

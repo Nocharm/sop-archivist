@@ -30,6 +30,7 @@ import {
   buildDocumentChip,
   buildGroupChips,
   buildLineChip,
+  findGroupLineHits,
   readLineTargets,
   type ClickMods,
   type GroupEntry,
@@ -40,7 +41,7 @@ import {
 } from "@/lib/assign-model";
 import { formatNodePaths } from "@/lib/hover-links";
 import { useI18n } from "@/lib/i18n";
-import { readLineLimit } from "@/lib/lines-open";
+import { planShownLines, readLineLimit } from "@/lib/lines-open";
 import { listSentNodeIds } from "@/lib/link-lines";
 import type { AsisTreePlan, FilterTone } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
@@ -421,8 +422,12 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
   const subject: EditSubject = { kind: "group", document, group };
   const nBreaks = group.breaks?.length ?? 0;
   const marks = search === null || matchKind === null ? null : markSearchFields([group.key, group.heading_text], search, matchKind);
-  const lineRows = isOpen ? listLineRows(group.lines, document.tables) : [];
-  const shownRows = lineLimit === null ? lineRows : lineRows.slice(0, lineLimit);
+  // 줄 글로 걸렸으면 찾는 동안 걸린 줄을 펼쳐 칠한다(사용자 요청 2026-12-06) - 판정은 assign-model findGroupLineHits, 그릴 줄은 lines-open planShownLines
+  const lineHits = search === null || matchKind === null ? null : findGroupLineHits(group, search);
+  const lineRows = isOpen || (lineHits?.revealed.length ?? 0) > 0 ? listLineRows(group.lines, document.tables) : [];
+  const shown = planShownLines(lineRows, (row) => (row.type === "line" ? row.line.id : null), { isOpen, lineLimit, revealed: lineHits?.revealed ?? NO_LINES });
+  // 걸린 줄이 있는 묶음을 펼쳐 보면 걸리지 않은 내용 줄은 거름 보기 톤(흐리게)
+  const lineSearch = lineHits === null || lineHits.hits.size === 0 || search === null ? null : { query: search, hits: lineHits.hits };
   return (
     <>
       <TreeRow
@@ -518,13 +523,13 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
           )
         }
       />
-      {isOpen && (
-        <div className="asg-lines" style={{ "--d": depth } as CSSProperties} data-tree-block data-testid={`assign-group-${group.id}-lines`}>
-          {shownRows.map((row) =>
+      {(isOpen || shown.isHitView) && (
+        <div className="asg-lines" style={{ "--d": depth } as CSSProperties} data-tree-block data-search-lines={shown.isHitView ? "" : undefined} data-testid={`assign-group-${group.id}-lines`}>
+          {shown.rows.map((row) =>
             row.type === "table" ? (
               <TableHeadRow key={`t${row.table.index}`} table={row.table} subject={{ kind: "table", document, table: row.table }} canEdit={canEdit} t={t} onMenu={onMenu} />
             ) : row.line.hidden === true ? (
-              <HiddenLineRow key={row.line.id} line={row.line} subject={{ kind: "line", document, group, line: row.line }} canEdit={canEdit} t={t} onMenu={onMenu} />
+              <HiddenLineRow key={row.line.id} line={row.line} subject={{ kind: "line", document, group, line: row.line }} search={lineSearch} canEdit={canEdit} t={t} onMenu={onMenu} />
             ) : (
               <LineRow
                 key={row.line.id}
@@ -535,6 +540,7 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
                 chip={row.line.is_content === false ? null : buildLineChip(state, row.line.id, linePending.get(`line:${row.line.id}`), nodeIndex)}
                 nodeHover={buildNodeHover(listNodeIds(readLineTargets(state, row.line.id)), linePending.get(`line:${row.line.id}`), nodeIndex, t)}
                 isSelected={pickedLines.includes(row.line.id)}
+                search={lineSearch}
                 canWrite={canWrite}
                 t={t}
                 onLineClick={onLineClick}
@@ -542,7 +548,7 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
               />
             ),
           )}
-          {shownRows.length < lineRows.length && <TreeLinesMore count={lineRows.length - shownRows.length} testId={`assign-group-${group.id}-lines-more`} onOpen={() => onShowAllLines(group.id)} />}
+          {shown.more > 0 && <TreeLinesMore count={shown.more} testId={`assign-group-${group.id}-lines-more`} onOpen={() => onShowAllLines(group.id)} />}
         </div>
       )}
     </>
@@ -587,12 +593,13 @@ function TableHeadRow({ table, subject, canEdit, t, onMenu }: { table: AsisTable
 }
 
 /** 숨은 줄(다른 언어 · 잡음) - 흐리게 보이고 고르지 않는다. 메뉴로 언어 · 잡음을 고친다 */
-function HiddenLineRow({ line, subject, canEdit, t, onMenu }: { line: AsisLine; subject: EditSubject; canEdit: boolean; t: TFunc; onMenu: (menu: OpenMenu) => void }) {
+function HiddenLineRow({ line, subject, search = null, canEdit, t, onMenu }: { line: AsisLine; subject: EditSubject; search?: LineSearch; canEdit: boolean; t: TFunc; onMenu: (menu: OpenMenu) => void }) {
   return (
     <div
       className="asg-line"
       data-dim
       data-hidden=""
+      data-search-hit={search?.hits.get(line.id)}
       data-testid={`assign-line-${line.id}`}
       data-kind={line.kind}
       onContextMenu={(event) => {
@@ -604,7 +611,7 @@ function HiddenLineRow({ line, subject, canEdit, t, onMenu }: { line: AsisLine; 
     >
       <span className="asg-line-text">
         <span className="asg-line-tag">{t(line.is_noise === true ? "assign.edit.tag.noise" : `assign.edit.tag.${line.lang}`)}</span>
-        {line.text || t("assign.asis.kind.blank")}
+        {renderLineText(line, search, line.text || t("assign.asis.kind.blank"))}
       </span>
       {canEdit && (
         <button
@@ -622,6 +629,16 @@ function HiddenLineRow({ line, subject, canEdit, t, onMenu }: { line: AsisLine; 
       )}
     </div>
   );
+}
+
+/** 펼친 묶음의 줄 찾기 - 걸린 줄과 그 줄의 종류(assign-model findGroupLineHits). 걸린 줄이 없거나 찾지 않으면 null */
+type LineSearch = { query: SearchQuery; hits: ReadonlyMap<number, MatchKind> } | null;
+
+/** 줄 글 - 찾기에 걸린 줄이면 그 줄의 종류로 칠한다(Exact 진하게 · In order 옅게 - tree-search markSearchFields). 아이콘이 든 줄은 글을 나눠 그리니 칠 없이 둔다(줄의 data-search-hit는 단다) */
+function renderLineText(line: AsisLine, search: LineSearch, plain: ReactNode): ReactNode {
+  const kind = search?.hits.get(line.id);
+  if (search === null || kind === undefined || line.text === "" || line.icon_tokens.length > 0) return plain;
+  return <TreeMarks pieces={markSearchFields([line.text], search.query, kind)[0]} />;
 }
 
 /** 사람이 정한 묶음 열쇠의 꼬리표 - 여기서 시작(▸ 4.3) · 시작 아님 · 옮김(→ Appendix 1) */
@@ -644,20 +661,23 @@ interface LineRowProps {
   /** 줄 칩의 보낸 곳 짚기와 경로(hv3) */
   nodeHover: NodeHover | undefined;
   isSelected: boolean;
+  /** 펼친 묶음의 줄 찾기 - 걸린 줄은 칠하고 data-search-hit, 걸리지 않은 내용 줄은 data-search-miss(흐리게) */
+  search: LineSearch;
   canWrite: boolean;
   t: TFunc;
   onLineClick: (groupId: number, lineId: number, mods: ClickMods) => void;
   onMenu: (menu: OpenMenu) => void;
 }
 
-function LineRow({ line, documentId, groupId, subject, chip, nodeHover, isSelected, canWrite, t, onLineClick, onMenu }: LineRowProps) {
+function LineRow({ line, documentId, groupId, subject, chip, nodeHover, isSelected, search, canWrite, t, onLineClick, onMenu }: LineRowProps) {
+  const hit = search?.hits.get(line.id);
   // 내용 줄이 아닌 줄(그림 · 캡션 · 글 없는 줄)은 서버가 표시해 보낸다 - 흐리게 그 자리에 보이고 고르지 않는다
   if (line.is_content === false) {
     return (
-      <div className="asg-line" data-dim data-testid={`assign-line-${line.id}`} data-kind={line.kind}>
+      <div className="asg-line" data-dim data-search-hit={hit} data-testid={`assign-line-${line.id}`} data-kind={line.kind}>
         <span className="asg-line-text">
           {line.kind === "figure" && <ImageIcon size={13} strokeWidth={1.5} className="mr-1 inline-block align-[-2px]" aria-hidden />}
-          {line.text || t(`assign.asis.kind.${line.kind === "figure" ? "figure" : "blank"}`)}
+          {renderLineText(line, search, line.text || t(`assign.asis.kind.${line.kind === "figure" ? "figure" : "blank"}`))}
         </span>
       </div>
     );
@@ -670,6 +690,8 @@ function LineRow({ line, documentId, groupId, subject, chip, nodeHover, isSelect
       aria-selected={isSelected}
       data-testid={`assign-line-${line.id}`}
       data-selected={isSelected ? "" : undefined}
+      data-search-hit={hit}
+      data-search-miss={search !== null && hit === undefined ? "" : undefined}
       onMouseDown={preventModifierSelect}
       onClick={(event) => onLineClick(groupId, line.id, readMods(event))}
       onContextMenu={(event) => {
@@ -682,7 +704,7 @@ function LineRow({ line, documentId, groupId, subject, chip, nodeHover, isSelect
     >
       <span className="asg-line-text">
         <KeyTag line={line} t={t} />
-        <IconText text={line.text} tokens={line.icon_tokens} documentId={documentId} />
+        {renderLineText(line, search, <IconText text={line.text} tokens={line.icon_tokens} documentId={documentId} />)}
       </span>
       {chip && <StatusChip chip={chip} testId={`assign-line-${line.id}-chip`} t={t} nodeHover={nodeHover} isCompact />}
     </div>

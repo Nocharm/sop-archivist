@@ -1,6 +1,7 @@
 // Tree 줄 내용(As-is 묶음의 줄 글 · To-be 섹션의 글)을 여는 규칙(P3 - 고르면 끝까지 드릴인, 아코디언) - 두 Tree가 같은 것을 쓴다.
 // 고르면 그 줄의 내용이 저절로 열리고(Tree마다 하나만 - 다음 줄을 고르면 앞서 저절로 연 것은 닫힌다), 사람이 → · 점으로 연 것은 남는다.
 // ←로 닫은 줄은 다시 고를 때까지 저절로 열지 않는다(고를 때만 저절로 연다). 닫히는 움직임 동안은 closing으로 남겨 그린다(lib/use-tree-fold-motion.ts).
+// 찾는 동안 줄 글로 걸린 줄은 걸린 내용 줄만 보인다(planShownLines) - 여는 상태는 바꾸지 않고 그릴 때만 고르니 찾기를 지우면 원래대로다.
 
 /** 저절로 연 내용에 그리는 줄 수 - Send 탭 묶음 글 상자(pick-panel QUOTE_LINES)와 같은 수. 나머지는 "+ n more"(→로 모두) */
 export const AUTO_OPEN_LINES = 20;
@@ -54,4 +55,30 @@ export function readLineLimit(manual: ReadonlySet<number>, id: number): number |
 export function listOpenLines(state: LinesOpen): ReadonlySet<number> {
   const extra = [state.auto, state.closing].filter((id): id is number => id !== null && !state.manual.has(id));
   return extra.length === 0 ? state.manual : new Set([...state.manual, ...extra]);
+}
+
+export interface ShownLines<R> {
+  rows: readonly R[];
+  /** 그리지 않은 줄 수 - "+ n more"(누르면 사람이 연 것이 되어 모두) */
+  more: number;
+  /** 찾기에 걸린 내용 줄만 그렸다 */
+  isHitView: boolean;
+}
+
+/**
+ * 그릴 내용 줄(사용자 요청 2026-12-06) - revealed(찾기에 걸려 펼쳐 보일 줄 id, assign-model findGroupLineHits)가 있으면 닫혀 있거나 저절로 연 줄에서도 그 줄만 그린다
+ * (많은 묶음이 걸려도 화면이 길어지지 않게 - 나머지는 "+ n more" 한 줄). 사람이 연 줄은 모두, 그 밖에는 열려 있을 때 앞 lineLimit 줄
+ */
+export function planShownLines<R>(rows: readonly R[], readLineId: (row: R) => number | null, view: { isOpen: boolean; lineLimit: number | null; revealed: readonly number[] }): ShownLines<R> {
+  if (view.revealed.length > 0 && (!view.isOpen || view.lineLimit !== null)) {
+    const revealed = new Set(view.revealed);
+    const shown = rows.filter((row) => {
+      const id = readLineId(row);
+      return id !== null && revealed.has(id);
+    });
+    return { rows: shown, more: rows.length - shown.length, isHitView: true };
+  }
+  if (!view.isOpen) return { rows: [], more: 0, isHitView: false };
+  const shown = view.lineLimit === null ? rows : rows.slice(0, view.lineLimit);
+  return { rows: shown, more: rows.length - shown.length, isHitView: false };
 }

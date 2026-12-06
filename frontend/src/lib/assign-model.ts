@@ -28,7 +28,7 @@ import type {
   UnchangedOverride,
 } from "./api-assign";
 import type { IconToken } from "./api-icons";
-import { buildSearchHaystack, clipSearchSeed, findSearchHits, matchSearch, parseSearchQuery, pickSearchSeed, type MatchKind, type SearchQuery } from "./tree-search";
+import { buildSearchHaystack, clipSearchSeed, findSearchHits, matchSearch, normalizeSearchText, parseSearchQuery, pickSearchSeed, type MatchKind, type SearchQuery } from "./tree-search";
 import { isEmptyFilterDocument, planFilterView, type FilterTone } from "./tree-model";
 import type { ScrollTarget } from "./use-scroll-into-view";
 
@@ -114,6 +114,40 @@ function readGroupHaystack(group: AsisGroup): string {
 /** 찾는 글이 묶음의 열쇠 · 머리 글 · 줄 글에 맞는 종류(Exact · In order - lib/tree-search.ts) */
 export function findGroupMatch(group: AsisGroup, query: SearchQuery): MatchKind | null {
   return matchSearch(readGroupHaystack(group), query);
+}
+
+/** 묶음 안 줄마다의 찾기 판정(사용자 요청 2026-12-06 - 줄 글로 걸린 묶음은 왜 걸렸는지 보이게) */
+export interface GroupLineHits {
+  /** 그 줄 글 하나에 맞은 줄과 그 줄의 종류 - 줄 차례. 보이는 줄은 모두 이 종류로 칠한다(머리 글 줄도) */
+  hits: ReadonlyMap<number, MatchKind>;
+  /** 찾는 동안 내용을 펼쳐 보일 걸린 줄 - 번호 · 머리 글이 이미 맞았으면 머리 글 줄(보이는 첫 글 줄 - 서버 build_heading_text가 머리 글을 뽑는 줄)은 뺀다(위 줄을 되풀이할 뿐이다) */
+  revealed: readonly number[];
+}
+
+const NO_LINE_HITS: GroupLineHits = { hits: new Map(), revealed: [] };
+// 묶음 · 찾기마다 한 번 - 같은 찾는 글(useTreeSearch의 같은 query 객체)로 다시 그릴 때 줄을 다시 보지 않는다. 묶음을 다시 읽으면 새 객체라 새로 본다
+const GROUP_LINE_HITS = new WeakMap<AsisGroup, { query: SearchQuery; found: GroupLineHits }>();
+
+/**
+ * 묶음 안 어느 줄이 찾는 글에 맞나 - 줄 글 하나씩 matchSearch(Exact 먼저, 낱말이 둘 이상이면 In order). 줄을 넘어서야 맞는 묶음(묶음만 In order)은 걸린 줄이 없다.
+ * 맞는 묶음(findGroupMatch)의 그려진 줄에만 부른다 - 수천 묶음 가운데 걸린 묶음만 줄을 본다
+ */
+export function findGroupLineHits(group: AsisGroup, query: SearchQuery): GroupLineHits {
+  const cached = GROUP_LINE_HITS.get(group);
+  if (cached !== undefined && cached.query === query) return cached.found;
+  const hits = new Map<number, MatchKind>();
+  for (const line of group.lines) {
+    const kind = line.text === "" ? null : matchSearch(normalizeSearchText(line.text), query);
+    if (kind !== null) hits.set(line.id, kind);
+  }
+  let found = NO_LINE_HITS;
+  if (hits.size > 0) {
+    const headLine = group.lines.find((line) => line.hidden !== true && line.text.trim() !== "");
+    const isHeadMatched = matchSearch(buildSearchHaystack([group.key, group.heading_text]), query) !== null;
+    found = { hits, revealed: [...hits.keys()].filter((id) => !(isHeadMatched && id === headLine?.id)) };
+  }
+  GROUP_LINE_HITS.set(group, { query, found });
+  return found;
 }
 
 /** 거름 보기의 맞는 묶음 - 띠의 상태 거름과 찾기를 함께 지난 것. 거르지 않으면 matches는 null이고 차례는 모두 */
