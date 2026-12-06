@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { AUTO_OPEN_LINES, NO_LINES_OPEN, closeLinesByPerson, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, readLineLimit, settleClosing } from "./lines-open";
+import { AUTO_OPEN_LINES, NO_LINES_OPEN, closeLinesByPerson, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, planShownLines, readLineLimit, settleClosing } from "./lines-open";
 
 describe("pickAutoOpen", () => {
   it("opens the picked row's content by itself", () => {
@@ -73,5 +73,34 @@ describe("listOpenLines", () => {
     const opened = openLinesByPerson(NO_LINES_OPEN, 3);
 
     expect(listOpenLines(opened)).toBe(opened.manual);
+  });
+});
+
+describe("planShownLines", () => {
+  const rows = ["t0", 1, 2, 3, 4, 5].map((id) => (typeof id === "number" ? { type: "line" as const, id } : { type: "table" as const, id: -1 }));
+  const readId = (row: (typeof rows)[number]) => (row.type === "line" ? row.id : null);
+
+  it("draws nothing for a closed row with no search hit, and the first lines for an auto-opened row", () => {
+    expect(planShownLines(rows, readId, { isOpen: false, lineLimit: 2, revealed: [] })).toEqual({ rows: [], more: 0, isHitView: false });
+    expect(planShownLines(rows, readId, { isOpen: true, lineLimit: 2, revealed: [] })).toEqual({ rows: rows.slice(0, 2), more: 4, isHitView: false });
+  });
+
+  it("shows only the hit lines of a closed row while searching - the rest is one + n more row", () => {
+    const plan = planShownLines(rows, readId, { isOpen: false, lineLimit: 2, revealed: [4, 2] });
+
+    expect(plan.rows.map(readId)).toEqual([2, 4]);
+    expect(plan.more).toBe(4);
+    expect(plan.isHitView).toBe(true);
+  });
+
+  it("shows the hit lines in place of the first lines of an auto-opened row, so a hit past the limit is not cut", () => {
+    const plan = planShownLines(rows, readId, { isOpen: true, lineLimit: 2, revealed: [5] });
+
+    expect(plan.rows.map(readId)).toEqual([5]);
+    expect(plan.isHitView).toBe(true);
+  });
+
+  it("keeps every line of a row the person opened", () => {
+    expect(planShownLines(rows, readId, { isOpen: true, lineLimit: null, revealed: [5] })).toEqual({ rows, more: 0, isHitView: false });
   });
 });

@@ -100,7 +100,7 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 | P14 | `feat/assign-advance-motion` | 끝 | `a2b25e5c` · v2.0.55 | vitest 1138(3회 연속) · lint · tsc · build OK · 스모크 assign: 313/313 + 가짜 AI assign:ai 17/17(BASE_URL 3787) | 가정: 머무는 동안 숫자 · Ctrl+Enter · D · N도 버림 · 머무는 동안 To-be 섹션을 누르면 바로 넘어가 다음 묶음의 고른 섹션 · 단추로 보내거나 줄을 보내면 머물지 않음 |
 | P15 | `fix/picked-line-while-ai` | 끝 | 6cf88e3b · v2.0.56 | vitest 1138 · lint · tsc · build OK · 스모크 assign: 313/313(BASE_URL 3787), Claude 중계로 기다리는 동안 선 6ms 확인 | 가정: 기다리는 동안 선은 옅은(.6) 테마색 실선, 풀리면 흐름 · 스모크 단계는 넣지 않음(단위 시험만) |
 | P16 | `fix/enter-picked-while-ai` | 끝 | `8a61756c` · v2.0.57 | vitest 1139 · lint · tsc · build OK · 스모크 assign: 314/314 + 가짜 AI assign:ai 21/21(BASE_URL 3787) | 가정: 고른 섹션 없이 Enter는 말없이 쉼(섹션 고르라는 안내 없음) |
-| P17 | `fix/asis-line-search-mark` | 진행 | | | |
+| P17 | `fix/asis-line-search-mark` | 끝 | `f164e1d1` · v2.0.58 | vitest 1150 · lint · tsc · build OK · 스모크 assign: 320/320(BASE_URL 3787), 복잡 묶음 1728 라이트 확인 | 가정: 머리가 걸린 묶음의 머리 글 줄은 따로 펼치지 않음 · 줄을 넘어야 맞는 In order는 꼬리표만 |
 
 ## 이어 가기
 

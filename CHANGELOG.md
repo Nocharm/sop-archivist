@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.0.58 — 2026-12-06: Assign: when the find bar matches text inside a group's content lines, the As-is Tree opens just the matching lines and paints them (the rest folds into "+ n more"); stepping to such a group scrolls to its first hit, and clearing the bar puts the groups back as they were — As-is 찾기는 걸린 문단을 펼쳐 칠함 (사용자 요청 2026-12-06)
 - v2.0.57 — 2026-12-06: Assign: while the AI rank is still coming, Enter (and Assign / Also to…) sends a section you picked in the To-be Tree right away, its line flowing as usual; with no picked section Enter and 1/2/3 still wait for the rank — 고른 섹션이면 기다리는 동안에도 Enter (사용자 승인 2026-12-06)
 - v2.0.56 — 2026-12-06: Assign: while the AI rank is still coming (Enter waits), a section picked in the To-be Tree shows its line at once as a still, lighter accent line, which starts to flow once Enter is free — AI 순위를 기다려도 고른 섹션의 선은 바로 (사용자 요청 2026-12-06)
 - v2.0.55 — 2026-12-06: Assign: a key send (Enter, 1/2/3) marks the sent group (✓, an accent bar filling under the row, the saved card and line rising) for about 0.4 s, then glides to the next unassigned group (smooth scroll when near, the Send tab sliding in); J/K or a click during the pause goes where you say, a second Enter only hurries the move; reduced motion keeps a short pause without movement — Enter 뒤 확정 표시 · 부드러운 넘어가기 (사용자 요청 2026-12-06)

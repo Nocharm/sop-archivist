@@ -30,6 +30,7 @@ import {
   diffWords,
   extendPick,
   findAsisMatches,
+  findGroupLineHits,
   filterPhrases,
   findNextUnassigned,
   formatNodeLabel,
@@ -191,6 +192,56 @@ describe("pick", () => {
     expect(keepVisiblePick(pick, [102, 103]).groups).toEqual([102, 103]);
     expect(keepVisiblePick(pick, [101, 103])).toEqual(EMPTY_PICK);
     expect(keepVisiblePick(pick, ORDER)).toBe(pick);
+  });
+});
+
+describe("findGroupLineHits", () => {
+  const group = (lines: ReturnType<typeof line>[], heading_text = "Zero the balance", key = "7.4.2") => ({ id: 900, key, heading_text, n_content_lines: lines.length, lines });
+  const query = (text: string) => parseSearchQuery(text)!;
+
+  it("finds the content line a group matched by, with its own kind", () => {
+    const found = findGroupLineHits(DOCS[0].groups[1], query("stable"));
+
+    expect([...found.hits]).toEqual([[1003, "exact"]]);
+    expect(found.revealed).toEqual([1003]);
+  });
+
+  it("gives each line its own kind - words in order on a line are In order even when the group is Exact", () => {
+    const found = findGroupLineHits(group([line(1, "7.4.2 Zero the balance."), line(2, "Wait for the reading to stay stable."), line(3, "Wait stable")]), query("wait stable"));
+
+    expect([...found.hits]).toEqual([[2, "order"], [3, "exact"]]);
+  });
+
+  it("does not reveal the head line when the number or title already matched - it only repeats the row above", () => {
+    const found = findGroupLineHits(group([line(1, "7.4.2 Zero the balance."), line(2, "Zero it again after cleaning.")]), query("zero"));
+
+    expect([...found.hits.keys()]).toEqual([1, 2]); // both lines are painted when shown
+    expect(found.revealed).toEqual([2]);
+  });
+
+  it("reveals the head line when the title did not match (the hit sits past the clipped title)", () => {
+    const found = findGroupLineHits(group([line(1, "7.4.2 Zero the balance and then the tare weight.")], "Zero the balance"), query("tare weight"));
+
+    expect(found.revealed).toEqual([1]);
+  });
+
+  it("finds no line when the group matched only across lines", () => {
+    const shown = group([line(1, "7.4.2 Zero the balance."), line(2, "Wait until stable.")]);
+
+    expect(findAsisMatches([{ group: shown, document: DOCS[0] }], new Map(), "all", query("balance wait")).hits.get(900)).toBe("order");
+    expect(findGroupLineHits(shown, query("balance wait")).hits.size).toBe(0);
+  });
+
+  it("skips hidden and blank lines when it picks the head line", () => {
+    const found = findGroupLineHits(group([line(1, "", { is_content: false }), line(2, "Nullstellen", { hidden: true }), line(3, "7.4.2 Zero the balance.")]), query("zero"));
+
+    expect(found.revealed).toEqual([]);
+  });
+
+  it("keeps one answer per group and query - typing does not judge the same lines again", () => {
+    const asked = query("stable");
+
+    expect(findGroupLineHits(DOCS[0].groups[1], asked)).toBe(findGroupLineHits(DOCS[0].groups[1], asked));
   });
 });
 
