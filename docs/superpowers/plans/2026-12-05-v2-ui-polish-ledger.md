@@ -100,6 +100,9 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 ### P25 `fix/tobe-reveal-center` (사용자 요청 2026-12-06)
 - 추천 카드 · 1/2/3 · ↑↓ · Batch 줄로 To-be 섹션을 펼칠 때 머리를 판 높이 40%에 두어 펼친 내용이 가운데~아래에 보이게(link-lines.planRevealScroll, 이미 15~45%면 굴리지 않음).
 
+### P26 `fix/change-summary-ellipsis` (사용자 요청 2026-12-06)
+- Change summary의 같은 글은 바뀐 곳 앞뒤 두 낱말(띄어 쓴 덩어리)만 남기고 나머지는 "…" 하나로(change_summary.shorten_segments — Excel · 미리보기 같은 조각).
+
 ## 2. 차례
 
 ① P1(sonnet) ‖ P4(opus) ‖ P7(sonnet) → ② P3(opus) ‖ P6(opus) → ③ P2+P5(opus) → 마지막 검증(새 워크트리, FULL 스모크 + 감사 넷, 로컬 복잡 묶음 + Claude 중계로 화면 확인).
@@ -133,6 +136,7 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 | P23 | `feat/find-similar` | 끝 | `7424ad10` · v2.0.64 | vitest 1199 · lint · tsc · build OK · 스모크 assign: 378/378 · 시연 묶음에서 "에탄올 70%로 문지른다" → As-is 1004 3.5 Similar 화면 확인 | 가정: 한국어 2어절 ≈ 영어 3낱말 · Similar 칠은 In order보다 옅고 ≈가 주 신호 |
 | P24 | `feat/justification` | 끝 | `3547a4e4` · v2.0.65 | pytest 1974 · vitest 1224 · lint · tsc · build OK · 스모크 assign:,export: 421/421 · 큰 경우(1,500줄 섹션 300구간) 0.45초 · 346KB | 가정: Info · 남은 일 수는 Excel 행 단위 · 차례 쌍 하한은 Change summary에만 · Compare 색 토큰이 없어 Excel과 같은 #D93025 · #188038 |
 | P25 | `fix/tobe-reveal-center` | 끝 | `daffc5b1` · v2.0.66 | vitest 1231 · lint · tsc · build OK · 스모크 assign: 389/389 · 화면: 카드 2 → 머리 42% · 내용 줄 다 보임 | 가정: "가운데 조금 아래" = 머리 40% · 즉시 굴림(부드럽게 아님) |
+| P26 | `fix/change-summary-ellipsis` | 끝 | `11f8fceb` · v2.0.67 | pytest 1981 + scale 따로 통과 · ruff · vitest 1231 · build OK · 스모크 export: 50/50 | 가정: 낱말 = 띄어 쓴 덩어리 · 생략 구간의 줄바꿈은 … 하나로 |
 
 ## 이어 가기
 

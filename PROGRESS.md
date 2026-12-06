@@ -285,3 +285,11 @@
 ## 2026-12-06 — P25 추천으로 펼친 섹션을 판 가운데쯤에 (v2 UI 다듬기 후속)
 
 - 사용자: 추천을 눌러도 화면 끝에 겨우 걸려 아코디언 내용이 안 보임 → 머리를 판 40%에(planRevealScroll 하나, 굴림은 use-scroll-into-view의 block "reveal" — 새 effect 없음, 받아 온 내용 · 펼침 뒤 다시 맞추고 사람 조작 · 3초에 멈춤).
+
+## 2026-12-06 — Change summary 앞뒤 두 낱말 (fix/change-summary-ellipsis)
+
+- 사용자: 바뀌지 않은 글을 다 쓰지 말고 바뀐 곳 앞뒤 2낱말만, 나머지는 "…". `change_summary.shorten_segments` 하나가 같음 조각만 줄여 Excel · 미리보기 · 칸 글이 같은 결과(새 조각 갈래 없음). 낱말은 띄어 쓴 덩어리로 셈 — 낱말 차이 토큰은 마침표 하나도 낱말이라 `Wear gloves.`가 `Wear gloves…`가 되어서.
+
+## 2026-12-06 — P26 Change summary 앞뒤 두 낱말 (v2 UI 다듬기 후속)
+
+- 사용자: 바뀌지 않은 글은 다 쓰지 말고 앞뒤 2개 정도만, 나머지는 …. 판정은 change_summary.shorten_segments 한 곳, 생략 표지는 같음 조각 안의 "…"(계약 그대로). 낱말은 띄어 쓴 덩어리로 셈(마침표가 낱말로 세지지 않게).
