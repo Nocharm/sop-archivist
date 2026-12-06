@@ -56,6 +56,7 @@ from app.sop.models import (
 from app.sop.numbering import NUMBER_PAIR, build_number_columns
 from app.sop.schemas import NO_NUL
 from app.sop.segment import build_unit_text, detect_language
+from app.sop.tobe_live import select_live_nodes
 
 READY_STATUS = "ready"
 EVENT_EDIT = "asis.edit"
@@ -1076,7 +1077,7 @@ async def _find_lost_nodes(session: AsyncSession, snapshots: Sequence[dict[str, 
     node_ids = {snapshot["target_node_id"] for snapshot in snapshots if snapshot["target_node_id"] is not None}
     if not node_ids:
         return set()
-    alive = set(await session.scalars(select(TobeNode.id).where(TobeNode.id.in_(node_ids))))
+    alive = set(await session.scalars(select_live_nodes(TobeNode.id).where(TobeNode.id.in_(node_ids))))
     return node_ids - alive
 
 

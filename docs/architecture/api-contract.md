@@ -448,7 +448,7 @@ interface ParagraphImportOut {
 
 ## 4. To-be 섹션 나무 — `/api/bundles/{id}/tobe` · `/api/tobe-nodes/{id}/lines` · `/api/documents/{id}/tobe-places`
 
-To-be 문서는 **Ready가 되는 업로드 트랜잭션에서** 섹션 나무(마디 `tobe_nodes`, 줄 `tobe_lines`)로 읽힌다 — 따로 만드는 요청은 없고, 문서를 지우면 함께 지워진다. 읽기만 있고 **구성원(owner · editor)만** 연다: 원문 글이라 `bundle.admin`에게도 열지 않는다(그림 내려받기와 같다). 구성원이 아니면 있는 묶음은 404 `bundle_not_found`, 있는 마디는 404 `tobe_node_not_found`다.
+To-be 문서는 **Ready가 되는 업로드 트랜잭션에서** 섹션 나무(마디 `tobe_nodes`, 줄 `tobe_lines`)로 읽힌다 — 따로 만드는 요청은 없고, 문서를 지우면 함께 지워진다. 그 뒤로 나무를 바꾸는 길은 구조 고침(4.1절) 하나다. **구성원(owner · editor)만** 연다: 원문 글이라 `bundle.admin`에게도 열지 않는다(그림 내려받기와 같다). 구성원이 아니면 있는 묶음은 404 `bundle_not_found`, 있는 마디는 404 `tobe_node_not_found`다.
 
 | 메서드 · 경로 | 누가 | 요청 | 응답 |
 |---|---|---|---|
@@ -475,8 +475,11 @@ interface TobeDocument {
   version: string;
   title: string;             // 문서 제목(문서 줄과 같은 값)
   kind: "SOP" | "WI" | "other";
-  nodes: TobeNode[];         // 나무 차례 — 윗마디가 아랫마디보다 먼저 온다
+  nodes: TobeNode[];         // 나무 차례 — 윗마디가 아랫마디보다 먼저 온다. 앞 섹션에 합쳐 숨긴 마디는 싣지 않는다(4.1절)
+  last_edit: TobeEditMark | null;  // 그 문서의 마지막 구조 고침 — id가 다음 고침 · 되돌리기의 base_edit_id
 }
+
+interface TobeEditMark { id: number; actor: string; at: string /* ISO 시각 */; op: "move_lines" | "promote" | "demote" | "relabel" }
 
 interface TobeNode {
   id: number;
@@ -489,6 +492,8 @@ interface TobeNode {
   is_section: boolean;
   n_lines: number;           // 그 마디의 글의 줄 수(아래 설명)
   head_text: string;         // 그 글의 첫 줄, 120자에서 "…"로 줄임(그림 줄뿐이면 "")
+  can_demote: boolean;       // 앞 섹션에 합칠 수 있다 — 같은 부모의 바로 앞 형제가 같은 수준의 섹션(4.1절, 서버 판정)
+  edited: TobeEditMark | null;  // 이 마디를 건드린 마지막 구조 고침(화면의 "고침" 표시)
 }
 
 interface TobeLines {
@@ -510,6 +515,7 @@ interface TobeLine {
   kind: "sentence" | "cell" | "heading" | "figure" | "caption" | "key_point";
   text: string;              // 그림 줄은 ""
   icon_tokens: IconToken[];  // 이 줄에 든 그림의 글자 자리 · MD5 · 이름(§3.1). 그림 줄은 at 0인 큰 그림 하나, 아이콘은 줄이 아니라 글 줄의 토큰
+  edge: "first" | "last" | "both" | null;  // 섹션 경계에 닿았나(4.1절 경계 옮기기) — first는 앞 섹션으로, last는 뒤 섹션으로 보낼 수 있다
 }
 ```
 
@@ -523,7 +529,55 @@ interface TobeLine {
 | 상태 | `code` | 언제 | 문맥 |
 |---|---|---|---|
 | 404 | `bundle_not_found` | 없는 묶음이거나 구성원이 아님(`bundle.admin` 포함) | — |
-| 404 | `tobe_node_not_found` | 없는 마디이거나 그 묶음의 구성원이 아님 | — |
+| 404 | `tobe_node_not_found` | 없는 마디이거나 그 묶음의 구성원이 아님(앞 섹션에 합쳐 숨긴 마디도) | — |
+
+### 4.1 To-be 구조 고침 — `POST /bundles/{id}/tobe/edits` · `POST /bundles/{id}/tobe/undo`
+
+섹션 경계 · 머리가 잘못 읽힌 To-be를 원본을 다시 올리지 않고 바로잡는다(명세 `docs/superpowers/specs/2026-12-06-tobe-structure-fix-design.md`, 사용자 결정 2026-12-06). 매핑 단위는 그대로 섹션이다. **문서 안 줄 차례는 바뀌지 않는다** — 고침은 줄이 든 마디, 마디의 부모 · 나무 차례 · 번호 · 제목 · 숨김만 바꾼다. 쓰기 꼴은 As-is 손질(3.2절)과 같다: 묶음 잠금 → 그 문서의 마지막 고침 id 대조(`base_edit_id`, 다르면 409 `revision_conflict` entity `tobe_document`) → `revision` 대조(entity `bundle`) → 바꾸기 → revision + 1 → `bundle_events` 한 줄(`tobe.edit` · `tobe.undo`, id와 수만) + 고침 기록 `tobe_edits` 한 줄(되돌리기 한 번). 판정(경계인가 · 합칠 앞 섹션이 있나)은 서버가 `/tobe`의 `can_demote` · `/lines`의 `edge`로 보낸다(backend `tobe_structure.py`).
+
+| 메서드 · 경로 | 누가 | 요청 | 응답 |
+|---|---|---|---|
+| `POST /bundles/{id}/tobe/edits` | owner · editor | `TobeEditIn` | `TobeEditOut` |
+| `POST /bundles/{id}/tobe/undo` | owner · editor | `{revision, document_id, base_edit_id, confirm?}` | `TobeEditOut` — 그 문서의 마지막 고침(내 것)을 거꾸로 적용하고 기록을 지운다 |
+
+```ts
+interface TobeEditIn {
+  revision: number; document_id: number; base_edit_id: number | null;   // base_edit_id = /tobe의 last_edit?.id
+  op: "move_lines" | "promote" | "demote" | "relabel";
+  line_ids?: number[];               // move_lines: 경계에 닿은 연속 줄(언어마다, 2,000개까지) · promote: 새 섹션 머리 줄(언어마다 하나, 첫 줄의 언어가 아랫마디를 가른다)
+  direction?: "prev" | "next";       // move_lines
+  node_id?: number;                  // demote: 합쳐질 섹션 · relabel: 고칠 마디
+  label?: string;                    // promote(없으면 머리 줄 앞 번호를 읽는다) · relabel — 그 수준의 번호 꼴(Chapter 3 · 2.2 · 6.1.3, 부분은 글 그대로), 60자
+  title_ko?: string; title_en?: string;  // relabel, 500자
+  confirm?: boolean;                 // 매핑이 옮겨지는 고침을 확인하고 보낸다
+}
+interface TobeEditOut {
+  applied: boolean;                  // false = 확인이 필요해 쓰지 않음(트랜잭션을 물렸다). confirm: true로 다시 보낸다
+  changed: boolean;                  // false = 바뀐 것 없음(revision · 기록 그대로)
+  revision: number;
+  moved_mappings: { source_kind: "document" | "group" | "line"; source_id: number; from_node_id: number; to_node_id: number; mode: "moved" | "same" }[];
+  document: TobeDocument | null;     // 고친 문서의 나무(/tobe 꼴) — applied false면 null
+}
+```
+
+- **move_lines**(경계 옮기기): 고른 줄은 모두 한 섹션 것이고, 언어 줄 차례에서 이어져 있고, 그 끝이 섹션 경계에 닿아야 한다(앞으로면 그 앞 줄, 뒤로면 그 뒤 줄이 다른 섹션). 줄은 그 이웃 줄이 든 마디로 간다. 섹션이 없는 줄(단계가 있는 Chapter의 Key Point)은 옮기지 않고 그쪽으로도 옮기지 않는다. 매핑은 그대로.
+- **promote**(새 섹션 시작): 그 줄부터 섹션 끝까지가 새 섹션이다 — 같은 부모 · 같은 수준의 새 마디(경로 `<부모 경로>/edit:<고침 id>`, 화면 · Excel은 경로를 보이지 않는다), 나무 차례는 원래 섹션의 남는 아랫마디 다음. 새 섹션으로 가는 것은 머리 줄과 같은 마디 · 같은 언어의 뒤 줄들과, 머리 줄 뒤에서 시작하는 아랫마디 전부(그 아래 줄은 마디를 따라간다). 머리 줄은 `heading`이 되고 제목은 그 줄 글(앞 번호를 뗀 것). 머리 줄은 섹션 자신의 줄이거나 아랫마디 없는 바로 아래 줄 마디(WI A · B)의 줄이어야 하고(`reason: "nested"`), 섹션의 그 언어 첫 줄은 안 된다(`first_line`). 매핑은 원래 섹션(앞쪽 절반)에 남는다.
+- **demote**(앞 섹션에 합치기): 같은 부모의 바로 앞 형제가 같은 수준의 섹션일 때만(`can_demote`). 줄과 아랫마디는 앞 섹션으로 가고, 마디는 지우지 않고 숨긴다(`retired_edit_id` — `/tobe` · 추천 · Excel · 아이콘 · 매핑 저장 대상 어디에도 보이지 않는다). 합쳐지는 섹션의 매핑은 앞 섹션으로 옮기고(같은 As-is 대상이 앞 섹션에도 보내져 있으면 `same` — 앞 섹션 것만 남긴다), 옮길 매핑이 있으면 `confirm` 없이는 `applied: false` + `moved_mappings`(화면의 확인 창 "이 섹션에 보낸 묶음 n개가 앞 섹션으로 옮겨집니다").
+- **relabel**(번호 · 제목 고치기): `label`(→ `number_parts`) · `title_ko` · `title_en`. 경로는 그대로(문서 안 열쇠). 줄 마디(A · B)는 고치지 않는다. Excel Step No.는 고친 번호로 나온다. 같은 값이면 `changed: false`.
+- **되돌리기**: 문서마다 마지막 고침부터, 내 고침만(남의 것이면 409 `undo_conflict` reason `tobe_other_editor`). 합치기를 되돌리면 숨긴 마디 · 줄 · 아랫마디와 옮긴 매핑이 그 앞 모습으로 — 옮긴 매핑이 그사이 바뀌었으면 409 `undo_conflict` reason `tobe_mappings`. 새 섹션을 되돌리면 그 마디를 지운다 — 그 섹션에 그 뒤 보낸 매핑이 있으면 원래 섹션으로 옮기므로 `confirm` 없이는 `applied: false`. 매핑의 Ctrl+Z(5절 되돌리기)와는 따로다.
+- 추천 색인은 묶음의 마지막 고침 id까지 해시에 넣어 고치거나 되돌리면 다시 짓는다(7절). "바뀌지 않음" · 추천 · AI 순위는 읽을 때 계산하므로 고친 구조를 그대로 따른다. To-be 문서를 As-is로 옮기면(`side-answer` move) 그 문서의 고침 기록도 지운다.
+
+| 상태 | `code` | 언제 | 문맥 |
+|---|---|---|---|
+| 404 | `document_not_found` | 이 묶음의 읽은 To-be 문서가 아님 | — |
+| 404 | `tobe_line_not_found` · `tobe_node_not_found` | 그 문서의 줄 · 보이는 마디가 아님 | `line_ids` · `node_id` |
+| 409 | `revision_conflict` | 문서의 마지막 고침 id(entity `tobe_document`)나 묶음 revision이 다름 | `conflicts` |
+| 409 | `undo_conflict` | 남의 고침(`tobe_other_editor`) · 옮긴 매핑이 바뀜(`tobe_mappings`) | `edit_id`, `reason` |
+| 422 | `tobe_line_not_at_edge` | move_lines가 경계에 닿지 않음 | `line_ids`, `reason`: `section` · `not_contiguous` · `edge` |
+| 422 | `tobe_promote_not_allowed` | promote 머리 줄이 안 됨 | `line_ids`, `reason`: `lang` · `section` · `nested` · `first_line` · `too_deep` |
+| 422 | `tobe_no_previous_section` | 합칠 같은 수준의 앞 형제 섹션이 없음 | `node_id` |
+| 422 | `tobe_label_invalid` | 번호가 그 수준 꼴이 아님 · promote에 번호가 없고 머리 줄에서도 못 읽음 · 줄 마디를 relabel | `level`, `reason`: `shape` · `missing` · `line` |
+| 422 | `nothing_to_undo` | 되돌릴 고침이 없음 | — |
 
 ## 5. 매핑 — `/api/bundles/{id}/mappings` · `/api/justification-phrases`
 
@@ -661,6 +715,7 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 | 409 | `revision_conflict` | 요청의 `revision`이 지금과 다름 — 화면은 다시 읽고 이어 보낸다 | `conflicts[…]` |
 | 422 | `line_target_not_open` | 대상 마디가 줄 마디(`level = "line"`) — 1단계는 섹션 깊이까지 | `node_ids` |
 | 422 | `target_node_not_in_bundle` | 대상 마디가 이 묶음 To-be 문서의 마디가 아님 | `node_ids` |
+| 422 | `target_node_merged` | 대상 마디가 앞 섹션에 합쳐 숨긴 마디(4.1절) — 화면은 나무를 다시 읽는다 | `node_ids` |
 | 422 | `target_node_required` | `node`인데 `node_id`가 없거나 `deleted` · `na`인데 있음 | `kind` |
 | 422 | `source_not_in_bundle` | As-is 대상이 이 묶음의 읽힌 As-is 문서 것이 아님 | `kind`, `ids` |
 | 422 | `delete_with_target` | `deleted` · `na`가 다른 대상과 함께 있음(`set`의 목록, `add`로 섞임) | — |
@@ -847,4 +902,4 @@ type EvalList = {
 
 ## 9. 없어진 API
 
-v1의 단위 · 판단 · 결과물 · 검토 · To-Be 목록 · 참조 지도 · EQUIS · AI 작업 · AI 지침 · 표준 골격 API(v1 꼴의 문서 하위 경로 `/api/bundles/{id}/documents/{doc_id}…` · `/units` · `/groups` · `/outputs` · `/review` · `/tobe/*` · `/ai/*`, `/api/map…`, `/api/admin/guidelines` · `/outline` · `/bundles` 등)는 모두 404다. `GET /api/bundles/{id}/tobe`는 v2의 섹션 나무 읽기(4절)로, `GET /api/ai/jobs/recent`는 v2 AI 작업 목록(7.1절)으로 다시 생겼다 — v1의 To-Be 목록 쓰기 · AI 작업 요청 · 취소 · 다시 시도 경로는 없다.
+v1의 단위 · 판단 · 결과물 · 검토 · To-Be 목록 · 참조 지도 · EQUIS · AI 작업 · AI 지침 · 표준 골격 API(v1 꼴의 문서 하위 경로 `/api/bundles/{id}/documents/{doc_id}…` · `/units` · `/groups` · `/outputs` · `/review` · `/tobe/*` · `/ai/*`, `/api/map…`, `/api/admin/guidelines` · `/outline` · `/bundles` 등)는 모두 404다. `GET /api/bundles/{id}/tobe`는 v2의 섹션 나무 읽기(4절)로, `POST /api/bundles/{id}/tobe/edits` · `/tobe/undo`는 v2 구조 고침(4.1절)으로, `GET /api/ai/jobs/recent`는 v2 AI 작업 목록(7.1절)으로 다시 생겼다 — v1의 To-Be 목록 쓰기 · AI 작업 요청 · 취소 · 다시 시도 경로는 없다.

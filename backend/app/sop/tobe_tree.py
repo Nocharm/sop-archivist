@@ -43,6 +43,7 @@ WARNING_NO_SECTIONS = "no_sections"  # 조항이 하나도 없어 문서 전체�
 WARNING_SUSPICIOUS_NUMBER = "suspicious_section_number"
 MAX_WARNING_PATHS = 5  # 경고에 싣는 경로 수 — 나머지는 count로만
 TITLE_MAX_CHARS = 500  # tobe_nodes.title_ko · title_en 길이
+LABEL_MAX_CHARS = 60  # tobe_nodes.label 길이 — 사람이 적는 번호(구조 고침)도 이 안에서 받는다
 STYLE_SIGNAL = "style"  # extract.docx_reader.SIGNAL_STYLE(추출기 11부터)
 # 글 없이 자동 번호만 든 문단의 번호 글자 — extract.docx_reader.SIGNAL_EMPTY_LABELS · SIGNAL_LABELS_BEFORE(추출기 11부터)
 EMPTY_LABELS_SIGNAL, LABELS_BEFORE_SIGNAL = "empty_labels", "labels_before"
@@ -219,6 +220,47 @@ def format_node_label(node: LabelNode) -> str:
     duplicate = _DUPLICATE_RE.search(node.path)
     base = _format_label(node.level, node.number_parts, node.label)
     return f"{base} #{duplicate.group(1)}" if duplicate is not None else base
+
+
+def parse_node_label(level: str, text: str) -> tuple[str, tuple[int | str, ...]] | None:
+    """사람이 적은 마디 번호를 그 수준의 (라벨, 번호 마디)로 — 구조 고침(번호 · 제목 고치기 · 새 섹션)이 쓴다. 꼴이 안 맞으면 None.
+
+    Chapter `Chapter 3` · `3`, 단계 `2.2`, 조항 `6.1.3`(끝 점은 떼어 낸다), 부분은 적은 글 그대로(`Appendix 2`면 번호 [2]). 줄
+    마디(A · B)는 부모 섹션을 따라 움직여 따로 고치지 않는다(None). 번호 꼴은 나무 읽기와 같은 정규식이다.
+    """
+    flat = _flatten(text)
+    if not flat or len(flat) > LABEL_MAX_CHARS:
+        return None
+    if level == LEVEL_CHAPTER:
+        found = _CHAPTER_RE.fullmatch(flat) or re.fullmatch(r"(\d{1,4})\.?", flat)
+        return (f"Chapter {int(found.group(1))}", (int(found.group(1)),)) if found is not None else None
+    if level in (LEVEL_STEP, LEVEL_CLAUSE):
+        pattern = _STEP_RE if level == LEVEL_STEP else _CLAUSE_RE
+        if pattern.fullmatch(flat) is None:
+            return None
+        parts = tuple(int(part) for part in flat.rstrip(".").split("."))
+        return ".".join(str(part) for part in parts), parts
+    if level == LEVEL_PART:
+        appendix = _APPENDIX_RE.fullmatch(flat)
+        return flat, ((int(appendix.group(1)),) if appendix is not None else ())
+    return None
+
+
+def read_head_label(level: str, text: str) -> tuple[str, tuple[int | str, ...], str] | None:
+    """줄 글 앞머리의 마디 번호 — (라벨, 번호 마디, 번호 뒤 제목). 새 섹션 시작이 사람이 번호를 주지 않았을 때 읽는다.
+
+    번호 뒤는 빈 글자거나 글 끝이어야 한다(`6.1.3절에 따라` 같은 문장을 번호로 집지 않게). 부분은 `Appendix n`만 읽는다.
+    """
+    flat = _flatten(text)
+    patterns = {
+        LEVEL_CHAPTER: _CHAPTER_RE, LEVEL_STEP: _STEP_RE, LEVEL_CLAUSE: _CLAUSE_RE, LEVEL_PART: _APPENDIX_RE,
+    }
+    pattern = patterns.get(level)
+    found = pattern.match(flat) if pattern is not None else None
+    if found is None or (found.end() < len(flat) and has_visible_char(flat[found.end()])):
+        return None
+    parsed = parse_node_label(level, found.group(0))
+    return (*parsed, _flatten(flat[found.end():])[:TITLE_MAX_CHARS]) if parsed is not None else None
 
 
 def _format_label(level: str, parts: Sequence[int | str], fallback: str) -> str:

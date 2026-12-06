@@ -22,6 +22,7 @@ from app.sop.constants import ASIS_SIDE, OUTPUT_LANGS, SOURCE_DOCUMENT, SOURCE_G
 from app.sop.icon_dictionary import load_icon_names
 from app.sop.mapping_rules import MappingRow, SourceKey, SourceRef, index_rows, resolve_targets
 from app.sop.models import AsisGroup, AsisLine, Document, Mapping, TobeLine, TobeNode
+from app.sop.tobe_live import select_live_nodes
 from app.sop.segment import has_visible_char
 from app.sop.tobe_tree import format_node_label, list_subtree_nodes
 from app.sop.unchanged_rules import (
@@ -268,7 +269,7 @@ async def _load_tobe(
     """대상 마디가 든 To-be 문서의 마디 전부와 마디마다 견줄 줄(문서 차례)."""
     if not node_ids:
         return {}, {}
-    document_ids = list(await session.scalars(select(TobeNode.document_id).where(TobeNode.id.in_(list(node_ids))).distinct()))
+    document_ids = list(await session.scalars(select_live_nodes(TobeNode.document_id).where(TobeNode.id.in_(list(node_ids))).distinct()))
     nodes = {
         row.id: _Node(
             id=row.id, document_id=row.document_id, parent_id=row.parent_id, order_index=row.order_index, level=row.level,
@@ -276,7 +277,7 @@ async def _load_tobe(
             title_en=row.title_en,
         )
         for row in await session.execute(
-            select(
+            select_live_nodes(
                 TobeNode.id, TobeNode.document_id, TobeNode.parent_id, TobeNode.order_index, TobeNode.level, TobeNode.label,
                 TobeNode.path, TobeNode.number_parts, TobeNode.title_ko, TobeNode.title_en,
             ).where(TobeNode.document_id.in_(document_ids))

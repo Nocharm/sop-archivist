@@ -310,3 +310,8 @@
 ## 2026-12-06 — P17 As-is 찾기 문단 칠 (v2 UI 다듬기 후속)
 
 - 로컬에서 써 본 사용자 요청: 문단 수준 검색이 칠이 없어 안 되는 것처럼 보임 — haystack은 문단 글까지인데 칠은 머리만이었다. findGroupLineHits(판정) · planShownLines(그릴 줄) 한 곳씩, 열림 상태는 건드리지 않음. To-be 문단 검색은 설계(결정 페이지)로.
+
+## 2026-12-06 — To-be 구조 고침 스텝 1 서버 (feat/tobe-edit-1-server)
+
+- 잘못 읽힌 To-be 섹션 경계 · 머리를 다시 올리지 않고 고친다(명세 2026-12-06 §1~§4, 사용자 결정 2026-12-06) — `POST /tobe/edits`(move_lines · promote · demote · relabel) · `/tobe/undo`, 0013(`tobe_edits` · `tobe_nodes.retired_edit_id`, 더하기만). 줄 `order_index`는 바꾸지 않고, 합친 섹션은 숨기며 매핑은 앞 섹션으로 confirm(Q1).
+- 숨긴 마디를 모든 독자가 빼도록 `tobe_live.select_live_nodes` 한 곳 + `test_invariants` 소스 검사, 경계 · 앞 섹션 판정은 `tobe_structure` 하나(`/tobe` `can_demote` · `/lines` `edge`). 추천 색인 해시에 마지막 고침 id. 화면은 스텝 2.
