@@ -28,6 +28,7 @@ import type {
   UnchangedOverride,
 } from "./api-assign";
 import type { IconToken } from "./api-icons";
+import type { TobeEditInput } from "./api-tobe-edit";
 import { buildSearchHaystack, clipSearchSeed, findSearchHits, matchSearch, normalizeSearchText, parseSearchQuery, pickSearchSeed, type MatchKind, type SearchQuery } from "./tree-search";
 import { isEmptyFilterDocument, planFilterView, type FilterTone } from "./tree-model";
 import type { ScrollTarget } from "./use-scroll-into-view";
@@ -759,7 +760,11 @@ export type AssignCommand =
   /** 그 문서의 마지막 As-is 손질을 되돌린다(문서 메뉴) */
   | { type: "asis_undo"; documentId: number }
   /** Batch 탭의 후보를 한꺼번에(POST /exact-matches/send) - 저장 한 번이라 되돌리기도 한 번. 서버가 다시 판정해 그새 배정된 것은 건너뛴다 */
-  | { type: "exact_send"; items: readonly { group_id: number; node_id: number }[] };
+  | { type: "exact_send"; items: readonly { group_id: number; node_id: number }[] }
+  /** To-be 구조 고침 하나(2026-12-06 명세) - 같은 줄에 선다(묶음 revision을 올린다). Ctrl+Z의 차례 기억에는 들지 않는다(문서 메뉴로 되돌린다) */
+  | { type: "tobe_edit"; input: TobeEditInput }
+  /** 그 문서의 마지막 구조 고침을 되돌린다(To-be 문서 머리 메뉴) - confirm은 새 섹션에 보낸 매핑이 원래 섹션으로 옮겨지는 것을 확인했다 */
+  | { type: "tobe_undo"; documentId: number; confirm?: boolean };
 
 export interface SendInput {
   sources: readonly SourceRef[];

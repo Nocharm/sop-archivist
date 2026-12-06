@@ -52,6 +52,7 @@ from app.sop.mappings import (
 )
 from app.sop.membership import lock_bundle
 from app.sop.models import AsisGroup, AsisLine, Bundle, Document, Mapping, MappingExample, SeedImport, TobeNode
+from app.sop.tobe_live import select_live_nodes
 from app.sop.numbering import get_content_start
 from app.sop.paragraph_excel import MAX_EXCEL_BYTES, ExcelUnreadableError, check_excel_zip, read_cell_text
 from app.sop.recommend import ParentView, find_answer_section
@@ -425,8 +426,8 @@ async def _load_tobe_docs(session: AsyncSession, bundle_id: int) -> tuple[dict[s
     views: dict[int, ParentView] = {}
     if by_id:
         for row in await session.execute(
-            select(TobeNode.id, TobeNode.document_id, TobeNode.parent_id, TobeNode.path, TobeNode.level, TobeNode.label,
-                   TobeNode.is_section)
+            select_live_nodes(TobeNode.id, TobeNode.document_id, TobeNode.parent_id, TobeNode.path, TobeNode.level,
+                              TobeNode.label, TobeNode.is_section)
             .where(TobeNode.document_id.in_(list(by_id)))
             .order_by(TobeNode.document_id, TobeNode.order_index)
         ):

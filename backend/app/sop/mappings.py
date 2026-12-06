@@ -64,6 +64,7 @@ from app.sop.models import (
     TobeNode,
 )
 from app.sop.schemas import NO_NUL
+from app.sop.tobe_live import find_retired_nodes, select_live_nodes
 from app.sop.unchanged import CompareOut, UnchangedOut, UnchangedState, build_compare, judge_rows
 from app.sop.unchanged_rules import OVERRIDE_CHANGED, STATE_SAME
 
@@ -622,15 +623,20 @@ def _check_target_shape(targets: Sequence[TargetIn]) -> None:
 
 
 async def _check_target_nodes(session: AsyncSession, bundle_id: int, node_ids: Collection[int]) -> None:
-    """대상 마디가 이 묶음 To-be 문서의 마디인지(422 target_node_not_in_bundle), 줄 마디가 아닌지(422 line_target_not_open)."""
+    """대상 마디가 이 묶음 To-be 문서의 마디인지(422 target_node_not_in_bundle), 앞 섹션에 합쳐 숨긴 마디가 아닌지(422
+    target_node_merged), 줄 마디가 아닌지(422 line_target_not_open)."""
     if not node_ids:
         return
     found = dict((await session.execute(
-        select(TobeNode.id, TobeNode.level)
+        select_live_nodes(TobeNode.id, TobeNode.level)
         .join(Document, Document.id == TobeNode.document_id)
         .where(TobeNode.id.in_(node_ids), Document.bundle_id == bundle_id, Document.side == TOBE_SIDE)
     )).all())
     missing = sorted(set(node_ids) - set(found))
+    merged = sorted(await find_retired_nodes(session, bundle_id, missing))
+    if merged:
+        # 앞 섹션에 합쳐 숨긴 마디(To-be 구조 고침) — 화면이 낡은 나무를 들고 있다. 다시 읽으면 앞 섹션이 보인다
+        raise_rule(422, "target_node_merged", node_ids=merged[:10])
     if missing:
         raise_rule(422, "target_node_not_in_bundle", node_ids=missing[:10])
     closed = sorted(node_id for node_id, level in found.items() if level == LEVEL_LINE)
@@ -776,6 +782,11 @@ async def _find_affected(
     if document_ids:
         group_ids.update(await session.scalars(select(AsisGroup.id).where(AsisGroup.document_id.in_(document_ids))))
     return document_ids, group_ids
+
+
+async def list_affected_groups(session: AsyncSession, keys: Collection[SourceKey]) -> set[int]:
+    """그 As-is 대상에 닿는 번호 묶음(_find_affected의 묶음 쪽) — To-be 구조 고침이 예시를 새로 고칠 묶음을 고른다."""
+    return (await _find_affected(session, keys))[1]
 
 
 async def _build_write_out(
@@ -996,7 +1007,7 @@ async def _has_lost_references(session: AsyncSession, bundle_id: int, snapshots:
         return True
     node_ids = {snapshot["target_node_id"] for snapshot in snapshots if snapshot["target_node_id"] is not None}
     if node_ids:
-        alive = await session.scalar(select(func.count()).select_from(TobeNode).where(TobeNode.id.in_(node_ids)))
+        alive = await session.scalar(select_live_nodes(func.count(TobeNode.id)).where(TobeNode.id.in_(node_ids)))
         return alive != len(node_ids)
     return False
 
@@ -1072,7 +1083,7 @@ def _build_document_filter(document_id: int) -> Any:
     """그 문서를 가리키는 매핑 — As-is 쪽(문서 · 그 문서의 묶음 · 줄)과 To-be 쪽(그 문서의 마디)."""
     return or_(
         _build_source_filter(Mapping, document_id),
-        Mapping.target_node_id.in_(select(TobeNode.id).where(TobeNode.document_id == document_id)),
+        Mapping.target_node_id.in_(select_live_nodes(TobeNode.id).where(TobeNode.document_id == document_id)),
     )
 
 
@@ -1199,6 +1210,11 @@ async def update_phrase(session: AsyncSession, phrase_id: int, body: PhraseUpdat
 def snapshot_mapping(row: Mapping) -> dict[str, Any]:
     """기록에 남기는 행의 값 — 저장 기록(mappings.save)과 같은 꼴이라 두 되돌리기가 같은 값을 견준다."""
     return _snapshot(row)
+
+
+async def list_source_snapshots(session: AsyncSession, bundle_id: int, keys: Collection[SourceKey]) -> list[dict[str, Any]]:
+    """그 As-is 대상들의 지금 행 스냅숏 — To-be 합치기가 고친 직후 그 대상들의 모습을 남기고, 되돌리기가 그사이 바뀌었는지 견준다."""
+    return [_snapshot(row) for row in _sort_rows(await _load_source_rows(session, bundle_id, keys))]
 
 
 def is_same_mapping(left: dict[str, Any], right: dict[str, Any]) -> bool:

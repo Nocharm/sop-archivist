@@ -33,7 +33,19 @@ from app.sop.axis import filter_candidates_with_flag
 from app.sop.constants import AI_KIND_SECTION_RANK, ASIS_SIDE, SOURCE_LINE, TARGET_NODE, TOBE_SIDE
 from app.sop.examples import Example, find_examples, load_example_index_checked, pick_group_lang, wait_for_rebuild
 from app.sop.mapping_rules import MappingRow, SourceKey, SourceRef, index_rows, resolve_targets
-from app.sop.models import AiSuggestion, AsisGroup, AsisLine, Bundle, Document, Extraction, Mapping, TobeLine, TobeNode
+from app.sop.models import (
+    AiSuggestion,
+    AsisGroup,
+    AsisLine,
+    Bundle,
+    Document,
+    Extraction,
+    Mapping,
+    TobeEdit,
+    TobeLine,
+    TobeNode,
+)
+from app.sop.tobe_live import select_live_nodes
 from app.sop.section_rank import (
     AI_CANDIDATE_LIMIT,
     RECOMMEND_LIMIT,
@@ -172,14 +184,20 @@ def clear_index_cache() -> None:
 
 
 async def _read_tobe_hash(session: AsyncSession, bundle_id: int) -> tuple[str, list[int]]:
-    """묶음의 읽은 To-be 문서 id(올린 차례)와 그 문서들 · 추출 id 목록의 해시 — 문서가 더해지거나 지워지면 바뀐다."""
+    """묶음의 읽은 To-be 문서 id(올린 차례)와 그 문서들 · 추출 id 목록, 그 문서들의 구조 고침 id 목록 전부의 해시 — 문서가 더해지거나
+    지워지거나, 구조를 고치거나 되돌리면 바뀐다. 고침은 마지막 id가 아니라 목록 전부를 본다 — 되돌리기는 문서마다라 묶음의 마지막이
+    아닌 고침(다른 문서의 고침이 뒤에 있다)도 지워지고, 그때 마지막 id는 그대로다(고침 id는 다시 쓰지 않는다 — sqlite_autoincrement)."""
+    is_bundle_tobe = (Document.bundle_id == bundle_id) & (Document.side == TOBE_SIDE) & (Document.status == READY_STATUS)
     pairs = (await session.execute(
         select(Document.id, Extraction.id)
         .join(Extraction, Extraction.document_id == Document.id, isouter=True)
-        .where(Document.bundle_id == bundle_id, Document.side == TOBE_SIDE, Document.status == READY_STATUS)
+        .where(is_bundle_tobe)
         .order_by(Document.id, Extraction.id)
     )).all()
-    digest = hashlib.sha256(repr([tuple(pair) for pair in pairs]).encode()).hexdigest()
+    edit_ids = list(await session.scalars(
+        select(TobeEdit.id).join(Document, Document.id == TobeEdit.document_id).where(is_bundle_tobe).order_by(TobeEdit.id)
+    ))
+    digest = hashlib.sha256(repr([*(tuple(pair) for pair in pairs), ("edits", edit_ids)]).encode()).hexdigest()
     return digest, list(dict.fromkeys(pair[0] for pair in pairs))
 
 
@@ -223,7 +241,7 @@ def _build_index(nodes: Sequence[_NodeRow], lines_of: dict[int, list[_LineRow]],
 async def _load_nodes_in_order(session: AsyncSession, document_ids: Sequence[int]) -> list[_NodeRow]:
     """마디를 문서 차례(올린 차례 = id 차례) → 나무 차례(order_index)로."""
     rows = await session.execute(
-        select(
+        select_live_nodes(
             TobeNode.id, TobeNode.document_id, TobeNode.parent_id, TobeNode.level, TobeNode.is_section, TobeNode.title_ko,
             TobeNode.title_en,
         )
@@ -593,7 +611,7 @@ async def _load_eval_answers(session: AsyncSession, bundle: Bundle) -> tuple[dic
     picked, _ = await _load_groups(session, bundle.id, None)
     rows_by_source = await _load_mapping_rows(session, bundle.id)
     node_rows = (await session.execute(
-        select(TobeNode.id, TobeNode.parent_id, TobeNode.level, TobeNode.is_section, TobeNode.document_id)
+        select_live_nodes(TobeNode.id, TobeNode.parent_id, TobeNode.level, TobeNode.is_section, TobeNode.document_id)
         .join(Document, Document.id == TobeNode.document_id)
         .where(Document.bundle_id == bundle.id)
     )).all()

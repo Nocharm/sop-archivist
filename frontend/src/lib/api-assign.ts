@@ -85,6 +85,14 @@ export interface AsisDocument {
 
 export type TobeLevel = "chapter" | "step" | "line" | "clause" | "part";
 
+/** To-be 구조 고침 한 번(2026-12-06 명세) - 누가 · 언제 · 무엇. 화면의 "고침" 표시와 다음 고침의 base_edit_id(id) */
+export interface TobeEditMark {
+  id: number;
+  actor: string;
+  at: string;
+  op: "move_lines" | "promote" | "demote" | "relabel";
+}
+
 export interface TobeNode {
   id: number;
   parent_id: number | null;
@@ -96,6 +104,10 @@ export interface TobeNode {
   is_section: boolean;
   n_lines: number;
   head_text: string;
+  /** 앞 섹션에 합칠 수 있다 - 서버 판정(tobe_structure.map_previous_sections) */
+  can_demote?: boolean;
+  /** 이 마디를 건드린 마지막 구조 고침 */
+  edited?: TobeEditMark | null;
 }
 
 export interface TobeDocument {
@@ -105,6 +117,8 @@ export interface TobeDocument {
   title: string;
   kind: string;
   nodes: TobeNode[];
+  /** 그 문서의 마지막 구조 고침 - id가 다음 고침 · 되돌리기의 base_edit_id */
+  last_edit?: TobeEditMark | null;
 }
 
 export interface TobeLine {
@@ -115,6 +129,12 @@ export interface TobeLine {
   text: string;
   /** 글 속 아이콘(N6-R7) - 그림 줄은 at 0인 큰 그림 하나라 칩으로 그리지 않는다 */
   icon_tokens: IconToken[];
+  /** 섹션 경계에 닿았나 - first는 앞 섹션으로, last는 뒤 섹션으로 보낼 수 있다(서버 판정 tobe_structure.find_line_edges - 한 줄이 둘 다인 일은 없다) */
+  edge?: "first" | "last" | null;
+  /** 이 줄에서 새 섹션을 시작할 수 있나(서버 판정 tobe_structure.map_promote_blocks - promote 검사와 같은 함수) */
+  can_promote?: boolean;
+  /** 못 하면 까닭 - 거절 코드 tobe_promote_not_allowed의 reason과 같은 낱말 */
+  promote_reason?: "section" | "nested" | "first_line" | "too_deep" | null;
 }
 
 export interface TobeNodeLines {

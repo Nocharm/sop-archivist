@@ -311,11 +311,11 @@
 
 - 로컬에서 써 본 사용자 요청: 문단 수준 검색이 칠이 없어 안 되는 것처럼 보임 — haystack은 문단 글까지인데 칠은 머리만이었다. findGroupLineHits(판정) · planShownLines(그릴 줄) 한 곳씩, 열림 상태는 건드리지 않음. To-be 문단 검색은 설계(결정 페이지)로.
 
-## 2026-12-06 — Batch 탭: 글자까지 같은 섹션 하나인 묶음을 한꺼번에
-
-- 사용자 결정 2026-12-06 "섹션 단위로(문단 말고) 글자까지 같은 것 / 오른쪽 새 탭". 판정은 서버 `exact_match.match_exact_sections` 한 곳(머리 줄 뺀 내용 줄의 normalize_identity 이음 = 섹션 제목 뺀 섹션 글, 섹션 하나만 같을 때 후보 · 둘 이상은 애매 수, 해시 맵). 537섹션 최악 묶음 0.30초.
-- 보내기는 saveMappings(ops 10개 · 409 다시 보내기가 그새 배정을 덮을 수 있음) 대신 새 `POST /exact-matches/send` — 잠근 채 다시 판정해 apply_mapping_ops 한 번이라 revision 하나 · Ctrl+Z 한 번, 그새 배정은 건너뛴 수로. 화면은 쓰기 줄의 `exact_send` 명령, 글쇠 B.
-
 ## 2026-12-06 — P18 Batch 탭 — 같은 글 묶음 일괄 보내기 (v2 UI 다듬기 후속)
 
 - 사용자 요청 "완전히 같은 문단구조는 일괄로 + 가벼운 결과보고 대시보드를 우측에" → 확인 "섹션 단위, 글자까지 같은 것", "오른쪽 새 탭". 판정 exact_match.py 하나(머리 줄 빼고 normalize_identity, 섹션 하나일 때만), 보내기는 새 경로 POST /exact-matches/send(묶음 잠금 · 다시 판정 · 한 revision — 기존 저장은 10건씩 나뉘어 되돌리기가 여러 번이라).
+
+## 2026-12-06 — P19 To-be 구조 바로잡기 (모음 feat/tobe-edit)
+
+- 사용자 결정 2026-12-06: To-be 문단 매핑은 v1로 돌아가는 것 같아 범위를 좁혀 "구조가 잘못 읽힌 것만, 원본 다시 올리기 없이". 0013(더하기만) · tobe_edit.py 한 길(asis_edit 꼴) · 숨긴 마디는 tobe_live.select_live_nodes 한 곳(소스 검사) · 판정은 tobe_structure(can_demote · edge · can_promote). 합치기 매핑은 앞 섹션으로 + confirm(Q1 추천안).
+- 스텝마다 검토: 서버 5건(As-is 되돌리기와 겹칠 때 매핑 유실 → 409 · 추천 색인 열쇠 · 합치기 되돌리기 대조 · 빈 섹션 금지), 화면 4건(⋯ 글쇠 삼킴 · 문서 머리 button 회귀 · 사라진 고름 · 서버 can_promote). 두 언어 문서는 출력 언어 줄만 고침(한계로 문서화).

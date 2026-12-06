@@ -217,8 +217,10 @@ def test_head_has_the_v2_tables_only(tmp_path: pathlib.Path) -> None:
     ai_rank = {"ai_jobs", "ai_suggestions", "mapping_examples"}  # 0010
     seeds = {"seed_imports", "eval_runs"}  # 0011
     seed_clears = {"seed_clears"}  # 0012
+    tobe_edits = {"tobe_edits"}  # 0013
     assert tables == (
         baseline | documents | asis | tobe | mappings | axis | templates | icons | asis_edits | ai_rank | seeds | seed_clears
+        | tobe_edits
     )
 
 
@@ -718,6 +720,74 @@ def test_asis_edit_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> No
         with engine.begin() as conn:
             conn.execute(text("DELETE FROM documents WHERE id = 1"))
             assert conn.execute(text("SELECT count(*) FROM asis_edits")).scalar() == 0
+    finally:
+        engine.dispose()
+
+
+_INSERT_TOBE_EDIT = text(
+    "INSERT INTO tobe_edits (document_id, actor, created_at, op, payload)"
+    " VALUES (1, 'test', '2026-12-06 09:00:00', :op, '{}')"
+)
+
+
+def test_tobe_edit_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
+    # To-be 구조 고침(2026-12-06): 고침 종류의 CHECK, 이미 있던 마디는 숨기지 않음(retired_edit_id NULL), 지운 고침 id를 다시 쓰지 않음
+    # (base_edit_id 대조 · 새 섹션 경로 edit:<id>), 문서를 지우면 고침 기록이 함께 지워지는지(CASCADE)를 마이그레이션된 DB에 부딪쳐 본다
+    db_path = tmp_path / "tobe_edits.db"
+    run_migrations(_async_url(db_path))
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
+            conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe", "kind": "SOP"})
+            conn.execute(_INSERT_NODE, {"doc": 1, "parent": None, "path": "1", "level": "clause"})
+            assert conn.execute(text("SELECT retired_edit_id FROM tobe_nodes")).scalar() is None
+            for op in ("move_lines", "promote", "demote", "relabel"):
+                conn.execute(_INSERT_TOBE_EDIT, {"op": op})
+            last = conn.execute(text("SELECT max(id) FROM tobe_edits")).scalar()
+            conn.execute(text("UPDATE tobe_nodes SET retired_edit_id = :id"), {"id": last})
+            conn.execute(text("DELETE FROM tobe_edits WHERE id = :id"), {"id": last})
+            conn.execute(_INSERT_TOBE_EDIT, {"op": "relabel"})
+            assert conn.execute(text("SELECT max(id) FROM tobe_edits")).scalar() == last + 1
+
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(_INSERT_TOBE_EDIT, {"op": "split"})
+
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM documents WHERE id = 1"))
+            assert conn.execute(text("SELECT count(*) FROM tobe_edits")).scalar() == 0
+        assert {ck["name"] for ck in inspect(engine).get_check_constraints("tobe_edits")} == {"ck_tobe_edits_op"}
+    finally:
+        engine.dispose()
+
+
+def test_tobe_edit_downgrade_keeps_nodes_lines_and_mappings(tmp_path: pathlib.Path) -> None:
+    # 0013 downgrade는 sqlite에서 tobe_nodes를 다시 짓는다(batch drop_column) — 마이그레이션 연결에 FK가 켜져 있으면 옛 표를 지울 때
+    # 줄 · 매핑이 CASCADE로 함께 지워진다. 내려도 자료가 그대로인지 본다
+    db_path = tmp_path / "tobe_down.db"
+    run_migrations(_async_url(db_path))
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
+            conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe", "kind": "SOP"})
+            conn.execute(_INSERT_NODE, {"doc": 1, "parent": None, "path": "1", "level": "clause"})
+            conn.execute(_INSERT_LINE, {"node": 1, "lang": "ko", "kind": "sentence"})
+            conn.execute(_INSERT_MAPPING, _GOOD_MAPPING)
+    finally:
+        engine.dispose()
+    config = Config(str(pathlib.Path(__file__).resolve().parent.parent / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", _async_url(db_path))
+    config.attributes["configure_logger"] = False
+
+    command.downgrade(config, "0012")
+
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.connect() as conn:
+            counts = [conn.execute(text(f"SELECT count(*) FROM {table}")).scalar() for table in ("tobe_nodes", "tobe_lines", "mappings")]
+        assert counts == [1, 1, 1]
+        assert "retired_edit_id" not in {column["name"] for column in inspect(engine).get_columns("tobe_nodes")}
     finally:
         engine.dispose()
 

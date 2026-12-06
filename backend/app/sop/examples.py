@@ -35,6 +35,7 @@ from app.sop.mapping_rules import (
     resolve_targets,
 )
 from app.sop.models import AsisGroup, AsisLine, Bundle, Document, Mapping, MappingExample, TobeLine, TobeNode
+from app.sop.tobe_live import select_live_nodes
 from app.sop.section_rank import SectionEntry, SectionIndex, build_group_score_text, build_section_index, score_sections
 from app.sop.tobe_tree import build_section_text, list_section_nodes
 
@@ -98,7 +99,7 @@ async def load_node_briefs(session: AsyncSession, node_ids: Collection[int], lan
     if not wanted:
         return {}
     doc_rows = (await session.execute(
-        select(TobeNode.document_id, Document.kind, Document.doc_no)
+        select_live_nodes(TobeNode.document_id, Document.kind, Document.doc_no)
         .join(Document, Document.id == TobeNode.document_id)
         .where(TobeNode.id.in_(wanted))
         .distinct()
@@ -109,7 +110,7 @@ async def load_node_briefs(session: AsyncSession, node_ids: Collection[int], lan
     nodes = {
         row.id: _TreeNode(*row)
         for row in await session.execute(
-            select(
+            select_live_nodes(
                 TobeNode.id, TobeNode.document_id, TobeNode.parent_id, TobeNode.level, TobeNode.number_parts, TobeNode.label,
                 TobeNode.is_section, TobeNode.title_ko, TobeNode.title_en,
             )

@@ -80,6 +80,16 @@ def logs_with_traceback(node: ast.AST) -> bool:
     return isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "exception"
 
 
+def reads_tobe_nodes_directly(node: ast.AST) -> bool:
+    """`select(TobeNode…)` · `select_from(TobeNode)` — a To-be node list read that skips tobe_live.select_live_nodes."""
+    if not isinstance(node, ast.Call) or not node.args or ast.unparse(node.func).rsplit(".", 1)[-1] not in {"select", "select_from"}:
+        return False
+    root = node.args[0]
+    while isinstance(root, ast.Attribute):
+        root = root.value
+    return isinstance(root, ast.Name) and root.id == "TobeNode"
+
+
 BARE_NOQA = re.compile(r"#\s*noqa(?::\s*[A-Z]+[0-9]+(?:\s*,\s*[A-Z]+[0-9]+)*)?\s*$")
 
 
@@ -139,6 +149,18 @@ def test_sop_logs_carry_no_traceback() -> None:
     assert found == [], f"Log ids, counts, status codes and type(exc).__name__ with logger.error, not logger.exception: {found}"
 
 
+def test_tobe_node_lists_skip_merged_nodes() -> None:
+    """A node merged into the section before it (To-be structure edit, tobe_nodes.retired_edit_id) stays as a row so its
+    mapping ids can come back on undo — every read that lists nodes as sections must hide it, through one function (G15).
+
+    How to fix: start the query with `app.sop.tobe_live.select_live_nodes(TobeNode.id, …)` instead of `select(TobeNode…)`.
+    Only the structure edit and its undo (app/sop/tobe_edit.py) read hidden nodes.
+    """
+    allowed = frozenset({"app/sop/tobe_live.py", "app/sop/tobe_edit.py"})
+    found = _find(reads_tobe_nodes_directly, APP.rglob("*.py"), allowed)
+    assert found == [], f"Read To-be nodes through tobe_live.select_live_nodes(...), not select(TobeNode…): {found}"
+
+
 def test_noqa_comments_give_a_reason() -> None:
     found = []
     for path in sorted(APP.rglob("*.py")):
@@ -162,6 +184,8 @@ def test_noqa_comments_give_a_reason() -> None:
         (imports_external_model_sdk, "import openai.types", "import operator"),
         (raises_http_exception, "raise HTTPException(409, 'taken')", "raise_rule(409, 'taken')"),
         (logs_with_traceback, "logger.exception('job failed')", "logger.error('job failed: %s', type(exc).__name__)"),
+        (reads_tobe_nodes_directly, "select(TobeNode.id, TobeNode.level)", "select_live_nodes(TobeNode.id, TobeNode.level)"),
+        (reads_tobe_nodes_directly, "select(func.count()).select_from(TobeNode)", "select(TobeLine.node_id).join(TobeNode)"),
     ],
 )
 def test_predicates_catch_the_bad_form_only(predicate: Predicate, bad: str, good: str) -> None:

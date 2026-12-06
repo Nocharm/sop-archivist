@@ -211,6 +211,14 @@
   .asg-node-lines { display: grid; gap: 2px; padding: 2px 10px 8px calc(36px + var(--d, 0) * var(--ind)); border-bottom: 1px solid var(--line); background: var(--sunken); font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-2); overflow-wrap: anywhere; }
   .asg-count { min-width: 20px; height: 18px; padding: 0 5px; border: 1px solid var(--line-2); border-radius: 9px; font: 600 var(--fs-micro) / 16px var(--font-mono); color: var(--ink-2); text-align: center; font-variant-numeric: tabular-nums; }
   .asg-count[data-zero] { border-color: var(--line); color: var(--ink-4); }
+  /* 구조 고침(2026-12-06): 고친 섹션의 "고침" 표시 - 중립 타일(테두리 + 흐린 잉크, 칠 없음), 누가 · 언제 · 무엇은 툴팁 */
+  .asg-edited { display: inline-grid; place-items: center; width: 18px; height: 18px; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--surface); color: var(--ink-3); flex: none; }
+  /* 펼친 섹션 글의 줄 - 글 + 줄 끝 ⋯(줄에 올리거나 포커스일 때만, 터치 화면은 늘) */
+  .asg-tline { display: flex; align-items: flex-start; gap: 6px; }
+  .asg-tline-text { flex: 1; min-width: 0; }
+  .asg-tline > .asg-more { opacity: 0; }
+  .asg-tline:is(:hover, :focus-within) > .asg-more, .asg-tline > .asg-more[aria-expanded="true"] { opacity: 1; }
+  @media (hover: none) { .asg-tline > .asg-more { opacity: 1; } }
   /* To-be 마디와 커서 묶음(D11, 시안 층 2 To-be 상태): 상관없는 마디는 38%(마우스 · 키보드 포커스면 밝게 - 숨은 줄의 흐린 글 + 태그와 다른 표시),
      보낸 마디는 왼쪽 하늘색 막대(막대 쪽 모서리 직각) + ← 커서 묶음 번호, 추천 마디는 차례 */
   .asg-node[data-off] { opacity: 0.38; }
