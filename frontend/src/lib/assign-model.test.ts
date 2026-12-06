@@ -939,9 +939,9 @@ describe("unchanged chip and counts", () => {
   });
 
   it("builds the edit command for a flip and the replace command for a justification", () => {
-    // 같은 글인지는 서버가 본다 - 새 글의 앞뒤 공백만 걷고, 비면 지우기
-    expect(buildJustificationReplaceCommand("Old reason.", "  New reason. ")).toEqual({ type: "justification_replace", from: "Old reason.", to: "New reason." });
-    expect(buildJustificationReplaceCommand("Old reason.", "   ")).toEqual({ type: "justification_replace", from: "Old reason.", to: "" });
+    // 같은 글 · 앞뒤 공백은 서버가 본다(normalize_justification · ExtraText가 걷는다) - 친 글 그대로 보낸다
+    expect(buildJustificationReplaceCommand("Old reason.", "  New reason. ")).toEqual({ type: "justification_replace", from: "Old reason.", to: "  New reason. " });
+    expect(buildJustificationReplaceCommand("Old reason.", "Line one.\nLine two.")).toEqual({ type: "justification_replace", from: "Old reason.", to: "Line one.\nLine two." });
     expect(buildOverrideCommand(7, "unchanged")).toEqual({ type: "save", ops: [{ op: "edit", mapping_id: 7, unchanged_override: "unchanged" }], sources: [], pick: null });
   });
 });

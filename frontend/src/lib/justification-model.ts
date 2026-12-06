@@ -1,5 +1,6 @@
 // 사유(Justification) 화면 셈(2026-12-06 명세 §3) - 입력 칸의 다시 쓰기 제안과 Batch 탭 사유 갈래의 고유값 목록(정렬 · 거름 · 바꾸기 확인).
-// 고유값과 같은 글 판정은 서버(GET /justifications - mappings.normalize_justification)가 정한다 - 여기는 받은 목록을 늘어놓고 거르기만 한다(판정 사본 아님).
+// 고유값과 같은 글 판정은 서버(GET /justifications - mappings.normalize_justification)가 정한다 - 여기는 받은 목록을 늘어놓고 거르기만 한다(판정 사본 아님 -
+// 고친 글이 그대로인지도 보지 않는다. 그대로 보내면 서버가 바뀐 행 0으로 답한다).
 import type { BundleJustification, MappingWrite, Phrase } from "./api-assign";
 import { filterPhrases } from "./assign-model";
 
@@ -42,13 +43,24 @@ export function listShownJustifications(items: readonly BundleJustification[], q
   return order === "asc" ? found : found.reverse();
 }
 
-export type ReplacePlan = { kind: "same" } | { kind: "replace" | "clear"; rows: number };
+export interface ReplacePlan {
+  kind: "replace" | "clear";
+  rows: number;
+}
 
-/** 고친 글을 보내면 무엇이 되나 - 확인 한 줄("n행이 바뀝니다" · 비우면 "n행의 사유를 지웁니다")과 단추 켜짐. 앞뒤 공백만 걷는다(서버도 같다) */
-export function planJustificationReplace(item: BundleJustification, draft: string): ReplacePlan {
-  const next = draft.trim();
-  if (next === item.text) return { kind: "same" };
-  return { kind: next === "" ? "clear" : "replace", rows: item.rows };
+/**
+ * 고친 글을 보내면 무엇이 되나 - 확인 한 줄("n행이 바뀝니다" · 비우면 "n행의 사유를 지웁니다")과 단추 이름. rows는 다시 받은 목록의 그 글 행 수.
+ * 빈 칸인가만 본다(지우기 문구) - 같은 글인지는 서버가 본다(G15)
+ */
+export function planJustificationReplace(rows: number, draft: string): ReplacePlan {
+  return { kind: draft.trim() === "" ? "clear" : "replace", rows };
+}
+
+const FIELD_ROWS_MAX = 6; // 사유 칸이 자라는 최대 줄 수 - 넘으면 칸 안에서 굴린다. 늘리면 인스펙터 카드 · Batch 줄이 길어진다
+
+/** 사유 칸(textarea)의 줄 수 - 친 줄 수대로 자라고(1 ~ FIELD_ROWS_MAX), 접혀 넘친 줄은 CSS field-sizing이 맡는다 */
+export function countJustificationRows(text: string): number {
+  return Math.min(Math.max(text.split("\n").length, 1), FIELD_ROWS_MAX);
 }
 
 /** 바꾸기 응답의 결과 수 - 사유가 바뀐 행 수(서버가 돌려준 rows_changed). 바뀐 것이 없으면 0 */

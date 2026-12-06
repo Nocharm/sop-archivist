@@ -20,14 +20,14 @@ const flush = () => act(async () => {
   await Promise.resolve();
 });
 const click = (testId: string) => act(async () => find(testId)?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-function type(el: HTMLInputElement, value: string) {
+function type(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
   act(() => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(el, value);
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")?.set?.call(el, value);
     el.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
 
-async function show(onReplace: (from: string, to: string) => void, result: number | null = null) {
+async function show(onReplace: (from: string, to: string) => void, result: number | null = null, loadKey = "5:0") {
   await act(async () =>
     root.render(
       createElement(
@@ -35,7 +35,7 @@ async function show(onReplace: (from: string, to: string) => void, result: numbe
         null,
         createElement(BatchTab, {
           renderExact: (switcher: ReactNode) => createElement("div", { "data-testid": "exact" }, switcher),
-          renderJustification: (switcher: ReactNode) => createElement(BatchJustificationPanel, { bundleId: 4, loadKey: "5:0", canWrite: true, isSending: false, result, onReplace, switcher }),
+          renderJustification: (switcher: ReactNode) => createElement(BatchJustificationPanel, { bundleId: 4, loadKey, canWrite: true, isSending: false, result, onReplace, switcher }),
         }),
       ),
     ),
@@ -99,9 +99,10 @@ describe("Batch justification view", () => {
     await flush();
 
     await click("assign-batch-just-edit-1");
-    const input = find("assign-batch-just-input") as HTMLInputElement;
+    const input = find("assign-batch-just-input") as HTMLTextAreaElement;
     expect(input.value).toBe("merged into the WI");
-    expect((find("assign-batch-just-confirm") as HTMLButtonElement).disabled).toBe(true); // 그대로면 보낼 것이 없다
+    // 같은 글인지는 서버가 본다(G15) - 단추는 켜 두고, 그대로 보내면 서버가 0행으로 답한다
+    expect((find("assign-batch-just-confirm") as HTMLButtonElement).disabled).toBe(false);
     type(input, "Merged into WI.");
     expect(find("assign-batch-just-plan")?.textContent).toBe("Rows to change: 1");
     await click("assign-batch-just-confirm");
@@ -112,8 +113,42 @@ describe("Batch justification view", () => {
     type(find("assign-batch-just-input") as HTMLInputElement, "  ");
     expect(find("assign-batch-just-plan")?.textContent).toBe("Rows to clear: 4");
     expect(find("assign-batch-just-confirm")?.textContent).toBe("Clear all");
-    act(() => find("assign-batch-just-input")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    act(() => find("assign-batch-just-input")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
     expect(onReplace).toHaveBeenLastCalledWith("Split by task.", "  ");
+  });
+
+  it("keeps line breaks: the value shows its lines, Shift+Enter adds a line and Enter replaces with the lines", async () => {
+    api.listBundleJustifications.mockResolvedValue({ revision: 5, items: [{ text: "Line one.\nLine two.", rows: 2, groups: 1 }] });
+    const onReplace = vi.fn();
+    await show(onReplace);
+    await click("assign-batch-mode-justification");
+    await flush();
+    expect(texts()).toEqual(["Line one.\nLine two."]);
+
+    await click("assign-batch-just-edit-0");
+    const field = find("assign-batch-just-input") as HTMLTextAreaElement;
+    expect(field.tagName).toBe("TEXTAREA");
+    expect(field.value).toBe("Line one.\nLine two.");
+    type(field, "Line one.\nLine three.");
+    const shiftEnter = new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, cancelable: true });
+    act(() => field.dispatchEvent(shiftEnter));
+    expect(shiftEnter.defaultPrevented).toBe(false);
+    expect(onReplace).not.toHaveBeenCalled();
+    act(() => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+    expect(onReplace).toHaveBeenCalledWith("Line one.\nLine two.", "Line one.\nLine three.");
+  });
+
+  it("the confirm line counts the rows of the list read again, not the rows when editing began", async () => {
+    await show(vi.fn());
+    await click("assign-batch-mode-justification");
+    await flush();
+    await click("assign-batch-just-edit-1");
+    type(find("assign-batch-just-input") as HTMLTextAreaElement, "Merged into WI.");
+    expect(find("assign-batch-just-plan")?.textContent).toBe("Rows to change: 1");
+
+    api.listBundleJustifications.mockResolvedValue({ revision: 6, items: [{ text: "merged into the WI", rows: 3, groups: 2 }] });
+    await show(vi.fn(), null, "6:0");
+    expect(find("assign-batch-just-plan")?.textContent).toBe("Rows to change: 3");
   });
 
   it("shows the result line it is given and the empty state when the bundle has no justification", async () => {
