@@ -67,8 +67,9 @@ function followReveal(head: Element, target: ScrollTarget): () => void {
       pane.scrollTop,
       pane.scrollHeight - pane.clientHeight,
     );
-    // 바로 옮긴다 - 받아 온 내용으로 다시 맞출 때 부드러운 굴림이 앞 목표로 계속 가지 않게(움직임 줄이기 설정이면 아코디언도 없어 한 번에 끝난다)
-    if (next !== null) pane.scrollTop = next;
+    // 부드럽게 옮긴다(사용자 요청 2026-12-06) - 자리는 지금 scrollTop과 줄 자리로 매번 새로 재니, 받아 온 내용으로 다시 맞출 때 부르는 scrollTo가 굴림의 목표를 새 자리로 바꾼다.
+    // 움직임 줄이기 설정이면 바로(아코디언도 없어 한 번에 끝난다)
+    if (next !== null) pane.scrollTo({ top: next, behavior: isReducedMotion() ? "auto" : "smooth" });
     // 아코디언이 여닫히는 동안 판 높이가 덜 자라 끝에서 덜 굴렀을 수 있다 - 움직임이 끝나면 한 번 더
     const moving = typeof pane.getAnimations === "function" ? pane.getAnimations({ subtree: true }).filter((animation) => animation.playState === "running") : [];
     if (moving.length > 0) void Promise.allSettled(moving.map((animation) => animation.finished)).then(schedule);
