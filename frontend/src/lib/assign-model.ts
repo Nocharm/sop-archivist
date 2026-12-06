@@ -894,9 +894,9 @@ export function buildExactSendCommand(items: readonly { group_id: number; node_i
   return { type: "exact_send", items: items.map((item) => ({ group_id: item.group_id, node_id: item.node_id })) };
 }
 
-/** Batch 사유 갈래에서 고친 글 → 같은 글 행 전부를 바꾸는 명령 하나(to가 비면 지우기). 앞뒤 공백만 걷는다 - 같은 글인지는 서버가 본다 */
+/** Batch 사유 갈래에서 고친 글 → 같은 글 행 전부를 바꾸는 명령 하나(to가 비면 지우기). 친 글 그대로 - 앞뒤 공백 · 같은 글은 서버가 본다(G15) */
 export function buildJustificationReplaceCommand(from: string, to: string): AssignCommand {
-  return { type: "justification_replace", from, to: to.trim() };
+  return { type: "justification_replace", from, to };
 }
 
 /** 줄 선 명령들 → 대상마다 마지막으로 고른 것(칩이 그릴 낙관 표시) */

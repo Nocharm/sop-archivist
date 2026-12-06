@@ -14,9 +14,9 @@ const find = (testId: string) => host.querySelector<HTMLElement>(`[data-testid="
 const OWN: BundleJustification[] = [{ text: "Split by task.", rows: 3, groups: 2 }];
 const PHRASES: Phrase[] = [{ id: 7, text: "Moved to the WI.", lang: "en", use_count: 5 }, { id: 8, text: "Split by task.", lang: "en", use_count: 9 }];
 
-function type(el: HTMLInputElement, value: string) {
+function type(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
   act(() => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(el, value);
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")?.set?.call(el, value);
     el.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
@@ -66,6 +66,48 @@ describe("JustificationField", () => {
     expect(onCommit).toHaveBeenCalledWith("New reason.");
   });
 
+  it("keeps line breaks: a growing textarea where Shift+Enter starts a new line and Enter saves the lines (사유는 여러 줄일 수 있다)", () => {
+    const onCommit = vi.fn();
+    showField(onCommit, "Line one.\nLine two.");
+    const field = find("f") as HTMLTextAreaElement;
+    expect(field.tagName).toBe("TEXTAREA");
+    expect(field.value).toBe("Line one.\nLine two.");
+    expect(field.rows).toBe(2);
+    act(() => field.focus());
+
+    type(field, "Line one.\nLine three.");
+    const shiftEnter = new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, cancelable: true });
+    act(() => field.dispatchEvent(shiftEnter));
+    expect(shiftEnter.defaultPrevented).toBe(false); // 줄바꿈은 칸이 넣는다
+    expect(onCommit).not.toHaveBeenCalled();
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    act(() => field.dispatchEvent(enter));
+    expect(enter.defaultPrevented).toBe(true);
+    expect(onCommit).toHaveBeenCalledWith("Line one.\nLine three.");
+  });
+
+  it("saves once: leaving right after Enter does not send the same text again", () => {
+    const onCommit = vi.fn();
+    showField(onCommit, "Old.");
+    const field = find("f") as HTMLTextAreaElement;
+    act(() => field.focus());
+    type(field, "New.");
+    act(() => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+    act(() => field.blur());
+    expect(onCommit).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves once: leaving right after a pick does not send the picked text again", () => {
+    const onCommit = vi.fn();
+    showField(onCommit);
+    const field = find("f") as HTMLTextAreaElement;
+    act(() => field.focus());
+    act(() => host.querySelector<HTMLElement>('[data-testid="f-phrase-1"]')?.click());
+    act(() => field.blur());
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledWith("Moved to the WI.");
+  });
+
   it("Esc drops the edit and leaving with an empty field clears the row", () => {
     const onCommit = vi.fn();
     showField(onCommit, "Old.");
@@ -90,5 +132,13 @@ describe("JustificationBox", () => {
     expect(find("assign-extra-phrase-0")?.dataset.source).toBe("bundle");
     act(() => find("assign-extra-phrase-1")?.click());
     expect(onDraft).toHaveBeenCalledWith("Moved to the WI.");
+  });
+
+  it("keeps the line breaks of a draft in a growing textarea", () => {
+    act(() => root.render(createElement(LangProvider, null, createElement(JustificationBox, { shown: true, draft: "Line one.\nLine two.", onDraft: vi.fn(), own: OWN, phrases: PHRASES, disabled: false }))));
+
+    const field = find("assign-extra-input") as HTMLTextAreaElement;
+    expect(field.tagName).toBe("TEXTAREA");
+    expect(field.value).toBe("Line one.\nLine two.");
   });
 });

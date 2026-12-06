@@ -1,16 +1,18 @@
 // Batch 탭 둘째 갈래 "사유"(2026-12-06 명세 §3) - 이 묶음 행들의 Justification 고유값(값 · 행 수 · 묶음 수, 서버 GET /justifications)을 늘어놓고
 // 비슷한 것을 훑어 한 글로 맞춘다: 오름 · 내림차순 · 거름(lib/justification-model.ts), 값을 눌러 고치면 확인 한 줄("n행이 바뀝니다")과 함께
-// 그 글과 같은 행 전부를 새 글로(쓰기 줄의 justification_replace 하나 - POST /justifications/replace, Ctrl+Z 한 번). 빈 글로 바꾸면 지우기. 같은 글 판정은 서버다.
+// 그 글과 같은 행 전부를 새 글로(쓰기 줄의 justification_replace 하나 - POST /justifications/replace, Ctrl+Z 한 번). 빈 글로 바꾸면 지우기. 같은 글 판정은 서버다 -
+// 고친 글이 그대로여도 단추는 켜 두고 서버 결과(바뀐 행 0 · 404 그 글 없음)를 따른다. 사유는 여러 줄일 수 있다(값은 줄을 바꿔 두 줄까지, 칸은 자라는 textarea).
 // 목록은 탭이 보이는 동안 매핑 revision이 바뀔 때마다 다시 받는다(숨긴 탭은 <Activity>가 받기를 멈춘다).
 "use client";
 
 import { ArrowDownAZ, ArrowUpZA, MessageSquareText } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import { JustificationText } from "@/components/assign/justification-box";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
 import { Tooltip } from "@/components/ui/tooltip";
-import { JUSTIFICATION_EXTRA_MAX, listBundleJustifications, type BundleJustification } from "@/lib/api-assign";
+import { listBundleJustifications } from "@/lib/api-assign";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
 import { listShownJustifications, planJustificationReplace, type JustificationOrder } from "@/lib/justification-model";
@@ -31,7 +33,8 @@ interface BatchJustificationPanelProps {
 }
 
 interface Editing {
-  from: BundleJustification;
+  /** 고치는 글(서버 목록의 text) - 행 수는 다시 받은 목록에서 읽는다 */
+  from: string;
   draft: string;
 }
 
@@ -52,14 +55,15 @@ export function BatchJustificationPanel({ bundleId, loadKey, canWrite, isSending
     );
   }
   const shown = listShownJustifications(data.items, query, order);
+  const editedItem = editing === null ? undefined : data.items.find((item) => item.text === editing.from);
   // 고치던 글이 다시 받은 목록에 없으면(그새 바뀜) 고치기를 접는다 - 렌더 중 상태 맞추기
-  if (editing !== null && !data.items.some((item) => item.text === editing.from.text)) setEditing(null);
-  const plan = editing === null ? null : planJustificationReplace(editing.from, editing.draft);
-  const canReplace = canWrite && plan !== null && plan.kind !== "same" && !isSending && !loaded.isLoading;
+  if (editing !== null && editedItem === undefined) setEditing(null);
+  const plan = editing === null || editedItem === undefined ? null : planJustificationReplace(editedItem.rows, editing.draft);
+  const canReplace = canWrite && plan !== null && !isSending && !loaded.isLoading;
 
   function submit() {
     if (editing === null || !canReplace) return;
-    onReplace(editing.from.text, editing.draft);
+    onReplace(editing.from, editing.draft);
     setEditing(null);
   }
 
@@ -105,31 +109,30 @@ export function BatchJustificationPanel({ bundleId, loadKey, canWrite, isSending
         ) : (
           <ul className="asg-bat-list" data-testid="assign-batch-just-list">
             {shown.map((item, at) => {
-              const isEditing = editing !== null && editing.from.text === item.text;
+              const isEditing = editing !== null && editing.from === item.text;
               return (
                 <li key={item.text} className="asg-bat-row asg-just-row" data-editing={isEditing ? "" : undefined} data-testid={`assign-batch-just-item-${at}`}>
                   {isEditing && editing !== null ? (
                     <div className="grid min-w-0 gap-1.5">
-                      <input
-                        type="text"
-                        className="asg-field w-full"
+                      <JustificationText
                         value={editing.draft}
-                        maxLength={JUSTIFICATION_EXTRA_MAX}
-                        aria-label={t("assign.batch.just.edit", { text: item.text })}
-                        data-testid="assign-batch-just-input"
+                        testId="assign-batch-just-input"
+                        ariaLabel={t("assign.batch.just.edit", { text: item.text })}
                         autoFocus
-                        onChange={(event) => setEditing({ from: editing.from, draft: event.target.value })}
+                        onChange={(draft) => setEditing({ from: editing.from, draft })}
+                        onEnter={submit}
                         onKeyDown={(event) => {
-                          if (event.key === "Enter") submit();
-                          else if (event.key === "Escape") {
+                          if (event.key === "Escape") {
                             event.stopPropagation();
                             setEditing(null);
                           }
                         }}
                       />
-                      <p className="asg-bat-confirm" role="status" data-testid="assign-batch-just-plan" data-kind={plan?.kind}>
-                        {plan === null || plan.kind === "same" ? t("assign.batch.just.same") : t(plan.kind === "clear" ? "assign.batch.just.willClear" : "assign.batch.just.willChange", { n: plan.rows })}
-                      </p>
+                      {plan !== null && (
+                        <p className="asg-bat-confirm" role="status" data-testid="assign-batch-just-plan" data-kind={plan.kind}>
+                          {t(plan.kind === "clear" ? "assign.batch.just.willClear" : "assign.batch.just.willChange", { n: plan.rows })}
+                        </p>
+                      )}
                       <div className="flex min-w-0 items-center gap-2">
                         <button type="button" className="btn pri" disabled={!canReplace} data-testid="assign-batch-just-confirm" onClick={submit}>
                           {t(plan?.kind === "clear" ? "assign.batch.just.clear" : "assign.batch.just.replace")}
@@ -146,7 +149,7 @@ export function BatchJustificationPanel({ bundleId, loadKey, canWrite, isSending
                       disabled={!canWrite}
                       aria-label={t("assign.batch.just.edit", { text: item.text })}
                       data-testid={`assign-batch-just-edit-${at}`}
-                      onClick={() => setEditing({ from: item, draft: item.text })}
+                      onClick={() => setEditing({ from: item.text, draft: item.text })}
                     >
                       <span className="asg-just-text">{item.text}</span>
                     </button>

@@ -255,8 +255,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [suggestAsked, setSuggestAsked] = useState<number | null>(null);
   const [extraDraft, setExtraDraft] = useState("");
   const [phrasesVersion, setPhrasesVersion] = useState(0);
-  // 이 묶음의 사유 고유값(다시 쓰기 제안 · Batch 사유 갈래)을 다시 받는 차례 - 사유가 닿는 쓰기 · 되돌리기 · 거절된 바꾸기 뒤에 올린다(저장마다 받지 않게)
+  // 이 묶음의 사유 고유값(다시 쓰기 제안 · Batch 사유 갈래)을 다시 받는 차례 - revision이 그대로인 거절된 바꾸기(404) 뒤에 올린다. 쓰기 · 되돌리기 · 충돌 재읽기는 revision이 열쇠에 든다
   const [justVersion, setJustVersion] = useState(0);
+  const justKey = `${view.revision}:${justVersion}`;
   const [scrollTo, setScrollTo] = useState<ScrollTarget | null>(startView.scrollTo);
   // Batch 탭 줄을 누른 후보의 To-be 섹션(사용자 요청 2026-12-06) - 고르지 않고 To-be Tree가 그 줄까지 그려 굴러 가 보이게만. As-is 커서와 함께 굴리니 굴림을 따로 둔다
   const [tobeFocus, setTobeFocus] = useState<number | null>(null);
@@ -270,8 +271,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [isBatchMounted, setBatchMounted] = useState(false);
   if (preview.tab === "batch" && !isBatchMounted) setBatchMounted(true);
   const [batchResult, setBatchResult] = useState<BatchResult | null>(null);
-  // Batch 사유 갈래의 마지막으로 받아들여진 바꾸기에서 사유가 바뀐 행 수
-  const [justResult, setJustResult] = useState<number | null>(null);
+  // Batch 사유 갈래의 마지막으로 받아들여진 바꾸기에서 사유가 바뀐 행 수와 그 응답의 revision - revision이 움직이면(Ctrl+Z · 다른 쓰기) 결과 줄은 낡아 그리지 않는다
+  const [justResult, setJustResult] = useState<{ rows: number; revision: number } | null>(null);
   // 글쇠를 꾹 눌러 옮기는 중인가 - 원본이 움직임 없이 바로 따라간다
   const [repeating, setRepeating] = useState(false);
   const help = useHelpPrefs("assign");
@@ -280,7 +281,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   // 펼치기 · 접기의 아코디언 움직임(P3) - 접힘 · 줄 펼침을 바꾸는 곳은 모두 이것을 지난다
   const foldMotion = useTreeFoldMotion(board);
   const phrases = useLoaded((signal) => listJustificationPhrases(signal), String(phrasesVersion));
-  const ownJustifications = useLoaded((signal) => listBundleJustifications(bundleId, signal), `${bundleId}:${justVersion}`);
+  const ownJustifications = useLoaded((signal) => listBundleJustifications(bundleId, signal), `${bundleId}:${justKey}`);
 
   const queue = useAssignQueue(bundleId, {
     readRevision,
@@ -292,11 +293,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     onWrite(write, command) {
       applyWrite(write);
       if (command.type === "exact_send") setBatchResult(readBatchResult(write));
-      if (command.type === "justification_replace") setJustResult(countReplacedRows(write));
+      if (command.type === "justification_replace") setJustResult({ rows: countReplacedRows(write), revision: write.revision });
       // 사유를 실어 보냈으면 목록이 바뀌었다 - 다른 묶음의 사유 칸에 바로 보이게 다시 읽는다(바꾸기도 새 글을 목록에 적는다)
       if (command.type === "justification_replace" || (command.type === "save" && command.ops.some((op) => op.op !== "clear" && op.justification_extra))) setPhrasesVersion((version) => version + 1);
-      // 이 묶음의 사유 고유값은 지운 사유 · 되돌리기에도 바뀐다
-      if (command.type === "justification_replace" || command.type === "undo" || (command.type === "save" && command.ops.some((op) => op.op !== "clear" && op.justification_extra !== undefined))) setJustVersion((version) => version + 1);
     },
     async onConflict() {
       await reload();
@@ -1071,10 +1070,10 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
                   renderJustification={(switcher) => (
                     <BatchJustificationPanel
                       bundleId={bundleId}
-                      loadKey={`${view.revision}:${justVersion}`}
+                      loadKey={justKey}
                       canWrite={canWrite}
                       isSending={unsettled.some((command) => command.type === "justification_replace")}
-                      result={justResult}
+                      result={justResult !== null && justResult.revision === view.revision ? justResult.rows : null}
                       onReplace={(from, to) => {
                         setJustResult(null);
                         enqueue(buildJustificationReplaceCommand(from, to));

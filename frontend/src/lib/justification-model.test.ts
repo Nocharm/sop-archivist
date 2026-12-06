@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { BundleJustification, MappingWrite, Phrase } from "./api-assign";
-import { countReplacedRows, listJustificationSuggestions, listShownJustifications, planJustificationReplace } from "./justification-model";
+import { countJustificationRows, countReplacedRows, listJustificationSuggestions, listShownJustifications, planJustificationReplace } from "./justification-model";
 
 const own = (text: string, rows: number, groups = rows): BundleJustification => ({ text, rows, groups });
 const phrase = (id: number, text: string, use_count: number): Phrase => ({ id, text, lang: "en", use_count });
@@ -44,9 +44,16 @@ describe("the justification view of the Batch tab", () => {
   });
 
   it("says how many rows change, or are cleared, before replacing", () => {
-    expect(planJustificationReplace(own("Beta", 2), "Beta  ")).toEqual({ kind: "same" });
-    expect(planJustificationReplace(own("Beta", 2), " Better ")).toEqual({ kind: "replace", rows: 2 });
-    expect(planJustificationReplace(own("Beta", 2), "   ")).toEqual({ kind: "clear", rows: 2 });
+    // 같은 글인지는 서버가 본다(G15) - 그대로인 글도 바꾸기로 두고 서버 결과(0행)를 따른다
+    expect(planJustificationReplace(2, "Beta  ")).toEqual({ kind: "replace", rows: 2 });
+    expect(planJustificationReplace(2, " Better ")).toEqual({ kind: "replace", rows: 2 });
+    expect(planJustificationReplace(2, "   ")).toEqual({ kind: "clear", rows: 2 });
+  });
+
+  it("grows the justification field by its lines, one at least and six at most", () => {
+    expect(countJustificationRows("")).toBe(1);
+    expect(countJustificationRows("One.\nTwo.")).toBe(2);
+    expect(countJustificationRows("1\n2\n3\n4\n5\n6\n7\n8")).toBe(6);
   });
 
   it("reads the changed row count from the replace answer", () => {
