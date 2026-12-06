@@ -169,8 +169,6 @@ describe("planTobeLinks", () => {
     expect(plan({ candidates: cands(6, 2), enterNodeId: 10 }).ends.map((end) => [end.kind, end.anchor.id])).toEqual([["next", 10], ["sug", 6], ["sug", 2]]);
     // 묶음 안 줄을 골랐으면 Enter 선은 고른 줄마다(Enter가 그 줄만 보낸다 - P8 시작 줄과 같다)
     expect(plan({ candidates: cands(6, 2), enterNodeId: 10, enterLines: [21, 22] }).ends.filter((end) => end.kind === "next").map((end) => [end.origin.kind, end.origin.id, end.anchor.id])).toEqual([["line", 21, 10], ["line", 22, 10]]);
-    // AI 순위를 기다려 Enter가 막힌 동안 고른 곳의 선은 긋되 흐르지 않는다(held)
-    expect(plan({ enterNodeId: 10, isEnterHeld: true }).ends.filter((end) => end.kind === "next").map((end) => [end.anchor.id, end.held])).toEqual([[10, true]]);
     expect(plan({ candidates: cands(6, 2) }).ends.map((end) => end.kind)).toEqual(["sug", "sug"]);
   });
 
@@ -180,7 +178,7 @@ describe("planTobeLinks", () => {
     expect(plan({ state: state(7, "split", [target(3)], { 21: [target(3)], 22: [own(6)] }), enterNodeId: 6, openGroups: new Set([7]) }).ends.map((end) => end.kind)).toEqual(["to", "to"]);
   });
 
-  it("draws the Enter line to the target Enter really picks (pickEnterTarget), and none while the AI rank holds Enter (P4)", () => {
+  it("draws the Enter line to the target Enter really picks (pickEnterTarget), and only the tree pick while the AI rank waits (P4)", () => {
     const input = { candidates: cands(6, 2), isLoading: false, pickedNodeId: 10, pickedForSubject: true };
     const enter = (extra: Partial<Parameters<typeof pickEnterTarget>[0]>) => pickEnterTarget({ ...input, pointed: undefined, isAiWaiting: false, ...extra })?.nodeId ?? null;
     const nextOf = (enterNodeId: number | null) => plan({ candidates: cands(6, 2), enterNodeId }).ends.filter((end) => end.kind === "next").map((end) => end.anchor.id);
@@ -188,7 +186,11 @@ describe("planTobeLinks", () => {
     expect(nextOf(enter({}))).toEqual([10]);
     expect(nextOf(enter({ pointed: cands(2)[0] }))).toEqual([2]);
     expect(nextOf(enter({ pickedNodeId: null }))).toEqual([6]);
-    expect(nextOf(enter({ isAiWaiting: true }))).toEqual([]);
+    // 기다리는 동안은 나무에서 고른 섹션만 Enter 대상 - 흐르는 선이 그대로 그어진다
+    expect(nextOf(enter({ isAiWaiting: true }))).toEqual([10]);
+    expect(nextOf(enter({ isAiWaiting: true, pointed: cands(2)[0] }))).toEqual([10]);
+    expect(nextOf(enter({ isAiWaiting: true, pickedNodeId: null }))).toEqual([]);
+    expect(nextOf(enter({ isAiWaiting: true, pickedForSubject: false }))).toEqual([]);
     expect(nextOf(enter({ pickedNodeId: null, isLoading: true }))).toEqual([]);
   });
 

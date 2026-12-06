@@ -104,14 +104,14 @@ describe("key labels", () => {
 });
 
 describe("keys held while the AI ranks (P4)", () => {
-  it("holds 1 · 2 · 3, Enter and Ctrl+Enter - the same sends the Assign · Also buttons and the cards make", () => {
+  it("holds 1 · 2 · 3 only - Enter and Ctrl+Enter still send a section picked in the tree (pickEnterTarget decides)", () => {
     const held = ASSIGN_KEYS.filter((entry) => isHeldWhileAiRanks(entry.id)).map((entry) => entry.id);
 
-    expect(held).toEqual(["assign", "pick_1", "pick_2", "pick_3", "also"]);
+    expect(held).toEqual(["pick_1", "pick_2", "pick_3"]);
   });
 
   it("lets moving, Deleted · N/A, undo and the tabs through", () => {
-    for (const id of ["move_next", "point_next", "deleted", "na", "undo", "next_unassigned", "find", "tab_send", "help"] as const) expect(isHeldWhileAiRanks(id)).toBe(false);
+    for (const id of ["assign", "also", "move_next", "point_next", "deleted", "na", "undo", "next_unassigned", "find", "tab_send", "help"] as const) expect(isHeldWhileAiRanks(id)).toBe(false);
   });
 });
 

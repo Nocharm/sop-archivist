@@ -1585,10 +1585,10 @@ export async function run() {
         await aiWait.waitFor({ timeout: T });
         check("the dots wait in place of the list while the AI ranks this group", (await page.locator('[data-testid="assign-recommend"], [data-testid="assign-recommend-1"]').count()) === 0);
         check(
-          "Assign and Also are off while the dots wait",
+          "Assign and Also are off while the dots wait and nothing is picked in the tree",
           (await page.locator('[data-testid="assign-do-assign"]').isDisabled()) && (await page.locator('[data-testid="assign-do-also"]').isDisabled()),
         );
-        // 1 · Enter · Ctrl+Enter는 아무것도 하지 않는다 - 가리키지도(To-be 마디 data-pointed) 보내지도 않는다
+        // 나무에서 고른 섹션이 없으면 1 · Enter · Ctrl+Enter는 아무것도 하지 않는다 - 가리키지도(To-be 마디 data-pointed) 보내지도 않는다
         await page.keyboard.press("1");
         await page.keyboard.press("Enter");
         await page.keyboard.press("Control+Enter");
@@ -1629,6 +1629,32 @@ export async function run() {
         const seen = await fetch(`${fakeAi}/_requests`).then((response) => response.json(), () => null);
         const asked = seen?.section_rank?.flatMap((request) => request.groups) ?? [];
         check("the fake AI got this group with its candidates", asked.some((group) => group.id === groups["7.1"].id && group.candidates.some((candidate) => candidate.id === nodes["ch1/1.1"])), `requests=${seen?.section_rank?.length ?? "unreachable"}`);
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
+  // AI 순위를 기다리는 동안에도 나무에서 사람이 고른 섹션은 Enter가 보낸다(사용자 요청 2026-12-06) - 고른 섹션이 없는 Enter · 1은 위 단계가 보인 대로 쉰다.
+  // 보낸 뒤 AI 순위가 와도 저장은 사람 것(human) 그대로다. 가짜 AI가 켜진 개발 스택에서만
+  await runStep("assign:ai Enter sends a section picked in the tree while the dots wait", {}, async ({ page }) => {
+    const probe = await (await callApi(page, "POST", `/bundles/${enBundleId}/recommendations`, { data: { group_ids: [] } })).json();
+    if (probe.ai?.state === "off") {
+      console.log("SKIP assign:ai Enter picked - the AI section rank is off");
+      return;
+    }
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        await openAssign(page, bundleId);
+        await clickGroup(page, groups["7.1"].id);
+        const aiWait = page.locator('[data-testid="assign-recommend-ai-wait"]');
+        await aiWait.waitFor({ timeout: T });
+        await clickNode(page, nodes["ch1/1.2"]);
+        check("a section picked in the tree turns Assign on while the dots wait", await page.locator('[data-testid="assign-do-assign"]').isEnabled());
+        await page.keyboard.press("Enter");
+        await waitChip(page, groups["7.1"].id, "node");
+        const rows = (await readMappings(page, bundleId)).rows.filter((row) => row.source_id === groups["7.1"].id);
+        check("Enter sent the picked section while the dots waited, saved as human", rows.length === 1 && rows[0].origin === "human" && rows[0].target_node_id === nodes["ch1/1.2"], JSON.stringify(rows));
       },
       { asisFiles: RECOMMEND_FILES },
     );
