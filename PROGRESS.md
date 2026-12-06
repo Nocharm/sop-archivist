@@ -245,6 +245,16 @@
 
 - 사용자 요청 "로컬 DB를 지우고 배치 · 검색 · 트리 수준 조절을 시험할 데모 DB로": 데모 시드(스모크 전제)는 그대로 두고 따로 시연 묶음 하나 — As-is · To-be가 같은 글 상수를 써 Batch 후보 수를 설계로 정하고, 잘못 읽힌 To-be 세 곳을 넣었다. 숫자는 앱 판정 함수로 셈해 찍고 시험이 범위를 본다(As-is 묶음 깊이는 세 마디 상수라 4~5단은 To-be만).
 
+## 2026-12-06 — Justification · Change summary 1 서버 (모음 feat/justification)
+
+- 사용자 결정 2026-12-06: Change summary는 사람이 쓰지 않고 기계가 As-is 글과 섹션 글을 견준 결과 전체(빠짐 빨강 취소선 · 더함 초록)를 읽을 때 계산(`change_summary.build_change_segments` — N10 줄 맞추기 · 정규화 재사용, 문단 안은 낱말 · 한글 어절은 글자), Excel 칸은 CellRichText · 미리보기는 같은 조각 `segments`. Justification 열은 행의 사람 사유만(묶음 사유는 Info에만), 사유 고유값 목록 · 일괄 바꾸기 API(apply_mapping_ops 한 번 · Ctrl+Z 한 번), 남은 일 `changedNoSummary` → `changedNoJustification`.
+- 가정: 쓰기 API의 `change_summary`는 받아도 무시(옛 화면 호환), 같은 사유 판정은 앞뒤 공백만. 시드(`seeds.py`)는 그대로 — 기본 사유와 같은 행은 사유를 저장하지 않아 Excel Justification이 비는 것은 스텝 2 · 시드 정리 때.
+
+## 2026-12-06 — Batch 줄의 To-be 펼침 · Unassign / Mark Deleted 구분 · 찾기 결과 없음 (fix/assign-batch-focus-labels-empty)
+
+- 사용자 요청 셋: Batch 줄을 누르면 To-be 섹션도 펼쳐 굴려 보이고(고르지는 않음), 판단 단추 "지우기"를 **Unassign · 배정 풀기**(링크 끊기 아이콘) · "Deleted"를 **Mark Deleted · Deleted로 표시**로 갈라 툴팁에 무엇이 저장되는지 적음(Excel · 칩의 Deleted는 그대로).
+- 찾는 글에 맞은 것이 없는 Tree 칸은 이름 줄 대신 결과 없음 빈 상태(**Clear find**), 찾기 전 To-be 고름이 찾기에 걸리지 않으면 찾는 동안 없는 것(`readFoundPick` — 선 거름과 같은 `tobeHitIds`, 찾기를 지우면 돌아옴).
+
 ## 2026-12-06 — P21 Batch 펼침 · 배정 풀기/Deleted로 표시 · 찾기 결과 없음 (v2 UI 다듬기 후속)
 
 - 사용자: Batch 줄 누르면 To-be는 안 펴짐 · 지우기와 Deleted가 헷갈림 · 결과 없을 때 마지막 고른 To-be가 살아 있어 헷갈림. revealTobeNode 재사용, 숨긴 고름은 readFoundPick 한 곳(P20 찾기 걸린 섹션 집합)에서 빼고 값은 남김. 저장된 선 톤 스모크는 떨어진 path를 읽던 흔들림(두 번째)이라 한 틱 안에서 읽게 고침.

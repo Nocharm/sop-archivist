@@ -1,5 +1,5 @@
-"""매핑 서비스 — 묶음의 매핑 읽기(행 · 묶음 상태 · 진행 수), 저장(set · add · clear · edit), 되돌리기, 사유 목록, As-is 대상을
-지울 때 그 매핑 지우기. 커밋은 라우터가 한다.
+"""매핑 서비스 — 묶음의 매핑 읽기(행 · 묶음 상태 · 진행 수), 저장(set · add · clear · edit), 되돌리기, 사유 목록, 묶음의 Justification
+고유값 · 일괄 바꾸기, As-is 대상을 지울 때 그 매핑 지우기. 커밋은 라우터가 한다.
 
 물려받기와 묶음 상태는 `mapping_rules`의 함수가 정하고(G15) 여기는 그 결과를 응답 꼴로 싣는다 — 화면은 이 값을 그릴 뿐 다시
 풀지 않는다. 쓰기는 묶음 쓰기의 꼴을 따른다: 묶음 잠금 → revision 대조(409 revision_conflict) → 바꾸기 → revision + 1 →
@@ -66,7 +66,6 @@ from app.sop.models import (
 from app.sop.schemas import NO_NUL
 from app.sop.tobe_live import find_retired_nodes, select_live_nodes
 from app.sop.unchanged import CompareOut, UnchangedOut, UnchangedState, build_compare, judge_rows
-from app.sop.unchanged_rules import OVERRIDE_CHANGED, STATE_SAME
 
 READY_STATUS = "ready"
 EVENT_SAVE = "mappings.save"
@@ -140,13 +139,24 @@ class ClearOp(_StrictModel):
 
 
 class EditOp(_StrictModel):
-    """행 하나의 글 칸을 고친다 — 보낸 칸만."""
+    """행 하나의 글 칸을 고친다 — 보낸 칸만. change_summary는 받아도 쓰지 않는다(사용자 결정 2026-12-06 — Change summary는 기계가 계산한다.
+    옛 화면이 보내도 422가 되지 않게 칸만 남긴다)."""
 
     op: Literal["edit"]
     mapping_id: MappingId
     justification_extra: ExtraText | None = None
     change_summary: SummaryText | None = None
     unchanged_override: Literal["changed", "unchanged"] | None = None
+
+
+class JustificationReplaceIn(_StrictModel):
+    """Justification 일괄 바꾸기 — 그 묶음에서 사유가 from과 같은(앞뒤 공백만 무시) 행 전부를 to로. to가 빈 글이면 지운다."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    revision: Revision
+    from_text: PhraseText = Field(alias="from")
+    to: ExtraText
 
 
 MappingOp = Annotated[SetOp | AddOp | ClearOp | EditOp, Field(discriminator="op")]
@@ -207,8 +217,8 @@ class MappingRowOut(BaseModel):
     target_kind: str
     target_node_id: int | None
     position: int
-    justification_extra: str
-    change_summary: str
+    justification_extra: str  # 사람 Justification 전체(사용자 결정 2026-12-06 — 묶음 사유는 Excel Info에만)
+    change_summary: str  # 옛 사람 요약 — 더 쓰지 않는다(Change summary는 결과 Excel이 계산한다)
     unchanged_override: str | None
     origin: str
     seed_line_label: str = ""  # 정답표 씨앗이 섹션으로 올리기 전의 줄 글자(N13) — 1단계 화면은 그리지 않는다(2단계 N15)
@@ -283,6 +293,19 @@ class MappingWriteOut(BaseModel):
     unchanged: dict[int, UnchangedOut | None] = Field(default_factory=dict)
 
 
+class JustificationItemOut(BaseModel):
+    """묶음에서 쓴 Justification 고유값 하나 — 같은 글은 앞뒤 공백만 무시하고 글자 그대로 견준다."""
+
+    text: str
+    rows: int  # 그 글을 가진 매핑 행 수
+    groups: int  # 그 행들이 덮는 번호 묶음 수(묶음 행은 그 묶음, 줄 행은 그 줄의 묶음, 문서 행은 그 문서의 묶음 전부)
+
+
+class JustificationListOut(BaseModel):
+    items: list[JustificationItemOut]  # 글 차례(대소문자를 접은 차례, 같으면 글자 차례) — 정렬 · 거름은 화면이 한다
+    revision: int
+
+
 class PhraseOut(BaseModel):
     id: int
     text: str
@@ -314,7 +337,7 @@ def _build_row_out(row: Mapping, states: dict[int, UnchangedState | None] | None
         target_node_id=row.target_node_id, position=row.position, justification_extra=row.justification_extra,
         change_summary=row.change_summary, unchanged_override=row.unchanged_override, origin=row.origin,
         seed_line_label=row.seed_line_label, updated_by=row.updated_by, updated_at=row.updated_at,
-        unchanged=state.to_out(row.unchanged_override) if state is not None else None,
+        unchanged=state.to_out(row.unchanged_override, row.justification_extra) if state is not None else None,
     )
 
 
@@ -735,14 +758,13 @@ class _Writer:
                 row.seed_line_label = item.seed_line_label
                 row.unchanged_override = item.unchanged_override
 
-    def edit(self, op: EditOp, row: Mapping, *, mark_changed: bool = False) -> None:
-        changes = op.model_dump(include=op.model_fields_set & {"justification_extra", "change_summary", "unchanged_override"})
+    def edit(self, op: EditOp, row: Mapping) -> None:
+        # change_summary는 받아도 쓰지 않는다(EditOp) — 사유와 뒤집은 값만
+        changes = op.model_dump(include=op.model_fields_set & {"justification_extra", "unchanged_override"})
         # 글 칸의 null은 "보내지 않음"과 같다(비우려면 빈 글) — 뒤집은 값의 null만 "판정으로 되돌림"이다
         changes = {
             field: value for field, value in changes.items() if value is not None or field == "unchanged_override"
         }
-        if mark_changed:
-            changes["unchanged_override"] = OVERRIDE_CHANGED
         if any(getattr(row, field) != value for field, value in changes.items()):
             for field, value in changes.items():
                 setattr(row, field, value)
@@ -812,7 +834,7 @@ async def _build_write_out(
         documents=await _load_document_targets(session, bundle.id, rows, document_ids=document_ids),
         groups=[_build_group_out(view, removals.get(view.id)) for view in views],
         unchanged={
-            row.id: state.to_out(row.unchanged_override) if (state := states.get(row.id)) is not None else None
+            row.id: state.to_out(row.unchanged_override, row.justification_extra) if (state := states.get(row.id)) is not None else None
             for row in judged
         },
     )
@@ -837,17 +859,6 @@ async def _list_rows_in_scope(
         or (row.source_kind == SOURCE_GROUP and row.source_id in group_ids)
         or (row.source_kind == SOURCE_LINE and row.source_id in lines_in)
     ]
-
-
-async def _is_summary_on_same_row(session: AsyncSession, bundle: Bundle, op: EditOp, row: Mapping) -> bool:
-    """같음(실효 상태)인 행에 Change summary를 새로 쓰는가 — 그러면 뒤집은 값 changed도 함께 저장한다(N10-R2 [D]: 글을 쓴 것은 바뀌었다는
-    뜻이다). 사람이 같은 요청에서 뒤집은 값을 함께 보냈으면 그것을 따른다."""
-    if "unchanged_override" in op.model_fields_set or not op.change_summary or op.change_summary == row.change_summary:
-        return False
-    if row.target_kind != TARGET_NODE:
-        return False
-    state = (await judge_rows(session, bundle.id, bundle.output_lang, await _load_rows(session, [bundle.id]), [row])).get(row.id)
-    return state is not None and state.effective == STATE_SAME
 
 
 def _sort_rows(rows: dict[SourceKey, list[Mapping]]) -> list[Mapping]:
@@ -918,7 +929,7 @@ async def apply_mapping_ops(
             # 같은 요청의 앞 op가 그 행을 지웠으면 고칠 것이 없다
             row = edited[op.mapping_id]
             if row in rows.get((row.source_kind, row.source_id), []):
-                writer.edit(op, row, mark_changed=await _is_summary_on_same_row(session, bundle, op, row))
+                writer.edit(op, row)
         # op마다 DB에 쓴다 — 같은 대상을 건드리는 다음 op가 방금 더한 행을 지우려면 그 행이 이미 저장돼 있어야 한다
         await session.flush()
     after_rows = _sort_rows(rows)
@@ -983,6 +994,72 @@ async def _refresh_touched_examples(session: AsyncSession, bundle_id: int, keys:
     """쓰기가 닿은 번호 묶음의 예시를 같은 트랜잭션에서 새로 고친다(N12-R1) — 문서째 쓰기는 그 문서의 묶음 전부."""
     _, group_ids = await _find_affected(session, keys)
     await refresh_examples(session, bundle_id, group_ids)
+
+
+# --- Justification 고유값 · 일괄 바꾸기 (사용자 결정 2026-12-06) ---
+
+
+def normalize_justification(text: str) -> str:
+    """같은 Justification인가를 가르는 꼴 — 앞뒤 공백만 뗀다(글자 그대로 견준다, 가운데 빈 글자 · 대소문자는 다른 글)."""
+    return text.strip()
+
+
+async def _map_line_groups(session: AsyncSession, line_ids: Sequence[int]) -> dict[int, int]:
+    """줄 id → 번호 묶음 id(묶음에 들지 않은 줄은 빠진다) — 줄이 많아도 IN 매개변수 상한 아래로 나눠 묻는다."""
+    found: dict[int, int] = {}
+    for start in range(0, len(line_ids), MAX_IN_PARAMS):
+        rows = await session.execute(
+            select(AsisLine.id, AsisLine.group_id)
+            .where(AsisLine.id.in_(line_ids[start:start + MAX_IN_PARAMS]), AsisLine.group_id.is_not(None))
+        )
+        found.update({line_id: group_id for line_id, group_id in rows})
+    return found
+
+
+async def list_justifications(session: AsyncSession, bundle: Bundle) -> JustificationListOut:
+    """묶음 행들의 Justification 고유값(빈 글 제외) — 글마다 행 수와 덮는 번호 묶음 수. 같은 글 판정은 normalize_justification 하나."""
+    rows = [row for row in await _load_rows(session, [bundle.id]) if normalize_justification(row.justification_extra)]
+    line_groups = await _map_line_groups(session, sorted({row.source_id for row in rows if row.source_kind == SOURCE_LINE}))
+    document_ids = sorted({row.source_id for row in rows if row.source_kind == SOURCE_DOCUMENT})
+    document_groups: dict[int, set[int]] = {}
+    if document_ids:
+        for group_id, document_id in await session.execute(
+            select(AsisGroup.id, AsisGroup.document_id).where(AsisGroup.document_id.in_(document_ids))
+        ):
+            document_groups.setdefault(document_id, set()).add(group_id)
+    counts: dict[str, int] = {}
+    covered: dict[str, set[int]] = {}
+    for row in rows:
+        text = normalize_justification(row.justification_extra)
+        counts[text] = counts.get(text, 0) + 1
+        groups = covered.setdefault(text, set())
+        if row.source_kind == SOURCE_GROUP:
+            groups.add(row.source_id)
+        elif row.source_kind == SOURCE_LINE and row.source_id in line_groups:
+            groups.add(line_groups[row.source_id])
+        elif row.source_kind == SOURCE_DOCUMENT:
+            groups.update(document_groups.get(row.source_id, ()))
+    return JustificationListOut(
+        items=[
+            JustificationItemOut(text=text, rows=counts[text], groups=len(covered[text]))
+            for text in sorted(counts, key=lambda text: (text.casefold(), text))
+        ],
+        revision=bundle.revision,
+    )
+
+
+async def replace_justification(
+    session: AsyncSession, bundle: Bundle, body: JustificationReplaceIn, *, actor: str
+) -> MappingWriteOut:
+    """사유가 from과 같은 행 전부를 to로(빈 글이면 지우기) — 매핑 저장 길(apply_mapping_ops) 한 번이라 revision 하나 · 되돌리기 한 번이다.
+    그런 행이 없으면 404 justification_not_found(목록이 낡았다 — 다시 읽으면 된다). from과 to가 같으면 바뀐 것이 없는 저장이다."""
+    check_revision("bundle", bundle.id, body.revision, bundle.revision)  # 낡은 목록이면 409가 먼저(잠금 뒤 저장 길이 한 번 더 본다)
+    wanted = normalize_justification(body.from_text)
+    rows = [row for row in await _load_rows(session, [bundle.id]) if normalize_justification(row.justification_extra) == wanted]
+    if not rows:
+        raise_rule(404, "justification_not_found")
+    ops = [EditOp(op="edit", mapping_id=row.id, justification_extra=body.to) for row in rows]
+    return await apply_mapping_ops(session, bundle, body.revision, ops, actor=actor)
 
 
 # --- 쓰기: 되돌리기 ---

@@ -218,6 +218,8 @@ export interface Unchanged {
   matched: number;
   total: number;
   override: UnchangedOverride;
+  /** 바뀐 행인데 사람 Justification이 비었다(서버 판정 is_changed_without_justification) - 화면 2단계(feat/justification-2-screen)가 쓴다 */
+  no_justification?: boolean;
 }
 
 export type CompareBasis = "same" | "contained" | "order" | "none";

@@ -19,6 +19,7 @@ from app.sop.unchanged_rules import (
     align_with_judgement,
     judge_unchanged,
     make_compare_line,
+    is_changed_without_justification,
     read_effective_state,
 )
 
@@ -209,13 +210,21 @@ def test_effective_state_follows_the_human_override(override: str | None, machin
     assert read_effective_state(_Row(override), judgement) == expected
 
 
-def test_a_written_summary_reads_changed_even_if_the_machine_says_same() -> None:
-    # 사람이 적은 요약은 바뀌었다는 뜻이다 - 기계가 나중에 같음으로 바뀌어도 Excel에서 사라지지 않는다. 사람이 같음으로 뒤집으면 그것을 따른다
+def test_an_old_human_summary_no_longer_changes_the_state() -> None:
+    # 사용자 결정 2026-12-06: Change summary는 기계가 계산한다 - 옛 사람 요약 글은 실효 상태를 바꾸지 않는다(전에는 글을 쓰면 바뀜)
     same = Judgement(state="same", matched=1, total=1, bases=())
 
-    assert read_effective_state(_Row(None, "Wording."), same) == "changed"
-    assert read_effective_state(_Row(None, "   "), same) == "same"
-    assert read_effective_state(_Row("unchanged", "Wording."), same) == "same"
+    assert read_effective_state(_Row(None, "Wording."), same) == "same"
+    assert read_effective_state(_Row("changed", ""), same) == "changed"
+
+
+@pytest.mark.parametrize(
+    ("state", "justification", "expected"),
+    [("changed", "", True), ("changed", "  ", True), ("changed", "Wording.", False), ("same", "", False), (None, "", False)],
+)
+def test_a_changed_row_without_a_justification_is_flagged(state: str | None, justification: str, expected: bool) -> None:
+    # 남은 일 changedNoJustification · 거름 "사유 없음"의 판정 하나 - 판정하지 않은 Deleted · N/A 행(None)은 세지 않는다
+    assert is_changed_without_justification(state, justification) is expected
 
 
 # --- 아이콘 토큰을 이름째 견준다(N6-R8) ---

@@ -2,7 +2,8 @@
 
 견줄 글은 `identity_text.normalize_identity` 하나로 만든다(둘째 정규화를 두지 않는다). 언어는 As-is 줄마다 그 줄의 언어로 견주고(대체 언어로
 보인 As-is는 같은 언어 To-be와), 글자만 neutral인 As-is 줄은 그 묶음의 첫 언어 줄을 따른다. 판정은 읽을 때 계산하고 저장하지 않는다(G9) —
-저장하는 것은 사람이 뒤집은 값(`unchanged_override`)과 사람이 쓴 글(`change_summary`)뿐이다.
+저장하는 것은 사람이 뒤집은 값(`unchanged_override`)뿐이다. Change summary는 기계가 읽을 때 계산한다(`change_summary.build_change_segments`,
+사용자 결정 2026-12-06 — 사람이 쓰던 `mappings.change_summary`는 더 읽지 않는다).
 
 줄 맞추기(`align_lines`)는 옛 `children_plan.pair_children`의 닻과 "언어끼리만 맺는다"를 옮긴 것이다 — 번호 끝 마디 단계는 쓰지 않는다
 (섹션 안 줄 번호는 다시 매겨지는 일이 흔해 닻으로 믿기 어렵다).
@@ -238,20 +239,21 @@ class OverrideRow(Protocol):
     @property
     def unchanged_override(self) -> str | None: ...
 
-    @property
-    def change_summary(self) -> str: ...
-
 
 def read_effective_state(row: OverrideRow, judgement: Judgement) -> str:
-    """실효 상태 — 사람이 뒤집은 값이 있으면 그것, 없으면 사람이 Change summary를 적었으면 바뀜(글을 쓴 것은 바뀌었다는 뜻이다 — 기계 판정이
-    나중에 같음으로 바뀌어도 적은 글이 Excel에서 사라지지 않게), 그것도 없으면 기계 판정(empty는 same으로 본다 [D]). same | changed."""
+    """실효 상태 — 사람이 뒤집은 값이 있으면 그것, 없으면 기계 판정(empty는 same으로 본다 [D]). same | changed.
+    옛 사람 Change summary 글은 보지 않는다(사용자 결정 2026-12-06 — Change summary는 기계가 계산한다)."""
     if row.unchanged_override == OVERRIDE_CHANGED:
         return STATE_CHANGED
     if row.unchanged_override == OVERRIDE_UNCHANGED:
         return STATE_SAME
-    if row.change_summary.strip():
-        return STATE_CHANGED
     return STATE_CHANGED if judgement.state == STATE_CHANGED else STATE_SAME
+
+
+def is_changed_without_justification(effective_state: str | None, justification: str) -> bool:
+    """바뀐 행인데 사람 Justification이 빈 행인가(N10 남은 일 `changedNoJustification` · 거름 "사유 없음" · 칩 "No justification") —
+    이 판정은 이 함수 하나다(G15). effective_state는 실효 상태(판정하지 않은 Deleted · N/A 행은 None — 세지 않는다)."""
+    return effective_state == STATE_CHANGED and not justification.strip()
 
 
 # --- 줄 맞추기 ---
