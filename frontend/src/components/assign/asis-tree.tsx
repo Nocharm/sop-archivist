@@ -21,7 +21,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { LoadMoreBlock } from "@/components/ui/load-more";
 import { Menu } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/tooltip";
-import { TreeDocHead, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
+import { TreeDocHead, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSimilar, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
 import type { AsisDocument, AsisGroup, AsisLine, AsisTable, GroupState, ResolvedTarget, SourceRef } from "@/lib/api-assign";
 import { preventModifierSelect } from "@/lib/box-drag";
 import type { TFunc } from "@/lib/api-errors";
@@ -454,6 +454,7 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
         data-dim={decided !== undefined ? "" : undefined}
         data-struck={decided === "deleted" ? "" : undefined}
         data-tone={tone}
+        data-search-hit={matchKind ?? undefined}
         onMouseDown={preventModifierSelect}
         onClick={(event) => onGroupClick(group.id, readMods(event))}
         onContextMenu={(event) => {
@@ -478,6 +479,7 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
             group.heading_text
           ) : (
             <>
+              {matchKind === "similar" && <TreeSimilar testId={`assign-group-${group.id}-similar`} />}
               <TreeMarks pieces={marks[1]} />
               {isMarked(marks) ? null : <TreeInText label={t("tree.inText")} tip={t("tree.inText.tip")} testId={`assign-group-${group.id}-intext`} />}
             </>
@@ -642,11 +644,21 @@ function HiddenLineRow({ line, subject, search = null, canEdit, t, onMenu }: { l
 /** 펼친 묶음의 줄 찾기 - 걸린 줄과 그 줄의 종류(assign-model findGroupLineHits). 걸린 줄이 없거나 찾지 않으면 null */
 type LineSearch = { query: SearchQuery; hits: ReadonlyMap<number, MatchKind> } | null;
 
-/** 줄 글 - 찾기에 걸린 줄이면 그 줄의 종류로 칠한다(Exact 진하게 · In order 옅게 - tree-search markSearchFields). 아이콘이 든 줄은 글을 나눠 그리니 칠 없이 둔다(줄의 data-search-hit는 단다) */
+/**
+ * 줄 글 - 찾기에 걸린 줄이면 그 줄의 종류로 칠한다(Exact 진하게 · In order 옅게 · Similar 더 옅게 - tree-search markSearchFields), Similar면 맨 앞에 ≈ 표지.
+ * 아이콘이 든 줄은 글을 나눠 그리니 칠 없이 둔다(줄의 data-search-hit와 ≈는 단다)
+ */
 function renderLineText(line: AsisLine, search: LineSearch, plain: ReactNode): ReactNode {
   const kind = search?.hits.get(line.id);
-  if (search === null || kind === undefined || line.text === "" || line.icon_tokens.length > 0) return plain;
-  return <TreeMarks pieces={markSearchFields([line.text], search.query, kind)[0]} />;
+  if (search === null || kind === undefined) return plain;
+  const body = line.text === "" || line.icon_tokens.length > 0 ? plain : <TreeMarks pieces={markSearchFields([line.text], search.query, kind)[0]} />;
+  if (kind !== "similar") return body;
+  return (
+    <>
+      <TreeSimilar testId={`assign-line-${line.id}-similar`} />
+      {body}
+    </>
+  );
 }
 
 /** 사람이 정한 묶음 열쇠의 꼬리표 - 여기서 시작(▸ 4.3) · 시작 아님 · 옮김(→ Appendix 1) */

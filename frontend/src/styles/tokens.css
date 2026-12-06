@@ -158,9 +158,10 @@
   --hover: color-mix(in oklab, var(--ink) 5%, var(--surface));
   /* Tree row under the pointer - only the background darkens, number and text keep their ink (D9: the old fixed grey hid the number in dark) */
   --row-hover: #eceef1;
-  /* Find highlights (D14) - Exact as typed is the strong highlighter, words In order the light one; no underline. Text keeps its ink */
+  /* Find highlights (D14) - Exact as typed is the strong highlighter, words In order the light one, Similar (nearly the same line, 2026-12-06) the faintest; no underline. Text keeps its ink */
   --find-exact: #fbe38e;
   --find-order: #fdf1c4;
+  --find-similar: #fef8e0;
   /* 맞는 것 없는 문서의 이름 줄(P7) - 흐린 점선 테두리, 칠 없음. 바탕 · 줄 · 글이 한 단계씩 낮다 */
   --doc-empty-line: oklch(.85 .008 250);
   --doc-empty-ink: oklch(.56 .0054 255);
@@ -271,6 +272,7 @@
   --row-hover: #272c34;
   --find-exact: #6b5a1e;
   --find-order: #40371a;
+  --find-similar: #322b17;
   --doc-empty-line: oklch(.40 .008 255);
   --doc-empty-ink: oklch(.64 .0056 255);
   --lnk-sub: oklch(.71 .03 215);

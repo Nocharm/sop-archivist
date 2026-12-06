@@ -97,9 +97,12 @@
   .tree-doc:is(:hover, :focus-within) .asg-more, .tree-doc .asg-more[aria-expanded="true"] { opacity: 1; }
 
   /* ---- 찾기 · 거름 보기(3-1, D14 · D15) - 값은 시안 층 2 mark.ex · mark.od · .tr.anc · .gap 그대로 ---- */
-  /* 찾은 글: Exact 진한 형광 · In order 옅은 형광, 밑줄 없음 - 글 색은 그대로 */
+  /* 찾은 글: Exact 진한 형광 · In order 옅은 형광 · Similar 더 옅은 형광(사용자 결정 2026-12-06), 밑줄 없음 - 글 색은 그대로 */
   .tree-mark { padding: 0 1px; border-radius: 2px; background: var(--find-exact); color: inherit; }
   .tree-mark[data-kind="order"] { background: var(--find-order); }
+  .tree-mark[data-kind="similar"] { background: var(--find-similar); }
+  /* Similar로 걸린 줄의 맨 앞 ≈ - 칠이 옅어 놓치기 쉬우니 글 앞에 흐린 표지 하나(툴팁은 data-tip) */
+  .tree-similar { display: inline-block; margin-right: 4px; font: 600 11px / 16px var(--font-mono); color: var(--ink-3); cursor: default; }
   /* 머리에는 없고 줄 글 · 첫 줄에서만 맞았다 - 머리 끝의 흐린 꼬리표(칠 없이 남은 줄이 왜 남았는지) */
   .tree-intext { margin-left: 6px; font: 500 10.5px / 16px var(--font-mono); color: var(--ink-4); white-space: nowrap; }
   /* 맞는 줄의 위 조상 - 톤 다운(구조만 보이게) */

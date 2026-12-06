@@ -7,7 +7,8 @@ As-is 묶음 본문이 To-be 섹션과 글자까지 같게 하려고 두 쪽이 
 장면(숫자는 시드가 출력하고 tests/test_seed_v2_showcase.py가 본다):
 - Batch: 글자까지 같은 묶음 11(SOP-QA-1001 7.1~7.4 · 1002 7.1~7.3 · 1003 4.1 · 4.2 · 6.3.1 · 1004 3.4), 같은 글이 섹션 둘에 있어 애매한
   묶음 2(SOP-QA-1004 3.1 · 3.2), 한 글자만 달라 후보가 아닌 묶음 3(1001 7.5 · 1002 7.4 · 1004 3.3).
-- 찾기: SEARCH_WORDS 셋이 As-is 여러 묶음 · To-be 여러 섹션의 줄에만 있다(머리 · 제목에는 없다).
+- 찾기: SEARCH_WORDS 셋이 As-is 여러 묶음 · To-be 여러 섹션의 줄에만 있다(머리 · 제목에는 없다). 찾기 Similar(거의 같은 뜻): SIMILAR_ASIS_LINE
+  (As-is SOP-QA-1004 3.5)으로 찾으면 To-be SOP-QA-2001 5의 SIMILAR_TOBE_LINE이 Similar로 걸린다(동사만 다르다).
 - 트리 깊이: To-be SOP 6.1.2.1.1(다섯 단) · WI Chapter > 단계 > A > A-1, 줄 10개인 단계 1.3 · As-is 7.3, 10줄 섹션 6.2. As-is 묶음은 세 마디
   (6 > 6.1 > 6.1.1)까지다 — 더 깊은 번호 제목(6.1.2.1)은 그 묶음 안 줄이다(settings.sop_group_depth).
 - 구조 바로잡기(SOP-QA-2001): 번호 서식이 빠져 6.3.2의 줄로 붙은 "폐기 기록", 본문 문장 "0.5 M …"이 연 섹션 0.5, 6.1.1의 마지막 줄이
@@ -25,6 +26,9 @@ from scripts.synthetic_tobe import SopSection, SopSpec, SopTable, WiChapter, WiL
 Pair = tuple[str, str]  # (국문, 영문)
 # 줄 글에만 있는 낱말(찾기 시연) — To-be WI에서는 단계 설명 · Key Point 줄에만 둔다(줄 마디 A · B는 제목이 곧 그 줄 글이다)
 SEARCH_WORDS = ("진동이나 바람", "건조 캐비닛", "교정 성적서")
+# 찾기 Similar 짝(사용자 결정 2026-12-06) — "에탄올 70%로 닦는다"로 찾으면 As-is 줄은 Exact, To-be 줄은 Similar(동사만 다르다)
+SIMILAR_ASIS_LINE = "꺼낸 시료 용기는 에탄올 70%로 닦는다."
+SIMILAR_TOBE_LINE: Pair = ("시료 용기는 에탄올 70%로 문지른다.", "Rub the sample containers with ethanol 70%.")
 
 
 @dataclass(frozen=True)
@@ -236,6 +240,7 @@ FALSE_CLAUSE: Pair = ("0.5 M 염화칼륨 용액은 전극 보관에 쓴다.", "
 GENERAL_LINES: tuple[Pair, ...] = (
     ("장비는 사용 전에 유효한 교정 성적서가 있어야 한다.", "Equipment must have a valid calibration certificate before use."),
     ("장비는 진동이나 바람이 없는 곳에 둔다.", "Keep the equipment away from vibration or draft."),
+    SIMILAR_TOBE_LINE,
     FALSE_CLAUSE,
     ("용액 병마다 만든 날짜를 적는다.", "Write the preparation date on each solution bottle."),
 )
@@ -366,7 +371,7 @@ def build_asis_storage() -> bytes:
     _add_asis_section(document, "3.3", ("보관 조건", "Conditions"), _change(STO_COND.list_body(), 1, "8 ℃", "6 ℃"), korean_only=True)
     _add_asis_section(document, "3.4", ("온도", "Temperature"), STO_TEMP.list_body(), korean_only=True)
     _add_asis_section(document, "3.5", ("반출", "Removal"), [
-        ("시료를 꺼내면 반출 기록에 적는다.", ""), ("꺼낸 시료는 되도록 빨리 돌려놓는다.", ""),
+        ("시료를 꺼내면 반출 기록에 적는다.", ""), ("꺼낸 시료는 되도록 빨리 돌려놓는다.", ""), (SIMILAR_ASIS_LINE, ""),
     ], korean_only=True)
     return synthetic_docx.save_docx(document)
 

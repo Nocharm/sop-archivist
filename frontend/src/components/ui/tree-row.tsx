@@ -176,7 +176,17 @@ export function TreeInText({ label, tip, testId }: { label: string; tip: string;
   );
 }
 
-/** 찾은 글의 칠(D14) - Exact는 진한 형광, In order는 옅은 형광, 밑줄 없음. 조각은 lib/tree-search.ts markSearchFields가 원래 글자 그대로 나눈다 */
+/** Similar로 걸린 줄의 맨 앞 표지 ≈(사용자 결정 2026-12-06) - 글자 그대로가 아니라 거의 같은 뜻으로 걸렸다. 아이콘이라 호버 · 포커스에 툴팁(감싼 Tree의 useDelegatedTip) */
+export function TreeSimilar({ testId }: { testId: string }) {
+  const { t } = useI18n();
+  return (
+    <span className="tree-similar" role="img" aria-label={t("tree.similar")} data-tip={t("tree.similar.tip")} data-testid={testId}>
+      ≈
+    </span>
+  );
+}
+
+/** 찾은 글의 칠(D14) - Exact는 진한 형광, In order는 옅은 형광, Similar는 더 옅은 형광, 밑줄 없음. 조각은 lib/tree-search.ts markSearchFields가 원래 글자 그대로 나눈다 */
 export function TreeMarks({ pieces }: { pieces: readonly MarkPiece[] }) {
   return pieces.map((piece, at) =>
     piece.mark === null ? (
