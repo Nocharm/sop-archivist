@@ -1183,6 +1183,25 @@ describe("AssignBoard", () => {
     expect(saveCalls()).toHaveLength(0);
   });
 
+  it("pointing a suggestion opens that section's lines and moves the To-be focus to it, by key and by card (사용자 요청 2026-12-06)", async () => {
+    api.getRecommendations.mockResolvedValue(suggest([4, 2]));
+    await mount();
+    await click("assign-group-101");
+    await flush();
+    expect(find("assign-node-2-lines")).toBeNull();
+
+    await press("Digit2", "2");
+    expect(find("assign-node-2")?.dataset.pointed).toBe("");
+    expect(find("assign-node-2-lines")).not.toBeNull();
+
+    await click("assign-recommend-1");
+    expect(find("assign-node-4")?.dataset.pointed).toBe("");
+    expect(find("assign-node-4-lines")).not.toBeNull();
+    expect(find("assign-node-2-lines")).toBeNull(); // 저절로 연 줄은 하나 - 앞의 것은 닫힌다
+    expect(find("assign-picked-node")?.dataset.empty).toBe(""); // 고름은 그대로
+    expect(saveCalls()).toHaveLength(0);
+  });
+
   it("on the Preview tab the first 1 only points, so a suggestion out of sight is not sent at once", async () => {
     api.getRecommendations.mockResolvedValue(suggest([4]));
     await mount();

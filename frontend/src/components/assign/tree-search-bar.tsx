@@ -1,4 +1,4 @@
-// 두 Tree 위의 찾기 줄 하나(44px, 사용자 결정 2026-12-05 D14 · 시안 3-1) - 입력 · Exact n · In order n · 범위 Both | As-is | To-be · ↑↓, 띠의 거름 칩이 걸려 있으면 "Filter · Unassigned ✕".
+// 두 Tree 위의 찾기 줄 하나(44px, 사용자 결정 2026-12-05 D14 · 시안 3-1) - 입력 · Exact n · In order n · Similar n(찾는 글이 길 때 - 사용자 결정 2026-12-06) · 범위 Both | As-is | To-be · ↑↓, 띠의 거름 칩이 걸려 있으면 "Filter · Unassigned ✕".
 // / 로 들어오고(assign-board), Enter · Shift+Enter = 다음 · 앞 결과, Esc = 지우고 Tree로. 맞춤 · 수는 lib/use-tree-search.ts가 정해 넘긴다 - 여기는 그리기만 한다.
 // 찾기 결과 없음(사용자 요청 2026-12-06)의 Tree 칸 빈 상태 TreeSearchEmpty도 여기 하나 - 두 Tree가 같은 것을 쓴다(언제 서는지는 lib/tree-search.ts isSearchEmpty).
 "use client";
@@ -9,7 +9,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Tooltip } from "@/components/ui/tooltip";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
-import { SEARCH_SCOPES, type SearchScope } from "@/lib/tree-search";
+import { SEARCH_SCOPES, type SearchCounts, type SearchScope } from "@/lib/tree-search";
 import { BUTTON_SECONDARY } from "@/lib/ui-classes";
 
 const SHOWN_QUERY_MAX = 40; // 빈 상태 제목에 보일 찾는 글의 최대 글자 수 - 넘으면 말줄임(긴 글이 칸을 여러 줄 덮지 않게)
@@ -19,8 +19,8 @@ interface TreeSearchBarProps {
   onText: (text: string) => void;
   scope: SearchScope;
   onScope: (scope: SearchScope) => void;
-  /** Exact · In order 수 - 찾지 않으면 null */
-  counts: { exact: number; order: number } | null;
+  /** Exact · In order · Similar 수 - 찾지 않으면 null(Similar 기준 미만이면 similar가 null) */
+  counts: SearchCounts | null;
   /** 띠에서 건 상태 거름의 이름 - 없으면 null */
   filterName: string | null;
   onClearFilter: () => void;
@@ -65,7 +65,7 @@ export function TreeSearchEmpty({ tree, text, onClear }: { tree: "asis" | "tobe"
 
 export function TreeSearchBar({ text, onText, scope, onScope, counts, filterName, onClearFilter, onStep }: TreeSearchBarProps) {
   const { t } = useI18n();
-  const hasHits = counts !== null && counts.exact + counts.order > 0;
+  const hasHits = counts !== null && counts.exact + counts.order + (counts.similar ?? 0) > 0;
   return (
     <div className="asg-sbar" role="search">
       <label className="asg-search" data-on={text.trim() !== "" ? "" : undefined}>
@@ -96,6 +96,11 @@ export function TreeSearchBar({ text, onText, scope, onScope, counts, filterName
             <mark className="tree-mark" data-kind="order" data-testid="assign-search-order" data-count={counts.order}>
               {t("assign.search.inOrder")} <b className="tabular-nums">{counts.order}</b>
             </mark>
+            {counts.similar !== null && (
+              <mark className="tree-mark" data-kind="similar" data-testid="assign-search-similar" data-count={counts.similar}>
+                {t("assign.search.similar")} <b className="tabular-nums">{counts.similar}</b>
+              </mark>
+            )}
           </span>
         )}
         <kbd>{text === "" ? formatAssignKey("find") : "Esc"}</kbd>

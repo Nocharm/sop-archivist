@@ -9,7 +9,7 @@ import { useDeferredValue, useMemo, useState } from "react";
 
 import type { GroupState, MappingRow, TobeDocument, TobeSearchLines } from "./api-assign";
 import { buildTobeLineIndex, findAsisMatches, findTobeHits, isOpenTarget, type GroupEntry, type NodeIndex, type StateFilter, type TobeLineIndex } from "./assign-model";
-import { orderSearchHits, parseSearchQuery, stepSearchHit, type MatchKind, type SearchHit, type SearchQuery, type SearchScope } from "./tree-search";
+import { countSearchHits, orderSearchHits, parseSearchQuery, stepSearchHit, type MatchKind, type SearchCounts, type SearchHit, type SearchQuery, type SearchScope } from "./tree-search";
 import { useLoaded } from "./use-loaded";
 
 const NO_HITS: ReadonlyMap<number, MatchKind> = new Map();
@@ -58,8 +58,8 @@ export interface TreeSearch {
   asisMatchOrder: readonly number[];
   /** To-be 거름 보기에서 맞은 섹션 수와 보낼 수 있는 섹션 수(판 머리 "n matched · m hidden") - 찾지 않으면 null */
   tobeCount: { matches: number; total: number } | null;
-  /** 찾기 줄의 Exact · In order 수(범위 안, 거름을 지난 것) - 찾지 않으면 null */
-  counts: { exact: number; order: number } | null;
+  /** 찾기 줄의 Exact · In order · Similar 수(범위 안, 거름을 지난 것) - 찾지 않으면 null. similar는 찾는 글이 Similar 기준 미만이면 null(칩을 그리지 않는다) */
+  counts: SearchCounts | null;
   openedAsisGaps: ReadonlySet<number>;
   openedTobeGaps: ReadonlySet<number>;
   /** "⋯ n hidden"을 눌렀다 - 그 자리만 펼친다(찾는 글 · 거름이 바뀌면 다시 접힌다) */
@@ -100,7 +100,7 @@ export function useTreeSearch({ entries, states, rows, filter, tobe, nodeIndex, 
   // To-be Tree는 memo다 - 같은 수면 같은 객체를 넘겨 커서를 옮길 때 다시 그리지 않게 한다
   const tobeCount = useMemo(() => (tobeQuery === null ? null : { matches: tobeHits.size, total: tobeTotal }), [tobeQuery, tobeHits, tobeTotal]);
   const hits = useMemo(() => orderSearchHits(asis.hits, tobeHits), [asis.hits, tobeHits]);
-  const counts = useMemo(() => (query === null ? null : { exact: hits.filter((hit) => hit.kind === "exact").length, order: hits.filter((hit) => hit.kind === "order").length }), [query, hits]);
+  const counts = useMemo(() => (query === null ? null : countSearchHits(hits, query)), [query, hits]);
 
   const viewKey = `${filter}|${scope}|${query?.phrase ?? ""}`;
   // 펼친 틈과 Enter가 간 자리는 거름 보기가 바뀌면 버린다 - 상태를 고쳐 쓰지 않고 열쇠가 다르면 비었다고 읽는다

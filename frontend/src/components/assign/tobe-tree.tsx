@@ -21,7 +21,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
 import { LoadMoreBlock } from "@/components/ui/load-more";
 import { Menu } from "@/components/ui/menu";
-import { TreeChevron, TreeDocHead, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
+import { TreeChevron, TreeDocHead, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSimilar, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
 import { getTobeNodeLines, type TobeDocument, type TobeEditMark } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
 import { isRowDoubleClick } from "@/lib/assign-keys";
@@ -394,6 +394,7 @@ const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, searc
         data-edited={edited === null ? undefined : ""}
         data-hv={`n:${node.id}`}
         data-tone={tone}
+        data-search-hit={matchKind ?? undefined}
         onMouseDown={preventModifierSelect}
         onClick={() => onPick(node.id)}
         onContextMenu={canEdit ? (event) => openFromRow(event, subject, onMenu) : undefined}
@@ -411,6 +412,7 @@ const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, searc
             node.title
           ) : (
             <>
+              {matchKind === "similar" && <TreeSimilar testId={`assign-node-${node.id}-similar`} />}
               <TreeMarks pieces={marks[1]} />
               {isMarked(marks) ? null : <TreeInText label={t("tree.inText")} tip={t("tree.inText.tip")} testId={`assign-node-${node.id}-intext`} />}
             </>
@@ -452,10 +454,20 @@ const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, searc
 /** 펼친 섹션의 줄 찾기 - 걸린 줄과 그 줄의 종류(assign-model findNodeLineHits). 걸린 줄이 없거나 찾지 않으면 null */
 type LineSearch = { query: SearchQuery; hits: ReadonlyMap<number, MatchKind> } | null;
 
-/** 줄 글 - 찾기에 걸린 줄이면 그 줄의 종류로 칠한다(tree-search markSearchFields). 아이콘이 든 줄은 글을 나눠 그리니 칠 없이 둔다(줄의 data-search-hit는 단다 - As-is와 같다) */
-function renderLineText(text: string, kind: MatchKind | undefined, search: LineSearch, plain: ReactNode): ReactNode {
-  if (search === null || kind === undefined || text === "") return plain;
-  return <TreeMarks pieces={markSearchFields([text], search.query, kind)[0]} />;
+/**
+ * 줄 글 - 찾기에 걸린 줄이면 그 줄의 종류로 칠한다(tree-search markSearchFields), Similar면 맨 앞에 ≈ 표지. 아이콘이 든 줄(isIcon)은 글을 나눠 그리니 칠 없이 둔다
+ * (줄의 data-search-hit와 ≈는 단다 - As-is와 같다)
+ */
+function renderLineText(lineId: number, text: string, kind: MatchKind | undefined, search: LineSearch, plain: ReactNode, isIcon = false): ReactNode {
+  if (search === null || kind === undefined) return plain;
+  const body = text === "" || isIcon ? plain : <TreeMarks pieces={markSearchFields([text], search.query, kind)[0]} />;
+  if (kind !== "similar") return body;
+  return (
+    <>
+      <TreeSimilar testId={`assign-tobe-line-${lineId}-similar`} />
+      {body}
+    </>
+  );
 }
 
 /** 찾는 동안 줄 글로 걸린 섹션의 걸린 줄만(닫혔거나 저절로 연 섹션) - 글은 찾기용 묶음 줄에서(섹션마다 받지 않는다). 구조 고침 ⋯는 섹션을 열면(+ n more) 보인다 */
@@ -466,7 +478,7 @@ function NodeHitLines({ nodeId, depth, plan, search, onShowAll }: { nodeId: numb
         const kind = search.hits.get(line.id);
         return (
           <div key={line.id} className="asg-tline" data-testid={`assign-tobe-line-${line.id}`} data-search-hit={kind}>
-            <span className="asg-tline-text">{renderLineText(line.text, kind, search, line.text)}</span>
+            <span className="asg-tline-text">{renderLineText(line.id, line.text, kind, search, line.text)}</span>
           </div>
         );
       })}
@@ -519,7 +531,7 @@ function NodeLines({ nodeId, document, depth, limit, search, canEdit, openMenuId
                 onContextMenu={canEdit ? (event) => openFromRow(event, subject, onMenu) : undefined}
               >
                 <span className="asg-tline-text">
-                  {renderLineText(line.text, line.icon_tokens.length > 0 ? undefined : hit, search, <IconText text={line.text} tokens={line.icon_tokens} documentId={document.id} />)}
+                  {renderLineText(line.id, line.text, hit, search, <IconText text={line.text} tokens={line.icon_tokens} documentId={document.id} />, line.icon_tokens.length > 0)}
                 </span>
                 {canEdit && <MoreButton className="asg-more" label={t("assign.tobeEdit.lineMenu")} testId={`assign-tobe-line-${line.id}-menu`} isExpanded={openMenuId === `line-${line.id}`} onOpen={(event) => openFrom(event, subject, onMenu)} />}
               </div>

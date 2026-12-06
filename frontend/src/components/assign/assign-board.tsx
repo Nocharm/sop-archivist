@@ -123,7 +123,7 @@ import { useTreeFoldMotion } from "@/lib/use-tree-fold-motion";
 import { isSearchEmpty } from "@/lib/tree-search";
 import { useTreeSearch } from "@/lib/use-tree-search";
 import { useLeaveGuard } from "@/lib/leave-guard";
-import { buildTobeShown, listAncestorIds, listHoverEnds } from "@/lib/link-lines";
+import { buildTobeShown, listHoverEnds } from "@/lib/link-lines";
 import { useLoaded } from "@/lib/use-loaded";
 import { useRecommendations } from "@/lib/use-recommendations";
 import { useScrollIntoView, type ScrollTarget } from "@/lib/use-scroll-into-view";
@@ -639,16 +639,22 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     advanceMotion.start({ pick: rawPick, groupIds, nodeId: target.nodeId, from: pick.groups.at(-1) ?? pick.cursor, justSent: sources, dwellMs, revision: view.revision }, dwellMs);
   }
 
-  /** 추천 카드를 가리킨다 - 사람이 가리켰을 때만 To-be Tree가 그 마디를 펼쳐(닫힌 문서 · 접힌 Chapter) 굴러 간다 */
+  /** 추천 카드를 가리킨다 - 사람이 가리켰을 때만 To-be Tree가 그 섹션을 보이게 한다(revealInTobe - 윗마디 · 닫힌 문서 · 섹션 내용 줄 · 굴림 · 포커스). 사람이 고른 섹션(pickedNodeId)은 건드리지 않는다.
+   * 찾기로 걸러진 동안 그 섹션이 숨어 있으면 펼치지 않는다(P20/P21 - 걸러진 Tree는 접힘을 듣지 않고 숨은 섹션을 끌어오지 않는다) */
   function pointAt(next: SuggestPointer) {
     setPointer(next);
-    const info = nodeIndex.get(next.nodeId);
-    if (info !== undefined) {
-      const ancestors = [...listAncestorIds([next.nodeId], nodeIndex)];
-      setClosedDocuments((prev) => removeIds(prev, [info.document.id]));
-      setFoldedNodes((prev) => removeIds(prev, ancestors));
-    }
-    setScrollTo({ selector: `[data-testid="assign-node-${next.nodeId}"]`, block: "nearest" });
+    if (search.tobeHitIds !== null && !search.tobeHitIds.has(next.nodeId)) return;
+    revealInTobe(next.nodeId);
+  }
+
+  /** To-be Tree에서 그 섹션이 보이게 - 닫힌 문서 · 접힌 윗마디 펼침, 내용 줄 펼침, 굴림, To-be 포커스를 그 섹션으로(Batch 줄 · 추천 카드가 같이 쓴다) */
+  function revealInTobe(nodeId: number) {
+    const shown = revealTobeNode(nodeId, nodeIndex, closedDocuments, foldedNodes);
+    setClosedDocuments(shown.closedDocuments);
+    setFoldedNodes(shown.foldedNodes);
+    autoOpenLines("node", nodeId, true);
+    setTobeFocus(nodeId);
+    setTobeScrollTo({ selector: `[data-testid="assign-node-${nodeId}"]`, block: "nearest" });
   }
 
   /** 숫자 글쇠 - 첫 누르기는 가리키고, 가리킨 그 카드를 한 번 더 누르면 보내고 다음 미배정으로(D20). Preview 탭 · 접은 칸에서도 같다(보이지 않는 추천이 바로 가지 않게) */
@@ -691,12 +697,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const handleBatchPick = useLatestCallback((groupId: number, nodeId: number | null) => {
     moveTo(groupId);
     if (nodeId === null) return;
-    const shown = revealTobeNode(nodeId, nodeIndex, closedDocuments, foldedNodes);
-    setClosedDocuments(shown.closedDocuments);
-    setFoldedNodes(shown.foldedNodes);
-    autoOpenLines("node", nodeId, true);
-    setTobeFocus(nodeId);
-    setTobeScrollTo({ selector: `[data-testid="assign-node-${nodeId}"]`, block: "nearest" });
+    revealInTobe(nodeId);
   });
 
   // 찾기 줄의 Enter · Shift+Enter · ↑↓ - 다음 · 앞 결과로 간다(As-is 묶음은 커서, To-be 섹션은 고른 섹션)

@@ -1,7 +1,24 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { buildSearchHaystack, findSearchHits, isMarked, isSearchEmpty, markSearchFields, matchSearch, normalizeSearchText, orderSearchHits, parseSearchQuery, clipSearchSeed, pickSearchSeed, stepSearchHit, type SearchQuery } from "./tree-search";
+import {
+  buildSearchHaystack,
+  clipSearchSeed,
+  countSearchHits,
+  findSearchHits,
+  isMarked,
+  isSearchEmpty,
+  markSearchFields,
+  matchSearch,
+  normalizeSearchText,
+  orderSearchHits,
+  parseSearchQuery,
+  pickSearchSeed,
+  SIMILAR_MIN_EOJEOL_KO,
+  SIMILAR_MIN_WORDS_EN,
+  stepSearchHit,
+  type SearchQuery,
+} from "./tree-search";
 
 const q = (raw: string) => parseSearchQuery(raw) as SearchQuery;
 const match = (fields: string[], raw: string) => matchSearch(buildSearchHaystack(fields), q(raw));
@@ -20,7 +37,7 @@ describe("isSearchEmpty", () => {
 
 describe("parseSearchQuery", () => {
   it("ignores case and runs of spaces, and is null for an empty query", () => {
-    expect(parseSearchQuery("  Zero   Balance ")).toEqual({ phrase: "zero balance", words: ["zero", "balance"] });
+    expect(parseSearchQuery("  Zero   Balance ")).toEqual({ phrase: "zero balance", words: ["zero", "balance"], similar: null });
     expect(parseSearchQuery("   ")).toBeNull();
     expect(normalizeSearchText("A\tB \n  C")).toBe("a b c");
   });
@@ -114,9 +131,15 @@ describe("hits", () => {
     expect([...findSearchHits(items, q("zero balance"))]).toEqual([[1, "order"], [2, "exact"]]);
   });
 
-  it("goes through Exact hits first, As-is before To-be, then In order hits", () => {
-    const hits = orderSearchHits(new Map([[1, "order"], [2, "exact"]]), new Map([[9, "exact"], [8, "order"]]));
-    expect(hits.map((hit) => `${hit.tree}${hit.id}`)).toEqual(["asis2", "tobe9", "asis1", "tobe8"]);
+  it("goes through Exact hits first, As-is before To-be, then In order hits, then Similar hits", () => {
+    const hits = orderSearchHits(new Map([[3, "similar"], [1, "order"], [2, "exact"]]), new Map([[7, "similar"], [9, "exact"], [8, "order"]]));
+    expect(hits.map((hit) => `${hit.tree}${hit.id}`)).toEqual(["asis2", "tobe9", "asis1", "tobe8", "asis3", "tobe7"]);
+  });
+
+  it("counts each kind, and has no Similar count for a find too short for Similar", () => {
+    const hits = orderSearchHits(new Map([[1, "order"], [2, "exact"], [3, "similar"]]), new Map([[9, "similar"]]));
+    expect(countSearchHits(hits, q("wipe with ethanol"))).toEqual({ exact: 1, order: 1, similar: 2 });
+    expect(countSearchHits(hits, q("wipe ethanol"))).toEqual({ exact: 1, order: 1, similar: null });
   });
 
   it("steps forward and back around the ends", () => {
@@ -125,5 +148,56 @@ describe("hits", () => {
     expect(stepSearchHit(2, 3, 1)).toBe(0);
     expect(stepSearchHit(0, 3, -1)).toBe(2);
     expect(stepSearchHit(0, 0, 1)).toBe(-1);
+  });
+});
+
+describe("Similar", () => {
+  it("turns on from ${SIMILAR_MIN_WORDS_EN} English words or ${SIMILAR_MIN_EOJEOL_KO} Korean word units, and a mixed find goes by its share of Hangul", () => {
+    expect(SIMILAR_MIN_WORDS_EN).toBe(3);
+    expect(SIMILAR_MIN_EOJEOL_KO).toBe(2);
+    expect(q("wipe ethanol").similar).toBeNull(); // 영어 두 낱말 - 짧다
+    expect(q("wipe with ethanol")?.similar?.script).toBe("en");
+    expect(q("에탄올").similar).toBeNull(); // 한 어절
+    expect(q("에탄올로 닦는다")?.similar?.script).toBe("ko");
+    expect(q("Instrument X 시료 용기를 에탄올로 닦는다")?.similar?.script).toBe("ko"); // 한글이 더 많다(11 : 14)
+    expect(q("wipe the Instrument X 닦기")?.similar?.script).toBe("en");
+  });
+
+  it("finds a Korean line that says nearly the same with another verb", () => {
+    expect(match(["에탄올 70%로 문지른다."], "에탄올 70%로 닦는다")).toBe("similar");
+    expect(match(["장비 안팎을 70 % 에탄올로 닦는다."], "에탄올 70%로 닦는다")).toBe("similar"); // 숫자 · %가 조각으로 남는다
+    expect(match(["시료 용기는 에탄올 70%로 문지른다."], "에탄올 70%로 닦는다")).toBe("similar"); // 시연 시드의 짝(showcase_docs SIMILAR_TOBE_LINE)
+  });
+
+  it("finds an English line with the words in another order", () => {
+    expect(match(["Wipe it using ethanol 70%."], "wipe with 70% ethanol")).toBe("similar");
+  });
+
+  it("is never Similar for a short find, and not for a different sentence", () => {
+    expect(match(["Wipe the pan with ethanol."], "wipe ethanol")).toBe("order");
+    expect(match(["Ethanol storage cabinet"], "wipe ethanol")).toBeNull();
+    expect(match(["Ethanol storage cabinet"], "wipe with 70% ethanol")).toBeNull();
+    expect(match(["작업장 바닥을 청소한다."], "에탄올 70%로 닦는다")).toBeNull();
+    expect(match(["에탄올을 준비한다."], "에탄올 70%로 닦는다")).toBeNull();
+  });
+
+  it("keeps Exact and In order ahead of Similar", () => {
+    expect(match(["에탄올 70%로 닦는다."], "에탄올 70%로 닦는다")).toBe("exact");
+    expect(match(["Wipe it with 70% ethanol"], "wipe with 70% ethanol")).toBe("order");
+  });
+
+  it("judges a group or section line by line - the pieces together must not add up to Similar", () => {
+    const query = q("wipe with 70% ethanol");
+    const pieces = ["wipe the pan", "add 70% ethanol"].map(normalizeSearchText);
+    // 이은 글로는 조각이 거의 다 있지만 줄 하나로는 모자란다
+    expect(matchSearch(buildSearchHaystack(pieces), query)).toBe("similar");
+    expect(matchSearch(buildSearchHaystack(pieces), query, pieces)).toBeNull();
+    expect(matchSearch(buildSearchHaystack([...pieces, "wipe using ethanol 70%"]), query, [...pieces, "wipe using ethanol 70%"])).toBe("similar");
+    expect([...findSearchHits([{ id: 1, haystack: buildSearchHaystack(pieces), pieces }], query)]).toEqual([]);
+  });
+
+  it("paints the shared words lightly as Similar and leaves the other words plain", () => {
+    expect(marks(["에탄올 70%로 문지른다."], "에탄올 70%로 닦는다")).toEqual([[["에탄올", "similar"], " ", ["70%로", "similar"], " 문지른다."]]);
+    expect(marks(["Wipe it using ethanol 70%."], "wipe with 70% ethanol")).toEqual([[["Wipe", "similar"], " it using ", ["ethanol", "similar"], " ", ["70%", "similar"], "."]]);
   });
 });

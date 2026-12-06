@@ -101,21 +101,24 @@ export function matchesGroupFilter(group: AsisGroup, state: GroupState | undefin
   return filter === "breaks" ? hasOrderBreak(group) : matchesStateFilter(state, filter, rows);
 }
 
-// 묶음마다의 찾기 글(열쇠 · 머리 글 · 줄 글) - 받은 묶음 객체에 매어 한 번만 만든다(글자를 칠 때마다 수천 줄을 다시 고르지 않게, 다시 읽으면 새 객체라 새로 만든다)
-const GROUP_HAYSTACKS = new WeakMap<AsisGroup, string>();
+// 묶음마다의 찾기 글(열쇠 · 머리 글 · 줄 글)과 Similar를 줄 단위로 볼 조각(머리 하나 + 줄마다) - 받은 묶음 객체에 매어 한 번만 만든다(글자를 칠 때마다 수천 줄을 다시 고르지 않게,
+// 다시 읽으면 새 객체라 새로 만든다)
+const GROUP_HAYSTACKS = new WeakMap<AsisGroup, { haystack: string; pieces: readonly string[] }>();
 
-function readGroupHaystack(group: AsisGroup): string {
-  let haystack = GROUP_HAYSTACKS.get(group);
-  if (haystack === undefined) {
-    haystack = buildSearchHaystack([group.key, group.heading_text, ...group.lines.map((line) => line.text)]);
-    GROUP_HAYSTACKS.set(group, haystack);
+function readGroupHaystack(group: AsisGroup): { haystack: string; pieces: readonly string[] } {
+  let held = GROUP_HAYSTACKS.get(group);
+  if (held === undefined) {
+    const lines = group.lines.flatMap((line) => (line.text === "" ? [] : [normalizeSearchText(line.text)]));
+    held = { haystack: buildSearchHaystack([group.key, group.heading_text, ...group.lines.map((line) => line.text)]), pieces: [buildSearchHaystack([group.key, group.heading_text]), ...lines] };
+    GROUP_HAYSTACKS.set(group, held);
   }
-  return haystack;
+  return held;
 }
 
-/** 찾는 글이 묶음의 열쇠 · 머리 글 · 줄 글에 맞는 종류(Exact · In order - lib/tree-search.ts) */
+/** 찾는 글이 묶음의 열쇠 · 머리 글 · 줄 글에 맞는 종류(Exact · In order · Similar - lib/tree-search.ts). Similar는 머리나 줄 하나가 비슷할 때만 */
 export function findGroupMatch(group: AsisGroup, query: SearchQuery): MatchKind | null {
-  return matchSearch(readGroupHaystack(group), query);
+  const { haystack, pieces } = readGroupHaystack(group);
+  return matchSearch(haystack, query, pieces);
 }
 
 /** 묶음 · 섹션 안 줄마다의 찾기 판정(사용자 요청 2026-12-06 - 줄 글로 걸린 묶음 · 섹션은 왜 걸렸는지 보이게). As-is findGroupLineHits · To-be findNodeLineHits */
@@ -129,7 +132,7 @@ export interface GroupLineHits {
 const NO_LINE_HITS: GroupLineHits = { hits: new Map(), revealed: [] };
 
 /**
- * 줄마다의 판정 한 길 - As-is 묶음과 To-be 섹션이 같은 맞춤(tree-search findSearchHits - Exact 먼저, 낱말이 둘 이상이면 In order)을 쓴다(판정을 두 벌 두지 않는다).
+ * 줄마다의 판정 한 길 - As-is 묶음과 To-be 섹션이 같은 맞춤(tree-search findSearchHits - Exact 먼저, 낱말이 둘 이상이면 In order, 찾는 글이 길면 Similar)을 쓴다(판정을 두 벌 두지 않는다).
  * readSkipped가 준 줄은 칠은 하되 펼치지 않는다(As-is 머리 글 줄)
  */
 function judgeLineHits(items: readonly SearchItem[], query: SearchQuery, readSkipped: () => number | null): GroupLineHits {
@@ -369,11 +372,19 @@ export interface NodeInfo {
   depth: number;
   /** 찾기 글(라벨 · 제목 · 첫 줄 - lib/tree-search.ts buildSearchHaystack) */
   haystack: string;
+  /** Similar를 줄 단위로 볼 조각 - 라벨 · 제목 하나, 첫 줄 하나(tree-search matchSearch) */
+  pieces: readonly string[];
   /** 아래에 보낼 수 있는 마디(줄 마디가 아닌 것)가 있다 - Tree 줄의 쉐브론(D4) */
   hasChildren: boolean;
 }
 
 export type NodeIndex = ReadonlyMap<number, NodeInfo>;
+
+/** 마디 머리의 Similar 조각 - 라벨 · 제목을 한 줄로, 첫 줄을 한 줄로 */
+function listNodeHeadPieces(node: TobeNode): string[] {
+  const head = normalizeSearchText(node.head_text);
+  return head === "" ? [buildSearchHaystack([node.label, node.title])] : [buildSearchHaystack([node.label, node.title]), head];
+}
 
 export function buildNodeIndex(documents: readonly TobeDocument[]): Map<number, NodeInfo> {
   const index = new Map<number, NodeInfo>();
@@ -382,7 +393,7 @@ export function buildNodeIndex(documents: readonly TobeDocument[]): Map<number, 
       // nodes는 나무 차례라 윗마디가 먼저 온다
       const parent = node.parent_id === null ? undefined : index.get(node.parent_id);
       if (parent !== undefined && isOpenTarget(node)) parent.hasChildren = true;
-      index.set(node.id, { node, document, depth: parent === undefined ? 0 : parent.depth + 1, haystack: buildSearchHaystack([node.label, node.title, node.head_text]), hasChildren: false });
+      index.set(node.id, { node, document, depth: parent === undefined ? 0 : parent.depth + 1, haystack: buildSearchHaystack([node.label, node.title, node.head_text]), pieces: listNodeHeadPieces(node), hasChildren: false });
     }
   }
   return index;
@@ -394,6 +405,8 @@ export interface TobeNodeText {
   haystack: string;
   /** 줄마다 - id · 찾기 글(normalizeSearchText) · 원래 글(걸린 줄을 펼쳐 그린다). 줄 차례, 글이 빈 줄은 없다 */
   lines: readonly TobeLineItem[];
+  /** Similar를 줄 단위로 볼 조각 - 머리(NodeInfo.pieces)와 줄마다의 찾기 글 */
+  pieces: readonly string[];
 }
 
 export interface TobeLineItem extends SearchItem {
@@ -419,14 +432,16 @@ export function buildTobeLineIndex(lines: readonly TobeSearchLine[], index: Node
   }
   const out = new Map<number, TobeNodeText>();
   for (const [nodeId, { node, texts, items }] of byNode) {
-    out.set(nodeId, { haystack: buildSearchHaystack([node.label, node.title, node.head_text, ...texts]), lines: items });
+    const head = index.get(nodeId)?.pieces ?? [];
+    out.set(nodeId, { haystack: buildSearchHaystack([node.label, node.title, node.head_text, ...texts]), lines: items, pieces: [...head, ...items.map((item) => item.haystack)] });
   }
   return out;
 }
 
-/** 마디의 찾기 글 - 줄 글을 받았으면 줄 글까지, 아니면(받는 중 · 못 받음) 라벨 · 제목 · 첫 줄. findTobeHits · buildTobeRows가 같은 것을 쓴다 */
-function readNodeHaystack(info: NodeInfo, lines: TobeLineIndex | null | undefined): string {
-  return lines?.get(info.node.id)?.haystack ?? info.haystack;
+/** 마디의 찾기 글과 Similar 조각 - 줄 글을 받았으면 줄 글까지, 아니면(받는 중 · 못 받음) 라벨 · 제목 · 첫 줄. findTobeHits · buildTobeRows가 같은 것을 쓴다 */
+function readNodeSearch(info: NodeInfo, lines: TobeLineIndex | null | undefined): SearchItem {
+  const text = lines?.get(info.node.id);
+  return text === undefined ? { id: info.node.id, haystack: info.haystack, pieces: info.pieces } : { id: info.node.id, haystack: text.haystack, pieces: text.pieces };
 }
 
 // 마디 글 · 찾기마다 한 번 - 같은 찾는 글로 다시 그릴 때 줄을 다시 보지 않는다. 줄을 다시 받으면 새 객체라 새로 본다
@@ -512,7 +527,7 @@ const NO_GAPS: ReadonlySet<number> = new Set();
 /** 찾는 글에 맞는 섹션(보낼 수 있는 마디, 고른 문서만) - 찾기 줄의 수 · Enter 차례. buildTobeRows와 같은 맞춤이다(줄 글을 받았으면 줄 글까지) */
 export function findTobeHits(documents: readonly TobeDocument[], index: NodeIndex, documentIds: ReadonlySet<number> | null, query: SearchQuery, lines: TobeLineIndex | null = null): Map<number, MatchKind> {
   const items = documents.flatMap((document) => (documentIds !== null && !documentIds.has(document.id) ? [] : document.nodes.flatMap((node) => (isOpenTarget(node) ? (index.get(node.id) ?? []) : []))));
-  return findSearchHits(items.map((info) => ({ id: info.node.id, haystack: readNodeHaystack(info, lines) })), query);
+  return findSearchHits(items.map((info) => readNodeSearch(info, lines)), query);
 }
 
 /**
@@ -550,7 +565,10 @@ function buildFilteredTobeRows(documents: readonly TobeDocument[], index: NodeIn
   for (const document of documents) {
     if (view.documentIds !== null && !view.documentIds.has(document.id)) continue;
     const infos = document.nodes.flatMap((node) => (isOpenTarget(node) ? (index.get(node.id) ?? []) : []));
-    const kinds = infos.map((info) => matchSearch(readNodeHaystack(info, view.lines), query));
+    const kinds = infos.map((info) => {
+      const item = readNodeSearch(info, view.lines);
+      return matchSearch(item.haystack, query, item.pieces);
+    });
     const plan = infos.map((info, at) => ({ id: info.node.id, depth: info.depth, isMatch: kinds[at] !== null, isKept: info.node.id === view.keep }));
     const nMatches = plan.filter((row) => row.isMatch).length;
     const steps = planFilterView(plan, view.openedGaps ?? NO_GAPS);
