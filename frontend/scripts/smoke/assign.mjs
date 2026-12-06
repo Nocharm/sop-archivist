@@ -567,6 +567,64 @@ export async function run() {
     check("clearing the find bar puts the group's lines back as they were (closed)", (await block.count()) === 0);
   });
 
+  // 찾기 Similar(사용자 결정 2026-12-06) - 내용 줄의 끝 두 낱말을 바꿔 친 글(Exact도 In order도 아니고 조각은 다 있다)로 찾으면 Similar 칩 · 줄 앞 ≈ · 옅은 칠. 읽기만 한다
+  await runStep("assign: a find that says nearly the same as a content line shows the Similar count, the ≈ mark and the faint paint on that line", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    const cursorId = await page.locator(".asg-group[data-cursor]").evaluateAll((rows) => Number(rows[0]?.getAttribute("data-testid")?.replace("assign-group-", "") ?? NaN));
+    const documents = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/asis`))).documents;
+    const groups = documents.flatMap((document) => document.groups);
+    const haystacks = groups.map((group) => [group.key, group.heading_text, ...group.lines.map((line) => line.text)].join(" ").toLowerCase().replace(/\s+/g, " "));
+    // 머리 글 줄 밖의 아이콘 없는 내용 줄, 낱말 다섯 이상 - 끝 두 낱말(서로 다른)을 바꿔 친 글이 어느 묶음에도 그대로 없는 것. 그 줄이 든 첫 묶음(차례가 앞이라 늘 그려진다)
+    let picked = null;
+    for (const group of groups) {
+      if (picked !== null || group.id === cursorId) continue;
+      const textLines = group.lines.filter((line) => line.hidden !== true && line.text.trim() !== "");
+      for (const line of textLines.slice(1)) {
+        if (line.is_content === false || line.icon_tokens.length > 0) continue;
+        const words = line.text.toLowerCase().match(/[a-z]+/g) ?? [];
+        if (words.length < 5 || words.at(-1).length < 4 || words.at(-2).length < 4 || words.at(-1) === words.at(-2)) continue;
+        const swapped = [...words.slice(0, -2), words.at(-1), words.at(-2)];
+        const query = swapped.join(" ");
+        // 찾기의 In order는 글자 조각으로 차례를 본다(tree-search findInOrder) - 그 줄에서 차례로도 맞으면 Similar가 아니다
+        const text = line.text.toLowerCase().replace(/\s+/g, " ");
+        let from = 0;
+        const isInOrder = swapped.every((word) => {
+          const at = text.indexOf(word, from);
+          from = at + word.length;
+          return at >= 0;
+        });
+        if (isInOrder || haystacks.some((haystack) => haystack.includes(query))) continue;
+        picked = { groupId: group.id, lineId: line.id, query };
+        break;
+      }
+    }
+    check("the seed has a content line of five words or more", picked !== null);
+    if (picked === null) return;
+    const block = page.locator(`[data-testid="assign-group-${picked.groupId}-lines"]`);
+
+    await page.keyboard.press("/");
+    const input = page.locator('[data-testid="assign-tree-search"]');
+    await input.fill(picked.query);
+    await page.waitForFunction(() => Number(document.querySelector('[data-testid="assign-search-similar"]')?.getAttribute("data-count") ?? 0) >= 1, null, { timeout: T });
+    check("the find bar counts the Similar hits beside Exact and In order", (await page.locator('[data-testid="assign-search-similar"]').isVisible()) && (await page.locator('[data-testid="assign-search-order"]').isVisible()), JSON.stringify(picked));
+    await block.and(page.locator("[data-search-lines]")).waitFor({ timeout: T });
+    const hitLine = page.locator(`[data-testid="assign-line-${picked.lineId}"]`);
+    check(
+      "the line says Similar, starts with the ≈ mark and is painted faintly",
+      (await hitLine.getAttribute("data-search-hit")) === "similar" &&
+        (await page.locator(`[data-testid="assign-line-${picked.lineId}-similar"]`).isVisible()) &&
+        (await hitLine.locator('mark.tree-mark[data-kind="similar"]').count()) >= 1,
+      JSON.stringify({ ...picked, hit: await hitLine.getAttribute("data-search-hit") }),
+    );
+
+    // 두 낱말만 남기면 Similar 기준(영어 낱말 3개) 미만 - 칩이 없다
+    await input.fill(picked.query.split(" ").slice(0, 2).join(" "));
+    await page.locator('[data-testid="assign-search-similar"]').waitFor({ state: "detached", timeout: T });
+    check("a two-word find has no Similar count", (await page.locator('[data-testid="assign-search-similar"]').count()) === 0);
+    await input.fill("");
+    await block.waitFor({ state: "detached", timeout: T });
+  });
+
   // To-be 섹션 줄 글로 걸린 섹션(사용자 요청 2026-12-06) - 찾는 동안 그 섹션의 걸린 줄만 펼쳐 칠하고, 찾기를 지우면 원래대로. 읽기만 한다
   await runStep("assign: a word only in a To-be section's lines opens that section's hit lines and paints them, and clearing the find bar closes them again", {}, async ({ page }) => {
     await openAssign(page, enBundleId);

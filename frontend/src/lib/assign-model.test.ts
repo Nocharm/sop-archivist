@@ -243,6 +243,20 @@ describe("findGroupLineHits", () => {
     expect(found.revealed).toEqual([]);
   });
 
+  it("finds a line that says nearly the same as Similar, and the group by that line (사용자 결정 2026-12-06)", () => {
+    const shown = group([line(1, "7.4.2 Zero the balance."), line(2, "에탄올 70%로 문지른다.")]);
+
+    expect(findAsisMatches([{ group: shown, document: DOCS[0] }], new Map(), "all", query("에탄올 70%로 닦는다")).hits.get(900)).toBe("similar");
+    expect([...findGroupLineHits(shown, query("에탄올 70%로 닦는다")).hits]).toEqual([[2, "similar"]]);
+    expect(findGroupLineHits(shown, query("에탄올 70%로 닦는다")).revealed).toEqual([2]);
+  });
+
+  it("does not call a group Similar when only its lines together share the pieces", () => {
+    const shown = group([line(1, "Wipe the pan."), line(2, "Add 70% ethanol.")], "Wipe the pan", "7.9");
+
+    expect(findAsisMatches([{ group: shown, document: DOCS[0] }], new Map(), "all", query("wipe with 70% ethanol")).hits.size).toBe(0);
+  });
+
   it("keeps one answer per group and query - typing does not judge the same lines again", () => {
     const asked = query("stable");
 
@@ -278,6 +292,16 @@ describe("findNodeLineHits", () => {
     expect(findTobeHits([SOP], INDEX, null, query("deviation door"), lines).get(11)).toBe("order");
     expect(findNodeLineHits(lines.get(11), query("deviation door")).hits.size).toBe(0);
     expect(findNodeLineHits(undefined, query("deviation")).revealed).toEqual([]);
+  });
+
+  it("finds a section by a line that says nearly the same, with the line as Similar - the same judge as As-is", () => {
+    const similar = buildTobeLineIndex([{ node_id: 11, line_id: 7, text: "Wipe it using ethanol 70%.", order: 1 }], INDEX);
+    const asked = query("wipe with 70% ethanol");
+
+    expect(findTobeHits([SOP], INDEX, null, asked, similar).get(11)).toBe("similar");
+    expect([...findNodeLineHits(similar.get(11), asked).hits]).toEqual([[7, "similar"]]);
+    const rows = buildTobeRows([SOP], INDEX, { documentIds: null, query: "wipe with 70% ethanol", closedDocuments: new Set(), lines: similar });
+    expect(rows.flatMap((row) => (row.type === "node" && row.kind !== undefined ? [[row.info.node.id, row.kind]] : []))).toEqual([[11, "similar"]]);
   });
 
   it("keeps one answer per section text and query", () => {
