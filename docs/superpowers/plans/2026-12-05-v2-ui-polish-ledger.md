@@ -91,6 +91,9 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 ### P22 `fix/recommend-reveal-section` (사용자 요청 2026-12-06)
 - 추천 카드 누름 · 1/2/3은 그 To-be 섹션을 펼쳐 보이고 To-be 포커스를 옮긴다(Batch와 같은 revealInTobe 하나). Enter 판정은 그대로.
 
+### P23 `feat/find-similar` (사용자 결정 2026-12-06)
+- 찾기 셋째 종류 Similar: 영어 3낱말 · 한국어 2어절 이상일 때 조각(한국어 글자 2개 · 영어 낱말+글자 3개) 겹침 0.6 이상, 결과 앞 ≈ 표지 · 옅은 칠 · Similar n 칩, Enter 차례 Exact → In order → Similar.
+
 ## 2. 차례
 
 ① P1(sonnet) ‖ P4(opus) ‖ P7(sonnet) → ② P3(opus) ‖ P6(opus) → ③ P2+P5(opus) → 마지막 검증(새 워크트리, FULL 스모크 + 감사 넷, 로컬 복잡 묶음 + Claude 중계로 화면 확인).
@@ -121,6 +124,7 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 | P20 | `fix/tobe-line-search` | 끝 | `c0670b07` · v2.0.61 | pytest 1942(+ 규모 시험 하나는 -n auto에서만 실패, dev에서도 같음) · ruff · vitest 1184 · lint · tsc · build OK · 스모크 assign: 358/358 | 가정: 저장된 선도 찾는 동안 숨김 · 접힌 섹션의 걸린 줄은 받아 둔 글로 그려 아이콘 · ⋯ 없음 |
 | P21 | `fix/assign-batch-focus-labels-empty` | 끝 | `33636ec8` · v2.0.62 | vitest 1187 · lint · tsc · build OK · 스모크 assign: 368(실패 하나는 저장된 선 읽기 흔들림 — 측정 방법만 고쳐 통과) | 가정: Batch 줄은 고르지 않음 · 숨긴 고름은 찾기를 지우면 돌아옴 · 걸러진 화면에서 누른 윗마디는 숨기지 않음 |
 | P22 | `fix/recommend-reveal-section` | 끝 | `cb917bb2` · v2.0.63 | vitest 1188 · lint · tsc · build OK · 스모크 assign: 373/373 | 가정: 찾기로 숨긴 섹션은 가리킴만 · 앞서 저절로 연 줄은 닫힘 |
+| P23 | `feat/find-similar` | 진행 | | | |
 
 ## 이어 가기
 
