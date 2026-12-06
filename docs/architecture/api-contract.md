@@ -589,6 +589,8 @@ interface TobeEditOut {
 | `GET /bundles/{id}/mappings/{mapping_id}/compare` | owner · editor | — | `Compare` — 그 행의 두 단 비교(바뀌지 않음, N10-R5). 이 묶음의 행이 아니면 404 `mapping_not_found` |
 | `POST /bundles/{id}/mappings/save` | owner · editor | `{revision, ops: MappingOp[]}` | `MappingWrite` — 한 요청이 한 트랜잭션이고 되돌리기 한 번 |
 | `POST /bundles/{id}/mappings/undo` | owner · editor | `{revision}` | `MappingWrite` — 부른 사람의 마지막 저장을 되돌린다 |
+| `GET /bundles/{id}/exact-matches` | owner · editor | — | `ExactMatches` — Batch 탭: 보내지 않은 묶음 가운데 To-be 섹션 하나와 글자까지 같은 것(아래 "Batch") |
+| `POST /bundles/{id}/exact-matches/send` | owner · editor | `{revision, items: {group_id, node_id}[]}` | `ExactSend` — 고른 후보를 한 번의 저장으로(되돌리기 한 번) |
 | `GET /justification-phrases` | 로그인(활성 계정) | — | `{phrases: Phrase[]}` — 켜진 사유, 최근에 쓴 것부터 200개까지(전사 공용) |
 | `GET /admin/justification-phrases` | `reference.manage` | — | `{phrases: AdminPhrase[]}` — 꺼진 것까지 |
 | `PATCH /admin/justification-phrases/{id}` | `reference.manage` | `{text?, active?}` | `AdminPhrase` — 이미 저장된 매핑의 사유 글은 바뀌지 않는다 |
@@ -697,11 +699,25 @@ interface Compare {
            basis: "same" | "contained" | "order" | "none" }[];   // 보일 차례 — 자리는 asis · tobe 목록의 차례(0부터)
 }
 
+interface ExactMatches {
+  revision: number;                    // 읽은 때의 묶음 revision — 화면은 revision이 바뀌면 다시 묻는다
+  items: { group_id: number; group_key: string; heading: string; document_id: number;   // As-is 묶음(heading = /asis의 heading_text)
+           node_id: number; tobe_document_id: number; node_label: string;               // 같은 글의 섹션 하나(node_label = 마디 라벨 "2.1")
+           n_lines: number }[];                                                         // 견준 As-is 줄 수(머리 줄 뺌). As-is 문서 → 묶음 차례
+  counts: { candidates: number; ambiguous: number };   // ambiguous = 같은 글의 섹션이 둘 이상이라 목록에 싣지 않은 묶음 수
+}
+
+interface ExactSend extends MappingWrite {
+  sent: number;                        // 보낸 묶음 수
+  skipped: number;                     // 보내는 순간 다시 판정해 더는 그 섹션의 후보가 아니라(그새 배정됨 · 글이 바뀜) 건너뛴 수
+}
+
 interface Phrase { id: number; text: string; lang: "ko" | "en"; use_count: number }
 interface AdminPhrase extends Phrase { last_used_at: string; created_by: string; active: boolean }
 ```
 
 - **바뀌지 않음**(N10, `unchanged_rules.judge_unchanged` 하나): 그 행의 As-is 대상 아래 내용 줄 가운데 물려받기 결과에 그 행의 대상 마디가 든 줄(갈라진 묶음이면 그리로 간 줄만, 출력 언어로 보이는 줄)을, 대상 마디와 그 아래 마디 전부(아래 섹션 포함 — Chapter면 그 Chapter 전부)의 마디 제목 · 줄과 견준다. 같은 언어끼리, 같은 글(`normalize_identity` — 번호 · 글머리 · 공백 · 따옴표 · 끝 마침표만 다르면 같음)을 차례로 한 번씩 맺고, 못 맺은 15자 이상 줄은 To-be 줄을 이은 글 안에 낱말 경계로 통째로 있으면 맺은 것으로 센다(문단 경계만 다름, "log"는 "logbook" 안에서 맺히지 않는다). 약한 글(5자 미만 · 글자 없음)은 세지 않는다. `matched == total`이면 같음, `total == 0`이면 기계 판정 `empty`. 실효 상태는 뒤집은 값 > 적은 Change summary(있으면 바뀜) > 기계 판정(`empty`는 same). To-be에 더 있는 줄은 따지지 않는다. 비교 보기의 쌍은 `align_lines`(같은 글의 가장 긴 차례 줄을 닻, 닻 사이는 차례로)에서 판정이 같은 글로 맺은 짝으로 고친 것이고(차례만 바뀐 같은 글도 `same`), 경계 관대 맞추기로 맺은 As-is 줄의 쌍은 `contained`다.
+- **Batch**(사용자 결정 2026-12-06, backend `exact_match.match_exact_sections` 하나): 후보는 자기 행도 물려받은 행도 없는 묶음(문서째 보낸 묶음 · 줄 하나라도 보낸 묶음은 빠진다) 가운데 견줄 글이 To-be 섹션(`is_section` 마디) **하나**의 견줄 글과 같은 것이다. 견줄 글 = 줄마다 `normalize_identity`(번호 · 글머리 · 공백 · 따옴표 · 줄 끝 마침표만 다르면 같음, 아이콘은 이름째 — 바뀌지 않음과 같은 줄 글)를 차례대로 빈칸 하나로 이은 것, 같은 언어끼리. As-is 쪽은 출력 언어로 보이는 내용 줄에서 맨 앞에 이어진 제목 줄(머리 — To-be에서는 마디 제목이라 견주지 않는다)을 뺀 것, To-be 쪽은 섹션 글(그 마디와 아래의 섹션 아닌 마디의 줄, 그림 · 캡션 빼고 — 마디 제목은 들지 않는다). 한 글자 · 줄 차례가 달라도 다르다. 약한 글(5자 미만 · 글자 없음)의 묶음은 빼고, 같은 글의 섹션이 묶음의 To-be 문서 전체에서 둘 이상이면 `ambiguous`로 수만 센다. 보내기는 묶음을 잠그고 다시 판정해 **지금도 그 섹션의 후보인 것만** 매핑 저장 길(`apply_mapping_ops`, `set` · origin `human`)로 한 번에 쓴다 — revision + 1, `mappings.save` 한 줄이라 `POST /mappings/undo` 한 번이 모두 되돌린다. 보낼 것이 없으면 바뀐 것 없는 저장(`changed: false`, revision 그대로)이고 모두 `skipped`다. 같은 글이라 바뀌지 않음은 `same`이고 Change summary는 빈다. 한계: `items` 1~2,000개. 거절은 저장과 같다(`revision_conflict` 등).
 - **묶음 상태**는 그 묶음의 내용 줄(출력 언어로 보이는 제목 · 문장 · 칸 줄)마다 푼 대상으로 정한다. `unassigned` 모두 미배정 · `assigned` 모두 같은 대상 집합 · `split` 대상 집합이 둘 이상 · `partial` 일부만 미배정 · `empty` 내용 줄이 없음(그림만 — 진행 수와 Excel에서 빠진다).
 - **되돌리기**는 부른 사람의 아직 되돌리지 않은 마지막 `save` 하나를 되돌린다(다시 하기는 없다). 그 저장이 건드린 As-is 대상의 행을 저장 앞의 값으로 되살린다(행 id도 그대로). 그 대상의 지금 행이 그 저장이 남긴 값과 다르거나(다른 사람이 그 뒤에 고침) 되살릴 행의 마디 · 대상이 지워졌으면 409 `undo_conflict`다 — `revision_conflict`와 달리 다시 보내도 같으므로 화면은 알리기만 한다.
 - 쓰기마다 `bundles.revision`이 하나 오르고 `bundle_events`에 `mappings.save`(건드린 대상의 행 앞뒤 값, 원문 글 없음) · `mappings.undo` 한 줄이 남는다.

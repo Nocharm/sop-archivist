@@ -757,7 +757,9 @@ export type AssignCommand =
   /** As-is 손질 하나 - 같은 줄에 서서 차례대로 나간다(손질도 묶음 revision을 올린다) */
   | { type: "asis_edit"; input: AsisEditInput }
   /** 그 문서의 마지막 As-is 손질을 되돌린다(문서 메뉴) */
-  | { type: "asis_undo"; documentId: number };
+  | { type: "asis_undo"; documentId: number }
+  /** Batch 탭의 후보를 한꺼번에(POST /exact-matches/send) - 저장 한 번이라 되돌리기도 한 번. 서버가 다시 판정해 그새 배정된 것은 건너뛴다 */
+  | { type: "exact_send"; items: readonly { group_id: number; node_id: number }[] };
 
 export interface SendInput {
   sources: readonly SourceRef[];
@@ -802,10 +804,19 @@ export function buildEditExtraCommand(mappingId: number, justificationExtra: str
   return { type: "save", ops: [{ op: "edit", mapping_id: mappingId, justification_extra: justificationExtra.trim() }], sources: [], pick: null };
 }
 
+/** Batch 탭에서 고른 후보 → 한꺼번에 보내는 명령 하나(묶음마다 그 섹션으로) */
+export function buildExactSendCommand(items: readonly { group_id: number; node_id: number }[]): AssignCommand {
+  return { type: "exact_send", items: items.map((item) => ({ group_id: item.group_id, node_id: item.node_id })) };
+}
+
 /** 줄 선 명령들 → 대상마다 마지막으로 고른 것(칩이 그릴 낙관 표시) */
 export function listPendingPicks(commands: Iterable<AssignCommand>): Map<string, PendingPick> {
   const pending = new Map<string, PendingPick>();
   for (const command of commands) {
+    if (command.type === "exact_send") {
+      for (const item of command.items) pending.set(getSourceKey({ kind: "group", id: item.group_id }), { mode: "set", targets: [{ kind: "node", node_id: item.node_id }] });
+      continue;
+    }
     if (command.type !== "save" || command.pick === null) continue;
     for (const source of command.sources) pending.set(getSourceKey(source), command.pick);
   }
@@ -816,6 +827,10 @@ export function listPendingPicks(commands: Iterable<AssignCommand>): Map<string,
 export function listPendingGroupIds(commands: Iterable<AssignCommand>): Set<number> {
   const ids = new Set<number>();
   for (const command of commands) {
+    if (command.type === "exact_send") {
+      for (const item of command.items) ids.add(item.group_id);
+      continue;
+    }
     if (command.type !== "save") continue;
     for (const source of command.sources) if (source.kind === "group") ids.add(source.id);
   }

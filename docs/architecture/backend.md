@@ -160,6 +160,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 - 행마다 바뀌지 않음(`unchanged`, 5.12)을 싣는다 — 읽기는 행 전부, 저장 · 되돌리기 응답은 그 쓰기가 닿은 문서 · 묶음에 걸친 행(`_list_rows_in_scope`)을 다시 계산해 `unchanged`(id → 상태)에 싣는다. 같음인 행에 Change summary를 새로 쓰면 `unchanged_override = changed`를 함께 저장한다(`_is_summary_on_same_row`, 같은 요청에 뒤집은 값이 있으면 그것). 비교 보기 `load_mapping_compare`.
 - **저장 길은 하나다** — `save_mappings`(화면)와 참고 매핑표 Seed(N13)이 함께 `apply_mapping_ops(session, bundle, revision, ops, actor)`를 탄다. Seed는 API 입력(`MappingOp`)에 없는 `SeedWriteOp`(그 대상들의 `origin = seed` 행만 먼저 지우고, 대상마다 행 꼴 `SeedRowIn` — 덧붙임 · 요약 · `seed_line_label` · 뒤집은 값 — 을 더한다)를 하나 보낸다. 기록 스냅숏 · 되돌리기 · 견주기에 `seed_line_label`이 든다(N13 전 기록은 빈 글로). Seed의 사유는 사유 목록에 올리지 않는다. `edit`이 Seed 행의 글 칸을 실제로 바꾸면 그 행은 `origin = human`(다시 가져오기가 지우지 않게). Seed 묶음에서 `clear`가 행이 있던 대상을 지우면 `seed_clears`에 표시를 단다(`_mark_seed_clears` — 새로 단 것만 기록 payload `seed_clears`에 담고, `undo_mappings`가 그것만 걷는다).
 - 사유 목록: `list_phrases`(켜진 것, 최근에 쓴 것부터 200개) · `list_admin_phrases` · `update_phrase`(`reference.manage`). 글은 `identity_text.fold_blanks`로 접어 담는다(둘째 정규화를 만들지 않는다).
+- **Batch(글자까지 같은 묶음 한꺼번에 보내기, 사용자 결정 2026-12-06) — `exact_match.py`**(라우트는 `routers/mappings.py`의 `GET /exact-matches` · `POST /exact-matches/send`, 구성원만). 판정은 순수 함수 `match_exact_sections(groups, sections)` 하나 — (언어, 견줄 글) → 마디 해시 맵 한 번으로 O(묶음 + 섹션), 섹션 하나면 후보 · 둘 이상이면 애매, 약한 글(`is_identity_too_weak` + `unchanged_rules.WEAK_PHRASES`)은 뺀다. 견줄 글 `build_match_text`는 `CompareLine.key`(`make_compare_line` — 바뀌지 않음과 같은 정규화 · 아이콘 이름)를 빈칸 하나로 잇는다(줄 끝 마침표는 되살리지 않는다). As-is 쪽 `list_body_lines`: `pick_visible_lines` · `is_content_line`에서 맨 앞에 이어진 heading 줄(머리)을 뺀다, 언어는 `read_shown_lang`(대체 언어면 그 언어). 미배정은 `resolve_targets`(묶음 머리)가 비고 그 안 줄 자신의 행도 없는 묶음. To-be 쪽은 묶음의 Ready To-be 문서의 `is_section` 마디마다 `tobe_tree.build_section_text`(그림 · 캡션 · 글 없는 줄 빼고). 보내기 `send_exact_matches`는 `lock_bundle` → revision 대조 → 다시 판정 → 지금도 같은 섹션의 후보만 마디마다 `SetOp`(origin human)로 묶어 `apply_mapping_ops` 한 번(둘째 쓰기 길 없음 — 되돌리기 한 번), 응답은 `MappingWriteOut` + `sent` · `skipped`. 최악 자료(번호 묶음 1,310개 · 섹션 1,500개)에서 목록 약 0.3초(`test_exact_match_scale.py`, slow — 캐시 없음).
 
 ### 5.8 결과 Excel — `export_rows.py` · `export.py` · `routers/export.py`
 
@@ -273,7 +274,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 
 ### 8.4 판정은 한 곳에
 
-- 제품 명세 §3 G15가 이름 붙인 판정(묶음 열쇠 `build_group_key` · 섹션 `find_section_node` · Step No. 꼴 `format_step_no` · 같은 글 `normalize_identity` · 아이콘 `is_icon_size` · 템플릿 `check_template` · 물려받기 `resolve_targets` · 바뀌지 않음 `judge_unchanged`)은 그 이름의 함수 하나만 둔다. 화면은 서버가 계산해 보낸 값을 그린다.
+- 제품 명세 §3 G15가 이름 붙인 판정(묶음 열쇠 `build_group_key` · 섹션 `find_section_node` · Step No. 꼴 `format_step_no` · 같은 글 `normalize_identity` · 글자까지 같은 섹션(Batch) `match_exact_sections` · 아이콘 `is_icon_size` · 템플릿 `check_template` · 물려받기 `resolve_targets` · 바뀌지 않음 `judge_unchanged`)은 그 이름의 함수 하나만 둔다. 화면은 서버가 계산해 보낸 값을 그린다.
 - 화면이 사본을 꼭 둬야 하면: `scripts/dump_rule_cases.py`에 사례를 더하고 `.venv/bin/python -m scripts.dump_rule_cases`로 `frontend/src/lib/rule-cases.json`을 다시 뽑는다 — 뽑지 않으면 `tests/test_rule_cases.py`가, 사본이 다르면 `rule-cases.test.ts`가 실패한다. 지금 사본은 `identity_text.normalize_identity` 하나다.
 - 빈 글자 판정은 `segment.is_blank_char`·`has_visible_char`·`INVISIBLE_CHARS`(`isspace()`를 새로 쓰지 않는다 — `test_invariants.py`).
 

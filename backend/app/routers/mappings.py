@@ -1,4 +1,4 @@
-"""매핑 API — 묶음의 매핑 읽기 · 저장 · 되돌리기와 덧붙인 사유의 목록(고르는 목록 · 관리).
+"""매핑 API — 묶음의 매핑 읽기 · 저장 · 되돌리기, 글자까지 같은 묶음 한꺼번에 보내기(Batch), 덧붙인 사유의 목록(고르는 목록 · 관리).
 
 매핑은 구성원(owner · editor)만 읽고 쓴다 — 아니면 있는 묶음도 404다(원문과 함께 보는 값이라 `bundle.admin`에게 열지 않는다).
 사유 목록은 전사 공용이라 로그인한 활성 계정이면 읽고, 고치고 끄는 것은 `reference.manage`다.
@@ -13,6 +13,7 @@ from app.access.deps import require_permission
 from app.auth import get_current_user
 from app.db import get_session
 from app.sop.constants import EDITOR_ROLE, OWNER_ROLE
+from app.sop.exact_match import ExactMatchesOut, ExactSendIn, ExactSendOut, load_exact_matches, send_exact_matches
 from app.sop.mappings import (
     CompareOut,
     MappingSaveIn,
@@ -76,6 +77,26 @@ async def post_mappings_undo(
     session: AsyncSession = Depends(get_session),
 ) -> MappingWriteOut:
     out = await undo_mappings(session, ctx.bundle, revision=body.revision, actor=ctx.login_id)
+    await session.commit()
+    return out
+
+
+@router.get("/bundles/{bundle_id}/exact-matches", response_model=ExactMatchesOut)
+async def get_exact_matches(
+    ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+) -> ExactMatchesOut:
+    """Batch 탭(사용자 결정 2026-12-06) — 보내지 않은 묶음 가운데 To-be 섹션 하나와 글자까지 같은 것."""
+    return await load_exact_matches(session, ctx.bundle)
+
+
+@router.post("/bundles/{bundle_id}/exact-matches/send", response_model=ExactSendOut)
+async def post_exact_matches_send(
+    body: ExactSendIn,
+    ctx: BundleContext = Depends(_require_member),
+    session: AsyncSession = Depends(get_session),
+) -> ExactSendOut:
+    """고른 Batch 후보를 한 번의 저장으로 보낸다 — 되돌리기 한 번."""
+    out = await send_exact_matches(session, ctx.bundle, body, actor=ctx.login_id)
     await session.commit()
     return out
 

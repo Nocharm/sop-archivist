@@ -17,7 +17,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { ApiError } from "./api";
 import { postAsisEdit, undoAsisEdit, type AsisEditResult } from "./api-asis-edit";
-import { saveMappings, undoMappings, type MappingWrite } from "./api-assign";
+import { saveMappings, sendExactMatches, undoMappings, type MappingWrite } from "./api-assign";
 import { dropLastAsisUndo, peekUndo, popUndo, pushUndo, type UndoEntry } from "./asis-edit-model";
 import type { AssignCommand } from "./assign-model";
 import { classifyFailure, createCommandQueue, listUnsettled, shouldHalt, type QueueState, type QueuedCommand } from "./command-queue";
@@ -101,6 +101,8 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
     const payload = command.payload;
     const withHidden = latest.current.readWithHidden();
     if (payload.type === "save") return { kind: "mapping", write: await saveMappings(bundleId, { revision, ops: payload.ops }) };
+    // Batch 보내기도 매핑 저장 한 번이다 - 받아들여지면 차례 기억에 매핑 저장으로 적혀 Ctrl+Z 한 번이 모두 되돌린다
+    if (payload.type === "exact_send") return { kind: "mapping", write: await sendExactMatches(bundleId, { revision, items: [...payload.items] }) };
     if (payload.type === "asis_edit") {
       const documentId = payload.input.document_id;
       const base = readQueuedBase(command.id, documentId);

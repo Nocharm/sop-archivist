@@ -10,6 +10,7 @@ import {
   buildCompareRows,
   buildDocumentChip,
   buildEditSummaryCommand,
+  buildExactSendCommand,
   buildGroupChip,
   buildGroupChips,
   buildLineChip,
@@ -562,6 +563,19 @@ describe("commands", () => {
     expect(pending.get("group:102")?.targets).toEqual([{ kind: "na" }]);
     expect(pending.get("line:1003")?.mode).toBe("set");
     expect([...listPendingGroupIds(commands)]).toEqual([101, 102]);
+  });
+
+  it("shows a queued Batch send as each group's own section and skips those groups too", () => {
+    const command = buildExactSendCommand([
+      { group_id: 201, node_id: 7 },
+      { group_id: 202, node_id: 8 },
+    ]);
+
+    const pending = listPendingPicks([command]);
+
+    expect(pending.get("group:201")).toEqual({ mode: "set", targets: [{ kind: "node", node_id: 7 }] });
+    expect(pending.get("group:202")?.targets).toEqual([{ kind: "node", node_id: 8 }]);
+    expect([...listPendingGroupIds([command])]).toEqual([201, 202]);
   });
 });
 

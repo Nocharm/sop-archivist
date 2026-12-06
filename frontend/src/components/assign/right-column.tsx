@@ -1,10 +1,10 @@
-// 배정 화면의 오른쪽 칸(사용자 결정 2026-12-05 D16 탭 · 접기 · 바닥 판단 단추, D17 아이콘) - 아이콘 탭 Send(S) · Preview(O), 탭 몸, 도움말, 아래에 붙은 판단 단추(Assign · Also to… · Deleted · N/A · Clear).
+// 배정 화면의 오른쪽 칸(사용자 결정 2026-12-05 D16 탭 · 접기 · 바닥 판단 단추, D17 아이콘) - 아이콘 탭 Send(S) · Preview(O) · Batch(B, 사용자 결정 2026-12-06), 탭 몸, 도움말, 아래에 붙은 판단 단추(Assign · Also to… · Deleted · N/A · Clear).
 // 고른 탭만 이름과 글쇠를 펼치고 다른 탭은 올리면 이름이 뜬다. `]`로 접으면 44px 아이콘 레일이 되고(이 브라우저에 남는다 - lib/assign-layout.ts) 같은 아이콘의 판단 단추가 레일에 선다.
-// 탭 몸은 숨겨도 그대로 둔다(<Activity>) - Send의 사유 칸 · 펼친 비교, Preview가 그린 원본이 탭을 오가도 남는다. Preview는 처음 열 때 붙인다(preview가 null이 아닐 때).
+// 탭 몸은 숨겨도 그대로 둔다(<Activity>) - Send의 사유 칸 · 펼친 비교, Preview가 그린 원본, Batch의 체크가 탭을 오가도 남는다. Preview · Batch는 처음 열 때 붙인다(null이 아닐 때).
 // 탭 줄 끝 도구 ⧉ · ▥(components/assign/preview-tools.tsx, D21): Preview가 떠 있으면 탭 아이콘에 ⧉ 표시, 옆 칸이면 Preview 탭이 빠진다(그때 preview는 null - 원본은 한 자리에만 붙는다).
 "use client";
 
-import { Ban, Copy, CornerDownLeft, FileText, PanelRightClose, PanelRightOpen, Plus, RotateCcw, Send, Trash2, type LucideIcon } from "lucide-react";
+import { Ban, Copy, CopyCheck, CornerDownLeft, FileText, PanelRightClose, PanelRightOpen, Plus, RotateCcw, Send, Trash2, type LucideIcon } from "lucide-react";
 import { Activity, type ReactNode } from "react";
 
 import { Tooltip } from "@/components/ui/tooltip";
@@ -20,6 +20,7 @@ type DecisionId = "assign" | "also" | "deleted" | "na" | "clear";
 const TABS: readonly { id: RightTab; icon: LucideIcon; labelKey: string; keyId: AssignKeyId }[] = [
   { id: "send", icon: Send, labelKey: "assign.tab.send", keyId: "tab_send" },
   { id: "preview", icon: FileText, labelKey: "assign.tab.preview", keyId: "tab_preview" },
+  { id: "batch", icon: CopyCheck, labelKey: "assign.tab.batch", keyId: "tab_batch" },
 ];
 
 // 판단 단추 - 펼친 칸과 접은 레일이 같은 아이콘을 쓴다(D17). Clear에는 글쇠가 없다
@@ -48,6 +49,8 @@ interface RightColumnProps {
   send: ReactNode;
   /** Preview 탭의 몸 - 한 번도 열지 않았으면 null */
   preview: ReactNode | null;
+  /** Batch 탭의 몸 - 한 번도 열지 않았으면 null */
+  batch: ReactNode | null;
   /** 탭 몸과 판단 단추 사이(도움말) */
   help?: ReactNode;
   /** Preview가 서는 자리 - float면 탭 아이콘에 ⧉, side면 Preview 탭이 빠진다 */
@@ -144,6 +147,8 @@ export function RightColumn(props: RightColumnProps) {
           <Activity mode={tab === "send" ? "visible" : "hidden"}>{props.send}</Activity>
           {/* 접은 동안에도 숨긴다 - 그려지지 않는 칸에서는 원본의 쪽 나누기가 잴 것이 없다 */}
           {props.preview !== null && <Activity mode={tab === "preview" && !isFolded ? "visible" : "hidden"}>{props.preview}</Activity>}
+          {/* 접은 동안에도 숨긴다 - 숨긴 판은 목록을 받지 않는다 */}
+          {props.batch !== null && <Activity mode={tab === "batch" && !isFolded ? "visible" : "hidden"}>{props.batch}</Activity>}
         </div>
         {props.help}
         {canWrite && (

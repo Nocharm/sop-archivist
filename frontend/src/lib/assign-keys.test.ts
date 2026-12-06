@@ -38,6 +38,8 @@ describe("findAssignKey", () => {
     expect(press("KeyS", "ㄴ")).toBe("tab_send");
     expect(press("KeyO", "o")).toBe("tab_preview");
     expect(press("KeyO", "ㅐ")).toBe("tab_preview");
+    expect(press("KeyB", "b")).toBe("tab_batch");
+    expect(press("KeyB", "ㅠ")).toBe("tab_batch");
     expect(press("BracketRight", "]")).toBe("fold_right");
     expect(press("Slash", "?", { shiftKey: true })).toBe("help");
   });
@@ -83,7 +85,7 @@ describe("key labels", () => {
     expect(formatKeyPress({ key: "?", shift: true })).toBe("?");
     expect(formatAssignKey("deleted")).toBe("D");
     expect(formatAssignKey("undo")).toBe("Ctrl+Z");
-    expect([formatAssignKey("tab_send"), formatAssignKey("tab_preview"), formatAssignKey("fold_right")]).toEqual(["S", "O", "]"]);
+    expect([formatAssignKey("tab_send"), formatAssignKey("tab_preview"), formatAssignKey("tab_batch"), formatAssignKey("fold_right")]).toEqual(["S", "O", "B", "]"]);
     expect([formatAssignKey("sheet_result"), formatAssignKey("sheet_match")]).toEqual(["Space", "M"]);
   });
 
@@ -111,7 +113,7 @@ describe("keys held while the AI ranks (P4)", () => {
   });
 
   it("lets moving, Deleted · N/A, undo and the tabs through", () => {
-    for (const id of ["assign", "also", "move_next", "point_next", "deleted", "na", "undo", "next_unassigned", "find", "tab_send", "help"] as const) expect(isHeldWhileAiRanks(id)).toBe(false);
+    for (const id of ["assign", "also", "move_next", "point_next", "deleted", "na", "undo", "next_unassigned", "find", "tab_send", "tab_batch", "help"] as const) expect(isHeldWhileAiRanks(id)).toBe(false);
   });
 });
 
