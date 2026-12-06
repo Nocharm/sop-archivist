@@ -567,6 +567,90 @@ export async function run() {
     check("clearing the find bar puts the group's lines back as they were (closed)", (await block.count()) === 0);
   });
 
+  // To-be 섹션 줄 글로 걸린 섹션(사용자 요청 2026-12-06) - 찾는 동안 그 섹션의 걸린 줄만 펼쳐 칠하고, 찾기를 지우면 원래대로. 읽기만 한다
+  await runStep("assign: a word only in a To-be section's lines opens that section's hit lines and paints them, and clearing the find bar closes them again", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    const documents = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/tobe`))).documents;
+    const found = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/tobe/lines`))).lines;
+    // 머리(라벨 · 제목 · 첫 줄)에는 없고 그 섹션의 둘째 줄부터에만 있는 낱말 - 나무 차례로 첫 섹션(앞이라 늘 그려진다)
+    let picked = null;
+    for (const node of documents.flatMap((document) => document.nodes)) {
+      if (picked !== null || node.level === "line") continue;
+      const head = `${node.label} ${node.title} ${node.head_text}`.toLowerCase();
+      for (const line of found.filter((item) => item.node_id === node.id).slice(1)) {
+        const word = (line.text.match(/[A-Za-z]{6,}/g) ?? []).find((candidate) => !head.includes(candidate.toLowerCase()));
+        if (word !== undefined) {
+          picked = { nodeId: node.id, lineId: line.line_id, word };
+          break;
+        }
+      }
+    }
+    check("the seed has a To-be section with a word only in its lines", picked !== null);
+    if (picked === null) return;
+    const block = page.locator(`[data-testid="assign-node-${picked.nodeId}-lines"]`);
+    check("the section's lines are closed before the search", (await block.count()) === 0, JSON.stringify(picked));
+
+    await page.keyboard.press("/");
+    const input = page.locator('[data-testid="assign-tree-search"]');
+    await page.locator('[data-testid="assign-search-scope-tobe"]').click();
+    await input.fill(picked.word);
+    await block.and(page.locator("[data-search-lines]")).waitFor({ timeout: T });
+    check("while searching, the section opens to only its hit lines", await block.isVisible(), JSON.stringify(picked));
+    const hitLine = page.locator(`[data-testid="assign-tobe-line-${picked.lineId}"]`);
+    check(
+      "the hit line is painted strongly as Exact",
+      (await hitLine.getAttribute("data-search-hit")) === "exact" && (await hitLine.locator('mark.tree-mark[data-kind="exact"]').count()) >= 1,
+      JSON.stringify({ ...picked, hit: await hitLine.getAttribute("data-search-hit") }),
+    );
+
+    await input.fill("");
+    await block.waitFor({ state: "detached", timeout: T });
+    check("clearing the find bar puts the section's lines back as they were (closed)", (await block.count()) === 0);
+  });
+
+  // 찾는 동안 선 띠(사용자 요청 2026-12-06) - To-be가 찾기로 걸러 보이면 찾기에 걸린 섹션으로 가는 선만. 저울 점검 As-is(추천이 정해져 있다)를 제 묶음에 올려 쓰고 지운다
+  await runStep("assign: while finding, no suggestion line goes to a section the find did not hit, and clearing the find brings the lines back", {}, async ({ page }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        await openAssign(page, bundleId);
+        const paths = page.locator('[data-testid="assign-links"] path');
+        await clickGroup(page, groups["7.1"].id);
+        await page.locator(`[data-testid="assign-recommend-1"][data-node="${nodes["ch1/1.1"]}"]`).waitFor({ timeout: T });
+        await page.locator('[data-testid="assign-links"] path[data-kind="next"]').first().waitFor({ state: "attached", timeout: T });
+        // 찾기 전 커서 묶음의 선이 가는 섹션(Enter 선 · 추천 선)
+        const before = await paths.evaluateAll((list) => list.map((path) => path.getAttribute("data-to")));
+        const targets = new Set(before.filter((to) => to?.startsWith("n")).map((to) => Number(to.slice(1))));
+        // 그 섹션들의 글(라벨 · 제목 · 첫 줄 · 줄 글)에 없는, 다른 섹션 제목의 낱말 - 찾으면 다른 섹션만 걸린다
+        const tobe = (await json(await callApi(page, "GET", `/bundles/${bundleId}/tobe`))).documents.flatMap((document) => document.nodes);
+        const found = (await json(await callApi(page, "GET", `/bundles/${bundleId}/tobe/lines`))).lines;
+        const targetText = tobe.filter((node) => targets.has(node.id)).map((node) => `${node.label} ${node.title} ${node.head_text} ${found.filter((line) => line.node_id === node.id).map((line) => line.text).join(" ")}`).join(" ").toLowerCase();
+        const word = tobe.filter((node) => node.level !== "line" && !targets.has(node.id)).flatMap((node) => node.title.match(/[A-Za-z]{5,}/g) ?? []).find((candidate) => !targetText.includes(candidate.toLowerCase()));
+        check("the cursor group draws lines and another section has a word its sections lack", targets.size >= 1 && word !== undefined, JSON.stringify({ before, word }));
+        if (word === undefined) return;
+
+        await page.keyboard.press("/");
+        const input = page.locator('[data-testid="assign-tree-search"]');
+        await page.locator('[data-testid="assign-search-scope-tobe"]').click();
+        await input.fill(word);
+        await page.waitForFunction(() => Number(document.querySelector('[data-testid="assign-search-exact"]')?.getAttribute("data-count") ?? 0) >= 1, null, { timeout: T });
+        // 선을 다시 그리는 것은 다음 프레임 - 걸리지 않은 섹션으로 가는 선이 없어질 때까지 기다린다
+        const strays = () => paths.evaluateAll((list) => list.flatMap((path) => {
+          const to = path.getAttribute("data-to") ?? "";
+          const row = to.startsWith("n") ? document.querySelector(`[data-testid="assign-node-${to.slice(1)}"]`) : null;
+          return row?.getAttribute("data-tone") === "match" ? [] : [`${path.getAttribute("data-kind")}>${to}`];
+        }));
+        const left = await readUntil(strays, (list) => list.length === 0);
+        check("while finding, no line goes to a section the find did not hit (not even to its hidden-row gap)", left.length === 0, JSON.stringify({ word, left }));
+
+        await input.fill("");
+        await page.locator('[data-testid="assign-links"] path[data-kind="next"]').first().waitFor({ state: "attached", timeout: T });
+        check("clearing the find bar draws the cursor group's lines again", (await paths.count()) >= 1);
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
   // F로 고른 줄 글을 찾기에(P7, 사용자 요청 2026-12-05) - 읽기만 한다. 맞는 것 없는 문서는 이름 줄만(data-empty)
   await runStep("assign: F puts the selected row's text into the find bar, and a document with no match shrinks to its name", {}, async ({ page }) => {
     await openAssign(page, enBundleId);

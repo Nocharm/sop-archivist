@@ -293,6 +293,90 @@ def test_only_members_read_the_tree_and_its_lines(client: TestClient) -> None:
     assert client.get("/api/tobe-nodes/0/lines", headers=OWNER).status_code == 422
 
 
+# --- 찾기용 묶음 줄 (사용자 요청 2026-12-06 — To-be 찾기가 줄 글까지) ---
+
+
+def _search_lines(client: TestClient, bundle_id: int, headers: dict[str, str] = OWNER) -> list[dict]:
+    response = client.get(f"/api/bundles/{bundle_id}/tobe/lines", headers=headers)
+    assert response.status_code == 200, response.text
+    return response.json()["lines"]
+
+
+@pytest.mark.parametrize("output_lang", ["ko", "en"])
+def test_bundle_lines_are_the_text_of_every_shown_node(client: TestClient, output_lang: str) -> None:
+    # 마디마다 /tobe-nodes/{id}/lines와 같은 줄(같은 범위 · 같은 언어) — 줄 마디(A · B)는 나무에 보이지 않으니 따로 싣지 않는다
+    bundle = create_bundle(client, output_lang=output_lang)
+    _upload(client, bundle["id"], build_tobe_wi())
+    _upload(client, bundle["id"], build_tobe_sop(), TOBE_SOP_FILE_NAME)
+
+    found = _search_lines(client, bundle["id"])
+
+    by_node: dict[int, list[tuple[int, str]]] = {}
+    for line in found:
+        by_node.setdefault(line["node_id"], []).append((line["line_id"], line["text"]))
+    shown = [node for tree in _tobe(client, bundle["id"]) for node in tree["nodes"] if node["level"] != "line"]
+    for node in shown:
+        expected = [(line["id"], line["text"]) for line in _lines(client, node["id"])["lines"] if line["text"]]
+        assert by_node.get(node["id"], []) == expected, node["path"]
+    assert set(by_node) <= {node["id"] for node in shown}
+    assert all(line["text"] for line in found)
+
+
+def test_bundle_lines_follow_the_bundle_language_and_fall_back(client: TestClient) -> None:
+    korean, english = create_bundle(client, "SYNTHETIC ko"), create_bundle(client, "SYNTHETIC en", output_lang="en")
+    for bundle in (korean, english):
+        _upload(client, bundle["id"], build_tobe_wi())
+    only_en = create_bundle(client, "SYNTHETIC only en")
+    _upload(client, only_en["id"], EN_ONLY_SOP, "SYNTHETIC_SOP-QA-0401.docx")
+
+    def texts(bundle_id: int, path: str) -> list[str]:
+        node_id = next(node["id"] for node in _tobe(client, bundle_id)[0]["nodes"] if node["path"] == path)
+        return [line["text"] for line in _search_lines(client, bundle_id) if line["node_id"] == node_id]
+
+    assert texts(korean["id"], "ch1/1.1")[0] == "Instrument X의 수평계를 본다."
+    assert texts(english["id"], "ch1/1.1")[0] == "Look at the level indicator of Instrument X."
+    # 출력 언어 줄이 없는 마디는 다른 언어 줄로(줄 읽기의 lang_fallback과 같은 규칙)
+    assert texts(only_en["id"], "1") == ["Weigh the sample on Instrument X."]
+
+
+def test_bundle_lines_skip_a_node_merged_into_the_section_before(client: TestClient) -> None:
+    bundle = create_bundle(client)
+    document = _upload(client, bundle["id"], build_tobe_sop(), TOBE_SOP_FILE_NAME)
+    nodes = {node["path"]: node for node in _tobe(client, bundle["id"])[0]["nodes"]}
+    merged = [line["line_id"] for line in _search_lines(client, bundle["id"]) if line["node_id"] == nodes["6.2"]["id"]]
+    assert merged
+
+    edited = client.post(
+        f"/api/bundles/{bundle['id']}/tobe/edits",
+        json={"revision": get_bundle(client, bundle["id"])["revision"], "document_id": document["id"], "op": "demote", "node_id": nodes["6.2"]["id"]},
+        headers=OWNER,
+    )
+    assert edited.status_code == 200 and edited.json()["applied"], edited.text
+
+    after = _search_lines(client, bundle["id"])
+    # 숨긴 마디(tobe_live)는 싣지 않고, 그 줄은 합쳐진 앞 섹션의 글로 온다
+    assert all(line["node_id"] != nodes["6.2"]["id"] for line in after)
+    assert set(merged) <= {line["line_id"] for line in after if line["node_id"] == nodes["6.1"]["id"]}
+
+
+def test_only_members_read_the_bundle_lines(client: TestClient) -> None:
+    bundle = create_bundle(client)
+    add_member(client, bundle["id"], "qa.lead")
+    _upload(client, bundle["id"], build_tobe_wi())
+
+    read = {
+        name: client.get(f"/api/bundles/{bundle['id']}/tobe/lines", headers=headers)
+        for name, headers in (("editor", EDITOR), ("outsider", OUTSIDER), ("admin", ADMIN))
+    }
+
+    # /tobe와 같다 — 구성원이 아니면 있는 묶음도 404, 원문 글이라 관리자(bundle.admin)에게도 열지 않는다
+    assert read["editor"].status_code == 200 and read["editor"].json()["lines"]
+    assert [(read[name].status_code, read[name].json()["detail"]["code"]) for name in ("outsider", "admin")] == [
+        (404, "bundle_not_found"), (404, "bundle_not_found"),
+    ]
+    assert _search_lines(client, create_bundle(client, "SYNTHETIC empty")["id"]) == []
+
+
 # --- 규모 (G17 최악 자료: To-be 40문서 · 섹션 1,500개) ---
 
 
@@ -334,12 +418,17 @@ def test_worst_tobe_bundle_tree_response_time_and_size(client: TestClient) -> No
     started = time.perf_counter()
     lines = _lines(client, section["id"])
     line_time = time.perf_counter() - started
+    started = time.perf_counter()
+    search = client.get(f"/api/bundles/{bundle['id']}/tobe/lines", headers=OWNER)
+    search_time = time.perf_counter() - started
 
     print(
         f"\nworst tobe: documents={len(trees)} nodes={n_nodes} sections={n_sections} lines={_count(TobeLine)} "
         f"write={written:.2f}s tobe_get={min(timings) * 1000:.0f}ms(min of 3, max {max(timings) * 1000:.0f}ms) "
-        f"bytes={len(response.content)} lines_get={line_time * 1000:.0f}ms"
+        f"bytes={len(response.content)} lines_get={line_time * 1000:.0f}ms "
+        f"search_lines_get={search_time * 1000:.0f}ms(bytes {len(search.content)})"
     )
     assert (len(trees), n_sections) == (40, WORST_TOBE_SECTIONS)
     assert len(lines["lines"]) == 4 and min(timings) < 5 and line_time < 2
+    assert search.status_code == 200 and search_time < 5
     assert run_in_session(lambda session: session.get(Bundle, bundle["id"])) is not None

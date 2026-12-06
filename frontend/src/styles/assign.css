@@ -216,6 +216,8 @@
   /* 펼친 섹션 글의 줄 - 글 + 줄 끝 ⋯(줄에 올리거나 포커스일 때만, 터치 화면은 늘) */
   .asg-tline { display: flex; align-items: flex-start; gap: 6px; }
   .asg-tline-text { flex: 1; min-width: 0; }
+  /* 찾는 동안 사람이 연 섹션의 걸리지 않은 줄 - As-is .asg-line[data-search-miss]와 같은 톤(흐리게), 올리면 원래대로. 걸린 줄은 글이 칠해진다(.tree-mark) */
+  .asg-tline[data-search-miss]:not(:hover, :focus-within) > .asg-tline-text { color: var(--ink-3); }
   .asg-tline > .asg-more { opacity: 0; }
   .asg-tline:is(:hover, :focus-within) > .asg-more, .asg-tline > .asg-more[aria-expanded="true"] { opacity: 1; }
   @media (hover: none) { .asg-tline > .asg-more { opacity: 1; } }

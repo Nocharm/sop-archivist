@@ -53,6 +53,8 @@ export interface LinkEnd {
   groupId: number;
   /** 선이 나가는 줄(listSentOrigins) */
   origin: AsisAnchor;
+  /** 선이 가는 To-be 마디(보낸 곳 · Enter가 보낼 곳 · 추천) - anchor는 그 마디가 그려진 줄로 옮긴 자리다. 찾는 동안 선 거름(planLinkPaint)이 이것을 본다 */
+  nodeId: number;
   anchor: TobeAnchor;
   /** 끝 줄의 깊이(readAnchorDepth) */
   depth: LinkDepth;
@@ -146,7 +148,7 @@ function addSentEnds(ends: LinkEnd[], reached: Map<string, Set<string>>, kind: L
     if (from.has(groupKey) || from.has(originKey)) continue;
     from.add(originKey);
     reached.set(key, from);
-    ends.push({ kind, groupId, origin, anchor, depth: readAnchorDepth(anchor, index) });
+    ends.push({ kind, groupId, origin, nodeId, anchor, depth: readAnchorDepth(anchor, index) });
   }
 }
 
@@ -285,7 +287,7 @@ export function planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pic
     const anchor = findTobeAnchor(nodeId, index, shown);
     if (anchor === null || reached.has(getAnchorKey(anchor))) return;
     reached.set(getAnchorKey(anchor), new Set([getAsisAnchorKey(group)]));
-    ends.push({ kind, groupId: cursorGroupId, origin: group, anchor, depth: readAnchorDepth(anchor, index) });
+    ends.push({ kind, groupId: cursorGroupId, origin: group, nodeId, anchor, depth: readAnchorDepth(anchor, index) });
   };
   if (enterNodeId !== null && enterLines.length === 0) addGroupEnd("next", enterNodeId);
   if (enterNodeId !== null && enterLines.length > 0 && !sentIds.includes(enterNodeId)) {
@@ -294,7 +296,7 @@ export function planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pic
     if (anchor !== null) {
       const origins = enterLines.map((id): AsisAnchor => ({ kind: "line", id }));
       reached.set(getAnchorKey(anchor), new Set(origins.map(getAsisAnchorKey)));
-      for (const origin of origins) ends.push({ kind: "next", groupId: cursorGroupId, origin, anchor, depth: readAnchorDepth(anchor, index) });
+      for (const origin of origins) ends.push({ kind: "next", groupId: cursorGroupId, origin, nodeId: enterNodeId, anchor, depth: readAnchorDepth(anchor, index) });
     }
   }
   for (const nodeId of suggested) addGroupEnd("sug", nodeId);
@@ -358,9 +360,11 @@ function isInBand(y: number, band: Band): "in" | "up" | "down" {
 
 /**
  * D13: 두 끝이 모두 화면 안일 때만 긋고, 밖으로 간 To-be 끝은 ↑ n · ↓ n으로 센다(같은 To-be 줄은 한 번). 나가는 As-is 줄이 밖이면 긋지도 세지도 않는다.
- * P8: 줄에서 나가는 끝은 그 줄이 그려지지 않았으면(묶음 내용을 접음 · 앞 줄만 보임) 묶음 줄에서 - 그렇게 옮겨 같은 두 끝이 되면 하나만
+ * P8: 줄에서 나가는 끝은 그 줄이 그려지지 않았으면(묶음 내용을 접음 · 앞 줄만 보임) 묶음 줄에서 - 그렇게 옮겨 같은 두 끝이 되면 하나만.
+ * found(사용자 요청 2026-12-06): To-be가 찾기로 걸러 보이는 동안 찾기에 걸린 섹션(머리나 그 안 줄이 걸림) - 그 마디로 가는 선만 긋고 세며, 걸리지 않은 섹션으로 가는
+ * 저장 · Enter · 추천 · 호버 선은 "⋯ n hidden"이나 윗마디로 옮겨 긋지 않는다(인식을 방해한다). null이면 거르지 않는다
  */
-export function planLinkPaint(ends: readonly LinkEnd[], measure: LinkMeasure): LinkPaint {
+export function planLinkPaint(ends: readonly LinkEnd[], measure: LinkMeasure, found: ReadonlySet<number> | null = null): LinkPaint {
   const paint: LinkPaint = { lines: [], up: 0, down: 0, upKey: null, downKey: null, upTone: null, downTone: null, originSpan: null };
   // 쪽마다 · 종류마다 가장 가까운 끝 - 위는 y가 가장 큰 것, 아래는 가장 작은 것(그리지 않은 끝은 맨 아래)
   const nearest: Record<"up" | "down", Partial<Record<"to" | "sug", { y: number; key: string }>>> = { up: {}, down: {} };
@@ -372,6 +376,7 @@ export function planLinkPaint(ends: readonly LinkEnd[], measure: LinkMeasure): L
   const drawn = new Set<string>();
   const counted = new Set<string>();
   for (const end of ends) {
+    if (found !== null && !found.has(end.nodeId)) continue;
     let from = getAsisAnchorKey(end.origin);
     let y1 = measure.origins.get(from) ?? null;
     if (y1 === null && end.origin.kind === "line") {

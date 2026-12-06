@@ -143,6 +143,19 @@ export interface TobeNodeLines {
   lang_fallback: boolean;
 }
 
+/** 찾기용 줄 하나(사용자 요청 2026-12-06) - 나무에 보이는 마디(node_id)의 글에 든 줄. 마디마다의 글은 펼친 글(getTobeNodeLines)과 같은 범위 · 같은 언어다 */
+export interface TobeSearchLine {
+  node_id: number;
+  /** 펼친 글 줄의 id와 같다(`assign-tobe-line-<id>`) */
+  line_id: number;
+  text: string;
+  order: number;
+}
+
+export interface TobeSearchLines {
+  lines: TobeSearchLine[];
+}
+
 /** To-be 문서의 마디마다 원본 자리(U7) - 서버가 읽을 때 셈한 블록 xml_path들(문서 차례, 머리 블록을 찾았으면 맨 앞). 자리가 없는 마디는 빠진다 */
 export interface TobePlaces {
   document_id: number;
@@ -335,6 +348,11 @@ export function getBundleTobe(bundleId: number, signal?: AbortSignal): Promise<{
 
 export function getTobeNodeLines(nodeId: number, signal?: AbortSignal): Promise<TobeNodeLines> {
   return apiFetch<TobeNodeLines>(`/tobe-nodes/${nodeId}/lines`, { signal });
+}
+
+/** To-be 찾기가 줄 글까지 보게 묶음의 마디마다 글을 한 번에 - 찾기를 시작할 때 받고, 구조 고침 · 문서가 바뀌면 다시(lib/use-tree-search.ts) */
+export function getBundleTobeLines(bundleId: number, signal?: AbortSignal): Promise<TobeSearchLines> {
+  return apiFetch<TobeSearchLines>(`/bundles/${bundleId}/tobe/lines`, { signal });
 }
 
 /** Preview의 To-be 판이 원본을 그리기 전에 문서마다 한 번 - 같은 문서는 다시 받지 않는다(lib/use-tobe-places.ts) */

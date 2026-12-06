@@ -446,13 +446,14 @@ interface ParagraphImportOut {
 }
 ```
 
-## 4. To-be 섹션 나무 — `/api/bundles/{id}/tobe` · `/api/tobe-nodes/{id}/lines` · `/api/documents/{id}/tobe-places`
+## 4. To-be 섹션 나무 — `/api/bundles/{id}/tobe` · `/api/bundles/{id}/tobe/lines` · `/api/tobe-nodes/{id}/lines` · `/api/documents/{id}/tobe-places`
 
 To-be 문서는 **Ready가 되는 업로드 트랜잭션에서** 섹션 나무(마디 `tobe_nodes`, 줄 `tobe_lines`)로 읽힌다 — 따로 만드는 요청은 없고, 문서를 지우면 함께 지워진다. 그 뒤로 나무를 바꾸는 길은 구조 고침(4.1절) 하나다. **구성원(owner · editor)만** 연다: 원문 글이라 `bundle.admin`에게도 열지 않는다(그림 내려받기와 같다). 구성원이 아니면 있는 묶음은 404 `bundle_not_found`, 있는 마디는 404 `tobe_node_not_found`다.
 
 | 메서드 · 경로 | 누가 | 요청 | 응답 |
 |---|---|---|---|
 | `GET /bundles/{id}/tobe` | 구성원 | — | `{documents: TobeDocument[]}` — 묶음의 Ready인 To-be 문서 전부(올린 차례)와 그 나무 |
+| `GET /bundles/{id}/tobe/lines` | 구성원 | — | `{lines: {node_id, line_id, text, order}[]}` — 찾기용(사용자 요청 2026-12-06): 나무에 보이는 마디(줄 마디가 아닌 것)마다 그 마디의 글 — `/tobe-nodes/{id}/lines`(`all_langs` 없이)와 같은 범위 · 같은 언어 고르기(출력 언어, 없으면 다른 언어), 글이 빈 줄은 빼고, 숨긴 마디(앞 섹션에 합침)는 싣지 않는다. 문서 · 나무 · 줄 차례. `line_id`는 펼친 글 줄의 `id`와 같다. 화면은 To-be에 찾기가 걸릴 때 한 번 받고 To-be 문서 · 마지막 구조 고침이 바뀌면 다시 받는다(최악 1,500섹션 약 0.08초 · 0.6MB) |
 | `GET /tobe-nodes/{id}/lines` | 구성원 | `?all_langs=1` 선택 | `TobeLines` — 그 마디의 글. 화면이 섹션을 펼칠 때 부른다 |
 | `GET /documents/{id}/tobe-places` | 구성원 | — | `TobePlaces` — 그 To-be 문서의 마디마다 원본 자리(Preview의 To-be 판이 원본을 그리기 전에 문서마다 한 번, U7). As-is 문서면 `places: []` |
 

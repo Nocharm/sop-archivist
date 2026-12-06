@@ -1,14 +1,16 @@
 // 두 Tree 위 찾기 줄 하나(D14)와 거름 보기(D15)의 상태 - 찾는 글 · 범위(Both · As-is · To-be) · Enter가 간 결과 · 펼친 "⋯ n hidden".
 // 맞춤은 lib/tree-search.ts 하나, 줄 계획은 lib/tree-model.ts planFilterView 하나다 - 여기는 둘을 이어 화면이 쓸 값을 메모해 둔다.
 // 긴 문서(6,690줄)에서도 입력이 밀리지 않게 찾기는 미룬 글(useDeferredValue)로 하고, 묶음 · 섹션의 찾기 글은 미리 만들어 둔다(assign-model).
-// 이펙트 · 타이머를 쓰지 않는다. 설계: docs/design/2026-12-05-v2-ui-base.html 3-1.
+// To-be 찾기는 섹션의 줄 글까지 본다(사용자 요청 2026-12-06) - To-be에 찾기가 걸리면 묶음 To-be 줄을 한 번 받아(lib/use-loaded.ts) 찾기 글을 미리 고르고, 받기 전에는 라벨 · 제목 · 첫 줄만 본다.
+// 여기에는 이펙트 · 타이머를 새로 쓰지 않는다(받기는 useLoaded가 한다). 설계: docs/design/2026-12-05-v2-ui-base.html 3-1.
 "use client";
 
 import { useDeferredValue, useMemo, useState } from "react";
 
-import type { GroupState, MappingRow, TobeDocument } from "./api-assign";
-import { findAsisMatches, findTobeHits, isOpenTarget, type GroupEntry, type NodeIndex, type StateFilter } from "./assign-model";
+import type { GroupState, MappingRow, TobeDocument, TobeSearchLines } from "./api-assign";
+import { buildTobeLineIndex, findAsisMatches, findTobeHits, isOpenTarget, type GroupEntry, type NodeIndex, type StateFilter, type TobeLineIndex } from "./assign-model";
 import { orderSearchHits, parseSearchQuery, stepSearchHit, type MatchKind, type SearchHit, type SearchQuery, type SearchScope } from "./tree-search";
+import { useLoaded } from "./use-loaded";
 
 const NO_HITS: ReadonlyMap<number, MatchKind> = new Map();
 const NO_GAPS: ReadonlySet<number> = new Set();
@@ -23,6 +25,10 @@ export interface TreeSearchInput {
   nodeIndex: NodeIndex;
   /** Send 탭의 To-be 문서 거름(없으면 전부) */
   tobeDocumentIds: ReadonlySet<number> | null;
+  /** 묶음 To-be 줄 받기(api-assign getBundleTobeLines) - To-be에 찾기가 걸린 동안만 부른다. 없으면 줄 글을 보지 않는다 */
+  loadTobeLines?: (signal: AbortSignal) => Promise<TobeSearchLines>;
+  /** 받은 줄이 맞는 To-be 나무의 열쇠(문서 · 마지막 구조 고침) - 바뀌면 다시 받는다 */
+  tobeLinesKey?: string;
 }
 
 export interface TreeSearch {
@@ -38,6 +44,10 @@ export interface TreeSearch {
   tobeQuery: SearchQuery | null;
   /** buildTobeRows에 넘길 찾는 글(범위 밖이면 빈 글) */
   tobeQueryText: string;
+  /** 찾기용 To-be 마디 글(줄 글까지) - 받는 중 · 못 받음 · To-be에 찾기가 없으면 null(라벨 · 제목 · 첫 줄만 본다) */
+  tobeLines: TobeLineIndex | null;
+  /** To-be에서 찾기에 걸린 섹션 - 찾는 동안 선 띠가 이 마디로 가는 선만 긋는다(link-lines planLinkPaint). To-be에 찾기가 없으면 null */
+  tobeHitIds: ReadonlySet<number> | null;
   /** As-is 거름 보기의 맞는 묶음(상태 거름과 찾기를 함께 지난 것) - 거르지 않으면 null */
   asisMatches: ReadonlySet<number> | null;
   /** As-is에서 찾기에 맞은 묶음과 종류 - 칠 등급이 이것을 따른다 */
@@ -58,7 +68,9 @@ export interface TreeSearch {
   viewKey: string;
 }
 
-export function useTreeSearch({ entries, states, rows, filter, tobe, nodeIndex, tobeDocumentIds }: TreeSearchInput): TreeSearch {
+const NO_LINES_LOADER = (): Promise<TobeSearchLines> => Promise.resolve({ lines: [] });
+
+export function useTreeSearch({ entries, states, rows, filter, tobe, nodeIndex, tobeDocumentIds, loadTobeLines, tobeLinesKey = "" }: TreeSearchInput): TreeSearch {
   const [text, setText] = useState("");
   const [scope, setScope] = useState<SearchScope>("both");
   const [opened, setOpened] = useState<{ key: string; asis: ReadonlySet<number>; tobe: ReadonlySet<number> }>({ key: "", asis: NO_GAPS, tobe: NO_GAPS });
@@ -71,7 +83,14 @@ export function useTreeSearch({ entries, states, rows, filter, tobe, nodeIndex, 
 
   const asis = useMemo(() => findAsisMatches(entries, states, filter, asisQuery, rows), [entries, states, rows, filter, asisQuery]);
 
-  const tobeHits = useMemo(() => (tobeQuery === null ? NO_HITS : findTobeHits(tobe, nodeIndex, tobeDocumentIds, tobeQuery)), [tobe, nodeIndex, tobeDocumentIds, tobeQuery]);
+  // 같은 열쇠로 돌아오면(찾기를 지웠다 다시) 다시 받지 않는다. 열쇠가 바뀌어 받는 동안은 지난 줄을 쓰지 않는다(지운 · 옮긴 줄이 걸리지 않게)
+  const loadedLines = useLoaded(loadTobeLines ?? NO_LINES_LOADER, tobeQuery === null || loadTobeLines === undefined ? null : tobeLinesKey, { cacheSize: 1 });
+  const linesData = loadedLines.isLoading ? null : loadedLines.data;
+  // 찾는 글마다가 아니라 To-be 찾기를 켜고 끌 때 · 줄을 새로 받을 때만 다시 짓는다
+  const isTobeFinding = tobeQuery !== null;
+  const tobeLines = useMemo(() => (!isTobeFinding || linesData === null ? null : buildTobeLineIndex(linesData.lines, nodeIndex)), [isTobeFinding, linesData, nodeIndex]);
+  const tobeHits = useMemo(() => (tobeQuery === null ? NO_HITS : findTobeHits(tobe, nodeIndex, tobeDocumentIds, tobeQuery, tobeLines)), [tobe, nodeIndex, tobeDocumentIds, tobeQuery, tobeLines]);
+  const tobeHitIds = useMemo(() => (tobeQuery === null ? null : new Set(tobeHits.keys())), [tobeQuery, tobeHits]);
   const tobeTotal = useMemo(
     () => (tobeQuery === null ? 0 : tobe.reduce((sum, document) => (tobeDocumentIds !== null && !tobeDocumentIds.has(document.id) ? sum : sum + document.nodes.filter(isOpenTarget).length), 0)),
     [tobe, tobeDocumentIds, tobeQuery],
@@ -94,6 +113,8 @@ export function useTreeSearch({ entries, states, rows, filter, tobe, nodeIndex, 
     asisQuery,
     tobeQuery,
     tobeQueryText: tobeQuery === null ? "" : deferred,
+    tobeLines,
+    tobeHitIds,
     asisMatches: asis.matches,
     asisHits: asis.hits,
     asisMatchOrder: asis.order,
