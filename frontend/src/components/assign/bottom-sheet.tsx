@@ -69,8 +69,8 @@ interface BottomSheetProps {
   entryById: ReadonlyMap<number, GroupEntry>;
   pick: PickState;
   groups: ReadonlyMap<number, GroupState>;
-  /** No summary 칩을 단 묶음(서버 값 - listNoSummaryGroups) */
-  noSummary: ReadonlySet<number>;
+  /** No justification 칩을 단 묶음(서버 값 - listNoJustificationGroups) */
+  noJustification: ReadonlySet<number>;
   nodeIndex: NodeIndex;
   /** Match 행 누르기 - 그 묶음으로 커서를 옮긴다 */
   onMoveTo: (groupId: number) => void;
@@ -80,7 +80,7 @@ interface BottomSheetProps {
   linked?: ReadonlySet<number>;
 }
 
-export function BottomSheet({ bundleId, revision, asis, entries, entryById, pick, groups, noSummary, nodeIndex, onMoveTo, onShowNode, linked = NO_GROUPS }: BottomSheetProps) {
+export function BottomSheet({ bundleId, revision, asis, entries, entryById, pick, groups, noJustification, nodeIndex, onMoveTo, onShowNode, linked = NO_GROUPS }: BottomSheetProps) {
   const { t } = useI18n();
   const { sheet: state, dispatch } = useBottomSheet();
   const [height, setHeight] = useState(readSheetHeight);
@@ -107,7 +107,7 @@ export function BottomSheet({ bundleId, revision, asis, entries, entryById, pick
   const currentGroups = useMemo(() => new Set(pick.groups.length > 0 ? pick.groups : pick.cursor === null ? [] : [pick.cursor]), [pick.groups, pick.cursor]);
   const firstSheet = preview.data?.sheets[0];
   const shownSheet = useMemo(() => (firstSheet === undefined ? null : filterSheetToGroups(firstSheet, documentGroups)), [firstSheet, documentGroups]);
-  const matchRows = useMemo(() => (isOpen && state.tab === "match" ? buildMatchRows(entries, documentId, groups, nodeIndex, noSummary) : []), [isOpen, state.tab, entries, documentId, groups, nodeIndex, noSummary]);
+  const matchRows = useMemo(() => (isOpen && state.tab === "match" ? buildMatchRows(entries, documentId, groups, nodeIndex, noJustification) : []), [isOpen, state.tab, entries, documentId, groups, nodeIndex, noJustification]);
 
   // 고른 묶음의 첫 행이 시트 안에 보이게 - 커서 · 탭 · 받은 행이 바뀔 때 가장 가까운 쪽으로만 굴린다
   const scrollTarget = useMemo<ScrollTarget | null>(() => {
@@ -316,7 +316,7 @@ function MatchTable({ rows, documentLabel, currentGroups, linked, t, onMoveTo, o
                       <span className="bsh-mt-title">
                         <b>{target.title}</b>
                         {at === 0 && <RemovedChip row={row} t={t} />}
-                        {row.needsSummary && at === 0 && <StatusChip chip={chipOf("noSummary")} testId={`assign-sheet-match-${row.groupId}-nosummary`} t={t} />}
+                        {row.needsJustification && at === 0 && <StatusChip chip={chipOf("noJustification")} testId={`assign-sheet-match-${row.groupId}-nojustification`} t={t} />}
                       </span>
                       {target.text !== "" && <span className="bsh-mt-text">{target.text}</span>}
                     </button>

@@ -34,6 +34,8 @@ const api = vi.hoisted(() => ({
   saveMappings: vi.fn(),
   undoMappings: vi.fn(),
   listJustificationPhrases: vi.fn(),
+  listBundleJustifications: vi.fn(),
+  replaceJustifications: vi.fn(),
   getRecommendations: vi.fn(),
   getMappingCompare: vi.fn(),
   getTobePlaces: vi.fn(),
@@ -220,6 +222,7 @@ beforeEach(() => {
   api.getBundleTobe.mockResolvedValue({ documents: TOBE });
   api.getBundleMappings.mockResolvedValue(mappings(5));
   api.listJustificationPhrases.mockResolvedValue({ phrases: [] });
+  api.listBundleJustifications.mockResolvedValue({ items: [], revision: 5 });
   api.getRecommendations.mockResolvedValue(suggest([])); // 기본은 추천 없음 - 나무에서 고르는 길
   // 섹션을 고르면 그 글이 저절로 열린다(P3) - 기본은 빈 글
   api.getTobeNodeLines.mockResolvedValue({ node_id: 0, lines: [], lang_fallback: false });
@@ -1196,8 +1199,8 @@ describe("AssignBoard", () => {
 });
 
 describe("assign board - unchanged (N10)", () => {
-  it("shows the server's chip, opens Compare, and flips and summarises through edit ops", async () => {
-    const same = { ...row(101, 2), unchanged: { state: "same" as const, matched: 2, total: 2, override: null } };
+  it("shows the server's chip, opens Compare, and flips through edit ops - no Change summary input any more", async () => {
+    const same = { ...row(101, 2), unchanged: { state: "same" as const, matched: 2, total: 2, override: null, no_justification: false } };
     api.getBundleMappings.mockResolvedValue({ ...mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]), rows: [same] });
     api.getMappingCompare.mockResolvedValue({
       state: "same", machine_state: "same", override: null, matched: 2, total: 2,
@@ -1214,6 +1217,10 @@ describe("assign board - unchanged (N10)", () => {
     expect(find("assign-target-202-unchanged")?.dataset.state).toBe("same");
     expect(find("assign-target-202-unchanged")?.textContent).toBe("Same text");
     expect(find("assign-progress-changed")?.textContent).toBe("Changed rows0");
+    // Change summary는 결과 Excel이 계산한다 - 사람 입력 칸은 사유 하나(2026-12-06 명세 §3)
+    expect(find("assign-target-202-summary")).toBeNull();
+    expect(find("assign-target-202-summary-toggle")).toBeNull();
+    expect(find("assign-target-202-extra")).not.toBeNull();
 
     await click("assign-target-202-compare");
     await flush();
@@ -1223,7 +1230,7 @@ describe("assign board - unchanged (N10)", () => {
     // 뒤집기 - 서버가 사람이 고친 바뀜으로 돌려준다
     api.saveMappings.mockImplementationOnce(async (_bundleId: number, body: { revision: number }) => ({
       revision: body.revision + 1, changed: true, rows_deleted: [], documents: [], groups: [],
-      rows_changed: [{ ...same, unchanged_override: "changed", unchanged: { state: "changed", matched: 2, total: 2, override: "changed" } }],
+      rows_changed: [{ ...same, unchanged_override: "changed", unchanged: { state: "changed", matched: 2, total: 2, override: "changed", no_justification: true } }],
       unchanged: {},
     }));
     await click("assign-target-202-mark-changed");
@@ -1232,7 +1239,7 @@ describe("assign board - unchanged (N10)", () => {
     expect(saveCalls()[0].ops).toEqual([{ op: "edit", mapping_id: 202, unchanged_override: "changed" }]);
     expect(find("assign-target-202-unchanged")?.dataset.state).toBe("changed");
     expect(find("assign-target-202-unchanged-human")).not.toBeNull();
-    expect(find("assign-progress-noSummary")?.textContent).toBe("No summary1");
+    expect(find("assign-progress-noJustification")?.textContent).toBe("No justification1");
     expect(find("assign-target-202-mark-unchanged")).not.toBeNull();
   });
 
@@ -1318,7 +1325,7 @@ describe("assign board - unchanged (N10)", () => {
     expect(find("assign-progress-meter")?.textContent).toContain("1 / 6");
     expect(find("assign-filter-all")?.textContent).toBe("All6");
     expect(find("assign-filter-unassigned")?.textContent).toBe("Unassigned5");
-    expect(find("assign-filter-changedNoSummary")?.textContent).toBe("No summary0");
+    expect(find("assign-filter-changedNoJustification")?.textContent).toBe("No justification0");
     // 거름 칩은 띠에만 있다 - As-is Tree 머리에는 없다
     expect(find("assign-asis")?.querySelector('[data-testid^="assign-filter-"]')).toBeNull();
 
@@ -1385,19 +1392,19 @@ describe("assign board - unchanged (N10)", () => {
     expect(document.activeElement).toBe(find("assign-tree-search"));
   });
 
-  it("draws both trees with the tree row: No summary first with +1, → · ← open the cursor group's lines, a folded section hides the ones under it", async () => {
-    const changed = { ...row(101, 2), change_summary: "", unchanged: { state: "changed" as const, matched: 1, total: 2, override: null } };
+  it("draws both trees with the tree row: No justification first with +1, → · ← open the cursor group's lines, a folded section hides the ones under it", async () => {
+    const changed = { ...row(101, 2), unchanged: { state: "changed" as const, matched: 1, total: 2, override: null, no_justification: true } };
     api.getBundleMappings.mockResolvedValue({ ...mappings(5, [sentTo(101, { kind: "node", node_id: 2 }), ...GROUP_IDS.slice(1).map(unassigned)]), rows: [changed] });
     await mount();
 
-    // D8: 손볼 것(No summary)이 먼저, 보낸 곳은 +1 뒤 팝오버에
-    expect(chip(101).tone).toBe("noSummary");
-    expect(find("assign-group-101-chip")?.dataset.tones).toBe("noSummary node"); // 스모크는 첫 칩의 data-tones로 줄의 칩 전부를 읽는다
+    // D8: 손볼 것(No justification)이 먼저, 보낸 곳은 +1 뒤 팝오버에
+    expect(chip(101).tone).toBe("noJustification");
+    expect(find("assign-group-101-chip")?.dataset.tones).toBe("noJustification node"); // 스모크는 첫 칩의 data-tones로 줄의 칩 전부를 읽는다
     expect(find("assign-group-101-chip-more")?.textContent).toBe("+1");
     expect(find("assign-group-101-chip-pop")).toBeNull(); // 팝오버는 열 때만 그린다
     await click("assign-group-101-chip-more");
     expect(cursor()).toBeNaN(); // +n을 누른 것은 줄 고르기로 번지지 않는다
-    expect([0, 1].map((index) => find(`assign-group-101-chip-pop-${index}`)?.dataset.tone)).toEqual(["noSummary", "node"]);
+    expect([0, 1].map((index) => find(`assign-group-101-chip-pop-${index}`)?.dataset.tone)).toEqual(["noJustification", "node"]);
     expect(chip(102)).toEqual({ tone: "unassigned", text: "", isPending: false }); // D7: 미배정은 칩이 없다
 
     await click("assign-group-102");

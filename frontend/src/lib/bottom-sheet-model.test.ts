@@ -219,10 +219,10 @@ describe("buildMatchRows", () => {
     expect(rows[1].targets).toEqual([]);
   });
 
-  it("marks No summary from the server's set", () => {
+  it("marks No justification from the server's set", () => {
     const rows = buildMatchRows(ENTRIES, 1, groups, INDEX, new Set([73]));
 
-    expect(rows.map((item) => item.needsSummary)).toEqual([false, false, true]);
+    expect(rows.map((item) => item.needsJustification)).toEqual([false, false, true]);
   });
 
   it("carries the server's Target removed reason as it is (D25)", () => {

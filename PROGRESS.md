@@ -331,7 +331,8 @@
 ## 2026-12-06 — Justification · Change summary 1 서버 (모음 feat/justification)
 
 - 사용자 결정 2026-12-06: Change summary는 사람이 쓰지 않고 기계가 As-is 글과 섹션 글을 견준 결과 전체(빠짐 빨강 취소선 · 더함 초록)를 읽을 때 계산(`change_summary.build_change_segments` — N10 줄 맞추기 · 정규화 재사용, 문단 안은 낱말 · 한글 어절은 글자), Excel 칸은 CellRichText · 미리보기는 같은 조각 `segments`. Justification 열은 행의 사람 사유만(묶음 사유는 Info에만), 사유 고유값 목록 · 일괄 바꾸기 API(apply_mapping_ops 한 번 · Ctrl+Z 한 번), 남은 일 `changedNoSummary` → `changedNoJustification`.
-- 가정: 쓰기 API의 `change_summary`는 받아도 무시(옛 화면 호환), 같은 사유 판정은 앞뒤 공백만. 시드(`seeds.py`)는 그대로 — 기본 사유와 같은 행은 사유를 저장하지 않아 Excel Justification이 비는 것은 스텝 2 · 시드 정리 때.
+- 가정: 쓰기 API의 `change_summary`는 받아도 무시(옛 화면 호환), 같은 사유 판정은 앞뒤 공백만. 시드는 스텝 2에서 행 사유를 그대로 저장하게 고침(기본 사유와 같아도).
+- 스텝 2 화면: Assign 입력은 사유 하나(Change summary 칸 없앰, 다시 쓰기 = 이 Bundle 사유 + 공용 목록, 고르면 글 복사), Batch 탭에 사유 갈래(고유값 · 정렬 · 거름 · 고치면 같은 글 행 전부를 쓰기 줄 `justification_replace` 한 번 — Ctrl+Z 한 번), Export · 바닥 시트 미리보기는 서버 조각을 빨강 취소선 · 초록으로, "No summary" → "No justification".
 
 ## 2026-12-06 — Batch 줄의 To-be 펼침 · Unassign / Mark Deleted 구분 · 찾기 결과 없음 (fix/assign-batch-focus-labels-empty)
 
