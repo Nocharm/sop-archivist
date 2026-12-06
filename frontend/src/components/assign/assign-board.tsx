@@ -358,8 +358,6 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const pointedNodeId = shownPointer === null ? null : (candidates[shownPointer]?.node_id ?? null);
   // Enter가 지금 보낼 섹션 - 보내기(assign)와 두 Tree 사이의 흐르는 Enter 선이 같은 판정 하나를 읽는다(사용자 요청 2026-12-06)
   const enterTarget = pickEnterTarget({ pointed: pointedCandidate, isAiWaiting, candidates, isLoading: suggestLoading, pickedNodeId, pickedForSubject });
-  // AI 순위를 기다리는 동안 Enter는 막혀도(P4) 사람이 나무에서 고른 섹션의 선은 바로 보인다 - 흐르지 않는 선(사용자 요청 2026-12-06)
-  const heldTarget = isAiWaiting ? pickEnterTarget({ pointed: undefined, isAiWaiting: false, candidates: NO_CANDIDATES, isLoading: false, pickedNodeId, pickedForSubject }) : null;
   // 두 Tree 사이의 선과 To-be 흐림(D11 · D13) - 커서 묶음의 서버 풀이와 그 묶음의 추천으로 무엇을 잇고 밝힐지 정한다(lib/link-lines.ts)
   const isTobeSearching = search.tobeQuery !== null;
   const tobeShown = useMemo(() => buildTobeShown(tobeRows, isTobeSearching), [tobeRows, isTobeSearching]);
@@ -371,7 +369,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const cursorCandidates = cursorGroupId !== null && headEntry?.group.id === cursorGroupId ? candidates : NO_CANDIDATES;
   const isSearching = search.query !== null;
   // 내용을 펼친 묶음에서는 자기 대상을 가진 줄에서 선이 나간다(P8 link-lines.listSentOrigins)
-  const links = useTobeLinks({ cursorGroupId, cursorKey, state: cursorState, candidates: cursorCandidates, pickedNodeId, enterNodeId: (enterTarget ?? heldTarget)?.nodeId ?? null, enterLines: pick.lines, isEnterHeld: enterTarget === null && heldTarget !== null, index: nodeIndex, shown: tobeShown, isSearching, openGroups });
+  const links = useTobeLinks({ cursorGroupId, cursorKey, state: cursorState, candidates: cursorCandidates, pickedNodeId, enterNodeId: enterTarget?.nodeId ?? null, enterLines: pick.lines, index: nodeIndex, shown: tobeShown, isSearching, openGroups });
   // 고른 줄이 하위 항목이면 그 조상 줄에 한 단계 낮은 선택 톤(P5) - As-is는 커서 묶음(그 안 줄을 골랐으면 커서 묶음 자신도 - P8), To-be는 나무에서 고른 마디.
   // 판정은 tree-model.listSelectedAncestors · listAsisSelectedAncestors 하나(깊이만큼 위로 걷는 값싼 계산 - 행은 참거짓만 받아 바뀐 줄만 다시 그린다)
   const asisAncestors = listAsisSelectedAncestors(cursorGroupId, pick.lines, (id) => asisShape.parentOf.get(id));
@@ -559,8 +557,6 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
    * advance면 확정 표시로 잠깐 머문 뒤 다음 미배정으로 간다(글쇠로 보냈을 때 - lib/advance-motion.ts)
    */
   function assign(mode: "set" | "add", advance: boolean, chosen: RecommendCandidate | undefined = pointedCandidate) {
-    // AI 순위를 기다리는 동안은 나무에서 고른 섹션으로도 보내지 않는다 - 단추가 꺼진 것과 같다(P4)
-    if (isAiWaiting) return;
     if (chosen !== undefined && suggestLoading) return;
     const target =
       mode === "set"
@@ -569,8 +565,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
           ? { nodeId: chosen.node_id, origin: getCandidateOrigin(chosen) }
           : pickAlsoTarget(pickedNodeId, pickedForSubject);
     if (target === null) {
-      // 추천을 받는 중이면 말없이 둔다 - 곧 후보가 오거나 나무에서 고를 수 있다
-      if (!suggestLoading) askForNode();
+      // 추천을 받는 중이면 말없이 둔다 - 곧 후보가 오거나 나무에서 고를 수 있다. AI 순위를 기다리는 동안도 같다(고른 섹션이 없는 Enter는 막힌다 - P4)
+      if (!suggestLoading && !isAiWaiting) askForNode();
       return;
     }
     if (!send(sources, [{ kind: "node", node_id: target.nodeId }], mode, target.origin)) return;
@@ -679,7 +675,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       }
       if (dwellKey === "cancel") advanceMotion.cancel();
     }
-    // 고른 묶음의 AI 순위를 기다리는 동안(점 넷) 1 · 2 · 3 · Enter · Ctrl+Enter는 아무것도 하지 않는다 - 끝나면 바로 듣는다(P4)
+    // 고른 묶음의 AI 순위를 기다리는 동안(점 넷) 1 · 2 · 3은 아무것도 하지 않는다 - 끝나면 바로 듣는다(P4). Enter · Ctrl+Enter는 나무에서 고른 섹션이 있을 때만 보낸다(assign)
     if (isAiWaiting && isHeldWhileAiRanks(hit.id)) return;
     setRepeating(event.repeat);
     switch (hit.id) {
@@ -949,8 +945,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
             tab={preview.tab}
             onTab={preview.openTab}
             canWrite={canWrite}
-            canAssign={!isAiWaiting && (candidates.length > 0 || pickedNodeId !== null)}
-            canAlso={!isAiWaiting && (pointedCandidate !== undefined || pickAlsoTarget(pickedNodeId, pickedForSubject) !== null)}
+            canAssign={isAiWaiting ? enterTarget !== null : candidates.length > 0 || pickedNodeId !== null}
+            canAlso={pointedCandidate !== undefined || pickAlsoTarget(pickedNodeId, pickedForSubject) !== null}
             onAssign={() => assign("set", false)}
             onAlso={() => assign("add", false)}
             onDeleted={() => send(sources, [{ kind: "deleted" }], "set")}

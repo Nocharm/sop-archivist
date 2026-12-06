@@ -665,7 +665,7 @@ describe("section suggestions", () => {
     expect(target(3, true, true)).toEqual({ nodeId: 3, origin: "human" });
   });
 
-  it("picks the Enter target - the pointed card first, then pickAssignTarget, nothing while the AI rank holds Enter (P4) or a pointed card is being reloaded", () => {
+  it("picks the Enter target - the pointed card first, then pickAssignTarget, only the tree pick while the AI rank waits (P4), nothing for a pointed card being reloaded", () => {
     const candidates = [{ node_id: 7, basis: ["text" as const] }, { node_id: 8, basis: ["ai" as const] }];
     const enter = (extra: Partial<Parameters<typeof pickEnterTarget>[0]> = {}) =>
       pickEnterTarget({ candidates, isLoading: false, pickedNodeId: 3, pickedForSubject: true, pointed: undefined, isAiWaiting: false, ...extra });
@@ -673,8 +673,11 @@ describe("section suggestions", () => {
     expect(enter()).toEqual({ nodeId: 3, origin: "human" });
     expect(enter({ pointed: candidates[1] })).toEqual({ nodeId: 8, origin: "ai" });
     expect(enter({ pickedForSubject: false })).toEqual({ nodeId: 7, origin: "recommended" });
-    expect(enter({ isAiWaiting: true })).toBeNull();
-    expect(enter({ pointed: candidates[1], isAiWaiting: true })).toBeNull();
+    // AI 순위를 기다리는 동안 - 지금 고름에서 나무로 고른 섹션만, 추천 · 가리킨 카드로는 보내지 않는다
+    expect(enter({ isAiWaiting: true })).toEqual({ nodeId: 3, origin: "human" });
+    expect(enter({ pointed: candidates[1], isAiWaiting: true })).toEqual({ nodeId: 3, origin: "human" });
+    expect(enter({ isAiWaiting: true, pickedForSubject: false })).toBeNull();
+    expect(enter({ isAiWaiting: true, pickedNodeId: null })).toBeNull();
     expect(enter({ pointed: candidates[1], isLoading: true })).toBeNull();
   });
 

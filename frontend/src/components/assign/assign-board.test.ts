@@ -979,7 +979,7 @@ describe("AssignBoard", () => {
     expect(find("assign-recommend")?.dataset.loading).toBeUndefined();
   });
 
-  it("while the AI ranks the picked group the dots wait in place of the list and 1 · Enter · Ctrl+Enter · the buttons send nothing, then the AI list comes (P4)", async () => {
+  it("while the AI ranks the picked group the dots wait in place of the list and 1 · Enter · Ctrl+Enter · the buttons send nothing while nothing is picked in the tree, then the AI list comes (P4)", async () => {
     api.getRecommendations.mockResolvedValueOnce(waitForAi([4, 2], [101])).mockResolvedValue(rankedByAi());
     aiApi.getRecentAiJobs.mockResolvedValue(aiJobs({ queued: 1, done: 0 }));
     await mountWithAiJobs();
@@ -991,7 +991,6 @@ describe("AssignBoard", () => {
     expect(find("assign-recommend-ai-pending")).toBeNull(); // 칸 머리 표시와 겹치지 않는다
     expect(find("assign-do-assign")?.hasAttribute("disabled")).toBe(true);
     expect(find("assign-do-also")?.hasAttribute("disabled")).toBe(true);
-    await click("assign-node-2"); // 나무에서 고른 섹션도 기다리는 동안은 보내지 않는다
     await press("Digit1", "1");
     await press("Enter", "Enter");
     await press("Enter", "Enter", { ctrlKey: true });
@@ -1007,6 +1006,24 @@ describe("AssignBoard", () => {
     await press("Digit1", "1");
     await press("Digit1", "1");
     expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 2 }], origin: "ai" }]);
+  });
+
+  it("while the AI ranks, a section the person picked in the tree turns the buttons on and Enter · Ctrl+Enter send it as human, 1 still waits (사용자 요청 2026-12-06)", async () => {
+    api.getRecommendations.mockResolvedValueOnce(waitForAi([4, 2], [101])).mockResolvedValue(rankedByAi());
+    aiApi.getRecentAiJobs.mockResolvedValue(aiJobs({ queued: 1, done: 0 }));
+    await mountWithAiJobs();
+    await click("assign-group-101");
+    await flush();
+    await click("assign-node-2");
+
+    expect(find("assign-recommend-ai-wait")).not.toBeNull();
+    expect(find("assign-do-assign")?.hasAttribute("disabled")).toBe(false);
+    expect(find("assign-do-also")?.hasAttribute("disabled")).toBe(false);
+    await press("Digit1", "1");
+    expect(saveCalls()).toEqual([]);
+    expect(host.querySelector('[data-testid^="assign-node-"][data-pointed]')).toBeNull();
+    await press("Enter", "Enter");
+    expect(saveCalls().map((call) => call.ops[0])).toEqual([{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 2 }], origin: "human" }]);
   });
 
   it("waits only on the group the server is ranking: another group of the same chunk shows its Text list at once (P4)", async () => {

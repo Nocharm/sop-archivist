@@ -872,16 +872,16 @@ export function pickAssignTarget({ candidates, isLoading, pickedNodeId, pickedFo
 export interface EnterTargetInput extends AssignTargetInput {
   /** 사람이 가리킨 추천 카드(D20 suggest-model.findPointedIndex) - 있으면 그것이 먼저 */
   pointed: RecommendCandidate | undefined;
-  /** 고른 묶음의 AI 순위를 기다리는 중(P4 suggest-model.isAiRankWaiting) - Enter가 막혀 있으니 보낼 곳도 없다 */
+  /** 고른 묶음의 AI 순위를 기다리는 중(P4 suggest-model.isAiRankWaiting) - 추천 · 가리킨 카드는 없는 것이고, 사람이 나무에서 고른 섹션만 대상이다(사용자 요청 2026-12-06) */
   isAiWaiting: boolean;
 }
 
 /**
  * Enter · Assign이 지금 보낼 섹션 - 보내기(assign-board assign)와 두 Tree 사이의 Enter 선(link-lines.planTobeLinks enterNodeId)이 함께 읽는 판정 하나.
- * AI 순위를 기다리는 동안은 없다. 가리킨 카드가 있으면 그 카드(추천을 다시 받는 중이면 없음 - 보이는 카드가 낡았을 수 있다), 없으면 pickAssignTarget
+ * AI 순위를 기다리는 동안은 사람이 지금 고름에서 나무로 고른 섹션뿐(없으면 null - 첫 추천으로 가는 Enter는 막는다). 가리킨 카드가 있으면 그 카드(추천을 다시 받는 중이면 없음 - 보이는 카드가 낡았을 수 있다), 없으면 pickAssignTarget
  */
 export function pickEnterTarget({ pointed, isAiWaiting, ...rest }: EnterTargetInput): { nodeId: number; origin: MappingOrigin } | null {
-  if (isAiWaiting) return null;
+  if (isAiWaiting) return pickAlsoTarget(rest.pickedNodeId, rest.pickedForSubject);
   if (pointed !== undefined) return rest.isLoading ? null : { nodeId: pointed.node_id, origin: getCandidateOrigin(pointed) };
   return pickAssignTarget(rest);
 }

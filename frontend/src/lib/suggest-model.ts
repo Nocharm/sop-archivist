@@ -95,8 +95,8 @@ export interface AiRankWaitInput {
 }
 
 /**
- * 고른 묶음의 AI 순위를 기다리는가(사용자 요청 2026-12-05 P4) - 참이면 SUGGESTED 칸은 목록 대신 점 넷과 "AI ranking…"만 보이고, 1 · 2 · 3 · Enter ·
- * Ctrl+Enter와 Assign · Also 단추가 아무것도 하지 않는다(assign-keys.isHeldWhileAiRanks). AI가 꺼졌거나 실패했거나 시간이 지나면 글 추천 목록으로 떨어진다
+ * 고른 묶음의 AI 순위를 기다리는가(사용자 요청 2026-12-05 P4) - 참이면 SUGGESTED 칸은 목록 대신 점 넷과 "AI ranking…"만 보이고, 1 · 2 · 3이 아무것도 하지 않고
+ * Enter · Ctrl+Enter · Assign · Also는 나무에서 고른 섹션이 있을 때만 보낸다(assign-keys.isHeldWhileAiRanks · assign-model.pickEnterTarget, 사용자 요청 2026-12-06). AI가 꺼졌거나 실패했거나 시간이 지나면 글 추천 목록으로 떨어진다
  */
 export function isAiRankWaiting({ aiState, isGroupPending, isSent, failed, isTimedOut }: AiRankWaitInput): boolean {
   return aiState === "pending" && isGroupPending && !isSent && !failed && !isTimedOut;
