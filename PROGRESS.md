@@ -336,3 +336,7 @@
 ## 2026-12-06 — P21 Batch 펼침 · 배정 풀기/Deleted로 표시 · 찾기 결과 없음 (v2 UI 다듬기 후속)
 
 - 사용자: Batch 줄 누르면 To-be는 안 펴짐 · 지우기와 Deleted가 헷갈림 · 결과 없을 때 마지막 고른 To-be가 살아 있어 헷갈림. revealTobeNode 재사용, 숨긴 고름은 readFoundPick 한 곳(P20 찾기 걸린 섹션 집합)에서 빼고 값은 남김. 저장된 선 톤 스모크는 떨어진 path를 읽던 흔들림(두 번째)이라 한 틱 안에서 읽게 고침.
+
+## 2026-12-06 — 추천 카드를 가리키면 그 섹션 펼침 (fix/recommend-reveal-section)
+
+- 사용자: "AI 추천을 눌러도 해당 섹션의 아래 문단이 열려야 될 듯하고(이때는 AI 추천으로 포커싱이 변경돼야)". 카드 · 1/2/3 · ↑↓의 가리킴이 윗마디 펼침만 하던 것을 Batch 줄과 같은 `revealInTobe`(revealTobeNode + 내용 줄 펼침 + To-be 포커스 + 굴림) 한 곳으로. 고름(pickedNodeId) · Enter 판정은 그대로, 찾기로 숨은 섹션은 펼치지 않음(가정).
