@@ -4,6 +4,17 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+## v2.0.67 — 2026-12-06
+
+- **범위**: v2 첫 정식 업데이트 — v1(운영 v1.5.0)을 걷어 내고 새로 짠 v2(섹션 매핑) 2.0.0~2.0.67. 문서를 줄로 쪼개 번호 묶음으로 묶고(As-is 손질) → 묶음마다 To-be 섹션을 고르고(추천 · AI 보조 순위 · Batch · 찾기 · To-be 구조 바로잡기) → 9열 Excel(Change summary는 계산, Justification은 사람 사유). 줄마다의 기록은 아래 그대로다.
+- **배포 메모**:
+  - **운영 DB를 한 번 비운 뒤 올린다(사용자 결정 2026-12-03) — 운영의 v1 자료(v1.5.0 묶음 · 문서 · 매핑 · 검토 기록)는 모두 지워진다.** 비우지 않은 옛 DB에서는 backend가 `old v1 schema found …` 한 줄을 남기고 기동을 거절한다(자료는 그대로). 절차 `docs/deploy/v2-reset.md`, **비우기 전에 백업(`docs/deploy/backup.md`)이 있는지 확인**한다. 직원 · 부서는 HR 웹훅 동기화로 다시 채워진다.
+  - Alembic은 v2 기준선 `0001`부터 `0013`까지 빈 DB에 처음부터 돈다. **기존 행을 지우는 리비전: `0011`이 `ai_jobs`의 `kind = 'rank_eval'` 행을 지운다** — 비운 운영 DB에는 그런 행이 없어 영향이 없다(이미 v2 자료가 있는 개발 스택 :4444에서는 옛 추천 점검 작업 기록만 지워진다). 나머지는 표 · 열을 더하기만 한다(`0013`: 표 `tobe_edits` · 빈 값 열 `tobe_nodes.retired_edit_id`).
+  - env: `AI_SECTION_RANK_ENABLED`(AI 보조 순위, 기본 false — 켜려면 `AI_ENABLED`와 함께 true) 추가, `AI_AUTO_PREPARE` · `N8N_QUERY_URL` · `EQUIS_EDW_TABLE` · `EQUIS_DOC_URL_BASE` · `SOP_MAX_PDF_PAGES`는 compose에서 빠졌다(운영 `.env`에 남아 있어도 쓰이지 않는다). 권한 카탈로그는 v2 것(`bundle.create` 등)으로 바뀌었다 — 역할 · 부여는 DB를 비우며 함께 비므로 관리 화면에서 다시 준다.
+  - backend 의존성: `pdfminer.six` 빠짐, `markitdown[docx,pdf]` → `markitdown[docx]`(PDF 업로드 없음). frontend 의존성 · 베이스 이미지 · Dockerfile 변경 없음. nginx는 JSON · CSS · JS gzip 설정만 더했다.
+  - 정답표 씨앗(N13)은 운영에서 다시 넣는다(`docs/deploy/v2-seed.md`).
+- **검증과 한계**(dev 4a8d965b, 새 워크트리 · 로컬): pytest 1982 + 규모 시험 따로 3 · ruff · vitest 1231 · lint · tsc · `npm run build` 경고 0. 스모크 `FULL=1`(가짜 AI 켠 채) 555 통과 · 6 실패 — 실패한 6단계는 글 추천 첫 후보를 가정하는 단계라 AI를 끄고 다시 돌려 ALL PASS 59, AI 단계 `assign:ai` · `seeds:ai` ALL PASS 29. 감사: 대비 ALL PASS(라이트 · 다크) · 배치 146 · 겹침 100(라이트 · 다크) · 긴 글 50 모두 통과. 기반 스모크 1 실패(`admin access as qa.lead` — 시드 권한 차이, 이 묶음 전부터 있던 것). 설명서 그림은 v2에서 아직 없다(글만, 그림은 다음 업데이트 때 장면을 더해 뽑는다).
+
 - v2.0.67 — 2026-12-06: Export · Assign: the Change summary keeps only two unchanged words on each side of a change and folds the rest into "…" (deleted and added text stay whole), in Excel and in the previews — Change summary는 바뀐 곳 앞뒤 두 낱말만 (사용자 요청 2026-12-06)
 - v2.0.66 — 2026-12-06: Assign: pointing a suggestion (click, 1/2/3, ↑↓) or a Batch row now scrolls the To-be Tree so the section head sits about 40% down the pane and its opened lines show below it, instead of just peeking in at the edge; a section already placed well is left still — 추천으로 펼친 섹션을 판 가운데쯤에 (사용자 요청 2026-12-06)
 - v2.0.65 — 2026-12-06: Export · Assign: Change summary is no longer typed — it is computed from the Compare alignment for each row (deleted text red strikethrough, added text green, in Excel and in the previews; blank when unchanged; "Revised" when a person flipped an identical row to changed). Justification is the one human field: written per group (lines inherit), offered again from this bundle's and the shared phrases, multi-line with Shift+Enter; the bundle reason stays on the Info sheet only. The Batch tab gains a Justification view listing every distinct text (rows · groups, sort, filter) where changing one text rewrites every row with it in one save (Ctrl+Z once). The "No summary" chip and remaining-work row become "No justification" — 변경 요약 계산 · 사유 일괄 바꾸기 (사용자 결정 2026-12-06)

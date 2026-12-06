@@ -8,7 +8,7 @@ SOP Restructuring T/F가 쓰는 사내 웹 서비스 (FastAPI + Next.js, 사내 
 2. **섹션 매핑** — 올린 To-be 문서를 섹션 나무로 읽고, 사람이 묶음마다 섹션을 고른다. 앱은 추천으로 거든다(정하는 것은 사람이다).
 3. **결과 Excel** — 첫 시트 9열에, 묶음을 만들 때 고른 한 언어로 낸다. 검토는 서비스 밖에서 한다.
 
-현재 **v2 재구성 중**(2026-12-03 시작, 모음을 `dev`에 합치는 푸시가 2.0.0 — 버전별 변경은 [`CHANGELOG.md`](CHANGELOG.md)). 지금은 기반(**사내 로그인(Keycloak)·직원 디렉터리(HR 웹훅 동기화)·사내 AI 연결·표 기반 권한 체계·관리 화면·DB 자동 백업**) 위에 묶음(Bundle) 만들기 · 구성원 · 세 단계의 빈 화면까지 있고, 업로드 · 배정 · Excel이 차례로 들어온다. 문장마다 잇고 서비스 안에서 검토하던 옛 앱(v1.7.29까지)은 태그 `v1-final`에 남아 있다. 제품 명세: [`docs/superpowers/specs/2026-12-03-sop-mapping-v2-design.md`](docs/superpowers/specs/2026-12-03-sop-mapping-v2-design.md).
+현재 **v2.0.67**(v2 첫 정식 업데이트, 2026-12-06 — 버전별 변경은 [`CHANGELOG.md`](CHANGELOG.md)). 기반(**사내 로그인(Keycloak)·직원 디렉터리(HR 웹훅 동기화)·사내 AI 연결·표 기반 권한 체계·관리 화면·DB 자동 백업**) 위에 묶음(Bundle) · 문서 올리기와 As-is 손질 · 배정(추천 · AI 보조 순위 · Batch · 찾기 · To-be 구조 바로잡기) · 9열 Excel이 있다. 문장마다 잇고 서비스 안에서 검토하던 옛 앱(v1.7.29까지)은 태그 `v1-final`에 남아 있다. 제품 명세: [`docs/superpowers/specs/2026-12-03-sop-mapping-v2-design.md`](docs/superpowers/specs/2026-12-03-sop-mapping-v2-design.md).
 
 ## 로컬 실행 (Docker 없이)
 
