@@ -82,6 +82,9 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 ### P19 `feat/tobe-edit` To-be 구조 바로잡기 (사용자 결정 2026-12-06)
 - 문단 매핑 대신 범위를 좁혀 "구조가 잘못 읽힌 것만" 앱 안에서 고친다(원본 다시 올리기 없이) — 명세 docs/superpowers/specs/2026-12-06-tobe-structure-fix-design.md. 경계 옮기기 · 새 섹션 · 앞 섹션에 합치기(매핑은 앞 섹션으로 + 확인 창) · 번호 제목 + 문서마다 되돌리기. 모음: 1 서버 → 1b 서버 검토 고침 → 2 화면 → 화면 검토 고침.
 
+### P20 `fix/tobe-line-search` (사용자 요청 2026-12-06)
+- To-be 찾기도 섹션 줄 글까지(As-is P17과 같은 판정 함수), 찾는 동안에는 찾기에 걸린 섹션으로 가는 선만 긋는다(걸리지 않은 섹션 제목으로 가는 추천 선이 인식을 방해).
+
 ## 2. 차례
 
 ① P1(sonnet) ‖ P4(opus) ‖ P7(sonnet) → ② P3(opus) ‖ P6(opus) → ③ P2+P5(opus) → 마지막 검증(새 워크트리, FULL 스모크 + 감사 넷, 로컬 복잡 묶음 + Claude 중계로 화면 확인).
@@ -109,6 +112,7 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 | P17 | `fix/asis-line-search-mark` | 끝 | `f164e1d1` · v2.0.58 | vitest 1150 · lint · tsc · build OK · 스모크 assign: 320/320(BASE_URL 3787), 복잡 묶음 1728 라이트 확인 | 가정: 머리가 걸린 묶음의 머리 글 줄은 따로 펼치지 않음 · 줄을 넘어야 맞는 In order는 꼬리표만 |
 | P18 | `feat/batch-exact-match` | 끝 | `bdb97d44` · v2.0.59 | pytest 1897 · ruff · vitest 1157 · lint · tsc · build OK · 스모크 assign: 331 + 실패 둘 고침(접은 칸 아이콘 8 — 새 탭, 선 톤은 흔들림, 다시 두 번 통과) · 537섹션 0.3s | 가정: 글쇠 B · 문서 거름은 As-is 기준 · 아주 짧은 글(N/A)만 있는 묶음 제외 · 줄 눌러도 탭 유지. 합성 복잡 묶음엔 후보 0(글을 바꿔 만든 자료) |
 | P19 | `feat/tobe-edit` | 끝 | `352c1b40` · v2.0.60 | pytest 1936 + 시간 시험 둘 따로 통과 · ruff · vitest 1175 · lint · tsc · build OK · 스모크 assign: 347/347 · documents: 72/72 · 복잡 묶음 메뉴 그림(라이트 · 다크) | 가정: 되돌리기는 마지막 고침이 내 것일 때만 · 합치기는 같은 부모 바로 앞 섹션만 · 새 섹션 번호는 줄 머리에서 읽고 없으면 입력 |
+| P20 | `fix/tobe-line-search` | 진행 | | | |
 
 ## 이어 가기
 
