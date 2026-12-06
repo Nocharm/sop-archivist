@@ -79,6 +79,9 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 ### P18 `feat/batch-exact-match` (사용자 결정 2026-12-06)
 - 오른쪽 칸 새 탭 Batch: 아직 안 보낸 묶음 중 내용이 To-be 섹션 하나와 글자까지 같은 것(섹션 단위, 문단 단위 아님)을 모아 훑고 한 번에 보낸다. 판정은 서버 `exact_match.py` 하나, 보내기는 한 요청 = revision 하나 = Ctrl+Z 한 번.
 
+### P19 `feat/tobe-edit` To-be 구조 바로잡기 (사용자 결정 2026-12-06)
+- 문단 매핑 대신 범위를 좁혀 "구조가 잘못 읽힌 것만" 앱 안에서 고친다(원본 다시 올리기 없이) — 명세 docs/superpowers/specs/2026-12-06-tobe-structure-fix-design.md. 경계 옮기기 · 새 섹션 · 앞 섹션에 합치기(매핑은 앞 섹션으로 + 확인 창) · 번호 제목 + 문서마다 되돌리기. 모음: 1 서버 → 1b 서버 검토 고침 → 2 화면 → 화면 검토 고침.
+
 ## 2. 차례
 
 ① P1(sonnet) ‖ P4(opus) ‖ P7(sonnet) → ② P3(opus) ‖ P6(opus) → ③ P2+P5(opus) → 마지막 검증(새 워크트리, FULL 스모크 + 감사 넷, 로컬 복잡 묶음 + Claude 중계로 화면 확인).
@@ -105,6 +108,7 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 | P16 | `fix/enter-picked-while-ai` | 끝 | `8a61756c` · v2.0.57 | vitest 1139 · lint · tsc · build OK · 스모크 assign: 314/314 + 가짜 AI assign:ai 21/21(BASE_URL 3787) | 가정: 고른 섹션 없이 Enter는 말없이 쉼(섹션 고르라는 안내 없음) |
 | P17 | `fix/asis-line-search-mark` | 끝 | `f164e1d1` · v2.0.58 | vitest 1150 · lint · tsc · build OK · 스모크 assign: 320/320(BASE_URL 3787), 복잡 묶음 1728 라이트 확인 | 가정: 머리가 걸린 묶음의 머리 글 줄은 따로 펼치지 않음 · 줄을 넘어야 맞는 In order는 꼬리표만 |
 | P18 | `feat/batch-exact-match` | 끝 | `bdb97d44` · v2.0.59 | pytest 1897 · ruff · vitest 1157 · lint · tsc · build OK · 스모크 assign: 331 + 실패 둘 고침(접은 칸 아이콘 8 — 새 탭, 선 톤은 흔들림, 다시 두 번 통과) · 537섹션 0.3s | 가정: 글쇠 B · 문서 거름은 As-is 기준 · 아주 짧은 글(N/A)만 있는 묶음 제외 · 줄 눌러도 탭 유지. 합성 복잡 묶음엔 후보 0(글을 바꿔 만든 자료) |
+| P19 | `feat/tobe-edit` | 진행 | | | |
 
 ## 이어 가기
 
