@@ -3,7 +3,7 @@
 
 export type AssignKeyId =
   | "move_next" | "move_prev" | "extend_next" | "extend_prev" | "open_lines" | "close_lines" | "assign" | "pick_1" | "pick_2" | "pick_3"
-  | "point_next" | "point_prev" | "also" | "deleted" | "na" | "undo" | "next_unassigned" | "find" | "find_row" | "tab_send" | "tab_preview" | "fold_right" | "sheet_result" | "sheet_match" | "help";
+  | "point_next" | "point_prev" | "also" | "deleted" | "na" | "undo" | "next_unassigned" | "find" | "find_row" | "tab_send" | "tab_preview" | "tab_batch" | "fold_right" | "sheet_result" | "sheet_match" | "help";
 
 export interface AssignKey {
   id: AssignKeyId;
@@ -37,6 +37,8 @@ export const ASSIGN_KEYS: readonly AssignKey[] = [
   { id: "find_row", key: "f", shift: false, labelKey: "assign.key.findRow" },
   { id: "tab_send", key: "s", shift: false, labelKey: "assign.key.tabSend" },
   { id: "tab_preview", key: "o", shift: false, labelKey: "assign.key.tabPreview" },
+  // B - Batch 탭(사용자 결정 2026-12-06). 비어 있던 글자에서 탭 이름의 첫 글자를 골랐다
+  { id: "tab_batch", key: "b", shift: false, labelKey: "assign.key.tabBatch" },
   { id: "fold_right", key: "]", shift: false, labelKey: "assign.key.foldRight" },
   // 바닥 시트(D23) - 누르고 있기 · 탁 · 탭 바꾸기는 시트의 훅(lib/use-bottom-sheet.ts)이 keyup까지 받아 정한다. 줄 펼치기였던 Space는 → · ←가 맡는다
   { id: "sheet_result", key: " ", shift: false, labelKey: "assign.key.sheetResult" },

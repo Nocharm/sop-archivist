@@ -3,7 +3,7 @@
 // 것만 응답 전에 먼저 보인다: 보낸 대상의 칩과 커서 이동(K2). 쓰기는 한 줄로 서서 나가고(lib/use-assign-queue.ts), 다른 사람이 먼저 고쳤으면
 // 다시 읽은 뒤 이어 보낸다(K1). 글쇠는 표 하나(lib/assign-keys.ts)가 정한다. As-is 손질(묶음 우회 도구 · 줄 다듬기 · 표 읽기)은 왼쪽 칸 메뉴에서
 // 같은 쓰기 줄에 서서 나간다(components/assign/asis-edit-tools.tsx) - Ctrl+Z는 이 화면에서 마지막으로 한 쓰기(매핑 저장이든 손질이든)를 되돌린다.
-// 오른쪽 칸(components/assign/right-column.tsx)은 탭 Send(S) · Preview(O)와 아래에 붙은 판단 단추다. Preview는 위 As-is 원본(커서 묶음을 칠해 따라간다) / 아래 To-be 판이고
+// 오른쪽 칸(components/assign/right-column.tsx)은 탭 Send(S) · Preview(O) · Batch(B - 글자까지 같은 묶음 한꺼번에, components/assign/batch-panel.tsx)와 아래에 붙은 판단 단추다. Preview는 위 As-is 원본(커서 묶음을 칠해 따라간다) / 아래 To-be 판이고
 // (components/assign/preview-split.tsx), 탭 · 떠 있는 창 · 2240px부터 옆 칸 가운데 한 자리에만 붙는다 - 탭 · 보기 · 자리 상태는 lib/use-assign-preview.ts.
 // 호버 연결(D24, hv1~hv8)은 판 전체에 듣는 곳 하나(lib/use-hover-links.ts) - 판마다 짚힌 id 집합만 내려보낸다.
 "use client";
@@ -18,6 +18,7 @@ import { AssignColumns } from "@/components/assign/assign-columns";
 import { AssignHelp } from "@/components/assign/assign-help";
 import { PickPanel, type PanelSubject } from "@/components/assign/pick-panel";
 import { AxisNotice } from "@/components/assign/axis-notice";
+import { BatchPanel } from "@/components/assign/batch-panel";
 import { BottomSheet } from "@/components/assign/bottom-sheet";
 import { IconsNotice } from "@/components/assign/icons-notice";
 import { LinkGutter } from "@/components/assign/link-gutter";
@@ -48,11 +49,13 @@ import { humanizeApiError } from "@/lib/api-errors";
 import { countBreaks, findFirstBreakGroup, listPickableLines } from "@/lib/asis-edit-model";
 import { findAssignKey, hasKeyboardFocus, isHeldWhileAiRanks, isTypingTarget, isWriteKey } from "@/lib/assign-keys";
 import { readAssignLayout, setRightFolded } from "@/lib/assign-layout";
+import { readBatchResult, type BatchResult } from "@/lib/batch-model";
 import { revealTobeNode } from "@/lib/bottom-sheet-model";
 import {
   buildClearCommand,
   buildEditExtraCommand,
   buildEditSummaryCommand,
+  buildExactSendCommand,
   buildNodeIndex,
   buildOverrideCommand,
   buildRemoveTargetCommand,
@@ -244,6 +247,10 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [iconsChanged, setIconsChanged] = useState<boolean | null>(null);
   // 오른쪽 칸의 탭과 Preview(보기 · 자리) - 처음 보일 때 붙이고(숨긴 칸에서는 쪽 나누기가 잴 것이 없다) 그 뒤로는 그린 원본을 둔다
   const preview = useAssignPreview();
+  // Batch 탭 - 처음 열 때 붙이고(그 전에는 목록을 받지 않는다) 마지막으로 받아들여진 보내기의 결과 수를 둔다
+  const [isBatchMounted, setBatchMounted] = useState(false);
+  if (preview.tab === "batch" && !isBatchMounted) setBatchMounted(true);
+  const [batchResult, setBatchResult] = useState<BatchResult | null>(null);
   // 글쇠를 꾹 눌러 옮기는 중인가 - 원본이 움직임 없이 바로 따라간다
   const [repeating, setRepeating] = useState(false);
   const help = useHelpPrefs("assign");
@@ -260,6 +267,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     onAsis: (result, command) => handleAsisResult(result, command),
     onWrite(write, command) {
       applyWrite(write);
+      if (command.type === "exact_send") setBatchResult(readBatchResult(write));
       // 덧붙인 사유를 실어 보냈으면 목록이 바뀌었다 - 다른 묶음의 사유 칸에 바로 보이게 다시 읽는다
       if (command.type === "save" && command.ops.some((op) => op.op !== "clear" && op.justification_extra)) setPhrasesVersion((version) => version + 1);
     },
@@ -764,6 +772,10 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         preview.openTab("send");
         unfoldRight();
         break;
+      case "tab_batch":
+        preview.openTab("batch");
+        unfoldRight();
+        break;
       case "tab_preview":
         // O - 보이면 보기를 바꾸고(위아래 → As-is만 → To-be만), 아니면 Preview 탭을 연다. 누르고 있어도 한 번만(되풀이로 보기가 빙빙 돌지 않게)
         if (!event.repeat) preview.pressPreviewKey();
@@ -957,6 +969,25 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
             }}
             help={<AssignHelp />}
             preview={preview.dock === "tab" ? previewBody : null}
+            batch={
+              isBatchMounted ? (
+                <BatchPanel
+                  bundleId={bundleId}
+                  revision={view.revision}
+                  asis={asis}
+                  nodeIndex={nodeIndex}
+                  cursorGroupId={cursorGroupId}
+                  canWrite={canWrite}
+                  isSending={unsettled.some((command) => command.type === "exact_send")}
+                  result={batchResult}
+                  onSend={(items) => {
+                    setBatchResult(null);
+                    enqueue(buildExactSendCommand(items));
+                  }}
+                  onPick={moveTo}
+                />
+              ) : null
+            }
             previewDock={preview.dock}
             previewModes={preview.isNarrow ? null : previewModes}
             previewTools={preview.dock === "side" ? null : previewTools}

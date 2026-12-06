@@ -56,6 +56,9 @@ describe("where the Preview stands", () => {
     expect(readShownTab("preview", "side")).toBe("send");
     expect(readShownTab("preview", "tab")).toBe("preview");
     expect(readShownTab("send", "tab")).toBe("send");
+    // Batch 탭(사용자 결정 2026-12-06)은 Preview가 어디에 서든 그대로다
+    expect(readShownTab("batch", "float")).toBe("batch");
+    expect(readShownTab("batch", "side")).toBe("batch");
   });
 
   it("is shown when it floats or stands beside, and as a tab only on the Preview tab of an open column", () => {
@@ -64,6 +67,8 @@ describe("where the Preview stands", () => {
     expect(isPreviewShown("tab", "preview", false)).toBe(true);
     expect(isPreviewShown("tab", "preview", true)).toBe(false);
     expect(isPreviewShown("tab", "send", false)).toBe(false);
+    expect(isPreviewShown("tab", "batch", false)).toBe(false);
+    expect(isPreviewShown("float", "batch", false)).toBe(true);
   });
 });
 

@@ -790,7 +790,7 @@ export async function run() {
       await wait(page, "assign-rail");
       check(
         "] folds the right column to a 44px rail with the tab and decision icons",
-        Math.round(await panelWidth()) === 44 && (await page.locator('[data-testid^="assign-rail-"]').count()) === 7 && !(await page.locator('[data-testid="assign-actions"]').isVisible()) && (await readStored("sopa.assign.rightFolded")) === "1",
+        Math.round(await panelWidth()) === 44 && (await page.locator('[data-testid^="assign-rail-"]').count()) === 8 && !(await page.locator('[data-testid="assign-actions"]').isVisible()) && (await readStored("sopa.assign.rightFolded")) === "1",
         String(await panelWidth()),
       );
       // Deleted는 늘 켜져 있다(Assign · Also는 보낼 곳이 있을 때만 켜진다)
@@ -1170,6 +1170,52 @@ export async function run() {
         } finally {
           await page.setViewportSize(VIEWPORT);
         }
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
+  // Batch 탭(사용자 결정 2026-12-06) - 저울 점검 As-is의 7.3은 글이 WI 2.1 하나와 글자까지 같다(backend test_exact_match의 데모 대조와 같은 자료).
+  // B로 탭을 열면 후보로 서고, 보내기 한 번이 사람 저장 하나(revision +1)라 칩이 바뀌고 결과 한 줄이 뜨며, Ctrl+Z 한 번이 되돌린다
+  await runStep("assign: the Batch tab lists the group whose text equals one section, sends it in one save, and Ctrl+Z takes it back", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        await openAssign(page, bundleId);
+        const [groupId, nodeId] = [groups["7.3"]?.id, nodes["ch2/2.1"]];
+        check("the balance check As-is has 7.3 and the WI has 2.1", groupId !== undefined && nodeId !== undefined, Object.keys(groups).join(","));
+        await clickGroup(page, groups["7.1"].id);
+        await page.keyboard.press("b");
+        await page.locator('[data-testid="assign-tab-batch"][aria-selected="true"]').waitFor({ timeout: T });
+        const item = page.locator(`[data-testid="assign-batch-item-${groupId}"]`);
+        await item.waitFor({ timeout: T });
+        check("B opens the Batch tab with 7.3 as the only candidate", (await page.locator('[data-testid^="assign-batch-item-"]').count()) === 1);
+        check("the candidate goes to 2.1", (await getText(page, `assign-batch-to-${groupId}`)).includes("2.1"), await getText(page, `assign-batch-to-${groupId}`));
+        check("the summary counts one candidate", (await getText(page, "assign-batch-candidates")).includes("1"), await getText(page, "assign-batch-candidates"));
+
+        // 줄을 누르면 그 묶음으로 커서가 가고 탭은 그대로다
+        await page.locator(`[data-testid="assign-batch-go-${groupId}"]`).click();
+        await waitCursor(page, groupId);
+        check("clicking the row moves the cursor to 7.3 and keeps the Batch tab", (await page.locator('[data-testid="assign-tab-batch"][aria-selected="true"]').count()) === 1);
+
+        const before = (await readMappings(page, bundleId)).revision;
+        await page.locator('[data-testid="assign-batch-send"]').click();
+        await waitChip(page, groupId, "node");
+        await wait(page, "assign-batch-result");
+        const after = await readMappings(page, bundleId);
+        const sent = after.rows.filter((row) => row.source_id === groupId);
+        check("one save sent 7.3 to 2.1 as human", after.revision === before + 1 && sent.length === 1 && sent[0].target_node_id === nodeId && sent[0].origin === "human", JSON.stringify(sent));
+        check("the change summary stays empty for the same text", sent[0]?.change_summary === "", JSON.stringify(sent[0]));
+        check("the result line reads Sent 1 · skipped 0", (await getText(page, "assign-batch-result")).includes("Sent 1 · skipped 0"), await getText(page, "assign-batch-result"));
+        await wait(page, "assign-batch-empty");
+        check("the sent group left the list", (await item.count()) === 0);
+        await takeShot("assign-batch.png");
+
+        await page.keyboard.press("Control+z");
+        await waitChip(page, groupId, "unassigned");
+        check("one Ctrl+Z takes the batch back", (await readMappings(page, bundleId)).rows.every((row) => row.source_id !== groupId));
+        await item.waitFor({ timeout: T });
+        check("the group is a candidate again", (await item.count()) === 1);
       },
       { asisFiles: RECOMMEND_FILES },
     );

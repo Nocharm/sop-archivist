@@ -291,6 +291,28 @@
   .asg-ish b { font: 600 11px var(--font-mono); letter-spacing: 0; color: var(--ink-2); }
   .asg-ish[data-tone="sent"] { color: var(--accent); }
   .asg-ish-hint { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 11px var(--font-ui); letter-spacing: 0; text-transform: none; color: var(--ink-4); }
+
+  /* Batch 탭(components/assign/batch-panel.tsx, 사용자 결정 2026-12-06) - 인스펙터와 같은 머리 · 옅은 몸에 아래 보내기 띠 하나를 더한다 */
+  .asg-bat { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+  .asg-bat[data-loading] .asg-bat-list { opacity: 0.6; }
+  .asg-bat-intro { font-size: var(--fs-cap); line-height: 17px; color: var(--ink-3); }
+  .asg-bat-docs { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+  .asg-bat-docs .asg-fchip { max-width: 100%; }
+  .asg-bat-head { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--fs-cap); color: var(--ink-2); }
+  .asg-bat-head b { font: 600 11px var(--font-mono); color: var(--ink-3); }
+  .asg-bat-list { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .asg-bat-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--surface); }
+  .asg-bat-row:hover { border-color: var(--line-2); }
+  .asg-bat-row[data-cursor] { border-color: var(--accent-line); box-shadow: inset 3px 0 0 var(--accent); }
+  .asg-bat-go { display: grid; gap: 2px; min-width: 0; text-align: left; cursor: pointer; }
+  .asg-bat-from, .asg-bat-to { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-cap); line-height: 17px; }
+  .asg-bat-from { color: var(--ink); }
+  .asg-bat-to { color: var(--accent); }
+  .asg-bat-key { flex: none; font: 600 12px / 17px var(--font-mono); color: var(--accent); }
+  .asg-bat-n { flex: none; font-size: var(--fs-micro); color: var(--ink-3); white-space: nowrap; }
+  .asg-bat-foot { display: grid; gap: 6px; min-width: 0; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--surface); }
+  .asg-bat-result { font-size: var(--fs-cap); color: var(--ink-2); }
+  .asg-bat-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-micro); color: var(--ink-3); }
   .asg-ish-ai { display: inline-flex; flex: none; align-items: center; gap: 4px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--st-ai-ink); }
   .asg-ifoot { display: grid; gap: 8px; min-width: 0; font-size: var(--fs-cap); color: var(--ink-3); }
 
