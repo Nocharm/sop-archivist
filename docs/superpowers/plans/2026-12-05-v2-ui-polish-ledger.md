@@ -76,6 +76,9 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 - P16: AI 순위를 기다리는 동안에도 To-be Tree에서 사람이 고른 섹션이 있으면 Enter로 보낸다(첫 추천으로 갈 Enter와 1·2·3은 그대로 막음). P15의 held 선은 지움.
 - P17: As-is 찾기가 문단 글로 걸린 묶음은 내용을 펼치고 걸린 문단을 칠한다. To-be 문단 검색 · 구조 고치기 · 문단 매핑은 설계로(결정 페이지 https://claude.ai/artifact/DJkwwYQxg6cLESHwskWczy).
 
+### P18 `feat/batch-exact-match` (사용자 결정 2026-12-06)
+- 오른쪽 칸 새 탭 Batch: 아직 안 보낸 묶음 중 내용이 To-be 섹션 하나와 글자까지 같은 것(섹션 단위, 문단 단위 아님)을 모아 훑고 한 번에 보낸다. 판정은 서버 `exact_match.py` 하나, 보내기는 한 요청 = revision 하나 = Ctrl+Z 한 번.
+
 ## 2. 차례
 
 ① P1(sonnet) ‖ P4(opus) ‖ P7(sonnet) → ② P3(opus) ‖ P6(opus) → ③ P2+P5(opus) → 마지막 검증(새 워크트리, FULL 스모크 + 감사 넷, 로컬 복잡 묶음 + Claude 중계로 화면 확인).
@@ -101,6 +104,7 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 | P15 | `fix/picked-line-while-ai` | 끝 | 6cf88e3b · v2.0.56 | vitest 1138 · lint · tsc · build OK · 스모크 assign: 313/313(BASE_URL 3787), Claude 중계로 기다리는 동안 선 6ms 확인 | 가정: 기다리는 동안 선은 옅은(.6) 테마색 실선, 풀리면 흐름 · 스모크 단계는 넣지 않음(단위 시험만) |
 | P16 | `fix/enter-picked-while-ai` | 끝 | `8a61756c` · v2.0.57 | vitest 1139 · lint · tsc · build OK · 스모크 assign: 314/314 + 가짜 AI assign:ai 21/21(BASE_URL 3787) | 가정: 고른 섹션 없이 Enter는 말없이 쉼(섹션 고르라는 안내 없음) |
 | P17 | `fix/asis-line-search-mark` | 끝 | `f164e1d1` · v2.0.58 | vitest 1150 · lint · tsc · build OK · 스모크 assign: 320/320(BASE_URL 3787), 복잡 묶음 1728 라이트 확인 | 가정: 머리가 걸린 묶음의 머리 글 줄은 따로 펼치지 않음 · 줄을 넘어야 맞는 In order는 꼬리표만 |
+| P18 | `feat/batch-exact-match` | 진행 | | | |
 
 ## 이어 가기
 
