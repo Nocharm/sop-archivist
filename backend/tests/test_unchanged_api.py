@@ -1,4 +1,5 @@
-"""바뀌지 않음 API — 매핑 읽기의 상태(N10-R4), 비교 보기(N10-R5), 뒤집기와 Change summary(N10-T3), Excel(R8) — 수용 기준 AC1 · AC2 · AC4 · AC5.
+"""바뀌지 않음 API — 매핑 읽기의 상태(N10-R4), 비교 보기(N10-R5), 뒤집기, 기계가 계산한 Change summary와 사유 없음(사용자 결정 2026-12-06),
+Excel(R8) — 수용 기준 AC1 · AC2 · AC4 · AC5.
 
 합성 As-is(S_AC1)의 번호 묶음 7.4.1은 줄 셋이다. To-be WI 둘을 코드로 짓는다 — WI-QA-0201의 1.1은 그 세 줄을 같은 글로 담고 줄이 하나 더 있다,
 WI-QA-0202의 1.1은 그 가운데 한 줄의 낱말 하나가 다르다.
@@ -98,11 +99,15 @@ class Desk:
     def compare(self, mapping_id: int, headers: dict[str, str] = OWNER):  # noqa: ANN201 -- httpx 응답
         return self.client.get(f"/api/bundles/{self.bundle_id}/mappings/{mapping_id}/compare", headers=headers)
 
-    def summary_of(self, key: str) -> str:
-        """Restructuring 시트에서 그 번호 묶음 첫 행의 Change summary 칸."""
+    def first_row(self, key: str) -> dict:
+        """Restructuring 미리보기에서 그 번호 묶음의 첫 행."""
         preview = self.client.get(f"/api/bundles/{self.bundle_id}/export/preview", headers=OWNER).json()
         rows = next(sheet for sheet in preview["sheets"] if sheet["name"] == "Restructuring")["rows"]
-        return next(row["cells"][7] for row in rows if row["cells"][2] == key)
+        return next(row for row in rows if row["cells"][2] == key)
+
+    def summary_of(self, key: str) -> str:
+        """Restructuring 시트에서 그 번호 묶음 첫 행의 Change summary 칸."""
+        return self.first_row(key)["cells"][7]
 
     def unresolved(self) -> dict[str, dict]:
         preview = self.client.get(f"/api/bundles/{self.bundle_id}/export/preview", headers=OWNER).json()
@@ -121,14 +126,14 @@ def test_the_group_lines_are_the_three_of_the_case(desk: Desk) -> None:
 def test_ac1_same_text_even_with_one_more_tobe_line(desk: Desk) -> None:
     row = desk.send(desk.group("7.4.1"), desk.same_nodes["ch1/1.1"])
 
-    assert row["unchanged"] == {"state": "same", "matched": 3, "total": 3, "override": None}
+    assert row["unchanged"] == {"state": "same", "matched": 3, "total": 3, "override": None, "no_justification": False}
     assert desk.rows()[row["id"]]["unchanged"] == row["unchanged"]
 
 
 def test_ac2_one_changed_word_is_changed_two_of_three_and_compare_pairs_it_in_order(desk: Desk) -> None:
     row = desk.send(desk.group("7.4.1"), desk.changed_nodes["ch1/1.1"])
 
-    assert row["unchanged"] == {"state": "changed", "matched": 2, "total": 3, "override": None}
+    assert row["unchanged"] == {"state": "changed", "matched": 2, "total": 3, "override": None, "no_justification": True}
     compare = desk.compare(row["id"]).json()
     assert (compare["state"], compare["machine_state"], compare["override"]) == ("changed", "changed", None)
     assert [line["text"] for line in compare["asis"]] == [f"7.4.1 {FIRST}", SECOND, f"7.4.1.1 {THIRD}"]
@@ -158,34 +163,39 @@ def test_the_human_flips_the_judgement_and_back(desk: Desk) -> None:
     row = desk.send(desk.group("7.4.1"), desk.changed_nodes["ch1/1.1"])
 
     flipped = desk.save({"op": "edit", "mapping_id": row["id"], "unchanged_override": "unchanged"})["rows_changed"][0]
-    assert flipped["unchanged"] == {"state": "same", "matched": 2, "total": 3, "override": "unchanged"}
+    assert flipped["unchanged"] == {"state": "same", "matched": 2, "total": 3, "override": "unchanged", "no_justification": False}
     back = desk.save({"op": "edit", "mapping_id": row["id"], "unchanged_override": None})["rows_changed"][0]
-    assert back["unchanged"] == {"state": "changed", "matched": 2, "total": 3, "override": None}
+    assert back["unchanged"] == {"state": "changed", "matched": 2, "total": 3, "override": None, "no_justification": True}
 
 
-def test_ac4_a_summary_on_a_same_row_turns_it_changed_and_goes_to_excel(desk: Desk) -> None:
+def test_ac4_an_old_screen_summary_is_ignored_and_a_same_row_stays_blank(desk: Desk) -> None:
+    # 사용자 결정 2026-12-06: Change summary는 기계가 계산한다 — 옛 화면이 보낸 사람 요약은 받아도 쓰지 않는다(422가 아니라 바뀐 것 없음)
     row = desk.send(desk.group("7.4.1"), desk.same_nodes["ch1/1.1"])
     assert desk.summary_of("7.4.1") == ""  # 같은 글 행의 Change summary는 빈칸
 
     out = desk.save({"op": "edit", "mapping_id": row["id"], "change_summary": "합성 요약을 고쳤다."})
 
-    edited = out["rows_changed"][0]
-    assert (edited["unchanged_override"], edited["unchanged"]["state"]) == ("changed", "changed")
-    assert out["unchanged"][str(row["id"])]["state"] == "changed"
-    assert desk.summary_of("7.4.1") == "합성 요약을 고쳤다."
+    assert (out["changed"], out["rows_changed"]) == (False, [])
+    assert desk.rows()[row["id"]]["change_summary"] == "" and desk.rows()[row["id"]]["unchanged"]["state"] == "same"
+    assert desk.summary_of("7.4.1") == ""
 
 
-def test_a_summary_on_a_changed_row_keeps_the_machine_judgement(desk: Desk) -> None:
+def test_a_changed_row_shows_the_computed_change_and_asks_for_a_justification(desk: Desk) -> None:
     row = desk.send(desk.group("7.4.1"), desk.changed_nodes["ch1/1.1"])
-    assert desk.summary_of("7.4.1") == "수정"  # 바뀐 행인데 요약이 없으면 묶음 언어(ko)의 수정(D12)
-    assert desk.unresolved()["changedNoSummary"]["count"] == 1
-    assert desk.unresolved()["changedNoSummary"]["href"] == f"/bundles/{desk.bundle_id}/assign?group={desk.groups['7.4.1']['id']}"
+    found = desk.first_row("7.4.1")
+    segments = found["segments"]["7"]
+    assert found["cells"][7] == "".join(piece["text"] for piece in segments)  # 칸 글 = 조각 글을 이은 것
+    assert {"kind": "del", "text": "적는다"} in segments and {"kind": "add", "text": "남긴다"} in segments
+    assert any(piece["kind"] == "add" and EXTRA_LINE in piece["text"] for piece in segments)  # To-be에 더 있는 줄도 모두 보인다
+    assert found["cells"][8] == ""  # 묶음 사유("합성 사유.")는 행에 넣지 않는다 — Info에만
+    item = desk.unresolved()["changedNoJustification"]
+    assert (item["count"], item["href"]) == (1, f"/bundles/{desk.bundle_id}/assign?group={desk.groups['7.4.1']['id']}")
 
-    edited = desk.save({"op": "edit", "mapping_id": row["id"], "change_summary": "낱말 하나."})["rows_changed"][0]
+    edited = desk.save({"op": "edit", "mapping_id": row["id"], "justification_extra": "합성 표현을 다듬었다."})["rows_changed"][0]
 
-    assert (edited["unchanged_override"], edited["unchanged"]["state"]) == (None, "changed")
-    assert desk.summary_of("7.4.1") == "낱말 하나."
-    assert desk.unresolved()["changedNoSummary"]["count"] == 0
+    assert (edited["unchanged"]["state"], edited["unchanged"]["no_justification"]) == ("changed", False)
+    assert desk.first_row("7.4.1")["cells"][8] == "합성 표현을 다듬었다."
+    assert desk.unresolved()["changedNoJustification"]["count"] == 0
 
 
 def test_ac5_a_split_group_compares_only_the_lines_that_went_there(desk: Desk) -> None:
@@ -195,9 +205,9 @@ def test_ac5_a_split_group_compares_only_the_lines_that_went_there(desk: Desk) -
     out = desk.save({"op": "set", "sources": [{"kind": "line", "id": second}], "targets": [{"kind": "node", "node_id": desk.same_nodes["ch1/1.1"]}]})
 
     # 바뀐 줄이 다른 곳으로 갔다 — 묶음 행은 남은 두 줄만 견줘 같음이 되고, 쓰기 응답이 그 행도 다시 계산해 싣는다
-    assert out["unchanged"][str(row["id"])] == {"state": "same", "matched": 2, "total": 2, "override": None}
+    assert out["unchanged"][str(row["id"])] == {"state": "same", "matched": 2, "total": 2, "override": None, "no_justification": False}
     line_row = out["rows_changed"][0]
-    assert line_row["unchanged"] == {"state": "same", "matched": 1, "total": 1, "override": None}
+    assert line_row["unchanged"] == {"state": "same", "matched": 1, "total": 1, "override": None, "no_justification": False}
     assert [line["line_id"] for line in desk.compare(row["id"]).json()["asis"]] == [
         desk.groups["7.4.1"]["lines"][0]["id"], desk.groups["7.4.1"]["lines"][2]["id"],
     ]
@@ -225,19 +235,19 @@ def test_a_document_row_counts_in_excel_but_the_go_link_skips_it(desk: Desk) -> 
     document_id = desk.client.get(f"/api/bundles/{desk.bundle_id}/asis", headers=OWNER).json()["documents"][0]["id"]
     desk.send({"kind": "document", "id": document_id}, desk.changed_nodes["ch2"])
 
-    item = desk.unresolved()["changedNoSummary"]
+    item = desk.unresolved()["changedNoJustification"]
     assert item["count"] >= 1 and item["href"] is None
 
     desk.send(desk.group("7.4.1"), desk.changed_nodes["ch1/1.1"])
-    assert desk.unresolved()["changedNoSummary"]["href"] == f"/bundles/{desk.bundle_id}/assign?group={desk.groups['7.4.1']['id']}"
+    assert desk.unresolved()["changedNoJustification"]["href"] == f"/bundles/{desk.bundle_id}/assign?group={desk.groups['7.4.1']['id']}"
 
 
-def test_a_summary_kept_without_an_override_still_reads_changed(desk: Desk) -> None:
-    # 요약을 적고 뒤집은 값만 걷었다 - 글을 쓴 것은 바뀌었다는 뜻이라 같은 글 행이어도 바뀜이고 Excel에 그 글이 나간다
+def test_a_summary_with_no_override_no_longer_reads_changed(desk: Desk) -> None:
+    # 사용자 결정 2026-12-06: 사람 요약 글은 실효 상태를 바꾸지 않는다(전에는 글을 쓰면 바뀜) — 같은 글 행은 같음, Excel 칸은 빈칸
     row = desk.send(desk.group("7.4.1"), desk.same_nodes["ch1/1.1"])
 
-    edited = desk.save({"op": "edit", "mapping_id": row["id"], "change_summary": "합성 요약.", "unchanged_override": None})["rows_changed"][0]
+    out = desk.save({"op": "edit", "mapping_id": row["id"], "change_summary": "합성 요약.", "unchanged_override": None})
 
-    assert (edited["unchanged_override"], edited["unchanged"]["state"]) == (None, "changed")
-    assert desk.summary_of("7.4.1") == "합성 요약."
+    assert out["unchanged"][str(row["id"])]["state"] == "same" and desk.rows()[row["id"]]["unchanged_override"] is None
+    assert desk.summary_of("7.4.1") == ""
 

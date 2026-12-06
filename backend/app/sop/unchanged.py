@@ -30,6 +30,7 @@ from app.sop.unchanged_rules import (
     Judgement,
     TobeIndex,
     align_with_judgement,
+    is_changed_without_justification,
     judge_unchanged,
     make_compare_line,
     read_effective_state,
@@ -47,6 +48,8 @@ class UnchangedOut(BaseModel):
     matched: int
     total: int
     override: str | None  # 사람이 뒤집은 값 — changed | unchanged | None
+    # 바뀐 행인데 사람 Justification이 비었다(unchanged_rules.is_changed_without_justification — 거름 "사유 없음" · 칩 "No justification")
+    no_justification: bool = False
 
 
 @dataclass(frozen=True)
@@ -54,8 +57,11 @@ class UnchangedState:
     judgement: Judgement
     effective: str
 
-    def to_out(self, override: str | None) -> UnchangedOut:
-        return UnchangedOut(state=self.effective, matched=self.judgement.matched, total=self.judgement.total, override=override)
+    def to_out(self, override: str | None, justification: str) -> UnchangedOut:
+        return UnchangedOut(
+            state=self.effective, matched=self.judgement.matched, total=self.judgement.total, override=override,
+            no_justification=is_changed_without_justification(self.effective, justification),
+        )
 
 
 class CompareAsisOut(BaseModel):
@@ -161,7 +167,8 @@ class CompareInputs:
             found = self._resolved[line_id] = frozenset(t.node_id for t in targets if t.kind == TARGET_NODE and t.node_id is not None)
         return found
 
-    def _list_tobe(self, node_id: int) -> list[CompareLine]:
+    def list_tobe_lines(self, node_id: int) -> list[CompareLine]:
+        """대상 마디와 그 아래 전부의 견줄 줄(마디 제목 포함, 문서 차례) — 판정과 Change summary(change_summary.build_change_segments)가 쓴다."""
         found = self._tobe_cache.get(node_id)
         if found is not None:
             return found
@@ -185,7 +192,7 @@ class CompareInputs:
             return [], []
         node_id = row.target_node_id
         asis = [ref.line for ref in self._list_source_refs(row.source_kind, row.source_id) if node_id in self._read_target_nodes(ref)]
-        return asis, self._list_tobe(node_id)
+        return asis, self.list_tobe_lines(node_id)
 
     def judge(self, row: MappingRow) -> Judgement:
         asis, tobe = self.collect_compare_lines(row)
@@ -313,7 +320,11 @@ async def judge_rows(
     session: AsyncSession, bundle_id: int, output_lang: str, rows: Sequence[MappingRow], judged: Sequence[Mapping]
 ) -> dict[int, UnchangedState | None]:
     """매핑 행마다 바뀌지 않음 상태 — 대상이 마디가 아닌 행(Deleted · N/A)은 None(판정하지 않는다)."""
-    inputs = await load_compare_inputs(session, bundle_id, output_lang, rows, judged)
+    return judge_with_inputs(await load_compare_inputs(session, bundle_id, output_lang, rows, judged), judged)
+
+
+def judge_with_inputs(inputs: CompareInputs, judged: Sequence[Mapping]) -> dict[int, UnchangedState | None]:
+    """이미 읽은 재료로 판정 — 결과 Excel이 같은 재료로 Change summary까지 지을 때(export.load_snapshot)."""
     states: dict[int, UnchangedState | None] = {}
     for row in judged:
         if row.target_kind != TARGET_NODE or row.target_node_id is None:

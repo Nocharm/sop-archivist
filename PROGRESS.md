@@ -327,3 +327,8 @@
 ## 2026-12-06 — 시연 시드 seed_v2_showcase
 
 - 사용자 요청 "로컬 DB를 지우고 배치 · 검색 · 트리 수준 조절을 시험할 데모 DB로": 데모 시드(스모크 전제)는 그대로 두고 따로 시연 묶음 하나 — As-is · To-be가 같은 글 상수를 써 Batch 후보 수를 설계로 정하고, 잘못 읽힌 To-be 세 곳을 넣었다. 숫자는 앱 판정 함수로 셈해 찍고 시험이 범위를 본다(As-is 묶음 깊이는 세 마디 상수라 4~5단은 To-be만).
+
+## 2026-12-06 — Justification · Change summary 1 서버 (모음 feat/justification)
+
+- 사용자 결정 2026-12-06: Change summary는 사람이 쓰지 않고 기계가 As-is 글과 섹션 글을 견준 결과 전체(빠짐 빨강 취소선 · 더함 초록)를 읽을 때 계산(`change_summary.build_change_segments` — N10 줄 맞추기 · 정규화 재사용, 문단 안은 낱말 · 한글 어절은 글자), Excel 칸은 CellRichText · 미리보기는 같은 조각 `segments`. Justification 열은 행의 사람 사유만(묶음 사유는 Info에만), 사유 고유값 목록 · 일괄 바꾸기 API(apply_mapping_ops 한 번 · Ctrl+Z 한 번), 남은 일 `changedNoSummary` → `changedNoJustification`.
+- 가정: 쓰기 API의 `change_summary`는 받아도 무시(옛 화면 호환), 같은 사유 판정은 앞뒤 공백만. 시드(`seeds.py`)는 그대로 — 기본 사유와 같은 행은 사유를 저장하지 않아 Excel Justification이 비는 것은 스텝 2 · 시드 정리 때.
