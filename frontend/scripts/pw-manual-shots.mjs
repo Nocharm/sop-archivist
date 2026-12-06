@@ -1,6 +1,9 @@
 // 설명서 화면 그림을 찍는다. 화면이 바뀌면 이 스크립트로 그림(과 번호 위치)을 새로 뽑는다.
-// 전제: backend에서 reset_db → seed_v2_demo 직후의 DB(합성 묶음 둘)로 uvicorn(AUTH_MODE=dev, DEV_ENFORCE_PERMISSIONS=true, APP_SYSADMINS=dev.admin),
+// 전제: backend에서 reset_db → seed_v2_demo → seed_v2_showcase 직후의 DB로 uvicorn(AUTH_MODE=dev, DEV_ENFORCE_PERMISSIONS=true, APP_SYSADMINS=dev.admin),
 //       frontend에서 npm run dev. 실행은 frontend/에서: BASE_URL=http://localhost:3777 MANUAL=app node scripts/pw-manual-shots.mjs
+// 시드 기준은 scripts.seed_v2_showcase(시연 묶음 하나 - 미리 저장한 매핑 · Batch 후보 · 찾기 Similar 짝 · 잘못 읽힌 To-be 구조, 문서는 scripts/showcase_docs.py)다.
+//       Documents · Assign · Export 장면은 그 묶음을 제목(SHOWCASE_TITLE)으로 목록에서 찾고, 묶음 · 마디 id는 API로 읽는다(id를 박지 않는다).
+//       seed_v2_demo는 목록 장면(home)에 묶음이 여럿 보이게 함께 돌린다. 시연 묶음이 없으면 그 장면들만 FAIL로 남는다
 // MANUAL=app이면 앱 안 사용 설명서(frontend/public/manual/user-manual.md)의 그림을 찍는다: `app`이 붙은 장면만, 1120x720(장면이 폭을 따로 정하면 그 폭), 번호 표시 없이
 //       frontend/public/manual/img/<app.name>.png로. 묶음을 바꾸는 장면이 없어 같은 DB에서 여러 번 돌려도 된다.
 //       찍은 그림은 설명서 글에 그림 줄을 넣을 때만 남긴다(그림 줄이 없는 그림이 남으면 manual-content.test.ts가 실패한다).
@@ -24,6 +27,14 @@ const APP_HIDE_CSS = 'nextjs-portal, .tb span:has([data-testid="dev-user-switche
 const T = 15000;
 // 장면이 찍은 뒤 되돌릴 일(합성 묶음 지우기, 늦춘 저장 풀기) - prep이 더하고 장면이 끝나면 돌린다
 const cleanup = [];
+// 시연 묶음 제목 - backend scripts/seed_v2_showcase.py SHOWCASE_BUNDLE과 같은 글
+const SHOWCASE_TITLE = "SYNTHETIC 시연 — 배치 · 찾기 · 트리 · 구조 고침";
+// 원본 보기는 그리개(docx-preview)를 처음 불러와 그린다 - 개발 서버에서 처음 짓느라 오래 걸린다(스모크 assign.mjs ORIGINAL_T와 같음)
+const ORIGINAL_T = 60000;
+// Assign 판 장면의 화면 폭 - 배치 B(As-is │ 선 띠 │ To-be │ 오른쪽 칸)가 1120에서는 칸마다 좁아 글이 잘린다
+const ASSIGN_WIDTH = 1440;
+// 마우스를 둘 곳 - 오른쪽 아래 구석은 Assign에서 판단 단추(툴팁) · 바닥 시트 위라 상단 막대 왼쪽 구석으로 치운다
+const TOP_LEFT = [1, 1];
 
 
 // 로컬에는 배치 기록이 없어 관리 > 배치 작업은 예시 응답으로 찍는다(설명서 캡션에 예시라고 적는다)
@@ -41,10 +52,62 @@ async function click(page, selector) {
   await target.click();
 }
 
+async function getJson(path) {
+  const response = await fetch(`${BASE}/api${path}`, { headers: { "X-Dev-User": "qa.member" } });
+  if (!response.ok) throw new Error(`GET ${BASE}/api${path} → ${response.status}`);
+  return response.json();
+}
+
+// 시연 묶음의 id와 그 안의 묶음 · 마디 · 문서 id - 스모크 runSetup처럼 목록에서 제목으로 찾는다. 장면이 처음 쓸 때 한 번 읽는다
+let showcasePromise = null;
+function loadShowcase() {
+  showcasePromise ??= (async () => {
+    const row = (await getJson("/bundles")).find((bundle) => bundle.title === SHOWCASE_TITLE);
+    if (!row) throw new Error(`showcase bundle "${SHOWCASE_TITLE}" not found - run backend: .venv/bin/python -m scripts.seed_v2_showcase`);
+    const [{ documents: asis }, { documents: tobe }] = await Promise.all([getJson(`/bundles/${row.id}/asis`), getJson(`/bundles/${row.id}/tobe`)]);
+    const pickDoc = (docNo) => {
+      const found = [...asis, ...tobe].find((document) => document.doc_no === docNo);
+      if (!found) throw new Error(`showcase document ${docNo} not found`);
+      return found;
+    };
+    return {
+      id: row.id,
+      doc: (docNo) => pickDoc(docNo).id,
+      group: (docNo, key) => {
+        const found = pickDoc(docNo).groups?.find((group) => group.key === key);
+        if (!found) throw new Error(`showcase As-is group ${docNo} ${key} not found`);
+        return found.id;
+      },
+      node: (docNo, path) => {
+        const found = pickDoc(docNo).nodes?.find((node) => node.path === path);
+        if (!found) throw new Error(`showcase To-be node ${docNo} ${path} not found`);
+        return found.id;
+      },
+    };
+  })();
+  return showcasePromise;
+}
+
+// Assign을 그 묶음에 커서를 둔 채 연 뒤 - 판과 커서 줄이 설 때까지
+async function waitAssign(page, groupId) {
+  await page.locator(id("assign-board")).waitFor({ timeout: T });
+  if (groupId !== undefined) await page.locator(`${id(`assign-group-${groupId}`)}[data-cursor]`).waitFor({ timeout: T });
+}
+
+// 추천 카드가 나타날 때까지(점 넷이 0.4초 움직인 뒤 페이드) - AI 순위가 켜져 있으면 20초까지 기다린다
+async function waitSuggestions(page, count = 1) {
+  await page.locator(id(`assign-recommend-${count}`)).waitFor({ state: "visible", timeout: 30000 });
+  await page.waitForTimeout(500);
+}
+
+const assignPath = (groupKey) => (s) => `/bundles/${s.id}/assign?group=${s.group(...groupKey)}`;
+
 // 장면 목록 - marks는 번호 순서대로 가리킬 요소(Playwright 선택자)다.
 // app: 앱 안 사용 설명서에도 쓰는 장면 - name(그림 이름, 비우면 장면 이름), clip(이 요소만), clipTo(요소들을 감싼 상자), height(화면 위쪽 이만큼만),
-//      width(세 칸 화면처럼 1120에서는 답답한 장면의 화면 폭). appOnly는 앱 안 설명서에만 쓴다
-// v2 화면이 열리는 대로 그 모듈이 장면을 더한다(문서 · 배정 · 내보내기). 그림을 설명서에 넣는 것은 정식 업데이트 때다
+//      width(세 칸 화면처럼 1120에서는 답답한 장면의 화면 폭). clipTo는 시연 묶음의 id가 필요하면 (s) => [선택자…] 함수로 둔다. appOnly는 앱 안 설명서에만 쓴다
+// path는 글이거나 (s) => 글 - s는 loadShowcase()의 시연 묶음({ id, doc(번호), group(번호, 열쇠), node(번호, 경로) }). prep(page, s)도 같은 s를 받는다.
+// mouseAt: [x, y] - 찍기 전에 마우스를 둘 곳(없으면 오른쪽 아래 구석, keepMouse면 prep이 둔 자리 그대로)
+// 그림을 설명서에 넣는 것은 정식 업데이트 때다(장면을 더하면 설명서의 그림 줄도 같은 커밋에서)
 const SCENES = [
   { name: "home", app: { height: 380 }, user: "qa.member", path: "/", marks: [id("bundles-new"), id("bundles-list"), id("bundles-view")] },
   {
@@ -56,7 +119,127 @@ const SCENES = [
     marks: [id("new-bundle-title"), id("new-bundle-lang-ko"), id("new-bundle-justification"), id("new-bundle-create")],
   },
   { name: "account", app: {}, user: "qa.member", path: "/account", marks: [] },
-  { name: "admin-roles", user: "dev.admin", path: "/admin?tab=access&sub=roles", marks: [id("admin-tab-access"), id("access-sub-roles")] },
+  // --- 시연 묶음(scripts.seed_v2_showcase) 장면 - 앱 안 설명서에만. 묶음을 바꾸지 않는다(가리키기 · 찾기 · 탭 · 메뉴 열기 · 시트 열기만) ---
+  {
+    name: "documents", appOnly: true, app: { width: 1280 }, user: "qa.member", mouseAt: TOP_LEFT,
+    path: (s) => `/bundles/${s.id}`,
+    prep: async (page) => {
+      await page.locator(`${id("documents-list-tobe")} [data-testid^="documents-row-"][data-ready]`).first().waitFor({ timeout: T });
+    },
+  },
+  {
+    // Template 점수 칩에 올린 풀이(항목마다 ✓ · ✗) - 잘못 읽힌 섹션 번호가 있는 SOP-QA-2001 줄(Check section numbers 칩도 함께 보인다)
+    name: "documents-template", appOnly: true, app: { width: 1280, clipTo: (s) => [id(`documents-row-${s.doc("SOP-QA-2001")}`), '[role="tooltip"]'] },
+    user: "qa.member", keepMouse: true,
+    path: (s) => `/bundles/${s.id}`,
+    prep: async (page, s) => {
+      const chip = page.locator(id(`documents-row-${s.doc("SOP-QA-2001")}-template`));
+      await chip.waitFor({ timeout: T });
+      await chip.hover();
+      await page.locator('[role="tooltip"]').first().waitFor({ state: "visible", timeout: T });
+    },
+  },
+  {
+    // 배치 B 전체 - 아직 보내지 않은 묶음(Batch 후보이기도 한 SOP-QA-1001 7.2)에 커서, 추천 카드 셋과 두 Tree 사이의 선
+    name: "assign", appOnly: true, app: { width: ASSIGN_WIDTH }, user: "qa.member", mouseAt: TOP_LEFT,
+    path: assignPath(["SOP-QA-1001", "7.2"]),
+    prep: async (page, s) => {
+      await waitAssign(page, s.group("SOP-QA-1001", "7.2"));
+      await waitSuggestions(page);
+    },
+  },
+  {
+    // 추천 카드 2를 가리킨 모습(2 한 번 - 보내지 않는다) - 가리킨 카드의 실선 테, To-be Tree에 펼쳐 짚힌 섹션, 그리로 옮긴 흐르는 선
+    name: "assign-recommend", appOnly: true, app: { width: ASSIGN_WIDTH, clipTo: [id("assign-links"), id("assign-panel")] }, user: "qa.member", mouseAt: TOP_LEFT,
+    path: assignPath(["SOP-QA-1001", "7.2"]),
+    prep: async (page, s) => {
+      await waitAssign(page, s.group("SOP-QA-1001", "7.2"));
+      await waitSuggestions(page, 2);
+      await page.keyboard.press("2");
+      await page.locator(`${id("assign-recommend-2")}[data-pointed]`).waitFor({ timeout: T });
+      await page.waitForTimeout(1200); // 펼침과 판 가운데로의 굴림(부드럽게)이 끝날 때까지
+    },
+  },
+  {
+    // 찾기 - showcase_docs SIMILAR_ASIS_LINE의 뒤 조각으로 찾으면 As-is SOP-QA-1004 3.5 줄은 Exact, To-be SOP-QA-2001 5의 줄은 Similar(≈)
+    name: "assign-find", appOnly: true, app: { width: ASSIGN_WIDTH, clipTo: [id("assign-tree-search"), id("assign-asis"), id("assign-tobe")] },
+    user: "qa.member", mouseAt: TOP_LEFT,
+    path: assignPath(["SOP-QA-1004", "3.5"]),
+    prep: async (page, s) => {
+      await waitAssign(page, s.group("SOP-QA-1004", "3.5"));
+      await page.locator(id("assign-tree-search")).fill("에탄올 70%로 닦는다");
+      // To-be 섹션 글은 찾기를 시작할 때 받아 오니 Similar 줄 표지(≈)가 설 때까지
+      await page.locator('[data-testid^="assign-tobe-line-"][data-testid$="-similar"]').first().waitFor({ timeout: T });
+      await page.waitForTimeout(800);
+    },
+  },
+  {
+    // Batch 탭 - 글자까지 같은 후보(시연 묶음 11)와 애매 수, 위쪽의 Same text | Justification 갈래 단추
+    name: "assign-batch", appOnly: true, app: { width: ASSIGN_WIDTH, clip: id("assign-panel") }, user: "qa.member", mouseAt: TOP_LEFT,
+    path: assignPath(["SOP-QA-1001", "7.1"]),
+    prep: async (page, s) => {
+      await waitAssign(page, s.group("SOP-QA-1001", "7.1"));
+      await click(page, id("assign-tab-batch"));
+      await page.locator('[data-testid^="assign-batch-item-"]').first().waitFor({ timeout: T });
+    },
+  },
+  {
+    // 보낸 묶음의 Send 탭 - 시드가 바뀐 글로 미리 보낸 SOP-QA-1001 7.7: Sent to 카드 · 바뀌지 않음 칩 · Compare · 사유 칸 · Get suggestions
+    name: "assign-sent", appOnly: true, app: { width: ASSIGN_WIDTH, clip: id("assign-panel") }, user: "qa.member", mouseAt: TOP_LEFT,
+    path: assignPath(["SOP-QA-1001", "7.7"]),
+    prep: async (page, s) => {
+      await waitAssign(page, s.group("SOP-QA-1001", "7.7"));
+      await page.locator('[data-testid^="assign-target-"][data-testid$="-unchanged"]').first().waitFor({ timeout: T });
+    },
+  },
+  {
+    // To-be 구조 바로잡기 - 본문 문장 "0.5 M …"이 연 섹션 0.5(SOP-QA-2001)의 ⋯ 메뉴: Edit number · title… · Merge into previous section
+    name: "assign-tobe-fix", appOnly: true,
+    app: { width: ASSIGN_WIDTH, clipTo: [id("assign-tobe"), '[data-testid^="assign-tobe-menu-"]'] }, user: "qa.member", mouseAt: TOP_LEFT,
+    path: (s) => `/bundles/${s.id}/assign?doc=${s.doc("SOP-QA-2001")}`,
+    prep: async (page, s) => {
+      await page.locator(id("assign-board")).waitFor({ timeout: T });
+      const row = page.locator(id(`assign-node-${s.node("SOP-QA-2001", "0.5")}`));
+      await row.waitFor({ timeout: T });
+      await row.scrollIntoViewIfNeeded();
+      await row.locator(".tree-tx").first().hover();
+      await click(page, id(`assign-node-${s.node("SOP-QA-2001", "0.5")}-menu`));
+      await page.locator('[data-testid^="assign-tobe-menu-"]').first().waitFor({ timeout: T });
+    },
+  },
+  {
+    // Preview 탭 - 같은 글로 보낸 SOP-QA-1001 7.6: 위 As-is 원본(묶음 칠), 아래 To-be 원본(보낸 섹션 WI-QA-2101 3.1 칠)
+    name: "assign-preview", appOnly: true, app: { width: ASSIGN_WIDTH, clip: id("assign-panel") }, user: "qa.member", mouseAt: TOP_LEFT,
+    path: assignPath(["SOP-QA-1001", "7.6"]),
+    prep: async (page, s) => {
+      await waitAssign(page, s.group("SOP-QA-1001", "7.6"));
+      await click(page, id("assign-tab-preview"));
+      await page.locator(`${id("assign-original")}[data-state="ready"]`).waitFor({ timeout: ORIGINAL_T });
+      await page.locator(`${id("assign-preview-tobe-original")}[data-state="ready"]`).waitFor({ timeout: ORIGINAL_T });
+      await page.waitForTimeout(1500); // 칠한 자리로 굴러가기가 끝날 때까지
+    },
+  },
+  {
+    // 바닥 시트 Result preview(Space 탁) - 바뀐 글로 보낸 SOP-QA-1001 7.7 행이 진하고 Change summary가 빨강 취소선 · 초록
+    name: "assign-sheet", appOnly: true, app: { width: ASSIGN_WIDTH, clip: id("assign-sheet") }, user: "qa.member", mouseAt: TOP_LEFT,
+    path: assignPath(["SOP-QA-1001", "7.7"]),
+    prep: async (page, s) => {
+      await waitAssign(page, s.group("SOP-QA-1001", "7.7"));
+      await page.keyboard.press("Space");
+      await page.locator(`${id("assign-sheet-result-sheet")} tbody tr`).first().waitFor({ timeout: T });
+      await page.waitForTimeout(800); // 시트가 올라오고 고른 행으로 따라가기까지
+    },
+  },
+  {
+    // Export - 남은 일 카드(묶음 줄 · Assign →)와 Restructuring 시트 미리보기(Change summary 색 · 흐린 같은 칸)
+    name: "export", appOnly: true, app: { width: 1280 }, user: "qa.member", mouseAt: TOP_LEFT,
+    path: (s) => `/bundles/${s.id}/export`,
+    prep: async (page) => {
+      await page.locator(id("export-remaining")).waitFor({ timeout: T });
+      await page.locator(`${id("export-panel-restructuring")} tbody tr`).first().waitFor({ timeout: T });
+    },
+  },
+  { name: "admin-roles", app: {}, user: "dev.admin", path: "/admin?tab=access&sub=roles", marks: [id("admin-tab-access"), id("access-sub-roles")] },
   { name: "admin-batch", user: "dev.admin", path: "/admin?tab=batch", sampleBatch: true, marks: [id("admin-tab-batch"), id("batch-table")] },
   { name: "admin-ai", user: "dev.admin", path: "/admin?tab=ai", marks: [id("admin-tab-ai"), id("ai-ping"), id("ai-usage-table")] },
 ];
@@ -86,8 +269,9 @@ async function measureMarks(page, selectors, name) {
 }
 
 // 앱 안 설명서 그림 한 장 - 요소 하나(clip), 여러 요소를 감싼 상자(clipTo), 화면 위쪽(height), 아니면 화면 전체
-async function shootForApp(page, scene) {
-  const { name = scene.name, clip, clipTo, height } = scene.app;
+async function shootForApp(page, scene, showcase) {
+  const { name = scene.name, clip, height } = scene.app;
+  const clipTo = typeof scene.app.clipTo === "function" ? scene.app.clipTo(showcase) : scene.app.clipTo;
   const path = resolve(OUT_DIR, `${name}.png`);
   const view = page.viewportSize();
   if (clip) {
@@ -132,19 +316,23 @@ for (const scene of SCENES) {
   const errors = [];
   page.on("pageerror", (err) => errors.push(String(err)));
   try {
-    await page.goto(BASE + scene.path, { waitUntil: "networkidle" });
+    const needsShowcase = typeof scene.path === "function" || typeof scene.app?.clipTo === "function";
+    const showcase = needsShowcase ? await loadShowcase() : null;
+    const path = typeof scene.path === "function" ? scene.path(showcase) : scene.path;
+    await page.goto(BASE + path, { waitUntil: "networkidle" });
     // Next dev 표시(N)는 시스템 설명서 그림에도 찍히면 안 된다
     await page.addStyleTag({ content: APP_MANUAL ? APP_HIDE_CSS : "nextjs-portal { display: none !important; }" });
     await page.waitForTimeout(600);
     if (scene.prep) {
-      await scene.prep(page);
+      await scene.prep(page, showcase);
       await page.waitForTimeout(600);
     }
     // 마우스가 남긴 호버 표시가 그림에 찍히지 않게 구석으로 치운다
-    if (!scene.keepMouse) await page.mouse.move(viewport.width - 2, viewport.height - 2);
+    if (scene.mouseAt) await page.mouse.move(...scene.mouseAt);
+    else if (!scene.keepMouse) await page.mouse.move(viewport.width - 2, viewport.height - 2);
     await page.waitForTimeout(200);
     if (APP_MANUAL) {
-      await shootForApp(page, scene);
+      await shootForApp(page, scene, showcase);
       console.log(`ok ${scene.app.name ?? scene.name}${errors.length ? ` errors: ${errors.join(" | ")}` : ""}`);
       for (const undo of cleanup.splice(0)) await undo();
       await context.close();
