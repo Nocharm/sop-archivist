@@ -1,7 +1,7 @@
 """SOP 섹션 매핑 ORM 모델 — 묶음 · 구성원 · 쓰기 기록(0001), 문서 · 원본 · 추출 · 블록 · 표 · 그림(0002), As-is 줄 · 번호 묶음 ·
 표 읽기(0003), To-be 마디 · 줄(0004), 매핑 · 사유 목록(0005), 공장 · 기기 값(0006), 템플릿 · 문서 템플릿 점수(0007),
 아이콘 사전 · 묶음 아이콘 이름(0008), As-is 손질 기록 · 사람이 정한 묶음 열쇠(0009), AI 작업 · 제안 · 매핑 예시(0010),
-정답표 가져오기 기록 · 추천 점검 숫자 · 씨앗 줄 글자(0011).
+정답표 가져오기 기록 · 추천 점검 숫자 · 씨앗 줄 글자(0011), To-be 구조 고침 기록 · 숨긴 마디(0013).
 
 모델을 바꾸면 Alembic 리비전이 필요하다. As-is 줄 · To-be 마디 · 매핑 등은 모듈마다 자기 리비전으로 더한다(제품 명세 §5.2).
 """
@@ -61,6 +61,7 @@ from app.sop.constants import (
     SEED_LINE_LABEL_MAX,
     TABLE_READ_AS,
     TEMPLATE_KINDS,
+    TOBE_EDIT_OPS,
     TOBE_LEVELS,
     TOBE_LINE_KINDS,
     UNCHANGED_OVERRIDES,
@@ -391,9 +392,11 @@ class AsisEdit(Base):
 
 
 class TobeNode(Base):
-    """To-be 문서 나무의 마디 — 문서가 Ready가 되는 트랜잭션에서 한 번 만들고 고치지 않는다(tobe_tree.build_tobe_tree).
+    """To-be 문서 나무의 마디 — 문서가 Ready가 되는 트랜잭션에서 만들고(tobe_tree.build_tobe_tree), 그 뒤로는 구조 고침
+    `tobe_edit.py`만 고친다(2026-12-06 명세 — 경계 · 새 섹션 · 합치기 · 번호 제목).
 
     국문 · 영문 두 세트에서 경로가 같으면 한 마디다 — 제목은 언어 칸에 따로, 줄은 tobe_lines에 언어와 함께.
+    앞 섹션에 합친 마디는 지우지 않고 retired_edit_id로 숨긴다 — 읽는 곳은 `tobe_live.select_live_nodes` 하나를 거친다.
     """
 
     __tablename__ = "tobe_nodes"
@@ -417,6 +420,10 @@ class TobeNode(Base):
     order_index: Mapped[int] = mapped_column(Integer)  # 문서 안 나무 차례(윗마디 다음에 아랫마디)
     # 1단계 배정의 기본 깊이인가 — WI는 단계 · 단계 없는 Chapter · 부분, SOP는 조항 전부와 부분. 줄의 섹션은 find_section_node
     is_section: Mapped[bool] = mapped_column(Boolean)
+    # 이 마디를 앞 섹션에 합쳐 숨긴 고침(tobe_edits.id) — NULL이면 보이는 마디. 행을 지우지 않는 까닭: 매핑 FK가 CASCADE라 지우면
+    # 매핑이 함께 사라지고, 되돌리기가 같은 id를 되살려야 한다. FK를 두지 않는다 — sqlite에서 FK 열을 더하면 표를 다시 짓는데(batch),
+    # 그때 이 표를 가리키는 줄 · 매핑이 CASCADE로 지워질 수 있다. 되돌리기가 먼저 NULL로 돌린 뒤 그 고침 행을 지운다
+    retired_edit_id: Mapped[int | None] = mapped_column(Integer, default=None)
 
 
 class TobeLine(Base):
@@ -438,6 +445,27 @@ class TobeLine(Base):
     block_seq: Mapped[int] = mapped_column(Integer)  # 이 줄이 나온 추출 블록
     # 이 줄에 든 그림 [{at, md5}] — at은 text 안 자리(그림 줄은 0). 아이콘 판정 · 이름은 N06이 한다(N3-R2와 같은 꼴)
     icon_tokens: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class TobeEdit(Base):
+    """To-be 구조 고침 기록 한 줄 — 문서마다 쌓이고, 되돌리기는 마지막 줄을 거꾸로 적용한 뒤 그 줄을 지운다(tobe_edit.undo_edit).
+
+    payload에는 줄 · 마디 id와 바꾸기 전 값, 옮긴 매핑 행만 담는다(원문 글은 담지 않는다). 문서의 마지막 id가 그 문서 쓰기의
+    base_edit_id다 — sqlite가 지운 id를 다시 쓰지 않게 한다(postgres처럼, 새 마디 경로 `edit:<id>`도 겹치지 않게).
+    """
+
+    __tablename__ = "tobe_edits"
+    __table_args__ = (
+        CheckConstraint(_build_in_check("op", TOBE_EDIT_OPS), name="op"),
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    actor: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    op: Mapped[str] = mapped_column(String(20))
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
 # --- 매핑 · 사유 목록 (0005) ---

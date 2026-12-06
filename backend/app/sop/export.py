@@ -44,6 +44,7 @@ from app.sop.export_rows import (
 from app.sop.mapping_rules import STATE_PARTIAL, STATE_UNASSIGNED
 from app.sop.template_rules import is_old_format
 from app.sop.models import AsisGroup, AsisLine, Bundle, Document, Mapping, TobeNode
+from app.sop.tobe_live import select_live_nodes
 from app.sop import sheet_model
 from app.sop.sheet_model import RowMeta, Sheet, SheetBand, WorkbookModel, limit_window
 from app.sop.unchanged import judge_rows
@@ -106,7 +107,9 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
     nodes: dict[int, SnapNode] = {}
     if tobe_ids:
         for node in await session.execute(
-            select(TobeNode.id, TobeNode.document_id, TobeNode.parent_id, TobeNode.level, TobeNode.label, TobeNode.number_parts)
+            select_live_nodes(
+                TobeNode.id, TobeNode.document_id, TobeNode.parent_id, TobeNode.level, TobeNode.label, TobeNode.number_parts,
+            )
             .where(TobeNode.document_id.in_(tobe_ids))
         ):
             nodes[node.id] = SnapNode(

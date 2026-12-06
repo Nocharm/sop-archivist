@@ -21,7 +21,7 @@ from app.sop.extract.docx_reader import WARNING_TRACKED_CHANGES_ACCEPTED
 from app.sop.ingest import find_output_language_warning, read_kind_from_file_name
 from app.sop.mappings import count_document_mappings, delete_document_mappings
 from app.sop.membership import lock_bundle
-from app.sop.models import Document, TobeNode
+from app.sop.models import Document, TobeEdit, TobeNode
 from app.sop.templates import rescore_document
 
 
@@ -38,6 +38,8 @@ async def _move_to_asis(session: AsyncSession, ctx: DocumentContext) -> int:
     mappings = await count_document_mappings(session, document)
     await delete_document_mappings(session, document)
     await session.execute(delete(TobeNode).where(TobeNode.document_id == document.id))  # 줄은 마디를 따라 지워진다
+    # 구조 고침 기록은 지운 마디를 가리킨다 — 남기면 문서의 마지막 고침 id · 되돌리기가 없는 마디를 찾는다
+    await session.execute(delete(TobeEdit).where(TobeEdit.document_id == document.id))
     blocks, tables, md5s = await load_asis_sources(session, document.id)
     build = await asyncio.to_thread(build_asis_lines, blocks, tables, document.lang_layout or "", md5s)
     await write_asis_build(session, document.id, build, bundle.output_lang)

@@ -53,6 +53,7 @@ from app.sop.models import (
     TobeNode,
 )
 from app.sop.segment import NEUTRAL
+from app.sop.tobe_live import select_live_nodes
 from app.sop.tobe_tree import format_node_label
 
 logger = logging.getLogger(__name__)
@@ -128,7 +129,7 @@ async def _collect_occurrences(session: AsyncSession, bundle_id: int, output_lan
         nodes = {
             row.id: row
             for row in await session.execute(
-                select(
+                select_live_nodes(
                     TobeNode.id, TobeNode.document_id, TobeNode.parent_id, TobeNode.path, TobeNode.level, TobeNode.label,
                     TobeNode.number_parts,
                 ).where(TobeNode.document_id.in_(tobe_ids))
