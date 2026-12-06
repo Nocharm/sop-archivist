@@ -1,17 +1,20 @@
-"""To-be 구조 고침의 판정(2026-12-06 명세) — 줄이 섹션 경계에 닿았나(`find_line_edges`), 합칠 앞 섹션(`find_previous_section`).
+"""To-be 구조 고침의 판정(2026-12-06 명세) — 줄이 섹션 경계에 닿았나(`find_line_edges`), 보내면 섹션이 비나(`leaves_section_empty`),
+합칠 앞 섹션(`find_previous_section`).
 순수 계산이다(DB 없음). `/tobe` 읽기(can_demote · edge)와 고침 검사(tobe_edit)가 이 함수들을 같이 쓴다 — 화면은 사본을 두지 않는다(G15).
 
 받는 마디는 보이는 마디만이다(숨긴 마디는 tobe_live가 거른다). 줄의 섹션은 `tobe_tree.find_section_node` 하나로 정한다. 경계는 언어마다
 따로 본다 — 두 언어 세트는 문서의 다른 자리(국문 반쪽 · 영문 반쪽)에 놓여, 한 언어의 줄 차례에서만 앞뒤 줄이 이웃이다.
 """
 
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import Literal, Protocol, TypeVar
 
 from app.sop.tobe_tree import find_section_node
 
-Edge = Literal["first", "last", "both"]
-EDGE_FIRST, EDGE_LAST, EDGE_BOTH = "first", "last", "both"
+Edge = Literal["first", "last"]
+EDGE_FIRST, EDGE_LAST = "first", "last"
+MIN_KEPT_LINES = 1  # 경계 옮기기 뒤 섹션이 언어마다 남겨야 하는 줄 수 — 0이면 매핑이 걸린 채 빈 섹션이 생긴다(합치기는 demote로)
 
 
 class StructNode(Protocol):
@@ -72,28 +75,33 @@ def list_lang_runs(lines: Iterable[LineT]) -> dict[str, list[LineT]]:
     return runs
 
 
+def leaves_section_empty(n_section_lines: int, n_moving: int) -> bool:
+    """그 언어에서 섹션의 줄 n_section_lines개 가운데 n_moving개를 다른 섹션으로 보내면 섹션이 비는가(MIN_KEPT_LINES보다 적게 남는가)."""
+    return n_section_lines - n_moving < MIN_KEPT_LINES
+
+
 def find_line_edges(nodes: Mapping[int, NodeT], lines: Iterable[LineT]) -> dict[int, Edge]:
-    """경계에 닿은 줄 → first(앞 섹션으로 보낼 수 있다) · last(뒤 섹션으로) · both(한 줄뿐인 섹션). 닿지 않은 줄은 빠진다.
+    """경계에 닿은 줄 → first(앞 섹션으로 보낼 수 있다) · last(뒤 섹션으로). 닿지 않은 줄은 빠진다.
 
     같은 언어 줄 차례에서 바로 앞(뒤) 줄의 섹션이 이 줄의 섹션과 다르면 경계다. 섹션이 없는 줄(단계가 있는 Chapter의 Key Point)은
-    옮기지 않고, 그런 줄 쪽으로도 옮기지 않는다 — 고침은 섹션 사이의 경계만 바꾼다.
+    옮기지 않고, 그런 줄 쪽으로도 옮기지 않는다 — 고침은 섹션 사이의 경계만 바꾼다. 그 언어에서 섹션의 마지막 남은 줄도 빠진다
+    (leaves_section_empty — 섹션이 빈다). 그래서 한 줄이 앞뒤 경계에 함께 닿는 일은 없다(그런 줄은 언어에서 섹션의 하나뿐인 줄이다).
     """
     section_of = map_node_sections(nodes)
     edges: dict[int, Edge] = {}
     for run in list_lang_runs(line for line in lines if line.node_id in section_of).values():
         sections = [section_of[line.node_id] for line in run]
+        counts = Counter(sections)
         for index, line in enumerate(run):
             own = sections[index]
-            if own is None:
+            if own is None or leaves_section_empty(counts[own], 1):
                 continue
             before = sections[index - 1] if index > 0 else None
             after = sections[index + 1] if index + 1 < len(run) else None
-            is_first = before is not None and before != own
-            is_last = after is not None and after != own
-            if is_first and is_last:
-                edges[line.id] = EDGE_BOTH
-            elif is_first or is_last:
-                edges[line.id] = EDGE_FIRST if is_first else EDGE_LAST
+            if before is not None and before != own:
+                edges[line.id] = EDGE_FIRST
+            elif after is not None and after != own:
+                edges[line.id] = EDGE_LAST
     return edges
 
 

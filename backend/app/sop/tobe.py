@@ -86,8 +86,9 @@ class TobeLineOut(BaseModel):
     kind: str
     text: str
     icon_tokens: list[dict[str, object]]  # [{at, md5, name}] — name은 묶음 > 사전 이름(출력 언어), 없으면 null(N6-R7)
-    # 섹션 경계에 닿았나(tobe_structure.find_line_edges) — first는 앞 섹션으로, last는 뒤 섹션으로, both는 둘 다 보낼 수 있다
-    edge: Literal["first", "last", "both"] | None = None
+    # 섹션 경계에 닿았나(tobe_structure.find_line_edges) — first는 앞 섹션으로, last는 뒤 섹션으로 보낼 수 있다. 그 언어에서 섹션의
+    # 마지막 남은 줄은 null(보내면 섹션이 빈다)
+    edge: Literal["first", "last"] | None = None
 
 
 class TobeLinesOut(BaseModel):

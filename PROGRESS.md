@@ -311,16 +311,10 @@
 
 - 로컬에서 써 본 사용자 요청: 문단 수준 검색이 칠이 없어 안 되는 것처럼 보임 — haystack은 문단 글까지인데 칠은 머리만이었다. findGroupLineHits(판정) · planShownLines(그릴 줄) 한 곳씩, 열림 상태는 건드리지 않음. To-be 문단 검색은 설계(결정 페이지)로.
 
-@@<<<<<<< /var/folders/yt/cqttp1sn2pd3z0xng52k34cr0000gn/T/tmpujreyycm/2@@
-
 ## 2026-12-06 — To-be 구조 고침 스텝 1 서버 (feat/tobe-edit-1-server)
 
 - 잘못 읽힌 To-be 섹션 경계 · 머리를 다시 올리지 않고 고친다(명세 2026-12-06 §1~§4, 사용자 결정 2026-12-06) — `POST /tobe/edits`(move_lines · promote · demote · relabel) · `/tobe/undo`, 0013(`tobe_edits` · `tobe_nodes.retired_edit_id`, 더하기만). 줄 `order_index`는 바꾸지 않고, 합친 섹션은 숨기며 매핑은 앞 섹션으로 confirm(Q1).
 - 숨긴 마디를 모든 독자가 빼도록 `tobe_live.select_live_nodes` 한 곳 + `test_invariants` 소스 검사, 경계 · 앞 섹션 판정은 `tobe_structure` 하나(`/tobe` `can_demote` · `/lines` `edge`). 추천 색인 해시에 마지막 고침 id. 화면은 스텝 2.
-
-@@||||||| /var/folders/yt/cqttp1sn2pd3z0xng52k34cr0000gn/T/tmpujreyycm/1@@
-
-@@=======@@
 
 ## 2026-12-06 — Batch 탭: 글자까지 같은 섹션 하나인 묶음을 한꺼번에
 
@@ -331,4 +325,6 @@
 
 - 사용자 요청 "완전히 같은 문단구조는 일괄로 + 가벼운 결과보고 대시보드를 우측에" → 확인 "섹션 단위, 글자까지 같은 것", "오른쪽 새 탭". 판정 exact_match.py 하나(머리 줄 빼고 normalize_identity, 섹션 하나일 때만), 보내기는 새 경로 POST /exact-matches/send(묶음 잠금 · 다시 판정 · 한 revision — 기존 저장은 10건씩 나뉘어 되돌리기가 여러 번이라).
 
-@@>>>>>>> /var/folders/yt/cqttp1sn2pd3z0xng52k34cr0000gn/T/tmpujreyycm/3@@
+## 2026-12-06 — To-be 구조 고침 서버 검토 지적 (feat/tobe-edit-1b-fixes)
+
+- 숨긴(합친) 마디는 잃은 마디가 아니다 — As-is 손질 되돌리기가 합치기로 옮겨진 매핑을 조용히 지우던 것을 409 `tobe_merged`로 멈춘다. 합치기 되돌리기는 옮긴 대상의 행 전부를 고친 직후(`sources_after`)와 견준다(Deleted 저장 · 비움도 409). 추천 색인 해시는 고침 id 목록 전부(문서마다 되돌리기라 마지막 id만으론 모름). 경계 옮기기는 섹션에 언어마다 줄 하나를 남긴다(`leaves_section_empty` — `edge`도, `both`는 없어짐). 0013 downgrade는 마이그레이션 엔진에 FK가 꺼져 있어 줄 · 매핑을 지우지 않음을 시험으로 고정. 모음 합치기에서 들어온 Batch 섹션 읽기도 숨긴 마디를 거른다. PROGRESS의 남은 충돌 표시를 걷음.

@@ -411,7 +411,7 @@ interface MovedMapping {
   - **화면(B3):** 손질 · 손질 되돌리기는 대기열에 설 때 본 `last_edit_id`를 `base_edit_id`로 싣는다(앞에 선 내 손질이 받아들여지면 그 결과의 `last_edit_id`를 이어받는다). 409의 대상이 `asis_document`면 다른 사람이 그 문서를 먼저 손질한 것이라 다시 보내지 않고(같은 문서 · 같은 판으로 뒤에 선 손질도 함께 버린다), 다시 읽어 토스트 한 줄로 알린다. 그렇게 거절된 Ctrl+Z는 되돌리기 기억에서 빼지 않는다 — 새 판을 붙여 다시 보내면 사람이 보지 못한 남의 손질 위에 이 손질이 앉는다. 대상이 `bundle`뿐이면 매핑 저장처럼 다시 읽고 새 `revision`으로 이어 보낸다(판은 그대로).
 - **매핑(N16-R4):** 줄 단위 매핑은 줄을 따라간다. 열쇠가 사라지는 묶음에 묶음 단위 매핑이 있으면 `confirm` 없이는 쓰지 않고 `applied: false`와 `moved_mappings`를 낸다. 확인하면 그 매핑을 그 묶음 첫 줄이 새로 든 묶음으로 옮긴다(`moved`) — 받는 묶음에 같은 대상이 이미 있으면 버리고(`same`), 다른 매핑이 있으면 옮겨 온 내용 줄에 줄 단위 매핑으로 남기고(`lines`), 첫 줄이 어느 묶음에도 들지 않게 됐으면(잡음) 지운다(`dropped`).
   - 붙이는 두 줄의 줄 단위 매핑이 다르면 `question.kind = "join"` — `keep`을 실어 다시 보낸다. 표 안 줄의 줄 단위 매핑이 서로 다르면 `question.kind = "table"` — `confirm`하면 그 매핑을 지운다(같으면 묻지 않고 새 줄에 다시 붙인다).
-- **되돌리기:** 손질 하나가 되돌리기 한 번이다. 문서마다 쌓이고, 그 문서의 마지막 손질부터 끝없이 거슬러 간다. **내 손질만** 되돌린다 — 그 문서의 마지막 손질이 다른 사람의 것이면 409 `undo_conflict`(`reason: "other_editor"`, `edit_id`)이고 아무것도 바꾸지 않는다(그 사람이 되돌리거나 내가 다시 손질한다). 이 검사는 `base_edit_id` · `revision` 대조보다 먼저라 화면이 낡았어도 같은 사유를 받는다. 줄 · 표 · 묶음(제 id로) · 옮겨진 매핑(제 id로)을 손질 앞의 모습으로 되살리고 그 기록을 지운다. 그 손질이 남긴 매핑 행이 그사이 바뀌었거나, 되돌리면 사라질 줄 · 묶음에 그 뒤에 준 매핑이 있으면 409 `undo_conflict`(`reason: "mappings"`) — 매핑을 먼저 되돌린다. 되돌릴 손질이 없으면 422 `nothing_to_undo`. 그사이 대상 To-be 마디가 지워진(To-be 문서를 지움 · As-is로 옮김) 매핑 행은 충돌로 치지 않고 되살리지도 않는다 — 줄 · 표 · 묶음은 그대로 되돌린다.
+- **되돌리기:** 손질 하나가 되돌리기 한 번이다. 문서마다 쌓이고, 그 문서의 마지막 손질부터 끝없이 거슬러 간다. **내 손질만** 되돌린다 — 그 문서의 마지막 손질이 다른 사람의 것이면 409 `undo_conflict`(`reason: "other_editor"`, `edit_id`)이고 아무것도 바꾸지 않는다(그 사람이 되돌리거나 내가 다시 손질한다). 이 검사는 `base_edit_id` · `revision` 대조보다 먼저라 화면이 낡았어도 같은 사유를 받는다. 줄 · 표 · 묶음(제 id로) · 옮겨진 매핑(제 id로)을 손질 앞의 모습으로 되살리고 그 기록을 지운다. 그 손질이 남긴 매핑 행이 그사이 바뀌었거나, 되돌리면 사라질 줄 · 묶음에 그 뒤에 준 매핑이 있으면 409 `undo_conflict`(`reason: "mappings"`) — 매핑을 먼저 되돌린다. 기록의 매핑이 가리키는 To-be 마디가 그사이 앞 섹션에 합쳐졌으면(숨김 — 매핑은 합치기가 앞 섹션으로 옮겼다) 409 `undo_conflict`(`reason: "tobe_merged"`, `node_ids`) — 그 To-be 구조 고침을 먼저 되돌린다. 되돌릴 손질이 없으면 422 `nothing_to_undo`. 그사이 대상 To-be 마디가 지워진(To-be 문서를 지움 · As-is로 옮김) 매핑 행은 충돌로 치지 않고 되살리지도 않는다 — 줄 · 표 · 묶음은 그대로 되돌린다.
 - 나누거나 붙일 수 없는 줄(그림 · 표 자리 · 캡션 · 잡음 줄, 행으로 읽는 표의 행 줄 `reason: "row_line"`)은 422 `line_not_editable`.
 - 기록(`asis_edits.payload`)에는 줄 id와 바꾸기 전 값, 매핑 이동만 담는다(원문 글 없음) — 되살릴 줄의 글은 범위로 블록에서 다시 읽는다.
 
@@ -515,7 +515,7 @@ interface TobeLine {
   kind: "sentence" | "cell" | "heading" | "figure" | "caption" | "key_point";
   text: string;              // 그림 줄은 ""
   icon_tokens: IconToken[];  // 이 줄에 든 그림의 글자 자리 · MD5 · 이름(§3.1). 그림 줄은 at 0인 큰 그림 하나, 아이콘은 줄이 아니라 글 줄의 토큰
-  edge: "first" | "last" | "both" | null;  // 섹션 경계에 닿았나(4.1절 경계 옮기기) — first는 앞 섹션으로, last는 뒤 섹션으로 보낼 수 있다
+  edge: "first" | "last" | null;  // 섹션 경계에 닿았나(4.1절 경계 옮기기) — first는 앞 섹션으로, last는 뒤 섹션으로 보낼 수 있다. 그 언어에서 섹션의 마지막 남은 줄은 null
 }
 ```
 
@@ -564,16 +564,16 @@ interface TobeEditOut {
 - **promote**(새 섹션 시작): 그 줄부터 섹션 끝까지가 새 섹션이다 — 같은 부모 · 같은 수준의 새 마디(경로 `<부모 경로>/edit:<고침 id>`, 화면 · Excel은 경로를 보이지 않는다), 나무 차례는 원래 섹션의 남는 아랫마디 다음. 새 섹션으로 가는 것은 머리 줄과 같은 마디 · 같은 언어의 뒤 줄들과, 머리 줄 뒤에서 시작하는 아랫마디 전부(그 아래 줄은 마디를 따라간다). 머리 줄은 `heading`이 되고 제목은 그 줄 글(앞 번호를 뗀 것). 머리 줄은 섹션 자신의 줄이거나 아랫마디 없는 바로 아래 줄 마디(WI A · B)의 줄이어야 하고(`reason: "nested"`), 섹션의 그 언어 첫 줄은 안 된다(`first_line`). 매핑은 원래 섹션(앞쪽 절반)에 남는다.
 - **demote**(앞 섹션에 합치기): 같은 부모의 바로 앞 형제가 같은 수준의 섹션일 때만(`can_demote`). 줄과 아랫마디는 앞 섹션으로 가고, 마디는 지우지 않고 숨긴다(`retired_edit_id` — `/tobe` · 추천 · Excel · 아이콘 · 매핑 저장 대상 어디에도 보이지 않는다). 합쳐지는 섹션의 매핑은 앞 섹션으로 옮기고(같은 As-is 대상이 앞 섹션에도 보내져 있으면 `same` — 앞 섹션 것만 남긴다), 옮길 매핑이 있으면 `confirm` 없이는 `applied: false` + `moved_mappings`(화면의 확인 창 "이 섹션에 보낸 묶음 n개가 앞 섹션으로 옮겨집니다").
 - **relabel**(번호 · 제목 고치기): `label`(→ `number_parts`) · `title_ko` · `title_en`. 경로는 그대로(문서 안 열쇠). 줄 마디(A · B)는 고치지 않는다. Excel Step No.는 고친 번호로 나온다. 같은 값이면 `changed: false`.
-- **되돌리기**: 문서마다 마지막 고침부터, 내 고침만(남의 것이면 409 `undo_conflict` reason `tobe_other_editor`). 합치기를 되돌리면 숨긴 마디 · 줄 · 아랫마디와 옮긴 매핑이 그 앞 모습으로 — 옮긴 매핑이 그사이 바뀌었으면 409 `undo_conflict` reason `tobe_mappings`. 새 섹션을 되돌리면 그 마디를 지운다 — 그 섹션에 그 뒤 보낸 매핑이 있으면 원래 섹션으로 옮기므로 `confirm` 없이는 `applied: false`. 매핑의 Ctrl+Z(5절 되돌리기)와는 따로다.
-- 추천 색인은 묶음의 마지막 고침 id까지 해시에 넣어 고치거나 되돌리면 다시 짓는다(7절). "바뀌지 않음" · 추천 · AI 순위는 읽을 때 계산하므로 고친 구조를 그대로 따른다. To-be 문서를 As-is로 옮기면(`side-answer` move) 그 문서의 고침 기록도 지운다.
+- **되돌리기**: 문서마다 마지막 고침부터, 내 고침만(남의 것이면 409 `undo_conflict` reason `tobe_other_editor`). 합치기를 되돌리면 숨긴 마디 · 줄 · 아랫마디와 옮긴 매핑이 그 앞 모습으로 — 옮긴 매핑의 As-is 대상마다 지금 행이 고친 직후와 다르면(옮긴 행을 바꿈 · 앞 섹션에도 있어 지운 행의 대상을 Deleted로 저장하거나 비움) 409 `undo_conflict` reason `tobe_mappings`. 새 섹션을 되돌리면 그 마디를 지운다 — 그 섹션에 그 뒤 보낸 매핑이 있으면 원래 섹션으로 옮기므로 `confirm` 없이는 `applied: false`. 매핑의 Ctrl+Z(5절 되돌리기)와는 따로다.
+- 추천 색인은 그 묶음 To-be 문서들의 고침 id 목록 전부를 해시에 넣어 고치거나 되돌리면 다시 짓는다(7절). "바뀌지 않음" · 추천 · AI 순위는 읽을 때 계산하므로 고친 구조를 그대로 따른다. To-be 문서를 As-is로 옮기면(`side-answer` move) 그 문서의 고침 기록도 지운다.
 
 | 상태 | `code` | 언제 | 문맥 |
 |---|---|---|---|
 | 404 | `document_not_found` | 이 묶음의 읽은 To-be 문서가 아님 | — |
 | 404 | `tobe_line_not_found` · `tobe_node_not_found` | 그 문서의 줄 · 보이는 마디가 아님 | `line_ids` · `node_id` |
 | 409 | `revision_conflict` | 문서의 마지막 고침 id(entity `tobe_document`)나 묶음 revision이 다름 | `conflicts` |
-| 409 | `undo_conflict` | 남의 고침(`tobe_other_editor`) · 옮긴 매핑이 바뀜(`tobe_mappings`) | `edit_id`, `reason` |
-| 422 | `tobe_line_not_at_edge` | move_lines가 경계에 닿지 않음 | `line_ids`, `reason`: `section` · `not_contiguous` · `edge` |
+| 409 | `undo_conflict` | 남의 고침(`tobe_other_editor`) · 옮긴 매핑의 대상 행이 바뀜(`tobe_mappings`) | `edit_id`, `reason` |
+| 422 | `tobe_line_not_at_edge` | move_lines가 경계에 닿지 않음 · 보내면 섹션에 그 언어 줄이 남지 않음 | `line_ids`, `reason`: `section` · `not_contiguous` · `edge` · `empty_section` |
 | 422 | `tobe_promote_not_allowed` | promote 머리 줄이 안 됨 | `line_ids`, `reason`: `lang` · `section` · `nested` · `first_line` · `too_deep` |
 | 422 | `tobe_no_previous_section` | 합칠 같은 수준의 앞 형제 섹션이 없음 | `node_id` |
 | 422 | `tobe_label_invalid` | 번호가 그 수준 꼴이 아님 · promote에 번호가 없고 머리 줄에서도 못 읽음 · 줄 마디를 relabel | `level`, `reason`: `shape` · `missing` · `line` |

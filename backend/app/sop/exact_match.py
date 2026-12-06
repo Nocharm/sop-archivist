@@ -43,6 +43,7 @@ from app.sop.mappings import (
 from app.sop.membership import lock_bundle
 from app.sop.models import AsisGroup, AsisLine, Bundle, Document, Mapping, TobeLine, TobeNode
 from app.sop.segment import NEUTRAL, has_visible_char
+from app.sop.tobe_live import select_live_nodes
 from app.sop.tobe_tree import LEVEL_LINE, build_section_text, format_node_label
 from app.sop.unchanged_rules import WEAK_PHRASES, CompareLine, make_compare_line
 
@@ -254,7 +255,7 @@ async def _load_section_texts(session: AsyncSession, bundle_id: int, names: dict
             number_parts=tuple(row.number_parts or ()), is_section=row.is_section,
         )
         for row in await session.execute(
-            select(
+            select_live_nodes(
                 TobeNode.id, TobeNode.document_id, TobeNode.parent_id, TobeNode.level, TobeNode.label, TobeNode.path,
                 TobeNode.number_parts, TobeNode.is_section,
             )
