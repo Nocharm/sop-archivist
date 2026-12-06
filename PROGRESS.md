@@ -277,3 +277,7 @@
 ## 2026-12-06 — P24 Justification · Change summary 재구성 (모음 feat/justification)
 
 - 사용자: Change summary는 코드가 Compare 내용으로(빨강 · 초록), Justification은 사람이 쓰는 사유 · v1처럼 다시 쓰기 · 묶음 단위 · 글 자체로 이어 일괄 바꾸기(오름 · 내림 고유값 목록). 서버(계산 · replace API) → 화면 → 검토 두 번(남의 글 실림 · 성능 · 맺기 순서 · 줄바꿈 · 여러 줄 사유 등 12건) 고침. mappings.change_summary는 쓰지 않음(Alembic 없음).
+
+## 2026-12-06 — To-be 펼침 굴림 자리 (fix/tobe-reveal-center)
+
+- 사용자: 추천을 누르면 섹션이 판 끝에 겨우 걸려 아래 펼친 내용이 안 보임 → revealInTobe(추천 · 1/2/3 · ↑↓ · Batch 줄)가 머리를 판 40%에, 내용이 잘리면 끝이 보이게 올리고 판보다 길면 문서 머리 밑에(판정 `link-lines.planRevealScroll` 하나, 이미 15~45% 안이고 다 보이면 그대로). 내용 받기 · 아코디언 동안 기존 `useScrollIntoView` 안에서 다시 맞추고 사람 입력이면 멈춤.

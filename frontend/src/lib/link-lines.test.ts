@@ -23,6 +23,7 @@ import {
   readLinkTone,
   isLinkFlowing,
   planRowScroll,
+  planRevealScroll,
   stepFollow,
   FOLLOW_START,
   planTobeLinks,
@@ -435,5 +436,48 @@ describe("planRowScroll", () => {
   });
   it("centres even a visible row when asked (the ↑ · ↓ arrows)", () => {
     expect(planRowScroll({ top: 140, bottom: 168 }, view, 500, true)).toBe(500 + 154 - 400);
+  });
+});
+
+describe("planRevealScroll", () => {
+  // 판 높이 600(화면 y 100~700) - 40% 자리는 머리 위 끝이 y 340, 붙는 문서 머리 32px 밑이 y 132
+  const view = { top: 100, bottom: 700 };
+  const MAX = 10_000;
+  it("puts a short section's head a little above the middle so the opened lines sit below it", () => {
+    // 머리는 판 아래 끝에 겨우 걸리고(y 680) 내용 120px은 판 밖
+    expect(planRevealScroll({ top: 680, bottom: 708 }, 828, view, 500, MAX)).toBe(500 + 580 - 240);
+    // 판 위로 지나간 섹션도 같은 자리로
+    expect(planRevealScroll({ top: 20, bottom: 48 }, 200, view, 500, MAX)).toBe(500 - 80 - 240);
+  });
+  it("lifts the head when 40% would cut the end of the lines", () => {
+    // 내용 450px - 머리를 y 340에 두면 끝(790)이 잘린다 → 끝이 바닥 8px 위(692)에 오게 머리를 y 242에
+    expect(planRevealScroll({ top: 900, bottom: 928 }, 1350, view, 0, MAX)).toBe(900 - 100 - 142);
+  });
+  it("puts a section longer than the pane just under the sticky document head", () => {
+    expect(planRevealScroll({ top: 900, bottom: 928 }, 2000, view, 0, MAX)).toBe(900 - 100 - 32);
+    // 이미 판 안 위쪽이어도 긴 내용이면 위 여백 자리로
+    expect(planRevealScroll({ top: 300, bottom: 328 }, 1400, view, 1000, MAX)).toBe(1000 + 200 - 32);
+  });
+  it("leaves a section that is already in the upper band with its lines inside the pane", () => {
+    // 머리 y 250(판의 25%), 내용 끝 600
+    expect(planRevealScroll({ top: 250, bottom: 278 }, 600, view, 500, MAX)).toBeNull();
+    // 띠 끝(15% · 45%)도 그대로
+    expect(planRevealScroll({ top: 190, bottom: 218 }, 400, view, 500, MAX)).toBeNull();
+    expect(planRevealScroll({ top: 370, bottom: 398 }, 690, view, 500, MAX)).toBeNull();
+  });
+  it("moves a head that is visible but too high, too low, or whose lines run past the bottom", () => {
+    expect(planRevealScroll({ top: 140, bottom: 168 }, 300, view, 500, MAX)).toBe(500 + 40 - 240);
+    expect(planRevealScroll({ top: 500, bottom: 528 }, 600, view, 500, MAX)).toBe(500 + 400 - 240);
+    // 머리는 띠 안(y 300)이지만 끝(760)이 판 밖 - 끝이 보이게 올린다
+    expect(planRevealScroll({ top: 300, bottom: 328 }, 760, view, 500, MAX)).toBe(500 + 200 - (600 - 8 - 460));
+  });
+  it("stops at the end of the tree for a section near the bottom, and does nothing when it cannot move", () => {
+    expect(planRevealScroll({ top: 680, bottom: 708 }, 760, view, 900, 1000)).toBe(1000);
+    expect(planRevealScroll({ top: 600, bottom: 628 }, 690, view, 1000, 1000)).toBeNull();
+    // 맨 위의 섹션은 0보다 위로 굴리지 않는다
+    expect(planRevealScroll({ top: 110, bottom: 138 }, 200, view, 0, MAX)).toBeNull();
+  });
+  it("uses the head row alone when no lines are open", () => {
+    expect(planRevealScroll({ top: 680, bottom: 708 }, 0, view, 0, MAX)).toBe(580 - 240);
   });
 });
