@@ -48,6 +48,8 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Downgrade schema."""
+    # sqlite rebuilds tobe_nodes here, yet no cascade into tobe_lines/mappings: alembic/env.py runs on its own engine without the
+    # app's PRAGMA foreign_keys=ON listener, so FKs are off (test_tobe_edit_downgrade_keeps_nodes_lines_and_mappings)
     with op.batch_alter_table('tobe_nodes', schema=None) as batch_op:
         batch_op.drop_column('retired_edit_id')
 

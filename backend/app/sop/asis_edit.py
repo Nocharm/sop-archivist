@@ -51,12 +51,11 @@ from app.sop.models import (
     Document,
     Extraction,
     Mapping,
-    TobeNode,
 )
 from app.sop.numbering import NUMBER_PAIR, build_number_columns
 from app.sop.schemas import NO_NUL
 from app.sop.segment import build_unit_text, detect_language
-from app.sop.tobe_live import select_live_nodes
+from app.sop.tobe_live import split_unlisted_nodes
 
 READY_STATUS = "ready"
 EVENT_EDIT = "asis.edit"
@@ -1071,14 +1070,17 @@ async def _count_stray_mappings(
     return await session.scalar(query) or 0
 
 
-async def _find_lost_nodes(session: AsyncSession, snapshots: Sequence[dict[str, Any]]) -> set[int]:
+async def _find_lost_nodes(session: AsyncSession, edit_id: int, snapshots: Sequence[dict[str, Any]]) -> set[int]:
     """기록의 매핑 행이 가리키던 To-be 마디 가운데 지금은 없는 것 — 손질 뒤에 To-be 문서를 지웠거나 As-is로 옮겼다. 그 행은 마디와
-    함께 사라졌고(FK CASCADE) 되살릴 수도 없다(mappings.undo_mappings의 잃은 참조 판정과 같은 까닭)."""
+    함께 사라졌고(FK CASCADE) 되살릴 수도 없다(mappings.undo_mappings의 잃은 참조 판정과 같은 까닭).
+
+    앞 섹션에 합쳐 숨긴 마디는 잃은 것이 아니다 — 그 마디의 매핑은 합치기가 앞 섹션으로 옮겨 두었다. 기록 대상(숨긴 마디)과 지금
+    대상(앞 섹션)이 달라 매핑 되돌리기처럼 409 undo_conflict(reason tobe_merged)로 멈춘다 — 합치기를 먼저 되돌리면 된다."""
     node_ids = {snapshot["target_node_id"] for snapshot in snapshots if snapshot["target_node_id"] is not None}
-    if not node_ids:
-        return set()
-    alive = set(await session.scalars(select_live_nodes(TobeNode.id).where(TobeNode.id.in_(node_ids))))
-    return node_ids - alive
+    gone, merged = await split_unlisted_nodes(session, node_ids)
+    if merged:
+        raise_rule(409, "undo_conflict", edit_id=edit_id, reason="tobe_merged", node_ids=sorted(merged)[:10])
+    return gone
 
 
 async def undo_edit(
@@ -1089,7 +1091,8 @@ async def undo_edit(
 
     그 손질이 남긴 매핑 행이 그사이 바뀌었거나, 되돌리면 사라질 줄 · 묶음에 그 뒤에 준 매핑이 있으면 409 undo_conflict — 매핑을
     먼저 되돌리거나 걷은 뒤에 되돌린다. 되돌릴 손질이 없으면 422 nothing_to_undo. 그사이 대상 To-be 마디가 지워진 매핑은 충돌로
-    치지 않고 되살리지도 않는다 — 줄 · 표 · 묶음은 그대로 되돌린다(마디 하나가 사라졌다고 그 문서의 되돌리기가 막히지 않게).
+    치지 않고 되살리지도 않는다 — 줄 · 표 · 묶음은 그대로 되돌린다(마디 하나가 사라졌다고 그 문서의 되돌리기가 막히지 않게). 대상 마디가
+    앞 섹션에 합쳐졌으면(숨김) 409 undo_conflict(reason tobe_merged) — 합치기를 먼저 되돌린다.
     """
     state = await begin_edit(
         session, bundle, revision=body.revision, document_id=body.document_id, base_edit_id=body.base_edit_id, actor=actor,
@@ -1105,7 +1108,7 @@ async def undo_edit(
     payload = edit.payload
     after: list[dict[str, Any]] = payload["mappings"]["after"]
     after_ids = [snapshot["id"] for snapshot in after]
-    lost_nodes = await _find_lost_nodes(session, [*after, *payload["mappings"]["before"]])
+    lost_nodes = await _find_lost_nodes(session, edit.id, [*after, *payload["mappings"]["before"]])
     left = {
         row.id: row
         for row in await session.scalars(

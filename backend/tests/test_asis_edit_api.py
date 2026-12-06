@@ -642,6 +642,39 @@ def test_undo_still_works_after_the_target_section_is_gone(client: TestClient, b
     assert desk.read()["last_edit_id"] is None  # 되돌리기 줄기가 막히지 않는다
 
 
+def _post_tobe(desk: Desk, action: str, **body: Any):  # noqa: ANN202 -- httpx 응답
+    """그 묶음 To-be 문서(하나)에 구조 고침(edits) · 되돌리기(undo)를 보낸다."""
+    tobe = desk.client.get(f"/api/bundles/{desk.bundle_id}/tobe", headers=OWNER).json()["documents"][0]
+    last = tobe["last_edit"]
+    payload = {"revision": desk.revision, "document_id": tobe["id"], "base_edit_id": last["id"] if last else None, **body}
+    return desk.client.post(f"/api/bundles/{desk.bundle_id}/tobe/{action}", json=payload, headers=OWNER)
+
+
+@pytest.mark.parametrize("both_mapped", [True, False])
+def test_undo_stops_while_the_target_section_is_merged_into_the_one_before(client: TestClient, both_mapped: bool) -> None:
+    # 손질이 매핑을 옮긴(moved) · 지운(same) 마디를 그 뒤 To-be 고침이 앞 섹션에 합쳤다 — 마디는 숨었을 뿐 지워지지 않았다(잃은 대상이
+    # 아니다). 옮긴 매핑은 합치기로 앞 섹션에 가 있어 손질 되돌리기는 충돌로 멈춘다(전에는 그 매핑을 조용히 지웠다). 합치기를 먼저
+    # 되돌리면 손질도 되돌아간다
+    desk = Desk(client, "E_CLAUSES", with_tobe=True)
+    group_721, group_72 = desk.group_id("7.2.1"), desk.group_id("7.2")
+    for group_id in [group_721, group_72] if both_mapped else [group_721]:
+        desk.save_mapping({"kind": "group", "id": group_id}, "ch1/1.2")
+    before = desk.mappings()
+    desk.edit("key_start", line_ids=[desk.line("7.2.1 Open")], value="", confirm=True)
+    merged = _post_tobe(desk, "edits", op="demote", node_id=desk.nodes["ch1/1.2"], confirm=True)
+    assert merged.status_code == 200, merged.text
+    assert desk.mappings() == [("group", group_72, desk.nodes["ch1/1.1"])]
+
+    refused = desk.undo()
+
+    detail = refused.json()["detail"]
+    assert (refused.status_code, detail["code"], detail["reason"]) == (409, "undo_conflict", "tobe_merged")
+    assert desk.mappings() == [("group", group_72, desk.nodes["ch1/1.1"])]
+    assert _post_tobe(desk, "undo").status_code == 200
+    assert desk.undo().status_code == 200
+    assert desk.mappings() == before
+
+
 def test_undo_of_a_join_still_works_after_the_target_section_is_gone(client: TestClient) -> None:
     desk = Desk(client, "E_SPLIT", output_lang="ko", with_tobe=True)
     start = desk.stored_lines()
