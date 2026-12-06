@@ -85,6 +85,9 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 ### P20 `fix/tobe-line-search` (사용자 요청 2026-12-06)
 - To-be 찾기도 섹션 줄 글까지(As-is P17과 같은 판정 함수), 찾는 동안에는 찾기에 걸린 섹션으로 가는 선만 긋는다(걸리지 않은 섹션 제목으로 가는 추천 선이 인식을 방해).
 
+### P21 `fix/assign-batch-focus-labels-empty` (사용자 요청 2026-12-06)
+- Batch 줄을 누르면 As-is 묶음과 그 To-be 섹션을 함께 펼쳐 보임 · 지우기→배정 풀기(Unassign) · Deleted→Deleted로 표시(Mark Deleted) · 찾기 결과 없음 빈 상태와 찾기로 숨긴 고름 빼기.
+
 ## 2. 차례
 
 ① P1(sonnet) ‖ P4(opus) ‖ P7(sonnet) → ② P3(opus) ‖ P6(opus) → ③ P2+P5(opus) → 마지막 검증(새 워크트리, FULL 스모크 + 감사 넷, 로컬 복잡 묶음 + Claude 중계로 화면 확인).
@@ -113,6 +116,7 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 | P18 | `feat/batch-exact-match` | 끝 | `bdb97d44` · v2.0.59 | pytest 1897 · ruff · vitest 1157 · lint · tsc · build OK · 스모크 assign: 331 + 실패 둘 고침(접은 칸 아이콘 8 — 새 탭, 선 톤은 흔들림, 다시 두 번 통과) · 537섹션 0.3s | 가정: 글쇠 B · 문서 거름은 As-is 기준 · 아주 짧은 글(N/A)만 있는 묶음 제외 · 줄 눌러도 탭 유지. 합성 복잡 묶음엔 후보 0(글을 바꿔 만든 자료) |
 | P19 | `feat/tobe-edit` | 끝 | `352c1b40` · v2.0.60 | pytest 1936 + 시간 시험 둘 따로 통과 · ruff · vitest 1175 · lint · tsc · build OK · 스모크 assign: 347/347 · documents: 72/72 · 복잡 묶음 메뉴 그림(라이트 · 다크) | 가정: 되돌리기는 마지막 고침이 내 것일 때만 · 합치기는 같은 부모 바로 앞 섹션만 · 새 섹션 번호는 줄 머리에서 읽고 없으면 입력 |
 | P20 | `fix/tobe-line-search` | 끝 | `c0670b07` · v2.0.61 | pytest 1942(+ 규모 시험 하나는 -n auto에서만 실패, dev에서도 같음) · ruff · vitest 1184 · lint · tsc · build OK · 스모크 assign: 358/358 | 가정: 저장된 선도 찾는 동안 숨김 · 접힌 섹션의 걸린 줄은 받아 둔 글로 그려 아이콘 · ⋯ 없음 |
+| P21 | `fix/assign-batch-focus-labels-empty` | 진행 | | | |
 
 ## 이어 가기
 
