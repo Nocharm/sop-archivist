@@ -11,7 +11,8 @@ from typing import Any
 from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop.models import TobeNode
+from app.sop.constants import TOBE_SIDE
+from app.sop.models import Document, TobeNode
 
 
 def select_live_nodes(*entities: Any) -> Select[Any]:
@@ -19,10 +20,16 @@ def select_live_nodes(*entities: Any) -> Select[Any]:
     return select(*entities).where(TobeNode.retired_edit_id.is_(None))
 
 
-async def find_retired_nodes(session: AsyncSession, node_ids: Collection[int]) -> set[int]:
-    """그 마디들 가운데 앞 섹션에 합쳐 숨긴 것 — 매핑 저장이 "없는 마디"와 "합쳐진 마디"를 다른 사유로 거절하려고 읽는다."""
+async def find_retired_nodes(session: AsyncSession, bundle_id: int, node_ids: Collection[int]) -> set[int]:
+    """이 묶음 To-be 마디들 가운데 앞 섹션에 합쳐 숨긴 것 — 매핑 저장이 "없는 마디"와 "합쳐진 마디"를 다른 사유로 거절하려고 읽는다.
+    묶음으로 거른다: 다른 묶음의 마디 id를 넣어 숨김 여부를 캐 보지 못하게(존재 여부가 새지 않게)."""
     if not node_ids:
         return set()
     return set(await session.scalars(
-        select(TobeNode.id).where(TobeNode.id.in_(list(node_ids)), TobeNode.retired_edit_id.is_not(None))
+        select(TobeNode.id)
+        .join(Document, Document.id == TobeNode.document_id)
+        .where(
+            TobeNode.id.in_(list(node_ids)), TobeNode.retired_edit_id.is_not(None),
+            Document.bundle_id == bundle_id, Document.side == TOBE_SIDE,
+        )
     ))

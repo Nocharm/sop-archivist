@@ -633,7 +633,7 @@ async def _check_target_nodes(session: AsyncSession, bundle_id: int, node_ids: C
         .where(TobeNode.id.in_(node_ids), Document.bundle_id == bundle_id, Document.side == TOBE_SIDE)
     )).all())
     missing = sorted(set(node_ids) - set(found))
-    merged = sorted(await find_retired_nodes(session, missing))
+    merged = sorted(await find_retired_nodes(session, bundle_id, missing))
     if merged:
         # 앞 섹션에 합쳐 숨긴 마디(To-be 구조 고침) — 화면이 낡은 나무를 들고 있다. 다시 읽으면 앞 섹션이 보인다
         raise_rule(422, "target_node_merged", node_ids=merged[:10])
