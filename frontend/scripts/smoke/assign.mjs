@@ -943,9 +943,12 @@ export async function run() {
       await page.goto(`${BASE}/bundles/${enBundleId}/assign?group=${tableHit.group.id}`);
       await wait(page, "assign-board");
       await page.locator(`[data-testid="assign-group-${tableHit.group.id}"][data-cursor]`).waitFor({ timeout: T });
+      // ?group=은 고르기만 하고 내용 줄은 누를 때 열린다(lines-open) - 묶음 줄을 눌러 연다
+      await clickGroup(page, tableHit.group.id);
+      await page.locator(`[data-testid="assign-group-${tableHit.group.id}-lines"]`).waitFor({ timeout: T });
       await page.locator('[data-testid="assign-tab-preview"]').click();
       await page.locator('[data-testid="assign-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
-      await page.locator(`[data-testid="assign-table-${tableHit.table.index}"][data-jump]`).click();
+      await page.locator(`[data-testid="assign-group-${tableHit.group.id}-lines"] [data-testid="assign-table-${tableHit.table.index}"][data-jump]`).click();
       const table = await waitLead("assign-original", (lead) => lead.tag === "TABLE");
       check("pressing the As-is table head row takes the As-is original to that table and it is in the pane", table?.tag === "TABLE" && table.inView === true, JSON.stringify(table));
       await takeShot("assign-jump-table.png");
@@ -954,6 +957,8 @@ export async function run() {
       await page.goto(`${BASE}/bundles/${enBundleId}/assign?group=${figureHit.group.id}`);
       await wait(page, "assign-board");
       await page.locator(`[data-testid="assign-group-${figureHit.group.id}"][data-cursor]`).waitFor({ timeout: T });
+      await clickGroup(page, figureHit.group.id);
+      await page.locator(`[data-testid="assign-group-${figureHit.group.id}-lines"]`).waitFor({ timeout: T });
       await page.locator('[data-testid="assign-tab-preview"]').click();
       await page.locator('[data-testid="assign-original"][data-state="ready"]').waitFor({ timeout: ORIGINAL_T });
       await page.locator(`[data-testid="assign-line-${figureHit.line.id}"][data-jump]`).click();
