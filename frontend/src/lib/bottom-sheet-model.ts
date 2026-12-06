@@ -162,7 +162,7 @@ export interface MatchRow {
   text: string;
   /** 서버가 푼 대상(묶음 머리 · 줄마다)을 받은 차례로, 같은 대상은 한 번 */
   targets: MatchTarget[];
-  needsSummary: boolean;
+  needsJustification: boolean;
   /** 내용 줄이 없는 묶음(그림뿐) */
   isEmpty: boolean;
   /** 보낸 곳의 To-be 문서가 지워진 까닭(D25) - 줄의 Target removed 칩과 같은 서버 값 */
@@ -200,9 +200,9 @@ function formatGroupText(entry: GroupEntry): string {
 
 /**
  * Match 탭의 행 - 그 As-is 문서의 묶음 차례로, 묶음마다 간 곳(서버가 푼 GroupState의 대상 - 묶음 머리와 줄마다의 것). 판정을 하지 않고 받은 값을 편다.
- * needsSummary는 줄의 No summary 칩과 같은 서버 값(listNoSummaryGroups)이다
+ * needsJustification는 줄의 No justification 칩과 같은 서버 값(listNoJustificationGroups)이다
  */
-export function buildMatchRows(entries: readonly GroupEntry[], documentId: number | null, groups: ReadonlyMap<number, GroupState>, index: NodeIndex, noSummary: ReadonlySet<number>): MatchRow[] {
+export function buildMatchRows(entries: readonly GroupEntry[], documentId: number | null, groups: ReadonlyMap<number, GroupState>, index: NodeIndex, noJustification: ReadonlySet<number>): MatchRow[] {
   return entries
     .filter((entry) => entry.document.id === documentId)
     .map((entry) => {
@@ -216,7 +216,7 @@ export function buildMatchRows(entries: readonly GroupEntry[], documentId: numbe
         seen.add(key);
         targets.push(describeTarget(target, index));
       }
-      return { groupId: entry.group.id, key: entry.group.key, text: formatGroupText(entry), targets, needsSummary: noSummary.has(entry.group.id), isEmpty: state?.state === "empty", removal: state?.target_removed ?? null };
+      return { groupId: entry.group.id, key: entry.group.key, text: formatGroupText(entry), targets, needsJustification: noJustification.has(entry.group.id), isEmpty: state?.state === "empty", removal: state?.target_removed ?? null };
     });
 }
 

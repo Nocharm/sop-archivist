@@ -1,4 +1,5 @@
-"""매핑 API — 묶음의 매핑 읽기 · 저장 · 되돌리기, 글자까지 같은 묶음 한꺼번에 보내기(Batch), 덧붙인 사유의 목록(고르는 목록 · 관리).
+"""매핑 API — 묶음의 매핑 읽기 · 저장 · 되돌리기, 글자까지 같은 묶음 한꺼번에 보내기(Batch), 묶음의 Justification 고유값 · 일괄 바꾸기,
+쓴 사유의 목록(고르는 목록 · 관리).
 
 매핑은 구성원(owner · editor)만 읽고 쓴다 — 아니면 있는 묶음도 404다(원문과 함께 보는 값이라 `bundle.admin`에게 열지 않는다).
 사유 목록은 전사 공용이라 로그인한 활성 계정이면 읽고, 고치고 끄는 것은 `reference.manage`다.
@@ -16,6 +17,8 @@ from app.sop.constants import EDITOR_ROLE, OWNER_ROLE
 from app.sop.exact_match import ExactMatchesOut, ExactSendIn, ExactSendOut, load_exact_matches, send_exact_matches
 from app.sop.mappings import (
     CompareOut,
+    JustificationListOut,
+    JustificationReplaceIn,
     MappingSaveIn,
     MappingsOut,
     MappingUndoIn,
@@ -25,9 +28,11 @@ from app.sop.mappings import (
     PhraseListOut,
     PhraseUpdateIn,
     list_admin_phrases,
+    list_justifications,
     list_phrases,
     load_bundle_mappings,
     load_mapping_compare,
+    replace_justification,
     save_mappings,
     undo_mappings,
     update_phrase,
@@ -97,6 +102,26 @@ async def post_exact_matches_send(
 ) -> ExactSendOut:
     """고른 Batch 후보를 한 번의 저장으로 보낸다 — 되돌리기 한 번."""
     out = await send_exact_matches(session, ctx.bundle, body, actor=ctx.login_id)
+    await session.commit()
+    return out
+
+
+@router.get("/bundles/{bundle_id}/justifications", response_model=JustificationListOut)
+async def get_bundle_justifications(
+    ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+) -> JustificationListOut:
+    """이 묶음 행들의 Justification 고유값 — 값 · 행 수 · 묶음 수(사용자 결정 2026-12-06, Batch 탭 "사유" 갈래)."""
+    return await list_justifications(session, ctx.bundle)
+
+
+@router.post("/bundles/{bundle_id}/justifications/replace", response_model=MappingWriteOut)
+async def post_bundle_justifications_replace(
+    body: JustificationReplaceIn,
+    ctx: BundleContext = Depends(_require_member),
+    session: AsyncSession = Depends(get_session),
+) -> MappingWriteOut:
+    """그 글과 똑같은 행 전부의 Justification을 새 글로(빈 글이면 지우기) — 한 번의 저장, 되돌리기 한 번."""
+    out = await replace_justification(session, ctx.bundle, body, actor=ctx.login_id)
     await session.commit()
     return out
 

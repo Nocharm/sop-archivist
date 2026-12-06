@@ -1,7 +1,7 @@
 """결과 Excel 서비스 — 묶음을 한 번 읽어(load_snapshot) 시트를 짓고(export_rows), 미리보기(남은 일 목록 + 시트마다 500행)와
 .xlsx 파일을 낸다(N11-R6 · R7 · R8). 받기는 `bundle_events`에 `export` 한 줄을 남긴다(revision은 그대로 — 묶음을 바꾸지 않는다).
 
-남은 일 목록은 항목 하나가 함수 하나다(UNRESOLVED_CHECKS) — 모듈이 들어오면 그 모듈이 제 항목 함수를 더한다(바뀐 행인데 요약 없음
+남은 일 목록은 항목 하나가 함수 하나다(UNRESOLVED_CHECKS) — 모듈이 들어오면 그 모듈이 제 항목 함수를 더한다(바뀐 행인데 사유 없음
 N10 · 이름 없는 아이콘 N06 · 묶음 차례 튐 N16 · 공장을 정하지 않은 As-is N07 · 옛 꼴로 둔 To-be N05). 어느 항목도 받기를 막지 않는다.
 원문 글은 로그에 남기지 않는다.
 """
@@ -12,7 +12,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,7 +20,7 @@ from app.clock import now
 from app.sop.asis import build_heading_text
 from app.sop.asis_groups import find_order_breaks, pick_visible_lines
 from app.sop.axis import is_plant_undecided, load_axis_names
-from app.sop.constants import ASIS_SIDE, SOURCE_GROUP, SOURCE_LINE, TOBE_SIDE
+from app.sop.constants import ASIS_SIDE, SOURCE_GROUP, SOURCE_LINE, TARGET_NODE, TOBE_SIDE
 from app.sop.events import record_event
 from app.sop.excel_export import build_export_file_name, build_workbook
 from app.sop.icon_dictionary import count_unnamed_icons, load_icon_names
@@ -37,8 +37,8 @@ from app.sop.export_rows import (
     build_info_sheet,
     build_restructuring_rows,
     build_restructuring_sheet,
-    count_changed_rows,
     count_export,
+    list_row_sources,
     resolve_groups,
 )
 from app.sop.mapping_rules import STATE_PARTIAL, STATE_UNASSIGNED
@@ -46,8 +46,8 @@ from app.sop.template_rules import is_old_format
 from app.sop.models import AsisGroup, AsisLine, Bundle, Document, Mapping, TobeNode
 from app.sop.tobe_live import select_live_nodes
 from app.sop import sheet_model
-from app.sop.sheet_model import RowMeta, Sheet, SheetBand, WorkbookModel, limit_window
-from app.sop.unchanged import judge_rows
+from app.sop.sheet_model import ChangeSegment, RowMeta, Sheet, SheetBand, WorkbookModel, limit_window
+from app.sop.unchanged import judge_with_inputs, load_compare_inputs
 
 logger = logging.getLogger(__name__)
 
@@ -117,13 +117,15 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
                 number_parts=tuple(node.number_parts or ()),
             )
     rows = list(await session.scalars(select(Mapping).where(Mapping.bundle_id == bundle.id).order_by(Mapping.id)))
-    states = await judge_rows(session, bundle.id, bundle.output_lang, rows, rows)  # 바뀌지 않음(N10-R8)
+    # 바뀌지 않음(N10-R8)과 Change summary가 같은 견줄 재료를 쓴다 — 대상 마디마다 To-be 줄을 한 번 읽는다
+    inputs = await load_compare_inputs(session, bundle.id, bundle.output_lang, rows, rows)
+    states = judge_with_inputs(inputs, rows)
+    target_nodes = {row.target_node_id for row in rows if row.target_kind == TARGET_NODE and row.target_node_id is not None}
     icon_names = await load_icon_names(session, bundle.id, bundle.output_lang)  # Simple Description의 `[이름]`(N06)
     mappings = tuple(
         SnapMapping(
             id=row.id, source_kind=row.source_kind, source_id=row.source_id, target_kind=row.target_kind,
             target_node_id=row.target_node_id, position=row.position, justification_extra=row.justification_extra,
-            change_summary=row.change_summary,
             unchanged_state=state.effective if (state := states.get(row.id)) is not None else None,
         )
         for row in rows
@@ -149,6 +151,7 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
         ),
         nodes=nodes, mappings=mappings, icon_names=icon_names,
         unnamed_icons=await count_unnamed_icons(session, bundle, icon_names),
+        tobe_lines={node_id: tuple(inputs.list_tobe_lines(node_id)) for node_id in target_nodes},
     )
 
 
@@ -176,7 +179,7 @@ class UnresolvedItem(BaseModel):
     count: int
     href: str | None  # 그 자리로 가는 앱 안 주소(Go), 갈 곳이 없으면 None
     notice: bool = False
-    groups: list[UnresolvedGroup] = []  # 묶음 단위 항목만(미배정 · 일부 · 번호 튐 · 요약 없음) — 앞 MAX_UNRESOLVED_GROUPS개, Excel 차례
+    groups: list[UnresolvedGroup] = []  # 묶음 단위 항목만(미배정 · 일부 · 번호 튐 · 사유 없음) — 앞 MAX_UNRESOLVED_GROUPS개, Excel 차례
     groups_truncated: bool = False  # 묶음이 더 있는데 상한에서 잘랐다 — 화면은 이 값만 보고 "나머지는 Assign에서"를 알린다
 
 
@@ -272,47 +275,21 @@ def check_undecided_plants(ctx: UnresolvedContext) -> UnresolvedItem:
     return UnresolvedItem(key="undecidedPlants", count=count, href=_documents_href(ctx))
 
 
-def _find_source_group(ctx: UnresolvedContext, source_kind: str, source_id: int) -> int | None:
-    """매핑 행의 As-is 대상이 든 번호 묶음 — 묶음은 그 묶음, 줄은 그 줄의 묶음."""
-    for item in ctx.resolved:
-        if (
-            (source_kind == SOURCE_GROUP and item.group.id == source_id)
-            or (source_kind == SOURCE_LINE and any(line.id == source_id for line in item.group.lines))
-        ):
-            return item.group.id
-    return None
-
-
-def _list_summary_groups(ctx: UnresolvedContext) -> list[int]:
-    """요약 없는 바뀐 행이 묶음 · 줄 자신에게 있는 묶음 id — 배정 화면에서 요약을 쓸 수 있는 것만(문서째 행은 수에만 든다)."""
-    line_group = {line.id: item.group.id for item in ctx.resolved for line in item.group.lines}
-    found = []
-    for row in ctx.snapshot.mappings:
-        if row.unchanged_state != "changed" or row.change_summary.strip():
-            continue
-        if row.source_kind == SOURCE_GROUP:
-            found.append(row.source_id)
-        elif row.source_kind == SOURCE_LINE and row.source_id in line_group:
-            found.append(line_group[row.source_id])
-    return found
-
-
-def check_changed_without_summary(ctx: UnresolvedContext) -> UnresolvedItem:
-    """바뀐 행인데 Change summary가 없는 매핑 행(N10) — Excel에는 `Revised` · `수정`이 나간다. 막지 않는다. 수는 모든 행(문서째 행도 Excel에
-    나간다), Go는 배정 화면에서 고칠 수 있는 첫 행 — 묶음 · 줄 자신의 행 — 의 묶음이다(문서째 행은 묶음을 골라도 물려받은 칩만 보여 고칠 칸이
-    없다). 그런 행이 없으면 Go가 없다."""
-    count = count_changed_rows(ctx.snapshot.mappings)[1]
-    first = next(
-        (
-            row for row in ctx.snapshot.mappings
-            if row.unchanged_state == "changed" and not row.change_summary.strip() and row.source_kind in (SOURCE_GROUP, SOURCE_LINE)
-        ),
-        None,
-    )
-    group_id = _find_source_group(ctx, first.source_kind, first.source_id) if first is not None else None
-    href = f"/bundles/{ctx.bundle_id}/assign?group={group_id}" if group_id is not None else None
-    groups, is_truncated = _describe_groups(ctx, _list_summary_groups(ctx))
-    return UnresolvedItem(key="changedNoSummary", count=count, href=href, groups=groups, groups_truncated=is_truncated)
+def check_changed_without_justification(ctx: UnresolvedContext) -> UnresolvedItem:
+    """바뀐 행인데 Justification 칸이 빈 자료 행(N10, 사용자 결정 2026-12-06 — 판정 `export_rows.RowSource.lacks_justification`, 칸과 같은
+    기준: 그 행을 덮는 매핑 행들의 사유를 모은 글이 비었나). 막지 않는다. 수는 Excel 행 전부(문서째 행만 덮는 행도 나간다), 묶음 줄 · Go는
+    배정 화면에서 사유를 쓸 수 있는 행 — 묶음 · 줄 자신의 매핑 행이 덮는 행 — 의 묶음이다(문서째 행만 덮으면 묶음을 골라도 물려받은 칩만
+    보여 고칠 칸이 없다). 그런 행이 없으면 Go가 없다."""
+    missing = [source for source in list_row_sources(ctx.snapshot, ctx.resolved) if source.lacks_justification]
+    editable = [
+        source.resolved.group.id
+        for source in missing
+        if any(item.source_kind in (SOURCE_GROUP, SOURCE_LINE) for item in source.covering)
+    ]
+    group_ids = list(dict.fromkeys(editable))
+    href = f"/bundles/{ctx.bundle_id}/assign?group={group_ids[0]}" if group_ids else None
+    groups, is_truncated = _describe_groups(ctx, group_ids)
+    return UnresolvedItem(key="changedNoJustification", count=len(missing), href=href, groups=groups, groups_truncated=is_truncated)
 
 
 def check_old_format_tobe(ctx: UnresolvedContext) -> UnresolvedItem:
@@ -343,7 +320,7 @@ UNRESOLVED_CHECKS: tuple[Callable[[UnresolvedContext], UnresolvedItem], ...] = (
     check_section_numbers,
     check_failed_documents,
     check_undecided_plants,
-    check_changed_without_summary,
+    check_changed_without_justification,
     check_old_format_tobe,
     check_unnamed_icons,
     check_tracked_changes,
@@ -372,7 +349,7 @@ class BuiltExport:
 
 def build_export(snapshot: BundleSnapshot, stamp: ExportStamp) -> BuiltExport:
     resolved = resolve_groups(snapshot)
-    rows = build_restructuring_rows(snapshot)
+    rows = build_restructuring_rows(snapshot, resolved)
     sheets = [
         build_restructuring_sheet(rows), build_documents_sheet(snapshot),
         build_info_sheet(snapshot, count_export(resolved, rows), stamp),
@@ -383,6 +360,9 @@ def build_export(snapshot: BundleSnapshot, stamp: ExportStamp) -> BuiltExport:
 class PreviewRowOut(BaseModel):
     cells: list[str]
     meta: RowMeta | None  # Restructuring 자료 행만 — 화면만 읽는다
+    # 서식 있는 칸(Change summary) — 칸 자리(cells 0부터) → 조각. 그 칸의 cells 글은 조각 글을 이은 것과 같다. 화면은 같은 색으로 그린다.
+    # 바뀐 행만 싣는다 — 빈 값이면 응답에서 키째 뺀다(같음 · 미배정 행이 수천 줄이어도 응답이 부풀지 않게, 화면 타입은 선택 칸)
+    segments: dict[int, list[ChangeSegment]] = Field(default_factory=dict, exclude_if=lambda value: not value)
 
 
 class PreviewSheetOut(BaseModel):
@@ -409,7 +389,13 @@ def _build_preview_sheet(sheet: Sheet, max_rows: int, around_group_id: int | Non
         body = limit_window(sheet, head_rows=1, around_unit_id=None, max_rows=max_rows + 1, around_group_id=around_group_id).rows[1:]
     return PreviewSheetOut(
         name=sheet.name, headers=[cell.text for cell in header.cells],
-        rows=[PreviewRowOut(cells=[cell.text for cell in row.cells], meta=row.meta) for row in body[:max_rows]],
+        rows=[
+            PreviewRowOut(
+                cells=[cell.text for cell in row.cells], meta=row.meta,
+                segments={index: cell.segments for index, cell in enumerate(row.cells) if cell.segments},
+            )
+            for row in body[:max_rows]
+        ],
         total=len(sheet.rows) - 1, widths=list(sheet.fit_widths or sheet.widths), bands=sheet.bands, column_keys=sheet.column_keys,
     )
 

@@ -7,7 +7,7 @@ import { CHIP_POP_CLOSE_MS, StatusChip, StatusChips } from "@/components/assign/
 import { formatFollowTip, shortenChipLabel, type Chip } from "@/lib/assign-model";
 
 const base: Chip = { tone: "node", label: "Chapter 2 › 2.1", more: 0, inherited: null, isPending: false } as Chip;
-const CHIPS: Chip[] = [{ ...base, tone: "noSummary", label: "" }, base];
+const CHIPS: Chip[] = [{ ...base, tone: "noJustification", label: "" }, base];
 
 let root: Root;
 let host: HTMLElement;
@@ -54,7 +54,7 @@ describe("compact line chip", () => {
 describe("StatusChips +n popover", () => {
   it("closes a hover-opened popover a moment after the pointer leaves, keeps a clicked one until an outside click or Esc", async () => {
     const more = find("c-more")!;
-    expect(find("c")?.dataset.tones).toBe("noSummary node");
+    expect(find("c")?.dataset.tones).toBe("noJustification node");
 
     await enter(more);
     expect(isOpen()).toBe(true);
@@ -77,10 +77,10 @@ describe("StatusChips +n popover", () => {
 });
 
 describe("StatusChips tooltips (hover links hv3 · hv7)", () => {
-  it("puts the to-do on No summary · Split · Deleted chips, the whole path and the section to point at on a sent-to chip", async () => {
+  it("puts the to-do on No justification · Split · Deleted chips, the whole path and the section to point at on a sent-to chip", async () => {
     const tips = { hv: "n:2,6", tip: "Sent to WI › Chapter 2 › 2.1" };
     await act(async () => root.render(createElement(StatusChips, { chips: CHIPS, testId: "c", t: (key: string) => key, nodeHover: tips })));
-    expect(find("c")?.dataset.tip).toBe("assign.chip.tip.noSummary");
+    expect(find("c")?.dataset.tip).toBe("assign.chip.tip.noJustification");
     await act(async () => find("c-more")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     const node = host.querySelector<HTMLElement>('[data-testid^="c-pop-"][data-tone="node"]');
     expect(node?.dataset.hv).toBe("n:2,6");

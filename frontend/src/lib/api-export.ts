@@ -23,7 +23,7 @@ export interface UnresolvedItem {
   href: string | null;
   /** 알림만 - 남은 일 수에 들지 않는다 */
   notice: boolean;
-  /** 묶음 단위 항목(미배정 · 일부 · 번호 튐 · 요약 없음)의 묶음들 - 앞 200개까지, 다른 항목은 빈 목록 */
+  /** 묶음 단위 항목(미배정 · 일부 · 번호 튐 · 사유 없음)의 묶음들 - 앞 200개까지, 다른 항목은 빈 목록 */
   groups: UnresolvedGroup[];
   /** 묶음이 더 있는데 서버가 상한(앞 200개)에서 잘랐다 - 화면은 이 값만 본다 */
   groups_truncated: boolean;
@@ -36,9 +36,17 @@ export interface PreviewRowMeta {
   shared_cols: number[];
 }
 
+/** Change summary 조각(서버가 계산) - same 그대로 · del 빨강 취소선 · add 초록 */
+export interface ChangeSegment {
+  kind: "same" | "del" | "add";
+  text: string;
+}
+
 export interface PreviewRow {
   cells: string[];
   meta: PreviewRowMeta | null;
+  /** 서식 있는 칸 - 칸 자리(cells 0부터, JSON 열쇠는 글) → 조각. 그 칸의 cells 글은 조각 글을 이은 것 */
+  segments?: Record<string, ChangeSegment[]>;
 }
 
 export interface PreviewBand {

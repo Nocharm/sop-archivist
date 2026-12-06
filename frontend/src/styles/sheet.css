@@ -16,6 +16,9 @@
   .sv-t tbody tr[data-group-start] > td { border-top-color: var(--sheet-line-medium); }
   .sv-t tbody tr:first-child > td { border-top-color: transparent; }
   .sv-t td[data-band="tobe"] { background: var(--sheet-tobe); }
+  /* Change summary 조각(서버가 계산) - 파일의 서식 있는 글과 같은 색: 빠진 글 빨강 취소선 · 더한 글 초록 · 같은 글은 칸 글색 그대로 */
+  .sv-seg[data-kind="del"] { color: var(--sheet-del); text-decoration: line-through; text-decoration-color: var(--sheet-del); }
+  .sv-seg[data-kind="add"] { color: var(--sheet-add); }
   /* 고른 묶음의 행(배정 화면 바닥 시트) - 칠 + 왼쪽 막대, 흐린 칸도 진하게 */
   .sv-t tbody tr[data-cur] > td { background: var(--sheet-picked); color: var(--sheet-ink); }
   .sv-t tbody tr[data-cur] > td:first-child { box-shadow: inset 3px 0 0 var(--sheet-accent); }

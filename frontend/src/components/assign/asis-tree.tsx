@@ -60,8 +60,8 @@ interface AsisTreeProps {
   total: number;
   /** As-is 문서 수 - 판 머리 */
   nDocuments: number;
-  /** No summary 칩을 달 묶음(서버가 바뀐 행으로 본 행의 요약이 빈 묶음 - listNoSummaryGroups) */
-  noSummary: ReadonlySet<number>;
+  /** No justification 칩을 달 묶음(서버가 사유 없음으로 본 행이 있는 묶음 - listNoJustificationGroups) */
+  noJustification: ReadonlySet<number>;
   groups: ReadonlyMap<number, GroupState>;
   documentTargets: ReadonlyMap<number, readonly ResolvedTarget[]>;
   documentProgress: ReadonlyMap<number, { assigned: number; groups: number }>;
@@ -227,7 +227,7 @@ export function AsisTree(props: AsisTreeProps) {
               // 위 묶음(톤 다운)은 칠하지 않는다 - 구조만 보인다
               search={item.kind === undefined ? null : props.search}
               matchKind={item.kind ?? null}
-              needsSummary={props.noSummary.has(item.entry.group.id)}
+              needsJustification={props.noJustification.has(item.entry.group.id)}
               state={props.groups.get(item.entry.group.id)}
               pendingPick={props.pending.get(`group:${item.entry.group.id}`)}
               // 줄의 낙관 칩은 펼친 묶음만 읽는다 - 접힌 행은 늘 같은 빈 표를 받아 보낼 때마다 다시 그려지지 않는다
@@ -390,7 +390,7 @@ interface GroupRowProps {
   search: SearchQuery | null;
   /** 그 묶음의 판정 - 칠 등급이 이것을 따른다(lib/tree-search.ts markSearchFields) */
   matchKind: MatchKind | null;
-  needsSummary: boolean;
+  needsJustification: boolean;
   state: GroupState | undefined;
   /** 이 묶음에 줄 선 보내기(응답 전) */
   pendingPick: PendingPick | undefined;
@@ -422,9 +422,9 @@ interface GroupRowProps {
   onBreak: ((document: AsisDocument, group: AsisGroup) => void) | undefined;
 }
 
-const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, tone, search, matchKind, needsSummary, state, pendingPick, linePending, nodeIndex, isCursor, isAncestorOfCursor, isConfirmed, isLinked, isSelected, isOpen, lineLimit, onShowAllLines, pickedLines, canWrite, canEdit, t, onGroupClick, onLineClick, onToggle, onFold, onMenu, onBreak }: GroupRowProps) {
+const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, tone, search, matchKind, needsJustification, state, pendingPick, linePending, nodeIndex, isCursor, isAncestorOfCursor, isConfirmed, isLinked, isSelected, isOpen, lineLimit, onShowAllLines, pickedLines, canWrite, canEdit, t, onGroupClick, onLineClick, onToggle, onFold, onMenu, onBreak }: GroupRowProps) {
   const { group, document } = entry;
-  const chips = buildGroupChips(state, pendingPick, nodeIndex, needsSummary);
+  const chips = buildGroupChips(state, pendingPick, nodeIndex, needsJustification);
   const decided = chips.find((chip) => chip.tone === "deleted" || chip.tone === "na")?.tone;
   const source: SourceRef = { kind: "group", id: group.id };
   const subject: EditSubject = { kind: "group", document, group };

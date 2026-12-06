@@ -94,6 +94,9 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 ### P23 `feat/find-similar` (사용자 결정 2026-12-06)
 - 찾기 셋째 종류 Similar: 영어 3낱말 · 한국어 2어절 이상일 때 조각(한국어 글자 2개 · 영어 낱말+글자 3개) 겹침 0.6 이상, 결과 앞 ≈ 표지 · 옅은 칠 · Similar n 칩, Enter 차례 Exact → In order → Similar.
 
+### P24 `feat/justification` (사용자 결정 2026-12-06, 명세 2026-12-06-justification-change-summary-design.md)
+- Change summary는 Compare에서 기계가 계산(빠짐 빨강 · 더함 초록), Justification은 사람이 쓴 행 사유(묶음 단위 물려받기 · 다시 쓰기 제안), Batch 탭 "사유" 갈래에서 고유값 정렬 · 일괄 바꾸기, "사유 없음" 칩.
+
 ## 2. 차례
 
 ① P1(sonnet) ‖ P4(opus) ‖ P7(sonnet) → ② P3(opus) ‖ P6(opus) → ③ P2+P5(opus) → 마지막 검증(새 워크트리, FULL 스모크 + 감사 넷, 로컬 복잡 묶음 + Claude 중계로 화면 확인).
@@ -125,6 +128,7 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 | P21 | `fix/assign-batch-focus-labels-empty` | 끝 | `33636ec8` · v2.0.62 | vitest 1187 · lint · tsc · build OK · 스모크 assign: 368(실패 하나는 저장된 선 읽기 흔들림 — 측정 방법만 고쳐 통과) | 가정: Batch 줄은 고르지 않음 · 숨긴 고름은 찾기를 지우면 돌아옴 · 걸러진 화면에서 누른 윗마디는 숨기지 않음 |
 | P22 | `fix/recommend-reveal-section` | 끝 | `cb917bb2` · v2.0.63 | vitest 1188 · lint · tsc · build OK · 스모크 assign: 373/373 | 가정: 찾기로 숨긴 섹션은 가리킴만 · 앞서 저절로 연 줄은 닫힘 |
 | P23 | `feat/find-similar` | 끝 | `7424ad10` · v2.0.64 | vitest 1199 · lint · tsc · build OK · 스모크 assign: 378/378 · 시연 묶음에서 "에탄올 70%로 문지른다" → As-is 1004 3.5 Similar 화면 확인 | 가정: 한국어 2어절 ≈ 영어 3낱말 · Similar 칠은 In order보다 옅고 ≈가 주 신호 |
+| P24 | `feat/justification` | 끝 | `3547a4e4` · v2.0.65 | pytest 1974 · vitest 1224 · lint · tsc · build OK · 스모크 assign:,export: 421/421 · 큰 경우(1,500줄 섹션 300구간) 0.45초 · 346KB | 가정: Info · 남은 일 수는 Excel 행 단위 · 차례 쌍 하한은 Change summary에만 · Compare 색 토큰이 없어 Excel과 같은 #D93025 · #188038 |
 
 ## 이어 가기
 

@@ -2,18 +2,18 @@
 // 값은 서버가 지어 보낸 것을 그대로 읽는다(남은 일 수 · 흐린 칸 · 주소) - 여기서는 그리는 자리만 정한다.
 // 열 비율 · 띠는 옛 시트 보기 모델(v1-final lib/sheet-view-model.ts)에서 옮겼다.
 
-import type { PreviewBand, PreviewRow, UnresolvedGroup, UnresolvedItem } from "@/lib/api-export";
+import type { ChangeSegment, PreviewBand, PreviewRow, UnresolvedGroup, UnresolvedItem } from "@/lib/api-export";
 import type { ChipTone } from "@/lib/assign-model";
 
 /** 항목이 묶음 줄에 붙이는 칩 - 미배정 · 번호 튐은 칩이 없다(할 일은 조용히, D7) */
-const ITEM_TONE: Readonly<Record<string, ChipTone>> = { partialGroups: "partial", changedNoSummary: "noSummary" };
+const ITEM_TONE: Readonly<Record<string, ChipTone>> = { partialGroups: "partial", changedNoJustification: "noJustification" };
 
 export interface RemainingRow {
   group: UnresolvedGroup;
   /** 칩 - Tree 줄과 같은 차례(D8) */
   tones: ChipTone[];
-  /** 요약만 비었으면 "Write summary →", 아니면 "Assign →" */
-  action: "assign" | "summary";
+  /** 사유만 비었으면 "Write justification →", 아니면 "Assign →" */
+  action: "assign" | "justification";
 }
 
 export interface RemainingModel {
@@ -41,7 +41,7 @@ export function buildRemainingModel(items: readonly UnresolvedItem[]): Remaining
     }
   }
   const rows = [...byGroup.values()].sort((a, b) => a.group.position - b.group.position);
-  for (const row of rows) row.action = row.tones.length === 1 && row.tones[0] === "noSummary" ? "summary" : "assign";
+  for (const row of rows) row.action = row.tones.length === 1 && row.tones[0] === "noJustification" ? "justification" : "assign";
   return { rows, moreKeys, shown };
 }
 
@@ -71,6 +71,12 @@ export function groupUnresolved(items: readonly UnresolvedItem[]): UnresolvedGro
 /** 같은 묶음의 윗행과 같아 흐리게 그리는 칸인가 - 서버가 보낸 shared_cols만 본다(파일에는 값이 그대로 있다) */
 export function isSharedCell(row: PreviewRow, column: number): boolean {
   return row.meta?.shared_cols.includes(column) ?? false;
+}
+
+/** 서식 있는 칸의 조각(서버가 계산 - Change summary) - 없거나 빈 조각이면 null(칸 글을 그대로 그린다). 칸 자리는 JSON 열쇠라 글이다 */
+export function readCellSegments(row: PreviewRow, column: number): readonly ChangeSegment[] | null {
+  const segments = row.segments?.[String(column)];
+  return segments === undefined || segments.length === 0 ? null : segments;
 }
 
 /** 묶음의 첫 행인가 - 위 테두리를 굵게 긋는다. 화면 정보가 없는 시트(Documents · Info)의 행은 늘 따로 선 행이다 */

@@ -14,7 +14,7 @@ const MARKS: readonly { chip: Chip; textKey: string }[] = [
   { chip: { ...BASE, tone: "node", label: "Chapter 2 › 2.1" }, textKey: "assign.mark.node" },
   { chip: { ...BASE, tone: "node", label: "2.1", more: 1 }, textKey: "assign.mark.more" },
   { chip: { ...BASE, tone: "node", label: "Chapter 2", inherited: "document" }, textKey: "assign.mark.inherited" },
-  { chip: { ...BASE, tone: "noSummary" }, textKey: "assign.mark.noSummary" },
+  { chip: { ...BASE, tone: "noJustification" }, textKey: "assign.mark.noJustification" },
   { chip: { ...BASE, tone: "split" }, textKey: "assign.mark.split" },
   { chip: { ...BASE, tone: "partial" }, textKey: "assign.mark.partial" },
   { chip: { ...BASE, tone: "deleted" }, textKey: "assign.mark.deleted" },

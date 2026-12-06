@@ -1,0 +1,165 @@
+"""Change summary 계산(사용자 결정 2026-12-06) — 같음은 빈 목록, 바뀐 문단 안은 낱말 차이, 빠진 문단은 빨강 · 더한 문단은 초록, 한글 어절은
+글자 차이, 칸 글 상한에서 자르기, 줄 맞추기 · 정규화는 바뀌지 않음(N10)의 것."""
+
+from app.sop import change_summary
+from app.sop.change_summary import ELLIPSIS, build_change_segments, diff_words
+from app.sop.segment import NEUTRAL
+from app.sop.unchanged_rules import CompareLine, make_compare_line
+
+
+def _asis(*texts: str, number_len: int = 0) -> list[CompareLine]:
+    return [make_compare_line(index + 1, "en", text, number_len if index == 0 else 0) for index, text in enumerate(texts)]
+
+
+def _tobe(*texts: str, lang: str = "en") -> list[CompareLine]:
+    return [make_compare_line(None, lang, text, node_id=100) for text in texts]
+
+
+def _pieces(segments) -> list[tuple[str, str]]:  # noqa: ANN001 -- ChangeSegment 목록
+    return [(piece.kind, piece.text) for piece in segments]
+
+
+def test_same_text_is_an_empty_list_even_with_numbers_and_spacing() -> None:
+    asis = _asis("7.4.1 Wipe the chamber with a dry cloth.", "Record the result.", number_len=6)
+
+    assert build_change_segments(asis, _tobe("Wipe  the chamber with a dry cloth", "Record the result.")) == []
+
+
+def test_one_changed_word_shows_the_whole_paragraph_with_the_word_marked() -> None:
+    segments = build_change_segments(_asis("7.4.1 Wipe the chamber with a dry cloth.", number_len=6), _tobe("Wipe the bench with a dry cloth."))
+
+    # 번호는 떼고, 같은 낱말은 그대로, 빠진 낱말은 del, 더한 낱말은 add
+    assert _pieces(segments) == [("same", "Wipe the "), ("del", "chamber "), ("add", "bench "), ("same", "with a dry cloth.")]
+
+
+def test_a_missing_paragraph_is_deleted_and_tobe_lines_past_the_partners_are_left_out() -> None:
+    asis = _asis("Check the level indicator.", "Report any deviation to the supervisor.")
+    tobe = _tobe("Check the level indicator.", "Keep the record for five years.", "Close the cover after use.")
+
+    segments = build_change_segments(asis, tobe)
+
+    # 둘째 As-is 문단은 내용어가 겹치는 To-be 줄이 없어 빠짐. 맺은 To-be 줄(첫 줄) 뒤의 줄은 이 행의 글이 아니라 싣지 않는다(N10 — To-be에
+    # 더 있는 줄은 따지지 않는다)
+    assert _pieces(segments) == [("same", "Check the level indicator.\n"), ("del", "Report any deviation to the supervisor.")]
+
+
+def test_only_a_deleted_paragraph() -> None:
+    segments = build_change_segments(_asis("Check the level indicator.", "Report any deviation."), _tobe("Check the level indicator."))
+
+    assert _pieces(segments) == [("same", "Check the level indicator.\n"), ("del", "Report any deviation.")]
+
+
+def test_an_added_paragraph_between_the_partners_is_added() -> None:
+    asis = _asis("Check the level indicator.", "Record the zero value in the logbook.")
+    tobe = _tobe("Check the level indicator.", "Then zero the balance.", "Record the zero value in the logbook.")
+
+    # 같은 글로 맺은 두 줄 사이에 낀 To-be 줄만 더함
+    assert _pieces(build_change_segments(asis, tobe)) == [
+        ("same", "Check the level indicator.\n"), ("add", "Then zero the balance."), ("same", "\nRecord the zero value in the logbook."),
+    ]
+
+
+def test_only_the_tobe_lines_between_the_first_and_last_partner_show() -> None:
+    # 한 섹션에 여러 묶음이 간 경우 — 이 행의 줄과 맺은 To-be 줄(둘째 · 넷째)과 그 사이에 낀 줄만, 섹션 제목 · 앞뒤 다른 묶음의 글은 싣지 않는다
+    asis = _asis("Wipe the chamber with a dry cloth.", "Record the result in the logbook.")
+    tobe = [
+        make_compare_line(None, "en", "Cleaning", node_id=100),
+        *_tobe("Switch off the balance before cleaning.", "Wipe the bench with a dry cloth.", "Let it dry for five minutes."),
+        *_tobe("Record the result in the logbook.", "Calibrate the balance every month.", "Keep the certificate on file."),
+    ]
+
+    assert _pieces(build_change_segments(asis, tobe)) == [
+        ("same", "Wipe the "), ("del", "chamber "), ("add", "bench "), ("same", "with a dry cloth.\n"), ("add", "Let it dry for five minutes."),
+        ("same", "\nRecord the result in the logbook."),
+    ]
+
+
+def test_with_no_tobe_partner_every_asis_line_is_deleted() -> None:
+    asis = _asis("Report any deviation to the supervisor.", "Close the cover after use.")
+    tobe = _tobe("Calibrate the balance every month.", "Keep the certificate on file.")
+
+    assert _pieces(build_change_segments(asis, tobe)) == [
+        ("del", "Report any deviation to the supervisor."), ("same", "\n"), ("del", "Close the cover after use."),
+    ]
+
+
+def test_a_paragraph_only_split_in_two_is_the_same() -> None:
+    # 경계 관대 맞추기로 맺은 줄(N10 contained)은 낱말 차이보다 먼저 본다 — 문단만 나뉘었으면 같음, 조각은 To-be의 문단 모양
+    whole = _asis("Wipe the chamber with a dry cloth. Record the result in the logbook.")
+    split = _tobe("Wipe the chamber with a dry cloth.", "Record the result in the logbook.")
+    assert build_change_segments(whole, split) == []
+
+    asis = [*whole, *_asis("Report any deviation to the supervisor.")]
+    tobe = [*split, *_tobe("Report any deviation to the QA manager.")]
+    assert _pieces(build_change_segments(asis, tobe)) == [
+        ("same", "Wipe the chamber with a dry cloth.\nRecord the result in the logbook.\nReport any deviation to the "), ("del", "supervisor"),
+        ("add", "QA manager"), ("same", "."),
+    ]
+
+
+def test_a_contained_line_shows_what_the_tobe_paragraph_added_around_it() -> None:
+    asis = _asis("Wipe the chamber with a dry cloth.", "Report any deviation to the supervisor.")
+    tobe = _tobe("Switch it off. Wipe the chamber with a dry cloth.", "Report any deviation to the QA manager.")
+
+    # 든 To-be 문단이 앞에 더한 문장은 더함, As-is 문장은 같음(낱말 차이보다 먼저 contained를 본다 — 겹침이 적어도 문단째 바뀌지 않는다)
+    assert _pieces(build_change_segments(asis, tobe))[:2] == [
+        ("add", "Switch it off. "), ("same", "Wipe the chamber with a dry cloth.\nReport any deviation to the "),
+    ]
+
+
+def test_a_section_title_is_not_paired_with_an_unrelated_first_line() -> None:
+    # 마디 제목(To-be 줄 id None)은 N10 판정에서 제목 줄인 As-is가 견줄 곳이라 싣지만, 내용어가 겹치지 않는 차례 쌍은 맺지 않는다
+    asis = _asis("Wipe the chamber with a dry cloth.")
+    tobe = [make_compare_line(None, "en", "Cleaning of equipment", node_id=100), *_tobe("Wipe the bench with a dry cloth.")]
+
+    assert _pieces(build_change_segments(asis, tobe)) == [
+        ("same", "Wipe the "), ("del", "chamber "), ("add", "bench "), ("same", "with a dry cloth."),
+    ]
+
+
+def test_an_order_pair_sharing_only_function_words_is_not_paired() -> None:
+    # 기능어(the · to · of)와 마침표만 겹치는 두 문단은 맺지 않는다 — As-is는 빠짐, 맺은 줄이 없으니 To-be 글은 싣지 않는다
+    segments = build_change_segments(_asis("Report the result to the supervisor."), _tobe("Close the cover of the box."))
+
+    assert _pieces(segments) == [("del", "Report the result to the supervisor.")]
+
+
+def test_neutral_asis_lines_compare_with_the_output_language_only() -> None:
+    # As-is 줄이 모두 neutral(글자 없는 줄)이면 묶음 출력 언어의 To-be 줄과만 견준다 — 다른 언어 제목 · 줄이 더함으로 섞이지 않게
+    asis = [make_compare_line(1, NEUTRAL, "10 mL / 25 °C / 30 min"), make_compare_line(2, NEUTRAL, "50 mL / 40 °C / 15 min")]
+    tobe = [
+        make_compare_line(None, "en", "Conditions", node_id=100), make_compare_line(None, "ko", "조건", node_id=100),
+        *_tobe("10 mL / 25 °C / 30 min"), *_tobe("10 mL / 25 °C / 30 min 조건", lang="ko"), *_tobe("55 mL / 40 °C / 15 min"),
+    ]
+
+    shown = "".join(piece.text for piece in build_change_segments(asis, tobe, output_lang="en"))
+
+    assert "조건" not in shown and "Conditions" not in shown and "55" in shown
+
+
+def test_a_korean_word_with_the_same_stem_is_split_by_letters() -> None:
+    assert _pieces(diff_words("저울을 확인한다.", "저울의 확인한다.")) == [("same", "저울"), ("del", "을"), ("add", "의"), ("same", " 확인한다.")]
+    # 어간이 다른 어절은 어절째
+    assert _pieces(diff_words("결과를 적는다.", "결과를 남긴다.")) == [("same", "결과를 "), ("del", "적는다"), ("add", "남긴다"), ("same", ".")]
+
+
+def test_a_word_left_off_the_end_keeps_its_space() -> None:
+    assert _pieces(diff_words("Zero the balance after warm-up.", "Zero the balance")) == [("same", "Zero the balance "), ("del", "after warm-up.")]
+
+
+def test_lines_only_compare_within_their_language() -> None:
+    # 한국어 As-is 묶음은 한국어 To-be 줄과만 맺는다 — 영어 줄은 싣지 않는다(N10 줄 맞추기 그대로)
+    asis = [make_compare_line(1, "ko", "저울을 확인한다.")]
+    tobe = [*_tobe("Check the balance.", lang="en"), *_tobe("저울의 확인한다.", lang="ko")]
+
+    assert "".join(piece.text for piece in build_change_segments(asis, tobe)) == "저울을의 확인한다."
+
+
+def test_icons_show_by_name_and_the_cell_text_is_capped(monkeypatch) -> None:  # noqa: ANN001 -- pytest monkeypatch
+    names = {"a" * 32: "Caution"}
+    asis = [make_compare_line(1, "en", "Wear gloves.", icon_tokens=[{"at": 0, "md5": "a" * 32}], names=names)]
+    assert _pieces(build_change_segments(asis, _tobe("Wear gloves."))) == [("del", "[Caution]"), ("same", "Wear gloves.")]
+
+    monkeypatch.setattr(change_summary, "MAX_SUMMARY_UNITS", 12)
+    capped = build_change_segments(_asis("Short.", "Done here now."), _tobe("Short.", "A very long added paragraph.", "Done here now."))
+    assert _pieces(capped) == [("same", "Short.\n"), ("add", "A ver"), ("same", ELLIPSIS)]

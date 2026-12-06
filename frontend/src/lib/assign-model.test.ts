@@ -9,8 +9,8 @@ import {
   buildClearCommand,
   buildCompareRows,
   buildDocumentChip,
-  buildEditSummaryCommand,
   buildExactSendCommand,
+  buildJustificationReplaceCommand,
   buildGroupChip,
   buildGroupChips,
   buildLineChip,
@@ -41,7 +41,7 @@ import {
   formatNodeLabelWithDoc,
   isPickedForSubject,
   keepVisiblePick,
-  listNoSummaryGroups,
+  listNoJustificationGroups,
   pickAlsoTarget,
   pickAssignTarget,
   pickEnterTarget,
@@ -451,8 +451,8 @@ describe("chips", () => {
 
     expect(tones(state(1, "unassigned"), undefined, INDEX, false)).toEqual([]);
     expect(tones(undefined, undefined, INDEX, false)).toEqual([]);
-    expect(tones(state(1, "assigned", [target(2, "group")]), undefined, INDEX, true)).toEqual(["noSummary", "node"]);
-    expect(tones(state(1, "split", [target(2, "group")]), undefined, INDEX, true)).toEqual(["noSummary", "split"]);
+    expect(tones(state(1, "assigned", [target(2, "group")]), undefined, INDEX, true)).toEqual(["noJustification", "node"]);
+    expect(tones(state(1, "split", [target(2, "group")]), undefined, INDEX, true)).toEqual(["noJustification", "split"]);
     expect(tones(state(1, "assigned", [target(null, "group", "deleted")]), undefined, INDEX, false)).toEqual(["deleted"]);
     // 보낸 것은 응답 전에도 먼저 보인다 - 미배정 묶음에 보낸 칩
     expect(tones(state(1, "unassigned"), { mode: "set", targets: [{ kind: "node", node_id: 2 }] }, INDEX, false)).toEqual(["node"]);
@@ -464,7 +464,7 @@ describe("chips", () => {
     const partial: GroupState = { ...state(1, "partial"), target_removed: removal };
 
     expect(buildGroupChips(removed, undefined, INDEX, false)).toEqual([{ tone: "targetRemoved", label: "", more: 0, inherited: null, isPending: false, removal }]);
-    expect(buildGroupChips(partial, undefined, INDEX, true).map((chip) => chip.tone)).toEqual(["targetRemoved", "noSummary", "partial"]);
+    expect(buildGroupChips(partial, undefined, INDEX, true).map((chip) => chip.tone)).toEqual(["targetRemoved", "noJustification", "partial"]);
     // 서버가 까닭을 보내지 않으면 칩도 없다 - 화면이 셈하지 않는다
     expect(buildGroupChips({ ...state(1, "unassigned"), target_removed: null }, undefined, INDEX, false)).toEqual([]);
     // 새로 보낸 것은 응답 전에도 먼저 보이고 까닭은 내린다 - 지우기(clear)는 서버 답을 기다린다
@@ -475,25 +475,26 @@ describe("chips", () => {
   it("orders every mark the D8 way, Target removed first", () => {
     const chip = (tone: Parameters<typeof sortChips>[0][number]["tone"]) => ({ tone, label: "", more: 0, inherited: null, isPending: false });
 
-    expect(sortChips(["na", "node", "split", "targetRemoved", "noSummary", "deleted"].map((tone) => chip(tone as never))).map((item) => item.tone)).toEqual(["targetRemoved", "noSummary", "split", "node", "na", "deleted"]);
+    expect(sortChips(["na", "node", "split", "targetRemoved", "noJustification", "deleted"].map((tone) => chip(tone as never))).map((item) => item.tone)).toEqual(["targetRemoved", "noJustification", "split", "node", "na", "deleted"]);
   });
 
-  it("asks for a summary only for the group's own changed rows with no summary", () => {
-    const changed: Unchanged = { state: "changed", matched: 1, total: 2, override: null };
-    const mapping = (id: number, change_summary: string, unchanged: Unchanged | null): MappingRow => ({
-      id, source_kind: "group", source_id: 1, target_kind: "node", target_node_id: 2, position: 0, justification_extra: "", change_summary,
-      unchanged_override: null, origin: "human", updated_by: "qa.member", updated_at: "2026-12-04T09:00:00+09:00", unchanged,
+  it("asks for a justification only for the group's own rows the server marked no_justification", () => {
+    const changed: Unchanged = { state: "changed", matched: 1, total: 2, override: null, no_justification: true };
+    // 서버가 보낸 판정(is_changed_without_justification)을 흉내 낸다 - 사유를 쓴 행은 no_justification이 아니다
+    const mapping = (id: number, justification: string, unchanged: Unchanged | null): MappingRow => ({
+      id, source_kind: "group", source_id: 1, target_kind: "node", target_node_id: 2, position: 0, justification_extra: justification, change_summary: "",
+      unchanged_override: null, origin: "human", updated_by: "qa.member", updated_at: "2026-12-04T09:00:00+09:00", unchanged: unchanged && { ...unchanged, no_justification: justification === "" },
     });
     const rows = new Map([[11, mapping(11, "", changed)], [12, mapping(12, "Moved the note.", changed)], [13, mapping(13, "", null)], [14, mapping(14, "", changed)]]);
     const groups = [
       state(1, "assigned", [target(2, "group", "node", 11)]),
       state(2, "assigned", [target(2, "group", "node", 12)]),
       state(3, "assigned", [target(2, "group", "node", 13)]),
-      // 문서째 보낸 행은 그 묶음의 것이 아니다(거름 Changed, no summary와 같다)
+      // 문서째 보낸 행은 그 묶음의 것이 아니다(거름 No justification과 같다)
       state(4, "assigned", [target(2, "document", "node", 14)]),
     ];
 
-    expect([...listNoSummaryGroups(groups, rows)]).toEqual([1]);
+    expect([...listNoJustificationGroups(groups, rows)]).toEqual([1]);
   });
 
   it("draws the state the server sent", () => {
@@ -830,7 +831,13 @@ describe("section suggestions", () => {
 
 // --- 바뀌지 않음 (N10) ---
 
-const judged = (id: number, unchanged: Unchanged | null, change_summary = ""): MappingRow => ({ ...row(id, 101, 2), change_summary, unchanged_override: unchanged?.override ?? null, unchanged });
+// 서버가 보낸 행을 흉내 낸다 - no_justification은 바뀐 행인데 사유가 빈 것(서버 판정 is_changed_without_justification)
+const judged = (id: number, unchanged: Omit<Unchanged, "no_justification"> | null, justification = ""): MappingRow => ({
+  ...row(id, 101, 2),
+  justification_extra: justification,
+  unchanged_override: unchanged?.override ?? null,
+  unchanged: unchanged && { ...unchanged, no_justification: unchanged.state === "changed" && justification === "" },
+});
 
 describe("unchanged chip and counts", () => {
   it("reads the chip from what the server judged", () => {
@@ -842,7 +849,7 @@ describe("unchanged chip and counts", () => {
     expect(describeUnchanged(judged(5, null))).toBeNull();
   });
 
-  it("counts the changed rows and those without a summary", () => {
+  it("counts the changed rows and those the server marked without a justification", () => {
     const rows = [
       judged(1, { state: "same", matched: 1, total: 1, override: null }),
       judged(2, { state: "changed", matched: 0, total: 1, override: null }),
@@ -850,10 +857,10 @@ describe("unchanged chip and counts", () => {
       judged(4, null),
     ];
 
-    expect(countChangedRows(rows)).toEqual({ changed: 2, noSummary: 1 });
+    expect(countChangedRows(rows)).toEqual({ changed: 2, noJustification: 1 });
   });
 
-  it("filters the groups whose rows changed, with or without a summary", () => {
+  it("filters the groups whose rows changed, with or without a justification", () => {
     const rows = new Map([
       [5, judged(5, { state: "changed", matched: 1, total: 2, override: null })],
       [6, judged(6, { state: "changed", matched: 1, total: 2, override: null }, "Done.")],
@@ -870,12 +877,12 @@ describe("unchanged chip and counts", () => {
       // 문서째 보내 물려받은 바뀐 행 - 이 묶음에서는 고칠 수 없어 거름에 걸리지 않는다
       state(105, "assigned", [target(2, "document", "node", 8)]),
     );
-    const ids = (filter: "changed" | "changedNoSummary") => findAsisMatches(entries, sent, filter, null, rows).order;
+    const ids = (filter: "changed" | "changedNoJustification") => findAsisMatches(entries, sent, filter, null, rows).order;
 
     expect(ids("changed")).toEqual([101, 102, 104]);
-    expect(ids("changedNoSummary")).toEqual([101, 104]);
+    expect(ids("changedNoJustification")).toEqual([101, 104]);
     // 칩 옆의 수는 그 거름이 보이는 묶음 수다
-    expect(countStateFilters(entries, sent, rows)).toMatchObject({ all: 5, split: 1, changed: 3, changedNoSummary: 2 });
+    expect(countStateFilters(entries, sent, rows)).toMatchObject({ all: 5, split: 1, changed: 3, changedNoJustification: 2 });
   });
 
   it("counts for each filter chip the groups that filter shows, leaving out groups with no content", () => {
@@ -892,7 +899,7 @@ describe("unchanged chip and counts", () => {
 
     const counts = countStateFilters(entries, mixed);
 
-    expect(counts).toEqual({ all: 5, unassigned: 2, split: 2, deleted: 1, changed: 0, changedNoSummary: 0, breaks: 0 });
+    expect(counts).toEqual({ all: 5, unassigned: 2, split: 2, deleted: 1, changed: 0, changedNoJustification: 0, breaks: 0 });
     for (const filter of STATE_FILTERS) {
       if (filter !== "all") expect(counts[filter], filter).toBe(findAsisMatches(entries, mixed, filter, null).order.length);
     }
@@ -922,7 +929,7 @@ describe("unchanged chip and counts", () => {
 
   it("puts the re-judged state of untouched rows into the view", () => {
     const view = buildMappingView({ ...MAPPINGS, rows: [judged(1, { state: "changed", matched: 1, total: 2, override: null })] });
-    const after: Unchanged = { state: "same", matched: 1, total: 1, override: null };
+    const after: Unchanged = { state: "same", matched: 1, total: 1, override: null, no_justification: false };
 
     const next = applyMappingWrite(view, { revision: 8, changed: true, rows_changed: [], rows_deleted: [], documents: [], groups: [], unchanged: { "1": after, "99": null } });
 
@@ -931,8 +938,10 @@ describe("unchanged chip and counts", () => {
     expect(next.rows.has(99)).toBe(false);
   });
 
-  it("builds the edit commands for a summary and a flip", () => {
-    expect(buildEditSummaryCommand(7, "  Wording only. ")).toEqual({ type: "save", ops: [{ op: "edit", mapping_id: 7, change_summary: "Wording only." }], sources: [], pick: null });
+  it("builds the edit command for a flip and the replace command for a justification", () => {
+    // 같은 글 · 앞뒤 공백은 서버가 본다(normalize_justification · ExtraText가 걷는다) - 친 글 그대로 보낸다
+    expect(buildJustificationReplaceCommand("Old reason.", "  New reason. ")).toEqual({ type: "justification_replace", from: "Old reason.", to: "  New reason. " });
+    expect(buildJustificationReplaceCommand("Old reason.", "Line one.\nLine two.")).toEqual({ type: "justification_replace", from: "Old reason.", to: "Line one.\nLine two." });
     expect(buildOverrideCommand(7, "unchanged")).toEqual({ type: "save", ops: [{ op: "edit", mapping_id: 7, unchanged_override: "unchanged" }], sources: [], pick: null });
   });
 });

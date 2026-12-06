@@ -235,7 +235,7 @@
   .asg-chip-arrow { flex: none; color: var(--ink-4); }
   .asg-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .asg-chip[data-tone="targetRemoved"] { border-color: var(--warn-ink); background: var(--warn-tint); color: var(--warn-ink); }
-  .asg-chip:is([data-tone="noSummary"], [data-tone="partial"]) { border-color: var(--warn-ink); color: var(--warn-ink); }
+  .asg-chip:is([data-tone="noJustification"], [data-tone="partial"]) { border-color: var(--warn-ink); color: var(--warn-ink); }
   .asg-chip[data-tone="split"] { border-color: var(--accent-line); background: var(--accent-tint); color: var(--accent); }
   .asg-chip[data-tone="deleted"] { border-color: var(--danger-ink); background: var(--danger-tint); color: var(--danger-ink); }
   .asg-chip:is([data-tone="na"], [data-tone="empty"]) { color: var(--ink-3); }
@@ -272,6 +272,8 @@
   .asg-field::placeholder { color: var(--ink-4); }
   .asg-field:focus { border-color: var(--accent); outline: none; }
   .asg-field:disabled { color: var(--ink-3); background: var(--sunken); }
+  /* 여러 줄 사유 칸 - 한 줄일 때 .asg-field와 같은 28px, 친 줄 · 접혀 넘친 줄만큼 자라고(field-sizing, 없는 브라우저는 rows가 친 줄 수) 여섯 줄을 넘으면 칸 안에서 굴린다 */
+  .asg-field-area { display: block; height: auto; min-height: 28px; max-height: calc(var(--lh-ui) * 6 + 8px); padding: 3px 8px; line-height: var(--lh-ui); overflow-wrap: anywhere; resize: none; field-sizing: content; }
   .asg-fold-head { display: inline-flex; align-items: center; gap: 4px; justify-self: start; height: 24px; padding: 0 4px; border-radius: var(--r-1); font-size: var(--fs-cap); font-weight: 600; color: var(--ink-2); cursor: pointer; }
   .asg-fold-head:hover { background: var(--hover); color: var(--ink); }
   .asg-phrase { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 26px; padding: 2px 8px; border-radius: 0 var(--r-1) var(--r-1) 0; font-size: var(--fs-cap); line-height: var(--lh-cap); text-align: left; color: var(--ink-2); cursor: pointer; }
@@ -322,6 +324,13 @@
   .asg-bat-n { flex: none; font-size: var(--fs-micro); color: var(--ink-3); white-space: nowrap; }
   .asg-bat-foot { display: grid; gap: 6px; min-width: 0; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--surface); }
   .asg-bat-result { font-size: var(--fs-cap); color: var(--ink-2); }
+  /* Batch 사유 갈래(2026-12-06 명세 §3) - 갈래 고르기는 머리 맨 위 왼쪽, 값은 두 줄까지(전체는 눌러 고칠 때 칸에), 확인 한 줄은 경고 글색 */
+  .asg-bat-mode { justify-self: start; margin-right: 0; }
+  .asg-just-row { align-items: start; grid-template-columns: minmax(0, 1fr) auto; }
+  .asg-just-text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-cap); line-height: 17px; color: var(--ink); }
+  .asg-bat-confirm { font-size: var(--fs-cap); color: var(--ink-2); }
+  .asg-bat-confirm[data-kind="replace"], .asg-bat-confirm[data-kind="clear"] { color: var(--warn-ink); }
+  .asg-phrase-tag { padding: 0 4px; border-radius: var(--r-1); font: 600 10px / 16px var(--font-mono); color: var(--ink-3); background: var(--sunken); }
   .asg-bat-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-micro); color: var(--ink-3); }
   .asg-ish-ai { display: inline-flex; flex: none; align-items: center; gap: 4px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--st-ai-ink); }
   .asg-ifoot { display: grid; gap: 8px; min-width: 0; font-size: var(--fs-cap); color: var(--ink-3); }

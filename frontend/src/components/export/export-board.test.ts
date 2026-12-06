@@ -16,11 +16,25 @@ const PREVIEW: ExportPreview = {
   remaining: 3,
   unresolved: [
     { key: "unassignedGroups", count: 1, href: "/bundles/4/assign?group=9", notice: false, groups_truncated: false, groups: [{ group_id: 9, position: 0, key: "7.5", doc_no: "SOP-QA-0101", title: "Record the result." }] },
-    { key: "changedNoSummary", count: 1, href: "/bundles/4/assign?group=11", notice: false, groups_truncated: false, groups: [{ group_id: 11, position: 1, key: "7.6", doc_no: "SOP-QA-0101", title: "Wipe the chamber." }] },
+    { key: "changedNoJustification", count: 1, href: "/bundles/4/assign?group=11", notice: false, groups_truncated: false, groups: [{ group_id: 11, position: 1, key: "7.6", doc_no: "SOP-QA-0101", title: "Wipe the chamber." }] },
     { key: "failedDocuments", count: 1, href: "/bundles/4", notice: false, groups_truncated: false, groups: [] },
   ],
   sheets: [
-    { name: "Restructuring", headers: ["SOP No."], rows: [{ cells: ["SOP-QA-0101"], meta: { group_id: 9, mapping_id: null, shared_cols: [] } }], total: 1, widths: [1], bands: [], column_keys: null },
+    {
+      name: "Restructuring",
+      headers: ["SOP No.", "Change summary"],
+      rows: [
+        {
+          cells: ["SOP-QA-0101", "Record itthe result."],
+          meta: { group_id: 9, mapping_id: null, shared_cols: [] },
+          segments: { "1": [{ kind: "same", text: "Record " }, { kind: "del", text: "it" }, { kind: "add", text: "the result" }, { kind: "same", text: "." }] },
+        },
+      ],
+      total: 1,
+      widths: [1, 1],
+      bands: [],
+      column_keys: null,
+    },
     { name: "Documents", headers: ["Side"], rows: [{ cells: ["As-is"], meta: null }], total: 1, widths: [1], bands: [], column_keys: null },
   ],
 };
@@ -74,6 +88,22 @@ describe("ExportBoard", () => {
     expect(find("export-restructuring-row-0")?.textContent).toContain("SOP-QA-0101");
   });
 
+  it("draws the Change summary pieces the server sent in their colours, without computing anything", async () => {
+    api.getExportPreview.mockResolvedValue(PREVIEW);
+
+    await mount();
+
+    const cell = find("export-restructuring-row-0")?.querySelectorAll("td")[1];
+    expect(cell?.hasAttribute("data-rich")).toBe(true);
+    expect([...(cell?.querySelectorAll<HTMLElement>(".sv-seg") ?? [])].map((piece) => [piece.dataset.kind, piece.textContent])).toEqual([
+      ["same", "Record "],
+      ["del", "it"],
+      ["add", "the result"],
+      ["same", "."],
+    ]);
+    expect(find("export-restructuring-row-0")?.querySelectorAll("td")[0].hasAttribute("data-rich")).toBe(false);
+  });
+
   it("draws one Tree row per group with the chip and the verb link, and plain items as a count with Go", async () => {
     api.getExportPreview.mockResolvedValue(PREVIEW);
 
@@ -83,8 +113,8 @@ describe("ExportBoard", () => {
     expect(find("export-remaining-row-9")?.classList.contains("tree-row")).toBe(true);
     expect(find("export-remaining-row-9-chip")).toBeNull(); // 미배정은 칩이 없다(D7)
     expect(find("export-remaining-go-9")?.textContent).toBe("Assign →");
-    expect(find("export-remaining-row-11-chip")?.dataset.tone).toBe("noSummary");
-    expect(find("export-remaining-go-11")?.textContent).toBe("Write summary →");
+    expect(find("export-remaining-row-11-chip")?.dataset.tone).toBe("noJustification");
+    expect(find("export-remaining-go-11")?.textContent).toBe("Write justification →");
     expect(find("export-unresolved-failedDocuments-go")).not.toBeNull();
     expect(find("export-legend")).not.toBeNull();
   });

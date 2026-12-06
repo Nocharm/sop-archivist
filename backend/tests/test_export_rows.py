@@ -1,10 +1,12 @@
 """결과 Excel 행 짓기(순수) — build_restructuring_rows의 다섯 경우와 구간 나누기(N11-T1 · AC1), 출력 언어(AC2), 그림만 든
-묶음(AC5), 흐린 칸(N11-R2), Documents · Info 시트(N11-R4 · R5), 바뀌지 않음에 따른 Change summary(N10-R8)."""
+묶음(AC5), 흐린 칸(N11-R2), Documents · Info 시트(N11-R4 · R5), 바뀌지 않음에 따른 기계 Change summary(N10-R8)와 행의 사람
+Justification(사용자 결정 2026-12-06 — 묶음 사유는 Info에만)."""
 
 from dataclasses import replace
 from datetime import datetime
 
 from app.clock import KST
+from app.sop.unchanged_rules import make_compare_line
 from app.sop.export_rows import (
     build_natural_key,
     BundleSnapshot,
@@ -65,16 +67,26 @@ MAPPINGS = (
     SnapMapping(2, "group", SPLIT.id, "node", 103, 0),
     SnapMapping(3, "line", SPLIT_TAIL.id, "node", 104, 0, justification_extra="Cleaning moved to Chapter 3."),
     SnapMapping(4, "group", MANY.id, "node", 106, 0),
-    SnapMapping(5, "group", MANY.id, "node", 107, 1, change_summary="Retention period added."),
+    SnapMapping(5, "group", MANY.id, "node", 107, 1),
     SnapMapping(6, "group", GONE.id, "deleted", None, 0),
 )
+
+
+# 대상 마디마다 견줄 To-be 줄(Change summary 재료) — 1.2는 낱말을 더했고, Chapter 3은 낱말 둘을 바꿨고, 2.1은 같은 글, 6.1.2는 뒤에 글을 더했다
+TOBE_LINES = {
+    102: (make_compare_line(None, "en", "Check the calibration label on the balance before use.", node_id=102),),
+    103: (make_compare_line(None, "en", "Zero the balance after a warm-up of 30 minutes.", node_id=103),),
+    104: (make_compare_line(None, "en", "Clean the pan with a dry cloth.", node_id=104),),
+    106: (make_compare_line(None, "en", "Record the result in the logbook.", node_id=106),),
+    107: (make_compare_line(None, "en", "Record the result in the logbook and keep it for 5 years.", node_id=107),),
+}
 
 
 def snapshot(*documents: SnapDocument, mappings: tuple[SnapMapping, ...] = MAPPINGS, lang: str = "en") -> BundleSnapshot:
     return BundleSnapshot(
         bundle_id=1, code="BND-0001", title="SYNTHETIC bundle", output_lang=lang,
         default_justification="Synthetic: per-instrument SOPs regrouped.", documents=documents, nodes=NODES,
-        mappings=mappings,
+        mappings=mappings, tobe_lines=TOBE_LINES,
     )
 
 
@@ -85,14 +97,14 @@ def texts(rows: list) -> list[list[str]]:  # noqa: ANN001 -- SheetRow 목록
 def test_five_groups_make_seven_rows() -> None:
     rows = build_restructuring_rows(snapshot(ASIS, WI, SOP))
 
-    reason = "Synthetic: per-instrument SOPs regrouped."
+    # 묶음 사유는 행에 넣지 않는다(Info에만) — Justification은 행의 사람 사유만. 판정하지 않은 행(unchanged_state None)의 Change summary는 빈칸
     assert texts(rows) == [
-        ["SOP-QA-0101", "3", "7.4.1", "Check the calibration label on the balance before use.", "WI-QA-0201", "Balance Operation", "Chapter 1, 1.1", "", reason],
-        ["SOP-QA-0101", "3", "7.4.2", "Zero the balance after warm-up.", "WI-QA-0201", "Balance Operation", "Chapter 1, 1.2", "", reason],
-        ["SOP-QA-0101", "3", "7.4.2", "Clean the pan with a soft brush.", "WI-QA-0201", "Balance Operation", "Chapter 3", "", f"{reason}\nCleaning moved to Chapter 3."],
-        ["SOP-QA-0101", "3", "7.5", "Record the result in the logbook.", "WI-QA-0201", "Balance Operation", "Chapter 2, 2.1", "", reason],
-        ["SOP-QA-0101", "3", "7.5", "Record the result in the logbook.", "SOP-QA-0301", "Weighing", "6.1.2", "Retention period added.", reason],
-        ["SOP-QA-0101", "3", "7.6", "Set up the label printer.", "Deleted", "", "Deleted", "", reason],
+        ["SOP-QA-0101", "3", "7.4.1", "Check the calibration label on the balance before use.", "WI-QA-0201", "Balance Operation", "Chapter 1, 1.1", "", ""],
+        ["SOP-QA-0101", "3", "7.4.2", "Zero the balance after warm-up.", "WI-QA-0201", "Balance Operation", "Chapter 1, 1.2", "", ""],
+        ["SOP-QA-0101", "3", "7.4.2", "Clean the pan with a soft brush.", "WI-QA-0201", "Balance Operation", "Chapter 3", "", "Cleaning moved to Chapter 3."],
+        ["SOP-QA-0101", "3", "7.5", "Record the result in the logbook.", "WI-QA-0201", "Balance Operation", "Chapter 2, 2.1", "", ""],
+        ["SOP-QA-0101", "3", "7.5", "Record the result in the logbook.", "SOP-QA-0301", "Weighing", "6.1.2", "", ""],
+        ["SOP-QA-0101", "3", "7.6", "Set up the label printer.", "Deleted", "", "Deleted", "", ""],
         ["SOP-QA-0101", "3", "8.1", "Report any deviation to the supervisor.", "", "", "", "", ""],
     ]
     # 묶음의 첫 행이 굵은 위 테두리, 같은 묶음의 다음 행은 가는 테두리 · 미배정 행은 매핑이 없다
@@ -193,7 +205,8 @@ def test_documents_and_info_sheets() -> None:
     assert info["Bundle"] == "BND-0001" and info["Output language"] == "en" and info["Exported at (KST)"] == "2026-12-04 09:05"
     assert info["App version"] == "1.7.29" and info["Exported by"] == "qa.member"
     assert (info["Groups"], info["Assigned"], info["Split"], info["Unassigned"], info["Deleted rows"], info["N/A rows"]) == ("5", "3", "1", "1", "1", "0")
-    assert (info["Changed rows"], info["Changed rows without summary"]) == ("0", "0")  # 판정하지 않은 행은 세지 않는다
+    assert (info["Changed rows"], info["Changed rows without justification"]) == ("0", "0")  # 판정하지 않은 행은 세지 않는다
+    assert info["Bundle justification"] == "Synthetic: per-instrument SOPs regrouped."  # 묶음 사유는 Info에만
     assert info["Unnamed icons"] == "0"  # 이름 없는 아이콘 종류 수(N06) — 묶음을 읽을 때 셈한 값
 
 
@@ -201,27 +214,75 @@ def _with_states(*states: str | None) -> tuple[SnapMapping, ...]:
     return tuple(replace(mapping, unchanged_state=state) for mapping, state in zip(MAPPINGS, states, strict=True))
 
 
-def test_change_summary_follows_the_unchanged_state() -> None:
-    # 1 같음 · 2 바뀜(요약 없음) · 3 바뀜(요약 없음) · 4 바뀜(요약 없음) · 5 바뀜(사람 글) · 6 Deleted(판정 없음)
+def _segments(row) -> list[tuple[str, str]]:  # noqa: ANN001 -- SheetRow
+    cell = row.cells[7]
+    return [(piece.kind, piece.text) for piece in cell.segments or ()]
+
+
+def test_change_summary_is_computed_per_run_and_target_when_the_row_changed() -> None:
+    # 1 같음 · 2~5 바뀜 · 6 Deleted(판정 없음). 1:다(7.5)는 대상마다 제 섹션 글과 견준다. 바뀜인데 글이 같으면(2.1 — 사람이 바뀜으로 뒤집은 행)
+    # 조각 대신 묶음 언어의 "Revised"(옛 D12 문구)
     mappings = _with_states("same", "changed", "changed", "changed", "changed", None)
 
-    english = [row[7] for row in texts(build_restructuring_rows(snapshot(ASIS, WI, SOP, mappings=mappings)))]
-    korean = [row[7] for row in texts(build_restructuring_rows(snapshot(ASIS, WI, SOP, mappings=mappings, lang="ko")))]
+    rows = build_restructuring_rows(snapshot(ASIS, WI, SOP, mappings=mappings))
 
-    assert english == ["", "Revised", "Revised", "Revised", "Retention period added.", "", ""]
-    assert korean[:5] == ["", "수정", "수정", "수정", "Retention period added."]
+    assert [_segments(row) for row in rows] == [
+        [],
+        [("same", "Zero the balance after "), ("add", "a "), ("same", "warm-up "), ("add", "of 30 minutes"), ("same", ".")],
+        [("same", "Clean the pan with a "), ("del", "soft brush"), ("add", "dry cloth"), ("same", ".")],
+        [],
+        [("same", "Record the result in the logbook "), ("add", "and keep it for 5 years"), ("same", ".")],
+        [],
+        [],
+    ]
+    assert [row.cells[7].text for row in rows][3] == "Revised" and rows[3].cells[7].segments is None
+    assert all(row.cells[7].text == "".join(text for _, text in _segments(row)) for row in rows if row.cells[7].segments)  # 칸 글 = 조각 글
 
 
-def test_a_same_row_leaves_the_summary_out_even_if_text_was_written() -> None:
-    # 사람이 "바뀌지 않음"으로 되돌렸으면 남은 글은 나가지 않는다(U4)
+def test_a_row_turned_changed_by_hand_reads_revised_in_the_bundle_language() -> None:
+    mappings = _with_states("changed", None, None, None, None, None)
+
+    english = build_restructuring_rows(snapshot(ASIS, WI, SOP, mappings=mappings))
+    korean_lines = {**TOBE_LINES, 102: (*TOBE_LINES[102], make_compare_line(None, "ko", "저울의 교정 표시를 확인한다.", node_id=102))}
+    korean = build_restructuring_rows(replace(snapshot(ASIS, WI, SOP, mappings=mappings, lang="ko"), tobe_lines=korean_lines))
+
+    assert english[0].cells[7].text == "Revised" and korean[0].cells[7].text == "수정"
+
+
+def test_a_run_mixing_a_group_row_and_a_line_row_judges_the_justification_like_its_cell() -> None:
+    # 묶음 행(사유 있음)과 같은 대상의 줄 행(사유 없음)이 한 구간 — 칸에는 묶음 행의 사유가 실리니 "사유 없음"이 아니다. 반대로 둘 다 비면
+    # 한 행으로 센다(매핑 행 둘이 아니라 Excel 행 하나)
+    first, second = line("3.1 First line.", hidden=3), line("Second line.")
+    document, found = _one_group_document(first, second)
+
+    def count(group_text: str) -> tuple[str, str]:
+        mappings = (
+            SnapMapping(1, "group", found.id, "node", 104, 0, justification_extra=group_text, unchanged_state="changed"),
+            SnapMapping(2, "line", second.id, "node", 104, 0, unchanged_state="changed"),
+        )
+        shot = snapshot(document, WI, mappings=mappings)
+        rows = build_restructuring_rows(shot)
+        info = dict(
+            (row[0], row[1])
+            for row in texts(build_info_sheet(shot, count_export(resolve_groups(shot), rows), ExportStamp("qa.member", datetime(2026, 12, 4, 9, 5, tzinfo=KST), "1.7.29")).rows)
+        )
+        assert len(rows) == 1 and texts(rows)[0][8] == group_text
+        return info["Changed rows"], info["Changed rows without justification"]
+
+    assert count("Moved to Chapter 3.") == ("1", "0")
+    assert count("") == ("1", "1")
+
+
+def test_a_same_row_leaves_the_summary_out_even_if_the_section_text_differs() -> None:
+    # 사람이 "바뀌지 않음"으로 되돌렸으면(실효 상태 same) 섹션 글이 달라도 빈칸이다(U4)
     mappings = _with_states("changed", "changed", "changed", "changed", "same", None)
 
-    rows = texts(build_restructuring_rows(snapshot(ASIS, WI, SOP, mappings=mappings)))
+    rows = build_restructuring_rows(snapshot(ASIS, WI, SOP, mappings=mappings))
 
-    assert rows[4][7] == ""
+    assert rows[4].cells[7].text == "" and rows[4].cells[7].segments is None
 
 
-def test_info_counts_changed_rows_and_those_without_a_summary() -> None:
+def test_info_counts_changed_rows_and_those_without_a_justification() -> None:
     shot = snapshot(ASIS, WI, SOP, mappings=_with_states("same", "changed", "changed", "same", "changed", None))
     rows = build_restructuring_rows(shot)
 
@@ -230,7 +291,8 @@ def test_info_counts_changed_rows_and_those_without_a_summary() -> None:
         for row in texts(build_info_sheet(shot, count_export(resolve_groups(shot), rows), ExportStamp("qa.member", datetime(2026, 12, 4, 9, 5, tzinfo=KST), "1.7.29")).rows)
     )
 
-    assert (info["Changed rows"], info["Changed rows without summary"]) == ("3", "2")
+    # 바뀐 행 2 · 3 · 5 가운데 사람 사유가 있는 것은 3("Cleaning moved to Chapter 3.")뿐
+    assert (info["Changed rows"], info["Changed rows without justification"]) == ("3", "2")
 
 
 def _one_group_document(*lines: SnapLine, doc_no: str = "SOP-QA-0105", doc_id: int = 14) -> tuple[SnapDocument, SnapGroup]:
@@ -240,34 +302,39 @@ def _one_group_document(*lines: SnapLine, doc_no: str = "SOP-QA-0105", doc_id: i
 
 
 def test_a_line_row_with_the_same_target_keeps_its_own_text_in_the_run() -> None:
-    # (a) 묶음 → Chapter 3, 둘째 줄은 같은 Chapter 3의 제 행(덧붙임 · 요약) — 구간은 하나, 글은 둘째 줄 행의 것까지
+    # (a) 묶음 → Chapter 3, 둘째 줄은 같은 Chapter 3의 제 행(사유) — 구간은 하나, 사유는 둘째 줄 행의 것까지
     first, second = line("3.1 First line.", hidden=3), line("Second line.")
     document, found = _one_group_document(first, second)
     mappings = (
         SnapMapping(1, "group", found.id, "node", 104, 0),
-        SnapMapping(2, "line", second.id, "node", 104, 0, justification_extra="LINE EXTRA", change_summary="LINE SUMMARY"),
+        SnapMapping(2, "line", second.id, "node", 104, 0, justification_extra="LINE EXTRA"),
     )
 
     rows = texts(build_restructuring_rows(snapshot(document, WI, mappings=mappings)))
 
     assert len(rows) == 1
-    assert rows[0][6:] == ["Chapter 3", "LINE SUMMARY", "Synthetic: per-instrument SOPs regrouped.\nLINE EXTRA"]
+    assert rows[0][6:] == ["Chapter 3", "", "LINE EXTRA"]
 
 
 def test_the_group_text_stays_when_the_first_line_has_its_own_row_to_the_same_target() -> None:
-    # (b) 묶음 → Chapter 3 + "GROUP EXTRA", 첫 줄은 같은 대상의 제 행(글 없음) — 묶음 행의 글이 사라지지 않는다. 같은 글은 한 번
+    # (b) 묶음 → Chapter 3 + "GROUP EXTRA", 첫 줄은 같은 대상의 제 행(사유 없음) — 묶음 행의 사유가 사라지지 않는다. 같은 글은 한 번
     first, second, third = line("3.1 First line.", hidden=3), line("Second line."), line("Third line.")
     document, found = _one_group_document(first, second, third)
     mappings = (
-        SnapMapping(1, "group", found.id, "node", 104, 0, justification_extra="GROUP EXTRA", change_summary="Same."),
+        SnapMapping(1, "group", found.id, "node", 104, 0, justification_extra="GROUP EXTRA"),
         SnapMapping(2, "line", first.id, "node", 104, 0),
-        SnapMapping(3, "line", third.id, "node", 104, 0, justification_extra="GROUP EXTRA", change_summary="Third changed."),
+        SnapMapping(3, "line", third.id, "node", 104, 0, justification_extra="GROUP EXTRA", unchanged_state="changed"),
     )
 
     rows = build_restructuring_rows(snapshot(document, WI, mappings=mappings))
 
     assert len(rows) == 1 and rows[0].meta.mapping_id == 2
-    assert texts(rows)[0][7:] == ["Same.\nThird changed.", "Synthetic: per-instrument SOPs regrouped.\nGROUP EXTRA"]
+    assert texts(rows)[0][8] == "GROUP EXTRA"
+    # 덮는 행 가운데 하나라도 바뀜이면 구간의 세 줄 전부를 Chapter 3 글과 견준다 — 맺은 To-be 줄이 없으니 세 줄 모두 빠짐, 섹션 글은 이 행의
+    # 글이 아니라 싣지 않는다
+    assert _segments(rows[0]) == [
+        ("del", "First line."), ("same", "\n"), ("del", "Second line."), ("same", "\n"), ("del", "Third line."),
+    ]
 
 
 def test_an_out_of_scope_row_reads_na() -> None:
@@ -276,7 +343,7 @@ def test_an_out_of_scope_row_reads_na() -> None:
     rows = texts(build_restructuring_rows(snapshot(document, WI, mappings=(SnapMapping(1, "group", found.id, "na", None, 0),))))
 
     assert rows[0][4:7] == ["N/A", "", "N/A"]
-    assert rows[0][8] == "Synthetic: per-instrument SOPs regrouped."
+    assert rows[0][7:] == ["", ""]  # 범위 밖 행은 견주지 않고, 사람 사유가 없으면 Justification도 빈칸(묶음 사유는 Info에만)
 
 
 def test_document_numbers_sort_naturally_in_both_sheets() -> None:

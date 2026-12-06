@@ -18,7 +18,9 @@ import { AssignColumns } from "@/components/assign/assign-columns";
 import { AssignHelp } from "@/components/assign/assign-help";
 import { PickPanel, type PanelSubject } from "@/components/assign/pick-panel";
 import { AxisNotice } from "@/components/assign/axis-notice";
+import { BatchJustificationPanel } from "@/components/assign/batch-justification-panel";
 import { BatchPanel } from "@/components/assign/batch-panel";
+import { BatchTab } from "@/components/assign/batch-tab";
 import { BottomSheet } from "@/components/assign/bottom-sheet";
 import { IconsNotice } from "@/components/assign/icons-notice";
 import { LinkGutter } from "@/components/assign/link-gutter";
@@ -46,7 +48,7 @@ import { ApiError } from "@/lib/api";
 import { isAdvanceLive, readAdvanceDwell, readDwellKey } from "@/lib/advance-motion";
 import type { AsisEditResult } from "@/lib/api-asis-edit";
 import type { TobeEditResult } from "@/lib/api-tobe-edit";
-import { getBundleTobeLines, listJustificationPhrases, type MappingOrigin, type MappingWrite, type RecommendCandidate, type SourceRef, type TargetInput } from "@/lib/api-assign";
+import { getBundleTobeLines, listBundleJustifications, listJustificationPhrases, type MappingOrigin, type MappingWrite, type RecommendCandidate, type SourceRef, type TargetInput } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
 import { countBreaks, findFirstBreakGroup, listPickableLines } from "@/lib/asis-edit-model";
 import { findAssignKey, hasKeyboardFocus, isHeldWhileAiRanks, isTypingTarget, isWriteKey } from "@/lib/assign-keys";
@@ -56,8 +58,8 @@ import { revealTobeNode } from "@/lib/bottom-sheet-model";
 import {
   buildClearCommand,
   buildEditExtraCommand,
-  buildEditSummaryCommand,
   buildExactSendCommand,
+  buildJustificationReplaceCommand,
   buildNodeIndex,
   buildOverrideCommand,
   buildRemoveTargetCommand,
@@ -80,7 +82,7 @@ import {
   getSourceKey,
   keepVisiblePick,
   listGroupEntries,
-  listNoSummaryGroups,
+  listNoJustificationGroups,
   listPendingGroupIds,
   listPendingPicks,
   listPickSources,
@@ -102,6 +104,7 @@ import {
 import { useBundle } from "@/lib/bundle-store";
 import { setHelpOpen, useHelpPrefs } from "@/lib/help-prefs";
 import { useI18n } from "@/lib/i18n";
+import { countReplacedRows } from "@/lib/justification-model";
 import { navigate } from "@/lib/nav-buffer";
 import { readTobePreviewTarget } from "@/lib/preview-model";
 import { readTobePaint } from "@/lib/tobe-original-model";
@@ -252,6 +255,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [suggestAsked, setSuggestAsked] = useState<number | null>(null);
   const [extraDraft, setExtraDraft] = useState("");
   const [phrasesVersion, setPhrasesVersion] = useState(0);
+  // 이 묶음의 사유 고유값(다시 쓰기 제안 · Batch 사유 갈래)을 다시 받는 차례 - revision이 그대로인 거절된 바꾸기(404) 뒤에 올린다. 쓰기 · 되돌리기 · 충돌 재읽기는 revision이 열쇠에 든다
+  const [justVersion, setJustVersion] = useState(0);
+  const justKey = `${view.revision}:${justVersion}`;
   const [scrollTo, setScrollTo] = useState<ScrollTarget | null>(startView.scrollTo);
   // Batch 탭 줄을 누른 후보의 To-be 섹션(사용자 요청 2026-12-06) - 고르지 않고 To-be Tree가 그 줄까지 그려 굴러 가 보이게만. As-is 커서와 함께 굴리니 굴림을 따로 둔다
   const [tobeFocus, setTobeFocus] = useState<number | null>(null);
@@ -265,6 +271,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [isBatchMounted, setBatchMounted] = useState(false);
   if (preview.tab === "batch" && !isBatchMounted) setBatchMounted(true);
   const [batchResult, setBatchResult] = useState<BatchResult | null>(null);
+  // Batch 사유 갈래의 마지막으로 받아들여진 바꾸기에서 사유가 바뀐 행 수와 그 응답의 revision - revision이 움직이면(Ctrl+Z · 다른 쓰기) 결과 줄은 낡아 그리지 않는다
+  const [justResult, setJustResult] = useState<{ rows: number; revision: number } | null>(null);
   // 글쇠를 꾹 눌러 옮기는 중인가 - 원본이 움직임 없이 바로 따라간다
   const [repeating, setRepeating] = useState(false);
   const help = useHelpPrefs("assign");
@@ -273,6 +281,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   // 펼치기 · 접기의 아코디언 움직임(P3) - 접힘 · 줄 펼침을 바꾸는 곳은 모두 이것을 지난다
   const foldMotion = useTreeFoldMotion(board);
   const phrases = useLoaded((signal) => listJustificationPhrases(signal), String(phrasesVersion));
+  const ownJustifications = useLoaded((signal) => listBundleJustifications(bundleId, signal), `${bundleId}:${justKey}`);
 
   const queue = useAssignQueue(bundleId, {
     readRevision,
@@ -284,8 +293,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     onWrite(write, command) {
       applyWrite(write);
       if (command.type === "exact_send") setBatchResult(readBatchResult(write));
-      // 덧붙인 사유를 실어 보냈으면 목록이 바뀌었다 - 다른 묶음의 사유 칸에 바로 보이게 다시 읽는다
-      if (command.type === "save" && command.ops.some((op) => op.op !== "clear" && op.justification_extra)) setPhrasesVersion((version) => version + 1);
+      if (command.type === "justification_replace") setJustResult({ rows: countReplacedRows(write), revision: write.revision });
+      // 사유를 실어 보냈으면 목록이 바뀌었다 - 다른 묶음의 사유 칸에 바로 보이게 다시 읽는다(바꾸기도 새 글을 목록에 적는다)
+      if (command.type === "justification_replace" || (command.type === "save" && command.ops.some((op) => op.op !== "clear" && op.justification_extra))) setPhrasesVersion((version) => version + 1);
     },
     async onConflict() {
       await reload();
@@ -295,6 +305,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       // 새 섹션 번호를 받지 않았으면 알림 대신 번호 창을 까닭과 함께 다시 연다(줄의 다른 명령은 그대로 이어 간다)
       if (tobeEdit.handleRefused(error, command)) return;
       showToast(humanizeApiError(error, t), "error");
+      // 그 글을 가진 행이 그새 없어졌다(404 justification_not_found) - revision이 그대로일 수 있어 사유 목록은 따로 다시 받는다
+      if (command.type === "justification_replace") setJustVersion((version) => version + 1);
       // 되돌리기 거절 · 지워진 대상처럼 화면이 낡았을 수 있는 거절(409 · 404, 낡은 To-be 섹션으로 보낸 422)은 다시 읽어 맞춘다. 줄이 이 읽기를 기다린다 -
       // 기다리지 않으면 뒤 명령의 응답을 넣은 다음에 이 읽기(그 저장 앞의 값)가 도착해 방금 보낸 칩을 미배정으로 덮는다
       if (error instanceof ApiError && (error.status === 409 || error.status === 404 || (error.status === 422 && STALE_TARGET_CODES.has(error.rule?.code ?? "")))) await reload();
@@ -326,7 +338,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   );
   const order = asisPlan.order;
   const filteredOrder = search.asisMatchOrder;
-  const noSummaryGroups = useMemo(() => listNoSummaryGroups(view.groups.values(), view.rows), [view.groups, view.rows]);
+  const noJustificationGroups = useMemo(() => listNoJustificationGroups(view.groups.values(), view.rows), [view.groups, view.rows]);
   const unsettled = queue.unsettled;
   const queueState = queue.state;
   const pending = useMemo(() => listPendingPicks([queueState.running, queueState.halted?.command ?? null, ...queueState.waiting].flatMap((command) => (command ? [command.payload] : []))), [queueState]);
@@ -947,7 +959,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               plan={asisPlan}
               total={entries.length}
               nDocuments={asis.length}
-              noSummary={noSummaryGroups}
+              noJustification={noJustificationGroups}
               groups={view.groups}
               documentTargets={view.documents}
               documentProgress={documentProgress}
@@ -1036,20 +1048,39 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
             preview={preview.dock === "tab" ? previewBody : null}
             batch={
               isBatchMounted ? (
-                <BatchPanel
-                  bundleId={bundleId}
-                  revision={view.revision}
-                  asis={asis}
-                  nodeIndex={nodeIndex}
-                  cursorGroupId={cursorGroupId}
-                  canWrite={canWrite}
-                  isSending={unsettled.some((command) => command.type === "exact_send")}
-                  result={batchResult}
-                  onSend={(items) => {
-                    setBatchResult(null);
-                    enqueue(buildExactSendCommand(items));
-                  }}
-                  onPick={handleBatchPick}
+                <BatchTab
+                  renderExact={(switcher) => (
+                    <BatchPanel
+                      bundleId={bundleId}
+                      revision={view.revision}
+                      asis={asis}
+                      nodeIndex={nodeIndex}
+                      cursorGroupId={cursorGroupId}
+                      canWrite={canWrite}
+                      isSending={unsettled.some((command) => command.type === "exact_send")}
+                      result={batchResult}
+                      onSend={(items) => {
+                        setBatchResult(null);
+                        enqueue(buildExactSendCommand(items));
+                      }}
+                      onPick={handleBatchPick}
+                      switcher={switcher}
+                    />
+                  )}
+                  renderJustification={(switcher) => (
+                    <BatchJustificationPanel
+                      bundleId={bundleId}
+                      loadKey={justKey}
+                      canWrite={canWrite}
+                      isSending={unsettled.some((command) => command.type === "justification_replace")}
+                      result={justResult !== null && justResult.revision === view.revision ? justResult.rows : null}
+                      onReplace={(from, to) => {
+                        setJustResult(null);
+                        enqueue(buildJustificationReplaceCommand(from, to));
+                      }}
+                      switcher={switcher}
+                    />
+                  )}
                 />
               ) : null
             }
@@ -1078,7 +1109,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
                 aiPending={recommendations.aiState === "pending"}
                 aiWaiting={isAiWaiting}
                 onDeletedHint={() => send(sources, [{ kind: "deleted" }], "set", "ai")}
-                bundleJustification={bundle?.default_justification ?? ""}
+                ownJustifications={ownJustifications.data?.items ?? []}
                 extraDraft={extraDraft}
                 phrases={phrases.data?.phrases ?? []}
                 canWrite={canWrite}
@@ -1097,7 +1128,6 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
                     revision={view.revision}
                     canWrite={canWrite}
                     onOverride={(mappingId, override) => enqueue(buildOverrideCommand(mappingId, override))}
-                    onEditSummary={(mappingId, text) => enqueue(buildEditSummaryCommand(mappingId, text))}
                   />
                 )}
               />
@@ -1118,7 +1148,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         entryById={entryById}
         pick={pick}
         groups={view.groups}
-        noSummary={noSummaryGroups}
+        noJustification={noJustificationGroups}
         nodeIndex={nodeIndex}
         onMoveTo={moveTo}
         onShowNode={handleShowNode}

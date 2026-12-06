@@ -2,11 +2,11 @@
 // 무엇이 같은지는 서버(GET /exact-matches - exact_match.match_exact_sections)가 정하고 이 판은 그 목록을 그린다(G15, 판정 사본 없음).
 // 위: 가벼운 요약(후보 · 애매 수, As-is 문서마다의 수 - 누르면 그 문서만). 가운데: 목록(묶음 번호 · 제목 → To-be 문서 › 섹션, 줄 수 - 기본 모두 체크,
 // 줄을 누르면 그 묶음으로 커서가 가고 To-be Tree는 그 섹션을 펼쳐 보인다 - 고르지는 않는다). 아래: "n개 보내기"(쓰기 줄의 exact_send 하나 - Ctrl+Z 한 번이 모두 되돌린다)와 보낸 결과 한 줄.
-// 목록은 탭이 보이는 동안 매핑 revision이 바뀔 때마다 다시 받는다(숨긴 탭은 <Activity>가 받기를 멈춘다). 셈은 lib/batch-model.ts.
+// 목록은 탭이 보이는 동안 매핑 revision이 바뀔 때마다 다시 받는다(숨긴 탭은 <Activity>가 받기를 멈춘다). 셈은 lib/batch-model.ts. Batch 탭의 첫째 갈래다(batch-tab.tsx - 머리 맨 위에 갈래 고르기).
 "use client";
 
 import { ArrowRight, CopyCheck, Send } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { Checkbox } from "@/components/ui/checkbox";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -47,9 +47,11 @@ interface BatchPanelProps {
   onSend: (items: readonly ExactMatch[]) => void;
   /** 줄을 눌렀다 - 그 As-is 묶음으로 커서를 옮기고(Send 탭과 같은 고르기) To-be Tree에서 그 섹션을 보이게 한다(nodeId null이면 나무에 없는 섹션) */
   onPick: (groupId: number, nodeId: number | null) => void;
+  /** 위에 서는 갈래 고르기(batch-tab.tsx) */
+  switcher?: ReactNode;
 }
 
-export function BatchPanel({ bundleId, revision, asis, nodeIndex, cursorGroupId, canWrite, isSending, result, onSend, onPick }: BatchPanelProps) {
+export function BatchPanel({ bundleId, revision, asis, nodeIndex, cursorGroupId, canWrite, isSending, result, onSend, onPick, switcher }: BatchPanelProps) {
   const { t } = useI18n();
   const loaded = useLoaded((signal) => getExactMatches(bundleId, signal), `${bundleId}:${revision}`);
   const [unchecked, setUnchecked] = useState<ReadonlySet<number>>(NO_IDS);
@@ -58,7 +60,8 @@ export function BatchPanel({ bundleId, revision, asis, nodeIndex, cursorGroupId,
 
   if (data === null) {
     return (
-      <div className="asg-col-body grid content-start p-3" role="tabpanel" aria-label={t("assign.tab.batch")} data-testid="assign-batch">
+      <div className="asg-col-body grid content-start gap-3 p-3" role="tabpanel" aria-label={t("assign.tab.batch")} data-testid="assign-batch">
+        {switcher}
         {loaded.error !== null ? <LoadError error={loaded.error} onRetry={loaded.reload} testId="assign-batch" compact /> : <span className="sk h-24" aria-hidden data-testid="assign-batch-loading" />}
       </div>
     );
@@ -75,6 +78,7 @@ export function BatchPanel({ bundleId, revision, asis, nodeIndex, cursorGroupId,
   return (
     <div className="asg-bat" role="tabpanel" aria-label={t("assign.tab.batch")} data-testid="assign-batch" data-loading={loaded.isLoading ? "" : undefined}>
       <header className="asg-ihd" data-testid="assign-batch-summary">
+        {switcher}
         <p className="asg-bat-intro">{t("assign.batch.intro")}</p>
         <div className="asg-imeta">
           <span className="asg-pill" data-tone={items.length > 0 ? "acc" : undefined} data-testid="assign-batch-candidates">

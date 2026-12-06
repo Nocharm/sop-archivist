@@ -1,4 +1,4 @@
-// Export 남은 일의 묶음 줄 - Assign의 As-is Tree와 같은 줄 부품(ui/tree-row.tsx: 번호 · 글 · 칩 하나 + n)에 오른쪽 "Assign →" / "Write summary →"를 얹는다(D29, 시안 층 5).
+// Export 남은 일의 묶음 줄 - Assign의 As-is Tree와 같은 줄 부품(ui/tree-row.tsx: 번호 · 글 · 칩 하나 + n)에 오른쪽 "Assign →" / "Write justification →"를 얹는다(D29, 시안 층 5).
 // 줄 · 칩 · 어느 묶음인가는 서버가 계산해 보낸 값(남은 일 항목의 groups)이고 여기서 다시 세지 않는다. 두 칸으로 나누는 기준은 lib/export-model.ts splitInHalf.
 
 import { StatusChips } from "@/components/assign/status-chip";
@@ -74,7 +74,7 @@ function RemainingColumn({ bundleId, rows }: { bundleId: number; rows: readonly 
               <>
                 <StatusChips chips={chips} testId={`export-remaining-row-${group.group_id}-chip`} t={t} />
                 <button type="button" className="exp-remain-go" data-testid={`export-remaining-go-${group.group_id}`} data-action={action}>
-                  {t(action === "summary" ? "export.remaining.summary" : "export.remaining.assign")}
+                  {t(action === "justification" ? "export.remaining.justification" : "export.remaining.assign")}
                 </button>
               </>
             }

@@ -1,14 +1,17 @@
 """결과 Excel API — 합성 묶음 다섯(같음 · 갈라짐 · 1:다 · 삭제 · 미배정)이 7행(N11-AC1), Step No. 꼴(AC3), 수식 막기(AC4),
-남은 일이 있어도 받기(AC6), 파일 열어 보기(N11-T3), 골든(N11-T4 — `UPDATE_GOLDEN=1`이면 다시 뽑는다)."""
+남은 일이 있어도 받기(AC6), 파일 열어 보기(N11-T3), 골든(N11-T4 — `UPDATE_GOLDEN=1`이면 다시 뽑는다), 기계가 계산한 Change summary의
+서식 있는 글과 행의 사람 Justification(사용자 결정 2026-12-06)."""
 
 import json
 import os
 import pathlib
 from io import BytesIO
+from zipfile import ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
+from openpyxl.cell.rich_text import CellRichText, TextBlock
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,7 +19,8 @@ from app.sop import ingest
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from app.sop.models import BundleEvent
-from app.sop.sheet_model import R_COLUMN_WIDTHS, R_HEADERS
+from app.sop.excel_export import ADDED_COLOR, DELETED_COLOR, save_workbook, write_rich_cell
+from app.sop.sheet_model import R_COLUMN_WIDTHS, R_HEADERS, ChangeSegment
 from scripts.synthetic_tobe import TOBE_SOP_FILE_NAME, TOBE_WI_FILE_NAME, build_tobe_sop, build_tobe_wi
 from tests.access_helpers import add_grant, run_in_session
 from tests.docx_factory import build_docx, p
@@ -120,10 +124,18 @@ def test_five_groups_export_seven_rows(ac1: Ac1Bundle) -> None:
     assert [row[2] for row in cells] == ["7.4.1", "7.4.2", "7.4.2", "7.5", "7.5", "7.6", "8.1"]
     same, deleted, unassigned = cells[0], cells[5], cells[6]
     assert same[3] == "Look at the level indicator of Instrument X." and same[7] == ""  # 같은 글 행의 Change summary는 빈칸(N10)
-    assert [row[7] for row in cells[1:5]] == ["Revised"] * 4  # 바뀐 행인데 요약이 없으면 묶음 언어의 Revised(D12)
-    assert (deleted[4], deleted[6]) == ("Deleted", "Deleted")
+    # 바뀐 행의 Change summary는 기계가 계산한 조각 — 칸 글은 조각 글을 이은 것이고, 빠짐 · 더함이 있다(사용자 결정 2026-12-06)
+    for row in restructuring["rows"][1:5]:
+        segments = row["segments"]["7"]
+        assert row["cells"][7] == "".join(piece["text"] for piece in segments) != ""
+        assert {piece["kind"] for piece in segments} & {"del", "add"}
+    # 조각은 바뀐 행만 — 같음 · Deleted · 미배정 행과 다른 시트의 행은 키째 없다(응답이 부풀지 않게)
+    assert not any("segments" in row for row in [*restructuring["rows"][0:1], *restructuring["rows"][5:], *_sheet(preview, "Info")["rows"]])
+    assert (deleted[4], deleted[6], deleted[7]) == ("Deleted", "Deleted", "")
     assert unassigned[4:] == ["", "", "", "", ""]  # 미배정 행의 To-be 칸 · 사유는 빈칸
-    assert cells[2][8] == f"{REASON}\n{EXTRA}" and cells[1][8] == REASON  # 묶음 사유 + 덧붙임(D11)
+    assert cells[2][8] == EXTRA and cells[1][8] == ""  # 행의 사람 사유만 — 묶음 사유는 Info에만
+    info = {row["cells"][0]: row["cells"][1] for row in _sheet(preview, "Info")["rows"]}
+    assert info["Bundle justification"] == REASON
     # Step No. 꼴(AC3) — WI 단계 · 단계 없는 Chapter · SOP 조항
     assert [row[6] for row in cells[:5]] == ["Chapter 1, 1.1", "Chapter 1, 1.2", "Chapter 3", "Chapter 2, 2.1", "6.1.1"]
     assert [row["meta"]["group_id"] for row in restructuring["rows"]] == [ac1.groups[row[2]]["id"] for row in cells]
@@ -151,9 +163,10 @@ def test_unresolved_items_link_to_the_assign_screen_and_do_not_block(ac1: Ac1Bun
         "key": "unnamedIcons", "count": 3, "href": f"/bundles/{ac1.bundle_id}/icons", "notice": False, "groups": [],
         "groups_truncated": False,
     }
-    # 요약 없는 바뀐 행 — 묶음 · 줄 자신의 행이 있는 묶음이 줄로 실린다(문서째 행은 수에만)
-    no_summary = items["changedNoSummary"]
-    assert [group["group_id"] for group in no_summary["groups"]] and len(no_summary["groups"]) <= no_summary["count"]
+    # 사유 없는 바뀐 행 — 묶음 · 줄 자신의 행이 있는 묶음이 줄로 실린다(문서째 행은 수에만). 사유를 적은 7.4.2 둘째 줄 행은 빠진다
+    no_justification = items["changedNoJustification"]
+    assert [group["group_id"] for group in no_justification["groups"]] and len(no_justification["groups"]) <= no_justification["count"]
+    assert "changedNoSummary" not in items
     info = {row["cells"][0]: row["cells"][1] for row in _sheet(preview, "Info")["rows"]}
     assert info["Unnamed icons"] == "3"
     assert preview["remaining"] == sum(item["count"] for item in preview["unresolved"] if not item["notice"]) >= 1
@@ -188,6 +201,38 @@ def test_the_file_has_three_sheets_header_widths_freeze_and_filter(ac1: Ac1Bundl
 
     events = run_in_session(_events)
     assert len(events) == 1 and events[0][1]["rows"] == 7
+
+
+def test_the_change_summary_is_rich_text_red_strike_and_green(ac1: Ac1Bundle) -> None:
+    book = load_workbook(BytesIO(ac1.download().content), rich_text=True)
+    sheet = book["Restructuring"]
+
+    assert sheet.cell(2, 8).value is None  # 같은 글 행은 빈칸
+    cell = sheet.cell(3, 8).value  # 7.4.2 → 1.2(바뀜)
+    assert isinstance(cell, CellRichText)
+    runs = [(run.text, run.font.color.rgb, bool(run.font.strike)) for run in cell if isinstance(run, TextBlock)]
+    assert {(rgb, strike) for _, rgb, strike in runs} <= {(DELETED_COLOR, True), (ADDED_COLOR, False)} and runs
+    preview = _sheet(ac1.preview().json(), "Restructuring")["rows"][1]["segments"]["7"]
+    assert [(text, rgb == DELETED_COLOR) for text, rgb, _ in runs] == [
+        (piece["text"], piece["kind"] == "del") for piece in preview if piece["kind"] != "same"
+    ]  # 파일과 미리보기가 같은 조각
+    assert sheet.cell(4, 9).value == EXTRA and sheet.cell(3, 9).value is None  # Justification은 행의 사람 사유만
+
+
+def test_a_blank_only_run_keeps_its_line_break() -> None:
+    # 공백 · 줄바꿈만 든 run도 xml:space="preserve" — openpyxl은 앞뒤 공백이 있는 글에만 붙여, 문단 사이 "\n"만 든 run을 Excel이 지운다
+    workbook = Workbook()
+    cell = workbook.active.cell(1, 1)
+    segments = [ChangeSegment(kind="del", text="Old line."), ChangeSegment(kind="same", text="\n"), ChangeSegment(kind="add", text="New line.")]
+
+    write_rich_cell(cell, segments)
+    data = save_workbook(workbook)
+
+    with ZipFile(BytesIO(data)) as archive:
+        sheet_xml = archive.read("xl/worksheets/sheet1.xml").decode()
+    assert '<t xml:space="preserve">\n</t>' in sheet_xml
+    value = load_workbook(BytesIO(data), rich_text=True).active.cell(1, 1).value
+    assert [run.text if isinstance(run, TextBlock) else run for run in value] == ["Old line.", "\n", "New line."]
 
 
 def test_formula_like_text_stays_text(client: TestClient) -> None:

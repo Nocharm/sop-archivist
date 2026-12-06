@@ -1,6 +1,6 @@
 // 배정 상태 칩 - 묶음 · 줄 · 문서 줄 · Send 탭 · 도움말이 같이 쓴다. 무엇을 보일지(색 · 글 · 물려받음 · 기다림 · 차례)는 lib/assign-model.ts가 서버 풀이에서 정하고, 여기는 그리기만 한다.
 // 칩 글은 화면 언어와 상관없이 영어(D7). 줄에 칩이 여럿이면 첫 칩(CHIP_ORDER 차례) 하나와 +n - +n에 올리거나 누르거나 포커스가 가면 칩 전부와 할 일이 팝오버로 뜬다(D8).
-// Target removed 칩은 서버가 보낸 까닭(어느 문서를 언제 누가 지웠나, D25)을, No summary · Split · Deleted 같은 칩은 할 일을(hv7), 보낸 곳 칩은 온 경로를(hv3)
+// Target removed 칩은 서버가 보낸 까닭(어느 문서를 언제 누가 지웠나, D25)을, No justification · Split · Deleted 같은 칩은 할 일을(hv7), 보낸 곳 칩은 온 경로를(hv3)
 // `data-tip`에 싣는다 - 감싼 Tree의 useDelegatedTip이 띄운다. 태그 설명은 화면 언어와 상관없이 영어(D7). 보낸 곳 칩은 `data-hv`로 Tree의 그 섹션을 짚는다(호버 연결).
 // 팝오버는 열 때만 그리고, 칩 묶음 왼쪽에 펼쳐 아래 줄의 칩 · +n 열을 덮지 않는다.
 "use client";
@@ -22,7 +22,7 @@ const TONE_LABEL: Partial<Record<ChipTone, string>> = {
   split: "assign.chip.split",
   partial: "assign.chip.partial",
   empty: "assign.chip.empty",
-  noSummary: "assign.chip.noSummary",
+  noJustification: "assign.chip.noJustification",
   targetRemoved: "assign.chip.targetRemoved",
 };
 
@@ -33,7 +33,7 @@ export interface NodeHover {
 }
 
 /** 할 일을 툴팁으로 싣는 칩(hv7) - 보낸 곳(node)은 경로를, 미배정은 줄에 그리지 않는다(D7) */
-const TIP_TONES: ReadonlySet<ChipTone> = new Set<ChipTone>(["targetRemoved", "noSummary", "split", "partial", "deleted", "na", "empty"]);
+const TIP_TONES: ReadonlySet<ChipTone> = new Set<ChipTone>(["targetRemoved", "noJustification", "split", "partial", "deleted", "na", "empty"]);
 
 /** 칩의 툴팁 - 보낸 곳은 온 경로(없으면 띄우지 않는다), 나머지는 할 일 */
 function readChipTip(chip: Chip, t: TFunc, nodeHover: NodeHover | undefined): string | undefined {
