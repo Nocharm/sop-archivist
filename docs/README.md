@@ -16,6 +16,7 @@
 | 문서 | 내용 |
 |------|------|
 | [superpowers/specs/2026-12-03-sop-mapping-v2-design.md](superpowers/specs/2026-12-03-sop-mapping-v2-design.md) | **v2 제품 명세**: 섹션 매핑 재구성 — 목적과 범위, 사용자 결정 U1~U19 · 작성자 판단 D1~D17 · 착수 결정 K1~K10, 전역 제약 G1~G18, 용어와 표, 모듈 요약(N01~N16), 실사례 근거 숫자 |
+| [superpowers/specs/2026-12-06-tobe-structure-fix-design.md](superpowers/specs/2026-12-06-tobe-structure-fix-design.md) | To-be 구조 바로잡기 설계(경계 옮기기 · 새 섹션 · 합치기 · 번호 제목, 원본 다시 올리기 없이) — 사용자 확인 대기 |
 | [superpowers/plans/2026-12-03-v2-ledger.md](superpowers/plans/2026-12-03-v2-ledger.md) | v2 장부 — 착수 결정, 차례 · Alembic 번호, 모듈별 진행과 "아침에 볼 것" |
 | [superpowers/plans/2026-12-05-v2-ui-ledger.md](superpowers/plans/2026-12-05-v2-ui-ledger.md) | v2 UI 개편 장부 — 층 쌓기 시안 최종 결정 D1~D29, 스텝 U1~U13(브랜치 · model · 차례), 범위 밖, 진행. 시안 사본 [`design/2026-12-05-v2-ui-base.html`](design/2026-12-05-v2-ui-base.html)(브라우저로 열면 그대로 돈다) |
 | [superpowers/plans/2026-12-05-v2-ui-polish-ledger.md](superpowers/plans/2026-12-05-v2-ui-polish-ledger.md) | v2 UI 다듬기 장부 — 로컬 복잡 묶음으로 써 본 사용자 피드백 7(요청 원문 · 지휘자 해석), 스텝 P1~P7, 진행 |
