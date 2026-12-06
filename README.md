@@ -20,6 +20,7 @@ SOP Restructuring T/F가 쓰는 사내 웹 서비스 (FastAPI + Next.js, 사내 
 python3.11 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m scripts.reset_db                     # 데모 DB(dev 직원·부서·데모 권한) 만들기 — 옛 v1 dev.db면 비우고 다시 만든다
 .venv/bin/python -m scripts.seed_v2_demo                 # 합성 묶음 둘(ko · en) + qa.member에게 묶음 만들기 권한
+.venv/bin/python -m scripts.seed_v2_showcase             # (선택) 시연 묶음 하나 — Batch · 찾기 · 트리 깊이 · To-be 구조 고침
 AUTH_MODE=dev DEV_ENFORCE_PERMISSIONS=true APP_SYSADMINS=dev.admin .venv/bin/uvicorn app.main:app --reload --port 8777
 
 # 2) frontend (frontend/ 에서, 다른 터미널)
@@ -33,6 +34,7 @@ npm run dev                                              # http://localhost:3777
 py -3.11 -m venv .venv; .venv\Scripts\pip install -r requirements-dev.txt
 .venv\Scripts\python -m scripts.reset_db
 .venv\Scripts\python -m scripts.seed_v2_demo
+.venv\Scripts\python -m scripts.seed_v2_showcase
 $env:AUTH_MODE="dev"; $env:DEV_ENFORCE_PERMISSIONS="true"; $env:APP_SYSADMINS="dev.admin"; .venv\Scripts\uvicorn app.main:app --reload --port 8777
 
 # 2) frontend (frontend\ 에서, 다른 터미널)

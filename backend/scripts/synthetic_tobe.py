@@ -114,6 +114,8 @@ class SopSection:
     body_ko: tuple[str, ...] = ()
     tables: tuple[SopTable, ...] = ()
     has_flow_chart: bool = False
+    # 거짓이면 제목 스타일은 그대로 두고 자동 번호만 뺀다 — 번호 서식이 빠져 앞 절의 줄로 읽히는 절(구조 고침 시연 · showcase 시드)
+    is_numbered: bool = True
 
 
 @dataclass(frozen=True)
@@ -126,6 +128,7 @@ class SopSpec:
     appendix_items_en: tuple[str, ...] = ("Check the level bubble.", "Check the calibration label.")
     appendix_items_ko: tuple[str, ...] = ("수평 기포를 확인한다.", "교정 라벨을 확인한다.")
     unused_styles: tuple[str, ...] = ()  # 정의만 하고 쓰지 않는 사용자 정의 스타일(템플릿의 잡음 스타일 — 합성 템플릿만)
+    heading_levels: int = SOP_HEADING_LEVELS  # 절 제목 스타일 · 자동 번호의 수준 수 — 4 이상이면 6.1.2.1 꼴의 깊은 절(showcase 시드)
 
 
 # --- XML 조각 (표는 합친 칸 · 칸 안 스타일과 번호를 직접 정하려고 XML로 짠다) ---
@@ -310,7 +313,7 @@ def _add_relationships(document: DocxDocument, spec: WiSpec) -> None:
 def build_sop(spec: SopSpec) -> bytes:
     """SOP 템플릿 꼴의 문서 — 두 목차 뒤에 영문 세트, 그다음 국문 세트. 절 번호는 세트마다 따로 세는 Word 자동 번호다."""
     document = synthetic_docx.new_docx(spec.doc_no, spec.title_en)
-    heading_styles = [get_heading_style(level, lang) for lang in LANGS for level in range(1, SOP_HEADING_LEVELS + 1)]
+    heading_styles = [get_heading_style(level, lang) for lang in LANGS for level in range(1, spec.heading_levels + 1)]
     names = [
         *heading_styles, *APPENDIX_TITLE_STYLE.values(), *APPENDIX_BODY_STYLE.values(), CONTENTS_STYLE, *TOC_STYLES,
         *spec.unused_styles,
@@ -326,33 +329,38 @@ def build_sop(spec: SopSpec) -> bytes:
     return synthetic_docx.save_docx(document)
 
 
-def _number_sections(sections: Sequence[SopSection]) -> list[str]:
-    """절마다 보이는 번호(`6.1.1`) — 목차 줄을 쓰려고 Word와 같은 차례로 센다."""
-    counters = [0] * SOP_HEADING_LEVELS
+def _number_sections(sections: Sequence[SopSection], levels: int = SOP_HEADING_LEVELS) -> list[str]:
+    """절마다 보이는 번호(`6.1.1`) — 목차 줄을 쓰려고 Word와 같은 차례로 센다. 번호를 뺀 절은 세지 않고 빈 글자다(Word와 같다)."""
+    counters = [0] * levels
     numbers = []
     for section in sections:
+        if not section.is_numbered:
+            numbers.append("")
+            continue
         counters[section.level - 1] += 1
-        counters[section.level:] = [0] * (SOP_HEADING_LEVELS - section.level)
+        counters[section.level:] = [0] * (levels - section.level)
         numbers.append(".".join(str(count) for count in counters[: section.level]))
     return numbers
 
 
 def _add_sop_contents(document: DocxDocument, spec: SopSpec, lang: str) -> None:
     """목차 한 벌 — 1 · 2수준 절을 `toc 1` · `toc 2` 스타일 문단으로(앱은 목차 스타일 문단을 나무에 넣지 않는다)."""
-    for number, section in zip(_number_sections(spec.sections), spec.sections, strict=True):
-        if section.level <= len(TOC_STYLES):
+    for number, section in zip(_number_sections(spec.sections, spec.heading_levels), spec.sections, strict=True):
+        if number and section.level <= len(TOC_STYLES):
             title = section.title_ko if lang == "ko" else section.title_en
             document.add_paragraph(f"{number} {title}\t{section.level}", style=TOC_STYLES[section.level - 1])
 
 
 def _add_sop_set(document: DocxDocument, spec: SopSpec, lang: str) -> None:
     is_ko = lang == "ko"
-    heading_list = synthetic_docx.add_number_list(document, ["%1.", "%1.%2.", "%1.%2.%3."])
+    levels = [".".join(f"%{depth}" for depth in range(1, level + 1)) + "." for level in range(1, spec.heading_levels + 1)]
+    heading_list = synthetic_docx.add_number_list(document, levels)
     for section in spec.sections:
         heading = document.add_paragraph(
             section.title_ko if is_ko else section.title_en, style=get_heading_style(section.level, lang)
         )
-        synthetic_docx.set_numbering(heading, heading_list, section.level - 1)
+        if section.is_numbered:
+            synthetic_docx.set_numbering(heading, heading_list, section.level - 1)
         if section.has_flow_chart:
             flow = _add_plain_table(document, [["Flow chart"], [""]])
             synthetic_docx.add_inline_picture(flow.cell(1, 0).paragraphs[0], synthetic_docx.draw_figure(), size_cm=3)
