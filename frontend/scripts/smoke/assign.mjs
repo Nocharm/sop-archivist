@@ -1228,6 +1228,27 @@ export async function run() {
     });
   });
 
+  // 추천 카드를 누르면(사용자 요청 2026-12-06) 가리킬 뿐 아니라 To-be Tree가 그 섹션을 보이게 한다 - 내용 줄이 펼쳐지고 가리킴 칠이 서며, 고른 섹션은 그대로 비어 있다
+  await runStep("assign: pointing a suggestion card opens that section's lines in the To-be Tree", {}, async ({ page }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups }) => {
+        await openAssign(page, bundleId);
+        await clickGroup(page, groups["7.1"].id);
+        const card = page.locator('[data-testid="assign-recommend-1"][data-node]');
+        await card.waitFor({ timeout: T });
+        const nodeId = await card.getAttribute("data-node");
+        check("no section lines are open before pointing", (await page.locator(`[data-testid="assign-node-${nodeId}-lines"]`).count()) === 0);
+        await card.click();
+        await page.locator('[data-testid="assign-recommend-1"][data-armed]').waitFor({ timeout: T });
+        await page.locator(`[data-testid="assign-node-${nodeId}-lines"]`).waitFor({ timeout: T });
+        check("the pointed section shows its lines and the pointed paint", (await page.locator(`[data-testid="assign-node-${nodeId}"][data-pointed]`).count()) === 1);
+        check("pointing does not pick a section or save", (await page.locator('[data-testid="assign-picked-node"][data-empty]').count()) === 1 && (await readMappings(page, bundleId)).rows.length === 0);
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
   await runStep("assign: suggestions send with 1, and the group before lifts its section", {}, async ({ page, takeShot }) => {
     await withAssignBundle(
       page,
