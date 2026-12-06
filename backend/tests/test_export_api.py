@@ -6,10 +6,11 @@ import json
 import os
 import pathlib
 from io import BytesIO
+from zipfile import ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.cell.rich_text import CellRichText, TextBlock
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,8 +19,8 @@ from app.sop import ingest
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from app.sop.models import BundleEvent
-from app.sop.excel_export import ADDED_COLOR, DELETED_COLOR
-from app.sop.sheet_model import R_COLUMN_WIDTHS, R_HEADERS
+from app.sop.excel_export import ADDED_COLOR, DELETED_COLOR, save_workbook, write_rich_cell
+from app.sop.sheet_model import R_COLUMN_WIDTHS, R_HEADERS, ChangeSegment
 from scripts.synthetic_tobe import TOBE_SOP_FILE_NAME, TOBE_WI_FILE_NAME, build_tobe_sop, build_tobe_wi
 from tests.access_helpers import add_grant, run_in_session
 from tests.docx_factory import build_docx, p
@@ -128,7 +129,8 @@ def test_five_groups_export_seven_rows(ac1: Ac1Bundle) -> None:
         segments = row["segments"]["7"]
         assert row["cells"][7] == "".join(piece["text"] for piece in segments) != ""
         assert {piece["kind"] for piece in segments} & {"del", "add"}
-    assert "segments" not in restructuring["rows"][0] or restructuring["rows"][0]["segments"] == {}
+    # 조각은 바뀐 행만 — 같음 · Deleted · 미배정 행과 다른 시트의 행은 키째 없다(응답이 부풀지 않게)
+    assert not any("segments" in row for row in [*restructuring["rows"][0:1], *restructuring["rows"][5:], *_sheet(preview, "Info")["rows"]])
     assert (deleted[4], deleted[6], deleted[7]) == ("Deleted", "Deleted", "")
     assert unassigned[4:] == ["", "", "", "", ""]  # 미배정 행의 To-be 칸 · 사유는 빈칸
     assert cells[2][8] == EXTRA and cells[1][8] == ""  # 행의 사람 사유만 — 묶음 사유는 Info에만
@@ -215,6 +217,22 @@ def test_the_change_summary_is_rich_text_red_strike_and_green(ac1: Ac1Bundle) ->
         (piece["text"], piece["kind"] == "del") for piece in preview if piece["kind"] != "same"
     ]  # 파일과 미리보기가 같은 조각
     assert sheet.cell(4, 9).value == EXTRA and sheet.cell(3, 9).value is None  # Justification은 행의 사람 사유만
+
+
+def test_a_blank_only_run_keeps_its_line_break() -> None:
+    # 공백 · 줄바꿈만 든 run도 xml:space="preserve" — openpyxl은 앞뒤 공백이 있는 글에만 붙여, 문단 사이 "\n"만 든 run을 Excel이 지운다
+    workbook = Workbook()
+    cell = workbook.active.cell(1, 1)
+    segments = [ChangeSegment(kind="del", text="Old line."), ChangeSegment(kind="same", text="\n"), ChangeSegment(kind="add", text="New line.")]
+
+    write_rich_cell(cell, segments)
+    data = save_workbook(workbook)
+
+    with ZipFile(BytesIO(data)) as archive:
+        sheet_xml = archive.read("xl/worksheets/sheet1.xml").decode()
+    assert '<t xml:space="preserve">\n</t>' in sheet_xml
+    value = load_workbook(BytesIO(data), rich_text=True).active.cell(1, 1).value
+    assert [run.text if isinstance(run, TextBlock) else run for run in value] == ["Old line.", "\n", "New line."]
 
 
 def test_formula_like_text_stays_text(client: TestClient) -> None:

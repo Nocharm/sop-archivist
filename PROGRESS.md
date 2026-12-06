@@ -249,6 +249,7 @@
 
 - 사용자 결정 2026-12-06: Change summary는 사람이 쓰지 않고 기계가 As-is 글과 섹션 글을 견준 결과 전체(빠짐 빨강 취소선 · 더함 초록)를 읽을 때 계산(`change_summary.build_change_segments` — N10 줄 맞추기 · 정규화 재사용, 문단 안은 낱말 · 한글 어절은 글자), Excel 칸은 CellRichText · 미리보기는 같은 조각 `segments`. Justification 열은 행의 사람 사유만(묶음 사유는 Info에만), 사유 고유값 목록 · 일괄 바꾸기 API(apply_mapping_ops 한 번 · Ctrl+Z 한 번), 남은 일 `changedNoSummary` → `changedNoJustification`.
 - 가정: 쓰기 API의 `change_summary`는 받아도 무시(옛 화면 호환), 같은 사유 판정은 앞뒤 공백만. 시드(`seeds.py`)는 그대로 — 기본 사유와 같은 행은 사유를 저장하지 않아 Excel Justification이 비는 것은 스텝 2 · 시드 정리 때.
+- 검토 지적(1b): 행마다 같은 섹션 전부를 더함으로 싣던 것(한 섹션 · 300구간 3.0초 · 983만 자) → 맺은 To-be 줄들의 첫~끝 사이만(0.45초 · 11만 자), 차례 쌍은 내용어 Dice 0.3 하한 · contained 먼저, neutral As-is는 출력 언어, 공백 run preserve, 사유 없음은 Excel 행 단위(칸과 같은 기준), 뒤집은 같은 글 행은 `Revised` · `수정`.
 
 ## 2026-12-06 — Batch 줄의 To-be 펼침 · Unassign / Mark Deleted 구분 · 찾기 결과 없음 (fix/assign-batch-focus-labels-empty)
 

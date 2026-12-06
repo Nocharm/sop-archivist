@@ -10,7 +10,7 @@ DB를 모르는 순수 계산이다(N11-R1). 읽기는 export.py가 한다.
 """
 
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import PurePath
@@ -61,6 +61,8 @@ from app.sop.unchanged_rules import (
 )
 
 DELETED_TEXT, NA_TEXT = "Deleted", "N/A"  # 시스템 값 — 출력 언어와 상관없이 영어(D3)
+# 바뀐 행인데 기계 조각이 없을 때(사람이 바뀜으로 뒤집었고 글은 같다)의 Change summary — 묶음 출력 언어로(옛 D12 문구)
+REVISED_TEXT = {"en": "Revised", "ko": "수정"}
 MAX_DESCRIPTION_CHARS = 300  # Simple Description 길이 — 넘으면 자르고 "…"(한 칸이 한 줄 요약으로 읽히게)
 ELLIPSIS = "…"
 _DUPLICATE_TAIL = re.compile(r"#\d+$")  # 묶음 열쇠 · 마디 경로의 `#2` 꼬리 — Excel에는 적힌 번호만
@@ -327,13 +329,52 @@ def list_run_mappings(run: Run, target: Target, rows_by_id: Mapping[int, SnapMap
     return [rows_by_id[mapping_id] for mapping_id in found if mapping_id in rows_by_id]
 
 
-def count_changed_rows(mappings: Iterable[SnapMapping]) -> tuple[int, int]:
-    """(바뀐 매핑 행 수, 그 가운데 사람 Justification이 빈 수) — Info 시트와 남은 일 목록이 함께 쓴다(판정 is_changed_without_justification)."""
-    found = list(mappings)
-    return (
-        sum(1 for mapping in found if mapping.unchanged_state == STATE_CHANGED),
-        sum(1 for mapping in found if is_changed_without_justification(mapping.unchanged_state, mapping.justification_extra)),
-    )
+def join_distinct(texts: Iterable[str]) -> str:
+    """빈 글을 빼고 같은 글은 한 번만, 차례대로 줄바꿈으로 잇는다 — 한 행에 든 여러 매핑 행의 사람 글."""
+    return "\n".join(dict.fromkeys(text.strip() for text in texts if text.strip()))
+
+
+@dataclass(frozen=True)
+class RowSource:
+    """Restructuring 자료 행 하나의 재료 — 구간 하나 × 대상 하나(미배정 구간은 대상 None). covering은 그 구간의 줄들에게 그 대상을 준 매핑 행
+    전부(list_run_mappings)다. 행의 칸 · Info · 남은 일이 모두 이것을 읽는다."""
+
+    resolved: ResolvedGroup
+    run: Run
+    target: Target | None
+    covering: tuple[SnapMapping, ...]
+
+    @property
+    def state(self) -> str | None:
+        """행의 실효 상태 — 덮는 행 가운데 하나라도 바뀜이면 changed, 판정한 행이 있으면 same, 판정하지 않은 행(Deleted · N/A · 미배정)은 None."""
+        states = [item.unchanged_state for item in self.covering if item.unchanged_state is not None]
+        return STATE_CHANGED if STATE_CHANGED in states else states[0] if states else None
+
+    @property
+    def justification(self) -> str:
+        """Justification 칸 글 — 덮는 행의 사람 사유를 모은 것(대상만 같고 행이 다른 줄의 글이 사라지지 않게)."""
+        return join_distinct(item.justification_extra for item in self.covering)
+
+    @property
+    def lacks_justification(self) -> bool:
+        """바뀐 행인데 칸의 사유가 빈가 — 남은 일 changedNoJustification · Info가 칸과 같은 기준으로 센다(판정 is_changed_without_justification)."""
+        return is_changed_without_justification(self.state, self.justification)
+
+
+def list_row_sources(snapshot: BundleSnapshot, resolved: Sequence[ResolvedGroup]) -> Iterator[RowSource]:
+    """자료 행의 재료를 Excel 차례로 — build_restructuring_rows와 같은 차례 · 같은 수."""
+    rows_by_id = {mapping.id: mapping for mapping in snapshot.mappings}
+    for item in resolved:
+        for run in item.runs:
+            for target in run.targets or (None,):
+                covering = tuple(list_run_mappings(run, target, rows_by_id)) if target is not None else ()
+                yield RowSource(resolved=item, run=run, target=target, covering=covering)
+
+
+def count_changed_rows(sources: Iterable[RowSource]) -> tuple[int, int]:
+    """(바뀐 자료 행 수, 그 가운데 Justification 칸이 빈 수) — Info 시트와 남은 일 목록이 함께 쓴다(RowSource.lacks_justification)."""
+    found = list(sources)
+    return sum(1 for item in found if item.state == STATE_CHANGED), sum(1 for item in found if item.lacks_justification)
 
 
 class _ChangeContext:
@@ -358,55 +399,59 @@ class _ChangeContext:
             found = self._tobe[node_id] = TobeIndex(list(self._snapshot.tobe_lines.get(node_id, ())))
         return found
 
-    def build_segments(self, run: Run, target: Target, covering: Sequence[SnapMapping]) -> list[ChangeSegment]:
-        """Change summary 조각(사용자 결정 2026-12-06) — 그 구간의 줄들에게 그 대상을 준 매핑 행 가운데 하나라도 실효 상태가 바뀜이면 구간의 줄과
-        대상 섹션 글을 견준 조각, 모두 같음이면 빈칸(U4). 대상이 마디가 아닌 행(Deleted · N/A)은 빈칸."""
-        if target.kind != TARGET_NODE or target.node_id is None:
+    def build_segments(self, source: RowSource) -> list[ChangeSegment]:
+        """Change summary 조각(사용자 결정 2026-12-06) — 행의 실효 상태(RowSource.state)가 바뀜이면 구간의 줄과 대상 섹션 글을 견준 조각, 같음이면
+        빈칸(U4). 대상이 마디가 아닌 행(Deleted · N/A)은 빈칸."""
+        target = source.target
+        if target is None or target.kind != TARGET_NODE or target.node_id is None or source.state != STATE_CHANGED:
             return []
-        if not any(item.unchanged_state == STATE_CHANGED for item in covering):
-            return []
-        return build_change_segments([self._get_asis(line) for line in run.lines], self._get_tobe(target.node_id))
+        return build_change_segments(
+            [self._get_asis(line) for line in source.run.lines], self._get_tobe(target.node_id), output_lang=self._snapshot.output_lang,
+        )
 
 
-def join_distinct(texts: Iterable[str]) -> str:
-    """빈 글을 빼고 같은 글은 한 번만, 차례대로 줄바꿈으로 잇는다 — 한 행에 든 여러 매핑 행의 사람 글."""
-    return "\n".join(dict.fromkeys(text.strip() for text in texts if text.strip()))
-
-
-def build_restructuring_rows(snapshot: BundleSnapshot) -> list[SheetRow]:
+def build_restructuring_rows(snapshot: BundleSnapshot, resolved: Sequence[ResolvedGroup] | None = None) -> list[SheetRow]:
     """Restructuring 자료 행(머리 줄 없이) — 한 행은 As-is 번호 묶음 하나, 구간마다 대상 하나에 한 행(D1 · N11-R1).
 
-    Change summary는 기계가 계산한 조각(_ChangeContext.build_segments — 칸에 서식 있는 글로), Justification은 그 구간의 줄들에게 그 대상을 준
-    매핑 행 전부(list_run_mappings)의 사람 사유를 모은다 — 대상만 같고 행이 다른 줄(묶음 행 + 줄 자신의 행)의 글이 사라지지 않게. 묶음 사유는
-    행에 넣지 않는다(Info에만, 사용자 결정 2026-12-06). meta는 화면만 읽는다: group_id · mapping_id(첫 줄의
+    Change summary는 기계가 계산한 조각(_ChangeContext.build_segments — 칸에 서식 있는 글로) — 바뀐 행인데 조각이 없으면(사람이 바뀜으로 뒤집었고
+    글은 같다) 묶음 언어의 REVISED_TEXT. Justification은 RowSource.justification(덮는 매핑 행 전부의 사람 사유). 묶음 사유는 행에 넣지 않는다
+    (Info에만, 사용자 결정 2026-12-06). resolved는 이미 푼 resolve_groups(없으면 여기서 푼다). meta는 화면만 읽는다: group_id · mapping_id(첫 줄의
     행, 미배정 행은 None) · shared_cols(같은 묶음의 윗행과 같은 칸 1 · 2 · 3 · 4 · 9, cells 자리 0부터). 파일에는 값을 그대로 쓴다(N11-R2).
     """
     tobe_docs = {document.id: document for document in list_ready(snapshot, TOBE_SIDE)}
     rows_by_id = {mapping.id: mapping for mapping in snapshot.mappings}
     changes = _ChangeContext(snapshot)
     change_col = R_COLUMN_KEYS.index("change") + 1
+    revised = REVISED_TEXT.get(snapshot.output_lang, REVISED_TEXT["en"])
     rows: list[SheetRow] = []
-    for resolved in resolve_groups(snapshot):
-        previous: list[str] | None = None
-        for run in resolved.runs:
-            description = build_simple_description(run.lines[0], snapshot.icon_names)
-            for target in run.targets or (None,):
-                mapping = rows_by_id.get(target.mapping_id) if target is not None else None
-                covering = list_run_mappings(run, target, rows_by_id) if target is not None else []
-                texts = [
-                    get_doc_label(resolved.document), resolved.document.version, format_group_key(resolved.group.key),
-                    description, *_build_target_cells(snapshot, target, tobe_docs),
-                    "",  # Change summary — 조각(segments)에서 채운다
-                    join_distinct(item.justification_extra for item in covering),
-                ]
-                segments = changes.build_segments(run, target, covering) if target is not None else []
-                row = make_row("group_start" if previous is None else "in_group", texts, segments={change_col: segments})
-                shown = [cell.text for cell in row.cells]
-                shared = [] if previous is None else [col - 1 for col in R_SHARED_COLUMNS if shown[col - 1] == previous[col - 1]]
-                rows.append(row.model_copy(update={"meta": RowMeta(
-                    group_id=resolved.group.id, mapping_id=mapping.id if mapping is not None else None, shared_cols=shared,
-                )}))
-                previous = shown
+    previous: list[str] | None = None
+    last_group: int | None = None
+    descriptions: dict[int, str] = {}
+    for source in list_row_sources(snapshot, resolve_groups(snapshot) if resolved is None else resolved):
+        group_id = source.resolved.group.id
+        if group_id != last_group:
+            previous, last_group = None, group_id
+        first_line = source.run.lines[0]
+        description = descriptions.get(first_line.id)
+        if description is None:
+            description = descriptions[first_line.id] = build_simple_description(first_line, snapshot.icon_names)
+        target = source.target
+        mapping = rows_by_id.get(target.mapping_id) if target is not None else None
+        segments = changes.build_segments(source)
+        is_revised = not segments and source.state == STATE_CHANGED and target is not None and target.kind == TARGET_NODE
+        texts = [
+            get_doc_label(source.resolved.document), source.resolved.document.version, format_group_key(source.resolved.group.key),
+            description, *_build_target_cells(snapshot, target, tobe_docs),
+            revised if is_revised else "",  # 조각이 있으면 make_row가 조각 글로 채운다
+            source.justification,
+        ]
+        row = make_row("group_start" if previous is None else "in_group", texts, segments={change_col: segments})
+        shown = [cell.text for cell in row.cells]
+        shared = [] if previous is None else [col - 1 for col in R_SHARED_COLUMNS if shown[col - 1] == previous[col - 1]]
+        rows.append(row.model_copy(update={"meta": RowMeta(
+            group_id=group_id, mapping_id=mapping.id if mapping is not None else None, shared_cols=shared,
+        )}))
+        previous = shown
     return rows
 
 
@@ -484,7 +529,7 @@ class ExportStamp:
 
 def build_info_sheet(snapshot: BundleSnapshot, counts: ExportCounts, stamp: ExportStamp) -> Sheet:
     """Info — 두 열(항목 · 값). 끝 줄은 이름 없는 아이콘 종류 수(N06)."""
-    changed_rows, changed_without_justification = count_changed_rows(snapshot.mappings)
+    changed_rows, changed_without_justification = count_changed_rows(list_row_sources(snapshot, resolve_groups(snapshot)))
     items: list[tuple[str, str]] = [
         ("Bundle", snapshot.code),
         ("Title", snapshot.title),

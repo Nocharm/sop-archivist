@@ -220,7 +220,8 @@ def _segments(row) -> list[tuple[str, str]]:  # noqa: ANN001 -- SheetRow
 
 
 def test_change_summary_is_computed_per_run_and_target_when_the_row_changed() -> None:
-    # 1 같음 · 2~5 바뀜 · 6 Deleted(판정 없음). 1:다(7.5)는 대상마다 제 섹션 글과 견준다. 바뀜이어도 글이 같으면(2.1) 빈칸
+    # 1 같음 · 2~5 바뀜 · 6 Deleted(판정 없음). 1:다(7.5)는 대상마다 제 섹션 글과 견준다. 바뀜인데 글이 같으면(2.1 — 사람이 바뀜으로 뒤집은 행)
+    # 조각 대신 묶음 언어의 "Revised"(옛 D12 문구)
     mappings = _with_states("same", "changed", "changed", "changed", "changed", None)
 
     rows = build_restructuring_rows(snapshot(ASIS, WI, SOP, mappings=mappings))
@@ -234,7 +235,42 @@ def test_change_summary_is_computed_per_run_and_target_when_the_row_changed() ->
         [],
         [],
     ]
-    assert all(row.cells[7].text == "".join(text for _, text in _segments(row)) for row in rows)  # 칸 글 = 조각 글을 이은 것
+    assert [row.cells[7].text for row in rows][3] == "Revised" and rows[3].cells[7].segments is None
+    assert all(row.cells[7].text == "".join(text for _, text in _segments(row)) for row in rows if row.cells[7].segments)  # 칸 글 = 조각 글
+
+
+def test_a_row_turned_changed_by_hand_reads_revised_in_the_bundle_language() -> None:
+    mappings = _with_states("changed", None, None, None, None, None)
+
+    english = build_restructuring_rows(snapshot(ASIS, WI, SOP, mappings=mappings))
+    korean_lines = {**TOBE_LINES, 102: (*TOBE_LINES[102], make_compare_line(None, "ko", "저울의 교정 표시를 확인한다.", node_id=102))}
+    korean = build_restructuring_rows(replace(snapshot(ASIS, WI, SOP, mappings=mappings, lang="ko"), tobe_lines=korean_lines))
+
+    assert english[0].cells[7].text == "Revised" and korean[0].cells[7].text == "수정"
+
+
+def test_a_run_mixing_a_group_row_and_a_line_row_judges_the_justification_like_its_cell() -> None:
+    # 묶음 행(사유 있음)과 같은 대상의 줄 행(사유 없음)이 한 구간 — 칸에는 묶음 행의 사유가 실리니 "사유 없음"이 아니다. 반대로 둘 다 비면
+    # 한 행으로 센다(매핑 행 둘이 아니라 Excel 행 하나)
+    first, second = line("3.1 First line.", hidden=3), line("Second line.")
+    document, found = _one_group_document(first, second)
+
+    def count(group_text: str) -> tuple[str, str]:
+        mappings = (
+            SnapMapping(1, "group", found.id, "node", 104, 0, justification_extra=group_text, unchanged_state="changed"),
+            SnapMapping(2, "line", second.id, "node", 104, 0, unchanged_state="changed"),
+        )
+        shot = snapshot(document, WI, mappings=mappings)
+        rows = build_restructuring_rows(shot)
+        info = dict(
+            (row[0], row[1])
+            for row in texts(build_info_sheet(shot, count_export(resolve_groups(shot), rows), ExportStamp("qa.member", datetime(2026, 12, 4, 9, 5, tzinfo=KST), "1.7.29")).rows)
+        )
+        assert len(rows) == 1 and texts(rows)[0][8] == group_text
+        return info["Changed rows"], info["Changed rows without justification"]
+
+    assert count("Moved to Chapter 3.") == ("1", "0")
+    assert count("") == ("1", "1")
 
 
 def test_a_same_row_leaves_the_summary_out_even_if_the_section_text_differs() -> None:
@@ -294,10 +330,10 @@ def test_the_group_text_stays_when_the_first_line_has_its_own_row_to_the_same_ta
 
     assert len(rows) == 1 and rows[0].meta.mapping_id == 2
     assert texts(rows)[0][8] == "GROUP EXTRA"
-    # 덮는 행 가운데 하나라도 바뀜이면 구간의 세 줄 전부를 Chapter 3 글과 견준다 — 없는 세 줄은 빠짐, 섹션 글은 더함
+    # 덮는 행 가운데 하나라도 바뀜이면 구간의 세 줄 전부를 Chapter 3 글과 견준다 — 맺은 To-be 줄이 없으니 세 줄 모두 빠짐, 섹션 글은 이 행의
+    # 글이 아니라 싣지 않는다
     assert _segments(rows[0]) == [
-        ("del", "First line."), ("same", "\n"), ("add", "Clean the pan with a dry cloth."), ("same", "\n"), ("del", "Second line."),
-        ("same", "\n"), ("del", "Third line."),
+        ("del", "First line."), ("same", "\n"), ("del", "Second line."), ("same", "\n"), ("del", "Third line."),
     ]
 
 

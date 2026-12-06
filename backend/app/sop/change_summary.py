@@ -3,6 +3,9 @@
 바뀐 문단 안은 낱말 차이로 [같음 · 빠짐 · 더함] 조각을 낸다. 이 계산은 여기 `build_change_segments` 하나다(G15) — Excel 칸(서식 있는 글)과
 미리보기가 같은 조각을 쓰고 화면은 계산하지 않는다. 순수 함수이고 저장하지 않는다(G9). 원문 글은 로그에 남기지 않는다.
 
+실리는 To-be 줄은 그 행 As-is 줄과 맺은 줄(같은 글 · 경계 관대로 든 줄 · 내용어가 겹치는 차례 쌍)과 그 첫~끝 사이에 낀 짝 없는 줄뿐이다(검토
+지적 2026-12-06 — 같은 섹션으로 간 다른 묶음의 글이 행마다 실리지 않게, N10 "To-be에 더 있는 줄은 따지지 않는다").
+
 낱말은 글자 · 숫자 덩어리 하나(한국어는 어절 — 조사가 붙은 덩어리)와 문장부호 하나다. 한글 어절 하나가 다른 어절 하나로 바뀐 자리는 글자
 차이로 한 번 더 나눈다(`저울을` → `저울의`가 어절째 바뀐 것처럼 보이지 않게).
 """
@@ -16,10 +19,13 @@ from app.sop.icon_rules import insert_icon_marks
 from app.sop.numbering import get_content_start
 from app.sop.segment import trim_blank_range
 from app.sop.sheet_model import ChangeSegment, SegmentKind
+from app.sop.segment import NEUTRAL
 from app.sop.unchanged_rules import (
     BASIS_CONTAINED,
     BASIS_SAME,
+    MIN_CONTENT_RATIO,
     CompareLine,
+    Judgement,
     Pair,
     TobeIndex,
     align_with_judgement,
@@ -92,13 +98,14 @@ def _diff_chars(old: str, new: str) -> list[ChangeSegment] | None:
     return out
 
 
-def diff_words(old: str, new: str) -> list[ChangeSegment]:
-    """맺은 두 문단의 낱말 차이 — 같은 낱말은 새 글(To-be)의 모습으로. 낱말이 MIN_WORD_RATIO보다 덜 겹치면 문단째 빠짐 + 줄바꿈 + 더함."""
+def diff_words(old: str, new: str, *, contained: bool = False) -> list[ChangeSegment]:
+    """맺은 두 문단의 낱말 차이 — 같은 낱말은 새 글(To-be)의 모습으로. 낱말이 MIN_WORD_RATIO보다 덜 겹치면 문단째 빠짐 + 줄바꿈 + 더함.
+    contained(경계 관대로 맺은 줄 — As-is 글이 To-be 글 안에 통째로 든다)는 겹침이 적어도(긴 To-be 문단의 한 문장) 낱말 차이로 본다."""
     if not old or not new:
         return [_make(KIND_DEL, old)] if old else [_make(KIND_ADD, new)] if new else []
     old_tokens, new_tokens = _split_tokens(old), _split_tokens(new)
     matcher = SequenceMatcher(None, [m.group() for m in old_tokens], [m.group() for m in new_tokens], autojunk=False)
-    if matcher.ratio() < MIN_WORD_RATIO:
+    if not contained and matcher.ratio() < MIN_WORD_RATIO:
         return [_make(KIND_DEL, old), _make(KIND_SAME, PARAGRAPH_BREAK), _make(KIND_ADD, new)]
     out: list[ChangeSegment] = []
     opcodes = matcher.get_opcodes()
@@ -120,20 +127,6 @@ def diff_words(old: str, new: str) -> list[ChangeSegment]:
         if new_piece:
             out.append(_make(KIND_ADD, new_piece))
     return _merge(out)
-
-
-def _diff_pair(pair: Pair, asis_lines: Sequence[CompareLine], tobe_lines: Sequence[CompareLine]) -> list[ChangeSegment]:
-    """맺은 쌍 하나의 조각 — 같은 글(닻)은 같음, 차례 · 경계 관대로 맺은 쌍은 낱말 차이, 짝 없는 As-is는 빠짐(경계 관대로 맺은 줄은 To-be에
-    글이 들어 있어 같음), 짝 없는 To-be는 더함."""
-    old = get_display_text(asis_lines[pair.asis_index]) if pair.asis_index is not None else ""
-    new = get_display_text(tobe_lines[pair.tobe_index]) if pair.tobe_index is not None else ""
-    if pair.basis == BASIS_SAME:
-        return [_make(KIND_SAME, new or old)] if new or old else []
-    if old and new:
-        return diff_words(old, new)
-    if old:
-        return [_make(KIND_SAME if pair.basis == BASIS_CONTAINED else KIND_DEL, old)]
-    return [_make(KIND_ADD, new)] if new else []
 
 
 def _merge(pieces: Sequence[ChangeSegment]) -> list[ChangeSegment]:
@@ -179,24 +172,100 @@ def _cap(pieces: Sequence[ChangeSegment]) -> list[ChangeSegment]:
     return out
 
 
-def build_change_segments(asis_lines: Sequence[CompareLine], tobe: Sequence[CompareLine] | TobeIndex) -> list[ChangeSegment]:
+def _get_tobe_text(index: TobeIndex, at: int) -> str:
+    """To-be 줄의 조각 글 — 같은 마디(TobeIndex)로 간 행이 많아도 줄마다 한 번만 짓는다."""
+    found = index.shown.get(at)
+    if found is None:
+        found = index.shown[at] = get_display_text(index.lines[at])
+    return found
+
+
+def _find_partner_span(pairs: Sequence[Pair], judgement: Judgement) -> tuple[int, int] | None:
+    """이 행의 As-is 줄과 맺은 To-be 줄들(같은 글 · 차례 쌍 · 경계 관대로 든 줄)의 첫 자리와 끝 자리 — 없으면 None."""
+    found = [pair.tobe_index for pair in pairs if pair.asis_index is not None and pair.tobe_index is not None and pair.basis != BASIS_CONTAINED]
+    found += [at for pair in pairs if pair.basis == BASIS_CONTAINED and pair.asis_index is not None for at in judgement.covers[pair.asis_index]]
+    return (min(found), max(found)) if found else None
+
+
+def _take_contained_run(pairs: Sequence[Pair], start: int, judgement: Judgement) -> int:
+    """start부터 이어진 contained 쌍 가운데 든 To-be 줄이 겹치는 것까지의 끝(제외) — 한 To-be 문단으로 합쳐진 As-is 줄들을 한 번에 견준다."""
+    covered = set(judgement.covers[pairs[start].asis_index or 0])
+    end = start + 1
+    while end < len(pairs) and pairs[end].basis == BASIS_CONTAINED and pairs[end].asis_index is not None:
+        more = judgement.covers[pairs[end].asis_index or 0]
+        if covered.isdisjoint(more):
+            break
+        covered.update(more)
+        end += 1
+    return end
+
+
+def build_change_segments(
+    asis_lines: Sequence[CompareLine], tobe: Sequence[CompareLine] | TobeIndex, *, output_lang: str | None = None,
+) -> list[ChangeSegment]:
     """Change summary 조각 — 이 계산은 이 함수 하나다(G15). As-is 줄(그 행이 덮는 보이는 내용 줄, 문서 차례)과 대상 섹션 줄(마디와 그 아래
     전부 — unchanged.CompareInputs.list_tobe_lines)을 judge_unchanged · align_with_judgement로 맺어, 쌍의 보일 차례대로 문단 조각을 줄바꿈으로
     잇는다. 빠짐 · 더함이 하나도 없으면(같음) 빈 목록. 글은 MAX_SUMMARY_UNITS에서 자른다.
 
+    - 맺기: 같은 글(닻)은 같음, 경계 관대로 맺은 줄(contained)은 낱말 차이보다 먼저 — 든 To-be 줄들과 견줘 문단만 나뉘었으면 같음, 차례 쌍은
+      내용어가 MIN_CONTENT_RATIO 이상 겹칠 때만 맺어 낱말 차이, 짝 없는 As-is는 빠짐.
+    - 더함: 짝 없는 To-be 줄은 이 행의 줄과 맺은 To-be 줄들의 첫~끝 사이에 낀 것만(_find_partner_span) — 그 밖은 같은 섹션으로 간 다른
+      묶음 · 행의 글이라 싣지 않는다(N10 "To-be에 더 있는 줄은 따지지 않는다"). 맺은 줄이 하나도 없으면 As-is 줄 전부 빠짐.
+    - output_lang: As-is 줄이 모두 neutral이면 이 언어의 To-be 줄과만 견준다(묶음 출력 언어 — 두 언어 제목이 함께 더함이 되지 않게).
+
     "바뀌지 않음"의 실효 상태(사람이 뒤집은 값)는 부르는 쪽이 본다 — 같음인 행은 이 함수를 부르지 않고 빈칸이다(U4).
     """
     index = tobe if isinstance(tobe, TobeIndex) else TobeIndex(tobe)
-    tobe_lines = index.lines
     judgement = judge_unchanged(asis_lines, index)
+    pairs = align_with_judgement(
+        asis_lines, index.lines, judgement, fallback_lang=output_lang or NEUTRAL, min_ratio=MIN_CONTENT_RATIO,
+    )
+    span = _find_partner_span(pairs, judgement)
+    used: set[int] = set()
     pieces: list[ChangeSegment] = []
-    for pair in align_with_judgement(asis_lines, tobe_lines, judgement):
-        paragraph = _diff_pair(pair, asis_lines, tobe_lines)
+
+    def add_paragraph(paragraph: Sequence[ChangeSegment]) -> None:
         if not paragraph:
-            continue
+            return
         if pieces:
             pieces.append(_make(KIND_SAME, PARAGRAPH_BREAK))
-        pieces += paragraph
+        pieces.extend(paragraph)
+
+    def add_extra(at: int | None) -> None:
+        """짝 없는 To-be 줄 — 맺은 줄들 사이에 끼었고 아직 쓰지 않았으면 더함."""
+        if at is None or at in used or span is None or not span[0] <= at <= span[1]:
+            return
+        used.add(at)
+        add_paragraph([_make(KIND_ADD, _get_tobe_text(index, at))])
+
+    at = 0
+    while at < len(pairs):
+        pair = pairs[at]
+        old = get_display_text(asis_lines[pair.asis_index]) if pair.asis_index is not None else ""
+        if pair.basis == BASIS_CONTAINED and pair.asis_index is not None:
+            end = _take_contained_run(pairs, at, judgement)
+            run = pairs[at:end]
+            covered = sorted({cover for item in run for cover in judgement.covers[item.asis_index or 0]} - used)
+            used.update(covered)
+            olds = " ".join(get_display_text(asis_lines[item.asis_index or 0]) for item in run)
+            new = PARAGRAPH_BREAK.join(_get_tobe_text(index, cover) for cover in covered)
+            add_paragraph(diff_words(olds, new, contained=True) if new else [_make(KIND_SAME, olds)])
+            for item in run:
+                add_extra(item.tobe_index)
+            at = end
+            continue
+        if pair.tobe_index is not None and pair.tobe_index in used:
+            if old:
+                add_paragraph([_make(KIND_DEL, old)])
+        elif pair.asis_index is None:
+            add_extra(pair.tobe_index)
+        elif pair.tobe_index is None:
+            add_paragraph([_make(KIND_DEL, old)] if old else [])
+        else:
+            used.add(pair.tobe_index)
+            new = _get_tobe_text(index, pair.tobe_index)
+            add_paragraph([_make(KIND_SAME, new or old)] if pair.basis == BASIS_SAME and (new or old) else diff_words(old, new))
+        at += 1
     merged = _merge(pieces)
     if all(piece.kind == KIND_SAME for piece in merged):
         return []
