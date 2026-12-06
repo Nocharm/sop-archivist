@@ -1,5 +1,5 @@
-// Smoke steps for the Export step: the remaining-items list (Go opens Assign on that group, then back), the three sheet tabs of the preview,
-// and Download Excel (the file is opened with openpyxl to read its sheet names and header row).
+// Smoke steps for the Export step: the remaining-items list (Go opens Assign on that group, then back; changed rows without a justification read
+// "No justification" - 2026-12-06), the three sheet tabs of the preview (the Change summary cell draws the server's pieces in colour), and Download Excel (the file is opened with openpyxl to read its sheet names and header row).
 // Run through ../pw-smoke-sop.mjs (ONLY="export:"). Uses the English seed bundle and its demo mappings as they are - reading the preview and
 // downloading do not bump the bundle revision (the download only adds a bundle_events line), so the seed fingerprint stays.
 
@@ -63,11 +63,16 @@ export async function run() {
     await openExport(page);
     check("one Tree row per remaining group", (await page.locator('[data-testid^="export-remaining-row-"].tree-row').count()) === wanted.size, `${wanted.size} groups`);
     check("the rows sit in two columns", (await page.locator(".exp-remain-col").count()) === 2);
-    const noSummary = preview.unresolved.find((item) => item.key === "changedNoSummary" && item.groups.length > 0);
-    if (noSummary !== undefined) {
-      const id = noSummary.groups[0].group_id;
-      check("a No summary group has the chip", ((await page.locator(`[data-testid="export-remaining-row-${id}-chip"]`).getAttribute("data-tones")) ?? "").includes("noSummary"));
+    const noJustification = preview.unresolved.find((item) => item.key === "changedNoJustification" && item.groups.length > 0);
+    if (noJustification !== undefined) {
+      const id = noJustification.groups[0].group_id;
+      check("a No justification group has the chip", ((await page.locator(`[data-testid="export-remaining-row-${id}-chip"]`).getAttribute("data-tones")) ?? "").includes("noJustification"));
     }
+    // 바뀐 행인데 사유가 빈 것은 "사유 없음"(사용자 결정 2026-12-06 - 전 "요약 없음") - 수가 있으면 머리 줄, 0이면 ✓ 줄에 같은 이름으로 선다
+    const noJustificationItem = preview.unresolved.find((item) => item.key === "changedNoJustification");
+    const itemLine = noJustificationItem !== undefined && noJustificationItem.count > 0 ? '[data-testid="export-remaining-kind-changedNoJustification"]' : '[data-testid="export-unresolved-done"]';
+    const itemText = noJustificationItem === undefined ? "" : await page.locator(itemLine).innerText();
+    check("the remaining list names changed rows without a justification, not a summary", itemText.includes("Changed rows with no justification") && !/summary/i.test(itemText), itemText);
     const strip = await page.locator(".exp-sheet-strip").boundingBox();
     const tab = await page.locator('[data-testid="export-tab-restructuring"]').boundingBox();
     const download = await page.locator('[data-testid="export-download"]').boundingBox();
@@ -86,6 +91,23 @@ export async function run() {
     check("a deleted group reads Deleted", body.includes("Deleted"));
     check("cells shared with the row above are faint in the preview", (await page.locator('[data-testid="export-restructuring-sheet"] td[data-shared]').count()) > 0);
     check("the As-is · To-be bands are drawn", (await page.locator('[data-testid="export-restructuring-sheet"] .sv-band').count()) === 2);
+    // Change summary는 서버가 계산한 조각(segments)을 파일과 같은 색으로 그린다 - 빠진 글 빨강 취소선 · 더한 글 초록(화면은 계산하지 않는다)
+    const preview = await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
+    const pieces = preview.sheets[0].rows.flatMap((row) => Object.values(row.segments ?? {}).flat());
+    const shownPieces = page.locator('[data-testid="export-restructuring-sheet"] td[data-rich] .sv-seg');
+    check("the Change summary cells draw every piece the server sent", pieces.length > 0 && (await shownPieces.count()) === pieces.length, `${pieces.length} pieces, ${await shownPieces.count()} drawn`);
+    const look = await page.evaluate(() => {
+      const read = (kind) => {
+        const piece = document.querySelector(`[data-testid="export-restructuring-sheet"] .sv-seg[data-kind="${kind}"]`);
+        return piece === null ? null : { color: getComputedStyle(piece).color, line: getComputedStyle(piece).textDecorationLine };
+      };
+      return { del: read("del"), add: read("add"), same: read("same") };
+    });
+    check(
+      "deleted words are red and struck through, added words green, kept words plain",
+      (look.del === null || (look.del.line.includes("line-through") && look.del.color !== look.same?.color)) && (look.add === null || (!look.add.line.includes("line-through") && look.add.color !== look.same?.color)) && (look.del !== null || look.add !== null),
+      JSON.stringify(look),
+    );
     await takeShot("export-restructuring.png");
 
     await page.locator('[data-testid="export-tab-documents"]').click();
