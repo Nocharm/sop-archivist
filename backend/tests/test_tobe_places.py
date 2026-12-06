@@ -1,4 +1,4 @@
-"""To-be 마디의 원본 자리(U7 · 장부 A4) — 읽을 때 셈한다(스키마 없음). 머리 블록 찾기 · 출력 언어 반쪽 · 표 안 단계 · 구성원만."""
+"""To-be 마디의 원본 자리(U7 · 제품 명세 §2.3 U-g) — 읽을 때 셈한다(스키마 없음). 머리 블록 찾기 · 출력 언어 반쪽 · 표 안 단계 · 구성원만."""
 
 import pytest
 from fastapi.testclient import TestClient

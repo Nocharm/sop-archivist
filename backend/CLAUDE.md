@@ -38,7 +38,7 @@ v2(섹션 매핑)는 모듈마다 표와 서비스를 더해 간다 — 지금 �
 ## 체크리스트 — 같이 움직여야 하는 곳
 
 - **새 `/api/admin/*` 엔드포인트:** 라우터 단 게이트가 없으니 엔드포인트마다 권한 의존성이 필수다(`test_every_admin_route_rejects_a_user_without_permissions`가 잡는다). `/api/access/*`는 라우터 단에 `permission.manage`. → 8.1
-- **모델 변경 = Alembic 리비전 필수.** 장부의 번호로 `--rev-id 000N`, 생성물을 직접 읽고 다듬는다. `create_all`은 쓰지 않는다(`test_invariants.py`). → 8.2
+- **모델 변경 = Alembic 리비전 필수.** 다음 번호로 `--rev-id 000N`, 생성물을 직접 읽고 다듬는다. `create_all`은 쓰지 않는다(`test_invariants.py`). → 8.2
   - `test_models_match_migrations`는 **CHECK 제약 차이를 못 잡는다** — 제약을 건드리면 마이그레이션된 DB에 부딪쳐 보는 테스트를 둔다(`test_migrations.py`).
   - 불리언 `server_default`는 `sa.false()` · `sa.true()`로 쓴다 — sqlite에서 만든 생성물의 `sa.text('0')`은 postgres가 거절한다.
   - `batch_job_runs`는 백업 사이드카 계약이라 컬럼을 바꾸면 `scripts/db-backup.sh`의 INSERT도 함께 바꾼다.

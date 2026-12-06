@@ -16,19 +16,9 @@
 | 문서 | 내용 |
 |------|------|
 | [superpowers/specs/2026-12-03-sop-mapping-v2-design.md](superpowers/specs/2026-12-03-sop-mapping-v2-design.md) | **v2 제품 명세**: 섹션 매핑 재구성 — 목적과 범위, 사용자 결정 U1~U19 · 작성자 판단 D1~D17 · 착수 결정 K1~K10, 전역 제약 G1~G18, 용어와 표, 모듈 요약(N01~N16), 실사례 근거 숫자 |
-| [superpowers/specs/2026-12-06-justification-change-summary-design.md](superpowers/specs/2026-12-06-justification-change-summary-design.md) | Justification(사람 · 묶음 단위 · 일괄 바꾸기)과 Change summary(기계 · Compare 색) 다시 나누기 — U7 · D11을 바꿈, 모음 `feat/justification` |
-| [superpowers/specs/2026-12-06-tobe-structure-fix-design.md](superpowers/specs/2026-12-06-tobe-structure-fix-design.md) | To-be 구조 바로잡기 설계(경계 옮기기 · 새 섹션 · 합치기 · 번호 제목, 원본 다시 올리기 없이) — 확정(추천안), 모음 `feat/tobe-edit`에서 구현 |
-| [superpowers/plans/2026-12-03-v2-ledger.md](superpowers/plans/2026-12-03-v2-ledger.md) | v2 장부 — 착수 결정, 차례 · Alembic 번호, 모듈별 진행과 "아침에 볼 것" |
-| [superpowers/plans/2026-12-05-v2-ui-ledger.md](superpowers/plans/2026-12-05-v2-ui-ledger.md) | v2 UI 개편 장부 — 층 쌓기 시안 최종 결정 D1~D29, 스텝 U1~U13(브랜치 · model · 차례), 범위 밖, 진행. 시안 사본 [`design/2026-12-05-v2-ui-base.html`](design/2026-12-05-v2-ui-base.html)(브라우저로 열면 그대로 돈다) |
-| [superpowers/plans/2026-12-05-v2-ui-polish-ledger.md](superpowers/plans/2026-12-05-v2-ui-polish-ledger.md) | v2 UI 다듬기 장부 — 로컬 복잡 묶음으로 써 본 사용자 피드백 7(요청 원문 · 지휘자 해석), 스텝 P1~P7, 진행 |
-| [superpowers/plans/2026-12-04-v2-review-fixes.md](superpowers/plans/2026-12-04-v2-review-fixes.md) | v2 수정안 — dev v2.0.9 검토(실자료) 뒤 고칠 것 14가지(B1~B8 · C1 · C2 · A1~A4)와 결정 U-a~U-h. 진행은 장부 "후속 수정" |
 | [deploy/v2-reset.md](deploy/v2-reset.md) | v2로 올리기 전에 DB 비우기(스택마다 한 번) — 옛 v1 DB에서는 backend가 기동을 거절한다. 서버 절차 · 확인 · 로컬 |
 | [deploy/v2-seed.md](deploy/v2-seed.md) | 운영에 정답표 씨앗 넣기(N13) — 씨앗 묶음 만들기 → 실사례 문서 올리기 → 정답표 가져오기(열 확인) → 결과 수 읽는 법 → 추천 점검. 실사례는 운영에서만(G11) |
 | [superpowers/specs/2026-11-05-sop-restructuring-e2e-design.md](superpowers/specs/2026-11-05-sop-restructuring-e2e-design.md) | **v1 기준(기록)** 제품 설계: SOP 재구성 End-to-End(쪼개기 → 분류·제안 → 결과물 A·B·C, 두 입구, 데이터 모델, AI 경계). 코드는 태그 `v1-final` |
-| [superpowers/specs/2026-12-01-v1650-feedback-design.md](superpowers/specs/2026-12-01-v1650-feedback-design.md) | v1.6.50 T/F 피드백 19가지(F1~F19) 설계 — 명세(같은 폴더 `2026-12-01-v1650-feedback/`)를 코드와 대조해 바로잡은 것 · 사용자 결정 D1~D12 · 6단계 · 지휘 규칙. 설계가 명세보다 먼저 |
-| [superpowers/plans/2026-12-01-v1650-feedback.md](superpowers/plans/2026-12-01-v1650-feedback.md) | 위 설계의 구현 계획(공용 계약 C1~C7 · 22브랜치)과 장부 [`…-ledger.md`](superpowers/plans/2026-12-01-v1650-feedback-ledger.md). 끝나 main에 합치면 지운다 |
-| [superpowers/plans/2026-11-25-split-first-ledger.md](superpowers/plans/2026-11-25-split-first-ledger.md) | 쪼개기 먼저 · 연습 페이지 장부(넘김 문서) — 브랜치별 결과와 "아침에 볼 것". v1.6.43 정식 업데이트를 main에 합친 뒤 지운다 |
-| [superpowers/specs/2026-11-23-assign-feedback-2.md](superpowers/specs/2026-11-23-assign-feedback-2.md) | T/F 피드백 2차 명세 원문(17개 항목): 요구 · 문구 · 수용 기준 · 시나리오. v1.6.43까지 모두 끝났고 **F2-R1~R5(To-Be 문서로 이동 · 새 문서 추가 ⇧D)만 보류** — 숨긴 새 문서 기능을 다시 켤 때 함께. 겹치는 곳의 결정은 태그 `v1-final`의 `docs/architecture/decisions.md` `## 2026-11-25-split-first` 11-1절 |
 | [superpowers/handoff/2026-11-19-paragraph-split-requests.md](superpowers/handoff/2026-11-19-paragraph-split-requests.md) | 문서 문단 분리 · 문단 엑셀 개선 요청(사용자, 2026-11-19, 사진에서 옮김) 16항목 + 공통 요구(제로베이스 통일 설계)와 시안 1 · 2 결정. 작은 것 · 시안 1(v1.2.11) · 시안 2(v1.2.12~v1.3.2) 됨 — 남은 것은 끝 "다음 순서"의 4번 2차(매핑 · 비교 엑셀) |
 | [qa/feature-map.md](qa/feature-map.md) | 기능 맵(에이전트용, v2) — 화면마다 도달 주소·조작 요점(testid)·알려진 함정·스모크 `ONLY` 머리·설명서 자리. 앱이 원본, 맵은 색인(화면을 바꾸면 같은 커밋에서 고친다) |
 | [../frontend/docs/design/2026-11-07-frontend-design-foundations.md](../frontend/docs/design/2026-11-07-frontend-design-foundations.md) | 프런트 디자인 기초 — 토큰(색 값의 단일 소스는 `frontend/src/styles/tokens.css`)·글꼴·화면 구조·상태 표현·동작 규칙·언어. 화면 코드 주석이 "디자인 문서 N절"로 절 번호를 참조한다 |

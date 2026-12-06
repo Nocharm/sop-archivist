@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v1.6.50(2026-11-27 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-06 — v2 첫 정식 업데이트 전 문서 정리
+
+- 끝난 설계 · 계획 17개(계획 7 · 설계 4 · v1.6.50 명세 폴더 · 2차 피드백 명세)를 지움. 아직 인용되는 결정(검토 U-a~U-h · 화면 UI-D1~D30 · 다듬기 · Justification/Change summary · To-be 구조 고침 불변식)은 제품 명세 §2.3으로 옮기고 코드 주석 · 문서 참조를 그 자리로 고침(git history가 보존).
+
 ## 2026-12-04 — 후속 B1 — To-be 두 반쪽 언어
 
 - 세트 언어 판정을 `tobe_tree._pick_set_langs` 하나로. 짝은 글 먼저, 둘 다 en + 비율 차이 ≥ 20%p일 때만 가름(검토: 한 언어 WI 오기 짝이 조용히 en이 되지 않게 — 한 언어 배치면 WI 짝을 만들지 않음). 실자료 41개 숫자(0 · 0 · 5) · SOP-00088은 회사 PC에서.
