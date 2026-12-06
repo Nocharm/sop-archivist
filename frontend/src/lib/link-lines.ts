@@ -56,6 +56,8 @@ export interface LinkEnd {
   anchor: TobeAnchor;
   /** 끝 줄의 깊이(readAnchorDepth) */
   depth: LinkDepth;
+  /** Enter 선(next)이지만 AI 순위를 기다려 Enter가 막힌 동안 - 사람이 고른 곳은 바로 보이되 흐르지 않는다(사용자 요청 2026-12-06) */
+  held?: boolean;
 }
 
 /** 지금 그린 To-be 줄 - 문서 거름 · 접힘 · 찾기를 지난 것(buildTobeRows) */
@@ -246,6 +248,8 @@ export interface TobeLinkInput {
   enterNodeId?: number | null;
   /** Enter 선이 나가는 줄 - 묶음 안 줄을 골랐으면 그 줄들(Enter가 그 줄만 보낸다 - P8과 같은 시작 줄), 아니면 묶음 줄 하나. 줄이 그려지지 않았으면 planLinkPaint가 묶음 줄로 옮긴다 */
   enterLines?: readonly number[];
+  /** AI 순위를 기다려 Enter가 막힌 동안 - enterNodeId(사람이 나무에서 고른 곳)의 선은 긋되 흐르지 않는다(held) */
+  isEnterHeld?: boolean;
   index: NodeIndex;
   shown: TobeShown;
   /** 어느 Tree에서든 찾는 중 - 흐림을 쉰다 */
@@ -264,7 +268,7 @@ export const NO_LINKS: TobeLinkView = { cursorGroupId: null, cursorKey: "", sent
  * 보낸 곳도 추천도 없으면(안 보낸 묶음에 추천이 꺼졌거나 · 못 받았거나 · 받는 중) 흐리지 않는다 - 추천 없이도 Tree가 그대로 쓰여야 한다(G16).
  * D13: 선은 커서 묶음 → 보낸 곳 · Enter가 보낼 곳 · 추천(보낸 곳과 겹치는 것은 저장 선 하나, Enter 선과 겹치는 추천은 Enter 선 하나)
  */
-export function planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, enterNodeId = null, enterLines = NO_LINES, index, shown, isSearching = false, openGroups = NO_OPEN_GROUPS }: TobeLinkInput): TobeLinkView {
+export function planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, enterNodeId = null, enterLines = NO_LINES, isEnterHeld = false, index, shown, isSearching = false, openGroups = NO_OPEN_GROUPS }: TobeLinkInput): TobeLinkView {
   if (cursorGroupId === null) return NO_LINKS;
   const sentIds = listSentNodeIds(state);
   const suggested = candidates.slice(0, SUGGEST_LINKS).map((candidate) => candidate.node_id);
@@ -298,6 +302,7 @@ export function planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pic
     }
   }
   for (const nodeId of suggested) addGroupEnd("sug", nodeId);
+  if (isEnterHeld) for (const end of ends) if (end.kind === "next") end.held = true;
   const follow = ends[0]?.anchor ?? null;
   return { cursorGroupId, cursorKey, sent: new Set(sentIds), suggestRank, bright, ends, follow };
 }
@@ -333,6 +338,8 @@ export interface LinkLine {
   to: string;
   y1: number;
   y2: number;
+  /** LinkEnd.held 그대로 - SVG data-held, 흐르지 않는다 */
+  held?: boolean;
 }
 
 export interface LinkPaint {
@@ -385,7 +392,7 @@ export function planLinkPaint(ends: readonly LinkEnd[], measure: LinkMeasure): L
     const y2 = measure.ends.get(key) ?? null;
     const where = y2 === null ? "down" : isInBand(y2, measure.tobe);
     if (where === "in" && y2 !== null) {
-      paint.lines.push({ kind: end.kind, depth: end.depth, from, to: key, y1, y2 });
+      paint.lines.push({ kind: end.kind, depth: end.depth, from, to: key, y1, y2, ...(end.held === true ? { held: true } : {}) });
       continue;
     }
     if (end.kind === "hov") continue;

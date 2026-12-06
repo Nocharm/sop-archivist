@@ -56,10 +56,10 @@ function isSameBadges(a: LinkBadges, b: LinkBadges): boolean {
 }
 
 /** 커서 묶음에 맞춘 To-be 보이기(planTobeLinks) - 받는 값이 그대로면 같은 것을 돌려준다(To-be Tree가 다시 그리지 않게) */
-export function useTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, enterNodeId, enterLines, index, shown, isSearching, openGroups }: TobeLinkInput): TobeLinkView {
+export function useTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, enterNodeId, enterLines, isEnterHeld, index, shown, isSearching, openGroups }: TobeLinkInput): TobeLinkView {
   return useMemo(
-    () => planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, enterNodeId, enterLines, index, shown, isSearching, openGroups }),
-    [cursorGroupId, cursorKey, state, candidates, pickedNodeId, enterNodeId, enterLines, index, shown, isSearching, openGroups],
+    () => planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, enterNodeId, enterLines, isEnterHeld, index, shown, isSearching, openGroups }),
+    [cursorGroupId, cursorKey, state, candidates, pickedNodeId, enterNodeId, enterLines, isEnterHeld, index, shown, isSearching, openGroups],
   );
 }
 
@@ -93,7 +93,9 @@ function writePaths(svg: SVGSVGElement, paint: LinkPaint, width: number, height:
     // 선이 실제로 나간 As-is 줄 · 닿은 To-be 줄(P8 - 묶음 줄 g · 자기 대상을 가진 내용 줄 l)
     path.setAttribute("data-from", line.from);
     path.setAttribute("data-to", line.to);
-    if (isLinkFlowing(line.kind)) path.setAttribute("data-flow", "");
+    // AI 순위를 기다려 Enter가 막힌 동안의 Enter 선은 바로 보이되 흐르지 않는다(data-held)
+    if (line.held === true) path.setAttribute("data-held", "");
+    else if (isLinkFlowing(line.kind)) path.setAttribute("data-flow", "");
     const dot = document.createElementNS(SVG_NS, "circle");
     dot.setAttribute("cx", String(width - END_DOT_R));
     dot.setAttribute("cy", line.y2.toFixed(1));
