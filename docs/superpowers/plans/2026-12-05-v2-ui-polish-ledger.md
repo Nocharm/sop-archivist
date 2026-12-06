@@ -97,6 +97,9 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 ### P24 `feat/justification` (사용자 결정 2026-12-06, 명세 2026-12-06-justification-change-summary-design.md)
 - Change summary는 Compare에서 기계가 계산(빠짐 빨강 · 더함 초록), Justification은 사람이 쓴 행 사유(묶음 단위 물려받기 · 다시 쓰기 제안), Batch 탭 "사유" 갈래에서 고유값 정렬 · 일괄 바꾸기, "사유 없음" 칩.
 
+### P25 `fix/tobe-reveal-center` (사용자 요청 2026-12-06)
+- 추천 카드 · 1/2/3 · ↑↓ · Batch 줄로 To-be 섹션을 펼칠 때 머리를 판 높이 40%에 두어 펼친 내용이 가운데~아래에 보이게(link-lines.planRevealScroll, 이미 15~45%면 굴리지 않음).
+
 ## 2. 차례
 
 ① P1(sonnet) ‖ P4(opus) ‖ P7(sonnet) → ② P3(opus) ‖ P6(opus) → ③ P2+P5(opus) → 마지막 검증(새 워크트리, FULL 스모크 + 감사 넷, 로컬 복잡 묶음 + Claude 중계로 화면 확인).
@@ -129,6 +132,7 @@ v2 UI 개편(장부 `2026-12-05-v2-ui-ledger.md`, U1~U13, dev v2.0.42)을 로컬
 | P22 | `fix/recommend-reveal-section` | 끝 | `cb917bb2` · v2.0.63 | vitest 1188 · lint · tsc · build OK · 스모크 assign: 373/373 | 가정: 찾기로 숨긴 섹션은 가리킴만 · 앞서 저절로 연 줄은 닫힘 |
 | P23 | `feat/find-similar` | 끝 | `7424ad10` · v2.0.64 | vitest 1199 · lint · tsc · build OK · 스모크 assign: 378/378 · 시연 묶음에서 "에탄올 70%로 문지른다" → As-is 1004 3.5 Similar 화면 확인 | 가정: 한국어 2어절 ≈ 영어 3낱말 · Similar 칠은 In order보다 옅고 ≈가 주 신호 |
 | P24 | `feat/justification` | 끝 | `3547a4e4` · v2.0.65 | pytest 1974 · vitest 1224 · lint · tsc · build OK · 스모크 assign:,export: 421/421 · 큰 경우(1,500줄 섹션 300구간) 0.45초 · 346KB | 가정: Info · 남은 일 수는 Excel 행 단위 · 차례 쌍 하한은 Change summary에만 · Compare 색 토큰이 없어 Excel과 같은 #D93025 · #188038 |
+| P25 | `fix/tobe-reveal-center` | 끝 | `daffc5b1` · v2.0.66 | vitest 1231 · lint · tsc · build OK · 스모크 assign: 389/389 · 화면: 카드 2 → 머리 42% · 내용 줄 다 보임 | 가정: "가운데 조금 아래" = 머리 40% · 즉시 굴림(부드럽게 아님) |
 
 ## 이어 가기
 

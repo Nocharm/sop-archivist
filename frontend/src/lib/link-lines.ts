@@ -481,3 +481,29 @@ export function planRowScroll(row: Band, view: Band, scrollTop: number, always =
   const middle = (row.top + row.bottom) / 2 - (view.top + view.bottom) / 2;
   return Math.max(0, Math.round(scrollTop + middle));
 }
+
+/** 펼친 섹션의 머리 줄을 둘 자리(판 높이 비율) - 가운데 조금 위에 머리를 두어 아래 펼친 내용이 가운데~아래에 보이게(사용자 요청 2026-12-06) */
+export const REVEAL_HEAD_AT = 0.4;
+/** 머리가 이미 이 띠(판 높이 비율) 안이고 내용 끝이 판 안이면 굴리지 않는다 - 덜 흔들리게. 넓히면 덜 굴리고, 좁히면 머리가 더 자주 40%로 간다 */
+export const REVEAL_KEEP_FROM = 0.15;
+export const REVEAL_KEEP_TO = 0.45;
+/** 내용 끝을 판 바닥에서 띄울 틈(px) - 마지막 줄이 바닥에 붙어 잘려 보이지 않게 */
+export const REVEAL_BOTTOM_GAP_PX = 8;
+
+/**
+ * 섹션을 펼쳐 보일 때 굴릴 scrollTop(추천 가리키기 · Batch 줄 - assign-board revealInTobe) - 굴리지 않으면 null.
+ * head - 섹션 머리 줄, contentBottom - 펼친 내용 끝(내용이 없으면 머리 끝), view - 판의 보이는 띠, 모두 같은 기준(화면 y).
+ * 머리를 판 높이의 REVEAL_HEAD_AT에 두되, 그러면 내용 끝이 잘리면 끝이 보이는 만큼 올리고, 내용이 판보다 길면 머리를 위 여백(붙는 문서 머리 한 줄) 밑에 둔다.
+ * maxScrollTop - 더 굴릴 수 없는 끝(판 끝 근처의 섹션)
+ */
+export function planRevealScroll(head: Band, contentBottom: number, view: Band, scrollTop: number, maxScrollTop: number): number | null {
+  const height = view.bottom - view.top;
+  const offset = head.top - view.top;
+  const span = Math.max(contentBottom, head.bottom) - head.top;
+  const room = height - STICKY_HEAD_PX - REVEAL_BOTTOM_GAP_PX;
+  const fits = span <= room;
+  if (fits && offset >= height * REVEAL_KEEP_FROM && offset <= height * REVEAL_KEEP_TO && head.top + span <= view.bottom) return null;
+  const want = fits ? Math.max(STICKY_HEAD_PX, Math.min(height * REVEAL_HEAD_AT, height - REVEAL_BOTTOM_GAP_PX - span)) : STICKY_HEAD_PX;
+  const next = Math.min(Math.max(0, maxScrollTop), Math.max(0, Math.round(scrollTop + offset - want)));
+  return Math.abs(next - scrollTop) < 1 ? null : next;
+}
