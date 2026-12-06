@@ -406,7 +406,7 @@ async def list_bundle_tobe_lines(session: AsyncSession, bundle: Bundle) -> TobeS
 
 
 async def load_tobe_places(session: AsyncSession, document: Document, bundle: Bundle) -> TobePlacesOut:
-    """To-be 문서의 마디마다 원본 자리와 자동 번호(U7 · 장부 A4) — 읽을 때 셈하고 저장하지 않는다(tobe_places).
+    """To-be 문서의 마디마다 원본 자리와 자동 번호(U7 · 제품 명세 §2.3 U-g) — 읽을 때 셈하고 저장하지 않는다(tobe_places).
     질의는 마디 · 줄 · 마지막 추출의 블록 셋이다. 블록 글은 머리 블록 · 번호를 찾는 데만 쓰고 응답에 싣지 않는다."""
     nodes = [
         PlaceNode(row.id, row.parent_id, row.is_section, row.level, read_place_titles({"ko": row.title_ko, "en": row.title_en}, row.label))

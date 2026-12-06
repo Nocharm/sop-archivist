@@ -536,7 +536,7 @@ interface TobeLine {
 
 ### 4.1 To-be 구조 고침 — `POST /bundles/{id}/tobe/edits` · `POST /bundles/{id}/tobe/undo`
 
-섹션 경계 · 머리가 잘못 읽힌 To-be를 원본을 다시 올리지 않고 바로잡는다(명세 `docs/superpowers/specs/2026-12-06-tobe-structure-fix-design.md`, 사용자 결정 2026-12-06). 매핑 단위는 그대로 섹션이다. **문서 안 줄 차례는 바뀌지 않는다** — 고침은 줄이 든 마디, 마디의 부모 · 나무 차례 · 번호 · 제목 · 숨김만 바꾼다. 쓰기 꼴은 As-is 손질(3.2절)과 같다: 묶음 잠금 → 그 문서의 마지막 고침 id 대조(`base_edit_id`, 다르면 409 `revision_conflict` entity `tobe_document`) → `revision` 대조(entity `bundle`) → 바꾸기 → revision + 1 → `bundle_events` 한 줄(`tobe.edit` · `tobe.undo`, id와 수만) + 고침 기록 `tobe_edits` 한 줄(되돌리기 한 번). 판정(경계인가 · 합칠 앞 섹션이 있나 · 새 섹션을 열 수 있나)은 서버가 `/tobe`의 `can_demote` · `/lines`의 `edge` · `can_promote`(+ `promote_reason`)로 보낸다(backend `tobe_structure.py` — 고침 검사와 같은 함수). 화면은 이 값만 읽고, 꺼진 항목의 까닭은 거절 코드의 세부 문구(`rule.<code>.<reason>`)와 같다. 변경은 묶음 출력 언어 줄에만 닿는다 — 화면은 보이는 언어의 줄 하나만 보내고 다른 언어 세트의 경계 · 제목은 그대로다(명세 §1 "하지 않는다").
+섹션 경계 · 머리가 잘못 읽힌 To-be를 원본을 다시 올리지 않고 바로잡는다(제품 명세 §2.3 "To-be 구조 바로잡기", 사용자 결정 2026-12-06). 매핑 단위는 그대로 섹션이다. **문서 안 줄 차례는 바뀌지 않는다** — 고침은 줄이 든 마디, 마디의 부모 · 나무 차례 · 번호 · 제목 · 숨김만 바꾼다. 쓰기 꼴은 As-is 손질(3.2절)과 같다: 묶음 잠금 → 그 문서의 마지막 고침 id 대조(`base_edit_id`, 다르면 409 `revision_conflict` entity `tobe_document`) → `revision` 대조(entity `bundle`) → 바꾸기 → revision + 1 → `bundle_events` 한 줄(`tobe.edit` · `tobe.undo`, id와 수만) + 고침 기록 `tobe_edits` 한 줄(되돌리기 한 번). 판정(경계인가 · 합칠 앞 섹션이 있나 · 새 섹션을 열 수 있나)은 서버가 `/tobe`의 `can_demote` · `/lines`의 `edge` · `can_promote`(+ `promote_reason`)로 보낸다(backend `tobe_structure.py` — 고침 검사와 같은 함수). 화면은 이 값만 읽고, 꺼진 항목의 까닭은 거절 코드의 세부 문구(`rule.<code>.<reason>`)와 같다. 변경은 묶음 출력 언어 줄에만 닿는다 — 화면은 보이는 언어의 줄 하나만 보내고 다른 언어 세트의 경계 · 제목은 그대로다(제품 명세 §2.3 "하지 않는다").
 
 | 메서드 · 경로 | 누가 | 요청 | 응답 |
 |---|---|---|---|

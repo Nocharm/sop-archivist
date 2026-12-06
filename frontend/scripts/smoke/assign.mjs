@@ -871,7 +871,7 @@ export async function run() {
     }
   });
 
-  // Preview의 To-be 판(U7, D22 · 장부 A4) - 데모 매핑이 섹션으로 보낸 묶음을 고르면 아래 판에 그 To-be 원본을 그리고 보낸 섹션을 칠한다. 읽기만 한다
+  // Preview의 To-be 판(U7, UI-D22 · 제품 명세 §2.3 U-g) - 데모 매핑이 섹션으로 보낸 묶음을 고르면 아래 판에 그 To-be 원본을 그리고 보낸 섹션을 칠한다. 읽기만 한다
   await runStep("assign: Preview To-be draws the original and marks the sent section", {}, async ({ page, takeShot }) => {
     const seeded = await readMappings(page, enBundleId);
     const sent = seeded.groups.find((group) => group.targets.some((target) => target.kind === "node"));

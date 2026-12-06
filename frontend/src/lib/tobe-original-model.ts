@@ -1,4 +1,4 @@
-// Preview의 To-be 판(U7, 사용자 결정 2026-12-05 D22 · 장부 A4)의 순수 셈 - 서버가 셈한 마디 자리 · 자동 번호(GET /documents/{id}/tobe-places)를
+// Preview의 To-be 판(U7, 사용자 결정 2026-12-05 UI-D22 · 제품 명세 §2.3 U-g)의 순수 셈 - 서버가 셈한 마디 자리 · 자동 번호(GET /documents/{id}/tobe-places)를
 // 원본 그리개의 자리로 옮기고, 칠할 마디(보낸 곳 진하게 · 가리킨 추천과 나무에서 고른 마디 옅게)와 굴려 갈 마디를 고른다.
 // 자리를 화면이 찾지 않는다(서버 tobe_places.build_node_places) - 보낸 곳도 서버가 푼 값(listSentNodeIds)에서 고르기만 한다.
 import type { GroupState, TobePlaces } from "./api-assign";

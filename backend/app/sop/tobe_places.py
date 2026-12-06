@@ -1,4 +1,4 @@
-"""To-be 마디의 원본 자리 — 원본 보기(Preview의 To-be 판, U7 · 장부 A4)가 칠할 블록 자리(xml_path)를 마디마다 읽을 때 셈한다(순수).
+"""To-be 마디의 원본 자리 — 원본 보기(Preview의 To-be 판, U7 · 제품 명세 §2.3 U-g)가 칠할 블록 자리(xml_path)를 마디마다 읽을 때 셈한다(순수).
 
 저장하지 않는다(스키마 없음): 재료는 저장된 줄(`tobe_lines.block_seq`)과 그 문서 마지막 추출의 블록(`blocks.xml_path`)뿐이다.
 마디 하나의 자리 = 그 마디 글(`tobe_tree.build_section_text` — 그 마디와 섹션이 아닌 아랫마디의 줄, 묶음 출력 언어, 없으면 다른 언어)의

@@ -1,4 +1,4 @@
-// Preview의 To-be 판(아래, 사용자 결정 2026-12-05 D21 · D22, 장부 A4) - 짚은 섹션이 든 To-be 문서의 원본을 As-is 판과 같은 그리개(components/original/original-view.tsx)로 그리고,
+// Preview의 To-be 판(아래, 사용자 결정 2026-12-05 UI-D21 · UI-D22, 제품 명세 §2.3 U-g) - 짚은 섹션이 든 To-be 문서의 원본을 As-is 판과 같은 그리개(components/original/original-view.tsx)로 그리고,
 // 커서 묶음이 보낸 섹션은 진하게 · 가리킨 추천과 나무에서 고른 섹션은 옅게 칠해 짚은 섹션으로 간다(lib/tobe-original-model.ts). 짚을 섹션은 서버가 푼 값에서 고른다(lib/preview-model.ts readTobePreviewTarget).
 // 자리 · 자동 번호는 서버가 읽을 때 셈한 값(GET /documents/{id}/tobe-places)을 문서마다 한 번 받아 쓴다(lib/use-tobe-places.ts) - 받기 전에는 그리지 않는다(자리 없이 그리면 다시 그려야 한다).
 // 원본에서 그 섹션을 못 찾으면 문서 맨 위로 가고 판 머리에 흐리게 알린다.

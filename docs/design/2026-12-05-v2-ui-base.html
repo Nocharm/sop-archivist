@@ -1,5 +1,5 @@
 <!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>
-<!-- v2 UI 바탕 시안 사본(2026-12-05 최종). 원본: claude.ai 아티팩트 DZ9BsLuCKNXd78XoDBs8TV. 저장 단추는 아티팩트에서만 돈다. 구현 계획: docs/superpowers/plans/2026-12-05-v2-ui-ledger.md -->
+<!-- v2 UI 바탕 시안 사본(2026-12-05 최종). 원본: claude.ai 아티팩트 DZ9BsLuCKNXd78XoDBs8TV. 저장 단추는 아티팩트에서만 돈다. 결정은 제품 명세 §2.3 UI-D1~D30 -->
 <title>v2 화면 바탕 — 층 쌓기 보고서</title><style>/* layout: 결론 → 정한 것 → 층 0 화면 크기 → 층 1 바탕 → 층 2 문단 트리 줄 → 층 3 판 → 층 4 Assign 조립 → 층 5 다른 화면 → 메모. 고른 것은 db base에 */
 :root{
   --bg:#eef0f3; --tile:#ffffff; --fg:#1b1f26; --muted:#5a6370; --line:#d6dae0; --accent:#2f5d8f; --accent-soft:#e4ebf4;
@@ -510,7 +510,7 @@ button.replay{font:inherit;font-size:.86rem;border:1px solid var(--line);backgro
       <tr><td>호버</td><td>이어진 곳을 <b>점선 테 + 옅은 칠</b>로 — 여덟 가지 모두 진행</td></tr>
       <tr><td>Bundle 목록</td><td><b>카드형 기본</b>, ▦/☰로 목록형</td></tr>
     </tbody></table></div>
-    <p class="note"><b>최종 확정(2026-12-05).</b> 고를 것은 없습니다. 맨 아래 v1 기능 후보 36과 장부 둘은 <b>이번 범위 밖</b> — 화면을 다 바꾼 뒤 하나씩 넣습니다. 구현 계획은 저장소 <code>docs/superpowers/plans/2026-12-05-v2-ui-ledger.md</code>.</p>
+    <p class="note"><b>최종 확정(2026-12-05).</b> 고를 것은 없습니다. 맨 아래 v1 기능 후보 36과 장부 둘은 <b>이번 범위 밖</b> — 화면을 다 바꾼 뒤 하나씩 넣습니다. 결정은 저장소 제품 명세 §2.3(UI-D1~D30).</p>
   </section>
   <nav class="lnav" aria-label="층으로 가기"><a href="#l0">층 0 크기</a><a href="#l1">층 1 바탕</a><a href="#l2">층 2 줄</a><a href="#l3">층 3 판</a><a href="#s30">3-0 배치</a><a href="#s31">3-1 찾기</a><a href="#s33">3-3 Send</a><a href="#s34">3-4 Preview</a><a href="#s37">3-7 시트</a><a href="#l4">층 4 Assign</a><a href="#l5">층 5 다른 화면</a><a href="#feat">기능 후보</a><a href="#memo">메모</a></nav>
 
