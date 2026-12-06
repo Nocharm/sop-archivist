@@ -139,7 +139,7 @@
   .asg-right-body { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); min-width: 0; min-height: 0; }
   .asg-right-body > .asg-col-body { border-right: 0; }
 
-  /* 판단 단추 - 탭과 상관없이 칸 아래에 붙는다. 윗줄은 Assign(넓게) · Also, 아랫줄은 Deleted · N/A · Clear */
+  /* 판단 단추 - 탭과 상관없이 칸 아래에 붙는다. 윗줄은 Assign(넓게) · Also, 아랫줄은 Mark Deleted · N/A · Unassign */
   .asg-act { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--surface); }
   .asg-act > .btn { height: 34px; justify-content: center; }
   .asg-act-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }

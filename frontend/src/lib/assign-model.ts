@@ -928,6 +928,17 @@ export function pickRecommendPage(order: readonly number[], anchor: number | nul
   return order.slice(start, start + size);
 }
 
+/**
+ * 화면에 남는 To-be 고름(사용자 요청 2026-12-06) - To-be를 찾는 동안 찾기에 걸리지 않은 섹션의 고름은 없는 것이다: 고름 칠 · Send 탭의 Selected section ·
+ * Enter · Also 대상(pickEnterTarget · pickAlsoTarget에는 이 값을 넘긴다)에서 빠진다. 고름 값은 지우지 않아 찾기를 지우면 돌아온다.
+ * found는 찾는 동안 선 띠가 긋는 섹션 집합과 같은 것(use-tree-search tobeHitIds - link-lines planLinkPaint의 found). 찾지 않으면 null.
+ * isPickedInView - 지금 거름 보기(같은 찾는 글)에서 누른 고름: 걸러 보이는 위 마디 · 펼친 "⋯ n hidden"의 섹션은 찾기가 숨긴 것이 아니라 그대로 둔다
+ */
+export function readFoundPick(pickedNodeId: number | null, found: ReadonlySet<number> | null, isPickedInView: boolean): number | null {
+  if (pickedNodeId === null || found === null || isPickedInView) return pickedNodeId;
+  return found.has(pickedNodeId) ? pickedNodeId : null;
+}
+
 /** 나무에서 고른 섹션이 지금 고름의 것인가 - 고를 때의 커서 묶음이 아직 고른 묶음들 안에 있다(Shift로 넓혀 커서가 옮겨 가도 그대로) */
 export function isPickedForSubject(pick: PickState, pickedFor: number | null): boolean {
   return pickedFor !== null && pick.groups.includes(pickedFor);
@@ -937,6 +948,7 @@ export interface AssignTargetInput {
   candidates: readonly RecommendCandidate[];
   /** 추천을 다시 받는 중 - 보이는 후보가 낡았을 수 있어 첫 추천으로 보내지 않는다 */
   isLoading: boolean;
+  /** 나무에서 고른 섹션 - 찾기로 숨긴 고름을 뺀 값(readFoundPick, 사용자 요청 2026-12-06): 찾는 동안 걸리지 않은 고름으로는 보내지 않는다 */
   pickedNodeId: number | null;
   /** 나무에서 고른 섹션이 지금 고름의 것(isPickedForSubject) */
   pickedForSubject: boolean;

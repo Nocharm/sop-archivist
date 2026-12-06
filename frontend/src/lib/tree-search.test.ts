@@ -1,12 +1,22 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { buildSearchHaystack, findSearchHits, isMarked, markSearchFields, matchSearch, normalizeSearchText, orderSearchHits, parseSearchQuery, clipSearchSeed, pickSearchSeed, stepSearchHit, type SearchQuery } from "./tree-search";
+import { buildSearchHaystack, findSearchHits, isMarked, isSearchEmpty, markSearchFields, matchSearch, normalizeSearchText, orderSearchHits, parseSearchQuery, clipSearchSeed, pickSearchSeed, stepSearchHit, type SearchQuery } from "./tree-search";
 
 const q = (raw: string) => parseSearchQuery(raw) as SearchQuery;
 const match = (fields: string[], raw: string) => matchSearch(buildSearchHaystack(fields), q(raw));
 /** 칠한 조각을 [글, 칠] 꼴로 - 칠 없는 조각은 글만 */
 const marks = (fields: string[], raw: string) => markSearchFields(fields, q(raw), matchSearch(buildSearchHaystack(fields), q(raw)) ?? "exact").map((pieces) => pieces.map((piece) => (piece.mark === null ? piece.text : [piece.text, piece.mark])));
+
+describe("isSearchEmpty", () => {
+  it("is true only while finding with no hit at all - not when nothing is searched, and not while the To-be lines are still loading", () => {
+    expect(isSearchEmpty(q("zzz"), 0)).toBe(true);
+    expect(isSearchEmpty(q("zzz"), 2)).toBe(false);
+    expect(isSearchEmpty(null, 0)).toBe(false);
+    expect(isSearchEmpty(q("zzz"), null)).toBe(false);
+    expect(isSearchEmpty(q("zzz"), 0, true)).toBe(false);
+  });
+});
 
 describe("parseSearchQuery", () => {
   it("ignores case and runs of spaces, and is null for an empty query", () => {

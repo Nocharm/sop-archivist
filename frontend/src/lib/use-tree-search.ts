@@ -46,8 +46,10 @@ export interface TreeSearch {
   tobeQueryText: string;
   /** 찾기용 To-be 마디 글(줄 글까지) - 받는 중 · 못 받음 · To-be에 찾기가 없으면 null(라벨 · 제목 · 첫 줄만 본다) */
   tobeLines: TobeLineIndex | null;
-  /** To-be에서 찾기에 걸린 섹션 - 찾는 동안 선 띠가 이 마디로 가는 선만 긋는다(link-lines planLinkPaint). To-be에 찾기가 없으면 null */
+  /** To-be에서 찾기에 걸린 섹션 - 찾는 동안 선 띠가 이 마디로 가는 선만 긋고(link-lines planLinkPaint), 걸리지 않은 고름은 없는 것이다(assign-model readFoundPick). To-be에 찾기가 없으면 null */
   tobeHitIds: ReadonlySet<number> | null;
+  /** To-be 찾기용 줄 글을 받는 중 - 그동안의 맞춤은 라벨 · 제목 · 첫 줄뿐이라 "결과 없음"을 세우지 않는다(tree-search isSearchEmpty) */
+  isTobeLinesPending: boolean;
   /** As-is 거름 보기의 맞는 묶음(상태 거름과 찾기를 함께 지난 것) - 거르지 않으면 null */
   asisMatches: ReadonlySet<number> | null;
   /** As-is에서 찾기에 맞은 묶음과 종류 - 칠 등급이 이것을 따른다 */
@@ -115,6 +117,7 @@ export function useTreeSearch({ entries, states, rows, filter, tobe, nodeIndex, 
     tobeQueryText: tobeQuery === null ? "" : deferred,
     tobeLines,
     tobeHitIds,
+    isTobeLinesPending: tobeQuery !== null && loadedLines.isLoading,
     asisMatches: asis.matches,
     asisHits: asis.hits,
     asisMatchOrder: asis.order,

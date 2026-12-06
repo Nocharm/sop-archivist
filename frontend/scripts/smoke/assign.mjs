@@ -651,7 +651,53 @@ export async function run() {
     );
   });
 
-  // F로 고른 줄 글을 찾기에(P7, 사용자 요청 2026-12-05) - 읽기만 한다. 맞는 것 없는 문서는 이름 줄만(data-empty)
+  // 찾기 결과 없음 · 찾기가 숨긴 고름(사용자 요청 2026-12-06) - 아무것도 맞지 않은 Tree 칸에는 찾는 글과 빈 상태(한쪽만 없으면 그쪽만), 찾기 전에 고른 To-be 섹션이
+  // 찾기에 걸리지 않으면 찾는 동안은 고르지 않은 것(칠 · Selected section · Enter 대상에서 빠진다)이고 찾기를 지우면 돌아온다. Enter가 첫 추천으로 보낼 수 있어 제 묶음에서
+  await runStep("assign: a find with no hit shows a clear empty state in that Tree, and a To-be pick the find hides is not Enter's target until the find is cleared", {}, async ({ page }) => {
+    await withAssignBundle(
+      page,
+      async ({ bundleId, groups, nodes }) => {
+        await openAssign(page, bundleId);
+        const groupId = groups["7.1"].id;
+        await clickGroup(page, groupId);
+        const first = Number(await page.locator('[data-testid="assign-recommend-1"][data-node]').getAttribute("data-node", { timeout: T }));
+        // 첫 추천이 아닌 섹션을 나무에서 고른다 - Enter가 그리로 가는지 첫 추천으로 가는지 가를 수 있게
+        const picked = [nodes["ch2/2.1"], nodes["ch1/1.1"]].find((id) => id !== undefined && id !== first);
+        await clickNode(page, picked);
+        await page.locator(`[data-testid="assign-node-${picked}"][data-picked]`).waitFor({ timeout: T });
+        check("the picked section shows in Send as Selected section", (await page.locator('[data-testid="assign-picked-node"]:not([data-empty])').count()) === 1, String(picked));
+
+        await page.keyboard.press("/");
+        const input = page.locator('[data-testid="assign-tree-search"]');
+        await input.fill("zzzqqq no such text");
+        await page.locator('[data-testid="assign-tobe-no-result"]').waitFor({ timeout: T });
+        await page.locator('[data-testid="assign-asis-no-result"]').waitFor({ timeout: T });
+        check("each Tree with no hit says so with the find text and a Clear find button", (await getText(page, "assign-tobe-no-result")).includes("zzzqqq") && (await page.locator('[data-testid="assign-asis-no-result-clear"]').count()) === 1, await getText(page, "assign-tobe-no-result"));
+        check("the pick the find hides is not drawn and Selected section reads none", (await page.locator(`[data-testid="assign-node-${picked}"]`).count()) === 0 && (await page.locator('[data-testid="assign-picked-node"][data-empty]').count()) === 1);
+
+        // 한쪽만 찾으면 그쪽만 - As-is 범위면 To-be는 찾지 않아 빈 상태가 없고 고름도 돌아온다
+        await page.locator('[data-testid="assign-search-scope-asis"]').click();
+        await page.locator('[data-testid="assign-tobe-no-result"]').waitFor({ state: "detached", timeout: T });
+        check("finding only in As-is leaves the To-be Tree and its pick as they were", (await page.locator('[data-testid="assign-asis-no-result"]').count()) === 1 && (await page.locator(`[data-testid="assign-node-${picked}"][data-picked]`).count()) === 1);
+        await page.locator('[data-testid="assign-search-scope-both"]').click();
+        await page.locator('[data-testid="assign-tobe-no-result"]').waitFor({ timeout: T });
+
+        // 찾기 칸 밖에서 Enter - 숨긴 고름으로는 보내지 않는다(첫 추천으로 보낼 수는 있다)
+        const before = (await readMappings(page, bundleId)).revision;
+        await page.locator('[data-testid="assign-asis-list"]').focus();
+        await page.keyboard.press("Enter");
+        const after = await readUntil(() => readMappings(page, bundleId), (value) => value.revision > before);
+        check("Enter does not send to the pick the find hides", after.rows.every((row) => !(row.source_id === groupId && row.target_node_id === picked)), JSON.stringify(after.rows.filter((row) => row.source_id === groupId)));
+
+        await page.locator('[data-testid="assign-tobe-no-result-clear"]').click();
+        await page.locator(`[data-testid="assign-node-${picked}"][data-picked]`).waitFor({ timeout: T });
+        check("Clear find empties the find bar and the pick comes back", (await input.inputValue()) === "" && (await page.locator('[data-testid="assign-picked-node"]:not([data-empty])').count()) === 1);
+      },
+      { asisFiles: RECOMMEND_FILES },
+    );
+  });
+
+  // F로 고른 줄 글을 찾기에(P7, 사용자 요청 2026-12-05) - 읽기만 한다. 아무것도 맞지 않으면 두 Tree 모두 결과 없음 빈 상태(사용자 요청 2026-12-06)
   await runStep("assign: F puts the selected row's text into the find bar, and a document with no match shrinks to its name", {}, async ({ page }) => {
     await openAssign(page, enBundleId);
     const input = page.locator('[data-testid="assign-tree-search"]');
@@ -686,22 +732,15 @@ export async function run() {
     check("after a To-be node (the last Tree picked), the bar holds that node's title text", nodeValue !== "" && nodeText.includes(bare(nodeValue)), JSON.stringify({ nodeValue, nodeText }));
 
     await input.fill("zzzqqq no such text");
-    // 커서 묶음 · 고른 마디는 찾는 동안에도 남는다(U4) - 그 줄을 품은 문서만 이름 줄이 아니어도 되고, 나머지는 모두 이름 줄만
-    const readShrunk = () => page.evaluate(() => {
-      const marks = [...document.querySelectorAll(".tree-doc, .tree-row[data-cursor], .tree-row[data-picked]")];
-      const holding = new Set();
-      let head = null;
-      for (const el of marks) {
-        if (el.classList.contains("tree-doc")) head = el;
-        else if (head) holding.add(head);
-      }
-      const heads = [...document.querySelectorAll(".tree-doc")];
-      const loose = heads.filter((el) => !el.hasAttribute("data-empty") && !holding.has(el)).length;
-      const emptyWithGap = heads.filter((el) => el.hasAttribute("data-empty") && el.nextElementSibling?.matches('[data-testid*="-gap-"]')).length;
-      return { heads: heads.length, empty: heads.filter((el) => el.hasAttribute("data-empty")).length, holding: holding.size, loose, emptyWithGap };
-    });
-    const shrunk = await readUntil(readShrunk, (value) => value.heads >= 1 && value.empty >= 1 && value.loose === 0 && value.emptyWithGap === 0);
-    check("every document with no match and no kept row is only its name row (data-empty), with no ⋯ n hidden row", shrunk.heads >= 1 && shrunk.empty >= 1 && shrunk.loose === 0 && shrunk.emptyWithGap === 0, JSON.stringify(shrunk));
+    // 아무것도 맞지 않으면 두 Tree 모두 이름 줄 대신 "결과 없음" 빈 상태다(사용자 요청 2026-12-06 - 전에는 이름 줄만(data-empty) + 남긴 커서 줄 · 고른 마디).
+    // 맞은 것 없는 문서의 이름 줄(P7)은 다른 문서가 맞을 때만 선다 - 남긴 커서 줄 · 찾기가 숨긴 고른 마디도 그리지 않는다
+    const readShrunk = () => page.evaluate(() => ({
+      asis: document.querySelector('[data-testid="assign-asis-no-result"]') !== null,
+      tobe: document.querySelector('[data-testid="assign-tobe-no-result"]') !== null,
+      rows: document.querySelectorAll(".tree-doc, .tree-row[data-cursor], .tree-row[data-picked]").length,
+    }));
+    const shrunk = await readUntil(readShrunk, (value) => value.asis && value.tobe && value.rows === 0);
+    check("with no match at all, both Trees show the no-result state instead of name rows - no kept cursor row or hidden picked node is left", shrunk.asis && shrunk.tobe && shrunk.rows === 0, JSON.stringify(shrunk));
     await input.press("Escape");
   });
 
@@ -1277,10 +1316,19 @@ export async function run() {
         check("the candidate goes to 2.1", (await getText(page, `assign-batch-to-${groupId}`)).includes("2.1"), await getText(page, `assign-batch-to-${groupId}`));
         check("the summary counts one candidate", (await getText(page, "assign-batch-candidates")).includes("1"), await getText(page, "assign-batch-candidates"));
 
-        // 줄을 누르면 그 묶음으로 커서가 가고 탭은 그대로다
+        // 줄을 누르면 그 묶음으로 커서가 가고 탭은 그대로다. To-be Tree는 그 후보가 갈 섹션을 펼쳐 글을 열고 굴러 간다 - 고르지는 않는다(사용자 요청 2026-12-06)
         await page.locator(`[data-testid="assign-batch-go-${groupId}"]`).click();
         await waitCursor(page, groupId);
         check("clicking the row moves the cursor to 7.3 and keeps the Batch tab", (await page.locator('[data-testid="assign-tab-batch"][aria-selected="true"]').count()) === 1);
+        await page.locator(`[data-testid="assign-group-${groupId}-lines"]`).waitFor({ timeout: T });
+        await page.locator(`[data-testid="assign-node-${nodeId}-lines"]`).waitFor({ timeout: T });
+        const nodeInView = await page.locator(`[data-testid="assign-node-${nodeId}"]`).evaluate((row) => {
+          const list = row.closest('[data-testid="assign-tobe-list"]').getBoundingClientRect();
+          const box = row.getBoundingClientRect();
+          return box.top >= list.top - 1 && box.bottom <= list.bottom + 1;
+        });
+        check("the row opens 7.3's lines, and the To-be Tree opens 2.1's text and scrolls it into view", nodeInView);
+        check("the Batch row does not pick the section - Selected section stays empty", (await page.locator(`[data-testid="assign-node-${nodeId}"][data-picked]`).count()) === 0 && (await page.locator('[data-testid="assign-picked-node"][data-empty]').count()) === 1);
 
         const before = (await readMappings(page, bundleId)).revision;
         await page.locator('[data-testid="assign-batch-send"]').click();
@@ -1360,7 +1408,13 @@ export async function run() {
         await waitChip(page, groups["7.1"].id, "node");
         await clickGroup(page, groups["7.1"].id);
         await waitLine("to");
-        const sent = await lines("to").first().evaluate((path) => ({ tone: path.getAttribute("data-tone"), flow: path.hasAttribute("data-flow"), depth: path.getAttribute("data-depth"), animation: getComputedStyle(path).animationName }));
+        // 선은 다시 그려지며 path가 바뀐다 - 떨어진 path의 계산 스타일은 빈 글이라, 연결된 path를 한 틱 안에서 읽는다
+        const sent = await page.waitForFunction(() => {
+          const path = document.querySelector('[data-testid="assign-links"] path[data-kind="to"]');
+          if (!path || !path.isConnected) return null;
+          const animation = getComputedStyle(path).animationName;
+          return animation === "" ? null : { tone: path.getAttribute("data-tone"), flow: path.hasAttribute("data-flow"), depth: path.getAttribute("data-depth"), animation };
+        }, null, { timeout: T }).then((handle) => handle.jsonValue());
         check("the saved line is strong, solid and still", sent.tone === "strong" && !sent.flow && sent.animation === "none", JSON.stringify(sent));
         check("a line to a sub-section (1.1 under Chapter 1) has the sub tone", sent.depth === "sub", JSON.stringify(sent));
         const subColor = await readColor(lines("to").first(), "stroke");
