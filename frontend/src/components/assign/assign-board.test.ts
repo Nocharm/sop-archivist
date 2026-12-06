@@ -521,6 +521,46 @@ describe("AssignBoard", () => {
     expect(GROUP_IDS.map((id) => chip(id).tone)).toEqual(Array(6).fill("unassigned"));
   });
 
+  it("reads this bundle's justifications again whenever the mapping revision moves, not only after a write that carries one", async () => {
+    await mount();
+    const before = api.listBundleJustifications.mock.calls.length;
+    await click("assign-group-101");
+    await click("assign-node-2");
+
+    await press("Enter", "Enter");
+    await waitAdvance();
+    await flush();
+
+    expect(api.listBundleJustifications.mock.calls.length).toBe(before + 1);
+  });
+
+  it("drops the Batch justification result line once the revision moves on (Ctrl+Z)", async () => {
+    api.listBundleJustifications.mockResolvedValue({ items: [{ text: "Old.", rows: 1, groups: 1 }], revision: 5 });
+    api.replaceJustifications.mockResolvedValue({ revision: 6, changed: true, rows_changed: [{ ...row(101, 2), justification_extra: "New." }], rows_deleted: [], documents: [], groups: [], unchanged: {} });
+    await mount();
+    await press("KeyB", "b");
+    await flush();
+    await click("assign-batch-mode-justification");
+    await flush();
+    await click("assign-batch-just-edit-0");
+    const field = find("assign-batch-just-input") as HTMLTextAreaElement;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(field, "New.");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("assign-batch-just-confirm");
+    await flush();
+    expect(api.replaceJustifications).toHaveBeenCalledWith(BUNDLE_ID, { revision: 5, from: "Old.", to: "New." });
+    expect(find("assign-batch-just-result")?.textContent).toBe("Rows changed: 1");
+
+    api.undoMappings.mockResolvedValue({ revision: 7, changed: true, rows_changed: [], rows_deleted: [], documents: [], groups: [], unchanged: {} });
+    await press("KeyZ", "z", { ctrlKey: true });
+    await flush();
+
+    expect(api.undoMappings).toHaveBeenCalledWith(BUNDLE_ID, 6);
+    expect(find("assign-batch-just-result")).toBeNull();
+  });
+
   it("Ctrl+Enter adds a second target and clicking Assign stays on the group", async () => {
     // N9-AC5 · R11: 클릭으로 보냈으면 그 자리에 둔다
     await mount();
