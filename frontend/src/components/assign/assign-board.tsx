@@ -248,6 +248,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [extraDraft, setExtraDraft] = useState("");
   const [phrasesVersion, setPhrasesVersion] = useState(0);
   const [scrollTo, setScrollTo] = useState<ScrollTarget | null>(startView.scrollTo);
+  // Batch 탭 줄을 누른 후보의 To-be 섹션(사용자 요청 2026-12-06) - 고르지 않고 To-be Tree가 그 줄까지 그려 굴러 가 보이게만. As-is 커서와 함께 굴리니 굴림을 따로 둔다
+  const [tobeFocus, setTobeFocus] = useState<number | null>(null);
+  const [tobeScrollTo, setTobeScrollTo] = useState<ScrollTarget | null>(null);
   const [leaveHref, setLeaveHref] = useState<string | null>(null);
   // 아이콘 판 창 - null이면 닫힘, 열린 동안 이름을 저장했으면 true(닫을 때 줄 칩을 다시 읽는다)
   const [iconsChanged, setIconsChanged] = useState<boolean | null>(null);
@@ -410,6 +413,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   }
 
   useScrollIntoView(scrollTo);
+  useScrollIntoView(tobeScrollTo);
   // 보내지 못해 멈춘 쓰기가 있으면 떠나기 전에 묻는다 - 떠나면 그 쓰기는 사라진다
   useLeaveGuard(queueState.halted !== null, setLeaveHref);
 
@@ -655,6 +659,19 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     setFoldedNodes(shown.foldedNodes);
     handlePickNode(nodeId);
     setScrollTo({ selector: `[data-testid="assign-node-${nodeId}"]`, block: "start" });
+  });
+
+  // Batch 탭 줄을 눌렀다(사용자 요청 2026-12-06) - As-is는 그 묶음으로 커서(내용이 저절로 열린다), To-be는 그 후보가 갈 섹션을 펼쳐(닫힌 문서 · 접힌 윗마디) 글을 열고 굴러 간다.
+  // 고르지는 않는다 - 보내기는 Batch 단추로만, Enter가 그 섹션으로 가지 않는다(가정 - 고르려면 나무에서 누른다)
+  const handleBatchPick = useLatestCallback((groupId: number, nodeId: number | null) => {
+    moveTo(groupId);
+    if (nodeId === null) return;
+    const shown = revealTobeNode(nodeId, nodeIndex, closedDocuments, foldedNodes);
+    setClosedDocuments(shown.closedDocuments);
+    setFoldedNodes(shown.foldedNodes);
+    autoOpenLines("node", nodeId, true);
+    setTobeFocus(nodeId);
+    setTobeScrollTo({ selector: `[data-testid="assign-node-${nodeId}"]`, block: "nearest" });
   });
 
   // 찾기 줄의 Enter · Shift+Enter · ↑↓ - 다음 · 앞 결과로 간다(As-is 묶음은 커서, To-be 섹션은 고른 섹션)
@@ -959,6 +976,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               pickedAncestors={tobeAncestors}
               pointedNodeId={pointedNodeId}
               focusDocumentId={startView.tobeDocumentId}
+              focusNodeId={tobeFocus}
               openNodes={openNodes}
               fullNodes={tobeLines.manual}
               onShowAllLines={handleShowAllNodeLines}
@@ -1013,7 +1031,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
                     setBatchResult(null);
                     enqueue(buildExactSendCommand(items));
                   }}
-                  onPick={moveTo}
+                  onPick={handleBatchPick}
                 />
               ) : null
             }

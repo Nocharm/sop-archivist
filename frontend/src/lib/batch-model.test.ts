@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ExactMatch, MappingWrite } from "./api-assign";
-import { countByDocument, listCheckedMatches, listShownMatches, readBatchResult, readCheckAll, readShownDocument, setAllChecked, setOneChecked } from "./batch-model";
+import { countByDocument, listCheckedMatches, listShownMatches, readBatchFocus, readBatchResult, readCheckAll, readShownDocument, setAllChecked, setOneChecked } from "./batch-model";
 
 function match(groupId: number, documentId: number): ExactMatch {
   return { group_id: groupId, group_key: `7.${groupId}`, heading: "", document_id: documentId, node_id: 100 + groupId, tobe_document_id: 9, node_label: "1.1", n_lines: 2 };
@@ -25,6 +25,15 @@ describe("the Batch summary", () => {
     expect(listShownMatches(ITEMS, null)).toHaveLength(3);
     expect(readShownDocument(ITEMS, 20)).toBe(20);
     expect(readShownDocument([match(1, 10)], 20)).toBeNull();
+  });
+});
+
+describe("clicking a Batch row", () => {
+  it("focuses the As-is group and the To-be section it would go to - no section when the tree no longer has it", () => {
+    const tree = new Map<number, unknown>([[101, {}]]);
+
+    expect(readBatchFocus(match(1, 10), tree)).toEqual({ groupId: 1, nodeId: 101 });
+    expect(readBatchFocus(match(2, 10), tree)).toEqual({ groupId: 2, nodeId: null });
   });
 });
 

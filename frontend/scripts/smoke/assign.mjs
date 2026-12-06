@@ -1277,10 +1277,19 @@ export async function run() {
         check("the candidate goes to 2.1", (await getText(page, `assign-batch-to-${groupId}`)).includes("2.1"), await getText(page, `assign-batch-to-${groupId}`));
         check("the summary counts one candidate", (await getText(page, "assign-batch-candidates")).includes("1"), await getText(page, "assign-batch-candidates"));
 
-        // 줄을 누르면 그 묶음으로 커서가 가고 탭은 그대로다
+        // 줄을 누르면 그 묶음으로 커서가 가고 탭은 그대로다. To-be Tree는 그 후보가 갈 섹션을 펼쳐 글을 열고 굴러 간다 - 고르지는 않는다(사용자 요청 2026-12-06)
         await page.locator(`[data-testid="assign-batch-go-${groupId}"]`).click();
         await waitCursor(page, groupId);
         check("clicking the row moves the cursor to 7.3 and keeps the Batch tab", (await page.locator('[data-testid="assign-tab-batch"][aria-selected="true"]').count()) === 1);
+        await page.locator(`[data-testid="assign-group-${groupId}-lines"]`).waitFor({ timeout: T });
+        await page.locator(`[data-testid="assign-node-${nodeId}-lines"]`).waitFor({ timeout: T });
+        const nodeInView = await page.locator(`[data-testid="assign-node-${nodeId}"]`).evaluate((row) => {
+          const list = row.closest('[data-testid="assign-tobe-list"]').getBoundingClientRect();
+          const box = row.getBoundingClientRect();
+          return box.top >= list.top - 1 && box.bottom <= list.bottom + 1;
+        });
+        check("the row opens 7.3's lines, and the To-be Tree opens 2.1's text and scrolls it into view", nodeInView);
+        check("the Batch row does not pick the section - Selected section stays empty", (await page.locator(`[data-testid="assign-node-${nodeId}"][data-picked]`).count()) === 0 && (await page.locator('[data-testid="assign-picked-node"][data-empty]').count()) === 1);
 
         const before = (await readMappings(page, bundleId)).revision;
         await page.locator('[data-testid="assign-batch-send"]').click();

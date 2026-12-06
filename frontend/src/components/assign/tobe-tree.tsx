@@ -59,6 +59,8 @@ interface TobeTreeProps {
   pointedNodeId?: number | null;
   /** 처음부터 머리까지 그려 둘 문서(Documents에서 연 To-be 문서) - 아직 붙이지 않은 구간이어도 굴러 갈 수 있게 */
   focusDocumentId?: number | null;
+  /** 그 줄까지 그려 둘 섹션(Batch 탭에서 누른 후보가 갈 섹션) - 고르지 않고 굴러 가 보이게만 */
+  focusNodeId?: number | null;
   openNodes: ReadonlySet<number>;
   /** 사람이 글을 연 섹션(→ · 점) - 저절로 연 섹션은 글을 앞 줄만 그린다(lib/lines-open.ts) */
   fullNodes: ReadonlySet<number>;
@@ -128,14 +130,14 @@ function formatEditedTip(mark: TobeEditMark, t: TFunc): string {
 }
 
 /** memo - 커서를 옮기면 links만 바뀐다: 마디 줄(memo)은 흐림 · 막대 · 차례 · 가리킴이 바뀐 줄만 다시 그린다 */
-export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, counts, pickedNodeId, pickedAncestors = NO_IDS, pointedNodeId = null, focusDocumentId = null, openNodes, fullNodes, onShowAllLines, foldedNodes, nDocuments, nSections, search = null, searchLines = null, filtered = null, onOpenGap, links, linked = NO_ANCHORS, fromKeys = NO_FROM, onPickNode, onOpenPreview, onToggleNode, onFoldNode, onToggleDocument, renderEditItems }: TobeTreeProps) {
+export const TobeTree = memo(function TobeTree({ rows, hasDocuments, resetKey, counts, pickedNodeId, pickedAncestors = NO_IDS, pointedNodeId = null, focusDocumentId = null, focusNodeId = null, openNodes, fullNodes, onShowAllLines, foldedNodes, nDocuments, nSections, search = null, searchLines = null, filtered = null, onOpenGap, links, linked = NO_ANCHORS, fromKeys = NO_FROM, onPickNode, onOpenPreview, onToggleNode, onFoldNode, onToggleDocument, renderEditItems }: TobeTreeProps) {
   const { t } = useI18n();
   const tip = useDelegatedTip();
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const canEdit = renderEditItems !== undefined;
   const openMenu = canEdit ? menu : null;
   const findNodeIndex = (nodeId: number | null) => (nodeId === null ? -1 : rows.findIndex((row) => row.type === "node" && row.info.node.id === nodeId));
-  const pickedIndex = Math.max(findNodeIndex(pickedNodeId), findNodeIndex(pointedNodeId));
+  const pickedIndex = Math.max(findNodeIndex(pickedNodeId), findNodeIndex(pointedNodeId), findNodeIndex(focusNodeId));
   const focusIndex = focusDocumentId === null ? -1 : rows.findIndex((row) => row.type === "document" && row.document.id === focusDocumentId);
   const rowIndex = useMemo(() => buildTobeRowIndex(rows), [rows]);
   const linkIndex = Math.max(-1, ...links.ends.map((end) => rowIndex.get(getAnchorKey(end.anchor)) ?? -1));
