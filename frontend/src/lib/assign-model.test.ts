@@ -22,7 +22,10 @@ import {
   buildTobeLineIndex,
   buildTobeRows,
   clickGroup,
+  armLineGroup,
   clickLine,
+  isGroupReclick,
+  readLineClick,
   countChangedRows,
   countDocumentProgress,
   countGroupsByNode,
@@ -189,6 +192,31 @@ describe("pick", () => {
     expect(pick.lines).toEqual([1003]);
     // 묶음을 옮기면 줄 고름은 비고 묶음이 대상이다
     expect(listPickSources(moveCursor(pick, ORDER, 1))).toEqual([{ kind: "group", id: 103 }]);
+  });
+
+  it("picks a line on the second press - the first picks its group and aims at the line", () => {
+    const plain = { shift: false, ctrl: false };
+
+    expect(readLineClick(null, 1002, false, plain)).toBe("arm");
+    expect(readLineClick(1003, 1002, false, plain)).toBe("arm");
+    expect(readLineClick(1002, 1002, false, plain)).toBe("pick");
+    expect(readLineClick(null, 1002, true, plain)).toBe("pick"); // 이미 고른 줄
+    expect(readLineClick(null, 1002, false, { shift: true, ctrl: false })).toBe("pick");
+    expect(readLineClick(null, 1002, false, { shift: false, ctrl: true })).toBe("pick");
+    const picked = pickGroup(102);
+    expect(armLineGroup(picked, 102)).toBe(picked);
+    expect(armLineGroup({ ...picked, lines: [1002] }, 102)).toEqual(picked);
+    expect(armLineGroup(pickGroup(101), 102)).toEqual(picked);
+  });
+
+  it("reads a plain press on the one picked group as a re-click (it folds the lines)", () => {
+    const plain = { shift: false, ctrl: false };
+
+    expect(isGroupReclick(pickGroup(102), 102, plain)).toBe(true);
+    expect(isGroupReclick(pickGroup(101), 102, plain)).toBe(false);
+    expect(isGroupReclick({ ...pickGroup(102), lines: [1002] }, 102, plain)).toBe(false);
+    expect(isGroupReclick({ ...pickGroup(102), groups: [101, 102] }, 102, plain)).toBe(false);
+    expect(isGroupReclick(pickGroup(102), 102, { shift: false, ctrl: true })).toBe(false);
   });
 
   it("drops what a filter hid from the pick", () => {

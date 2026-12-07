@@ -333,6 +333,7 @@ describe("AssignBoard", () => {
     await click("assign-node-2");
     await click("assign-do-assign"); // 102를 단추로 보낸다 - 그 자리에 머물고 답은 아직 오지 않았다
     await click("assign-group-101");
+    await click("assign-node-2"); // 다른 묶음으로 옮기면 나무에서 고른 섹션이 풀린다(사용자 요청 2026-12-07) - 다시 고른다
 
     await press("Enter", "Enter");
     await waitAdvance();
@@ -442,6 +443,7 @@ describe("AssignBoard", () => {
     await click("assign-node-2");
     await press("Enter", "Enter"); // 101을 보내고 102로
     await waitAdvance();
+    await click("assign-node-2"); // 다른 묶음으로 옮기면 나무에서 고른 섹션이 풀린다(사용자 요청 2026-12-07) - 다시 고른다
     await press("Enter", "Enter"); // 102도 보낸다 - 줄에 선다
 
     await act(async () => refused.reject(ruleError(422, "line_target_not_open")));
@@ -480,7 +482,7 @@ describe("AssignBoard", () => {
     await mount();
     api.saveMappings.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     await click("assign-group-101");
-    await press("KeyD", "d");
+    await press("Delete", "Delete");
     await press("KeyJ", "j");
     await press("KeyN", "n");
     await flush();
@@ -506,7 +508,7 @@ describe("AssignBoard", () => {
     expect(find("assign-panel-count")?.textContent).toBe("Groups picked: 5");
     expect(find("assign-panel-head")?.textContent).toContain("7.1"); // 머리는 고른 것 가운데 첫 묶음
 
-    await press("KeyD", "d");
+    await press("Delete", "Delete");
     await flush();
 
     expect(saveCalls()).toHaveLength(1);
@@ -594,6 +596,8 @@ describe("AssignBoard", () => {
       revision: body.revision + 1, changed: true, rows_changed: [], rows_deleted: [], documents: [],
       groups: [{ id: 101, document_id: 1, state: "split", targets: [], line_targets: { 1010: [], 1011: [{ kind: "node", node_id: 4, via: "line", mapping_id: 9 }] } }],
     }));
+    // 줄은 두 번 눌러야 따로 고른다(사용자 요청 2026-12-07) - 첫 누르기는 묶음 그대로
+    await click("assign-line-1011");
     await click("assign-line-1011");
     await click("assign-node-4");
 
@@ -616,10 +620,82 @@ describe("AssignBoard", () => {
 
     // 고른 묶음의 줄은 저절로 열려 있다(사용자 요청 2026-12-05 P3 - 전에는 점으로 열었다, 지금 점을 누르면 닫힌다)
     await click("assign-line-1011");
+    expect(find("assign-panel-state")?.dataset.state).toBe("split"); // 첫 누르기는 묶음 그대로(사용자 요청 2026-12-07)
+    await click("assign-line-1011");
     expect(find("assign-panel-state")?.dataset.state).toBe("assigned");
     expect(find("assign-panel-state")?.textContent).toBe("→ 1 section");
     await click("assign-line-1010");
+    expect(find("assign-panel-state")?.dataset.state).toBe("split"); // 다른 줄을 한 번 누르면 묶음으로 돌아간다
+    await click("assign-line-1010");
     expect(find("assign-panel-state")?.dataset.state).toBe("unassigned");
+  });
+
+  it("moving to another group lets go of the tree pick, unless the Preview shows only the To-be (사용자 요청 2026-12-07)", async () => {
+    await mount();
+    await click("assign-group-101");
+    await click("assign-node-2");
+    expect(find("assign-node-2")?.dataset.picked).toBe("");
+
+    await press("KeyJ", "j");
+    expect(find("assign-node-2")?.dataset.picked).toBeUndefined();
+
+    await click("assign-node-2");
+    await press("KeyO", "o");
+    await press("KeyO", "O", { shiftKey: true });
+    await press("KeyO", "O", { shiftKey: true });
+    expect(find("assign-preview")?.dataset.mode).toBe("tobe");
+    await press("KeyJ", "j");
+    expect(find("assign-node-2")?.dataset.picked).toBe("");
+  });
+
+  it("Esc clears the find text even when the focus is out of the find bar", async () => {
+    await mount();
+    const input = find("assign-tree-search") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "2");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await flush();
+    expect(find("assign-group-101")).toBeNull();
+
+    await press("Escape", "Escape");
+    await flush();
+
+    expect(input.value).toBe("");
+    expect(find("assign-group-101")).not.toBeNull();
+  });
+
+  it("a press on the picked group folds its lines and the next one opens them again", async () => {
+    await mount();
+    await click("assign-group-101", { detail: 1 });
+    expect(find("assign-group-101-lines")).not.toBeNull();
+
+    await click("assign-group-101", { detail: 1 });
+    await flush();
+    expect(find("assign-group-101-lines")).toBeNull();
+
+    await click("assign-group-101", { detail: 1 });
+    await flush();
+    expect(find("assign-group-101-lines")).not.toBeNull();
+  });
+
+  it("a double-click picks a line that was not picked, and opens the As-is Preview only on a picked line", async () => {
+    const doubleClick = async (testId: string) => {
+      await click(testId, { detail: 1 });
+      await click(testId, { detail: 2 });
+      await act(async () => find(testId)?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    };
+    await mount();
+    await click("assign-group-101");
+
+    await doubleClick("assign-line-1011");
+    expect(find("assign-line-1011")?.dataset.selected).toBe("");
+    expect(find("assign-tab-preview")?.getAttribute("aria-selected")).toBe("false");
+
+    await doubleClick("assign-line-1011");
+    expect(find("assign-tab-preview")?.getAttribute("aria-selected")).toBe("true");
+    expect(find("assign-preview")?.dataset.mode).toBe("asis");
+    expect(saveCalls()).toEqual([]);
   });
 
   it("with several groups picked the note stands alone, not under the Sent to head", async () => {
@@ -647,7 +723,7 @@ describe("AssignBoard", () => {
     const search = find("assign-tree-search") as HTMLInputElement;
 
     await press("KeyJ", "j", {}, search);
-    await press("KeyD", "d", {}, search);
+    await press("Delete", "Delete", {}, search);
     expect([cursor(), saveCalls().length]).toEqual([101, 0]);
 
     await press("Enter", "Enter"); // 고른 섹션도 추천도 없다
@@ -789,7 +865,7 @@ describe("AssignBoard", () => {
     await click("assign-group-101");
 
     await press("KeyZ", "z", { ctrlKey: true });
-    await press("KeyD", "d");
+    await press("Delete", "Delete");
     await flush();
 
     expect(listToasts()[0]?.text).toBe("Someone changed this after you, so it cannot be undone.");
@@ -810,7 +886,7 @@ describe("AssignBoard", () => {
     await act(async () => putBundle({ ...BUNDLE, revision: 8 }));
     await click("assign-group-101");
 
-    await press("KeyD", "d");
+    await press("Delete", "Delete");
     await flush();
 
     expect(saveCalls()[0].revision).toBe(5);
@@ -830,6 +906,7 @@ describe("AssignBoard", () => {
     expect(document.activeElement).not.toBe(button);
 
     await press("KeyJ", "j", {}, document.activeElement ?? document.body);
+    await click("assign-node-2"); // 다른 묶음으로 옮기면 나무에서 고른 섹션이 풀린다(사용자 요청 2026-12-07) - 다시 고른다
     await press("Enter", "Enter", {}, document.activeElement ?? document.body);
     await flush();
 
@@ -844,7 +921,7 @@ describe("AssignBoard", () => {
     await press("Enter", "Enter");
     await press("Enter", "Enter", { repeat: true });
     await press("Enter", "Enter", { repeat: true });
-    await press("KeyD", "d", { repeat: true });
+    await press("Delete", "Delete", { repeat: true });
     await flush();
     await waitAdvance();
     expect(saveCalls()).toHaveLength(1);
@@ -1336,6 +1413,7 @@ describe("assign board - unchanged (N10)", () => {
 
     // J로 고른 104의 줄은 저절로 열려 있다(P3 - 점을 누르면 닫힌다)
     await click("assign-line-1041");
+    await click("assign-line-1041"); // 줄은 두 번 눌러야 따로 고른다
     expect(view()?.dataset.picked).toBe("1041"); // 줄을 골랐으면 그 줄만
     expect(view()?.dataset.repeating).toBeUndefined();
 
@@ -1546,16 +1624,28 @@ describe("assign board - Preview (D21)", () => {
     expect(find("assign-original-pane-point")?.textContent).toBe("7.2"); // 짚은 번호
     expect(find("assign-preview-mode-split")?.getAttribute("aria-pressed")).toBe("true");
 
-    await press("KeyO", "o");
+    await press("KeyO", "O", { shiftKey: true });
     expect(mode()).toBe("asis");
     expect(isHidden("assign-preview-tobe")).toBe(true);
     expect(find("assign-preview-resize")).toBeNull();
-    await press("KeyO", "o");
+    await press("KeyO", "O", { shiftKey: true });
     expect(mode()).toBe("tobe");
     expect(isHidden("assign-original-pane")).toBe(true);
-    await press("KeyO", "o");
+    await press("KeyO", "O", { shiftKey: true });
     expect(mode()).toBe("split");
     expect(find("assign-tab-preview")?.getAttribute("aria-selected")).toBe("true"); // 보기만 바뀐다
+
+    // O는 Preview 탭을 보는 동안 앞 탭으로 돌아가고, 다시 누르면 Preview로(사용자 요청 2026-12-07)
+    await press("KeyO", "o");
+    expect(find("assign-tab-send")?.getAttribute("aria-selected")).toBe("true");
+    await press("KeyO", "o");
+    expect(find("assign-tab-preview")?.getAttribute("aria-selected")).toBe("true");
+    expect(mode()).toBe("split");
+    // A는 As-is만, 다시 누르면 위아래
+    await press("KeyA", "a");
+    expect(mode()).toBe("asis");
+    await press("KeyA", "a");
+    expect(mode()).toBe("split");
 
     await click("assign-original-pane-toggle");
     expect(mode()).toBe("asis");
@@ -1564,8 +1654,8 @@ describe("assign board - Preview (D21)", () => {
     await click("assign-preview-mode-tobe");
     expect(mode()).toBe("tobe");
 
-    await press("KeyO", "o", { repeat: true }); // 꾹 누른 되풀이는 무시한다
-    await press("KeyO", "o", { repeat: true });
+    await press("KeyO", "O", { shiftKey: true, repeat: true }); // 꾹 누른 되풀이는 무시한다
+    await press("KeyO", "O", { shiftKey: true, repeat: true });
     expect(mode()).toBe("tobe");
 
     await press("KeyS", "s");
@@ -1585,7 +1675,7 @@ describe("assign board - Preview (D21)", () => {
     expect(find("assign-fold")).not.toBeNull();
     await click("assign-preview-tobe-toggle"); // 판 머리 ⤢
     expect(mode()).toBe("tobe");
-    await press("KeyO", "o");
+    await press("KeyO", "O", { shiftKey: true });
     expect(mode()).toBe("split");
 
     await act(async () => setWindowWidth(1280));
@@ -1692,7 +1782,7 @@ describe("assign board - Preview (D21)", () => {
 
     await press("Escape", "Escape");
     expect(find("assign-preview-float")).not.toBeNull();
-    await press("KeyO", "o"); // 보이는 동안 O는 보기를 바꾼다
+await press("KeyO", "O", { shiftKey: true }); // 보이는 동안 Shift+O는 보기를 바꾼다 - O는 떠 있는 창에서 할 일이 없다
     expect(mode()).toBe("asis");
 
     await click("assign-preview-float-dock");
@@ -1721,7 +1811,7 @@ describe("assign board - Preview (D21)", () => {
     expect(find("assign-tab-preview")).toBeNull(); // 오른쪽 칸 탭에서 Preview가 빠진다
     expect(find("assign-tab-send")?.getAttribute("aria-selected")).toBe("true");
     expect(countPreviews()).toBe(1);
-    await press("KeyO", "o");
+    await press("KeyO", "O", { shiftKey: true });
     expect(mode()).toBe("asis");
 
     await act(async () => setWindowWidth(2239));

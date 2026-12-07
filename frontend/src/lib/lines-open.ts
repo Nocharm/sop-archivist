@@ -3,8 +3,27 @@
 // ←로 닫은 줄은 다시 고를 때까지 저절로 열지 않는다(고를 때만 저절로 연다). 닫히는 움직임 동안은 closing으로 남겨 그린다(lib/use-tree-fold-motion.ts).
 // 찾는 동안 줄 글로 걸린 줄은 걸린 내용 줄만 보인다(planShownLines) - 여는 상태는 바꾸지 않고 그릴 때만 고르니 찾기를 지우면 원래대로다.
 
+import type { AsisGroup, AsisTable, TobeNode } from "./api-assign";
+
 /** 저절로 연 내용에 그리는 줄 수 - Send 탭 묶음 글 상자(pick-panel QUOTE_LINES)와 같은 수. 나머지는 "+ n more"(→로 모두) */
 export const AUTO_OPEN_LINES = 20;
+
+/**
+ * As-is 묶음에 펼칠 줄이 있는가 - 묶음 줄의 제목은 보이는 첫 글 줄이다(서버 asis.build_heading_text와 같은 줄). 그 줄 말고 보이는 줄(그림 줄 포함)이 없으면
+ * 펼쳐도 묶음 줄과 같은 글뿐이다. 보이기만 정하는 값이라 서버 판정의 사본이 아니다(틀려도 펼침 · 그림자만 달라진다)
+ */
+export function hasGroupLinesBelow(group: Pick<AsisGroup, "lines">, tables: readonly Pick<AsisTable, "index" | "read_as">[]): boolean {
+  const visible = group.lines.filter((line) => line.hidden !== true);
+  // 펼치면 표 머리 줄도 선다(asis-edit-model listLineRows - 제목 줄로 읽는 표는 빼고) - 그 줄을 눌러 Preview의 표로 간다
+  const tableRows = new Set(visible.flatMap((line) => (line.table_index !== undefined && tables.some((table) => table.index === line.table_index && table.read_as !== "heading") ? [line.table_index] : [])));
+  const hasHead = visible.some((line) => line.text.trim() !== "");
+  return visible.length + tableRows.size > (hasHead ? 1 : 0);
+}
+
+/** To-be 섹션에 펼칠 글이 있는가 - n_lines는 서버가 센 그 마디의 글 줄 수(보이는 언어 기준) */
+export function hasNodeLinesBelow(node: Pick<TobeNode, "n_lines">): boolean {
+  return node.n_lines > 0;
+}
 
 export interface LinesOpen {
   /** 사람이 연 줄(→ · 점) - 고름이 바뀌어도 그대로 */
@@ -17,9 +36,12 @@ export interface LinesOpen {
 
 export const NO_LINES_OPEN: LinesOpen = { manual: new Set(), auto: null, closing: null };
 
-/** 줄을 골랐다(누르기 · J/K · G · 찾기 결과 - Shift · Ctrl 넓히기는 부르지 않는다). 바뀐 것이 없으면 같은 값 */
-export function pickAutoOpen(state: LinesOpen, id: number): LinesOpen {
-  const auto = state.manual.has(id) ? null : id;
+/**
+ * 줄을 골랐다(누르기 · J/K · G · 찾기 결과 - Shift · Ctrl 넓히기는 부르지 않는다). 바뀐 것이 없으면 같은 값.
+ * hasBelow가 거짓(펼칠 내용이 없다 - hasGroupLinesBelow · hasNodeLinesBelow)이면 열지 않고 앞서 저절로 연 줄만 닫는다(사용자 요청 2026-12-07 - 고른 줄은 그림자로 띄운다)
+ */
+export function pickAutoOpen(state: LinesOpen, id: number, hasBelow = true): LinesOpen {
+  const auto = state.manual.has(id) || !hasBelow ? null : id;
   if (auto === state.auto) return state;
   return { manual: state.manual, auto, closing: state.auto ?? state.closing };
 }

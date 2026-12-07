@@ -3,7 +3,7 @@
 
 export type AssignKeyId =
   | "move_next" | "move_prev" | "extend_next" | "extend_prev" | "open_lines" | "close_lines" | "assign" | "pick_1" | "pick_2" | "pick_3"
-  | "point_next" | "point_prev" | "also" | "deleted" | "na" | "undo" | "next_unassigned" | "find" | "find_row" | "tab_send" | "tab_preview" | "tab_batch" | "fold_right" | "sheet_result" | "sheet_match" | "help";
+  | "point_next" | "point_prev" | "also" | "deleted" | "na" | "undo" | "next_unassigned" | "find" | "find_row" | "clear_find" | "tab_send" | "tab_preview" | "preview_mode" | "preview_asis" | "tab_batch" | "fold_right" | "sheet_result" | "sheet_match" | "help";
 
 export interface AssignKey {
   id: AssignKeyId;
@@ -28,15 +28,21 @@ export const ASSIGN_KEYS: readonly AssignKey[] = [
   { id: "point_prev", key: "arrowup", shift: false, labelKey: "assign.key.point" },
   { id: "point_next", key: "arrowdown", shift: false, labelKey: "assign.key.point" },
   { id: "also", key: "ctrl+enter", shift: false, labelKey: "assign.key.also" },
-  { id: "deleted", key: "d", shift: false, labelKey: "assign.key.deleted" },
+  // Delete - 지우기 글쇠가 Deleted 표시다(사용자 요청 2026-12-07, 전에는 D). 맥 자판의 delete는 Backspace라 fn+delete
+  { id: "deleted", key: "delete", shift: false, labelKey: "assign.key.deleted" },
   { id: "na", key: "n", shift: false, labelKey: "assign.key.na" },
   { id: "undo", key: "ctrl+z", shift: false, labelKey: "assign.key.undo" },
   { id: "next_unassigned", key: "g", shift: false, labelKey: "assign.key.nextUnassigned" },
   { id: "find", key: "/", shift: false, labelKey: "assign.key.find" },
   // F - 고른 줄(마지막으로 고른 Tree)의 글을 찾기 칸에 넣고 찾는다. 수정 키 없는 f만 - Ctrl+F는 브라우저 찾기에 남긴다
   { id: "find_row", key: "f", shift: false, labelKey: "assign.key.findRow" },
+  // Esc - 찾기 칸 밖에 초점이 있어도 찾는 글을 비운다(사용자 요청 2026-12-07). 찾는 글이 없거나 시트 · 창이 열려 있으면 그 층의 것이다
+  { id: "clear_find", key: "escape", shift: false, labelKey: "assign.key.clearFind" },
   { id: "tab_send", key: "s", shift: false, labelKey: "assign.key.tabSend" },
+  // O = Preview 탭을 열고 · 보는 중이면 앞 탭으로, Shift+O = 보기 바꾸기(사용자 요청 2026-12-07), A = As-is만 크게
   { id: "tab_preview", key: "o", shift: false, labelKey: "assign.key.tabPreview" },
+  { id: "preview_mode", key: "o", shift: true, labelKey: "assign.key.previewMode" },
+  { id: "preview_asis", key: "a", shift: false, labelKey: "assign.key.previewAsis" },
   // B - Batch 탭(사용자 결정 2026-12-06). 비어 있던 글자에서 탭 이름의 첫 글자를 골랐다
   { id: "tab_batch", key: "b", shift: false, labelKey: "assign.key.tabBatch" },
   { id: "fold_right", key: "]", shift: false, labelKey: "assign.key.foldRight" },
@@ -117,7 +123,7 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   return target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT";
 }
 
-const KEY_NAMES: Record<string, string> = { enter: "Enter", " ": "Space", arrowright: "→", arrowleft: "←", arrowdown: "↓", arrowup: "↑" };
+const KEY_NAMES: Record<string, string> = { enter: "Enter", delete: "Del", escape: "Esc", " ": "Space", arrowright: "→", arrowleft: "←", arrowdown: "↓", arrowup: "↑" };
 
 /** 표의 한 줄을 글쇠 글로 - "J" · "Shift+J" · "Ctrl+Enter" · "?" */
 export function formatKeyPress({ key, shift }: Pick<AssignKey, "key" | "shift">): string {

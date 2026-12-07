@@ -31,7 +31,7 @@ import { formatKstShort } from "@/lib/datetime";
 import { preventModifierSelect } from "@/lib/box-drag";
 import { findNodeLineHits, type GroupLineHits, type NodeInfo, type TobeLineIndex, type TobeLineItem, type TobeNodeText, type TobeRow } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
-import { planShownLines, readLineLimit, type ShownLines } from "@/lib/lines-open";
+import { hasNodeLinesBelow, planShownLines, readLineLimit, type ShownLines } from "@/lib/lines-open";
 import { buildTobeRowIndex, getAnchorKey, type TobeLinkView } from "@/lib/link-lines";
 import { isShownTobeLine, listTobeJumpMarks, readTobeLinePath, type JumpRequest } from "@/lib/preview-jump-model";
 import { getEditOpKey, type TobeEditSubject } from "@/lib/tobe-edit-model";
@@ -94,7 +94,7 @@ interface TobeTreeProps {
   linked?: ReadonlySet<string>;
   /** 섹션 → 거기로 간 As-is 번호(받은 수 배지 툴팁) */
   fromKeys?: ReadonlyMap<number, string>;
-  onPickNode: (nodeId: number) => void;
+  onPickNode: (nodeId: number, count: number) => void;
   /** 마디 줄을 두 번 눌렀다 - Preview 탭을 연다 */
   onOpenPreview: () => void;
   /** 펼친 글의 그림 · 표 줄을 눌렀다(reveal: 앞 표지를 눌러 Preview를 열고 간다) - lib/preview-jump-model */
@@ -364,7 +364,8 @@ interface NodeRowProps {
   onShowAllLines: (nodeId: number) => void;
   isFolded: boolean;
   t: TFunc;
-  onPick: (nodeId: number) => void;
+  /** count는 몇 번째 누르기인가(event.detail) - 고른 섹션을 다시 누르면 글을 여닫는다(화면이 정한다) */
+  onPick: (nodeId: number, count: number) => void;
   onToggle: (nodeId: number) => void;
   onFold: (nodeId: number) => void;
   /** 구조 고침 메뉴를 쓸 수 있다 - 섹션 줄과 펼친 글 줄 끝에 ⋯ */
@@ -393,6 +394,7 @@ const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, searc
         data-testid={`assign-node-${node.id}`}
         data-path={node.path}
         data-picked={isPicked ? "" : undefined}
+        data-leaf={hasNodeLinesBelow(node) ? undefined : ""}
         data-ancestor-of-selected={isAncestorOfPicked ? "" : undefined}
         data-pointed={isPointed ? "" : undefined}
         data-off={isOff ? "" : undefined}
@@ -403,7 +405,7 @@ const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, searc
         data-tone={tone}
         data-search-hit={matchKind ?? undefined}
         onMouseDown={preventModifierSelect}
-        onClick={() => onPick(node.id)}
+        onClick={(event) => onPick(node.id, event.detail)}
         onContextMenu={canEdit ? (event) => openFromRow(event, subject, onMenu) : undefined}
         // 찾는 동안(tone이 있다)은 섹션 접힘을 듣지 않는다 - 접기 단추를 두면 눌러도 화면은 그대로이고 접힘만 몰래 바뀐다
         toggle={

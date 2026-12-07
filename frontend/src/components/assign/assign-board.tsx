@@ -9,11 +9,11 @@
 "use client";
 
 import { Files } from "lucide-react";
-import { useMemo, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
+import { useMemo, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from "react";
 
 import { useAsisEdit } from "@/components/assign/asis-edit-tools";
 import { AsisNotice, ParagraphExcelTool } from "@/components/assign/asis-notice";
-import { AsisTree } from "@/components/assign/asis-tree";
+import { AsisTree, type LineClickHow } from "@/components/assign/asis-tree";
 import { AssignColumns } from "@/components/assign/assign-columns";
 import { AssignHelp } from "@/components/assign/assign-help";
 import { PickPanel, type PanelSubject } from "@/components/assign/pick-panel";
@@ -65,8 +65,11 @@ import {
   buildRemoveTargetCommand,
   buildSendCommand,
   buildTobeRows,
+  armLineGroup,
   clickGroup,
   clickLine,
+  isGroupReclick,
+  readLineClick,
   countChangedRows,
   countDocumentProgress,
   countGroupsByNode,
@@ -143,7 +146,7 @@ import {
   type SuggestPointer,
 } from "@/lib/suggest-model";
 import { buildAsisTreeShape, listAsisSelectedAncestors, listSelectedAncestors, planAsisRows, revealInFolds, unfoldSubtree } from "@/lib/tree-model";
-import { NO_LINES_OPEN, closeLinesByPerson, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, settleClosing, type LinesOpen } from "@/lib/lines-open";
+import { NO_LINES_OPEN, closeLinesByPerson, hasGroupLinesBelow, hasNodeLinesBelow, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, settleClosing, type LinesOpen } from "@/lib/lines-open";
 
 const NO_CANDIDATES: readonly RecommendCandidate[] = [];
 const NO_IDS: ReadonlySet<number> = new Set();
@@ -191,6 +194,16 @@ export interface AssignStart {
 }
 
 const NO_START: AssignStart = { group: null, doc: null };
+
+/** 두 번 누르기의 첫 누르기인가 - 몇 번째인지 모르는 누르기(글쇠로 누른 click은 0)도 첫 누르기다 */
+function isFirstPress(count: number | undefined): boolean {
+  return (count ?? 1) <= 1;
+}
+
+/** As-is 고름의 열쇠 - 추천 가리킴 · To-be 고름 풀기가 고름이 바뀌었는지 이것으로 본다 */
+function readSubjectKey(sources: readonly SourceRef[]): string | null {
+  return sources.length === 0 ? null : sources.map(getSourceKey).join(",");
+}
 
 export function AssignBoard({ bundleId, start = NO_START }: { bundleId: number; start?: AssignStart }) {
   const { t } = useI18n();
@@ -250,6 +263,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [pickedFor, setPickedFor] = useState<number | null>(null);
   // To-be 마디를 누른 때의 As-is 고름 - 고름이 그대로인 동안 → · ←는 그 마디의 글을 여닫는다(아래 마디가 있는 Chapter도). 묶음을 고르거나 옮기면 다시 커서 묶음의 줄
   const [nodeKeysPick, setNodeKeysPick] = useState<PickState | null>(null);
+  // 마지막으로 본 As-is 고름(subjectKey) - 바뀌면 나무에서 고른 To-be 섹션을 푼다(아래 그리는 중 맞추기)
+  const [seenSubject, setSeenSubject] = useState<string | null>(null);
   // 사람이 가리킨 추천 카드(D20 - 첫 누르기 가리킴, 같은 것 두 번째 보내기). 그때 고른 대상에 매인다 - 고름이 바뀌거나, 보내거나, 나무에서 섹션을 누르면 풀린다
   const [pointer, setPointer] = useState<SuggestPointer | null>(null);
   // Get suggestions를 누른 묶음(보낸 묶음은 눌러야 추천을 받는다 - suggest-model.readSuggestAsked)
@@ -400,8 +415,14 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   // 나무에서 고른 섹션이 지금 고름의 것인가 - Shift로 넓혀 커서가 옮겨 가도 고를 때의 묶음이 고름 안에 있으면 그렇다
   const pickedForSubject = isPickedForSubject(pick, pickedFor);
   // 추천 가리킴(lib/suggest-model.ts) - 고른 대상(묶음 · 줄들)이 바뀌면 지난 가리킴을 버린다(그리는 중에 맞춘다 - K로 돌아와도 남지 않는다)
-  const subjectKey = sources.length === 0 ? null : sources.map(getSourceKey).join(",");
+  const subjectKey = readSubjectKey(sources);
   if (pointer !== null && pointer.subject !== subjectKey) setPointer(null);
+  // As-is를 다른 묶음으로 고르면 나무에서 고른 To-be 섹션을 푼다(사용자 요청 2026-12-07). 고른 때의 묶음이 고름 안에 남으면(Shift+J로 넓힘 · 그 묶음의 줄) 그대로 - Enter가 그 섹션으로 보낸다.
+  // Preview가 To-be만 보는 중이면 남긴다(To-be 원본을 보며 As-is를 고르는 중이다). 고름이 바뀐 그림에서만 본다 - 보기를 바꾼다고 풀리지 않게
+  if (subjectKey !== seenSubject) {
+    setSeenSubject(subjectKey);
+    if (rawPickedNodeId !== null && !pickedForSubject && !(preview.isShown && preview.mode === "tobe")) setPickedNodeId(null);
+  }
   const armedIndex = findPointedIndex(pointer, subjectKey, candidates);
   const pointedCandidate = armedIndex === null ? undefined : candidates[armedIndex];
   const shownPointer = readShownPointer(pointer, subjectKey, candidates, pickedForSubject);
@@ -483,13 +504,25 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     foldMotion.close(`[data-testid="assign-${kind}-${id}"]`, "block", () => update((prev) => closeLinesByPerson(prev, id)));
   }
 
+  /** 그 줄에 펼칠 내용이 있는가 - 모르는 줄(손질 중 사라짐)은 있다고 본다 */
+  function readHasLinesBelow(kind: "group" | "node", id: number): boolean {
+    if (kind === "group") {
+      const entry = entryById.get(id);
+      return entry === undefined || hasGroupLinesBelow(entry.group, entry.document.tables);
+    }
+    const node = nodeIndex.get(id)?.node;
+    return node === undefined || hasNodeLinesBelow(node);
+  }
+
   /** 고른 줄의 내용을 저절로 연다(P3 드릴인) - Tree마다 하나, 앞서 저절로 연 줄은 닫힌다. 사람이 연 줄은 건드리지 않는다 */
   function autoOpenLines(kind: "group" | "node", id: number, animate: boolean) {
     const state = kind === "group" ? asisLines : tobeLines;
     const update = kind === "group" ? setAsisLines : setTobeLines;
-    const next = pickAutoOpen(state, id);
+    // 펼칠 내용이 없는 줄은 열지 않는다 - 고른 줄은 그림자로 떠 보인다(data-leaf, 사용자 요청 2026-12-07)
+    const hasBelow = readHasLinesBelow(kind, id);
+    const next = pickAutoOpen(state, id, hasBelow);
     if (next === state) return;
-    const open = () => update((prev) => pickAutoOpen(prev, id));
+    const open = () => update((prev) => pickAutoOpen(prev, id, hasBelow));
     if (animate && next.auto !== null) foldMotion.open(open);
     else open();
     // 앞서 저절로 연 줄은 닫히는 움직임 동안 남았다가 빠진다 - 연 것을 먼저 줄 세워야 움직임이 없을 때 남은 것이 바로 빠진다
@@ -524,9 +557,39 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const hover = useHoverLinks({ root: board, groups: view.groups, entries, nodeIndex, tobeShown, onPaperPick: moveTo });
 
   // 행(memo)에 내려가는 처리기는 늘 같은 함수다 - 커서를 옮길 때 바뀐 행만 다시 그린다
+  // 줄 누르기의 기억(사용자 요청 2026-12-07) - 그리지 않는 값이라 ref다. 겨눈 줄(한 번 더 누르면 그 줄만 고른다), 두 번 누르기의 첫 누르기 때 그 줄이 이미 골라져 있었는가,
+  // 고른 묶음 · 섹션을 다시 눌러 여닫은 것(두 번 누르기로 Preview를 열면 첫 누르기의 여닫기를 되돌린다)
+  const armedLine = useRef<number | null>(null);
+  const lineWasPicked = useRef(false);
+  const reclickFold = useRef<{ kind: "group" | "node"; id: number; wasOpen: boolean } | null>(null);
+
+  /** 고른 줄을 다시 눌렀다 - 펼칠 내용이 있으면 여닫고, 두 번 누르기의 둘째 누르기는 건너뛴다(첫 누르기가 이미 했다) */
+  function toggleOnReclick(kind: "group" | "node", id: number, count: number | undefined) {
+    if (!isFirstPress(count) || !readHasLinesBelow(kind, id)) return;
+    const wasOpen = (kind === "group" ? openGroups : openNodes).has(id);
+    reclickFold.current = { kind, id, wasOpen };
+    setLinesOpen(kind, id, !wasOpen);
+  }
+
+  /** 물려받은 배정이 있는 줄을 처음 누르면 그 배정을 가진 묶음의 칩이 한 번 깜빡인다 - 누르기 처리 안의 Web Animations 한 번이라 이펙트 · 타이머가 없다 */
+  function blinkGroupChips(groupId: number) {
+    const chips = document.querySelector(`[data-testid="assign-group-${groupId}"] .asg-chips`);
+    if (!(chips instanceof HTMLElement) || typeof chips.animate !== "function") return;
+    chips.animate([{ opacity: 1 }, { opacity: 0.2 }, { opacity: 1 }], { duration: 520, easing: "ease-in-out" });
+  }
+
   const handleGroupClick = useLatestCallback((groupId: number, mods: ClickMods) => {
     advanceMotion.cancel();
     setRepeating(false);
+    armedLine.current = null;
+    // 고른 묶음 하나를 그냥 다시 누르면 줄 펼침을 여닫는다(사용자 요청 2026-12-07)
+    if (isGroupReclick(pick, groupId, mods)) {
+      // → · ←도 다시 이 묶음의 것 - 마지막으로 누른 Tree가 As-is다
+      setNodeKeysPick(null);
+      toggleOnReclick("group", groupId, mods.count);
+      return;
+    }
+    reclickFold.current = null;
     // 그냥 누르기만 아래를 편다 - Shift · Ctrl은 고름을 넓히는 중이라 줄 차례를 바꾸지 않는다
     if (!mods.shift && !mods.ctrl) {
       unfoldUnderGroup(groupId, true);
@@ -534,12 +597,27 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     }
     setPick((prev) => clickGroup(prev, order, groupId, mods));
   });
-  const handleLineClick = useLatestCallback((groupId: number, lineId: number, mods: ClickMods) => {
+  // 묶음 안 줄 - 두 번 눌러야 그 줄만 따로 고른다(lib/assign-model readLineClick): 첫 누르기는 묶음을 고르고, 물려받은 배정이 있으면 묶음 칩이 깜빡인다
+  const handleLineClick = useLatestCallback((groupId: number, lineId: number, mods: ClickMods, how: LineClickHow) => {
     const entry = entryById.get(groupId);
     const lineOrder = entry === undefined ? [] : listPickableLines(entry.group);
     advanceMotion.cancel();
     setRepeating(false);
-    setPick((prev) => clickLine(prev, groupId, lineOrder, lineId, mods));
+    reclickFold.current = null;
+    const isPicked = pick.lines.includes(lineId);
+    if (isFirstPress(mods.count)) lineWasPicked.current = isPicked;
+    if (how.isDirect || readLineClick(armedLine.current, lineId, isPicked, mods) === "pick") {
+      armedLine.current = null;
+      setPick((prev) => clickLine(prev, groupId, lineOrder, lineId, mods));
+      return;
+    }
+    armedLine.current = lineId;
+    if (pick.cursor !== groupId) {
+      unfoldUnderGroup(groupId, true);
+      autoOpenLines("group", groupId, true);
+    }
+    setPick((prev) => armLineGroup(prev, groupId));
+    if (how.isInherited) blinkGroupChips(groupId);
   });
   const handleToggleGroup = useLatestCallback((groupId: number) => setLinesOpen("group", groupId, !openGroups.has(groupId)));
   const handleToggleNode = useLatestCallback((nodeId: number) => setLinesOpen("node", nodeId, !openNodes.has(nodeId)));
@@ -680,6 +758,18 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     else send([source], [{ kind: "node", node_id: pickedNodeId }], action === "also" ? "add" : "set");
   });
 
+  // To-be Tree의 섹션을 눌렀다 - 고른 섹션을 그냥 다시 누르면 글을 여닫는다(사용자 요청 2026-12-07), 아니면 고른다
+  const handleNodeClick = useLatestCallback((nodeId: number, count: number) => {
+    if (nodeId === rawPickedNodeId && !isDwelling) {
+      // → · ←도 다시 이 섹션의 글 - 마지막으로 누른 Tree가 To-be다
+      setNodeKeysPick(rawPick);
+      toggleOnReclick("node", nodeId, count);
+      return;
+    }
+    reclickFold.current = null;
+    handlePickNode(nodeId);
+  });
+
   const handlePickNode = useLatestCallback((nodeId: number) => {
     // 넘어가기를 기다리는 동안 고른 섹션은 다음 묶음의 것 - 바로 넘어간 뒤 그 묶음에 매인다(보낸 묶음에 매이면 다음 묶음의 Enter가 고른 섹션이 아니라 첫 추천으로 간다)
     const moved = isDwelling ? advanceMotion.finish() : null;
@@ -732,8 +822,24 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const handleOpenTobeGap = useLatestCallback((firstId: number) => search.openGap("tobe", firstId));
 
   // Tree의 줄을 두 번 눌렀다 - 첫 누르기가 고른 것을 Preview에서 그 문서만 크게 본다(D30: 두 번 눌러 보내기는 없다, As-is 줄이면 As-is만 · To-be 마디면 To-be만)
-  const handleOpenAsisPreview = useLatestCallback(() => preview.showOnly("asis"));
-  const handleOpenTobePreview = useLatestCallback(() => preview.showOnly("tobe"));
+  // 묶음 안 줄은 골라 둔 줄을 두 번 누를 때만(사용자 답 2026-12-07 - 고르지 않은 줄의 두 번 누르기는 그 줄을 고르기만 한다). 다시 누르기로 여닫았으면 되돌린다
+  const handleOpenAsisPreview = useLatestCallback((row: "group" | "line") => {
+    if (row === "line" && !lineWasPicked.current) return;
+    undoReclickFold("group");
+    preview.showOnly("asis");
+  });
+  const handleOpenTobePreview = useLatestCallback(() => {
+    undoReclickFold("node");
+    preview.showOnly("tobe");
+  });
+
+  /** 두 번 누르기의 첫 누르기가 고른 줄을 여닫았으면 되돌린다 - 두 번 누르기는 Preview를 여는 손짓이다 */
+  function undoReclickFold(kind: "group" | "node") {
+    const fold = reclickFold.current;
+    reclickFold.current = null;
+    if (fold === null || fold.kind !== kind) return;
+    setLinesOpen(kind, fold.id, fold.wasOpen);
+  }
   // 그림 · 표 줄을 눌렀다 - 열린 Preview가 그 자리로 간다(닫혀 있으면 열지 않는다). 줄의 표지(reveal)는 Preview를 열고 그 판을 보인 뒤 간다
   const handleJump = useLatestCallback((request: JumpRequest, reveal: boolean) => {
     setJump({ ...request, seq: (jump?.seq ?? 0) + 1, basis: jumpBasis });
@@ -749,6 +855,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     if (hit === null || hit.id === "sheet_result" || hit.id === "sheet_match") return;
     // ↑ · ↓는 가리킬 추천이 있을 때만 이 화면의 것이다 - 없으면 브라우저가 칸을 굴린다
     if ((hit.id === "point_next" || hit.id === "point_prev") && candidates.length === 0) return;
+    // Esc는 찾는 글이 있을 때만 이 화면의 것이다 - 찾기 칸 밖에 초점이 있어도 비운다(사용자 요청 2026-12-07, 찾기 칸 안의 Esc는 칸이 받는다)
+    if (hit.id === "clear_find" && search.text === "") return;
     if (hit.id === "assign") {
       // Enter - 키보드로 간 단추(포커스 테두리가 보인다)에서는 그 단추의 것이다. 마우스로 누른 뒤 포커스만 남은 단추에서는 화면의 것이고,
       // 그 단추가 다시 눌리지 않게 포커스를 뗀다
@@ -861,9 +969,20 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         preview.openTab("batch");
         unfoldRight();
         break;
+      case "clear_find":
+        search.setText("");
+        break;
+      // O · Shift+O · A는 누르고 있어도 한 번만(되풀이로 탭 · 보기가 빙빙 돌지 않게)
       case "tab_preview":
-        // O - 보이면 보기를 바꾸고(위아래 → As-is만 → To-be만), 아니면 Preview 탭을 연다. 누르고 있어도 한 번만(되풀이로 보기가 빙빙 돌지 않게)
+        // O - Preview 탭을 열고, 보는 중이면 앞 탭으로(사용자 요청 2026-12-07)
         if (!event.repeat) preview.pressPreviewKey();
+        break;
+      case "preview_mode":
+        // Shift+O - 보기 바꾸기(위아래 → As-is만 → To-be만), 닫혀 있으면 연다
+        if (!event.repeat) preview.pressPreviewModeKey();
+        break;
+      case "preview_asis":
+        if (!event.repeat) preview.pressPreviewAsisKey();
         break;
       case "fold_right":
         if (!event.repeat) setRightFolded(!readAssignLayout().rightFolded);
@@ -1043,7 +1162,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               links={links}
               linked={hover.anchors}
               fromKeys={hover.fromKeys}
-              onPickNode={handlePickNode}
+              onPickNode={handleNodeClick}
               onOpenPreview={handleOpenTobePreview}
               onJump={handleJump}
               onToggleNode={handleToggleNode}

@@ -44,7 +44,7 @@ import {
 } from "@/lib/assign-model";
 import { formatNodePaths } from "@/lib/hover-links";
 import { useI18n } from "@/lib/i18n";
-import { planShownLines, readLineLimit } from "@/lib/lines-open";
+import { hasGroupLinesBelow, planShownLines, readLineLimit } from "@/lib/lines-open";
 import { listSentNodeIds } from "@/lib/link-lines";
 import { readAsisFigurePath, readAsisTablePath, type JumpRequest } from "@/lib/preview-jump-model";
 import type { AsisTreePlan, FilterTone } from "@/lib/tree-model";
@@ -93,9 +93,10 @@ interface AsisTreeProps {
   /** 오른쪽 나무에서 고른 섹션이 있다 */
   hasNode: boolean;
   onGroupClick: (groupId: number, mods: ClickMods) => void;
-  onLineClick: (groupId: number, lineId: number, mods: ClickMods) => void;
+  onLineClick: LineClickHandler;
   /** 묶음 줄 · 줄을 두 번 눌렀다 - Preview 탭을 연다(첫 누르기가 이미 골랐다) */
-  onOpenPreview: () => void;
+  /** 줄을 두 번 눌렀다 - 묶음 줄인지 묶음 안 줄인지(줄은 골라 둔 줄일 때만 Preview를 크게 - 화면이 정한다) */
+  onOpenPreview: (row: "group" | "line") => void;
   /** 그림 줄 · 표 머리 줄을 눌렀다(reveal: 앞 표지를 눌러 Preview를 열고 간다) - lib/preview-jump-model */
   onJump: (request: JumpRequest, reveal: boolean) => void;
   onToggleGroup: (groupId: number) => void;
@@ -128,8 +129,16 @@ interface OpenMenu {
 }
 
 function readMods(event: MouseEvent): ClickMods {
-  return { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey };
+  return { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey, count: event.detail };
 }
+
+/** 묶음 안 줄 누르기의 덧붙인 사정 - 물려받은 배정이 있는 줄인가(첫 누르기에 묶음 칩이 번쩍), 바로 줄을 고를 누르기인가(오른쪽 클릭 메뉴) */
+export interface LineClickHow {
+  isInherited: boolean;
+  isDirect: boolean;
+}
+
+export type LineClickHandler = (groupId: number, lineId: number, mods: ClickMods, how: LineClickHow) => void;
 
 /** 대상 가운데 섹션 id */
 function listNodeIds(targets: readonly ResolvedTarget[] | undefined): number[] {
@@ -186,7 +195,8 @@ export function AsisTree(props: AsisTreeProps) {
       <div className="asg-col-body" role="listbox" aria-multiselectable="true" aria-label={t("assign.asis.title")} tabIndex={0} data-testid="assign-asis-list" data-hv-pane="asis" data-fold-motion
         {...tip.handlers}
         onDoubleClick={(event) => {
-          if (isRowDoubleClick(event.target, ".asg-group, .asg-line")) props.onOpenPreview();
+          if (!isRowDoubleClick(event.target, ".asg-group, .asg-line")) return;
+          props.onOpenPreview(event.target instanceof Element && event.target.closest(".asg-line") !== null ? "line" : "group");
         }}
       >
         {noResultText !== null && <TreeSearchEmpty tree="asis" text={noResultText} onClear={() => props.onClearSearch?.()} />}
@@ -421,7 +431,7 @@ interface GroupRowProps {
   canEdit: boolean;
   t: TFunc;
   onGroupClick: (groupId: number, mods: ClickMods) => void;
-  onLineClick: (groupId: number, lineId: number, mods: ClickMods) => void;
+  onLineClick: LineClickHandler;
   onToggle: (groupId: number) => void;
   onFold: (groupId: number) => void;
   onMenu: (menu: OpenMenu) => void;
@@ -452,6 +462,7 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
         aria-selected={isSelected}
         data-testid={`assign-group-${group.id}`}
         data-cursor={isCursor ? "" : undefined}
+        data-leaf={hasGroupLinesBelow(group, document.tables) ? undefined : ""}
         data-ancestor-of-selected={isAncestorOfCursor ? "" : undefined}
         data-confirmed={isConfirmed ? "" : undefined}
         data-selected={isSelected ? "" : undefined}
@@ -701,7 +712,7 @@ interface LineRowProps {
   search: LineSearch;
   canWrite: boolean;
   t: TFunc;
-  onLineClick: (groupId: number, lineId: number, mods: ClickMods) => void;
+  onLineClick: LineClickHandler;
   onMenu: (menu: OpenMenu) => void;
   onJump: (request: JumpRequest, reveal: boolean) => void;
 }
@@ -744,12 +755,12 @@ function LineRow({ line, documentId, groupId, subject, chip, nodeHover, isSelect
       data-search-hit={hit}
       data-search-miss={search !== null && hit === undefined ? "" : undefined}
       onMouseDown={preventModifierSelect}
-      onClick={(event) => onLineClick(groupId, line.id, readMods(event))}
+      onClick={(event) => onLineClick(groupId, line.id, readMods(event), { isInherited: (chip?.inherited ?? null) !== null, isDirect: false })}
       onContextMenu={(event) => {
         if (!canWrite) return;
         event.preventDefault();
         // 고른 줄 위에서 열면 고름을 그대로 둔다 - 손질 도구가 고른 범위에 닿는다
-        if (!isSelected) onLineClick(groupId, line.id, { shift: false, ctrl: false });
+        if (!isSelected) onLineClick(groupId, line.id, { shift: false, ctrl: false }, { isInherited: false, isDirect: true });
         onMenu({ source: { kind: "line", id: line.id }, subject, anchor: event.currentTarget });
       }}
     >

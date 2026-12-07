@@ -24,7 +24,9 @@ describe("findAssignKey", () => {
     expect([press("ArrowDown", "ArrowDown"), press("ArrowUp", "ArrowUp")]).toEqual(["point_next", "point_prev"]);
     expect(press("Enter", "Enter", { ctrlKey: true })).toBe("also");
     expect(press("Enter", "Enter", { metaKey: true })).toBe("also");
-    expect(press("KeyD", "d")).toBe("deleted");
+    expect(press("Delete", "Delete")).toBe("deleted");
+    expect(press("KeyD", "d")).toBeNull(); // Deleted는 Delete로 옮겼다(사용자 요청 2026-12-07)
+    expect(press("Escape", "Escape")).toBe("clear_find");
     expect(press("KeyN", "n")).toBe("na");
     expect(press("KeyZ", "z", { ctrlKey: true })).toBe("undo");
     expect(press("KeyG", "g")).toBe("next_unassigned");
@@ -38,6 +40,8 @@ describe("findAssignKey", () => {
     expect(press("KeyS", "ㄴ")).toBe("tab_send");
     expect(press("KeyO", "o")).toBe("tab_preview");
     expect(press("KeyO", "ㅐ")).toBe("tab_preview");
+    expect(press("KeyO", "O", { shiftKey: true })).toBe("preview_mode");
+    expect(press("KeyA", "a")).toBe("preview_asis");
     expect(press("KeyB", "b")).toBe("tab_batch");
     expect(press("KeyB", "ㅠ")).toBe("tab_batch");
     expect(press("BracketRight", "]")).toBe("fold_right");
@@ -54,14 +58,14 @@ describe("findAssignKey", () => {
 
   it("reads letter keys by position so the Korean input mode does not kill them", () => {
     expect(press("KeyJ", "ㅓ")).toBe("move_next");
-    expect(press("KeyD", "ㅇ")).toBe("deleted");
+    expect(press("KeyN", "ㅜ")).toBe("na");
     expect(readKeyName({ key: "ㅏ", code: "KeyK" })).toBe("k");
   });
 
   it("leaves other combinations to the browser", () => {
     expect(press("KeyJ", "j", { altKey: true })).toBeNull();
     expect(press("KeyJ", "j", { ctrlKey: true })).toBeNull();
-    expect(press("KeyD", "D", { shiftKey: true })).toBeNull();
+    expect(press("KeyN", "N", { shiftKey: true })).toBeNull();
     expect(press("KeyZ", "z")).toBeNull();
     expect(press("KeyZ", "Z", { ctrlKey: true, shiftKey: true })).toBeNull(); // 다시 하기는 없다
     expect(press("Digit4", "4")).toBeNull();
@@ -83,7 +87,8 @@ describe("key labels", () => {
     expect(formatKeyPress({ key: "ctrl+enter", shift: false })).toBe("Ctrl+Enter");
     expect(formatKeyPress({ key: " ", shift: false })).toBe("Space");
     expect(formatKeyPress({ key: "?", shift: true })).toBe("?");
-    expect(formatAssignKey("deleted")).toBe("D");
+    expect(formatAssignKey("deleted")).toBe("Del");
+    expect([formatAssignKey("clear_find"), formatAssignKey("preview_mode"), formatAssignKey("preview_asis")]).toEqual(["Esc", "Shift+O", "A"]);
     expect(formatAssignKey("undo")).toBe("Ctrl+Z");
     expect([formatAssignKey("tab_send"), formatAssignKey("tab_preview"), formatAssignKey("tab_batch"), formatAssignKey("fold_right")]).toEqual(["S", "O", "B", "]"]);
     expect([formatAssignKey("sheet_result"), formatAssignKey("sheet_match")]).toEqual(["Space", "M"]);

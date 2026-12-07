@@ -177,7 +177,7 @@ describe("As-is edit tools on the assign board", () => {
     await mount();
     api.saveMappings.mockResolvedValue({ revision: 6, changed: true, rows_changed: [], rows_deleted: [], documents: [], groups: [], unchanged: {} } satisfies MappingWrite);
     await click("assign-group-104");
-    await press("KeyD", "d"); // 매핑 저장 하나(Deleted)
+    await press("Delete", "Delete"); // 매핑 저장 하나(Deleted)
     await flush();
     const moved: AsisDocument = { ...DOC, last_edit_id: 12, groups: [...DOC.groups.slice(0, 3), group(104, "4.1", DOC.groups[3].lines.slice(0, 3)), group(105, "4.3", DOC.groups[3].lines.slice(3).map((item) => ({ ...item, key_pin: "4.3" })))] };
     editApi.postAsisEdit.mockResolvedValue(applied(7, moved));
@@ -185,6 +185,7 @@ describe("As-is edit tools on the assign board", () => {
 
     // 고른 104의 줄은 저절로 열려 있다(사용자 요청 2026-12-05 P3 - 점을 누르면 닫힌다)
     await click("assign-line-43");
+    await click("assign-line-43"); // 줄은 두 번 눌러야 따로 고른다(사용자 요청 2026-12-07)
     await click("assign-line-45", { shiftKey: true });
     await rightClick("assign-line-44"); // 고른 범위 위에서 메뉴를 연다 - 고름은 그대로다
     expect(host.querySelectorAll(".asg-line[data-selected]")).toHaveLength(3);
@@ -221,6 +222,7 @@ describe("As-is edit tools on the assign board", () => {
     editApi.postAsisEdit.mockResolvedValue(applied(6, { ...DOC, last_edit_id: 2 }));
     await click("assign-group-104-toggle");
     await click("assign-line-43");
+    await click("assign-line-43"); // 줄은 두 번 눌러야 따로 고른다(사용자 요청 2026-12-07)
     await click("assign-line-45", { shiftKey: true });
     await rightClick("assign-line-44");
     await click("assign-edit-line-lang-ko");
