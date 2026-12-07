@@ -4,6 +4,14 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+## v2.2.3 — 2026-12-07
+
+- **범위**: v2.2.2 반짝임이 이미 골라진 묶음 줄 위에서는 거의 보이지 않던 것(사용자 2026-12-07 — 위가 선택되어 있어도 나와야 한다). `main`에서 바로.
+- **배포 메모**: Alembic · API · env · 의존성 변경 없음. v2.2.0~v2.2.2를 운영에 올리지 않았으면 이 번호로 바로 올린다.
+- **검증과 한계**: vitest · `npm run build` 경고 0, 브라우저에서 묶음을 고른 채 · 다른 줄을 고른 채 두 경우 모두 반짝임을 색으로 잼.
+
+- v2.2.3 — 2026-12-07: Assign: the group row's flash on a line's first press is strong enough to see on a group already picked — a deeper tint and an accent ring for a moment — 이미 골라진 묶음 줄에서도 보이게 반짝임을 진하게 + 테
+
 ## v2.2.2 — 2026-12-07
 
 - **범위**: 묶음 안 줄 첫 누르기가 화면이 멈춘 것처럼 보이던 것(사용자 2026-12-07 — 아래를 눌렀는데 위가 잡혀 클릭 오류로 보임). `main`에서 바로.
