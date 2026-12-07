@@ -39,7 +39,10 @@ backend-test:
     - ruff check app/ tests/
     # conftest pins AUTH/AI/HR settings to the baseline, so no CI variables are needed.
     # Parallel workers, each with its own sqlite file (conftest). Capped so a busy runner keeps memory headroom.
-    - python -m pytest tests/ -q -n auto --maxprocesses=4
+    - python -m pytest tests/ -q -n auto --maxprocesses=4 -m "not slow"
+    # Scale tests time the worst synthetic bundle: run them alone so the other workers do not eat their CPU, and widen the
+    # wall-clock budgets for this shared runner (tests/perf_budget.py; local runs keep the product budgets).
+    - PERF_BUDGET_SCALE=2 python -m pytest tests/ -q -p no:xdist -m slow
 
 frontend-test:
   stage: test

@@ -18,6 +18,7 @@ from app.sop.models import AsisEdit, BundleEvent
 from app.sop.paragraph_excel import (
     EDIT_STAMP_PROP,
     PARAGRAPH_HEADERS,
+    PREVIEW_HEADERS,
     ExcelUnreadableError,
     ParagraphLine,
     build_paragraph_file,
@@ -85,6 +86,41 @@ def test_sheet_has_eight_columns_with_section_numbers_and_struck_noise_lines() -
     noise_text = sheet.rows[1].cells[4]
     assert (noise_text.strike, noise_text.faint, sheet.rows[2].cells[4].strike) == (True, True, False)
     assert (sheet.freeze, sheet.filter_columns) == ("A2", 8)
+
+
+def test_the_preview_sheet_keeps_four_columns_drops_noise_lines_and_marks_groups_and_repeats() -> None:
+    sheet = build_paragraph_sheet([
+        _line(1, "Old contents ..... 3", is_noise=True, noise_kind="toc", group_key=None),
+        _line(2, "7. Procedure", kind="heading", number="7.", number_hidden_len=2, number_source="auto", group_id=20),
+        _line(3, "• Wipe the synthetic nozzle.", number="•", number_hidden_len=1, number_source="auto", group_id=20),
+        _line(4, "7.1 Weigh the powder.", number="7.1", number_hidden_len=3, number_source="typed", group_key="7.1", group_id=21),
+        _line(5, "Weigh twice.", group_key="7.1", group_id=21),
+    ], "SOP-QA-0101", columns=PREVIEW_HEADERS, skip_noise=True)
+
+    rows = [[cell.text for cell in row.cells] for row in sheet.rows]
+    assert rows == [
+        ["Group", "Section No.", "Text", "Lang"],
+        ["7", "7.", "Procedure", "EN"],  # 잡음 줄은 줄째 빠지고 Line ID · Noise · Number note · Remark 칸이 없다
+        ["7", "7. •", "Wipe the synthetic nozzle.", "EN"],
+        ["7.1", "7.1", "Weigh the powder.", "EN"],
+        ["7.1", "7.1", "Weigh twice.", "EN"],
+    ]
+    assert [(row.meta.group_id, row.meta.shared_cols) for row in sheet.rows[1:]] == [
+        (20, []), (20, [0, 3]), (21, [3]), (21, [0, 1, 3]),  # 윗행과 같은 Group · Section No. · Lang(Text는 견주지 않는다)
+    ]
+    assert [row.cells[2].indent for row in sheet.rows[1:]] == [0, 1, 1, 1]  # 들여쓰기는 파일과 같다(7.1은 7. 아래)
+    assert (len(sheet.widths), sheet.filter_columns) == (4, 4)
+
+
+def test_the_file_hides_line_id_number_note_and_remark_and_still_reads_back() -> None:
+    data = build_paragraph_file([build_paragraph_sheet([_line(11, "Weigh."), _line(12, "Wipe.", group_key="8")], "Doc")], {})
+
+    sheet = load_workbook(BytesIO(data))["Doc"]
+
+    hidden = {letter for letter, dimension in sheet.column_dimensions.items() if dimension.hidden}
+    assert hidden == {"A", "G", "H"}  # Line ID · Number note · Remark - Group · Noise · Section No. · Text · Lang은 보인다
+    assert sheet["A2"].value == 11 and sheet["A2"].protection.locked  # 값과 잠금은 그대로
+    assert [(row.line_id, row.group) for row in read_paragraph_file(data).rows] == [(11, "7"), (12, "8")]
 
 
 def test_file_locks_the_line_id_column_only_and_carries_the_edit_stamp() -> None:
@@ -264,6 +300,30 @@ def test_download_of_the_bundle_has_a_sheet_per_asis_document_and_is_for_members
     assert load_workbook(BytesIO(everything.content)).sheetnames == ["SOP-QA-0101"]
     assert (outsider.status_code, outsider.json()["detail"]["code"]) == (404, "bundle_not_found")
     assert (foreign.status_code, foreign.json()["detail"]["code"]) == (404, "document_not_found")
+
+
+def test_the_paragraph_sheet_reads_one_document_for_members_without_an_event(client: TestClient) -> None:
+    desk = Desk(client, "E_COVER")
+    url = f"/api/bundles/{desk.bundle_id}/asis/paragraph-sheet?document_id={desk.doc}"
+
+    async def _count_events(session: AsyncSession) -> int:
+        return len(list(await session.scalars(select(BundleEvent.id).where(BundleEvent.bundle_id == desk.bundle_id))))
+
+    before = run_in_session(_count_events)
+    response = client.get(url, headers=OWNER)
+    outsider = client.get(url, headers=OUTSIDER)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["name"], body["headers"], body["total"]) == ("SOP-QA-0101", ["Group", "Section No.", "Text", "Lang"], 8)
+    assert [row["cells"][2] for row in body["rows"]] == [  # 파일과 같은 줄 차례
+        "Document No.", "Version", "SOP-QA-0101", "15.0", "Purpose", "This procedure defines the synthetic cleaning.", "Scope",
+        "It applies to the synthetic line in Plant A.",
+    ]
+    assert all(row["meta"]["group_id"] > 0 for row in body["rows"])
+    assert body["rows"][1]["meta"]["shared_cols"] == [0, 1, 3]  # 둘째 (front) 줄 - Group · 빈 Section No. · Lang이 윗행과 같다
+    assert run_in_session(_count_events) == before  # 기록을 남기지 않는 읽기
+    assert (outsider.status_code, outsider.json()["detail"]["code"]) == (404, "bundle_not_found")
 
 
 def test_ac6_twenty_group_cells_come_back_as_keys_with_a_preview_that_counts_them(client: TestClient) -> None:

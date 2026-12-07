@@ -75,6 +75,14 @@ describe("stepSheet - Space and M", () => {
     expect(stepSheet(back, up(110)).phase).toBe("kept");
   });
 
+  it("Space on As-is paragraphs turns to the Result preview and M turns to Match", () => {
+    const paragraphs = run(down(0), up(10), { type: "tab", tab: "paragraphs" });
+
+    expect(paragraphs).toMatchObject({ phase: "kept", tab: "paragraphs" });
+    expect(stepSheet(paragraphs, down(100))).toMatchObject({ phase: "kept", tab: "result" });
+    expect(stepSheet(paragraphs, M)).toMatchObject({ phase: "kept", tab: "match" });
+  });
+
   it("M while Space is held turns to Match and keeps the sheet when Space is let go", () => {
     const state = run(down(0), M, up(2000));
 

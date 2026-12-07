@@ -1,6 +1,7 @@
-// 배정 화면의 바닥 시트(사용자 결정 2026-12-05 D23, 시안 3-7) - 탭 Result preview(Space) · Match(M). Space 누르고 있기 = 보는 동안만, 탁 = 열어 둠, Esc 닫힘.
+// 배정 화면의 바닥 시트(사용자 결정 2026-12-05 D23, 시안 3-7) - 탭 Result preview(Space) · Match(M) · As-is 문단(글쇠 없음, 사용자 요청 2026-12-07). Space 누르고 있기 = 보는 동안만, 탁 = 열어 둠, Esc 닫힘.
 // Result preview는 Export 미리보기 응답(GET …/export/preview)의 첫 시트를 Export와 같은 표(SheetPreview)로, 커서 묶음이 든 As-is 문서의 행만 보인다 -
 // 행은 서버가 지은 그대로이고 문서로 거르기 · 고른 행 칠하기만 화면이 한다. Match는 서버가 푼 대상(GroupState)을 묶음 차례로 편 표다(lib/bottom-sheet-model.ts).
+// As-is 문단은 커서 묶음이 든 문서의 문단 Excel 줄(GET …/asis/paragraph-sheet - 칸 Group · Section No. · Text · Lang, 잡음 줄 없음)을 같은 표로 읽기만 한다.
 // 열어 둔 채 배정 글쇠(Enter · 1/2/3 · J/K)와 줄 누르기가 그대로 듣는다 - 창(aria-modal)이 아니고, 시트는 커서를 따라간다. 글쇠는 lib/use-bottom-sheet.ts.
 // 호버 연결(hv5): 행은 `data-hv`로 짚히고(그 묶음의 As-is 줄 · 원본 문단을 칠한다), As-is 줄에 올리면 그 묶음의 행이 linked로 칠해진다.
 "use client";
@@ -16,6 +17,7 @@ import { showToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { AsisDocument, GroupState } from "@/lib/api-assign";
 import { humanizeApiError, type TFunc } from "@/lib/api-errors";
+import { getParagraphSheet } from "@/lib/api-asis-edit";
 import { downloadExport, getExportPreview } from "@/lib/api-export";
 import { formatAssignKey } from "@/lib/assign-keys";
 import type { Chip, ChipTone, GroupEntry, NodeIndex, PickState } from "@/lib/assign-model";
@@ -41,9 +43,10 @@ import { useLoaded } from "@/lib/use-loaded";
 import { useScrollIntoView, type ScrollTarget } from "@/lib/use-scroll-into-view";
 
 const DRAG_START_PX = 3; // 손잡이를 이만큼 넘게 끌어야 높이를 바꾼다 - 손 떨림 몇 px는 누르기다
-const TABS: readonly { id: SheetTab; labelKey: string; keyId: "sheet_result" | "sheet_match" }[] = [
+const TABS: readonly { id: SheetTab; labelKey: string; keyId: "sheet_result" | "sheet_match" | null }[] = [
   { id: "result", labelKey: "assign.sheet.tabResult", keyId: "sheet_result" },
   { id: "match", labelKey: "assign.sheet.tabMatch", keyId: "sheet_match" },
+  { id: "paragraphs", labelKey: "assign.sheet.tabParagraphs", keyId: null },
 ];
 
 const NO_GROUPS: ReadonlySet<number> = new Set();
@@ -88,21 +91,29 @@ export function BottomSheet({ bundleId, revision, asis, entries, entryById, pick
   const [isDownloading, setDownloading] = useState(false);
   // 받은 창의 가운데 묶음 - 처음 열 때의 커서, 그 뒤로는 창 밖 묶음으로 옮겼을 때만 바꾼다(창 안에서 움직이면 다시 받지 않는다)
   const [around, setAround] = useState<number | null>(null);
+  // As-is 문단 창의 가운데 묶음 - 결과 시트의 around와 같은 규칙(창 밖 묶음으로 옮겼을 때만 바꾼다)
+  const [paragraphAround, setParagraphAround] = useState<number | null>(null);
   const sheetRef = useRef<HTMLElement>(null);
   const isOpen = isSheetOpen(state);
   useSheetInset(sheetRef, isOpen ? height : null);
   // 렌더 중 상태 맞추기 - 받기 이펙트는 맞춘 열쇠 하나만 본다
   if (isOpen && around === null && pick.cursor !== null) setAround(pick.cursor);
+  const isParagraphs = isOpen && state.tab === "paragraphs";
+  if (isParagraphs && paragraphAround === null && pick.cursor !== null) setParagraphAround(pick.cursor);
+  const cursorEntry = pick.cursor === null ? undefined : entryById.get(pick.cursor);
+  const asisDocument = cursorEntry?.document ?? entries[0]?.document ?? null;
+  const documentId = asisDocument?.id ?? null;
 
   // As-is 손질도 행을 바꾼다 - 문서마다 마지막 손질 id를 열쇠에 함께 싣는다. 닫혀 있으면 받지 않는다(받아 둔 것은 남아 다시 열면 바로 보인다)
   const loadKey = isOpen ? `${bundleId}|${revision}|${asis.map((document) => document.last_edit_id ?? 0).join(",")}|${around ?? ""}` : null;
   const preview = useLoaded((signal) => getExportPreview(bundleId, signal, around ?? undefined), loadKey, { cacheSize: 2 });
   const loadedSheet = preview.isLoading ? undefined : preview.data?.sheets[0];
   if (isOpen && loadedSheet !== undefined && shouldMoveWindow(loadedSheet, pick.cursor, around)) setAround(pick.cursor);
-
-  const cursorEntry = pick.cursor === null ? undefined : entryById.get(pick.cursor);
-  const asisDocument = cursorEntry?.document ?? entries[0]?.document ?? null;
-  const documentId = asisDocument?.id ?? null;
+  // 문단 줄은 묶음 · 잡음만 바꾸는 As-is 손질(문단 Excel 되받기 포함)에 따라 바뀐다 - 매핑 판(revision)은 열쇠에 넣지 않는다
+  const paragraphKey = isParagraphs && asisDocument !== null ? `${bundleId}|${asisDocument.id}|${asisDocument.last_edit_id ?? 0}|${paragraphAround ?? ""}` : null;
+  const paragraphs = useLoaded((signal) => getParagraphSheet(bundleId, documentId ?? 0, signal, paragraphAround ?? undefined), paragraphKey, { cacheSize: 2 });
+  const paragraphSheet = paragraphs.isLoading ? null : paragraphs.data;
+  if (isParagraphs && paragraphSheet !== null && shouldMoveWindow(paragraphSheet, pick.cursor, paragraphAround)) setParagraphAround(pick.cursor);
   const documentGroups = useMemo(() => listDocumentGroupIds(entries, documentId), [entries, documentId]);
   const currentGroups = useMemo(() => new Set(pick.groups.length > 0 ? pick.groups : pick.cursor === null ? [] : [pick.cursor]), [pick.groups, pick.cursor]);
   const firstSheet = preview.data?.sheets[0];
@@ -113,9 +124,10 @@ export function BottomSheet({ bundleId, revision, asis, entries, entryById, pick
   const scrollTarget = useMemo<ScrollTarget | null>(() => {
     if (!isOpen) return null;
     if (state.tab === "match") return pick.cursor === null ? null : { selector: `[data-testid="assign-sheet-match-${pick.cursor}"]`, block: "nearest" };
-    const at = shownSheet === null ? -1 : shownSheet.rows.findIndex((row) => row.meta !== null && currentGroups.has(row.meta.group_id));
-    return at < 0 ? null : { selector: `[data-testid="assign-sheet-result-row-${at}"]`, block: "nearest" };
-  }, [isOpen, state.tab, pick.cursor, shownSheet, currentGroups]);
+    const sheet = state.tab === "paragraphs" ? paragraphSheet : shownSheet;
+    const at = sheet === null ? -1 : sheet.rows.findIndex((row) => row.meta !== null && currentGroups.has(row.meta.group_id));
+    return at < 0 ? null : { selector: `[data-testid="assign-sheet-${state.tab}-row-${at}"]`, block: "nearest" };
+  }, [isOpen, state.tab, pick.cursor, shownSheet, paragraphSheet, currentGroups]);
   useScrollIntoView(scrollTarget);
 
   if (!isOpen) return null;
@@ -184,11 +196,15 @@ export function BottomSheet({ bundleId, revision, asis, entries, entryById, pick
               onClick={() => dispatch({ type: "tab", tab: tab.id })}
             >
               {t(tab.labelKey)}
-              <kbd>{formatAssignKey(tab.keyId)}</kbd>
+              {tab.keyId !== null && <kbd>{formatAssignKey(tab.keyId)}</kbd>}
             </button>
           ))}
         </div>
-        <span className="bsh-scope">{t(state.tab === "result" ? "assign.sheet.resultScope" : "assign.sheet.matchScope")}</span>
+        <span className="bsh-scope" data-testid="assign-sheet-scope">
+          {state.tab === "paragraphs"
+            ? t("assign.sheet.paragraphsScope", { doc: asisDocument === null ? "" : asisDocument.doc_no || asisDocument.title })
+            : t(state.tab === "result" ? "assign.sheet.resultScope" : "assign.sheet.matchScope")}
+        </span>
         <span className="bsh-sp" />
         {state.tab === "result" && (
           <button
@@ -224,11 +240,27 @@ export function BottomSheet({ bundleId, revision, asis, entries, entryById, pick
               <span className="sk h-4 w-full" />
             </div>
           )
+        ) : state.tab === "paragraphs" ? (
+          paragraphSheet !== null ? (
+            <SheetPreview sheet={paragraphSheet} testId="assign-sheet-paragraphs" currentGroups={currentGroups} linkedGroups={linked} />
+          ) : paragraphs.error !== null ? (
+            <LoadError error={paragraphs.error} onRetry={paragraphs.reload} testId="assign-sheet-paragraphs" />
+          ) : asisDocument === null ? (
+            <p className="bsh-note" data-testid="assign-sheet-paragraphs-empty">
+              {t("assign.sheet.empty")}
+            </p>
+          ) : (
+            <div className="grid gap-1.5" aria-busy="true" data-testid="assign-sheet-loading">
+              <span className="sk h-6 w-full" />
+              <span className="sk h-4 w-full" />
+              <span className="sk h-4 w-full" />
+            </div>
+          )
         ) : (
           <MatchTable rows={matchRows} documentLabel={asisDocument === null ? "" : asisDocument.doc_no || asisDocument.title} currentGroups={currentGroups} linked={linked} t={t} onMoveTo={onMoveTo} onShowNode={onShowNode} />
         )}
       </div>
-      <HoverEdge scroller={state.tab === "result" ? ".sv-frame" : ".bsh-body"} links={linked} testId="assign-sheet-hover" />
+      <HoverEdge scroller={state.tab === "match" ? ".bsh-body" : ".sv-frame"} links={linked} testId="assign-sheet-hover" />
     </section>
   );
 }

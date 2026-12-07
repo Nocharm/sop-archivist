@@ -49,6 +49,7 @@ from app.sop.sheet_model import (
     Sheet,
     SheetBand,
     SheetRow,
+    find_shared_cols,
     make_row,
     make_sheet,
 )
@@ -447,7 +448,7 @@ def build_restructuring_rows(snapshot: BundleSnapshot, resolved: Sequence[Resolv
         ]
         row = make_row("group_start" if previous is None else "in_group", texts, segments={change_col: segments})
         shown = [cell.text for cell in row.cells]
-        shared = [] if previous is None else [col - 1 for col in R_SHARED_COLUMNS if shown[col - 1] == previous[col - 1]]
+        shared = find_shared_cols(shown, previous, (col - 1 for col in R_SHARED_COLUMNS))
         rows.append(row.model_copy(update={"meta": RowMeta(
             group_id=group_id, mapping_id=mapping.id if mapping is not None else None, shared_cols=shared,
         )}))

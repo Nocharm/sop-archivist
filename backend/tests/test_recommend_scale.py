@@ -14,14 +14,15 @@ from app.sop.section_rank import GROUP_TEXT_MAX_CHARS, SECTION_TEXT_MAX_CHARS, S
 from scripts.synthetic_worst import build_worst_documents
 from tests.access_helpers import run_in_session
 from tests.sop_helpers import OWNER, create_bundle
+from tests.perf_budget import scale_budget
 
 pytestmark = [pytest.mark.slow, pytest.mark.usefixtures("clean_bundles")]
 
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 MIN_GROUPS = 1_300
 MIN_SECTIONS = 1_500
-INDEX_SECONDS = 2.0  # 색인 첫 짓기(N8-R7)
-RANK_SECONDS = 1.0  # 묶음 100개 순위(N8-R7)
+INDEX_SECONDS = scale_budget(2.0)  # 색인 첫 짓기(N8-R7)
+RANK_SECONDS = scale_budget(1.0)  # 묶음 100개 순위(N8-R7)
 PAGE = 100
 
 

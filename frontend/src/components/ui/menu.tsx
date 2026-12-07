@@ -21,13 +21,15 @@ interface MenuProps {
   label?: string;
   /** 자리 계산을 바꾼다(기본은 트리거 아래, 모자라면 위) - 그 자리 메뉴가 줄 상자를 피해 놓을 때 */
   place?: (anchor: DOMRect, menu: { width: number; height: number }) => FloatingPos;
+  /** false면 제 안에서 굴리지 않는다 - 옆에 붙는 하위 메뉴를 품은 메뉴는 스크롤 상자가 그 하위 메뉴를 잘라 버린다 */
+  scroll?: boolean;
   children: ReactNode;
 }
 
 const ITEM_SELECTOR = "[role=menuitem]:not(:disabled),[role=menuitemradio]:not(:disabled),[role=option]:not(:disabled)";
 const TYPEAHEAD_RESET_MS = 600; // 이 시간 안에 친 글자는 이어서 찾는다
 
-export function Menu({ anchorRef, onClose, testId, align = "start", role = "menu", matchAnchorWidth = false, id, label, place, children }: MenuProps) {
+export function Menu({ anchorRef, onClose, testId, align = "start", role = "menu", matchAnchorWidth = false, id, label, place, scroll = true, children }: MenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<FloatingPos | null>(null);
   const [minWidth, setMinWidth] = useState<number | undefined>(undefined);
@@ -130,6 +132,7 @@ export function Menu({ anchorRef, onClose, testId, align = "start", role = "menu
       aria-label={label}
       data-testid={testId}
       className="menu"
+      data-scroll={scroll ? undefined : "off"}
       style={{ ...(pos ? { top: pos.top, left: pos.left } : { top: 0, left: 0, visibility: "hidden" }), minWidth }}
       onKeyDown={handleKeyDown}
     >

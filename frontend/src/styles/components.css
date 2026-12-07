@@ -661,6 +661,8 @@
     max-height: calc(100vh - 16px);
     overflow-y: auto;
   }
+  /* 하위 메뉴를 옆에 붙이는 메뉴(사용자 메뉴)는 굴리지 않는다 - overflow-y: auto면 overflow-x도 auto라 바깥에 붙은 하위 메뉴가 잘린다 */
+  .menu[data-scroll="off"] { max-height: none; overflow: visible; }
   @keyframes menu-in { from { opacity: 0; transform: translateY(calc(var(--rise) * -1)); } }
   .menu-label { padding: 6px 8px 2px; font-size: var(--fs-micro); line-height: var(--lh-micro); color: var(--ink-3); }
   .menu-item {

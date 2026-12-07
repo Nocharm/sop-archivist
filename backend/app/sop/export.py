@@ -12,7 +12,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -46,7 +46,7 @@ from app.sop.template_rules import is_old_format
 from app.sop.models import AsisGroup, AsisLine, Bundle, Document, Mapping, TobeNode
 from app.sop.tobe_live import select_live_nodes
 from app.sop import sheet_model
-from app.sop.sheet_model import ChangeSegment, RowMeta, Sheet, SheetBand, WorkbookModel, limit_window
+from app.sop.sheet_model import PreviewSheetOut, Sheet, WorkbookModel, build_preview_sheet
 from app.sop.unchanged import judge_with_inputs, load_compare_inputs
 
 logger = logging.getLogger(__name__)
@@ -357,47 +357,11 @@ def build_export(snapshot: BundleSnapshot, stamp: ExportStamp) -> BuiltExport:
     return BuiltExport(sheets=sheets, resolved=resolved, snapshot=snapshot, n_rows=len(rows))
 
 
-class PreviewRowOut(BaseModel):
-    cells: list[str]
-    meta: RowMeta | None  # Restructuring 자료 행만 — 화면만 읽는다
-    # 서식 있는 칸(Change summary) — 칸 자리(cells 0부터) → 조각. 그 칸의 cells 글은 조각 글을 이은 것과 같다. 화면은 같은 색으로 그린다.
-    # 바뀐 행만 싣는다 — 빈 값이면 응답에서 키째 뺀다(같음 · 미배정 행이 수천 줄이어도 응답이 부풀지 않게, 화면 타입은 선택 칸)
-    segments: dict[int, list[ChangeSegment]] = Field(default_factory=dict, exclude_if=lambda value: not value)
-
-
-class PreviewSheetOut(BaseModel):
-    name: str
-    headers: list[str]
-    rows: list[PreviewRowOut]  # 머리 줄 없이 앞 MAX_PREVIEW_ROWS행(around_group이면 그 묶음 첫 행을 가운데로 한 창)
-    total: int  # 파일의 자료 행 수
-    widths: list[int]  # 열 비율(미리보기 폭)
-    bands: list[SheetBand]  # 머리 위 띠(Restructuring의 As-is · To-be) — 화면만
-    column_keys: list[str] | None
-
-
 class ExportPreviewOut(BaseModel):
     file_name: str
     remaining: int
     unresolved: list[UnresolvedItem]
     sheets: list[PreviewSheetOut]
-
-
-def _build_preview_sheet(sheet: Sheet, max_rows: int, around_group_id: int | None) -> PreviewSheetOut:
-    header, body = sheet.rows[0], sheet.rows[1:]
-    if around_group_id is not None:
-        # 머리 줄 하나 + 자료 max_rows행 — 그 묶음의 첫 행을 가운데로(없으면 앞에서부터, 묶음이 meta에 없는 시트도 앞에서부터)
-        body = limit_window(sheet, head_rows=1, around_unit_id=None, max_rows=max_rows + 1, around_group_id=around_group_id).rows[1:]
-    return PreviewSheetOut(
-        name=sheet.name, headers=[cell.text for cell in header.cells],
-        rows=[
-            PreviewRowOut(
-                cells=[cell.text for cell in row.cells], meta=row.meta,
-                segments={index: cell.segments for index, cell in enumerate(row.cells) if cell.segments},
-            )
-            for row in body[:max_rows]
-        ],
-        total=len(sheet.rows) - 1, widths=list(sheet.fit_widths or sheet.widths), bands=sheet.bands, column_keys=sheet.column_keys,
-    )
 
 
 def _make_stamp(actor: str, app_version: str) -> ExportStamp:
@@ -415,7 +379,7 @@ async def load_export_preview(
     unresolved = list_unresolved(UnresolvedContext(bundle_id=bundle.id, snapshot=built.snapshot, resolved=built.resolved))
     return ExportPreviewOut(
         file_name=build_export_file_name(bundle.id, FILE_NAME_TITLE, stamp.exported_at), remaining=count_remaining(unresolved),
-        unresolved=unresolved, sheets=[_build_preview_sheet(sheet, max_rows, around_group_id) for sheet in built.sheets],
+        unresolved=unresolved, sheets=[build_preview_sheet(sheet, max_rows, around_group_id) for sheet in built.sheets],
     )
 
 

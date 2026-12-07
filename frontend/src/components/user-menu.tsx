@@ -139,7 +139,7 @@ export function UserMenu() {
         <ChevronDown size={14} strokeWidth={1.5} className="select-chevron" aria-hidden />
       </button>
       {open && (
-        <Menu anchorRef={triggerRef} onClose={closeAll} testId="user-menu" align="end">
+        <Menu anchorRef={triggerRef} onClose={closeAll} testId="user-menu" align="end" scroll={false}>
           <div className="user-menu-who">
             <b className="block truncate">{getDisplayName(me, lang)}</b>
             <span className="block truncate font-mono text-[11px] text-ink-3">{me.department ? `${me.login_id} · ${me.department}` : me.login_id}</span>

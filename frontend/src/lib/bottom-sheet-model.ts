@@ -11,7 +11,8 @@ export const SHEET_HEIGHT_MIN = 0.3; // 배정 화면 높이 대비 - 이보다 
 export const SHEET_HEIGHT_MAX = 0.9; // 위 한계 - 진행 띠가 조금은 보이게
 export const SHEET_HEIGHT_DEFAULT = 0.46; // 처음 높이 - 시안 3-7 그림의 46%
 
-export type SheetTab = "result" | "match";
+/** paragraphs = As-is 문단(사용자 요청 2026-12-07) - 글쇠 없이 탭으로만 연다 */
+export type SheetTab = "result" | "match" | "paragraphs";
 /** closed · held(Space를 누르는 동안만) · kept(열어 둠) · keptHeld(열어 둔 채 Space를 다시 누르는 동안) */
 export type SheetPhase = "closed" | "held" | "kept" | "keptHeld";
 
@@ -33,7 +34,7 @@ export type SheetEvent =
 export const SHEET_CLOSED: SheetState = { phase: "closed", tab: "result", downAt: 0 };
 
 /**
- * 상태 기계 한 걸음. Space = Result preview(닫혀 있으면 열고, Match를 보다가면 Result preview로), M = Match(닫혀 있으면 Match로 열고, Result preview를
+ * 상태 기계 한 걸음. Space = Result preview(닫혀 있으면 열고, Match · As-is 문단을 보다가면 Result preview로), M = Match(닫혀 있으면 Match로 열고, Result preview를
  * 보다가면 Match로). 보던 탭의 글쇠를 탁 하면 닫는다(Space는 짧게 뗄 때, M은 누를 때). 누르는 동안 M이나 탭 누르기로 탭을 바꾸면 열어 둔다 -
  * 고른 것을 뗄 때 닫지 않는다
  */
@@ -41,7 +42,7 @@ export function stepSheet(state: SheetState, event: SheetEvent): SheetState {
   switch (event.type) {
     case "space_down":
       if (state.phase === "closed") return { phase: "held", tab: "result", downAt: event.at };
-      if (state.phase === "kept") return state.tab === "match" ? { phase: "kept", tab: "result", downAt: event.at } : { ...state, phase: "keptHeld", downAt: event.at };
+      if (state.phase === "kept") return state.tab !== "result" ? { phase: "kept", tab: "result", downAt: event.at } : { ...state, phase: "keptHeld", downAt: event.at };
       return state;
     case "space_up": {
       const isTap = event.at - state.downAt < TAP_MS;

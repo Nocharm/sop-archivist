@@ -11,12 +11,13 @@ from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from scripts.synthetic_worst import build_worst_documents
 from tests.sop_helpers import OWNER, create_bundle
+from tests.perf_budget import scale_budget
 
 pytestmark = [pytest.mark.slow, pytest.mark.usefixtures("clean_bundles")]
 
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 MIN_GROUPS = 1_300
-LIST_SECONDS = 1.0  # 목록 한 번 — 묶음 · 섹션마다 해시 한 번이라 묶음 크기에 곧게 는다
+LIST_SECONDS = scale_budget(1.0)  # 목록 한 번 — 묶음 · 섹션마다 해시 한 번이라 묶음 크기에 곧게 는다
 
 
 @pytest.fixture

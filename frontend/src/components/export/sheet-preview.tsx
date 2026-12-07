@@ -4,10 +4,12 @@
 // 서식 있는 칸(Change summary - row.segments)은 서버가 계산한 조각을 파일과 같은 색으로 그린다: 빠진 글 빨강 취소선 · 더한 글 초록 · 같은 글 그대로(화면은 계산하지 않는다, G15).
 
 import type { PreviewSheet } from "@/lib/api-export";
-import { isGroupStart, isSharedCell, listBandTones, readCellSegments, toColumnPercents } from "@/lib/export-model";
+import { isGroupStart, isSharedCell, listBandTones, readCellIndent, readCellSegments, toColumnPercents } from "@/lib/export-model";
 import { useI18n } from "@/lib/i18n";
 
 const WIDE_COLUMNS = 6; // 이보다 열이 많은 시트는 좁은 창에서 가로로 굴린다(9열 Restructuring · Documents)
+const CELL_PAD_PX = 5; // 칸 왼쪽 여백 - styles/sheet.css의 .sv-t td padding과 같은 값
+const INDENT_STEP_PX = 12; // 들여쓰기 한 단계(문단 시트의 Text 칸) - 파일의 맞춤 indent와 같은 단계 수
 
 interface SheetPreviewProps {
   sheet: PreviewSheet;
@@ -69,8 +71,15 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups }: She
                 >
                   {row.cells.map((text, column) => {
                     const segments = readCellSegments(row, column);
+                    const indent = readCellIndent(row, column);
                     return (
-                      <td key={column} data-band={bandTones[column] ?? undefined} data-shared={isSharedCell(row, column) ? "" : undefined} data-rich={segments === null ? undefined : ""}>
+                      <td
+                        key={column}
+                        data-band={bandTones[column] ?? undefined}
+                        data-shared={isSharedCell(row, column) ? "" : undefined}
+                        data-rich={segments === null ? undefined : ""}
+                        style={indent > 0 ? { paddingLeft: CELL_PAD_PX + indent * INDENT_STEP_PX } : undefined}
+                      >
                         {segments === null
                           ? text
                           : segments.map((segment, at) => (

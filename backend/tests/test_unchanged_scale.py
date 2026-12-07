@@ -19,13 +19,14 @@ from scripts.synthetic_tobe import TOBE_WI_SPEC, WiChapter, WiLine, WiStep, buil
 from scripts.synthetic_worst import build_worst_documents
 from tests.access_helpers import run_in_session
 from tests.sop_helpers import OWNER, create_bundle
+from tests.perf_budget import scale_budget
 
 pytestmark = [pytest.mark.slow, pytest.mark.usefixtures("clean_bundles")]
 
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 MIN_GROUPS = 1_300
-JUDGE_SECONDS = 1.0  # 매핑 행 전부의 판정(N10-R4 [D])
-READ_SECONDS = 1.0  # GET /mappings 전체(지휘자 기준 — 행이 모두 한 큰 Chapter로 갈 때)
+JUDGE_SECONDS = scale_budget(1.0)  # 매핑 행 전부의 판정(N10-R4 [D])
+READ_SECONDS = scale_budget(1.0)  # GET /mappings 전체(지휘자 기준 — 행이 모두 한 큰 Chapter로 갈 때)
 
 
 def _build_big_wi() -> bytes:

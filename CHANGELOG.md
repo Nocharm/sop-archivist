@@ -4,6 +4,19 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+## v2.1.3 — 2026-12-07
+
+- **범위**: v2.0.69 뒤 — 사용자 메뉴 배치 하위 메뉴 되살림(v2.1.0), 제 글 없는 To-be 조항 마디의 Preview 자리(v2.1.1), 시트 미리보기 같은 값 흐리기(v2.1.2), 바닥 시트 As-is 문단 탭 · 문단 Excel 숨긴 열(v2.1.3). 배포 CI의 규모 시험 넷을 직렬 · CI 예산 2배로 돌리게 고침(시험만), 기반 스모크 "부여 없는 직원" 검사 고침(시험만). Change summary AI 제안(넘김 2026-12-07 3번)은 들어 있지 않다 — 설계 전에 멈춤. 줄마다의 기록은 아래 그대로다.
+- **배포 메모**:
+  - 운영이 아직 v1.5.0이면 이 번호로 바로 올린다 — **v2.0.68의 배포 메모(운영 DB 한 번 비우기 · 백업 확인 · `0011`이 `ai_jobs` rank_eval 행 지움 · env · 역할 다시 주기 · 씨앗 다시 넣기)가 그대로 적용된다.**
+  - v2.0.69 뒤 Alembic 리비전 없음(새 리비전 · 기존 행 바꿈 없음). 새 API는 읽기 하나(`GET /bundles/{id}/asis/paragraph-sheet`), 미리보기 행에 `indents`가 더해질 뿐. env · 의존성 · 베이스 이미지 변경 없음. `.gitlab-ci.yml` backend-test가 두 줄로(나머지 병렬 → slow 직렬 `PERF_BUDGET_SCALE=2`).
+- **검증과 한계**(dev `9c24c2dc`): pytest 1994(나머지 1986 병렬 · slow 8 직렬, 로컬 제품 예산) · ruff · vitest 1248 · lint · tsc · `npm run build` 경고 0, `FULL=1` 전체 스모크 ALL PASS 595(AI 꺼짐 SKIP 셋), 기반 스모크 ALL PASS, 배치 146 · 겹침 50 · 대비 ALL PASS. 설명서 그림은 바뀐 장면 둘(`assign-sheet` · `export`)만 다시 뽑음. SOP-00088 실문서의 To-be Preview 자리(6.2 · 6.7.4)는 이 맥에 문서가 없어 합성 시험으로만 — 개발 스택에서 확인 남음. 배포 CI의 slow 직렬 실행은 아직 러너에서 돌려 보지 못했다.
+
+- v2.1.3 — 2026-12-07: Assign: the bottom sheet has an As-is paragraphs tab — the cursor's As-is document line by line as in the paragraph Excel (Group · Section No. · Text · Lang, indented, noise lines left out), the picked group strong; read only, no shortcut. The paragraph Excel now hides Line ID, Number note and Remark (values and the Line ID lock stay, import is unchanged) — 바닥 시트에 As-is 문단 탭 · 문단 Excel의 정보 열 숨김 (사용자 요청 · 결정 2026-12-07)
+- v2.1.2 — 2026-12-07: Export and the Result preview sheet: a cell equal to the one right above (same group) now fades into it — lighter text and an almost hidden top line, so repeated As-is cells read like one merged cell; the file keeps every value — 시트 미리보기에서 윗칸과 같은 값은 병합된 듯 흐리게 (사용자 요청 2026-12-07)
+- v2.1.1 — 2026-12-07: Assign: in a To-be SOP whose clauses are whole sentences used as headings (no text of their own, nor in their parent), pressing such a clause or its parent in the To-be Tree takes the Preview to its own heading instead of the top of the document or a line further down — the heading is looked for between the sections around it — 제 글 없는 조항 마디도 Preview가 그 제목으로 (사용자 결정 2026-12-07)
+- v2.1.0 — 2026-12-07: The Layout submenu of the user menu (rail or bar, light or dark) shows beside the menu again — the menu that holds it no longer scrolls inside itself, which clipped the submenu away — 사용자 메뉴의 배치 하위 메뉴가 다시 보임
+
 ## v2.0.69 — 2026-12-06
 
 - **범위**: v2.0.68 뒤 — 그림 · 표 줄을 누르면 Preview가 원본의 그 자리로(v2.0.69), 사용 설명서 그림 15장과 낡은 글 고침(문서만). 줄마다의 기록은 아래 그대로다.

@@ -212,6 +212,8 @@
   --sheet-line-medium: #5F6368;
   --sheet-line-thin: #9AA0A6;
   --sheet-faint: #62676E;
+  --sheet-repeat-ink: #6B7076; /* 윗칸과 같은 칸의 글 - 흐리되 흰 종이 · 옅은 칠 위에서 4.5:1을 넘긴다(대비 감사) */
+  --sheet-repeat-line: #E8EAED; /* 윗칸과 같은 칸의 위 선 - 거의 안 보여 윗칸과 이어진 듯하다 */
   /* Sheet view marks - also theme-free, on the white paper. Accent / AI / warn are the light-theme hues so the sheet reads the same in dark mode. */
   --sheet-accent: oklch(.45 .125 250);
   --sheet-ai: oklch(.47 .165 305);

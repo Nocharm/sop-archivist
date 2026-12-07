@@ -73,6 +73,11 @@ export function isSharedCell(row: PreviewRow, column: number): boolean {
   return row.meta?.shared_cols.includes(column) ?? false;
 }
 
+/** 칸 안 들여쓰기 단계(서버가 보낸 값 - 문단 시트의 Text 칸), 없으면 0 */
+export function readCellIndent(row: PreviewRow, column: number): number {
+  return row.indents?.[String(column)] ?? 0;
+}
+
 /** 서식 있는 칸의 조각(서버가 계산 - Change summary) - 없거나 빈 조각이면 null(칸 글을 그대로 그린다). 칸 자리는 JSON 열쇠라 글이다 */
 export function readCellSegments(row: PreviewRow, column: number): readonly ChangeSegment[] | null {
   const segments = row.segments?.[String(column)];
