@@ -12,14 +12,15 @@ from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from scripts.synthetic_worst import build_worst_asis_documents
 from tests.sop_helpers import OWNER, create_bundle
+from tests.perf_budget import scale_budget
 
 pytestmark = [pytest.mark.slow, pytest.mark.usefixtures("clean_bundles")]
 
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-MAX_SECONDS = 0.5  # N3-AC5 — 배정 화면 첫 그림(G17 2초)의 몫
+MAX_SECONDS = scale_budget(0.5)  # N3-AC5 — 배정 화면 첫 그림(G17 2초)의 몫
 MAX_BYTES = 5 * 1024 * 1024
 MIN_LINES, MIN_GROUPS = 7_000, 1_300  # G17 최악 규모
-MAX_EDIT_SECONDS = 2.0  # 손질 한 번 — 문서의 줄을 모두 읽고 묶음을 다시 맞춘다(G17 2초)
+MAX_EDIT_SECONDS = scale_budget(2.0)  # 손질 한 번 — 문서의 줄을 모두 읽고 묶음을 다시 맞춘다(G17 2초)
 
 
 @pytest.fixture

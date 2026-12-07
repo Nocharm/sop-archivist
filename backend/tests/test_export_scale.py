@@ -29,6 +29,7 @@ from app.sop.sheet_model import MAX_PREVIEW_ROWS
 from app.sop.unchanged_rules import make_compare_line
 from scripts.synthetic_worst import build_worst_documents
 from tests.sop_helpers import OWNER, create_bundle, get_bundle
+from tests.perf_budget import scale_budget
 
 pytestmark = [pytest.mark.slow, pytest.mark.usefixtures("clean_bundles")]
 
@@ -36,7 +37,7 @@ DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.docu
 MIN_GROUPS = 1_300
 CHUNKS = 9  # 번호 묶음을 나눠 보낼 섹션 수(한 저장의 op 상한 10 — 하나는 줄 갈라짐에 쓴다)
 SECTION_LINES, RUNS, RUN_LINES = 1_500, 300, 5  # 한 섹션의 줄 수 · 그 섹션으로 간 구간(묶음) 수 · 구간마다 줄 수
-MAX_ROWS_SECONDS = 1.5  # 300행 짓기 상한(초) — 고친 뒤 직렬 약 0.5초(-n auto 부하에서 두 배쯤), 고치기 전 직렬 3.0초
+MAX_ROWS_SECONDS = scale_budget(1.5)  # 300행 짓기 상한(초) — 고친 뒤 직렬 약 0.5초(-n auto 부하에서 두 배쯤), 고치기 전 직렬 3.0초
 MAX_ROW_CHARS = 2_000  # 한 행 Change summary 글 상한 — 제 줄 다섯과 그 사이 줄만(고치기 전 한 행에 섹션 전부 약 3만 자)
 MAX_PREVIEW_BYTES = 1_000_000  # 미리보기 Restructuring JSON 상한(바이트) — 고치기 전 980만 자
 NOUNS = ("chamber", "nozzle", "pan", "door", "filter", "valve", "sensor", "tray", "lid", "hose", "pump")
