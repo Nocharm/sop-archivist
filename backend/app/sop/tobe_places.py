@@ -3,8 +3,11 @@
 저장하지 않는다(스키마 없음): 재료는 저장된 줄(`tobe_lines.block_seq`)과 그 문서 마지막 추출의 블록(`blocks.xml_path`)뿐이다.
 마디 하나의 자리 = 그 마디 글(`tobe_tree.build_section_text` — 그 마디와 섹션이 아닌 아랫마디의 줄, 묶음 출력 언어, 없으면 다른 언어)의
 블록들이고, 그 앞에 마디 제목이 든 머리 블록을 찾으면 맨 앞에 둔다(화면은 첫 자리로 굴린다). 머리 칸 · 제목 문단은 줄이 되지 않아(라벨 칸)
-줄만으로는 제목이 칠해지지 않는다. 글이 없는 마디(단계만 든 Chapter · 제목뿐인 조항)는 머리 블록 하나, 그것도 못 찾으면 아랫마디
-전부(`list_subtree_nodes`)의 첫 줄 블록 하나다. 한/영 두 반쪽 문서는 출력 언어 쪽 반쪽의 블록만 낸다.
+줄만으로는 제목이 칠해지지 않는다. 글이 없는 마디(단계만 든 Chapter · 조항 문장 전체가 제목인 조항과 그 윗마디)는 머리 블록 하나다.
+머리는 나무 차례로 걸으며 구간에서 찾는다(사용자 결정 2026-12-07): 닻(제 줄이 있는 마디) 뒤 ~ 다음 닻의 첫 블록 앞, 앞에서 잡은 머리
+뒤부터 — 줄이 된 블록 · 목차 블록은 빼고, 제목과 같은 블록(앞 번호를 뗀 글)을 먼저, 없으면 제목을 품은 블록(윗마디 제목이 아랫마디
+제목을 품는다). 출력 언어 닻으로 못 찾으면 다른 언어 닻으로(한쪽 반쪽에만 있는 마디), 그래도 없으면 아랫마디 전부(`list_subtree_nodes`)의
+첫 줄 앞 머리 또는 그 첫 줄 블록 하나, 그것도 없으면 가장 가까운 윗마디의 첫 자리다. 한/영 두 반쪽 문서는 출력 언어 쪽 반쪽의 블록만 낸다.
 자동 번호(`read_block_numbers`)도 함께 낸다 — 원본 그리개는 번호를 세지 않고 서버가 읽은 값을 보인다(As-is 원본 보기와 같은 규칙).
 줄 하나의 자리(`find_line_place`, 사용자 요청 2026-12-06 — 그림 · 표 줄을 누르면 원본의 그 자리로)도 여기서 정한다: 그림 줄은 그 블록,
 표 칸 줄은 그 칸이 든 표 전체. WI 꼴(Chapter 마디가 있다)의 바깥 표는 문서의 틀(Chapter 표 · 단계 행)이라 표 줄로 치지 않는다.
@@ -17,6 +20,7 @@ from typing import Final, Literal
 from app.sop.constants import OUTPUT_LANGS
 from app.sop.identity_text import fold_blanks
 from app.sop.numbering import NUMBER_AUTO, read_number_range
+from app.sop.segment import TYPED_NUMBER_RE
 from app.sop.tobe_tree import (
     EMPTY_LABELS_SIGNAL,
     KIND_FIGURE,
@@ -28,19 +32,23 @@ from app.sop.tobe_tree import (
 
 HEAD_LOOKBACK = 3  # 블록 수 — 첫 줄 블록 앞에서 머리(제목) 블록을 찾아 거슬러 오르는 한계. WI 단계 행 · Chapter 머리 행(라벨 칸 · 제목 칸)이 셋 안에 든다. 늘리면 목차 줄을 머리로 잡을 수 있다
 HEAD_TITLE_MIN_CHARS = 2  # 글자 — 이보다 짧은 제목은 아무 칸에나 들어 있어 머리를 찾는 데 쓰지 않는다
+_TOC_SIGNAL = "toc"  # 추출기가 목차 블록에 다는 신호(docx_reader.SIGNAL_TOC) — 목차 줄은 제목을 품어도 머리가 아니다
+_HEAD_PART = "body"  # 구간 찾기는 본문 블록에서만 — 머리말 · 꼬리말 · 글상자의 같은 글을 머리로 잡지 않는다
 _OTHER_LANG = {"ko": "en", "en": "ko"}
 assert tuple(_OTHER_LANG) == OUTPUT_LANGS
 
 
 @dataclass(frozen=True)
 class PlaceNode:
-    """마디 행에서 자리 셈에 쓰는 칸 — titles는 머리 블록을 찾는 글(두 언어 제목과 라벨 `Chapter 3` · `1.1`, read_place_titles)."""
+    """마디 행에서 자리 셈에 쓰는 칸 — titles는 첫 줄 앞 머리 블록을 찾는 글(두 언어 제목과 라벨 `Chapter 3` · `1.1`, read_place_titles),
+    lang_titles는 구간 찾기에 쓰는 (언어, 제목) — 라벨은 넣지 않는다(`6.1`이 `6.10` · 다른 조항 글에 걸린다). 비면 titles로 찾는다."""
 
     id: int
     parent_id: int | None
     is_section: bool
     level: str
     titles: tuple[str, ...]
+    lang_titles: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -118,6 +126,8 @@ def build_node_places(
     ordered = sorted(blocks, key=lambda block: block.seq)
     by_seq = {block.seq: block for block in ordered}
     position = {block.seq: index for index, block in enumerate(ordered)}
+    by_id = {node.id: node for node in nodes}
+    other_lang = _OTHER_LANG[output_lang]
 
     def get_children(node: PlaceNode) -> list[PlaceNode]:
         return children.get(node.id, [])
@@ -127,8 +137,7 @@ def build_node_places(
 
     def find_head(node: PlaceNode, first_seq: int) -> int | None:
         """첫 줄 블록 바로 앞(같은 부분, 줄이 된 블록을 만나기 전)에서 마디 제목이 든 블록."""
-        titles = [fold_blanks(title) for title in node.titles]
-        titles = [title for title in titles if len(title) >= HEAD_TITLE_MIN_CHARS]
+        titles = _fold_titles(node.titles)
         at = position.get(first_seq)
         if node.level == LEVEL_PART or not titles or at is None:
             return None
@@ -142,22 +151,107 @@ def build_node_places(
                 return block.seq
         return None
 
+    # 제 글(그 마디와 섹션이 아닌 아랫마디의 줄)을 언어마다 — 출력 언어 글이 있으면 그 글이 자리이고, 언어마다의 글은 구간의 닻이다
+    own_by_lang = {
+        lang: {node.id: [line.block_seq for line in build_section_text(node, lang, get_children, get_lines)] for node in nodes}
+        for lang in (output_lang, other_lang)
+    }
+    window_heads = _walk_windows(nodes, own_by_lang[output_lang], ordered, position, line_seqs, output_lang)
+    if any(window_heads[node.id] is None and not own_by_lang[output_lang][node.id] for node in nodes):
+        # 한쪽 반쪽에만 있는 마디 — 다른 언어 줄로 닻을 잡은 구간에서 다시 찾는다
+        other_heads = _walk_windows(nodes, own_by_lang[other_lang], ordered, position, line_seqs, output_lang)
+        window_heads = {node_id: head if head is not None else other_heads[node_id] for node_id, head in window_heads.items()}
+
     places: dict[int, list[str]] = {}
     for node in nodes:
-        text = build_section_text(node, output_lang, get_children, get_lines) or build_section_text(
-            node, _OTHER_LANG[output_lang], get_children, get_lines
-        )
-        seqs = list(dict.fromkeys(line.block_seq for line in text))
-        head = find_head(node, seqs[0]) if seqs else None
-        if not seqs:
+        seqs = list(dict.fromkeys(own_by_lang[output_lang][node.id] or own_by_lang[other_lang][node.id]))
+        head = find_head(node, seqs[0]) if seqs else window_heads[node.id]
+        if not seqs and head is None:
             first = _find_first_line(list_subtree_nodes(node, get_children), get_lines, output_lang)
             head = None if first is None else find_head(node, first.block_seq)
             seqs = [] if head is not None or first is None else [first.block_seq]
         paths = [by_seq[seq].xml_path for seq in ([head] if head is not None else []) + seqs if seq in by_seq]
         found = list(dict.fromkeys(path for path in paths if path))
+        if not found and node.level != LEVEL_PART:
+            found = _find_ancestor_place(node, by_id, places)
         if found:
             places[node.id] = found
     return places
+
+
+def _fold_titles(titles: Iterable[str]) -> list[str]:
+    folded = [fold_blanks(title) for title in titles]
+    return [title for title in dict.fromkeys(folded) if len(title) >= HEAD_TITLE_MIN_CHARS]
+
+
+def _read_window_titles(node: PlaceNode, output_lang: str) -> list[str]:
+    """구간 찾기 제목 — 출력 언어 제목 먼저, 라벨 없이. lang_titles가 없으면(시험의 짧은 마디) titles 그대로."""
+    if not node.lang_titles:
+        return _fold_titles(node.titles)
+    by_lang = dict(node.lang_titles)
+    return _fold_titles([by_lang.get(output_lang, ""), by_lang.get(_OTHER_LANG[output_lang], "")])
+
+
+def _strip_lead_number(text: str) -> str:
+    """글 앞 타자 번호("6.1." "6.1.1")와 뒤따르는 빈 글자를 뗀 글 — 제목과 같은 블록을 찾을 때 쓴다."""
+    typed = TYPED_NUMBER_RE.match(text)
+    return text[typed.end():].lstrip() if typed is not None else text
+
+
+def _walk_windows(
+    nodes: Sequence[PlaceNode],
+    own: Mapping[int, list[int]],
+    ordered: Sequence[PlaceBlock],
+    position: Mapping[int, int],
+    line_seqs: set[int],
+    output_lang: str,
+) -> dict[int, int | None]:
+    """제 글 없는 마디의 머리 블록(seq)을 나무 차례로 걸으며 찾는다 — 닻 = own에 글이 있는 마디. 구간은 커서(앞 닻의 마지막 블록 또는
+    앞에서 잡은 머리) 뒤 ~ 다음 닻의 첫 블록 앞. 그 언어의 닻이 하나도 없으면 찾지 않는다(문서 전체를 구간으로 삼지 않는다)."""
+    found: dict[int, int | None] = {node.id: None for node in nodes}
+    spans = {node_id: sorted(position[seq] for seq in seqs if seq in position) for node_id, seqs in own.items()}
+    if not any(spans.values()):
+        return found
+    next_anchor: dict[int, int] = {}
+    upcoming = len(ordered)
+    for node in reversed(nodes):
+        next_anchor[node.id] = upcoming
+        if spans.get(node.id):
+            upcoming = spans[node.id][0]
+    cursor = -1
+    for node in nodes:
+        span = spans.get(node.id)
+        if span:
+            cursor = max(cursor, span[-1])
+            continue
+        titles = _read_window_titles(node, output_lang)
+        if node.level == LEVEL_PART or not titles:
+            continue
+        candidates = [
+            index for index in range(cursor + 1, next_anchor[node.id])
+            if ordered[index].part == _HEAD_PART and ordered[index].seq not in line_seqs
+            and not (ordered[index].signals or {}).get(_TOC_SIGNAL)
+        ]
+        texts = {index: fold_blanks(ordered[index].text) for index in candidates}
+        # 같은 블록 먼저 — 윗마디 제목이 아랫마디 제목을 품을 때(6.1 "… Solution Preparation and Inspection" ⊃ 6.1.1 "Solution Preparation") 윗마디 머리를 잡지 않게
+        hit = next((index for title in titles for index in candidates if title in (texts[index], _strip_lead_number(texts[index]))), None)
+        if hit is None:
+            hit = next((index for title in titles for index in candidates if title in texts[index]), None)
+        if hit is not None:
+            found[node.id] = ordered[hit].seq
+            cursor = hit
+    return found
+
+
+def _find_ancestor_place(node: PlaceNode, by_id: Mapping[int, PlaceNode], places: Mapping[int, list[str]]) -> list[str]:
+    """가장 가까운 윗마디의 첫 자리 — 나무 차례라 윗마디는 이미 셈했다."""
+    parent_id = node.parent_id
+    while parent_id is not None:
+        if places.get(parent_id):
+            return places[parent_id][:1]
+        parent = by_id.get(parent_id)
+        parent_id = parent.parent_id if parent is not None else None
+    return []
 
 
 def read_block_numbers(blocks: Iterable[PlaceBlock]) -> list[tuple[str, str]]:

@@ -116,6 +116,68 @@ def test_a_node_without_its_own_text_points_at_its_heading_or_the_first_line_bel
     assert places[2] == ["document/body/p[2]", "document/body/p[3]"]
 
 
+def _clause(node_id: int, parent: int | None, label: str, en: str, ko: str = "") -> PlaceNode:
+    return PlaceNode(node_id, parent, True, "step", read_place_titles({"ko": ko, "en": en}, label), (("ko", ko), ("en", en)))
+
+
+def test_title_only_clauses_between_two_anchors_find_their_heads_in_the_window() -> None:
+    # SOP-00088 6장 꼴 - 조항 문장 전체가 제목이라 6.1 · 6.1.1 · 6.1.1.1 · 6.1.2 · 6.2 · 6.2.1은 제 줄이 없다(윗마디도). 6.1.2의 머리는
+    # 6.1.2.1 첫 줄에서 HEAD_LOOKBACK보다 멀다. 6.2 구간에는 같은 제목의 목차 줄이 끼어 있다
+    nodes = [_clause(6, None, "6", "Procedures"), _clause(61, 6, "6.1", "Tester Solution Preparation and Inspection"),
+             _clause(611, 61, "6.1.1", "Solution Preparation"), _clause(6111, 611, "6.1.1.1", "Gold solution and cleaning solution are prepared."),
+             _clause(612, 61, "6.1.2", "Absorbance Calculation"), _clause(6121, 612, "6.1.2.1", "Calculate absorbance as below."),
+             _clause(62, 6, "6.2", "Filter installation"), _clause(621, 62, "6.2.1", "The spool removal is in WI-00001."),
+             _clause(7, None, "7", "Document Relationships")]
+    lines = [PlaceLine(6, "en", 0, 1), PlaceLine(6121, "en", 1, 9), PlaceLine(7, "en", 2, 14)]
+    blocks = [_block(0, "6. Procedures"), _block(1, "Follow the steps."),
+              _block(2, "6.1 Tester Solution Preparation and Inspection"), _block(3, "6.1.1 Solution Preparation"),
+              _block(4, "6.1.1.1 Gold solution and cleaning solution are prepared."), _block(5, "6.1.2 Absorbance Calculation"),
+              _block(6, "Figure 1"), _block(7, "Table 1"), _block(8, "Note"), _block(9, "Calculate absorbance as below."),
+              PlaceBlock(10, "body", "6.2 Filter installation 5", "document/body/p[11]", {"toc": ["leader"]}),
+              _block(11, "6.2 Filter installation"), _block(12, "6.2.1 The spool removal is in WI-00001."),
+              _block(13, "7. Document Relationships"), _block(14, "Associated documents.")]
+
+    places = build_node_places(nodes, lines, blocks, "en")
+
+    assert places[61] == ["document/body/p[3]"]
+    assert places[611] == ["document/body/p[4]"]  # 제목 아랫마디는 윗마디 머리 뒤에서 - 윗마디 대체 자리(첫 줄 p[10])를 닻으로 삼지 않는다
+    assert places[6111] == ["document/body/p[5]"]
+    assert places[612] == ["document/body/p[6]"]  # 머리가 첫 줄에서 셋보다 멀어도 구간에서 찾는다(전에는 아래 첫 줄 p[10])
+    assert places[6121] == ["document/body/p[10]"]
+    assert places[62] == ["document/body/p[12]"]  # 목차 줄(p[11])은 머리가 아니다
+    assert places[621] == ["document/body/p[13]"]
+    assert places[6] == ["document/body/p[1]", "document/body/p[2]"]  # 제 줄이 있는 마디는 전과 같다
+    assert places[7] == ["document/body/p[14]", "document/body/p[15]"]
+
+
+def test_a_block_equal_to_the_title_wins_over_one_that_contains_it() -> None:
+    # 윗마디가 제목이 없어 머리를 잡지 않았다 - 아랫마디 구간에 윗마디 제목 블록(아랫마디 제목을 품는다)과 제 제목 블록이 함께 있다
+    nodes = [_clause(1, None, "1", "Scope"), _clause(2, None, "2", ""), _clause(21, 2, "2.1", "Solution Preparation"), _clause(3, None, "3", "End")]
+    lines = [PlaceLine(1, "en", 0, 0), PlaceLine(3, "en", 1, 4)]
+    blocks = [_block(0, "Scope text."), _block(1, "2. Solution Preparation and Inspection"), _block(2, "2.1 Solution Preparation"),
+              _block(3, "3. End"), _block(4, "End text.")]
+
+    places = build_node_places(nodes, lines, blocks, "en")
+
+    assert places[21] == ["document/body/p[3]"]  # 품은 블록(p[2])보다 같은 블록
+
+
+def test_a_node_only_in_the_other_half_is_found_with_the_other_language_anchors_or_falls_back_to_its_parent() -> None:
+    # 영문 반쪽(블록 0~3) · 국문 반쪽(블록 4~8). 6.7.5는 국문 반쪽에만 머리가 있다. 6.7.6은 어디에도 머리가 없다
+    nodes = [_clause(6, None, "6", "Procedures", "절차"), _clause(67, 6, "6.7", "Management", "관리"),
+             _clause(675, 67, "6.7.5", "", "연간 유지보수 활동"), _clause(676, 67, "6.7.6", "Nowhere", "없음없음"),
+             _clause(7, None, "7", "Relationships", "관계")]
+    lines = [PlaceLine(6, "en", 0, 0), PlaceLine(7, "en", 1, 3), PlaceLine(6, "ko", 2, 4), PlaceLine(7, "ko", 3, 8)]
+    blocks = [_block(0, "Do the steps."), _block(1, "6.7 Management"), _block(2, "7. Relationships"), _block(3, "See WI."),
+              _block(4, "단계를 따른다."), _block(5, "6.7 관리"), _block(6, "6.7.5 연간 유지보수 활동"), _block(7, "7. 관계"), _block(8, "WI 참조.")]
+
+    places = build_node_places(nodes, lines, blocks, "en")
+
+    assert places[67] == ["document/body/p[2]"]
+    assert places[675] == ["document/body/p[7]"]  # 영문 구간에 없어 국문 닻의 구간에서
+    assert places[676] == ["document/body/p[2]"]  # 어디에도 없으면 가장 가까운 윗마디(6.7)의 첫 자리
+
+
 def test_parts_and_nodes_without_any_line_have_no_heading_search_and_drop_out() -> None:
     nodes = [_node(1, level="part", titles=("Document Information",)), _node(2, titles=("Empty",))]
     lines = [PlaceLine(1, "ko", 0, 1)]
