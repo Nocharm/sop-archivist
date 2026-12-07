@@ -7,6 +7,10 @@
 
 - 공유 러너에서 `-n auto` 부하와 느린 CPU로 규모 시험 넷(asis · exact_match · recommend · unchanged)이 벽시계 예산을 넘었다. CI만 slow를 직렬로 · 예산 2배(`PERF_BUDGET_SCALE`), 로컬은 제품 예산 그대로(직렬 8개 통과 확인). 사용자 요청(12-07)으로 예산을 CI에서만 넓힘.
 
+## 2026-12-07 — 기반 스모크 "부여 없는 직원"
+
+- v2 시드가 qa.member에게 `bundle.create`를 직접 줘 "No grants" 찾기 검사가 v2.0.69부터 멈춰 있었다 — 부서로만 받는 qa.lead로 찾게 고침(상속 검사는 qa.member 그대로).
+
 ## 2026-12-07 — 바닥 시트 As-is 문단 탭 · 문단 Excel 숨긴 열
 
 - 시트 짓기는 파일과 같은 `build_paragraph_sheet` 하나(열 고르기 · 잡음 줄 빼기 인자, 행 meta에 묶음 · `find_shared_cols`), 응답 꼴은 Export와 같게 하려고 `PreviewSheetOut`/`build_preview_sheet`를 `sheet_model`로 옮김(들여쓰기 `indents` 더함). 탭은 글쇠 없이 시작, 그 탭의 Space는 Result preview로. 극단 자료(7,000줄) 확인은 폴리싱 때.

@@ -346,10 +346,11 @@ await runStep("admin access as qa.lead", { devUser: "qa.lead" }, async ({ page, 
   const prodPerm = await getText(page, "effective-perm-system.view");
   check("lookup shows the permission with both sources", prodPerm.includes("View system status") && prodPerm.includes("direct grant") && prodPerm.includes("via role Smoke Role"), prodPerm.replace(/\s+/g, " "));
   await takeShot("baseline-admin-lookup.png");
-  // 부여가 없는 직원도 찾기에 나온다
-  await findById(page, "grants-search").fill("qa.mem");
+  // 부여가 없는 직원도 찾기에 나온다 - qa.lead는 부서(DIV-QA)로만 받는다(qa.member는 v2 시드가 bundle.create를 직접 준다)
+  await findById(page, "grants-search").fill("qa.lea");
   await wait(page, "grants-group-none");
-  check("people without grants are found", (await getText(page, "grants-group-none")).includes("No grants"), await getText(page, "grants-group-none"));
+  check("people without grants are found", (await getText(page, "grants-group-none")).includes("No grants") && (await countById(page, "grants-subject-user:qa.lead")) === 1, await getText(page, "grants-group-none"));
+  await findById(page, "grants-search").fill("qa.mem");
   await findById(page, "grants-subject-user:qa.member").click();
   await page.waitForFunction(() => document.querySelector('[data-testid="effective-perm-permission.manage"]'), null, { timeout: T });
   const inherited = await getText(page, "effective-perm-permission.manage");
