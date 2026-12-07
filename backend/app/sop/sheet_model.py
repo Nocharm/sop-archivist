@@ -8,7 +8,7 @@
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.sop.excel_export import clean_cell_text
 
@@ -213,3 +213,46 @@ def limit_window(
     start = min(max(centre - room // 2, 0), len(body) - room)
     rows = [*sheet.rows[:head_rows], *body[start:start + room]]
     return sheet.model_copy(update={"rows": rows, "truncated": True, "offset": start})
+
+
+# --- 미리보기 응답(Export 미리보기 · 배정 바닥 시트의 Result preview와 As-is 문단 탭이 같은 꼴) ---
+
+
+class PreviewRowOut(BaseModel):
+    cells: list[str]
+    meta: RowMeta | None  # Restructuring 자료 행 · 문단 시트 행만 — 화면만 읽는다
+    # 서식 있는 칸(Change summary) — 칸 자리(cells 0부터) → 조각. 그 칸의 cells 글은 조각 글을 이은 것과 같다. 화면은 같은 색으로 그린다.
+    # 바뀐 행만 싣는다 — 빈 값이면 응답에서 키째 뺀다(같음 · 미배정 행이 수천 줄이어도 응답이 부풀지 않게, 화면 타입은 선택 칸)
+    segments: dict[int, list[ChangeSegment]] = Field(default_factory=dict, exclude_if=lambda value: not value)
+    # 칸 안 들여쓰기 단계(문단 시트의 Text 칸 — SheetCell.indent) — 0이 아닌 칸만, 없으면 키째 뺀다
+    indents: dict[int, int] = Field(default_factory=dict, exclude_if=lambda value: not value)
+
+
+class PreviewSheetOut(BaseModel):
+    name: str
+    headers: list[str]
+    rows: list[PreviewRowOut]  # 머리 줄 없이 앞 MAX_PREVIEW_ROWS행(around_group이면 그 묶음 첫 행을 가운데로 한 창)
+    total: int  # 파일의 자료 행 수
+    widths: list[int]  # 열 비율(미리보기 폭)
+    bands: list[SheetBand]  # 머리 위 띠(Restructuring의 As-is · To-be) — 화면만
+    column_keys: list[str] | None
+
+
+def build_preview_sheet(sheet: Sheet, max_rows: int, around_group_id: int | None) -> PreviewSheetOut:
+    """시트 모델 → 미리보기 응답 — 머리 줄 하나 + 자료 max_rows행(around_group_id면 그 묶음의 첫 행을 가운데로 한 창)."""
+    header, body = sheet.rows[0], sheet.rows[1:]
+    if around_group_id is not None:
+        # 머리 줄 하나 + 자료 max_rows행 — 그 묶음의 첫 행을 가운데로(없으면 앞에서부터, 묶음이 meta에 없는 시트도 앞에서부터)
+        body = limit_window(sheet, head_rows=1, around_unit_id=None, max_rows=max_rows + 1, around_group_id=around_group_id).rows[1:]
+    return PreviewSheetOut(
+        name=sheet.name, headers=[cell.text for cell in header.cells],
+        rows=[
+            PreviewRowOut(
+                cells=[cell.text for cell in row.cells], meta=row.meta,
+                segments={index: cell.segments for index, cell in enumerate(row.cells) if cell.segments},
+                indents={index: cell.indent for index, cell in enumerate(row.cells) if cell.indent},
+            )
+            for row in body[:max_rows]
+        ],
+        total=len(sheet.rows) - 1, widths=list(sheet.fit_widths or sheet.widths), bands=sheet.bands, column_keys=sheet.column_keys,
+    )

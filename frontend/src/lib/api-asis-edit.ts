@@ -3,6 +3,7 @@
 
 import { apiFetch, apiFetchBlobWithName } from "./api";
 import type { AsisDocument, TableReadAs, TargetKind } from "./api-assign";
+import type { PreviewSheet } from "./api-export";
 
 export type AsisEditOp = "key_start" | "key_pin" | "reset" | "dismiss" | "lang" | "noise" | "split" | "join" | "read_as";
 export type LineLang = "ko" | "en" | "neutral";
@@ -91,6 +92,12 @@ export async function downloadParagraphExcel(bundleId: number, documentId: numbe
   const query = documentId === null ? "" : `?document_id=${documentId}`;
   const { blob, fileName } = await apiFetchBlobWithName(`/bundles/${bundleId}/asis/paragraph-excel${query}`);
   return { blob, fileName: fileName ?? fallbackName };
+}
+
+/** 배정 바닥 시트의 As-is 문단 탭 - 문서 하나의 문단 시트(Export 미리보기 꼴, 잡음 줄 없음). aroundGroup이면 그 묶음 둘레 창 */
+export function getParagraphSheet(bundleId: number, documentId: number, signal?: AbortSignal, aroundGroup?: number): Promise<PreviewSheet> {
+  const around = aroundGroup === undefined ? "" : `&around_group_id=${aroundGroup}`;
+  return apiFetch<PreviewSheet>(`/bundles/${bundleId}/asis/paragraph-sheet?document_id=${documentId}${around}`, { signal });
 }
 
 function buildFileForm(file: { bytes: ArrayBuffer; fileName: string }): FormData {

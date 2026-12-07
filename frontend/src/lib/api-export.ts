@@ -47,6 +47,8 @@ export interface PreviewRow {
   meta: PreviewRowMeta | null;
   /** 서식 있는 칸 - 칸 자리(cells 0부터, JSON 열쇠는 글) → 조각. 그 칸의 cells 글은 조각 글을 이은 것 */
   segments?: Record<string, ChangeSegment[]>;
+  /** 칸 안 들여쓰기 단계(문단 시트의 Text 칸) - 0이 아닌 칸만, 칸 자리는 JSON 열쇠라 글 */
+  indents?: Record<string, number>;
 }
 
 export interface PreviewBand {

@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.0.69(2026-12-06 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-07 — 바닥 시트 As-is 문단 탭 · 문단 Excel 숨긴 열
+
+- 시트 짓기는 파일과 같은 `build_paragraph_sheet` 하나(열 고르기 · 잡음 줄 빼기 인자, 행 meta에 묶음 · `find_shared_cols`), 응답 꼴은 Export와 같게 하려고 `PreviewSheetOut`/`build_preview_sheet`를 `sheet_model`로 옮김(들여쓰기 `indents` 더함). 탭은 글쇠 없이 시작, 그 탭의 Space는 Result preview로. 극단 자료(7,000줄) 확인은 폴리싱 때.
+
 ## 2026-12-07 — 시트 미리보기 같은 값 흐리기
 
 - 윗칸과 같은 칸 판정을 `sheet_model.find_shared_cols` 하나로 빼(결과 시트 규칙 그대로 — 빈 칸끼리도 같음으로 둠, 회귀 없음) 문단 시트(다음 스텝)가 함께 쓰게. 화면은 글 `#6B7076`(흰 종이 4.99:1 — #9AA0A6은 대비 감사 기준 4.5에 걸려 쓰지 않음) · 위 선 `#E8EAED`, 고른 행은 글 진하게.

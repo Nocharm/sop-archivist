@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.1.3 — 2026-12-07: Assign: the bottom sheet has an As-is paragraphs tab — the cursor's As-is document line by line as in the paragraph Excel (Group · Section No. · Text · Lang, indented, noise lines left out), the picked group strong; read only, no shortcut. The paragraph Excel now hides Line ID, Number note and Remark (values and the Line ID lock stay, import is unchanged) — 바닥 시트에 As-is 문단 탭 · 문단 Excel의 정보 열 숨김 (사용자 요청 · 결정 2026-12-07)
 - v2.1.2 — 2026-12-07: Export and the Result preview sheet: a cell equal to the one right above (same group) now fades into it — lighter text and an almost hidden top line, so repeated As-is cells read like one merged cell; the file keeps every value — 시트 미리보기에서 윗칸과 같은 값은 병합된 듯 흐리게 (사용자 요청 2026-12-07)
 - v2.1.1 — 2026-12-07: Assign: in a To-be SOP whose clauses are whole sentences used as headings (no text of their own, nor in their parent), pressing such a clause or its parent in the To-be Tree takes the Preview to its own heading instead of the top of the document or a line further down — the heading is looked for between the sections around it — 제 글 없는 조항 마디도 Preview가 그 제목으로 (사용자 결정 2026-12-07)
 - v2.1.0 — 2026-12-07: The Layout submenu of the user menu (rail or bar, light or dark) shows beside the menu again — the menu that holds it no longer scrolls inside itself, which clipped the submenu away — 사용자 메뉴의 배치 하위 메뉴가 다시 보임

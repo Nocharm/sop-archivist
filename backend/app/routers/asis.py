@@ -12,7 +12,8 @@ from app.sop.asis import load_bundle_asis
 from app.sop.asis_edit import AsisEditIn, AsisUndoIn, apply_edit, undo_edit
 from app.sop.constants import EDITOR_ROLE, OWNER_ROLE
 from app.sop.membership import BundleContext, require_bundle_role
-from app.sop.paragraph_excel import MAX_EXCEL_BYTES, create_paragraph_file, import_paragraph_file
+from app.sop.paragraph_excel import MAX_EXCEL_BYTES, create_paragraph_file, import_paragraph_file, load_paragraph_preview
+from app.sop.sheet_model import PreviewSheetOut
 
 router = APIRouter(prefix="/api/bundles", tags=["asis"])
 
@@ -71,6 +72,17 @@ async def get_paragraph_excel(
     await session.commit()
     # 파일 이름은 묶음 코드 · Paragraphs · 시각뿐이라 ASCII다(build_export_file_name)
     return Response(content=data, media_type=XLSX_TYPE, headers={"Content-Disposition": f'attachment; filename="{file_name}"'})
+
+
+@router.get("/{bundle_id}/asis/paragraph-sheet", response_model=PreviewSheetOut)
+async def get_paragraph_sheet(
+    document_id: DocumentIdQuery,
+    around_group_id: Annotated[int | None, Query(ge=1, le=2_147_483_647)] = None,
+    ctx: BundleContext = Depends(_require_member),
+    session: AsyncSession = Depends(get_session),
+) -> PreviewSheetOut:
+    """배정 바닥 시트 As-is 문단 탭 — 문서 하나의 문단 시트(Export 미리보기 꼴, 칸 Group · Section No. · Text · Lang, 잡음 줄 없음). 읽기만."""
+    return await load_paragraph_preview(session, ctx.bundle, document_id, around_group_id=around_group_id)
 
 
 @router.post("/{bundle_id}/asis/paragraph-excel/preview")

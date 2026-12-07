@@ -268,6 +268,36 @@ export async function run() {
     check("letting Space go after a hold closes it", (await sheet.count()) === 0);
   });
 
+  // As-is 문단 탭(사용자 요청 2026-12-07) - 커서 묶음이 든 문서의 문단 Excel 줄을 읽기만, 칸 넷 · 잡음 줄 없음 · 커서 묶음 진하게
+  await runStep("assign: the bottom sheet's As-is paragraphs tab shows the cursor document's lines without noise", {}, async ({ page, takeShot }) => {
+    await openAssign(page, enBundleId);
+    const sheet = page.locator('[data-testid="assign-sheet"]');
+    await page.keyboard.press("j");
+    const cursor = await cursorId(page);
+    const asisDocs = (await json(await callApi(page, "GET", `/bundles/${enBundleId}/asis`))).documents;
+    const doc = asisDocs.find((item) => item.groups.some((group) => group.id === cursor));
+    const served = await json(await callApi(page, "GET", `/bundles/${enBundleId}/asis/paragraph-sheet?document_id=${doc.id}`));
+    await page.keyboard.press("Space");
+    await wait(page, "assign-sheet");
+    await page.locator('[data-testid="assign-sheet-tab-paragraphs"]').click();
+    await page.locator('[data-testid="assign-sheet-paragraphs-sheet"] tbody tr').first().waitFor({ timeout: T });
+    check("the paragraphs tab keeps the sheet open on that tab", (await sheet.getAttribute("data-tab")) === "paragraphs" && (await sheet.getAttribute("data-state")) === "kept");
+    const headers = await page.locator('[data-testid="assign-sheet-paragraphs-headers"] th').allInnerTexts();
+    check("the tab shows Group, Section No., Text and Lang only", headers.join("|") === "Group|Section No.|Text|Lang", headers.join("|"));
+    check("the tab names the cursor's document", (await getText(page, "assign-sheet-scope")).includes(doc.doc_no || doc.title), await getText(page, "assign-sheet-scope"));
+    check("the rows are the server's paragraph lines, every one in a group (noise lines left out)", served.rows.length > 0 && served.rows.every((row) => row.meta !== null) && (await page.locator('[data-testid^="assign-sheet-paragraphs-row-"]').count()) === served.rows.length, String(served.rows.length));
+    const strongOf = (groupId) => served.rows.filter((row) => row.meta.group_id === groupId).length;
+    const strong = () => page.locator('[data-testid^="assign-sheet-paragraphs-row-"][data-cur]').count();
+    check("the cursor group's lines are strong", (await strong()) === strongOf(cursor) && strongOf(cursor) > 0, String(strongOf(cursor)));
+    await page.keyboard.press("j");
+    const next = await cursorId(page);
+    if (doc.groups.some((group) => group.id === next)) check("the strong lines follow J", (await strong()) === strongOf(next), `${cursor} → ${next}`);
+    await takeShot("assign-sheet-paragraphs.png");
+    await page.keyboard.press("Space");
+    check("Space on the paragraphs tab turns to the Result preview", (await sheet.getAttribute("data-tab")) === "result");
+    await page.keyboard.press("Escape");
+  });
+
   // Tree 줄(D3~D6 · D10): 읽기만 한다 - 한/영 연달아 문서의 7.2 아래 7.2.1, 두 번째 As-is 문서 앞의 띠
   await runStep("assign: tree rows indent, fold, open lines with the arrows, 2L / 1L", {}, async ({ page, takeShot }) => {
     await withAssignBundle(page, async ({ bundleId, asis, groups }) => {

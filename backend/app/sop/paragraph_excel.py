@@ -25,6 +25,7 @@ from typing import Any
 from openpyxl import load_workbook
 from openpyxl.packaging.custom import StringProperty
 from openpyxl.styles import Protection
+from openpyxl.utils import get_column_letter
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -50,7 +51,17 @@ from app.sop.ingest import MAX_COMPRESSION_RATIO, MAX_ZIP_ENTRIES
 from app.sop.membership import lock_bundle
 from app.sop.models import AsisGroup, AsisLine, Bundle, Document
 from app.sop.numbering import NUMBER_TYPED, NUMBERED_KINDS, LevelRow, build_row_levels, build_section_numbers, get_content_start
-from app.sop.sheet_model import Sheet, SheetCell, SheetRow, WorkbookModel
+from app.sop import sheet_model
+from app.sop.sheet_model import (
+    PreviewSheetOut,
+    RowMeta,
+    Sheet,
+    SheetCell,
+    SheetRow,
+    WorkbookModel,
+    build_preview_sheet,
+    find_shared_cols,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +69,11 @@ PARAGRAPH_HEADERS = ("Line ID", "Group", "Noise", "Section No.", "Text", "Lang",
 PARAGRAPH_WIDTHS = (9, 14, 7, 12, 90, 6, 18, 30)  # 글자 수 — 긴 글은 칸 안에서 접는다
 ID_COLUMN, GROUP_COLUMN, NOISE_COLUMN = 1, 2, 3  # 되받기가 읽는 칸(1부터) — 머리 글로 다시 찾고, 못 찾으면 이 자리
 _TEXT_COLUMN = PARAGRAPH_HEADERS.index("Text")
+# 사람이 쓰지 않는 칸(사용자 결정 2026-12-07) — Line ID는 되받기 열쇠(잠금), Number note · Remark는 서버가 적는 정보라 되받기가 읽지 않는다.
+# 파일에서는 숨긴 열(값은 그대로), 앱 안 미리보기에는 싣지 않는다
+HIDDEN_HEADERS = ("Line ID", "Number note", "Remark")
+PREVIEW_HEADERS = ("Group", "Section No.", "Text", "Lang")  # 배정 바닥 시트 As-is 문단 탭의 칸 — Noise도 가린다(잡음 줄은 줄째 뺀다)
+_SHARED_HEADERS = ("Group", "Section No.", "Lang")  # 윗행과 같으면 미리보기가 병합된 듯 흐리게 그리는 칸(sheet_model.find_shared_cols) — Text는 견주지 않는다
 NOISE_YES, NOISE_NO = "Y", "N"
 _NOISE_WORDS = {"y": True, "yes": True, "true": True, "1": True, "n": False, "no": False, "false": False, "0": False}
 EDIT_STAMP_PROP = "sopa.asis_edits"  # 파일 속성 이름 — 값은 {"<문서 id>": 그 문서의 마지막 손질 id(없으면 0)} JSON
@@ -96,6 +112,7 @@ class ParagraphLine:
     key_start: str | None = None
     key_pin: str | None = None
     edited: bool = False
+    group_id: int | None = None  # 지금 묶음(asis_groups.id) — 미리보기 행 meta에만 싣는다
 
 
 @dataclass(frozen=True)
@@ -144,9 +161,15 @@ def _make_row(texts: Sequence[str], *, head: bool = False, line_id: int | None =
     return SheetRow(kind="header" if head else "in_group", wrap=True, cells=cells, unit_id=line_id, deleted=struck)
 
 
-def build_paragraph_sheet(lines: Sequence[ParagraphLine], name: str = "Sheet") -> Sheet:
+def build_paragraph_sheet(
+    lines: Sequence[ParagraphLine], name: str = "Sheet", *, columns: Sequence[str] = PARAGRAPH_HEADERS, skip_noise: bool = False
+) -> Sheet:
     """문서 차례의 As-is 줄 → 문단 Excel 시트 모델(순수). 한 칸에 넘치는 글은 다음 줄 같은 열로 이어 쓴다 — 이어진 줄은 Line ID ·
-    Group · Noise 칸이 비어 되받기가 건너뛴다. 잡음 줄은 번호 칸이 없어 번호까지 글이고 섹션 번호를 이어받지 않는다(v1)."""
+    Group · Noise 칸이 비어 되받기가 건너뛴다. 잡음 줄은 번호 칸이 없어 번호까지 글이고 섹션 번호를 이어받지 않는다(v1).
+    파일은 여덟 열 그대로, 앱 안 미리보기는 columns(PREVIEW_HEADERS)만 고르고 잡음 줄을 뺀다(skip_noise) — 줄 차례 · 들여쓰기 ·
+    섹션 번호는 잡음 줄까지 센 파일과 같다. 행 meta(화면만)는 그 줄의 묶음과 윗행과 같은 칸(find_shared_cols, 시트 전체에서)."""
+    picked = [PARAGRAPH_HEADERS.index(header) for header in columns]
+    shared_columns = [at for at, column in enumerate(picked) if PARAGRAPH_HEADERS[column] in _SHARED_HEADERS]
     sections = build_section_numbers([
         _SectionEntry(lang=line.lang, number=None if line.is_noise else line.number) for line in lines
     ])
@@ -157,8 +180,11 @@ def build_paragraph_sheet(lines: Sequence[ParagraphLine], name: str = "Sheet") -
         )
         for line in lines
     ])
-    rows = [_make_row(PARAGRAPH_HEADERS, head=True)]
+    rows = [_pick_cells(_make_row(PARAGRAPH_HEADERS, head=True), picked)]
+    above: list[str] | None = None
     for line, section, level in zip(lines, sections, levels, strict=True):
+        if skip_noise and line.is_noise:
+            continue
         content = line.text if line.is_noise else line.text[get_content_start(line.text, line.number_hidden_len):]
         if line.kind == "figure":
             content = " ".join(part for part in (FIGURE_MARKER, content) if part)
@@ -174,14 +200,27 @@ def build_paragraph_sheet(lines: Sequence[ParagraphLine], name: str = "Sheet") -
         chunks = split_cell_text(content)
         for part, chunk in enumerate(chunks):
             head = texts if part == 0 else ["", "", "", texts[3], "", texts[5], "", ""]
-            rows.append(_make_row(
+            row = _pick_cells(_make_row(
                 [*head[:_TEXT_COLUMN], chunk, *head[_TEXT_COLUMN + 1:]], line_id=line.line_id, indent=level - 1,
                 struck=line.is_noise,
-            ))
+            ), picked)
+            shown = [cell.text for cell in row.cells]
+            if line.group_id is not None:
+                row = row.model_copy(update={"meta": RowMeta(
+                    group_id=line.group_id, mapping_id=None, shared_cols=find_shared_cols(shown, above, shared_columns),
+                )})
+            rows.append(row)
+            above = shown
     return Sheet(
-        name=name, widths=list(PARAGRAPH_WIDTHS), rows=rows, freeze="A2", filter_columns=len(PARAGRAPH_HEADERS),
+        name=name, widths=[PARAGRAPH_WIDTHS[column] for column in picked], rows=rows, freeze="A2", filter_columns=len(picked),
         image_png=None, image_row=None, total_rows=len(rows), truncated=False,
     )
+
+
+def _pick_cells(row: SheetRow, picked: Sequence[int]) -> SheetRow:
+    if len(picked) == len(row.cells):
+        return row
+    return row.model_copy(update={"cells": [row.cells[column] for column in picked]})
 
 
 def make_sheet_name(name: str, taken: set[str]) -> str:
@@ -207,6 +246,8 @@ def build_paragraph_file(sheets: Sequence[Sheet], stamp: Mapping[int, int]) -> b
                 cell.protection = unlocked
                 if cell.column == GROUP_COLUMN:
                     cell.number_format = "@"
+        for header in HIDDEN_HEADERS:  # 숨긴 열 — 값 · Line ID 잠금은 그대로, 되받기는 머리 글로 열을 찾는다
+            sheet.column_dimensions[get_column_letter(PARAGRAPH_HEADERS.index(header) + 1)].hidden = True
         sheet.protection.sheet = True
         # 잠근 시트에서도 거름 · 정렬 · 칸 서식은 열어 둔다(False = 막지 않음)
         sheet.protection.autoFilter = False
@@ -228,7 +269,7 @@ async def _load_paragraph_lines(session: AsyncSession, document_id: int) -> list
         select(
             AsisLine.id, AsisLine.kind, AsisLine.part, AsisLine.lang, AsisLine.text, AsisLine.number,
             AsisLine.number_hidden_len, AsisLine.number_source, AsisLine.is_noise, AsisLine.noise_kind, AsisLine.key_start,
-            AsisLine.key_pin, AsisLine.edited_from, AsisGroup.key,
+            AsisLine.key_pin, AsisLine.edited_from, AsisGroup.key, AsisLine.group_id,
         )
         .outerjoin(AsisGroup, AsisGroup.id == AsisLine.group_id)
         .where(AsisLine.document_id == document_id)
@@ -239,7 +280,7 @@ async def _load_paragraph_lines(session: AsyncSession, document_id: int) -> list
             line_id=row.id, kind=row.kind, lang=row.lang, text=row.text, number=row.number,
             number_hidden_len=row.number_hidden_len, number_source=row.number_source, is_noise=row.is_noise,
             noise_kind=row.noise_kind, group_key=row.key, key_start=row.key_start, key_pin=row.key_pin,
-            edited=bool(row.edited_from),
+            edited=bool(row.edited_from), group_id=row.group_id,
         )
         for row in rows if is_exported_line(row.kind, row.part)
     ]
@@ -276,6 +317,17 @@ async def create_paragraph_file(
     )
     logger.info("paragraph excel: bundle=%d documents=%d lines=%d bytes=%d", bundle.id, len(documents), n_lines, len(data))
     return file_name, data
+
+
+async def load_paragraph_preview(
+    session: AsyncSession, bundle: Bundle, document_id: int, *, around_group_id: int | None = None
+) -> PreviewSheetOut:
+    """배정 바닥 시트 As-is 문단 탭(사용자 요청 2026-12-07) — 문서 하나의 문단 시트를 Export 미리보기와 같은 꼴로. 시트 짓기는 파일과 같은
+    build_paragraph_sheet(칸은 PREVIEW_HEADERS, 잡음 줄 빼기), 앞 MAX_PREVIEW_ROWS행 또는 around_group_id 묶음 둘레의 창. 읽기만 — 기록 없음."""
+    document = await load_asis_document(session, bundle, document_id)
+    lines = await _load_paragraph_lines(session, document.id)
+    sheet = build_paragraph_sheet(lines, document.doc_no or document.title or f"Document {document.id}", columns=PREVIEW_HEADERS, skip_noise=True)
+    return build_preview_sheet(sheet, sheet_model.MAX_PREVIEW_ROWS, around_group_id)  # 부를 때 읽는다 - 시험이 상한을 줄여 창을 본다
 
 
 # --- 되받기 ---

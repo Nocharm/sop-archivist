@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
 from app.sop import ingest
-from app.sop.export import _build_preview_sheet
+from app.sop.sheet_model import build_preview_sheet
 from app.sop.export_rows import (
     BundleSnapshot,
     SnapDocument,
@@ -140,7 +140,7 @@ def test_many_runs_into_one_large_section_stay_small_and_fast() -> None:
     rows = build_restructuring_rows(shot)
     seconds = time.perf_counter() - started
     sizes = [len(row.cells[7].text) for row in rows]
-    preview_bytes = len(_build_preview_sheet(build_restructuring_sheet(rows), MAX_PREVIEW_ROWS, None).model_dump_json())
+    preview_bytes = len(build_preview_sheet(build_restructuring_sheet(rows), MAX_PREVIEW_ROWS, None).model_dump_json())
     print(  # noqa: T201 — 보고에 적을 숫자
         f"one section: rows={len(rows)} seconds={seconds:.3f} summary_chars={sum(sizes)} max_row_chars={max(sizes)} preview_bytes={preview_bytes}"
     )
