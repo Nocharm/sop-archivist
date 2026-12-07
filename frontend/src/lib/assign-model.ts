@@ -291,6 +291,31 @@ export function extendPick(pick: PickState, order: readonly number[], delta: num
 export interface ClickMods {
   shift: boolean;
   ctrl: boolean;
+  /** 몇 번째 누르기인가(event.detail - 두 번 누르기의 둘째는 2). 없으면 1 */
+  count?: number;
+}
+
+/** 묶음 안 줄 누르기가 할 일 - pick은 그 줄을 따로 고르고(clickLine), arm은 묶음을 고른 채 그 줄을 겨눈다 */
+export type LineClick = "pick" | "arm";
+
+/**
+ * 묶음 안 줄을 눌렀다(사용자 요청 2026-12-07) - 줄은 두 번 눌러야 따로 고른다: 첫 누르기는 묶음을 고르고 그 줄을 겨누고(arm), 겨눈 줄을 한 번 더 누르면 그 줄만(pick).
+ * 이미 고른 줄 · Shift · Ctrl은 바로 줄이다(줄을 고르는 중이다)
+ */
+export function readLineClick(armedLineId: number | null, lineId: number, isPicked: boolean, mods: ClickMods): LineClick {
+  if (mods.shift || mods.ctrl || isPicked || armedLineId === lineId) return "pick";
+  return "arm";
+}
+
+/** 줄을 겨눴다 - 그 묶음 하나만 고른다(이미 그렇다면 같은 값) */
+export function armLineGroup(pick: PickState, groupId: number): PickState {
+  const isSame = pick.cursor === groupId && pick.groups.length === 1 && pick.lines.length === 0;
+  return isSame ? pick : pickGroup(groupId);
+}
+
+/** 고른 묶음을 그냥 다시 눌렀다 - 줄 펼침을 여닫는다(사용자 요청 2026-12-07). 줄 고르기 · 여럿 고르기 중에는 아니다(그 누르기는 묶음 하나로 고른다) */
+export function isGroupReclick(pick: PickState, groupId: number, mods: ClickMods): boolean {
+  return !mods.shift && !mods.ctrl && pick.cursor === groupId && pick.groups.length === 1 && pick.lines.length === 0;
 }
 
 /** 묶음을 눌렀다 - 그냥이면 하나만, Shift면 닻부터 범위, Ctrl이면 낱개를 더하거나 뺀다 */

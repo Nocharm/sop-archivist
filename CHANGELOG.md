@@ -4,6 +4,14 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+## v2.2.0 — 2026-12-07
+
+- **범위**: v2.1.3 뒤 배정 화면 사용성 묶음 하나(사용자 요청 2026-12-07, `main`에서 바로 작업 — 사용자 결정). 화면만 바뀐다.
+- **배포 메모**: Alembic 리비전 · API · env · 의존성 · 베이스 이미지 변경 없음. 글쇠가 바뀐다 — Deleted `D` → `Del`, Preview 보기 `O` → `Shift+O`(`O`는 Preview 탭 ↔ 앞 탭), 새 `A` · `Esc`.
+- **검증과 한계**: vitest 1256 · lint · tsc · `npm run build` 경고 0, assign 스모크 ALL PASS 404(AI 꺼짐 SKIP 둘). `FULL=1` 전체 스모크 · 감사 넷 · 설명서 그림은 돌리지 않았다(배정 화면만 바뀜).
+
+- v2.2.0 — 2026-12-07: Assign: a line inside a group is picked with a second press (the first keeps the group and blinks its chip when the line follows the group's target), a double-click opens the As-is Preview only on a picked line; pressing the picked group or section again folds its lines; a row with nothing below is not opened but lifts with a shadow; moving to another group lets go of the To-be tree pick unless the Preview shows only the To-be; Deleted is `Del` (was `D`); `O` opens Preview and goes back to the tab before, `Shift+O` changes the view, `A` shows only the As-is; `Esc` clears the find text wherever the focus is; the As-is Preview head has a download button for the original file — 배정 화면 사용성 묶음 (사용자 요청 2026-12-07)
+
 ## v2.1.3 — 2026-12-07
 
 - **범위**: v2.0.69 뒤 — 사용자 메뉴 배치 하위 메뉴 되살림(v2.1.0), 제 글 없는 To-be 조항 마디의 Preview 자리(v2.1.1), 시트 미리보기 같은 값 흐리기(v2.1.2), 바닥 시트 As-is 문단 탭 · 문단 Excel 숨긴 열(v2.1.3). 배포 CI의 규모 시험 넷을 직렬 · CI 예산 2배로 돌리게 고침(시험만), 기반 스모크 "부여 없는 직원" 검사 고침(시험만). Change summary AI 제안(넘김 2026-12-07 3번)은 들어 있지 않다 — 설계 전에 멈춤. 줄마다의 기록은 아래 그대로다.

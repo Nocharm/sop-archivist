@@ -849,12 +849,12 @@ export async function run() {
       );
       await takeShot("assign-preview-split.png");
 
-      await page.keyboard.press("o");
-      check("O again shows only the As-is original", (await mode()) === "asis" && !(await page.locator('[data-testid="assign-preview-tobe"]').isVisible()));
-      await page.keyboard.press("o");
-      check("O again shows only the To-be pane", (await mode()) === "tobe" && !(await page.locator('[data-testid="assign-original-pane"]').isVisible()));
-      await page.keyboard.press("o");
-      check("O again goes back to As-is over To-be", (await mode()) === "split");
+      await page.keyboard.press("Shift+O");
+      check("Shift+O shows only the As-is original", (await mode()) === "asis" && !(await page.locator('[data-testid="assign-preview-tobe"]').isVisible()));
+      await page.keyboard.press("Shift+O");
+      check("Shift+O again shows only the To-be pane", (await mode()) === "tobe" && !(await page.locator('[data-testid="assign-original-pane"]').isVisible()));
+      await page.keyboard.press("Shift+O");
+      check("Shift+O again goes back to As-is over To-be", (await mode()) === "split");
 
       const handle = await getBox(page, "assign-preview-resize");
       const before = (await getBox(page, "assign-original-pane")).height;
@@ -938,10 +938,10 @@ export async function run() {
       );
       await takeShot("assign-preview-tobe-original.png");
 
-      await page.keyboard.press("o");
-      await page.keyboard.press("o");
+      await page.keyboard.press("Shift+O");
+      await page.keyboard.press("Shift+O");
       check(
-        "O to the To-be pane alone keeps the drawing and its paint",
+        "Shift+O to the To-be pane alone keeps the drawing and its paint",
         (await page.locator('[data-testid="assign-preview"]').getAttribute("data-mode")) === "tobe" && (await original.getAttribute("data-state")) === "ready" && Number(await original.getAttribute("data-picked")) >= 1 && (await page.locator('[data-testid="assign-preview-tobe-original-loading"]').count()) === 0,
       );
     } finally {
@@ -1150,8 +1150,9 @@ export async function run() {
       await waitChip(page, groups["7.1"].id, "unassigned");
       check("Ctrl+Z puts it back to Unassigned", (await count(page, "assigned")) === 0 && (await readMappings(page, bundleId)).rows.length === 0);
 
-      // 또 보내기(1:다, N9-AC5) - 단추로 보내면 그 자리에 머문다
+      // 또 보내기(1:다, N9-AC5) - 단추로 보내면 그 자리에 머문다. 다른 묶음으로 옮겼다 오면 나무에서 고른 섹션이 풀려 있어 다시 고른다(사용자 요청 2026-12-07)
       await clickGroup(page, groups["7.1"].id);
+      await clickNode(page, nodes["ch1/1.1"]);
       await page.locator('[data-testid="assign-do-assign"]').click();
       await waitChip(page, groups["7.1"].id, "node");
       check("sending with the button stays on the group", (await cursorId(page)) === groups["7.1"].id);
@@ -1188,7 +1189,7 @@ export async function run() {
       for (let step = 0; step < 4; step += 1) await page.keyboard.press("Shift+J");
       check("Shift+J picked five groups", (await page.locator('[data-testid^="assign-group-"][data-selected]').count()) === 5 && (await getText(page, "assign-panel-count")).trim() === "Groups picked: 5", await getText(page, "assign-panel-count"));
       const before = (await readMappings(page, bundleId)).revision;
-      await page.keyboard.press("d");
+      await page.keyboard.press("Delete");
       for (const id of five) await waitChip(page, id, "deleted");
       check("five groups went in one save", (await readMappings(page, bundleId)).revision === before + 1, String((await readMappings(page, bundleId)).revision - before));
       await takeShot("assign-deleted.png");
@@ -1263,11 +1264,15 @@ export async function run() {
       await clickNode(page, nodes["ch1/1.2"]);
       await page.locator('[data-testid="assign-do-assign"]').click();
       await waitChip(page, group.id, "node");
+      // 고른 묶음을 다시 누르면 저절로 연 줄이 접힌다(사용자 요청 2026-12-07) - 접히기를 기다려 →로 남겨 편다
       await clickGroup(page, group.id);
+      await readUntil(() => page.locator(`[data-testid="assign-group-${group.id}-lines"]`).count(), (n) => n === 0);
       // 줄 펼치기는 → (Space는 바닥 시트의 글쇠가 됐다 - 사용자 결정 2026-12-05 D23)
       await page.keyboard.press("ArrowRight");
       await wait(page, `assign-group-${group.id}-lines`);
       check("the lines inherit the group's target", (await page.locator(`[data-testid="assign-line-${lines[0].id}-chip"]`).getAttribute("data-inherited")) === "group");
+      await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).click();
+      check("the first press on a line keeps its group picked", (await getText(page, "assign-panel-count")).trim() !== "Lines picked: 1");
       await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).click();
       check("the panel counts the picked line", (await getText(page, "assign-panel-count")).trim() === "Lines picked: 1", await getText(page, "assign-panel-count"));
       await clickNode(page, nodes["ch3"]);
@@ -1804,10 +1809,13 @@ export async function run() {
       await clickNode(page, nodeA);
       await page.locator('[data-testid="assign-do-assign"]').click();
       await waitChip(page, group.id, "node");
+      // 고른 묶음을 다시 누르면 저절로 연 줄이 접힌다(사용자 요청 2026-12-07) - 접히기를 기다려 →로 남겨 편다
       await clickGroup(page, group.id);
+      await readUntil(() => page.locator(`[data-testid="assign-group-${group.id}-lines"]`).count(), (n) => n === 0);
       await page.keyboard.press("ArrowRight");
       await wait(page, `assign-group-${group.id}-lines`);
       await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).click();
+      await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).click(); // 줄은 두 번 눌러야 따로 고른다(사용자 요청 2026-12-07)
       await clickNode(page, nodeB);
       await page.keyboard.press("Enter");
       await waitChip(page, group.id, "split");
@@ -1825,6 +1833,7 @@ export async function run() {
 
       // 줄 하나를 고르면 묶음 줄은 조상 톤(진한 선택은 그 줄), 묶음을 고르면 다시 커서 톤
       await page.locator(`[data-testid="assign-line-${lines[0].id}"]`).click();
+      await page.locator(`[data-testid="assign-line-${lines[0].id}"]`).click(); // 줄은 두 번 눌러야 따로 고른다(사용자 요청 2026-12-07)
       await page.locator(`[data-testid="assign-group-${group.id}"][data-ancestor-of-selected]`).waitFor({ timeout: T });
       check("a picked line puts its group row in the lower tone and keeps the strong pick itself", (await page.locator(`[data-testid="assign-line-${lines[0].id}"]`).getAttribute("data-selected")) === "");
       await clickGroup(page, group.id);
@@ -2308,6 +2317,7 @@ export async function run() {
 
       await page.locator(`[data-testid="assign-group-${groups["4.1"].id}-toggle"]`).click();
       await page.locator(`[data-testid="assign-line-${bullets[2]}"]`).click();
+      await page.locator(`[data-testid="assign-line-${bullets[2]}"]`).click(); // 줄은 두 번 눌러야 따로 고른다(사용자 요청 2026-12-07)
       await page.locator(`[data-testid="assign-line-${bullets[4]}"]`).click({ modifiers: ["Shift"] });
       check("Shift+click picks the three lines", (await page.locator(".asg-line[data-selected]").count()) === 3);
       await page.locator(`[data-testid="assign-line-${bullets[3]}"]`).click({ button: "right" });

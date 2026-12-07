@@ -40,8 +40,12 @@ export interface AssignPreview {
   /** 떠 있는 창의 자리 · 크기 - 창 안으로 맞춘 값 */
   float: FloatRect;
   openTab: (tab: RightTab) => void;
-  /** O - 보이면 보기를 바꾸고(위아래 → As-is만 → To-be만), 아니면 Preview 탭을 연다(접힌 칸은 편다) */
+  /** O - 오른쪽 칸의 Preview 탭을 보는 중이면 앞 탭(Send · Batch)으로, 아니면 Preview 탭을 연다(접힌 칸은 편다). 떠 있거나 옆 칸이면 이미 보여 그대로 */
   pressPreviewKey: () => void;
+  /** Shift+O - 보이면 보기를 바꾸고(위아래 → As-is만 → To-be만), 아니면 Preview 탭을 연다 */
+  pressPreviewModeKey: () => void;
+  /** A - As-is만 크게, 이미 As-is만 보는 중이면 위아래로 */
+  pressPreviewAsisKey: () => void;
   /** Tree 줄 두 번 누르기 - 그 문서만 크게(D30) */
   showOnly: (side: "asis" | "tobe") => void;
   /** Preview가 지금 화면에 보인다(탭이면 펼친 칸의 Preview 탭, 떠 있거나 옆 칸이면 늘) */
@@ -70,7 +74,9 @@ function measureFloatStart(view: { w: number; h: number }): FloatRect {
 }
 
 export function useAssignPreview(): AssignPreview {
-  const [rawTab, setTab] = useState<RightTab>("send");
+  const [rawTab, setRawTab] = useState<RightTab>("send");
+  // Preview 탭을 열기 전의 탭 - O를 다시 누르면 돌아간다(사용자 요청 2026-12-07)
+  const [backTab, setBackTab] = useState<RightTab>("send");
   const [mode, setMode] = useState<PreviewMode>("split");
   const [isMounted, setMounted] = useState(false);
   const layout = usePreviewLayout();
@@ -79,6 +85,12 @@ export function useAssignPreview(): AssignPreview {
   const dock = readShownDock(layout.dock, view.w);
   const tab = readShownTab(rawTab, dock);
   const isShown = isPreviewShown(dock, tab, isFolded);
+
+  /** 탭을 바꾼다 - Preview로 들어갈 때 보이던 탭을 기억한다 */
+  function setTab(next: RightTab) {
+    if (next === "preview" && tab !== "preview") setBackTab(tab);
+    setRawTab(next);
+  }
   // 렌더 중 상태 맞추기 - 처음 보이는 그림에서 붙인다
   if (isShown && !isMounted) setMounted(true);
 
@@ -99,10 +111,29 @@ export function useAssignPreview(): AssignPreview {
     float: clampFloatRect(layout.float ?? placeFloatStart({ left: 0, top: 0, width: 0, height: 0 }, 0, view), view),
     openTab,
     pressPreviewKey() {
+      if (dock === "tab" && isShown) {
+        setTab(backTab);
+        return;
+      }
+      if (isShown) return;
+      openTab("preview");
+      unfoldRight();
+    },
+    pressPreviewModeKey() {
       if (isShown) {
         setMode(cyclePreviewMode);
         return;
       }
+      openTab("preview");
+      unfoldRight();
+    },
+    pressPreviewAsisKey() {
+      if (isShown && mode === "asis") {
+        setMode("split");
+        return;
+      }
+      setMode("asis");
+      if (isShown) return;
       openTab("preview");
       unfoldRight();
     },

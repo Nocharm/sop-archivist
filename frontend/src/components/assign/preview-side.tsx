@@ -16,7 +16,7 @@ export function PreviewSide({ modes, tools, children }: { modes: ReactNode; tool
         <span className="asg-rtab" data-on="">
           <FileText size={16} strokeWidth={1.5} aria-hidden />
           <span>{t("assign.tab.preview")}</span>
-          <kbd>{formatAssignKey("tab_preview")}</kbd>
+          <kbd>{formatAssignKey("preview_mode")}</kbd>
         </span>
         <span className="flex-1" />
         {modes}

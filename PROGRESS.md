@@ -3,7 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.0.69(2026-12-06 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
-## 2026-12-07 — 배포 CI의 규모 시험 넷
+## 2026-12-07 — 배정 화면 사용성 묶음(v2.2.0, main에서 바로)
+
+- 사용자 요청 일곱(To-be 고름 풀기 · O/Shift+O · 줄 두 번 누르기와 깜빡임 · Esc 찾기 비우기 · Del · As-is 판 받기와 A · 다시 누르기 접기와 그림자). 답: As-is "미리보기"는 Preview의 As-is 판, 줄은 차례로 두 번(골라 둔 줄의 두 번 누르기만 Preview), 그림자는 두 Tree 다.
+- To-be 고름은 고른 때의 묶음이 고름 밖으로 갈 때만 푼다 — 전의 결정 "Shift+J로 넓혀도 고른 섹션으로 Enter"를 지키려고(같은 묶음의 줄을 골라도 남는다). 펼칠 것 없음은 서버 머리 글과 같은 줄(보이는 첫 글 줄) 말고 줄 · 표 머리 줄이 없을 때(`lines-open.hasGroupLinesBelow`), To-be는 `n_lines` 0. 깜빡임은 누르기 처리 안의 Web Animations라 이펙트 예산 그대로.
 
 - 공유 러너에서 `-n auto` 부하와 느린 CPU로 규모 시험 넷(asis · exact_match · recommend · unchanged)이 벽시계 예산을 넘었다. CI만 slow를 직렬로 · 예산 2배(`PERF_BUDGET_SCALE`), 로컬은 제품 예산 그대로(직렬 8개 통과 확인). 사용자 요청(12-07)으로 예산을 CI에서만 넓힘.
 

@@ -12,6 +12,7 @@ import { HoverEdge } from "@/components/assign/hover-edge";
 import { PreviewPaneHead } from "@/components/assign/preview-pane-head";
 import { OriginalView } from "@/components/original/original-view";
 import { EmptyState } from "@/components/ui/empty-state";
+import { downloadDocumentFile } from "@/lib/download-document";
 import { useI18n } from "@/lib/i18n";
 import { readLineNumbers } from "@/lib/original-numbering-model";
 import { findPlaceId, listLinePlaces } from "@/lib/original-place-model";
@@ -51,6 +52,7 @@ export function OriginalPane({ subject, point, repeating, isSingle, onToggle, li
         point={document === null || point === "" ? null : point}
         isSingle={isSingle}
         onToggle={onToggle}
+        onDownload={document === null ? undefined : () => void downloadDocumentFile(document.id, t)}
         testId="assign-original-pane"
       />
       {subject === null || document === null ? (

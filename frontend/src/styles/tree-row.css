@@ -39,6 +39,10 @@
   .tree-row[data-cursor] { background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px var(--accent-line); }
   .tree-row[data-cursor] .tree-no { color: var(--accent); }
   .tree-row[data-picked] { background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--accent); }
+  /* 펼칠 내용이 없는 줄(data-leaf)은 고르면 아코디언 대신 살짝 떠 보인다(사용자 요청 2026-12-07) - 그림자가 이웃 줄 위로 오게 쌓는다 */
+  .tree-row:is([data-cursor], [data-picked])[data-leaf] { position: relative; z-index: 1; }
+  .tree-row[data-cursor][data-leaf] { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px var(--accent-line), var(--shadow-1); }
+  .tree-row[data-picked][data-leaf] { box-shadow: inset 3px 0 0 var(--accent), var(--shadow-1); }
   /* 호버 연결(D24, 시안 3-8 .lk) - 다른 판에서 짚은 곳과 이어진 줄: 커서와 다른 점선 테 + 아주 옅은 칠(바탕 · 커서 칠 위에 얹는다) */
   :is(.tree-row, .tree-doc, .tree-skip)[data-linked] { outline: 1px dashed var(--accent); outline-offset: -2px; background-image: linear-gradient(var(--link-tint), var(--link-tint)); }
   /* Deleted · N/A - 글을 흐리게, Deleted는 취소선까지(D7) */

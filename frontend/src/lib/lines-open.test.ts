@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { AUTO_OPEN_LINES, NO_LINES_OPEN, closeLinesByPerson, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, planShownLines, readLineLimit, settleClosing } from "./lines-open";
+import { AUTO_OPEN_LINES, NO_LINES_OPEN, closeLinesByPerson, hasGroupLinesBelow, hasNodeLinesBelow, isLinesOpen, listOpenLines, openLinesByPerson, pickAutoOpen, planShownLines, readLineLimit, settleClosing } from "./lines-open";
 
 describe("pickAutoOpen", () => {
   it("opens the picked row's content by itself", () => {
@@ -33,6 +33,29 @@ describe("pickAutoOpen", () => {
 
     expect(pickAutoOpen(auto, 3)).toBe(auto);
     expect(pickAutoOpen(opened, 3)).toBe(opened);
+  });
+
+  it("does not open a row with nothing below - it only closes the row opened before", () => {
+    const next = pickAutoOpen(pickAutoOpen(NO_LINES_OPEN, 3), 5, false);
+
+    expect(next.auto).toBe(null);
+    expect(next.closing).toBe(3);
+    expect(isLinesOpen(settleClosing(next, 3), 5)).toBe(false);
+  });
+
+  it("knows when a row has nothing to open - a group of its heading line alone, a section without text", () => {
+    const line = (id: number, hidden?: true) => ({ id, kind: "sentence" as const, lang: "en" as const, text: "x", number: null, icon_tokens: [], block_seq: id, xml_path: "", hidden });
+
+    expect(hasGroupLinesBelow({ lines: [line(1)] }, [])).toBe(false);
+    expect(hasGroupLinesBelow({ lines: [line(1), line(2, true)] }, [])).toBe(false);
+    expect(hasGroupLinesBelow({ lines: [line(1), line(2)] }, [])).toBe(true);
+    expect(hasGroupLinesBelow({ lines: [line(1), { ...line(2), kind: "figure", text: "" }] }, [])).toBe(true); // 그림 줄은 제목이 아니다
+    expect(hasGroupLinesBelow({ lines: [{ ...line(1), kind: "figure", text: "" }] }, [])).toBe(true);
+    // 표 칸 줄 하나뿐이어도 펼치면 표 머리 줄이 선다 - 제목 줄로 읽는 표는 아니다
+    expect(hasGroupLinesBelow({ lines: [{ ...line(1), kind: "cell", table_index: 0 }] }, [{ index: 0, read_as: "paragraphs" }])).toBe(true);
+    expect(hasGroupLinesBelow({ lines: [{ ...line(1), kind: "cell", table_index: 0 }] }, [{ index: 0, read_as: "heading" }])).toBe(false);
+    expect(hasNodeLinesBelow({ n_lines: 0 })).toBe(false);
+    expect(hasNodeLinesBelow({ n_lines: 2 })).toBe(true);
   });
 
   it("closes the auto row when the person's row is picked", () => {
