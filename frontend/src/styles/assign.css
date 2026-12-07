@@ -197,6 +197,15 @@
   .asg-line[data-selected] { background: var(--accent-tint); }
   .asg-line[data-selected] { box-shadow: inset 3px 0 0 var(--accent); }
   .asg-line[data-dim] { cursor: default; color: var(--ink-3); }
+  /* 겨눈 줄(사용자 요청 2026-12-07) - 첫 누르기는 묶음을 고르고 그 줄을 겨눈다: 누른 줄과 잡힌 묶음 줄이 함께 한 번 부드럽게 반짝이고(data-flash, assign-board flashArmedLine),
+     겨눈 줄은 점선 테와 "한 번 더 누르면 이 줄만" 글로 남는다 - 아래를 눌렀는데 위가 잡혀 누르기가 틀린 것처럼 보이지 않게 */
+  .asg-line[data-armed] { outline: 1px dashed var(--accent-line); outline-offset: -1px; }
+  .asg-line-armed { margin-left: 8px; font-size: var(--fs-micro); color: var(--accent); white-space: nowrap; animation: asg-in var(--dur-base) var(--ease-enter) both; }
+  :is(.asg-line, .tree-row)[data-flash] { animation: asg-flash 640ms var(--ease-move) both; }
+  @keyframes asg-flash { 30% { background-color: color-mix(in oklab, var(--accent) 22%, var(--surface)); } }
+  @media (prefers-reduced-motion: reduce) {
+    :is(.asg-line, .tree-row)[data-flash], .asg-line-armed { animation: none; }
+  }
   .asg-line[data-dim]:hover { background: none; }
   .asg-line-text { min-width: 0; overflow-wrap: anywhere; }
   /* 찾는 동안 펼친 묶음의 걸리지 않은 내용 줄 - 거름 보기 톤(흐리게), 고르거나 올리면 원래대로. 걸린 줄은 글이 칠해진다(.tree-mark) */

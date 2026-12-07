@@ -4,6 +4,14 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+## v2.2.2 — 2026-12-07
+
+- **범위**: 묶음 안 줄 첫 누르기가 화면이 멈춘 것처럼 보이던 것(사용자 2026-12-07 — 아래를 눌렀는데 위가 잡혀 클릭 오류로 보임). `main`에서 바로.
+- **배포 메모**: Alembic · API · env · 의존성 변경 없음. v2.2.0 · v2.2.1을 운영에 올리지 않았으면 이 번호로 바로 올린다.
+- **검증과 한계**: vitest · lint · tsc · `npm run build` 경고 0, assign 스모크(아래 줄).
+
+- v2.2.2 — 2026-12-07: Assign: the first press on a line inside a group now shows itself — the pressed line and the group row above flash once together, and the line keeps a dashed outline with "Click again to pick only this line" until the second press (replaces v2.2.0's chip blink, which showed only for inherited lines) — 줄 첫 누르기에 누른 줄 · 위 묶음 줄 함께 반짝임, 겨눈 줄 점선 테와 "한 번 더 누르면 이 줄만"
+
 ## v2.2.1 — 2026-12-07
 
 - **범위**: v2.2.0의 "As-is 문단 미리보기" 고침 — 바닥 시트의 As-is 문단 탭이었다(사용자 답 2026-12-07). `main`에서 바로.

@@ -596,9 +596,16 @@ describe("AssignBoard", () => {
       revision: body.revision + 1, changed: true, rows_changed: [], rows_deleted: [], documents: [],
       groups: [{ id: 101, document_id: 1, state: "split", targets: [], line_targets: { 1010: [], 1011: [{ kind: "node", node_id: 4, via: "line", mapping_id: 9 }] } }],
     }));
-    // 줄은 두 번 눌러야 따로 고른다(사용자 요청 2026-12-07) - 첫 누르기는 묶음 그대로
+    // 줄은 두 번 눌러야 따로 고른다(사용자 요청 2026-12-07) - 첫 누르기는 묶음 그대로, 누른 줄과 묶음 줄이 반짝이고 겨눈 줄에 "한 번 더" 글
     await click("assign-line-1011");
+    expect(find("assign-line-1011")?.dataset.flash).toBe("");
+    expect(find("assign-group-101")?.dataset.flash).toBe("");
+    expect(find("assign-line-1011")?.dataset.armed).toBe("");
+    expect(find("assign-line-1011-armed")?.textContent).toBe("Click again to pick only this line");
+    expect(find("assign-line-1011")?.dataset.selected).toBeUndefined();
     await click("assign-line-1011");
+    expect(find("assign-line-1011")?.dataset.selected).toBe("");
+    expect(find("assign-line-1011-armed")).toBeNull();
     await click("assign-node-4");
 
     await press("Enter", "Enter");
