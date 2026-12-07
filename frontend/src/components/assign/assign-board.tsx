@@ -263,6 +263,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const [pickedFor, setPickedFor] = useState<number | null>(null);
   // To-be 마디를 누른 때의 As-is 고름 - 고름이 그대로인 동안 → · ←는 그 마디의 글을 여닫는다(아래 마디가 있는 Chapter도). 묶음을 고르거나 옮기면 다시 커서 묶음의 줄
   const [nodeKeysPick, setNodeKeysPick] = useState<PickState | null>(null);
+  // 겨눈 줄(사용자 요청 2026-12-07) - 첫 누르기로 묶음을 고른 채 겨눈 묶음 안 줄, 한 번 더 누르면 그 줄만 고른다. 고름이 그 묶음 하나에서 벗어나면 푼다(아래 그리는 중 맞추기)
+  const [armed, setArmed] = useState<{ groupId: number; lineId: number } | null>(null);
   // 마지막으로 본 As-is 고름(subjectKey) - 바뀌면 나무에서 고른 To-be 섹션을 푼다(아래 그리는 중 맞추기)
   const [seenSubject, setSeenSubject] = useState<string | null>(null);
   // 사람이 가리킨 추천 카드(D20 - 첫 누르기 가리킴, 같은 것 두 번째 보내기). 그때 고른 대상에 매인다 - 고름이 바뀌거나, 보내거나, 나무에서 섹션을 누르면 풀린다
@@ -416,6 +418,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const pickedForSubject = isPickedForSubject(pick, pickedFor);
   // 추천 가리킴(lib/suggest-model.ts) - 고른 대상(묶음 · 줄들)이 바뀌면 지난 가리킴을 버린다(그리는 중에 맞춘다 - K로 돌아와도 남지 않는다)
   const subjectKey = readSubjectKey(sources);
+  if (armed !== null && (pick.cursor !== armed.groupId || pick.groups.length !== 1 || pick.lines.length > 0)) setArmed(null);
   if (pointer !== null && pointer.subject !== subjectKey) setPointer(null);
   // As-is를 다른 묶음으로 고르면 나무에서 고른 To-be 섹션을 푼다(사용자 요청 2026-12-07). 고른 때의 묶음이 고름 안에 남으면(Shift+J로 넓힘 · 그 묶음의 줄) 그대로 - Enter가 그 섹션으로 보낸다.
   // Preview가 To-be만 보는 중이면 남긴다(To-be 원본을 보며 As-is를 고르는 중이다). 고름이 바뀐 그림에서만 본다 - 보기를 바꾼다고 풀리지 않게
@@ -557,9 +560,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const hover = useHoverLinks({ root: board, groups: view.groups, entries, nodeIndex, tobeShown, onPaperPick: moveTo });
 
   // 행(memo)에 내려가는 처리기는 늘 같은 함수다 - 커서를 옮길 때 바뀐 행만 다시 그린다
-  // 줄 누르기의 기억(사용자 요청 2026-12-07) - 그리지 않는 값이라 ref다. 겨눈 줄(한 번 더 누르면 그 줄만 고른다), 두 번 누르기의 첫 누르기 때 그 줄이 이미 골라져 있었는가,
+  // 줄 누르기의 기억(사용자 요청 2026-12-07) - 그리지 않는 값이라 ref다. 두 번 누르기의 첫 누르기 때 그 줄이 이미 골라져 있었는가,
   // 고른 묶음 · 섹션을 다시 눌러 여닫은 것(두 번 누르기로 Preview를 열면 첫 누르기의 여닫기를 되돌린다)
-  const armedLine = useRef<number | null>(null);
   const lineWasPicked = useRef(false);
   const reclickFold = useRef<{ kind: "group" | "node"; id: number; wasOpen: boolean } | null>(null);
 
@@ -571,17 +573,31 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     setLinesOpen(kind, id, !wasOpen);
   }
 
-  /** 물려받은 배정이 있는 줄을 처음 누르면 그 배정을 가진 묶음의 칩이 한 번 깜빡인다 - 누르기 처리 안의 Web Animations 한 번이라 이펙트 · 타이머가 없다 */
-  function blinkGroupChips(groupId: number) {
-    const chips = document.querySelector(`[data-testid="assign-group-${groupId}"] .asg-chips`);
-    if (!(chips instanceof HTMLElement) || typeof chips.animate !== "function") return;
-    chips.animate([{ opacity: 1 }, { opacity: 0.2 }, { opacity: 1 }], { duration: 520, easing: "ease-in-out" });
+  /**
+   * 줄을 겨눴다 - 누른 줄이 한 번 부드럽게 반짝이고 이어 잡힌 묶음 줄이 반짝인다(사용자 요청 2026-12-07 - 아래를 눌렀는데 위가 잡혀 누르기가 틀린 것처럼 보였다).
+   * CSS 애니메이션(data-flash, styles/assign.css)을 누르기 처리 안에서 다시 걸고 끝나면 뗀다 - 이펙트 · 타이머가 없다
+   */
+  function flashArmedLine(groupId: number, lineId: number) {
+    for (const selector of [`[data-testid="assign-line-${lineId}"]`, `[data-testid="assign-group-${groupId}"]`]) {
+      const element = document.querySelector<HTMLElement>(selector);
+      if (element === null) continue;
+      element.removeAttribute("data-flash");
+      void element.offsetWidth; // 다시 걸기 - 지운 뒤 한 번 재야 같은 애니메이션이 처음부터 돈다
+      element.setAttribute("data-flash", "");
+      // 안쪽 글("한 번 더" 안내)의 animationend도 거품으로 올라온다 - 이 줄 자신의 반짝임이 끝날 때만 뗀다
+      const handleEnd = (event: AnimationEvent) => {
+        if (event.target !== element) return;
+        element.removeAttribute("data-flash");
+        element.removeEventListener("animationend", handleEnd);
+      };
+      element.addEventListener("animationend", handleEnd);
+    }
   }
 
   const handleGroupClick = useLatestCallback((groupId: number, mods: ClickMods) => {
     advanceMotion.cancel();
     setRepeating(false);
-    armedLine.current = null;
+    setArmed(null);
     // 고른 묶음 하나를 그냥 다시 누르면 줄 펼침을 여닫는다(사용자 요청 2026-12-07)
     if (isGroupReclick(pick, groupId, mods)) {
       // → · ←도 다시 이 묶음의 것 - 마지막으로 누른 Tree가 As-is다
@@ -597,7 +613,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     }
     setPick((prev) => clickGroup(prev, order, groupId, mods));
   });
-  // 묶음 안 줄 - 두 번 눌러야 그 줄만 따로 고른다(lib/assign-model readLineClick): 첫 누르기는 묶음을 고르고, 물려받은 배정이 있으면 묶음 칩이 깜빡인다
+  // 묶음 안 줄 - 두 번 눌러야 그 줄만 따로 고른다(lib/assign-model readLineClick): 첫 누르기는 묶음을 고르고 그 줄을 겨눈다(반짝임 · 겨눈 줄 표시)
   const handleLineClick = useLatestCallback((groupId: number, lineId: number, mods: ClickMods, how: LineClickHow) => {
     const entry = entryById.get(groupId);
     const lineOrder = entry === undefined ? [] : listPickableLines(entry.group);
@@ -606,18 +622,18 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     reclickFold.current = null;
     const isPicked = pick.lines.includes(lineId);
     if (isFirstPress(mods.count)) lineWasPicked.current = isPicked;
-    if (how.isDirect || readLineClick(armedLine.current, lineId, isPicked, mods) === "pick") {
-      armedLine.current = null;
+    if (how.isDirect || readLineClick(armed?.lineId ?? null, lineId, isPicked, mods) === "pick") {
+      setArmed(null);
       setPick((prev) => clickLine(prev, groupId, lineOrder, lineId, mods));
       return;
     }
-    armedLine.current = lineId;
+    setArmed({ groupId, lineId });
     if (pick.cursor !== groupId) {
       unfoldUnderGroup(groupId, true);
       autoOpenLines("group", groupId, true);
     }
     setPick((prev) => armLineGroup(prev, groupId));
-    if (how.isInherited) blinkGroupChips(groupId);
+    flashArmedLine(groupId, lineId);
   });
   const handleToggleGroup = useLatestCallback((groupId: number) => setLinesOpen("group", groupId, !openGroups.has(groupId)));
   const handleToggleNode = useLatestCallback((nodeId: number) => setLinesOpen("node", nodeId, !openNodes.has(nodeId)));
@@ -1117,6 +1133,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               canWrite={canWrite}
               hasNode={pickedNodeId !== null}
               onGroupClick={handleGroupClick}
+              armedLineId={armed?.lineId ?? null}
               onLineClick={handleLineClick}
               onOpenPreview={handleOpenAsisPreview}
               onJump={handleJump}

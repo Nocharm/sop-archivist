@@ -92,6 +92,8 @@ interface AsisTreeProps {
   canWrite: boolean;
   /** 오른쪽 나무에서 고른 섹션이 있다 */
   hasNode: boolean;
+  /** 겨눈 줄 - 첫 누르기로 묶음을 고른 채, 한 번 더 누르면 그 줄만 고른다(점선 테로 보인다) */
+  armedLineId: number | null;
   onGroupClick: (groupId: number, mods: ClickMods) => void;
   onLineClick: LineClickHandler;
   /** 묶음 줄 · 줄을 두 번 눌렀다 - Preview 탭을 연다(첫 누르기가 이미 골랐다) */
@@ -132,9 +134,8 @@ function readMods(event: MouseEvent): ClickMods {
   return { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey, count: event.detail };
 }
 
-/** 묶음 안 줄 누르기의 덧붙인 사정 - 물려받은 배정이 있는 줄인가(첫 누르기에 묶음 칩이 번쩍), 바로 줄을 고를 누르기인가(오른쪽 클릭 메뉴) */
+/** 묶음 안 줄 누르기의 덧붙인 사정 - 바로 줄을 고를 누르기인가(오른쪽 클릭 메뉴는 겨누지 않고 바로 고른다) */
 export interface LineClickHow {
-  isInherited: boolean;
   isDirect: boolean;
 }
 
@@ -257,6 +258,7 @@ export function AsisTree(props: AsisTreeProps) {
               lineLimit={readLineLimit(props.fullGroups, item.entry.group.id)}
               onShowAllLines={props.onShowAllLines}
               pickedLines={pick.cursor === item.entry.group.id ? pick.lines : NO_LINES}
+              armedLineId={pick.cursor === item.entry.group.id ? props.armedLineId : null}
               canWrite={canWrite}
               canEdit={canWrite && props.renderEditItems !== undefined}
               t={t}
@@ -426,6 +428,7 @@ interface GroupRowProps {
   lineLimit: number | null;
   onShowAllLines: (groupId: number) => void;
   pickedLines: readonly number[];
+  armedLineId: number | null;
   canWrite: boolean;
   /** As-is 손질 도구를 쓸 수 있다 - 표 머리 줄 · 숨은 줄의 메뉴 단추를 보인다 */
   canEdit: boolean;
@@ -439,7 +442,7 @@ interface GroupRowProps {
   onJump: (request: JumpRequest, reveal: boolean) => void;
 }
 
-const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, tone, search, matchKind, needsJustification, state, pendingPick, linePending, nodeIndex, isCursor, isAncestorOfCursor, isConfirmed, isLinked, isSelected, isOpen, lineLimit, onShowAllLines, pickedLines, canWrite, canEdit, t, onGroupClick, onLineClick, onToggle, onFold, onMenu, onBreak, onJump }: GroupRowProps) {
+const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, tone, search, matchKind, needsJustification, state, pendingPick, linePending, nodeIndex, isCursor, isAncestorOfCursor, isConfirmed, isLinked, isSelected, isOpen, lineLimit, onShowAllLines, pickedLines, armedLineId, canWrite, canEdit, t, onGroupClick, onLineClick, onToggle, onFold, onMenu, onBreak, onJump }: GroupRowProps) {
   const { group, document } = entry;
   const chips = buildGroupChips(state, pendingPick, nodeIndex, needsJustification);
   const decided = chips.find((chip) => chip.tone === "deleted" || chip.tone === "na")?.tone;
@@ -568,6 +571,7 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
                 chip={row.line.is_content === false ? null : buildLineChip(state, row.line.id, linePending.get(`line:${row.line.id}`), nodeIndex)}
                 nodeHover={buildNodeHover(listNodeIds(readLineTargets(state, row.line.id)), linePending.get(`line:${row.line.id}`), nodeIndex, t)}
                 isSelected={pickedLines.includes(row.line.id)}
+                isArmed={armedLineId === row.line.id}
                 search={lineSearch}
                 canWrite={canWrite}
                 t={t}
@@ -708,6 +712,7 @@ interface LineRowProps {
   /** 줄 칩의 보낸 곳 짚기와 경로(hv3) */
   nodeHover: NodeHover | undefined;
   isSelected: boolean;
+  isArmed: boolean;
   /** 펼친 묶음의 줄 찾기 - 걸린 줄은 칠하고 data-search-hit, 걸리지 않은 내용 줄은 data-search-miss(흐리게) */
   search: LineSearch;
   canWrite: boolean;
@@ -717,7 +722,7 @@ interface LineRowProps {
   onJump: (request: JumpRequest, reveal: boolean) => void;
 }
 
-function LineRow({ line, documentId, groupId, subject, chip, nodeHover, isSelected, search, canWrite, t, onLineClick, onMenu, onJump }: LineRowProps) {
+function LineRow({ line, documentId, groupId, subject, chip, nodeHover, isSelected, isArmed, search, canWrite, t, onLineClick, onMenu, onJump }: LineRowProps) {
   const hit = search?.hits.get(line.id);
   // 내용 줄이 아닌 줄(그림 · 캡션 · 글 없는 줄)은 서버가 표시해 보낸다 - 흐리게 그 자리에 보이고 고르지 않는다. 그림 줄은 누르면 열린 Preview가 그 그림으로 간다
   if (line.is_content === false) {
@@ -752,21 +757,27 @@ function LineRow({ line, documentId, groupId, subject, chip, nodeHover, isSelect
       aria-selected={isSelected}
       data-testid={`assign-line-${line.id}`}
       data-selected={isSelected ? "" : undefined}
+      data-armed={isArmed ? "" : undefined}
       data-search-hit={hit}
       data-search-miss={search !== null && hit === undefined ? "" : undefined}
       onMouseDown={preventModifierSelect}
-      onClick={(event) => onLineClick(groupId, line.id, readMods(event), { isInherited: (chip?.inherited ?? null) !== null, isDirect: false })}
+      onClick={(event) => onLineClick(groupId, line.id, readMods(event), { isDirect: false })}
       onContextMenu={(event) => {
         if (!canWrite) return;
         event.preventDefault();
         // 고른 줄 위에서 열면 고름을 그대로 둔다 - 손질 도구가 고른 범위에 닿는다
-        if (!isSelected) onLineClick(groupId, line.id, { shift: false, ctrl: false }, { isInherited: false, isDirect: true });
+        if (!isSelected) onLineClick(groupId, line.id, { shift: false, ctrl: false }, { isDirect: true });
         onMenu({ source: { kind: "line", id: line.id }, subject, anchor: event.currentTarget });
       }}
     >
       <span className="asg-line-text">
         <KeyTag line={line} t={t} />
         {renderLineText(line, search, <IconText text={line.text} tokens={line.icon_tokens} documentId={documentId} />)}
+        {isArmed && (
+          <span className="asg-line-armed" data-testid={`assign-line-${line.id}-armed`}>
+            {t("assign.line.armed")}
+          </span>
+        )}
       </span>
       {chip && <StatusChip chip={chip} testId={`assign-line-${line.id}-chip`} t={t} nodeHover={nodeHover} isCompact />}
     </div>
