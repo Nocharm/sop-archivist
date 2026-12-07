@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v1.6.50(2026-11-27 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-07 — 사용자 메뉴 배치 하위 메뉴
+
+- `4b148b5a`의 긴 메뉴 굴리기(`overflow-y: auto` → x도 auto)가 바깥에 붙는 하위 메뉴를 잘랐다. 하위 메뉴를 품은 메뉴만 `Menu scroll={false}`(`data-scroll="off"`)로 굴리지 않게 — 긴 메뉴의 고침은 그대로. 스모크는 click이 상자를 굴려 누르므로 하위 메뉴 가운데 hit test로 본다.
+
 ## 2026-12-06 — v2 설명서 그림 장면
 
 - 설명서 그림 장면을 시연 묶음(seed_v2_showcase, 제목으로 찾고 id는 API로) 기준 12장(Documents · Template 칩 · Assign · 추천 가리킴 · 찾기 · Batch · 보낸 카드 · 구조 고침 ⋯ · Preview · 바닥 시트 · Export · Admin Roles) 더하고 그림 줄 15개를 넣음 — 그림 파일은 지휘자가 뽑는다(그때까지 manual-content 그림 빠짐 검사만 실패). 글은 낡은 두 곳(세 단계가 아직 안 열렸다는 줄 · 축 거름 "업데이트에서 켜짐")과 Change summary `Revised`를 고침.

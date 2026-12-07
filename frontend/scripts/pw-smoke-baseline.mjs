@@ -103,6 +103,26 @@ await runStep("account as qa.lead", { devUser: "qa.lead" }, async ({ page, takeS
   await page.goto(`${BASE}/account`);
   await wait(page, "account-permissions");
   check("dev switcher shows current user", (await page.locator('[data-testid="dev-user-switcher"]').getAttribute("data-value")) === "qa.lead");
+  // 하위 메뉴가 사용자 메뉴의 스크롤 상자에 잘리지 않는지 - Playwright click은 상자를 굴려서라도 누르니 가운데 점의 hit test로 본다
+  await page.locator('[data-testid="top-bar-user"]').click();
+  await page.locator('[data-testid="user-menu-layout"]').hover();
+  const flyout = page.locator('[data-testid="user-menu-layout-flyout"]');
+  await flyout.waitFor({ state: "visible", timeout: T });
+  const flyoutHit = await flyout.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+  });
+  check("layout flyout is not clipped by the user menu", flyoutHit);
+  const themeBefore = await page.evaluate(() => document.documentElement.getAttribute("data-theme") ?? "light");
+  const otherTheme = themeBefore === "dark" ? "light" : "dark";
+  await page.locator(`[data-testid="layout-menu-theme-${otherTheme}"]`).click();
+  check("layout flyout switches the theme", (await page.evaluate(() => document.documentElement.getAttribute("data-theme"))) === otherTheme);
+  if (!(await flyout.isVisible())) {
+    await page.locator('[data-testid="top-bar-user"]').click();
+    await page.locator('[data-testid="user-menu-layout"]').hover();
+  }
+  await page.locator(`[data-testid="layout-menu-theme-${themeBefore}"]`).click();
+  await page.keyboard.press("Escape");
   await takeShot("baseline-account.png");
 });
 

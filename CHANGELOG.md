@@ -4,6 +4,8 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.1.0 — 2026-12-07: The Layout submenu of the user menu (rail or bar, light or dark) shows beside the menu again — the menu that holds it no longer scrolls inside itself, which clipped the submenu away — 사용자 메뉴의 배치 하위 메뉴가 다시 보임
+
 ## v2.0.69 — 2026-12-06
 
 - **범위**: v2.0.68 뒤 — 그림 · 표 줄을 누르면 Preview가 원본의 그 자리로(v2.0.69), 사용 설명서 그림 15장과 낡은 글 고침(문서만). 줄마다의 기록은 아래 그대로다.
