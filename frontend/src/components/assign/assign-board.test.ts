@@ -1641,11 +1641,6 @@ describe("assign board - Preview (D21)", () => {
     await press("KeyO", "o");
     expect(find("assign-tab-preview")?.getAttribute("aria-selected")).toBe("true");
     expect(mode()).toBe("split");
-    // A는 As-is만, 다시 누르면 위아래
-    await press("KeyA", "a");
-    expect(mode()).toBe("asis");
-    await press("KeyA", "a");
-    expect(mode()).toBe("split");
 
     await click("assign-original-pane-toggle");
     expect(mode()).toBe("asis");

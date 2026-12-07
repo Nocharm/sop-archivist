@@ -851,8 +851,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     // 창이나 메뉴가 떠 있으면 글쇠는 그 층의 것이다
     if (document.querySelector('[aria-modal="true"], .menu') !== null) return;
     const hit = findAssignKey(event);
-    // Space · M은 바닥 시트의 것이다 - 누르고 있기 · 탁을 keyup까지 보고 시트가 정한다(lib/use-bottom-sheet.ts)
-    if (hit === null || hit.id === "sheet_result" || hit.id === "sheet_match") return;
+    // Space · M · A는 바닥 시트의 것이다 - 누르고 있기 · 탁을 keyup까지 보고 시트가 정한다(lib/use-bottom-sheet.ts)
+    if (hit === null || hit.id === "sheet_result" || hit.id === "sheet_match" || hit.id === "sheet_paragraphs") return;
     // ↑ · ↓는 가리킬 추천이 있을 때만 이 화면의 것이다 - 없으면 브라우저가 칸을 굴린다
     if ((hit.id === "point_next" || hit.id === "point_prev") && candidates.length === 0) return;
     // Esc는 찾는 글이 있을 때만 이 화면의 것이다 - 찾기 칸 밖에 초점이 있어도 비운다(사용자 요청 2026-12-07, 찾기 칸 안의 Esc는 칸이 받는다)
@@ -972,7 +972,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       case "clear_find":
         search.setText("");
         break;
-      // O · Shift+O · A는 누르고 있어도 한 번만(되풀이로 탭 · 보기가 빙빙 돌지 않게)
+      // O · Shift+O는 누르고 있어도 한 번만(되풀이로 탭 · 보기가 빙빙 돌지 않게)
       case "tab_preview":
         // O - Preview 탭을 열고, 보는 중이면 앞 탭으로(사용자 요청 2026-12-07)
         if (!event.repeat) preview.pressPreviewKey();
@@ -980,9 +980,6 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       case "preview_mode":
         // Shift+O - 보기 바꾸기(위아래 → As-is만 → To-be만), 닫혀 있으면 연다
         if (!event.repeat) preview.pressPreviewModeKey();
-        break;
-      case "preview_asis":
-        if (!event.repeat) preview.pressPreviewAsisKey();
         break;
       case "fold_right":
         if (!event.repeat) setRightFolded(!readAssignLayout().rightFolded);

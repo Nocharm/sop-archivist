@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.0.69(2026-12-06 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-07 — As-is 문단 미리보기는 바닥 시트 탭(v2.2.1)
+
+- v2.2.0에서 물음의 보기에 시트 탭이 없어 Preview As-is 판에 넣었다가, 사용자 답으로 시트 탭에 옮김: `A`는 M과 같은 여닫기(상태 기계의 `match` · `paragraphs` 한 갈래), 받기는 커서 문서의 문단 Excel. Preview 판의 `A` · 받기 단추 · 받기 도우미 파일은 v2.1.3 그대로 되돌림.
+
 ## 2026-12-07 — 배정 화면 사용성 묶음(v2.2.0, main에서 바로)
 
 - 사용자 요청 일곱(To-be 고름 풀기 · O/Shift+O · 줄 두 번 누르기와 깜빡임 · Esc 찾기 비우기 · Del · As-is 판 받기와 A · 다시 누르기 접기와 그림자). 답: As-is "미리보기"는 Preview의 As-is 판, 줄은 차례로 두 번(골라 둔 줄의 두 번 누르기만 Preview), 그림자는 두 Tree 다.

@@ -1,4 +1,4 @@
-// 배정 화면의 바닥 시트(사용자 결정 2026-12-05 D23, 시안 3-7) - 탭 Result preview(Space) · Match(M) · As-is 문단(글쇠 없음, 사용자 요청 2026-12-07). Space 누르고 있기 = 보는 동안만, 탁 = 열어 둠, Esc 닫힘.
+// 배정 화면의 바닥 시트(사용자 결정 2026-12-05 D23, 시안 3-7) - 탭 Result preview(Space) · Match(M) · As-is 문단(A, 오른쪽에 그 문서의 문단 Excel 받기 - 사용자 요청 2026-12-07). Space 누르고 있기 = 보는 동안만, 탁 = 열어 둠, Esc 닫힘.
 // Result preview는 Export 미리보기 응답(GET …/export/preview)의 첫 시트를 Export와 같은 표(SheetPreview)로, 커서 묶음이 든 As-is 문서의 행만 보인다 -
 // 행은 서버가 지은 그대로이고 문서로 거르기 · 고른 행 칠하기만 화면이 한다. Match는 서버가 푼 대상(GroupState)을 묶음 차례로 편 표다(lib/bottom-sheet-model.ts).
 // As-is 문단은 커서 묶음이 든 문서의 문단 Excel 줄(GET …/asis/paragraph-sheet - 칸 Group · Section No. · Text · Lang, 잡음 줄 없음)을 같은 표로 읽기만 한다.
@@ -17,7 +17,7 @@ import { showToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { AsisDocument, GroupState } from "@/lib/api-assign";
 import { humanizeApiError, type TFunc } from "@/lib/api-errors";
-import { getParagraphSheet } from "@/lib/api-asis-edit";
+import { downloadParagraphExcel, getParagraphSheet } from "@/lib/api-asis-edit";
 import { downloadExport, getExportPreview } from "@/lib/api-export";
 import { formatAssignKey } from "@/lib/assign-keys";
 import type { Chip, ChipTone, GroupEntry, NodeIndex, PickState } from "@/lib/assign-model";
@@ -43,10 +43,10 @@ import { useLoaded } from "@/lib/use-loaded";
 import { useScrollIntoView, type ScrollTarget } from "@/lib/use-scroll-into-view";
 
 const DRAG_START_PX = 3; // 손잡이를 이만큼 넘게 끌어야 높이를 바꾼다 - 손 떨림 몇 px는 누르기다
-const TABS: readonly { id: SheetTab; labelKey: string; keyId: "sheet_result" | "sheet_match" | null }[] = [
+const TABS: readonly { id: SheetTab; labelKey: string; keyId: "sheet_result" | "sheet_match" | "sheet_paragraphs" }[] = [
   { id: "result", labelKey: "assign.sheet.tabResult", keyId: "sheet_result" },
   { id: "match", labelKey: "assign.sheet.tabMatch", keyId: "sheet_match" },
-  { id: "paragraphs", labelKey: "assign.sheet.tabParagraphs", keyId: null },
+  { id: "paragraphs", labelKey: "assign.sheet.tabParagraphs", keyId: "sheet_paragraphs" },
 ];
 
 const NO_GROUPS: ReadonlySet<number> = new Set();
@@ -147,11 +147,12 @@ export function BottomSheet({ bundleId, revision, asis, entries, entryById, pick
     setResize(null);
   }
 
+  /** 받기 - Result preview면 결과 Excel, As-is 문단이면 그 문서의 문단 Excel(As-is 칸 머리 메뉴의 문서 받기와 같은 파일) */
   async function handleDownload() {
-    if (preview.data === null) return;
+    if (state.tab === "result" ? preview.data === null : documentId === null) return;
     setDownloading(true);
     try {
-      const { blob, fileName } = await downloadExport(bundleId, preview.data.file_name);
+      const { blob, fileName } = state.tab === "result" ? await downloadExport(bundleId, preview.data?.file_name ?? "") : await downloadParagraphExcel(bundleId, documentId, "paragraphs.xlsx");
       saveBlob(blob, fileName);
     } catch (error) {
       showToast(humanizeApiError(error, t), "error");
@@ -196,7 +197,7 @@ export function BottomSheet({ bundleId, revision, asis, entries, entryById, pick
               onClick={() => dispatch({ type: "tab", tab: tab.id })}
             >
               {t(tab.labelKey)}
-              {tab.keyId !== null && <kbd>{formatAssignKey(tab.keyId)}</kbd>}
+              <kbd>{formatAssignKey(tab.keyId)}</kbd>
             </button>
           ))}
         </div>
@@ -206,12 +207,12 @@ export function BottomSheet({ bundleId, revision, asis, entries, entryById, pick
             : t(state.tab === "result" ? "assign.sheet.resultScope" : "assign.sheet.matchScope")}
         </span>
         <span className="bsh-sp" />
-        {state.tab === "result" && (
+        {state.tab !== "match" && (
           <button
             type="button"
             className="btn h-7 flex-none"
-            data-testid="assign-sheet-download"
-            disabled={isDownloading || preview.data === null}
+            data-testid={state.tab === "result" ? "assign-sheet-download" : "assign-sheet-paragraphs-download"}
+            disabled={isDownloading || (state.tab === "result" ? preview.data === null : documentId === null)}
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => void handleDownload()}
           >

@@ -293,9 +293,17 @@ export async function run() {
     const next = await cursorId(page);
     if (doc.groups.some((group) => group.id === next)) check("the strong lines follow J", (await strong()) === strongOf(next), `${cursor} → ${next}`);
     await takeShot("assign-sheet-paragraphs.png");
+    // Download Excel - 그 문서의 문단 Excel 파일(사용자 요청 2026-12-07)
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: T }), page.locator('[data-testid="assign-sheet-paragraphs-download"]').click()]);
+    check("the paragraphs tab downloads that document's paragraph Excel", download.suggestedFilename().endsWith(".xlsx"), download.suggestedFilename());
     await page.keyboard.press("Space");
     check("Space on the paragraphs tab turns to the Result preview", (await sheet.getAttribute("data-tab")) === "result");
-    await page.keyboard.press("Escape");
+    // A - 다른 탭에서는 As-is 문단으로, 보던 중이면 닫는다(M과 같은 여닫기)
+    await page.keyboard.press("a");
+    check("A turns to the As-is paragraphs tab", (await sheet.getAttribute("data-tab")) === "paragraphs");
+    await page.keyboard.press("a");
+    await sheet.waitFor({ state: "detached", timeout: T });
+    check("A again closes the sheet", (await sheet.count()) === 0);
   });
 
   // Tree 줄(D3~D6 · D10): 읽기만 한다 - 한/영 연달아 문서의 7.2 아래 7.2.1, 두 번째 As-is 문서 앞의 띠

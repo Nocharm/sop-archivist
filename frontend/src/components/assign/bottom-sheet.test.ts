@@ -12,6 +12,10 @@ import { LangProvider } from "@/lib/i18n";
 
 const api = vi.hoisted(() => ({ getExportPreview: vi.fn(), downloadExport: vi.fn() }));
 vi.mock("@/lib/api-export", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-export")>()), ...api }));
+const asisApi = vi.hoisted(() => ({ getParagraphSheet: vi.fn(), downloadParagraphExcel: vi.fn() }));
+vi.mock("@/lib/api-asis-edit", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-asis-edit")>()), ...asisApi }));
+const save = vi.hoisted(() => ({ saveBlob: vi.fn() }));
+vi.mock("@/lib/save-file", () => save);
 
 const line = (id: number, text: string) => ({ id, kind: "sentence" as const, lang: "en" as const, text, number: null, icon_tokens: [], block_seq: id, xml_path: "" });
 const ASIS: AsisDocument[] = [
@@ -140,6 +144,24 @@ describe("BottomSheet keys", () => {
     await key("keydown", "KeyM", "m");
     expect(find("assign-sheet")?.dataset.tab).toBe("match");
     expect(find("assign-sheet")?.dataset.state).toBe("kept");
+  });
+
+  it("A opens the As-is paragraphs tab and its button downloads that document's paragraph Excel (사용자 요청 2026-12-07)", async () => {
+    asisApi.getParagraphSheet.mockResolvedValue(PREVIEW.sheets[0]);
+    asisApi.downloadParagraphExcel.mockResolvedValue({ blob: new Blob(["x"]), fileName: "paragraphs-SOP-QA-0101.xlsx" });
+    await mount();
+    await key("keydown", "KeyA", "a");
+    await flush();
+
+    expect(find("assign-sheet")?.dataset.tab).toBe("paragraphs");
+    expect(find("assign-sheet-tab-paragraphs")?.querySelector("kbd")?.textContent).toBe("A");
+    await act(async () => find("assign-sheet-paragraphs-download")?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    await flush();
+    expect(asisApi.downloadParagraphExcel).toHaveBeenCalledWith(7, 1, "paragraphs.xlsx");
+    expect(save.saveBlob).toHaveBeenCalledWith(expect.any(Blob), "paragraphs-SOP-QA-0101.xlsx");
+
+    await key("keydown", "KeyA", "a");
+    expect(find("assign-sheet")).toBeNull();
   });
 
   it("leaves Space and M to a text box", async () => {

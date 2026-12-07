@@ -44,8 +44,6 @@ export interface AssignPreview {
   pressPreviewKey: () => void;
   /** Shift+O - 보이면 보기를 바꾸고(위아래 → As-is만 → To-be만), 아니면 Preview 탭을 연다 */
   pressPreviewModeKey: () => void;
-  /** A - As-is만 크게, 이미 As-is만 보는 중이면 위아래로 */
-  pressPreviewAsisKey: () => void;
   /** Tree 줄 두 번 누르기 - 그 문서만 크게(D30) */
   showOnly: (side: "asis" | "tobe") => void;
   /** Preview가 지금 화면에 보인다(탭이면 펼친 칸의 Preview 탭, 떠 있거나 옆 칸이면 늘) */
@@ -124,16 +122,6 @@ export function useAssignPreview(): AssignPreview {
         setMode(cyclePreviewMode);
         return;
       }
-      openTab("preview");
-      unfoldRight();
-    },
-    pressPreviewAsisKey() {
-      if (isShown && mode === "asis") {
-        setMode("split");
-        return;
-      }
-      setMode("asis");
-      if (isShown) return;
       openTab("preview");
       unfoldRight();
     },
