@@ -201,8 +201,11 @@
      겨눈 줄은 점선 테와 "한 번 더 누르면 이 줄만" 글로 남는다 - 아래를 눌렀는데 위가 잡혀 누르기가 틀린 것처럼 보이지 않게 */
   .asg-line[data-armed] { outline: 1px dashed var(--accent-line); outline-offset: -1px; }
   .asg-line-armed { margin-left: 8px; font-size: var(--fs-micro); color: var(--accent); white-space: nowrap; animation: asg-in var(--dur-base) var(--ease-enter) both; }
-  :is(.asg-line, .tree-row)[data-flash] { animation: asg-flash 640ms var(--ease-move) both; }
+  /* 묶음 줄은 이미 골라져 칠해져 있어도(커서 · 고름 - accent-tint) 보이게 칠을 더 진하게 하고 테를 함께 띄운다(사용자 2026-12-07) */
+  .asg-line[data-flash] { animation: asg-flash 640ms var(--ease-move) both; }
+  .tree-row[data-flash] { outline: 2px solid transparent; outline-offset: -2px; animation: asg-flash-row 640ms var(--ease-move) both; }
   @keyframes asg-flash { 30% { background-color: color-mix(in oklab, var(--accent) 22%, var(--surface)); } }
+  @keyframes asg-flash-row { 30% { background-color: color-mix(in oklab, var(--accent) 30%, var(--surface)); outline-color: var(--accent); } }
   @media (prefers-reduced-motion: reduce) {
     :is(.asg-line, .tree-row)[data-flash], .asg-line-armed { animation: none; }
   }
