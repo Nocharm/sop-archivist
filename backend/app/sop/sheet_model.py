@@ -5,7 +5,7 @@
 줄의 unit_id·meta, 칸의 tone)은 화면만 읽고 xlsx에는 쓰지 않는다.
 """
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Literal
 
 from pydantic import BaseModel
@@ -68,7 +68,15 @@ class RowMeta(BaseModel):
 
     group_id: int  # As-is 번호 묶음(asis_groups.id)
     mapping_id: int | None  # 그 행의 대상을 준 매핑 행, 미배정 행은 None
-    shared_cols: list[int] = []  # 같은 묶음의 윗행과 같은 칸(cells 자리 0부터, R_SHARED_COLUMNS 가운데) — 화면이 흐리게 그린다
+    shared_cols: list[int] = []  # 같은 묶음의 윗행과 같은 칸(cells 자리 0부터, R_SHARED_COLUMNS 가운데, find_shared_cols) — 화면이 병합된 듯 흐리게 그린다
+
+
+def find_shared_cols(cells: Sequence[str], above: Sequence[str] | None, columns: Iterable[int]) -> list[int]:
+    """바로 윗행과 글이 같은 칸(cells 자리 0부터, columns 가운데) — 미리보기가 윗칸과 병합된 듯 흐리게 그린다(파일에는 값이 그대로).
+    above가 None이면(범위의 첫 행 — 결과 시트는 묶음마다 끊는다) 없다. 판정은 이 함수 하나다(G15 — 화면은 shared_cols만 그린다)."""
+    if above is None:
+        return []
+    return [column for column in columns if cells[column] == above[column]]
 
 
 class SheetRow(BaseModel):

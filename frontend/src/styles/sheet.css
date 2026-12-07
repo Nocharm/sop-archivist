@@ -22,8 +22,10 @@
   /* 고른 묶음의 행(배정 화면 바닥 시트) - 칠 + 왼쪽 막대, 흐린 칸도 진하게 */
   .sv-t tbody tr[data-cur] > td { background: var(--sheet-picked); color: var(--sheet-ink); }
   .sv-t tbody tr[data-cur] > td:first-child { box-shadow: inset 3px 0 0 var(--sheet-accent); }
-  /* 같은 묶음에서 윗행과 같은 칸 - 미리보기에서만 흐리게(파일에는 값이 그대로 있다) */
-  .sv-t td[data-shared] { color: var(--sheet-faint); }
+  /* 윗행과 같은 칸(서버의 shared_cols) - 미리보기에서만 글을 흐리고 위 선을 거의 지워 윗칸과 병합된 듯 보인다(파일에는 값이 그대로 있다).
+     묶음 첫 행에는 shared_cols가 없어 굵은 선은 그대로다. 고른 행(data-cur)의 글은 진한 그대로 둔다 */
+  .sv-t tbody tr > td[data-shared] { border-top-color: var(--sheet-repeat-line); }
+  .sv-t tbody tr:not([data-cur]) > td[data-shared] { color: var(--sheet-repeat-ink); }
   .sv-t td.sv-empty { color: var(--sheet-faint); font-style: italic; }
 
   /* 남은 일(Export 위 카드, components/export/remaining-rows.tsx) - 머리 줄 + 두 칸 Tree 줄. 값은 시안 층 5 Export의 .ch · .gridx 그대로, 줄은 Tree 줄 부품 */

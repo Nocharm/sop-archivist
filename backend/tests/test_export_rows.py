@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import datetime
 
 from app.clock import KST
+from app.sop.sheet_model import find_shared_cols
 from app.sop.unchanged_rules import make_compare_line
 from app.sop.export_rows import (
     build_natural_key,
@@ -118,6 +119,12 @@ def test_shared_cells_are_marked_for_the_preview_only() -> None:
     # 7.4.2 둘째 행: 글과 사유가 달라 SOP No. · Ver. · Step No.만, 7.5 둘째 행(1:다): 글 · 사유까지 같다
     assert [row.meta.shared_cols for row in rows] == [[], [], [0, 1, 2], [], [0, 1, 2, 3, 8], [], []]
     assert not any(cell.faint for row in rows for cell in row.cells)  # 파일 모양에는 흐림이 없다
+
+
+def test_shared_cols_compare_only_the_given_columns_with_the_row_right_above() -> None:
+    assert find_shared_cols(["a", "1", "x"], None, (0, 1, 2)) == []  # 범위의 첫 행
+    assert find_shared_cols(["a", "1", "x"], ["a", "2", "x"], (0, 1)) == [0]  # 고른 열만
+    assert find_shared_cols(["a", "", "x"], ["b", "", "x"], (0, 1, 2)) == [1, 2]  # 빈 칸끼리도 같은 칸(결과 시트의 지금 규칙)
 
 
 def test_a_different_middle_line_makes_its_own_run() -> None:

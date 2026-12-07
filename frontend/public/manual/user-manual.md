@@ -450,7 +450,7 @@ To-be 문서의 섹션 경계나 섹션 머리가 잘못 읽혔으면 원본을 
 
 `Documents` 시트는 올린 문서(As-is 다음 To-be)의 번호 · 판 · 제목 · 종류 · Template 점수(To-be만) · 경고 · Plant · Instrument이고, `Info` 시트는 Bundle 코드 · 제목 · 출력 언어 · 사유, 내보낸 시각 · 사람 · 앱 버전, 묶음 수, 바뀐 행 수와 그 가운데 사유가 없는 수, 이름 없는 아이콘 종류 수를 적습니다.
 
-미리보기는 시트마다 앞 500행까지 보이고(파일에는 모든 행이 있습니다), 같은 묶음에서 윗행과 같은 칸(`SOP No.` · `Ver.` · `Step No.` · `Simple Description` · `Justification`)은 흐리게 보입니다 — 파일에는 값이 그대로 들어갑니다. 받은 파일 이름은 `BND-0004_Restructuring_<날짜-시각>.xlsx` 꼴입니다.
+미리보기는 시트마다 앞 500행까지 보이고(파일에는 모든 행이 있습니다), 같은 묶음에서 윗행과 같은 칸(`SOP No.` · `Ver.` · `Step No.` · `Simple Description` · `Justification`)은 글이 흐리고 위 선이 거의 지워져 윗칸과 합친 칸처럼 보입니다 — 파일에는 값이 그대로 들어갑니다. 받은 파일 이름은 `BND-0004_Restructuring_<날짜-시각>.xlsx` 꼴입니다.
 
 ## 계정, 권한, 관리 {#admin}
 
