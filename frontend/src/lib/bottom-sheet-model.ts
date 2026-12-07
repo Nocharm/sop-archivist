@@ -11,7 +11,7 @@ export const SHEET_HEIGHT_MIN = 0.3; // 배정 화면 높이 대비 - 이보다 
 export const SHEET_HEIGHT_MAX = 0.9; // 위 한계 - 진행 띠가 조금은 보이게
 export const SHEET_HEIGHT_DEFAULT = 0.46; // 처음 높이 - 시안 3-7 그림의 46%
 
-/** paragraphs = As-is 문단(사용자 요청 2026-12-07) - 글쇠 없이 탭으로만 연다 */
+/** paragraphs = As-is 문단(사용자 요청 2026-12-07) - A로 연다(M과 같은 여닫기) */
 export type SheetTab = "result" | "match" | "paragraphs";
 /** closed · held(Space를 누르는 동안만) · kept(열어 둠) · keptHeld(열어 둔 채 Space를 다시 누르는 동안) */
 export type SheetPhase = "closed" | "held" | "kept" | "keptHeld";
@@ -27,6 +27,7 @@ export type SheetEvent =
   | { type: "space_down"; at: number }
   | { type: "space_up"; at: number }
   | { type: "match" }
+  | { type: "paragraphs" }
   | { type: "escape" }
   | { type: "blur" }
   | { type: "tab"; tab: SheetTab };
@@ -51,8 +52,10 @@ export function stepSheet(state: SheetState, event: SheetEvent): SheetState {
       return state;
     }
     case "match":
-      if (state.phase === "kept" && state.tab === "match") return { ...state, phase: "closed" };
-      return { ...state, phase: "kept", tab: "match" };
+    case "paragraphs":
+      // M · A - 보던 그 탭이면 닫고, 아니면 그 탭으로 열어 둔다
+      if (state.phase === "kept" && state.tab === event.type) return { ...state, phase: "closed" };
+      return { ...state, phase: "kept", tab: event.type };
     case "escape":
       return state.phase === "closed" ? state : { ...state, phase: "closed" };
     case "blur":
@@ -76,11 +79,12 @@ export function isSpaceHeld(state: SheetState): boolean {
 
 type SheetKeyEvent = Pick<KeyboardEvent, "key" | "code" | "shiftKey" | "ctrlKey" | "metaKey" | "altKey">;
 
-/** 시트의 글쇠인가 - 배정 글쇠 표(lib/assign-keys.ts)의 sheet_result(Space) · sheet_match(M) 줄을 읽는다 */
-export function findSheetKey(event: SheetKeyEvent): "space" | "match" | null {
+/** 시트의 글쇠인가 - 배정 글쇠 표(lib/assign-keys.ts)의 sheet_result(Space) · sheet_match(M) · sheet_paragraphs(A) 줄을 읽는다 */
+export function findSheetKey(event: SheetKeyEvent): "space" | "match" | "paragraphs" | null {
   const hit = findAssignKey(event);
   if (hit?.id === "sheet_result") return "space";
   if (hit?.id === "sheet_match") return "match";
+  if (hit?.id === "sheet_paragraphs") return "paragraphs";
   return null;
 }
 

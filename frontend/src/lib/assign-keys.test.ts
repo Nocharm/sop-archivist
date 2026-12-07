@@ -41,7 +41,7 @@ describe("findAssignKey", () => {
     expect(press("KeyO", "o")).toBe("tab_preview");
     expect(press("KeyO", "ㅐ")).toBe("tab_preview");
     expect(press("KeyO", "O", { shiftKey: true })).toBe("preview_mode");
-    expect(press("KeyA", "a")).toBe("preview_asis");
+    expect(press("KeyA", "a")).toBe("sheet_paragraphs");
     expect(press("KeyB", "b")).toBe("tab_batch");
     expect(press("KeyB", "ㅠ")).toBe("tab_batch");
     expect(press("BracketRight", "]")).toBe("fold_right");
@@ -88,7 +88,7 @@ describe("key labels", () => {
     expect(formatKeyPress({ key: " ", shift: false })).toBe("Space");
     expect(formatKeyPress({ key: "?", shift: true })).toBe("?");
     expect(formatAssignKey("deleted")).toBe("Del");
-    expect([formatAssignKey("clear_find"), formatAssignKey("preview_mode"), formatAssignKey("preview_asis")]).toEqual(["Esc", "Shift+O", "A"]);
+    expect([formatAssignKey("clear_find"), formatAssignKey("preview_mode"), formatAssignKey("sheet_paragraphs")]).toEqual(["Esc", "Shift+O", "A"]);
     expect(formatAssignKey("undo")).toBe("Ctrl+Z");
     expect([formatAssignKey("tab_send"), formatAssignKey("tab_preview"), formatAssignKey("tab_batch"), formatAssignKey("fold_right")]).toEqual(["S", "O", "B", "]"]);
     expect([formatAssignKey("sheet_result"), formatAssignKey("sheet_match")]).toEqual(["Space", "M"]);

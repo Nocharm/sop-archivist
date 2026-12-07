@@ -8,10 +8,13 @@
 import { Download, RefreshCw } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 
-import { downloadDocumentFile } from "@/lib/download-document";
+import { showToast } from "@/components/ui/toast";
+import { humanizeApiError } from "@/lib/api-errors";
+import { fetchDocumentFile } from "@/lib/api-documents";
 import { useI18n } from "@/lib/i18n";
 import { isFollowMissed, pickFollowTarget } from "@/lib/original-page-model";
 import type { OriginalPlace } from "@/lib/original-place-model";
+import { saveBlob } from "@/lib/save-file";
 import { useOriginalFollow } from "@/lib/use-original-follow";
 import { useOriginalLinks } from "@/lib/use-original-links";
 import { useOriginalRender, type RenderShelf } from "@/lib/use-original-render";
@@ -64,6 +67,15 @@ export function OriginalView({ docId, follow, linked, renderHead, shelf = "asis"
   // 줄 없이 원본만 보는 창은 자동 번호를 걸 값이 없다 - 번호가 빠진 문단이 있으면 알린다
   const isNumberless = isReady && follow === undefined && unnumbered > 0;
 
+  async function handleDownload() {
+    try {
+      const { blob, fileName } = await fetchDocumentFile(docId);
+      saveBlob(blob, fileName ?? `document-${docId}.docx`);
+    } catch (err) {
+      showToast(humanizeApiError(err, t), "error");
+    }
+  }
+
   return (
     <>
       {renderHead?.({ isMissed })}
@@ -112,7 +124,7 @@ export function OriginalView({ docId, follow, linked, renderHead, shelf = "asis"
                 <RefreshCw size={14} strokeWidth={1.5} aria-hidden />
                 {t("common.retry")}
               </button>
-              <button type="button" className="btn" data-testid={`${testId}-download`} onClick={() => void downloadDocumentFile(docId, t)}>
+              <button type="button" className="btn" data-testid={`${testId}-download`} onClick={() => void handleDownload()}>
                 <Download size={14} strokeWidth={1.5} aria-hidden />
                 {t("original.download")}
               </button>

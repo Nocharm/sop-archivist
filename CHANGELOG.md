@@ -4,10 +4,18 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+## v2.2.1 — 2026-12-07
+
+- **범위**: v2.2.0의 "As-is 문단 미리보기" 고침 — 바닥 시트의 As-is 문단 탭이었다(사용자 답 2026-12-07). `main`에서 바로.
+- **배포 메모**: Alembic · API · env · 의존성 변경 없음. v2.2.0을 운영에 올리지 않았으면 이 번호로 바로 올린다.
+- **검증과 한계**: vitest · lint · tsc · `npm run build` 경고 0, assign 스모크(아래 줄).
+
+- v2.2.1 — 2026-12-07: Assign: `A` opens the bottom sheet's As-is paragraphs tab (like `M` for Match) and the tab has a Download Excel button for that document's paragraph Excel; the `A` key and the download button added to the right Preview's As-is pane in v2.2.0 are taken back (the request meant the sheet tab) — 바닥 시트 As-is 문단 탭에 A · 문단 Excel 받기, Preview 쪽은 되돌림 (사용자 답 2026-12-07)
+
 ## v2.2.0 — 2026-12-07
 
 - **범위**: v2.1.3 뒤 배정 화면 사용성 묶음 하나(사용자 요청 2026-12-07, `main`에서 바로 작업 — 사용자 결정). 화면만 바뀐다.
-- **배포 메모**: Alembic 리비전 · API · env · 의존성 · 베이스 이미지 변경 없음. 글쇠가 바뀐다 — Deleted `D` → `Del`, Preview 보기 `O` → `Shift+O`(`O`는 Preview 탭 ↔ 앞 탭), 새 `A` · `Esc`.
+- **배포 메모**: Alembic 리비전 · API · env · 의존성 · 베이스 이미지 변경 없음. 글쇠가 바뀐다 — Deleted `D` → `Del`, Preview 보기 `O` → `Shift+O`(`O`는 Preview 탭 ↔ 앞 탭), 새 `Esc`(v2.2.0의 `A` · Preview 받기 단추는 v2.2.1에서 바닥 시트로 옮김).
 - **검증과 한계**: vitest 1256 · lint · tsc · `npm run build` 경고 0, assign 스모크 ALL PASS 404(AI 꺼짐 SKIP 둘). `FULL=1` 전체 스모크 · 감사 넷 · 설명서 그림은 돌리지 않았다(배정 화면만 바뀜).
 
 - v2.2.0 — 2026-12-07: Assign: a line inside a group is picked with a second press (the first keeps the group and blinks its chip when the line follows the group's target), a double-click opens the As-is Preview only on a picked line; pressing the picked group or section again folds its lines; a row with nothing below is not opened but lifts with a shadow; moving to another group lets go of the To-be tree pick unless the Preview shows only the To-be; Deleted is `Del` (was `D`); `O` opens Preview and goes back to the tab before, `Shift+O` changes the view, `A` shows only the As-is; `Esc` clears the find text wherever the focus is; the As-is Preview head has a download button for the original file — 배정 화면 사용성 묶음 (사용자 요청 2026-12-07)

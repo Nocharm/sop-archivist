@@ -74,7 +74,7 @@ export function useBottomSheet(): BottomSheetControl {
     if (!acceptSheetKey(event, key === "space")) return;
     event.preventDefault();
     if (event.repeat) return;
-    dispatch(key === "space" ? { type: "space_down", at: event.timeStamp } : { type: "match" });
+    dispatch(key === "space" ? { type: "space_down", at: event.timeStamp } : { type: key });
   });
 
   const handleKeyUp = useEffectEvent((event: KeyboardEvent) => {

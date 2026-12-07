@@ -3,7 +3,7 @@
 
 export type AssignKeyId =
   | "move_next" | "move_prev" | "extend_next" | "extend_prev" | "open_lines" | "close_lines" | "assign" | "pick_1" | "pick_2" | "pick_3"
-  | "point_next" | "point_prev" | "also" | "deleted" | "na" | "undo" | "next_unassigned" | "find" | "find_row" | "clear_find" | "tab_send" | "tab_preview" | "preview_mode" | "preview_asis" | "tab_batch" | "fold_right" | "sheet_result" | "sheet_match" | "help";
+  | "point_next" | "point_prev" | "also" | "deleted" | "na" | "undo" | "next_unassigned" | "find" | "find_row" | "clear_find" | "tab_send" | "tab_preview" | "preview_mode" | "tab_batch" | "fold_right" | "sheet_result" | "sheet_match" | "sheet_paragraphs" | "help";
 
 export interface AssignKey {
   id: AssignKeyId;
@@ -39,16 +39,17 @@ export const ASSIGN_KEYS: readonly AssignKey[] = [
   // Esc - 찾기 칸 밖에 초점이 있어도 찾는 글을 비운다(사용자 요청 2026-12-07). 찾는 글이 없거나 시트 · 창이 열려 있으면 그 층의 것이다
   { id: "clear_find", key: "escape", shift: false, labelKey: "assign.key.clearFind" },
   { id: "tab_send", key: "s", shift: false, labelKey: "assign.key.tabSend" },
-  // O = Preview 탭을 열고 · 보는 중이면 앞 탭으로, Shift+O = 보기 바꾸기(사용자 요청 2026-12-07), A = As-is만 크게
+  // O = Preview 탭을 열고 · 보는 중이면 앞 탭으로, Shift+O = 보기 바꾸기(사용자 요청 2026-12-07)
   { id: "tab_preview", key: "o", shift: false, labelKey: "assign.key.tabPreview" },
   { id: "preview_mode", key: "o", shift: true, labelKey: "assign.key.previewMode" },
-  { id: "preview_asis", key: "a", shift: false, labelKey: "assign.key.previewAsis" },
   // B - Batch 탭(사용자 결정 2026-12-06). 비어 있던 글자에서 탭 이름의 첫 글자를 골랐다
   { id: "tab_batch", key: "b", shift: false, labelKey: "assign.key.tabBatch" },
   { id: "fold_right", key: "]", shift: false, labelKey: "assign.key.foldRight" },
   // 바닥 시트(D23) - 누르고 있기 · 탁 · 탭 바꾸기는 시트의 훅(lib/use-bottom-sheet.ts)이 keyup까지 받아 정한다. 줄 펼치기였던 Space는 → · ←가 맡는다
   { id: "sheet_result", key: " ", shift: false, labelKey: "assign.key.sheetResult" },
   { id: "sheet_match", key: "m", shift: false, labelKey: "assign.key.sheetMatch" },
+  // A - 바닥 시트 As-is 문단 탭(사용자 요청 2026-12-07), M과 같은 여닫기
+  { id: "sheet_paragraphs", key: "a", shift: false, labelKey: "assign.key.sheetParagraphs" },
   { id: "help", key: "?", shift: true, labelKey: "assign.key.help" },
 ];
 

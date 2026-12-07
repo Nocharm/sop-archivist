@@ -83,6 +83,16 @@ describe("stepSheet - Space and M", () => {
     expect(stepSheet(paragraphs, M)).toMatchObject({ phase: "kept", tab: "match" });
   });
 
+  it("A opens As-is paragraphs, turns to it from another tab, and a second A closes it", () => {
+    const A: SheetEvent = { type: "paragraphs" };
+    const opened = stepSheet(SHEET_CLOSED, A);
+
+    expect(opened).toMatchObject({ phase: "kept", tab: "paragraphs" });
+    expect(stepSheet(opened, A).phase).toBe("closed");
+    expect(stepSheet(stepSheet(SHEET_CLOSED, M), A)).toMatchObject({ phase: "kept", tab: "paragraphs" });
+    expect(run(down(0), A, up(2000))).toMatchObject({ phase: "kept", tab: "paragraphs" });
+  });
+
   it("M while Space is held turns to Match and keeps the sheet when Space is let go", () => {
     const state = run(down(0), M, up(2000));
 
@@ -120,6 +130,8 @@ describe("findSheetKey", () => {
     expect(press("Space", " ")).toBe("space");
     expect(press("KeyM", "m")).toBe("match");
     expect(press("KeyM", "ㅡ")).toBe("match");
+    expect(press("KeyA", "a")).toBe("paragraphs");
+    expect(press("KeyA", "ㅁ")).toBe("paragraphs");
   });
 
   it("leaves other keys and combinations alone", () => {

@@ -1,8 +1,8 @@
-// Preview 판 하나의 머리(30px, 시안 3-4 .pnh) - 판 이름(As-is · To-be) · 문서 이름 · 짚은 번호 알약 · 받기(원본 파일, As-is 판 - 사용자 요청 2026-12-07) · ⤢(그 판만 크게) / ⬒(위아래로) 이것만.
+// Preview 판 하나의 머리(30px, 시안 3-4 .pnh) - 판 이름(As-is · To-be) · 문서 이름 · 짚은 번호 알약 · ⤢(그 판만 크게) / ⬒(위아래로) 이것만.
 // To-be 판은 원본에서 섹션을 못 찾았을 때 알약 앞에 흐린 한마디를 더한다(U7).
 "use client";
 
-import { Download, Maximize2, Rows2 } from "lucide-react";
+import { Maximize2, Rows2 } from "lucide-react";
 
 import { Tooltip } from "@/components/ui/tooltip";
 import { useI18n } from "@/lib/i18n";
@@ -23,12 +23,10 @@ interface PreviewPaneHeadProps {
   /** 이 판만 보이는 중 - 단추가 ⬒(위아래로)다 */
   isSingle: boolean;
   onToggle: () => void;
-  /** 그 판의 원본 파일 받기 - 없으면 단추가 없다 */
-  onDownload?: () => void;
   testId: string;
 }
 
-export function PreviewPaneHead({ label, doc, docTestId, point, isAccent = false, note = null, isSingle, onToggle, onDownload, testId }: PreviewPaneHeadProps) {
+export function PreviewPaneHead({ label, doc, docTestId, point, isAccent = false, note = null, isSingle, onToggle, testId }: PreviewPaneHeadProps) {
   const { t } = useI18n();
   const toggleLabel = t(isSingle ? "assign.preview.both" : "assign.preview.only");
   const Icon = isSingle ? Rows2 : Maximize2;
@@ -48,13 +46,6 @@ export function PreviewPaneHead({ label, doc, docTestId, point, isAccent = false
         <span className={isAccent ? "pill active asg-pvhead-pill" : "pill quiet asg-pvhead-pill"} data-testid={`${testId}-point`}>
           {point}
         </span>
-      )}
-      {onDownload !== undefined && (
-        <Tooltip align="end" label={t("original.download")}>
-          <button type="button" className="asg-pvhead-btn" aria-label={t("original.download")} data-testid={`${testId}-download`} onClick={onDownload}>
-            <Download size={13} strokeWidth={1.75} aria-hidden />
-          </button>
-        </Tooltip>
       )}
       <Tooltip align="end" label={toggleLabel}>
         <button type="button" className="asg-pvhead-btn" aria-label={toggleLabel} data-testid={`${testId}-toggle`} onClick={onToggle}>
