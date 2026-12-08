@@ -172,6 +172,10 @@
   .asg-tool { display: inline-grid; place-items: center; width: 28px; height: 24px; border-radius: var(--r-2); color: var(--ink-3); cursor: pointer; }
   .asg-tool:hover { background: var(--hover); color: var(--ink); }
   .asg-tool:is([aria-pressed="true"], [aria-expanded="true"]) { background: var(--accent-tint); color: var(--accent); }
+  /* To-be 머리의 숨은 줄 표시 - 단추가 아니라 H를 누르고 있는 동안만 켜지는 알림(lib/use-hold-peek.ts) */
+  span.asg-tool { cursor: default; }
+  span.asg-tool:hover { background: none; color: var(--ink-3); }
+  .asg-tool[data-peek], .asg-tool[data-peek]:hover { background: var(--accent-tint); color: var(--accent); }
 
   .asg-search { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); color: var(--ink-3); }
   .asg-search:focus-within { border-color: var(--accent); }
@@ -237,6 +241,8 @@
   .asg-tline-text { flex: 1; min-width: 0; }
   /* 찾는 동안 사람이 연 섹션의 걸리지 않은 줄 - As-is .asg-line[data-search-miss]와 같은 톤(흐리게), 올리면 원래대로. 걸린 줄은 글이 칠해진다(.tree-mark) */
   .asg-tline[data-search-miss]:not(:hover, :focus-within) > .asg-tline-text { color: var(--ink-3); }
+  /* H를 누르고 있는 동안 끼운 숨은 줄(다른 언어) - As-is 숨은 줄과 같은 흐림 + 언어 꼬리표 */
+  .asg-tline[data-hidden] > .asg-tline-text { color: var(--ink-3); }
   .asg-tline > .asg-more { opacity: 0; }
   .asg-tline:is(:hover, :focus-within) > .asg-more, .asg-tline > .asg-more[aria-expanded="true"] { opacity: 1; }
   @media (hover: none) { .asg-tline > .asg-more { opacity: 1; } }

@@ -805,7 +805,15 @@ export async function run() {
     check("F focuses the find bar", await input.evaluate((el) => el === document.activeElement));
     const asisValue = (await input.inputValue()).toLowerCase();
     check("after an As-is row, the bar holds that row's title text (number left out)", asisValue !== "" && asisText.includes(bare(asisValue)), JSON.stringify({ asisValue, asisText }));
-    check("the scope is Both", (await page.locator('[data-testid="assign-search-scope-both"]').getAttribute("aria-pressed")) === "true");
+    const readScope = () => page.locator('.asg-scope [aria-pressed="true"]').getAttribute("data-testid");
+    check("the scope starts as Both", (await readScope()) === "assign-search-scope-both");
+    // Shift+/ 는 찾기 칸 안에서 찾을 곳을 돌리고 물음표를 치지 않는다(사용자 요청 2026-12-08)
+    await input.press("Shift+Slash");
+    check("Shift+/ in the find bar turns the scope to As-is and types nothing", (await readScope()) === "assign-search-scope-asis" && (await input.inputValue()).toLowerCase() === asisValue, JSON.stringify({ scope: await readScope(), value: await input.inputValue() }));
+    await page.locator('[data-testid="assign-search-scope"]').hover();
+    const scopeTip = page.locator('[role="tooltip"]', { hasText: "Shift+/" });
+    await scopeTip.waitFor({ timeout: T });
+    check("hovering the scope buttons tells the Shift+/ key", (await scopeTip.count()) === 1);
     await input.press("Escape");
 
     // 묶음 안 줄을 골라 둔 채 F - 묶음 제목이 아니라 그 줄의 글(사용자 요청 2026-12-06)
@@ -818,6 +826,16 @@ export async function run() {
     await page.keyboard.press("f");
     const lineValue = (await input.inputValue()).toLowerCase();
     check("after a picked line inside a group, the bar holds that line's text (clipped to 80 characters)", lineValue !== "" && lineValue.length <= 80 && lineText.includes(bare(lineValue)), JSON.stringify({ lineValue, lineText }));
+    check("F keeps the scope picked last (As-is) instead of going back to Both", (await readScope()) === "assign-search-scope-asis", String(await readScope()));
+    // 찾기 칸 밖에서도 찾는 글이 있으면 Shift+/ 는 찾을 곳을 돌린다 - 도움말은 열지 않는다
+    const readHelpOpen = () => page.locator('[data-testid="assign-help-toggle"]').getAttribute("aria-expanded");
+    const helpBefore = await readHelpOpen();
+    await page.locator('[data-testid="assign-asis-list"]').focus();
+    await page.keyboard.press("Shift+Slash");
+    check("Shift+/ outside the bar with a find text turns the scope (To-be) and leaves Help as it was", (await readScope()) === "assign-search-scope-tobe" && (await readHelpOpen()) === helpBefore, JSON.stringify({ scope: await readScope(), helpBefore, help: await readHelpOpen() }));
+    await page.keyboard.press("Shift+Slash");
+    check("one more Shift+/ comes back to Both", (await readScope()) === "assign-search-scope-both");
+    await input.focus();
     await input.press("Escape");
 
     const node = page.locator(".asg-node").first();
@@ -838,6 +856,37 @@ export async function run() {
     const shrunk = await readUntil(readShrunk, (value) => value.asis && value.tobe && value.rows === 0);
     check("with no match at all, both Trees show the no-result state instead of name rows - no kept cursor row or hidden picked node is left", shrunk.asis && shrunk.tobe && shrunk.rows === 0, JSON.stringify(shrunk));
     await input.press("Escape");
+  });
+
+  // H 누르고 있기(사용자 요청 2026-12-08) - 1초 뒤부터 떼기 전까지 두 Tree의 숨은 줄, 눈 단추는 그대로. 읽기만 한다
+  await runStep("assign: holding H for a second shows the hidden lines of both Trees until it is let go", {}, async ({ page }) => {
+    await openAssign(page, enBundleId);
+    // As-is 묶음 줄과 To-be 섹션 글을 펼쳐 둔다 - 시드 문서는 한/영 반쪽이라 두 Tree 모두 숨은 다른 언어 줄이 있다
+    await page.locator(".asg-group").first().click();
+    await page.keyboard.press("ArrowRight");
+    await page.locator(".asg-line").first().waitFor({ timeout: T });
+    // 글이 있는 WI 단계 섹션(data-leaf 없음)의 글 펼침 단추 - 아래 섹션이 있는 줄은 접기 단추라 -toggle이 없다. 문서 정보(part:)는 한 언어뿐이라 고르지 않는다
+    const toggle = page.locator('.asg-node[data-path^="ch"]:not([data-leaf]) [data-testid$="-toggle"]').first();
+    const nodeId = ((await toggle.getAttribute("data-testid")) ?? "").replace(/^assign-node-|-toggle$/g, "");
+    await toggle.click();
+    await page.locator(`[data-testid="assign-node-${nodeId}-lines"]`).waitFor({ timeout: T });
+    await page.locator('[data-testid="assign-asis-list"]').focus();
+    const readPeek = () => page.evaluate(() => ({
+      mark: document.querySelector('[data-testid="assign-tobe-peek"]')?.hasAttribute("data-peek") ?? null,
+      asis: document.querySelectorAll('.asg-line[data-hidden]').length,
+      tobe: document.querySelectorAll('.asg-tline[data-hidden]').length,
+      eye: document.querySelector('[data-testid="assign-asis-hidden"]')?.getAttribute("aria-pressed") ?? null,
+    }));
+    check("before H, no hidden line is drawn", JSON.stringify(await readPeek()) === JSON.stringify({ mark: false, asis: 0, tobe: 0, eye: "false" }), JSON.stringify(await readPeek()));
+    await page.keyboard.down("h");
+    await page.waitForTimeout(400);
+    check("a short press shows nothing yet", (await readPeek()).mark === false);
+    const held = await readUntil(readPeek, (value) => value.mark === true && value.asis > 0 && value.tobe > 0);
+    check("held for a second, both Trees show their hidden lines and the To-be eye mark lights", held.mark === true && held.asis > 0 && held.tobe > 0 && held.eye === "false", JSON.stringify(held));
+    check("a To-be hidden line carries its language tag", /^(EN|KO)/.test(((await page.locator(".asg-tline[data-hidden] .asg-line-tag").first().textContent()) ?? "").trim()));
+    await page.keyboard.up("h");
+    const released = await readUntil(readPeek, (value) => value.mark === false && value.asis === 0 && value.tobe === 0);
+    check("let go, the hidden lines are gone again and the eye button was never turned on", released.asis === 0 && released.tobe === 0 && released.eye === "false", JSON.stringify(released));
   });
 
   // Preview 위아래 · 보기 차례 · 떠 있는 창(사용자 결정 2026-12-05 D21) - 읽기만 한다. 배치 기억은 끝에 지운다

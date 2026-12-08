@@ -1,5 +1,5 @@
 // 두 Tree 위의 찾기 줄 하나(44px, 사용자 결정 2026-12-05 D14 · 시안 3-1) - 입력 · Exact n · In order n · Similar n(찾는 글이 길 때 - 사용자 결정 2026-12-06) · 범위 Both | As-is | To-be · ↑↓, 띠의 거름 칩이 걸려 있으면 "Filter · Unassigned ✕".
-// / 로 들어오고(assign-board), Enter · Shift+Enter = 다음 · 앞 결과, Esc = 지우고 Tree로. 맞춤 · 수는 lib/use-tree-search.ts가 정해 넘긴다 - 여기는 그리기만 한다.
+// / 로 들어오고(assign-board), Enter · Shift+Enter = 다음 · 앞 결과, Shift+/ = 찾을 곳 돌리기, Esc = 지우고 Tree로. 맞춤 · 수는 lib/use-tree-search.ts가 정해 넘긴다 - 여기는 그리기만 한다.
 // 찾기 결과 없음(사용자 요청 2026-12-06)의 Tree 칸 빈 상태 TreeSearchEmpty도 여기 하나 - 두 Tree가 같은 것을 쓴다(언제 서는지는 lib/tree-search.ts isSearchEmpty).
 "use client";
 
@@ -9,9 +9,10 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Tooltip } from "@/components/ui/tooltip";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
-import { SEARCH_SCOPES, type SearchCounts, type SearchScope } from "@/lib/tree-search";
+import { SEARCH_SCOPES, stepSearchScope, type SearchCounts, type SearchScope } from "@/lib/tree-search";
 import { BUTTON_SECONDARY } from "@/lib/ui-classes";
 
+const SCOPE_KEY = "Shift+/"; // 찾을 곳을 돌리는 글쇠의 글 - 글쇠 표의 ?(help)와 같은 글쇠, 찾는 동안만 이 일을 한다(assign-board)
 const SHOWN_QUERY_MAX = 40; // 빈 상태 제목에 보일 찾는 글의 최대 글자 수 - 넘으면 말줄임(긴 글이 칸을 여러 줄 덮지 않게)
 
 interface TreeSearchBarProps {
@@ -81,6 +82,10 @@ export function TreeSearchBar({ text, onText, scope, onScope, counts, filterName
             if (event.key === "Enter") {
               event.preventDefault();
               onStep(event.shiftKey ? -1 : 1);
+            } else if (event.key === "?" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+              // Shift+/ - 칸 안에서도 찾을 곳을 돌린다(사용자 요청 2026-12-08). 물음표는 찾는 글에 치지 않는다
+              event.preventDefault();
+              onScope(stepSearchScope(scope));
             } else if (event.key === "Escape") {
               event.preventDefault();
               onText("");
@@ -113,13 +118,16 @@ export function TreeSearchBar({ text, onText, scope, onScope, counts, filterName
           </button>
         </span>
       )}
-      <div className="asg-scope" role="group" aria-label={t("assign.search.scope")}>
-        {SEARCH_SCOPES.map((value) => (
-          <button key={value} type="button" aria-pressed={scope === value} data-testid={`assign-search-scope-${value}`} onClick={() => onScope(value)}>
-            {t(`assign.search.scope.${value}`)}
-          </button>
-        ))}
-      </div>
+      {/* 찾을 곳 - 찾는 동안 Shift+/ 로 차례로 돈다(사용자 요청 2026-12-08), 올리면 그 글쇠를 알린다 */}
+      <Tooltip label={t("assign.search.scopeKey", { key: SCOPE_KEY })}>
+        <div className="asg-scope" role="group" aria-label={t("assign.search.scope")} data-testid="assign-search-scope">
+          {SEARCH_SCOPES.map((value) => (
+            <button key={value} type="button" aria-pressed={scope === value} data-testid={`assign-search-scope-${value}`} onClick={() => onScope(value)}>
+              {t(`assign.search.scope.${value}`)}
+            </button>
+          ))}
+        </div>
+      </Tooltip>
       <div className="asg-snav">
         <Tooltip label={t("assign.search.prev")} align="end">
           <button type="button" className="asg-tool" disabled={!hasHits} aria-label={t("assign.search.prev")} data-testid="assign-search-prev" onClick={() => onStep(-1)}>

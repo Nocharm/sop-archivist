@@ -4,6 +4,8 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.3.0 — 2026-12-08: Assign: `F` keeps the find scope picked last instead of going back to **Both**; `Shift+/` turns the scope Both → As-is → To-be while the find bar has the cursor or a find text (otherwise it still opens Help), and hovering the scope buttons tells the key; holding `H` for a second shows the hidden lines of both Trees until it is let go — As-is as with the eye button (which stays as it was), To-be's open section text with the other language's lines dimmed and tagged `EN` · `KO` — F가 찾을 곳 유지 · 찾는 중 Shift+/ 로 찾을 곳 돌리기 · H 1초 누르고 있는 동안 두 Tree 숨은 줄 보기 (사용자 요청 2026-12-08)
+
 ## v2.2.3 — 2026-12-07
 
 - **범위**: v2.2.2 반짝임이 이미 골라진 묶음 줄 위에서는 거의 보이지 않던 것(사용자 2026-12-07 — 위가 선택되어 있어도 나와야 한다). `main`에서 바로.

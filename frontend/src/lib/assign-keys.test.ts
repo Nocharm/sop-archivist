@@ -46,6 +46,9 @@ describe("findAssignKey", () => {
     expect(press("KeyB", "ㅠ")).toBe("tab_batch");
     expect(press("BracketRight", "]")).toBe("fold_right");
     expect(press("Slash", "?", { shiftKey: true })).toBe("help");
+    expect(press("KeyH", "h")).toBe("peek_hidden");
+    expect(press("KeyH", "ㅗ")).toBe("peek_hidden");
+    expect(press("KeyH", "H", { shiftKey: true })).toBeNull();
   });
 
   it("reads the slash and the question mark by the character typed, whatever the layout needs to type it", () => {

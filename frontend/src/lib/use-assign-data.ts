@@ -38,6 +38,10 @@ export interface AssignDataState {
   /** 숨은 줄 보기(다른 언어 · 잡음 줄까지) - 바꾸면 As-is를 다시 읽는다 */
   withHidden: boolean;
   setWithHidden: (withHidden: boolean) => void;
+  /** H 누르고 있기(lib/use-hold-peek.ts)의 잠깐 보기 - 숨은 줄을 실은 As-is만 받아 끼우고, 떼면 받기 전 As-is로 돌린다. 저장되는 보기(withHidden)와 따로다 */
+  setPeekHidden: (isPeeking: boolean) => void;
+  /** 손질 · 읽기가 싣는 지금 보기 - withHidden이거나 잠깐 보는 중 */
+  readWithHidden: () => boolean;
   /** As-is 손질 응답을 넣는다 - 그 문서를 갈아 끼우고 매핑(묶음 상태 · 옮겨진 행)을 다시 읽는다. 끝나면 풀린다 */
   applyAsisEdit: (result: AsisEditResult) => Promise<void>;
   /** 그 문서의 마지막 As-is 손질 id - 다음 손질이 싣는다 */
@@ -63,6 +67,11 @@ export function useAssignData(bundleId: number): AssignDataState {
   const [withHidden, setHidden] = useState(false);
   // 읽기 · 손질이 나갈 때의 보기 - 단추를 누른 그 순간부터 다음 읽기가 따른다
   const hidden = useRef(false);
+  // 잠깐 보기 - 누르는 중인가, 받기 전 As-is(떼면 다시 받지 않고 바로 돌린다 - 그동안 손질 · 다시 읽기가 있었으면 null이라 다시 읽는다)
+  const peeking = useRef(false);
+  // 잠깐 보기 응답의 차례 - 다시 읽기 · 손질 응답 · 떼기가 올리면 늦게 온 잠깐 보기 응답은 버린다(latest와 따로 - 잠깐 보기가 진행 중인 다시 읽기를 버리지 않게)
+  const peekSeq = useRef(0);
+  const peekBase = useRef<{ asis: AsisDocument[]; editIds: Map<number, number | null> } | null>(null);
   // 손질 응답의 문서를 넣은 값 - 다음 손질이 싣는 마지막 손질 id를 렌더를 기다리지 않고 읽는다
   const editIds = useRef(new Map<number, number | null>());
   // To-be 문서의 마지막 구조 고침 id - 같은 까닭으로 렌더를 기다리지 않고 읽는다
@@ -72,7 +81,9 @@ export function useAssignData(bundleId: number): AssignDataState {
     const mine = ++latest.current;
     setState((prev) => (prev.bundleId === bundleId ? { ...prev, isLoading: true } : { bundleId, data: null, error: null, isLoading: true }));
     try {
-      const [asis, tobe, mappings] = await Promise.all([getBundleAsis(bundleId, undefined, hidden.current), getBundleTobe(bundleId), getBundleMappings(bundleId)]);
+      peekBase.current = null;
+      peekSeq.current += 1;
+      const [asis, tobe, mappings] = await Promise.all([getBundleAsis(bundleId, undefined, hidden.current || peeking.current), getBundleTobe(bundleId), getBundleMappings(bundleId)]);
       if (mine !== latest.current) return;
       viewRevision.current = mappings.revision;
       editIds.current = new Map(asis.documents.map((document) => [document.id, document.last_edit_id]));
@@ -92,6 +103,8 @@ export function useAssignData(bundleId: number): AssignDataState {
     const skipped = hasRevisionGap(viewRevision.current, revision);
     viewRevision.current = revision;
     setBundleRevision(bundleId, revision);
+    peekBase.current = null;
+    peekSeq.current += 1;
     if (replace === null) {
       if (skipped) await load();
       return;
@@ -107,6 +120,30 @@ export function useAssignData(bundleId: number): AssignDataState {
     } catch (error) {
       if (mine === latest.current) setState((prev) => ({ ...prev, error }));
     }
+  }
+
+  /** 잠깐 보기를 시작한다 - 숨은 줄을 실은 As-is만 받는다(To-be · 매핑은 그대로) */
+  async function startPeek(base: AsisDocument[]): Promise<void> {
+    const mine = ++peekSeq.current;
+    peekBase.current = { asis: base, editIds: new Map(editIds.current) };
+    try {
+      const asis = await getBundleAsis(bundleId, undefined, true);
+      if (mine !== peekSeq.current || !peeking.current) return;
+      editIds.current = new Map(asis.documents.map((document) => [document.id, document.last_edit_id]));
+      setState((prev) => (prev.data === null ? prev : { ...prev, data: { ...prev.data, asis: asis.documents } }));
+    } catch (error) {
+      if (mine === peekSeq.current) setState((prev) => ({ ...prev, error }));
+    }
+  }
+
+  /** 잠깐 보기를 끝낸다 - 그동안 바뀐 것이 없으면 받기 전 As-is로 바로, 있었으면 다시 읽는다 */
+  async function endPeek(): Promise<void> {
+    const base = peekBase.current;
+    peekBase.current = null;
+    if (base === null) return load();
+    peekSeq.current += 1; // 아직 오는 중인 잠깐 보기 응답은 버린다
+    editIds.current = base.editIds;
+    setState((prev) => (prev.data === null ? prev : { ...prev, data: { ...prev.data, asis: base.asis } }));
   }
 
   const loadOnEntry = useEffectEvent(() => void load());
@@ -139,6 +176,15 @@ export function useAssignData(bundleId: number): AssignDataState {
       setHidden(next);
       void load();
     },
+    setPeekHidden: (isPeeking) => {
+      if (peeking.current === isPeeking) return;
+      peeking.current = isPeeking;
+      // 눈 단추로 이미 숨은 줄을 보고 있으면 받을 것도 돌릴 것도 없다
+      if (hidden.current || state.data === null) return;
+      if (isPeeking) void startPeek(state.data.asis);
+      else void endPeek();
+    },
+    readWithHidden: () => hidden.current || peeking.current,
     applyAsisEdit: async (result) => {
       const changed = result.document;
       if (changed !== null) editIds.current.set(changed.id, changed.last_edit_id);

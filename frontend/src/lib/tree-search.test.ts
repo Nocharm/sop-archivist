@@ -17,6 +17,7 @@ import {
   SIMILAR_MIN_EOJEOL_KO,
   SIMILAR_MIN_WORDS_EN,
   stepSearchHit,
+  stepSearchScope,
   type SearchQuery,
 } from "./tree-search";
 
@@ -199,5 +200,11 @@ describe("Similar", () => {
   it("paints the shared words lightly as Similar and leaves the other words plain", () => {
     expect(marks(["에탄올 70%로 문지른다."], "에탄올 70%로 닦는다")).toEqual([[["에탄올", "similar"], " ", ["70%로", "similar"], " 문지른다."]]);
     expect(marks(["Wipe it using ethanol 70%."], "wipe with 70% ethanol")).toEqual([[["Wipe", "similar"], " it using ", ["ethanol", "similar"], " ", ["70%", "similar"], "."]]);
+  });
+});
+
+describe("stepSearchScope", () => {
+  it("turns Both → As-is → To-be → Both (Shift+/ while finding)", () => {
+    expect([stepSearchScope("both"), stepSearchScope("asis"), stepSearchScope("tobe")]).toEqual(["asis", "tobe", "both"]);
   });
 });

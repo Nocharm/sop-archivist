@@ -232,6 +232,11 @@ export function stepSearchHit(at: number, count: number, direction: 1 | -1): num
   return (at + direction + count) % count;
 }
 
+/** 찾을 곳을 차례로 돌린다 - Both → As-is → To-be → Both(찾는 중의 Shift+/, 사용자 요청 2026-12-08) */
+export function stepSearchScope(scope: SearchScope): SearchScope {
+  return SEARCH_SCOPES[(SEARCH_SCOPES.indexOf(scope) + 1) % SEARCH_SCOPES.length];
+}
+
 export interface MarkPiece {
   text: string;
   /** exact = 진한 형광, order = 옅은 형광, similar = 더 옅은 형광, null = 칠 없음 */

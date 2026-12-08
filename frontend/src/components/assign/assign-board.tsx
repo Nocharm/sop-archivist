@@ -106,6 +106,7 @@ import {
 } from "@/lib/assign-model";
 import { useBundle } from "@/lib/bundle-store";
 import { setHelpOpen, useHelpPrefs } from "@/lib/help-prefs";
+import { useHoldPeek } from "@/lib/use-hold-peek";
 import { useI18n } from "@/lib/i18n";
 import { countReplacedRows } from "@/lib/justification-model";
 import { navigate } from "@/lib/nav-buffer";
@@ -124,7 +125,7 @@ import { useHoverLinks } from "@/lib/use-hover-links";
 import { useTobeLinks } from "@/lib/use-link-lines";
 import { forgetTobePlaces } from "@/lib/use-tobe-places";
 import { useTreeFoldMotion } from "@/lib/use-tree-fold-motion";
-import { isSearchEmpty } from "@/lib/tree-search";
+import { isSearchEmpty, stepSearchScope } from "@/lib/tree-search";
 import { useTreeSearch } from "@/lib/use-tree-search";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { buildTobeShown, listHoverEnds } from "@/lib/link-lines";
@@ -229,7 +230,7 @@ interface AssignDeskProps {
   applyWrite: (write: MappingWrite) => void;
   readRevision: () => number | null;
   /** As-is 손질이 쓰는 자료 길 - 숨은 줄 보기, 손질 응답 넣기, 문서의 마지막 손질 id */
-  asisEdit: Pick<AssignDataState, "withHidden" | "setWithHidden" | "applyAsisEdit" | "readEditId" | "applyTobeEdit" | "readTobeEditId">;
+  asisEdit: Pick<AssignDataState, "withHidden" | "setWithHidden" | "setPeekHidden" | "readWithHidden" | "applyAsisEdit" | "readEditId" | "applyTobeEdit" | "readTobeEditId">;
   /** 주소로 여는 자리(`?group=` · `?doc=`) */
   start: AssignStart;
 }
@@ -296,6 +297,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   // 글쇠를 꾹 눌러 옮기는 중인가 - 원본이 움직임 없이 바로 따라간다
   const [repeating, setRepeating] = useState(false);
   const help = useHelpPrefs("assign");
+  // H 누르고 있기 - 누르는 동안만 두 Tree의 숨은 줄을 본다(사용자 요청 2026-12-08). As-is는 숨은 줄을 실은 As-is를 잠깐 받아 끼우고, To-be는 펼친 글이 두 언어 줄을 받는다
+  const isPeekingHidden = useHoldPeek(asisEdit.setPeekHidden);
   // 호버 연결이 듣는 판(.asg-board)
   const [board, setBoard] = useState<HTMLDivElement | null>(null);
   // 펼치기 · 접기의 아코디언 움직임(P3) - 접힘 · 줄 펼침을 바꾸는 곳은 모두 이것을 지난다
@@ -306,7 +309,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const queue = useAssignQueue(bundleId, {
     readRevision,
     readEditId: asisEdit.readEditId,
-    readWithHidden: () => asisEdit.withHidden,
+    readWithHidden: asisEdit.readWithHidden,
     onAsis: (result, command) => handleAsisResult(result, command),
     readTobeEditId: asisEdit.readTobeEditId,
     onTobe: (result, command) => handleTobeResult(result, command),
@@ -869,6 +872,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     const hit = findAssignKey(event);
     // Space · M · A는 바닥 시트의 것이다 - 누르고 있기 · 탁을 keyup까지 보고 시트가 정한다(lib/use-bottom-sheet.ts)
     if (hit === null || hit.id === "sheet_result" || hit.id === "sheet_match" || hit.id === "sheet_paragraphs") return;
+    // H는 keyup까지 보는 lib/use-hold-peek.ts의 것이다
+    if (hit.id === "peek_hidden") return;
     // ↑ · ↓는 가리킬 추천이 있을 때만 이 화면의 것이다 - 없으면 브라우저가 칸을 굴린다
     if ((hit.id === "point_next" || hit.id === "point_prev") && candidates.length === 0) return;
     // Esc는 찾는 글이 있을 때만 이 화면의 것이다 - 찾기 칸 밖에 초점이 있어도 비운다(사용자 요청 2026-12-07, 찾기 칸 안의 Esc는 칸이 받는다)
@@ -956,17 +961,15 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         goNextUnassigned(pick.cursor);
         break;
       case "find_row": {
-        // F - 마지막으로 고른 Tree의 줄 글을 찾기 칸에 넣고 찾는다(범위 Both). 고른 줄이 없으면 / 처럼 칸으로만 간다. → · ←와 같은 규칙으로 마지막 Tree를 가른다
+        // F - 마지막으로 고른 Tree의 줄 글을 찾기 칸에 넣고 찾는다. 고른 줄이 없으면 / 처럼 칸으로만 간다. → · ←와 같은 규칙으로 마지막 Tree를 가른다.
+        // 찾을 곳(Both · As-is · To-be)은 마지막에 고른 그대로 둔다(사용자 요청 2026-12-08 - 전에는 매번 Both로 돌아갔다)
         const nodeId = nodeKeysPick === rawPick ? pickedNodeId : null;
         const cursorEntry = pick.cursor === null ? undefined : entryById.get(pick.cursor);
         // As-is가 마지막이고 묶음 안 줄을 골랐으면 묶음 제목이 아니라 그 줄의 글 - 초점이 있는 줄(assign-line-<id>)을 먼저 본다
         const focusedLine = /^assign-line-(\d+)$/.exec(document.activeElement?.closest<HTMLElement>('[data-testid^="assign-line-"]')?.dataset.testid ?? "");
         const lineSeed = nodeId === null ? readFindLineSeed(cursorEntry, pick.lines, focusedLine === null ? null : Number(focusedLine[1])) : null;
         const seed = lineSeed ?? readFindRowSeed(nodeId === null ? undefined : nodeIndex.get(nodeId)?.node, cursorEntry);
-        if (seed !== null) {
-          search.setScope("both");
-          search.setText(seed);
-        }
+        if (seed !== null) search.setText(seed);
         const input = document.querySelector<HTMLInputElement>('[data-testid="assign-tree-search"]');
         input?.focus();
         break;
@@ -1001,6 +1004,11 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         if (!event.repeat) setRightFolded(!readAssignLayout().rightFolded);
         break;
       case "help":
+        // 찾는 글이 있으면 Shift+/ 는 찾을 곳을 돌린다(사용자 요청 2026-12-08), 없으면 도움말. 찾기 칸 안의 Shift+/ 는 칸이 받는다(tree-search-bar)
+        if (search.text !== "") {
+          search.setScope(stepSearchScope(search.scope));
+          break;
+        }
         if (!help.isOpen) unfoldRight();
         setHelpOpen("assign", !help.isOpen);
         break;
@@ -1183,6 +1191,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               onFoldNode={handleFoldNode}
               onToggleDocument={handleToggleDocument}
               renderEditItems={canWrite ? tobeEdit.renderMenuItems : undefined}
+              peekHidden={isPeekingHidden}
             />
           </div>
         }
