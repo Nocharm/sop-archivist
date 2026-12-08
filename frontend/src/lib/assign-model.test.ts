@@ -203,6 +203,8 @@ describe("pick", () => {
     expect(readLineClick(null, 1002, true, plain)).toBe("pick"); // 이미 고른 줄
     expect(readLineClick(null, 1002, false, { shift: true, ctrl: false })).toBe("pick");
     expect(readLineClick(null, 1002, false, { shift: false, ctrl: true })).toBe("pick");
+    // 그 묶음에서 줄을 고른 동안은 같은 묶음의 다른 줄이 한 번에(사용자 요청 2026-12-08)
+    expect(readLineClick(null, 1003, false, plain, true)).toBe("pick");
     const picked = pickGroup(102);
     expect(armLineGroup(picked, 102)).toBe(picked);
     expect(armLineGroup({ ...picked, lines: [1002] }, 102)).toEqual(picked);

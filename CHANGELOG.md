@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.3.1 — 2026-12-08: Assign: one **Hidden lines** button left of **Undo** in the top strip shows and hides the hidden lines of both Trees (the As-is head eye button and the To-be head mark are gone — the To-be mark's tooltip showed a raw message key); holding `H` fills that button in about 0.6s and then shows them until it is let go; hidden lines fade in and fade out (off under reduced motion); once a line is picked, one press moves the pick to another line of the same group — 숨은 줄 단추 하나(두 Tree) · H 차오름 0.6초 · 나타남/사라짐 움직임 · 같은 묶음 안 줄은 한 번에 옮겨 감 (사용자 요청 2026-12-08)
 - v2.3.0 — 2026-12-08: Assign: `F` keeps the find scope picked last instead of going back to **Both**; `Shift+/` turns the scope Both → As-is → To-be while the find bar has the cursor or a find text (otherwise it still opens Help), and hovering the scope buttons tells the key; holding `H` for a second shows the hidden lines of both Trees until it is let go — As-is as with the eye button (which stays as it was), To-be's open section text with the other language's lines dimmed and tagged `EN` · `KO` — F가 찾을 곳 유지 · 찾는 중 Shift+/ 로 찾을 곳 돌리기 · H 1초 누르고 있는 동안 두 Tree 숨은 줄 보기 (사용자 요청 2026-12-08)
 
 ## v2.2.3 — 2026-12-07

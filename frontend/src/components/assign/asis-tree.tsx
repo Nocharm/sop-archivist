@@ -9,7 +9,7 @@
 // 그림 줄 · 표 머리 줄(사용자 요청 2026-12-06)은 누르면 열린 Preview가 원본의 그 그림 · 표로 가고, 앞 아이콘 표지(components/assign/jump-mark.tsx)는 Preview를 열고 간다 - 자리는 서버 값(xml_path).
 "use client";
 
-import { Check, Eye, EyeOff, Image as ImageIcon, MoreHorizontal, Search, Table2, TriangleAlert } from "lucide-react";
+import { Check, Image as ImageIcon, MoreHorizontal, Search, Table2, TriangleAlert } from "lucide-react";
 import { memo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import { IconText } from "@/components/assign/icon-chip";
@@ -22,7 +22,6 @@ import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadMoreBlock } from "@/components/ui/load-more";
 import { Menu } from "@/components/ui/menu";
-import { Tooltip } from "@/components/ui/tooltip";
 import { TreeDocHead, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSimilar, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
 import type { AsisDocument, AsisGroup, AsisLine, AsisTable, GroupState, ResolvedTarget, SourceRef } from "@/lib/api-assign";
 import { preventModifierSelect } from "@/lib/box-drag";
@@ -108,9 +107,6 @@ interface AsisTreeProps {
   onMenuAction: (source: SourceRef, action: SourceAction) => void;
   /** 판 머리의 도구 자리에 더할 것(문단 Excel - As-is 손질 모듈의 단추) */
   headTools?: ReactNode;
-  /** 숨은 줄 보기(다른 언어 · 잡음 줄까지) */
-  withHidden?: boolean;
-  onWithHidden?: (withHidden: boolean) => void;
   /** As-is 손질 메뉴 항목 - 그 대상의 메뉴에 더한다(쓸 수 있을 때만 준다) */
   renderEditItems?: (subject: EditSubject, close: () => void) => ReactNode;
   /** 묶음 머리의 ⚠를 눌렀다 */
@@ -182,13 +178,6 @@ export function AsisTree(props: AsisTreeProps) {
             <>
               <TreeLinesSwitch testId="assign-asis-lines" />
               {props.headTools}
-              {props.onWithHidden && (
-                <Tooltip align="end" label={t("assign.edit.showHidden")}>
-                  <button type="button" className="asg-tool" aria-pressed={props.withHidden === true} aria-label={t("assign.edit.showHidden")} data-testid="assign-asis-hidden" onClick={() => props.onWithHidden?.(props.withHidden !== true)}>
-                    {props.withHidden === true ? <Eye size={14} strokeWidth={1.5} aria-hidden /> : <EyeOff size={14} strokeWidth={1.5} aria-hidden />}
-                  </button>
-                </Tooltip>
-              )}
             </>
           }
         />

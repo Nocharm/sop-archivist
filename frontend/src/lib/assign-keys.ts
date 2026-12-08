@@ -50,7 +50,7 @@ export const ASSIGN_KEYS: readonly AssignKey[] = [
   { id: "sheet_match", key: "m", shift: false, labelKey: "assign.key.sheetMatch" },
   // A - 바닥 시트 As-is 문단 탭(사용자 요청 2026-12-07), M과 같은 여닫기
   { id: "sheet_paragraphs", key: "a", shift: false, labelKey: "assign.key.sheetParagraphs" },
-  // H 누르고 있기 - 1초 뒤부터 떼기 전까지 To-be Tree 펼친 글의 숨은 줄(다른 언어)이 보인다(사용자 요청 2026-12-08). keyup까지 보는 lib/use-hold-peek.ts가 받는다
+  // H 누르고 있기 - 숨은 줄 단추가 차오른 뒤(HOLD_PEEK_MS) 떼기 전까지 두 Tree의 숨은 줄이 보인다(사용자 요청 2026-12-08). keyup까지 보는 lib/use-hidden-view.ts가 받는다
   { id: "peek_hidden", key: "h", shift: false, labelKey: "assign.key.peekHidden" },
   // ? (Shift+/) - 도움말, 찾는 글이 있으면 찾을 곳 돌리기(사용자 요청 2026-12-08)
   { id: "help", key: "?", shift: true, labelKey: "assign.key.help" },

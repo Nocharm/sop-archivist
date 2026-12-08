@@ -1,17 +1,18 @@
 // 배정 화면 위쪽의 띠(사용자 결정 2026-12-05 D15 - 거름 칩은 띠에 한 번만, D1 - 좁은 모드의 띠 단추는 아이콘 + 글쇠) - 진행 수(배정 / 묶음), 상태 거름 칩(칩마다 그 거름이 보일 묶음 수 - 거름과 수가 한 번만 나온다), 다음 미배정으로 가기,
-// 알림(다른 모듈이 notices 자리에 더한다), 되돌리기, Export. 진행 수의 속(배정 · 갈라짐 · 일부 · 미배정 · 바뀐 행 · 사유 없음 - 서버가 보낸 상태를 센 값)은 진행 수에 올리면 뜨고
+// 알림(다른 모듈이 notices 자리에 더한다), 두 Tree의 숨은 줄 보기(눈 단추 · H 누르고 있기), 되돌리기, Export. 진행 수의 속(배정 · 갈라짐 · 일부 · 미배정 · 바뀐 행 · 사유 없음 - 서버가 보낸 상태를 센 값)은 진행 수에 올리면 뜨고
 // 화면 낭독기에도 읽힌다(키보드 초점으로도 뜬다 - hv8). 거름 칩마다 그 거름이 무엇을 보이는지와 수가 툴팁으로 뜬다. 좁은 폭에서는 단추의 이름이 숨고 아이콘과 글쇠만 남는다(styles/assign.css) - 그때는 올리면 이름이 뜬다.
 // 보내지 못해 멈춘 쓰기가 있으면 그 까닭과 다시 시도 · 버리기를 여기에 보인다.
 "use client";
 
-import { ArrowRight, Download, Loader2, RotateCcw, SkipForward, TriangleAlert, Undo2, X } from "lucide-react";
-import type { ReactNode } from "react";
+import { ArrowRight, Download, Eye, EyeOff, Loader2, RotateCcw, SkipForward, TriangleAlert, Undo2, X } from "lucide-react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { Tooltip } from "@/components/ui/tooltip";
 import type { MappingProgress } from "@/lib/api-assign";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { HIDDEN_WHEN_EMPTY, STATE_FILTERS, type StateFilter } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
+import { HOLD_PEEK_MS, type HiddenView } from "@/lib/use-hidden-view";
 
 interface ProgressStripProps {
   progress: MappingProgress;
@@ -31,13 +32,15 @@ interface ProgressStripProps {
   onExport: () => void;
   onRetry: () => void;
   onDrop: () => void;
+  /** 두 Tree의 숨은 줄 보기(lib/use-hidden-view.ts) - 되돌리기 왼쪽의 눈 단추 */
+  hidden: Pick<HiddenView, "isShown" | "isFilling" | "toggle">;
   /** 다른 모듈의 알림(이름 없는 아이콘 · 공장 미지정 · 번호 튐) - 짧은 글만, 풀이는 툴팁(띠가 한 줄에 든다) */
   notices?: ReactNode;
 }
 
 const COUNTS = ["groups", "assigned", "split", "partial", "unassigned"] as const;
 
-export function ProgressStrip({ progress, changes, filter, filterCounts, onFilter, canWrite, nSending, isHalted, onNextUnassigned, onUndo, onExport, onRetry, onDrop, notices }: ProgressStripProps) {
+export function ProgressStrip({ progress, changes, filter, filterCounts, onFilter, canWrite, nSending, isHalted, onNextUnassigned, onUndo, onExport, onRetry, onDrop, hidden, notices }: ProgressStripProps) {
   const { t } = useI18n();
   const details: [key: string, label: string, n: number][] = [
     ...COUNTS.map((key): [string, string, number] => [key, t(`assign.progress.${key}`), progress[key]]),
@@ -112,6 +115,25 @@ export function ProgressStrip({ progress, changes, filter, filterCounts, onFilte
           </span>
         )
       )}
+      {/* 숨은 줄 - 두 Tree 함께(사용자 요청 2026-12-08). H를 누르고 있으면 색이 차오른 뒤 떼기 전까지 켜진다(styles/assign.css asg-hold-fill) */}
+      <Tooltip label={t("assign.hidden.tip", { key: formatAssignKey("peek_hidden") })}>
+        <button
+          type="button"
+          className="btn ghost asg-hidden-btn"
+          aria-pressed={hidden.isShown}
+          aria-label={t("assign.edit.showHidden")}
+          data-filling={hidden.isFilling ? "" : undefined}
+          data-testid="assign-hidden"
+          style={{ "--hold-ms": `${HOLD_PEEK_MS}ms` } as CSSProperties}
+          onClick={hidden.toggle}
+        >
+          {hidden.isShown ? <Eye size={14} strokeWidth={1.5} aria-hidden /> : <EyeOff size={14} strokeWidth={1.5} aria-hidden />}
+          <span className="asg-strip-label" data-clip>
+            {t("assign.edit.showHidden")}
+          </span>
+          <kbd className="asg-strip-label">{formatAssignKey("peek_hidden")}</kbd>
+        </button>
+      </Tooltip>
       {canWrite && (
         <Tooltip whenClipped label={`${t("assign.undo")} · ${formatAssignKey("undo")}`}>
           <button type="button" className="btn ghost" aria-label={t("assign.undo")} data-testid="assign-undo" onClick={onUndo}>

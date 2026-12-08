@@ -632,9 +632,9 @@ describe("AssignBoard", () => {
     expect(find("assign-panel-state")?.dataset.state).toBe("assigned");
     expect(find("assign-panel-state")?.textContent).toBe("→ 1 section");
     await click("assign-line-1010");
-    expect(find("assign-panel-state")?.dataset.state).toBe("split"); // 다른 줄을 한 번 누르면 묶음으로 돌아간다
+    expect(find("assign-panel-state")?.dataset.state).toBe("unassigned"); // 줄을 고른 동안 같은 묶음의 다른 줄은 한 번에 옮겨 간다(사용자 요청 2026-12-08)
     await click("assign-line-1010");
-    expect(find("assign-panel-state")?.dataset.state).toBe("unassigned");
+    expect(find("assign-panel-state")?.dataset.state).toBe("unassigned"); // 골라 둔 줄을 다시 눌러도 그 줄 그대로
   });
 
   it("moving to another group lets go of the tree pick, unless the Preview shows only the To-be (사용자 요청 2026-12-07)", async () => {

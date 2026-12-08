@@ -314,10 +314,10 @@ describe("As-is edit tools on the assign board", () => {
     api.getBundleMappings.mockResolvedValue(mappings(5, hidden));
     editApi.postAsisEdit.mockResolvedValue(applied(6, hidden));
 
-    await click("assign-asis-hidden");
+    await click("assign-hidden"); // 띠의 숨은 줄 단추 하나가 두 Tree를 함께 켠다
     await flush();
     expect(api.getBundleAsis.mock.calls.at(-1)?.[2]).toBe(true);
-    expect(find("assign-asis-hidden")?.getAttribute("aria-pressed")).toBe("true");
+    expect(find("assign-hidden")?.getAttribute("aria-pressed")).toBe("true");
     expect(find("assign-doc-1-ungrouped")?.textContent).toContain("Contents ..... 3");
 
     await click("assign-group-103-toggle");

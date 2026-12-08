@@ -457,7 +457,7 @@ To-be 문서는 **Ready가 되는 업로드 트랜잭션에서** 섹션 나무(�
 |---|---|---|---|
 | `GET /bundles/{id}/tobe` | 구성원 | — | `{documents: TobeDocument[]}` — 묶음의 Ready인 To-be 문서 전부(올린 차례)와 그 나무 |
 | `GET /bundles/{id}/tobe/lines` | 구성원 | — | `{lines: {node_id, line_id, text, order}[]}` — 찾기용(사용자 요청 2026-12-06): 나무에 보이는 마디(줄 마디가 아닌 것)마다 그 마디의 글 — `/tobe-nodes/{id}/lines`(`all_langs` 없이)와 같은 범위 · 같은 언어 고르기(출력 언어, 없으면 다른 언어), 글이 빈 줄은 빼고, 숨긴 마디(앞 섹션에 합침)는 싣지 않는다. 문서 · 나무 · 줄 차례. `line_id`는 펼친 글 줄의 `id`와 같다. 화면은 To-be에 찾기가 걸릴 때 한 번 받고 To-be 문서 · 마지막 구조 고침이 바뀌면 다시 받는다(최악 1,500섹션 약 0.08초 · 0.6MB) |
-| `GET /tobe-nodes/{id}/lines` | 구성원 | `?all_langs=1` 선택 | `TobeLines` — 그 마디의 글. 화면이 섹션을 펼칠 때 부르고, `H`를 누르고 있는 동안(숨은 줄 잠깐 보기)은 `all_langs=true`로 한 번 더 받아 보통 글에 없는 줄을 숨은 줄로 그린다 |
+| `GET /tobe-nodes/{id}/lines` | 구성원 | `?all_langs=1` 선택 | `TobeLines` — 그 마디의 글. 화면이 섹션을 펼칠 때 부르고, 숨은 줄을 보는 동안(띠의 숨은 줄 단추 · `H` 누르고 있기)은 `all_langs=true`로 한 번 더 받아 보통 글에 없는 줄을 숨은 줄로 그린다 |
 | `GET /documents/{id}/tobe-places` | 구성원 | — | `TobePlaces` — 그 To-be 문서의 마디마다 원본 자리(Preview의 To-be 판이 원본을 그리기 전에 문서마다 한 번, U7). As-is 문서면 `places: []` |
 
 나무를 읽는 법(backend `app/sop/tobe_tree.py`, 판정은 서버에만 있다):

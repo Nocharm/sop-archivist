@@ -1,4 +1,7 @@
-// i18n 사전 단위 테스트 - en/ko 키 일치, 빈 문구 금지, 권한 라벨 7종 존재를 확인한다.
+// i18n 사전 단위 테스트 - en/ko 키 일치, 빈 문구 금지, 권한 라벨 7종 존재, 코드에 글자 그대로 쓴 t("…") 키가 사전에 있는지를 확인한다.
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { MESSAGES } from "./i18n-messages";
@@ -48,5 +51,25 @@ describe("MESSAGES", () => {
       expect(MESSAGES.en[key], key).toBe(en);
       expect(MESSAGES.ko[key], key).toBe(ko);
     }
+  });
+});
+
+describe("message keys written in the code", () => {
+  it("has every literal t(\"…\") key in both languages", () => {
+    // 2026-12-08 - 사전에 없는 키를 t("…")로 쓰면 화면(툴팁)에 키 이름이 그대로 떴다. 고치려면 그 키를 i18n-messages.ts의 en · ko에 더한다
+    const root = resolve(__dirname, "..");
+    const listSources = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) return listSources(path);
+        return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [path] : [];
+      });
+    const missing = listSources(root).flatMap((path) =>
+      Array.from(readFileSync(path, "utf8").matchAll(/\bt\("([a-zA-Z0-9_.]+)"/g), (match) => match[1])
+        .filter((key) => !(key in MESSAGES.en) || !(key in MESSAGES.ko))
+        .map((key) => `${relative(root, path)}: ${key}`),
+    );
+
+    expect(missing).toEqual([]);
   });
 });

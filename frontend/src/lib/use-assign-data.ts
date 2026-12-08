@@ -38,7 +38,7 @@ export interface AssignDataState {
   /** 숨은 줄 보기(다른 언어 · 잡음 줄까지) - 바꾸면 As-is를 다시 읽는다 */
   withHidden: boolean;
   setWithHidden: (withHidden: boolean) => void;
-  /** H 누르고 있기(lib/use-hold-peek.ts)의 잠깐 보기 - 숨은 줄을 실은 As-is만 받아 끼우고, 떼면 받기 전 As-is로 돌린다. 저장되는 보기(withHidden)와 따로다 */
+  /** H 누르고 있기(lib/use-hidden-view.ts)의 잠깐 보기 - 숨은 줄을 실은 As-is만 받아 끼우고, 떼면 받기 전 As-is로 돌린다. 저장되는 보기(withHidden)와 따로다 */
   setPeekHidden: (isPeeking: boolean) => void;
   /** 손질 · 읽기가 싣는 지금 보기 - withHidden이거나 잠깐 보는 중 */
   readWithHidden: () => boolean;

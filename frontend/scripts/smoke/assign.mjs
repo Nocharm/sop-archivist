@@ -858,8 +858,8 @@ export async function run() {
     await input.press("Escape");
   });
 
-  // H 누르고 있기(사용자 요청 2026-12-08) - 1초 뒤부터 떼기 전까지 두 Tree의 숨은 줄, 눈 단추는 그대로. 읽기만 한다
-  await runStep("assign: holding H for a second shows the hidden lines of both Trees until it is let go", {}, async ({ page }) => {
+  // 숨은 줄 단추 하나(사용자 요청 2026-12-08) - 위쪽 띠 단추가 두 Tree를 함께 켜고 끈다. H를 누르고 있으면 단추가 차오른 뒤 떼기 전까지 보인다. 읽기만 한다
+  await runStep("assign: one Hidden lines button and a held H show the hidden lines of both Trees", {}, async ({ page }) => {
     await openAssign(page, enBundleId);
     // As-is 묶음 줄과 To-be 섹션 글을 펼쳐 둔다 - 시드 문서는 한/영 반쪽이라 두 Tree 모두 숨은 다른 언어 줄이 있다
     await page.locator(".asg-group").first().click();
@@ -870,23 +870,38 @@ export async function run() {
     const nodeId = ((await toggle.getAttribute("data-testid")) ?? "").replace(/^assign-node-|-toggle$/g, "");
     await toggle.click();
     await page.locator(`[data-testid="assign-node-${nodeId}-lines"]`).waitFor({ timeout: T });
-    await page.locator('[data-testid="assign-asis-list"]').focus();
-    const readPeek = () => page.evaluate(() => ({
-      mark: document.querySelector('[data-testid="assign-tobe-peek"]')?.hasAttribute("data-peek") ?? null,
+    const readHidden = () => page.evaluate(() => ({
+      on: document.querySelector('[data-testid="assign-hidden"]')?.getAttribute("aria-pressed") ?? null,
+      filling: document.querySelector('[data-testid="assign-hidden"]')?.hasAttribute("data-filling") ?? null,
       asis: document.querySelectorAll('.asg-line[data-hidden]').length,
       tobe: document.querySelectorAll('.asg-tline[data-hidden]').length,
-      eye: document.querySelector('[data-testid="assign-asis-hidden"]')?.getAttribute("aria-pressed") ?? null,
     }));
-    check("before H, no hidden line is drawn", JSON.stringify(await readPeek()) === JSON.stringify({ mark: false, asis: 0, tobe: 0, eye: "false" }), JSON.stringify(await readPeek()));
-    await page.keyboard.down("h");
-    await page.waitForTimeout(400);
-    check("a short press shows nothing yet", (await readPeek()).mark === false);
-    const held = await readUntil(readPeek, (value) => value.mark === true && value.asis > 0 && value.tobe > 0);
-    check("held for a second, both Trees show their hidden lines and the To-be eye mark lights", held.mark === true && held.asis > 0 && held.tobe > 0 && held.eye === "false", JSON.stringify(held));
+    const isAllShown = (value) => value.on === "true" && value.asis > 0 && value.tobe > 0;
+    const isAllHidden = (value) => value.on === "false" && value.asis === 0 && value.tobe === 0;
+    check("before anything, no hidden line is drawn", isAllHidden(await readHidden()), JSON.stringify(await readHidden()));
+    const [button, undo] = [await page.locator('[data-testid="assign-hidden"]').boundingBox(), await page.locator('[data-testid="assign-undo"]').boundingBox()];
+    check("the Hidden lines button sits left of Undo", button !== null && undo !== null && button.x + button.width <= undo.x + 1, JSON.stringify({ button, undo }));
+
+    // 단추 하나로 두 Tree를 함께 켜고 끈다
+    await page.locator('[data-testid="assign-hidden"]').click();
+    const clickedOn = await readUntil(readHidden, isAllShown);
+    check("the button shows the hidden lines of both Trees", isAllShown(clickedOn), JSON.stringify(clickedOn));
     check("a To-be hidden line carries its language tag", /^(EN|KO)/.test(((await page.locator(".asg-tline[data-hidden] .asg-line-tag").first().textContent()) ?? "").trim()));
+    await page.locator('[data-testid="assign-hidden"]').click();
+    const clickedOff = await readUntil(readHidden, isAllHidden);
+    check("pressing it again hides them in both Trees", isAllHidden(clickedOff), JSON.stringify(clickedOff));
+
+    // H 누르고 있기 - 단추가 차오르는 동안은 아직 숨김, 다 차면 보이고, 떼면 원래대로
+    await page.locator('[data-testid="assign-asis-list"]').focus();
+    await page.keyboard.down("h");
+    await page.waitForTimeout(150);
+    const early = await readHidden();
+    check("a short press fills the button and shows nothing yet", early.filling === true && early.asis === 0 && early.tobe === 0, JSON.stringify(early));
+    const held = await readUntil(readHidden, isAllShown);
+    check("held until the button is full, both Trees show their hidden lines", isAllShown(held), JSON.stringify(held));
     await page.keyboard.up("h");
-    const released = await readUntil(readPeek, (value) => value.mark === false && value.asis === 0 && value.tobe === 0);
-    check("let go, the hidden lines are gone again and the eye button was never turned on", released.asis === 0 && released.tobe === 0 && released.eye === "false", JSON.stringify(released));
+    const released = await readUntil(readHidden, (value) => isAllHidden(value) && value.filling === false);
+    check("let go, the hidden lines are gone again and the button is off", isAllHidden(released) && released.filling === false, JSON.stringify(released));
   });
 
   // Preview 위아래 · 보기 차례 · 떠 있는 창(사용자 결정 2026-12-05 D21) - 읽기만 한다. 배치 기억은 끝에 지운다
@@ -1332,6 +1347,11 @@ export async function run() {
       check("the first press on a line keeps its group picked", (await getText(page, "assign-panel-count")).trim() !== "Lines picked: 1");
       await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).click();
       check("the panel counts the picked line", (await getText(page, "assign-panel-count")).trim() === "Lines picked: 1", await getText(page, "assign-panel-count"));
+      // 줄을 고른 동안 같은 묶음의 다른 줄은 한 번 누르기로 옮겨 간다(사용자 요청 2026-12-08) - 다시 lines[1]로 돌아와 아래 단계는 그대로
+      await page.locator(`[data-testid="assign-line-${lines[0].id}"]`).click();
+      check("one press moves the line pick to another line of the same group", (await page.locator(`[data-testid="assign-line-${lines[0].id}"]`).getAttribute("data-selected")) === "" && (await page.locator(".asg-line[data-selected]").count()) === 1);
+      await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).click();
+      check("and one press moves it back", (await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).getAttribute("data-selected")) === "" && (await page.locator(".asg-line[data-selected]").count()) === 1);
       await clickNode(page, nodes["ch3"]);
       await page.keyboard.press("Enter");
       await waitChip(page, group.id, "split");

@@ -106,7 +106,7 @@ import {
 } from "@/lib/assign-model";
 import { useBundle } from "@/lib/bundle-store";
 import { setHelpOpen, useHelpPrefs } from "@/lib/help-prefs";
-import { useHoldPeek } from "@/lib/use-hold-peek";
+import { useHiddenView } from "@/lib/use-hidden-view";
 import { useI18n } from "@/lib/i18n";
 import { countReplacedRows } from "@/lib/justification-model";
 import { navigate } from "@/lib/nav-buffer";
@@ -297,8 +297,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   // 글쇠를 꾹 눌러 옮기는 중인가 - 원본이 움직임 없이 바로 따라간다
   const [repeating, setRepeating] = useState(false);
   const help = useHelpPrefs("assign");
-  // H 누르고 있기 - 누르는 동안만 두 Tree의 숨은 줄을 본다(사용자 요청 2026-12-08). As-is는 숨은 줄을 실은 As-is를 잠깐 받아 끼우고, To-be는 펼친 글이 두 언어 줄을 받는다
-  const isPeekingHidden = useHoldPeek(asisEdit.setPeekHidden);
+  // 숨은 줄 보기 하나(사용자 요청 2026-12-08) - 띠의 눈 단추 · H 누르고 있기가 두 Tree를 함께. As-is는 숨은 줄을 실은 As-is를 받고, To-be는 펼친 글이 두 언어 줄을 받는다
+  const hiddenView = useHiddenView(asisEdit);
   // 호버 연결이 듣는 판(.asg-board)
   const [board, setBoard] = useState<HTMLDivElement | null>(null);
   // 펼치기 · 접기의 아코디언 움직임(P3) - 접힘 · 줄 펼침을 바꾸는 곳은 모두 이것을 지난다
@@ -616,7 +616,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     }
     setPick((prev) => clickGroup(prev, order, groupId, mods));
   });
-  // 묶음 안 줄 - 두 번 눌러야 그 줄만 따로 고른다(lib/assign-model readLineClick): 첫 누르기는 묶음을 고르고 그 줄을 겨눈다(반짝임 · 겨눈 줄 표시)
+  // 묶음 안 줄 - 두 번 눌러야 그 줄만 따로 고른다(lib/assign-model readLineClick): 첫 누르기는 묶음을 고르고 그 줄을 겨눈다(반짝임 · 겨눈 줄 표시).
+  // 그 묶음에서 줄을 골라 둔 동안은 같은 묶음의 다른 줄이 한 번에 고른다
   const handleLineClick = useLatestCallback((groupId: number, lineId: number, mods: ClickMods, how: LineClickHow) => {
     const entry = entryById.get(groupId);
     const lineOrder = entry === undefined ? [] : listPickableLines(entry.group);
@@ -625,7 +626,9 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     reclickFold.current = null;
     const isPicked = pick.lines.includes(lineId);
     if (isFirstPress(mods.count)) lineWasPicked.current = isPicked;
-    if (how.isDirect || readLineClick(armed?.lineId ?? null, lineId, isPicked, mods) === "pick") {
+    // 하위 문단 모드 - 이 묶음에서 줄을 골라 둔 동안은 같은 묶음의 다른 줄로 한 번에 옮긴다(사용자 요청 2026-12-08, 다른 묶음의 줄은 두 번)
+    const inLineMode = pick.cursor === groupId && pick.lines.length > 0;
+    if (how.isDirect || readLineClick(armed?.lineId ?? null, lineId, isPicked, mods, inLineMode) === "pick") {
       setArmed(null);
       setPick((prev) => clickLine(prev, groupId, lineOrder, lineId, mods));
       return;
@@ -872,7 +875,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     const hit = findAssignKey(event);
     // Space · M · A는 바닥 시트의 것이다 - 누르고 있기 · 탁을 keyup까지 보고 시트가 정한다(lib/use-bottom-sheet.ts)
     if (hit === null || hit.id === "sheet_result" || hit.id === "sheet_match" || hit.id === "sheet_paragraphs") return;
-    // H는 keyup까지 보는 lib/use-hold-peek.ts의 것이다
+    // H는 keyup까지 보는 lib/use-hidden-view.ts의 것이다
     if (hit.id === "peek_hidden") return;
     // ↑ · ↓는 가리킬 추천이 있을 때만 이 화면의 것이다 - 없으면 브라우저가 칸을 굴린다
     if ((hit.id === "point_next" || hit.id === "point_prev") && candidates.length === 0) return;
@@ -1069,6 +1072,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
       data-testid="assign-board"
       // 보낸 뒤 넘어가기(styles/assign.css) - dwell: 확정 표시가 머무는 시간(--asg-dwell) 동안, arrive: 막 넘어와 커서 줄 · 오른쪽 칸이 바뀌는 동안
       data-advance={isDwelling ? "dwell" : advanceMotion.arrive !== null ? "arrive" : undefined}
+      // 숨은 줄이 흐려지며 빠지는 동안(lib/use-hidden-view.ts)
+      data-hidden-leaving={hiddenView.isLeaving ? "" : undefined}
       style={advancePlan === null ? undefined : ({ "--asg-dwell": `${advancePlan.dwellMs}ms` } as CSSProperties)}
       onClick={(event) => {
         // 마우스로 누른 단추에 포커스를 남기지 않는다 - 남으면 그 뒤의 Enter · Space가 그 단추(Mark Deleted · Unassign …)를 다시 누른다. 키보드로 누른 것(detail 0)은 그대로 둔다
@@ -1086,6 +1091,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
         isHalted={queueState.halted !== null}
         onNextUnassigned={() => goNextUnassigned(pick.cursor)}
         onUndo={() => enqueue({ type: "undo" })}
+        hidden={hiddenView}
         onExport={() => navigate(getStageHref(bundleId, "export"))}
         onRetry={queue.retry}
         onDrop={queue.drop}
@@ -1150,8 +1156,6 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               onFoldDocument={handleFoldAsisDocument}
               onMenuAction={handleMenuAction}
               headTools={<ParagraphExcelTool canWrite={canWrite} onDownload={() => edit.downloadExcel(null)} onImport={edit.openExcelImport} />}
-              withHidden={asisEdit.withHidden}
-              onWithHidden={asisEdit.setWithHidden}
               renderEditItems={canWrite ? edit.renderMenuItems : undefined}
               onBreak={handleBreak}
               linked={hover.links.asis}
@@ -1191,7 +1195,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
               onFoldNode={handleFoldNode}
               onToggleDocument={handleToggleDocument}
               renderEditItems={canWrite ? tobeEdit.renderMenuItems : undefined}
-              peekHidden={isPeekingHidden}
+              showHidden={hiddenView.isShown}
             />
           </div>
         }

@@ -300,10 +300,11 @@ export type LineClick = "pick" | "arm";
 
 /**
  * 묶음 안 줄을 눌렀다(사용자 요청 2026-12-07) - 줄은 두 번 눌러야 따로 고른다: 첫 누르기는 묶음을 고르고 그 줄을 겨누고(arm), 겨눈 줄을 한 번 더 누르면 그 줄만(pick).
- * 이미 고른 줄 · Shift · Ctrl은 바로 줄이다(줄을 고르는 중이다)
+ * 이미 고른 줄 · Shift · Ctrl은 바로 줄이다(줄을 고르는 중이다). 그 묶음에서 줄을 고른 동안(하위 문단 모드 - inLineMode)은 같은 묶음의 다른 줄도
+ * 한 번 누르기로 옮겨 간다(사용자 요청 2026-12-08). 다른 묶음의 줄은 다시 두 번이다
  */
-export function readLineClick(armedLineId: number | null, lineId: number, isPicked: boolean, mods: ClickMods): LineClick {
-  if (mods.shift || mods.ctrl || isPicked || armedLineId === lineId) return "pick";
+export function readLineClick(armedLineId: number | null, lineId: number, isPicked: boolean, mods: ClickMods, inLineMode = false): LineClick {
+  if (mods.shift || mods.ctrl || isPicked || inLineMode || armedLineId === lineId) return "pick";
   return "arm";
 }
 

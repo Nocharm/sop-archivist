@@ -352,7 +352,7 @@ export function getBundleTobe(bundleId: number, signal?: AbortSignal): Promise<{
   return apiFetch<{ documents: TobeDocument[] }>(`/bundles/${bundleId}/tobe`, { signal });
 }
 
-/** allLangs면 두 언어 줄을 문서 차례로(H 누르고 있기의 숨은 줄 보기 - lib/use-hold-peek.ts) */
+/** allLangs면 두 언어 줄을 문서 차례로(두 Tree의 숨은 줄 보기 - lib/use-hidden-view.ts) */
 export function getTobeNodeLines(nodeId: number, signal?: AbortSignal, allLangs = false): Promise<TobeNodeLines> {
   return apiFetch<TobeNodeLines>(`/tobe-nodes/${nodeId}/lines${allLangs ? "?all_langs=true" : ""}`, { signal });
 }
