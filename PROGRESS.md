@@ -7,6 +7,8 @@
 
 - 3.1: 0016이 `doc_lines` · `doc_paragraphs`(label_kind 함께) · `line_tables` · `structure_edits`를 만들고 문서 이하 · 씨앗 묶음을 지운다(묶음 · 구성원 · 기록 · 아이콘 이름은 남김). 줄에 문단 판정 곁 칸(`style` · `heading_level` · `frame_row` · `wi_part` · `noise_kind` · `before_body` · `in_restarted_list`)을 ParsedLine 이름 그대로 담아 `paragraph_store.load_parsed_document`가 파서 결과를 그대로 되살린다(스텝 4 조작이 `build_head_context`를 다시 부름). 업로드는 두 쪽 모두 `parse_document` → `write_parsed`, 쪽 바꾸기는 side만 + 매핑 지움, `POST /documents/{id}/reread`(두 쪽)가 `tobe-reread`를 대신해 매핑 · 구조 · 조작 기록을 지우고 새로 짓는다(`impact`가 `{mappings, edits}`를 먼저 낸다).
 - 계획과 다르게 정한 것: 0016 downgrade는 `NotImplementedError` 대신 새 표만 버린다(지운 행은 못 되살리지만 `reset_db` · `test_downgrade_to_base_and_back`의 base ↔ head가 돈다). `clear_document_structure`는 매핑을 지우지 않고 조작 기록 수를 낸다 — 문서 매핑 지우기는 `mappings.delete_document_mappings` 한 길(문서 지우기와 같음). 옛 표 · 모듈은 3.5까지 남는다.
+- 3.2: 매핑 대상이 문단이 됐다 — As-is `document` · `paragraph` · `line`, To-be `paragraph`(`mappings.target_paragraph_id` FK CASCADE, 0016이 표를 새 꼴로 다시 지음) · `deleted` · `na`. 물려받기 줄 > 문단 > 문서, 상태는 `read_paragraph_state`, 줄이 모두 숨은 문단은 진행 수에서 빠진다(`progress: {paragraphs, …}`). 새 `GET /bundles/{id}/paragraphs?side=` · `GET /bundles/{id}/lines/{id}/sentence-cuts`(`routers/paragraphs.py`, 행 메뉴 `can_*`는 스텝 4까지 false).
+- 3.2에서 정한 것: 0016 뒤 매핑 · 문서 지우기 · 다시 읽기 기록에 `schema: 3`을 싣고 되돌리기 · Target removed는 그 기록만 읽는다(0016이 문서 이하를 비워 옛 기록의 id가 새 줄 · 문단 id와 겹친다). `mapping_examples` · `ai_suggestions`의 칸 옮기기는 3.4, origin `seed`는 3.5까지 둔다. `unchanged.py` · `examples.py`는 이름만 바꿔 매핑 길이 돌게 했다(3.3 · 3.4가 옮긴다).
 
 ## 2026-12-10 — 두 쪽 같은 파서와 규칙 채점 틀(v3 스텝 2)
 

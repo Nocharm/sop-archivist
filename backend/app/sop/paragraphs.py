@@ -860,6 +860,20 @@ def build_paragraph_title(line: HeadLine, label: str) -> str:
     return rest
 
 
+CONTENT_KINDS = ("heading", "sentence", "cell")  # 배정 · 진행 수 · Excel이 세는 줄 종류 — 그림 · 캡션 · 표 자리 줄은 세지 않는다
+
+
+class ContentLine(Protocol):
+    kind: str
+    text: str
+    hidden: bool
+
+
+def is_content_line(line: ContentLine) -> bool:
+    """배정 대상인 내용 줄인가 — 보이는(숨지 않은) 글 있는 제목 · 문장 · 칸 줄. 문단 상태 · 진행 수 · 물려받기 풀이가 이것으로 센다."""
+    return not line.hidden and line.kind in CONTENT_KINDS and has_visible_char(line.text)
+
+
 _BREAK_KINDS = (KIND_CLAUSE, KIND_CHAPTER, KIND_STEP)  # 차례를 견주는 번호 꼴 — 줄 앞 번호 · 글자 · 부록은 섹션마다 다시 매긴다
 
 

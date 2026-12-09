@@ -28,9 +28,9 @@ MAX_MEMBERS = 200  # 묶음 하나의 구성원 수 상한 — 개요 응답이 
 
 
 class ProgressOut(BaseModel):
-    """배정 진행 — As-is 번호 묶음 수와 그 가운데 To-be가 정해진 수."""
+    """배정 진행 — 진행 수에 드는 As-is 문단 수(보이는 내용 줄이 있는 문단)와 그 가운데 To-be가 정해진 수."""
 
-    groups: int
+    paragraphs: int
     assigned: int
 
 
@@ -79,7 +79,7 @@ class BundleOut(BundleListItem):
 class BundleCounts:
     n_asis_docs: int = 0
     n_tobe_docs: int = 0
-    groups: int = 0
+    paragraphs: int = 0
     assigned: int = 0
 
 
@@ -87,7 +87,7 @@ async def load_bundle_counts(session: AsyncSession, bundle_ids: Collection[int])
     """묶음별 문서 수와 배정 진행 — 목록과 개요가 함께 쓴다. 묶음 여럿을 질의 하나씩으로 센다.
 
     문서 수는 읽힌(ready) 문서만 — 받지 않았거나 추출에 실패한 행은 까닭을 보이려고 남긴 것이라 세지 않는다.
-    진행은 내용 줄이 있는 번호 묶음 수와 그 가운데 배정이 끝난(상태 assigned) 수 — 판정은 mappings.count_progress가 한다.
+    진행은 보이는 내용 줄이 있는 As-is 문단 수와 그 가운데 배정이 끝난(상태 assigned) 수 — 판정은 mappings.count_progress가 한다.
     """
     counts = {bundle_id: BundleCounts() for bundle_id in bundle_ids}
     if not counts:
@@ -101,7 +101,7 @@ async def load_bundle_counts(session: AsyncSession, bundle_ids: Collection[int])
         current = counts[bundle_id]
         counts[bundle_id] = replace(current, **{"n_asis_docs" if side == ASIS_SIDE else "n_tobe_docs": n})
     for bundle_id, progress in (await count_progress(session, list(counts))).items():
-        counts[bundle_id] = replace(counts[bundle_id], groups=progress.groups, assigned=progress.assigned)
+        counts[bundle_id] = replace(counts[bundle_id], paragraphs=progress.paragraphs, assigned=progress.assigned)
     return counts
 
 
@@ -127,7 +127,7 @@ def _build_list_item(
     return BundleListItem(
         id=bundle.id, code=bundle.code, title=bundle.title, output_lang=bundle.output_lang, my_role=my_role,
         n_asis_docs=counts.n_asis_docs, n_tobe_docs=counts.n_tobe_docs,
-        progress=ProgressOut(groups=counts.groups, assigned=counts.assigned), updated_at=bundle.updated_at,
+        progress=ProgressOut(paragraphs=counts.paragraphs, assigned=counts.assigned), updated_at=bundle.updated_at,
         member_names=member_names,
     )
 

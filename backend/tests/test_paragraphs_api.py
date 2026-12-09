@@ -1,0 +1,134 @@
+"""문단 API — 한 쪽의 문단 · 줄 전부(GET /bundles/{id}/paragraphs, 두 쪽 같은 꼴), 줄의 문장마다 나누기 자리(두 쪽), 구성원만."""
+
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.sop import ingest
+from app.sop.extract import worker
+from app.sop.extract.types import ExtractLimits
+from tests.access_helpers import add_grant
+from tests.asis_edit_cases import CASES as EDIT_CASES
+from tests.golden.asis_cases import CASES
+from tests.sop_helpers import ADMIN, OUTSIDER, OWNER, create_bundle
+
+DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+SENTENCES = "7.2.1 Clean the synthetic nozzle. Dry the synthetic nozzle. Record the synthetic lot."
+CELL = "Wipe the synthetic tray. Rinse the synthetic tray. Dry the synthetic tray."
+
+
+@pytest.fixture(autouse=True)
+def permissions(clean_bundles: None, clean_directory: None, enforce: None, demo_access: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.settings.settings.app_sysadmins", "dev.admin")
+    add_grant("user", "qa.member", permission="bundle.create")
+
+
+@pytest.fixture(autouse=True)
+def inline_extract(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def run_inline(data: bytes, file_format: str, limits: ExtractLimits, **_: object) -> worker.WorkerResult:
+        return worker.run_extraction(data, file_format, limits)
+
+    monkeypatch.setattr(ingest, "extract_in_subprocess", run_inline)
+
+
+def _upload(client: TestClient, bundle_id: int, data: bytes, name: str, side: str) -> dict:
+    response = client.post(
+        f"/api/bundles/{bundle_id}/documents", data={"side": side}, files={"file": (name, data, DOCX_TYPE)}, headers=OWNER,
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["document"]
+
+
+def _read(client: TestClient, bundle_id: int, side: str, headers: dict[str, str] = OWNER) -> Any:  # noqa: ANN401 -- httpx 응답 또는 JSON
+    return client.get(f"/api/bundles/{bundle_id}/paragraphs", params={"side": side}, headers=headers)
+
+
+def _drop_ids(document: dict) -> dict:
+    """id · 쪽을 뺀 문서 꼴 — 같은 docx를 두 쪽에 올리면 이 값이 같아야 한다(줄은 문단 차례 번호로)."""
+    position = {paragraph["id"]: index for index, paragraph in enumerate(document["paragraphs"])}
+    heads = {paragraph["head_line_id"] for paragraph in document["paragraphs"]}
+    return {
+        "paragraphs": [
+            {key: value for key, value in paragraph.items() if key not in ("id", "head_line_id")}
+            for paragraph in document["paragraphs"]
+        ],
+        "lines": [
+            {**{key: value for key, value in line.items() if key not in ("id", "paragraph_id")},
+             "paragraph": position[line["paragraph_id"]], "head": line["id"] in heads}
+            for line in document["lines"]
+        ],
+    }
+
+
+def test_paragraphs_api_same_shape_both_sides(client: TestClient) -> None:
+    # 한 문단 모델: 같은 docx는 어느 쪽에 올려도 같은 문단 · 줄 · 숨김 · 대표 줄이다(화면이 두 쪽에 같은 부품을 쓴다)
+    bundle_id = create_bundle(client)["id"]
+    data = CASES["S_AC1"]()
+    asis = _upload(client, bundle_id, data, "SYNTHETIC_SOP-QA-0101 AC1.docx", "asis")
+    tobe = _upload(client, bundle_id, data, "SYNTHETIC_SOP-QA-0101 AC1.docx", "tobe")
+
+    left, right = _read(client, bundle_id, "asis"), _read(client, bundle_id, "tobe")
+
+    assert left.status_code == right.status_code == 200, (left.text, right.text)
+    left_doc, right_doc = left.json()["documents"], right.json()["documents"]
+    assert [(doc["id"], doc["side"]) for doc in left_doc] == [(asis["id"], "asis")]
+    assert [(doc["id"], doc["side"]) for doc in right_doc] == [(tobe["id"], "tobe")]
+    assert left.json()["revision"] == right.json()["revision"]
+    assert _drop_ids(left_doc[0]) == _drop_ids(right_doc[0])
+    paragraphs = left_doc[0]["paragraphs"]
+    assert [(p["label"], p["label_kind"], p["level"]) for p in paragraphs] == [
+        ("", "none", 1), ("7.4", "clause", 2), ("7.4.1", "clause", 3), ("7.4.1.1", "clause", 4), ("7.4.2", "clause", 3),
+        ("7.5", "clause", 2),
+    ]
+    # 대표 줄은 문단의 보이는 첫 줄이고, 제목은 그 글에서 번호를 뺀 것 — 조작 판정 칸은 스텝 4 전까지 늘 false
+    lines = {line["id"]: line for line in left_doc[0]["lines"]}
+    assert all(lines[p["head_line_id"]]["is_head"] and lines[p["head_line_id"]]["paragraph_id"] == p["id"] for p in paragraphs)
+    assert [p["title"] for p in paragraphs[1:3]] == ["합성 세척 준비", "합성 노즐을 점검한다."]
+    assert not any(p["can_attach_up"] or p["can_send_down"] or p["can_start"] for p in paragraphs)
+    assert paragraphs[4]["counts"] == {"lines": 2, "hidden_lines": 1}
+
+
+def test_paragraphs_open_to_members_only_and_take_one_side(client: TestClient) -> None:
+    bundle_id = create_bundle(client)["id"]
+    _upload(client, bundle_id, CASES["S_AC1"](), "SYNTHETIC_SOP-QA-0101 AC1.docx", "asis")
+
+    assert _read(client, bundle_id, "tobe").json()["documents"] == []  # To-be 문서가 없으면 빈 목록
+    # 원문 글이라 구성원이 아니면 묶음이 없는 것과 같다 — bundle.admin에게도 열지 않는다
+    assert _read(client, bundle_id, "asis", OUTSIDER).status_code == 404
+    assert _read(client, bundle_id, "asis", ADMIN).status_code == 404
+    assert _read(client, bundle_id, "both").status_code == 422
+    assert client.get(f"/api/bundles/{bundle_id}/paragraphs", headers=OWNER).status_code == 422  # 쪽은 꼭 고른다
+
+
+def _line_id(client: TestClient, bundle_id: int, side: str, start: str) -> int:
+    documents = _read(client, bundle_id, side).json()["documents"]
+    return next(line["id"] for document in documents for line in document["lines"] if line["text"].startswith(start))
+
+
+def _sentence_cuts(client: TestClient, bundle_id: int, line_id: int, headers: dict[str, str] = OWNER):  # noqa: ANN202 -- httpx 응답
+    return client.get(f"/api/bundles/{bundle_id}/lines/{line_id}/sentence-cuts", headers=headers)
+
+
+@pytest.mark.parametrize("side", ["asis", "tobe"])
+def test_sentence_cuts_are_the_starts_of_the_second_sentence_on(client: TestClient, side: str) -> None:
+    # 문장마다 나누기의 자리는 두 쪽 같다(옛 /asis/lines/{id}/sentence-cuts를 옮김)
+    bundle_id = create_bundle(client, output_lang="en")["id"]
+    other_id = create_bundle(client, output_lang="en")["id"]
+    _upload(client, bundle_id, EDIT_CASES["E_SENTENCES"](), "SYNTHETIC_SOP-QA-0101 E_SENTENCES.docx", side)
+
+    three = _sentence_cuts(client, bundle_id, _line_id(client, bundle_id, side, "7.2.1 Clean"))
+    cell = _sentence_cuts(client, bundle_id, _line_id(client, bundle_id, side, "Wipe the synthetic tray."))
+    one = _sentence_cuts(client, bundle_id, _line_id(client, bundle_id, side, "Keep the synthetic records."))
+    outsider = _sentence_cuts(client, bundle_id, _line_id(client, bundle_id, side, "7.2.1 Clean"), headers=OUTSIDER)
+    other_bundle = _sentence_cuts(client, other_id, _line_id(client, bundle_id, side, "7.2.1 Clean"))
+    missing = _sentence_cuts(client, bundle_id, 2_000_000_000)
+
+    assert three.status_code == 200, three.text
+    assert three.json() == {"cuts": [SENTENCES.index("Dry"), SENTENCES.index("Record")]}
+    assert cell.json() == {"cuts": [CELL.index("Rinse"), CELL.index("Dry")]}
+    assert one.json() == {"cuts": []}  # 문장이 하나면 나눌 자리가 없다
+    assert outsider.status_code == 404
+    # 다른 묶음의 줄은 없는 줄과 같다 — 있는지 없는지 새지 않게
+    assert (other_bundle.status_code, other_bundle.json()["detail"]["code"]) == (404, "line_not_found")
+    assert (missing.status_code, missing.json()["detail"]["code"]) == (404, "line_not_found")

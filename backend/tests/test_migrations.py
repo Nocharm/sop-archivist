@@ -404,14 +404,20 @@ def test_tobe_tree_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> No
 
 
 _INSERT_MAPPING = text(
-    "INSERT INTO mappings (bundle_id, source_kind, source_id, target_kind, target_node_id, position, justification_extra,"
+    "INSERT INTO mappings (bundle_id, source_kind, source_id, target_kind, target_paragraph_id, position, justification_extra,"
     " change_summary, unchanged_override, origin, created_by, created_at, updated_by, updated_at)"
-    " VALUES (1, :source_kind, :source_id, :target_kind, :node, 0, '', '', :override, :origin, 'test',"
+    " VALUES (1, :source_kind, :source_id, :target_kind, :paragraph, 0, '', '', :override, :origin, 'test',"
     " '2026-12-04 09:00:00', 'test', '2026-12-04 09:00:00')"
 )
 _GOOD_MAPPING = {
-    "source_kind": "group", "source_id": 1, "target_kind": "node", "node": 1, "override": None, "origin": "human",
+    "source_kind": "paragraph", "source_id": 1, "target_kind": "paragraph", "paragraph": 1, "override": None, "origin": "human",
 }
+# 0015까지의 꼴(To-be 대상이 마디) — 0013 downgrade 시험이 그때의 DB에 넣는다
+_INSERT_NODE_MAPPING = text(
+    "INSERT INTO mappings (bundle_id, source_kind, source_id, target_kind, target_node_id, position, justification_extra,"
+    " change_summary, unchanged_override, origin, created_by, created_at, updated_by, updated_at)"
+    " VALUES (1, 'group', 1, 'node', 1, 0, '', '', NULL, 'human', 'test', '2026-12-04 09:00:00', 'test', '2026-12-04 09:00:00')"
+)
 _INSERT_PHRASE = text(
     "INSERT INTO justification_phrases (text, lang, use_count, last_used_at, created_by)"
     " VALUES (:text, :lang, 1, '2026-12-04 09:00:00', 'test')"
@@ -419,8 +425,8 @@ _INSERT_PHRASE = text(
 
 
 def test_mapping_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
-    # N9-T5: node인데 마디가 없거나 node가 아닌데 마디가 있는 행은 DB가 거절한다. 대상 종류 · 출처 · 뒤집은 값의 CHECK, 같은 대상의
-    # 유일(마디 있는 행 · 마디 없는 행 하나), 마디 · 묶음 삭제의 CASCADE, 사유 글의 유일을 마이그레이션된 DB에 부딪쳐 본다(G7)
+    # N9-T5 · 0016: paragraph인데 문단이 없거나 paragraph가 아닌데 문단이 있는 행은 DB가 거절한다. 대상 종류 · 출처 · 뒤집은 값의 CHECK,
+    # 같은 대상의 유일(문단 있는 행 · 문단 없는 행 하나), 문단 · 묶음 삭제의 CASCADE, 사유 글의 유일을 마이그레이션된 DB에 부딪쳐 본다(G7)
     db_path = tmp_path / "mappings.db"
     run_migrations(_async_url(db_path))
     engine = _create_fk_engine(db_path)
@@ -428,26 +434,26 @@ def test_mapping_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None
         with engine.begin() as conn:
             conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
             conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe", "kind": "WI"})
-            for path in ("ch1", "ch2"):
-                conn.execute(_INSERT_NODE, {"doc": 1, "parent": None, "path": path, "level": "chapter"})
+            for order, label in enumerate(("Chapter 1", "Chapter 2")):
+                conn.execute(_INSERT_PARAGRAPH, {"order": order, "label": label, "kind": "chapter"})
             conn.execute(_INSERT_MAPPING, _GOOD_MAPPING)
-            conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "node": 2, "override": "unchanged"})  # 1:다
-            conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "source_kind": "line", "target_kind": "deleted", "node": None})
-            conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "source_kind": "document", "target_kind": "na", "node": None})
+            conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "paragraph": 2, "override": "unchanged"})  # 1:다
+            conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "source_kind": "line", "target_kind": "deleted", "paragraph": None})
+            conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "source_kind": "document", "target_kind": "na", "paragraph": None})
             conn.execute(_INSERT_PHRASE, {"text": "Moved to the WI.", "lang": "en"})
             assert conn.execute(text("SELECT active FROM justification_phrases")).scalar() == 1
 
         bad_mappings = (
-            {"node": None},  # node인데 마디가 없다
-            {"source_id": 2, "target_kind": "deleted"},  # deleted인데 마디가 있다
+            {"paragraph": None},  # paragraph인데 문단이 없다
+            {"source_id": 2, "target_kind": "deleted"},  # deleted인데 문단이 있다
             {"source_id": 2, "target_kind": "na"},
-            {"source_id": 2, "target_kind": "moved"},
-            {"source_id": 2, "source_kind": "block"},
+            {"source_id": 2, "target_kind": "node"},  # 옛 마디 대상
+            {"source_id": 2, "source_kind": "group"},  # 옛 묶음 출처
             {"source_id": 2, "origin": "robot"},
             {"source_id": 2, "override": "same"},
-            {"source_id": 2, "node": 99},  # 없는 마디
-            {},  # 같은 대상 → 같은 마디가 두 번
-            {"source_kind": "line", "target_kind": "na", "node": None},  # 그 줄에는 마디 없는 행(deleted)이 이미 있다
+            {"source_id": 2, "paragraph": 99},  # 없는 문단
+            {},  # 같은 대상 → 같은 문단이 두 번
+            {"source_kind": "line", "target_kind": "na", "paragraph": None},  # 그 줄에는 문단 없는 행(deleted)이 이미 있다
         )
         for bad in bad_mappings:
             with pytest.raises(IntegrityError), engine.begin() as conn:
@@ -457,14 +463,14 @@ def test_mapping_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None
                 conn.execute(_INSERT_PHRASE, bad_phrase)
 
         with engine.begin() as conn:
-            conn.execute(text("DELETE FROM tobe_nodes WHERE id = 2"))  # 마디를 지우면 그 마디로 간 행만
+            conn.execute(text("DELETE FROM doc_paragraphs WHERE id = 2"))  # 문단을 지우면 그 문단으로 간 행만
             assert conn.execute(text("SELECT count(*) FROM mappings")).scalar() == 3
             conn.execute(text("DELETE FROM bundles WHERE id = 1"))
             assert conn.execute(text("SELECT count(*) FROM mappings")).scalar() == 0
             assert conn.execute(text("SELECT count(*) FROM justification_phrases")).scalar() == 1  # 목록은 묶음과 무관하다
         inspector = inspect(engine)
         assert {ck["name"] for ck in inspector.get_check_constraints("mappings")} == {
-            "ck_mappings_source_kind", "ck_mappings_target_kind", "ck_mappings_target_node", "ck_mappings_origin",
+            "ck_mappings_source_kind", "ck_mappings_target_kind", "ck_mappings_target_paragraph", "ck_mappings_origin",
             "ck_mappings_unchanged_override",
         }
         assert {ck["name"] for ck in inspector.get_check_constraints("justification_phrases")} == {
@@ -839,7 +845,10 @@ def test_tobe_edit_downgrade_keeps_nodes_lines_and_mappings(tmp_path: pathlib.Pa
     # 0013 downgrade는 sqlite에서 tobe_nodes를 다시 짓는다(batch drop_column) — 마이그레이션 연결에 FK가 켜져 있으면 옛 표를 지울 때
     # 줄 · 매핑이 CASCADE로 함께 지워진다. 내려도 자료가 그대로인지 본다
     db_path = tmp_path / "tobe_down.db"
-    run_migrations(_async_url(db_path))
+    config = Config(str(pathlib.Path(__file__).resolve().parent.parent / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", _async_url(db_path))
+    config.attributes["configure_logger"] = False
+    command.upgrade(config, "0015")  # 0016은 문서 이하를 비우고 매핑을 문단 꼴로 바꾼다 — 마디 · 줄 · 매핑이 있던 마지막 리비전
     engine = _create_fk_engine(db_path)
     try:
         with engine.begin() as conn:
@@ -847,12 +856,9 @@ def test_tobe_edit_downgrade_keeps_nodes_lines_and_mappings(tmp_path: pathlib.Pa
             conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe", "kind": "SOP"})
             conn.execute(_INSERT_NODE, {"doc": 1, "parent": None, "path": "1", "level": "clause"})
             conn.execute(_INSERT_LINE, {"node": 1, "lang": "ko", "kind": "sentence"})
-            conn.execute(_INSERT_MAPPING, _GOOD_MAPPING)
+            conn.execute(_INSERT_NODE_MAPPING)
     finally:
         engine.dispose()
-    config = Config(str(pathlib.Path(__file__).resolve().parent.parent / "alembic.ini"))
-    config.set_main_option("sqlalchemy.url", _async_url(db_path))
-    config.attributes["configure_logger"] = False
 
     command.downgrade(config, "0012")
 
@@ -895,7 +901,7 @@ def test_ai_rank_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None
                 conn.execute(text("INSERT INTO asis_groups (document_id, key, order_index, n_content_lines) VALUES (1, :key, 0, 1)"), {"key": key})
             conn.execute(_INSERT_AI_JOB, {"kind": "section_rank", "status": "queued"})
             conn.execute(_INSERT_AI_SUGGESTION, {"group_id": 1, "job_id": 1})
-            conn.execute(_INSERT_EXAMPLE, {"source": "bundle", "lang": "en", "target": "node", "tobe_kind": "WI"})
+            conn.execute(_INSERT_EXAMPLE, {"source": "bundle", "lang": "en", "target": "paragraph", "tobe_kind": "WI"})
             conn.execute(_INSERT_EXAMPLE, {"source": "seed", "lang": "ko", "target": "deleted", "tobe_kind": None})
             assert conn.execute(text("SELECT background FROM ai_jobs")).scalar() in (0, False)
             assert conn.execute(text("SELECT deleted_likely FROM ai_suggestions")).scalar() in (0, False)
@@ -905,10 +911,10 @@ def test_ai_rank_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None
             (_INSERT_AI_JOB, {"kind": "section_rank", "status": "paused"}),
             (_INSERT_AI_SUGGESTION, {"group_id": 1, "job_id": None}),  # 묶음 하나에 한 행
             (_INSERT_AI_SUGGESTION, {"group_id": 99, "job_id": None}),  # 없는 번호 묶음
-            (_INSERT_EXAMPLE, {"source": "robot", "lang": "en", "target": "node", "tobe_kind": "WI"}),
-            (_INSERT_EXAMPLE, {"source": "bundle", "lang": "jp", "target": "node", "tobe_kind": "WI"}),
+            (_INSERT_EXAMPLE, {"source": "robot", "lang": "en", "target": "paragraph", "tobe_kind": "WI"}),
+            (_INSERT_EXAMPLE, {"source": "bundle", "lang": "jp", "target": "paragraph", "tobe_kind": "WI"}),
             (_INSERT_EXAMPLE, {"source": "bundle", "lang": "en", "target": "line", "tobe_kind": "WI"}),
-            (_INSERT_EXAMPLE, {"source": "bundle", "lang": "en", "target": "node", "tobe_kind": "SOP2"}),
+            (_INSERT_EXAMPLE, {"source": "bundle", "lang": "en", "target": "paragraph", "tobe_kind": "SOP2"}),
         ):
             with pytest.raises(IntegrityError), engine.begin() as conn:
                 conn.execute(statement, bad)
@@ -949,7 +955,7 @@ def test_seed_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
         with engine.begin() as conn:
             conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "en"})
             conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe"})
-            conn.execute(_INSERT_NODE, {"doc": 1, "parent": None, "path": "ch1/1.1", "level": "step"})
+            conn.execute(_INSERT_PARAGRAPH, {"order": 0, "label": "1.1", "kind": "step"})
             conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "origin": "seed"})
             conn.execute(_INSERT_AI_JOB, {"kind": "rank_eval", "status": "queued"})
             conn.execute(_INSERT_EVAL_RUN, {"kind": "text"})
@@ -1111,10 +1117,10 @@ def test_migration_0016_clears_documents_keeps_bundles(tmp_path: pathlib.Path) -
             conn.execute(_INSERT_ASIS_LINE, _GOOD_ASIS_LINE)
             conn.execute(_INSERT_NODE, {"doc": 2, "parent": None, "path": "ch1/1.1", "level": "step"})
             conn.execute(_INSERT_LINE, {"node": 1, "lang": "ko", "kind": "sentence"})
-            conn.execute(_INSERT_MAPPING, _GOOD_MAPPING)
+            conn.execute(_INSERT_NODE_MAPPING)
             conn.execute(_INSERT_AI_JOB, {"kind": "section_rank", "status": "done"})
             conn.execute(_INSERT_AI_SUGGESTION, {"group_id": 1, "job_id": 1})
-            conn.execute(_INSERT_EXAMPLE, {"source": "bundle", "lang": "ko", "target": "node", "tobe_kind": "WI"})
+            conn.execute(_INSERT_EXAMPLE, {"source": "bundle", "lang": "ko", "target": "node", "tobe_kind": "WI"})  # 0015의 꼴
             conn.execute(text(
                 "INSERT INTO justification_phrases (text, lang, use_count, last_used_at, created_by, active)"
                 " VALUES ('SYNTHETIC reason', 'ko', 1, '2026-12-04 09:00:00', 'test', 1)"

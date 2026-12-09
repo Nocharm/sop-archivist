@@ -585,29 +585,29 @@ class StructureEdit(Base):
 
 # --- 매핑 · 사유 목록 (0005) ---
 
-_NO_TARGET_NODE = text("target_node_id IS NULL")  # Deleted · N/A 행 — 마디가 없다
+_NO_TARGET_PARAGRAPH = text("target_paragraph_id IS NULL")  # Deleted · N/A 행 — To-be 문단이 없다
 
 
 class Mapping(Base):
     """사람이 확정한 "As-is 대상 → To-be 대상" 한 행 — 한 As-is 대상이 여러 행을 가질 수 있다(1:다, position 차례).
 
-    As-is 대상(source)은 문서 · 묶음 · 줄 가운데 하나이고 FK가 아니다 — 그 대상을 지우는 서비스가 매핑도 지운다
-    (mappings.delete_source_mappings). To-be 대상은 마디(FK, 마디가 지워지면 함께) · Deleted · N/A. 줄이 무엇을 물려받는지는
+    As-is 대상(source)은 문서 · 문단 · 줄 가운데 하나이고 FK가 아니다 — 그 대상을 지우는 서비스가 매핑도 지운다
+    (mappings.delete_document_mappings). To-be 대상은 문단(FK, 문단이 지워지면 함께) · Deleted · N/A. 줄이 무엇을 물려받는지는
     mapping_rules.resolve_targets가 정한다. 사람의 저장만 쓴다(G9) — 추천 · AI는 origin으로 무엇을 눌러 받았는지만 남는다.
     """
 
     __tablename__ = "mappings"
     __table_args__ = (
-        UniqueConstraint("bundle_id", "source_kind", "source_id", "target_kind", "target_node_id"),
-        # NULL은 유일 제약에서 서로 다른 값이라 위 제약이 Deleted · N/A 행을 막지 못한다 — 마디 없는 행은 대상마다 하나만
+        UniqueConstraint("bundle_id", "source_kind", "source_id", "target_kind", "target_paragraph_id"),
+        # NULL은 유일 제약에서 서로 다른 값이라 위 제약이 Deleted · N/A 행을 막지 못한다 — 문단 없는 행은 대상마다 하나만
         Index(
-            "uq_mappings_source_without_node", "bundle_id", "source_kind", "source_id", unique=True,
-            sqlite_where=_NO_TARGET_NODE, postgresql_where=_NO_TARGET_NODE,
+            "uq_mappings_source_without_paragraph", "bundle_id", "source_kind", "source_id", unique=True,
+            sqlite_where=_NO_TARGET_PARAGRAPH, postgresql_where=_NO_TARGET_PARAGRAPH,
         ),
         CheckConstraint(_build_in_check("source_kind", MAPPING_SOURCE_KINDS), name="source_kind"),
         CheckConstraint(_build_in_check("target_kind", MAPPING_TARGET_KINDS), name="target_kind"),
-        # node이면 마디가 있고, 아니면 없다
-        CheckConstraint("(target_kind = 'node') = (target_node_id IS NOT NULL)", name="target_node"),
+        # paragraph이면 To-be 문단이 있고, 아니면 없다
+        CheckConstraint("(target_kind = 'paragraph') = (target_paragraph_id IS NOT NULL)", name="target_paragraph"),
         CheckConstraint(_build_in_check("origin", MAPPING_ORIGINS), name="origin"),
         CheckConstraint(_build_in_check("unchanged_override", UNCHANGED_OVERRIDES), name="unchanged_override"),
         # sqlite는 지운 행의 id를 다시 쓴다 — 되돌리기가 지운 행을 제 id로 되살리므로(mappings.undo_mappings) postgres처럼 다시 쓰지 않게 한다
@@ -617,10 +617,10 @@ class Mapping(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
     source_kind: Mapped[str] = mapped_column(String(10))
-    source_id: Mapped[int] = mapped_column(Integer)  # documents.id · asis_groups.id · asis_lines.id — FK 없음
+    source_id: Mapped[int] = mapped_column(Integer)  # documents.id · doc_paragraphs.id · doc_lines.id — FK 없음
     target_kind: Mapped[str] = mapped_column(String(10))
-    target_node_id: Mapped[int | None] = mapped_column(
-        ForeignKey("tobe_nodes.id", ondelete="CASCADE"), index=True, default=None
+    target_paragraph_id: Mapped[int | None] = mapped_column(
+        ForeignKey("doc_paragraphs.id", ondelete="CASCADE"), index=True, default=None
     )
     position: Mapped[int] = mapped_column(Integer, default=0)  # 한 As-is 대상 안 차례(0부터)
     justification_extra: Mapped[str] = mapped_column(Text, default="")  # 묶음 사유에 덧붙이는 글(0~1,000자)
@@ -867,7 +867,8 @@ class SeedClear(Base):
     __tablename__ = "seed_clears"
     __table_args__ = (
         UniqueConstraint("bundle_id", "source_kind", "source_id"),
-        CheckConstraint(_build_in_check("source_kind", MAPPING_SOURCE_KINDS), name="source_kind"),
+        # 옛 값 그대로 — 0016이 표를 비웠고 3.5가 표를 버린다(새 MAPPING_SOURCE_KINDS로 바꾸면 리비전이 하나 더 든다)
+        CheckConstraint(_build_in_check("source_kind", ("document", "group", "line")), name="source_kind"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

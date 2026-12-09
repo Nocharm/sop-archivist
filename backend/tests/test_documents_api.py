@@ -512,7 +512,10 @@ def test_delete_reports_the_impact_and_cascades(client: TestClient) -> None:
     assert deleted_out.status_code == 200 and deleted_out.json() == {"bundle_revision": uploaded["bundle_revision"] + 1}
     assert [_count(model) for model in (Block, DocTable, DocImage, Extraction, DocumentFile, DocLine, DocParagraph)] == [0] * 7
     assert client.get(f"/api/bundles/{bundle['id']}/documents", headers=OWNER).json()["documents"] == []
-    assert _events(bundle["id"])[-1] == ("document.delete", {"document_id": document_id, "side": "asis", "mappings": 0})
+    # schema 3 — 0016 뒤의 기록(문단 id)만 Target removed · 되돌리기가 읽는다(mappings.MAPPING_EVENT_SCHEMA)
+    assert _events(bundle["id"])[-1] == (
+        "document.delete", {"document_id": document_id, "side": "asis", "mappings": 0, "schema": 3},
+    )
     # 지운 뒤에는 같은 파일을 다시 올릴 수 있다(바꿔 올리는 길은 지우고 다시 올리기다)
     assert _upload(client, bundle["id"], _picture_docx())["document"]["status"] == "ready"
 

@@ -45,19 +45,22 @@ PARAGRAPH_LABEL_MAX = 100  # doc_paragraphs.label 글자 수 — 번호(9마디 
 # 구조 조작의 종류(structure_edits.op) — 기록 하나가 되돌리기 한 번이다(스텝 4 paragraph_edit). 값을 더하면 CHECK를 넓히는 리비전도
 STRUCTURE_EDIT_OPS = ("new_paragraph", "attach_up", "send_down", "hide", "show", "split_line", "join_next", "read_table")
 # --- 매핑(N09) ---
-# As-is 쪽 대상 — 아래 것이 이긴다(줄 > 묶음 > 문서, mapping_rules.resolve_targets). 차례는 넓은 것부터
-MAPPING_SOURCE_KINDS = ("document", "group", "line")
-SOURCE_DOCUMENT, SOURCE_GROUP, SOURCE_LINE = MAPPING_SOURCE_KINDS
-# To-be 쪽 대상 — 마디 · Deleted(삭제) · N/A(범위 밖). deleted · na는 그 대상의 하나뿐인 행이다
-MAPPING_TARGET_KINDS = ("node", "deleted", "na")
-TARGET_NODE, TARGET_DELETED, TARGET_NA = MAPPING_TARGET_KINDS
+# As-is 쪽 대상 — 아래 것이 이긴다(줄 > 문단 > 문서, mapping_rules.resolve_targets). 차례는 넓은 것부터. 값을 바꾸면 CHECK 리비전도
+MAPPING_SOURCE_KINDS = ("document", "paragraph", "line")
+SOURCE_DOCUMENT, SOURCE_PARAGRAPH, SOURCE_LINE = MAPPING_SOURCE_KINDS
+# To-be 쪽 대상 — 문단(어느 level이든) · Deleted(삭제) · N/A(범위 밖). deleted · na는 그 대상의 하나뿐인 행이다
+MAPPING_TARGET_KINDS = ("paragraph", "deleted", "na")
+TARGET_PARAGRAPH, TARGET_DELETED, TARGET_NA = MAPPING_TARGET_KINDS
+# 옛 이름 — 아직 옮기지 않은 소비처(Excel · 추천 · Batch · 옛 손질, 스텝 3.3 ~ 3.5)가 import하도록만 둔다. 3.5가 지운다
+SOURCE_GROUP, TARGET_NODE = SOURCE_PARAGRAPH, TARGET_PARAGRAPH
 # 사람이 무엇을 눌러 받았는지 — human(나무에서 고름) · recommended(추천) · ai(AI 순위 제안) · seed(정답표 씨앗)
 MAPPING_ORIGINS = ("human", "recommended", "ai", "seed")
 ORIGIN_HUMAN, ORIGIN_RECOMMENDED, ORIGIN_AI, ORIGIN_SEED = MAPPING_ORIGINS
 # 사람이 "바뀌지 않음" 판정을 뒤집은 값(N10) — 뒤집지 않았으면 NULL
 UNCHANGED_OVERRIDES = ("changed", "unchanged")
-# 묶음 상태(mapping_rules.read_group_state) — empty는 내용 줄이 없는 묶음(진행 수 · Excel에서 빠진다)
-GROUP_STATES = ("unassigned", "assigned", "split", "partial", "empty")
+# As-is 문단 상태(mapping_rules.read_paragraph_state) — empty는 보이는 내용 줄이 없는 문단(진행 수 · Excel에서 빠진다)
+PARAGRAPH_STATES = ("unassigned", "assigned", "split", "partial", "empty")
+GROUP_STATES = PARAGRAPH_STATES  # 옛 이름 — 아직 옮기지 않은 소비처용, 3.5가 지운다
 # --- 공장 · 기기 값(N07) ---
 AXIS_KINDS = ("plant", "instrument")  # 값 목록의 종류 — 공장(Building 칸) · 기기(Manufacturer · Model Name 칸)
 PLANT_KIND, INSTRUMENT_KIND = AXIS_KINDS

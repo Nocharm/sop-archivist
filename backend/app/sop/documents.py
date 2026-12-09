@@ -27,7 +27,13 @@ from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.extract.docx_reader import WARNING_TRACKED_CHANGES_ACCEPTED
 from app.sop.ingest import find_output_language_warning, parse_extract_result
-from app.sop.mappings import EVENT_DOCUMENT_DELETE, EVENT_DOCUMENT_REREAD, count_document_mappings, delete_document_mappings
+from app.sop.mappings import (
+    EVENT_DOCUMENT_DELETE,
+    EVENT_DOCUMENT_REREAD,
+    MAPPING_EVENT_SCHEMA,
+    count_document_mappings,
+    delete_document_mappings,
+)
 from app.sop.membership import ensure_active_account, ensure_known_roles, lock_bundle, resolve_bundle_role
 from app.sop.models import Bundle, DocImage, Document, DocumentFile
 from app.sop.paragraph_store import (
@@ -233,15 +239,17 @@ async def count_document_impact(session: AsyncSession, document: Document) -> Im
 
 
 async def delete_document(session: AsyncSession, ctx: DocumentContext, *, revision: int, actor: str) -> None:
-    """문서와 그 추출 · 블록 · 표 · 그림 행 · 원본 · As-is 줄과 묶음 · To-be 마디와 줄을 지운다(DB의 ON DELETE CASCADE). 그 문서를
-    가리키는 매핑도 함께 지운다 — To-be 마디로 간 매핑은 FK가 따라 지우지만 As-is 쪽 대상은 FK가 아니라 여기서 먼저 지운다.
+    """문서와 그 추출 · 블록 · 표 · 그림 행 · 원본 · 줄 · 문단 · 표 읽기 · 조작 기록을 지운다(DB의 ON DELETE CASCADE). 그 문서를
+    가리키는 매핑도 함께 지운다 — To-be 문단으로 간 매핑은 FK가 따라 지우지만 As-is 쪽 대상은 FK가 아니라 여기서 먼저 지운다.
     기록에는 지운 매핑 수를 남긴다(되돌리기는 하지 않는다). To-be 문서면 함께 지운 매핑의 As-is 대상(종류 · id)과 문서 이름도 싣는다 —
     읽을 때 그 뒤로 다시 보내지 않은 묶음에 Target removed 까닭을 계산한다(D25, mapping_rules.find_target_removal)."""
     bundle, document = ctx.bundle, ctx.document
     await lock_bundle(session, bundle)
     check_revision("bundle", bundle.id, revision, bundle.revision)
     impact = await count_document_impact(session, document)
-    payload: dict[str, object] = {"document_id": document.id, "side": document.side, "mappings": impact.mappings}
+    payload: dict[str, object] = {
+        "document_id": document.id, "side": document.side, "mappings": impact.mappings, "schema": MAPPING_EVENT_SCHEMA,
+    }
     removed = await delete_document_mappings(session, document)
     if document.side == TOBE_SIDE and removed:
         payload["removed_sources"] = [list(key) for key in sorted(removed)]
@@ -281,7 +289,9 @@ async def reread_document(session: AsyncSession, ctx: DocumentContext, *, revisi
     language = find_output_language_warning(document.lang_layout, bundle.output_lang, parsed)
     document.warnings = [*kept, *([language] if language is not None else [])]
     bundle.revision += 1
-    payload: dict[str, object] = {"document_id": document.id, "side": document.side, "mappings": mappings, "edits": edits}
+    payload: dict[str, object] = {
+        "document_id": document.id, "side": document.side, "mappings": mappings, "edits": edits, "schema": MAPPING_EVENT_SCHEMA,
+    }
     if document.side == TOBE_SIDE and removed:
         payload["removed_sources"] = [list(key) for key in sorted(removed)]
         payload["document_name"] = document.doc_no or document.title or document.file_name

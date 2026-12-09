@@ -164,8 +164,8 @@ class CompareInputs:
         line_id = ref.line.id or 0
         found = self._resolved.get(line_id)
         if found is None:
-            targets = resolve_targets(SourceRef(line_id=line_id, group_id=ref.group_id, document_id=ref.document_id), self._by_source)
-            found = self._resolved[line_id] = frozenset(t.node_id for t in targets if t.kind == TARGET_NODE and t.node_id is not None)
+            targets = resolve_targets(SourceRef(line_id=line_id, paragraph_id=ref.group_id, document_id=ref.document_id), self._by_source)
+            found = self._resolved[line_id] = frozenset(t.paragraph_id for t in targets if t.kind == TARGET_NODE and t.paragraph_id is not None)
         return found
 
     def list_tobe_lines(self, node_id: int) -> list[CompareLine]:
@@ -188,19 +188,19 @@ class CompareInputs:
 
     def collect_compare_lines(self, row: MappingRow) -> tuple[list[CompareLine], list[CompareLine]]:
         """견줄 줄(N10-R1) — (As-is 줄, To-be 줄). 대상이 마디가 아닌 행(Deleted · N/A)은 두 쪽 모두 빈 목록."""
-        if row.target_kind != TARGET_NODE or row.target_node_id is None:
+        if row.target_kind != TARGET_NODE or row.target_paragraph_id is None:
             return [], []
-        node_id = row.target_node_id
+        node_id = row.target_paragraph_id
         asis = [ref.line for ref in self._list_source_refs(row.source_kind, row.source_id) if node_id in self._read_target_nodes(ref)]
         return asis, self.list_tobe_lines(node_id)
 
     def judge(self, row: MappingRow) -> Judgement:
         asis, tobe = self.collect_compare_lines(row)
-        if row.target_node_id is None:
+        if row.target_paragraph_id is None:
             return judge_unchanged(asis, tobe)
-        index = self._index_cache.get(row.target_node_id)
+        index = self._index_cache.get(row.target_paragraph_id)
         if index is None:
-            index = self._index_cache[row.target_node_id] = TobeIndex(tobe)
+            index = self._index_cache[row.target_paragraph_id] = TobeIndex(tobe)
         return judge_unchanged(asis, index)
 
     def find_asis_document(self, line_id: int) -> int:
@@ -316,11 +316,11 @@ async def load_compare_inputs(
     session: AsyncSession, bundle_id: int, output_lang: str, rows: Sequence[MappingRow], judged: Iterable[MappingRow]
 ) -> CompareInputs:
     """judged 행들을 견줄 재료 — rows는 묶음의 매핑 행 전부(물려받기를 풀려면 모두 있어야 한다)."""
-    judged = [row for row in judged if row.target_kind == TARGET_NODE and row.target_node_id is not None]
+    judged = [row for row in judged if row.target_kind == TARGET_NODE and row.target_paragraph_id is not None]
     keys = {(row.source_kind, row.source_id) for row in judged}
     names = await load_icon_names(session, bundle_id, output_lang) if judged else {}  # 견줄 글의 아이콘 이름(N6-R8)
     asis = await _load_asis(session, bundle_id, output_lang, await _find_source_documents(session, keys), names) if keys else {}
-    nodes, node_lines = await _load_tobe(session, {row.target_node_id for row in judged if row.target_node_id is not None}, names)
+    nodes, node_lines = await _load_tobe(session, {row.target_paragraph_id for row in judged if row.target_paragraph_id is not None}, names)
     return CompareInputs(rows, asis, nodes, node_lines)
 
 
@@ -335,7 +335,7 @@ def judge_with_inputs(inputs: CompareInputs, judged: Sequence[Mapping]) -> dict[
     """이미 읽은 재료로 판정 — 결과 Excel이 같은 재료로 Change summary까지 지을 때(export.load_snapshot)."""
     states: dict[int, UnchangedState | None] = {}
     for row in judged:
-        if row.target_kind != TARGET_NODE or row.target_node_id is None:
+        if row.target_kind != TARGET_NODE or row.target_paragraph_id is None:
             states[row.id] = None
             continue
         judgement = inputs.judge(row)
@@ -346,7 +346,7 @@ def judge_with_inputs(inputs: CompareInputs, judged: Sequence[Mapping]) -> dict[
 async def build_compare(session: AsyncSession, bundle_id: int, output_lang: str, rows: Sequence[MappingRow], row: Mapping) -> CompareOut:
     """비교 보기(N10-R5) — 두 단의 줄과 맺은 쌍(align_with_judgement — 판정이 같은 글로 맺은 줄은 그 짝으로, 경계 관대 맞추기로 맺은 줄은
     contained)."""
-    if row.target_kind != TARGET_NODE or row.target_node_id is None:
+    if row.target_kind != TARGET_NODE or row.target_paragraph_id is None:
         return CompareOut(state=None, machine_state=None, override=row.unchanged_override, matched=0, total=0, asis=[], tobe=[], pairs=[])
     inputs = await load_compare_inputs(session, bundle_id, output_lang, rows, [row])
     asis, tobe = inputs.collect_compare_lines(row)

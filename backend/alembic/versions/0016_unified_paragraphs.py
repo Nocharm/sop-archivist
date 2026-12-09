@@ -1,7 +1,9 @@
 """unified paragraphs — one store for both sides (2026-12-10 unified paragraph model spec §4): doc_lines (one line, same columns as
 the parser's ParsedLine incl. the head-reading side columns), doc_paragraphs (a contiguous, non-empty run of lines with level · label ·
 label_kind), line_tables (how each table is read, WI frame tables marked) and structure_edits (one row per paragraph edit, the undo
-material — sqlite_autoincrement so a deleted id is never handed out twice).
+material — sqlite_autoincrement so a deleted id is never handed out twice). mappings now point at paragraphs: source kinds document ·
+paragraph · line, target kinds paragraph · deleted · na with target_paragraph_id (FK doc_paragraphs, CASCADE) instead of
+target_node_id; mapping_examples.target_kind follows.
 
 **Deletes existing rows** (user decision 2026-12-10 "DB 초기화 가능" — production deploy asks again and checks the backup first,
 docs/deploy/backup.md): every document and everything under it (file · extraction · blocks · tables · pictures · As-is lines · groups ·
@@ -43,6 +45,65 @@ def _clear_documents_and_seed_bundles() -> None:
         child = sa.table(name, sa.column("bundle_id", sa.Integer()))
         op.execute(sa.delete(child).where(child.c.bundle_id.in_(seed_ids)))
     op.execute(sa.delete(bundles).where(bundles.c.is_seed == sa.true()))
+
+
+def _create_mappings(target_column: str, target_table: str, target_kind: str, without_index: str) -> None:
+    """mappings with the To-be target column of one model — paragraph (0016) or node (0005 · 0011, for downgrade).
+
+    The table is empty at this point (the upgrade cleared it, the downgrade follows a schema-only round trip), so it is dropped and
+    recreated instead of rebuilt column by column — the FK, unique key and partial index all change with the target column."""
+    op.create_table('mappings',
+    sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
+    sa.Column('bundle_id', sa.Integer(), nullable=False),
+    sa.Column('source_kind', sa.String(length=10), nullable=False),
+    sa.Column('source_id', sa.Integer(), nullable=False),
+    sa.Column('target_kind', sa.String(length=10), nullable=False),
+    sa.Column(target_column, sa.Integer(), nullable=True),
+    sa.Column('position', sa.Integer(), nullable=False),
+    sa.Column('justification_extra', sa.Text(), nullable=False),
+    sa.Column('change_summary', sa.Text(), nullable=False),
+    sa.Column('unchanged_override', sa.String(length=10), nullable=True),
+    sa.Column('origin', sa.String(length=12), nullable=False),
+    sa.Column('seed_line_label', sa.String(length=40), server_default='', nullable=False),
+    sa.Column('created_by', sa.String(length=100), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
+    sa.Column('updated_by', sa.String(length=100), nullable=False),
+    sa.Column('updated_at', sa.DateTime(timezone=True), nullable=False),
+    sa.CheckConstraint(
+        f"(target_kind = '{target_kind}') = ({target_column} IS NOT NULL)",
+        name=op.f(f"ck_mappings_target_{target_kind}"),
+    ),
+    sa.CheckConstraint("origin IN ('human', 'recommended', 'ai', 'seed')", name=op.f('ck_mappings_origin')),
+    sa.CheckConstraint(
+        "source_kind IN ('document', 'paragraph', 'line')" if target_kind == 'paragraph'
+        else "source_kind IN ('document', 'group', 'line')",
+        name=op.f('ck_mappings_source_kind'),
+    ),
+    sa.CheckConstraint(f"target_kind IN ('{target_kind}', 'deleted', 'na')", name=op.f('ck_mappings_target_kind')),
+    sa.CheckConstraint("unchanged_override IN ('changed', 'unchanged')", name=op.f('ck_mappings_unchanged_override')),
+    sa.ForeignKeyConstraint(['bundle_id'], ['bundles.id'], name=op.f('fk_mappings_bundle_id_bundles'), ondelete='CASCADE'),
+    sa.ForeignKeyConstraint(
+        [target_column], [f'{target_table}.id'], name=op.f(f'fk_mappings_{target_column}_{target_table}'), ondelete='CASCADE'
+    ),
+    sa.PrimaryKeyConstraint('id', name=op.f('pk_mappings')),
+    sa.UniqueConstraint('bundle_id', 'source_kind', 'source_id', 'target_kind', target_column, name=op.f('uq_mappings_bundle_id')),
+    # undo restores a deleted row under its own id, so sqlite must not hand that id to a newer row (postgres never does)
+    sqlite_autoincrement=True,
+    )
+    where = sa.text(f'{target_column} IS NULL')
+    with op.batch_alter_table('mappings', schema=None) as batch_op:
+        batch_op.create_index(batch_op.f('ix_mappings_bundle_id'), ['bundle_id'], unique=False)
+        batch_op.create_index(batch_op.f(f'ix_mappings_{target_column}'), [target_column], unique=False)
+        batch_op.create_index(
+            without_index, ['bundle_id', 'source_kind', 'source_id'], unique=True, sqlite_where=where, postgresql_where=where
+        )
+
+
+def _set_example_target_kinds(kinds: str) -> None:
+    # autogenerate does not compare CHECK constraints — mapping_examples.target_kind follows constants.MAPPING_TARGET_KINDS by hand
+    with op.batch_alter_table('mapping_examples', schema=None) as batch_op:
+        batch_op.drop_constraint(op.f('ck_mapping_examples_target_kind'), type_='check')
+        batch_op.create_check_constraint(op.f('ck_mapping_examples_target_kind'), f"target_kind IN ({kinds})")
 
 
 # revision identifiers, used by Alembic.
@@ -146,11 +207,18 @@ def upgrade() -> None:
         batch_op.create_index('ix_doc_lines_document_id_order_index', ['document_id', 'order_index'], unique=False)
         batch_op.create_index(batch_op.f('ix_doc_lines_paragraph_id'), ['paragraph_id'], unique=False)
 
+    # mappings: the To-be target becomes a paragraph (FK doc_paragraphs, CASCADE) and the As-is source kind group → paragraph
+    op.drop_table('mappings')
+    _create_mappings('target_paragraph_id', 'doc_paragraphs', 'paragraph', 'uq_mappings_source_without_paragraph')
+    _set_example_target_kinds("'paragraph', 'deleted', 'na'")
 
 
 def downgrade() -> None:
     """Downgrade schema."""
     # Schema only — the rows the upgrade deleted are gone (restore docs/deploy/backup.md's dump to get them back)
+    _set_example_target_kinds("'node', 'deleted', 'na'")
+    op.drop_table('mappings')
+    _create_mappings('target_node_id', 'tobe_nodes', 'node', 'uq_mappings_source_without_node')
     with op.batch_alter_table('doc_lines', schema=None) as batch_op:
         batch_op.drop_index(batch_op.f('ix_doc_lines_paragraph_id'))
         batch_op.drop_index('ix_doc_lines_document_id_order_index')

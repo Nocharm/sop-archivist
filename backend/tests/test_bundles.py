@@ -64,7 +64,7 @@ def test_creator_becomes_the_owner_and_sees_the_bundle_at_once(client: TestClien
     assert [(member["login_id"], member["role"], member["active"]) for member in bundle["members"]] == [
         ("qa.member", "owner", True)
     ]
-    assert (bundle["n_asis_docs"], bundle["n_tobe_docs"], bundle["progress"]) == (0, 0, {"groups": 0, "assigned": 0})
+    assert (bundle["n_asis_docs"], bundle["n_tobe_docs"], bundle["progress"]) == (0, 0, {"paragraphs": 0, "assigned": 0})
     listed = client.get("/api/bundles", headers=OWNER).json()
     assert [(row["id"], row["code"], row["output_lang"], row["my_role"]) for row in listed] == [
         (bundle["id"], bundle["code"], "en", "owner")

@@ -3,14 +3,13 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Path, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_session
 from app.sop.asis import load_bundle_asis
-from app.sop.asis_edit import AsisEditIn, AsisUndoIn, apply_edit, load_sentence_cuts, undo_edit
+from app.sop.asis_edit import AsisEditIn, AsisUndoIn, apply_edit, undo_edit
 from app.sop.constants import EDITOR_ROLE, OWNER_ROLE
 from app.sop.membership import BundleContext, require_bundle_role
 from app.sop.paragraph_excel import MAX_EXCEL_BYTES, create_paragraph_file, import_paragraph_file, load_paragraph_preview
@@ -32,20 +31,6 @@ async def get_bundle_asis(
 ) -> JSONResponse:
     # 7,000줄 · 1,300묶음 응답을 모델 검증 없이 바로 낸다(N3-AC5 500ms) — 꼴은 api-contract.md §As-is
     return JSONResponse(await load_bundle_asis(session, ctx.bundle, with_hidden=with_hidden))
-
-
-class SentenceCutsOut(BaseModel):
-    cuts: list[int]  # 줄 글 안에서 둘째 문장부터의 시작 자리(오름차순) — 문장이 하나뿐이거나 나눌 수 없는 줄이면 빈 목록
-
-
-@router.get("/{bundle_id}/asis/lines/{line_id}/sentence-cuts", response_model=SentenceCutsOut)
-async def get_sentence_cuts(
-    line_id: Annotated[int, Path(ge=1, le=2_147_483_647)],
-    ctx: BundleContext = Depends(_require_member),
-    session: AsyncSession = Depends(get_session),
-) -> SentenceCutsOut:
-    """문장마다 나누기(C5)의 자리 — 나누기 창을 열 때만 읽는다. 보낼 때는 손질 split의 `cuts`."""
-    return SentenceCutsOut(cuts=await load_sentence_cuts(session, ctx.bundle, line_id))
 
 
 @router.post("/{bundle_id}/asis/edits")

@@ -173,7 +173,7 @@ def _plan_group_examples(group_id: int, document_id: int, lines: Sequence[Any], 
     content = [line for line, _ in pick_visible_lines(lines, output_lang) if is_content_line(line)]
     if not content:
         return []
-    per_line = [resolve_targets(SourceRef(line_id=line.id, group_id=group_id, document_id=document_id), by_source) for line in content]
+    per_line = [resolve_targets(SourceRef(line_id=line.id, paragraph_id=group_id, document_id=document_id), by_source) for line in content]
     state = read_group_state(per_line)
     lang = pick_group_lang(lines, output_lang)
     if state == STATE_ASSIGNED:
@@ -185,11 +185,11 @@ def _plan_group_examples(group_id: int, document_id: int, lines: Sequence[Any], 
     seen: set[tuple[str, int | None]] = set()
     for targets in per_line:
         for target in targets:
-            key = (target.kind, target.node_id)
+            key = (target.kind, target.paragraph_id)
             if key in seen:
                 continue
             seen.add(key)
-            went = [line for line, found in zip(content, per_line, strict=True) if any((t.kind, t.node_id) == key for t in found)]
+            went = [line for line, found in zip(content, per_line, strict=True) if any((t.kind, t.paragraph_id) == key for t in found)]
             text = build_group_score_text(went, output_lang)[:EXAMPLE_TEXT_MAX]
             if text:
                 plans.append(_ExamplePlan(group_id, lang, text, target))
@@ -222,7 +222,7 @@ async def _plan_rows(session: AsyncSession, bundle_id: int, ids: Sequence[int]) 
     if not groups:
         return []
     by_source = index_rows((await session.execute(
-        select(Mapping.id, Mapping.source_kind, Mapping.source_id, Mapping.target_kind, Mapping.target_node_id, Mapping.position)
+        select(Mapping.id, Mapping.source_kind, Mapping.source_id, Mapping.target_kind, Mapping.target_paragraph_id, Mapping.position)
         .where(Mapping.bundle_id == bundle_id)
     )).all())
     lines_of: dict[int, list[Any]] = {}
@@ -239,12 +239,12 @@ async def _plan_rows(session: AsyncSession, bundle_id: int, ids: Sequence[int]) 
         for plan in _plan_group_examples(group.id, group.document_id, lines_of.get(group.id, []), by_source, bundle.output_lang)
     ]
     briefs = await load_node_briefs(
-        session, {plan.target.node_id for plan in plans if plan.target.node_id is not None}, bundle.output_lang, EXAMPLE_HEAD_MAX
+        session, {plan.target.paragraph_id for plan in plans if plan.target.paragraph_id is not None}, bundle.output_lang, EXAMPLE_HEAD_MAX
     )
     source = EXAMPLE_SOURCE_SEED if bundle.is_seed else EXAMPLE_SOURCE_BUNDLE
     rows = []
     for plan in plans:
-        brief = briefs.get(plan.target.node_id) if plan.target.kind == TARGET_NODE and plan.target.node_id is not None else None
+        brief = briefs.get(plan.target.paragraph_id) if plan.target.kind == TARGET_NODE and plan.target.paragraph_id is not None else None
         if plan.target.kind == TARGET_NODE and brief is None:
             continue  # 마디가 그 사이 지워졌다(문서를 지움) — 매핑도 함께 지워지니 예시를 남기지 않는다
         rows.append(MappingExample(

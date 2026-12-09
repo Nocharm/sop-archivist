@@ -7,20 +7,24 @@ paragraphs.build_head_context · read_paragraph_head를 그대로 부른다.
 """
 
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass, fields
+from dataclasses import asdict, dataclass, fields
 from typing import Any
 
+from pydantic import BaseModel
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.sop.asis_spans import find_sentence_cuts, to_spans
 from app.sop.errors import raise_rule
 from app.sop.extract.types import ExtractedBlock, ExtractedImage, ExtractedTable, ExtractResult
 from app.sop.models import (
-    Block, DocImage, DocLine, DocParagraph, DocTable, Document, Extraction, LineTable, StructureEdit,
+    Block, Bundle, DocImage, DocLine, DocParagraph, DocTable, Document, Extraction, LineTable, StructureEdit,
 )
 from app.sop.paragraphs import (
-    ParsedDocument, ParsedLine, ParsedParagraph, ParsedTable, build_paragraph_title, find_label_breaks, pick_head_line,
+    CONTENT_KINDS, ParsedDocument, ParsedLine, ParsedParagraph, ParsedTable, build_paragraph_title, find_label_breaks,
+    pick_head_line,
 )
+from app.sop.segment import build_unit_text
 
 READY_STATUS = "ready"
 # ParsedLine의 칸 가운데 doc_lines에 같은 이름으로 담는 것 — paragraph_index만 문단 id(paragraph_id)로 바뀐다
@@ -229,6 +233,7 @@ class ParagraphView:
     hidden: bool  # 줄이 모두 숨었다 — 화면 · 진행 수 · Excel · 추천 · Batch에서 빠진다
     order_break: bool  # 번호 튐 ⚠(paragraphs.find_label_breaks)
     n_lines: int  # 보이는 줄 수(대표 줄 포함)
+    n_hidden: int  # 숨은 줄 수
 
 
 @dataclass(frozen=True)
@@ -262,7 +267,7 @@ def build_document_view(document_id: int, side: str, paragraph_rows: Sequence[An
             id=row.id, document_id=document_id, order_index=row.order_index, level=row.level, label=row.label,
             label_kind=row.label_kind, title=build_paragraph_title(head, row.label) if head is not None else "",
             head_line_id=heads[row.id], hidden=all(line.hidden for line in lines), order_break=index in breaks,
-            n_lines=sum(1 for line in lines if not line.hidden),
+            n_lines=sum(1 for line in lines if not line.hidden), n_hidden=sum(1 for line in lines if line.hidden),
         ))
     views = [
         LineView(
@@ -301,6 +306,121 @@ async def load_side(session: AsyncSession, bundle_id: int, side: str) -> list[Do
     ):
         lines[row.document_id].append(row)
     return [build_document_view(row.id, row.side, paragraphs[row.id], lines[row.id]) for row in documents]
+
+
+# --- 읽기 API (GET /bundles/{id}/paragraphs · 줄의 문장 자리) ---
+
+
+class LineOut(BaseModel):
+    id: int
+    paragraph_id: int
+    order_index: int
+    part: str  # body | header | footer | footnote | endnote | textbox
+    kind: str  # heading | sentence | cell | figure | caption | table
+    lang: str  # ko | en | neutral
+    text: str
+    number: str | None
+    number_hidden_len: int  # 글 앞에서 번호가 차지한 글자 수 — 화면은 번호를 따로 그린다
+    hidden: bool
+    is_head: bool  # 문단의 대표 줄 — 문단 행에 그리고 펼친 줄에서 뺀다
+    is_ref: bool
+    block_seq: int
+    xml_path: str  # 원본 보기의 칠할 자리
+    table_index: int | None
+    row_index: int | None
+    col_index: int | None
+    icon_tokens: list[dict[str, Any]]  # 날 토큰 — 아이콘 이름은 화면이 묶음 이름표로 붙인다
+    edited: bool  # 나누거나 붙인 줄
+
+
+class ParagraphCountsOut(BaseModel):
+    lines: int  # 보이는 줄 수(대표 줄 포함)
+    hidden_lines: int
+
+
+class ParagraphOut(BaseModel):
+    id: int
+    order_index: int
+    level: int
+    label: str
+    label_kind: str  # clause | chapter | step | letter | front_number | appendix | title | none
+    title: str  # 대표 줄 글에서 번호를 뺀 것
+    head_line_id: int | None
+    hidden: bool  # 줄이 모두 숨었다 — 진행 수 · Excel · 추천 · Batch에서 빠진다
+    order_break: bool  # 번호 튐 ⚠
+    counts: ParagraphCountsOut
+    # 문단 행 메뉴(대표 줄로 보내는 조작)를 열어 둘지 — 판정은 서버 한 곳(paragraph_edit, 스텝 4 Task 4.1이 채운다). 그 전에는 늘 false
+    can_attach_up: bool = False
+    can_send_down: bool = False
+    can_start: bool = False
+
+
+class SideDocumentOut(BaseModel):
+    id: int
+    side: str
+    doc_no: str
+    title: str
+    paragraphs: list[ParagraphOut]
+    lines: list[LineOut]  # 문서의 줄 전부(숨은 줄 포함, 문서 차례) — 찾기는 화면이 한다
+
+
+class ParagraphsOut(BaseModel):
+    revision: int
+    documents: list[SideDocumentOut]  # 그 쪽의 읽은 문서, 올린 차례
+
+
+def _build_paragraph_out(view: ParagraphView) -> ParagraphOut:
+    return ParagraphOut(
+        id=view.id, order_index=view.order_index, level=view.level, label=view.label, label_kind=view.label_kind,
+        title=view.title, head_line_id=view.head_line_id, hidden=view.hidden, order_break=view.order_break,
+        counts=ParagraphCountsOut(lines=view.n_lines, hidden_lines=view.n_hidden),
+    )
+
+
+async def load_bundle_paragraphs(session: AsyncSession, bundle: Bundle, side: str) -> ParagraphsOut:
+    """한 쪽의 읽은 문서마다 문단 · 줄 전부 — As-is · To-be 같은 꼴(한 문단 모델 §7)."""
+    views = await load_side(session, bundle.id, side)
+    documents = {
+        row.id: row
+        for row in await session.execute(
+            select(Document.id, Document.doc_no, Document.title).where(Document.id.in_([view.document_id for view in views]))
+        )
+    } if views else {}
+    return ParagraphsOut(
+        revision=bundle.revision,
+        documents=[
+            SideDocumentOut(
+                id=view.document_id, side=view.side, doc_no=documents[view.document_id].doc_no,
+                title=documents[view.document_id].title, paragraphs=[_build_paragraph_out(item) for item in view.paragraphs],
+                lines=[LineOut(**asdict(line)) for line in view.lines],
+            )
+            for view in views
+        ],
+    )
+
+
+async def load_sentence_cuts(session: AsyncSession, bundle: Bundle, line_id: int) -> list[int]:
+    """문장마다 나누기의 자리 — 나누기 창을 열 때만 읽는다(줄 목록에 늘 싣지 않는다). 나눌 수 없는 줄(그림 · 표 자리 · 목차 · 이력 ·
+    1장 앞 줄 · 행 줄)은 빈 목록. 이 묶음의 읽은 문서 줄이 아니면 404 line_not_found(두 쪽 같다)."""
+    line = (await session.execute(
+        select(DocLine.kind, DocLine.text, DocLine.spans, DocLine.noise_kind, DocLine.document_id)
+        .join(Document, Document.id == DocLine.document_id)
+        .where(DocLine.id == line_id, Document.bundle_id == bundle.id, Document.status == READY_STATUS)
+    )).first()
+    if line is None:
+        raise_rule(404, "line_not_found", line_ids=[line_id])
+    if line.kind not in CONTENT_KINDS or line.noise_kind is not None:
+        return []
+    spans = to_spans(line.spans)
+    extraction_id = await session.scalar(
+        select(Extraction.id).where(Extraction.document_id == line.document_id).order_by(Extraction.id.desc()).limit(1)
+    )
+    texts = dict((await session.execute(
+        select(Block.seq, Block.text).where(Block.extraction_id == extraction_id, Block.seq.in_({span[0] for span in spans}))
+    )).tuples().all())
+    if build_unit_text(spans, texts) != line.text:
+        return []  # 행 줄(Rows 표) — 블록 범위로 자를 수 없다
+    return find_sentence_cuts(spans, texts)
 
 
 # --- 불변식 점검 ---
