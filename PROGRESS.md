@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.0.69(2026-12-06 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-10 — 스모크 F 찾기 단계를 지금 화면에 맞춤(시험만)
+
+- dev에서 늘 실패하던 `assign: F puts the selected row's text …` — 앱이 아니라 단계가 옛 화면을 가정: 묶음 안 줄은 두 번 눌러야 골라짐(12-07/08 — `data-armed`를 기다려 두 번), 고른 묶음을 다시 누르면 줄이 접힘(목록 초점 + →), 파트 · 제목뿐 마디는 제목이 번호 칸(T2 — 번호 칸 + 글 칸을 읽고 보통 섹션을 고름), Esc 뒤 미룬 찾기 그리기가 끝나길 기다림(`assign-search-counts`가 사라질 때까지). 기대값은 그대로, "Esc가 칸을 비움" 확인 하나 더함. vitest에 범위 돌린 뒤 F 시험 하나. 4회 연속 통과.
+
 ## 2026-12-10 — To-be 묶음으로 보내기(v2.3.21, 1차 G1)
 
 - 넘김 MD G §4, 사용자 결정 Q07-3: 줄 마디(지금은 WI 글자 A · B · C-1)도 보낼 대상 — `line_target_not_open` 걷음. Excel 행은 "구간마다 대상 섹션 하나에 한 행", Step No. 꼴은 `export_rows.format_step_nos` 한 곳(`I, J (Chapter 3)`, 섹션 자신과 섞이면 열쇠만), 행 수 · 차례는 `group_row_targets` 하나를 남은 일 · Info · 바뀐 행 수가 같이 쓴다. 화면은 펼친 글 사이 묶음 행(처음 접힘) · **Groups: n**(바로 든 묶음만). E(빠진 내용)는 아직 없어 4번은 건너뜀. 구현은 하위 에이전트(opus).

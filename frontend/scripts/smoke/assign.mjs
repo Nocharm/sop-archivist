@@ -817,12 +817,19 @@ export async function run() {
     await input.press("Escape");
 
     // 묶음 안 줄을 골라 둔 채 F - 묶음 제목이 아니라 그 줄의 글(사용자 요청 2026-12-06)
-    await row.click();
+    // 고른 묶음을 다시 누르면 줄이 접힌다(사용자 요청 2026-12-07) - 묶음은 이미 커서다. As-is 목록에 초점만 두고 →로 줄을 편다(이미 펴져 있으면 그대로)
+    await page.locator('[data-testid="assign-asis-list"]').focus();
     await page.keyboard.press("ArrowRight");
     const contentLine = page.locator(".asg-line:not([data-dim])").first();
     await contentLine.waitFor({ timeout: T });
-    await contentLine.click();
-    const lineText = ((await contentLine.textContent()) ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+    // 묶음 안 줄은 두 번 눌러야 따로 골라진다(사용자 요청 2026-12-08 - 첫 누르기는 묶음 그대로)
+    const lineId = await contentLine.getAttribute("data-testid");
+    const pickedLine = page.locator(`[data-testid="${lineId}"]`);
+    await pickedLine.click();
+    await page.locator(`[data-testid="${lineId}"][data-armed]`).waitFor({ timeout: T });
+    await pickedLine.click();
+    await page.locator(".asg-line[aria-selected=\"true\"]").first().waitFor({ timeout: T });
+    const lineText = ((await pickedLine.textContent()) ?? "").replace(/\s+/g, " ").trim().toLowerCase();
     await page.keyboard.press("f");
     const lineValue = (await input.inputValue()).toLowerCase();
     check("after a picked line inside a group, the bar holds that line's text (clipped to 80 characters)", lineValue !== "" && lineValue.length <= 80 && lineText.includes(bare(lineValue)), JSON.stringify({ lineValue, lineText }));
@@ -837,10 +844,20 @@ export async function run() {
     check("one more Shift+/ comes back to Both", (await readScope()) === "assign-search-scope-both");
     await input.focus();
     await input.press("Escape");
+    const cleared = await readUntil(() => input.inputValue(), (value) => value === "");
+    check("Esc in the find bar empties it before the To-be pick", cleared === "", JSON.stringify(cleared));
+    // 칸은 바로 비지만 두 Tree는 미룬 글(use-tree-search useDeferredValue)로 다시 그린다 - 다 그리기 전에 누르면 아직 "Purpose"로 걸러 보이는
+    // To-be(SOP 1 Purpose)를 고른다. 찾기 수 칩은 같은 미룬 글을 따르니 그것이 사라지면 두 Tree도 거르지 않은 보기다
+    await page.locator('[data-testid="assign-search-counts"]').waitFor({ state: "detached", timeout: T });
 
-    const node = page.locator(".asg-node").first();
+    // 번호 · 제목이 있는 보통 섹션 - 맨 위 파트 줄(Document Information)은 줄을 고른 뒤 To-be가 굴러 문서 머리 밑에 걸릴 수 있다.
+    // 누른 마디와 읽는 마디가 같도록 testid로 한 번 잡는다(.first()는 부를 때마다 다시 찾는다)
+    const nodeTestId = await page.locator('.asg-node:not([data-path^="part:"])').first().getAttribute("data-testid");
+    const node = page.locator(`[data-testid="${nodeTestId}"]`);
     await node.click();
-    const nodeText = ((await node.locator(".tree-tx").first().textContent()) ?? "").trim().toLowerCase();
+    await page.locator(`[data-testid="${nodeTestId}"][data-picked]`).waitFor({ timeout: T });
+    // 제목이 번호 칸에 서는 마디(파트 · 제목뿐 - 1차 T2)도 있어 번호 칸과 글 칸을 함께 읽는다
+    const nodeText = ((await node.locator(".tree-no, .tree-tx").allTextContents()).join(" ")).trim().toLowerCase();
     await page.keyboard.press("f");
     const nodeValue = (await input.inputValue()).toLowerCase();
     check("after a To-be node (the last Tree picked), the bar holds that node's title text", nodeValue !== "" && nodeText.includes(bare(nodeValue)), JSON.stringify({ nodeValue, nodeText }));

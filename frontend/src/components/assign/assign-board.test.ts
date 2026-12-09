@@ -704,6 +704,36 @@ describe("AssignBoard", () => {
     expect(find("assign-group-101")).not.toBeNull();
   });
 
+  it("F after Shift+/ turned the scope and Esc emptied the bar seeds the To-be section picked last, not the picked As-is line", async () => {
+    await mount();
+    const input = find("assign-tree-search") as HTMLInputElement;
+    const scope = () => host.querySelector('.asg-scope [aria-pressed="true"]')?.getAttribute("data-testid");
+    await click("assign-group-101");
+    await click("assign-line-1011", { detail: 1 });
+    await click("assign-line-1011", { detail: 2 });
+    await press("KeyF", "f");
+    await flush();
+    expect(input.value).toBe("Second line.");
+    // 찾는 글이 있으면 칸 밖의 Shift+/ 는 찾을 곳을 돌린다 - As-is · To-be · 다시 Both(스모크처럼 To-be 찾기가 켜졌다 Both로 돌아온 보기)
+    const list = find("assign-asis-list") as HTMLElement;
+    for (const expected of ["assign-search-scope-asis", "assign-search-scope-tobe"]) {
+      await press("Slash", "?", { shiftKey: true }, list);
+      expect(scope()).toBe(expected);
+    }
+    await press("Slash", "?", { shiftKey: true }, list);
+    expect(scope()).toBe("assign-search-scope-both");
+    await press("Escape", "Escape", {}, input);
+    await flush();
+    expect(input.value).toBe("");
+
+    await click("assign-node-2", { detail: 1 });
+    expect(find("assign-node-2")?.dataset.picked).toBe("");
+    await press("KeyF", "f");
+    await flush();
+
+    expect(input.value).toBe("Record");
+  });
+
   it("a press on the picked group folds its lines and the next one opens them again", async () => {
     await mount();
     await click("assign-group-101", { detail: 1 });
