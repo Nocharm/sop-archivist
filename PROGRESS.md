@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.0.69(2026-12-06 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-09 — As-is 없이 To-be Preview가 고른 섹션을 짚음(v2.3.5, 1차 M)
+
+- Preview는 나무에서 고른 섹션을 "지금 As-is 고름의 것"일 때만 받아(`pickedForSubject`) To-be만 올린 묶음에서 늘 비었다. `assign-model.readPreviewPickedNodeId` 하나로 As-is 고름이 비었을 때도 넘기고, 보내기(`pickEnterTarget`)는 그대로 `pickedForSubject`라 막힌다(사용자 확인 2026-12-09 — README §7 M).
+- 확인: vitest · Preview 스모크 44, To-be 하나만 올린 묶음을 브라우저로 — 1.1을 누르면 판 `data-node`가 1.1이고 원본에 그 문단 다섯이 옅게 칠해짐, Enter 뒤 매핑 0행.
+
 ## 2026-12-09 — To-be 섹션 글은 숨은 줄까지 한 요청에(v2.3.4, 1차 L3 · L4 건너뜀)
 
 - `/tobe-nodes/{id}/lines`가 늘 두 언어를 싣고 줄마다 `hidden`(판정은 `load_node_lines` 한 곳 — 보이는 언어는 출력 언어, 없으면 다른 언어 · `lang_fallback`). 화면 `NodeLines`는 요청 하나를 받아 숨은 줄 보기가 꺼졌으면 `hidden` 줄을 거르기만 한다. `all_langs` 질의는 바로 지웠다(FastAPI가 모르는 질의를 무시해 옛 탭도 그대로 돈다). `lang_fallback`은 LG에서 걷으니 남겼다.

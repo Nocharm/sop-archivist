@@ -990,6 +990,13 @@ export function isPickedForSubject(pick: PickState, pickedFor: number | null): b
   return pickedFor !== null && pick.groups.includes(pickedFor);
 }
 
+/** Preview To-be 판에 넘길 나무 고른 섹션 - 지금 고름의 것이면 그것, As-is를 하나도 고르지 않았으면(As-is 없는 묶음 등) 그래도 그것을 짚는다.
+ * 보내기(pickEnterTarget)는 이 값이 아니라 isPickedForSubject를 따른다 - 보낼 As-is가 없으면 막힌 채다(사용자 결정 2026-12-09, 넘김 M) */
+export function readPreviewPickedNodeId(pick: PickState, pickedFor: number | null, pickedNodeId: number | null): number | null {
+  const isPickEmpty = pick.groups.length === 0 && pick.lines.length === 0;
+  return isPickEmpty || isPickedForSubject(pick, pickedFor) ? pickedNodeId : null;
+}
+
 export interface AssignTargetInput {
   candidates: readonly RecommendCandidate[];
   /** 추천을 다시 받는 중 - 보이는 후보가 낡았을 수 있어 첫 추천으로 보내지 않는다 */

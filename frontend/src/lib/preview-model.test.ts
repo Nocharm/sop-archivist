@@ -157,6 +157,11 @@ describe("the To-be pane head", () => {
     expect(readTobePreviewTarget(undefined, 99, index)).toBeNull();
   });
 
+  it("names a section picked in the tree when there is no As-is group at all", () => {
+    // To-be만 올린 묶음 - 커서 묶음 · 보낸 곳 · 추천이 없어도 고른 마디를 짚는다(넘김 M)
+    expect(readTobePreviewTarget(undefined, null, index, 4)).toEqual({ nodeId: 4, documentLabel: "Cleaning WI", nodeLabel: "Chapter 3", isSent: false });
+  });
+
   it("names the section a person picked for the selection before the sent one and the pointed suggestion", () => {
     expect(readTobePreviewTarget(sent, 2, index, 4)).toEqual({ nodeId: 4, documentLabel: "Cleaning WI", nodeLabel: "Chapter 3", isSent: false });
     expect(readTobePreviewTarget(sent, 4, index, 2)).toEqual({ nodeId: 2, documentLabel: "WI-QA-0201", nodeLabel: "2.1", isSent: true });

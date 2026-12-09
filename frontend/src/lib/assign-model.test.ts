@@ -43,6 +43,7 @@ import {
   formatNodeLabel,
   formatNodeLabelWithDoc,
   isPickedForSubject,
+  readPreviewPickedNodeId,
   keepVisiblePick,
   listNoJustificationGroups,
   pickAlsoTarget,
@@ -856,6 +857,17 @@ describe("section suggestions", () => {
     expect(isPickedForSubject(widened, 101)).toBe(true);
     expect(isPickedForSubject({ ...EMPTY_PICK, cursor: 103, anchor: 103, groups: [103] }, 101)).toBe(false);
     expect(isPickedForSubject(picked, null)).toBe(false);
+  });
+
+  it("hands the tree pick to the Preview when no As-is is picked, but not when another group is", () => {
+    const picked = { ...EMPTY_PICK, cursor: 101, anchor: 101, groups: [101] };
+    const other = { ...EMPTY_PICK, cursor: 103, anchor: 103, groups: [103] };
+
+    expect(readPreviewPickedNodeId(EMPTY_PICK, null, 7)).toBe(7); // As-is 없는 묶음 - Preview는 짚되
+    expect(isPickedForSubject(EMPTY_PICK, null)).toBe(false); // 보내기는 막힌 채(pickEnterTarget이 읽는 값)
+    expect(readPreviewPickedNodeId(picked, 101, 7)).toBe(7);
+    expect(readPreviewPickedNodeId(other, 101, 7)).toBeNull();
+    expect(readPreviewPickedNodeId(EMPTY_PICK, null, null)).toBeNull();
   });
 });
 

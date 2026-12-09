@@ -91,6 +91,7 @@ import {
   listPickSources,
   moveCursor,
   isPickedForSubject,
+  readPreviewPickedNodeId,
   pickAlsoTarget,
   pickEnterTarget,
   pickGroup,
@@ -1039,11 +1040,13 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
   const previewModes = <PreviewModeSwitch mode={preview.mode} onMode={preview.setMode} />;
   const previewTools = <PreviewTools dock={preview.dock} canSide={preview.canSide} onFloat={preview.toggleFloat} onSide={preview.toggleSide} />;
   // 사람이 가리킨 추천(armedIndex)은 보낸 곳보다 먼저 짚는다 - 처음 가리킴(1번)은 보낸 곳 뒤
-  const tobePreviewTarget = readTobePreviewTarget(cursorState, pointedNodeId, nodeIndex, pickedForSubject ? pickedNodeId : null, armedIndex !== null);
+  // As-is 고름이 없으면(To-be만 올린 묶음) 나무에서 고른 섹션을 Preview가 짚는다 - 보내기는 pickedForSubject 그대로라 막힌다
+  const previewPickedNodeId = readPreviewPickedNodeId(pick, pickedFor, pickedNodeId);
+  const tobePreviewTarget = readTobePreviewTarget(cursorState, pointedNodeId, nodeIndex, previewPickedNodeId, armedIndex !== null);
   // 그림 · 표 줄을 눌러 짚었으면 그 자리로(다른 문서면 그 문서를 연다) - lib/preview-jump-model applyTobeJump
   const tobePreview = applyTobeJump(
     tobePreviewTarget,
-    readTobePaint(tobePreviewTarget, cursorState, pointedNodeId, pickedForSubject ? pickedNodeId : null, nodeIndex),
+    readTobePaint(tobePreviewTarget, cursorState, pointedNodeId, previewPickedNodeId, nodeIndex),
     pickActiveJump(jump, "tobe", jumpBasis),
     nodeIndex,
   );

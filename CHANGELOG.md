@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.3.5 — 2026-12-09: Assign: in a bundle with no As-is picked (for example To-be documents only), pressing a To-be section in the Tree now shows it in the Preview's To-be pane instead of an empty pane; sending stays off until an As-is group is picked — As-is 고름이 없을 때 To-be Tree에서 고른 섹션을 Preview가 짚음, 보내기는 막힌 채 (넘김 M)
 - v2.3.4 — 2026-12-09: Assign: an open To-be section's text comes in one request with its hidden lines marked, so turning hidden lines on (button or held `H`) shows them at once instead of asking the server for the section again; `/tobe-nodes/{id}/lines` always carries both languages with `hidden` on each line (the `all_langs` query is gone) — To-be 섹션 글을 숨은 줄까지 한 요청에 받아 숨은 줄 보기가 바로 보임 (넘김 L3)
 - v2.3.3 — 2026-12-09: Assign: turning hidden lines on or off redraws only the open To-be section texts, not every section row, and holding `H` repaints only the **Hidden lines** button while it fills instead of the whole board — 숨은 줄을 켜고 끌 때 펼친 To-be 글만 다시 그리고, H 차오름은 단추만 다시 그림 (넘김 L2)
 - v2.3.2 — 2026-12-09: Assign: the **Hidden lines** button reads only the As-is again instead of the As-is, the To-be tree and the mappings, so both Trees no longer redraw from scratch; turning it off goes back to what was shown before without asking the server (unless an edit came in between), and the button spins while it waits — 숨은 줄 단추는 As-is만 다시 받고, 끌 때는 받기 전 것으로 바로(사이에 손질이 있었으면 As-is만), 받는 동안 단추가 돈다 (넘김 L1)
