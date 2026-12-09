@@ -266,6 +266,19 @@ def read_head_label(level: str, text: str) -> tuple[str, tuple[int | str, ...], 
     return (*parsed, _flatten(flat[found.end():])[:TITLE_MAX_CHARS]) if parsed is not None else None
 
 
+def read_line_title(level: str, text: str) -> str:
+    """줄 글을 마디 제목으로 — 앞머리 번호가 있으면 번호 뒤, 없으면 글 전체. 새 섹션 시작이 머리 줄을 제목으로 옮길 때와 제목 줄 판정
+    (is_title_line)이 같은 함수를 쓴다."""
+    head = read_head_label(level, text)
+    return head[2] if head is not None else _flatten(text)[:TITLE_MAX_CHARS]
+
+
+def is_title_line(level: str, kind: str, text: str, title: str) -> bool:
+    """마디의 그 언어 첫 줄이 제목을 낸 줄인가(원칙 1 — 제목은 섹션 행에 한 번만, 1차 T2) — heading 줄이고 read_line_title이 그 언어
+    제목과 같다(새 섹션 시작이 머리 줄을 heading으로 바꾸고 그 글을 제목으로 옮긴다). 첫 줄인지는 부른 쪽이 본다."""
+    return kind == KIND_HEADING and bool(title) and read_line_title(level, text) == title
+
+
 def _format_label(level: str, parts: Sequence[int | str], fallback: str) -> str:
     if level == LEVEL_CHAPTER and parts:
         return f"Chapter {parts[0]}"
@@ -825,7 +838,7 @@ class _WiReader:
         if number is not None and _STEP_RE.fullmatch(number[0]) is not None:
             self._open_step(first, number, scope)
         elif line is not None:
-            self._open_line(first, cells, line, scope)
+            self._open_line(first, line, scope)
         elif _fold(first.text) == _KEY_POINT:
             self._last_line = None
             self._is_key_point, self._label_seqs = True, frozenset({first.seq})
@@ -872,7 +885,7 @@ class _WiReader:
         self._current, self._kind, self._label_seqs = self._step, KIND_CELL, frozenset({first.seq})
         self._title_rest = (first.seq, after)
 
-    def _open_line(self, first: ExtractedBlock, cells: Sequence[ExtractedBlock], line: re.Match[str], scope: int) -> None:
+    def _open_line(self, first: ExtractedBlock, line: re.Match[str], scope: int) -> None:
         letter, sub = line.group(1), line.group(2)
         key = (letter, sub)
         if self._last_line is not None and self._last_line[0] == key:
@@ -886,9 +899,9 @@ class _WiReader:
         container = self._step if self._step is not None else self._chapter
         parent = self._letters.get(letter, container) if sub is not None else container
         parts: tuple[int | str, ...] = (letter,) if sub is None else (letter, int(sub))
-        title = " ".join(filter(None, (_flatten(cell.text) for cell in cells[1:])))
+        # 제목은 비운다 — 행 글은 그 마디의 줄로 한 번만 든다(원칙 1, 1차 T2). 전에는 같은 칸 글을 이어 제목에도 넣어 두 번이었다
         occurrence = self.collector.open(
-            _format_label(LEVEL_LINE, parts, letter), LEVEL_LINE, parts=parts, parent=parent, scope=scope, title=title,
+            _format_label(LEVEL_LINE, parts, letter), LEVEL_LINE, parts=parts, parent=parent, scope=scope,
         )
         if sub is None:
             self._letters[letter] = occurrence

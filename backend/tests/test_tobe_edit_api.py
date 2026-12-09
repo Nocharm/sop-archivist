@@ -350,9 +350,11 @@ def test_promote_starts_a_section_at_that_line_and_undo_removes_it(desk: Desk) -
     paths = [node["path"] for node in out["document"]["nodes"]]
     new = out["document"]["nodes"][paths.index("2") + 1]  # 나무 차례로 원래 섹션 바로 다음
     assert new["path"].startswith("edit:") and (new["label"], new["level"], new["is_section"]) == ("2.9", "clause", True)
-    assert (new["parent_id"], new["title"], new["n_lines"]) == (None, "Out of Scope: 수분 측정기.", 13)
+    # 머리 줄은 제목으로 옮겨 가 줄 수 · 펼친 글에서 빠진다(원칙 1, 1차 T2 — 저장은 heading 줄 그대로, 되돌리기가 되살린다)
+    assert (new["parent_id"], new["title"], new["n_lines"]) == (None, "Out of Scope: 수분 측정기.", 12)
     moved = desk.lines(new["id"])
-    assert [line["kind"] for line in moved if line["id"] in {pivot["id"] for pivot in pivots}] == ["heading", "heading"]
+    assert not {line["id"] for line in moved} & {pivot["id"] for pivot in pivots}
+    assert not any(line["text"].startswith("Out of Scope") for line in moved)
     assert _texts(desk.lines(nodes["2"]["id"]), "ko") == ["In Scope: Plant A 시험실의 무게 재기."]
     assert desk.targets("7.4.1") == [nodes["2"]["id"]]  # 매핑은 원래 섹션(앞쪽 절반)에 남는다
     assert _line_orders(desk.sop) == orders
@@ -390,7 +392,8 @@ def test_promote_in_a_wi_line_box_makes_a_step_after_the_kept_lines(desk: Desk) 
     assert paths[2:7] == ["ch1", "ch1/1.1", "ch1/1.1/A", "ch1/1.1/A/A-1", "ch1/1.1/B"] and paths[8] == "ch1/1.2"
     new = out["document"]["nodes"][7]  # 남는 아랫마디(A · B) 다음, 다음 단계 앞
     assert new["path"] == f"ch1/edit:{out['document']['last_edit']['id']}"
-    assert (new["label"], new["level"], new["parent_id"], new["n_lines"]) == ("1.3", "step", nodes["ch1"]["id"], 1)
+    # 그 단계의 줄은 머리 줄 하나뿐이라 제목으로만 보인다(1차 T2)
+    assert (new["label"], new["level"], new["parent_id"], new["n_lines"], new["title"]) == ("1.3", "step", nodes["ch1"]["id"], 0, pivot["text"])
 
 
 def test_promote_refuses_a_first_line_a_nested_line_and_a_missing_number(desk: Desk) -> None:

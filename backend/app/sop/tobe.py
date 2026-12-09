@@ -6,7 +6,7 @@
 """
 
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Literal
@@ -39,7 +39,17 @@ from app.sop.tobe_places import (
     read_place_titles,
 )
 from app.sop.tobe_structure import PromoteBlock, find_line_edges, map_previous_sections, map_promote_blocks
-from app.sop.tobe_tree import KIND_FIGURE, LEVEL_LINE, TreeDraft, build_section_text, format_node_label, list_section_nodes
+from app.sop.tobe_tree import (
+    KIND_FIGURE,
+    KIND_HEADING,
+    LEVEL_LINE,
+    LEVEL_PART,
+    TreeDraft,
+    build_section_text,
+    format_node_label,
+    is_title_line,
+    list_section_nodes,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -243,6 +253,35 @@ def _cut_head(text: str) -> str:
     return f"{head} {ELLIPSIS}" if len(pieces) > 1 else head
 
 
+async def load_title_line_ids(session: AsyncSession, document_ids: Collection[int]) -> set[int]:
+    """그 문서들에서 마디 제목을 낸 줄(tobe_tree.is_title_line — 마디의 그 언어 첫 줄) — 제목은 섹션 행에 한 번만 보이고 줄로 다시
+    나오지 않는다(원칙 1, 1차 T2). 펼친 글(/lines) · 섹션 행의 줄 수와 첫 줄 · 찾기 · 바뀌지 않음 비교가 이 줄을 뺀다. 저장은 그대로다."""
+    if not document_ids:
+        return set()
+    firsts = {
+        (node_id, lang): order
+        for node_id, lang, order in await session.execute(
+            select(TobeLine.node_id, TobeLine.lang, func.min(TobeLine.order_index))
+            .join(TobeNode, TobeNode.id == TobeLine.node_id)
+            .where(TobeNode.document_id.in_(list(document_ids)))
+            .group_by(TobeLine.node_id, TobeLine.lang)
+        )
+    }
+    found: set[int] = set()
+    for line_id, node_id, lang, order, text, level, title_ko, title_en in await session.execute(
+        select(
+            TobeLine.id, TobeLine.node_id, TobeLine.lang, TobeLine.order_index, TobeLine.text, TobeNode.level, TobeNode.title_ko,
+            TobeNode.title_en,
+        )
+        .join(TobeNode, TobeNode.id == TobeLine.node_id)
+        .where(TobeNode.document_id.in_(list(document_ids)), TobeLine.kind == KIND_HEADING)
+    ):
+        title = title_ko if lang == "ko" else title_en
+        if firsts.get((node_id, lang)) == order and is_title_line(level, KIND_HEADING, text, title):
+            found.add(line_id)
+    return found
+
+
 async def list_bundle_tobe(session: AsyncSession, bundle: Bundle, document_ids: Sequence[int] | None = None) -> TobeOut:
     """묶음의 To-be 문서 전부(document_ids를 주면 그 문서만)와 그 나무(N4-R8) — 문서는 올린 차례, 마디는 나무 차례. 질의는 문서 · 마디 ·
     줄 · 구조 고침 넷이다."""
@@ -263,12 +302,18 @@ async def list_bundle_tobe(session: AsyncSession, bundle: Bundle, document_ids: 
             nodes_by_document[node.document_id].append(node)
             stats[node.id] = {lang: _Stat() for lang in OUTPUT_LANGS}
         # 첫 줄만 쓰므로 글은 앞머리만 읽는다 — 섹션 1,500개 묶음에서 줄 글 전체를 끌고 오지 않게
+        title_lines = await load_title_line_ids(session, document_ids)
         lines = await session.execute(
-            select(TobeLine.node_id, TobeLine.lang, TobeLine.kind, TobeLine.order_index, func.substr(TobeLine.text, 1, HEAD_TEXT_CHARS * 2))
+            select(
+                TobeLine.id, TobeLine.node_id, TobeLine.lang, TobeLine.kind, TobeLine.order_index,
+                func.substr(TobeLine.text, 1, HEAD_TEXT_CHARS * 2),
+            )
             .join(TobeNode, TobeNode.id == TobeLine.node_id)
             .where(TobeNode.document_id.in_(document_ids))
         )
-        for node_id, lang, kind, order, head in lines:
+        for line_id, node_id, lang, kind, order, head in lines:
+            if line_id in title_lines:
+                continue  # 제목 줄은 섹션 행 제목이 이미 보인다 — 줄 수 · 첫 줄에 넣지 않는다
             has_text = kind != KIND_FIGURE and bool(head.split())
             stats[node_id][lang].add(1, order if has_text else None, head if has_text else "")
     output_lang = bundle.output_lang
@@ -321,9 +366,13 @@ def _build_node_out(
     titles = {"ko": node.title_ko, "en": node.title_en}
     other = _OTHER_LANG[output_lang]
     shown = stats[output_lang] if stats[output_lang].count else stats[other]
+    label = format_node_label(node)
+    title = titles[output_lang] or titles[other]
+    if node.level == LEVEL_PART and title == label:
+        title = ""  # 제 제목이 없는 부분(문서 정보 · 흐름도 · 제목 없는 부록)은 라벨이 곧 제목 — 행에 한 번만(원칙 1, 1차 T2)
     return TobeNodeOut(
-        id=node.id, parent_id=node.parent_id, path=node.path, level=node.level, label=format_node_label(node),
-        title=titles[output_lang] or titles[other], title_fallback=not titles[output_lang] and bool(titles[other]),
+        id=node.id, parent_id=node.parent_id, path=node.path, level=node.level, label=label,
+        title=title, title_fallback=bool(title) and not titles[output_lang] and bool(titles[other]),
         is_section=node.is_section, n_lines=shown.count, head_text=_cut_head(shown.first_text), can_demote=can_demote,
         edited=edited,
     )
@@ -356,7 +405,10 @@ async def load_node_lines(session: AsyncSession, node: TobeNode, bundle: Bundle)
     scope = list_section_nodes(refs[node.id], lambda ref: below.get(ref.id, ()))
     lines_by_node: dict[int, list[TobeLine]] = {}
     found = await session.scalars(select(TobeLine).where(TobeLine.node_id.in_([ref.id for ref in scope])))
+    title_lines = await load_title_line_ids(session, [node.document_id])
     for line in found:
+        if line.id in title_lines:
+            continue  # 제목 줄 — 섹션 행에 제목으로 이미 있다(원칙 1)
         lines_by_node.setdefault(line.node_id, []).append(line)
 
     def gather(lang: str | None) -> list[TobeLine]:
@@ -451,12 +503,14 @@ async def list_bundle_tobe_lines(session: AsyncSession, bundle: Bundle) -> TobeS
         if level != LEVEL_LINE:
             shown.append(refs[node_id])
     lines_by_node: dict[int, list[_SearchLine]] = {}
+    title_lines = await load_title_line_ids(session, document_ids)
     for line_id, node_id, lang, text, order_index in await session.execute(
         select(TobeLine.id, TobeLine.node_id, TobeLine.lang, TobeLine.text, TobeLine.order_index)
         .join(TobeNode, TobeNode.id == TobeLine.node_id)
         .where(TobeNode.document_id.in_(document_ids), TobeNode.retired_edit_id.is_(None))
     ):
-        lines_by_node.setdefault(node_id, []).append(_SearchLine(line_id, node_id, lang, text, order_index))
+        if line_id not in title_lines:  # 제목 줄은 마디 제목으로 찾힌다
+            lines_by_node.setdefault(node_id, []).append(_SearchLine(line_id, node_id, lang, text, order_index))
     output_lang, other = bundle.output_lang, _OTHER_LANG[bundle.output_lang]
 
     def get_children(ref: _NodeRef) -> list[_NodeRef]:

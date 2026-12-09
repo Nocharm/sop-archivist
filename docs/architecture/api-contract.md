@@ -492,7 +492,7 @@ interface TobeNode {
   path: string;              // 문서 안에서 하나뿐 — "ch2/2.1/B" · "6.1.2" · "part:docinfo" · "ch1#2"
   level: "chapter" | "step" | "line" | "clause" | "part";
   label: string;             // 화면 라벨: "Chapter 2" · "2.1" · "B" · "A-1" · "6.1.2" · "Appendix 1"(겹친 마디는 "Chapter 1 #2")
-  title: string;             // 묶음 출력 언어의 제목, 없으면 다른 언어의 제목
+  title: string;             // 묶음 출력 언어의 제목, 없으면 다른 언어의 제목. 부분(level part)의 제목이 라벨과 같으면 ""(라벨이 곧 제목 — 행에 한 번만, 1차 T2)
   title_fallback: boolean;   // 출력 언어 제목이 없어 다른 언어로 대신했다
   is_section: boolean;
   n_lines: number;           // 그 마디의 글의 줄 수(아래 설명)
@@ -528,7 +528,7 @@ interface TobeLine {
 }
 ```
 
-- **마디의 글**: 그 마디의 줄에 그 아래 마디의 줄을 문서 차례로 더한 것 — 아래에 있는 다른 섹션 마디(와 그 아래)는 뺀다(`build_section_text`, 추천과 "바뀌지 않음"이 같은 글을 쓴다). 단계 `1.1`의 글은 제 설명 행과 줄 마디 `A` · `A-1` · `B`의 글이고, 조항 `6`의 글에 `6.1`의 글은 들지 않는다. `n_lines` · `head_text`와 `/lines`가 모두 이 글이다.
+- **마디의 글**: 그 마디의 줄에 그 아래 마디의 줄을 문서 차례로 더한 것 — 아래에 있는 다른 섹션 마디(와 그 아래)는 뺀다(`build_section_text`, 추천과 "바뀌지 않음"이 같은 글을 쓴다). 단계 `1.1`의 글은 제 설명 행과 줄 마디 `A` · `A-1` · `B`의 글이고, 조항 `6`의 글에 `6.1`의 글은 들지 않는다. `n_lines` · `head_text`와 `/lines`가 모두 이 글이다. **제목 줄은 빠진다**(1차 T2, `tobe.load_title_line_ids` → `tobe_tree.is_title_line`): 마디의 그 언어 첫 줄이 heading이고 그 글(앞 번호 뗀)이 그 언어 제목과 같으면 — 새 섹션 시작이 머리 줄을 제목으로 옮긴 줄 — 섹션 행 제목으로만 보이고 `/lines` · `n_lines` · `head_text` · `/tobe/lines`(찾기) · 바뀌지 않음 비교에 다시 들지 않는다(저장은 그대로, 되돌리기가 되살린다). WI 줄 마디(A · B)는 1차 T2부터 제목을 두지 않는다(행 글은 그 마디의 줄로 한 번만 — 옛 업로드의 줄 마디 제목은 바뀌지 않음이 계속 건너뛴다).
 - **언어**: 화면은 묶음 출력 언어 한 세트만 본다. 그 마디에 출력 언어 줄이 하나도 없으면(한 언어 세트뿐인 문서, 국문 세트 앞에 한 번만 있는 문서 정보 표) 다른 언어 줄로 대신한다(그 줄은 hidden이 아닌 보통 줄 — 표시는 없다). `/lines`는 늘 두 언어를 문서 차례로 내고, 보이는 언어(출력 언어, 대신했으면 다른 언어)가 아닌 줄에 `hidden: true`를 단다.
 - `label`은 그 마디만의 이름이다. 화면은 단계를 앞마디와 이어 `Chapter 2 › 2.1`처럼 보인다. Excel의 Step No. 꼴은 결과 Excel 모듈이 따로 정한다.
 - **원본 자리**(`/tobe-places`, backend `tobe_places.build_node_places`): 읽을 때 셈하고 저장하지 않는다(스키마 없음) — 줄의 `block_seq` → 그 문서 마지막 추출의 블록 `xml_path`(As-is 줄의 `xml_path`와 같은 꼴, 화면은 같은 원본 그리개로 칠한다). 마디 하나의 자리 = 마디의 글(위, 출력 언어 — 없으면 다른 언어)의 블록들, 그 앞에 마디 제목 · 라벨이 든 머리 블록(첫 줄 블록 앞 세 블록 안, 앞 마디의 줄을 만나기 전)을 찾으면 맨 앞. 글이 없는 마디(단계만 든 Chapter · 제목뿐인 조항)는 머리 블록 하나, 그것도 없으면 아래 마디 전부의 첫 줄 블록 하나. 한/영 두 반쪽 문서는 출력 언어 반쪽만. 원본 그리개는 자동 번호를 세지 않으니(As-is 원본 보기와 같은 규칙) `numbers`가 그 값을 준다(`tobe_places.read_block_numbers` → `numbering.read_number_range`). `/tobe` 응답(최악 1.28MB)에 싣지 않고 따로 둔 것은 화면이 보는 문서만 받게 하려는 것이다. 구성원이 아니면 404 `document_not_found`.

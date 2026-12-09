@@ -57,6 +57,7 @@ from app.sop.tobe_tree import (
     TITLE_MAX_CHARS,
     parse_node_label,
     read_head_label,
+    read_line_title,
 )
 
 READY_STATUS = "ready"
@@ -304,8 +305,7 @@ async def _apply_promote(state: _State, body: TobeEditIn) -> None:
     label, parts = _read_promote_label(section, body, primary)
     titles = {"ko": "", "en": ""}
     for line in picked:
-        head = read_head_label(section.level, line.text)
-        titles[line.lang] = head[2] if head is not None else _flatten(line.text)[:TITLE_MAX_CHARS]
+        titles[line.lang] = read_line_title(section.level, line.text)  # 제목 줄 판정(is_title_line)과 같은 함수
 
     # 머리 줄 뒤에서 시작하는 아랫마디(첫 줄의 언어로 셈한다 — 그 언어 줄이 없는 마디는 앞 형제를 따른다)
     children = sorted((node for node in live.values() if node.parent_id == section.id), key=lambda node: node.order_index)

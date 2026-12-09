@@ -115,6 +115,10 @@ def test_uploading_a_tobe_wi_builds_its_tree_in_the_same_write(client: TestClien
     ]
     listed = client.get(f"/api/bundles/{bundle['id']}/documents", headers=OWNER).json()["documents"]
     assert [row["counts"] for row in listed] == [{"nodes": 18}]
+    # 라벨이 곧 제목인 부분은 제목을 비워 보낸다 — 행에 "Document Information"이 두 번 서지 않게(원칙 1, 1차 T2). 제 제목이 있는 부록은 그대로
+    assert [(by_path[path]["label"], by_path[path]["title"]) for path in ("part:docinfo", "part:flow", "part:app1")] == [
+        ("Document Information", ""), ("Process Flow", ""), ("Appendix 1", "점검표"),
+    ]
 
 
 def test_uploading_a_tobe_sop_merges_its_two_sets(client: TestClient) -> None:

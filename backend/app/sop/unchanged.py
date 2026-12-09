@@ -22,6 +22,7 @@ from app.sop.constants import ASIS_SIDE, OUTPUT_LANGS, SOURCE_DOCUMENT, SOURCE_G
 from app.sop.icon_dictionary import load_icon_names
 from app.sop.mapping_rules import MappingRow, SourceKey, SourceRef, index_rows, resolve_targets
 from app.sop.models import AsisGroup, AsisLine, Document, Mapping, TobeLine, TobeNode
+from app.sop.tobe import load_title_line_ids
 from app.sop.tobe_live import select_live_nodes
 from app.sop.segment import has_visible_char
 from app.sop.tobe_tree import format_node_label, list_subtree_nodes
@@ -37,7 +38,7 @@ from app.sop.unchanged_rules import (
 )
 
 READY_STATUS = "ready"
-LEVEL_LINE = "line"  # 줄 마디(A · B) — 제목이 곧 그 줄 글이다
+LEVEL_LINE = "line"  # 줄 마디(A · B) — 옛 업로드는 제목이 곧 그 줄 글이다(1차 T2 뒤로는 제목이 비어 이 건너뜀이 할 일이 없다)
 TOBE_SKIPPED_KINDS = ("figure", "caption")  # 그림 · 캡션 줄은 견주지 않는다(사용자 결정 U5)
 
 
@@ -291,13 +292,14 @@ async def _load_tobe(
         )
     }
     node_lines: dict[int, list[CompareLine]] = {}
+    title_lines = await load_title_line_ids(session, document_ids)  # 제목 줄은 마디 제목으로 이미 견준다(원칙 1)
     for row in await session.execute(
         select(TobeLine.id, TobeLine.node_id, TobeLine.lang, TobeLine.kind, TobeLine.text, TobeLine.icon_tokens)
         .join(TobeNode, TobeNode.id == TobeLine.node_id)
         .where(TobeNode.document_id.in_(document_ids), TobeLine.kind.not_in(TOBE_SKIPPED_KINDS))
         .order_by(TobeLine.order_index, TobeLine.id)
     ):
-        if has_visible_char(row.text):
+        if has_visible_char(row.text) and row.id not in title_lines:
             node_lines.setdefault(row.node_id, []).append(make_compare_line(
                 row.id, row.lang, row.text, node_id=row.node_id, icon_tokens=row.icon_tokens or (), names=names,
             ))

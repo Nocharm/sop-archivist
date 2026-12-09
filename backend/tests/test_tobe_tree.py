@@ -20,6 +20,7 @@ from app.sop.tobe_tree import (
     build_tobe_tree,
     find_section_node,
     format_node_label,
+    is_title_line,
     list_subtree_nodes,
     pick_tree_reader,
 )
@@ -136,7 +137,8 @@ def test_wi_rows_become_steps_line_nodes_and_lines() -> None:
         ("ch1", None), ("ch1/1.1", "ch1"), ("ch1/1.1/A", "ch1/1.1"), ("ch1/1.1/A/A-1", "ch1/1.1/A"),
     ]
     assert (_node(tree, "ch1").title_ko, _node(tree, "ch1/1.1").title_ko) == ("준비", "저울 수평")
-    assert _node(tree, "ch1/1.1/A").title_ko == "수평 나사를 돌린다."
+    # 줄 마디는 제목을 두지 않는다 — 행 글은 그 마디의 줄로 한 번만 든다(원칙 1, 1차 T2)
+    assert (_node(tree, "ch1/1.1/A").title_ko, _node(tree, "ch1/1.1/A").title_en) == ("", "")
     # Key Point 행과 첫 단계 전까지의 행은 Chapter의 줄이다(라벨 칸 "Key Point"는 줄이 아니다)
     assert _lines(tree, "ch1") == [("ko", "key_point", "보호구를 착용한다.")]
     # 줄 마디의 글은 그 마디의 줄이고, 단계의 줄에는 들지 않는다. 줄 마디 뒤의 다른 행은 그 단계의 줄이다
@@ -370,7 +372,7 @@ def test_set_language_is_the_majority_of_the_table_text_without_styles() -> None
     assert [lang for lang, _, _ in _lines(tree, "ch1/1.1/A")] == ["ko", "en"]
     assert _lines(tree, "ch1/1.1/B") == [("ko", "cell", "Instrument X")]  # 국문 세트의 영어 낱말 줄도 ko다
     assert (_node(tree, "ch1/1.1").title_ko, _node(tree, "ch1/1.1").title_en) == ("저울 준비", "Balance")
-    assert (_node(tree, "ch1/1.1/B").title_ko, _node(tree, "ch1/1.1/B").title_en) == ("Instrument X", "")
+    assert (_node(tree, "ch1/1.1/B").title_ko, _node(tree, "ch1/1.1/B").title_en) == ("", "")  # 줄 마디 제목은 비운다(1차 T2)
 
 
 @pytest.mark.parametrize(("layout", "lang"), [("ko_en_separate", "ko"), ("en_only", "en"), ("ko_only", "ko"), (None, "ko")])
@@ -721,6 +723,15 @@ def test_two_sets_merge_by_path_and_take_the_language_of_their_body_lines() -> N
     assert _lines(tree, "1") == [("en", "sentence", "This procedure describes weighing."), ("ko", "sentence", "이 절차는 무게 재기를 설명한다.")]
     assert _lines(tree, "part:app1") == [("en", "sentence", "Checklist for the balance."), ("ko", "sentence", "저울 점검표.")]
     assert tree.warnings == ()
+
+
+def test_a_title_line_is_the_heading_line_whose_text_became_the_title() -> None:
+    # 새 섹션 시작은 머리 줄을 heading으로 바꾸고 그 글(번호 뒤)을 제목으로 옮긴다 — 그 줄은 제목과 같은 글이라 줄로 다시 보이지 않는다(1차 T2)
+    assert is_title_line("clause", "heading", "6.2. Out of Scope: 수분 측정기.", "Out of Scope: 수분 측정기.")
+    assert is_title_line("step", "heading", "  Weigh   the sample. ", "Weigh the sample.")
+    assert not is_title_line("clause", "sentence", "Out of Scope.", "Out of Scope.")  # 읽기가 낸 보통 줄은 아니다
+    assert not is_title_line("clause", "heading", "Out of Scope.", "In Scope.")  # 글이 다른 소제목 줄
+    assert not is_title_line("clause", "heading", "Out of Scope.", "")
 
 
 def test_deep_auto_numbered_paragraphs_are_clauses_in_both_halves() -> None:

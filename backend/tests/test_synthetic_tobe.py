@@ -130,7 +130,10 @@ def test_synthetic_wi_builds_the_tree_of_the_acceptance_criteria(wi: tuple[Extra
     assert tree.reader == WI_READER and tree.warnings == ()
     assert [node.path for node in tree.nodes] == WI_PATHS
     assert (nodes["ch3"].is_section, nodes["ch1"].is_section, nodes["ch2"].is_section) == (True, False, False)
-    assert all(node.title_ko and node.title_en for node in tree.nodes), [n.path for n in tree.nodes if not (n.title_ko and n.title_en)]
+    # 줄 마디(A · B)는 제목이 없다 — 행 글은 그 마디의 줄로 한 번만(원칙 1, 1차 T2)
+    titled = [node for node in tree.nodes if node.level != "line"]
+    assert all(node.title_ko and node.title_en for node in titled), [n.path for n in titled if not (n.title_ko and n.title_en)]
+    assert all(not node.title_ko and not node.title_en for node in tree.nodes if node.level == "line")
     # 머리 칸에 제목이 없는 Chapter 3은 목차 표에서, 나머지는 머리 칸에서
     assert [(nodes[path].title_ko, nodes[path].title_en) for path in ("ch1", "ch3", "ch1/1.1", "part:app1")] == [
         ("준비", "Preparation"), ("정리", "Cleanup"), ("저울 수평 확인", "Check the balance level"), ("점검표", "Checklist"),
