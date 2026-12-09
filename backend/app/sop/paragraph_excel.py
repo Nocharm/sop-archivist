@@ -355,7 +355,7 @@ class ExcelUnreadableError(Exception):
 
 
 def read_cell_text(value: object) -> str:
-    """칸 값 → 글. 숫자로 바뀐 칸(7.2)도 글로 읽는다 — 정답표 씨앗 읽기(seed_sheet)도 쓴다."""
+    """칸 값 → 글. 숫자로 바뀐 칸(7.2)도 글로 읽는다."""
     if value is None:
         return ""
     if isinstance(value, float):

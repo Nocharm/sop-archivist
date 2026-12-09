@@ -141,6 +141,15 @@ def test_ai_handlers_never_write_mappings() -> None:
     assert found == [], f"AI code writes suggestion rows only (ai_suggestions); read mappings through recommend/mapping_rules: {found}"
 
 
+def test_no_seed_routes() -> None:
+    # v3 step 1 dropped the reference mapping sheet (Seed) and the recommendation check; their routes must not come back.
+    from app.main import app
+
+    paths = [getattr(route, "path", "") for route in app.routes]
+    found = [path for path in paths if "/seeds" in path or "/eval" in path]
+    assert found == [], f"Seed and recommendation-check routes were removed (user decision 2026-12-10); drop these routes: {found}"
+
+
 def test_business_rejections_use_raise_rule() -> None:
     # One error shape for the bundle API: detail={"code", ...context}, which the frontend maps to rule.<code> text.
     paths = [

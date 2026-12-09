@@ -67,7 +67,7 @@ async def _load_suggestion_hashes(session: AsyncSession, group_ids: Sequence[int
 
 
 async def load_prompt_groups(session: AsyncSession, bundle: Bundle, items: Sequence[RankInput]) -> list[PromptGroup]:
-    """묶음마다 프롬프트 재료 — 후보 마디의 요약(load_node_briefs)과 As-is 문서 종류. 순위 작업과 점검 작업(rank_eval)이 함께 쓴다."""
+    """묶음마다 프롬프트 재료 — 후보 마디의 요약(load_node_briefs)과 As-is 문서 종류. 순위 작업이 쓴다."""
     briefs = await load_node_briefs(
         session, {node_id for item in items for node_id, _ in item.text_found}, bundle.output_lang, PROMPT_HEAD_TEXT
     )

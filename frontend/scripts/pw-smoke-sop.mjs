@@ -9,7 +9,7 @@
 // 평소(변경마다)는 고친 화면만: QUIET=1 ONLY="<화면>" node scripts/pw-smoke-sop.mjs  — 전부 돌리는 것은 dev→main 정식 업데이트 전, 또는 여러 화면이 같이 쓰는 것(공용 부품·API 층·이 스크립트의 틀)을 고쳤을 때만이고 FULL=1을 붙여야 돈다(사용자 결정 2026-11-16, ONLY도 FULL도 없으면 멈춘다).
 // 실패한 단계 이름은 .dev/smoke-failed.txt에 남는다. 고친 뒤에는 scripts/dev-worktree.sh reset → QUIET=1 ONLY_FAILED=1 node scripts/pw-smoke-sop.mjs 로 그 단계만 다시 돈다.
 // playwright-core는 저장소 의존성이 아니다: `npm i --no-save playwright-core` (package.json 불변)
-// Steps live in ./smoke/<screen>.mjs (bundles · documents · assign · icons · export · seeds) and shared parts in ./smoke/common.mjs.
+// Steps live in ./smoke/<screen>.mjs (bundles · documents · assign · icons · export) and shared parts in ./smoke/common.mjs.
 // 새 단계는 그 화면 파일의 run() 안에 넣는다(새 화면은 새 파일을 만들어 아래에 한 줄). 한 화면만 쓰는 도우미는 그 파일에, 두 화면 이상이 쓰는 것만 common.mjs에 둔다. 화면 순서는 아래 차례로 돈다.
 
 import { browser, checkSeedFingerprint, failures, passes, runSetup, saveFailedSteps } from "./smoke/common.mjs";
@@ -18,7 +18,6 @@ import { run as runAssign } from "./smoke/assign.mjs";
 import { run as runDocuments } from "./smoke/documents.mjs";
 import { run as runExport } from "./smoke/export.mjs";
 import { run as runIcons } from "./smoke/icons.mjs";
-import { run as runSeeds } from "./smoke/seeds.mjs";
 
 await checkSeedFingerprint();
 await runSetup();
@@ -27,7 +26,6 @@ await runDocuments();
 await runAssign();
 await runIcons();
 await runExport();
-await runSeeds();
 
 await browser.close();
 saveFailedSteps();

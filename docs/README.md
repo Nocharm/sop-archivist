@@ -17,7 +17,6 @@
 |------|------|
 | [superpowers/specs/2026-12-03-sop-mapping-v2-design.md](superpowers/specs/2026-12-03-sop-mapping-v2-design.md) | **v2 제품 명세**: 섹션 매핑 재구성 — 목적과 범위, 사용자 결정 U1~U19 · 작성자 판단 D1~D17 · 착수 결정 K1~K10, 전역 제약 G1~G18, 용어와 표, 모듈 요약(N01~N16), 실사례 근거 숫자 |
 | [deploy/v2-reset.md](deploy/v2-reset.md) | v2로 올리기 전에 DB 비우기(스택마다 한 번) — 옛 v1 DB에서는 backend가 기동을 거절한다. 서버 절차 · 확인 · 로컬 |
-| [deploy/v2-seed.md](deploy/v2-seed.md) | 운영에 정답표 씨앗 넣기(N13) — 씨앗 묶음 만들기 → 실사례 문서 올리기 → 정답표 가져오기(열 확인) → 결과 수 읽는 법 → 추천 점검. 실사례는 운영에서만(G11) |
 | [superpowers/specs/2026-11-05-sop-restructuring-e2e-design.md](superpowers/specs/2026-11-05-sop-restructuring-e2e-design.md) | **v1 기준(기록)** 제품 설계: SOP 재구성 End-to-End(쪼개기 → 분류·제안 → 결과물 A·B·C, 두 입구, 데이터 모델, AI 경계). 코드는 태그 `v1-final` |
 | [superpowers/specs/2026-12-10-preview-drawing-png-design.md](superpowers/specs/2026-12-10-preview-drawing-png-design.md) | **1차 H 도형 흐름도 PNG 설계 메모**(2026-12-10): 넘김 MD H가 비워 둔 곳(경로 · key · 문단 안 index · 표지 · 실패 상자 · 꼬리표 툴팁)만. main에 머지되면 지운다 |
 | [superpowers/specs/2026-12-10-tobe-merged-title-design.md](superpowers/specs/2026-12-10-tobe-merged-title-design.md) | **1차 C4 합친 섹션 제목 글 설계 메모**(2026-12-10): 숨긴 마디 제목을 읽을 때 받는 섹션 글에 끼우기 — 넘김 MD §6이 비워 둔 곳(읽기 길 · 자리 규칙 표 · 잇는 함수 · 화면 줄 꼴)만. main에 머지되면 지운다 |

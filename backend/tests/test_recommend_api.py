@@ -1,5 +1,5 @@
-"""섹션 추천 API와 점검 — 글이 거의 같은 묶음의 1순위(N8-AC1), 앞 묶음 가산(N8-AC2), 사람의 문서 거름(N8-AC3), 응답에 점수
-없음(N8-AC4), 색인 캐시 무효화(N8-T4), evaluate_bundle(N8-T6), 구성원만 · 쓰기 없음."""
+"""섹션 추천 API — 글이 거의 같은 묶음의 1순위(N8-AC1), 앞 묶음 가산(N8-AC2), 사람의 문서 거름(N8-AC3), 응답에 점수
+없음(N8-AC4), 색인 캐시 무효화(N8-T4), 구성원만 · 쓰기 없음."""
 
 from collections.abc import Iterator
 
@@ -11,8 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.sop import ingest, recommend
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
-from app.sop.models import Document, Mapping, TobeNode
-from app.sop.recommend import AxisDoc, evaluate_bundle, pick_allowed_docs
+from app.sop.models import Document, TobeNode
+from app.sop.recommend import AxisDoc, pick_allowed_docs
 from scripts.synthetic_asis import RECOMMEND_DEMO_DOCUMENT
 from scripts.synthetic_tobe import TOBE_SOP_FILE_NAME, TOBE_WI_FILE_NAME, build_tobe_sop, build_tobe_wi
 from tests.access_helpers import add_grant, run_in_session
@@ -253,43 +253,3 @@ def test_the_index_is_built_again_when_a_tobe_document_is_added(desk: Desk, monk
 
     assert len(builds) == 2
     assert found  # 새 문서의 섹션이 후보에 든다
-
-
-# --- N8-T6 evaluate_bundle ---
-
-
-def _evaluate(bundle_id: int) -> dict[str, int]:
-    return run_in_session(lambda session: evaluate_bundle(session, bundle_id))
-
-
-def test_evaluate_counts_the_confirmed_groups(desk: Desk) -> None:
-    assert _evaluate(desk.bundle_id) == {"top1": 0, "top3": 0, "doc1": 0, "n": 0}
-    for key, path in (("7.1", "ch1/1.1"), ("7.2", "ch1/1.2"), ("7.3", "ch2/2.1"), ("7.4", "ch3")):
-        desk.save(key, path)
-    revision = get_bundle(desk.client, desk.bundle_id)["revision"]
-
-    assert _evaluate(desk.bundle_id) == {"top1": 4, "top3": 4, "doc1": 4, "n": 4}
-    assert get_bundle(desk.client, desk.bundle_id)["revision"] == revision  # 쓰지 않는다
-
-    desk.save("7.1", "ch3")  # 틀린 정답 — 세기는 하고 맞지는 않는다
-    assert _evaluate(desk.bundle_id) == {"top1": 3, "top3": 3, "doc1": 4, "n": 4}
-
-
-def test_evaluate_lifts_a_line_target_to_its_section(desk: Desk) -> None:
-    async def add_line_mapping(session: AsyncSession) -> None:
-        # 줄 마디(To-be 묶음, G1) 대상 — 점검이 섹션으로 올리는지 보려 행을 바로 넣는다
-        session.add(Mapping(
-            bundle_id=desk.bundle_id, source_kind="group", source_id=desk.groups["7.2"], target_kind="node",
-            target_node_id=desk.node("ch1/1.2/B"), origin="human", created_by="qa.member", updated_by="qa.member",
-        ))
-        await session.commit()
-
-    run_in_session(add_line_mapping)
-
-    assert _evaluate(desk.bundle_id) == {"top1": 1, "top3": 1, "doc1": 1, "n": 1}
-
-
-def test_evaluate_needs_the_ai_rankings_of_a_rank_eval_job(desk: Desk) -> None:
-    # N13이 AI 칸을 이었다 — AI 순위는 rank_eval 작업이 물어 넘긴다(점검 함수는 AI를 부르지 않는다)
-    with pytest.raises(ValueError, match="ai_rankings"):
-        run_in_session(lambda session: evaluate_bundle(session, desk.bundle_id, use_ai=True))

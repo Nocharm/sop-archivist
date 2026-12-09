@@ -155,12 +155,6 @@ async def list_visible_bundles(session: AsyncSession, login_id: str) -> list[Bun
     return [_build_list_item(bundle, my_role, counts[bundle.id], member_names[bundle.id]) for bundle, my_role in rows]
 
 
-async def list_visible_bundle_ids(session: AsyncSession, login_id: str) -> set[int]:
-    """묶음 목록과 같은 규칙의 묶음 id — 묶음 목록 밖에서 "이 사람이 여는 묶음"을 거를 때(N13 추천 점검)."""
-    permissions = (await get_effective_access(session, login_id)).permissions
-    return {bundle.id for bundle, _ in (await session.execute(_build_visible_query(login_id, permissions))).all()}
-
-
 async def load_members(session: AsyncSession, bundle_id: int) -> list[MemberOut]:
     """구성원(이름 · 활성 포함) — owner가 앞에 오고 그 안에서는 loginId 순이다."""
     rows = await session.execute(
@@ -199,13 +193,13 @@ async def build_bundle_out(session: AsyncSession, bundle: Bundle, login_id: str)
 
 
 async def create_bundle(
-    session: AsyncSession, *, title: str, output_lang: str, default_justification: str, actor: str, is_seed: bool = False
+    session: AsyncSession, *, title: str, output_lang: str, default_justification: str, actor: str
 ) -> Bundle:
-    """묶음을 만들고 만든 사람을 owner로 넣는다. 정답표 씨앗 묶음(N13)도 이 길로 만든다(is_seed — 목록에서 `reference.manage`에게만 보인다)."""
+    """묶음을 만들고 만든 사람을 owner로 넣는다."""
     # 코드는 id에서 만든다 — id가 정해질 때까지 유일 제약에 걸리지 않는 임시 값을 둔다
     bundle = Bundle(
         code=f"~{uuid4().hex[:19]}", title=title, output_lang=output_lang, default_justification=default_justification,
-        is_seed=is_seed, created_by=actor,
+        created_by=actor,
     )
     session.add(bundle)
     await session.flush()
@@ -213,8 +207,7 @@ async def create_bundle(
     # 코드를 바로 DB에 쓴다 — 쓰지 않은 채 같은 세션이 묶음을 다시 읽으면(lock_bundle의 refresh) 임시 값으로 되돌아간다
     await session.flush()
     session.add(BundleMember(bundle_id=bundle.id, login_id=actor, role=OWNER_ROLE, added_by=actor))
-    payload: dict[str, object] = {"output_lang": output_lang} | ({"is_seed": True} if is_seed else {})
-    record_event(session, bundle_id=bundle.id, actor=actor, kind="bundle.create", payload=payload)
+    record_event(session, bundle_id=bundle.id, actor=actor, kind="bundle.create", payload={"output_lang": output_lang})
     return bundle
 
 

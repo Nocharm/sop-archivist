@@ -6,7 +6,6 @@ import {
   AI_IDLE_POLL_MS,
   AI_RETRY_MAX_MS,
   getBundleSignature,
-  getKindSignature,
   getNextPollMs,
   getRequestHref,
   getRequestOutcome,
@@ -62,13 +61,12 @@ describe("ai jobs model", () => {
     ]);
     expect(getBundleSignature(data(...list), 1)).toBe("1:0:1:0:0:0");
     expect(getBundleSignature(null, 1)).toBe("0:0:0:0:0:0");
-    expect(getBundleSignature(data(...list, { ...request("eval", 1, { running: 5 }, false), kind: "rank_eval" }), 1)).toBe("1:0:1:0:0:0");
     expect(getTopError(request("e", 1, { failed: 3 }, true, { timeout: 1, invalid_reply: 2 }))).toBe("invalid_reply");
   });
 
-  it("gives a check over several bundles its own line instead of filing it under one bundle", () => {
-    const check: RecentAiRequest = { ...request("c", 2, { queued: 40 }, false), kind: "rank_eval", bundles: 3 };
-    const single: RecentAiRequest = { ...request("s", 2, { done: 1 }, true), kind: "rank_eval" };
+  it("gives a request over several bundles its own line instead of filing it under one bundle", () => {
+    const check: RecentAiRequest = { ...request("c", 2, { queued: 40 }, false), bundles: 3 };
+    const single: RecentAiRequest = request("s", 2, { done: 1 }, true);
 
     const groups = groupRequestsByBundle([check, single, request("r", 1, { done: 1 }, true)]);
 
@@ -79,14 +77,7 @@ describe("ai jobs model", () => {
     ]);
   });
 
-  it("signs one job kind and sends a recommendation check to the admin tab", () => {
-    const check: RecentAiRequest = { ...request("c", 2, { running: 1, done: 2 }, false), kind: "rank_eval" };
-    const rank = request("r", 1, { done: 1 }, true);
-
-    expect(getKindSignature(data(check, rank), "rank_eval")).toBe("0:1:2:0:0:0");
-    expect(getKindSignature(null, "rank_eval")).toBe("0:0:0:0:0:0");
-    expect(getRequestHref(check, true)).toBe("/admin?tab=eval");
-    expect(getRequestHref(check, false)).toBeNull();
-    expect(getRequestHref(rank, false)).toBe("/bundles/1/assign");
+  it("sends a request to the assign screen of its bundle", () => {
+    expect(getRequestHref(request("r", 1, { done: 1 }, true))).toBe("/bundles/1/assign");
   });
 });

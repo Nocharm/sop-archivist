@@ -12,7 +12,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
-from app.sop.constants import AI_ACTIVE_STATUSES, AI_KIND_RANK_EVAL, AI_PRIORITY_BACKGROUND, AI_PRIORITY_USER
+from app.sop.constants import AI_ACTIVE_STATUSES, AI_PRIORITY_BACKGROUND, AI_PRIORITY_USER
 from app.sop.models import AiJob, Bundle, BundleMember, generate_request_id
 
 GROUPS_PER_JOB = 10  # 작업 하나의 번호 묶음 수(N12-R6) — 늘리면 프롬프트가 그만큼 길어진다
@@ -34,11 +34,10 @@ def enqueue_group_jobs(
     first: Sequence[int],
     rest: Sequence[int],
     payload: dict[str, object],
-    rest_priority: int = AI_PRIORITY_BACKGROUND,
     request_id: str | None = None,
 ) -> list[AiJob]:
     """번호 묶음을 GROUPS_PER_JOB개씩 작업으로 쌓는다 — 한 요청은 한 request_id(여러 묶음에 걸친 요청은 부른 쪽이 같은 값을 넘긴다).
-    first(사람이 고른 묶음이 든 덩이)는 사람 순위, rest는 rest_priority(기본 미리 돌리기, 추천 점검은 AI_PRIORITY_EVAL)다.
+    first(사람이 고른 묶음이 든 덩이)는 사람 순위, rest는 미리 돌리기다.
     행만 더한다(id는 flush 뒤)."""
     request_id = request_id or generate_request_id()
     jobs = [
@@ -46,7 +45,7 @@ def enqueue_group_jobs(
             bundle_id=bundle_id, kind=kind, status="queued", group_ids=chunk, payload=payload, requested_by=requested_by,
             request_id=request_id, priority=priority, background=priority != AI_PRIORITY_USER,
         )
-        for ids, priority in ((first, AI_PRIORITY_USER), (rest, rest_priority))
+        for ids, priority in ((first, AI_PRIORITY_USER), (rest, AI_PRIORITY_BACKGROUND))
         for chunk in iter_group_chunks(ids)
     ]
     session.add_all(jobs)
@@ -133,7 +132,7 @@ class RecentRequest:
 
 
 async def list_recent_requests(session: AsyncSession, login_id: str) -> list[RecentRequest]:
-    """내가 구성원인 묶음의 대기 · 실행 중과 하루 안에 끝난 작업(과 내가 요청한 추천 점검 작업)을 요청(request_id)으로 묶는다 — 최신 요청부터.
+    """내가 구성원인 묶음의 대기 · 실행 중과 하루 안에 끝난 작업을 요청(request_id)으로 묶는다 — 최신 요청부터.
 
     먼저 최신 요청 MAX_RECENT_REQUESTS개를 고르고, 그 요청들의 작업을 DB에서 (요청, 묶음, 상태, 실패 코드)로 세어 읽는다 — 작업 행 수로
     자르지 않으니 큰 점검(1,000작업)이 먼저 쌓인 사람의 요청을 목록 밖으로 밀지 않고, 수도 잘리지 않는다(수정안 B4).
@@ -143,8 +142,7 @@ async def list_recent_requests(session: AsyncSession, login_id: str) -> list[Rec
     is_member = (BundleMember.bundle_id == AiJob.bundle_id) & (BundleMember.login_id == login_id)
     visible = (
         or_(AiJob.status.in_(AI_ACTIVE_STATUSES), AiJob.finished_at >= since),
-        # 추천 점검(N13)은 관리자가 구성원이 아닌 묶음에도 돌린다 — 내가 요청한 점검 작업은 구성원이 아니어도 보인다
-        or_(BundleMember.login_id.is_not(None), (AiJob.kind == AI_KIND_RANK_EVAL) & (AiJob.requested_by == login_id)),
+        BundleMember.login_id.is_not(None),
     )
     last_id = func.max(AiJob.id)
     latest = (await session.execute(

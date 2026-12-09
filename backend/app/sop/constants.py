@@ -69,23 +69,19 @@ ICON_CANDIDATE, ICON_ACTIVE, ICON_DISMISSED = ICON_STATUSES
 ICON_NAME_MAX = 100  # 아이콘 이름 글자 수 상한(한 언어) — 칩 · 견줄 글 · Excel에 들어가는 짧은 이름
 ICON_SAMPLE_MAX_BYTES = 64 * 1024  # 사전 행에 담는 그림 바이트 상한 — 넘으면 담지 않는다(그림은 묶음 문서 · 템플릿에서 다시 읽는다)
 # --- AI 보조 순위(N12) ---
-# 작업 종류 — section_rank(N08 후보의 순위를 사내 모델이 다시 매김) · rank_eval(추천 점검의 AI 칸, N13 — 확정 매핑이 있는 묶음을 그 묶음
-# 예시를 빼고 다시 매겨 맞음 수만 센다). 새 종류는 여기와 HANDLERS(app/sop/ai/handlers.py) · 화면 이름(i18n ai.kind.<kind>)에 함께 더한다
+# 작업 종류 — section_rank(N08 후보의 순위를 사내 모델이 다시 매김). rank_eval은 더 쓰지 않지만 DB CHECK에 남아 있어(마이그레이션 0016이 뺀다) 값만 둔다.
+# 새 종류는 여기와 HANDLERS(app/sop/ai/handlers.py) · 화면 이름(i18n ai.kind.<kind>)에 함께 더한다
 AI_JOB_KINDS = ("section_rank", "rank_eval")
-AI_KIND_SECTION_RANK, AI_KIND_RANK_EVAL = AI_JOB_KINDS
+AI_KIND_SECTION_RANK = AI_JOB_KINDS[0]
 # 작업 상태 — queued → running → done | failed | stale(입력이 바뀌어 쓰지 않음) | cancelled(묶음이 지워짐 등)
 AI_JOB_STATUSES = ("queued", "running", "done", "failed", "stale", "cancelled")
 AI_ACTIVE_STATUSES = ("queued", "running")
-# 꺼내는 순서(작을수록 먼저) — 사람이 고른 묶음이 든 작업이 보이기만 하는 묶음의 미리 돌리기보다 먼저, 추천 점검(rank_eval)은 늘 맨 뒤
-# (점검 한 번이 1,000작업까지 쌓여도 뒤에 온 사람의 작업이 먼저 돈다 — 수정안 B4). 칸에 CHECK가 없어 값만 더한다
+# 꺼내는 순서(작을수록 먼저) — 사람이 고른 묶음이 든 작업이 보이기만 하는 묶음의 미리 돌리기보다 먼저. 칸에 CHECK가 없어 값만 더한다
 AI_PRIORITY_USER = 1
 AI_PRIORITY_BACKGROUND = 5
-AI_PRIORITY_EVAL = 9
 # 예시(mapping_examples)가 어디서 왔는지 — bundle(보통 묶음의 확정 매핑) · seed(정답표 씨앗 묶음, N13)
 EXAMPLE_SOURCES = ("bundle", "seed")
 EXAMPLE_SOURCE_BUNDLE, EXAMPLE_SOURCE_SEED = EXAMPLE_SOURCES
-# --- 정답표 씨앗 · 추천 점검(N13) ---
-# 추천 점검 한 번의 종류 — text(글자 겹침, evaluate_bundle을 바로) · ai(AI 보조 순위, rank_eval 작업으로 뒤에서)
-EVAL_KINDS = ("text", "ai")
-EVAL_KIND_TEXT, EVAL_KIND_AI = EVAL_KINDS
-SEED_LINE_LABEL_MAX = 40  # 매핑에 남기는 정답표 줄 글자(`B` · `B, C` · `C-5`) 상한 — 2단계(N15)가 읽는다
+# --- 마이그레이션 0016이 표를 버릴 때까지 모델이 쓰는 값(정답표 씨앗 · 추천 점검은 들어냈다) ---
+EVAL_KINDS = ("text", "ai")  # eval_runs.kind CHECK
+SEED_LINE_LABEL_MAX = 40  # mappings.seed_line_label 글자 수

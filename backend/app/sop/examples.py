@@ -259,7 +259,7 @@ async def refresh_examples(session: AsyncSession, bundle_id: int, group_ids: Col
     """그 번호 묶음들의 예시를 지금 매핑에 맞춘다 — 내용이 그대로인 행은 두고(id도 그대로), 달라진 행만 지우고 더한다. 맞춘 뒤 그
     묶음들의 예시 행 수를 돌려준다. 커밋은 부른 쪽이 한다(그 쓰기와 같은 트랜잭션).
 
-    매핑을 바꾸는 서비스(mappings 저장 · 되돌리기 · As-is 대상 지우기, N16 줄 손질, N13 씨앗 가져오기)가 바뀐 묶음 id로 부른다.
+    매핑을 바꾸는 서비스(mappings 저장 · 되돌리기 · As-is 대상 지우기, N16 줄 손질)가 바뀐 묶음 id로 부른다.
     지금 없는 묶음 id(지워진 묶음)는 예시만 걷힌다. 행을 두는 까닭: 예시 id가 그대로면 색인을 다시 짓지 않고, 그 예시를 본
     AI 제안의 입력 해시도 그대로다(해시는 예시 내용으로 견주지만 색인 열쇠는 id다).
     """
@@ -441,11 +441,10 @@ def find_examples(
     *,
     k: int = EXAMPLE_K,
     exclude_group_id: int | None = None,
-    exclude_bundle_id: int | None = None,
 ) -> list[Example]:
     """묶음 점수 글에 가장 가까운 예시 위 k개 — 같은 언어를 먼저, 모자라면 다른 언어로 채운다. 겹치는 글자가 없는(0점) 예시는 내지 않는다.
 
-    자기 답 보기 금지: exclude_group_id(그 묶음 자신의 확정)는 뺀다. exclude_bundle_id는 묶음째 뺀다(N13 점검).
+    자기 답 보기 금지: exclude_group_id(그 묶음 자신의 확정)는 뺀다.
     같은 점수는 id 차례(먼저 쓴 예시)다.
     """
     if k <= 0 or not index.examples or not query_text:
@@ -454,8 +453,6 @@ def find_examples(
     keep = scores > 0
     if exclude_group_id is not None:
         keep &= index.group_ids != exclude_group_id
-    if exclude_bundle_id is not None:
-        keep &= index.bundle_ids != exclude_bundle_id
     same = keep & (index.langs == lang)
     picked: list[int] = []
     for mask in (same, keep & ~same):

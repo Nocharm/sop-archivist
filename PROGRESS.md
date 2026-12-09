@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.0.69(2026-12-06 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+
+## 2026-12-10 — Seed · 추천 점검 들어냄(v3 스텝 1)
+
+- 사용자 결정(12-10): "거의 안 쓰고 정답도 아니고 몸집만 키웠다" — 참고 매핑표 Seed(가져오기 · 지움 표시 · 줄 글자 · 합성 정답표)와 추천 점검(eval_runs · rank_eval 작업 · 관리 탭 둘)을 backend · 프런트 · 스모크 · 설명서 · 문서에서 들어냄. 표 · 모델 클래스 · `is_seed` · `seed_line_label` · `ORIGIN_SEED` · `rank_eval` CHECK 값은 마이그레이션 0016(스텝 3)이 버릴 때까지 남기고, 시험 `test_no_seed_routes`가 `/seeds` · `/eval` 경로의 부활을 막는다.
+- 시험: backend 2038 passed, frontend vitest 1317 passed(lint · tsc · ruff 깨끗). 점검 스크립트 `check_group_keys`는 정답표에만 기대 함께 지움.
 ## 2026-12-10 — 한 문단 모델 설계(문서만)
 
 - 사용자 결정(12-10): As-is · To-be를 파서 하나 · 문단 조작 넷(여기서 새 문단 · 위에 붙이기 · 다음으로 보내기 · 숨기기)으로 통일, 숨김은 하나(까닭 없음), Seed · 추천 점검 들어냄, 문서 이하 자료는 비우고 다시 올림(옮기기 없음). 길 B(저장된 이어진 문단) — 설계 `docs/superpowers/specs/2026-12-10-unified-paragraph-model-design.md`.

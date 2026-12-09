@@ -197,7 +197,6 @@ def test_own_group_and_whole_bundle_are_left_out() -> None:
     ])
 
     assert 2 not in [example.id for example in find_examples(index, "weigh the sample", "en", exclude_group_id=22)]
-    assert [example.id for example in find_examples(index, "weigh the sample", "en", exclude_bundle_id=1)] == [3]
     assert find_examples(index, "", "en") == [] and find_examples(index, "weigh", "en", k=0) == []
 
 

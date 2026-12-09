@@ -721,12 +721,11 @@ class MappingExample(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
-# --- 정답표 씨앗 · 추천 점검 (0011) ---
+# --- 쓰지 않는 표(정답표 씨앗 · 추천 점검, 0011 · 0012) — 코드는 들어냈고 마이그레이션 0016이 표를 버린다. 그때까지 모델만 둔다 ---
 
 
 class SeedImport(Base):
-    """정답표 가져오기 한 번의 기록(N13-R6) — 파일은 남기지 않고 이름 · sha256과 고른 열(layout), 줄 수만 둔다. 못 맞춘 줄의 목록은
-    가져오기 응답으로만 보이고 저장하지 않는다(정답표 글이 DB에 남지 않게)."""
+    """더 쓰지 않는다 — 정답표 가져오기 기록(0016이 버린다)."""
 
     __tablename__ = "seed_imports"
 
@@ -748,9 +747,7 @@ class SeedImport(Base):
 
 
 class SeedClear(Base):
-    """씨앗 묶음에서 사람이 지운(clear) As-is 대상 하나(B2) — 지우면 매핑 행이 남지 않으니, 다시 가져오기(seeds.import_answer_rows)가 이 표로
-    그 대상을 "사람이 고침"으로 알고 씨앗 답을 되살리지 않는다. 매핑 저장 길(mappings.apply_mapping_ops)이 씨앗 묶음의 clear에서만 쓰고,
-    그 저장을 되돌리면 지운다. 대상은 매핑처럼 FK가 아니다 — 대상을 지우는 서비스가 함께 지운다(mappings.delete_*_mappings)."""
+    """더 쓰지 않는다 — 씨앗 묶음에서 사람이 지운 As-is 대상 표(0016이 버린다)."""
 
     __tablename__ = "seed_clears"
     __table_args__ = (
@@ -767,11 +764,7 @@ class SeedClear(Base):
 
 
 class EvalRun(Base):
-    """추천 점검 한 번(N13-R8) — 묶음 하나 · 종류 하나의 맞음 수만 둔다(글 · 마디 id 없음).
-
-    text는 evaluate_bundle을 바로 셈해 끝난 채로 쓴다. ai는 rank_eval 작업이 덩이마다 숫자를 더하고 마지막 덩이가 finished_at을 채운다
-    — 작업이 실패해 끝나지 못하면 finished_at이 빈 채로 남는다(화면은 돌고 있는 작업이 없으면 "끝나지 못함"으로 보인다).
-    """
+    """더 쓰지 않는다 — 추천 점검 숫자 표(0016이 버린다)."""
 
     __tablename__ = "eval_runs"
     __table_args__ = (CheckConstraint(_build_in_check("kind", EVAL_KINDS), name="kind"),)
@@ -779,7 +772,7 @@ class EvalRun(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
     kind: Mapped[str] = mapped_column(String(4))
-    n: Mapped[int] = mapped_column(Integer, default=0)  # 센 번호 묶음 수(ai는 표본 — EVAL_MAX_GROUPS까지)
+    n: Mapped[int] = mapped_column(Integer, default=0)
     top1: Mapped[int] = mapped_column(Integer, default=0)
     top3: Mapped[int] = mapped_column(Integer, default=0)
     doc1: Mapped[int] = mapped_column(Integer, default=0)

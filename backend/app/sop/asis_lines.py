@@ -311,11 +311,10 @@ class AsisBuild:
 
 def build_asis_lines(
     blocks: Sequence[SourceBlock], tables: Sequence[SourceTable], layout: str, image_md5s: Mapping[int, str],
-    *, read_rows: bool = True, read_as: Mapping[int, str] | None = None,
+    *, read_as: Mapping[int, str] | None = None,
 ) -> AsisBuild:
     """추출 결과 → As-is 줄과 표 읽기 처음 값. image_md5s는 그림 블록 seq → 그림 MD5(doc_images가 있는 그림만).
 
-    read_rows가 거짓이면 rows 표도 칸 줄 그대로 둔다 — v1 줄로 잰 숫자(01-evidence §11)와 견주는 점검 도구(check_group_keys)가 쓴다.
     read_as(표 순번 → 읽는 방식)는 사람이 고른 값이다(N16-R8) — 그 표는 자동 값 대신 그 방식으로 줄을 세우고, 돌려주는 표 초안의
     read_as도 그 값이다. 줄 세우기 규칙은 업로드와 같다(띠 표는 제목 줄, rows 표는 언어마다 행 줄, 나머지는 칸 안 문단마다).
     """
@@ -335,8 +334,7 @@ def build_asis_lines(
             )
             for table in table_drafts
         ]
-    if read_rows:
-        lines = _merge_row_tables(lines, {table.table_index for table in table_drafts if table.read_as == READ_ROWS})
+    lines = _merge_row_tables(lines, {table.table_index for table in table_drafts if table.read_as == READ_ROWS})
     return AsisBuild(lines=lines, tables=table_drafts)
 
 
