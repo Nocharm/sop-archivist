@@ -1,0 +1,139 @@
+"""문단 파서(app.sop.paragraphs) — 줄은 v1 줄과 같고, 문단 시작 · 숨김 처음 값이 두 쪽 같은 규칙으로 나온다."""
+
+from dataclasses import asdict, replace
+
+import pytest
+
+from app.sop.asis_lines import build_asis_lines
+from app.sop.paragraphs import DEFAULT_RULES, HeadContext, ParsedDocument, read_paragraph_head
+from scripts.synthetic_tobe import WiChapter, WiLine, WiSpec, WiStep, build_wi
+from tests.docx_factory import build_docx, p
+from tests.golden.asis_cases import CASES as GOLDEN_CASES
+from tests.golden.asis_cases import STYLES, h
+from tests.paragraph_cases import (
+    KO_EN_ALTERNATING, NO_OUTPUT_LANGUAGE, PARAGRAPH_CASES, TOC_HISTORY, load_case_input, parse_bytes, parse_input, read_case_input,
+)
+
+
+def _parse_body(body: str, output_lang: str = "ko", rules=DEFAULT_RULES) -> ParsedDocument:
+    return parse_bytes(build_docx(body, styles=STYLES), output_lang, rules)
+
+
+def _lines_of(doc: ParsedDocument, label: str) -> list[str]:
+    index = next(paragraph.order_index for paragraph in doc.paragraphs if paragraph.label == label)
+    return [line.text for line in doc.lines if line.paragraph_index == index]
+
+
+def _line(doc: ParsedDocument, text: str):
+    return next(line for line in doc.lines if line.text == text)
+
+
+@pytest.mark.parametrize("key", sorted(GOLDEN_CASES))
+def test_lines_match_v1_golden(key: str) -> None:
+    # 줄은 build_asis_lines 그대로다 — 그 줄이 v1 골든(tests/golden/asis_v1.json)과 같은지는 test_asis_lines가 본다
+    case = read_case_input(GOLDEN_CASES[key](), "ko")
+    expected = build_asis_lines(case.result.blocks, case.result.tables, case.layout, case.image_md5s).lines
+    parsed = parse_input(case).lines
+    assert [(line.order_index, line.text, line.kind, line.lang) for line in parsed] == [
+        (index, line.text, line.kind, line.lang) for index, line in enumerate(expected)
+    ]
+
+
+@pytest.mark.parametrize("name", sorted(PARAGRAPH_CASES))
+def test_paragraph_is_contiguous_and_nonempty(name: str) -> None:
+    doc = parse_input(load_case_input(name))
+    indexes = [line.paragraph_index for line in doc.lines]
+    assert indexes[0] == 0
+    assert all(later - earlier in (0, 1) for earlier, later in zip(indexes, indexes[1:], strict=False))
+    assert sorted(set(indexes)) == list(range(len(doc.paragraphs)))
+    assert [paragraph.order_index for paragraph in doc.paragraphs] == list(range(len(doc.paragraphs)))
+
+
+@pytest.mark.parametrize("name", ["tobe_wi", "tobe_sop", "asis_interleaved", "ko_en_halves"])
+def test_same_input_same_output(name: str) -> None:
+    case = PARAGRAPH_CASES[name]
+    first, second = parse_bytes(case.build(), case.output_lang), parse_bytes(case.build(), case.output_lang)
+    assert asdict(first) == asdict(second)
+
+
+def test_clause_opens_by_number_depth() -> None:
+    # max_depth 3일 때 네 마디 번호는 열지 않고 6.1.2 안의 줄이다(기본값은 채점이 고른다 — 여기서는 규칙 하나만 본다)
+    doc = _parse_body(h("6 절차") + h("6.1 준비", 2) + h("6.1.2 점검", 3) + h("6.1.2.1 세부", 3), rules=replace(DEFAULT_RULES, max_depth=3))
+    assert [paragraph.label for paragraph in doc.paragraphs] == ["6", "6.1", "6.1.2"]
+    assert [paragraph.level for paragraph in doc.paragraphs] == [1, 2, 3]
+    assert _lines_of(doc, "6.1.2") == ["6.1.2 점검", "6.1.2.1 세부"]
+
+
+def test_fake_front_number_does_not_open() -> None:
+    doc = _parse_body(p("합성 절차서") + p("6.5.1 합성 장비 사용 기록") + h("1 목적") + p("목적을 정한다.") + h("2 범위") + p("범위를 정한다."))
+    front = doc.paragraphs[0]
+    assert (front.label, front.label_kind) == ("", "none")
+    assert [paragraph.label for paragraph in doc.paragraphs] == ["", "1", "2"]
+    assert all(line.hidden for line in doc.lines if line.paragraph_index == 0)
+
+
+def _build_wi_one_chapter() -> bytes:
+    return build_wi(WiSpec(
+        doc_no="WI-QA-0901", version="1.0", title_ko="합성 점검", title_en="Synthetic check", governing_sop="SOP-QA-0901",
+        building="Plant A", has_icons=False,
+        chapters=(WiChapter(
+            number=1, title_ko="준비", title_en="Preparation", key_point_ko="장갑을 낀다.", key_point_en="Wear gloves.",
+            steps=(WiStep(
+                "수평 확인", "Check the level", "수평계를 본다.", "Look at the level.",
+                (WiLine("A", "기포를 맞춘다.", "Center the bubble."), WiLine("B", "문을 닫는다.", "Close the door.")),
+            ),),
+        ),),
+    ))
+
+
+def test_wi_frame_rows_open_letters() -> None:
+    doc = parse_bytes(_build_wi_one_chapter(), "ko")
+    frame = [paragraph for paragraph in doc.paragraphs if paragraph.label_kind in ("chapter", "step", "letter")][:4]
+    assert [paragraph.label for paragraph in frame] == ["Chapter 1", "1.1", "A", "B"]
+    assert [paragraph.label_kind for paragraph in frame] == ["chapter", "step", "letter", "letter"]
+    assert [paragraph.level for paragraph in frame] == [1, 2, 3, 3]
+
+
+def test_wi_front_tables_are_visible_paragraphs() -> None:
+    doc = parse_bytes(_build_wi_one_chapter(), "ko")
+    info = next(paragraph for paragraph in doc.paragraphs if paragraph.label == "Document Information")
+    assert info.label_kind == "title"
+    assert not _line(doc, "Governing SOP | SOP-QA-0901").hidden
+    assert _line(doc, "Governing SOP | SOP-QA-0901").paragraph_index == info.order_index
+
+
+def test_toc_and_history_start_hidden() -> None:
+    doc = _parse_body(TOC_HISTORY)
+    assert all(line.hidden for line in doc.lines if line.text.startswith(("목차", "1. 목적 ....", "2. 절차 ....")))
+    history = _lines_of(doc, "3")
+    assert history[0] == "3. 개정 이력"
+    assert all(line.hidden for line in doc.lines if line.text in history)
+    assert not _line(doc, "탱크 세척 방법을 정한다.").hidden
+
+
+def test_other_language_lines_start_hidden() -> None:
+    doc = _parse_body(KO_EN_ALTERNATING)
+    assert [paragraph.label for paragraph in doc.paragraphs] == ["1", "2", "2.1", "2.1.1", "2.2"]
+    assert _lines_of(doc, "2.1") == ["2.1 준비", "2.1 Preparation"]
+    assert _line(doc, "2.1 Preparation").hidden and _line(doc, "Wait until the unit warms up.").hidden
+    assert not _line(doc, "2.1 준비").hidden and not _line(doc, "장비가 데워질 때까지 기다린다.").hidden
+
+
+def test_no_output_language_lines_start_visible() -> None:
+    doc = _parse_body(NO_OUTPUT_LANGUAGE, "ko")
+    assert [paragraph.label for paragraph in doc.paragraphs] == ["1", "2", "2.1", "2.2"]
+    assert not any(line.hidden for line in doc.lines)
+
+
+def test_line_front_numbers_open_one_level_down() -> None:
+    doc = _parse_body(h("6 절차") + h("6.1 준비", 2) + h("6.1.2 점검", 3) + p("1. 수평을 본다.") + p("2. 라벨을 확인한다."))
+    numbered = [paragraph for paragraph in doc.paragraphs if paragraph.label_kind == "front_number"]
+    assert [paragraph.label for paragraph in numbered] == ["1", "2"]
+    assert [paragraph.level for paragraph in numbered] == [4, 4]
+
+
+def test_read_paragraph_head_none_for_body_text() -> None:
+    doc = _parse_body(h("1 목적") + p("합성 장비의 사용 방법을 정한다."))
+    context = HeadContext(open_label="1", open_kind="clause", open_level=1, in_front=False, first_body_number=(1,), frame_row=None)
+    assert read_paragraph_head(_line(doc, "합성 장비의 사용 방법을 정한다."), context) is None
+    assert read_paragraph_head(_line(doc, "1 목적"), replace(context, open_label="", open_kind="none")) is not None

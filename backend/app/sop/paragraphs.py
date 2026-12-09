@@ -1,0 +1,766 @@
+"""두 쪽 같은 파서 — 추출 블록 → 줄 → 문단 · 숨김 처음 값. DB를 모르는 순수 계산(설계 2026-12-10 한 문단 모델 §5).
+
+As-is · To-be가 같은 함수 `parse_document`를 부른다 — 쪽(side) 인자가 없어 같은 docx는 어느 쪽에 올려도 줄 · 문단 · 숨김이 같다.
+줄은 As-is 줄 만들기(`asis_lines.build_asis_lines`, v1 골든)를 그대로 쓰고, 문단을 여는지는 `read_paragraph_head` 하나가 정한다(G15).
+문단은 늘 이어진 줄 구간이고 비지 않는다. 규칙 스위치(`ParagraphRules`)는 코드 기본값 하나 — 문서마다 고르지 않는다(§5.2).
+"""
+
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
+
+from app.sop.asis_lines import AsisLineDraft, SourceBlock, SourceTable, build_asis_lines
+from app.sop.constants import OUTPUT_LANGS, OUTSIDE_FLOW_PARTS
+from app.sop.noise import NOISE_FRONT, NOISE_HISTORY, NOISE_TOC
+from app.sop.numbering import NUMBER_AUTO, NUMBER_PAIR
+from app.sop.segment import NEUTRAL, SENTENCE_TERMINATORS, has_visible_char, is_blank_char, is_heading_like
+from app.sop.tobe_tree import read_line_front_number
+
+
+@dataclass(frozen=True)
+class ParagraphRules:
+    """문단 자르기 · 숨김 처음 값의 스위치(§5.2). 기본값은 채점 틀(scripts/score_paragraphs.py)이 고른 것이다."""
+
+    heading_style: bool = True  # 제목 스타일 · 개요 수준 · 템플릿 _Text n_ 문단의 번호는 연다
+    auto_number_min_parts: int = 2  # Word 자동 번호가 이 마디 수 이상이면 연다(제목다움 안 봄)
+    typed_number_needs_heading_shape: bool = True  # 손으로 친 번호는 제목다울 때만
+    heading_line_single_part: bool = True  # 제목 줄은 한 마디 번호(7)도 연다
+    number_only_cell: bool = True  # 두 마디 이상 번호만 든 표 칸은 연다
+    band_table_title: bool = True  # 띠 표 제목 줄은 연다
+    wi_frame_rows: bool = True  # WI 틀 표 행의 첫 칸 Chapter · n.m · 글자(A · A-1)는 연다
+    wi_front_tables: bool = True  # WI 앞쪽 표(문서 정보 · 관계 문서 · 흐름도)는 보이는 문단을 연다
+    appendix_title: bool = True  # 부록 제목은 연다
+    line_front_numbers: bool = True  # 섹션 바로 아래 줄 앞 1. · 1.1 · ①은 한 단계 아래 문단을 연다
+    max_depth: int = 3  # 이보다 마디가 많은 조항 번호는 문단을 열지 않는다
+    translation_pair: bool = True  # 열린 문단과 같은 번호 · 다른 언어 줄은 새 문단을 열지 않는다(한영 번갈이)
+    order_guard: bool = True  # 1장 앞에서 본문 첫 번호보다 큰 번호(가짜 6.5.1)는 열지 않는다
+    front_hidden: bool = True  # 1장 앞은 숨김으로 시작
+    toc_hidden: bool = True  # 목차는 숨김으로 시작
+    history_hidden: bool = True  # 개정 이력(Summary of Changes)은 숨김으로 시작
+
+
+DEFAULT_RULES = ParagraphRules()
+LABEL_KINDS = ("clause", "chapter", "step", "letter", "front_number", "appendix", "title", "none")
+KIND_CLAUSE, KIND_CHAPTER, KIND_STEP, KIND_LETTER, KIND_FRONT, KIND_APPENDIX, KIND_TITLE, KIND_NONE = LABEL_KINDS
+# 줄 앞 번호 문단을 여는 섹션 — 글자 행(WI A · B) · 앞쪽 부분 · 번호 없는 문단 아래에서는 열지 않는다(G3)
+_FRONT_NUMBER_SECTIONS = (KIND_CLAUSE, KIND_CHAPTER, KIND_STEP, KIND_APPENDIX)
+_OPENING_KINDS = ("heading", "sentence", "cell")  # 문단을 열 수 있는 줄 — 그림 · 캡션 · 표 자리 줄은 열지 않는다
+_TABLE_KIND = "table"  # 데이터 표 자리 줄 — 글이 없어 숨김으로 시작한다(칸 줄이 그 표의 글이다)
+_BODY_PART = "body"
+
+# 번호 꼴 — 마디마다 네 자리까지(조작한 긴 번호가 label을 넘치지 않게)
+_CHAPTER_RE = re.compile(r"Chapter\s*(\d{1,4})(?!\d)\.?", re.IGNORECASE)
+_STEP_RE = re.compile(r"\d{1,4}\.\d{1,4}\.?")
+_LETTER_RE = re.compile(r"([A-Z])(?:-(\d{1,4}))?")
+_CLAUSE_RE = re.compile(r"\d{1,4}(?:\.\d{1,4}){0,8}\.?")
+# 번호 칸이 비었는데 제목 줄 글이 번호로 시작한다("6 절차" — 마침표 없는 한 마디 번호는 번호 칸이 읽지 않는다)
+_LEADING_CLAUSE_RE = re.compile(r"(\d{1,4}(?:\.\d{1,4}){0,8}\.?)(?=\s)")
+_LEADING_LABEL_RE = re.compile(r"(?:[①-⑳]|\d+(?:\.\d+)*\.?)\s*")
+# 부록 제목 — 번호 뒤가 점 · 쌍점 · 공백 · 끝일 때만("Appendix 1을 따른다" 같은 문장을 집지 않게)
+_APPENDIX_RE = re.compile(r"Appendix\s*(\d{1,4})(?=[.:\s]|$)[.:]?", re.IGNORECASE)
+_HEADING_STYLE_HEADS = ("heading", "제목")
+_TEXT_STYLE_RE = re.compile(r"_text\s*\d+_")  # 템플릿 제목 스타일 꼴(<접두>_Text 1_Eng) — 소문자로 견준다
+_APPENDIX_STYLE, _APPENDIX_TITLE_STYLE = "appendix", "appendix title"
+STYLE_SIGNAL = "style"  # extract.docx_reader 신호(추출기 11부터)
+EMPTY_LABELS_SIGNAL, LABELS_BEFORE_SIGNAL = "empty_labels", "labels_before"
+_SPACES_RE = re.compile(r"\s+")
+_LABEL_NOISE_RE = re.compile(r"[\s.:]")  # 라벨만 든 줄 견주기에서 무시하는 글자("Chapter 3." = "Chapter 3")
+_PROSE_CLOSERS = " \t\"'”’)]}」』"
+
+# WI 표 구실 — 바깥 표의 칸 글로 정한다(옛 tobe_tree._classify_wi_table의 규칙)
+_ROLE_CHAPTER, _ROLE_SUMMARY, _ROLE_TOC, _ROLE_DOCINFO, _ROLE_REL, _ROLE_FLOW = (
+    "chapter", "summary", "toc", "docinfo", "rel", "flow",
+)
+_MARKER_PREFIX = "marker:"  # 칸 하나짜리 표지 표("Document Information" · "Instruction") — 구실 이름 앞에 붙는다
+_PART_TITLES = {
+    "document information": "Document Information", "document relationships": "Document Relationships",
+    "process flow": "Process Flow",
+}
+_PART_ROLES = {_ROLE_DOCINFO: "document information", _ROLE_REL: "document relationships", _ROLE_FLOW: "process flow"}
+_MARKER_NOISE = {"table of contents": NOISE_TOC, "instruction": NOISE_FRONT}  # 문단을 열지 않고 숨기는 WI 표지 칸
+_KEY_POINT = "key point"
+# 1장 앞(문단 (front))을 표지로 볼 표 밖 글 줄 수 상한 — 표지 제목 · 문서 번호 정도. 넘거나 문장이 있으면 본문일 수 있어 보인다
+MAX_FRONT_FLOW_LINES = 3
+MAX_TITLE_LINE_CHARS = 120  # 이보다 긴 글은 표지 글이 아니라 문장으로 본다
+MAX_CHAPTER_TITLE_CHARS = 40  # 손으로 친 한 마디 번호 장 제목("1. 목적")의 글자 수 상한 — 넘으면 목록 문장으로 본다
+
+
+@dataclass(frozen=True)
+class Head:
+    """문단을 여는 줄에서 읽은 것."""
+
+    label: str  # "6.1.2" · "Chapter 2" · "2.1" · "B" · "1" · "Appendix 1" · "Document Information" · ""
+    label_kind: str  # LABEL_KINDS
+    level: int  # 1부터
+
+
+@dataclass
+class ParsedLine:
+    """줄 하나 — As-is 줄 초안(AsisLineDraft)의 칸에 숨김 · 문단 차례와 곁 칸(스타일 · 개요 수준)을 더했다. 글 · 줄 수는 As-is 줄 그대로다."""
+
+    order_index: int
+    part: str
+    kind: str
+    lang: str
+    text: str
+    number: str | None
+    number_hidden_len: int
+    number_source: str | None
+    hidden: bool
+    paragraph_index: int
+    block_seq: int
+    xml_path: str
+    table_index: int | None
+    row_index: int | None
+    col_index: int | None
+    icon_tokens: list[dict[str, object]]
+    spans: list[list[int]]
+    is_ref: bool
+    style: str = ""  # 줄 첫 블록의 문단 스타일 이름(곁 칸 — 문단 규칙만 읽는다)
+    heading_level: int | None = None  # 줄 첫 블록의 개요 수준(곁 칸)
+
+
+@dataclass
+class ParsedParagraph:
+    order_index: int
+    level: int
+    label: str
+    label_kind: str
+
+
+@dataclass(frozen=True)
+class ParsedTable:
+    """표 하나 — As-is 표 초안의 칸에 WI 틀 표 표시를 더했다(틀 표는 표 읽기 메뉴가 없다)."""
+
+    table_index: int
+    parent_index: int | None
+    depth: int
+    n_rows: int
+    n_cols: int
+    read_as: str
+    is_frame: bool
+
+
+@dataclass
+class ParsedDocument:
+    lines: list[ParsedLine]
+    paragraphs: list[ParsedParagraph]
+    tables: list[ParsedTable]
+
+
+@dataclass(frozen=True)
+class HeadContext:
+    """read_paragraph_head가 보는 앞뒤 사정 — 앞 여섯 칸은 계획의 꼴, 뒤 칸은 번역 짝 · 줄 앞 번호 · WI 앞쪽 표가 더 본다."""
+
+    open_label: str | None  # 지금 열린 문단의 label((front)는 "")
+    open_kind: str
+    open_level: int
+    in_front: bool  # 본문 첫 번호 줄 앞
+    first_body_number: tuple[int, ...] | None  # order_guard용 본문 첫 번호
+    frame_row: str | None  # WI 틀 표의 줄이면 그 행 첫 칸 글(칸 안 표 · 첫 칸 없는 행은 ""), 아니면 None
+    open_lang: str = ""  # 지금 열린 문단을 연 줄의 언어
+    section_kind: str = KIND_NONE  # 줄 앞 번호 문단이 아닌 가장 가까운 문단의 label_kind
+    section_level: int = 1
+    restarted: bool = False  # 이 섹션 · 이 언어의 줄 앞 번호가 다시 매긴 목록이다(G3 — 그 섹션에서는 열지 않는다)
+    wi_part: str | None = None  # WI 앞쪽 표의 첫 줄이면 그 부분 제목(Document Information · …)
+    top_number: int | None = None  # 지금까지 연 맨 위(한 마디) 조항 번호 — 제목 꼴 한 마디 번호가 그 차례를 잇는지 본다
+
+
+def parse_document(
+    blocks: Sequence[SourceBlock], tables: Sequence[SourceTable], layout: str, image_md5s: Mapping[int, str],
+    output_lang: str, rules: ParagraphRules = DEFAULT_RULES, *, read_as: Mapping[int, str] | None = None,
+) -> ParsedDocument:
+    """추출 결과 → 줄 · 문단 · 숨김 처음 값. 쪽을 받지 않는다 — 두 쪽 업로드 · 다시 읽기 · 쪽 바꾸기가 같은 결과를 낸다."""
+    if output_lang not in OUTPUT_LANGS:
+        raise ValueError(f"unknown output language {output_lang!r}")
+    built = build_asis_lines(blocks, tables, layout, image_md5s, read_as=read_as)
+    facts = _DocFacts.collect(blocks, tables)
+    lines = [_convert_line(index, draft, facts) for index, draft in enumerate(built.lines)]
+    contexts = _LineContexts.collect(lines, [draft.noise_kind for draft in built.lines], facts)
+    heads = _read_all_heads(lines, contexts, rules)
+    starts = _place_starts(lines, heads)
+    paragraphs = _build_paragraphs(lines, heads, starts)
+    structural = _mark_structure_hidden(lines, heads, starts, contexts, facts, rules)
+    _mark_language_hidden(lines, starts, paragraphs, structural, output_lang)
+    parsed_tables = [
+        ParsedTable(
+            table_index=table.table_index, parent_index=table.parent_index, depth=table.depth, n_rows=table.n_rows,
+            n_cols=table.n_cols, read_as=table.read_as, is_frame=table.table_index in facts.frames,
+        )
+        for table in built.tables
+    ]
+    return ParsedDocument(lines=lines, paragraphs=paragraphs, tables=parsed_tables)
+
+
+def read_paragraph_head(line: ParsedLine, context: HeadContext, rules: ParagraphRules = DEFAULT_RULES) -> Head | None:
+    """이 줄이 새 문단을 여나, 연다면 label · level은 — 문단 시작 판정은 여기 하나다(G15). 조작이 새 대표 줄을 다시 읽을 때도 부른다.
+
+    차례: WI 앞쪽 부분 → WI 틀 표 행(Chapter · n.m · 글자) 또는 부록 제목 · 조항 번호 → 줄 앞 번호. 틀 표 안에서는 조항 규칙을 보지 않는다.
+    찾은 머리도 번역 짝(translation_pair)이거나 1장 앞의 차례 어긋난 번호(order_guard)면 열지 않는다.
+    """
+    if line.kind not in _OPENING_KINDS or not has_visible_char(line.text):
+        return None
+    if context.wi_part is not None:
+        return Head(context.wi_part, KIND_TITLE, 1) if rules.wi_front_tables else None
+    if context.frame_row is not None:
+        head = _read_frame_head(line, context, rules) if context.frame_row else None
+        if head is not None and head.label == context.open_label and head.label_kind == context.open_kind:
+            return None  # 같은 행의 뒤 줄 · 바로 앞 행과 같은 글자를 되적은 행 — 열린 문단의 이어짐이다
+    else:
+        head = _read_appendix_head(line, rules) or _read_clause_head(line, context, rules)
+    if head is None and context.frame_row is None:
+        head = _read_front_number_head(line, context, rules)  # 틀 표 안의 번호 목록(Key Point 아래 "1.")은 Chapter 글이다
+    if head is None or (rules.translation_pair and _is_translation_twin(head, line, context)):
+        return None
+    return None if _is_out_of_order(head, context, rules) else head
+
+
+def read_label_value(label: str) -> tuple[int, ...] | None:
+    """번호 label의 크기("6.1.2" → (6, 1, 2), "Chapter 3" → (3,)) — 숫자 번호가 아니면 None."""
+    chapter = _CHAPTER_RE.fullmatch(label)
+    text = chapter.group(1) if chapter is not None else label
+    parts = text.split(".")
+    return tuple(int(part) for part in parts) if all(part.isascii() and part.isdigit() for part in parts) else None
+
+
+# --- 판정 부품 ---
+
+
+def _read_frame_head(line: ParsedLine, context: HeadContext, rules: ParagraphRules) -> Head | None:
+    """WI 틀 표 행 — 첫 칸이 Chapter n · n.m · 글자(A · A-1)면 그 머리(행의 첫 줄이 연다 — 뒤 줄은 열린 문단과 같은 label이다).
+    Key Point · 다른 행은 머리가 없다."""
+    if not rules.wi_frame_rows:
+        return None
+    first = _flatten(context.frame_row or "")
+    head: Head | None = None
+    if (chapter := _CHAPTER_RE.match(first)) is not None:
+        head = Head(f"Chapter {int(chapter.group(1))}", KIND_CHAPTER, 1)
+    elif (step := _read_step_number(line, first)) is not None:
+        number, source = step
+        if source == NUMBER_AUTO or not rules.typed_number_needs_heading_shape or is_heading_like(first):
+            head = Head(number.rstrip("."), KIND_STEP, 2)
+    elif (letter := _LETTER_RE.fullmatch(first)) is not None:
+        head = Head(letter.group(0), KIND_LETTER, 3 if letter.group(2) is None else 4)
+    return head
+
+
+def _read_step_number(line: ParsedLine, first: str) -> tuple[str, str] | None:
+    """단계 번호와 출처 — 줄의 번호 칸이 첫 칸 앞머리의 n.m이면 그 출처(자동 번호는 auto), 아니면 첫 칸 글 앞머리의 타자 n.m."""
+    number = (line.number or "").strip()
+    if _STEP_RE.fullmatch(number) is not None and first.startswith(number.rstrip(".")):
+        return number, line.number_source or "typed"
+    found = _STEP_RE.match(first)
+    if found is None or (found.end() < len(first) and not is_blank_char(first[found.end()])):
+        return None
+    return found.group(0), "typed"
+
+
+def _read_appendix_head(line: ParsedLine, rules: ParagraphRules) -> Head | None:
+    """부록 제목 — 스타일 이름에 Appendix title이 있거나(번호가 없으면 label "Appendix"), 표 밖 본문 글이 Appendix n으로 시작하고
+    제목답다(문장 끝 글자로 끝나지 않는다). 부록 본문 스타일(Appendix 1 …) 문단은 부록 제목이 아니다."""
+    if not rules.appendix_title or line.table_index is not None or line.part != _BODY_PART:
+        return None
+    text = _flatten(line.text)
+    found = _APPENDIX_RE.match(_flatten(line.number or "")) or _APPENDIX_RE.match(text)
+    style = line.style.casefold()
+    if _APPENDIX_TITLE_STYLE in style:
+        return Head(f"Appendix {int(found.group(1))}" if found is not None else "Appendix", KIND_APPENDIX, 1)
+    if found is None or _APPENDIX_STYLE in style or text.endswith(tuple(SENTENCE_TERMINATORS)) or not is_heading_like(text):
+        return None
+    return Head(f"Appendix {int(found.group(1))}", KIND_APPENDIX, 1)
+
+
+def _read_clause_head(line: ParsedLine, context: HeadContext, rules: ParagraphRules) -> Head | None:
+    """조항 번호(6 · 6.1 · 6.1.2) — 제목 스타일, 띠 표 제목, 제목 줄의 한 마디 번호, 번호만 든 칸, 자동 번호 n마디 이상, 손 번호 + 제목다움.
+    부록 안에서는 제목 스타일 번호만 연다(부록 본문은 번호를 1부터 다시 매긴다)."""
+    style = line.style.casefold()
+    is_band = line.kind == "heading" and line.table_index is not None
+    is_styled = rules.heading_style and not is_band and (
+        line.heading_level is not None or style.startswith(_HEADING_STYLE_HEADS) or _TEXT_STYLE_RE.search(style) is not None
+    )
+    number = (line.number or "").strip()
+    is_number_only = False
+    if not number and line.kind == "cell" and _CLAUSE_RE.fullmatch(_flatten(line.text)):
+        number, is_number_only = _flatten(line.text), True
+    elif not number and (is_styled or line.kind == "heading"):
+        leading = _LEADING_CLAUSE_RE.match(_flatten(line.text))
+        number = leading.group(1) if leading is not None else ""
+    if not number or _CLAUSE_RE.fullmatch(number) is None or _APPENDIX_STYLE in style:
+        return None
+    if line.kind == "cell" and line.col_index not in (None, 0):
+        return None  # 표의 둘째 열부터는 값 칸이다("7.2 kg" · 판 "2.0") — 번호 열은 첫 열이다
+    if line.number_source == NUMBER_PAIR and rules.translation_pair:
+        return None  # 앞 다른 언어 조항의 번호를 물려받은 줄 — 그 조항의 번역이다
+    label = number.rstrip(".")
+    parts = label.split(".")
+    n_parts = len(parts)
+    if n_parts > rules.max_depth or int(parts[0]) == 0:
+        return None  # 0으로 시작하는 번호는 조항이 아니라 값이다("0.5 M 용액")
+    in_appendix = context.section_kind == KIND_APPENDIX
+    if is_band:
+        opens = rules.band_table_title
+    elif is_styled:
+        opens = True
+    elif in_appendix:
+        opens = False
+    elif n_parts == 1 and (line.kind == "heading" or _continues_top(int(label), line, context)):
+        opens = rules.heading_line_single_part
+    elif is_number_only:
+        opens = rules.number_only_cell and n_parts >= 2
+    elif line.number_source == NUMBER_AUTO:
+        opens = n_parts >= rules.auto_number_min_parts
+    else:
+        # 손으로 친 n.m은 맨 위 조항 번호를 이을 때만 조항이다 — 6.3 아래 "1.1 닦는다"는 줄 앞 번호 목록이다
+        continues = context.top_number is None or int(parts[0]) == context.top_number
+        opens = n_parts >= 2 and continues and (not rules.typed_number_needs_heading_shape or is_heading_like(line.text))
+    return Head(label, KIND_CLAUSE, n_parts) if opens else None
+
+
+def _continues_top(value: int, line: ParsedLine, context: HeadContext) -> bool:
+    """표 밖 제목 꼴(짧고 문장이 아닌) 한 마디 번호 줄이 맨 위 번호 차례를 잇나("1. 목적" → "2. 범위") — 스타일 없이 손으로 친 장 제목.
+    줄 앞 번호 목록 안에서 그 목록의 다음 번호와도 맞으면 목록 항목으로 본다("1. 목적 / 1. 가 / 2. 나")."""
+    flat = _flatten(line.text)
+    if line.table_index is not None or len(flat) > MAX_CHAPTER_TITLE_CHARS or _is_prose(flat):
+        return False
+    if value != (context.top_number or 0) + 1:
+        return False
+    listed = read_label_value(context.open_label or "") if context.open_kind == KIND_FRONT else None
+    return listed is None or listed != (value - 1,)
+
+
+def _read_front_number_head(line: ParsedLine, context: HeadContext, rules: ParagraphRules) -> Head | None:
+    """줄 앞 번호(1. · 1.1 · ①) — 섹션 바로 아래 줄은 한 단계 아래 문단을 연다(G3, 받는 꼴은 tobe_tree.read_line_front_number 하나).
+    표 안은 행의 첫 칸만, 번호 뒤에 글자가 있어야 한다. 그 섹션 · 언어에서 같은 번호가 다시 나오면(다시 매긴 목록) 열지 않는다."""
+    if not rules.line_front_numbers or context.restarted or context.section_kind not in _FRONT_NUMBER_SECTIONS:
+        return None
+    if line.kind == "cell" and line.col_index not in (None, 0):
+        return None
+    key = read_line_front_number(line.text, line.number if line.number_source == NUMBER_AUTO else None)
+    if key is None or not any(char.isalpha() for char in _strip_leading_label(line.text)):
+        return None
+    level = context.open_level if context.open_kind == KIND_FRONT else context.section_level + 1
+    return Head(key, KIND_FRONT, level)
+
+
+def _is_translation_twin(head: Head, line: ParsedLine, context: HeadContext) -> bool:
+    """열린 문단과 같은 번호를 다른 언어로 다시 적은 줄(한영이 번갈아 나오는 꼴)인가 — 머리 종류는 보지 않는다(국문 "1. 목적"은 장 제목,
+    영문 "1. Purpose"는 그 섹션 아래 줄 앞 번호로 읽힐 수 있다)."""
+    if head.label != context.open_label:
+        return False
+    return line.lang != NEUTRAL and context.open_lang not in ("", NEUTRAL, line.lang)
+
+
+def _is_out_of_order(head: Head, context: HeadContext, rules: ParagraphRules) -> bool:
+    """order_guard — 본문 첫 번호 줄 앞의 번호가 그 번호보다 크면(표지 · 개정 요약의 가짜 6.5.1) 열지 않는다."""
+    if not rules.order_guard or not context.in_front or context.first_body_number is None:
+        return False
+    value = read_label_value(head.label)
+    return value is not None and value > context.first_body_number
+
+
+def _strip_leading_label(text: str) -> str:
+    flat = _flatten(text)
+    found = _LEADING_LABEL_RE.match(flat)
+    return flat[found.end():] if found is not None else flat
+
+
+def _flatten(text: str) -> str:
+    return _SPACES_RE.sub(" ", text).strip()
+
+
+def _fold_label(text: str) -> str:
+    return _LABEL_NOISE_RE.sub("", text).casefold()
+
+
+# --- 문서 사실 (블록 · 표에서 한 번 읽는다) ---
+
+
+@dataclass
+class _DocFacts:
+    """블록 · 표에서 읽은 사실 — 줄의 곁 칸(스타일 · 개요 수준 · 글 없는 자동 번호)과 WI 표 구실(WI 문서만)."""
+
+    by_seq: dict[int, SourceBlock]
+    roots: dict[int, int]  # 표 → 가장 바깥 표
+    roles: dict[int, str]  # 바깥 표 → 구실(chapter · summary · toc · docinfo · rel · flow · marker:<글> · "")
+    frames: set[int]  # WI 틀 표(첫 칸이 Chapter n인 바깥 표)
+    row_firsts: dict[tuple[int, int], str]  # (틀 표, 행) → 첫 칸 글(글 없는 자동 번호를 앞에 되살린 것)
+    part_opens: dict[int, str]  # 부분 문단을 여는 바깥 표 → 부분 제목
+    first_labels: dict[int, str]  # 블록 seq → 그 블록 첫 줄이 받을 글 없는 자동 번호(empty_labels · labels_before)
+    label_styles: dict[int, str]  # 블록 seq → 앞에 있던 글 없는 자동 번호 문단의 스타일(labels_before — 부록 제목 등)
+
+    @classmethod
+    def collect(cls, blocks: Sequence[SourceBlock], tables: Sequence[SourceTable]) -> "_DocFacts":
+        by_seq = {block.seq: block for block in blocks}
+        roots = _map_root_tables(tables)
+        cells: dict[int, list[SourceBlock]] = {}
+        for block in blocks:
+            if block.kind == "table_cell" and block.table_index is not None and roots.get(block.table_index) == block.table_index:
+                cells.setdefault(block.table_index, []).append(block)
+        first_labels, label_styles = _read_empty_labels(blocks)
+        heads = {index: _restore_label(own[0], first_labels) for index, own in cells.items()}
+        frames = {index for index, text in heads.items() if _CHAPTER_RE.match(_flatten(text)) is not None}
+        roles = {index: _classify_wi_table(own, heads[index]) for index, own in cells.items()} if frames else {}
+        row_firsts: dict[tuple[int, int], str] = {}
+        for index in frames:
+            for cell in cells[index]:
+                if cell.row_index is not None and (index, cell.row_index) not in row_firsts:
+                    row_firsts[index, cell.row_index] = _restore_label(cell, first_labels)
+        part_opens: dict[int, str] = {}
+        previous = ""
+        for index in sorted(roles):
+            role = roles[index]
+            name = role.removeprefix(_MARKER_PREFIX) if role.startswith(_MARKER_PREFIX) else _PART_ROLES.get(role, "")
+            # 칸 하나짜리 표지 표(Document Information)가 바로 앞에 있으면 그 표지가 이미 부분을 열었다
+            if name in _PART_TITLES and not (role in _PART_ROLES and previous == _MARKER_PREFIX + name):
+                part_opens[index] = _PART_TITLES[name]
+            previous = role
+        return cls(by_seq, roots, roles, frames, row_firsts, part_opens, first_labels, label_styles)
+
+
+def _map_root_tables(tables: Sequence[SourceTable]) -> dict[int, int]:
+    parents = {table.index: table.parent_index for table in tables}
+    roots: dict[int, int] = {}
+    for index in parents:
+        root = index
+        for _ in range(len(parents)):  # 조작한 순환이 돌지 않게 표 수만큼만 오른다
+            parent = parents.get(root)
+            if parent is None:
+                break
+            root = parent
+        roots[index] = root
+    return roots
+
+
+def _read_empty_labels(blocks: Sequence[SourceBlock]) -> tuple[dict[int, str], dict[int, str]]:
+    """글 없이 자동 번호만 든 문단의 번호 — 그런 문단은 줄이 되지 않으니 다음 줄의 번호 칸 값이 된다(§5.1). 칸의 첫 문단(empty_labels,
+    앞에 글 없음)은 그 칸 블록이, 본문 문단(labels_before)은 뒤 블록이 받는다. 줄 글 · 줄 수는 바꾸지 않는다."""
+    labels: dict[int, str] = {}
+    styles: dict[int, str] = {}
+    for block in blocks:
+        before = block.signals.get(LABELS_BEFORE_SIGNAL)
+        last = before[-1] if isinstance(before, list) and before else None
+        if isinstance(last, list) and len(last) == 2 and all(isinstance(part, str) for part in last):
+            labels[block.seq], styles[block.seq] = last[0], last[1]
+        empty = block.signals.get(EMPTY_LABELS_SIGNAL)
+        first = empty[0] if isinstance(empty, list) and empty else None
+        if isinstance(first, list) and len(first) >= 2 and isinstance(first[0], int) and isinstance(first[1], str):
+            if 0 <= first[0] <= len(block.text) and not has_visible_char(block.text[:first[0]]):
+                labels.setdefault(block.seq, first[1])
+    return labels, styles
+
+
+def _restore_label(block: SourceBlock, first_labels: Mapping[int, str]) -> str:
+    """칸 글 앞에 글 없는 자동 번호를 되살린 글 — 표 구실 · 틀 표 행 첫 칸 판정만 읽는다."""
+    label = first_labels.get(block.seq)
+    return f"{label} {block.text}" if label and block.kind == "table_cell" else block.text
+
+
+def _classify_wi_table(cells: Sequence[SourceBlock], head: str) -> str:
+    """바깥 표 하나의 구실 — Chapter 표를 먼저 본다(본문 글에 Language · Chapter 같은 낱말이 있어도 Chapter 표다)."""
+    first = _flatten(head).casefold()
+    text = " | ".join(_flatten(cell.text).casefold() for cell in cells)
+    folded = {_flatten(cell.text).casefold() for cell in cells}
+    if _CHAPTER_RE.match(first) is not None:
+        return _ROLE_CHAPTER
+    if "summary of changes" in text:
+        return _ROLE_SUMMARY
+    if "language" in folded and "chapter" in folded:
+        return _ROLE_TOC
+    if "governing sop" in text and "applicability" in text:
+        return _ROLE_DOCINFO
+    if "associated documents" in text:
+        return _ROLE_REL
+    if first == "process flow":
+        return _ROLE_FLOW
+    if len(cells) == 1 and (first in _PART_TITLES or first in _MARKER_NOISE):
+        return _MARKER_PREFIX + first
+    return ""
+
+
+def _convert_line(index: int, draft: AsisLineDraft, facts: _DocFacts) -> ParsedLine:
+    """줄 초안 → ParsedLine. 번호 칸이 빈 블록 첫 줄은 글 없는 자동 번호를 번호 칸 값으로 받는다(출처 auto, 글은 그대로)."""
+    block = facts.by_seq[draft.block_seq]
+    number, source = draft.number, draft.number_source
+    style = block.signals.get(STYLE_SIGNAL)
+    line_style = style if isinstance(style, str) else ""
+    label = facts.first_labels.get(draft.block_seq)
+    if number is None and label is not None and draft.spans and draft.spans[0][1] <= _find_first_char(block.text):
+        number, source = label, NUMBER_AUTO
+        line_style = facts.label_styles.get(draft.block_seq) or line_style
+    return ParsedLine(
+        order_index=index, part=draft.part, kind=draft.kind, lang=draft.lang, text=draft.text, number=number,
+        number_hidden_len=draft.number_hidden_len, number_source=source, hidden=False, paragraph_index=0,
+        block_seq=draft.block_seq, xml_path=draft.xml_path, table_index=draft.table_index, row_index=draft.row_index,
+        col_index=draft.col_index, icon_tokens=[dict(token) for token in draft.icon_tokens],
+        spans=[list(span) for span in draft.spans], is_ref=draft.is_ref, style=line_style, heading_level=block.heading_level,
+    )
+
+
+def _find_first_char(text: str) -> int:
+    return next((at for at, char in enumerate(text) if has_visible_char(char)), 0)
+
+
+# --- 줄마다의 고정 사정 ---
+
+
+@dataclass
+class _LineContexts:
+    """줄마다 문단 판정이 보는 고정 사정 — 틀 표 행 첫 칸 글, WI 부분 제목, 구조로 숨기는 까닭(문단을 열지 않는다)."""
+
+    frame_rows: list[str | None]
+    wi_parts: list[str | None]
+    noise: list[str | None]  # toc · front · history
+
+    @classmethod
+    def collect(cls, lines: Sequence[ParsedLine], noise_kinds: Sequence[str | None], facts: _DocFacts) -> "_LineContexts":
+        frame_rows: list[str | None] = []
+        wi_parts: list[str | None] = []
+        noise: list[str | None] = []
+        opened: set[int] = set()
+        for line, noise_kind in zip(lines, noise_kinds, strict=True):
+            root = facts.roots.get(line.table_index) if line.table_index is not None else None
+            if root is not None and root in facts.frames:
+                is_root_row = line.table_index == root and line.row_index is not None
+                frame_rows.append(facts.row_firsts.get((root, line.row_index or 0), "") if is_root_row else "")
+            else:
+                frame_rows.append(None)
+            part = facts.part_opens.get(root) if root is not None and root not in opened else None
+            if part is not None and line.kind != _TABLE_KIND:
+                opened.add(root)  # type: ignore[arg-type]
+            wi_parts.append(part if line.kind != _TABLE_KIND else None)
+            noise.append(noise_kind or _read_table_noise(facts.roles.get(root, "") if root is not None else ""))
+        return cls(frame_rows, wi_parts, noise)
+
+
+def _read_table_noise(role: str) -> str | None:
+    """WI 표 구실이 숨기는 까닭 — 변경 요약 표는 개정 이력, 목차 표 · Table of Contents 표지는 목차, Instruction 표지는 1장 앞."""
+    if role == _ROLE_SUMMARY:
+        return NOISE_HISTORY
+    if role == _ROLE_TOC:
+        return NOISE_TOC
+    return _MARKER_NOISE.get(role.removeprefix(_MARKER_PREFIX)) if role.startswith(_MARKER_PREFIX) else None
+
+
+# --- 문단 시작 ---
+
+
+def _read_all_heads(lines: Sequence[ParsedLine], contexts: _LineContexts, rules: ParagraphRules) -> list[Head | None]:
+    """줄마다 문단을 여는 머리 — 본문 첫 번호(맨 위 조항 1 · Chapter 1, order_guard)를 먼저 찾고, 다시 매긴 줄 앞 번호 목록이 보이면
+    그 섹션 · 언어를 빼고 다시 센다."""
+    first_body: tuple[int, tuple[int, ...]] | None = None
+    for index, head in enumerate(_walk_heads(lines, contexts, replace(rules, order_guard=False), None, set())[0]):
+        if head is not None and head.label_kind in (KIND_CLAUSE, KIND_CHAPTER) and read_label_value(head.label) == (1,):
+            first_body = (index, (1,))
+            break
+    suppressed: set[tuple[int, str]] = set()
+    while True:  # 섹션 · 언어가 한 번에 하나 이상 더해지고 줄어들지 않으니 끝난다
+        heads, restarts = _walk_heads(lines, contexts, rules, first_body, suppressed)
+        if restarts <= suppressed:
+            return heads
+        suppressed |= restarts
+
+
+def _walk_heads(
+    lines: Sequence[ParsedLine], contexts: _LineContexts, rules: ParagraphRules,
+    first_body: tuple[int, tuple[int, ...]] | None, suppressed: set[tuple[int, str]],
+) -> tuple[list[Head | None], set[tuple[int, str]]]:
+    """문서 차례로 한 번 — (줄마다 머리, 같은 언어로 같은 줄 앞 번호가 또 나온 (섹션 줄, 언어))."""
+    heads: list[Head | None] = []
+    open_head, open_lang = Head("", KIND_NONE, 1), ""
+    section_head, section_at = open_head, -1
+    top_number: int | None = None
+    seen: dict[tuple[int, str], set[str]] = {}
+    restarts: set[tuple[int, str]] = set()
+    for index, line in enumerate(lines):
+        noise = contexts.noise[index]
+        # 목차 · 1장 앞 · 개정 이력 · 머리말 줄은 문단을 열지 않는다(스위치는 숨김만 정한다). 본문의 개정 이력 절 제목만은 연다 —
+        # 앞 절에 숨은 줄로 붙지 않고 제 문단(처음부터 숨김)이 되게
+        if (noise is not None and not (noise == NOISE_HISTORY and line.kind == "heading")) or line.part in OUTSIDE_FLOW_PARTS:
+            heads.append(None)
+            continue
+        context = HeadContext(
+            open_label=open_head.label, open_kind=open_head.label_kind, open_level=open_head.level,
+            in_front=first_body is not None and index < first_body[0],
+            first_body_number=first_body[1] if first_body is not None else None, frame_row=contexts.frame_rows[index],
+            open_lang=open_lang, section_kind=section_head.label_kind, section_level=section_head.level,
+            restarted=(section_at, line.lang) in suppressed, wi_part=contexts.wi_parts[index], top_number=top_number,
+        )
+        head = read_paragraph_head(line, context, rules)
+        heads.append(head)
+        if head is None:
+            continue
+        open_head, open_lang = head, line.lang
+        if head.label_kind == KIND_CLAUSE and head.level == 1:
+            top_number = int(head.label)
+        if head.label_kind != KIND_FRONT:
+            section_head, section_at = head, index
+            continue
+        keys = seen.setdefault((section_at, line.lang), set())
+        if head.label in keys:
+            restarts.add((section_at, line.lang))
+        keys.add(head.label)
+    return heads, restarts
+
+
+def _place_starts(lines: Sequence[ParsedLine], heads: Sequence[Head | None]) -> dict[int, int]:
+    """문단 시작 줄 → 머리를 낸 줄. 표 첫 행이 여는 문단은 바로 앞 그 표의 자리 줄부터 시작한다(표 자리 줄이 앞 문단에 남지 않게)."""
+    starts: dict[int, int] = {}
+    for index, head in enumerate(heads):
+        if head is None:
+            continue
+        start = index
+        table = lines[index].table_index
+        if table is not None and start > 0 and lines[start - 1].kind == _TABLE_KIND and lines[start - 1].table_index == table:
+            start -= 1
+        starts[start] = index
+    return starts
+
+
+def _build_paragraphs(lines: Sequence[ParsedLine], heads: Sequence[Head | None], starts: Mapping[int, int]) -> list[ParsedParagraph]:
+    """시작 줄마다 문단 하나, 첫 시작 앞 줄은 문단 (front)(label 빈 글, level 1). 줄의 paragraph_index를 채운다."""
+    paragraphs: list[ParsedParagraph] = []
+    for index, line in enumerate(lines):
+        head = heads[starts[index]] if index in starts else None
+        if head is not None:
+            paragraphs.append(ParsedParagraph(order_index=len(paragraphs), level=head.level, label=head.label, label_kind=head.label_kind))
+        elif not paragraphs:
+            paragraphs.append(ParsedParagraph(order_index=0, level=1, label="", label_kind=KIND_NONE))
+        line.paragraph_index = len(paragraphs) - 1
+    return paragraphs
+
+
+# --- 숨김 처음 값 ---
+
+
+def _mark_structure_hidden(
+    lines: Sequence[ParsedLine], heads: Sequence[Head | None], starts: Mapping[int, int], contexts: _LineContexts,
+    facts: _DocFacts, rules: ParagraphRules,
+) -> list[bool]:
+    """언어와 상관없이 숨기는 줄 — 머리말 · 꼬리말 · 각주 · 미주, 표 자리 줄, 라벨만 든 줄(문단 label과 같은 글 · 틀 표 첫 칸 라벨),
+    목차 · 1장 앞 · 개정 이력(스위치), 표지인 문단 (front). 돌려주는 목록은 줄마다 "구조로 숨겼나"(언어 판정이 세지 않는다)."""
+    switches = {NOISE_TOC: rules.toc_hidden, NOISE_FRONT: rules.front_hidden, NOISE_HISTORY: rules.history_hidden}
+    structural: list[bool] = []
+    for index, line in enumerate(lines):
+        head = heads[index]
+        frame_row = contexts.frame_rows[index]
+        is_label = head is not None and _fold_label(line.text) == _fold_label(head.label)
+        is_frame_label = rules.wi_frame_rows and bool(frame_row) and _is_frame_label(line.text, frame_row or "")
+        noise = contexts.noise[index]
+        structural.append(
+            line.part in OUTSIDE_FLOW_PARTS or line.kind == _TABLE_KIND or is_label or is_frame_label
+            or (noise is not None and switches[noise])
+        )
+    if rules.front_hidden and starts and min(starts) > 0 and _is_cover_front(lines, heads, starts, structural, facts):
+        for index in range(min(starts)):
+            structural[index] = True
+    for line, is_hidden in zip(lines, structural, strict=True):
+        line.hidden = is_hidden
+    return structural
+
+
+def _is_frame_label(text: str, frame_row: str) -> bool:
+    """틀 표 행 첫 칸의 라벨만 든 줄(A · A-1 · Key Point · Chapter n.) — 숨김으로 시작하고 대표 줄은 그 행의 글 칸이다."""
+    flat = _flatten(text)
+    if _fold_label(flat) != _fold_label(frame_row):
+        return False
+    return _LETTER_RE.fullmatch(flat) is not None or flat.casefold() == _KEY_POINT or _CHAPTER_RE.fullmatch(flat) is not None
+
+
+def _is_cover_front(
+    lines: Sequence[ParsedLine], heads: Sequence[Head | None], starts: Mapping[int, int], structural: Sequence[bool],
+    facts: _DocFacts,
+) -> bool:
+    """문단 (front)가 1장 앞 표지인가 — WI 문서(틀 표가 있다)면 늘. 아니면 첫 문단이 1로 시작하는 번호이고 (front)의 보이는 표 밖 글이
+    MAX_FRONT_FLOW_LINES 이하이며 문장이 없을 때(제목 · 문서 번호 · 결재 표뿐인 표지). 본문 글이 앞에 있는 문서(번호 없는 한글 반쪽)는
+    문장이 있어 보인다 — 앱은 확실할 때만 먼저 숨긴다."""
+    if facts.frames:
+        return True
+    first = min(starts)
+    head = heads[starts[first]]
+    value = read_label_value(head.label) if head is not None else None
+    if value is None or value[0] != 1:
+        return False
+    flow = [
+        line for line in lines[:first]
+        if line.table_index is None and line.part == _BODY_PART and line.kind in ("heading", "sentence")
+        and not structural[line.order_index]
+    ]
+    return len(flow) <= MAX_FRONT_FLOW_LINES and not any(_is_prose(line.text) for line in flow)
+
+
+def _is_prose(text: str) -> bool:
+    """문장인가 — 문장 끝 글자나 한글 서술 끝("다")으로 끝나거나 긴 글. 표지 글은 이름 · 번호 · 날짜라 문장이 아니다."""
+    flat = _flatten(text).rstrip(_PROSE_CLOSERS)
+    return flat.endswith((*SENTENCE_TERMINATORS, "다")) or len(flat) > MAX_TITLE_LINE_CHARS
+
+
+def _mark_language_hidden(
+    lines: Sequence[ParsedLine], starts: Mapping[int, int], paragraphs: Sequence[ParsedParagraph],
+    structural: Sequence[bool], output_lang: str,
+) -> None:
+    """출력 언어가 아닌 줄은 숨김으로 시작한다(neutral은 보임, 구조로 숨긴 줄은 세지 않는다). 문단마다:
+
+    - 출력 언어 줄이 있으면 다른 언어 줄만 숨긴다 — 단 문단을 연 줄은 보인다(그 문단의 제목, 같은 번호의 출력 언어 줄이 문단에 없을 때).
+      WI 앞쪽 부분(label_kind title)은 다른 언어 줄이 더 많으면 모두 보인다(1차 B2 — 영어 18줄 + 한국어 1줄인 문서 정보).
+    - 출력 언어 줄이 없으면: 아래 문단에 출력 언어 줄이 있으면 여는 줄만 보이고(제목만 다른 언어인 섹션), 같은 경로의 다른 문단(번역 짝)이
+      출력 언어를 품거나 앞서 대신 보였으면 문단이 통째로 숨고(한/영 반쪽의 둘째 반쪽), 아니면 다른 언어 줄이 보인다(대신 보이기 — 1차 D6).
+    """
+    members: dict[int, list[ParsedLine]] = {}
+    for line in lines:
+        if not structural[line.order_index]:
+            members.setdefault(line.paragraph_index, []).append(line)
+    openers = {lines[at].paragraph_index: at for at in starts.values()}
+    paths = _build_paths(paragraphs)
+    with_output = _find_output_below(paragraphs, members, output_lang)
+    output_paths = {paths[index] for index in range(len(paragraphs)) if with_output[index]}
+    shown_paths: set[tuple[str, ...]] = set()
+    for index, paragraph in enumerate(paragraphs):
+        own = members.get(index, [])
+        opener = openers.get(index)
+        others = [line for line in own if line.lang not in (output_lang, NEUTRAL)]
+        n_output = sum(1 for line in own if line.lang == output_lang)
+        if n_output:
+            if paragraph.label_kind == KIND_TITLE and len(others) > n_output:
+                continue
+            opener_number = lines[opener].number if opener is not None else None
+            has_twin_heading = opener_number is not None and any(
+                line.lang == output_lang and line.number == opener_number for line in own
+            )
+            for line in others:
+                line.hidden = line.order_index != opener or has_twin_heading
+        elif with_output[index]:
+            for line in others:
+                line.hidden = line.order_index != opener
+        elif paragraph.label and (paths[index] in output_paths or paths[index] in shown_paths):
+            for line in own:
+                line.hidden = True
+        elif paragraph.label:
+            shown_paths.add(paths[index])
+
+
+def _build_paths(paragraphs: Sequence[ParsedParagraph]) -> list[tuple[str, ...]]:
+    """문단마다 경로 — 앞쪽에서 level이 더 낮은 가장 가까운 문단의 경로에 제 label을 이은 것. 번역 짝(같은 경로)을 찾는 데만 쓴다."""
+    paths: list[tuple[str, ...]] = []
+    stack: list[tuple[int, tuple[str, ...]]] = []
+    for paragraph in paragraphs:
+        while stack and stack[-1][0] >= paragraph.level:
+            stack.pop()
+        path = (*(stack[-1][1] if stack else ()), paragraph.label)
+        paths.append(path)
+        stack.append((paragraph.level, path))
+    return paths
+
+
+def _find_output_below(
+    paragraphs: Sequence[ParsedParagraph], members: Mapping[int, Sequence[ParsedLine]], output_lang: str,
+) -> list[bool]:
+    """문단마다 — 그 문단이나 아래 문단(level이 더 깊은 바로 뒤 문단들)에 출력 언어 줄이 있나. 제목뿐인 문단의 반쪽 언어를 아래에서 읽는다."""
+    found = [False] * len(paragraphs)
+    for index, paragraph in enumerate(paragraphs):
+        for below in range(index, len(paragraphs)):
+            if below > index and paragraphs[below].level <= paragraph.level:
+                break
+            if any(line.lang == output_lang for line in members.get(below, [])):
+                found[index] = True
+                break
+    return found
