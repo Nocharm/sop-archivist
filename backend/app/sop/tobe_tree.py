@@ -434,6 +434,7 @@ class _Occurrence:
     twin_title: str = ""  # 그 조항이 열린 채 같은 번호가 다른 언어로 또 나온 제목(한/영이 번갈아 나오는 옛 꼴)
     is_suspicious: bool = False  # 본문 글의 숫자가 이 마디를 열었을 수 있다(WARNING_SUSPICIOUS_NUMBER)
     title_is_body: bool = False  # 본문 스타일 문단이 연 조항이다(자동 번호 · 제목다움) — 제목이 세트 언어로 쓰인 본문 문장이다
+    lang_by_text: bool = False  # WI 한 벌짜리 부분(문서 정보 · 관계 문서) — 이웃 Chapter 표가 아니라 제 글의 다수결이 언어다(1차 B2)
     lines: list[_RawLine] = field(default_factory=list)
     path: str = ""  # 합친 뒤의 경로
 
@@ -784,6 +785,7 @@ class _WiReader:
                 segment, LEVEL_PART, label=PART_LABELS[segment], title=PART_LABELS[segment],
                 scope=self._pick_scope(follows=role == _ROLE_REL),
             )
+            self._current.lang_by_text = role in (_ROLE_DOCINFO, _ROLE_REL)
         elif role == _ROLE_CHAPTER:
             self._chapter_rows = {}
             for cell in self._cells[root]:
@@ -1126,6 +1128,15 @@ class _Node:
     visited: "_Node | None" = None  # 가장 최근에 지난 아랫마디 — 뒤 세트에만 있는 마디를 제자리에 끼운다
 
 
+def _pick_text_lang(lines: Sequence[_RawLine]) -> str | None:
+    """줄 글의 다수결 언어 — 같거나 글이 없으면 None(부른 쪽이 범위 언어를 쓴다). 줄마다 다르게 두지 않는다: 영어 18줄 + 한국어 1줄인
+    문서 정보를 줄마다 정하면 한국어 묶음에서 한 줄만 보이고 18줄이 숨는다."""
+    votes = Counter(lang for line in lines if (lang := detect_language(line.text)) is not None)
+    if votes["en"] == votes["ko"]:
+        return None
+    return "en" if votes["en"] > votes["ko"] else "ko"
+
+
 def _merge_occurrences(reader: str, collector: _Collector, *, nested: bool) -> TreeDraft:
     """나온 마디를 경로로 합친다 — 같은 경로는 한 마디, 같은 언어에 두 번이면 둘째부터 `#n`.
 
@@ -1139,8 +1150,12 @@ def _merge_occurrences(reader: str, collector: _Collector, *, nested: bool) -> T
     duplicates: list[str] = []
     suspicious: dict[str, None] = {}  # 경로(나온 차례, 두 세트의 같은 마디는 한 번)
     lines: list[LineDraft] = []
+    # 한 벌짜리 부분이 문서에 두 번이면(반쪽마다 둔 문서) 지금처럼 범위 언어로 두 반쪽을 짝짓는다 — 글로 정하면 둘 다 en일 수 있다
+    by_text = Counter(occurrence.segment for occurrence in collector.occurrences if occurrence.lang_by_text)
     for occurrence in collector.occurrences:
         lang = collector.scope_langs.get(occurrence.scope, collector.default_lang)
+        if occurrence.lang_by_text and by_text[occurrence.segment] == 1:
+            lang = _pick_text_lang(occurrence.lines) or lang
         parent = nodes[occurrence.parent.path] if occurrence.parent is not None else root
         base = f"{parent.path}/{occurrence.segment}" if nested and parent is not root else occurrence.segment
         counts[base, lang] += 1

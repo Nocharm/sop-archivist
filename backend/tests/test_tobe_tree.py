@@ -398,6 +398,29 @@ def test_parts_follow_the_language_of_the_chapter_tables_around_them() -> None:
     assert (_node(tree, "part:app1").title_ko, _node(tree, "part:app1").title_en) == ("점검표", "Checklist")
 
 
+@pytest.mark.parametrize(
+    ("values", "lang"),
+    [
+        (["SOP-QA-0101", "Plant A", "None"], "en"),
+        (["품질 관리 주관 문서", "공장 가", "없음"], "ko"),  # 칸 이름(Governing SOP …)은 영어여도 글은 한국어가 많다
+        (["SOP-QA-0101", "Plant A", "없음"], "en"),  # 영어 넷 · 한국어 둘 — 줄마다가 아니라 부분 전체가 다수 쪽
+    ],
+)
+def test_wi_one_copy_parts_take_the_language_of_their_own_text(values: list[str], lang: str) -> None:
+    # 두 반쪽이 함께 쓰는 한 벌짜리 부분(문서 정보 · 관계 문서)은 이웃 Chapter 표가 아니라 제 글의 다수결이다(1차 B2) — 한글 반쪽이
+    # 앞인 실사례 WI는 영어뿐인 문서 정보가 뒤 Chapter 표(한글)를 따라 ko였다. 줄마다가 아니라 부분 하나에 한 언어
+    docinfo = tbl([["Document Information"]]) + tbl([["Governing SOP", values[0]], ["Applicability", values[1]], [values[2], values[2]]])
+    relations = tbl([["Document Relationships"]]) + tbl([["Associated Documents", values[0]], ["Reference Documents", values[1]], [values[2], values[2]]])
+    body = docinfo + _two_sets([make_row(["A", "가나다"])], [make_row(["A", "Alpha"])]) + p("") + relations
+
+    tree = _tree(body)
+
+    assert _paths(tree) == ["part:docinfo", "ch1", "ch1/A", "part:rel"]
+    assert {line_lang for line_lang, _, _ in _lines(tree, "part:docinfo")} == {lang}
+    assert {line_lang for line_lang, _, _ in _lines(tree, "part:rel")} == {lang}
+    assert tree.warnings == ()
+
+
 def test_a_node_only_in_the_second_set_sits_after_its_sibling_of_that_set() -> None:
     body = _two_sets(
         [_step("하나"), _step("셋")],
