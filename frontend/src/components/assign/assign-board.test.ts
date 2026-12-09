@@ -325,6 +325,38 @@ describe("AssignBoard", () => {
     expect(readBundleRevision(BUNDLE_ID)).toBe(6);
   });
 
+  it("a To-be group sits closed in its section's text, opens on its dot, and is picked and sent like a section (G1)", async () => {
+    // Arrange - 2.1의 글: 제 줄 하나 + 묶음 A의 줄 하나(서버는 줄마다 바로 든 마디를 node_id로 보낸다)
+    const tline = (id: number, nodeId: number, text: string) => ({ id, node_id: nodeId, lang: "en", kind: "cell", text, icon_tokens: [] });
+    api.getTobeNodeLines.mockResolvedValue({ node_id: 2, lines: [tline(201, 2, "Record the weight."), tline(202, 3, "Write it in the logbook.")] });
+    await mount();
+    await click("assign-group-101");
+    await click("assign-node-2"); // 섹션을 고르면 그 글이 저절로 열린다
+    await flush();
+
+    // Assert - 섹션 줄에 흐린 묶음 수, 글 안에 접힌 묶음 줄(열쇠), 묶음의 줄은 아직 없다
+    expect(find("assign-node-2-groups")?.textContent).toBe("Groups: 1");
+    expect(find("assign-node-3")?.dataset.group).toBe("");
+    expect(find("assign-node-3")?.querySelector(".tree-no")?.textContent).toBe("A");
+    expect([find("assign-tobe-line-201"), find("assign-tobe-line-202")].map((el) => el !== null)).toEqual([true, false]);
+
+    // Act - 점을 누르면 묶음의 줄이 펼쳐진다
+    await click("assign-node-3-toggle");
+    expect(find("assign-tobe-line-202")?.dataset.inGroup).toBe("");
+
+    // Act - 묶음 줄을 누르면 고른 섹션이 되고(섹션 글은 열린 채), Enter가 그 묶음으로 보낸다
+    await click("assign-node-3");
+    expect(find("assign-node-3")?.dataset.picked).toBe("");
+    expect(find("assign-node-2-lines")).not.toBeNull();
+    expect(find("assign-picked-node")?.textContent).toContain("WI-QA-0201 › Chapter 2 › 2.1 › A");
+    await press("Enter", "Enter");
+    await waitAdvance();
+
+    expect(saveCalls()).toEqual([{ revision: 5, ops: [{ op: "set", sources: [{ kind: "group", id: 101 }], targets: [{ kind: "node", node_id: 3 }], origin: "human" }] }]);
+    expect(chip(101).text).toBe("Chapter 2 › 2.1 › A");
+    expect(find("assign-node-3-count")?.textContent).toBe("1");
+  });
+
   it("the next unassigned group skips what was just sent while its answer is still out", async () => {
     await mount();
     const first = defer<MappingWrite>();
@@ -446,11 +478,11 @@ describe("AssignBoard", () => {
     await click("assign-node-2"); // 다른 묶음으로 옮기면 나무에서 고른 섹션이 풀린다(사용자 요청 2026-12-07) - 다시 고른다
     await press("Enter", "Enter"); // 102도 보낸다 - 줄에 선다
 
-    await act(async () => refused.reject(ruleError(422, "line_target_not_open")));
+    await act(async () => refused.reject(ruleError(422, "delete_with_target")));
     await flush();
 
     expect(chip(101)).toEqual({ tone: "unassigned", text: "", isPending: false });
-    expect(listToasts()[0]?.text).toBe("A line (A · B) cannot be a target yet. Pick its section.");
+    expect(listToasts()[0]?.text).toBe("Deleted or N/A cannot be combined with another target.");
     expect(saveCalls()).toHaveLength(2);
     expect(chip(102)).toEqual({ tone: "node", text: "Chapter 2 › 2.1", isPending: false });
     expect(find("assign-queue-halted")).toBeNull();

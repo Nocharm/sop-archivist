@@ -1,7 +1,8 @@
 """결과 Excel의 행 짓기 — 묶음 하나를 앞에서 한 번 읽은 꼴(BundleSnapshot)에서 세 시트(Restructuring · Documents · Info)를 짓는다.
 DB를 모르는 순수 계산이다(N11-R1). 읽기는 export.py가 한다.
 
-한 곳에만 두는 판정(제품 명세 §3 G15): To-be Step No. 꼴 `format_step_no`. 물려받기와 묶음 상태는 mapping_rules의 `resolve_targets` ·
+한 곳에만 두는 판정(제품 명세 §3 G15): To-be Step No. 꼴 `format_step_no`, 한 행에 묶는 대상과 그 Step No. `group_row_targets` ·
+`format_step_nos`(G1 — 같은 섹션의 묶음들은 한 행). 물려받기와 묶음 상태는 mapping_rules의 `resolve_targets` ·
 `read_group_state`를, 보이는 줄 · 내용 줄은 asis_groups의 `pick_visible_lines` · `is_content_line`을, Change summary 조각은
 `change_summary.build_change_segments`를, 사유 없음은 `unchanged_rules.is_changed_without_justification`을 부른다(둘째 구현을 두지 않는다).
 
@@ -104,6 +105,22 @@ class StepNode(Protocol):
 NodeT = TypeVar("NodeT", bound=StepNode)
 
 
+def find_step_holder(node: NodeT, get_parent: Callable[[NodeT], NodeT | None]) -> NodeT | None:
+    """묶음(줄 마디)을 품은 마디 — 자기가 줄 마디가 아니면 자기, 줄 마디면 가장 가까운 줄 마디 아닌 윗마디(없으면 None).
+
+    Step No. 괄호 안(`B (Chapter 3)`의 `Chapter 3`)과 Excel 한 행에 묶는 대상 섹션(group_row_targets)이 같은 이 마디다.
+    """
+    current: NodeT | None = node
+    while current is not None and current.level == "line":
+        current = get_parent(current)
+    return current
+
+
+def _format_line_key(node: StepNode) -> str:
+    """줄 마디의 열쇠 — `B` · `C-1`(적힌 글자 그대로, `#2` 꼬리 없음)."""
+    return "-".join(str(part) for part in node.number_parts)
+
+
 def format_step_no(node: NodeT, get_parent: Callable[[NodeT], NodeT | None]) -> str:
     """Excel To-be Step No. — 이 꼴은 여기 하나다(G15). 문서에 적힌 번호 그대로이고 `#2` 꼬리는 붙이지 않는다.
 
@@ -119,12 +136,26 @@ def format_step_no(node: NodeT, get_parent: Callable[[NodeT], NodeT | None]) -> 
     if node.level == "step" and len(parts) >= 2:
         return f"Chapter {parts[0]}, {'.'.join(str(part) for part in parts)}"
     if node.level == "line" and parts:
-        letters = "-".join(str(part) for part in parts)
-        holder = get_parent(node)
-        while holder is not None and holder.level == "line":
-            holder = get_parent(holder)
+        letters = _format_line_key(node)
+        holder = find_step_holder(node, get_parent)
         return f"{letters} ({format_step_no(holder, get_parent)})" if holder is not None else letters
     return node.label
+
+
+def format_step_nos(nodes: Sequence[NodeT], get_parent: Callable[[NodeT], NodeT | None]) -> str:
+    """한 행에 묶인 대상들(group_row_targets — 같은 섹션의 묶음들과 그 섹션 자신)의 Step No.(Q07-3, 사용자 결정 2026-12-09).
+
+    대상이 하나면 format_step_no 그대로. 여럿이면 묶음 열쇠를 처음 나온 차례로 겹치지 않게 이어 `I, J (Chapter 3)` — 섹션 자신으로
+    간 것이 섞여도 열쇠만 쓴다(`B (Chapter 3)`, 섹션 몫은 따로 쓰지 않는다). 묶음 없이 섹션뿐이면 그 섹션의 꼴.
+    """
+    if len(nodes) == 1:
+        return format_step_no(nodes[0], get_parent)
+    keys = list(dict.fromkeys(_format_line_key(node) for node in nodes if node.level == "line" and node.number_parts))
+    holder = find_step_holder(nodes[0], get_parent)
+    head = format_step_no(holder, get_parent) if holder is not None else ""
+    if not keys:
+        return head
+    return f"{', '.join(keys)} ({head})" if head else ", ".join(keys)
 
 
 # --- 앞에서 한 번 읽은 묶음 ---
@@ -300,25 +331,48 @@ def format_group_key(key: str) -> str:
     return "" if key == FRONT_KEY else _DUPLICATE_TAIL.sub("", key)
 
 
+def _get_snap_parent(snapshot: BundleSnapshot) -> Callable[[SnapNode], SnapNode | None]:
+    def get_parent(item: SnapNode) -> SnapNode | None:
+        return snapshot.nodes.get(item.parent_id) if item.parent_id is not None else None
+
+    return get_parent
+
+
+def group_row_targets(targets: Sequence[Target], nodes: Mapping[int, SnapNode]) -> list[tuple[Target, ...]]:
+    """구간 하나의 대상들을 Excel 행으로 나눈다 — 대상 섹션 하나에 한 행(Q07-3, 사용자 결정 2026-12-09 · D1 · N11-R1을 넓힘).
+
+    같은 섹션의 묶음들(줄 마디)과 그 섹션 자신은 한 행(find_step_holder가 같은 마디), 다른 섹션 · Deleted · N/A · 모르는 마디는 대상마다
+    한 행. 행 차례와 행 안 대상 차례는 처음 나온 차례(position)다. 이 판정은 여기 하나다(G15 — 행 · 남은 일 · Info가 함께 쓴다).
+    """
+    buckets: dict[tuple[str, int | None, int], list[Target]] = {}
+    for at, target in enumerate(targets):
+        node = nodes.get(target.node_id) if target.kind == TARGET_NODE and target.node_id is not None else None
+        holder = find_step_holder(node, lambda item: nodes.get(item.parent_id) if item.parent_id is not None else None) if node is not None else None
+        key = (TARGET_NODE, holder.id, -1) if holder is not None else (target.kind, target.node_id, at)
+        buckets.setdefault(key, []).append(target)
+    return [tuple(found) for found in buckets.values()]
+
+
 def _build_target_cells(
-    snapshot: BundleSnapshot, target: Target | None, tobe_docs: Mapping[int, SnapDocument]
+    snapshot: BundleSnapshot, targets: Sequence[Target], tobe_docs: Mapping[int, SnapDocument]
 ) -> tuple[str, str, str]:
-    """To-be Doc No. · Title · Step No. — 미배정은 빈칸, 삭제 `Deleted`, 범위 밖 `N/A`."""
-    if target is None:
+    """To-be Doc No. · Title · Step No. — 미배정은 빈칸, 삭제 `Deleted`, 범위 밖 `N/A`. 한 행에 묶인 대상(group_row_targets)은
+    같은 문서 · 같은 섹션이라 Step No.만 format_step_nos로 잇는다."""
+    if not targets:
         return "", "", ""
+    target = targets[0]
     if target.kind == TARGET_DELETED:
         return DELETED_TEXT, "", DELETED_TEXT
     if target.kind == TARGET_NA:
         return NA_TEXT, "", NA_TEXT
-    node = snapshot.nodes.get(target.node_id) if target.kind == TARGET_NODE and target.node_id is not None else None
-    document = tobe_docs.get(node.document_id) if node is not None else None
-    if node is None or document is None:
+    nodes = [
+        node for node in (snapshot.nodes.get(item.node_id) for item in targets if item.kind == TARGET_NODE and item.node_id is not None)
+        if node is not None
+    ]
+    document = tobe_docs.get(nodes[0].document_id) if nodes else None
+    if not nodes or document is None:
         return "", "", ""
-
-    def get_parent(item: SnapNode) -> SnapNode | None:
-        return snapshot.nodes.get(item.parent_id) if item.parent_id is not None else None
-
-    return get_doc_label(document), document.title, format_step_no(node, get_parent)
+    return get_doc_label(document), document.title, format_step_nos(nodes, _get_snap_parent(snapshot))
 
 
 def list_run_mappings(run: Run, target: Target, rows_by_id: Mapping[int, SnapMapping]) -> list[SnapMapping]:
@@ -337,13 +391,18 @@ def join_distinct(texts: Iterable[str]) -> str:
 
 @dataclass(frozen=True)
 class RowSource:
-    """Restructuring 자료 행 하나의 재료 — 구간 하나 × 대상 하나(미배정 구간은 대상 None). covering은 그 구간의 줄들에게 그 대상을 준 매핑 행
-    전부(list_run_mappings)다. 행의 칸 · Info · 남은 일이 모두 이것을 읽는다."""
+    """Restructuring 자료 행 하나의 재료 — 구간 하나 × 대상 섹션 하나(group_row_targets — 같은 섹션의 묶음들은 한 행, 미배정 구간은 대상
+    없음). covering은 그 구간의 줄들에게 그 대상들을 준 매핑 행 전부(list_run_mappings)다. 행의 칸 · Info · 남은 일이 모두 이것을 읽는다."""
 
     resolved: ResolvedGroup
     run: Run
-    target: Target | None
+    targets: tuple[Target, ...]
     covering: tuple[SnapMapping, ...]
+
+    @property
+    def target(self) -> Target | None:
+        """행의 첫 대상(미배정이면 None) — 행 meta의 mapping_id와 Deleted · N/A 판정이 읽는다."""
+        return self.targets[0] if self.targets else None
 
     @property
     def state(self) -> str | None:
@@ -367,9 +426,12 @@ def list_row_sources(snapshot: BundleSnapshot, resolved: Sequence[ResolvedGroup]
     rows_by_id = {mapping.id: mapping for mapping in snapshot.mappings}
     for item in resolved:
         for run in item.runs:
-            for target in run.targets or (None,):
-                covering = tuple(list_run_mappings(run, target, rows_by_id)) if target is not None else ()
-                yield RowSource(resolved=item, run=run, target=target, covering=covering)
+            if not run.targets:
+                yield RowSource(resolved=item, run=run, targets=(), covering=())
+                continue
+            for targets in group_row_targets(run.targets, snapshot.nodes):
+                covering = dict.fromkeys(mapping for target in targets for mapping in list_run_mappings(run, target, rows_by_id))
+                yield RowSource(resolved=item, run=run, targets=targets, covering=tuple(covering))
 
 
 def count_changed_rows(sources: Iterable[RowSource]) -> tuple[int, int]:
@@ -384,7 +446,7 @@ class _ChangeContext:
     def __init__(self, snapshot: BundleSnapshot) -> None:
         self._snapshot = snapshot
         self._asis: dict[int, CompareLine] = {}
-        self._tobe: dict[int, TobeIndex] = {}
+        self._tobe: dict[tuple[int, ...], TobeIndex] = {}
 
     def _get_asis(self, line: SnapLine) -> CompareLine:
         found = self._asis.get(line.id)
@@ -394,25 +456,44 @@ class _ChangeContext:
             )
         return found
 
-    def _get_tobe(self, node_id: int) -> TobeIndex:
-        found = self._tobe.get(node_id)
+    def _get_tobe(self, node_ids: tuple[int, ...]) -> TobeIndex:
+        found = self._tobe.get(node_ids)
         if found is None:
-            found = self._tobe[node_id] = TobeIndex(list(self._snapshot.tobe_lines.get(node_id, ())))
+            found = self._tobe[node_ids] = TobeIndex(self._merge_tobe_lines(node_ids))
         return found
+
+    def _merge_tobe_lines(self, node_ids: tuple[int, ...]) -> list[CompareLine]:
+        """대상 마디들의 견줄 줄 — 하나면 그 마디의 줄, 여럿(한 행에 묶인 같은 섹션의 묶음들)이면 합친 것(같은 줄은 한 번). 섹션 자신이 섞이면
+        섹션의 줄이 먼저다 — 그 아래 묶음의 줄을 이미 품는다."""
+        if len(node_ids) == 1:
+            return list(self._snapshot.tobe_lines.get(node_ids[0], ()))
+        nodes = self._snapshot.nodes
+        ordered = sorted(node_ids, key=lambda node_id: node_id in nodes and nodes[node_id].level == "line")
+        lines: list[CompareLine] = []
+        seen: set[int] = set()
+        for node_id in ordered:
+            for line in self._snapshot.tobe_lines.get(node_id, ()):
+                if line.id is not None and line.id in seen:
+                    continue
+                if line.id is not None:
+                    seen.add(line.id)
+                lines.append(line)
+        return lines
 
     def build_segments(self, source: RowSource) -> list[ChangeSegment]:
         """Change summary 조각(사용자 결정 2026-12-06) — 행의 실효 상태(RowSource.state)가 바뀜이면 구간의 줄과 대상 섹션 글을 견준 조각, 같음이면
         빈칸(U4). 대상이 마디가 아닌 행(Deleted · N/A)은 빈칸."""
-        target = source.target
-        if target is None or target.kind != TARGET_NODE or target.node_id is None or source.state != STATE_CHANGED:
+        node_ids = tuple(target.node_id for target in source.targets if target.kind == TARGET_NODE and target.node_id is not None)
+        if not node_ids or source.state != STATE_CHANGED:
             return []
         return build_change_segments(
-            [self._get_asis(line) for line in source.run.lines], self._get_tobe(target.node_id), output_lang=self._snapshot.output_lang,
+            [self._get_asis(line) for line in source.run.lines], self._get_tobe(node_ids), output_lang=self._snapshot.output_lang,
         )
 
 
 def build_restructuring_rows(snapshot: BundleSnapshot, resolved: Sequence[ResolvedGroup] | None = None) -> list[SheetRow]:
-    """Restructuring 자료 행(머리 줄 없이) — 한 행은 As-is 번호 묶음 하나, 구간마다 대상 하나에 한 행(D1 · N11-R1).
+    """Restructuring 자료 행(머리 줄 없이) — 한 행은 As-is 번호 묶음 하나, 구간마다 대상 섹션 하나에 한 행(D1 · N11-R1, G1에서 넓힘 —
+    같은 섹션의 묶음들로 간 구간은 한 행에 열쇠를 이어 `I, J (Chapter 3)`, group_row_targets · format_step_nos).
 
     Change summary는 기계가 계산한 조각(_ChangeContext.build_segments — 칸에 서식 있는 글로) — 바뀐 행인데 조각이 없으면(사람이 바뀜으로 뒤집었고
     글은 같다) 묶음 언어의 REVISED_TEXT. Justification은 RowSource.justification(덮는 매핑 행 전부의 사람 사유). 묶음 사유는 행에 넣지 않는다
@@ -442,7 +523,7 @@ def build_restructuring_rows(snapshot: BundleSnapshot, resolved: Sequence[Resolv
         is_revised = not segments and source.state == STATE_CHANGED and target is not None and target.kind == TARGET_NODE
         texts = [
             get_doc_label(source.resolved.document), source.resolved.document.version, format_group_key(source.resolved.group.key),
-            description, *_build_target_cells(snapshot, target, tobe_docs),
+            description, *_build_target_cells(snapshot, source.targets, tobe_docs),
             revised if is_revised else "",  # 조각이 있으면 make_row가 조각 글로 채운다
             source.justification,
         ]

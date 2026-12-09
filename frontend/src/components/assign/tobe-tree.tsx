@@ -1,4 +1,5 @@
-// 배정 화면의 To-be Tree(두 Tree의 오른쪽) - To-be 문서 → Chapter → 단계(WI) · 조항(SOP). 줄 마디(A · B)는 숨긴다(1단계는 섹션 깊이까지).
+// 배정 화면의 To-be Tree(두 Tree의 오른쪽) - To-be 문서 → Chapter → 단계(WI) · 조항(SOP). 묶음(줄 마디 A · B, G1)은 나무 줄이 아니라 섹션 글을 펴면 그 줄 사이에
+// 끼는 묶음 줄(GroupRow - 처음엔 접힘, 줄 계획 lib/tobe-group-model.ts)이고, 섹션 줄처럼 고르고(누르기 · 두 번 누르기) 보낸다. 묶음이 있는 섹션 줄에는 흐린 "Groups: n".
 // 마디 줄은 As-is Tree와 같은 Tree 줄 부품(components/ui/tree-row.tsx) - 아래 마디가 있으면 쉐브론(접기), 없으면 점(누르면 그 섹션의 글을 읽기 전용으로).
 // 마디를 누르면 Send 탭의 "고른 섹션"이 되고, 두 번 누르면 Preview 탭이 열린다(사용자 결정 2026-12-05 D30 - 두 번 눌러 보내기는 없다, 보내기는 Enter · 단추).
 // 커서 묶음과 상관없는 마디는 흐리고(D11), 커서 묶음이 보낸 마디에는 하늘색 막대와 `← 7.2.1`, 추천 마디에는 차례 - 무엇이 그런지는 links(lib/link-lines.ts planTobeLinks).
@@ -24,17 +25,18 @@ import { LoadError } from "@/components/ui/load-error";
 import { LoadMoreBlock } from "@/components/ui/load-more";
 import { Menu } from "@/components/ui/menu";
 import { TreeChevron, TreeDocHead, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSimilar, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
-import { getTobeNodeLines, type TobeDocument, type TobeEditMark } from "@/lib/api-assign";
+import { getTobeNodeLines, type TobeDocument, type TobeEditMark, type TobeNode } from "@/lib/api-assign";
 import type { TFunc } from "@/lib/api-errors";
 import { isRowDoubleClick } from "@/lib/assign-keys";
 import { formatKstShort } from "@/lib/datetime";
 import { preventModifierSelect } from "@/lib/box-drag";
-import { findNodeLineHits, type GroupLineHits, type NodeInfo, type TobeLineIndex, type TobeLineItem, type TobeNodeText, type TobeRow } from "@/lib/assign-model";
+import { findNodeLineHits, isGroupNode, type GroupLineHits, type NodeInfo, type TobeLineIndex, type TobeLineItem, type TobeNodeText, type TobeRow } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
 import { hasNodeLinesBelow, planShownLines, readLineLimit, type ShownLines } from "@/lib/lines-open";
 import { buildTobeRowIndex, getAnchorKey, type TobeLinkView } from "@/lib/link-lines";
 import { isShownTobeLine, listTobeJumpMarks, readTobeLinePath, type JumpRequest } from "@/lib/preview-jump-model";
 import { getEditOpKey, isMergedTitleLine, type TobeEditSubject } from "@/lib/tobe-edit-model";
+import { mapGroupHolders, planNodeLineRows } from "@/lib/tobe-group-model";
 import { foldLongLine } from "@/lib/tobe-line-fold";
 import type { FilterTone } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
@@ -111,6 +113,22 @@ interface TobeTreeProps {
 
 // 숨은 줄 보기 - 펼친 글(NodeLines)만 읽는다. 섹션 줄(NodeRow) prop으로 내리면 켜고 끌 때 모든 섹션 줄이 다시 그려진다(넘김 L2)
 const HiddenLinesContext = createContext(false);
+// 펼친 묶음(G1 - 줄 펼침과 같은 openNodes) - 펼친 글(NodeLines)만 읽는다. 같은 까닭으로 섹션 줄 prop으로 내리지 않는다
+const OpenGroupsContext = createContext<ReadonlySet<number>>(NO_IDS);
+
+/** 묶음 줄(GroupRow)이 섹션 줄과 같은 손으로 그리고 고르는 데 쓰는 것 - 묶음 줄만 읽는다(커서를 옮겨도 섹션 줄 memo는 그대로) */
+interface GroupView {
+  counts: ReadonlyMap<number, number>;
+  fromKeys: ReadonlyMap<number, string>;
+  pickedNodeId: number | null;
+  pointedNodeId: number | null;
+  links: TobeLinkView;
+  linked: ReadonlySet<string>;
+  t: TFunc;
+  onPick: (nodeId: number, count: number) => void;
+  onToggle: (nodeId: number) => void;
+}
+const GroupViewContext = createContext<GroupView | null>(null);
 
 interface OpenMenu {
   subject: TobeEditSubject;
@@ -155,15 +173,24 @@ export const TobeTree = memo(function TobeTree({ rows: allRows, hasDocuments, re
   // 찾기 결과 없음이면 줄을 그리지 않는다 - 맞은 것 없는 문서 머리만 남아 "무언가 걸렸다"로 읽히지 않게
   const rows = noResultText === null ? allRows : NO_ROWS;
   const openMenu = canEdit ? menu : null;
-  const findNodeIndex = (nodeId: number | null) => (nodeId === null ? -1 : rows.findIndex((row) => row.type === "node" && row.info.node.id === nodeId));
+  // 묶음(G1)은 나무 줄이 없다 - 고른 · 가리킨 · 짚은 묶음은 그 묶음을 품은 섹션 줄까지 그려야 굴러 갈 수 있다
+  const groupHolders = useMemo(() => mapGroupHolders(rows.flatMap((row) => (row.type === "document" ? row.document.nodes : []))), [rows]);
+  const findNodeIndex = (nodeId: number | null) => {
+    if (nodeId === null) return -1;
+    const rowNodeId = groupHolders.get(nodeId) ?? nodeId;
+    return rows.findIndex((row) => row.type === "node" && row.info.node.id === rowNodeId);
+  };
   const pickedIndex = Math.max(findNodeIndex(pickedNodeId), findNodeIndex(pointedNodeId), findNodeIndex(focusNodeId));
   const focusIndex = focusDocumentId === null ? -1 : rows.findIndex((row) => row.type === "document" && row.document.id === focusDocumentId);
   const rowIndex = useMemo(() => buildTobeRowIndex(rows), [rows]);
   const linkIndex = Math.max(-1, ...links.ends.map((end) => rowIndex.get(getAnchorKey(end.anchor)) ?? -1));
   const list = useProgressiveList(rows, resetKey, { pageSize: PAGE_SIZE, minVisible: Math.max(pickedIndex, focusIndex, linkIndex) + 1 });
+  const groupView: GroupView = { counts, fromKeys, pickedNodeId, pointedNodeId, links, linked, t, onPick: onPickNode, onToggle: onToggleNode };
 
   return (
     <HiddenLinesContext value={showHidden}>
+    <OpenGroupsContext value={openNodes}>
+    <GroupViewContext value={groupView}>
     <section className="asg-col" data-testid="assign-tobe" aria-label={t("assign.tobe.title")}>
       <header className="asg-col-head">
         <TreePanelHead
@@ -241,6 +268,8 @@ export const TobeTree = memo(function TobeTree({ rows: allRows, hasDocuments, re
         </TobeEditMenu>
       )}
     </section>
+    </GroupViewContext>
+    </OpenGroupsContext>
     </HiddenLinesContext>
   );
 });
@@ -437,6 +466,11 @@ const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, searc
         }
         right={
           <>
+            {info.nGroups > 0 && (
+              <span className="asg-groups" data-testid={`assign-node-${node.id}-groups`}>
+                {t("assign.tobe.groups", { n: info.nGroups })}
+              </span>
+            )}
             {edited !== null && (
               <span className="asg-edited" role="img" aria-label={formatEditedTip(edited, t)} data-tip={formatEditedTip(edited, t)} data-op={edited.op} data-testid={`assign-node-${node.id}-edited`} tabIndex={-1}>
                 <PencilLine size={11} strokeWidth={1.75} aria-hidden />
@@ -523,6 +557,7 @@ interface NodeLinesProps {
  * 줄 끝 ⋯는 구조 고침(새 섹션 · 앞뒤 섹션으로) - 무엇이 켜지는지는 서버가 보낸 줄의 경계(edge)와 새 섹션 가능(can_promote)이 정한다 */
 function NodeLines({ nodeId, document, depth, limit, search, canEdit, openMenuId, t, onShowAll, onMenu, onJump }: NodeLinesProps) {
   const showHidden = use(HiddenLinesContext);
+  const openGroups = use(OpenGroupsContext);
   const linesKey = `${nodeId}:${document.last_edit?.id ?? 0}`;
   // 숨은 줄까지 한 요청에(줄마다 hidden) - 숨은 줄 보기를 켜고 끌 때 다시 받지 않고 거르기만 한다
   const loaded = useLoaded((signal) => getTobeNodeLines(nodeId, signal), linesKey);
@@ -539,11 +574,17 @@ function NodeLines({ nodeId, document, depth, limit, search, canEdit, openMenuId
   }
   // 글이 빈 줄은 빼되 자리가 있는 그림 줄은 "Figure"로 남긴다 - 누르면 Preview가 그 그림으로 간다(lib/preview-jump-model)
   const lines = loaded.data.lines.filter((line) => isShownTobeLine(line) && (showHidden || !line.hidden));
-  const shown = planShownLines(lines, readItemId, { isOpen: true, lineLimit: limit, revealed: NO_REVEALED });
+  // 묶음(G1) - 그 묶음의 첫 줄 앞에 묶음 줄, 접힌 묶음의 줄은 빠진다(찾기에 걸린 줄이 든 묶음은 펼친다)
+  const groups = new Map(document.nodes.filter(isGroupNode).map((node) => [node.id, node]));
+  const planned = planNodeLineRows(lines, groups, openGroups, search === null ? undefined : new Set(search.hits.keys()));
+  const shown = planShownLines(planned, (row) => (row.type === "line" ? row.line.id : null), { isOpen: true, lineLimit: limit, revealed: NO_REVEALED });
   const jumpMarks = listTobeJumpMarks(lines.filter((line) => !isMergedTitleLine(line)));
   return (
     <div className="asg-node-lines" style={indent} data-tree-block data-testid={`assign-node-${nodeId}-lines`}>
-      {lines.length === 0 ? <p className="text-ink-3">{t("assign.tobe.noText")}</p> : shown.rows.map((line) => {
+      {lines.length === 0 ? <p className="text-ink-3">{t("assign.tobe.noText")}</p> : shown.rows.map((row) => {
+            if (row.type === "group") return <GroupRow key={`group-${row.node.id}`} node={row.node} depth={row.depth} isOpen={row.isOpen} />;
+            const { line } = row;
+            const inGroup = row.groupId === null ? undefined : "";
             // 합친 섹션의 제목 줄(서버가 읽을 때 끼운 줄) - 꼬리표와 글만, 메뉴 · 오른쪽 클릭 · 짚기 · 찾기 칠이 없다
             if (isMergedTitleLine(line)) {
               return (
@@ -551,6 +592,7 @@ function NodeLines({ nodeId, document, depth, limit, search, canEdit, openMenuId
                   key={`merged-${line.merged_from}-${line.lang}`}
                   className="asg-tline"
                   data-testid={`assign-tobe-merged-title-${line.merged_from}-${line.lang}`}
+                  data-in-group={inGroup}
                   data-hidden={line.hidden === true ? "" : undefined}
                   data-search-miss={search !== null ? "" : undefined}
                 >
@@ -574,6 +616,7 @@ function NodeLines({ nodeId, document, depth, limit, search, canEdit, openMenuId
                 key={line.id}
                 className="asg-tline"
                 data-testid={`assign-tobe-line-${line.id}`}
+                data-in-group={inGroup}
                 data-hidden={isHidden ? "" : undefined}
                 data-jump={request === null ? undefined : ""}
                 data-kind={line.place?.kind}
@@ -610,5 +653,62 @@ function NodeLines({ nodeId, document, depth, limit, search, canEdit, openMenuId
           })}
       {shown.more > 0 && <TreeLinesMore count={shown.more} testId={`assign-node-${nodeId}-lines-more`} onOpen={() => onShowAll(nodeId)} />}
     </div>
+  );
+}
+
+/**
+ * 섹션 글 안의 묶음 줄(G1) - 열쇠 + 첫 줄 글, 처음엔 접힘(점을 누르거나 고른 묶음을 다시 누르면 그 줄이 펼쳐진다 - 줄 펼침과 같은 openNodes).
+ * 섹션 줄과 같은 손 - 누르면 고르고(Send 탭의 고른 섹션), 두 번 누르면 Preview(판의 .asg-node 두 번 누르기), Enter · Also로 보낸다. 흐림 · 보낸 곳 막대 · 추천 차례 ·
+ * 받은 수 배지도 섹션 줄과 같은 값(GroupViewContext)이다. 선 띠의 끝은 품은 섹션 줄에 닿는다(lib/link-lines findTobeAnchor - 묶음 줄은 나무 줄이 아니다)
+ */
+function GroupRow({ node, depth, isOpen }: { node: TobeNode; depth: number; isOpen: boolean }) {
+  const view = use(GroupViewContext);
+  if (view === null) return null;
+  const { t } = view;
+  const id = node.id;
+  const count = view.counts.get(id) ?? 0;
+  const from = view.fromKeys.get(id) ?? "";
+  const followKey = view.links.sent.has(id) ? view.links.cursorKey : null;
+  const suggestRank = view.links.suggestRank.get(id) ?? null;
+  const isPicked = view.pickedNodeId === id;
+  return (
+    <TreeRow
+      className="asg-node asg-group"
+      depth={depth}
+      role="option"
+      aria-selected={isPicked}
+      data-testid={`assign-node-${id}`}
+      data-path={node.path}
+      data-group=""
+      data-picked={isPicked ? "" : undefined}
+      data-leaf={hasNodeLinesBelow(node) ? undefined : ""}
+      data-pointed={view.pointedNodeId === id ? "" : undefined}
+      data-off={view.links.bright !== null && !view.links.bright.has(id) ? "" : undefined}
+      data-follow={followKey === null ? undefined : ""}
+      data-linked={view.linked.has(`n${id}`) ? "" : undefined}
+      data-hv={`n:${id}`}
+      onMouseDown={preventModifierSelect}
+      onClick={(event) => view.onPick(id, event.detail)}
+      toggle={<TreeToggle kind="lines" isOpen={isOpen} label={t(isOpen ? "assign.tobe.hideGroup" : "assign.tobe.showGroup")} testId={`assign-node-${id}-toggle`} onToggle={() => view.onToggle(id)} />}
+      number={node.label}
+      text={node.head_text}
+      right={
+        <>
+          {followKey !== null && (
+            <span className="asg-follow" data-tip={t("assign.links.from", { key: followKey })} data-testid={`assign-node-${id}-follow`}>
+              ← {followKey}
+            </span>
+          )}
+          {suggestRank !== null && (
+            <span className="asg-sug" data-tip={t("assign.links.suggestion", { n: suggestRank })} data-testid={`assign-node-${id}-suggest`}>
+              {suggestRank}
+            </span>
+          )}
+          <span className="asg-count" data-zero={count === 0 ? "" : undefined} data-tip={from === "" ? t("assign.tobe.count", { n: count }) : t("assign.tobe.countFrom", { n: count, keys: from })} data-testid={`assign-node-${id}-count`} tabIndex={-1}>
+            {count}
+          </span>
+        </>
+      }
+    />
   );
 }

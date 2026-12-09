@@ -46,7 +46,7 @@ describe("command queue", () => {
     queue.push(command("a"));
     queue.push(command("b"));
     const refused = queue.take();
-    expect(shouldHalt(classifyFailure(422, "line_target_not_open"))).toBe(false);
+    expect(shouldHalt(classifyFailure(422, "delete_with_target"))).toBe(false);
 
     queue.settle(refused?.id ?? "");
 
@@ -148,7 +148,7 @@ describe("classifyFailure", () => {
     // 되돌리기 거절도 409지만 다시 읽고 보내도 같은 답이다 - 거절로 친다
     [409, "undo_conflict", "refused"],
     [409, null, "refused"],
-    [422, "line_target_not_open", "refused"],
+    [422, "delete_with_target", "refused"],
     [404, "bundle_not_found", "refused"],
     [403, null, "refused"],
     [500, null, "broken"],

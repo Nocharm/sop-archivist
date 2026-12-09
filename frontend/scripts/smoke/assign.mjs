@@ -1197,7 +1197,7 @@ export async function run() {
       const total = (await readMappings(page, bundleId)).progress.groups;
       check("the strip counts every group as unassigned at first", (await count(page, "groups")) === total && (await count(page, "unassigned")) === total && (await count(page, "assigned")) === 0, `${await count(page, "groups")}/${total}`);
       check("nothing is picked yet", (await page.locator('[data-testid="assign-panel-empty"]').count()) === 1);
-      check("line nodes are hidden in the To-be tree", (await page.locator(`[data-testid="assign-node-${nodes["ch1/1.1/A"]}"]`).count()) === 0 && (await page.locator(`[data-testid="assign-node-${nodes["ch1/1.1"]}"]`).count()) === 1);
+      check("groups (line nodes) are not tree rows - they sit in their section's text", (await page.locator(`[data-testid="assign-node-${nodes["ch1/1.1/A"]}"]`).count()) === 0 && (await page.locator(`[data-testid="assign-node-${nodes["ch1/1.1"]}"]`).count()) === 1);
 
       // 나무에서 고르고 Enter - 칩이 바뀌고 다음 미배정으로 간다(N9-AC1)
       await clickGroup(page, groups["7.1"].id);
@@ -1270,12 +1270,19 @@ export async function run() {
       for (const id of five) await waitChip(page, id, "unassigned");
       check("one Ctrl+Z brought all five back", (await readMappings(page, bundleId)).rows.every((row) => row.target_kind !== "deleted"));
 
-      // 줄 마디는 대상으로 받지 않는다(N9-AC7)
-      const revision = (await readMappings(page, bundleId)).revision;
-      const refused = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
-        data: { revision, ops: [{ op: "set", sources: [{ kind: "group", id: groups["7.4"].id }], targets: [{ kind: "node", node_id: nodes["ch1/1.1/A"] }] }] },
-      });
-      check("a line node is refused with line_target_not_open", refused.status() === 422 && (await refused.json()).detail.code === "line_target_not_open", String(refused.status()));
+      // To-be 묶음(줄 마디 A)도 섹션처럼 보낸다(G1 - 전에는 N9-AC7로 422): 섹션 1.1을 고르면 그 글 안에 접힌 묶음 줄이 서고, 묶음 줄을 골라 Assign, Ctrl+Z로 되돌린다
+      const groupNode = nodes["ch1/1.1/A"];
+      await clickGroup(page, groups["7.4"].id);
+      await clickNode(page, nodes["ch1/1.1"]);
+      await page.locator(`[data-testid="assign-node-${groupNode}"][data-group]`).waitFor({ timeout: T });
+      check("the section row counts its groups", /\d/.test(await getText(page, `assign-node-${nodes["ch1/1.1"]}-groups`)), await getText(page, `assign-node-${nodes["ch1/1.1"]}-groups`));
+      await page.locator(`[data-testid="assign-node-${groupNode}"] .tree-no`).click();
+      await page.locator('[data-testid="assign-do-assign"]').click();
+      await waitChip(page, groups["7.4"].id, "node");
+      const sentRows = (await readMappings(page, bundleId)).rows.filter((row) => row.source_kind === "group" && row.source_id === groups["7.4"].id);
+      check("a group (line node) is sent like a section", sentRows.length === 1 && sentRows[0].target_node_id === groupNode, JSON.stringify(sentRows.map((row) => row.target_node_id)));
+      await page.keyboard.press("Control+z");
+      await waitChip(page, groups["7.4"].id, "unassigned");
     });
   });
 

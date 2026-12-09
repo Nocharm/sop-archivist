@@ -42,6 +42,7 @@ import {
   findNextUnassigned,
   formatNodeLabel,
   formatNodeLabelWithDoc,
+  isGroupNode,
   isPickedForSubject,
   readPreviewPickedNodeId,
   keepVisiblePick,
@@ -374,6 +375,21 @@ describe("node labels · tree rows", () => {
     expect(formatNodeLabel(12, INDEX)).toBe("6.1.2");
     expect(formatNodeLabelWithDoc(2, INDEX)).toBe("WI-QA-0201 › Chapter 2 › 2.1");
     expect(formatNodeLabel(999, INDEX)).toBe("#999");
+    // 묶음(G1)은 품은 섹션의 라벨과 잇는다 - Send 탭 · 칩이 `A` 하나만 보이지 않게
+    expect(formatNodeLabel(3, INDEX)).toBe("Chapter 2 › 2.1 › A");
+    expect(formatNodeLabelWithDoc(3, INDEX)).toBe("WI-QA-0201 › Chapter 2 › 2.1 › A");
+  });
+
+  it("reads a line node as a To-be group held by its section - sendable, but drawn in the section's text, not as a tree row (G1)", () => {
+    expect([1, 2, 3].map((id) => isGroupNode(INDEX.get(id)!.node))).toEqual([false, false, true]);
+    expect(INDEX.get(3)).toMatchObject({ holder: 2, nGroups: 0 });
+    expect([1, 2, 4].map((id) => [INDEX.get(id)?.holder, INDEX.get(id)?.nGroups])).toEqual([[null, 0], [null, 1], [null, 0]]);
+    // Groups: n은 섹션에 바로 든 묶음만 - A 아래 A-1은 세지 않고, 품은 섹션은 그대로 2.1
+    const groupA = WI.nodes.find((node) => node.id === 3)!;
+    const nested = buildNodeIndex([{ ...WI, nodes: [...WI.nodes, { ...groupA, id: 30, parent_id: 3, label: "A-1", path: `${groupA.path}/A-1` }] }]);
+    expect([nested.get(2)?.nGroups, nested.get(3)?.nGroups, nested.get(30)?.holder]).toEqual([1, 0, 2]);
+    // 찾기 결과에도 나무 줄만(묶음의 글은 품은 섹션의 줄 글로 맞는다)
+    expect([...findTobeHits([WI, SOP], INDEX, null, parseSearchQuery("A")!).keys()]).not.toContain(3);
   });
 
   it("hides line nodes and indents by depth", () => {
@@ -438,7 +454,7 @@ describe("node labels · tree rows", () => {
     expect([...lines.keys()]).toEqual([2, 12]);
   });
 
-  it("knows which sections have sections under them (line nodes do not count)", () => {
+  it("knows which sections have sections under them (groups - line nodes - do not count)", () => {
     expect([1, 2, 4, 10, 11, 12].map((id) => INDEX.get(id)?.hasChildren)).toEqual([true, false, false, true, true, false]);
   });
 });

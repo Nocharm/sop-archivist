@@ -123,6 +123,17 @@ def test_the_previous_group_target_turns_an_unclear_group(either_desk: Desk) -> 
     assert "prev" in after[0]["basis"]
 
 
+def test_a_previous_group_sent_to_a_tobe_group_lifts_the_prev_bonus_to_its_section(desk: Desk) -> None:
+    # G1: 앞 묶음이 To-be 묶음(줄 마디 B)으로 갔으면 그 섹션(1.2)이 앞 묶음 가산 · 근거를 받는다 — 줄 마디 id는 색인 후보가 아니다
+    before = desk.candidates("7.5")
+    assert all("prev" not in candidate["basis"] for candidate in before)
+
+    desk.save("7.4", "ch1/1.2/B")
+    after = desk.candidates("7.5")
+
+    assert any(candidate["node_id"] == desk.node("ch1/1.2") and "prev" in candidate["basis"] for candidate in after), after
+
+
 def test_a_chosen_document_keeps_its_sections_only(client: TestClient) -> None:
     desk = Desk(client, with_sop=True)
 
@@ -266,7 +277,7 @@ def test_evaluate_counts_the_confirmed_groups(desk: Desk) -> None:
 
 def test_evaluate_lifts_a_line_target_to_its_section(desk: Desk) -> None:
     async def add_line_mapping(session: AsyncSession) -> None:
-        # 줄 마디 대상은 1단계 저장이 받지 않는다(2단계 N15) — 점검이 섹션으로 올리는지 보려 행을 바로 넣는다
+        # 줄 마디(To-be 묶음, G1) 대상 — 점검이 섹션으로 올리는지 보려 행을 바로 넣는다
         session.add(Mapping(
             bundle_id=desk.bundle_id, source_kind="group", source_id=desk.groups["7.2"], target_kind="node",
             target_node_id=desk.node("ch1/1.2/B"), origin="human", created_by="qa.member", updated_by="qa.member",

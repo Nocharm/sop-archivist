@@ -75,7 +75,6 @@ EVENT_DOCUMENT_DELETE = "document.delete"
 # To-be 다시 읽기 기록(tobe_reread) — 옮길 곳이 없어 지운 매핑의 As-is 대상을 문서 지우기와 같은 꼴(removed_sources)로 싣는다(1차 B4)
 EVENT_TOBE_REREAD = "document.tobe_reread"
 MAX_IN_PARAMS = 1000  # 한 IN 질의에 늘어놓는 id 수 — 지운 기록의 줄 id가 많아도 질의 매개변수 상한(sqlite · postgres) 아래로 나눠 묻는다
-LEVEL_LINE = "line"  # 1단계에서는 대상으로 받지 않는 마디 수준(2단계가 연다)
 MAX_OPS = 10  # 한 저장의 op 수 — 화면은 누른 한 번에 op 하나를 보낸다(대상 수와 곱해도 질의 매개변수 상한 아래)
 MAX_SOURCES = 2000  # op 하나의 As-is 대상 수 — 여러 개 고르기의 상한(최악 묶음의 번호 묶음 1,300개를 한 번에 고를 수 있게)
 MAX_TARGETS = 20  # op 하나의 To-be 대상 수(1:다)
@@ -649,24 +648,21 @@ def _check_target_shape(targets: Sequence[TargetIn]) -> None:
 
 async def _check_target_nodes(session: AsyncSession, bundle_id: int, node_ids: Collection[int]) -> None:
     """대상 마디가 이 묶음 To-be 문서의 마디인지(422 target_node_not_in_bundle), 앞 섹션에 합쳐 숨긴 마디가 아닌지(422
-    target_node_merged), 줄 마디가 아닌지(422 line_target_not_open)."""
+    target_node_merged). 줄 마디(To-be 묶음 — A · B)도 섹션처럼 대상이다(G1)."""
     if not node_ids:
         return
-    found = dict((await session.execute(
-        select_live_nodes(TobeNode.id, TobeNode.level)
+    found = set(await session.scalars(
+        select_live_nodes(TobeNode.id)
         .join(Document, Document.id == TobeNode.document_id)
         .where(TobeNode.id.in_(node_ids), Document.bundle_id == bundle_id, Document.side == TOBE_SIDE)
-    )).all())
-    missing = sorted(set(node_ids) - set(found))
+    ))
+    missing = sorted(set(node_ids) - found)
     merged = sorted(await find_retired_nodes(session, bundle_id, missing))
     if merged:
         # 앞 섹션에 합쳐 숨긴 마디(To-be 구조 고침) — 화면이 낡은 나무를 들고 있다. 다시 읽으면 앞 섹션이 보인다
         raise_rule(422, "target_node_merged", node_ids=merged[:10])
     if missing:
         raise_rule(422, "target_node_not_in_bundle", node_ids=missing[:10])
-    closed = sorted(node_id for node_id, level in found.items() if level == LEVEL_LINE)
-    if closed:
-        raise_rule(422, "line_target_not_open", node_ids=closed[:10])
 
 
 def _dedupe_targets(targets: Sequence[TargetIn]) -> list[tuple[str, int | None]]:

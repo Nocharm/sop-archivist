@@ -296,7 +296,6 @@ def test_save_records_one_event_without_source_text(desk: Desk) -> None:
 @pytest.mark.parametrize(
     ("build", "code"),
     [
-        (lambda desk: _set([desk.group("7.4")], [desk.node("ch1/1.1/A")]), "line_target_not_open"),  # N9-AC7
         (lambda desk: _set([desk.group("7.4")], [{"kind": "node", "node_id": 999_999}]), "target_node_not_in_bundle"),
         (lambda desk: _set([{"kind": "group", "id": 999_999}], [desk.node("ch3")]), "source_not_in_bundle"),
         (lambda desk: _set([{"kind": "document", "id": desk.tobe_doc}], [desk.node("ch3")]), "source_not_in_bundle"),
@@ -313,6 +312,21 @@ def test_save_rejects_a_bad_target_or_source(desk: Desk, build, code: str) -> No
 
     assert (response.status_code, response.json()["detail"]["code"]) == (422, code), response.text
     assert desk.revision == before and desk.read()["rows"] == []
+
+
+def test_a_group_line_node_is_a_target_and_one_undo_takes_it_back(desk: Desk) -> None:
+    # G1: To-be 묶음(줄 마디 A)도 섹션처럼 대상이다 — 전에는 422 line_target_not_open(N9-AC7)
+    out = desk.save(_set([desk.group("7.4")], [desk.node("ch1/1.1/A"), desk.node("ch1/1.1/B")]))
+
+    assert [(row["target_kind"], row["target_node_id"]) for row in out["rows_changed"]] == [
+        ("node", desk.nodes["ch1/1.1/A"]), ("node", desk.nodes["ch1/1.1/B"]),
+    ]
+    assert desk.targets("7.4") == [("node", desk.nodes["ch1/1.1/A"], "group"), ("node", desk.nodes["ch1/1.1/B"], "group")]
+
+    undone = desk.undo()
+
+    assert undone.status_code == 200, undone.text
+    assert desk.read()["rows"] == [] and desk.states()["7.4"] == "unassigned"
 
 
 def test_a_node_of_another_bundle_is_not_a_target(client: TestClient, desk: Desk) -> None:

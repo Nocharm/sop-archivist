@@ -21,7 +21,9 @@ from app.sop.export_rows import (
     build_info_sheet,
     build_restructuring_rows,
     build_simple_description,
+    count_changed_rows,
     count_export,
+    list_row_sources,
     resolve_groups,
 )
 
@@ -367,3 +369,63 @@ def test_natural_key_never_fails_on_unusual_digits() -> None:
     for label in ["²", "SOP-²", "SOP-٣", "SOP-" + "9" * 5000, "", "SOP-QA-0101"]:
         build_natural_key(label)
     assert build_natural_key("SOP-9") < build_natural_key("SOP-10")
+
+
+# --- G1: To-be 묶음(줄 마디)으로 보낸 구간 — 대상 섹션마다 한 행(Q07-3, 사용자 결정 2026-12-09) ---
+
+GROUP_NODES = {
+    **NODES,
+    201: SnapNode(201, 20, 102, "line", "B", ("B",)),  # 1.1의 묶음 B · C
+    202: SnapNode(202, 20, 102, "line", "C", ("C",)),
+    203: SnapNode(203, 20, 104, "line", "I", ("I",)),  # 단계 없는 Chapter 3의 묶음 I
+}
+GROUP_LINES = {
+    **TOBE_LINES,
+    201: (make_compare_line(7001, "en", "Open the balance door.", node_id=201),),
+    202: (make_compare_line(7002, "en", "Place the clean weighing boat.", node_id=202),),
+}
+
+
+def _group_rows(*targets: int, unchanged: str | None = None) -> tuple[list, BundleSnapshot]:
+    first, second = line("3.1 Open the balance door.", hidden=3), line("Place the weighing boat.")
+    document, found = _one_group_document(first, second)
+    mappings = tuple(
+        SnapMapping(at + 1, "group", found.id, "node", node_id, at, justification_extra=f"Why {node_id}.", unchanged_state=unchanged)
+        for at, node_id in enumerate(targets)
+    )
+    shot = replace(snapshot(document, WI, mappings=mappings), nodes=GROUP_NODES, tobe_lines=GROUP_LINES)
+    return build_restructuring_rows(shot), shot
+
+
+def test_two_groups_of_one_section_make_one_row_with_joined_keys() -> None:
+    rows, shot = _group_rows(201, 202)
+
+    assert [row[4:7] for row in texts(rows)] == [["WI-QA-0201", "Balance Operation", "B, C (Chapter 1, 1.1)"]]
+    assert texts(rows)[0][8] == "Why 201.\nWhy 202."  # 덮는 매핑 행 전부의 사람 사유
+    assert rows[0].meta.mapping_id == 1
+    # 남은 일 · Info가 세는 행도 같은 수다(build_restructuring_rows와 같은 차례 · 같은 수)
+    assert len(list(list_row_sources(shot, resolve_groups(shot)))) == len(rows) == 1
+
+
+def test_a_section_mixed_with_its_group_writes_only_the_keys() -> None:
+    rows, _ = _group_rows(102, 201)
+
+    assert [row[6] for row in texts(rows)] == ["B (Chapter 1, 1.1)"]
+
+
+def test_groups_of_different_sections_stay_separate_rows() -> None:
+    rows, shot = _group_rows(201, 203, 202)
+
+    # 처음 나온 차례로 — 1.1의 묶음 B · C는 한 행, Chapter 3의 묶음 I는 제 행
+    assert [row[6] for row in texts(rows)] == ["B, C (Chapter 1, 1.1)", "I (Chapter 3)"]
+    assert count_changed_rows(list_row_sources(shot, resolve_groups(shot))) == (0, 0)
+
+
+def test_the_change_summary_of_a_joined_row_reads_the_lines_of_both_groups() -> None:
+    rows, shot = _group_rows(201, 202, unchanged="changed")
+
+    # 두 묶음의 줄을 합친 것과 견준다 — 첫 줄은 B와 같고 둘째 줄은 C에 낱말 하나를 더했다. 한 묶음과만 견줬다면 다른 줄이 빠짐(del)이다
+    segments = _segments(rows[0])
+    assert any(kind == "add" and text.strip() == "clean" for kind, text in segments)
+    assert not any(kind == "del" for kind, _ in segments)
+    assert count_changed_rows(list_row_sources(shot, resolve_groups(shot))) == (1, 0)

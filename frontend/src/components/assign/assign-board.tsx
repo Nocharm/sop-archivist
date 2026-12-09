@@ -757,14 +757,21 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     const shown = revealTobeNode(nodeId, nodeIndex, closedDocuments, foldedNodes);
     setClosedDocuments(shown.closedDocuments);
     setFoldedNodes(shown.foldedNodes);
-    autoOpenLines("node", nodeId, true);
+    // 묶음(G1)은 품은 섹션의 글 안에 있다 - 그 섹션을 열고 그리로 굴린다
+    const rowId = readTextOwner(nodeId);
+    autoOpenLines("node", rowId, true);
     setTobeFocus(nodeId);
     setTobeScrollTo({
-      selector: `[data-testid="assign-node-${nodeId}"]`,
+      selector: `[data-testid="assign-node-${rowId}"]`,
       block: "reveal",
-      content: `[data-testid="assign-node-${nodeId}-lines"], [data-testid="assign-node-${nodeId}-lines-loading"]`,
-      pending: `[data-testid="assign-node-${nodeId}-lines-loading"]`,
+      content: `[data-testid="assign-node-${rowId}-lines"], [data-testid="assign-node-${rowId}-lines-loading"]`,
+      pending: `[data-testid="assign-node-${rowId}-lines-loading"]`,
     });
+  }
+
+  /** 글을 열 나무 줄 - 묶음(G1)이면 품은 섹션(묶음 줄은 그 섹션 글 안에 낀다), 아니면 그 마디 */
+  function readTextOwner(nodeId: number): number {
+    return nodeIndex.get(nodeId)?.holder ?? nodeId;
   }
 
   /** 숫자 글쇠 - 첫 누르기는 가리키고, 가리킨 그 카드를 한 번 더 누르면 보내고 다음 미배정으로(D20). Preview 탭 · 접은 칸에서도 같다(보이지 않는 추천이 바로 가지 않게) */
@@ -802,7 +809,8 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     setPickedFor(moved === null ? pick.cursor : moved.cursor);
     setNodeKeysPick(moved ?? rawPick);
     unfoldUnderNode(nodeId);
-    autoOpenLines("node", nodeId, true);
+    // 묶음을 고르면 품은 섹션의 글을 연 채 둔다 - 묶음 줄 자체는 접힌 채(다시 누르기 · 점으로 편다)
+    autoOpenLines("node", readTextOwner(nodeId), true);
   });
 
   // 바닥 시트 Match의 섹션을 눌렀다 - To-be Tree에서 그 마디가 보이게 펼치고 골라 그리로 굴린다
@@ -811,7 +819,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     setClosedDocuments(shown.closedDocuments);
     setFoldedNodes(shown.foldedNodes);
     handlePickNode(nodeId);
-    setScrollTo({ selector: `[data-testid="assign-node-${nodeId}"]`, block: "start" });
+    setScrollTo({ selector: `[data-testid="assign-node-${readTextOwner(nodeId)}"]`, block: "start" });
   });
 
   // Batch 탭 줄을 눌렀다(사용자 요청 2026-12-06) - As-is는 그 묶음으로 커서(내용이 저절로 열린다), To-be는 그 후보가 갈 섹션을 펼쳐(닫힌 문서 · 접힌 윗마디) 글을 열고 굴러 간다.

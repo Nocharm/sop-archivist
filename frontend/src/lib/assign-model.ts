@@ -400,8 +400,12 @@ export interface NodeInfo {
   haystack: string;
   /** Similar를 줄 단위로 볼 조각 - 라벨 · 제목 하나, 첫 줄 하나(tree-search matchSearch) */
   pieces: readonly string[];
-  /** 아래에 보낼 수 있는 마디(줄 마디가 아닌 것)가 있다 - Tree 줄의 쉐브론(D4) */
+  /** 아래에 나무 줄로 그리는 마디(묶음이 아닌 것)가 있다 - Tree 줄의 쉐브론(D4) */
   hasChildren: boolean;
+  /** 이 줄이 품은 To-be 묶음(줄 마디) 수 - 섹션 줄 오른쪽의 흐린 "Groups: n"(G1). 묶음은 섹션 글을 펴면 그 줄 사이에 낀다 */
+  nGroups: number;
+  /** 묶음이면 그것을 품은 나무 줄(가장 가까운 묶음 아닌 윗마디) id, 묶음이 아니면 null - 고르면 이 줄의 글이 열린다 */
+  holder: number | null;
 }
 
 export type NodeIndex = ReadonlyMap<number, NodeInfo>;
@@ -418,8 +422,11 @@ export function buildNodeIndex(documents: readonly TobeDocument[]): Map<number, 
     for (const node of document.nodes) {
       // nodes는 나무 차례라 윗마디가 먼저 온다
       const parent = node.parent_id === null ? undefined : index.get(node.parent_id);
-      if (parent !== undefined && isOpenTarget(node)) parent.hasChildren = true;
-      index.set(node.id, { node, document, depth: parent === undefined ? 0 : parent.depth + 1, haystack: buildSearchHaystack([node.label, node.title, node.head_text]), pieces: listNodeHeadPieces(node), hasChildren: false });
+      const holder = !isGroupNode(node) || parent === undefined ? null : (parent.holder ?? parent.node.id);
+      if (parent !== undefined && !isGroupNode(node)) parent.hasChildren = true;
+      // Groups: n은 섹션에 바로 든 묶음만 센다(C 아래 C-1은 C를 펼쳐야 보이는 묶음)
+      if (holder !== null && parent?.holder === null) parent.nGroups += 1;
+      index.set(node.id, { node, document, depth: parent === undefined ? 0 : parent.depth + 1, haystack: buildSearchHaystack([node.label, node.title, node.head_text]), pieces: listNodeHeadPieces(node), hasChildren: false, nGroups: 0, holder });
     }
   }
   return index;
@@ -486,9 +493,12 @@ export function findNodeLineHits(text: TobeNodeText | undefined, query: SearchQu
   return found;
 }
 
-/** 1단계에서 보낼 수 있는 마디인가 - 줄 마디(A · B)를 뺀 모든 마디. 서버도 줄 마디를 거절한다(line_target_not_open) */
-export function isOpenTarget(node: TobeNode): boolean {
-  return node.level !== "line";
+/**
+ * To-be 묶음인가(G1) - 섹션 안의 줄 마디(WI 글자 A · B · C-1). 섹션처럼 고르고 보내지만 나무 줄이 아니라 섹션 글을 펴면 그 줄 사이에 끼는 줄로 그린다.
+ * 서버가 보낸 level을 읽기만 한다(묶음을 여는 판정은 서버 나무 읽기)
+ */
+export function isGroupNode(node: Pick<TobeNode, "level">): boolean {
+  return node.level === "line";
 }
 
 /** F로 고른 줄의 글(P7) - 마지막으로 고른 Tree의 줄이다: To-be 마디(node)가 있으면 그 제목(없으면 라벨), 아니면 As-is 커서 묶음의 머리 글(없으면 열쇠). 고른 줄이 없으면 null */
@@ -508,10 +518,11 @@ export function readFindLineSeed(entry: GroupEntry | undefined, lineIds: readonl
   return seed === "" ? null : clipSearchSeed(seed);
 }
 
-/** 마디의 화면 라벨 - 단계는 앞마디와 이어 `Chapter 2 › 2.1`, 그 밖에는 제 라벨 */
+/** 마디의 화면 라벨 - 단계는 앞마디와 이어 `Chapter 2 › 2.1`, 묶음은 품은 섹션의 라벨과 이어 `Chapter 2 › 2.1 › B`, 그 밖에는 제 라벨(모두 서버 라벨을 잇기만 한다) */
 export function formatNodeLabel(nodeId: number, index: NodeIndex): string {
   const info = index.get(nodeId);
   if (info === undefined) return `#${nodeId}`;
+  if (info.holder !== null) return `${formatNodeLabel(info.holder, index)} › ${info.node.label}`;
   const parent = info.node.parent_id === null ? undefined : index.get(info.node.parent_id);
   return info.node.level === "step" && parent !== undefined ? `${parent.node.label} › ${info.node.label}` : info.node.label;
 }
@@ -550,14 +561,14 @@ export interface TobeView {
 
 const NO_GAPS: ReadonlySet<number> = new Set();
 
-/** 찾는 글에 맞는 섹션(보낼 수 있는 마디, 고른 문서만) - 찾기 줄의 수 · Enter 차례. buildTobeRows와 같은 맞춤이다(줄 글을 받았으면 줄 글까지) */
+/** 찾는 글에 맞는 섹션(나무 줄인 마디, 고른 문서만 - 묶음의 글은 품은 섹션의 줄 글로 맞는다) - 찾기 줄의 수 · Enter 차례. buildTobeRows와 같은 맞춤이다(줄 글을 받았으면 줄 글까지) */
 export function findTobeHits(documents: readonly TobeDocument[], index: NodeIndex, documentIds: ReadonlySet<number> | null, query: SearchQuery, lines: TobeLineIndex | null = null): Map<number, MatchKind> {
-  const items = documents.flatMap((document) => (documentIds !== null && !documentIds.has(document.id) ? [] : document.nodes.flatMap((node) => (isOpenTarget(node) ? (index.get(node.id) ?? []) : []))));
+  const items = documents.flatMap((document) => (documentIds !== null && !documentIds.has(document.id) ? [] : document.nodes.flatMap((node) => (isGroupNode(node) ? [] : (index.get(node.id) ?? [])))));
   return findSearchHits(items.map((info) => readNodeSearch(info, lines)), query);
 }
 
 /**
- * 오른쪽 나무의 줄 - 문서 머리와 그 아래 마디(줄 마디는 숨긴다). 접은 마디의 아래 마디는 빠진다.
+ * 오른쪽 나무의 줄 - 문서 머리와 그 아래 마디(묶음 - 줄 마디는 나무 줄이 아니라 섹션 글 안에 낀다, G1). 접은 마디의 아래 마디는 빠진다.
  * 찾는 글이 있으면 거름 보기(D15): 맞는 마디 + 위 조상(톤 다운) + 빠진 마디는 "⋯ n hidden" 한 줄, 고른 섹션(keep)은 맞지 않아도 남는다. 찾는 동안은 접힘을 넘는다
  */
 export function buildTobeRows(documents: readonly TobeDocument[], index: NodeIndex, view: TobeView): TobeRow[] {
@@ -576,7 +587,7 @@ export function buildTobeRows(documents: readonly TobeDocument[], index: NodeInd
             hidden.add(node.id);
             return [];
           }
-          const info = isOpenTarget(node) ? index.get(node.id) : undefined;
+          const info = isGroupNode(node) ? undefined : index.get(node.id);
           return info !== undefined ? [info] : [];
         })
       : [];
@@ -590,7 +601,7 @@ function buildFilteredTobeRows(documents: readonly TobeDocument[], index: NodeIn
   const rows: TobeRow[] = [];
   for (const document of documents) {
     if (view.documentIds !== null && !view.documentIds.has(document.id)) continue;
-    const infos = document.nodes.flatMap((node) => (isOpenTarget(node) ? (index.get(node.id) ?? []) : []));
+    const infos = document.nodes.flatMap((node) => (isGroupNode(node) ? [] : (index.get(node.id) ?? [])));
     const kinds = infos.map((info) => {
       const item = readNodeSearch(info, view.lines);
       return matchSearch(item.haystack, query, item.pieces);

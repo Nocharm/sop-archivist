@@ -301,7 +301,8 @@ def find_prev_target(
 
     풀이(mapping_rules.resolve_targets)가 하나면 그 대상, 여럿이면 마지막(position 차례). 그 대상이 Deleted · N/A면 None이다
     (더 앞으로 가지 않는다). 줄 자신의 행만 있는 묶음은 머리가 미배정이라 건너뛴다. document_groups는 그 문서의 묶음 차례다.
-    섹션이 아닌 마디(Chapter 등)가 나오면 그대로 내고, 후보에 없으니 rank_sections가 가산하지 않는다.
+    섹션이 아닌 마디(Chapter 등)가 나오면 그대로 내고, 후보에 없으니 rank_sections가 가산하지 않는다. To-be 묶음(줄 마디, G1)은
+    부르는 쪽(recommend._lift_prev_targets)이 그 섹션으로 올린다.
     """
     position = next((index for index, group in enumerate(document_groups) if group.id == group_id), None)
     if position is None:

@@ -281,7 +281,8 @@ def _read_promote_label(section: TobeNode, body: TobeEditIn, primary: TobeLine) 
 
 async def _apply_promote(state: _State, body: TobeEditIn) -> None:
     """줄 하나(언어마다)를 새 섹션 머리로 — 그 줄부터 섹션 끝까지가 새 섹션이다. 새 마디는 그 섹션과 같은 부모 · 같은 수준이고 나무
-    차례는 그 섹션의 남는 아랫마디 다음이다. 매핑은 원래 섹션에 남는다(새 섹션은 매핑이 없다).
+    차례는 그 섹션의 남는 아랫마디 다음이다. 매핑은 원래 섹션에 남는다(새 섹션은 매핑이 없다). 머리 줄이 든 줄 마디(WI B)의 줄을
+    모든 언어에서 다 옮기면 그 마디는 id째 새 섹션 아래로 가고 그 매핑도 따라간다(G1).
 
     머리 줄은 섹션 자신의 줄이거나, 아랫마디가 없는 바로 아래 줄 마디(WI A · B)의 줄이어야 한다(reason nested). 섹션의 그 언어 첫
     줄은 머리로 올리지 않는다(reason first_line — 원래 섹션이 빈다). 새 섹션으로 가는 것: 머리 줄과 같은 마디 · 같은 언어의 뒤 줄들,
@@ -309,9 +310,23 @@ async def _apply_promote(state: _State, body: TobeEditIn) -> None:
 
     # 머리 줄 뒤에서 시작하는 아랫마디(첫 줄의 언어로 셈한다 — 그 언어 줄이 없는 마디는 앞 형제를 따른다)
     children = sorted((node for node in live.values() if node.parent_id == section.id), key=lambda node: node.order_index)
-    moving, moved_children = False, []
+    to_new = [
+        line for pivot in picked for line in state.lines.values()
+        if line.node_id == pivot.node_id and line.lang == pivot.lang and line.order_index >= pivot.order_index
+    ]
+    # 머리 줄이 든 줄 마디(WI B)의 줄을 모든 언어에서 다 옮기면 마디째 새 섹션 아래로 간다(G1 — B로 보낸 매핑이 빈 마디에 남지 않게,
+    # id를 지켜 매핑 · 되돌리기가 그대로). 머리 줄만 새 섹션 자신의 줄이 되고(제목 줄) 나머지 줄은 B에 남는다. 일부만 옮기면 줄만 옮긴다
+    moving_ids = {line.id for line in to_new}
+    whole_groups = [
+        live[node_id] for node_id in dict.fromkeys(line.node_id for line in picked)
+        if node_id != section.id and all(line.id in moving_ids for line in state.lines.values() if line.node_id == node_id)
+    ]
+    picked_ids = {line.id for line in picked}
+    whole_ids = {group.id for group in whole_groups}
+    to_new = [line for line in to_new if line.node_id not in whole_ids or line.id in picked_ids]
+    moving, moved_children = False, list(whole_groups)
     for child in children:
-        if child.id == primary.node_id:
+        if child.id == primary.node_id or child.id in whole_ids:
             continue
         subtree = {node.id for node in _list_subtree(live.values(), child.id)}
         starts = [line.order_index for line in state.lines.values() if line.node_id in subtree and line.lang == primary.lang]
@@ -319,10 +334,6 @@ async def _apply_promote(state: _State, body: TobeEditIn) -> None:
             moving = True
         if moving:
             moved_children.append(child)
-    to_new = [
-        line for pivot in picked for line in state.lines.values()
-        if line.node_id == pivot.node_id and line.lang == pivot.lang and line.order_index >= pivot.order_index
-    ]
 
     # 나무 차례 — 옮겨 갈 아랫마디가 있으면 그 첫 마디 자리, 없으면 그 섹션 아래(숨긴 마디까지) 맨 끝 다음
     if moved_children:

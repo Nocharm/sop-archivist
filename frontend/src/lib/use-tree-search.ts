@@ -8,7 +8,7 @@
 import { useDeferredValue, useMemo, useState } from "react";
 
 import type { GroupState, MappingRow, TobeDocument, TobeSearchLines } from "./api-assign";
-import { buildTobeLineIndex, findAsisMatches, findTobeHits, isOpenTarget, type GroupEntry, type NodeIndex, type StateFilter, type TobeLineIndex } from "./assign-model";
+import { buildTobeLineIndex, findAsisMatches, findTobeHits, isGroupNode, type GroupEntry, type NodeIndex, type StateFilter, type TobeLineIndex } from "./assign-model";
 import { countSearchHits, orderSearchHits, parseSearchQuery, stepSearchHit, type MatchKind, type SearchCounts, type SearchHit, type SearchQuery, type SearchScope } from "./tree-search";
 import { useLoaded } from "./use-loaded";
 
@@ -94,7 +94,7 @@ export function useTreeSearch({ entries, states, rows, filter, tobe, nodeIndex, 
   const tobeHits = useMemo(() => (tobeQuery === null ? NO_HITS : findTobeHits(tobe, nodeIndex, tobeDocumentIds, tobeQuery, tobeLines)), [tobe, nodeIndex, tobeDocumentIds, tobeQuery, tobeLines]);
   const tobeHitIds = useMemo(() => (tobeQuery === null ? null : new Set(tobeHits.keys())), [tobeQuery, tobeHits]);
   const tobeTotal = useMemo(
-    () => (tobeQuery === null ? 0 : tobe.reduce((sum, document) => (tobeDocumentIds !== null && !tobeDocumentIds.has(document.id) ? sum : sum + document.nodes.filter(isOpenTarget).length), 0)),
+    () => (tobeQuery === null ? 0 : tobe.reduce((sum, document) => (tobeDocumentIds !== null && !tobeDocumentIds.has(document.id) ? sum : sum + document.nodes.filter((node) => !isGroupNode(node)).length), 0)),
     [tobe, tobeDocumentIds, tobeQuery],
   );
   // To-be Tree는 memo다 - 같은 수면 같은 객체를 넘겨 커서를 옮길 때 다시 그리지 않게 한다

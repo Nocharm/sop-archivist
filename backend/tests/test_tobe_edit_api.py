@@ -423,6 +423,28 @@ def test_promote_in_a_wi_line_box_makes_a_step_after_the_kept_lines(desk: Desk) 
     assert (new["label"], new["level"], new["parent_id"], new["n_lines"], new["title"]) == ("1.3", "step", nodes["ch1"]["id"], 0, pivot["text"])
 
 
+def test_promote_at_the_first_line_of_a_wi_group_takes_the_group_and_its_mapping_along(desk: Desk) -> None:
+    # G1: 줄 마디 B가 대상인데 B의 첫 줄(언어마다)에서 새 섹션을 열면 B는 id째 새 섹션 아래로 간다 — 빈 B에 매핑이 남지 않는다
+    nodes = desk.nodes(desk.wi)
+    group = nodes["ch1/1.1/B"]["id"]
+    before = _snapshot(desk.wi)
+    own = [line for line in desk.lines(group) if line["node_id"] == group]
+    pivots = [next(line for line in own if line["lang"] == lang) for lang in dict.fromkeys(line["lang"] for line in own)]
+    assert desk.save("7.4.1", group).status_code == 200
+
+    out = desk.edit(desk.wi, op="promote", line_ids=[pivot["id"] for pivot in pivots], label="1.3")
+
+    by_id = {node["id"]: node for node in out["document"]["nodes"]}
+    new = next(node for node in out["document"]["nodes"] if node["label"] == "1.3")
+    assert by_id[group]["parent_id"] == new["id"] and by_id[group]["path"] == "ch1/1.1/B"
+    assert desk.targets("7.4.1") == [group] and desk.step_no("7.4.1") == ["B (Chapter 1, 1.3)"]
+
+    desk.undo(desk.wi)
+
+    assert _snapshot(desk.wi) == before and desk.targets("7.4.1") == [group]
+    assert desk.nodes(desk.wi)["ch1/1.1/B"]["parent_id"] == nodes["ch1/1.1"]["id"]
+
+
 def test_promote_refuses_a_first_line_a_nested_line_and_a_missing_number(desk: Desk) -> None:
     sop, wi = desk.nodes(desk.sop), desk.nodes(desk.wi)
     first = [line for line in desk.lines(sop["2"]["id"]) if line["lang"] == "ko"][0]

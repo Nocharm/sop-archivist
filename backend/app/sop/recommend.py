@@ -15,7 +15,7 @@ import weakref
 from collections import OrderedDict
 from collections.abc import Collection, Sequence
 from collections.abc import Mapping as ReadMapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Annotated, Any, Literal
 
@@ -376,6 +376,21 @@ class _Ranked:
     cached: _CachedIndex
 
 
+async def _lift_prev_targets(
+    session: AsyncSession, bundle_id: int, jobs: list[_GroupJob], index: SectionIndex
+) -> list[_GroupJob]:
+    """앞 묶음이 To-be 묶음(줄 마디 WI B, G1)으로 갔으면 그 섹션으로 올린다(find_answer_section — 점검과 같은 올리기) — 색인 후보는
+    섹션뿐이라 줄 마디 id 그대로면 앞 묶음 가산 · 근거가 사라진다. 색인에 없는 대상이 있을 때만 마디를 읽는다."""
+    if all(job.prev_target is None or job.prev_target in index.position_of for job in jobs):
+        return jobs
+    nodes = await _load_parent_views(session, bundle_id)
+    return [
+        job if job.prev_target is None or job.prev_target in index.position_of
+        else replace(job, prev_target=find_answer_section(job.prev_target, nodes))
+        for job in jobs
+    ]
+
+
 async def _rank_groups(
     session: AsyncSession, bundle: Bundle, group_ids: Collection[int], tobe_doc_ids: Collection[int], limit: int
 ) -> _Ranked:
@@ -397,6 +412,7 @@ async def _rank_groups(
             allowed=allowed,
             prev_target=find_prev_target(group.id, by_document.get(group.document_id, []), rows_by_source),
         ))
+    jobs = await _lift_prev_targets(session, bundle.id, jobs, cached.index)
     found = await asyncio.to_thread(_rank_jobs, jobs, cached.index, limit)
     return _Ranked(
         jobs=jobs, found=found, relaxed=relaxed_any, document_of={group.id: group.document_id for group in picked},
@@ -618,18 +634,27 @@ def find_answer_section(node_id: int, nodes: dict[int, ParentView]) -> int | Non
     return current.id if current is not None else node.id
 
 
+async def _load_node_views(session: AsyncSession, bundle_id: int) -> tuple[dict[int, ParentView], dict[int, int]]:
+    """그 묶음의 산 To-be 마디 — (마디 → ParentView, 마디 → To-be 문서). 섹션 올리기(find_answer_section)의 재료."""
+    node_rows = (await session.execute(
+        select_live_nodes(TobeNode.id, TobeNode.parent_id, TobeNode.level, TobeNode.is_section, TobeNode.document_id)
+        .join(Document, Document.id == TobeNode.document_id)
+        .where(Document.bundle_id == bundle_id)
+    )).all()
+    nodes = {row.id: ParentView(row.id, row.parent_id, row.level, row.is_section) for row in node_rows}
+    return nodes, {row.id: row.document_id for row in node_rows}
+
+
+async def _load_parent_views(session: AsyncSession, bundle_id: int) -> dict[int, ParentView]:
+    return (await _load_node_views(session, bundle_id))[0]
+
+
 async def _load_eval_answers(session: AsyncSession, bundle: Bundle) -> tuple[dict[int, set[int]], dict[int, int]]:
     """점검의 정답 — (번호 묶음 → 정답 섹션 id들, 마디 → To-be 문서). 정답은 묶음 머리의 확정 대상(묶음 · 문서 행) 가운데 마디인 것을
     섹션으로 올린 것(find_answer_section)이다. 내용 줄이 없는 묶음과 Deleted · N/A뿐인 묶음은 없다."""
     picked, _ = await _load_groups(session, bundle.id, None)
     rows_by_source = await _load_mapping_rows(session, bundle.id)
-    node_rows = (await session.execute(
-        select_live_nodes(TobeNode.id, TobeNode.parent_id, TobeNode.level, TobeNode.is_section, TobeNode.document_id)
-        .join(Document, Document.id == TobeNode.document_id)
-        .where(Document.bundle_id == bundle.id)
-    )).all()
-    nodes = {row.id: ParentView(row.id, row.parent_id, row.level, row.is_section) for row in node_rows}
-    doc_of = {row.id: row.document_id for row in node_rows}
+    nodes, doc_of = await _load_node_views(session, bundle.id)
     answers: dict[int, set[int]] = {}
     for group in picked:
         if group.n_content_lines == 0:

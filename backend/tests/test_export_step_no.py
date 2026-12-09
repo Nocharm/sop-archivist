@@ -1,10 +1,11 @@
-"""To-be Step No. 꼴 — format_step_no의 표 시험(N11-T2 · N11-AC3). 이 꼴은 이 함수 하나에서 정한다(G15)."""
+"""To-be Step No. 꼴 — format_step_no의 표 시험(N11-T2 · N11-AC3)과 한 행에 묶인 대상들의 꼴 format_step_nos(G1 · Q07-3). 이 꼴은 이
+함수들에서만 정한다(G15)."""
 
 from dataclasses import dataclass
 
 import pytest
 
-from app.sop.export_rows import format_step_no
+from app.sop.export_rows import format_step_no, format_step_nos
 
 
 @dataclass(frozen=True)
@@ -65,3 +66,18 @@ def _parent(node: Node) -> Node | None:
 )
 def test_step_no_follows_the_answer_sheet_forms(node_id: int, expected: str) -> None:
     assert format_step_no(WI_NODES[node_id], _parent) == expected
+
+
+@pytest.mark.parametrize(
+    ("node_ids", "expected"),
+    [
+        ((3,), "B (Chapter 2, 2.1)"),  # 대상 하나면 format_step_no 그대로
+        ((3, 4), "B, B-1 (Chapter 2, 2.1)"),  # 같은 섹션의 묶음 둘 — 열쇠를 처음 나온 차례로 잇는다
+        ((4, 3, 4), "B-1, B (Chapter 2, 2.1)"),  # 겹치는 열쇠는 한 번
+        ((2, 3), "B (Chapter 2, 2.1)"),  # 섹션 자신이 섞이면 열쇠만 — 섹션 몫은 따로 쓰지 않는다
+        ((6, 5), "B (Chapter 3)"),
+        ((5,), "Chapter 3"),
+    ],
+)
+def test_one_row_joins_the_group_keys_of_one_section(node_ids: tuple[int, ...], expected: str) -> None:
+    assert format_step_nos([WI_NODES[node_id] for node_id in node_ids], _parent) == expected

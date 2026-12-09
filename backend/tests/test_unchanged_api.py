@@ -159,6 +159,29 @@ def test_a_chapter_target_reads_the_whole_chapter(desk: Desk) -> None:
     assert (other["unchanged"]["state"], other["unchanged"]["matched"]) == ("changed", 0)
 
 
+def test_a_group_target_compares_only_the_lines_of_that_group(desk: Desk) -> None:
+    # G1: 묶음(줄 마디 A)으로 보낸 줄은 그 묶음의 줄과만 견준다 — 같은 단계의 설명 줄 · 다른 묶음의 줄은 To-be 쪽에 없다
+    second = desk.groups["7.4.1"]["lines"][1]["id"]
+
+    row = desk.send({"kind": "line", "id": second}, desk.same_nodes["ch1/1.1/A"])
+
+    assert row["unchanged"] == {"state": "same", "matched": 1, "total": 1, "override": None, "no_justification": False}
+    compare = desk.compare(row["id"]).json()
+    assert {line["node_label"] for line in compare["tobe"]} == {"A"}
+    assert FIRST not in {line["text"] for line in compare["tobe"]} and EXTRA_LINE not in {line["text"] for line in compare["tobe"]}
+
+
+def test_two_groups_of_one_section_are_one_excel_row(desk: Desk) -> None:
+    # G1 · Q07-3: 같은 섹션의 묶음 둘로 간 번호 묶음은 한 행 — Step No.는 열쇠를 이어 `A, B (Chapter 1, 1.1)`
+    desk.save({"op": "set", "sources": [desk.group("7.4.1")], "targets": [
+        {"kind": "node", "node_id": desk.same_nodes["ch1/1.1/A"]}, {"kind": "node", "node_id": desk.same_nodes["ch1/1.1/B"]},
+    ]})
+
+    preview = desk.client.get(f"/api/bundles/{desk.bundle_id}/export/preview", headers=OWNER).json()
+    rows = [row for row in next(sheet for sheet in preview["sheets"] if sheet["name"] == "Restructuring")["rows"] if row["cells"][2] == "7.4.1"]
+    assert [(row["cells"][4], row["cells"][6]) for row in rows] == [("WI-QA-0201", "A, B (Chapter 1, 1.1)")]
+
+
 def test_the_human_flips_the_judgement_and_back(desk: Desk) -> None:
     row = desk.send(desk.group("7.4.1"), desk.changed_nodes["ch1/1.1"])
 

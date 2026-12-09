@@ -248,6 +248,10 @@
   /* 칸 안 줄바꿈(Shift+Enter · 칸 안 여러 문단)을 원본처럼 꺾는다 - 줄 앞뒤 빈칸은 접는다(넘김 A1) */
   .asg-tline-text { flex: 1; min-width: 0; white-space: pre-line; }
   /* 합친 섹션의 제목 줄(1차 C4)의 꼬리표 - 글 앞 작은 꼬리표, 줄 높이를 늘리지 않게 */
+  /* To-be 묶음(G1) - 섹션 글 안의 묶음 줄(섹션 줄과 같은 Tree 줄, 글 덩이 안이라 바닥 줄 없이), 묶음 안 줄은 한 칸 들여, 섹션 줄의 흐린 "Groups: n" */
+  .asg-node-lines > .asg-group { margin-inline: -6px; border-bottom: 0; border-radius: var(--r-1); }
+  .asg-tline[data-in-group] { padding-left: var(--ind); }
+  .asg-groups { font-size: var(--fs-micro); line-height: 18px; color: var(--ink-3); white-space: nowrap; }
   .asg-merged-tag { height: 18px; margin-right: 6px; line-height: 16px; vertical-align: 1px; }
   /* 찾는 동안 사람이 연 섹션의 걸리지 않은 줄 - As-is .asg-line[data-search-miss]와 같은 톤(흐리게), 올리면 원래대로. 걸린 줄은 글이 칠해진다(.tree-mark) */
   .asg-tline[data-search-miss]:not(:hover, :focus-within) > .asg-tline-text { color: var(--ink-3); }
