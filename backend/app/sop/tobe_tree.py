@@ -41,6 +41,8 @@ WARNING_NO_SECTIONS = "no_sections"  # 조항이 하나도 없어 문서 전체�
 # 본문 글의 숫자가 마디를 열었을 수 있다 — 타자로 친 단계 번호의 앞 마디가 Chapter 번호와 다르거나, 제목다움만으로 열린 조항의
 # 앞 마디가 0이거나 윗조항이 없다. 마디는 그대로 두고(적힌 번호를 고치지 않는다) 사람이 보게 알리기만 한다
 WARNING_SUSPICIOUS_NUMBER = "suspicious_section_number"
+# 나무 짓기가 다는 경고 — 다시 읽기(tobe_reread)가 이것만 떼고 새 초안 것을 단다(변경 추적 · 출력 언어 경고는 그대로)
+TREE_WARNING_KINDS = frozenset({WARNING_DUPLICATE_PATH, WARNING_NO_SECTIONS, WARNING_SUSPICIOUS_NUMBER})
 MAX_WARNING_PATHS = 5  # 경고에 싣는 경로 수 — 나머지는 count로만
 TITLE_MAX_CHARS = 500  # tobe_nodes.title_ko · title_en 길이
 LABEL_MAX_CHARS = 60  # tobe_nodes.label 길이 — 사람이 적는 번호(구조 고침)도 이 안에서 받는다
@@ -277,6 +279,14 @@ def is_title_line(level: str, kind: str, text: str, title: str) -> bool:
     """마디의 그 언어 첫 줄이 제목을 낸 줄인가(원칙 1 — 제목은 섹션 행에 한 번만, 1차 T2) — heading 줄이고 read_line_title이 그 언어
     제목과 같다(새 섹션 시작이 머리 줄을 heading으로 바꾸고 그 글을 제목으로 옮긴다). 첫 줄인지는 부른 쪽이 본다."""
     return kind == KIND_HEADING and bool(title) and read_line_title(level, text) == title
+
+
+def pick_node_title(node: LabelNode, title_ko: str, title_en: str, output_lang: str) -> str:
+    """화면에 보일 마디 제목 — 출력 언어(없으면 다른 언어). 제 제목이 없는 부분(문서 정보 · 흐름도 · 제목 없는 부록)은 라벨이 곧
+    제목이라 ""(행에 한 번만, 원칙 1 · 1차 T2). /tobe 나무와 다시 읽기 미리 보기가 함께 쓴다."""
+    titles = {"ko": title_ko, "en": title_en}
+    title = titles[output_lang] or titles["en" if output_lang == "ko" else "ko"]
+    return "" if node.level == LEVEL_PART and title == format_node_label(node) else title
 
 
 def _format_label(level: str, parts: Sequence[int | str], fallback: str) -> str:

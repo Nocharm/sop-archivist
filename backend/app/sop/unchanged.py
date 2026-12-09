@@ -38,7 +38,6 @@ from app.sop.unchanged_rules import (
 )
 
 READY_STATUS = "ready"
-LEVEL_LINE = "line"  # 줄 마디(A · B) — 옛 업로드는 제목이 곧 그 줄 글이다(1차 T2 뒤로는 제목이 비어 이 건너뜀이 할 일이 없다)
 TOBE_SKIPPED_KINDS = ("figure", "caption")  # 그림 · 캡션 줄은 견주지 않는다(사용자 결정 U5)
 
 
@@ -177,12 +176,11 @@ class CompareInputs:
         lines: list[CompareLine] = []
         if node is not None:
             for item in list_subtree_nodes(node, lambda current: self._children.get(current.id, ())):
-                if item.level != LEVEL_LINE:
-                    lines += [
-                        make_compare_line(None, lang, title, node_id=item.id)
-                        for lang, title in zip(OUTPUT_LANGS, (item.title_ko, item.title_en), strict=True)
-                        if has_visible_char(title)
-                    ]
+                lines += [
+                    make_compare_line(None, lang, title, node_id=item.id)
+                    for lang, title in zip(OUTPUT_LANGS, (item.title_ko, item.title_en), strict=True)
+                    if has_visible_char(title)
+                ]
                 lines += self._node_lines.get(item.id, ())
         self._tobe_cache[node_id] = lines
         return lines

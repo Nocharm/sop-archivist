@@ -154,9 +154,10 @@ def test_tobe_node_lists_skip_merged_nodes() -> None:
     mapping ids can come back on undo — every read that lists nodes as sections must hide it, through one function (G15).
 
     How to fix: start the query with `app.sop.tobe_live.select_live_nodes(TobeNode.id, …)` instead of `select(TobeNode…)`.
-    Only the structure edit and its undo (app/sop/tobe_edit.py) read hidden nodes.
+    Only the structure edit and its undo (app/sop/tobe_edit.py) and the re-read (app/sop/tobe_reread.py — it rebuilds every
+    node of the document, hidden ones too, keeping their ids) read hidden nodes.
     """
-    allowed = frozenset({"app/sop/tobe_live.py", "app/sop/tobe_edit.py"})
+    allowed = frozenset({"app/sop/tobe_live.py", "app/sop/tobe_edit.py", "app/sop/tobe_reread.py"})
     found = _find(reads_tobe_nodes_directly, APP.rglob("*.py"), allowed)
     assert found == [], f"Read To-be nodes through tobe_live.select_live_nodes(...), not select(TobeNode…): {found}"
 

@@ -72,6 +72,8 @@ EVENT_SAVE = "mappings.save"
 EVENT_UNDO = "mappings.undo"
 # 문서 지우기 기록(documents.delete_document가 남긴다) — To-be 문서면 함께 지운 매핑의 As-is 대상을 `removed_sources`에 싣는다(D25)
 EVENT_DOCUMENT_DELETE = "document.delete"
+# To-be 다시 읽기 기록(tobe_reread) — 옮길 곳이 없어 지운 매핑의 As-is 대상을 문서 지우기와 같은 꼴(removed_sources)로 싣는다(1차 B4)
+EVENT_TOBE_REREAD = "document.tobe_reread"
 MAX_IN_PARAMS = 1000  # 한 IN 질의에 늘어놓는 id 수 — 지운 기록의 줄 id가 많아도 질의 매개변수 상한(sqlite · postgres) 아래로 나눠 묻는다
 LEVEL_LINE = "line"  # 1단계에서는 대상으로 받지 않는 마디 수준(2단계가 연다)
 MAX_OPS = 10  # 한 저장의 op 수 — 화면은 누른 한 번에 op 하나를 보낸다(대상 수와 곱해도 질의 매개변수 상한 아래)
@@ -441,11 +443,11 @@ def _build_group_out(view: _GroupView, removal: TargetRemoval | None = None) -> 
 
 
 async def _load_target_removals(session: AsyncSession, bundle_id: int) -> tuple[list[TargetRemoval], dict[SourceKey, int]]:
-    """그 묶음에서 To-be 문서를 지우며 매핑을 함께 지운 기록(오래된 것부터)과, 첫 지우기 뒤 매핑 쓰기(저장 · 되돌리기)가 대상마다 남긴
+    """그 묶음에서 To-be 문서를 지우거나 다시 읽으며(1차 B4) 매핑을 함께 지운 기록(오래된 것부터)과, 첫 지우기 뒤 매핑 쓰기(저장 · 되돌리기)가 대상마다 남긴
     마지막 기록 id — 묶음의 기록만 읽는다(bundle_id 색인). 지우기 기록이 없으면 매핑 쓰기 기록은 읽지 않는다."""
     events = await session.execute(
         select(BundleEvent.id, BundleEvent.at, BundleEvent.actor, BundleEvent.payload)
-        .where(BundleEvent.bundle_id == bundle_id, BundleEvent.kind == EVENT_DOCUMENT_DELETE)
+        .where(BundleEvent.bundle_id == bundle_id, BundleEvent.kind.in_((EVENT_DOCUMENT_DELETE, EVENT_TOBE_REREAD)))
         .order_by(BundleEvent.id)
     )
     removals = [

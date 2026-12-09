@@ -85,7 +85,7 @@ interface Member {
 | 404 | `member_not_found` | 빼려는 사람이 구성원이 아님 | — |
 
 - `POST /bundles`에 권한이 없으면 403이고 `detail`은 문자열 `missing permission: bundle.create`다(권한 의존성의 공통 꼴).
-- 쓰기 기록: 묶음 아래의 쓰기마다 `bundle_events` 한 줄이 남는다(`kind` — `bundle.create` · `bundle.update` · `member.add` · `member.role` · `member.remove` · `document.upload` · `document.update` · `document.delete` · `mappings.save` · `mappings.undo`, `payload`에는 ID와 대상만). 기록을 읽는 API는 없다 — 매핑 되돌리기(5절)가 `mappings.save` 줄을 재료로 쓴다.
+- 쓰기 기록: 묶음 아래의 쓰기마다 `bundle_events` 한 줄이 남는다(`kind` — `bundle.create` · `bundle.update` · `member.add` · `member.role` · `member.remove` · `document.upload` · `document.update` · `document.delete` · `document.tobe_reread` · `mappings.save` · `mappings.undo`, `payload`에는 ID와 대상만). 기록을 읽는 API는 없다 — 매핑 되돌리기(5절)가 `mappings.save` 줄을 재료로 쓴다.
 
 ## 2. 문서 — `/api/bundles/{id}/documents` · `/api/documents/{id}`
 
@@ -97,6 +97,7 @@ interface Member {
 | `POST /bundles/{id}/documents` | owner · editor | multipart `file`(파일 하나) · `side`(`"asis"` \| `"tobe"`) | 201 `{document: Document, bundle_revision}` |
 | `PATCH /documents/{id}` | owner · editor | `{revision, doc_no?, version?, title?, kind?, axis_plants?: id[], axis_instruments?: id[]}` (하나는 있어야 한다, 모르는 칸은 422). 공장 · 기기(N07)는 값 목록의 id이고 빈 목록은 "공통"(거르지 않음) — 없는 값 · 종류가 다른 값 · 꺼진 새 값은 422 `axis_value_unknown`, 저장하면 `axis.source`가 `human`이 되고 날값이 비워진다 | `{document, bundle_revision}` |
 | `POST /documents/{id}/side-answer` | owner · editor | `{revision, answer: "keep" \| "move"}` | `{document, bundle_revision}` — 옛 꼴 물음의 답(N5-R6, 아래). 읽은 To-be가 아니면 409 `document_not_tobe` |
+| `POST /documents/{id}/tobe-reread` | owner · editor | `{revision, apply: bool}` | `{changed, applied, bundle_revision, counts, rows, more_rows, document}` — 저장된 추출로 To-be 나무를 다시 짓는다(1차 B4, 아래 "다시 읽기"). 읽은 To-be가 아니면 409 `document_not_tobe`, 추출기 11 전 추출이면 409 `reread_old_extraction`(다시 올리기) |
 | `GET /documents/{id}/impact` | owner · editor | — | `{mappings: n}` — 지우면 함께 지워지는 매핑 수 |
 | `DELETE /documents/{id}?revision=N` | owner · editor | — | `{bundle_revision}` — 문서와 원본 · 추출 · 블록 · 표 · 그림 행 · To-be 마디와 줄, 그 문서를 가리키는 매핑까지(CASCADE). To-be 문서면 함께 지운 매핑의 As-is 대상이 기록에 남아 그 묶음에 Target removed(5절)가 보인다 |
 | `GET /documents/{id}/images/{md5}` | 구성원 | `If-None-Match` 선택 | 그림 바이트 그대로(`ETag: "<md5>"`, `Cache-Control: private, max-age=86400`, 304). 래스터(png · jpeg · gif · bmp · tiff · webp)는 그 형식, 그 밖(EMF · WMF · SVG …)은 `application/octet-stream` — 화면이 EMF · WMF를 바꿔 그린다 |
@@ -179,6 +180,12 @@ type DocumentWarning =
 | 404 | `image_not_found` | 그 문서에 없는 그림(MD5) | — |
 | 409 | `revision_conflict` | `PATCH` · `DELETE` · `side-answer`의 `revision`이 지금과 다름 | 묶음 절과 같다 |
 | 409 | `document_not_tobe` | 읽은 To-be가 아닌 문서에 옛 꼴 물음의 답을 보냄 | — |
+
+**다시 읽기(1차 B4)** — 읽기 규칙이 나아진 뒤 이미 올린 To-be 문서를 원본을 다시 올리지 않고 저장된 추출로 다시 읽는다. 같은 경로의 마디는 id를 지켜(매핑 · AI 제안 · 매핑 되돌리기 그대로) 고쳐 쓰고, 새 경로는 더하고, 사라지는 마디의 매핑은 그 마디 첫 줄(바로 아래 줄 가운데 차례가 가장 앞, 옛 줄 ↔ 새 줄은 `(block_seq, lang)`)이 새 나무에서 든 섹션으로 옮긴다 — 그 섹션에 같은 As-is 대상이 이미 있으면 합치고(옮기는 행을 지움), 줄이 없거나 섹션 밖이면 지운다(Target removed 재료). 그 문서의 줄은 새로 짓고 To-be 구조 고침은 모두 지운다(숨긴 마디도 되살아난다). 나무 경고(`duplicate_path` · `no_sections` · `suspicious_section_number`)만 새로 단다.
+
+- `apply: false`는 미리 보기 — 아무것도 쓰지 않는다. `apply: true`는 묶음 쓰기(revision 대조 → +1 → `bundle_events` `document.tobe_reread`). 새 나무가 지금과 같고 구조 고침이 없으면 `changed: false`이고 쓰지 않는다(revision 그대로). 쓴 뒤에만 `applied: true`와 `document`(문서 줄)가 온다.
+- `counts`: `{sections_before, sections_after, mappings_kept, mappings_moved, mappings_merged, mappings_removed, edits_removed}` — 섹션 수는 보이는 섹션 마디.
+- `rows`: 바뀌는 마디만, 새 나무 차례(사라지는 마디는 옛 나무에서 바로 앞의 남는 마디 뒤) — `{change: "added" | "removed" | "changed", before: {path, label, title, mappings, moved_out} | null, after: {path, label, title, mappings, moved_in} | null}`. `title`은 묶음 출력 언어(없으면 다른 언어), `before.mappings`는 지금 그 마디로 간 매핑 수, `after.mappings`는 다시 읽은 뒤의 수(옮겨 온 것 포함), `moved_in` · `moved_out`은 옮겨 오고 나가는 수. 앞 200행까지, 넘친 수는 `more_rows`.
 
 ### 2.1 공식 템플릿 — `/api/admin/templates`
 

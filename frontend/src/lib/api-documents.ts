@@ -1,4 +1,4 @@
-// 문서 API - 목록 · 업로드(파일 하나에 요청 하나) · 정보 고치기 · 옛 꼴 물음의 답 · 지우기 영향 · 지우기 · 원본 파일(docs/architecture/api-contract.md "문서").
+// 문서 API - 목록 · 업로드(파일 하나에 요청 하나) · 정보 고치기 · 옛 꼴 물음의 답 · To-be 다시 읽기 · 지우기 영향 · 지우기 · 원본 파일(docs/architecture/api-contract.md "문서").
 // 쓰기 응답은 묶음의 새 revision을 싣는다 - 화면은 bundle-store에 넣고 다음 쓰기에 싣는다. 업로드만 revision을 보내지 않는다.
 
 import { apiFetch, apiFetchBlobWithName } from "./api";
@@ -120,6 +120,65 @@ export type SideAnswer = "keep" | "move";
 
 export function answerSideQuestion(documentId: number, body: { revision: number; answer: SideAnswer }): Promise<DocumentWrite> {
   return apiFetch<DocumentWrite>(`/documents/${documentId}/side-answer`, { method: "POST", body: JSON.stringify(body) });
+}
+
+/** 다시 읽기 미리 보기의 마디 칸 - label은 서버가 꾸민 번호 글(format_node_label), title은 묶음 출력 언어(없으면 다른 언어) */
+export interface RereadNodeBefore {
+  path: string;
+  label: string;
+  title: string;
+  /** 지금 이 마디로 간 매핑 수 */
+  mappings: number;
+  /** 다른 섹션으로 옮겨 나가는 수 */
+  moved_out: number;
+}
+
+export interface RereadNodeAfter {
+  path: string;
+  label: string;
+  title: string;
+  /** 다시 읽은 뒤의 매핑 수(옮겨 온 것 포함) */
+  mappings: number;
+  /** 다른 마디에서 옮겨 오는 수 */
+  moved_in: number;
+}
+
+/** 바뀌는 마디 한 줄 - added는 before가, removed는 after가 null */
+export interface RereadRow {
+  change: "added" | "removed" | "changed";
+  before: RereadNodeBefore | null;
+  after: RereadNodeAfter | null;
+}
+
+/** 다시 읽기 숫자 - 섹션 수는 보이는 섹션 마디 */
+export interface RereadCounts {
+  sections_before: number;
+  sections_after: number;
+  mappings_kept: number;
+  mappings_moved: number;
+  mappings_merged: number;
+  mappings_removed: number;
+  edits_removed: number;
+}
+
+export interface RereadResult {
+  /** 새 나무가 지금과 같고 구조 고침이 없으면 false - 아무것도 쓰지 않는다 */
+  changed: boolean;
+  /** 썼다(apply: true이고 바뀐 것이 있었다) */
+  applied: boolean;
+  bundle_revision: number;
+  counts: RereadCounts;
+  /** 바뀌는 마디만, 새 나무 차례 - 앞 200행까지 */
+  rows: RereadRow[];
+  /** rows에 싣지 못하고 넘친 행 수 */
+  more_rows: number;
+  /** 쓴 뒤에만 - 문서 줄 */
+  document: SopDocument | null;
+}
+
+/** To-be 다시 읽기(1차 B4) - 저장된 추출로 섹션 나무를 다시 짓는다. apply: false는 미리 보기(쓰지 않는다), true는 묶음 쓰기 */
+export function rereadTobe(documentId: number, body: { revision: number; apply: boolean }, signal?: AbortSignal): Promise<RereadResult> {
+  return apiFetch<RereadResult>(`/documents/${documentId}/tobe-reread`, { method: "POST", body: JSON.stringify(body), signal });
 }
 
 /** 지우면 함께 지워지는 매핑 수 - 0이 아니면 화면이 먼저 묻는다 */

@@ -67,3 +67,34 @@ describe("DocumentRow original button", () => {
     expect(find("documents-row-7-open-assign")?.hasAttribute("disabled")).toBe(true);
   });
 });
+
+describe("DocumentRow re-read button", () => {
+  function showWithReread(document: SopDocument, onReread: () => void) {
+    return act(async () => {
+      root.render(
+        createElement(
+          LangProvider,
+          null,
+          createElement(DocumentRow, { document, assignHref: `/bundles/1/assign?doc=${document.id}`, canWrite: true, axisValues: null, canManageAxis: false, onSave: async () => true, onDelete: () => undefined, onOriginal: vi.fn(), onReread }),
+        ),
+      );
+    });
+  }
+
+  it("sits between Original and Delete on a read To-be document and calls the handler", async () => {
+    const onReread = vi.fn();
+    await showWithReread({ ...READY, side: "tobe", kind: "WI" }, onReread);
+
+    const button = find("documents-row-7-reread");
+    expect(button?.getAttribute("aria-label")).toBe("Re-read");
+    expect(button?.previousElementSibling?.getAttribute("data-testid")).toBe("documents-row-7-original");
+    expect(button?.nextElementSibling?.getAttribute("data-testid")).toBe("documents-row-7-delete");
+    await act(async () => button?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(onReread).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not on As-is rows", async () => {
+    await showWithReread(READY, vi.fn());
+    expect(find("documents-row-7-reread")).toBeNull();
+  });
+});

@@ -3,6 +3,7 @@
 // 보내기는 한 줄로 선다(앞에 고른 것이 다 간 뒤). 상한을 넘는 파일은 읽지도 보내지도 않는다. 쓰기는 묶음의 revision을 싣고, 다른 사람이
 // 먼저 고쳤으면(409) 다시 읽는다. 업로드는 revision을 검사하지 않으므로 응답 revision이 지금+1이 아니면 받지 않고 다시 읽는다.
 // 올린 To-be가 옛 꼴 점수면(서버의 ask_side) 그 문서에 한 번 "To-be가 맞나요?"를 묻는다(N5-R6, lib/side-question-model.ts).
+// To-be 줄의 Re-read는 다시 읽기 창을 연다(1차 B4) - 창이 미리 보기를 받고, 쓰면 그 줄과 revision만 넣는다.
 "use client";
 
 import { Files, Trash2 } from "lucide-react";
@@ -10,6 +11,7 @@ import { useRef, useState } from "react";
 
 import { DocumentRow } from "@/components/documents/document-row";
 import { OriginalModal } from "@/components/documents/original-modal";
+import { RereadModal } from "@/components/documents/reread-modal";
 import { SideQuestionModal } from "@/components/documents/side-question-modal";
 import { UploadDropBox } from "@/components/documents/upload-drop-box";
 import { UploadRow } from "@/components/documents/upload-row";
@@ -30,6 +32,7 @@ import {
   type SideAnswer,
   type DocumentUpdateInput,
   type DocumentWrite,
+  type RereadResult,
   type SopDocument,
 } from "@/lib/api-documents";
 import { listAxisValues } from "@/lib/api-axis";
@@ -65,6 +68,8 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
   const [isAnswering, setIsAnswering] = useState(false);
   // 원본 창을 연 문서의 id - 목록에서 사라지면(지움) 창도 닫힌다
   const [originalId, setOriginalId] = useState<number | null>(null);
+  // 다시 읽기 창을 연 To-be 문서의 id - 목록에서 사라지면 창도 닫힌다
+  const [rereadId, setRereadId] = useState<number | null>(null);
   // 보내기의 줄 - 새로 고른 파일은 앞의 보내기가 다 끝난 뒤에 간다(읽기는 고른 그 자리에서 이미 시작했다)
   const sendQueue = useRef<Promise<void>>(Promise.resolve());
   // bundle.admin이 구성원이 아닌 채 보면 읽기만
@@ -97,13 +102,12 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
     );
   }
 
-  /** 쓰기가 거절됐다 - 알리고, 다른 사람이 먼저 고쳤으면(409) 묶음과 목록을 다시 읽는다 */
-  function handleWriteError(error: unknown) {
+  /** 쓰기가 거절됐다 - 알리고, 다른 사람이 먼저 고쳤으면(409) 묶음과 목록을 다시 읽는다. 묶음을 다 읽으면 풀린다(다시 읽기 창이 기다린다) */
+  function handleWriteError(error: unknown): Promise<void> {
     showToast(humanizeApiError(error, t), "error");
-    if (error instanceof ApiError && error.status === 409) {
-      void loadBundle(bundleId);
-      docs.reload();
-    }
+    if (!(error instanceof ApiError && error.status === 409)) return Promise.resolve();
+    docs.reload();
+    return loadBundle(bundleId);
   }
 
   async function saveDocument(document: SopDocument, change: Omit<DocumentUpdateInput, "revision">): Promise<boolean> {
@@ -169,6 +173,15 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
     }
   }
 
+  /** 다시 읽기를 썼다 - 그 줄과 revision만 넣는다. 그 사이 바뀐 것이 없어 쓰지 않았거나 줄이 오지 않았으면 목록을 다시 읽는다 */
+  function finishReread(result: RereadResult) {
+    setBundleRevision(bundleId, result.bundle_revision);
+    if (result.applied && result.document) docs.putDocument(result.document);
+    else docs.reload();
+    setRereadId(null);
+    if (result.applied) showToast(t("documents.reread.done"));
+  }
+
   /** 문단 Excel(As-is 줄마다 한 줄)을 받는다 - 고쳐서 되받는 것은 배정 화면에서 한다 */
   function handleParagraphExcel(document: SopDocument) {
     downloadParagraphExcel(bundleId, document.id, "paragraphs.xlsx")
@@ -184,6 +197,7 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
   // 올리는 줄이 다 빈 뒤에 묻는다 - 뒤 파일의 업로드가 revision을 올리는 동안 답하면 409가 난다
   const asking = pickSideQuestion(sideQuestions, documents, isUploading(uploads));
   const originalOf = originalId === null ? undefined : documents.find((document) => document.id === originalId && document.status === "ready");
+  const rereadOf = rereadId === null ? undefined : documents.find((document) => document.id === rereadId && document.status === "ready" && document.side === "tobe");
 
   return (
     <div className="grid gap-3 px-[var(--pad)] py-4" data-testid="documents-board">
@@ -231,6 +245,7 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
                     // 원문 글이 든 파일이라 구성원에게만 연다(서버도 구성원이 아니면 404)
                     onParagraphExcel={canWrite ? () => handleParagraphExcel(document) : undefined}
                     onOriginal={canWrite ? () => setOriginalId(document.id) : undefined}
+                    onReread={canWrite ? () => setRereadId(document.id) : undefined}
                   />
                 ))}
                 {sideUploads.map((item) => (
@@ -243,6 +258,16 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
       </div>
       {asking && <SideQuestionModal key={asking.id} document={asking} busy={isAnswering} onAnswer={(answer) => void answerSide(asking, answer)} />}
       {originalOf && <OriginalModal document={originalOf} onClose={() => setOriginalId(null)} />}
+      {rereadOf && (
+        <RereadModal
+          key={rereadOf.id}
+          document={rereadOf}
+          readRevision={() => readBundleRevision(bundleId)}
+          onDone={finishReread}
+          onError={handleWriteError}
+          onClose={() => setRereadId(null)}
+        />
+      )}
       {pendingDelete && (
         <ConfirmModal
           title={t("documents.deleteTitle")}

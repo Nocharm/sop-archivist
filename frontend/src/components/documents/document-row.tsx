@@ -1,10 +1,10 @@
-// 문서 줄 하나 - 상태 칩 · 번호 · 판 · 종류(To-be만) · 줄 끝 단추(Assign에서 열기 · 원본 보기 · 문단 Excel · 지우기), 제목, 파일 이름과 경고 칩 · 템플릿 점수(N05, To-be만) · 공장/기기 칸(N07).
+// 문서 줄 하나 - 상태 칩 · 번호 · 판 · 종류(To-be만) · 줄 끝 단추(Assign에서 열기 · 원본 보기 · 문단 Excel · 다시 읽기(To-be) · 지우기), 제목, 파일 이름과 경고 칩 · 템플릿 점수(N05, To-be만) · 공장/기기 칸(N07).
 // 칸은 떠나거나 Enter를 누르면 저장한다(CommitInput). 고치지 않는 칸인 파일 이름은 그 문서를 연 Assign으로 가는 링크다.
 // 받지 않았거나 실패한 파일은 까닭과 지우기만 보인다(Assign에서 열기는 꺼진 채).
 // 틀(D27): 문서(.doc-main) | Plant | Instrument(.doc-axis, 열 폭 고정) | 줄 끝 단추(.doc-acts) - 좁은 칸에서는 Plant · Instrument가 아래 줄이다(components.css).
 "use client";
 
-import { FileSpreadsheet, FileText, ListTree, Trash2, TriangleAlert } from "lucide-react";
+import { FileSpreadsheet, FileText, ListTree, RotateCw, Trash2, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 
 import { Select } from "@/components/ui/select";
@@ -40,9 +40,11 @@ interface DocumentRowProps {
   onParagraphExcel?: () => void;
   /** 원본 보기(올린 파일을 종이 모양으로) - 읽은 문서에만, 구성원에게만(원문 파일이라 서버도 구성원이 아니면 404) */
   onOriginal?: () => void;
+  /** 다시 읽기(1차 B4) - 읽은 To-be 문서에만, 고칠 수 있는 구성원에게만 */
+  onReread?: () => void;
 }
 
-export function DocumentRow({ document, assignHref, canWrite, axisValues, canManageAxis, onSave, onDelete, onParagraphExcel, onOriginal }: DocumentRowProps) {
+export function DocumentRow({ document, assignHref, canWrite, axisValues, canManageAxis, onSave, onDelete, onParagraphExcel, onOriginal, onReread }: DocumentRowProps) {
   const { t } = useI18n();
   const id = document.id;
   const isReady = document.status === "ready";
@@ -138,6 +140,9 @@ export function DocumentRow({ document, assignHref, canWrite, axisValues, canMan
         {isReady && onOriginal && <MorphButton icon={FileText} label={t("original.open")} testId={`documents-row-${id}-original`} onClick={onOriginal} />}
         {isReady && document.side === "asis" && onParagraphExcel && (
           <MorphButton icon={FileSpreadsheet} label={t("documents.paragraphExcel")} testId={`documents-row-${id}-paragraph-excel`} onClick={onParagraphExcel} />
+        )}
+        {isReady && document.side === "tobe" && canWrite && onReread && (
+          <MorphButton icon={RotateCw} label={t("documents.reread")} testId={`documents-row-${id}-reread`} onClick={onReread} />
         )}
         {canWrite && <MorphButton icon={Trash2} label={t("documents.delete")} tone="danger" testId={`documents-row-${id}-delete`} onClick={onDelete} />}
       </div>

@@ -20,7 +20,7 @@ from datetime import timedelta
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
@@ -185,7 +185,7 @@ def clear_index_cache() -> None:
 
 async def _read_tobe_hash(session: AsyncSession, bundle_id: int) -> tuple[str, list[int]]:
     """묶음의 읽은 To-be 문서 id(올린 차례)와 그 문서들 · 추출 id 목록, 그 문서들의 구조 고침 id 목록 전부의 해시 — 문서가 더해지거나
-    지워지거나, 구조를 고치거나 되돌리면 바뀐다. 고침은 마지막 id가 아니라 목록 전부를 본다 — 되돌리기는 문서마다라 묶음의 마지막이
+    지워지거나, 구조를 고치거나 되돌리거나, 다시 읽으면 바뀐다. 고침은 마지막 id가 아니라 목록 전부를 본다 — 되돌리기는 문서마다라 묶음의 마지막이
     아닌 고침(다른 문서의 고침이 뒤에 있다)도 지워지고, 그때 마지막 id는 그대로다(고침 id는 다시 쓰지 않는다 — sqlite_autoincrement)."""
     is_bundle_tobe = (Document.bundle_id == bundle_id) & (Document.side == TOBE_SIDE) & (Document.status == READY_STATUS)
     pairs = (await session.execute(
@@ -197,7 +197,14 @@ async def _read_tobe_hash(session: AsyncSession, bundle_id: int) -> tuple[str, l
     edit_ids = list(await session.scalars(
         select(TobeEdit.id).join(Document, Document.id == TobeEdit.document_id).where(is_bundle_tobe).order_by(TobeEdit.id)
     ))
-    digest = hashlib.sha256(repr([*(tuple(pair) for pair in pairs), ("edits", edit_ids)]).encode()).hexdigest()
+    # 줄 id 최댓값 — 줄을 넣는 쓰기는 업로드와 다시 읽기(1차 B4)뿐이라, 고침이 없던 문서를 다시 읽어도 해시가 바뀐다
+    max_line_id = await session.scalar(
+        select(func.max(TobeLine.id)).join(TobeNode, TobeNode.id == TobeLine.node_id)
+        .join(Document, Document.id == TobeNode.document_id).where(is_bundle_tobe)
+    )
+    digest = hashlib.sha256(
+        repr([*(tuple(pair) for pair in pairs), ("edits", edit_ids), ("lines", max_line_id)]).encode()
+    ).hexdigest()
     return digest, list(dict.fromkeys(pair[0] for pair in pairs))
 
 

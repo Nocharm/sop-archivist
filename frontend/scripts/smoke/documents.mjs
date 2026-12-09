@@ -1,5 +1,6 @@
 // Smoke steps for the Documents step: upload to both columns, Ready rows, editing the info, refusing a PDF, deleting, opening a document in Assign,
-// opening the original file of a row as pages in a window, deleting a To-be document that a group went to (Target removed in Assign).
+// opening the original file of a row as pages in a window, deleting a To-be document that a group went to (Target removed in Assign),
+// re-reading a To-be document from its stored extraction (scope 1 B4).
 // Run through ../pw-smoke-sop.mjs (ONLY="documents:"). The seeded bundles are read only; the upload step makes its own bundle and deletes it.
 // The .docx files are the seed's demo documents (backend scripts/demo_docs.py), written to a temp folder with the backend python.
 
@@ -318,6 +319,57 @@ export async function run() {
       await page.reload();
       await wait(page, `documents-row-${old.id}-template`);
       check("no dialog after a reload", (await page.locator('[data-testid="documents-side-question"]').count()) === 0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      if (bundleId !== null) {
+        const bundle = await (await callApi(page, "GET", `/bundles/${bundleId}`)).json();
+        const deleted = await callApi(page, "DELETE", `/bundles/${bundleId}?revision=${bundle.revision}`);
+        check("the smoke bundle is deleted again", deleted.status() === 204, String(deleted.status()));
+      }
+    }
+  });
+  await runStep("documents: Re-read rebuilds a To-be tree from the stored extraction and drops structure edits", {}, async ({ page, takeShot }) => {
+    let bundleId = null;
+    const dir = writeSmokeFiles();
+    try {
+      const created = await callApi(page, "POST", "/bundles", { data: { title: "SYNTHETIC smoke re-read", output_lang: "ko" } });
+      bundleId = (await created.json()).id;
+      await page.goto(`${BASE}/bundles/${bundleId}`);
+      await wait(page, "documents-empty");
+      await page.locator('[data-testid="documents-file-tobe"]').setInputFiles([join(dir, TOBE_FILE)]);
+      await page.waitForFunction(() => document.querySelectorAll('[data-testid^="documents-upload-"][data-state]').length === 0, null, { timeout: UPLOAD_T });
+      const [wi] = await listDocuments(page, bundleId);
+      check("the WI is Ready", wi?.status === "ready", JSON.stringify(wi?.status));
+
+      // 막 올린 문서는 지금 규칙으로 지었다 - 바뀌는 것이 없다
+      await page.locator(`[data-testid="documents-row-${wi.id}-reread"]`).click();
+      await wait(page, "documents-reread-nochange");
+      check("a fresh upload has nothing to re-read and no Re-read button", (await page.locator('[data-testid="documents-reread-apply"]').count()) === 0);
+      await page.locator('[data-testid="documents-reread-dismiss"]').click();
+      await page.locator('[data-testid="documents-reread"]').waitFor({ state: "detached", timeout: T });
+
+      // 구조 고침 하나(제목 고치기)를 API로 - 다시 읽기는 이것을 지우고 문서의 제목으로 되돌린다
+      const tree = await (await callApi(page, "GET", `/bundles/${bundleId}/tobe`)).json();
+      const section = tree.documents[0].nodes.find((node) => node.is_section && node.level !== "part" && node.title);
+      const bundle = await (await callApi(page, "GET", `/bundles/${bundleId}`)).json();
+      const edited = await callApi(page, "POST", `/bundles/${bundleId}/tobe/edits`, {
+        data: { revision: bundle.revision, document_id: wi.id, base_edit_id: null, op: "relabel", node_id: section.id, title_ko: "SYNTHETIC 고친 제목" },
+      });
+      check("the structure edit is saved", edited.ok(), String(edited.status()));
+      await page.reload();
+      await page.locator(`[data-testid="documents-row-${wi.id}-reread"]`).click();
+      await wait(page, "documents-reread-picture");
+      check("the picture shows the edited section as changed", (await page.locator('[data-testid="documents-reread-row-0"]').getAttribute("data-change")) === "changed" && (await getText(page, "documents-reread-row-0-before")).includes("SYNTHETIC 고친 제목"));
+      check("the counts show one structure edit removed and no mapping lost", (await getText(page, "documents-reread-count-edits")) === "1" && (await getText(page, "documents-reread-count-removed")) === "0");
+      await takeShot("documents-reread.png");
+
+      const applied = page.waitForResponse((response) => response.url().endsWith(`/api/documents/${wi.id}/tobe-reread`) && response.request().method() === "POST" && response.request().postDataJSON()?.apply === true);
+      await page.locator('[data-testid="documents-reread-apply"]').click();
+      check("Re-read is saved", (await applied).ok());
+      await page.locator('[data-testid="documents-reread"]').waitFor({ state: "detached", timeout: T });
+      const after = await (await callApi(page, "GET", `/bundles/${bundleId}/tobe`)).json();
+      const back = after.documents[0].nodes.find((node) => node.id === section.id);
+      check("the section keeps its id, gets the document's title back and the edit is gone", back?.title === section.title && after.documents[0].last_edit === null, JSON.stringify([back?.title, after.documents[0].last_edit]));
     } finally {
       rmSync(dir, { recursive: true, force: true });
       if (bundleId !== null) {

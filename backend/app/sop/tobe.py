@@ -43,12 +43,12 @@ from app.sop.tobe_tree import (
     KIND_FIGURE,
     KIND_HEADING,
     LEVEL_LINE,
-    LEVEL_PART,
     TreeDraft,
     build_section_text,
     format_node_label,
     is_title_line,
     list_section_nodes,
+    pick_node_title,
 )
 
 logger = logging.getLogger(__name__)
@@ -367,9 +367,7 @@ def _build_node_out(
     other = _OTHER_LANG[output_lang]
     shown = stats[output_lang] if stats[output_lang].count else stats[other]
     label = format_node_label(node)
-    title = titles[output_lang] or titles[other]
-    if node.level == LEVEL_PART and title == label:
-        title = ""  # 제 제목이 없는 부분(문서 정보 · 흐름도 · 제목 없는 부록)은 라벨이 곧 제목 — 행에 한 번만(원칙 1, 1차 T2)
+    title = pick_node_title(node, node.title_ko, node.title_en, output_lang)
     return TobeNodeOut(
         id=node.id, parent_id=node.parent_id, path=node.path, level=node.level, label=label,
         title=title, title_fallback=bool(title) and not titles[output_lang] and bool(titles[other]),

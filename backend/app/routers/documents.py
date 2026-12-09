@@ -30,6 +30,7 @@ from app.sop.ingest import get_max_file_bytes, ingest_upload
 from app.sop.membership import BundleContext, require_bundle_role
 from app.sop.schemas import NO_NUL
 from app.sop.side_question import answer_side_question
+from app.sop.tobe_reread import RereadResult, reread_tobe
 
 router = APIRouter(prefix="/api", tags=["documents"])
 
@@ -145,6 +146,33 @@ async def post_side_answer(
     await answer_side_question(session, ctx, revision=body.revision, answer=body.answer, actor=ctx.login_id)
     await session.commit()
     return DocumentWriteOut(document=await load_document_out(session, ctx.document), bundle_revision=ctx.bundle.revision)
+
+
+class RereadIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    revision: Revision
+    apply: bool  # false = 미리 보기(아무것도 쓰지 않는다), true = 쓴다
+
+
+class RereadOut(RereadResult):
+    bundle_revision: int
+    document: DocumentOut | None  # 쓴 뒤에만 — 화면이 그 문서 줄을 갈아 끼운다
+
+
+@router.post("/documents/{document_id}/tobe-reread", response_model=RereadOut)
+async def post_tobe_reread(
+    body: RereadIn,
+    ctx: DocumentContext = Depends(_require_writer),
+    session: AsyncSession = Depends(get_session),
+) -> RereadOut:
+    """저장된 추출로 To-be 나무를 다시 짓는다(1차 B4) — 미리 보기 또는 쓰기."""
+    result = await reread_tobe(session, ctx, revision=body.revision, apply=body.apply, actor=ctx.login_id)
+    document = None
+    if result.applied:
+        await session.commit()
+        document = await load_document_out(session, ctx.document)
+    return RereadOut(**result.model_dump(), bundle_revision=ctx.bundle.revision, document=document)
 
 
 @router.get("/documents/{document_id}/impact", response_model=ImpactOut)
