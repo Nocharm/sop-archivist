@@ -101,7 +101,7 @@ export interface TobeEditMark {
   id: number;
   actor: string;
   at: string;
-  op: "move_lines" | "promote" | "demote" | "relabel" | "start_group" | "drop_group";
+  op: "move_lines" | "promote" | "demote" | "relabel" | "start_group" | "drop_group" | "lang";
 }
 
 /** 섹션을 합칠 곳(서버 tobe_structure.map_merge_targets) - kind로 메뉴 글을 고른다 */
@@ -166,6 +166,8 @@ export interface TobeLine {
   place?: { kind: "figure" | "table"; xml_path: string } | null;
   /** 숨은 줄 - 기본 보기에서 빠지는 줄(출력 언어 줄이 있는 마디의 다른 언어 줄). 판정은 서버 load_node_lines 한 곳, 화면은 숨은 줄 보기를 켤 때만 그린다 */
   hidden?: boolean;
+  /** 이 줄을 숨길 수 있나(Hide line, C2 - 서버 tobe_structure.can_hide_lines, lang 고침 검사와 같은 함수). 그 줄이 바로 든 마디(섹션 · 섹션 안 묶음)의 마지막 출력 언어 줄 · 다른 언어로 대신 보인 줄은 false */
+  can_hide?: boolean;
   /** 저장된 줄은 늘 null - 합친 제목 줄(TobeMergedTitleLine)만 값이 있다 */
   merged_from?: null;
 }

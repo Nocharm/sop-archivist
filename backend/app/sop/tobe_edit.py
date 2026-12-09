@@ -1,5 +1,6 @@
 """To-be 구조 고침(2026-12-06 명세 §4) — 경계 옮기기(move_lines) · 새 섹션 시작(promote) · 섹션 합치기(demote — 앞 섹션 또는 윗섹션) · 번호 제목
-고치기(relabel) · 섹션 안 묶음 시작(start_group) · 묶음 닫기(drop_group, G2)와 그 되돌리기. 커밋(확인이 필요해 쓰지 않았으면 롤백)은 라우터가 한다.
+고치기(relabel) · 섹션 안 묶음 시작(start_group) · 묶음 닫기(drop_group, G2) · 줄 숨기기 · 보이기(lang, C2 — As-is와 같은 Hide line · Show line)와
+그 되돌리기. 커밋(확인이 필요해 쓰지 않았으면 롤백)은 라우터가 한다.
 
 - 불변식: 문서 안 줄 차례(tobe_lines.order_index)는 바뀌지 않는다 — 고침은 줄의 마디(node_id), 마디의 부모 · 나무 차례 · 라벨 · 제목 ·
   숨김만 바꾼다. 그래서 경계 옮기기는 경계에 닿은 연속 줄만, 새 섹션은 그 줄부터 섹션 끝까지, 합치기는 바로 앞 형제 섹션, 앞 형제가 없는 첫 자식이면 윗섹션으로만 간다.
@@ -44,9 +45,11 @@ from app.sop.mappings import (
 from app.sop.membership import lock_bundle
 from app.sop.models import Bundle, Document, Mapping, TobeEdit, TobeLine, TobeNode
 from app.sop.schemas import NO_NUL
-from app.sop.tobe import list_bundle_tobe
+from app.sop.tobe import list_bundle_tobe, load_title_line_ids
 from app.sop.tobe_structure import (
     NEW_PATH_SEGMENT,
+    can_hide_lines,
+    count_node_lines,
     is_group_key_taken,
     is_new_path_too_deep,
     leaves_section_empty,
@@ -76,7 +79,7 @@ DbId = Annotated[int, Field(ge=1, le=2_147_483_647)]
 Revision = Annotated[int, Field(ge=1)]
 LabelText = Annotated[str, StringConstraints(max_length=LABEL_MAX_CHARS), NO_NUL]
 TitleText = Annotated[str, StringConstraints(max_length=TITLE_MAX_CHARS), NO_NUL]
-TobeEditOp = Literal["move_lines", "promote", "demote", "relabel", "start_group", "drop_group"]
+TobeEditOp = Literal["move_lines", "promote", "demote", "relabel", "start_group", "drop_group", "lang"]
 # 사람이 적는 묶음 열쇠 — 마디 라벨 칸 길이(LABEL_MAX_CHARS). 손질(빈 글자 접기 · 비면 group_key_empty)은 As-is와 같은 clean_group_key
 GroupKeyText = Annotated[str, StringConstraints(max_length=LABEL_MAX_CHARS), NO_NUL]
 
@@ -92,7 +95,8 @@ class TobeEditIn(_StrictModel):
     """구조 고침 하나. move_lines는 line_ids(경계에 닿은 연속 줄 — 언어마다) + direction, promote는 line_ids(새 섹션 머리가 될 줄 —
     언어마다 하나, 첫 줄의 언어가 아랫마디를 가른다) + label(없으면 첫 줄 머리 번호를 읽는다), demote는 node_id(합쳐질 섹션 — 합칠 곳은 서버가 정한다),
     relabel은 node_id + label · title_ko · title_en 가운데 하나 이상, start_group은 line_ids(묶음 출력 언어 줄 하나) + key, drop_group은
-    node_id(닫을 묶음 — 줄이 갈 곳은 서버가 정한다)."""
+    node_id(닫을 묶음 — 줄이 갈 곳은 서버가 정한다), lang은 line_ids(고른 줄 그대로 — 범위가 아니다) + value(보이기는 출력 언어, 숨기기는
+    다른 언어 — As-is 손질의 lang과 같은 꼴)."""
 
     revision: Revision
     document_id: DbId
@@ -105,6 +109,7 @@ class TobeEditIn(_StrictModel):
     title_ko: TitleText | None = None
     title_en: TitleText | None = None
     key: GroupKeyText | None = None  # start_group의 묶음 열쇠 — Excel Step No. 앞 글자(`4 (Appendix 4)`)
+    value: Literal["ko", "en"] | None = None  # lang의 바꿀 언어(OUTPUT_LANGS)
     confirm: bool = False  # 매핑이 옮겨지는 고침을 확인하고 보낸다
 
     @model_validator(mode="after")
@@ -115,6 +120,8 @@ class TobeEditIn(_StrictModel):
             raise ValueError("promote takes one line id per language (one or two)")
         if self.op == "start_group" and (len(self.line_ids) != 1 or self.key is None):
             raise ValueError("start_group takes one line id and key")
+        if self.op == "lang" and (not self.line_ids or self.value is None):
+            raise ValueError("lang takes line_ids and value")
         if self.op in ("demote", "relabel", "drop_group") and self.node_id is None:
             raise ValueError(f"{self.op} takes node_id")
         if self.op == "relabel" and self.label is None and self.title_ko is None and self.title_en is None:
@@ -538,6 +545,38 @@ async def _apply_drop_group(state: _State, body: TobeEditIn) -> None:
     state.touched.update({into_id, *targets.values()})
 
 
+# --- 줄 숨기기 · 보이기 ---
+
+
+async def _apply_lang(state: _State, body: TobeEditIn) -> None:
+    """고른 줄의 언어를 value로 — 보이기는 출력 언어로, 숨기기는 다른 언어로(원칙 4: 언어는 숨김/보임만, As-is 손질 lang과 같은 뜻). 줄
+    차례 · 마디 · 매핑 · 제목은 그대로다. 줄은 보이는 마디에 있어야 하고(아니면 404 tobe_line_not_found), 숨기면 그 줄이 바로 든 마디(섹션 ·
+    섹션 안 묶음 — 매핑 대상)에 출력 언어 줄이 하나도 남지 않으면 422 tobe_line_hide_last(tobe_structure.can_hide_lines — /lines의 can_hide와
+    같은 함수, 고른 제목 줄도 숨길 줄로 센다). 바뀔 줄이 없으면 changed false."""
+    picked = _pick_lines(state, body.line_ids)
+    live = state.live_nodes()
+    retired = [line.id for line in picked if line.node_id not in live]
+    if retired:
+        raise_rule(404, "tobe_line_not_found", line_ids=retired[:10])
+    value = str(body.value)
+    changing = [line for line in picked if line.lang != value]
+    if not changing:
+        state.changed = False
+        return
+    if value != state.bundle.output_lang:
+        titles = await load_title_line_ids(state.session, [state.document.id])
+        shown = [line for line in state.lines.values() if line.node_id in live and line.id not in titles]
+        counts = count_node_lines(shown, state.bundle.output_lang)
+        if not can_hide_lines(counts, changing, state.bundle.output_lang):
+            raise_rule(422, "tobe_line_hide_last", line_ids=[line.id for line in changing][:10])
+    state.payload.update({"value": value, "lines": [{"id": line.id, "lang": line.lang} for line in changing]})
+    for line in changing:
+        line.lang = value
+    # 고침 표시는 그 섹션 행에(섹션이 없으면 그 마디), 예시 새로 고침은 줄이 든 마디(묶음으로 보낸 매핑)와 그 섹션에
+    sections = map_node_sections(live)
+    state.touched.update({sections.get(line.node_id) or line.node_id for line in changing} | {line.node_id for line in changing})
+
+
 # --- 번호 · 제목 고치기 ---
 
 
@@ -650,6 +689,8 @@ async def apply_edit(session: AsyncSession, bundle: Bundle, body: TobeEditIn, *,
         await _apply_start_group(state, body)
     elif body.op == "drop_group":
         await _apply_drop_group(state, body)
+    elif body.op == "lang":
+        await _apply_lang(state, body)
     else:
         _apply_relabel(state, body)
     return await finish_edit(state, body.op, confirm=body.confirm)
@@ -717,6 +758,11 @@ async def undo_edit(session: AsyncSession, bundle: Bundle, body: TobeUndoIn, *, 
     payload = edit.payload
     if edit.op == "move_lines":
         _restore_places(state, payload)
+    elif edit.op == "lang":  # 매핑을 건드리지 않았으니 줄 언어만 앞 값으로
+        for item in payload.get("lines", ()):
+            line = state.lines.get(item["id"])
+            if line is not None:
+                line.lang = item["lang"]
     elif edit.op == "relabel":
         node = state.nodes[payload["node_id"]]
         before = payload["before"]

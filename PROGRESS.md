@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.0.69(2026-12-06 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-10 — To-be 줄 숨기기 · 보이기(v2.3.25, 1차 C2)
+
+- 사용자 답(12-10, "두 조작성 통일이 중요"): 넘김 MD C §4의 섹션 항목 · `lang_fix` · KO/EN 말을 빼고 As-is(LG)와 같은 Hide line / Show line만 — 공용 부품 `line-visibility-item.tsx`, 속은 op `lang`(리비전 0015, CHECK만 다시). 판정은 `tobe_structure.can_hide_lines` 한 곳(`/lines` `can_hide`와 서버 거절 `tobe_line_hide_last`). 구현은 하위 에이전트(opus).
+- 브랜치 끝 검토로 고침: 마지막 줄을 섹션 단위로 세어 묶음(G1 대상)이 비던 것(줄이 바로 든 마디에서 셈), 숨은 줄 ⋯에 구조 항목이 보이던 것(Show line만), 제목 줄이 검사를 건너뛰던 것. 확인: pytest 2145 · ruff, vitest 1325 · lint · tsc · build, 스모크 assign · export 초록. 범위 밖: As-is 마지막 줄 숨기기는 서버가 거절하지 않음(화면만).
+
 ## 2026-12-10 — 줄 앞 번호로 To-be 묶음을 저절로 엶(v2.3.24, 1차 G3)
 
 - 넘김 MD G §6, 사용자 답(12-10): `1.` · `1.1.` · `1.1` · `①`~`⑳`만 시작(판정은 `tobe_tree.read_line_front_number` 한 곳, `/lines` `front_key`로 G2 창을 미리 채움). `1.1A` 꼴은 실제 문서에 없어 뺐고(글자 칸 A는 이미 `A (Chapter 1, 1.1)`), `2.5 mL` 같은 소수 시작은 단위 규칙 없이 사람이 닫는다. 구현은 하위 에이전트(opus).

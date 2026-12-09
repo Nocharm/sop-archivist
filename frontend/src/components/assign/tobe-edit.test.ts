@@ -551,5 +551,50 @@ describe("To-be groups started by hand (G2)", () => {
     await flush();
 
     expect(editCalls()).toEqual([{ document_id: 50, op: "drop_group", node_id: 9, revision: 5, base_edit_id: 11 }]);
+  });});
+
+describe("To-be Hide line and Show line (C2)", () => {
+  it("Hide line and Show line are the As-is items: after a separator, on from the server's can_hide, Show line on a hidden line (C2)", async () => {
+    // 묶음 출력 언어 en - 숨기기는 ko로, 보이기는 en으로(As-is와 같은 op lang)
+    const lines: TobeLine[] = [
+      { ...tline(302, null), can_hide: true },
+      { ...tline(303, "last"), can_hide: false },
+      { ...tline(304, null), lang: "ko", hidden: true, text: "SYNTHETIC 숨은 줄" },
+    ];
+    api.getTobeNodeLines.mockResolvedValue({ node_id: 3, lines });
+    const hidden: TobeDocument = { ...DOC, last_edit: mark(11, "lang"), nodes: [DOC.nodes[0], node(3, "2", { demote_into: { node_id: 2, kind: "previous" }, edited: mark(11, "lang") }), DOC.nodes[2]] };
+    editApi.postTobeEdit.mockResolvedValue(applied(6, hidden));
+    await mount();
+
+    await openLineMenu(303);
+    expect(find("assign-tobe-edit-show")).toBeNull();
+    expect(find("assign-tobe-edit-hide")?.textContent).toBe("Hide line");
+    expect(find("assign-tobe-edit-hide")?.previousElementSibling?.getAttribute("role")).toBe("separator");
+    expect(isOff("assign-tobe-edit-hide")).toBe(true);
+    expect(find("assign-tobe-edit-hide")?.dataset.tip).toBe("The last line in the bundle language in this section or group — hiding it would show the other language instead");
+    await click("assign-tobe-edit-hide"); // 꺼진 항목은 아무것도 보내지 않는다
+    expect(editApi.postTobeEdit).not.toHaveBeenCalled();
+    await press("Escape", "Escape");
+
+    await openLineMenu(302);
+    expect(isOff("assign-tobe-edit-hide")).toBe(false);
+    api.getBundleMappings.mockResolvedValue(mappings(6));
+    await click("assign-tobe-edit-hide");
+    await flush();
+    expect(editCalls()).toEqual([{ document_id: 50, op: "lang", line_ids: [302], value: "ko", revision: 5, base_edit_id: null }]);
+    expect(find("assign-node-3-edited")?.dataset.tip).toBe("Structure fixed: line hidden or shown · qa.member · 12-06 10:30");
+
+    expect(find("assign-tobe-line-304")).toBeNull(); // 숨은 줄은 숨은 줄 보기에서만
+    await click("assign-hidden");
+    await flush();
+    await openLineMenu(304);
+    expect(find("assign-tobe-edit-hide")).toBeNull();
+    expect(find("assign-tobe-edit-show")?.textContent).toBe("Show line");
+    // 숨은 줄은 Show line만 - 구조 고침 항목 · 구분선이 없다
+    for (const item of ["promote", "start-group", "not-start", "move-prev", "move-next"]) expect(find(`assign-tobe-edit-${item}`), item).toBeNull();
+    expect(find("assign-tobe-menu-line-304")?.querySelector('[role="separator"]')).toBeNull();
+    await click("assign-tobe-edit-show");
+    await flush();
+    expect(editCalls()[1]).toEqual({ document_id: 50, op: "lang", line_ids: [304], value: "en", revision: 6, base_edit_id: 11 });
   });
 });

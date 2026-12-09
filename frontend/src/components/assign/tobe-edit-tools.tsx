@@ -1,5 +1,6 @@
 // To-be 구조 고침 도구(2026-12-06 명세 §5) - To-be Tree 메뉴(섹션 줄 · 펼친 글 줄 · 문서 머리의 ⋯)의 항목과 그 창들을 한데 묶는다.
 // 섹션: 번호 · 제목 고치기 · 섹션 합치기(앞 섹션 · 첫 아랫섹션이면 윗섹션), 글 줄: 여기서 새 섹션 시작 · 여기서 묶음 시작 · 묶음 시작 아님(G2) · 앞(뒤) 섹션으로 보내기,
+// 구분선 뒤 숨기기 · 보이기(C2 - As-is와 같은 항목 LineVisibilityItem, 켜짐은 서버 can_hide - 숨은 줄의 메뉴는 Show line 하나),
 // 문서: 마지막 구조 고침 되돌리기. 묶음 시작 창은 As-is 손질의 열쇠 창(KeyDialog)을 함께 쓴다.
 // 항목이 켜지는지는 서버가 보낸 demote_into · edge · can_promote · can_start_group · starts_group을 읽고(lib/tobe-edit-model.ts - 사본 없음), 고침은 배정 화면의 쓰기 줄에 서서 나간다
 // (tobe_edit · tobe_undo - lib/use-assign-queue.ts). 매핑이 옮겨진다는 답(applied: false)이 오면 확인 창을 띄워 confirm을 실어 다시 보낸다.
@@ -10,6 +11,7 @@ import { ArrowDownToLine, ArrowUpToLine, Ban, CornerDownRight, ListStart, Merge,
 import { useRef, useState, type ReactNode } from "react";
 
 import { KeyDialog } from "@/components/assign/asis-edit-dialogs";
+import { LineVisibilityItem } from "@/components/assign/line-visibility-item";
 import { TobeLabelDialog, TobeMoveConfirm } from "@/components/assign/tobe-edit-dialogs";
 import { showToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
@@ -21,6 +23,7 @@ import { useI18n } from "@/lib/i18n";
 import {
   buildDemoteInput,
   buildDropGroupInput,
+  buildLangInput,
   buildMoveInput,
   buildPromoteInput,
   buildRelabelInput,
@@ -33,6 +36,7 @@ import {
   readNodeMenu,
   readStartGroupKey,
   readUndoItem,
+  readVisibilityItem,
   type TobeEditSubject,
   type TobeMenuItem,
 } from "@/lib/tobe-edit-model";
@@ -48,7 +52,7 @@ const GROUP_KEY_MAX = 60;
 
 interface TobeEditArgs {
   nodeIndex: NodeIndex;
-  /** 묶음 출력 언어 - 번호 · 제목 고치기는 이 언어 제목만 바꾼다 */
+  /** 묶음 출력 언어 - 번호 · 제목 고치기는 이 언어 제목만 바꾼다, 보이기는 줄을 이 언어로 · 숨기기는 다른 언어로 */
   lang: "ko" | "en";
   enqueue: (command: AssignCommand) => void;
 }
@@ -136,6 +140,26 @@ export function useTobeEdit({ nodeIndex, lang, enqueue }: TobeEditArgs): TobeEdi
     }
     const { line } = subject;
     const items = readLineMenu(line);
+    const visibility = readVisibilityItem(line);
+    const showItem = (
+      <LineVisibilityItem
+        testId="assign-tobe-edit"
+        isHidden={visibility.isHidden}
+        hideOff={visibility.hide.reason === null ? undefined : t(visibility.hide.reason)}
+        t={t}
+        onShow={run(() => enqueue({ type: "tobe_edit", input: buildLangInput(document.id, line.id, lang) }))}
+        onHide={run(() => enqueue({ type: "tobe_edit", input: buildLangInput(document.id, line.id, lang === "ko" ? "en" : "ko") }))}
+      />
+    );
+    // 숨은 줄은 Show line만 - Bundle에 들지 않은 줄로 구조를 고치지 않는다(As-is 숨은 줄도 묶음 우회 · 나누기 · 붙이기가 없다)
+    if (visibility.isHidden) {
+      return (
+        <>
+          <div className="menu-label">{t("assign.tobeEdit.menu")}</div>
+          {showItem}
+        </>
+      );
+    }
     return (
       <>
         <div className="menu-label">{t("assign.tobeEdit.menu")}</div>
@@ -179,6 +203,8 @@ export function useTobeEdit({ nodeIndex, lang, enqueue }: TobeEditArgs): TobeEdi
           t={t}
           onRun={run(() => enqueue({ type: "tobe_edit", input: buildMoveInput(document.id, line.id, "next") }))}
         />
+        <div className="menu-sep" role="separator" />
+        {showItem}
       </>
     );
   }

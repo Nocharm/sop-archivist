@@ -6,6 +6,7 @@ import type { TobeMovedMapping } from "./api-tobe-edit";
 import {
   buildDemoteInput,
   buildDropGroupInput,
+  buildLangInput,
   buildMoveInput,
   buildPromoteInput,
   buildRelabelInput,
@@ -18,6 +19,7 @@ import {
   readNodeMenu,
   readStartGroupKey,
   readUndoItem,
+  readVisibilityItem,
   replaceTobeDocument,
 } from "./tobe-edit-model";
 
@@ -73,6 +75,13 @@ describe("menu states come from the server's values", () => {
     expect(readLineMenu(old).promote).toEqual({ enabled: false, reason: "rule.tobe_promote_not_allowed" });
   });
 
+  it("Hide line follows the server's can_hide with the refusal's reason, a hidden line offers Show line (C2 - same items as As-is)", () => {
+    expect(readVisibilityItem({ ...line(1), can_hide: true })).toEqual({ isHidden: false, hide: { enabled: true, reason: null } });
+    expect(readVisibilityItem({ ...line(1), can_hide: false })).toEqual({ isHidden: false, hide: { enabled: false, reason: "rule.tobe_line_hide_last" } });
+    expect(readVisibilityItem(line(1)).hide.enabled).toBe(false); // 값이 없으면(옛 서버) 끈다
+    expect(readVisibilityItem({ ...line(1), hidden: true }).isHidden).toBe(true);
+  });
+
   it("undo is on once the document has a structure fix", () => {
     expect(readUndoItem(doc()).enabled).toBe(false);
     expect(readUndoItem(doc({ last_edit: { id: 4, actor: "qa.member", at: "2026-12-06T10:00:00+09:00", op: "promote" } }))).toEqual({ enabled: true, reason: null });
@@ -85,6 +94,10 @@ describe("edit inputs", () => {
     expect(buildPromoteInput(50, 302, "  2.9 ")).toEqual({ document_id: 50, op: "promote", line_ids: [302], label: "2.9" });
     expect(buildPromoteInput(50, 302, "  ")).toEqual({ document_id: 50, op: "promote", line_ids: [302] }); // 서버가 줄 앞 번호를 읽는다
     expect(buildDemoteInput(50, 3)).toEqual({ document_id: 50, op: "demote", node_id: 3 });
+  });
+
+  it("Hide line and Show line send that one line with the language to switch to", () => {
+    expect(buildLangInput(50, 302, "ko")).toEqual({ document_id: 50, op: "lang", line_ids: [302], value: "ko" });
   });
 
   it("a group start carries the key cleaned like an As-is key, an empty key sends nothing, and a close carries the group", () => {

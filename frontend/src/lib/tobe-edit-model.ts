@@ -1,4 +1,4 @@
-// To-be 구조 고침의 화면 규칙 - 메뉴 항목이 켜지는지(서버가 보낸 demote_into · edge · can_promote · can_start_group · starts_group만 읽는다 - tobe_structure의 사본을 두지 않는다, G15),
+// To-be 구조 고침의 화면 규칙 - 메뉴 항목이 켜지는지(서버가 보낸 demote_into · edge · can_promote · can_start_group · starts_group · hidden · can_hide만 읽는다 - tobe_structure의 사본을 두지 않는다, G15),
 // 고침 입력 만들기, 확인 창의 수 · 받는 섹션, "고침" 표시의 글. 판정은 서버가 다시 한다 - 여기서 켠 항목도 서버가 거절할 수 있고(그 까닭은 rule.* 문구).
 
 import type { TobeDemoteInto, TobeDocument, TobeEditMark, TobeLine, TobeMergedTitleLine, TobeNode } from "./api-assign";
@@ -55,6 +55,17 @@ export function readLineMenu(line: TobeLine): { promote: TobeMenuItem; movePrev:
 /** Start group here… 창의 처음 열쇠 - 서버가 읽은 줄 앞 번호(front_key, G3), 없으면 빈 칸(화면에서 번호를 읽지 않는다) */
 export function readStartGroupKey(line: TobeLine): string {
   return line.front_key ?? "";
+}
+
+/** 줄의 숨기기 · 보이기(C2 - As-is와 같은 항목) - 숨은 줄은 보이기, 보이는 줄은 숨기기(서버 can_hide - lang 고침 검사와 같은 함수 tobe_structure.can_hide_lines,
+ * 꺼진 까닭은 그 거절 코드의 문구 rule.tobe_line_hide_last - 그 줄이 바로 든 마디(섹션 · 섹션 안 묶음)의 마지막 출력 언어 줄 · 다른 언어로 대신 보인 줄) */
+export function readVisibilityItem(line: TobeLine): { isHidden: boolean; hide: TobeMenuItem } {
+  return { isHidden: line.hidden === true, hide: line.can_hide === true ? ON : off("rule.tobe_line_hide_last") };
+}
+
+/** 숨기기 · 보이기 - 고른 줄 하나의 언어를 value로(보이기는 출력 언어, 숨기기는 다른 언어 - As-is 손질 lang과 같은 꼴) */
+export function buildLangInput(documentId: number, lineId: number, value: "ko" | "en"): TobeEditInput {
+  return { document_id: documentId, op: "lang", line_ids: [lineId], value };
 }
 
 /** 합친(숨긴) 섹션의 제목 줄인가(서버 kind merged_title, 1차 C4) - 그 줄은 ⋯ 메뉴 · 오른쪽 클릭 · 고르기 · Preview 짚기가 없다 */

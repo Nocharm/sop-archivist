@@ -4,10 +4,10 @@
 import { apiFetch } from "./api";
 import type { TobeDocument } from "./api-assign";
 
-export type TobeEditOp = "move_lines" | "promote" | "demote" | "relabel" | "start_group" | "drop_group";
+export type TobeEditOp = "move_lines" | "promote" | "demote" | "relabel" | "start_group" | "drop_group" | "lang";
 
 /** 고침 하나 - op마다 쓰는 칸이 다르다(move_lines: line_ids · direction, promote: line_ids · label?, demote: node_id, relabel: node_id · label · 제목,
- * start_group: line_ids(하나) · key, drop_group: node_id) */
+ * start_group: line_ids(하나) · key, drop_group: node_id, lang: line_ids · value) */
 export interface TobeEditInput {
   document_id: number;
   op: TobeEditOp;
@@ -20,6 +20,8 @@ export interface TobeEditInput {
   title_en?: string;
   /** start_group - 묶음 열쇠(Excel Step No. 앞 글자) */
   key?: string;
+  /** lang - 줄의 바꿀 언어(보이기는 출력 언어, 숨기기는 다른 언어) */
+  value?: "ko" | "en";
   /** 매핑이 옮겨지는 고침을 확인하고 보낸다 */
   confirm?: boolean;
 }

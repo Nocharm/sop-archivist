@@ -43,6 +43,8 @@ from app.sop.tobe_structure import (
     MergeKind,
     MergeTarget,
     PromoteBlock,
+    can_hide_lines,
+    count_node_lines,
     find_group_first_lines,
     find_line_edges,
     is_hand_group,
@@ -159,6 +161,10 @@ class TobeLineOut(BaseModel):
     place: TobeLinePlaceOut | None = None  # 그림 · 표 줄만(tobe_places.find_line_place) — 그 밖의 줄은 null
     # 숨은 줄 — 기본 보기에서 빠진다(출력 언어 줄이 있을 때의 다른 언어 줄). 화면은 숨은 줄 보기를 켤 때만 그린다(한 요청에 함께 실어 켜면 바로 보인다)
     hidden: bool = False
+    # 이 줄을 숨길 수 있나(Hide line, C2 — tobe_structure.can_hide_lines, lang 고침 검사와 같은 함수). 출력 언어 줄이고 그 줄이 바로 든 마디
+    # (섹션 · 섹션 안 묶음 — 매핑 대상)에 다른 출력 언어 줄이 남을 때만 — 마디의 마지막 출력 언어 줄 · 다른 언어로 대신 보이는 줄(1차 D6)은
+    # false(거절 코드 tobe_line_hide_last)
+    can_hide: bool = False
     merged_from: int | None = None  # 합친 제목 줄이면 그 숨긴 마디 id(tobe_live.select_merged_titles), 아니면 null
 
 
@@ -445,11 +451,13 @@ async def load_node_lines(session: AsyncSession, node: TobeNode, bundle: Bundle)
     promote_blocks = map_promote_blocks(refs, order)
     group_blocks = map_group_start_blocks(refs, order, output_lang)
     group_firsts = find_group_first_lines(refs, order)
+    title_lines = await load_title_line_ids(session, [node.document_id])
+    # 숨기기(C2) — 마디마다 바로 든 출력 언어 줄 수(제목 줄은 섹션 행에 보여 세지 않는다), lang 고침 검사와 같은 셈
+    output_counts = count_node_lines((row for row in order if row.id not in title_lines), output_lang)
     # 다른 섹션으로 내려가지 않는 범위의 마디만 줄을 읽는다
     scope = list_section_nodes(refs[node.id], lambda ref: below.get(ref.id, ()))
     lines_by_node: dict[int, list[TobeLine]] = {}
     found = await session.scalars(select(TobeLine).where(TobeLine.node_id.in_([ref.id for ref in scope])))
-    title_lines = await load_title_line_ids(session, [node.document_id])
     for line in found:
         if line.id in title_lines:
             continue  # 제목 줄 — 섹션 행에 제목으로 이미 있다(원칙 1)
@@ -480,6 +488,7 @@ async def load_node_lines(session: AsyncSession, node: TobeNode, bundle: Bundle)
             front_key=read_line_front_number(line.text),
             place=_to_place_out(find_line_place(line.kind, line_blocks.get(line.block_seq), tables, frame_tables=frame_tables)),
             hidden=line.lang != shown_lang,
+            can_hide=can_hide_lines(output_counts, [line], output_lang),
         )
 
     return TobeLinesOut(node_id=node.id, lines=[to_out(line) for line in lines])

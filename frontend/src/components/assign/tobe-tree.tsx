@@ -647,7 +647,7 @@ function NodeLines({ nodeId, document, depth, limit, search, canEdit, openMenuId
                     </span>
                   )}
                 </span>
-                {canEdit && !isHidden && <MoreButton className="asg-more" label={t("assign.tobeEdit.lineMenu")} testId={`assign-tobe-line-${line.id}-menu`} isExpanded={openMenuId === `line-${line.id}`} onOpen={(event) => openFrom(event, subject, onMenu)} />}
+                {canEdit && <MoreButton className="asg-more" label={t("assign.tobeEdit.lineMenu")} testId={`assign-tobe-line-${line.id}-menu`} isExpanded={openMenuId === `line-${line.id}`} onOpen={(event) => openFrom(event, subject, onMenu)} />}
               </div>
             );
           })}

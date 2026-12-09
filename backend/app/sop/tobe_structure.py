@@ -1,7 +1,8 @@
 """To-be 구조 고침의 판정(2026-12-06 명세) — 줄이 섹션 경계에 닿았나(`find_line_edges`), 보내면 섹션이 비나(`leaves_section_empty`),
 합칠 곳(`map_merge_targets` — 앞 섹션 또는 윗섹션), 줄을 새 섹션 머리로 올리지 못하는 까닭(`map_promote_blocks` · `is_new_path_too_deep`),
 섹션 안 묶음(G2): 줄에서 묶음을 열지 못하는 까닭(`map_group_start_blocks`), 묶음의 첫 줄(`find_group_first_lines`), 닫을 때 줄이 갈 곳
-(`map_group_drop_targets`), 열쇠가 겹치나(`is_group_key_taken`), 사람이 연 묶음인가(`is_hand_group`).
+(`map_group_drop_targets`), 열쇠가 겹치나(`is_group_key_taken`), 사람이 연 묶음인가(`is_hand_group`), 줄 숨기기(C2): 숨겨도 그 마디에
+출력 언어 줄이 남나(`count_node_lines` · `can_hide_lines`).
 순수 계산이다(DB 없음). `/tobe` 읽기(can_demote · edge · can_promote)와 고침 검사(tobe_edit)가 이 함수들을 같이 쓴다 — 화면은 사본을 두지 않는다(G15).
 
 받는 마디는 보이는 마디만이다(숨긴 마디는 tobe_live가 거른다). 줄의 섹션은 `tobe_tree.find_section_node` 하나로 정한다. 경계는 언어마다
@@ -274,3 +275,21 @@ def is_group_key_taken(nodes: Iterable[KeyNode], section_id: int, key: str) -> b
     """그 섹션 바로 아래에 같은 열쇠(라벨)의 묶음이 이미 있나 — 있으면 start_group은 422 group_key_taken. 읽기가 처음부터 겹쳐 놓은
     묶음(같은 글자 둘 — duplicate_path 경고)은 그대로 둔다(사람이 새로 여는 것만 막는다)."""
     return any(node.parent_id == section_id and node.level == LEVEL_LINE and node.label == key for node in nodes)
+
+
+# --- 줄 숨기기 · 보이기(C2 — As-is와 같은 Hide line · Show line, 원칙 4: 언어는 숨김/보임만) ---
+
+
+def count_node_lines(lines: Iterable[LineT], lang: str) -> Counter[int]:
+    """마디마다 그 마디에 바로 든 그 언어 줄 수 — lines는 보이는 자리의 줄(제목 줄은 빼고 준다 — 섹션 행에 제목으로 보인다)."""
+    return Counter(line.node_id for line in lines if line.lang == lang)
+
+
+def can_hide_lines(output_counts: Mapping[int, int], hiding: Iterable[LineT], output_lang: str) -> bool:
+    """줄들을 숨길 수 있나(다른 언어로 돌린다) — 숨길 출력 언어 줄이 하나 이상이고, 그 줄이 바로 든 마디마다 출력 언어 줄이 하나 이상
+    남는다. 범위는 매핑 대상 마디 하나 — 섹션 안 묶음(줄 마디, G1)의 줄은 그 묶음에서, 섹션의 제 줄(묶음 밖)은 섹션에서 센다. As-is가
+    번호 묶음(매핑 단위)마다 마지막 출력 언어 줄을 지키는 것과 같은 규칙이다 — 남지 않으면 그 대상의 글이 다른 언어 줄로 대신 보이거나
+    (1차 D6) 비교 · 바뀌지 않음의 To-be 쪽이 빈다. output_counts는 count_node_lines(보이는 자리의 줄, output_lang)이고, hiding에 든 제목 줄도
+    센다(세지 않은 줄을 빼므로 더 엄격할 뿐이다). /lines의 can_hide와 lang 고침 검사가 이 함수 하나를 쓴다."""
+    taking = Counter(line.node_id for line in hiding if line.lang == output_lang)
+    return bool(taking) and all(output_counts.get(node_id, 0) > count for node_id, count in taking.items())

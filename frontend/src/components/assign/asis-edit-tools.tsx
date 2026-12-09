@@ -3,10 +3,11 @@
 // 손질 되돌리기 · 문단 Excel. 손질은 배정 화면의 쓰기 줄에 서서 나가고(lib/use-assign-queue.ts), 확인이 필요하다는 답이 오면 확인 창을 띄워 다시 보낸다.
 "use client";
 
-import { Ban, CornerDownRight, Download, EyeClosed, EyeOff, Eye, FileSpreadsheet, Link2, MoveRight, RotateCcw, Rows3, Scissors, Undo2 } from "lucide-react";
+import { Ban, CornerDownRight, Download, EyeOff, Eye, FileSpreadsheet, Link2, MoveRight, RotateCcw, Rows3, Scissors, Undo2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { BreakDialog, EditConfirm, ExcelDialog, KeyDialog, SplitDialog } from "@/components/assign/asis-edit-dialogs";
+import { LineVisibilityItem } from "@/components/assign/line-visibility-item";
 import { showToast } from "@/components/ui/toast";
 import { applyParagraphExcel, downloadParagraphExcel, getSentenceCuts, previewParagraphExcel, type AsisEditInput, type AsisEditResult, type AsisEditTarget } from "@/lib/api-asis-edit";
 import type { AsisBreak, AsisDocument, AsisGroup, AsisLine, TableReadAs } from "@/lib/api-assign";
@@ -225,33 +226,19 @@ export function useAsisEdit({ bundleId, outputLang, pick, nodeIndex, isBusy, enq
     if (subject.kind !== "line" || subject.group === null) return null;
     const exact = buildSubjectTarget(subject, pick, true) ?? target;
     const testId = `assign-edit-${subject.kind}`;
-    if (line.hidden === true) {
-      // 잡음 줄은 Not noise로 보인다 - 이미 출력 언어인 숨은 줄은 언어로 보일 수 없다
-      if (line.is_noise === true || line.lang === outputLang) return null;
-      return (
-        <button type="button" role="menuitem" className="menu-item" data-testid={`${testId}-show`} onClick={run(() => send(document, exact, { op: "lang", value: outputLang }))}>
-          <Eye size={14} strokeWidth={1.5} aria-hidden />
-          <span className="flex-1">{t("assign.edit.showLine")}</span>
-        </button>
-      );
-    }
-    const isEnabled = canHideLines(subject.group, exact.line_ids ?? [line.id], outputLang);
-    const reason = isEnabled ? undefined : t("assign.edit.hideLast");
+    const isHidden = line.hidden === true;
+    // 잡음 줄은 Not noise로 보인다 - 이미 출력 언어인 숨은 줄은 언어로 보일 수 없다
+    if (isHidden && (line.is_noise === true || line.lang === outputLang)) return null;
+    const canHide = !isHidden && canHideLines(subject.group, exact.line_ids ?? [line.id], outputLang);
     return (
-      <button
-        type="button"
-        role="menuitem"
-        className="menu-item"
-        aria-disabled={isEnabled ? undefined : "true"}
-        aria-label={reason === undefined ? undefined : `${t("assign.edit.hideLine")} - ${reason}`}
-        data-tip={reason}
-        data-tip-side="right"
-        data-testid={`${testId}-hide`}
-        onClick={isEnabled ? run(() => send(document, exact, { op: "lang", value: outputLang === "ko" ? "en" : "ko" })) : undefined}
-      >
-        <EyeClosed size={14} strokeWidth={1.5} aria-hidden />
-        <span className="flex-1">{t("assign.edit.hideLine")}</span>
-      </button>
+      <LineVisibilityItem
+        testId={testId}
+        isHidden={isHidden}
+        hideOff={canHide ? undefined : t("assign.edit.hideLast")}
+        t={t}
+        onShow={run(() => send(document, exact, { op: "lang", value: outputLang }))}
+        onHide={run(() => send(document, exact, { op: "lang", value: outputLang === "ko" ? "en" : "ko" }))}
+      />
     );
   }
 
