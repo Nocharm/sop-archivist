@@ -21,11 +21,10 @@ from app.sop.documents import DocumentContext
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.examples import refresh_examples
-from app.sop.extract.types import ExtractedBlock, ExtractedImage, ExtractedTable, ExtractResult
 from app.sop.mapping_rules import SourceKey
 from app.sop.mappings import list_affected_groups
 from app.sop.membership import lock_bundle
-from app.sop.models import Block, DocImage, DocTable, Extraction, Mapping, TobeEdit, TobeLine, TobeNode
+from app.sop.models import Mapping, TobeEdit, TobeLine, TobeNode
 from app.sop.tobe_reread_rules import (
     DemoteRestore,
     MappingRef,
@@ -36,6 +35,7 @@ from app.sop.tobe_reread_rules import (
     RowSide,
     plan_reread,
 )
+from app.sop.paragraph_store import load_extract_result
 from app.sop.tobe_tree import TREE_WARNING_KINDS, TreeDraft, build_tobe_tree
 
 logger = logging.getLogger(__name__)
@@ -104,56 +104,6 @@ def _to_row(row: PreviewRow) -> RereadRowOut:
 
 
 # --- 저장된 추출 ---
-
-
-async def load_extract_result(session: AsyncSession, document_id: int) -> tuple[ExtractResult, str]:
-    """마지막 추출을 업로드가 나무를 지을 때 받은 `ExtractResult`로 되살린다(블록의 모든 칸 · 표 · 그림 파일) — 추출기 버전과 함께.
-    추출기 경고는 나무 짓기가 읽지 않아 비운다. 추출이 없으면 409 document_not_tobe(Ready 문서는 늘 추출이 있다)."""
-    extraction = (await session.execute(
-        select(Extraction.id, Extraction.extractor_version)
-        .where(Extraction.document_id == document_id).order_by(Extraction.id.desc()).limit(1)
-    )).first()
-    if extraction is None:
-        raise_rule(409, "document_not_tobe")
-    extraction_id, version = extraction
-    table_rows = list(await session.execute(
-        select(DocTable.id, DocTable.table_index, DocTable.parent_table_id, DocTable.part, DocTable.xml_path,
-               DocTable.n_rows, DocTable.n_cols, DocTable.signals)
-        .where(DocTable.extraction_id == extraction_id)
-    ))
-    index_of = {row.id: row.table_index for row in table_rows}
-    tables = tuple(sorted(
-        (
-            ExtractedTable(
-                index=row.table_index, parent_index=index_of.get(row.parent_table_id) if row.parent_table_id else None,
-                part=row.part, xml_path=row.xml_path, n_rows=row.n_rows, n_cols=row.n_cols, signals=row.signals or {},
-            )
-            for row in table_rows
-        ),
-        key=lambda table: table.index,
-    ))
-    blocks = tuple(
-        ExtractedBlock(
-            seq=row.seq, part=row.part, kind=row.kind, text=row.text, xml_path=row.xml_path, page=row.page,
-            page_basis=row.page_basis, section_label=row.section_label, heading_level=row.heading_level,
-            table_index=index_of.get(row.table_id) if row.table_id is not None else None, row_index=row.row_index,
-            col_index=row.col_index, grid_span=row.grid_span, row_span=row.row_span, image_part=row.image_part,
-            flags=tuple(row.flags or ()), signals=row.signals or {},
-        )
-        for row in await session.execute(
-            select(Block.seq, Block.part, Block.kind, Block.text, Block.xml_path, Block.page, Block.page_basis,
-                   Block.section_label, Block.heading_level, Block.table_id, Block.row_index, Block.col_index,
-                   Block.grid_span, Block.row_span, Block.image_part, Block.flags, Block.signals)
-            .where(Block.extraction_id == extraction_id).order_by(Block.seq)
-        )
-    )
-    images: dict[str, ExtractedImage] = {}
-    for part, md5, content_type in await session.execute(
-        select(DocImage.image_part, DocImage.md5, DocImage.content_type)
-        .where(DocImage.document_id == document_id).order_by(DocImage.id)
-    ):
-        images.setdefault(part, ExtractedImage(part=part, md5=md5, content_type=content_type))
-    return ExtractResult(blocks=blocks, tables=tables, warnings=(), images=tuple(images.values())), version
 
 
 def _is_old_extractor(version: str) -> bool:

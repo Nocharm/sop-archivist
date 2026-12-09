@@ -1,4 +1,4 @@
-"""문서 API — 업로드(파일 하나에 요청 하나) · 목록 · 정보 고치기 · 지우기 영향 · 지우기 · 그림 · 원본 파일 내려받기.
+"""문서 API — 업로드(파일 하나에 요청 하나) · 목록 · 정보 고치기 · 다시 읽기 · 지우기 영향 · 지우기 · 그림 · 원본 파일 내려받기.
 
 묶음 아래의 문서는 그 묶음의 구성원(쓰기는 owner · editor)만 연다 — 아니면 있는 문서도 404다.
 """
@@ -15,6 +15,7 @@ from app.sop.documents import (
     DocumentContext,
     DocumentOut,
     ImpactOut,
+    RereadResult,
     build_content_disposition,
     count_document_impact,
     delete_document,
@@ -23,6 +24,7 @@ from app.sop.documents import (
     load_document_out,
     load_image_file,
     load_original_file,
+    reread_document,
     require_document_role,
     update_document,
 )
@@ -31,7 +33,6 @@ from app.sop.ingest import get_max_file_bytes, ingest_upload
 from app.sop.membership import BundleContext, require_bundle_role
 from app.sop.schemas import NO_NUL
 from app.sop.side_question import answer_side_question
-from app.sop.tobe_reread import RereadResult, reread_tobe
 
 router = APIRouter(prefix="/api", tags=["documents"])
 
@@ -153,26 +154,23 @@ class RereadIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     revision: Revision
-    apply: bool  # false = 미리 보기(아무것도 쓰지 않는다), true = 쓴다
 
 
 class RereadOut(RereadResult):
     bundle_revision: int
-    document: DocumentOut | None  # 쓴 뒤에만 — 화면이 그 문서 줄을 갈아 끼운다
+    document: DocumentOut  # 다시 읽은 문서 줄 — 화면이 그 줄을 갈아 끼운다
 
 
-@router.post("/documents/{document_id}/tobe-reread", response_model=RereadOut)
-async def post_tobe_reread(
+@router.post("/documents/{document_id}/reread", response_model=RereadOut)
+async def post_reread(
     body: RereadIn,
     ctx: DocumentContext = Depends(_require_writer),
     session: AsyncSession = Depends(get_session),
 ) -> RereadOut:
-    """저장된 추출로 To-be 나무를 다시 짓는다(1차 B4) — 미리 보기 또는 쓰기."""
-    result = await reread_tobe(session, ctx, revision=body.revision, apply=body.apply, actor=ctx.login_id)
-    document = None
-    if result.applied:
-        await session.commit()
-        document = await load_document_out(session, ctx.document)
+    """저장된 추출로 다시 파싱한다(두 쪽 같다) — 그 문서의 매핑 · 줄 · 문단 · 조작 기록을 지우고 새로 짓는다. 지울 수는 impact가 먼저 낸다."""
+    result = await reread_document(session, ctx, revision=body.revision, actor=ctx.login_id)
+    await session.commit()
+    document = await load_document_out(session, ctx.document)
     return RereadOut(**result.model_dump(), bundle_revision=ctx.bundle.revision, document=document)
 
 

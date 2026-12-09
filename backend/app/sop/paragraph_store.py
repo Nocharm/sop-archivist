@@ -1,0 +1,330 @@
+"""두 쪽 같은 문단 표 읽고 쓰기 — 파서 결과(paragraphs.ParsedDocument)를 doc_lines · doc_paragraphs · line_tables에 쓰고, 문서의 구조 행을
+비우고, 한 쪽의 문단 · 줄을 화면 꼴로 읽고, 저장된 줄에서 ParsedDocument를 되살린다(설계 2026-12-10 한 문단 모델 §4.1). 커밋은 부르는 쪽이 한다.
+
+대표 줄 · 제목 · 문단 숨김 · 번호 튐은 저장하지 않고 읽을 때 셈한다 — 판정은 paragraphs.py의 pick_head_line · build_paragraph_title ·
+find_label_breaks 하나씩이다(G15). 문단 판정의 곁 칸까지 줄에 그대로 담아, 조작(스텝 4)이 load_parsed_document로 되살린 줄에
+paragraphs.build_head_context · read_paragraph_head를 그대로 부른다.
+"""
+
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass, fields
+from typing import Any
+
+from sqlalchemy import delete, func, insert, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.sop.errors import raise_rule
+from app.sop.extract.types import ExtractedBlock, ExtractedImage, ExtractedTable, ExtractResult
+from app.sop.models import (
+    Block, DocImage, DocLine, DocParagraph, DocTable, Document, Extraction, LineTable, StructureEdit,
+)
+from app.sop.paragraphs import (
+    ParsedDocument, ParsedLine, ParsedParagraph, ParsedTable, build_paragraph_title, find_label_breaks, pick_head_line,
+)
+
+READY_STATUS = "ready"
+# ParsedLine의 칸 가운데 doc_lines에 같은 이름으로 담는 것 — paragraph_index만 문단 id(paragraph_id)로 바뀐다
+_LINE_FIELDS = tuple(field.name for field in fields(ParsedLine) if field.name != "paragraph_index")
+_LINE_COLUMNS = tuple(getattr(DocLine, name) for name in _LINE_FIELDS)
+
+
+# --- 쓰기 ---
+
+
+async def write_parsed(session: AsyncSession, document_id: int, parsed: ParsedDocument) -> None:
+    """파서 결과를 그 문서의 문단 · 줄 · 표 행으로 — 문서에 구조 행이 없어야 한다(업로드 · 다시 읽기는 clear_document_structure 뒤).
+    묶음 INSERT 몇 번으로 쓴다(10만 줄 문서도 객체 단위 flush 없이)."""
+    paragraph_ids: list[int] = []
+    if parsed.paragraphs:
+        paragraph_ids = list(await session.scalars(
+            insert(DocParagraph).returning(DocParagraph.id, sort_by_parameter_order=True),
+            [
+                {"document_id": document_id, "order_index": paragraph.order_index, "level": paragraph.level,
+                 "label": paragraph.label, "label_kind": paragraph.label_kind}
+                for paragraph in parsed.paragraphs
+            ],
+        ))
+    if parsed.lines:
+        await session.execute(insert(DocLine), [
+            {"document_id": document_id, "paragraph_id": paragraph_ids[line.paragraph_index],
+             **{name: getattr(line, name) for name in _LINE_FIELDS}}
+            for line in parsed.lines
+        ])
+    if parsed.tables:
+        await session.execute(insert(LineTable), [
+            {"document_id": document_id, "table_index": table.table_index, "parent_index": table.parent_index,
+             "depth": table.depth, "n_rows": table.n_rows, "n_cols": table.n_cols, "read_as": table.read_as,
+             "read_as_auto": table.read_as, "is_frame": table.is_frame}
+            for table in parsed.tables
+        ])
+
+
+async def clear_document_structure(session: AsyncSession, document_id: int) -> int:
+    """그 문서의 줄 · 문단 · 표 읽기 · 조작 기록을 지운다(다시 읽기). 지운 조작 기록 수를 돌려준다.
+
+    매핑은 지우지 않는다 — 문서를 가리키는 매핑 지우기는 mappings.delete_document_mappings 한 곳이고(문서 지우기와 같은 길), 부르는
+    쪽이 그것을 먼저 부른다. 줄이 문단을 NO ACTION FK로 가리키므로 줄을 먼저 지운다."""
+    edits = await count_structure_edits(session, document_id)
+    await session.execute(delete(DocLine).where(DocLine.document_id == document_id))
+    await session.execute(delete(DocParagraph).where(DocParagraph.document_id == document_id))
+    await session.execute(delete(LineTable).where(LineTable.document_id == document_id))
+    await session.execute(delete(StructureEdit).where(StructureEdit.document_id == document_id))
+    return edits
+
+
+async def count_structure_edits(session: AsyncSession, document_id: int) -> int:
+    return await session.scalar(
+        select(func.count()).select_from(StructureEdit).where(StructureEdit.document_id == document_id)
+    ) or 0
+
+
+async def count_structure(session: AsyncSession, document_ids: Collection[int]) -> dict[int, dict[str, int]]:
+    """문서마다 {lines, paragraphs} — 문서 줄의 counts 칸. 구조 행이 없는 문서는 0으로 싣는다."""
+    if not document_ids:
+        return {}
+    wanted = list(document_ids)
+    lines = dict((await session.execute(
+        select(DocLine.document_id, func.count()).where(DocLine.document_id.in_(wanted)).group_by(DocLine.document_id)
+    )).all())
+    paragraphs = dict((await session.execute(
+        select(DocParagraph.document_id, func.count())
+        .where(DocParagraph.document_id.in_(wanted)).group_by(DocParagraph.document_id)
+    )).all())
+    return {document_id: {"lines": lines.get(document_id, 0), "paragraphs": paragraphs.get(document_id, 0)} for document_id in wanted}
+
+
+# --- 저장된 추출 (다시 읽기의 재료) ---
+
+
+async def load_extract_result(session: AsyncSession, document_id: int) -> tuple[ExtractResult, str]:
+    """마지막 추출을 업로드가 받은 `ExtractResult`로 되살린다(블록의 모든 칸 · 표 · 그림 파일) — 추출기 버전과 함께. 추출기 경고는
+    파서가 읽지 않아 비운다. 추출이 없으면 409 document_not_ready(Ready 문서는 늘 추출이 있다)."""
+    extraction = (await session.execute(
+        select(Extraction.id, Extraction.extractor_version)
+        .where(Extraction.document_id == document_id).order_by(Extraction.id.desc()).limit(1)
+    )).first()
+    if extraction is None:
+        raise_rule(409, "document_not_ready")
+    extraction_id, version = extraction
+    table_rows = list(await session.execute(
+        select(DocTable.id, DocTable.table_index, DocTable.parent_table_id, DocTable.part, DocTable.xml_path,
+               DocTable.n_rows, DocTable.n_cols, DocTable.signals)
+        .where(DocTable.extraction_id == extraction_id)
+    ))
+    index_of = {row.id: row.table_index for row in table_rows}
+    tables = tuple(sorted(
+        (
+            ExtractedTable(
+                index=row.table_index, parent_index=index_of.get(row.parent_table_id) if row.parent_table_id else None,
+                part=row.part, xml_path=row.xml_path, n_rows=row.n_rows, n_cols=row.n_cols, signals=row.signals or {},
+            )
+            for row in table_rows
+        ),
+        key=lambda table: table.index,
+    ))
+    blocks = tuple(
+        ExtractedBlock(
+            seq=row.seq, part=row.part, kind=row.kind, text=row.text, xml_path=row.xml_path, page=row.page,
+            page_basis=row.page_basis, section_label=row.section_label, heading_level=row.heading_level,
+            table_index=index_of.get(row.table_id) if row.table_id is not None else None, row_index=row.row_index,
+            col_index=row.col_index, grid_span=row.grid_span, row_span=row.row_span, image_part=row.image_part,
+            flags=tuple(row.flags or ()), signals=row.signals or {},
+        )
+        for row in await session.execute(
+            select(Block.seq, Block.part, Block.kind, Block.text, Block.xml_path, Block.page, Block.page_basis,
+                   Block.section_label, Block.heading_level, Block.table_id, Block.row_index, Block.col_index,
+                   Block.grid_span, Block.row_span, Block.image_part, Block.flags, Block.signals)
+            .where(Block.extraction_id == extraction_id).order_by(Block.seq)
+        )
+    )
+    images: dict[str, ExtractedImage] = {}
+    for part, md5, content_type in await session.execute(
+        select(DocImage.image_part, DocImage.md5, DocImage.content_type)
+        .where(DocImage.document_id == document_id).order_by(DocImage.id)
+    ):
+        images.setdefault(part, ExtractedImage(part=part, md5=md5, content_type=content_type))
+    return ExtractResult(blocks=blocks, tables=tables, warnings=(), images=tuple(images.values())), version
+
+
+# --- 되살리기 (조작이 문단 판정을 다시 부른다) ---
+
+
+@dataclass(frozen=True)
+class StoredParse:
+    """DB에서 되살린 파서 결과 — 줄 · 문단은 차례대로이고, line_ids · paragraph_ids가 같은 자리의 행 id다(paragraph_index = 자리)."""
+
+    parsed: ParsedDocument
+    line_ids: list[int]
+    paragraph_ids: list[int]
+
+
+async def load_parsed_document(session: AsyncSession, document_id: int) -> StoredParse:
+    """그 문서의 줄 · 문단 · 표를 파서 결과 꼴로 — 곁 칸까지 저장한 값 그대로라 build_head_context가 파싱 때와 같은 사정을 본다."""
+    paragraph_rows = list(await session.execute(
+        select(DocParagraph.id, DocParagraph.order_index, DocParagraph.level, DocParagraph.label, DocParagraph.label_kind)
+        .where(DocParagraph.document_id == document_id).order_by(DocParagraph.order_index, DocParagraph.id)
+    ))
+    position = {row.id: index for index, row in enumerate(paragraph_rows)}
+    line_rows = list(await session.execute(
+        select(DocLine.id, DocLine.paragraph_id, *_LINE_COLUMNS)
+        .where(DocLine.document_id == document_id).order_by(DocLine.order_index, DocLine.id)
+    ))
+    table_rows = await session.scalars(
+        select(LineTable).where(LineTable.document_id == document_id).order_by(LineTable.table_index)
+    )
+    parsed = ParsedDocument(
+        lines=[
+            ParsedLine(paragraph_index=position[row.paragraph_id], **{name: getattr(row, name) for name in _LINE_FIELDS})
+            for row in line_rows
+        ],
+        paragraphs=[
+            ParsedParagraph(order_index=index, level=row.level, label=row.label, label_kind=row.label_kind)
+            for index, row in enumerate(paragraph_rows)
+        ],
+        tables=[
+            ParsedTable(table_index=row.table_index, parent_index=row.parent_index, depth=row.depth, n_rows=row.n_rows,
+                        n_cols=row.n_cols, read_as=row.read_as, is_frame=row.is_frame)
+            for row in table_rows
+        ],
+    )
+    return StoredParse(parsed=parsed, line_ids=[row.id for row in line_rows], paragraph_ids=[row.id for row in paragraph_rows])
+
+
+# --- 읽기 (화면 꼴) ---
+
+
+@dataclass(frozen=True)
+class LineView:
+    id: int
+    paragraph_id: int
+    order_index: int
+    part: str
+    kind: str
+    lang: str
+    text: str
+    number: str | None
+    number_hidden_len: int
+    hidden: bool
+    is_head: bool  # 문단의 대표 줄 — 화면은 문단 행에 그리고 펼친 줄에서 뺀다(원칙 1)
+    is_ref: bool
+    block_seq: int
+    xml_path: str
+    table_index: int | None
+    row_index: int | None
+    col_index: int | None
+    icon_tokens: list[dict[str, Any]]
+    edited: bool  # 나누거나 붙인 줄
+
+
+@dataclass(frozen=True)
+class ParagraphView:
+    id: int
+    document_id: int
+    order_index: int
+    level: int
+    label: str
+    label_kind: str
+    title: str  # 대표 줄 글에서 번호를 뺀 것(paragraphs.build_paragraph_title)
+    head_line_id: int | None
+    hidden: bool  # 줄이 모두 숨었다 — 화면 · 진행 수 · Excel · 추천 · Batch에서 빠진다
+    order_break: bool  # 번호 튐 ⚠(paragraphs.find_label_breaks)
+    n_lines: int  # 보이는 줄 수(대표 줄 포함)
+
+
+@dataclass(frozen=True)
+class DocumentParagraphs:
+    document_id: int
+    side: str
+    paragraphs: list[ParagraphView]
+    lines: list[LineView]
+
+
+_VIEW_COLUMNS = (
+    DocLine.id, DocLine.document_id, DocLine.paragraph_id, DocLine.order_index, DocLine.part, DocLine.kind, DocLine.lang,
+    DocLine.text, DocLine.number, DocLine.number_hidden_len, DocLine.hidden, DocLine.is_ref, DocLine.block_seq,
+    DocLine.xml_path, DocLine.table_index, DocLine.row_index, DocLine.col_index, DocLine.icon_tokens, DocLine.edited_from,
+)
+
+
+def build_document_view(document_id: int, side: str, paragraph_rows: Sequence[Any], line_rows: Sequence[Any]) -> DocumentParagraphs:
+    """한 문서의 문단 · 줄 행(차례대로) → 화면 꼴. 대표 줄 · 제목 · 숨김 · 번호 튐을 여기서 셈한다(저장하지 않는다)."""
+    members: dict[int, list[Any]] = {row.id: [] for row in paragraph_rows}
+    for line in line_rows:
+        members[line.paragraph_id].append(line)
+    breaks = find_label_breaks(paragraph_rows)
+    heads: dict[int, int | None] = {}
+    paragraphs = []
+    for index, row in enumerate(paragraph_rows):
+        lines = members[row.id]
+        head = pick_head_line(lines)
+        heads[row.id] = head.id if head is not None else None
+        paragraphs.append(ParagraphView(
+            id=row.id, document_id=document_id, order_index=row.order_index, level=row.level, label=row.label,
+            label_kind=row.label_kind, title=build_paragraph_title(head, row.label) if head is not None else "",
+            head_line_id=heads[row.id], hidden=all(line.hidden for line in lines), order_break=index in breaks,
+            n_lines=sum(1 for line in lines if not line.hidden),
+        ))
+    views = [
+        LineView(
+            id=line.id, paragraph_id=line.paragraph_id, order_index=line.order_index, part=line.part, kind=line.kind,
+            lang=line.lang, text=line.text, number=line.number, number_hidden_len=line.number_hidden_len, hidden=line.hidden,
+            is_head=heads.get(line.paragraph_id) == line.id, is_ref=line.is_ref, block_seq=line.block_seq,
+            xml_path=line.xml_path, table_index=line.table_index, row_index=line.row_index, col_index=line.col_index,
+            icon_tokens=list(line.icon_tokens or ()), edited=bool(line.edited_from),
+        )
+        for line in line_rows
+    ]
+    return DocumentParagraphs(document_id=document_id, side=side, paragraphs=paragraphs, lines=views)
+
+
+async def load_side(session: AsyncSession, bundle_id: int, side: str) -> list[DocumentParagraphs]:
+    """한 쪽의 읽은 문서마다 문단 · 줄 전부(올린 차례) — 두 쪽 같은 꼴이다."""
+    documents = list(await session.execute(
+        select(Document.id, Document.side)
+        .where(Document.bundle_id == bundle_id, Document.side == side, Document.status == READY_STATUS)
+        .order_by(Document.id)
+    ))
+    document_ids = [row.id for row in documents]
+    if not document_ids:
+        return []
+    paragraphs: dict[int, list[Any]] = {document_id: [] for document_id in document_ids}
+    for row in await session.execute(
+        select(DocParagraph.id, DocParagraph.document_id, DocParagraph.order_index, DocParagraph.level, DocParagraph.label,
+               DocParagraph.label_kind)
+        .where(DocParagraph.document_id.in_(document_ids)).order_by(DocParagraph.document_id, DocParagraph.order_index, DocParagraph.id)
+    ):
+        paragraphs[row.document_id].append(row)
+    lines: dict[int, list[Any]] = {document_id: [] for document_id in document_ids}
+    for row in await session.execute(
+        select(*_VIEW_COLUMNS)
+        .where(DocLine.document_id.in_(document_ids)).order_by(DocLine.document_id, DocLine.order_index, DocLine.id)
+    ):
+        lines[row.document_id].append(row)
+    return [build_document_view(row.id, row.side, paragraphs[row.id], lines[row.id]) for row in documents]
+
+
+# --- 불변식 점검 ---
+
+
+async def find_broken_paragraphs(session: AsyncSession, document_ids: Collection[int] | None = None) -> list[int]:
+    """문단 불변식(§4.1)을 어긴 문서 — 줄 차례로 문단이 한 번 바뀌면 되돌아오지 않고(이어진 구간), 문단 차례와 줄 차례가 같으며, 빈
+    문단이 없다. test_invariants와 조작 시험이 부른다."""
+    line_query = select(DocLine.document_id, DocLine.paragraph_id).order_by(DocLine.document_id, DocLine.order_index, DocLine.id)
+    paragraph_query = select(DocParagraph.document_id, DocParagraph.id).order_by(
+        DocParagraph.document_id, DocParagraph.order_index, DocParagraph.id
+    )
+    if document_ids is not None:
+        line_query = line_query.where(DocLine.document_id.in_(list(document_ids)))
+        paragraph_query = paragraph_query.where(DocParagraph.document_id.in_(list(document_ids)))
+    runs: dict[int, list[int]] = {}
+    for document_id, paragraph_id in await session.execute(line_query):
+        run = runs.setdefault(document_id, [])
+        if not run or run[-1] != paragraph_id:
+            run.append(paragraph_id)
+    ordered: dict[int, list[int]] = {}
+    for document_id, paragraph_id in await session.execute(paragraph_query):
+        ordered.setdefault(document_id, []).append(paragraph_id)
+    # 줄 차례로 본 문단 구간이 문단 차례 그대로면 — 되돌아온 문단(구간 둘)도, 빈 문단(구간 없음)도, 차례 어긋남도 없다
+    return sorted(
+        document_id for document_id in set(runs) | set(ordered) if runs.get(document_id, []) != ordered.get(document_id, [])
+    )

@@ -1,7 +1,8 @@
 """SOP 섹션 매핑 ORM 모델 — 묶음 · 구성원 · 쓰기 기록(0001), 문서 · 원본 · 추출 · 블록 · 표 · 그림(0002), As-is 줄 · 번호 묶음 ·
 표 읽기(0003), To-be 마디 · 줄(0004), 매핑 · 사유 목록(0005), 공장 · 기기 값(0006), 템플릿 · 문서 템플릿 점수(0007),
 아이콘 사전 · 묶음 아이콘 이름(0008), As-is 손질 기록 · 사람이 정한 묶음 열쇠(0009), AI 작업 · 제안 · 매핑 예시(0010),
-정답표 가져오기 기록 · 추천 점검 숫자 · 씨앗 줄 글자(0011), To-be 구조 고침 기록 · 숨긴 마디(0013).
+정답표 가져오기 기록 · 추천 점검 숫자 · 씨앗 줄 글자(0011), To-be 구조 고침 기록 · 숨긴 마디(0013), 두 쪽 같은 줄 · 문단 · 표 읽기 ·
+구조 조작 기록(0016 — 한 문단 모델).
 
 모델을 바꾸면 Alembic 리비전이 필요하다. As-is 줄 · To-be 마디 · 매핑 등은 모듈마다 자기 리비전으로 더한다(제품 명세 §5.2).
 """
@@ -51,6 +52,7 @@ from app.sop.constants import (
     ICON_STATUSES,
     KIND_SOURCES,
     LANGUAGE_LAYOUTS,
+    LINE_KINDS,
     LINE_LANGS,
     MAPPING_ORIGINS,
     MAPPING_SOURCE_KINDS,
@@ -58,7 +60,10 @@ from app.sop.constants import (
     MEMBER_ROLES,
     NUMBER_SOURCES,
     OUTPUT_LANGS,
+    PARAGRAPH_LABEL_KINDS,
+    PARAGRAPH_LABEL_MAX,
     SEED_LINE_LABEL_MAX,
+    STRUCTURE_EDIT_OPS,
     TABLE_READ_AS,
     TEMPLATE_KINDS,
     TOBE_EDIT_OPS,
@@ -457,6 +462,116 @@ class TobeEdit(Base):
     __tablename__ = "tobe_edits"
     __table_args__ = (
         CheckConstraint(_build_in_check("op", TOBE_EDIT_OPS), name="op"),
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    actor: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    op: Mapped[str] = mapped_column(String(20))
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+# --- 한 문단 모델 (0016) — 두 쪽이 같은 표를 쓴다(설계 2026-12-10 §4.1). 쪽은 documents.side만 가른다 ---
+
+
+class DocParagraph(Base):
+    """문단 — 문서 안에서 이어진 줄 구간이고 비지 않는다(불변식, test_invariants). 파서(paragraphs.parse_document)가 업로드 · 다시 읽기에서
+    짓고, 그 뒤로는 문단 조작(스텝 4)만 고친다. 대표 줄 · 제목 · 숨김은 저장하지 않고 읽을 때 셈한다(paragraph_store)."""
+
+    __tablename__ = "doc_paragraphs"
+    __table_args__ = (CheckConstraint(_build_in_check("label_kind", PARAGRAPH_LABEL_KINDS), name="label_kind"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    order_index: Mapped[int] = mapped_column(Integer)  # 문서 안 차례(0부터) — 조작이 문단을 끼우면 뒤 문단을 다시 센다(유일 제약을 두지 않는 까닭)
+    level: Mapped[int] = mapped_column(Integer)  # 1부터 — 번호 꼴에서 정한다(조항 마디 수 · Chapter 1 · step 2 · 글자 3 …)
+    label: Mapped[str] = mapped_column(String(PARAGRAPH_LABEL_MAX), default="")  # 대표 줄에서 읽은 번호 글("6.1.2" · "Chapter 2" · "B"), 없으면 ""
+    label_kind: Mapped[str] = mapped_column(String(14))
+
+
+class DocLine(Base):
+    """줄 하나 — 파서의 줄(paragraphs.ParsedLine)을 칸 그대로 담는다. 곁 칸(style · heading_level · frame_row · wi_part · noise_kind ·
+    before_body · in_restarted_list)은 문단 판정(paragraphs.build_head_context)의 재료라, 조작이 DB에서 ParsedLine을 되살려 같은
+    판정을 다시 부른다. 글은 번호를 품은 원문 그대로다."""
+
+    __tablename__ = "doc_lines"
+    __table_args__ = (
+        CheckConstraint(_build_in_check("kind", LINE_KINDS), name="kind"),
+        CheckConstraint(_build_in_check("lang", LINE_LANGS), name="lang"),
+        CheckConstraint(_build_in_check("number_source", NUMBER_SOURCES), name="number_source"),
+        CheckConstraint(_build_in_check("noise_kind", NOISE_KINDS), name="noise_kind"),
+        CheckConstraint(_build_in_check("part", BLOCK_PARTS), name="part"),
+        Index("ix_doc_lines_document_id_order_index", "document_id", "order_index"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
+    # 줄이 든 문단 — ondelete를 두지 않는다(NO ACTION): 줄이 남은 문단을 지우는 쓰기는 버그라 DB가 막고, 문서 지우기는 줄 · 문단이 같은
+    # 문장에서 함께 지워져 문장 끝 검사에 걸리지 않는다
+    paragraph_id: Mapped[int] = mapped_column(ForeignKey("doc_paragraphs.id"), index=True)
+    order_index: Mapped[int] = mapped_column(Integer)  # 문서 안 차례(0부터)
+    part: Mapped[str] = mapped_column(String(10))
+    kind: Mapped[str] = mapped_column(String(10))
+    lang: Mapped[str] = mapped_column(String(7))  # 속의 값 — 화면 꼬리표 없음(원칙 4)
+    text: Mapped[str] = mapped_column(Text)
+    number: Mapped[str | None] = mapped_column(String(40), default=None)  # 번호 칸 값("7.4.1.2", "•", "1)")
+    number_hidden_len: Mapped[int] = mapped_column(Integer, default=0)  # 글 앞에서 번호 칸이 차지한 글자 수
+    number_source: Mapped[str | None] = mapped_column(String(5), default=None)
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # 보임 / 숨김 둘뿐 — 까닭은 없다(§1 요점 3)
+    is_ref: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    block_seq: Mapped[int] = mapped_column(Integer)  # 첫 블록 seq — 원본 보기가 그 문단으로 간다
+    xml_path: Mapped[str] = mapped_column(String(500), default="")
+    table_index: Mapped[int | None] = mapped_column(Integer, default=None)
+    row_index: Mapped[int | None] = mapped_column(Integer, default=None)
+    col_index: Mapped[int | None] = mapped_column(Integer, default=None)
+    icon_tokens: Mapped[list] = mapped_column(JSON, default=list)  # [{at, md5}] — 아이콘인지 · 이름은 N06
+    spans: Mapped[list] = mapped_column(JSON, default=list)  # [[블록 seq, 시작, 끝], …] — 나누기 · 붙이기 · 원문 다시 읽기
+    edited_from: Mapped[list | None] = mapped_column(JSON, default=None)  # 나누거나 붙인 줄의 원래 줄 id 목록
+    # --- 곁 칸(문단 판정의 재료, paragraphs.ParsedLine과 같은 이름) ---
+    style: Mapped[str] = mapped_column(String(255), default="", server_default="")  # 첫 블록의 문단 스타일 이름
+    heading_level: Mapped[int | None] = mapped_column(Integer, default=None)  # 첫 블록의 개요 수준
+    frame_row: Mapped[str | None] = mapped_column(Text, default=None)  # WI 틀 표의 줄이면 그 행 첫 칸 글(칸 안 표 · 첫 칸 없는 행은 "")
+    wi_part: Mapped[str | None] = mapped_column(String(40), default=None)  # WI 앞쪽 표 첫 줄이면 그 부분 제목
+    noise_kind: Mapped[str | None] = mapped_column(String(10), default=None)  # toc | front | history — 문단을 열지 않는 까닭
+    before_body: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # 본문 첫 번호 줄 앞(order_guard)
+    in_restarted_list: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # 다시 매긴 줄 앞 번호 목록(G3)
+
+
+class LineTable(Base):
+    """문서의 표 하나를 읽는 방식 — 처음 값은 자동(asis_lines.pick_table_read_as), 사람이 표 읽기 조작으로 바꾼다. WI 틀 표(is_frame)는
+    표 읽기 메뉴가 없다."""
+
+    __tablename__ = "line_tables"
+    __table_args__ = (
+        UniqueConstraint("document_id", "table_index"),
+        CheckConstraint(_build_in_check("read_as", TABLE_READ_AS), name="read_as"),
+        CheckConstraint(_build_in_check("read_as_auto", TABLE_READ_AS), name="read_as_auto"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
+    table_index: Mapped[int] = mapped_column(Integer)  # 추출 안 표 순번(doc_tables.table_index)
+    parent_index: Mapped[int | None] = mapped_column(Integer, default=None)  # 칸 안의 표면 바깥 표 순번
+    depth: Mapped[int] = mapped_column(Integer)  # 1 = 바깥 표, 2 = 표 안의 표 …
+    n_rows: Mapped[int] = mapped_column(Integer)
+    n_cols: Mapped[int] = mapped_column(Integer)
+    read_as: Mapped[str] = mapped_column(String(10))
+    read_as_auto: Mapped[str] = mapped_column(String(10))  # 처음 자동 값
+    is_frame: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+
+class StructureEdit(Base):
+    """구조 조작 기록 한 줄(두 쪽 같다) — 문서마다 쌓이고, 되돌리기는 마지막 줄을 거꾸로 적용한 뒤 그 줄을 지운다(스텝 4).
+
+    payload에는 줄 · 문단 id와 앞 값, 지운 매핑 스냅숏만 담는다(원문 글은 담지 않는다). 문서의 마지막 id가 그 문서 쓰기의 대조 값이다 —
+    sqlite가 지운 id를 다시 쓰지 않게 한다(postgres처럼). 다시 읽기는 그 문서의 기록을 모두 지운다.
+    """
+
+    __tablename__ = "structure_edits"
+    __table_args__ = (
+        CheckConstraint(_build_in_check("op", STRUCTURE_EDIT_OPS), name="op"),
         {"sqlite_autoincrement": True},
     )
 

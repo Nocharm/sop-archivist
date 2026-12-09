@@ -218,9 +218,10 @@ def test_head_has_the_v2_tables_only(tmp_path: pathlib.Path) -> None:
     seeds = {"seed_imports", "eval_runs"}  # 0011
     seed_clears = {"seed_clears"}  # 0012
     tobe_edits = {"tobe_edits"}  # 0013
+    paragraphs = {"doc_lines", "doc_paragraphs", "line_tables", "structure_edits"}  # 0016
     assert tables == (
         baseline | documents | asis | tobe | mappings | axis | templates | icons | asis_edits | ai_rank | seeds | seed_clears
-        | tobe_edits
+        | tobe_edits | paragraphs
     )
 
 
@@ -994,5 +995,149 @@ def test_seed_clear_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> N
         with engine.begin() as conn:
             conn.execute(text("DELETE FROM bundles WHERE id = 1"))
             assert conn.execute(text("SELECT count(*) FROM seed_clears")).scalar() == 0
+    finally:
+        engine.dispose()
+
+
+_INSERT_PARAGRAPH = text(
+    "INSERT INTO doc_paragraphs (document_id, order_index, level, label, label_kind) VALUES (1, :order, 1, :label, :kind)"
+)
+_INSERT_DOC_LINE = text(
+    "INSERT INTO doc_lines (document_id, paragraph_id, order_index, part, kind, lang, text, number_hidden_len, number_source,"
+    " block_seq, xml_path, icon_tokens, spans, noise_kind) VALUES (1, :paragraph, :order, :part, :kind, :lang, 'x', 0, :source, 0,"
+    " '', '[]', '[]', :noise)"
+)
+_GOOD_DOC_LINE = {"paragraph": 1, "order": 0, "part": "body", "kind": "cell", "lang": "neutral", "source": None, "noise": None}
+_INSERT_LINE_TABLE = text(
+    "INSERT INTO line_tables (document_id, table_index, depth, n_rows, n_cols, read_as, read_as_auto)"
+    " VALUES (1, :index, 1, 1, 1, :read_as, 'rows')"
+)
+_INSERT_STRUCTURE_EDIT = text(
+    "INSERT INTO structure_edits (document_id, actor, created_at, op, payload) VALUES (1, 'test', '2026-12-10 09:00:00', :op, '{}')"
+)
+
+
+def test_paragraph_store_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
+    # 0016: 줄 종류 · 언어 · 번호 출처 · 숨김 까닭 · 부분, label 꼴, 표 읽기, 조작 종류의 CHECK, 불리언 기본값, 줄이 남은 문단은 지우지
+    # 못하고(NO ACTION), 문서를 지우면 줄 · 문단 · 표 · 조작이 함께 지워지며, 지운 조작 id를 다시 쓰지 않는지(AUTOINCREMENT) 부딪쳐 본다
+    db_path = tmp_path / "paragraphs.db"
+    run_migrations(_async_url(db_path))
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
+            conn.execute(_INSERT_DOCUMENT, _GOOD_DOCUMENT)
+            conn.execute(_INSERT_PARAGRAPH, {"order": 0, "label": "", "kind": "none"})
+            conn.execute(_INSERT_PARAGRAPH, {"order": 1, "label": "6.1.2", "kind": "clause"})
+            conn.execute(_INSERT_DOC_LINE, _GOOD_DOC_LINE)
+            conn.execute(_INSERT_DOC_LINE, {**_GOOD_DOC_LINE, "paragraph": 2, "order": 1, "kind": "heading", "lang": "ko", "source": "auto"})
+            conn.execute(_INSERT_LINE_TABLE, {"index": 0, "read_as": "paragraphs"})
+            conn.execute(_INSERT_STRUCTURE_EDIT, {"op": "attach_up"})
+            conn.execute(_INSERT_STRUCTURE_EDIT, {"op": "hide"})
+            conn.execute(text("DELETE FROM structure_edits WHERE op = 'hide'"))
+            conn.execute(_INSERT_STRUCTURE_EDIT, {"op": "show"})
+            assert [row[0] for row in conn.execute(text("SELECT id FROM structure_edits ORDER BY id"))] == [1, 3]
+            flags = conn.execute(text("SELECT hidden, is_ref, before_body, in_restarted_list, style FROM doc_lines WHERE id = 1")).one()
+            assert tuple(flags) == (0, 0, 0, 0, "")
+
+        bad = (
+            (_INSERT_DOC_LINE, {**_GOOD_DOC_LINE, "kind": "cell_sentence"}),
+            (_INSERT_DOC_LINE, {**_GOOD_DOC_LINE, "lang": "ref"}),
+            (_INSERT_DOC_LINE, {**_GOOD_DOC_LINE, "source": "manual"}),
+            (_INSERT_DOC_LINE, {**_GOOD_DOC_LINE, "noise": "cover"}),
+            (_INSERT_DOC_LINE, {**_GOOD_DOC_LINE, "part": "page"}),
+            (_INSERT_DOC_LINE, {**_GOOD_DOC_LINE, "paragraph": 99}),
+            (_INSERT_PARAGRAPH, {"order": 2, "label": "A", "kind": "row"}),
+            (_INSERT_LINE_TABLE, {"index": 1, "read_as": "cells"}),
+            (_INSERT_LINE_TABLE, {"index": 0, "read_as": "rows"}),  # 문서 안 표 순번은 하나뿐
+            (_INSERT_STRUCTURE_EDIT, {"op": "key_start"}),
+        )
+        for statement, values in bad:
+            with pytest.raises(IntegrityError), engine.begin() as conn:
+                conn.execute(statement, values)
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(text("DELETE FROM doc_paragraphs WHERE id = 2"))  # 줄이 남은 문단
+
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM documents WHERE id = 1"))
+            left = [
+                conn.execute(text(f"SELECT count(*) FROM {table}")).scalar()  # noqa: S608 -- 표 이름은 이 튜플의 상수
+                for table in ("doc_lines", "doc_paragraphs", "line_tables", "structure_edits")
+            ]
+        assert left == [0, 0, 0, 0]
+        assert {ck["name"] for ck in inspect(engine).get_check_constraints("doc_lines")} == {
+            "ck_doc_lines_kind", "ck_doc_lines_lang", "ck_doc_lines_number_source", "ck_doc_lines_noise_kind", "ck_doc_lines_part",
+        }
+    finally:
+        engine.dispose()
+
+
+def test_migration_0016_clears_documents_keeps_bundles(tmp_path: pathlib.Path) -> None:
+    # 0016은 기존 행을 지운다(사용자 승인 2026-12-10): 문서와 그 아래 전부 · 씨앗 묶음(구성원 · 기록 · 아이콘 이름까지)을 지우고,
+    # 보통 묶음 · 구성원 · 묶음 기록 · 아이콘 묶음 이름 · 사유 목록은 남긴다(설계 §4.3)
+    db_path = tmp_path / "clear.db"
+    config = Config(str(pathlib.Path(__file__).resolve().parent.parent / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", _async_url(db_path))
+    config.attributes["configure_logger"] = False
+    command.upgrade(config, "0015")
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0002", "lang": "en"})
+            conn.execute(text("UPDATE bundles SET is_seed = 1 WHERE id = 2"))
+            for bundle_id in (1, 2):
+                conn.execute(_INSERT_MEMBER, {"bundle_id": bundle_id, "login_id": "qa.member", "role": "owner"})
+                conn.execute(text(
+                    "INSERT INTO bundle_events (bundle_id, kind, actor, at, payload)"
+                    " VALUES (:id, 'bundle.create', 'qa.member', '2026-12-03 09:00:00', '{}')"
+                ), {"id": bundle_id})
+                conn.execute(text(
+                    "INSERT INTO bundle_icon_names (bundle_id, md5, name_ko, name_en, named_by, named_at)"
+                    " VALUES (:id, 'd41d8cd98f00b204e9800998ecf8427e', '경고', '', 'qa.member', '2026-12-03 09:00:00')"
+                ), {"id": bundle_id})
+            conn.execute(_INSERT_DOCUMENT, _GOOD_DOCUMENT)
+            conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe", "kind": "WI"})
+            conn.execute(text("INSERT INTO document_files (document_id, content) VALUES (1, x'00')"))
+            conn.execute(text(
+                "INSERT INTO extractions (document_id, extractor_version, aux_status, aux_detail, warnings, created_at)"
+                " VALUES (1, '11', 'ok', '', '[]', '2026-12-04 09:00:00')"
+            ))
+            conn.execute(text(
+                "INSERT INTO blocks (extraction_id, seq, part, kind, text, xml_path, page_basis, section_label, grid_span,"
+                " row_span, flags) VALUES (1, 0, 'body', 'paragraph', 'x', 'p', 'estimated', '', 1, 1, '[]')"
+            ))
+            conn.execute(text("INSERT INTO asis_groups (document_id, key, order_index, n_content_lines) VALUES (1, '7.1', 0, 1)"))
+            conn.execute(_INSERT_ASIS_LINE, _GOOD_ASIS_LINE)
+            conn.execute(_INSERT_NODE, {"doc": 2, "parent": None, "path": "ch1/1.1", "level": "step"})
+            conn.execute(_INSERT_LINE, {"node": 1, "lang": "ko", "kind": "sentence"})
+            conn.execute(_INSERT_MAPPING, _GOOD_MAPPING)
+            conn.execute(_INSERT_AI_JOB, {"kind": "section_rank", "status": "done"})
+            conn.execute(_INSERT_AI_SUGGESTION, {"group_id": 1, "job_id": 1})
+            conn.execute(_INSERT_EXAMPLE, {"source": "bundle", "lang": "ko", "target": "node", "tobe_kind": "WI"})
+            conn.execute(text(
+                "INSERT INTO justification_phrases (text, lang, use_count, last_used_at, created_by, active)"
+                " VALUES ('SYNTHETIC reason', 'ko', 1, '2026-12-04 09:00:00', 'test', 1)"
+            ))
+    finally:
+        engine.dispose()
+
+    command.upgrade(config, "0016")
+
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.connect() as conn:
+            def count(table: str, where: str = "") -> int:
+                return conn.execute(text(f"SELECT count(*) FROM {table} {where}")).scalar()  # noqa: S608 -- 시험이 적은 표 이름 · 조건
+
+            for table in (
+                "documents", "document_files", "extractions", "blocks", "asis_groups", "asis_lines", "tobe_nodes", "tobe_lines",
+                "mappings", "ai_jobs", "ai_suggestions", "mapping_examples",
+            ):
+                assert count(table) == 0, table
+            assert [row[0] for row in conn.execute(text("SELECT code FROM bundles"))] == ["BND-0001"]
+            for table in ("bundle_members", "bundle_events", "bundle_icon_names"):
+                assert (count(table, "WHERE bundle_id = 1"), count(table, "WHERE bundle_id = 2")) == (1, 0), table
+            assert count("justification_phrases") == 1
     finally:
         engine.dispose()

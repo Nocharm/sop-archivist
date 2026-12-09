@@ -14,7 +14,8 @@ DOC_KINDS = ("SOP", "WI", "other")  # 문서 종류 — To-be는 Excel의 문서
 DOC_STATUSES = ("ready", "rejected", "failed")  # 업로드 결과 — rejected는 받지 않는 파일, failed는 추출이 끝나지 못함
 # --- As-is 줄 · 번호 묶음(N03) ---
 # 줄 종류 — 칸 줄은 v1의 cell_sentence, table은 데이터 표 자리(글 없음, 캡션 · 잡음이 표를 따르는 데 쓴다)
-ASIS_LINE_KINDS = ("heading", "sentence", "cell", "figure", "caption", "table")
+LINE_KINDS = ("heading", "sentence", "cell", "figure", "caption", "table")
+ASIS_LINE_KINDS = LINE_KINDS  # 옛 asis_lines 표의 CHECK — 0016 뒤로는 doc_lines가 같은 값을 쓴다
 LINE_LANGS = ("ko", "en", "neutral")  # 줄 언어 — 숫자 · 기호뿐인 줄은 neutral
 # 번호 칸 출처 — auto(Word 자동 번호) · typed(타자 번호) · cell(띠 표 · 번호 칸) · pair(번역 조항이 물려받음)
 NUMBER_SOURCES = ("auto", "typed", "cell", "pair")
@@ -36,6 +37,13 @@ TOBE_LINE_KINDS = ("sentence", "cell", "heading", "figure", "caption", "key_poin
 # 시작) · demote(앞 섹션에 합치기) · relabel(번호 · 제목 고치기) · start_group(섹션 안 묶음 시작) · drop_group(묶음 닫기 — G2). 끝에만
 # 더한다 — 값을 더하면 CHECK ck_tobe_edits_op를 넓히는 리비전도(0014)
 TOBE_EDIT_OPS = ("move_lines", "promote", "demote", "relabel", "start_group", "drop_group", "lang")
+# --- 한 문단 모델(2026-12-10 설계 — doc_lines · doc_paragraphs · line_tables · structure_edits, 리비전 0016) ---
+# 문단 label의 꼴(paragraphs.read_paragraph_head) — Excel Step No. 꼴을 label 글에서 다시 짐작하지 않으려고 문단에 함께 저장한다.
+# 값을 더하면 CHECK ck_doc_paragraphs_label_kind를 넓히는 리비전도
+PARAGRAPH_LABEL_KINDS = ("clause", "chapter", "step", "letter", "front_number", "appendix", "title", "none")
+PARAGRAPH_LABEL_MAX = 100  # doc_paragraphs.label 글자 수 — 번호(9마디 · 4자리) · "Document Relationships" · "Appendix n"이 든다
+# 구조 조작의 종류(structure_edits.op) — 기록 하나가 되돌리기 한 번이다(스텝 4 paragraph_edit). 값을 더하면 CHECK를 넓히는 리비전도
+STRUCTURE_EDIT_OPS = ("new_paragraph", "attach_up", "send_down", "hide", "show", "split_line", "join_next", "read_table")
 # --- 매핑(N09) ---
 # As-is 쪽 대상 — 아래 것이 이긴다(줄 > 묶음 > 문서, mapping_rules.resolve_targets). 차례는 넓은 것부터
 MAPPING_SOURCE_KINDS = ("document", "group", "line")

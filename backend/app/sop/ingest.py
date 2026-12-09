@@ -1,7 +1,8 @@
 """문서 업로드 — 파일 검사 · 겹침 확인 · 격리 추출 · 누락 대조 뒤 문서 · 원본 · 추출(표 · 블록 · 그림)을 한 쓰기 트랜잭션으로 저장한다.
 
 v1 `ingest.py`(태그 v1-final)의 흐름을 v2 표에 맞춰 옮겼다: 크기 확인 → sha256 겹침 → 자식 프로세스 추출(동시 2) → 언어 배치 ·
-As-is 줄 셈(스레드) → 쓰기. As-is 문서는 Ready가 되는 같은 트랜잭션에서 줄 · 번호 묶음 · 표 읽기를 쓴다(N3-R1).
+파싱(스레드) → 쓰기. 두 쪽 모두 같은 파서(paragraphs.parse_document)로 줄 · 문단 · 표 읽기를 짓고 Ready가 되는 같은 트랜잭션에서
+쓴다(설계 2026-12-10 한 문단 모델 §5 — 같은 docx는 어느 쪽에 올려도 같은 줄 · 문단 · 숨김).
 받지 않는 파일(형식 · 크기 · 추출 거절)과 추출 실패도 까닭과 함께 문서 행으로 남긴다 — 화면이 까닭을 보인다(N2-R1).
 """
 
@@ -18,10 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.settings import settings
-from app.sop.asis import write_asis_build
-from app.sop.asis_groups import find_fallback_lang, is_outside_flow
-from app.sop.asis_lines import AsisBuild, build_asis_lines
-from app.sop.constants import ASIS_SIDE, DOC_KINDS, MEMBER_ROLES, TOBE_SIDE
+from app.sop.constants import DOC_KINDS, MEMBER_ROLES, OUTPUT_LANGS, OUTSIDE_FLOW_PARTS, TOBE_SIDE
 from app.sop.doc_meta import HeaderFields, detect_header_fields, detect_language_layout
 from app.sop.errors import raise_rule
 from app.sop.events import record_event
@@ -40,12 +38,12 @@ from app.sop.filename import parse_file_name
 from app.sop.icon_dictionary import load_dictionary_md5s
 from app.sop.membership import ensure_active_account, resolve_bundle_role
 from app.sop.models import Block, Bundle, DocImage, DocTable, Document, DocumentFile, Extraction
+from app.sop.paragraph_store import write_parsed
+from app.sop.paragraphs import ParsedDocument, parse_document
 from app.sop.segment import RULE_PARAGRAPH, has_unstorable_char
 from app.sop.axis import apply_auto_axis
 from app.sop.template_rules import ActiveTemplate, guess_doc_kind, pick_sop_styles, score_template
 from app.sop.templates import load_active_templates
-from app.sop.tobe import write_tobe_tree
-from app.sop.tobe_tree import TreeDraft, build_tobe_tree
 
 logger = logging.getLogger(__name__)
 
@@ -98,15 +96,17 @@ def read_kind_from_file_name(file_name: str) -> str:
 
 
 def find_output_language_warning(
-    lang_layout: str | None, output_lang: str, asis: AsisBuild | None = None
+    lang_layout: str | None, output_lang: str, parsed: ParsedDocument | None = None
 ) -> dict[str, object] | None:
-    """문서에 묶음 출력 언어의 줄이 하나도 없으면 경고 — 그 문서는 다른 언어 줄로 대신 보인다(N2-R8 · N3-R5).
+    """문서에 묶음 출력 언어의 줄이 하나도 없으면 경고 — 그 문서는 다른 언어 줄이 보임으로 시작한다(N2-R8, 파서 §5.2 숨김 처음 값).
 
-    As-is는 묶음 줄기 안 줄(잡음 · 머리말 · 꼬리말 · 각주 밖, is_outside_flow)의 언어로 본다 — 보기가 묶음마다 다른 언어로 대신 보이는 조건(asis_groups.find_fallback_lang)과 같다.
-    To-be는 아직 줄이 없어 언어 배치로 본다(한쪽 언어뿐인 배치가 출력 언어와 다를 때).
+    파싱한 문서는 본문 흐름 안 줄(목차 · 1장 앞 · 개정 이력 · 머리말 · 꼬리말 · 각주 밖)의 언어로 본다. 파싱하지 못한 문서는 언어
+    배치로 본다(한쪽 언어뿐인 배치가 출력 언어와 다를 때).
     """
-    if asis is not None:
-        shown = find_fallback_lang((line.lang for line in asis.lines if not is_outside_flow(line)), output_lang)
+    if parsed is not None:
+        langs = {line.lang for line in parsed.lines if line.noise_kind is None and line.part not in OUTSIDE_FLOW_PARTS}
+        other = next(lang for lang in OUTPUT_LANGS if lang != output_lang)
+        shown = other if output_lang not in langs and other in langs else None
     else:
         only = _ONLY_LANGUAGE.get(lang_layout or "")
         shown = only if only != output_lang else None
@@ -117,11 +117,10 @@ def find_output_language_warning(
 
 @dataclass(frozen=True)
 class Analysis:
-    """추출 뒤 쓰기 전에 셈한 것 — 언어 배치(읽지 못한 문서는 None), As-is 줄(As-is ready 문서만), To-be 섹션 나무(To-be ready 문서만)."""
+    """추출 뒤 쓰기 전에 셈한 것 — 언어 배치와 파서 결과(읽지 못한 문서는 둘 다 None)."""
 
     lang_layout: str | None
-    asis: AsisBuild | None
-    tobe: TreeDraft | None = None
+    parsed: ParsedDocument | None
 
 
 @dataclass(frozen=True)
@@ -152,7 +151,7 @@ async def ingest_upload(
 
     outcome = await _extract(data, file_name)
     missing = await _find_missing(outcome)
-    analysis = await _analyze(outcome, side)
+    analysis = await _analyze(outcome, output_lang)
 
     # --- 쓰기 트랜잭션: 파싱하는 동안 바뀌었을 수 있어 묶음을 잠그고 다시 검사한다 ---
     locked = await session.get(Bundle, bundle_id, with_for_update=True, populate_existing=True)
@@ -178,10 +177,8 @@ async def ingest_upload(
         session.add(DocumentFile(document_id=document.id, content=data))
         block_count = await _write_extraction(session, document.id, outcome.result, outcome.aux_error, missing)
         await apply_auto_axis(session, document)  # 공장 · 기기 — To-be는 표 + 제목, As-is는 제목 짐작(N7-R3 · R4)
-    if analysis.asis is not None:
-        await write_asis_build(session, document.id, analysis.asis, output_lang)
-    if analysis.tobe is not None:  # To-be 문서는 Ready가 되는 이 트랜잭션에서 섹션 나무가 생긴다(N4-R1)
-        await write_tobe_tree(session, document, analysis.tobe)
+    if analysis.parsed is not None:  # 두 쪽 모두 Ready가 되는 이 트랜잭션에서 줄 · 문단이 생긴다
+        await write_parsed(session, document.id, analysis.parsed)
     locked.revision += 1
     record_event(
         session, bundle_id=bundle_id, actor=actor, kind="document.upload",
@@ -191,27 +188,28 @@ async def ingest_upload(
     logger.info(
         "document upload: bundle=%d document=%d side=%s status=%s reason=%s blocks=%d lines=%d aux=%s error=%s",
         bundle_id, document.id, side, document.status, document.reject_code or "-", block_count,
-        len(analysis.asis.lines) if analysis.asis is not None else 0, outcome.aux_error or "-", outcome.error_class or "-",
+        len(analysis.parsed.lines) if analysis.parsed is not None else 0, outcome.aux_error or "-", outcome.error_class or "-",
     )
     return IngestResult(document=document, bundle_revision=locked.revision)
 
 
-async def _analyze(outcome: WorkerResult, side: str) -> Analysis:
-    """언어 배치와 As-is 줄 · To-be 섹션 나무를 이벤트 루프 밖에서 셈한다 — 규칙 2 쪼개기는 200만 자 문서에 수 초가 든다. DB 연결을 잡기 전이다."""
+async def _analyze(outcome: WorkerResult, output_lang: str) -> Analysis:
+    """언어 배치와 파서 결과를 이벤트 루프 밖에서 셈한다 — 규칙 2 쪼개기는 200만 자 문서에 수 초가 든다. DB 연결을 잡기 전이다.
+    쪽을 받지 않는다 — 두 쪽이 같은 결과를 낸다."""
     result = outcome.result
     if result is None:
-        return Analysis(lang_layout=None, asis=None)
+        return Analysis(lang_layout=None, parsed=None)
     lang_layout = await asyncio.to_thread(
         detect_language_layout, result.blocks, has_language_halves=result.has_language_halves, rule=LAYOUT_RULE,
         split_lines=True,
     )
-    if side == TOBE_SIDE:
-        tree = await asyncio.to_thread(build_tobe_tree, result, lang_layout)
-        return Analysis(lang_layout=lang_layout, asis=None, tobe=tree)
-    if side != ASIS_SIDE:
-        return Analysis(lang_layout=lang_layout, asis=None)
-    asis = await asyncio.to_thread(build_asis_lines, result.blocks, result.tables, lang_layout, _map_figure_md5s(result))
-    return Analysis(lang_layout=lang_layout, asis=asis)
+    parsed = await asyncio.to_thread(parse_extract_result, result, lang_layout, output_lang)
+    return Analysis(lang_layout=lang_layout, parsed=parsed)
+
+
+def parse_extract_result(result: ExtractResult, lang_layout: str, output_lang: str) -> ParsedDocument:
+    """추출 결과 → 파서 결과 — 업로드와 다시 읽기(documents.reread_document)가 같은 입력을 짓는 한 자리."""
+    return parse_document(result.blocks, result.tables, lang_layout, _map_figure_md5s(result), output_lang)
 
 
 def _map_figure_md5s(result: ExtractResult) -> dict[int, str]:
@@ -247,7 +245,7 @@ def _build_document(
             for warning in result.warnings
             if warning.kind == WARNING_TRACKED_CHANGES_ACCEPTED
         ]
-        language_warning = find_output_language_warning(analysis.lang_layout, output_lang, analysis.asis)
+        language_warning = find_output_language_warning(analysis.lang_layout, output_lang, analysis.parsed)
         if language_warning is not None:
             warnings.append(language_warning)
     return Document(

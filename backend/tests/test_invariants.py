@@ -9,8 +9,12 @@ import re
 import tokenize
 from collections.abc import Callable, Iterable
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import pytest
+
+if TYPE_CHECKING:
+    from fastapi.testclient import TestClient
 
 APP = Path(__file__).resolve().parents[1] / "app"
 
@@ -300,3 +304,46 @@ def test_suggestion_reads_carry_no_score() -> None:
 
     assert leaked == []
     assert set(CandidateOut.model_fields) == {"node_id", "basis"}
+
+
+# --- 저장된 문단 불변식(설계 2026-12-10 §4.1) ---
+
+_PARAGRAPH_DOCS = ("S_AC1", "S_INTERLEAVED", "S_SEPARATE", "S_STEP_TABLE", "S_COVER_SPEC_APPENDIX", "S_BAND_NOISE")
+
+
+def test_stored_paragraphs_contiguous_nonempty(
+    client: "TestClient", clean_bundles: None, clean_directory: None, enforce: None, demo_access: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 문단은 이어진 줄 구간이고 비지 않는다 — 합성 As-is 사례 · To-be WI · SOP를 두 쪽에 올린 뒤 이 DB의 모든 문서를 본다.
+    # 어기면 paragraph_store.write_parsed나 그 문서를 고친 조작이 문단을 쪼개거나 비운 것이다(줄을 옮긴 뒤 빈 문단은 같은 쓰기에서 지운다)
+    from app.sop import ingest
+    from app.sop.extract import worker
+    from app.sop.paragraph_store import find_broken_paragraphs
+    from scripts.synthetic_tobe import TOBE_SOP_FILE_NAME, TOBE_WI_FILE_NAME, build_tobe_sop, build_tobe_wi
+    from tests.access_helpers import add_grant, run_in_session
+    from tests.golden.asis_cases import CASES
+    from tests.sop_helpers import OWNER, create_bundle
+
+    monkeypatch.setattr("app.settings.settings.app_sysadmins", "dev.admin")
+    monkeypatch.setattr(ingest, "extract_in_subprocess", _run_extraction_inline(worker))
+    add_grant("user", "qa.member", permission="bundle.create")
+    bundle_id = create_bundle(client)["id"]
+    uploads = [(CASES[key](), f"SYNTHETIC_{key}.docx") for key in _PARAGRAPH_DOCS]
+    uploads += [(build_tobe_wi(), TOBE_WI_FILE_NAME), (build_tobe_sop(), TOBE_SOP_FILE_NAME)]
+    for data, name in uploads:
+        for side in ("asis", "tobe"):
+            response = client.post(
+                f"/api/bundles/{bundle_id}/documents", data={"side": side},
+                files={"file": (name, data, "application/octet-stream")}, headers=OWNER,
+            )
+            assert response.status_code == 201, response.text
+
+    assert run_in_session(find_broken_paragraphs) == []
+
+
+def _run_extraction_inline(worker: Any) -> Callable[..., Any]:
+    async def run_inline(data: bytes, file_format: str, limits: Any, **_: object) -> Any:
+        return worker.run_extraction(data, file_format, limits)
+
+    return run_inline

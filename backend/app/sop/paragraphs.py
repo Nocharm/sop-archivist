@@ -8,9 +8,10 @@ As-is · To-be가 같은 함수 `parse_document`를 부른다 — 쪽(side) 인�
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from typing import Protocol, TypeVar
 
 from app.sop.asis_lines import AsisLineDraft, SourceBlock, SourceTable, build_asis_lines
-from app.sop.constants import OUTPUT_LANGS, OUTSIDE_FLOW_PARTS
+from app.sop.constants import OUTPUT_LANGS, OUTSIDE_FLOW_PARTS, PARAGRAPH_LABEL_KINDS
 from app.sop.noise import NOISE_FRONT, NOISE_HISTORY, NOISE_TOC
 from app.sop.numbering import NUMBER_AUTO, NUMBER_PAIR
 from app.sop.segment import NEUTRAL, SENTENCE_TERMINATORS, has_visible_char, is_blank_char, is_heading_like
@@ -40,7 +41,7 @@ class ParagraphRules:
 
 
 DEFAULT_RULES = ParagraphRules()
-LABEL_KINDS = ("clause", "chapter", "step", "letter", "front_number", "appendix", "title", "none")
+LABEL_KINDS = PARAGRAPH_LABEL_KINDS  # doc_paragraphs.label_kind CHECK와 같은 튜플
 KIND_CLAUSE, KIND_CHAPTER, KIND_STEP, KIND_LETTER, KIND_FRONT, KIND_APPENDIX, KIND_TITLE, KIND_NONE = LABEL_KINDS
 # 줄 앞 번호 문단을 여는 섹션 — 글자 행(WI A · B) · 앞쪽 부분 · 번호 없는 문단 아래에서는 열지 않는다(G3)
 _FRONT_NUMBER_SECTIONS = (KIND_CLAUSE, KIND_CHAPTER, KIND_STEP, KIND_APPENDIX)
@@ -822,3 +823,65 @@ def _find_output_below(
                 found[index] = True
                 break
     return found
+
+
+# --- 읽을 때 셈하는 것(저장하지 않는다 — 문단 행 · Excel · 조작이 같은 함수를 쓴다) ---
+
+
+class HeadLine(Protocol):
+    """대표 줄 고르기 · 제목이 읽는 줄의 칸 — ParsedLine과 저장된 줄(models.DocLine)이 함께 맞춘다."""
+
+    kind: str
+    text: str
+    hidden: bool
+    number_hidden_len: int
+
+
+HL = TypeVar("HL", bound=HeadLine)
+
+
+def pick_head_line(lines: Sequence[HL]) -> HL | None:
+    """문단의 대표 줄 — 보이는 첫 줄, 모두 숨었으면 글이 있는 첫 줄(표 자리 줄은 글이 없다), 그것도 없으면 첫 줄(§4.1)."""
+    for line in lines:
+        if not line.hidden:
+            return line
+    return next((line for line in lines if line.kind != _TABLE_KIND and has_visible_char(line.text)), lines[0] if lines else None)
+
+
+def build_paragraph_title(line: HeadLine, label: str) -> str:
+    """문단 제목 — 대표 줄 글에서 번호를 뺀 것(원칙 1 "제목은 한 번만"). 번호 칸이 차지한 글자를 떼고, 그래도 label로 시작하면
+    (마침표 없는 "6 절차" · "Appendix 1. 제목" · "Chapter 2. 목적") label과 뒤따르는 점 · 쌍점 · 빈 글자를 뗀다."""
+    rest = _flatten(line.text[line.number_hidden_len:])
+    flat_label = _flatten(label)
+    if flat_label and rest.casefold().startswith(flat_label.casefold()):
+        after = rest[len(flat_label):]
+        if not after or not after[0].isalnum():  # "6"이 "60일"을 떼지 않게 — 번호 뒤는 글자 · 숫자가 아니어야 한다
+            rest = after.lstrip(".:").strip()
+    return rest
+
+
+_BREAK_KINDS = (KIND_CLAUSE, KIND_CHAPTER, KIND_STEP)  # 차례를 견주는 번호 꼴 — 줄 앞 번호 · 글자 · 부록은 섹션마다 다시 매긴다
+
+
+class LabeledParagraph(Protocol):
+    label: str
+    label_kind: str
+
+
+def find_label_breaks(paragraphs: Sequence[LabeledParagraph]) -> set[int]:
+    """번호 튐 ⚠(§5.2) — 문단 차례에서 처음 나온 번호 label이 바로 앞에 나온 번호 label보다 작은 문단의 자리. 이미 나온 label이
+    다시 나오는 것(한/영 반쪽의 둘째 반쪽)은 튐이 아니다. 짚기만 하고 고치지 않는다 — 고치기는 문단 조작이다."""
+    seen: set[str] = set()
+    last: tuple[int, ...] | None = None
+    breaks: set[int] = set()
+    for index, paragraph in enumerate(paragraphs):
+        if paragraph.label_kind not in _BREAK_KINDS:
+            continue
+        value = read_label_value(paragraph.label)
+        if value is None:
+            continue
+        if paragraph.label not in seen and last is not None and value < last:
+            breaks.add(index)
+        seen.add(paragraph.label)
+        last = value
+    return breaks

@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.0.69(2026-12-06 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-10 — 새 표 · 업로드 · 매핑을 문단으로(v3 스텝 3, 진행 중)
+
+- 3.1: 0016이 `doc_lines` · `doc_paragraphs`(label_kind 함께) · `line_tables` · `structure_edits`를 만들고 문서 이하 · 씨앗 묶음을 지운다(묶음 · 구성원 · 기록 · 아이콘 이름은 남김). 줄에 문단 판정 곁 칸(`style` · `heading_level` · `frame_row` · `wi_part` · `noise_kind` · `before_body` · `in_restarted_list`)을 ParsedLine 이름 그대로 담아 `paragraph_store.load_parsed_document`가 파서 결과를 그대로 되살린다(스텝 4 조작이 `build_head_context`를 다시 부름). 업로드는 두 쪽 모두 `parse_document` → `write_parsed`, 쪽 바꾸기는 side만 + 매핑 지움, `POST /documents/{id}/reread`(두 쪽)가 `tobe-reread`를 대신해 매핑 · 구조 · 조작 기록을 지우고 새로 짓는다(`impact`가 `{mappings, edits}`를 먼저 낸다).
+- 계획과 다르게 정한 것: 0016 downgrade는 `NotImplementedError` 대신 새 표만 버린다(지운 행은 못 되살리지만 `reset_db` · `test_downgrade_to_base_and_back`의 base ↔ head가 돈다). `clear_document_structure`는 매핑을 지우지 않고 조작 기록 수를 낸다 — 문서 매핑 지우기는 `mappings.delete_document_mappings` 한 길(문서 지우기와 같음). 옛 표 · 모듈은 3.5까지 남는다.
+
 ## 2026-12-10 — 두 쪽 같은 파서와 규칙 채점 틀(v3 스텝 2)
 
 - `app/sop/paragraphs.py` `parse_document` — 쪽 인자 없이 줄(`build_asis_lines` 그대로) · 이어진 문단 · 숨김 처음 값을 낸다. 문단 시작 판정은 `read_paragraph_head` 하나(조항 번호 · WI 틀 표 행 · 부록 제목 · 줄 앞 번호 · WI 앞쪽 표), 규칙 스위치는 `ParagraphRules`. 채점 `scripts/score_paragraphs.py` + 정답 19건(`tests/paragraph_answers/`, 생성기 문서 10 · 사례집 꼴 합성 9).

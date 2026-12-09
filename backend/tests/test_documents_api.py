@@ -15,7 +15,9 @@ from app.sop.extract.types import ExtractLimits
 from app.db import SessionLocal
 from app.models import Employee
 from app.sop.documents import build_content_disposition
-from app.sop.models import Block, BundleEvent, BundleMember, DocImage, DocTable, Document, DocumentFile, Extraction
+from app.sop.models import (
+    Block, BundleEvent, BundleMember, DocImage, DocLine, DocParagraph, DocTable, Document, DocumentFile, Extraction,
+)
 from tests.access_helpers import add_grant, run_in_session
 from tests.docx_factory import (
     TINY_PNG,
@@ -103,10 +105,10 @@ def test_upload_reads_the_document_and_fills_its_info(client: TestClient) -> Non
     assert (document["status"], document["reject_code"], document["warnings"], document["lang_layout"]) == (
         "ready", None, [], "ko_only",
     )
-    # 번호 묶음(N03)이 counts를 채운다 — "1." · "2."는 제목이 아닌 한 마디 번호라 묶음을 열지 않아 모두 (front)다
+    # 파서(한 문단 모델)가 counts를 채운다 — "1. 목적" · "2. 범위"는 제목 꼴 한 마디 번호라 문단을 하나씩 연다
     # axis는 N07이 채운다 — 값 목록이 비어 있으면 아무것도 고르지 않은 줄이다
     empty_axis = {"plants": [], "instruments": [], "source": None, "raw": None, "needs_review": False}
-    assert (document["template"], document["axis"], document["counts"]) == (None, empty_axis, {"lines": 4, "groups": 1})
+    assert (document["template"], document["axis"], document["counts"]) == (None, empty_axis, {"lines": 4, "paragraphs": 2})
     assert document["file_name"] == "SYNTHETIC_SOP-QA-0101 Balance v2.0.docx" and document["uploaded_by"] == "qa.member"
     assert out["bundle_revision"] == bundle["revision"] + 1 == get_bundle(client, bundle["id"])["revision"]
     listed = client.get(f"/api/bundles/{bundle['id']}/documents", headers=OWNER).json()
@@ -504,11 +506,11 @@ def test_delete_reports_the_impact_and_cascades(client: TestClient) -> None:
     stale = client.delete(f"/api/documents/{document_id}?revision=1", headers=OWNER)
     deleted_out = client.delete(f"/api/documents/{document_id}?revision={uploaded['bundle_revision']}", headers=OWNER)
 
-    # 매핑 표(N09)가 생기기 전이라 0 — N09가 이 수와 매핑의 CASCADE를 채운다
-    assert impact.json() == {"mappings": 0}
+    # 매핑 · 구조 조작이 없는 문서 — 매핑 지우기는 test_mappings_api, 조작 기록은 test_paragraph_store가 본다
+    assert impact.json() == {"mappings": 0, "edits": 0}
     assert (stale.status_code, stale.json()["detail"]["code"]) == (409, "revision_conflict")
     assert deleted_out.status_code == 200 and deleted_out.json() == {"bundle_revision": uploaded["bundle_revision"] + 1}
-    assert [_count(model) for model in (Block, DocTable, DocImage, Extraction, DocumentFile)] == [0, 0, 0, 0, 0]
+    assert [_count(model) for model in (Block, DocTable, DocImage, Extraction, DocumentFile, DocLine, DocParagraph)] == [0] * 7
     assert client.get(f"/api/bundles/{bundle['id']}/documents", headers=OWNER).json()["documents"] == []
     assert _events(bundle["id"])[-1] == ("document.delete", {"document_id": document_id, "side": "asis", "mappings": 0})
     # 지운 뒤에는 같은 파일을 다시 올릴 수 있다(바꿔 올리는 길은 지우고 다시 올리기다)
