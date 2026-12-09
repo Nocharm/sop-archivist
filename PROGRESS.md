@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.0.69(2026-12-06 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-09 — 숨은 줄 보기의 다시 그리기 좁히기(v2.3.3, 1차 L2)
+
+- To-be `showHidden`을 섹션 줄(`NodeRow`, memo) prop에서 빼 context로 펼친 글(`NodeLines`)만 읽게 했다. H 차오름은 배정 판 상태에서 빼 작은 저장소(`useSyncExternalStore`)에 두고 단추(`ProgressStrip`)만 구독한다 — `data-filling`은 그대로(스모크가 본다). 이펙트 수 그대로.
+- 확인: vitest 전체 · 숨은 줄 스모크 초록. Profiler로 커밋 범위를 재지는 않았다(구조로만 확인) — :4444 사용자 묶음에서 눈 단추 · H 체감은 사용자 확인.
+
 ## 2026-12-09 — 숨은 줄 단추는 As-is만 다시 받기(v2.3.2, 1차 L1)
 
 - 눈 단추가 `load()`로 As-is · To-be 나무 · 매핑 셋을 다시 받아 두 Tree가 통째로 다시 그려지던 것을, H 잠깐 보기와 같은 길(`switchHidden`)로 합쳐 As-is만 받게 했다. 끌 때는 켜기 전 As-is로 바로 돌리고(그사이 손질이 있었으면 As-is만), 받는 동안 단추에 도는 표시(`aria-busy`).

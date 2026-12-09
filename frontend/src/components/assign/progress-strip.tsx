@@ -12,7 +12,7 @@ import type { MappingProgress } from "@/lib/api-assign";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { HIDDEN_WHEN_EMPTY, STATE_FILTERS, type StateFilter } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
-import { HOLD_PEEK_MS, type HiddenView } from "@/lib/use-hidden-view";
+import { HOLD_PEEK_MS, useFilling, type HiddenView } from "@/lib/use-hidden-view";
 
 interface ProgressStripProps {
   progress: MappingProgress;
@@ -33,7 +33,7 @@ interface ProgressStripProps {
   onRetry: () => void;
   onDrop: () => void;
   /** 두 Tree의 숨은 줄 보기(lib/use-hidden-view.ts) - 되돌리기 왼쪽의 눈 단추 */
-  hidden: Pick<HiddenView, "isShown" | "isFilling" | "isBusy" | "toggle">;
+  hidden: Pick<HiddenView, "isShown" | "fill" | "isBusy" | "toggle">;
   /** 다른 모듈의 알림(이름 없는 아이콘 · 공장 미지정 · 번호 튐) - 짧은 글만, 풀이는 툴팁(띠가 한 줄에 든다) */
   notices?: ReactNode;
 }
@@ -42,6 +42,7 @@ const COUNTS = ["groups", "assigned", "split", "partial", "unassigned"] as const
 
 export function ProgressStrip({ progress, changes, filter, filterCounts, onFilter, canWrite, nSending, isHalted, onNextUnassigned, onUndo, onExport, onRetry, onDrop, hidden, notices }: ProgressStripProps) {
   const { t } = useI18n();
+  const isFilling = useFilling(hidden.fill);
   const details: [key: string, label: string, n: number][] = [
     ...COUNTS.map((key): [string, string, number] => [key, t(`assign.progress.${key}`), progress[key]]),
     ["changed", t("assign.progress.changed"), changes.changed],
@@ -123,7 +124,7 @@ export function ProgressStrip({ progress, changes, filter, filterCounts, onFilte
           aria-pressed={hidden.isShown}
           aria-busy={hidden.isBusy}
           aria-label={t("assign.edit.showHidden")}
-          data-filling={hidden.isFilling ? "" : undefined}
+          data-filling={isFilling ? "" : undefined}
           data-testid="assign-hidden"
           style={{ "--hold-ms": `${HOLD_PEEK_MS}ms` } as CSSProperties}
           onClick={hidden.toggle}

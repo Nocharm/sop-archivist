@@ -12,7 +12,7 @@
 "use client";
 
 import { ListTree, MoreHorizontal, PencilLine, Search } from "lucide-react";
-import { Fragment, memo, useMemo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { Fragment, createContext, memo, use, useMemo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import { HoverEdge } from "@/components/assign/hover-edge";
 import { IconText } from "@/components/assign/icon-chip";
@@ -108,6 +108,9 @@ interface TobeTreeProps {
   showHidden?: boolean;
 }
 
+// 숨은 줄 보기 - 펼친 글(NodeLines)만 읽는다. 섹션 줄(NodeRow) prop으로 내리면 켜고 끌 때 모든 섹션 줄이 다시 그려진다(넘김 L2)
+const HiddenLinesContext = createContext(false);
+
 interface OpenMenu {
   subject: TobeEditSubject;
   anchor: HTMLElement;
@@ -159,6 +162,7 @@ export const TobeTree = memo(function TobeTree({ rows: allRows, hasDocuments, re
   const list = useProgressiveList(rows, resetKey, { pageSize: PAGE_SIZE, minVisible: Math.max(pickedIndex, focusIndex, linkIndex) + 1 });
 
   return (
+    <HiddenLinesContext value={showHidden}>
     <section className="asg-col" data-testid="assign-tobe" aria-label={t("assign.tobe.title")}>
       <header className="asg-col-head">
         <TreePanelHead
@@ -223,7 +227,6 @@ export const TobeTree = memo(function TobeTree({ rows: allRows, hasDocuments, re
               openMenuId={readNodeMenuId(openMenu, row.info.node.id)}
               onMenu={setMenu}
               onJump={onJump}
-              showHidden={showHidden}
             />
           ),
         )}
@@ -237,6 +240,7 @@ export const TobeTree = memo(function TobeTree({ rows: allRows, hasDocuments, re
         </TobeEditMenu>
       )}
     </section>
+    </HiddenLinesContext>
   );
 });
 
@@ -377,10 +381,9 @@ interface NodeRowProps {
   openMenuId: string | null;
   onMenu: (menu: OpenMenu) => void;
   onJump: (request: JumpRequest, reveal: boolean) => void;
-  showHidden: boolean;
 }
 
-const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, search, matchKind, hitText, lineHits, isPicked, isAncestorOfPicked, isPointed, isOff, followKey, suggestRank, isOpen, lineLimit, onShowAllLines, isFolded, t, onPick, onToggle, onFold, canEdit, openMenuId, onMenu, onJump, showHidden }: NodeRowProps) {
+const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, search, matchKind, hitText, lineHits, isPicked, isAncestorOfPicked, isPointed, isOff, followKey, suggestRank, isOpen, lineLimit, onShowAllLines, isFolded, t, onPick, onToggle, onFold, canEdit, openMenuId, onMenu, onJump }: NodeRowProps) {
   const { node, depth } = info;
   const marks = search === null || matchKind === null ? null : markSearchFields([node.label, node.title], search, matchKind);
   const subject: TobeEditSubject = { kind: "node", document: info.document, node };
@@ -458,7 +461,7 @@ const NodeRow = memo(function NodeRow({ info, count, from, isLinked, tone, searc
       {hitPlan !== null && hitPlan.isHitView && lineSearch !== null ? (
         <NodeHitLines nodeId={node.id} depth={depth} plan={hitPlan} search={lineSearch} onShowAll={onShowAllLines} />
       ) : (
-        isOpen && <NodeLines nodeId={node.id} document={info.document} depth={depth} limit={lineLimit} search={lineSearch} canEdit={canEdit} openMenuId={openMenuId} t={t} onShowAll={onShowAllLines} onMenu={onMenu} onJump={onJump} showHidden={showHidden} />
+        isOpen && <NodeLines nodeId={node.id} document={info.document} depth={depth} limit={lineLimit} search={lineSearch} canEdit={canEdit} openMenuId={openMenuId} t={t} onShowAll={onShowAllLines} onMenu={onMenu} onJump={onJump} />
       )}
     </>
   );
@@ -513,12 +516,12 @@ interface NodeLinesProps {
   onShowAll: (nodeId: number) => void;
   onMenu: (menu: OpenMenu) => void;
   onJump: (request: JumpRequest, reveal: boolean) => void;
-  showHidden: boolean;
 }
 
 /** 섹션의 글(읽기 전용) - 펼칠 때 받고, 그 문서의 구조가 고쳐지면(마지막 고침 id가 바뀌면) 다시 받는다. limit이 있으면(저절로 연 섹션) 앞 줄만과 "+ n more".
  * 줄 끝 ⋯는 구조 고침(새 섹션 · 앞뒤 섹션으로) - 무엇이 켜지는지는 서버가 보낸 줄의 경계(edge)와 새 섹션 가능(can_promote)이 정한다 */
-function NodeLines({ nodeId, document, depth, limit, search, canEdit, openMenuId, t, onShowAll, onMenu, onJump, showHidden }: NodeLinesProps) {
+function NodeLines({ nodeId, document, depth, limit, search, canEdit, openMenuId, t, onShowAll, onMenu, onJump }: NodeLinesProps) {
+  const showHidden = use(HiddenLinesContext);
   const linesKey = `${nodeId}:${document.last_edit?.id ?? 0}`;
   const loaded = useLoaded((signal) => getTobeNodeLines(nodeId, signal), linesKey);
   // 숨은 줄 보기 - 두 언어 줄을 따로 받아 보통 글에 없는 줄을 숨은 줄로 끼운다. 받아 둔 것은 남겨 다시 켜면 바로 보인다

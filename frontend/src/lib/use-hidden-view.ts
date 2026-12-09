@@ -4,7 +4,7 @@
 // As-is는 자료 훅(use-assign-data)의 withHidden · setPeekHidden이 숨은 줄을 실은 As-is를 받고, To-be는 isShown을 받은 Tree가 펼친 글을 두 언어로 받는다.
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 
 import { findAssignKey, isTypingTarget, readKeyName } from "./assign-keys";
 
@@ -23,11 +23,39 @@ export interface HiddenViewSource {
   hiddenBusy: boolean;
 }
 
+/** H 차오름 - 단추만 구독한다(배정 판 상태에 두면 누르기 시작 · 다 찰 때마다 판 전체가 다시 그려진다, 넘김 L2) */
+export interface FillStore {
+  read: () => boolean;
+  subscribe: (listener: () => void) => () => void;
+}
+
+/** 차오름 저장소를 읽는다 - 단추 컴포넌트에서만 */
+export function useFilling(store: FillStore): boolean {
+  return useSyncExternalStore(store.subscribe, store.read, () => false);
+}
+
+function createFillStore(): FillStore & { set: (isFilling: boolean) => void } {
+  let isFilling = false;
+  const listeners = new Set<() => void>();
+  return {
+    read: () => isFilling,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    set(next) {
+      if (next === isFilling) return;
+      isFilling = next;
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
 export interface HiddenView {
   /** 두 Tree가 숨은 줄을 그린다 - 켰거나 잠깐 보는 중 */
   isShown: boolean;
-  /** H를 누르고 있어 단추에 색이 차오르는 중 */
-  isFilling: boolean;
+  /** H를 누르고 있어 단추에 색이 차오르는 중 - useFilling으로 읽는다 */
+  fill: FillStore;
   /** 숨은 줄이 흐려지며 빠지는 중 - 배정 판의 data-hidden-leaving */
   isLeaving: boolean;
   /** 숨은 줄 보기를 바꿔 받는 중 - 단추의 바쁨 표시 */
@@ -42,7 +70,8 @@ function prefersReducedMotion(): boolean {
 
 export function useHiddenView(source: HiddenViewSource): HiddenView {
   const [isPeeking, setPeeking] = useState(false);
-  const [isFilling, setFilling] = useState(false);
+  const [fill] = useState(createFillStore);
+  const setFilling = fill.set;
   const [isLeaving, setLeaving] = useState(false);
   const holdTimer = useRef<number | null>(null);
   const fadeTimer = useRef<number | null>(null);
@@ -126,7 +155,7 @@ export function useHiddenView(source: HiddenViewSource): HiddenView {
 
   return {
     isShown: source.withHidden || isPeeking,
-    isFilling,
+    fill,
     isLeaving,
     isBusy: source.hiddenBusy,
     toggle() {
