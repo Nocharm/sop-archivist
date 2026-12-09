@@ -18,6 +18,7 @@ import {
   canHideLines,
   listLineRows,
   listReadChoices,
+  listSplitPieces,
   peekUndo,
   popUndo,
   pushUndo,
@@ -149,6 +150,12 @@ describe("dialog defaults", () => {
     expect(canSplitAt("SYNTHETIC text", 14)).toBe(false);
     expect(canSplitAt("SYNTHETIC text", 9)).toBe(true);
     expect(canSplitAt("ab  ", 2)).toBe(false);
+  });
+
+  it("cuts the text at the server's sentence places for the split preview", () => {
+    const text = "SYNTHETIC one. SYNTHETIC two. SYNTHETIC three.";
+    expect(listSplitPieces(text, [text.indexOf("SYNTHETIC two"), text.indexOf("SYNTHETIC three")])).toEqual(["SYNTHETIC one.", "SYNTHETIC two.", "SYNTHETIC three."]);
+    expect(listSplitPieces(text, [])).toEqual([text]);
   });
 });
 

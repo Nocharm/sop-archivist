@@ -7,7 +7,7 @@ v1 `spans.py`(태그 v1-final)의 규칙을 그대로 옮겼다: 줄 글은 범�
 
 from collections.abc import Mapping, Sequence
 
-from app.sop.segment import has_visible_char, trim_blank_range
+from app.sop.segment import has_visible_char, split_sentences, trim_blank_range
 
 Span = tuple[int, int, int]  # (블록 seq, 시작, 끝) — 끝은 포함하지 않는다
 
@@ -32,6 +32,17 @@ def locate_text_offset(spans: Sequence[Span], at: int) -> tuple[int, int] | None
             return index, start + at - offset
         offset += end - start + 1
     return None
+
+
+def find_sentence_cuts(spans: Sequence[Span], block_texts: Mapping[int, str]) -> list[int]:
+    """문장마다 나누기(C5)의 자리 — 줄 글에서 둘째 문장부터의 시작 자리(오름차순). 문장 경계는 segment.split_sentences 하나가 정하고,
+    줄바꿈은 As-is 줄을 만들 때처럼 경계로 본다(split_lines=True — DOCX의 Shift+Enter · 칸 안 문단). 줄 글(build_unit_text)은
+    줄바꿈을 띄어쓰기로 편 글이라 줄바꿈을 살린 같은 길이의 글로 셈한다 — 자리는 줄 글 자리 그대로다. 범위 안 자리만 둔다."""
+    raw = " ".join(block_texts[seq][start:end] for seq, start, end in spans)
+    return [
+        start for start, _ in split_sentences(raw, split_lines=True)[1:]
+        if locate_text_offset(spans, start) is not None
+    ]
 
 
 def cut_spans(

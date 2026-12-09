@@ -369,6 +369,7 @@ interface IconDismissed {
 |---|---|---|---|
 | `POST /bundles/{id}/asis/edits` | 구성원(owner · editor) | `AsisEditIn`, `?with_hidden=1` 선택(응답의 문서를 그 보기로) | `AsisEditOut` |
 | `POST /bundles/{id}/asis/undo` | 구성원 | `{revision, document_id, base_edit_id}`, `?with_hidden=1` 선택 | `AsisEditOut` — 그 문서의 마지막 손질을 되돌린 모습 |
+| `GET /bundles/{id}/asis/lines/{line_id}/sentence-cuts` | 구성원 | — | `{cuts: number[]}` — 문장마다 나누기(C5)의 자리: 줄 글 안에서 둘째 문장부터의 시작 자리(오름차순). 경계는 `segment.split_sentences` 하나(줄바꿈도 경계 — As-is 줄을 만들 때와 같은 `split_lines`), 범위(`spans`) 안 자리만. 문장이 하나뿐이거나 나눌 수 없는 줄(그림 · 표 자리 · 캡션 · 잡음 · 행 줄)이면 `[]`. 이 묶음의 As-is 줄이 아니면 404(`asis_line_not_found` · `document_not_found`). 나누기 창을 열 때만 읽는다 — 줄 목록(`/asis`)에는 싣지 않는다(내용 줄이 2만 줄을 넘는 묶음) |
 
 ```ts
 interface AsisEditIn {
@@ -383,6 +384,7 @@ interface AsisEditIn {
   table_index?: number;       // 그 표와 안쪽 표의 모든 줄(표 머리 줄)
   value?: string | boolean;   // op마다 아래
   at?: number;                // split: 줄 글(text) 안에서 뒤 조각이 시작하는 자리
+  cuts?: number[];            // split: 뒤 조각들이 시작하는 자리 여럿(1~1,000개, 오름차순 · 중복 없음) — at과 둘 중 하나만(둘 다 · 둘 다 없음 · 다른 op는 422). 문장마다 나누기가 sentence-cuts 값을 그대로 보낸다
   keep?: "front" | "back";    // join: 두 줄의 매핑이 다를 때 남길 쪽
   confirm?: boolean;          // 매핑이 옮겨지거나 지워지는 손질을 확인하고 보낸다
 }
@@ -414,7 +416,7 @@ interface MovedMapping {
 | `dismiss` | 참거짓 | 그 줄의 ⚠를 끄거나 켠다(묶기는 그대로) |
 | `lang` | `ko` · `en` · `neutral` | 고른 글 줄 · 캡션(`line_ids` 그대로 — 범위는 받지 않는다, 사이의 숨은 번역 줄까지 바뀌면 안 된다)의 언어를 바꾼다 — 보이는 언어가 곧바로 바뀌고 문서 경고 `no_output_language_lines`도 다시 본다. 화면은 언어 말 없이 **Hide line**(출력 언어의 반대 언어로 — 묶음에 보이는 출력 언어 줄이 남을 때만, `asis-edit-model.canHideLines`) · **Show line**(숨은 줄을 출력 언어로)으로만 보낸다(1차 LG, `neutral`은 보내지 않는다) |
 | `noise` | 참거짓 | 잡음 표시를 붙이거나 걷는다(사람이 붙인 잡음은 `noise_kind`가 null). 표의 칸 줄이 모두 잡음이면 그 표의 자리 줄도 따른다 |
-| `split` | — (`at`) | 줄 하나를 `at`에서 둘로 — 범위(`spans`)를 가르고 두 조각의 번호를 다시 읽는다(번호는 앞 조각에). 앞 조각이 줄 id를 지키고 뒤 조각은 새 줄이다. 두 조각 모두 원래 줄의 줄 단위 매핑을 물려받는다. 자리가 글 끝이거나 한쪽이 비면 422 `split_at_edge` |
+| `split` | — (`at` 또는 `cuts`) | 줄 하나를 `at`에서 둘로, 또는 `cuts`의 자리마다 n+1조각으로 — 범위(`spans`)를 가르고 조각마다 번호를 다시 읽는다(번호는 첫 조각에). 첫 조각이 줄 id를 지키고 뒤 조각들은 새 줄이다(뒤 자리부터 자른다). 조각 모두 원래 줄의 줄 단위 매핑을 물려받고, 뒤 조각은 사람이 정한 열쇠 중 `key_pin`만 잇는다. 자리가 여럿이어도 손질 한 번 · 되돌리기 한 번이다. 한 자리라도 글 끝이거나 빈 조각을 남기면 전부 422 `split_at_edge`(`at`에 그 자리) |
 | `join` | — | 앞 줄(`line_ids[0]`)과 그다음 같은 언어 글 줄을 붙인다(`line_ids[1]`을 주면 그 줄이어야 한다) — 앞 줄의 번호 · id. 사이에 다른 언어(ko ↔ en) 글 줄만 끼어 있을 수 있고 칸 줄은 같은 칸 안에서만: 아니면 422 `join_not_adjacent`, 언어가 다르면 422 `join_language_differs` |
 | `read_as` | `paragraphs` · `rows` · `heading` | 표(`table_index`)의 줄을 업로드와 같은 규칙으로 다시 세운다(안쪽 표는 그대로). 띠 표는 `heading` ↔ `paragraphs`, 그 밖의 표는 `paragraphs` ↔ `rows`만 — 아니면 422 `table_read_not_allowed` |
 

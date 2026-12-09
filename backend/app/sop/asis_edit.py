@@ -27,7 +27,15 @@ from app.sop.asis import GroupRebuild, load_asis_sources, load_bundle_asis, rebu
 from app.sop.examples import refresh_document_examples
 from app.sop.asis_groups import find_fallback_lang, find_opener, is_content_line, is_outside_flow, list_line_keys
 from app.sop.asis_lines import READ_HEADING, READ_PARAGRAPHS, READ_ROWS, AsisLineDraft, build_asis_lines
-from app.sop.asis_spans import Span, cut_spans, join_close_spans, locate_text_offset, place_tokens, to_spans
+from app.sop.asis_spans import (
+    Span,
+    cut_spans,
+    find_sentence_cuts,
+    join_close_spans,
+    locate_text_offset,
+    place_tokens,
+    to_spans,
+)
 from app.sop.constants import (
     ASIS_SIDE,
     GROUP_KEY_MAX,
@@ -67,6 +75,7 @@ LANG_KINDS = ("heading", "sentence", "cell", "caption")  # 언어를 바꿀 수 
 _NUMBER_KIND = {"cell": "cell_sentence"}
 MAX_LINES = 20_000  # 한 손질이 받는 줄 id 수 — 최악 문서(7,000줄)를 통째로 고를 수 있게
 MAX_GROUPS = 5_000
+MAX_CUTS = 1_000  # 나누기 한 번이 받는 자리 수 — 문장마다 나누기(C5)가 긴 표 칸 하나를 문장 수만큼 자르는 데 넉넉하다
 # 줄 스냅숏에 담는 칸 — 글(text)과 묶음(group_id)은 담지 않는다(글은 범위로 다시 읽고 묶음은 다시 셈한다)
 _LINE_FIELDS = (
     "order_index", "part", "kind", "lang", "number", "number_hidden_len", "number_source", "is_noise", "noise_kind",
@@ -105,6 +114,8 @@ class AsisEditIn(_StrictModel):
     # read_as는 paragraphs · rows · heading
     value: ValueText | bool | None = None
     at: Annotated[int, Field(ge=1, le=10_000_000)] | None = None  # split: 줄 글 안에서 뒤 조각이 시작하는 자리
+    # split: 뒤 조각들이 시작하는 자리 여럿(오름차순 · 중복 없음, at과 함께 쓰지 않는다) — 문장마다 나누기(C5), 손질 한 번 · 되돌리기 한 번
+    cuts: Annotated[list[Annotated[int, Field(ge=1, le=10_000_000)]], Field(min_length=1, max_length=MAX_CUTS)] | None = None
     keep: Literal["front", "back"] | None = None  # join: 두 줄의 매핑이 다를 때 남길 쪽
     confirm: bool = False  # 매핑이 옮겨지거나 지워지는 손질을 확인하고 보낸다
 
@@ -125,8 +136,12 @@ class AsisEditIn(_StrictModel):
         ):
             raise ValueError(f"table_index and a value of {TABLE_READ_AS} are required")
         is_one_line_op = not self.group_ids and self.table_index is None and not self.span
-        if self.op == "split" and not (is_one_line_op and len(self.line_ids) == 1 and self.at is not None):
-            raise ValueError("split takes one line id and at")
+        if self.op == "split" and not (is_one_line_op and len(self.line_ids) == 1 and (self.at is None) != (self.cuts is None)):
+            raise ValueError("split takes one line id and either at or cuts")
+        if self.cuts is not None and self.op != "split":
+            raise ValueError("cuts is only for split")
+        if self.cuts is not None and any(later <= earlier for earlier, later in zip(self.cuts, self.cuts[1:], strict=False)):
+            raise ValueError("cuts must be ascending without repeats")
         if self.op == "join" and not (is_one_line_op and len(self.line_ids) in (1, 2)):
             raise ValueError("join takes the front line id (and optionally the next line id)")
         return self
@@ -597,41 +612,82 @@ async def _shift_tail(state: _State, after: int, delta: int) -> None:
             set_committed_value(line, "order_index", line.order_index + delta)
 
 
+def _cut_pieces(state: _State, line: AsisLine, spans: Sequence[Span], cuts: Sequence[int]) -> list[list[Span]]:
+    """줄의 범위를 자리들(오름차순)에서 잘라 조각 범위 목록(앞 조각부터)으로 — 뒤 자리부터 자른다: 앞 조각의 범위는 앞부분이 그대로라
+    앞 자리 값이 바뀌지 않는다. 한 자리라도 글 끝이거나 빈 조각을 남기면 전부 거절한다(422 split_at_edge)."""
+    pieces: list[list[Span]] = []
+    rest = list(spans)
+    for at in reversed(cuts):
+        located = locate_text_offset(rest, at) if 0 < at < len(line.text) else None
+        if located is None:
+            raise_rule(422, "split_at_edge", line_id=line.id, at=at)
+        left, right = cut_spans(rest, *located, state.texts)
+        if not left or not right:
+            raise_rule(422, "split_at_edge", line_id=line.id, at=at)
+        pieces.append(right)
+        rest = left
+    pieces.append(rest)
+    return pieces[::-1]
+
+
 async def _apply_split(state: _State, body: AsisEditIn) -> None:
+    """한 자리(at) 또는 여러 자리(cuts)에서 나눈다 — 자리가 여럿이어도 손질 한 번(되돌리기 한 번)이다. 번호는 첫 조각에 남는다."""
     line = pick_lines(state, body)[0]
     spans = to_spans(line.spans)
     await state.load_blocks({span[0] for span in spans})
     _ensure_editable(state, [line])
-    at = body.at or 0
-    located = locate_text_offset(spans, at) if 0 < at < len(line.text) else None
-    if located is None:
-        raise_rule(422, "split_at_edge", line_id=line.id, at=at)
-    left, right = cut_spans(spans, *located, state.texts)
-    if not left or not right:
-        raise_rule(422, "split_at_edge", line_id=line.id, at=at)
+    pieces = _cut_pieces(state, line, spans, body.cuts or [body.at or 0])
     tokens = list(line.icon_tokens or ())
     origin = _list_origin(line)
-    back = AsisLine(
-        document_id=line.document_id, order_index=line.order_index + 1, part=line.part, kind=line.kind, lang=line.lang,
-        text="", is_noise=False, noise_kind=None, is_ref=line.is_ref, block_seq=line.block_seq, xml_path=line.xml_path,
-        table_index=line.table_index, row_index=line.row_index, col_index=line.col_index, icon_tokens=[], spans=[],
-        # 뒤 조각은 앞 조각의 열쇠를 이어받는다 — 고정(pin)은 함께 갖고, 시작(start)은 앞 조각에만 남는다
-        key_start=None, key_pin=line.key_pin, break_dismissed=False, edited_from=origin,
-    )
-    _write_piece(state, back, line, right, kind=line.kind, lang=None, tokens=tokens, old_spans=spans)
-    await _shift_tail(state, line.order_index, 1)
-    state.shift = {"after": line.order_index, "delta": 1}
+    backs: list[AsisLine] = []
+    for offset, piece in enumerate(pieces[1:], start=1):
+        back = AsisLine(
+            document_id=line.document_id, order_index=line.order_index + offset, part=line.part, kind=line.kind,
+            lang=line.lang, text="", is_noise=False, noise_kind=None, is_ref=line.is_ref, block_seq=line.block_seq,
+            xml_path=line.xml_path, table_index=line.table_index, row_index=line.row_index, col_index=line.col_index,
+            icon_tokens=[], spans=[],
+            # 뒤 조각은 앞 조각의 열쇠를 이어받는다 — 고정(pin)은 함께 갖고, 시작(start)은 앞 조각에만 남는다
+            key_start=None, key_pin=line.key_pin, break_dismissed=False, edited_from=origin,
+        )
+        # 원래 줄을 고치기 전에 쓴다 — 번호 열 읽기(_read_number)가 원래 줄의 범위를 견준다
+        _write_piece(state, back, line, piece, kind=line.kind, lang=None, tokens=tokens, old_spans=spans)
+        backs.append(back)
+    await _shift_tail(state, line.order_index, len(backs))
+    state.shift = {"after": line.order_index, "delta": len(backs)}
     state.touch(line)
-    _write_piece(state, line, line, left, kind=line.kind, lang=None, tokens=tokens, old_spans=spans)
+    _write_piece(state, line, line, pieces[0], kind=line.kind, lang=None, tokens=tokens, old_spans=spans)
     line.edited_from = origin
-    state.session.add(back)
+    state.session.add_all(backs)
     await state.session.flush()
-    state.added.append(back)
-    state.lines.insert(state.lines.index(line) + 1, back)
-    _rehost_icons(state, [line, back])
-    # 나눈 조각은 둘 다 원래 줄의 매핑을 물려받는다 — 앞 조각은 제 id의 행 그대로, 뒤 조각은 같은 행을 새로
+    state.added.extend(backs)
+    at = state.lines.index(line) + 1
+    state.lines[at:at] = backs
+    _rehost_icons(state, [line, *backs])
+    # 나눈 조각은 모두 원래 줄의 매핑을 물려받는다 — 앞 조각은 제 id의 행 그대로, 뒤 조각들은 같은 행을 새로
     for row in (await _load_line_rows(state, [line.id]))[line.id]:
-        state.ledger.add(row, SOURCE_LINE, back.id)
+        for back in backs:
+            state.ledger.add(row, SOURCE_LINE, back.id)
+
+
+async def load_sentence_cuts(session: AsyncSession, bundle: Bundle, line_id: int) -> list[int]:
+    """문장마다 나누기(C5)의 자리 — 나누기 창을 열 때만 읽는다(줄 목록에 늘 싣지 않는다). 나눌 수 없는 줄(그림 · 행 줄 · 잡음)은 빈 목록.
+    이 묶음의 읽은 As-is 문서 줄이 아니면 404(asis_line_not_found · document_not_found)."""
+    line = await session.get(AsisLine, line_id)
+    if line is None:
+        raise_rule(404, "asis_line_not_found", line_ids=[line_id])
+    document = await load_asis_document(session, bundle, line.document_id)
+    if line.kind not in TEXT_KINDS or line.is_noise:
+        return []
+    spans = to_spans(line.spans)
+    extraction_id = await session.scalar(
+        select(Extraction.id).where(Extraction.document_id == document.id).order_by(Extraction.id.desc()).limit(1)
+    )
+    texts = dict((await session.execute(
+        select(Block.seq, Block.text).where(Block.extraction_id == extraction_id, Block.seq.in_({span[0] for span in spans}))
+    )).tuples().all())
+    if build_unit_text(spans, texts) != line.text:
+        return []  # 행 줄(Rows 표) — 범위로 자를 수 없다(_ensure_editable과 같은 판정)
+    return find_sentence_cuts(spans, texts)
 
 
 def _find_next(state: _State, front: AsisLine) -> AsisLine | None:

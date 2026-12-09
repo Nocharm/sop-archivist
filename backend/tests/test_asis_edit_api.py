@@ -438,6 +438,8 @@ def test_edits_are_for_members_and_for_lines_of_that_document(client: TestClient
         {"op": "read_as", "value": "rows"}, {"op": "read_as", "table_index": 0, "value": "cells"},
         {"op": "split"}, {"op": "split", "at": 0}, {"op": "join", "span": True}, {"op": "merge"},
         {"op": "key_pin", "value": "x" * 101}, {"op": "lang", "value": "en", "span": True},
+        {"op": "split", "at": 2, "cuts": [2]}, {"op": "split", "cuts": []}, {"op": "split", "cuts": [3, 2]},
+        {"op": "split", "cuts": [2, 2]}, {"op": "noise", "value": True, "cuts": [2]},
     ],
 )
 def test_malformed_edits_are_rejected_at_the_boundary(client: TestClient, body: dict) -> None:
@@ -792,6 +794,94 @@ def test_split_pieces_inherit_the_line_mapping_and_join_asks_which_to_keep(clien
     assert desk.mappings() == before
     kept_front = desk.edit("join", line_ids=[step, follower], keep="front")
     assert kept_front["applied"] is True and desk.mappings() == before
+
+
+# --- 문장마다 나누기 (C5) ---
+
+SENTENCES = "7.2.1 Clean the synthetic nozzle. Dry the synthetic nozzle. Record the synthetic lot."
+CELL = "Wipe the synthetic tray. Rinse the synthetic tray. Dry the synthetic tray."
+
+
+def _sentence_cuts(desk: Desk, line_id: int, headers: dict[str, str] = OWNER):  # noqa: ANN202 -- httpx 응답
+    return desk.client.get(f"/api/bundles/{desk.bundle_id}/asis/lines/{line_id}/sentence-cuts", headers=headers)
+
+
+def test_sentence_cuts_are_the_starts_of_the_second_sentence_on(client: TestClient) -> None:
+    desk = Desk(client, "E_SENTENCES")
+    other = Desk(client, "E_SPLIT")
+
+    three = _sentence_cuts(desk, desk.line("7.2.1 Clean"))
+    cell = _sentence_cuts(desk, desk.line("Wipe the synthetic tray."))
+    one = _sentence_cuts(desk, desk.line("Keep the synthetic records."))
+    outsider = _sentence_cuts(desk, desk.line("7.2.1 Clean"), headers=OUTSIDER)
+    other_bundle = _sentence_cuts(other, desk.line("7.2.1 Clean"))
+    missing = _sentence_cuts(desk, 2_000_000_000)
+
+    assert three.status_code == 200, three.text
+    assert three.json() == {"cuts": [SENTENCES.index("Dry"), SENTENCES.index("Record")]}
+    assert cell.json() == {"cuts": [CELL.index("Rinse"), CELL.index("Dry")]}
+    assert one.json() == {"cuts": []}  # 문장이 하나면 나눌 자리가 없다
+    assert outsider.status_code == 404
+    assert (other_bundle.status_code, other_bundle.json()["detail"]["code"]) == (404, "document_not_found")
+    assert (missing.status_code, missing.json()["detail"]["code"]) == (404, "asis_line_not_found")
+
+
+def test_split_by_sentence_is_one_edit_and_one_undo(client: TestClient) -> None:
+    desk = Desk(client, "E_SENTENCES", with_tobe=True)
+    start = desk.stored_lines()
+    step = desk.line("7.2.1 Clean")
+    desk.save_mapping({"kind": "line", "id": step}, "ch2/2.1")
+    before = desk.mappings()
+    n_edits = len(run_in_session(lambda session: _list_edit_ids(session, desk.doc)))
+    cuts = _sentence_cuts(desk, step).json()["cuts"]
+
+    desk.edit("split", line_ids=[step], cuts=cuts)
+
+    lines = {line["text"]: line for line in desk.read()["groups"][1]["lines"]}
+    assert list(lines)[:3] == ["7.2.1 Clean the synthetic nozzle.", "Dry the synthetic nozzle.", "Record the synthetic lot."]
+    assert [lines[text]["number"] for text in list(lines)[:3]] == ["7.2.1", None, None]  # 번호는 첫 조각에
+    assert lines["7.2.1 Clean the synthetic nozzle."]["id"] == step
+    assert desk.groups()["7.2.1"][:3] == list(lines)[:3]  # 뒤 조각들은 앞 조각의 묶음에 남는다
+    node = desk.nodes["ch2/2.1"]
+    pieces = [lines[text]["id"] for text in list(lines)[:3]]
+    assert desk.mappings() == sorted(("line", piece, node) for piece in pieces)  # 조각마다 줄 매핑을 물려받는다
+    assert len(run_in_session(lambda session: _list_edit_ids(session, desk.doc))) == n_edits + 1  # 손질 한 번
+
+    assert desk.undo().status_code == 200  # 되돌리기 한 번에 원래 한 줄
+
+    assert desk.stored_lines() == start
+    assert desk.mappings() == before
+
+
+def test_split_by_sentence_in_a_table_cell(client: TestClient) -> None:
+    desk = Desk(client, "E_SENTENCES")
+    start = desk.stored_lines()
+    cell = desk.line("Wipe the synthetic tray.")
+
+    desk.edit("split", line_ids=[cell], cuts=_sentence_cuts(desk, cell).json()["cuts"])
+
+    assert desk.groups()["7.2.2"][-3:] == ["Wipe the synthetic tray.", "Rinse the synthetic tray.", "Dry the synthetic tray."]
+    assert len(desk.stored_lines()) == len(start) + 2
+    assert desk.undo().status_code == 200
+    assert desk.stored_lines() == start
+
+
+def test_one_cut_at_the_edge_refuses_the_whole_split(client: TestClient) -> None:
+    desk = Desk(client, "E_SENTENCES")
+    start = desk.stored_lines()
+    step = desk.line("7.2.1 Clean")
+
+    at_end = desk.post("split", line_ids=[step], cuts=[SENTENCES.index("Dry"), len(SENTENCES)])
+    blank_piece = desk.post("split", line_ids=[step], cuts=[SENTENCES.index("Dry") - 1, SENTENCES.index("Dry")])
+
+    assert [(response.status_code, response.json()["detail"]["code"]) for response in (at_end, blank_piece)] == [
+        (422, "split_at_edge"), (422, "split_at_edge"),
+    ]
+    assert desk.stored_lines() == start
+
+
+async def _list_edit_ids(session: AsyncSession, document_id: int) -> list[int]:
+    return list(await session.scalars(select(AsisEdit.id).where(AsisEdit.document_id == document_id)))
 
 
 def test_icons_follow_their_text_and_leave_a_line_that_can_no_longer_host_them(client: TestClient) -> None:

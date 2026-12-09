@@ -8,7 +8,7 @@ import { useState, type ReactNode } from "react";
 
 import { BreakDialog, EditConfirm, ExcelDialog, KeyDialog, SplitDialog } from "@/components/assign/asis-edit-dialogs";
 import { showToast } from "@/components/ui/toast";
-import { applyParagraphExcel, downloadParagraphExcel, previewParagraphExcel, type AsisEditInput, type AsisEditResult, type AsisEditTarget } from "@/lib/api-asis-edit";
+import { applyParagraphExcel, downloadParagraphExcel, getSentenceCuts, previewParagraphExcel, type AsisEditInput, type AsisEditResult, type AsisEditTarget } from "@/lib/api-asis-edit";
 import type { AsisBreak, AsisDocument, AsisGroup, AsisLine, TableReadAs } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
 import {
@@ -31,7 +31,8 @@ import { saveBlob } from "@/lib/save-file";
 
 type Dialog =
   | { kind: "key"; mode: "start" | "move"; document: AsisDocument; target: AsisEditTarget; initial: string }
-  | { kind: "split"; document: AsisDocument; lineId: number; text: string }
+  /** cuts는 서버 sentence-cuts - 창을 연 뒤 받아 채운다(받는 동안 null) */
+  | { kind: "split"; document: AsisDocument; lineId: number; text: string; cuts: readonly number[] | null }
   | { kind: "break"; document: AsisDocument; group: AsisGroup; found: AsisBreak }
   | { kind: "confirm"; input: AsisEditInput; result: AsisEditResult }
   | { kind: "excel" };
@@ -70,6 +71,18 @@ export function useAsisEdit({ bundleId, outputLang, pick, nodeIndex, isBusy, enq
 
   const send = (document: AsisDocument, target: AsisEditTarget, rest: Omit<AsisEditInput, "document_id" | keyof AsisEditTarget>) => {
     enqueue({ type: "asis_edit", input: { document_id: document.id, ...target, ...rest } });
+  };
+
+  /** 나누기 창 - 창을 열 때만 그 줄의 문장 경계를 서버에 묻는다(줄 목록에 늘 싣지 않는다 - 2만 줄 문서). 받은 뒤 같은 창이면 채운다 */
+  const openSplit = (document: AsisDocument, line: AsisLine) => {
+    setDialog({ kind: "split", document, lineId: line.id, text: line.text, cuts: null });
+    const fill = (cuts: readonly number[]) => setDialog((open) => (open?.kind === "split" && open.lineId === line.id ? { ...open, cuts } : open));
+    getSentenceCuts(bundleId, line.id)
+      .then(({ cuts }) => fill(cuts))
+      .catch((error: unknown) => {
+        fill([]); // 한 자리 나누기는 그대로 쓸 수 있다
+        showToast(humanizeApiError(error, t), "error");
+      });
   };
 
   const describeScope = (target: AsisEditTarget) => {
@@ -156,7 +169,7 @@ export function useAsisEdit({ bundleId, outputLang, pick, nodeIndex, isBusy, enq
         {headLine !== undefined && (
           <>
             <div className="menu-sep" role="separator" />
-            <button type="button" role="menuitem" className="menu-item" data-testid={`${testId}-split`} onClick={run(() => setDialog({ kind: "split", document, lineId: headLine.id, text: headLine.text }))}>
+            <button type="button" role="menuitem" className="menu-item" data-testid={`${testId}-split`} onClick={run(() => openSplit(document, headLine))}>
               <Scissors size={14} strokeWidth={1.5} aria-hidden />
               <span className="flex-1">{t("assign.edit.split")}</span>
             </button>
@@ -167,7 +180,7 @@ export function useAsisEdit({ bundleId, outputLang, pick, nodeIndex, isBusy, enq
             <div className="menu-sep" role="separator" />
             {isShown && line.is_content !== false && (
               <>
-                <button type="button" role="menuitem" className="menu-item" data-testid={`${testId}-split`} onClick={run(() => setDialog({ kind: "split", document, lineId: line.id, text: line.text }))}>
+                <button type="button" role="menuitem" className="menu-item" data-testid={`${testId}-split`} onClick={run(() => openSplit(document, line))}>
                   <Scissors size={14} strokeWidth={1.5} aria-hidden />
                   <span className="flex-1">{t("assign.edit.split")}</span>
                 </button>
@@ -270,10 +283,11 @@ export function useAsisEdit({ bundleId, outputLang, pick, nodeIndex, isBusy, enq
       return (
         <SplitDialog
           text={dialog.text}
+          cuts={dialog.cuts}
           onClose={close}
-          onSubmit={(at) => {
+          onSubmit={(place) => {
             close();
-            send(dialog.document, { line_ids: [dialog.lineId] }, { op: "split", at });
+            send(dialog.document, { line_ids: [dialog.lineId] }, { op: "split", ...place });
           }}
         />
       );

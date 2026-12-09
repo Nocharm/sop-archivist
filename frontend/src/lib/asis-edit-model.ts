@@ -109,6 +109,12 @@ export function cleanGroupKey(typed: string): string {
   return typed.trim().split(/\s+/).filter(Boolean).join(" ");
 }
 
+/** 서버가 준 자리들(문장마다 나누기)에서 자른 조각 글 - 미리보기만 한다(자리는 서버 sentence-cuts 값, 화면이 문장을 셈하지 않는다) */
+export function listSplitPieces(text: string, cuts: readonly number[]): string[] {
+  const edges = [0, ...cuts, text.length];
+  return edges.slice(1).map((end, index) => text.slice(edges[index], end).trim());
+}
+
 /** 나눌 자리가 쓸 만한가 - 양쪽에 글자가 남아야 한다(서버가 split_at_edge로 다시 본다) */
 export function canSplitAt(text: string, at: number): boolean {
   return at > 0 && at < text.length && text.slice(0, at).trim() !== "" && text.slice(at).trim() !== "";

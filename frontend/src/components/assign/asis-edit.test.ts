@@ -25,7 +25,7 @@ const api = vi.hoisted(() => ({
   replaceJustifications: vi.fn(),
   getRecommendations: vi.fn(),
 }));
-const editApi = vi.hoisted(() => ({ postAsisEdit: vi.fn(), undoAsisEdit: vi.fn() }));
+const editApi = vi.hoisted(() => ({ postAsisEdit: vi.fn(), undoAsisEdit: vi.fn(), getSentenceCuts: vi.fn() }));
 vi.mock("@/lib/api-assign", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-assign")>()), ...api }));
 vi.mock("@/lib/api-asis-edit", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-asis-edit")>()), ...editApi }));
 vi.mock("@/lib/api-bundles", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-bundles")>()), getBundle: vi.fn(() => new Promise(() => {})) }));
@@ -103,6 +103,7 @@ beforeEach(() => {
   api.listJustificationPhrases.mockResolvedValue({ phrases: [] });
   api.listBundleJustifications.mockResolvedValue({ items: [], revision: 5 });
   api.getRecommendations.mockResolvedValue({ items: [], axis_relaxed: false, ai: { state: "off" } });
+  editApi.getSentenceCuts.mockResolvedValue({ cuts: [] });
   clearBundleStore();
   putBundle(BUNDLE);
   host = document.createElement("div");
@@ -301,6 +302,45 @@ describe("As-is edit tools on the assign board", () => {
 
     expect(editCalls().map((call) => [call.op, call.line_ids, call.at, call.base_edit_id])).toEqual([["split", [31], 5, 4], ["join", [30, 31], undefined, 5]]);
     expect(editApi.undoAsisEdit.mock.calls.map(([, body]) => body)).toEqual([{ revision: 6, document_id: 1, base_edit_id: 5 }]);
+    expect(find("assign-split-sentences")).toBeNull(); // 문장이 하나면(서버 cuts 빈 목록) 문장마다 나누기 단추가 없다
+  });
+
+  it("Split by sentence shows the server cuts as pieces, sends them as one edit and Ctrl+Z takes it back once", async () => {
+    const text = "This procedure defines the use. It applies to Plant A. Keep the records.";
+    const cuts = [text.indexOf("It"), text.indexOf("Keep")];
+    const many: AsisDocument = { ...DOC, last_edit_id: 4, groups: DOC.groups.map((item) => (item.id === 103 ? group(103, "1", [item.lines[0], line(31, text)], { breaks: [BREAK] }) : item)) };
+    api.getBundleAsis.mockResolvedValue({ documents: [many] });
+    editApi.getSentenceCuts.mockResolvedValue({ cuts });
+    await mount();
+    editApi.postAsisEdit.mockResolvedValue(applied(6, { ...many, last_edit_id: 5 }));
+    editApi.undoAsisEdit.mockResolvedValue(applied(7, many));
+    api.getBundleMappings.mockResolvedValue(mappings(6));
+    await click("assign-group-103-toggle");
+
+    await rightClick("assign-line-31");
+    await click("assign-edit-line-split");
+    await flush();
+    expect(editApi.getSentenceCuts.mock.calls).toEqual([[BUNDLE_ID, 31]]); // 창을 열 때만 묻는다
+    expect(find("assign-split-sentences")?.textContent).toBe("Split by sentence · 3 pieces");
+    await click("assign-split-sentences");
+    expect(find("assign-split-preview")?.dataset.pieces).toBe("3");
+    expect(["assign-split-piece-0", "assign-split-piece-1", "assign-split-piece-2"].map((id) => find(id)?.textContent)).toEqual(["This procedure defines the use.", "It applies to Plant A.", "Keep the records."]);
+    // 글 안을 누르면 한 자리 나누기로 돌아가고, 문장마다 나누기를 다시 누르면 조각 셋
+    const area = find("assign-split-text") as HTMLTextAreaElement;
+    await act(async () => {
+      area.setSelectionRange(5, 5);
+      area.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(find("assign-split-piece-0")).toBeNull();
+    expect(find("assign-split-front")?.textContent).toBe("This");
+    await click("assign-split-sentences");
+    await click("assign-split-confirm");
+    await flush();
+    await press("KeyZ", "z", { ctrlKey: true });
+    await flush();
+
+    expect(editCalls().map((call) => [call.op, call.line_ids, call.at, call.cuts])).toEqual([["split", [31], undefined, cuts]]);
+    expect(editApi.undoAsisEdit.mock.calls.map(([, body]) => body)).toEqual([{ revision: 6, document_id: 1, base_edit_id: 5 }]); // 되돌리기 한 번
   });
 
   it("Hidden lines reads the As-is again with the other language and noise, dimmed with their own menu", async () => {

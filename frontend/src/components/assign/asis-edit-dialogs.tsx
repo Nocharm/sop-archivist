@@ -11,7 +11,7 @@ import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { BusyLabel } from "@/components/ui/motion";
 import type { AsisEditQuestion, MovedMapping, ParagraphImport } from "@/lib/api-asis-edit";
 import { humanizeApiError, type TFunc } from "@/lib/api-errors";
-import { canSplitAt, cleanGroupKey, filterGroupKeys, type BreakSide } from "@/lib/asis-edit-model";
+import { canSplitAt, cleanGroupKey, filterGroupKeys, listSplitPieces, type BreakSide } from "@/lib/asis-edit-model";
 import { formatNodeLabelWithDoc, type NodeIndex } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
 import { BUTTON_PRIMARY, BUTTON_SECONDARY, INPUT_FIELD } from "@/lib/ui-classes";
@@ -97,10 +97,31 @@ export function KeyDialog({ mode, initial, keys, scope, onSubmit, onClose }: Key
 
 // --- 나누기 ---
 
-export function SplitDialog({ text, onSubmit, onClose }: { text: string; onSubmit: (at: number) => void; onClose: () => void }) {
+/** 나누기 창이 보내는 자리 - 손으로 고른 한 자리(at) 또는 서버가 준 문장 경계 전부(cuts, 손질 한 번 · 되돌리기 한 번) */
+export type SplitPlace = { at: number } | { cuts: number[] };
+
+interface SplitDialogProps {
+  text: string;
+  /** 서버 sentence-cuts(둘째 문장부터의 시작 자리) - 읽는 동안은 null, 하나 이상이면 문장마다 나누기 단추가 보인다 */
+  cuts: readonly number[] | null;
+  onSubmit: (place: SplitPlace) => void;
+  onClose: () => void;
+}
+
+export function SplitDialog({ text, cuts, onSubmit, onClose }: SplitDialogProps) {
   const { t } = useI18n();
   const [at, setAt] = useState(0);
-  const isReady = canSplitAt(text, at);
+  // 문장마다 나누기를 눌렀다 - 글 안을 다시 누르면 한 자리 나누기로 돌아간다
+  const [isBySentence, setIsBySentence] = useState(false);
+  const sentenceCuts = cuts !== null && cuts.length >= 1 ? cuts : null;
+  const sentencePieces = sentenceCuts === null ? [] : listSplitPieces(text, sentenceCuts);
+  const isSentenceMode = isBySentence && sentenceCuts !== null;
+  const isReady = isSentenceMode || canSplitAt(text, at);
+  const pickPlace = (place: number) => {
+    setAt(place);
+    setIsBySentence(false);
+  };
+  const submit = () => onSubmit(isSentenceMode && sentenceCuts !== null ? { cuts: [...sentenceCuts] } : { at });
   return (
     <Modal
       testId="assign-split-dialog"
@@ -113,7 +134,7 @@ export function SplitDialog({ text, onSubmit, onClose }: { text: string; onSubmi
             <X size={16} strokeWidth={1.5} aria-hidden />
             {t("common.cancel")}
           </button>
-          <button type="button" className={BUTTON_PRIMARY} disabled={!isReady} data-testid="assign-split-confirm" onClick={() => onSubmit(at)}>
+          <button type="button" className={BUTTON_PRIMARY} disabled={!isReady} data-testid="assign-split-confirm" onClick={submit}>
             <Scissors size={16} strokeWidth={1.5} aria-hidden />
             {t("assign.edit.splitConfirm")}
           </button>
@@ -122,6 +143,15 @@ export function SplitDialog({ text, onSubmit, onClose }: { text: string; onSubmi
     >
       <div className="space-y-3">
         <p className="text-xs leading-5 text-ink-3">{t("assign.edit.splitHelp")}</p>
+        {sentenceCuts !== null && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="btn" aria-pressed={isSentenceMode} data-testid="assign-split-sentences" onClick={() => setIsBySentence(true)}>
+              <Scissors size={14} strokeWidth={1.5} aria-hidden />
+              {t("assign.edit.splitSentences", { count: sentencePieces.length })}
+            </button>
+            <span className="text-xs leading-5 text-ink-3">{t("assign.edit.splitSentencesHelp")}</span>
+          </div>
+        )}
         <textarea
           readOnly
           className={`${INPUT_FIELD} h-28 py-1.5`}
@@ -129,20 +159,31 @@ export function SplitDialog({ text, onSubmit, onClose }: { text: string; onSubmi
           aria-label={t("assign.edit.splitText")}
           data-testid="assign-split-text"
           // 글은 고치지 못한다 - 커서 자리만 읽는다(누르기 · 화살표 글쇠 · 끌어 고르기의 시작)
+          // 누르기 · 글쇠만 한 자리 모드로 돌린다 - onSelect는 창을 열 때도 불려 문장마다 고름을 지우면 안 된다
           onSelect={(event) => setAt(event.currentTarget.selectionStart)}
-          onClick={(event) => setAt(event.currentTarget.selectionStart)}
-          onKeyUp={(event) => setAt(event.currentTarget.selectionStart)}
+          onClick={(event) => pickPlace(event.currentTarget.selectionStart)}
+          onKeyUp={(event) => pickPlace(event.currentTarget.selectionStart)}
         />
-        <div className="grid gap-1.5 text-[13px] leading-5" data-testid="assign-split-preview" data-ready={isReady ? "" : undefined}>
-          <span className="rounded-md bg-sunken px-2 py-1 text-ink" data-testid="assign-split-front">
-            {isReady ? text.slice(0, at).trim() : t("assign.edit.splitPick")}
-          </span>
-          {isReady && (
-            <span className="rounded-md bg-sunken px-2 py-1 text-ink" data-testid="assign-split-back">
-              {text.slice(at).trim()}
+        {isSentenceMode ? (
+          <div className="grid gap-1.5 text-[13px] leading-5" data-testid="assign-split-preview" data-ready="" data-pieces={sentencePieces.length}>
+            {sentencePieces.map((piece, index) => (
+              <span key={index} className="rounded-md bg-sunken px-2 py-1 text-ink" data-testid={`assign-split-piece-${index}`}>
+                {piece}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <div className="grid gap-1.5 text-[13px] leading-5" data-testid="assign-split-preview" data-ready={isReady ? "" : undefined}>
+            <span className="rounded-md bg-sunken px-2 py-1 text-ink" data-testid="assign-split-front">
+              {isReady ? text.slice(0, at).trim() : t("assign.edit.splitPick")}
             </span>
-          )}
-        </div>
+            {isReady && (
+              <span className="rounded-md bg-sunken px-2 py-1 text-ink" data-testid="assign-split-back">
+                {text.slice(at).trim()}
+              </span>
+            )}
+          </div>
+        )}
       </div>
     </Modal>
   );

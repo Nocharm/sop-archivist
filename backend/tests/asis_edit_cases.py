@@ -76,9 +76,18 @@ E_ICON = (
     + h("7.3 Records", 2) + p("Keep the synthetic records.")
 )
 
+# C5 — 문장마다 나누기: 타자 번호가 든 세 문장 줄 · 세 문장이 든 표 칸 · 한 문장 줄
+E_SENTENCES = (
+    h("7.2 Cleaning", 2)
+    + p("7.2.1 Clean the synthetic nozzle. Dry the synthetic nozzle. Record the synthetic lot.")
+    + p("Keep the synthetic records.")
+    + table(["Step", "Description"], ["7.2.2", "Wipe the synthetic tray. Rinse the synthetic tray. Dry the synthetic tray."])
+)
+
 EDIT_CASES: dict[str, str] = {
     "E_COVER": E_COVER, "E_SPEC": E_SPEC, "E_APPENDIX": E_APPENDIX, "E_APPENDIX_MIXED": E_APPENDIX_MIXED,
     "E_BULLETS": E_BULLETS, "E_CLAUSES": E_CLAUSES, "E_STEP_TABLE": E_STEP_TABLE, "E_SPLIT": E_SPLIT, "E_TWENTY": E_TWENTY, "E_ICON": E_ICON,
+    "E_SENTENCES": E_SENTENCES,
 }
 
 

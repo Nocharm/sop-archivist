@@ -24,6 +24,8 @@ export interface AsisEditInput extends AsisEditTarget {
   value?: string | boolean | LineLang | TableReadAs;
   /** split - 줄 글 안에서 뒤 조각이 시작하는 자리 */
   at?: number;
+  /** split - 뒤 조각들이 시작하는 자리 여럿(오름차순, at과 함께 쓰지 않는다) - 문장마다 나누기, 손질 한 번 · 되돌리기 한 번 */
+  cuts?: number[];
   /** join - 두 줄의 매핑이 다를 때 남길 쪽 */
   keep?: "front" | "back";
   /** 매핑이 옮겨지거나 지워지는 손질을 확인하고 보낸다 */
@@ -60,6 +62,11 @@ function buildHiddenQuery(withHidden: boolean): string {
 
 export function postAsisEdit(bundleId: number, body: AsisEditInput & { revision: number; base_edit_id: number | null }, withHidden: boolean): Promise<AsisEditResult> {
   return apiFetch<AsisEditResult>(`/bundles/${bundleId}/asis/edits${buildHiddenQuery(withHidden)}`, { method: "POST", body: JSON.stringify(body) });
+}
+
+/** 문장마다 나누기의 자리 - 둘째 문장부터의 시작 자리(서버 segment.split_sentences). 나누기 창을 열 때만 읽는다 */
+export function getSentenceCuts(bundleId: number, lineId: number): Promise<{ cuts: number[] }> {
+  return apiFetch<{ cuts: number[] }>(`/bundles/${bundleId}/asis/lines/${lineId}/sentence-cuts`);
 }
 
 /** 그 문서의 마지막 손질을 되돌린다 */

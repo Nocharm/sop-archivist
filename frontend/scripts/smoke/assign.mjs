@@ -1349,8 +1349,21 @@ export async function run() {
       check("the heading line is not repeated under the group row", group.heading_line_id != null && (await page.locator(`[data-testid="assign-line-${group.heading_line_id}"]`).count()) === 0, String(group.heading_line_id));
       await page.locator(`[data-testid="assign-group-${group.id}-menu"]`).click();
       check("the group row menu splits the heading line", (await page.locator('[data-testid="assign-edit-group-split"]').count()) === 1);
-      await page.keyboard.press("Escape");
-      await page.locator('[data-testid="assign-edit-group-split"]').waitFor({ state: "detached", timeout: T });
+      // 나누기 창은 열 때만 서버에 문장 경계를 묻고, 경계가 하나 이상이면 Split by sentence · n pieces를 보인다(C5)
+      const cuts = (await json(await callApi(page, "GET", `/bundles/${bundleId}/asis/lines/${group.heading_line_id}/sentence-cuts`))).cuts;
+      const cutsRead = page.waitForResponse((response) => response.url().includes(`/asis/lines/${group.heading_line_id}/sentence-cuts`), { timeout: T });
+      await page.locator('[data-testid="assign-edit-group-split"]').click();
+      await wait(page, "assign-split-dialog");
+      await cutsRead;
+      const bySentence = page.locator('[data-testid="assign-split-sentences"]');
+      if (cuts.length > 0) await bySentence.waitFor({ timeout: T });
+      check(
+        "the split dialog offers Split by sentence only when the server found more than one sentence",
+        cuts.length > 0 ? (await bySentence.textContent()).trim() === `Split by sentence · ${cuts.length + 1} pieces` : (await bySentence.count()) === 0,
+        JSON.stringify(cuts),
+      );
+      await page.locator('[data-testid="assign-split-cancel"]').click();
+      await page.locator('[data-testid="assign-split-dialog"]').waitFor({ state: "detached", timeout: T });
       check("the lines inherit the group's target", (await page.locator(`[data-testid="assign-line-${sent.id}-chip"]`).getAttribute("data-inherited")) === "group");
       // 줄을 고른 동안 같은 묶음의 다른 줄은 한 번 누르기로 옮겨 간다(사용자 요청 2026-12-08) - 7.2.1은 머리 글 줄 밖의 줄이 하나라(1차 T1) 줄이 둘인 7.1에서 본다
       const other = groups["7.1"];
