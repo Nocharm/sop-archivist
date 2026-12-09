@@ -862,7 +862,7 @@ export function countGroupsByNode(states: Iterable<GroupState>): Map<number, num
 export type AssignCommand =
   /** sources는 누른 때의 대상 - 칩의 낙관 표시와 "방금 보낸 것 건너뛰기"가 읽는다 */
   | { type: "save"; ops: MappingOp[]; sources: readonly SourceRef[]; pick: PendingPick | null }
-  /** 이 화면에서 마지막으로 한 쓰기를 되돌린다 - 매핑 저장이거나 As-is 손질(lib/asis-edit-model.ts peekUndo) */
+  /** 이 화면에서 마지막으로 한 쓰기를 되돌린다 - 매핑 저장이거나 As-is 손질 · To-be 구조 고침(lib/asis-edit-model.ts peekUndo) */
   | { type: "undo" }
   /** As-is 손질 하나 - 같은 줄에 서서 차례대로 나간다(손질도 묶음 revision을 올린다) */
   | { type: "asis_edit"; input: AsisEditInput }
@@ -872,7 +872,7 @@ export type AssignCommand =
   | { type: "exact_send"; items: readonly { group_id: number; node_id: number }[] }
   /** Batch 탭 사유 갈래(2026-12-06 명세 §3) - 사유가 from과 같은 행 전부를 to로(POST /justifications/replace). 저장 한 번이라 Ctrl+Z도 한 번. 같은 글 판정은 서버 */
   | { type: "justification_replace"; from: string; to: string }
-  /** To-be 구조 고침 하나(2026-12-06 명세) - 같은 줄에 선다(묶음 revision을 올린다). Ctrl+Z의 차례 기억에는 들지 않는다(문서 메뉴로 되돌린다) */
+  /** To-be 구조 고침 하나(2026-12-06 명세) - 같은 줄에 선다(묶음 revision을 올린다). 받아들여지면 Ctrl+Z의 차례 기억에 든다 */
   | { type: "tobe_edit"; input: TobeEditInput }
   /** 그 문서의 마지막 구조 고침을 되돌린다(To-be 문서 머리 메뉴) - confirm은 새 섹션에 보낸 매핑이 원래 섹션으로 옮겨지는 것을 확인했다 */
   | { type: "tobe_undo"; documentId: number; confirm?: boolean };

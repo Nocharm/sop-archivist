@@ -1,5 +1,6 @@
 // 배정 화면의 To-be 구조 고침을 jsdom에 그려 가짜 API로 본다 - 메뉴 항목이 서버 값(can_demote · edge · 글 차례)으로 켜지고, 새 섹션 시작 → 나무 · "고침" 표시,
-// 매핑이 옮겨지는 합치기의 확인 창 → confirm으로 다시, 문서 머리의 되돌리기(남의 고침이면 까닭), 서버가 번호를 받지 않으면 번호 창을 다시, Ctrl+Z는 구조 고침을 되돌리지 않는다.
+// 매핑이 옮겨지는 합치기의 확인 창 → confirm으로 다시, 문서 머리의 되돌리기(남의 고침이면 까닭), 서버가 번호를 받지 않으면 번호 창을 다시,
+// Ctrl+Z는 마지막 쓰기가 구조 고침이면 그 문서의 마지막 고침을 되돌린다(C1 - 매핑 · As-is 손질과 한 차례, 확인 창 · 남의 고침 · 머리 메뉴 되돌리기).
 // 글쇠: 마우스로 연 ⋯ · 누른 문서 머리에 포커스만 남으면 글쇠는 화면(Enter 보내기 · Space 시트)의 것이고, 나무에서 사라진 섹션은 고른 섹션에서 빠진다.
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -8,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AssignBoard } from "@/components/assign/assign-board";
 import { listToasts } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
-import type { AsisDocument, AsisLine, GroupState, Mappings, TobeDocument, TobeEditMark, TobeLine, TobeNode } from "@/lib/api-assign";
+import type { AsisEditResult } from "@/lib/api-asis-edit";
+import type { AsisDocument, AsisLine, GroupState, Mappings, MappingWrite, TobeDocument, TobeEditMark, TobeLine, TobeNode } from "@/lib/api-assign";
 import type { Bundle } from "@/lib/api-bundles";
 import type { TobeEditInput, TobeEditResult } from "@/lib/api-tobe-edit";
 import { clearBundleStore, putBundle } from "@/lib/bundle-store";
@@ -27,11 +29,13 @@ const api = vi.hoisted(() => ({
   getRecommendations: vi.fn(),
 }));
 const editApi = vi.hoisted(() => ({ postTobeEdit: vi.fn(), undoTobeEdit: vi.fn() }));
+const asisApi = vi.hoisted(() => ({ postAsisEdit: vi.fn(), undoAsisEdit: vi.fn() }));
 // jsdom은 :focus-visible의 키보드 판단을 하지 않는다 - 키보드로 간 초점인지는 여기서 정한다(기본은 마우스로 누른 뒤 남은 포커스)
 const keyboard = vi.hoisted(() => ({ on: false }));
 vi.mock("@/lib/assign-keys", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/assign-keys")>()), hasKeyboardFocus: () => keyboard.on }));
 vi.mock("@/lib/api-assign", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-assign")>()), ...api }));
 vi.mock("@/lib/api-tobe-edit", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-tobe-edit")>()), ...editApi }));
+vi.mock("@/lib/api-asis-edit", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-asis-edit")>()), ...asisApi }));
 vi.mock("@/lib/api-bundles", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-bundles")>()), getBundle: vi.fn(() => new Promise(() => {})) }));
 
 const BUNDLE_ID = 7;
@@ -99,7 +103,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   Element.prototype.scrollIntoView = vi.fn();
   keyboard.on = false;
-  for (const mock of [...Object.values(api), ...Object.values(editApi)]) mock.mockReset();
+  for (const mock of [...Object.values(api), ...Object.values(editApi), ...Object.values(asisApi)]) mock.mockReset();
   api.getBundleAsis.mockResolvedValue({ documents: [ASIS] });
   api.getBundleTobe.mockResolvedValue({ documents: [DOC] });
   api.getBundleMappings.mockResolvedValue(mappings(5));
@@ -249,12 +253,11 @@ describe("To-be structure fix on the assign board", () => {
     expect(api.getBundleTobe.mock.calls.length).toBe(reads + 1);
   });
 
-  it("a number the server cannot read reopens the number box with the reason, and Ctrl+Z leaves structure fixes alone", async () => {
+  it("a number the server cannot read reopens the number box with the reason", async () => {
     await mount();
     const missing = new ApiError(422, "tobe_label_invalid");
     missing.rule = { code: "tobe_label_invalid", level: "clause", reason: "missing" };
     editApi.postTobeEdit.mockRejectedValueOnce(missing).mockResolvedValueOnce(applied(6, { ...DOC, last_edit: mark(11, "promote") }));
-    api.undoMappings.mockRejectedValue(new ApiError(422, "nothing_to_undo"));
 
     await openLineMenu(302);
     await click("assign-tobe-edit-promote");
@@ -267,10 +270,122 @@ describe("To-be structure fix on the assign board", () => {
     await act(async () => find("assign-tobe-label-confirm")?.click());
     await flush();
     expect(editCalls()[1].label).toBe("2.9");
+  });
+});
 
+describe("Ctrl+Z on To-be structure fixes", () => {
+  const MOVED: TobeDocument = { ...DOC, last_edit: mark(11, "move_lines") };
+  const write = (revision: number): MappingWrite => ({ revision, changed: true, rows_changed: [], rows_deleted: [], documents: [], groups: [], unchanged: {} });
+  const undoCalls = () => editApi.undoTobeEdit.mock.calls.map(([, body]) => body);
+  /** 펼친 섹션 3의 끝 줄을 다음 섹션으로 보낸다 - 고친 뒤 그 문서의 마지막 고침은 11 */
+  async function moveLastLine() {
+    editApi.postTobeEdit.mockResolvedValueOnce(applied(6, MOVED));
+    api.getBundleTobe.mockResolvedValue({ documents: [MOVED] });
+    api.getBundleMappings.mockResolvedValue(mappings(6));
+    await openLineMenu(303);
+    await click("assign-tobe-edit-move-next");
+    await flush();
+  }
+  const undo = async () => {
     await press("KeyZ", "z", { ctrlKey: true });
     await flush();
-    expect(editApi.undoTobeEdit).not.toHaveBeenCalled(); // Ctrl+Z는 매핑 · As-is 손질만
+    await flush();
+  };
+
+  it("undoes the last structure fix of that document with its current last edit", async () => {
+    await mount();
+    await moveLastLine();
+    editApi.undoTobeEdit.mockResolvedValueOnce(applied(7, DOC));
+    api.getBundleMappings.mockResolvedValue(mappings(7));
+    await undo();
+
+    expect(undoCalls()).toEqual([{ revision: 6, document_id: 50, base_edit_id: 11 }]);
+    expect(api.undoMappings).not.toHaveBeenCalled();
+  });
+
+  it("goes back through a mapping save, an As-is edit and a structure fix in the reverse order", async () => {
+    await mount();
+    api.saveMappings.mockResolvedValueOnce(write(6));
+    await click("assign-group-101");
+    await press("Delete", "Delete");
+    await flush();
+    const asisApplied: AsisEditResult = { applied: true, changed: true, revision: 7, document: { ...ASIS, last_edit_id: 9 }, moved_mappings: [], question: null };
+    asisApi.postAsisEdit.mockResolvedValueOnce(asisApplied);
+    api.getBundleMappings.mockResolvedValue(mappings(7));
+    if (find("assign-line-20") === null) await click("assign-group-101-toggle");
+    await act(async () => find("assign-line-20")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+    await click("assign-edit-line-not-start");
+    await flush();
+    expect(asisApi.postAsisEdit).toHaveBeenCalledTimes(1);
+    editApi.postTobeEdit.mockResolvedValueOnce(applied(8, MOVED));
+    api.getBundleMappings.mockResolvedValue(mappings(8));
+    await openLineMenu(303);
+    await click("assign-tobe-edit-move-next");
+    await flush();
+
+    editApi.undoTobeEdit.mockResolvedValueOnce(applied(9, DOC));
+    asisApi.undoAsisEdit.mockResolvedValueOnce({ ...asisApplied, revision: 10, document: ASIS });
+    api.undoMappings.mockResolvedValueOnce(write(11));
+    await undo();
+    await undo();
+    await undo();
+
+    const order = [editApi.undoTobeEdit, asisApi.undoAsisEdit, api.undoMappings].map((mock) => mock.mock.invocationCallOrder[0]);
+    expect(order.every((at) => at !== undefined)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order); // To-be · As-is · 매핑 차례
+    expect(undoCalls()).toEqual([{ revision: 8, document_id: 50, base_edit_id: 11 }]);
+  });
+
+  it("asks in the same window when assignments move back, then sends it again with confirm", async () => {
+    await mount();
+    await moveLastLine();
+    const asked: TobeEditResult = { applied: false, changed: false, revision: 6, document: null, moved_mappings: [{ source_kind: "group", source_id: 101, from_node_id: 4, to_node_id: 3, mode: "moved" }] };
+    editApi.undoTobeEdit.mockResolvedValueOnce(asked).mockResolvedValueOnce(applied(7, DOC));
+    await undo();
+    expect(find("assign-tobe-confirm-text")?.textContent).toBe("1 group(s) sent to this section will move to the section 2 before it.");
+    await click("assign-tobe-confirm-confirm");
+    await flush();
+
+    expect(undoCalls()).toEqual([
+      { revision: 6, document_id: 50, base_edit_id: 11 },
+      { revision: 6, document_id: 50, base_edit_id: 11, confirm: true },
+    ]);
+    // 확인해 되돌린 고침은 기억에서 빠졌다 - 다음 Ctrl+Z는 매핑 되돌리기
+    api.undoMappings.mockResolvedValueOnce(write(8));
+    await undo();
+    expect(editApi.undoTobeEdit).toHaveBeenCalledTimes(2);
+    expect(api.undoMappings).toHaveBeenCalledTimes(1);
+  });
+
+  it("says why when someone else's fix is on top, and the next Ctrl+Z goes to the write before it (like As-is edits)", async () => {
+    await mount();
+    await moveLastLine();
+    const refused = new ApiError(409, "undo_conflict");
+    refused.rule = { code: "undo_conflict", reason: "tobe_other_editor", edit_id: 13 };
+    editApi.undoTobeEdit.mockRejectedValue(refused);
+    api.getBundleTobe.mockResolvedValue({ documents: [{ ...DOC, last_edit: mark(13, "relabel", "other.member") }] });
+    await undo();
+    expect(listToasts().some((toast) => toast.text === "The last structure edit to this To-be document was made by someone else. You can only undo your own edits.")).toBe(true);
+
+    await undo();
+    expect(undoCalls()).toEqual([{ revision: 6, document_id: 50, base_edit_id: 11 }]); // 막힌 구조 고침은 기억에서 빠졌다 - 같은 거절을 되풀이하지 않는다
+    expect(api.undoMappings).toHaveBeenCalledTimes(1);
+  });
+
+  it("forgets the fix undone from the document head menu", async () => {
+    await mount();
+    await moveLastLine();
+    editApi.undoTobeEdit.mockResolvedValueOnce(applied(7, DOC));
+    api.getBundleTobe.mockResolvedValue({ documents: [DOC] });
+    api.getBundleMappings.mockResolvedValue(mappings(7));
+    await click("assign-tobe-doc-50-menu");
+    await click("assign-tobe-edit-undo");
+    await flush();
+    expect(editApi.undoTobeEdit).toHaveBeenCalledTimes(1);
+
+    api.undoMappings.mockResolvedValueOnce(write(8));
+    await undo();
+    expect(editApi.undoTobeEdit).toHaveBeenCalledTimes(1);
     expect(api.undoMappings).toHaveBeenCalledTimes(1);
   });
 });

@@ -150,8 +150,8 @@ export function readBreakSides(group: AsisGroup, found: AsisBreak): { prev: Brea
 
 // --- 되돌리기 차례 ---
 
-/** 이 화면에서 한 쓰기 하나 - 매핑 저장이거나 어느 문서의 As-is 손질 */
-export type UndoEntry = { kind: "mapping" } | { kind: "asis"; documentId: number };
+/** 이 화면에서 한 쓰기 하나 - 매핑 저장이거나 어느 문서의 As-is 손질 · To-be 구조 고침 */
+export type UndoEntry = { kind: "mapping" } | { kind: "asis"; documentId: number } | { kind: "tobe"; documentId: number };
 
 /** 기억해 두는 쓰기 수 - 넘으면 오래된 것부터 잊는다(잊은 뒤의 Ctrl+Z는 매핑 되돌리기로 간다) */
 export const MAX_UNDO_ENTRIES = 200;
@@ -161,7 +161,7 @@ export function pushUndo(stack: readonly UndoEntry[], entry: UndoEntry): UndoEnt
 }
 
 /**
- * Ctrl+Z가 되돌릴 것 - 이 화면에서 마지막으로 한 쓰기가 As-is 손질이면 그 문서의 손질, 아니면 매핑 저장.
+ * Ctrl+Z가 되돌릴 것 - 이 화면에서 마지막으로 한 쓰기가 As-is 손질 · To-be 구조 고침이면 그 문서의 마지막 고침, 아니면 매핑 저장.
  * 기억이 비었으면(막 들어왔거나 다시 읽은 뒤) 매핑 되돌리기다 - 서버가 내 마지막 저장을 안다
  */
 export function peekUndo(stack: readonly UndoEntry[]): UndoEntry {
@@ -172,13 +172,22 @@ export function popUndo(stack: readonly UndoEntry[]): UndoEntry[] {
   return stack.slice(0, -1);
 }
 
-/** 문서 메뉴에서 그 문서의 손질을 되돌렸다 - 기억에서 그 문서의 마지막 손질을 뺀다 */
-export function dropLastAsisUndo(stack: readonly UndoEntry[], documentId: number): UndoEntry[] {
+function dropLastUndo(stack: readonly UndoEntry[], kind: "asis" | "tobe", documentId: number): UndoEntry[] {
   for (let index = stack.length - 1; index >= 0; index -= 1) {
     const entry = stack[index];
-    if (entry.kind === "asis" && entry.documentId === documentId) return [...stack.slice(0, index), ...stack.slice(index + 1)];
+    if (entry.kind === kind && entry.documentId === documentId) return [...stack.slice(0, index), ...stack.slice(index + 1)];
   }
   return [...stack];
+}
+
+/** 문서 메뉴에서 그 문서의 손질을 되돌렸다 - 기억에서 그 문서의 마지막 손질을 뺀다 */
+export function dropLastAsisUndo(stack: readonly UndoEntry[], documentId: number): UndoEntry[] {
+  return dropLastUndo(stack, "asis", documentId);
+}
+
+/** To-be 문서 머리 메뉴에서 그 문서의 구조 고침을 되돌렸다 - 기억에서 그 문서의 마지막 구조 고침을 뺀다 */
+export function dropLastTobeUndo(stack: readonly UndoEntry[], documentId: number): UndoEntry[] {
+  return dropLastUndo(stack, "tobe", documentId);
 }
 
 // --- 응답을 화면 상태에 ---

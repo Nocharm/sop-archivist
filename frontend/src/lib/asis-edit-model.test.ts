@@ -9,6 +9,7 @@ import {
   countBreaks,
   countEditTarget,
   dropLastAsisUndo,
+  dropLastTobeUndo,
   filterGroupKeys,
   findFirstBreakGroup,
   formatBreakJumps,
@@ -193,6 +194,10 @@ describe("undo order", () => {
     const mixed: UndoEntry[] = [{ kind: "asis", documentId: 1 }, { kind: "mapping" }, { kind: "asis", documentId: 1 }, { kind: "asis", documentId: 2 }];
     expect(dropLastAsisUndo(mixed, 1)).toEqual([{ kind: "asis", documentId: 1 }, { kind: "mapping" }, { kind: "asis", documentId: 2 }]);
     expect(dropLastAsisUndo(mixed, 9)).toEqual(mixed);
+    // 같은 id라도 쪽이 다르면 건드리지 않는다 - As-is 문서 1과 To-be 문서 1은 다른 문서다
+    const sides: UndoEntry[] = [{ kind: "tobe", documentId: 1 }, { kind: "asis", documentId: 1 }, { kind: "tobe", documentId: 1 }];
+    expect(dropLastTobeUndo(sides, 1)).toEqual([{ kind: "tobe", documentId: 1 }, { kind: "asis", documentId: 1 }]);
+    expect(dropLastAsisUndo(sides, 1)).toEqual([{ kind: "tobe", documentId: 1 }, { kind: "tobe", documentId: 1 }]);
   });
 });
 

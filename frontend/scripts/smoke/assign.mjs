@@ -2447,7 +2447,8 @@ export async function run() {
     }, { asisFiles: EDIT_FILES });
   });
   // To-be 구조 바로잡기(사용자 결정 2026-12-06) - 줄 ⋯ → 새 섹션 시작 → 나무에 새 섹션 · "고침" 표시, 매핑을 보낸 섹션을 앞 섹션에 합치기 → 확인 창 →
-  // 칩이 앞 섹션으로, 문서 머리 ⋯의 되돌리기 두 번(둘째는 새 섹션의 매핑을 원래 섹션으로 옮기는 확인)으로 나무가 원래대로
+  // 칩이 앞 섹션으로, 되돌리기 두 번(첫째는 Ctrl+Z - 마지막 쓰기가 합치기라 그것을 되돌린다(C1), 둘째는 문서 머리 ⋯ - 새 섹션의 매핑을 원래 섹션으로
+  // 옮기는 확인)으로 나무가 원래대로
   await runStep("assign: a To-be line starts a new section, merging it back moves its chip after a confirm, and two undos restore the tree", {}, async ({ page, takeShot }) => {
     await withAssignBundle(page, async ({ bundleId, groups }) => {
       const readSop = async () => (await json(await callApi(page, "GET", `/bundles/${bundleId}/tobe`))).documents.find((document) => document.doc_no === "SOP-QA-0101");
@@ -2502,12 +2503,12 @@ export async function run() {
       const mergedRows = (await readMappings(page, bundleId)).rows;
       check("the server moved the mapping to the Scope section", mergedRows.length === 1 && mergedRows[0].target_node_id === scope.id, JSON.stringify(mergedRows.map((row) => row.target_node_id)));
 
-      // 되돌리기 하나 - 합치기가 풀려 새 섹션과 그 매핑이 돌아온다
-      await page.locator(`[data-testid="assign-tobe-doc-${sop.id}-menu"]`).click();
-      await page.locator('[data-testid="assign-tobe-edit-undo"]').click();
+      // 되돌리기 하나(Ctrl+Z) - 이 화면의 마지막 쓰기가 합치기라 그 문서의 마지막 고침을 되돌린다. 합치기가 풀려 새 섹션과 그 매핑이 돌아온다
+      await page.keyboard.press("Control+z");
       await page.locator(`[data-testid="assign-node-${newId}"]`).waitFor({ timeout: T });
       const backText = await readUntil(() => nodeChipText(page, groups["7.1"].id), (text) => endsAt(text, "2.9"));
-      check("the first undo brings the section and its chip back", endsAt(backText, "2.9"), backText);
+      check("Ctrl+Z brings the merged section and its chip back", endsAt(backText, "2.9"), backText);
+      check("Ctrl+Z undid the merge on the server", (await readSop()).last_edit?.op === "promote" && (await readMappings(page, bundleId)).rows.length === 1);
 
       // 되돌리기 둘 - 새 섹션에 보낸 매핑이 원래 섹션으로 옮겨지니 확인 창, 그 뒤 나무가 처음 모양
       await page.locator(`[data-testid="assign-tobe-doc-${sop.id}-menu"]`).click();
