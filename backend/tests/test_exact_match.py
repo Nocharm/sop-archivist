@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.sop import ingest
-from app.sop.exact_match import GroupText, SectionText, build_match_text, match_exact_sections
+from app.sop.exact_match import GroupText, SectionText, _Node, build_match_text, list_body_lines, match_exact_sections, read_title_match_text
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from app.sop.unchanged_rules import make_compare_line
@@ -24,6 +24,11 @@ FIRST, SECOND, THIRD = "합성 노즐을 점검한다.", "점검 결과를 기�
 
 
 # --- 판정 (순수) ---
+
+
+class _L:
+    def __init__(self, kind: str, text: str = "x") -> None:
+        self.kind, self.text, self.is_noise, self.lang = kind, text, False, "ko"
 
 
 def _text(*lines: str) -> str:
@@ -281,3 +286,63 @@ def test_the_balance_check_demo_has_7_3_same_as_wi_2_1(client: TestClient) -> No
 
     nodes = {node["path"]: node["id"] for node in wi["nodes"]}
     assert [(item["group_key"], item["node_id"]) for item in out["items"]] == [("7.3", nodes["ch2/2.1"])]
+
+
+# --- 제목으로 견주기 (1차 I, Q08-4 (c)) ---
+
+
+def _node(level: str, label: str, parts: tuple[int | str, ...], title_ko: str, title_en: str) -> _Node:
+    return _Node(
+        id=1, document_id=1, parent_id=None, level=level, label=label, path=label, number_parts=parts, is_section=True,
+        title_ko=title_ko, title_en=title_en,
+    )
+
+
+def test_a_title_only_section_compares_by_its_title_in_that_language() -> None:
+    node = _node("step", "1.1", (1, 1), "합성 세척 준비", "Synthetic cleaning preparation")
+
+    assert read_title_match_text(node, "ko") == _text("합성 세척 준비")
+    assert read_title_match_text(node, "en") == build_match_text([make_compare_line(None, "en", "Synthetic cleaning preparation")])
+
+
+def test_a_label_only_or_empty_title_is_not_compared() -> None:
+    assert read_title_match_text(_node("part", "Appendix 1", (1,), "Appendix 1", "Appendix 1"), "en") == ""
+    assert read_title_match_text(_node("clause", "6.2", (6, 2), "6.2", "6.2"), "en") == ""
+    assert read_title_match_text(_node("step", "1.1", (1, 1), "", ""), "ko") == ""
+
+
+def test_a_group_of_heading_lines_only_compares_by_them_and_a_group_with_body_does_not() -> None:
+    heading_only = [(_L("heading", "합성 세척 준비"), False)]
+    with_body = [(_L("heading", "합성 세척 준비"), False), (_L("sentence", "본문"), False)]
+
+    assert [line.text for line in list_body_lines(heading_only)] == ["합성 세척 준비"]
+    assert [line.text for line in list_body_lines(with_body)] == ["본문"]
+
+
+def test_title_only_sections_follow_the_same_unique_and_ambiguous_rules() -> None:
+    title = _text("합성 세척 준비")
+
+    unique = match_exact_sections([GroupText(1, "ko", title)], [SectionText(10, "ko", title)])
+    twice = match_exact_sections([GroupText(1, "ko", title)], [SectionText(10, "ko", title), SectionText(11, "ko", title)])
+
+    assert (unique.matches, twice.matches, twice.ambiguous) == ({1: 10}, {}, frozenset({1}))
+
+
+def test_a_heading_only_group_lists_against_a_title_only_section_and_not_against_a_section_with_lines(client: TestClient) -> None:
+    desk = Desk(client)
+    step = WiStep("합성 세척 준비", "Synthetic cleaning preparation", "", "")  # 줄이 없는 단계 — 제목만 있는 섹션
+    chapter = WiChapter(
+        number=1, title_ko="합성 첫 장", title_en="Synthetic first chapter", key_point_ko="합성 핵심이다.", key_point_en="Synthetic key point.",
+        steps=(step,),
+    )
+    data = build_wi(replace(TOBE_WI_SPEC, doc_no="WI-QA-0311", chapters=(chapter,), has_icons=False))
+    document = desk.upload(data, "SYNTHETIC_WI-QA-0311.docx", "tobe")
+    nodes = {
+        node["path"]: node["id"]
+        for node in next(item for item in client.get(f"/api/bundles/{desk.bundle_id}/tobe", headers=OWNER).json()["documents"] if item["id"] == document["id"])["nodes"]
+    }
+
+    items = desk.matches().json()["items"]
+
+    heading_group = desk.groups["7.4"]
+    assert [(item["group_id"], item["node_id"]) for item in items] == [(heading_group["id"], nodes["ch1/1.1"])]
