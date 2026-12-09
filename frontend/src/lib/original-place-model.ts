@@ -41,11 +41,18 @@ function* iterChildren(el: Element): Generator<Element> {
 }
 
 /** 부분 하나의 탐색 도우미 - 요소마다 자식 목록과 글상자 목록을 한 번만 훑어 둔다(3천 경로 문서) */
-class PartWalker {
+export class PartWalker {
   private readonly children = new Map<Element, Map<string, Element[]>>();
   private readonly boxes = new Map<Element, Element[]>();
 
   constructor(readonly root: Element) {}
+
+  /** 경로 조각들을 끝까지 따라간 요소 그대로 - 끊기면 null(물러나지 않는다). 도형 그림 표지(lib/original-drawing-model)가 쓴다 */
+  walk(start: Element, segments: readonly string[]): Element | null {
+    let el: Element | null = start;
+    for (let i = 0; el !== null && i < segments.length; i += 1) el = this.step(el, segments[i]);
+    return el;
+  }
 
   /** 경로 조각들을 따라간다 - 끝까지 가면 exact, 중간에 끊기면 가장 깊은 p·tc·tbl 조상(없으면 null) */
   resolve(start: Element, segments: readonly string[]): Resolved {
@@ -53,20 +60,12 @@ class PartWalker {
     let anchor: Element | null = null;
     const mirrors: { from: Element; rest: readonly string[] }[] = [];
     for (let i = 0; i < segments.length; i += 1) {
-      const match = SEGMENT_RE.exec(segments[i]);
-      if (match === null) return toFallback(anchor);
-      const [, name, rawIndex] = match;
-      const index = rawIndex === undefined ? 1 : Number(rawIndex);
-      let next: Element | null;
-      if (name === "txbx") {
-        const box = this.listBoxes(el)[index - 1] ?? null;
-        const copy = box === null ? null : this.findFallbackCopy(box);
-        if (copy !== null) mirrors.push({ from: copy, rest: segments.slice(i + 1) });
-        next = box;
-      } else {
-        next = this.listChildren(el, name)[index - 1] ?? null;
-      }
+      const next = this.step(el, segments[i]);
       if (next === null) return toFallback(anchor);
+      if (SEGMENT_RE.exec(segments[i])?.[1] === "txbx") {
+        const copy = this.findFallbackCopy(next);
+        if (copy !== null) mirrors.push({ from: copy, rest: segments.slice(i + 1) });
+      }
       el = next;
       if (ANCHOR_NAMES.has(el.localName)) anchor = el;
     }
@@ -79,6 +78,16 @@ class PartWalker {
       if (copy?.exact) targets.push(...copy.targets);
     }
     return { targets, exact: true };
+  }
+
+  /** 경로 조각 하나 - "txbx[n]"은 문단 안 n번째 글상자, 그 밖은 같은 이름 자식의 n번째. 못 가면 null */
+  private step(el: Element, segment: string): Element | null {
+    const match = SEGMENT_RE.exec(segment);
+    if (match === null) return null;
+    const [, name, rawIndex] = match;
+    const index = rawIndex === undefined ? 1 : Number(rawIndex);
+    if (name === "txbx") return this.listBoxes(el)[index - 1] ?? null;
+    return this.listChildren(el, name)[index - 1] ?? null;
   }
 
   private listChildren(el: Element, name: string): readonly Element[] {

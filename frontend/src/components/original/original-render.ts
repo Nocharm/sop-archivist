@@ -1,5 +1,6 @@
 // 원본 DOCX를 그리고 그린 DOM을 다듬는 React 없는 모듈 - 표지 심은 부분 파일로 다시 묶어 docx-preview로 그린 뒤
 // 위험한 링크를 지우고, 종이 높이로 쪽을 나누고, 쪽 번호를 채우고, EMF·WMF 그림은 emf-converter로 PNG를 그리고 못 그린 것만 빗금 상자로 바꾼다.
+// Word 도형 흐름도는 표지(lib/original-drawing-model) 자리에 그림 크기 상자를 쪽 나누기 전에 두고, 서버가 다시 그린 PNG(간이 그림)를 뒤에 넣는다(placeDrawingBoxes · fillDrawingImages).
 // 목록 번호는 그리개의 카운터를 쓰지 않는다 - 번호 형식 수준의 문단은 그리개 번호를 끄고(sopa-ov-autonum), As-is 줄과 짝지어진 문단에만
 // 서버가 그 줄에서 읽은 번호(/asis 줄의 number)를 같은 ::before 자리에 넣는다(applyServerNumbers). 짝 없는 번호 문단(목차 등)은 번호 없이, 글머리표는 그리개 그대로.
 // 그리개(docx-preview · jszip)는 원본을 처음 열 때 import()로만 불러온다 - 첫 화면 번들에 넣지 않는다.
@@ -8,6 +9,8 @@
 
 import type JSZip from "jszip";
 
+import type { DrawingPlace } from "@/lib/api-documents";
+import { DRAWING_MARK_PREFIX } from "@/lib/original-drawing-model";
 import { findNumberingPart, readNumberedLevels } from "@/lib/original-numbering-model";
 import { MARK_PREFIX, type OriginalPlace, type PlaceMark } from "@/lib/original-place-model";
 import { PAGE_SLACK_PX, planPageBreaks, planRowBreaks, readCssLength, type FlowBox } from "@/lib/original-page-model";
@@ -24,6 +27,12 @@ export const NUMPAGES_TOKEN = "⟦NUMPAGES⟧";
 const HEAD_ROW_MARK = "sopahead_";
 const HEAD_ROW_CLASS = `${OV_CLASS}-head-row`;
 const UNRENDERABLE_CLASS = `${OV_CLASS}-unrenderable`;
+const DRAWING_CLASS = `${OV_CLASS}-drawing`;
+const DRAWING_TAG_CLASS = `${OV_CLASS}-drawing-tag`;
+const DRAWING_DOWNLOAD_CLASS = `${OV_CLASS}-drawing-download`;
+/** 도형 그림 실패 상자의 원본 받기 단추 표시 - 그림자 뿌리 안이라 부품(original-view)이 누르기를 composedPath로 알아본다 */
+export const DRAWING_DOWNLOAD_ATTR = "data-ov-download";
+const EMU_PER_PX = 9525; // DrawingML 길이 단위 - 914400 EMU = 1인치 = 96px
 const SAFE_HREF_RE = /^(https?:|#)/i;
 const METAFILE_SRC_RE = /^data:(?:image\/(?:x-)?(?:emf|wmf)|application\/x-msmetafile)[;,]|\.(?:emf|wmf)(?:[?#]|$)/i;
 const METAFILE_PART_RE = /^word\/media\/.+\.(?:emf|wmf)$/i;
@@ -35,12 +44,13 @@ const NUM_CLASS_RE = new RegExp(`^${OV_CLASS}-num-(\\d+-\\d+)$`);
 
 const partPath = (key: string) => `word/${key}.xml`;
 
-/** 경로에 나오는 부분 파일(본문 · 머리말 · 각주 …)만 꺼낸다 - 본문은 표 머리 줄 표시 때문에 늘 */
-export async function readPartsToMark(file: Blob, places: readonly OriginalPlace[]): Promise<Record<string, string>> {
+/** 경로에 나오는 부분 파일(본문 · 머리말 · 각주 …)만 꺼낸다 - 본문은 표 머리 줄 표시 때문에 늘. extraPaths는 도형 그림 자리 */
+export async function readPartsToMark(file: Blob, places: readonly OriginalPlace[], extraPaths: readonly string[] = []): Promise<Record<string, string>> {
   const { default: JSZip } = await import("jszip");
   const zip = await JSZip.loadAsync(file);
   const keys = new Set(["document"]);
   for (const place of places) for (const path of place.paths) keys.add(path.split("/", 1)[0]);
+  for (const path of extraPaths) keys.add(path.split("/", 1)[0]);
   const parts: Record<string, string> = {};
   await Promise.all(
     [...keys].map(async (key) => {
@@ -340,6 +350,14 @@ p.${AUTONUM_CLASS}[data-ov-num]::before { content: attr(data-ov-num) !important;
 [data-hv] { cursor: pointer; }
 @keyframes ov-flash { 0%, 30% { outline: 3px solid var(--sheet-accent); outline-offset: 9px; } 100% { outline: 3px solid transparent; outline-offset: 9px; } }
 .${UNRENDERABLE_CLASS} { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; overflow: hidden; vertical-align: middle; padding: 2px; border: 1px solid var(--sheet-line-thin); background: repeating-linear-gradient(45deg, transparent 0 6px, var(--sheet-rail) 6px 8px); color: var(--sheet-ink); font: 600 10px / 1.2 var(--font-ui); text-align: center; white-space: normal; }
+/* 도형 흐름도(간이 그림) - 크기는 쪽 나누기 전에 박은 그림 크기, 칸이 좁으면 비율대로 줄어든다. 꼬리표는 오른쪽 위에 흐리게(올리면 설명) */
+.${DRAWING_CLASS} { position: relative; display: inline-block; box-sizing: border-box; max-width: 100%; height: auto; overflow: hidden; vertical-align: bottom; }
+.${DRAWING_CLASS}[data-state="loading"] { border: 1px dashed var(--sheet-line-thin); }
+.${DRAWING_CLASS} > img { display: block; width: 100%; height: 100%; }
+.${DRAWING_CLASS}.${UNRENDERABLE_CLASS} { display: inline-flex; flex-direction: column; gap: 6px; }
+.${DRAWING_TAG_CLASS} { position: absolute; top: 4px; right: 4px; padding: 0 5px; border: 1px solid var(--sheet-line-thin); border-radius: 3px; background: var(--ov-paper); color: var(--sheet-ink); font: 500 10px / 16px var(--font-ui); opacity: 0.55; cursor: help; }
+.${DRAWING_TAG_CLASS}:hover, .${DRAWING_TAG_CLASS}:focus-visible { opacity: 1; }
+.${DRAWING_DOWNLOAD_CLASS} { padding: 2px 8px; border: 1px solid var(--sheet-line-thin); border-radius: 4px; background: var(--ov-paper); color: var(--sheet-ink); font: 600 11px / 1.4 var(--font-ui); cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .is-ov-flash { animation: none; } }
 `;
 
@@ -430,6 +448,128 @@ export async function renderMetafiles(root: HTMLElement): Promise<{ drawn: numbe
     drawn += 1;
   }
   return { drawn, failed };
+}
+
+/** 도형 흐름도 상자의 글 - 화면 언어로 그릴 때 한 번 받는다(EMF 상자 글처럼 언어를 바꿔도 다시 그리지 않는다) */
+export interface DrawingLabels {
+  /** 오른쪽 위 꼬리표(Simplified) */
+  tag: string;
+  /** 꼬리표에 올리면 보이는 설명 - 맡겨 두는 툴팁(data-tip) */
+  tip: string;
+  /** 그림의 대체 글 */
+  alt: string;
+  /** 못 그렸을 때 상자 글 */
+  failed: string;
+  /** 못 그렸을 때 원본 받기 단추 */
+  download: string;
+}
+
+/**
+ * 그린 원본의 도형 그림 표지(책갈피 span)를 그림 크기(EMU ÷ 9525 px, 칸이 좁으면 비율대로 줄어든다)의 빈 상자로 바꾸고 바꾼 key를 돌려준다.
+ * 쪽 나누기(paginateRendered) 전에 부른다 - 그림이 늦게 와도 쪽이 밀리지 않게 크기를 먼저 박는다. 목록에 없는 표지는 지운다.
+ */
+export function placeDrawingBoxes(root: HTMLElement, drawings: readonly DrawingPlace[]): number[] {
+  const byKey = new Map(drawings.map((drawing) => [drawing.key, drawing]));
+  const placed: number[] = [];
+  for (const mark of root.querySelectorAll(`span[id^="${DRAWING_MARK_PREFIX}"]`)) {
+    const key = Number(mark.id.slice(DRAWING_MARK_PREFIX.length));
+    const drawing = byKey.get(key);
+    if (drawing === undefined || !(drawing.w > 0 && drawing.h > 0)) {
+      mark.remove();
+      continue;
+    }
+    const box = mark.ownerDocument.createElement("span");
+    box.className = DRAWING_CLASS;
+    box.dataset.ovDrawing = String(key);
+    box.dataset.state = "loading";
+    box.setAttribute("data-testid", `original-drawing-${key}`);
+    box.style.width = `${Math.round(drawing.w / EMU_PER_PX)}px`;
+    box.style.setProperty("aspect-ratio", `${drawing.w} / ${drawing.h}`);
+    mark.replaceWith(box);
+    placed.push(key);
+  }
+  return placed;
+}
+
+/** 받아 둔 그림 주소(blob:)와 받기를 끊는 손잡이 - 그려 둔 원본을 버릴 때 releaseDrawingFill로 함께 거둔다 */
+export interface DrawingFill {
+  urls: string[];
+  controller: AbortController;
+}
+
+export function createDrawingFill(): DrawingFill {
+  return { urls: [], controller: new AbortController() };
+}
+
+/** 받기를 끊고 만든 그림 주소를 모두 거둔다 - 그 원본의 상자는 더 보이지 않는다 */
+export function releaseDrawingFill(fill: DrawingFill): void {
+  fill.controller.abort();
+  for (const url of fill.urls) URL.revokeObjectURL(url);
+  fill.urls.length = 0;
+}
+
+function showDrawingImage(box: HTMLElement, key: number, url: string, labels: DrawingLabels): void {
+  const doc = box.ownerDocument;
+  const img = doc.createElement("img");
+  img.src = url;
+  img.alt = labels.alt;
+  const tag = doc.createElement("span");
+  tag.className = DRAWING_TAG_CLASS;
+  tag.textContent = labels.tag;
+  // 그림자 뿌리 안이라 React 툴팁을 둘 수 없다 - 감싼 부품(original-view)의 맡겨 두는 툴팁이 data-tip을 읽는다. 키보드로도 닿게 초점을 받는다
+  tag.dataset.tip = labels.tip;
+  tag.tabIndex = 0;
+  tag.setAttribute("data-testid", `original-drawing-${key}-tag`);
+  box.replaceChildren(img, tag);
+  box.dataset.state = "ready";
+}
+
+/** 못 그린 그림 - 같은 크기의 빗금 상자(메타파일 실패 상자와 같은 꼴) + 글 + 원본 받기 단추 */
+export function showDrawingFailed(box: HTMLElement, key: number, labels: DrawingLabels): void {
+  const doc = box.ownerDocument;
+  const text = doc.createElement("span");
+  text.textContent = labels.failed;
+  const button = doc.createElement("button");
+  button.type = "button";
+  button.className = DRAWING_DOWNLOAD_CLASS;
+  button.setAttribute(DRAWING_DOWNLOAD_ATTR, "");
+  button.setAttribute("data-testid", `original-drawing-${key}-download`);
+  button.textContent = labels.download;
+  box.classList.add(UNRENDERABLE_CLASS);
+  box.replaceChildren(text, button);
+  box.dataset.state = "failed";
+}
+
+/**
+ * 상자마다 서버가 다시 그린 PNG를 받아 넣는다(문서 차례로 하나씩 - 그림 하나에 서버 100~200ms). 못 받으면(404 drawing_not_found · 끊김) 그 상자만 실패 꼴.
+ * 같은 key의 상자(복제한 머리말 · 꼬리말)는 함께 채운다. fill이 끊기면(그려 둔 원본을 버림) 멈추고 주소를 더 만들지 않는다.
+ */
+export async function fillDrawingImages(root: HTMLElement, load: (key: number, signal: AbortSignal) => Promise<Blob>, fill: DrawingFill, labels: DrawingLabels): Promise<void> {
+  const { signal } = fill.controller;
+  const keys = [...new Set([...root.querySelectorAll<HTMLElement>("[data-ov-drawing]")].map((box) => Number(box.dataset.ovDrawing)))];
+  for (const key of keys) {
+    if (signal.aborted) return;
+    let url: string | null = null;
+    try {
+      const blob = await load(key, signal);
+      if (signal.aborted) return;
+      url = URL.createObjectURL(blob);
+      fill.urls.push(url);
+    } catch (error) {
+      if (signal.aborted) return;
+      // 못 그린 그림(404) · 끊긴 받기 - 원본 보기는 멈추지 않고 그 상자만 실패 꼴로(오류는 상자 글이 알린다)
+      console.warn("drawing png failed", { key, error });
+    }
+    for (const box of root.querySelectorAll<HTMLElement>(`[data-ov-drawing="${key}"]`)) {
+      if (url === null) showDrawingFailed(box, key, labels);
+      else showDrawingImage(box, key, url, labels);
+    }
+  }
+}
+
+/** 누른 곳이 도형 그림 실패 상자의 원본 받기 단추인가 - 그림자 뿌리 밖에서는 target이 host로 바뀌어 composedPath로 본다 */
+export function isDrawingDownloadClick(event: Event): boolean {
+  return event.composedPath().some((node) => node instanceof Element && node.hasAttribute(DRAWING_DOWNLOAD_ATTR));
 }
 
 /** 브라우저가 그리지 못하는 메타파일 그림을 같은 크기의 빗금 상자 + 글로 바꾸고 바꾼 수를 돌려준다 */

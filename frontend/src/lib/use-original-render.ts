@@ -1,4 +1,4 @@
-// 원본 보기의 그리기 - 원본 파일 → 표지 심기 → 그리기 → 다듬기(링크 · EMF · 서버 번호 · 쪽 나누기)를 문서마다 한 번.
+// 원본 보기의 그리기 - 원본 파일 → 표지 심기 → 그리기 → 다듬기(링크 · EMF · 도형 그림 상자 · 서버 번호 · 쪽 나누기)를 문서마다 한 번, 그 뒤 도형 그림 PNG를 채운다.
 // 자리(places)와 번호(numbers)는 부르는 쪽이 준다 - 서버가 As-is 줄마다 보낸 xml_path · number다(/asis 응답, 따로 묻지 않는다).
 // 그린 뒤 줄이 바뀌면(As-is 손질 · 숨은 줄 보기 · 늦게 온 줄) 다시 그리지 않고 표지를 다시 짝짓고 번호만 다시 건다 - 심지 않은 자리가 생겼을 때만 다시 그린다.
 // host는 React가 자식을 두지 않는 빈 div다 - 그 그림자 뿌리 안에 그린다(그리개 CSS가 앱에 닿지 않게). 같은 문서는 다시 그리지 않는다 - <Activity>로 숨겼다 다시 보여도,
@@ -11,17 +11,23 @@ import { useEffect, useEffectEvent, useMemo, useReducer, useRef, type RefObject 
 import {
   applyServerNumbers,
   countUnnumbered,
+  createDrawingFill,
+  fillDrawingImages,
   openOriginalRoot,
   paginateRendered,
+  placeDrawingBoxes,
   readPartsToMark,
+  releaseDrawingFill,
   renderMetafiles,
   renderOriginal,
   replaceUnrenderable,
   stripUnsafeLinks,
+  type DrawingFill,
 } from "@/components/original/original-render";
 import { ApiError } from "@/lib/api";
-import { fetchDocumentFile } from "@/lib/api-documents";
+import { fetchDocumentFile, fetchDrawingPng, listDrawings, type DrawingPlace } from "@/lib/api-documents";
 import { useI18n } from "@/lib/i18n";
+import { markDrawings } from "@/lib/original-drawing-model";
 import { plantPlaceMarks, remapPlaceMarks, type OriginalPlace, type PlaceMark } from "@/lib/original-place-model";
 
 /** none = 원본 바이트가 남지 않은 문서(404) */
@@ -75,8 +81,8 @@ export function reduceOriginalRender(state: OriginalRenderState, action: Origina
 }
 
 // 그려 둔 원본 - 칸 · 창을 닫으면 부품이 떼어져도 다시 그리지 않는다(v1 설계 §5.2). 판(선반)마다 문서 넷까지, 오래 쓰지 않은 것부터 버린다.
-// byPath = 심어 둔 표지(경로 → 표지) - 다시 붙일 때 지금 줄들과 다시 짝짓는다
-type KeptRender = { styles: HTMLElement; body: HTMLElement; byPath: Map<string, PlaceMark>; pageCount: number };
+// byPath = 심어 둔 표지(경로 → 표지) - 다시 붙일 때 지금 줄들과 다시 짝짓는다. drawings = 도형 그림 PNG 주소 · 받기 - 버릴 때 거둔다
+type KeptRender = { styles: HTMLElement; body: HTMLElement; byPath: Map<string, PlaceMark>; pageCount: number; drawings: DrawingFill };
 /** 그려 둔 원본을 두는 선반 - asis = As-is 판 · Documents 창, tobe = Preview의 To-be 판. 선반마다 몫이 따로라 한 판이 다른 판의 원본을 밀어내지 않는다 */
 export type RenderShelf = "asis" | "tobe";
 const KEPT_LIMIT = 4; // 선반 하나의 문서 수 - 그린 DOM은 큰 문서에서 수십 MB다. 늘리면 메모리, 줄이면 J/K로 문서를 넘나들 때 다시 그린다
@@ -84,9 +90,30 @@ const keptShelves: Record<RenderShelf, Map<string, KeptRender>> = { asis: new Ma
 
 function keepRender(shelf: RenderShelf, key: string, kept: KeptRender): void {
   const renders = keptShelves[shelf];
+  const old = renders.get(key);
+  // 같은 문서를 다시 그렸다 - 앞 그림의 PNG 주소는 이제 쓰지 않는다
+  if (old !== undefined && old.drawings !== kept.drawings) releaseDrawingFill(old.drawings);
   renders.delete(key);
   renders.set(key, kept);
-  while (renders.size > KEPT_LIMIT) renders.delete(renders.keys().next().value as string);
+  while (renders.size > KEPT_LIMIT) dropRender(shelf, renders.keys().next().value as string);
+}
+
+/** 그려 둔 원본을 버린다 - 도형 그림 PNG 받기를 끊고 blob 주소를 거둔다 */
+function dropRender(shelf: RenderShelf, key: string): void {
+  const renders = keptShelves[shelf];
+  const kept = renders.get(key);
+  if (kept !== undefined) releaseDrawingFill(kept.drawings);
+  renders.delete(key);
+}
+
+/** 원본의 도형 흐름도 목록 - 못 받으면 빈 목록(그리개가 그리는 대로 - 도형 그림 전의 원본 보기와 같다. 원본 보기를 멈추지 않는다) */
+async function loadDrawingList(docId: number): Promise<DrawingPlace[]> {
+  try {
+    return await listDrawings(docId);
+  } catch (error) {
+    console.warn("drawing list failed", { docId, error });
+    return [];
+  }
 }
 
 /** 보이는 동안 쓴 원본은 맨 뒤로 - 오래 보고 있는 문서가 먼저 밀려나지 않는다 */
@@ -133,6 +160,13 @@ export function useOriginalRender(
   // 마지막으로 끝까지 그린(또는 못 보임을 확인한) 문서 · 시도 - Activity로 다시 보일 때 같은 것을 다시 그리지 않는다
   const doneRef = useRef("");
   const readEmfLabel = useEffectEvent(() => t("original.emf"));
+  const readDrawingLabels = useEffectEvent(() => ({
+    tag: t("original.drawing.tag"),
+    tip: t("original.drawing.tip"),
+    alt: t("original.drawing.alt"),
+    failed: t("original.drawing.failed"),
+    download: t("original.drawing.download"),
+  }));
   // 줄들의 서명(자리 + 번호) - 마지막으로 짝지은 서명(appliedSigRef)과 다르면 그려 둔 원본에 표지 · 번호만 다시 건다
   const linesSig = useMemo(() => JSON.stringify([places.map((place) => [place.id, place.paths]), [...numbers]]), [places, numbers]);
   const appliedSigRef = useRef<string | null>(null);
@@ -163,7 +197,7 @@ export function useOriginalRender(
         return;
       }
       // 심지 않은 자리의 줄이 생겼다(숨은 줄 보기 등) - 그려 둔 것을 버리고 처음부터 다시 그린다
-      renders.delete(key);
+      dropRender(shelf, key);
       drawnRef.current = null;
       doneRef.current = "";
       dispatch({ type: "retry", key });
@@ -192,7 +226,7 @@ export function useOriginalRender(
     const keptMarks = kept === undefined ? null : remapPlaceMarks(kept.byPath, places);
     if (kept !== undefined && keptMarks === null) {
       // 그려 둔 뒤 심지 않은 자리의 줄이 생겼다 - 버리고 처음부터(쉬머를 보이며) 다시 그린다
-      renders.delete(key);
+      dropRender(shelf, key);
       stop();
       dispatch({ type: "retry", key });
       return;
@@ -210,18 +244,22 @@ export function useOriginalRender(
     }
     const run = async () => {
       const { styles, body } = openOriginalRoot(target);
-      const { blob: file } = await fetchDocumentFile(docId);
+      const [{ blob: file }, drawings] = await Promise.all([fetchDocumentFile(docId), loadDrawingList(docId)]);
       if (job.cancelled) return stop();
       const first = readLines();
-      const parts = await readPartsToMark(file, first.places);
+      const parts = await readPartsToMark(file, first.places, drawings.map((drawing) => drawing.xml_path));
       if (job.cancelled) return stop();
       const planted = plantPlaceMarks(parts, first.places);
-      await renderOriginal(file, planted.parts, body, styles);
+      // 줄 표지를 심은 뒤에 - 줄 표지는 원래 글의 문단 차례로 끼우고, 도형 표지는 run을 나눈다
+      const marked = drawings.length === 0 ? planted.parts : markDrawings(planted.parts, drawings).parts;
+      await renderOriginal(file, marked, body, styles);
       if (job.cancelled) return stop();
       stripUnsafeLinks(body);
       await renderMetafiles(body);
       if (job.cancelled) return stop();
       replaceUnrenderable(body, readEmfLabel());
+      // 쪽 나누기 전에 그림 크기를 박는다 - PNG는 다 그린 뒤에 채운다
+      const hasDrawings = placeDrawingBoxes(body, drawings).length > 0;
       // 그리는 사이 줄이 바뀌었으면 지금 줄로 다시 짝짓는다 - 심지 않은 자리가 생겼으면 처음부터 다시 그린다
       const latest = readLines();
       const marks = latest.sig === first.sig ? planted.marks : remapPlaceMarks(planted.byPath, latest.places);
@@ -233,11 +271,19 @@ export function useOriginalRender(
       // 쪽 나누기 전에 - 번호 글자 폭도 종이 높이 셈에 들고, 복제한 머리말 · 꼬리말이 번호를 함께 가져간다
       const unnumbered = applyNumbers(body, marks);
       const pageCount = paginateRendered(body);
-      keepRender(shelf, key, { styles, body, byPath: planted.byPath, pageCount });
+      const fill = createDrawingFill();
+      keepRender(shelf, key, { styles, body, byPath: planted.byPath, pageCount, drawings: fill });
       drawnRef.current = { runKey, body, byPath: planted.byPath };
       stop();
       doneRef.current = runKey;
       dispatch({ type: "rendered", key, docId, marks, pageCount, unnumbered });
+      // 그린 원본(선반)에 딸린 일 - 부품이 떼어져도 이어 채우고, 선반에서 버리면(dropRender) 끊긴다
+      // 기다리지 않는다 - 여기서 난 오류가 다 그린 원본을 "못 그림"으로 돌리지 않게(그림마다 실패는 상자가 알린다)
+      if (hasDrawings) {
+        fillDrawingImages(body, (drawingKey, signal) => fetchDrawingPng(docId, drawingKey, signal), fill, readDrawingLabels()).catch((error: unknown) => {
+          console.warn("drawing fill failed", { docId, error });
+        });
+      }
     };
     run().catch((error: unknown) => {
       stop();

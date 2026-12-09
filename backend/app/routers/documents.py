@@ -26,6 +26,7 @@ from app.sop.documents import (
     require_document_role,
     update_document,
 )
+from app.sop.drawings import DrawingOut, list_drawings, render_drawing
 from app.sop.ingest import get_max_file_bytes, ingest_upload
 from app.sop.membership import BundleContext, require_bundle_role
 from app.sop.schemas import NO_NUL
@@ -221,6 +222,26 @@ async def get_document_file(
         "X-Content-Type-Options": "nosniff",
     }
     return Response(content=content, media_type=DOCX_MEDIA_TYPE, headers=headers)
+
+
+@router.get("/documents/{document_id}/drawings")
+async def list_document_drawings(
+    ctx: DocumentContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+) -> list[DrawingOut]:
+    """Preview가 도형 흐름도 자리를 찾는 목록 — 그림 블록 seq(key) · 문단 자리 · 그 문단 안 차례 · 크기."""
+    return await list_drawings(session, ctx.document)
+
+
+@router.get("/documents/{document_id}/drawings/{key}.png")
+async def get_document_drawing(
+    key: Annotated[int, Path(ge=0)],
+    ctx: DocumentContext = Depends(_require_member),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    """도형 흐름도를 간이 PNG로 그려 보낸다 — 저장 · 캐시 없이 그릴 때마다, 원문이라 브라우저에도 남기지 않는다."""
+    content = await render_drawing(session, ctx.document, key)
+    headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    return Response(content=content, media_type="image/png", headers=headers)
 
 
 def _matches_etag(if_none_match: str | None, etag: str) -> bool:

@@ -115,7 +115,9 @@ export function useHoverSource(root: HTMLElement | null, onPaperPick?: (lineId: 
     const click = (event: MouseEvent) => {
       const path = event.composedPath();
       const found = readHoverTarget(path);
-      if (found !== null && found.pane === "paper" && found.kind === "l" && !hasTextSelection(path)) pickPaper(found.ids[0]);
+      // 종이 안 단추(도형 그림 실패 상자의 원본 받기)는 문단 고르기가 아니다
+      const isButton = path.some((node) => node instanceof Element && node.localName === "button");
+      if (found !== null && found.pane === "paper" && found.kind === "l" && !isButton && !hasTextSelection(path)) pickPaper(found.ids[0]);
     };
     root.addEventListener("mouseover", over);
     root.addEventListener("mouseleave", leave);

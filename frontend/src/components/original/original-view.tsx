@@ -2,12 +2,15 @@
 // Assign Preview의 As-is 판(components/assign/original-pane.tsx) · To-be 판(components/assign/tobe-preview-pane.tsx)과 Documents의 원본 창(components/documents/original-modal.tsx)이
 // 함께 쓴다 - 창은 따라가지 않는다(follow 없음). To-be 판은 진한 칠(보낸 곳)과 옅은 칠(softIds)을 함께 하고 굴려 갈 마디(leadId)를 따로 준다(U7).
 // 그리기는 lib/use-original-render.ts(그림자 뿌리 안), 칠 · 굴림 · 배율 · 쪽 칩은 lib/use-original-follow.ts, 호버 연결(짚기 자리 · 짚힌 문단 칠)은 lib/use-original-links.ts - 이 파일에는 이펙트가 없다.
+// 종이 안 도형 흐름도의 꼬리표 설명(data-tip)과 실패 상자의 원본 받기는 그림자 뿌리 안이라 이 판이 맡는다 - 맡겨 두는 툴팁 · 누르기 위임(composedPath).
 // 설계 v1 2026-11-27-original-view(`git show v1-final:docs/architecture/decisions.md`) §5.2~5.5 (D7~D10), v2는 docs/architecture/frontend.md 3절 "원본 보기"
 "use client";
 
 import { Download, RefreshCw } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 
+import { isDrawingDownloadClick } from "@/components/original/original-render";
+import { useDelegatedTip } from "@/components/ui/delegated-tip";
 import { showToast } from "@/components/ui/toast";
 import { humanizeApiError } from "@/lib/api-errors";
 import { fetchDocumentFile } from "@/lib/api-documents";
@@ -58,6 +61,7 @@ export function OriginalView({ docId, follow, linked, renderHead, shelf = "asis"
   const { t } = useI18n();
   const { state, host, marks, pageCount, unnumbered, renderedDocId, drawn, retry } = useOriginalRender(docId, follow?.places ?? NO_PLACES, follow?.numbers ?? NO_NUMBERS, shelf);
   const scroller = useRef<HTMLDivElement | null>(null);
+  const tip = useDelegatedTip();
   const target = pickFollowTarget({ renderedDocId, docId, pickedIds: follow?.pickedIds ?? NO_IDS, marks, softIds: follow?.softIds, leadId: follow?.leadId, nonce: follow?.nonce });
   const { page } = useOriginalFollow({ host, scroller, target, repeating: follow?.repeating ?? false, renderedDocId, drawn, pageCount });
   useOriginalLinks({ host, marks, renderedDocId, drawn, linkedIds: linked });
@@ -86,6 +90,10 @@ export function OriginalView({ docId, follow, linked, renderHead, shelf = "asis"
         data-picked={target === null ? undefined : target.marks.filter((mark) => mark.id !== "").length}
         data-soft={target?.soft?.filter((mark) => mark.id !== "").length}
         data-missed={isMissed ? "" : undefined}
+        {...tip.handlers}
+        onClick={(event) => {
+          if (isDrawingDownloadClick(event.nativeEvent)) void handleDownload();
+        }}
       >
         {isMissed && renderHead === undefined && (
           <p className="ov-note" data-testid={`${testId}-missed`}>
@@ -131,6 +139,7 @@ export function OriginalView({ docId, follow, linked, renderHead, shelf = "asis"
             </div>
           </div>
         )}
+        {tip.node}
       </div>
     </>
   );

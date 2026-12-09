@@ -1,12 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  DRAWING_DOWNLOAD_ATTR,
   NUMPAGES_TOKEN,
   PAGE_TOKEN,
+  createDrawingFill,
+  fillDrawingImages,
   fillPageDefaults,
+  isDrawingDownloadClick,
   markHeaderRows,
   markPageFields,
   paginateRendered,
+  placeDrawingBoxes,
+  releaseDrawingFill,
   renderMetafiles,
   replaceUnrenderable,
   stripUnsafeLinks,
@@ -571,5 +577,128 @@ describe("scopeRenderedStyles", () => {
     expect(text).toContain("data:image/png");
     // jsdom의 CSSOM은 @font-face의 src를 버려 blob 글꼴이 남는지는 브라우저에서만 보인다 - 여기서는 바깥 글꼴이 빠지는 것만 본다
     expect(text).not.toContain("Evil");
+  });
+});
+
+describe("drawing boxes", () => {
+  const labels = { tag: "Simplified", tip: "Redrawn from the shapes", alt: "Shape flowchart", failed: "Shape flowchart — open the original Word", download: "Download original" };
+  const drawing = (key: number) => ({ key, xml_path: "document/body/p[1]", index: 0, w: 9525 * 300, h: 9525 * 150 });
+  let made = 0;
+  const revoked: string[] = [];
+  beforeEach(() => {
+    made = 0;
+    revoked.length = 0;
+    // jsdom에는 blob 주소가 없다 - 만든 · 거둔 주소만 센다
+    vi.stubGlobal("URL", Object.assign(Object.create(URL), { createObjectURL: () => `blob:drawing-${(made += 1)}`, revokeObjectURL: (url: string) => revoked.push(url) }));
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function renderMarks(...keys: number[]): HTMLElement {
+    const root = el("div", {}, el("p", {}, "Before", ...keys.map((key) => el("span", { id: `sopadraw_${key}` })), "After"));
+    document.body.append(root);
+    return root;
+  }
+
+  it("replaces each mark with a fixed-size loading box before pages are cut", () => {
+    // Arrange
+    const root = renderMarks(4, 8);
+
+    // Act - 8은 목록에 없다
+    const placed = placeDrawingBoxes(root, [drawing(4)]);
+
+    // Assert - 300px 폭, 비율은 그림 그대로(칸이 좁으면 max-width 100%로 줄어든다)
+    expect(placed).toEqual([4]);
+    const box = root.querySelector<HTMLElement>('[data-testid="original-drawing-4"]');
+    expect(box?.dataset.state).toBe("loading");
+    expect(box?.style.width).toBe("300px");
+    expect(root.querySelector('[id^="sopadraw_"]')).toBeNull();
+  });
+
+  it("puts the PNG and the Simplified tag in the box when the server draws it", async () => {
+    // Arrange
+    const root = renderMarks(4);
+    placeDrawingBoxes(root, [drawing(4)]);
+    const fill = createDrawingFill();
+
+    // Act
+    await fillDrawingImages(root, async () => new Blob(["png"], { type: "image/png" }), fill, labels);
+
+    // Assert - 꼬리표 설명은 맡겨 두는 툴팁(data-tip)으로, 브라우저 title은 쓰지 않는다
+    const box = root.querySelector<HTMLElement>('[data-testid="original-drawing-4"]');
+    expect(box?.dataset.state).toBe("ready");
+    expect(box?.querySelector("img")?.getAttribute("src")).toBe("blob:drawing-1");
+    const tag = root.querySelector<HTMLElement>('[data-testid="original-drawing-4-tag"]');
+    expect(tag?.textContent).toBe("Simplified");
+    expect(tag?.dataset.tip).toBe("Redrawn from the shapes");
+    expect(tag?.hasAttribute("title")).toBe(false);
+    expect(fill.urls).toEqual(["blob:drawing-1"]);
+  });
+
+  it("turns only the failed box into the hatched box with a Download original button", async () => {
+    // Arrange
+    const root = renderMarks(4, 5);
+    placeDrawingBoxes(root, [drawing(4), drawing(5)]);
+    const fill = createDrawingFill();
+
+    // Act - 4는 404, 5는 그려진다
+    await fillDrawingImages(root, async (key) => (key === 4 ? Promise.reject(new Error("404 drawing_not_found")) : new Blob(["png"])), fill, labels);
+
+    // Assert
+    const failed = root.querySelector<HTMLElement>('[data-testid="original-drawing-4"]');
+    expect(failed?.dataset.state).toBe("failed");
+    expect(failed?.classList.contains("sopa-ov-unrenderable")).toBe(true);
+    expect(failed?.textContent).toContain("Shape flowchart — open the original Word");
+    expect(failed?.style.width).toBe("300px");
+    expect(root.querySelector('[data-testid="original-drawing-4-tag"]')).toBeNull();
+    const button = root.querySelector<HTMLButtonElement>('[data-testid="original-drawing-4-download"]');
+    expect(button?.textContent).toBe("Download original");
+    expect(button?.hasAttribute(DRAWING_DOWNLOAD_ATTR)).toBe(true);
+    expect(root.querySelector<HTMLElement>('[data-testid="original-drawing-5"]')?.dataset.state).toBe("ready");
+  });
+
+  it("finds the download button click through the shadow root", () => {
+    // Arrange - 그림자 뿌리 밖에서는 target이 host로 바뀐다
+    const host = el("div");
+    document.body.append(host);
+    const shadow = host.attachShadow({ mode: "open" });
+    const button = document.createElement("button");
+    button.setAttribute(DRAWING_DOWNLOAD_ATTR, "");
+    shadow.append(button);
+    let seen: boolean | null = null;
+    document.body.addEventListener("click", (event) => {
+      seen = isDrawingDownloadClick(event);
+    });
+
+    // Act
+    button.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+
+    // Assert
+    expect(seen).toBe(true);
+  });
+
+  it("stops filling and revokes the blob URLs when the kept render is dropped", async () => {
+    // Arrange
+    const root = renderMarks(4, 5);
+    placeDrawingBoxes(root, [drawing(4), drawing(5)]);
+    const fill = createDrawingFill();
+    let calls = 0;
+    const load = async () => {
+      calls += 1;
+      // 첫 그림을 받은 사이 그려 둔 원본을 버렸다
+      if (calls === 1) queueMicrotask(() => releaseDrawingFill(fill));
+      return new Blob(["png"]);
+    };
+
+    // Act
+    await fillDrawingImages(root, load, fill, labels);
+
+    // Assert - 둘째는 받지 않고, 만든 주소는 거뒀다
+    expect(calls).toBe(1);
+    expect(fill.urls).toEqual([]);
+    expect(revoked.length).toBe(made);
   });
 });

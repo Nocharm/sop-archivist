@@ -1,6 +1,6 @@
 // Smoke steps for the Documents step: upload to both columns, Ready rows, editing the info, refusing a PDF, deleting, opening a document in Assign,
 // opening the original file of a row as pages in a window, deleting a To-be document that a group went to (Target removed in Assign),
-// re-reading a To-be document from its stored extraction (scope 1 B4).
+// re-reading a To-be document from its stored extraction (scope 1 B4), a shape flowchart drawn by the server as a simplified PNG (scope 1 H).
 // Run through ../pw-smoke-sop.mjs (ONLY="documents:"). The seeded bundles are read only; the upload step makes its own bundle and deletes it.
 // The .docx files are the seed's demo documents (backend scripts/demo_docs.py), written to a temp folder with the backend python.
 
@@ -23,6 +23,15 @@ const PDF_FILE = "SYNTHETIC_scan.pdf";
 const PLANT_ASIS_FILE = "SYNTHETIC_SOP-QA-0103 Balance check (PA) v1.0.docx";
 // 옛 꼴 문서(N05) - 변경 요약 표와 타자 번호 제목뿐이라 To-be로 올리면 SOP 20점이고 "To-be가 맞나요?" 창이 열린다
 const OLD_FORMAT_FILE = "SYNTHETIC_SOP-QA-0104 Old format v3.0.docx";
+// 도형 흐름도(1차 H) - 데모 문서에는 도형 그림이 없어 단계가 합성 XML 부품으로 그 자리에서 쓴다(인자: 쓸 파일 경로)
+const FLOW_FILE = "SYNTHETIC_asis_flowchart.docx";
+const FLOW_DOCX_PY = [
+  "import sys",
+  "from tests.docx_factory import build_docx, make_canvas_run, make_grid_table, p",
+  "cell = f\"<w:tr><w:tc>{p('Process flow')}</w:tc><w:tc><w:p>{make_canvas_run(grouped=True)}</w:p></w:tc></w:tr>\"",
+  "body = p('1. Purpose') + f'<w:p>{make_canvas_run(wrapped=True)}</w:p>' + make_grid_table(2, cell) + p('2. Scope')",
+  "open(sys.argv[1], 'wb').write(build_docx(body))",
+].join("\n");
 
 /** 데모 문서 넷과 합성 PDF 하나를 임시 폴더에 쓴다 - 폴더 경로 */
 function writeSmokeFiles() {
@@ -379,4 +388,48 @@ export async function run() {
       }
     }
   });
+  await runStep(
+    "documents: a shape flowchart shows as a simplified picture and a failed one as a box with Download original",
+    { expectedFailedRequests: [{ method: "GET", path: /^\/api\/documents\/\d+\/drawings\/\d+\.png$/, status: 404, count: 1 }] },
+    async ({ page, takeShot }) => {
+      let bundleId = null;
+      const dir = mkdtempSync(join(tmpdir(), "sopa-smoke-flow-"));
+      try {
+        // 도형 캔버스 흐름도 둘(본문 · 표 칸, 묶음 꼴) - 합성 XML 부품(backend tests/docx_factory.py)으로 쓴다
+        const file = join(dir, FLOW_FILE);
+        execFileSync(findBackendPython(), ["-c", FLOW_DOCX_PY, file], { cwd: BACKEND_DIR, stdio: "pipe" });
+        bundleId = (await (await callApi(page, "POST", "/bundles", { data: { title: "SYNTHETIC smoke flowchart", output_lang: "en" } })).json()).id;
+        await page.goto(`${BASE}/bundles/${bundleId}`);
+        await wait(page, "documents-empty");
+        await page.locator('[data-testid="documents-file-asis"]').setInputFiles([file]);
+        await page.waitForFunction(() => document.querySelectorAll('[data-testid^="documents-upload-"][data-state]').length === 0, null, { timeout: UPLOAD_T });
+        const [doc] = await listDocuments(page, bundleId);
+        const drawings = await (await callApi(page, "GET", `/documents/${doc.id}/drawings`)).json();
+        check("the server lists both shape drawings with their paragraph", drawings.length === 2 && drawings.every((row) => row.xml_path.startsWith("document/body/")), JSON.stringify(drawings));
+        const [shown, failing] = drawings;
+        // 둘째 그림은 못 그린 것으로 - 서버가 404를 낸 때의 상자를 본다
+        await page.route(`**/api/documents/${doc.id}/drawings/${failing.key}.png`, (route) =>
+          route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ detail: { code: "drawing_not_found" } }) }),
+        );
+        await page.locator(`[data-testid="documents-row-${doc.id}-original"]`).click();
+        await page.locator(`[data-testid="original-drawing-${shown.key}"][data-state="ready"]`).waitFor({ timeout: ORIGINAL_T });
+        const size = await page.locator(`[data-testid="original-drawing-${shown.key}"] img`).evaluate((img) => [img.naturalWidth, img.complete]);
+        check("the flowchart is a drawn PNG", size[0] > 0 && size[1] === true, JSON.stringify(size));
+        // 꼬리표 설명은 판의 맡겨 두는 툴팁 - 키보드 초점으로 띄운다(그림자 뿌리 안 요소)
+        await page.locator(`[data-testid="original-drawing-${shown.key}-tag"]`).focus();
+        await wait(page, "paper-tip");
+        check("the Simplified tag explains itself", (await getText(page, "paper-tip")).includes("Redrawn from the shapes"));
+        await page.locator(`[data-testid="original-drawing-${failing.key}"][data-state="failed"]`).waitFor({ timeout: T });
+        check("a drawing the server cannot draw is a box with Download original", (await page.locator(`[data-testid="original-drawing-${failing.key}-download"]`).count()) === 1);
+        await takeShot("documents-flowchart.png");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+        if (bundleId !== null) {
+          const bundle = await (await callApi(page, "GET", `/bundles/${bundleId}`)).json();
+          const deleted = await callApi(page, "DELETE", `/bundles/${bundleId}?revision=${bundle.revision}`);
+          check("the smoke bundle is deleted again", deleted.status() === 204, String(deleted.status()));
+        }
+      }
+    },
+  );
 }
