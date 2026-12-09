@@ -72,6 +72,9 @@ _APPENDIX_STYLE = "appendix"  # 템플릿의 부록 제목(… Appendix title �
 _APPENDIX_TITLE_STYLE = "appendix title"
 _HEADING_STYLE_HEADS = ("heading", "제목")
 _TEXT_STYLE_RE = re.compile(r"_text\s*\d+_")  # 템플릿 제목 스타일 꼴(<접두>_Text 1_Eng) — 소문자로 견준다
+_OPENED_STYLED = "styled"  # 조항이 열린 길 — 제목 스타일 · 개요 수준 · _TEXT_STYLE_RE(제목은 세트 언어를 세지 않는다)
+_OPENED_AUTO = "auto"  # Word 자동 번호 두 마디 이상(1차 B1)
+_OPENED_SHAPE = "shape"  # 손으로 친 번호 두 마디 이상 + 제목다움 — 앞 마디가 0이거나 윗조항이 없으면 경고
 _STYLE_TAILS = {"[kor]": "ko", "[eng]": "en"}  # 템플릿 단계 칸 스타일의 꼬리 → 세트 언어
 _SPACES_RE = re.compile(r"\s+")
 _DUPLICATE_RE = re.compile(r"#(\d+)$")
@@ -430,6 +433,7 @@ class _Occurrence:
     title: str = ""
     twin_title: str = ""  # 그 조항이 열린 채 같은 번호가 다른 언어로 또 나온 제목(한/영이 번갈아 나오는 옛 꼴)
     is_suspicious: bool = False  # 본문 글의 숫자가 이 마디를 열었을 수 있다(WARNING_SUSPICIOUS_NUMBER)
+    title_is_body: bool = False  # 본문 스타일 문단이 연 조항이다(자동 번호 · 제목다움) — 제목이 세트 언어로 쓰인 본문 문장이다
     lines: list[_RawLine] = field(default_factory=list)
     path: str = ""  # 합친 뒤의 경로
 
@@ -957,9 +961,13 @@ def _find_noise_blocks(blocks: Sequence[ExtractedBlock], tables: Sequence[Extrac
     return noise
 
 
-def _read_clause_number(block: ExtractedBlock, *, in_appendix: bool) -> tuple[str, int, bool] | None:
-    """조항 문단이면 (번호, 번호 끝 자리, 제목 스타일 · 개요 수준으로 걸렸는가) — 표 밖 문단의 번호가 숫자 꼴이고 제목 스타일 ·
-    개요 수준 · 제목다움 가운데 하나에 맞는다. 셋째 값이 거짓이면 제목다움(번호 두 마디 이상)만으로 걸린 것이다.
+def _read_clause_number(block: ExtractedBlock, *, in_appendix: bool) -> tuple[str, int, str] | None:
+    """조항 문단이면 (번호, 번호 끝 자리, 어떻게 열렸나) — 표 밖 문단의 번호가 숫자 꼴이고 제목 스타일 · 개요 수준(`_OPENED_STYLED`),
+    Word 자동 번호 두 마디 이상(`_OPENED_AUTO`), 손으로 친 번호 두 마디 이상 + 제목다움(`_OPENED_SHAPE`) 가운데 하나에 맞는다.
+
+    자동 번호는 문서 구조 자체라 제목다움을 보지 않는다 — 스타일에 언어 꼬리가 없는 템플릿(SOP-00052 `SBL_Text 3`)에서 같은 문장이
+    영어로는 60자를 넘어 줄 · 한국어로는 60자 안이라 섹션이 되던 것을 막는다(1차 B1). 손으로 친 번호는 문장 앞 숫자("0.5 M 용액")를
+    막으려 지금처럼 제목다움을 본다.
 
     한 마디 번호의 번호 목록 문단(제목답지 않은 `1.` · `2.`)은 조항이 아니라 줄이다. 부록 스타일 문단과, 부록 안에서 제목다움만으로
     걸리는 번호는 조항으로 보지 않는다 — 부록 본문은 번호를 1부터 다시 매긴다(템플릿의 Appendix 1~4 스타일).
@@ -973,11 +981,13 @@ def _read_clause_number(block: ExtractedBlock, *, in_appendix: bool) -> tuple[st
     if _APPENDIX_STYLE in style:
         return None
     label = number[0].rstrip(".")
-    is_styled = (
-        block.heading_level is not None or style.startswith(_HEADING_STYLE_HEADS) or _TEXT_STYLE_RE.search(style) is not None
-    )
-    is_deep_heading = "." in label and not in_appendix and is_heading_like(block.text)
-    return (label, number[1], is_styled) if is_styled or is_deep_heading else None
+    if block.heading_level is not None or style.startswith(_HEADING_STYLE_HEADS) or _TEXT_STYLE_RE.search(style) is not None:
+        return label, number[1], _OPENED_STYLED
+    if "." not in label or in_appendix:
+        return None
+    if number[2] == NUMBER_AUTO:
+        return label, number[1], _OPENED_AUTO
+    return (label, number[1], _OPENED_SHAPE) if is_heading_like(block.text) else None
 
 
 class _ClauseReader:
@@ -1033,7 +1043,7 @@ class _ClauseReader:
         clause = _read_clause_number(block, in_appendix=self._in_appendix)
         if clause is None:
             return False
-        number, end, is_styled = clause
+        number, end, opened = clause
         title = _flatten(block.text[end:])[:TITLE_MAX_CHARS]
         twin = self._current
         if (
@@ -1057,18 +1067,23 @@ class _ClauseReader:
         self._current = self.collector.open(
             number, LEVEL_CLAUSE, parts=tuple(int(part) for part in parts), parent=parent, scope=self._scope, title=title,
         )
-        # 제목다움만으로 열린 조항인데 앞 마디가 0이거나 윗조항이 없다 — 문장 앞의 숫자("0.5 M 용액")일 수 있다
-        self._current.is_suspicious = not is_styled and (parts[0] == "0" or parent is None)
+        # 제목다움만으로 열린 조항인데 앞 마디가 0이거나 윗조항이 없다 — 문장 앞의 숫자("0.5 M 용액")일 수 있다. 자동 번호는 문서 구조다
+        self._current.is_suspicious = opened == _OPENED_SHAPE and (parts[0] == "0" or parent is None)
+        self._current.title_is_body = opened != _OPENED_STYLED
         self._open[number] = self._current
         self._in_appendix = False
         return True
 
     def _resolve_languages(self) -> None:
-        """세트 언어(`_pick_set_langs`) — 표는 그 세트 본문 줄의 언어(국문 세트도 절 제목은 영어일 수 있어 제목은 세지 않는다).
-        세트가 둘이면 두 반쪽의 짝이다."""
+        """세트 언어(`_pick_set_langs`) — 표는 그 세트 본문 줄의 언어와 본문 스타일 문단이 연 조항의 제목(그 세트 언어로 쓴 본문
+        문장 — 1차 B1, 깊은 자동 번호 문단이 조항이 되면 한글 세트에 남는 줄은 영어 표 칸 · 장비 이름뿐일 수 있다). 제목 스타일 ·
+        개요 수준으로 열린 조항의 제목은 세지 않는다(한글 세트도 절 제목은 영어일 수 있다). 세트가 둘이면 두 반쪽의 짝이다."""
         votes = {scope: _SetVotes() for scope in range(self._scope + 1)}
         for occurrence in self.collector.occurrences:
-            votes[occurrence.scope].texts.extend(detect_language(line.text) for line in occurrence.lines)
+            texts = votes[occurrence.scope].texts
+            if occurrence.title_is_body:
+                texts.append(detect_language(occurrence.title))
+            texts.extend(detect_language(line.text) for line in occurrence.lines)
         pairs = [(0, 1)] if self._scope == 1 else []
         self.collector.scope_langs.update(_pick_set_langs(votes, pairs, self.collector.default_lang))
 

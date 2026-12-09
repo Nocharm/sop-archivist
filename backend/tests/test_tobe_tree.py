@@ -629,7 +629,7 @@ SOP_STYLES = (
 )
 SOP_LISTS = (
     make_abstract(1, make_levels([("decimal", "%1.", "T1E", 1), ("decimal", "%1.%2.", "T2E", 1), ("decimal", "%1.%2.%3.", "T3E", 1)]), [1])
-    + make_abstract(2, make_levels([("decimal", "%1.", "T1K", 1), ("decimal", "%1.%2.", "T2K", 1)]), [2])
+    + make_abstract(2, make_levels([("decimal", "%1.", "T1K", 1), ("decimal", "%1.%2.", "T2K", 1), ("decimal", "%1.%2.%3.", None, 1)]), [2])
     + make_abstract(3, make_levels([("decimal", "%1.", "App1", 1)]), [3])
     + make_abstract(4, make_levels([("decimal", "%1.", None, 1)]), [4])
 )
@@ -697,6 +697,31 @@ def test_two_sets_merge_by_path_and_take_the_language_of_their_body_lines() -> N
     ]
     assert _lines(tree, "1") == [("en", "sentence", "This procedure describes weighing."), ("ko", "sentence", "이 절차는 무게 재기를 설명한다.")]
     assert _lines(tree, "part:app1") == [("en", "sentence", "Checklist for the balance."), ("ko", "sentence", "저울 점검표.")]
+    assert tree.warnings == ()
+
+
+def test_deep_auto_numbered_paragraphs_are_clauses_in_both_halves() -> None:
+    # SOP-00052 꼴(1차 B1) — 깊은 번호 문단의 스타일에 언어 꼬리가 없어(SYN_Text 3) 제목다움만 남으면, 같은 문장이 영어로는 60자를
+    # 넘어 줄 · 한국어로는 60자 안이라 섹션이 됐다. Word 자동 번호 두 마디 이상은 그 자체가 조항이다. 한글 세트의 줄이 영어 표 칸뿐이어도
+    # 본문 문단이 연 조항 제목(한국어 문장)이 세트 언어 표에 들어 두 세트가 ko · en으로 갈린다
+    t3 = make_style("T3", "SYN_Text 3")
+    body = (
+        p("Procedures", "T1E") + p("Procedure 1", "T2E")
+        + numbered("Before operation, verify that the required consumables and auxiliary equipment are ready and clean.", 1, 2, "T3")
+        + tbl([["Tube welder", "Tube sealer"]])
+        + numbered("Items requiring cleaning and sterilization shall have their expiration verified before use.", 1, 2, "T3")
+        + p("Refer to SOP-00046 for the filters.")
+        + p("Procedures", "T1K") + p("Procedure 1", "T2K")
+        + numbered("작업 전에 필요한 소모품과 보조 장비가 깨끗한지 확인한다.", 2, 2, "T3") + tbl([["Tube welder", "Tube sealer"]])
+        + numbered("세척 및 멸균이 필요한 물품은 유효기간을 확인한다.", 2, 2, "T3") + p("Refer to SOP-00046 for the filters.")
+    )
+
+    tree = _tree(body, layout="ko_en_separate", numbering=SOP_LISTS, styles=SOP_STYLES + t3)
+
+    assert _paths(tree) == ["1", "1.1", "1.1.1", "1.1.2"]
+    assert all(_node(tree, path).title_en and _node(tree, path).title_ko for path in ("1.1.1", "1.1.2"))
+    assert _node(tree, "1.1.2").title_ko == "세척 및 멸균이 필요한 물품은 유효기간을 확인한다."
+    assert _lines(tree, "1.1.1") == [("en", "cell", "Tube welder"), ("en", "cell", "Tube sealer"), ("ko", "cell", "Tube welder"), ("ko", "cell", "Tube sealer")]
     assert tree.warnings == ()
 
 
