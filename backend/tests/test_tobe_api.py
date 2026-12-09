@@ -15,7 +15,7 @@ from app.sop.extract.docx_reader import read_docx
 from app.sop.extract.types import ExtractLimits
 from app.sop.models import Bundle, Document, TobeLine, TobeNode
 from app.sop.segment import RULE_PARAGRAPH
-from app.sop.tobe import HEAD_TEXT_CHARS, write_tobe_tree
+from app.sop.tobe import HEAD_TEXT_CHARS, _cut_head, write_tobe_tree
 from app.sop.tobe_tree import build_tobe_tree
 from scripts.synthetic_tobe import TOBE_SOP_FILE_NAME, TOBE_WI_FILE_NAME, build_tobe_sop, build_tobe_wi
 from scripts.synthetic_worst_tobe import WORST_TOBE_SECTIONS, build_worst_tobe_documents
@@ -213,6 +213,16 @@ def test_a_document_with_one_language_set_falls_back_to_it(client: TestClient) -
         True, [("Weigh the sample on Instrument X.", False)],
     )
     assert _lines(client, en[0]["id"])["lang_fallback"] is False
+
+
+def test_head_text_is_the_first_piece_before_a_line_break() -> None:
+    # 칸 안 줄바꿈(추출기의 "\n") 앞 조각만 — 뒤가 더 있으면 " …", 첫 조각이 길면 잘라 "…"(넘김 A1)
+    long_piece = "SYNTHETIC " * 20
+
+    assert _cut_head("• (Merck) Set the balance.\n• (Sartorius) Press zero.") == "• (Merck) Set the balance. …"
+    assert _cut_head("\n  \nOnly piece  here ") == "Only piece here"
+    assert _cut_head(f"{long_piece}\nnext") == long_piece[:HEAD_TEXT_CHARS] + "…"
+    assert _cut_head(" \n ") == ""
 
 
 def test_head_text_is_cut_at_the_limit(client: TestClient) -> None:

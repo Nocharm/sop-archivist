@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 
 # 경로의 마디 ID 범위 — 정수 범위를 넘는 값이 DB까지 가서 500이 되지 않게(Postgres INTEGER 상한)
 TobeNodeIdPath = Annotated[int, Path(ge=1, le=2_147_483_647)]
-HEAD_TEXT_CHARS = 120  # 나무 응답의 첫 줄 길이(글자) — 넘으면 줄임표를 붙인다
+HEAD_TEXT_CHARS = 120  # 나무 응답의 첫 줄 첫 조각 길이(글자) — 넘으면 줄임표를 붙인다
 ELLIPSIS = "…"
 _OTHER_LANG = {"ko": "en", "en": "ko"}
 assert tuple(_OTHER_LANG) == OUTPUT_LANGS
@@ -233,8 +233,15 @@ class _Stat:
 
 
 def _cut_head(text: str) -> str:
-    flat = " ".join(text.split())
-    return flat if len(flat) <= HEAD_TEXT_CHARS else flat[:HEAD_TEXT_CHARS] + ELLIPSIS
+    """섹션 글 첫 줄의 첫 조각(칸 안 줄바꿈 앞까지, 넘김 A1 Q01-4) — 빈칸을 펴서 HEAD_TEXT_CHARS를 넘으면 잘라 "…", 넘지 않는데 뒤 조각이
+    더 있으면 끝에 " …"(카드 · Match 표가 한 줄로 보인다)."""
+    pieces = [flat for flat in (" ".join(piece.split()) for piece in text.split("\n")) if flat]
+    if not pieces:
+        return ""
+    head = pieces[0]
+    if len(head) > HEAD_TEXT_CHARS:
+        return head[:HEAD_TEXT_CHARS] + ELLIPSIS
+    return f"{head} {ELLIPSIS}" if len(pieces) > 1 else head
 
 
 async def list_bundle_tobe(session: AsyncSession, bundle: Bundle, document_ids: Sequence[int] | None = None) -> TobeOut:

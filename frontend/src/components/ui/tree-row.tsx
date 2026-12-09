@@ -3,7 +3,7 @@
 // <html data-tree-lines>가 정해(lib/ui-prefs.ts) 줄은 상태를 들지 않는다 - 수천 줄에서도 줄 하나는 div 하나와 칸 여섯이다. 모양은 styles/tree-row.css.
 "use client";
 
-import { type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
+import { type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type MouseEvent, type ReactNode } from "react";
 
 import { Tooltip } from "@/components/ui/tooltip";
 import { useI18n } from "@/lib/i18n";
@@ -200,7 +200,7 @@ export function TreeMarks({ pieces }: { pieces: readonly MarkPiece[] }) {
 }
 
 /** 저절로 연 줄 내용의 끝 "+ n more · show all" - 고르면 열리는 내용은 앞 줄만 그린다(lib/lines-open.ts AUTO_OPEN_LINES), 누르면 모두(사람이 연 것이 된다) */
-export function TreeLinesMore({ count, testId, onOpen }: { count: number; testId: string; onOpen: () => void }) {
+export function TreeLinesMore({ count, testId, onOpen }: { count: number; testId: string; onOpen: (event: MouseEvent<HTMLButtonElement>) => void }) {
   const { t } = useI18n();
   return (
     <button type="button" className="tree-lines-more" data-testid={testId} data-count={count} onClick={onOpen}>

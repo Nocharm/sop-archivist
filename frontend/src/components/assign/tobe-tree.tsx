@@ -35,6 +35,7 @@ import { hasNodeLinesBelow, planShownLines, readLineLimit, type ShownLines } fro
 import { buildTobeRowIndex, getAnchorKey, type TobeLinkView } from "@/lib/link-lines";
 import { isShownTobeLine, listTobeJumpMarks, readTobeLinePath, type JumpRequest } from "@/lib/preview-jump-model";
 import { getEditOpKey, type TobeEditSubject } from "@/lib/tobe-edit-model";
+import { foldLongLine } from "@/lib/tobe-line-fold";
 import type { FilterTone } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
 import { useLoaded } from "@/lib/use-loaded";
@@ -525,6 +526,8 @@ function NodeLines({ nodeId, document, depth, limit, search, canEdit, openMenuId
   const linesKey = `${nodeId}:${document.last_edit?.id ?? 0}`;
   // 숨은 줄까지 한 요청에(줄마다 hidden) - 숨은 줄 보기를 켜고 끌 때 다시 받지 않고 거르기만 한다
   const loaded = useLoaded((signal) => getTobeNodeLines(nodeId, signal), linesKey);
+  // 아주 긴 칸(조각 아홉 이상)을 사람이 편 줄 - 섹션을 접었다 펴면 다시 접힌다
+  const [openedLines, setOpenedLines] = useState<ReadonlySet<number>>(() => new Set());
   const indent = { "--d": depth } as CSSProperties;
   if (loaded.data === null) {
     if (loaded.error !== null) return <LoadError error={loaded.error} onRetry={loaded.reload} testId={`assign-node-${nodeId}-lines-error`} compact />;
@@ -547,6 +550,8 @@ function NodeLines({ nodeId, document, depth, limit, search, canEdit, openMenuId
             const request: JumpRequest | null = path === null ? null : { side: "tobe", documentId: document.id, path, nodeId };
             const isFigure = line.place?.kind === "figure" && line.text === "";
             const isHidden = line.hidden === true;
+            // 찾기에 걸린 줄은 접지 않는다 - 걸린 조각이 숨지 않게
+            const fold = hit === undefined && !isFigure && !openedLines.has(line.id) ? foldLongLine(line.text, line.icon_tokens) : null;
             return (
               <div
                 key={line.id}
@@ -568,7 +573,19 @@ function NodeLines({ nodeId, document, depth, limit, search, canEdit, openMenuId
                   {isFigure ? (
                     <span className="text-ink-3">{t("assign.asis.kind.figure")}</span>
                   ) : (
-                    renderLineText(line.id, line.text, hit, search, <IconText text={line.text} tokens={line.icon_tokens} documentId={document.id} />, line.icon_tokens.length > 0)
+                    renderLineText(line.id, line.text, hit, search, <IconText text={fold?.text ?? line.text} tokens={fold?.tokens ?? line.icon_tokens} documentId={document.id} />, line.icon_tokens.length > 0)
+                  )}
+                  {fold !== null && (
+                    <span className="block">
+                      <TreeLinesMore
+                        count={fold.more}
+                        testId={`assign-tobe-line-${line.id}-more`}
+                        onOpen={(event) => {
+                          event.stopPropagation(); // 표 줄이면 줄 누르기가 Preview를 옮긴다 - 펴기만 한다
+                          setOpenedLines((opened) => new Set(opened).add(line.id));
+                        }}
+                      />
+                    </span>
                   )}
                 </span>
                 {canEdit && !isHidden && <MoreButton className="asg-more" label={t("assign.tobeEdit.lineMenu")} testId={`assign-tobe-line-${line.id}-menu`} isExpanded={openMenuId === `line-${line.id}`} onOpen={(event) => openFrom(event, subject, onMenu)} />}

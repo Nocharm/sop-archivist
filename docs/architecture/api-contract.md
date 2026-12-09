@@ -495,7 +495,7 @@ interface TobeNode {
   title_fallback: boolean;   // 출력 언어 제목이 없어 다른 언어로 대신했다
   is_section: boolean;
   n_lines: number;           // 그 마디의 글의 줄 수(아래 설명)
-  head_text: string;         // 그 글의 첫 줄, 120자에서 "…"로 줄임(그림 줄뿐이면 "")
+  head_text: string;         // 그 글의 첫 줄의 첫 조각(칸 안 줄바꿈 앞까지), 120자에서 "…"로 줄임 · 뒤 조각이 더 있으면 끝에 " …"(그림 줄뿐이면 "")
   can_demote: boolean;       // 앞 섹션에 합칠 수 있다 — 같은 부모의 바로 앞 형제가 같은 수준의 섹션(4.1절, 서버 판정)
   edited: TobeEditMark | null;  // 이 마디를 건드린 마지막 구조 고침(화면의 "고침" 표시)
 }
