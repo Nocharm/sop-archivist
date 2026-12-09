@@ -245,11 +245,23 @@ const PATH_RULES: PathRule[] = [
   },
   {
     name: "To-be structure verdicts",
-    // 경계(edge) · 합칠 곳(demote_into) · 새 섹션 시작(can_promote) · 묶음 시작(can_start_group · starts_group, G2) · 줄 앞 번호 열쇠(front_key, G3) · 숨기기(can_hide, C2)는 서버가 정해 보낸다(G15) - 화면은 메뉴 모델 한 곳에서만 읽는다
-    pattern: /\.(?:edge|can_demote|demote_into|can_promote|promote_reason|can_start_group|start_group_reason|starts_group|front_key|can_hide)\b/,
+    // 경계(edge) · 합칠 곳(demote_into) · 새 섹션 시작(can_promote) · 묶음 시작(can_start_group · starts_group, G2) · 줄 앞 번호 열쇠(front_key, G3)는 서버가 정해 보낸다(G15) - 화면은 메뉴 모델 한 곳에서만 읽는다
+    pattern: /\.(?:edge|can_demote|demote_into|can_promote|promote_reason|can_start_group|start_group_reason|starts_group|front_key)\b/,
     files: /\.tsx?$/,
     allowed: { "src/lib/tobe-edit-model.ts": "the one place that turns the server's edge · demote_into · can_promote into menu states" },
     fix: "read the menu state from lib/tobe-edit-model.ts (readLineMenu · readNodeMenu) - do not decide edges, merges or new sections on the screen",
+  },
+  {
+    name: "line hide verdicts",
+    // Hide line을 켤지는 두 고침 도구 모두 서버 can_hide(line_hide.can_hide_lines 하나 - 손질 · 구조 고침 lang 검사와 같은 함수)다(G15, 사용자 결정 2026-12-10
+    // "두 고침 도구는 같아야 한다") - 화면은 두 메뉴 모델에서만 읽고, 묶음 · 섹션의 줄을 세어 숨기기를 정하는 함수(옛 canHideLines)를 다시 두지 않는다
+    pattern: /\.can_hide\b|\bcanHide(?:Line|Lines)?\s*\(/,
+    files: /\.tsx?$/,
+    allowed: {
+      "src/lib/asis-edit-model.ts": "As-is readVisibilityItem - turns the server's can_hide into the Hide line state",
+      "src/lib/tobe-edit-model.ts": "To-be readVisibilityItem - turns the server's can_hide into the Hide line state",
+    },
+    fix: "read the Hide line state from readVisibilityItem (lib/asis-edit-model.ts · lib/tobe-edit-model.ts) - the server's line_hide.can_hide_lines decides it for both tools, do not count lines on the screen",
   },
 ];
 
@@ -278,6 +290,7 @@ describe("one path per concern", () => {
       "native title tooltip": '<span title="Delete">',
       "raw fetch to the API": "const res = await fetch(`/api/bundles/${id}`);",
       "To-be structure verdicts": 'const canMerge = node.can_demote && line.edge === "first";',
+      "line hide verdicts": "const off = !canHideLines(group, ids, lang) || !line.can_hide;",
     };
     for (const rule of PATH_RULES) expect(rule.pattern.test(sample[rule.name]), rule.name).toBe(true);
     expect(PATH_RULES[6].pattern.test('<Tooltip title="Delete">')).toBe(false);

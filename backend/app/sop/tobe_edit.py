@@ -34,6 +34,7 @@ from app.sop.constants import TOBE_SIDE
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.examples import refresh_examples
+from app.sop.line_hide import can_hide_lines
 from app.sop.mapping_rules import SourceKey
 from app.sop.mappings import (
     is_same_mapping,
@@ -48,7 +49,6 @@ from app.sop.schemas import NO_NUL
 from app.sop.tobe import list_bundle_tobe, load_title_line_ids
 from app.sop.tobe_structure import (
     NEW_PATH_SEGMENT,
-    can_hide_lines,
     count_node_lines,
     is_group_key_taken,
     is_new_path_too_deep,
@@ -551,7 +551,7 @@ async def _apply_drop_group(state: _State, body: TobeEditIn) -> None:
 async def _apply_lang(state: _State, body: TobeEditIn) -> None:
     """고른 줄의 언어를 value로 — 보이기는 출력 언어로, 숨기기는 다른 언어로(원칙 4: 언어는 숨김/보임만, As-is 손질 lang과 같은 뜻). 줄
     차례 · 마디 · 매핑 · 제목은 그대로다. 줄은 보이는 마디에 있어야 하고(아니면 404 tobe_line_not_found), 숨기면 그 줄이 바로 든 마디(섹션 ·
-    섹션 안 묶음 — 매핑 대상)에 출력 언어 줄이 하나도 남지 않으면 422 tobe_line_hide_last(tobe_structure.can_hide_lines — /lines의 can_hide와
+    섹션 안 묶음 — 매핑 대상)에 출력 언어 줄이 하나도 남지 않으면 422 tobe_line_hide_last(line_hide.can_hide_lines — /lines의 can_hide · As-is lang 검사와
     같은 함수, 고른 제목 줄도 숨길 줄로 센다). 바뀔 줄이 없으면 changed false."""
     picked = _pick_lines(state, body.line_ids)
     live = state.live_nodes()
@@ -567,7 +567,7 @@ async def _apply_lang(state: _State, body: TobeEditIn) -> None:
         titles = await load_title_line_ids(state.session, [state.document.id])
         shown = [line for line in state.lines.values() if line.node_id in live and line.id not in titles]
         counts = count_node_lines(shown, state.bundle.output_lang)
-        if not can_hide_lines(counts, changing, state.bundle.output_lang):
+        if not can_hide_lines(counts, [(line.node_id, line.lang) for line in changing], state.bundle.output_lang):
             raise_rule(422, "tobe_line_hide_last", line_ids=[line.id for line in changing][:10])
     state.payload.update({"value": value, "lines": [{"id": line.id, "lang": line.lang} for line in changing]})
     for line in changing:

@@ -118,7 +118,9 @@ def test_asis_returns_every_document_with_groups_in_order(client: TestClient) ->
     # 머리 글을 뽑은 줄 — 화면은 이 줄을 펼친 줄 목록에서 뺀다(1차 T1, 한 번만)
     assert all(group["heading_line_id"] == group["lines"][0]["id"] for group in groups[1:3])
     line = groups[2]["lines"][0]
-    assert set(line) == {"id", "kind", "lang", "text", "number", "icon_tokens", "block_seq", "xml_path"}
+    # 손질이 읽는 값(table_index · key_start · can_hide …)은 있을 때만 — can_hide는 숨겨도 묶음에 출력 언어 줄이 남을 때만 참으로 온다
+    assert set(line) - {"can_hide"} == {"id", "kind", "lang", "text", "number", "icon_tokens", "block_seq", "xml_path"}
+    assert line.get("can_hide", False) is (len(groups[2]["lines"]) > 1)
     assert (line["number"], line["kind"]) == ("7.4.1", "sentence")
 
 

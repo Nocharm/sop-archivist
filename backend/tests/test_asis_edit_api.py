@@ -495,6 +495,42 @@ def test_language_and_noise_edits_show_at_once_and_undo(client: TestClient) -> N
     assert desk.groups()["1.3.1"] == ["1.3.1 합성 필터를 교체한다.", "합성 필터 번호를 기록한다."]
 
 
+def test_hide_line_keeps_the_last_line_in_the_bundle_language_of_the_group(client: TestClient) -> None:
+    # 판정은 To-be와 같은 line_hide.can_hide_lines — /asis 줄의 can_hide와 손질 lang 검사가 같은 함수로 센다(사용자 결정 2026-12-10)
+    desk = Desk(client, "E_SPLIT", output_lang="ko")
+    heading, second = desk.line("1.3.1 합성"), desk.line("합성 필터 번호")
+
+    def read_can_hide() -> dict[int, bool]:
+        group = next(item for item in desk.read(hidden=True)["groups"] if item["key"] == "1.3.1")
+        return {line["id"]: line.get("can_hide", False) for line in group["lines"]}
+
+    assert read_can_hide() == {heading: True, second: True}
+    revision = desk.revision
+    both = desk.post("lang", line_ids=[heading, second], value="en")
+    assert (both.status_code, both.json()["detail"]["code"]) == (422, "asis_line_hide_last")
+    assert desk.revision == revision
+
+    desk.edit("lang", line_ids=[second], value="en")  # 다른 줄이 남는 숨기기는 그대로 된다
+    assert read_can_hide() == {heading: False, second: False}  # 마지막 출력 언어 줄 · 숨은 줄
+    last = desk.post("lang", line_ids=[heading], value="en")
+
+    assert (last.status_code, last.json()["detail"]["code"]) == (422, "asis_line_hide_last")
+    assert desk.groups()["1.3.1"] == ["1.3.1 합성 필터를 교체한다."]
+    desk.edit("lang", line_ids=[second], value="ko")  # 보이기는 막지 않는다
+    assert read_can_hide() == {heading: True, second: True}
+
+
+def test_hide_line_is_off_in_a_group_shown_in_the_other_language(client: TestClient) -> None:
+    desk = Desk(client, "E_BULLETS", output_lang="ko")  # 영어뿐인 문서 — 한글 묶음에서는 영어로 대신 보인다(1차 D6)
+    english = Desk(client, "E_BULLETS")
+
+    lines = [line for group in desk.read(hidden=True)["groups"] for line in group["lines"]]
+    shown = [line for group in english.read()["groups"] for line in group["lines"]]
+
+    assert lines and not any(line.get("can_hide") for line in lines)
+    assert any(line.get("can_hide") for line in shown)
+
+
 def test_a_language_edit_refreshes_the_no_output_language_warning(client: TestClient) -> None:
     desk = Desk(client, "E_BULLETS", output_lang="ko")  # 영어뿐인 문서 — 한글 묶음에서는 영어로 대신 보인다
 

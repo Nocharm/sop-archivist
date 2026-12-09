@@ -33,6 +33,9 @@ export interface AsisLine {
   is_noise?: true;
   /** 나누거나 붙인 줄 */
   edited?: true;
+  /** 이 줄을 숨길 수 있나(Hide line - 서버 line_hide.can_hide_lines, 손질 lang 검사 · To-be /lines can_hide와 같은 함수). 숨겨도 그 묶음에
+   * 보이는 출력 언어 줄이 남을 때만 온다 - 마지막 출력 언어 줄 · 대신 보인 다른 언어 줄 · 숨은 줄에는 없다(거절 코드 asis_line_hide_last) */
+  can_hide?: true;
 }
 
 /** 번호 차례가 튄 자리(⚠) - 서버가 센다. 두 줄을 다 싣는다 */
@@ -166,7 +169,7 @@ export interface TobeLine {
   place?: { kind: "figure" | "table"; xml_path: string } | null;
   /** 숨은 줄 - 기본 보기에서 빠지는 줄(출력 언어 줄이 있는 마디의 다른 언어 줄). 판정은 서버 load_node_lines 한 곳, 화면은 숨은 줄 보기를 켤 때만 그린다 */
   hidden?: boolean;
-  /** 이 줄을 숨길 수 있나(Hide line, C2 - 서버 tobe_structure.can_hide_lines, lang 고침 검사와 같은 함수). 그 줄이 바로 든 마디(섹션 · 섹션 안 묶음)의 마지막 출력 언어 줄 · 다른 언어로 대신 보인 줄은 false */
+  /** 이 줄을 숨길 수 있나(Hide line, C2 - 서버 line_hide.can_hide_lines, lang 고침 검사와 같은 함수). 그 줄이 바로 든 마디(섹션 · 섹션 안 묶음)의 마지막 출력 언어 줄 · 다른 언어로 대신 보인 줄은 false */
   can_hide?: boolean;
   /** 저장된 줄은 늘 null - 합친 제목 줄(TobeMergedTitleLine)만 값이 있다 */
   merged_from?: null;

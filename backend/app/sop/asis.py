@@ -17,11 +17,13 @@ from app.sop.asis_groups import (
     is_content_line,
     pick_visible_lines,
     plan_groups,
+    read_hide_scope,
 )
 from app.sop.asis_lines import AsisBuild
 from app.sop.constants import ASIS_SIDE, SOURCE_GROUP
 from app.sop.icon_dictionary import load_icon_names
 from app.sop.icon_rules import name_tokens
+from app.sop.line_hide import can_hide_lines
 from app.sop.mappings import delete_source_mappings
 from app.sop.models import AsisEdit, AsisGroup, AsisLine, AsisTable, Block, Bundle, DocImage, DocTable, Document, Extraction
 from app.sop.numbering import get_content_start
@@ -173,7 +175,7 @@ async def load_bundle_asis(
 
     손질(N16)이 읽는 값도 여기서 싣는다: 문서의 `last_edit_id`(다음 손질의 base_edit_id) · `tables`(표마다 읽는 방식 · 원본 자리 `xml_path`), 묶음의
     `breaks`(차례 튐 ⚠ — asis_groups.find_order_breaks, 화면은 다시 셈하지 않는다), 줄의 `key_start` · `key_pin` · `table_index` ·
-    `edited`(있을 때만).
+    `edited` · `can_hide`(있을 때만 — can_hide는 참일 때만, 손질 lang 검사와 같은 line_hide.can_hide_lines).
     """
     query = (
         select(Document.id, Document.doc_no, Document.version, Document.title)
@@ -258,7 +260,13 @@ async def load_bundle_asis(
         group_lines = members.get(group.id, [])
         visible = pick_visible_lines(group_lines, bundle.output_lang)
         shown = {line.id for line, _ in visible}
-        out_lines = [_build_line_out(line, names) for line, _ in visible]
+        # 줄 숨기기(Hide line)를 켤 줄 — To-be /lines의 can_hide와 같은 함수(line_hide.can_hide_lines), 손질 lang 검사와 같은 셈
+        n_output, hideable = read_hide_scope(visible, bundle.output_lang)
+        can_hide = {
+            line.id for line in hideable
+            if can_hide_lines({group.id: n_output}, [(group.id, line.lang)], bundle.output_lang)
+        }
+        out_lines = [_build_line_out(line, names, can_hide=line.id in can_hide) for line, _ in visible]
         if with_hidden:
             out_lines = _merge_hidden(group_lines, out_lines, shown, names)
         else:
@@ -299,7 +307,7 @@ def _list_hidden_numbers(lines: Sequence[Any], shown: Collection[int]) -> list[d
     ]
 
 
-def _build_line_out(line: Any, names: Mapping[str, str]) -> dict[str, Any]:
+def _build_line_out(line: Any, names: Mapping[str, str], *, can_hide: bool = False) -> dict[str, Any]:
     out = {
         "id": line.id, "kind": line.kind, "lang": line.lang, "text": line.text, "number": line.number,
         "icon_tokens": name_tokens(line.icon_tokens, names) if line.icon_tokens else [], "block_seq": line.block_seq,
@@ -319,6 +327,8 @@ def _build_line_out(line: Any, names: Mapping[str, str]) -> dict[str, Any]:
         out["is_noise"] = True
     if line.edited_from:
         out["edited"] = True
+    if can_hide:
+        out["can_hide"] = True  # 숨겨도 그 묶음에 보이는 출력 언어 줄이 남는다(Hide line이 켜진다) — 아니면 싣지 않는다(false)
     return out
 
 

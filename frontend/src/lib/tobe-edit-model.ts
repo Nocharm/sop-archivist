@@ -57,7 +57,7 @@ export function readStartGroupKey(line: TobeLine): string {
   return line.front_key ?? "";
 }
 
-/** 줄의 숨기기 · 보이기(C2 - As-is와 같은 항목) - 숨은 줄은 보이기, 보이는 줄은 숨기기(서버 can_hide - lang 고침 검사와 같은 함수 tobe_structure.can_hide_lines,
+/** 줄의 숨기기 · 보이기(C2 - As-is와 같은 항목) - 숨은 줄은 보이기, 보이는 줄은 숨기기(서버 can_hide - lang 고침 검사와 같은 함수 line_hide.can_hide_lines,
  * 꺼진 까닭은 그 거절 코드의 문구 rule.tobe_line_hide_last - 그 줄이 바로 든 마디(섹션 · 섹션 안 묶음)의 마지막 출력 언어 줄 · 다른 언어로 대신 보인 줄) */
 export function readVisibilityItem(line: TobeLine): { isHidden: boolean; hide: TobeMenuItem } {
   return { isHidden: line.hidden === true, hide: line.can_hide === true ? ON : off("rule.tobe_line_hide_last") };

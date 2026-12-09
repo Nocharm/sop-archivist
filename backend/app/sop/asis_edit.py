@@ -25,7 +25,17 @@ from sqlalchemy.orm.attributes import set_committed_value
 from app.clock import now
 from app.sop.asis import GroupRebuild, load_asis_sources, load_bundle_asis, rebuild_groups
 from app.sop.examples import refresh_document_examples
-from app.sop.asis_groups import find_fallback_lang, find_opener, is_content_line, is_outside_flow, list_line_keys
+from app.sop.asis_groups import (
+    LANG_KINDS,
+    OTHER_LANG,
+    find_fallback_lang,
+    find_opener,
+    is_content_line,
+    is_outside_flow,
+    list_line_keys,
+    pick_visible_lines,
+    read_hide_scope,
+)
 from app.sop.asis_lines import READ_HEADING, READ_PARAGRAPHS, READ_ROWS, AsisLineDraft, build_asis_lines
 from app.sop.asis_spans import (
     Span,
@@ -47,6 +57,7 @@ from app.sop.constants import (
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.icon_rules import can_host_icon
+from app.sop.line_hide import can_hide_lines
 from app.sop.mappings import is_same_mapping, restore_mapping, snapshot_mapping
 from app.sop.membership import lock_bundle
 from app.sop.models import (
@@ -70,7 +81,6 @@ EVENT_EDIT = "asis.edit"
 EVENT_UNDO = "asis.undo"
 WARNING_NO_OUTPUT_LANGUAGE_LINES = "no_output_language_lines"  # 문서 경고(ingest와 같은 값 — 언어를 고치면 다시 본다)
 TEXT_KINDS = ("heading", "sentence", "cell")  # 나누고 붙일 수 있는 줄
-LANG_KINDS = ("heading", "sentence", "cell", "caption")  # 언어를 바꿀 수 있는 줄(그림 · 표 자리 줄은 언어가 없다)
 # 번호 열 읽기(numbering.build_number_columns)가 아는 v1 종류 이름 — 새 표의 cell은 v1의 cell_sentence다
 _NUMBER_KIND = {"cell": "cell_sentence"}
 MAX_LINES = 20_000  # 한 손질이 받는 줄 id 수 — 최악 문서(7,000줄)를 통째로 고를 수 있게
@@ -460,10 +470,33 @@ async def _apply_dismiss(state: _State, body: AsisEditIn) -> None:
 
 
 async def _apply_lang(state: _State, body: AsisEditIn) -> None:
-    for line in pick_lines(state, body):
-        if line.kind in LANG_KINDS and line.lang != body.value:
-            state.touch(line)
-            line.lang = str(body.value)
+    """고른 줄(글 줄 · 캡션)의 언어를 value로 — 화면의 Hide line(다른 언어로) · Show line(출력 언어로), To-be 구조 고침 lang과 같은 뜻.
+    숨기면(value가 출력 언어의 다른 언어) 그 줄이 든 번호 묶음(매핑 단위)마다 보이는 출력 언어 줄이 하나 이상 남아야 한다 — 아니면 422
+    asis_line_hide_last(line_hide.can_hide_lines — /asis 줄의 can_hide · To-be lang 검사와 같은 함수). 남지 않으면 서버가 그 묶음을 다른
+    언어로 대신 보여(1차 D6) 숨긴 줄이 다시 선다 — 묶음째 빼려면 N/A. 지금 숨어 있는 줄(잡음 · 다른 언어)만 바꾸는 것은 막지 않는다."""
+    output_lang = state.bundle.output_lang
+    changing = [line for line in pick_lines(state, body) if line.kind in LANG_KINDS and line.lang != body.value]
+    if body.value == OTHER_LANG[output_lang]:
+        _check_hide(state, changing, output_lang)
+    for line in changing:
+        state.touch(line)
+        line.lang = str(body.value)
+
+
+def _check_hide(state: _State, changing: Sequence[AsisLine], output_lang: str) -> None:
+    group_ids = {line.group_id for line in changing if line.group_id is not None}
+    members: dict[int, list[AsisLine]] = {}
+    for line in state.lines:
+        if line.group_id in group_ids:
+            members.setdefault(line.group_id, []).append(line)
+    counts: dict[int, int] = {}
+    shown: set[int] = set()
+    for group_id, lines in members.items():
+        counts[group_id], hideable = read_hide_scope(pick_visible_lines(lines, output_lang), output_lang)
+        shown.update(line.id for line in hideable)
+    hiding = [line for line in changing if line.id in shown]
+    if hiding and not can_hide_lines(counts, [(line.group_id, line.lang) for line in hiding], output_lang):
+        raise_rule(422, "asis_line_hide_last", line_ids=[line.id for line in hiding][:10])
 
 
 def set_noise(state: _State, line: AsisLine, is_noise: bool) -> bool:

@@ -62,15 +62,22 @@ export function listLineRows(lines: readonly AsisLine[], tables: readonly AsisTa
   return rows;
 }
 
+/** 메뉴 항목 하나의 상태 - 꺼졌으면 까닭(메시지 키). To-be tobe-edit-model의 TobeMenuItem과 같은 꼴 */
+export interface EditMenuItem {
+  enabled: boolean;
+  reason: string | null;
+}
+
 /**
- * 숨기기(op lang - 출력 언어의 반대 언어로)를 켤 수 있나 - 고른 줄 가운데 보이는 출력 언어 · neutral 줄이 있고, 숨긴 뒤에도 묶음에 보이는 출력 언어 줄이 남아야 한다.
- * 출력 언어 줄이 다 빠지면 서버가 그 묶음을 다른 언어로 대신 보여(asis_groups.pick_visible_lines) 숨긴 줄이 다시 선다 - 묶음째 빼려면 N/A(1차 LG · 계획 §0.1 "숨긴 것과 Deleted · N/A")
+ * 줄의 숨기기 · 보이기(To-be readVisibilityItem과 같은 꼴, 사용자 결정 2026-12-10 "두 고침 도구는 같아야 한다") - 숨은 줄은 Show line, 보이는 줄은 Hide line.
+ * Hide line의 켜짐은 서버 can_hide만 읽는다(line_hide.can_hide_lines - 손질 lang 검사와 같은 함수, 화면은 줄을 세지 않는다 - G15). 꺼진 까닭은 그 거절 코드의 문구
+ * rule.asis_line_hide_last(묶음의 마지막 출력 언어 줄 · 대신 보인 줄 - 묶음째 빼려면 N/A). 항목이 없는 줄(null): 숨은 잡음 줄(Not noise로 보인다) ·
+ * 이미 출력 언어인 숨은 줄(언어로 보일 수 없다) · 그림 줄(언어가 없다 - 서버 LANG_KINDS)
  */
-export function canHideLines(group: Pick<AsisGroup, "lines">, lineIds: readonly number[], outputLang: "ko" | "en"): boolean {
-  const hiding = new Set(lineIds);
-  const other = outputLang === "ko" ? "en" : "ko";
-  const isHideable = group.lines.some((line) => hiding.has(line.id) && line.hidden !== true && line.lang !== other);
-  return isHideable && group.lines.some((line) => !hiding.has(line.id) && line.hidden !== true && line.lang === outputLang);
+export function readVisibilityItem(line: AsisLine, outputLang: "ko" | "en"): { isHidden: boolean; hide: EditMenuItem } | null {
+  const isHidden = line.hidden === true;
+  if (line.kind === "figure" || (isHidden && (line.is_noise === true || line.lang === outputLang))) return null;
+  return { isHidden, hide: line.can_hide === true ? { enabled: true, reason: null } : { enabled: false, reason: "rule.asis_line_hide_last" } };
 }
 
 /** 그 줄이 든 표 - 표 밖 줄이면 undefined */

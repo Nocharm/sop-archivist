@@ -14,7 +14,6 @@ import type { AsisBreak, AsisDocument, AsisGroup, AsisLine, TableReadAs } from "
 import { humanizeApiError } from "@/lib/api-errors";
 import {
   buildSubjectTarget,
-  canHideLines,
   countEditTarget,
   findLineTable,
   findSubjectFirstLine,
@@ -23,6 +22,7 @@ import {
   listReadChoices,
   readBreakSides,
   readDefaultKey,
+  readVisibilityItem,
   type BreakSide,
   type EditSubject,
 } from "@/lib/asis-edit-model";
@@ -220,21 +220,20 @@ export function useAsisEdit({ bundleId, outputLang, pick, nodeIndex, isBusy, enq
 
   /**
    * 숨기기 · 보이기(원칙 4 - 언어는 숨김/보임만, 1차 LG) - 속은 op lang: 숨기기는 출력 언어의 반대 언어로, 보이기는 출력 언어로.
-   * 고른 줄만 바꾼다 - 범위로 보내면 그 사이의 숨은 번역 줄까지 바뀐다(서버도 범위를 받지 않는다)
+   * 고른 줄만 바꾼다 - 범위로 보내면 그 사이의 숨은 번역 줄까지 바뀐다(서버도 범위를 받지 않는다). 켜짐은 메뉴를 연 줄의 서버 can_hide(readVisibilityItem -
+   * To-be와 같은 꼴) - 여러 줄을 함께 숨겨 묶음이 비면 서버가 asis_line_hide_last로 거절하고 그 문구가 알림으로 뜬다
    */
   function renderVisibility(subject: EditSubject, line: AsisLine, document: AsisDocument, target: AsisEditTarget, run: (action: () => void) => () => void): ReactNode {
     if (subject.kind !== "line" || subject.group === null) return null;
+    const visibility = readVisibilityItem(line, outputLang);
+    if (visibility === null) return null;
     const exact = buildSubjectTarget(subject, pick, true) ?? target;
     const testId = `assign-edit-${subject.kind}`;
-    const isHidden = line.hidden === true;
-    // 잡음 줄은 Not noise로 보인다 - 이미 출력 언어인 숨은 줄은 언어로 보일 수 없다
-    if (isHidden && (line.is_noise === true || line.lang === outputLang)) return null;
-    const canHide = !isHidden && canHideLines(subject.group, exact.line_ids ?? [line.id], outputLang);
     return (
       <LineVisibilityItem
         testId={testId}
-        isHidden={isHidden}
-        hideOff={canHide ? undefined : t("assign.edit.hideLast")}
+        isHidden={visibility.isHidden}
+        hideOff={visibility.hide.reason === null ? undefined : t(visibility.hide.reason)}
         t={t}
         onShow={run(() => send(document, exact, { op: "lang", value: outputLang }))}
         onHide={run(() => send(document, exact, { op: "lang", value: outputLang === "ko" ? "en" : "ko" }))}

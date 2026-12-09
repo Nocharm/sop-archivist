@@ -44,8 +44,9 @@ const DOC: AsisDocument = {
   groups: [
     group(101, "(front)", [line(20, "Document No.", { kind: "cell", table_index: 0 })]),
     group(102, "15.0", [line(21, "15.0", { kind: "cell", table_index: 0 })]),
-    group(103, "1", [line(30, "1. Purpose", { kind: "heading", number: "1." }), line(31, "This procedure defines the use.")], { breaks: [BREAK] }),
-    group(104, "4.1", [line(40, "4.1 Responsibilities", { kind: "heading", number: "4.1" }), ...[41, 42, 43, 44, 45].map((id) => line(id, `• Synthetic duty ${id}.`, { number: "•" }))]),
+    group(103, "1", [line(30, "1. Purpose", { kind: "heading", number: "1.", can_hide: true }), line(31, "This procedure defines the use.", { can_hide: true })], { breaks: [BREAK] }),
+    // can_hide는 서버가 보낸다(line_hide.can_hide_lines) - 다른 출력 언어 줄이 남는 줄에만
+    group(104, "4.1", [line(40, "4.1 Responsibilities", { kind: "heading", number: "4.1", can_hide: true }), ...[41, 42, 43, 44, 45].map((id) => line(id, `• Synthetic duty ${id}.`, { number: "•", can_hide: true }))]),
   ],
 };
 const TOBE: TobeDocument[] = [
@@ -374,7 +375,7 @@ describe("As-is edit tools on the assign board", () => {
     expect(editApi.postAsisEdit.mock.calls[0][2]).toBe(true); // 응답의 문서도 숨은 줄 보기로 받는다
   });
 
-  it("Hide line stays off on the group's last line in the bundle language, and Show line on a hidden line sends the bundle language", async () => {
+  it("Hide line stays off without the server's can_hide (the group's last line in the bundle language), and Show line on a hidden line sends the bundle language", async () => {
     await mount();
     const hidden: AsisDocument = { ...DOC, groups: [group(103, "1", [line(30, "1. Purpose"), line(32, "목적", { lang: "ko", hidden: true })])] };
     api.getBundleAsis.mockResolvedValue({ documents: [hidden] });
@@ -384,7 +385,7 @@ describe("As-is edit tools on the assign board", () => {
     await flush();
     await click("assign-group-103-toggle");
 
-    // 출력 언어 줄이 다 빠지면 서버가 다른 언어로 대신 보여 숨긴 줄이 다시 선다 - 묶음째 빼려면 N/A
+    // 출력 언어 줄이 다 빠지면 서버가 다른 언어로 대신 보여 숨긴 줄이 다시 선다 - 서버가 can_hide를 싣지 않았다, 꺼진 까닭은 거절 문구(묶음째 빼려면 N/A)
     await rightClick("assign-line-30");
     expect(find("assign-edit-line-hide")?.getAttribute("aria-disabled")).toBe("true");
     expect(find("assign-edit-line-hide")?.dataset.tip).toContain("N/A");

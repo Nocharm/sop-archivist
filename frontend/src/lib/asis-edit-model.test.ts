@@ -15,7 +15,6 @@ import {
   formatBreakJumps,
   findLineTable,
   listGroupKeys,
-  canHideLines,
   listLineRows,
   listReadChoices,
   listSplitPieces,
@@ -24,6 +23,7 @@ import {
   pushUndo,
   readBreakSides,
   readDefaultKey,
+  readVisibilityItem,
   replaceDocument,
   type UndoEntry,
 } from "./asis-edit-model";
@@ -80,19 +80,18 @@ describe("buildEditTarget", () => {
   });
 });
 
-describe("canHideLines", () => {
-  const en = (id: number, extra: Partial<AsisLine> = {}) => line(id, { lang: "en", ...extra });
-
-  it("lets a line hide while another line in the bundle language stays", () => {
-    expect(canHideLines({ lines: [en(1), en(2)] }, [2], "en")).toBe(true);
-    expect(canHideLines({ lines: [en(1), en(2, { lang: "neutral" })] }, [2], "en")).toBe(true);
+describe("readVisibilityItem", () => {
+  // 켜짐은 서버 can_hide만 읽는다 - 묶음의 줄을 세는 판정은 서버 line_hide.can_hide_lines(시험은 backend tests/test_line_hide.py · test_asis_edit_api.py)
+  it("Hide line follows the server's can_hide with the refusal's reason, a hidden line offers Show line (same shape as To-be)", () => {
+    expect(readVisibilityItem(line(1, { can_hide: true }), "en")).toEqual({ isHidden: false, hide: { enabled: true, reason: null } });
+    expect(readVisibilityItem(line(1), "en")).toEqual({ isHidden: false, hide: { enabled: false, reason: "rule.asis_line_hide_last" } });
+    expect(readVisibilityItem(line(1, { lang: "ko", hidden: true }), "en")?.isHidden).toBe(true);
   });
 
-  it("keeps the last line in the bundle language, a line already shown for the other language and a hidden line", () => {
-    expect(canHideLines({ lines: [en(1), en(2, { lang: "neutral" })] }, [1], "en")).toBe(false);
-    expect(canHideLines({ lines: [en(1), en(2)] }, [1, 2], "en")).toBe(false);
-    expect(canHideLines({ lines: [en(1, { lang: "ko" }), en(2, { lang: "ko" })] }, [1], "en")).toBe(false); // 대신 보인 줄
-    expect(canHideLines({ lines: [en(1), en(2), en(3, { lang: "ko", hidden: true })] }, [3], "en")).toBe(false);
+  it("has no item for a hidden noise line, a hidden line already in the bundle language and a figure line", () => {
+    expect(readVisibilityItem(line(1, { hidden: true, is_noise: true, lang: "ko" }), "en")).toBeNull();
+    expect(readVisibilityItem(line(1, { hidden: true }), "en")).toBeNull();
+    expect(readVisibilityItem(line(1, { kind: "figure", can_hide: true }), "en")).toBeNull();
   });
 });
 

@@ -25,6 +25,8 @@ _ONE_PART_NUMBER = re.compile(r"\d+\.?")
 CONTENT_KINDS = ("heading", "sentence", "cell")
 # 보기에 싣지 않는 줄 — 데이터 표 자리 줄은 글이 없다(칸 줄과 캡션이 그 표를 따르는 데만 쓴다)
 UNSHOWN_KINDS = ("table",)
+# 언어를 바꿀 수 있는 줄(손질 op lang · 줄 숨기기) — 그림 · 표 자리 줄은 언어가 없다
+LANG_KINDS = ("heading", "sentence", "cell", "caption")
 OTHER_LANG = {"ko": "en", "en": "ko"}
 
 
@@ -180,6 +182,15 @@ def pick_visible_lines(lines: Sequence[L], output_lang: str) -> list[tuple[L, bo
     fallback = find_fallback_lang((line.lang for line in kept), output_lang)
     shown = fallback or output_lang
     return [(line, fallback is not None and line.lang != NEUTRAL) for line in kept if line.lang in (shown, NEUTRAL)]
+
+
+def read_hide_scope(visible: Sequence[tuple[L, bool]], output_lang: str) -> tuple[int, list[L]]:
+    """묶음 하나에서 줄 숨기기(Hide line)가 세는 것 — (보이는 출력 언어 줄 수, 숨길 수 있는 보이는 줄). visible은 그 묶음의
+    pick_visible_lines 결과다 — 다른 언어로 대신 보인 줄(lang_fallback)은 출력 언어 줄로 세지 않아 출력 언어 줄이 없는 묶음은 숨기기가
+    꺼진다(1차 D6). 판정은 To-be와 같은 `line_hide.can_hide_lines`(단위 = 번호 묶음, 매핑 대상) — `/asis` 줄의 can_hide와 손질 lang 검사가
+    이 함수 하나로 센다. 머리 글 줄(heading_line_id)도 묶음의 보이는 줄로 센다(그 글은 묶음 행에 보인다)."""
+    count = sum(1 for line, fallback in visible if not fallback and line.lang == output_lang)
+    return count, [line for line, _ in visible if line.kind in LANG_KINDS]
 
 
 class ContentLine(Protocol):

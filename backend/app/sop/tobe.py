@@ -22,6 +22,7 @@ from app.sop.constants import OUTPUT_LANGS, TOBE_SIDE
 from app.sop.errors import raise_rule
 from app.sop.icon_dictionary import load_icon_names
 from app.sop.icon_rules import name_tokens
+from app.sop.line_hide import can_hide_lines
 from app.sop.membership import ensure_active_account, ensure_known_roles, resolve_bundle_role
 from app.sop.models import Block, Bundle, DocTable, Document, Extraction, TobeEdit, TobeLine, TobeNode
 from app.sop.tobe_live import select_live_nodes, select_merged_titles
@@ -43,7 +44,6 @@ from app.sop.tobe_structure import (
     MergeKind,
     MergeTarget,
     PromoteBlock,
-    can_hide_lines,
     count_node_lines,
     find_group_first_lines,
     find_line_edges,
@@ -161,7 +161,7 @@ class TobeLineOut(BaseModel):
     place: TobeLinePlaceOut | None = None  # 그림 · 표 줄만(tobe_places.find_line_place) — 그 밖의 줄은 null
     # 숨은 줄 — 기본 보기에서 빠진다(출력 언어 줄이 있을 때의 다른 언어 줄). 화면은 숨은 줄 보기를 켤 때만 그린다(한 요청에 함께 실어 켜면 바로 보인다)
     hidden: bool = False
-    # 이 줄을 숨길 수 있나(Hide line, C2 — tobe_structure.can_hide_lines, lang 고침 검사와 같은 함수). 출력 언어 줄이고 그 줄이 바로 든 마디
+    # 이 줄을 숨길 수 있나(Hide line, C2 — line_hide.can_hide_lines, lang 고침 검사 · As-is와 같은 함수). 출력 언어 줄이고 그 줄이 바로 든 마디
     # (섹션 · 섹션 안 묶음 — 매핑 대상)에 다른 출력 언어 줄이 남을 때만 — 마디의 마지막 출력 언어 줄 · 다른 언어로 대신 보이는 줄(1차 D6)은
     # false(거절 코드 tobe_line_hide_last)
     can_hide: bool = False
@@ -488,7 +488,7 @@ async def load_node_lines(session: AsyncSession, node: TobeNode, bundle: Bundle)
             front_key=read_line_front_number(line.text),
             place=_to_place_out(find_line_place(line.kind, line_blocks.get(line.block_seq), tables, frame_tables=frame_tables)),
             hidden=line.lang != shown_lang,
-            can_hide=can_hide_lines(output_counts, [line], output_lang),
+            can_hide=can_hide_lines(output_counts, [(line.node_id, line.lang)], output_lang),
         )
 
     return TobeLinesOut(node_id=node.id, lines=[to_out(line) for line in lines])

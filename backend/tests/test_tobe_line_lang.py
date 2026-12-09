@@ -7,7 +7,8 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from app.sop.tobe_structure import can_hide_lines, count_node_lines
+from app.sop.line_hide import can_hide_lines
+from app.sop.tobe_structure import count_node_lines
 from tests.sop_helpers import OWNER
 from tests.test_tobe_edit_api import Desk, _edit_payloads, _events, _line_orders, _snapshot
 from tests.test_tobe_edit_api import (  # noqa: F401 -- pytest가 이 모듈의 이름으로 픽스처를 찾는다(권한 · 인라인 추출 · 색인 캐시)
@@ -38,11 +39,14 @@ def test_can_hide_lines_keeps_one_output_line_in_each_node_that_holds_them() -> 
     ]
     counts = count_node_lines(lines, "ko")
 
+    def hide(*picked: SimpleNamespace) -> bool:
+        return can_hide_lines(counts, [(item.node_id, item.lang) for item in picked], "ko")
+
     assert counts == {1: 2, 2: 1}
-    assert can_hide_lines(counts, [lines[0]], "ko")
-    assert not can_hide_lines(counts, lines[:2], "ko")  # 섹션의 제 줄을 모두 숨기면 섹션에 ko 줄이 없다
-    assert not can_hide_lines(counts, [lines[2]], "ko")  # 묶음의 하나뿐인 ko 줄 — 섹션에 ko 줄이 남아도
-    assert not can_hide_lines(counts, [lines[3]], "ko")  # 이미 다른 언어(숨은 줄 · 대신 보인 줄)
+    assert hide(lines[0])
+    assert not hide(*lines[:2])  # 섹션의 제 줄을 모두 숨기면 섹션에 ko 줄이 없다
+    assert not hide(lines[2])  # 묶음의 하나뿐인 ko 줄 — 섹션에 ko 줄이 남아도
+    assert not hide(lines[3])  # 이미 다른 언어(숨은 줄 · 대신 보인 줄)
 
 
 # --- 읽기: 판정은 서버가 보낸다 ---
