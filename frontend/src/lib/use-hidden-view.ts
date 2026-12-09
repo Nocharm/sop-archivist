@@ -19,6 +19,8 @@ export interface HiddenViewSource {
   setWithHidden: (withHidden: boolean) => void;
   /** 잠깐 보기를 켜고 끈다(As-is 자료 훅) */
   setPeekHidden: (isPeeking: boolean) => void;
+  /** 숨은 줄 보기를 바꿔 As-is를 받는 중(As-is 자료 훅) */
+  hiddenBusy: boolean;
 }
 
 export interface HiddenView {
@@ -28,6 +30,8 @@ export interface HiddenView {
   isFilling: boolean;
   /** 숨은 줄이 흐려지며 빠지는 중 - 배정 판의 data-hidden-leaving */
   isLeaving: boolean;
+  /** 숨은 줄 보기를 바꿔 받는 중 - 단추의 바쁨 표시 */
+  isBusy: boolean;
   /** 눈 단추 */
   toggle: () => void;
 }
@@ -124,6 +128,7 @@ export function useHiddenView(source: HiddenViewSource): HiddenView {
     isShown: source.withHidden || isPeeking,
     isFilling,
     isLeaving,
+    isBusy: source.hiddenBusy,
     toggle() {
       if (source.withHidden) {
         hideAfterFade(() => source.setWithHidden(false));

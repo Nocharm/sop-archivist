@@ -230,7 +230,7 @@ interface AssignDeskProps {
   applyWrite: (write: MappingWrite) => void;
   readRevision: () => number | null;
   /** As-is 손질이 쓰는 자료 길 - 숨은 줄 보기, 손질 응답 넣기, 문서의 마지막 손질 id */
-  asisEdit: Pick<AssignDataState, "withHidden" | "setWithHidden" | "setPeekHidden" | "readWithHidden" | "applyAsisEdit" | "readEditId" | "applyTobeEdit" | "readTobeEditId">;
+  asisEdit: Pick<AssignDataState, "withHidden" | "setWithHidden" | "setPeekHidden" | "readWithHidden" | "hiddenBusy" | "applyAsisEdit" | "readEditId" | "applyTobeEdit" | "readTobeEditId">;
   /** 주소로 여는 자리(`?group=` · `?doc=`) */
   start: AssignStart;
 }

@@ -317,6 +317,9 @@ describe("As-is edit tools on the assign board", () => {
     await click("assign-hidden"); // 띠의 숨은 줄 단추 하나가 두 Tree를 함께 켠다
     await flush();
     expect(api.getBundleAsis.mock.calls.at(-1)?.[2]).toBe(true);
+    // To-be · 매핑은 숨은 줄과 상관없어 다시 읽지 않는다(넘김 L1)
+    expect(api.getBundleTobe).toHaveBeenCalledTimes(1);
+    expect(api.getBundleMappings).toHaveBeenCalledTimes(1);
     expect(find("assign-hidden")?.getAttribute("aria-pressed")).toBe("true");
     expect(find("assign-doc-1-ungrouped")?.textContent).toContain("Contents ..... 3");
 
@@ -329,6 +332,24 @@ describe("As-is edit tools on the assign board", () => {
 
     expect(editCalls()).toEqual([{ document_id: 1, line_ids: [10], op: "noise", value: false, revision: 5, base_edit_id: null }]);
     expect(editApi.postAsisEdit.mock.calls[0][2]).toBe(true); // 응답의 문서도 숨은 줄 보기로 받는다
+  });
+
+  it("Hidden lines off goes back to the As-is read before it without asking the server again", async () => {
+    await mount();
+    const nAsis = api.getBundleAsis.mock.calls.length;
+    const hidden: AsisDocument = { ...DOC, groups: [group(103, "1", [line(30, "1. Purpose"), line(32, "목적", { lang: "ko", hidden: true })])] };
+    api.getBundleAsis.mockResolvedValue({ documents: [hidden] });
+
+    await click("assign-hidden");
+    await flush();
+    await click("assign-group-103-toggle");
+    expect(find("assign-line-32")).not.toBeNull();
+    await click("assign-hidden");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 250))); // 흐려진 뒤 빠진다(HIDDEN_FADE_MS)
+
+    expect(api.getBundleAsis).toHaveBeenCalledTimes(nAsis + 1);
+    expect(find("assign-hidden")?.getAttribute("aria-pressed")).toBe("false");
+    expect(find("assign-line-32")).toBeNull();
   });
 
   it("an edit refused because someone else edited the document first is not sent again - the board reads again and tells", async () => {

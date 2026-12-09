@@ -33,7 +33,7 @@ interface ProgressStripProps {
   onRetry: () => void;
   onDrop: () => void;
   /** 두 Tree의 숨은 줄 보기(lib/use-hidden-view.ts) - 되돌리기 왼쪽의 눈 단추 */
-  hidden: Pick<HiddenView, "isShown" | "isFilling" | "toggle">;
+  hidden: Pick<HiddenView, "isShown" | "isFilling" | "isBusy" | "toggle">;
   /** 다른 모듈의 알림(이름 없는 아이콘 · 공장 미지정 · 번호 튐) - 짧은 글만, 풀이는 툴팁(띠가 한 줄에 든다) */
   notices?: ReactNode;
 }
@@ -121,13 +121,21 @@ export function ProgressStrip({ progress, changes, filter, filterCounts, onFilte
           type="button"
           className="btn ghost asg-hidden-btn"
           aria-pressed={hidden.isShown}
+          aria-busy={hidden.isBusy}
           aria-label={t("assign.edit.showHidden")}
           data-filling={hidden.isFilling ? "" : undefined}
           data-testid="assign-hidden"
           style={{ "--hold-ms": `${HOLD_PEEK_MS}ms` } as CSSProperties}
           onClick={hidden.toggle}
         >
-          {hidden.isShown ? <Eye size={14} strokeWidth={1.5} aria-hidden /> : <EyeOff size={14} strokeWidth={1.5} aria-hidden />}
+          {/* 받는 동안은 눈 대신 도는 표시 - 눌러도 안 된 것처럼 보이지 않게(넘김 L1) */}
+          {hidden.isBusy ? (
+            <Loader2 size={14} strokeWidth={1.5} className="animate-spin" aria-hidden />
+          ) : hidden.isShown ? (
+            <Eye size={14} strokeWidth={1.5} aria-hidden />
+          ) : (
+            <EyeOff size={14} strokeWidth={1.5} aria-hidden />
+          )}
           <span className="asg-strip-label" data-clip>
             {t("assign.edit.showHidden")}
           </span>
