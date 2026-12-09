@@ -112,6 +112,8 @@ export function useAsisEdit({ bundleId, pick, nodeIndex, isBusy, enqueue, readRe
     if (target === null) return null;
     const { document } = subject;
     const line = subject.kind === "line" ? subject.line : null;
+    // 묶음 행이 대신 보이는 머리 글 줄(서버 heading_line_id - 줄 목록에 없다) - 그 줄의 나누기는 묶음 행 메뉴에서(1차 T1)
+    const headLine = subject.kind === "group" ? subject.group.lines.find((one) => one.id === subject.group.heading_line_id && one.is_content !== false) : undefined;
     const isShown = line !== null && line.hidden !== true && subject.kind === "line" && subject.group !== null;
     // 표 도구는 표 머리 줄과, 띠 표(제목 줄 하나로 읽는 표)의 제목 줄이 갖는다
     const table = subject.kind === "table" ? subject.table : line !== null ? findLineTable(line, document.tables) : undefined;
@@ -149,6 +151,15 @@ export function useAsisEdit({ bundleId, pick, nodeIndex, isBusy, enqueue, readRe
           <RotateCcw size={14} strokeWidth={1.5} aria-hidden />
           <span className="flex-1">{t("assign.edit.reset")}</span>
         </button>
+        {headLine !== undefined && (
+          <>
+            <div className="menu-sep" role="separator" />
+            <button type="button" role="menuitem" className="menu-item" data-testid={`${testId}-split`} onClick={run(() => setDialog({ kind: "split", document, lineId: headLine.id, text: headLine.text }))}>
+              <Scissors size={14} strokeWidth={1.5} aria-hidden />
+              <span className="flex-1">{t("assign.edit.split")}</span>
+            </button>
+          </>
+        )}
         {line !== null && (
           <>
             <div className="menu-sep" role="separator" />

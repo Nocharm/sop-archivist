@@ -65,6 +65,8 @@ export interface AsisGroup {
   id: number;
   key: string;
   heading_text: string;
+  /** 머리 글을 뽑은 줄 - 머리 글이 그 줄을 다 담을 때만(서버 asis.find_heading_line). 펼친 줄 목록은 이 줄을 빼고(묶음 행이 대신한다, 1차 T1) null이면 모두 보인다 */
+  heading_line_id?: number | null;
   n_content_lines: number;
   lines: AsisLine[];
   breaks?: AsisBreak[];

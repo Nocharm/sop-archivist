@@ -9,7 +9,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sop import ingest
-from app.sop.asis import rebuild_groups
+from app.sop.asis import MAX_HEADING_CHARS, find_heading_line, rebuild_groups
 from app.sop.constants import FRONT_KEY
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
@@ -115,9 +115,23 @@ def test_asis_returns_every_document_with_groups_in_order(client: TestClient) ->
     assert [group["key"] for group in groups] == [FRONT_KEY, "7.4", "7.4.1", "7.4.2", "7.5"]
     # 머리 글은 번호를 뺀 보이는 첫 줄
     assert [group["heading_text"] for group in groups][1:3] == ["합성 세척 준비", "합성 노즐을 점검한다."]
+    # 머리 글을 뽑은 줄 — 화면은 이 줄을 펼친 줄 목록에서 뺀다(1차 T1, 한 번만)
+    assert all(group["heading_line_id"] == group["lines"][0]["id"] for group in groups[1:3])
     line = groups[2]["lines"][0]
     assert set(line) == {"id", "kind", "lang", "text", "number", "icon_tokens", "block_seq", "xml_path"}
     assert (line["number"], line["kind"]) == ("7.4.1", "sentence")
+
+
+def test_heading_line_is_left_unnamed_when_the_heading_cuts_it() -> None:
+    # 머리 글이 줄을 다 담을 때만 그 줄 id — 잘린 긴 줄은 줄 목록에 남아 다 읽힌다
+    short = AsisLine(id=11, text="SYNTHETIC title", number_hidden_len=0)
+    long = AsisLine(id=12, text="SYNTHETIC " * 30, number_hidden_len=0)
+    blank = AsisLine(id=13, text="  ", number_hidden_len=0)
+
+    assert find_heading_line([blank, short]) == (11, "SYNTHETIC title")
+    line_id, text = find_heading_line([long])
+    assert (line_id, len(text)) == (None, MAX_HEADING_CHARS)
+    assert find_heading_line([blank]) == (None, "")
 
 
 def test_ac2_ko_bundle_shows_korean_and_neutral_and_english_only_documents_fall_back(client: TestClient) -> None:

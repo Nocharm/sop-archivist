@@ -230,6 +230,7 @@ interface AsisGroup {
   id: number;                 // 같은 (문서, 열쇠)는 다시 셈해도 id가 그대로다(rebuild_groups)
   key: string;                // "7.4.1" · "(front)" · 사람이 연 글(N16)
   heading_text: string;       // 보이는 첫 글 줄에서 번호를 뺀 글, 200자까지
+  heading_line_id: number | null;  // heading_text를 뽑은 줄 — 그 글이 줄을 다 담을 때만(200자에서 잘렸으면 null). 화면은 펼친 줄 목록에서 이 줄을 뺀다(묶음 행이 보인다, asis.find_heading_line)
   n_content_lines: number;    // 보이는 내용 줄 수 — 그림 · 캡션 · 잡음 · 표 자리 줄은 세지 않는다
   lines: AsisLine[];          // 문서 차례
   breaks?: AsisBreak[];       // 이 묶음의 줄에서 번호 차례가 튄 자리(⚠) — 있을 때만. 서버가 센다(asis_groups.find_order_breaks)

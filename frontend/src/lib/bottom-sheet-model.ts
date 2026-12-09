@@ -196,7 +196,7 @@ function describeTarget(target: ResolvedTarget, index: NodeIndex): MatchTarget {
 function formatGroupText(entry: GroupEntry): string {
   const { group } = entry;
   const body = group.lines
-    .filter((line) => line.is_content !== false && line.hidden !== true && line.kind !== "heading" && line.text.trim() !== "" && line.text !== group.heading_text)
+    .filter((line) => line.is_content !== false && line.hidden !== true && line.kind !== "heading" && line.text.trim() !== "" && line.id !== group.heading_line_id)
     .map((line) => line.text.trim())
     .join(" ");
   if (group.heading_text === "") return body;

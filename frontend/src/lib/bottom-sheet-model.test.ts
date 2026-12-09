@@ -226,6 +226,14 @@ describe("buildMatchRows", () => {
     expect(rows[2].text).toBe("Remove the rotor. Put it on the stand.");
   });
 
+  it("leaves the heading line the server named out of the body, numbered or not", () => {
+    const numbered: AsisDocument = { ...DOCS[0], groups: [{ id: 74, key: "7.3", heading_text: "Clean the rotor.", heading_line_id: 10, n_content_lines: 2, lines: [line(10, "7.3 Clean the rotor."), line(11, "Use a soft cloth.")] }] };
+
+    const [row] = buildMatchRows(listGroupEntries([numbered]), 1, new Map(), INDEX, new Set());
+
+    expect(row.text).toBe("Clean the rotor. — Use a soft cloth.");
+  });
+
   it("names where each group went - path, title and the first line of the section", () => {
     const [first] = buildMatchRows(ENTRIES, 1, groups, INDEX, new Set());
 

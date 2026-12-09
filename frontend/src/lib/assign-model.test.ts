@@ -232,7 +232,7 @@ describe("pick", () => {
 });
 
 describe("findGroupLineHits", () => {
-  const group = (lines: ReturnType<typeof line>[], heading_text = "Zero the balance", key = "7.4.2") => ({ id: 900, key, heading_text, n_content_lines: lines.length, lines });
+  const group = (lines: ReturnType<typeof line>[], heading_text = "Zero the balance", key = "7.4.2", heading_line_id: number | null = null) => ({ id: 900, key, heading_text, heading_line_id, n_content_lines: lines.length, lines });
   const query = (text: string) => parseSearchQuery(text)!;
 
   it("finds the content line a group matched by, with its own kind", () => {
@@ -249,7 +249,7 @@ describe("findGroupLineHits", () => {
   });
 
   it("does not reveal the head line when the number or title already matched - it only repeats the row above", () => {
-    const found = findGroupLineHits(group([line(1, "7.4.2 Zero the balance."), line(2, "Zero it again after cleaning.")]), query("zero"));
+    const found = findGroupLineHits(group([line(1, "7.4.2 Zero the balance."), line(2, "Zero it again after cleaning.")], undefined, undefined, 1), query("zero"));
 
     expect([...found.hits.keys()]).toEqual([1, 2]); // both lines are painted when shown
     expect(found.revealed).toEqual([2]);
@@ -268,10 +268,12 @@ describe("findGroupLineHits", () => {
     expect(findGroupLineHits(shown, query("balance wait")).hits.size).toBe(0);
   });
 
-  it("skips hidden and blank lines when it picks the head line", () => {
-    const found = findGroupLineHits(group([line(1, "", { is_content: false }), line(2, "Nullstellen", { hidden: true }), line(3, "7.4.2 Zero the balance.")]), query("zero"));
+  it("takes the head line the server named (heading_line_id), past hidden and blank lines", () => {
+    const lines = [line(1, "", { is_content: false }), line(2, "Nullstellen", { hidden: true }), line(3, "7.4.2 Zero the balance.")];
 
-    expect(found.revealed).toEqual([]);
+    expect(findGroupLineHits(group(lines, undefined, undefined, 3), query("zero")).revealed).toEqual([]);
+    // 머리 글이 자른 긴 줄(heading_line_id null)은 줄 목록에 남으니 펼친다
+    expect(findGroupLineHits(group(lines), query("zero")).revealed).toEqual([3]);
   });
 
   it("finds a line that says nearly the same as Similar, and the group by that line (사용자 결정 2026-12-06)", () => {

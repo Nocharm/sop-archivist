@@ -1329,7 +1329,8 @@ export async function run() {
     await withAssignBundle(page, async ({ bundleId, asis, groups, nodes }) => {
       await openAssign(page, bundleId);
       const group = groups["7.2.1"];
-      const lines = group.lines.filter((line) => line.is_content !== false);
+      // 머리 글 줄(heading_line_id)은 묶음 행이 보이고 줄 목록에 없다(1차 T1)
+      const lines = group.lines.filter((line) => line.is_content !== false && line.id !== group.heading_line_id);
 
       // 묶음을 보내고, 펼쳐 줄 하나만 다른 곳으로(N9-AC3)
       await clickGroup(page, group.id);
@@ -1342,20 +1343,37 @@ export async function run() {
       // 줄 펼치기는 → (Space는 바닥 시트의 글쇠가 됐다 - 사용자 결정 2026-12-05 D23)
       await page.keyboard.press("ArrowRight");
       await wait(page, `assign-group-${group.id}-lines`);
-      check("the lines inherit the group's target", (await page.locator(`[data-testid="assign-line-${lines[0].id}-chip"]`).getAttribute("data-inherited")) === "group");
-      await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).click();
+      const [sent] = lines;
+      // 머리 글 줄은 한 번만 - 묶음 행이 보이고 줄 목록에 다시 서지 않는다. 그 줄의 나누기는 묶음 행 메뉴로 옮겨 간다(1차 T1)
+      check("the heading line is not repeated under the group row", group.heading_line_id != null && (await page.locator(`[data-testid="assign-line-${group.heading_line_id}"]`).count()) === 0, String(group.heading_line_id));
+      await page.locator(`[data-testid="assign-group-${group.id}-menu"]`).click();
+      check("the group row menu splits the heading line", (await page.locator('[data-testid="assign-edit-group-split"]').count()) === 1);
+      await page.keyboard.press("Escape");
+      await page.locator('[data-testid="assign-edit-group-split"]').waitFor({ state: "detached", timeout: T });
+      check("the lines inherit the group's target", (await page.locator(`[data-testid="assign-line-${sent.id}-chip"]`).getAttribute("data-inherited")) === "group");
+      // 줄을 고른 동안 같은 묶음의 다른 줄은 한 번 누르기로 옮겨 간다(사용자 요청 2026-12-08) - 7.2.1은 머리 글 줄 밖의 줄이 하나라(1차 T1) 줄이 둘인 7.1에서 본다
+      const other = groups["7.1"];
+      const pair = other.lines.filter((line) => line.is_content !== false && line.id !== other.heading_line_id);
+      await clickGroup(page, other.id);
+      await wait(page, `assign-group-${other.id}-lines`);
+      await page.locator(`[data-testid="assign-line-${pair[0].id}"]`).click();
       check("the first press on a line keeps its group picked", (await getText(page, "assign-panel-count")).trim() !== "Lines picked: 1");
-      await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).click();
+      await page.locator(`[data-testid="assign-line-${pair[0].id}"]`).click();
       check("the panel counts the picked line", (await getText(page, "assign-panel-count")).trim() === "Lines picked: 1", await getText(page, "assign-panel-count"));
-      // 줄을 고른 동안 같은 묶음의 다른 줄은 한 번 누르기로 옮겨 간다(사용자 요청 2026-12-08) - 다시 lines[1]로 돌아와 아래 단계는 그대로
-      await page.locator(`[data-testid="assign-line-${lines[0].id}"]`).click();
-      check("one press moves the line pick to another line of the same group", (await page.locator(`[data-testid="assign-line-${lines[0].id}"]`).getAttribute("data-selected")) === "" && (await page.locator(".asg-line[data-selected]").count()) === 1);
-      await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).click();
-      check("and one press moves it back", (await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).getAttribute("data-selected")) === "" && (await page.locator(".asg-line[data-selected]").count()) === 1);
+      await page.locator(`[data-testid="assign-line-${pair[1].id}"]`).click();
+      check("one press moves the line pick to another line of the same group", (await page.locator(`[data-testid="assign-line-${pair[1].id}"]`).getAttribute("data-selected")) === "" && (await page.locator(".asg-line[data-selected]").count()) === 1);
+      await page.locator(`[data-testid="assign-line-${pair[0].id}"]`).click();
+      check("and one press moves it back", (await page.locator(`[data-testid="assign-line-${pair[0].id}"]`).getAttribute("data-selected")) === "" && (await page.locator(".asg-line[data-selected]").count()) === 1);
+      // 7.2.1로 돌아와 그 줄을 고른다(→로 연 줄은 남아 있다)
+      await clickGroup(page, group.id);
+      await wait(page, `assign-group-${group.id}-lines`);
+      await page.locator(`[data-testid="assign-line-${sent.id}"]`).click();
+      await page.locator(`[data-testid="assign-line-${sent.id}"]`).click();
+      check("the panel counts the picked line of 7.2.1", (await getText(page, "assign-panel-count")).trim() === "Lines picked: 1", await getText(page, "assign-panel-count"));
       await clickNode(page, nodes["ch3"]);
       await page.keyboard.press("Enter");
       await waitChip(page, group.id, "split");
-      const lineChip = page.locator(`[data-testid="assign-line-${lines[1].id}-chip"]`);
+      const lineChip = page.locator(`[data-testid="assign-line-${sent.id}-chip"]`);
       check("the line carries its own chip", (await lineChip.innerText()).includes("Chapter 3") && (await lineChip.getAttribute("data-inherited")) === null, await lineChip.innerText());
       check("the strip counts one split group", (await count(page, "split")) === 1);
       check("sending a line stays in the group", (await cursorId(page)) === group.id);
@@ -1876,9 +1894,10 @@ export async function run() {
     await withAssignBundle(page, async ({ bundleId, groups, nodes }) => {
       await openAssign(page, bundleId);
       const group = groups["7.2.1"];
-      const lines = group.lines.filter((line) => line.is_content !== false);
+      // 머리 글 줄(heading_line_id)은 묶음 행이 보이고 줄 목록에 없다(1차 T1)
+      const lines = group.lines.filter((line) => line.is_content !== false && line.id !== group.heading_line_id);
       const [nodeA, nodeB] = [nodes["ch1/1.2"], nodes["ch3"]];
-      check("the synthetic group has two content lines and the WI has 1.2 and Chapter 3", lines.length >= 2 && nodeA !== undefined && nodeB !== undefined, String(lines.length));
+      check("the synthetic group has a content line below its heading and the WI has 1.2 and Chapter 3", lines.length >= 1 && nodeA !== undefined && nodeB !== undefined, String(lines.length));
       const pathTo = (nodeId) => page.locator(`[data-testid="assign-links"] path[data-kind="to"][data-to="n${nodeId}"]`);
       const groupRow = page.locator(`[data-testid="assign-group-${group.id}"]`);
 
@@ -1891,8 +1910,8 @@ export async function run() {
       await readUntil(() => page.locator(`[data-testid="assign-group-${group.id}-lines"]`).count(), (n) => n === 0);
       await page.keyboard.press("ArrowRight");
       await wait(page, `assign-group-${group.id}-lines`);
-      await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).click();
-      await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).click(); // 줄은 두 번 눌러야 따로 고른다(사용자 요청 2026-12-07)
+      await page.locator(`[data-testid="assign-line-${lines[0].id}"]`).click();
+      await page.locator(`[data-testid="assign-line-${lines[0].id}"]`).click(); // 줄은 두 번 눌러야 따로 고른다(사용자 요청 2026-12-07)
       await clickNode(page, nodeB);
       await page.keyboard.press("Enter");
       await waitChip(page, group.id, "split");
@@ -1902,10 +1921,10 @@ export async function run() {
       await pathTo(nodeA).waitFor({ state: "attached", timeout: T });
       const startY = async (nodeId) => Number(/^M0,(-?[\d.]+)/.exec((await pathTo(nodeId).getAttribute("d")) ?? "")?.[1]);
       const gutter = await page.locator('[data-testid="assign-links"]').boundingBox();
-      const [lineBox, groupBox] = [await page.locator(`[data-testid="assign-line-${lines[1].id}"]`).boundingBox(), await groupRow.boundingBox()];
+      const [lineBox, groupBox] = [await page.locator(`[data-testid="assign-line-${lines[0].id}"]`).boundingBox(), await groupRow.boundingBox()];
       const isInside = (y, box) => gutter !== null && box !== null && Number.isFinite(y) && gutter.y + y >= box.y && gutter.y + y <= box.y + box.height;
       const [yA, yB] = [await startY(nodeA), await startY(nodeB)];
-      check("the line to Chapter 3 starts inside the row of the line sent there", isInside(yB, lineBox) && (await pathTo(nodeB).getAttribute("data-from")) === `l${lines[1].id}`, JSON.stringify({ yB, lineBox, gutter }));
+      check("the line to Chapter 3 starts inside the row of the line sent there", isInside(yB, lineBox) && (await pathTo(nodeB).getAttribute("data-from")) === `l${lines[0].id}`, JSON.stringify({ yB, lineBox, gutter }));
       check("the line to 1.2 starts inside the group row", isInside(yA, groupBox) && (await pathTo(nodeA).getAttribute("data-from")) === `g${group.id}`, JSON.stringify({ yA, groupBox, gutter }));
 
       // 줄 하나를 고르면 묶음 줄은 조상 톤(진한 선택은 그 줄), 묶음을 고르면 다시 커서 톤

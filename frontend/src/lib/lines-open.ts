@@ -12,12 +12,12 @@ export const AUTO_OPEN_LINES = 20;
  * As-is 묶음에 펼칠 줄이 있는가 - 묶음 줄의 제목은 보이는 첫 글 줄이다(서버 asis.build_heading_text와 같은 줄). 그 줄 말고 보이는 줄(그림 줄 포함)이 없으면
  * 펼쳐도 묶음 줄과 같은 글뿐이다. 보이기만 정하는 값이라 서버 판정의 사본이 아니다(틀려도 펼침 · 그림자만 달라진다)
  */
-export function hasGroupLinesBelow(group: Pick<AsisGroup, "lines">, tables: readonly Pick<AsisTable, "index" | "read_as">[]): boolean {
-  const visible = group.lines.filter((line) => line.hidden !== true);
+export function hasGroupLinesBelow(group: Pick<AsisGroup, "lines" | "heading_line_id">, tables: readonly Pick<AsisTable, "index" | "read_as">[]): boolean {
+  // 머리 글 줄은 묶음 행이 보인다(서버 heading_line_id - listLineRows가 같은 줄을 뺀다)
+  const below = group.lines.filter((line) => line.hidden !== true && line.id !== group.heading_line_id);
   // 펼치면 표 머리 줄도 선다(asis-edit-model listLineRows - 제목 줄로 읽는 표는 빼고) - 그 줄을 눌러 Preview의 표로 간다
-  const tableRows = new Set(visible.flatMap((line) => (line.table_index !== undefined && tables.some((table) => table.index === line.table_index && table.read_as !== "heading") ? [line.table_index] : [])));
-  const hasHead = visible.some((line) => line.text.trim() !== "");
-  return visible.length + tableRows.size > (hasHead ? 1 : 0);
+  const tableRows = new Set(below.flatMap((line) => (line.table_index !== undefined && tables.some((table) => table.index === line.table_index && table.read_as !== "heading") ? [line.table_index] : [])));
+  return below.length + tableRows.size > 0;
 }
 
 /** To-be 섹션에 펼칠 글이 있는가 - n_lines는 서버가 센 그 마디의 글 줄 수(보이는 언어 기준) */

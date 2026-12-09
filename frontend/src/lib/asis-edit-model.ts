@@ -42,13 +42,15 @@ export type LineRow = { type: "table"; table: AsisTable } | { type: "line"; line
 
 /**
  * 펼친 묶음의 줄 - 표의 줄이 처음 나오는 자리 앞에 그 표의 머리 줄을 하나 끼운다(표 전체에 쓰는 도구의 손잡이).
- * 띠 표(제목 줄 하나로 읽는 표)는 머리 줄을 두지 않는다 - 그 제목 줄의 메뉴가 표 도구를 갖는다. 안쪽 표는 제 머리 줄을 따로 갖는다
+ * 띠 표(제목 줄 하나로 읽는 표)는 머리 줄을 두지 않는다 - 그 제목 줄의 메뉴가 표 도구를 갖는다. 안쪽 표는 제 머리 줄을 따로 갖는다.
+ * 머리 글 줄(서버 heading_line_id)은 뺀다 - 묶음 행이 그 글을 보인다(원칙 1 "한 번만", 1차 T1)
  */
-export function listLineRows(lines: readonly AsisLine[], tables: readonly AsisTable[]): LineRow[] {
+export function listLineRows(lines: readonly AsisLine[], tables: readonly AsisTable[], headingLineId: number | null = null): LineRow[] {
   const byIndex = new Map(tables.map((table) => [table.index, table]));
   const seen = new Set<number>();
   const rows: LineRow[] = [];
   for (const line of lines) {
+    if (line.id === headingLineId) continue;
     const table = line.table_index === undefined ? undefined : byIndex.get(line.table_index);
     if (table !== undefined && table.read_as !== "heading" && !seen.has(table.index)) {
       seen.add(table.index);

@@ -441,7 +441,7 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
   const marks = search === null || matchKind === null ? null : markSearchFields([group.key, group.heading_text], search, matchKind);
   // 줄 글로 걸렸으면 찾는 동안 걸린 줄을 펼쳐 칠한다(사용자 요청 2026-12-06) - 판정은 assign-model findGroupLineHits, 그릴 줄은 lines-open planShownLines
   const lineHits = search === null || matchKind === null ? null : findGroupLineHits(group, search);
-  const lineRows = isOpen || (lineHits?.revealed.length ?? 0) > 0 ? listLineRows(group.lines, document.tables) : [];
+  const lineRows = isOpen || (lineHits?.revealed.length ?? 0) > 0 ? listLineRows(group.lines, document.tables, group.heading_line_id ?? null) : [];
   const shown = planShownLines(lineRows, (row) => (row.type === "line" ? row.line.id : null), { isOpen, lineLimit, revealed: lineHits?.revealed ?? NO_LINES });
   // 걸린 줄이 있는 묶음을 펼쳐 보면 걸리지 않은 내용 줄은 거름 보기 톤(흐리게)
   const lineSearch = lineHits === null || lineHits.hits.size === 0 || search === null ? null : { query: search, hits: lineHits.hits };
@@ -455,6 +455,8 @@ const GroupRow = memo(function GroupRow({ entry, depth, hasChildren, isFolded, t
         data-testid={`assign-group-${group.id}`}
         data-cursor={isCursor ? "" : undefined}
         data-leaf={hasGroupLinesBelow(group, document.tables) ? undefined : ""}
+        // 펼친 동안 머리 글을 줄이지 않는다 - 머리 글 줄은 줄 목록에서 빠지고 이 행이 그 글을 다 보인다(1차 T1)
+        data-head-whole={isOpen && group.heading_line_id != null ? "" : undefined}
         data-ancestor-of-selected={isAncestorOfCursor ? "" : undefined}
         data-confirmed={isConfirmed ? "" : undefined}
         data-selected={isSelected ? "" : undefined}

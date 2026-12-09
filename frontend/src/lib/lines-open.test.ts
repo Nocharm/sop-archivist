@@ -44,16 +44,18 @@ describe("pickAutoOpen", () => {
   });
 
   it("knows when a row has nothing to open - a group of its heading line alone, a section without text", () => {
+    // 머리 글 줄은 서버가 짚어 보낸다(heading_line_id) - 묶음 행이 보이니 펼칠 것이 아니다
     const line = (id: number, hidden?: true) => ({ id, kind: "sentence" as const, lang: "en" as const, text: "x", number: null, icon_tokens: [], block_seq: id, xml_path: "", hidden });
 
-    expect(hasGroupLinesBelow({ lines: [line(1)] }, [])).toBe(false);
-    expect(hasGroupLinesBelow({ lines: [line(1), line(2, true)] }, [])).toBe(false);
-    expect(hasGroupLinesBelow({ lines: [line(1), line(2)] }, [])).toBe(true);
+    expect(hasGroupLinesBelow({ lines: [line(1)], heading_line_id: 1 }, [])).toBe(false);
+    expect(hasGroupLinesBelow({ lines: [line(1), line(2, true)], heading_line_id: 1 }, [])).toBe(false);
+    expect(hasGroupLinesBelow({ lines: [line(1), line(2)], heading_line_id: 1 }, [])).toBe(true);
+    expect(hasGroupLinesBelow({ lines: [line(1)], heading_line_id: null }, [])).toBe(true); // 머리 글이 자른 긴 줄은 줄 목록에 남는다
     expect(hasGroupLinesBelow({ lines: [line(1), { ...line(2), kind: "figure", text: "" }] }, [])).toBe(true); // 그림 줄은 제목이 아니다
     expect(hasGroupLinesBelow({ lines: [{ ...line(1), kind: "figure", text: "" }] }, [])).toBe(true);
     // 표 칸 줄 하나뿐이어도 펼치면 표 머리 줄이 선다 - 제목 줄로 읽는 표는 아니다
     expect(hasGroupLinesBelow({ lines: [{ ...line(1), kind: "cell", table_index: 0 }] }, [{ index: 0, read_as: "paragraphs" }])).toBe(true);
-    expect(hasGroupLinesBelow({ lines: [{ ...line(1), kind: "cell", table_index: 0 }] }, [{ index: 0, read_as: "heading" }])).toBe(false);
+    expect(hasGroupLinesBelow({ lines: [{ ...line(1), kind: "cell", table_index: 0 }], heading_line_id: 1 }, [{ index: 0, read_as: "heading" }])).toBe(false);
     expect(hasNodeLinesBelow({ n_lines: 0 })).toBe(false);
     expect(hasNodeLinesBelow({ n_lines: 2 })).toBe(true);
   });

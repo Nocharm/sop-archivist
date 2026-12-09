@@ -78,6 +78,12 @@ describe("buildEditTarget", () => {
 });
 
 describe("listLineRows", () => {
+  it("leaves out the heading line the group row already shows", () => {
+    const rows = listLineRows([line(1), line(2, { table_index: 0 }), line(3)], [table(0)], 1).map((row) => (row.type === "table" ? `T${row.table.index}` : row.line.id));
+
+    expect(rows).toEqual(["T0", 2, 3]);
+  });
+
   it("puts one head row before the first line of each table, inner tables included, band tables excluded", () => {
     const lines = [line(1), line(2, { table_index: 0 }), line(3, { table_index: 1 }), line(4, { table_index: 0 }), line(5, { table_index: 2 }), line(6)];
     const tables = [table(0), table(1, { parent_index: 0, read_as: "rows", read_as_auto: "rows" }), table(2, { read_as: "heading", read_as_auto: "heading" })];

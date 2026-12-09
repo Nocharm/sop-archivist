@@ -260,8 +260,9 @@ async def load_bundle_asis(
         out_lines = [_build_line_out(line, names, fallback=fallback) for line, fallback in visible]
         if with_hidden:
             out_lines = _merge_hidden(group_lines, out_lines, shown, names)
+        heading_line_id, heading_text = find_heading_line(line for line, _ in visible)
         item: dict[str, Any] = {
-            "id": group.id, "key": group.key, "heading_text": build_heading_text(line for line, _ in visible),
+            "id": group.id, "key": group.key, "heading_text": heading_text, "heading_line_id": heading_line_id,
             "n_content_lines": group.n_content_lines, "lines": out_lines,
         }
         if group.id in breaks_of:
@@ -324,10 +325,17 @@ def _merge_hidden(
 
 def build_heading_text(visible: Any) -> str:
     """묶음 머리 글 — 보이는 첫 글 줄에서 번호 범위를 뺀 글, MAX_HEADING_CHARS에서 줄인다."""
+    return find_heading_line(visible)[1]
+
+
+def find_heading_line(visible: Any) -> tuple[int | None, str]:
+    """묶음 머리 글(build_heading_text)과, 그 글이 그 줄을 다 담으면 그 줄 id — 화면은 그 줄을 펼친 줄 목록에서 뺀다(원칙 1 "한 번만",
+    1차 T1). 글이 MAX_HEADING_CHARS에서 잘린 긴 줄은 id 없이(None) 둔다 — 줄 목록에 남아 다 읽힌다."""
     for line in visible:
         if line.text.strip():
-            return line.text[get_content_start(line.text, line.number_hidden_len):][:MAX_HEADING_CHARS]
-    return ""
+            content = line.text[get_content_start(line.text, line.number_hidden_len):]
+            return (line.id if len(content) <= MAX_HEADING_CHARS else None), content[:MAX_HEADING_CHARS]
+    return None, ""
 
 
 # --- 저장된 추출 → 줄 짓기의 입력 ---

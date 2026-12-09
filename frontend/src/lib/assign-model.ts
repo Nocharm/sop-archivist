@@ -125,7 +125,7 @@ export function findGroupMatch(group: AsisGroup, query: SearchQuery): MatchKind 
 export interface GroupLineHits {
   /** 그 줄 글 하나에 맞은 줄과 그 줄의 종류 - 줄 차례. 보이는 줄은 모두 이 종류로 칠한다(머리 글 줄도) */
   hits: ReadonlyMap<number, MatchKind>;
-  /** 찾는 동안 내용을 펼쳐 보일 걸린 줄 - 번호 · 머리 글이 이미 맞았으면 머리 글 줄(보이는 첫 글 줄 - 서버 build_heading_text가 머리 글을 뽑는 줄)은 뺀다(위 줄을 되풀이할 뿐이다) */
+  /** 찾는 동안 내용을 펼쳐 보일 걸린 줄 - 번호 · 머리 글이 이미 맞았으면 머리 글 줄(서버 heading_line_id)은 뺀다(위 줄을 되풀이할 뿐이다) */
   revealed: readonly number[];
 }
 
@@ -154,7 +154,7 @@ export function findGroupLineHits(group: AsisGroup, query: SearchQuery): GroupLi
   const items = group.lines.flatMap((line) => (line.text === "" ? [] : [{ id: line.id, haystack: normalizeSearchText(line.text) }]));
   const found = judgeLineHits(items, query, () => {
     if (matchSearch(buildSearchHaystack([group.key, group.heading_text]), query) === null) return null;
-    return group.lines.find((line) => line.hidden !== true && line.text.trim() !== "")?.id ?? null;
+    return group.heading_line_id ?? null;
   });
   GROUP_LINE_HITS.set(group, { query, found });
   return found;
