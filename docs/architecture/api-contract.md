@@ -456,8 +456,8 @@ To-be 문서는 **Ready가 되는 업로드 트랜잭션에서** 섹션 나무(�
 | 메서드 · 경로 | 누가 | 요청 | 응답 |
 |---|---|---|---|
 | `GET /bundles/{id}/tobe` | 구성원 | — | `{documents: TobeDocument[]}` — 묶음의 Ready인 To-be 문서 전부(올린 차례)와 그 나무 |
-| `GET /bundles/{id}/tobe/lines` | 구성원 | — | `{lines: {node_id, line_id, text, order}[]}` — 찾기용(사용자 요청 2026-12-06): 나무에 보이는 마디(줄 마디가 아닌 것)마다 그 마디의 글 — `/tobe-nodes/{id}/lines`(`all_langs` 없이)와 같은 범위 · 같은 언어 고르기(출력 언어, 없으면 다른 언어), 글이 빈 줄은 빼고, 숨긴 마디(앞 섹션에 합침)는 싣지 않는다. 문서 · 나무 · 줄 차례. `line_id`는 펼친 글 줄의 `id`와 같다. 화면은 To-be에 찾기가 걸릴 때 한 번 받고 To-be 문서 · 마지막 구조 고침이 바뀌면 다시 받는다(최악 1,500섹션 약 0.08초 · 0.6MB) |
-| `GET /tobe-nodes/{id}/lines` | 구성원 | `?all_langs=1` 선택 | `TobeLines` — 그 마디의 글. 화면이 섹션을 펼칠 때 부르고, 숨은 줄을 보는 동안(띠의 숨은 줄 단추 · `H` 누르고 있기)은 `all_langs=true`로 한 번 더 받아 보통 글에 없는 줄을 숨은 줄로 그린다 |
+| `GET /bundles/{id}/tobe/lines` | 구성원 | — | `{lines: {node_id, line_id, text, order}[]}` — 찾기용(사용자 요청 2026-12-06): 나무에 보이는 마디(줄 마디가 아닌 것)마다 그 마디의 글 — `/tobe-nodes/{id}/lines`의 숨지 않은 줄(`hidden: false`)과 같은 범위 · 같은 언어 고르기(출력 언어, 없으면 다른 언어), 글이 빈 줄은 빼고, 숨긴 마디(앞 섹션에 합침)는 싣지 않는다. 문서 · 나무 · 줄 차례. `line_id`는 펼친 글 줄의 `id`와 같다. 화면은 To-be에 찾기가 걸릴 때 한 번 받고 To-be 문서 · 마지막 구조 고침이 바뀌면 다시 받는다(최악 1,500섹션 약 0.08초 · 0.6MB) |
+| `GET /tobe-nodes/{id}/lines` | 구성원 | — | `TobeLines` — 그 마디의 글, 두 언어 줄을 문서 차례로 싣고 줄마다 `hidden`. 화면이 섹션을 펼칠 때 한 번 부르고, 숨은 줄을 보는 동안(띠의 숨은 줄 단추 · `H` 누르고 있기)에만 `hidden` 줄을 흐리게 그린다 — 켜고 끌 때 다시 받지 않는다(v2.3.4). 옛 질의 `?all_langs`는 지웠다(붙여 보내도 무시) |
 | `GET /documents/{id}/tobe-places` | 구성원 | — | `TobePlaces` — 그 To-be 문서의 마디마다 원본 자리(Preview의 To-be 판이 원본을 그리기 전에 문서마다 한 번, U7). As-is 문서면 `places: []` |
 
 나무를 읽는 법(backend `app/sop/tobe_tree.py`, 판정은 서버에만 있다):
@@ -503,7 +503,7 @@ interface TobeNode {
 interface TobeLines {
   node_id: number;
   lines: TobeLine[];         // 문서 차례
-  lang_fallback: boolean;    // 출력 언어 줄이 없어 다른 언어 줄로 대신했다(all_langs면 늘 false)
+  lang_fallback: boolean;    // 출력 언어 줄이 없어 다른 언어 줄로 대신했다(그 줄은 hidden이 아니다)
 }
 
 interface TobePlaces {
@@ -524,11 +524,12 @@ interface TobeLine {
   can_promote: boolean;      // 이 줄에서 새 섹션을 시작할 수 있나(4.1절 promote — promote 검사와 같은 판정, 번호 꼴은 보내 봐야 안다)
   promote_reason: "section" | "nested" | "first_line" | "too_deep" | null;  // 못 하면 까닭 — 보내면 받을 tobe_promote_not_allowed의 reason과 같다
   place: { kind: "figure" | "table"; xml_path: string } | null;  // 그림 · 표 줄의 원본 자리(아래 "줄 자리") — 그 밖의 줄은 null
+  hidden: boolean;           // 숨은 줄 — 기본 보기에서 빠진다(아래 "언어"). 판정은 서버 load_node_lines 한 곳
 }
 ```
 
 - **마디의 글**: 그 마디의 줄에 그 아래 마디의 줄을 문서 차례로 더한 것 — 아래에 있는 다른 섹션 마디(와 그 아래)는 뺀다(`build_section_text`, 추천과 "바뀌지 않음"이 같은 글을 쓴다). 단계 `1.1`의 글은 제 설명 행과 줄 마디 `A` · `A-1` · `B`의 글이고, 조항 `6`의 글에 `6.1`의 글은 들지 않는다. `n_lines` · `head_text`와 `/lines`가 모두 이 글이다.
-- **언어**: 화면은 묶음 출력 언어 한 세트만 본다. 그 마디에 출력 언어 줄이 하나도 없으면(한 언어 세트뿐인 문서, 국문 세트 앞에 한 번만 있는 문서 정보 표) 다른 언어 줄로 대신한다 — `/lines`는 `lang_fallback: true`. `?all_langs=1`이면 두 언어를 문서 차례로 낸다.
+- **언어**: 화면은 묶음 출력 언어 한 세트만 본다. 그 마디에 출력 언어 줄이 하나도 없으면(한 언어 세트뿐인 문서, 국문 세트 앞에 한 번만 있는 문서 정보 표) 다른 언어 줄로 대신한다 — `/lines`는 `lang_fallback: true`. `/lines`는 늘 두 언어를 문서 차례로 내고, 보이는 언어(출력 언어, 대신했으면 다른 언어)가 아닌 줄에 `hidden: true`를 단다.
 - `label`은 그 마디만의 이름이다. 화면은 단계를 앞마디와 이어 `Chapter 2 › 2.1`처럼 보인다. Excel의 Step No. 꼴은 결과 Excel 모듈이 따로 정한다.
 - **원본 자리**(`/tobe-places`, backend `tobe_places.build_node_places`): 읽을 때 셈하고 저장하지 않는다(스키마 없음) — 줄의 `block_seq` → 그 문서 마지막 추출의 블록 `xml_path`(As-is 줄의 `xml_path`와 같은 꼴, 화면은 같은 원본 그리개로 칠한다). 마디 하나의 자리 = 마디의 글(위, 출력 언어 — 없으면 다른 언어)의 블록들, 그 앞에 마디 제목 · 라벨이 든 머리 블록(첫 줄 블록 앞 세 블록 안, 앞 마디의 줄을 만나기 전)을 찾으면 맨 앞. 글이 없는 마디(단계만 든 Chapter · 제목뿐인 조항)는 머리 블록 하나, 그것도 없으면 아래 마디 전부의 첫 줄 블록 하나. 한/영 두 반쪽 문서는 출력 언어 반쪽만. 원본 그리개는 자동 번호를 세지 않으니(As-is 원본 보기와 같은 규칙) `numbers`가 그 값을 준다(`tobe_places.read_block_numbers` → `numbering.read_number_range`). `/tobe` 응답(최악 1.28MB)에 싣지 않고 따로 둔 것은 화면이 보는 문서만 받게 하려는 것이다. 구성원이 아니면 404 `document_not_found`.
 - **줄 자리**(`TobeLine.place` · `TobePlaces.line_paths`, backend `tobe_places.find_line_place` 한 곳, 사용자 요청 2026-12-06 — 그림 · 표 줄을 누르면 Preview의 그 자리로): 그림 줄(`kind: "figure"`)은 그 블록의 `xml_path`, 내용 표의 칸 줄은 그 칸이 든 표 전체의 자리(마지막 추출의 표 `xml_path`). WI 꼴(Chapter 마디가 있는 문서)의 바깥 표는 Chapter 표 · 단계 행이라는 문서의 틀이라 그 칸의 줄은 표 줄이 아니고, 칸 안의 표만 표 줄이다. 저장하지 않고 읽을 때 셈한다.

@@ -1082,7 +1082,7 @@ export async function run() {
       let tobeHit;
       for (const document of tobe) {
         for (const node of document.nodes.filter((one) => one.is_section)) {
-          const line = (await json(await callApi(page, "GET", `/tobe-nodes/${node.id}/lines`))).lines.find((one) => one.place?.kind === "table");
+          const line = (await json(await callApi(page, "GET", `/tobe-nodes/${node.id}/lines`))).lines.find((one) => one.place?.kind === "table" && !one.hidden);
           if (line !== undefined) {
             tobeHit = { document, node, line };
             break;
@@ -2436,7 +2436,8 @@ export async function run() {
       const scope = sop.nodes.find((node) => node.path === "2");
       // 칩 끝이 그 섹션 번호인가(칩은 "문서 › … › 번호")
       const endsAt = (text, label) => { const tail = text.trim(); return tail === label || tail.endsWith(` ${label}`) || tail.endsWith(`›${label}`); };
-      const lines = (await json(await callApi(page, "GET", `/tobe-nodes/${scope.id}/lines`))).lines;
+      // 펼친 글은 숨은 줄(다른 언어)까지 싣는다 - 나무에 보이는 줄만
+      const lines = (await json(await callApi(page, "GET", `/tobe-nodes/${scope.id}/lines`))).lines.filter((line) => !line.hidden);
       const pivot = lines.find((line) => line.text.startsWith("Out of Scope"));
       check("the Scope section's second line is the Out of Scope line", lines[0]?.text.startsWith("In Scope") && pivot !== undefined, lines.map((line) => line.text).join(" | "));
       await openAssign(page, bundleId);

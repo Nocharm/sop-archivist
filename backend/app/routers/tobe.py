@@ -4,7 +4,7 @@
 나무는 To-be 문서가 Ready가 될 때 만들어지고(업로드) 문서를 지우면 함께 지워진다. 그 뒤로는 구조 고침(tobe_edit)만 고친다.
 """
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -77,11 +77,10 @@ async def post_tobe_undo(
 
 @router.get("/tobe-nodes/{node_id}/lines", response_model=TobeLinesOut)
 async def get_tobe_node_lines(
-    all_langs: bool = Query(default=False),
-    ctx: TobeNodeContext = Depends(_require_node_member),
-    session: AsyncSession = Depends(get_session),
+    ctx: TobeNodeContext = Depends(_require_node_member), session: AsyncSession = Depends(get_session)
 ) -> TobeLinesOut:
-    return await load_node_lines(session, ctx.node, ctx.bundle, all_langs=all_langs)
+    # 옛 화면이 붙이던 ?all_langs는 받지 않아도 된다 — 이제 늘 두 언어를 싣는다(모르는 질의는 FastAPI가 무시)
+    return await load_node_lines(session, ctx.node, ctx.bundle)
 
 
 @router.get("/documents/{document_id}/tobe-places", response_model=TobePlacesOut)

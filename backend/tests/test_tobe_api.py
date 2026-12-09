@@ -77,10 +77,12 @@ def _tobe(client: TestClient, bundle_id: int, headers: dict[str, str] = OWNER) -
     return response.json()["documents"]
 
 
-def _lines(client: TestClient, node_id: int, query: str = "") -> dict:
-    response = client.get(f"/api/tobe-nodes/{node_id}/lines{query}", headers=OWNER)
+def _lines(client: TestClient, node_id: int, *, with_hidden: bool = False) -> dict:
+    """펼친 글 — 기본은 보이는 줄만(화면이 숨은 줄 보기를 끈 때 그리는 것), with_hidden이면 응답 그대로."""
+    response = client.get(f"/api/tobe-nodes/{node_id}/lines", headers=OWNER)
     assert response.status_code == 200, response.text
-    return response.json()
+    body = response.json()
+    return body if with_hidden else {**body, "lines": [line for line in body["lines"] if not line["hidden"]]}
 
 
 def _count(model: type) -> int:
@@ -206,8 +208,10 @@ def test_a_document_with_one_language_set_falls_back_to_it(client: TestClient) -
     assert [(node["path"], node["title"], node["title_fallback"]) for node in ko] == [("1", "Purpose", True), ("1.1", "Scope", True)]
     assert [(node["title"], node["title_fallback"]) for node in en] == [("Purpose", False), ("Scope", False)]
     assert [(node["n_lines"], node["head_text"]) for node in ko] == [(1, "Weigh the sample on Instrument X."), (1, "It applies to Plant A.")]
-    lines = _lines(client, ko[0]["id"])
-    assert (lines["lang_fallback"], [line["text"] for line in lines["lines"]]) == (True, ["Weigh the sample on Instrument X."])
+    lines = _lines(client, ko[0]["id"], with_hidden=True)
+    assert (lines["lang_fallback"], [(line["text"], line["hidden"]) for line in lines["lines"]]) == (
+        True, [("Weigh the sample on Instrument X.", False)],
+    )
     assert _lines(client, en[0]["id"])["lang_fallback"] is False
 
 
@@ -230,7 +234,7 @@ def test_node_lines_are_the_section_text_in_the_bundle_language(client: TestClie
     nodes = {node["path"]: node for node in _tobe(client, bundle["id"])[0]["nodes"]}
 
     step = _lines(client, nodes["ch1/1.1"]["id"])
-    both = _lines(client, nodes["ch1/1.1"]["id"], "?all_langs=1")
+    both = _lines(client, nodes["ch1/1.1"]["id"], with_hidden=True)
     chapter = _lines(client, nodes["ch1"]["id"])
 
     assert (step["node_id"], step["lang_fallback"]) == (nodes["ch1/1.1"]["id"], False)
@@ -242,7 +246,8 @@ def test_node_lines_are_the_section_text_in_the_bundle_language(client: TestClie
     ]
     paths = {node["id"]: path for path, node in nodes.items()}
     assert [paths[line["node_id"]] for line in step["lines"]] == ["ch1/1.1", "ch1/1.1/A", "ch1/1.1/A/A-1", "ch1/1.1/B"]
-    assert [line["lang"] for line in both["lines"]] == ["ko"] * 4 + ["en"] * 4 and both["lang_fallback"] is False
+    assert [(line["lang"], line["hidden"]) for line in both["lines"]] == [("ko", False)] * 4 + [("en", True)] * 4
+    assert both["lang_fallback"] is False
     assert [line["text"] for line in chapter["lines"]] == ["보호구를 착용하고 저울 주변을 정리한다."]
     symbols = [line for line in _lines(client, nodes["part:docinfo"]["id"])["lines"] if line["icon_tokens"]]
     assert [(line["text"], line["icon_tokens"][0]["at"], len(line["icon_tokens"][0]["md5"])) for line in symbols] == [

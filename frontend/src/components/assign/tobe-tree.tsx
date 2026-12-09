@@ -523,9 +523,8 @@ interface NodeLinesProps {
 function NodeLines({ nodeId, document, depth, limit, search, canEdit, openMenuId, t, onShowAll, onMenu, onJump }: NodeLinesProps) {
   const showHidden = use(HiddenLinesContext);
   const linesKey = `${nodeId}:${document.last_edit?.id ?? 0}`;
+  // 숨은 줄까지 한 요청에(줄마다 hidden) - 숨은 줄 보기를 켜고 끌 때 다시 받지 않고 거르기만 한다
   const loaded = useLoaded((signal) => getTobeNodeLines(nodeId, signal), linesKey);
-  // 숨은 줄 보기 - 두 언어 줄을 따로 받아 보통 글에 없는 줄을 숨은 줄로 끼운다. 받아 둔 것은 남겨 다시 켜면 바로 보인다
-  const allLangs = useLoaded((signal) => getTobeNodeLines(nodeId, signal, true), showHidden ? linesKey : null, { cacheSize: 1 });
   const indent = { "--d": depth } as CSSProperties;
   if (loaded.data === null) {
     if (loaded.error !== null) return <LoadError error={loaded.error} onRetry={loaded.reload} testId={`assign-node-${nodeId}-lines-error`} compact />;
@@ -536,11 +535,7 @@ function NodeLines({ nodeId, document, depth, limit, search, canEdit, openMenuId
     );
   }
   // 글이 빈 줄은 빼되 자리가 있는 그림 줄은 "Figure"로 남긴다 - 누르면 Preview가 그 그림으로 간다(lib/preview-jump-model)
-  const baseLines = loaded.data.lines.filter(isShownTobeLine);
-  // 받는 중(지난 열쇠의 것이 남아 있을 수 있다)이면 보통 글 그대로 - 숨은 줄은 다 받은 뒤에 끼운다
-  const peekLines = showHidden && !allLangs.isLoading && allLangs.data !== null ? allLangs.data.lines.filter(isShownTobeLine) : null;
-  const shownIds = peekLines === null ? null : new Set(baseLines.map(readItemId));
-  const lines = peekLines ?? baseLines;
+  const lines = loaded.data.lines.filter((line) => isShownTobeLine(line) && (showHidden || !line.hidden));
   const shown = planShownLines(lines, readItemId, { isOpen: true, lineLimit: limit, revealed: NO_REVEALED });
   const jumpMarks = listTobeJumpMarks(lines);
   return (
@@ -551,7 +546,7 @@ function NodeLines({ nodeId, document, depth, limit, search, canEdit, openMenuId
             const path = readTobeLinePath(line);
             const request: JumpRequest | null = path === null ? null : { side: "tobe", documentId: document.id, path, nodeId };
             const isFigure = line.place?.kind === "figure" && line.text === "";
-            const isHidden = shownIds !== null && !shownIds.has(line.id);
+            const isHidden = line.hidden === true;
             return (
               <div
                 key={line.id}

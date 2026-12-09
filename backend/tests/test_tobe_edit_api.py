@@ -81,8 +81,9 @@ class Desk:
     def node_id(self, document_id: int, path: str) -> int:
         return self.nodes(document_id)[path]["id"]
 
-    def lines(self, node_id: int, query: str = "?all_langs=true") -> list[dict]:
-        response = self.client.get(f"/api/tobe-nodes/{node_id}/lines{query}", headers=OWNER)
+    def lines(self, node_id: int) -> list[dict]:
+        """두 언어 줄 모두(숨은 줄 포함) — 고침 시험은 언어마다의 경계를 본다."""
+        response = self.client.get(f"/api/tobe-nodes/{node_id}/lines", headers=OWNER)
         assert response.status_code == 200, response.text
         return response.json()["lines"]
 
@@ -218,7 +219,7 @@ def test_the_lines_carry_can_promote_from_the_promote_check(desk: Desk) -> None:
     assert (second[0]["can_promote"], second[0]["promote_reason"]) == (False, "first_line")
     assert {(line["can_promote"], line["promote_reason"]) for line in second[1:]} == {(True, None)}
     # 아랫마디가 있는 줄 마디(WI A — 아래에 A-1)의 줄은 nested, 단계가 있는 Chapter의 Key Point 줄(섹션 없음)은 section
-    nested = [line for line in desk.lines(wi["ch1/1.1/A"]["id"], "") if line["node_id"] == wi["ch1/1.1/A"]["id"]]
+    nested = [line for line in desk.lines(wi["ch1/1.1/A"]["id"]) if line["node_id"] == wi["ch1/1.1/A"]["id"] and not line["hidden"]]
     assert nested and {(line["can_promote"], line["promote_reason"]) for line in nested} == {(False, "nested")}
     assert {(line["can_promote"], line["promote_reason"]) for line in desk.lines(wi["ch1"]["id"])} == {(False, "section")}
 
@@ -396,7 +397,7 @@ def test_promote_refuses_a_first_line_a_nested_line_and_a_missing_number(desk: D
     sop, wi = desk.nodes(desk.sop), desk.nodes(desk.wi)
     first = [line for line in desk.lines(sop["2"]["id"]) if line["lang"] == "ko"][0]
     second = [line for line in desk.lines(sop["2"]["id"]) if line["lang"] == "ko"][1]
-    nested = next(line for line in desk.lines(wi["ch1/1.1/A"]["id"], "") if line["node_id"] == wi["ch1/1.1/A"]["id"])
+    nested = next(line for line in desk.lines(wi["ch1/1.1/A"]["id"]) if line["node_id"] == wi["ch1/1.1/A"]["id"] and not line["hidden"])
 
     first_line = desk.post_edit(desk.sop, op="promote", line_ids=[first["id"]], label="2.9")
     nested_box = desk.post_edit(desk.wi, op="promote", line_ids=[nested["id"]], label="1.3")

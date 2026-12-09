@@ -321,7 +321,10 @@ def _read_line_places(client: TestClient, bundle_id: int) -> dict[str, list[tupl
     found: dict[str, list[tuple[str, str, str]]] = {}
     for node in nodes:
         lines = client.get(f"/api/tobe-nodes/{node['id']}/lines", headers=OWNER).json()["lines"]
-        placed = [(line["place"]["kind"], line["text"], line["place"]["xml_path"]) for line in lines if line["place"] is not None]
+        placed = [
+            (line["place"]["kind"], line["text"], line["place"]["xml_path"])
+            for line in lines if line["place"] is not None and not line["hidden"]
+        ]
         if placed:
             found[node["path"]] = placed
     return found

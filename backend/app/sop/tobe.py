@@ -113,12 +113,14 @@ class TobeLineOut(BaseModel):
     can_promote: bool = False
     promote_reason: PromoteBlock | None = None
     place: TobeLinePlaceOut | None = None  # 그림 · 표 줄만(tobe_places.find_line_place) — 그 밖의 줄은 null
+    # 숨은 줄 — 기본 보기에서 빠진다(출력 언어 줄이 있을 때의 다른 언어 줄). 화면은 숨은 줄 보기를 켤 때만 그린다(한 요청에 함께 실어 켜면 바로 보인다)
+    hidden: bool = False
 
 
 class TobeLinesOut(BaseModel):
     node_id: int
     lines: list[TobeLineOut]
-    lang_fallback: bool  # 출력 언어 줄이 없어 다른 언어 줄로 대신했다(all_langs면 늘 false)
+    lang_fallback: bool  # 출력 언어 줄이 없어 다른 언어 줄로 대신했다(그 줄은 hidden이 아니다)
 
 
 class TobeSearchLineOut(BaseModel):
@@ -321,8 +323,11 @@ def _build_node_out(
     )
 
 
-async def load_node_lines(session: AsyncSession, node: TobeNode, bundle: Bundle, *, all_langs: bool) -> TobeLinesOut:
-    """그 마디의 글(build_section_text) — 출력 언어 줄, 하나도 없으면 다른 언어 줄(lang_fallback). all_langs면 두 언어를 문서 차례로."""
+async def load_node_lines(session: AsyncSession, node: TobeNode, bundle: Bundle) -> TobeLinesOut:
+    """그 마디의 글(build_section_text) — 두 언어 줄을 문서 차례로, 보이는 줄은 출력 언어 줄, 하나도 없으면 다른 언어 줄(lang_fallback).
+
+    그 밖의 줄은 hidden — 숨은 줄 판정은 여기 한 곳이다(화면은 hidden을 보고 빼거나 흐리게 그린다).
+    """
     output_lang = bundle.output_lang
     rows = await session.execute(
         select_live_nodes(TobeNode.id, TobeNode.parent_id, TobeNode.is_section, TobeNode.level, TobeNode.order_index, TobeNode.path)
@@ -351,11 +356,11 @@ async def load_node_lines(session: AsyncSession, node: TobeNode, bundle: Bundle,
     def gather(lang: str | None) -> list[TobeLine]:
         return build_section_text(refs[node.id], lang, lambda ref: below.get(ref.id, ()), lambda ref: lines_by_node.get(ref.id, ()))
 
-    lines = gather(None if all_langs else output_lang)
-    lang_fallback = False
-    if not lines and not all_langs:
-        lines = gather(_OTHER_LANG[output_lang])
-        lang_fallback = bool(lines)
+    lines = gather(None)
+    shown_lang = output_lang
+    if not any(line.lang == output_lang for line in lines):
+        shown_lang = _OTHER_LANG[output_lang]
+    lang_fallback = shown_lang != output_lang and any(line.lang == shown_lang for line in lines)
     names = await load_icon_names(session, bundle.id, output_lang) if any(line.icon_tokens for line in lines) else {}
     line_blocks, tables = await _load_line_place_inputs(session, node.document_id, {line.block_seq for line in lines})
     frame_tables = has_frame_tables(ref.level for ref in refs.values())
@@ -367,6 +372,7 @@ async def load_node_lines(session: AsyncSession, node: TobeNode, bundle: Bundle,
                 icon_tokens=name_tokens(line.icon_tokens or (), names), edge=edges.get(line.id),
                 can_promote=line.id not in promote_blocks, promote_reason=promote_blocks.get(line.id),
                 place=_to_place_out(find_line_place(line.kind, line_blocks.get(line.block_seq), tables, frame_tables=frame_tables)),
+                hidden=line.lang != shown_lang,
             )
             for line in lines
         ],

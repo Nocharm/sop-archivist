@@ -139,6 +139,8 @@ export interface TobeLine {
   promote_reason?: "section" | "nested" | "first_line" | "too_deep" | null;
   /** 그림 · 표 줄의 원본 자리(서버 판정 tobe_places.find_line_place - 그림은 그 문단, 표 칸 줄은 그 표 전체). 그 밖의 줄은 null */
   place?: { kind: "figure" | "table"; xml_path: string } | null;
+  /** 숨은 줄 - 기본 보기에서 빠지는 줄(출력 언어 줄이 있는 마디의 다른 언어 줄). 판정은 서버 load_node_lines 한 곳, 화면은 숨은 줄 보기를 켤 때만 그린다 */
+  hidden?: boolean;
 }
 
 export interface TobeNodeLines {
@@ -352,9 +354,9 @@ export function getBundleTobe(bundleId: number, signal?: AbortSignal): Promise<{
   return apiFetch<{ documents: TobeDocument[] }>(`/bundles/${bundleId}/tobe`, { signal });
 }
 
-/** allLangs면 두 언어 줄을 문서 차례로(두 Tree의 숨은 줄 보기 - lib/use-hidden-view.ts) */
-export function getTobeNodeLines(nodeId: number, signal?: AbortSignal, allLangs = false): Promise<TobeNodeLines> {
-  return apiFetch<TobeNodeLines>(`/tobe-nodes/${nodeId}/lines${allLangs ? "?all_langs=true" : ""}`, { signal });
+/** 두 언어 줄을 문서 차례로, 줄마다 hidden - 숨은 줄 보기(lib/use-hidden-view.ts)를 켜도 다시 받지 않는다 */
+export function getTobeNodeLines(nodeId: number, signal?: AbortSignal): Promise<TobeNodeLines> {
+  return apiFetch<TobeNodeLines>(`/tobe-nodes/${nodeId}/lines`, { signal });
 }
 
 /** To-be 찾기가 줄 글까지 보게 묶음의 마디마다 글을 한 번에 - 찾기를 시작할 때 받고, 구조 고침 · 문서가 바뀌면 다시(lib/use-tree-search.ts) */
