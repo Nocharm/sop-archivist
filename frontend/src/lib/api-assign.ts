@@ -160,6 +160,8 @@ export interface TobeLine {
   start_group_reason?: "section" | "nested" | "lang" | "first_line" | "too_deep" | null;
   /** 묶음(줄 마디)의 그 언어 첫 줄 - Not a group start가 node_id의 묶음을 닫는다(drop_group) */
   starts_group?: boolean;
+  /** 줄 앞 번호의 열쇠(서버 tobe_tree.read_line_front_number - 묶음을 저절로 여는 판정과 같은 함수, G3). 없으면 null - Start group here… 창의 열쇠 칸을 미리 채운다 */
+  front_key?: string | null;
   /** 그림 · 표 줄의 원본 자리(서버 판정 tobe_places.find_line_place - 그림은 그 문단, 표 칸 줄은 그 표 전체). 그 밖의 줄은 null */
   place?: { kind: "figure" | "table"; xml_path: string } | null;
   /** 숨은 줄 - 기본 보기에서 빠지는 줄(출력 언어 줄이 있는 마디의 다른 언어 줄). 판정은 서버 load_node_lines 한 곳, 화면은 숨은 줄 보기를 켤 때만 그린다 */

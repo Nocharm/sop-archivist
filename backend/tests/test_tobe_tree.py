@@ -234,14 +234,14 @@ def test_wi_reads_labels_that_are_only_an_auto_number() -> None:
 
 
 def test_wi_one_part_numbers_and_sub_lines_without_their_letter() -> None:
-    # 한 마디 번호(번호 목록)는 단계가 아니라 줄이다. 앞에 A가 없는 A-1은 단계 바로 아래에 든다
+    # 한 마디 번호(번호 목록)는 단계가 아니라 단계 안의 묶음이다(G3). 앞에 A가 없는 A-1은 단계 바로 아래에 든다
     listed = make_row([numbered("목록 문단이다", 3)], spans=[2])
     body = _chapter("준비", [_step("저울"), listed, make_row(["B-1", "앞에 B가 없다."])])
 
     tree = _tree(body, numbering=WI_LISTS + make_abstract(3, make_levels([("decimal", "%1.", None, 1)]), [3]))
 
-    assert _paths(tree) == ["ch1", "ch1/1.1", "ch1/1.1/B-1"]
-    assert _lines(tree, "ch1/1.1") == [("ko", "cell", "1. 목록 문단이다")]
+    assert _paths(tree) == ["ch1", "ch1/1.1", "ch1/1.1/1", "ch1/1.1/B-1"]
+    assert _lines(tree, "ch1/1.1/1") == [("ko", "cell", "1. 목록 문단이다")]
 
 
 def test_wi_same_path_twice_in_one_language_gets_a_suffix_and_a_warning() -> None:
@@ -469,7 +469,7 @@ def test_sop_korean_half_full_of_english_table_cells_is_still_the_korean_set() -
     # (영문 반쪽 영 26 : 한 0, 국문 반쪽 한 10 : 영 16 — 38% 대 0%) — 한국어 줄 비율이 큰 반쪽이 ko다
     tree = _read_synthetic(synthetic_tobe.build_sop(ENGLISH_HEAVY_SOP))
 
-    assert _paths(tree) == ["1", "2", "3", "3.1", "3.1.1", "part:app1"]
+    assert _paths(tree) == ["1", "2", "3", "3.1", "3.1.1", "part:app1", "part:app1/1", "part:app1/2"]
     assert tree.warnings == ()
     assert (_node(tree, "3.1").title_en, _node(tree, "3.1").title_ko) == ("Procedure 1", "절차 1")
     assert _lines(tree, "1") == [
@@ -478,7 +478,7 @@ def test_sop_korean_half_full_of_english_table_cells_is_still_the_korean_set() -
     ]
     scope_langs = [lang for lang, kind, text in _lines(tree, "2") if text == "Plant A"]
     assert scope_langs == ["en", "ko"]  # 국문 반쪽의 영어 칸도 국문 세트의 줄이다
-    assert {lang for lang, _, text in _lines(tree, "part:app1") if "확인" in text} == {"ko"}
+    assert {lang for lang, _, text in _lines(tree, "part:app1/1") + _lines(tree, "part:app1/2") if "확인" in text} == {"ko"}
 
 
 def test_wi_english_half_with_korean_step_styles_follows_its_text() -> None:
@@ -686,7 +686,7 @@ def test_clause_paragraphs_come_from_template_styles_and_nest_by_number() -> Non
     assert not any("문서 제목" in line.text for line in tree.lines)  # 첫 조항 앞의 글은 어느 마디에도 들지 않는다
 
 
-def test_clause_needs_a_heading_signal_and_number_lists_stay_lines() -> None:
+def test_clause_needs_a_heading_signal_and_number_lists_open_groups() -> None:
     body = (
         p("1. 목적", "Heading1")  # (a) 개요 수준 · 제목 스타일
         + numbered("번호 목록의 첫 문단이다", 4)  # 한 마디 번호, 제목 스타일 아님 → 줄
@@ -697,9 +697,11 @@ def test_clause_needs_a_heading_signal_and_number_lists_stay_lines() -> None:
 
     tree = _sop(body, "ko_only")
 
-    assert _paths(tree) == ["1", "1.1"]
-    assert _lines(tree, "1") == [("ko", "sentence", "1. 번호 목록의 첫 문단이다"), ("ko", "sentence", "2. 스타일 없는 한 마디 번호")]
-    assert _lines(tree, "1.1") == [
+    # 조항이 되지 않은 번호 줄은 그 조항 안의 묶음을 연다(G3) — 다음 번호 · 다음 조항까지가 그 묶음이다
+    assert _paths(tree) == ["1", "1/1", "1/2", "1.1", "1.1/1.2"]
+    assert _lines(tree, "1/1") == [("ko", "sentence", "1. 번호 목록의 첫 문단이다")]
+    assert _lines(tree, "1/2") == [("ko", "sentence", "2. 스타일 없는 한 마디 번호")]
+    assert _lines(tree, "1.1/1.2") == [
         ("ko", "sentence", "1.2 이 문단은 번호로 시작하지만 문장이 둘이다. 그래서 제목답지 않다."), ("ko", "heading", "소제목"),
     ]
 
@@ -768,9 +770,9 @@ def test_appendix_body_numbers_do_not_open_clauses_or_a_new_set() -> None:
 
     tree = _sop(body, "en_only")
 
-    assert _paths(tree) == ["1", "part:app1"]
+    assert _paths(tree) == ["1", "part:app1", "part:app1/1", "part:app1/1.1"]
     assert _node(tree, "part:app1").title_en == "Form"
-    assert [text for _, _, text in _lines(tree, "part:app1")][:2] == ["1. First item", "1.1 Typed sub item"]
+    assert [text for _, _, text in _lines(tree, "part:app1/1") + _lines(tree, "part:app1/1.1")][:2] == ["1. First item", "1.1 Typed sub item"]
 
 
 def test_appendix_titles_come_from_the_style_when_the_document_has_one() -> None:

@@ -31,6 +31,7 @@ import {
   readMoveTarget,
   readDemoteText,
   readNodeMenu,
+  readStartGroupKey,
   readUndoItem,
   type TobeEditSubject,
   type TobeMenuItem,
@@ -152,7 +153,7 @@ export function useTobeEdit({ nodeIndex, lang, enqueue }: TobeEditArgs): TobeEdi
           label={t("assign.edit.startGroup")}
           state={items.startGroup}
           t={t}
-          onRun={run(() => setDialog({ kind: "start_group", documentId: document.id, lineId: line.id, lineText: line.text, key: "", error: null }))}
+          onRun={run(() => setDialog({ kind: "start_group", documentId: document.id, lineId: line.id, lineText: line.text, key: readStartGroupKey(line), error: null }))}
         />
         <TobeMenuButton
           testId="assign-tobe-edit-not-start"

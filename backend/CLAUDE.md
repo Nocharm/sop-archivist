@@ -48,6 +48,7 @@ v2(섹션 매핑)는 모듈마다 표와 서비스를 더해 간다 — 지금 �
   - **물려받기 · 묶음 상태** `mapping_rules.resolve_targets` · `read_group_state` 하나씩 — 진행 수 · Excel · 화면이 이 함수가 낸 값을 쓴다. **Target removed**(To-be 문서를 지워 보낸 곳이 사라진 까닭, D25)는 `find_target_removal` 하나 — 재료는 `document.delete` · `document.tobe_reread` 기록의 `removed_sources`와 그 뒤 `mappings.save` · `mappings.undo` 기록의 `sources`(지운 뒤 건드린 대상은 까닭이 끝난다)뿐이다.
   - **바뀌지 않음 · 섹션 안 줄 맞추기** `unchanged_rules.judge_unchanged` · `align_lines` 하나씩(실효 상태 `read_effective_state`, 사유 없음 `is_changed_without_justification`).
   - **Change summary 조각** `change_summary.build_change_segments` 하나(Excel 서식 있는 글 · 미리보기 `segments`가 같은 조각). **Justification 같은 글** `mappings.normalize_justification`(앞뒤 공백만).
+  - **줄 앞 번호가 여는 To-be 묶음(G3)의 번호 판정은 `tobe_tree.read_line_front_number` 하나** — 나무 짓기(`_Collector._route`, 섹션 바로 아래 줄만)와 `/lines` `front_key`가 같이 쓴다. 숫자 꼴은 `segment.TYPED_NUMBER_RE`만(둘째 정규식 금지), 받는 꼴을 넓히면 새 업로드 · 다시 읽기의 나무가 바뀐다. → 5.6
   - **줄의 섹션 · 섹션 글 · 마디 라벨** `tobe_tree.find_section_node` · `build_section_text`(범위는 `list_section_nodes`, 아래 섹션까지는 `list_subtree_nodes`) · `format_node_label` 하나씩 — 추천 · 바뀌지 않음 · 화면이 이 함수들을 쓴다. Excel Step No. 꼴은 여기서 정하지 않는다(`export_rows.format_step_no` · `format_step_nos`, 줄 마디가 든 섹션 `find_step_holder`).
   - **빈 글자 판정** `segment.py` `is_blank_char`·`has_visible_char`·`INVISIBLE_CHARS`: `isspace()`를 새로 쓰지 않는다(검사 `test_invariants.py`). 빠른 사본 `aux_compare.normalize_for_compare`.
   - **같은 글 정규화** `identity_text.normalize_identity` 하나 — 둘째 정규화를 만들지 않는다(빈 글자만 접을 때는 같은 파일의 `fold_blanks` — 사유 목록).

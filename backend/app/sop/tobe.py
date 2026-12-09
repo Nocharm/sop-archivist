@@ -62,6 +62,7 @@ from app.sop.tobe_tree import (
     list_section_nodes,
     pick_node_title,
     pick_text_lang,
+    read_line_front_number,
 )
 
 logger = logging.getLogger(__name__)
@@ -152,6 +153,9 @@ class TobeLineOut(BaseModel):
     start_group_reason: GroupBlock | None = None
     # 묶음(줄 마디)의 그 언어 첫 줄이다(tobe_structure.find_group_first_lines) — 메뉴의 Not a group start가 node_id의 묶음을 닫는다(drop_group)
     starts_group: bool = False
+    # 줄 앞 번호의 열쇠(tobe_tree.read_line_front_number — 나무 짓기가 묶음을 저절로 여는 판정과 같은 함수, G3). 없으면 null.
+    # 화면은 Start group here… 창의 열쇠 칸을 이 값으로 미리 채운다(화면에서 번호를 읽지 않는다)
+    front_key: str | None = None
     place: TobeLinePlaceOut | None = None  # 그림 · 표 줄만(tobe_places.find_line_place) — 그 밖의 줄은 null
     # 숨은 줄 — 기본 보기에서 빠진다(출력 언어 줄이 있을 때의 다른 언어 줄). 화면은 숨은 줄 보기를 켤 때만 그린다(한 요청에 함께 실어 켜면 바로 보인다)
     hidden: bool = False
@@ -473,6 +477,7 @@ async def load_node_lines(session: AsyncSession, node: TobeNode, bundle: Bundle)
             icon_tokens=name_tokens(line.icon_tokens or (), names), edge=edges.get(line.id),
             can_promote=line.id not in promote_blocks, promote_reason=promote_blocks.get(line.id),
             can_start_group=line.id not in group_blocks, start_group_reason=group_blocks.get(line.id), starts_group=line.id in group_firsts,
+            front_key=read_line_front_number(line.text),
             place=_to_place_out(find_line_place(line.kind, line_blocks.get(line.block_seq), tables, frame_tables=frame_tables)),
             hidden=line.lang != shown_lang,
         )

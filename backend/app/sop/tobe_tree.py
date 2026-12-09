@@ -25,6 +25,7 @@ from app.sop.segment import (
     NUMBER_CELL,
     NUMBERS_SIGNAL,
     SENTENCE_TERMINATORS,
+    TYPED_NUMBER_RE,
     detect_language,
     has_visible_char,
     is_heading_like,
@@ -67,6 +68,12 @@ _KO_RATIO_GAP = 0.2
 _CHAPTER_RE = re.compile(r"Chapter\s*(\d{1,4})(?!\d)\.?", re.IGNORECASE)
 _STEP_RE = re.compile(r"\d{1,4}\.\d{1,4}\.?")
 _LINE_RE = re.compile(r"([A-Z])(?:-(\d{1,4}))?")
+# 줄 앞 번호 가운데 동그라미 숫자(①~⑳) — 숫자 꼴은 segment.TYPED_NUMBER_RE 하나(`1.` · `1.1.` · `1.1`)를 쓴다(G3)
+_CIRCLED_RE = re.compile(r"[①-⑳]")
+FRONT_KEY_MAX_CHARS = 20  # 줄 앞 번호 열쇠의 길이 — 넘으면 번호 목록이 아니라 숫자 덩어리로 본다(경로 200자 · 라벨 60자 안에 든다)
+FRONT_KEY_MAX_HEAD_DIGITS = 3  # 열쇠 앞 마디의 자릿수 — 넷부터는 해 · 날짜(`2024.01.15`)다
+FRONT_KEY_MAX_PARTS = 3  # 열쇠의 마디 수 — 넷부터는 번호 목록이 아니라 판 · 날짜 · 버전 덩어리로 본다
+_NO_GROUP_PARTS = frozenset({PART_DOCINFO, PART_REL})  # 줄 앞 번호 묶음을 열지 않는 부분 — 문서 정보 · 관계 문서 표의 판 · 날짜 칸(G3 검토)
 _CLAUSE_RE = re.compile(r"\d{1,4}(?:\.\d{1,4}){0,8}\.?")
 # 부록 제목 — 번호 뒤가 점 · 쌍점 · 공백 · 끝일 때만("Appendix 1을 따른다" 같은 문장을 집지 않게)
 _APPENDIX_RE = re.compile(r"Appendix\s*(\d{1,4})(?=[.:\s]|$)[.:]?", re.IGNORECASE)
@@ -436,6 +443,60 @@ def _format_label(level: str, parts: Sequence[int | str], fallback: str) -> str:
 # --- 읽기 길 고르기 · 나무 짓기 ---
 
 
+def read_line_front_number(text: str, auto_label: str | None = None) -> str | None:
+    """줄 앞 번호 → 섹션 안 묶음의 열쇠(G3, 사용자 결정 2026-12-10) — 아니면 None. 나무 짓기와 `/lines`의 `front_key`가 이 함수 하나를 쓴다.
+
+    받는 꼴: `1.` · `1.1.` · `1.1`(segment.TYPED_NUMBER_RE — 뒤가 빈 글자이거나 끝) · 동그라미 숫자 `①`~`⑳`. 끝 점은 뗀다(`1.1.` → `1.1`).
+    받지 않는 꼴: `1)` · `(1)` · `a.` · `가.` · 글머리표 · 문서 번호 안의 수 · 앞 마디가 0인 수(`0.5`) · 앞 마디가 네 자리 이상인 수(날짜 · 해
+    `2024.01.15`) · 네 마디 이상인 수. 양(`2.5 mL`)은 가르지 않는다 — 사람이 닫는다(사용자 결정 2026-12-10).
+    글에 번호가 없을 때만 auto_label(글에 붙지 않은 자동 번호 — 칸 첫 문단의 empty_labels)을 본다.
+    """
+    for candidate in (text, auto_label):
+        head = _trim(candidate) if candidate else ""
+        if not head:
+            continue
+        if _CIRCLED_RE.match(head) is not None:
+            return head[0]
+        typed = TYPED_NUMBER_RE.match(head)
+        if typed is None:
+            continue
+        key = typed.group().rstrip(".")
+        parts = key.split(".")
+        is_list_number = len(key) <= FRONT_KEY_MAX_CHARS and parts[0] != "0" and len(parts[0]) <= FRONT_KEY_MAX_HEAD_DIGITS
+        return key if is_list_number and len(parts) <= FRONT_KEY_MAX_PARTS else None
+    return None
+
+
+def _read_front_label(block: ExtractedBlock) -> str | None:
+    """글에 붙지 않은 자동 번호 — 칸의 첫 문단이 번호뿐이면(empty_labels, 앞에 보이는 글 없음) 그 번호. 번호뿐인 본문 문단(labels_before —
+    글 없는 목록 항목)은 아무것도 열지 않는다(G3 검토)."""
+    labels = block.signals.get(EMPTY_LABELS_SIGNAL)
+    first = labels[0] if isinstance(labels, list) and labels else None
+    if isinstance(first, list) and len(first) >= 2 and isinstance(first[0], int) and isinstance(first[1], str):
+        if 0 <= first[0] <= len(block.text) and not has_visible_char(block.text[:first[0]]):
+            return first[1]
+    return None
+
+
+def _has_letter(text: str) -> bool:
+    """번호 말고 글이 있나 — 글자(한글 · 영문 등)가 하나라도. 수 · 날짜 · 기호뿐인 칸(`1.0` · `2023.01.01`)은 아니다."""
+    return any(char.isalpha() for char in text)
+
+
+def _find_worded_rows(blocks: Iterable[ExtractedBlock]) -> set[tuple[int, int]]:
+    """첫 열 바로 다음 칸에 글이 있는 표 행 (표, 행) — 첫 열의 번호뿐인 칸이 그 행에서 묶음을 열 수 있다(G3 검토). 다음 칸이 날짜 · 수뿐이면
+    (`1.0 | 2023.01.01 | New` 판 표) 열지 않는다."""
+    next_cells: dict[tuple[int, int], ExtractedBlock] = {}
+    for block in blocks:
+        if block.kind != "table_cell" or block.table_index is None or block.row_index is None or block.col_index in (None, 0):
+            continue
+        row = (block.table_index, block.row_index)
+        current = next_cells.get(row)
+        if current is None or (current.col_index or 0) > block.col_index:
+            next_cells[row] = block
+    return {row for row, cell in next_cells.items() if _has_letter(cell.text)}
+
+
 def pick_tree_reader(result: ExtractResult) -> str:
     """첫 칸이 `Chapter <n>`인 본문 표가 하나라도 있으면 WI 읽기, 아니면 조항 읽기(N4-R1). 자동 번호뿐인 머리 칸도 센다."""
     return _pick_reader([_restore_head_label(block) for block in result.blocks], result.tables)
@@ -592,6 +653,8 @@ class _Occurrence:
     is_suspicious: bool = False  # 본문 글의 숫자가 이 마디를 열었을 수 있다(WARNING_SUSPICIOUS_NUMBER)
     title_is_body: bool = False  # 본문 스타일 문단이 연 조항이다(자동 번호 · 제목다움) — 제목이 세트 언어로 쓰인 본문 문장이다
     lang_by_text: bool = False  # WI 한 벌짜리 부분(문서 정보 · 관계 문서) — 이웃 Chapter 표가 아니라 제 글의 다수결이 언어다(1차 B2)
+    auto_start: bool = False  # 줄 앞 번호가 연 묶음(G3) — 윗마디가 섹션이 아니게 되면(단계가 든 Chapter) 합칠 때 줄을 윗마디로 되돌린다
+    start_langs: set[str | None] = field(default_factory=set)  # 줄 앞 번호 묶음을 연 줄들의 글 언어(다시 매긴 목록 판정)
     lines: list[_RawLine] = field(default_factory=list)
     path: str = ""  # 합친 뒤의 경로
 
@@ -599,7 +662,7 @@ class _Occurrence:
 class _Collector:
     """나온 마디와 줄을 문서 차례로 모은다 — 그림 블록은 바로 앞 글 줄의 토큰이 되거나 그림 줄이 된다."""
 
-    def __init__(self, images: Mapping[str, str], default_lang: str) -> None:
+    def __init__(self, images: Mapping[str, str], default_lang: str, blocks: Iterable[ExtractedBlock] = ()) -> None:
         self.occurrences: list[_Occurrence] = []
         self.scope_langs: dict[int, str] = {}  # 읽기 길이 다 읽은 뒤 채운다
         self.default_lang = default_lang
@@ -609,6 +672,15 @@ class _Collector:
         self._host: tuple[_Occurrence, _RawLine] | None = None  # 블록 글 전체로 만든 가장 최근 줄(그림 자리의 기준)
         self._pending_icons: list[tuple[_Occurrence, str, int]] = []  # 뒤 글 줄을 기다리는 아이콘 (마디, md5, 블록 seq)(N6-R1)
         self._last_host: _RawLine | None = None  # 아이콘을 품을 수 있는 가장 최근 줄
+        # 섹션 바로 아래에서 줄 앞 번호가 연 지금의 묶음(G3) — 그 섹션의 뒤 줄은 다음 번호 · 섹션 끝까지 이 묶음에 든다.
+        # 그 섹션 아래에 다른 마디(WI 글자 묶음 · 아랫조항 · 단계)가 열리면 끝난다
+        self._auto_groups: dict[_Occurrence, _Occurrence] = {}
+        # 섹션마다 열쇠 → [(첫 줄의 글 언어, 묶음)] — 같은 언어에 같은 열쇠가 또 나오면(다시 매긴 목록) 그 섹션 · 언어는 저절로 열지 않는다
+        self._section_keys: dict[_Occurrence, dict[str, list[tuple[str | None, _Occurrence]]]] = {}
+        self.restarted: set[tuple[_Occurrence, str | None]] = set()  # (섹션, 글 언어) — 합칠 때 그 묶음들의 줄을 섹션으로 되돌린다
+        self._worded_rows = _find_worded_rows(blocks)
+        # 첫 열의 글 없는 번호뿐인 칸(자동 번호)의 번호 — 같은 마디 · 같은 행의 다음 칸이 받는다 (마디, 표, 행, 번호)
+        self._pending_label: tuple[_Occurrence, int | None, int | None, str] | None = None
 
     def open(
         self, segment: str, level: str, *, parts: tuple[int | str, ...] = (), label: str = "",
@@ -619,6 +691,8 @@ class _Collector:
             parent=parent, scope=scope, title=title[:TITLE_MAX_CHARS],
         )
         self.occurrences.append(occurrence)
+        if parent is not None:
+            self._auto_groups.pop(parent, None)
         return occurrence
 
     def note(self, block: ExtractedBlock) -> None:
@@ -629,14 +703,54 @@ class _Collector:
     def add(self, target: _Occurrence | None, block: ExtractedBlock, kind: str, text: str | None = None) -> None:
         """블록을 target의 줄로 — 빈 글은 줄이 아니다. text를 따로 주면(칸 글의 일부) 그림 자리의 기준이 되지 않는다."""
         if block.kind == "figure":
-            self._add_figure(target, block)
+            self._add_figure(self._auto_groups.get(target, target) if target is not None else None, block)
             return
         body = block.text if text is None else text
+        in_table = block.kind == "table_cell"
+        is_first_column = not in_table or block.col_index in (None, 0)
+        label = _read_front_label(block) if text is None and in_table and is_first_column else None
         if target is None or not has_visible_char(body):
+            if target is not None and label is not None:
+                self._pending_label = (target, block.table_index, block.row_index, label)
             return
+        pending, self._pending_label = self._pending_label, None
+        # 묶음을 여는 줄 — 번호 뒤에 글이 있어야 하고(번호뿐인 문단은 열지 않는다), 표에서는 행의 첫 열만(그 칸에 글이 없으면 같은 행의
+        # 다음 칸에 글이 있을 때만 — 판 · 날짜 · 규격 값 칸을 집지 않게). 첫 열의 번호뿐인 칸(자동 번호)의 번호는 같은 행의 다음 칸이 받는다
+        if pending is not None and pending[0] is target and (pending[1], pending[2]) == (block.table_index, block.row_index):
+            can_open, label = _has_letter(body), pending[3]
+        elif in_table:
+            can_open = is_first_column and (_has_letter(body) or (block.table_index, block.row_index) in self._worded_rows)
+        else:
+            can_open = _has_letter(body)
+        target = self._route(target, body, label if can_open else None, can_open=can_open)
         line = self._append(target, kind, body, block.seq)
         if text is None:
             self._host = (target, line)
+
+    def _route(self, target: _Occurrence, text: str, label: str | None, *, can_open: bool) -> _Occurrence:
+        """줄이 들 마디 — 섹션 바로 아래 줄(줄 마디 안이 아닌 줄)에 줄 앞 번호가 있으면 거기서 묶음을 연다(G3). 묶음은 한 단계뿐이다.
+        문서 정보 · 관계 문서에는 열지 않는다. 같은 섹션에 같은 열쇠가 다른 글 언어로 또 나오면(한/영이 번갈아 든 세트) 앞 묶음을 다시
+        쓰고, 같은 언어로 또 나오면 그 섹션 · 언어를 다시 매긴 목록으로 적어 둔다(합칠 때 묶음을 걷는다 — `#2`를 만들지 않는다)."""
+        current = self._auto_groups.get(target, target)
+        if target.level == LEVEL_LINE or target.segment in _NO_GROUP_PARTS or not can_open:
+            return current
+        key = read_line_front_number(text, label)
+        if key is None:
+            return current
+        lang = detect_language(text)
+        seen = self._section_keys.setdefault(target, {}).setdefault(key, [])
+        if any(seen_lang == lang for seen_lang, _ in seen):
+            self.restarted.add((target, lang))
+        elif lang is not None and seen and all(seen_lang is not None for seen_lang, _ in seen):
+            group = seen[0][1]
+            group.start_langs.add(lang)
+            self._auto_groups[target] = group
+            return group
+        group = self.open(key, LEVEL_LINE, parts=(key,), label=key, parent=target, scope=target.scope)
+        group.auto_start, group.start_langs = True, {lang}
+        seen.append((lang, group))
+        self._auto_groups[target] = group
+        return group
 
     def _add_figure(self, target: _Occurrence | None, block: ExtractedBlock) -> None:
         md5 = self._images.get(block.image_part or "")
@@ -852,7 +966,7 @@ class _WiReader:
         self, blocks: Sequence[ExtractedBlock], tables: Sequence[ExtractedTable], images: Mapping[str, str],
         default_lang: str, *, has_halves: bool = True,
     ) -> None:
-        self.collector = _Collector(images, default_lang)
+        self.collector = _Collector(images, default_lang, blocks)
         self._has_halves = has_halves  # 거짓이면(한 언어 문서) 같은 번호 Chapter 표 둘은 짝이 아니라 오기다 — `#2` · 경고로 남긴다
         self._blocks = blocks
         self._roots = _map_root_tables(tables)
@@ -1156,7 +1270,7 @@ class _ClauseReader:
         self, blocks: Sequence[ExtractedBlock], tables: Sequence[ExtractedTable], images: Mapping[str, str],
         default_lang: str,
     ) -> None:
-        self.collector = _Collector(images, default_lang)
+        self.collector = _Collector(images, default_lang, blocks)
         self._blocks = blocks
         self._noise = _find_noise_blocks(blocks, tables)
         self._styled_appendix = _has_appendix_title_style(blocks)
@@ -1257,7 +1371,7 @@ def _read_plain(
     blocks: Sequence[ExtractedBlock], tables: Sequence[ExtractedTable], images: Mapping[str, str], default_lang: str
 ) -> _Collector:
     """조항이 하나도 없는 문서 — 잡음(목차 · 변경 요약 표)을 뺀 문서 전체가 마디 하나(part:doc)의 줄이다."""
-    collector = _Collector(images, default_lang)
+    collector = _Collector(images, default_lang, blocks)
     noise = _find_noise_blocks(blocks, tables)
     document = collector.open(PART_DOC, LEVEL_PART, label=PART_LABELS[PART_DOC], title=PART_LABELS[PART_DOC])
     for block in blocks:
@@ -1294,6 +1408,22 @@ def _pick_text_lang(lines: Sequence[_RawLine]) -> str | None:
     return "en" if votes["en"] > votes["ko"] else "ko"
 
 
+def _fold_auto_groups(collector: _Collector) -> None:
+    """줄 앞 번호가 연 묶음을 걷어 줄을 윗마디로 되돌린다 — 윗마디가 섹션이 아니게 된 것(단계가 뒤에 열린 Chapter의 줄 — 묶음은 섹션
+    바로 아래에만)과, 그 섹션 · 글 언어에서 같은 열쇠가 또 나온 것(다시 매긴 목록 — 그 섹션은 사람이 연다)(G3)."""
+    stepped = {occurrence.parent for occurrence in collector.occurrences if occurrence.level == LEVEL_STEP and occurrence.parent is not None}
+    kept: list[_Occurrence] = []
+    for occurrence in collector.occurrences:
+        parent = occurrence.parent
+        restarted = parent is not None and any((parent, lang) in collector.restarted for lang in occurrence.start_langs)
+        if occurrence.auto_start and parent is not None and (parent in stepped or restarted):
+            occurrence.parent.lines.extend(occurrence.lines)
+            occurrence.parent.lines.sort(key=lambda line: line.order)
+            continue
+        kept.append(occurrence)
+    collector.occurrences = kept
+
+
 def _merge_occurrences(reader: str, collector: _Collector, *, nested: bool) -> TreeDraft:
     """나온 마디를 경로로 합친다 — 같은 경로는 한 마디, 같은 언어에 두 번이면 둘째부터 `#n`.
 
@@ -1301,6 +1431,7 @@ def _merge_occurrences(reader: str, collector: _Collector, *, nested: bool) -> T
     마디 차례는 나무 차례다 — 뒤 세트에만 있는 마디는 그 세트에서 바로 앞에 지난 형제 다음에 끼운다.
     """
     collector.finish_icons()
+    _fold_auto_groups(collector)
     root = _Node(path="", parent=None, level="", label="", number_parts=())
     nodes: dict[str, _Node] = {}
     counts: Counter[tuple[str, str]] = Counter()
@@ -1309,12 +1440,18 @@ def _merge_occurrences(reader: str, collector: _Collector, *, nested: bool) -> T
     lines: list[LineDraft] = []
     # 한 벌짜리 부분이 문서에 두 번이면(반쪽마다 둔 문서) 지금처럼 범위 언어로 두 반쪽을 짝짓는다 — 글로 정하면 둘 다 en일 수 있다
     by_text = Counter(occurrence.segment for occurrence in collector.occurrences if occurrence.lang_by_text)
+    langs: dict[_Occurrence, str] = {}  # 나온 마디 → 그 언어(윗마디가 먼저 나온다)
     for occurrence in collector.occurrences:
         lang = collector.scope_langs.get(occurrence.scope, collector.default_lang)
         if occurrence.lang_by_text and by_text[occurrence.segment] == 1:
             lang = _pick_text_lang(occurrence.lines) or lang
+        if occurrence.auto_start and occurrence.parent in langs:
+            lang = langs[occurrence.parent]  # 줄 앞 번호 묶음은 윗마디 줄과 같은 언어(B2 — 범위 언어가 아니라 윗마디가 정한 언어)
+        langs[occurrence] = lang
         parent = nodes[occurrence.parent.path] if occurrence.parent is not None else root
-        base = f"{parent.path}/{occurrence.segment}" if nested and parent is not root else occurrence.segment
+        # 줄 마디(묶음)는 조항 읽기에서도 윗마디 경로에 잇는다 — `6.1/1` · `part:app4/2`(G3)
+        is_nested = nested or occurrence.level == LEVEL_LINE
+        base = f"{parent.path}/{occurrence.segment}" if is_nested and parent is not root else occurrence.segment
         counts[base, lang] += 1
         path = base if counts[base, lang] == 1 else f"{base}#{counts[base, lang]}"
         if counts[base, lang] > 1:

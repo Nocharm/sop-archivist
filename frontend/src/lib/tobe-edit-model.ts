@@ -52,6 +52,11 @@ export function readLineMenu(line: TobeLine): { promote: TobeMenuItem; movePrev:
   };
 }
 
+/** Start group here… 창의 처음 열쇠 - 서버가 읽은 줄 앞 번호(front_key, G3), 없으면 빈 칸(화면에서 번호를 읽지 않는다) */
+export function readStartGroupKey(line: TobeLine): string {
+  return line.front_key ?? "";
+}
+
 /** 합친(숨긴) 섹션의 제목 줄인가(서버 kind merged_title, 1차 C4) - 그 줄은 ⋯ 메뉴 · 오른쪽 클릭 · 고르기 · Preview 짚기가 없다 */
 export function isMergedTitleLine(line: TobeLine | TobeMergedTitleLine): line is TobeMergedTitleLine {
   return line.kind === "merged_title";

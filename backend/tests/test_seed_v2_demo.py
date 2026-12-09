@@ -89,8 +89,8 @@ def test_seed_uploads_the_demo_documents_once(client: TestClient) -> None:
         ("asis", "SOP", "SOP-QA-0101", "ready"), ("asis", "SOP", "SOP-QA-0102", "ready"), ("tobe", "WI", "WI-QA-0201", "ready"),
         ("tobe", "SOP", "SOP-QA-0101", "ready"),
     ]
-    # To-be 둘은 올리는 흐름에서 섹션 나무가 생긴다(WI 마디 18 · SOP 마디 16), 판은 문서 첫 장의 변경 요약 표에서 읽는다
-    assert [(row["version"], row["counts"]) for row in listed[2:]] == [("1.0", {"nodes": 18}), ("2.0", {"nodes": 16})]
+    # To-be 둘은 올리는 흐름에서 섹션 나무가 생긴다(WI 마디 19 · SOP 마디 18 — 번호 목록 묶음 포함, G3), 판은 문서 첫 장의 변경 요약 표에서 읽는다
+    assert [(row["version"], row["counts"]) for row in listed[2:]] == [("1.0", {"nodes": 19}), ("2.0", {"nodes": 18})]
     assert [sorted(row["counts"]) for row in listed[:2]] == [["groups", "lines"], ["groups", "lines"]]  # As-is는 줄 · 묶음 수
     assert [row["warnings"] for row in listed[2:]] == [[], []]
     assert [warning["kind"] for warning in listed[1]["warnings"]] == ["tracked_changes_accepted"]
@@ -99,7 +99,7 @@ def test_seed_uploads_the_demo_documents_once(client: TestClient) -> None:
     assert (bundle["n_asis_docs"], bundle["n_tobe_docs"]) == (2, 2)
     tree = client.get(f"/api/bundles/{bundle_ids[0]}/tobe", headers=OWNER).json()["documents"]
     assert [(document["doc_no"], document["kind"], len(document["nodes"])) for document in tree] == [
-        ("WI-QA-0201", "WI", 18), ("SOP-QA-0101", "SOP", 16),
+        ("WI-QA-0201", "WI", 19), ("SOP-QA-0101", "SOP", 18),
     ]
 
 

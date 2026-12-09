@@ -25,10 +25,11 @@ WI_PATHS = [
     "part:docinfo", "part:flow",
     "ch1", "ch1/1.1", "ch1/1.1/A", "ch1/1.1/A/A-1", "ch1/1.1/B", "ch1/1.2", "ch1/1.2/A", "ch1/1.2/B",
     "ch2", "ch2/2.1", "ch2/2.1/A",
-    "ch3", "ch3/A", "ch3/B",
+    "ch3", "ch3/1", "ch3/A", "ch3/B",
     "part:app1", "part:rel",
 ]
-SOP_PATHS = ["1", "2", "3", "4", "5", "6", "6.1", "6.1.1", "6.2", "7", "7.1", "7.2", "7.3", "8", "9", "part:app1"]
+SOP_PATHS = ["1", "2", "3", "4", "5", "6", "6.1", "6.1.1", "6.2", "7", "7.1", "7.2", "7.3", "8", "9", "part:app1", "part:app1/1", "part:app1/2"]
+SOP_SECTION_PATHS = SOP_PATHS[:-2]  # 부록 본문의 번호 목록(`1.` · `2.`)은 부록 안의 묶음이다(G3)
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 SOP_SECTION_NAMES = [
     "Purpose", "Scope", "Definitions", "Responsibilities", "General Requirements", "Procedures", "Document Relationships",
@@ -163,8 +164,10 @@ def test_synthetic_wi_lines_sit_in_both_language_sets(wi: tuple[ExtractResult, T
     assert texts("ch1/1.1/A", "ko") == [("cell", "수평 나사를 돌려 기포를 가운데에 맞춘다.")]
     assert texts("ch1/1.1/A", "en") == [("cell", "Turn the leveling feet until the bubble is centered.")]
     assert texts("ch1", "ko") == [("key_point", "보호구를 착용하고 저울 주변을 정리한다.")]
-    # Chapter 3의 번호 목록(한 마디 자동 번호)은 단계가 아니라 Chapter의 줄이다
-    assert texts("ch3", "en") == [("key_point", "Use dry wipes only."), ("key_point", "1. No sample may remain on the pan.")]
+    # Chapter 3의 번호 목록(한 마디 자동 번호)은 단계가 아니라 단계 없는 Chapter(섹션) 안의 묶음이다(G3) — 두 세트가 같은 경로로 합친다
+    assert texts("ch3", "en") == [("key_point", "Use dry wipes only.")]
+    assert texts("ch3/1", "en") == [("key_point", "1. No sample may remain on the pan.")]
+    assert texts("ch3/1", "ko") == [("key_point", "1. 저울판에 남은 시료가 없어야 한다.")]
     assert [kind for kind, _ in texts("part:flow", "ko")] == ["figure"] == [kind for kind, _ in texts("part:flow", "en")]
     # 문서 정보의 Key Symbol 세 칸은 작은 그림(0.6cm)이 글 앞에 든 줄이다 — 그림마다 MD5가 다르다
     symbols = [line for line in tree.lines if line.path == "part:docinfo" and line.icon_tokens]
@@ -207,20 +210,20 @@ def test_synthetic_sop_builds_the_tree_of_the_acceptance_criteria(sop: tuple[Ext
 
     assert tree.reader == CLAUSE_READER and tree.warnings == ()
     assert [node.path for node in tree.nodes] == SOP_PATHS
-    assert all(node.is_section for node in tree.nodes)
+    assert [node.path for node in tree.nodes if not node.is_section] == ["part:app1/1", "part:app1/2"]
     # 두 세트가 한 마디로 — 마디마다 두 언어의 제목과 두 언어의 줄이 있다(7은 제목뿐이다)
-    assert all(node.title_ko and node.title_en for node in tree.nodes)
+    assert all(nodes[path].title_ko and nodes[path].title_en for path in SOP_SECTION_PATHS)
     assert [(nodes[path].title_en, nodes[path].title_ko) for path in ("1", "6.1", "6.1.1")] == [
         ("Purpose", "Purpose"), ("Procedure 1", "절차 1"), ("Leveling", "수평 맞추기"),
     ]
     langs = {path: {line.lang for line in tree.lines if line.path == path} for path in SOP_PATHS}
-    assert all(langs[path] == {"ko", "en"} for path in SOP_PATHS if path != "7"), langs
+    assert all(langs[path] == {"ko", "en"} for path in SOP_PATHS if path not in ("7", "part:app1")), langs
     assert [(nodes[path].parent_path) for path in ("6.1", "6.1.1", "7.3", "part:app1")] == ["6", "6.1", "7", None]
     # 영문 세트가 먼저다 — 한 마디 안에서 영문 줄이 국문 줄보다 앞에 온다
     assert [line.lang for line in tree.lines if line.path == "1"] == ["en", "ko"]
-    # 부록 본문의 번호(1부터 다시)는 조항이 아니라 부록의 줄이고, 9절의 "Appendix 1 …" 문장은 9절의 줄이다
-    assert [line.text for line in tree.lines if line.path == "part:app1" and line.lang == "en"] == [
-        "1. Check the level bubble.", "2. Check the calibration label.",
+    # 부록 본문의 번호(1부터 다시)는 조항이 아니라 부록 안의 묶음이고(G3), 9절의 "Appendix 1 …" 문장은 9절의 줄이다
+    assert [(line.path, line.text) for line in tree.lines if line.path.startswith("part:app1") and line.lang == "en"] == [
+        ("part:app1/1", "1. Check the level bubble."), ("part:app1/2", "2. Check the calibration label."),
     ]
     assert [line.text for line in tree.lines if line.path == "9" and line.lang == "en"] == ["Appendix 1 lists the daily checks."]
 

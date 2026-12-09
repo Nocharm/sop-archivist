@@ -295,6 +295,18 @@ def _place_one(nodes: list[NodeDraft], lines: list[LineDraft], hand: OldNode, pi
     return True
 
 
+def _find_read_group_started_at(nodes: Sequence[NodeDraft], lines: Sequence[LineDraft], at: int, section_path: str) -> str | None:
+    """초안의 줄 at이 그 섹션 바로 아래 읽은 묶음(사람이 연 묶음이 아닌 줄 마디)의 그 언어 첫 줄이면 그 묶음 경로, 아니면 None."""
+    line = lines[at]
+    node = next((node for node in nodes if node.path == line.path), None)
+    if node is None or node.level != LEVEL_LINE or node.parent_path != section_path or is_hand_group(node):
+        return None
+    first = min(
+        (other for other in lines if other.path == node.path and other.lang == line.lang), key=lambda other: other.order_index
+    )
+    return node.path if first.order_index == line.order_index else None
+
+
 def _place_hand_groups(
     old_nodes: Sequence[OldNode], old_lines: Sequence[OldLine], draft: TreeDraft, output_lang: str,
 ) -> tuple[TreeDraft, dict[int, str]]:
@@ -326,7 +338,11 @@ def _place_hand_groups(
         if section_path is None:
             continue  # 첫 줄이 새 나무에서 섹션 밖 — 매핑은 _plan_moves의 보통 길
         if at is None or not _place_one(nodes, lines, hand, at, section_path, output_lang):
-            if section_path in draft_paths:
+            # 그 줄이 이제 읽기가 연 묶음(줄 앞 번호 · WI 글자 — G3)의 첫 줄이면 매핑은 그 묶음으로 — 사람이 연 자리와 같은 묶음이다
+            group_path = _find_read_group_started_at(nodes, lines, at, section_path) if at is not None else None
+            if group_path is not None:
+                fallback[hand.id] = group_path
+            elif section_path in draft_paths:
                 fallback[hand.id] = section_path
     nodes.sort(key=lambda node: node.order_index)
     return replace(draft, nodes=tuple(nodes), lines=tuple(lines)), fallback

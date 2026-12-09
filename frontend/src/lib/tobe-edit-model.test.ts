@@ -16,6 +16,7 @@ import {
   readMoveTarget,
   readDemoteText,
   readNodeMenu,
+  readStartGroupKey,
   readUndoItem,
   replaceTobeDocument,
 } from "./tobe-edit-model";
@@ -59,6 +60,12 @@ describe("menu states come from the server's values", () => {
     expect(readLineMenu(line(1)).startGroup).toEqual({ enabled: false, reason: "rule.tobe_group_not_allowed" }); // 값이 없으면(옛 서버) 끈다
     expect(readLineMenu({ ...line(1), starts_group: true }).dropGroup).toEqual({ enabled: true, reason: null });
     expect(readLineMenu(line(1)).dropGroup).toEqual({ enabled: false, reason: "assign.tobeEdit.notStartOff" });
+  });
+
+  it("the Start group key field starts with the server's front_key, or empty without one (G3)", () => {
+    expect(readStartGroupKey({ ...line(1), text: "1.2. SYNTHETIC numbered line", front_key: "1.2" })).toBe("1.2");
+    expect(readStartGroupKey({ ...line(1), text: "1) SYNTHETIC numbered line", front_key: null })).toBe("");
+    expect(readStartGroupKey(line(1))).toBe(""); // 값이 없으면(옛 서버) 빈 칸 - 화면은 글에서 번호를 읽지 않는다
   });
 
   it("a line sent without can_promote (an older server) cannot start a section, with the general reason", () => {

@@ -23,7 +23,7 @@ from tests.access_helpers import add_grant, run_in_session
 from tests.docx_factory import build_docx, make_style, p, tbl
 from tests.sop_helpers import ADMIN, EDITOR, OUTSIDER, OWNER, add_member, create_bundle, get_bundle
 from tests.test_sop_docx_reader import LIMITS
-from tests.test_synthetic_tobe import SOP_PATHS, WI_PATHS
+from tests.test_synthetic_tobe import SOP_PATHS, SOP_SECTION_PATHS, WI_PATHS
 
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 HEADING = make_style("Heading1", "heading 1", outline=0)
@@ -100,7 +100,7 @@ def test_uploading_a_tobe_wi_builds_its_tree_in_the_same_write(client: TestClien
 
     document = _upload(client, bundle["id"], build_tobe_wi())
 
-    assert (document["status"], document["kind"], document["counts"], document["warnings"]) == ("ready", "WI", {"nodes": 18}, [])
+    assert (document["status"], document["kind"], document["counts"], document["warnings"]) == ("ready", "WI", {"nodes": 19}, [])
     [tree] = _tobe(client, bundle["id"])
     assert (tree["id"], tree["doc_no"], tree["version"], tree["kind"]) == (document["id"], "WI-QA-0201", "1.0", "WI")
     assert [node["path"] for node in tree["nodes"]] == WI_PATHS
@@ -114,7 +114,7 @@ def test_uploading_a_tobe_wi_builds_its_tree_in_the_same_write(client: TestClien
         ("chapter", "Chapter 2"), ("step", "2.1"), ("line", "A-1"), ("part", "Appendix 1"),
     ]
     listed = client.get(f"/api/bundles/{bundle['id']}/documents", headers=OWNER).json()["documents"]
-    assert [row["counts"] for row in listed] == [{"nodes": 18}]
+    assert [row["counts"] for row in listed] == [{"nodes": 19}]
     # 라벨이 곧 제목인 부분은 제목을 비워 보낸다 — 행에 "Document Information"이 두 번 서지 않게(원칙 1, 1차 T2). 제 제목이 있는 부록은 그대로
     assert [(by_path[path]["label"], by_path[path]["title"]) for path in ("part:docinfo", "part:flow", "part:app1")] == [
         ("Document Information", ""), ("Process Flow", ""), ("Appendix 1", "점검표"),
@@ -127,9 +127,10 @@ def test_uploading_a_tobe_sop_merges_its_two_sets(client: TestClient) -> None:
     document = _upload(client, bundle["id"], build_tobe_sop(), TOBE_SOP_FILE_NAME)
 
     [tree] = _tobe(client, bundle["id"])
-    assert (document["counts"], document["kind"]) == ({"nodes": 16}, "SOP")
+    assert (document["counts"], document["kind"]) == ({"nodes": 18}, "SOP")
     assert [node["path"] for node in tree["nodes"]] == SOP_PATHS
-    assert all(node["is_section"] and node["level"] in ("clause", "part") for node in tree["nodes"])
+    assert all(node["is_section"] and node["level"] in ("clause", "part") for node in tree["nodes"] if node["path"] in SOP_SECTION_PATHS)
+    assert [node["level"] for node in tree["nodes"] if node["path"] not in SOP_SECTION_PATHS] == ["line", "line"]  # 부록 안 번호 묶음(G3)
 
 
 def test_asis_and_refused_uploads_build_no_tree(client: TestClient) -> None:
@@ -167,7 +168,7 @@ def test_tree_warnings_join_the_document_warnings(client: TestClient) -> None:
 def test_deleting_the_document_removes_its_tree(client: TestClient) -> None:
     bundle = create_bundle(client)
     document = _upload(client, bundle["id"], build_tobe_wi())
-    assert (_count(TobeNode), _count(TobeLine) > 0) == (18, True)
+    assert (_count(TobeNode), _count(TobeLine) > 0) == (19, True)
 
     revision = get_bundle(client, bundle["id"])["revision"]
     deleted = client.delete(f"/api/documents/{document['id']}?revision={revision}", headers=OWNER)
