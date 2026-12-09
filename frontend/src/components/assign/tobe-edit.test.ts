@@ -1,4 +1,4 @@
-// 배정 화면의 To-be 구조 고침을 jsdom에 그려 가짜 API로 본다 - 메뉴 항목이 서버 값(can_demote · edge · 글 차례)으로 켜지고, 새 섹션 시작 → 나무 · "고침" 표시,
+// 배정 화면의 To-be 구조 고침을 jsdom에 그려 가짜 API로 본다 - 메뉴 항목이 서버 값(demote_into · edge · 글 차례)으로 켜지고, 새 섹션 시작 → 나무 · "고침" 표시,
 // 매핑이 옮겨지는 합치기의 확인 창 → confirm으로 다시, 문서 머리의 되돌리기(남의 고침이면 까닭), 서버가 번호를 받지 않으면 번호 창을 다시,
 // Ctrl+Z는 마지막 쓰기가 구조 고침이면 그 문서의 마지막 고침을 되돌린다(C1 - 매핑 · As-is 손질과 한 차례, 확인 창 · 남의 고침 · 머리 메뉴 되돌리기).
 // 글쇠: 마우스로 연 ⋯ · 누른 문서 머리에 포커스만 남으면 글쇠는 화면(Enter 보내기 · Space 시트)의 것이고, 나무에서 사라진 섹션은 고른 섹션에서 빠진다.
@@ -46,10 +46,10 @@ const BUNDLE: Bundle = {
 const asisLine: AsisLine = { id: 20, kind: "sentence", lang: "en", text: "SYNTHETIC weigh the sample.", number: null, icon_tokens: [], block_seq: 1, xml_path: "" };
 const ASIS: AsisDocument = { id: 1, doc_no: "SOP-QA-0115", version: "1.0", title: "Old weighing", last_edit_id: null, tables: [], groups: [{ id: 101, key: "7.1", heading_text: asisLine.text, n_content_lines: 1, lines: [asisLine] }] };
 const node = (id: number, label: string, extra: Partial<TobeNode> = {}): TobeNode => ({
-  id, parent_id: null, path: label, level: "clause", label, title: `SYNTHETIC clause ${label}`, title_fallback: false, is_section: true, n_lines: 3, head_text: "", can_demote: false, edited: null, ...extra,
+  id, parent_id: null, path: label, level: "clause", label, title: `SYNTHETIC clause ${label}`, title_fallback: false, is_section: true, n_lines: 3, head_text: "", demote_into: null, edited: null, ...extra,
 });
 const mark = (id: number, op: TobeEditMark["op"], actor = "qa.member"): TobeEditMark => ({ id, actor, at: "2026-12-06T10:30:00+09:00", op });
-const DOC: TobeDocument = { id: 50, doc_no: "SOP-QA-0101", version: "1.0", title: "Weighing", kind: "SOP", nodes: [node(2, "1"), node(3, "2", { can_demote: true }), node(4, "3", { can_demote: true })], last_edit: null };
+const DOC: TobeDocument = { id: 50, doc_no: "SOP-QA-0101", version: "1.0", title: "Weighing", kind: "SOP", nodes: [node(2, "1"), node(3, "2", { demote_into: { node_id: 2, kind: "previous" } }), node(4, "3", { demote_into: { node_id: 3, kind: "previous" } })], last_edit: null };
 const tline = (id: number, edge: TobeLine["edge"], canPromote = true): TobeLine => ({
   id, node_id: 3, lang: "en", kind: "sentence", text: `SYNTHETIC line ${id}`, icon_tokens: [], edge, can_promote: canPromote, promote_reason: canPromote ? null : "first_line",
 });
@@ -124,11 +124,11 @@ afterEach(async () => {
 });
 
 describe("To-be structure fix on the assign board", () => {
-  it("menu items turn on from the server's can_demote, edge and line order, with the reason on the dimmed ones", async () => {
+  it("menu items turn on from the server's demote_into, edge and line order, with the reason on the dimmed ones", async () => {
     await mount();
     await click("assign-node-2-menu");
     expect(isOff("assign-tobe-edit-demote")).toBe(true);
-    expect(find("assign-tobe-edit-demote")?.dataset.tip).toBe("There is no section of the same level right before this one.");
+    expect(find("assign-tobe-edit-demote")?.dataset.tip).toBe("There is no section to merge into — no same-level section right before it and no parent section.");
     expect(isOff("assign-tobe-edit-relabel")).toBe(false);
     await click("assign-tobe-edit-demote"); // 꺼진 항목은 아무것도 보내지 않는다
     expect(editApi.postTobeEdit).not.toHaveBeenCalled();
@@ -136,6 +136,7 @@ describe("To-be structure fix on the assign board", () => {
 
     await click("assign-node-3-menu");
     expect(isOff("assign-tobe-edit-demote")).toBe(false);
+    expect(find("assign-tobe-edit-demote")?.textContent).toBe("Merge into previous section");
     await press("Escape", "Escape");
 
     await openLineMenu(301);
@@ -153,12 +154,25 @@ describe("To-be structure fix on the assign board", () => {
     expect(editCalls()).toEqual([{ document_id: 50, op: "move_lines", line_ids: [303], direction: "next", revision: 5, base_edit_id: null }]);
   });
 
+  it("a first subsection's merge names its parent section from the server's demote_into and sends the same demote", async () => {
+    // 윗섹션 번호는 화면의 마디 지도에서 읽는다(새 판정 아님) - 합칠 곳 자체는 서버가 보낸 값 그대로
+    api.getBundleTobe.mockResolvedValue({ documents: [{ ...DOC, nodes: [DOC.nodes[0], DOC.nodes[1], node(4, "3", { demote_into: { node_id: 3, kind: "parent" } })] }] });
+    editApi.postTobeEdit.mockResolvedValue(applied(6, DOC));
+    await mount();
+    await click("assign-node-4-menu");
+    expect(isOff("assign-tobe-edit-demote")).toBe(false);
+    expect(find("assign-tobe-edit-demote")?.textContent).toBe("Merge into parent section 2");
+    await click("assign-tobe-edit-demote");
+    await flush();
+    expect(editCalls()).toEqual([{ document_id: 50, op: "demote", node_id: 4, revision: 5, base_edit_id: null }]);
+  });
+
   it("starting a new section sends the typed number, then the tree shows the new section with its edited mark and the lines are read again", async () => {
     await mount();
     const added: TobeDocument = {
       ...DOC,
       last_edit: mark(11, "promote"),
-      nodes: [DOC.nodes[0], node(3, "2", { can_demote: true, edited: mark(11, "promote") }), node(9, "2.9", { path: "edit:11", can_demote: true, edited: mark(11, "promote") }), DOC.nodes[2]],
+      nodes: [DOC.nodes[0], node(3, "2", { demote_into: { node_id: 2, kind: "previous" }, edited: mark(11, "promote") }), node(9, "2.9", { path: "edit:11", demote_into: { node_id: 3, kind: "previous" }, edited: mark(11, "promote") }), DOC.nodes[2]],
     };
     editApi.postTobeEdit.mockResolvedValue(applied(6, added));
     api.getBundleMappings.mockResolvedValue(mappings(6));
@@ -203,7 +217,7 @@ describe("To-be structure fix on the assign board", () => {
     await click("assign-node-3-menu");
     await click("assign-tobe-edit-demote");
     await flush();
-    expect(find("assign-tobe-confirm-text")?.textContent).toBe("2 group(s) sent to this section will move to the section 1 before it.");
+    expect(find("assign-tobe-confirm-text")?.textContent).toBe("2 group(s) sent to this section will move to section 1.");
     expect(api.getBundleMappings).toHaveBeenCalledTimes(1); // 쓰지 않았으니 다시 읽지 않는다
     await click("assign-tobe-confirm-confirm");
     await flush();
@@ -229,7 +243,7 @@ describe("To-be structure fix on the assign board", () => {
     await click("assign-tobe-doc-50-menu");
     await click("assign-tobe-edit-undo");
     await flush();
-    expect(find("assign-tobe-confirm-text")?.textContent).toBe("1 group(s) sent to this section will move to the section 2 before it.");
+    expect(find("assign-tobe-confirm-text")?.textContent).toBe("1 group(s) sent to this section will move to section 2.");
     await click("assign-tobe-confirm-confirm");
     await flush();
     expect(editApi.undoTobeEdit.mock.calls.map(([, body]) => body)).toEqual([
@@ -342,7 +356,7 @@ describe("Ctrl+Z on To-be structure fixes", () => {
     const asked: TobeEditResult = { applied: false, changed: false, revision: 6, document: null, moved_mappings: [{ source_kind: "group", source_id: 101, from_node_id: 4, to_node_id: 3, mode: "moved" }] };
     editApi.undoTobeEdit.mockResolvedValueOnce(asked).mockResolvedValueOnce(applied(7, DOC));
     await undo();
-    expect(find("assign-tobe-confirm-text")?.textContent).toBe("1 group(s) sent to this section will move to the section 2 before it.");
+    expect(find("assign-tobe-confirm-text")?.textContent).toBe("1 group(s) sent to this section will move to section 2.");
     await click("assign-tobe-confirm-confirm");
     await flush();
 
@@ -437,7 +451,7 @@ describe("keys and picks around the structure fix", () => {
     await flush();
 
     expect(api.saveMappings).toHaveBeenCalledTimes(1);
-    expect(listToasts().some((toast) => toast.text === "That section was merged into the section before it. The latest To-be tree is loaded.")).toBe(true);
+    expect(listToasts().some((toast) => toast.text === "That section was merged into another section. The latest To-be tree is loaded.")).toBe(true);
     expect(api.getBundleTobe).toHaveBeenCalledTimes(2); // 문구대로 최신 나무를 다시 읽었다
     expect(find("assign-node-4")).toBeNull();
     await click("assign-group-101");

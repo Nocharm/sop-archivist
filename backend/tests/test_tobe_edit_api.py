@@ -1,4 +1,4 @@
-"""To-be 구조 고침 API(2026-12-06 명세) — 경계 옮기기 · 새 섹션 시작 · 앞 섹션에 합치기 · 번호 제목 고치기와 되돌리기, 합칠 때 매핑
+"""To-be 구조 고침 API(2026-12-06 명세) — 경계 옮기기 · 새 섹션 시작 · 섹션 합치기(앞 섹션 · 윗섹션) · 번호 제목 고치기와 되돌리기, 합칠 때 매핑
 옮기기(confirm), 판 어긋남, 숨긴 마디로 저장 거절, Excel Step No., 추천 색인 다시 짓기, 줄 차례 불변식. 합성 To-be(scripts.synthetic_tobe)로."""
 
 from collections.abc import Iterator
@@ -13,7 +13,7 @@ from app.sop import ingest, recommend
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from app.sop.models import BundleEvent, TobeEdit, TobeLine, TobeNode
-from app.sop.tobe_structure import is_new_path_too_deep, map_promote_blocks
+from app.sop.tobe_structure import MergeTarget, is_new_path_too_deep, map_merge_targets, map_promote_blocks
 from app.sop.tobe_tree import parse_node_label, read_head_label
 from scripts.synthetic_tobe import TOBE_SOP_FILE_NAME, TOBE_WI_FILE_NAME, build_tobe_sop, build_tobe_wi
 from tests.access_helpers import add_grant, run_in_session
@@ -195,10 +195,18 @@ def test_the_tree_carries_can_demote_edges_and_no_edit_yet(desk: Desk) -> None:
     nodes = desk.nodes(desk.sop)
 
     assert desk.tree(desk.sop)["last_edit"] is None
-    # 같은 부모의 바로 앞 형제가 같은 수준 섹션일 때만 — 맨 앞 조항 · 첫 아랫조항 · 조항 뒤의 부록은 합칠 곳이 없다
-    assert {path: nodes[path]["can_demote"] for path in ("1", "2", "6.1", "6.2", "part:app1")} == {
-        "1": False, "2": True, "6.1": False, "6.2": True, "part:app1": False,
+    # 같은 부모의 바로 앞 형제가 같은 수준 섹션이면 그 섹션, 앞 형제가 없는 첫 아랫조항은 윗섹션 — 맨 앞 조항 · 조항 뒤의 부록은 합칠 곳이 없다
+    def into(path: str) -> tuple[str, str] | None:
+        found = nodes[path]["demote_into"]
+        assert nodes[path]["can_demote"] is (found is not None)
+        return (next(p for p, n in nodes.items() if n["id"] == found["node_id"]), found["kind"]) if found else None
+
+    assert {path: into(path) for path in ("1", "2", "6.1", "6.1.1", "6.2", "part:app1")} == {
+        "1": None, "2": ("1", "previous"), "6.1": ("6", "parent"), "6.1.1": ("6.1", "parent"), "6.2": ("6.1", "previous"),
+        "part:app1": None,
     }
+    # WI: 단계의 윗마디는 섹션이 아닌 Chapter라 첫 단계도 합칠 곳이 없다
+    assert desk.nodes(desk.wi)["ch1/1.1"]["demote_into"] is None
     assert all(node["edited"] is None for node in nodes.values())
     # 줄마다 경계: 언어 줄 차례에서 앞(뒤) 줄의 섹션이 다르면 — 문서 맨 앞 줄은 앞 섹션이 없고, 그 언어에서 섹션의 마지막 남은 줄은
     # 보내지 못한다(섹션이 비지 않게 — 언어마다 한 줄뿐인 조항 1 · 6.1은 경계가 없다)
@@ -247,6 +255,25 @@ class _Line:
     node_id: int
     lang: str
     order_index: int
+
+
+def test_merge_targets_take_the_previous_same_level_section_or_the_parent_section_for_a_first_child() -> None:
+    nodes = {
+        1: _Node(1, None, True, "clause", 0, "6"),
+        2: _Node(2, 1, True, "clause", 1, "6.1"),  # 첫 자식 + 윗마디가 섹션 → 윗섹션
+        4: _Node(4, 2, True, "clause", 2, "6.1.1"),  # 첫 자식 → 윗섹션 6.1
+        3: _Node(3, 1, True, "clause", 3, "6.2"),  # 앞 형제가 같은 수준 섹션 → 앞 섹션
+        5: _Node(5, None, False, "chapter", 4, "ch1"),
+        6: _Node(6, 5, True, "step", 5, "ch1/1.1"),  # 윗마디가 Chapter(섹션 아님) → 없음
+        10: _Node(10, None, True, "clause", 6, "7"),  # 앞 형제가 Chapter(섹션 아님) → 없음(건너뛰지 않는다)
+        11: _Node(11, 10, False, "line", 7, "7/A"),
+        12: _Node(12, 10, True, "clause", 8, "7.1"),  # 앞 형제가 섹션 아님 → 없음(윗섹션으로도 가지 않는다)
+        13: _Node(13, None, True, "part", 9, "part:app1"),  # 앞 형제가 다른 수준 → 없음
+    }
+
+    assert map_merge_targets(nodes) == {
+        2: MergeTarget(1, "parent"), 4: MergeTarget(2, "parent"), 3: MergeTarget(2, "previous"),
+    }
 
 
 def test_promote_blocks_read_too_deep_from_the_parent_path() -> None:
@@ -477,14 +504,43 @@ def test_demote_needs_a_same_level_section_right_before(desk: Desk) -> None:
     nodes = desk.nodes(desk.sop)
 
     no_sibling = desk.post_edit(desk.sop, op="demote", node_id=nodes["1"]["id"])
-    first_child = desk.post_edit(desk.sop, op="demote", node_id=nodes["6.1"]["id"])
+    first_child = desk.post_edit(desk.wi, op="demote", node_id=desk.nodes(desk.wi)["ch1/1.1"]["id"])  # 윗마디가 Chapter
     other_level = desk.post_edit(desk.sop, op="demote", node_id=nodes["part:app1"]["id"])
     unknown = desk.post_edit(desk.sop, op="demote", node_id=desk.nodes(desk.wi)["ch3"]["id"])  # 다른 문서의 마디
 
-    assert [(r.status_code, r.json()["detail"]["code"]) for r in (no_sibling, first_child, other_level)] == [
+    assert [(r.status_code, r.json()["detail"]["code"]) for r in (no_sibling, other_level)] == [
         (422, "tobe_no_previous_section"),
-    ] * 3
+    ] * 2
+    assert (first_child.status_code, first_child.json()["detail"]["code"]) == (422, "tobe_no_previous_section")
     assert (unknown.status_code, unknown.json()["detail"]["code"]) == (404, "tobe_node_not_found")
+
+
+def test_a_first_subsection_merges_into_its_parent_and_undo_brings_it_back(desk: Desk) -> None:
+    orders = _line_orders(desk.sop)
+    before = _snapshot(desk.sop)
+    nodes = desk.nodes(desk.sop)
+    six, first, child = nodes["6"]["id"], nodes["6.1"]["id"], nodes["6.1.1"]["id"]
+    own_lines = [line["id"] for line in desk.lines(first)]
+    assert desk.save("7.4.1", first).status_code == 200
+
+    asked = desk.edit(desk.sop, op="demote", node_id=first)
+
+    assert asked["applied"] is False and [(item["to_node_id"], item["mode"]) for item in asked["moved_mappings"]] == [(six, "moved")]
+
+    out = desk.edit(desk.sop, op="demote", node_id=first, confirm=True)
+
+    after = {node["path"]: node for node in out["document"]["nodes"]}
+    assert "6.1" not in after and after["6"]["edited"]["op"] == "demote"
+    assert after["6.1.1"]["parent_id"] == six  # 직계 자식은 윗섹션으로
+    assert set(own_lines) <= {line["id"] for line in desk.lines(six)}  # 줄도 윗섹션 글 끝에(줄 차례는 그대로)
+    assert desk.targets("7.4.1") == [six] and _line_orders(desk.sop) == orders
+    [payload] = _edit_payloads(desk.sop)
+    assert (payload["node_id"], payload["into_node_id"]) == (first, six)  # 앞 섹션 합치기와 같은 기록 꼴(다시 읽기 DemoteRestore)
+    assert child in {node["id"] for node in out["document"]["nodes"]}
+
+    desk.undo(desk.sop)
+
+    assert _snapshot(desk.sop) == before and desk.targets("7.4.1") == [first]
 
 
 def test_undo_stops_when_moved_mappings_changed(desk: Desk) -> None:

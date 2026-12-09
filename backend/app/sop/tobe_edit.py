@@ -1,10 +1,10 @@
-"""To-be 구조 고침(2026-12-06 명세 §4) — 경계 옮기기(move_lines) · 새 섹션 시작(promote) · 앞 섹션에 합치기(demote) · 번호 제목
+"""To-be 구조 고침(2026-12-06 명세 §4) — 경계 옮기기(move_lines) · 새 섹션 시작(promote) · 섹션 합치기(demote — 앞 섹션 또는 윗섹션) · 번호 제목
 고치기(relabel)와 그 되돌리기. 커밋(확인이 필요해 쓰지 않았으면 롤백)은 라우터가 한다.
 
 - 불변식: 문서 안 줄 차례(tobe_lines.order_index)는 바뀌지 않는다 — 고침은 줄의 마디(node_id), 마디의 부모 · 나무 차례 · 라벨 · 제목 ·
-  숨김만 바꾼다. 그래서 경계 옮기기는 경계에 닿은 연속 줄만, 새 섹션은 그 줄부터 섹션 끝까지, 합치기는 바로 앞 형제 섹션으로만 간다.
-- 판정은 여기에 없다: 경계 · 합칠 앞 섹션은 `tobe_structure`, 줄의 섹션은 `tobe_tree.find_section_node`, 번호 꼴은
-  `tobe_tree.parse_node_label` · `read_head_label`. `/tobe` 읽기(can_demote · edge)도 같은 함수를 쓴다(G15).
+  숨김만 바꾼다. 그래서 경계 옮기기는 경계에 닿은 연속 줄만, 새 섹션은 그 줄부터 섹션 끝까지, 합치기는 바로 앞 형제 섹션, 앞 형제가 없는 첫 자식이면 윗섹션으로만 간다.
+- 판정은 여기에 없다: 경계 · 합칠 곳은 `tobe_structure`, 줄의 섹션은 `tobe_tree.find_section_node`, 번호 꼴은
+  `tobe_tree.parse_node_label` · `read_head_label`. `/tobe` 읽기(demote_into · edge)도 같은 함수를 쓴다(G15).
 - 쓰기는 묶음 쓰기의 꼴(K1): 묶음 잠금 → 문서의 마지막 고침 id 대조(409 revision_conflict, entity tobe_document) → revision 대조 →
   바꾸기 → revision + 1 → `bundle_events` 한 줄(tobe.edit · tobe.undo) + `tobe_edits` 한 줄. 되돌리기는 문서마다 마지막 줄부터,
   내 고침만이다(As-is 손질과 같다).
@@ -46,8 +46,8 @@ from app.sop.tobe_structure import (
     is_new_path_too_deep,
     leaves_section_empty,
     list_lang_runs,
+    map_merge_targets,
     map_node_sections,
-    map_previous_sections,
     map_promote_blocks,
 )
 from app.sop.tobe_tree import (
@@ -81,7 +81,7 @@ class _StrictModel(BaseModel):
 
 class TobeEditIn(_StrictModel):
     """구조 고침 하나. move_lines는 line_ids(경계에 닿은 연속 줄 — 언어마다) + direction, promote는 line_ids(새 섹션 머리가 될 줄 —
-    언어마다 하나, 첫 줄의 언어가 아랫마디를 가른다) + label(없으면 첫 줄 머리 번호를 읽는다), demote는 node_id(합쳐질 섹션),
+    언어마다 하나, 첫 줄의 언어가 아랫마디를 가른다) + label(없으면 첫 줄 머리 번호를 읽는다), demote는 node_id(합쳐질 섹션 — 합칠 곳은 서버가 정한다),
     relabel은 node_id + label · title_ko · title_en 가운데 하나 이상."""
 
     revision: Revision
@@ -397,13 +397,15 @@ async def _move_node_mappings(state: _State, from_id: int, to_id: int) -> list[d
 
 
 async def _apply_demote(state: _State, body: TobeEditIn) -> None:
-    """잘못 잡힌 섹션을 줄로 내려 바로 앞 형제 섹션에 합친다 — 줄과 아랫마디는 앞 섹션으로, 마디는 지우지 않고 숨긴다(retired_edit_id),
-    매핑은 앞 섹션으로 옮긴다(Q1). 합칠 앞 섹션이 없으면 422 tobe_no_previous_section."""
+    """잘못 잡힌 섹션을 줄로 내려 합칠 곳(tobe_structure.map_merge_targets — 바로 앞 형제 섹션, 첫 자식이면 윗섹션)에 합친다 — 줄과
+    아랫마디는 그 섹션으로, 마디는 지우지 않고 숨긴다(retired_edit_id), 매핑은 그 섹션으로 옮긴다(Q1). 기록 꼴은 두 경우가 같다(되돌리기 ·
+    다시 읽기의 DemoteRestore가 into_node_id · moved_mappings만 읽는다). 합칠 곳이 없으면 422 tobe_no_previous_section."""
     live = state.live_nodes()
     node = _pick_live_node(state, body.node_id)
-    into_id = map_previous_sections(live).get(node.id)
-    if into_id is None:
+    target = map_merge_targets(live).get(node.id)
+    if target is None:
         raise_rule(422, "tobe_no_previous_section", node_id=node.id)
+    into_id = target.into_id
     lines = [line for line in state.lines.values() if line.node_id == node.id]
     children = [child for child in state.nodes.values() if child.parent_id == node.id]
     state.payload.update({

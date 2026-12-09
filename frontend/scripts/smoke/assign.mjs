@@ -2495,7 +2495,7 @@ export async function run() {
       await page.locator('[data-testid="assign-tobe-edit-demote"]').click();
       await wait(page, "assign-tobe-confirm");
       const asked = await getText(page, "assign-tobe-confirm-text");
-      check("the confirm says one group moves to the Scope section", asked.includes("1 group(s)") && asked.includes(`section ${scope.label} `), asked);
+      check("the confirm says one group moves to the Scope section", asked.includes("1 group(s)") && asked.includes(`section ${scope.label}.`), asked); // 문구가 합칠 곳을 가리지 않게 바뀌었다(C3 - 윗섹션도) - 라벨 뒤 마침표로 2.9와 가른다
       await page.locator('[data-testid="assign-tobe-confirm-confirm"]').click();
       await page.locator(`[data-testid="assign-node-${newId}"]`).waitFor({ state: "detached", timeout: T });
       const mergedText = await readUntil(() => nodeChipText(page, groups["7.1"].id), (text) => endsAt(text, scope.label));

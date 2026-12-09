@@ -98,7 +98,7 @@ export function TobeLabelDialog({ mode, initialLabel, initialTitle, langName, li
 interface TobeMoveConfirmProps {
   /** 옮겨지는 As-is 대상 수(서버 moved_mappings) */
   count: number;
-  /** 받는 섹션의 이름(합치기는 앞 섹션, 새 섹션 되돌리기는 원래 섹션) */
+  /** 받는 섹션의 이름(합치기는 앞 섹션 · 윗섹션, 새 섹션 되돌리기는 원래 섹션) */
   targetLabel: string;
   onConfirm: () => void;
   onClose: () => void;

@@ -104,6 +104,12 @@ export interface TobeEditMark {
   op: "move_lines" | "promote" | "demote" | "relabel";
 }
 
+/** 섹션을 합칠 곳(서버 tobe_structure.map_merge_targets) - kind로 메뉴 글을 고른다 */
+export interface TobeDemoteInto {
+  node_id: number;
+  kind: "previous" | "parent";
+}
+
 export interface TobeNode {
   id: number;
   parent_id: number | null;
@@ -115,8 +121,8 @@ export interface TobeNode {
   is_section: boolean;
   n_lines: number;
   head_text: string;
-  /** 앞 섹션에 합칠 수 있다 - 서버 판정(tobe_structure.map_previous_sections) */
-  can_demote?: boolean;
+  /** 섹션을 합칠 곳 - 바로 앞 같은 수준 섹션(previous) · 첫 자식이 합치는 윗섹션(parent), 없으면 null. 서버 판정(tobe_structure.map_merge_targets) */
+  demote_into?: TobeDemoteInto | null;
   /** 이 마디를 건드린 마지막 구조 고침 */
   edited?: TobeEditMark | null;
 }

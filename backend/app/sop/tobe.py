@@ -38,7 +38,7 @@ from app.sop.tobe_places import (
     read_block_numbers,
     read_place_titles,
 )
-from app.sop.tobe_structure import PromoteBlock, find_line_edges, map_previous_sections, map_promote_blocks
+from app.sop.tobe_structure import MergeKind, MergeTarget, PromoteBlock, find_line_edges, map_merge_targets, map_promote_blocks
 from app.sop.tobe_tree import (
     KIND_FIGURE,
     KIND_HEADING,
@@ -70,6 +70,13 @@ class TobeEditMark(BaseModel):
     op: str
 
 
+class TobeDemoteInto(BaseModel):
+    """섹션을 합칠 곳(tobe_structure.map_merge_targets) — previous = 바로 앞 같은 수준 섹션, parent = 첫 자식이 합치는 윗섹션."""
+
+    node_id: int
+    kind: MergeKind
+
+
 class TobeNodeOut(BaseModel):
     """나무의 마디 하나(N4-R8) — nodes는 나무 차례라 윗마디가 먼저 온다. 앞 섹션에 합쳐 숨긴 마디는 싣지 않는다."""
 
@@ -83,7 +90,8 @@ class TobeNodeOut(BaseModel):
     is_section: bool
     n_lines: int  # 그 마디의 글(아래 마디까지, 다른 섹션은 빼고)의 줄 수 — 보이는 언어 기준
     head_text: str  # 그 글의 첫 줄(HEAD_TEXT_CHARS에서 줄임)
-    can_demote: bool = False  # 앞 섹션에 합칠 수 있다(tobe_structure.map_previous_sections — 같은 부모의 바로 앞 형제가 같은 수준 섹션)
+    can_demote: bool = False  # 합칠 곳이 있다 — demote_into != null과 늘 같다(옛 화면 호환)
+    demote_into: TobeDemoteInto | None = None  # 합칠 곳(tobe_structure.map_merge_targets) — 화면은 kind로 메뉴 글을 고른다
     edited: TobeEditMark | None = None  # 이 마디를 건드린 마지막 구조 고침(없으면 null) — 화면의 "고침" 표시
 
 
@@ -327,11 +335,11 @@ async def list_bundle_tobe(session: AsyncSession, bundle: Bundle, document_ids: 
                 for lang in OUTPUT_LANGS:
                     below = stats[node.id][lang]
                     stats[node.parent_id][lang].add(below.count, below.first_order, below.first_text)
-        demotable = map_previous_sections({node.id: node for node in doc_nodes})
+        merge_targets = map_merge_targets({node.id: node for node in doc_nodes})
         out.append(TobeDocumentOut(
             id=document.id, doc_no=document.doc_no, version=document.version, title=document.title, kind=document.kind,
             nodes=[
-                _build_node_out(node, stats[node.id], output_lang, can_demote=node.id in demotable, edited=marks.get(node.id))
+                _build_node_out(node, stats[node.id], output_lang, merge=merge_targets.get(node.id), edited=marks.get(node.id))
                 for node in doc_nodes
             ],
             last_edit=last_marks.get(document.id),
@@ -361,7 +369,7 @@ async def _load_edit_marks(
 
 
 def _build_node_out(
-    node: TobeNode, stats: dict[str, _Stat], output_lang: str, *, can_demote: bool, edited: TobeEditMark | None
+    node: TobeNode, stats: dict[str, _Stat], output_lang: str, *, merge: MergeTarget | None, edited: TobeEditMark | None
 ) -> TobeNodeOut:
     titles = {"ko": node.title_ko, "en": node.title_en}
     other = _OTHER_LANG[output_lang]
@@ -371,8 +379,8 @@ def _build_node_out(
     return TobeNodeOut(
         id=node.id, parent_id=node.parent_id, path=node.path, level=node.level, label=label,
         title=title, title_fallback=bool(title) and not titles[output_lang] and bool(titles[other]),
-        is_section=node.is_section, n_lines=shown.count, head_text=_cut_head(shown.first_text), can_demote=can_demote,
-        edited=edited,
+        is_section=node.is_section, n_lines=shown.count, head_text=_cut_head(shown.first_text), can_demote=merge is not None,
+        demote_into=TobeDemoteInto(node_id=merge.into_id, kind=merge.kind) if merge is not None else None, edited=edited,
     )
 
 

@@ -1,7 +1,7 @@
-// To-be 구조 고침의 화면 규칙 - 메뉴 항목이 켜지는지(서버가 보낸 can_demote · edge · can_promote만 읽는다 - tobe_structure의 사본을 두지 않는다, G15),
+// To-be 구조 고침의 화면 규칙 - 메뉴 항목이 켜지는지(서버가 보낸 demote_into · edge · can_promote만 읽는다 - tobe_structure의 사본을 두지 않는다, G15),
 // 고침 입력 만들기, 확인 창의 수 · 받는 섹션, "고침" 표시의 글. 판정은 서버가 다시 한다 - 여기서 켠 항목도 서버가 거절할 수 있고(그 까닭은 rule.* 문구).
 
-import type { TobeDocument, TobeEditMark, TobeLine, TobeNode } from "./api-assign";
+import type { TobeDemoteInto, TobeDocument, TobeEditMark, TobeLine, TobeNode } from "./api-assign";
 import type { TobeEditInput, TobeMovedMapping } from "./api-tobe-edit";
 
 /** 메뉴를 연 대상 - 섹션 줄 · 펼친 섹션의 글 줄 · 문서 머리 */
@@ -19,9 +19,20 @@ export interface TobeMenuItem {
 const ON: TobeMenuItem = { enabled: true, reason: null };
 const off = (reason: string): TobeMenuItem => ({ enabled: false, reason });
 
-/** 섹션 줄의 ⋯ - 번호 · 제목은 늘, 합치기는 서버가 앞 섹션이 있다고 보낸 섹션만 */
-export function readNodeMenu(node: TobeNode): { relabel: TobeMenuItem; demote: TobeMenuItem } {
-  return { relabel: ON, demote: node.can_demote === true ? ON : off("assign.tobeEdit.demoteOff") };
+/** 합치기 항목 - 켜짐과 함께 합칠 곳(서버 demote_into, 꺼졌으면 null) */
+export interface TobeDemoteItem extends TobeMenuItem {
+  into: TobeDemoteInto | null;
+}
+
+/** 섹션 줄의 ⋯ - 번호 · 제목은 늘, 합치기는 서버가 합칠 곳(앞 섹션 · 윗섹션)을 보낸 섹션만 */
+export function readNodeMenu(node: TobeNode): { relabel: TobeMenuItem; demote: TobeDemoteItem } {
+  const into = node.demote_into ?? null;
+  return { relabel: ON, demote: into === null ? { ...off("assign.tobeEdit.demoteOff"), into } : { ...ON, into } };
+}
+
+/** 합치기 항목의 글(i18n 열쇠) - 윗섹션이면 그 섹션의 번호(intoId - 화면이 마디 지도에서 읽는다)를 함께 */
+export function readDemoteText(item: TobeDemoteItem): { key: string; intoId: number | null } {
+  return item.into?.kind === "parent" ? { key: "assign.tobeEdit.demoteParent", intoId: item.into.node_id } : { key: "assign.tobeEdit.demote", intoId: null };
 }
 
 /** 글 줄의 ⋯ - 새 섹션은 서버가 can_promote로 보낸 줄만(꺼진 까닭은 거절 코드의 세부 문구 rule.tobe_promote_not_allowed.<까닭> - 보내면 받을 문구와 같다),
@@ -81,7 +92,7 @@ export function countMovedSources(moved: readonly TobeMovedMapping[]): number {
   return new Set(moved.map((item) => `${item.source_kind}:${item.source_id}`)).size;
 }
 
-/** 매핑을 받는 섹션 - 합치기는 앞 섹션, 새 섹션 되돌리기는 원래 섹션(한 고침의 받는 곳은 하나다) */
+/** 매핑을 받는 섹션 - 합치기는 합칠 곳(앞 섹션 · 윗섹션), 새 섹션 되돌리기는 원래 섹션(한 고침의 받는 곳은 하나다) */
 export function readMoveTarget(moved: readonly TobeMovedMapping[]): number | null {
   return moved.length === 0 ? null : moved[0].to_node_id;
 }

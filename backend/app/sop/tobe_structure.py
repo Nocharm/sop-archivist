@@ -1,5 +1,5 @@
 """To-be 구조 고침의 판정(2026-12-06 명세) — 줄이 섹션 경계에 닿았나(`find_line_edges`), 보내면 섹션이 비나(`leaves_section_empty`),
-합칠 앞 섹션(`find_previous_section`), 줄을 새 섹션 머리로 올리지 못하는 까닭(`map_promote_blocks` · `is_new_path_too_deep`).
+합칠 곳(`map_merge_targets` — 앞 섹션 또는 윗섹션), 줄을 새 섹션 머리로 올리지 못하는 까닭(`map_promote_blocks` · `is_new_path_too_deep`).
 순수 계산이다(DB 없음). `/tobe` 읽기(can_demote · edge · can_promote)와 고침 검사(tobe_edit)가 이 함수들을 같이 쓴다 — 화면은 사본을 두지 않는다(G15).
 
 받는 마디는 보이는 마디만이다(숨긴 마디는 tobe_live가 거른다). 줄의 섹션은 `tobe_tree.find_section_node` 하나로 정한다. 경계는 언어마다
@@ -8,7 +8,7 @@
 
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from typing import Literal, Protocol, TypeVar
+from typing import Literal, NamedTuple, Protocol, TypeVar
 
 from app.sop.tobe_tree import find_section_node
 
@@ -20,6 +20,9 @@ PromoteBlock = Literal["section", "nested", "first_line", "too_deep"]
 PATH_MAX = 200  # tobe_nodes.path 길이
 NEW_PATH_SEGMENT = "edit:"  # 새 섹션의 경로 꼬리(`<부모 경로>/edit:<고침 id>`) — 읽은 경로와 겹치지 않는다(화면 · Excel은 경로를 보이지 않는다)
 MAX_EDIT_ID = 2_147_483_647  # 경로 길이를 셀 때 고침 id의 가장 긴 값(int4 최댓값)
+# 합칠 곳의 종류 — previous = 같은 부모의 바로 앞 같은 수준 섹션, parent = 첫 자식이 합치는 윗섹션(/tobe demote_into.kind와 같은 낱말)
+MergeKind = Literal["previous", "parent"]
+MERGE_PREVIOUS, MERGE_PARENT = "previous", "parent"
 
 
 class StructNode(Protocol):
@@ -116,27 +119,35 @@ def find_line_edges(nodes: Mapping[int, NodeT], lines: Iterable[LineT]) -> dict[
     return edges
 
 
-def map_previous_sections(nodes: Mapping[int, NodeT]) -> dict[int, int]:
-    """섹션 마디 → 앞 섹션에 합칠 곳(같은 부모의 바로 앞 형제가 같은 수준의 섹션일 때만). 합칠 곳이 없는 마디는 빠진다.
+class MergeTarget(NamedTuple):
+    """섹션을 합칠 곳 — into_id 마디와 그 종류(previous · parent)."""
 
-    바로 앞 형제가 섹션이 아니거나(단계가 있는 Chapter) 수준이 다르면(부분 ↔ 조항) 합치지 않는다 — 건너뛰어 더 앞으로 가지 않는다.
+    into_id: int
+    kind: MergeKind
+
+
+def map_merge_targets(nodes: Mapping[int, NodeT]) -> dict[int, MergeTarget]:
+    """섹션 마디 → 합칠 곳(demote). 합칠 곳이 없는 마디는 빠진다. `/tobe`의 demote_into와 demote 검사가 이 함수 하나를 쓴다.
+
+    - 같은 부모의 바로 앞 형제가 같은 수준의 섹션이면 그 섹션(previous).
+    - 앞 형제가 아예 없고(첫 자식) 윗마디가 섹션이면 윗섹션(parent) — 윗섹션의 제 줄은 첫 자식보다 문서에서 앞이라 줄 차례가 그대로다.
+    - 앞 형제가 있는데 섹션이 아니거나(단계가 있는 Chapter) 수준이 다르면(부분 ↔ 조항) 합치지 않는다 — 건너뛰어 더 앞으로도,
+      윗섹션으로도 가지 않는다. 윗마디가 섹션이 아니면(단계의 윗마디 Chapter) 첫 자식도 합칠 곳이 없다.
     """
     siblings: dict[int | None, list[NodeT]] = {}
     for node in nodes.values():
         siblings.setdefault(node.parent_id, []).append(node)
-    found: dict[int, int] = {}
-    for group in siblings.values():
+    found: dict[int, MergeTarget] = {}
+    for parent_id, group in siblings.items():
         group.sort(key=lambda node: (node.order_index, node.id))
+        first = group[0]
+        parent = nodes.get(parent_id) if parent_id is not None else None
+        if first.is_section and parent is not None and parent.is_section:
+            found[first.id] = MergeTarget(parent.id, MERGE_PARENT)
         for previous, node in zip(group, group[1:], strict=False):
             if node.is_section and previous.is_section and previous.level == node.level:
-                found[node.id] = previous.id
+                found[node.id] = MergeTarget(previous.id, MERGE_PREVIOUS)
     return found
-
-
-def find_previous_section(node: NodeT, nodes: Mapping[int, NodeT]) -> NodeT | None:
-    """그 마디를 합칠 앞 섹션(map_previous_sections와 같은 규칙) — 없으면 None."""
-    previous = map_previous_sections(nodes).get(node.id)
-    return nodes[previous] if previous is not None else None
 
 
 def is_new_path_too_deep(parent_path: str | None) -> bool:

@@ -1,5 +1,5 @@
 // To-be 구조 고침의 API - 고침 하나 보내기 · 되돌리기(docs/architecture/api-contract.md 4.1절, 제품 명세 §2.3 To-be 구조 바로잡기).
-// 경계인가(edge) · 합칠 앞 섹션이 있나(can_demote) · 옮겨질 매핑은 서버가 정해 보낸다 - 화면은 그 값을 그리고 다시 셈하지 않는다.
+// 경계인가(edge) · 합칠 곳이 있나(demote_into) · 옮겨질 매핑은 서버가 정해 보낸다 - 화면은 그 값을 그리고 다시 셈하지 않는다.
 
 import { apiFetch } from "./api";
 import type { TobeDocument } from "./api-assign";

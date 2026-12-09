@@ -1,4 +1,4 @@
-// To-be 구조 고침의 메뉴 모델 - 항목이 켜지는지는 서버가 보낸 can_demote · edge · can_promote만 읽는다(사본 없음), 고침 입력 · 확인 창의 수.
+// To-be 구조 고침의 메뉴 모델 - 항목이 켜지는지는 서버가 보낸 demote_into · edge · can_promote만 읽는다(사본 없음), 고침 입력 · 확인 창의 수.
 import { describe, expect, it } from "vitest";
 
 import type { TobeDocument, TobeLine, TobeNode } from "./api-assign";
@@ -12,6 +12,7 @@ import {
   readInitialTitle,
   readLineMenu,
   readMoveTarget,
+  readDemoteText,
   readNodeMenu,
   readUndoItem,
   replaceTobeDocument,
@@ -25,9 +26,14 @@ const doc = (extra: Partial<TobeDocument> = {}): TobeDocument => ({ id: 50, doc_
 const moved = (source_id: number, mode: TobeMovedMapping["mode"] = "moved", source_kind: TobeMovedMapping["source_kind"] = "group"): TobeMovedMapping => ({ source_kind, source_id, from_node_id: 3, to_node_id: 2, mode });
 
 describe("menu states come from the server's values", () => {
-  it("merging is on only where the server sent can_demote", () => {
-    expect(readNodeMenu(node({ can_demote: true })).demote).toEqual({ enabled: true, reason: null });
-    expect(readNodeMenu(node({ can_demote: false })).demote).toEqual({ enabled: false, reason: "assign.tobeEdit.demoteOff" });
+  it("merging is on only where the server sent where to merge, and names a parent section", () => {
+    const previous = { node_id: 2, kind: "previous" } as const;
+    const parent = { node_id: 1, kind: "parent" } as const;
+    expect(readNodeMenu(node({ demote_into: previous })).demote).toEqual({ enabled: true, reason: null, into: previous });
+    expect(readNodeMenu(node({ demote_into: null })).demote).toEqual({ enabled: false, reason: "assign.tobeEdit.demoteOff", into: null });
+    expect(readDemoteText(readNodeMenu(node({ demote_into: previous })).demote)).toEqual({ key: "assign.tobeEdit.demote", intoId: null });
+    expect(readDemoteText(readNodeMenu(node({ demote_into: parent })).demote)).toEqual({ key: "assign.tobeEdit.demoteParent", intoId: 1 });
+    expect(readDemoteText(readNodeMenu(node()).demote).key).toBe("assign.tobeEdit.demote");
     expect(readNodeMenu(node()).demote.enabled).toBe(false); // 값이 없으면(옛 서버) 끈다
     expect(readNodeMenu(node()).relabel.enabled).toBe(true);
   });

@@ -251,6 +251,18 @@ def test_rereading_hands_a_demoted_sections_mapping_back_to_it(desk: Desk) -> No
     assert back["after"]["moved_in"] == 1 and back["after"]["mappings"] == 1
 
 
+def test_rereading_hands_a_section_merged_into_its_parent_its_mapping_back(desk: Desk) -> None:
+    nodes = desk.nodes(desk.sop)
+    six, first = nodes["6"]["id"], nodes["6.1"]["id"]
+    assert desk.save("7.4.2", first).status_code == 200
+    desk.edit(desk.sop, op="demote", node_id=first, confirm=True)  # 첫 아랫조항 → 윗섹션 6
+    assert desk.targets("7.4.2") == [six]
+
+    _ok(desk, desk.sop, apply=True)
+
+    assert desk.targets("7.4.2") == [first] and "6.1" in desk.nodes(desk.sop)
+
+
 def test_the_recommend_hash_changes_after_a_reread(desk: Desk) -> None:
     async def _hash(session: AsyncSession) -> str:
         return (await recommend._read_tobe_hash(session, desk.bundle_id))[0]

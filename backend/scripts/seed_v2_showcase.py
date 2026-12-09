@@ -33,7 +33,7 @@ from app.sop.mappings import MappingSaveIn, load_bundle_mappings, save_mappings
 from app.sop.models import AsisGroup, AsisLine, Bundle, Document, Mapping, TobeLine, TobeNode
 from app.sop.tobe_live import select_live_nodes
 from app.sop.tobe_tree import LEVEL_PART
-from app.sop.tobe_structure import EDGE_FIRST, find_line_edges, map_node_sections, map_previous_sections, map_promote_blocks
+from app.sop.tobe_structure import EDGE_FIRST, find_line_edges, map_merge_targets, map_node_sections, map_promote_blocks
 from scripts.seed_v2_demo import SEED_EDITOR, SEED_OWNER, SEED_PERMISSION, DemoBundle, seed_demo_documents, seed_templates
 from scripts.showcase_docs import (
     ASIS_BALANCE_FILE,
@@ -300,7 +300,8 @@ async def _read_fix_spots(session: AsyncSession, bundle_id: int, report: Showcas
         is_allowed=len(title_lines) == 2 and not any(line_id in blocks for line_id in title_lines),
     ))
     false_clause = by_path.get("0.5")  # 합치기를 이미 했으면 숨긴 마디라 없다
-    into = map_previous_sections(nodes).get(false_clause.id) if false_clause is not None else None
+    target = map_merge_targets(nodes).get(false_clause.id) if false_clause is not None else None
+    into = target.into_id if target is not None else None
     report.fixes.append(FixSpot(
         "demote", false_clause.id if false_clause is not None else 0, "0.5", into_id=into,
         into_path=nodes[into].path if into is not None else "", is_allowed=into is not None and into == by_path["5"].id,
