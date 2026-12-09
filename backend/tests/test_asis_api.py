@@ -143,9 +143,10 @@ def test_ac2_ko_bundle_shows_korean_and_neutral_and_english_only_documents_fall_
 
     mixed_lines = [line for lines in _groups(asis, mixed["id"]).values() for line in lines]
     assert {line["lang"] for line in mixed_lines} == {"ko", "neutral"}
-    assert not any(line.get("lang_fallback") for line in mixed_lines)
     english_lines = [line for lines in _groups(asis, english["id"]).values() for line in lines]
-    assert {(line["lang"], line.get("lang_fallback")) for line in english_lines} == {("en", True)}
+    # 출력 언어 줄이 없는 문서는 다른 언어 줄이 보통 줄로 보인다 — 줄에 대신 보임 표시는 없다(1차 D6 · LG)
+    assert {line["lang"] for line in english_lines} == {"en"}
+    assert not any("lang_fallback" in line for line in mixed_lines + english_lines)
     # 같은 조건이 문서 경고(N2-R8)를 낸다
     assert [warning["kind"] for warning in english["warnings"]] == ["no_output_language_lines"]
     assert mixed["warnings"] == []
@@ -209,7 +210,7 @@ def test_ac6_separate_halves_make_five_groups_and_show_by_language(client: TestC
 
     assert list(ko_groups) == list(en_groups) == [FRONT_KEY, "7.1", "7.2", "7.3", "7.4"]
     assert {line["lang"] for key in ("7.1", "7.2", "7.3") for line in ko_groups[key]} == {"ko"}
-    assert {(line["lang"], line.get("lang_fallback")) for line in ko_groups["7.4"]} == {("en", True)}
+    assert {line["lang"] for line in ko_groups["7.4"]} == {"en"}  # 한글 줄이 없는 묶음은 영어 줄이 보통 줄로
     assert {line["lang"] for lines in list(en_groups.values())[1:] for line in lines} == {"en"}
 
 
@@ -280,7 +281,6 @@ def test_a_mixed_short_table_shows_its_rows_in_either_bundle(client: TestClient,
 
     expected = {"ko": ["항목 | 값", "무게 | 25 %"], "en": ["Item", "Weight | 25 %"]}[output_lang]
     assert [line["text"] for line in lines if line["kind"] == "cell"] == expected
-    assert not any(line.get("lang_fallback") for line in lines)
 
 
 def test_a_korean_body_with_an_english_footer_is_warned_in_an_english_bundle(client: TestClient) -> None:

@@ -672,7 +672,7 @@ function AssignDesk({ bundleId, data, reload, applyWrite, readRevision, asisEdit
     if (canWrite) queue.enqueue(command);
   }
 
-  const edit = useAsisEdit({ bundleId, pick, nodeIndex, isBusy: unsettled.length > 0, enqueue, readRevision, reload });
+  const edit = useAsisEdit({ bundleId, outputLang: bundle?.output_lang === "ko" ? "ko" : "en", pick, nodeIndex, isBusy: unsettled.length > 0, enqueue, readRevision, reload });
   const handleBreak = useLatestCallback(edit.openBreak);
   const tobeEdit = useTobeEdit({ nodeIndex, lang: bundle?.output_lang === "ko" ? "ko" : "en", enqueue });
 

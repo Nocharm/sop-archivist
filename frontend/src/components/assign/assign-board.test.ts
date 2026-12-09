@@ -225,7 +225,7 @@ beforeEach(() => {
   api.listBundleJustifications.mockResolvedValue({ items: [], revision: 5 });
   api.getRecommendations.mockResolvedValue(suggest([])); // 기본은 추천 없음 - 나무에서 고르는 길
   // 섹션을 고르면 그 글이 저절로 열린다(P3) - 기본은 빈 글
-  api.getTobeNodeLines.mockResolvedValue({ node_id: 0, lines: [], lang_fallback: false });
+  api.getTobeNodeLines.mockResolvedValue({ node_id: 0, lines: [] });
   // To-be 원본의 자리 · 자동 번호(서버가 읽을 때 셈한 값) - 2.1은 머리 칸 · 글 칸, Chapter 3은 글 칸 하나, 2.1 머리 칸에 자동 번호
   api.getTobePlaces.mockResolvedValue({
     document_id: 50,

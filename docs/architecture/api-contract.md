@@ -265,7 +265,6 @@ interface AsisLine {
   icon_tokens: IconToken[];   // 글 속 아이콘 — at은 text 안 자리(§3.1). 아이콘(두 변 1cm 미만) 그림은 줄이 아니라 토큰이다
   block_seq: number;          // 첫 블록 — 원본 보기(N9-R14)가 그 문단으로 간다
   xml_path: string;           // 첫 블록의 문서 안 자리
-  lang_fallback?: true;       // 묶음에 출력 언어 줄이 없어 다른 언어로 대신 보인 줄
   is_content?: false;         // 내용 줄이 아닌 줄(그림 · 캡션 · 글 없는 줄)에만 — 화면이 흐리게 보이고, 묶음 상태 · 진행 수 · 줄 단위 배정에서 빠진다
   hidden?: true;              // with_hidden일 때 기본 보기에서 빠지는 줄(다른 언어 · 잡음)
   noise_kind?: "toc" | "front" | "history" | null;   // ungrouped_lines의 줄만
@@ -279,7 +278,7 @@ interface AsisLine {
 }
 ```
 
-- **보이는 줄**(`asis_groups.pick_visible_lines`): 묶음 출력 언어 줄과 `neutral` 줄. 묶음 안에 출력 언어 줄이 없고 다른 언어 줄만 있으면 그 묶음만 다른 언어로 보이고 줄에 `lang_fallback`이 붙는다(문서에 출력 언어 줄이 하나도 없으면 모든 묶음이 그렇다 — 문서 경고 `no_output_language_lines`와 같은 조건). 잡음 줄과 데이터 표 자리 줄(글 없음)은 늘 뺀다.
+- **보이는 줄**(`asis_groups.pick_visible_lines`): 묶음 출력 언어 줄과 `neutral` 줄. 묶음 안에 출력 언어 줄이 없고 다른 언어 줄만 있으면 그 묶음만 다른 언어 줄이 보통 줄로 보인다 — 줄에 대신 보임 표시는 없다(1차 D6 "보이는 것 = Excel에 나가는 것", 원칙 4 — 화면에 언어 꼬리표를 두지 않는다)(문서에 출력 언어 줄이 하나도 없으면 모든 묶음이 그렇다 — 문서 경고 `no_output_language_lines`와 같은 조건). 잡음 줄과 데이터 표 자리 줄(글 없음)은 늘 뺀다.
 - `with_hidden=1`: 묶음마다 다른 언어 줄을 문서 차례대로 끼워 싣고(`hidden: true`), 어느 묶음에도 들지 않는 줄(잡음 · 머리말 · 꼬리말 · 각주 · 미주)은 문서의 `ungrouped_lines`에 싣는다. 다른 언어 보기를 켤 때 쓴다.
 - 문서 줄(`Document.counts`)의 `{lines, groups}`가 같은 묶음 표를 센다.
 - 최악 합성 묶음(As-is 약 7,200줄 · 묶음 1,310개, `scripts/synthetic_worst.py`)에서 로컬 sqlite 기준 약 0.08초 · 0.9MB(`with_hidden` 약 0.09초 · 1.7MB) — `tests/test_asis_scale.py`(slow)가 500ms · 5MB를 지킨다.
@@ -403,7 +402,7 @@ interface MovedMapping {
 | `key_pin` | 열쇠 글 | **Move to group** — 대상 줄만 그 묶음에 넣는다(뒤로 번지지 않는다). 있던 열쇠면 그 묶음에 합쳐진다 |
 | `reset` | — | 대상 줄의 `key_start` · `key_pin`을 비운다 |
 | `dismiss` | 참거짓 | 그 줄의 ⚠를 끄거나 켠다(묶기는 그대로) |
-| `lang` | `ko` · `en` · `neutral` | 고른 글 줄 · 캡션(`line_ids` 그대로 — 범위는 받지 않는다, 사이의 숨은 번역 줄까지 바뀌면 안 된다)의 언어를 바꾼다 — 보이는 언어가 곧바로 바뀌고 문서 경고 `no_output_language_lines`도 다시 본다 |
+| `lang` | `ko` · `en` · `neutral` | 고른 글 줄 · 캡션(`line_ids` 그대로 — 범위는 받지 않는다, 사이의 숨은 번역 줄까지 바뀌면 안 된다)의 언어를 바꾼다 — 보이는 언어가 곧바로 바뀌고 문서 경고 `no_output_language_lines`도 다시 본다. 화면은 언어 말 없이 **Hide line**(출력 언어의 반대 언어로 — 묶음에 보이는 출력 언어 줄이 남을 때만, `asis-edit-model.canHideLines`) · **Show line**(숨은 줄을 출력 언어로)으로만 보낸다(1차 LG, `neutral`은 보내지 않는다) |
 | `noise` | 참거짓 | 잡음 표시를 붙이거나 걷는다(사람이 붙인 잡음은 `noise_kind`가 null). 표의 칸 줄이 모두 잡음이면 그 표의 자리 줄도 따른다 |
 | `split` | — (`at`) | 줄 하나를 `at`에서 둘로 — 범위(`spans`)를 가르고 두 조각의 번호를 다시 읽는다(번호는 앞 조각에). 앞 조각이 줄 id를 지키고 뒤 조각은 새 줄이다. 두 조각 모두 원래 줄의 줄 단위 매핑을 물려받는다. 자리가 글 끝이거나 한쪽이 비면 422 `split_at_edge` |
 | `join` | — | 앞 줄(`line_ids[0]`)과 그다음 같은 언어 글 줄을 붙인다(`line_ids[1]`을 주면 그 줄이어야 한다) — 앞 줄의 번호 · id. 사이에 다른 언어(ko ↔ en) 글 줄만 끼어 있을 수 있고 칸 줄은 같은 칸 안에서만: 아니면 422 `join_not_adjacent`, 언어가 다르면 422 `join_language_differs` |
@@ -504,7 +503,6 @@ interface TobeNode {
 interface TobeLines {
   node_id: number;
   lines: TobeLine[];         // 문서 차례
-  lang_fallback: boolean;    // 출력 언어 줄이 없어 다른 언어 줄로 대신했다(그 줄은 hidden이 아니다)
 }
 
 interface TobePlaces {
@@ -530,7 +528,7 @@ interface TobeLine {
 ```
 
 - **마디의 글**: 그 마디의 줄에 그 아래 마디의 줄을 문서 차례로 더한 것 — 아래에 있는 다른 섹션 마디(와 그 아래)는 뺀다(`build_section_text`, 추천과 "바뀌지 않음"이 같은 글을 쓴다). 단계 `1.1`의 글은 제 설명 행과 줄 마디 `A` · `A-1` · `B`의 글이고, 조항 `6`의 글에 `6.1`의 글은 들지 않는다. `n_lines` · `head_text`와 `/lines`가 모두 이 글이다.
-- **언어**: 화면은 묶음 출력 언어 한 세트만 본다. 그 마디에 출력 언어 줄이 하나도 없으면(한 언어 세트뿐인 문서, 국문 세트 앞에 한 번만 있는 문서 정보 표) 다른 언어 줄로 대신한다 — `/lines`는 `lang_fallback: true`. `/lines`는 늘 두 언어를 문서 차례로 내고, 보이는 언어(출력 언어, 대신했으면 다른 언어)가 아닌 줄에 `hidden: true`를 단다.
+- **언어**: 화면은 묶음 출력 언어 한 세트만 본다. 그 마디에 출력 언어 줄이 하나도 없으면(한 언어 세트뿐인 문서, 국문 세트 앞에 한 번만 있는 문서 정보 표) 다른 언어 줄로 대신한다(그 줄은 hidden이 아닌 보통 줄 — 표시는 없다). `/lines`는 늘 두 언어를 문서 차례로 내고, 보이는 언어(출력 언어, 대신했으면 다른 언어)가 아닌 줄에 `hidden: true`를 단다.
 - `label`은 그 마디만의 이름이다. 화면은 단계를 앞마디와 이어 `Chapter 2 › 2.1`처럼 보인다. Excel의 Step No. 꼴은 결과 Excel 모듈이 따로 정한다.
 - **원본 자리**(`/tobe-places`, backend `tobe_places.build_node_places`): 읽을 때 셈하고 저장하지 않는다(스키마 없음) — 줄의 `block_seq` → 그 문서 마지막 추출의 블록 `xml_path`(As-is 줄의 `xml_path`와 같은 꼴, 화면은 같은 원본 그리개로 칠한다). 마디 하나의 자리 = 마디의 글(위, 출력 언어 — 없으면 다른 언어)의 블록들, 그 앞에 마디 제목 · 라벨이 든 머리 블록(첫 줄 블록 앞 세 블록 안, 앞 마디의 줄을 만나기 전)을 찾으면 맨 앞. 글이 없는 마디(단계만 든 Chapter · 제목뿐인 조항)는 머리 블록 하나, 그것도 없으면 아래 마디 전부의 첫 줄 블록 하나. 한/영 두 반쪽 문서는 출력 언어 반쪽만. 원본 그리개는 자동 번호를 세지 않으니(As-is 원본 보기와 같은 규칙) `numbers`가 그 값을 준다(`tobe_places.read_block_numbers` → `numbering.read_number_range`). `/tobe` 응답(최악 1.28MB)에 싣지 않고 따로 둔 것은 화면이 보는 문서만 받게 하려는 것이다. 구성원이 아니면 404 `document_not_found`.
 - **줄 자리**(`TobeLine.place` · `TobePlaces.line_paths`, backend `tobe_places.find_line_place` 한 곳, 사용자 요청 2026-12-06 — 그림 · 표 줄을 누르면 Preview의 그 자리로): 그림 줄(`kind: "figure"`)은 그 블록의 `xml_path`, 내용 표의 칸 줄은 그 칸이 든 표 전체의 자리(마지막 추출의 표 `xml_path`). WI 꼴(Chapter 마디가 있는 문서)의 바깥 표는 Chapter 표 · 단계 행이라는 문서의 틀이라 그 칸의 줄은 표 줄이 아니고, 칸 안의 표만 표 줄이다. 저장하지 않고 읽을 때 셈한다.

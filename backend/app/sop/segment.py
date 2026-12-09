@@ -2,12 +2,10 @@
 
 import re
 from bisect import bisect_left
-from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from app.sop.constants import MAX_PAIR_SIDE
 from app.sop.noise import NOISE_TOC, find_toc_block_ids
 
 # 쪼개기 규칙 번호(extractions.split_rule, 설계 2026-11-25 R0) — 1은 문장마다, 2는 문단 안에서 이어진 같은 언어를 한 박스로.
@@ -47,18 +45,6 @@ _LINE_LABEL_RE = re.compile(
 # 줄 첫 토큰인 목록 번호 "1." "5.1." "a." "iv." "가." "ㄱ." — 그 마침표는 문장 끝이 아니다(번호에 이어 마침표가 오는 자리를 찾는다).
 # 추출기가 Word 자동 번호를 글 앞에 써 넣으므로(docx_reader) 숫자 말고 글자·로마 숫자·가나다 번호도 본다.
 _LIST_NUMBER_RE = re.compile(r"(?:\d+(?:\.\d+)*|[A-Za-z]|[ivx]{2,5}|[IVX]{2,5}|[가나다라마바사아자차카타파하ㄱ-ㅎ])(?=\.)")
-# 짝 가드 — 문장 머리의 숫자 번호("1." "5.1" "(2)" "3)")와 문장 안의 숫자 토큰("30", "2.5", "1,000")
-_PAIR_LABEL_RE = re.compile(r"\(?(\d+(?:\.\d+)*)[.)]?(?=\s|$)")
-_DIGIT_TOKEN_RE = re.compile(r"\d+(?:[.,]\d+)*")
-# 아래 짝 가드 값은 모두 합성 SOP로만 잡았다(실제 SOP 시험 뒤 다시 정한다). 헷갈리면 짝을 만들지 않는 쪽으로 둔다 —
-# 틀린 짝은 사람이 풀어야 하지만 빠진 짝은 쪼개기 화면에서 바로 이을 수 있다.
-# 영어 글자 수 / 한글 쪽 글자 수(빈 글자 제외)의 허용 범위 — 한글 한 글자가 영어 두세 글자쯤이라 번역 짝은 대개 1.5~3이다
-PAIR_LENGTH_RATIO_MIN = 0.6
-PAIR_LENGTH_RATIO_MAX = 4.5
-# 한글 쪽이 이보다 짧으면 길이 비율을 보지 않는다 — "책임"/"Responsibilities"처럼 짧은 제목은 비율이 크게 튄다
-PAIR_RATIO_MIN_CHARS = 10
-# 두 쪽 모두 숫자 토큰이 있을 때 겹치는 토큰 수 / 더 많은 쪽 토큰 수의 하한 — "2024년 1월"/"January 2024"는 통과한다
-PAIR_DIGIT_OVERLAP_MIN = 0.5
 # docx_reader.FLAG_CLAUSE_NUMBER와 같은 값 — 추출기가 이 모듈을 import하므로 거꾸로 import하지 않는다(테스트가 같음을 지킨다)
 CLAUSE_NUMBER_FLAG = "clause_number"
 # docx_reader.FLAG_CAPTION_OF와 같은 값 — 캡션 문단 블록이 "caption_of:<그림 블록 seq | 표 첫 칸 블록 seq>"로 제 묶음을 가리킨다
@@ -821,125 +807,3 @@ def build_unit_text(spans: Sequence[Sequence[int]], block_texts: Mapping[int, st
     한 글자를 한 글자로 바꾸므로 글 안 좌표(나눌 자리·번호 범위·그림 자리)는 범위 글자 길이 그대로다.
     """
     return " ".join(flatten_line_breaks(block_texts[block_id][start:end]) for block_id, start, end in spans)
-
-
-PairDirection = Literal["ko_en", "en_ko"]
-_PairRun = tuple[str, list[int], list[str], int | None]  # (언어, 단위들, 글들, 바꾼 조항 블록 seq — 보통 단위는 None)
-
-
-def suggest_interleaved_pairs(
-    units: Sequence[tuple[int, str, str]],
-    preferred: PairDirection | None = None,
-    clauses: Mapping[int, int] | None = None,
-) -> list[tuple[list[int], list[int]]]:
-    """(단위 id, 언어, 글) 순서 목록 → 코드 짝 제안 [(한글 단위들, 영어 단위들)]. 중립을 건너뛰고 같은 언어가 이어진 덩어리를 만든다.
-
-    한글 먼저·영어 먼저 두 방향으로 각각 짝을 만들어 번역 짝으로 보이는(_is_likely_pair) 짝이 더 많은 쪽을 채택한다.
-    동점이면 preferred(문서 전체의 우세 순서, 부르는 쪽이 모은다), 그것도 없으면 한글 먼저다.
-    한 방향 안에서는 왼쪽부터 첫 언어 덩어리 바로 뒤에 다음 언어 덩어리가 오고 둘이 번역 짝으로 보이면 둘을 잇고 그 뒤로 넘어가고,
-    아니면 그 덩어리 하나만 건너뛴다(앞머리의 외톨이 회사명·제목 줄 하나가 문서 전체 짝을 한 칸씩 밀지 않게).
-    어느 쪽이든 MAX_PAIR_SIDE를 넘으면 그 두 덩어리는 짝 없이 넘어간다. 머리말·본문처럼 부분이 다른 단위는 부르는 쪽이 나눠 넘긴다.
-    clauses(단위 id → 조항 블록 seq)는 제목에서 문장으로 바꾼 조항의 단위다(F8b) — 조항마다 따로 덩어리가 되고, 문장 수가 같은
-    두 조항은 문장마다 1:1 짝이 된다(한쪽 MAX_PAIR_SIDE는 1:1로 나눈 짝에는 걸지 않는다).
-    """
-    runs = _build_language_runs(units, clauses or {})
-    ko_en = _pair_runs(runs, "ko_en")
-    en_ko = _pair_runs(runs, "en_ko")
-    if len(ko_en) == len(en_ko):
-        return en_ko if preferred == "en_ko" else ko_en
-    return ko_en if len(ko_en) > len(en_ko) else en_ko
-
-
-def count_pair_directions(
-    units: Sequence[tuple[int, str, str]], clauses: Mapping[int, int] | None = None
-) -> tuple[int, int]:
-    """(한글 먼저로 잡히는 짝 수, 영어 먼저로 잡히는 짝 수) — 문서 전체의 우세 순서를 정할 때 구간마다 모은다."""
-    runs = _build_language_runs(units, clauses or {})
-    return len(_pair_runs(runs, "ko_en")), len(_pair_runs(runs, "en_ko"))
-
-
-def _build_language_runs(units: Sequence[tuple[int, str, str]], clauses: Mapping[int, int]) -> list[_PairRun]:
-    """같은 언어가 이어진 덩어리 — 바꾼 조항(clauses)은 조항 블록이 달라지는 자리에서도 끊는다(조항 하나가 덩어리 하나)."""
-    runs: list[_PairRun] = []
-    for unit_id, lang, text in units:
-        if lang == NEUTRAL:
-            continue
-        clause = clauses.get(unit_id)
-        if runs and runs[-1][0] == lang and runs[-1][3] == clause:
-            runs[-1][1].append(unit_id)
-            runs[-1][2].append(text)
-        else:
-            runs.append((lang, [unit_id], [text], clause))
-    return runs
-
-
-def _pair_runs(runs: Sequence[_PairRun], direction: PairDirection) -> list[tuple[list[int], list[int]]]:
-    first_lang, second_lang = ("ko", "en") if direction == "ko_en" else ("en", "ko")
-    pairs = []
-    index = 0
-    while index < len(runs):
-        if runs[index][0] == first_lang and index + 1 < len(runs) and runs[index + 1][0] == second_lang:
-            first, second = runs[index], runs[index + 1]
-            korean, english = (first, second) if direction == "ko_en" else (second, first)
-            # 문장 수가 같은 바꾼 조항 둘은 문장마다 1:1 짝이다(F8b)
-            is_clause_pair = korean[3] is not None and english[3] is not None and len(korean[1]) == len(english[1])
-            if not is_clause_pair and (len(korean[1]) > MAX_PAIR_SIDE or len(english[1]) > MAX_PAIR_SIDE):
-                index += 2
-                continue
-            if _is_likely_pair(korean[2], english[2]):
-                if is_clause_pair:
-                    pairs.extend(([korean_id], [english_id]) for korean_id, english_id in zip(korean[1], english[1], strict=True))
-                else:
-                    pairs.append((korean[1], english[1]))
-                index += 2
-                continue
-        index += 1
-    return pairs
-
-
-def _is_likely_pair(korean: Sequence[str], english: Sequence[str]) -> bool:
-    """한글 덩어리와 영어 덩어리가 서로의 번역으로 보이는가 — 번역해도 그대로인 것(번호·숫자)과 길이만 본다.
-
-    - 두 쪽 모두 머리에 숫자 번호가 있으면 같아야 한다("5.1 …" 뒤의 "5.2 …"는 번역이 아니라 다음 항목이다).
-    - 번호를 뺀 숫자 토큰: 한쪽에만 있으면 짝이 아니고, 두 쪽에 있으면 PAIR_DIGIT_OVERLAP_MIN 이상 겹쳐야 한다.
-    - 한글 쪽이 PAIR_RATIO_MIN_CHARS 이상이면 글자 수 비율이 범위 안이어야 한다.
-    - 문장 수가 다른 덩어리(1:2, 2:1 …)는 번역이 빠진 문장이 끼었을 수 있다 — 번호가 같거나 숫자 토큰이 완전히 같을 때만 잇는다.
-    """
-    korean_label, korean_body = _strip_pair_label(korean[0])
-    english_label, english_body = _strip_pair_label(english[0])
-    has_same_label = korean_label is not None and korean_label == english_label
-    if korean_label is not None and english_label is not None and not has_same_label:
-        return False
-    korean_digits = _count_digit_tokens([korean_body, *korean[1:]])
-    english_digits = _count_digit_tokens([english_body, *english[1:]])
-    if bool(korean_digits) != bool(english_digits):
-        return False
-    if korean_digits:
-        shared = sum(min(count, english_digits[token]) for token, count in korean_digits.items())
-        if shared / max(sum(korean_digits.values()), sum(english_digits.values())) < PAIR_DIGIT_OVERLAP_MIN:
-            return False
-    korean_chars = sum(_count_visible_chars(text) for text in korean)
-    if korean_chars >= PAIR_RATIO_MIN_CHARS:
-        ratio = sum(_count_visible_chars(text) for text in english) / korean_chars
-        if not PAIR_LENGTH_RATIO_MIN <= ratio <= PAIR_LENGTH_RATIO_MAX:
-            return False
-    if len(korean) != len(english):
-        return has_same_label or (bool(korean_digits) and korean_digits == english_digits)
-    return True
-
-
-def _strip_pair_label(text: str) -> tuple[str | None, str]:
-    """문장 머리의 숫자 번호와 그 뒤 글 — 번호가 없으면 (None, 글 그대로)."""
-    match = _PAIR_LABEL_RE.match(text.lstrip())
-    if match is None:
-        return None, text
-    return match.group(1), text.lstrip()[match.end():]
-
-
-def _count_digit_tokens(texts: Sequence[str]) -> Counter[str]:
-    """숫자 토큰별 개수 — 자릿수 쉼표는 지워 "1,000"과 "1000"을 같게 본다."""
-    return Counter(token.replace(",", "") for text in texts for token in _DIGIT_TOKEN_RE.findall(text))
-
-
-def _count_visible_chars(text: str) -> int:
-    return sum(1 for ch in text if not is_blank_char(ch))

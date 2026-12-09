@@ -6,7 +6,6 @@ OUTPUT_LANGS = ("ko", "en")  # 묶음을 만들 때 한 번 고르는 출력 언
 LANGUAGE_LAYOUTS = ("ko_en_interleaved", "ko_en_separate", "en_only", "ko_only")
 BLOCK_PARTS = ("body", "header", "footer", "footnote", "endnote", "textbox")
 BLOCK_KINDS = ("paragraph", "table_cell", "figure")
-MAX_PAIR_SIDE = 3  # 한/영 짝 한쪽 최대 줄 수(작은 다대다) — segment의 조항 짝 짓기가 쓴다
 # 글머리 기호 줄의 깊이는 0~2 세 단계(• ○ ▪) — 번호 칸(numbering)이 기호를 번호와 가른다
 BULLET_SYMBOLS = ("•", "○", "▪")
 DOC_SIDES = ("asis", "tobe")  # 문서가 놓인 쪽 — As-is(옛 SOP) · To-be(새 SOP · WI)

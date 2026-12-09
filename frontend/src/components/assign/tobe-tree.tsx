@@ -569,7 +569,6 @@ function NodeLines({ nodeId, document, depth, limit, search, canEdit, openMenuId
                   <JumpMark kind={line.place.kind} label={t("assign.preview.showIn")} testId={`assign-tobe-line-${line.id}-jump`} onReveal={() => onJump(request, true)} />
                 )}
                 <span className="asg-tline-text">
-                  {isHidden && <span className="asg-line-tag">{t(`assign.edit.tag.${line.lang}`)}</span>}
                   {isFigure ? (
                     <span className="text-ink-3">{t("assign.asis.kind.figure")}</span>
                   ) : (

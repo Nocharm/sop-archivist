@@ -217,7 +217,7 @@ describe("As-is edit tools on the assign board", () => {
     expect(editApi.undoAsisEdit).toHaveBeenCalledTimes(1);
   });
 
-  it("a language change on a Shift range sends the picked lines themselves, not a span", async () => {
+  it("Hide line on a Shift range sends the picked lines themselves, not a span - their language becomes the other one", async () => {
     await mount();
     editApi.postAsisEdit.mockResolvedValue(applied(6, { ...DOC, last_edit_id: 2 }));
     await click("assign-group-104-toggle");
@@ -225,7 +225,7 @@ describe("As-is edit tools on the assign board", () => {
     await click("assign-line-43"); // 줄은 두 번 눌러야 따로 고른다(사용자 요청 2026-12-07)
     await click("assign-line-45", { shiftKey: true });
     await rightClick("assign-line-44");
-    await click("assign-edit-line-lang-ko");
+    await click("assign-edit-line-hide");
     await flush();
 
     // 범위로 보내면 그 사이의 숨은 번역 줄까지 바뀐다 - 고른 줄 셋만 싣는다
@@ -334,6 +334,30 @@ describe("As-is edit tools on the assign board", () => {
     expect(editApi.postAsisEdit.mock.calls[0][2]).toBe(true); // 응답의 문서도 숨은 줄 보기로 받는다
   });
 
+  it("Hide line stays off on the group's last line in the bundle language, and Show line on a hidden line sends the bundle language", async () => {
+    await mount();
+    const hidden: AsisDocument = { ...DOC, groups: [group(103, "1", [line(30, "1. Purpose"), line(32, "목적", { lang: "ko", hidden: true })])] };
+    api.getBundleAsis.mockResolvedValue({ documents: [hidden] });
+    api.getBundleMappings.mockResolvedValue(mappings(5, hidden));
+    editApi.postAsisEdit.mockResolvedValue(applied(6, hidden));
+    await click("assign-hidden");
+    await flush();
+    await click("assign-group-103-toggle");
+
+    // 출력 언어 줄이 다 빠지면 서버가 다른 언어로 대신 보여 숨긴 줄이 다시 선다 - 묶음째 빼려면 N/A
+    await rightClick("assign-line-30");
+    expect(find("assign-edit-line-hide")?.getAttribute("aria-disabled")).toBe("true");
+    expect(find("assign-edit-line-hide")?.dataset.tip).toContain("N/A");
+    await click("assign-edit-line-hide");
+    expect(editCalls()).toEqual([]);
+    await click("assign-line-32-menu");
+    expect(find("assign-edit-line-hide")).toBeNull();
+    await click("assign-edit-line-show");
+    await flush();
+
+    expect(editCalls()).toEqual([{ document_id: 1, line_ids: [32], op: "lang", value: "en", revision: 5, base_edit_id: null }]);
+  });
+
   it("Hidden lines off goes back to the As-is read before it without asking the server again", async () => {
     await mount();
     const nAsis = api.getBundleAsis.mock.calls.length;
@@ -358,7 +382,7 @@ describe("As-is edit tools on the assign board", () => {
     api.getBundleAsis.mockResolvedValue({ documents: [{ ...DOC, last_edit_id: 13 }] }); // B의 손질이 든 문서
     await click("assign-group-104-toggle");
     await rightClick("assign-line-44");
-    await click("assign-edit-line-lang-ko");
+    await click("assign-edit-line-hide");
     await flush();
     await flush();
 
@@ -375,7 +399,7 @@ describe("As-is edit tools on the assign board", () => {
     api.getBundleAsis.mockResolvedValue({ documents: [{ ...DOC, last_edit_id: 2 }] }); // 다시 읽은 사이에 문서의 판이 바뀌었다
     await click("assign-group-104-toggle");
     await rightClick("assign-line-44");
-    await click("assign-edit-line-lang-ko");
+    await click("assign-edit-line-hide");
     await flush();
     await flush();
 
@@ -389,7 +413,7 @@ describe("As-is edit tools on the assign board", () => {
     api.getBundleMappings.mockResolvedValue(mappings(6));
     await click("assign-group-104-toggle");
     await rightClick("assign-line-44");
-    await click("assign-edit-line-lang-ko");
+    await click("assign-edit-line-hide");
     await flush();
     editApi.undoAsisEdit.mockRejectedValueOnce(conflict("asis_document", 13)).mockResolvedValue(applied(7, { ...DOC, last_edit_id: null }));
     api.getBundleAsis.mockResolvedValue({ documents: [{ ...DOC, last_edit_id: 9 }] });
@@ -411,7 +435,7 @@ describe("As-is edit tools on the assign board", () => {
     api.getBundleMappings.mockResolvedValue(mappings(6));
     await click("assign-group-104-toggle");
     await rightClick("assign-line-44");
-    await click("assign-edit-line-lang-ko");
+    await click("assign-edit-line-hide");
     await flush();
     const refused = new ApiError(409, "undo_conflict");
     refused.rule = { code: "undo_conflict", edit_id: 13, reason: "other_editor" };
@@ -431,11 +455,11 @@ describe("As-is edit tools on the assign board", () => {
       .mockResolvedValue(applied(7, { ...DOC, last_edit_id: 14 }));
     await click("assign-group-104-toggle");
     await rightClick("assign-line-44");
-    await click("assign-edit-line-lang-ko");
+    await click("assign-edit-line-hide");
     await rightClick("assign-line-45");
-    await click("assign-edit-line-lang-ko");
+    await click("assign-edit-line-hide");
     await rightClick("assign-line-43");
-    await click("assign-edit-line-lang-ko");
+    await click("assign-edit-line-hide");
     await flush();
     api.getBundleAsis.mockResolvedValue({ documents: [{ ...DOC, last_edit_id: 13 }] });
     await act(async () => rejectFirst(conflict("asis_document", 13)));
@@ -455,9 +479,9 @@ describe("As-is edit tools on the assign board", () => {
       .mockResolvedValue(applied(7, { ...DOC, last_edit_id: 10 }));
     await click("assign-group-104-toggle");
     await rightClick("assign-line-44");
-    await click("assign-edit-line-lang-ko");
+    await click("assign-edit-line-hide");
     await rightClick("assign-line-45");
-    await click("assign-edit-line-lang-ko");
+    await click("assign-edit-line-hide");
     await flush();
     expect(editCalls()).toHaveLength(1); // 둘째는 첫째의 답을 기다린다
     api.getBundleMappings.mockResolvedValue(mappings(6));

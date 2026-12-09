@@ -42,7 +42,7 @@ AI 없이 사람이 끝까지 가는 결정적 경로다. **원문 글자는 앱
 
 ### 5.1 코드 값 · 표
 
-- `constants.py`: `MEMBER_ROLES = ("owner", "editor")`, `OUTPUT_LANGS = ("ko", "en")`, 문서의 `DOC_SIDES = ("asis", "tobe")` · `DOC_KINDS = ("SOP", "WI", "other")` · `DOC_STATUSES = ("ready", "rejected", "failed")`와 추출 · 쪼개기가 쓰는 값(`LANGUAGE_LAYOUTS` · `BLOCK_PARTS` · `BLOCK_KINDS` · `MAX_PAIR_SIDE` · `BULLET_SYMBOLS`), As-is 줄의 `ASIS_LINE_KINDS` · `LINE_LANGS` · `NUMBER_SOURCES` · `TABLE_READ_AS` · `FRONT_KEY` · `OUTSIDE_FLOW_PARTS`, As-is 손질의 `ASIS_EDIT_OPS` · `GROUP_KEY_MAX`, To-be 나무의 `TOBE_LEVELS` · `TOBE_LINE_KINDS`, To-be 구조 고침의 `TOBE_EDIT_OPS`. DB CHECK · 검증 · 화면이 이 튜플을 단일 소스로 쓴다.
+- `constants.py`: `MEMBER_ROLES = ("owner", "editor")`, `OUTPUT_LANGS = ("ko", "en")`, 문서의 `DOC_SIDES = ("asis", "tobe")` · `DOC_KINDS = ("SOP", "WI", "other")` · `DOC_STATUSES = ("ready", "rejected", "failed")`와 추출 · 쪼개기가 쓰는 값(`LANGUAGE_LAYOUTS` · `BLOCK_PARTS` · `BLOCK_KINDS` · `BULLET_SYMBOLS`), As-is 줄의 `ASIS_LINE_KINDS` · `LINE_LANGS` · `NUMBER_SOURCES` · `TABLE_READ_AS` · `FRONT_KEY` · `OUTSIDE_FLOW_PARTS`, As-is 손질의 `ASIS_EDIT_OPS` · `GROUP_KEY_MAX`, To-be 나무의 `TOBE_LEVELS` · `TOBE_LINE_KINDS`, To-be 구조 고침의 `TOBE_EDIT_OPS`. DB CHECK · 검증 · 화면이 이 튜플을 단일 소스로 쓴다.
 - `models.py`(Alembic `0001`):
   - `bundles` — `id`, `code`(유일, `BND-0001` 꼴 — `bundle_code.format_bundle_code(id)`), `title`, `output_lang`(CHECK `ko`·`en`), `default_justification`, `is_seed`, `revision`, `created_by`, `created_at`, `updated_at`.
   - `bundle_members` — PK(`bundle_id` FK CASCADE, `login_id`), `role`(CHECK `owner`·`editor`), `added_by`, `added_at`.

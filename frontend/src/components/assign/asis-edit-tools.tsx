@@ -3,16 +3,17 @@
 // 손질 되돌리기 · 문단 Excel. 손질은 배정 화면의 쓰기 줄에 서서 나가고(lib/use-assign-queue.ts), 확인이 필요하다는 답이 오면 확인 창을 띄워 다시 보낸다.
 "use client";
 
-import { Ban, CornerDownRight, Download, EyeOff, Eye, FileSpreadsheet, Languages, Link2, MoveRight, RotateCcw, Rows3, Scissors, Undo2 } from "lucide-react";
+import { Ban, CornerDownRight, Download, EyeClosed, EyeOff, Eye, FileSpreadsheet, Link2, MoveRight, RotateCcw, Rows3, Scissors, Undo2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { BreakDialog, EditConfirm, ExcelDialog, KeyDialog, SplitDialog } from "@/components/assign/asis-edit-dialogs";
 import { showToast } from "@/components/ui/toast";
-import { applyParagraphExcel, downloadParagraphExcel, previewParagraphExcel, type AsisEditInput, type AsisEditResult, type AsisEditTarget, type LineLang } from "@/lib/api-asis-edit";
-import type { AsisBreak, AsisDocument, AsisGroup, TableReadAs } from "@/lib/api-assign";
+import { applyParagraphExcel, downloadParagraphExcel, previewParagraphExcel, type AsisEditInput, type AsisEditResult, type AsisEditTarget } from "@/lib/api-asis-edit";
+import type { AsisBreak, AsisDocument, AsisGroup, AsisLine, TableReadAs } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
 import {
   buildSubjectTarget,
+  canHideLines,
   countEditTarget,
   findLineTable,
   findSubjectFirstLine,
@@ -37,6 +38,8 @@ type Dialog =
 
 interface AsisEditArgs {
   bundleId: number;
+  /** 묶음 출력 언어 - 줄 숨기기 · 보이기가 줄 언어를 그 반대 · 그 언어로 바꾼다(1차 LG, 화면에 언어 말은 없다) */
+  outputLang: "ko" | "en";
   pick: PickState;
   nodeIndex: NodeIndex;
   /** 쓰기가 줄 서 있다 - 문단 Excel 되받기는 줄이 빌 때만 쓴다 */
@@ -59,10 +62,9 @@ export interface AsisEditTools {
   dialogs: ReactNode;
 }
 
-const LANGS: readonly LineLang[] = ["ko", "en", "neutral"];
 const READ_ICON: Record<TableReadAs, typeof Rows3> = { paragraphs: Rows3, rows: Rows3, heading: CornerDownRight };
 
-export function useAsisEdit({ bundleId, pick, nodeIndex, isBusy, enqueue, readRevision, reload }: AsisEditArgs): AsisEditTools {
+export function useAsisEdit({ bundleId, outputLang, pick, nodeIndex, isBusy, enqueue, readRevision, reload }: AsisEditArgs): AsisEditTools {
   const { t } = useI18n();
   const [dialog, setDialog] = useState<Dialog | null>(null);
 
@@ -175,13 +177,7 @@ export function useAsisEdit({ bundleId, pick, nodeIndex, isBusy, enqueue, readRe
                 </button>
               </>
             )}
-            {LANGS.map((lang) => (
-              // 언어는 고른 줄만 바꾼다 - 범위로 보내면 그 사이의 숨은 번역 줄까지 바뀐다(서버도 범위를 받지 않는다)
-              <button key={lang} type="button" role="menuitem" className="menu-item" disabled={line.lang === lang} data-testid={`${testId}-lang-${lang}`} onClick={run(() => send(document, buildSubjectTarget(subject, pick, true) ?? target, { op: "lang", value: lang }))}>
-                <Languages size={14} strokeWidth={1.5} aria-hidden />
-                <span className="flex-1">{t(`assign.edit.lang.${lang}`)}</span>
-              </button>
-            ))}
+            {renderVisibility(subject, line, document, target, run)}
           </>
         )}
         <button
@@ -205,6 +201,44 @@ export function useAsisEdit({ bundleId, pick, nodeIndex, isBusy, enqueue, readRe
             );
           })}
       </>
+    );
+  }
+
+  /**
+   * 숨기기 · 보이기(원칙 4 - 언어는 숨김/보임만, 1차 LG) - 속은 op lang: 숨기기는 출력 언어의 반대 언어로, 보이기는 출력 언어로.
+   * 고른 줄만 바꾼다 - 범위로 보내면 그 사이의 숨은 번역 줄까지 바뀐다(서버도 범위를 받지 않는다)
+   */
+  function renderVisibility(subject: EditSubject, line: AsisLine, document: AsisDocument, target: AsisEditTarget, run: (action: () => void) => () => void): ReactNode {
+    if (subject.kind !== "line" || subject.group === null) return null;
+    const exact = buildSubjectTarget(subject, pick, true) ?? target;
+    const testId = `assign-edit-${subject.kind}`;
+    if (line.hidden === true) {
+      // 잡음 줄은 Not noise로 보인다 - 이미 출력 언어인 숨은 줄은 언어로 보일 수 없다
+      if (line.is_noise === true || line.lang === outputLang) return null;
+      return (
+        <button type="button" role="menuitem" className="menu-item" data-testid={`${testId}-show`} onClick={run(() => send(document, exact, { op: "lang", value: outputLang }))}>
+          <Eye size={14} strokeWidth={1.5} aria-hidden />
+          <span className="flex-1">{t("assign.edit.showLine")}</span>
+        </button>
+      );
+    }
+    const isEnabled = canHideLines(subject.group, exact.line_ids ?? [line.id], outputLang);
+    const reason = isEnabled ? undefined : t("assign.edit.hideLast");
+    return (
+      <button
+        type="button"
+        role="menuitem"
+        className="menu-item"
+        aria-disabled={isEnabled ? undefined : "true"}
+        aria-label={reason === undefined ? undefined : `${t("assign.edit.hideLine")} - ${reason}`}
+        data-tip={reason}
+        data-tip-side="right"
+        data-testid={`${testId}-hide`}
+        onClick={isEnabled ? run(() => send(document, exact, { op: "lang", value: outputLang === "ko" ? "en" : "ko" })) : undefined}
+      >
+        <EyeClosed size={14} strokeWidth={1.5} aria-hidden />
+        <span className="flex-1">{t("assign.edit.hideLine")}</span>
+      </button>
     );
   }
 

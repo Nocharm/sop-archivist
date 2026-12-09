@@ -14,6 +14,7 @@ import {
   formatBreakJumps,
   findLineTable,
   listGroupKeys,
+  canHideLines,
   listLineRows,
   listReadChoices,
   peekUndo,
@@ -74,6 +75,22 @@ describe("buildEditTarget", () => {
     expect(countEditTarget({ line_ids: [12, 14], span: true }, pick({ lines: [12, 13, 14] }))).toEqual({ kind: "lines", n: 3 });
     expect(countEditTarget({ line_ids: [12] }, EMPTY_PICK)).toEqual({ kind: "lines", n: 1 });
     expect(countEditTarget({ table_index: 0 }, EMPTY_PICK)).toEqual({ kind: "table", n: 1 });
+  });
+});
+
+describe("canHideLines", () => {
+  const en = (id: number, extra: Partial<AsisLine> = {}) => line(id, { lang: "en", ...extra });
+
+  it("lets a line hide while another line in the bundle language stays", () => {
+    expect(canHideLines({ lines: [en(1), en(2)] }, [2], "en")).toBe(true);
+    expect(canHideLines({ lines: [en(1), en(2, { lang: "neutral" })] }, [2], "en")).toBe(true);
+  });
+
+  it("keeps the last line in the bundle language, a line already shown for the other language and a hidden line", () => {
+    expect(canHideLines({ lines: [en(1), en(2, { lang: "neutral" })] }, [1], "en")).toBe(false);
+    expect(canHideLines({ lines: [en(1), en(2)] }, [1, 2], "en")).toBe(false);
+    expect(canHideLines({ lines: [en(1, { lang: "ko" }), en(2, { lang: "ko" })] }, [1], "en")).toBe(false); // 대신 보인 줄
+    expect(canHideLines({ lines: [en(1), en(2), en(3, { lang: "ko", hidden: true })] }, [3], "en")).toBe(false);
   });
 });
 

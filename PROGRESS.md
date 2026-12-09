@@ -3,6 +3,12 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.0.69(2026-12-06 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-09 — 언어는 숨김/보임만(v2.3.8, 1차 LG)
+
+- 원칙 4: 두 Tree 숨은 줄의 KO/EN/– 꼬리표를 걷고(잡음 꼬리표는 남김), As-is 메뉴 Language → KO/EN/Neutral을 **Hide line** · **Show line**으로 — 속은 그대로 op `lang`(숨기기 = 출력 언어의 반대 언어, 보이기 = 출력 언어, neutral은 보내지 않음). 숨기기는 묶음에 보이는 출력 언어 줄이 남을 때만(`asis-edit-model.canHideLines`) — 다 빠지면 서버가 다른 언어로 대신 보여 숨긴 줄이 다시 선다(계획 §0.1, 묶음째 빼기는 N/A). 대신 보인 줄(출력 언어 줄 없는 묶음)도 숨길 수 없게 둠.
+- 화면이 안 읽던 `lang_fallback`(As-is 줄 · To-be `/lines`)과 시험만 쓰던 `segment.suggest_interleaved_pairs` · `count_pair_directions`(+ `MAX_PAIR_SIDE` · 짝 가드 상수), CSS `.lang-token` · `.strip-lang` · `.shape-langs`를 걷음. 내부 판정(`pick_visible_lines`의 대신 보임)은 그대로 — Excel · 같은 글 · 예시가 쓴다.
+- 스모크 `one Hidden lines button …`의 "To-be 숨은 줄에 EN/KO 꼬리표" 확인을 "두 Tree 숨은 줄에 언어 꼬리표 없음"으로 뒤집음(계획 LG — 사용자 결정 12-09 원칙 4). 확인: pytest 전체 · ruff · vitest 전체 · lint · tsc, As-is 스모크 6단계, 대비 감사 전부 PASS, 브라우저로 7.1 숨은 줄 보기(꼬리표 없음 · Hide line · 숨은 줄 Show line).
+
 ## 2026-12-09 — As-is 묶음 제목 줄은 한 번만(v2.3.7, 1차 T1)
 
 - 묶음 행 제목(서버 `build_heading_text`)과 펼친 첫 줄이 같은 글을 두 번 보였다(원칙 1). 서버 `asis.find_heading_line`이 제목과 그 줄 id를 한 번에 내고(`/asis` `heading_line_id`, 제목이 200자에서 잘린 긴 줄은 null — 줄 목록에 남아 다 읽힘), 화면은 `listLineRows` · `hasGroupLinesBelow` · 찾기 펼침 · Match 글이 같은 id를 본다(글 비교 땜질 둘을 걷음 — 번호 붙은 문장 줄은 글 비교로 못 걸렀다). 꼴 가(질문 4): 펼친 동안 묶음 행 제목은 2L/1L로 줄이지 않고, 그 줄의 **Split here…**는 묶음 ⋯로. DB의 `heading_line_id`(첫 줄, 숨은 언어일 수 있음)는 쓰지 않았다.

@@ -257,7 +257,7 @@ async def load_bundle_asis(
         group_lines = members.get(group.id, [])
         visible = pick_visible_lines(group_lines, bundle.output_lang)
         shown = {line.id for line, _ in visible}
-        out_lines = [_build_line_out(line, names, fallback=fallback) for line, fallback in visible]
+        out_lines = [_build_line_out(line, names) for line, _ in visible]
         if with_hidden:
             out_lines = _merge_hidden(group_lines, out_lines, shown, names)
         heading_line_id, heading_text = find_heading_line(line for line, _ in visible)
@@ -277,21 +277,19 @@ async def load_bundle_asis(
         }
         if with_hidden:
             item["ungrouped_lines"] = [
-                {**_build_line_out(line, names, fallback=False), "hidden": True, "noise_kind": line.noise_kind, "part": line.part}
+                {**_build_line_out(line, names), "hidden": True, "noise_kind": line.noise_kind, "part": line.part}
                 for line in ungrouped.get(document.id, [])
             ]
         out.append(item)
     return {"documents": out}
 
 
-def _build_line_out(line: Any, names: Mapping[str, str], *, fallback: bool) -> dict[str, Any]:
+def _build_line_out(line: Any, names: Mapping[str, str]) -> dict[str, Any]:
     out = {
         "id": line.id, "kind": line.kind, "lang": line.lang, "text": line.text, "number": line.number,
         "icon_tokens": name_tokens(line.icon_tokens, names) if line.icon_tokens else [], "block_seq": line.block_seq,
         "xml_path": line.xml_path,
     }
-    if fallback:
-        out["lang_fallback"] = True
     if not is_content_line(line):
         # 그림 · 캡션 · 글 없는 줄 — 화면이 흐리게 보이고 줄 단위 배정 대상으로 고르지 않는다(판정은 여기 한 곳, 내용 줄에는 싣지 않는다)
         out["is_content"] = False
@@ -319,7 +317,7 @@ def _merge_hidden(
         if line.id in by_id:
             merged.append(by_id[line.id])
         elif line.kind not in UNSHOWN_KINDS:
-            merged.append({**_build_line_out(line, names, fallback=False), "hidden": True})
+            merged.append({**_build_line_out(line, names), "hidden": True})
     return merged
 
 

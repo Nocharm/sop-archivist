@@ -16,7 +16,6 @@ export interface AsisLine {
   icon_tokens: IconToken[];
   block_seq: number;
   xml_path: string;
-  lang_fallback?: true;
   /** 내용 줄이 아닌 줄(그림 · 캡션 · 글 없는 줄)에만 - 흐리게 보이고 줄 단위 배정 대상이 아니다 */
   is_content?: false;
   /** 숨은 줄 보기(with_hidden)일 때 기본 보기에서 빠지는 줄 - 다른 언어 · 잡음 */
@@ -148,7 +147,6 @@ export interface TobeLine {
 export interface TobeNodeLines {
   node_id: number;
   lines: TobeLine[];
-  lang_fallback: boolean;
 }
 
 /** 찾기용 줄 하나(사용자 요청 2026-12-06) - 나무에 보이는 마디(node_id)의 글에 든 줄. 마디마다의 글은 펼친 글(getTobeNodeLines)과 같은 범위 · 같은 언어다 */

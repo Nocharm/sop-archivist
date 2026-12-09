@@ -886,7 +886,8 @@ export async function run() {
     await page.locator('[data-testid="assign-hidden"]').click();
     const clickedOn = await readUntil(readHidden, isAllShown);
     check("the button shows the hidden lines of both Trees", isAllShown(clickedOn), JSON.stringify(clickedOn));
-    check("a To-be hidden line carries its language tag", /^(EN|KO)/.test(((await page.locator(".asg-tline[data-hidden] .asg-line-tag").first().textContent()) ?? "").trim()));
+    // 숨은 줄은 흐림만 - 언어 꼬리표는 두지 않는다(원칙 4, 1차 LG 사용자 결정 2026-12-09 — 전에는 EN · KO 꼬리표를 보았다)
+    check("hidden lines carry no language tag in either Tree", (await page.locator(".asg-tline[data-hidden] .asg-line-tag").count()) === 0 && (await page.locator(".asg-line[data-hidden] .asg-line-tag").filter({ hasText: /^(EN|KO|–)$/ }).count()) === 0);
     await page.locator('[data-testid="assign-hidden"]').click();
     const clickedOff = await readUntil(readHidden, isAllHidden);
     check("pressing it again hides them in both Trees", isAllHidden(clickedOff), JSON.stringify(clickedOff));

@@ -122,7 +122,7 @@ def test_seed_uploads_the_synthetic_asis_documents_with_their_groups(client: Tes
     assert len(asis) == len(ASIS_DEMO_DOCUMENTS) and all(document["groups"] for document in asis)
     separate = {group["key"]: group for group in asis[2]["groups"]}
     assert list(separate) == ["(front)", "7.1", "7.2", "7.3", "7.4"]  # N3-AC6
-    assert {line.get("lang_fallback") for line in separate["7.4"]["lines"]} == {True}
+    assert {line["lang"] for line in separate["7.4"]["lines"]} == {"en"}  # 한글 줄이 없는 묶음은 영어 줄이 보통 줄로
     tokens = [token for group in asis[0]["groups"] for line in group["lines"] for token in line["icon_tokens"]]
     assert len(tokens) == 1  # 아이콘 둘 가운데 ko 묶음에 보이는 것은 한글 줄의 것
 

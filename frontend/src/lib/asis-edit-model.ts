@@ -61,6 +61,17 @@ export function listLineRows(lines: readonly AsisLine[], tables: readonly AsisTa
   return rows;
 }
 
+/**
+ * 숨기기(op lang - 출력 언어의 반대 언어로)를 켤 수 있나 - 고른 줄 가운데 보이는 출력 언어 · neutral 줄이 있고, 숨긴 뒤에도 묶음에 보이는 출력 언어 줄이 남아야 한다.
+ * 출력 언어 줄이 다 빠지면 서버가 그 묶음을 다른 언어로 대신 보여(asis_groups.pick_visible_lines) 숨긴 줄이 다시 선다 - 묶음째 빼려면 N/A(1차 LG · 계획 §0.1 "숨긴 것과 Deleted · N/A")
+ */
+export function canHideLines(group: Pick<AsisGroup, "lines">, lineIds: readonly number[], outputLang: "ko" | "en"): boolean {
+  const hiding = new Set(lineIds);
+  const other = outputLang === "ko" ? "en" : "ko";
+  const isHideable = group.lines.some((line) => hiding.has(line.id) && line.hidden !== true && line.lang !== other);
+  return isHideable && group.lines.some((line) => !hiding.has(line.id) && line.hidden !== true && line.lang === outputLang);
+}
+
 /** 그 줄이 든 표 - 표 밖 줄이면 undefined */
 export function findLineTable(line: AsisLine, tables: readonly AsisTable[]): AsisTable | undefined {
   return line.table_index === undefined ? undefined : tables.find((table) => table.index === line.table_index);

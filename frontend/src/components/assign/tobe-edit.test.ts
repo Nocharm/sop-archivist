@@ -103,7 +103,7 @@ beforeEach(() => {
   api.getBundleAsis.mockResolvedValue({ documents: [ASIS] });
   api.getBundleTobe.mockResolvedValue({ documents: [DOC] });
   api.getBundleMappings.mockResolvedValue(mappings(5));
-  api.getTobeNodeLines.mockResolvedValue({ node_id: 3, lines: LINES, lang_fallback: false });
+  api.getTobeNodeLines.mockResolvedValue({ node_id: 3, lines: LINES });
   api.listJustificationPhrases.mockResolvedValue({ phrases: [] });
   api.listBundleJustifications.mockResolvedValue({ items: [], revision: 5 });
   api.getRecommendations.mockResolvedValue({ items: [], axis_relaxed: false, ai: { state: "off" } });

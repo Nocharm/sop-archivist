@@ -642,7 +642,8 @@ function HiddenLineRow({ line, subject, search = null, canEdit, t, onMenu }: { l
       }}
     >
       <span className="asg-line-text">
-        <span className="asg-line-tag">{t(line.is_noise === true ? "assign.edit.tag.noise" : `assign.edit.tag.${line.lang}`)}</span>
+        {/* 숨은 줄은 흐림만 - 언어 꼬리표는 두지 않는다(원칙 4, 1차 LG). 잡음은 언어가 아니라 그대로 */}
+        {line.is_noise === true && <span className="asg-line-tag">{t("assign.edit.tag.noise")}</span>}
         {renderLineText(line, search, line.text || t("assign.asis.kind.blank"))}
       </span>
       {canEdit && (
