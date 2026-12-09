@@ -99,6 +99,8 @@ describe("listLineRows", () => {
     const rows = listLineRows([line(1), line(2, { table_index: 0 }), line(3)], [table(0)], 1).map((row) => (row.type === "table" ? `T${row.table.index}` : row.line.id));
 
     expect(rows).toEqual(["T0", 2, 3]);
+    // 머리 글 줄이 표의 하나뿐인 칸이어도 표 머리 줄은 남는다(시드 3.1 - 표 짚기의 손잡이)
+    expect(listLineRows([line(1, { table_index: 0 })], [table(0)], 1).map((row) => (row.type === "table" ? `T${row.table.index}` : row.line.id))).toEqual(["T0"]);
   });
 
   it("puts one head row before the first line of each table, inner tables included, band tables excluded", () => {

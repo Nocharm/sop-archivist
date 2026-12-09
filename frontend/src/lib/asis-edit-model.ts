@@ -50,12 +50,13 @@ export function listLineRows(lines: readonly AsisLine[], tables: readonly AsisTa
   const seen = new Set<number>();
   const rows: LineRow[] = [];
   for (const line of lines) {
-    if (line.id === headingLineId) continue;
     const table = line.table_index === undefined ? undefined : byIndex.get(line.table_index);
     if (table !== undefined && table.read_as !== "heading" && !seen.has(table.index)) {
       seen.add(table.index);
       rows.push({ type: "table", table });
     }
+    // 머리 글 줄이 표 칸이어도 그 표의 머리 줄은 남는다 - 표 도구 · Preview 짚기의 손잡이
+    if (line.id === headingLineId) continue;
     rows.push({ type: "line", line });
   }
   return rows;

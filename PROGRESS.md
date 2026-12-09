@@ -3,11 +3,15 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.0.69(2026-12-06 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-09 — 머리 글 줄의 표 머리 줄(v2.3.10, T1 회귀)
+
+- T1(v2.3.7)이 머리 글 줄을 펼친 줄에서 뺄 때 그 줄이 연 표 머리 줄까지 빠져, 표 칸 하나뿐인 묶음(시드 3.1)은 펼쳐도 줄이 없고 표 짚기 스모크가 실패했다. `listLineRows` · `hasGroupLinesBelow`가 표 머리 줄은 머리 글 줄을 포함한 보이는 줄로 세게 고침. 확인: vitest · lint · tsc, 스모크 6단계(표 · 그림 짚기, 줄 나누기 · 보내기, 줄 열기 · 찾기) 초록.
+
 ## 2026-12-09 — Preview 숨은 줄 번호(v2.3.9, 1차 N1)
 
 - 사진 유추 재현(IMG_1992 · 1993): 영문 문단만 Word 자동 번호(1.1.1.1.)이고 뒤 한글 문단은 번호 없는 번역인 합성 docx. 한글 묶음에서 눈 단추를 끄면 Preview 번호표(`readLineNumbers`)가 받은 줄에만 번호를 걸어 영문 번호 문단 넷이 번호 없이 그려졌다. 서버가 숨은 줄을 싣지 않을 때 문서마다 `hidden_numbers`(번호 있는 숨은 줄의 id · 자리 · 번호, `asis._list_hidden_numbers`)를 얇게 싣고, 화면은 자리 · 번호표 맨 뒤에 더한다(같은 문단을 나눈 보이는 줄이 먼저 잡는다). 줄 만들기 · 골든은 그대로.
 - Tree 쪽 확인: 한글 문단에 번호가 없는 것은 원본 그대로이고 1.1.1.1은 묶음 깊이 3 규칙대로 1.1.1 묶음 안 — 줄 만들기 안의 원인이 아니라 묻지 않음(README §7 N1). 두 묶음 언어 모두 시험(영어 묶음은 `hidden_numbers` 빔).
-- 확인: pytest(asis) · ruff · vitest · lint · tsc, 브라우저로 한글 묶음 1.1.1 Preview(번호 넷 모두 걸림), Preview 스모크(표 · 그림 짚기 단계는 T1 회귀로 실패 — 다음 커밋에서 고침). LG에서 남은 문서 줄(frontend/CLAUDE.md · frontend.md의 EN/KO 꼬리표)도 고침. pytest 전체에서 `test_recommend_scale.py::test_rank_at_the_text_caps`(시간 상한)가 개발 서버를 띄운 채 병렬로 돌 때 한 번 넘쳤고 혼자 돌리면 통과.
+- 확인: pytest(asis) · ruff · vitest · lint · tsc, 브라우저로 한글 묶음 1.1.1 Preview(번호 넷 모두 걸림), Preview 스모크(표 · 그림 짚기 단계는 T1 회귀로 실패 — 바로 다음 커밋에서 고침). LG에서 남은 문서 줄(frontend/CLAUDE.md · frontend.md의 EN/KO 꼬리표)도 고침. pytest 전체에서 `test_recommend_scale.py::test_rank_at_the_text_caps`(시간 상한)가 개발 서버를 띄운 채 병렬로 돌 때 한 번 넘쳤고 혼자 돌리면 통과.
 
 ## 2026-12-09 — 언어는 숨김/보임만(v2.3.8, 1차 LG)
 

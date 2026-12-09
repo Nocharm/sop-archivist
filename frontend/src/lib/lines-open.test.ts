@@ -56,6 +56,7 @@ describe("pickAutoOpen", () => {
     // 표 칸 줄 하나뿐이어도 펼치면 표 머리 줄이 선다 - 제목 줄로 읽는 표는 아니다
     expect(hasGroupLinesBelow({ lines: [{ ...line(1), kind: "cell", table_index: 0 }] }, [{ index: 0, read_as: "paragraphs" }])).toBe(true);
     expect(hasGroupLinesBelow({ lines: [{ ...line(1), kind: "cell", table_index: 0 }], heading_line_id: 1 }, [{ index: 0, read_as: "heading" }])).toBe(false);
+    expect(hasGroupLinesBelow({ lines: [{ ...line(1), kind: "cell", table_index: 0 }], heading_line_id: 1 }, [{ index: 0, read_as: "paragraphs" }])).toBe(true); // 머리 글 줄의 표 머리 줄
     expect(hasNodeLinesBelow({ n_lines: 0 })).toBe(false);
     expect(hasNodeLinesBelow({ n_lines: 2 })).toBe(true);
   });
