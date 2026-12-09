@@ -224,6 +224,7 @@ interface AsisDocument {
   tables: AsisTable[];        // 표마다 읽는 방식(표 순번 차례)
   groups: AsisGroup[];        // 문서 안 차례(열쇠가 처음 나온 자리)
   ungrouped_lines?: AsisLine[];   // with_hidden일 때만 — 어느 묶음에도 들지 않는 줄(잡음 · 머리말 · 꼬리말 · 각주 · 미주, hidden: true, noise_kind · part)
+  hidden_numbers?: { id: number; xml_path: string; number: string }[];  // with_hidden이 아닐 때만 — 싣지 않은 숨은 줄(다른 언어 · 잡음 · 묶음 밖) 가운데 번호가 있는 줄의 자리 · 번호. Preview가 그 자동 번호 문단에 번호를 건다(1차 N1 — 한글 묶음의 영문 6.1.1.1.)
 }
 
 interface AsisGroup {

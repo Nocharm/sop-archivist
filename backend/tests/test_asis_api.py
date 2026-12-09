@@ -15,7 +15,7 @@ from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from app.sop.models import AsisGroup, AsisLine, AsisTable
 from tests.access_helpers import add_grant, run_in_session
-from tests.docx_factory import build_docx, p, tbl
+from tests.docx_factory import build_docx, make_list, numbered, p, tbl
 from tests.golden.asis_cases import CASES
 from tests.sop_helpers import ADMIN, OUTSIDER, OWNER, create_bundle
 
@@ -132,6 +132,39 @@ def test_heading_line_is_left_unnamed_when_the_heading_cuts_it() -> None:
     line_id, text = find_heading_line([long])
     assert (line_id, len(text)) == (None, MAX_HEADING_CHARS)
     assert find_heading_line([blank]) == (None, "")
+
+
+def _build_numbered_interleaved() -> bytes:
+    """사진 유추 재현(IMG_1992 · 1993, 1차 N1) — 영문 문단만 Word 자동 번호(1.1.1.1.)이고 바로 뒤 한글 문단은 번호 없는 번역, 그림 · 표 캡션 한 쌍씩."""
+    levels = [("decimal", "%1."), ("decimal", "%1.%2."), ("decimal", "%1.%2.%3."), ("decimal", "%1.%2.%3.%4.")]
+    body = "".join([
+        numbered("SYNTHETIC Procedures", 1, 0), p("합성 절차"),
+        numbered("SYNTHETIC Operation", 1, 1), p("합성 작동"),
+        numbered("SYNTHETIC Start the instrument.", 1, 2), p("합성 기기를 켠다."),
+        numbered("SYNTHETIC Set the values as in Table 1.", 1, 3), p("표 1과 같이 값을 맞춘다."),
+        p("Figure 1 SYNTHETIC layout"), p("그림1 합성 배치"), p("Table 1 SYNTHETIC values"), p("표 1 합성 값"),
+    ])
+    return build_docx(body, numbering=make_list(1, levels, [1]))
+
+
+@pytest.mark.parametrize("output_lang", ["ko", "en"])
+def test_hidden_numbered_lines_still_send_their_number_for_the_preview(client: TestClient, output_lang: str) -> None:
+    bundle = create_bundle(client, output_lang=output_lang)
+    _upload(client, bundle["id"], _build_numbered_interleaved, "SYNTHETIC_SOP-QA-0190 Numbered.docx")
+
+    [document] = _get_asis(client, bundle["id"])["documents"]
+    [shown] = _get_asis(client, bundle["id"], hidden=True)["documents"]
+
+    # 숨은 줄을 싣지 않아도 그 문단 번호는 온다 — Preview가 눈 단추와 상관없이 1.1.1.1.을 건다(1차 N1)
+    numbers = {item["number"]: item["xml_path"] for item in document["hidden_numbers"]}
+    if output_lang == "ko":
+        assert numbers == {"1.": "document/body/p[1]", "1.1.": "document/body/p[3]", "1.1.1.": "document/body/p[5]", "1.1.1.1.": "document/body/p[7]"}
+    else:
+        assert numbers == {}  # 한글 줄은 번호가 없다
+    assert "hidden_numbers" not in shown  # 숨은 줄을 실으면 줄 자신이 번호를 갖는다
+    # Tree 쪽은 원본 그대로 — 번호 없는 한글 문단은 번호 없이, 네 마디 번호는 셋째 마디 묶음 안에(묶음 깊이 3)
+    group = _groups(_get_asis(client, bundle["id"]), document["id"])["1.1.1"]
+    assert [line["number"] for line in group if line["lang"] == "ko"] == ([None, None, None, None] if output_lang == "ko" else [])
 
 
 def test_ac2_ko_bundle_shows_korean_and_neutral_and_english_only_documents_fall_back(client: TestClient) -> None:

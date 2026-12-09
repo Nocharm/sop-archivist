@@ -56,9 +56,12 @@ export function readNumberedLevels(numberingXml: string): Map<string, string> {
 
 type NumberedLine = { id: number; number: string | null };
 
-/** As-is 문서의 줄들(/asis 응답) → 줄 id → 서버가 읽은 번호(`number`, 없으면 null). 화면은 이 값을 그대로 건다 - 번호를 세지 않는다 */
-export function readLineNumbers(document: { groups: readonly { lines: readonly NumberedLine[] }[]; ungrouped_lines?: readonly NumberedLine[] }): Map<number, string | null> {
-  const lines = [...document.groups.flatMap((group) => group.lines), ...(document.ungrouped_lines ?? [])];
+/**
+ * As-is 문서의 줄들(/asis 응답) → 줄 id → 서버가 읽은 번호(`number`, 없으면 null). 화면은 이 값을 그대로 건다 - 번호를 세지 않는다.
+ * 싣지 않은 숨은 줄의 번호(`hidden_numbers`)도 - 한글 묶음의 영문 자동 번호 문단이 눈 단추와 상관없이 번호를 갖는다(1차 N1)
+ */
+export function readLineNumbers(document: { groups: readonly { lines: readonly NumberedLine[] }[]; ungrouped_lines?: readonly NumberedLine[]; hidden_numbers?: readonly NumberedLine[] }): Map<number, string | null> {
+  const lines = [...document.groups.flatMap((group) => group.lines), ...(document.ungrouped_lines ?? []), ...(document.hidden_numbers ?? [])];
   return new Map(lines.map((line) => [line.id, line.number]));
 }
 

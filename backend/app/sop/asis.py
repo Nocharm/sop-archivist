@@ -253,6 +253,7 @@ async def load_bundle_asis(
                 "prev_table_index": prev.table_index,
             })
     groups_of: dict[int, list[dict[str, Any]]] = {}
+    hidden_numbers: dict[int, list[dict[str, Any]]] = {}
     for group in groups:
         group_lines = members.get(group.id, [])
         visible = pick_visible_lines(group_lines, bundle.output_lang)
@@ -260,6 +261,8 @@ async def load_bundle_asis(
         out_lines = [_build_line_out(line, names) for line, _ in visible]
         if with_hidden:
             out_lines = _merge_hidden(group_lines, out_lines, shown, names)
+        else:
+            hidden_numbers.setdefault(group.document_id, []).extend(_list_hidden_numbers(group_lines, shown))
         heading_line_id, heading_text = find_heading_line(line for line, _ in visible)
         item: dict[str, Any] = {
             "id": group.id, "key": group.key, "heading_text": heading_text, "heading_line_id": heading_line_id,
@@ -275,13 +278,25 @@ async def load_bundle_asis(
             "last_edit_id": last_edits.get(document.id), "tables": tables_of.get(document.id, []),
             "groups": groups_of.get(document.id, []),
         }
-        if with_hidden:
+        if not with_hidden:
+            item["hidden_numbers"] = hidden_numbers.get(document.id, []) + _list_hidden_numbers(ungrouped.get(document.id, []), set())
+        else:
             item["ungrouped_lines"] = [
                 {**_build_line_out(line, names), "hidden": True, "noise_kind": line.noise_kind, "part": line.part}
                 for line in ungrouped.get(document.id, [])
             ]
         out.append(item)
     return {"documents": out}
+
+
+def _list_hidden_numbers(lines: Sequence[Any], shown: Collection[int]) -> list[dict[str, Any]]:
+    """숨은 줄 가운데 번호가 있는 줄의 자리 · 번호 — 원본 보기(Preview)는 받은 줄의 number로만 자동 번호를 다시 건다.
+    숨은 줄을 싣지 않을 때도 그 문단 번호(한글 묶음의 영문 6.1.1.1. 등)가 빠지지 않게 이것만 얇게 싣는다(1차 N1)."""
+    return [
+        {"id": line.id, "xml_path": line.xml_path, "number": line.number}
+        for line in lines
+        if line.id not in shown and line.number and line.xml_path
+    ]
 
 
 def _build_line_out(line: Any, names: Mapping[str, str]) -> dict[str, Any]:

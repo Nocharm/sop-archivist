@@ -82,6 +82,14 @@ export interface AsisDocument {
   groups: AsisGroup[];
   /** 숨은 줄 보기일 때만 - 어느 묶음에도 들지 않는 줄(잡음 · 머리말 · 꼬리말 · 각주) */
   ungrouped_lines?: AsisLine[];
+  /** 숨은 줄 보기가 아닐 때만 - 싣지 않은 숨은 줄 가운데 번호가 있는 줄의 자리 · 번호. Preview가 그 문단 번호를 건다(1차 N1, 서버 asis._list_hidden_numbers) */
+  hidden_numbers?: AsisHiddenNumber[];
+}
+
+export interface AsisHiddenNumber {
+  id: number;
+  xml_path: string;
+  number: string;
 }
 
 // --- To-be (4절) ---

@@ -225,6 +225,12 @@ describe("listLinePlaces", () => {
     expect(listLinePlaces({ groups: [] })).toEqual([]);
   });
 
+  it("puts the places of hidden numbered lines last, after every shown line (1차 N1)", () => {
+    const document = { groups: [{ lines: [{ id: 2, xml_path: "document/body/p[2]" }] }], hidden_numbers: [{ id: 1, xml_path: "document/body/p[1]" }] };
+
+    expect(listLinePlaces(document)).toEqual([place(2, "document/body/p[2]"), place(1, "document/body/p[1]")]);
+  });
+
   it("adds every table with a place after the lines, under ids that never meet a line id", () => {
     // 표 머리 줄을 누르면 Preview가 그 표로 간다(사용자 요청 2026-12-06) - 표 자리는 미리 심어 다시 그리지 않는다
     const document = {

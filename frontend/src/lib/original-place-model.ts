@@ -335,11 +335,12 @@ export function getTablePlaceId(tableIndex: number): number {
 }
 
 /**
- * As-is 문서의 줄들(/asis 응답 - 묶음 안 줄과, 숨은 줄 보기일 때의 묶음 밖 줄)과 표들 → 원본에서 찾을 자리들. 자리가 없는 줄 · 표("")는 뺀다.
+ * As-is 문서의 줄들(/asis 응답 - 묶음 안 줄과, 숨은 줄 보기일 때의 묶음 밖 줄, 아닐 때의 숨은 번호 줄)과 표들 → 원본에서 찾을 자리들. 자리가 없는 줄 · 표("")는 뺀다.
  * 표 자리(표 전체 - 칠은 table)는 표 머리 줄을 누르면 Preview가 그 표로 가게 미리 심는다(사용자 요청 2026-12-06)
  */
-export function listLinePlaces(document: { groups: readonly { lines: readonly PlacedLine[] }[]; ungrouped_lines?: readonly PlacedLine[]; tables?: readonly PlacedTable[] }): OriginalPlace[] {
-  const lines = [...document.groups.flatMap((group) => group.lines), ...(document.ungrouped_lines ?? [])];
+export function listLinePlaces(document: { groups: readonly { lines: readonly PlacedLine[] }[]; ungrouped_lines?: readonly PlacedLine[]; hidden_numbers?: readonly PlacedLine[]; tables?: readonly PlacedTable[] }): OriginalPlace[] {
+  // 싣지 않은 숨은 줄의 번호 자리는 맨 뒤 - 같은 문단을 나눈 보이는 줄이 먼저 그 문단을 잡는다(applyServerNumbers는 앞 줄의 값을 쓴다)
+  const lines = [...document.groups.flatMap((group) => group.lines), ...(document.ungrouped_lines ?? []), ...(document.hidden_numbers ?? [])];
   const places = lines.filter((line) => line.xml_path !== "").map((line) => ({ id: line.id, paths: [line.xml_path] }));
   for (const table of document.tables ?? []) {
     if (table.xml_path !== undefined && table.xml_path !== "") places.push({ id: getTablePlaceId(table.index), paths: [table.xml_path] });
