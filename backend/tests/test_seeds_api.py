@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.sop import examples, ingest, recommend
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
+from app.sop.recommend import ParentView, find_answer_section
 from app.sop.models import Bundle, Mapping, MappingExample, SeedClear, SeedImport
 from scripts.synthetic_answer_sheets import (
     ANSWER_LINES,
@@ -201,12 +202,12 @@ def test_importing_layout_a_counts_and_assigns_like_the_generator(desk: SeedDesk
     assert counts == EXPECTED_COUNTS
     assert [(item["reason"]) for item in body["unmatched"]] == ["doc", "asis", "tobe"]
     assert body["record"]["sha256"] and body["record"]["file_name"] == get_file_name("A")
-    # 7.1: 두 줄이 같은 섹션 → 묶음 매핑 하나(줄 글자 B, N13-AC3)
+    # 7.1: 두 줄이 같은 섹션 → 묶음 매핑 하나(줄 글자 C, N13-AC3)
     group_71 = desk.group("7.1")
     assert (group_71["state"], _targets(group_71["targets"])) == ("assigned", {("node", desk.node("ch1/1.1"))})
     row_71 = next(row for row in desk.mappings()["rows"] if row["source_kind"] == "group" and row["source_id"] == desk.groups["7.1"])
-    assert (row_71["origin"], row_71["seed_line_label"]) == ("seed", "B")
-    # 7.3: 줄 글자 A(Chapter 2)는 ch2/2.1/A의 섹션, 조금 다른 글은 3-gram 코사인으로 맞춘다
+    assert (row_71["origin"], row_71["seed_line_label"]) == ("seed", "C")
+    # 7.3: 줄 글자 C(Chapter 2, 2.1)는 2.1에 묶음 C가 없어 섹션 ch2/2.1, 조금 다른 글은 3-gram 코사인으로 맞춘다
     assert _targets(desk.group("7.3")["targets"]) == {("node", desk.node("ch2/2.1"))}
     # 7.2: 1:다 줄은 WI 단계와 SOP 조항 둘 — 줄 매핑
     group_72 = desk.group("7.2")
@@ -444,6 +445,53 @@ def test_a_step_with_a_line_letter_falls_back_to_an_sop_clause(desk: SeedDesk) -
     assert body["record"]["unmatched_tobe"] == 1 and body["record"]["relaxed"] == 0
     row = next(row for row in desk.mappings()["rows"] if row["source_kind"] == "group" and row["source_id"] == desk.groups["7.4"])
     assert (row["target_node_id"], row["seed_line_label"]) == (desk.node("6.1"), "B")
+
+
+def _with_71_step(tobe_step: str) -> list:
+    return [
+        type(line)(**{**line.__dict__, "tobe_step": tobe_step}) if line.step == "7.1" else line for line in ANSWER_LINES
+    ]
+
+
+def _group_71_rows(desk: SeedDesk) -> dict[int, str]:
+    return {
+        row["target_node_id"]: row["seed_line_label"]
+        for row in desk.mappings()["rows"] if row["source_kind"] == "group" and row["source_id"] == desk.groups["7.1"]
+    }
+
+
+def test_line_letters_go_to_the_to_be_groups_of_that_section_one_row_each(desk: SeedDesk) -> None:
+    desk.import_sheet(build_answer_sheet("A", _with_71_step("A, B (Chapter 1, 1.1)")))
+
+    # 1.1에 묶음 A · B가 있다 — 섹션이 아니라 묶음마다 행 하나
+    assert _group_71_rows(desk) == {desk.node("ch1/1.1/A"): "A", desk.node("ch1/1.1/B"): "B"}
+
+
+def test_a_line_letter_without_a_step_goes_to_the_group_of_that_chapter(desk: SeedDesk) -> None:
+    lines = [
+        type(line)(**{**line.__dict__, "tobe_step": "A (Chapter 2)"}) if line.step == "7.1" else line for line in ANSWER_LINES
+    ]
+    desk.import_sheet(build_answer_sheet("A", lines))
+
+    assert _group_71_rows(desk) == {desk.node("ch2/2.1/A"): "A"}
+
+
+def test_a_line_letter_without_a_group_in_that_section_keeps_the_section_and_the_memo(desk: SeedDesk) -> None:
+    desk.import_sheet(build_answer_sheet("A", _with_71_step("B, C (Chapter 1, 1.2)")))
+
+    # 1.2에는 묶음 B만 있다 — B는 묶음, C는 섹션 1.2 + 메모(묶음을 새로 만들지 않는다)
+    assert _group_71_rows(desk) == {desk.node("ch1/1.2/B"): "B", desk.node("ch1/1.2"): "C"}
+
+
+def test_a_group_target_is_lifted_to_its_section_when_the_recommendation_is_scored() -> None:
+    views = {
+        1: ParentView(1, None, "chapter", False),
+        2: ParentView(2, 1, "step", True),
+        3: ParentView(3, 2, "line", False),
+    }
+
+    assert find_answer_section(3, views) == 2
+    assert find_answer_section(2, views) == 2
 
 
 def test_one_undo_takes_the_whole_import_back(client: TestClient, desk: SeedDesk) -> None:

@@ -92,7 +92,7 @@ export async function run() {
       await wait(page, "seeds-import-modal");
       check("the header row is found", (await page.locator('[data-testid="seeds-header-row"]').innerText()).includes("6"));
       check("the To-be document column shows its first value", (await page.locator('[data-testid="seeds-role-tobe_doc-value"]').innerText()).trim() === "WI-QA-0201");
-      check("the To-be step column shows the line-letter form", (await page.locator('[data-testid="seeds-role-tobe_step-value"]').innerText()).trim() === "B (Chapter 1, 1.1)");
+      check("the To-be step column shows the line-letter form", (await page.locator('[data-testid="seeds-role-tobe_step-value"]').innerText()).trim() === "C (Chapter 1, 1.1)"); // 합성 정답표의 글자 행은 그 섹션에 없는 글자(C) - 묶음 없음 → 섹션 + 메모 길을 지킨다(1차 G5, 있는 글자는 test_seeds_api)
       check("no issue is raised for the synthetic layout", (await page.locator('[data-testid^="seeds-issue-"]').count()) === 0);
       await takeShot("seeds-preview.png");
       await page.locator('[data-testid="seeds-import-submit"]').click();

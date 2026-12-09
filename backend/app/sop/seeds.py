@@ -521,6 +521,37 @@ def _find_line_label(doc: _TobeDoc, chapter: _Node, label: str, views: dict[int,
     return chapter.id, True
 
 
+def _find_line_groups(doc: _TobeDoc, section_id: int, labels: Sequence[str], views: dict[int, ParentView]) -> dict[str, int]:
+    """그 섹션 안에서 라벨(대문자)이 같은 To-be 묶음(줄 마디) — 라벨 → 마디 id. 섹션에 없는 라벨은 빠진다(묶음은 새로 만들지 않는다, Q07-4)."""
+    wanted = {label.upper() for label in labels}
+    found: dict[str, int] = {}
+    for node in doc.nodes:
+        key = node.label.upper()
+        if node.level == LEVEL_LINE and key in wanted and key not in found and find_answer_section(node.id, views) == section_id:
+            found[key] = node.id
+    return found
+
+
+def resolve_tobe_hits(docs: dict[str, _TobeDoc], views: dict[int, ParentView], doc_text: str, ref: StepRef) -> list[TobeHit]:
+    """resolve_tobe의 목록판 — 줄 글자 참조(`B, C (Chapter 1, 1.2)`)는 그 섹션에 같은 라벨의 묶음이 있으면 묶음마다 대상 하나
+    (`B, C` → 둘). 묶음이 없는 글자는 섹션 + 줄 글자 메모로 남긴다(지금까지와 같다)."""
+    hit = resolve_tobe(docs, views, doc_text, ref)
+    if not ref.labels or hit.kind != TARGET_NODE or hit.node_id is None:
+        return [hit]
+    doc_no = extract_doc_no(doc_text)
+    doc = docs.get(doc_no) if doc_no is not None else None
+    if doc is None:
+        return [hit]
+    groups = _find_line_groups(doc, hit.node_id, ref.labels, views)
+    if not groups:
+        return [hit]
+    hits = [TobeHit(TARGET_NODE, node_id=groups[label.upper()], label=label[:SEED_LINE_LABEL_MAX]) for label in ref.labels if label.upper() in groups]
+    missing = [label for label in ref.labels if label.upper() not in groups]
+    if missing:
+        hits.append(TobeHit(TARGET_NODE, node_id=hit.node_id, label=", ".join(missing)[:SEED_LINE_LABEL_MAX], relaxed=hit.relaxed))
+    return hits
+
+
 def resolve_tobe(docs: dict[str, _TobeDoc], views: dict[int, ParentView], doc_text: str, ref: StepRef) -> TobeHit:
     """To-be 문서 칸 조각과 단계 StepRef → 마디. 단계 `ch<n>/<n.m>`, Chapter `ch<n>`, 줄 글자는 그 Chapter 안 같은 라벨 마디의 섹션,
     SOP 조항은 그 경로(없으면 앞 마디로), 부록 `part:app<n>`. 줄 마디는 find_answer_section으로 섹션(없으면 Chapter)으로 올린다."""
@@ -595,9 +626,10 @@ def _resolve_row_hits(
     row: AnswerRow, docs: dict[str, _TobeDoc], views: dict[int, ParentView]
 ) -> list[TobeHit]:
     return [
-        resolve_tobe(docs, views, doc_text, ref)
+        hit
         for doc_text, step_text in pair_fragments(row.tobe_doc, row.tobe_step)
         for ref in parse_step_fragment(step_text)
+        for hit in resolve_tobe_hits(docs, views, doc_text, ref)
     ]
 
 

@@ -64,18 +64,18 @@ DEFAULT_JUSTIFICATION = "Restructured into WI by task."  # 가장 많이 나오�
 WI, SOP = "WI-QA-0201", "SOP-QA-0101"
 
 ANSWER_LINES: tuple[AnswerLine, ...] = (
-    # 7.1 — 두 줄이 같은 섹션(ch1/1.1)으로 간다 → 묶음 매핑 하나, 줄 글자 B(N13-AC3)
-    AnswerLine("SOP-QA-0114", "7.1", "Look at the level indicator of Instrument X.", WI, "B (Chapter 1, 1.1)", "matched",
+    # 7.1 — 두 줄이 같은 섹션(ch1/1.1)으로 간다 → 묶음 매핑 하나, 줄 글자 C(N13-AC3 — 1.1에는 묶음 C가 없어 섹션 + 메모. 묶음이 있는 글자는 G5 시험이 줄을 바꿔 쓴다)
+    AnswerLine("SOP-QA-0114", "7.1", "Look at the level indicator of Instrument X.", WI, "C (Chapter 1, 1.1)", "matched",
                ("ch1/1.1",), tobe_title="Balance check"),
     AnswerLine("SOP-QA-0114", "7.1", "Turn the leveling feet until the bubble is centered.", WI, "Chapter 1 (1.1)", "matched",
                ("ch1/1.1",)),
     # 7.2 — 둘째 줄은 1:다(WI 단계 + SOP 조항) → 줄 매핑
-    AnswerLine("SOP-QA-0114", "7.2", "Wait until the display is stable.", WI, "Chapter 1 - 1.2 - A", "matched", ("ch1/1.2",),
+    AnswerLine("SOP-QA-0114", "7.2", "Wait until the display is stable.", WI, "Chapter 1 - 1.2 - C", "matched", ("ch1/1.2",),
                change="Shortened."),
     AnswerLine("SOP-QA-0114", "7.2", "Press the zero key and confirm that the display shows 0.0000 g.", f"1) {WI} 2) {SOP}",
-               "1) Chapter 1, 1.2, B 2) 6.1", "matched", ("ch1/1.2", "6.1"), justification="Split between WI and SOP."),
-    # 7.3 — 단계 없는 줄 글자(A (Chapter 2) → ch2/2.1/A의 섹션), 글이 조금 다른 줄(3-gram 코사인으로 맞춤)
-    AnswerLine("SOP-QA-0114", "7.3", "Place the sample container on the center of the pan.", WI, "A (Chapter 2)", "matched",
+               "1) Chapter 1, 1.2, C 2) 6.1", "matched", ("ch1/1.2", "6.1"), justification="Split between WI and SOP."),
+    # 7.3 — 단계 없는 줄 글자(C (Chapter 2, 2.1) → 2.1에 묶음 C가 없어 섹션 ch2/2.1), 글이 조금 다른 줄(3-gram 코사인으로 맞춤)
+    AnswerLine("SOP-QA-0114", "7.3", "Place the sample container on the center of the pan.", WI, "C (Chapter 2, 2.1)", "matched",
                ("ch2/2.1",)),
     AnswerLine("SOP-QA-0114", "7.3", "Write down the displayed value on the record sheet.", WI, "Chapter 2 (2.1)", "matched",
                ("ch2/2.1",)),
