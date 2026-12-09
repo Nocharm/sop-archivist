@@ -10,7 +10,7 @@ import { AssignBoard } from "@/components/assign/assign-board";
 import { listToasts } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
 import type { AsisEditResult } from "@/lib/api-asis-edit";
-import type { AsisDocument, AsisLine, GroupState, Mappings, MappingWrite, TobeDocument, TobeEditMark, TobeLine, TobeNode } from "@/lib/api-assign";
+import type { AsisDocument, AsisLine, GroupState, Mappings, MappingWrite, TobeDocument, TobeEditMark, TobeLine, TobeMergedTitleLine, TobeNode } from "@/lib/api-assign";
 import type { Bundle } from "@/lib/api-bundles";
 import type { TobeEditInput, TobeEditResult } from "@/lib/api-tobe-edit";
 import { clearBundleStore, putBundle } from "@/lib/bundle-store";
@@ -471,5 +471,20 @@ describe("keys and picks around the structure fix", () => {
     await press("Enter", "Enter");
     await flush();
     expect(api.saveMappings).toHaveBeenCalledTimes(1);
+  });
+
+  it("a merged section's title shows as a tagged line in its place, with no line menu", async () => {
+    const merged: TobeMergedTitleLine = { id: null, node_id: 3, lang: "en", kind: "merged_title", text: "SYNTHETIC merged title", icon_tokens: [], merged_from: 9, hidden: false };
+    api.getTobeNodeLines.mockResolvedValue({ node_id: 3, lines: [LINES[0], merged, LINES[1]] });
+    await mount();
+    await click("assign-node-3-toggle");
+    await flush();
+
+    const row = find("assign-tobe-merged-title-9-en");
+    expect(row?.textContent).toBe("Merged titleSYNTHETIC merged title");
+    const rows = [...(find("assign-node-3-lines")?.children ?? [])].map((child) => (child as HTMLElement).dataset.testid);
+    expect(rows).toEqual(["assign-tobe-line-301", "assign-tobe-merged-title-9-en", "assign-tobe-line-302"]);
+    expect(row?.querySelector("[data-testid$='-menu']")).toBeNull();
+    expect(find("assign-tobe-line-301-menu")).not.toBeNull();
   });
 });

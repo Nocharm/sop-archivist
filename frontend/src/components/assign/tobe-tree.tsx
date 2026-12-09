@@ -34,7 +34,7 @@ import { useI18n } from "@/lib/i18n";
 import { hasNodeLinesBelow, planShownLines, readLineLimit, type ShownLines } from "@/lib/lines-open";
 import { buildTobeRowIndex, getAnchorKey, type TobeLinkView } from "@/lib/link-lines";
 import { isShownTobeLine, listTobeJumpMarks, readTobeLinePath, type JumpRequest } from "@/lib/preview-jump-model";
-import { getEditOpKey, type TobeEditSubject } from "@/lib/tobe-edit-model";
+import { getEditOpKey, isMergedTitleLine, type TobeEditSubject } from "@/lib/tobe-edit-model";
 import { foldLongLine } from "@/lib/tobe-line-fold";
 import type { FilterTone } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
@@ -48,7 +48,7 @@ const NO_FROM: ReadonlyMap<number, string> = new Map();
 const NO_IDS: ReadonlySet<number> = new Set();
 const NO_REVEALED: readonly number[] = [];
 const NO_ROWS: readonly TobeRow[] = [];
-const readItemId = (item: { id: number }) => item.id;
+const readItemId = (item: { id: number | null }) => item.id;
 
 interface TobeTreeProps {
   rows: readonly TobeRow[];
@@ -540,10 +540,27 @@ function NodeLines({ nodeId, document, depth, limit, search, canEdit, openMenuId
   // 글이 빈 줄은 빼되 자리가 있는 그림 줄은 "Figure"로 남긴다 - 누르면 Preview가 그 그림으로 간다(lib/preview-jump-model)
   const lines = loaded.data.lines.filter((line) => isShownTobeLine(line) && (showHidden || !line.hidden));
   const shown = planShownLines(lines, readItemId, { isOpen: true, lineLimit: limit, revealed: NO_REVEALED });
-  const jumpMarks = listTobeJumpMarks(lines);
+  const jumpMarks = listTobeJumpMarks(lines.filter((line) => !isMergedTitleLine(line)));
   return (
     <div className="asg-node-lines" style={indent} data-tree-block data-testid={`assign-node-${nodeId}-lines`}>
       {lines.length === 0 ? <p className="text-ink-3">{t("assign.tobe.noText")}</p> : shown.rows.map((line) => {
+            // 합친 섹션의 제목 줄(서버가 읽을 때 끼운 줄) - 꼬리표와 글만, 메뉴 · 오른쪽 클릭 · 짚기 · 찾기 칠이 없다
+            if (isMergedTitleLine(line)) {
+              return (
+                <div
+                  key={`merged-${line.merged_from}-${line.lang}`}
+                  className="asg-tline"
+                  data-testid={`assign-tobe-merged-title-${line.merged_from}-${line.lang}`}
+                  data-hidden={line.hidden === true ? "" : undefined}
+                  data-search-miss={search !== null ? "" : undefined}
+                >
+                  <span className="asg-tline-text">
+                    <span className="tag asg-merged-tag">{t("assign.tobe.mergedTitle")}</span>
+                    {line.text}
+                  </span>
+                </div>
+              );
+            }
             const subject: TobeEditSubject = { kind: "line", document, nodeId, line };
             const hit = search?.hits.get(line.id);
             const path = readTobeLinePath(line);

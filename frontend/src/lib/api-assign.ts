@@ -156,11 +156,28 @@ export interface TobeLine {
   place?: { kind: "figure" | "table"; xml_path: string } | null;
   /** 숨은 줄 - 기본 보기에서 빠지는 줄(출력 언어 줄이 있는 마디의 다른 언어 줄). 판정은 서버 load_node_lines 한 곳, 화면은 숨은 줄 보기를 켤 때만 그린다 */
   hidden?: boolean;
+  /** 저장된 줄은 늘 null - 합친 제목 줄(TobeMergedTitleLine)만 값이 있다 */
+  merged_from?: null;
+}
+
+/** 합친(숨긴) 섹션의 제목 줄(1차 C4) - 저장된 줄이 아니라 서버가 읽을 때 그 마디가 있던 자리에 끼운 줄(tobe_live.select_merged_titles).
+ * 줄 id가 없고 메뉴 · 고르기 · Preview 짚기가 없다. 되돌리면 사라진다 */
+export interface TobeMergedTitleLine {
+  id: null;
+  /** 받는 산 마디 */
+  node_id: number;
+  lang: string;
+  kind: "merged_title";
+  text: string;
+  icon_tokens: IconToken[];
+  /** 그 제목의 숨긴 마디 id */
+  merged_from: number;
+  hidden?: boolean;
 }
 
 export interface TobeNodeLines {
   node_id: number;
-  lines: TobeLine[];
+  lines: (TobeLine | TobeMergedTitleLine)[];
 }
 
 /** 찾기용 줄 하나(사용자 요청 2026-12-06) - 나무에 보이는 마디(node_id)의 글에 든 줄. 마디마다의 글은 펼친 글(getTobeNodeLines)과 같은 범위 · 같은 언어다 */

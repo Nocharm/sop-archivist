@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.0.69(2026-12-06 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-10 — 합친 섹션의 제목 글을 남김(v2.3.18, 1차 C4)
+
+- 넘김 MD C §6, 설계 메모 `2026-12-10-tobe-merged-title-design.md`: 숨긴 마디의 제목을 읽을 때 줄처럼(`tobe_live.select_merged_titles` — 숨긴 마디를 읽는 유일한 길, 불변식 시험) 넣고 `tobe_tree.place_merged_titles` / `build_section_text(merged_titles=…)`로 쓰는 곳 다섯(바뀌지 않음 · 추천 점수 글 · Batch · `/lines` kind merged_title · 예시)이 같이 읽는다. 자리는 언어마다, 옮긴 첫 줄이 지금 든 섹션 앞(없으면 사슬), 첫 줄이 그 마디 제목 줄(T2)이면 넣지 않음. 구현은 하위 에이전트(opus).
+- 브랜치 끝 검토로 고침: 보일 언어를 저장된 줄로만 고름(합친 영어 제목 하나가 한국어 줄을 숨기던 것), 자리 줄이 다른 섹션으로 가면 제목도 따라감, 질의 셋으로(줄 글 전부 읽지 않음). 남긴 것: 찾기(/tobe/lines)에는 안 듦, 제목뿐인 섹션끼리 합치면 펼칠 단추 없음. 확인: pytest 2037 · ruff, vitest 1305 · lint · tsc · build, 스모크 69 초록, 화면에서 꼬리표 줄 봄. 실사례(SOP-00052 6.1.3.2 → 6.1.3.1)는 못 봤다 — :4444.
+
 ## 2026-12-10 — 윗섹션에 합치기(v2.3.17, 1차 C3)
 
 - 넘김 MD C §5: 첫 자식 섹션(앞 형제 없음)은 윗마디가 섹션이면 윗섹션에 합친다. 판정은 `tobe_structure.map_merge_targets` 하나(`MergeTarget(into_id, previous|parent)`), 새 op 없이 demote의 합칠 곳만 넓힘 — 기록 꼴이 같아 되돌리기 · 다시 읽기(B4 DemoteRestore)는 그대로. `/tobe` 마디에 `demote_into`, `can_demote`는 같은 값으로 남김. 구현은 하위 에이전트(opus).

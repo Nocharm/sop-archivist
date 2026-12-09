@@ -90,6 +90,14 @@ def reads_tobe_nodes_directly(node: ast.AST) -> bool:
     return isinstance(root, ast.Name) and root.id == "TobeNode"
 
 
+def reads_retired_nodes(node: ast.AST) -> bool:
+    """`TobeNode.retired_edit_id.is_not(None)` — a query that picks the nodes merged away (hidden) on purpose."""
+    return (
+        isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in {"is_not", "isnot"}
+        and ast.unparse(node.func.value).endswith("retired_edit_id")
+    )
+
+
 BARE_NOQA = re.compile(r"#\s*noqa(?::\s*[A-Z]+[0-9]+(?:\s*,\s*[A-Z]+[0-9]+)*)?\s*$")
 
 
@@ -162,6 +170,29 @@ def test_tobe_node_lists_skip_merged_nodes() -> None:
     assert found == [], f"Read To-be nodes through tobe_live.select_live_nodes(...), not select(TobeNode…): {found}"
 
 
+def test_merged_node_titles_have_one_read_path() -> None:
+    """A merged (hidden) node's title shows at read time inside the live section it went into (1차 C4) — one function reads it,
+    tobe_live.select_merged_titles, so every reader (unchanged · recommend · Batch · section lines · examples) sees the same lines (G15).
+
+    How to fix: pass `merged_titles=await select_merged_titles(session, document_ids)` to tobe_tree.build_section_text (or
+    tobe_tree.merge_title_lines) instead of querying hidden nodes. Only tobe_live.py and the structure edit / re-read pick hidden nodes.
+    """
+    allowed = frozenset({"app/sop/tobe_live.py", "app/sop/tobe_edit.py", "app/sop/tobe_reread.py"})
+    found = _find(reads_retired_nodes, APP.rglob("*.py"), allowed)
+    assert found == [], f"Read merged node titles through tobe_live.select_merged_titles, not retired_edit_id.is_not(None): {found}"
+    tree = ast.parse((APP / "sop" / "tobe_live.py").read_text(encoding="utf-8"))
+    title_readers = sorted(
+        function.name
+        for function in ast.walk(tree)
+        if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef)
+        and any(
+            isinstance(node, ast.Attribute) and node.attr in {"title_ko", "title_en"} and ast.unparse(node.value) == "TobeNode"
+            for node in ast.walk(function)
+        )
+    )
+    assert title_readers == ["select_merged_titles"], f"In tobe_live.py only select_merged_titles reads node titles: {title_readers}"
+
+
 def test_noqa_comments_give_a_reason() -> None:
     found = []
     for path in sorted(APP.rglob("*.py")):
@@ -187,6 +218,7 @@ def test_noqa_comments_give_a_reason() -> None:
         (logs_with_traceback, "logger.exception('job failed')", "logger.error('job failed: %s', type(exc).__name__)"),
         (reads_tobe_nodes_directly, "select(TobeNode.id, TobeNode.level)", "select_live_nodes(TobeNode.id, TobeNode.level)"),
         (reads_tobe_nodes_directly, "select(func.count()).select_from(TobeNode)", "select(TobeLine.node_id).join(TobeNode)"),
+        (reads_retired_nodes, "q.where(TobeNode.retired_edit_id.is_not(None))", "q.where(TobeNode.retired_edit_id.is_(None))"),
     ],
 )
 def test_predicates_catch_the_bad_form_only(predicate: Predicate, bad: str, good: str) -> None:

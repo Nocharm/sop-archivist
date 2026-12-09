@@ -1,7 +1,7 @@
 // To-be 구조 고침의 화면 규칙 - 메뉴 항목이 켜지는지(서버가 보낸 demote_into · edge · can_promote만 읽는다 - tobe_structure의 사본을 두지 않는다, G15),
 // 고침 입력 만들기, 확인 창의 수 · 받는 섹션, "고침" 표시의 글. 판정은 서버가 다시 한다 - 여기서 켠 항목도 서버가 거절할 수 있고(그 까닭은 rule.* 문구).
 
-import type { TobeDemoteInto, TobeDocument, TobeEditMark, TobeLine, TobeNode } from "./api-assign";
+import type { TobeDemoteInto, TobeDocument, TobeEditMark, TobeLine, TobeMergedTitleLine, TobeNode } from "./api-assign";
 import type { TobeEditInput, TobeMovedMapping } from "./api-tobe-edit";
 
 /** 메뉴를 연 대상 - 섹션 줄 · 펼친 섹션의 글 줄 · 문서 머리 */
@@ -45,6 +45,11 @@ export function readLineMenu(line: TobeLine): { promote: TobeMenuItem; movePrev:
     movePrev: edge === "first" ? ON : off("assign.tobeEdit.movePrevOff"),
     moveNext: edge === "last" ? ON : off("assign.tobeEdit.moveNextOff"),
   };
+}
+
+/** 합친(숨긴) 섹션의 제목 줄인가(서버 kind merged_title, 1차 C4) - 그 줄은 ⋯ 메뉴 · 오른쪽 클릭 · 고르기 · Preview 짚기가 없다 */
+export function isMergedTitleLine(line: TobeLine | TobeMergedTitleLine): line is TobeMergedTitleLine {
+  return line.kind === "merged_title";
 }
 
 /** 문서 머리 ⋯의 되돌리기 - 그 문서에 고침이 있을 때만(남의 것이면 서버가 undo_conflict로 거절한다) */

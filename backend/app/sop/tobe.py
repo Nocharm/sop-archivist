@@ -24,7 +24,7 @@ from app.sop.icon_dictionary import load_icon_names
 from app.sop.icon_rules import name_tokens
 from app.sop.membership import ensure_active_account, ensure_known_roles, resolve_bundle_role
 from app.sop.models import Block, Bundle, DocTable, Document, Extraction, TobeEdit, TobeLine, TobeNode
-from app.sop.tobe_live import select_live_nodes
+from app.sop.tobe_live import select_live_nodes, select_merged_titles
 from app.sop.tobe_places import (
     LineBlock,
     LinePlaceKind,
@@ -43,12 +43,14 @@ from app.sop.tobe_tree import (
     KIND_FIGURE,
     KIND_HEADING,
     LEVEL_LINE,
+    MergedTitle,
     TreeDraft,
     build_section_text,
     format_node_label,
     is_title_line,
     list_section_nodes,
     pick_node_title,
+    pick_text_lang,
 )
 
 logger = logging.getLogger(__name__)
@@ -57,6 +59,7 @@ logger = logging.getLogger(__name__)
 TobeNodeIdPath = Annotated[int, Path(ge=1, le=2_147_483_647)]
 HEAD_TEXT_CHARS = 120  # 나무 응답의 첫 줄 첫 조각 길이(글자) — 넘으면 줄임표를 붙인다
 ELLIPSIS = "…"
+KIND_MERGED_TITLE = "merged_title"  # /lines 줄 종류 — 합친(숨긴) 섹션의 제목을 읽을 때 끼운 줄(1차 C4). 저장된 줄의 kind에는 없다
 _OTHER_LANG = {"ko": "en", "en": "ko"}
 assert tuple(_OTHER_LANG) == OUTPUT_LANGS
 
@@ -117,10 +120,10 @@ class TobeLinePlaceOut(BaseModel):
 
 
 class TobeLineOut(BaseModel):
-    id: int
-    node_id: int  # 이 줄이 바로 든 마디(섹션 아래의 줄 마디일 수 있다)
+    id: int | None  # 합친 제목 줄(kind merged_title)만 null — 저장된 줄이 아니다
+    node_id: int  # 이 줄이 바로 든 마디(섹션 아래의 줄 마디일 수 있다). 합친 제목 줄은 받는 산 마디
     lang: str
-    kind: str
+    kind: str  # 줄 종류(tobe_tree KIND_*), 또는 merged_title — 합친(숨긴) 섹션의 제목을 읽을 때 끼운 줄(1차 C4, 메뉴 · 고르기 · 짚기 없음)
     text: str
     icon_tokens: list[dict[str, object]]  # [{at, md5, name}] — name은 묶음 > 사전 이름(출력 언어), 없으면 null(N6-R7)
     # 섹션 경계에 닿았나(tobe_structure.find_line_edges) — first는 앞 섹션으로, last는 뒤 섹션으로 보낼 수 있다. 그 언어에서 섹션의
@@ -133,6 +136,7 @@ class TobeLineOut(BaseModel):
     place: TobeLinePlaceOut | None = None  # 그림 · 표 줄만(tobe_places.find_line_place) — 그 밖의 줄은 null
     # 숨은 줄 — 기본 보기에서 빠진다(출력 언어 줄이 있을 때의 다른 언어 줄). 화면은 숨은 줄 보기를 켤 때만 그린다(한 요청에 함께 실어 켜면 바로 보인다)
     hidden: bool = False
+    merged_from: int | None = None  # 합친 제목 줄이면 그 숨긴 마디 id(tobe_live.select_merged_titles), 아니면 null
 
 
 class TobeLinesOut(BaseModel):
@@ -386,6 +390,7 @@ def _build_node_out(
 
 async def load_node_lines(session: AsyncSession, node: TobeNode, bundle: Bundle) -> TobeLinesOut:
     """그 마디의 글(build_section_text) — 두 언어 줄을 문서 차례로, 보이는 줄은 출력 언어 줄, 하나도 없으면 다른 언어 줄(보통 줄로 — 1차 D6).
+    합친(숨긴) 섹션의 제목은 그 자리에 kind merged_title 줄로 든다(id null · merged_from — 1차 C4).
 
     그 밖의 줄은 hidden — 숨은 줄 판정은 여기 한 곳이다(화면은 hidden을 보고 빼거나 흐리게 그린다).
     """
@@ -417,29 +422,32 @@ async def load_node_lines(session: AsyncSession, node: TobeNode, bundle: Bundle)
             continue  # 제목 줄 — 섹션 행에 제목으로 이미 있다(원칙 1)
         lines_by_node.setdefault(line.node_id, []).append(line)
 
-    def gather(lang: str | None) -> list[TobeLine]:
-        return build_section_text(refs[node.id], lang, lambda ref: below.get(ref.id, ()), lambda ref: lines_by_node.get(ref.id, ()))
-
-    lines = gather(None)
-    shown_lang = output_lang
-    if not any(line.lang == output_lang for line in lines):
-        shown_lang = _OTHER_LANG[output_lang]
-    names = await load_icon_names(session, bundle.id, output_lang) if any(line.icon_tokens for line in lines) else {}
-    line_blocks, tables = await _load_line_place_inputs(session, node.document_id, {line.block_seq for line in lines})
-    frame_tables = has_frame_tables(ref.level for ref in refs.values())
-    return TobeLinesOut(
-        node_id=node.id,
-        lines=[
-            TobeLineOut(
-                id=line.id, node_id=line.node_id, lang=line.lang, kind=line.kind, text=line.text,
-                icon_tokens=name_tokens(line.icon_tokens or (), names), edge=edges.get(line.id),
-                can_promote=line.id not in promote_blocks, promote_reason=promote_blocks.get(line.id),
-                place=_to_place_out(find_line_place(line.kind, line_blocks.get(line.block_seq), tables, frame_tables=frame_tables)),
-                hidden=line.lang != shown_lang,
-            )
-            for line in lines
-        ],
+    # 합친(숨긴) 섹션의 제목은 그 마디가 있던 자리에 줄처럼 든다(1차 C4) — 저장된 줄이 아니라 id · 메뉴 · 자리가 없다
+    merged = await select_merged_titles(session, [node.document_id])
+    lines = build_section_text(
+        refs[node.id], None, lambda ref: below.get(ref.id, ()), lambda ref: lines_by_node.get(ref.id, ()), merged_titles=merged,
     )
+    stored = [line for line in lines if not isinstance(line, MergedTitle)]
+    shown_lang = pick_text_lang(stored, output_lang)  # 저장된 줄로만 — 합친 제목 하나가 다른 언어 줄 대신 보이기를 막지 않게
+    names = await load_icon_names(session, bundle.id, output_lang) if any(line.icon_tokens for line in stored) else {}
+    line_blocks, tables = await _load_line_place_inputs(session, node.document_id, {line.block_seq for line in stored})
+    frame_tables = has_frame_tables(ref.level for ref in refs.values())
+
+    def to_out(line: TobeLine | MergedTitle) -> TobeLineOut:
+        if isinstance(line, MergedTitle):
+            return TobeLineOut(
+                id=None, node_id=line.node_id, lang=line.lang, kind=KIND_MERGED_TITLE, text=line.text, icon_tokens=[],
+                hidden=line.lang != shown_lang, merged_from=line.merged_from,
+            )
+        return TobeLineOut(
+            id=line.id, node_id=line.node_id, lang=line.lang, kind=line.kind, text=line.text,
+            icon_tokens=name_tokens(line.icon_tokens or (), names), edge=edges.get(line.id),
+            can_promote=line.id not in promote_blocks, promote_reason=promote_blocks.get(line.id),
+            place=_to_place_out(find_line_place(line.kind, line_blocks.get(line.block_seq), tables, frame_tables=frame_tables)),
+            hidden=line.lang != shown_lang,
+        )
+
+    return TobeLinesOut(node_id=node.id, lines=[to_out(line) for line in lines])
 
 
 def _to_place_out(place: tuple[LinePlaceKind, str] | None) -> TobeLinePlaceOut | None:

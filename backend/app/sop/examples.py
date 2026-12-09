@@ -35,9 +35,9 @@ from app.sop.mapping_rules import (
     resolve_targets,
 )
 from app.sop.models import AsisGroup, AsisLine, Bundle, Document, Mapping, MappingExample, TobeLine, TobeNode
-from app.sop.tobe_live import select_live_nodes
+from app.sop.tobe_live import select_live_nodes, select_merged_titles
 from app.sop.section_rank import SectionEntry, SectionIndex, build_group_score_text, build_section_index, score_sections
-from app.sop.tobe_tree import build_section_text, list_section_nodes
+from app.sop.tobe_tree import build_section_text, list_section_nodes, pick_text_lang
 
 logger = logging.getLogger(__name__)
 
@@ -142,10 +142,12 @@ async def load_node_briefs(session: AsyncSession, node_ids: Collection[int], lan
     def get_lines(node: _TreeNode) -> list[_TreeLine]:
         return lines_of.get(node.id, [])
 
-    other = OTHER_LANG[lang]
+    merged = await select_merged_titles(session, list(docs))  # 합친 섹션의 제목도 첫 줄들에 든다(1차 C4)
     briefs = {}
     for node in targets:
-        lines = build_section_text(node, lang, get_children, get_lines) or build_section_text(node, other, get_children, get_lines)
+        # 언어는 저장된 줄로만 고르고(pick_text_lang — 합친 제목은 보지 않는다) 그 언어의 제목을 더한다
+        shown = pick_text_lang(build_section_text(node, None, get_children, get_lines), lang)
+        lines = build_section_text(node, shown, get_children, get_lines, merged_titles=merged)
         title = (node.title_ko if lang == "ko" else node.title_en) or (node.title_en if lang == "ko" else node.title_ko)
         kind, doc_no = docs[node.document_id]
         briefs[node.id] = NodeBrief(

@@ -45,7 +45,7 @@ from app.sop.models import (
     TobeLine,
     TobeNode,
 )
-from app.sop.tobe_live import select_live_nodes
+from app.sop.tobe_live import select_live_nodes, select_merged_titles
 from app.sop.section_rank import (
     AI_CANDIDATE_LIMIT,
     RECOMMEND_LIMIT,
@@ -58,7 +58,7 @@ from app.sop.section_rank import (
     find_prev_target,
     rank_sections,
 )
-from app.sop.tobe_tree import find_section_node
+from app.sop.tobe_tree import MergedTitle, find_section_node
 
 READY_STATUS = "ready"
 LEVEL_CHAPTER = "chapter"
@@ -226,8 +226,12 @@ class _LineRow:
     text: str
 
 
-def _build_index(nodes: Sequence[_NodeRow], lines_of: dict[int, list[_LineRow]], lang: str) -> tuple[SectionIndex, dict[int, str]]:
-    """섹션 글 → 색인과 섹션 글 해시(스레드에서). 후보는 is_section 마디, 넣는 차례는 문서 차례(올린 차례) → 마디 차례다."""
+def _build_index(
+    nodes: Sequence[_NodeRow], lines_of: dict[int, list[_LineRow]], lang: str,
+    merged: ReadMapping[int, Sequence[MergedTitle]] | None = None,
+) -> tuple[SectionIndex, dict[int, str]]:
+    """섹션 글 → 색인과 섹션 글 해시(스레드에서). 후보는 is_section 마디, 넣는 차례는 문서 차례(올린 차례) → 마디 차례다. merged는 합친
+    섹션의 제목(tobe_live.select_merged_titles, 1차 C4) — 받는 섹션의 점수 글에 든다."""
     children: dict[int, list[_NodeRow]] = {}
     for node in nodes:
         if node.parent_id is not None:
@@ -236,7 +240,7 @@ def _build_index(nodes: Sequence[_NodeRow], lines_of: dict[int, list[_LineRow]],
         SectionEntry(
             node_id=node.id, document_id=node.document_id,
             text=build_section_score_text(
-                node, lang, lambda item: children.get(item.id, ()), lambda item: lines_of.get(item.id, ())
+                node, lang, lambda item: children.get(item.id, ()), lambda item: lines_of.get(item.id, ()), merged_titles=merged
             ),
         )
         for node in nodes
@@ -281,7 +285,9 @@ async def _load_cached_index(session: AsyncSession, bundle_id: int, lang: str) -
                 .where(TobeNode.document_id.in_(document_ids))
             ):
                 lines_of.setdefault(row.node_id, []).append(_LineRow(row.lang, row.order_index, row.text))
-        index, text_hashes = await asyncio.to_thread(_build_index, nodes, lines_of, lang)
+        # 합친 섹션의 제목(1차 C4) — 해시가 고침 id 목록을 품어 합치기 · 되돌리기 뒤에 다시 짓는다
+        merged = await select_merged_titles(session, document_ids) if nodes else {}
+        index, text_hashes = await asyncio.to_thread(_build_index, nodes, lines_of, lang, merged)
         built = _INDEX_CACHE[key] = _CachedIndex(tobe_hash, index, text_hashes)
         _INDEX_CACHE.move_to_end(key)
         while len(_INDEX_CACHE) > INDEX_CACHE_BUNDLES:

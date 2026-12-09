@@ -17,12 +17,12 @@ from typing import Protocol, TypeVar
 
 import numpy as np
 
-from app.sop.asis_groups import OTHER_LANG, is_content_line, pick_visible_lines
+from app.sop.asis_groups import is_content_line, pick_visible_lines
 from app.sop.constants import TARGET_NODE
 from app.sop.identity_text import normalize_wording
 from app.sop.mapping_rules import MappingRow, SourceKey, SourceRef, resolve_targets
 from app.sop.numbering import get_content_start
-from app.sop.tobe_tree import build_section_text
+from app.sop.tobe_tree import MergedTitle, build_section_text, pick_text_lang
 
 NGRAM = 3  # 글자 n-gram 길이(공백 포함) — 실사례에서 미리 잰 값(01-evidence §2)이 3이다
 GROUP_TEXT_MAX_CHARS = 2000  # 묶음 점수 글 길이 — 넘으면 자른다
@@ -106,15 +106,18 @@ def build_section_score_text(
     lang: str,
     get_children: Callable[[NodeT], Iterable[NodeT]],
     get_lines: Callable[[NodeT], Iterable[LineT]],
+    *,
+    merged_titles: Mapping[int, Sequence[MergedTitle]] | None = None,
 ) -> str:
-    """섹션 점수 글 — 섹션 제목을 두 번, 그다음 섹션 글(tobe_tree.build_section_text)의 줄, SECTION_TEXT_MAX_CHARS에서 자른다.
+    """섹션 점수 글 — 섹션 제목을 두 번, 그다음 섹션 글(tobe_tree.build_section_text — 합친 섹션의 제목 줄까지, 1차 C4)의 줄,
+    SECTION_TEXT_MAX_CHARS에서 자른다.
 
     그 언어의 제목 · 줄이 없으면 다른 언어의 것을 쓴다(한 언어만 있는 To-be 문서).
     """
     title = (node.title_ko if lang == "ko" else node.title_en) or (node.title_en if lang == "ko" else node.title_ko)
-    lines = build_section_text(node, lang, get_children, get_lines) or build_section_text(
-        node, OTHER_LANG[lang], get_children, get_lines
-    )
+    # 언어는 저장된 줄로만 고른다(합친 제목 하나가 다른 언어 대신 보이기를 막지 않게 — pick_text_lang), 제목은 고른 언어의 것만 더한다
+    shown = pick_text_lang(build_section_text(node, None, get_children, get_lines), lang)
+    lines = build_section_text(node, shown, get_children, get_lines, merged_titles=merged_titles)
     return _join_score_text(title, (line.text for line in lines), SECTION_TEXT_MAX_CHARS)
 
 

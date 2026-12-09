@@ -13,7 +13,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Protocol, TypeVar
+from typing import NamedTuple, Protocol, TypeVar, overload
 
 from app.sop.constants import OUTPUT_LANGS
 from app.sop.extract.types import ExtractedBlock, ExtractedTable, ExtractResult
@@ -196,25 +196,159 @@ def list_subtree_nodes(node: NodeT, get_children: Callable[[NodeT], Iterable[Nod
     return found
 
 
+class MergedTitle(NamedTuple):
+    """합친(숨긴) 섹션의 제목 한 언어분 — 읽을 때 받는 산 섹션의 글에 줄처럼 든다(1차 C4). 저장된 줄이 아니라 줄 id가 없다.
+
+    order_index는 자리다 — 줄 차례(tobe_lines.order_index)와 같은 축에서 이 차례의 줄 바로 앞(MERGED_TITLE_END면 끝). 섹션 글의 줄과 함께
+    order_index로 줄 세울 수 있게 줄과 같은 이름이다. node_order는 숨긴 마디의 나무 차례 — 같은 자리 제목끼리의 차례."""
+
+    merged_from: int  # 숨긴 마디 id
+    node_id: int  # 받는 산 마디 id — 자리 줄이 지금 든 마디, 자리 줄이 없으면 사슬 끝
+    lang: str
+    text: str
+    order_index: int
+    node_order: int
+
+
+MERGED_TITLE_END = 2_147_483_647  # 자리가 없는 제목(뒤에 그 언어 줄을 가진 마디가 없다) — 받는 섹션 글의 끝. 줄 차례(int4)의 최댓값
+
+
+@dataclass(frozen=True)
+class RetiredTitleNode:
+    """숨긴 마디 하나의 자리 재료 — 마디 행과 그 합치기 기록(tobe_edits.payload의 into_node_id · lines)."""
+
+    id: int
+    level: str
+    order_index: int  # 나무 차례
+    title_ko: str
+    title_en: str
+    into_node_id: int
+    moved_line_ids: tuple[int, ...]  # 합치기가 옮긴 줄 — 차례는 바뀌지 않는다(구조 고침 불변식)
+
+
+@dataclass(frozen=True)
+class TitleAnchorLine:
+    """자리를 셀 줄 하나 — node_id · node_order는 그 줄이 지금 든 마디와 그 나무 차례. text는 제목 줄 판정(is_title_line)에만 쓰여
+    옮긴 heading 줄만 실으면 된다(나머지는 "" — tobe_live가 글을 다 읽지 않게)."""
+
+    id: int
+    node_id: int
+    node_order: int
+    lang: str
+    kind: str
+    order_index: int
+    text: str = ""
+
+
+def place_merged_titles(retired: Sequence[RetiredTitleNode], lines: Iterable[TitleAnchorLine]) -> dict[int, list[MergedTitle]]:
+    """문서 하나의 숨긴 마디 제목 → {받는 산 마디 id: [MergedTitle]}(설계 메모 2026-12-10 C4 §2). 순수 — 자리 규칙은 여기 하나다(G15).
+
+    언어마다: 빈 제목은 넣지 않는다. 자리는 그 마디가 옮긴 그 언어 첫 줄(자리 줄) 바로 앞이고, 받는 마디는 자리 줄이 지금 든 마디다 — 합친
+    뒤 새 섹션 시작 · 경계 옮기기로 그 줄이 다른 섹션으로 갔으면 제목도 따라간다. 자리 줄이 그 마디의 제목 줄(is_title_line, T2)이면 그 줄이
+    받는 섹션의 보통 줄로 이미 보이니 넣지 않는다. 옮긴 그 언어 줄이 없으면(제목뿐인 섹션) 받는 곳은 into_node_id를 산 마디까지 따라간
+    곳(사슬, 돌면 버린다)이고 자리는 나무 차례로 그 마디 뒤에서 그 언어 줄을 가진 첫 마디의 첫 줄 바로 앞, 없으면 끝. 줄의 마디는 집 차례
+    (지금 마디와 그 줄을 옮긴 숨긴 마디들 가운데 가장 뒤 — 합치기는 줄을 앞으로만 옮긴다)로 본다.
+    """
+    by_id = {node.id: node for node in retired}
+    lines = list(lines)
+    line_by_id = {line.id: line for line in lines}
+    home: dict[int, int] = {line.id: line.node_order for line in lines}
+    for node in retired:
+        for line_id in node.moved_line_ids:
+            if line_id in home:
+                home[line_id] = max(home[line_id], node.order_index)
+    found: dict[int, list[MergedTitle]] = {}
+    for node in retired:
+        chain_end = _follow_merge_chain(node, by_id)
+        for lang, title in zip(OUTPUT_LANGS, (node.title_ko, node.title_en), strict=True):
+            if not has_visible_char(title):
+                continue
+            moved = sorted(
+                (line_by_id[line_id] for line_id in node.moved_line_ids if line_id in line_by_id and line_by_id[line_id].lang == lang),
+                key=lambda line: line.order_index,
+            )
+            if moved and moved[0].node_id not in by_id:  # 줄은 숨긴 마디에 남지 않는다 — 자리 줄이 든 마디는 산 마디다
+                if is_title_line(node.level, moved[0].kind, moved[0].text, title):
+                    continue  # 제목을 낸 줄이 받는 섹션의 보통 줄로 이미 보인다 — 두 번 나오지 않게
+                into, at = moved[0].node_id, moved[0].order_index
+            elif chain_end is None:
+                continue
+            else:
+                later = [(home[line.id], line.order_index) for line in lines if line.lang == lang and home[line.id] > node.order_index]
+                into, at = chain_end, min(later)[1] if later else MERGED_TITLE_END
+            found.setdefault(into, []).append(MergedTitle(node.id, into, lang, title, at, node.order_index))
+    return found
+
+
+def _follow_merge_chain(node: RetiredTitleNode, by_id: Mapping[int, RetiredTitleNode]) -> int | None:
+    seen = {node.id}
+    into = node.into_node_id
+    while into in by_id:
+        if into in seen:
+            return None
+        seen.add(into)
+        into = by_id[into].into_node_id
+    return into
+
+
+def _read_merge_order(item: object) -> tuple[int, int, int]:
+    """섹션 글의 차례 — 줄 차례, 같으면 제목이 줄보다 앞, 제목끼리는 숨긴 마디의 나무 차례."""
+    if isinstance(item, MergedTitle):
+        return item.order_index, 0, item.node_order
+    return item.order_index, 1, 0  # type: ignore[attr-defined]
+
+
+def merge_title_lines(lines: Iterable[LineT], merged_titles: Iterable[MergedTitle], lang: str | None) -> list[LineT | MergedTitle]:
+    """줄 목록에 그 언어(None이면 둘 다) 합친 제목을 자리대로 끼운다(1차 C4) — build_section_text와 바뀌지 않음의 마디 줄이 이 함수 하나를 쓴다."""
+    items: list[LineT | MergedTitle] = list(lines)
+    titles = [title for title in merged_titles if lang is None or title.lang == lang]
+    if not titles:
+        return items
+    return sorted([*items, *titles], key=_read_merge_order)
+
+
+def pick_text_lang(lines: Iterable[SectionLine | MergedTitle], lang: str) -> str:
+    """섹션 글을 보일 언어 — 그 언어의 저장된 줄이 있거나 어느 언어 줄도 없으면 lang, 아니면 다른 언어(한 언어 세트뿐인 To-be). 합친 제목
+    (MergedTitle)은 보지 않는다 — 출력 언어 제목 하나가 다른 언어 줄로 대신 보이기를 막으면 저장된 줄이 모두 숨는다(1차 C4). 화면 줄
+    (tobe.load_node_lines) · 추천 점수 글 · 예시 첫 줄이 이 함수로 언어를 고른 뒤 그 언어의 제목을 더한다."""
+    langs = {line.lang for line in lines if not isinstance(line, MergedTitle)}
+    return lang if lang in langs or not langs else _OTHER_LANG[lang]
+
+
+@overload
+def build_section_text(
+    section: NodeT, lang: str | None, get_children: Callable[[NodeT], Iterable[NodeT]], get_lines: Callable[[NodeT], Iterable[LineT]],
+) -> list[LineT]: ...
+
+
+@overload
+def build_section_text(
+    section: NodeT, lang: str | None, get_children: Callable[[NodeT], Iterable[NodeT]], get_lines: Callable[[NodeT], Iterable[LineT]],
+    *, merged_titles: Mapping[int, Sequence[MergedTitle]] | None,
+) -> list[LineT | MergedTitle]: ...
+
+
 def build_section_text(
     section: NodeT,
     lang: str | None,
     get_children: Callable[[NodeT], Iterable[NodeT]],
     get_lines: Callable[[NodeT], Iterable[LineT]],
-) -> list[LineT]:
+    *,
+    merged_titles: Mapping[int, Sequence[MergedTitle]] | None = None,
+) -> list[LineT] | list[LineT | MergedTitle]:
     """섹션 글 — 그 마디와 그 아래 마디(list_section_nodes)의 줄을 문서 차례로.
 
     추천과 "바뀌지 않음" 판정이 같은 글을 쓴다. lang이 None이면 두 언어를 모두 낸다. 섹션이 아닌 마디(줄 마디 등)에 불러도
-    같은 규칙으로 그 마디의 글을 낸다.
+    같은 규칙으로 그 마디의 글을 낸다. merged_titles(tobe_live.select_merged_titles — 받는 마디 id → 합친 제목)를 주면 범위 마디마다의
+    합친 제목을 자리대로 끼운다(1차 C4 — 이때 마디는 id가 있어야 한다).
     """
-    lines = [
-        line
-        for node in list_section_nodes(section, get_children)
-        for line in get_lines(node)
-        if lang is None or line.lang == lang
-    ]
+    nodes = list_section_nodes(section, get_children)
+    lines = [line for node in nodes for line in get_lines(node) if lang is None or line.lang == lang]
     lines.sort(key=lambda line: line.order_index)
-    return lines
+    if not merged_titles:
+        return lines
+    titles = [title for node in nodes for title in merged_titles.get(node.id, ())]  # type: ignore[attr-defined]
+    return merge_title_lines(lines, titles, lang)
 
 
 def format_node_label(node: LabelNode) -> str:

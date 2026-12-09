@@ -5,13 +5,14 @@ As-is 쪽은 그 매핑의 As-is 대상(문서 · 묶음 · 줄) 아래 내용 �
 마디가 든 줄이다 — 갈라진 묶음이면 이 대상으로 간 줄만 든다. 보이는 언어(`asis_groups.pick_visible_lines`)의 내용 줄(`is_content_line`)만
 쓴다. To-be 쪽은 대상 마디와 그 아래 마디 전부(`tobe_tree.list_subtree_nodes`)의 제목과 줄이다 — 섹션 제목(Chapter · 단계 · 조항 · 부분)은
 나무에 줄이 아니라 마디 제목으로 있어, 제목 줄인 As-is 줄이 견줄 곳이 되게 마디 제목도 To-be 줄로 싣는다(줄 마디의 제목은 그 줄 글과
-같아 싣지 않는다). 그림 · 캡션 · 글 없는 줄은 뺀다. 글 속 아이콘은 이름째(없으면 MD5로) 견준다(N6-R8, 견줄 글은
+같아 싣지 않는다). 합친(숨긴) 섹션의 제목도 받는 마디의 줄 사이 그 자리에 같은 꼴로 든다(`tobe_live.select_merged_titles`, 1차 C4). 그림 · 캡션 · 글 없는 줄은 뺀다. 글 속 아이콘은 이름째(없으면 MD5로) 견준다(N6-R8, 견줄 글은
 `icon_rules.build_compare_text`). 원문 글은 로그에 남기지 않는다.
 """
 
 from collections.abc import Collection, Iterable, Sequence
 from collections.abc import Mapping as MappingOf
 from dataclasses import dataclass
+from typing import Any
 
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -23,9 +24,9 @@ from app.sop.icon_dictionary import load_icon_names
 from app.sop.mapping_rules import MappingRow, SourceKey, SourceRef, index_rows, resolve_targets
 from app.sop.models import AsisGroup, AsisLine, Document, Mapping, TobeLine, TobeNode
 from app.sop.tobe import load_title_line_ids
-from app.sop.tobe_live import select_live_nodes
+from app.sop.tobe_live import select_live_nodes, select_merged_titles
 from app.sop.segment import has_visible_char
-from app.sop.tobe_tree import format_node_label, list_subtree_nodes
+from app.sop.tobe_tree import MergedTitle, format_node_label, list_subtree_nodes, merge_title_lines
 from app.sop.unchanged_rules import (
     CompareLine,
     Judgement,
@@ -289,18 +290,25 @@ async def _load_tobe(
             ).where(TobeNode.document_id.in_(document_ids))
         )
     }
-    node_lines: dict[int, list[CompareLine]] = {}
+    rows_by_node: dict[int, list[Any]] = {}
     title_lines = await load_title_line_ids(session, document_ids)  # 제목 줄은 마디 제목으로 이미 견준다(원칙 1)
     for row in await session.execute(
-        select(TobeLine.id, TobeLine.node_id, TobeLine.lang, TobeLine.kind, TobeLine.text, TobeLine.icon_tokens)
+        select(TobeLine.id, TobeLine.node_id, TobeLine.lang, TobeLine.kind, TobeLine.text, TobeLine.icon_tokens, TobeLine.order_index)
         .join(TobeNode, TobeNode.id == TobeLine.node_id)
         .where(TobeNode.document_id.in_(document_ids), TobeLine.kind.not_in(TOBE_SKIPPED_KINDS))
         .order_by(TobeLine.order_index, TobeLine.id)
     ):
         if has_visible_char(row.text) and row.id not in title_lines:
-            node_lines.setdefault(row.node_id, []).append(make_compare_line(
-                row.id, row.lang, row.text, node_id=row.node_id, icon_tokens=row.icon_tokens or (), names=names,
-            ))
+            rows_by_node.setdefault(row.node_id, []).append(row)
+    # 합친(숨긴) 섹션의 제목은 받는 마디의 줄 사이 그 자리에 마디 제목 줄과 같은 꼴(id 없음)로 든다(1차 C4)
+    merged = await select_merged_titles(session, document_ids)
+    node_lines: dict[int, list[CompareLine]] = {}
+    for node_id in rows_by_node.keys() | merged.keys():
+        node_lines[node_id] = [
+            make_compare_line(None, item.lang, item.text, node_id=node_id) if isinstance(item, MergedTitle)
+            else make_compare_line(item.id, item.lang, item.text, node_id=node_id, icon_tokens=item.icon_tokens or (), names=names)
+            for item in merge_title_lines(rows_by_node.get(node_id, ()), merged.get(node_id, ()), None)
+        ]
     return nodes, node_lines
 
 

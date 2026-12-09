@@ -8,7 +8,7 @@
   머리 줄 = 보이는 내용 줄의 맨 앞에 이어진 제목(heading) 줄이다(번호 · 제목 — To-be에서는 줄이 아니라 마디 제목이라 견줄 짝이 없다). 번호가 붙은
   문장 줄은 머리가 아니다(번호만 정규화가 뗀다). 언어는 보이는 언어(출력 언어, 없으면 대체 언어).
 - 섹션 쪽: `tobe_tree.find_section_node`가 섹션으로 보는 마디(is_section)의 섹션 글(`build_section_text` — 그 마디와 아래의 섹션 아닌 마디의
-  줄, 마디 제목은 들지 않는다) 가운데 그림 · 캡션 · 글 없는 줄을 뺀 것(N10의 To-be 줄과 같은 거름). 묶음의 To-be 문서 전부(Ready).
+  줄, 마디 제목은 들지 않는다 — 합친(숨긴) 섹션의 제목은 그 자리에 든다, 1차 C4) 가운데 그림 · 캡션 · 글 없는 줄을 뺀 것(N10의 To-be 줄과 같은 거름). 묶음의 To-be 문서 전부(Ready).
 - 후보: 자기 행도 물려받은 행도 없는 묶음(`mapping_rules.resolve_targets` — 묶음 머리 · 문서가 비고 그 안 줄 자신의 행도 없다), 내용 줄이 있고,
   견줄 글이 약하지 않다(`identity_text.is_identity_too_weak` — "N/A" 하나뿐인 묶음이 어디에나 맞지 않게). 같은 글의 섹션이 묶음 전체에서 정확히
   하나일 때만 후보이고, 둘 이상이면 애매(ambiguous)로 수만 센다.
@@ -43,8 +43,8 @@ from app.sop.mappings import (
 from app.sop.membership import lock_bundle
 from app.sop.models import AsisGroup, AsisLine, Bundle, Document, Mapping, TobeLine, TobeNode
 from app.sop.segment import NEUTRAL, has_visible_char
-from app.sop.tobe_live import select_live_nodes
-from app.sop.tobe_tree import LEVEL_LINE, build_section_text, format_node_label
+from app.sop.tobe_live import select_live_nodes, select_merged_titles
+from app.sop.tobe_tree import LEVEL_LINE, MergedTitle, build_section_text, format_node_label
 from app.sop.unchanged_rules import WEAK_PHRASES, CompareLine, make_compare_line
 
 READY_STATUS = "ready"
@@ -285,13 +285,20 @@ async def _load_section_texts(session: AsyncSession, bundle_id: int, names: dict
                 lang=row.lang, order_index=row.order_index,
                 compare=make_compare_line(row.id, row.lang, row.text, node_id=row.node_id, icon_tokens=row.icon_tokens or (), names=names),
             ))
+    # 합친(숨긴) 섹션의 제목은 받는 섹션 글의 그 자리에 줄처럼 든다(1차 C4)
+    merged = await select_merged_titles(session, {node.document_id for node in nodes.values()})
     sections: list[SectionText] = []
     for node in nodes.values():
         if not node.is_section or node.level == LEVEL_LINE:
             continue
-        lines = build_section_text(node, None, lambda item: children.get(item.id, ()), lambda item: lines_of.get(item.id, ()))
+        lines = [
+            make_compare_line(None, entry.lang, entry.text, node_id=entry.node_id) if isinstance(entry, MergedTitle) else entry.compare
+            for entry in build_section_text(
+                node, None, lambda item: children.get(item.id, ()), lambda item: lines_of.get(item.id, ()), merged_titles=merged,
+            )
+        ]
         for lang in OUTPUT_LANGS:
-            text = build_match_text(line.compare for line in lines if line.lang == lang)
+            text = build_match_text(line for line in lines if line.lang == lang)
             if text:
                 sections.append(SectionText(node_id=node.id, lang=lang, text=text))
     return sections, nodes
