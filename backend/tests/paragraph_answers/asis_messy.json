@@ -1,0 +1,18 @@
+{
+  "case": "asis_messy",
+  "output_lang": "en",
+  "source": "generator: synthetic_asis.build_messy_sop",
+  "starts": [
+    "Document No.",
+    "1. Purpose",
+    "4.1 Responsibilities",
+    "6.1 Specification",
+    "6.2 Overview"
+  ],
+  "hidden": [
+    "Document No.",
+    "Version",
+    "SOP-QA-0115",
+    "15.0"
+  ]
+}

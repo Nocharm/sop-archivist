@@ -1,0 +1,12 @@
+{
+  "case": "no_output_language",
+  "output_lang": "ko",
+  "source": "synthetic: no output-language lines (Review Focus 5)",
+  "starts": [
+    "1. Purpose",
+    "2. Procedure",
+    "2.1 Preparation",
+    "2.2 Cleaning"
+  ],
+  "hidden": []
+}

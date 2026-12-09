@@ -31,7 +31,7 @@ class ParagraphRules:
     wi_front_tables: bool = True  # WI 앞쪽 표(문서 정보 · 관계 문서 · 흐름도)는 보이는 문단을 연다
     appendix_title: bool = True  # 부록 제목은 연다
     line_front_numbers: bool = True  # 섹션 바로 아래 줄 앞 1. · 1.1 · ①은 한 단계 아래 문단을 연다
-    max_depth: int = 3  # 이보다 마디가 많은 조항 번호는 문단을 열지 않는다
+    max_depth: int = 5  # 이보다 마디가 많은 조항 번호는 문단을 열지 않는다 — 5는 scripts.score_paragraphs가 고른 값(3이면 6.1.2.1 제목이 앞 절 줄이 된다)
     translation_pair: bool = True  # 열린 문단과 같은 번호 · 다른 언어 줄은 새 문단을 열지 않는다(한영 번갈이)
     order_guard: bool = True  # 1장 앞에서 본문 첫 번호보다 큰 번호(가짜 6.5.1)는 열지 않는다
     front_hidden: bool = True  # 1장 앞은 숨김으로 시작

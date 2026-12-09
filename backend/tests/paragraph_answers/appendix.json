@@ -1,0 +1,14 @@
+{
+  "case": "appendix",
+  "output_lang": "ko",
+  "source": "synthetic: casebook pattern — appendix titles with numbered items",
+  "starts": [
+    "1. 목적",
+    "2. 절차",
+    "Appendix 1 점검표",
+    "1. 수평을 확인한다.",
+    "2. 라벨을 확인한다.",
+    "Appendix 2: 기록 양식"
+  ],
+  "hidden": []
+}

@@ -1,0 +1,24 @@
+{
+  "case": "golden_cover_spec_appendix",
+  "output_lang": "ko",
+  "source": "golden: S_COVER_SPEC_APPENDIX",
+  "starts": [
+    "Document No.",
+    "1. Purpose",
+    "7. Procedure",
+    "7.1 Weigh the synthetic powder",
+    "7.2 Mix the synthetic powder.",
+    "Appendix 1. Synthetic checklis",
+    "1. Check the synthetic tank.",
+    "1.1 Check the synthetic valve.",
+    "1.2 Check the synthetic gauge."
+  ],
+  "hidden": [
+    "Document No.",
+    "Version",
+    "Title",
+    "SOP-QA-0101",
+    "3.0",
+    "Synthetic cleaning procedure"
+  ]
+}

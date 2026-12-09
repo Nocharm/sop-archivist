@@ -3,11 +3,18 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.0.69(2026-12-06 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-10 — 두 쪽 같은 파서와 규칙 채점 틀(v3 스텝 2)
+
+- `app/sop/paragraphs.py` `parse_document` — 쪽 인자 없이 줄(`build_asis_lines` 그대로) · 이어진 문단 · 숨김 처음 값을 낸다. 문단 시작 판정은 `read_paragraph_head` 하나(조항 번호 · WI 틀 표 행 · 부록 제목 · 줄 앞 번호 · WI 앞쪽 표), 규칙 스위치는 `ParagraphRules`. 채점 `scripts/score_paragraphs.py` + 정답 19건(`tests/paragraph_answers/`, 생성기 문서 10 · 사례집 꼴 합성 9).
+- 격자(스위치 하나씩 뒤집기 × max_depth 3/4/5 × auto_number_min_parts 1/2, 나아지지 않을 때까지 되풀이)가 고른 기본값은 `max_depth=5`만 바뀜 — 조작 합계 11 → 7. 남은 7: As-is 장비(깊이 3 정답과 To-be 5단 정답이 한 규칙으로 안 맞음) 2 · To-be 장비 SOP 번호 빠진 "폐기 기록" 2 · 한영 번갈이 표의 "10 min" · "5 min" 칸 2 · WI 영어 출력의 한영 섞인 칸 1.
+- 정답은 파서 결과를 줄마다 보고 사람이 다르게 할 곳만 고쳐 만들었다(파서도 같은 문서로 다듬어 기본값 점수는 낙관적). 실사례는 못 쟀다(맥에 문서 없음).
+
 
 ## 2026-12-10 — Seed · 추천 점검 들어냄(v3 스텝 1)
 
 - 사용자 결정(12-10): "거의 안 쓰고 정답도 아니고 몸집만 키웠다" — 참고 매핑표 Seed(가져오기 · 지움 표시 · 줄 글자 · 합성 정답표)와 추천 점검(eval_runs · rank_eval 작업 · 관리 탭 둘)을 backend · 프런트 · 스모크 · 설명서 · 문서에서 들어냄. 표 · 모델 클래스 · `is_seed` · `seed_line_label` · `ORIGIN_SEED` · `rank_eval` CHECK 값은 마이그레이션 0016(스텝 3)이 버릴 때까지 남기고, 시험 `test_no_seed_routes`가 `/seeds` · `/eval` 경로의 부활을 막는다.
 - 시험: backend 2038 passed, frontend vitest 1317 passed(lint · tsc · ruff 깨끗). 점검 스크립트 `check_group_keys`는 정답표에만 기대 함께 지움.
+
 ## 2026-12-10 — 한 문단 모델 설계(문서만)
 
 - 사용자 결정(12-10): As-is · To-be를 파서 하나 · 문단 조작 넷(여기서 새 문단 · 위에 붙이기 · 다음으로 보내기 · 숨기기)으로 통일, 숨김은 하나(까닭 없음), Seed · 추천 점검 들어냄, 문서 이하 자료는 비우고 다시 올림(옮기기 없음). 길 B(저장된 이어진 문단) — 설계 `docs/superpowers/specs/2026-12-10-unified-paragraph-model-design.md`.

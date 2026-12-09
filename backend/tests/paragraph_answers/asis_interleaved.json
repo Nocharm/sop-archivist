@@ -1,0 +1,30 @@
+{
+  "case": "asis_interleaved",
+  "output_lang": "ko",
+  "source": "generator: synthetic_asis.build_interleaved_sop",
+  "starts": [
+    "이 절차서는 합성 원심분리기 세척을 정한다.",
+    "7.1 준비",
+    "7.2 분해",
+    "7.2.1 로터를 분리한다.",
+    "7.3 세척",
+    "7.4 조립",
+    "7.4.1 로터를 다시 끼운다.",
+    "7.5 기록"
+  ],
+  "hidden": [
+    "This procedure defines the syn",
+    "7.1 Preparation",
+    "Switch off Instrument X.",
+    "Check the safety mark before c",
+    "7.2 Disassembly",
+    "7.2.1 Remove the rotor.",
+    "Put the rotor on the stand.",
+    "7.3 Cleaning",
+    "Figure 1 Synthetic centrifuge",
+    "7.4 Assembly",
+    "7.4.1 Fit the rotor again.",
+    "7.5 Records",
+    "Write it in the Plant A cleani"
+  ]
+}

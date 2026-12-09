@@ -1,0 +1,26 @@
+{
+  "case": "ko_en_halves",
+  "output_lang": "ko",
+  "source": "synthetic: casebook pattern — ko half then en half",
+  "starts": [
+    "1. 목적",
+    "2. 절차",
+    "2.1 준비",
+    "2.2 교체",
+    "1. Purpose",
+    "2. Procedure",
+    "2.1 Preparation",
+    "2.2 Replacement",
+    "2.3 Disposal"
+  ],
+  "hidden": [
+    "Synthetic filter change",
+    "1. Purpose",
+    "This procedure defines the fil",
+    "2. Procedure",
+    "2.1 Preparation",
+    "Prepare a new filter.",
+    "2.2 Replacement",
+    "Take out the old filter and fi"
+  ]
+}
