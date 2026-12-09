@@ -49,7 +49,7 @@
     "폐기 기록",
     "7. 기록",
     "8. 참고 문서",
-    "Appendix 1.",
+    "Appendix 1.#1",
     "1. 수평 기포를 확인한다.",
     "2. 교정 라벨을 확인한다."
   ],
@@ -63,7 +63,7 @@
     "Record No.",
     "Title",
     "CC-QA-0001",
-    "Laboratory equipment managemen",
+    "Laboratory equipment managemen#1",
     "Section No.",
     "Description of Change",
     "ENG",
@@ -165,10 +165,10 @@
     "Appendix 1.",
     "1. Check the level bubble.",
     "2. Check the calibration label",
-    "Term | Definition",
+    "Term | Definition#1",
     "Owner",
-    "Flow chart",
-    "Appendix 1.",
+    "Flow chart#1",
+    "Appendix 1.#1",
     "Standard Operating Procedure"
   ]
 }

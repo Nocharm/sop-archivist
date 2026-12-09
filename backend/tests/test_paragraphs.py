@@ -1,11 +1,14 @@
 """문단 파서(app.sop.paragraphs) — 줄은 v1 줄과 같고, 문단 시작 · 숨김 처음 값이 두 쪽 같은 규칙으로 나온다."""
 
+import inspect
 from dataclasses import asdict, replace
 
 import pytest
 
 from app.sop.asis_lines import build_asis_lines
-from app.sop.paragraphs import DEFAULT_RULES, HeadContext, ParsedDocument, read_paragraph_head
+from app.sop.paragraphs import (
+    DEFAULT_RULES, HeadContext, ParsedDocument, build_head_context, parse_document, read_paragraph_head,
+)
 from scripts.synthetic_tobe import WiChapter, WiLine, WiSpec, WiStep, build_wi
 from tests.docx_factory import build_docx, p
 from tests.golden.asis_cases import CASES as GOLDEN_CASES
@@ -54,6 +57,7 @@ def test_same_input_same_output(name: str) -> None:
     case = PARAGRAPH_CASES[name]
     first, second = parse_bytes(case.build(), case.output_lang), parse_bytes(case.build(), case.output_lang)
     assert asdict(first) == asdict(second)
+    assert "side" not in inspect.signature(parse_document).parameters
 
 
 def test_clause_opens_by_number_depth() -> None:
@@ -100,6 +104,10 @@ def test_wi_front_tables_are_visible_paragraphs() -> None:
     assert info.label_kind == "title"
     assert not _line(doc, "Governing SOP | SOP-QA-0901").hidden
     assert _line(doc, "Governing SOP | SOP-QA-0901").paragraph_index == info.order_index
+    for title in ("Document Information", "Process Flow", "Document Relationships"):
+        paragraph = next(paragraph for paragraph in doc.paragraphs if paragraph.label == title)
+        assert paragraph.label_kind == "title"
+        assert any(not line.hidden for line in doc.lines if line.paragraph_index == paragraph.order_index), title
 
 
 def test_toc_and_history_start_hidden() -> None:
@@ -137,3 +145,49 @@ def test_read_paragraph_head_none_for_body_text() -> None:
     context = HeadContext(open_label="1", open_kind="clause", open_level=1, in_front=False, first_body_number=(1,), frame_row=None)
     assert read_paragraph_head(_line(doc, "합성 장비의 사용 방법을 정한다."), context) is None
     assert read_paragraph_head(_line(doc, "1 목적"), replace(context, open_label="", open_kind="none")) is not None
+
+
+def test_twin_heading_without_number_hides_other_language() -> None:
+    # "1 Purpose"는 손 번호 꼴이 아니라 number가 비어도, 같은 label을 다른 언어로 다시 적은 "1 목적"이 짝이다
+    doc = _parse_body(h("1 Purpose") + h("1 목적") + p("목적을 정한다."))
+    assert [paragraph.label for paragraph in doc.paragraphs] == ["1"]
+    assert _line(doc, "1 Purpose").hidden
+    assert not _line(doc, "1 목적").hidden
+
+
+def test_body_number_is_not_a_twin_heading() -> None:
+    # 다시 매긴 줄 앞 목록의 "2."는 제목 "2. Procedure"의 번역이 아니다 — 유일한 제목은 보인다
+    doc = _parse_body(h("2. Procedure") + p("1. 화면을 켠다.") + p("2. 화면을 본다.") + p("1. 전원을 끈다.") + p("2. 덮개를 닫는다."))
+    assert [paragraph.label for paragraph in doc.paragraphs] == ["2"]
+    assert not _line(doc, "2. Procedure").hidden
+
+
+def test_build_head_context_reads_line_front_number() -> None:
+    doc = _parse_body(h("6 절차") + h("6.1 준비", 2) + h("6.1.2 점검", 3) + p("1. 수평을 본다."))
+    at = _line(doc, "1. 수평을 본다.").order_index
+    head = read_paragraph_head(doc.lines[at], build_head_context(doc.lines, doc.paragraphs, at))
+    assert head is not None
+    assert (head.label, head.label_kind, head.level) == ("1", "front_number", 4)
+
+
+@pytest.mark.parametrize("name", sorted(PARAGRAPH_CASES))
+def test_build_head_context_matches_parse(name: str) -> None:
+    # 파싱이 연 문단마다 그 여는 줄을 build_head_context로 다시 읽으면 같은 머리다(조작이 대표 줄을 다시 읽는 길과 파싱이 한 계산)
+    doc = parse_input(load_case_input(name))
+    for paragraph in doc.paragraphs:
+        members = [line for line in doc.lines if line.paragraph_index == paragraph.order_index and line.kind != "table"]
+        if not paragraph.label_kind or paragraph.label_kind == "none" or not members:
+            continue
+        opener = members[0]
+        head = read_paragraph_head(opener, build_head_context(doc.lines, doc.paragraphs, opener.order_index))
+        assert head is not None, opener.text
+        assert (head.label, head.label_kind, head.level) == (paragraph.label, paragraph.label_kind, paragraph.level), opener.text
+
+
+def test_toc_line_never_opens() -> None:
+    doc = _parse_body(h("6 절차") + p("6.1 점검 ..... 5", "TOC1") + p("점검을 한다."))
+    line = _line(doc, "6.1 점검 ..... 5")
+    context = build_head_context(doc.lines, doc.paragraphs, line.order_index)
+    assert line.noise_kind == "toc"
+    assert read_paragraph_head(line, context) is None
+    assert read_paragraph_head(replace(line, noise_kind=None), context) is not None  # 목차 까닭만 빼면 여는 줄이다

@@ -3,6 +3,7 @@
 from dataclasses import replace
 
 from app.sop.paragraphs import DEFAULT_RULES
+from app.sop.paragraphs import ParsedDocument, ParsedLine, ParsedParagraph
 from scripts.score_paragraphs import build_grid, count_fix_ops, pick_best_rules, read_hidden, read_starts
 from tests.paragraph_cases import load_case_input, parse_input
 
@@ -38,3 +39,24 @@ def test_build_grid_keeps_base_first() -> None:
     assert grid[0] == DEFAULT_RULES
     assert {rules.max_depth for rules in grid} == {3, 4, 5}
     assert {rules.auto_number_min_parts for rules in grid} == {1, 2}
+
+
+def _build_doc(texts: list[str], paragraph_indexes: list[int]) -> ParsedDocument:
+    lines = [
+        ParsedLine(
+            order_index=index, part="body", kind="sentence", lang="en", text=text, number=None, number_hidden_len=0, number_source=None,
+            hidden=False, paragraph_index=paragraph, block_seq=index, xml_path="", table_index=None, row_index=None, col_index=None,
+            icon_tokens=[], spans=[], is_ref=False,
+        )
+        for index, (text, paragraph) in enumerate(zip(texts, paragraph_indexes, strict=True))
+    ]
+    paragraphs = [ParsedParagraph(order_index=index, level=1, label="", label_kind="none") for index in sorted(set(paragraph_indexes))]
+    return ParsedDocument(lines=lines, paragraphs=paragraphs, tables=[])
+
+
+def test_count_fix_ops_sees_swapped_same_text_starts() -> None:
+    # 같은 글 "A"가 여럿이면 몇 번째 "A"에서 시작하는지가 다르다 — 앞 "A"를 놓치고 뒤 "A"를 더 연 것은 조작 둘이다
+    parsed = _build_doc(["Chapter 1", "A", "wipe", "A", "check"], [0, 0, 0, 1, 1])
+    assert read_starts(parsed) == ["Chapter 1", "A#1"]
+    assert count_fix_ops(parsed, {"case": "synthetic", "starts": ["Chapter 1", "A"], "hidden": []}) == 2
+    assert count_fix_ops(parsed, {"case": "synthetic", "starts": ["Chapter 1", "A#1"], "hidden": []}) == 0

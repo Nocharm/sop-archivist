@@ -1,7 +1,8 @@
 """문단 규칙 채점 틀 — 정답(tests/paragraph_answers/*.json)과 파서 결과를 견주어 사람이 고칠 조작 수를 세고, 규칙 조합 중 가장 적은 것을 고른다.
 
-정답 한 건: {"case": 사례 이름(tests/paragraph_cases.PARAGRAPH_CASES), "starts": 문단 첫 글 줄 앞 30자, "hidden": 숨긴 줄 앞 30자}.
-조작 수 = 빠진 시작 + 남는 시작 + 숨김이 다른 줄(같은 앞글이 여럿이면 개수로 센다). 글 없는 줄(표 자리 · 그림)은 보지 않는다.
+정답 한 건: {"case": 사례 이름(tests/paragraph_cases.PARAGRAPH_CASES), "starts": 문단 첫 글 줄, "hidden": 숨긴 줄}. 줄은 앞 30자로 적고,
+문서에서 같은 앞글이 두 번째부터면 "#n"(0부터 센 몇 번째)을 붙인다 — "A#2"는 문서의 세 번째 "A" 줄이다(같은 글이 많은 WI 글자 행).
+조작 수 = 빠진 시작 + 남는 시작 + 숨김이 다른 줄. 글 없는 줄(표 자리 · 그림)은 보지 않는다.
 
   python -m scripts.score_paragraphs   # 사례마다 지금 기본값 · 고른 조합의 조작 수와 합계
 """
@@ -28,24 +29,38 @@ def normalize_prefix(text: str) -> str:
     return " ".join(text.split())[:PREFIX_CHARS].rstrip()  # 자른 끝의 빈칸을 다시 지워 두 번 불러도 같다
 
 
-def read_starts(parsed: ParsedDocument) -> list[str]:
-    """문단마다 첫 글 줄의 앞글 — 글 줄이 없는 문단(그림만)은 뺀다."""
-    firsts: dict[int, str] = {}
+def read_line_keys(parsed: ParsedDocument) -> list[str | None]:
+    """줄마다 정답에 적는 열쇠 — 앞글, 같은 앞글의 두 번째부터는 "앞글#n". 글 없는 줄은 None."""
+    seen: Counter[str] = Counter()
+    keys: list[str | None] = []
     for line in parsed.lines:
-        if line.paragraph_index not in firsts and has_visible_char(line.text):
-            firsts[line.paragraph_index] = normalize_prefix(line.text)
+        if not has_visible_char(line.text):
+            keys.append(None)
+            continue
+        prefix = normalize_prefix(line.text)
+        keys.append(prefix if seen[prefix] == 0 else f"{prefix}#{seen[prefix]}")
+        seen[prefix] += 1
+    return keys
+
+
+def read_starts(parsed: ParsedDocument) -> list[str]:
+    """문단마다 첫 글 줄의 열쇠 — 글 줄이 없는 문단(그림만)은 뺀다."""
+    firsts: dict[int, str] = {}
+    for line, key in zip(parsed.lines, read_line_keys(parsed), strict=True):
+        if key is not None and line.paragraph_index not in firsts:
+            firsts[line.paragraph_index] = key
     return [firsts[index] for index in sorted(firsts)]
 
 
 def read_hidden(parsed: ParsedDocument) -> list[str]:
-    return [normalize_prefix(line.text) for line in parsed.lines if line.hidden and has_visible_char(line.text)]
+    return [key for line, key in zip(parsed.lines, read_line_keys(parsed), strict=True) if key is not None and line.hidden]
 
 
 def count_fix_ops(parsed: ParsedDocument, answer: Mapping[str, object]) -> int:
-    """정답에 이르려고 사람이 할 조작 수 — 시작 넣기 · 빼기 하나씩, 숨김 바꾸기 줄 하나씩."""
-    starts, want_starts = Counter(read_starts(parsed)), Counter(normalize_prefix(text) for text in answer["starts"])
-    hidden, want_hidden = Counter(read_hidden(parsed)), Counter(normalize_prefix(text) for text in answer["hidden"])
-    return sum(((want_starts - starts) + (starts - want_starts) + (want_hidden - hidden) + (hidden - want_hidden)).values())
+    """정답에 이르려고 사람이 할 조작 수 — 시작 넣기 · 빼기 하나씩, 숨김 바꾸기 줄 하나씩. 열쇠가 줄 하나를 가리키니 자리가 바뀐 같은 글도 센다."""
+    starts, want_starts = set(read_starts(parsed)), set(answer["starts"])
+    hidden, want_hidden = set(read_hidden(parsed)), set(answer["hidden"])
+    return len(starts ^ want_starts) + len(hidden ^ want_hidden)
 
 
 def score_rules(cases: Sequence[Case], rules: ParagraphRules) -> int:

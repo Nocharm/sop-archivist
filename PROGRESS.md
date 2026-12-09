@@ -8,6 +8,7 @@
 - `app/sop/paragraphs.py` `parse_document` — 쪽 인자 없이 줄(`build_asis_lines` 그대로) · 이어진 문단 · 숨김 처음 값을 낸다. 문단 시작 판정은 `read_paragraph_head` 하나(조항 번호 · WI 틀 표 행 · 부록 제목 · 줄 앞 번호 · WI 앞쪽 표), 규칙 스위치는 `ParagraphRules`. 채점 `scripts/score_paragraphs.py` + 정답 19건(`tests/paragraph_answers/`, 생성기 문서 10 · 사례집 꼴 합성 9).
 - 격자(스위치 하나씩 뒤집기 × max_depth 3/4/5 × auto_number_min_parts 1/2, 나아지지 않을 때까지 되풀이)가 고른 기본값은 `max_depth=5`만 바뀜 — 조작 합계 11 → 7. 남은 7: As-is 장비(깊이 3 정답과 To-be 5단 정답이 한 규칙으로 안 맞음) 2 · To-be 장비 SOP 번호 빠진 "폐기 기록" 2 · 한영 번갈이 표의 "10 min" · "5 min" 칸 2 · WI 영어 출력의 한영 섞인 칸 1.
 - 정답은 파서 결과를 줄마다 보고 사람이 다르게 할 곳만 고쳐 만들었다(파서도 같은 문서로 다듬어 기본값 점수는 낙관적). 실사례는 못 쟀다(맥에 문서 없음).
+- 검토 반영: 번역 짝 숨김을 줄 번호 대신 파싱이 막은 짝 줄로(번호 없는 "1 Purpose" · 다시 매긴 목록의 "2." 오판), 채점 열쇠를 "앞글#n"(문서에서 몇 번째 같은 글)으로 해 자리 바뀐 같은 글 "A"도 셈, 공개 `build_head_context`(파싱 · 조작이 같은 사정 계산)와 목차 · 이력 · 머리말 줄 열지 않음을 `read_paragraph_head` 안으로 — 기본값 · 합계(11 → 7)는 그대로.
 
 
 ## 2026-12-10 — Seed · 추천 점검 들어냄(v3 스텝 1)
