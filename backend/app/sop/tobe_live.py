@@ -65,7 +65,11 @@ async def select_merged_titles(session: AsyncSession, document_ids: Collection[i
             TobeEdit.payload,
         )
         .join(TobeEdit, TobeEdit.id == TobeNode.retired_edit_id)  # 기록 없는 숨김(생기지 않아야 한다)은 건너뛴다
-        .where(TobeNode.document_id.in_(list(document_ids)), TobeNode.retired_edit_id.is_not(None))
+        # 섹션 합치기만 — 묶음 닫기(drop_group, G2)도 마디를 숨기고 into_node_id를 남기지만 줄 마디라 제목이 없다(옛 업로드의 WI 줄 마디
+        # 제목은 행 글이라 끼우면 글이 두 번 든다)
+        .where(
+            TobeNode.document_id.in_(list(document_ids)), TobeNode.retired_edit_id.is_not(None), TobeEdit.op == "demote",
+        )
     ):
         payload = row.payload or {}
         into = payload.get("into_node_id")

@@ -23,6 +23,12 @@ const GROUP_KEY_MAX = 100;
 
 interface KeyDialogProps {
   mode: "start" | "move";
+  /** 설명 한 줄의 i18n 열쇠 - 없으면 As-is 손질의 글(To-be 묶음 시작은 assign.tobeEdit.startGroupNote) */
+  noteKey?: string;
+  /** 열쇠 글자 상한 - 없으면 As-is 묶음 열쇠(GROUP_KEY_MAX), To-be 묶음은 마디 라벨 칸(60) */
+  maxLength?: number;
+  /** 앞서 서버가 열쇠를 받지 않은 까닭(다시 연 창) */
+  error?: string | null;
   /** 처음 값 - Start group here는 그 줄의 읽은 번호 */
   initial: string;
   /** 그 문서에 지금 있는 열쇠 */
@@ -33,7 +39,7 @@ interface KeyDialogProps {
   onClose: () => void;
 }
 
-export function KeyDialog({ mode, initial, keys, scope, onSubmit, onClose }: KeyDialogProps) {
+export function KeyDialog({ mode, noteKey, maxLength = GROUP_KEY_MAX, error = null, initial, keys, scope, onSubmit, onClose }: KeyDialogProps) {
   const { t } = useI18n();
   const [typed, setTyped] = useState(initial);
   const key = cleanGroupKey(typed);
@@ -70,7 +76,7 @@ export function KeyDialog({ mode, initial, keys, scope, onSubmit, onClose }: Key
             type="text"
             className={`${INPUT_FIELD} font-mono`}
             value={typed}
-            maxLength={GROUP_KEY_MAX}
+            maxLength={maxLength}
             autoFocus
             placeholder={t("assign.edit.keyPlaceholder")}
             data-testid="assign-key-input"
@@ -78,9 +84,14 @@ export function KeyDialog({ mode, initial, keys, scope, onSubmit, onClose }: Key
           />
         </label>
         <p className="text-xs leading-5 text-ink-3" data-testid="assign-key-note">
-          {t(mode === "start" ? "assign.edit.startNote" : "assign.edit.moveNote")}
+          {t(noteKey ?? (mode === "start" ? "assign.edit.startNote" : "assign.edit.moveNote"))}
           {exists && ` ${t("assign.edit.keyExists", { key })}`}
         </p>
+        {error !== null && (
+          <p className="text-xs leading-5 text-danger" role="alert" data-testid="assign-key-error">
+            {error}
+          </p>
+        )}
         {choices.length > 0 && (
           <div className="flex flex-wrap gap-1" role="group" aria-label={t("assign.edit.keyChoices")}>
             {choices.map((choice) => (

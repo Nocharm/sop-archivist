@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.0.69(2026-12-06 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-10 — 사람이 To-be 묶음을 열고 닫음(v2.3.23, 1차 G2)
+
+- 넘김 MD G §5: op `start_group` · `drop_group`(리비전 0014 — CHECK만 다시, 행 그대로), 판정은 `tobe_structure` 한 곳(`/lines` `can_start_group`), 열쇠 손질은 As-is `clean_group_key`를 같이, 겹치면 `group_key_taken`. 사람이 연 묶음 경로는 `<섹션>/edit:<id>`(열쇠 경로는 숨긴 마디와 부딪혀서 — 라벨은 열쇠), 묶음 안 줄에서 열면 그 묶음을 나눈다(§0 "어느 줄에서나"). 다시 읽기는 첫 줄이 든 새 섹션에 다시 놓고 못 찾으면 섹션으로. 구현은 하위 에이전트(opus).
+- 브랜치 끝 검토 · 스모크로 고침: 닫은 묶음 제목이 합친 제목 줄로 들던 것(demote만 합침), 다시 읽기가 지금 부모로 섹션을 잡던 것, 닫으면 아래 묶음(A-1)으로 가던 것(같은 단계 A로), `/tobe`가 두 질의 사이 고침에 500(읽지 못한 마디의 줄은 뺌 — demote · promote에도 있던 경합). 확인: pytest 2087 · ruff, vitest 1321 · lint · tsc · build, 스모크 assign · export · 다시 읽기 · seeds 507 초록. G3(줄 앞 번호 미리 채우기)는 §7 확인 뒤.
+
 ## 2026-12-10 — Seed가 줄 글자를 같은 열쇠 묶음으로(v2.3.22, 1차 G5)
 
 - 넘김 MD G §8, 사용자 결정 Q07-4: `seeds.resolve_tobe_hits` — 참고 매핑표의 줄 글자가 가리키는 섹션에 같은 열쇠 묶음(줄 마디)이 있으면 그 묶음으로(글자마다 행), 없으면 지금처럼 섹션 + 메모(묶음을 만들지 않음). 점검은 `find_answer_section`이 이미 섹션으로 올림(시험만 더함). 합성 정답표의 글자 행은 묶음이 없는 글자(C)로 바꿔 메모 길을 지키고 스모크 기대 글도 같이(묶음 길은 `test_seeds_api` 넷). 구현은 하위 에이전트(sonnet). 확인: pytest · ruff, seeds 스모크 32 초록. 실사례(QC 글자 행 777 중 748)는 못 쟀다.

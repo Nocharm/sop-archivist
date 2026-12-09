@@ -1,13 +1,15 @@
 // To-be 구조 고침 도구(2026-12-06 명세 §5) - To-be Tree 메뉴(섹션 줄 · 펼친 글 줄 · 문서 머리의 ⋯)의 항목과 그 창들을 한데 묶는다.
-// 섹션: 번호 · 제목 고치기 · 섹션 합치기(앞 섹션 · 첫 아랫섹션이면 윗섹션), 글 줄: 여기서 새 섹션 시작 · 앞(뒤) 섹션으로 보내기, 문서: 마지막 구조 고침 되돌리기.
-// 항목이 켜지는지는 서버가 보낸 demote_into · edge · can_promote를 읽고(lib/tobe-edit-model.ts - 사본 없음), 고침은 배정 화면의 쓰기 줄에 서서 나간다
+// 섹션: 번호 · 제목 고치기 · 섹션 합치기(앞 섹션 · 첫 아랫섹션이면 윗섹션), 글 줄: 여기서 새 섹션 시작 · 여기서 묶음 시작 · 묶음 시작 아님(G2) · 앞(뒤) 섹션으로 보내기,
+// 문서: 마지막 구조 고침 되돌리기. 묶음 시작 창은 As-is 손질의 열쇠 창(KeyDialog)을 함께 쓴다.
+// 항목이 켜지는지는 서버가 보낸 demote_into · edge · can_promote · can_start_group · starts_group을 읽고(lib/tobe-edit-model.ts - 사본 없음), 고침은 배정 화면의 쓰기 줄에 서서 나간다
 // (tobe_edit · tobe_undo - lib/use-assign-queue.ts). 매핑이 옮겨진다는 답(applied: false)이 오면 확인 창을 띄워 confirm을 실어 다시 보낸다.
 // Ctrl+Z가 고른 구조 고침 되돌리기도 줄이 tobe_undo로 넘겨 이 handleResult 한 길을 탄다.
 "use client";
 
-import { ArrowDownToLine, ArrowUpToLine, CornerDownRight, Merge, PencilLine, Undo2, type LucideIcon } from "lucide-react";
+import { ArrowDownToLine, ArrowUpToLine, Ban, CornerDownRight, ListStart, Merge, PencilLine, Undo2, type LucideIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
+import { KeyDialog } from "@/components/assign/asis-edit-dialogs";
 import { TobeLabelDialog, TobeMoveConfirm } from "@/components/assign/tobe-edit-dialogs";
 import { showToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
@@ -18,9 +20,11 @@ import { formatNodeLabel, type AssignCommand, type NodeIndex } from "@/lib/assig
 import { useI18n } from "@/lib/i18n";
 import {
   buildDemoteInput,
+  buildDropGroupInput,
   buildMoveInput,
   buildPromoteInput,
   buildRelabelInput,
+  buildStartGroupInput,
   countMovedSources,
   readInitialTitle,
   readLineMenu,
@@ -35,7 +39,11 @@ import {
 type Dialog =
   | { kind: "relabel"; document: TobeDocument; node: TobeNode }
   | { kind: "promote"; documentId: number; lineId: number; lineText: string; label: string; error: string | null }
+  | { kind: "start_group"; documentId: number; lineId: number; lineText: string; key: string; error: string | null }
   | { kind: "confirm"; command: Extract<AssignCommand, { type: "tobe_edit" | "tobe_undo" }>; result: TobeEditResult };
+
+/** To-be 묶음 열쇠 상한 - 서버 마디 라벨 칸(backend tobe_tree.LABEL_MAX_CHARS)과 같다 */
+const GROUP_KEY_MAX = 60;
 
 interface TobeEditArgs {
   nodeIndex: NodeIndex;
@@ -49,7 +57,7 @@ export interface TobeEditTools {
   renderMenuItems: (subject: TobeEditSubject, close: () => void) => ReactNode;
   /** 구조 고침 응답 - 확인이 필요하면 확인 창을, 바뀐 것이 없으면 알림을 띄운다 */
   handleResult: (result: TobeEditResult, command: AssignCommand) => void;
-  /** 서버가 새 섹션 번호를 받지 않았다(tobe_label_invalid) - 알림 대신 번호 창을 까닭과 함께 다시 연다. 맡았으면 true */
+  /** 서버가 새 섹션 번호(tobe_label_invalid) · 묶음 열쇠(group_key_taken · group_key_empty)를 받지 않았다 - 알림 대신 그 창을 까닭과 함께 다시 연다. 맡았으면 true */
   handleRefused: (error: unknown, command: AssignCommand) => boolean;
   dialogs: ReactNode;
 }
@@ -89,8 +97,8 @@ function TobeMenuButton({ testId, icon: Icon, label, state, t, onRun }: ItemProp
 export function useTobeEdit({ nodeIndex, lang, enqueue }: TobeEditArgs): TobeEditTools {
   const { t } = useI18n();
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  // 마지막으로 보낸 새 섹션의 줄 글 - 서버가 번호를 받지 않으면 같은 줄로 창을 다시 연다
-  const lastPromote = useRef<{ lineId: number; lineText: string } | null>(null);
+  // 마지막으로 보낸 새 섹션 · 묶음 시작의 줄 글 - 서버가 번호 · 열쇠를 받지 않으면 같은 줄로 창을 다시 연다
+  const lastLineEdit = useRef<{ lineId: number; lineText: string } | null>(null);
 
   function renderMenuItems(subject: TobeEditSubject, close: () => void): ReactNode {
     const run = (action: () => void) => () => {
@@ -139,6 +147,22 @@ export function useTobeEdit({ nodeIndex, lang, enqueue }: TobeEditArgs): TobeEdi
           onRun={run(() => setDialog({ kind: "promote", documentId: document.id, lineId: line.id, lineText: line.text, label: "", error: null }))}
         />
         <TobeMenuButton
+          testId="assign-tobe-edit-start-group"
+          icon={ListStart}
+          label={t("assign.edit.startGroup")}
+          state={items.startGroup}
+          t={t}
+          onRun={run(() => setDialog({ kind: "start_group", documentId: document.id, lineId: line.id, lineText: line.text, key: "", error: null }))}
+        />
+        <TobeMenuButton
+          testId="assign-tobe-edit-not-start"
+          icon={Ban}
+          label={t("assign.edit.notStart")}
+          state={items.dropGroup}
+          t={t}
+          onRun={run(() => enqueue({ type: "tobe_edit", input: buildDropGroupInput(document.id, line.node_id) }))}
+        />
+        <TobeMenuButton
           testId="assign-tobe-edit-move-prev"
           icon={ArrowUpToLine}
           label={t("assign.tobeEdit.movePrev")}
@@ -165,12 +189,20 @@ export function useTobeEdit({ nodeIndex, lang, enqueue }: TobeEditArgs): TobeEdi
   }
 
   function handleRefused(error: unknown, command: AssignCommand): boolean {
-    if (command.type !== "tobe_edit" || command.input.op !== "promote") return false;
-    if (!(error instanceof ApiError) || error.rule?.code !== "tobe_label_invalid") return false;
-    const line = lastPromote.current;
+    if (command.type !== "tobe_edit" || (command.input.op !== "promote" && command.input.op !== "start_group")) return false;
+    const isStart = command.input.op === "start_group";
+    const codes = isStart ? ["group_key_taken", "group_key_empty"] : ["tobe_label_invalid"];
+    if (!(error instanceof ApiError) || !codes.includes(error.rule?.code ?? "")) return false;
+    const line = lastLineEdit.current;
     const lineId = command.input.line_ids?.[0];
     if (line === null || lineId === undefined || line.lineId !== lineId) return false;
-    setDialog({ kind: "promote", documentId: command.input.document_id, lineId, lineText: line.lineText, label: command.input.label ?? "", error: humanizeApiError(error, t) });
+    const { document_id: documentId } = command.input;
+    const reason = humanizeApiError(error, t);
+    setDialog(
+      isStart
+        ? { kind: "start_group", documentId, lineId, lineText: line.lineText, key: command.input.key ?? "", error: reason }
+        : { kind: "promote", documentId, lineId, lineText: line.lineText, label: command.input.label ?? "", error: reason },
+    );
     return true;
   }
 
@@ -207,8 +239,30 @@ export function useTobeEdit({ nodeIndex, lang, enqueue }: TobeEditArgs): TobeEdi
           onClose={close}
           onSubmit={(typed) => {
             close();
-            lastPromote.current = { lineId, lineText };
+            lastLineEdit.current = { lineId, lineText };
             enqueue({ type: "tobe_edit", input: buildPromoteInput(documentId, lineId, typed.label) });
+          }}
+        />
+      );
+    }
+    if (dialog.kind === "start_group") {
+      const { documentId, lineId, lineText } = dialog;
+      return (
+        <KeyDialog
+          mode="start"
+          noteKey="assign.tobeEdit.startGroupNote"
+          maxLength={GROUP_KEY_MAX}
+          error={dialog.error}
+          initial={dialog.key}
+          keys={[]}
+          scope={lineText}
+          onClose={close}
+          onSubmit={(key) => {
+            close();
+            const input = buildStartGroupInput(documentId, lineId, key);
+            if (input === null) return;
+            lastLineEdit.current = { lineId, lineText };
+            enqueue({ type: "tobe_edit", input });
           }}
         />
       );

@@ -694,6 +694,11 @@ function GroupRow({ node, depth, isOpen }: { node: TobeNode; depth: number; isOp
       text={node.head_text}
       right={
         <>
+          {node.hand_start === true && (
+            <span className="asg-line-tag" data-testid={`assign-node-${id}-hand`}>
+              {t("assign.edit.tag.start", { key: node.label })}
+            </span>
+          )}
           {followKey !== null && (
             <span className="asg-follow" data-tip={t("assign.links.from", { key: followKey })} data-testid={`assign-node-${id}-follow`}>
               ← {followKey}

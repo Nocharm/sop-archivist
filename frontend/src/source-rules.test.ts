@@ -245,8 +245,8 @@ const PATH_RULES: PathRule[] = [
   },
   {
     name: "To-be structure verdicts",
-    // 경계(edge) · 합칠 곳(demote_into) · 새 섹션 시작(can_promote)은 서버 tobe_structure가 정해 보낸다(G15) - 화면은 메뉴 모델 한 곳에서만 읽는다
-    pattern: /\.(?:edge|can_demote|demote_into|can_promote|promote_reason)\b/,
+    // 경계(edge) · 합칠 곳(demote_into) · 새 섹션 시작(can_promote) · 묶음 시작(can_start_group · starts_group, G2)은 서버 tobe_structure가 정해 보낸다(G15) - 화면은 메뉴 모델 한 곳에서만 읽는다
+    pattern: /\.(?:edge|can_demote|demote_into|can_promote|promote_reason|can_start_group|start_group_reason|starts_group)\b/,
     files: /\.tsx?$/,
     allowed: { "src/lib/tobe-edit-model.ts": "the one place that turns the server's edge · demote_into · can_promote into menu states" },
     fix: "read the menu state from lib/tobe-edit-model.ts (readLineMenu · readNodeMenu) - do not decide edges, merges or new sections on the screen",

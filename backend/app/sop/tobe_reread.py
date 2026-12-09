@@ -167,14 +167,15 @@ def _is_old_extractor(version: str) -> bool:
 
 
 async def _load_restores(session: AsyncSession, document_id: int) -> tuple[int, list[DemoteRestore]]:
-    """그 문서의 구조 고침 수와, 합치기 고침이 앞 섹션으로 옮긴 매핑(mode moved — same은 앞 섹션 행이 남아 돌릴 것이 없다)."""
+    """그 문서의 구조 고침 수와, 합치기 · 묶음 닫기 고침이 앞 섹션(앞 묶음)으로 옮긴 매핑(mode moved — same은 받은 곳 행이 남아 돌릴 것이
+    없다). 두 고침은 기록 꼴이 같다(tobe_edit._apply_demote · _apply_drop_group)."""
     edits = list(await session.execute(
         select(TobeEdit.id, TobeEdit.op, TobeEdit.payload).where(TobeEdit.document_id == document_id)
     ))
     restores = [
         DemoteRestore(edit_id=edit_id, source_kind=item["source_kind"], source_id=item["source_id"],
                       from_node_id=item["from_node_id"], into_node_id=item["to_node_id"])
-        for edit_id, op, payload in edits if op == "demote"
+        for edit_id, op, payload in edits if op in ("demote", "drop_group")
         for item in (payload or {}).get("moved_mappings", ()) if item.get("mode") == "moved"
     ]
     return len(edits), restores
@@ -350,6 +351,7 @@ async def reread_tobe(
     )
     if not apply or not plan.changed:
         return out
+    draft = plan.draft  # 사람이 연 묶음을 다시 놓은 나무
     touched_before: set[SourceKey] = {(row.source_kind, row.source_id) for row in mappings}
     id_by_path = await _write_nodes(session, document.id, nodes, draft, plan)
     await _write_lines(session, document.id, draft, id_by_path, max_line_id)

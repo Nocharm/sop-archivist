@@ -1,5 +1,5 @@
 """To-be 구조 고침(2026-12-06 명세 §4) — 경계 옮기기(move_lines) · 새 섹션 시작(promote) · 섹션 합치기(demote — 앞 섹션 또는 윗섹션) · 번호 제목
-고치기(relabel)와 그 되돌리기. 커밋(확인이 필요해 쓰지 않았으면 롤백)은 라우터가 한다.
+고치기(relabel) · 섹션 안 묶음 시작(start_group) · 묶음 닫기(drop_group, G2)와 그 되돌리기. 커밋(확인이 필요해 쓰지 않았으면 롤백)은 라우터가 한다.
 
 - 불변식: 문서 안 줄 차례(tobe_lines.order_index)는 바뀌지 않는다 — 고침은 줄의 마디(node_id), 마디의 부모 · 나무 차례 · 라벨 · 제목 ·
   숨김만 바꾼다. 그래서 경계 옮기기는 경계에 닿은 연속 줄만, 새 섹션은 그 줄부터 섹션 끝까지, 합치기는 바로 앞 형제 섹션, 앞 형제가 없는 첫 자식이면 윗섹션으로만 간다.
@@ -13,6 +13,9 @@
 - 합치기는 합쳐지는 섹션의 매핑을 앞 섹션으로 옮긴다(사용자 결정 2026-12-06 Q1) — 같은 As-is 대상이 앞 섹션에도 보내져 있으면
   하나로(앞 섹션 것을 남긴다). 매핑이 옮겨지면 confirm 없이는 쓰지 않는다. 새 섹션을 되돌릴 때 그 섹션에 보낸 매핑도 같은 규칙으로
   원래 섹션에 돌아간다(역시 confirm).
+- 묶음 시작은 그 줄부터 다음 묶음 시작(또는 섹션 끝)까지를 새 줄 마디(경로 `<섹션 경로>/edit:<고침 id>`, 라벨 · 번호 마디는 열쇠)로 옮긴다 —
+  매핑은 그대로(섹션 · 나뉜 묶음에 남는다). 묶음 닫기는 줄을 앞 묶음(없으면 섹션)으로 보내고 마디를 합치기처럼 숨기며, 그 묶음에 보낸
+  매핑을 같은 곳으로 옮긴다(confirm). 되돌리기는 각각 새 섹션 · 합치기의 되돌리기와 같은 길이다.
 """
 
 from collections.abc import Callable, Collection, Sequence
@@ -25,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.clock import now
+from app.sop.asis_edit import clean_group_key
 from app.sop.constants import TOBE_SIDE
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
@@ -43,9 +47,12 @@ from app.sop.schemas import NO_NUL
 from app.sop.tobe import list_bundle_tobe
 from app.sop.tobe_structure import (
     NEW_PATH_SEGMENT,
+    is_group_key_taken,
     is_new_path_too_deep,
     leaves_section_empty,
     list_lang_runs,
+    map_group_drop_targets,
+    map_group_start_blocks,
     map_merge_targets,
     map_node_sections,
     map_promote_blocks,
@@ -69,7 +76,9 @@ DbId = Annotated[int, Field(ge=1, le=2_147_483_647)]
 Revision = Annotated[int, Field(ge=1)]
 LabelText = Annotated[str, StringConstraints(max_length=LABEL_MAX_CHARS), NO_NUL]
 TitleText = Annotated[str, StringConstraints(max_length=TITLE_MAX_CHARS), NO_NUL]
-TobeEditOp = Literal["move_lines", "promote", "demote", "relabel"]
+TobeEditOp = Literal["move_lines", "promote", "demote", "relabel", "start_group", "drop_group"]
+# 사람이 적는 묶음 열쇠 — 마디 라벨 칸 길이(LABEL_MAX_CHARS). 손질(빈 글자 접기 · 비면 group_key_empty)은 As-is와 같은 clean_group_key
+GroupKeyText = Annotated[str, StringConstraints(max_length=LABEL_MAX_CHARS), NO_NUL]
 
 
 # --- 요청 ---
@@ -82,7 +91,8 @@ class _StrictModel(BaseModel):
 class TobeEditIn(_StrictModel):
     """구조 고침 하나. move_lines는 line_ids(경계에 닿은 연속 줄 — 언어마다) + direction, promote는 line_ids(새 섹션 머리가 될 줄 —
     언어마다 하나, 첫 줄의 언어가 아랫마디를 가른다) + label(없으면 첫 줄 머리 번호를 읽는다), demote는 node_id(합쳐질 섹션 — 합칠 곳은 서버가 정한다),
-    relabel은 node_id + label · title_ko · title_en 가운데 하나 이상."""
+    relabel은 node_id + label · title_ko · title_en 가운데 하나 이상, start_group은 line_ids(묶음 출력 언어 줄 하나) + key, drop_group은
+    node_id(닫을 묶음 — 줄이 갈 곳은 서버가 정한다)."""
 
     revision: Revision
     document_id: DbId
@@ -94,6 +104,7 @@ class TobeEditIn(_StrictModel):
     label: LabelText | None = None
     title_ko: TitleText | None = None
     title_en: TitleText | None = None
+    key: GroupKeyText | None = None  # start_group의 묶음 열쇠 — Excel Step No. 앞 글자(`4 (Appendix 4)`)
     confirm: bool = False  # 매핑이 옮겨지는 고침을 확인하고 보낸다
 
     @model_validator(mode="after")
@@ -102,7 +113,9 @@ class TobeEditIn(_StrictModel):
             raise ValueError("move_lines takes line_ids and direction")
         if self.op == "promote" and not 1 <= len(self.line_ids) <= 2:
             raise ValueError("promote takes one line id per language (one or two)")
-        if self.op in ("demote", "relabel") and self.node_id is None:
+        if self.op == "start_group" and (len(self.line_ids) != 1 or self.key is None):
+            raise ValueError("start_group takes one line id and key")
+        if self.op in ("demote", "relabel", "drop_group") and self.node_id is None:
             raise ValueError(f"{self.op} takes node_id")
         if self.op == "relabel" and self.label is None and self.title_ko is None and self.title_en is None:
             raise ValueError("relabel takes label, title_ko or title_en")
@@ -437,6 +450,94 @@ async def _apply_demote(state: _State, body: TobeEditIn) -> None:
     state.touched.add(into_id)
 
 
+# --- 섹션 안 묶음 (G2) ---
+
+
+async def _apply_start_group(state: _State, body: TobeEditIn) -> None:
+    """그 줄부터 다음 묶음 시작(또는 섹션 끝)까지를 새 묶음으로 — 같은 언어 줄 차례에서 그 줄과 같은 마디(섹션 자신 또는 나뉘는 묶음)의
+    이어진 줄만 간다(다른 언어 줄은 그대로). 새 마디는 섹션 바로 아래 줄 마디이고 나무 차례는 그 줄 뒤에서 시작하는 첫 아랫마디 자리(없으면
+    섹션 아래 맨 끝 다음)다. 못 여는 줄은 422 tobe_group_not_allowed(`/lines` can_start_group과 같은 tobe_structure.map_group_start_blocks),
+    같은 섹션에 같은 열쇠의 묶음이 있으면 422 group_key_taken. 매핑은 옮기지 않는다."""
+    pivot = _pick_lines(state, body.line_ids)[0]
+    live = state.live_nodes()
+    block = map_group_start_blocks(live, state.lines.values(), state.bundle.output_lang).get(pivot.id)
+    if block is not None:
+        raise_rule(422, "tobe_group_not_allowed", line_ids=[pivot.id], reason=block)
+    key = clean_group_key(body.key or "")
+    section = live[map_node_sections(live)[pivot.node_id] or pivot.node_id]
+    if is_group_key_taken(live.values(), section.id, key):
+        raise_rule(422, "group_key_taken", key=key)
+    holder_id = pivot.node_id
+    run = list_lang_runs(state.lines.values())[pivot.lang]
+    moving: list[TobeLine] = []
+    for line in run[run.index(pivot):]:
+        if line.node_id != holder_id:
+            break
+        moving.append(line)
+    # 나무 차례 — 그 줄 뒤에서 시작하는 첫 아랫마디(그 언어 줄로 셈한다) 자리, 없으면 섹션 아래(숨긴 마디까지) 맨 끝 다음
+    later_nodes = {
+        line.node_id for line in state.lines.values() if line.lang == pivot.lang and line.order_index > pivot.order_index
+    }
+    later = [
+        child for child in live.values() if child.parent_id == section.id and child.id != holder_id
+        and not later_nodes.isdisjoint(node.id for node in _list_subtree(live.values(), child.id))
+    ]
+    if later:
+        insert_at = min(child.order_index for child in later)
+    else:
+        insert_at = max(node.order_index for node in _list_subtree(list(state.nodes.values()), section.id)) + 1
+    await _shift_nodes(state, insert_at, 1)
+    node = TobeNode(
+        document_id=state.document.id, parent_id=section.id, path=f"{section.path}/{NEW_PATH_SEGMENT}new", level=LEVEL_LINE,
+        label=key, number_parts=[key], title_ko="", title_en="", order_index=insert_at, is_section=False,
+    )
+    state.session.add(node)
+    await state.session.flush()
+    state.nodes[node.id] = node
+    state.payload.update({
+        "node_id": node.id, "from_node_id": holder_id, "insert_at": insert_at,
+        "lines": [{"id": line.id, "node_id": line.node_id} for line in moving],
+    })
+    for line in moving:
+        line.node_id = node.id
+
+    def set_path(edit_id: int) -> None:
+        node.path = f"{section.path}/{NEW_PATH_SEGMENT}{edit_id}"
+
+    state.after_edit.append(set_path)
+    state.touched.update({section.id, holder_id, node.id})
+
+
+async def _apply_drop_group(state: _State, body: TobeEditIn) -> None:
+    """묶음을 닫는다(Not a group start) — 줄은 언어마다 앞 묶음(없으면 섹션)으로(tobe_structure.map_group_drop_targets), 아랫마디와 매핑은
+    출력 언어 쪽이 간 곳으로(그 언어 줄이 없으면 윗마디), 마디는 지우지 않고 숨긴다(합치기와 같은 기록 꼴 — 되돌리기 · 다시 읽기가 같은 길).
+    묶음(섹션 안 줄 마디)이 아니면 422 tobe_group_not_allowed(reason not_group)."""
+    live = state.live_nodes()
+    node = _pick_live_node(state, body.node_id)
+    if node.level != LEVEL_LINE or map_node_sections(live).get(node.id) is None or node.parent_id is None:
+        raise_rule(422, "tobe_group_not_allowed", node_id=node.id, reason="not_group")
+    targets = map_group_drop_targets(live, state.lines.values(), node.id)
+    into_id = targets.get(state.bundle.output_lang, node.parent_id)
+    lines = [line for line in state.lines.values() if line.node_id == node.id]
+    children = [child for child in state.nodes.values() if child.parent_id == node.id]
+    state.payload.update({
+        "node_id": node.id, "into_node_id": into_id,
+        "lines": [{"id": line.id, "node_id": node.id} for line in lines],
+        "children": [{"id": child.id, "parent_id": node.id} for child in children],
+    })
+    for line in lines:
+        line.node_id = targets.get(line.lang, node.parent_id)
+    for child in children:
+        child.parent_id = into_id
+    state.moved = await _move_node_mappings(state, node.id, into_id)
+
+    def retire(edit_id: int) -> None:
+        node.retired_edit_id = edit_id
+
+    state.after_edit.append(retire)
+    state.touched.update({into_id, *targets.values()})
+
+
 # --- 번호 · 제목 고치기 ---
 
 
@@ -545,6 +646,10 @@ async def apply_edit(session: AsyncSession, bundle: Bundle, body: TobeEditIn, *,
         await _apply_promote(state, body)
     elif body.op == "demote":
         await _apply_demote(state, body)
+    elif body.op == "start_group":
+        await _apply_start_group(state, body)
+    elif body.op == "drop_group":
+        await _apply_drop_group(state, body)
     else:
         _apply_relabel(state, body)
     return await finish_edit(state, body.op, confirm=body.confirm)
@@ -617,18 +722,18 @@ async def undo_edit(session: AsyncSession, bundle: Bundle, body: TobeUndoIn, *, 
         before = payload["before"]
         node.label, node.number_parts = before["label"], list(before["number_parts"])
         node.title_ko, node.title_en = before["title_ko"], before["title_en"]
-    elif edit.op == "demote":
+    elif edit.op in ("demote", "drop_group"):  # 묶음 닫기는 합치기와 같은 기록 꼴이다
         await _restore_mappings(state, edit)
         _restore_places(state, payload)
         state.nodes[payload["node_id"]].retired_edit_id = None
-    else:
+    else:  # promote · start_group — 새 마디를 지우고 그 마디에 보낸 매핑은 줄이 온 마디로(confirm)
         new_id, from_id = payload["node_id"], payload["from_node_id"]
         state.moved = await _move_node_mappings(state, new_id, from_id)
         if state.moved and not body.confirm:
             return {"applied": False, "changed": True, "revision": bundle.revision, "moved_mappings": state.moved,
                     "document": None}
         _restore_places(state, payload)
-        for item in payload["kinds"]:
+        for item in payload.get("kinds", ()):
             state.lines[item["id"]].kind = item["kind"]
         await session.flush()
         await session.delete(state.nodes.pop(new_id))

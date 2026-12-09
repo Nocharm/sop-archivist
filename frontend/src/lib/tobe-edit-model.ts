@@ -1,8 +1,9 @@
-// To-be 구조 고침의 화면 규칙 - 메뉴 항목이 켜지는지(서버가 보낸 demote_into · edge · can_promote만 읽는다 - tobe_structure의 사본을 두지 않는다, G15),
+// To-be 구조 고침의 화면 규칙 - 메뉴 항목이 켜지는지(서버가 보낸 demote_into · edge · can_promote · can_start_group · starts_group만 읽는다 - tobe_structure의 사본을 두지 않는다, G15),
 // 고침 입력 만들기, 확인 창의 수 · 받는 섹션, "고침" 표시의 글. 판정은 서버가 다시 한다 - 여기서 켠 항목도 서버가 거절할 수 있고(그 까닭은 rule.* 문구).
 
 import type { TobeDemoteInto, TobeDocument, TobeEditMark, TobeLine, TobeMergedTitleLine, TobeNode } from "./api-assign";
 import type { TobeEditInput, TobeMovedMapping } from "./api-tobe-edit";
+import { cleanGroupKey } from "./asis-edit-model";
 
 /** 메뉴를 연 대상 - 섹션 줄 · 펼친 섹션의 글 줄 · 문서 머리 */
 export type TobeEditSubject =
@@ -36,14 +37,18 @@ export function readDemoteText(item: TobeDemoteItem): { key: string; intoId: num
 }
 
 /** 글 줄의 ⋯ - 새 섹션은 서버가 can_promote로 보낸 줄만(꺼진 까닭은 거절 코드의 세부 문구 rule.tobe_promote_not_allowed.<까닭> - 보내면 받을 문구와 같다),
- * 앞(뒤) 섹션으로는 서버가 그 경계에 닿았다고 보낸 줄만 */
-export function readLineMenu(line: TobeLine): { promote: TobeMenuItem; movePrev: TobeMenuItem; moveNext: TobeMenuItem } {
+ * 앞(뒤) 섹션으로는 서버가 그 경계에 닿았다고 보낸 줄만, 묶음 시작은 서버가 can_start_group으로 보낸 줄만(까닭 rule.tobe_group_not_allowed.<까닭>),
+ * 묶음 시작 아님은 서버가 starts_group(묶음의 첫 줄)으로 보낸 줄만(G2) */
+export function readLineMenu(line: TobeLine): { promote: TobeMenuItem; movePrev: TobeMenuItem; moveNext: TobeMenuItem; startGroup: TobeMenuItem; dropGroup: TobeMenuItem } {
   const edge = line.edge ?? null;
   const block = line.promote_reason ?? null;
+  const groupBlock = line.start_group_reason ?? null;
   return {
     promote: line.can_promote === true ? ON : off(block === null ? "rule.tobe_promote_not_allowed" : `rule.tobe_promote_not_allowed.${block}`),
     movePrev: edge === "first" ? ON : off("assign.tobeEdit.movePrevOff"),
     moveNext: edge === "last" ? ON : off("assign.tobeEdit.moveNextOff"),
+    startGroup: line.can_start_group === true ? ON : off(groupBlock === null ? "rule.tobe_group_not_allowed" : `rule.tobe_group_not_allowed.${groupBlock}`),
+    dropGroup: line.starts_group === true ? ON : off("assign.tobeEdit.notStartOff"),
   };
 }
 
@@ -65,6 +70,17 @@ export function buildMoveInput(documentId: number, lineId: number, direction: "p
 export function buildPromoteInput(documentId: number, lineId: number, label: string): TobeEditInput {
   const typed = label.trim();
   return { document_id: documentId, op: "promote", line_ids: [lineId], ...(typed === "" ? {} : { label: typed }) };
+}
+
+/** 묶음 시작(G2) - 열쇠는 As-is와 같은 손질(앞뒤 빈 글자 떼기 · 사이 하나로)로 보낸다. 비면 null(창이 확인을 끈다) */
+export function buildStartGroupInput(documentId: number, lineId: number, key: string): TobeEditInput | null {
+  const typed = cleanGroupKey(key);
+  return typed === "" ? null : { document_id: documentId, op: "start_group", line_ids: [lineId], key: typed };
+}
+
+/** 묶음 시작 아님(G2) - 그 줄이 여는 묶음(줄이 바로 든 마디)을 닫는다. 줄이 갈 곳(앞 묶음 · 섹션)은 서버가 정한다 */
+export function buildDropGroupInput(documentId: number, nodeId: number): TobeEditInput {
+  return { document_id: documentId, op: "drop_group", node_id: nodeId };
 }
 
 export function buildDemoteInput(documentId: number, nodeId: number): TobeEditInput {

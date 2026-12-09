@@ -38,7 +38,18 @@ from app.sop.tobe_places import (
     read_block_numbers,
     read_place_titles,
 )
-from app.sop.tobe_structure import MergeKind, MergeTarget, PromoteBlock, find_line_edges, map_merge_targets, map_promote_blocks
+from app.sop.tobe_structure import (
+    GroupBlock,
+    MergeKind,
+    MergeTarget,
+    PromoteBlock,
+    find_group_first_lines,
+    find_line_edges,
+    is_hand_group,
+    map_group_start_blocks,
+    map_merge_targets,
+    map_promote_blocks,
+)
 from app.sop.tobe_tree import (
     KIND_FIGURE,
     KIND_HEADING,
@@ -96,6 +107,8 @@ class TobeNodeOut(BaseModel):
     can_demote: bool = False  # 합칠 곳이 있다 — demote_into != null과 늘 같다(옛 화면 호환)
     demote_into: TobeDemoteInto | None = None  # 합칠 곳(tobe_structure.map_merge_targets) — 화면은 kind로 메뉴 글을 고른다
     edited: TobeEditMark | None = None  # 이 마디를 건드린 마지막 구조 고침(없으면 null) — 화면의 "고침" 표시
+    # 사람이 연 묶음(start_group, G2 — tobe_structure.is_hand_group)이다 — 화면은 묶음 줄에 손질 꼬리표 `▸ 열쇠`를 단다
+    hand_start: bool = False
 
 
 class TobeDocumentOut(BaseModel):
@@ -133,6 +146,12 @@ class TobeLineOut(BaseModel):
     # (section · nested · first_line · too_deep — 거절 코드 tobe_promote_not_allowed의 reason). 번호 꼴은 보내 봐야 안다
     can_promote: bool = False
     promote_reason: PromoteBlock | None = None
+    # 이 줄에서 섹션 안 묶음을 열 수 있나(G2 — tobe_structure.map_group_start_blocks, start_group 검사와 같은 함수). 못 하면 start_group_reason에
+    # 까닭(section · nested · lang · first_line · too_deep — 거절 코드 tobe_group_not_allowed의 reason). 열쇠가 겹치나는 보내 봐야 안다
+    can_start_group: bool = False
+    start_group_reason: GroupBlock | None = None
+    # 묶음(줄 마디)의 그 언어 첫 줄이다(tobe_structure.find_group_first_lines) — 메뉴의 Not a group start가 node_id의 묶음을 닫는다(drop_group)
+    starts_group: bool = False
     place: TobeLinePlaceOut | None = None  # 그림 · 표 줄만(tobe_places.find_line_place) — 그 밖의 줄은 null
     # 숨은 줄 — 기본 보기에서 빠진다(출력 언어 줄이 있을 때의 다른 언어 줄). 화면은 숨은 줄 보기를 켤 때만 그린다(한 요청에 함께 실어 켜면 바로 보인다)
     hidden: bool = False
@@ -326,8 +345,11 @@ async def list_bundle_tobe(session: AsyncSession, bundle: Bundle, document_ids: 
         for line_id, node_id, lang, kind, order, head in lines:
             if line_id in title_lines:
                 continue  # 제목 줄은 섹션 행 제목이 이미 보인다 — 줄 수 · 첫 줄에 넣지 않는다
+            node_stats = stats.get(node_id)
+            if node_stats is None:
+                continue  # 마디 질의와 줄 질의는 한 스냅숏이 아니다(sqlite 자동 커밋 · postgres READ COMMITTED) — 그 사이 커밋된 고침 · 되돌리기가 줄을 이 읽기가 못 본 마디로 옮겼다. 다음 읽기가 맞춘다
             has_text = kind != KIND_FIGURE and bool(head.split())
-            stats[node_id][lang].add(1, order if has_text else None, head if has_text else "")
+            node_stats[lang].add(1, order if has_text else None, head if has_text else "")
     output_lang = bundle.output_lang
     out: list[TobeDocumentOut] = []
     for document in documents:
@@ -335,7 +357,7 @@ async def list_bundle_tobe(session: AsyncSession, bundle: Bundle, document_ids: 
         # 마디의 글 = 제 줄 + 섹션이 아닌 아랫마디의 글 — tobe_tree.list_section_nodes와 같은 범위를 나무 차례의 거꾸로 훑어 아래에서
         # 위로 더한다(마디마다 다시 걷지 않게). 두 길이 같은 수를 내는지는 시험이 마디마다 대조한다(test_tobe_api)
         for node in reversed(doc_nodes):
-            if node.parent_id is not None and not node.is_section:
+            if node.parent_id is not None and not node.is_section and node.parent_id in stats:
                 for lang in OUTPUT_LANGS:
                     below = stats[node.id][lang]
                     stats[node.parent_id][lang].add(below.count, below.first_order, below.first_text)
@@ -385,6 +407,7 @@ def _build_node_out(
         title=title, title_fallback=bool(title) and not titles[output_lang] and bool(titles[other]),
         is_section=node.is_section, n_lines=shown.count, head_text=_cut_head(shown.first_text), can_demote=merge is not None,
         demote_into=TobeDemoteInto(node_id=merge.into_id, kind=merge.kind) if merge is not None else None, edited=edited,
+        hand_start=is_hand_group(node),
     )
 
 
@@ -405,13 +428,19 @@ async def load_node_lines(session: AsyncSession, node: TobeNode, bundle: Bundle)
         refs[node_id] = _NodeRef(node_id, is_section, parent_id, level, order_index, path)
         below.setdefault(parent_id, []).append(refs[node_id])
     # 경계 · 새 섹션 판정은 문서 전체의 줄 차례로 한다(tobe_structure.find_line_edges · map_promote_blocks) — 글 없이 id · 마디 · 언어 · 차례만 읽는다
-    order = list(await session.execute(
-        select(TobeLine.id, TobeLine.node_id, TobeLine.lang, TobeLine.order_index)
-        .join(TobeNode, TobeNode.id == TobeLine.node_id)
-        .where(TobeNode.document_id == node.document_id)
-    ))
+    # 마디 질의와 한 스냅숏이 아니다 — 그 사이 커밋된 고침이 줄을 이 읽기가 못 본 마디로 옮겼으면 그 줄은 판정에서 뺀다(list_bundle_tobe와 같은 까닭)
+    order = [
+        row for row in await session.execute(
+            select(TobeLine.id, TobeLine.node_id, TobeLine.lang, TobeLine.order_index)
+            .join(TobeNode, TobeNode.id == TobeLine.node_id)
+            .where(TobeNode.document_id == node.document_id)
+        )
+        if row.node_id in refs
+    ]
     edges = find_line_edges(refs, order)
     promote_blocks = map_promote_blocks(refs, order)
+    group_blocks = map_group_start_blocks(refs, order, output_lang)
+    group_firsts = find_group_first_lines(refs, order)
     # 다른 섹션으로 내려가지 않는 범위의 마디만 줄을 읽는다
     scope = list_section_nodes(refs[node.id], lambda ref: below.get(ref.id, ()))
     lines_by_node: dict[int, list[TobeLine]] = {}
@@ -443,6 +472,7 @@ async def load_node_lines(session: AsyncSession, node: TobeNode, bundle: Bundle)
             id=line.id, node_id=line.node_id, lang=line.lang, kind=line.kind, text=line.text,
             icon_tokens=name_tokens(line.icon_tokens or (), names), edge=edges.get(line.id),
             can_promote=line.id not in promote_blocks, promote_reason=promote_blocks.get(line.id),
+            can_start_group=line.id not in group_blocks, start_group_reason=group_blocks.get(line.id), starts_group=line.id in group_firsts,
             place=_to_place_out(find_line_place(line.kind, line_blocks.get(line.block_seq), tables, frame_tables=frame_tables)),
             hidden=line.lang != shown_lang,
         )

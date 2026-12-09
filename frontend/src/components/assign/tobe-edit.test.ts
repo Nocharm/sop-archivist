@@ -488,3 +488,68 @@ describe("keys and picks around the structure fix", () => {
     expect(find("assign-tobe-line-301-menu")).not.toBeNull();
   });
 });
+
+describe("To-be groups started by hand (G2)", () => {
+  const group = node(9, "4", { parent_id: 3, path: "2/edit:11", level: "line", is_section: false, title: "", hand_start: true, edited: mark(11, "start_group") });
+  const grouped: TobeDocument = { ...DOC, last_edit: mark(11, "start_group"), nodes: [DOC.nodes[0], DOC.nodes[1], group, DOC.nodes[2]] };
+  const groupLines: TobeLine[] = [
+    { ...tline(301, "first", false), can_start_group: true },
+    { ...tline(302, null), can_start_group: true },
+    { ...tline(303, "last"), node_id: 9, can_start_group: false, start_group_reason: "first_line", starts_group: true },
+  ];
+
+  it("Start group here… sends the typed key for that line, and the hand-started group row carries ▸ key", async () => {
+    api.getTobeNodeLines.mockResolvedValue({ node_id: 3, lines: LINES.map((line) => ({ ...line, can_start_group: true })) });
+    editApi.postTobeEdit.mockResolvedValue(applied(6, grouped));
+    await mount();
+
+    await openLineMenu(302);
+    expect(isOff("assign-tobe-edit-start-group")).toBe(false);
+    expect(isOff("assign-tobe-edit-not-start")).toBe(true);
+    await click("assign-tobe-edit-start-group");
+    expect(find("assign-key-note")?.textContent).toBe("Splits this section from this line. The key becomes the Step No. in Excel, e.g. 4 (Appendix 4).");
+    await type("assign-key-input", " 4 ");
+    api.getTobeNodeLines.mockResolvedValue({ node_id: 3, lines: groupLines }); // 펼친 글은 고친 뒤 다시 받는다
+    await act(async () => find("assign-key-confirm")?.click());
+    await flush();
+
+    expect(editCalls()).toEqual([{ document_id: 50, op: "start_group", line_ids: [302], key: "4", revision: 5, base_edit_id: null }]);
+    expect(find("assign-node-9-hand")?.textContent).toBe("▸ 4");
+  });
+
+  it("a refused key opens the key window again with the reason", async () => {
+    api.getTobeNodeLines.mockResolvedValue({ node_id: 3, lines: LINES.map((line) => ({ ...line, can_start_group: true })) });
+    const taken = new ApiError(422, "group_key_taken");
+    taken.rule = { code: "group_key_taken", key: "4" };
+    editApi.postTobeEdit.mockRejectedValueOnce(taken);
+    await mount();
+
+    await openLineMenu(302);
+    await click("assign-tobe-edit-start-group");
+    await type("assign-key-input", "4");
+    await act(async () => find("assign-key-confirm")?.click());
+    await flush();
+
+    expect(find("assign-key-error")?.textContent).toBe("This section already has a group with this key.");
+    expect((find("assign-key-input") as HTMLInputElement).value).toBe("4");
+  });
+
+  it("Not a group start on a group's first line closes that group", async () => {
+    api.getBundleTobe.mockResolvedValue({ documents: [grouped] });
+    api.getTobeNodeLines.mockResolvedValue({ node_id: 3, lines: groupLines });
+    editApi.postTobeEdit.mockResolvedValue(applied(6, DOC));
+    await mount();
+    await click("assign-node-3-toggle");
+    await flush();
+    await click("assign-node-9-toggle");
+    await flush();
+
+    await click("assign-tobe-line-303-menu");
+    expect(isOff("assign-tobe-edit-not-start")).toBe(false);
+    expect(isOff("assign-tobe-edit-start-group")).toBe(true);
+    await click("assign-tobe-edit-not-start");
+    await flush();
+
+    expect(editCalls()).toEqual([{ document_id: 50, op: "drop_group", node_id: 9, revision: 5, base_edit_id: 11 }]);
+  });
+});

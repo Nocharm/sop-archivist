@@ -33,8 +33,9 @@ TOBE_LEVELS = ("chapter", "step", "line", "clause", "part")
 # To-be 줄의 종류 — key_point는 WI Chapter 표의 Key Point 행과 첫 단계 전까지의 행
 TOBE_LINE_KINDS = ("sentence", "cell", "heading", "figure", "caption", "key_point")
 # To-be 구조 고침의 종류(tobe_edits.op, 2026-12-06 명세) — 기록 하나가 되돌리기 한 번이다. move_lines(경계 옮기기) · promote(새 섹션
-# 시작) · demote(앞 섹션에 합치기) · relabel(번호 · 제목 고치기)
-TOBE_EDIT_OPS = ("move_lines", "promote", "demote", "relabel")
+# 시작) · demote(앞 섹션에 합치기) · relabel(번호 · 제목 고치기) · start_group(섹션 안 묶음 시작) · drop_group(묶음 닫기 — G2). 끝에만
+# 더한다 — 값을 더하면 CHECK ck_tobe_edits_op를 넓히는 리비전도(0014)
+TOBE_EDIT_OPS = ("move_lines", "promote", "demote", "relabel", "start_group", "drop_group")
 # --- 매핑(N09) ---
 # As-is 쪽 대상 — 아래 것이 이긴다(줄 > 묶음 > 문서, mapping_rules.resolve_targets). 차례는 넓은 것부터
 MAPPING_SOURCE_KINDS = ("document", "group", "line")

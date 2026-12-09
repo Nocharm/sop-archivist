@@ -2559,4 +2559,53 @@ export async function run() {
       check("the mapping stays on the Scope section", endsAt(restoredText, scope.label), restoredText);
     });
   });
+  // 섹션 안 묶음(G2) - 줄 ⋯ → Start group here… → 열쇠 창 → 묶음 줄에 손질 꼬리표 ▸ 4, 그 묶음 첫 줄 ⋯ → Not a group start → 묶음 줄이 사라진다,
+  // 문서 머리 ⋯ 되돌리기 두 번으로 나무가 원래대로(시드 그대로)
+  await runStep("assign: a To-be line starts a group inside its section with a key, its first line closes it again, and two undos restore the tree", {}, async ({ page, takeShot }) => {
+    await withAssignBundle(page, async ({ bundleId }) => {
+      const readSop = async () => (await json(await callApi(page, "GET", `/bundles/${bundleId}/tobe`))).documents.find((document) => document.doc_no === "SOP-QA-0101");
+      const sop = await readSop();
+      const paths = sop.nodes.map((node) => node.path).join(" ");
+      const scope = sop.nodes.find((node) => node.path === "2");
+      const lines = (await json(await callApi(page, "GET", `/tobe-nodes/${scope.id}/lines`))).lines.filter((line) => !line.hidden);
+      const pivot = lines.find((line) => line.text.startsWith("Out of Scope"));
+      check("the Scope section's Out of Scope line can start a group", pivot?.can_start_group === true, JSON.stringify(lines.map((line) => line.start_group_reason)));
+      await openAssign(page, bundleId);
+
+      await page.locator(`[data-testid="assign-node-${scope.id}-toggle"]`).click();
+      await page.locator(`[data-testid="assign-tobe-line-${pivot.id}"]`).hover();
+      await page.locator(`[data-testid="assign-tobe-line-${pivot.id}-menu"]`).click();
+      check("Not a group start is off on a line that starts no group", (await page.locator('[data-testid="assign-tobe-edit-not-start"]').getAttribute("aria-disabled")) === "true");
+      await page.locator('[data-testid="assign-tobe-edit-start-group"]').click();
+      await wait(page, "assign-key-dialog");
+      check("the key window starts empty", (await page.locator('[data-testid="assign-key-input"]').inputValue()) === "");
+      await page.locator('[data-testid="assign-key-input"]').fill("4");
+      await page.locator('[data-testid="assign-key-confirm"]').click();
+      const groupRow = page.locator(`[data-path^="${scope.path}/edit:"]`).first();
+      await groupRow.waitFor({ timeout: T });
+      const groupId = Number((await groupRow.getAttribute("data-testid")).replace("assign-node-", ""));
+      check("the group row carries the hand-started tag ▸ 4", (await getText(page, `assign-node-${groupId}-hand`)) === "▸ 4");
+      const started = await readSop();
+      check("the server has the group start as the document's last fix", started.last_edit?.op === "start_group" && started.nodes.some((node) => node.id === groupId && node.level === "line" && node.label === "4" && node.hand_start));
+      await takeShot("assign-tobe-group-start.png");
+
+      // 묶음 줄을 펴고 그 첫 줄 ⋯ → Not a group start - 줄은 섹션으로 돌아가고 묶음 줄이 사라진다
+      await page.locator(`[data-testid="assign-node-${groupId}-toggle"]`).click();
+      await page.locator(`[data-testid="assign-tobe-line-${pivot.id}"]`).hover();
+      await page.locator(`[data-testid="assign-tobe-line-${pivot.id}-menu"]`).click();
+      check("Start group here… is off on a group's first line", (await page.locator('[data-testid="assign-tobe-edit-start-group"]').getAttribute("aria-disabled")) === "true");
+      await page.locator('[data-testid="assign-tobe-edit-not-start"]').click();
+      await page.locator(`[data-testid="assign-node-${groupId}"]`).waitFor({ state: "detached", timeout: T });
+      check("the server has the group closed", (await readSop()).last_edit?.op === "drop_group");
+
+      for (let turn = 0; turn < 2; turn += 1) {
+        const before = (await readSop()).last_edit?.id;
+        await page.locator(`[data-testid="assign-tobe-doc-${sop.id}-menu"]`).click();
+        await page.locator('[data-testid="assign-tobe-edit-undo"]').click();
+        await readUntil(async () => (await readSop()).last_edit?.id ?? null, (id) => id !== before);
+      }
+      const restored = await readSop();
+      check("two undos restore the tree", restored.last_edit === null && restored.nodes.map((node) => node.path).join(" ") === paths, restored.nodes.map((node) => node.path).join(" "));
+    });
+  });
 }

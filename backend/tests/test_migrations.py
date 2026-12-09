@@ -742,7 +742,7 @@ def test_tobe_edit_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> No
             conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe", "kind": "SOP"})
             conn.execute(_INSERT_NODE, {"doc": 1, "parent": None, "path": "1", "level": "clause"})
             assert conn.execute(text("SELECT retired_edit_id FROM tobe_nodes")).scalar() is None
-            for op in ("move_lines", "promote", "demote", "relabel"):
+            for op in ("move_lines", "promote", "demote", "relabel", "start_group", "drop_group"):
                 conn.execute(_INSERT_TOBE_EDIT, {"op": op})
             last = conn.execute(text("SELECT max(id) FROM tobe_edits")).scalar()
             conn.execute(text("UPDATE tobe_nodes SET retired_edit_id = :id"), {"id": last})
@@ -756,6 +756,43 @@ def test_tobe_edit_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> No
         with engine.begin() as conn:
             conn.execute(text("DELETE FROM documents WHERE id = 1"))
             assert conn.execute(text("SELECT count(*) FROM tobe_edits")).scalar() == 0
+        assert {ck["name"] for ck in inspect(engine).get_check_constraints("tobe_edits")} == {"ck_tobe_edits_op"}
+    finally:
+        engine.dispose()
+
+
+def test_tobe_edit_group_ops_insert_on_a_migrated_db(tmp_path: pathlib.Path) -> None:
+    # G2(0014): CHECK를 넓힌 리비전 뒤 start_group · drop_group 행이 들고, 0013 때 쓴 행은 그대로이며, sqlite가 표를 다시 지어도
+    # 지운 고침 id를 다시 쓰지 않는다(AUTOINCREMENT — base_edit_id 대조 · 경로 edit:<id>)
+    db_path = tmp_path / "tobe_group_ops.db"
+    config = Config(str(pathlib.Path(__file__).resolve().parent.parent / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", _async_url(db_path))
+    config.attributes["configure_logger"] = False
+    command.upgrade(config, "0013")
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
+            conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe", "kind": "SOP"})
+            conn.execute(_INSERT_TOBE_EDIT, {"op": "promote"})
+            conn.execute(_INSERT_TOBE_EDIT, {"op": "demote"})
+            conn.execute(text("DELETE FROM tobe_edits WHERE op = 'demote'"))
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(_INSERT_TOBE_EDIT, {"op": "start_group"})
+    finally:
+        engine.dispose()
+
+    command.upgrade(config, "0014")
+
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_TOBE_EDIT, {"op": "start_group"})
+            conn.execute(_INSERT_TOBE_EDIT, {"op": "drop_group"})
+            rows = conn.execute(text("SELECT id, op FROM tobe_edits ORDER BY id")).all()
+        assert [tuple(row) for row in rows] == [(1, "promote"), (3, "start_group"), (4, "drop_group")]
+        with pytest.raises(IntegrityError), engine.begin() as conn:
+            conn.execute(_INSERT_TOBE_EDIT, {"op": "split"})
         assert {ck["name"] for ck in inspect(engine).get_check_constraints("tobe_edits")} == {"ck_tobe_edits_op"}
     finally:
         engine.dispose()

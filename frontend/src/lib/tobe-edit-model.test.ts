@@ -5,9 +5,11 @@ import type { TobeDocument, TobeLine, TobeNode } from "./api-assign";
 import type { TobeMovedMapping } from "./api-tobe-edit";
 import {
   buildDemoteInput,
+  buildDropGroupInput,
   buildMoveInput,
   buildPromoteInput,
   buildRelabelInput,
+  buildStartGroupInput,
   countMovedSources,
   readInitialTitle,
   readLineMenu,
@@ -51,6 +53,14 @@ describe("menu states come from the server's values", () => {
     expect(readLineMenu({ ...line(1, null, false), promote_reason: "nested" }).promote.reason).toBe("rule.tobe_promote_not_allowed.nested");
   });
 
+  it("starting a group follows the server's can_start_group with its reason, closing one follows starts_group (G2)", () => {
+    expect(readLineMenu({ ...line(1), can_start_group: true, start_group_reason: null }).startGroup).toEqual({ enabled: true, reason: null });
+    expect(readLineMenu({ ...line(1), can_start_group: false, start_group_reason: "lang" }).startGroup).toEqual({ enabled: false, reason: "rule.tobe_group_not_allowed.lang" });
+    expect(readLineMenu(line(1)).startGroup).toEqual({ enabled: false, reason: "rule.tobe_group_not_allowed" }); // 값이 없으면(옛 서버) 끈다
+    expect(readLineMenu({ ...line(1), starts_group: true }).dropGroup).toEqual({ enabled: true, reason: null });
+    expect(readLineMenu(line(1)).dropGroup).toEqual({ enabled: false, reason: "assign.tobeEdit.notStartOff" });
+  });
+
   it("a line sent without can_promote (an older server) cannot start a section, with the general reason", () => {
     const old: TobeLine = { id: 9, node_id: 3, lang: "en", kind: "sentence", text: "SYNTHETIC line 9", icon_tokens: [] };
     expect(readLineMenu(old).promote).toEqual({ enabled: false, reason: "rule.tobe_promote_not_allowed" });
@@ -68,6 +78,12 @@ describe("edit inputs", () => {
     expect(buildPromoteInput(50, 302, "  2.9 ")).toEqual({ document_id: 50, op: "promote", line_ids: [302], label: "2.9" });
     expect(buildPromoteInput(50, 302, "  ")).toEqual({ document_id: 50, op: "promote", line_ids: [302] }); // 서버가 줄 앞 번호를 읽는다
     expect(buildDemoteInput(50, 3)).toEqual({ document_id: 50, op: "demote", node_id: 3 });
+  });
+
+  it("a group start carries the key cleaned like an As-is key, an empty key sends nothing, and a close carries the group", () => {
+    expect(buildStartGroupInput(50, 302, "  Appendix   4 ")).toEqual({ document_id: 50, op: "start_group", line_ids: [302], key: "Appendix 4" });
+    expect(buildStartGroupInput(50, 302, "   ")).toBeNull();
+    expect(buildDropGroupInput(50, 9)).toEqual({ document_id: 50, op: "drop_group", node_id: 9 });
   });
 
   it("relabel sends only what changed, and only the output language title", () => {

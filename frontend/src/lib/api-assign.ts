@@ -101,7 +101,7 @@ export interface TobeEditMark {
   id: number;
   actor: string;
   at: string;
-  op: "move_lines" | "promote" | "demote" | "relabel";
+  op: "move_lines" | "promote" | "demote" | "relabel" | "start_group" | "drop_group";
 }
 
 /** 섹션을 합칠 곳(서버 tobe_structure.map_merge_targets) - kind로 메뉴 글을 고른다 */
@@ -125,6 +125,8 @@ export interface TobeNode {
   demote_into?: TobeDemoteInto | null;
   /** 이 마디를 건드린 마지막 구조 고침 */
   edited?: TobeEditMark | null;
+  /** 사람이 연 묶음(G2 start_group - 서버 tobe_structure.is_hand_group) - 묶음 줄에 손질 꼬리표 `▸ 열쇠` */
+  hand_start?: boolean;
 }
 
 export interface TobeDocument {
@@ -152,6 +154,12 @@ export interface TobeLine {
   can_promote?: boolean;
   /** 못 하면 까닭 - 거절 코드 tobe_promote_not_allowed의 reason과 같은 낱말 */
   promote_reason?: "section" | "nested" | "first_line" | "too_deep" | null;
+  /** 이 줄에서 섹션 안 묶음을 열 수 있나(G2 - 서버 tobe_structure.map_group_start_blocks, start_group 검사와 같은 함수) */
+  can_start_group?: boolean;
+  /** 못 하면 까닭 - 거절 코드 tobe_group_not_allowed의 reason과 같은 낱말 */
+  start_group_reason?: "section" | "nested" | "lang" | "first_line" | "too_deep" | null;
+  /** 묶음(줄 마디)의 그 언어 첫 줄 - Not a group start가 node_id의 묶음을 닫는다(drop_group) */
+  starts_group?: boolean;
   /** 그림 · 표 줄의 원본 자리(서버 판정 tobe_places.find_line_place - 그림은 그 문단, 표 칸 줄은 그 표 전체). 그 밖의 줄은 null */
   place?: { kind: "figure" | "table"; xml_path: string } | null;
   /** 숨은 줄 - 기본 보기에서 빠지는 줄(출력 언어 줄이 있는 마디의 다른 언어 줄). 판정은 서버 load_node_lines 한 곳, 화면은 숨은 줄 보기를 켤 때만 그린다 */

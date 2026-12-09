@@ -4,15 +4,21 @@
 규칙: 같은 경로의 옛 마디는 id를 지켜 고쳐 쓴다(숨긴 마디도 되살아난다). 새 초안에 없는 옛 마디의 매핑은 그 마디 첫 줄(바로 아래 줄
 가운데 차례가 가장 앞)이 새 나무에서 든 섹션으로 옮기고 — 옛 줄 ↔ 새 줄은 (block_seq, lang)과 그 열쇠 안 차례 — 그 섹션에 같은 As-is
 대상이 이미 있으면 합치고(옮기는 행을 지움), 줄이 없거나 섹션 밖이면 지운다.
+
+사람이 연 묶음(start_group, G2 — `tobe_structure.is_hand_group`)은 새 초안에 다시 놓는다(`_place_hand_groups`): 그 묶음 첫 줄을 같은 열쇠로
+새 초안에서 찾아, 그 줄이 같은 섹션에서 묶음을 열 수 있는 줄(`tobe_structure.map_group_start_blocks` — 고침 검사와 같은 판정)이고 열쇠가
+겹치지 않으면 같은 경로로 연다 — 경로가 같으니 id와 매핑이 그대로다. 못 놓으면 그 묶음만 빠지고 매핑은 그 섹션으로 간다. 닫은 묶음
+(drop_group)은 합치기처럼 되살아나고 옮겼던 매핑도 돌아온다(DemoteRestore).
 """
 
 import json
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
-from app.sop.tobe_tree import NodeDraft, TreeDraft, find_section_node, format_node_label, pick_node_title
+from app.sop.tobe_structure import is_group_key_taken, is_hand_group, map_group_start_blocks
+from app.sop.tobe_tree import LEVEL_LINE, LineDraft, NodeDraft, TreeDraft, find_section_node, format_node_label, pick_node_title
 
 MAX_REREAD_ROWS = 200  # 미리 보기 응답에 싣는 행 — 넘는 수는 more_rows로만(창은 처음 8행과 "더 보기")
 
@@ -59,13 +65,14 @@ class MappingRef:
 
 @dataclass(frozen=True)
 class DemoteRestore:
-    """지워지는 합치기(demote) 고침이 옮긴 매핑 하나 — 다시 읽기가 합친 마디를 되살리니 그 매핑도 제 마디로 돌린다(되돌리기와 같은 뜻)."""
+    """지워지는 합치기(demote) · 묶음 닫기(drop_group) 고침이 옮긴 매핑 하나 — 다시 읽기가 숨긴 마디를 되살리니 그 매핑도 제 마디로
+    돌린다(되돌리기와 같은 뜻)."""
 
     edit_id: int
     source_kind: str
     source_id: int
-    from_node_id: int  # 합쳐 숨겼던 마디(되살아난다)
-    into_node_id: int  # 매핑을 받아 간 앞 섹션
+    from_node_id: int  # 합쳐(닫아) 숨겼던 마디(되살아난다)
+    into_node_id: int  # 매핑을 받아 간 앞 섹션(앞 묶음)
 
 
 @dataclass(frozen=True)
@@ -107,6 +114,7 @@ class RereadCounts:
 
 @dataclass(frozen=True)
 class RereadPlan:
+    draft: TreeDraft  # 쓸 나무 — 받은 초안에 사람이 연 묶음을 다시 놓은 것(쓰기는 이 값을 쓴다)
     changed: bool
     kept: dict[str, int]  # 경로 → 지키는 옛 마디 id
     removed_node_ids: tuple[int, ...]
@@ -206,11 +214,129 @@ def _plan_restores(
     return moves
 
 
+@dataclass(frozen=True)
+class _DraftRef:
+    """초안 마디를 판정 함수(tobe_structure)가 읽는 꼴로 — id는 초안 안 자리."""
+
+    id: int
+    parent_id: int | None
+    is_section: bool
+    level: str
+    order_index: int
+    path: str
+    label: str
+
+
+@dataclass(frozen=True)
+class _DraftLineRef:
+    id: int  # draft.lines 안 자리
+    node_id: int
+    lang: str
+    order_index: int
+
+
+def _place_one(nodes: list[NodeDraft], lines: list[LineDraft], hand: OldNode, pivot_at: int, section_path: str,
+               output_lang: str) -> bool:
+    """사람이 연 묶음 하나를 초안에 다시 연다(그 줄부터 같은 마디의 이어진 같은 언어 줄) — 못 열면 False(초안은 그대로)."""
+    index_of = {node.path: at for at, node in enumerate(nodes)}
+    pivot = lines[pivot_at]
+    if hand.path in index_of or section_path not in index_of or pivot.path not in index_of:
+        return False
+    refs = {
+        at: _DraftRef(at, index_of.get(node.parent_path) if node.parent_path is not None else None, node.is_section, node.level,
+                      node.order_index, node.path, node.label)
+        for at, node in enumerate(nodes)
+    }
+    line_refs = [_DraftLineRef(at, index_of[line.path], line.lang, line.order_index) for at, line in enumerate(lines)]
+    section_id = index_of[section_path]
+    holder_id = index_of[pivot.path]
+    # 고침 검사와 같은 판정 — 줄이 든 마디는 그 섹션(첫 줄이 새 나무에서 든 섹션) 자신이거나 그 바로 아래 묶음이어야 한다
+    if map_group_start_blocks(refs, line_refs, output_lang).get(pivot_at) is not None:
+        return False
+    if holder_id != section_id and (refs[holder_id].level != LEVEL_LINE or refs[holder_id].parent_id != section_id):
+        return False
+    if is_group_key_taken(refs.values(), section_id, hand.label):
+        return False
+    run = sorted((ref for ref in line_refs if ref.lang == pivot.lang), key=lambda ref: (ref.order_index, ref.id))
+    start = next(at for at, ref in enumerate(run) if ref.id == pivot_at)
+    moving: list[int] = []
+    for ref in run[start:]:
+        if ref.node_id != holder_id:
+            break
+        moving.append(ref.id)
+    # 나무 차례 — tobe_edit._apply_start_group과 같은 규칙(그 줄 뒤에서 시작하는 첫 아랫마디 자리, 없으면 섹션 아래 맨 끝 다음)
+    children: dict[int | None, list[int]] = defaultdict(list)
+    for ref in refs.values():
+        children[ref.parent_id].append(ref.id)
+
+    def list_subtree(root: int) -> list[int]:
+        found, stack = [], [root]
+        while stack:
+            current = stack.pop()
+            found.append(current)
+            stack.extend(children.get(current, ()))
+        return found
+
+    later_nodes = {ref.node_id for ref in line_refs if ref.lang == pivot.lang and ref.order_index > pivot.order_index}
+    later = [
+        child for child in children.get(section_id, ())
+        if child != holder_id and not later_nodes.isdisjoint(list_subtree(child))
+    ]
+    if later:
+        insert_at = min(refs[child].order_index for child in later)
+    else:
+        insert_at = max(refs[at].order_index for at in list_subtree(section_id)) + 1
+    for at, node in enumerate(nodes):
+        if node.order_index >= insert_at:
+            nodes[at] = replace(node, order_index=node.order_index + 1)
+    nodes.append(NodeDraft(hand.path, section_path, LEVEL_LINE, hand.label, hand.number_parts, "", "", insert_at, False))
+    for at in moving:
+        lines[at] = replace(lines[at], path=hand.path)
+    return True
+
+
+def _place_hand_groups(
+    old_nodes: Sequence[OldNode], old_lines: Sequence[OldLine], draft: TreeDraft, output_lang: str,
+) -> tuple[TreeDraft, dict[int, str]]:
+    """사람이 연 묶음(숨기지 않은 것)을 새 초안에 다시 놓는다 — (놓은 초안, 못 놓은 묶음 id → 매핑을 받을 그 섹션 경로). 묶음 첫 줄(출력
+    언어 줄 가운데 차례가 가장 앞)을 (block_seq, lang, 그 열쇠 안 차례)로 새 줄과 짝짓고, 새 줄의 차례대로 놓는다(먼저 연 묶음을 나중
+    묶음이 나눈 모습이 그대로 나온다). 섹션이 새 초안에 없으면 매핑은 _plan_moves의 보통 길(첫 줄이 든 새 섹션)을 탄다."""
+    by_id = {node.id: node for node in old_nodes}
+    hands = [node for node in old_nodes if not node.retired and is_hand_group(node) and node.parent_id in by_id]
+    if not hands:
+        return draft, {}
+    old_rank = _rank_lines((line.block_seq, line.lang, line.order_index, at) for at, line in enumerate(old_lines))
+    rank_of = {at: key for key, at in old_rank.items()}
+    new_at = _rank_lines((line.block_seq, line.lang, line.order_index, at) for at, line in enumerate(draft.lines))
+    nodes, lines = list(draft.nodes), list(draft.lines)
+    starts: list[tuple[OldNode, int | None]] = []
+    for hand in hands:
+        own = [at for at, line in enumerate(old_lines) if line.node_id == hand.id]
+        shown = [at for at in own if old_lines[at].lang == output_lang] or own
+        first = min(shown, key=lambda at: old_lines[at].order_index) if shown else None
+        found = new_at.get(rank_of[first]) if first is not None else None
+        starts.append((hand, found if isinstance(found, int) else None))
+    draft_paths = {node.path for node in nodes}
+    # 섹션은 첫 줄이 새 나무에서 든 섹션 — 지금 윗마디가 아니다(그 섹션을 합쳐 묶음이 앞 섹션 아래로 갔어도 다시 읽기는 합치기를 지워 섹션을
+    # 되살린다). 첫 줄을 못 찾으면 묶음을 열었던 섹션(경로 앞부분)
+    sections = _find_new_sections(draft)
+    fallback: dict[int, str] = {}
+    for hand, at in sorted(starts, key=lambda item: (item[1] is None, lines[item[1]].order_index if item[1] is not None else 0)):
+        section_path = sections.get(draft.lines[at].path) if at is not None else hand.path.rsplit("/", 1)[0]
+        if section_path is None:
+            continue  # 첫 줄이 새 나무에서 섹션 밖 — 매핑은 _plan_moves의 보통 길
+        if at is None or not _place_one(nodes, lines, hand, at, section_path, output_lang):
+            if section_path in draft_paths:
+                fallback[hand.id] = section_path
+    nodes.sort(key=lambda node: node.order_index)
+    return replace(draft, nodes=tuple(nodes), lines=tuple(lines)), fallback
+
+
 def _plan_moves(
     old_nodes: Sequence[OldNode], old_lines: Sequence[OldLine], mappings: Sequence[MappingRef], draft: TreeDraft,
-    kept: Mapping[str, int],
+    kept: Mapping[str, int], fallback: Mapping[int, str],
 ) -> tuple[list[MappingMove], list[MappingRef]]:
-    """사라지는 마디의 매핑을 옮길 곳 — (옮김 · 합침, 지움)."""
+    """사라지는 마디의 매핑을 옮길 곳 — (옮김 · 합침, 지움). fallback은 다시 놓지 못한 사람 묶음 → 그 섹션 경로(첫 줄을 따라가지 않는다)."""
     removed = {node.id: node for node in old_nodes if node.path not in kept}
     rows_of: dict[int, list[MappingRef]] = defaultdict(list)
     for row in mappings:
@@ -262,8 +388,8 @@ def _plan_moves(
         at = first_line.get(node.id)
         if at is None:
             at = find_subtree_first_line(node.id)
-        to_path: str | None = None
-        if at is not None:
+        to_path: str | None = fallback.get(node.id)
+        if to_path is None and at is not None:
             block_seq, lang, rank = rank_of_line[at]
             new_path = (
                 new_line_at.get((block_seq, lang, rank)) or new_line_at.get((block_seq, lang, 0))
@@ -337,11 +463,12 @@ def plan_reread(
     output_lang: str, old_warnings: Sequence[Mapping[str, object]], edits: int, restores: Sequence[DemoteRestore] = (),
 ) -> RereadPlan:
     """다시 읽기 계획 하나 — 미리 보기(apply false)와 쓰기가 같은 값을 쓴다. old_warnings는 문서의 나무 경고만, restores는 지워지는
-    합치기 고침이 옮긴 매핑(기록의 moved_mappings 가운데 moved)."""
+    합치기 · 묶음 닫기 고침이 옮긴 매핑(기록의 moved_mappings 가운데 moved). 사람이 연 묶음은 초안에 다시 놓고 그 초안을 plan.draft로 낸다."""
+    draft, fallback = _place_hand_groups(old_nodes, old_lines, draft, output_lang)
     draft_paths = {node.path for node in draft.nodes}
     kept = {node.path: node.id for node in old_nodes if node.path in draft_paths}
     removed_ids = tuple(node.id for node in old_nodes if node.path not in draft_paths)
-    moves, dropped = _plan_moves(old_nodes, old_lines, mappings, draft, kept)
+    moves, dropped = _plan_moves(old_nodes, old_lines, mappings, draft, kept, fallback)
     moves = [*_plan_restores(old_nodes, mappings, kept, restores), *moves]
     moved_ids = {move.mapping_id for move in moves} | {row.id for row in dropped}
     counts = RereadCounts(
@@ -356,6 +483,6 @@ def plan_reread(
     changed = edits > 0 or not _is_same_tree(old_nodes, old_lines, draft, old_warnings)
     rows = _build_rows(old_nodes, draft, kept, mappings, moves, output_lang) if changed else []
     return RereadPlan(
-        changed=changed, kept=kept, removed_node_ids=removed_ids, moves=tuple(moves), removed_mappings=tuple(dropped),
+        draft=draft, changed=changed, kept=kept, removed_node_ids=removed_ids, moves=tuple(moves), removed_mappings=tuple(dropped),
         counts=counts, rows=tuple(rows[:MAX_REREAD_ROWS]), more_rows=max(0, len(rows) - MAX_REREAD_ROWS),
     )

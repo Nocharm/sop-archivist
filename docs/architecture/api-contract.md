@@ -495,7 +495,7 @@ interface TobeDocument {
   last_edit: TobeEditMark | null;  // 그 문서의 마지막 구조 고침 — id가 다음 고침 · 되돌리기의 base_edit_id
 }
 
-interface TobeEditMark { id: number; actor: string; at: string /* ISO 시각 */; op: "move_lines" | "promote" | "demote" | "relabel" }
+interface TobeEditMark { id: number; actor: string; at: string /* ISO 시각 */; op: "move_lines" | "promote" | "demote" | "relabel" | "start_group" | "drop_group" }
 
 interface TobeNode {
   id: number;
@@ -511,6 +511,7 @@ interface TobeNode {
   can_demote: boolean;       // 합칠 곳이 있다 — 늘 demote_into != null과 같다(옛 화면 호환으로 남김, 화면은 demote_into를 읽는다)
   demote_into: { node_id: number; kind: "previous" | "parent" } | null;  // 합칠 곳(서버 판정 tobe_structure.map_merge_targets) — previous = 같은 부모의 바로 앞 형제가 같은 수준 섹션, parent = 앞 형제가 아예 없는 첫 자식이고 윗마디가 섹션. 앞 형제가 섹션이 아니거나 수준이 다르면 null(건너뛰지도 윗섹션으로 가지도 않는다). 화면은 kind로 메뉴 글을 고르고 윗섹션 번호는 마디 지도에서 읽는다
   edited: TobeEditMark | null;  // 이 마디를 건드린 마지막 구조 고침(화면의 "고침" 표시)
+  hand_start: boolean;       // 사람이 연 묶음(4.1절 start_group — level "line"이고 경로 끝이 "edit:<고침 id>", 서버 판정 tobe_structure.is_hand_group). 화면은 묶음 줄에 꼬리표 "▸ 열쇠"
 }
 
 interface TobeLines {
@@ -535,6 +536,9 @@ interface TobeLine {
   edge: "first" | "last" | null;  // 섹션 경계에 닿았나(4.1절 경계 옮기기) — first는 앞 섹션으로, last는 뒤 섹션으로 보낼 수 있다. 그 언어에서 섹션의 마지막 남은 줄은 null
   can_promote: boolean;      // 이 줄에서 새 섹션을 시작할 수 있나(4.1절 promote — promote 검사와 같은 판정, 번호 꼴은 보내 봐야 안다)
   promote_reason: "section" | "nested" | "first_line" | "too_deep" | null;  // 못 하면 까닭 — 보내면 받을 tobe_promote_not_allowed의 reason과 같다
+  can_start_group: boolean;  // 이 줄에서 섹션 안 묶음을 열 수 있나(4.1절 start_group — start_group 검사와 같은 판정, 열쇠가 겹치나는 보내 봐야 안다)
+  start_group_reason: "section" | "nested" | "lang" | "first_line" | "too_deep" | null;  // 못 하면 까닭 — 보내면 받을 tobe_group_not_allowed의 reason과 같다
+  starts_group: boolean;     // 묶음(줄 마디)의 그 언어 첫 줄 — 화면의 Not a group start가 node_id의 묶음을 닫는다(drop_group)
   place: { kind: "figure" | "table"; xml_path: string } | null;  // 그림 · 표 줄의 원본 자리(아래 "줄 자리") — 그 밖의 줄은 null
   hidden: boolean;           // 숨은 줄 — 기본 보기에서 빠진다(아래 "언어"). 판정은 서버 load_node_lines 한 곳
   merged_from: number | null;  // 합친 제목 줄이면 그 숨긴 마디 id, 아니면 null
@@ -557,7 +561,7 @@ interface TobeLine {
 
 ### 4.1 To-be 구조 고침 — `POST /bundles/{id}/tobe/edits` · `POST /bundles/{id}/tobe/undo`
 
-섹션 경계 · 머리가 잘못 읽힌 To-be를 원본을 다시 올리지 않고 바로잡는다(제품 명세 §2.3 "To-be 구조 바로잡기", 사용자 결정 2026-12-06). 매핑 단위는 그대로 섹션이다. **문서 안 줄 차례는 바뀌지 않는다** — 고침은 줄이 든 마디, 마디의 부모 · 나무 차례 · 번호 · 제목 · 숨김만 바꾼다. 쓰기 꼴은 As-is 손질(3.2절)과 같다: 묶음 잠금 → 그 문서의 마지막 고침 id 대조(`base_edit_id`, 다르면 409 `revision_conflict` entity `tobe_document`) → `revision` 대조(entity `bundle`) → 바꾸기 → revision + 1 → `bundle_events` 한 줄(`tobe.edit` · `tobe.undo`, id와 수만) + 고침 기록 `tobe_edits` 한 줄(되돌리기 한 번). 판정(경계인가 · 합칠 섹션이 있나 · 새 섹션을 열 수 있나)은 서버가 `/tobe`의 `demote_into` · `/lines`의 `edge` · `can_promote`(+ `promote_reason`)로 보낸다(backend `tobe_structure.py` — 고침 검사와 같은 함수). 화면은 이 값만 읽고, 꺼진 항목의 까닭은 거절 코드의 세부 문구(`rule.<code>.<reason>`)와 같다. 변경은 묶음 출력 언어 줄에만 닿는다 — 화면은 보이는 언어의 줄 하나만 보내고 다른 언어 세트의 경계 · 제목은 그대로다(제품 명세 §2.3 "하지 않는다").
+섹션 경계 · 머리가 잘못 읽힌 To-be를 원본을 다시 올리지 않고 바로잡는다(제품 명세 §2.3 "To-be 구조 바로잡기", 사용자 결정 2026-12-06). 매핑 단위는 그대로 섹션이다. **문서 안 줄 차례는 바뀌지 않는다** — 고침은 줄이 든 마디, 마디의 부모 · 나무 차례 · 번호 · 제목 · 숨김만 바꾼다. 쓰기 꼴은 As-is 손질(3.2절)과 같다: 묶음 잠금 → 그 문서의 마지막 고침 id 대조(`base_edit_id`, 다르면 409 `revision_conflict` entity `tobe_document`) → `revision` 대조(entity `bundle`) → 바꾸기 → revision + 1 → `bundle_events` 한 줄(`tobe.edit` · `tobe.undo`, id와 수만) + 고침 기록 `tobe_edits` 한 줄(되돌리기 한 번). 판정(경계인가 · 합칠 섹션이 있나 · 새 섹션을 열 수 있나 · 묶음을 열고 닫을 수 있나)은 서버가 `/tobe`의 `demote_into` · `/lines`의 `edge` · `can_promote`(+ `promote_reason`) · `can_start_group`(+ `start_group_reason`) · `starts_group`으로 보낸다(backend `tobe_structure.py` — 고침 검사와 같은 함수). 화면은 이 값만 읽고, 꺼진 항목의 까닭은 거절 코드의 세부 문구(`rule.<code>.<reason>`)와 같다. 변경은 묶음 출력 언어 줄에만 닿는다 — 화면은 보이는 언어의 줄 하나만 보내고 다른 언어 세트의 경계 · 제목은 그대로다(제품 명세 §2.3 "하지 않는다").
 
 | 메서드 · 경로 | 누가 | 요청 | 응답 |
 |---|---|---|---|
@@ -567,10 +571,11 @@ interface TobeLine {
 ```ts
 interface TobeEditIn {
   revision: number; document_id: number; base_edit_id: number | null;   // base_edit_id = /tobe의 last_edit?.id
-  op: "move_lines" | "promote" | "demote" | "relabel";
-  line_ids?: number[];               // move_lines: 경계에 닿은 연속 줄(언어마다, 2,000개까지) · promote: 새 섹션 머리 줄(언어마다 하나, 첫 줄의 언어가 아랫마디를 가른다)
+  op: "move_lines" | "promote" | "demote" | "relabel" | "start_group" | "drop_group";
+  line_ids?: number[];               // move_lines: 경계에 닿은 연속 줄(언어마다, 2,000개까지) · promote: 새 섹션 머리 줄(언어마다 하나, 첫 줄의 언어가 아랫마디를 가른다) · start_group: 묶음을 열 줄 하나
   direction?: "prev" | "next";       // move_lines
-  node_id?: number;                  // demote: 합쳐질 섹션 · relabel: 고칠 마디
+  node_id?: number;                  // demote: 합쳐질 섹션 · relabel: 고칠 마디 · drop_group: 닫을 묶음
+  key?: string;                      // start_group — 묶음 열쇠(Excel Step No. 앞 글자), 60자. As-is 열쇠와 같은 손질(asis_edit.clean_group_key — 앞뒤 떼기 · 사이 하나로), 비면 422 group_key_empty
   label?: string;                    // promote(없으면 머리 줄 앞 번호를 읽는다) · relabel — 그 수준의 번호 꼴(Chapter 3 · 2.2 · 6.1.3, 부분은 글 그대로), 60자
   title_ko?: string; title_en?: string;  // relabel, 500자
   confirm?: boolean;                 // 매핑이 옮겨지는 고침을 확인하고 보낸다
@@ -587,8 +592,11 @@ interface TobeEditOut {
 - **move_lines**(경계 옮기기): 고른 줄은 모두 한 섹션 것이고, 언어 줄 차례에서 이어져 있고, 그 끝이 섹션 경계에 닿아야 한다(앞으로면 그 앞 줄, 뒤로면 그 뒤 줄이 다른 섹션). 줄은 그 이웃 줄이 든 마디로 간다. 섹션이 없는 줄(단계가 있는 Chapter의 Key Point)은 옮기지 않고 그쪽으로도 옮기지 않는다. 매핑은 그대로.
 - **promote**(새 섹션 시작): 그 줄부터 섹션 끝까지가 새 섹션이다 — 같은 부모 · 같은 수준의 새 마디(경로 `<부모 경로>/edit:<고침 id>`, 화면 · Excel은 경로를 보이지 않는다), 나무 차례는 원래 섹션의 남는 아랫마디 다음. 새 섹션으로 가는 것은 머리 줄과 같은 마디 · 같은 언어의 뒤 줄들과, 머리 줄 뒤에서 시작하는 아랫마디 전부(그 아래 줄은 마디를 따라간다). 머리 줄은 `heading`이 되고 제목은 그 줄 글(앞 번호를 뗀 것). 머리 줄은 섹션 자신의 줄이거나 아랫마디 없는 바로 아래 줄 마디(WI A · B)의 줄이어야 하고(`reason: "nested"`), 섹션의 그 언어 첫 줄은 안 된다(`first_line`) — 줄마다의 판정(`section` · `nested` · `first_line` · `too_deep`)은 `/lines`의 `can_promote` · `promote_reason`과 같은 함수(`tobe_structure.map_promote_blocks`)다. 매핑은 원래 섹션(앞쪽 절반)에 남는다. 머리 줄이 든 줄 마디(WI B — To-be 묶음, G1)의 줄이 모든 언어에서 다 옮겨 가면(머리 줄이 그 마디의 첫 줄) 그 마디는 id째 새 섹션 아래로 간다 — 머리 줄만 새 섹션의 줄이 되고 나머지 줄은 마디에 남으며, 그 마디로 보낸 매핑도 그대로 따라간다(되돌리면 원래 섹션 아래로).
 - **demote**(섹션 합치기): 합칠 곳은 `demote_into`와 같다 — 같은 부모의 바로 앞 형제가 같은 수준의 섹션이면 그 섹션, 앞 형제가 아예 없는 첫 자식이고 윗마디가 섹션이면 윗섹션(새 op 없음, 기록 `into_node_id` 꼴도 같다). 줄과 직계 아랫마디는 그 섹션으로 가고(윗섹션이면 그 글 끝에 이어진다 — 줄 차례는 그대로), 마디는 지우지 않고 숨긴다(`retired_edit_id` — `/tobe` · 추천 · Excel · 아이콘 · 매핑 저장 대상 어디에도 보이지 않는다). 합쳐지는 섹션의 매핑은 받는 섹션으로 옮기고(같은 As-is 대상이 받는 섹션에도 보내져 있으면 `same` — 받는 섹션 것만 남긴다), 옮길 매핑이 있으면 `confirm` 없이는 `applied: false` + `moved_mappings`(화면의 확인 창 "이 섹션에 보낸 묶음 n개가 섹션 …로 옮겨집니다").
+- **start_group**(섹션 안 묶음 시작, G2): 섹션은 그대로 두고 그 줄부터 같은 언어 줄 차례에서 같은 마디(섹션 자신 또는 나뉘는 묶음)의 이어진 줄까지 — 다음 묶음 시작이나 섹션 끝까지 — 를 새 줄 마디(level `line`, 경로 `<섹션 경로>/edit:<고침 id>`, `label` · `number_parts`는 열쇠 `[key]`)로 옮긴다. 새 마디는 섹션 바로 아래이고(묶음 안에 묶음은 두지 않는다 — 묶음 안 줄에서 열면 그 묶음이 둘로 나뉜다), 나무 차례는 그 줄 뒤에서 시작하는 첫 아랫마디 자리(없으면 섹션 아래 끝). 시작은 묶음 출력 언어 줄에만 — 다른 언어 줄은 섹션 · 묶음에 남는다(Excel이 한 언어). 줄마다 열 수 있나(`section` · `nested` · `lang` · `first_line` · `too_deep`)는 `/lines`의 `can_start_group` · `start_group_reason`과 같은 함수(`tobe_structure.map_group_start_blocks`)이고, 같은 섹션 바로 아래에 같은 라벨의 묶음이 있으면 422 `group_key_taken`(읽기가 처음부터 겹쳐 놓은 글자 묶음은 그대로 — `duplicate_path` 경고만). 매핑은 옮기지 않는다. Excel Step No.는 `4 (Appendix 4)` 꼴(`format_step_no` 그대로).
+- **drop_group**(묶음 시작 아님, G2): 묶음(섹션 안 줄 마디 — 읽은 WI 글자 묶음도)을 닫는다. 줄은 언어마다 그 묶음 첫 줄 바로 앞 줄이 든 같은 단계의 앞 묶음(같은 윗마디 아래 줄 마디 — 앞 줄이 그 아래 묶음 A-1에 들었으면 A)으로, 그런 묶음이 없으면 윗마디(첫 묶음이면 섹션)로 간다(`tobe_structure.map_group_drop_targets`). 아랫마디와 매핑은 출력 언어 줄이 간 곳으로, 마디는 합치기처럼 숨긴다(`retired_edit_id`, 기록 꼴도 demote와 같다). 옮길 매핑이 있으면 `confirm` 없이는 `applied: false`. 묶음이 아니면 422 `tobe_group_not_allowed` reason `not_group`.
 - **relabel**(번호 · 제목 고치기): `label`(→ `number_parts`) · `title_ko` · `title_en`. 경로는 그대로(문서 안 열쇠). 줄 마디(A · B)는 고치지 않는다. Excel Step No.는 고친 번호로 나온다. 같은 값이면 `changed: false`.
-- **되돌리기**: 문서마다 마지막 고침부터, 내 고침만(남의 것이면 409 `undo_conflict` reason `tobe_other_editor`). 합치기를 되돌리면 숨긴 마디 · 줄 · 아랫마디와 옮긴 매핑이 그 앞 모습으로 — 옮긴 매핑의 As-is 대상마다 지금 행이 고친 직후와 다르면(옮긴 행을 바꿈 · 앞 섹션에도 있어 지운 행의 대상을 Deleted로 저장하거나 비움) 409 `undo_conflict` reason `tobe_mappings`. 새 섹션을 되돌리면 그 마디를 지운다 — 그 섹션에 그 뒤 보낸 매핑이 있으면 원래 섹션으로 옮기므로 `confirm` 없이는 `applied: false`. 매핑의 Ctrl+Z(5절 되돌리기)와는 따로다.
+- **다시 읽기**(1차 B4 · G2): 문서 다시 읽기는 고침 기록을 모두 지우지만 사람이 연 묶음은 새 나무에 다시 놓는다 — 그 묶음의 첫 줄을 (블록, 언어, 차례)로 새 줄과 짝지어 그 줄이 새 나무에서 든 섹션에서(지금 윗마디가 아니다 — 섹션을 합쳐 묶음이 앞 섹션 아래로 갔어도 다시 읽기가 합치기를 지워 섹션을 되살린다) 열 수 있으면(같은 판정 · 열쇠가 겹치지 않음) 같은 경로로 열어 id · 매핑을 지키고, 못 놓으면 그 묶음만 빠지고 매핑은 그 섹션으로 간다(첫 줄을 못 찾으면 묶음을 열었던 섹션 — 경로 앞부분). 닫은 묶음 · 합친 섹션은 되살아나고 옮겼던 매핑도 돌아온다. 닫은 묶음은 합친 섹션의 제목 줄(`merged_title`)로 끼우지 않는다 — 합치기(demote)만 그렇다.
+- **되돌리기**: 문서마다 마지막 고침부터, 내 고침만(남의 것이면 409 `undo_conflict` reason `tobe_other_editor`). 합치기를 되돌리면 숨긴 마디 · 줄 · 아랫마디와 옮긴 매핑이 그 앞 모습으로 — 옮긴 매핑의 As-is 대상마다 지금 행이 고친 직후와 다르면(옮긴 행을 바꿈 · 앞 섹션에도 있어 지운 행의 대상을 Deleted로 저장하거나 비움) 409 `undo_conflict` reason `tobe_mappings`. 새 섹션을 되돌리면 그 마디를 지운다 — 그 섹션에 그 뒤 보낸 매핑이 있으면 원래 섹션으로 옮기므로 `confirm` 없이는 `applied: false`. 묶음 시작 · 묶음 닫기의 되돌리기는 각각 새 섹션 · 합치기의 되돌리기와 같다(묶음에 보낸 매핑은 줄이 온 마디로, confirm). 매핑의 Ctrl+Z(5절 되돌리기)와는 따로다.
 - 추천 색인은 그 묶음 To-be 문서들의 고침 id 목록 전부를 해시에 넣어 고치거나 되돌리면 다시 짓는다(7절). "바뀌지 않음" · 추천 · AI 순위는 읽을 때 계산하므로 고친 구조를 그대로 따른다. To-be 문서를 As-is로 옮기면(`side-answer` move) 그 문서의 고침 기록도 지운다.
 
 | 상태 | `code` | 언제 | 문맥 |
@@ -599,6 +607,9 @@ interface TobeEditOut {
 | 409 | `undo_conflict` | 남의 고침(`tobe_other_editor`) · 옮긴 매핑의 대상 행이 바뀜(`tobe_mappings`) | `edit_id`, `reason` |
 | 422 | `tobe_line_not_at_edge` | move_lines가 경계에 닿지 않음 · 보내면 섹션에 그 언어 줄이 남지 않음 | `line_ids`, `reason`: `section` · `not_contiguous` · `edge` · `empty_section` |
 | 422 | `tobe_promote_not_allowed` | promote 머리 줄이 안 됨 | `line_ids`, `reason`: `lang` · `section` · `nested` · `first_line` · `too_deep` |
+| 422 | `tobe_group_not_allowed` | start_group 줄이 묶음을 열 수 없음 · drop_group 마디가 묶음이 아님 | `line_ids` · `node_id`, `reason`: `section` · `nested` · `lang` · `first_line` · `too_deep` · `not_group` |
+| 422 | `group_key_taken` | start_group 열쇠의 묶음이 그 섹션에 이미 있음 | `key` |
+| 422 | `group_key_empty` | start_group 열쇠가 빔 | — |
 | 422 | `tobe_no_previous_section` | 합칠 섹션이 없음(바로 앞 같은 수준 형제 섹션도, 첫 자식의 윗섹션도 아님) | `node_id` |
 | 422 | `tobe_label_invalid` | 번호가 그 수준 꼴이 아님 · promote에 번호가 없고 머리 줄에서도 못 읽음 · 줄 마디를 relabel | `level`, `reason`: `shape` · `missing` · `line` |
 | 422 | `nothing_to_undo` | 되돌릴 고침이 없음 | — |
