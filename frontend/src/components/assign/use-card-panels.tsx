@@ -28,6 +28,7 @@ import {
   type CardPanelKind,
   type CardRef,
   type PickItem,
+  readPickedBase,
 } from "@/lib/row-card-model";
 import { useLoaded } from "@/lib/use-loaded";
 import { useSummaryAi } from "@/lib/use-summary-ai";
@@ -136,7 +137,7 @@ export function useCardPanels(input: CardPanelsInput): CardPanels {
       edit(ref, field, { [field]: { text: item.text, picked: item } });
       return;
     }
-    if (ref === "next") input.onNextText(item.text, item.section === "bundle" ? item.text : null);
+    if (ref === "next") input.onNextText(item.text, readPickedBase(item));
     else if (panelCard !== null) commit(panelCard, buildPickChange(field, item));
   }
 
