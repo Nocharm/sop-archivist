@@ -140,6 +140,39 @@ def _find_object_holder(preceding: Sequence[StepParagraph]) -> tuple[StepParagra
     return None
 
 
+def list_step_parts(paragraph: StepParagraph, preceding: Sequence[StepParagraph]) -> list[str]:
+    """Step No.의 마디 — 첫 마디가 이 문단의 자리, 나머지가 괄호 안(가까운 것부터). format_step_no와 format_line_step_no가 같은 마디를 쓴다."""
+    kind, label = paragraph.label_kind, paragraph.label
+    if kind in _OBJECT_KINDS:
+        holder = _find_object_holder(preceding)
+        return [paragraph.name, *list_step_parts(*holder)] if holder is not None else [paragraph.name]
+    if kind == KIND_STEP:
+        return [f"Chapter {label.split('.')[0]}, {label}"]
+    if kind in (KIND_LETTER, KIND_FRONT):
+        holder = _find_preceding(preceding, lambda item: item.label_kind in _HOLDER_KINDS and item.level < paragraph.level)
+        return [label, *list_step_parts(*holder)] if holder is not None else [label]
+    if kind == KIND_NONE:
+        above = _find_preceding(preceding, lambda item: item.label_kind not in (KIND_NONE, *_OBJECT_KINDS))
+        return list_step_parts(*above) if above is not None else [paragraph.title]
+    return [label]
+
+
+def _join_step_parts(parts: Sequence[str]) -> str:
+    return parts[0] if len(parts) == 1 else f"{parts[0]} ({', '.join(parts[1:])})"
+
+
+def format_line_step_no(markers: Sequence[str], paragraph: StepParagraph, preceding: Sequence[StepParagraph]) -> str:
+    """줄 대상(같은 To-be 문단의 줄 묶음)의 Step No. — 번호 있는 줄의 표지(`1)`, 문서 차례)를 쉼표로 잇고 그 문단의 자리를 괄호에 쉼표 꼴로
+    편다: `1), 2) (B, Chapter 2, 2.1)`(사용자 결정 2026-12-10, 줄 단위 매핑 설계 §5.2 L-step). 번호 없는 줄은 표지를 내지 않고, 표지가
+    하나도 없으면 문단의 Step No.(format_step_no) 그대로다."""
+    shown = [marker for marker in markers if marker]
+    parts = [part for part in list_step_parts(paragraph, preceding) if part]
+    if not shown:
+        return _join_step_parts(parts) if parts else ""
+    head = ", ".join(shown)
+    return f"{head} ({', '.join(parts)})" if parts else head
+
+
 def format_step_no(paragraph: StepParagraph, preceding: Sequence[StepParagraph]) -> str:
     """Excel To-be Step No. — 이 꼴은 여기 하나다(G15). 문서에 적힌 번호 그대로이고 `#2` 꼬리는 없다. preceding은 같은 문서에서 이 문단 앞의
     문단 전부(문서 차례).
@@ -150,19 +183,7 @@ def format_step_no(paragraph: StepParagraph, preceding: Sequence[StepParagraph])
     번호 문단(원래 문단이 글자 B여도 괄호가 겹치지 않게 그 위 단계), 없으면 이름만(설계 2026-12-10 T-excel). 두 쪽 같은 꼴이고, 번호 없는
     문단 · 글자 문단은 오브젝트를 윗 문단으로 보지 않는다.
     """
-    kind, label = paragraph.label_kind, paragraph.label
-    if kind in _OBJECT_KINDS:
-        holder = _find_object_holder(preceding)
-        return f"{paragraph.name} ({format_step_no(*holder)})" if holder is not None else paragraph.name
-    if kind == KIND_STEP:
-        return f"Chapter {label.split('.')[0]}, {label}"
-    if kind in (KIND_LETTER, KIND_FRONT):
-        holder = _find_preceding(preceding, lambda item: item.label_kind in _HOLDER_KINDS and item.level < paragraph.level)
-        return f"{label} ({format_step_no(*holder)})" if holder is not None else label
-    if kind == KIND_NONE:
-        above = _find_preceding(preceding, lambda item: item.label_kind not in (KIND_NONE, *_OBJECT_KINDS))
-        return format_step_no(*above) if above is not None else paragraph.title
-    return label
+    return _join_step_parts(list_step_parts(paragraph, preceding))
 
 
 # --- 앞에서 한 번 읽은 묶음 ---
