@@ -342,20 +342,38 @@ async def load_side(
     document_ids = [row.id for row in documents]
     if not document_ids:
         return []
+    for _ in range(READ_TRIES):
+        paragraphs, lines = await _read_side_rows(session, document_ids)
+        if all(has_line_parents(paragraphs[document_id], lines[document_id]) for document_id in document_ids):
+            return [build_document_view(row.id, row.side, paragraphs[row.id], lines[row.id]) for row in documents]
+    raise RuntimeError(f"paragraph rows kept changing while reading bundle {bundle_id} side {side}")
+
+
+READ_TRIES = 3  # 문단 · 줄을 따로 읽는 사이 다른 쓰기가 커밋되면 둘이 어긋난다 — 그때만 다시 읽는다(쓰기는 묶음 잠금 아래 하나씩이라 셋이면 넉넉하다)
+
+
+def has_line_parents(paragraph_rows: Sequence[Any], line_rows: Sequence[Any]) -> bool:
+    """줄마다 그 문단이 함께 읽혔는가 — 아니면 두 읽기 사이에 문단 조작이 커밋된 것이다(새 문단의 줄만 보임 → 다시 읽는다)."""
+    known = {row.id for row in paragraph_rows}
+    return all(line.paragraph_id in known for line in line_rows)
+
+
+async def _read_side_rows(session: AsyncSession, document_ids: Sequence[int]) -> tuple[dict[int, list[Any]], dict[int, list[Any]]]:
+    """문서들의 문단 행 · 줄 행(문서마다 차례대로) — 두 번의 SELECT라 서로 어긋날 수 있다(load_side가 has_line_parents로 본다)."""
     paragraphs: dict[int, list[Any]] = {document_id: [] for document_id in document_ids}
     for row in await session.execute(
         select(DocParagraph.id, DocParagraph.document_id, DocParagraph.order_index, DocParagraph.level, DocParagraph.label,
                DocParagraph.label_kind, DocParagraph.name)
-        .where(DocParagraph.document_id.in_(document_ids)).order_by(DocParagraph.document_id, DocParagraph.order_index, DocParagraph.id)
+        .where(DocParagraph.document_id.in_(list(document_ids))).order_by(DocParagraph.document_id, DocParagraph.order_index, DocParagraph.id)
     ):
         paragraphs[row.document_id].append(row)
     lines: dict[int, list[Any]] = {document_id: [] for document_id in document_ids}
     for row in await session.execute(
         select(*_VIEW_COLUMNS)
-        .where(DocLine.document_id.in_(document_ids)).order_by(DocLine.document_id, DocLine.order_index, DocLine.id)
+        .where(DocLine.document_id.in_(list(document_ids))).order_by(DocLine.document_id, DocLine.order_index, DocLine.id)
     ):
         lines[row.document_id].append(row)
-    return [build_document_view(row.id, row.side, paragraphs[row.id], lines[row.id]) for row in documents]
+    return paragraphs, lines
 
 
 # --- 읽기 API (GET /bundles/{id}/paragraphs · 줄의 문장 자리) ---
