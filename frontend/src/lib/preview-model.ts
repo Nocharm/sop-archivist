@@ -1,14 +1,14 @@
 // Preview(사용자 결정 2026-12-05 D21, 시안 3-4 · 3-5 · 3-6)의 순수 셈 - 보기(위아래 · As-is만 · To-be만)와 O의 차례, 어디에 서는지(오른쪽 칸 탭 · 떠 있는 창 · 2240px부터 다섯째 칸),
-// 위아래 손잡이의 몫과 떠 있는 창의 자리 · 크기(기억할 글과 창 안 한계), To-be 판 머리가 짚을 섹션. 기억(localStorage)은 lib/preview-layout.ts, 화면 상태는 lib/use-assign-preview.ts.
-import type { GroupState } from "./api-assign";
-import type { NodeIndex } from "./assign-model";
-import { listSentNodeIds } from "./link-lines";
+// 위아래 손잡이의 몫과 떠 있는 창의 자리 · 크기(기억할 글과 창 안 한계), To-be 판 머리가 짚을 To-be 문단. 기억(localStorage)은 lib/preview-layout.ts, 화면 상태는 lib/use-assign-preview.ts.
+import type { ParagraphState } from "./api-assign";
+import { listSentTargetIds } from "./link-lines";
+import type { ParagraphIndex } from "./paragraph-model";
 import { WIDTH_LARGE_FROM } from "./width-stage";
 
 export type PreviewMode = "split" | "asis" | "tobe";
 /** 사람이 고른 자리 - side는 창이 2240px 아래면 저절로 탭으로 선다(readShownDock) */
 export type PreviewDock = "tab" | "float" | "side";
-/** 오른쪽 칸의 탭 - Batch(사용자 결정 2026-12-06)는 글자까지 같은 묶음을 한꺼번에 보내는 판이다(components/assign/batch-panel.tsx) */
+/** 오른쪽 칸의 탭 - Batch(사용자 결정 2026-12-06)는 글자까지 같은 문단을 한꺼번에 보내는 판이다(components/assign/batch-panel.tsx) */
 export type RightTab = "send" | "preview" | "batch";
 
 export const PREVIEW_MODES: readonly PreviewMode[] = ["split", "asis", "tobe"];
@@ -128,29 +128,32 @@ export function parseFloatRect(value: string | null): FloatRect | null {
 }
 
 export interface TobePreviewTarget {
-  nodeId: number;
+  /** 짚은 To-be 문단 */
+  paragraphId: number;
   /** 문서 번호(없으면 제목) */
   documentLabel: string;
-  nodeLabel: string;
-  /** 서버가 푼 보낸 곳이다(아니면 고른 마디 · 가리킨 추천) */
+  /** 문단 번호(번호 없는 문단은 제목) */
+  paragraphLabel: string;
+  /** 서버가 푼 보낸 곳이다(아니면 고른 문단 · 가리킨 추천) */
   isSent: boolean;
 }
 
-/** To-be 판이 짚을 섹션 - 사람이 직접 한 것이 D22 "보낸 곳 먼저"를 이기고, 둘 다면 나중에 한 것이 이긴다(지휘자 결정 2026-12-05, 시안 3-4):
- *  사람이 가리킨 추천(↑↓ · 숫자 첫 누르기 · 카드 누르기 - isPointedByPerson) → 나무에서 고른 마디(두 번 누르기 포함) → 커서 묶음이 보낸 곳(서버가 푼 값의 첫 마디)
- *  → 처음 가리킴(1번 추천, D22). 나무에서 고르면 가리킴이 풀리니(lib/suggest-model) 둘이 함께 있으면 가리킨 쪽이 나중이다. 판정을 새로 하지 않고 받은 값을 고른다. pickedNodeId는 지금 고름의 것일 때만 넘긴다(assign-board의 pickedForSubject) */
+/** To-be 판이 짚을 문단 - 사람이 직접 한 것이 D22 "보낸 곳 먼저"를 이기고, 둘 다면 나중에 한 것이 이긴다(지휘자 결정 2026-12-05, 시안 3-4):
+ *  사람이 가리킨 추천(↑↓ · 숫자 첫 누르기 · 카드 누르기 - isPointedByPerson) → 나무에서 고른 To-be 문단(두 번 누르기 포함) → 커서 문단이 보낸 곳(서버가 푼 값의 첫 문단)
+ *  → 처음 가리킴(1번 추천, D22). 나무에서 고르면 가리킴이 풀리니(lib/suggest-model) 둘이 함께 있으면 가리킨 쪽이 나중이다. 판정을 새로 하지 않고 받은 값을 고른다.
+ *  pickedTargetId는 지금 고름의 것일 때만 넘긴다(assign-board의 pickedForSubject). index는 To-be 문단 색인 */
 export function readTobePreviewTarget(
-  state: GroupState | undefined,
-  pointedNodeId: number | null,
-  index: NodeIndex,
-  pickedNodeId: number | null = null,
+  state: ParagraphState | undefined,
+  pointedTargetId: number | null,
+  index: ParagraphIndex,
+  pickedTargetId: number | null = null,
   isPointedByPerson = false,
 ): TobePreviewTarget | null {
-  const sentIds = listSentNodeIds(state).filter((id) => index.has(id));
-  const picked = pickedNodeId !== null && index.has(pickedNodeId) ? pickedNodeId : null;
-  const personal = isPointedByPerson && pointedNodeId !== null && index.has(pointedNodeId) ? pointedNodeId : null;
-  const nodeId = personal ?? picked ?? sentIds[0] ?? pointedNodeId;
-  const info = nodeId === null ? undefined : index.get(nodeId);
-  if (nodeId === null || info === undefined) return null;
-  return { nodeId, documentLabel: info.document.doc_no || info.document.title, nodeLabel: info.node.label, isSent: sentIds.includes(nodeId) };
+  const sentIds = listSentTargetIds(state).filter((id) => index.has(id));
+  const picked = pickedTargetId !== null && index.has(pickedTargetId) ? pickedTargetId : null;
+  const personal = isPointedByPerson && pointedTargetId !== null && index.has(pointedTargetId) ? pointedTargetId : null;
+  const paragraphId = personal ?? picked ?? sentIds[0] ?? pointedTargetId;
+  const info = paragraphId === null ? undefined : index.get(paragraphId);
+  if (paragraphId === null || info === undefined) return null;
+  return { paragraphId, documentLabel: info.document.doc_no || info.document.title, paragraphLabel: info.paragraph.label || info.paragraph.title, isSent: sentIds.includes(paragraphId) };
 }

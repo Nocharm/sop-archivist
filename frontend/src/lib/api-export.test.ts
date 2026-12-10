@@ -26,12 +26,12 @@ describe("export API addresses", () => {
     expect(sentUrl(fetchMock)).toMatch(/^\/api\/bundles\/4\/export\/preview(\?app_version=[^&]*)?$/);
   });
 
-  it("asks for the window around a group only when the bottom sheet names one", async () => {
+  it("asks for the window around a paragraph only when the bottom sheet names one", async () => {
     const fetchMock = stubFetch(new Response(JSON.stringify({ file_name: "x.xlsx", remaining: 0, unresolved: [], sheets: [] }), { status: 200 }));
 
     await getExportPreview(4, undefined, 812);
 
-    expect(sentUrl(fetchMock)).toMatch(/^\/api\/bundles\/4\/export\/preview\?around_group=812(&app_version=[^&]*)?$/);
+    expect(sentUrl(fetchMock)).toMatch(/^\/api\/bundles\/4\/export\/preview\?around_paragraph=812(&app_version=[^&]*)?$/);
   });
 
   it("downloads from /api/bundles/<id>/export.xlsx and keeps the server's file name", async () => {

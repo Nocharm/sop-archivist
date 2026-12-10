@@ -1,0 +1,163 @@
+// 문단 나무 모델 - 두 쪽 같은 메뉴(켜짐은 서버 can_* 값만), 깊이(level), 펼칠 줄 · 고를 줄, 라벨, 조작이 닿을 줄, 확인 수, 되돌리기 차례.
+import { describe, expect, it } from "vitest";
+
+import type { Paragraph, ParagraphLine, Side, SideDocument } from "./api-paragraphs";
+import {
+  buildEditInput,
+  buildParagraphIndex,
+  formatParagraphLabel,
+  hasLinesBelow,
+  listBodyLines,
+  listPickableLines,
+  menuItemsFor,
+  peekUndo,
+  popUndo,
+  pushUndo,
+  readConfirmCount,
+  readLineTable,
+  readMenuLines,
+  type MenuSubject,
+} from "./paragraph-model";
+
+function para(id: number, level: number, label: string, extra: Partial<Paragraph> = {}): Paragraph {
+  return {
+    id, order_index: id, level, label, label_kind: label.startsWith("Chapter") ? "chapter" : /^[A-Z]$/.test(label) ? "letter" : label.includes(".") ? "step" : "clause",
+    title: `Title ${id}`, head_line_id: id * 10, hidden: false, order_break: false, counts: { lines: 2, hidden_lines: 0 },
+    can_attach_up: false, can_send_down: false, can_start: false, ...extra,
+  };
+}
+
+function line(id: number, paragraphId: number, extra: Partial<ParagraphLine> = {}): ParagraphLine {
+  return {
+    id, paragraph_id: paragraphId, order_index: id, part: "body", kind: "sentence", lang: "en", text: `Synthetic line ${id}.`, number: null, number_hidden_len: 0,
+    hidden: false, is_head: id % 10 === 0, is_ref: false, block_seq: id, xml_path: "", table_index: null, row_index: null, col_index: null, icon_tokens: [], edited: false, ...extra,
+  };
+}
+
+function doc(side: Side): SideDocument {
+  return {
+    id: side === "asis" ? 1 : 2, side, doc_no: "SYNTHETIC-1", title: "Synthetic",
+    paragraphs: [para(1, 1, "Chapter 1"), para(2, 2, "1.1", { can_attach_up: true, can_send_down: true }), para(3, 3, "A"), para(4, 1, "Chapter 2", { can_attach_up: true })],
+    lines: [
+      line(10, 1), line(11, 1, { can_start: true, can_attach_up: true, can_send_down: true }),
+      line(20, 2), line(21, 2, { hidden: true }), line(22, 2, { kind: "figure", text: "" }),
+      line(30, 3), line(31, 3, { table_index: 0, can_start: true }), line(32, 3, { table_index: 0 }),
+      line(40, 4),
+    ],
+    tables: [{ index: 0, parent_index: null, n_rows: 1, n_cols: 2, read_as: "paragraphs", read_as_auto: "paragraphs", is_frame: false }],
+  };
+}
+
+describe("buildParagraphIndex", () => {
+  it("nests paragraphs by level and collects their lines", () => {
+    const index = buildParagraphIndex([doc("asis")]);
+    expect([1, 2, 3, 4].map((id) => index.get(id)?.depth)).toEqual([0, 1, 2, 0]);
+    expect(index.get(3)?.parentId).toBe(2);
+    expect(index.get(1)?.hasChildren).toBe(true);
+    expect(index.get(4)?.hasChildren).toBe(false);
+    expect(index.get(2)?.lines.map((item) => item.id)).toEqual([20, 21, 22]);
+    expect(index.get(2)?.head?.id).toBe(20);
+  });
+});
+
+describe("lines below the row", () => {
+  it("leaves out the representative line, and hidden lines unless shown", () => {
+    const info = buildParagraphIndex([doc("asis")]).get(2)!;
+    expect(listBodyLines(info, false).map((item) => item.id)).toEqual([22]);
+    expect(listBodyLines(info, true).map((item) => item.id)).toEqual([21, 22]);
+    expect(listPickableLines(info)).toEqual([]);
+    expect(hasLinesBelow(info)).toBe(true);
+    expect(hasLinesBelow(buildParagraphIndex([doc("asis")]).get(4)!)).toBe(false);
+  });
+});
+
+describe("formatParagraphLabel", () => {
+  it("chains step and letter labels onto their parent", () => {
+    const index = buildParagraphIndex([doc("tobe")]);
+    expect(formatParagraphLabel(3, index)).toBe("Chapter 1 › 1.1 › A");
+    expect(formatParagraphLabel(4, index)).toBe("Chapter 2");
+  });
+});
+
+describe("menuItemsFor", () => {
+  const ids = (subject: MenuSubject) => menuItemsFor(subject).map((item) => `${item.id}:${item.enabled ? "on" : "off"}`);
+
+  it("gives the same items on both sides", () => {
+    for (const side of ["asis", "tobe"] as const) {
+      const info = buildParagraphIndex([doc(side)]).get(1)!;
+      const target = info.lines[1];
+      expect(ids({ kind: "line", info, line: target, lines: [target] })).toEqual(["new_paragraph:on", "attach_up:on", "send_down:on", "hide:on", "split_line:on", "join_next:on"]);
+    }
+  });
+
+  it("turns an item off when the server flag is false", () => {
+    const info = buildParagraphIndex([doc("asis")]).get(4)!;
+    const target = info.lines[0];
+    expect(ids({ kind: "line", info, line: target, lines: [target] }).slice(0, 3)).toEqual(["new_paragraph:off", "attach_up:off", "send_down:off"]);
+  });
+
+  it("disables New paragraph here on a paragraph row and reads the paragraph flags there", () => {
+    const info = buildParagraphIndex([doc("tobe")]).get(2)!;
+    expect(ids({ kind: "paragraph", info }).slice(0, 4)).toEqual(["new_paragraph:off", "attach_up:on", "send_down:on", "hide:on"]);
+    expect(menuItemsFor({ kind: "paragraph", info })[3].labelKey).toBe("assign.para.hideParagraph");
+  });
+
+  it("offers Show for a hidden line and Read table as on a table head line", () => {
+    const index = buildParagraphIndex([doc("asis")]);
+    const hidden = index.get(2)!.lines[1];
+    expect(menuItemsFor({ kind: "line", info: index.get(2)!, line: hidden, lines: [hidden] }).map((item) => item.id)).toContain("show");
+    const head = index.get(3)!.lines[1];
+    expect(menuItemsFor({ kind: "line", info: index.get(3)!, line: head, lines: [head] }).at(-1)?.id).toBe("read_table");
+    const second = index.get(3)!.lines[2];
+    expect(menuItemsFor({ kind: "line", info: index.get(3)!, line: second, lines: [second] }).map((item) => item.id)).not.toContain("read_table");
+  });
+
+  it("drops Read table as on a WI frame table", () => {
+    const framed = doc("tobe");
+    framed.tables = [{ ...framed.tables![0], is_frame: true }];
+    expect(readLineTable(framed, 31)).toBeNull();
+  });
+
+  it("reads the range end for Attach up and the range start for Send down", () => {
+    const info = buildParagraphIndex([doc("asis")]).get(1)!;
+    const [head, second] = info.lines;
+    const items = menuItemsFor({ kind: "line", info, line: head, lines: [head, second] });
+    expect(items.find((item) => item.id === "attach_up")?.enabled).toBe(true);
+    expect(items.find((item) => item.id === "send_down")?.enabled).toBe(false);
+    expect(items.find((item) => item.id === "split_line")?.enabled).toBe(false);
+  });
+});
+
+describe("buildEditInput", () => {
+  it("sends the representative line for a paragraph row and every line for Hide paragraph", () => {
+    const info = buildParagraphIndex([doc("asis")]).get(2)!;
+    expect(buildEditInput("attach_up", { kind: "paragraph", info })).toEqual({ op: "attach_up", document_id: 1, line_ids: [20] });
+    expect(buildEditInput("hide", { kind: "paragraph", info }).line_ids).toEqual([20, 21, 22]);
+  });
+
+  it("sends the picked lines when the menu opened on one of them", () => {
+    const info = buildParagraphIndex([doc("asis")]).get(3)!;
+    const lines = readMenuLines(info, info.lines[2], [32, 31]);
+    expect(buildEditInput("hide", { kind: "line", info, line: info.lines[2], lines }).line_ids).toEqual([31, 32]);
+    expect(readMenuLines(info, info.lines[0], [32])).toEqual([info.lines[0]]);
+  });
+});
+
+describe("readConfirmCount", () => {
+  it("asks only when the server held the edit back for removed mappings", () => {
+    expect(readConfirmCount({ applied: false, mappings_removed: 3 })).toBe(3);
+    expect(readConfirmCount({ applied: true, mappings_removed: 3 })).toBeNull();
+    expect(readConfirmCount({ applied: false, mappings_removed: 0 })).toBeNull();
+  });
+});
+
+describe("undo stack", () => {
+  it("undoes the last paragraph edit before falling back to mappings", () => {
+    let stack = pushUndo([], { kind: "mapping" });
+    stack = pushUndo(stack, { kind: "paragraph", documentId: 2, side: "tobe" });
+    expect(peekUndo(stack)).toEqual({ kind: "paragraph", documentId: 2, side: "tobe" });
+    stack = popUndo(stack);
+    expect(peekUndo(stack)).toEqual({ kind: "mapping" });
+    expect(peekUndo(popUndo(stack))).toEqual({ kind: "mapping" });
+  });
+});

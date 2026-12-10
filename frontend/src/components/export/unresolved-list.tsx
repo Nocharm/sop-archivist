@@ -14,7 +14,7 @@ export function UnresolvedList({ bundleId, items, remaining }: { bundleId: numbe
   const { t } = useI18n();
   const { open, done, notices } = groupUnresolved(items);
   const label = (item: UnresolvedItem) => `${t(`export.unresolved.${item.key}`)} · ${item.count}`;
-  const hasGroupRows = items.some((item) => !item.notice && item.groups.length > 0);
+  const hasGroupRows = items.some((item) => !item.notice && item.paragraphs.length > 0);
   return (
     <div className="grid gap-1" data-testid="export-unresolved">
       {remaining === 0 && (

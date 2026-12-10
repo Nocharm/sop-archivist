@@ -11,7 +11,7 @@ import { LangProvider } from "@/lib/i18n";
 let root: Root;
 let host: HTMLElement;
 const find = (testId: string) => host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
-const OWN: BundleJustification[] = [{ text: "Split by task.", rows: 3, groups: 2 }];
+const OWN: BundleJustification[] = [{ text: "Split by task.", rows: 3, paragraphs: 2 }];
 const PHRASES: Phrase[] = [{ id: 7, text: "Moved to the WI.", lang: "en", use_count: 5 }, { id: 8, text: "Split by task.", lang: "en", use_count: 9 }];
 
 function type(el: HTMLInputElement | HTMLTextAreaElement, value: string) {

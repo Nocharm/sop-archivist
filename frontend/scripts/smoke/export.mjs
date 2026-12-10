@@ -40,15 +40,15 @@ export async function run() {
     check("items with nothing left fold into one ✓ line", (await page.locator('[data-testid="export-unresolved-done"]').count()) === 1);
     await takeShot("export-remaining.png");
 
-    const groupId = Number(new URL(unassigned.href, BASE).searchParams.get("group"));
-    check("the first unassigned group is the first row's group", unassigned.groups[0].group_id === groupId, JSON.stringify(unassigned.groups[0]));
+    const groupId = Number(new URL(unassigned.href, BASE).searchParams.get("paragraph"));
+    check("the first unassigned group is the first row's group", unassigned.paragraphs[0].paragraph_id === groupId, JSON.stringify(unassigned.paragraphs[0]));
     await page.locator(`[data-testid="export-remaining-go-${groupId}"]`).click();
-    await page.waitForURL((url) => url.pathname === `/bundles/${enBundleId}/assign` && url.searchParams.get("group") === String(groupId), { timeout: T });
+    await page.waitForURL((url) => url.pathname === `/bundles/${enBundleId}/assign` && url.searchParams.get("paragraph") === String(groupId), { timeout: T });
     await wait(page, "assign-board");
-    await page.locator(`[data-testid="assign-group-${groupId}"][data-cursor]`).waitFor({ timeout: T });
+    await page.locator(`[data-testid="assign-para-${groupId}"][data-cursor]`).waitFor({ timeout: T });
     check("Go opens Assign with that group picked", true);
     // 미배정 묶음은 칩을 그리지 않는다(D7, 사용자 결정 2026-12-05) - 줄의 서버 상태로 본다
-    check("the picked group is unassigned", (await page.locator(`[data-testid="assign-group-${groupId}"]`).getAttribute("data-state")) === "unassigned" && (await page.locator(`[data-testid="assign-group-${groupId}-chip"]`).count()) === 0);
+    check("the picked group is unassigned", (await page.locator(`[data-testid="assign-para-${groupId}"]`).getAttribute("data-state")) === "unassigned" && (await page.locator(`[data-testid="assign-para-${groupId}-chip"]`).count()) === 0);
 
     await page.locator('[data-testid="assign-export"]').click();
     await page.waitForURL((url) => url.pathname === `/bundles/${enBundleId}/export`, { timeout: T });
@@ -58,14 +58,14 @@ export async function run() {
 
   await runStep("export: remaining rows are Tree rows", {}, async ({ page, takeShot }) => {
     const preview = await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
-    const withGroups = preview.unresolved.filter((item) => !item.notice && item.groups.length > 0);
-    const wanted = new Set(withGroups.flatMap((item) => item.groups.map((group) => group.group_id)));
+    const withGroups = preview.unresolved.filter((item) => !item.notice && item.paragraphs.length > 0);
+    const wanted = new Set(withGroups.flatMap((item) => item.paragraphs.map((paragraph) => paragraph.paragraph_id)));
     await openExport(page);
     check("one Tree row per remaining group", (await page.locator('[data-testid^="export-remaining-row-"].tree-row').count()) === wanted.size, `${wanted.size} groups`);
     check("the rows sit in two columns", (await page.locator(".exp-remain-col").count()) === 2);
-    const noJustification = preview.unresolved.find((item) => item.key === "changedNoJustification" && item.groups.length > 0);
+    const noJustification = preview.unresolved.find((item) => item.key === "changedNoJustification" && item.paragraphs.length > 0);
     if (noJustification !== undefined) {
-      const id = noJustification.groups[0].group_id;
+      const id = noJustification.paragraphs[0].paragraph_id;
       check("a No justification group has the chip", ((await page.locator(`[data-testid="export-remaining-row-${id}-chip"]`).getAttribute("data-tones")) ?? "").includes("noJustification"));
     }
     // 바뀐 행인데 사유가 빈 것은 "사유 없음"(사용자 결정 2026-12-06 - 전 "요약 없음") - 수가 있으면 머리 줄, 0이면 ✓ 줄에 같은 이름으로 선다

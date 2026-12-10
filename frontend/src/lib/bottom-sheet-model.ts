@@ -1,10 +1,10 @@
 // 배정 화면 바닥 시트(사용자 결정 2026-12-05 D23)의 순수 셈 - Space 누르고 있기 · 탁 · M · Esc 상태 기계, 시트 높이 한계와 기억,
 // 지금 As-is 문서로 거른 결과 행(서버가 지은 Export 미리보기 행을 보이기만 거른다 - 판정을 새로 하지 않는다), Match 행(서버가 푼 대상을 문서 차례로 편다).
 // 화면은 components/assign/bottom-sheet.tsx, 글쇠를 받는 훅은 lib/use-bottom-sheet.ts.
-import type { GroupState, ResolvedTarget, TargetRemoved } from "./api-assign";
-import type { PreviewSheet } from "./api-export";
-import type { GroupEntry, NodeIndex } from "./assign-model";
+import type { ParagraphState, ResolvedTarget, TargetRemoved } from "./api-assign";
+import type { PreviewRow, PreviewSheet } from "./api-export";
 import { findAssignKey } from "./assign-keys";
+import { isContentLine, listBodyLines, type ParagraphIndex, type ParagraphInfo } from "./paragraph-model";
 
 export const TAP_MS = 250; // ms - 이보다 짧게 눌렀다 떼면 "탁"(열어 두기 · 닫기), 길면 "누르고 있기"(뗄 때 닫힘). 늘리면 잠깐 보려던 누름이 열어 두기가 된다
 export const SHEET_HEIGHT_MIN = 0.3; // 배정 화면 높이 대비 - 이보다 낮으면 표 머리와 한두 행만 남는다
@@ -121,131 +121,128 @@ export function writeSheetHeight(ratio: number): void {
   }
 }
 
-/** 그 As-is 문서의 묶음 id들 */
-export function listDocumentGroupIds(entries: readonly GroupEntry[], documentId: number | null): Set<number> {
-  return new Set(entries.filter((entry) => entry.document.id === documentId).map((entry) => entry.group.id));
+/** 그 As-is 문서의 문단 id들 - infos는 As-is 문단(문서 · 문단 차례) */
+export function listDocumentParagraphIds(infos: readonly ParagraphInfo[], documentId: number | null): Set<number> {
+  return new Set(infos.filter((info) => info.document.id === documentId).map((info) => info.paragraph.id));
+}
+
+/** 서버가 지은 행의 As-is 문단 - 시트 행을 문단으로 읽는 곳은 이것 하나다(행 meta의 칸 이름은 lib/api-export.ts가 정한다) */
+export function readRowParagraphId(row: PreviewRow): number | null {
+  return row.meta === null ? null : row.meta.paragraph_id;
 }
 
 /**
- * 결과 시트를 그 묶음들의 행만으로 - 서버가 지은 행(meta.group_id)을 보이기만 거른다. total도 거른 수로 맞춰 미리보기의 잘림 안내가 서지 않게 하고,
+ * 결과 시트를 그 문단들의 행만으로 - 서버가 지은 행(readRowParagraphId)을 보이기만 거른다. total도 거른 수로 맞춰 미리보기의 잘림 안내가 서지 않게 하고,
  * 서버가 앞 500행만 실었는지(잘림)는 원래 시트로 따로 본다(isSheetCut)
  */
-export function filterSheetToGroups(sheet: PreviewSheet, groupIds: ReadonlySet<number>): PreviewSheet {
-  const rows = sheet.rows.filter((row) => row.meta !== null && groupIds.has(row.meta.group_id));
+export function filterSheetToParagraphs(sheet: PreviewSheet, paragraphIds: ReadonlySet<number>): PreviewSheet {
+  const rows = sheet.rows.filter((row) => {
+    const id = readRowParagraphId(row);
+    return id !== null && paragraphIds.has(id);
+  });
   return { ...sheet, rows, total: rows.length };
 }
 
-/** 서버가 시트의 일부(앞부분 또는 묶음 둘레 창)만 실어 보냈다 - 창 밖 문서의 행은 미리보기에 없다 */
+/** 서버가 시트의 일부(앞부분 또는 문단 둘레 창)만 실어 보냈다 - 창 밖 문서의 행은 미리보기에 없다 */
 export function isSheetCut(sheet: PreviewSheet): boolean {
   return sheet.total > sheet.rows.length;
 }
 
 /**
- * 받은 창을 커서 묶음 둘레로 다시 받을까 - 창이 잘렸고 그 안에 커서 묶음의 행이 없을 때만(창 안에서 움직이면 다시 받지 않는다).
- * around는 지금 창의 가운데 묶음 - 커서가 이미 그 묶음이면(행이 없는 묶음) 다시 받지 않는다
+ * 받은 창을 커서 문단 둘레로 다시 받을까 - 창이 잘렸고 그 안에 커서 문단의 행이 없을 때만(창 안에서 움직이면 다시 받지 않는다).
+ * around는 지금 창의 가운데 문단 - 커서가 이미 그 문단이면(행이 없는 문단) 다시 받지 않는다
  */
 export function shouldMoveWindow(sheet: PreviewSheet, cursor: number | null, around: number | null): boolean {
   if (cursor === null || cursor === around || !isSheetCut(sheet)) return false;
-  return !sheet.rows.some((row) => row.meta?.group_id === cursor);
+  return !sheet.rows.some((row) => readRowParagraphId(row) === cursor);
 }
 
 export interface MatchTarget {
   kind: ResolvedTarget["kind"];
-  /** 마디 대상만 */
-  nodeId: number | null;
-  /** `WI-QA-0201 › Chapter 1 › 1.2` - 마디 대상만 */
+  /** To-be 문단 대상만 */
+  targetId: number | null;
+  /** `WI-QA-0201 › Chapter 1 › 1.2` - To-be 문단 대상만 */
   path: string;
   title: string;
-  /** 섹션 첫 줄 글 */
+  /** To-be 문단의 첫 내용 줄 글(대표 줄 다음) */
   text: string;
 }
 
 export interface MatchRow {
-  groupId: number;
-  key: string;
-  /** 묶음 글 - 제목 줄 — 내용 줄들 */
+  paragraphId: number;
+  /** 문단 번호(번호 없는 문단은 빈 칸 - 글에 제목이 선다) */
+  label: string;
+  /** 문단 글 - 대표 줄 — 내용 줄들 */
   text: string;
-  /** 서버가 푼 대상(묶음 머리 · 줄마다)을 받은 차례로, 같은 대상은 한 번 */
+  /** 서버가 푼 대상(문단 머리 · 줄마다)을 받은 차례로, 같은 대상은 한 번 */
   targets: MatchTarget[];
   needsJustification: boolean;
-  /** 내용 줄이 없는 묶음(그림뿐) */
+  /** 내용 줄이 없는 문단(그림뿐) */
   isEmpty: boolean;
   /** 보낸 곳의 To-be 문서가 지워진 까닭(D25) - 줄의 Target removed 칩과 같은 서버 값 */
   removal: TargetRemoved | null;
 }
 
-/** 마디의 문서 번호부터 그 마디까지의 라벨 - `WI-QA-0201 › Chapter 1 › 1.2` */
-function formatNodePath(nodeId: number, index: NodeIndex): string {
+/** To-be 문단의 문서 번호부터 그 문단까지의 라벨 - `WI-QA-0201 › Chapter 1 › 1.2`(번호 없는 문단은 제목) */
+function formatTargetPath(targetId: number, index: ParagraphIndex): string {
   const labels: string[] = [];
-  let info = index.get(nodeId);
+  let info = index.get(targetId);
   const document = info?.document;
   while (info !== undefined) {
-    labels.unshift(info.node.label);
-    info = info.node.parent_id === null ? undefined : index.get(info.node.parent_id);
+    labels.unshift(info.paragraph.label || info.paragraph.title);
+    info = info.parentId === null ? undefined : index.get(info.parentId);
   }
   const head = document === undefined ? "" : document.doc_no || document.title;
   return [head, ...labels].filter(Boolean).join(" › ");
 }
 
-function describeTarget(target: ResolvedTarget, index: NodeIndex): MatchTarget {
-  const info = target.node_id === null ? undefined : index.get(target.node_id);
-  if (target.kind !== "node" || info === undefined) return { kind: target.kind, nodeId: target.node_id, path: "", title: "", text: "" };
-  return { kind: "node", nodeId: info.node.id, path: formatNodePath(info.node.id, index), title: info.node.title, text: info.node.head_text };
+/** 펼친 줄 가운데 보이는 내용 줄의 글(대표 줄 뺌) */
+function listBodyTexts(info: ParagraphInfo): string[] {
+  return listBodyLines(info, false)
+    .filter(isContentLine)
+    .map((line) => line.text.trim());
 }
 
-function formatGroupText(entry: GroupEntry): string {
-  const { group } = entry;
-  const body = group.lines
-    .filter((line) => line.is_content !== false && line.hidden !== true && line.kind !== "heading" && line.text.trim() !== "" && line.id !== group.heading_line_id)
-    .map((line) => line.text.trim())
-    .join(" ");
-  if (group.heading_text === "") return body;
-  return body === "" ? group.heading_text : `${group.heading_text} — ${body}`;
+function describeTarget(target: ResolvedTarget, index: ParagraphIndex): MatchTarget {
+  const info = target.paragraph_id === null ? undefined : index.get(target.paragraph_id);
+  if (target.kind !== "paragraph" || info === undefined) return { kind: target.kind, targetId: target.paragraph_id, path: "", title: "", text: "" };
+  const id = info.paragraph.id;
+  return { kind: "paragraph", targetId: id, path: formatTargetPath(id, index), title: info.paragraph.title, text: listBodyTexts(info)[0] ?? "" };
+}
+
+/** 문단 글 - 제목(서버가 대표 줄 글에서 번호를 뺀 것) — 내용 줄들 */
+function formatParagraphText(info: ParagraphInfo): string {
+  const head = info.paragraph.title.trim();
+  const body = listBodyTexts(info).join(" ");
+  if (head === "") return body;
+  return body === "" ? head : `${head} — ${body}`;
 }
 
 /**
- * Match 탭의 행 - 그 As-is 문서의 묶음 차례로, 묶음마다 간 곳(서버가 푼 GroupState의 대상 - 묶음 머리와 줄마다의 것). 판정을 하지 않고 받은 값을 편다.
- * needsJustification는 줄의 No justification 칩과 같은 서버 값(listNoJustificationGroups)이다
+ * Match 탭의 행 - 그 As-is 문서의 문단 차례로, 문단마다 간 곳(서버가 푼 ParagraphState의 대상 - 문단 머리와 줄마다의 것). 판정을 하지 않고 받은 값을 편다.
+ * needsJustification는 줄의 No justification 칩과 같은 서버 값(listNoJustificationParagraphs)이다. 숨은 문단은 빼고, tobeIndex는 To-be 문단 색인
  */
-export function buildMatchRows(entries: readonly GroupEntry[], documentId: number | null, groups: ReadonlyMap<number, GroupState>, index: NodeIndex, noJustification: ReadonlySet<number>): MatchRow[] {
-  return entries
-    .filter((entry) => entry.document.id === documentId)
-    .map((entry) => {
-      const state = groups.get(entry.group.id);
+export function buildMatchRows(
+  infos: readonly ParagraphInfo[],
+  documentId: number | null,
+  states: ReadonlyMap<number, ParagraphState>,
+  tobeIndex: ParagraphIndex,
+  noJustification: ReadonlySet<number>,
+): MatchRow[] {
+  return infos
+    .filter((info) => info.document.id === documentId && !info.paragraph.hidden)
+    .map((info) => {
+      const id = info.paragraph.id;
+      const state = states.get(id);
       const resolved = state === undefined ? [] : [...state.targets, ...Object.values(state.line_targets ?? {}).flat()];
       const seen = new Set<string>();
       const targets: MatchTarget[] = [];
       for (const target of resolved) {
-        const key = `${target.kind}:${target.node_id ?? ""}`;
+        const key = `${target.kind}:${target.paragraph_id ?? ""}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        targets.push(describeTarget(target, index));
+        targets.push(describeTarget(target, tobeIndex));
       }
-      return { groupId: entry.group.id, key: entry.group.key, text: formatGroupText(entry), targets, needsJustification: noJustification.has(entry.group.id), isEmpty: state?.state === "empty", removal: state?.target_removed ?? null };
+      return { paragraphId: id, label: info.paragraph.label, text: formatParagraphText(info), targets, needsJustification: noJustification.has(id), isEmpty: state?.state === "empty", removal: state?.target_removed ?? null };
     });
-}
-
-/** To-be Tree에서 그 마디가 보이게 - 접어 둔 문서를 열고 접어 둔 윗마디를 편다(바뀐 것이 없으면 같은 집합을 돌려준다) */
-export function revealTobeNode(
-  nodeId: number,
-  index: NodeIndex,
-  closedDocuments: ReadonlySet<number>,
-  foldedNodes: ReadonlySet<number>,
-): { closedDocuments: ReadonlySet<number>; foldedNodes: ReadonlySet<number> } {
-  const info = index.get(nodeId);
-  if (info === undefined) return { closedDocuments, foldedNodes };
-  let nextClosed = closedDocuments;
-  if (closedDocuments.has(info.document.id)) {
-    const copy = new Set(closedDocuments);
-    copy.delete(info.document.id);
-    nextClosed = copy;
-  }
-  let nextFolded = foldedNodes;
-  for (let parentId = info.node.parent_id; parentId !== null; parentId = index.get(parentId)?.node.parent_id ?? null) {
-    if (!nextFolded.has(parentId)) continue;
-    const copy = new Set(nextFolded);
-    copy.delete(parentId);
-    nextFolded = copy;
-  }
-  return { closedDocuments: nextClosed, foldedNodes: nextFolded };
 }

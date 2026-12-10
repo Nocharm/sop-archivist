@@ -1,7 +1,7 @@
 // 두 Tree의 숨은 줄 보기 하나(사용자 요청 2026-12-08 - As-is · To-be 따로 두지 않는다): 띠의 눈 단추가 켜고 끄고, H를 HOLD_PEEK_MS 동안 누르고 있으면
 // 단추에 색이 차오른 뒤 떼기 전까지만 보인다(잠깐 보기 - 저장하지 않는다). 숨은 줄이 사라질 때는 HIDDEN_FADE_MS 동안 흐려진 뒤 빠진다(움직임 줄이기면 바로).
 // 글쇠는 keyup까지 봐야 해서 배정 화면 글쇠 처리(useKeyHandler, keydown만) 대신 여기서 창에서 먼저(capture) 받는다 - 바닥 시트(use-bottom-sheet)와 같은 층 판정.
-// As-is는 자료 훅(use-assign-data)의 withHidden · setPeekHidden이 숨은 줄을 실은 As-is를 받고, To-be는 isShown을 받은 Tree가 펼친 글을 두 언어로 받는다.
+// 숨은 줄은 두 쪽 모두 처음 읽기에 실려 온다 - 보기를 바꿔도 다시 받지 않고, isShown을 받은 두 Tree가 숨은 문단 · 줄을 흐리게 그리거나 뺀다.
 "use client";
 
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
@@ -14,13 +14,9 @@ export const HIDDEN_FADE_MS = 160; // 숨은 줄이 흐려지며 빠지는 시�
 const LAYER_SELECTOR = '[aria-modal="true"], .menu'; // 창이나 메뉴가 떠 있으면 글쇠는 그 층의 것이다(assign-board와 같은 판정)
 
 export interface HiddenViewSource {
-  /** 눈 단추로 켠 보기(As-is 자료 훅의 withHidden) */
+  /** 눈 단추로 켠 보기 */
   withHidden: boolean;
   setWithHidden: (withHidden: boolean) => void;
-  /** 잠깐 보기를 켜고 끈다(As-is 자료 훅) */
-  setPeekHidden: (isPeeking: boolean) => void;
-  /** 숨은 줄 보기를 바꿔 As-is를 받는 중(As-is 자료 훅) */
-  hiddenBusy: boolean;
 }
 
 /** H 차오름 - 단추만 구독한다(배정 판 상태에 두면 누르기 시작 · 다 찰 때마다 판 전체가 다시 그려진다, 넘김 L2) */
@@ -58,8 +54,6 @@ export interface HiddenView {
   fill: FillStore;
   /** 숨은 줄이 흐려지며 빠지는 중 - 배정 판의 data-hidden-leaving */
   isLeaving: boolean;
-  /** 숨은 줄 보기를 바꿔 받는 중 - 단추의 바쁨 표시 */
-  isBusy: boolean;
   /** 눈 단추 */
   toggle: () => void;
 }
@@ -105,7 +99,6 @@ export function useHiddenView(source: HiddenViewSource): HiddenView {
     if (source.withHidden) return;
     cancelFade();
     setPeeking(true);
-    source.setPeekHidden(true);
   });
 
   const endPeek = useEffectEvent(() => {
@@ -113,10 +106,7 @@ export function useHiddenView(source: HiddenViewSource): HiddenView {
     holdTimer.current = null;
     setFilling(false);
     if (!isPeeking) return;
-    const stop = () => {
-      setPeeking(false);
-      source.setPeekHidden(false);
-    };
+    const stop = () => setPeeking(false);
     // 그사이 눈 단추로 켰으면 그대로 보인다 - 거둘 것이 없다
     if (source.withHidden) stop();
     else hideAfterFade(stop);
@@ -157,14 +147,13 @@ export function useHiddenView(source: HiddenViewSource): HiddenView {
     isShown: source.withHidden || isPeeking,
     fill,
     isLeaving,
-    isBusy: source.hiddenBusy,
     toggle() {
       if (source.withHidden) {
         hideAfterFade(() => source.setWithHidden(false));
         return;
       }
       cancelFade();
-      // 잠깐 보는 중에 켰다 - 떼도 그대로 보인다(As-is는 다시 읽어 켠 보기로)
+      // 잠깐 보는 중에 켰다 - 떼도 그대로 보인다
       source.setWithHidden(true);
     },
   };

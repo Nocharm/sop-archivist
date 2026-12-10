@@ -1,0 +1,157 @@
+// 문단 API(한 문단 모델 - docs/architecture/api-contract.md 2.2 · 3.3절, 문단 조작은 스텝 4) - 두 쪽(As-is · To-be)이 같은 꼴로 읽고 같은 조작으로 고친다.
+// 대표 줄 · 제목 · 숨은 문단 · 번호 튐 · 조작 켜짐(can_*)은 서버가 정해 보낸다 - 화면은 그 값을 그리고 다시 셈하지 않는다(G15).
+
+import { apiFetch, apiFetchBlobWithName } from "./api";
+import type { PreviewSheet } from "./api-export";
+import type { IconToken } from "./api-icons";
+
+export type Side = "asis" | "tobe";
+
+export type LabelKind = "clause" | "chapter" | "step" | "letter" | "front_number" | "appendix" | "title" | "none";
+
+export type TableReadAs = "paragraphs" | "rows" | "heading";
+
+/** 문단 하나 - 문서 안에서 이어진 줄 구간(비지 않는다) */
+export interface Paragraph {
+  id: number;
+  order_index: number;
+  /** 1부터 - 들여쓰기와 Step No. 꼴 */
+  level: number;
+  /** "6.1.2" · "Chapter 3" · "2.1" · "B" · "Appendix 1" · "Document Information" · 번호 없는 문단은 "" */
+  label: string;
+  label_kind: LabelKind;
+  /** 대표 줄 글에서 번호를 뺀 것 */
+  title: string;
+  head_line_id: number | null;
+  /** 줄이 모두 숨었다 - 숨은 줄 보기에서만 흐리게 보인다 */
+  hidden: boolean;
+  /** 번호 튐 ⚠ - 툴팁만(창 · 끄기 없음) */
+  order_break: boolean;
+  /** 보이는 줄(대표 줄 포함) · 숨은 줄 수 */
+  counts: { lines: number; hidden_lines: number };
+  /** 문단 행 메뉴(L = 대표 줄)의 켜짐 - 서버 판정(paragraph_edit.can_attach_up · can_send_down · can_start_paragraph) */
+  can_attach_up: boolean;
+  can_send_down: boolean;
+  can_start: boolean;
+}
+
+/** 줄 하나 - paragraph_id로 문단에 든다 */
+export interface ParagraphLine {
+  id: number;
+  paragraph_id: number;
+  order_index: number;
+  part: "body" | "header" | "footer" | "footnote" | "endnote" | "textbox";
+  kind: "heading" | "sentence" | "cell" | "figure" | "caption" | "table";
+  lang: "ko" | "en" | "neutral";
+  text: string;
+  number: string | null;
+  /** 글 앞에서 번호가 차지한 글자 수 */
+  number_hidden_len: number;
+  /** 숨김 하나(까닭 없음) */
+  hidden: boolean;
+  /** 문단의 대표 줄 - 문단 행에 그리고 펼친 줄에서 뺀다(원칙 1) */
+  is_head: boolean;
+  is_ref: boolean;
+  block_seq: number;
+  /** 원본 보기의 칠할 자리 */
+  xml_path: string;
+  table_index: number | null;
+  row_index: number | null;
+  col_index: number | null;
+  icon_tokens: IconToken[];
+  /** 나누거나 붙인 줄 */
+  edited: boolean;
+  /** 이 줄에서 조작이 되는가 - 서버 판정(스텝 4 paragraph_edit). 오지 않으면 꺼짐 */
+  can_attach_up?: boolean;
+  can_send_down?: boolean;
+  can_start?: boolean;
+}
+
+/** 표 하나의 읽기(Read table as… - 스텝 4). 오지 않으면 표 읽기 항목이 없다 */
+export interface LineTable {
+  index: number;
+  parent_index: number | null;
+  n_rows: number;
+  n_cols: number;
+  read_as: TableReadAs;
+  read_as_auto: TableReadAs;
+  /** WI 틀 표 - 표 읽기 메뉴가 없다 */
+  is_frame: boolean;
+  /** 원본의 그 표 자리 - 모르면 "" */
+  xml_path?: string;
+}
+
+export interface SideDocument {
+  id: number;
+  side: Side;
+  doc_no: string;
+  title: string;
+  /** 문서 차례 */
+  paragraphs: Paragraph[];
+  /** 문서 차례 - 숨은 줄 포함 */
+  lines: ParagraphLine[];
+  /** 표 읽기 - 스텝 4가 싣는다. 없으면 빈 것으로 본다 */
+  tables?: LineTable[];
+}
+
+export interface SideParagraphs {
+  revision: number;
+  documents: SideDocument[];
+}
+
+export function getSideParagraphs(bundleId: number, side: Side, signal?: AbortSignal): Promise<SideParagraphs> {
+  return apiFetch<SideParagraphs>(`/bundles/${bundleId}/paragraphs?side=${side}`, { signal });
+}
+
+/** 문장마다 나누기의 자리 - 둘째 문장부터의 시작 자리(서버 값, 화면이 문장을 셈하지 않는다). 나누기 창을 열 때만 읽는다 */
+export function getSentenceCuts(bundleId: number, lineId: number): Promise<{ cuts: number[] }> {
+  return apiFetch<{ cuts: number[] }>(`/bundles/${bundleId}/lines/${lineId}/sentence-cuts`);
+}
+
+// --- 문단 조작 (스텝 4) ---
+
+export const PARAGRAPH_EDIT_OPS = ["new_paragraph", "attach_up", "send_down", "hide", "show", "split_line", "join_next", "read_table"] as const;
+export type ParagraphEditOp = (typeof PARAGRAPH_EDIT_OPS)[number];
+
+/** 조작 한 번 - 줄은 문서 차례가 아니어도 된다(서버가 정렬한다). payload는 줄 손질의 값(split_line {cuts} · read_table {table_index, read_as}) */
+export interface ParagraphEditInput {
+  op: ParagraphEditOp;
+  document_id: number;
+  line_ids: number[];
+  /** 문단이 지워져 매핑이 지워지는 조작을 확인하고 보낸다 */
+  confirm?: boolean;
+  payload?: { cuts?: number[]; table_index?: number; read_as?: TableReadAs };
+}
+
+export interface ParagraphEditResult {
+  /** false면 확인이 필요해 쓰지 않았다 - mappings_removed를 보이고 confirm을 실어 다시 보낸다 */
+  applied: boolean;
+  revision: number;
+  edit_id: number | null;
+  /** 지운(applied: false면 지울) 매핑 수 */
+  mappings_removed: number;
+}
+
+export function postParagraphEdit(bundleId: number, body: ParagraphEditInput & { base_revision: number }): Promise<ParagraphEditResult> {
+  return apiFetch<ParagraphEditResult>(`/bundles/${bundleId}/paragraph-edits`, { method: "POST", body: JSON.stringify(body) });
+}
+
+/** 그 문서의 내 마지막 조작을 되돌린다 - 남의 조작 뒤면 409 undo_conflict, 없으면 409 nothing_to_undo */
+export function undoParagraphEdit(bundleId: number, body: { document_id: number; base_revision: number }): Promise<ParagraphEditResult> {
+  return apiFetch<ParagraphEditResult>(`/bundles/${bundleId}/paragraph-edits/undo`, { method: "POST", body: JSON.stringify(body) });
+}
+
+// --- 문단 Excel (3.3절) ---
+
+/** 문단 Excel을 받는다 - documentId가 없으면 그 쪽의 읽은 문서 전부(문서마다 시트 하나). 이름은 서버가 짓는다 */
+export async function downloadParagraphExcel(bundleId: number, side: Side, documentId: number | null, fallbackName: string): Promise<{ blob: Blob; fileName: string }> {
+  const query = documentId === null ? "" : `&document_id=${documentId}`;
+  const { blob, fileName } = await apiFetchBlobWithName(`/bundles/${bundleId}/paragraph-excel?side=${side}${query}`);
+  return { blob, fileName: fileName ?? fallbackName };
+}
+
+/** 배정 바닥 시트의 문단 탭 - 문서 하나의 문단 시트(Export 미리보기 꼴, 숨은 줄 없음). aroundParagraph면 그 문단 둘레 창 */
+export function getParagraphSheet(bundleId: number, side: Side, documentId: number, signal?: AbortSignal, aroundParagraph?: number): Promise<PreviewSheet> {
+  const around = aroundParagraph === undefined ? "" : `&around_paragraph_id=${aroundParagraph}`;
+  return apiFetch<PreviewSheet>(`/bundles/${bundleId}/paragraph-sheet?side=${side}&document_id=${documentId}${around}`, { signal });
+}

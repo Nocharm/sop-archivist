@@ -1,9 +1,11 @@
-// 두 Tree 사이 선 띠(components/assign/link-gutter.tsx)와 To-be 흐림이 쓰는 보이기 계산 - 무엇을 잇고 무엇을 밝히는지는 서버가 준 보낸 곳(GroupState의 풀이)과
+// 두 Tree 사이 선 띠(components/assign/link-gutter.tsx)와 To-be 흐림이 쓰는 보이기 계산 - 무엇을 잇고 무엇을 밝히는지는 서버가 준 보낸 곳(ParagraphState의 풀이)과
 // 추천 후보로 화면이 정한다. 보낸 곳을 푸는 판정은 서버 하나이고(G15), 여기는 그 값을 어느 줄에 그릴지만 정한다(사본 판정이 아니다).
-// 설계: docs/design/2026-12-05-v2-ui-base.html 3-0 "보낸 묶음 · 안 보낸 묶음 · 긴 To-be 문서", 층 2 To-be 상태(사용자 결정 2026-12-05 D11 · D13).
+// 설계: docs/design/2026-12-05-v2-ui-base.html 3-0 "보낸 묶음 · 안 보낸 묶음 · 긴 To-be 문서", 층 2 To-be 상태(사용자 결정 2026-12-05 D11 · D13). 두 쪽 모두 문단이다(한 문단 모델).
 
-import type { GroupState, RecommendCandidate } from "@/lib/api-assign";
-import { hasOwnTargets, type NodeIndex, type TobeRow } from "@/lib/assign-model";
+import type { ParagraphState, RecommendCandidate } from "@/lib/api-assign";
+import { hasOwnTargets } from "@/lib/assign-model";
+import type { ParagraphIndex } from "@/lib/paragraph-model";
+import type { TreeItem } from "@/lib/tree-model";
 
 /** 선 · 밝힘 · 차례 표시에 쓰는 추천 수 - Send 탭이 보이는 셋(숫자 글쇠 1~3)과 같다 */
 export const SUGGEST_LINKS = 3;
@@ -13,8 +15,8 @@ export const LINK_EDGE_PX = 4;
 export const STICKY_HEAD_PX = 32;
 
 /**
- * 선의 종류 - 커서 묶음 → 저장된 곳(to, 실선) · → Enter를 누르면 보낼 곳(next, 흐르는 점선 - 사용자 요청 2026-12-06) · → 추천(sug, 옅은 점선),
- * 호버한 묶음 → 그 곳(hov, 회색 점선)
+ * 선의 종류 - 커서 문단 → 저장된 곳(to, 실선) · → Enter를 누르면 보낼 곳(next, 흐르는 점선 - 사용자 요청 2026-12-06) · → 추천(sug, 옅은 점선),
+ * 호버한 문단 → 그 곳(hov, 회색 점선)
  */
 export type LinkKind = "to" | "next" | "sug" | "hov";
 
@@ -35,145 +37,145 @@ export function isLinkFlowing(kind: LinkKind): boolean {
   return kind === "next";
 }
 
-/** To-be Tree에서 선의 끝이 닿는 줄 - 마디 줄, 찾기 거름으로 빠졌으면 그 자리의 "⋯ n hidden"(id = 그 틈의 첫 섹션), 문서를 접었으면 그 문서 머리 */
+/** To-be Tree에서 선의 끝이 닿는 줄 - 문단 줄, 찾기 거름으로 빠졌으면 그 자리의 "⋯ n hidden"(id = 그 틈의 첫 문단), 문서를 접었으면 그 문서 머리 */
 export interface TobeAnchor {
-  kind: "node" | "gap" | "document";
+  kind: "paragraph" | "gap" | "document";
   id: number;
 }
 
-/** As-is Tree에서 선이 나가는 줄(P8) - 묶음 줄, 또는 자기 대상을 가진 내용 줄(`assign-line-<id>`) */
+/** As-is Tree에서 선이 나가는 줄(P8) - 문단 줄, 또는 자기 대상을 가진 내용 줄(`assign-line-<id>`) */
 export interface AsisAnchor {
-  kind: "group" | "line";
+  kind: "paragraph" | "line";
   id: number;
 }
 
 export interface LinkEnd {
   kind: LinkKind;
-  /** 선이 나가는 As-is 묶음 - 줄에서 나가는 선도 그 줄이 그려지지 않았으면(묶음 내용을 접음 · 앞 줄만 보임) 이 묶음 줄에서 나간다 */
-  groupId: number;
+  /** 선이 나가는 As-is 문단 - 줄에서 나가는 선도 그 줄이 그려지지 않았으면(문단 내용을 접음 · 앞 줄만 보임) 이 문단 줄에서 나간다 */
+  paragraphId: number;
   /** 선이 나가는 줄(listSentOrigins) */
   origin: AsisAnchor;
-  /** 선이 가는 To-be 마디(보낸 곳 · Enter가 보낼 곳 · 추천) - anchor는 그 마디가 그려진 줄로 옮긴 자리다. 찾는 동안 선 거름(planLinkPaint)이 이것을 본다 */
-  nodeId: number;
+  /** 선이 가는 To-be 문단(보낸 곳 · Enter가 보낼 곳 · 추천) - anchor는 그 문단이 그려진 줄로 옮긴 자리다. 찾는 동안 선 거름(planLinkPaint)이 이것을 본다 */
+  targetId: number;
   anchor: TobeAnchor;
   /** 끝 줄의 깊이(readAnchorDepth) */
   depth: LinkDepth;
 }
 
-/** 지금 그린 To-be 줄 - 문서 거름 · 접힘 · 찾기를 지난 것(buildTobeRows) */
+/** 지금 그린 To-be 줄 - 문서 거름 · 접힘 · 찾기를 지난 것(tree-model planParagraphRows의 items) */
 export interface TobeShown {
-  nodes: ReadonlySet<number>;
+  paragraphs: ReadonlySet<number>;
   documents: ReadonlySet<number>;
-  /** 찾기 거름으로 빠진 섹션 → 그 자리 "⋯ n hidden"의 이름(첫 섹션 id) - 그 섹션의 선은 그 줄에 닿는다(3-0 선 규칙) */
+  /** 찾기 거름으로 빠진 문단 → 그 자리 "⋯ n hidden"의 이름(첫 문단 id) - 그 문단의 선은 그 줄에 닿는다(3-0 선 규칙) */
   gaps: ReadonlyMap<number, number>;
   /** 찾는 중 - 흐림을 쉰다(결과가 먼저) */
   isSearching: boolean;
 }
 
-export function buildTobeShown(rows: readonly TobeRow[], isSearching: boolean): TobeShown {
-  const nodes = new Set<number>();
+export function buildTobeShown(items: readonly TreeItem[], isSearching: boolean): TobeShown {
+  const paragraphs = new Set<number>();
   const documents = new Set<number>();
   const gaps = new Map<number, number>();
-  for (const row of rows) {
-    if (row.type === "node") nodes.add(row.info.node.id);
-    else if (row.type === "gap") for (const id of row.ids) gaps.set(id, row.ids[0]);
-    else documents.add(row.document.id);
+  for (const item of items) {
+    if (item.type === "paragraph") paragraphs.add(item.info.paragraph.id);
+    else if (item.type === "gap") for (const id of item.ids) gaps.set(id, item.ids[0]);
+    else documents.add(item.document.id);
   }
-  return { nodes, documents, gaps, isSearching };
+  return { paragraphs, documents, gaps, isSearching };
 }
 
-/** 그 묶음이 간 마디(서버가 푼 값, 처음 나온 차례) - 줄마다 풀이가 있으면 그 전부. countGroupsByNode와 같은 읽기 */
-export function listSentNodeIds(state: GroupState | undefined): number[] {
+/** 그 문단이 간 To-be 문단(서버가 푼 값, 처음 나온 차례) - 줄마다 풀이가 있으면 그 전부. countSourcesByTarget와 같은 읽기 */
+export function listSentTargetIds(state: ParagraphState | undefined): number[] {
   if (state === undefined || state.state === "empty") return [];
   const lists = state.line_targets === null ? [state.targets] : Object.values(state.line_targets);
   const ids: number[] = [];
-  for (const targets of lists) for (const target of targets) if (target.node_id !== null && !ids.includes(target.node_id)) ids.push(target.node_id);
+  for (const targets of lists) for (const target of targets) if (target.paragraph_id !== null && !ids.includes(target.paragraph_id)) ids.push(target.paragraph_id);
   return ids;
 }
 
-/** 보낸 마디 하나와 그 선이 나가는 As-is 줄 */
+/** 보낸 To-be 문단 하나와 그 선이 나가는 As-is 줄 */
 export interface SentOrigin {
-  nodeId: number;
+  targetId: number;
   origin: AsisAnchor;
 }
 
 /**
- * 선의 시작 줄(P8, 사용자 승인 2026-12-05) - 서버가 줄마다 푼 대상(line_targets)과 그 줄의 상속 표시(via - 줄 칩의 "from group"과 같은 읽기 hasOwnTargets)만 읽는다.
- * 자기 대상이 있는 줄(via line)의 마디는 그 줄에서, 묶음을 따르는 줄의 마디(묶음 대상)는 묶음 줄에서 나간다. 묶음 내용이 접혀 있으면(isOpen 거짓) 모두 묶음 줄에서.
- * 같은 마디로 묶음과 줄이 함께 가면 묶음 줄 하나로(같은 줄 · 같은 마디도 하나). 차례는 묶음 줄의 것 먼저(처음 나온 차례), 그다음 줄의 것
+ * 선의 시작 줄(P8, 사용자 승인 2026-12-05) - 서버가 줄마다 푼 대상(line_targets)과 그 줄의 상속 표시(via - 줄 칩의 "from paragraph"와 같은 읽기 hasOwnTargets)만 읽는다.
+ * 자기 대상이 있는 줄(via line)의 To-be 문단은 그 줄에서, 문단을 따르는 줄의 대상(문단 대상)은 문단 줄에서 나간다. 문단 내용이 접혀 있으면(isOpen 거짓) 모두 문단 줄에서.
+ * 같은 To-be 문단으로 문단과 줄이 함께 가면 문단 줄 하나로(같은 줄 · 같은 대상도 하나). 차례는 문단 줄의 것 먼저(처음 나온 차례), 그다음 줄의 것
  */
-export function listSentOrigins(state: GroupState | undefined, isOpen: boolean): SentOrigin[] {
+export function listSentOrigins(state: ParagraphState | undefined, isOpen: boolean): SentOrigin[] {
   if (state === undefined || state.state === "empty") return [];
-  const group: AsisAnchor = { kind: "group", id: state.id };
-  const fromGroup: number[] = [];
+  const head: AsisAnchor = { kind: "paragraph", id: state.id };
+  const fromHead: number[] = [];
   const fromLines: SentOrigin[] = [];
-  const entries: [number | null, GroupState["targets"]][] = state.line_targets === null ? [[null, state.targets]] : Object.entries(state.line_targets).map(([key, targets]) => [Number(key), targets]);
+  const entries: [number | null, ParagraphState["targets"]][] = state.line_targets === null ? [[null, state.targets]] : Object.entries(state.line_targets).map(([key, targets]) => [Number(key), targets]);
   for (const [lineId, targets] of entries) {
     const isOwn = lineId !== null && isOpen && hasOwnTargets(targets, "line");
     for (const target of targets) {
-      if (target.node_id === null) continue;
+      if (target.paragraph_id === null) continue;
       if (!isOwn) {
-        if (!fromGroup.includes(target.node_id)) fromGroup.push(target.node_id);
-      } else if (!fromLines.some((sent) => sent.nodeId === target.node_id && sent.origin.id === lineId)) {
-        fromLines.push({ nodeId: target.node_id, origin: { kind: "line", id: lineId } });
+        if (!fromHead.includes(target.paragraph_id)) fromHead.push(target.paragraph_id);
+      } else if (!fromLines.some((sent) => sent.targetId === target.paragraph_id && sent.origin.id === lineId)) {
+        fromLines.push({ targetId: target.paragraph_id, origin: { kind: "line", id: lineId } });
       }
     }
   }
-  return [...fromGroup.map((nodeId) => ({ nodeId, origin: group })), ...fromLines.filter((sent) => !fromGroup.includes(sent.nodeId))];
+  return [...fromHead.map((targetId) => ({ targetId, origin: head })), ...fromLines.filter((sent) => !fromHead.includes(sent.targetId))];
 }
 
-const ASIS_PREFIX: Record<AsisAnchor["kind"], string> = { group: "g", line: "l" };
+const ASIS_PREFIX: Record<AsisAnchor["kind"], string> = { paragraph: "g", line: "l" };
 
-/** As-is 시작 줄의 열쇠(`g12` 묶음 · `l34` 줄) - 호버 연결의 data-hv(g: · l:)와 같은 글자 */
+/** As-is 시작 줄의 열쇠(`g12` 문단 · `l34` 줄) - 호버 연결의 data-hv(g: · l:)와 같은 글자 */
 export function getAsisAnchorKey(anchor: AsisAnchor): string {
   return `${ASIS_PREFIX[anchor.kind]}${anchor.id}`;
 }
 
-/** 시작 줄을 찾는 선택자 - As-is Tree의 묶음 줄 · 내용 줄 testid */
+/** 시작 줄을 찾는 선택자 - As-is Tree의 문단 줄 · 내용 줄 testid(두 Tree가 같은 이름 - 문단 id는 두 쪽에 걸쳐 하나다) */
 export function selectAsisAnchor(anchor: AsisAnchor): string {
-  return anchor.kind === "group" ? `[data-testid="assign-group-${anchor.id}"]` : `[data-testid="assign-line-${anchor.id}"]`;
+  return anchor.kind === "paragraph" ? `[data-testid="assign-para-${anchor.id}"]` : `[data-testid="assign-line-${anchor.id}"]`;
 }
 
 /**
- * 보낸 마디들의 끝 - 같은 To-be 줄에 묶음 줄에서 이미 닿았으면 줄에서는 긋지 않는다(접혀 윗마디에 함께 닿는 것 포함). reached는 이미 그은 끝(열쇠 → 시작 줄 열쇠)
+ * 보낸 To-be 문단들의 끝 - 같은 To-be 줄에 문단 줄에서 이미 닿았으면 줄에서는 긋지 않는다(접혀 윗문단에 함께 닿는 것 포함). reached는 이미 그은 끝(열쇠 → 시작 줄 열쇠)
  */
-function addSentEnds(ends: LinkEnd[], reached: Map<string, Set<string>>, kind: LinkKind, groupId: number, origins: readonly SentOrigin[], index: NodeIndex, shown: TobeShown) {
-  const groupKey = getAsisAnchorKey({ kind: "group", id: groupId });
-  for (const { nodeId, origin } of origins) {
-    const anchor = findTobeAnchor(nodeId, index, shown);
+function addSentEnds(ends: LinkEnd[], reached: Map<string, Set<string>>, kind: LinkKind, paragraphId: number, origins: readonly SentOrigin[], index: ParagraphIndex, shown: TobeShown) {
+  const headKey = getAsisAnchorKey({ kind: "paragraph", id: paragraphId });
+  for (const { targetId, origin } of origins) {
+    const anchor = findTobeAnchor(targetId, index, shown);
     if (anchor === null) continue;
     const key = getAnchorKey(anchor);
     const from = reached.get(key) ?? new Set<string>();
     const originKey = getAsisAnchorKey(origin);
-    if (from.has(groupKey) || from.has(originKey)) continue;
+    if (from.has(headKey) || from.has(originKey)) continue;
     from.add(originKey);
     reached.set(key, from);
-    ends.push({ kind, groupId, origin, nodeId, anchor, depth: readAnchorDepth(anchor, index) });
+    ends.push({ kind, paragraphId, origin, targetId, anchor, depth: readAnchorDepth(anchor, index) });
   }
 }
 
-/** 마디들의 윗마디 전부(자기는 빼고) */
-export function listAncestorIds(nodeIds: readonly number[], index: NodeIndex): Set<number> {
+/** To-be 문단들의 윗문단 전부(자기는 빼고) */
+export function listAncestorIds(targetIds: readonly number[], index: ParagraphIndex): Set<number> {
   const ancestors = new Set<number>();
-  for (const nodeId of nodeIds) {
-    let parentId = index.get(nodeId)?.node.parent_id ?? null;
+  for (const targetId of targetIds) {
+    let parentId = index.get(targetId)?.parentId ?? null;
     while (parentId !== null && !ancestors.has(parentId)) {
       ancestors.add(parentId);
-      parentId = index.get(parentId)?.node.parent_id ?? null;
+      parentId = index.get(parentId)?.parentId ?? null;
     }
   }
   return ancestors;
 }
 
 /**
- * 그 마디의 선이 닿을 줄 - 그려져 있으면 그 줄, 찾기 거름으로 빠졌으면 그 자리의 "⋯ n hidden", 접힌 마디(줄 마디)면 펼쳐진 가장 가까운 윗마디(또는 그 윗마디가 든 틈),
+ * 그 To-be 문단의 선이 닿을 줄 - 그려져 있으면 그 줄, 찾기 거름으로 빠졌으면 그 자리의 "⋯ n hidden", 접힌 문단 아래면 펼쳐진 가장 가까운 윗문단(또는 그 윗문단이 든 틈),
  * 문서를 접었으면 그 문서 머리. 문서 거름으로 빠졌으면 null(긋지 않는다)
  */
-export function findTobeAnchor(nodeId: number, index: NodeIndex, shown: TobeShown): TobeAnchor | null {
-  const info = index.get(nodeId);
+export function findTobeAnchor(targetId: number, index: ParagraphIndex, shown: TobeShown): TobeAnchor | null {
+  const info = index.get(targetId);
   if (info === undefined) return null;
-  for (let id: number | null = nodeId; id !== null; id = index.get(id)?.node.parent_id ?? null) {
-    if (shown.nodes.has(id)) return { kind: "node", id };
+  for (let id: number | null = targetId; id !== null; id = index.get(id)?.parentId ?? null) {
+    if (shown.paragraphs.has(id)) return { kind: "paragraph", id };
     const gap = shown.gaps.get(id);
     if (gap !== undefined) return { kind: "gap", id: gap };
   }
@@ -181,16 +183,16 @@ export function findTobeAnchor(nodeId: number, index: NodeIndex, shown: TobeShow
 }
 
 /**
- * 끝 줄의 깊이(P5) - 선이 실제로 닿는 마디 줄이 맨 위(문서 바로 아래 - Chapter · 맨 위 절)가 아니면 sub. 접혀서 윗마디에 닿으면 그 윗마디의 깊이다.
+ * 끝 줄의 깊이(P5) - 선이 실제로 닿는 문단 줄이 맨 위(문서 바로 아래 - Chapter · 맨 위 절)가 아니면 sub. 접혀서 윗문단에 닿으면 그 윗문단의 깊이다.
  * 틈("⋯ n hidden") · 문서 머리는 항목 줄이 아니라 top
  */
-export function readAnchorDepth(anchor: TobeAnchor, index: NodeIndex): LinkDepth {
-  if (anchor.kind !== "node") return "top";
+export function readAnchorDepth(anchor: TobeAnchor, index: ParagraphIndex): LinkDepth {
+  if (anchor.kind !== "paragraph") return "top";
   return (index.get(anchor.id)?.depth ?? 0) > 0 ? "sub" : "top";
 }
 
-const ANCHOR_PREFIX: Record<TobeAnchor["kind"], string> = { node: "n", gap: "g", document: "d" };
-const ANCHOR_KIND: Readonly<Record<string, TobeAnchor["kind"]>> = { n: "node", g: "gap", d: "document" };
+const ANCHOR_PREFIX: Record<TobeAnchor["kind"], string> = { paragraph: "n", gap: "g", document: "d" };
+const ANCHOR_KIND: Readonly<Record<string, TobeAnchor["kind"]>> = { n: "paragraph", g: "gap", d: "document" };
 
 export function getAnchorKey(anchor: TobeAnchor): string {
   return `${ANCHOR_PREFIX[anchor.kind]}${anchor.id}`;
@@ -203,112 +205,132 @@ export function parseAnchorKey(key: string): TobeAnchor | null {
   return kind === undefined || key.length < 2 || !Number.isInteger(id) ? null : { kind, id };
 }
 
-/** 끝 줄을 찾는 선택자 - To-be Tree의 마디 줄 · "⋯ n hidden" · 문서 머리 testid */
+/** 끝 줄을 찾는 선택자 - To-be Tree의 문단 줄 · "⋯ n hidden" · 문서 머리 testid(두 Tree가 같은 이름 - 문단 · 문서 id는 두 쪽에 걸쳐 하나다) */
 export function selectTobeAnchor(anchor: TobeAnchor): string {
   if (anchor.kind === "gap") return `[data-testid="assign-tobe-gap-${anchor.id}"]`;
-  return anchor.kind === "node" ? `[data-testid="assign-node-${anchor.id}"]` : `[data-testid="assign-tobe-doc-${anchor.id}"]`;
+  return anchor.kind === "paragraph" ? `[data-testid="assign-para-${anchor.id}"]` : `[data-testid="assign-doc-${anchor.id}"]`;
 }
 
 /** 줄 열쇠(getAnchorKey) → To-be Tree의 줄 차례 - 아직 붙이지 않은 구간의 끝도 그려 두게(useProgressiveList minVisible) */
-export function buildTobeRowIndex(rows: readonly TobeRow[]): Map<string, number> {
+export function buildTobeRowIndex(items: readonly TreeItem[]): Map<string, number> {
   const index = new Map<string, number>();
-  rows.forEach((row, at) => index.set(row.type === "node" ? `n${row.info.node.id}` : row.type === "gap" ? `g${row.ids[0]}` : `d${row.document.id}`, at));
+  items.forEach((item, at) => index.set(item.type === "paragraph" ? `n${item.info.paragraph.id}` : item.type === "gap" ? `g${item.ids[0]}` : `d${item.document.id}`, at));
   return index;
 }
 
-/** 커서 묶음에 맞춘 To-be Tree의 보이기 - 선 띠 · 흐림(D11) · 보낸 곳 막대 · 따라 굴리기가 함께 읽는다 */
+/** 커서 문단에 맞춘 To-be Tree의 보이기 - 선 띠 · 흐림(D11) · 보낸 곳 막대 · 따라 굴리기가 함께 읽는다 */
 export interface TobeLinkView {
-  cursorGroupId: number | null;
-  /** 커서 묶음의 번호(`← 7.2.1`) */
+  cursorParagraphId: number | null;
+  /** 커서 문단의 번호(`← 7.2.1`) */
   cursorKey: string;
-  /** 커서 묶음이 보낸 마디 */
+  /** 커서 문단이 보낸 To-be 문단 */
   sent: ReadonlySet<number>;
   /** 추천 차례(1부터) - 위 셋까지 */
   suggestRank: ReadonlyMap<number, number>;
-  /** 밝은 마디 - null이면 흐리지 않는다(커서가 없거나 찾는 동안) */
+  /** 밝은 To-be 문단 - null이면 흐리지 않는다(커서가 없거나 찾는 동안) */
   bright: ReadonlySet<number> | null;
-  /** 커서 묶음의 선(보낸 곳 · Enter 선 · 추천) - 끝은 그려진 줄로 옮긴 뒤, 같은 줄에는 하나만 */
+  /** 커서 문단의 선(보낸 곳 · Enter 선 · 추천) - 끝은 그려진 줄로 옮긴 뒤, 같은 줄에는 하나만 */
   ends: readonly LinkEnd[];
   /** 커서를 옮기면 To-be Tree가 굴러 갈 줄 - 보낸 곳, 없으면 Enter가 갈 곳(처음엔 추천 1), 그것도 없으면 추천 1 */
   follow: TobeAnchor | null;
 }
 
 export interface TobeLinkInput {
-  cursorGroupId: number | null;
+  cursorParagraphId: number | null;
   cursorKey: string;
-  /** 커서 묶음의 서버 풀이 */
-  state: GroupState | undefined;
-  /** 커서 묶음의 추천(받은 차례) - 다른 묶음의 것이면 빈 목록 */
+  /** 커서 문단의 서버 풀이 */
+  state: ParagraphState | undefined;
+  /** 커서 문단의 추천(받은 차례) - 다른 문단의 것이면 빈 목록 */
   candidates: readonly RecommendCandidate[];
-  pickedNodeId: number | null;
+  pickedTargetId: number | null;
   /**
-   * Enter가 보낼 섹션(assign-model.pickEnterTarget - 가리킨 추천 · 나무에서 고른 섹션 · 첫 추천, AI 순위를 기다리는 동안은 나무에서 고른 섹션뿐). 그 곳에 흐르는 Enter 선(next)을 긋는다 -
+   * Enter가 보낼 To-be 문단(assign-model.pickEnterTarget - 가리킨 추천 · 나무에서 고른 문단 · 첫 추천, AI 순위를 기다리는 동안은 나무에서 고른 문단뿐). 그 곳에 흐르는 Enter 선(next)을 긋는다 -
    * 이미 보낸 곳이면 저장 선 하나로 둔다(사용자 요청 2026-12-06)
    */
-  enterNodeId?: number | null;
-  /** Enter 선이 나가는 줄 - 묶음 안 줄을 골랐으면 그 줄들(Enter가 그 줄만 보낸다 - P8과 같은 시작 줄), 아니면 묶음 줄 하나. 줄이 그려지지 않았으면 planLinkPaint가 묶음 줄로 옮긴다 */
+  enterTargetId?: number | null;
+  /** Enter 선이 나가는 줄 - 문단 안 줄을 골랐으면 그 줄들(Enter가 그 줄만 보낸다 - P8과 같은 시작 줄), 아니면 문단 줄 하나. 줄이 그려지지 않았으면 planLinkPaint가 문단 줄로 옮긴다 */
   enterLines?: readonly number[];
-  index: NodeIndex;
+  /** To-be 문단 색인 */
+  index: ParagraphIndex;
   shown: TobeShown;
   /** 어느 Tree에서든 찾는 중 - 흐림을 쉰다 */
   isSearching?: boolean;
-  /** 내용 줄을 펼친 As-is 묶음 - 그 안의 자기 대상을 가진 줄에서 선이 나간다(P8 listSentOrigins) */
-  openGroups?: ReadonlySet<number>;
+  /** 내용 줄을 펼친 As-is 문단 - 그 안의 자기 대상을 가진 줄에서 선이 나간다(P8 listSentOrigins) */
+  openParagraphs?: ReadonlySet<number>;
 }
 
-const NO_OPEN_GROUPS: ReadonlySet<number> = new Set();
+const NO_OPEN_PARAGRAPHS: ReadonlySet<number> = new Set();
 const NO_LINES: readonly number[] = [];
 
-export const NO_LINKS: TobeLinkView = { cursorGroupId: null, cursorKey: "", sent: new Set(), suggestRank: new Map(), bright: null, ends: [], follow: null };
+export const NO_LINKS: TobeLinkView = { cursorParagraphId: null, cursorKey: "", sent: new Set(), suggestRank: new Map(), bright: null, ends: [], follow: null };
 
 /**
- * D11: 밝은 것 = 보낸 곳 · 그 윗마디 · 추천 1~3 · 고른 곳(안 보낸 묶음이면 추천 · 고른 곳만). 찾는 동안은 흐리지 않는다(결과가 먼저).
- * 보낸 곳도 추천도 없으면(안 보낸 묶음에 추천이 꺼졌거나 · 못 받았거나 · 받는 중) 흐리지 않는다 - 추천 없이도 Tree가 그대로 쓰여야 한다(G16).
- * D13: 선은 커서 묶음 → 보낸 곳 · Enter가 보낼 곳 · 추천(보낸 곳과 겹치는 것은 저장 선 하나, Enter 선과 겹치는 추천은 Enter 선 하나)
+ * D11: 밝은 것 = 보낸 곳 · 그 윗문단 · 추천 1~3 · 고른 곳(안 보낸 문단이면 추천 · 고른 곳만). 찾는 동안은 흐리지 않는다(결과가 먼저).
+ * 보낸 곳도 추천도 없으면(안 보낸 문단에 추천이 꺼졌거나 · 못 받았거나 · 받는 중) 흐리지 않는다 - 추천 없이도 Tree가 그대로 쓰여야 한다(G16).
+ * D13: 선은 커서 문단 → 보낸 곳 · Enter가 보낼 곳 · 추천(보낸 곳과 겹치는 것은 저장 선 하나, Enter 선과 겹치는 추천은 Enter 선 하나)
  */
-export function planTobeLinks({ cursorGroupId, cursorKey, state, candidates, pickedNodeId, enterNodeId = null, enterLines = NO_LINES, index, shown, isSearching = false, openGroups = NO_OPEN_GROUPS }: TobeLinkInput): TobeLinkView {
-  if (cursorGroupId === null) return NO_LINKS;
-  const sentIds = listSentNodeIds(state);
-  const suggested = candidates.slice(0, SUGGEST_LINKS).map((candidate) => candidate.node_id);
-  const suggestRank = new Map(suggested.map((nodeId, at) => [nodeId, at + 1]));
+export function planTobeLinks({
+  cursorParagraphId,
+  cursorKey,
+  state,
+  candidates,
+  pickedTargetId,
+  enterTargetId = null,
+  enterLines = NO_LINES,
+  index,
+  shown,
+  isSearching = false,
+  openParagraphs = NO_OPEN_PARAGRAPHS,
+}: TobeLinkInput): TobeLinkView {
+  if (cursorParagraphId === null) return NO_LINKS;
+  const sentIds = listSentTargetIds(state);
+  const suggested = candidates.slice(0, SUGGEST_LINKS).map((candidate) => candidate.paragraph_id);
+  const suggestRank = new Map(suggested.map((targetId, at) => [targetId, at + 1]));
   let bright: Set<number> | null = null;
   if (!isSearching && !shown.isSearching && (sentIds.length > 0 || suggested.length > 0)) {
     bright = new Set([...sentIds, ...listAncestorIds(sentIds, index), ...suggested]);
-    if (pickedNodeId !== null) bright.add(pickedNodeId);
-    if (enterNodeId !== null) bright.add(enterNodeId);
+    if (pickedTargetId !== null) bright.add(pickedTargetId);
+    if (enterTargetId !== null) bright.add(enterTargetId);
   }
   const ends: LinkEnd[] = [];
   const reached = new Map<string, Set<string>>();
-  addSentEnds(ends, reached, "to", cursorGroupId, listSentOrigins(state, openGroups.has(cursorGroupId)), index, shown);
-  // Enter 선 · 추천은 묶음 줄에서 - 이미 선이 닿은 To-be 줄(보낸 곳 · Enter가 갈 곳)에는 긋지 않는다
-  const group: AsisAnchor = { kind: "group", id: cursorGroupId };
-  const addGroupEnd = (kind: "next" | "sug", nodeId: number) => {
-    if (sentIds.includes(nodeId)) return;
-    const anchor = findTobeAnchor(nodeId, index, shown);
+  addSentEnds(ends, reached, "to", cursorParagraphId, listSentOrigins(state, openParagraphs.has(cursorParagraphId)), index, shown);
+  // Enter 선 · 추천은 문단 줄에서 - 이미 선이 닿은 To-be 줄(보낸 곳 · Enter가 갈 곳)에는 긋지 않는다
+  const head: AsisAnchor = { kind: "paragraph", id: cursorParagraphId };
+  const addHeadEnd = (kind: "next" | "sug", targetId: number) => {
+    if (sentIds.includes(targetId)) return;
+    const anchor = findTobeAnchor(targetId, index, shown);
     if (anchor === null || reached.has(getAnchorKey(anchor))) return;
-    reached.set(getAnchorKey(anchor), new Set([getAsisAnchorKey(group)]));
-    ends.push({ kind, groupId: cursorGroupId, origin: group, nodeId, anchor, depth: readAnchorDepth(anchor, index) });
+    reached.set(getAnchorKey(anchor), new Set([getAsisAnchorKey(head)]));
+    ends.push({ kind, paragraphId: cursorParagraphId, origin: head, targetId, anchor, depth: readAnchorDepth(anchor, index) });
   };
-  if (enterNodeId !== null && enterLines.length === 0) addGroupEnd("next", enterNodeId);
-  if (enterNodeId !== null && enterLines.length > 0 && !sentIds.includes(enterNodeId)) {
+  if (enterTargetId !== null && enterLines.length === 0) addHeadEnd("next", enterTargetId);
+  if (enterTargetId !== null && enterLines.length > 0 && !sentIds.includes(enterTargetId)) {
     // 줄을 골랐으면 Enter 선은 고른 줄마다 - 보내지는 것이 그 줄들이다(P8 시작 줄 규칙과 같다)
-    const anchor = findTobeAnchor(enterNodeId, index, shown);
+    const anchor = findTobeAnchor(enterTargetId, index, shown);
     if (anchor !== null) {
       const origins = enterLines.map((id): AsisAnchor => ({ kind: "line", id }));
       reached.set(getAnchorKey(anchor), new Set(origins.map(getAsisAnchorKey)));
-      for (const origin of origins) ends.push({ kind: "next", groupId: cursorGroupId, origin, nodeId: enterNodeId, anchor, depth: readAnchorDepth(anchor, index) });
+      for (const origin of origins) ends.push({ kind: "next", paragraphId: cursorParagraphId, origin, targetId: enterTargetId, anchor, depth: readAnchorDepth(anchor, index) });
     }
   }
-  for (const nodeId of suggested) addGroupEnd("sug", nodeId);
+  for (const targetId of suggested) addHeadEnd("sug", targetId);
   const follow = ends[0]?.anchor ?? null;
-  return { cursorGroupId, cursorKey, sent: new Set(sentIds), suggestRank, bright, ends, follow };
+  return { cursorParagraphId, cursorKey, sent: new Set(sentIds), suggestRank, bright, ends, follow };
 }
 
-/** 마우스를 올린 묶음의 선(회색 점선) - 커서 묶음이면 이미 그었으니 없다. 시작 줄은 확정 선과 같은 규칙(listSentOrigins) */
-export function listHoverEnds(groupId: number | null, view: TobeLinkView, state: GroupState | undefined, index: NodeIndex, shown: TobeShown, openGroups: ReadonlySet<number> = NO_OPEN_GROUPS): LinkEnd[] {
-  if (groupId === null || groupId === view.cursorGroupId) return [];
+/** 마우스를 올린 문단의 선(회색 점선) - 커서 문단이면 이미 그었으니 없다. 시작 줄은 확정 선과 같은 규칙(listSentOrigins) */
+export function listHoverEnds(
+  paragraphId: number | null,
+  view: TobeLinkView,
+  state: ParagraphState | undefined,
+  index: ParagraphIndex,
+  shown: TobeShown,
+  openParagraphs: ReadonlySet<number> = NO_OPEN_PARAGRAPHS,
+): LinkEnd[] {
+  if (paragraphId === null || paragraphId === view.cursorParagraphId) return [];
   const ends: LinkEnd[] = [];
-  addSentEnds(ends, new Map(), "hov", groupId, listSentOrigins(state, openGroups.has(groupId)), index, shown);
+  addSentEnds(ends, new Map(), "hov", paragraphId, listSentOrigins(state, openParagraphs.has(paragraphId)), index, shown);
   return ends;
 }
 
@@ -319,7 +341,7 @@ export interface Band {
 }
 
 export interface LinkMeasure {
-  /** As-is 시작 줄 가운데 y(getAsisAnchorKey 열쇠 - 줄에서 나가는 끝은 그 묶음 줄도 함께 잰다) - 그려지지 않았으면 null */
+  /** As-is 시작 줄 가운데 y(getAsisAnchorKey 열쇠 - 줄에서 나가는 끝은 그 문단 줄도 함께 잰다) - 그려지지 않았으면 null */
   origins: ReadonlyMap<string, number | null>;
   /** 끝 줄 가운데 y(getAnchorKey 열쇠) - 그려지지 않았으면 null(아직 붙이지 않은 구간 = 아래) */
   ends: ReadonlyMap<string, number | null>;
@@ -330,7 +352,7 @@ export interface LinkMeasure {
 export interface LinkLine {
   kind: LinkKind;
   depth: LinkDepth;
-  /** 실제로 선이 나간 As-is 줄의 열쇠(줄이 그려지지 않아 묶음 줄로 옮겼으면 묶음의 것) · 닿은 To-be 줄의 열쇠 - SVG data-from · data-to */
+  /** 실제로 선이 나간 As-is 줄의 열쇠(줄이 그려지지 않아 문단 줄로 옮겼으면 문단의 것) · 닿은 To-be 줄의 열쇠 - SVG data-from · data-to */
   from: string;
   to: string;
   y1: number;
@@ -348,7 +370,7 @@ export interface LinkPaint {
   /** ↑ · ↓ 표시의 톤 - 그쪽에 보낸 곳이 하나라도 있으면 strong, 추천만이면 low(선과 같은 규칙), 수가 0이면 null */
   upTone: LinkTone | null;
   downTone: LinkTone | null;
-  /** 센 끝(↑ · ↓)이 나간 As-is 줄 가운데 y의 위 · 아래(묶음 줄 하나면 top = bottom, 고른 줄 여럿이면 그 덩어리) - 센 끝이 없으면 null. placeLinkChips가 칩을 그 곁에 둔다 */
+  /** 센 끝(↑ · ↓)이 나간 As-is 줄 가운데 y의 위 · 아래(문단 줄 하나면 top = bottom, 고른 줄 여럿이면 그 덩어리) - 센 끝이 없으면 null. placeLinkChips가 칩을 그 곁에 둔다 */
   originSpan: Band | null;
 }
 
@@ -360,9 +382,9 @@ function isInBand(y: number, band: Band): "in" | "up" | "down" {
 
 /**
  * D13: 두 끝이 모두 화면 안일 때만 긋고, 밖으로 간 To-be 끝은 ↑ n · ↓ n으로 센다(같은 To-be 줄은 한 번). 나가는 As-is 줄이 밖이면 긋지도 세지도 않는다.
- * P8: 줄에서 나가는 끝은 그 줄이 그려지지 않았으면(묶음 내용을 접음 · 앞 줄만 보임) 묶음 줄에서 - 그렇게 옮겨 같은 두 끝이 되면 하나만.
- * found(사용자 요청 2026-12-06): To-be가 찾기로 걸러 보이는 동안 찾기에 걸린 섹션(머리나 그 안 줄이 걸림) - 그 마디로 가는 선만 긋고 세며, 걸리지 않은 섹션으로 가는
- * 저장 · Enter · 추천 · 호버 선은 "⋯ n hidden"이나 윗마디로 옮겨 긋지 않는다(인식을 방해한다). null이면 거르지 않는다
+ * P8: 줄에서 나가는 끝은 그 줄이 그려지지 않았으면(문단 내용을 접음 · 앞 줄만 보임) 문단 줄에서 - 그렇게 옮겨 같은 두 끝이 되면 하나만.
+ * found(사용자 요청 2026-12-06): To-be가 찾기로 걸러 보이는 동안 찾기에 걸린 To-be 문단(머리나 그 안 줄이 걸림) - 그 문단으로 가는 선만 긋고 세며, 걸리지 않은 문단으로 가는
+ * 저장 · Enter · 추천 · 호버 선은 "⋯ n hidden"이나 윗문단으로 옮겨 긋지 않는다(인식을 방해한다). null이면 거르지 않는다
  */
 export function planLinkPaint(ends: readonly LinkEnd[], measure: LinkMeasure, found: ReadonlySet<number> | null = null): LinkPaint {
   const paint: LinkPaint = { lines: [], up: 0, down: 0, upKey: null, downKey: null, upTone: null, downTone: null, originSpan: null };
@@ -376,11 +398,11 @@ export function planLinkPaint(ends: readonly LinkEnd[], measure: LinkMeasure, fo
   const drawn = new Set<string>();
   const counted = new Set<string>();
   for (const end of ends) {
-    if (found !== null && !found.has(end.nodeId)) continue;
+    if (found !== null && !found.has(end.targetId)) continue;
     let from = getAsisAnchorKey(end.origin);
     let y1 = measure.origins.get(from) ?? null;
     if (y1 === null && end.origin.kind === "line") {
-      from = getAsisAnchorKey({ kind: "group", id: end.groupId });
+      from = getAsisAnchorKey({ kind: "paragraph", id: end.paragraphId });
       y1 = measure.origins.get(from) ?? null;
     }
     if (y1 === null || isInBand(y1, measure.asis) !== "in") continue;
@@ -459,7 +481,7 @@ export const FOLLOW_START: FollowState = { cursor: undefined, pending: null };
 
 /**
  * 커서가 바뀐 때만 To-be Tree를 따라 굴린다(첫 커서는 굴리지 않는다 - `?doc=`로 연 자리를 덮지 않게). 그 순간 따라갈 곳이 없었으면(추천을 받는 중)
- * 처음 나타날 때 한 번만, 그사이 사람이 To-be Tree를 굴렸으면 굴리지 않는다. 같은 커서에서 따라갈 곳만 바뀌면(AI 순위가 늦게 옴 · 윗마디를 펼쳐 끝이 바뀜 ·
+ * 처음 나타날 때 한 번만, 그사이 사람이 To-be Tree를 굴렸으면 굴리지 않는다. 같은 커서에서 따라갈 곳만 바뀌면(AI 순위가 늦게 옴 · 윗문단을 펼쳐 끝이 바뀜 ·
  * 찾는 중) 사람이 굴린 자리를 빼앗지 않는다
  */
 export function stepFollow(prev: FollowState, cursor: number | null, hasTarget: boolean, userScrolled: boolean): { next: FollowState; scroll: boolean } {
@@ -482,7 +504,7 @@ export function planRowScroll(row: Band, view: Band, scrollTop: number, always =
   return Math.max(0, Math.round(scrollTop + middle));
 }
 
-/** 펼친 섹션의 머리 줄을 둘 자리(판 높이 비율) - 가운데 조금 위에 머리를 두어 아래 펼친 내용이 가운데~아래에 보이게(사용자 요청 2026-12-06) */
+/** 펼친 문단의 머리 줄을 둘 자리(판 높이 비율) - 가운데 조금 위에 머리를 두어 아래 펼친 내용이 가운데~아래에 보이게(사용자 요청 2026-12-06) */
 export const REVEAL_HEAD_AT = 0.4;
 /** 머리가 이미 이 띠(판 높이 비율) 안이고 내용 끝이 판 안이면 굴리지 않는다 - 덜 흔들리게. 넓히면 덜 굴리고, 좁히면 머리가 더 자주 40%로 간다 */
 export const REVEAL_KEEP_FROM = 0.15;
@@ -491,10 +513,10 @@ export const REVEAL_KEEP_TO = 0.45;
 export const REVEAL_BOTTOM_GAP_PX = 8;
 
 /**
- * 섹션을 펼쳐 보일 때 굴릴 scrollTop(추천 가리키기 · Batch 줄 - assign-board revealInTobe) - 굴리지 않으면 null.
- * head - 섹션 머리 줄, contentBottom - 펼친 내용 끝(내용이 없으면 머리 끝), view - 판의 보이는 띠, 모두 같은 기준(화면 y).
+ * 문단을 펼쳐 보일 때 굴릴 scrollTop(추천 가리키기 · Batch 줄 - assign-board revealInTobe) - 굴리지 않으면 null.
+ * head - 문단 머리 줄, contentBottom - 펼친 내용 끝(내용이 없으면 머리 끝), view - 판의 보이는 띠, 모두 같은 기준(화면 y).
  * 머리를 판 높이의 REVEAL_HEAD_AT에 두되, 그러면 내용 끝이 잘리면 끝이 보이는 만큼 올리고, 내용이 판보다 길면 머리를 위 여백(붙는 문서 머리 한 줄) 밑에 둔다.
- * maxScrollTop - 더 굴릴 수 없는 끝(판 끝 근처의 섹션)
+ * maxScrollTop - 더 굴릴 수 없는 끝(판 끝 근처의 문단)
  */
 export function planRevealScroll(head: Band, contentBottom: number, view: Band, scrollTop: number, maxScrollTop: number): number | null {
   const height = view.bottom - view.top;

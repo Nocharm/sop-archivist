@@ -192,7 +192,7 @@
   .asg-ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .asg-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 
-  .asg-group[data-state="empty"] .tree-tx { color: var(--ink-3); }
+  .asg-para[data-state="empty"] .tree-tx { color: var(--ink-3); }
 
   /* 문서 머리 · 표 머리 · 숨은 줄의 ⋯ - 제자리에 흐리게 두고 올리거나 포커스가 가면 진하게(자리를 비우지도 글을 덮지도 않는다) */
   .asg-more { display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--r-1); color: var(--ink-3); cursor: pointer; opacity: 0.35; transition: opacity var(--dur-fast); }
@@ -201,7 +201,7 @@
 
   /* 펼친 묶음의 줄 - 번호 칸 아래에서 시작한다(시안 .ln: 묶음 깊이만큼 더 들어간다) */
   .asg-lines { display: grid; gap: 1px; padding: 2px 6px 6px calc(30px + var(--d, 0) * var(--ind)); border-bottom: 1px solid var(--line); background: var(--sunken); }
-  .asg-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: 8px; padding: 3px 6px; border-radius: 0 var(--r-1) var(--r-1) 0; cursor: pointer; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--ink); }
+  .asg-line { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto; align-items: start; column-gap: 8px; padding: 3px 6px; border-radius: 0 var(--r-1) var(--r-1) 0; cursor: pointer; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--ink); }
   .asg-line:hover { background: var(--row-hover); }
   .asg-line[data-selected] { background: var(--accent-tint); }
   .asg-line[data-selected] { box-shadow: inset 3px 0 0 var(--accent); }
@@ -223,10 +223,9 @@
   /* 찾는 동안 펼친 묶음의 걸리지 않은 내용 줄 - 거름 보기 톤(흐리게), 고르거나 올리면 원래대로. 걸린 줄은 글이 칠해진다(.tree-mark) */
   .asg-line[data-search-miss]:not(:hover, :focus-within, [data-selected]) > .asg-line-text { color: var(--ink-3); }
   /* As-is 손질 - 묶음 머리의 ⚠, 표 머리 줄, 줄 앞의 꼬리표(사람이 정한 묶음 열쇠 · 숨은 줄의 언어) */
-  .asg-group > .asg-break { flex: none; cursor: pointer; }
+  .asg-break { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; color: var(--warn-ink); cursor: default; }
   .asg-line.asg-table-head { align-items: center; font-size: var(--fs-cap); line-height: var(--lh-cap); }
-  .asg-line[data-dim] > .asg-more { opacity: 0.35; }
-  .asg-line[data-dim]:is(:hover, :focus-within) > .asg-more { opacity: 1; }
+  .asg-line:is(:hover, :focus-within) > .asg-more { opacity: 1; }
   /* 그림 · 표 줄(사용자 요청 2026-12-06) - 흐린 줄이어도 누르면 열린 Preview가 그 자리로 간다. 앞 아이콘 단추(.asg-jump)는 Preview를 열고 간다 */
   .asg-line[data-dim][data-jump], .asg-tline[data-jump] { cursor: pointer; }
   .asg-line[data-dim][data-jump]:hover, .asg-tline[data-jump]:hover { background: var(--row-hover); }
@@ -243,13 +242,13 @@
   .asg-edited { display: inline-grid; place-items: center; width: 18px; height: 18px; border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--surface); color: var(--ink-3); flex: none; }
   /* 펼친 섹션 글의 줄 - 글 + 줄 끝 ⋯(줄에 올리거나 포커스일 때만, 터치 화면은 늘) */
   /* 펼친 묶음의 머리 글은 2L/1L로 줄이지 않는다 - 머리 글 줄이 줄 목록에서 빠져 이 행이 그 글을 다 보인다(1차 T1) */
-  .asg-group[data-head-whole] .tree-tx { -webkit-line-clamp: none; }
+  .asg-para[data-head-whole] .tree-tx { -webkit-line-clamp: none; }
   .asg-tline { display: flex; align-items: flex-start; gap: 6px; }
   /* 칸 안 줄바꿈(Shift+Enter · 칸 안 여러 문단)을 원본처럼 꺾는다 - 줄 앞뒤 빈칸은 접는다(넘김 A1) */
   .asg-tline-text { flex: 1; min-width: 0; white-space: pre-line; }
   /* 합친 섹션의 제목 줄(1차 C4)의 꼬리표 - 글 앞 작은 꼬리표, 줄 높이를 늘리지 않게 */
   /* To-be 묶음(G1) - 섹션 글 안의 묶음 줄(섹션 줄과 같은 Tree 줄, 글 덩이 안이라 바닥 줄 없이), 묶음 안 줄은 한 칸 들여, 섹션 줄의 흐린 "Groups: n" */
-  .asg-node-lines > .asg-group { margin-inline: -6px; border-bottom: 0; border-radius: var(--r-1); }
+  .asg-node-lines > .asg-para { margin-inline: -6px; border-bottom: 0; border-radius: var(--r-1); }
   .asg-tline[data-in-group] { padding-left: var(--ind); }
   .asg-groups { font-size: var(--fs-micro); line-height: 18px; color: var(--ink-3); white-space: nowrap; }
   .asg-merged-tag { height: 18px; margin-right: 6px; line-height: 16px; vertical-align: 1px; }
@@ -258,10 +257,10 @@
   /* 숨은 줄 보기로 끼운 To-be 숨은 줄(다른 언어) - As-is 숨은 줄과 같은 흐림 + 언어 꼬리표 */
   .asg-tline[data-hidden] > .asg-tline-text { color: var(--ink-3); }
   /* 숨은 줄이 나타나고 사라질 때(사용자 요청 2026-12-08) - 나타날 때는 옅게 들어오고, 끌 때는 판의 data-hidden-leaving 동안 흐려진 뒤 빠진다(HIDDEN_FADE_MS와 같은 160ms) */
-  :is(.asg-line, .asg-tline)[data-hidden] { animation: asg-hidden-in 180ms ease-out; }
-  .asg-board[data-hidden-leaving] :is(.asg-line, .asg-tline)[data-hidden] { animation: asg-hidden-out 160ms ease-in forwards; }
+  :is(.asg-line, .asg-tline, .asg-para)[data-hidden] { animation: asg-hidden-in 180ms ease-out; }
+  .asg-board[data-hidden-leaving] :is(.asg-line, .asg-tline, .asg-para)[data-hidden] { animation: asg-hidden-out 160ms ease-in forwards; }
   @media (prefers-reduced-motion: reduce) {
-    :is(.asg-line, .asg-tline)[data-hidden], .asg-board[data-hidden-leaving] :is(.asg-line, .asg-tline)[data-hidden] { animation: none; }
+    :is(.asg-line, .asg-tline, .asg-para)[data-hidden], .asg-board[data-hidden-leaving] :is(.asg-line, .asg-tline, .asg-para)[data-hidden] { animation: none; }
     .asg-hidden-btn[data-filling] { animation: none; background-size: 100% 100%; }
   }
   .asg-tline > .asg-more { opacity: 0; }
@@ -269,9 +268,9 @@
   @media (hover: none) { .asg-tline > .asg-more { opacity: 1; } }
   /* To-be 마디와 커서 묶음(D11, 시안 층 2 To-be 상태): 상관없는 마디는 38%(마우스 · 키보드 포커스면 밝게 - 숨은 줄의 흐린 글 + 태그와 다른 표시),
      보낸 마디는 왼쪽 하늘색 막대(막대 쪽 모서리 직각) + ← 커서 묶음 번호, 추천 마디는 차례 */
-  .asg-node[data-off] { opacity: 0.38; }
-  .asg-node[data-off]:is(:hover, :focus-visible, :focus-within, [data-linked]) { opacity: 1; }
-  .asg-node[data-follow]::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 3px; background: var(--hl); }
+  .asg-para[data-off] { opacity: 0.38; }
+  .asg-para[data-off]:is(:hover, :focus-visible, :focus-within, [data-linked]) { opacity: 1; }
+  .asg-para[data-follow]::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 3px; background: var(--hl); }
   .asg-follow { font: 500 10.5px / 16px var(--font-mono); color: var(--accent); white-space: nowrap; }
   .asg-sug { padding: 0 4px; border: 1px solid var(--accent-line); border-radius: var(--r-1); background: var(--accent-tint); font: 600 10px / 14px var(--font-mono); color: var(--accent); }
 
@@ -310,8 +309,8 @@
 
   /* ---- Send 탭(고르기 판) ---- */
   /* 가리킨 추천 섹션(D20) - 고른 섹션(tree-row[data-picked]의 왼쪽 막대)과 다른 칠: 옅은 바탕 + 가는 테 */
-  .asg-node[data-pointed]:not([data-picked]) { background: var(--accent-tint); box-shadow: inset 0 0 0 1px var(--accent-line); }
-  .asg-node[data-pointed] .asg-sug { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+  .asg-para[data-pointed]:not([data-picked]) { background: var(--accent-tint); box-shadow: inset 0 0 0 1px var(--accent-line); }
+  .asg-para[data-pointed] .asg-sug { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
   .asg-picked { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 4px 8px; border: 1px solid var(--line-2); border-radius: var(--r-1); font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink); box-shadow: inset 3px 0 0 var(--accent); }
   .asg-picked[data-empty] { color: var(--ink-3); box-shadow: inset 3px 0 0 var(--line-2); }
   .asg-field { height: 28px; min-width: 0; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--surface); color: var(--ink); font-size: var(--fs-ui); }
@@ -409,18 +408,18 @@
      머묾(.asg-board[data-advance="dwell"], 약 0.4초): 보낸 묶음 줄 아래 테마색 띠가 머무는 시간(--asg-dwell) 동안 왼쪽부터 차오르고 줄 끝에 ✓(테마색 원 - 보낸 곳 카드의 ✓와 같은 꼴),
      보낸 곳 카드와 저장 선(실선)은 그 순간 떠오른다. 칠은 중립 줄 위 띠 · 원뿐 - 줄 바탕은 바꾸지 않는다.
      막 넘어옴(data-advance="arrive", asg-arrive 180ms = ADVANCE_ARRIVE_MS): 커서 줄 칠이 새 줄로 옮겨 가고 Send 탭 내용은 살짝 위로 밀리며 나타난다 */
-  .asg-group[data-confirmed]::after { content: ""; position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; background: var(--accent); transform-origin: left center; pointer-events: none; animation: asg-confirm-fill var(--asg-dwell, 400ms) linear both; }
+  .asg-para[data-confirmed]::after { content: ""; position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; background: var(--accent); transform-origin: left center; pointer-events: none; animation: asg-confirm-fill var(--asg-dwell, 400ms) linear both; }
   .asg-confirm { display: grid; flex: none; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); color: var(--on-accent); animation: asg-confirm-pop var(--dur-base) var(--ease-pop) both; }
   .asg-tcard[data-confirmed] { animation: asg-confirm-rise var(--dur-slow) var(--ease-enter) both; }
   .asg-tcard[data-confirmed] .asg-tcard-n { animation: asg-confirm-pop var(--dur-base) var(--ease-pop) both; }
   .asg-board[data-advance="dwell"] .asg-links .lnk-to { animation: asg-link-draw var(--dur-slow) var(--ease-enter) both; }
-  .asg-board[data-advance] .asg-group { transition: background-color var(--dur-base) var(--ease-move), box-shadow var(--dur-base) var(--ease-move); }
+  .asg-board[data-advance] .asg-para { transition: background-color var(--dur-base) var(--ease-move), box-shadow var(--dur-base) var(--ease-move); }
   :is(.asg-ins, .asg-col-body)[data-arrive="a"] > * { animation: asg-arrive-a 180ms var(--ease-enter) both; }
   :is(.asg-ins, .asg-col-body)[data-arrive="b"] > * { animation: asg-arrive-b 180ms var(--ease-enter) both; }
   /* 움직임 줄이기 - 띠는 다 찬 채, ✓ · 카드 · 선은 그대로 서고 아무것도 움직이지 않는다(머묾만 짧게 - ADVANCE_DWELL_REDUCED_MS) */
   @media (prefers-reduced-motion: reduce) {
-    .asg-group[data-confirmed]::after, .asg-confirm, .asg-tcard[data-confirmed], .asg-tcard[data-confirmed] .asg-tcard-n, .asg-board[data-advance="dwell"] .asg-links .lnk-to, :is(.asg-ins, .asg-col-body)[data-arrive] > * { animation: none; }
-    .asg-board[data-advance] .asg-group { transition: none; }
+    .asg-para[data-confirmed]::after, .asg-confirm, .asg-tcard[data-confirmed], .asg-tcard[data-confirmed] .asg-tcard-n, .asg-board[data-advance="dwell"] .asg-links .lnk-to, :is(.asg-ins, .asg-col-body)[data-arrive] > * { animation: none; }
+    .asg-board[data-advance] .asg-para { transition: none; }
   }
 
   /* 추천 늦게(D19) - 칸 머리는 바로, 목록 자리에서 점 넷이 움직이다 --asg-reveal(lib/suggest-model.ts SUGGEST_REVEAL_MS) 뒤에 목록이 페이드로.

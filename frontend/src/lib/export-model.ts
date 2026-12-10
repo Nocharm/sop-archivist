@@ -2,14 +2,14 @@
 // 값은 서버가 지어 보낸 것을 그대로 읽는다(남은 일 수 · 흐린 칸 · 주소) - 여기서는 그리는 자리만 정한다.
 // 열 비율 · 띠는 옛 시트 보기 모델(v1-final lib/sheet-view-model.ts)에서 옮겼다.
 
-import type { ChangeSegment, PreviewBand, PreviewRow, UnresolvedGroup, UnresolvedItem } from "@/lib/api-export";
+import type { ChangeSegment, PreviewBand, PreviewRow, UnresolvedItem, UnresolvedParagraph } from "@/lib/api-export";
 import type { ChipTone } from "@/lib/assign-model";
 
 /** 항목이 묶음 줄에 붙이는 칩 - 미배정 · 번호 튐은 칩이 없다(할 일은 조용히, D7) */
 const ITEM_TONE: Readonly<Record<string, ChipTone>> = { partialParagraphs: "partial", changedNoJustification: "noJustification" };
 
 export interface RemainingRow {
-  group: UnresolvedGroup;
+  paragraph: UnresolvedParagraph;
   /** 칩 - Tree 줄과 같은 차례(D8) */
   tones: ChipTone[];
   /** 사유만 비었으면 "Write justification →", 아니면 "Assign →" */
@@ -18,7 +18,7 @@ export interface RemainingRow {
 
 export interface RemainingModel {
   rows: RemainingRow[];
-  /** 서버가 묶음을 잘랐다고 알린 항목(groups_truncated) - 줄 끝에 알린다 */
+  /** 서버가 문단을 잘랐다고 알린 항목(paragraphs_truncated) - 줄 끝에 알린다 */
   moreKeys: string[];
   /** 한 항목이 실은 묶음 수 가운데 가장 많은 것 - 안내 글의 "앞 n개" */
   shown: number;
@@ -30,17 +30,17 @@ export function buildRemainingModel(items: readonly UnresolvedItem[]): Remaining
   const moreKeys: string[] = [];
   let shown = 0;
   for (const item of items) {
-    if (item.notice || item.groups.length === 0) continue;
-    if (item.groups_truncated) moreKeys.push(item.key);
-    shown = Math.max(shown, item.groups.length);
+    if (item.notice || item.paragraphs.length === 0) continue;
+    if (item.paragraphs_truncated) moreKeys.push(item.key);
+    shown = Math.max(shown, item.paragraphs.length);
     const tone = ITEM_TONE[item.key];
-    for (const group of item.groups) {
-      const row = byGroup.get(group.group_id) ?? { group, tones: [], action: "assign" as const };
+    for (const paragraph of item.paragraphs) {
+      const row = byGroup.get(paragraph.paragraph_id) ?? { paragraph, tones: [], action: "assign" as const };
       if (tone !== undefined && !row.tones.includes(tone)) row.tones.push(tone);
-      byGroup.set(group.group_id, row);
+      byGroup.set(paragraph.paragraph_id, row);
     }
   }
-  const rows = [...byGroup.values()].sort((a, b) => a.group.position - b.group.position);
+  const rows = [...byGroup.values()].sort((a, b) => a.paragraph.position - b.paragraph.position);
   for (const row of rows) row.action = row.tones.length === 1 && row.tones[0] === "noJustification" ? "justification" : "assign";
   return { rows, moreKeys, shown };
 }
@@ -62,7 +62,7 @@ export interface UnresolvedGroups {
 
 export function groupUnresolved(items: readonly UnresolvedItem[]): UnresolvedGroups {
   return {
-    open: items.filter((item) => !item.notice && item.count > 0 && item.groups.length === 0),
+    open: items.filter((item) => !item.notice && item.count > 0 && item.paragraphs.length === 0),
     done: items.filter((item) => !item.notice && item.count === 0),
     notices: items.filter((item) => item.notice && item.count > 0),
   };
@@ -86,8 +86,8 @@ export function readCellSegments(row: PreviewRow, column: number): readonly Chan
 
 /** 묶음의 첫 행인가 - 위 테두리를 굵게 긋는다. 화면 정보가 없는 시트(Documents · Info)의 행은 늘 따로 선 행이다 */
 export function isGroupStart(rows: readonly PreviewRow[], index: number): boolean {
-  const groupId = rows[index]?.meta?.group_id;
-  return groupId === undefined || index === 0 || rows[index - 1]?.meta?.group_id !== groupId;
+  const paragraphId = rows[index]?.meta?.paragraph_id;
+  return paragraphId === undefined || index === 0 || rows[index - 1]?.meta?.paragraph_id !== paragraphId;
 }
 
 /** 열 비율을 표 폭의 %로 - 합은 100 */

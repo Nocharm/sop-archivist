@@ -244,24 +244,13 @@ const PATH_RULES: PathRule[] = [
     fix: "call apiFetch (src/lib/api.ts) - a raw fetch skips the identity header and the ApiError shape",
   },
   {
-    name: "To-be structure verdicts",
-    // 경계(edge) · 합칠 곳(demote_into) · 새 섹션 시작(can_promote) · 묶음 시작(can_start_group · starts_group, G2) · 줄 앞 번호 열쇠(front_key, G3)는 서버가 정해 보낸다(G15) - 화면은 메뉴 모델 한 곳에서만 읽는다
-    pattern: /\.(?:edge|can_demote|demote_into|can_promote|promote_reason|can_start_group|start_group_reason|starts_group|front_key)\b/,
+    name: "paragraph edit verdicts",
+    // 문단 조작(새 문단 · 위에 붙이기 · 다음으로 보내기 · 숨기기)을 켤지는 서버가 줄 · 문단마다 보낸 can_*이다(G15, 한 문단 모델 §5) - 화면은 메뉴 모델 한 곳에서만 읽고,
+    // 문단의 줄을 세거나 앞뒤 문단을 보아 켜짐을 정하는 함수(옛 canHideLines · 옛 To-be edge · demote_into)를 다시 두지 않는다
+    pattern: /\.(?:can_attach_up|can_send_down|can_start|can_hide|demote_into|can_promote)\b|\bcan(?:Hide|Attach|Send|Promote)\w*\s*\(|\bcanStart(?:Paragraph|Here)?\s*\(/,
     files: /\.tsx?$/,
-    allowed: { "src/lib/tobe-edit-model.ts": "the one place that turns the server's edge · demote_into · can_promote into menu states" },
-    fix: "read the menu state from lib/tobe-edit-model.ts (readLineMenu · readNodeMenu) - do not decide edges, merges or new sections on the screen",
-  },
-  {
-    name: "line hide verdicts",
-    // Hide line을 켤지는 두 고침 도구 모두 서버 can_hide(line_hide.can_hide_lines 하나 - 손질 · 구조 고침 lang 검사와 같은 함수)다(G15, 사용자 결정 2026-12-10
-    // "두 고침 도구는 같아야 한다") - 화면은 두 메뉴 모델에서만 읽고, 묶음 · 섹션의 줄을 세어 숨기기를 정하는 함수(옛 canHideLines)를 다시 두지 않는다
-    pattern: /\.can_hide\b|\bcanHide(?:Line|Lines)?\s*\(/,
-    files: /\.tsx?$/,
-    allowed: {
-      "src/lib/asis-edit-model.ts": "As-is readVisibilityItem - turns the server's can_hide into the Hide line state",
-      "src/lib/tobe-edit-model.ts": "To-be readVisibilityItem - turns the server's can_hide into the Hide line state",
-    },
-    fix: "read the Hide line state from readVisibilityItem (lib/asis-edit-model.ts · lib/tobe-edit-model.ts) - the server's line_hide.can_hide_lines decides it for both tools, do not count lines on the screen",
+    allowed: { "src/lib/paragraph-model.ts": "menuItemsFor - turns the server's can_attach_up · can_send_down · can_start into the menu states for both columns" },
+    fix: "read the menu state from lib/paragraph-model.ts menuItemsFor - the server decides can_attach_up · can_send_down · can_start, do not count lines or look at neighbours on the screen",
   },
 ];
 
@@ -289,14 +278,28 @@ describe("one path per concern", () => {
       dangerouslySetInnerHTML: "<div dangerouslySetInnerHTML={{ __html: x }} />",
       "native title tooltip": '<span title="Delete">',
       "raw fetch to the API": "const res = await fetch(`/api/bundles/${id}`);",
-      "To-be structure verdicts": 'const canMerge = node.can_demote && line.edge === "first";',
-      "line hide verdicts": "const off = !canHideLines(group, ids, lang) || !line.can_hide;",
+      "paragraph edit verdicts": "const off = !canAttachUp(paragraph, lines) || !line.can_send_down;",
     };
     for (const rule of PATH_RULES) expect(rule.pattern.test(sample[rule.name]), rule.name).toBe(true);
     expect(PATH_RULES[6].pattern.test('<Tooltip title="Delete">')).toBe(false);
     const rawFetch = PATH_RULES[7].pattern;
     expect(rawFetch.test("window.fetch(url)")).toBe(true);
     expect(rawFetch.test("await docViews.fetch({ docs: [docId] })")).toBe(false);
+  });
+});
+
+// One paragraph tree and one menu for both Assign columns (v3 step 5, user decision 2026-12-10 "the two edit tools must be the same").
+// A per-side tree or edit-tools file is how the two columns drifted apart before - it must not come back.
+const PER_SIDE_ASSIGN_FILE = /^(?:asis-tree|tobe-tree|[\w-]+-edit-tools)\.tsx?$/;
+
+describe("Assign columns", () => {
+  it("share one paragraph tree and one menu", () => {
+    const names = readdirSync(join(SRC, "components", "assign")).filter((name) => PER_SIDE_ASSIGN_FILE.test(name));
+    expect(names, "Fix: draw both columns with components/assign/paragraph-tree.tsx and put line · paragraph items in paragraph-menu.tsx").toEqual([]);
+  });
+
+  it("catches the old file names", () => {
+    expect(["asis-tree.tsx", "tobe-tree.tsx", "asis-edit-tools.tsx", "paragraph-tree.tsx"].map((name) => PER_SIDE_ASSIGN_FILE.test(name))).toEqual([true, true, true, false]);
   });
 });
 

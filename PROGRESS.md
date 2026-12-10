@@ -3,6 +3,12 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.0.69(2026-12-06 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-10 — Assign 두 기둥 한 문단 나무 · 한 메뉴(v3 스텝 5)
+
+- 한 일: As-is · To-be 기둥이 같은 부품 `paragraph-tree.tsx`(장식만 `AsisDecor` · `TobeDecor`)와 같은 메뉴 항목 `paragraph-menu.tsx`를 쓴다 — 자료는 `GET /paragraphs?side=`, 조작은 쓰기 줄의 `paragraph_edit`(`applied: false`면 "n mappings will be removed" 확인 창 하나 뒤 `confirm: true`), Ctrl+Z는 마지막 쓰기가 조작이면 `/paragraph-edits/undo`, ⚠ 번호 튐은 툴팁 표지만, 숨은 줄 보기는 화면 안에서만. 옛 나무 · 손질 도구 · 창 · `asis-notice`(띠의 번호 튐 알림 포함) · `api-asis-edit` · `api-tobe-edit` · 손질 모델 · `use-tobe-places`와 그 시험, 죽은 `rule.*` · i18n 열쇠를 걷었다.
+- 검사: `source-rules` "paragraph edit verdicts"(`.can_*`는 `paragraph-model` 밖에서 읽지 않음) · "Assign columns"(`asis-tree` · `tobe-tree` · `*-edit-tools` 파일 금지). Export · 묶음 카드 · 바닥 시트의 API 이름도 backend(스텝 3)에 맞춤(`paragraphs` · `paragraph_id` · `around_paragraph` · `progress.paragraphs`). 시험: vitest 1258 · lint · tsc · build 경고 0. 스모크는 돌리지 못했다(서버 금지).
+- 남긴 것(스텝 6): 설명서 Documents 절의 문단 Excel · Re-read 글, `documents.mjs` · `icons.mjs` · `pw-manual-shots.mjs`의 옛 `/asis` 묶음 읽기, feature-map Assign 줄 다시 쓰기.
+
 ## 2026-12-10 — 문단 조작 넷 · 줄 손질 · 되돌리기(v3 스텝 4)
 
 - `paragraph_edit.py` + `POST …/paragraph-edits`(· `/undo`): 두 쪽 같은 문단 조작 넷과 줄 손질(나누기 · 붙이기 · 표 읽기 — 옛 `asis_edit` 범위 규칙). 메뉴 `can_*`와 쓰기 거절이 같은 `EditLayout.read_refusal`. K1 쓰기, 기록에 원문 글 없음. 되돌리기는 문서마다 내 마지막 조작 하나를 제 id로(글은 블록 범위 · 다시 파싱에서).
@@ -171,19 +177,3 @@
 
 - 넘김 묶음 A~N(38브랜치)을 1차 범위로 다시 짬: D · E · F는 2차, 차례 1-c → 1-a → 1-b. 사진 피드백마다 장치를 붙이지 않고 원칙 넷(한 번만 · 문단 단위로 읽기 · 잘못 읽힌 것만 고침 · 언어는 숨김/보임만)으로 거름 — 사용자 결정. 정한 것과 부딪힌 B3 뺌 · B5 · G4 · N2 미룸 · C2는 "숨기기/보이기"로(사용자 답).
 - 새 스텝 T1(As-is 머리 줄 한 번) · LG(언어 꼬리표 걷기) · T2(To-be 제목 한 번). IMG_1991 몫과 소제목 아래로 묶기는 미룸. 계획 `docs/superpowers/plans/2026-12-09-scope1-tobe-paragraphs.md`.
-
-## 2026-12-08 — 숨은 줄 단추 하나 · 같은 묶음 줄 한 번에 옮기기(v2.3.1)
-
-- 사용자 요청 여섯: 두 Tree의 숨은 줄을 띠의 단추 하나로(Undo 왼쪽, 이름 붙임), H는 그 단추가 차오른 뒤 켜짐(600ms, 떼면 원래대로), 숨은 줄 나타남 · 사라짐 움직임(사라짐은 판 `data-hidden-leaving` 160ms 뒤에 빼기, 움직임 줄이기면 바로), 줄을 고른 동안 같은 묶음의 다른 줄은 한 번 누르기로(다른 묶음은 두 번 그대로 — 사용자 답).
-- To-be 머리 표시 툴팁이 키 글자로 보이던 까닭은 v2.3.0에서 `assign.tobe.peekHint` 문구를 빠뜨린 것. 표시는 단추 하나로 합치며 없앴고, 코드의 `t("…")` 글자 키가 en · ko 모두에 있는지 보는 시험을 `i18n-messages.test.ts`에 더했다(같은 종류 재발 방지).
-- 스모크 H 단계는 단추 하나에 맞춰 다시 썼다(옛 `assign-tobe-peek` · `assign-asis-hidden` 대신 `assign-hidden` — 단추 켜고 끄기 · Undo 왼쪽 · 차오르는 동안 숨김 · 다 차면 두 Tree · 떼면 끔). 줄 단계에 같은 묶음 한 번 옮기기 확인을 더했다(기대값을 낮추거나 뺀 단계 없음).
-
-## 2026-12-08 — 찾을 곳 유지 · Shift+/ · H 잠깐 보기(v2.3.0)
-
-- 사용자 요청: F가 찾을 곳을 Both로 되돌리지 않게, 찾는 중(칸에 커서 · 찾는 글 있음)의 Shift+/ 는 찾을 곳 돌리기(아니면 도움말 그대로), H 1초 누르고 있기는 두 Tree 숨은 줄 잠깐 보기(As-is도 — 사용자 답). As-is는 숨은 줄을 실은 As-is만 받아 끼우고 떼면 받기 전 것으로 바로 돌린다(그 사이 손질 · 다시 읽기가 있었으면 다시 읽음), To-be는 펼친 섹션 글을 `all_langs`로 한 번 더 받아 보통 글에 없는 줄을 EN/KO 꼬리표로 흐리게 — 서버 · API 계약은 그대로.
-- 조사(사용자 질문): To-be 줄 언어는 줄 글이 아니라 세트(반쪽) 언어라, 한/영이 섞인 줄이 영어 낱말 때문에 빠지지는 않는다(detect_language는 한글 한 글자면 ko). 대신 세트 경계가 틀리면 줄이 통째로 숨는다.
-- 남은 일: To-be 줄 언어 고침 — 세트 경계가 틀리면 줄이 통째로 숨고 되살리는 길이 없다(As-is의 Language 고침에 해당하는 To-be op 없음, N15와 무관). :4444 실사례에서 잘못 숨은 줄을 확인한 뒤 따로 설계.
-
-## 2026-12-07 — 골라진 묶음 위에서도 반짝임(v2.2.3)
-
-- 커서 묶음 줄은 이미 accent-tint라 22% 칠의 반짝임이 묻혔다. 묶음 줄만 30% 칠 + accent 테(outline, 기존 inset 그림자를 건드리지 않음)로 따로 두고, 줄은 그대로.

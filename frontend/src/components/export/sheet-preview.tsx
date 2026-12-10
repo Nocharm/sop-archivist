@@ -14,7 +14,7 @@ const INDENT_STEP_PX = 12; // 들여쓰기 한 단계(문단 시트의 Text 칸)
 interface SheetPreviewProps {
   sheet: PreviewSheet;
   testId: string;
-  /** 진하게 칠할 행의 As-is 묶음(meta.group_id) - 배정 화면의 고른 묶음 */
+  /** 진하게 칠할 행의 As-is 묶음(meta.paragraph_id) - 배정 화면의 고른 묶음 */
   currentGroups?: ReadonlySet<number>;
   /** 호버로 짚힌 묶음(배정 화면) - 주면 행이 짚기 자리(data-hv)가 되고, 든 묶음의 행을 칠한다 */
   linkedGroups?: ReadonlySet<number>;
@@ -64,9 +64,9 @@ export function SheetPreview({ sheet, testId, currentGroups, linkedGroups }: She
                 <tr
                   key={index}
                   data-group-start={isGroupStart(sheet.rows, index) ? "" : undefined}
-                  data-cur={row.meta !== null && currentGroups?.has(row.meta.group_id) ? "" : undefined}
-                  data-linked={row.meta !== null && linkedGroups?.has(row.meta.group_id) ? "" : undefined}
-                  data-hv={row.meta !== null && linkedGroups !== undefined ? `g:${row.meta.group_id}` : undefined}
+                  data-cur={row.meta !== null && currentGroups?.has(row.meta.paragraph_id) ? "" : undefined}
+                  data-linked={row.meta !== null && linkedGroups?.has(row.meta.paragraph_id) ? "" : undefined}
+                  data-hv={row.meta !== null && linkedGroups !== undefined ? `g:${row.meta.paragraph_id}` : undefined}
                   data-testid={`${testId}-row-${index}`}
                 >
                   {row.cells.map((text, column) => {

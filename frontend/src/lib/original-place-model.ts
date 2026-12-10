@@ -357,6 +357,17 @@ export function listLinePlaces(document: { groups: readonly { lines: readonly Pl
   return places;
 }
 
+/**
+ * 문단 모델 문서(두 쪽 같은 꼴 - api-paragraphs SideDocument)의 원본 자리와 서버 번호 - 자리 id는 줄 id(표는 getTablePlaceId)다. 두 Preview 판이 같은 것을 쓴다.
+ * 숨은 줄은 뒤에 둔다(listLinePlaces의 차례 규칙 - 같은 문단을 나눈 보이는 줄이 먼저 그 문단을 잡는다). 번호는 서버가 읽은 줄 값 그대로(화면이 세지 않는다)
+ */
+export function readSidePaper(document: { lines: readonly (PlacedLine & { hidden: boolean; number: string | null })[]; tables?: readonly PlacedTable[] }): { places: OriginalPlace[]; numbers: Map<number, string | null> } {
+  const shown = document.lines.filter((line) => !line.hidden);
+  const hidden = document.lines.filter((line) => line.hidden);
+  const places = listLinePlaces({ groups: [{ lines: shown }], hidden_numbers: hidden, tables: document.tables });
+  return { places, numbers: new Map([...shown, ...hidden].map((line) => [line.id, line.number])) };
+}
+
 /** 경로 하나만 가진 자리 가운데 그 경로의 것(그림 줄 · 표 · To-be 줄 자리) - 짚기(lib/preview-jump-model)가 굴려 갈 자리. 없으면 undefined(그린 원본에 심지 않았다) */
 export function findPlaceId(places: readonly OriginalPlace[], path: string): number | undefined {
   return places.find((place) => place.paths.length === 1 && place.paths[0] === path)?.id;

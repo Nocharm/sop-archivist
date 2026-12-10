@@ -69,10 +69,10 @@ describe("useHoverSource", () => {
     await wait(10);
     expect(readSeen()).toEqual({ pane: "asis", kind: "g", ids: [10] });
 
-    // 보낸 곳 칩 위 - 칩의 섹션을 짚고, 품은 묶음 줄도 함께 읽는다(선 띠의 회색 점선이 그 묶음 것으로 남는다)
+    // 보낸 곳 칩 위 - 칩의 To-be 문단을 짚고, 품은 As-is 문단 줄도 함께 읽는다(선 띠의 회색 점선이 그 문단 것으로 남는다)
     await over(board.querySelector("#chip")!);
     await wait(HOVER_DWELL_MS);
-    expect(readSeen()).toEqual({ pane: "asis", kind: "n", ids: [2, 6], group: 10 });
+    expect(readSeen()).toEqual({ pane: "asis", kind: "n", ids: [2, 6], paragraph: 10 });
 
     await over(board.querySelector("#blank")!);
     await wait(HOVER_DWELL_MS);

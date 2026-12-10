@@ -15,9 +15,9 @@ const PREVIEW: ExportPreview = {
   file_name: "BND-0004_Restructuring_20261204-0930.xlsx",
   remaining: 3,
   unresolved: [
-    { key: "unassignedGroups", count: 1, href: "/bundles/4/assign?group=9", notice: false, groups_truncated: false, groups: [{ group_id: 9, position: 0, key: "7.5", doc_no: "SOP-QA-0101", title: "Record the result." }] },
-    { key: "changedNoJustification", count: 1, href: "/bundles/4/assign?group=11", notice: false, groups_truncated: false, groups: [{ group_id: 11, position: 1, key: "7.6", doc_no: "SOP-QA-0101", title: "Wipe the chamber." }] },
-    { key: "failedDocuments", count: 1, href: "/bundles/4", notice: false, groups_truncated: false, groups: [] },
+    { key: "unassignedGroups", count: 1, href: "/bundles/4/assign?paragraph=9", notice: false, paragraphs_truncated: false, paragraphs: [{ paragraph_id: 9, position: 0, label: "7.5", doc_no: "SOP-QA-0101", title: "Record the result." }] },
+    { key: "changedNoJustification", count: 1, href: "/bundles/4/assign?paragraph=11", notice: false, paragraphs_truncated: false, paragraphs: [{ paragraph_id: 11, position: 1, label: "7.6", doc_no: "SOP-QA-0101", title: "Wipe the chamber." }] },
+    { key: "failedDocuments", count: 1, href: "/bundles/4", notice: false, paragraphs_truncated: false, paragraphs: [] },
   ],
   sheets: [
     {
@@ -26,7 +26,7 @@ const PREVIEW: ExportPreview = {
       rows: [
         {
           cells: ["SOP-QA-0101", "Record itthe result."],
-          meta: { group_id: 9, mapping_id: null, shared_cols: [] },
+          meta: { paragraph_id: 9, mapping_id: null, shared_cols: [] },
           segments: { "1": [{ kind: "same", text: "Record " }, { kind: "del", text: "it" }, { kind: "add", text: "the result" }, { kind: "same", text: "." }] },
         },
       ],

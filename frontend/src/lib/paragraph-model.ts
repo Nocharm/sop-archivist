@@ -1,0 +1,260 @@
+// 두 기둥(As-is · To-be)이 함께 쓰는 문단 나무의 순수 모델 - 받은 문단 · 줄을 문단마다 모으고(깊이는 서버 level), 펼칠 줄 · 고를 줄 · 라벨 · 찾기 글을 짓고,
+// 문단 메뉴 한 벌(여기서 새 문단 · 위 문단에 붙이기 · 다음 문단으로 보내기 · 숨기기/보이기 · 나누기 · 붙이기 · 표 읽기)의 항목과 보낼 조작을 정한다.
+// 조작이 되는지는 서버가 보낸 can_* 값만 읽는다(G15 - 화면은 줄을 세어 판정하지 않는다). 두 쪽이 같은 함수를 쓴다(한 문단 모델 §6).
+
+import type { LineTable, Paragraph, ParagraphEditInput, ParagraphEditOp, ParagraphEditResult, ParagraphLine, Side, SideDocument } from "./api-paragraphs";
+import { buildSearchHaystack, normalizeSearchText, type SearchItem } from "./tree-search";
+
+// --- 문단 색인 ---
+
+/** 문단 하나와 그 둘레 - 두 기둥이 같은 꼴로 쓴다 */
+export interface ParagraphInfo {
+  paragraph: Paragraph;
+  document: SideDocument;
+  /** 이 문단의 줄 전부(문서 차례, 숨은 줄 · 대표 줄 포함) */
+  lines: readonly ParagraphLine[];
+  /** 대표 줄(서버 head_line_id) - 없으면 undefined */
+  head: ParagraphLine | undefined;
+  /** 문서 안 깊이(0부터) - 앞 문단 가운데 level이 더 낮은 가장 가까운 것 아래 */
+  depth: number;
+  /** 바로 위 문단(같은 문서, level이 더 낮은 가장 가까운 앞 문단) */
+  parentId: number | null;
+  /** 아래 문단이 있다 - Tree 줄의 쉐브론 */
+  hasChildren: boolean;
+  /** 찾기 글(라벨 · 제목 · 보이는 줄 글) */
+  haystack: string;
+  /** Similar를 줄 단위로 볼 조각 - 라벨 · 제목 하나, 보이는 줄마다 하나 */
+  pieces: readonly string[];
+  /** 줄 찾기의 재료 - 보이는 글 줄(대표 줄 포함) */
+  searchLines: readonly SearchLineItem[];
+}
+
+export interface SearchLineItem extends SearchItem {
+  text: string;
+}
+
+export type ParagraphIndex = ReadonlyMap<number, ParagraphInfo>;
+
+/** 문서 → 문단마다의 줄. 서버가 문단 차례 · 줄 차례로 보낸다 */
+function groupLines(document: SideDocument): Map<number, ParagraphLine[]> {
+  const byParagraph = new Map<number, ParagraphLine[]>(document.paragraphs.map((paragraph) => [paragraph.id, []]));
+  for (const line of document.lines) byParagraph.get(line.paragraph_id)?.push(line);
+  return byParagraph;
+}
+
+/** 받은 문서들 → 문단 색인(문서 · 문단 차례). 깊이는 level로만 - 번호 글을 다시 읽지 않는다 */
+export function buildParagraphIndex(documents: readonly SideDocument[]): Map<number, ParagraphInfo> {
+  const index = new Map<number, ParagraphInfo>();
+  for (const document of documents) {
+    const lines = groupLines(document);
+    const stack: ParagraphInfo[] = [];
+    for (const paragraph of document.paragraphs) {
+      while (stack.length > 0 && stack[stack.length - 1].paragraph.level >= paragraph.level) stack.pop();
+      const parent = stack.at(-1);
+      if (parent !== undefined) parent.hasChildren = true;
+      const own = lines.get(paragraph.id) ?? [];
+      const shown = own.filter((line) => !line.hidden && line.text !== "");
+      const searchLines = shown.map((line) => ({ id: line.id, haystack: normalizeSearchText(line.text), text: line.text }));
+      const info: ParagraphInfo = {
+        paragraph,
+        document,
+        lines: own,
+        head: own.find((line) => line.id === paragraph.head_line_id),
+        depth: stack.length,
+        parentId: parent?.paragraph.id ?? null,
+        hasChildren: false,
+        haystack: buildSearchHaystack([paragraph.label, paragraph.title, ...shown.map((line) => line.text)]),
+        pieces: [buildSearchHaystack([paragraph.label, paragraph.title]), ...searchLines.map((line) => line.haystack)],
+        searchLines,
+      };
+      index.set(paragraph.id, info);
+      stack.push(info);
+    }
+  }
+  return index;
+}
+
+/** 문서 · 문단 차례로 편 문단들 - 이동(J/K) · 범위 고르기 · 다음 미배정이 이 차례를 쓴다 */
+export function listParagraphInfos(documents: readonly SideDocument[], index: ParagraphIndex): ParagraphInfo[] {
+  return documents.flatMap((document) => document.paragraphs.flatMap((paragraph) => index.get(paragraph.id) ?? []));
+}
+
+// --- 줄 ---
+
+/** 내용 줄인가 - 글이 있는 제목 · 문장 · 칸 줄(그림 · 캡션 · 표 자리 줄은 흐리게 그 자리에 보이고 고르지 않는다). 보이기만 정하는 값이다 */
+export function isContentLine(line: Pick<ParagraphLine, "kind" | "text">): boolean {
+  return line.text.trim() !== "" && (line.kind === "heading" || line.kind === "sentence" || line.kind === "cell");
+}
+
+/** 펼친 문단에 그릴 줄 - 대표 줄은 문단 행이 보이므로 빼고(원칙 1 "한 번만"), 숨은 줄은 숨은 줄 보기일 때만 */
+export function listBodyLines(info: Pick<ParagraphInfo, "lines" | "paragraph">, showHidden: boolean): ParagraphLine[] {
+  return info.lines.filter((line) => line.id !== info.paragraph.head_line_id && (showHidden || !line.hidden));
+}
+
+/** 그 문단에 펼칠 줄이 있는가 - 없으면 펼침 점 대신 그림자로 띄운다(data-leaf) */
+export function hasLinesBelow(info: Pick<ParagraphInfo, "lines" | "paragraph">, showHidden = false): boolean {
+  return listBodyLines(info, showHidden).length > 0;
+}
+
+/** 그 문단에서 따로 고를 수 있는 줄의 차례 - 펼친 줄 가운데 숨지 않은 내용 줄 */
+export function listPickableLines(info: Pick<ParagraphInfo, "lines" | "paragraph">): number[] {
+  return listBodyLines(info, false).filter(isContentLine).map((line) => line.id);
+}
+
+/** 그 줄이 표의 첫 줄인가(표 읽기의 손잡이) - 표 차례만 보는 보이기 계산이다 */
+export function findTableHeads(lines: readonly Pick<ParagraphLine, "id" | "table_index">[]): Map<number, number> {
+  const heads = new Map<number, number>();
+  const seen = new Set<number>();
+  for (const line of lines) {
+    if (line.table_index === null || seen.has(line.table_index)) continue;
+    seen.add(line.table_index);
+    heads.set(line.id, line.table_index);
+  }
+  return heads;
+}
+
+/** 표 읽기 항목을 둘 표 - 그 줄이 표의 첫 줄이고 서버가 표 읽기 값을 보냈으며 WI 틀 표가 아니다 */
+export function readLineTable(document: Pick<SideDocument, "lines" | "tables">, lineId: number): LineTable | null {
+  const tableIndex = findTableHeads(document.lines).get(lineId);
+  if (tableIndex === undefined) return null;
+  const table = document.tables?.find((item) => item.index === tableIndex);
+  return table === undefined || table.is_frame ? null : table;
+}
+
+/** 표를 다르게 읽을 수 있는 방식 - 띠 표는 제목 줄 ↔ 칸 줄, 그 밖의 표는 칸 줄 ↔ 행 줄(서버가 같은 규칙으로 다시 본다) */
+export function listReadChoices(table: Pick<LineTable, "read_as" | "read_as_auto">): LineTable["read_as"][] {
+  const all: LineTable["read_as"][] = table.read_as_auto === "heading" ? ["heading", "paragraphs"] : ["paragraphs", "rows"];
+  return all.filter((mode) => mode !== table.read_as);
+}
+
+/** 서버가 준 자리들(문장마다 나누기)에서 자른 조각 글 - 미리보기만 한다 */
+export function listSplitPieces(text: string, cuts: readonly number[]): string[] {
+  const edges = [0, ...cuts, text.length];
+  return edges.slice(1).map((end, index) => text.slice(edges[index], end).trim());
+}
+
+/** 나눌 자리가 쓸 만한가 - 양쪽에 글자가 남아야 한다(보내기 전에 빈 조각만 가린다 - 서버가 다시 본다) */
+export function canSplitAt(text: string, at: number): boolean {
+  return at > 0 && at < text.length && text.slice(0, at).trim() !== "" && text.slice(at).trim() !== "";
+}
+
+// --- 라벨 ---
+
+const CHAINED_KINDS: ReadonlySet<string> = new Set(["step", "letter", "front_number"]);
+
+/** 문단의 화면 라벨 - 단계 · 글자 · 줄 앞 번호는 윗 문단과 이어 `Chapter 2 › 2.1 › B`, 그 밖에는 제 라벨(번호 없는 문단은 제목). 서버 라벨을 잇기만 한다 */
+export function formatParagraphLabel(paragraphId: number, index: ParagraphIndex): string {
+  const info = index.get(paragraphId);
+  if (info === undefined) return `#${paragraphId}`;
+  const own = info.paragraph.label || info.paragraph.title;
+  if (!CHAINED_KINDS.has(info.paragraph.label_kind) || info.parentId === null) return own;
+  return `${formatParagraphLabel(info.parentId, index)} › ${own}`;
+}
+
+/** 문서 번호까지 붙인 라벨 - `WI-QA-0201 › Chapter 2 › 2.1`(Send 탭의 대상 목록) */
+export function formatParagraphLabelWithDoc(paragraphId: number, index: ParagraphIndex): string {
+  const info = index.get(paragraphId);
+  if (info === undefined) return `#${paragraphId}`;
+  const head = info.document.doc_no || info.document.title;
+  return head ? `${head} › ${formatParagraphLabel(paragraphId, index)}` : formatParagraphLabel(paragraphId, index);
+}
+
+/** 문단 행의 번호 칸 - 번호 없는 문단은 빈 칸(제목만) */
+export function readRowNumber(paragraph: Pick<Paragraph, "label">): string {
+  return paragraph.label;
+}
+
+// --- 문단 메뉴 ---
+
+/** 메뉴를 연 대상 - 문단 행(L = 대표 줄)이거나 펼친 줄 하나(고른 줄 위에서 열었으면 lines는 고른 줄 전부, 문서 차례) */
+export type MenuSubject =
+  | { kind: "paragraph"; info: ParagraphInfo }
+  | { kind: "line"; info: ParagraphInfo; line: ParagraphLine; lines: readonly ParagraphLine[] };
+
+export type MenuItemId = ParagraphEditOp;
+
+export interface ParagraphMenuItem {
+  id: MenuItemId;
+  /** i18n 열쇠 */
+  labelKey: string;
+  enabled: boolean;
+  /** 위 칸(문단 조작) · 아래 칸(줄 손질) - 사이에 가름줄 */
+  section: "paragraph" | "line";
+}
+
+/** 메뉴를 연 대상의 줄 - 문단 행은 대표 줄(없으면 첫 줄) 하나 */
+function readSubjectLines(subject: MenuSubject): readonly ParagraphLine[] {
+  if (subject.kind === "line") return subject.lines.length > 0 ? subject.lines : [subject.line];
+  const head = subject.info.head ?? subject.info.lines[0];
+  return head === undefined ? [] : [head];
+}
+
+/**
+ * 메뉴 항목(두 쪽 같다) - 켜짐은 서버 can_* 값만 읽는다. 문단 행은 L = 대표 줄이라 여기서 새 문단은 꺼진다(이미 대표).
+ * 여러 줄: 위에 붙이기는 범위 끝 줄, 다음으로 보내기 · 여기서 새 문단은 범위 첫 줄의 값을 읽는다(서버가 같은 줄로 다시 본다).
+ * 숨기기 · 보이기는 늘 켜진다(다 숨으면 문단이 숨는다 - §6.1). 나누기 · 붙이기는 줄 하나일 때, 표 읽기는 표 첫 줄에서 서버가 표 값을 보냈을 때만(틀 표 제외)
+ */
+export function menuItemsFor(subject: MenuSubject): ParagraphMenuItem[] {
+  const lines = readSubjectLines(subject);
+  const first = lines[0];
+  const last = lines[lines.length - 1];
+  const isRow = subject.kind === "paragraph";
+  const paragraph = subject.info.paragraph;
+  const isHidden = isRow ? paragraph.hidden : lines.every((line) => line.hidden);
+  const unit = isRow ? "Paragraph" : "Line";
+  const items: ParagraphMenuItem[] = [
+    { id: "new_paragraph", labelKey: "assign.para.newHere", enabled: !isRow && first?.can_start === true, section: "paragraph" },
+    { id: "attach_up", labelKey: "assign.para.attachUp", enabled: isRow ? paragraph.can_attach_up : last?.can_attach_up === true, section: "paragraph" },
+    { id: "send_down", labelKey: "assign.para.sendDown", enabled: isRow ? paragraph.can_send_down : first?.can_send_down === true, section: "paragraph" },
+    isHidden
+      ? { id: "show", labelKey: `assign.para.show${unit}`, enabled: true, section: "paragraph" }
+      : { id: "hide", labelKey: `assign.para.hide${unit}`, enabled: true, section: "paragraph" },
+  ];
+  const single = lines.length === 1 ? first : undefined;
+  items.push(
+    { id: "split_line", labelKey: "assign.para.split", enabled: single !== undefined && single.text.trim() !== "", section: "line" },
+    { id: "join_next", labelKey: "assign.para.join", enabled: single !== undefined, section: "line" },
+  );
+  if (single !== undefined && readLineTable(subject.info.document, single.id) !== null) items.push({ id: "read_table", labelKey: "assign.para.readTable", enabled: true, section: "line" });
+  return items;
+}
+
+/** 조작이 닿을 줄 - 문단 행의 숨기기 · 보이기는 문단의 줄 전부, 그 밖의 문단 행 조작은 대표 줄, 줄은 메뉴를 연 줄(고른 줄 위면 고른 줄 전부) */
+export function buildEditInput(op: ParagraphEditOp, subject: MenuSubject, payload?: ParagraphEditInput["payload"]): ParagraphEditInput {
+  const isWhole = subject.kind === "paragraph" && (op === "hide" || op === "show");
+  const lines = isWhole ? subject.info.lines : readSubjectLines(subject);
+  return { op, document_id: subject.info.document.id, line_ids: lines.map((line) => line.id), ...(payload === undefined ? {} : { payload }) };
+}
+
+/** 메뉴를 연 줄의 대상 줄들 - 고른 줄 위에서 열었으면(같은 문단) 고른 줄 전부(문서 차례), 아니면 그 줄 하나 */
+export function readMenuLines(info: ParagraphInfo, line: ParagraphLine, pickedLineIds: readonly number[]): ParagraphLine[] {
+  if (!pickedLineIds.includes(line.id)) return [line];
+  const picked = new Set(pickedLineIds);
+  return info.lines.filter((candidate) => picked.has(candidate.id));
+}
+
+/** 확인할 매핑 수 - 서버가 쓰지 않고(applied: false) 지울 매핑 수를 보냈을 때만, 아니면 null */
+export function readConfirmCount(result: Pick<ParagraphEditResult, "applied" | "mappings_removed">): number | null {
+  return !result.applied && result.mappings_removed > 0 ? result.mappings_removed : null;
+}
+
+// --- 되돌리기 차례 ---
+
+/** 이 화면에서 받아들여진 쓰기 하나 - 매핑 저장이거나 어느 문서의 문단 조작 */
+export type UndoEntry = { kind: "mapping" } | { kind: "paragraph"; documentId: number; side: Side };
+
+/** 기억해 두는 쓰기 수 - 넘으면 오래된 것부터 잊는다(잊은 뒤의 Ctrl+Z는 매핑 되돌리기로 간다) */
+export const MAX_UNDO_ENTRIES = 200;
+
+export function pushUndo(stack: readonly UndoEntry[], entry: UndoEntry): UndoEntry[] {
+  return [...stack, entry].slice(-MAX_UNDO_ENTRIES);
+}
+
+/** Ctrl+Z가 되돌릴 것 - 마지막 쓰기가 문단 조작이면 그 문서의 마지막 조작, 아니면 매핑 저장. 기억이 비었으면 매핑(서버가 내 마지막 저장을 안다) */
+export function peekUndo(stack: readonly UndoEntry[]): UndoEntry {
+  return stack[stack.length - 1] ?? { kind: "mapping" };
+}
+
+export function popUndo(stack: readonly UndoEntry[]): UndoEntry[] {
+  return stack.slice(0, -1);
+}

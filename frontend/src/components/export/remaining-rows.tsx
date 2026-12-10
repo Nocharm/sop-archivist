@@ -1,5 +1,5 @@
 // Export 남은 일의 묶음 줄 - Assign의 As-is Tree와 같은 줄 부품(ui/tree-row.tsx: 번호 · 글 · 칩 하나 + n)에 오른쪽 "Assign →" / "Write justification →"를 얹는다(D29, 시안 층 5).
-// 줄 · 칩 · 어느 묶음인가는 서버가 계산해 보낸 값(남은 일 항목의 groups)이고 여기서 다시 세지 않는다. 두 칸으로 나누는 기준은 lib/export-model.ts splitInHalf.
+// 줄 · 칩 · 어느 묶음인가는 서버가 계산해 보낸 값(남은 일 항목의 paragraphs)이고 여기서 다시 세지 않는다. 두 칸으로 나누는 기준은 lib/export-model.ts splitInHalf.
 
 import { StatusChips } from "@/components/assign/status-chip";
 import { TreeDot, TreeRow } from "@/components/ui/tree-row";
@@ -9,7 +9,7 @@ import { buildRemainingModel, splitInHalf, type RemainingRow } from "@/lib/expor
 import { useI18n } from "@/lib/i18n";
 import { navigate } from "@/lib/nav-buffer";
 
-const buildAssignHref = (bundleId: number, groupId: number) => `/bundles/${bundleId}/assign?group=${groupId}`;
+const buildAssignHref = (bundleId: number, paragraphId: number) => `/bundles/${bundleId}/assign?paragraph=${paragraphId}`;
 
 export function RemainingRows({ bundleId, items, remaining }: { bundleId: number; items: readonly UnresolvedItem[]; remaining: number }) {
   const { t } = useI18n();
@@ -31,7 +31,7 @@ export function RemainingRows({ bundleId, items, remaining }: { bundleId: number
         </span>
         <span className="flex-1" />
         {first !== undefined && (
-          <button type="button" className="btn h-[26px] px-3 text-xs" data-testid="export-remaining-go-assign" onClick={() => navigate(buildAssignHref(bundleId, first.group.group_id))}>
+          <button type="button" className="btn h-[26px] px-3 text-xs" data-testid="export-remaining-go-assign" onClick={() => navigate(buildAssignHref(bundleId, first.paragraph.paragraph_id))}>
             {t("export.remaining.goAssign")}
           </button>
         )}
@@ -55,30 +55,30 @@ function RemainingColumn({ bundleId, rows }: { bundleId: number; rows: readonly 
   const { t } = useI18n();
   return (
     <div className="exp-remain-col">
-      {rows.map(({ group, tones, action }) => {
+      {rows.map(({ paragraph, tones, action }) => {
         const chips: Chip[] = sortChips(tones.map((tone) => ({ tone, label: "", more: 0, inherited: null, isPending: false })));
-        const go = () => navigate(buildAssignHref(bundleId, group.group_id));
+        const go = () => navigate(buildAssignHref(bundleId, paragraph.paragraph_id));
         return (
           <TreeRow
-            key={group.group_id}
+            key={paragraph.paragraph_id}
             depth={0}
             toggle={<TreeDot />}
-            number={group.key}
+            number={paragraph.label}
             text={
               <>
-                {group.title}
-                {group.doc_no !== "" && <span className="exp-remain-doc"> {group.doc_no}</span>}
+                {paragraph.title}
+                {paragraph.doc_no !== "" && <span className="exp-remain-doc"> {paragraph.doc_no}</span>}
               </>
             }
             right={
               <>
-                <StatusChips chips={chips} testId={`export-remaining-row-${group.group_id}-chip`} t={t} />
-                <button type="button" className="exp-remain-go" data-testid={`export-remaining-go-${group.group_id}`} data-action={action}>
+                <StatusChips chips={chips} testId={`export-remaining-row-${paragraph.paragraph_id}-chip`} t={t} />
+                <button type="button" className="exp-remain-go" data-testid={`export-remaining-go-${paragraph.paragraph_id}`} data-action={action}>
                   {t(action === "justification" ? "export.remaining.justification" : "export.remaining.assign")}
                 </button>
               </>
             }
-            data-testid={`export-remaining-row-${group.group_id}`}
+            data-testid={`export-remaining-row-${paragraph.paragraph_id}`}
             data-action={action}
             onClick={go}
           />

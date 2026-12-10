@@ -1,8 +1,9 @@
 // Preview(사용자 결정 2026-12-05 D21)의 순수 셈 - 보기 차례(O), 어디에 서는지(탭 · 떠 있는 창 · 2240px부터 옆 칸), 위아래 손잡이 · 떠 있는 창의 기억과 한계.
 import { describe, expect, it } from "vitest";
 
-import type { GroupState, TobeNode } from "./api-assign";
-import { buildNodeIndex } from "./assign-model";
+import type { ParagraphState } from "./api-assign";
+import { buildParagraphIndex } from "./paragraph-model";
+import { makeDocument } from "./paragraph-test-data";
 import {
   FLOAT_MIN_H,
   FLOAT_MIN_W,
@@ -143,40 +144,39 @@ describe("the floating window", () => {
 });
 
 describe("the To-be pane head", () => {
-  const node = (id: number, label: string, title: string): TobeNode => ({ id, parent_id: null, path: label, level: "step", label, title, title_fallback: false, is_section: true, n_lines: 1, head_text: "" });
-  const index = buildNodeIndex([
-    { id: 50, doc_no: "WI-QA-0201", version: "1.0", title: "Balance", kind: "WI", nodes: [node(2, "2.1", "Record")] },
-    { id: 51, doc_no: "", version: "1.0", title: "Cleaning WI", kind: "WI", nodes: [node(4, "Chapter 3", "Cleanup")] },
+  const index = buildParagraphIndex([
+    makeDocument(50, "tobe", "WI-QA-0201", [{ id: 2, level: 1, label: "2.1", title: "Record" }]),
+    { ...makeDocument(51, "tobe", "", [{ id: 4, level: 1, label: "Chapter 3", title: "Cleanup" }]), title: "Cleaning WI" },
   ]);
-  const sent: GroupState = { id: 101, document_id: 1, state: "assigned", targets: [{ kind: "node", node_id: 2, via: "group", mapping_id: 9 }], line_targets: null };
+  const sent: ParagraphState = { id: 101, document_id: 1, state: "assigned", hidden: false, targets: [{ kind: "paragraph", paragraph_id: 2, via: "paragraph", mapping_id: 9 }], line_targets: null };
 
-  it("names the section the cursor group was sent to, else the pointed suggestion, from the server's targets", () => {
-    expect(readTobePreviewTarget(sent, 4, index)).toEqual({ nodeId: 2, documentLabel: "WI-QA-0201", nodeLabel: "2.1", isSent: true });
-    expect(readTobePreviewTarget(undefined, 4, index)).toEqual({ nodeId: 4, documentLabel: "Cleaning WI", nodeLabel: "Chapter 3", isSent: false });
+  it("names the To-be paragraph the cursor paragraph was sent to, else the pointed suggestion, from the server's targets", () => {
+    expect(readTobePreviewTarget(sent, 4, index)).toEqual({ paragraphId: 2, documentLabel: "WI-QA-0201", paragraphLabel: "2.1", isSent: true });
+    expect(readTobePreviewTarget(undefined, 4, index)).toEqual({ paragraphId: 4, documentLabel: "Cleaning WI", paragraphLabel: "Chapter 3", isSent: false });
     expect(readTobePreviewTarget(undefined, null, index)).toBeNull();
     expect(readTobePreviewTarget(undefined, 99, index)).toBeNull();
   });
 
-  it("names a section picked in the tree when there is no As-is group at all", () => {
-    // To-be만 올린 묶음 - 커서 묶음 · 보낸 곳 · 추천이 없어도 고른 마디를 짚는다(넘김 M)
-    expect(readTobePreviewTarget(undefined, null, index, 4)).toEqual({ nodeId: 4, documentLabel: "Cleaning WI", nodeLabel: "Chapter 3", isSent: false });
+  it("names a To-be paragraph picked in the tree when there is no As-is paragraph at all", () => {
+    // To-be만 올린 묶음(번들) - 커서 문단 · 보낸 곳 · 추천이 없어도 고른 문단을 짚는다(넘김 M)
+    expect(readTobePreviewTarget(undefined, null, index, 4)).toEqual({ paragraphId: 4, documentLabel: "Cleaning WI", paragraphLabel: "Chapter 3", isSent: false });
   });
 
-  it("names the section a person picked for the selection before the sent one and the pointed suggestion", () => {
-    expect(readTobePreviewTarget(sent, 2, index, 4)).toEqual({ nodeId: 4, documentLabel: "Cleaning WI", nodeLabel: "Chapter 3", isSent: false });
-    expect(readTobePreviewTarget(sent, 4, index, 2)).toEqual({ nodeId: 2, documentLabel: "WI-QA-0201", nodeLabel: "2.1", isSent: true });
-    expect(readTobePreviewTarget(sent, 4, index, 99)).toEqual({ nodeId: 2, documentLabel: "WI-QA-0201", nodeLabel: "2.1", isSent: true }); // 지금 목록에 없는 마디는 건너뛴다
+  it("names the To-be paragraph a person picked before the sent one and the pointed suggestion", () => {
+    expect(readTobePreviewTarget(sent, 2, index, 4)).toEqual({ paragraphId: 4, documentLabel: "Cleaning WI", paragraphLabel: "Chapter 3", isSent: false });
+    expect(readTobePreviewTarget(sent, 4, index, 2)).toEqual({ paragraphId: 2, documentLabel: "WI-QA-0201", paragraphLabel: "2.1", isSent: true });
+    expect(readTobePreviewTarget(sent, 4, index, 99)).toEqual({ paragraphId: 2, documentLabel: "WI-QA-0201", paragraphLabel: "2.1", isSent: true }); // 지금 목록에 없는 문단은 건너뛴다
   });
 
-  it("names the suggestion a person pointed at before the sent section, but the first suggestion pointed by default comes after it", () => {
-    expect(readTobePreviewTarget(sent, 4, index, null, true)).toEqual({ nodeId: 4, documentLabel: "Cleaning WI", nodeLabel: "Chapter 3", isSent: false });
-    expect(readTobePreviewTarget(sent, 4, index, null, false)).toEqual({ nodeId: 2, documentLabel: "WI-QA-0201", nodeLabel: "2.1", isSent: true });
-    expect(readTobePreviewTarget(undefined, 2, index, 4, false)?.nodeId).toBe(4); // 처음 가리킴보다는 나무에서 고른 마디가 먼저
-    expect(readTobePreviewTarget(sent, 99, index, null, true)?.nodeId).toBe(2); // 나무에 없는 추천은 건너뛴다
+  it("names the suggestion a person pointed at before the sent paragraph, but the first suggestion pointed by default comes after it", () => {
+    expect(readTobePreviewTarget(sent, 4, index, null, true)).toEqual({ paragraphId: 4, documentLabel: "Cleaning WI", paragraphLabel: "Chapter 3", isSent: false });
+    expect(readTobePreviewTarget(sent, 4, index, null, false)).toEqual({ paragraphId: 2, documentLabel: "WI-QA-0201", paragraphLabel: "2.1", isSent: true });
+    expect(readTobePreviewTarget(undefined, 2, index, 4, false)?.paragraphId).toBe(4); // 처음 가리킴보다는 나무에서 고른 문단이 먼저
+    expect(readTobePreviewTarget(sent, 99, index, null, true)?.paragraphId).toBe(2); // 나무에 없는 추천은 건너뛴다
   });
 
-  it("names the suggestion a person pointed at over the section picked in the tree, since picking clears the pointer and the pointer came later", () => {
-    expect(readTobePreviewTarget(sent, 4, index, 2, true)).toEqual({ nodeId: 4, documentLabel: "Cleaning WI", nodeLabel: "Chapter 3", isSent: false });
-    expect(readTobePreviewTarget(sent, 99, index, 4, true)?.nodeId).toBe(4); // 나무에 없는 추천이면 고른 마디
+  it("names the suggestion a person pointed at over the To-be paragraph picked in the tree, since picking clears the pointer and the pointer came later", () => {
+    expect(readTobePreviewTarget(sent, 4, index, 2, true)).toEqual({ paragraphId: 4, documentLabel: "Cleaning WI", paragraphLabel: "Chapter 3", isSent: false });
+    expect(readTobePreviewTarget(sent, 99, index, 4, true)?.paragraphId).toBe(4); // 나무에 없는 추천이면 고른 문단
   });
 });

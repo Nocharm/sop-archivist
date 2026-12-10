@@ -28,13 +28,13 @@ const SKELETON_ROWS = 3;
 const LIST_KEY = "bundles";
 
 function ProgressValue({ progress }: { progress: BundleProgress }) {
-  if (progress.groups === 0) return <span className="text-ink-4">–</span>;
-  const percent = Math.round((progress.assigned / progress.groups) * 100);
+  if (progress.paragraphs === 0) return <span className="text-ink-4">–</span>;
+  const percent = Math.round((progress.assigned / progress.paragraphs) * 100);
   return (
     <span className="inline-flex items-center justify-end gap-2">
       <span className="tabular-nums">
         {progress.assigned}
-        <span className="text-ink-3">{` / ${progress.groups}`}</span>
+        <span className="text-ink-3">{` / ${progress.paragraphs}`}</span>
       </span>
       <span className="track w-16" aria-hidden>
         <i style={{ width: `${percent}%` }} />

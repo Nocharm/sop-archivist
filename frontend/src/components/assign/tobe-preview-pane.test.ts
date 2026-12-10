@@ -1,4 +1,4 @@
-// Preview To-be 판의 못 찾음 흐름 - 짚은 섹션의 자리가 그린 원본에 없으면 문서 맨 위로 가고 판 머리에 흐리게 알린다(U7).
+// Preview To-be 판의 못 찾음 흐름 - 짚은 To-be 문단의 자리가 그린 원본에 없으면 문서 맨 위로 가고 판 머리에 흐리게 알린다(U7).
 // 그리개는 가짜로(그렸다고만 한다) - 원본 부품 · 따라가기 훅은 진짜다
 import { act, createElement, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -7,16 +7,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TobePreviewPane } from "@/components/assign/tobe-preview-pane";
 import { LangProvider } from "@/lib/i18n";
 import type { PlaceMark } from "@/lib/original-place-model";
-import type { TobeOriginalPlaces } from "@/lib/tobe-original-model";
+import { makeDocument, makeLine } from "@/lib/paragraph-test-data";
 
-// 2.1(마디 2)만 원본에 표지가 있다 - Chapter 3(마디 4)은 자리를 못 찾은 섹션
-const MARKS = new Map<number, PlaceMark[]>([[2, [{ id: "sopa_0", paint: "p", exact: true }]], [-7, [{ id: "sopa_9", paint: "table", exact: true }]]]);
+// 2.1(문단 2, 줄 20)만 원본에 표지가 있다 - Chapter 3(문단 4, 줄 40)은 자리를 못 찾은 문단. 줄 41은 표 줄(그림 · 표 줄 짚기, 사용자 요청 2026-12-06)
+const MARKS = new Map<number, PlaceMark[]>([[20, [{ id: "sopa_0", paint: "p", exact: true }]], [41, [{ id: "sopa_9", paint: "table", exact: true }]]]);
 vi.mock("@/lib/use-original-render", () => ({
   useOriginalRender: (docId: number) => ({ state: "ready", host: useRef<HTMLDivElement | null>(null), marks: MARKS, pageCount: 0, unnumbered: 0, renderedDocId: docId, drawn: 1, error: null, retry: () => undefined }),
 }));
-// -7은 서버가 line_paths로 보낸 표 줄 자리(그림 · 표 줄 짚기, 사용자 요청 2026-12-06)
-const PLACES: TobeOriginalPlaces = { places: [{ id: 2, paths: ["document/body/p[3]"] }, { id: 4, paths: ["document/body/p[9]"] }, { id: -7, paths: ["document/body/tbl[2]"] }], numbers: new Map() };
-vi.mock("@/lib/use-tobe-places", () => ({ useTobePlaces: () => ({ data: PLACES, failed: false, retry: () => undefined }) }));
+const BASE = makeDocument(50, "tobe", "WI-QA-0201", [{ id: 2, level: 2, label: "2.1", lines: [20] }, { id: 4, level: 1, label: "Chapter 3", lines: [40] }]);
+const DOC = {
+  ...BASE,
+  lines: [
+    makeLine(20, 2, { is_head: true, xml_path: "document/body/p[3]" }),
+    makeLine(40, 4, { is_head: true, xml_path: "document/body/p[9]" }),
+    makeLine(41, 4, { kind: "table", text: "", xml_path: "document/body/tbl[2]" }),
+  ],
+};
 
 let root: Root;
 let host: HTMLElement;
@@ -24,10 +30,12 @@ const scrolled = new WeakMap<Element, number>();
 const scrollTop = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
 const find = (testId: string) => host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
 
-function show(leadId: number, jump?: { path: string; seq: number }) {
-  const target = { nodeId: leadId, documentLabel: "WI-QA-0201", nodeLabel: leadId === 2 ? "2.1" : "Chapter 3", isSent: leadId === 2 };
+function show(paragraphId: number, jump?: { path: string; seq: number }) {
+  const target = { paragraphId, documentLabel: "WI-QA-0201", paragraphLabel: paragraphId === 2 ? "2.1" : "Chapter 3", isSent: paragraphId === 2 };
+  const leadId = paragraphId * 10;
+  const paint = { documentId: 50, document: DOC, leadId, strongIds: [20], softIds: paragraphId === 2 ? [] : [leadId], jump };
   return act(async () => {
-    root.render(createElement(LangProvider, null, createElement(TobePreviewPane, { target, paint: { documentId: 50, leadId, strongIds: [2], softIds: leadId === 2 ? [] : [leadId], jump }, fromKey: "7.1", repeating: false, isSingle: false, onToggle: () => undefined })));
+    root.render(createElement(LangProvider, null, createElement(TobePreviewPane, { target, paint, fromKey: "7.1", repeating: false, isSingle: false, onToggle: () => undefined })));
   });
 }
 
@@ -48,7 +56,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("the To-be pane when the section is not in the original", () => {
+describe("the To-be pane when the paragraph is not in the original", () => {
   it("goes to the top of the document and says so quietly in the pane head", async () => {
     await show(4);
 
@@ -60,7 +68,7 @@ describe("the To-be pane when the section is not in the original", () => {
     expect(find("assign-preview-tobe-original-missed")).toBeNull(); // 칸 위 알림 줄 대신 머리에만
   });
 
-  it("shows no note when the section was found", async () => {
+  it("shows no note when the paragraph was found", async () => {
     await show(2);
 
     expect(find("assign-preview-tobe-original")?.dataset.missed).toBeUndefined();
@@ -69,8 +77,8 @@ describe("the To-be pane when the section is not in the original", () => {
 });
 
 describe("the To-be pane when a figure or table line was pressed", () => {
-  it("goes to the line's place instead of the section, and back to the section for a path it never planted", async () => {
-    // 섹션(Chapter 3)은 원본에 없지만 누른 표 줄의 자리는 있다 - 짚기가 섹션보다 먼저
+  it("goes to the line's place instead of the paragraph, and back to the paragraph for a path it never planted", async () => {
+    // 문단(Chapter 3)은 원본에 없지만 누른 표 줄의 자리는 있다 - 짚기가 문단보다 먼저
     await show(4, { path: "document/body/tbl[2]", seq: 1 });
     expect(find("assign-preview-tobe-original")?.dataset.missed).toBeUndefined();
 

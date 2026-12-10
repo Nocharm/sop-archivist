@@ -1,49 +1,55 @@
-// 바닥 시트를 jsdom에 그려 글쇠와 두 탭을 본다 - Space 탁 · 누르고 있기 · M · Esc, Result preview는 커서 문서의 행만(고른 묶음 진하게),
-// Match는 서버가 푼 대상을 묶음 차례로 펴고 행 · 섹션 누르기를 화면에 넘긴다. 상태 기계 자체는 lib/bottom-sheet-model.test.ts.
+// 바닥 시트를 jsdom에 그려 글쇠와 두 탭을 본다 - Space 탁 · 누르고 있기 · M · Esc, Result preview는 커서 문서의 행만(고른 문단 진하게),
+// Match는 서버가 푼 대상을 문단 차례로 펴고 행 · To-be 문단 누르기를 화면에 넘긴다. 상태 기계 자체는 lib/bottom-sheet-model.test.ts.
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BottomSheet } from "@/components/assign/bottom-sheet";
-import type { AsisDocument, GroupState, TobeDocument } from "@/lib/api-assign";
+import type { ParagraphState } from "@/lib/api-assign";
 import type { ExportPreview, PreviewRow } from "@/lib/api-export";
-import { buildNodeIndex, listGroupEntries, pickGroup } from "@/lib/assign-model";
+import type { ParagraphLine, SideDocument } from "@/lib/api-paragraphs";
+import { pickParagraph } from "@/lib/assign-model";
 import { LangProvider } from "@/lib/i18n";
+import { buildParagraphIndex, listParagraphInfos } from "@/lib/paragraph-model";
+import { makeDocument } from "@/lib/paragraph-test-data";
 
 const api = vi.hoisted(() => ({ getExportPreview: vi.fn(), downloadExport: vi.fn() }));
 vi.mock("@/lib/api-export", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-export")>()), ...api }));
 const asisApi = vi.hoisted(() => ({ getParagraphSheet: vi.fn(), downloadParagraphExcel: vi.fn() }));
-vi.mock("@/lib/api-asis-edit", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-asis-edit")>()), ...asisApi }));
+vi.mock("@/lib/api-paragraphs", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-paragraphs")>()), ...asisApi }));
 const save = vi.hoisted(() => ({ saveBlob: vi.fn() }));
 vi.mock("@/lib/save-file", () => save);
 
-const line = (id: number, text: string) => ({ id, kind: "sentence" as const, lang: "en" as const, text, number: null, icon_tokens: [], block_seq: id, xml_path: "" });
-const ASIS: AsisDocument[] = [
-  {
-    id: 1, doc_no: "SOP-QA-0101", version: "1.0", title: "Balance use", last_edit_id: null, tables: [],
-    groups: [
-      { id: 101, key: "7.1", heading_text: "Preparation", n_content_lines: 1, lines: [line(1010, "Switch off the balance.")] },
-      { id: 102, key: "7.2", heading_text: "Cleaning", n_content_lines: 1, lines: [line(1020, "Wipe the pan.")] },
-    ],
-  },
-  { id: 2, doc_no: "SOP-QA-0102", version: "1.0", title: "Other", last_edit_id: null, tables: [], groups: [{ id: 201, key: "1", heading_text: "Scope", n_content_lines: 1, lines: [line(2010, "Scope text.")] }] },
+/** 줄 글을 바꾼 문서 - 나머지 줄은 합성 글 그대로 */
+function withLines(document: SideDocument, lines: Record<number, Partial<ParagraphLine>>): SideDocument {
+  return { ...document, lines: document.lines.map((line) => ({ ...line, ...lines[line.id] })) };
+}
+const ASIS = [
+  withLines(
+    makeDocument(1, "asis", "SOP-QA-0101", [
+      { id: 101, level: 1, label: "7.1", title: "Preparation", lines: [1010, 1011] },
+      { id: 102, level: 1, label: "7.2", title: "Cleaning", lines: [1020, 1021] },
+    ]),
+    { 1011: { text: "Switch off the balance." }, 1021: { text: "Wipe the pan." } },
+  ),
+  makeDocument(2, "asis", "SOP-QA-0102", [{ id: 201, level: 1, label: "1", title: "Scope", lines: [2010] }]),
 ];
-const TOBE: TobeDocument[] = [
-  {
-    id: 50, doc_no: "WI-QA-0201", version: "1.0", title: "Balance", kind: "WI",
-    nodes: [
-      { id: 1, parent_id: null, path: "ch1", level: "chapter", label: "Chapter 1", title: "Preparation", title_fallback: false, is_section: false, n_lines: 0, head_text: "" },
-      { id: 2, parent_id: 1, path: "ch1/1.2", level: "step", label: "1.2", title: "Zero the balance", title_fallback: false, is_section: true, n_lines: 1, head_text: "Press the zero key." },
-    ],
-  },
+const TOBE = [
+  withLines(
+    makeDocument(50, "tobe", "WI-QA-0201", [
+      { id: 1, level: 1, label: "Chapter 1", title: "Preparation", lines: [10] },
+      { id: 2, level: 2, label: "1.2", title: "Zero the balance", lines: [20, 21] },
+    ]),
+    { 21: { text: "Press the zero key." } },
+  ),
 ];
-const ENTRIES = listGroupEntries(ASIS);
-const ENTRY_BY_ID = new Map(ENTRIES.map((entry) => [entry.group.id, entry]));
-const GROUPS = new Map<number, GroupState>([
-  [101, { id: 101, document_id: 1, state: "assigned", targets: [{ kind: "node", node_id: 2, via: "group", mapping_id: 9 }], line_targets: null }],
-  [102, { id: 102, document_id: 1, state: "unassigned", targets: [], line_targets: null }],
+const ASIS_INDEX = buildParagraphIndex(ASIS);
+const ASIS_INFOS = listParagraphInfos(ASIS, ASIS_INDEX);
+const STATES = new Map<number, ParagraphState>([
+  [101, { id: 101, document_id: 1, state: "assigned", hidden: false, targets: [{ kind: "paragraph", paragraph_id: 2, via: "paragraph", mapping_id: 9 }], line_targets: null }],
+  [102, { id: 102, document_id: 1, state: "unassigned", hidden: false, targets: [], line_targets: null }],
 ]);
-const previewRow = (groupId: number, text: string): PreviewRow => ({ cells: ["SOP", "1.0", "7", text, "", "", "", "", ""], meta: { group_id: groupId, mapping_id: null, shared_cols: [] } });
+const previewRow = (paragraphId: number, text: string): PreviewRow => ({ cells: ["SOP", "1.0", "7", text, "", "", "", "", ""], meta: { paragraph_id: paragraphId, mapping_id: null, shared_cols: [] } });
 const PREVIEW: ExportPreview = {
   file_name: "BND-0007_Restructuring.xlsx", remaining: 0, unresolved: [],
   sheets: [{ name: "Restructuring", headers: ["SOP No.", "Ver.", "Step No.", "Simple Description", "Doc No.", "Title", "Step No.", "Change summary", "Justification"], rows: [previewRow(101, "Preparation"), previewRow(102, "Cleaning"), previewRow(201, "Scope")], total: 3, widths: [], bands: [], column_keys: null }],
@@ -52,7 +58,7 @@ const PREVIEW: ExportPreview = {
 let root: Root;
 let host: HTMLElement;
 const onMoveTo = vi.fn();
-const onShowNode = vi.fn();
+const onShowTarget = vi.fn();
 const find = (testId: string) => host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
 const flush = () => act(async () => {
   await Promise.resolve();
@@ -72,15 +78,15 @@ const tapSpace = async () => {
   await key("keyup", "Space", " ", 1080);
 };
 
-async function mount(pick = pickGroup(101)) {
+async function mount(pick = pickParagraph(101)) {
   await act(async () => {
     root.render(
       createElement(
         LangProvider,
         null,
         createElement(BottomSheet, {
-          bundleId: 7, revision: 3, asis: ASIS, entries: ENTRIES, entryById: ENTRY_BY_ID, pick, groups: GROUPS, noJustification: new Set([101]),
-          nodeIndex: buildNodeIndex(TOBE), onMoveTo, onShowNode,
+          bundleId: 7, revision: 3, asisRevision: 3, asisInfos: ASIS_INFOS, asisIndex: ASIS_INDEX, pick, states: STATES, noJustification: new Set([101]),
+          tobeIndex: buildParagraphIndex(TOBE), onMoveTo, onShowTarget,
         }),
       ),
     );
@@ -96,7 +102,7 @@ beforeEach(() => {
   api.getExportPreview.mockClear();
   api.getExportPreview.mockResolvedValue(PREVIEW);
   onMoveTo.mockReset();
-  onShowNode.mockReset();
+  onShowTarget.mockReset();
   Element.prototype.scrollIntoView = vi.fn();
 });
 
@@ -157,7 +163,7 @@ describe("BottomSheet keys", () => {
     expect(find("assign-sheet-tab-paragraphs")?.querySelector("kbd")?.textContent).toBe("A");
     await act(async () => find("assign-sheet-paragraphs-download")?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     await flush();
-    expect(asisApi.downloadParagraphExcel).toHaveBeenCalledWith(7, 1, "paragraphs.xlsx");
+    expect(asisApi.downloadParagraphExcel).toHaveBeenCalledWith(7, "asis", 1, "paragraphs.xlsx");
     expect(save.saveBlob).toHaveBeenCalledWith(expect.any(Blob), "paragraphs-SOP-QA-0101.xlsx");
 
     await key("keydown", "KeyA", "a");
@@ -178,7 +184,7 @@ describe("BottomSheet keys", () => {
 });
 
 describe("BottomSheet rows window", () => {
-  it("asks the preview around the cursor group", async () => {
+  it("asks the preview around the cursor paragraph", async () => {
     await mount();
     await tapSpace();
     await flush();
@@ -193,11 +199,11 @@ describe("BottomSheet rows window", () => {
     await mount();
     await tapSpace();
     await flush();
-    await mount(pickGroup(101));
+    await mount(pickParagraph(101));
     await flush();
     expect(api.getExportPreview).toHaveBeenCalledTimes(1);
 
-    await mount(pickGroup(102));
+    await mount(pickParagraph(102));
     await flush();
     expect(api.getExportPreview.mock.calls.map((call) => call[2])).toEqual([101, 102]);
   });
@@ -293,7 +299,7 @@ describe("BottomSheet key guards", () => {
 });
 
 describe("BottomSheet tabs", () => {
-  it("Result preview shows the rows of the cursor's As-is document only, the picked group's rows strong", async () => {
+  it("Result preview shows the rows of the cursor's As-is document only, the picked paragraph's rows strong", async () => {
     await mount();
     await tapSpace();
     await flush();
@@ -304,27 +310,27 @@ describe("BottomSheet tabs", () => {
     expect(find("assign-sheet-result-headers")?.children).toHaveLength(9);
   });
 
-  it("Match lists where each group went, with No justification and not assigned yet", async () => {
+  it("Match lists where each paragraph went, with No justification and not assigned yet", async () => {
     await mount();
     await key("keydown", "KeyM", "m");
 
     const sent = find("assign-sheet-match-101");
     expect(sent?.dataset.cur).toBe("");
-    expect(find("assign-sheet-match-101-node-2")?.textContent).toContain("WI-QA-0201 › Chapter 1 › 1.2");
-    expect(find("assign-sheet-match-101-node-2")?.textContent).toContain("Zero the balance");
+    expect(find("assign-sheet-match-101-target-2")?.textContent).toContain("WI-QA-0201 › Chapter 1 › 1.2");
+    expect(find("assign-sheet-match-101-target-2")?.textContent).toContain("Zero the balance");
     expect(find("assign-sheet-match-101-nojustification")).not.toBeNull();
     expect(find("assign-sheet-match-102")?.textContent).toContain("— not assigned yet");
     expect(find("assign-sheet-match-201")).toBeNull();
   });
 
-  it("a Match row moves the cursor, its section goes to the To-be Tree node", async () => {
+  it("a Match row moves the cursor, its To-be paragraph goes to the To-be Tree", async () => {
     await mount();
     await key("keydown", "KeyM", "m");
     await act(async () => find("assign-sheet-match-102")?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    await act(async () => find("assign-sheet-match-101-node-2")?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    await act(async () => find("assign-sheet-match-101-target-2")?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
 
     expect(onMoveTo.mock.calls).toEqual([[102]]);
-    expect(onShowNode.mock.calls).toEqual([[2]]);
+    expect(onShowTarget.mock.calls).toEqual([[2]]);
   });
 
   it("clicking a tab while Space is held keeps the sheet open on that tab", async () => {

@@ -20,7 +20,6 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { LoadError } from "@/components/ui/load-error";
 import { showToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
-import { downloadParagraphExcel } from "@/lib/api-asis-edit";
 import {
   answerSideQuestion,
   deleteDocument,
@@ -38,6 +37,7 @@ import {
 import { listAxisValues } from "@/lib/api-axis";
 import { hasPermission } from "@/lib/access";
 import { humanizeApiError } from "@/lib/api-errors";
+import { downloadParagraphExcel } from "@/lib/api-paragraphs";
 import { loadBundle, readBundleRevision, setBundleRevision, useBundle } from "@/lib/bundle-store";
 import { useI18n } from "@/lib/i18n";
 import { genId } from "@/lib/id";
@@ -184,7 +184,7 @@ export function DocumentsBoard({ bundleId }: { bundleId: number }) {
 
   /** 문단 Excel(As-is 줄마다 한 줄)을 받는다 - 고쳐서 되받는 것은 배정 화면에서 한다 */
   function handleParagraphExcel(document: SopDocument) {
-    downloadParagraphExcel(bundleId, document.id, "paragraphs.xlsx")
+    downloadParagraphExcel(bundleId, document.side, document.id, "paragraphs.xlsx")
       .then(({ blob, fileName }) => saveBlob(blob, fileName))
       .catch((error: unknown) => showToast(humanizeApiError(error, t), "error"));
   }

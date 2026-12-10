@@ -14,8 +14,8 @@ export const BUNDLE_TITLE_MAX = 200;
 export const JUSTIFICATION_MAX = 2000;
 
 export interface BundleProgress {
-  /** As-is 번호 묶음 수 */
-  groups: number;
+  /** 진행 수에 드는 As-is 문단 수(보이는 내용 줄이 있는 문단) */
+  paragraphs: number;
   /** 그 가운데 To-be가 정해진 수 */
   assigned: number;
 }

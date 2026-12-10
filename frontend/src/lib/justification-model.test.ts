@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { BundleJustification, MappingWrite, Phrase } from "./api-assign";
 import { countJustificationRows, countReplacedRows, listJustificationSuggestions, listShownJustifications, planJustificationReplace } from "./justification-model";
 
-const own = (text: string, rows: number, groups = rows): BundleJustification => ({ text, rows, groups });
+const own = (text: string, rows: number, paragraphs = rows): BundleJustification => ({ text, rows, paragraphs });
 const phrase = (id: number, text: string, use_count: number): Phrase => ({ id, text, lang: "en", use_count });
 
 describe("rewrite suggestions", () => {
@@ -57,7 +57,7 @@ describe("the justification view of the Batch tab", () => {
   });
 
   it("reads the changed row count from the replace answer", () => {
-    const write = (changed: boolean, n: number): MappingWrite => ({ revision: 6, changed, rows_changed: Array.from({ length: n }, () => ({}) as never), rows_deleted: [], documents: [], groups: [], unchanged: {} });
+    const write = (changed: boolean, n: number): MappingWrite => ({ revision: 6, changed, rows_changed: Array.from({ length: n }, () => ({}) as never), rows_deleted: [], documents: [], paragraphs: [], unchanged: {} });
 
     expect(countReplacedRows(write(true, 3))).toBe(3);
     expect(countReplacedRows(write(false, 0))).toBe(0);

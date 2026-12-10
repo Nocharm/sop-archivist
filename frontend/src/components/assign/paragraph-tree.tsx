@@ -1,0 +1,728 @@
+// 배정 화면의 문단 나무 하나 - As-is(왼쪽)와 To-be(오른쪽) 두 기둥이 같은 부품을 쓴다(한 문단 모델 §6, 사용자 결정 2026-12-10 "두 쪽 완전히 같게").
+// 문서 머리 → 문단 행(라벨 · 제목 · 칩) → 펼치면 대표 줄을 뺀 그 문단의 줄. 제목은 서버가 보낸 title(대표 줄에서 번호를 뺀 글)이고, 깊이 · 접기는
+// lib/tree-model.ts planParagraphRows가 정한 줄 차례를 그린다. 숨은 문단 · 줄은 숨은 줄 보기(H · 눈 단추)일 때만 흐리게 보인다.
+// 메뉴는 두 쪽 같은 문단 메뉴(components/assign/paragraph-menu.tsx) - As-is만 앞에 보내기 항목(Assign · Also · Mark Deleted · N/A · Unassign)이 붙는다.
+// 두 쪽이 다른 것은 고름의 뜻뿐이다: As-is는 커서 · 범위 고름(보낼 것)이고 줄을 따로 고를 수 있다, To-be는 보낼 곳 하나(고른 문단)와 가리킨 추천.
+// 칩은 서버가 푼 상태를 그대로 보이고(보낸 것만 응답 전에 먼저, 미배정은 칩 없음 - D7, 여럿이면 하나 + n - D8), To-be 행 끝에는 받은 수 · 따라온 번호 · 추천 차례.
+// 번호 튐 ⚠는 서버 값(order_break)을 툴팁으로만 보인다(창 · 끄기 없음). 찾기 · 거름 보기(D14 · D15)와 호버 연결(D24)은 두 쪽 같은 길이다.
+"use client";
+
+import { Check, Image as ImageIcon, MoreHorizontal, Search, Table2, TriangleAlert } from "lucide-react";
+import { memo, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+
+import { HoverEdge } from "@/components/assign/hover-edge";
+import { IconText } from "@/components/assign/icon-chip";
+import { JumpMark } from "@/components/assign/jump-mark";
+import { ParagraphMenuItems, ReadTableDialog, SplitLineDialog, type ParagraphMenuPick } from "@/components/assign/paragraph-menu";
+import { SourceMenu, type SourceAction } from "@/components/assign/source-menu";
+import { StatusChip, StatusChips, type NodeHover } from "@/components/assign/status-chip";
+import { TreeSearchEmpty } from "@/components/assign/tree-search-bar";
+import { useDelegatedTip } from "@/components/ui/delegated-tip";
+import { EmptyState } from "@/components/ui/empty-state";
+import { LoadMoreBlock } from "@/components/ui/load-more";
+import { Menu } from "@/components/ui/menu";
+import { TreeDocHead, TreeGap, TreeInText, TreeLinesMore, TreeLinesSwitch, TreeMarks, TreePanelHead, TreeRow, TreeSimilar, TreeSkip, TreeToggle } from "@/components/ui/tree-row";
+import type { ParagraphState, ResolvedTarget, SourceRef } from "@/lib/api-assign";
+import type { TFunc } from "@/lib/api-errors";
+import { getSentenceCuts, type LineTable, type ParagraphEditInput, type ParagraphLine, type Side, type SideDocument } from "@/lib/api-paragraphs";
+import { isRowDoubleClick } from "@/lib/assign-keys";
+import { buildDocumentChip, buildLineChip, buildParagraphChips, findParagraphLineHits, readLineTargets, type ClickMods, type PendingPick } from "@/lib/assign-model";
+import { preventModifierSelect } from "@/lib/box-drag";
+import { formatTargetPaths } from "@/lib/hover-links";
+import { useI18n } from "@/lib/i18n";
+import { planShownLines, readLineLimit } from "@/lib/lines-open";
+import { getAnchorKey, listSentTargetIds, type TobeLinkView } from "@/lib/link-lines";
+import { buildEditInput, hasLinesBelow, isContentLine, listBodyLines, readMenuLines, type MenuSubject, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
+import type { JumpRequest } from "@/lib/preview-jump-model";
+import type { FilterTone, TreePlan } from "@/lib/tree-model";
+import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
+import { useProgressiveList } from "@/lib/use-progressive-list";
+
+const NO_LINES: readonly number[] = [];
+const NO_IDS: ReadonlySet<number> = new Set();
+const NO_PENDING: ReadonlyMap<string, PendingPick> = new Map();
+const ROW_HEIGHT = 29; // 더 붙이는 자리의 높이(px) - 문단 행 하나(--row 28 + 테두리)
+const PAGE_SIZE = 120; // 처음 그리는 줄 수 - 나머지는 굴리는 만큼 붙인다(최악 문단 1,300개)
+
+/** As-is 기둥만의 것 - 칩 · 진행 수 · 보내기 메뉴 */
+export interface AsisDecor {
+  states: ReadonlyMap<number, ParagraphState>;
+  /** 응답 전 보낸 것(낙관 칩) - `paragraph:12` · `line:3` · `document:1` */
+  pending: ReadonlyMap<string, PendingPick>;
+  /** No justification 칩을 달 문단(listNoJustificationParagraphs) */
+  noJustification: ReadonlySet<number>;
+  documentTargets: ReadonlyMap<number, readonly ResolvedTarget[]>;
+  documentProgress: ReadonlyMap<number, { assigned: number; paragraphs: number }>;
+  /** 칩 글과 경로를 읽을 To-be 문단 색인 */
+  tobeIndex: ParagraphIndex;
+  /** 오른쪽에서 고른 To-be 문단이 있다 - 없으면 보내기 항목이 꺼진다 */
+  hasTarget: boolean;
+  onMenuAction: (source: SourceRef, action: SourceAction) => void;
+  /** 방금 글쇠로 보내 넘어가기를 기다리는 문단(lib/use-advance-motion.ts) - 행 끝 ✓와 차오르는 띠 */
+  confirmed: ReadonlySet<number>;
+}
+
+/** To-be 기둥만의 것 - 받은 수 · 따라온 번호 · 추천 차례 · 흐림(커서 문단에 맞춘 links) */
+export interface TobeDecor {
+  counts: ReadonlyMap<number, number>;
+  /** 문단 → 거기로 간 As-is 라벨(받은 수 배지 툴팁, hv2) */
+  fromKeys: ReadonlyMap<number, string>;
+  links: TobeLinkView;
+  /** 가리킨 추천(D20) - 고른 문단과 다른 칠 */
+  pointedId: number | null;
+}
+
+/** 줄 누르기의 덧붙인 사정 - 바로 줄을 고를 누르기인가(오른쪽 클릭 메뉴는 겨누지 않고 바로 고른다) */
+export interface LineClickHow {
+  isDirect: boolean;
+}
+
+export type LineClickHandler = (paragraphId: number, lineId: number, mods: ClickMods, how: LineClickHow) => void;
+
+export interface ParagraphTreeProps {
+  side: Side;
+  plan: TreePlan;
+  /** 판 머리의 수 - 문서 · 문단(거름 전) */
+  nDocuments: number;
+  total: number;
+  /** 거름 보기일 때 맞는 문단 수(판 머리 "n matched · m hidden") - 거르지 않으면 null */
+  nMatches: number | null;
+  /** 찾기 · 거름 보기가 바뀌면 바뀌는 열쇠 - 긴 목록이 처음 한 묶음으로 */
+  resetKey: string;
+  /** 이 쪽에 걸린 찾기 - 맞는 문단의 라벨 · 제목을 칠한다 */
+  search: SearchQuery | null;
+  /** 찾기 결과 없음(tree-search isSearchEmpty)이면 찾는 글 - 빈 상태가 선다. 아니면 null */
+  noResultText: string | null;
+  onClearSearch: () => void;
+  onOpenGap: (firstId: number) => void;
+  showHidden: boolean;
+  canWrite: boolean;
+  /** 줄을 펼친 문단 · 사람이 연 문단(→ · 점 - 저절로 연 것은 앞 줄만, lib/lines-open.ts) */
+  openLines: ReadonlySet<number>;
+  fullLines: ReadonlySet<number>;
+  onShowAllLines: (paragraphId: number) => void;
+  onToggleLines: (paragraphId: number) => void;
+  onFold: (paragraphId: number) => void;
+  onFoldDocument: (documentId: number) => void;
+  /** 고름 - As-is는 커서 · 고른 문단들, To-be는 고른 문단 하나(cursor = selected) */
+  cursorId: number | null;
+  selected: ReadonlySet<number>;
+  /** 커서(고른) 문단의 조상 - 한 단계 낮은 선택 톤(P5) */
+  ancestors: ReadonlySet<number>;
+  /** 커서 문단 안에서 고른 줄 · 겨눈 줄(As-is) */
+  pickedLines: readonly number[];
+  armedLineId: number | null;
+  /** 처음부터 그 줄까지 그려 둘 것(굴러 갈 자리) */
+  focusDocumentId?: number | null;
+  focusParagraphId?: number | null;
+  /** 다른 판에서 짚은 것과 이어진 것(호버 연결) - As-is는 문단 id, To-be는 그려진 자리의 열쇠(link-lines getAnchorKey) */
+  linkedIds?: ReadonlySet<number>;
+  linkedAnchors?: ReadonlySet<string>;
+  asis?: AsisDecor;
+  tobe?: TobeDecor;
+  onParagraphClick: (paragraphId: number, mods: ClickMods) => void;
+  /** As-is 줄 고르기 - To-be 줄은 읽기만 한다 */
+  onLineClick?: LineClickHandler;
+  /** 행을 두 번 눌렀다 - Preview를 연다(줄은 골라 둔 줄일 때만 크게 - 화면이 정한다) */
+  onOpenPreview: (row: "paragraph" | "line") => void;
+  /** 그림 · 표 줄을 눌렀다(reveal: 앞 표지를 눌러 Preview를 열고 간다) */
+  onJump: (request: JumpRequest, reveal: boolean) => void;
+  /** 문단 조작 하나 - 확인 · 보내기는 화면이 한다 */
+  onEdit: (side: Side, input: ParagraphEditInput) => void;
+  bundleId: number;
+}
+
+type OpenMenu = { anchor: HTMLElement; source: SourceRef | null; subject: MenuSubject | null; id: string };
+type Dialog = { kind: "split"; subject: MenuSubject; text: string; cuts: readonly number[] | null } | { kind: "read_table"; subject: MenuSubject; table: LineTable };
+
+function readMods(event: MouseEvent): ClickMods {
+  return { shift: event.shiftKey, ctrl: event.ctrlKey || event.metaKey, count: event.detail };
+}
+
+/** 보낸 곳 칩의 짚기와 온 경로(hv3) - 보내는 중(응답 전)이면 서버 풀이가 아직 아니라 두지 않는다 */
+function buildTargetHover(targetIds: readonly number[], pending: PendingPick | undefined, index: ParagraphIndex, t: TFunc): NodeHover | undefined {
+  if (pending !== undefined || targetIds.length === 0) return undefined;
+  const path = formatTargetPaths(targetIds, index);
+  return path === "" ? undefined : { hv: `n:${targetIds.join(",")}`, tip: t("assign.chip.tip.sentTo", { path }) };
+}
+
+function listTargetIds(targets: readonly ResolvedTarget[] | undefined): number[] {
+  return (targets ?? []).flatMap((target) => (target.kind === "paragraph" && target.paragraph_id !== null ? [target.paragraph_id] : []));
+}
+
+/** 줄의 원본 자리로 가는 요청 - 그림 · 표 줄만(서버가 보낸 xml_path) */
+function readJump(side: Side, info: ParagraphInfo, line: ParagraphLine): JumpRequest | null {
+  if ((line.kind !== "figure" && line.kind !== "table") || line.xml_path === "") return null;
+  return { side, documentId: info.document.id, path: line.xml_path, nodeId: side === "tobe" ? info.paragraph.id : null };
+}
+
+export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreeProps) {
+  const { t } = useI18n();
+  const tip = useDelegatedTip();
+  const { side, plan, canWrite } = props;
+  const [menu, setMenu] = useState<OpenMenu | null>(null);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const items = props.noResultText === null ? plan.items : [];
+  const findRow = (id: number | null | undefined) => (id == null ? -1 : items.findIndex((item) => item.type === "paragraph" && item.info.paragraph.id === id));
+  const focusDocument = props.focusDocumentId == null ? -1 : items.findIndex((item) => item.type === "document" && item.document.id === props.focusDocumentId);
+  const minVisible = Math.max(findRow(props.cursorId), findRow(props.focusParagraphId), findRow(props.tobe?.pointedId), focusDocument) + 1;
+  const list = useProgressiveList(items, props.resetKey, { pageSize: PAGE_SIZE, minVisible });
+  const linkedIds = props.linkedIds ?? NO_IDS;
+  const linkedAnchors = props.linkedAnchors;
+  const isParagraphLinked = (id: number) => (linkedAnchors === undefined ? linkedIds.has(id) : linkedAnchors.has(getAnchorKey({ kind: "paragraph", id })));
+  const isGapLinked = (ids: readonly number[]) => (linkedAnchors === undefined ? ids.some((id) => linkedIds.has(id)) : linkedAnchors.has(getAnchorKey({ kind: "gap", id: ids[0] })));
+  const nLinked = linkedAnchors?.size ?? items.reduce((n, item) => n + ((item.type === "paragraph" && linkedIds.has(item.info.paragraph.id)) || (item.type === "gap" && item.ids.some((id) => linkedIds.has(id))) ? 1 : 0), 0);
+  const testIdBase = `assign-${side}`;
+
+  const openMenu = (next: OpenMenu) => setMenu(next);
+  const closeMenu = () => setMenu(null);
+  const pickMenu = (subject: MenuSubject, pick: ParagraphMenuPick) => {
+    setMenu(null);
+    if (pick.kind === "edit") return props.onEdit(side, buildEditInput(pick.op, subject, undefined));
+    if (pick.kind === "read_table") return setDialog({ kind: "read_table", subject, table: pick.table });
+    const line = subject.kind === "line" ? subject.line : subject.info.head;
+    if (line === undefined) return;
+    setDialog({ kind: "split", subject, text: line.text, cuts: null });
+    // 문장 자리는 창을 열 때 한 번 받는다 - 받는 동안은 한 자리 나누기만
+    void getSentenceCuts(props.bundleId, line.id).then(
+      ({ cuts }) => setDialog((prev) => (prev?.kind === "split" && prev.subject === subject ? { ...prev, cuts } : prev)),
+      () => setDialog((prev) => (prev?.kind === "split" && prev.subject === subject ? { ...prev, cuts: [] } : prev)),
+    );
+  };
+  const submitDialog = (payload: NonNullable<ParagraphEditInput["payload"]>) => {
+    if (dialog === null) return;
+    props.onEdit(side, buildEditInput(dialog.kind === "split" ? "split_line" : "read_table", dialog.subject, payload));
+    setDialog(null);
+  };
+
+  return (
+    <section className="asg-col" data-testid={testIdBase} aria-label={t(`assign.${side}.title`)}>
+      <header className="asg-col-head">
+        <TreePanelHead
+          title={t(`tree.${side}.title`)}
+          meta={props.nMatches === null ? t("tree.meta.paragraphs", { docs: props.nDocuments, paragraphs: props.total }) : t("tree.meta.filtered", { matches: props.nMatches, hidden: props.total - props.nMatches })}
+          shortMeta={props.nMatches === null ? undefined : t("tree.meta.filteredShort", { matches: props.nMatches, total: props.total })}
+          tools={<TreeLinesSwitch testId={`${testIdBase}-lines`} />}
+        />
+      </header>
+      <div
+        className="asg-col-body"
+        role="listbox"
+        aria-multiselectable={side === "asis" ? "true" : undefined}
+        aria-label={t(`assign.${side}.title`)}
+        tabIndex={0}
+        data-testid={`${testIdBase}-list`}
+        data-hv-pane={side}
+        data-fold-motion
+        {...tip.handlers}
+        onDoubleClick={(event) => {
+          if (!isRowDoubleClick(event.target, ".asg-para, .asg-line")) return;
+          props.onOpenPreview(event.target instanceof Element && event.target.closest(".asg-line") !== null ? "line" : "paragraph");
+        }}
+      >
+        {props.noResultText !== null && <TreeSearchEmpty tree={side} text={props.noResultText} onClear={props.onClearSearch} />}
+        {items.length === 0 && props.noResultText === null && (
+          <EmptyState
+            icon={Search}
+            compact
+            testId={`${testIdBase}-empty`}
+            title={t(props.total === 0 ? `assign.${side}.noneTitle` : `assign.${side}.noMatchTitle`)}
+            body={t(props.total === 0 ? `assign.${side}.noneBody` : `assign.${side}.noMatchBody`)}
+          />
+        )}
+        {list.visible.map((item, index) =>
+          item.type === "gap" ? (
+            <TreeSkip key={`g${item.ids[0]}`} depth={item.depth} count={item.ids.length} isLinked={isGapLinked(item.ids)} testId={`${testIdBase}-gap-${item.ids[0]}`} onOpen={() => props.onOpenGap(item.ids[0])} />
+          ) : item.type === "document" ? (
+            <DocumentRow
+              key={`d${item.document.id}`}
+              side={side}
+              document={item.document}
+              isFirst={index === 0}
+              isFolded={item.isFolded}
+              nMatches={item.nMatches}
+              isEmpty={item.isEmpty === true}
+              isLinked={linkedAnchors?.has(getAnchorKey({ kind: "document", id: item.document.id })) ?? false}
+              asis={props.asis}
+              canWrite={canWrite}
+              t={t}
+              onFold={props.onFoldDocument}
+              onMenu={openMenu}
+            />
+          ) : (
+            <ParagraphRow
+              key={item.info.paragraph.id}
+              side={side}
+              info={item.info}
+              depth={item.depth}
+              hasChildren={item.hasChildren}
+              isFolded={item.isFolded}
+              tone={item.tone}
+              search={item.kind === undefined ? null : props.search}
+              matchKind={item.kind ?? null}
+              showHidden={props.showHidden}
+              isCursor={props.cursorId === item.info.paragraph.id}
+              isSelected={props.selected.has(item.info.paragraph.id)}
+              isAncestor={props.ancestors.has(item.info.paragraph.id)}
+              isLinked={isParagraphLinked(item.info.paragraph.id)}
+              isOpen={props.openLines.has(item.info.paragraph.id)}
+              lineLimit={readLineLimit(props.fullLines, item.info.paragraph.id)}
+              pickedLines={props.cursorId === item.info.paragraph.id ? props.pickedLines : NO_LINES}
+              armedLineId={props.cursorId === item.info.paragraph.id ? props.armedLineId : null}
+              menuId={menu?.id ?? null}
+              asisState={props.asis?.states.get(item.info.paragraph.id)}
+              asisPending={props.asis?.pending.get(`paragraph:${item.info.paragraph.id}`)}
+              // 줄의 낙관 칩은 펼친 문단만 읽는다 - 접힌 행은 늘 같은 빈 표를 받아 보낼 때마다 다시 그려지지 않는다
+              linePending={props.asis !== undefined && props.openLines.has(item.info.paragraph.id) ? props.asis.pending : NO_PENDING}
+              needsJustification={props.asis?.noJustification.has(item.info.paragraph.id) ?? false}
+              isConfirmed={props.asis?.confirmed.has(item.info.paragraph.id) ?? false}
+              tobeIndex={props.asis?.tobeIndex}
+              count={props.tobe?.counts.get(item.info.paragraph.id) ?? 0}
+              from={props.tobe?.fromKeys.get(item.info.paragraph.id) ?? ""}
+              isPointed={props.tobe !== undefined && props.tobe.pointedId === item.info.paragraph.id}
+              isOff={props.tobe !== undefined && props.tobe.links.bright !== null && !props.tobe.links.bright.has(item.info.paragraph.id)}
+              followKey={props.tobe !== undefined && props.tobe.links.sent.has(item.info.paragraph.id) ? props.tobe.links.cursorKey : null}
+              suggestRank={props.tobe?.links.suggestRank.get(item.info.paragraph.id) ?? null}
+              canWrite={canWrite}
+              t={t}
+              onParagraphClick={props.onParagraphClick}
+              onLineClick={props.onLineClick}
+              onToggle={props.onToggleLines}
+              onFold={props.onFold}
+              onShowAllLines={props.onShowAllLines}
+              onMenu={openMenu}
+              onJump={props.onJump}
+            />
+          ),
+        )}
+        {list.hasMore && <LoadMoreBlock sentinelRef={list.sentinelRef} rowHeight={ROW_HEIGHT} testId={`${testIdBase}-more`} />}
+        {tip.node}
+      </div>
+      <HoverEdge scroller={`[data-testid="${testIdBase}-list"]`} links={linkedAnchors ?? linkedIds} expected={nLinked} testId={`${testIdBase}-hover`} />
+      {menu !== null && (
+        <TreeMenu
+          key={menu.id}
+          menu={menu}
+          asis={props.asis}
+          t={t}
+          onClose={closeMenu}
+          onPick={pickMenu}
+        />
+      )}
+      {dialog?.kind === "split" && <SplitLineDialog text={dialog.text} cuts={dialog.cuts} onSubmit={submitDialog} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "read_table" && <ReadTableDialog table={dialog.table} onSubmit={submitDialog} onClose={() => setDialog(null)} />}
+    </section>
+  );
+});
+
+/** 열린 메뉴 - 보낼 대상이 있으면(As-is) 보내기 항목 뒤에 문단 항목, 아니면 문단 항목만. 꺼진 항목의 까닭(data-tip)은 메뉴 안의 툴팁이 띄운다 */
+function TreeMenu({ menu, asis, t, onClose, onPick }: { menu: OpenMenu; asis: AsisDecor | undefined; t: TFunc; onClose: () => void; onPick: (subject: MenuSubject, pick: ParagraphMenuPick) => void }) {
+  const [anchorRef] = useState(() => ({ current: menu.anchor }));
+  const subject = menu.subject;
+  const paragraphItems = subject === null ? null : <ParagraphMenuItems subject={subject} testId={menu.id} t={t} onPick={(pick) => onPick(subject, pick)} />;
+  if (menu.source !== null && asis !== undefined) {
+    return (
+      <SourceMenu
+        anchor={menu.anchor}
+        source={menu.source}
+        hasNode={asis.hasTarget}
+        onAction={asis.onMenuAction}
+        onClose={onClose}
+        extra={
+          paragraphItems !== null && (
+            <>
+              <div className="menu-sep" role="separator" />
+              {paragraphItems}
+            </>
+          )
+        }
+      />
+    );
+  }
+  return (
+    <Menu anchorRef={anchorRef} onClose={onClose} testId={menu.id} align="end" label={t("assign.para.menu")}>
+      {paragraphItems}
+    </Menu>
+  );
+}
+
+/** 줄 끝 ⋯ - 줄에 올리거나 포커스일 때만 보인다(.tree-menu · .asg-more, 연 동안은 aria-expanded로 늘) */
+function MoreButton({ className, label, testId, isExpanded, onOpen }: { className: string; label: string; testId: string; isExpanded: boolean; onOpen: (event: MouseEvent<HTMLButtonElement>) => void }) {
+  return (
+    <button
+      type="button"
+      className={className}
+      data-menu-anchor
+      data-tip={label}
+      aria-label={label}
+      aria-haspopup="menu"
+      aria-expanded={isExpanded}
+      data-testid={testId}
+      onClick={(event) => {
+        event.stopPropagation();
+        onOpen(event);
+      }}
+      onDoubleClick={(event) => event.stopPropagation()}
+    >
+      <MoreHorizontal size={14} strokeWidth={1.5} aria-hidden />
+    </button>
+  );
+}
+
+/** 줄의 ⋯ 단추 자리로 메뉴를 연다(오른쪽 클릭) - 단추가 없으면(쓸 수 없음) 브라우저 메뉴 그대로 */
+function readRowAnchor(event: MouseEvent<HTMLElement>): HTMLElement | null {
+  return event.currentTarget.querySelector<HTMLElement>("[data-menu-anchor]");
+}
+
+interface DocumentRowProps {
+  side: Side;
+  document: SideDocument;
+  isFirst: boolean;
+  isFolded: boolean;
+  /** 거름 보기일 때 이 문서에서 맞은 문단 수 - 진행 수 대신 보이고, 0이면 머리를 흐린다 */
+  nMatches: number | undefined;
+  /** 맞는 것 없는 문서 - 이름 줄만(P7) */
+  isEmpty: boolean;
+  isLinked: boolean;
+  asis: AsisDecor | undefined;
+  canWrite: boolean;
+  t: TFunc;
+  onFold: (documentId: number) => void;
+  onMenu: (menu: OpenMenu) => void;
+}
+
+function DocumentRow({ side, document, isFirst, isFolded, nMatches, isEmpty, isLinked, asis, canWrite, t, onFold, onMenu }: DocumentRowProps) {
+  const targets = asis?.documentTargets.get(document.id);
+  const pendingPick = asis?.pending.get(`document:${document.id}`);
+  const chip = asis === undefined ? null : buildDocumentChip(targets, pendingPick, asis.tobeIndex);
+  const progress = asis?.documentProgress.get(document.id);
+  const source: SourceRef = { kind: "document", id: document.id };
+  const menuId = `assign-menu-document-${document.id}`;
+  // 문서 메뉴는 As-is 보내기뿐이다(문단 조작은 문단 · 줄에서)
+  const canMenu = canWrite && asis !== undefined;
+  return (
+    <>
+      {!isFirst && <TreeGap />}
+      <TreeDocHead
+        data-testid={`assign-doc-${document.id}`}
+        data-side={side}
+        data-folded={isFolded ? "" : undefined}
+        data-faded={nMatches === 0 ? "" : undefined}
+        data-empty={isEmpty ? "" : undefined}
+        data-linked={isLinked ? "" : undefined}
+        onContextMenu={(event) => {
+          const anchor = canMenu ? readRowAnchor(event) : null;
+          if (anchor === null) return;
+          event.preventDefault();
+          onMenu({ anchor, source, subject: null, id: menuId });
+        }}
+        toggle={<TreeToggle kind="fold" isOpen={!isFolded} label={t(isFolded ? "assign.para.unfoldDocument" : "assign.para.foldDocument")} testId={`assign-doc-${document.id}-fold`} onToggle={() => onFold(document.id)} />}
+        number={document.doc_no || t("assign.asis.noNumber")}
+        title={document.title}
+        right={
+          <>
+            {chip !== null && asis !== undefined && <StatusChip chip={chip} testId={`assign-doc-${document.id}-chip`} t={t} nodeHover={buildTargetHover(listTargetIds(targets), pendingPick, asis.tobeIndex, t)} />}
+            {nMatches !== undefined ? (
+              <span className="tree-doc-count" data-testid={`assign-doc-${document.id}-matches`}>
+                {t("tree.doc.matches", { n: nMatches })}
+              </span>
+            ) : (
+              // 남은 일은 여기와 띠의 수로 짚는다 - 줄에는 Unassigned 칩을 두지 않는다(D7)
+              asis !== undefined && (
+                <span className="tree-doc-count" data-testid={`assign-doc-${document.id}-progress`}>
+                  {progress ? `${progress.assigned} / ${progress.paragraphs}` : "0 / 0"}
+                </span>
+              )
+            )}
+          </>
+        }
+        more={canMenu && <MoreButton className="asg-more" label={t("assign.menu.document")} testId={`assign-doc-${document.id}-menu`} isExpanded={false} onOpen={(event) => onMenu({ anchor: event.currentTarget, source, subject: null, id: menuId })} />}
+      />
+    </>
+  );
+}
+
+interface ParagraphRowProps {
+  side: Side;
+  info: ParagraphInfo;
+  depth: number;
+  hasChildren: boolean;
+  isFolded: boolean;
+  /** 거름 보기의 톤 - ancestor는 톤 다운(구조만) */
+  tone: FilterTone | undefined;
+  /** 칠할 찾기 - 찾기에 맞은 문단일 때만(조상 · 커서 · 펼친 틈은 칠하지 않는다) */
+  search: SearchQuery | null;
+  matchKind: MatchKind | null;
+  showHidden: boolean;
+  isCursor: boolean;
+  isSelected: boolean;
+  isAncestor: boolean;
+  isLinked: boolean;
+  isOpen: boolean;
+  lineLimit: number | null;
+  pickedLines: readonly number[];
+  armedLineId: number | null;
+  /** 열린 메뉴의 열쇠 - 연 ⋯의 aria-expanded */
+  menuId: string | null;
+  asisState: ParagraphState | undefined;
+  asisPending: PendingPick | undefined;
+  linePending: ReadonlyMap<string, PendingPick>;
+  needsJustification: boolean;
+  isConfirmed: boolean;
+  tobeIndex: ParagraphIndex | undefined;
+  count: number;
+  from: string;
+  isPointed: boolean;
+  isOff: boolean;
+  followKey: string | null;
+  suggestRank: number | null;
+  canWrite: boolean;
+  t: TFunc;
+  onParagraphClick: (paragraphId: number, mods: ClickMods) => void;
+  onLineClick: LineClickHandler | undefined;
+  onToggle: (paragraphId: number) => void;
+  onFold: (paragraphId: number) => void;
+  onShowAllLines: (paragraphId: number) => void;
+  onMenu: (menu: OpenMenu) => void;
+  onJump: (request: JumpRequest, reveal: boolean) => void;
+}
+
+type LineSearch = { query: SearchQuery; hits: ReadonlyMap<number, MatchKind> } | null;
+
+const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
+  const { side, info, depth, hasChildren, isFolded, tone, search, matchKind, showHidden, isOpen, t } = props;
+  const { paragraph } = info;
+  const isAsis = side === "asis";
+  const tobeIndex = props.tobeIndex;
+  const chips = isAsis && tobeIndex !== undefined ? buildParagraphChips(props.asisState, props.asisPending, tobeIndex, props.needsJustification) : [];
+  const decided = chips.find((chip) => chip.tone === "deleted" || chip.tone === "na")?.tone;
+  const source: SourceRef | null = isAsis && !paragraph.hidden ? { kind: "paragraph", id: paragraph.id } : null;
+  const menuId = `assign-menu-paragraph-${paragraph.id}`;
+  const label = paragraph.label;
+  const marks = search === null || matchKind === null ? null : markSearchFields([label, paragraph.title], search, matchKind);
+  // 줄 글로 걸렸으면 찾는 동안 걸린 줄을 펼쳐 칠한다(사용자 요청 2026-12-06) - 판정은 assign-model findParagraphLineHits, 그릴 줄은 lines-open planShownLines
+  const lineHits = search === null || matchKind === null ? null : findParagraphLineHits(info, search);
+  const bodyLines = isOpen || (lineHits?.revealed.length ?? 0) > 0 ? listBodyLines(info, showHidden) : [];
+  const shown = planShownLines(bodyLines, (line) => line.id, { isOpen, lineLimit: props.lineLimit, revealed: lineHits?.revealed ?? NO_LINES });
+  const lineSearch: LineSearch = lineHits === null || lineHits.hits.size === 0 || search === null ? null : { query: search, hits: lineHits.hits };
+  const openRowMenu = (anchor: HTMLElement) => {
+    // 고른 것 위에서 열면 고름을 그대로 둔다(As-is) - 보내기가 고른 문단 전부에 닿는다
+    if (isAsis && !props.isSelected) props.onParagraphClick(paragraph.id, { shift: false, ctrl: false });
+    props.onMenu({ anchor, source, subject: { kind: "paragraph", info }, id: menuId });
+  };
+  return (
+    <>
+      <TreeRow
+        className="asg-para"
+        depth={depth}
+        role="option"
+        aria-selected={props.isSelected}
+        data-testid={`assign-para-${paragraph.id}`}
+        data-side={side}
+        data-cursor={isAsis && props.isCursor ? "" : undefined}
+        data-picked={!isAsis && props.isSelected ? "" : undefined}
+        data-pointed={props.isPointed ? "" : undefined}
+        data-off={props.isOff ? "" : undefined}
+        data-follow={props.followKey === null ? undefined : ""}
+        data-leaf={hasLinesBelow(info, showHidden) ? undefined : ""}
+        data-ancestor-of-selected={props.isAncestor ? "" : undefined}
+        data-confirmed={props.isConfirmed ? "" : undefined}
+        data-selected={isAsis && props.isSelected ? "" : undefined}
+        data-linked={props.isLinked ? "" : undefined}
+        data-hidden={paragraph.hidden ? "" : undefined}
+        data-dim={paragraph.hidden || decided !== undefined ? "" : undefined}
+        data-struck={decided === "deleted" ? "" : undefined}
+        data-hv={`${isAsis ? "g" : "n"}:${paragraph.id}`}
+        data-state={isAsis ? (props.asisState?.state ?? "unassigned") : undefined}
+        data-tone={tone}
+        data-search-hit={matchKind ?? undefined}
+        onMouseDown={preventModifierSelect}
+        onClick={(event) => props.onParagraphClick(paragraph.id, readMods(event))}
+        onContextMenu={(event) => {
+          const anchor = props.canWrite ? readRowAnchor(event) : null;
+          if (anchor === null) return;
+          event.preventDefault();
+          openRowMenu(anchor);
+        }}
+        // 거름 보기(tone이 있다)는 문단 접힘을 듣지 않는다 - 접기 단추를 두면 눌러도 화면은 그대로이고 접힘만 몰래 바뀐다
+        toggle={
+          hasChildren ? (
+            tone !== undefined ? null : <TreeToggle kind="fold" isOpen={!isFolded} label={t(isFolded ? "assign.para.unfold" : "assign.para.fold")} testId={`assign-para-${paragraph.id}-fold`} onToggle={() => props.onFold(paragraph.id)} />
+          ) : (
+            <TreeToggle kind="lines" isOpen={isOpen} label={t(isOpen ? "assign.para.hideLines" : "assign.para.showLines")} testId={`assign-para-${paragraph.id}-toggle`} onToggle={() => props.onToggle(paragraph.id)} />
+          )
+        }
+        number={marks === null ? label : <TreeMarks pieces={marks[0]} />}
+        text={
+          marks === null ? (
+            paragraph.title
+          ) : (
+            <>
+              {matchKind === "similar" && <TreeSimilar testId={`assign-para-${paragraph.id}-similar`} />}
+              <TreeMarks pieces={marks[1]} />
+              {isMarked(marks) ? null : <TreeInText label={t("tree.inText")} tip={t("tree.inText.tip")} testId={`assign-para-${paragraph.id}-intext`} />}
+            </>
+          )
+        }
+        right={
+          <>
+            {paragraph.order_break && (
+              // 번호 튐은 툴팁만(창 · 끄기 없음, 한 문단 모델 §5.2) - 판정은 서버(find_order_breaks)
+              <span className="asg-break" role="img" aria-label={t("assign.para.breakTip")} data-tip={t("assign.para.breakTip")} data-testid={`assign-para-${paragraph.id}-break`}>
+                <TriangleAlert size={12} strokeWidth={1.5} aria-hidden />
+              </span>
+            )}
+            {isAsis && tobeIndex !== undefined && (
+              <StatusChips chips={chips} testId={`assign-para-${paragraph.id}-chip`} t={t} nodeHover={buildTargetHover(listSentTargetIds(props.asisState), props.asisPending, tobeIndex, t)} />
+            )}
+            {props.isConfirmed && (
+              <span className="asg-confirm" data-testid={`assign-para-${paragraph.id}-confirmed`} aria-hidden>
+                <Check size={11} strokeWidth={3} />
+              </span>
+            )}
+            {props.followKey !== null && (
+              <span className="asg-follow" data-tip={t("assign.links.from", { key: props.followKey })} data-testid={`assign-para-${paragraph.id}-follow`}>
+                ← {props.followKey}
+              </span>
+            )}
+            {props.suggestRank !== null && (
+              <span className="asg-sug" data-tip={t("assign.links.suggestion", { n: props.suggestRank })} data-testid={`assign-para-${paragraph.id}-suggest`}>
+                {props.suggestRank}
+              </span>
+            )}
+            {!isAsis && (
+              <span className="asg-count" data-zero={props.count === 0 ? "" : undefined} data-tip={props.from === "" ? t("assign.tobe.count", { n: props.count }) : t("assign.tobe.countFrom", { n: props.count, keys: props.from })} data-testid={`assign-para-${paragraph.id}-count`} tabIndex={-1}>
+                {props.count}
+              </span>
+            )}
+          </>
+        }
+        more={props.canWrite && <MoreButton className="tree-menu" label={t("assign.para.menu")} testId={`assign-para-${paragraph.id}-menu`} isExpanded={props.menuId === menuId} onOpen={(event) => openRowMenu(event.currentTarget)} />}
+      />
+      {(isOpen || shown.isHitView) && (
+        <div className="asg-lines" style={{ "--d": depth } as CSSProperties} data-tree-block data-search-lines={shown.isHitView ? "" : undefined} data-testid={`assign-para-${paragraph.id}-lines`}>
+          {shown.rows.map((line) => (
+            <LineRow
+              key={line.id}
+              side={side}
+              info={info}
+              line={line}
+              state={props.asisState}
+              pending={props.linePending.get(`line:${line.id}`)}
+              tobeIndex={tobeIndex}
+              isSelected={props.pickedLines.includes(line.id)}
+              isArmed={props.armedLineId === line.id}
+              pickedLines={props.pickedLines}
+              search={lineSearch}
+              menuId={props.menuId}
+              canWrite={props.canWrite}
+              t={t}
+              onLineClick={props.onLineClick}
+              onMenu={props.onMenu}
+              onJump={props.onJump}
+            />
+          ))}
+          {shown.more > 0 && <TreeLinesMore count={shown.more} testId={`assign-para-${paragraph.id}-lines-more`} onOpen={() => props.onShowAllLines(paragraph.id)} />}
+        </div>
+      )}
+    </>
+  );
+});
+
+/**
+ * 줄 글 - 찾기에 걸린 줄이면 그 줄의 종류로 칠한다(Exact 진하게 · In order 옅게 · Similar 더 옅게 - tree-search markSearchFields), Similar면 맨 앞에 ≈ 표지.
+ * 아이콘이 든 줄은 글을 나눠 그리니 칠 없이 둔다(줄의 data-search-hit와 ≈는 단다)
+ */
+function renderLineText(line: ParagraphLine, search: LineSearch, plain: ReactNode): ReactNode {
+  const kind = search?.hits.get(line.id);
+  if (search === null || kind === undefined) return plain;
+  const body = line.text === "" || line.icon_tokens.length > 0 ? plain : <TreeMarks pieces={markSearchFields([line.text], search.query, kind)[0]} />;
+  if (kind !== "similar") return body;
+  return (
+    <>
+      <TreeSimilar testId={`assign-line-${line.id}-similar`} />
+      {body}
+    </>
+  );
+}
+
+interface LineRowProps {
+  side: Side;
+  info: ParagraphInfo;
+  line: ParagraphLine;
+  state: ParagraphState | undefined;
+  pending: PendingPick | undefined;
+  tobeIndex: ParagraphIndex | undefined;
+  isSelected: boolean;
+  isArmed: boolean;
+  pickedLines: readonly number[];
+  search: LineSearch;
+  menuId: string | null;
+  canWrite: boolean;
+  t: TFunc;
+  onLineClick: LineClickHandler | undefined;
+  onMenu: (menu: OpenMenu) => void;
+  onJump: (request: JumpRequest, reveal: boolean) => void;
+}
+
+/** 펼친 문단의 줄 하나 - As-is 내용 줄은 따로 고르고 칩을 단다, 숨은 줄은 흐리게, 그림 · 표 줄은 누르면 Preview가 원본의 그 자리로 간다. 메뉴는 두 쪽 같다 */
+function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isArmed, pickedLines, search, menuId, canWrite, t, onLineClick, onMenu, onJump }: LineRowProps) {
+  const hit = search?.hits.get(line.id);
+  const isPickable = side === "asis" && !line.hidden && isContentLine(line) && onLineClick !== undefined;
+  const jump = readJump(side, info, line);
+  const id = `assign-menu-line-${line.id}`;
+  const chip = isPickable && tobeIndex !== undefined ? buildLineChip(state, line.id, pending, tobeIndex) : null;
+  const open = (anchor: HTMLElement) => {
+    // 고른 줄 위에서 열면 고름을 그대로 둔다 - 조작이 고른 줄 전부에 닿는다
+    if (isPickable && !isSelected) onLineClick?.(info.paragraph.id, line.id, { shift: false, ctrl: false }, { isDirect: true });
+    const lines = isPickable ? readMenuLines(info, line, isSelected ? pickedLines : [line.id]) : [line];
+    onMenu({ anchor, source: isPickable ? { kind: "line", id: line.id } : null, subject: { kind: "line", info, line, lines }, id });
+  };
+  const Icon = line.kind === "figure" ? ImageIcon : line.kind === "table" ? Table2 : null;
+  return (
+    <div
+      className="asg-line"
+      role={isPickable ? "option" : undefined}
+      aria-selected={isPickable ? isSelected : undefined}
+      data-testid={`assign-line-${line.id}`}
+      data-kind={line.kind}
+      data-dim={isPickable ? undefined : ""}
+      data-hidden={line.hidden ? "" : undefined}
+      data-edited={line.edited ? "" : undefined}
+      data-inherited={chip?.inherited ?? undefined}
+      data-selected={isSelected ? "" : undefined}
+      data-armed={isArmed ? "" : undefined}
+      data-jump={jump === null ? undefined : ""}
+      data-search-hit={hit}
+      data-search-miss={search !== null && hit === undefined && isContentLine(line) ? "" : undefined}
+      onMouseDown={isPickable ? preventModifierSelect : undefined}
+      onClick={(event) => {
+        if (isPickable) onLineClick?.(info.paragraph.id, line.id, readMods(event), { isDirect: false });
+        else if (jump !== null) onJump(jump, false);
+      }}
+      onContextMenu={(event) => {
+        if (!canWrite) return;
+        event.preventDefault();
+        open(event.currentTarget.querySelector<HTMLElement>("[data-menu-anchor]") ?? event.currentTarget);
+      }}
+    >
+      <span className="asg-line-text">
+        {jump !== null ? (
+          <JumpMark kind={line.kind === "table" ? "table" : "figure"} label={t("assign.preview.showIn")} testId={`assign-line-${line.id}-jump`} onReveal={() => onJump(jump, true)} />
+        ) : (
+          Icon !== null && <Icon size={13} strokeWidth={1.5} className="mr-1 inline-block align-[-2px]" aria-hidden />
+        )}
+        {renderLineText(line, search, line.text === "" ? t(`assign.asis.kind.${line.kind === "figure" ? "figure" : "blank"}`) : <IconText text={line.text} tokens={line.icon_tokens} documentId={info.document.id} />)}
+        {isArmed && (
+          <span className="asg-line-armed" data-testid={`assign-line-${line.id}-armed`}>
+            {t("assign.line.armed")}
+          </span>
+        )}
+      </span>
+      {chip !== null && tobeIndex !== undefined && (
+        <StatusChip chip={chip} testId={`assign-line-${line.id}-chip`} t={t} nodeHover={buildTargetHover(listTargetIds(readLineTargets(state, line.id)), pending, tobeIndex, t)} isCompact />
+      )}
+      {canWrite && <MoreButton className="asg-more" label={t("assign.para.lineMenu")} testId={`assign-line-${line.id}-menu`} isExpanded={menuId === id} onOpen={(event) => open(event.currentTarget)} />}
+    </div>
+  );
+}

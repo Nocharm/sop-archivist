@@ -72,7 +72,7 @@ node frontend/scripts/fake-ai-server.mjs    # 가짜 AI :9999(저장소 루트�
 - **새 권한(permission) — 3곳을 한 커밋에서:** backend `app/access/catalog.py` `PERMISSIONS` ↔ frontend `src/lib/access.ts` `PERMISSIONS`(같은 값·순서) ↔ i18n `permission.<key>`(en·ko). 키가 `permission.`으로 시작하면 메시지 키는 `permission.permission.manage`. 라우트는 `Depends(require_permission("<key>"))`(모르는 키는 import 때 `ValueError`). 카탈로그에서 뺀 키는 저장된 역할·부여에서 조용히 버려진다.
 - **새 env — 3곳:** `app/settings.py` · `.env.example` · `docker-compose.yml` backend `environment:`(`VAR: ${VAR:-}`). backend에 `env_file`이 없어 compose에 빠지면 서버에서만 조용히 기본값이다. 빈 문자열이 기동을 죽이는 int/bool은 Settings 기본값과 같은 폴백. 시크릿 값은 어디에도 쓰지 않는다.
 - **새 업무 규칙 거절 코드(`raise_rule`) = 프런트 문구:** `rule.<code>` en·ko를 같은 커밋에서(세부 사유는 `rule.<code>.<reason>`). 없으면 상태 코드 문구로 떨어진다 — backend `tests/test_invariants.py`가 코드마다 두 언어 문구가 있는지 본다.
-- **As-is · To-be 손질 도구(줄 메뉴 Hide/Show 등 두 쪽에 다 있는 조작) — 한쪽을 고치면 다른 쪽도 같은 커밋에서, 판정은 공용 함수 하나·말·아이콘은 공용 부품 (사용자 결정 2026-12-10)**: 판정은 backend 문단 조작의 `app/sop/paragraph_edit.py` 한 곳(스텝 4 — 옛 `line_hide.py`는 3.5에서 지웠다), 공용 메뉴 부품은 스텝 5가 세운다(옛 `components/assign/line-visibility-item.tsx`는 그때까지 낡았다). 규칙 자체는 그대로다.
+- **As-is · To-be 손질 도구(줄 메뉴 Hide/Show 등 두 쪽에 다 있는 조작) — 한쪽을 고치면 다른 쪽도 같은 커밋에서, 판정은 공용 함수 하나·말·아이콘은 공용 부품 (사용자 결정 2026-12-10)**: 판정은 backend 문단 조작의 `app/sop/paragraph_edit.py` 한 곳(서버가 줄 · 문단마다 `can_*`를 보낸다), 화면은 두 기둥이 같은 나무 `components/assign/paragraph-tree.tsx`와 같은 메뉴 `paragraph-menu.tsx`(켜짐은 `lib/paragraph-model.ts` `menuItemsFor` 한 곳 — `source-rules` "paragraph edit verdicts" · "Assign columns"). 규칙 자체는 그대로다.
 - **화면·동작·라벨을 바꾸면 사용 설명서(`frontend/public/manual/user-manual.md`)의 글도 같은 커밋에서** — backend만 고쳐 동작이 달라질 때도. 그림은 정식 업데이트 준비 때 바뀐 장면만(세부 `frontend/CLAUDE.md`, 설명서 버전 `docs/deploy/release.md`).
 
 ## Operations / Deployment

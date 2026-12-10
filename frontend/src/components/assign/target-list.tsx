@@ -10,70 +10,74 @@ import { StatusChip } from "@/components/assign/status-chip";
 import { JustificationField } from "@/components/assign/justification-box";
 import { MorphButton } from "@/components/ui/morph-button";
 import type { BundleJustification, MappingRow, Phrase, ResolvedTarget } from "@/lib/api-assign";
-import { describeTargets, formatNodeLabelWithDoc, type NodeIndex } from "@/lib/assign-model";
+import { describeTargets } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
+import { formatParagraphLabelWithDoc, isContentLine, listBodyLines, type ParagraphIndex } from "@/lib/paragraph-model";
 
 interface TargetListProps {
   /** 고른 대상 자신의 행(차례대로) */
   rows: readonly MappingRow[];
   /** 자기 행이 없을 때 위에서 물려받은 대상 */
   inherited: readonly ResolvedTarget[];
-  nodeIndex: NodeIndex;
-  /** 방금 글쇠로 보낸 섹션 - 그 카드가 한 번 떠오르고 ✓가 튄다(넘어가기 전 확정 표시) */
-  confirmedNodeId?: number | null;
+  /** To-be 문단 색인 */
+  tobeIndex: ParagraphIndex;
+  /** 방금 글쇠로 보낸 To-be 문단 - 그 카드가 한 번 떠오르고 ✓가 튄다(넘어가기 전 확정 표시) */
+  confirmedTargetId?: number | null;
   canWrite: boolean;
   onRemove: (mappingId: number) => void;
   onEditExtra: (mappingId: number, text: string) => void;
-  /** 다시 쓰기 제안 - 이 묶음에서 쓴 사유 · 전사 사유 목록 */
+  /** 다시 쓰기 제안 - 이 묶음(번들)에서 쓴 사유 · 전사 사유 목록 */
   own: readonly BundleJustification[];
   phrases: readonly Phrase[];
   /** 행마다 덧붙이는 것(다른 모듈) */
   renderExtra?: (row: MappingRow) => ReactNode;
 }
 
-function formatTarget(kind: MappingRow["target_kind"], nodeId: number | null, nodeIndex: NodeIndex, t: (key: string) => string): string {
-  if (kind === "node" && nodeId !== null) return formatNodeLabelWithDoc(nodeId, nodeIndex);
+function formatTarget(kind: MappingRow["target_kind"], targetId: number | null, tobeIndex: ParagraphIndex, t: (key: string) => string): string {
+  if (kind === "paragraph" && targetId !== null) return formatParagraphLabelWithDoc(targetId, tobeIndex);
   return t(kind === "na" ? "assign.na" : "assign.deleted");
 }
 
-export function TargetList({ rows, inherited, nodeIndex, confirmedNodeId = null, canWrite, onRemove, onEditExtra, own, phrases, renderExtra }: TargetListProps) {
+export function TargetList({ rows, inherited, tobeIndex, confirmedTargetId = null, canWrite, onRemove, onEditExtra, own, phrases, renderExtra }: TargetListProps) {
   const { t } = useI18n();
   if (rows.length === 0) {
     if (inherited.length === 0) return null;
-    const via = inherited[0].via === "document" ? "document" : "group";
+    const via = inherited[0].via === "document" ? "document" : "paragraph";
     return (
       <div className="grid gap-1" data-testid="assign-targets-inherited">
         <p className="text-xs text-ink-3">{t(`assign.targets.inherited.${via}`)}</p>
-        <StatusChip chip={{ ...describeTargets(inherited, nodeIndex), inherited: via, isPending: false }} testId="assign-targets-inherited-chip" t={t} />
+        <StatusChip chip={{ ...describeTargets(inherited, tobeIndex), inherited: via, isPending: false }} testId="assign-targets-inherited-chip" t={t} />
       </div>
     );
   }
   return (
     <ul className="grid gap-1.5" data-testid="assign-targets" data-hv-pane="send">
       {rows.map((row) => {
-        const node = row.target_kind === "node" && row.target_node_id !== null ? nodeIndex.get(row.target_node_id)?.node : undefined;
+        const info = row.target_kind === "paragraph" && row.target_paragraph_id !== null ? tobeIndex.get(row.target_paragraph_id) : undefined;
+        // 카드의 첫 줄 - To-be 문단의 대표 줄 다음 첫 내용 줄
+        const firstText = info === undefined ? "" : (listBodyLines(info, false).find(isContentLine)?.text ?? "");
         return (
           <li
             key={row.id}
             className="asg-tcard hover-row"
             data-kind="sent"
             data-tone={row.target_kind}
-            data-confirmed={confirmedNodeId !== null && row.target_node_id === confirmedNodeId ? "" : undefined}
+            data-confirmed={confirmedTargetId !== null && row.target_paragraph_id === confirmedTargetId ? "" : undefined}
             data-testid={`assign-target-${row.id}`}
-            // 호버 연결(hv3) - 보낸 곳 카드에 올리면 Tree의 그 섹션을 짚는다
-            data-hv={node === undefined ? undefined : `n:${row.target_node_id}`}
+            // 호버 연결(hv3) - 보낸 곳 카드에 올리면 Tree의 그 To-be 문단을 짚는다
+            data-hv={info === undefined ? undefined : `n:${row.target_paragraph_id}`}
           >
             <span className="asg-tcard-n" aria-hidden>
               <Check size={11} strokeWidth={3} />
             </span>
             <span className="asg-tcard-p" data-testid={`assign-target-${row.id}-label`}>
-              {formatTarget(row.target_kind, row.target_node_id, nodeIndex, t)}
+              {formatTarget(row.target_kind, row.target_paragraph_id, tobeIndex, t)}
             </span>
             <span className="asg-tcard-k row-actions">
               {canWrite && <MorphButton icon={X} label={t("assign.targets.remove")} tone="danger" testId={`assign-target-${row.id}-remove`} onClick={() => onRemove(row.id)} />}
             </span>
-            {node !== undefined && node.title !== "" && <span className="asg-tcard-t">{node.title}</span>}
-            {node !== undefined && node.head_text !== "" && <span className="asg-tcard-s">{node.head_text}</span>}
+            {info !== undefined && info.paragraph.title !== "" && <span className="asg-tcard-t">{info.paragraph.title}</span>}
+            {firstText !== "" && <span className="asg-tcard-s">{firstText}</span>}
             <div className="asg-tcard-more">
               <JustificationField
                 value={row.justification_extra}

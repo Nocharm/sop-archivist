@@ -155,7 +155,7 @@ export function BatchJustificationPanel({ bundleId, loadKey, canWrite, isSending
                     </button>
                   )}
                   <span className="asg-bat-n" data-testid={`assign-batch-just-n-${at}`}>
-                    {t("assign.batch.just.counts", { rows: item.rows, groups: item.groups })}
+                    {t("assign.batch.just.counts", { rows: item.rows, paragraphs: item.paragraphs })}
                   </span>
                 </li>
               );

@@ -6,11 +6,12 @@ import { apiFetch, apiFetchBlobWithName } from "./api";
 /** 화면 빌드의 앱 버전 - backend는 버전을 모르므로 화면이 실어 Info 시트에 적게 한다(상단 바와 같은 값) */
 const APP_VERSION = process.env.APP_VERSION ?? "";
 
-/** 남은 일 항목에 든 번호 묶음 하나 - 서버가 Excel 차례(position)로 보낸다(묶음 단위 항목만) */
-export interface UnresolvedGroup {
-  group_id: number;
+/** 남은 일 항목에 든 As-is 문단 하나 - 서버가 Excel 차례(position)로 보낸다(문단 단위 항목만) */
+export interface UnresolvedParagraph {
+  paragraph_id: number;
   position: number;
-  key: string;
+  /** 문단 번호 글(번호 없는 문단은 빈 글) */
+  label: string;
   doc_no: string;
   title: string;
 }
@@ -23,14 +24,15 @@ export interface UnresolvedItem {
   href: string | null;
   /** 알림만 - 남은 일 수에 들지 않는다 */
   notice: boolean;
-  /** 묶음 단위 항목(미배정 · 일부 · 번호 튐 · 사유 없음)의 묶음들 - 앞 200개까지, 다른 항목은 빈 목록 */
-  groups: UnresolvedGroup[];
-  /** 묶음이 더 있는데 서버가 상한(앞 200개)에서 잘랐다 - 화면은 이 값만 본다 */
-  groups_truncated: boolean;
+  /** 문단 단위 항목(미배정 · 일부 · 번호 튐 · 사유 없음)의 문단들 - 앞 200개까지, 다른 항목은 빈 목록 */
+  paragraphs: UnresolvedParagraph[];
+  /** 문단이 더 있는데 서버가 상한(앞 200개)에서 잘랐다 - 화면은 이 값만 본다 */
+  paragraphs_truncated: boolean;
 }
 
 export interface PreviewRowMeta {
-  group_id: number;
+  /** As-is 문단 */
+  paragraph_id: number;
   mapping_id: number | null;
   /** 같은 묶음의 윗행과 같은 칸(cells 자리 0부터) - 흐리게 그린다 */
   shared_cols: number[];
@@ -85,9 +87,9 @@ function buildVersionQuery(extra: Record<string, string> = {}): string {
   return query ? `?${query}` : "";
 }
 
-/** 미리보기 - aroundGroup(배정 화면 바닥 시트)이면 시트마다 그 As-is 묶음의 첫 행을 가운데로 한 500행 창, 없으면 앞 500행(6절) */
-export function getExportPreview(bundleId: number, signal?: AbortSignal, aroundGroup?: number): Promise<ExportPreview> {
-  const extra: Record<string, string> = aroundGroup === undefined ? {} : { around_group: String(aroundGroup) };
+/** 미리보기 - aroundParagraph(배정 화면 바닥 시트)이면 시트마다 그 As-is 문단의 첫 행을 가운데로 한 500행 창, 없으면 앞 500행(6절) */
+export function getExportPreview(bundleId: number, signal?: AbortSignal, aroundParagraph?: number): Promise<ExportPreview> {
+  const extra: Record<string, string> = aroundParagraph === undefined ? {} : { around_paragraph: String(aroundParagraph) };
   return apiFetch<ExportPreview>(`/bundles/${bundleId}/export/preview${buildVersionQuery(extra)}`, { signal });
 }
 

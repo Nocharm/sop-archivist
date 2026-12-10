@@ -49,9 +49,9 @@ beforeEach(() => {
   api.listBundleJustifications.mockResolvedValue({
     revision: 5,
     items: [
-      { text: "Merged into WI.", rows: 2, groups: 2 },
-      { text: "merged into the WI", rows: 1, groups: 1 },
-      { text: "Split by task.", rows: 4, groups: 3 },
+      { text: "Merged into WI.", rows: 2, paragraphs: 2 },
+      { text: "merged into the WI", rows: 1, paragraphs: 1 },
+      { text: "Split by task.", rows: 4, paragraphs: 3 },
     ],
   });
   host = document.createElement("div");
@@ -65,7 +65,7 @@ afterEach(async () => {
 });
 
 describe("Batch justification view", () => {
-  it("switches from Same text with the split button and lists value · rows · groups in the server order", async () => {
+  it("switches from Same text with the split button and lists value · rows · paragraphs in the server order", async () => {
     await show(vi.fn());
     expect(find("exact")).not.toBeNull();
     expect(find("assign-batch-mode-exact")?.getAttribute("aria-pressed")).toBe("true");
@@ -75,7 +75,7 @@ describe("Batch justification view", () => {
     expect(find("assign-batch-mode-justification")?.getAttribute("aria-pressed")).toBe("true");
     expect(api.listBundleJustifications).toHaveBeenCalledWith(4, expect.anything());
     expect(texts()).toEqual(["Merged into WI.", "merged into the WI", "Split by task."]);
-    expect(find("assign-batch-just-n-2")?.textContent).toBe("Rows 4 · groups 3");
+    expect(find("assign-batch-just-n-2")?.textContent).toBe("Rows 4 · paragraphs 3");
     expect(find("assign-batch-just-count")?.textContent).toBe("3/3");
   });
 
@@ -118,7 +118,7 @@ describe("Batch justification view", () => {
   });
 
   it("keeps line breaks: the value shows its lines, Shift+Enter adds a line and Enter replaces with the lines", async () => {
-    api.listBundleJustifications.mockResolvedValue({ revision: 5, items: [{ text: "Line one.\nLine two.", rows: 2, groups: 1 }] });
+    api.listBundleJustifications.mockResolvedValue({ revision: 5, items: [{ text: "Line one.\nLine two.", rows: 2, paragraphs: 1 }] });
     const onReplace = vi.fn();
     await show(onReplace);
     await click("assign-batch-mode-justification");
@@ -146,7 +146,7 @@ describe("Batch justification view", () => {
     type(find("assign-batch-just-input") as HTMLTextAreaElement, "Merged into WI.");
     expect(find("assign-batch-just-plan")?.textContent).toBe("Rows to change: 1");
 
-    api.listBundleJustifications.mockResolvedValue({ revision: 6, items: [{ text: "merged into the WI", rows: 3, groups: 2 }] });
+    api.listBundleJustifications.mockResolvedValue({ revision: 6, items: [{ text: "merged into the WI", rows: 3, paragraphs: 2 }] });
     await show(vi.fn(), null, "6:0");
     expect(find("assign-batch-just-plan")?.textContent).toBe("Rows to change: 3");
   });
