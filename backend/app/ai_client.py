@@ -24,15 +24,17 @@ AiReasoning = Literal["high", "low"]
 _semaphores: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}
 # 임베딩 서버는 채팅과 다른 서버라 상한도 따로 센다 — 같이 세면 AI 순위가 자리를 다 쓰는 동안(호출마다 수십 초) 뜻으로 찾기가 기다린다
 _embed_semaphores: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}
+# 뒤에서 도는 임베딩(줄 벡터 만들기)은 한 번에 하나 — 여러 묶음을 함께 만들어도 사람이 기다리는 찾기의 자리를 쓰지 않는다
+_embed_background_semaphores: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}
 
 
-def _get_semaphore(known: dict[asyncio.AbstractEventLoop, asyncio.Semaphore]) -> asyncio.Semaphore:
+def _get_semaphore(known: dict[asyncio.AbstractEventLoop, asyncio.Semaphore], limit: int | None = None) -> asyncio.Semaphore:
     loop = asyncio.get_running_loop()
     semaphore = known.get(loop)
     if semaphore is None:
         for stale in [item for item in known if item.is_closed()]:
             del known[stale]
-        semaphore = asyncio.Semaphore(max(1, settings.ai_max_concurrency))
+        semaphore = asyncio.Semaphore(limit or max(1, settings.ai_max_concurrency))
         known[loop] = semaphore
     return semaphore
 
@@ -163,18 +165,20 @@ async def call_ai(
     )
 
 
-async def call_embeddings(texts: list[str], *, timeout_seconds: float | None = None) -> EmbedReply:
+async def call_embeddings(texts: list[str], *, timeout_seconds: float | None = None, is_background: bool = False) -> EmbedReply:
     """OpenAI 호환 /embeddings 호출 → 입력 순서대로 정렬한 벡터 + usage 반환.
 
     채팅(AI_*)과 별개인 임베딩 서버(EMBED_*)로 보내고, 동시 상한(AI_MAX_CONCURRENCY)도 채팅과 따로 센다.
-    timeout_seconds를 안 주면 AI_TIMEOUT_SECONDS — 사람이 기다리는 찾기는 짧게 준다.
+    timeout_seconds를 안 주면 AI_TIMEOUT_SECONDS — 사람이 기다리는 찾기는 짧게 주고, 그때는 자리를 기다린 시간까지 합쳐 끊는다(TimeoutError).
+    is_background는 사람이 기다리지 않는 호출 — 한 번에 하나만, 찾기와 다른 자리에서 돈다.
     서버가 index를 뒤섞어 줄 수 있어 index로 정렬하며, 개수가 다르면 ValueError — 벡터가 다른 문장에 붙으면 안 된다.
     네트워크/HTTP 오류는 예외로 전파. 토큰·원문은 로그에 남기지 않는다.
     """
     url = f"{settings.embed_base_url.rstrip('/')}/embeddings"
     payload = {"model": settings.embed_model, "input": texts}
     headers = {"Authorization": f"Bearer {settings.embed_api_token}"}
-    async with _get_semaphore(_embed_semaphores):
+    slot = _get_semaphore(_embed_background_semaphores, 1) if is_background else _get_semaphore(_embed_semaphores)
+    async with asyncio.timeout(timeout_seconds), slot:
         async with httpx2.AsyncClient(timeout=timeout_seconds or settings.ai_timeout_seconds) as client:
             response = await client.post(url, json=payload, headers=headers)
             response.raise_for_status()

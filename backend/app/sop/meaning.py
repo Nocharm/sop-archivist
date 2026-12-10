@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Annotated, Literal
 
+import httpx2
 import numpy as np
 from pydantic import BaseModel, StringConstraints
 from sqlalchemy import delete, func, select
@@ -36,7 +37,8 @@ SEARCH_FEATURE = "meaning_search"  # 사용량 행의 기능 이름 — 찾는 �
 INDEX_FEATURE = "meaning_index"  # 줄 글 벡터 만들기
 CHECK_FEATURE = "meaning_check"  # 서버가 답하는지 보기
 CHECK_TEXT = "connection check"
-INDEX_BATCH = 64  # 한 번에 보내는 글 수 — 키우면 빨리 끝나지만 한 요청이 오래 걸린다
+INDEX_BATCH = 32  # 한 번에 보내는 글 수 — 키우면 빨리 끝나지만 받는 수를 32로 막는 서버가 있어 요청마다 거절된 뒤 나눠 보내게 된다
+REJECT_STATUS = frozenset({400, 413, 422})  # 서버는 살아 있고 보낸 글(수 · 길이)을 받지 않은 것 — 나눠 보낸다
 SEARCH_TIMEOUT_SECONDS = 8.0  # 사람이 기다리는 호출(찾기 · 확인)의 상한(초) — 넘으면 답하지 않는 서버로 본다
 RETRY_SECONDS = 30.0  # 답하지 않은 서버를 다시 부르기까지(초) — 짧으면 죽은 서버를 찾을 때마다 기다린다
 FRESH_SECONDS = 60.0  # 마지막으로 답한 뒤 이 안이면 확인 호출 없이 되는 것으로 본다(초)
@@ -103,6 +105,7 @@ class _Memory:
     health: EmbedHealth = field(default_factory=EmbedHealth)
     tasks: dict[int, asyncio.Task[None]] = field(default_factory=dict)
     matrices: OrderedDict[tuple[int, str], _Matrix] = field(default_factory=OrderedDict)
+    rejected: set[tuple[str, str]] = field(default_factory=set)  # (모델, 글 해시) — 서버가 하나로도 받지 않은 글(너무 긴 줄). 다시 뜨면 한 번 더 보내 본다
 
 
 _memory = _Memory()
@@ -110,6 +113,10 @@ _memory = _Memory()
 
 class EmbedServerDown(Exception):
     """임베딩 서버가 답하지 않았거나 답을 읽을 수 없다 — 원래 오류는 주소가 실릴 수 있어 싣지 않는다."""
+
+
+class EmbedTextsRejected(Exception):
+    """서버는 답했지만 보낸 글을 받지 않았다(한 번에 너무 많거나 너무 길다) — 서버 상태는 그대로 둔다."""
 
 
 def is_meaning_on() -> bool:
@@ -120,11 +127,16 @@ def is_meaning_on() -> bool:
 async def embed_texts(login_id: str, feature: str, texts: list[str], timeout_seconds: float | None = None) -> np.ndarray:
     """글 → 길이 1의 벡터. 성공 · 실패를 서버 상태에 남긴다. DB 오류(사용량 행)는 서버 탓이 아니라 그대로 올린다."""
     try:
-        reply = await call_embeddings_recorded(login_id=login_id, feature=feature, texts=texts, timeout_seconds=timeout_seconds)
+        reply = await call_embeddings_recorded(
+            login_id=login_id, feature=feature, texts=texts, timeout_seconds=timeout_seconds, is_background=feature == INDEX_FEATURE
+        )
         vectors = normalize_vectors(reply.vectors)
     except SQLAlchemyError:
         raise
     except Exception as exc:  # noqa: BLE001 -- HTTP · 시간 초과 · 깨진 응답 모두 "답하지 않는 서버"다. 메시지에는 주소가 실려 클래스 이름만 남긴다
+        if isinstance(exc, httpx2.HTTPStatusError) and exc.response.status_code in REJECT_STATUS:
+            logger.info("embedding texts rejected: feature=%s n_texts=%d status=%d", feature, len(texts), exc.response.status_code)
+            raise EmbedTextsRejected from exc
         _memory.health.mark(ok=False)
         logger.warning("embedding call failed: feature=%s n_texts=%d error=%s", feature, len(texts), type(exc).__name__)
         raise EmbedServerDown from exc
@@ -133,8 +145,12 @@ async def embed_texts(login_id: str, feature: str, texts: list[str], timeout_sec
 
 
 async def check_embed_server(login_id: str) -> None:
-    """고정 글 하나를 보내 본다 — 안 되면 EmbedServerDown."""
-    await embed_texts(login_id, CHECK_FEATURE, [CHECK_TEXT], SEARCH_TIMEOUT_SECONDS)
+    """고정 글 하나를 보내 본다 — 안 되면 EmbedServerDown. 이 짧은 글도 받지 않으면 설정(모델 이름)이 틀린 것이라 답하지 않는 것과 같다."""
+    try:
+        await embed_texts(login_id, CHECK_FEATURE, [CHECK_TEXT], SEARCH_TIMEOUT_SECONDS)
+    except EmbedTextsRejected as exc:
+        _memory.health.mark(ok=False)
+        raise EmbedServerDown from exc
 
 
 # --- 줄 글 ---
@@ -150,6 +166,11 @@ def _read_text(text: str, number_len: int) -> tuple[str, str]:
 class _BundleTexts:
     texts: dict[str, str]  # 해시 → 글
     lines: dict[str, list[int]]  # 해시 → 그 글의 줄(문서 · 줄 차례)
+
+    @property
+    def wanted(self) -> set[str]:
+        """벡터가 있어야 할 글 — 서버가 받지 않은 글은 뺀다(세면 영영 다 읽지 못한다)."""
+        return {key for key in self.texts if (settings.embed_model, key) not in _memory.rejected}
 
 
 async def _load_texts(session: AsyncSession, bundle_id: int) -> _BundleTexts:
@@ -182,20 +203,38 @@ async def _load_stored(session: AsyncSession, bundle_id: int) -> set[str]:
 # --- 벡터 만들기 ---
 
 
+async def _embed_split(login_id: str, texts: dict[str, str]) -> dict[str, np.ndarray]:
+    """글 묶음의 벡터(해시 → 벡터) — 서버가 받지 않으면 반으로 나눠 다시 보내고, 하나로도 안 받는 글은 적어 두고 건너뛴다."""
+    try:
+        vectors = await embed_texts(login_id, INDEX_FEATURE, list(texts.values()))
+        return dict(zip(texts, vectors, strict=True))
+    except EmbedTextsRejected:
+        pass
+    keys = list(texts)
+    if len(keys) == 1:
+        await check_embed_server(login_id)  # 짧은 글도 안 받으면 글이 아니라 설정 탓이다 — 모든 글을 하나씩 보내지 않고 여기서 멈춘다
+        _memory.rejected.add((settings.embed_model, keys[0]))
+        return {}
+    middle = len(keys) // 2
+    first = await _embed_split(login_id, {key: texts[key] for key in keys[:middle]})
+    return first | await _embed_split(login_id, {key: texts[key] for key in keys[middle:]})
+
+
 async def _index_bundle(bundle_id: int, login_id: str) -> None:
     """벡터가 없는 글을 채우고, 묶음에 없는 글 · 다른 모델의 벡터를 지운다. AI 호출 동안 세션을 잡지 않는다."""
     model = settings.embed_model
     async with SessionLocal() as session:
         bundle = await _load_texts(session, bundle_id)
         stored = await _load_stored(session, bundle_id)
-    missing = [key for key in bundle.texts if key not in stored]
+    wanted = bundle.wanted
+    missing = [key for key in bundle.texts if key in wanted and key not in stored]
     for at in range(0, len(missing), INDEX_BATCH):
         keys = missing[at : at + INDEX_BATCH]
-        vectors = await embed_texts(login_id, INDEX_FEATURE, [bundle.texts[key] for key in keys])
+        vectors = await _embed_split(login_id, {key: bundle.texts[key] for key in keys})
         async with SessionLocal() as session:
             session.add_all([
                 LineVector(bundle_id=bundle_id, model=model, text_hash=key, vector=pack_vector(vector))
-                for key, vector in zip(keys, vectors, strict=True)
+                for key, vector in vectors.items()
             ])
             await session.commit()
     await _remove_unused(bundle_id, model)
@@ -255,18 +294,19 @@ async def load_meaning_status(session: AsyncSession, bundle_id: int, login_id: s
     """이 묶음에서 뜻으로 찾을 수 있나 — 벡터가 모자라면 뒤에서 만들기 시작하고, 다 있으면 서버가 답하는지 본다."""
     if not is_meaning_on():
         return MeaningStatusOut(state="off", indexed=0, total=0)
-    texts = (await _load_texts(session, bundle_id)).texts
+    bundle = await _load_texts(session, bundle_id)
     stored = await _load_stored(session, bundle_id)
     await session.close()  # 아래의 확인 호출 동안 연결을 잡지 않는다
-    n_indexed = len(texts.keys() & stored)
-    if n_indexed < len(texts) or len(stored) > n_indexed:
+    wanted = bundle.wanted
+    n_indexed = len(wanted & stored)
+    if n_indexed < len(wanted) or len(stored) > n_indexed:
         _start_index(bundle_id, login_id)
     elif not _memory.health.is_fresh and _memory.health.can_try:
         try:
             await check_embed_server(login_id)
         except EmbedServerDown:
             pass  # 상태가 down으로 나간다
-    return MeaningStatusOut(state=_read_state(n_indexed, len(texts)), indexed=n_indexed, total=len(texts))
+    return MeaningStatusOut(state=_read_state(n_indexed, len(wanted)), indexed=n_indexed, total=len(wanted))
 
 
 async def _load_matrix(session: AsyncSession, bundle_id: int) -> _Matrix | None:
@@ -308,15 +348,16 @@ async def search_by_meaning(session: AsyncSession, bundle_id: int, text: str, lo
         await session.close()
         await _clear_vectors(bundle_id)
     await session.close()  # 아래의 임베딩 호출 동안 연결을 잡지 않는다
-    n_indexed = 0 if matrix is None else len(bundle.texts.keys() & set(matrix.hashes))
-    if n_indexed < len(bundle.texts):
+    wanted = bundle.wanted
+    n_indexed = 0 if matrix is None else len(wanted & set(matrix.hashes))
+    if n_indexed < len(wanted):
         _start_index(bundle_id, login_id)
     hits: list[MeaningHitOut] = []
     if matrix is not None and _memory.health.can_try:
         try:
             query = (await embed_texts(login_id, SEARCH_FEATURE, [text], SEARCH_TIMEOUT_SECONDS))[0]
-        except EmbedServerDown:
-            query = None  # 상태가 down으로 나간다
+        except (EmbedServerDown, EmbedTextsRejected):
+            query = None  # 답하지 않으면 상태가 down으로 나가고, 찾는 글만 받지 않았으면 걸린 줄이 없다
         if query is not None and len(query) != matrix.rows.shape[1]:
             await _clear_vectors(bundle_id)
             n_indexed = 0
@@ -327,4 +368,4 @@ async def search_by_meaning(session: AsyncSession, bundle_id: int, text: str, lo
                 for row, level in await asyncio.to_thread(find_close_rows, matrix.rows, query)
                 for line_id in bundle.lines.get(matrix.hashes[row], ())
             ]
-    return MeaningSearchOut(state=_read_state(n_indexed, len(bundle.texts)), indexed=n_indexed, total=len(bundle.texts), hits=hits)
+    return MeaningSearchOut(state=_read_state(n_indexed, len(wanted)), indexed=n_indexed, total=len(wanted), hits=hits)

@@ -62,6 +62,8 @@ class Server:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.is_up = True
         self.dim = 16
+        self.max_texts = 1_000  # 한 번에 받는 글 수 — 넘으면 422
+        self.refused = ""  # 이 말이 든 글이 하나라도 있으면 400(너무 긴 줄을 흉내 낸다)
         self.sent: list[list[str]] = []
         install_ai_transport(monkeypatch, self.answer)
 
@@ -70,6 +72,10 @@ class Server:
         self.sent.append(texts)
         if not self.is_up:
             return httpx2.Response(503, json={})
+        if len(texts) > self.max_texts:
+            return httpx2.Response(422, json={})
+        if self.refused != "" and any(self.refused in text for text in texts):
+            return httpx2.Response(400, json={})
         return httpx2.Response(200, json=build_embed_body([_embed(text, self.dim) for text in texts]))
 
 
@@ -222,6 +228,28 @@ def test_indexing_that_fails_reports_down_then_retries(client: TestClient, serve
     server.is_up = True
     monkeypatch.setattr(meaning, "RETRY_SECONDS", 0.0)
     _wait_until(client, bundle_id, "ready")
+
+
+def test_a_server_that_takes_few_texts_and_refuses_a_long_line_still_gets_ready(client: TestClient, server: Server) -> None:
+    server.max_texts, server.refused = 5, "number 3 about"
+    bundle_id = create_bundle(client)["id"]
+    _upload(client, bundle_id, [*FILLER, WASH])
+    ready = _wait_until(client, bundle_id, "ready")
+    assert ready["indexed"] == ready["total"] == _count_vectors(client) >= 30  # 받지 않은 줄 하나만 빠진다
+    n_sent = len(server.sent)
+    assert _status(client, bundle_id)["state"] == "ready"
+    assert len(server.sent) == n_sent  # 받지 않은 글을 물을 때마다 다시 보내지 않는다
+    assert len(_search(client, bundle_id)["hits"]) == 1
+    assert _search(client, bundle_id, "filler line number 3 about")["state"] == "ready"  # 찾는 글 하나를 안 받은 것은 서버 탓이 아니다
+
+
+def test_a_server_that_refuses_every_text_is_down_and_is_not_asked_line_by_line(client: TestClient, server: Server) -> None:
+    server.max_texts = 0  # 모델 이름이 틀린 서버처럼 무엇을 보내도 거절한다
+    bundle_id = create_bundle(client)["id"]
+    _upload(client, bundle_id, [*FILLER, WASH])
+    _wait_until(client, bundle_id, "down")
+    assert len(server.sent) < 10
+    assert client.post("/api/admin/ai/embed-ping", headers=ADMIN).status_code == 502
 
 
 def test_a_model_swapped_under_the_same_name_is_indexed_again(client: TestClient, server: Server) -> None:

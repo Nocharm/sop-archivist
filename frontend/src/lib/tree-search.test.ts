@@ -18,6 +18,7 @@ import {
   pickSearchSeed,
   SIMILAR_MIN_EOJEOL_KO,
   SIMILAR_MIN_WORDS_EN,
+  stepFromHit,
   stepSearchHit,
   stepSearchScope,
   type SearchQuery,
@@ -151,6 +152,16 @@ describe("hits", () => {
     expect(stepSearchHit(2, 3, 1)).toBe(0);
     expect(stepSearchHit(0, 3, -1)).toBe(2);
     expect(stepSearchHit(0, 0, 1)).toBe(-1);
+  });
+
+  it("goes on from the last hit when more hits arrive, and starts over when that hit is gone", () => {
+    const hit = (id: number, tree: "asis" | "tobe" = "asis") => ({ tree, id, kind: "similar" as const });
+    const before = [hit(1), hit(2)];
+    const first = stepFromHit(before, null, 1);
+    expect(first).toEqual(hit(1));
+    expect(stepFromHit([hit(1), hit(2), hit(9, "tobe")], first, 1)).toEqual(hit(2));
+    expect(stepFromHit([hit(1, "tobe"), hit(2)], hit(1), 1)).toEqual(hit(1, "tobe"));
+    expect(stepFromHit([], first, 1)).toBeNull();
   });
 });
 

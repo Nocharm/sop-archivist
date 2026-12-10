@@ -9,7 +9,8 @@ import { listMeaningLines, type SimilarLevel } from "./tree-search";
 import { useLoaded } from "./use-loaded";
 
 const TYPING_PAUSE_MS = 300; // 글자를 치다 멈춘 뒤 찾기까지 - 줄이면 글자마다 임베딩 서버를 부른다
-const RECHECK_MS: Partial<Record<MeaningState, number>> = { indexing: 2_000, down: 30_000 }; // 상태를 다시 묻는 간격 - down은 서버의 다시 부르기 간격(30초)에 맞춘다
+const FAILED_RECHECK_MS = 30_000; // 우리 서버가 물음에 답하지 못했을 때(다시 띄우는 중 등) 다시 묻기까지
+const RECHECK_MS: Partial<Record<MeaningState, number>> = { indexing: 2_000, down: FAILED_RECHECK_MS }; // 상태를 다시 묻는 간격 - down은 서버의 다시 부르기 간격(30초)에 맞춘다
 
 export interface MeaningFind {
   /** 아직 모르면 null */
@@ -41,14 +42,6 @@ function waitPause(signal: AbortSignal): Promise<void> {
 export function useMeaningSearch(bundleId: number, text: string | null, level: SimilarLevel, linesKey: string): MeaningFind {
   const status = useLoaded((signal) => getMeaningStatus(bundleId, signal), `${bundleId}|${linesKey}`);
   const state = status.data?.state ?? null;
-  const recheck = useEffectEvent(() => status.reload());
-  useEffect(() => {
-    const ms = state === null ? undefined : RECHECK_MS[state];
-    if (ms === undefined) return;
-    const timer = setTimeout(recheck, ms);
-    return () => clearTimeout(timer);
-    // status.data · error는 다시 물을 때마다 새 객체다 - 같은 상태가 이어져도 다음 물음을 건다
-  }, [state, status.data, status.error]);
 
   const asked = text === null ? "" : text.trim().slice(0, MEANING_TEXT_MAX);
   const canFind = asked !== "" && (state === "ready" || state === "indexing");
@@ -61,11 +54,25 @@ export function useMeaningSearch(bundleId: number, text: string | null, level: S
     },
     canFind ? `${asked}|${state}|${linesKey}` : null,
   );
+  const isFailed = status.error !== null || found.error !== null;
+  const recheck = useEffectEvent(() => {
+    status.reload();
+    if (found.error !== null) found.reload();
+  });
+  useEffect(() => {
+    const ms = isFailed ? FAILED_RECHECK_MS : state === null ? undefined : RECHECK_MS[state];
+    if (ms === undefined) return;
+    const timer = setTimeout(recheck, ms);
+    return () => clearTimeout(timer);
+    // status.data · error는 다시 물을 때마다 새 객체다 - 같은 상태가 이어져도 다음 물음을 건다
+  }, [state, isFailed, status.data, status.error]);
+
   // 앞 찾는 글의 줄을 새 찾는 글에 보이지 않는다
   const result = canFind && found.data?.text === asked ? found.data.result : null;
   const lineIds = useMemo(() => (result === null ? null : listMeaningLines(result.hits, level)), [result, level]);
   return {
-    state,
+    // 물음이 실패한 동안은 쓸 수 없는 것과 같다 - "확인하는 중"이나 "…"에 멈춰 있지 않게
+    state: isFailed ? "down" : state,
     indexed: status.data?.indexed ?? 0,
     total: status.data?.total ?? 0,
     lineIds,

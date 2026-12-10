@@ -10,7 +10,7 @@ import { useDeferredValue, useMemo, useState } from "react";
 import type { ParagraphState } from "./api-assign";
 import { findAsisMatches, findParagraphHits, type StateFilter } from "./assign-model";
 import type { ParagraphInfo } from "./paragraph-model";
-import { countSearchHits, orderSearchHits, parseSearchQuery, SIMILAR_LEVELS, stepSearchHit, type MatchKind, type SearchCounts, type SearchHit, type SearchQuery, type SearchScope, type SimilarLevel } from "./tree-search";
+import { countSearchHits, orderSearchHits, parseSearchQuery, SIMILAR_LEVELS, stepFromHit, type MatchKind, type SearchCounts, type SearchHit, type SearchQuery, type SearchScope, type SimilarLevel } from "./tree-search";
 import { useMeaningSearch, type MeaningFind } from "./use-meaning-search";
 import { setUiPref, useUiPref } from "./use-ui-pref";
 
@@ -89,7 +89,7 @@ export function useTreeSearch({ bundleId, asis, states, filter, tobe, tobeDocume
   const [text, setText] = useState("");
   const [scope, setScope] = useState<SearchScope>("both");
   const [opened, setOpened] = useState<{ key: string; asis: ReadonlySet<number>; tobe: ReadonlySet<number> }>({ key: "", asis: NO_GAPS, tobe: NO_GAPS });
-  const [cursor, setCursor] = useState<{ key: string; at: number }>({ key: "", at: -1 });
+  const [cursor, setCursor] = useState<{ key: string; hit: SearchHit | null }>({ key: "", hit: null });
   // 글자를 칠 때 입력은 바로, 수천 줄의 거름 · 칠은 그 뒤에 - 긴 문서에서 입력이 밀리지 않는다
   const deferred = useDeferredValue(text);
   const similarLevel = useUiPref("similarLevel");
@@ -118,7 +118,6 @@ export function useTreeSearch({ bundleId, asis, states, filter, tobe, tobeDocume
   const viewKey = `${filter}|${scope}|${query?.similar?.minShare ?? ""}|${query?.phrase ?? ""}`;
   // 펼친 틈과 Enter가 간 자리는 거름 보기가 바뀌면 버린다 - 상태를 고쳐 쓰지 않고 열쇠가 다르면 비었다고 읽는다
   const isOpenedHere = opened.key === viewKey;
-  const hitKey = `${viewKey}|${hits.length}`;
   return {
     text,
     setText,
@@ -156,9 +155,9 @@ export function useTreeSearch({ bundleId, asis, states, filter, tobe, tobeDocume
       });
     },
     step(direction) {
-      const at = stepSearchHit(cursor.key === hitKey ? cursor.at : -1, hits.length, direction);
-      setCursor({ key: hitKey, at });
-      return hits[at] ?? null;
+      const hit = stepFromHit(hits, cursor.key === viewKey ? cursor.hit : null, direction);
+      setCursor({ key: viewKey, hit });
+      return hit;
     },
     viewKey,
   };

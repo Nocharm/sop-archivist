@@ -254,6 +254,15 @@ export function stepSearchHit(at: number, count: number, direction: 1 | -1): num
   return (at + direction + count) % count;
 }
 
+/**
+ * last에서 다음 · 앞 결과 - 자리 번호가 아니라 그 줄을 찾아 이어 간다. 뜻으로 찾은 줄이 뒤늦게 더해져도 처음으로 돌아가지 않는다.
+ * last가 결과에 이제 없으면(거름에서 빠짐) 처음 · 끝부터
+ */
+export function stepFromHit(hits: readonly SearchHit[], last: SearchHit | null, direction: 1 | -1): SearchHit | null {
+  const at = last === null ? -1 : hits.findIndex((hit) => hit.tree === last.tree && hit.id === last.id);
+  return hits[stepSearchHit(at, hits.length, direction)] ?? null;
+}
+
 /** 찾을 곳을 차례로 돌린다 - Both → As-is → To-be → Both(찾는 중의 Shift+/, 사용자 요청 2026-12-08) */
 export function stepSearchScope(scope: SearchScope): SearchScope {
   return SEARCH_SCOPES[(SEARCH_SCOPES.indexOf(scope) + 1) % SEARCH_SCOPES.length];

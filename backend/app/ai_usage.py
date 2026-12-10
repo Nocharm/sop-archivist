@@ -70,11 +70,11 @@ async def call_ai_recorded(
 
 
 async def call_embeddings_recorded(
-    *, login_id: str, feature: str, texts: list[str], timeout_seconds: float | None = None
+    *, login_id: str, feature: str, texts: list[str], timeout_seconds: float | None = None, is_background: bool = False
 ) -> EmbedReply:
     """call_embeddings 호출 결과를 사용량 행으로 남긴다 — 채팅의 call_ai_recorded와 같은 약속(세션 없음 · 원문 없음 · 실패도 한 행)."""
     try:
-        reply = await call_embeddings(texts, timeout_seconds=timeout_seconds)
+        reply = await call_embeddings(texts, timeout_seconds=timeout_seconds, is_background=is_background)
     except Exception:
         await _record_failure(login_id=login_id, feature=feature, model=settings.embed_model)
         raise
