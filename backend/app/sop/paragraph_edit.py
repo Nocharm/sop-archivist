@@ -480,7 +480,8 @@ def can_pick_line(line: JoinLineRef, *, is_content: bool, object_kind: str | Non
 async def find_object_start_lines(session: AsyncSession, bundle_id: int, side: str, line_ids: Collection[int]) -> set[int]:
     """그 줄들 가운데 오브젝트 시작 줄 — 내용 줄이 아닌 줄을 대상으로 보낼 때만 부른다(그 줄이 든 문서만 읽는다)."""
     wanted = set(line_ids)
-    views = [view for view in await load_side(session, bundle_id, side) if any(line.id in wanted for line in view.lines)]
+    document_ids = set(await session.scalars(select(DocLine.document_id).where(DocLine.id.in_(list(wanted))).distinct()))
+    views = await load_side(session, bundle_id, side, document_ids) if document_ids else []
     tables_of = await load_side_tables(session, [view.document_id for view in views])
     found: set[int] = set()
     for view in views:

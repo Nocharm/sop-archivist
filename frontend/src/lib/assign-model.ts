@@ -454,9 +454,12 @@ export function readTargetParagraph(target: TargetLike, index: ParagraphIndex): 
   return lineId === null ? null : (findLineOwner(index, lineId)?.info.paragraph.id ?? null);
 }
 
-/** 줄 대상의 글(`2.1 · 1)` · `2.1 · 1), 2)`) - 줄마다 서버 표지(marker), 없으면 줄 글 앞 12자 + … (줄 단위 매핑 설계 §5.7) */
-export function formatLineTargetLabel(paragraphLabel: string, lines: readonly Pick<ParagraphLine, "marker" | "text">[]): string {
-  const marks = lines.map((line) => line.marker || (line.text.length > LINE_TEXT_MAX ? `${line.text.slice(0, LINE_TEXT_MAX)}…` : line.text));
+/** 글 없는 줄(그림 · 표 자리 - 고를 수 있는 오브젝트 시작 줄)의 대상 글. 캡션 · 오브젝트 이름과 같은 영어 낱말(Excel Step No.의 `Table 1`) */
+const LINE_KIND_WORDS: Partial<Record<ParagraphLine["kind"], string>> = { figure: "Figure", table: "Table" };
+
+/** 줄 대상의 글(`2.1 · 1)` · `2.1 · 1), 2)`) - 줄마다 서버 표지(marker), 없으면 줄 글 앞 12자 + …, 글도 없으면 줄 종류(`2.1 · Figure`, 줄 단위 매핑 설계 §5.7) */
+export function formatLineTargetLabel(paragraphLabel: string, lines: readonly Pick<ParagraphLine, "marker" | "text" | "kind">[]): string {
+  const marks = lines.map((line) => line.marker || (line.text.length > LINE_TEXT_MAX ? `${line.text.slice(0, LINE_TEXT_MAX)}…` : line.text) || (LINE_KIND_WORDS[line.kind] ?? "…"));
   return `${paragraphLabel} · ${marks.join(", ")}`;
 }
 
@@ -488,7 +491,7 @@ export function describeTargets(targets: readonly TargetLike[], index: Paragraph
   const short = index.get(head.paragraphId)?.paragraph;
   const base = more > 0 ? (short === undefined ? `#${head.paragraphId}` : short.label || short.title) : formatParagraphLabel(head.paragraphId, index);
   if (head.lines.length === 0) return { tone: "node", label: base, more };
-  const lines = head.lines.map((lineId) => findLineOwner(index, lineId)?.line ?? { marker: "", text: `#${lineId}` });
+  const lines = head.lines.map((lineId) => findLineOwner(index, lineId)?.line ?? { marker: "", text: `#${lineId}`, kind: "sentence" as const });
   return { tone: "node", label: formatLineTargetLabel(base, lines), more };
 }
 

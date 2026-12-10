@@ -329,13 +329,18 @@ async def load_line_paragraphs(session: AsyncSession, line_ids: Iterable[int]) -
     return found
 
 
-async def load_side(session: AsyncSession, bundle_id: int, side: str) -> list[DocumentParagraphs]:
-    """한 쪽의 읽은 문서마다 문단 · 줄 전부(올린 차례) — 두 쪽 같은 꼴이다."""
-    documents = list(await session.execute(
+async def load_side(
+    session: AsyncSession, bundle_id: int, side: str, document_ids: Collection[int] | None = None,
+) -> list[DocumentParagraphs]:
+    """한 쪽의 읽은 문서마다 문단 · 줄 전부(올린 차례) — 두 쪽 같은 꼴이다. document_ids를 주면 그 문서들만."""
+    query = (
         select(Document.id, Document.side)
         .where(Document.bundle_id == bundle_id, Document.side == side, Document.status == READY_STATUS)
         .order_by(Document.id)
-    ))
+    )
+    if document_ids is not None:
+        query = query.where(Document.id.in_(list(document_ids)))
+    documents = list(await session.execute(query))
     document_ids = [row.id for row in documents]
     if not document_ids:
         return []
