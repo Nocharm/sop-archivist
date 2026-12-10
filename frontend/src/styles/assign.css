@@ -70,6 +70,11 @@
   .asg-search-res { display: flex; flex: none; gap: 6px; font: 500 11px / 16px var(--font-mono); white-space: nowrap; }
   .asg-search-res .tree-mark { padding: 0 4px; border-radius: 3px; }
   .asg-search-res b { font-weight: 600; }
+  .asg-similar { display: inline-flex; align-items: center; gap: 4px; font: inherit; cursor: pointer; }
+  .asg-similar:is(:hover, [aria-expanded="true"]) { box-shadow: 0 0 0 1px var(--line-2); }
+  .asg-similar-item { display: grid; grid-template-columns: 4.5em minmax(0, 1fr) 2.5em; align-items: baseline; gap: 8px; width: 100%; text-align: left; }
+  .asg-similar-item small { color: var(--ink-3); font-size: 11px; }
+  .asg-similar-item b { text-align: right; font-weight: 600; }
   .asg-sfilter { flex: none; }
   .asg-sfilter button { display: inline-grid; place-items: center; margin-right: -2px; border-radius: var(--r-1); cursor: pointer; }
   .asg-sfilter button:hover { background: var(--accent-line); }

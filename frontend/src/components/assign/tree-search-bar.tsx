@@ -4,12 +4,14 @@
 "use client";
 
 import { ChevronDown, ChevronUp, Search, SearchX, X } from "lucide-react";
+import { useRef, useState } from "react";
 
 import { EmptyState } from "@/components/ui/empty-state";
+import { Menu, MenuRadio } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
-import { SEARCH_SCOPES, stepSearchScope, type SearchCounts, type SearchScope } from "@/lib/tree-search";
+import { SEARCH_SCOPES, SIMILAR_LEVELS, stepSearchScope, type SearchCounts, type SearchScope, type SimilarLevel } from "@/lib/tree-search";
 import { BUTTON_SECONDARY } from "@/lib/ui-classes";
 
 const SCOPE_KEY = "Shift+/"; // 찾을 곳을 돌리는 글쇠의 글 - 글쇠 표의 ?(help)와 같은 글쇠, 찾는 동안만 이 일을 한다(assign-board)
@@ -22,6 +24,10 @@ interface TreeSearchBarProps {
   onScope: (scope: SearchScope) => void;
   /** Exact · In order · Similar 수 - 찾지 않으면 null(Similar 기준 미만이면 similar가 null) */
   counts: SearchCounts | null;
+  similarLevel: SimilarLevel;
+  onSimilarLevel: (level: SimilarLevel) => void;
+  /** 수준마다 걸릴 수 - 메뉴를 열 때 부른다 */
+  countSimilarLevels: () => Record<SimilarLevel, number>;
   /** 띠에서 건 상태 거름의 이름 - 없으면 null */
   filterName: string | null;
   onClearFilter: () => void;
@@ -64,7 +70,70 @@ export function TreeSearchEmpty({ tree, text, onClear }: { tree: "asis" | "tobe"
   );
 }
 
-export function TreeSearchBar({ text, onText, scope, onScope, counts, filterName, onClearFilter, onStep }: TreeSearchBarProps) {
+function focusSearch() {
+  document.querySelector<HTMLElement>('[data-testid="assign-tree-search"]')?.focus();
+}
+
+interface SimilarChipProps {
+  count: number;
+  level: SimilarLevel;
+  onLevel: (level: SimilarLevel) => void;
+  countLevels: () => Record<SimilarLevel, number>;
+}
+
+/** Similar n - 누르면 수준(넓게 · 보통 · 좁게)을 수준마다 걸릴 수와 함께 고른다(사용자 결정 2026-12-11). 보통이 아니면 칩에 수준 이름이 붙는다 */
+function SimilarChip({ count, level, onLevel, countLevels }: SimilarChipProps) {
+  const { t } = useI18n();
+  const anchorRef = useRef<HTMLButtonElement>(null);
+  // 연 순간에 센 수 - null이면 닫혔다
+  const [levels, setLevels] = useState<Record<SimilarLevel, number> | null>(null);
+  return (
+    <>
+      <Tooltip label={t("assign.search.similarLevel")}>
+        <button
+          ref={anchorRef}
+          type="button"
+          className="tree-mark asg-similar"
+          data-kind="similar"
+          data-testid="assign-search-similar"
+          data-count={count}
+          data-level={level}
+          aria-haspopup="menu"
+          aria-expanded={levels !== null}
+          onClick={() => setLevels(levels === null ? countLevels() : null)}
+        >
+          {t("assign.search.similar")}
+          {level !== "normal" && ` · ${t(`assign.search.similarLevel.${level}`)}`} <b className="tabular-nums">{count}</b>
+          <ChevronDown size={11} strokeWidth={1.5} aria-hidden />
+        </button>
+      </Tooltip>
+      {levels !== null && (
+        <Menu anchorRef={anchorRef} align="end" testId="assign-similar-menu" label={t("assign.search.similarLevel")} onClose={() => setLevels(null)}>
+          {SIMILAR_LEVELS.map((value) => (
+            <MenuRadio
+              key={value}
+              checked={value === level}
+              testId={`assign-similar-${value}`}
+              onSelect={() => {
+                onLevel(value);
+                focusSearch(); // 고른 뒤 바로 Enter로 결과를 돌게
+                setLevels(null);
+              }}
+            >
+              <span className="asg-similar-item">
+                <span>{t(`assign.search.similarLevel.${value}`)}</span>
+                <small>{t(`assign.search.similarLevel.${value}.hint`)}</small>
+                <b className="tabular-nums" data-testid={`assign-similar-${value}-count`}>{levels[value]}</b>
+              </span>
+            </MenuRadio>
+          ))}
+        </Menu>
+      )}
+    </>
+  );
+}
+
+export function TreeSearchBar({ text, onText, scope, onScope, counts, similarLevel, onSimilarLevel, countSimilarLevels, filterName, onClearFilter, onStep }: TreeSearchBarProps) {
   const { t } = useI18n();
   const hasHits = counts !== null && counts.exact + counts.order + (counts.similar ?? 0) > 0;
   return (
@@ -101,11 +170,7 @@ export function TreeSearchBar({ text, onText, scope, onScope, counts, filterName
             <mark className="tree-mark" data-kind="order" data-testid="assign-search-order" data-count={counts.order}>
               {t("assign.search.inOrder")} <b className="tabular-nums">{counts.order}</b>
             </mark>
-            {counts.similar !== null && (
-              <mark className="tree-mark" data-kind="similar" data-testid="assign-search-similar" data-count={counts.similar}>
-                {t("assign.search.similar")} <b className="tabular-nums">{counts.similar}</b>
-              </mark>
-            )}
+            {counts.similar !== null && <SimilarChip count={counts.similar} level={similarLevel} onLevel={onSimilarLevel} countLevels={countSimilarLevels} />}
           </span>
         )}
         <kbd>{text === "" ? formatAssignKey("find") : "Esc"}</kbd>

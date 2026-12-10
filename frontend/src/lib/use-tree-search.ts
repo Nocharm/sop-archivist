@@ -10,7 +10,8 @@ import { useDeferredValue, useMemo, useState } from "react";
 import type { MappingRow, ParagraphState } from "./api-assign";
 import { findAsisMatches, findParagraphHits, type StateFilter } from "./assign-model";
 import type { ParagraphInfo } from "./paragraph-model";
-import { countSearchHits, orderSearchHits, parseSearchQuery, stepSearchHit, type MatchKind, type SearchCounts, type SearchHit, type SearchQuery, type SearchScope } from "./tree-search";
+import { countSearchHits, orderSearchHits, parseSearchQuery, SIMILAR_LEVELS, stepSearchHit, type MatchKind, type SearchCounts, type SearchHit, type SearchQuery, type SearchScope, type SimilarLevel } from "./tree-search";
+import { setUiPref, useUiPref } from "./use-ui-pref";
 
 const NO_HITS: ReadonlyMap<number, MatchKind> = new Map();
 const NO_GAPS: ReadonlySet<number> = new Set();
@@ -55,6 +56,11 @@ export interface TreeSearch {
   tobeCount: { matches: number; total: number } | null;
   /** 찾기 줄의 Exact · In order · Similar 수(범위 안, 거름을 지난 것) - 찾지 않으면 null. similar는 찾는 글이 Similar 기준 미만이면 null(칩을 그리지 않는다) */
   counts: SearchCounts | null;
+  /** Similar 수준 - 이 브라우저가 기억한다 */
+  similarLevel: SimilarLevel;
+  setSimilarLevel: (level: SimilarLevel) => void;
+  /** 지금 찾는 글이 수준마다 Similar로 걸릴 수 - 수준 메뉴를 열 때만 센다(세 번 찾는 셈) */
+  countSimilarLevels: () => Record<SimilarLevel, number>;
   openedAsisGaps: ReadonlySet<number>;
   openedTobeGaps: ReadonlySet<number>;
   /** "⋯ n hidden"을 눌렀다 - 그 자리만 펼친다(찾는 글 · 거름이 바뀌면 다시 접힌다) */
@@ -72,7 +78,8 @@ export function useTreeSearch({ asis, states, rows, filter, tobe, tobeDocumentId
   const [cursor, setCursor] = useState<{ key: string; at: number }>({ key: "", at: -1 });
   // 글자를 칠 때 입력은 바로, 수천 줄의 거름 · 칠은 그 뒤에 - 긴 문서에서 입력이 밀리지 않는다
   const deferred = useDeferredValue(text);
-  const query = useMemo(() => parseSearchQuery(deferred), [deferred]);
+  const similarLevel = useUiPref("similarLevel");
+  const query = useMemo(() => parseSearchQuery(deferred, similarLevel), [deferred, similarLevel]);
   const asisQuery = scope === "tobe" ? null : query;
   const tobeQuery = scope === "asis" ? null : query;
 
@@ -89,7 +96,7 @@ export function useTreeSearch({ asis, states, rows, filter, tobe, tobeDocumentId
   const hits = useMemo(() => orderSearchHits(asisFound.hits, tobeHits), [asisFound.hits, tobeHits]);
   const counts = useMemo(() => (query === null ? null : countSearchHits(hits, query)), [query, hits]);
 
-  const viewKey = `${filter}|${scope}|${query?.phrase ?? ""}`;
+  const viewKey = `${filter}|${scope}|${query?.similar?.minShare ?? ""}|${query?.phrase ?? ""}`;
   // 펼친 틈과 Enter가 간 자리는 거름 보기가 바뀌면 버린다 - 상태를 고쳐 쓰지 않고 열쇠가 다르면 비었다고 읽는다
   const isOpenedHere = opened.key === viewKey;
   const hitKey = `${viewKey}|${hits.length}`;
@@ -108,6 +115,18 @@ export function useTreeSearch({ asis, states, rows, filter, tobe, tobeDocumentId
     asisMatchOrder: asisFound.order,
     tobeCount,
     counts,
+    similarLevel,
+    setSimilarLevel: (level) => setUiPref("similarLevel", level),
+    countSimilarLevels() {
+      const count = (level: SimilarLevel) => {
+        const asked = parseSearchQuery(deferred, level);
+        if (asked === null) return 0;
+        const inAsis = scope === "tobe" ? NO_HITS : findAsisMatches(asisShown, states, filter, asked, rows).hits;
+        const inTobe = scope === "asis" ? NO_HITS : findParagraphHits(tobeShown, asked);
+        return countSearchHits(orderSearchHits(inAsis, inTobe), asked).similar ?? 0;
+      };
+      return Object.fromEntries(SIMILAR_LEVELS.map((level) => [level, count(level)])) as Record<SimilarLevel, number>;
+    },
     openedAsisGaps: isOpenedHere ? opened.asis : NO_GAPS,
     openedTobeGaps: isOpenedHere ? opened.tobe : NO_GAPS,
     openGap(tree, firstId) {

@@ -13,6 +13,7 @@ import {
   normalizeSearchText,
   orderSearchHits,
   parseSearchQuery,
+  SIMILAR_LEVELS,
   pickSearchSeed,
   SIMILAR_MIN_EOJEOL_KO,
   SIMILAR_MIN_WORDS_EN,
@@ -180,6 +181,14 @@ describe("Similar", () => {
     expect(match(["Ethanol storage cabinet"], "wipe with 70% ethanol")).toBeNull();
     expect(match(["작업장 바닥을 청소한다."], "에탄올 70%로 닦는다")).toBeNull();
     expect(match(["에탄올을 준비한다."], "에탄올 70%로 닦는다")).toBeNull();
+  });
+
+  it("takes fewer lines the narrower the level (사용자 결정 2026-12-11)", () => {
+    const found = (line: string, asked: string) => SIMILAR_LEVELS.filter((level) => matchSearch(buildSearchHaystack([line]), parseSearchQuery(asked, level) as SearchQuery) === "similar");
+
+    expect(found("점검한 결과를 로그북에 남긴다", "점검 결과를 기록한다")).toEqual(["wide"]); // 38%
+    expect(found("에탄올 70%로 문지른다", "에탄올 70%로 닦는다")).toEqual(["wide", "normal"]); // 67%
+    expect(found("balance check before each use", "check the balance before use")).toEqual(["wide", "normal", "narrow"]); // 89%
   });
 
   it("keeps Exact and In order ahead of Similar", () => {

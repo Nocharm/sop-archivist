@@ -11,13 +11,20 @@ export type SimilarScript = "ko" | "en";
 export const SIMILAR_MIN_WORDS_EN = 3; // 영어 찾는 글이 Similar를 켜는 낱말 수(사용자 결정 2026-12-06 "3단어 이상") - 줄이면 두 낱말에도 엉뚱한 줄이 걸린다
 export const SIMILAR_MIN_EOJEOL_KO = 2; // 한국어 찾는 글이 Similar를 켜는 어절(띄어쓰기 단위) 수 - 어절은 낱말 + 조사라 2어절이 영어 3낱말과 비슷한 양(가정)
 export const SIMILAR_KO_SHARE = 0.5; // 섞인 글 - 글자(숫자 · 기호 빼고) 가운데 한글이 이 비율 이상이면 한국어 기준
-export const SIMILAR_MIN_SHARE = 0.6; // 찾는 글의 조각 가운데 한 줄에 있어야 하는 비율(0~1) - 올리면 거의 같은 글만, 내리면 낱말 몇 개만 겹쳐도 걸린다
+/** Similar 수준 - 문서에 따라 너무 많이 · 적게 걸려 사람이 고른다(사용자 결정 2026-12-11). 값은 브라우저가 기억한다(lib/ui-prefs.ts similarLevel) */
+export type SimilarLevel = "wide" | "normal" | "narrow";
+export const SIMILAR_LEVELS: readonly SimilarLevel[] = ["wide", "normal", "narrow"];
+/** 수준마다 찾는 글의 조각 가운데 한 줄에 있어야 하는 비율(0~1) - 올리면 거의 같은 글만, 내리면 낱말 몇 개만 겹쳐도 걸린다 */
+export const SIMILAR_LEVEL_SHARE: Record<SimilarLevel, number> = { wide: 0.35, normal: 0.6, narrow: 0.8 };
+const SIMILAR_TOKEN_SHARE = 0.6; // Similar 줄에서 칠할 토막의 조각이 찾는 글과 겹치는 비율 - 수준이 이보다 낮으면 그 수준을 따른다(걸렸는데 칠이 없는 줄을 줄인다)
 const GRAM_CACHE_MAX = 60_000; // 글마다 조각 집합을 기억하는 수(글 종류 하나당) - 수천 줄 문서 몇 벌. 넘으면 비우고 다시 쌓는다(메모리 상한)
 
 /** 찾는 글의 Similar 조각 - 기준 미만(짧은 찾는 글)이면 SearchQuery.similar가 null이다 */
 export interface SimilarQuery {
   script: SimilarScript;
   grams: ReadonlySet<string>;
+  /** 한 줄에 있어야 하는 조각 비율 - 고른 수준(SIMILAR_LEVEL_SHARE) */
+  minShare: number;
 }
 
 /** 찾는 범위 - 찾기 줄의 Both · As-is · To-be */
@@ -76,11 +83,11 @@ export function clipSearchSeed(text: string, max: number = SEARCH_SEED_MAX): str
   return (space > 0 ? cut.slice(0, space) : cut.slice(0, max)).trim();
 }
 
-export function parseSearchQuery(raw: string): SearchQuery | null {
+export function parseSearchQuery(raw: string, level: SimilarLevel = "normal"): SearchQuery | null {
   const phrase = normalizeSearchText(raw);
   if (phrase === "") return null;
   const words = phrase.split(" ");
-  return { phrase, words, similar: buildSimilarQuery(phrase, words) };
+  return { phrase, words, similar: buildSimilarQuery(phrase, words, SIMILAR_LEVEL_SHARE[level]) };
 }
 
 // 조각을 뜰 토막 - 글자 · 숫자 · 기호 조각(% ‰ ° ℃)은 살리고(70%가 걸리게) 문장 부호 · 괄호는 버린다
@@ -135,12 +142,12 @@ function readGrams(text: string, script: SimilarScript): ReadonlySet<string> {
   return grams;
 }
 
-function buildSimilarQuery(phrase: string, words: readonly string[]): SimilarQuery | null {
+function buildSimilarQuery(phrase: string, words: readonly string[], minShare: number): SimilarQuery | null {
   const script = readSimilarScript(phrase);
   const units = script === "ko" ? words.filter((word) => listTokens(word).length > 0).length : listTokens(phrase).length;
   if (units < (script === "ko" ? SIMILAR_MIN_EOJEOL_KO : SIMILAR_MIN_WORDS_EN)) return null;
   const grams = buildGrams(phrase, script);
-  return grams.size === 0 ? null : { script, grams };
+  return grams.size === 0 ? null : { script, grams, minShare };
 }
 
 /** 찾는 글의 조각 가운데 이 조각 집합에 든 비율 */
@@ -151,7 +158,7 @@ function readGramShare(grams: ReadonlySet<string>, similar: SimilarQuery): numbe
 }
 
 function isSimilarText(text: string, similar: SimilarQuery): boolean {
-  return readGramShare(readGrams(text, similar.script), similar) >= SIMILAR_MIN_SHARE;
+  return readGramShare(readGrams(text, similar.script), similar) >= similar.minShare;
 }
 
 /** 낱말이 차례로 나오는 자리 - 낱말마다 [시작, 끝), 없으면 null */
@@ -298,7 +305,7 @@ function spreadRange(folded: FoldedFields, from: number, to: number, mark: Match
 
 /**
  * 그려진 칸(번호 · 글)의 칠 조각 - kind는 그 줄의 판정(matchSearch)이다: exact면 Exact가 든 자리를 모두 진하게, order면 In order 낱말을 옅게,
- * similar면 찾는 글과 조각을 함께 가진 토막(토막 조각의 SIMILAR_MIN_SHARE 이상)을 더 옅게. 칠 등급이 판정과 늘 같다.
+ * similar면 찾는 글과 조각을 함께 가진 토막(토막 조각의 SIMILAR_TOKEN_SHARE 이상)을 더 옅게. 칠 등급이 판정과 늘 같다.
  * 보이는 칸에 그 종류로 맞는 글이 없으면(줄 글 · 첫 줄처럼 숨은 글에서 맞았다) 칠 없음 - 화면은 isMarked로 가려 "in text" 표식을 단다.
  * 칸마다 조각 목록을 돌려준다(원래 글자 그대로, 이어 붙이면 원래 글)
  */
@@ -317,7 +324,7 @@ export function markSearchFields(fields: readonly string[], query: SearchQuery, 
       addTokenGrams(token[0], query.similar.script, grams);
       let shared = 0;
       for (const gram of grams) if (query.similar.grams.has(gram)) shared += 1;
-      if (grams.size > 0 && shared / grams.size >= SIMILAR_MIN_SHARE) spreadRange(folded, token.index, token.index + token[0].length, "similar", ranges);
+      if (grams.size > 0 && shared / grams.size >= Math.min(SIMILAR_TOKEN_SHARE, query.similar.minShare)) spreadRange(folded, token.index, token.index + token[0].length, "similar", ranges);
     }
   }
   return fields.map((value, fieldIndex) => {
