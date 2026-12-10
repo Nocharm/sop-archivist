@@ -22,6 +22,7 @@ import {
   popUndo,
   pushUndo,
   readConfirmCount,
+  readHiddenRemoved,
   planCursorAfterEdit,
   planLineChunks,
   planTableBoxes,
@@ -379,6 +380,16 @@ describe("planCursorAfterEdit", () => {
     expect(planCursorAfterEdit({ op: "attach_up", document_id: 1, line_ids: [20] }, index)).toBeNull();
     expect(planCursorAfterEdit({ op: "send_down", document_id: 1, line_ids: [31] }, index)).toBeNull();
     expect(planCursorAfterEdit({ op: "hide", document_id: 1, line_ids: [20, 21, 22] }, index)).toBeNull();
+  });
+});
+
+describe("readHiddenRemoved", () => {
+  it("toasts mappings a hide removed, and silent removals of unconfirmed edits", () => {
+    expect(readHiddenRemoved({ op: "hide", confirm: true }, { applied: true, mappings_removed: 2 })).toBe(2);
+    expect(readHiddenRemoved({ op: "new_paragraph" }, { applied: true, mappings_removed: 1 })).toBe(1);
+    expect(readHiddenRemoved({ op: "join_next", confirm: true }, { applied: true, mappings_removed: 1 })).toBeNull();
+    expect(readHiddenRemoved({ op: "hide", confirm: true }, { applied: true, mappings_removed: 0 })).toBeNull();
+    expect(readHiddenRemoved(null, { applied: true, mappings_removed: 3 })).toBeNull();
   });
 });
 

@@ -10,9 +10,9 @@ import { StatusChip } from "@/components/assign/status-chip";
 import { JustificationField } from "@/components/assign/justification-box";
 import { MorphButton } from "@/components/ui/morph-button";
 import type { BundleJustification, MappingRow, Phrase, ResolvedTarget } from "@/lib/api-assign";
-import { describeTargets } from "@/lib/assign-model";
+import { describeTargets, formatLineTargetLabel } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
-import { formatParagraphLabelWithDoc, listBodyLines, type ParagraphIndex } from "@/lib/paragraph-model";
+import { findLineOwner, formatParagraphLabelWithDoc, listBodyLines, type ParagraphIndex } from "@/lib/paragraph-model";
 
 interface TargetListProps {
   /** 고른 대상 자신의 행(차례대로) */
@@ -33,9 +33,17 @@ interface TargetListProps {
   renderExtra?: (row: MappingRow) => ReactNode;
 }
 
-function formatTarget(kind: MappingRow["target_kind"], targetId: number | null, tobeIndex: ParagraphIndex, t: (key: string) => string): string {
-  if (kind === "paragraph" && targetId !== null) return formatParagraphLabelWithDoc(targetId, tobeIndex);
-  return t("assign.deleted");
+/** 카드가 그리는 대상 - 문단 대상은 그 문단, 줄 대상은 그 줄의 지금 문단과 그 줄(경로 끝 ` · 1)`, 줄 단위 매핑 설계 §5.7) */
+function readCardTarget(row: MappingRow, tobeIndex: ParagraphIndex) {
+  if (row.target_kind === "paragraph" && row.target_paragraph_id !== null) {
+    const info = tobeIndex.get(row.target_paragraph_id);
+    return info === undefined ? null : { info, line: undefined };
+  }
+  if (row.target_kind === "line" && row.target_line_id != null) {
+    const owner = findLineOwner(tobeIndex, row.target_line_id);
+    return owner === undefined ? null : { info: owner.info, line: owner.line };
+  }
+  return null;
 }
 
 export function TargetList({ rows, inherited, tobeIndex, confirmedTargetId = null, canWrite, onRemove, onEditExtra, own, phrases, renderExtra }: TargetListProps) {
@@ -53,25 +61,28 @@ export function TargetList({ rows, inherited, tobeIndex, confirmedTargetId = nul
   return (
     <ul className="grid gap-1.5" data-testid="assign-targets" data-hv-pane="send">
       {rows.map((row) => {
-        const info = row.target_kind === "paragraph" && row.target_paragraph_id !== null ? tobeIndex.get(row.target_paragraph_id) : undefined;
-        // 카드의 첫 줄 - To-be 문단의 대표 줄 다음 첫 내용 줄
-        const firstText = info === undefined ? "" : (listBodyLines(info, false).find((line) => line.is_content)?.text ?? "");
+        const card = readCardTarget(row, tobeIndex);
+        const info = card?.info;
+        const paragraphId = info?.paragraph.id ?? null;
+        // 카드의 첫 줄 - 줄 대상이면 그 줄, 문단이면 대표 줄 다음 첫 내용 줄
+        const firstText = card === null ? "" : card.line !== undefined ? card.line.text : (listBodyLines(card.info, false).find((line) => line.is_content)?.text ?? "");
+        const label = card === null || paragraphId === null ? t("assign.deleted") : card.line === undefined ? formatParagraphLabelWithDoc(paragraphId, tobeIndex) : formatLineTargetLabel(formatParagraphLabelWithDoc(paragraphId, tobeIndex), [card.line]);
         return (
           <li
             key={row.id}
             className="asg-tcard hover-row"
             data-kind="sent"
             data-tone={row.target_kind}
-            data-confirmed={confirmedTargetId !== null && row.target_paragraph_id === confirmedTargetId ? "" : undefined}
+            data-confirmed={confirmedTargetId !== null && paragraphId === confirmedTargetId ? "" : undefined}
             data-testid={`assign-target-${row.id}`}
             // 호버 연결(hv3) - 보낸 곳 카드에 올리면 Tree의 그 To-be 문단을 짚는다
-            data-hv={info === undefined ? undefined : `n:${row.target_paragraph_id}`}
+            data-hv={paragraphId === null ? undefined : `n:${paragraphId}`}
           >
             <span className="asg-tcard-n" aria-hidden>
               <Check size={11} strokeWidth={3} />
             </span>
             <span className="asg-tcard-p" data-testid={`assign-target-${row.id}-label`}>
-              {formatTarget(row.target_kind, row.target_paragraph_id, tobeIndex, t)}
+              {label}
             </span>
             <span className="asg-tcard-k row-actions">
               {canWrite && <MorphButton icon={X} label={t("assign.targets.remove")} tone="danger" testId={`assign-target-${row.id}-remove`} onClick={() => onRemove(row.id)} />}

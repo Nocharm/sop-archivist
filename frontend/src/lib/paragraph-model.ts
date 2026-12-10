@@ -530,6 +530,15 @@ export function readConfirmCount(result: Pick<ParagraphEditResult, "applied" | "
   return !result.applied && result.mappings_removed > 0 ? result.mappings_removed : null;
 }
 
+/**
+ * 묻지 않고 지운 매핑 수 - 알림("Hidden · n mappings removed" + Undo)에 쓴다. 받아들여진 숨기기(화면이 늘 confirm을 실어 보낸다 - 사용자 결정 2026-12-10),
+ * 또는 확인 창을 거치지 않은 조작이 지웠을 때(제목 대체가 숨긴 제목 줄의 것)만. 확인 창에서 고른 조작 · 지운 것이 없으면 null
+ */
+export function readHiddenRemoved(input: Pick<ParagraphEditInput, "op" | "confirm"> | null, result: Pick<ParagraphEditResult, "applied" | "mappings_removed">): number | null {
+  if (input === null || !result.applied || result.mappings_removed === 0) return null;
+  return input.op === "hide" || input.confirm !== true ? result.mappings_removed : null;
+}
+
 // --- 되돌리기 차례 ---
 
 /** 이 화면에서 받아들여진 쓰기 하나 - 매핑 저장이거나 어느 문서의 문단 조작 */
