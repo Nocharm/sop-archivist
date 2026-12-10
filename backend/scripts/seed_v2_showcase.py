@@ -5,7 +5,8 @@
 `scripts.reset_db` 뒤에 돌린다(dev 디렉터리가 있어야 한다). `scripts.seed_v2_demo`와 함께 돌려도 되고(화면 스모크는 데모 묶음 둘을
 전제한다) 이것만 돌려도 된다 — owner qa.member에게 `bundle.create`를 부여하고, 합성 공식 템플릿이 없으면 올린다. 다시 돌리면 같은 제목의
 묶음 · 같은 이름의 문서 · 매핑을 또 만들지 않는다(멱등). 문서는 앱의 업로드 흐름(`ingest.ingest_upload` — 자식 프로세스 추출)으로 올리고
-매핑은 문단 id로 쓴다. 옛 "To-be 구조 고침" 장면은 문단 조작(스텝 6)이 새 장면으로 더한다.
+매핑은 문단 id로 쓴다. 문단 조작 장면(d)은 `paragraph_edit.apply_edit`으로 To-be WI-QA-2103과 As-is SOP-QA-1004에 새 문단 · 위로 붙이기 ·
+아래로 보내기 · 숨기기를 한 번씩 적용해 두 쪽의 되돌리기 기록이 보이게 한다(옛 "To-be 구조 고침" 장면을 대신한다).
 
 끝에 장면마다 확인할 숫자를 찍는다(묶음 id · 문서 번호 · 문단 번호 글) — 판정은 앱 함수 그대로(Batch는
 `exact_match.find_bundle_exact_matches`, 진행 · 바뀌지 않음은 `mappings.load_bundle_mappings`).
@@ -30,7 +31,8 @@ from app.sop.bundles import create_bundle, put_member
 from app.sop.constants import EDITOR_ROLE
 from app.sop.exact_match import find_bundle_exact_matches
 from app.sop.mappings import MappingSaveIn, load_bundle_mappings, save_mappings
-from app.sop.models import Bundle, DocLine, DocParagraph, Document, Mapping
+from app.sop.models import Bundle, DocLine, DocParagraph, Document, Mapping, StructureEdit
+from app.sop.paragraph_edit import EditRequest, apply_edit
 from app.sop.paragraph_store import DocumentParagraphs, ParagraphView, load_side
 from scripts.seed_v2_demo import SEED_EDITOR, SEED_OWNER, SEED_PERMISSION, DemoBundle, seed_demo_documents, seed_templates
 from scripts.showcase_docs import (
@@ -50,6 +52,10 @@ FIX_DOC_NO = "SOP-QA-2001"  # 번호 서식이 어긋난 곳이 든 To-be 문서
 NEAR_MISS_PARAGRAPHS: tuple[tuple[str, str], ...] = (  # 한 글자만 달라 Batch 후보가 아닌 As-is 문단(파일, 번호 글)
     (ASIS_BALANCE_FILE, "7.5"), (ASIS_PH_FILE, "7.4"), (ASIS_STORAGE_FILE, "3.3"),
 )
+
+
+EDIT_DOC_NO = "WI-QA-2103"  # 문단 조작 장면의 To-be 문서 — 매핑 · Batch · 찾기 낱말 장면이 쓰지 않는 문단만 고른다
+EDIT_ASIS_DOC_NO = "SOP-QA-1004"  # As-is 쪽 한 문서 — 숨기기 하나만
 
 
 @dataclass(frozen=True)
@@ -134,12 +140,57 @@ async def seed_showcase_mappings(session: AsyncSession, bundle_id: int) -> int:
     return len(out.rows_changed)
 
 
+async def _find_line(session: AsyncSession, bundle: Bundle, doc_no: str, paragraph_label: str, text_head: str) -> tuple[int, int]:
+    """(문서 id, 줄 id) — 번호 글로 문단을 찾고 그 문단에서 글이 text_head로 시작하는 출력 언어 줄."""
+    document_id = await session.scalar(select(Document.id).where(Document.bundle_id == bundle.id, Document.doc_no == doc_no))
+    row = (await session.execute(
+        select(DocLine.id).join(DocParagraph, DocParagraph.id == DocLine.paragraph_id)
+        .where(
+            DocParagraph.document_id == document_id, DocParagraph.label == paragraph_label,
+            DocLine.lang == bundle.output_lang, DocLine.text.startswith(text_head),
+        ).order_by(DocLine.id).limit(1)
+    )).first()
+    if document_id is None or row is None:
+        raise RuntimeError(f"showcase line {doc_no} {paragraph_label!r} {text_head!r} is missing - seed the documents first")
+    return document_id, row.id
+
+
+# (op, 문서 번호, 문단 번호 글, 줄 글 머리) — 조작마다 서로 다른 문단 · 줄이라 앞 조작이 뒤 조작의 줄을 바꾸지 않는다
+SHOWCASE_EDITS: tuple[tuple[str, str, str, str], ...] = (
+    ("new_paragraph", EDIT_DOC_NO, "2.3", "시료를 꺼낼 때"),
+    ("attach_up", EDIT_DOC_NO, "A", "장갑이 찢어지면"),
+    ("send_down", EDIT_DOC_NO, "1.3", "보호 장갑과 보안경"),
+    ("hide", EDIT_DOC_NO, "Chapter 1", "라벨이 없는 시료는"),
+    ("hide", EDIT_ASIS_DOC_NO, "3.5", "꺼낸 시료는 되도록"),
+)
+
+
+async def seed_showcase_edits(session: AsyncSession, bundle_id: int) -> int:
+    """문단 조작 기록이 하나도 없을 때만 SHOWCASE_EDITS를 앱의 조작 함수(`paragraph_edit.apply_edit`)로 하나씩 적용한다(조작마다 revision이
+    하나 오른다). 적용한 조작 수. 매핑이 지워지는 조작은 쓰지 않는다 — 시연 매핑이 그대로여야 한다."""
+    exists = select(StructureEdit.id).join(Document, Document.id == StructureEdit.document_id).where(Document.bundle_id == bundle_id)
+    if await session.scalar(exists.limit(1)) is not None:
+        return 0
+    for op, doc_no, label, text_head in SHOWCASE_EDITS:
+        bundle = await session.get(Bundle, bundle_id, populate_existing=True)
+        if bundle is None:
+            raise RuntimeError(f"bundle {bundle_id} is missing")
+        document_id, line_id = await _find_line(session, bundle, doc_no, label, text_head)
+        request = EditRequest(op=op, document_id=document_id, line_ids=[line_id], base_revision=bundle.revision, confirm=False)
+        result = await apply_edit(session, bundle_id, SEED_OWNER, request)
+        if not result.applied:
+            raise RuntimeError(f"showcase edit {op} {doc_no} {label!r} would remove {result.mappings_removed} mappings")
+        await session.commit()
+    return len(SHOWCASE_EDITS)
+
+
 @dataclass(frozen=True)
 class SeedOutcome:
     bundle_id: int
     templates: int
     documents: int
     mappings: int
+    edits: int
 
 
 async def seed_showcase(session: AsyncSession) -> SeedOutcome:
@@ -148,7 +199,8 @@ async def seed_showcase(session: AsyncSession) -> SeedOutcome:
     templates = await seed_templates(session)
     documents = await seed_demo_documents(session, [bundle_id], SHOWCASE_DOCUMENTS)
     mappings = await seed_showcase_mappings(session, bundle_id)
-    return SeedOutcome(bundle_id=bundle_id, templates=templates, documents=documents, mappings=mappings)
+    edits = await seed_showcase_edits(session, bundle_id)
+    return SeedOutcome(bundle_id=bundle_id, templates=templates, documents=documents, mappings=mappings, edits=edits)
 
 
 # --- 확인 숫자 ---
@@ -182,6 +234,7 @@ class ShowcaseReport:
     unchanged: dict[str, int] = field(default_factory=dict)  # same · changed 행 수
     deleted_rows: int = 0
     mapping_rows: int = 0
+    structure_edits: dict[str, int] = field(default_factory=dict)  # 문단 조작 op → 묶음 문서들의 기록 수
 
 
 def _count_words(asis: list[DocumentParagraphs], tobe: list[DocumentParagraphs]) -> list[WordHits]:
@@ -258,6 +311,10 @@ async def collect_showcase_report(session: AsyncSession, bundle_id: int) -> Show
     report.unchanged = dict(Counter(row.unchanged.state for row in mapped.rows if row.unchanged is not None))
     report.deleted_rows = sum(row.target_kind == "deleted" for row in mapped.rows)
     report.mapping_rows = len(mapped.rows)
+    edit_ops = await session.scalars(
+        select(StructureEdit.op).join(Document, Document.id == StructureEdit.document_id).where(Document.bundle_id == bundle_id)
+    )
+    report.structure_edits = dict(Counter(edit_ops))
     return report
 
 
@@ -267,7 +324,7 @@ def format_report(outcome: SeedOutcome, report: ShowcaseReport) -> list[str]:
 
     lines = [
         f"seeded  bundle={report.bundle_id} code={report.bundle_code} title={SHOWCASE_BUNDLE.title!r} owner={SEED_OWNER} "
-        f"editor={SEED_EDITOR} new: templates={outcome.templates} documents={outcome.documents} mappings={outcome.mappings}",
+        f"editor={SEED_EDITOR} new: templates={outcome.templates} documents={outcome.documents} mappings={outcome.mappings} edits={outcome.edits}",
         f"docs    asis={report.n_asis} tobe={report.n_tobe}",
         f"a batch candidates={len(report.candidates)} ambiguous={len(report.ambiguous)} near_miss={len(report.near_miss)}",
         f"        candidates: {join(report.candidates)}",
@@ -283,6 +340,7 @@ def format_report(outcome: SeedOutcome, report: ShowcaseReport) -> list[str]:
         f"c depth tobe level {depth} | asis level={report.asis_depth[0]} ({report.asis_depth[1]})",
         f"        longest to-be paragraph={report.longest_paragraph[0]} lines ({report.longest_paragraph[1]}) | "
         f"longest as-is paragraph={report.longest_asis[0]} lines ({report.longest_asis[1]})",
+        f"d edit  structure_edits={report.structure_edits}",
         f"e map   rows={report.mapping_rows} unchanged={report.unchanged} deleted={report.deleted_rows} progress={report.progress}",
     ]
     return lines

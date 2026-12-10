@@ -24,6 +24,7 @@ def test_showcase_seed_builds_every_scene_once(client: TestClient) -> None:
 
     assert (first.documents, first.mappings) == (9, 8)
     assert (second.bundle_id, second.documents, second.mappings, second.templates) == (first.bundle_id, 0, 0, 0)
+    assert first.edits > 0 and second.edits == 0
     # 국문 묶음, As-is 다섯 · To-be 넷, owner qa.member · editor qa.lead
     detail = client.get(f"/api/bundles/{first.bundle_id}", headers=OWNER).json()
     assert detail["output_lang"] == "ko" and detail["title"].startswith("SYNTHETIC")
@@ -44,3 +45,6 @@ def test_showcase_seed_builds_every_scene_once(client: TestClient) -> None:
     # 사람이 저장한 매핑 — 바뀐 글 · Deleted, 나머지는 미배정
     assert report.unchanged == {"same": 2, "changed": 5} and report.deleted_rows == 1
     assert report.progress["assigned"] == 7 and report.progress["unassigned"] > 20
+    # 문단 조작 장면 — 네 조작이 한 번 이상, 다시 돌려도 늘지 않는다
+    assert all(report.structure_edits.get(op, 0) >= 1 for op in ("new_paragraph", "attach_up", "send_down", "hide"))
+    assert sum(report.structure_edits.values()) == first.edits

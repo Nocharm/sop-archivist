@@ -28,7 +28,7 @@ const T = 15000;
 // 장면이 찍은 뒤 되돌릴 일(합성 묶음 지우기, 늦춘 저장 풀기) - prep이 더하고 장면이 끝나면 돌린다
 const cleanup = [];
 // 시연 묶음 제목 - backend scripts/seed_v2_showcase.py SHOWCASE_BUNDLE과 같은 글
-const SHOWCASE_TITLE = "SYNTHETIC 시연 — 배치 · 찾기 · 트리 · 구조 고침";
+const SHOWCASE_TITLE = "SYNTHETIC 시연 — 배치 · 찾기 · 문단 수준";
 // 원본 보기는 그리개(docx-preview)를 처음 불러와 그린다 - 개발 서버에서 처음 짓느라 오래 걸린다(스모크 assign.mjs ORIGINAL_T와 같음)
 const ORIGINAL_T = 60000;
 // Assign 판 장면의 화면 폭 - 배치 B(As-is │ 선 띠 │ To-be │ 오른쪽 칸)가 1120에서는 칸마다 좁아 글이 잘린다

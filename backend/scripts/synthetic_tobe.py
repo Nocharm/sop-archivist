@@ -114,7 +114,7 @@ class SopSection:
     body_ko: tuple[str, ...] = ()
     tables: tuple[SopTable, ...] = ()
     has_flow_chart: bool = False
-    # 거짓이면 제목 스타일은 그대로 두고 자동 번호만 뺀다 — 번호 서식이 빠져 앞 절의 줄로 읽히는 절(구조 고침 시연 · showcase 시드)
+    # 거짓이면 제목 스타일은 그대로 두고 자동 번호만 뺀다 — 번호 서식이 빠져 앞 절의 줄로 읽히는 절(잘못 읽힌 문단을 문단 조작으로 고치는 시연 · showcase 시드)
     is_numbered: bool = True
 
 
