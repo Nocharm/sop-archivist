@@ -59,7 +59,7 @@ from app.sop.models import (
     JustificationPhrase,
     Mapping,
 )
-from app.sop.paragraphs import CONTENT_KINDS, is_content_line
+from app.sop.paragraphs import OBJECT_CONTENT_KINDS, is_content_line, is_object_kind
 from app.sop.schemas import NO_NUL
 from app.sop.unchanged import CompareOut, UnchangedOut, UnchangedState, build_compare, judge_rows
 
@@ -370,13 +370,14 @@ async def _load_paragraph_views(
         select(DocLine.paragraph_id).where(DocLine.document_id.in_(document_ids), DocLine.hidden.is_(False)).distinct()
     ))
     content_of: dict[int, list[int]] = {}
-    # 숨김 · 종류는 질의로 먼저 거르고(줄이 수천 개여도 보이는 내용 후보만 읽는다), 판정은 is_content_line 하나가 한다
+    # 숨김 · 종류는 질의로 먼저 거르고(줄이 수천 개여도 보이는 내용 후보만 읽는다 — 종류는 오브젝트까지 넓게), 판정은 is_content_line 하나가 한다
     for line in await session.execute(
-        select(DocLine.id, DocLine.paragraph_id, DocLine.kind, DocLine.text, DocLine.hidden)
-        .where(DocLine.document_id.in_(document_ids), DocLine.hidden.is_(False), DocLine.kind.in_(CONTENT_KINDS))
+        select(DocLine.id, DocLine.paragraph_id, DocLine.kind, DocLine.text, DocLine.hidden, DocParagraph.label_kind)
+        .join(DocParagraph, DocParagraph.id == DocLine.paragraph_id)
+        .where(DocLine.document_id.in_(document_ids), DocLine.hidden.is_(False), DocLine.kind.in_(OBJECT_CONTENT_KINDS))
         .order_by(DocLine.document_id, DocLine.order_index, DocLine.id)
     ):
-        if is_content_line(line):
+        if is_content_line(line, object_paragraph=is_object_kind(line.label_kind)):
             content_of.setdefault(line.paragraph_id, []).append(line.id)
     views = []
     for paragraph in paragraphs:

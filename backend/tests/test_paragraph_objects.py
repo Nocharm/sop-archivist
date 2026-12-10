@@ -464,3 +464,24 @@ def test_paragraph_after_an_object_keeps_its_label_when_reread(client: TestClien
 
     after = next(item for item in desk.read()["paragraphs"] if item["id"] == front["id"])
     assert (after["label"], after["label_kind"], after["level"]) == ("1", "front_number", 4)
+
+
+# --- 내용 줄 · 상태 (스텝 2) ---
+
+
+@pytest.mark.usefixtures("api")
+def test_figure_object_without_caption_is_unassigned(client: TestClient) -> None:
+    # 캡션 없는 그림 오브젝트는 그림 줄 하나가 내용 — 미배정으로 진행 수에 든다(보통 문단이면 그림뿐인 문단은 empty)
+    body = h("6.1 Setup", 2) + p("Intro line.") + figure() + p("Body text.") + h("6.2 Next", 2) + p("Next line.")
+    desk = Desk(client)
+    desk.upload(build_docx(body, styles=STYLES, numbering=STEP_NUMBERING, media=MEDIA))
+    before = client.get(f"/api/bundles/{desk.bundle_id}/mappings", headers=OWNER).json()["progress"]
+
+    desk.edit("make_object", [_kind_line(desk, "figure")], name="Figure 1")
+
+    mappings = client.get(f"/api/bundles/{desk.bundle_id}/mappings", headers=OWNER).json()
+    state = {item["id"]: item["state"] for item in mappings["paragraphs"]}
+    assert state[_object(desk)["id"]] == "unassigned"
+    assert mappings["progress"]["paragraphs"] == before["paragraphs"] + 1
+    lines = {line["kind"]: line["is_content"] for line in desk.read()["lines"] if line["paragraph_id"] == _object(desk)["id"]}
+    assert lines == {"figure": True}

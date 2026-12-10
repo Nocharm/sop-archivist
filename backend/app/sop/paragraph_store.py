@@ -24,7 +24,7 @@ from app.sop.models import (
 )
 from app.sop.paragraphs import (
     CONTENT_KINDS, ParsedDocument, ParsedLine, ParsedParagraph, ParsedTable, build_paragraph_title, find_label_breaks,
-    is_object_kind, pick_head_line,
+    is_content_line, is_object_kind, pick_head_line,
 )
 from app.sop.segment import build_unit_text
 
@@ -229,6 +229,7 @@ class LineView:
     icon_tokens: list[dict[str, Any]]
     edited: bool  # 나누거나 붙인 줄
     noise_kind: str | None = None  # toc | front | history — 줄 손질 판정만 읽는다(응답에 싣지 않는다)
+    is_content: bool = False  # 배정 대상 내용 줄(paragraphs.is_content_line — 그 줄 문단이 오브젝트인지까지 본 값)
 
 
 @dataclass(frozen=True)
@@ -280,6 +281,7 @@ def build_document_view(document_id: int, side: str, paragraph_rows: Sequence[An
     for line in line_rows:
         members[line.paragraph_id].append(line)
     breaks = find_label_breaks(paragraph_rows)
+    kind_of = {row.id: row.label_kind for row in paragraph_rows}
     heads: dict[int, int | None] = {}
     paragraphs = []
     for index, row in enumerate(paragraph_rows):
@@ -300,6 +302,7 @@ def build_document_view(document_id: int, side: str, paragraph_rows: Sequence[An
             is_head=heads.get(line.paragraph_id) == line.id, is_ref=line.is_ref, block_seq=line.block_seq,
             xml_path=line.xml_path, table_index=line.table_index, row_index=line.row_index, col_index=line.col_index,
             icon_tokens=list(line.icon_tokens or ()), edited=bool(line.edited_from), noise_kind=line.noise_kind,
+            is_content=is_content_line(line, object_paragraph=is_object_kind(kind_of[line.paragraph_id])),
         )
         for line in line_rows
     ]
@@ -375,6 +378,8 @@ class LineOut(BaseModel):
     can_send_down: bool = False
     can_split: bool = False  # 나누기… — 글 줄이고 목차 · 이력 · 행 줄이 아니다(paragraph_edit.read_line_edit_refusal)
     can_join: bool = False  # 다음 줄과 붙이기 — 같은 문단 안에 붙일 이웃이 있다(paragraph_edit.read_join_refusal)
+    # 배정 대상 내용 줄인가 — 서버 판정 하나(paragraphs.is_content_line, 오브젝트 문단이면 캡션 · 자리 줄도). 화면은 사본을 두지 않는다(G15)
+    is_content: bool = False
     # 표 · 그림 오브젝트 시작점(표 자리 줄 · 표 밖 그림 · 그 캡션)만 — 아니면 null(그때 New paragraph here는 can_start). 칸 셋을 줄마다
     # 펼쳐 싣지 않는 까닭: 최악 문서(8천 줄) 응답이 5MiB 예산을 넘는다(test_paragraphs_scale)
     object: LineObjectOut | None = None

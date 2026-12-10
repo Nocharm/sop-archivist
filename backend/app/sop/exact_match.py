@@ -43,7 +43,7 @@ from app.sop.mappings import (
 )
 from app.sop.membership import lock_bundle
 from app.sop.models import Bundle, DocLine, DocParagraph, Document, Mapping
-from app.sop.paragraphs import build_paragraph_title, is_content_line, is_title_head, pick_head_line, read_shown_lang
+from app.sop.paragraphs import build_paragraph_title, is_content_line, is_object_kind, is_title_head, pick_head_line, read_shown_lang
 from app.sop.unchanged_rules import WEAK_PHRASES, CompareLine, make_stored_compare_line
 
 READY_STATUS = "ready"
@@ -209,7 +209,10 @@ async def _read_side(
         if not lines or (is_open is not None and not is_open(paragraph.id, paragraph.document_id, lines)):
             continue
         head = pick_head_line(lines)  # 숨은 줄을 거른 줄이라 보이는 첫 줄 — 바뀌지 않음과 같은 대표 줄
-        body = list_body_lines([line for line in lines if is_content_line(line)], head, paragraph.label, paragraph.label_kind)
+        in_object = is_object_kind(paragraph.label_kind)
+        body = list_body_lines(
+            [line for line in lines if is_content_line(line, object_paragraph=in_object)], head, paragraph.label, paragraph.label_kind,
+        )
         if not body:
             continue
         title_of = (paragraph.label, paragraph.label_kind)

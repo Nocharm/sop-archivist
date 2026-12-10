@@ -60,13 +60,17 @@ def _join_score_text(title: str, body: Iterable[str], max_chars: int) -> str:
     return " ".join(piece for piece in pieces if piece)[:max_chars]
 
 
-def build_paragraph_score_text(lines: Sequence[ScoreLine], *, max_chars: int = ASIS_TEXT_MAX_CHARS) -> str:
+def build_paragraph_score_text(lines: Sequence[ScoreLine], *, object_paragraph: bool, max_chars: int = ASIS_TEXT_MAX_CHARS) -> str:
     """문단 점수 글 — 대표 줄(보이는 첫 내용 줄, 번호 뗌)을 두 번, 그다음 나머지 보이는 내용 줄(번호 뗌), max_chars에서 자른다.
 
-    lines는 그 문단의 줄(문서 차례)이다. 숨은 줄 · 그림 · 캡션 · 표 자리 줄은 is_content_line이 뺀다(보이는 언어는 숨김이 이미 정했다).
+    lines는 그 문단의 줄(문서 차례)이다. 숨은 줄 · 그림 · 캡션 · 표 자리 줄은 is_content_line이 뺀다(보이는 언어는 숨김이 이미 정했다) —
+    오브젝트 문단(object_paragraph)이면 캡션도 든다(그림 · 표 자리 줄은 글이 없어 점수 글에 보태지 않는다).
     As-is 문단과 To-be 후보 문단이 같은 함수를 쓴다(To-be는 max_chars=TOBE_TEXT_MAX_CHARS). 대표 줄을 본문에 한 번 더 넣지 않는다(두 번만 센다).
     """
-    texts = [line.text[get_content_start(line.text, line.number_hidden_len):] for line in lines if is_content_line(line)]
+    texts = [
+        line.text[get_content_start(line.text, line.number_hidden_len):]
+        for line in lines if is_content_line(line, object_paragraph=object_paragraph) and line.text
+    ]
     if not texts:
         return ""
     return _join_score_text(texts[0], texts[1:], max_chars)

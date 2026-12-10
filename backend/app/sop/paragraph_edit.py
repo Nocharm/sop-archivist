@@ -1484,7 +1484,9 @@ async def load_object_preview(session: AsyncSession, bundle: Bundle, line_id: in
         )
         by_source = index_rows(rows)
         for line in (by_id[item] for item in found.line_ids):
-            targets = resolve_targets(SourceRef(line.id, host.id, document.id), by_source) if is_content_line(line) else []
+            # 지금(H 안, 보통 문단)의 내용 줄 가운데 H에서 물려받던 줄 — 오브젝트가 되면 캡션 · 자리 줄도 내용이지만 지금은 물려받지 않는다
+            shown = is_content_line(line, object_paragraph=False)
+            targets = resolve_targets(SourceRef(line.id, host.id, document.id), by_source) if shown else []
             lost += bool(targets) and targets[0].via == SOURCE_PARAGRAPH
     return ObjectPreviewOut(
         kind=found.kind, name=suggest_object_name([by_id[item] for item in found.caption_ids], bundle.output_lang),

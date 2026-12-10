@@ -241,3 +241,21 @@ def test_toc_line_never_opens() -> None:
 )
 def test_read_line_front_number_takes_only_list_shaped_numbers(text: str, auto_label: str | None, expected: str | None) -> None:
     assert read_line_front_number(text, auto_label) == expected
+
+
+def test_content_line_in_object() -> None:
+    # 보통 문단: 제목 · 문장 · 칸 줄만. 오브젝트 문단(표 · 그림): 캡션(글 있음)과 그림 · 표 자리 줄(글 없어도)도 — 숨은 줄은 어디서나 아니다
+    from types import SimpleNamespace
+
+    from app.sop.paragraphs import is_content_line
+
+    def line(kind: str, text: str = "", hidden: bool = False) -> SimpleNamespace:
+        return SimpleNamespace(kind=kind, text=text, hidden=hidden)
+
+    cases = [
+        (line("sentence", "Body."), True, True), (line("caption", "Figure 1 Rotor"), False, True), (line("figure"), False, True),
+        (line("table"), False, True), (line("caption", "  "), False, False), (line("figure", hidden=True), False, False),
+        (line("cell", "x", hidden=True), False, False), (line("cell", "x"), True, True),
+    ]
+    for item, plain, inside in cases:
+        assert (is_content_line(item, object_paragraph=False), is_content_line(item, object_paragraph=True)) == (plain, inside), item

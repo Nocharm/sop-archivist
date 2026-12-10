@@ -34,7 +34,7 @@ from app.sop.mapping_rules import (
     resolve_targets,
 )
 from app.sop.models import Bundle, DocLine, DocParagraph, Document, Mapping, MappingExample
-from app.sop.paragraphs import build_paragraph_title, is_content_line, pick_head_line, read_shown_lang
+from app.sop.paragraphs import build_paragraph_title, is_content_line, is_object_kind, pick_head_line, read_shown_lang
 from app.sop.section_rank import SectionEntry, SectionIndex, build_paragraph_score_text, build_section_index, score_sections
 
 logger = logging.getLogger(__name__)
@@ -75,7 +75,7 @@ async def load_paragraph_briefs(session: AsyncSession, paragraph_ids: Collection
     found = {}
     for chunk in _iter_chunks(wanted):
         for row in await session.execute(
-            select(DocParagraph.id, DocParagraph.document_id, DocParagraph.label, Document.kind, Document.doc_no)
+            select(DocParagraph.id, DocParagraph.document_id, DocParagraph.label, DocParagraph.label_kind, Document.kind, Document.doc_no)
             .join(Document, Document.id == DocParagraph.document_id)
             .where(DocParagraph.id.in_(chunk))
         ):
@@ -110,7 +110,10 @@ async def load_paragraph_briefs(session: AsyncSession, paragraph_ids: Collection
         label = format_step_no(StepParagraph(row.label, document_steps[at].label_kind, document_steps[at].level, title), document_steps[:at])
         briefs[paragraph_id] = ParagraphBrief(
             paragraph_id=paragraph_id, doc_kind=row.kind, doc_no=row.doc_no, label=label, title=title,
-            head=" ".join(line.text for line in lines if line is not head_line and is_content_line(line))[:head_chars],
+            head=" ".join(
+                line.text for line in lines
+                if line is not head_line and line.text and is_content_line(line, object_paragraph=is_object_kind(row.label_kind))
+            )[:head_chars],
         )
     return briefs
 
@@ -127,17 +130,17 @@ class _ExamplePlan:
 
 
 def _plan_paragraph_examples(
-    paragraph_id: int, document_id: int, lines: Sequence[Any], by_source: Any, output_lang: str
+    paragraph_id: int, document_id: int, lines: Sequence[Any], by_source: Any, output_lang: str, *, object_paragraph: bool,
 ) -> list[_ExamplePlan]:
     """As-is 문단 하나의 예시 — assigned면 대상마다 문단 글 전체, split이면 대상마다 그 대상으로 간 줄의 글. 그 밖의 상태는 없다."""
-    content = [line for line in lines if is_content_line(line)]
+    content = [line for line in lines if is_content_line(line, object_paragraph=object_paragraph)]
     if not content:
         return []
     per_line = [resolve_targets(SourceRef(line_id=line.id, paragraph_id=paragraph_id, document_id=document_id), by_source) for line in content]
     state = read_paragraph_state(per_line)
     lang = read_shown_lang(content, output_lang)
     if state == STATE_ASSIGNED:
-        text = build_paragraph_score_text(content)[:EXAMPLE_TEXT_MAX]  # 문단 추천이 견주는 글과 같다
+        text = build_paragraph_score_text(content, object_paragraph=object_paragraph)[:EXAMPLE_TEXT_MAX]  # 문단 추천이 견주는 글과 같다
         return [_ExamplePlan(paragraph_id, lang, text, target) for target in per_line[0]] if text else []
     if state != STATE_SPLIT:
         return []
@@ -150,7 +153,7 @@ def _plan_paragraph_examples(
                 continue
             seen.add(key)
             went = [line for line, found in zip(content, per_line, strict=True) if any((t.kind, t.paragraph_id) == key for t in found)]
-            text = build_paragraph_score_text(went)[:EXAMPLE_TEXT_MAX]
+            text = build_paragraph_score_text(went, object_paragraph=object_paragraph)[:EXAMPLE_TEXT_MAX]
             if text:
                 plans.append(_ExamplePlan(paragraph_id, lang, text, target))
     return plans
@@ -172,7 +175,7 @@ async def _plan_rows(session: AsyncSession, bundle_id: int, ids: Sequence[int]) 
     paragraphs = []
     for chunk in _iter_chunks(ids):
         paragraphs.extend((await session.execute(
-            select(DocParagraph.id, DocParagraph.document_id)
+            select(DocParagraph.id, DocParagraph.document_id, DocParagraph.label_kind)
             .join(Document, Document.id == DocParagraph.document_id)
             .where(
                 DocParagraph.id.in_(chunk), Document.bundle_id == bundle_id, Document.side == ASIS_SIDE,
@@ -196,7 +199,10 @@ async def _plan_rows(session: AsyncSession, bundle_id: int, ids: Sequence[int]) 
     plans = [
         plan
         for paragraph in paragraphs
-        for plan in _plan_paragraph_examples(paragraph.id, paragraph.document_id, lines_of.get(paragraph.id, []), by_source, output_lang)
+        for plan in _plan_paragraph_examples(
+            paragraph.id, paragraph.document_id, lines_of.get(paragraph.id, []), by_source, output_lang,
+            object_paragraph=is_object_kind(paragraph.label_kind),
+        )
     ]
     briefs = await load_paragraph_briefs(
         session, {plan.target.paragraph_id for plan in plans if plan.target.paragraph_id is not None}, EXAMPLE_HEAD_MAX

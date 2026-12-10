@@ -971,7 +971,9 @@ def is_title_head(line: HeadLine, label: str, label_kind: str) -> bool:
     return label_kind in HEAD_TITLE_KINDS and is_title_shaped(build_paragraph_title(line, label))
 
 
-CONTENT_KINDS = ("heading", "sentence", "cell")  # 배정 · 진행 수 · Excel이 세는 줄 종류 — 그림 · 캡션 · 표 자리 줄은 세지 않는다
+CONTENT_KINDS = ("heading", "sentence", "cell")  # 배정 · 진행 수 · Excel이 세는 줄 종류 — 보통 문단에서는 그림 · 캡션 · 표 자리 줄을 세지 않는다
+OBJECT_SLOT_KINDS = ("figure", "table")  # 오브젝트 문단의 자리 줄 — 글이 없어도 내용이다(그 그림 · 표 자체)
+OBJECT_CONTENT_KINDS = (*CONTENT_KINDS, "caption", *OBJECT_SLOT_KINDS)  # 오브젝트 문단의 내용 줄 종류 — SQL 앞 거름도 이 튜플로 넓힌다
 
 
 class ContentLine(Protocol):
@@ -980,9 +982,15 @@ class ContentLine(Protocol):
     hidden: bool
 
 
-def is_content_line(line: ContentLine) -> bool:
-    """배정 대상인 내용 줄인가 — 보이는(숨지 않은) 글 있는 제목 · 문장 · 칸 줄. 문단 상태 · 진행 수 · 물려받기 풀이가 이것으로 센다."""
-    return not line.hidden and line.kind in CONTENT_KINDS and has_visible_char(line.text)
+def is_content_line(line: ContentLine, *, object_paragraph: bool) -> bool:
+    """배정 대상인 내용 줄인가 — 보이는(숨지 않은) 글 있는 제목 · 문장 · 칸 줄. 오브젝트 문단(표 · 그림, object_paragraph)에서는 글 있는
+    캡션과 그림 · 표 자리 줄(글 없어도)도 내용이다(설계 2026-12-10 §5.6 T-content). 문단 상태 · 진행 수 · 물려받기 풀이 · Excel · 바뀌지
+    않음 · Batch · 추천 점수 글 · 예시가 이것 하나로 센다 — 부르는 곳이 그 줄 문단의 종류를 넘긴다(test_invariants가 인자를 본다)."""
+    if line.hidden:
+        return False
+    if object_paragraph and line.kind in OBJECT_SLOT_KINDS:
+        return True
+    return line.kind in (OBJECT_CONTENT_KINDS if object_paragraph else CONTENT_KINDS) and has_visible_char(line.text)
 
 
 class LangLine(Protocol):

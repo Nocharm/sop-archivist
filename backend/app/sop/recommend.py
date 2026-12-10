@@ -33,7 +33,7 @@ from app.sop.constants import AI_KIND_SECTION_RANK, ASIS_SIDE, SOURCE_LINE, TOBE
 from app.sop.examples import Example, find_examples, load_example_index_checked, wait_for_rebuild
 from app.sop.mapping_rules import MappingRow, SourceKey, SourceRef, index_rows, resolve_targets
 from app.sop.models import AiSuggestion, Bundle, DocLine, DocParagraph, Document, Extraction, Mapping, StructureEdit
-from app.sop.paragraphs import is_content_line, read_shown_lang
+from app.sop.paragraphs import is_content_line, is_object_kind, read_shown_lang
 from app.sop.section_rank import (
     AI_CANDIDATE_LIMIT,
     RECOMMEND_LIMIT,
@@ -197,6 +197,7 @@ async def _read_tobe_hash(session: AsyncSession, bundle_id: int) -> tuple[str, l
 class _ParagraphRow:
     id: int
     document_id: int
+    label_kind: str
 
 
 @dataclass(frozen=True)
@@ -215,7 +216,9 @@ def _build_index(
     entries = [
         SectionEntry(
             id=paragraph.id, document_id=paragraph.document_id,
-            text=build_paragraph_score_text(lines_of[paragraph.id], max_chars=TOBE_TEXT_MAX_CHARS),
+            text=build_paragraph_score_text(
+                lines_of[paragraph.id], object_paragraph=is_object_kind(paragraph.label_kind), max_chars=TOBE_TEXT_MAX_CHARS,
+            ),
         )
         for paragraph in paragraphs
         if paragraph.id in lines_of
@@ -242,7 +245,7 @@ async def _load_cached_index(session: AsyncSession, bundle_id: int) -> _CachedIn
             paragraphs = [
                 _ParagraphRow(*row)
                 for row in await session.execute(
-                    select(DocParagraph.id, DocParagraph.document_id)
+                    select(DocParagraph.id, DocParagraph.document_id, DocParagraph.label_kind)
                     .where(DocParagraph.document_id.in_(document_ids))
                     .order_by(DocParagraph.document_id, DocParagraph.order_index, DocParagraph.id)
                 )
@@ -288,7 +291,7 @@ async def _load_paragraphs(
 ) -> tuple[list[Any], dict[int, list[PrevParagraph]]]:
     """고른 As-is 문단(읽은 As-is 문서 것만, 문서 차례 → 문단 차례)과, 그 문단들의 문서마다 문단 차례 목록(앞 문단 찾기)."""
     base = (
-        select(DocParagraph.id, DocParagraph.document_id)
+        select(DocParagraph.id, DocParagraph.document_id, DocParagraph.label_kind)
         .join(Document, Document.id == DocParagraph.document_id)
         .where(Document.bundle_id == bundle_id, Document.side == ASIS_SIDE, Document.status == READY_STATUS)
     )
@@ -300,10 +303,11 @@ async def _load_paragraphs(
     if document_ids:
         counts: dict[int, int] = {}
         for row in await session.execute(
-            select(DocLine.paragraph_id, DocLine.kind, DocLine.text, DocLine.hidden)
+            select(DocLine.paragraph_id, DocLine.kind, DocLine.text, DocLine.hidden, DocParagraph.label_kind)
+            .join(DocParagraph, DocParagraph.id == DocLine.paragraph_id)
             .where(DocLine.document_id.in_(document_ids), DocLine.hidden.is_(False))
         ):
-            if is_content_line(row):
+            if is_content_line(row, object_paragraph=is_object_kind(row.label_kind)):
                 counts[row.paragraph_id] = counts.get(row.paragraph_id, 0) + 1
         for row in await session.execute(
             base.where(DocParagraph.document_id.in_(document_ids)).order_by(DocParagraph.document_id, DocParagraph.order_index, DocParagraph.id)
@@ -318,7 +322,11 @@ async def _load_paragraph_lines(session: AsyncSession, paragraph_ids: Collection
     if not paragraph_ids:
         return lines_of
     for line in await session.execute(
-        select(DocLine.id, DocLine.paragraph_id, DocLine.kind, DocLine.lang, DocLine.text, DocLine.hidden, DocLine.number_hidden_len)
+        select(
+            DocLine.id, DocLine.paragraph_id, DocLine.kind, DocLine.lang, DocLine.text, DocLine.hidden, DocLine.number_hidden_len,
+            DocParagraph.label_kind,  # 내용 줄 판정의 문단 맥락(오브젝트 문단은 캡션 · 자리 줄도 내용)
+        )
+        .join(DocParagraph, DocParagraph.id == DocLine.paragraph_id)
         .where(DocLine.paragraph_id.in_(list(paragraph_ids)))
         .order_by(DocLine.document_id, DocLine.order_index, DocLine.id)
     ):
@@ -368,7 +376,7 @@ async def _rank_paragraphs(
         relaxed_any = relaxed_any or relaxed
         jobs.append(_ParagraphJob(
             paragraph_id=paragraph.id,
-            text=build_paragraph_score_text(lines_of.get(paragraph.id, [])),
+            text=build_paragraph_score_text(lines_of.get(paragraph.id, []), object_paragraph=is_object_kind(paragraph.label_kind)),
             allowed=allowed,
             prev_target=find_prev_target(paragraph.id, by_document.get(paragraph.document_id, []), rows_by_source),
         ))
@@ -424,7 +432,7 @@ async def _build_rank_inputs_checked(
     inputs = []
     for job, found in zip(ranked.jobs, ranked.found, strict=True):
         lines = ranked.lines_of.get(job.paragraph_id, [])
-        content = [line for line in lines if is_content_line(line)]
+        content = [line for line in lines if is_content_line(line, object_paragraph=is_object_kind(line.label_kind))]
         lang = read_shown_lang(content, bundle.output_lang)
         examples = find_examples(index, job.text, lang, exclude_paragraph_id=job.paragraph_id)
         candidates = [(paragraph_id, ranked.cached.text_hashes.get(paragraph_id, "")) for paragraph_id, _ in found]

@@ -304,3 +304,22 @@ def _run_extraction_inline(worker: Any) -> Callable[..., Any]:
         return worker.run_extraction(data, file_format, limits)
 
     return run_inline
+
+
+def calls_content_line_without_context(node: ast.AST) -> bool:
+    """is_content_line(...) without object_paragraph= — the verdict needs the line's paragraph kind (object or not)."""
+    if not isinstance(node, ast.Call):
+        return False
+    name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+    return name == "is_content_line" and not any(keyword.arg == "object_paragraph" for keyword in node.keywords)
+
+
+def test_content_line_calls_pass_the_paragraph_kind() -> None:
+    # 내용 줄 판정은 paragraphs.is_content_line 하나 — 오브젝트 문단(표 · 그림)이면 캡션 · 자리 줄도 내용이라(설계 2026-12-10 §5.6)
+    # 부르는 곳마다 그 줄 문단의 종류를 넘긴다. 시험이 지나지 않는 길(드문 분기)에서 인자가 빠져 TypeError가 나지 않게 소스로 본다
+    found = _find(calls_content_line_without_context, APP.rglob("*.py"))
+    assert found == [], (
+        f"is_content_line called without object_paragraph= at {found}. How to fix: pass "
+        "object_paragraph=is_object_kind(<that line's paragraph label_kind>) — join DocParagraph.label_kind into the line query "
+        "if the rows only carry lines."
+    )

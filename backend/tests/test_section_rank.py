@@ -46,17 +46,17 @@ def test_paragraph_text_doubles_the_head_line_and_strips_numbers() -> None:
         Line("", kind="table"),
     ]
 
-    assert build_paragraph_score_text(lines) == "preparation preparation switch off instrument x"
+    assert build_paragraph_score_text(lines, object_paragraph=False) == "preparation preparation switch off instrument x"
     # 숨은 줄(다른 언어 · 사람이 숨긴 줄)은 글에 들지 않는다 — 대표 줄은 보이는 첫 내용 줄
-    assert build_paragraph_score_text(lines[1:2]) == ""
-    assert build_paragraph_score_text([Line("", kind="figure")]) == ""
+    assert build_paragraph_score_text(lines[1:2], object_paragraph=False) == ""
+    assert build_paragraph_score_text([Line("", kind="figure")], object_paragraph=False) == ""
 
 
 def test_paragraph_text_is_cut() -> None:
     lines = [Line("Title"), *(Line(f"Body line {index} " + "x" * 50) for index in range(100))]
 
-    assert len(build_paragraph_score_text(lines)) == ASIS_TEXT_MAX_CHARS
-    assert len(build_paragraph_score_text(lines, max_chars=TOBE_TEXT_MAX_CHARS)) == TOBE_TEXT_MAX_CHARS
+    assert len(build_paragraph_score_text(lines, object_paragraph=False)) == ASIS_TEXT_MAX_CHARS
+    assert len(build_paragraph_score_text(lines, max_chars=TOBE_TEXT_MAX_CHARS, object_paragraph=False)) == TOBE_TEXT_MAX_CHARS
 
 
 # --- N8-T1 n-gram · IDF ---

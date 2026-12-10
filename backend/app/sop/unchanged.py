@@ -19,7 +19,7 @@ from app.sop.constants import ASIS_SIDE, SOURCE_DOCUMENT, SOURCE_LINE, SOURCE_PA
 from app.sop.icon_dictionary import load_icon_names
 from app.sop.mapping_rules import MappingRow, SourceKey, SourceRef, index_rows, resolve_targets
 from app.sop.models import DocLine, DocParagraph, Document, Mapping
-from app.sop.paragraphs import is_content_line
+from app.sop.paragraphs import is_content_line, is_object_kind
 from app.sop.unchanged_rules import (
     CompareLine,
     Judgement,
@@ -223,7 +223,7 @@ async def _load_asis(
     for row in await session.execute(query):
         is_head = row.paragraph_id not in seen  # 숨은 줄을 거른 문서 차례라 문단의 첫 행이 대표 줄이다
         seen.add(row.paragraph_id)
-        if is_content_line(row):
+        if is_content_line(row, object_paragraph=is_object_kind(row.label_kind)):
             by_doc.setdefault(row.document_id, []).append(_AsisRef(
                 line=make_stored_compare_line(row, title_of=(row.label, row.label_kind) if is_head else None, names=names),
                 paragraph_id=row.paragraph_id, document_id=row.document_id,
@@ -255,7 +255,7 @@ async def _load_tobe(
         ):
             is_head = row.paragraph_id not in seen  # 숨은 줄을 거른 문서 차례라 문단의 첫 행이 대표 줄이다
             seen.add(row.paragraph_id)
-            if is_content_line(row):
+            if is_content_line(row, object_paragraph=is_object_kind(places[row.paragraph_id].label_kind)):
                 place = places[row.paragraph_id]
                 lines.setdefault(row.paragraph_id, []).append(make_stored_compare_line(
                     row, title_of=(place.label, place.label_kind) if is_head else None, paragraph_id=row.paragraph_id, names=names,

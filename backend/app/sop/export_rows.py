@@ -34,7 +34,7 @@ from app.sop.mapping_rules import (
     resolve_targets,
 )
 from app.sop.numbering import get_content_start
-from app.sop.paragraphs import is_content_line, pick_head_line
+from app.sop.paragraphs import is_content_line, is_object_kind, pick_head_line
 from app.sop.segment import trim_blank_range
 from app.sop.template_rules import is_old_format
 from app.sop.sheet_model import (
@@ -278,7 +278,8 @@ def resolve_paragraphs(snapshot: BundleSnapshot) -> list[ResolvedParagraph]:
     resolved = []
     for document in list_ready(snapshot, ASIS_SIDE):
         for paragraph in document.paragraphs:
-            content = [line for line in paragraph.lines if is_content_line(line)]
+            in_object = is_object_kind(paragraph.label_kind)
+            content = [line for line in paragraph.lines if is_content_line(line, object_paragraph=in_object)]
             per_line = [
                 resolve_targets(SourceRef(line_id=line.id, paragraph_id=paragraph.id, document_id=document.id), by_source)
                 for line in content
