@@ -332,7 +332,9 @@ def test_rename(client: TestClient) -> None:
     assert _object(desk)["name"] == "Table 7 (Limits)"
     same = desk.edit("rename", [desk.line("Item")], name="Table 7 (Limits)")
     assert (same["edit_id"], same["revision"]) == (None, revision + 1)  # 같은 이름 — 바뀐 것 없음
-    assert _code(desk.post("rename", [desk.line("Intro")], name="X")) == (422, "object_not_allowed", "not_object")
+    # 번호 문단에는 이름이 없다(줄 단위 매핑 설계 L-name — 이름은 오브젝트와 번호 없는 문단만). 오브젝트 이름은 비울 수 없다
+    assert _code(desk.post("rename", [desk.line("Intro")], name="X")) == (422, "paragraph_name_refused", "numbered")
+    assert _code(desk.post("rename", [desk.line("Item")], name=" ")) == (422, "paragraph_name_refused", "object_empty")
     assert desk.undo().status_code == 200
     assert _object(desk)["name"] == "Table 1"
 

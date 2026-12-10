@@ -423,6 +423,17 @@ def test_the_change_summary_reads_only_the_target_paragraph_lines() -> None:
 
 
 
+def test_asis_step_no_named() -> None:
+    # As-is 번호 없는 문단에 이름이 있으면 As-is Step No.도 이름 꼴 — 이름 없는 번호 없는 문단은 빈칸 그대로
+    rinse = para("", line("Rinse the rotor with water."), kind="none", level=3, name="Rinse")
+    plain = para("", line("Dry the rotor."), kind="none", level=3)
+    asis = replace(ASIS, paragraphs=(para("7.2", line("7.2 Disassembly", hidden_len=3), kind="clause", level=2), rinse, plain))
+
+    rows = build_restructuring_rows(snapshot(asis, WI, SOP, mappings=()))
+
+    assert [row[2] for row in texts(rows)] == ["7.2", "Rinse (7.2)", ""]
+
+
 # --- 줄 대상(줄 단위 매핑 설계 §5.6) — 같은 To-be 문단의 줄은 한 행, Step No.는 줄 표지, Change summary는 고른 줄만 ---
 
 # To-be 2.1(106)의 줄 셋(1) · 2) · 번호 없음)과 6.1.2(107)의 줄 하나 — 문서 차례(order)대로

@@ -73,7 +73,9 @@ _JSON_FIELDS = ("icon_tokens", "spans", "edited_from")
 DbId = Annotated[int, Field(ge=1, le=2_147_483_647)]
 Revision = Annotated[int, Field(ge=1)]
 TextOffset = Annotated[int, Field(ge=1, le=10_000_000)]
-ObjectName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=OBJECT_NAME_MAX), NO_NUL]
+# 문단 이름 — 오브젝트 이름("Table 1")과 번호 없는 문단 이름("Sample prep", L-name). 앞뒤 빈칸은 떼고 80자까지, 빈 이름은 번호 없는
+# 문단의 이름 지우기(오브젝트 만들기 · 오브젝트 이름은 비울 수 없다 — 검사는 check_shape · _apply_rename)
+ParagraphName = Annotated[str, StringConstraints(strip_whitespace=True, max_length=OBJECT_NAME_MAX), NO_NUL]
 NAMED_OPS = ("make_object", "rename")  # payload.name을 받는 조작
 
 
@@ -91,7 +93,7 @@ class EditPayload(_StrictModel):
     cuts: Annotated[list[TextOffset], Field(min_length=1, max_length=MAX_CUTS)] | None = None
     table_index: Annotated[int, Field(ge=0, le=1_000_000)] | None = None
     read_as: Literal["paragraphs", "rows", "heading"] | None = None
-    name: ObjectName | None = None  # make_object · rename — 오브젝트 이름("Table 1"), 앞뒤 빈칸은 떼고 1~80자
+    name: ParagraphName | None = None  # make_object · rename — 오브젝트 · 번호 없는 문단 이름, 앞뒤 빈칸은 떼고 80자까지
 
 
 class EditRequest(_StrictModel):
@@ -124,6 +126,8 @@ class EditRequest(_StrictModel):
             raise ValueError("at and cuts are only for split_line")
         if (self.op in NAMED_OPS) != (payload.name is not None):
             raise ValueError("make_object and rename take payload.name; other ops do not")
+        if self.op == OP_MAKE_OBJECT and not payload.name:
+            raise ValueError("make_object takes a non-empty payload.name")
         if self.op == OP_MAKE_OBJECT and len(self.line_ids) != 1:
             raise ValueError("make_object takes one line id (the table, figure or caption line)")
         if self.op == OP_JOIN and len(self.line_ids) not in (1, 2):
@@ -310,6 +314,7 @@ def fill_menu_verdicts(out: ParagraphsOut) -> None:
             if paragraph.id in members:
                 paragraph.can_start, paragraph.can_attach_up, paragraph.can_send_down = _read_verdicts(layout, members[paragraph.id])
             paragraph.can_release = paragraph.can_rename = paragraph.id in objects
+            paragraph.can_name = can_name_paragraph(paragraph.label_kind)
 
 
 @dataclass(frozen=True)
@@ -964,12 +969,26 @@ async def _apply_release_object(state: _State, request: EditRequest) -> None:
 
 
 async def _apply_rename(state: _State, request: EditRequest) -> None:
-    """Rename… — 오브젝트 이름만. 같은 이름이면 바뀐 것이 없다(기록 없음)."""
-    made = _pick_object(state, request.line_ids)
+    """이름 — 오브젝트(Rename…)와 번호 없는 문단(번호 자리 · F2, L-name). 판정은 can_name_paragraph(읽기 API의 can_name과 같다).
+    번호 없는 문단의 빈 이름은 지우기, 오브젝트는 비울 수 없다. 같은 이름이면 바뀐 것이 없다(기록 없음). 거절은 422 paragraph_name_refused
+    (numbered · object_empty · several_paragraphs)."""
+    picked = pick_lines(state, request.line_ids)
+    paragraph = state.find_paragraph(picked[0].paragraph_id)
+    if any(line.paragraph_id != paragraph.id for line in picked):
+        raise_rule(422, "paragraph_name_refused", reason="several_paragraphs", line_ids=[line.id for line in picked][:10])
+    if not can_name_paragraph(paragraph.label_kind):
+        raise_rule(422, "paragraph_name_refused", reason="numbered", line_ids=[picked[0].id])
     name = str(request.payload.name)
-    if made.name != name:
-        state.touch_paragraph(made)
-        made.name = name
+    if not name and is_object_kind(paragraph.label_kind):
+        raise_rule(422, "paragraph_name_refused", reason="object_empty", line_ids=[picked[0].id])
+    if paragraph.name != name:
+        state.touch_paragraph(paragraph)
+        paragraph.name = name
+
+
+def can_name_paragraph(label_kind: str) -> bool:
+    """이름을 넣을 수 있는 문단인가 — 오브젝트와 번호 없는 문단(L-name). 번호 문단의 자리는 문서의 번호다."""
+    return is_object_kind(label_kind) or label_kind == KIND_NONE
 
 
 # --- 줄 손질: 나누기 · 붙이기 (옛 asis_edit · v1 editing의 규칙) ---

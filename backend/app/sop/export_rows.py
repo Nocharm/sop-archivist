@@ -153,6 +153,8 @@ def list_step_parts(paragraph: StepParagraph, preceding: Sequence[StepParagraph]
         return [label, *list_step_parts(*holder)] if holder is not None else [label]
     if kind == KIND_NONE:
         above = _find_preceding(preceding, lambda item: item.label_kind not in (KIND_NONE, *_OBJECT_KINDS))
+        if paragraph.name:  # 사람이 넣은 이름(L-name) — 이름 + 윗 번호 문단, 없으면 이름만
+            return [paragraph.name, *list_step_parts(*above)] if above is not None else [paragraph.name]
         return list_step_parts(*above) if above is not None else [paragraph.title]
     return [label]
 
@@ -603,7 +605,8 @@ def build_restructuring_rows(snapshot: BundleSnapshot, resolved: Sequence[Resolv
         is_revised = not segments and source.state == STATE_CHANGED and target is not None and target.kind in _COMPARED_KINDS
         texts = [
             get_doc_label(source.resolved.document), source.resolved.document.version,
-            asis_places.get_step_no(paragraph_id) if is_object else paragraph.label,  # 보통 문단은 문서에 적힌 번호 그대로
+            # 보통 문단은 문서에 적힌 번호 그대로 — 오브젝트 · 이름 넣은 번호 없는 문단은 Step No. 꼴(`Rinse (7.2)`, L-name)
+            asis_places.get_step_no(paragraph_id) if is_object or (paragraph.label_kind == KIND_NONE and paragraph.name) else paragraph.label,
             description, *_build_target_cells(target, places, snapshot.tobe_line_places),
             revised if is_revised else "",  # 조각이 있으면 make_row가 조각 글로 채운다
             source.justification,

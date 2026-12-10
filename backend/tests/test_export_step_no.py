@@ -98,6 +98,21 @@ CH1, S12, A_OF_12 = sp("Chapter 1", "chapter", 1), sp("1.2", "step", 2), sp("A",
 C611, TABLE1 = sp("6.1.1", "clause", 3), sp("", "table", 4, name="Table 1")
 
 
+def test_step_no_named_numberless() -> None:
+    # 이름 넣은 번호 없는 문단(L-name) — 이름 + 윗 번호 문단을 괄호에, 위에 번호가 없으면 이름만. 이름 없는 문단은 그대로
+    named = sp("", "none", 3, "sample prep line", name="Sample prep")
+
+    assert format_step_no(named, [CH2, S21]) == "Sample prep (Chapter 2, 2.1)"
+    assert format_step_no(named, []) == "Sample prep"
+    assert format_step_no(sp("", "none", 3), [CH2, S21]) == "Chapter 2, 2.1"
+    # 이름 문단 아래 번호 없는 문단은 이름 문단이 아니라 윗 번호 문단을 읽는다
+    assert format_step_no(sp("", "none", 3), [CH2, S21, named]) == "Chapter 2, 2.1"
+
+
+def test_line_step_no_in_named() -> None:
+    assert format_line_step_no(["1)"], sp("", "none", 3, name="Sample prep"), [CH2, S21]) == "1) (Sample prep, Chapter 2, 2.1)"
+
+
 @pytest.mark.parametrize(
     ("markers", "paragraph", "preceding", "expected"),
     [
