@@ -251,7 +251,7 @@ describe("render cost and stale menus (step-5 review)", () => {
 describe("both columns pick lines and dim only what is not content (step-5 review)", () => {
   it("lets a To-be content line be picked for the menu and dims only hidden or non-content lines", async () => {
     const onLineClick = vi.fn();
-    const withFigure: SideDocument = { ...TOBE, lines: TOBE.lines.map((line) => (line.id === 203 ? { ...line, kind: "figure", text: "" } : line)) };
+    const withFigure: SideDocument = { ...TOBE, lines: TOBE.lines.map((line) => (line.id === 203 ? { ...line, kind: "figure", text: "", is_content: false } : line)) };
     const index = buildParagraphIndex([withFigure]);
     await render("tobe", { documents: [withFigure], plan: planParagraphRows([withFigure], index, { folds: NO_FOLDS, keep: null, showHidden: false }), openLines: new Set([2]), onLineClick, pickedLines: [201], linePickParagraphId: 2 });
     expect(find("assign-line-201")?.dataset.dim).toBeUndefined();

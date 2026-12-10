@@ -4,7 +4,7 @@
 // As-is 줄 · 문단 · 문서 메뉴는 앞에 보내기 항목(components/assign/source-menu.tsx)이 오고 그 뒤에 이 항목들이 붙는다 - 두 쪽 차이는 그 보내기 항목뿐이다.
 "use client";
 
-import { ArrowDownToLine, ArrowUpToLine, Check, Eye, EyeClosed, Merge, Pilcrow, Scissors, Table2, X, type LucideIcon } from "lucide-react";
+import { ArrowDownToLine, ArrowUpToLine, Check, CornerUpLeft, Eye, EyeClosed, Merge, PencilLine, Pilcrow, Scissors, Table2, X, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Modal } from "@/components/modal";
@@ -24,10 +24,13 @@ const OP_ICON: Record<ParagraphEditOp, LucideIcon> = {
   split_line: Scissors,
   join_next: Merge,
   read_table: Table2,
+  make_object: Pilcrow,
+  release_object: CornerUpLeft,
+  rename: PencilLine,
 };
 
 // 글쇠가 있는 항목(사용자 요청 2026-12-10) - 마지막으로 누른 Tree의 고른 줄 · 문단에 같은 조작
-const OP_KEY: Partial<Record<ParagraphEditOp, AssignKeyId>> = { new_paragraph: "new_paragraph", hide: "hide_toggle", show: "hide_toggle" };
+const OP_KEY: Partial<Record<ParagraphEditOp, AssignKeyId>> = { new_paragraph: "new_paragraph", make_object: "new_paragraph", hide: "hide_toggle", show: "hide_toggle" };
 
 /** 메뉴 항목을 누른 뒤 할 일 - 나누기 · 표 읽기는 창을 열고, 나머지는 바로 조작 하나를 보낸다 */
 export type ParagraphMenuPick = { kind: "edit"; op: ParagraphEditOp } | { kind: "split" } | { kind: "read_table"; table: LineTable };

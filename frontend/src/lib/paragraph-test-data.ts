@@ -34,7 +34,11 @@ export function makeParagraph(spec: ParagraphSpec): Paragraph {
 }
 
 export function makeLine(id: number, paragraphId: number, extra: Partial<ParagraphLine> = {}): ParagraphLine {
+  const kind = extra.kind ?? "sentence";
+  const text = extra.text ?? `Synthetic line ${id}.`;
   return {
+    // 서버 is_content_line의 보통 문단 꼴(시험 자료만 - 화면은 서버 값을 읽는다)
+    is_content: text.trim() !== "" && (kind === "heading" || kind === "sentence" || kind === "cell"),
     id,
     paragraph_id: paragraphId,
     order_index: id,

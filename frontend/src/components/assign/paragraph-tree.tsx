@@ -33,7 +33,7 @@ import { formatTargetPaths } from "@/lib/hover-links";
 import { useI18n } from "@/lib/i18n";
 import { planShownLines, readLineLimit } from "@/lib/lines-open";
 import { getAnchorKey, listSentTargetIds, type TobeLinkView } from "@/lib/link-lines";
-import { buildEditInput, formatGridColumns, hasLinesBelow, isContentLine, listBodyLines, planLineChunks, readJumpTable, readMenuLines, readMenuSelection, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
+import { buildEditInput, formatGridColumns, hasLinesBelow, listBodyLines, planLineChunks, readJumpTable, readMenuLines, readMenuSelection, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
 import type { JumpRequest } from "@/lib/preview-jump-model";
 import type { FilterTone, TreePlan } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
@@ -841,7 +841,7 @@ interface LineRowProps {
  */
 function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isArmed, pickedLines, search, menuId, canWrite, t, onLineClick, onMenu, onJump }: LineRowProps) {
   const hit = search?.hits.get(line.id);
-  const isContent = isContentLine(line);
+  const isContent = line.is_content;
   const isPickable = !line.hidden && isContent && onLineClick !== undefined;
   const jump = readJump(side, info, line);
   const id = `assign-menu-line-${line.id}`;

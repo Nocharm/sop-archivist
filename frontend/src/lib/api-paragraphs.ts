@@ -71,6 +71,8 @@ export interface ParagraphLine {
   edited: boolean;
   /** 행 줄(Rows로 읽은 표의 한 행)만 칸마다 글(서버가 나눈 것 - 화면은 " | "를 자르지 않는다). 아니면 null · 없음 */
   cells?: readonly RowCell[] | null;
+  /** 내용 줄인가 - 서버 판정(paragraphs.is_content_line - 오브젝트 문단이면 캡션 · 그림 · 표 자리 줄도). 고를 수 있는 줄 · 흐리지 않는 줄 */
+  is_content: boolean;
   /** 이 줄에서 조작이 되는가 - 서버 판정(스텝 4 paragraph_edit). 오지 않으면 꺼짐 */
   can_attach_up?: boolean;
   can_send_down?: boolean;
@@ -142,17 +144,17 @@ export function getSentenceCuts(bundleId: number, lineId: number): Promise<{ cut
 
 // --- 문단 조작 (스텝 4) ---
 
-export const PARAGRAPH_EDIT_OPS = ["new_paragraph", "attach_up", "send_down", "hide", "show", "split_line", "join_next", "read_table"] as const;
+export const PARAGRAPH_EDIT_OPS = ["new_paragraph", "attach_up", "send_down", "hide", "show", "split_line", "join_next", "read_table", "make_object", "release_object", "rename"] as const;
 export type ParagraphEditOp = (typeof PARAGRAPH_EDIT_OPS)[number];
 
-/** 조작 한 번 - 줄은 문서 차례가 아니어도 된다(서버가 정렬한다). payload는 줄 손질의 값(split_line {cuts} · read_table {table_index, read_as}) */
+/** 조작 한 번 - 줄은 문서 차례가 아니어도 된다(서버가 정렬한다). payload는 줄 손질의 값(split_line {cuts} · read_table {table_index, read_as} · make_object · rename {name}) */
 export interface ParagraphEditInput {
   op: ParagraphEditOp;
   document_id: number;
   line_ids: number[];
   /** 문단이 지워져 매핑이 지워지는 조작을 확인하고 보낸다 */
   confirm?: boolean;
-  payload?: { cuts?: number[]; table_index?: number; read_as?: TableReadAs };
+  payload?: { cuts?: number[]; table_index?: number; read_as?: TableReadAs; name?: string };
 }
 
 export interface ParagraphEditResult {
@@ -164,6 +166,23 @@ export interface ParagraphEditResult {
   mappings_removed: number;
   /** 남긴 기록 수(되돌리기 횟수) - 제목 바로 아래의 새 문단은 2(나누기 → 제목 대체, 사용자 결정 2026-12-10) */
   edits: number;
+}
+
+/** 그 줄에서 오브젝트를 만들면 - 이름 창이 미리 채울 이름과 범위 · 물려받기 줄(서버가 쓰기와 같은 범위 고르기로 센다). 못 만들면 422 object_not_allowed */
+export interface ObjectPreview {
+  kind: "table" | "figure";
+  /** 캡션 번호로 지은 이름 - 번호가 없으면 "" */
+  name: string;
+  n_lines: number;
+  n_captions: number;
+  /** 원래 문단의 번호 - "6.1.1이 보낸 곳을 더는 물려받지 않습니다" */
+  host_label: string;
+  /** 원래 문단의 매핑을 물려받다 잃을 내용 줄 수 - 0이면 물려받기 줄을 그리지 않는다 */
+  n_uninherited: number;
+}
+
+export function getObjectPreview(bundleId: number, lineId: number): Promise<ObjectPreview> {
+  return apiFetch<ObjectPreview>(`/bundles/${bundleId}/paragraphs/object-preview?line_id=${lineId}`);
 }
 
 export function postParagraphEdit(bundleId: number, body: ParagraphEditInput & { base_revision: number }): Promise<ParagraphEditResult> {

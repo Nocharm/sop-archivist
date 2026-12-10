@@ -209,7 +209,7 @@ const DOCS = [
       { id: 72, level: 1, label: "7.2", title: "Disassembly", lines: [3] },
       { id: 73, level: 2, label: "", title: "Remove the rotor.", lines: [4, 5, 6] },
     ]),
-    { 1: { text: "7.1 Preparation", kind: "heading" }, 2: { text: "Switch off the instrument." }, 3: { text: "7.2 Disassembly" }, 4: { text: "Remove the rotor." }, 5: { text: "Put it on the stand." }, 6: { kind: "figure", text: "" } },
+    { 1: { text: "7.1 Preparation", kind: "heading" }, 2: { text: "Switch off the instrument." }, 3: { text: "7.2 Disassembly" }, 4: { text: "Remove the rotor." }, 5: { text: "Put it on the stand." }, 6: { kind: "figure", text: "", is_content: false } },
   ),
   makeDocument(2, "asis", "SOP-2", [{ id: 81, level: 1, label: "1", title: "Scope", lines: [9] }]),
 ];

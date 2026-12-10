@@ -252,6 +252,15 @@ const PATH_RULES: PathRule[] = [
     allowed: { "src/lib/paragraph-model.ts": "menuItemsFor - turns the server's can_attach_up · can_send_down · can_start into the menu states for both columns" },
     fix: "read the menu state from lib/paragraph-model.ts menuItemsFor - the server decides can_attach_up · can_send_down · can_start, do not count lines or look at neighbours on the screen",
   },
+  {
+    name: "content line verdict",
+    // 내용 줄(고를 수 있는 줄 · 흐리지 않은 줄)은 서버가 줄마다 보낸 is_content다 - 오브젝트 문단이면 캡션 · 그림 · 표 자리 줄도 내용이라(설계 2026-12-10 §5.6)
+    // 줄 종류와 글로 다시 셈하는 화면 사본(옛 isContentLine)을 두지 않는다
+    pattern: /\bisContentLine\b|kind\s*===\s*"heading"\s*\|\|[^\n]*kind\s*===\s*"sentence"/,
+    files: /\.tsx?$/,
+    allowed: { "src/lib/paragraph-test-data.ts": "test fixtures - fills is_content the way the server does for a normal paragraph" },
+    fix: "read line.is_content - the server decides content lines with the paragraph kind (backend paragraphs.is_content_line), do not re-derive it from kind and text",
+  },
 ];
 
 describe("one path per concern", () => {
@@ -279,6 +288,7 @@ describe("one path per concern", () => {
       "native title tooltip": '<span title="Delete">',
       "raw fetch to the API": "const res = await fetch(`/api/bundles/${id}`);",
       "paragraph edit verdicts": "const off = !canAttachUp(paragraph, lines) || !line.can_send_down;",
+      "content line verdict": "const lines = body.filter(isContentLine);",
     };
     for (const rule of PATH_RULES) expect(rule.pattern.test(sample[rule.name]), rule.name).toBe(true);
     expect(PATH_RULES[6].pattern.test('<Tooltip title="Delete">')).toBe(false);

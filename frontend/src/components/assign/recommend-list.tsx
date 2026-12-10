@@ -16,7 +16,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import type { RecommendCandidate } from "@/lib/api-assign";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
-import { formatParagraphLabelWithDoc, isContentLine, listBodyLines, type ParagraphIndex } from "@/lib/paragraph-model";
+import { formatParagraphLabelWithDoc, listBodyLines, type ParagraphIndex } from "@/lib/paragraph-model";
 import { SUGGEST_LIMIT } from "@/lib/suggest-model";
 
 interface RecommendListProps {
@@ -118,7 +118,7 @@ export function RecommendList(props: RecommendListProps) {
             {cards.map((candidate, index) => {
               const info = tobeIndex.get(candidate.paragraph_id);
               // 카드의 첫 줄 - To-be 문단의 대표 줄 다음 첫 내용 줄
-              const firstText = info === undefined ? "" : (listBodyLines(info, false).find(isContentLine)?.text ?? "");
+              const firstText = info === undefined ? "" : (listBodyLines(info, false).find((line) => line.is_content)?.text ?? "");
               const isPointed = index === pointed;
               return (
                 <li key={candidate.paragraph_id}>

@@ -18,7 +18,7 @@ import type { BundleJustification, MappingRow, ParagraphState, Phrase, Recommend
 import type { SideDocument } from "@/lib/api-paragraphs";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
-import { formatParagraphLabelWithDoc, isContentLine, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
+import { formatParagraphLabelWithDoc, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
 
 const QUOTE_LINES = 20; // 문단 글 상자에 그리는 줄 수 - 긴 표 문단에서 J마다 수백 줄을 그리지 않게. 나머지는 "+ n more"(전체는 Tree · Preview에서)
 
@@ -149,7 +149,7 @@ export function PickPanel(props: PickPanelProps) {
         {textLines.length > 0 && (
           <div className="asg-quote" data-testid="assign-panel-text">
             {textLines.slice(0, QUOTE_LINES).map((line) => (
-              <p key={line.id} data-dim={line.hidden || !isContentLine(line) ? "" : undefined}>
+              <p key={line.id} data-dim={line.hidden || !line.is_content ? "" : undefined}>
                 <IconText text={line.text} tokens={line.icon_tokens} documentId={document.id} />
               </p>
             ))}

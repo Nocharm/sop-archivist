@@ -15,6 +15,8 @@ import {
   listParagraphsToRevealAfterHide,
   listPickableLines,
   menuItemsFor,
+  formatObjectRow,
+  canSubmitObjectName,
   peekUndo,
   popUndo,
   pushUndo,
@@ -39,7 +41,10 @@ function para(id: number, level: number, label: string, extra: Partial<Paragraph
 }
 
 function line(id: number, paragraphId: number, extra: Partial<ParagraphLine> = {}): ParagraphLine {
+  const kind = extra.kind ?? "sentence";
+  const text = extra.text ?? `Synthetic line ${id}.`;
   return {
+    is_content: text.trim() !== "" && (kind === "heading" || kind === "sentence" || kind === "cell"),
     id, paragraph_id: paragraphId, order_index: id, part: "body", kind: "sentence", lang: "en", text: `Synthetic line ${id}.`, number: null, number_hidden_len: 0,
     hidden: false, is_head: id % 10 === 0, is_ref: false, block_seq: id, xml_path: "", table_index: null, row_index: null, col_index: null, icon_tokens: [], edited: false, can_split: true, can_join: true, ...extra,
   };
@@ -175,6 +180,75 @@ describe("menuItemsFor", () => {
     expect(items.find((item) => item.id === "attach_up")?.enabled).toBe(true);
     expect(items.find((item) => item.id === "send_down")?.enabled).toBe(false);
     expect(items.find((item) => item.id === "split_line")?.enabled).toBe(false);
+  });
+});
+
+describe("objects (tables and figures)", () => {
+  function objectDoc(): SideDocument {
+    return {
+      id: 1, side: "asis", doc_no: "SYNTHETIC-1", title: "Synthetic",
+      paragraphs: [
+        para(1, 3, "6.1.1"),
+        para(2, 4, "", { label_kind: "table", name: "Table 1", title: "Table 1. Login fields", head_line_id: 20, can_release: true, can_rename: true }),
+        para(3, 5, "1", { label_kind: "front_number", head_line_id: 30 }),
+      ],
+      lines: [
+        line(10, 1), line(11, 1, { kind: "table", text: "", table_index: 0, is_content: false, object: { kind: "table", can_make: true, refusal: null } }),
+        line(12, 1, { kind: "cell", table_index: 0, row_index: 0, col_index: 0 }),
+        line(13, 1, { kind: "table", text: "", table_index: 1, is_content: false, object: { kind: "table", can_make: false, refusal: "frame_table" } }),
+        line(20, 2, { kind: "caption", text: "Table 1. Login fields" }), line(21, 2, { kind: "table", text: "", table_index: 2, is_content: true }),
+        line(30, 3),
+      ],
+      tables: [],
+    };
+  }
+  const ids = (subject: MenuSubject) => menuItemsFor(subject).map((item) => `${item.id}:${item.enabled ? "on" : "off"}`);
+
+  it("turns New paragraph here into making an object on a table or figure line, with the same label", () => {
+    const info = buildParagraphIndex([objectDoc()]).get(1)!;
+    const placeholder = info.lines[1];
+    const items = menuItemsFor({ kind: "line", info, line: placeholder, lines: [placeholder] });
+    expect(items[0]).toMatchObject({ id: "make_object", labelKey: "assign.para.newHere", enabled: true });
+    expect(items.map((item) => item.id)).not.toContain("new_paragraph");
+    const cell = info.lines[2];
+    expect(menuItemsFor({ kind: "line", info, line: cell, lines: [cell] })[0].id).toBe("new_paragraph");
+  });
+
+  it("keeps a refused object item off with the server's reason", () => {
+    const info = buildParagraphIndex([objectDoc()]).get(1)!;
+    const frame = info.lines[3];
+    expect(menuItemsFor({ kind: "line", info, line: frame, lines: [frame] })[0]).toMatchObject({
+      id: "make_object", enabled: false, disabledReasonKey: "rule.object_not_allowed.frame_table",
+    });
+  });
+
+  it("offers Rename… and Back into the paragraph on an object row", () => {
+    const info = buildParagraphIndex([objectDoc()]).get(2)!;
+    expect(ids({ kind: "paragraph", info })).toEqual(["rename:on", "release_object:on", "hide:on"]);
+  });
+
+  it("never stacks a paragraph under an object", () => {
+    const index = buildParagraphIndex([objectDoc()]);
+    expect(index.get(2)!.parentId).toBe(1);
+    expect(index.get(3)!.parentId).toBe(1);
+    expect(index.get(1)!.hasChildren).toBe(true);
+    expect(index.get(2)!.hasChildren).toBe(false);
+  });
+
+  it("sends one line and the name for an object, and Shift+N picks it", () => {
+    const info = buildParagraphIndex([objectDoc()]).get(1)!;
+    const [, placeholder, cell] = info.lines;
+    const subject: MenuSubject = { kind: "line", info, line: placeholder, lines: [placeholder, cell] };
+    expect(buildEditInput("make_object", subject, { name: "Table 1" })).toEqual({ op: "make_object", document_id: 1, line_ids: [11], payload: { name: "Table 1" } });
+    expect(pickKeyEdit(subject, ["new_paragraph", "make_object"])).toBe("make_object");
+  });
+
+  it("reads the object row text and the name dialog state", () => {
+    const index = buildParagraphIndex([objectDoc()]);
+    expect(formatObjectRow(index.get(2)!.paragraph)).toBe("Table 1 · Table 1. Login fields");
+    expect(formatObjectRow({ ...index.get(2)!.paragraph, title: "Table 1" })).toBe("Table 1");
+    expect(canSubmitObjectName("  ")).toBe(false);
+    expect(canSubmitObjectName(" Table 2 ")).toBe(true);
   });
 });
 

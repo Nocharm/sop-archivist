@@ -72,7 +72,8 @@ export function buildParagraphIndex(documents: readonly SideDocument[]): Map<num
         searchLines,
       };
       index.set(paragraph.id, info);
-      if (paragraph.label_kind !== "none") stack.push(info);
+      // 번호 없는 문단 · 표 · 그림 오브젝트는 아래 문단의 부모가 되지 않는다(오브젝트는 원래 문단 아래 한 단이고, 그 뒤 문단은 원래 문단의 자식)
+      if (paragraph.label_kind !== "none" && !isObjectParagraph(paragraph)) stack.push(info);
     }
   }
   return index;
@@ -85,9 +86,20 @@ export function listParagraphInfos(documents: readonly SideDocument[], index: Pa
 
 // --- 줄 ---
 
-/** 내용 줄인가 - 글이 있는 제목 · 문장 · 칸 줄(그림 · 캡션 · 표 자리 줄은 흐리게 그 자리에 보이고 고르지 않는다). 보이기만 정하는 값이다 */
-export function isContentLine(line: Pick<ParagraphLine, "kind" | "text">): boolean {
-  return line.text.trim() !== "" && (line.kind === "heading" || line.kind === "sentence" || line.kind === "cell");
+/** 표 · 그림 오브젝트 문단인가 - 문단 종류(서버가 정한 label_kind)를 읽기만 한다 */
+export function isObjectParagraph(paragraph: Pick<Paragraph, "label_kind">): boolean {
+  return paragraph.label_kind === "table" || paragraph.label_kind === "figure";
+}
+
+/** 오브젝트 행의 글 - `Table 1 · 캡션`, 캡션이 없으면(제목이 이름) 이름만. 제목은 서버가 고른 캡션이다(paragraph_store._read_title) */
+export function formatObjectRow(paragraph: Pick<Paragraph, "name" | "title">): string {
+  const name = paragraph.name ?? "";
+  return paragraph.title === "" || paragraph.title === name ? name : `${name} · ${paragraph.title}`;
+}
+
+/** 이름 창의 만들기 · 바꾸기 단추 - 앞뒤 빈 글자를 뺀 이름이 있을 때(서버도 같은 꼴로 거른다 - 1~80자) */
+export function canSubmitObjectName(name: string): boolean {
+  return name.trim() !== "";
 }
 
 /** 펼친 문단에 그릴 줄 - 대표 줄은 문단 행이 보이므로 빼고(원칙 1 "한 번만"), 숨은 줄은 숨은 줄 보기일 때만 */
@@ -110,7 +122,7 @@ export function addHiddenLinesOpen(open: ReadonlySet<number>, paragraphId: numbe
 
 /** 그 문단에서 따로 고를 수 있는 줄의 차례 - 펼친 줄 가운데 숨지 않은 내용 줄 */
 export function listPickableLines(info: Pick<ParagraphInfo, "lines" | "paragraph">): number[] {
-  return listBodyLines(info, false).filter(isContentLine).map((line) => line.id);
+  return listBodyLines(info, false).filter((line) => line.is_content).map((line) => line.id);
 }
 
 /** 그 줄이 손잡이인 표 - 손잡이 줄은 서버가 정해 보낸다(tables[].head_line_id - 표의 첫 보이는 줄, G15). WI 틀 표는 문서 뼈대라 없다 */
@@ -302,6 +314,8 @@ export interface ParagraphMenuItem {
   enabled: boolean;
   /** 위 칸(문단 조작) · 아래 칸(줄 손질) - 사이에 가름줄 */
   section: "paragraph" | "line";
+  /** 꺼진 까닭(i18n 열쇠) - 서버가 보낸 거절 사유가 있을 때만(툴팁) */
+  disabledReasonKey?: string;
 }
 
 /** 메뉴를 연 대상의 줄 - 문단 행은 대표 줄(없으면 첫 줄) 하나(행의 줄 손질 대상 - 문단 조작은 buildEditInput이 문단 줄 전부로 보낸다) */
@@ -340,13 +354,29 @@ export function menuItemsFor(subject: MenuSubject): ParagraphMenuItem[] {
   const paragraph = subject.info.paragraph;
   const isHidden = isRow ? paragraph.hidden : lines.every((line) => line.hidden);
   const unit = isRow ? "Paragraph" : "Line";
+  const hideItem: ParagraphMenuItem = isHidden
+    ? { id: "show", labelKey: `assign.para.show${unit}`, enabled: true, section: "paragraph" }
+    : { id: "hide", labelKey: `assign.para.hide${unit}`, enabled: true, section: "paragraph" };
+  // 오브젝트 행 - 이름 바꾸기 · 문단으로 되돌리기 · 숨기기(서버 can_rename · can_release). 붙이기 · 보내기 · 줄 손질은 오브젝트에 없다
+  if (isRow && isObjectParagraph(paragraph)) {
+    return [
+      { id: "rename", labelKey: "assign.para.rename", enabled: paragraph.can_rename === true, section: "paragraph" },
+      { id: "release_object", labelKey: "assign.para.release", enabled: paragraph.can_release === true, section: "paragraph" },
+      hideItem,
+    ];
+  }
+  // 표 자리 줄 · 표 밖 그림 · 그 캡션에서는 New paragraph here가 오브젝트 만들기다(같은 라벨 · 같은 글쇠, 서버 find_object_range 판정)
+  const object = isRow ? null : (first?.object ?? null);
   const items: ParagraphMenuItem[] = [
-    { id: "new_paragraph", labelKey: "assign.para.newHere", enabled: !isRow && first?.can_start === true, section: "paragraph" },
+    object !== null
+      ? {
+          id: "make_object", labelKey: "assign.para.newHere", enabled: object.can_make, section: "paragraph",
+          ...(object.refusal === null ? {} : { disabledReasonKey: `rule.object_not_allowed.${object.refusal}` }),
+        }
+      : { id: "new_paragraph", labelKey: "assign.para.newHere", enabled: !isRow && first?.can_start === true, section: "paragraph" },
     { id: "attach_up", labelKey: "assign.para.attachUp", enabled: isRow ? paragraph.can_attach_up : last?.can_attach_up === true, section: "paragraph" },
     { id: "send_down", labelKey: "assign.para.sendDown", enabled: isRow ? paragraph.can_send_down : first?.can_send_down === true, section: "paragraph" },
-    isHidden
-      ? { id: "show", labelKey: `assign.para.show${unit}`, enabled: true, section: "paragraph" }
-      : { id: "hide", labelKey: `assign.para.hide${unit}`, enabled: true, section: "paragraph" },
+    hideItem,
   ];
   const single = lines.length === 1 ? first : undefined;
   items.push(
@@ -368,7 +398,8 @@ export function buildEditInput(op: ParagraphEditOp, subject: MenuSubject, payloa
   const isWhole = subject.kind === "paragraph" && WHOLE_PARAGRAPH_OPS.has(op);
   const group = readGroup(subject);
   // 표 읽기는 표 하나(payload.table_index)에 닿고 줄을 싣지 않는다(api-contract 2.3 "read_table은 비워 둔다")
-  const lines = op === "read_table" ? [] : isWhole ? (group ?? [subject.info]).flatMap((item) => item.lines) : readSubjectLines(subject);
+  // 오브젝트 만들기는 줄 하나(범위는 서버가 그 줄에서 고른다 - api-contract make_object)
+  const lines = op === "read_table" ? [] : isWhole ? (group ?? [subject.info]).flatMap((item) => item.lines) : op === "make_object" ? readSubjectLines(subject).slice(0, 1) : readSubjectLines(subject);
   return { op, document_id: subject.info.document.id, line_ids: lines.map((line) => line.id), ...(payload === undefined ? {} : { payload }) };
 }
 

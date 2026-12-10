@@ -4,7 +4,7 @@
 import type { ParagraphState, ResolvedTarget, TargetRemoved } from "./api-assign";
 import type { PreviewRow, PreviewSheet } from "./api-export";
 import { findAssignKey } from "./assign-keys";
-import { isContentLine, listBodyLines, type ParagraphIndex, type ParagraphInfo } from "./paragraph-model";
+import { listBodyLines, type ParagraphIndex, type ParagraphInfo } from "./paragraph-model";
 
 export const TAP_MS = 250; // ms - 이보다 짧게 눌렀다 떼면 "탁"(열어 두기 · 닫기), 길면 "누르고 있기"(뗄 때 닫힘). 늘리면 잠깐 보려던 누름이 열어 두기가 된다
 export const SHEET_HEIGHT_MIN = 0.3; // 배정 화면 높이 대비 - 이보다 낮으면 표 머리와 한두 행만 남는다
@@ -208,7 +208,7 @@ function formatTargetPath(targetId: number, index: ParagraphIndex): string {
 /** 펼친 줄 가운데 보이는 내용 줄의 글(대표 줄 뺌) */
 function listBodyTexts(info: ParagraphInfo): string[] {
   return listBodyLines(info, false)
-    .filter(isContentLine)
+    .filter((line) => line.is_content)
     .map((line) => line.text.trim());
 }
 

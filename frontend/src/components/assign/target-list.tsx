@@ -12,7 +12,7 @@ import { MorphButton } from "@/components/ui/morph-button";
 import type { BundleJustification, MappingRow, Phrase, ResolvedTarget } from "@/lib/api-assign";
 import { describeTargets } from "@/lib/assign-model";
 import { useI18n } from "@/lib/i18n";
-import { formatParagraphLabelWithDoc, isContentLine, listBodyLines, type ParagraphIndex } from "@/lib/paragraph-model";
+import { formatParagraphLabelWithDoc, listBodyLines, type ParagraphIndex } from "@/lib/paragraph-model";
 
 interface TargetListProps {
   /** 고른 대상 자신의 행(차례대로) */
@@ -55,7 +55,7 @@ export function TargetList({ rows, inherited, tobeIndex, confirmedTargetId = nul
       {rows.map((row) => {
         const info = row.target_kind === "paragraph" && row.target_paragraph_id !== null ? tobeIndex.get(row.target_paragraph_id) : undefined;
         // 카드의 첫 줄 - To-be 문단의 대표 줄 다음 첫 내용 줄
-        const firstText = info === undefined ? "" : (listBodyLines(info, false).find(isContentLine)?.text ?? "");
+        const firstText = info === undefined ? "" : (listBodyLines(info, false).find((line) => line.is_content)?.text ?? "");
         return (
           <li
             key={row.id}

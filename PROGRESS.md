@@ -11,6 +11,7 @@
 - 스텝 2(`-2-rules`): 내용 줄 판정 `is_content_line(line, *, object_paragraph)` — 오브젝트 문단이면 캡션(글 있음) · 그림 · 표 자리 줄(글 없어도)도 내용. 부르는 곳 전부가 그 줄 문단 종류를 넘긴다(줄만 읽던 질의는 `DocParagraph.label_kind`를 함께 읽음, 인자가 빠지면 `test_invariants`가 잡는다). 읽기 응답 줄마다 `is_content`(화면 사본을 걷을 재료).
   - Excel: 오브젝트 행은 원래 문단 행 바로 뒤, Step No. `Table 1 (6.1.1)`(이름 + 글자 문단처럼 찾은 윗 번호 문단, 두 쪽 같은 `format_step_no`), Simple Description은 캡션(출력 언어 → 다른 언어) 없으면 이름. 번호 없는 문단 · 글자 문단의 윗 문단 찾기는 오브젝트를 건너뜀. Batch · 아이콘 자리 · AI 예시 라벨도 같은 함수에 이름을 넘긴다.
   - 스텝 1 검토 고침: 0018 전 기록 되돌리기(이름 없음 → 빈 이름), 오브젝트 바로 뒤 문단 다시 읽기(오브젝트 줄을 앞 보통 문단 줄로 쳐서 윗 섹션을 잃지 않게).
+- 스텝 3(`-3-screen`): 화면은 서버 값만 — 내용 줄은 줄마다 `is_content`(화면 `isContentLine` 사본을 걷고 `source-rules` "content line verdict"로 막음), 표 자리 줄 · 표 밖 그림 · 캡션의 New paragraph here는 `line.object`를 읽어 오브젝트 만들기(같은 라벨 · Shift+N, 꺼지면 서버 사유 툴팁), 오브젝트 행 메뉴는 Rename… · Back into the paragraph · 숨기기. 나무는 오브젝트를 부모로 쌓지 않는다.
 
 ## 2026-12-10 — 표 범위 상자 · 칸 격자(v2.3.44, 표 · 그림 오브젝트 스텝 0)
 
