@@ -344,8 +344,8 @@ def test_mapping_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None
             assert conn.execute(text("SELECT count(*) FROM justification_phrases")).scalar() == 1  # 목록은 묶음과 무관하다
         inspector = inspect(engine)
         assert {ck["name"] for ck in inspector.get_check_constraints("mappings")} == {
-            "ck_mappings_source_kind", "ck_mappings_target_kind", "ck_mappings_target_paragraph", "ck_mappings_origin",
-            "ck_mappings_unchanged_override",
+            "ck_mappings_source_kind", "ck_mappings_target_kind", "ck_mappings_target_paragraph", "ck_mappings_target_line",
+            "ck_mappings_origin", "ck_mappings_unchanged_override",
         }
         assert {ck["name"] for ck in inspector.get_check_constraints("justification_phrases")} == {
             "ck_justification_phrases_lang",
@@ -898,3 +898,84 @@ def test_migration_0018_adds_paragraph_names_and_object_kinds(tmp_path: pathlib.
             assert [row[0] for row in conn.execute(text("SELECT op FROM structure_edits ORDER BY id"))] == ["hide"]
     finally:
         engine.dispose()
+
+
+_INSERT_LINE_MAPPING = text(
+    "INSERT INTO mappings (bundle_id, source_kind, source_id, target_kind, target_paragraph_id, target_line_id, position,"
+    " justification_extra, unchanged_override, origin, created_by, created_at, updated_by, updated_at)"
+    " VALUES (1, :source_kind, :source_id, :target_kind, :paragraph, :line, 0, '', NULL, 'human', 'test',"
+    " '2026-12-04 09:00:00', 'test', '2026-12-04 09:00:00')"
+)
+
+
+def test_migration_0019_adds_line_targets_and_keeps_rows(tmp_path: pathlib.Path) -> None:
+    # 0019는 더하기만(줄 단위 매핑 설계 §5.1): mappings.target_line_id(줄 FK, CASCADE), target_kind line. 문단 없는 행의 부분 유일 색인은
+    # Deleted 행만 보고(줄 행 여럿을 막지 않게), 줄 행은 같은 줄을 두 번 갖지 못한다. 표를 다시 지어도 행 · 지운 id가 그대로다
+    db_path = tmp_path / "line_targets.db"
+    config = Config(str(pathlib.Path(__file__).resolve().parent.parent / "alembic.ini"))
+    config.set_main_option("sqlalchemy.url", _async_url(db_path))
+    config.attributes["configure_logger"] = False
+    command.upgrade(config, "0018")
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
+            conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe", "kind": "WI"})
+            conn.execute(_INSERT_PARAGRAPH, {"order": 0, "label": "Chapter 1", "kind": "chapter"})
+            conn.execute(_INSERT_PARAGRAPH, {"order": 1, "label": "1.1", "kind": "step"})
+            for order in range(3):
+                conn.execute(_INSERT_DOC_LINE, {**_GOOD_DOC_LINE, "paragraph": 2, "order": order})
+            conn.execute(_INSERT_MAPPING, _GOOD_MAPPING)
+            conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "paragraph": 2})
+            conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "source_id": 2, "target_kind": "deleted", "paragraph": None})
+            conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "source_id": 9, "target_kind": "deleted", "paragraph": None})
+            conn.execute(text("DELETE FROM mappings WHERE source_id = 9"))
+            before = [tuple(row) for row in conn.execute(text("SELECT * FROM mappings ORDER BY id"))]
+    finally:
+        engine.dispose()
+
+    command.upgrade(config, "0019")
+
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            after = [tuple(row) for row in conn.execute(text(
+                "SELECT id, bundle_id, source_kind, source_id, target_kind, target_paragraph_id, position, justification_extra,"
+                " unchanged_override, origin, created_by, created_at, updated_by, updated_at FROM mappings ORDER BY id"
+            ))]
+            assert len(after) == 3
+            assert [row[0] for row in after] == [row[0] for row in before]
+            assert conn.execute(text("SELECT count(*) FROM mappings WHERE target_line_id IS NOT NULL")).scalar() == 0
+            assert conn.execute(text("SELECT seq FROM sqlite_sequence WHERE name = 'mappings'")).scalar() == 4
+            line = {"source_kind": "paragraph", "source_id": 1, "target_kind": "line", "paragraph": None}
+            conn.execute(_INSERT_LINE_MAPPING, {**line, "line": 1})
+            conn.execute(_INSERT_LINE_MAPPING, {**line, "line": 2})  # 같은 출처의 줄 대상 여럿
+            conn.execute(_INSERT_LINE_MAPPING, {**line, "source_id": 3, "line": 1})
+        for bad in (
+            {**line, "line": 1},  # 같은 출처 · 같은 줄 두 번
+            {**line, "source_id": 4, "line": None},  # line인데 줄이 없다
+            {**line, "source_id": 4, "paragraph": 2, "line": 3},  # line인데 문단도 있다
+            {**line, "source_id": 4, "target_kind": "paragraph", "paragraph": 2, "line": 3},  # paragraph인데 줄이 있다
+            {**line, "source_id": 4, "target_kind": "deleted", "line": 3},  # deleted인데 줄이 있다
+            {**line, "source_id": 2, "target_kind": "deleted", "line": None},  # Deleted는 여전히 대상마다 하나
+            {**line, "source_id": 4, "line": 99},  # 없는 줄
+        ):
+            with pytest.raises(IntegrityError), engine.begin() as conn:
+                conn.execute(_INSERT_LINE_MAPPING, bad)
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM doc_lines WHERE id = 1"))  # 줄을 지우면 그 줄로 간 행만
+            assert conn.execute(text("SELECT count(*) FROM mappings WHERE target_kind = 'line'")).scalar() == 1
+        with pytest.raises(IntegrityError), engine.begin() as conn:  # AI 예시는 줄 대상을 그 줄의 문단으로 적는다
+            conn.execute(_INSERT_EXAMPLE, {"source": "bundle", "lang": "ko", "target": "line", "tobe_kind": None})
+    finally:
+        engine.dispose()
+
+    with pytest.raises(RuntimeError):  # 줄 행이 있으면 내리지 않는다(지우지 않는다)
+        command.downgrade(config, "0018")
+    engine = _create_fk_engine(db_path)
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM mappings WHERE target_kind = 'line'"))
+    finally:
+        engine.dispose()
+    command.downgrade(config, "0018")

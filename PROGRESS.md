@@ -7,6 +7,7 @@
 
 - 결정판 `8e318908` · 경우별 시안 `8759fd93`(두 차례)의 사용자 답을 설계 `docs/superpowers/specs/2026-12-10-line-target-mapping-design.md` §3에 옮겼다. 계획 `docs/superpowers/plans/2026-12-10-line-target-mapping.md`(스텝 1 모델 · 2 화면 · 3 Excel · 4 이름 · 5 오브젝트 줄).
 - 고른 길: `mappings.target_line_id`(0019, 더하기만) — 줄의 문단은 읽을 때 찾아 문단 조작 뒤에도 행이 줄을 따라간다. 숨기면 매핑도 지우고(확인 창 없이 알림 + Undo), Step No. 줄 번호는 번호 있는 줄의 표지만.
+- 스텝 1(`feat/line-target-1-model`): 0019 — `mappings.target_line_id`(줄 FK CASCADE), target_kind line, Deleted 부분 유일 색인은 `target_kind = 'deleted'`만 보고 줄 행은 (출처, 줄) 유일. AI 예시 표는 줄을 받지 않는다(`EXAMPLE_TARGET_KINDS`). 내리기는 줄 행이 있으면 거절(지우지 않는다).
 
 ## 2026-12-10 — 표 · 그림 오브젝트(v2.3.47, 모음 `feat/table-object`)
 
