@@ -37,12 +37,12 @@ def line(
     )
 
 
-def para(label: str, *lines: SnapLine, kind: str = "clause", level: int = 3, title: str = "") -> SnapParagraph:
-    return SnapParagraph(id=next(_ids), label=label, label_kind=kind, level=level, title=title, lines=lines)
+def para(label: str, *lines: SnapLine, kind: str = "clause", level: int = 3, title: str = "", name: str = "") -> SnapParagraph:
+    return SnapParagraph(id=next(_ids), label=label, label_kind=kind, level=level, title=title, lines=lines, name=name)
 
 
-def to_be(paragraph_id: int, label: str, kind: str, level: int, title: str = "") -> SnapParagraph:
-    return SnapParagraph(id=paragraph_id, label=label, label_kind=kind, level=level, title=title)
+def to_be(paragraph_id: int, label: str, kind: str, level: int, title: str = "", name: str = "") -> SnapParagraph:
+    return SnapParagraph(id=paragraph_id, label=label, label_kind=kind, level=level, title=title, name=name)
 
 
 # To-be WI — Chapter 1 > 1.1(글자 B · C) · 1.2, Chapter 2 > 2.1, Chapter 3(글자 I) 그리고 번호 없는 문단 하나. 문서 차례 그대로다
@@ -416,3 +416,36 @@ def test_the_change_summary_reads_only_the_target_paragraph_lines() -> None:
     assert ("del", "Place the weighing boat.") in _segments(rows[0])  # B에는 둘째 줄 글이 없다 — 빠짐
     assert any(kind == "add" and text.strip() == "clean" for kind, text in _segments(rows[1]))
     assert count_changed_rows(list_row_sources(shot, resolve_paragraphs(shot))) == (2, 2)
+
+
+
+# --- 표 · 그림 오브젝트 행(설계 2026-12-10 §5.6) ---
+
+
+def test_object_rows_read_name_and_holder_with_the_caption() -> None:
+    # 원래 문단 6.1.1 바로 뒤 행, As-is Step No. "Table 1 (6.1.1)", Simple Description은 출력 언어 캡션(숨은 다른 언어 캡션이 아니라),
+    # 원래 문단에만 보낸 매핑은 오브젝트에 물려주지 않는다(미배정 — To-be 칸 빔). To-be 대상이 그림 오브젝트면 "Figure 3 (Chapter 2, 2.1)"
+    host = para("6.1.1", line("6.1.1 Prepare the synthetic balance.", hidden_len=5))
+    table_obj = para(
+        "", line("표 1. 합성 칸", kind="caption", lang="ko", hidden=True), line("Table 1. Synthetic fields", kind="caption"),
+        line("", kind="table", lang="neutral", hidden=True), line("Item", kind="cell"), line("Value", kind="cell"),
+        kind="table", level=4, name="Table 1",
+    )
+    figure_obj = para("", line("", kind="figure", lang="neutral"), kind="figure", level=4, name="Figure 2")  # 캡션 없는 그림
+    hidden_obj = para("", line("", kind="figure", lang="neutral", hidden=True), kind="figure", level=4, name="Figure 9")
+    after = para("6.1.2", line("6.1.2 Weigh the synthetic sample.", hidden_len=5))
+    asis = replace(ASIS, paragraphs=(host, table_obj, figure_obj, hidden_obj, after))
+    wi = replace(WI, paragraphs=(*WI_PARAGRAPHS[:7], to_be(401, "", "figure", 3, name="Figure 3"), *WI_PARAGRAPHS[7:]))
+    mappings = (
+        SnapMapping(1, "paragraph", host.id, "paragraph", 102, 0),
+        SnapMapping(2, "paragraph", figure_obj.id, "paragraph", 401, 0),
+    )
+
+    rows = texts(build_restructuring_rows(snapshot(asis, wi, mappings=mappings, target_lines={})))
+
+    assert [row[2:7] for row in rows] == [
+        ["6.1.1", "Prepare the synthetic balance.", "WI-QA-0201", "Balance Operation", "Chapter 1, 1.1"],
+        ["Table 1 (6.1.1)", "Table 1. Synthetic fields", "", "", ""],
+        ["Figure 2 (6.1.1)", "Figure 2", "WI-QA-0201", "Balance Operation", "Figure 3 (Chapter 2, 2.1)"],
+        ["6.1.2", "Weigh the synthetic sample.", "", "", ""],
+    ]

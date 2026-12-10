@@ -19,19 +19,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.clock import now
 from app.routers.admin import KstDatetime
 from app.sop.constants import (
-    ICON_ORIGIN_ADMIN,
-    ICON_ORIGIN_TEMPLATE,
     ICON_ACTIVE,
     ICON_CANDIDATE,
     ICON_DISMISSED,
+    ICON_ORIGIN_ADMIN,
+    ICON_ORIGIN_TEMPLATE,
     ICON_SAMPLE_MAX_BYTES,
     OUTSIDE_FLOW_PARTS,
     TOBE_SIDE,
 )
 from app.sop.documents import IMAGE_FALLBACK_TYPE, SAFE_IMAGE_TYPES, load_image_file
 from app.sop.errors import check_revision, raise_rule
-from app.sop.export_rows import StepParagraph, format_step_no
 from app.sop.events import record_event
+from app.sop.export_rows import StepParagraph, format_step_no
 from app.sop.icon_dictionary import (
     FIGURE_KIND,
     IconNameRow,
@@ -51,6 +51,7 @@ from app.sop.models import (
     Document,
     IconKind,
 )
+from app.sop.paragraphs import is_object_kind
 from app.sop.segment import NEUTRAL
 
 logger = logging.getLogger(__name__)
@@ -113,19 +114,25 @@ async def _collect_occurrences(session: AsyncSession, bundle_id: int, output_lan
         steps: dict[int, list[StepParagraph]] = {}
         places: dict[int, int] = {}
         for row in await session.execute(
-            select(DocParagraph.id, DocParagraph.document_id, DocParagraph.label, DocParagraph.label_kind, DocParagraph.level)
+            select(
+                DocParagraph.id, DocParagraph.document_id, DocParagraph.label, DocParagraph.label_kind, DocParagraph.level,
+                DocParagraph.name,
+            )
             .where(DocParagraph.document_id.in_(document_ids))
             .order_by(DocParagraph.document_id, DocParagraph.order_index, DocParagraph.id)
         ):
             document_steps = steps.setdefault(row.document_id, [])
             places[row.id] = len(document_steps)
-            document_steps.append(StepParagraph(label=row.label, label_kind=row.label_kind, level=row.level))
+            document_steps.append(StepParagraph(label=row.label, label_kind=row.label_kind, level=row.level, name=row.name))
         sides = {row.id: row.side for row in documents}
 
         def place_of(document_id: int, paragraph_id: int) -> str:
-            """문서 이름 › 문단 번호 — To-be는 Excel Step No.(format_step_no), As-is는 문단 번호 글. 번호 없는 문단은 문서 이름만."""
+            """문서 이름 › 문단 번호 — To-be는 Excel Step No.(format_step_no), As-is는 문단 번호 글(오브젝트는 Excel처럼 "Table 1 (6.1.1)").
+            번호 없는 문단은 문서 이름만."""
             document_steps, at = steps[document_id], places[paragraph_id]
-            step_no = format_step_no(document_steps[at], document_steps[:at]) if sides[document_id] == TOBE_SIDE else document_steps[at].label
+            here = document_steps[at]
+            named = sides[document_id] == TOBE_SIDE or is_object_kind(here.label_kind)
+            step_no = format_step_no(here, document_steps[:at]) if named else here.label
             return PLACE_JOINER.join(part for part in (names[document_id], step_no) if part)
 
         for line in await session.execute(

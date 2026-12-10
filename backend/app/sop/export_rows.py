@@ -13,7 +13,7 @@ DB를 모르는 순수 계산이다(N11-R1). 읽기는 export.py가 한다.
 
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import PurePath
 
@@ -86,7 +86,8 @@ OLD_FORMAT_TOBE_TEXT = "Old format kept as To-be"  # 옛 꼴 점수인데 To-be�
 
 # --- To-be Step No. 꼴 (G15) ---
 
-KIND_CLAUSE, KIND_CHAPTER, KIND_STEP, KIND_LETTER, KIND_FRONT, KIND_APPENDIX, KIND_TITLE, KIND_NONE, _KIND_TABLE, _KIND_FIGURE = PARAGRAPH_LABEL_KINDS
+KIND_CLAUSE, KIND_CHAPTER, KIND_STEP, KIND_LETTER, KIND_FRONT, KIND_APPENDIX, KIND_TITLE, KIND_NONE, KIND_TABLE, KIND_FIGURE = PARAGRAPH_LABEL_KINDS
+_OBJECT_KINDS = (KIND_TABLE, KIND_FIGURE)  # 표 · 그림 오브젝트 — 이름(name)이 번호 자리다
 # 글자 · 줄 앞 번호 문단이 괄호 안에 쓰는 윗 문단 — 번호 문단(조항 · Chapter · 단계 · 부록)과 WI 앞쪽 표 제목(글자 · 줄 앞 번호끼리는 윗 문단이 아니다)
 _HOLDER_KINDS = (KIND_CLAUSE, KIND_CHAPTER, KIND_STEP, KIND_APPENDIX, KIND_TITLE)
 
@@ -99,6 +100,7 @@ class StepParagraph:
     label_kind: str
     level: int
     title: str = ""
+    name: str = ""  # 오브젝트(표 · 그림)의 이름 "Table 1" — 그 밖의 문단은 ""
 
 
 class _Prefix(Sequence[StepParagraph]):
@@ -130,16 +132,21 @@ def format_step_no(paragraph: StepParagraph, preceding: Sequence[StepParagraph])
 
     조항 `6.1.2` · Chapter `Chapter 3` · 단계 `Chapter 2, 2.1` · 부록 · 부분 제목은 label 그대로, 글자 `B (Chapter 2, 2.1)` · 줄 앞 번호
     `1 (6.1.2)`는 가장 가까운 윗 번호 문단을 괄호에. 번호 없는 문단(문단 조작으로 생긴 것)은 가장 가까운 윗 번호 문단의 Step No. — 없으면
-    대표 줄 제목(사용자 결정 2026-12-10).
+    대표 줄 제목(사용자 결정 2026-12-10). 표 · 그림 오브젝트는 `Table 1 (6.1.1)` · `Figure 3 (Chapter 2, 2.1)` — 이름과 글자 문단처럼 찾은 윗
+    번호 문단(원래 문단이 글자 B여도 괄호가 겹치지 않게 그 위 단계), 없으면 이름만(설계 2026-12-10 T-excel). 두 쪽 같은 꼴이고, 번호 없는
+    문단 · 글자 문단은 오브젝트를 윗 문단으로 보지 않는다.
     """
     kind, label = paragraph.label_kind, paragraph.label
+    if kind in _OBJECT_KINDS:
+        holder = _find_preceding(preceding, lambda item: item.label_kind in _HOLDER_KINDS and item.level < paragraph.level)
+        return f"{paragraph.name} ({format_step_no(*holder)})" if holder is not None else paragraph.name
     if kind == KIND_STEP:
         return f"Chapter {label.split('.')[0]}, {label}"
     if kind in (KIND_LETTER, KIND_FRONT):
         holder = _find_preceding(preceding, lambda item: item.label_kind in _HOLDER_KINDS and item.level < paragraph.level)
         return f"{label} ({format_step_no(*holder)})" if holder is not None else label
     if kind == KIND_NONE:
-        above = _find_preceding(preceding, lambda item: item.label_kind != KIND_NONE)
+        above = _find_preceding(preceding, lambda item: item.label_kind not in (KIND_NONE, *_OBJECT_KINDS))
         return format_step_no(*above) if above is not None else paragraph.title
     return label
 
@@ -171,6 +178,7 @@ class SnapParagraph:
     title: str  # 대표 줄 글에서 번호를 뺀 것(paragraph_store.ParagraphView.title)
     order_break: bool = False  # 번호 튐 ⚠
     lines: tuple[SnapLine, ...] = ()  # 그 문단의 줄 전부(숨은 줄 · 그림 줄 포함, 문서 차례)
+    name: str = ""  # 오브젝트(표 · 그림)의 이름 — Step No. · Simple Description이 쓴다
 
 
 @dataclass(frozen=True)
@@ -307,15 +315,26 @@ def build_simple_description(line: SnapLine, names: Mapping[str, str] | None = N
     return text[:MAX_DESCRIPTION_CHARS] + ELLIPSIS if len(text) > MAX_DESCRIPTION_CHARS else text
 
 
-class TobePlaces:
-    """To-be 문단마다 (문서, Step No.) — 대상 칸이 읽는다. Step No.는 문서 차례의 앞 문단들로 format_step_no 하나가 짓고 문단마다 한 번만 센다."""
+def build_object_description(paragraph: SnapParagraph, output_lang: str, names: Mapping[str, str] | None = None) -> str:
+    """오브젝트 행의 Simple Description — 캡션(출력 언어 → 다른 언어, 보이는 것 먼저), 없으면 이름. 캡션의 "Table 1."은 문단 번호가
+    아니라 떼지 않는다(number_hidden_len을 보지 않는다)."""
+    captions = [line for line in paragraph.lines if line.kind == "caption" and line.text.strip()]
+    if not captions:
+        return paragraph.name
+    caption = min(captions, key=lambda line: (line.hidden, line.lang != output_lang))
+    return build_simple_description(replace(caption, number_hidden_len=0), names)
 
-    def __init__(self, snapshot: BundleSnapshot) -> None:
+
+class StepPlaces:
+    """한 쪽 문단마다 (문서, Step No.) — To-be는 대상 칸이, As-is는 오브젝트 행의 Step No. 칸이 읽는다. Step No.는 문서 차례의 앞 문단들로
+    format_step_no 하나가 짓고 문단마다 한 번만 센다."""
+
+    def __init__(self, snapshot: BundleSnapshot, side: str = TOBE_SIDE) -> None:
         self._where: dict[int, tuple[SnapDocument, int]] = {}
         self._steps: dict[int, list[StepParagraph]] = {}
-        for document in list_ready(snapshot, TOBE_SIDE):
+        for document in list_ready(snapshot, side):
             self._steps[document.id] = [
-                StepParagraph(label=item.label, label_kind=item.label_kind, level=item.level, title=item.title)
+                StepParagraph(label=item.label, label_kind=item.label_kind, level=item.level, title=item.title, name=item.name)
                 for item in document.paragraphs
             ]
             for at, paragraph in enumerate(document.paragraphs):
@@ -335,7 +354,7 @@ class TobePlaces:
         return found
 
 
-def _build_target_cells(target: Target | None, places: TobePlaces) -> tuple[str, str, str]:
+def _build_target_cells(target: Target | None, places: StepPlaces) -> tuple[str, str, str]:
     """To-be Doc No. · Title · Step No. — 미배정은 빈칸, 삭제 `Deleted`(범위 밖은 숨김이라 행이 없다)."""
     if target is None:
         return "", "", ""
@@ -452,7 +471,7 @@ def build_restructuring_rows(snapshot: BundleSnapshot, resolved: Sequence[Resolv
     (Info에만, 사용자 결정 2026-12-06). resolved는 이미 푼 resolve_paragraphs(없으면 여기서 푼다). meta는 화면만 읽는다: paragraph_id · mapping_id(첫 줄의
     행, 미배정 행은 None) · shared_cols(같은 As-is 문단의 윗행과 같은 칸 1 · 2 · 3 · 4 · 9, cells 자리 0부터). 파일에는 값을 그대로 쓴다(N11-R2).
     """
-    places = TobePlaces(snapshot)
+    places, asis_places = StepPlaces(snapshot), StepPlaces(snapshot, ASIS_SIDE)
     rows_by_id = {mapping.id: mapping for mapping in snapshot.mappings}
     changes = _ChangeContext(snapshot)
     change_col = R_COLUMN_KEYS.index("change") + 1
@@ -466,15 +485,21 @@ def build_restructuring_rows(snapshot: BundleSnapshot, resolved: Sequence[Resolv
         if paragraph_id != last_paragraph:
             previous, last_paragraph = None, paragraph_id
         first_line = source.run.lines[0]
+        paragraph = source.resolved.paragraph
+        is_object = paragraph.label_kind in _OBJECT_KINDS
         description = descriptions.get(first_line.id)
         if description is None:
-            description = descriptions[first_line.id] = build_simple_description(first_line, snapshot.icon_names)
+            description = descriptions[first_line.id] = (
+                build_object_description(paragraph, snapshot.output_lang, snapshot.icon_names) if is_object
+                else build_simple_description(first_line, snapshot.icon_names)
+            )
         target = source.target
         mapping = rows_by_id.get(target.mapping_id) if target is not None else None
         segments = changes.build_segments(source)
         is_revised = not segments and source.state == STATE_CHANGED and target is not None and target.kind == TARGET_PARAGRAPH
         texts = [
-            get_doc_label(source.resolved.document), source.resolved.document.version, source.resolved.paragraph.label,
+            get_doc_label(source.resolved.document), source.resolved.document.version,
+            asis_places.get_step_no(paragraph_id) if is_object else paragraph.label,  # 보통 문단은 문서에 적힌 번호 그대로
             description, *_build_target_cells(target, places),
             revised if is_revised else "",  # 조각이 있으면 make_row가 조각 글로 채운다
             source.justification,

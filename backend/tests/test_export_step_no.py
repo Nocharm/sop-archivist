@@ -5,8 +5,8 @@ import pytest
 from app.sop.export_rows import StepParagraph, format_step_no
 
 
-def sp(label: str, kind: str, level: int, title: str = "") -> StepParagraph:
-    return StepParagraph(label=label, label_kind=kind, level=level, title=title)
+def sp(label: str, kind: str, level: int, title: str = "", name: str = "") -> StepParagraph:
+    return StepParagraph(label=label, label_kind=kind, level=level, title=title, name=name)
 
 
 CH2, S21, B, B1 = sp("Chapter 2", "chapter", 1), sp("2.1", "step", 2), sp("B", "letter", 3), sp("B-1", "letter", 4)
@@ -66,3 +66,23 @@ def test_step_no_ignores_a_letter_of_the_same_depth_when_looking_for_the_holder(
 def test_step_no_never_has_a_duplicate_tail() -> None:
     # 같은 경로가 두 번 나온 문단도 문서에 적힌 번호 그대로(#2 꼬리는 화면 라벨만)
     assert format_step_no(sp("4.2", "step", 2), [sp("Chapter 4", "chapter", 1)]) == "Chapter 4, 4.2"
+
+
+
+C611 = sp("6.1.1", "clause", 3)
+TABLE_1, FIGURE_3 = sp("", "table", 4, name="Table 1"), sp("", "figure", 3, name="Figure 3")
+
+
+@pytest.mark.parametrize(
+    ("paragraph", "preceding", "expected"),
+    [
+        (TABLE_1, [C611], "Table 1 (6.1.1)"),  # As-is 조항 아래 표 오브젝트
+        (FIGURE_3, [CH2, S21], "Figure 3 (Chapter 2, 2.1)"),  # To-be 단계 아래 그림
+        (sp("", "table", 4, name="Table 1"), [CH2, S21, B], "Table 1 (Chapter 2, 2.1)"),  # 원래 문단이 글자 B여도 괄호는 겹치지 않는다
+        (sp("", "table", 1, name="Table 1"), [], "Table 1"),  # 위 번호 없음
+        (sp("", "none", 3), [C611, TABLE_1], "6.1.1"),  # 오브젝트 뒤 번호 없는 문단은 오브젝트를 건너뛴다
+        (sp("B", "letter", 5), [C611, TABLE_1], "B (6.1.1)"),  # 글자의 윗 문단도 오브젝트가 아니다
+    ],
+)
+def test_step_no_of_objects(paragraph: StepParagraph, preceding: list[StepParagraph], expected: str) -> None:
+    assert format_step_no(paragraph, preceding) == expected

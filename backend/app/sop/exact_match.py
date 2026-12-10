@@ -18,7 +18,7 @@
 """
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -184,7 +184,9 @@ async def _read_side(
     """한 쪽의 견줄 문단 — 보이는 내용 줄의 머리 줄을 뺀 글을 문서 차례 → 문단 차례로. is_open(문단 id, 문서 id, 줄들)이 거짓인 문단은 뺀다(As-is가
     미배정만 거르려고). 두 쪽이 이 한 함수를 쓴다 — 읽기가 달라 글이 갈리지 않게."""
     paragraphs = (await session.execute(
-        select(DocParagraph.id, DocParagraph.document_id, DocParagraph.label, DocParagraph.label_kind, DocParagraph.level)
+        select(
+            DocParagraph.id, DocParagraph.document_id, DocParagraph.label, DocParagraph.label_kind, DocParagraph.level, DocParagraph.name,
+        )
         .join(Document, Document.id == DocParagraph.document_id)
         .where(Document.bundle_id == bundle.id, Document.side == side, Document.status == READY_STATUS)
         .order_by(DocParagraph.document_id, DocParagraph.order_index, DocParagraph.id)
@@ -204,7 +206,9 @@ async def _read_side(
     for paragraph in paragraphs:
         document_steps = result.steps.setdefault(paragraph.document_id, [])
         result.at[paragraph.id] = len(document_steps)
-        document_steps.append(StepParagraph(label=paragraph.label, label_kind=paragraph.label_kind, level=paragraph.level))
+        document_steps.append(StepParagraph(
+            label=paragraph.label, label_kind=paragraph.label_kind, level=paragraph.level, name=paragraph.name,
+        ))
         lines = lines_of.get(paragraph.id, [])
         if not lines or (is_open is not None and not is_open(paragraph.id, paragraph.document_id, lines)):
             continue
@@ -254,7 +258,7 @@ def _read_target_label(tobe: _Side, paragraph: _Paragraph) -> str:
     """To-be 문단의 Step No. — 문서의 앞 문단들로 format_step_no 하나가 짓는다(Excel과 같은 꼴)."""
     steps = tobe.steps[paragraph.document_id]
     at = tobe.at[paragraph.id]
-    return format_step_no(StepParagraph(paragraph.label, paragraph.label_kind, paragraph.level, paragraph.title), steps[:at])
+    return format_step_no(replace(steps[at], title=paragraph.title), steps[:at])
 
 
 async def load_exact_matches(session: AsyncSession, bundle: Bundle) -> ExactMatchesOut:

@@ -81,7 +81,7 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
         paragraphs_of[view.document_id] = tuple(
             SnapParagraph(
                 id=item.id, label=item.label, label_kind=item.label_kind, level=item.level, title=item.title,
-                order_break=item.order_break, lines=tuple(lines_of.get(item.id, ())),
+                order_break=item.order_break, lines=tuple(lines_of.get(item.id, ())), name=item.name,
             )
             for item in view.paragraphs
         )

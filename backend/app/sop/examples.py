@@ -14,7 +14,7 @@
 import asyncio
 import logging
 from collections.abc import Collection, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -85,13 +85,15 @@ async def load_paragraph_briefs(session: AsyncSession, paragraph_ids: Collection
     steps: dict[int, list[StepParagraph]] = {}
     places: dict[int, int] = {}
     for row in await session.execute(
-        select(DocParagraph.id, DocParagraph.document_id, DocParagraph.label, DocParagraph.label_kind, DocParagraph.level)
+        select(
+            DocParagraph.id, DocParagraph.document_id, DocParagraph.label, DocParagraph.label_kind, DocParagraph.level, DocParagraph.name,
+        )
         .where(DocParagraph.document_id.in_({row.document_id for row in found.values()}))
         .order_by(DocParagraph.document_id, DocParagraph.order_index, DocParagraph.id)
     ):
         document_steps = steps.setdefault(row.document_id, [])
         places[row.id] = len(document_steps)
-        document_steps.append(StepParagraph(label=row.label, label_kind=row.label_kind, level=row.level))
+        document_steps.append(StepParagraph(label=row.label, label_kind=row.label_kind, level=row.level, name=row.name))
     lines_of: dict[int, list[Any]] = {}
     for chunk in _iter_chunks(list(found)):
         for line in await session.execute(
@@ -107,7 +109,7 @@ async def load_paragraph_briefs(session: AsyncSession, paragraph_ids: Collection
         title = build_paragraph_title(head_line, row.label) if head_line is not None else ""
         document_steps = steps[row.document_id]
         at = places[paragraph_id]
-        label = format_step_no(StepParagraph(row.label, document_steps[at].label_kind, document_steps[at].level, title), document_steps[:at])
+        label = format_step_no(replace(document_steps[at], title=title), document_steps[:at])
         briefs[paragraph_id] = ParagraphBrief(
             paragraph_id=paragraph_id, doc_kind=row.kind, doc_no=row.doc_no, label=label, title=title,
             head=" ".join(
