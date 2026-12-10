@@ -424,7 +424,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
 
   // 거름이 가린 문단은 고름에서 빠진다 - 상태를 고쳐 쓰지 않고 그릴 때 거른다
   const pick = keepVisiblePick(rawPick, order);
-  const sources = listPickSources(pick);
+  const cursorLines = pick.cursor === null ? undefined : asisIndex.get(pick.cursor)?.lines;
+  const sources = listPickSources(pick, (lineId) => cursorLines?.find((line) => line.id === lineId)?.is_content !== false);
   const selectedAsis = useMemo(() => new Set(pick.paragraphs), [pick.paragraphs]);
   // 보낸 뒤 넘어가기(사용자 요청 2026-12-06) - 확정 표시를 잠깐 보인 뒤 다음 미배정으로. 그 사이 고름이 바뀌었으면(누르기 · 찾기 · J/K) 넘어가지 않는다
   const advanceMotion = useAdvanceMotion<AdvancePlan, PickState>((plan) => (isAdvanceLive(plan, rawPick) ? goNextUnassigned(plan.from, plan.justSent, true) : null));

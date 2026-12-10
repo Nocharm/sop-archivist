@@ -337,8 +337,9 @@ export function extendLines(pick: PickState, lineOrder: readonly number[], delta
 }
 
 /** 지금 고름이 보내는 As-is 대상 - 줄을 골랐으면 그 줄들, 아니면 고른 문단들 */
-export function listPickSources(pick: PickState): SourceRef[] {
-  if (pick.lines.length > 0) return pick.lines.map((id) => ({ kind: "line", id }));
+export function listPickSources(pick: PickState, canSendLine: (lineId: number) => boolean = () => true): SourceRef[] {
+  // 고른 줄 가운데 내용 줄만 보낸다 - 그림 · 캡션 줄은 고를 수 있어도(Shift+N 오브젝트 만들기) 진행 수 · 상태 · Excel이 세지 않는 줄이다(L-objline)
+  if (pick.lines.length > 0) return pick.lines.filter(canSendLine).map((id) => ({ kind: "line", id }));
   return pick.paragraphs.map((id) => ({ kind: "paragraph", id }));
 }
 

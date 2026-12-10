@@ -232,6 +232,9 @@ describe("pick", () => {
     let pick = clickLine(pickParagraph(101), 102, lines, 1002, { shift: false, ctrl: false });
     expect(pick).toMatchObject({ cursor: 102, paragraphs: [102], lines: [1002] });
     expect(listPickSources(pick)).toEqual([{ kind: "line", id: 1002 }]);
+    // 고를 수 있어도 내용 줄이 아닌 줄(그림 · 캡션)은 보내지 않는다(L-objline)
+    expect(listPickSources({ ...pick, lines: [1002, 1003] }, (id) => id !== 1003)).toEqual([{ kind: "line", id: 1002 }]);
+    expect(listPickSources({ ...pick, lines: [1003] }, (id) => id !== 1003)).toEqual([]);
     pick = clickLine(pick, 102, lines, 1003, { shift: true, ctrl: false });
     expect(pick.lines).toEqual([1002, 1003]);
     pick = clickLine(pick, 102, lines, 1002, { shift: false, ctrl: true });
