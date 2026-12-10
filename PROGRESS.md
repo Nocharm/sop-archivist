@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-10 — 표 · 그림 오브젝트 설계 · 계획(문서만)
+
+- 사용자 결정(12-10): 다음 큰 가지(줄 단위 매핑 · 두 칸 AI · 새로 더함)보다 표 · 그림 오브젝트를 먼저 — 표 · 그림 줄의 New paragraph here가 이름(`Table 1`)을 받아 표 · 그림 + 캡션을 원래 문단 바로 뒤 따로 선 문단으로 빼고 Excel `Table 1 (6.1.1)`로. "문단 안 오브젝트"(새 층) 대신 줄 차례를 옮겨 문단 이어짐 불변식을 지키는 쪽(사용자 제안).
+- 설계 `docs/superpowers/specs/2026-12-10-table-figure-object-design.md`(빌더 확인 반영), 계획 `docs/superpowers/plans/2026-12-10-table-figure-object.md`(스텝 0 표 상자 · 칸 격자 → 모음 `feat/table-object` 스텝 1~3).
+
 ## 2026-12-10 — 새 문단 글쇠 Shift+N(v2.3.41)
 
 - 사용자 교정(12-10): 새 문단은 맨 N이 아니라 Shift+N — 표 한 줄 · 시험 · 설명서만.
