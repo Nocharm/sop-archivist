@@ -1,8 +1,9 @@
 """옛 꼴 물음의 답(N5-R6) — "To-be가 맞나요?"에 Keep(그대로, 다시 묻지 않음) 또는 Move(As-is로 옮김).
 
 옮기기는 묶음 쓰기의 꼴을 따른다(K1): 묶음 잠금 → revision 대조 → 그 문서를 가리키는 매핑을 지우고 → 쪽(side)만 바꾼다 → revision + 1 →
-`bundle_events` 한 줄. 두 쪽이 같은 파서 · 같은 표를 쓰므로 다시 파싱하지 않는다 — 줄 · 문단 · 조작 기록은 그대로다(설계 2026-12-10
-한 문단 모델 §7, 화면은 지울 매핑 수를 impact로 먼저 묻는다). 커밋은 라우터가 한다.
+`bundle_events` 한 줄. 두 쪽이 같은 파서 · 같은 표를 쓰므로 다시 파싱하지 않는다 — 줄 · 문단은 그대로이고 조작 기록은 지운다(설계 2026-12-10
+한 문단 모델 §7). To-be 때의 조작을 As-is에서 되돌리면 그 기록의 매핑(To-be 대상)이 As-is 문단을 가리키게 되살아나서다. 화면은 지울
+매핑 · 기록 수를 impact로 먼저 묻는다. 커밋은 라우터가 한다.
 """
 
 from sqlalchemy import select
@@ -17,6 +18,7 @@ from app.sop.ingest import read_kind_from_file_name
 from app.sop.mappings import EVENT_DOCUMENT_SIDE_ANSWER, MAPPING_EVENT_SCHEMA, count_document_mappings, delete_document_mappings
 from app.sop.membership import lock_bundle
 from app.sop.models import Document
+from app.sop.paragraph_store import clear_structure_edits
 from app.sop.templates import rescore_document
 
 
@@ -31,7 +33,10 @@ async def _move_to_asis(session: AsyncSession, ctx: DocumentContext) -> dict[str
     )
     if taken is not None:  # 같은 파일이 이미 As-is에 있다 — 같은 쪽에 같은 파일은 한 번만
         raise_rule(409, "duplicate_document", document_id=taken)
-    payload: dict[str, object] = {"mappings": await count_document_mappings(session, document), "schema": MAPPING_EVENT_SCHEMA}
+    payload: dict[str, object] = {
+        "mappings": await count_document_mappings(session, document), "edits": await clear_structure_edits(session, document.id),
+        "schema": MAPPING_EVENT_SCHEMA,
+    }
     removed = await delete_document_mappings(session, document)
     if removed:
         payload["removed_sources"] = [list(key) for key in sorted(removed)]

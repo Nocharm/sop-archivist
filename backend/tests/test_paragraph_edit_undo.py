@@ -284,3 +284,39 @@ def test_undo_skips_a_to_be_target_that_is_gone(client: TestClient) -> None:
 
     assert desk.paragraph("3")["label"] == "3"
     assert desk.mappings() == []  # 대상 문단이 없어 그 행은 되살리지 않는다
+
+
+def test_a_source_saved_again_after_its_target_went_blocks_the_undo(client: TestClient) -> None:
+    desk = _procedure(client, "tobe")
+    source = desk.upload(build_procedure(), "asis", "SYNTHETIC_SOP-QA-0102 Source.docx")
+    first = desk.paragraph("1", source)["id"]
+    desk.save_mapping("paragraph", first, {"kind": "paragraph", "id": desk.paragraph("3")["id"]})
+    desk.edit("attach_up", [desk.line("3. Records"), desk.line("Keep")], confirm=True)  # To-be "3"이 사라져 그 행도 지워진다
+    desk.save_mapping("paragraph", first, {"kind": "deleted"})  # 그 뒤 사람이 같은 As-is 문단을 다시 저장했다
+
+    refused = desk.undo()
+
+    assert _code(refused) == (409, "undo_conflict", "mappings")  # 되살리면 [3, Deleted]가 된다 — 저장 API로는 못 만드는 꼴
+    assert [(kind, target) for _, source_kind, source_id, kind, target in desk.mappings() if source_id == first] == [("deleted", None)]
+
+
+def test_moving_a_document_to_as_is_clears_its_edits(client: TestClient) -> None:
+    desk = _procedure(client, "tobe")
+    source = desk.upload(CASES["E_SENTENCES"](), "asis", "SYNTHETIC_SOP-QA-0102 Source.docx")
+    head = desk.read(source)["paragraphs"][0]["id"]
+    desk.save_mapping("paragraph", head, {"kind": "paragraph", "id": desk.paragraph("3")["id"]})
+    desk.edit("attach_up", [desk.line("3. Records"), desk.line("Keep")], confirm=True)
+    desk.edit("hide", [desk.line("Alpha")])
+    impact = client.get(f"/api/documents/{desk.docs[0]}/impact", headers={"X-Dev-User": "qa.member"}).json()
+
+    moved = client.post(
+        f"/api/documents/{desk.docs[0]}/side-answer", json={"revision": desk.revision, "answer": "move"},
+        headers={"X-Dev-User": "qa.member"},
+    )
+
+    assert moved.status_code == 200, moved.text
+    assert impact["edits"] == 2
+    assert _count_edits(desk.docs[0]) == 0
+    desk.sides[desk.docs[0]] = "asis"
+    assert _code(desk.undo()) == (409, "nothing_to_undo", None)  # To-be 때의 조작이 As-is 문단을 가리키는 매핑을 되살리지 않는다
+    assert desk.mappings() == []

@@ -241,7 +241,7 @@ def test_reread_refuses_an_old_extraction(client: TestClient) -> None:
     assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "reread_old_extraction")
 
 
-def test_move_side_keeps_lines_clears_mappings(client: TestClient) -> None:
+def test_move_side_keeps_lines_clears_mappings_and_edits(client: TestClient) -> None:
     bundle = create_bundle(client)
     document = _upload(client, bundle["id"], build_tobe_wi(), "tobe")
     before = _rows(document["id"])
@@ -256,5 +256,5 @@ def test_move_side_keeps_lines_clears_mappings(client: TestClient) -> None:
     assert out.status_code == 200, out.text
     assert out.json()["document"]["side"] == "asis"
     assert _rows(document["id"]) == before  # 다시 파싱하지 않는다 — 두 쪽이 같은 줄 · 문단이다
-    assert _count(StructureEdit, document["id"]) == 1  # 줄이 그대로라 조작 기록도 그대로다
+    assert _count(StructureEdit, document["id"]) == 0  # 조작 기록은 지운다 — To-be 때의 조작을 되돌리면 To-be 대상 매핑이 As-is 문단을 가리킨다
     assert client.get(f"/api/documents/{document['id']}/impact", headers=OWNER).json()["mappings"] == 0

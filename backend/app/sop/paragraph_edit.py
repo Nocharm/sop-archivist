@@ -26,13 +26,15 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from app.sop.asis_lines import READ_HEADING, READ_PARAGRAPHS, READ_ROWS, find_opener
 from app.sop.asis_spans import Span, cut_spans, join_close_spans, locate_text_offset, place_tokens, to_spans
-from app.sop.constants import ASIS_SIDE, SOURCE_LINE, SOURCE_PARAGRAPH, STRUCTURE_EDIT_OPS
+from app.sop.constants import ASIS_SIDE, SOURCE_LINE, SOURCE_PARAGRAPH, STRUCTURE_EDIT_OPS, TOBE_SIDE
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.examples import refresh_document_examples, refresh_examples
 from app.sop.icon_rules import can_host_icon
 from app.sop.ingest import parse_extract_result
-from app.sop.mappings import MAX_IN_PARAMS, is_same_mapping, list_affected_paragraphs, restore_mapping, snapshot_mapping
+from app.sop.mappings import (
+    MAX_IN_PARAMS, is_same_mapping, list_affected_paragraphs, list_source_snapshots, restore_mapping, snapshot_mapping,
+)
 from app.sop.membership import lock_bundle
 from app.sop.models import Block, Bundle, DocLine, DocParagraph, Document, Extraction, LineTable, Mapping, StructureEdit
 from app.sop.numbering import NUMBER_PAIR, build_number_columns
@@ -157,9 +159,11 @@ class EditLayout:
             return "paragraph_edit_span"
         (paragraph_id,) = paragraphs
         if op == OP_NEW:
-            # 문단의 첫 줄이나 대표 줄에서는 열 수 없다 — 앞 문단이 비거나(첫 줄) 숨은 줄만 남는다(대표 줄 앞은 숨은 줄뿐이다)
+            # 대표 줄(보이는 첫 줄)과 그 앞에서는 열 수 없다 — 앞 문단에 숨은 줄만 남아 그 문단의 id · 매핑 · label이 숨은 문단에 묶이고
+            # 내용은 매핑 없는 새 문단으로 간다(숨은 번호뿐인 칸 · 표 자리 줄 뒤, 숨긴 제목 뒤). 첫 줄도 앞 문단이 비어 같은 거절이다
             first = min((line_id for line_id in line_ids if line_id in self.position), key=self.position.__getitem__)
-            return "paragraph_edit_head" if self.position[first] == 0 or first == self.heads[paragraph_id] else None
+            head = self.heads[paragraph_id]
+            return "paragraph_edit_head" if self.position[first] <= (self.position[head] if head is not None else 0) else None
         if op == OP_ATTACH:
             return "paragraph_edit_first" if self.order[paragraph_id] == 0 else None
         return "paragraph_edit_last" if self.order[paragraph_id] == len(self.order) - 1 else None
@@ -877,6 +881,10 @@ def _relabel(state: _State) -> None:
             parsed_paragraphs[index] = ParsedParagraph(order_index=index, level=level, label=label, label_kind=kind)
 
 
+def _list_removed_sources(snapshots: Iterable[MappingType[str, Any]]) -> list[tuple[str, int]]:
+    return sorted({(snapshot["source_kind"], snapshot["source_id"]) for snapshot in snapshots})
+
+
 def _build_payload(state: _State) -> dict[str, Any] | None:
     """기록 — 줄 · 문단은 바뀐 칸의 앞 값, 지운 것은 값 전부, 더한 것은 id, 매핑은 지운 행 스냅숏과 더한 행 스냅숏. 바뀐 것이 없으면 None."""
     current_lines = state.by_id
@@ -960,6 +968,8 @@ async def _finish(state: _State, op: str, *, confirm: bool) -> EditResult:
     removed = len(state.mappings_removed)
     if removed and not confirm:
         return EditResult(applied=False, revision=bundle.revision, edit_id=None, mappings_removed=removed)
+    # 행을 잃은 As-is 대상마다 조작 직후 남은 행 — 되돌리기가 그사이 다시 저장됐는지 견준다(mappings.undo_mappings와 같은 판정)
+    payload["mappings"]["sources_after"] = await list_source_snapshots(session, bundle.id, _list_removed_sources(state.mappings_removed))
     edit = StructureEdit(document_id=state.document.id, actor=state.actor, op=op, payload=payload)
     session.add(edit)
     bundle.revision += 1
@@ -1021,6 +1031,10 @@ async def _check_undo_mappings(state: _State, payload: MappingType[str, Any]) ->
     if any(mapping_id not in current or not is_same_mapping(snapshot_mapping(current[mapping_id]), snapshot)
            for mapping_id, snapshot in added.items()):
         raise_rule(409, "undo_conflict", reason="mappings")
+    # 행을 잃은 As-is 대상이 그 뒤 다시 저장됐으면 되살린 행과 겹친다(To-be 대상 + Deleted처럼 저장으로는 못 만드는 꼴)
+    sources = _list_removed_sources(payload["mappings"]["removed"])
+    if sources and not _is_same_rows(await list_source_snapshots(session, bundle_id, sources), payload["mappings"]["sources_after"]):
+        raise_rule(409, "undo_conflict", reason="mappings")
     line_ids, paragraph_ids = list(payload["lines"]["added"]), list(payload["paragraphs"]["added"])
     conditions = [
         and_(Mapping.source_kind == SOURCE_LINE, Mapping.source_id.in_(line_ids[start:start + MAX_IN_PARAMS]))
@@ -1034,6 +1048,14 @@ async def _check_undo_mappings(state: _State, payload: MappingType[str, Any]) ->
         stray = await session.scalars(select(Mapping.id).where(Mapping.bundle_id == bundle_id, condition))
         if any(mapping_id not in added for mapping_id in stray):
             raise_rule(409, "undo_conflict", reason="mappings")
+
+
+def _is_same_rows(current: Sequence[dict[str, Any]], recorded: Sequence[dict[str, Any]]) -> bool:
+    """행 id가 같고 id마다 값이 같은가 — 지우고 다시 만든 행(새 id)도 다르다."""
+    by_id = {snapshot["id"]: snapshot for snapshot in recorded}
+    return len(current) == len(recorded) and all(
+        snapshot["id"] in by_id and is_same_mapping(snapshot, by_id[snapshot["id"]]) for snapshot in current
+    )
 
 
 def _read_parsed_key(line: Any) -> tuple[Any, ...]:  # noqa: ANN401 -- DocLine · ParsedLine
@@ -1148,13 +1170,21 @@ async def _restore_removed_mappings(state: _State, snapshots: Sequence[dict[str,
     paragraph_ids |= {snapshot["source_id"] for snapshot in snapshots if snapshot["source_kind"] == SOURCE_PARAGRAPH}
     line_ids = {snapshot["source_id"] for snapshot in snapshots if snapshot["source_kind"] == SOURCE_LINE}
     document_ids = {snapshot["source_id"] for snapshot in snapshots if snapshot["source_kind"] not in (SOURCE_PARAGRAPH, SOURCE_LINE)}
-    alive_paragraphs = set(await session.scalars(select(DocParagraph.id).where(DocParagraph.id.in_(paragraph_ids))))
-    alive_lines = set(await session.scalars(select(DocLine.id).where(DocLine.id.in_(line_ids))))
-    alive_documents = set(await session.scalars(select(Document.id).where(Document.id.in_(document_ids))))
+    # 쪽까지 본다 — 대상은 To-be 문단, 원천은 As-is 문단 · 줄 · 문서여야 한다(쪽 바꾸기가 기록을 지우지만 한 번 더 막는다)
+    paragraph_sides = dict((await session.execute(
+        select(DocParagraph.id, Document.side).join(Document, Document.id == DocParagraph.document_id)
+        .where(DocParagraph.id.in_(paragraph_ids))
+    )).all())
+    alive_paragraphs = {paragraph_id for paragraph_id, side in paragraph_sides.items() if side == ASIS_SIDE}
+    alive_targets = {paragraph_id for paragraph_id, side in paragraph_sides.items() if side == TOBE_SIDE}
+    alive_lines = set(await session.scalars(
+        select(DocLine.id).join(Document, Document.id == DocLine.document_id).where(DocLine.id.in_(line_ids), Document.side == ASIS_SIDE)
+    ))
+    alive_documents = set(await session.scalars(select(Document.id).where(Document.id.in_(document_ids), Document.side == ASIS_SIDE)))
     alive = {SOURCE_PARAGRAPH: alive_paragraphs, SOURCE_LINE: alive_lines}
     for snapshot in snapshots:
         target = snapshot["target_paragraph_id"]
-        if target is not None and target not in alive_paragraphs:
+        if target is not None and target not in alive_targets:
             continue
         if snapshot["source_id"] not in alive.get(snapshot["source_kind"], alive_documents):
             continue

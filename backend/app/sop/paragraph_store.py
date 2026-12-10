@@ -68,10 +68,16 @@ async def clear_document_structure(session: AsyncSession, document_id: int) -> i
 
     매핑은 지우지 않는다 — 문서를 가리키는 매핑 지우기는 mappings.delete_document_mappings 한 곳이고(문서 지우기와 같은 길), 부르는
     쪽이 그것을 먼저 부른다. 줄이 문단을 NO ACTION FK로 가리키므로 줄을 먼저 지운다."""
-    edits = await count_structure_edits(session, document_id)
+    edits = await clear_structure_edits(session, document_id)
     await session.execute(delete(DocLine).where(DocLine.document_id == document_id))
     await session.execute(delete(DocParagraph).where(DocParagraph.document_id == document_id))
     await session.execute(delete(LineTable).where(LineTable.document_id == document_id))
+    return edits
+
+
+async def clear_structure_edits(session: AsyncSession, document_id: int) -> int:
+    """그 문서의 조작 기록(되돌리기 단위)을 지우고 지운 수를 돌려준다 — 다시 읽기와 쪽 바꾸기(side_question)가 부른다."""
+    edits = await count_structure_edits(session, document_id)
     await session.execute(delete(StructureEdit).where(StructureEdit.document_id == document_id))
     return edits
 

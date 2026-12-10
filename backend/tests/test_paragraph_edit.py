@@ -538,3 +538,36 @@ def test_malformed_edits_are_rejected_at_the_boundary(client: TestClient, body: 
     response = client.post(f"/api/bundles/{desk.bundle_id}/paragraph-edits", json=request, headers={"X-Dev-User": "qa.member"})
 
     assert response.status_code == 422, response.text
+
+
+def _list_start_slips(desk: Desk, doc: int | None = None) -> list[str]:
+    """새 문단을 열 수 있다는 줄 가운데 그 문단의 대표 줄(보이는 첫 줄)보다 앞이거나 같은 것 — 열면 앞 문단에 숨은 줄만 남는다."""
+    document = desk.read(doc)
+    slips = []
+    for paragraph in document["paragraphs"]:
+        own = [line for line in document["lines"] if line["paragraph_id"] == paragraph["id"]]
+        head = next(index for index, line in enumerate(own) if line["id"] == paragraph["head_line_id"])
+        slips += [repr(line["text"]) for index, line in enumerate(own) if line["can_start"] and index <= head]
+    return slips
+
+
+def test_new_paragraph_is_refused_up_to_the_representative(client: TestClient) -> None:
+    desk = _procedure(client)
+    desk.edit("hide", [desk.line("2. Procedure"), desk.line("Alpha")])  # 대표 줄이 Beta — 앞은 숨은 줄뿐
+
+    refused = desk.post("new_paragraph", [desk.line("Alpha")])
+
+    assert _code(refused) == (422, "paragraph_edit_head")
+    assert _list_start_slips(desk) == []
+    assert desk.edit("new_paragraph", [desk.line("Gamma")])["applied"]  # 대표 줄 뒤는 된다
+
+
+@pytest.mark.parametrize("case", ["E_STEP_TABLE", "S_STEP_TABLE", "WI"])
+def test_no_line_before_the_representative_offers_a_new_paragraph(client: TestClient, case: str) -> None:
+    desk = Desk(client)
+    if case == "WI":
+        desk.upload(build_tobe_wi(), "tobe", TOBE_WI_FILE_NAME)
+    else:
+        desk.upload((CASES.get(case) or GOLDEN[case])())
+
+    assert _list_start_slips(desk) == []
