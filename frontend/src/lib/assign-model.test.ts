@@ -60,6 +60,7 @@ import {
   readOriginalPick,
   readPreviewPickedTargetId,
   readStartView,
+  readTargetSelection,
   sortChips,
   type AssignCommand,
 } from "./assign-model";
@@ -1025,5 +1026,20 @@ describe("hasRevisionGap", () => {
     expect(hasRevisionGap(5, 5)).toBe(false);
     expect(hasRevisionGap(5, 7)).toBe(true);
     expect(hasRevisionGap(null, 9)).toBe(false);
+  });
+});
+
+describe("readTargetSelection", () => {
+  const multi = { cursor: 3, anchor: 1, paragraphs: [1, 2, 3], lines: [], lineAnchor: null };
+
+  it("is the picked paragraphs while the picked target is one of them, minus the ones not shown", () => {
+    expect(readTargetSelection(multi, 3, [1, 2, 3, 4])).toEqual([1, 2, 3]);
+    expect(readTargetSelection(multi, 3, [1, 3])).toEqual([1, 3]);
+  });
+
+  it("falls back to the picked target alone, or nothing", () => {
+    expect(readTargetSelection(multi, 7, [1, 2, 3, 7])).toEqual([7]);
+    expect(readTargetSelection({ ...multi, paragraphs: [3] }, 3, [3])).toEqual([3]);
+    expect(readTargetSelection(multi, null, [1, 2, 3])).toEqual([]);
   });
 });

@@ -78,6 +78,7 @@ import {
   readFoundPick,
   getSourceKey,
   keepVisiblePick,
+  readTargetSelection,
   listNoJustificationParagraphs,
   listPendingParagraphIds,
   listPendingPicks,
@@ -270,6 +271,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const [targetKeysPick, setTargetKeysPick] = useState<PickState | null>(null);
   // To-be 줄 고름(두 손질 도구는 같다 - 사용자 결정 2026-12-10): 문단 메뉴의 대상만 정하고 보낼 곳(pickedTargetId)은 바꾸지 않는다. 같은 PickState 꼴(clickLine · extendLines)
   const [tobeLinePick, setTobeLinePick] = useState<PickState>(EMPTY_PICK);
+  // To-be 문단 여럿 고름(Shift · Ctrl, As-is와 같은 clickParagraph) - 고른 문단(rawPickedTargetId)이 커서다. 그냥 누르면 하나로 돌아간다
+  const [tobeMulti, setTobeMulti] = useState<PickState>(EMPTY_PICK);
   // To-be 줄을 누른 때의 As-is 고름 - 그대로인 동안 Shift+J/K는 To-be 줄 범위를 넓힌다(→ · ←의 targetKeysPick과 같은 규칙)
   const [tobeLineKeysPick, setTobeLineKeysPick] = useState<PickState | null>(null);
   // 겨눈 줄(사용자 요청 2026-12-07) - 첫 누르기로 문단을 고른 채 겨눈 문단 안 줄, 한 번 더 누르면 그 줄만 고른다. 고름이 그 문단 하나에서 벗어나면 푼다(아래 그리는 중 맞추기)
@@ -477,7 +480,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   // 판정은 tree-model.listSelectedAncestors · listAsisSelectedAncestors 하나(깊이만큼 위로 걷는 값싼 계산 - 행은 참거짓만 받아 바뀐 줄만 다시 그린다)
   const asisAncestors = listAsisSelectedAncestors(cursorParagraphId, pick.lines, (id) => asisIndex.get(id)?.parentId);
   const tobeAncestors = listSelectedAncestors(pickedTargetId, (id) => tobeIndex.get(id)?.parentId);
-  const pickedTargets = useMemo(() => (pickedTargetId === null ? NO_IDS : new Set([pickedTargetId])), [pickedTargetId]);
+  const pickedTargetIds = useMemo(() => readTargetSelection(tobeMulti, pickedTargetId, tobePlan.order), [tobeMulti, pickedTargetId, tobePlan.order]);
+  const pickedTargets = useMemo(() => (pickedTargetIds.length === 0 ? NO_IDS : new Set(pickedTargetIds)), [pickedTargetIds]);
   const readHoverEnds = (paragraphId: number | null) => listHoverEnds(paragraphId, links, paragraphId === null ? undefined : view.paragraphs.get(paragraphId), tobeIndex, tobeShown, openAsis);
   const jumpBasis = formatJumpBasis(pick, pickedTargetId, pointedTargetId);
   const originalSubject = preview.isMounted ? applyAsisJump(readOriginalPick(pick, asisIndex), pickActiveJump(jump, "asis", jumpBasis), asis) : null;
@@ -671,6 +675,12 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const handleFoldAsisDocument = useLatestCallback((documentId: number) => toggleFold("asis", "documents", documentId, `[data-testid="assign-doc-${documentId}"]`));
   const handleFoldTobeDocument = useLatestCallback((documentId: number) => toggleFold("tobe", "documents", documentId, `[data-testid="assign-doc-${documentId}"]`));
 
+  /** 보낼 To-be 대상 - 나무에서 여럿 고른 문단(pickedTargetIds)의 커서로 보내면 그 문단 전부, 아니면 그 문단 하나(추천 카드 등) */
+  function listSendTargets(paragraphId: number): TargetInput[] {
+    const ids = paragraphId === pickedTargetId && pickedTargetIds.length > 1 ? pickedTargetIds : [paragraphId];
+    return ids.map((id) => ({ kind: "paragraph", id }));
+  }
+
   /** 보낸다 - 화면은 응답을 기다리지 않는다(칩은 줄 선 명령에서, 커서는 여기서 바로) */
   function send(to: readonly SourceRef[], targets: readonly TargetInput[], mode: "set" | "add", origin: MappingOrigin = "human"): boolean {
     if (!canWrite) return false;
@@ -737,7 +747,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       if (!suggestLoading && !isAiWaiting) askForTarget();
       return;
     }
-    if (!send(sources, [{ kind: "paragraph", id: target.paragraphId }], mode, target.origin)) return;
+    if (!send(sources, listSendTargets(target.paragraphId), mode, target.origin)) return;
     // 보냈으면 가리킴을 푼다 - 같은 고름에 머물러도 다음 첫 누르기는 다시 가리킨다(남은 가리킴에 한 번 눌러 보내지거나, Also 뒤 숫자가 바로 바꾸어 보내지 않게)
     setPointer(null);
     // 줄을 보냈으면 그 문단에 머문다 - 남은 줄을 이어 본다(readAdvanceDwell이 null)
@@ -775,7 +785,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     if (action === "clear") enqueue(buildClearCommand([source]));
     else if (action === "deleted") send([source], [{ kind: "deleted" }], "set");
     else if (pickedTargetId === null) askForTarget();
-    else send([source], [{ kind: "paragraph", id: pickedTargetId }], action === "also" ? "add" : "set");
+    else send([source], listSendTargets(pickedTargetId), action === "also" ? "add" : "set");
   });
 
   // To-be Tree의 문단을 눌렀다 - 고른 문단을 그냥 다시 누르면 줄을 여닫는다(사용자 요청 2026-12-07), 아니면 보낼 곳으로 고른다
@@ -799,6 +809,20 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const handleTargetClick = useLatestCallback((paragraphId: number, mods: ClickMods) => {
     // 문단을 누르면 그 전에 고른 To-be 줄은 푼다(As-is도 문단을 누르면 줄 고름이 빈다)
     setTobeLinePick(EMPTY_PICK);
+    // Shift · Ctrl - 고른 문단에서 여럿으로 넓힌다(As-is clickParagraph와 같은 규칙, 펼치지 않는다)
+    if ((mods.shift || mods.ctrl) && rawPickedTargetId !== null) {
+      const base = tobeMulti.paragraphs.includes(rawPickedTargetId) ? tobeMulti : pickParagraph(rawPickedTargetId);
+      const next = clickParagraph(base, tobePlan.order, paragraphId, mods);
+      reclickFold.current = null;
+      if (next.cursor === null) {
+        setPickedTargetId(null);
+        setTobeMulti(EMPTY_PICK);
+        return;
+      }
+      handlePickTarget(next.cursor, true);
+      setTobeMulti(next);
+      return;
+    }
     if (paragraphId === rawPickedTargetId && !isDwelling) {
       // → · ←도 다시 이 문단의 줄 - 마지막으로 누른 Tree가 To-be다
       setTargetKeysPick(rawPick);
@@ -809,7 +833,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     handlePickTarget(paragraphId);
   });
 
-  const handlePickTarget = useLatestCallback((paragraphId: number) => {
+  const handlePickTarget = useLatestCallback((paragraphId: number, isExtending = false) => {
     // 넘어가기를 기다리는 동안 고른 To-be 문단은 다음 문단의 것 - 바로 넘어간 뒤 그 문단에 매인다(보낸 문단에 매이면 다음 문단의 Enter가 고른 곳이 아니라 첫 추천으로 간다)
     const moved = isDwelling ? advanceMotion.finish() : null;
     setPointer(null);
@@ -817,6 +841,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     setPickedView(search.viewKey);
     setPickedFor(moved === null ? pick.cursor : moved.cursor);
     setTargetKeysPick(moved ?? rawPick);
+    setTobeMulti(EMPTY_PICK);
+    if (isExtending) return;
     unfoldUnder("tobe", paragraphId, true);
     autoOpenLines("tobe", paragraphId, true);
   });

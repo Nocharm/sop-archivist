@@ -229,7 +229,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
       <div
         className="asg-col-body"
         role="listbox"
-        aria-multiselectable={side === "asis" ? "true" : undefined}
+        aria-multiselectable="true"
         aria-label={t(`assign.${side}.title`)}
         tabIndex={0}
         data-testid={`${testIdBase}-list`}

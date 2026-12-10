@@ -358,6 +358,17 @@ export function readOriginalPick(pick: PickState, index: ParagraphIndex): { docu
 }
 
 /** 거름이 바뀌어 목록에서 사라진 것을 고름에서 뺀다 - 커서가 사라졌으면 고름을 비운다 */
+/**
+ * To-be 여럿 고름(사용자 요청 2026-12-10 — As-is와 같은 Shift 범위 · Ctrl 낱개) - 고른 문단(pickedTargetId)이 그 고름 안에 있을 때만 그 문단들, 아니면 고른 문단 하나.
+ * 보이지 않는 문단(접힘 · 거름)은 뺀다. Assign · Also는 이 문단 전부로 보내고, 문단 메뉴의 숨기기 · 보이기도 이 문단들에 닿는다
+ */
+export function readTargetSelection(multi: PickState, pickedTargetId: number | null, order: readonly number[]): readonly number[] {
+  if (pickedTargetId === null) return [];
+  if (multi.paragraphs.length < 2 || !multi.paragraphs.includes(pickedTargetId)) return [pickedTargetId];
+  const visible = new Set(order);
+  return multi.paragraphs.filter((id) => id === pickedTargetId || visible.has(id));
+}
+
 export function keepVisiblePick(pick: PickState, order: readonly number[]): PickState {
   if (pick.cursor === null) return pick;
   const visible = new Set(order);
