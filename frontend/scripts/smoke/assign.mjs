@@ -66,7 +66,7 @@ const contentLinesOf = (paragraph) => bodyLinesOf(paragraph).filter((line) => li
 const parentOf = (document, paragraph) => document.paragraphs.slice(0, document.paragraphs.indexOf(paragraph)).findLast((other) => other.level < paragraph.level);
 /** 매핑 읽기의 문단 상태 · 결과 미리보기 행이 가리키는 As-is 문단 id */
 const stateId = (state) => state.paragraph_id ?? state.id;
-const rowParagraphId = (row) => row.meta.paragraph_id ?? rowParagraphId(row);
+const rowParagraphId = (row) => row.meta.paragraph_id; // To-be에만 있는 "-" 행은 null
 /** 옛 경로 열쇠("ch1/1.1/A")로 To-be 문단 id를 찾아 쓴다 - Chapter n은 chn, 아래 문단은 그 라벨, 들여쓰기(level)로 경로를 짓는다 */
 function buildNodeIds(document) {
   const ids = {};

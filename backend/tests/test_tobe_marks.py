@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from app.sop import ingest
+from app.sop import ingest, mappings
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from tests.access_helpers import add_grant
@@ -360,3 +360,111 @@ def test_undo_returns_a_line_mark_whose_source_paragraph_went_earlier(client: Te
 
     _undo_edit(desk)
     assert desk.mark_rows() == before
+
+
+# --- 스텝 1 검토에서 나온 것 (2026-12-11) ---
+
+
+def test_arrival_is_not_read_from_object_addresses(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 지운 행의 메모리 주소를 새 행이 다시 쓰면(여럿을 한 번에 보낼 때 가끔) 새로 온 As-is가 있던 행으로 보여 표시가 남았다
+    monkeypatch.setattr(mappings, "id", lambda _row: 0, raising=False)
+    desk = MarkDesk(client)
+    desk.mark("added", "2")
+
+    saved = desk.send("1", "2")
+
+    assert saved["marks_removed"] == 1 and desk.marks() == []
+
+
+def _mark_names(desk: MarkDesk) -> dict[int, str]:
+    return {item["paragraph_id"]: item["mark"] for item in desk.get("/mappings")["coverage"]["marks"]}
+
+
+def test_undo_that_brings_the_asis_back_outranks_a_later_whole_mark(client: TestClient) -> None:
+    desk = MarkDesk(client)
+    add_member(client, desk.bundle_id, "qa.lead")
+    desk.send("1", "2")
+    desk.clear("1")
+    desk.mark("added", "2", headers=EDITOR)
+
+    assert desk.undo().status_code == 200
+
+    # 받은 문단이다 - 문단째 표시는 힘이 없고, 맺지 않은 줄이 새 줄로 나온다
+    assert _mark_names(desk) == {} and desk.remaining()["2"] == ("lines", BODY.split("\n"))
+    found = desk.get("/to-be-only")
+    assert found["added"] == [] and found["dropped"] == []
+    desk.mark("added", "2")
+    assert {line_id for _, _, line_id in desk.marks()} == {desk.line(start) for start in ("Alpha", "Beta", "Gamma")}
+
+
+def test_the_later_of_two_whole_marks_wins(client: TestClient) -> None:
+    desk = MarkDesk(client)
+    add_member(client, desk.bundle_id, "qa.lead")
+    desk.mark("added", "2")
+    desk.save({"op": "remove", "mapping_ids": [desk.mark_rows()[0]["id"]]})
+    desk.mark("no_row", "2", headers=EDITOR)
+
+    assert desk.undo().status_code == 200
+
+    assert _mark_names(desk) == {desk.paragraph("2"): "no_row"}
+    found = desk.get("/to-be-only")
+    assert found["added"] == [] and [item["label"] for item in found["dropped"]] == ["2"]
+
+
+def test_a_whole_mark_outranks_line_marks_once_the_asis_is_gone(client: TestClient) -> None:
+    desk = MarkDesk(client)
+    add_member(client, desk.bundle_id, "qa.lead")
+    desk.mark("added", "2")
+    desk.send_line("1", "Alpha")
+    desk.mark("no_row", "2", headers=EDITOR)
+
+    assert desk.undo().status_code == 200
+
+    found = desk.get("/to-be-only")
+    assert [(item["label"], item["n_lines"]) for item in found["added"]] == [("2", 0)] and found["dropped"] == []
+    desk.mark("no_row", "2")  # 다시 정하면 힘없는 행까지 정리한다
+    assert desk.marks() == [("no_row", desk.paragraph("2"), None)]
+
+
+def _join_two_marked_paragraphs(client: TestClient) -> MarkDesk:
+    """받은 문단 1 · 2에 저마다 실은 새 줄이 있고(2의 글은 사람이 썼다) 2를 1에 붙였다."""
+    desk = MarkDesk(client, tobe=build_docx(
+        h("1. Pump") + p("Alpha step text.") + p("One new line.") + h("2. Motor") + p("Beta step text.") + p("Two new line."), styles=STYLES,
+    ))
+    desk.send_line("1", "Alpha")
+    desk.send_line("3", "Beta")
+    desk.mark("added", "1")
+    desk.mark("added", "2")
+    desk.edit_mark(desk.mark_rows()[1]["id"], justification_extra="By hand.", change_summary={"source": "manual", "text": "Written."})
+    desk.desk.edit("attach_up", desk.desk.lines_of(desk.paragraph("2"), desk.tobe), doc=desk.tobe, confirm=True)
+    return desk
+
+
+def test_marking_again_keeps_every_written_text(client: TestClient) -> None:
+    desk = _join_two_marked_paragraphs(client)
+    assert desk.remaining()["1"] == ("lines", ["2. Motor"])
+
+    desk.mark("added", "1")
+
+    rows = desk.mark_rows()
+    assert len(rows) == 3 and [row["change_summary"] for row in rows] == ["One new line.", "Written.", "Written."]
+    assert [row["justification_extra"] for row in rows] == ["", "By hand.", "By hand."]
+
+
+def test_a_whole_mark_takes_the_written_text_of_its_lines(client: TestClient) -> None:
+    desk = _join_two_marked_paragraphs(client)
+    desk.clear("1")
+    desk.clear("3")
+
+    desk.mark("added", "1")
+
+    [row] = desk.mark_rows()
+    assert (row["change_summary"], row["justification_extra"]) == ("Written.", "By hand.")
+
+
+def test_mark_comes_alone(client: TestClient) -> None:
+    desk = MarkDesk(client)
+    mark = {"op": "mark", "mark": "added", "paragraph_ids": [desk.paragraph("2")]}
+
+    assert desk.post(mark, mark).status_code == 422
+    assert desk.marks() == []

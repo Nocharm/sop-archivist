@@ -352,6 +352,7 @@ MAPPING_READERS = {
     ("app/sop/paragraph_edit.py", "_load_line_rows"),
     # 표시까지 — 표시를 읽는 곳 · id나 열쇠로 집은 행 · 문서와 묶음에 딸린 행 전부
     ("app/sop/tobe_marks.py", "load_marks"),
+    ("app/sop/tobe_marks.py", "load_live_marks"),
     ("app/sop/mappings.py", "_load_source_rows"),
     ("app/sop/mappings.py", "_load_rows_by_id"),
     ("app/sop/mappings.py", "count_document_mappings"),

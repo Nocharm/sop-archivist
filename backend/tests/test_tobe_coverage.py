@@ -177,3 +177,50 @@ def test_coverage_rides_on_every_mapping_answer(client: TestClient) -> None:
     assert desk.get("/mappings")["coverage"]["marks"] == [  # 두 종류가 함께면 새로 더함이 이긴다
         {"paragraph_id": desk.paragraph("2"), "mark": "added"}, {"paragraph_id": desk.paragraph("3"), "mark": "added"},
     ]
+
+
+def test_a_sentence_that_opens_the_paragraph_can_be_new(client: TestClient) -> None:
+    # 번호 문장은 제목이 아니라 내용이다 — As-is에 없으면 새 줄로 나와야 Excel에서 빠지지 않는다
+    gloves = "1.1 The operator shall wear gloves before opening the cover."
+    desk = MarkDesk(
+        client, asis=build_docx(h("1. Pump") + p("Keep the pump dry at all times."), styles=STYLES),
+        tobe=build_docx(h("1. Pump") + p(gloves) + p("Keep the pump dry at all times."), styles=STYLES),
+    )
+    desk.send("1", "1.1")
+
+    assert desk.remaining() == {"1.1": ("lines", [gloves])}
+
+
+def test_a_paragraph_whose_asis_lines_all_left_has_only_new_lines(client: TestClient) -> None:
+    desk = MarkDesk(client)
+    desk.send("2", "2")
+    source = desk.desk.read(desk.asis)
+    lines = [line["id"] for line in source["lines"] if line["paragraph_id"] == desk.paragraph("2", "asis")]
+    desk.save({
+        "op": "set", "sources": [{"kind": "line", "id": line_id} for line_id in lines],
+        "targets": [{"kind": "paragraph", "id": desk.paragraph("3")}],
+    })
+
+    assert desk.remaining()["2"] == ("lines", ["Alpha step text.", "Beta step text.", "Gamma step text."])
+
+
+def test_only_the_wi_table_row_is_left_out(client: TestClient) -> None:
+    text = "Governing SOP shall be reviewed yearly by QA."
+    desk = MarkDesk(client, tobe=build_docx(h("1. Purpose") + p("Purpose line one.") + p(text) + p("Keep a log."), styles=STYLES))
+    desk.desk.edit("new_paragraph", [desk.line("Governing")], doc=desk.tobe)
+
+    assert text in desk.remaining()
+
+
+def test_a_document_sent_elsewhere_piece_by_piece_leaves_its_target_open(client: TestClient) -> None:
+    # 문서째 보낸 곳에 실제로 간 줄이 없다(문단이 모두 따로 갔다) — 제목뿐인 문단도 남은 것이고 실을 수 있다
+    desk = MarkDesk(client, tobe=build_docx(h("1. Purpose") + p("Purpose line one.") + h("2. Cleaning") + h("3. Records") + p("Keep it."), styles=STYLES))
+    desk.save({
+        "op": "set", "sources": [{"kind": "document", "id": desk.asis}], "targets": [{"kind": "paragraph", "id": desk.paragraph("2")}],
+    })
+    for label in ("1", "2", "3"):
+        desk.send(label, "1")
+
+    assert desk.remaining()["2"] == ("lines", ["2. Cleaning"])
+    desk.mark("added", "2")
+    assert "2" not in desk.remaining()

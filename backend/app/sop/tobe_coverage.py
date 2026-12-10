@@ -5,7 +5,7 @@
 맺은 줄은 새것이 아니다(사용자 결정 2026-12-11).
 """
 
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 from itertools import groupby
@@ -16,20 +16,20 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sop.change_summary import MIN_CONTENT_RATIO
-from app.sop.constants import MARK_ADDED, MARK_NO_ROW, TARGET_LINE, TARGET_PARAGRAPH, TOBE_SIDE
+from app.sop.constants import MARK_ADDED, MARK_NO_ROW, TARGET_LINE, TOBE_SIDE
 from app.sop.models import Bundle, DocLine, DocParagraph, Document
 from app.sop.models import Mapping as MappingModel
 from app.sop.paragraph_store import load_line_paragraphs, read_row_title
 from app.sop.paragraphs import KIND_TITLE, is_content_line, is_object_kind, is_title_head, pick_row_head_line
 from app.sop.row_groups import RowCard
-from app.sop.tobe_marks import load_marks
+from app.sop.tobe_marks import find_mark_paragraph, find_received, load_marks, pick_live_marks
 from app.sop.unchanged import CompareInputs
 from app.sop.unchanged_rules import TobeIndex, align_with_judgement, judge_unchanged
 
 READY_STATUS = "ready"
 # 저절로 빼는 WI 앞부분(사용자 결정 2026-12-09) — 문서마다 새로 쓰는 표 · 그림이라 As-is에서 온 곳을 묻지 않는다
 _SKIPPED_TITLES = ("Document Information", "Process Flow")
-_SKIPPED_TABLE_HEAD = "governing sop"  # Document Information 표의 줄에서 따로 연 문단
+_SKIPPED_TABLE_HEAD = "governing sop"  # Document Information 표의 줄에서 따로 연 문단 — 같은 말로 시작하는 문장은 세야 해 표 줄(cell)만 본다
 
 
 @dataclass(frozen=True)
@@ -95,7 +95,8 @@ class ParagraphCoverage:
     paragraph: TobeParagraph
     is_received: bool
     new_lines: tuple[int, ...]  # 받은 문단의 새 줄 가운데 표시하지 않은 것(문서 차례)
-    marks: tuple[MappingModel, ...]  # 지금 이 문단에 걸린 표시(문단째 · 줄, id 차례)
+    marks: tuple[MappingModel, ...]  # 지금 이 문단에 걸린 힘 있는 표시(tobe_marks.pick_live_marks — 문단째 하나이거나 줄들)
+    dead_marks: tuple[MappingModel, ...] = ()  # 힘을 잃은 표시 — 이 문단을 다시 정할 때 지운다
 
     @property
     def is_marked_whole(self) -> bool:
@@ -132,7 +133,8 @@ class CoverageOut(BaseModel):
 def _is_skipped(paragraph: TobeParagraph) -> bool:
     if paragraph.label_kind == KIND_TITLE and paragraph.label in _SKIPPED_TITLES:
         return True
-    return paragraph.head is not None and paragraph.head.text.lstrip().casefold().startswith(_SKIPPED_TABLE_HEAD)
+    head = paragraph.head
+    return head is not None and head.kind == "cell" and head.text.lstrip().casefold().startswith(_SKIPPED_TABLE_HEAD)
 
 
 def list_counted(shown: Sequence[TobeParagraph]) -> list[TobeParagraph]:
@@ -170,34 +172,22 @@ async def load_shown_paragraphs(session: AsyncSession, bundle_id: int) -> list[T
     return shown
 
 
-def find_received(rows: Iterable[MappingModel], line_paragraph: Mapping[int, int]) -> set[int]:
-    """As-is를 받은 To-be 문단 — 문단으로 왔거나 그 문단의 줄로 왔다."""
-    received: set[int] = set()
-    for row in rows:
-        if row.target_kind == TARGET_PARAGRAPH and row.target_paragraph_id is not None:
-            received.add(row.target_paragraph_id)
-        elif row.target_line_id is not None and row.target_line_id in line_paragraph:
-            received.add(line_paragraph[row.target_line_id])
-    return received
-
-
 def find_new_lines(
-    inputs: CompareInputs, cards: Iterable[RowCard], *, head_lines: Mapping[int, int], output_lang: str
+    inputs: CompareInputs, cards: Iterable[RowCard], paragraph_ids: Iterable[int], *, output_lang: str
 ) -> dict[int, tuple[int, ...]]:
-    """받은 문단마다 어느 카드와도 맺지 않은 줄(문서 차례) — 새 줄이 없는 문단은 싣지 않는다. head_lines는 문단의 제목 줄(세지 않는다).
+    """받은 문단(paragraph_ids)마다 어느 카드와도 맺지 않은 줄(문서 차례) — 새 줄이 없는 문단은 싣지 않는다. 제목과 표지뿐인 대표 줄은 세지 않고
+    (CompareLine.is_heading), 번호 문장은 대표 줄이어도 내용이라 센다. 카드가 하나도 없는 문단(보낸 문서 · 문단의 줄이 모두 다른 곳으로 갔다)은 줄이
+    모두 새것이고, 제목뿐이면 제목이 새 줄이다 — 그러지 않으면 Excel에도 남은 것에도 없고 실을 수도 없다.
 
     Compare의 "더함"과 다르다 — 그쪽은 카드 하나가 맺은 줄들 사이에 낀 것만이고, 여기는 온 카드를 모두 합친 나머지라 끝에 붙은 줄도 든다.
     """
-    indexes: dict[int, TobeIndex] = {}
+    indexes = {paragraph_id: TobeIndex(inputs.list_target_lines(paragraph_id)) for paragraph_id in paragraph_ids}
     covered: dict[int, set[int]] = {}
     for card in cards:
         paragraph_id = card.target.paragraph_id
-        if paragraph_id is None:
+        if paragraph_id is None or paragraph_id not in indexes:
             continue
-        index = indexes.get(paragraph_id)
-        if index is None:
-            index = indexes[paragraph_id] = TobeIndex(inputs.list_target_lines(paragraph_id))
-        found = covered.setdefault(paragraph_id, set())
+        index, found = indexes[paragraph_id], covered.setdefault(paragraph_id, set())
         if card.target.kind == TARGET_LINE:
             found.update(card.target.line_ids)  # 사람이 그 줄로 바로 보냈다
             continue
@@ -207,21 +197,16 @@ def find_new_lines(
         met = {pair.tobe_index for pair in pairs if pair.asis_index is not None and pair.tobe_index is not None}
         met.update(at for covers in judgement.covers for at in covers)
         found.update(line_id for at in met if (line_id := index.lines[at].id) is not None)
-    new_lines = {
-        paragraph_id: tuple(
-            line.id for line in index.lines
-            if line.id is not None and line.id not in covered[paragraph_id] and line.id != head_lines.get(paragraph_id)
-        )
-        for paragraph_id, index in indexes.items()
-    }
-    return {paragraph_id: lines for paragraph_id, lines in new_lines.items() if lines}
-
-
-def find_mark_paragraph(mark: MappingModel, line_paragraph: Mapping[int, int]) -> int | None:
-    """표시가 지금 걸린 문단 — 줄 표시는 줄을 따라간다(source_id를 보지 않는다)."""
-    if mark.target_line_id is not None:
-        return line_paragraph.get(mark.target_line_id)
-    return mark.target_paragraph_id
+    new_lines: dict[int, tuple[int, ...]] = {}
+    for paragraph_id, index in indexes.items():
+        counted = [line for line in index.lines if not line.is_heading]
+        if not counted and paragraph_id not in covered:
+            counted = index.lines
+        met_ids = covered.get(paragraph_id, set())
+        lines = tuple(line.id for line in counted if line.id is not None and line.id not in met_ids)
+        if lines:
+            new_lines[paragraph_id] = lines
+    return new_lines
 
 
 async def _load_line_paragraphs(session: AsyncSession, rows: Iterable[MappingModel]) -> dict[int, int]:
@@ -233,6 +218,7 @@ async def load_coverage(session: AsyncSession, bundle_id: int, rows: Sequence[Ma
     marks = await load_marks(session, bundle_id)
     line_paragraph = await _load_line_paragraphs(session, [*rows, *marks])
     received = find_received(rows, line_paragraph)
+    marks = pick_live_marks(marks, line_paragraph, received)
     documents: dict[int, CoverageDocumentOut] = {}
     for paragraph in list_counted(await load_shown_paragraphs(session, bundle_id)):
         document = documents.setdefault(
@@ -267,20 +253,21 @@ async def list_paragraph_coverage(
     marks = await load_marks(session, bundle.id)
     line_paragraph = await _load_line_paragraphs(session, [*rows, *marks])
     received = find_received(rows, line_paragraph)
-    wanted = {paragraph.id for paragraph in counted}
     new_lines = find_new_lines(
-        inputs, [card for card in cards if card.target.paragraph_id in wanted],
-        head_lines={paragraph.id: paragraph.head.id for paragraph in counted if paragraph.head is not None}, output_lang=bundle.output_lang,
+        inputs, cards, [paragraph.id for paragraph in counted if paragraph.id in received], output_lang=bundle.output_lang,
     )
-    marks_of: dict[int, list[MappingModel]] = {}
+    live = {mark.id for mark in pick_live_marks(marks, line_paragraph, received)}
+    live_of: dict[int, list[MappingModel]] = {}
+    dead_of: dict[int, list[MappingModel]] = {}
     for mark in marks:
         paragraph_id = find_mark_paragraph(mark, line_paragraph)
         if paragraph_id is not None:
-            marks_of.setdefault(paragraph_id, []).append(mark)
-    marked_lines = {mark.target_line_id for mark in marks if mark.target_line_id is not None}
+            (live_of if mark.id in live else dead_of).setdefault(paragraph_id, []).append(mark)
+    marked_lines = {mark.target_line_id for mark in marks if mark.id in live and mark.target_line_id is not None}
     return [
         ParagraphCoverage(
-            paragraph=paragraph, is_received=paragraph.id in received, marks=tuple(marks_of.get(paragraph.id, ())),
+            paragraph=paragraph, is_received=paragraph.id in received, marks=tuple(live_of.get(paragraph.id, ())),
+            dead_marks=tuple(dead_of.get(paragraph.id, ())),
             new_lines=tuple(line_id for line_id in new_lines.get(paragraph.id, ()) if line_id not in marked_lines),
         )
         for paragraph in counted
