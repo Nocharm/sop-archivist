@@ -312,7 +312,8 @@ export function readRowNumber(paragraph: Pick<Paragraph, "label">): string {
 export type MenuSubject =
   /** selection - 고른 문단 여럿 위에서 열었으면 그 문단들(목록 차례, 연 문단 포함). 하나면 없다 */
   | { kind: "paragraph"; info: ParagraphInfo; selection?: readonly ParagraphInfo[] }
-  | { kind: "line"; info: ParagraphInfo; line: ParagraphLine; lines: readonly ParagraphLine[] };
+  /** tableBox - 표 상자 머리 ⋯에서 연 숨은 표 자리 줄: 그 줄의 손질(보이기 · 붙이기)이 아니라 표 오브젝트 만들기만 뜻한다 */
+  | { kind: "line"; info: ParagraphInfo; line: ParagraphLine; lines: readonly ParagraphLine[]; tableBox?: true };
 
 /** 고른 문단 여럿 위에서 연 메뉴의 문단들 - 연 문단이 고름 안이고 고름이 둘 이상일 때만(차례는 받은 infos 차례), 아니면 undefined */
 export function readMenuSelection(info: ParagraphInfo, selected: ReadonlySet<number>, infos: readonly ParagraphInfo[]): ParagraphInfo[] | undefined {
@@ -388,6 +389,12 @@ export function menuItemsFor(subject: MenuSubject): ParagraphMenuItem[] {
   }
   // 표 자리 줄 · 표 밖 그림 · 그 캡션에서는 New paragraph here가 오브젝트 만들기다(같은 라벨 · 같은 글쇠, 서버 find_object_range 판정)
   const object = isRow ? null : (first?.object ?? null);
+  if (subject.kind === "line" && subject.tableBox === true) {
+    return object === null ? [] : [{
+      id: "make_object", labelKey: "assign.para.newHere", enabled: object.can_make, section: "paragraph",
+      ...(object.refusal === null ? {} : { disabledReasonKey: `rule.object_not_allowed.${object.refusal}` }),
+    }];
+  }
   const items: ParagraphMenuItem[] = [
     object !== null
       ? {
@@ -454,6 +461,7 @@ export function readMenuLines(info: ParagraphInfo, line: ParagraphLine, pickedLi
  * 고른 첫 줄부터 문단 끝이 다음 문단으로 가니 첫 줄이 문단의 첫 줄이면 지워지고 받은 곳은 다음 문단(api-contract 2.3). 지워지지 않으면 null
  */
 export function planCursorAfterEdit(input: Pick<ParagraphEditInput, "op" | "document_id" | "line_ids">, index: ParagraphIndex): { removedId: number; receiverId: number } | null {
+  if (input.op === "release_object") return planCursorAfterRelease(input, index);
   if ((input.op !== "attach_up" && input.op !== "send_down") || input.line_ids.length === 0) return null;
   const lineId = input.op === "attach_up" ? input.line_ids[input.line_ids.length - 1] : input.line_ids[0];
   let owner: ParagraphInfo | undefined;
@@ -470,6 +478,25 @@ export function planCursorAfterEdit(input: Pick<ParagraphEditInput, "op" | "docu
   const at = order.findIndex((paragraph) => paragraph.id === owner.paragraph.id);
   const receiver = order[input.op === "attach_up" ? at - 1 : at + 1];
   return receiver === undefined ? null : { removedId: owner.paragraph.id, receiverId: receiver.id };
+}
+
+/** 오브젝트를 문단으로 되돌리면 오브젝트가 사라진다 - 커서는 원래 문단(바로 앞의 보통 문단, 오브젝트는 원래 문단 바로 뒤에 선다)으로 */
+function planCursorAfterRelease(input: Pick<ParagraphEditInput, "document_id" | "line_ids">, index: ParagraphIndex): { removedId: number; receiverId: number } | null {
+  const lineId = input.line_ids[0];
+  let owner: ParagraphInfo | undefined;
+  for (const info of index.values()) {
+    if (info.document.id === input.document_id && info.lines.some((line) => line.id === lineId)) {
+      owner = info;
+      break;
+    }
+  }
+  if (owner === undefined || !isObjectParagraph(owner.paragraph)) return null;
+  const order = owner.document.paragraphs;
+  const at = order.findIndex((paragraph) => paragraph.id === owner.paragraph.id);
+  for (let before = at - 1; before >= 0; before -= 1) {
+    if (!isObjectParagraph(order[before])) return { removedId: owner.paragraph.id, receiverId: order[before].id };
+  }
+  return null;
 }
 
 /**

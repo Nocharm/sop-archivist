@@ -236,6 +236,18 @@ describe("objects (tables and figures)", () => {
     expect(index.get(2)!.hasChildren).toBe(false);
   });
 
+  it("moves the cursor to the host when an object goes back into its paragraph", () => {
+    const index = buildParagraphIndex([objectDoc()]);
+    const input = buildEditInput("release_object", { kind: "paragraph", info: index.get(2)! });
+    expect(planCursorAfterEdit(input, index)).toEqual({ removedId: 2, receiverId: 1 });
+  });
+
+  it("offers only the object item from a table box head", () => {
+    const info = buildParagraphIndex([objectDoc()]).get(1)!;
+    const placeholder = info.lines.find((item) => item.id === 11)!;
+    expect(ids({ kind: "line", info, line: placeholder, lines: [placeholder], tableBox: true })).toEqual(["make_object:on"]);
+  });
+
   it("sends one line and the name for an object, and Shift+N picks it", () => {
     const info = buildParagraphIndex([objectDoc()]).get(1)!;
     const [, placeholder, cell] = info.lines;

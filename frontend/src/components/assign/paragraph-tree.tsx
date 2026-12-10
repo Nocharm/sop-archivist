@@ -615,7 +615,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
         label={t("assign.para.lineMenu")}
         testId={`assign-table-box-${paragraph.id}-${tableIndex}-menu`}
         isExpanded={props.menuId === id}
-        onOpen={(event) => props.onMenu({ anchor: event.currentTarget, source: null, subject: { kind: "line", info, line: placeholder, lines: [placeholder] }, id })}
+        onOpen={(event) => props.onMenu({ anchor: event.currentTarget, source: null, subject: { kind: "line", info, line: placeholder, lines: [placeholder], tableBox: true }, id })}
       />
     );
   };
