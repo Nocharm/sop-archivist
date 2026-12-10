@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-10 — 한 문단 모델 결정 · 0016 배포 안내(v3 스텝 7 문서)
+
+- 제품 명세 §2.3에 "한 문단 모델" 절(파서 하나 · 저장된 문단 · 조작 넷 + 숨김 · Seed 들어냄 · 매핑은 문단 id · Step No.(번호 없는 To-be 문단은 가장 가까운 윗 번호 문단, 없으면 제목) · 대표 줄 견주기 · 0016 비우기 · v3와 한 번에 운영)을 옮기고, 같은 명세의 As-is 묶음 · To-be 나무 · 구조 바로잡기 · Seed · 추천 점검 자리(U1 · U15 · U18 · U19 · D4 · D9 · D13 · D15 · D16 · U-b · §4 · §5 용어 · 표 · 화면 지도 · §6 · G15 · §7)에 "v3가 대신함" 한 줄씩. 루트 CLAUDE.md 상태 줄 · 프로젝트 한 줄 · G15 말을 v3로.
+- `docs/deploy/v3-0016.md`(0016이 지우는 것 · 남기는 것, 기동 때 자동이라 운영 배포 전 수 확인 · 사용자 확인 · `pre-v3-0016` 덤프, 배포 뒤 확인 · 되돌리기)와 `docs/qa/2026-12-10-structure-edits-count.sql`(문서 · op별 `structure_edits` 수 — 설계 §5.3)을 더하고 인덱스에. backend.md · frontend.md에 남은 옛 이름(묶음 상태 · To-be 나무 줄 · `/tobe/lines` 찾기 · `count_asis` · `enqueue_group_jobs` · G15 목록 등)을 지금 코드 이름으로, feature-map 아이콘 줄 한 말.
+
 ## 2026-12-10 — 스텝 6 검토 반영(문서)
 
 - Documents 두 칸 머리의 풀이가 한 말(`documents.side.hint` — 같은 규칙으로 줄 · 문단을 읽는다, 옛 "섹션 나무로 읽는다"는 v3에 없다). 스모크 documents가 To-be 문서마다 보이는 문단 수(시드 값 18 · 17 · 18)와 다시 읽기 확인 창의 수를 글 그대로(앵커 정규식) 본다 — `includes("1")`는 "10"도 통과했다. api-contract · backend.md · frontend.md · `DocumentImpact` 주석의 옛 말(`suspicious_section_number` · Batch 0 · 섹션 나무 · `readTobeOriginalPlaces` · 조작 기록은 다시 읽기만 지움)을 지금 동작으로.
