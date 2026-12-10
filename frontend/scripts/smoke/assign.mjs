@@ -2220,7 +2220,7 @@ export async function run() {
 
   await runStep("assign: hover links hv7 - status chips carry their to-do as an English tooltip", {}, async ({ page }) => {
     await openAssign(page, enBundleId);
-    const todo = { split: "Lines of this group go to different sections.", deleted: "Marked as deleted — the Excel row says Deleted." };
+    const todo = { split: "Lines of this paragraph go to different sections.", deleted: "Marked as deleted — the Excel row says Deleted." };
     for (const [tone, text] of Object.entries(todo)) {
       const head = page.locator(`[data-testid^="assign-para-"][data-testid$="-chip"][data-tone="${tone}"]`).first();
       if ((await head.count()) > 0) {

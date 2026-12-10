@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.0.69(2026-12-06 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-10 — 화면 글의 "group"을 문단 말로 · 문서 인덱스
+
+- Assign · Export · Bundles · Documents 글(en · ko) 37개가 한 문단 모델 뒤에도 As-is 문단을 "group"/"묶음"으로 불렀다 → "paragraph"/"문단". 쓰지 않게 된 키 다섯(`assign.chip.from.group` · `follows.group` · `menu.group` · `edit.startGroup` · `edit.notStart`)은 지움. 스모크의 툴팁 글 대조 둘(documents · assign)도 같은 말로. Bundle 뜻의 "묶음"은 그대로.
+- `docs/README.md`: v3 설계 · 계획을 인덱스에 올리고, v3가 대신한 1차 B4 · C4 설계 메모는 "지난 설계"로 표시(지우는 것은 정책대로 main 머지 때).
+
 ## 2026-12-10 — 감사 · 설명서 그림 스크립트를 문단 id로
 
 - `pw-layout-audit` · `pw-overlap-audit`은 `assign-para-`를 기다리고, `pw-manual-shots`는 시연 묶음을 `GET /paragraphs?side=`에서 번호(label)로 찾아 `?paragraph=` · `assign-para-`로 연다. 옛 To-be 구조 바로잡기 장면은 문단 메뉴 장면(`assign-paragraph-fix`, SOP-QA-2001 6.1.2)으로 — 설명서에 그림 줄이 없던 장면이라 그림은 정식 업데이트 때. 시연 시드를 임시 DB에 지어 장면이 찾는 문단 여섯이 있는지 봤다(장면 실행은 하지 않음).
