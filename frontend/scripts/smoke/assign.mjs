@@ -3142,6 +3142,32 @@ export async function run() {
     });
   });
 
+  // 검토 F3 - 글쇠의 대상은 마지막으로 누른 Tree다: To-be 줄을 고른 뒤 As-is 줄을 한 번 누르면(같은 As-is 문단 - 고름은 그대로) Shift+H는 As-is 줄을 숨긴다
+  await runStep("assign: after a To-be line pick, a press on As-is takes the keys back to As-is", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, asis, tobe }) => {
+      const paragraph = tobe.flatMap((document) => document.paragraphs).find((item) => !item.hidden && contentLinesOf(item).length >= 2 && contentLinesOf(item).every((one) => one.table_index === null));
+      const [tobeLine] = contentLinesOf(paragraph);
+      const source = asis.flatMap((document) => document.paragraphs).find((item) => !item.hidden && contentLinesOf(item).length >= 2 && contentLinesOf(item).every((one) => one.table_index === null));
+      const [asisLine] = contentLinesOf(source);
+      await openAssign(page, bundleId);
+      await clickAsis(page, source.id);
+      await clickTobe(page, paragraph.id);
+      const tobeLineOf = page.locator(`[data-testid="assign-line-${tobeLine.id}"]`);
+      await tobeLineOf.waitFor({ timeout: T });
+      await tobeLineOf.click();
+      await tobeLineOf.click();
+      await page.locator(`[data-testid="assign-line-${tobeLine.id}"][data-selected]`).waitFor({ timeout: T });
+      const asisLineOf = page.locator(`[data-testid="assign-line-${asisLine.id}"]`);
+      await asisLineOf.click();
+      await page.locator(`[data-testid="assign-line-${asisLine.id}"][data-armed]`).waitFor({ timeout: T });
+      await page.keyboard.press("Shift+H");
+      const readHidden = async (side, id) => (await readSide(page, bundleId, side)).flatMap((document) => document.lines).find((one) => one.id === id)?.hidden;
+      const asisHidden = await readUntil(() => readHidden("asis", asisLine.id), (hidden) => hidden === true);
+      const tobeHidden = await readHidden("tobe", tobeLine.id);
+      check("Shift+H hides the As-is line pressed last, not the picked To-be line", asisHidden === true && tobeHidden === false, JSON.stringify({ asisHidden, tobeHidden }));
+    });
+  });
+
   // 검토 초점 3 - As-is가 보낸 To-be 문단을 행 메뉴로 위 문단에 붙이면 문단이 통째로 합쳐져(행 메뉴는 문단의 줄 전부를 보낸다 - §6.1) 그 매핑이
   // 지워지니 먼저 묻는다: 취소는 그대로, 확인은 지우고, Ctrl+Z가 문단과 매핑을 되살린다. 대표 줄이 끝 줄인 글자 문단과 대표 줄 뒤에 줄이 더 있는 문단 둘 다
   await runStep("assign: attaching a To-be paragraph that As-is was sent to merges the whole paragraph after a confirm, cancel keeps it and Ctrl+Z brings the mapping back", {}, async ({ page }) => {
