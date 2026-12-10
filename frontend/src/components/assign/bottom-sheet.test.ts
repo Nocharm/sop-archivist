@@ -46,8 +46,8 @@ const TOBE = [
 const ASIS_INDEX = buildParagraphIndex(ASIS);
 const ASIS_INFOS = listParagraphInfos(ASIS, ASIS_INDEX);
 const STATES = new Map<number, ParagraphState>([
-  [101, { id: 101, document_id: 1, state: "assigned", hidden: false, targets: [{ kind: "paragraph", paragraph_id: 2, via: "paragraph", mapping_id: 9 }], line_targets: null }],
-  [102, { id: 102, document_id: 1, state: "unassigned", hidden: false, targets: [], line_targets: null }],
+  [101, { id: 101, document_id: 1, state: "assigned", hidden: false, targets: [{ kind: "paragraph", paragraph_id: 2, via: "paragraph", mapping_id: 9 }], line_targets: null, cards: [] }],
+  [102, { id: 102, document_id: 1, state: "unassigned", hidden: false, targets: [], line_targets: null, cards: [] }],
 ]);
 const previewRow = (paragraphId: number, text: string): PreviewRow => ({ cells: ["SOP", "1.0", "7", text, "", "", "", "", ""], meta: { paragraph_id: paragraphId, mapping_id: null, shared_cols: [] } });
 const PREVIEW: ExportPreview = {

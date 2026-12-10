@@ -13,6 +13,7 @@
 //   FAKE_AI_RANK=deleted면 순위 없이 deleted_likely만 참으로 답한다(Deleted? 칩).
 //   backend는 AI 설정에 더해 AI_SECTION_RANK_ENABLED=true여야 작업을 쌓는다.
 //   FAKE_AI_RANK_DELAY_MS(기본 1500)만큼 section_rank 답을 늦춘다 — 배정 화면이 AI 순위를 기다리는 동안의 점 넷 · 글쇠 쉼(P4)이 스모크에서 보이게. 0이면 바로 답한다.
+// change_summary(두 칸 AI 제안)는 쓰는 법 셋 · 두 언어로 답하고 FAKE_AI_SUMMARY_DELAY_MS(기본 1200)만큼 늦춘다 - 기다리는 점이 스모크에서 보이게.
 // GET /_requests는 받은 section_rank 요청의 data 구간을 최근 20개까지 돌려준다 — 다른 묶음의 확정이 예시로 들어갔는지 보는 용(N12-AC3, 로컬 전용).
 // data 구간이 없는 호출에는 {"ok": true}를 답한다 — 관리 화면의 연결 점검(ping) 배선 확인용. 사용량 집계용 usage는 늘 싣는다.
 import { createHash } from "node:crypto";
@@ -27,6 +28,7 @@ const TEXT_UNIT_KINDS = ["sentence", "heading", "cell_sentence"]; // 고쳐 쓴 
 const SPLIT_REWRITES = process.env.FAKE_AI_SPLIT === "1";
 const RANK_MODE = process.env.FAKE_AI_RANK ?? "reverse"; // reverse · unknown · deleted
 const RANK_DELAY_MS = Number(process.env.FAKE_AI_RANK_DELAY_MS ?? 1500); // section_rank 답을 늦추는 시간(ms) — backend AI 타임아웃(60초)보다 훨씬 짧게, 늘리면 스모크 assign:ai가 그만큼 오래 걸린다
+const DELAY_MS = { section_rank: RANK_DELAY_MS, change_summary: Number(process.env.FAKE_AI_SUMMARY_DELAY_MS ?? 1200) }; // 작업마다 답을 늦추는 시간(ms) - 0이면 바로 답한다
 const UNKNOWN_NODE_ID = 987654321; // 어느 묶음의 후보에도 없을 마디 id
 const KEPT_REQUESTS = 20; // GET /_requests가 돌려주는 최근 요청 수
 const rankRequests = [];
@@ -72,6 +74,18 @@ const TASK_REPLIES = {
         if (RANK_MODE === "deleted") return { paragraph_id: paragraph.id, ranking: [], deleted_likely: true };
         return { paragraph_id: paragraph.id, ranking: ids.reverse().slice(0, 3), deleted_likely: false };
       }),
+    };
+  },
+  // Change summary · 사유 - 쓰는 법 셋을 두 언어로. 첫 글에는 두 문서에 없는 숫자(777)를 끼워 숫자 경고를 보이고, 사유는 첫 후보를 고르되 없으면 짧게 쓴다
+  change_summary(data) {
+    const start = String(data.asis ?? "").split(/\s+/).slice(0, 4).join(" ");
+    const justify = (lang, written) => ((data.justifications?.[lang] ?? []).length > 0 ? { pick: data.justifications[lang][0].number } : { write: written });
+    return {
+      kinds: ["reworded"],
+      brief: { en: `'${start}' is reworded in 777 words.`, ko: `'${start}' 문장을 777자로 고침.` },
+      itemized: { en: `1) '${start}' is reworded.\n2) A step is added.`, ko: `1) '${start}' 문장을 고침.\n2) 단계가 더해짐.` },
+      standard: { en: "The sentence has been updated without changing its meaning.", ko: "뜻은 같고 문장만 고침." },
+      justification: { en: justify("en", "Wording is aligned with the new WI."), ko: justify("ko", "새 WI의 표현에 맞춤.") },
     };
   },
   // 벗긴 표 줄 순서 - 받은 차례를 거꾸로 답한다(옮길 줄이 생겨 미리 보기 경로를 밟는다)
@@ -164,7 +178,8 @@ function handleChatCompletions(req, res) {
         choices: [{ index: 0, message: { role: "assistant", content: buildReplyContent(data) }, finish_reason: "stop" }],
         usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
       });
-    if (data?.task === "section_rank" && RANK_DELAY_MS > 0) setTimeout(reply, RANK_DELAY_MS);
+    const delay = DELAY_MS[data?.task] ?? 0;
+    if (delay > 0) setTimeout(reply, delay);
     else reply();
   });
 }

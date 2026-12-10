@@ -1,0 +1,113 @@
+// @vitest-environment node
+// 보낸 곳 카드의 순수 모델 - 고른 줄의 카드, 빼기, 비교 접기, Pick list 항목과 번호, 창의 Save가 싣는 것.
+import { describe, expect, it } from "vitest";
+
+import type { CompareLine, MappingRow, ParagraphState, RowCard, SummarySuggestion } from "./api-assign";
+import { makeCard } from "./paragraph-test-data";
+import { buildDialogChange, buildPickChange, findBlank, listBundleSummaries, listCompareItems, listPickedCards, listPickItems, listRemovableIds, pickActiveCard, splitBlanks, type PickItem, type PickSources } from "./row-card-model";
+
+const state = (cards: RowCard[]): ParagraphState => ({ id: 1, document_id: 1, state: "assigned", hidden: false, targets: [], line_targets: null, cards });
+const summary = (text: string, over: Partial<NonNullable<RowCard["change_summary"]>> = {}): NonNullable<RowCard["change_summary"]> => ({ text, segments: null, source: "manual", style: "", lang: "en", stale: false, by: "qa.member", at: null, ...over });
+
+describe("which cards a pick shows", () => {
+  const cards = [makeCard(1, { line_ids: [10, 11] }), makeCard(2, { line_ids: [12] }), makeCard(3, { line_ids: [13], editable: false })];
+
+  it("shows every editable card of a paragraph, or the cards holding one of the picked lines", () => {
+    expect(listPickedCards(state(cards), []).map((card) => card.id)).toEqual([1, 2]);
+    expect(listPickedCards(state(cards), [11, 12]).map((card) => card.id)).toEqual([1, 2]);
+    expect(listPickedCards(state(cards), [12]).map((card) => card.id)).toEqual([2]);
+    expect(listPickedCards(undefined, [12])).toEqual([]);
+  });
+
+  it("gives the keys to the card touched last, else the top one", () => {
+    expect(pickActiveCard(cards, 2)?.id).toBe(2);
+    expect(pickActiveCard(cards, 99)?.id).toBe(1);
+    expect(pickActiveCard([], 1)).toBeNull();
+  });
+
+  it("takes out only the picked lines' own rows, and nothing that came with the document", () => {
+    const row = (id: number, source_kind: MappingRow["source_kind"], source_id: number) => ({ id, source_kind, source_id }) as MappingRow;
+    const rows = new Map([row(1, "line", 10), row(2, "line", 11), row(3, "paragraph", 1), row(4, "document", 1)].map((item) => [item.id, item]));
+    const card = makeCard(1, { mapping_ids: [1, 2, 3, 4] });
+    expect(listRemovableIds(card, rows, [11])).toEqual([2]);
+    expect(listRemovableIds(card, rows, [])).toEqual([1, 2, 3]);
+  });
+});
+
+describe("compare lines", () => {
+  const line = (kind: CompareLine["kind"], text: string, short = text): CompareLine => ({ kind, segments: [{ text, kind: "same" }], short: kind === "same" ? [] : [{ text: short, kind: "same" }] });
+  const lines = [line("same", "a"), line("same", "b"), line("same", "c"), line("changed", "long text", "…text"), line("same", "d"), line("added", "e")];
+
+  it("shows only the shortened changed lines first", () => {
+    expect(listCompareItems(lines, false, new Set()).map((item) => (item.type === "line" ? item.segments[0].text : item.n))).toEqual(["…text", "e"]);
+  });
+
+  it("shows every line whole, folding three or more same lines in a row until opened", () => {
+    const read = (opened: number[]) => listCompareItems(lines, true, new Set(opened)).map((item) => (item.type === "line" ? item.segments[0].text : item.n));
+    expect(read([])).toEqual([3, "long text", "d", "e"]);
+    expect(read([0])).toEqual(["a", "b", "c", "long text", "d", "e"]);
+  });
+});
+
+describe("the Pick list", () => {
+  const suggestion: SummarySuggestion = {
+    texts: { brief: { en: "Print is removed.", ko: "출력이 빠짐." }, standard: { en: "Wording is changed." } }, kinds: [], numbers: { brief: { en: ["30"] } }, examples: [], created_at: "",
+    justification: { en: { text: "Split by task.", origin: "bundle_other", numbers: [] }, ko: null },
+  };
+  const sources: PickSources = {
+    suggestion,
+    lists: { change_summary: [{ id: 1, text: "Wording is changed.", lang: "en", use_count: 1 }, { id: 2, text: "'__' is added.", lang: "en", use_count: 1 }, { id: 3, text: "문장을 고침.", lang: "ko", use_count: 1 }], justification: [] },
+    justifications: [{ text: "Once.", rows: 1, paragraphs: 1 }, { text: "Often.", rows: 5, paragraphs: 2 }],
+    summaries: [{ text: "'__' is added.", lang: "en", rows: 2 }, { text: "Order is changed.", lang: "en", rows: 1 }],
+  };
+
+  it("lists AI, the Pick list, then this bundle, each text once and in the chosen language", () => {
+    expect(listPickItems("change_summary", sources, "en").map((item) => [item.section, item.text])).toEqual([
+      ["ai", "Print is removed."], ["ai", "Wording is changed."], ["list", "'__' is added."], ["bundle", "Order is changed."],
+    ]);
+    expect(listPickItems("change_summary", sources, "ko").map((item) => item.text)).toEqual(["출력이 빠짐.", "문장을 고침."]);
+    expect(listPickItems("change_summary", sources, "en")[0].numbers).toEqual(["30"]);
+  });
+
+  it("lists this bundle's justifications, most used first, under the AI one", () => {
+    const items = listPickItems("justification", sources, "en");
+    expect(items.map((item) => item.text)).toEqual(["Split by task.", "Often.", "Once."]);
+    expect(items[0].isFromOther).toBe(true);
+  });
+
+  it("records where the text came from", () => {
+    const [ai, , blank] = listPickItems("change_summary", sources, "en");
+    expect(buildPickChange("change_summary", ai)).toEqual({ change_summary: { source: "ai", text: "Print is removed.", style: "brief", lang: "en" } });
+    expect(blank.isBlank).toBe(true);
+    expect(buildPickChange("justification", listPickItems("justification", sources, "en")[0])).toEqual({ justification_extra: "Split by task.", justification_from: "ai" });
+    expect(buildPickChange("justification", listPickItems("justification", sources, "en")[1])).toEqual({ justification_extra: "Often." });
+  });
+
+  it("finds the blank to fill and splits the text around it", () => {
+    expect(findBlank("'__' is added.")).toEqual({ start: 1, end: 3 });
+    expect(findBlank("a_b")).toBeNull();
+    expect(splitBlanks("'__' to '__'").filter((part) => part.isBlank)).toHaveLength(2);
+  });
+
+  it("counts this bundle's Change summaries once per text, leaving out the ones entered from Compare", () => {
+    const list = [state([makeCard(1, { change_summary: summary("A.") }), makeCard(2, { change_summary: summary("B.") })]), state([makeCard(3, { change_summary: summary("B.") }), makeCard(4, { change_summary: summary("C.", { source: "compare" }) })])];
+    expect(listBundleSummaries(list).map((item) => [item.text, item.rows])).toEqual([["B.", 2], ["A.", 1]]);
+  });
+});
+
+describe("what Save in the window sends", () => {
+  const picked: PickItem = { section: "ai", text: "Print is removed.", style: "brief", lang: "en", rows: 0, numbers: [], isFromOther: false, isBlank: false };
+  const card = makeCard(1, { justification: "Old.", change_summary: summary("Before.") });
+
+  it("sends only the changed fields, and nothing when both stay", () => {
+    expect(buildDialogChange(card, { summary: { text: "Before. ", picked: null }, justification: { text: "Old.", picked: null } })).toBeNull();
+    expect(buildDialogChange(card, { summary: { text: "After.", picked: null }, justification: { text: "Old.", picked: null } })).toEqual({ change_summary: { source: "manual", text: "After." } });
+    expect(buildDialogChange(card, { summary: null, justification: { text: "", picked: null } })).toEqual({ justification_extra: "" });
+  });
+
+  it("keeps where a picked text came from only while it is unedited", () => {
+    const save = (text: string) => buildDialogChange(card, { summary: { text, picked }, justification: { text: "Old.", picked: null } });
+    expect(save("Print is removed.")).toEqual({ change_summary: { source: "ai", text: "Print is removed.", style: "brief", lang: "en" } });
+    expect(save("Print is removed here.")).toEqual({ change_summary: { source: "manual", text: "Print is removed here." } });
+  });
+});

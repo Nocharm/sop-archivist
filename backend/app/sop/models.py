@@ -58,6 +58,10 @@ from app.sop.constants import (
     NUMBER_SOURCES,
     OBJECT_NAME_MAX,
     OUTPUT_LANGS,
+    PICK_FIELDS,
+    PICK_JUSTIFICATION,
+    SUMMARY_SOURCES,
+    SUMMARY_STYLES,
     PARAGRAPH_LABEL_KINDS,
     PARAGRAPH_LABEL_MAX,
     STRUCTURE_EDIT_OPS,
@@ -422,6 +426,9 @@ class Mapping(Base):
         CheckConstraint("(target_kind = 'line') = (target_line_id IS NOT NULL)", name="target_line"),
         CheckConstraint(_build_in_check("origin", MAPPING_ORIGINS), name="origin"),
         CheckConstraint(_build_in_check("unchanged_override", UNCHANGED_OVERRIDES), name="unchanged_override"),
+        CheckConstraint(_build_in_check("change_summary_source", ("", *SUMMARY_SOURCES)), name="change_summary_source"),
+        CheckConstraint(_build_in_check("change_summary_style", ("", *SUMMARY_STYLES)), name="change_summary_style"),
+        CheckConstraint(_build_in_check("change_summary_lang", ("", *OUTPUT_LANGS)), name="change_summary_lang"),
         # sqlite는 지운 행의 id를 다시 쓴다 — 되돌리기가 지운 행을 제 id로 되살리므로(mappings.undo_mappings) postgres처럼 다시 쓰지 않게 한다
         {"sqlite_autoincrement": True},
     )
@@ -438,6 +445,16 @@ class Mapping(Base):
     position: Mapped[int] = mapped_column(Integer, default=0)  # 한 As-is 대상 안 차례(0부터)
     justification_extra: Mapped[str] = mapped_column(Text, default="")  # 묶음 사유에 덧붙이는 글(0~1,000자)
     unchanged_override: Mapped[str | None] = mapped_column(String(10), default=None)  # N10이 쓴다
+    # Change summary(0020) — Excel 행마다 하나라 그 행을 덮는 매핑 행 전부에 같은 값을 쓴다(mappings.edit_row). 빈 글이면 아래 칸도 모두 빈 값
+    change_summary: Mapped[str] = mapped_column(Text, default="", server_default="")
+    change_summary_source: Mapped[str] = mapped_column(String(10), default="", server_default="")
+    change_summary_style: Mapped[str] = mapped_column(String(10), default="", server_default="")
+    change_summary_lang: Mapped[str] = mapped_column(String(2), default="", server_default="")
+    change_summary_hash: Mapped[str] = mapped_column(String(64), default="", server_default="")  # 넣을 때의 두 쪽 글 — 지금과 다르면 ⚠
+    change_summary_by: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    change_summary_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    # 비교에서 넣고 고치지 않은 글의 조각 [[갈래, 글], …](change_summary.dump_segments) — Excel이 취소선 · 색으로 쓴다
+    change_summary_segments: Mapped[list | None] = mapped_column(JSON(none_as_null=True), default=None)
     origin: Mapped[str] = mapped_column(String(12))
     created_by: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
@@ -446,22 +463,30 @@ class Mapping(Base):
 
 
 class JustificationPhrase(Base):
-    """덧붙인 사유의 목록 — 전사 공용. 저장 때 새 글이면 행이 생기고 있던 글이면 use_count가 는다(mappings.note_phrase).
+    """Pick list 문구 — 두 칸(field)이 함께 쓰는 전사 공용 표(표 이름은 사유만 있던 때의 것). 관리자가 넣은 것(listed)만 고르는 목록에 나오고, 저장 때
+    사람이 쓴 새 글은 후보(listed=false)로 모였다가 관리자가 올리면 목록에 든다(pick_lists.note_pick).
 
-    글은 빈 글자를 접은 꼴(identity_text.fold_blanks)로 담아 그대로 유일하다. 사람이 쓴 사유이고 원문이 아니다.
+    글은 빈 글자를 접은 꼴(identity_text.fold_blanks)로 담아 칸 안에서 유일하다. 사람이 쓴 글이고 원문이 아니다.
     """
 
     __tablename__ = "justification_phrases"
-    __table_args__ = (CheckConstraint(_build_in_check("lang", OUTPUT_LANGS), name="lang"),)
+    __table_args__ = (
+        UniqueConstraint("field", "text"),
+        CheckConstraint(_build_in_check("lang", OUTPUT_LANGS), name="lang"),
+        CheckConstraint(_build_in_check("field", PICK_FIELDS), name="field"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    text: Mapped[str] = mapped_column(String(1000), unique=True)
-    lang: Mapped[str] = mapped_column(String(2))  # 처음 쓴 묶음의 출력 언어
+    field: Mapped[str] = mapped_column(String(16), default=PICK_JUSTIFICATION, server_default=PICK_JUSTIFICATION)
+    text: Mapped[str] = mapped_column(String(1000))
+    lang: Mapped[str] = mapped_column(String(2))  # 처음 쓴 묶음의 출력 언어, 관리자가 넣었으면 고른 언어
     use_count: Mapped[int] = mapped_column(Integer, default=1)
     last_used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
     created_by: Mapped[str] = mapped_column(String(100))
-    # 관리자가 끄면 고르는 목록에서 빠진다(행과 쓰인 수는 남는다)
+    # 관리자가 끄면 고르는 목록 · 후보에서 빠진다(행과 쓰인 수는 남는다)
     active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # 고르는 목록에 든 문구인가 — 0020 앞에 있던 사유는 서버 기본값으로 목록에 남고, 앱이 모으는 새 글은 후보(false)로 시작한다
+    listed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=true())
 
 
 # --- 공장 · 기기 값 (0006) ---
@@ -643,4 +668,27 @@ class MappingExample(Base):
     tobe_label: Mapped[str] = mapped_column(String(100), default="")  # export_rows.format_step_no
     tobe_title: Mapped[str] = mapped_column(String(500), default="")
     tobe_head: Mapped[str] = mapped_column(Text, default="")  # 섹션 글의 첫 줄들 — 300자 상한
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ChangeSummarySuggestion(Base):
+    """AI의 Change summary · 사유 제안(0020) — 물음(input_hash: 두 쪽 글 · 섹션 이름 · 프롬프트 판) 하나에 한 행. 매핑이 아니다(G9): 사람이 눌러야
+    mappings에 들어간다. 매핑 행에 매이지 않아 카드가 다시 묶여도 같은 글이면 다시 묻지 않는다.
+
+    texts는 {style: {lang: 글}}, kinds는 바뀐 꼴 이름들, justification_pick은 {lang: {text, from, head} | null}, number_flags는
+    {"texts": {style: {lang: [숫자]}}, "justification": {lang: [숫자]}} — 원문에 없는 숫자, examples는 프롬프트에 보인 이 묶음의 글.
+    """
+
+    __tablename__ = "change_summary_suggestions"
+    __table_args__ = (UniqueConstraint("bundle_id", "input_hash"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
+    input_hash: Mapped[str] = mapped_column(String(64))
+    job_id: Mapped[int | None] = mapped_column(ForeignKey("ai_jobs.id", ondelete="SET NULL"), default=None)
+    texts: Mapped[dict] = mapped_column(JSON, default=dict)
+    kinds: Mapped[list] = mapped_column(JSON, default=list)
+    justification_pick: Mapped[dict] = mapped_column(JSON, default=dict)
+    number_flags: Mapped[dict] = mapped_column(JSON, default=dict)
+    examples: Mapped[list] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

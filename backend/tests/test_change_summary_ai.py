@@ -1,0 +1,240 @@
+"""Change summary · 사유 AI 제안 — 요청이 작업 하나를 쌓고(같은 물음은 한 번만), 가짜 AI의 답이 제안 행에만 남는다. 사람마다 번갈아 꺼내기와 "앞에 n개",
+사유 후보(묶음 → 다른 언어 → Pick list), 원문에 없는 숫자."""
+
+import asyncio
+import json
+import logging
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.settings import settings
+from app.sop.ai.jobs import QueuedJob, count_ahead
+from app.sop.ai.runner import claim_next_job, run_jobs_until_idle
+from app.sop.ai.summary_rules import (
+    LangCandidates,
+    break_items,
+    build_candidates,
+    find_shared_first_line,
+    find_unknown_numbers,
+    parse_summary_reply,
+)
+from app.sop.models import AiJob, ChangeSummarySuggestion, DocLine, Mapping
+from tests.access_helpers import run_in_session
+from tests.fake_ai import FakeAi, install_fake_ai
+from tests.sop_helpers import OUTSIDER, OWNER
+from tests.test_mappings_api import Desk, inline_extract, permissions  # noqa: F401 -- autouse 준비를 함께 쓴다
+
+REPLY = {
+    "kinds": ["reworded", "bogus"],
+    "brief": {"en": "Nozzle check is reworded.", "ko": "노즐 점검 문장을 고침."},
+    "itemized": {"en": "1) Nozzle check is reworded. 2) 9 bar is added.", "ko": "1) 문장을 고침."},
+    "standard": {"en": "The sentence has been updated without changing its meaning.", "ko": "뜻은 같고 문장만 고침."},
+    "justification": {"en": {"write": "Wording is simplified."}, "ko": None},
+}
+
+
+@pytest.fixture
+def ai(monkeypatch: pytest.MonkeyPatch) -> FakeAi:
+    return install_fake_ai(monkeypatch, chat=lambda data: json.dumps(REPLY))
+
+
+@pytest.fixture
+def desk(client: TestClient) -> Desk:
+    desk = Desk(client)
+    desk.save({"op": "set", "sources": [desk.source("7.4.1")], "targets": [desk.target("Chapter 1/1.1")], "origin": "human"})
+    return desk
+
+
+def _url(desk: Desk) -> str:
+    card = next(item for item in desk.read()["paragraphs"] if item["id"] == desk.paragraphs["7.4.1"])["cards"][0]
+    return f"/api/bundles/{desk.bundle_id}/mappings/{card['id']}/change-summary"
+
+
+def _ask(desk: Desk, *, force: bool = False):  # noqa: ANN202 -- httpx 응답
+    return desk.client.post(f"{_url(desk)}/suggest", json={"force": force}, headers=OWNER)
+
+
+def _state(desk: Desk) -> dict:
+    response = desk.client.get(_url(desk), headers=OWNER)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _count_jobs() -> int:
+    async def count(session: AsyncSession) -> int:
+        return await session.scalar(select(func.count()).select_from(AiJob))
+
+    return run_in_session(count)
+
+
+def test_a_request_runs_once_and_lands_only_in_suggestions(desk: Desk, ai: FakeAi, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG)
+    asked, twice = _ask(desk), _ask(desk)
+    asyncio.run(run_jobs_until_idle())
+    done, again = _state(desk), _ask(desk)
+
+    assert (asked.json()["state"], asked.json()["ahead"], twice.json()["state"]) == ("queued", 0, "queued")
+    assert done["state"] == "done" and again.json()["state"] == "done" and _count_jobs() == 1 and len(ai.requests) == 1
+    suggestion = done["suggestion"]
+    assert suggestion["kinds"] == ["reworded"]
+    assert suggestion["texts"]["itemized"]["en"] == "1) Nozzle check is reworded.\n2) 9 bar is added."
+    assert suggestion["numbers"]["itemized"]["en"] == ["9"]
+    assert suggestion["justification"] == {"en": {"text": "Wording is simplified.", "origin": "written", "numbers": []}, "ko": None}
+
+    async def read(session: AsyncSession) -> list[tuple[str, str]]:
+        return [(row.change_summary, row.justification_extra) for row in await session.scalars(select(Mapping))]
+
+    assert run_in_session(read) == [("", "")]  # G9 — 사람이 눌러야 들어간다
+    logged = " ".join(record.getMessage() for record in caplog.records if record.name.startswith("app"))
+    assert "노즐" not in logged and "Nozzle check" not in logged  # G10
+
+
+def test_force_asks_again_and_keeps_the_old_suggestion_meanwhile(desk: Desk, ai: FakeAi) -> None:
+    _ask(desk)
+    asyncio.run(run_jobs_until_idle())
+
+    forced = _ask(desk, force=True).json()
+
+    assert forced["state"] == "queued" and forced["suggestion"] is not None
+    asyncio.run(run_jobs_until_idle())
+    assert _state(desk)["state"] == "done" and len(ai.requests) == 2
+
+
+def test_a_text_changed_while_asking_goes_stale(desk: Desk, ai: FakeAi) -> None:
+    _ask(desk)
+
+    async def rewrite(session: AsyncSession) -> None:
+        await session.execute(update(DocLine).where(DocLine.id == desk.lines["7.4.1"][1]).values(text="점검 결과를 전자 기록에 적는다."))
+        await session.commit()
+
+    run_in_session(rewrite)
+    asyncio.run(run_jobs_until_idle())
+
+    async def count(session: AsyncSession) -> int:
+        return await session.scalar(select(func.count()).select_from(ChangeSummarySuggestion))
+
+    assert run_in_session(count) == 0 and ai.requests == [] and _state(desk)["state"] == "none"
+
+
+def test_an_unreadable_reply_fails_and_can_be_asked_again(desk: Desk, ai: FakeAi) -> None:
+    ai.chat = lambda _data: "not json"
+    _ask(desk)
+    asyncio.run(run_jobs_until_idle())
+
+    failed = _state(desk)
+
+    assert (failed["state"], failed["error"], failed["suggestion"]) == ("failed", "invalid_reply", None)
+    assert _ask(desk).json()["state"] == "queued"
+
+
+def test_refusals(desk: Desk, client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    off = _ask(desk)
+    assert off.status_code == 503 and off.json()["detail"]["code"] == "ai_off" and _state(desk)["state"] == "off"
+    monkeypatch.setattr(settings, "ai_enabled", True)
+    assert client.post(f"{_url(desk)}/suggest", json={}, headers=OUTSIDER).status_code == 404
+    card_id = int(_url(desk).split("/")[-2])
+    desk.save({"op": "edit_row", "mapping_id": card_id, "unchanged_override": "unchanged"})
+    assert _state(desk)["state"] == "same"
+    same = _ask(desk)
+    assert same.status_code == 422 and same.json()["detail"]["code"] == "change_summary_same"
+
+
+def test_the_prompt_carries_the_bundles_own_texts(desk: Desk, ai: FakeAi) -> None:
+    card_id = int(_url(desk).split("/")[-2])
+    desk.save({"op": "edit_row", "mapping_id": card_id, "justification_extra": "Moved to the WI.",
+               "change_summary": {"source": "manual", "text": "Nozzle check is moved."}})
+    _ask(desk)
+    asyncio.run(run_jobs_until_idle())
+
+    (data,) = ai.requests
+    assert data["examples"] == ["Nozzle check is moved."]
+    assert data["justifications"]["en"] == [{"number": 1, "text": "Moved to the WI."}]
+    assert "1.1" in data["tobe_section"] and "노즐" in data["asis"]
+
+
+def test_jobs_take_turns_between_people(desk: Desk) -> None:
+    async def pile(session: AsyncSession) -> None:
+        for login_id, count in (("a", 12), ("b", 1), ("c", 1)):
+            for _ in range(count):
+                session.add(AiJob(bundle_id=desk.bundle_id, kind="change_summary", status="queued", paragraph_ids=[], requested_by=login_id))
+                await session.flush()
+        await session.commit()
+
+    run_in_session(pile)
+
+    async def claim() -> list[int | None]:
+        return [await claim_next_job() for _ in range(4)]
+
+    claimed = asyncio.run(claim())
+
+    async def owners(session: AsyncSession) -> list[str]:
+        found = {job.id: job.requested_by for job in await session.scalars(select(AiJob))}
+        return [found[job_id] for job_id in claimed]
+
+    assert run_in_session(owners) == ["a", "b", "c", "a"]
+
+
+def test_count_ahead_follows_the_turns() -> None:
+    queued = [QueuedJob(at, 1, "a", "ra") for at in range(1, 13)] + [QueuedJob(13, 1, "b", "rb"), QueuedJob(14, 1, "b", "rb2"), QueuedJob(15, 5, "c", "rc")]
+
+    assert count_ahead(queued, queued[12]) == 1  # b의 첫 작업 — a 하나만 앞
+    assert count_ahead(queued, queued[13]) == 3  # b의 둘째 — 제 앞 작업 하나 + a 둘
+    assert count_ahead(queued, queued[14]) == 14  # 낮은 순위는 사람 작업이 모두 앞
+
+
+def test_candidates_come_from_the_bundle_then_the_other_language_then_the_list() -> None:
+    both = build_candidates(["Moved to the WI.", "WI로 옮김."], [("Listed.", "en")], fallback_lang="ko")
+    one = build_candidates(["Moved to the WI."], [], fallback_lang="ko")
+    none = build_candidates([], [("Listed.", "en"), ("목록 글.", "ko")], fallback_lang="ko")
+
+    assert {lang: (found.texts, found.origin) for lang, found in both.items()} == {"en": (("Moved to the WI.",), "bundle"), "ko": (("WI로 옮김.",), "bundle")}
+    assert (one["ko"].texts, one["ko"].origin) == (("Moved to the WI.",), "bundle_other")
+    assert (none["en"].texts, none["ko"].texts, none["en"].origin) == (("Listed.",), ("목록 글.",), "list")
+
+
+def test_a_shared_first_line_needs_two_texts_with_more_than_one_line() -> None:
+    assert find_shared_first_line(["Restructured.\nA", "Restructured.\nB", "Other.\nC"]) == "Restructured."
+    assert find_shared_first_line(["Restructured.\nA", "Other.\nB"]) == ""
+    assert find_shared_first_line(["Same", "Same"]) == ""
+
+
+@pytest.mark.parametrize(("answer", "expected"), [
+    ({"pick": 2}, {"text": "B", "from": "bundle", "head": ""}),
+    ({"pick": 9}, None),
+    ({"write": "Typo fixed."}, {"text": "Shared.\nTypo fixed.", "from": "written", "head": "Shared."}),
+    ({"write": "Shared. Typo fixed."}, {"text": "Shared.\nTypo fixed.", "from": "written", "head": "Shared."}),
+    ({"write": "x" * 121}, None),
+    (None, None),
+])
+def test_the_justification_answer(answer: dict | None, expected: dict | None) -> None:
+    reply = json.dumps({**REPLY, "justification": {"en": answer}})
+
+    result = parse_summary_reply(reply, {"en": LangCandidates(texts=("A", "B"), head="Shared.")}, ["text"])
+
+    assert result is not None and result.justification == {"en": expected, "ko": None}
+
+
+def test_a_reply_without_any_summary_is_unreadable() -> None:
+    assert parse_summary_reply('{"kinds": []}', {}, []) is None
+
+
+@pytest.mark.parametrize("odd", [{"standard": None}, {"kinds": None}, {"justification": {"en": 3}}, {"itemized": {"en": ["a"], "ko": "나"}}])
+def test_one_odd_field_does_not_throw_the_whole_reply_away(odd: dict) -> None:
+    result = parse_summary_reply(json.dumps({"brief": {"en": "Reworded."}, **odd}), {}, [])
+
+    assert result is not None and result.texts["brief"] == {"en": "Reworded."}
+
+
+def test_numbers_missing_from_the_sources() -> None:
+    sources = ["Target 0.5-0.78 bar, 1,000 mL", "0.68 bar", "WI-QA-0201 1.5 Pump"]
+
+    assert find_unknown_numbers("1) 0.5에서 0.68로 바꿈. 2) 1000 mL를 유지함.", sources) == []  # 항목 번호 · 조사 · 천 단위
+    assert find_unknown_numbers("The step is split into 2 steps at 1.5.", sources) == ["2"]
+
+
+def test_items_break_into_lines_only_when_numbered_from_one() -> None:
+    assert break_items("1) A is added. 2) B (see 3) is removed.") == "1) A is added.\n2) B (see 3) is removed."
+    assert break_items("Steps 2) and 3) are removed.") == "Steps 2) and 3) are removed."

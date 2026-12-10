@@ -26,7 +26,6 @@ from app.sop.export_rows import (
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from app.sop.sheet_model import MAX_PREVIEW_ROWS
-from app.sop.unchanged_rules import make_compare_line
 from scripts.synthetic_worst import build_worst_documents
 from tests.sop_helpers import OWNER, create_bundle, get_bundle
 from tests.perf_budget import scale_budget
@@ -115,15 +114,12 @@ def _section_line(index: int) -> str:
 
 
 def test_many_runs_into_one_large_paragraph_stay_small_and_fast() -> None:
-    # 한 To-be 문단(제목 줄 + 1,500줄)에 As-is 문단 300개(줄 다섯)가 바뀜으로 간다 — 넷에 하나는 줄 하나만, 다섯째마다 줄 전부를 고쳐 닻이 없다
+    # 한 To-be 문단(1,500줄)에 As-is 문단 300개(줄 다섯)가 바뀜으로 간다 — Change summary는 사람이 넣은 글만이라 기계 비교 없이 행마다 제 글 하나다.
+    # 큰 문단이어도 행 글이 문단 크기를 따라 자라지 않고 빠르다(옛 계산 조각의 크기 상한을 그대로 지킨다)
     target = SnapParagraph(id=900, label="Chapter 9", label_kind="chapter", level=1, title="Cleaning and logging")
     tobe = SnapDocument(
         id=20, side="tobe", status="ready", kind="WI", doc_no="WI-QA-0900", version="1", title="Big", file_name="SYNTHETIC_big.docx",
         paragraphs=(target,),
-    )
-    section = (
-        make_compare_line(None, "en", "Cleaning and logging", paragraph_id=900),
-        *(make_compare_line(10_000 + index, "en", _section_line(index), paragraph_id=900) for index in range(SECTION_LINES)),
     )
     paragraphs = []
     for run in range(RUNS):
@@ -141,9 +137,8 @@ def test_many_runs_into_one_large_paragraph_stay_small_and_fast() -> None:
     )
     shot = BundleSnapshot(
         bundle_id=1, code="BND-0001", title="SYNTHETIC big section", output_lang="en", default_justification="", documents=(asis, tobe),
-        target_lines={900: section},
         mappings=tuple(
-            SnapMapping(run + 1, "paragraph", paragraph.id, "paragraph", 900, 0, unchanged_state="changed")
+            SnapMapping(run + 1, "paragraph", paragraph.id, "paragraph", 900, 0, unchanged_state="changed", change_summary=f"Reworded wipe to clean in step {run}.")
             for run, paragraph in enumerate(paragraphs)
         ),
     )
@@ -159,19 +154,17 @@ def test_many_runs_into_one_large_paragraph_stay_small_and_fast() -> None:
 
     assert len(rows) == RUNS and all(sizes)
     assert seconds < MAX_ROWS_SECONDS and max(sizes) < MAX_ROW_CHARS and preview_bytes < MAX_PREVIEW_BYTES
-    assert "Cleaning and logging" not in rows[0].cells[7].text  # 문단 제목 줄 · 다른 문단의 줄은 싣지 않는다
-    assert [piece.kind for piece in rows[0].cells[7].segments or ()] == ["same", "del", "add", "same"]
+    assert rows[0].cells[7].text == "Reworded wipe to clean in step 0." and rows[0].cells[7].segments is None  # 넣은 글만 — 문단 글은 싣지 않는다
 
 
 def test_many_line_targets_into_one_large_paragraph_stay_fast() -> None:
     # 검토 초점 5(줄 단위 매핑 설계) — As-is 문단 300개가 큰 To-be 문단 하나의 줄로(문단마다 줄 둘) 바뀜으로 간다. Step No.는 문단마다 한 번
-    # 세고 줄 표지만 붙이며, Change summary는 고른 줄만 견준다 — 시간 · 글 크기가 문단 대상 시험과 같은 상한 안이다
+    # 세고 줄 표지만 붙인다 — 시간 · 글 크기가 문단 대상 시험과 같은 상한 안이다
     target = SnapParagraph(id=900, label="Chapter 9", label_kind="chapter", level=1, title="Cleaning and logging")
     tobe = SnapDocument(
         id=20, side="tobe", status="ready", kind="WI", doc_no="WI-QA-0900", version="1", title="Big", file_name="SYNTHETIC_big.docx",
         paragraphs=(target,),
     )
-    section = tuple(make_compare_line(10_000 + index, "en", _section_line(index), paragraph_id=900) for index in range(SECTION_LINES))
     places = {10_000 + index: SnapTargetLine(paragraph_id=900, marker=f"{index + 1})", order=index) for index in range(SECTION_LINES)}
     paragraphs, mappings = [], []
     for run in range(RUNS):
@@ -185,7 +178,7 @@ def test_many_line_targets_into_one_large_paragraph_stay_fast() -> None:
         for offset in range(2):
             mappings.append(SnapMapping(
                 len(mappings) + 1, "paragraph", paragraph.id, "line", None, offset, unchanged_state="changed",
-                target_line_id=10_000 + run * RUN_LINES + offset,
+                target_line_id=10_000 + run * RUN_LINES + offset, change_summary=f"Line {offset + 1} reworded.",
             ))
     asis = SnapDocument(
         id=10, side="asis", status="ready", kind="SOP", doc_no="SOP-QA-0900", version="1", title="", file_name="SYNTHETIC_asis.docx",
@@ -193,7 +186,7 @@ def test_many_line_targets_into_one_large_paragraph_stay_fast() -> None:
     )
     shot = BundleSnapshot(
         bundle_id=1, code="BND-0001", title="SYNTHETIC big section", output_lang="en", default_justification="", documents=(asis, tobe),
-        target_lines={900: section}, mappings=tuple(mappings), tobe_line_places=places,
+        mappings=tuple(mappings), tobe_line_places=places,
     )
 
     started = time.perf_counter()
@@ -203,4 +196,5 @@ def test_many_line_targets_into_one_large_paragraph_stay_fast() -> None:
     print(f"line targets: rows={len(rows)} seconds={seconds:.3f} max_row_chars={max(sizes)}")  # noqa: T201 — 보고에 적을 숫자
 
     assert len(rows) == RUNS and seconds < MAX_ROWS_SECONDS and max(sizes) < MAX_ROW_CHARS
+    assert rows[0].cells[7].text == "Line 1 reworded.\nLine 2 reworded."  # 줄마다 다른 글은 한 행에 줄바꿈으로 이어진다
     assert rows[1].cells[6].text == "6), 7) (Chapter 9)"  # 둘째 문단은 줄 6 · 7로

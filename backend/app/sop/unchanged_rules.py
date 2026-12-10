@@ -345,6 +345,11 @@ def is_changed_without_justification(effective_state: str | None, justification:
     return effective_state == STATE_CHANGED and not justification.strip()
 
 
+def is_changed_without_summary(effective_state: str | None, summary: str) -> bool:
+    """바뀐 행인데 사람이 넣은 Change summary가 없는가 — 카드 · 진행 띠 칩 · 남은 일이 함께 쓴다(is_changed_without_justification과 같은 꼴)."""
+    return effective_state == STATE_CHANGED and not summary.strip()
+
+
 # --- 줄 맞추기 ---
 
 

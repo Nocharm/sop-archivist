@@ -1,7 +1,7 @@
 // 관리 화면 - 왼쪽 세로 메뉴(권한 아래 역할·부여·기록·조회를 펼쳐 둔다)와 오른쪽 본문. 권한 없는 탭은 렌더하지 않고, 탭이 하나도 없으면 홈으로 보낸다.
 "use client";
 
-import { Activity, Bot, Factory, FileStack, MessageSquareText, RefreshCw, Shapes, ShieldCheck, type LucideIcon } from "lucide-react";
+import { Activity, Bot, Factory, FileStack, ListChecks, RefreshCw, Shapes, ShieldCheck, type LucideIcon } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
@@ -13,13 +13,13 @@ import { AxisPanel } from "@/components/admin/axis-panel";
 import { BatchRunsPanel } from "@/components/admin/batch-runs-panel";
 import { HrSyncPanel } from "@/components/admin/hr-sync-panel";
 import { IconsPanel } from "@/components/admin/icons-panel";
-import { JustificationsPanel } from "@/components/admin/justifications-panel";
+import { PickListsPanel } from "@/components/admin/pick-lists-panel";
 import { TemplatesPanel } from "@/components/admin/templates-panel";
 import { hasPermission, type PermissionKey } from "@/lib/access";
 import { useI18n } from "@/lib/i18n";
 import { useMe } from "@/lib/session";
 
-type AdminTabKey = "access" | "directory" | "batch" | "ai" | "justifications" | "axis" | "templates" | "icons";
+type AdminTabKey = "access" | "directory" | "batch" | "ai" | "picklists" | "axis" | "templates" | "icons";
 type AccessSubKey = "roles" | "grants" | "audit";
 
 interface AdminTab {
@@ -34,18 +34,18 @@ const ADMIN_TABS: AdminTab[] = [
   { key: "directory", permission: "directory.sync", Icon: RefreshCw },
   { key: "batch", permission: "system.view", Icon: Activity },
   { key: "ai", permission: "ai.admin", Icon: Bot },
-  { key: "justifications", permission: "reference.manage", Icon: MessageSquareText },
+  { key: "picklists", permission: "reference.manage", Icon: ListChecks },
   { key: "axis", permission: "reference.manage", Icon: Factory },
   { key: "templates", permission: "reference.manage", Icon: FileStack },
   { key: "icons", permission: "reference.manage", Icon: Shapes },
 ];
 
-// 왼쪽 메뉴의 묶음 - 권한 · 운영 · 참조 자료. 참조 자료에는 사유 목록 · 공장/기기 · 템플릿 · 아이콘 사전이 있다
+// 왼쪽 메뉴의 묶음 - 권한 · 운영 · 참조 자료. 참조 자료에는 Pick lists · 공장/기기 · 템플릿 · 아이콘 사전이 있다
 type NavGroup = "people" | "ops" | "reference";
 const NAV_GROUPS: readonly { group: NavGroup; tabs: readonly AdminTabKey[] }[] = [
   { group: "people", tabs: ["access"] },
   { group: "ops", tabs: ["directory", "batch", "ai"] },
-  { group: "reference", tabs: ["justifications", "axis", "templates", "icons"] },
+  { group: "reference", tabs: ["picklists", "axis", "templates", "icons"] },
 ];
 
 const ACCESS_SUBS: AccessSubKey[] = ["roles", "grants", "audit"];
@@ -79,7 +79,9 @@ function AdminContent() {
 
   const allowedTabs = ADMIN_TABS.filter((tab) => hasPermission(me, tab.permission));
   // 숨겨진 탭을 가리키는 딥링크(?tab=)는 허용된 첫 탭으로 떨어진다
-  const activeTab = allowedTabs.find((tab) => tab.key === searchParams.get("tab")) ?? allowedTabs[0];
+  // 옛 주소(?tab=justifications)는 이름이 바뀐 Pick lists로
+  const tabParam = searchParams.get("tab") === "justifications" ? "picklists" : searchParams.get("tab");
+  const activeTab = allowedTabs.find((tab) => tab.key === tabParam) ?? allowedTabs[0];
 
   useEffect(() => {
     if (allowedTabs.length === 0) router.replace("/");
@@ -168,7 +170,7 @@ function AdminContent() {
           {activeTab.key === "directory" && <HrSyncPanel />}
           {activeTab.key === "batch" && <BatchRunsPanel />}
           {activeTab.key === "ai" && <AiPanel />}
-          {activeTab.key === "justifications" && <JustificationsPanel />}
+          {activeTab.key === "picklists" && <PickListsPanel />}
           {activeTab.key === "axis" && <AxisPanel />}
           {activeTab.key === "templates" && <TemplatesPanel />}
           {activeTab.key === "icons" && <IconsPanel />}

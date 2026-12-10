@@ -6,13 +6,13 @@ import type { ChangeSegment, PreviewBand, PreviewRow, UnresolvedItem, Unresolved
 import type { ChipTone } from "@/lib/assign-model";
 
 /** 항목이 묶음 줄에 붙이는 칩 - 미배정 · 번호 튐은 칩이 없다(할 일은 조용히, D7) */
-const ITEM_TONE: Readonly<Record<string, ChipTone>> = { partialParagraphs: "partial", changedNoJustification: "noJustification" };
+const ITEM_TONE: Readonly<Record<string, ChipTone>> = { partialParagraphs: "partial", changedNoSummary: "noSummary", changedNoJustification: "noJustification" };
 
 export interface RemainingRow {
   paragraph: UnresolvedParagraph;
   /** 칩 - Tree 줄과 같은 차례(D8) */
   tones: ChipTone[];
-  /** 사유만 비었으면 "Write justification →", 아니면 "Assign →" */
+  /** 글(Change summary · 사유)만 비었으면 "Write the texts →", 아니면 "Assign →" */
   action: "assign" | "justification";
 }
 
@@ -41,7 +41,7 @@ export function buildRemainingModel(items: readonly UnresolvedItem[]): Remaining
     }
   }
   const rows = [...byGroup.values()].sort((a, b) => a.paragraph.position - b.paragraph.position);
-  for (const row of rows) row.action = row.tones.length === 1 && row.tones[0] === "noJustification" ? "justification" : "assign";
+  for (const row of rows) row.action = row.tones.length > 0 && row.tones.every((tone) => tone === "noSummary" || tone === "noJustification") ? "justification" : "assign";
   return { rows, moreKeys, shown };
 }
 

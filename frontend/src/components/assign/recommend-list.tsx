@@ -13,6 +13,7 @@ import type { CSSProperties } from "react";
 
 import { EmptyState } from "@/components/ui/empty-state";
 import { Tooltip } from "@/components/ui/tooltip";
+import { WaitingDots } from "@/components/ui/waiting-dots";
 import type { RecommendCandidate } from "@/lib/api-assign";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
@@ -53,18 +54,6 @@ interface RecommendListProps {
   onDeletedHint: () => void;
 }
 
-/** 점 넷 - 추천을 찾는 동안(waiting) 움직이고, 목록이 오면 늦춤 뒤 사라진다. 움직임 줄이기에서는 그리지 않는다(styles/assign.css) */
-function Orbs({ waiting, label }: { waiting: boolean; label: string }) {
-  return (
-    <span className="asg-orbs" role="img" aria-label={label} data-waiting={waiting ? "" : undefined} data-testid={waiting ? "assign-recommend-waiting" : undefined}>
-      <i />
-      <i />
-      <i />
-      <i />
-    </span>
-  );
-}
-
 export function RecommendList(props: RecommendListProps) {
   const { candidates, failed, loading, askNeeded, onAsk, pointed, armed, revealMs, tobeIndex, disabled, deletedHint, aiPending, aiWaiting, onPoint, onSend, onDeletedHint } = props;
   const { t } = useI18n();
@@ -94,11 +83,11 @@ export function RecommendList(props: RecommendListProps) {
   else if (aiWaiting)
     body = (
       <div className="asg-await" data-testid="assign-recommend-ai-wait">
-        <Orbs waiting label={t("assign.recommend.aiRanking")} />
+        <WaitingDots waiting testId="assign-recommend-waiting" label={t("assign.recommend.aiRanking")} />
         <span aria-hidden>{t("assign.recommend.aiRanking")}</span>
       </div>
     );
-  else if (isWaiting) body = <Orbs waiting label={t("assign.recommend.finding")} />;
+  else if (isWaiting) body = <WaitingDots waiting testId="assign-recommend-waiting" label={t("assign.recommend.finding")} />;
   else if (cards.length === 0)
     body = deletedChip || (
       <EmptyState
@@ -112,7 +101,7 @@ export function RecommendList(props: RecommendListProps) {
   else
     body = (
       <>
-        <Orbs waiting={false} label={t("assign.recommend.finding")} />
+        <WaitingDots waiting={false} label={t("assign.recommend.finding")} />
         <div className="asg-sreveal">
           <ol className="asg-slist" aria-busy={loading} data-testid="assign-recommend" data-loading={loading ? "" : undefined} data-hv-pane="send">
             {cards.map((candidate, index) => {

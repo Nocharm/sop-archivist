@@ -1,21 +1,27 @@
-"""Change summary 계산(사용자 결정 2026-12-06) — 행의 As-is 줄과 보낸 To-be 섹션 줄을 바뀌지 않음(N10)의 판정 · 줄 맞추기로 문단끼리
+"""줄 비교 계산(사용자 결정 2026-12-06 · 2026-12-11) — 행의 As-is 줄과 보낸 To-be 줄을 바뀌지 않음(N10)의 판정 · 줄 맞추기로 문단끼리
 맺고(`unchanged_rules.judge_unchanged` · `align_with_judgement` — 견줄 글은 `normalize_identity`, 둘째 정규화 · 둘째 맞추기를 두지 않는다),
-바뀐 문단 안은 낱말 차이로 [같음 · 빠짐 · 더함] 조각을 낸다. 이 계산은 여기 `build_change_segments` 하나다(G15) — Excel 칸(서식 있는 글)과
-미리보기가 같은 조각을 쓰고 화면은 계산하지 않는다. 순수 함수이고 저장하지 않는다(G9). 원문 글은 로그에 남기지 않는다.
+바뀐 문단 안은 낱말 차이로 [같음 · 빠짐 · 더함] 조각을 낸다. 이 계산은 여기 `build_change_paragraphs` 하나다(G15) — Compare 판의 줄과,
+사람이 [Enter as Change summary]로 넣는 글(`build_change_segments`)이 같은 문단을 쓰고 화면은 계산하지 않는다. 순수 함수이고 저장하지
+않는다(G9 — 사람이 누를 때만 mappings가 넣는다). 원문 글은 로그에 남기지 않는다.
 
 실리는 To-be 줄은 그 행 As-is 줄과 맺은 줄(같은 글 · 경계 관대로 든 줄 · 내용어가 겹치는 차례 쌍)과 그 첫~끝 사이에 낀 짝 없는 줄뿐이다(검토
 지적 2026-12-06 — 같은 섹션으로 간 다른 묶음의 글이 행마다 실리지 않게, N10 "To-be에 더 있는 줄은 따지지 않는다").
 
-낱말은 글자 · 숫자 덩어리 하나(한국어는 어절 — 조사가 붙은 덩어리)와 문장부호 하나다. 한글 어절 하나가 다른 어절 하나로 바뀐 자리는 글자
-차이로 한 번 더 나눈다(`저울을` → `저울의`가 어절째 바뀐 것처럼 보이지 않게).
+낱말은 글자 · 숫자 덩어리 하나(한국어는 어절 — 조사가 붙은 덩어리)와 문장부호 하나이고, 소수 · 범위(`0.5-0.78`)는 통째로 한 낱말이다. 한글 어절
+하나가 다른 어절 하나로 바뀐 자리는 글자 차이로 한 번 더 나눈다(`저울을` → `저울의`가 어절째 바뀐 것처럼 보이지 않게).
 """
 
+import hashlib
+import json
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from difflib import SequenceMatcher
+from typing import Literal
 
 from app.sop.excel_export import CELL_TEXT_LIMIT
 from app.sop.icon_rules import insert_icon_marks
+from app.sop.identity_text import fold_blanks
 from app.sop.numbering import get_content_start
 from app.sop.segment import NEUTRAL, is_blank_char, trim_blank_range
 from app.sop.sheet_model import ChangeSegment, SegmentKind
@@ -45,7 +51,9 @@ MAX_SUMMARY_UNITS = CELL_TEXT_LIMIT - len(ELLIPSIS)
 MIN_WORD_RATIO = 0.3
 # 한글 어절 하나 ↔ 하나를 글자 차이로 나누는 하한(글자 ratio) — 어간이 같은 어절(`저울을` · `저울의` 0.67)만 나누고 남남인 어절은 통째로
 MIN_CHAR_RATIO = 0.5
-_TOKEN = re.compile(r"\w+|[^\w\s]")
+# 앞 갈래는 소수 · 천 단위 · 범위(0.5 · 1,000 · 0.5-0.78) — 숫자가 바뀌면 자릿수가 아니라 값째로 보인다
+_NUMBER = r"\d+(?:[.,]\d+)*"
+_TOKEN = re.compile(rf"{_NUMBER}(?:[-–~]{_NUMBER})+|\d+(?:[.,]\d+)+|\w+|[^\w\s]")
 _HANGUL = re.compile("[가-힣]")
 
 
@@ -226,6 +234,11 @@ def _cap(pieces: Sequence[ChangeSegment]) -> list[ChangeSegment]:
     return out
 
 
+def cap_cell_text(text: str) -> str:
+    """평문을 칸 글 상한에서 자른다 — 넘지 않으면 그대로."""
+    return "".join(piece.text for piece in _cap([_make(KIND_SAME, text)])) if text else text
+
+
 def _get_tobe_text(index: TobeIndex, at: int) -> str:
     """To-be 줄의 조각 글 — 같은 마디(TobeIndex)로 간 행이 많아도 줄마다 한 번만 짓는다."""
     found = index.shown.get(at)
@@ -254,21 +267,37 @@ def _take_contained_run(pairs: Sequence[Pair], start: int, judgement: Judgement)
     return end
 
 
-def build_change_segments(
+ChangeKind = Literal["same", "changed", "added", "removed"]
+
+
+@dataclass(frozen=True)
+class ChangeParagraph:
+    """맺은 문단 하나 — kind는 조각에서 읽은 갈래(빠짐만 removed · 더함만 added · 섞이면 changed)."""
+
+    kind: ChangeKind
+    segments: tuple[ChangeSegment, ...]
+
+
+def _read_paragraph_kind(segments: Sequence[ChangeSegment]) -> ChangeKind:
+    kinds = {piece.kind for piece in segments}
+    if kinds == {KIND_DEL}:
+        return "removed"
+    if kinds == {KIND_ADD}:
+        return "added"
+    return "changed" if kinds & {KIND_DEL, KIND_ADD} else "same"
+
+
+def build_change_paragraphs(
     asis_lines: Sequence[CompareLine], tobe: Sequence[CompareLine] | TobeIndex, *, output_lang: str | None = None,
-) -> list[ChangeSegment]:
-    """Change summary 조각 — 이 계산은 이 함수 하나다(G15). As-is 줄(그 행이 덮는 보이는 내용 줄, 문서 차례)과 대상 섹션 줄(마디와 그 아래
-    전부 — unchanged.CompareInputs.list_target_lines)을 judge_unchanged · align_with_judgement로 맺어, 쌍의 보일 차례대로 문단 조각을 줄바꿈으로
-    잇는다. 빠짐 · 더함이 하나도 없으면(같음) 빈 목록. 같음 조각은 바뀐 곳 앞뒤 CONTEXT_WORDS 낱말만 남기고(shorten_segments) 글은
-    MAX_SUMMARY_UNITS에서 자른다.
+) -> list[ChangeParagraph]:
+    """맺은 문단들(보일 차례, 같은 문단도) — 이 계산은 이 함수 하나다(G15). As-is 줄(그 행이 덮는 보이는 내용 줄, 문서 차례)과 대상 줄을
+    judge_unchanged · align_with_judgement로 맺는다. 줄이지 않은 조각을 낸다.
 
     - 맺기: 같은 글(닻)은 같음, 경계 관대로 맺은 줄(contained)은 낱말 차이보다 먼저 — 든 To-be 줄들과 견줘 문단만 나뉘었으면 같음, 차례 쌍은
       내용어가 MIN_CONTENT_RATIO 이상 겹칠 때만 맺어 낱말 차이, 짝 없는 As-is는 빠짐.
     - 더함: 짝 없는 To-be 줄은 이 행의 줄과 맺은 To-be 줄들의 첫~끝 사이에 낀 것만(_find_partner_span) — 그 밖은 같은 섹션으로 간 다른
       묶음 · 행의 글이라 싣지 않는다(N10 "To-be에 더 있는 줄은 따지지 않는다"). 맺은 줄이 하나도 없으면 As-is 줄 전부 빠짐.
     - output_lang: As-is 줄이 모두 neutral이면 이 언어의 To-be 줄과만 견준다(묶음 출력 언어 — 두 언어 제목이 함께 더함이 되지 않게).
-
-    "바뀌지 않음"의 실효 상태(사람이 뒤집은 값)는 부르는 쪽이 본다 — 같음인 행은 이 함수를 부르지 않고 빈칸이다(U4).
     """
     index = tobe if isinstance(tobe, TobeIndex) else TobeIndex(tobe)
     judgement = judge_unchanged(asis_lines, index)
@@ -277,14 +306,12 @@ def build_change_segments(
     )
     span = _find_partner_span(pairs, judgement)
     used: set[int] = set()
-    pieces: list[ChangeSegment] = []
+    found: list[ChangeParagraph] = []
 
-    def add_paragraph(paragraph: Sequence[ChangeSegment]) -> None:
-        if not paragraph:
-            return
-        if pieces:
-            pieces.append(_make(KIND_SAME, PARAGRAPH_BREAK))
-        pieces.extend(paragraph)
+    def add_paragraph(segments: Sequence[ChangeSegment]) -> None:
+        merged = _merge(segments)
+        if merged:
+            found.append(ChangeParagraph(kind=_read_paragraph_kind(merged), segments=tuple(merged)))
 
     def add_extra(at: int | None) -> None:
         """짝 없는 To-be 줄 — 맺은 줄들 사이에 끼었고 아직 쓰지 않았으면 더함."""
@@ -321,7 +348,68 @@ def build_change_segments(
             new = _get_tobe_text(index, pair.tobe_index)
             add_paragraph([_make(KIND_SAME, new or old)] if pair.basis == BASIS_SAME and (new or old) else diff_words(old, new))
         at += 1
-    merged = _merge(pieces)
-    if all(piece.kind == KIND_SAME for piece in merged):
-        return []
-    return _cap(shorten_segments(merged))
+    return found
+
+
+def join_change_paragraphs(paragraphs: Sequence[ChangeParagraph]) -> list[ChangeSegment]:
+    """Change summary로 넣을 조각 — 바뀐 문단만, 문단마다 바뀐 곳 둘레로 줄여(shorten_segments) 줄바꿈으로 잇는다. 같은 문단은 싣지 않고 맥락을
+    앞뒤 문단에서 끌어오지 않는다(사용자 결정 2026-12-11). 바뀐 문단이 없으면 빈 목록. 글은 MAX_SUMMARY_UNITS에서 자른다."""
+    pieces: list[ChangeSegment] = []
+    for paragraph in paragraphs:
+        if paragraph.kind == KIND_SAME:
+            continue
+        if pieces:
+            pieces.append(_make(KIND_SAME, PARAGRAPH_BREAK))
+        pieces += shorten_segments(paragraph.segments)
+    return _cap(_merge(pieces))
+
+
+def build_change_segments(
+    asis_lines: Sequence[CompareLine], tobe: Sequence[CompareLine] | TobeIndex, *, output_lang: str | None = None,
+) -> list[ChangeSegment]:
+    """두 쪽 줄에서 바로 — build_change_paragraphs를 join_change_paragraphs로 이은 조각."""
+    return join_change_paragraphs(build_change_paragraphs(asis_lines, tobe, output_lang=output_lang))
+
+
+def hash_compare_lines(asis_lines: Sequence[CompareLine], tobe_lines: Sequence[CompareLine]) -> str:
+    """두 쪽 글의 해시 — 넣은 글이 그 뒤 원문이 바뀐 것인지(⚠) 견준다. 번호와 아이콘 이름은 빼고 글만 본다 — 앞 문단이 늘어 번호만 밀리거나
+    아이콘에 이름을 붙였다고 ⚠가 뜨지 않게. 줄 경계와 빈칸도 보지 않는다 — 줄을 나누거나 붙인 것은 글이 바뀐 것이 아니다."""
+    sides = [
+        fold_blanks(" ".join(line.text[get_content_start(line.text, line.number_len):] for line in lines)).replace(" ", "")
+        for lines in (asis_lines, tobe_lines)
+    ]
+    return hashlib.sha256(json.dumps(sides, ensure_ascii=False).encode()).hexdigest()
+
+
+# --- 넣은 글의 조각 (mappings.change_summary_segments) ---
+
+
+def dump_segments(segments: Iterable[ChangeSegment]) -> list[list[str]]:
+    """DB에 담는 꼴 — [[갈래, 글], …]."""
+    return [[piece.kind, piece.text] for piece in segments]
+
+
+def read_segments(stored: Sequence[Sequence[str]] | None) -> tuple[ChangeSegment, ...]:
+    """dump_segments의 거꾸로 — 없으면 빈 목록(평문)."""
+    return tuple(ChangeSegment(kind=kind, text=text) for kind, text in stored or ())  # type: ignore[arg-type] -- 서버가 쓴 갈래 글
+
+
+def join_summaries(items: Iterable[tuple[str, Sequence[ChangeSegment]]]) -> tuple[str, list[ChangeSegment]]:
+    """한 행을 덮는 매핑 행들의 넣은 글을 하나로 — 같은 글은 한 번만 줄바꿈으로 잇는다. 조각이 남은 글이 하나라도 있으면 조각 목록도(평문은 같음
+    조각으로) 낸다, 없으면 빈 목록. 이은 글도 칸 글 상한에서 자른다(_cap) — 행마다는 상한 안이어도 여럿을 이으면 넘어 Excel을 못 쓰게 된다.
+    Excel 칸과 화면 카드가 함께 쓴다."""
+    distinct: dict[str, Sequence[ChangeSegment]] = {}
+    for text, segments in items:
+        kept = text.strip()
+        if kept and (kept not in distinct or not distinct[kept]):
+            distinct[kept] = segments
+    text = PARAGRAPH_BREAK.join(distinct)
+    if not any(distinct.values()):
+        return cap_cell_text(text), []
+    pieces: list[ChangeSegment] = []
+    for at, (part, segments) in enumerate(distinct.items()):
+        if at:
+            pieces.append(_make(KIND_SAME, PARAGRAPH_BREAK))
+        pieces += segments or [_make(KIND_SAME, part)]
+    capped = _cap(_merge(pieces))
+    return "".join(piece.text for piece in capped), capped

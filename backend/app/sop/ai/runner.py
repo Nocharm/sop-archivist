@@ -2,7 +2,7 @@
 
 AI 호출 동안 DB 연결을 잡지 않고, 늦게 온 결과는 묶음을 잠근 뒤 입력을 다시 보고서야 쓴다. 로그에는 작업 ID와 예외 클래스 이름만
 남긴다(G10). 옛 v1 실행기(`git show v1-final:backend/app/sop/ai/runner.py`)를 옮겼다 — 단일 워커 전제(루트 CLAUDE.md)이고,
-lifespan은 AI와 섹션 순위(AI_SECTION_RANK_ENABLED)가 함께 켜져 있을 때만 run_ai_worker를 띄운다(끊긴 작업 회수는 늘 한다).
+lifespan은 AI가 켜져 있으면(AI_ENABLED) run_ai_worker를 띄운다(끊긴 작업 회수는 늘 한다).
 """
 
 import asyncio
@@ -10,7 +10,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any, Protocol, TypeVar
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clock import now
@@ -51,11 +51,19 @@ def is_section_rank_on() -> bool:
 
 
 async def claim_next_job() -> int | None:
-    """queued 중 (priority, id) 첫 작업을 running으로 꺼낸다 — 단일 워커라 꺼내는 쪽끼리는 겨루지 않고, 조건은 그사이 온 취소만 막는다."""
+    """대기 작업 하나를 running으로 꺼낸다 — 가장 높은 순위에서, 지금 도는 작업이 가장 적은 사람의 가장 오래된 작업(한 사람이 여럿 눌러도 다른 사람이
+    기다리지 않게). 단일 워커라 꺼내는 쪽끼리는 겨루지 않고, 조건은 그사이 온 취소만 막는다."""
     async with SessionLocal() as session:
-        job_id = await session.scalar(
-            select(AiJob.id).where(AiJob.status == "queued").order_by(AiJob.priority, AiJob.id).limit(1)
-        )
+        top = select(func.min(AiJob.priority)).where(AiJob.status == "queued").scalar_subquery()
+        oldest = (await session.execute(
+            select(AiJob.requested_by, func.min(AiJob.id).label("id"))
+            .where(AiJob.status == "queued", AiJob.priority == top)
+            .group_by(AiJob.requested_by)
+        )).all()
+        running = dict((await session.execute(
+            select(AiJob.requested_by, func.count()).where(AiJob.status == "running").group_by(AiJob.requested_by)
+        )).all())
+        job_id = min(((running.get(row.requested_by, 0), row.id) for row in oldest), default=(0, None))[1]
         if job_id is None:
             return None
         result = await session.execute(

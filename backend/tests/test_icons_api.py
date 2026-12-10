@@ -392,7 +392,7 @@ def test_compare_shows_the_named_icons_it_judged_with(client: TestClient) -> Non
     # 같은 문서를 As-is · To-be로 — 아이콘 자리가 같아 Same이고, 비교 보기는 판정이 견준 이름의 토큰을 함께 싣는다(N6-R8)
     bundle = create_bundle(client)
     _upload(client, bundle["id"], build_interleaved_sop())
-    tobe_doc = _upload(client, bundle["id"], build_interleaved_sop(), "SYNTHETIC_SOP-QA-0111 Centrifuge cleaning v2.docx", "tobe")
+    _upload(client, bundle["id"], build_interleaved_sop(), "SYNTHETIC_SOP-QA-0111 Centrifuge cleaning v2.docx", "tobe")
     md5 = _board(client, bundle["id"])["kinds"][0]["md5"]
     _name(client, bundle["id"], md5, name_ko="안전")
     paragraph = _find_paragraph(client, bundle["id"], "asis", "7.1")
@@ -406,11 +406,10 @@ def test_compare_shows_the_named_icons_it_judged_with(client: TestClient) -> Non
 
     compare = client.get(f"/api/bundles/{bundle['id']}/mappings/{mapping_id}/compare", headers=OWNER).json()
 
-    assert compare["state"] == "same"
-    asis_doc = client.get(f"/api/bundles/{bundle['id']}/paragraphs", params={"side": "asis"}, headers=OWNER).json()["documents"][0]["id"]
-    assert [(line["document_id"], token["name"]) for line in compare["asis"] for token in line["icon_tokens"]] == [(asis_doc, "안전")]
-    assert {token["name"] for line in compare["tobe"] for token in line["icon_tokens"]} == {"안전"}
-    assert {line["document_id"] for line in compare["tobe"]} == {tobe_doc["id"]}
+    # 비교 보기는 줄 글 한 줄씩이라 아이콘은 판정이 견준 `[이름]` 글로 실린다(N6-R8) — 아이콘 토큰 목록은 없다
+    assert compare["state"] == "same" and compare["counts"] == {"changed": 0, "added": 0, "removed": 0, "same": 3}
+    texts = ["".join(piece["text"] for piece in line["segments"]) for line in compare["lines"]]
+    assert [text for text in texts if "[" in text] == ["세척 전 안전 표시[안전]를 확인한다."]
 
 
 def test_heading_rows_of_the_excel_get_no_icon_name(client: TestClient) -> None:

@@ -37,7 +37,7 @@ import { RightColumn } from "@/components/assign/right-column";
 import type { SourceAction } from "@/components/assign/source-menu";
 import { TobePreviewPane } from "@/components/assign/tobe-preview-pane";
 import { TreeSearchBar } from "@/components/assign/tree-search-bar";
-import { UnchangedBox } from "@/components/assign/unchanged-box";
+import { isCardKey, useCardPanels } from "@/components/assign/use-card-panels";
 import { IconBoard } from "@/components/icons/icon-board";
 import { Modal } from "@/components/modal";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
@@ -46,7 +46,7 @@ import { LoadError } from "@/components/ui/load-error";
 import { showToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
 import { isAdvanceLive, readAdvanceDwell, readDwellKey } from "@/lib/advance-motion";
-import { listBundleJustifications, listJustificationPhrases, type MappingOrigin, type RecommendCandidate, type SourceRef, type TargetInput } from "@/lib/api-assign";
+import { listBundleJustifications, type MappingOrigin, type RecommendCandidate, type RowCard, type SourceRef, type TargetInput } from "@/lib/api-assign";
 import { humanizeApiError } from "@/lib/api-errors";
 import { getObjectPreview, postObjectGate, type ObjectGate, type ObjectPreview, type ObjectSendResult, type ParagraphEditInput, type ParagraphEditOp, type ParagraphEditResult, type Side } from "@/lib/api-paragraphs";
 import { findAssignKey, hasKeyboardFocus, isHeldWhileAiRanks, isTypingTarget, isWriteKey } from "@/lib/assign-keys";
@@ -54,12 +54,9 @@ import { readAssignLayout, setRightFolded } from "@/lib/assign-layout";
 import { readBatchResult, type BatchResult } from "@/lib/batch-model";
 import {
   buildClearCommand,
-  buildEditExtraCommand,
   canClearSource,
   buildExactSendCommand,
   buildJustificationReplaceCommand,
-  buildOverrideCommand,
-  buildRemoveTargetCommand,
   buildSendCommand,
   buildObjectSendCommand,
   isSamePickedLines,
@@ -69,7 +66,7 @@ import {
   clickLine,
   isParagraphReclick,
   readLineClick,
-  countChangedRows,
+  countChangedCards,
   countDocumentProgress,
   countSourcesByTarget,
   countProgress,
@@ -112,7 +109,7 @@ import { useHiddenView } from "@/lib/use-hidden-view";
 import { useI18n } from "@/lib/i18n";
 import { countReplacedRows } from "@/lib/justification-model";
 import { navigate } from "@/lib/nav-buffer";
-import { addHiddenLinesOpen, buildEditInput, buildKeySubject, canNameInPlace, isObjectParagraph, buildParagraphIndex, hasLinesBelow, listLinesById, pickKeyEdit, planObjectGate, shouldAskObjectGate, listParagraphInfos, listParagraphsToRevealAfterHide, listPickableLines, planCursorAfterEdit, readConfirmCount, readHiddenRemoved, type MenuSubject, type ParagraphIndex } from "@/lib/paragraph-model";
+import { addHiddenLinesOpen, buildEditInput, buildKeySubject, canNameInPlace, formatParagraphLabelWithDoc, isObjectParagraph, buildParagraphIndex, hasLinesBelow, listLinesById, pickKeyEdit, planObjectGate, shouldAskObjectGate, listParagraphInfos, listParagraphsToRevealAfterHide, listPickableLines, planCursorAfterEdit, readConfirmCount, readHiddenRemoved, type MenuSubject, type ParagraphIndex } from "@/lib/paragraph-model";
 import { applyAsisJump, applyTobeJump, formatJumpBasis, pickActiveJump, type JumpRequest, type PreviewJump } from "@/lib/preview-jump-model";
 import { readTobePreviewTarget } from "@/lib/preview-model";
 import { readTobePaint } from "@/lib/tobe-original-model";
@@ -126,6 +123,7 @@ import { useKeyHandler } from "@/lib/use-key-handler";
 import { useLatestCallback } from "@/lib/use-latest-callback";
 import { useHoverLinks } from "@/lib/use-hover-links";
 import { useTobeLinks } from "@/lib/use-link-lines";
+import { listPickedCards } from "@/lib/row-card-model";
 import { listHidingElements, useTreeFoldMotion } from "@/lib/use-tree-fold-motion";
 import { isSearchEmpty, stepSearchScope } from "@/lib/tree-search";
 import { useTreeSearch } from "@/lib/use-tree-search";
@@ -154,9 +152,10 @@ import { NO_LINES_OPEN, closeLinesByPerson, isClosedByPerson, isLinesOpen, listO
 const NO_CANDIDATES: readonly RecommendCandidate[] = [];
 const NO_IDS: ReadonlySet<number> = new Set();
 const NO_LINE_IDS: readonly number[] = [];
+const NO_CARDS: readonly RowCard[] = [];
 const NO_FOLDS: TreeFolds = { paragraphs: NO_IDS, documents: NO_IDS };
 // 화면의 To-be 문단이 낡아 거절된 보내기(문단 조작으로 사라진 문단) - 최신 문단을 다시 읽는다
-const STALE_TARGET_CODES: ReadonlySet<string> = new Set(["target_paragraph_not_in_bundle"]);
+const STALE_TARGET_CODES: ReadonlySet<string> = new Set(["target_paragraph_not_in_bundle", "row_not_editable", "change_summary_same"]); // 뒤의 둘은 카드가 그새 문서째 매핑이 되거나 바뀌지 않음으로 바뀐 것
 // 접힌 곳 안이어도 남는 As-is 줄 - 커서 문단(planParagraphRows keep). 접는 움직임이 이 줄은 닫지 않는다
 const PLAIN_CLICK: ClickMods = { shift: false, ctrl: false };
 const SHIFT_CLICK: ClickMods = { shift: true, ctrl: false }; // 표 머리로 고를 때 - 첫 줄을 닻으로 끝 줄까지
@@ -320,7 +319,6 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   // Get suggestions를 누른 문단(보낸 문단은 눌러야 추천을 받는다 - suggest-model.readSuggestAsked)
   const [suggestAsked, setSuggestAsked] = useState<number | null>(null);
   const [extraDraft, setExtraDraft] = useState("");
-  const [phrasesVersion, setPhrasesVersion] = useState(0);
   // 이 묶음의 사유 고유값(다시 쓰기 제안 · Batch 사유 갈래)을 다시 받는 차례 - revision이 그대로인 거절된 바꾸기(404) 뒤에 올린다. 쓰기 · 되돌리기 · 충돌 재읽기는 revision이 열쇠에 든다
   const [justVersion, setJustVersion] = useState(0);
   const justKey = `${view.revision}:${justVersion}`;
@@ -366,7 +364,6 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const [board, setBoard] = useState<HTMLDivElement | null>(null);
   // 펼치기 · 접기의 아코디언 움직임(P3) - 접힘 · 줄 펼침을 바꾸는 곳은 모두 이것을 지난다
   const foldMotion = useTreeFoldMotion(board);
-  const phrases = useLoaded((signal) => listJustificationPhrases(signal), String(phrasesVersion));
   const ownJustifications = useLoaded((signal) => listBundleJustifications(bundleId, signal), `${bundleId}:${justKey}`);
 
   const queue = useAssignQueue(bundleId, {
@@ -377,8 +374,6 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       applyWrite(write);
       if (command.type === "exact_send") setBatchResult(readBatchResult(write));
       if (command.type === "justification_replace") setJustResult({ rows: countReplacedRows(write), revision: write.revision });
-      // 사유를 실어 보냈으면 목록이 바뀌었다 - 다른 문단의 사유 칸에 바로 보이게 다시 읽는다(바꾸기도 새 글을 목록에 적는다)
-      if (command.type === "justification_replace" || (command.type === "save" && command.ops.some((op) => op.op !== "clear" && op.justification_extra))) setPhrasesVersion((version) => version + 1);
     },
     async onConflict() {
       await reload();
@@ -394,6 +389,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       // 되돌리기 거절 · 지워진 대상 · 문단 조작의 revision 어긋남처럼 화면이 낡았을 수 있는 거절(409 · 404, 낡은 To-be 문단으로 보낸 422)은 다시 읽어 맞춘다. 줄이 이 읽기를 기다린다 -
       // 기다리지 않으면 뒤 명령의 응답을 넣은 다음에 이 읽기(그 저장 앞의 값)가 도착해 방금 보낸 칩을 미배정으로 덮는다
       if (error instanceof ApiError && (error.status === 409 || error.status === 404 || (error.status === 422 && STALE_TARGET_CODES.has(error.rule?.code ?? "")))) await reload();
+      restoreRefusedTexts(command);
     },
   });
 
@@ -405,7 +401,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   if (rawPickedTargetId !== null && !tobeIndex.has(rawPickedTargetId)) setPickedTargetId(null);
   const tobeDocumentIds = useMemo(() => (tobeFilter.length === 0 ? null : new Set(tobeFilter.map(Number))), [tobeFilter]);
   // 찾기 줄 하나(D14)와 거름 보기(D15) - 띠의 상태 거름 · 찾는 글이 두 Tree의 줄 계획에 걸린다(lib/use-tree-search.ts). 찾기는 받은 줄 안에서(두 쪽 같다)
-  const search = useTreeSearch({ asis: asisInfos, states: view.paragraphs, rows: view.rows, filter, tobe: tobeInfos, tobeDocumentIds, showHidden });
+  const search = useTreeSearch({ asis: asisInfos, states: view.paragraphs, filter, tobe: tobeInfos, tobeDocumentIds, showHidden });
   const { asisMatches, asisHits, openedAsisGaps, openedTobeGaps } = search;
   // 찾기로 숨긴 고름은 없는 것(사용자 요청 2026-12-06, assign-model.readFoundPick - 선 띠의 찾기 거름과 같은 집합 tobeHitIds). 고름 칠 · Send 탭의 Selected section ·
   // Enter · Also · 단추 켜짐 · 선이 모두 이 값을 읽는다. 고름 값은 남아 찾기를 지우면 돌아온다
@@ -420,13 +416,13 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   );
   const order = asisPlan.order;
   const filteredOrder = search.asisMatchOrder;
-  const noJustificationParagraphs = useMemo(() => listNoJustificationParagraphs(view.paragraphs.values(), view.rows), [view.paragraphs, view.rows]);
+  const noJustificationParagraphs = useMemo(() => listNoJustificationParagraphs(view.paragraphs.values()), [view.paragraphs]);
   const unsettled = queue.unsettled;
   const queueState = queue.state;
   const pending = useMemo(() => listPendingPicks([queueState.running, queueState.halted?.command ?? null, ...queueState.waiting].flatMap((command) => (command ? [command.payload] : []))), [queueState]);
   const progress = useMemo(() => countProgress(view.paragraphs.values()), [view.paragraphs]);
-  const changes = useMemo(() => countChangedRows(view.rows.values()), [view.rows]);
-  const filterCounts = useMemo(() => countStateFilters(asisInfos, view.paragraphs, view.rows), [asisInfos, view.paragraphs, view.rows]);
+  const changes = useMemo(() => countChangedCards(view.paragraphs.values()), [view.paragraphs]);
+  const filterCounts = useMemo(() => countStateFilters(asisInfos, view.paragraphs), [asisInfos, view.paragraphs]);
   const documentProgress = useMemo(() => countDocumentProgress(view.paragraphs.values()), [view.paragraphs]);
   const targetCounts = useMemo(() => countSourcesByTarget(view.paragraphs.values()), [view.paragraphs]);
   const isTobeSearching = search.tobeQuery !== null;
@@ -796,6 +792,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
 
   // 게이트를 서버에 묻는 중(보통 수십 ms) - 그동안의 보내기 · 쓰기는 받지 않는다. 물은 뒤 줄에 서는 보내기가 그 사이 누른 쓰기보다 뒤에 서지 않게(검토 G3)
   const gateAsking = useRef(false);
+
+  /** 거절된 카드 글 저장이면 쓴 글 그대로 창을 다시 연다 - 다시 읽은 뒤의 화면에서 */
+  const restoreRefusedTexts = useLatestCallback((command: AssignCommand) => cardPanels.restoreRefused(command));
 
   /** 보낸다 - 화면은 응답을 기다리지 않는다(칩은 줄 선 명령에서, 커서는 여기서 바로). 게이트를 물으면 false를 돌려주고, 묻고 나서 게이트가 아니라
    * 줄로 보냈으면 onSent를 부른다(보낸 뒤 할 일 - 넘어가기 · 가리킴 풀기를 지금 보내기와 같게). 이름 창이 열리면 창의 Send를 기다린다(넘어가지 않는다) */
@@ -1217,6 +1216,47 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     if (reveal) preview.reveal(request.side);
   });
 
+  const singleSource = sources.length === 1 ? sources[0] : null;
+  // 문단 하나 안에서 골랐으면(줄 하나 · 여럿 · 문단) 그 줄이 든 카드를 모두 보인다 - 어느 줄이 한 카드인지는 서버가 정한다
+  const headState = headInfo === undefined ? undefined : view.paragraphs.get(headInfo.paragraph.id);
+  const pickedCards = pick.paragraphs.length === 1 ? listPickedCards(headState, sentLineIds) : NO_CARDS;
+  const subject: PanelSubject | null =
+    headInfo === undefined
+      ? null
+      : {
+          info: headInfo,
+          state: headState,
+          nParagraphs: pick.paragraphs.length,
+          nLines: sentLineIds.length,
+          lineIds: sentLineIds,
+          cards: pickedCards,
+          // 대상 자신의 행이 없을 때 보일 물려받은 대상 - 서버가 푼 값에서 자기 수준이 아닌 것만
+          inherited: singleSource === null ? [] : (singleSource.kind === "line" ? readLineTargets(headState, singleSource.id) : (headState?.targets ?? [])).filter((target) => target.via !== singleSource.kind),
+          lineTargets: singleSource?.kind === "line" ? readLineTargets(headState, singleSource.id) : null,
+        };
+  const cardPanels = useCardPanels({
+    bundleId,
+    revision: view.revision,
+    outputLang: bundle?.output_lang ?? "en",
+    cards: pickedCards,
+    states: view.paragraphs,
+    justifications: ownJustifications.data?.items ?? [],
+    canWrite,
+    nextText: extraDraft,
+    onNextText: setExtraDraft,
+    describePath: describeCardPath,
+    onCommand: enqueue,
+    onOpen: () => advanceMotion.cancel(),
+  });
+
+  /** 창 제목 옆 한 줄 - As-is 문단 → To-be 문단. 다음에 실을 사유는 갈 곳이 아직 없다 */
+  function describeCardPath(card: RowCard | null): string {
+    const from = headInfo === undefined ? "" : `${headInfo.paragraph.label} ${headInfo.paragraph.title}`.trim();
+    if (card === null) return from;
+    const to = card.target_kind === "deleted" ? t("assign.deleted") : card.target_paragraph_id === null ? "" : formatParagraphLabelWithDoc(card.target_paragraph_id, tobeIndex);
+    return to === "" ? from : `${from} → ${to}`;
+  }
+
   useKeyHandler((event) => {
     if (event.defaultPrevented || isTypingTarget(event.target)) return;
     // 창이나 메뉴가 떠 있으면 글쇠는 그 층의 것이다
@@ -1244,6 +1284,16 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       control?.blur();
     }
     event.preventDefault();
+    if (isCardKey(hit.id)) {
+      if (event.repeat) return;
+      // 카드는 Send 탭에 있다 - 다른 탭이거나 칸이 접혔으면 먼저 연다(플라이아웃이 붙을 단추가 그려지게)
+      preview.openTab("send");
+      unfoldRight();
+      cardPanels.runKey(hit.id);
+      return;
+    }
+    // 플라이아웃이 열린 동안 보내는 글쇠는 쉰다 - 글을 고르다 다른 곳으로 보내지 않게(되돌리기는 듣는다)
+    if (cardPanels.isPanelOpen && isWriteKey(hit.id) && hit.id !== "undo") return;
     // 쓰는 글쇠는 누르고 있어도 한 번만
     if (event.repeat && isWriteKey(hit.id)) return;
     // 보낸 뒤 머무는 동안 - 보내는 글쇠는 바로 넘어가기만 하고 버린다(두 번 보내기 방지), 커서를 옮기는 글쇠 · 되돌리기는 넘어가기를 버리고 그대로 듣는다
@@ -1388,22 +1438,6 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     }
   });
 
-  let subject: PanelSubject | null = null;
-  if (headInfo !== undefined) {
-    const source = sources.length === 1 ? sources[0] : null;
-    const state = view.paragraphs.get(headInfo.paragraph.id);
-    subject = {
-      info: headInfo,
-      state,
-      nParagraphs: pick.paragraphs.length,
-      nLines: sentLineIds.length,
-      rows: source === null ? [] : (view.rowsBySource.get(getSourceKey(source)) ?? []),
-      // 대상 자신의 행이 없을 때 보일 물려받은 대상 - 서버가 푼 값에서 자기 수준이 아닌 것만
-      inherited: source === null ? [] : (source.kind === "line" ? readLineTargets(state, source.id) : (state?.targets ?? [])).filter((target) => target.via !== source.kind),
-      lineTargets: source?.kind === "line" ? readLineTargets(state, source.id) : null,
-    };
-  }
-  const singleSource = sources.length === 1 ? sources[0] : null;
   // Preview(D21) - 한 번 보인 뒤로 붙여 두고, 서는 자리(오른쪽 칸 탭 · 떠 있는 창 · 옆 칸) 한 곳에만 그린다. 보기 고르기 · 도구도 그 자리 하나에만 선다.
   // 좁은 단계(1280px 아래)의 오른쪽 칸 탭 줄에는 보기 고르기를 세우지 않는다 - 탭 줄이 칸(약 330px)을 넘어 접기 단추가 밀려난다. 판 머리 ⤢ · O가 같은 일을 한다
   const previewModes = <PreviewModeSwitch mode={preview.mode} onMode={preview.setMode} />;
@@ -1660,27 +1694,13 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
                 aiPending={recommendations.aiState === "pending"}
                 aiWaiting={isAiWaiting}
                 onDeletedHint={() => send(sources, [{ kind: "deleted" }], "set", "ai")}
-                ownJustifications={ownJustifications.data?.items ?? []}
                 extraDraft={extraDraft}
-                phrases={phrases.data?.phrases ?? []}
+                rows={view.rows}
+                cardActions={cardPanels.actions}
                 canWrite={canWrite}
                 onTobeFilter={setTobeFilter}
-                onExtraDraft={setExtraDraft}
                 onPointCandidate={pressCandidate}
                 onSendCandidate={(candidate) => assign("set", true, candidate)}
-                onRemoveTarget={(mappingId) => {
-                  if (singleSource !== null) enqueue(buildRemoveTargetCommand(singleSource, view.rowsBySource.get(getSourceKey(singleSource)) ?? [], mappingId));
-                }}
-                onEditExtra={(mappingId, text) => enqueue(buildEditExtraCommand(mappingId, text))}
-                renderTargetExtra={(row) => (
-                  <UnchangedBox
-                    bundleId={bundleId}
-                    row={row}
-                    revision={view.revision}
-                    canWrite={canWrite}
-                    onOverride={(mappingId, override) => enqueue(buildOverrideCommand(mappingId, override))}
-                  />
-                )}
               />
             }
           />
@@ -1707,6 +1727,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
         onShowTarget={handleShowTarget}
         linked={hover.links.sheet}
       />
+      {cardPanels.nodes}
       {gate !== null && (
         <ObjectGateDialog
           asis={gate.asis}

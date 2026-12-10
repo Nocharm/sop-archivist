@@ -197,4 +197,12 @@
   .adm-ai-status [data-status="check"] { color: var(--warn-ink); }
   .adm-chip[data-kind="role"] { background: var(--accent-tint); color: var(--accent); }
   .adm-chip[data-bad] { background: var(--danger-tint); color: var(--danger-ink); }
+
+  /* Pick lists - 갈래 둘과 오른쪽 끝의 넣기 단추(pick-lists-panel.tsx) */
+  .adm-picktabs { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); }
+  .adm-picktabs [role="tablist"] { display: flex; gap: 4px; align-self: end; }
+  .adm-picktabs [role="tab"] { margin-bottom: -1px; padding: 8px 14px; border-bottom: 2px solid transparent; font-size: var(--fs-body); color: var(--ink-2); cursor: pointer; }
+  .adm-picktabs [role="tab"]:hover { color: var(--ink); }
+  .adm-picktabs [role="tab"][aria-selected="true"] { border-bottom-color: var(--accent); font-weight: 600; color: var(--ink); }
+  .adm-picktabs > .btn { margin-bottom: 8px; }
 }

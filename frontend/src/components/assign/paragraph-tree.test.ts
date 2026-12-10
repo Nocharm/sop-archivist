@@ -40,7 +40,7 @@ const ASIS_INDEX = buildParagraphIndex([ASIS]);
 const NO_FOLDS = { paragraphs: new Set<number>(), documents: new Set<number>() };
 const TOBE_PLAN = planParagraphRows([TOBE], TOBE_INDEX, { folds: NO_FOLDS, keep: null, showHidden: false });
 const SHOWN = buildTobeShown(TOBE_PLAN.items, false);
-const sent = (targetId: number): ParagraphState => ({ id: 71, document_id: 10, state: "assigned", hidden: false, targets: [{ kind: "paragraph", paragraph_id: targetId, via: "paragraph", mapping_id: 1 }], line_targets: null });
+const sent = (targetId: number): ParagraphState => ({ id: 71, document_id: 10, state: "assigned", hidden: false, targets: [{ kind: "paragraph", paragraph_id: targetId, via: "paragraph", mapping_id: 1 }], line_targets: null, cards: [] });
 
 // 문단 행이 다시 그려진 수(testid마다) - TreeRow는 ParagraphRow가 그릴 때마다 한 번 불린다. memo가 깨지면 상관없는 행도 센다
 const rowRenders = new Map<string, number>();

@@ -295,10 +295,13 @@ def test_several_sources_go_in_one_save_and_one_undo(desk: Desk) -> None:
 def test_edit_changes_only_the_sent_fields(desk: Desk) -> None:
     row = desk.save(_set([desk.source("7.4")], [desk.target("Chapter 3")], justification_extra="First."))["rows_changed"][0]
 
-    out = desk.save({"op": "edit", "mapping_id": row["id"], "change_summary": "Wording only.", "unchanged_override": "changed"})
+    # op edit는 Change summary를 받지 않는다(사용자 결정 2026-12-11 — 글은 edit_row로 Excel 행 단위로 넣는다). 모르는 칸은 422, 저장도 안 된다
+    refused = desk.post([{"op": "edit", "mapping_id": row["id"], "change_summary": "Wording only."}])
+    assert refused.status_code == 422 and desk.read()["rows"][0]["justification_extra"] == "First."
+
+    out = desk.save({"op": "edit", "mapping_id": row["id"], "unchanged_override": "changed"})
 
     edited = out["rows_changed"][0]
-    # change_summary는 받아도 쓰지 않는다(사용자 결정 2026-12-06 — Change summary는 기계가 계산한다)
     assert (edited["justification_extra"], edited["unchanged_override"]) == ("First.", "changed")
     assert "change_summary" not in edited
     assert [(paragraph["id"], paragraph["state"]) for paragraph in out["paragraphs"]] == [(desk.paragraphs["7.4"], "assigned")]  # 풀이는 그대로
@@ -491,7 +494,7 @@ def test_save_with_a_stale_revision_is_a_conflict(client: TestClient, desk: Desk
 
 
 def test_edit_of_an_unknown_mapping_is_not_found(desk: Desk) -> None:
-    response = desk.post([{"op": "edit", "mapping_id": 999_999, "change_summary": "x"}])
+    response = desk.post([{"op": "edit", "mapping_id": 999_999, "justification_extra": "x"}])
 
     assert (response.status_code, response.json()["detail"]["code"]) == (404, "mapping_not_found")
 
@@ -580,58 +583,91 @@ def test_undo_checks_the_revision_and_is_refused_once_the_target_document_is_gon
     assert (gone.status_code, gone.json()["detail"]["code"]) == (409, "undo_conflict")
 
 
-# --- 사유 목록 ---
+# --- Pick list(사유 · Change summary 고르는 목록) ---
 
 
-def _phrases(client: TestClient, headers: dict[str, str] = OWNER) -> list[dict]:
-    response = client.get("/api/justification-phrases", headers=headers)
+def _picks(client: TestClient, headers: dict[str, str] = OWNER) -> list[dict]:
+    """고르는 목록(GET /pick-lists)의 Justification 칸 — 관리자가 올린 켜진 문구만."""
+    response = client.get("/api/pick-lists", headers=headers)
     assert response.status_code == 200, response.text
-    return response.json()["phrases"]
+    return response.json()["justification"]
 
 
-def test_a_new_justification_joins_the_list_and_the_same_text_counts_up(client: TestClient, desk: Desk) -> None:
-    # N9-T4 · AC6: 새 글은 행이 되고, 빈 글자만 다른 같은 글은 쓰인 수가 는다. 다른 묶음에서도 목록 맨 위에 보인다
+def _admin_picks(client: TestClient) -> list[dict]:
+    """관리 목록(GET /admin/pick-lists) — 후보 · 꺼진 문구까지. reference.manage를 가진 qa.lead로 읽는다."""
+    add_grant("user", "qa.lead", permission="reference.manage")
+    response = client.get("/api/admin/pick-lists", headers=EDITOR)
+    assert response.status_code == 200, response.text
+    return response.json()["items"]
+
+
+def test_a_new_justification_is_gathered_as_a_candidate_and_the_same_text_counts_up(client: TestClient, desk: Desk) -> None:
+    # N9-T4 · AC6: 새 글은 후보(listed=false)로 모이고, 빈 글자만 다른 같은 글은 쓰인 수가 는다. 관리자가 올리기 전에는 고르는 목록에 없다
     desk.save(_set([desk.source("7.4")], [desk.target("Chapter 3")], justification_extra="Moved to  the WI."))
     desk.save(_set([desk.source("7.5")], [desk.target("Chapter 3")], justification_extra="Split by task."))
     row = desk.read()["rows"][0]
-    desk.save({"op": "edit", "mapping_id": row["id"], "justification_extra": "Moved to the WI. "})
+    desk.save({"op": "edit", "mapping_id": row["id"], "justification_extra": "Moved to the WI. "})
 
-    phrases = _phrases(client, OUTSIDER)
+    items = [item for item in _admin_picks(client) if item["field"] == "justification"]
 
-    assert [(phrase["text"], phrase["use_count"], phrase["lang"]) for phrase in phrases] == [
-        ("Moved to the WI.", 2, "ko"), ("Split by task.", 1, "ko"),
+    assert sorted((item["text"], item["use_count"], item["lang"], item["listed"], item["active"]) for item in items) == [
+        ("Moved to the WI.", 2, "en", False, True), ("Split by task.", 1, "en", False, True),  # 글이 쓰인 말로 적힌다(묶음 언어 ko가 아니다)
     ]
+    assert _picks(client, OUTSIDER) == []  # 후보는 다른 묶음 사람의 고르는 목록에 섞이지 않는다
     # 매핑의 사유는 쓴 그대로(앞뒤 빈 글자만 뗀다)
-    assert desk.read()["rows"][0]["justification_extra"] == "Moved to the WI."
+    assert desk.read()["rows"][0]["justification_extra"] == "Moved to the WI."
 
 
-def test_one_save_counts_a_phrase_once_however_many_sources(desk: Desk) -> None:
+def test_one_save_counts_a_phrase_once_however_many_sources(client: TestClient, desk: Desk) -> None:
     desk.save(_set([desk.source("7.4"), desk.source("7.5")], [desk.target("Chapter 3")], justification_extra="Same reason."))
 
-    assert [(phrase["text"], phrase["use_count"]) for phrase in _phrases(desk.client)] == [("Same reason.", 1)]
+    assert [(item["text"], item["use_count"]) for item in _admin_picks(client)] == [("Same reason.", 1)]
 
 
-def test_reference_managers_edit_and_switch_off_phrases(client: TestClient, desk: Desk) -> None:
+def test_reference_managers_list_candidates_edit_and_switch_off_picks(client: TestClient, desk: Desk) -> None:
     desk.save(_set([desk.source("7.4")], [desk.target("Chapter 3")], justification_extra="Typo reasn."))
     desk.save(_set([desk.source("7.5")], [desk.target("Chapter 3")], justification_extra="Other."))
-    add_grant("user", "qa.lead", permission="reference.manage")
-    listed = client.get("/api/admin/justification-phrases", headers=EDITOR).json()["phrases"]
-    typo = next(phrase for phrase in listed if phrase["text"] == "Typo reasn.")
-    url = f"/api/admin/justification-phrases/{typo['id']}"
+    listed = _admin_picks(client)
+    typo = next(item for item in listed if item["text"] == "Typo reasn.")
+    other = next(item for item in listed if item["text"] == "Other.")
+    url = f"/api/admin/pick-lists/{typo['id']}"
 
-    assert client.get("/api/admin/justification-phrases", headers=OWNER).status_code == 403
+    assert client.get("/api/admin/pick-lists", headers=OWNER).status_code == 403
     assert client.patch(url, json={"active": False}, headers=OWNER).status_code == 403
+    assert client.post("/api/admin/pick-lists", json={"field": "justification", "text": "x", "lang": "en"}, headers=OWNER).status_code == 403
+    assert _picks(client) == []  # 저장하며 쓴 글은 후보일 뿐이다
+    raised = client.patch(url, json={"listed": True}, headers=EDITOR)  # 후보를 목록에 올린다
     fixed = client.patch(url, json={"text": " Typo  reason. "}, headers=EDITOR)
     taken = client.patch(url, json={"text": "Other."}, headers=EDITOR)
+    assert (raised.status_code, raised.json()["listed"]) == (200, True)
+    assert [item["text"] for item in _picks(client)] == ["Typo reason."]
     off = client.patch(url, json={"active": False}, headers=EDITOR)
 
     assert (fixed.status_code, fixed.json()["text"], fixed.json()["created_by"]) == (200, "Typo reason.", "qa.member")
     assert (taken.status_code, taken.json()["detail"]["code"]) == (409, "phrase_exists")
     assert (off.status_code, off.json()["active"]) == (200, False)
-    assert [phrase["text"] for phrase in _phrases(client)] == ["Other."]  # 꺼진 것은 고르는 목록에서 빠진다
-    assert client.patch("/api/admin/justification-phrases/999999", json={"active": True}, headers=EDITOR).status_code == 404
+    assert _picks(client) == []  # 꺼진 것은 고르는 목록에서 빠진다
+    assert client.patch(f"/api/admin/pick-lists/{other['id']}", json={"listed": True}, headers=EDITOR).status_code == 200
+    assert client.patch("/api/admin/pick-lists/999999", json={"active": True}, headers=EDITOR).status_code == 404
     # 이미 저장된 매핑의 사유는 그대로다
     assert {row["justification_extra"] for row in desk.read()["rows"]} == {"Typo reasn.", "Other."}
+
+
+def test_a_manager_adds_a_pick_straight_to_the_list_or_raises_a_candidate_by_adding_it(client: TestClient, desk: Desk) -> None:
+    desk.save(_set([desk.source("7.4")], [desk.target("Chapter 3")], justification_extra="Gathered reason."))
+    add_grant("user", "qa.lead", permission="reference.manage")
+    body = {"field": "justification", "text": " Gathered  reason. ", "lang": "en"}
+
+    raised = client.post("/api/admin/pick-lists", json=body, headers=EDITOR)  # 이미 후보로 모인 같은 글 — 그 행이 올라간다
+    again = client.post("/api/admin/pick-lists", json=body, headers=EDITOR)
+    fresh = client.post("/api/admin/pick-lists", json={"field": "change_summary", "text": "Wording only.", "lang": "en"}, headers=EDITOR)
+
+    assert (raised.status_code, raised.json()["listed"], raised.json()["use_count"]) == (201, True, 1)
+    assert (again.status_code, again.json()["detail"]["code"]) == (409, "phrase_exists")
+    assert (fresh.status_code, fresh.json()["field"], fresh.json()["listed"]) == (201, "change_summary", True)
+    lists = client.get("/api/pick-lists", headers=OUTSIDER).json()
+    assert [item["text"] for item in lists["justification"]] == ["Gathered reason."]
+    assert [item["text"] for item in lists["change_summary"]] == ["Wording only."]
 
 
 # --- 문서 · 묶음을 지울 때 ---
@@ -915,8 +951,7 @@ def test_replace_rewrites_every_row_with_that_text_in_one_save_and_one_undo(desk
     assert sorted(row["source_id"] for row in out["rows_changed"]) == sorted([desk.paragraphs["7.4"], desk.paragraphs["7.5"]])
     assert {row["justification_extra"] for row in out["rows_changed"]} == {"Wording aligned."}
     assert [item["text"] for item in _list_justifications(desk).json()["items"]] == ["Moved.", "Wording aligned."]
-    phrases = desk.client.get("/api/justification-phrases", headers=OWNER).json()["phrases"]
-    assert "Wording aligned." in {phrase["text"] for phrase in phrases}  # 쓴 글은 사유 목록에 오른다
+    assert "Wording aligned." in {item["text"] for item in _admin_picks(desk.client)}  # 쓴 글은 후보로 모인다
 
     undone = desk.undo()  # Ctrl+Z 한 번이 두 행을 함께 되돌린다
     assert undone.status_code == 200, undone.text

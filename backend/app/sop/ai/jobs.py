@@ -108,6 +108,41 @@ async def promote_jobs(session: AsyncSession, job_ids: Collection[int]) -> int:
     return result.rowcount
 
 
+# --- 앞에 선 작업 수 ---
+
+
+@dataclass(frozen=True)
+class QueuedJob:
+    """대기 작업 하나 — 차례를 세는 데 쓰는 칸만."""
+
+    id: int
+    priority: int
+    requested_by: str
+    request_id: str
+
+
+async def load_queued_jobs(session: AsyncSession) -> list[QueuedJob]:
+    """대기 작업 전부(모든 묶음) — 차례는 묶음을 가리지 않는다. 밖으로는 수만 나간다."""
+    rows = await session.execute(
+        select(AiJob.id, AiJob.priority, AiJob.requested_by, AiJob.request_id).where(AiJob.status == "queued").order_by(AiJob.priority, AiJob.id)
+    )
+    return [QueuedJob(*row) for row in rows]
+
+
+def count_ahead(queued: Sequence[QueuedJob], job: QueuedJob) -> int:
+    """그 작업보다 먼저 꺼내질 대기 작업 수 — 실행기(claim_next_job)가 사람마다 번갈아 꺼내는 규칙에 맞춘 어림(그사이 새로 들어올 작업은 모른다):
+    앞선 순위의 작업 + 같은 순위에서 그 사람의 앞 작업 k + 다른 사람마다 k + 1개까지."""
+    before = sum(other.priority < job.priority for other in queued)
+    same = [other for other in queued if other.priority == job.priority]
+    mine = sum(other.requested_by == job.requested_by and other.id < job.id for other in same)
+    others = Counter(other.requested_by for other in same if other.requested_by != job.requested_by)
+    return before + mine + sum(min(count, mine + 1) for count in others.values())
+
+
+async def count_job_ahead(session: AsyncSession, job: AiJob) -> int:
+    return count_ahead(await load_queued_jobs(session), QueuedJob(job.id, job.priority, job.requested_by, job.request_id))
+
+
 # --- 상단 바 최근 요청 ---
 
 
@@ -129,6 +164,7 @@ class RecentRequest:
     created_at: datetime | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
+    ahead: int | None = None  # 그 요청의 첫 대기 작업보다 먼저 나갈 작업 수 — 대기 중인 것이 없으면 None
 
 
 async def list_recent_requests(session: AsyncSession, login_id: str) -> list[RecentRequest]:
@@ -191,4 +227,10 @@ async def list_recent_requests(session: AsyncSession, login_id: str) -> list[Rec
     for request in found:
         if any(request.counts[status] for status in AI_ACTIVE_STATUSES):
             request.finished_at = None
+    if any(request.counts["queued"] for request in found):
+        queued = await load_queued_jobs(session)
+        first = {job.request_id: job for job in reversed(queued)}  # 요청마다 먼저 나갈 작업이 남는다
+        for request in found:
+            if request.request_id in first:
+                request.ahead = count_ahead(queued, first[request.request_id])
     return found

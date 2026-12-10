@@ -46,6 +46,7 @@ class RecentAiRequestOut(BaseModel):
     created_at: KstDatetime
     started_at: KstDatetime | None
     finished_at: KstDatetime | None  # 돌고 있으면 None
+    ahead: int | None  # 먼저 나갈 대기 작업 수 — 대기 중인 작업이 없으면 null
 
 
 class RecentAiJobsOut(BaseModel):
@@ -61,6 +62,7 @@ def _build_request_out(request: RecentRequest, login_id: str) -> RecentAiRequest
         jobs=AiJobCountsOut(**{status: request.counts[status] for status in AI_JOB_STATUSES}),
         error_counts=dict(request.errors), background=request.background, requested_by_me=request.requested_by == login_id,
         created_at=created, started_at=request.started_at, finished_at=request.finished_at,
+        ahead=request.ahead,
     )
 
 

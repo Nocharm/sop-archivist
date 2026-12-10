@@ -1,20 +1,20 @@
 // 배정 화면 오른쪽 칸의 Send 탭 = 인스펙터(사용자 결정 2026-12-05 D18). 위에서 아래로: 머리(문서 · 번호 + 문단 제목 16px · 상태 알약, 다음에 보낼 사유(Justification)는 머리 줄 ▾) →
-// 문단 글(흰 상자 + 왼쪽 막대, 숨은 줄은 흐리게) → ✓ SENT TO(보낸 곳 카드 - target-list.tsx, 안 보낸 문단이면 칸이 없다) → SUGGESTED(추천 카드 - recommend-list.tsx)
+// 문단 글(흰 상자 + 왼쪽 막대, 숨은 줄은 흐리게) → ✓ SENT TO(보낸 곳 카드 - sent-card.tsx, 안 보낸 문단이면 칸이 없다) → SUGGESTED(추천 카드 - recommend-list.tsx)
 // → 나무에서 고른 To-be 문단 · To-be 문서 거름. 본문은 옅은 바탕, 카드는 흰 바탕이라 칸 이름과 카드가 떠 보인다. 고른 것이 없으면 왼쪽에서 고르라고 알린다.
 // 판단 단추와 탭은 칸의 것이다(components/assign/right-column.tsx). 글쇠는 화면 전체가 받는다(lib/assign-keys.ts).
 "use client";
 
 import { Check, MousePointerClick } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 
 import { IconText } from "@/components/assign/icon-chip";
 import { JustificationBox, JustificationToggle } from "@/components/assign/justification-box";
 import { RecommendList } from "@/components/assign/recommend-list";
-import { TargetList } from "@/components/assign/target-list";
+import { SentCards, type CardActions } from "@/components/assign/sent-card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MultiSelect } from "@/components/ui/multi-select";
 import type { TFunc } from "@/lib/api-errors";
-import type { BundleJustification, MappingRow, ParagraphState, Phrase, RecommendCandidate, ResolvedTarget } from "@/lib/api-assign";
+import type { MappingRow, ParagraphState, RecommendCandidate, ResolvedTarget, RowCard } from "@/lib/api-assign";
 import type { SideDocument } from "@/lib/api-paragraphs";
 import { formatAssignKey } from "@/lib/assign-keys";
 import { useI18n } from "@/lib/i18n";
@@ -31,9 +31,11 @@ export interface PanelSubject {
   nParagraphs: number;
   /** 고른 줄 수 - 0이면 문단이 대상이다 */
   nLines: number;
-  /** 대상이 하나일 때 그 대상 자신의 행 */
-  rows: readonly MappingRow[];
-  /** 자기 행이 없을 때 물려받은 대상 */
+  /** 고른 줄(문단을 골랐으면 빈 목록) */
+  lineIds: readonly number[];
+  /** 고른 줄이 든 보낸 곳 카드(Excel 행마다 하나) - 여러 문단을 골랐으면 비었다 */
+  cards: readonly RowCard[];
+  /** 카드가 없을 때 물려받은 대상 */
   inherited: readonly ResolvedTarget[];
   /** 줄 하나를 골랐을 때 서버가 그 줄에 푼 대상(ParagraphState.line_targets) - 알약이 문단 상태 대신 그린다. 줄이 아니면 null */
   lineTargets: readonly ResolvedTarget[] | null;
@@ -70,23 +72,19 @@ interface PickPanelProps {
   aiPending: boolean;
   /** 고른 문단의 AI 순위를 기다린다 - 목록 대신 점 넷(suggest-model.isAiRankWaiting, P4) */
   aiWaiting: boolean;
-  /** 이 묶음(번들)에서 쓴 사유(GET /justifications) - 다시 쓰기 제안 */
-  ownJustifications: readonly BundleJustification[];
+  /** 다음에 보낼 것에 실을 사유 */
   extraDraft: string;
-  phrases: readonly Phrase[];
+  rows: ReadonlyMap<number, MappingRow>;
+  /** 카드의 단추 · 글쇠가 하는 일 */
+  cardActions: CardActions;
   canWrite: boolean;
   onTobeFilter: (documentIds: string[]) => void;
-  onExtraDraft: (text: string) => void;
   /** 카드를 가리킨다(첫 누르기) */
   onPointCandidate: (index: number) => void;
   /** 가리킨 카드를 한 번 더 - 그 후보로 보낸다 */
   onSendCandidate: (candidate: RecommendCandidate) => void;
   /** Deleted? 칩 - Deleted로 보낸다(출처 ai) */
   onDeletedHint: () => void;
-  onRemoveTarget: (mappingId: number) => void;
-  onEditExtra: (mappingId: number, text: string) => void;
-  /** 대상 행마다 덧붙이는 것(바뀌지 않음 - 칩 · Compare · 판정 뒤집기) */
-  renderTargetExtra?: (row: MappingRow) => ReactNode;
 }
 
 /** 머리의 상태 알약 - 서버가 푼 문단 상태를 그린다(영어 낱말, D7). 줄 하나를 골랐으면 서버가 그 줄에 푼 대상(lineTargets)을 그린다 - 문단의 Split 같은 상태는 그 줄의 것이 아니다 */
@@ -104,11 +102,11 @@ function StatePill({ state, lineTargets, t }: { state: ParagraphState | undefine
 
 export function PickPanel(props: PickPanelProps) {
   const { t } = useI18n();
-  const { subject, tobeIndex, pickedTargetId, canWrite } = props;
+  const { subject, tobeIndex, pickedTargetId, canWrite, cardActions } = props;
   const [isNoteOpen, setIsNoteOpen] = useState(false);
   const isNoteShown = isNoteOpen || props.extraDraft !== "";
   const isSingle = subject !== null && subject.nParagraphs === 1 && subject.nLines <= 1;
-  const hasSent = isSingle && (subject.rows.length > 0 || subject.inherited.length > 0);
+  const hasSent = subject !== null && subject.nParagraphs === 1 && (subject.cards.length > 0 || subject.inherited.length > 0);
 
   if (subject === null) {
     return (
@@ -142,7 +140,7 @@ export function PickPanel(props: PickPanelProps) {
           </span>
           {nHidden > 0 && <span className="asg-pill">{t("assign.inspector.hidden", { n: nHidden })}</span>}
         </div>
-        <JustificationBox shown={isNoteShown} draft={props.extraDraft} onDraft={props.onExtraDraft} own={props.ownJustifications} phrases={props.phrases} disabled={!canWrite} />
+        <JustificationBox shown={isNoteShown} draft={props.extraDraft} canWrite={canWrite} panel={cardActions.panel} onPick={() => cardActions.onPanel("next", "justification")} onEdit={() => cardActions.onEdit("next", "justification")} />
       </header>
 
       <div className="asg-ibd">
@@ -166,14 +164,14 @@ export function PickPanel(props: PickPanelProps) {
             <h3 className="asg-ish" data-tone="sent">
               <Check size={13} strokeWidth={2} aria-hidden />
               {t("assign.targets.title")}
-              {subject.rows.length > 0 && <b>{subject.rows.length}</b>}
-              {subject.rows.length > 0 && <span className="asg-ish-hint">{t("assign.inspector.saved")}</span>}
+              {subject.cards.length > 0 && <b>{subject.cards.length}</b>}
+              {subject.cards.length > 0 && <span className="asg-ish-hint">{t("assign.inspector.saved")}</span>}
             </h3>
-            <TargetList rows={subject.rows} inherited={subject.inherited} tobeIndex={tobeIndex} confirmedTargetId={props.confirmedTargetId ?? null} canWrite={canWrite} onRemove={props.onRemoveTarget} onEditExtra={props.onEditExtra} own={props.ownJustifications} phrases={props.phrases} renderExtra={props.renderTargetExtra} />
+            <SentCards cards={subject.cards} rows={props.rows} source={subject.info} lineIds={subject.lineIds} inherited={subject.inherited} tobeIndex={tobeIndex} confirmedTargetId={props.confirmedTargetId ?? null} canWrite={canWrite} actions={cardActions} />
           </section>
         )}
-        {/* 여럿을 골랐으면 보낸 곳을 하나로 말할 수 없다 - ✓ Sent to 머리 없이 알리기만 */}
-        {!isSingle && (
+        {/* 여러 문단을 골랐으면 보낸 곳을 하나로 말할 수 없다 - ✓ Sent to 머리 없이 알리기만 */}
+        {subject.nParagraphs > 1 && (
           <p className="text-xs text-ink-3" data-testid="assign-targets-many">
             {t("assign.targets.many")}
           </p>

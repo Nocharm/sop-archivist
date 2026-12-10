@@ -606,13 +606,24 @@ def test_objects_compare_and_batch_by_caption_and_cells(client: TestClient) -> N
     assert save(asis_table, tobe_table)["state"] == "same"
     assert save(asis_figure, tobe_stator)["state"] == "changed"
 
-    # Change summary — 바뀐 캡션 낱말만
+    # Change summary — 사람이 넣은 글만이라 바뀐 행도 넣기 전에는 빈칸. 비교에서 넣으면 바뀐 캡션 낱말만 조각으로 실린다
     preview = client.get(f"/api/bundles/{desk.bundle_id}/export/preview", headers=OWNER).json()
     rows = next(sheet for sheet in preview["sheets"] if sheet["name"] == "Restructuring")["rows"]
     figure_row = next(row for row in rows if row["cells"][2] == "Figure 2 (6.1)")
     table_row = next(row for row in rows if row["cells"][2] == "Table 1 (6.1)")
+    assert figure_row["cells"][7] == "" and table_row["cells"][7] == ""
+    figure_id = figure_row["meta"]["mapping_id"]
+    compare = client.get(f"/api/bundles/{desk.bundle_id}/mappings/{figure_id}/compare", headers=OWNER).json()
+    assert compare["state"] == "changed" and compare["counts"]["changed"] >= 1  # 비교 보기는 바뀐 캡션 줄을 낱말 조각으로 보인다
+    entered = client.post(f"/api/bundles/{desk.bundle_id}/mappings/save", headers=OWNER, json={
+        "revision": desk.revision, "ops": [{"op": "edit_row", "mapping_id": figure_id, "change_summary": {"source": "compare"}}],
+    })
+    assert entered.status_code == 200, entered.text
+    preview = client.get(f"/api/bundles/{desk.bundle_id}/export/preview", headers=OWNER).json()
+    rows = next(sheet for sheet in preview["sheets"] if sheet["name"] == "Restructuring")["rows"]
+    figure_row = next(row for row in rows if row["cells"][2] == "Figure 2 (6.1)")
     assert "Stator" in figure_row["cells"][7] and "Rotor" in figure_row["cells"][7]
-    assert table_row["cells"][7] == ""
+    assert next(row for row in rows if row["cells"][2] == "Table 1 (6.1)")["cells"][7] == ""  # 같은 표 행은 그대로 빈칸
 
 
 def test_score_text_of_an_object_reads_its_caption_and_cells() -> None:

@@ -7,7 +7,7 @@
 
 import { useDeferredValue, useMemo, useState } from "react";
 
-import type { MappingRow, ParagraphState } from "./api-assign";
+import type { ParagraphState } from "./api-assign";
 import { findAsisMatches, findParagraphHits, type StateFilter } from "./assign-model";
 import type { ParagraphInfo } from "./paragraph-model";
 import { countSearchHits, orderSearchHits, parseSearchQuery, SIMILAR_LEVELS, stepSearchHit, type MatchKind, type SearchCounts, type SearchHit, type SearchQuery, type SearchScope, type SimilarLevel } from "./tree-search";
@@ -20,7 +20,6 @@ export interface TreeSearchInput {
   /** As-is 문단(문서 · 문단 차례) */
   asis: readonly ParagraphInfo[];
   states: ReadonlyMap<number, ParagraphState>;
-  rows: ReadonlyMap<number, MappingRow>;
   /** 띠의 상태 거름 - As-is Tree의 거름 보기에 찾기와 함께 걸린다 */
   filter: StateFilter;
   /** To-be 문단(문서 · 문단 차례) */
@@ -71,7 +70,7 @@ export interface TreeSearch {
   viewKey: string;
 }
 
-export function useTreeSearch({ asis, states, rows, filter, tobe, tobeDocumentIds, showHidden }: TreeSearchInput): TreeSearch {
+export function useTreeSearch({ asis, states, filter, tobe, tobeDocumentIds, showHidden }: TreeSearchInput): TreeSearch {
   const [text, setText] = useState("");
   const [scope, setScope] = useState<SearchScope>("both");
   const [opened, setOpened] = useState<{ key: string; asis: ReadonlySet<number>; tobe: ReadonlySet<number> }>({ key: "", asis: NO_GAPS, tobe: NO_GAPS });
@@ -88,7 +87,7 @@ export function useTreeSearch({ asis, states, rows, filter, tobe, tobeDocumentId
     () => tobe.filter((info) => (showHidden || !info.paragraph.hidden) && (tobeDocumentIds === null || tobeDocumentIds.has(info.document.id))),
     [tobe, showHidden, tobeDocumentIds],
   );
-  const asisFound = useMemo(() => findAsisMatches(asisShown, states, filter, asisQuery, rows), [asisShown, states, rows, filter, asisQuery]);
+  const asisFound = useMemo(() => findAsisMatches(asisShown, states, filter, asisQuery), [asisShown, states, filter, asisQuery]);
   const tobeHits = useMemo(() => (tobeQuery === null ? NO_HITS : findParagraphHits(tobeShown, tobeQuery)), [tobeShown, tobeQuery]);
   const tobeHitIds = useMemo(() => (tobeQuery === null ? null : new Set(tobeHits.keys())), [tobeQuery, tobeHits]);
   // To-be Tree는 memo다 - 같은 수면 같은 객체를 넘겨 커서를 옮길 때 다시 그리지 않게 한다
@@ -121,7 +120,7 @@ export function useTreeSearch({ asis, states, rows, filter, tobe, tobeDocumentId
       const count = (level: SimilarLevel) => {
         const asked = parseSearchQuery(deferred, level);
         if (asked === null) return 0;
-        const inAsis = scope === "tobe" ? NO_HITS : findAsisMatches(asisShown, states, filter, asked, rows).hits;
+        const inAsis = scope === "tobe" ? NO_HITS : findAsisMatches(asisShown, states, filter, asked).hits;
         const inTobe = scope === "asis" ? NO_HITS : findParagraphHits(tobeShown, asked);
         return countSearchHits(orderSearchHits(inAsis, inTobe), asked).similar ?? 0;
       };

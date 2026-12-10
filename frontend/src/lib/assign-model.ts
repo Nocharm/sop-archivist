@@ -1,12 +1,10 @@
 // 배정 화면의 순수 모델 - 고름(커서 · 범위 · 낱개), 다음 미배정 찾기, 거름 · 찾기, 칩 글, 서버 풀이를 화면 상태에 넣기, 보낸 것의 낙관 칩,
-// 바뀌지 않음의 칩 · 두 단 비교 줄(N10). 물려받기 · 문단 상태 · 바뀌지 않음은 여기서 풀지 않는다 - 서버가 보낸 ParagraphState · MappingRow.unchanged를
-// 그대로 읽는다(G15). 여기 있는 것은 고르기 · 세기 · 글 짓기뿐이다(단어 차이는 보이기만 하는 표시다). 두 기둥의 문단 색인은 lib/paragraph-model.ts.
+// 물려받기 · 문단 상태 · 바뀌지 않음은 여기서 풀지 않는다 - 서버가 보낸 ParagraphState(카드 포함)를 그대로 읽는다(G15).
+// 여기 있는 것은 고르기 · 세기 · 글 짓기뿐이다. 보낸 곳 카드 · 비교 · Pick list는 lib/row-card-model.ts, 두 기둥의 문단 색인은 lib/paragraph-model.ts.
 
 import type { TFunc } from "./api-errors";
 import type {
-  CompareBasis,
   DocumentTargets,
-  MappingCompare,
   MappingOp,
   MappingOrigin,
   MappingProgress,
@@ -16,13 +14,12 @@ import type {
   ParagraphState,
   RecommendCandidate,
   ResolvedTarget,
+  RowCard,
   SourceRef,
   TargetInput,
   TargetKind,
   TargetRemoved,
-  UnchangedOverride,
 } from "./api-assign";
-import type { IconToken } from "./api-icons";
 import type { ObjectSendItem, Paragraph, ParagraphEditInput, ParagraphLine, Side, SideDocument } from "./api-paragraphs";
 import { findLineOwner, formatParagraphLabel, type ParagraphIndex, type ParagraphInfo, type UndoEntry } from "./paragraph-model";
 import { clipSearchSeed, findSearchHits, matchSearch, pickSearchSeed, type MatchKind, type SearchItem, type SearchQuery } from "./tree-search";
@@ -30,7 +27,7 @@ import type { ScrollTarget } from "./use-scroll-into-view";
 
 // --- 거름 ---
 
-export const STATE_FILTERS = ["all", "unassigned", "split", "deleted", "changed", "changedNoJustification", "breaks"] as const;
+export const STATE_FILTERS = ["all", "unassigned", "split", "deleted", "changed", "changedNoSummary", "changedNoJustification", "breaks"] as const;
 export type StateFilter = (typeof STATE_FILTERS)[number];
 
 /** 띠에서 수가 0이면 숨기는 거름 칩 - 번호 튐(P6, 걸려 있는 동안에는 둔다) */
@@ -41,43 +38,32 @@ function hasDeleted(state: ParagraphState): boolean {
   return state.targets.some((target) => target.kind === "deleted");
 }
 
-/**
- * 그 문단에서 고쳐 쓸 수 있는 매핑 행 - 문단 자신의 행과 그 안 줄 자신의 행(서버가 푼 값의 via로). 문서째 보내 물려받은 행은 빼다 -
- * 그 문단을 골라도 지금 대상에 물려받은 칩만 보이고 바뀌지 않음 칸이 없어 고칠 수 없다(문서 행의 판정은 Excel에만 쓰인다)
- */
-function listParagraphMappingIds(state: ParagraphState): Set<number> {
-  const own = state.targets.filter((target) => target.via === "paragraph");
-  const lines = state.line_targets === null ? [] : Object.values(state.line_targets).flatMap((targets) => targets.filter((target) => target.via === "line"));
-  return new Set([...own, ...lines].map((target) => target.mapping_id));
-}
-
-/** 바뀐 행인가(서버가 보낸 실효 상태) - noJustification면 서버가 사유 없음으로 본 것만(unchanged.no_justification - 판정 is_changed_without_justification, G15) */
-export function isChangedRow(row: MappingRow | undefined, noJustification = false): boolean {
-  if (row?.unchanged?.state !== "changed") return false;
-  return !noJustification || row.unchanged.no_justification;
-}
+/** 카드 거름 - 문서째 보내 물려받은 카드(editable = false)는 뺀다. 그 문단을 골라도 고칠 수 없다(문서 전체가 바뀐다) */
+const CARD_FILTERS: Partial<Record<StateFilter, (card: RowCard) => boolean>> = {
+  changed: (card) => card.state === "changed",
+  changedNoSummary: (card) => card.no_change_summary,
+  changedNoJustification: (card) => card.no_justification,
+};
 
 /**
- * 거름에 걸리나 - 미배정에는 일부만 보낸 문단(partial)도, 갈라짐에는 partial도 든다(둘 다 손볼 것이 남았다). 바뀜 · 사유 없음은 문단 자신의 행이나
- * 그 안 줄 자신의 행 가운데 바뀐 행(사유 없는 행)이 있는 문단이다(rows - 서버가 보낸 행). 내용 줄이 없는 문단 · 숨은 문단은 전부에서만 보인다
+ * 거름에 걸리나 - 미배정에는 일부만 보낸 문단(partial)도, 갈라짐에는 partial도 든다(둘 다 손볼 것이 남았다). 바뀜 · 요약 없음 · 사유 없음은 그런
+ * 보낸 곳 카드가 있는 문단이다(판정은 서버 - RowCard.state · no_change_summary · no_justification). 내용 줄이 없는 문단 · 숨은 문단은 전부에서만 보인다
  */
-export function matchesStateFilter(state: ParagraphState | undefined, filter: StateFilter, rows: ReadonlyMap<number, MappingRow> = new Map()): boolean {
+export function matchesStateFilter(state: ParagraphState | undefined, filter: StateFilter): boolean {
   if (filter === "all") return true;
   // 번호 튐은 매핑 상태가 아니라 문단의 서버 값이다 - matchesParagraphFilter가 본다
   if (filter === "breaks") return false;
   if (state === undefined || state.state === "empty" || state.hidden) return false;
   if (filter === "unassigned") return state.state === "unassigned" || state.state === "partial";
   if (filter === "split") return state.state === "split" || state.state === "partial";
-  if (filter === "changed" || filter === "changedNoJustification") {
-    for (const id of listParagraphMappingIds(state)) if (isChangedRow(rows.get(id), filter === "changedNoJustification")) return true;
-    return false;
-  }
+  const matchesCard = CARD_FILTERS[filter];
+  if (matchesCard !== undefined) return state.cards.some((card) => card.editable && matchesCard(card));
   return hasDeleted(state);
 }
 
 /** 그 문단이 거름에 걸리나 - 번호 튐은 문단의 서버 값(order_break), 나머지는 매핑 상태(matchesStateFilter) */
-export function matchesParagraphFilter(paragraph: Paragraph, state: ParagraphState | undefined, filter: StateFilter, rows: ReadonlyMap<number, MappingRow> = new Map()): boolean {
-  return filter === "breaks" ? paragraph.order_break : matchesStateFilter(state, filter, rows);
+export function matchesParagraphFilter(paragraph: Paragraph, state: ParagraphState | undefined, filter: StateFilter): boolean {
+  return filter === "breaks" ? paragraph.order_break : matchesStateFilter(state, filter);
 }
 
 // --- 찾기 ---
@@ -135,7 +121,6 @@ export function findAsisMatches(
   states: ReadonlyMap<number, ParagraphState>,
   filter: StateFilter,
   query: SearchQuery | null,
-  rows: ReadonlyMap<number, MappingRow> = new Map(),
 ): AsisMatches {
   if (filter === "all" && query === null) return { matches: null, order: infos.map((info) => info.paragraph.id), hits: NO_MATCH_KINDS };
   const hits = new Map<number, MatchKind>();
@@ -143,7 +128,7 @@ export function findAsisMatches(
   const order: number[] = [];
   for (const info of infos) {
     const id = info.paragraph.id;
-    if (!matchesParagraphFilter(info.paragraph, states.get(id), filter, rows)) continue;
+    if (!matchesParagraphFilter(info.paragraph, states.get(id), filter)) continue;
     const kind = query === null ? null : findParagraphMatch(info, query);
     if (query !== null && kind === null) continue;
     if (kind !== null) hits.set(id, kind);
@@ -157,13 +142,13 @@ export function findAsisMatches(
  * 거름 칩마다 그 거름이 보일 문단 수(찾는 글은 빼고) - 진행 띠의 칩 옆 수. 판정은 matchesParagraphFilter 하나다.
  * 내용 줄이 없는 문단(empty) · 숨은 문단은 상태 거름의 수에 들지 않는다 - All은 진행 수의 문단 수와 같다. 번호 튐은 서버가 짚은 문단 전부
  */
-export function countStateFilters(infos: readonly ParagraphInfo[], states: ReadonlyMap<number, ParagraphState>, rows: ReadonlyMap<number, MappingRow> = new Map()): Record<StateFilter, number> {
-  const counts: Record<StateFilter, number> = { all: 0, unassigned: 0, split: 0, deleted: 0, changed: 0, changedNoJustification: 0, breaks: 0 };
+export function countStateFilters(infos: readonly ParagraphInfo[], states: ReadonlyMap<number, ParagraphState>): Record<StateFilter, number> {
+  const counts: Record<StateFilter, number> = { all: 0, unassigned: 0, split: 0, deleted: 0, changed: 0, changedNoSummary: 0, changedNoJustification: 0, breaks: 0 };
   for (const info of infos) {
     if (info.paragraph.order_break) counts.breaks += 1;
     const state = states.get(info.paragraph.id);
     if (state === undefined || state.state === "empty" || state.hidden) continue;
-    for (const filter of STATE_FILTERS) if (filter !== "breaks" && matchesStateFilter(state, filter, rows)) counts[filter] += 1;
+    for (const filter of STATE_FILTERS) if (filter !== "breaks" && matchesStateFilter(state, filter)) counts[filter] += 1;
   }
   return counts;
 }
@@ -394,13 +379,13 @@ export function findNextUnassigned(order: readonly number[], states: ReadonlyMap
 
 // --- 칩 ---
 
-export type ChipTone = "unassigned" | "node" | "deleted" | "split" | "partial" | "empty" | "noJustification" | "targetRemoved";
+export type ChipTone = "unassigned" | "node" | "deleted" | "split" | "partial" | "empty" | "noSummary" | "noJustification" | "targetRemoved";
 
 /**
  * 칩이 여럿인 줄은 이 차례의 첫 칩 하나와 +n(D8) - 손볼 것이 먼저: Target removed › No justification › Split(Partial) › 보낸 곳 › Deleted.
  * Target removed는 서버가 보낸 ParagraphState.target_removed(U10 · D25) - 값이 없으면 그리지 않는다. Unassigned는 줄에 그리지 않는다(D7, 남은 수는 문서 머리)
  */
-export const CHIP_ORDER: Readonly<Record<ChipTone, number>> = { targetRemoved: 0, noJustification: 1, split: 2, partial: 2, node: 3, deleted: 4, empty: 4, unassigned: 5 };
+export const CHIP_ORDER: Readonly<Record<ChipTone, number>> = { targetRemoved: 0, noSummary: 1, noJustification: 1, split: 2, partial: 2, node: 3, deleted: 4, empty: 4, unassigned: 5 };
 
 /** 칩을 D8 차례로 - 같은 차례끼리는 받은 차례 그대로 */
 export function sortChips(chips: readonly Chip[]): Chip[] {
@@ -579,17 +564,10 @@ export function buildParagraphChips(state: ParagraphState | undefined, pending: 
   return sortChips(chips);
 }
 
-/** No justification 칩을 달 문단 - 그 문단 자신이나 그 안 줄의 행 가운데 서버가 사유 없음(no_justification)으로 본 것이 있는 문단 */
-export function listNoJustificationParagraphs(paragraphs: Iterable<ParagraphState>, rows: ReadonlyMap<number, MappingRow>): Set<number> {
+/** No justification 칩을 달 문단 - 서버가 사유 없음으로 본 카드가 있는 문단(거름 No justification과 같은 뜻) */
+export function listNoJustificationParagraphs(paragraphs: Iterable<ParagraphState>): Set<number> {
   const ids = new Set<number>();
-  for (const state of paragraphs) {
-    for (const id of listParagraphMappingIds(state)) {
-      if (isChangedRow(rows.get(id), true)) {
-        ids.add(state.id);
-        break;
-      }
-    }
-  }
+  for (const state of paragraphs) if (state.cards.some((card) => card.editable && card.no_justification)) ids.add(state.id);
   return ids;
 }
 
@@ -768,31 +746,6 @@ export function buildClearCommand(sources: readonly SourceRef[]): AssignCommand 
   return { type: "save", ops: [{ op: "clear", sources: [...sources] }], sources, pick: { mode: "clear", targets: [] } };
 }
 
-/** 행의 대상을 보낼 꼴로 - 문단 · 줄 · Deleted(줄 대상은 줄 id, 0019) */
-export function readRowTarget(row: Pick<MappingRow, "target_kind" | "target_paragraph_id" | "target_line_id">): TargetInput {
-  if (row.target_kind === "paragraph" && row.target_paragraph_id !== null) return { kind: "paragraph", id: row.target_paragraph_id };
-  if (row.target_kind === "line" && row.target_line_id != null) return { kind: "line", id: row.target_line_id };
-  return { kind: "deleted" };
-}
-
-/** 대상 하나를 뺀다(1:다의 목록에서) - 남는 대상으로 다시 정한다(서버가 남는 행의 사유 · 요약을 지킨다). 마지막 하나면 지우기 */
-export function buildRemoveTargetCommand(source: SourceRef, rows: readonly MappingRow[], mappingId: number): AssignCommand {
-  const left = rows.filter((row) => row.id !== mappingId);
-  if (left.length === 0) return buildClearCommand([source]);
-  const targets: TargetInput[] = left.map(readRowTarget);
-  return { type: "save", ops: [{ op: "set", sources: [source], targets }], sources: [source], pick: { mode: "set", targets } };
-}
-
-/** 바뀌지 않음 판정을 뒤집는다(Mark as unchanged · Mark as changed) - null이면 기계 판정으로 되돌린다 */
-export function buildOverrideCommand(mappingId: number, override: UnchangedOverride): AssignCommand {
-  return { type: "save", ops: [{ op: "edit", mapping_id: mappingId, unchanged_override: override }], sources: [], pick: null };
-}
-
-/** 사유를 고친다 - 그 행만(칩은 그대로라 낙관 표시가 없다) */
-export function buildEditExtraCommand(mappingId: number, justificationExtra: string): AssignCommand {
-  return { type: "save", ops: [{ op: "edit", mapping_id: mappingId, justification_extra: justificationExtra.trim() }], sources: [], pick: null };
-}
-
 /** Batch 탭에서 고른 후보 → 한꺼번에 보내는 명령 하나(문단마다 그 To-be 문단으로) */
 export function buildExactSendCommand(items: readonly ExactSendItem[]): AssignCommand {
   return { type: "exact_send", items: items.map((item) => ({ paragraph_id: item.paragraph_id, target_paragraph_id: item.target_paragraph_id })) };
@@ -831,13 +784,6 @@ export function listPendingParagraphIds(commands: Iterable<AssignCommand>): Set<
     for (const source of save.sources) if (source.kind === "paragraph") ids.add(source.id);
   }
   return ids;
-}
-
-/** 덧붙일 사유의 고르는 목록 - 친 글이 든 것만(대소문자 무시), 받은 차례(최근에 쓴 것부터) 그대로 limit개 */
-export function filterPhrases<T extends { text: string }>(phrases: readonly T[], typed: string, limit = 8): T[] {
-  const needle = typed.trim().toLowerCase();
-  const found = needle === "" ? phrases : phrases.filter((phrase) => phrase.text.toLowerCase().includes(needle) && phrase.text.toLowerCase() !== needle);
-  return found.slice(0, limit);
 }
 
 // --- 문단 추천 ---
@@ -954,131 +900,17 @@ export function keepShownCandidates(
   return next;
 }
 
-// --- 바뀌지 않음 (N10) ---
+// --- 바뀐 행의 수 ---
 
-export interface UnchangedChip {
-  tone: "same" | "changed";
-  /** 칩 글의 메시지 열쇠와 값 - Same text · Changed · 2/3 same · Changed */
-  labelKey: "assign.unchanged.same" | "assign.unchanged.changedCount" | "assign.unchanged.changed";
-  params: { matched: number; total: number };
-  /** 사람이 판정을 뒤집었다 */
-  byHuman: boolean;
-}
-
-/** 대상 행의 바뀌지 않음 칩 - 서버가 보낸 값을 그린다. 판정하지 않는 행(Deleted)은 null */
-export function describeUnchanged(row: MappingRow): UnchangedChip | null {
-  const unchanged = row.unchanged;
-  if (unchanged === null) return null;
-  const params = { matched: unchanged.matched, total: unchanged.total };
-  const byHuman = unchanged.override !== null;
-  if (unchanged.state === "same") return { tone: "same", labelKey: "assign.unchanged.same", params, byHuman };
-  // 사람이 바뀜으로 둔 행은 기계 수를 보이지 않는다(기계는 같음이라 했을 수 있다)
-  return { tone: "changed", labelKey: byHuman ? "assign.unchanged.changed" : "assign.unchanged.changedCount", params, byHuman };
-}
-
-/** 진행 띠의 "바뀐 행 · 사유 없음" - 서버가 보낸 실효 상태 · 사유 없음을 센다 */
-export function countChangedRows(rows: Iterable<MappingRow>): { changed: number; noJustification: number } {
-  let changed = 0;
-  let noJustification = 0;
-  for (const row of rows) {
-    if (!isChangedRow(row)) continue;
-    changed += 1;
-    if (row.unchanged?.no_justification === true) noJustification += 1;
-  }
-  return { changed, noJustification };
-}
-
-export interface DiffPart {
-  text: string;
-  changed: boolean;
-}
-
-const MAX_DIFF_CELLS = 250_000; // 단어 표의 칸 수 상한 - 넘으면(아주 긴 문단 둘) 차이를 짚지 않고 통째로 바뀐 것으로 보인다
-
-function joinParts(parts: DiffPart[]): DiffPart[] {
-  const joined: DiffPart[] = [];
-  for (const part of parts) {
-    const last = joined.at(-1);
-    if (last !== undefined && last.changed === part.changed) last.text += part.text;
-    else joined.push({ ...part });
-  }
-  return joined;
-}
-
-/** 단어 단위 차이 - 두 글을 낱말(과 그 사이 빈칸)로 나눠 가장 긴 같은 줄을 남기고 나머지를 바뀐 것으로 짚는다. 보이기만 하는 표시다(판정은 서버) */
-export function diffWords(before: string, after: string): { before: DiffPart[]; after: DiffPart[] } {
-  const a = before.split(/(\s+)/).filter((token) => token !== "");
-  const b = after.split(/(\s+)/).filter((token) => token !== "");
-  if (a.length * b.length > MAX_DIFF_CELLS) return { before: [{ text: before, changed: true }], after: [{ text: after, changed: true }] };
-  // lcs[i][j] = a[i:] · b[j:]의 가장 긴 같은 줄 길이
-  const lcs = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
-  for (let i = a.length - 1; i >= 0; i -= 1) {
-    for (let j = b.length - 1; j >= 0; j -= 1) lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
-  }
-  const left: DiffPart[] = [];
-  const right: DiffPart[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) {
-      left.push({ text: a[i], changed: false });
-      right.push({ text: b[j], changed: false });
-      i += 1;
-      j += 1;
-    } else if (lcs[i + 1][j] >= lcs[i][j + 1]) {
-      left.push({ text: a[i], changed: true });
-      i += 1;
-    } else {
-      right.push({ text: b[j], changed: true });
-      j += 1;
+/** 진행 수의 풀이 - 바뀐 카드(Excel 행)와 그 가운데 Change summary · 사유가 빈 수. 서버가 보낸 값을 센다 */
+export function countChangedCards(states: Iterable<ParagraphState>): { changed: number; noSummary: number; noJustification: number } {
+  const counts = { changed: 0, noSummary: 0, noJustification: 0 };
+  for (const state of states) {
+    for (const card of state.cards) {
+      if (card.state === "changed") counts.changed += 1;
+      if (card.no_change_summary) counts.noSummary += 1;
+      if (card.no_justification) counts.noJustification += 1;
     }
   }
-  for (; i < a.length; i += 1) left.push({ text: a[i], changed: true });
-  for (; j < b.length; j += 1) right.push({ text: b[j], changed: true });
-  // 빈칸은 바뀐 낱말 사이에 있을 때만 바뀐 것으로 잇는다 - 빈칸만 바뀐 것은 짚지 않는다
-  const unmark = (parts: DiffPart[]) =>
-    parts.map((part, at) => (part.text.trim() === "" ? { ...part, changed: Boolean(parts[at - 1]?.changed && parts[at + 1]?.changed) } : part));
-  return { before: joinParts(unmark(left)), after: joinParts(unmark(right)) };
-}
-
-export interface CompareRow {
-  basis: CompareBasis;
-  asis: DiffPart[] | null;
-  tobe: DiffPart[] | null;
-  /** 그 줄의 아이콘(이름째 견준 것)과 그림을 읽을 문서 - 칩은 글 조각 사이 그 자리에 그린다 */
-  asisIcons: CompareIcons | null;
-  tobeIcons: CompareIcons | null;
-  /** To-be 줄의 문단 라벨(서버 Step No. 꼴) */
-  tobeLabel: string | null;
-}
-
-export interface CompareIcons {
-  tokens: IconToken[];
-  documentId: number;
-}
-
-function readIcons(line: { icon_tokens?: IconToken[]; document_id?: number } | undefined): CompareIcons | null {
-  return line?.icon_tokens && line.icon_tokens.length > 0 ? { tokens: line.icon_tokens, documentId: line.document_id ?? 0 } : null;
-}
-
-/** 두 단 비교의 줄 - 맺은 쌍은 한 줄에. order 쌍만 단어 차이를 짚고, same · contained는 차이 없이 보인다 */
-export function buildCompareRows(compare: MappingCompare): CompareRow[] {
-  return compare.pairs.map((pair) => {
-    const asisLine = pair.asis_index === null ? undefined : compare.asis[pair.asis_index];
-    const asis = pair.asis_index === null ? null : (asisLine?.text ?? "");
-    const tobeLine = pair.tobe_index === null ? undefined : compare.tobe[pair.tobe_index];
-    const tobe = tobeLine === undefined ? null : tobeLine.text;
-    const icons = { asisIcons: readIcons(asisLine), tobeIcons: readIcons(tobeLine) };
-    if (pair.basis === "order" && asis !== null && tobe !== null) {
-      const diff = diffWords(asis, tobe);
-      return { basis: pair.basis, asis: diff.before, tobe: diff.after, tobeLabel: tobeLine?.paragraph_label ?? null, ...icons };
-    }
-    return {
-      basis: pair.basis,
-      asis: asis === null ? null : [{ text: asis, changed: false }],
-      tobe: tobe === null ? null : [{ text: tobe, changed: false }],
-      tobeLabel: tobeLine?.paragraph_label ?? null,
-      ...icons,
-    };
-  });
+  return counts;
 }

@@ -4,8 +4,8 @@ DB를 모르는 순수 계산이다(N11-R1). 읽기는 export.py가 한다.
 한 곳에만 두는 판정(제품 명세 §3 G15): To-be Step No. 꼴 `format_step_no`(번호 없는 To-be 문단은 가장 가까운 윗 번호 문단의 것 — 사용자 결정
 2026-12-10). 행은 구간(대상 집합이 같은 내용 줄)마다 대상 문단 하나에 한 행이다(1차 G1의 "같은 섹션의 묶음은 한 행"은 없어졌다).
 물려받기와 문단 상태는 mapping_rules의 `resolve_targets` · `read_paragraph_state`를, 내용 줄은 paragraphs의 `is_content_line`(숨은 줄 · 그림 ·
-캡션 · 표 자리 줄 제외)을, Change summary 조각은 `change_summary.build_change_segments`를, 사유 없음은
-`unchanged_rules.is_changed_without_justification`을 부른다(둘째 구현을 두지 않는다).
+캡션 · 표 자리 줄 제외)을, 구간 · 행 대상 묶기는 `row_groups`를, 사유 · 요약 없음은 `unchanged_rules.is_changed_without_justification` ·
+`is_changed_without_summary`를 부른다(둘째 구현을 두지 않는다). Change summary는 사람이 넣은 글만 싣는다 — 여기서 계산하지 않는다.
 
 내용 글(Simple Description)은 구간 첫 줄이고, 시스템 값(머리 · `Deleted` · 경고 말)은 영어 한 벌이다. 숨은 줄뿐인 문단과 내용 줄이
 없는 문단(empty)은 행이 없다.
@@ -17,8 +17,8 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import PurePath
 
-from app.sop.change_summary import build_change_segments
-from app.sop.constants import ASIS_SIDE, PARAGRAPH_LABEL_KINDS, TARGET_DELETED, TARGET_LINE, TARGET_PARAGRAPH, TOBE_SIDE
+from app.sop.change_summary import cap_cell_text, join_summaries
+from app.sop.constants import ASIS_SIDE, PARAGRAPH_LABEL_KINDS, TARGET_DELETED, TARGET_LINE, TOBE_SIDE
 from app.sop.excel_export import format_kst
 from app.sop.icon_rules import insert_icon_marks
 from app.sop.mapping_rules import (
@@ -28,13 +28,13 @@ from app.sop.mapping_rules import (
     STATE_SPLIT,
     STATE_UNASSIGNED,
     SourceRef,
-    Target,
     index_rows,
     read_paragraph_state,
     resolve_targets,
 )
 from app.sop.numbering import get_content_start
-from app.sop.paragraphs import is_content_line, is_object_kind, pick_head_line
+from app.sop.paragraphs import is_content_line, is_object_kind
+from app.sop.row_groups import RowTarget, Run, group_row_targets, join_justifications, list_covering_ids, split_runs
 from app.sop.segment import trim_blank_range
 from app.sop.template_rules import is_old_format
 from app.sop.sheet_model import (
@@ -56,15 +56,11 @@ from app.sop.sheet_model import (
 )
 from app.sop.unchanged_rules import (
     STATE_CHANGED,
-    CompareLine,
-    TobeIndex,
     is_changed_without_justification,
-    make_stored_compare_line,
+    is_changed_without_summary,
 )
 
 DELETED_TEXT = "Deleted"  # 시스템 값 — 출력 언어와 상관없이 영어(D3)
-# 바뀐 행인데 기계 조각이 없을 때(사람이 바뀜으로 뒤집었고 글은 같다)의 Change summary — 묶음 출력 언어로(옛 D12 문구)
-REVISED_TEXT = {"en": "Revised", "ko": "수정"}
 MAX_DESCRIPTION_CHARS = 300  # Simple Description 길이 — 넘으면 자르고 "…"(한 칸이 한 줄 요약으로 읽히게)
 ELLIPSIS = "…"
 
@@ -248,6 +244,8 @@ class SnapMapping:
     target_paragraph_id: int | None
     position: int
     justification_extra: str = ""  # 사람 Justification 전체(사용자 결정 2026-12-06 — 묶음 사유는 Info에만)
+    change_summary: str = ""  # 사람이 넣은 Change summary(비교 · AI · Pick list · 직접)
+    change_summary_segments: tuple[ChangeSegment, ...] = ()  # 비교에서 넣고 고치지 않은 글의 조각 — Excel이 서식 있는 글로 쓴다
     unchanged_state: str | None = None  # 바뀌지 않음 실효 상태(N10, unchanged.judge_rows) — same | changed, 판정하지 않은 행은 None
     target_line_id: int | None = None  # 줄 대상의 To-be 줄(0019) — Excel의 줄 대상 풀이는 스텝 3(Task 3.2)
 
@@ -272,8 +270,6 @@ class BundleSnapshot:
     mappings: tuple[SnapMapping, ...]
     icon_names: Mapping[str, str] = field(default_factory=dict)  # MD5 → 토큰 이름(묶음 > 사전, 출력 언어) — Simple Description의 `[이름]`
     unnamed_icons: int = 0  # 묶음에 나온 아이콘 종류 가운데 이름 없는 수(N06) — Info 시트 · 남은 일
-    # 매핑 대상 To-be 문단마다 견줄 줄(unchanged.CompareInputs.list_target_lines — 그 문단의 보이는 줄만) — Change summary 재료
-    target_lines: Mapping[int, Sequence[CompareLine]] = field(default_factory=dict)
     # 줄 대상의 To-be 줄마다 자리(줄 단위 매핑 설계 §5.6) — 행 묶음 · Step No. 표지 · 문단 채우기. 없는 줄(지워진 줄)은 빠진다
     tobe_line_places: Mapping[int, SnapTargetLine] = field(default_factory=dict)
 
@@ -307,26 +303,11 @@ def list_ready(snapshot: BundleSnapshot, side: str) -> list[SnapDocument]:
 
 
 @dataclass(frozen=True)
-class Run:
-    """한 As-is 문단 안에서 대상 집합이 같은 내용 줄이 이어진 구간 — targets는 그 첫 줄의 풀이(position 차례), line_targets는 줄마다의
-    풀이(같은 대상이라도 줄마다 다른 매핑 행에서 왔을 수 있다 — 행의 사람 글은 이것을 모두 본다)."""
-
-    lines: tuple[SnapLine, ...]
-    targets: tuple[Target, ...]
-    line_targets: tuple[tuple[Target, ...], ...]
-
-
-@dataclass(frozen=True)
 class ResolvedParagraph:
     document: SnapDocument
     paragraph: SnapParagraph
     state: str  # mapping_rules.PARAGRAPH_STATES
-    runs: tuple[Run, ...] = field(default_factory=tuple)  # empty 문단은 빈 목록
-
-
-def _get_target_set(targets: Iterable[Target]) -> frozenset[tuple[str, int | None, int | None]]:
-    """구간 열쇠 — 줄 대상은 줄까지 본다(다른 To-be 줄로 간 As-is 줄은 다른 구간, 설계 §5.6)."""
-    return frozenset(target.key for target in targets)
+    runs: tuple[Run[SnapLine], ...] = field(default_factory=tuple)  # empty 문단은 빈 목록
 
 
 def resolve_paragraphs(snapshot: BundleSnapshot) -> list[ResolvedParagraph]:
@@ -343,13 +324,7 @@ def resolve_paragraphs(snapshot: BundleSnapshot) -> list[ResolvedParagraph]:
                 resolve_targets(SourceRef(line_id=line.id, paragraph_id=paragraph.id, document_id=document.id), by_source, line_paragraph)
                 for line in content
             ]
-            runs: list[Run] = []
-            for line, targets in zip(content, per_line, strict=True):
-                if runs and _get_target_set(runs[-1].targets) == _get_target_set(targets):
-                    last = runs[-1]
-                    runs[-1] = Run(lines=(*last.lines, line), targets=last.targets, line_targets=(*last.line_targets, tuple(targets)))
-                else:
-                    runs.append(Run(lines=(line,), targets=tuple(targets), line_targets=(tuple(targets),)))
+            runs = split_runs(zip(content, per_line, strict=True))
             resolved.append(ResolvedParagraph(document=document, paragraph=paragraph, state=read_paragraph_state(per_line), runs=tuple(runs)))
     return resolved
 
@@ -413,40 +388,6 @@ class StepPlaces:
         return format_line_step_no(markers, steps[at], _Prefix(steps, at))
 
 
-@dataclass(frozen=True)
-class RowTarget:
-    """행 하나의 대상 — 문단 · Deleted는 대상 하나, 줄 대상은 같은 To-be 문단의 줄 묶음(line_ids는 문서 차례, 설계 §5.6).
-    mapping_id는 그 묶음에서 처음 본 매핑 행(화면 meta)."""
-
-    kind: str
-    paragraph_id: int | None
-    line_ids: tuple[int, ...]
-    mapping_id: int
-
-    def is_covered_by(self, target: Target) -> bool:
-        """그 풀이가 이 행 대상의 것인가 — 줄 대상은 묶음의 줄, 그 밖은 (종류, 문단)."""
-        if self.kind == TARGET_LINE:
-            return target.kind == TARGET_LINE and target.line_id in self.line_ids
-        return target.kind == self.kind and target.paragraph_id == self.paragraph_id
-
-
-def group_row_targets(targets: Sequence[Target], places: Mapping[int, SnapTargetLine]) -> list[RowTarget]:
-    """구간의 대상들을 행 대상으로 — 문단 · Deleted는 하나씩, 줄 대상은 To-be 문단마다 한 묶음(첫 등장 차례, 줄은 문서 차례). 자리를
-    모르는 줄(지워진 줄 — 쓰기 길이 막지만 낡은 스냅숏)은 행을 내지 않는다."""
-    groups: dict[tuple[str, int | None], list[Target]] = {}
-    for target in targets:
-        if target.kind == TARGET_LINE and (target.line_id is None or target.line_id not in places):
-            continue
-        groups.setdefault((target.kind, target.paragraph_id), []).append(target)
-    found = []
-    for (kind, paragraph_id), items in groups.items():
-        line_ids = tuple(sorted(
-            dict.fromkeys(item.line_id for item in items if item.line_id is not None), key=lambda line_id: places[line_id].order,
-        )) if kind == TARGET_LINE else ()
-        found.append(RowTarget(kind=kind, paragraph_id=paragraph_id, line_ids=line_ids, mapping_id=items[0].mapping_id))
-    return found
-
-
 def _build_target_cells(target: RowTarget | None, places: StepPlaces, line_places: Mapping[int, SnapTargetLine]) -> tuple[str, str, str]:
     """To-be Doc No. · Title · Step No. — 미배정은 빈칸, 삭제 `Deleted`(범위 밖은 숨김이라 행이 없다), 줄 묶음은 format_line_step_no."""
     if target is None:
@@ -463,16 +404,9 @@ def _build_target_cells(target: RowTarget | None, places: StepPlaces, line_place
     return get_doc_label(document), document.title, step
 
 
-def list_run_mappings(run: Run, target: RowTarget, rows_by_id: Mapping[int, SnapMapping]) -> list[SnapMapping]:
-    """구간의 줄들에게 그 행 대상(줄 묶음이면 묶음의 줄)을 준 매핑 행 전부 — 줄 차례, 같은 행은 한 번. 문단 · 문서의 행과 줄 자신의
-    행이 섞일 수 있다."""
-    found = dict.fromkeys(item.mapping_id for targets in run.line_targets for item in targets if target.is_covered_by(item))
-    return [rows_by_id[mapping_id] for mapping_id in found if mapping_id in rows_by_id]
-
-
-def join_distinct(texts: Iterable[str]) -> str:
-    """빈 글을 빼고 같은 글은 한 번만, 차례대로 줄바꿈으로 잇는다 — 한 행에 든 여러 매핑 행의 사람 글."""
-    return "\n".join(dict.fromkeys(text.strip() for text in texts if text.strip()))
+def list_run_mappings(run: Run[SnapLine], target: RowTarget, rows_by_id: Mapping[int, SnapMapping]) -> list[SnapMapping]:
+    """구간의 줄들에게 그 행 대상을 준 매핑 행 전부 — 판정은 row_groups.list_covering_ids."""
+    return [rows_by_id[mapping_id] for mapping_id in list_covering_ids(run.line_targets, target) if mapping_id in rows_by_id]
 
 
 @dataclass(frozen=True)
@@ -481,7 +415,7 @@ class RowSource:
     covering은 그 구간의 줄들에게 그 대상을 준 매핑 행 전부(list_run_mappings)다. 행의 칸 · Info · 남은 일이 모두 이것을 읽는다."""
 
     resolved: ResolvedParagraph
-    run: Run
+    run: Run[SnapLine]
     target: RowTarget | None
     covering: tuple[SnapMapping, ...]
 
@@ -493,13 +427,26 @@ class RowSource:
 
     @property
     def justification(self) -> str:
-        """Justification 칸 글 — 덮는 행의 사람 사유를 모은 것(대상만 같고 행이 다른 줄의 글이 사라지지 않게)."""
-        return join_distinct(item.justification_extra for item in self.covering)
+        """Justification 칸 글 — 덮는 행의 사람 사유를 모은 것(대상만 같고 행이 다른 줄의 글이 사라지지 않게). 이은 글은 칸 글 상한에서 자른다."""
+        return cap_cell_text(join_justifications((item.source_kind, item.justification_extra) for item in self.covering))
 
     @property
     def lacks_justification(self) -> bool:
         """바뀐 행인데 칸의 사유가 빈가 — 남은 일 changedNoJustification · Info가 칸과 같은 기준으로 센다(판정 is_changed_without_justification)."""
         return is_changed_without_justification(self.state, self.justification)
+
+    @property
+    def change_summary(self) -> tuple[str, list[ChangeSegment]]:
+        """Change summary 칸 — 사람이 넣은 글만(사용자 결정 2026-12-11). 바뀐 행이면 덮는 행의 다른 글을 줄바꿈으로 잇고, 비교에서 넣어 서식이 남은
+        글이 있으면 조각으로 낸다(없으면 빈 목록 — 평문, change_summary.join_summaries). 같은 행 · Deleted · 미배정은 빈칸이다."""
+        if self.state != STATE_CHANGED:
+            return "", []
+        return join_summaries((item.change_summary, item.change_summary_segments) for item in self.covering)
+
+    @property
+    def lacks_change_summary(self) -> bool:
+        """바뀐 행인데 넣은 Change summary가 없나 — 남은 일 changedNoSummary(판정 is_changed_without_summary)."""
+        return is_changed_without_summary(self.state, self.change_summary[0])
 
 
 def list_row_sources(snapshot: BundleSnapshot, resolved: Sequence[ResolvedParagraph]) -> Iterator[RowSource]:
@@ -523,65 +470,17 @@ def count_changed_rows(sources: Iterable[RowSource]) -> tuple[int, int]:
     return sum(1 for item in found if item.state == STATE_CHANGED), sum(1 for item in found if item.lacks_justification)
 
 
-_COMPARED_KINDS = (TARGET_PARAGRAPH, TARGET_LINE)  # 글을 견주는 대상 — Deleted는 견줄 To-be 글이 없다
-
-
-class _ChangeContext:
-    """Change summary 재료를 행마다 다시 짜지 않게 — As-is 줄은 줄마다, To-be는 대상 문단마다 한 번(TobeIndex). As-is 대표 줄은 판정
-    (unchanged._load_asis)과 같은 함수(make_stored_compare_line)로 번호를 뗀 제목을 견준다 — 판정과 조각이 갈리지 않게."""
-
-    def __init__(self, snapshot: BundleSnapshot) -> None:
-        self._snapshot = snapshot
-        self._asis: dict[int, CompareLine] = {}
-        self._tobe: dict[tuple[int, tuple[int, ...]], TobeIndex] = {}
-
-    def _get_asis(self, line: SnapLine, paragraph: SnapParagraph) -> CompareLine:
-        found = self._asis.get(line.id)
-        if found is None:
-            head = pick_head_line(paragraph.lines)
-            found = self._asis[line.id] = make_stored_compare_line(
-                line, title_of=(paragraph.label, paragraph.label_kind) if head is not None and head.id == line.id else None,
-                names=self._snapshot.icon_names,
-            )
-        return found
-
-    def _get_tobe(self, paragraph_id: int, line_ids: tuple[int, ...] = ()) -> TobeIndex:
-        """대상 문단의 견줄 줄 — 줄 묶음이면 그 줄만(보이는 줄, 문서 차례 — 설계 §5.6)."""
-        key = (paragraph_id, line_ids)
-        found = self._tobe.get(key)
-        if found is None:
-            lines = list(self._snapshot.target_lines.get(paragraph_id, ()))
-            if line_ids:
-                lines = [line for line in lines if line.id in line_ids]
-            found = self._tobe[key] = TobeIndex(lines)
-        return found
-
-    def build_segments(self, source: RowSource) -> list[ChangeSegment]:
-        """Change summary 조각(사용자 결정 2026-12-06) — 행의 실효 상태(RowSource.state)가 바뀜이면 구간의 줄과 대상 문단의 보이는 줄을 견준
-        조각, 같음이면 빈칸(U4). 대상이 문단이 아닌 행(Deleted)은 빈칸."""
-        target = source.target
-        if target is None or target.kind not in _COMPARED_KINDS or target.paragraph_id is None or source.state != STATE_CHANGED:
-            return []
-        return build_change_segments(
-            [self._get_asis(line, source.resolved.paragraph) for line in source.run.lines], self._get_tobe(target.paragraph_id, target.line_ids),
-            output_lang=self._snapshot.output_lang,
-        )
-
-
 def build_restructuring_rows(snapshot: BundleSnapshot, resolved: Sequence[ResolvedParagraph] | None = None) -> list[SheetRow]:
     """Restructuring 자료 행(머리 줄 없이) — 한 행은 As-is 문단 하나의 구간 하나 × 대상 문단 하나(D1 · N11-R1 — 한 구간이 문단 둘로 가면
     행도 둘, 같은 문단의 문단들을 한 행에 잇지 않는다).
 
-    Change summary는 기계가 계산한 조각(_ChangeContext.build_segments — 칸에 서식 있는 글로) — 바뀐 행인데 조각이 없으면(사람이 바뀜으로 뒤집었고
-    글은 같다) 묶음 언어의 REVISED_TEXT. Justification은 RowSource.justification(덮는 매핑 행 전부의 사람 사유). 묶음 사유는 행에 넣지 않는다
+    Change summary는 사람이 넣은 글만(RowSource.change_summary — 넣은 것이 없으면 빈칸). Justification은 RowSource.justification(덮는 매핑 행 전부의 사람 사유). 묶음 사유는 행에 넣지 않는다
     (Info에만, 사용자 결정 2026-12-06). resolved는 이미 푼 resolve_paragraphs(없으면 여기서 푼다). meta는 화면만 읽는다: paragraph_id · mapping_id(첫 줄의
     행, 미배정 행은 None) · shared_cols(같은 As-is 문단의 윗행과 같은 칸 1 · 2 · 3 · 4 · 9, cells 자리 0부터). 파일에는 값을 그대로 쓴다(N11-R2).
     """
     places, asis_places = StepPlaces(snapshot), StepPlaces(snapshot, ASIS_SIDE)
     rows_by_id = {mapping.id: mapping for mapping in snapshot.mappings}
-    changes = _ChangeContext(snapshot)
     change_col = R_COLUMN_KEYS.index("change") + 1
-    revised = REVISED_TEXT.get(snapshot.output_lang, REVISED_TEXT["en"])
     rows: list[SheetRow] = []
     previous: list[str] | None = None
     last_paragraph: int | None = None
@@ -601,14 +500,13 @@ def build_restructuring_rows(snapshot: BundleSnapshot, resolved: Sequence[Resolv
             )
         target = source.target
         mapping = rows_by_id.get(target.mapping_id) if target is not None else None
-        segments = changes.build_segments(source)
-        is_revised = not segments and source.state == STATE_CHANGED and target is not None and target.kind in _COMPARED_KINDS
+        summary, segments = source.change_summary
         texts = [
             get_doc_label(source.resolved.document), source.resolved.document.version,
             # 보통 문단은 문서에 적힌 번호 그대로 — 오브젝트 · 이름 넣은 번호 없는 문단은 Step No. 꼴(`Rinse (7.2)`, L-name)
             asis_places.get_step_no(paragraph_id) if is_object or (paragraph.label_kind == KIND_NONE and paragraph.name) else paragraph.label,
             description, *_build_target_cells(target, places, snapshot.tobe_line_places),
-            revised if is_revised else "",  # 조각이 있으면 make_row가 조각 글로 채운다
+            summary,  # 조각이 있으면 make_row가 조각 글로 채운다(같은 글)
             source.justification,
         ]
         row = make_row("group_start" if previous is None else "in_group", texts, segments={change_col: segments})

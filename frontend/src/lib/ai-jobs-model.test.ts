@@ -21,7 +21,7 @@ function request(id: string, bundleId: number, jobs: Partial<typeof NONE>, finis
   const counts = { ...NONE, ...jobs };
   return {
     request_id: id, bundle_id: bundleId, bundle_code: `BND-000${bundleId}`, bundle_title: "SYNTHETIC", kind: "section_rank", bundles: 1,
-    total: Object.values(counts).reduce((sum, n) => sum + n, 0), paragraphs: 10, jobs: counts, error_counts: errors, background: false,
+    total: Object.values(counts).reduce((sum, n) => sum + n, 0), paragraphs: 10, jobs: counts, error_counts: errors, background: false, ahead: null,
     requested_by_me: true, created_at: "2026-12-04T09:00:00+09:00", started_at: null, finished_at: finished ? "2026-12-04T09:01:00+09:00" : null,
   };
 }
@@ -59,9 +59,27 @@ describe("ai jobs model", () => {
       ["bundle-2", ["run"]],
       ["bundle-1", ["two", "old"]],
     ]);
-    expect(getBundleSignature(data(...list), 1)).toBe("1:0:1:0:0:0");
-    expect(getBundleSignature(null, 1)).toBe("0:0:0:0:0:0");
+    expect(getBundleSignature(data(...list), 1, "section_rank")).toBe("1:0:1:0:0:0");
+    expect(getBundleSignature(null, 1, "section_rank")).toBe("0:0:0:0:0:0");
     expect(getTopError(request("e", 1, { failed: 3 }, true, { timeout: 1, invalid_reply: 2 }))).toBe("invalid_reply");
+  });
+
+  it("signs each kind of work on its own: a written Change summary does not ask the suggestions again, and its place in line counts", () => {
+    const writing: RecentAiRequest = { ...request("w", 1, { queued: 1 }, false), kind: "change_summary", ahead: 2 };
+    const ranked = request("r", 1, { done: 1 }, true);
+
+    expect(getBundleSignature(data(writing, ranked), 1, "section_rank")).toBe("0:0:1:0:0:0");
+    expect(getBundleSignature(data(writing, ranked), 1, "change_summary")).toBe("1:0:0:0:0:0|2");
+    expect(getBundleSignature(data({ ...writing, ahead: 1 }), 1, "change_summary")).toBe("1:0:0:0:0:0|1");
+  });
+
+  it("changes when one more Change summary finishes even if the capped list keeps the same counts", () => {
+    const done = (id: string, at: string): RecentAiRequest => ({ ...request(id, 1, { done: 1 }, true), kind: "change_summary", finished_at: at });
+
+    const before = getBundleSignature(data(done("a", "2026-12-04T09:01:00+09:00"), done("b", "2026-12-04T09:02:00+09:00")), 1, "change_summary");
+    const after = getBundleSignature(data(done("b", "2026-12-04T09:02:00+09:00"), done("c", "2026-12-04T09:03:00+09:00")), 1, "change_summary");
+
+    expect(after).not.toBe(before);
   });
 
   it("gives a request over several bundles its own line instead of filing it under one bundle", () => {

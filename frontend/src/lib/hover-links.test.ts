@@ -40,7 +40,7 @@ const INFOS = listParagraphInfos([ASIS], ASIS_INDEX);
 const VIEW: TreeView = { folds: { paragraphs: new Set(), documents: new Set() }, keep: null, showHidden: false };
 const target = (paragraph_id: number | null, kind: ResolvedTarget["kind"] = "paragraph"): ResolvedTarget => ({ kind, paragraph_id, via: "paragraph", mapping_id: 1 });
 const state = (id: number, name: ParagraphState["state"], targets: ResolvedTarget[] = [], line_targets: ParagraphState["line_targets"] = null): ParagraphState => ({
-  id, document_id: 1, state: name, hidden: false, targets, line_targets,
+  id, document_id: 1, state: name, hidden: false, targets, line_targets, cards: [],
 });
 // 7.1 → 1.1 · 2.1, 7.2 → 1.1(줄마다 풀이), 7.3 → Deleted
 const STATES = new Map<number, ParagraphState>([

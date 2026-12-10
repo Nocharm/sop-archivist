@@ -64,7 +64,7 @@ export async function isInViewport(page, selector) {
 // ---------- 항목 ----------
 
 const MEMBER = "qa.member";
-const ADMIN_TABS = ["access", "directory", "batch", "ai", "justifications"];
+const ADMIN_TABS = ["access", "directory", "batch", "ai", "picklists"];
 const BUNDLE_TAILS = ["", "/assign", "/export"];
 const PLAIN_SCENES = ["/", "/manual", "/account"];
 

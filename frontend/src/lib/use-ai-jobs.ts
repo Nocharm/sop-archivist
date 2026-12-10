@@ -7,7 +7,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import { ApiError } from "./api";
-import { getRecentAiJobs, type RecentAiJobs } from "./api-ai";
+import { getRecentAiJobs, type AiJobKind, type RecentAiJobs } from "./api-ai";
 import { getBundleSignature, getNextPollMs, getRetryMs } from "./ai-jobs-model";
 
 export interface AiJobsSnapshot {
@@ -132,9 +132,9 @@ export function useAiJobsSnapshot(): AiJobsSnapshot {
   return useSyncExternalStore(subscribe, () => snapshot, () => EMPTY);
 }
 
-/** 한 묶음의 작업 지문(ai-jobs-model getBundleSignature) - 작업이 쌓이거나 끝날 때만 바뀐다. 폴러가 꺼져 있으면 늘 같은 값 */
-export function useAiBundleSignature(bundleId: number): string {
-  return useSyncExternalStore(subscribe, () => getBundleSignature(snapshot.data, bundleId), () => "");
+/** 한 묶음에서 그 갈래 작업의 지문(ai-jobs-model getBundleSignature) - 작업이 쌓이거나 끝날 때만 바뀐다. 폴러가 꺼져 있으면 늘 같은 값 */
+export function useAiBundleSignature(bundleId: number, kind: AiJobKind): string {
+  return useSyncExternalStore(subscribe, () => getBundleSignature(snapshot.data, bundleId, kind), () => "");
 }
 
 export function useSeenFailures(): ReadonlySet<string> {

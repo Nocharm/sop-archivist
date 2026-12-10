@@ -1,5 +1,5 @@
 """결과 Excel 행 짓기(순수) — build_restructuring_rows의 경우와 구간 나누기(N11-T1 · AC1), 숨은 줄(AC2), 그림만 든 문단(AC5), 흐린
-칸(N11-R2), Documents · Info 시트(N11-R4 · R5), 바뀌지 않음에 따른 기계 Change summary(N10-R8)와 행의 사람 Justification(사용자 결정
+칸(N11-R2), Documents · Info 시트(N11-R4 · R5), 사람이 넣은 Change summary(사용자 결정 2026-12-11 — 계산한 조각은 없다)와 행의 사람 Justification(사용자 결정
 2026-12-06 — 묶음 사유는 Info에만), 대상 문단마다 한 행(한 문단 모델 §7 — 같은 섹션 묶음 한 행 규칙은 없다)."""
 
 from dataclasses import replace
@@ -24,8 +24,7 @@ from app.sop.export_rows import (
     list_row_sources,
     resolve_paragraphs,
 )
-from app.sop.sheet_model import find_shared_cols
-from app.sop.unchanged_rules import make_compare_line
+from app.sop.sheet_model import ChangeSegment, find_shared_cols
 
 _ids = iter(range(1000, 100_000))
 
@@ -81,24 +80,14 @@ MAPPINGS = (
 )
 
 
-# 대상 문단마다 견줄 To-be 줄(Change summary 재료) — 1.2는 낱말을 더했고, Chapter 3은 낱말 둘을 바꿨고, 2.1은 같은 글, 6.1.2는 뒤에 글을 더했다
-TOBE_LINES = {
-    102: (make_compare_line(None, "en", "Check the calibration label on the balance before use.", paragraph_id=102),),
-    103: (make_compare_line(None, "en", "Zero the balance after a warm-up of 30 minutes.", paragraph_id=103),),
-    104: (make_compare_line(None, "en", "Clean the pan with a dry cloth.", paragraph_id=104),),
-    106: (make_compare_line(None, "en", "Record the result in the logbook.", paragraph_id=106),),
-    107: (make_compare_line(None, "en", "Record the result in the logbook and keep it for 5 years.", paragraph_id=107),),
-}
-
-
 def snapshot(
-    *documents: SnapDocument, mappings: tuple[SnapMapping, ...] = MAPPINGS, lang: str = "en", target_lines: dict | None = None,
+    *documents: SnapDocument, mappings: tuple[SnapMapping, ...] = MAPPINGS, lang: str = "en",
     tobe_line_places: dict | None = None,
 ) -> BundleSnapshot:
     return BundleSnapshot(
         bundle_id=1, code="BND-0001", title="SYNTHETIC bundle", output_lang=lang,
         default_justification="Synthetic: per-instrument SOPs regrouped.", documents=documents, mappings=mappings,
-        target_lines=TOBE_LINES if target_lines is None else target_lines, tobe_line_places=tobe_line_places or {},
+        tobe_line_places=tobe_line_places or {},
     )
 
 
@@ -275,36 +264,37 @@ def _segments(row) -> list[tuple[str, str]]:  # noqa: ANN001 -- SheetRow
     return [(piece.kind, piece.text) for piece in cell.segments or ()]
 
 
-def test_change_summary_is_computed_per_run_and_target_when_the_row_changed() -> None:
-    # 1 같음 · 2~5 바뀜 · 6 Deleted(판정 없음). 1:다(7.5)는 대상마다 제 문단 글과 견준다. 바뀜인데 글이 같으면(2.1 — 사람이 바뀜으로 뒤집은 행)
-    # 조각 대신 묶음 언어의 "Revised"(옛 D12 문구)
-    mappings = _with_states("same", "changed", "changed", "changed", "changed", None)
+def test_change_summary_shows_only_the_text_a_person_entered_on_a_changed_row() -> None:
+    # 1 같음(글을 넣어도 빈칸) · 2 바뀜+직접 넣은 글 · 3 바뀜+비교에서 넣은 서식 조각 · 4 바뀜인데 넣은 글 없음(기계 비교 · "Revised" 없이 빈칸)
+    # · 5 바뀜+글 · 6 Deleted(빈칸). 1:다(7.5)는 덮는 매핑 행마다 제 글이다
+    pieces = (ChangeSegment(kind="same", text="Zero the balance "), ChangeSegment(kind="add", text="after warm-up"))
+    base = _with_states("same", "changed", "changed", "changed", "changed", None)
+    mappings = (
+        replace(base[0], change_summary="Ignored on a same row."),
+        replace(base[1], change_summary="Warm-up added."),
+        replace(base[2], change_summary="Zero the balance after warm-up", change_summary_segments=pieces),
+        base[3],
+        replace(base[4], change_summary="Kept for 5 years."),
+        replace(base[5], change_summary="Ignored on a deleted row."),
+    )
 
     rows = build_restructuring_rows(snapshot(ASIS, WI, SOP, mappings=mappings))
 
-    assert [_segments(row) for row in rows] == [
-        [],
-        [("same", "… balance after "), ("add", "a "), ("same", "warm-up "), ("add", "of 30 minutes"), ("same", ".")],
-        [("same", "… with a "), ("del", "soft brush"), ("add", "dry cloth"), ("same", ".")],
-        [],
-        [("same", "… the logbook "), ("add", "and keep it for 5 years"), ("same", ".")],
-        [],
-        [],
-    ]
-    assert [row.cells[7].text for row in rows][3] == "Revised" and rows[3].cells[7].segments is None
-    assert all(row.cells[7].text == "".join(text for _, text in _segments(row)) for row in rows if row.cells[7].segments)  # 칸 글 = 조각 글
+    assert [row.cells[7].text for row in rows] == ["", "Warm-up added.", "Zero the balance after warm-up", "", "Kept for 5 years.", "", ""]
+    assert [_segments(row) for row in rows] == [[], [], [("same", "Zero the balance "), ("add", "after warm-up")], [], [], [], []]
+    assert rows[1].cells[7].segments is None  # 직접 넣은 평문은 조각이 없다
 
 
-def test_a_row_turned_changed_by_hand_reads_revised_in_the_bundle_language() -> None:
+def test_a_changed_row_without_an_entered_summary_stays_blank_in_both_languages() -> None:
+    # 사람이 바뀜으로 뒤집었어도 넣은 글이 없으면 빈칸 — 영어 "Revised" · 한국어 "수정" 대체 글은 없다
     mappings = _with_states("changed", None, None, None, None, None)
-
-    english = build_restructuring_rows(snapshot(ASIS, WI, SOP, mappings=mappings))
-    korean_lines = {**TOBE_LINES, 102: (*TOBE_LINES[102], make_compare_line(None, "ko", "저울의 교정 표시를 확인한다.", paragraph_id=102))}
     korean_same = replace(SAME, lines=tuple(replace(item, hidden=item.lang == "en") for item in SAME.lines))  # 한국어 묶음 — 영어 줄이 숨는다
     korean_asis = replace(ASIS, paragraphs=(PICTURE, korean_same, *ASIS.paragraphs[2:]))
-    korean = build_restructuring_rows(snapshot(korean_asis, WI, SOP, mappings=mappings, lang="ko", target_lines=korean_lines))
 
-    assert english[0].cells[7].text == "Revised" and korean[0].cells[7].text == "수정"
+    english = build_restructuring_rows(snapshot(ASIS, WI, SOP, mappings=mappings))
+    korean = build_restructuring_rows(snapshot(korean_asis, WI, SOP, mappings=mappings, lang="ko"))
+
+    assert english[0].cells[7].text == "" and korean[0].cells[7].text == ""
 
 
 def test_a_run_mixing_a_paragraph_row_and_a_line_row_judges_the_justification_like_its_cell() -> None:
@@ -328,9 +318,9 @@ def test_a_run_mixing_a_paragraph_row_and_a_line_row_judges_the_justification_li
     assert count("") == ("1", "1")
 
 
-def test_a_same_row_leaves_the_summary_out_even_if_the_paragraph_text_differs() -> None:
-    # 사람이 "바뀌지 않음"으로 되돌렸으면(실효 상태 same) 문단 글이 달라도 빈칸이다(U4)
-    mappings = _with_states("changed", "changed", "changed", "changed", "same", None)
+def test_a_same_row_leaves_the_summary_out_even_if_a_text_was_entered() -> None:
+    # 사람이 "바뀌지 않음"으로 되돌렸으면(실효 상태 same) 넣어 둔 글이 있어도 빈칸이다(U4)
+    mappings = tuple(replace(item, change_summary="Entered before.") for item in _with_states("changed", "changed", "changed", "changed", "same", None))
 
     rows = build_restructuring_rows(snapshot(ASIS, WI, SOP, mappings=mappings))
 
@@ -372,17 +362,15 @@ def test_the_paragraph_text_stays_when_the_first_line_has_its_own_row_to_the_sam
     mappings = (
         SnapMapping(1, "paragraph", found.id, "paragraph", 104, 0, justification_extra="GROUP EXTRA"),
         SnapMapping(2, "line", first.id, "paragraph", 104, 0),
-        SnapMapping(3, "line", third.id, "paragraph", 104, 0, justification_extra="GROUP EXTRA", unchanged_state="changed"),
+        SnapMapping(3, "line", third.id, "paragraph", 104, 0, justification_extra="GROUP EXTRA", change_summary="Moved whole.", unchanged_state="changed"),
     )
 
     rows = build_restructuring_rows(snapshot(document, WI, mappings=mappings))
 
     assert len(rows) == 1 and rows[0].meta.mapping_id == 2
     assert texts(rows)[0][8] == "GROUP EXTRA"
-    # 덮는 행 가운데 하나라도 바뀜이면 구간의 세 줄 전부를 Chapter 3 문단 글과 견준다 — 맺은 To-be 줄이 없으니 세 줄 모두 빠짐
-    assert _segments(rows[0]) == [
-        ("del", "First line."), ("same", "\n"), ("del", "Second line."), ("same", "\n"), ("del", "Third line."),
-    ]
+    # 덮는 행 가운데 하나라도 바뀜이면 바뀐 행 — 덮는 행들이 넣은 글만 싣는다(계산한 조각 없음)
+    assert texts(rows)[0][7] == "Moved whole." and _segments(rows[0]) == []
 
 
 def test_document_numbers_sort_naturally_in_both_sheets() -> None:
@@ -401,26 +389,36 @@ def test_natural_key_never_fails_on_unusual_digits() -> None:
     assert build_natural_key("SOP-9") < build_natural_key("SOP-10")
 
 
-def test_the_change_summary_reads_only_the_target_paragraph_lines() -> None:
-    # 같은 As-is 줄이 To-be 글자 문단 B · C로 갔다 — 각 행은 제 문단의 줄만 견준다(옛 한 행 규칙처럼 합치지 않는다)
+def test_each_target_row_reads_the_summary_entered_for_its_own_target() -> None:
+    # 같은 As-is 줄이 To-be 글자 문단 B · C로 갔다 — 각 행은 제 대상의 매핑 행에 넣은 글만 싣는다(옛 한 행 규칙처럼 합치지 않는다)
     first, second = line("3.1 Open the balance door.", hidden_len=3), line("Place the weighing boat.")
     document, found = _one_paragraph_document(first, second)
     mappings = tuple(
-        SnapMapping(at + 1, "paragraph", found.id, "paragraph", target, at, unchanged_state="changed") for at, target in enumerate((201, 202))
+        SnapMapping(at + 1, "paragraph", found.id, "paragraph", target, at, change_summary=text, unchanged_state="changed")
+        for at, (target, text) in enumerate(((201, "Door text only."), (202, "Boat is clean.")))
     )
-    lines = {
-        201: (make_compare_line(7001, "en", "Open the balance door.", paragraph_id=201),),
-        202: (make_compare_line(7002, "en", "Place the clean weighing boat.", paragraph_id=202),),
-    }
 
-    shot = snapshot(document, WI, mappings=mappings, target_lines=lines)
+    shot = snapshot(document, WI, mappings=mappings)
     rows = build_restructuring_rows(shot)
 
     assert [row[6] for row in texts(rows)] == ["B (Chapter 1, 1.1)", "C (Chapter 1, 1.1)"]
-    assert ("del", "Place the weighing boat.") in _segments(rows[0])  # B에는 둘째 줄 글이 없다 — 빠짐
-    assert any(kind == "add" and text.strip() == "clean" for kind, text in _segments(rows[1]))
+    assert [row[7] for row in texts(rows)] == ["Door text only.", "Boat is clean."]
     assert count_changed_rows(list_row_sources(shot, resolve_paragraphs(shot))) == (2, 2)
 
+
+def test_the_same_summary_on_the_mappings_of_one_row_is_written_once() -> None:
+    # 한 행을 덮는 매핑 행들의 같은 글은 한 번, 다른 글은 줄바꿈으로 잇는다(Justification과 같은 규칙 — change_summary.join_summaries)
+    first, second = line("3.1 First line.", hidden_len=3), line("Second line.")
+    document, found = _one_paragraph_document(first, second)
+    mappings = (
+        SnapMapping(1, "paragraph", found.id, "paragraph", 104, 0, change_summary="Moved.", unchanged_state="changed"),
+        SnapMapping(2, "line", first.id, "paragraph", 104, 0, change_summary="Moved.", unchanged_state="changed"),
+        SnapMapping(3, "line", second.id, "paragraph", 104, 0, change_summary="Reworded.", unchanged_state="changed"),
+    )
+
+    rows = texts(build_restructuring_rows(snapshot(document, WI, mappings=mappings)))
+
+    assert len(rows) == 1 and rows[0][7] == "Moved.\nReworded."
 
 
 def test_asis_step_no_named() -> None:
@@ -434,7 +432,7 @@ def test_asis_step_no_named() -> None:
     assert [row[2] for row in texts(rows)] == ["7.2", "Rinse (7.2)", ""]
 
 
-# --- 줄 대상(줄 단위 매핑 설계 §5.6) — 같은 To-be 문단의 줄은 한 행, Step No.는 줄 표지, Change summary는 고른 줄만 ---
+# --- 줄 대상(줄 단위 매핑 설계 §5.6) — 같은 To-be 문단의 줄은 한 행, Step No.는 줄 표지 ---
 
 # To-be 2.1(106)의 줄 셋(1) · 2) · 번호 없음)과 6.1.2(107)의 줄 하나 — 문서 차례(order)대로
 STEP1, STEP2, NOTE, CLAUSE_LINE = 9101, 9102, 9103, 9201
@@ -444,31 +442,23 @@ LINE_PLACES = {
     NOTE: SnapTargetLine(paragraph_id=106, marker="", order=3),
     CLAUSE_LINE: SnapTargetLine(paragraph_id=107, marker="", order=1),
 }
-LINE_TEXTS = {
-    106: (
-        make_compare_line(9100, "en", "2.1 Weighing", paragraph_id=106),
-        make_compare_line(STEP1, "en", "1) Record the result in the logbook.", paragraph_id=106),
-        make_compare_line(STEP2, "en", "2) Sign the logbook.", paragraph_id=106),
-        make_compare_line(NOTE, "en", "Keep the logbook for 5 years.", paragraph_id=106),
-    ),
-    107: (make_compare_line(CLAUSE_LINE, "en", "Record the result in the logbook.", paragraph_id=107),),
-}
 
 
-def _to_lines(*targets: tuple[str, int], state: str | None = None) -> tuple[SnapMapping, ...]:
+def _to_lines(*targets: tuple[str, int], state: str | None = None, summaries: tuple[str, ...] = ()) -> tuple[SnapMapping, ...]:
     """MANY(7.5) 문단 → 대상들 — ("line", 줄 id) · ("paragraph", 문단 id)."""
     return tuple(
         SnapMapping(
             at + 1, "paragraph", MANY.id, kind, target if kind == "paragraph" else None, at,
             target_line_id=target if kind == "line" else None, unchanged_state=state,
+            change_summary=summaries[at] if at < len(summaries) else "",
         )
         for at, (kind, target) in enumerate(targets)
     )
 
 
-def _line_rows(*targets: tuple[str, int], state: str | None = None) -> list:  # noqa: ANN401 -- SheetRow 목록
+def _line_rows(*targets: tuple[str, int], state: str | None = None, summaries: tuple[str, ...] = ()) -> list:  # noqa: ANN401 -- SheetRow 목록
     asis = replace(ASIS, paragraphs=(MANY,))
-    return build_restructuring_rows(snapshot(asis, WI, SOP, mappings=_to_lines(*targets, state=state), target_lines=LINE_TEXTS, tobe_line_places=LINE_PLACES))
+    return build_restructuring_rows(snapshot(asis, WI, SOP, mappings=_to_lines(*targets, state=state, summaries=summaries), tobe_line_places=LINE_PLACES))
 
 
 def test_rows_group_line_targets_by_tobe_paragraph() -> None:
@@ -490,20 +480,20 @@ def test_paragraph_and_line_target_rows() -> None:
     assert [row[6] for row in texts(rows)] == ["Chapter 2, 2.1", "1) (Chapter 2, 2.1)"]
 
 
-def test_change_summary_compares_picked_lines_only() -> None:
-    # 줄 2)만 받았다 — As-is 글과 같은 줄 1)은 견주지 않으니 2)와의 차이가 나온다. 문단 대상은 문단 전부라 같은 줄 1)과 맺어 "Revised"
-    picked = _line_rows(("line", STEP2), state="changed")
+def test_line_and_paragraph_rows_read_their_own_entered_summary() -> None:
+    # 줄 2)만 받은 행과 문단 전부를 받은 행 — 각 행은 그 대상을 준 매핑 행에 넣은 글을 싣는다(줄 글끼리 견주지 않는다)
+    picked = _line_rows(("line", STEP2), state="changed", summaries=("Sign step added.",))
     whole = _line_rows(("paragraph", 106), state="changed")
 
-    assert _segments(picked[0]) == [("del", "Record the result in "), ("add", "2) Sign "), ("same", "the logbook.")]
-    assert whole[0].cells[7].text == "Revised" and whole[0].cells[7].segments is None
+    assert picked[0].cells[7].text == "Sign step added." and picked[0].cells[7].segments is None
+    assert whole[0].cells[7].text == ""  # 넣은 글이 없다 — "Revised" 대체 글 없음
 
 
 def test_a_line_row_covers_every_mapping_of_its_lines() -> None:
     # 줄 묶음 행의 Justification은 그 줄들을 준 행 전부의 사람 글
     mappings = tuple(replace(item, justification_extra=text) for item, text in zip(_to_lines(("line", STEP1), ("line", STEP2)), ("First.", "Second."), strict=True))
     asis = replace(ASIS, paragraphs=(MANY,))
-    shot = snapshot(asis, WI, mappings=mappings, target_lines=LINE_TEXTS, tobe_line_places=LINE_PLACES)
+    shot = snapshot(asis, WI, mappings=mappings, tobe_line_places=LINE_PLACES)
 
     assert [row[8] for row in texts(build_restructuring_rows(shot))] == ["First.\nSecond."]
 
@@ -530,7 +520,7 @@ def test_object_rows_read_name_and_holder_with_the_caption() -> None:
         SnapMapping(2, "paragraph", figure_obj.id, "paragraph", 401, 0),
     )
 
-    rows = texts(build_restructuring_rows(snapshot(asis, wi, mappings=mappings, target_lines={})))
+    rows = texts(build_restructuring_rows(snapshot(asis, wi, mappings=mappings)))
 
     assert [row[2:7] for row in rows] == [
         ["6.1.1", "Prepare the synthetic balance.", "WI-QA-0201", "Balance Operation", "Chapter 1, 1.1"],

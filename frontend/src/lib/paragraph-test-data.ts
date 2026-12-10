@@ -1,4 +1,5 @@
 // 시험용 합성 문단 자료 - 두 쪽 문서(SideDocument)를 짧게 짓는다. 시험 파일만 읽는다(글은 모두 합성).
+import type { RowCard } from "./api-assign";
 import type { Paragraph, ParagraphLine, Side, SideDocument } from "./api-paragraphs";
 
 export interface ParagraphSpec {
@@ -68,4 +69,13 @@ export function makeDocument(id: number, side: Side, docNo: string, specs: reado
   const paragraphs = specs.map(makeParagraph);
   const lines = specs.flatMap((spec) => (spec.lines ?? [spec.id * 10]).map((lineId, at) => makeLine(lineId, spec.id, { is_head: at === 0 })));
   return { id, side, doc_no: docNo, title: `Synthetic ${docNo}`, paragraphs, lines };
+}
+
+/** 보낸 곳 카드(Excel 행 하나) - 기본은 줄 둘이 2로 간 바뀐 행, 두 칸은 비었다. 빈 칸 판정은 서버의 것을 흉내 낸다(바뀐 행에만) */
+export function makeCard(id: number, over: Partial<RowCard> = {}): RowCard {
+  const card: RowCard = {
+    id, mapping_ids: [id], line_ids: [], target_kind: "paragraph", target_paragraph_id: 2, target_line_ids: [], editable: true, state: "changed", matched: 1, total: 2,
+    override: null, justification: "", no_justification: false, change_summary: null, no_change_summary: false, ...over,
+  };
+  return { ...card, no_justification: card.state === "changed" && card.justification === "", no_change_summary: card.state === "changed" && card.change_summary === null };
 }
