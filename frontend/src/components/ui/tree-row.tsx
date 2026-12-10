@@ -1,6 +1,6 @@
-// Tree 줄 부품 - As-is Tree(문서 → 묶음)와 To-be Tree(문서 → 섹션)가 같은 칸 순서로 그린다: [들여쓰기][펼침 16][번호][글 2줄까지][오른쪽], ⋯는 오른쪽 끝 위에 뜬다.
+// Tree 줄 부품 - As-is Tree(문서 → 묶음)와 To-be Tree(문서 → 섹션)가 같은 칸 순서로 그린다: [들여쓰기][펼침 16][번호][글 2줄까지][오른쪽], ⋯는 칩 바로 왼쪽 글 끝 위에 뜬다.
 // 설계 docs/design/2026-12-05-v2-ui-base.html 층 2(D3~D6 · D9 · D10). 높이 · 들여쓰기 · 호버 바탕은 토큰(--row · --ind · --row-hover), 글 줄 수(2L / 1L)는
-// <html data-tree-lines>가 정해(lib/ui-prefs.ts) 줄은 상태를 들지 않는다 - 수천 줄에서도 줄 하나는 div 하나와 칸 여섯이다. 모양은 styles/tree-row.css.
+// <html data-tree-lines>가 정해(lib/ui-prefs.ts) 줄은 상태를 들지 않는다 - 수천 줄에서도 줄 하나는 div 하나와 칸 다섯이다. 모양은 styles/tree-row.css.
 "use client";
 
 import { type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type MouseEvent, type ReactNode } from "react";
@@ -23,7 +23,7 @@ interface TreeRowProps extends Omit<HTMLAttributes<HTMLDivElement>, "children">,
   fullText?: string;
   /** 오른쪽 - As-is는 상태 칩, To-be는 받은 수 */
   right?: ReactNode;
-  /** ⋯ - 칸 없이 오른쪽 끝 칩 위에 뜨는 단추(.tree-menu), 올려 잠깐 머물거나 포커스일 때만 */
+  /** ⋯ - 칸 없이 칩 바로 왼쪽(글 끝 위)에 뜨는 단추(.tree-menu), 올려 잠깐 머물거나 포커스일 때만 - 칩은 늘 끝에 붙어 있다 */
   more?: ReactNode;
 }
 
@@ -36,8 +36,10 @@ export function TreeRow({ depth, toggle, number, text, fullText, right, more, cl
       <span className="tree-tx" data-tip={fullText || undefined} data-tip-clip={fullText ? "" : undefined}>
         {text}
       </span>
-      <span className="tree-rt">{right}</span>
-      <span className="tree-more">{more}</span>
+      <span className="tree-rt">
+        {more ? <span className="tree-more">{more}</span> : null}
+        {right}
+      </span>
     </div>
   );
 }
