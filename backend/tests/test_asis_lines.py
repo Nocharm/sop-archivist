@@ -3,6 +3,7 @@
 import json
 import pathlib
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import pytest
 
@@ -13,6 +14,8 @@ from app.sop.asis_lines import (
     ROW_JOINER,
     AsisBuild,
     build_asis_lines,
+    build_opener_key,
+    find_opener,
     run_v1_line_rows,
 )
 from app.sop.doc_meta import detect_language_layout
@@ -176,3 +179,29 @@ def test_a_mixed_short_table_row_becomes_one_line_per_language() -> None:
         ("ko", f"무게{ROW_JOINER}25 %", 1), ("en", f"Weight{ROW_JOINER}25 %", 1),
         ("neutral", f"30 %{ROW_JOINER}40 %{ROW_JOINER}50 %", 2),  # 글자 없는 칸뿐인 행은 neutral 줄 하나
     ]
+
+
+@dataclass
+class _OpenerCase:
+    kind: str
+    text: str
+    number: str | None
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        (_OpenerCase("sentence", "7.4.1.2 합성", "7.4.1.2"), "7.4.1"),  # 마디 둘 이상 번호는 앞 세 마디(SOP_GROUP_DEPTH)
+        (_OpenerCase("heading", "7 합성", "7."), "7"),  # 제목 줄은 한 마디 번호도 연다
+        (_OpenerCase("sentence", "7 합성", "7."), None),  # 본문 줄의 한 마디 번호는 열지 않는다
+        (_OpenerCase("cell", "7.2.1", None), "7.2.1"),  # 번호 칸이 빈 표 칸의 번호뿐인 글
+        (_OpenerCase("sentence", "• 합성", "•"), None),  # 글머리표
+        (_OpenerCase("cell", "A-1", "A-1"), None),  # 칸 라벨
+    ],
+)
+def test_find_opener_reads_only_numbered_openers(line: _OpenerCase, expected: str | None) -> None:
+    assert find_opener(line) == expected
+
+
+def test_build_opener_key_trims_to_the_depth_and_drops_the_trailing_dot() -> None:
+    assert (build_opener_key("7.4.1.2."), build_opener_key("7."), build_opener_key("abc")) == ("7.4.1", "7", None)

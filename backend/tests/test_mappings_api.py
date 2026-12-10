@@ -297,15 +297,13 @@ def test_edit_changes_only_the_sent_fields(desk: Desk) -> None:
 
     edited = out["rows_changed"][0]
     # change_summary는 받아도 쓰지 않는다(사용자 결정 2026-12-06 — Change summary는 기계가 계산한다)
-    assert (edited["justification_extra"], edited["change_summary"], edited["unchanged_override"]) == (
-        "First.", "", "changed",
-    )
+    assert (edited["justification_extra"], edited["unchanged_override"]) == ("First.", "changed")
+    assert "change_summary" not in edited
     assert [(paragraph["id"], paragraph["state"]) for paragraph in out["paragraphs"]] == [(desk.paragraphs["7.4"], "assigned")]  # 풀이는 그대로
 
     cleared = desk.save({"op": "edit", "mapping_id": row["id"], "unchanged_override": None, "justification_extra": ""})
 
     assert (cleared["rows_changed"][0]["unchanged_override"], cleared["rows_changed"][0]["justification_extra"]) == (None, "")
-    assert cleared["rows_changed"][0]["change_summary"] == ""
 
 
 def test_save_records_one_event_without_source_text(desk: Desk) -> None:
@@ -331,7 +329,7 @@ def test_events_from_before_0016_are_not_read(desk: Desk) -> None:
     line = desk.lines["7.4"][0]
 
     async def _old_events(session: AsyncSession) -> None:
-        old_row = {"id": 1, "source_kind": "group", "source_id": 1, "target_kind": "node", "target_node_id": 1, "position": 0}
+        old_row = {"id": 1, "source_kind": "group", "source_id": 1, "target_kind": "node", "target_id": 1, "position": 0}
         record_event(session, bundle_id=desk.bundle_id, actor="qa.member", kind="mappings.save", payload={
             "sources": [["group", 1]], "before": [], "after": [old_row], "undone": False,
         })

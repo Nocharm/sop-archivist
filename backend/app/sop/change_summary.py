@@ -258,7 +258,7 @@ def build_change_segments(
     asis_lines: Sequence[CompareLine], tobe: Sequence[CompareLine] | TobeIndex, *, output_lang: str | None = None,
 ) -> list[ChangeSegment]:
     """Change summary 조각 — 이 계산은 이 함수 하나다(G15). As-is 줄(그 행이 덮는 보이는 내용 줄, 문서 차례)과 대상 섹션 줄(마디와 그 아래
-    전부 — unchanged.CompareInputs.list_tobe_lines)을 judge_unchanged · align_with_judgement로 맺어, 쌍의 보일 차례대로 문단 조각을 줄바꿈으로
+    전부 — unchanged.CompareInputs.list_target_lines)을 judge_unchanged · align_with_judgement로 맺어, 쌍의 보일 차례대로 문단 조각을 줄바꿈으로
     잇는다. 빠짐 · 더함이 하나도 없으면(같음) 빈 목록. 같음 조각은 바뀐 곳 앞뒤 CONTEXT_WORDS 낱말만 남기고(shorten_segments) 글은
     MAX_SUMMARY_UNITS에서 자른다.
 

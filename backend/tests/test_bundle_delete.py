@@ -17,7 +17,7 @@ from app.sop.ai.section_rank_job import SectionRankHandler
 from app.sop.examples import load_example_index
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
-from app.sop.models import AiJob, AiSuggestion, Bundle, BundleIconName, EvalRun, MappingExample, SeedClear, SeedImport
+from app.sop.models import AiJob, AiSuggestion, Bundle, BundleIconName, MappingExample
 from tests.access_helpers import add_grant, run_in_session
 from tests.fake_ai import FakeAi
 from tests.sop_helpers import EDITOR, OWNER, add_member, get_bundle
@@ -79,16 +79,13 @@ def _count_rows(bundle_id: int) -> dict[str, int]:
 
 
 def _fill_every_table(desk: Desk) -> None:
-    """AI 작업 · 제안 · 예시 · Seed 가져오기 · 지움 · 점검 · 아이콘 이름 — 매핑 저장 하나가 예시를 만들고 나머지는 직접 넣는다."""
+    """AI 작업 · 제안 · 예시 · 아이콘 이름 — 매핑 저장 하나가 예시를 만들고 나머지는 직접 넣는다."""
     desk.save("7.1", "Chapter 1/1.1")
 
     async def add(session: AsyncSession) -> None:
         session.add(AiJob(bundle_id=desk.bundle_id, kind="section_rank", status="queued", paragraph_ids=[desk.paragraphs["7.2"]], requested_by="qa.member"))
         session.add(AiJob(bundle_id=desk.bundle_id, kind="section_rank", status="running", paragraph_ids=[], requested_by="qa.member"))
         session.add(AiSuggestion(bundle_id=desk.bundle_id, paragraph_id=desk.paragraphs["7.3"], ranking=[], input_hash="x" * 64))
-        session.add(SeedImport(bundle_id=desk.bundle_id, file_name="SYNTHETIC.xlsx", sha256="0" * 64, imported_by="qa.member"))
-        session.add(SeedClear(bundle_id=desk.bundle_id, source_kind="group", source_id=desk.paragraphs["7.4"], cleared_by="qa.member"))
-        session.add(EvalRun(bundle_id=desk.bundle_id, kind="text", run_by="qa.member"))
         session.add(BundleIconName(bundle_id=desk.bundle_id, md5="a" * 32, name_en="Key", named_by="qa.member"))
         await session.commit()
 
@@ -99,7 +96,7 @@ def test_every_table_that_points_at_a_bundle_goes_with_it(desk: Desk) -> None:
     _fill_every_table(desk)
     before = _count_rows(desk.bundle_id)
     assert all(before[name] > 0 for name in (
-        "bundle_members", "bundle_events", "documents", "mappings", "mapping_examples", "ai_jobs", "ai_suggestions", "seed_imports", "seed_clears", "eval_runs", "bundle_icon_names",
+        "bundle_members", "bundle_events", "documents", "mappings", "mapping_examples", "ai_jobs", "ai_suggestions", "bundle_icon_names",
     )), before
 
     assert _delete(desk).status_code == 204

@@ -150,7 +150,7 @@ class CompareInputs:
             )
         return found
 
-    def list_tobe_lines(self, paragraph_id: int) -> list[CompareLine]:
+    def list_target_lines(self, paragraph_id: int) -> list[CompareLine]:
         """대상 To-be 문단의 견줄 줄(보이는 내용 줄, 문서 차례) — 판정과 Change summary(change_summary.build_change_segments)가 쓴다."""
         return self._paragraph_lines.get(paragraph_id, [])
 
@@ -162,7 +162,7 @@ class CompareInputs:
         asis = [
             ref.line for ref in self._list_source_refs(row.source_kind, row.source_id) if paragraph_id in self._read_target_paragraphs(ref)
         ]
-        return asis, self.list_tobe_lines(paragraph_id)
+        return asis, self.list_target_lines(paragraph_id)
 
     def judge(self, row: MappingRow) -> Judgement:
         asis, tobe = self.collect_compare_lines(row)
@@ -251,7 +251,7 @@ async def _load_tobe(
             if is_content_line(row):
                 lines.setdefault(row.paragraph_id, []).append(
                     make_compare_line(
-                        row.id, row.lang, row.text, row.number_hidden_len, node_id=row.paragraph_id, icon_tokens=row.icon_tokens or (),
+                        row.id, row.lang, row.text, row.number_hidden_len, paragraph_id=row.paragraph_id, icon_tokens=row.icon_tokens or (),
                         names=names,
                     )
                 )
@@ -321,9 +321,9 @@ async def build_compare(session: AsyncSession, bundle_id: int, output_lang: str,
         ],
         tobe=[
             CompareTobeOut(
-                line_id=tobe[index].id or 0, paragraph_id=tobe[index].node_id or 0,
-                paragraph_label=inputs.format_label(tobe[index].node_id or 0),
-                document_id=inputs.find_tobe_document(tobe[index].node_id or 0), text=tobe[index].text,
+                line_id=tobe[index].id or 0, paragraph_id=tobe[index].paragraph_id or 0,
+                paragraph_label=inputs.format_label(tobe[index].paragraph_id or 0),
+                document_id=inputs.find_tobe_document(tobe[index].paragraph_id or 0), text=tobe[index].text,
                 icon_tokens=[dict(token) for token in tobe[index].icon_tokens],
             )
             for index in shown

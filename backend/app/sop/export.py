@@ -73,7 +73,7 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
     paragraphs_of: dict[int, tuple[SnapParagraph, ...]] = {}
     for view in [*await load_side(session, bundle.id, ASIS_SIDE), *await load_side(session, bundle.id, TOBE_SIDE)]:
         lines_of: dict[int, list[SnapLine]] = {}
-        if view.side == ASIS_SIDE:  # To-be 줄은 견줄 줄(tobe_lines)로만 쓴다 — 두 번 싣지 않는다
+        if view.side == ASIS_SIDE:  # To-be 줄은 견줄 줄(target_lines)로만 쓴다 — 두 번 싣지 않는다
             for line in view.lines:
                 lines_of.setdefault(line.paragraph_id, []).append(SnapLine(
                     id=line.id, kind=line.kind, lang=line.lang, text=line.text, number_hidden_len=line.number_hidden_len,
@@ -119,7 +119,7 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
         ),
         mappings=mappings, icon_names=icon_names,
         unnamed_icons=await count_unnamed_icons(session, bundle, icon_names),
-        tobe_lines={paragraph_id: tuple(inputs.list_tobe_lines(paragraph_id)) for paragraph_id in target_paragraphs},
+        target_lines={paragraph_id: tuple(inputs.list_target_lines(paragraph_id)) for paragraph_id in target_paragraphs},
     )
 
 

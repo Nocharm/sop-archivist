@@ -165,7 +165,7 @@ class SnapLine:
 
 @dataclass(frozen=True)
 class SnapParagraph:
-    """문단 하나 — 두 쪽 같은 꼴. lines는 As-is만 싣는다(To-be는 견줄 줄을 tobe_lines가 따로 든다)."""
+    """문단 하나 — 두 쪽 같은 꼴. lines는 As-is만 싣는다(To-be는 견줄 줄을 target_lines가 따로 든다)."""
 
     id: int
     label: str
@@ -220,8 +220,8 @@ class BundleSnapshot:
     mappings: tuple[SnapMapping, ...]
     icon_names: Mapping[str, str] = field(default_factory=dict)  # MD5 → 토큰 이름(묶음 > 사전, 출력 언어) — Simple Description의 `[이름]`
     unnamed_icons: int = 0  # 묶음에 나온 아이콘 종류 가운데 이름 없는 수(N06) — Info 시트 · 남은 일
-    # 매핑 대상 To-be 문단마다 견줄 줄(unchanged.CompareInputs.list_tobe_lines — 그 문단의 보이는 줄만) — Change summary 재료
-    tobe_lines: Mapping[int, Sequence[CompareLine]] = field(default_factory=dict)
+    # 매핑 대상 To-be 문단마다 견줄 줄(unchanged.CompareInputs.list_target_lines — 그 문단의 보이는 줄만) — Change summary 재료
+    target_lines: Mapping[int, Sequence[CompareLine]] = field(default_factory=dict)
 
 
 def get_doc_label(document: SnapDocument) -> str:
@@ -429,7 +429,7 @@ class _ChangeContext:
     def _get_tobe(self, paragraph_id: int) -> TobeIndex:
         found = self._tobe.get(paragraph_id)
         if found is None:
-            found = self._tobe[paragraph_id] = TobeIndex(list(self._snapshot.tobe_lines.get(paragraph_id, ())))
+            found = self._tobe[paragraph_id] = TobeIndex(list(self._snapshot.target_lines.get(paragraph_id, ())))
         return found
 
     def build_segments(self, source: RowSource) -> list[ChangeSegment]:

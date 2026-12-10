@@ -196,7 +196,6 @@ class MappingRowOut(BaseModel):
     target_paragraph_id: int | None
     position: int
     justification_extra: str  # 사람 Justification 전체(사용자 결정 2026-12-06 — 문단 사유는 Excel Info에만)
-    change_summary: str  # 옛 사람 요약 — 더 쓰지 않는다(Change summary는 결과 Excel이 계산한다)
     unchanged_override: str | None
     origin: str
     updated_by: str
@@ -313,7 +312,7 @@ def _build_row_out(row: Mapping, states: dict[int, UnchangedState | None] | None
     return MappingRowOut(
         id=row.id, source_kind=row.source_kind, source_id=row.source_id, target_kind=row.target_kind,
         target_paragraph_id=row.target_paragraph_id, position=row.position, justification_extra=row.justification_extra,
-        change_summary=row.change_summary, unchanged_override=row.unchanged_override, origin=row.origin,
+        unchanged_override=row.unchanged_override, origin=row.origin,
         updated_by=row.updated_by, updated_at=row.updated_at,
         unchanged=state.to_out(row.unchanged_override, row.justification_extra) if state is not None else None,
     )
@@ -565,14 +564,14 @@ def _snapshot(row: Mapping) -> dict[str, Any]:
     return {
         "id": row.id, "source_kind": row.source_kind, "source_id": row.source_id, "target_kind": row.target_kind,
         "target_paragraph_id": row.target_paragraph_id, "position": row.position, "justification_extra": row.justification_extra,
-        "change_summary": row.change_summary, "unchanged_override": row.unchanged_override, "origin": row.origin,
+        "unchanged_override": row.unchanged_override, "origin": row.origin,
         "created_by": row.created_by, "created_at": row.created_at.isoformat(),
     }
 
 
 _COMPARED = (
     "id", "source_kind", "source_id", "target_kind", "target_paragraph_id", "position", "justification_extra",
-    "change_summary", "unchanged_override", "origin",
+    "unchanged_override", "origin",
 )
 
 
@@ -666,7 +665,7 @@ class _Writer:
     def _add(self, key: SourceKey, target: tuple[str, int | None], position: int, extra: str, origin: str) -> None:
         row = Mapping(
             bundle_id=self.bundle_id, source_kind=key[0], source_id=key[1], target_kind=target[0],
-            target_paragraph_id=target[1], position=position, justification_extra=extra, change_summary="",
+            target_paragraph_id=target[1], position=position, justification_extra=extra,
             unchanged_override=None, origin=origin, created_by=self.actor, updated_by=self.actor,
         )
         self.session.add(row)
@@ -1037,7 +1036,7 @@ async def undo_mappings(session: AsyncSession, bundle: Bundle, *, revision: int,
         Mapping(
             id=snapshot["id"], bundle_id=bundle.id, source_kind=snapshot["source_kind"], source_id=snapshot["source_id"],
             target_kind=snapshot["target_kind"], target_paragraph_id=snapshot["target_paragraph_id"], position=snapshot["position"],
-            justification_extra=snapshot["justification_extra"], change_summary=snapshot["change_summary"],
+            justification_extra=snapshot["justification_extra"],
             unchanged_override=snapshot["unchanged_override"], origin=snapshot["origin"],
             created_by=snapshot["created_by"], created_at=datetime.fromisoformat(snapshot["created_at"]),
             updated_by=actor,
@@ -1217,7 +1216,7 @@ def restore_mapping(bundle_id: int, snapshot: dict[str, Any], *, actor: str, sou
         id=snapshot["id"], bundle_id=bundle_id, source_kind=snapshot["source_kind"],
         source_id=snapshot["source_id"] if source_id is None else source_id, target_kind=snapshot["target_kind"],
         target_paragraph_id=snapshot["target_paragraph_id"], position=snapshot["position"],
-        justification_extra=snapshot["justification_extra"], change_summary=snapshot["change_summary"],
+        justification_extra=snapshot["justification_extra"],
         unchanged_override=snapshot["unchanged_override"], origin=snapshot["origin"],
         created_by=snapshot["created_by"], created_at=datetime.fromisoformat(snapshot["created_at"]), updated_by=actor,
     )

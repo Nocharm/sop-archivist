@@ -121,8 +121,8 @@ def test_many_runs_into_one_large_paragraph_stay_small_and_fast() -> None:
         paragraphs=(target,),
     )
     section = (
-        make_compare_line(None, "en", "Cleaning and logging", node_id=900),
-        *(make_compare_line(10_000 + index, "en", _section_line(index), node_id=900) for index in range(SECTION_LINES)),
+        make_compare_line(None, "en", "Cleaning and logging", paragraph_id=900),
+        *(make_compare_line(10_000 + index, "en", _section_line(index), paragraph_id=900) for index in range(SECTION_LINES)),
     )
     paragraphs = []
     for run in range(RUNS):
@@ -140,7 +140,7 @@ def test_many_runs_into_one_large_paragraph_stay_small_and_fast() -> None:
     )
     shot = BundleSnapshot(
         bundle_id=1, code="BND-0001", title="SYNTHETIC big section", output_lang="en", default_justification="", documents=(asis, tobe),
-        tobe_lines={900: section},
+        target_lines={900: section},
         mappings=tuple(
             SnapMapping(run + 1, "paragraph", paragraph.id, "paragraph", 900, 0, unchanged_state="changed")
             for run, paragraph in enumerate(paragraphs)

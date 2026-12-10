@@ -531,7 +531,7 @@ describe("chips", () => {
     const changed: Unchanged = { state: "changed", matched: 1, total: 2, override: null, no_justification: true };
     // 서버가 보낸 판정(is_changed_without_justification)을 흉내 낸다 - 사유를 쓴 행은 no_justification이 아니다
     const mapping = (id: number, justification: string, unchanged: Unchanged | null): MappingRow => ({
-      id, source_kind: "group", source_id: 1, target_kind: "node", target_node_id: 2, position: 0, justification_extra: justification, change_summary: "",
+      id, source_kind: "group", source_id: 1, target_kind: "node", target_node_id: 2, position: 0, justification_extra: justification,
       unchanged_override: null, origin: "human", updated_by: "qa.member", updated_at: "2026-12-04T09:00:00+09:00", unchanged: unchanged && { ...unchanged, no_justification: justification === "" },
     });
     const rows = new Map([[11, mapping(11, "", changed)], [12, mapping(12, "Moved the note.", changed)], [13, mapping(13, "", null)], [14, mapping(14, "", changed)]]);
@@ -602,7 +602,7 @@ describe("chips", () => {
 
 const row = (id: number, source_id: number, target_node_id: number | null, position = 0, extra = ""): MappingRow => ({
   id, source_kind: "group", source_id, target_kind: target_node_id === null ? "deleted" : "node", target_node_id, position, justification_extra: extra,
-  change_summary: "", unchanged_override: null, origin: "human", updated_by: "qa.member", updated_at: "2026-12-04T09:00:00+09:00", unchanged: null,
+  unchanged_override: null, origin: "human", updated_by: "qa.member", updated_at: "2026-12-04T09:00:00+09:00", unchanged: null,
 });
 const MAPPINGS: Mappings = {
   revision: 7,

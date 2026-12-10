@@ -253,7 +253,6 @@ export interface MappingRow {
   target_node_id: number | null;
   position: number;
   justification_extra: string;
-  change_summary: string;
   unchanged_override: UnchangedOverride;
   origin: MappingOrigin;
   updated_by: string;

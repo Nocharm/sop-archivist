@@ -14,8 +14,15 @@ from app.sop.asis_lines import AsisLineDraft, SourceBlock, SourceTable, build_as
 from app.sop.constants import OUTPUT_LANGS, OUTSIDE_FLOW_PARTS, PARAGRAPH_LABEL_KINDS
 from app.sop.noise import NOISE_FRONT, NOISE_HISTORY, NOISE_TOC
 from app.sop.numbering import NUMBER_AUTO, NUMBER_PAIR
-from app.sop.segment import NEUTRAL, SENTENCE_TERMINATORS, has_visible_char, is_blank_char, is_heading_like
-from app.sop.tobe_tree import read_line_front_number
+from app.sop.segment import (
+    NEUTRAL,
+    SENTENCE_TERMINATORS,
+    TYPED_NUMBER_RE,
+    has_visible_char,
+    is_blank_char,
+    is_heading_like,
+    trim_blank_range,
+)
 
 
 @dataclass(frozen=True)
@@ -406,8 +413,44 @@ def _continues_top(value: int, line: ParsedLine, context: HeadContext) -> bool:
     return listed is None or listed != (value - 1,)
 
 
+# 줄 앞 번호 가운데 동그라미 숫자(①~⑳) — 숫자 꼴은 segment.TYPED_NUMBER_RE 하나(`1.` · `1.1.` · `1.1`)를 쓴다(G3)
+_CIRCLED_RE = re.compile(r"[①-⑳]")
+FRONT_KEY_MAX_CHARS = 20  # 줄 앞 번호 열쇠의 길이 — 넘으면 번호 목록이 아니라 숫자 덩어리로 본다(doc_paragraphs.label 길이 안에 든다)
+FRONT_KEY_MAX_HEAD_DIGITS = 3  # 열쇠 앞 마디의 자릿수 — 넷부터는 해 · 날짜(`2024.01.15`)다
+FRONT_KEY_MAX_PARTS = 3  # 열쇠의 마디 수 — 넷부터는 번호 목록이 아니라 판 · 날짜 · 버전 덩어리로 본다
+
+
+def _trim(text: str) -> str:
+    span = trim_blank_range(text, 0, len(text))
+    return text[span[0]:span[1]] if span is not None else ""
+
+
+def read_line_front_number(text: str, auto_label: str | None = None) -> str | None:
+    """줄 앞 번호 → 섹션 안 문단의 열쇠(G3, 사용자 결정 2026-12-10) — 아니면 None. 문단 머리 판정과 `/lines`의 `front_key`가 이 함수 하나를 쓴다.
+
+    받는 꼴: `1.` · `1.1.` · `1.1`(segment.TYPED_NUMBER_RE — 뒤가 빈 글자이거나 끝) · 동그라미 숫자 `①`~`⑳`. 끝 점은 뗀다(`1.1.` → `1.1`).
+    받지 않는 꼴: `1)` · `(1)` · `a.` · `가.` · 글머리표 · 문서 번호 안의 수 · 앞 마디가 0인 수(`0.5`) · 앞 마디가 네 자리 이상인 수(날짜 · 해
+    `2024.01.15`) · 네 마디 이상인 수. 양(`2.5 mL`)은 가르지 않는다 — 사람이 닫는다(사용자 결정 2026-12-10).
+    글에 번호가 없을 때만 auto_label(글에 붙지 않은 자동 번호 — 칸 첫 문단의 empty_labels)을 본다.
+    """
+    for candidate in (text, auto_label):
+        head = _trim(candidate) if candidate else ""
+        if not head:
+            continue
+        if _CIRCLED_RE.match(head) is not None:
+            return head[0]
+        typed = TYPED_NUMBER_RE.match(head)
+        if typed is None:
+            continue
+        key = typed.group().rstrip(".")
+        parts = key.split(".")
+        is_list_number = len(key) <= FRONT_KEY_MAX_CHARS and parts[0] != "0" and len(parts[0]) <= FRONT_KEY_MAX_HEAD_DIGITS
+        return key if is_list_number and len(parts) <= FRONT_KEY_MAX_PARTS else None
+    return None
+
+
 def _read_front_number_head(line: ParsedLine, context: HeadContext, rules: ParagraphRules) -> Head | None:
-    """줄 앞 번호(1. · 1.1 · ①) — 섹션 바로 아래 줄은 한 단계 아래 문단을 연다(G3, 받는 꼴은 tobe_tree.read_line_front_number 하나).
+    """줄 앞 번호(1. · 1.1 · ①) — 섹션 바로 아래 줄은 한 단계 아래 문단을 연다(G3, 받는 꼴은 read_line_front_number 하나).
     표 안은 행의 첫 칸만, 번호 뒤에 글자가 있어야 한다. 그 섹션 · 언어에서 같은 번호가 다시 나오면(다시 매긴 목록) 열지 않는다."""
     if not rules.line_front_numbers or context.restarted or context.section_kind not in _FRONT_NUMBER_SECTIONS:
         return None

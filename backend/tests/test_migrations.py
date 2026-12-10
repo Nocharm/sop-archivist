@@ -166,7 +166,6 @@ def test_bundle_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
         with engine.begin() as conn:
             conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
             conn.execute(_INSERT_BUNDLE, {"code": "BND-0002", "lang": "en"})
-            assert conn.execute(text("SELECT is_seed FROM bundles WHERE code = 'BND-0001'")).scalar() == 0
             conn.execute(_INSERT_MEMBER, {"bundle_id": 1, "login_id": "qa.member", "role": "owner"})
             conn.execute(_INSERT_MEMBER, {"bundle_id": 1, "login_id": "qa.lead", "role": "editor"})
             conn.execute(text(
@@ -207,21 +206,14 @@ def test_head_has_the_v2_tables_only(tmp_path: pathlib.Path) -> None:
         "access_audit_events", "login_records", "ai_usage_events", "bundles", "bundle_members", "bundle_events",
     }
     documents = {"documents", "document_files", "extractions", "blocks", "doc_tables", "doc_images"}  # 0002
-    asis = {"asis_lines", "asis_groups", "asis_tables"}  # 0003
-    tobe = {"tobe_nodes", "tobe_lines"}  # 0004
     mappings = {"mappings", "justification_phrases"}  # 0005
     axis = {"axis_values"}  # 0006
     templates = {"templates"}  # 0007
     icons = {"icon_kinds", "bundle_icon_names"}  # 0008
-    asis_edits = {"asis_edits"}  # 0009
     ai_rank = {"ai_jobs", "ai_suggestions", "mapping_examples"}  # 0010
-    seeds = {"seed_imports", "eval_runs"}  # 0011
-    seed_clears = {"seed_clears"}  # 0012
-    tobe_edits = {"tobe_edits"}  # 0013
     paragraphs = {"doc_lines", "doc_paragraphs", "line_tables", "structure_edits"}  # 0016
     assert tables == (
-        baseline | documents | asis | tobe | mappings | axis | templates | icons | asis_edits | ai_rank | seeds | seed_clears
-        | tobe_edits | paragraphs
+        baseline | documents | mappings | axis | templates | icons | ai_rank | paragraphs
     )
 
 
@@ -284,129 +276,10 @@ def test_document_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> Non
         engine.dispose()
 
 
-_INSERT_ASIS_LINE = text(
-    "INSERT INTO asis_lines (document_id, order_index, part, kind, lang, text, number, number_hidden_len, number_source,"
-    " group_id, is_noise, noise_kind, block_seq, xml_path, icon_tokens, spans)"
-    " VALUES (1, 0, :part, :kind, :lang, 'x', NULL, 0, :source, :group_id, :noisy, :noise, 0, '', '[]', '[]')"
-)
-_GOOD_ASIS_LINE = {
-    "part": "body", "kind": "cell", "lang": "neutral", "source": None, "group_id": 1, "noisy": False, "noise": None,
-}
-_INSERT_ASIS_TABLE = text(
-    "INSERT INTO asis_tables (document_id, table_index, depth, n_rows, n_cols, read_as, read_as_auto)"
-    " VALUES (1, :index, 1, 1, 1, :read_as, :auto)"
-)
-
-
-def test_asis_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
-    # 줄 종류 · 언어 · 번호 출처 · 잡음 종류 · 표 읽기의 CHECK, (문서, 열쇠) 유일, 묶음을 지우면 줄의 묶음이 비고(SET NULL)
-    # 문서를 지우면 줄 · 묶음 · 표가 함께 지워지는지(CASCADE) 마이그레이션된 DB에 부딪쳐 본다(G7)
-    db_path = tmp_path / "asis.db"
-    run_migrations(_async_url(db_path))
-    engine = _create_fk_engine(db_path)
-    try:
-        with engine.begin() as conn:
-            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
-            conn.execute(_INSERT_DOCUMENT, _GOOD_DOCUMENT)
-            conn.execute(text(
-                "INSERT INTO asis_groups (document_id, key, order_index, n_content_lines) VALUES (1, '7.4.1', 0, 1)"
-            ))
-            conn.execute(_INSERT_ASIS_LINE, _GOOD_ASIS_LINE)
-            conn.execute(_INSERT_ASIS_LINE, {**_GOOD_ASIS_LINE, "kind": "heading", "lang": "ko", "source": "pair"})
-            conn.execute(_INSERT_ASIS_LINE, {**_GOOD_ASIS_LINE, "group_id": None, "noisy": True, "noise": "toc"})
-            conn.execute(_INSERT_ASIS_TABLE, {"index": 0, "read_as": "rows", "auto": "paragraphs"})
-
-        for bad in ({"kind": "cell_sentence"}, {"lang": "ref"}, {"source": "manual"}, {"noise": "cover"}, {"part": "page"}):
-            with pytest.raises(IntegrityError), engine.begin() as conn:
-                conn.execute(_INSERT_ASIS_LINE, {**_GOOD_ASIS_LINE, **bad})
-        for bad_table in ({"index": 1, "read_as": "cells", "auto": "rows"}, {"index": 0, "read_as": "rows", "auto": "rows"}):
-            with pytest.raises(IntegrityError), engine.begin() as conn:
-                conn.execute(_INSERT_ASIS_TABLE, bad_table)
-        with pytest.raises(IntegrityError), engine.begin() as conn:
-            conn.execute(text(
-                "INSERT INTO asis_groups (document_id, key, order_index, n_content_lines) VALUES (1, '7.4.1', 1, 0)"
-            ))
-
-        with engine.begin() as conn:
-            conn.execute(text("DELETE FROM asis_groups WHERE id = 1"))
-            assert conn.execute(text("SELECT count(*) FROM asis_lines WHERE group_id IS NULL")).scalar() == 3
-            conn.execute(text("DELETE FROM documents WHERE id = 1"))
-            left = [
-                conn.execute(text(f"SELECT count(*) FROM {table}")).scalar()
-                for table in ("asis_lines", "asis_groups", "asis_tables")
-            ]
-            assert left == [0, 0, 0]
-        assert {ck["name"] for ck in inspect(engine).get_check_constraints("asis_lines")} == {
-            "ck_asis_lines_kind", "ck_asis_lines_lang", "ck_asis_lines_number_source", "ck_asis_lines_noise_kind",
-            "ck_asis_lines_part",
-        }
-    finally:
-        engine.dispose()
-
-
-_INSERT_NODE = text(
-    "INSERT INTO tobe_nodes (document_id, parent_id, path, level, label, number_parts, title_ko, title_en, order_index,"
-    " is_section) VALUES (:doc, :parent, :path, :level, 'x', '[]', '', '', 0, 1)"
-)
-_INSERT_LINE = text(
-    "INSERT INTO tobe_lines (node_id, lang, kind, text, order_index, block_seq, icon_tokens)"
-    " VALUES (:node, :lang, :kind, 'x', 0, 0, '[]')"
-)
-
-
-def test_tobe_tree_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
-    # 마디 수준 · 줄 종류 · 줄 언어의 CHECK, 문서 안 경로의 유일, 문서 · 윗마디 · 마디 삭제의 CASCADE를 마이그레이션된 DB에 부딪쳐 본다
-    db_path = tmp_path / "tobe.db"
-    run_migrations(_async_url(db_path))
-    engine = _create_fk_engine(db_path)
-    try:
-        with engine.begin() as conn:
-            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
-            conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe", "kind": "WI"})
-            conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe", "kind": "SOP", "sha": "b"})
-            for path, level, parent in (
-                ("ch1", "chapter", None), ("ch1/1.1", "step", 1), ("ch1/1.1/A", "line", 2), ("part:app1", "part", None),
-            ):
-                conn.execute(_INSERT_NODE, {"doc": 1, "parent": parent, "path": path, "level": level})
-            conn.execute(_INSERT_NODE, {"doc": 2, "parent": None, "path": "ch1", "level": "clause"})  # 다른 문서의 같은 경로
-            for kind in ("sentence", "cell", "heading", "figure", "caption", "key_point"):
-                conn.execute(_INSERT_LINE, {"node": 3, "lang": "ko", "kind": kind})
-            conn.execute(_INSERT_LINE, {"node": 3, "lang": "en", "kind": "cell"})
-
-        bad_nodes = (
-            {"doc": 1, "parent": None, "path": "ch1", "level": "chapter"},  # 같은 문서의 같은 경로
-            {"doc": 1, "parent": None, "path": "ch9", "level": "section"},
-            {"doc": 1, "parent": 99, "path": "ch9", "level": "chapter"},
-            {"doc": 99, "parent": None, "path": "ch9", "level": "chapter"},
-        )
-        for bad in bad_nodes:
-            with pytest.raises(IntegrityError), engine.begin() as conn:
-                conn.execute(_INSERT_NODE, bad)
-        for bad in ({"lang": "neutral", "kind": "cell"}, {"lang": "ko", "kind": "table"}, {"node": 99, "lang": "ko", "kind": "cell"}):
-            with pytest.raises(IntegrityError), engine.begin() as conn:
-                conn.execute(_INSERT_LINE, {"node": 3, **bad})
-
-        with engine.begin() as conn:
-            conn.execute(text("DELETE FROM tobe_nodes WHERE id = 1"))  # 윗마디를 지우면 아랫마디와 그 줄도
-            assert conn.execute(text("SELECT path FROM tobe_nodes WHERE document_id = 1")).scalars().all() == ["part:app1"]
-            assert conn.execute(text("SELECT count(*) FROM tobe_lines")).scalar() == 0
-            conn.execute(_INSERT_LINE, {"node": 4, "lang": "ko", "kind": "sentence"})
-            conn.execute(text("DELETE FROM documents WHERE id = 1"))
-            assert conn.execute(text("SELECT count(*) FROM tobe_nodes")).scalar() == 1
-            assert conn.execute(text("SELECT count(*) FROM tobe_lines")).scalar() == 0
-        inspector = inspect(engine)
-        assert {ck["name"] for ck in inspector.get_check_constraints("tobe_nodes")} == {"ck_tobe_nodes_level"}
-        assert {ck["name"] for ck in inspector.get_check_constraints("tobe_lines")} == {
-            "ck_tobe_lines_lang", "ck_tobe_lines_kind",
-        }
-    finally:
-        engine.dispose()
-
-
 _INSERT_MAPPING = text(
     "INSERT INTO mappings (bundle_id, source_kind, source_id, target_kind, target_paragraph_id, position, justification_extra,"
-    " change_summary, unchanged_override, origin, created_by, created_at, updated_by, updated_at)"
-    " VALUES (1, :source_kind, :source_id, :target_kind, :paragraph, 0, '', '', :override, :origin, 'test',"
+    " unchanged_override, origin, created_by, created_at, updated_by, updated_at)"
+    " VALUES (1, :source_kind, :source_id, :target_kind, :paragraph, 0, '', :override, :origin, 'test',"
     " '2026-12-04 09:00:00', 'test', '2026-12-04 09:00:00')"
 )
 _GOOD_MAPPING = {
@@ -450,6 +323,7 @@ def test_mapping_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None
             {"source_id": 2, "target_kind": "node"},  # 옛 마디 대상
             {"source_id": 2, "source_kind": "group"},  # 옛 묶음 출처
             {"source_id": 2, "origin": "robot"},
+            {"source_id": 2, "origin": "seed"},  # 정답표 씨앗은 걷었다(3.5)
             {"source_id": 2, "override": "same"},
             {"source_id": 2, "paragraph": 99},  # 없는 문단
             {},  # 같은 대상 → 같은 문단이 두 번
@@ -694,184 +568,6 @@ def test_icon_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
         engine.dispose()
 
 
-_INSERT_ASIS_EDIT = text(
-    "INSERT INTO asis_edits (document_id, actor, created_at, op, payload)"
-    " VALUES (1, 'test', '2026-12-04 09:00:00', :op, '{}')"
-)
-
-
-def test_asis_edit_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
-    # N16: 손질 종류의 CHECK, 이미 있던 줄의 기본값(사람 열쇠 없음 · 끈 ⚠ 없음), 지운 손질 id를 다시 쓰지 않음(문단 Excel의 대조 값),
-    # 문서를 지우면 손질 기록이 함께 지워지는지(CASCADE)를 마이그레이션된 DB에 부딪쳐 본다(G7)
-    db_path = tmp_path / "asis_edits.db"
-    run_migrations(_async_url(db_path))
-    engine = _create_fk_engine(db_path)
-    try:
-        with engine.begin() as conn:
-            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
-            conn.execute(_INSERT_DOCUMENT, _GOOD_DOCUMENT)
-            conn.execute(_INSERT_ASIS_LINE, {**_GOOD_ASIS_LINE, "group_id": None})
-            row = conn.execute(text("SELECT key_start, key_pin, break_dismissed, edited_from FROM asis_lines")).one()
-            assert tuple(row) == (None, None, 0, None)
-            conn.execute(text("UPDATE asis_lines SET key_start = '', key_pin = 'Appendix 1', break_dismissed = 1"))
-            for op in ("key_start", "key_pin", "reset", "split", "join", "lang", "noise", "read_as", "excel_import", "dismiss"):
-                conn.execute(_INSERT_ASIS_EDIT, {"op": op})
-            last = conn.execute(text("SELECT max(id) FROM asis_edits")).scalar()
-            conn.execute(text("DELETE FROM asis_edits WHERE id = :id"), {"id": last})
-            conn.execute(_INSERT_ASIS_EDIT, {"op": "split"})
-            assert conn.execute(text("SELECT max(id) FROM asis_edits")).scalar() == last + 1
-
-        with pytest.raises(IntegrityError), engine.begin() as conn:
-            conn.execute(_INSERT_ASIS_EDIT, {"op": "merge"})
-
-        with engine.begin() as conn:
-            conn.execute(text("DELETE FROM documents WHERE id = 1"))
-            assert conn.execute(text("SELECT count(*) FROM asis_edits")).scalar() == 0
-    finally:
-        engine.dispose()
-
-
-_INSERT_TOBE_EDIT = text(
-    "INSERT INTO tobe_edits (document_id, actor, created_at, op, payload)"
-    " VALUES (1, 'test', '2026-12-06 09:00:00', :op, '{}')"
-)
-
-
-def test_tobe_edit_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
-    # To-be 구조 고침(2026-12-06): 고침 종류의 CHECK, 이미 있던 마디는 숨기지 않음(retired_edit_id NULL), 지운 고침 id를 다시 쓰지 않음
-    # (base_edit_id 대조 · 새 섹션 경로 edit:<id>), 문서를 지우면 고침 기록이 함께 지워지는지(CASCADE)를 마이그레이션된 DB에 부딪쳐 본다
-    db_path = tmp_path / "tobe_edits.db"
-    run_migrations(_async_url(db_path))
-    engine = _create_fk_engine(db_path)
-    try:
-        with engine.begin() as conn:
-            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
-            conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe", "kind": "SOP"})
-            conn.execute(_INSERT_NODE, {"doc": 1, "parent": None, "path": "1", "level": "clause"})
-            assert conn.execute(text("SELECT retired_edit_id FROM tobe_nodes")).scalar() is None
-            for op in ("move_lines", "promote", "demote", "relabel", "start_group", "drop_group", "lang"):
-                conn.execute(_INSERT_TOBE_EDIT, {"op": op})
-            last = conn.execute(text("SELECT max(id) FROM tobe_edits")).scalar()
-            conn.execute(text("UPDATE tobe_nodes SET retired_edit_id = :id"), {"id": last})
-            conn.execute(text("DELETE FROM tobe_edits WHERE id = :id"), {"id": last})
-            conn.execute(_INSERT_TOBE_EDIT, {"op": "relabel"})
-            assert conn.execute(text("SELECT max(id) FROM tobe_edits")).scalar() == last + 1
-
-        with pytest.raises(IntegrityError), engine.begin() as conn:
-            conn.execute(_INSERT_TOBE_EDIT, {"op": "split"})
-
-        with engine.begin() as conn:
-            conn.execute(text("DELETE FROM documents WHERE id = 1"))
-            assert conn.execute(text("SELECT count(*) FROM tobe_edits")).scalar() == 0
-        assert {ck["name"] for ck in inspect(engine).get_check_constraints("tobe_edits")} == {"ck_tobe_edits_op"}
-    finally:
-        engine.dispose()
-
-
-def test_tobe_edit_group_ops_insert_on_a_migrated_db(tmp_path: pathlib.Path) -> None:
-    # G2(0014): CHECK를 넓힌 리비전 뒤 start_group · drop_group 행이 들고, 0013 때 쓴 행은 그대로이며, sqlite가 표를 다시 지어도
-    # 지운 고침 id를 다시 쓰지 않는다(AUTOINCREMENT — base_edit_id 대조 · 경로 edit:<id>)
-    db_path = tmp_path / "tobe_group_ops.db"
-    config = Config(str(pathlib.Path(__file__).resolve().parent.parent / "alembic.ini"))
-    config.set_main_option("sqlalchemy.url", _async_url(db_path))
-    config.attributes["configure_logger"] = False
-    command.upgrade(config, "0013")
-    engine = _create_fk_engine(db_path)
-    try:
-        with engine.begin() as conn:
-            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
-            conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe", "kind": "SOP"})
-            conn.execute(_INSERT_TOBE_EDIT, {"op": "promote"})
-            conn.execute(_INSERT_TOBE_EDIT, {"op": "demote"})
-            conn.execute(text("DELETE FROM tobe_edits WHERE op = 'demote'"))
-        with pytest.raises(IntegrityError), engine.begin() as conn:
-            conn.execute(_INSERT_TOBE_EDIT, {"op": "start_group"})
-    finally:
-        engine.dispose()
-
-    command.upgrade(config, "0014")
-
-    engine = _create_fk_engine(db_path)
-    try:
-        with engine.begin() as conn:
-            conn.execute(_INSERT_TOBE_EDIT, {"op": "start_group"})
-            conn.execute(_INSERT_TOBE_EDIT, {"op": "drop_group"})
-            rows = conn.execute(text("SELECT id, op FROM tobe_edits ORDER BY id")).all()
-        assert [tuple(row) for row in rows] == [(1, "promote"), (3, "start_group"), (4, "drop_group")]
-        with pytest.raises(IntegrityError), engine.begin() as conn:
-            conn.execute(_INSERT_TOBE_EDIT, {"op": "split"})
-        assert {ck["name"] for ck in inspect(engine).get_check_constraints("tobe_edits")} == {"ck_tobe_edits_op"}
-    finally:
-        engine.dispose()
-
-
-def test_tobe_edit_lang_op_inserts_on_a_migrated_db(tmp_path: pathlib.Path) -> None:
-    # C2(0015): CHECK를 넓힌 리비전 뒤 lang 행이 들고, 0014 때 쓴 행은 그대로이며, sqlite가 표를 다시 지어도 지운 고침 id를
-    # 다시 쓰지 않는다(AUTOINCREMENT — base_edit_id 대조 · 경로 edit:<id>)
-    db_path = tmp_path / "tobe_lang_op.db"
-    config = Config(str(pathlib.Path(__file__).resolve().parent.parent / "alembic.ini"))
-    config.set_main_option("sqlalchemy.url", _async_url(db_path))
-    config.attributes["configure_logger"] = False
-    command.upgrade(config, "0014")
-    engine = _create_fk_engine(db_path)
-    try:
-        with engine.begin() as conn:
-            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
-            conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe", "kind": "SOP"})
-            conn.execute(_INSERT_TOBE_EDIT, {"op": "start_group"})
-            conn.execute(_INSERT_TOBE_EDIT, {"op": "drop_group"})
-            conn.execute(text("DELETE FROM tobe_edits WHERE op = 'drop_group'"))
-        with pytest.raises(IntegrityError), engine.begin() as conn:
-            conn.execute(_INSERT_TOBE_EDIT, {"op": "lang"})
-    finally:
-        engine.dispose()
-
-    command.upgrade(config, "0015")
-
-    engine = _create_fk_engine(db_path)
-    try:
-        with engine.begin() as conn:
-            conn.execute(_INSERT_TOBE_EDIT, {"op": "lang"})
-            rows = conn.execute(text("SELECT id, op FROM tobe_edits ORDER BY id")).all()
-        assert [tuple(row) for row in rows] == [(1, "start_group"), (3, "lang")]
-        with pytest.raises(IntegrityError), engine.begin() as conn:
-            conn.execute(_INSERT_TOBE_EDIT, {"op": "split"})
-        assert {ck["name"] for ck in inspect(engine).get_check_constraints("tobe_edits")} == {"ck_tobe_edits_op"}
-    finally:
-        engine.dispose()
-
-
-def test_tobe_edit_downgrade_keeps_nodes_lines_and_mappings(tmp_path: pathlib.Path) -> None:
-    # 0013 downgrade는 sqlite에서 tobe_nodes를 다시 짓는다(batch drop_column) — 마이그레이션 연결에 FK가 켜져 있으면 옛 표를 지울 때
-    # 줄 · 매핑이 CASCADE로 함께 지워진다. 내려도 자료가 그대로인지 본다
-    db_path = tmp_path / "tobe_down.db"
-    config = Config(str(pathlib.Path(__file__).resolve().parent.parent / "alembic.ini"))
-    config.set_main_option("sqlalchemy.url", _async_url(db_path))
-    config.attributes["configure_logger"] = False
-    command.upgrade(config, "0015")  # 0016은 문서 이하를 비우고 매핑을 문단 꼴로 바꾼다 — 마디 · 줄 · 매핑이 있던 마지막 리비전
-    engine = _create_fk_engine(db_path)
-    try:
-        with engine.begin() as conn:
-            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "ko"})
-            conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe", "kind": "SOP"})
-            conn.execute(_INSERT_NODE, {"doc": 1, "parent": None, "path": "1", "level": "clause"})
-            conn.execute(_INSERT_LINE, {"node": 1, "lang": "ko", "kind": "sentence"})
-            conn.execute(_INSERT_NODE_MAPPING)
-    finally:
-        engine.dispose()
-
-    command.downgrade(config, "0012")
-
-    engine = _create_fk_engine(db_path)
-    try:
-        with engine.connect() as conn:
-            counts = [conn.execute(text(f"SELECT count(*) FROM {table}")).scalar() for table in ("tobe_nodes", "tobe_lines", "mappings")]
-        assert counts == [1, 1, 1]
-        assert "retired_edit_id" not in {column["name"] for column in inspect(engine).get_columns("tobe_nodes")}
-    finally:
-        engine.dispose()
-
-
 _INSERT_AI_JOB = text(
     "INSERT INTO ai_jobs (bundle_id, kind, status, paragraph_ids, payload, attempts, error, requested_by, request_id, priority,"
     " created_at) VALUES (1, :kind, :status, '[1]', '{}', 0, '', 'test', 'r1', 1, '2026-12-04 09:00:00')"
@@ -908,16 +604,18 @@ def test_ai_rank_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None
             conn.execute(_INSERT_AI_JOB, {"kind": "section_rank", "status": "queued"})
             conn.execute(_INSERT_AI_SUGGESTION, {"paragraph_id": 1, "job_id": 1})
             conn.execute(_INSERT_EXAMPLE, {"source": "bundle", "lang": "en", "target": "paragraph", "tobe_kind": "WI"})
-            conn.execute(_INSERT_EXAMPLE, {"source": "seed", "lang": "ko", "target": "deleted", "tobe_kind": None})
+            conn.execute(_INSERT_EXAMPLE, {"source": "bundle", "lang": "ko", "target": "deleted", "tobe_kind": None})
             assert conn.execute(text("SELECT background FROM ai_jobs")).scalar() in (0, False)
             assert conn.execute(text("SELECT deleted_likely FROM ai_suggestions")).scalar() in (0, False)
 
         for statement, bad in (
             (_INSERT_AI_JOB, {"kind": "classify", "status": "queued"}),
+            (_INSERT_AI_JOB, {"kind": "rank_eval", "status": "queued"}),  # 추천 점검 작업은 걷었다(3.5)
             (_INSERT_AI_JOB, {"kind": "section_rank", "status": "paused"}),
             (_INSERT_AI_SUGGESTION, {"paragraph_id": 1, "job_id": None}),  # 문단 하나에 한 행
             (_INSERT_AI_SUGGESTION, {"paragraph_id": 99, "job_id": None}),  # 없는 문단
             (_INSERT_EXAMPLE, {"source": "robot", "lang": "en", "target": "paragraph", "tobe_kind": "WI"}),
+            (_INSERT_EXAMPLE, {"source": "seed", "lang": "en", "target": "paragraph", "tobe_kind": "WI"}),  # 씨앗 예시는 걷었다(3.5)
             (_INSERT_EXAMPLE, {"source": "bundle", "lang": "jp", "target": "paragraph", "tobe_kind": "WI"}),
             (_INSERT_EXAMPLE, {"source": "bundle", "lang": "en", "target": "line", "tobe_kind": "WI"}),
             (_INSERT_EXAMPLE, {"source": "bundle", "lang": "en", "target": "paragraph", "tobe_kind": "SOP2"}),
@@ -936,77 +634,6 @@ def test_ai_rank_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None
         assert {ck["name"] for ck in inspect(engine).get_check_constraints("mapping_examples")} == {
             "ck_mapping_examples_source", "ck_mapping_examples_lang", "ck_mapping_examples_target_kind", "ck_mapping_examples_tobe_kind",
         }
-    finally:
-        engine.dispose()
-
-
-_INSERT_EVAL_RUN = text(
-    "INSERT INTO eval_runs (bundle_id, kind, n, top1, top3, doc1, started_at, run_by)"
-    " VALUES (1, :kind, 4, 3, 4, 4, '2026-12-04 09:00:00', 'test')"
-)
-_INSERT_SEED_IMPORT = text(
-    "INSERT INTO seed_imports (bundle_id, file_name, sha256, layout, rows, matched, deleted, na, unmatched_doc, unmatched_asis,"
-    " unmatched_tobe, relaxed, imported_by, imported_at)"
-    " VALUES (1, 'SYNTHETIC_answer_layoutA.xlsx', 'a', '{}', 1, 1, 0, 0, 0, 0, 0, 0, 'test', '2026-12-04 09:00:00')"
-)
-
-
-def test_seed_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
-    # N13: 점검 종류 CHECK, 넓힌 AI 작업 종류(rank_eval), 매핑 seed_line_label 기본값(빈 글), 묶음 삭제의 CASCADE를 마이그레이션된 DB에
-    # 부딪쳐 본다 — test_models_match_migrations는 CHECK 차이를 못 잡는다
-    db_path = tmp_path / "seeds.db"
-    run_migrations(_async_url(db_path))
-    engine = _create_fk_engine(db_path)
-    try:
-        with engine.begin() as conn:
-            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "en"})
-            conn.execute(_INSERT_DOCUMENT, {**_GOOD_DOCUMENT, "side": "tobe"})
-            conn.execute(_INSERT_PARAGRAPH, {"order": 0, "label": "1.1", "kind": "step"})
-            conn.execute(_INSERT_MAPPING, {**_GOOD_MAPPING, "origin": "seed"})
-            conn.execute(_INSERT_AI_JOB, {"kind": "rank_eval", "status": "queued"})
-            conn.execute(_INSERT_EVAL_RUN, {"kind": "text"})
-            conn.execute(_INSERT_EVAL_RUN, {"kind": "ai"})
-            conn.execute(_INSERT_SEED_IMPORT)
-            assert conn.execute(text("SELECT seed_line_label FROM mappings")).scalar() == ""
-            assert conn.execute(text("SELECT finished_at FROM eval_runs WHERE kind = 'ai'")).scalar() is None
-
-        for statement, bad in (
-            (_INSERT_EVAL_RUN, {"kind": "both"}),
-            (_INSERT_AI_JOB, {"kind": "classify", "status": "queued"}),
-        ):
-            with pytest.raises(IntegrityError), engine.begin() as conn:
-                conn.execute(statement, bad)
-        with engine.begin() as conn:
-            conn.execute(text("DELETE FROM bundles WHERE id = 1"))
-            for table in ("eval_runs", "seed_imports", "mappings", "ai_jobs"):
-                assert conn.execute(text(f"SELECT count(*) FROM {table}")).scalar() == 0, table  # noqa: S608 -- 표 이름은 위 튜플의 상수
-    finally:
-        engine.dispose()
-
-
-_INSERT_SEED_CLEAR = text(
-    "INSERT INTO seed_clears (bundle_id, source_kind, source_id, cleared_by, cleared_at)"
-    " VALUES (1, :kind, :source_id, 'test', '2026-12-04 09:00:00')"
-)
-
-
-def test_seed_clear_constraints_hold_in_migrated_db(tmp_path: pathlib.Path) -> None:
-    # B2: 사람이 지운 대상 표시 — 대상 종류 CHECK, (묶음, 종류, id) 하나뿐, 묶음 삭제의 CASCADE를 마이그레이션된 DB에 부딪쳐 본다
-    db_path = tmp_path / "seed_clears.db"
-    run_migrations(_async_url(db_path))
-    engine = _create_fk_engine(db_path)
-    try:
-        with engine.begin() as conn:
-            conn.execute(_INSERT_BUNDLE, {"code": "BND-0001", "lang": "en"})
-            for kind in ("document", "group", "line"):
-                conn.execute(_INSERT_SEED_CLEAR, {"kind": kind, "source_id": 7})
-
-        for bad in ({"kind": "node", "source_id": 8}, {"kind": "group", "source_id": 7}):
-            with pytest.raises(IntegrityError), engine.begin() as conn:
-                conn.execute(_INSERT_SEED_CLEAR, bad)
-        with engine.begin() as conn:
-            conn.execute(text("DELETE FROM bundles WHERE id = 1"))
-            assert conn.execute(text("SELECT count(*) FROM seed_clears")).scalar() == 0
     finally:
         engine.dispose()
 
@@ -1084,6 +711,21 @@ def test_paragraph_store_constraints_hold_in_migrated_db(tmp_path: pathlib.Path)
         engine.dispose()
 
 
+# 0015 꼴 — 0016이 버리는 옛 표에 행을 넣어 두고 업그레이드가 지우는지 본다
+_INSERT_ASIS_LINE_0015 = text(
+    "INSERT INTO asis_lines (document_id, order_index, part, kind, lang, text, number_hidden_len, group_id, block_seq, xml_path,"
+    " icon_tokens, spans) VALUES (1, 0, 'body', 'cell', 'neutral', 'x', 0, 1, 0, '', '[]', '[]')"
+)
+_INSERT_NODE_0015 = text(
+    "INSERT INTO tobe_nodes (document_id, parent_id, path, level, label, number_parts, title_ko, title_en, order_index,"
+    " is_section) VALUES (2, NULL, 'ch1/1.1', 'step', 'x', '[]', '', '', 0, 1)"
+)
+_INSERT_LINE_0015 = text(
+    "INSERT INTO tobe_lines (node_id, lang, kind, text, order_index, block_seq, icon_tokens)"
+    " VALUES (1, 'ko', 'sentence', 'x', 0, 0, '[]')"
+)
+
+
 def test_migration_0016_clears_documents_keeps_bundles(tmp_path: pathlib.Path) -> None:
     # 0016은 기존 행을 지운다(사용자 승인 2026-12-10): 문서와 그 아래 전부 · 씨앗 묶음(구성원 · 기록 · 아이콘 이름까지)을 지우고,
     # 보통 묶음 · 구성원 · 묶음 기록 · 아이콘 묶음 이름 · 사유 목록은 남긴다(설계 §4.3)
@@ -1120,9 +762,9 @@ def test_migration_0016_clears_documents_keeps_bundles(tmp_path: pathlib.Path) -
                 " row_span, flags) VALUES (1, 0, 'body', 'paragraph', 'x', 'p', 'estimated', '', 1, 1, '[]')"
             ))
             conn.execute(text("INSERT INTO asis_groups (document_id, key, order_index, n_content_lines) VALUES (1, '7.1', 0, 1)"))
-            conn.execute(_INSERT_ASIS_LINE, _GOOD_ASIS_LINE)
-            conn.execute(_INSERT_NODE, {"doc": 2, "parent": None, "path": "ch1/1.1", "level": "step"})
-            conn.execute(_INSERT_LINE, {"node": 1, "lang": "ko", "kind": "sentence"})
+            conn.execute(_INSERT_ASIS_LINE_0015)
+            conn.execute(_INSERT_NODE_0015)
+            conn.execute(_INSERT_LINE_0015)
             conn.execute(_INSERT_NODE_MAPPING)
             conn.execute(_INSERT_AI_JOB_0015, {"kind": "section_rank", "status": "done"})
             conn.execute(_INSERT_AI_SUGGESTION_0015, {"group_id": 1, "job_id": 1})
@@ -1143,10 +785,13 @@ def test_migration_0016_clears_documents_keeps_bundles(tmp_path: pathlib.Path) -
                 return conn.execute(text(f"SELECT count(*) FROM {table} {where}")).scalar()  # noqa: S608 -- 시험이 적은 표 이름 · 조건
 
             for table in (
-                "documents", "document_files", "extractions", "blocks", "asis_groups", "asis_lines", "tobe_nodes", "tobe_lines",
-                "mappings", "ai_jobs", "ai_suggestions", "mapping_examples",
+                "documents", "document_files", "extractions", "blocks", "mappings", "ai_jobs", "ai_suggestions", "mapping_examples",
             ):
                 assert count(table) == 0, table
+            # 옛 문서 아래 표는 비우는 데서 그치지 않고 버린다(3.5)
+            assert not {"asis_groups", "asis_lines", "asis_tables", "asis_edits", "tobe_nodes", "tobe_lines", "tobe_edits",
+                        "seed_imports", "seed_clears", "eval_runs"} & set(inspect(engine).get_table_names())
+            assert "is_seed" not in {column["name"] for column in inspect(engine).get_columns("bundles")}
             assert [row[0] for row in conn.execute(text("SELECT code FROM bundles"))] == ["BND-0001"]
             for table in ("bundle_members", "bundle_events", "bundle_icon_names"):
                 assert (count(table, "WHERE bundle_id = 1"), count(table, "WHERE bundle_id = 2")) == (1, 0), table

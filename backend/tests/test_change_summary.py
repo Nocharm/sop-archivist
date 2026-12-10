@@ -13,7 +13,7 @@ def _asis(*texts: str, number_len: int = 0) -> list[CompareLine]:
 
 
 def _tobe(*texts: str, lang: str = "en") -> list[CompareLine]:
-    return [make_compare_line(None, lang, text, node_id=100) for text in texts]
+    return [make_compare_line(None, lang, text, paragraph_id=100) for text in texts]
 
 
 def _pieces(segments) -> list[tuple[str, str]]:  # noqa: ANN001 -- ChangeSegment 목록
@@ -33,7 +33,7 @@ def test_one_changed_word_shows_two_words_either_side_with_the_word_marked() -> 
     assert _pieces(segments) == [("same", "Wipe the "), ("del", "chamber "), ("add", "bench "), ("same", "with a …")]
 
 
-def test_a_missing_paragraph_is_deleted_and_tobe_lines_past_the_partners_are_left_out() -> None:
+def test_a_missing_paragraph_is_deleted_and_target_lines_past_the_partners_are_left_out() -> None:
     asis = _asis("Check the level indicator.", "Report any deviation to the supervisor.")
     tobe = _tobe("Check the level indicator.", "Keep the record for five years.", "Close the cover after use.")
 
@@ -60,11 +60,11 @@ def test_an_added_paragraph_between_the_partners_is_added() -> None:
     ]
 
 
-def test_only_the_tobe_lines_between_the_first_and_last_partner_show() -> None:
+def test_only_the_target_lines_between_the_first_and_last_partner_show() -> None:
     # 한 섹션에 여러 묶음이 간 경우 — 이 행의 줄과 맺은 To-be 줄(둘째 · 넷째)과 그 사이에 낀 줄만, 섹션 제목 · 앞뒤 다른 묶음의 글은 싣지 않는다
     asis = _asis("Wipe the chamber with a dry cloth.", "Record the result in the logbook.")
     tobe = [
-        make_compare_line(None, "en", "Cleaning", node_id=100),
+        make_compare_line(None, "en", "Cleaning", paragraph_id=100),
         *_tobe("Switch off the balance before cleaning.", "Wipe the bench with a dry cloth.", "Let it dry for five minutes."),
         *_tobe("Record the result in the logbook.", "Calibrate the balance every month.", "Keep the certificate on file."),
     ]
@@ -111,7 +111,7 @@ def test_a_contained_line_shows_what_the_tobe_paragraph_added_around_it() -> Non
 def test_a_section_title_is_not_paired_with_an_unrelated_first_line() -> None:
     # 마디 제목(To-be 줄 id None)은 N10 판정에서 제목 줄인 As-is가 견줄 곳이라 싣지만, 내용어가 겹치지 않는 차례 쌍은 맺지 않는다
     asis = _asis("Wipe the chamber with a dry cloth.")
-    tobe = [make_compare_line(None, "en", "Cleaning of equipment", node_id=100), *_tobe("Wipe the bench with a dry cloth.")]
+    tobe = [make_compare_line(None, "en", "Cleaning of equipment", paragraph_id=100), *_tobe("Wipe the bench with a dry cloth.")]
 
     assert _pieces(build_change_segments(asis, tobe)) == [
         ("same", "Wipe the "), ("del", "chamber "), ("add", "bench "), ("same", "with a …"),
@@ -129,7 +129,7 @@ def test_neutral_asis_lines_compare_with_the_output_language_only() -> None:
     # As-is 줄이 모두 neutral(글자 없는 줄)이면 묶음 출력 언어의 To-be 줄과만 견준다 — 다른 언어 제목 · 줄이 더함으로 섞이지 않게
     asis = [make_compare_line(1, NEUTRAL, "10 mL / 25 °C / 30 min"), make_compare_line(2, NEUTRAL, "50 mL / 40 °C / 15 min")]
     tobe = [
-        make_compare_line(None, "en", "Conditions", node_id=100), make_compare_line(None, "ko", "조건", node_id=100),
+        make_compare_line(None, "en", "Conditions", paragraph_id=100), make_compare_line(None, "ko", "조건", paragraph_id=100),
         *_tobe("10 mL / 25 °C / 30 min"), *_tobe("10 mL / 25 °C / 30 min 조건", lang="ko"), *_tobe("55 mL / 40 °C / 15 min"),
     ]
 
@@ -219,7 +219,7 @@ def test_the_shortened_cell_text_comes_from_build_change_segments_with_english_a
     english = build_change_segments(_asis("Record the result in the logbook and sign it."), _tobe("Record the result in the logbook and date it."))
     korean = build_change_segments(
         [make_compare_line(1, "ko", "작업자는 저울의 수평을 확인하고 결과를 일지에 적는다.")],
-        [make_compare_line(None, "ko", "작업자는 저울의 수평을 확인하고 결과를 일지에 남긴다.", node_id=100)],
+        [make_compare_line(None, "ko", "작업자는 저울의 수평을 확인하고 결과를 일지에 남긴다.", paragraph_id=100)],
     )
 
     assert "".join(piece.text for piece in english) == "… logbook and sign date it."

@@ -23,7 +23,6 @@ from app.sop.mappings import count_progress
 from app.sop.membership import BUNDLE_ADMIN, has_bundle_admin, lock_bundle
 from app.sop.models import Bundle, BundleMember, Document, Mapping
 
-REFERENCE_MANAGE = "reference.manage"  # 씨앗 묶음(is_seed)을 목록에서 보는 권한
 MAX_MEMBERS = 200  # 묶음 하나의 구성원 수 상한 — 개요 응답이 끝없이 커지지 않게
 
 
@@ -133,7 +132,7 @@ def _build_list_item(
 
 
 def _build_visible_query(login_id: str, permissions: Collection[str]) -> Select[tuple[Bundle, str | None]]:
-    """묶음 목록의 규칙 하나 — 내가 구성원인 묶음(`bundle.admin`이면 전부), 씨앗 묶음은 `reference.manage`에게만. 최근에 고친 것부터."""
+    """묶음 목록의 규칙 하나 — 내가 구성원인 묶음(`bundle.admin`이면 전부). 최근에 고친 것부터."""
     query = (
         select(Bundle, BundleMember.role)
         .outerjoin(BundleMember, and_(BundleMember.bundle_id == Bundle.id, BundleMember.login_id == login_id))
@@ -141,13 +140,11 @@ def _build_visible_query(login_id: str, permissions: Collection[str]) -> Select[
     )
     if BUNDLE_ADMIN not in permissions:
         query = query.where(BundleMember.login_id.is_not(None))
-    if REFERENCE_MANAGE not in permissions:
-        query = query.where(Bundle.is_seed.is_(False))
     return query
 
 
 async def list_visible_bundles(session: AsyncSession, login_id: str) -> list[BundleListItem]:
-    """내가 구성원인 묶음(`bundle.admin`이면 전부), 최근에 고친 것부터. 씨앗 묶음은 `reference.manage`에게만 싣는다."""
+    """내가 구성원인 묶음(`bundle.admin`이면 전부), 최근에 고친 것부터."""
     permissions = (await get_effective_access(session, login_id)).permissions
     rows = (await session.execute(_build_visible_query(login_id, permissions))).all()
     counts = await load_bundle_counts(session, [bundle.id for bundle, _ in rows])

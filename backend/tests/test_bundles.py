@@ -190,15 +190,6 @@ def test_editor_reads_but_only_the_owner_writes(client: TestClient) -> None:
         assert (response.status_code, response.json()["detail"]) == (403, {"code": "role_required", "roles": ["owner"]})
 
 
-def test_seed_bundles_are_listed_only_for_reference_managers(client: TestClient) -> None:
-    bundle = create_bundle(client)
-    update_row(Bundle, bundle["id"], is_seed=True)
-
-    assert _list_ids(client, OWNER) == []
-    add_grant("user", "qa.member", permission="reference.manage")
-    assert _list_ids(client, OWNER) == [bundle["id"]]
-
-
 def test_no_stored_bundle_keeps_the_temporary_code(client: TestClient) -> None:
     # 만든 직후 같은 세션에서 쓰는 길(시드)과 API로 만든 뒤 구성원을 더하는 길 모두 BND 코드로 남는다
     from scripts.seed_v2_demo import seed_demo_bundles

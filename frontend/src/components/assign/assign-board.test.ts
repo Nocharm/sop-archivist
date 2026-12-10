@@ -98,7 +98,7 @@ const mappings = (revision: number, groups: GroupState[] = GROUP_IDS.map(unassig
   progress: { groups: groups.length, assigned: groups.filter((group) => group.state === "assigned").length, split: 0, partial: 0, unassigned: groups.filter((group) => group.state === "unassigned").length },
 });
 const row = (groupId: number, nodeId: number | null): MappingRow => ({
-  id: groupId * 2, source_kind: "group", source_id: groupId, target_kind: nodeId === null ? "deleted" : "node", target_node_id: nodeId, position: 0, justification_extra: "", change_summary: "",
+  id: groupId * 2, source_kind: "group", source_id: groupId, target_kind: nodeId === null ? "deleted" : "node", target_node_id: nodeId, position: 0, justification_extra: "",
   unchanged_override: null, origin: "human", updated_by: "qa.member", updated_at: "2026-12-04T09:00:00+09:00", unchanged: null,
 });
 /** 저장 요청 하나에 서버가 줄 법한 응답 - 보낸 묶음마다 그 대상으로 */

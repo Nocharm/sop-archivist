@@ -13,9 +13,12 @@ members · events · icon names, and the unused seed import · seed clear · eva
 ordinary bundles · members · bundle_events · bundle_icon_names · templates · icon dictionary · axis values · justification phrases · AI
 usage · login records. Documents are not rebuilt from stored files — users upload them again.
 
+Also dropped (step 3.5 — the old per-side models are gone): the tables asis_lines · asis_groups · asis_tables · asis_edits · tobe_nodes ·
+tobe_lines · tobe_edits · seed_imports · seed_clears · eval_runs, the columns bundles.is_seed · mappings.seed_line_label ·
+mappings.change_summary, "seed" from the mappings origin CHECK and the mapping_examples source CHECK, "rank_eval" from the ai_jobs kind CHECK.
 Deletes run child-first because alembic/env.py runs on its own engine without the app's PRAGMA foreign_keys=ON (sqlite cascades nothing
-here). downgrade drops the new tables only: the deleted rows cannot come back (restore the backup instead), but the schema does, so
-scripts.reset_db's base ↔ head round trip still works.
+here). downgrade drops the new tables and recreates the old ones empty: the deleted rows cannot come back (restore the backup instead), but
+the schema does, so scripts.reset_db's base ↔ head round trip still works.
 
 Revision ID: 0016
 Revises: 0015
@@ -48,8 +51,8 @@ def _clear_documents_and_seed_bundles() -> None:
     op.execute(sa.delete(bundles).where(bundles.c.is_seed == sa.true()))
 
 
-def _create_mappings(target_column: str, target_table: str, target_kind: str, without_index: str) -> None:
-    """mappings with the To-be target column of one model — paragraph (0016) or node (0005 · 0011, for downgrade).
+def _create_mappings(target_column: str, target_table: str, target_kind: str, without_index: str, *, legacy: bool = False) -> None:
+    """mappings with the To-be target column of one model — paragraph (0016) or node (0005 · 0011 · legacy, for downgrade).
 
     The table is empty at this point (the upgrade cleared it, the downgrade follows a schema-only round trip), so it is dropped and
     recreated instead of rebuilt column by column — the FK, unique key and partial index all change with the target column."""
@@ -62,10 +65,10 @@ def _create_mappings(target_column: str, target_table: str, target_kind: str, wi
     sa.Column(target_column, sa.Integer(), nullable=True),
     sa.Column('position', sa.Integer(), nullable=False),
     sa.Column('justification_extra', sa.Text(), nullable=False),
-    sa.Column('change_summary', sa.Text(), nullable=False),
+    *([sa.Column('change_summary', sa.Text(), nullable=False)] if legacy else []),
     sa.Column('unchanged_override', sa.String(length=10), nullable=True),
     sa.Column('origin', sa.String(length=12), nullable=False),
-    sa.Column('seed_line_label', sa.String(length=40), server_default='', nullable=False),
+    *([sa.Column('seed_line_label', sa.String(length=40), server_default='', nullable=False)] if legacy else []),
     sa.Column('created_by', sa.String(length=100), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
     sa.Column('updated_by', sa.String(length=100), nullable=False),
@@ -74,7 +77,10 @@ def _create_mappings(target_column: str, target_table: str, target_kind: str, wi
         f"(target_kind = '{target_kind}') = ({target_column} IS NOT NULL)",
         name=op.f(f"ck_mappings_target_{target_kind}"),
     ),
-    sa.CheckConstraint("origin IN ('human', 'recommended', 'ai', 'seed')", name=op.f('ck_mappings_origin')),
+    sa.CheckConstraint(
+        "origin IN ('human', 'recommended', 'ai', 'seed')" if legacy else "origin IN ('human', 'recommended', 'ai')",
+        name=op.f('ck_mappings_origin'),
+    ),
     sa.CheckConstraint(
         "source_kind IN ('document', 'paragraph', 'line')" if target_kind == 'paragraph'
         else "source_kind IN ('document', 'group', 'line')",
@@ -141,6 +147,221 @@ def _set_example_target_kinds(kinds: str) -> None:
     with op.batch_alter_table('mapping_examples', schema=None) as batch_op:
         batch_op.drop_constraint(op.f('ck_mapping_examples_target_kind'), type_='check')
         batch_op.create_check_constraint(op.f('ck_mapping_examples_target_kind'), f"target_kind IN ({kinds})")
+
+
+def _set_check(table: str, name: str, condition: str) -> None:
+    # autogenerate does not compare CHECK constraints — the code-value tuples (constants.py) are followed by hand
+    with op.batch_alter_table(table, schema=None) as batch_op:
+        batch_op.drop_constraint(op.f(f'ck_{table}_{name}'), type_='check')
+        batch_op.create_check_constraint(op.f(f'ck_{table}_{name}'), condition)
+
+
+def _drop_old_tables() -> None:
+    """The per-side tables of the old model. Children first (asis_lines → asis_groups, tobe_lines → tobe_nodes); nothing else points at
+    them any more (mappings and ai_suggestions were recreated before this)."""
+    for name in ['asis_edits', 'tobe_edits', 'tobe_lines', 'tobe_nodes', 'asis_lines', 'asis_groups', 'asis_tables', 'seed_imports', 'seed_clears', 'eval_runs']:
+        op.drop_table(name)
+
+
+def _create_old_tables() -> None:
+    """Recreate the old tables empty (rendered from the 0015 models) so the older revisions' downgrades still find them."""
+    op.create_table('eval_runs',
+    sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
+    sa.Column('bundle_id', sa.Integer(), nullable=False),
+    sa.Column('kind', sa.String(length=4), nullable=False),
+    sa.Column('n', sa.Integer(), nullable=False),
+    sa.Column('top1', sa.Integer(), nullable=False),
+    sa.Column('top3', sa.Integer(), nullable=False),
+    sa.Column('doc1', sa.Integer(), nullable=False),
+    sa.Column('started_at', sa.DateTime(timezone=True), nullable=False),
+    sa.Column('finished_at', sa.DateTime(timezone=True), nullable=True),
+    sa.Column('run_by', sa.String(length=100), nullable=False),
+    sa.CheckConstraint("kind IN ('text', 'ai')", name=op.f('ck_eval_runs_kind')),
+    sa.ForeignKeyConstraint(['bundle_id'], ['bundles.id'], name=op.f('fk_eval_runs_bundle_id_bundles'), ondelete='CASCADE'),
+    sa.PrimaryKeyConstraint('id', name=op.f('pk_eval_runs'))
+    )
+    with op.batch_alter_table('eval_runs', schema=None) as batch_op:
+        batch_op.create_index(batch_op.f('ix_eval_runs_bundle_id'), ['bundle_id'], unique=False)
+
+    op.create_table('seed_clears',
+    sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
+    sa.Column('bundle_id', sa.Integer(), nullable=False),
+    sa.Column('source_kind', sa.String(length=10), nullable=False),
+    sa.Column('source_id', sa.Integer(), nullable=False),
+    sa.Column('cleared_by', sa.String(length=100), nullable=False),
+    sa.Column('cleared_at', sa.DateTime(timezone=True), nullable=False),
+    sa.CheckConstraint("source_kind IN ('document', 'group', 'line')", name=op.f('ck_seed_clears_source_kind')),
+    sa.ForeignKeyConstraint(['bundle_id'], ['bundles.id'], name=op.f('fk_seed_clears_bundle_id_bundles'), ondelete='CASCADE'),
+    sa.PrimaryKeyConstraint('id', name=op.f('pk_seed_clears')),
+    sa.UniqueConstraint('bundle_id', 'source_kind', 'source_id', name=op.f('uq_seed_clears_bundle_id'))
+    )
+    with op.batch_alter_table('seed_clears', schema=None) as batch_op:
+        batch_op.create_index(batch_op.f('ix_seed_clears_bundle_id'), ['bundle_id'], unique=False)
+
+    op.create_table('seed_imports',
+    sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
+    sa.Column('bundle_id', sa.Integer(), nullable=False),
+    sa.Column('file_name', sa.String(length=255), nullable=False),
+    sa.Column('sha256', sa.String(length=64), nullable=False),
+    sa.Column('layout', sa.JSON(), nullable=False),
+    sa.Column('rows', sa.Integer(), nullable=False),
+    sa.Column('matched', sa.Integer(), nullable=False),
+    sa.Column('deleted', sa.Integer(), nullable=False),
+    sa.Column('na', sa.Integer(), nullable=False),
+    sa.Column('unmatched_doc', sa.Integer(), nullable=False),
+    sa.Column('unmatched_asis', sa.Integer(), nullable=False),
+    sa.Column('unmatched_tobe', sa.Integer(), nullable=False),
+    sa.Column('relaxed', sa.Integer(), nullable=False),
+    sa.Column('imported_by', sa.String(length=100), nullable=False),
+    sa.Column('imported_at', sa.DateTime(timezone=True), nullable=False),
+    sa.ForeignKeyConstraint(['bundle_id'], ['bundles.id'], name=op.f('fk_seed_imports_bundle_id_bundles'), ondelete='CASCADE'),
+    sa.PrimaryKeyConstraint('id', name=op.f('pk_seed_imports'))
+    )
+    with op.batch_alter_table('seed_imports', schema=None) as batch_op:
+        batch_op.create_index(batch_op.f('ix_seed_imports_bundle_id'), ['bundle_id'], unique=False)
+
+    op.create_table('asis_edits',
+    sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
+    sa.Column('document_id', sa.Integer(), nullable=False),
+    sa.Column('actor', sa.String(length=100), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
+    sa.Column('op', sa.String(length=20), nullable=False),
+    sa.Column('payload', sa.JSON(), nullable=False),
+    sa.CheckConstraint("op IN ('key_start', 'key_pin', 'reset', 'split', 'join', 'lang', 'noise', 'read_as', 'excel_import', 'dismiss')", name=op.f('ck_asis_edits_op')),
+    sa.ForeignKeyConstraint(['document_id'], ['documents.id'], name=op.f('fk_asis_edits_document_id_documents'), ondelete='CASCADE'),
+    sa.PrimaryKeyConstraint('id', name=op.f('pk_asis_edits')),
+    sqlite_autoincrement=True
+    )
+    with op.batch_alter_table('asis_edits', schema=None) as batch_op:
+        batch_op.create_index(batch_op.f('ix_asis_edits_document_id'), ['document_id'], unique=False)
+
+    op.create_table('asis_groups',
+    sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
+    sa.Column('document_id', sa.Integer(), nullable=False),
+    sa.Column('key', sa.String(length=100), nullable=False),
+    sa.Column('order_index', sa.Integer(), nullable=False),
+    sa.Column('heading_line_id', sa.Integer(), nullable=True),
+    sa.Column('n_content_lines', sa.Integer(), nullable=False),
+    sa.ForeignKeyConstraint(['document_id'], ['documents.id'], name=op.f('fk_asis_groups_document_id_documents'), ondelete='CASCADE'),
+    sa.PrimaryKeyConstraint('id', name=op.f('pk_asis_groups')),
+    sa.UniqueConstraint('document_id', 'key', name=op.f('uq_asis_groups_document_id'))
+    )
+    with op.batch_alter_table('asis_groups', schema=None) as batch_op:
+        batch_op.create_index(batch_op.f('ix_asis_groups_document_id'), ['document_id'], unique=False)
+
+    op.create_table('asis_tables',
+    sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
+    sa.Column('document_id', sa.Integer(), nullable=False),
+    sa.Column('table_index', sa.Integer(), nullable=False),
+    sa.Column('parent_index', sa.Integer(), nullable=True),
+    sa.Column('depth', sa.Integer(), nullable=False),
+    sa.Column('n_rows', sa.Integer(), nullable=False),
+    sa.Column('n_cols', sa.Integer(), nullable=False),
+    sa.Column('read_as', sa.String(length=10), nullable=False),
+    sa.Column('read_as_auto', sa.String(length=10), nullable=False),
+    sa.CheckConstraint("read_as IN ('paragraphs', 'rows', 'heading')", name=op.f('ck_asis_tables_read_as')),
+    sa.CheckConstraint("read_as_auto IN ('paragraphs', 'rows', 'heading')", name=op.f('ck_asis_tables_read_as_auto')),
+    sa.ForeignKeyConstraint(['document_id'], ['documents.id'], name=op.f('fk_asis_tables_document_id_documents'), ondelete='CASCADE'),
+    sa.PrimaryKeyConstraint('id', name=op.f('pk_asis_tables')),
+    sa.UniqueConstraint('document_id', 'table_index', name=op.f('uq_asis_tables_document_id'))
+    )
+    with op.batch_alter_table('asis_tables', schema=None) as batch_op:
+        batch_op.create_index(batch_op.f('ix_asis_tables_document_id'), ['document_id'], unique=False)
+
+    op.create_table('tobe_edits',
+    sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
+    sa.Column('document_id', sa.Integer(), nullable=False),
+    sa.Column('actor', sa.String(length=100), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
+    sa.Column('op', sa.String(length=20), nullable=False),
+    sa.Column('payload', sa.JSON(), nullable=False),
+    sa.CheckConstraint("op IN ('move_lines', 'promote', 'demote', 'relabel', 'start_group', 'drop_group', 'lang')", name=op.f('ck_tobe_edits_op')),
+    sa.ForeignKeyConstraint(['document_id'], ['documents.id'], name=op.f('fk_tobe_edits_document_id_documents'), ondelete='CASCADE'),
+    sa.PrimaryKeyConstraint('id', name=op.f('pk_tobe_edits')),
+    sqlite_autoincrement=True
+    )
+    with op.batch_alter_table('tobe_edits', schema=None) as batch_op:
+        batch_op.create_index(batch_op.f('ix_tobe_edits_document_id'), ['document_id'], unique=False)
+
+    op.create_table('tobe_nodes',
+    sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
+    sa.Column('document_id', sa.Integer(), nullable=False),
+    sa.Column('parent_id', sa.Integer(), nullable=True),
+    sa.Column('path', sa.String(length=200), nullable=False),
+    sa.Column('level', sa.String(length=10), nullable=False),
+    sa.Column('label', sa.String(length=60), nullable=False),
+    sa.Column('number_parts', sa.JSON(), nullable=False),
+    sa.Column('title_ko', sa.String(length=500), nullable=False),
+    sa.Column('title_en', sa.String(length=500), nullable=False),
+    sa.Column('order_index', sa.Integer(), nullable=False),
+    sa.Column('is_section', sa.Boolean(), nullable=False),
+    sa.Column('retired_edit_id', sa.Integer(), nullable=True),
+    sa.CheckConstraint("level IN ('chapter', 'step', 'line', 'clause', 'part')", name=op.f('ck_tobe_nodes_level')),
+    sa.ForeignKeyConstraint(['document_id'], ['documents.id'], name=op.f('fk_tobe_nodes_document_id_documents'), ondelete='CASCADE'),
+    sa.ForeignKeyConstraint(['parent_id'], ['tobe_nodes.id'], name=op.f('fk_tobe_nodes_parent_id_tobe_nodes'), ondelete='CASCADE'),
+    sa.PrimaryKeyConstraint('id', name=op.f('pk_tobe_nodes')),
+    sa.UniqueConstraint('document_id', 'path', name=op.f('uq_tobe_nodes_document_id'))
+    )
+    with op.batch_alter_table('tobe_nodes', schema=None) as batch_op:
+        batch_op.create_index(batch_op.f('ix_tobe_nodes_document_id'), ['document_id'], unique=False)
+        batch_op.create_index(batch_op.f('ix_tobe_nodes_parent_id'), ['parent_id'], unique=False)
+
+    op.create_table('asis_lines',
+    sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
+    sa.Column('document_id', sa.Integer(), nullable=False),
+    sa.Column('order_index', sa.Integer(), nullable=False),
+    sa.Column('part', sa.String(length=10), nullable=False),
+    sa.Column('kind', sa.String(length=10), nullable=False),
+    sa.Column('lang', sa.String(length=7), nullable=False),
+    sa.Column('text', sa.Text(), nullable=False),
+    sa.Column('number', sa.String(length=40), nullable=True),
+    sa.Column('number_hidden_len', sa.Integer(), nullable=False),
+    sa.Column('number_source', sa.String(length=5), nullable=True),
+    sa.Column('group_id', sa.Integer(), nullable=True),
+    sa.Column('is_noise', sa.Boolean(), server_default=sa.text('0'), nullable=False),
+    sa.Column('noise_kind', sa.String(length=10), nullable=True),
+    sa.Column('is_ref', sa.Boolean(), server_default=sa.text('0'), nullable=False),
+    sa.Column('block_seq', sa.Integer(), nullable=False),
+    sa.Column('xml_path', sa.String(length=500), nullable=False),
+    sa.Column('table_index', sa.Integer(), nullable=True),
+    sa.Column('row_index', sa.Integer(), nullable=True),
+    sa.Column('col_index', sa.Integer(), nullable=True),
+    sa.Column('icon_tokens', sa.JSON(), nullable=False),
+    sa.Column('spans', sa.JSON(), nullable=False),
+    sa.Column('opener', sa.String(length=100), nullable=True),
+    sa.Column('key_start', sa.String(length=100), nullable=True),
+    sa.Column('key_pin', sa.String(length=100), nullable=True),
+    sa.Column('break_dismissed', sa.Boolean(), server_default=sa.text('0'), nullable=False),
+    sa.Column('edited_from', sa.JSON(), nullable=True),
+    sa.CheckConstraint("kind IN ('heading', 'sentence', 'cell', 'figure', 'caption', 'table')", name=op.f('ck_asis_lines_kind')),
+    sa.CheckConstraint("lang IN ('ko', 'en', 'neutral')", name=op.f('ck_asis_lines_lang')),
+    sa.CheckConstraint("noise_kind IN ('toc', 'front', 'history')", name=op.f('ck_asis_lines_noise_kind')),
+    sa.CheckConstraint("number_source IN ('auto', 'typed', 'cell', 'pair')", name=op.f('ck_asis_lines_number_source')),
+    sa.CheckConstraint("part IN ('body', 'header', 'footer', 'footnote', 'endnote', 'textbox')", name=op.f('ck_asis_lines_part')),
+    sa.ForeignKeyConstraint(['document_id'], ['documents.id'], name=op.f('fk_asis_lines_document_id_documents'), ondelete='CASCADE'),
+    sa.ForeignKeyConstraint(['group_id'], ['asis_groups.id'], name=op.f('fk_asis_lines_group_id_asis_groups'), ondelete='SET NULL'),
+    sa.PrimaryKeyConstraint('id', name=op.f('pk_asis_lines'))
+    )
+    with op.batch_alter_table('asis_lines', schema=None) as batch_op:
+        batch_op.create_index(batch_op.f('ix_asis_lines_document_id'), ['document_id'], unique=False)
+        batch_op.create_index(batch_op.f('ix_asis_lines_group_id'), ['group_id'], unique=False)
+
+    op.create_table('tobe_lines',
+    sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
+    sa.Column('node_id', sa.Integer(), nullable=False),
+    sa.Column('lang', sa.String(length=2), nullable=False),
+    sa.Column('kind', sa.String(length=10), nullable=False),
+    sa.Column('text', sa.Text(), nullable=False),
+    sa.Column('order_index', sa.Integer(), nullable=False),
+    sa.Column('block_seq', sa.Integer(), nullable=False),
+    sa.Column('icon_tokens', sa.JSON(), nullable=False),
+    sa.CheckConstraint("kind IN ('sentence', 'cell', 'heading', 'figure', 'caption', 'key_point')", name=op.f('ck_tobe_lines_kind')),
+    sa.CheckConstraint("lang IN ('ko', 'en')", name=op.f('ck_tobe_lines_lang')),
+    sa.ForeignKeyConstraint(['node_id'], ['tobe_nodes.id'], name=op.f('fk_tobe_lines_node_id_tobe_nodes'), ondelete='CASCADE'),
+    sa.PrimaryKeyConstraint('id', name=op.f('pk_tobe_lines'))
+    )
+    with op.batch_alter_table('tobe_lines', schema=None) as batch_op:
+        batch_op.create_index(batch_op.f('ix_tobe_lines_node_id'), ['node_id'], unique=False)
 
 
 # revision identifiers, used by Alembic.
@@ -252,17 +473,28 @@ def upgrade() -> None:
     op.drop_table('ai_suggestions')
     _create_ai_suggestions('paragraph_id', 'doc_paragraphs')
     _rename_group_columns('group', 'paragraph')
+    # the old per-side model goes away; the seed and rank_eval leftovers with it
+    _drop_old_tables()
+    with op.batch_alter_table('bundles', schema=None) as batch_op:
+        batch_op.drop_column('is_seed')
+    _set_check('mapping_examples', 'source', "source IN ('bundle')")
+    _set_check('ai_jobs', 'kind', "kind IN ('section_rank')")
 
 
 def downgrade() -> None:
     """Downgrade schema."""
     # Schema only — the rows the upgrade deleted are gone (restore docs/deploy/backup.md's dump to get them back)
+    _set_check('ai_jobs', 'kind', "kind IN ('section_rank', 'rank_eval')")
+    _set_check('mapping_examples', 'source', "source IN ('bundle', 'seed')")
+    with op.batch_alter_table('bundles', schema=None) as batch_op:
+        batch_op.add_column(sa.Column('is_seed', sa.Boolean(), server_default=sa.false(), nullable=False))
+    _create_old_tables()
     _rename_group_columns('paragraph', 'group')
     op.drop_table('ai_suggestions')
     _create_ai_suggestions('group_id', 'asis_groups')
     _set_example_target_kinds("'node', 'deleted', 'na'")
     op.drop_table('mappings')
-    _create_mappings('target_node_id', 'tobe_nodes', 'node', 'uq_mappings_source_without_node')
+    _create_mappings('target_node_id', 'tobe_nodes', 'node', 'uq_mappings_source_without_node', legacy=True)
     with op.batch_alter_table('doc_lines', schema=None) as batch_op:
         batch_op.drop_index(batch_op.f('ix_doc_lines_paragraph_id'))
         batch_op.drop_index('ix_doc_lines_document_id_order_index')

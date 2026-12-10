@@ -9,7 +9,7 @@ from app.sop import ingest
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from tests.access_helpers import add_grant
-from tests.asis_edit_cases import CASES as EDIT_CASES
+from tests.paragraph_edit_cases import CASES as EDIT_CASES
 from tests.golden.asis_cases import CASES
 from tests.sop_helpers import ADMIN, OUTSIDER, OWNER, create_bundle
 

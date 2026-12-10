@@ -237,7 +237,7 @@ def test_ac4_an_old_screen_summary_is_ignored_and_a_same_row_stays_blank(desk: D
     out = desk.save({"op": "edit", "mapping_id": row["id"], "change_summary": "합성 요약을 고쳤다."})
 
     assert (out["changed"], out["rows_changed"]) == (False, [])
-    assert desk.rows()[row["id"]]["change_summary"] == "" and desk.rows()[row["id"]]["unchanged"]["state"] == "same"
+    assert "change_summary" not in desk.rows()[row["id"]] and desk.rows()[row["id"]]["unchanged"]["state"] == "same"
     assert desk.summary_of("7.4.1") == ""
 
 

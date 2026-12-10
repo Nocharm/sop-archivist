@@ -82,19 +82,19 @@ MAPPINGS = (
 
 # 대상 문단마다 견줄 To-be 줄(Change summary 재료) — 1.2는 낱말을 더했고, Chapter 3은 낱말 둘을 바꿨고, 2.1은 같은 글, 6.1.2는 뒤에 글을 더했다
 TOBE_LINES = {
-    102: (make_compare_line(None, "en", "Check the calibration label on the balance before use.", node_id=102),),
-    103: (make_compare_line(None, "en", "Zero the balance after a warm-up of 30 minutes.", node_id=103),),
-    104: (make_compare_line(None, "en", "Clean the pan with a dry cloth.", node_id=104),),
-    106: (make_compare_line(None, "en", "Record the result in the logbook.", node_id=106),),
-    107: (make_compare_line(None, "en", "Record the result in the logbook and keep it for 5 years.", node_id=107),),
+    102: (make_compare_line(None, "en", "Check the calibration label on the balance before use.", paragraph_id=102),),
+    103: (make_compare_line(None, "en", "Zero the balance after a warm-up of 30 minutes.", paragraph_id=103),),
+    104: (make_compare_line(None, "en", "Clean the pan with a dry cloth.", paragraph_id=104),),
+    106: (make_compare_line(None, "en", "Record the result in the logbook.", paragraph_id=106),),
+    107: (make_compare_line(None, "en", "Record the result in the logbook and keep it for 5 years.", paragraph_id=107),),
 }
 
 
-def snapshot(*documents: SnapDocument, mappings: tuple[SnapMapping, ...] = MAPPINGS, lang: str = "en", tobe_lines: dict | None = None) -> BundleSnapshot:
+def snapshot(*documents: SnapDocument, mappings: tuple[SnapMapping, ...] = MAPPINGS, lang: str = "en", target_lines: dict | None = None) -> BundleSnapshot:
     return BundleSnapshot(
         bundle_id=1, code="BND-0001", title="SYNTHETIC bundle", output_lang=lang,
         default_justification="Synthetic: per-instrument SOPs regrouped.", documents=documents, mappings=mappings,
-        tobe_lines=TOBE_LINES if tobe_lines is None else tobe_lines,
+        target_lines=TOBE_LINES if target_lines is None else target_lines,
     )
 
 
@@ -295,10 +295,10 @@ def test_a_row_turned_changed_by_hand_reads_revised_in_the_bundle_language() -> 
     mappings = _with_states("changed", None, None, None, None, None)
 
     english = build_restructuring_rows(snapshot(ASIS, WI, SOP, mappings=mappings))
-    korean_lines = {**TOBE_LINES, 102: (*TOBE_LINES[102], make_compare_line(None, "ko", "저울의 교정 표시를 확인한다.", node_id=102))}
+    korean_lines = {**TOBE_LINES, 102: (*TOBE_LINES[102], make_compare_line(None, "ko", "저울의 교정 표시를 확인한다.", paragraph_id=102))}
     korean_same = replace(SAME, lines=tuple(replace(item, hidden=item.lang == "en") for item in SAME.lines))  # 한국어 묶음 — 영어 줄이 숨는다
     korean_asis = replace(ASIS, paragraphs=(PICTURE, korean_same, *ASIS.paragraphs[2:]))
-    korean = build_restructuring_rows(snapshot(korean_asis, WI, SOP, mappings=mappings, lang="ko", tobe_lines=korean_lines))
+    korean = build_restructuring_rows(snapshot(korean_asis, WI, SOP, mappings=mappings, lang="ko", target_lines=korean_lines))
 
     assert english[0].cells[7].text == "Revised" and korean[0].cells[7].text == "수정"
 
@@ -414,11 +414,11 @@ def test_the_change_summary_reads_only_the_target_paragraph_lines() -> None:
         SnapMapping(at + 1, "paragraph", found.id, "paragraph", target, at, unchanged_state="changed") for at, target in enumerate((201, 202))
     )
     lines = {
-        201: (make_compare_line(7001, "en", "Open the balance door.", node_id=201),),
-        202: (make_compare_line(7002, "en", "Place the clean weighing boat.", node_id=202),),
+        201: (make_compare_line(7001, "en", "Open the balance door.", paragraph_id=201),),
+        202: (make_compare_line(7002, "en", "Place the clean weighing boat.", paragraph_id=202),),
     }
 
-    shot = snapshot(document, WI, mappings=mappings, tobe_lines=lines)
+    shot = snapshot(document, WI, mappings=mappings, target_lines=lines)
     rows = build_restructuring_rows(shot)
 
     assert [row[6] for row in texts(rows)] == ["B (Chapter 1, 1.1)", "C (Chapter 1, 1.1)"]

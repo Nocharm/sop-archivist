@@ -15,7 +15,6 @@ from app.hr.scheduler import run_hr_sync_loop
 from app.routers import access as access_router
 from app.routers import ai_jobs as ai_jobs_router
 from app.routers import admin as admin_router
-from app.routers import asis as asis_router
 from app.routers import auth as auth_router
 from app.routers import axis as axis_router
 from app.routers import bundles as bundles_router
@@ -28,7 +27,6 @@ from app.routers import paragraphs as paragraphs_router
 from app.routers import me as me_router
 from app.routers import recommend as recommend_router
 from app.routers import templates as templates_router
-from app.routers import tobe as tobe_router
 from app.settings import settings
 from app.sop.ai.runner import is_section_rank_on, requeue_running_jobs, run_ai_worker
 from app.timing_log import configure_timing_log
@@ -83,8 +81,6 @@ app.include_router(access_router.router)
 app.include_router(admin_router.router)
 app.include_router(bundles_router.router)
 app.include_router(documents_router.router)
-app.include_router(asis_router.router)
-app.include_router(tobe_router.router)
 app.include_router(paragraphs_router.router)
 app.include_router(mappings_router.router)
 app.include_router(recommend_router.router)

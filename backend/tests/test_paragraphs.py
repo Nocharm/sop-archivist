@@ -7,7 +7,7 @@ import pytest
 
 from app.sop.asis_lines import build_asis_lines
 from app.sop.paragraphs import (
-    DEFAULT_RULES, HeadContext, ParsedDocument, build_head_context, parse_document, read_paragraph_head,
+    DEFAULT_RULES, HeadContext, ParsedDocument, build_head_context, parse_document, read_line_front_number, read_paragraph_head,
 )
 from scripts.synthetic_tobe import WiChapter, WiLine, WiSpec, WiStep, build_wi
 from tests.docx_factory import build_docx, p
@@ -191,3 +191,19 @@ def test_toc_line_never_opens() -> None:
     assert line.noise_kind == "toc"
     assert read_paragraph_head(line, context) is None
     assert read_paragraph_head(replace(line, noise_kind=None), context) is not None  # 목차 까닭만 빼면 여는 줄이다
+
+
+@pytest.mark.parametrize(
+    ("text", "auto_label", "expected"),
+    [
+        ("1. 합성 단계", None, "1"), ("1.1. 합성 단계", None, "1.1"), ("1.1 합성 단계", None, "1.1"), ("① 합성 단계", None, "①"),
+        ("1) 합성 단계", None, None),  # 괄호 번호는 목록 번호라 받지 않는다
+        ("0.5 mL를 넣는다", None, None),  # 앞 마디가 0
+        ("2024.01.15 합성", None, None),  # 앞 마디가 네 자리 — 날짜
+        ("1.2.3.4 합성", None, None),  # 네 마디 이상
+        ("합성 단계", "2.", "2"),  # 글에 번호가 없을 때만 자동 번호 칸을 본다
+        ("1. 합성", "2.", "1"),
+    ],
+)
+def test_read_line_front_number_takes_only_list_shaped_numbers(text: str, auto_label: str | None, expected: str | None) -> None:
+    assert read_line_front_number(text, auto_label) == expected

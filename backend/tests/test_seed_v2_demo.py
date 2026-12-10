@@ -1,4 +1,4 @@
-"""scripts.seed_v2_demo — 합성 묶음 둘(ko · en)과 owner의 묶음 만들기 권한, 묶음마다 데모 문서 넷(To-be 둘은 섹션 나무까지), 영어
+"""scripts.seed_v2_demo — 합성 묶음 둘(ko · en)과 owner의 묶음 만들기 권한, 묶음마다 데모 문서 넷(두 쪽 모두 줄 · 문단까지), 영어
 묶음의 데모 매핑, 다시 돌려도 그대로(멱등), 합성 DOCX 부품."""
 
 import pathlib
@@ -89,17 +89,17 @@ def test_seed_uploads_the_demo_documents_once(client: TestClient) -> None:
         ("asis", "SOP", "SOP-QA-0101", "ready"), ("asis", "SOP", "SOP-QA-0102", "ready"), ("tobe", "WI", "WI-QA-0201", "ready"),
         ("tobe", "SOP", "SOP-QA-0101", "ready"),
     ]
-    # To-be 둘은 올리는 흐름에서 섹션 나무가 생긴다(WI 마디 19 · SOP 마디 18 — 번호 목록 묶음 포함, G3), 판은 문서 첫 장의 변경 요약 표에서 읽는다
-    assert [(row["version"], row["counts"]) for row in listed[2:]] == [("1.0", {"nodes": 19}), ("2.0", {"nodes": 18})]
-    assert [sorted(row["counts"]) for row in listed[:2]] == [["groups", "lines"], ["groups", "lines"]]  # As-is는 줄 · 묶음 수
+    # 두 쪽 모두 올리는 흐름에서 줄 · 문단이 생긴다(같은 counts 꼴), 판은 문서 첫 장의 변경 요약 표에서 읽는다
+    assert [row["version"] for row in listed[2:]] == ["1.0", "2.0"]
+    assert all(sorted(row["counts"]) == ["lines", "paragraphs"] and row["counts"]["paragraphs"] > 0 for row in listed)
     assert [row["warnings"] for row in listed[2:]] == [[], []]
     assert [warning["kind"] for warning in listed[1]["warnings"]] == ["tracked_changes_accepted"]
     assert all(row["file_name"].startswith(synthetic_docx.FILE_PREFIX) for row in listed)
     bundle = client.get(f"/api/bundles/{bundle_ids[0]}", headers=OWNER).json()
     assert (bundle["n_asis_docs"], bundle["n_tobe_docs"]) == (2, 2)
-    tree = client.get(f"/api/bundles/{bundle_ids[0]}/tobe", headers=OWNER).json()["documents"]
-    assert [(document["doc_no"], document["kind"], len(document["nodes"])) for document in tree] == [
-        ("WI-QA-0201", "WI", 19), ("SOP-QA-0101", "SOP", 18),
+    tobe = client.get(f"/api/bundles/{bundle_ids[0]}/paragraphs?side=tobe", headers=OWNER).json()["documents"]
+    assert [(document["doc_no"], len(document["paragraphs"])) for document in tobe] == [
+        ("WI-QA-0201", listed[2]["counts"]["paragraphs"]), ("SOP-QA-0101", listed[3]["counts"]["paragraphs"]),
     ]
 
 
@@ -110,25 +110,27 @@ def test_demo_documents_are_written_for_the_smoke(tmp_path: pathlib.Path) -> Non
     assert all(path.read_bytes()[:2] == b"PK" for path in paths)
 
 
-def test_seed_uploads_the_synthetic_asis_documents_with_their_groups(client: TestClient) -> None:
-    # N3-R8: 언어 배치마다 하나 — 한/영 반쪽 문서는 (front) · 7.1~7.4 다섯 묶음이고 ko 묶음에서 7.4만 영어로 대신 보인다
+def test_seed_uploads_the_synthetic_asis_documents_with_their_paragraphs(client: TestClient) -> None:
+    # N3-R8: 언어 배치마다 하나 — 한/영 반쪽 문서는 (front) · 7.1~7.4 다섯 문단이고 ko 출력에서 7.4만 영어 줄이 보통 줄로 보인다
     bundle_ids = run_in_session(seed_demo_bundles)
 
     first = run_in_session(lambda session: seed_asis_documents(session, bundle_ids))
     second = run_in_session(lambda session: seed_asis_documents(session, bundle_ids))
 
     assert (first, second) == (len(bundle_ids) * len(ASIS_DEMO_DOCUMENTS), 0)
-    asis = client.get(f"/api/bundles/{bundle_ids[0]}/asis", headers=OWNER).json()["documents"]
-    assert len(asis) == len(ASIS_DEMO_DOCUMENTS) and all(document["groups"] for document in asis)
-    separate = {group["key"]: group for group in asis[2]["groups"]}
-    assert list(separate) == ["(front)", "7.1", "7.2", "7.3", "7.4"]  # N3-AC6
-    assert {line["lang"] for line in separate["7.4"]["lines"]} == {"en"}  # 한글 줄이 없는 묶음은 영어 줄이 보통 줄로
-    tokens = [token for group in asis[0]["groups"] for line in group["lines"] for token in line["icon_tokens"]]
-    assert len(tokens) == 1  # 아이콘 둘 가운데 ko 묶음에 보이는 것은 한글 줄의 것
+    asis = client.get(f"/api/bundles/{bundle_ids[0]}/paragraphs?side=asis", headers=OWNER).json()["documents"]
+    assert len(asis) == len(ASIS_DEMO_DOCUMENTS) and all(document["paragraphs"] for document in asis)
+    separate = asis[2]
+    # 국문 반쪽(7.1~7.3)과 영문 반쪽(7.1~7.4)이 따로 선 문단이다 — 영문에만 7.4가 있다
+    assert [paragraph["label"] for paragraph in separate["paragraphs"]] == ["", "7.1", "7.2", "7.3", "7.1", "7.2", "7.3", "7.4"]
+    by_paragraph = {paragraph["id"]: paragraph["label"] for paragraph in separate["paragraphs"]}
+    assert {line["lang"] for line in separate["lines"] if by_paragraph.get(line["paragraph_id"]) == "7.4"} == {"en"}
+    tokens = [token for line in asis[0]["lines"] for token in line["icon_tokens"]]
+    assert len(tokens) == 2  # 아이콘 둘 — 문단 모델은 출력 언어로 가리지 않고 줄에 그대로 둔다
 
 
-def test_seed_maps_a_few_groups_of_the_english_bundle_once(client: TestClient) -> None:
-    # 배정 화면의 상태를 보이는 데모 매핑 — 배정됨 · 1:다 · 갈라짐 · Deleted(바뀐 글)와 같은 글 하나(N10). 한글 묶음은 미배정 그대로다
+def test_seed_maps_a_few_paragraphs_of_the_english_bundle_once(client: TestClient) -> None:
+    # 배정 화면의 상태를 보이는 데모 매핑 — 배정됨 · 1:다 · 갈라짐 · Deleted(바뀐 글). 한글 묶음은 미배정 그대로다
     bundle_ids = run_in_session(seed_demo_bundles)
     run_in_session(lambda session: seed_demo_documents(session, bundle_ids))
     run_in_session(lambda session: seed_asis_documents(session, bundle_ids))
@@ -138,16 +140,17 @@ def test_seed_maps_a_few_groups_of_the_english_bundle_once(client: TestClient) -
 
     assert (first, second) == (7, 0)
     mapped = client.get(f"/api/bundles/{bundle_ids[1]}/mappings", headers=OWNER).json()
-    asis = client.get(f"/api/bundles/{bundle_ids[1]}/asis", headers=OWNER).json()["documents"]
+    asis = client.get(f"/api/bundles/{bundle_ids[1]}/paragraphs?side=asis", headers=OWNER).json()["documents"]
     document = asis[2]  # 데모 문서 둘 다음의 첫 합성 As-is(한/영 연달아)
-    states = {group["id"]: group["state"] for group in mapped["groups"]}
-    assert {group["key"]: states[group["id"]] for group in document["groups"]} == {
-        "(front)": "unassigned", "7.1": "assigned", "7.2": "unassigned", "7.2.1": "assigned", "7.3": "split",
+    states = {paragraph["id"]: paragraph["state"] for paragraph in mapped["paragraphs"]}
+    assert {paragraph["label"]: states[paragraph["id"]] for paragraph in document["paragraphs"]} == {
+        "": "unassigned", "7.1": "assigned", "7.2": "unassigned", "7.2.1": "assigned", "7.3": "split",
         "7.4": "unassigned", "7.4.1": "unassigned", "7.5": "assigned",
     }
     assert mapped["progress"]["split"] == 1 and mapped["progress"]["assigned"] == 4
     unchanged = [row["unchanged"]["state"] for row in mapped["rows"] if row["unchanged"] is not None]
-    assert unchanged.count("same") == 1 and unchanged.count("changed") >= 3  # 같은 글 행과 바뀐 글 행이 함께 있다
+    # 한 문단 모델은 대상 문단의 보이는 줄 전부를 견준다 — WI Chapter 1에는 제목 말고 Key Point 줄도 있어 7.1 ↔ Chapter 1은 더는 같은 글이 아니다
+    assert unchanged.count("changed") == 5
     assert [phrase["text"] for phrase in client.get("/api/justification-phrases", headers=OWNER).json()["phrases"]] == [
         "Synthetic: the retention rule moved to the SOP.",
     ]

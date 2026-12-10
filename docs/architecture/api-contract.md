@@ -270,84 +270,9 @@ interface Line {
 }
 ```
 
-## 3. As-is 줄 · 번호 묶음 · 손질 — `/api/bundles/{id}/asis`
+## 3. (없어짐) As-is 줄 · 번호 묶음 — `/api/bundles/{id}/asis`
 
-As-is 문서는 Ready가 되는 업로드 트랜잭션에서 줄로 쪼개지고(v1 쪼개기 규칙 2를 옮긴 `asis_lines.build_asis_line_rows`) 번호 묶음으로 묶인다(`asis_groups.derive_group_keys`). 묶음 열쇠는 번호 앞 세 마디(`7.4.1.2` → `7.4.1`)이고, 번호 없는 줄은 언어 · 표 안팎 · 표 깊이와 상관없이 문서 차례로 바로 앞 열쇠를 이어받는다. 첫 여는 번호 앞은 `(front)`. 같은 열쇠는 문서 어디에서 나와도 한 묶음이다(한/영 반쪽 문서도 `#2` 없음). 글머리표 · 지역 목록 번호(`1)` `a.` `가.` `(1)` `①`) · 칸 라벨(`A-1`)은 묶음을 열지 않는다. 잡음 줄(목차 · 표지 앞부분 · 개정 이력)과 머리말 · 꼬리말 · 각주 · 미주 줄(추출기가 본문 뒤에 읽는다)은 어느 묶음에도 들지 않는다(`asis_groups.is_outside_flow`) — 각주 글도 묶음 · Excel에 가지 않는다.
-
-| 경로 | 누가 | 입력 | 응답 |
-|---|---|---|---|
-| `GET /bundles/{id}/asis` | 구성원(owner · editor) — 원문 글이라 `bundle.admin`에게도 열지 않는다 | `?with_hidden=1` 선택 | `{documents: AsisDocument[]}` — 읽은(ready) As-is 문서 전부, 올린 차례. 배정 화면 첫 그림이 이 응답 하나로 그려진다 |
-
-```ts
-interface AsisDocument {
-  id: number;
-  doc_no: string;
-  version: string;
-  title: string;
-  last_edit_id: number | null;   // 이 문서의 마지막 손질 id — 다음 손질 · 되돌리기가 base_edit_id로 싣는다
-  tables: AsisTable[];        // 표마다 읽는 방식(표 순번 차례)
-  groups: AsisGroup[];        // 문서 안 차례(열쇠가 처음 나온 자리)
-  ungrouped_lines?: AsisLine[];   // with_hidden일 때만 — 어느 묶음에도 들지 않는 줄(잡음 · 머리말 · 꼬리말 · 각주 · 미주, hidden: true, noise_kind · part)
-  hidden_numbers?: { id: number; xml_path: string; number: string }[];  // with_hidden이 아닐 때만 — 싣지 않은 숨은 줄(다른 언어 · 잡음 · 묶음 밖) 가운데 번호가 있는 줄의 자리 · 번호. Preview가 그 자동 번호 문단에 번호를 건다(1차 N1 — 한글 묶음의 영문 6.1.1.1.)
-}
-
-interface AsisGroup {
-  id: number;                 // 같은 (문서, 열쇠)는 다시 셈해도 id가 그대로다(rebuild_groups)
-  key: string;                // "7.4.1" · "(front)" · 사람이 연 글(N16)
-  heading_text: string;       // 보이는 첫 글 줄에서 번호를 뺀 글, 200자까지
-  heading_line_id: number | null;  // heading_text를 뽑은 줄 — 그 글이 줄을 다 담을 때만(200자에서 잘렸으면 null). 화면은 펼친 줄 목록에서 이 줄을 뺀다(묶음 행이 보인다, asis.find_heading_line)
-  n_content_lines: number;    // 보이는 내용 줄 수 — 그림 · 캡션 · 잡음 · 표 자리 줄은 세지 않는다
-  lines: AsisLine[];          // 문서 차례
-  breaks?: AsisBreak[];       // 이 묶음의 줄에서 번호 차례가 튄 자리(⚠) — 있을 때만. 서버가 센다(asis_groups.find_order_breaks)
-}
-
-interface AsisTable {
-  index: number;              // 표 순번(줄의 table_index)
-  parent_index: number | null;   // 칸 안의 표면 바깥 표
-  n_rows: number;
-  n_cols: number;
-  read_as: "paragraphs" | "rows" | "heading";   // 칸 안 문단마다 한 줄 · 행마다 한 줄 · 띠 표(제목 줄 하나)
-  read_as_auto: "paragraphs" | "rows" | "heading";   // 처음 자동 값 — heading이면 띠 표(heading ↔ paragraphs), 아니면 paragraphs ↔ rows
-  xml_path: string;           // 원본의 그 표 자리(마지막 추출의 표, 줄의 xml_path와 같은 꼴 — "document/body/tbl[3]"). 표 머리 줄을 누르면 Preview가 이 표로 간다(사용자 요청 2026-12-06). 모르면 ""
-}
-
-interface AsisBreak {
-  line_id: number;            // 앞 열쇠보다 작은 새 숫자 열쇠를 연 줄(이 묶음의 줄)
-  text: string;
-  table_index: number | null;
-  prev_line_id: number;       // 바로 앞에 같은 언어로 숫자 열쇠를 연 줄
-  prev_text: string;
-  prev_key: string;
-  prev_table_index: number | null;
-}
-
-interface AsisLine {
-  id: number;
-  kind: "heading" | "sentence" | "cell" | "figure" | "caption";
-  lang: "ko" | "en" | "neutral";
-  text: string;               // 번호를 품은 원문(행으로 읽는 표는 행마다 언어별로 그 언어 칸과 글자 없는 칸을 " | "로 이은 줄)
-  number: string | null;      // 번호 칸 값("7.4.1.2" · "•" · "1)")
-  icon_tokens: IconToken[];   // 글 속 아이콘 — at은 text 안 자리(§3.1). 아이콘(두 변 1cm 미만) 그림은 줄이 아니라 토큰이다
-  block_seq: number;          // 첫 블록 — 원본 보기(N9-R14)가 그 문단으로 간다
-  xml_path: string;           // 첫 블록의 문서 안 자리
-  is_content?: false;         // 내용 줄이 아닌 줄(그림 · 캡션 · 글 없는 줄)에만 — 화면이 흐리게 보이고, 묶음 상태 · 진행 수 · 줄 단위 배정에서 빠진다
-  hidden?: true;              // with_hidden일 때 기본 보기에서 빠지는 줄(다른 언어 · 잡음)
-  noise_kind?: "toc" | "front" | "history" | null;   // ungrouped_lines의 줄만
-  part?: "body" | "header" | "footer" | "footnote" | "endnote" | "textbox";   // ungrouped_lines의 줄만
-  // 아래는 손질(3.2)이 읽는 값 — 있을 때만 싣는다
-  table_index?: number;       // 표 안 줄(띠 표의 제목 줄 포함)
-  key_start?: string;         // 사람이 정한 묶음 시작 — "" = 여기서 묶음을 열지 않음, 글 = 이 열쇠로 엶
-  key_pin?: string;           // 사람이 이 줄만 옮긴 묶음
-  is_noise?: true;            // 잡음 줄(with_hidden일 때만 보인다)
-  edited?: true;              // 나누거나 붙인 줄
-  can_hide?: true;            // 이 줄을 숨길 수 있나(3.2절 lang — 검사와 같은 판정 line_hide.can_hide_lines, To-be /lines의 can_hide와 같은 함수). 보이는 글 줄 · 캡션이고 숨겨도 그 묶음에 보이는 출력 언어 줄이 남을 때만 온다 — 묶음의 마지막 출력 언어 줄 · 대신 보인 다른 언어 줄(출력 언어 줄이 없는 묶음) · 숨은 줄 · 그림 줄에는 없다
-}
-```
-
-- **보이는 줄**(`asis_groups.pick_visible_lines`): 묶음 출력 언어 줄과 `neutral` 줄. 묶음 안에 출력 언어 줄이 없고 다른 언어 줄만 있으면 그 묶음만 다른 언어 줄이 보통 줄로 보인다 — 줄에 대신 보임 표시는 없다(1차 D6 "보이는 것 = Excel에 나가는 것", 원칙 4 — 화면에 언어 꼬리표를 두지 않는다)(문서에 출력 언어 줄이 하나도 없으면 모든 묶음이 그렇다 — 문서 경고 `no_output_language_lines`와 같은 조건). 잡음 줄과 데이터 표 자리 줄(글 없음)은 늘 뺀다.
-- `with_hidden=1`: 묶음마다 다른 언어 줄을 문서 차례대로 끼워 싣고(`hidden: true`), 어느 묶음에도 들지 않는 줄(잡음 · 머리말 · 꼬리말 · 각주 · 미주)은 문서의 `ungrouped_lines`에 싣는다. 다른 언어 보기를 켤 때 쓴다.
-- 문서 줄(`Document.counts`)의 `{lines, groups}`가 같은 묶음 표를 센다.
-- 최악 합성 묶음(As-is 약 7,200줄 · 묶음 1,310개, `scripts/synthetic_worst.py`)에서 로컬 sqlite 기준 약 0.08초 · 0.9MB(`with_hidden` 약 0.09초 · 1.7MB) — `tests/test_asis_scale.py`(slow)가 500ms · 5MB를 지킨다.
+`GET /api/bundles/{id}/asis`(묶음 · 줄 · 차례 튐 ⚠)는 3.5에서 지웠다(404) — 번호 묶음이라는 단위가 없고 문단이 대신한다(2.2절). 아래 3.1 · 3.3절은 그대로다.
 
 ### 3.1 아이콘 — `/api/bundles/{id}/icons` · `/api/admin/icons`
 
@@ -417,73 +342,9 @@ interface IconDismissed {
 - **템플릿 씨앗**: 공식 템플릿을 올리면(§2.1) 작은 그림이 후보(`origin: "template"`)로 들어온다. Key Symbol 행(첫 칸 글이 Key Symbol)의 칸 그림은 같은 칸 글에서 `:`와 앞뒤 빈칸을 뗀 것이 영어 이름으로 미리 찬다(`Quality/Process Precautions` · `Safety` · `Why`). 그 밖의 작은 그림은 이름 없이 후보다. 사전(active)에 있는 종류는 건드리지 않는다. 뺀(dismissed) 종류는 관리자가 명시적으로 올린 템플릿이라 후보로 되살리고(U-e), 후보 · 뺀 행의 빈 이름(`name_en`) · 그림(`sample` · `content_type`)을 템플릿 것으로 채운다(`origin`은 `template`이 된다).
 - **견줄 글**(바뀌지 않음 §5): `icon_rules.build_compare_text`가 줄 글의 아이콘 자리마다 `[이름]`(없으면 `[#<MD5 앞 8자>]`)을 끼운 글로 견준다. 섹션 추천(§7)은 토큰을 뗀 글(줄 글 그대로)로 견준다.
 
-### 3.2 As-is 손질 — `POST /bundles/{id}/asis/edits` · `POST /bundles/{id}/asis/undo`
+### 3.2 (없어짐) As-is 손질
 
-자동 묶기는 규칙 다섯으로 단순하게 두고, 맞지 않는 곳은 사람이 범용 도구로 바로잡는다(사용자 결정 U19). 손질은 줄의 사람 손질 값(`key_start` · `key_pin` · 언어 · 잡음)이나 줄 자체(나누기 · 붙이기 · 표 읽는 방식)를 바꾸고, 같은 트랜잭션에서 묶음을 다시 맞춘다(`asis.rebuild_groups`).
-
-| 경로 | 누가 | 입력 | 응답 |
-|---|---|---|---|
-| `POST /bundles/{id}/asis/edits` | 구성원(owner · editor) | `AsisEditIn`, `?with_hidden=1` 선택(응답의 문서를 그 보기로) | `AsisEditOut` |
-| `POST /bundles/{id}/asis/undo` | 구성원 | `{revision, document_id, base_edit_id}`, `?with_hidden=1` 선택 | `AsisEditOut` — 그 문서의 마지막 손질을 되돌린 모습 |
-| ~~`GET /bundles/{id}/asis/lines/{line_id}/sentence-cuts`~~ | — | — | 0016 뒤로 `GET /bundles/{id}/lines/{line_id}/sentence-cuts`(2.2절, 두 쪽 같다, 404 `line_not_found`)로 옮겼다 |
-
-```ts
-interface AsisEditIn {
-  revision: number;           // 묶음 revision(매핑 화면이 읽은 값)
-  document_id: number;        // 이 묶음의 읽은 As-is 문서 — 아니면 404 document_not_found
-  base_edit_id: number | null;   // AsisDocument.last_edit_id — 다르면 409 revision_conflict(entity "asis_document")
-  op: "key_start" | "key_pin" | "reset" | "dismiss" | "lang" | "noise" | "split" | "join" | "read_as";
-  // 대상 — 셋을 더한 것. 화면에 보이지 않는 다른 언어 줄도 범위 · 묶음 · 표에는 함께 든다. 이 문서 것이 아니면 404 asis_line_not_found
-  line_ids?: number[];        // 줄들. span이면 그 줄들의 처음부터 끝까지 가운데 그 줄들과 같은 묶음에 든 줄 전부(한 묶음 안의 Shift+클릭 범위)
-  span?: boolean;             // 다른 묶음의 줄로는 번지지 않는다(같은 열쇠가 떨어진 곳에 다시 나와 사이에 다른 묶음이 끼어 있어도). lang은 span을 받지 않는다(422)
-  group_ids?: number[];       // 그 묶음의 모든 줄
-  table_index?: number;       // 그 표와 안쪽 표의 모든 줄(표 머리 줄)
-  value?: string | boolean;   // op마다 아래
-  at?: number;                // split: 줄 글(text) 안에서 뒤 조각이 시작하는 자리
-  cuts?: number[];            // split: 뒤 조각들이 시작하는 자리 여럿(1~1,000개, 오름차순 · 중복 없음) — at과 둘 중 하나만(둘 다 · 둘 다 없음 · 다른 op는 422). 문장마다 나누기가 sentence-cuts 값을 그대로 보낸다
-  keep?: "front" | "back";    // join: 두 줄의 매핑이 다를 때 남길 쪽
-  confirm?: boolean;          // 매핑이 옮겨지거나 지워지는 손질을 확인하고 보낸다
-}
-
-interface AsisEditOut {
-  applied: boolean;           // false면 확인이 필요해 쓰지 않았다 — moved_mappings · question을 보이고 confirm(붙이기는 keep)을 실어 다시 보낸다
-  changed: boolean;           // false면 바뀐 것이 없다(revision · 기록 그대로)
-  revision: number;           // 묶음의 새 revision
-  document: AsisDocument | null;   // 바뀐 문서의 묶음 전체(3절 꼴) — applied가 false면 null
-  moved_mappings: MovedMapping[];  // 열쇠가 사라진 묶음의 매핑이 어디로 갔는지
-  question: { kind: "join"; front: Target[]; back: Target[] } | { kind: "table"; lines: number } | null;
-}
-
-interface MovedMapping {
-  from_key: string;           // 사라진 묶음
-  to_key: string | null;      // 그 묶음 첫 줄이 새로 든 묶음(없으면 null)
-  mode: "moved" | "same" | "lines" | "dropped";
-  targets: { kind: "node" | "deleted" | "na"; node_id: number | null }[];
-  lines: number;              // mode lines일 때 줄 단위 매핑을 받은 줄 수
-}
-```
-
-| op | value | 하는 일 |
-|---|---|---|
-| `key_start` | 열쇠 글 | **Start group here** — 대상의 첫 줄이 그 열쇠로 묶음을 연다(다음 번호를 만날 때까지 뒤 줄이 이어받는다). 앞뒤 빈 글자는 다듬고, 비면 422 `group_key_empty` |
-| `key_start` | `""` | **Not a group start** — 대상 가운데 묶음을 여는 줄(번호 줄)만 닫는다. 표를 고르면 그 표 안 번호 줄 전부 |
-| `key_pin` | 열쇠 글 | **Move to group** — 대상 줄만 그 묶음에 넣는다(뒤로 번지지 않는다). 있던 열쇠면 그 묶음에 합쳐진다 |
-| `reset` | — | 대상 줄의 `key_start` · `key_pin`을 비운다 |
-| `dismiss` | 참거짓 | 그 줄의 ⚠를 끄거나 켠다(묶기는 그대로) |
-| `lang` | `ko` · `en` · `neutral` | 고른 글 줄 · 캡션(`line_ids` 그대로 — 범위는 받지 않는다, 사이의 숨은 번역 줄까지 바뀌면 안 된다)의 언어를 바꾼다 — 보이는 언어가 곧바로 바뀌고 문서 경고 `no_output_language_lines`도 다시 본다. 숨기면(value가 출력 언어의 다른 언어) 고른 보이는 줄이 든 번호 묶음마다 보이는 출력 언어 줄이 하나 이상 남아야 한다 — 아니면 422 `asis_line_hide_last`(`line_ids`, 줄의 `can_hide`와 같은 `line_hide.can_hide_lines` — To-be 4.1절 lang과 같은 함수, 지금 숨은 줄만 바꾸는 것은 막지 않는다). 화면은 언어 말 없이 **Hide line**(출력 언어의 반대 언어로 — 켜짐은 메뉴를 연 줄의 `can_hide`) · **Show line**(숨은 줄을 출력 언어로)으로만 보낸다(1차 LG, `neutral`은 보내지 않는다) |
-| `noise` | 참거짓 | 잡음 표시를 붙이거나 걷는다(사람이 붙인 잡음은 `noise_kind`가 null). 표의 칸 줄이 모두 잡음이면 그 표의 자리 줄도 따른다 |
-| `split` | — (`at` 또는 `cuts`) | 줄 하나를 `at`에서 둘로, 또는 `cuts`의 자리마다 n+1조각으로 — 범위(`spans`)를 가르고 조각마다 번호를 다시 읽는다(번호는 첫 조각에). 첫 조각이 줄 id를 지키고 뒤 조각들은 새 줄이다(뒤 자리부터 자른다). 조각 모두 원래 줄의 줄 단위 매핑을 물려받고, 뒤 조각은 사람이 정한 열쇠 중 `key_pin`만 잇는다. 자리가 여럿이어도 손질 한 번 · 되돌리기 한 번이다. 한 자리라도 글 끝이거나 빈 조각을 남기면 전부 422 `split_at_edge`(`at`에 그 자리) |
-| `join` | — | 앞 줄(`line_ids[0]`)과 그다음 같은 언어 글 줄을 붙인다(`line_ids[1]`을 주면 그 줄이어야 한다) — 앞 줄의 번호 · id. 사이에 다른 언어(ko ↔ en) 글 줄만 끼어 있을 수 있고 칸 줄은 같은 칸 안에서만: 아니면 422 `join_not_adjacent`, 언어가 다르면 422 `join_language_differs` |
-| `read_as` | `paragraphs` · `rows` · `heading` | 표(`table_index`)의 줄을 업로드와 같은 규칙으로 다시 세운다(안쪽 표는 그대로). 띠 표는 `heading` ↔ `paragraphs`, 그 밖의 표는 `paragraphs` ↔ `rows`만 — 아니면 422 `table_read_not_allowed` |
-
-- **쓰기의 꼴(착수 결정 K1):** 묶음 잠금 → 문서의 마지막 손질 id 대조 → `revision` 대조(둘 다 409 `revision_conflict`, 둘 다 어긋나면 `entity: "asis_document"`) → 바꾸기 → `revision + 1` → `bundle_events` 한 줄(`asis.edit` · `asis.undo`) + `asis_edits` 한 줄. 바뀐 것이 없으면 `changed: false`이고 아무것도 남기지 않는다.
-  - **화면(B3):** 손질 · 손질 되돌리기는 대기열에 설 때 본 `last_edit_id`를 `base_edit_id`로 싣는다(앞에 선 내 손질이 받아들여지면 그 결과의 `last_edit_id`를 이어받는다). 409의 대상이 `asis_document`면 다른 사람이 그 문서를 먼저 손질한 것이라 다시 보내지 않고(같은 문서 · 같은 판으로 뒤에 선 손질도 함께 버린다), 다시 읽어 토스트 한 줄로 알린다. 그렇게 거절된 Ctrl+Z는 되돌리기 기억에서 빼지 않는다 — 새 판을 붙여 다시 보내면 사람이 보지 못한 남의 손질 위에 이 손질이 앉는다. 대상이 `bundle`뿐이면 매핑 저장처럼 다시 읽고 새 `revision`으로 이어 보낸다(판은 그대로).
-- **매핑(N16-R4):** 줄 단위 매핑은 줄을 따라간다. 열쇠가 사라지는 묶음에 묶음 단위 매핑이 있으면 `confirm` 없이는 쓰지 않고 `applied: false`와 `moved_mappings`를 낸다. 확인하면 그 매핑을 그 묶음 첫 줄이 새로 든 묶음으로 옮긴다(`moved`) — 받는 묶음에 같은 대상이 이미 있으면 버리고(`same`), 다른 매핑이 있으면 옮겨 온 내용 줄에 줄 단위 매핑으로 남기고(`lines`), 첫 줄이 어느 묶음에도 들지 않게 됐으면(잡음) 지운다(`dropped`).
-  - 붙이는 두 줄의 줄 단위 매핑이 다르면 `question.kind = "join"` — `keep`을 실어 다시 보낸다. 표 안 줄의 줄 단위 매핑이 서로 다르면 `question.kind = "table"` — `confirm`하면 그 매핑을 지운다(같으면 묻지 않고 새 줄에 다시 붙인다).
-- **되돌리기:** 손질 하나가 되돌리기 한 번이다. 문서마다 쌓이고, 그 문서의 마지막 손질부터 끝없이 거슬러 간다. **내 손질만** 되돌린다 — 그 문서의 마지막 손질이 다른 사람의 것이면 409 `undo_conflict`(`reason: "other_editor"`, `edit_id`)이고 아무것도 바꾸지 않는다(그 사람이 되돌리거나 내가 다시 손질한다). 이 검사는 `base_edit_id` · `revision` 대조보다 먼저라 화면이 낡았어도 같은 사유를 받는다. 줄 · 표 · 묶음(제 id로) · 옮겨진 매핑(제 id로)을 손질 앞의 모습으로 되살리고 그 기록을 지운다. 그 손질이 남긴 매핑 행이 그사이 바뀌었거나, 되돌리면 사라질 줄 · 묶음에 그 뒤에 준 매핑이 있으면 409 `undo_conflict`(`reason: "mappings"`) — 매핑을 먼저 되돌린다. 기록의 매핑이 가리키는 To-be 마디가 그사이 앞 섹션에 합쳐졌으면(숨김 — 매핑은 합치기가 앞 섹션으로 옮겼다) 409 `undo_conflict`(`reason: "tobe_merged"`, `node_ids`) — 그 To-be 구조 고침을 먼저 되돌린다. 되돌릴 손질이 없으면 422 `nothing_to_undo`. 그사이 대상 To-be 마디가 지워진(To-be 문서를 지움 · As-is로 옮김) 매핑 행은 충돌로 치지 않고 되살리지도 않는다 — 줄 · 표 · 묶음은 그대로 되돌린다.
-- 나누거나 붙일 수 없는 줄(그림 · 표 자리 · 캡션 · 잡음 줄, 행으로 읽는 표의 행 줄 `reason: "row_line"`)은 422 `line_not_editable`.
-- 숨기면 번호 묶음에 보이는 출력 언어 줄이 남지 않는 `lang`은 422 `asis_line_hide_last`(`line_ids`) — 묶음째 빼려면 N/A로 보낸다(화면 문구).
-- 기록(`asis_edits.payload`)에는 줄 id와 바꾸기 전 값, 매핑 이동만 담는다(원문 글 없음) — 되살릴 줄의 글은 범위로 블록에서 다시 읽는다.
+`POST /bundles/{id}/asis/edits` · `POST /bundles/{id}/asis/undo` · `GET /bundles/{id}/asis/lines/{id}/sentence-cuts`는 3.5에서 지웠다(404). 줄 나누기 · 붙이기 · 표 읽는 방식은 스텝 4 문단 조작 API로 옮겨 온다(문장 자리는 2.2절 `…/lines/{line_id}/sentence-cuts`).
 
 ### 3.3 문단 Excel — `GET /bundles/{id}/paragraph-excel` · `GET /bundles/{id}/paragraph-sheet`
 
@@ -516,163 +377,9 @@ interface ParagraphImportOut {
 }
 ```
 
-## 4. To-be 섹션 나무 — `/api/bundles/{id}/tobe` · `/api/bundles/{id}/tobe/lines` · `/api/tobe-nodes/{id}/lines` · `/api/documents/{id}/tobe-places`
+## 4. (없어짐) To-be 섹션 나무
 
-To-be 문서는 **Ready가 되는 업로드 트랜잭션에서** 섹션 나무(마디 `tobe_nodes`, 줄 `tobe_lines`)로 읽힌다 — 따로 만드는 요청은 없고, 문서를 지우면 함께 지워진다. 그 뒤로 나무를 바꾸는 길은 구조 고침(4.1절) 하나다. **구성원(owner · editor)만** 연다: 원문 글이라 `bundle.admin`에게도 열지 않는다(그림 내려받기와 같다). 구성원이 아니면 있는 묶음은 404 `bundle_not_found`, 있는 마디는 404 `tobe_node_not_found`다.
-
-| 메서드 · 경로 | 누가 | 요청 | 응답 |
-|---|---|---|---|
-| `GET /bundles/{id}/tobe` | 구성원 | — | `{documents: TobeDocument[]}` — 묶음의 Ready인 To-be 문서 전부(올린 차례)와 그 나무 |
-| `GET /bundles/{id}/tobe/lines` | 구성원 | — | `{lines: {node_id, line_id, text, order}[]}` — 찾기용(사용자 요청 2026-12-06): 나무에 보이는 마디(줄 마디가 아닌 것)마다 그 마디의 글 — `/tobe-nodes/{id}/lines`의 숨지 않은 줄(`hidden: false`)과 같은 범위 · 같은 언어 고르기(출력 언어, 없으면 다른 언어), 글이 빈 줄은 빼고, 숨긴 마디(앞 섹션에 합침)는 싣지 않는다. 문서 · 나무 · 줄 차례. `line_id`는 펼친 글 줄의 `id`와 같다. 화면은 To-be에 찾기가 걸릴 때 한 번 받고 To-be 문서 · 마지막 구조 고침이 바뀌면 다시 받는다(최악 1,500섹션 약 0.08초 · 0.6MB) |
-| `GET /tobe-nodes/{id}/lines` | 구성원 | — | `TobeLines` — 그 마디의 글, 두 언어 줄을 문서 차례로 싣고 줄마다 `hidden`. 화면이 섹션을 펼칠 때 한 번 부르고, 숨은 줄을 보는 동안(띠의 숨은 줄 단추 · `H` 누르고 있기)에만 `hidden` 줄을 흐리게 그린다 — 켜고 끌 때 다시 받지 않는다(v2.3.4). 옛 질의 `?all_langs`는 지웠다(붙여 보내도 무시) |
-| `GET /documents/{id}/tobe-places` | 구성원 | — | `TobePlaces` — 그 To-be 문서의 마디마다 원본 자리(Preview의 To-be 판이 원본을 그리기 전에 문서마다 한 번, U7). As-is 문서면 `places: []` |
-
-나무를 읽는 법(backend `app/sop/tobe_tree.py`, 판정은 서버에만 있다):
-
-- **읽기 길**: 첫 칸이 `Chapter <n>`인 본문 표가 하나라도 있으면 WI 읽기, 아니면 조항 읽기(`pick_tree_reader`). 문서 종류(`kind`)와는 상관없다.
-- **WI**: Chapter 표가 `ch<n>`, 그 안 자동 · 타자 번호 `n.m` 행이 단계 `ch<n>/<n.m>`, 첫 칸이 줄 글자(`A` · `A-1`)인 행이 줄 마디 `ch1/1.2/A` · `ch1/1.2/A/A-1`(단계가 없으면 `ch3/A`). 몸통 밖 부분은 `part:docinfo` · `part:flow` · `part:app<n>` · `part:rel`. 변경 요약 표 · 목차 표 · `Instruction` 표는 마디가 아니다(목차 표는 빈 Chapter 제목을 채우는 데만 쓴다).
-- **조항(SOP · 옛 꼴)**: 번호가 붙은 제목 문단이 조항 `6.1.2`(윗마디는 `6.1` → `6`), `Appendix <n>` 문단이 `part:app<n>`. 조항이 하나도 없으면 문서 전체가 `part:doc` 하나이고 문서 경고 `no_sections`.
-- **두 언어 세트는 한 마디**: 국문 · 영문 세트에서 경로가 같으면 한 마디다. 제목은 언어마다, 줄은 그 세트의 언어와 함께 둔다. 같은 언어에 같은 경로가 또 나오면 둘째부터 `#2`가 붙고(`ch1#2`) 문서 경고 `duplicate_path`.
-- **확인할 번호**: 타자로 친 단계 번호의 앞 마디가 Chapter 번호와 다르거나(Chapter 1 안의 `2.5 mL를 …`), 제목 스타일 없이 번호 꼴만으로 열린 조항의 앞 마디가 0이거나 윗조항이 없으면(`0.5 M …`) 본문 글의 숫자일 수 있다. 마디는 적힌 대로 두고 문서 경고 `suspicious_section_number`로 알리기만 한다.
-- 글 없이 자동 번호뿐인 Chapter 머리 칸(`Chapter 2.`) · 단계 칸(`1.1.`) · 부록 제목(`Appendix 1.`)도 읽는다(추출 신호 `empty_labels` · `labels_before`).
-- **섹션**(`is_section`, 1단계 배정의 기본 깊이): WI는 단계 · 단계 없는 Chapter · 부분, 조항 읽기는 조항 전부와 부분. 줄 마디의 섹션은 위로 가장 가까운 섹션이다(`find_section_node`).
-
-응답 꼴:
-
-```ts
-interface TobeDocument {
-  id: number;
-  doc_no: string;
-  version: string;
-  title: string;             // 문서 제목(문서 줄과 같은 값)
-  kind: "SOP" | "WI" | "other";
-  nodes: TobeNode[];         // 나무 차례 — 윗마디가 아랫마디보다 먼저 온다. 앞 섹션에 합쳐 숨긴 마디는 싣지 않는다(4.1절)
-  last_edit: TobeEditMark | null;  // 그 문서의 마지막 구조 고침 — id가 다음 고침 · 되돌리기의 base_edit_id
-}
-
-interface TobeEditMark { id: number; actor: string; at: string /* ISO 시각 */; op: "move_lines" | "promote" | "demote" | "relabel" | "start_group" | "drop_group" | "lang" }
-
-interface TobeNode {
-  id: number;
-  parent_id: number | null;
-  path: string;              // 문서 안에서 하나뿐 — "ch2/2.1/B" · "6.1.2" · "part:docinfo" · "ch1#2"
-  level: "chapter" | "step" | "line" | "clause" | "part";
-  label: string;             // 화면 라벨: "Chapter 2" · "2.1" · "B" · "A-1" · "6.1.2" · "Appendix 1"(겹친 마디는 "Chapter 1 #2")
-  title: string;             // 묶음 출력 언어의 제목, 없으면 다른 언어의 제목. 부분(level part)의 제목이 라벨과 같으면 ""(라벨이 곧 제목 — 행에 한 번만, 1차 T2)
-  title_fallback: boolean;   // 출력 언어 제목이 없어 다른 언어로 대신했다
-  is_section: boolean;
-  n_lines: number;           // 그 마디의 글의 줄 수(아래 설명)
-  head_text: string;         // 그 글의 첫 줄의 첫 조각(칸 안 줄바꿈 앞까지), 120자에서 "…"로 줄임 · 뒤 조각이 더 있으면 끝에 " …"(그림 줄뿐이면 "")
-  can_demote: boolean;       // 합칠 곳이 있다 — 늘 demote_into != null과 같다(옛 화면 호환으로 남김, 화면은 demote_into를 읽는다)
-  demote_into: { node_id: number; kind: "previous" | "parent" } | null;  // 합칠 곳(서버 판정 tobe_structure.map_merge_targets) — previous = 같은 부모의 바로 앞 형제가 같은 수준 섹션, parent = 앞 형제가 아예 없는 첫 자식이고 윗마디가 섹션. 앞 형제가 섹션이 아니거나 수준이 다르면 null(건너뛰지도 윗섹션으로 가지도 않는다). 화면은 kind로 메뉴 글을 고르고 윗섹션 번호는 마디 지도에서 읽는다
-  edited: TobeEditMark | null;  // 이 마디를 건드린 마지막 구조 고침(화면의 "고침" 표시)
-  hand_start: boolean;       // 사람이 연 묶음(4.1절 start_group — level "line"이고 경로 끝이 "edit:<고침 id>", 서버 판정 tobe_structure.is_hand_group). 화면은 묶음 줄에 꼬리표 "▸ 열쇠"
-}
-
-interface TobeLines {
-  node_id: number;
-  lines: TobeLine[];         // 문서 차례
-}
-
-interface TobePlaces {
-  document_id: number;
-  places: { node_id: number; xml_paths: string[] }[];  // 나무 차례, 자리가 없는 마디는 빠진다. xml_paths는 문서 차례(머리 블록을 찾았으면 맨 앞)
-  numbers: { xml_path: string; number: string }[];     // 자동 번호 문단의 서버가 읽은 번호(문서 차례, As-is 줄의 number와 같은 읽기 — "6.1." · 칸 첫 문단의 "Chapter 2.")
-  line_paths: string[];      // 그림 · 표 줄의 자리(TobeLine.place.xml_path)를 한 번씩, 문서 차례 — 원본 그리개가 그릴 때 함께 표지를 심는다(줄을 눌러도 다시 그리지 않게)
-}
-
-interface TobeLine {
-  id: number | null;         // 합친 제목 줄(kind "merged_title")만 null — 저장된 줄이 아니다
-  node_id: number;           // 이 줄이 바로 든 마디(섹션 아래의 줄 마디일 수 있다). 합친 제목 줄은 받는 산 마디
-  lang: "ko" | "en";         // 줄이 든 세트의 언어(글자가 아니라 세트로 정한다). 합친 제목 줄은 그 제목 칸의 언어
-  kind: "sentence" | "cell" | "heading" | "figure" | "caption" | "key_point" | "merged_title";  // merged_title = 아래 "합친 섹션의 제목"
-  text: string;              // 그림 줄은 ""
-  icon_tokens: IconToken[];  // 이 줄에 든 그림의 글자 자리 · MD5 · 이름(§3.1). 그림 줄은 at 0인 큰 그림 하나, 아이콘은 줄이 아니라 글 줄의 토큰
-  edge: "first" | "last" | null;  // 섹션 경계에 닿았나(4.1절 경계 옮기기) — first는 앞 섹션으로, last는 뒤 섹션으로 보낼 수 있다. 그 언어에서 섹션의 마지막 남은 줄은 null
-  can_promote: boolean;      // 이 줄에서 새 섹션을 시작할 수 있나(4.1절 promote — promote 검사와 같은 판정, 번호 꼴은 보내 봐야 안다)
-  promote_reason: "section" | "nested" | "first_line" | "too_deep" | null;  // 못 하면 까닭 — 보내면 받을 tobe_promote_not_allowed의 reason과 같다
-  can_start_group: boolean;  // 이 줄에서 섹션 안 묶음을 열 수 있나(4.1절 start_group — start_group 검사와 같은 판정, 열쇠가 겹치나는 보내 봐야 안다)
-  start_group_reason: "section" | "nested" | "lang" | "first_line" | "too_deep" | null;  // 못 하면 까닭 — 보내면 받을 tobe_group_not_allowed의 reason과 같다
-  starts_group: boolean;     // 묶음(줄 마디)의 그 언어 첫 줄 — 화면의 Not a group start가 node_id의 묶음을 닫는다(drop_group)
-  front_key: string | null;  // 줄 앞 번호의 열쇠(G3 — `1.` · `1.1.` · `1.1` · `①`~`⑳`, 끝 점 뗌. backend tobe_tree.read_line_front_number, 나무 짓기가 묶음을 저절로 여는 판정과 같은 함수). 없으면 null — 화면은 Start group here… 창의 열쇠 칸을 이 값으로 미리 채운다. 합친 제목 줄은 null
-  can_hide: boolean;         // 이 줄을 숨길 수 있나(4.1절 lang — 검사와 같은 판정 line_hide.can_hide_lines, As-is /asis 줄의 can_hide와 같은 함수). 출력 언어 줄이고 그 줄이 바로 든 마디(섹션의 제 줄은 섹션, 섹션 안 묶음의 줄은 그 묶음 — 매핑 대상)에 다른 출력 언어 줄이 남을 때만 — 숨은 줄 · 대신 보인 줄(출력 언어 줄이 없는 글)은 false
-  place: { kind: "figure" | "table"; xml_path: string } | null;  // 그림 · 표 줄의 원본 자리(아래 "줄 자리") — 그 밖의 줄은 null
-  hidden: boolean;           // 숨은 줄 — 기본 보기에서 빠진다(아래 "언어"). 판정은 서버 load_node_lines 한 곳
-  merged_from: number | null;  // 합친 제목 줄이면 그 숨긴 마디 id, 아니면 null
-}
-```
-
-- **마디의 글**: 그 마디의 줄에 그 아래 마디의 줄을 문서 차례로 더한 것 — 아래에 있는 다른 섹션 마디(와 그 아래)는 뺀다(`build_section_text`, 추천과 "바뀌지 않음"이 같은 글을 쓴다). 단계 `1.1`의 글은 제 설명 행과 줄 마디 `A` · `A-1` · `B`의 글이고, 조항 `6`의 글에 `6.1`의 글은 들지 않는다. `n_lines` · `head_text`와 `/lines`가 모두 이 글이다. **제목 줄은 빠진다**(1차 T2, `tobe.load_title_line_ids` → `tobe_tree.is_title_line`): 마디의 그 언어 첫 줄이 heading이고 그 글(앞 번호 뗀)이 그 언어 제목과 같으면 — 새 섹션 시작이 머리 줄을 제목으로 옮긴 줄 — 섹션 행 제목으로만 보이고 `/lines` · `n_lines` · `head_text` · `/tobe/lines`(찾기) · 바뀌지 않음 비교에 다시 들지 않는다(저장은 그대로, 되돌리기가 되살린다). WI 줄 마디(A · B)는 1차 T2부터 제목을 두지 않는다(행 글은 그 마디의 줄로 한 번만 — 옛 업로드의 줄 마디 제목은 바뀌지 않음이 계속 건너뛴다).
-- **합친 섹션의 제목**(1차 C4, backend `tobe_live.select_merged_titles` 한 길): 섹션 합치기(demote)로 숨긴 마디의 제목(`title_ko` · `title_en`, 빈 것은 빼고)은 읽을 때 받는 산 섹션(사슬이면 끝까지 따라간 곳)의 글에 `kind: "merged_title"` 줄로 든다 — 자리는 그 마디가 옮긴 그 언어 첫 줄 바로 앞(받는 마디는 그 줄이 지금 든 섹션 — 줄이 새 섹션 시작 · 경계 옮기기로 옮겨 가면 제목도 따라간다), 옮긴 줄이 없으면(제목뿐인 섹션) 나무 차례로 뒤 마디의 첫 그 언어 줄 앞, 없으면 끝(`tobe_tree.place_merged_titles`). `id: null` · `merged_from` · `edge: null` · `can_promote: false` · `place: null` · `icon_tokens: []`, `hidden`은 보통 줄과 같은 규칙(보일 언어는 저장된 줄로만 고른다 — 합친 제목은 언어 고르기에 들지 않는다). 저장하지 않으니 되돌리면 사라진다. 그 마디의 첫 줄이 제목을 낸 줄(위 T2)이면 그 줄이 보통 줄로 보이므로 넣지 않는다. 바뀌지 않음 비교 · 추천 점수 글 · Batch 같은 글 · AI 예시도 같은 줄을 본다. `n_lines` · `head_text` · `/tobe/lines`(찾기)에는 들지 않는다.
-- **언어**: 화면은 묶음 출력 언어 한 세트만 본다. 그 마디에 출력 언어 줄이 하나도 없으면(한 언어 세트뿐인 문서, 국문 세트 앞에 한 번만 있는 문서 정보 표) 다른 언어 줄로 대신한다(그 줄은 hidden이 아닌 보통 줄 — 표시는 없다). `/lines`는 늘 두 언어를 문서 차례로 내고, 보이는 언어(출력 언어, 대신했으면 다른 언어)가 아닌 줄에 `hidden: true`를 단다.
-- `label`은 그 마디만의 이름이다. 화면은 단계를 앞마디와 이어 `Chapter 2 › 2.1`처럼 보인다. Excel의 Step No. 꼴은 결과 Excel 모듈이 따로 정한다.
-- **원본 자리**(`/tobe-places`, backend `tobe_places.build_node_places`): 읽을 때 셈하고 저장하지 않는다(스키마 없음) — 줄의 `block_seq` → 그 문서 마지막 추출의 블록 `xml_path`(As-is 줄의 `xml_path`와 같은 꼴, 화면은 같은 원본 그리개로 칠한다). 마디 하나의 자리 = 마디의 글(위, 출력 언어 — 없으면 다른 언어)의 블록들, 그 앞에 마디 제목 · 라벨이 든 머리 블록(첫 줄 블록 앞 세 블록 안, 앞 마디의 줄을 만나기 전)을 찾으면 맨 앞. 글이 없는 마디(단계만 든 Chapter · 제목뿐인 조항)는 머리 블록 하나, 그것도 없으면 아래 마디 전부의 첫 줄 블록 하나. 한/영 두 반쪽 문서는 출력 언어 반쪽만. 원본 그리개는 자동 번호를 세지 않으니(As-is 원본 보기와 같은 규칙) `numbers`가 그 값을 준다(`tobe_places.read_block_numbers` → `numbering.read_number_range`). `/tobe` 응답(최악 1.28MB)에 싣지 않고 따로 둔 것은 화면이 보는 문서만 받게 하려는 것이다. 구성원이 아니면 404 `document_not_found`.
-- **줄 자리**(`TobeLine.place` · `TobePlaces.line_paths`, backend `tobe_places.find_line_place` 한 곳, 사용자 요청 2026-12-06 — 그림 · 표 줄을 누르면 Preview의 그 자리로): 그림 줄(`kind: "figure"`)은 그 블록의 `xml_path`, 내용 표의 칸 줄은 그 칸이 든 표 전체의 자리(마지막 추출의 표 `xml_path`). WI 꼴(Chapter 마디가 있는 문서)의 바깥 표는 Chapter 표 · 단계 행이라는 문서의 틀이라 그 칸의 줄은 표 줄이 아니고, 칸 안의 표만 표 줄이다. 저장하지 않고 읽을 때 셈한다.
-
-거절 코드:
-
-| 상태 | `code` | 언제 | 문맥 |
-|---|---|---|---|
-| 404 | `bundle_not_found` | 없는 묶음이거나 구성원이 아님(`bundle.admin` 포함) | — |
-| 404 | `tobe_node_not_found` | 없는 마디이거나 그 묶음의 구성원이 아님(앞 섹션에 합쳐 숨긴 마디도) | — |
-
-### 4.1 To-be 구조 고침 — `POST /bundles/{id}/tobe/edits` · `POST /bundles/{id}/tobe/undo`
-
-섹션 경계 · 머리가 잘못 읽힌 To-be를 원본을 다시 올리지 않고 바로잡는다(제품 명세 §2.3 "To-be 구조 바로잡기", 사용자 결정 2026-12-06). 매핑 단위는 그대로 섹션이다. **문서 안 줄 차례는 바뀌지 않는다** — 고침은 줄이 든 마디, 마디의 부모 · 나무 차례 · 번호 · 제목 · 숨김만 바꾼다. 쓰기 꼴은 As-is 손질(3.2절)과 같다: 묶음 잠금 → 그 문서의 마지막 고침 id 대조(`base_edit_id`, 다르면 409 `revision_conflict` entity `tobe_document`) → `revision` 대조(entity `bundle`) → 바꾸기 → revision + 1 → `bundle_events` 한 줄(`tobe.edit` · `tobe.undo`, id와 수만) + 고침 기록 `tobe_edits` 한 줄(되돌리기 한 번). 판정(경계인가 · 합칠 섹션이 있나 · 새 섹션을 열 수 있나 · 묶음을 열고 닫을 수 있나 · 줄을 숨길 수 있나)은 서버가 `/tobe`의 `demote_into` · `/lines`의 `edge` · `can_promote`(+ `promote_reason`) · `can_start_group`(+ `start_group_reason`) · `starts_group` · `can_hide`로 보낸다(backend `tobe_structure.py` · 숨기기는 As-is와 함께 쓰는 `line_hide.py` — 고침 검사와 같은 함수). 화면은 이 값만 읽고, 꺼진 항목의 까닭은 거절 코드의 세부 문구(`rule.<code>.<reason>`)와 같다. 변경은 묶음 출력 언어 줄에만 닿는다 — 화면은 보이는 언어의 줄 하나만 보내고 다른 언어 세트의 경계 · 제목은 그대로다(제품 명세 §2.3 "하지 않는다").
-
-| 메서드 · 경로 | 누가 | 요청 | 응답 |
-|---|---|---|---|
-| `POST /bundles/{id}/tobe/edits` | owner · editor | `TobeEditIn` | `TobeEditOut` |
-| `POST /bundles/{id}/tobe/undo` | owner · editor | `{revision, document_id, base_edit_id, confirm?}` | `TobeEditOut` — 그 문서의 마지막 고침(내 것)을 거꾸로 적용하고 기록을 지운다 |
-
-```ts
-interface TobeEditIn {
-  revision: number; document_id: number; base_edit_id: number | null;   // base_edit_id = /tobe의 last_edit?.id
-  op: "move_lines" | "promote" | "demote" | "relabel" | "start_group" | "drop_group" | "lang";
-  line_ids?: number[];               // move_lines: 경계에 닿은 연속 줄(언어마다, 2,000개까지) · promote: 새 섹션 머리 줄(언어마다 하나, 첫 줄의 언어가 아랫마디를 가른다) · start_group: 묶음을 열 줄 하나 · lang: 바꿀 줄(고른 줄 그대로, 하나 이상)
-  value?: "ko" | "en";               // lang — 바꿀 언어(보이기는 묶음 출력 언어, 숨기기는 다른 언어)
-  direction?: "prev" | "next";       // move_lines
-  node_id?: number;                  // demote: 합쳐질 섹션 · relabel: 고칠 마디 · drop_group: 닫을 묶음
-  key?: string;                      // start_group — 묶음 열쇠(Excel Step No. 앞 글자), 60자. As-is 열쇠와 같은 손질(asis_edit.clean_group_key — 앞뒤 떼기 · 사이 하나로), 비면 422 group_key_empty
-  label?: string;                    // promote(없으면 머리 줄 앞 번호를 읽는다) · relabel — 그 수준의 번호 꼴(Chapter 3 · 2.2 · 6.1.3, 부분은 글 그대로), 60자
-  title_ko?: string; title_en?: string;  // relabel, 500자
-  confirm?: boolean;                 // 매핑이 옮겨지는 고침을 확인하고 보낸다
-}
-interface TobeEditOut {
-  applied: boolean;                  // false = 확인이 필요해 쓰지 않음(트랜잭션을 물렸다). confirm: true로 다시 보낸다
-  changed: boolean;                  // false = 바뀐 것 없음(revision · 기록 그대로)
-  revision: number;
-  moved_mappings: { source_kind: "document" | "group" | "line"; source_id: number; from_node_id: number; to_node_id: number; mode: "moved" | "same" }[];
-  document: TobeDocument | null;     // 고친 문서의 나무(/tobe 꼴) — applied false면 null
-}
-```
-
-- **move_lines**(경계 옮기기): 고른 줄은 모두 한 섹션 것이고, 언어 줄 차례에서 이어져 있고, 그 끝이 섹션 경계에 닿아야 한다(앞으로면 그 앞 줄, 뒤로면 그 뒤 줄이 다른 섹션). 줄은 그 이웃 줄이 든 마디로 간다. 섹션이 없는 줄(단계가 있는 Chapter의 Key Point)은 옮기지 않고 그쪽으로도 옮기지 않는다. 매핑은 그대로.
-- **promote**(새 섹션 시작): 그 줄부터 섹션 끝까지가 새 섹션이다 — 같은 부모 · 같은 수준의 새 마디(경로 `<부모 경로>/edit:<고침 id>`, 화면 · Excel은 경로를 보이지 않는다), 나무 차례는 원래 섹션의 남는 아랫마디 다음. 새 섹션으로 가는 것은 머리 줄과 같은 마디 · 같은 언어의 뒤 줄들과, 머리 줄 뒤에서 시작하는 아랫마디 전부(그 아래 줄은 마디를 따라간다). 머리 줄은 `heading`이 되고 제목은 그 줄 글(앞 번호를 뗀 것). 머리 줄은 섹션 자신의 줄이거나 아랫마디 없는 바로 아래 줄 마디(WI A · B)의 줄이어야 하고(`reason: "nested"`), 섹션의 그 언어 첫 줄은 안 된다(`first_line`) — 줄마다의 판정(`section` · `nested` · `first_line` · `too_deep`)은 `/lines`의 `can_promote` · `promote_reason`과 같은 함수(`tobe_structure.map_promote_blocks`)다. 매핑은 원래 섹션(앞쪽 절반)에 남는다. 머리 줄이 든 줄 마디(WI B — To-be 묶음, G1)의 줄이 모든 언어에서 다 옮겨 가면(머리 줄이 그 마디의 첫 줄) 그 마디는 id째 새 섹션 아래로 간다 — 머리 줄만 새 섹션의 줄이 되고 나머지 줄은 마디에 남으며, 그 마디로 보낸 매핑도 그대로 따라간다(되돌리면 원래 섹션 아래로).
-- **demote**(섹션 합치기): 합칠 곳은 `demote_into`와 같다 — 같은 부모의 바로 앞 형제가 같은 수준의 섹션이면 그 섹션, 앞 형제가 아예 없는 첫 자식이고 윗마디가 섹션이면 윗섹션(새 op 없음, 기록 `into_node_id` 꼴도 같다). 줄과 직계 아랫마디는 그 섹션으로 가고(윗섹션이면 그 글 끝에 이어진다 — 줄 차례는 그대로), 마디는 지우지 않고 숨긴다(`retired_edit_id` — `/tobe` · 추천 · Excel · 아이콘 · 매핑 저장 대상 어디에도 보이지 않는다). 합쳐지는 섹션의 매핑은 받는 섹션으로 옮기고(같은 As-is 대상이 받는 섹션에도 보내져 있으면 `same` — 받는 섹션 것만 남긴다), 옮길 매핑이 있으면 `confirm` 없이는 `applied: false` + `moved_mappings`(화면의 확인 창 "이 섹션에 보낸 묶음 n개가 섹션 …로 옮겨집니다").
-- **start_group**(섹션 안 묶음 시작, G2): 섹션은 그대로 두고 그 줄부터 같은 언어 줄 차례에서 같은 마디(섹션 자신 또는 나뉘는 묶음)의 이어진 줄까지 — 다음 묶음 시작이나 섹션 끝까지 — 를 새 줄 마디(level `line`, 경로 `<섹션 경로>/edit:<고침 id>`, `label` · `number_parts`는 열쇠 `[key]`)로 옮긴다. 새 마디는 섹션 바로 아래이고(묶음 안에 묶음은 두지 않는다 — 묶음 안 줄에서 열면 그 묶음이 둘로 나뉜다), 나무 차례는 그 줄 뒤에서 시작하는 첫 아랫마디 자리(없으면 섹션 아래 끝). 시작은 묶음 출력 언어 줄에만 — 다른 언어 줄은 섹션 · 묶음에 남는다(Excel이 한 언어). 줄마다 열 수 있나(`section` · `nested` · `lang` · `first_line` · `too_deep`)는 `/lines`의 `can_start_group` · `start_group_reason`과 같은 함수(`tobe_structure.map_group_start_blocks`)이고, 같은 섹션 바로 아래에 같은 라벨의 묶음이 있으면 422 `group_key_taken`(읽기가 처음부터 겹쳐 놓은 글자 묶음은 그대로 — `duplicate_path` 경고만). 매핑은 옮기지 않는다. Excel Step No.는 `4 (Appendix 4)` 꼴(`format_step_no` 그대로).
-- **drop_group**(묶음 시작 아님, G2): 묶음(섹션 안 줄 마디 — 읽은 WI 글자 묶음도)을 닫는다. 줄은 언어마다 그 묶음 첫 줄 바로 앞 줄이 든 같은 단계의 앞 묶음(같은 윗마디 아래 줄 마디 — 앞 줄이 그 아래 묶음 A-1에 들었으면 A)으로, 그런 묶음이 없으면 윗마디(첫 묶음이면 섹션)로 간다(`tobe_structure.map_group_drop_targets`). 아랫마디와 매핑은 출력 언어 줄이 간 곳으로, 마디는 합치기처럼 숨긴다(`retired_edit_id`, 기록 꼴도 demote와 같다). 옮길 매핑이 있으면 `confirm` 없이는 `applied: false`. 묶음이 아니면 422 `tobe_group_not_allowed` reason `not_group`.
-- **lang**(줄 숨기기 · 보이기, C2 — As-is 손질 3.2절 lang과 같은 뜻 · 같은 화면 항목 **Hide line** · **Show line**, 원칙 4): 고른 줄의 `lang`을 `value`로 바꾼다 — 줄 차례 · 마디 · 매핑 · 제목은 그대로, 숨은 줄은 읽을 때(`/lines`의 `hidden`) 정해지니 Excel · 바뀌지 않음 · 추천 · Batch가 저절로 따른다. 줄은 그 문서의 보이는 마디에 있어야 한다(404 `tobe_line_not_found`). 숨기면 그 줄이 바로 든 마디(섹션 · 섹션 안 묶음 — 매핑 대상, As-is가 번호 묶음마다 세는 것과 같다)에 출력 언어 줄이 하나도 남지 않으면 422 `tobe_line_hide_last`(`/lines`의 `can_hide`와 같은 `line_hide.can_hide_lines` — As-is 손질 lang 검사와 같은 함수 — 남은 줄 수에 제목 줄은 세지 않고, 고른 제목 줄은 숨길 줄로 센다). 바뀔 줄이 없으면 `changed: false`. 기록은 줄마다 앞 언어(`lines: [{id, lang}]`) · `value` — 되돌리기는 그 값으로 돌린다(매핑을 건드리지 않아 `tobe_mappings` 충돌이 없다). 고침 표시는 그 섹션에.
-- **relabel**(번호 · 제목 고치기): `label`(→ `number_parts`) · `title_ko` · `title_en`. 경로는 그대로(문서 안 열쇠). 줄 마디(A · B)는 고치지 않는다. Excel Step No.는 고친 번호로 나온다. 같은 값이면 `changed: false`.
-- **다시 읽기**(1차 B4 · G2): 문서 다시 읽기는 고침 기록을 모두 지우지만 사람이 연 묶음은 새 나무에 다시 놓는다 — 그 묶음의 첫 줄을 (블록, 언어, 차례)로 새 줄과 짝지어 그 줄이 새 나무에서 든 섹션에서(지금 윗마디가 아니다 — 섹션을 합쳐 묶음이 앞 섹션 아래로 갔어도 다시 읽기가 합치기를 지워 섹션을 되살린다) 열 수 있으면(같은 판정 · 열쇠가 겹치지 않음) 같은 경로로 열어 id · 매핑을 지키고, 못 놓으면 그 묶음만 빠지고 매핑은 그 섹션으로 간다(첫 줄을 못 찾으면 묶음을 열었던 섹션 — 경로 앞부분). 다만 그 첫 줄이 새 나무에서 읽은 묶음(줄 앞 번호 · WI 글자 — G3)의 첫 줄이면 매핑은 섹션이 아니라 그 묶음으로 간다(같은 자리의 묶음이다). 닫은 묶음 · 합친 섹션은 되살아나고 옮겼던 매핑도 돌아온다. 닫은 묶음은 합친 섹션의 제목 줄(`merged_title`)로 끼우지 않는다 — 합치기(demote)만 그렇다.
-- **되돌리기**: 문서마다 마지막 고침부터, 내 고침만(남의 것이면 409 `undo_conflict` reason `tobe_other_editor`). 합치기를 되돌리면 숨긴 마디 · 줄 · 아랫마디와 옮긴 매핑이 그 앞 모습으로 — 옮긴 매핑의 As-is 대상마다 지금 행이 고친 직후와 다르면(옮긴 행을 바꿈 · 앞 섹션에도 있어 지운 행의 대상을 Deleted로 저장하거나 비움) 409 `undo_conflict` reason `tobe_mappings`. 새 섹션을 되돌리면 그 마디를 지운다 — 그 섹션에 그 뒤 보낸 매핑이 있으면 원래 섹션으로 옮기므로 `confirm` 없이는 `applied: false`. 묶음 시작 · 묶음 닫기의 되돌리기는 각각 새 섹션 · 합치기의 되돌리기와 같다(묶음에 보낸 매핑은 줄이 온 마디로, confirm). 매핑의 Ctrl+Z(5절 되돌리기)와는 따로다.
-- 추천 색인은 그 묶음 To-be 문서들의 고침 id 목록 전부를 해시에 넣어 고치거나 되돌리면 다시 짓는다(7절). "바뀌지 않음" · 추천 · AI 순위는 읽을 때 계산하므로 고친 구조를 그대로 따른다. To-be 문서를 As-is로 옮기면(`side-answer` move) 그 문서의 고침 기록도 지운다.
-
-| 상태 | `code` | 언제 | 문맥 |
-|---|---|---|---|
-| 404 | `document_not_found` | 이 묶음의 읽은 To-be 문서가 아님 | — |
-| 404 | `tobe_line_not_found` · `tobe_node_not_found` | 그 문서의 줄 · 보이는 마디가 아님 | `line_ids` · `node_id` |
-| 409 | `revision_conflict` | 문서의 마지막 고침 id(entity `tobe_document`)나 묶음 revision이 다름 | `conflicts` |
-| 409 | `undo_conflict` | 남의 고침(`tobe_other_editor`) · 옮긴 매핑의 대상 행이 바뀜(`tobe_mappings`) | `edit_id`, `reason` |
-| 422 | `tobe_line_not_at_edge` | move_lines가 경계에 닿지 않음 · 보내면 섹션에 그 언어 줄이 남지 않음 | `line_ids`, `reason`: `section` · `not_contiguous` · `edge` · `empty_section` |
-| 422 | `tobe_promote_not_allowed` | promote 머리 줄이 안 됨 | `line_ids`, `reason`: `lang` · `section` · `nested` · `first_line` · `too_deep` |
-| 422 | `tobe_group_not_allowed` | start_group 줄이 묶음을 열 수 없음 · drop_group 마디가 묶음이 아님 | `line_ids` · `node_id`, `reason`: `section` · `nested` · `lang` · `first_line` · `too_deep` · `not_group` |
-| 422 | `group_key_taken` | start_group 열쇠의 묶음이 그 섹션에 이미 있음 | `key` |
-| 422 | `group_key_empty` | start_group 열쇠가 빔 | — |
-| 422 | `tobe_line_hide_last` | lang으로 숨기면 그 마디(섹션 · 섹션 안 묶음)에 출력 언어 줄이 남지 않음 | `line_ids` |
-| 422 | `tobe_no_previous_section` | 합칠 섹션이 없음(바로 앞 같은 수준 형제 섹션도, 첫 자식의 윗섹션도 아님) | `node_id` |
-| 422 | `tobe_label_invalid` | 번호가 그 수준 꼴이 아님 · promote에 번호가 없고 머리 줄에서도 못 읽음 · 줄 마디를 relabel | `level`, `reason`: `shape` · `missing` · `line` |
-| 422 | `nothing_to_undo` | 되돌릴 고침이 없음 | — |
+`/api/bundles/{id}/tobe` · `/tobe/lines` · `/tobe/edits` · `/tobe/undo` · `/api/tobe-nodes/{id}/lines` · `/api/documents/{id}/tobe-places` · `POST /api/documents/{id}/tobe-reread`는 v3 스텝 3.5에서 지웠다(404). To-be도 As-is와 같은 문단 모델이라 읽기는 2.2절 `GET /paragraphs?side=tobe`, 다시 읽기는 2절 `POST /documents/{id}/reread`가 대신한다. 구조 고침(경계 옮기기 · 새 섹션 · 합치기 · 번호 제목 · 묶음 열기 · 닫기)은 스텝 4의 문단 조작(`POST /bundles/{id}/paragraph-edits`)이 대신한다.
 
 ## 5. 매핑 — `/api/bundles/{id}/mappings` · `/api/justification-phrases`
 
@@ -741,7 +448,6 @@ interface MappingRow {
   target_paragraph_id: number | null;  // paragraph일 때만(To-be 문단)
   position: number;                    // 한 As-is 대상 안 차례(0부터)
   justification_extra: string;         // 사람 Justification 전체(묶음 사유는 Excel Info에만 — 2026-12-06)
-  change_summary: string;              // 옛 사람 요약 — 더 쓰지 않는다(새로 쓰이지 않고 Excel · 판정이 읽지 않는다)
   unchanged_override: "changed" | "unchanged" | null;
   origin: Origin;
   updated_by: string;
@@ -976,4 +682,4 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 
 ## 9. 없어진 API
 
-v1의 단위 · 판단 · 결과물 · 검토 · To-Be 목록 · 참조 지도 · EQUIS · AI 작업 · AI 지침 · 표준 골격 API(v1 꼴의 문서 하위 경로 `/api/bundles/{id}/documents/{doc_id}…` · `/units` · `/groups` · `/outputs` · `/review` · `/tobe/*` · `/ai/*`, `/api/map…`, `/api/admin/guidelines` · `/outline` · `/bundles` 등)는 모두 404다. `GET /api/bundles/{id}/tobe`는 v2의 섹션 나무 읽기(4절)로, `POST /api/bundles/{id}/tobe/edits` · `/tobe/undo`는 v2 구조 고침(4.1절)으로, `GET /api/ai/jobs/recent`는 v2 AI 작업 목록(7.1절)으로 다시 생겼다 — v1의 To-Be 목록 쓰기 · AI 작업 요청 · 취소 · 다시 시도 경로는 없다.
+v1의 단위 · 판단 · 결과물 · 검토 · To-Be 목록 · 참조 지도 · EQUIS · AI 작업 · AI 지침 · 표준 골격 API(v1 꼴의 문서 하위 경로 `/api/bundles/{id}/documents/{doc_id}…` · `/units` · `/groups` · `/outputs` · `/review` · `/tobe/*` · `/ai/*`, `/api/map…`, `/api/admin/guidelines` · `/outline` · `/bundles` 등)는 모두 404다. v2의 `/asis` · `/tobe` 읽기와 손질 API도 v3 스텝 3.5에서 지웠다(3 · 4절 — 문단 API 2.2절이 대신한다). `GET /api/ai/jobs/recent`는 v2 AI 작업 목록(7.1절)으로 다시 생겼다 — v1의 To-Be 목록 쓰기 · AI 작업 요청 · 취소 · 다시 시도 경로는 없다.

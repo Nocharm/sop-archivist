@@ -144,7 +144,7 @@ def test_unchanged_on_the_worst_bundle(client: TestClient) -> None:
     big_read_seconds = time.perf_counter() - started
     assert big_read.status_code == 200
     print(  # noqa: T201 — 보고에 적을 숫자
-        f"unchanged one big paragraph: tobe_lines={big['counts']['lines']} judged_lines={big_lines} same={big_same} "
+        f"unchanged one big paragraph: target_lines={big['counts']['lines']} judged_lines={big_lines} same={big_same} "
         f"judge={big_seconds:.3f}s mappings_read={big_read_seconds:.3f}s"
     )
     assert big["counts"]["lines"] >= 1_500

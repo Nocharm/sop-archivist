@@ -84,24 +84,6 @@ def logs_with_traceback(node: ast.AST) -> bool:
     return isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "exception"
 
 
-def reads_tobe_nodes_directly(node: ast.AST) -> bool:
-    """`select(TobeNode…)` · `select_from(TobeNode)` — a To-be node list read that skips tobe_live.select_live_nodes."""
-    if not isinstance(node, ast.Call) or not node.args or ast.unparse(node.func).rsplit(".", 1)[-1] not in {"select", "select_from"}:
-        return False
-    root = node.args[0]
-    while isinstance(root, ast.Attribute):
-        root = root.value
-    return isinstance(root, ast.Name) and root.id == "TobeNode"
-
-
-def reads_retired_nodes(node: ast.AST) -> bool:
-    """`TobeNode.retired_edit_id.is_not(None)` — a query that picks the nodes merged away (hidden) on purpose."""
-    return (
-        isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in {"is_not", "isnot"}
-        and ast.unparse(node.func.value).endswith("retired_edit_id")
-    )
-
-
 BARE_NOQA = re.compile(r"#\s*noqa(?::\s*[A-Z]+[0-9]+(?:\s*,\s*[A-Z]+[0-9]+)*)?\s*$")
 
 
@@ -157,7 +139,7 @@ def test_no_seed_routes() -> None:
 def test_business_rejections_use_raise_rule() -> None:
     # One error shape for the bundle API: detail={"code", ...context}, which the frontend maps to rule.<code> text.
     paths = [
-        *(APP / "sop").rglob("*.py"), APP / "routers" / "bundles.py", APP / "routers" / "tobe.py",
+        *(APP / "sop").rglob("*.py"), APP / "routers" / "bundles.py",
         APP / "routers" / "mappings.py", APP / "routers" / "paragraphs.py",
     ]
     found = _find(raises_http_exception, paths, frozenset({"app/sop/errors.py"}))
@@ -170,40 +152,18 @@ def test_sop_logs_carry_no_traceback() -> None:
     assert found == [], f"Log ids, counts, status codes and type(exc).__name__ with logger.error, not logger.exception: {found}"
 
 
-def test_tobe_node_lists_skip_merged_nodes() -> None:
-    """A node merged into the section before it (To-be structure edit, tobe_nodes.retired_edit_id) stays as a row so its
-    mapping ids can come back on undo — every read that lists nodes as sections must hide it, through one function (G15).
+def test_no_side_specific_structure_modules() -> None:
+    """One parser and one paragraph model serve both sides (spec 2026-12-10 unified paragraph model) — app/sop has no asis_*.py / tobe_*.py
+    structure module. Only the line builder (asis_lines.py) and its span helpers (asis_spans.py) keep the old name; both are shared.
 
-    How to fix: start the query with `app.sop.tobe_live.select_live_nodes(TobeNode.id, …)` instead of `select(TobeNode…)`.
-    Only the structure edit and its undo (app/sop/tobe_edit.py) and the re-read (app/sop/tobe_reread.py — it rebuilds every
-    node of the document, hidden ones too, keeping their ids) read hidden nodes.
+    How to fix: put the logic in a side-neutral module (paragraphs.py · paragraph_store.py · paragraph_edit.py) and branch on documents.side only
+    where the two sides really differ (the mapping direction, not the structure).
     """
-    allowed = frozenset({"app/sop/tobe_live.py", "app/sop/tobe_edit.py", "app/sop/tobe_reread.py"})
-    found = _find(reads_tobe_nodes_directly, APP.rglob("*.py"), allowed)
-    assert found == [], f"Read To-be nodes through tobe_live.select_live_nodes(...), not select(TobeNode…): {found}"
-
-
-def test_merged_node_titles_have_one_read_path() -> None:
-    """A merged (hidden) node's title shows at read time inside the live section it went into (1차 C4) — one function reads it,
-    tobe_live.select_merged_titles, so every reader (unchanged · recommend · Batch · section lines · examples) sees the same lines (G15).
-
-    How to fix: pass `merged_titles=await select_merged_titles(session, document_ids)` to tobe_tree.build_section_text (or
-    tobe_tree.merge_title_lines) instead of querying hidden nodes. Only tobe_live.py and the structure edit / re-read pick hidden nodes.
-    """
-    allowed = frozenset({"app/sop/tobe_live.py", "app/sop/tobe_edit.py", "app/sop/tobe_reread.py"})
-    found = _find(reads_retired_nodes, APP.rglob("*.py"), allowed)
-    assert found == [], f"Read merged node titles through tobe_live.select_merged_titles, not retired_edit_id.is_not(None): {found}"
-    tree = ast.parse((APP / "sop" / "tobe_live.py").read_text(encoding="utf-8"))
-    title_readers = sorted(
-        function.name
-        for function in ast.walk(tree)
-        if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef)
-        and any(
-            isinstance(node, ast.Attribute) and node.attr in {"title_ko", "title_en"} and ast.unparse(node.value) == "TobeNode"
-            for node in ast.walk(function)
-        )
+    kept = {"asis_lines.py", "asis_spans.py"}
+    found = sorted(
+        path.name for pattern in ("asis_*.py", "tobe_*.py") for path in (APP / "sop").glob(pattern) if path.name not in kept
     )
-    assert title_readers == ["select_merged_titles"], f"In tobe_live.py only select_merged_titles reads node titles: {title_readers}"
+    assert found == [], f"Side-specific structure modules came back; merge them into the shared paragraph modules: {found}"
 
 
 def test_noqa_comments_give_a_reason() -> None:
@@ -229,9 +189,6 @@ def test_noqa_comments_give_a_reason() -> None:
         (imports_external_model_sdk, "import openai.types", "import operator"),
         (raises_http_exception, "raise HTTPException(409, 'taken')", "raise_rule(409, 'taken')"),
         (logs_with_traceback, "logger.exception('job failed')", "logger.error('job failed: %s', type(exc).__name__)"),
-        (reads_tobe_nodes_directly, "select(TobeNode.id, TobeNode.level)", "select_live_nodes(TobeNode.id, TobeNode.level)"),
-        (reads_tobe_nodes_directly, "select(func.count()).select_from(TobeNode)", "select(TobeLine.node_id).join(TobeNode)"),
-        (reads_retired_nodes, "q.where(TobeNode.retired_edit_id.is_not(None))", "q.where(TobeNode.retired_edit_id.is_(None))"),
     ],
 )
 def test_predicates_catch_the_bad_form_only(predicate: Predicate, bad: str, good: str) -> None:

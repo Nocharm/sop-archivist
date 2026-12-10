@@ -308,7 +308,7 @@ def test_send_saves_them_in_one_write_that_one_undo_takes_back(client: TestClien
     assert (out["sent"], out["skipped"], out["changed"], out["revision"]) == (1, 0, True, before + 1)
     [row] = desk.rows()
     assert (row["source_kind"], row["target_paragraph_id"], row["origin"]) == ("paragraph", wi["Chapter 1/1.1/B"], "human")
-    assert (row["unchanged"]["state"], row["change_summary"]) == ("same", "")  # 같은 글이라 Change summary는 비어 있다(N10)
+    assert row["unchanged"]["state"] == "same"  # 같은 글(N10)
     assert desk.listed() == []
 
     undone = client.post(f"/api/bundles/{desk.bundle_id}/mappings/undo", headers=OWNER, json={"revision": desk.revision()})
