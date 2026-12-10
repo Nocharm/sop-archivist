@@ -66,20 +66,19 @@
   .tree-tg[data-open] .tree-chev { transform: rotate(90deg); }
   .tree-dot { display: block; width: 4px; height: 4px; border-radius: 50%; background: var(--ink-4); opacity: 0.7; }
 
-  /* ⋯ 메뉴 - 칸을 두지 않고 줄 오른쪽 끝 칩 위에 뜬다(사용자 요청 2026-12-11 - 늘 비어 있는 ⋯ 칸이 칩을 끝에서 떼어 놓았다).
-     올리면 잠깐 머문 뒤에만(스치면 안 보인다), 포커스 · 연 동안은 바로. 보이기 전에는 누르기를 받지 않는다 - 빨리 누른 칩 자리가 메뉴를 열지 않게
-     (pointer-events도 같은 늦춤 - transition-behavior: allow-discrete). 커서 · 고른 줄이라고 늘 보이지 않는다(칩을 덮는다) */
-  .tree-row > .tree-more { position: absolute; top: calc((var(--row) - 18px) / 2); right: 6px; }
-  .tree-menu {
+  /* ⋯ 메뉴 - 칸을 두지 않는다(사용자 요청 2026-12-11 - 늘 비어 있는 ⋯ 칸이 칩을 오른쪽 끝에서 떼어 놓았다). 칩은 늘 끝에 붙어 있고 ⋯는 칩 바로 왼쪽,
+     글 끝 위에 줄 바탕째 뜬다(TreeRow가 .tree-rt 안에 둔다). 칩을 덮거나 비켜나게 하면 + n 같은 칩 단추가 손 밑에서 가려지거나 빠져나간다 - 글은 누를 것이 없다.
+     올리면 잠깐 머문 뒤에만(스치면 안 보인다), 포커스 · 연 동안은 바로. 보이기 전에는 누르기를 받지 않는다 - 빨리 누른 글 끝이 메뉴를 열지 않게
+     (pointer-events도 같은 늦춤 - transition-behavior: allow-discrete). 커서 · 고른 줄이라고 늘 보이지 않는다 */
+  .tree-row > .tree-rt { position: relative; background: inherit; }
+  .tree-rt > .tree-more {
     --menu-reveal-delay: 250ms; /* 올린 뒤 ⋯가 뜨기까지 - 줄이면 스칠 때도 깜박이고, 늘리면 메뉴를 찾는 손이 기다린다 */
-    display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-1);
-    background: var(--surface); box-shadow: 0 0 0 1px var(--line-2); color: var(--ink-3);
-    opacity: 0; pointer-events: none; cursor: pointer;
-    transition: opacity var(--dur-fast), pointer-events 0s; transition-behavior: allow-discrete;
+    position: absolute; top: 0; right: 100%; padding: 0 2px 0 6px; background: inherit;
+    opacity: 0; pointer-events: none; transition: opacity var(--dur-fast), pointer-events 0s; transition-behavior: allow-discrete;
   }
-  .tree-row:hover .tree-menu { opacity: 1; pointer-events: auto; transition-delay: var(--menu-reveal-delay); }
-  .tree-row:focus-within .tree-menu, .tree-menu[aria-expanded="true"] { opacity: 1; pointer-events: auto; transition-delay: 0s; }
-  .tree-menu:hover { background: var(--menu-hover); color: var(--ink); }
+  .tree-row:hover > .tree-rt > .tree-more { opacity: 1; pointer-events: auto; transition-delay: var(--menu-reveal-delay); }
+  .tree-row:is(:focus-within, :has(.tree-menu[aria-expanded="true"])) > .tree-rt > .tree-more { opacity: 1; pointer-events: auto; transition-delay: 0s; }
+  .tree-menu { display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-1); color: var(--ink-3); cursor: pointer; }
 
   /* ---- 문서: 사이 10px 띠 + 진한 머리 32px(위에 붙어 다닌다, D6) ---- */
   .tree-gap { height: 10px; border-bottom: 1px solid var(--line-2); background: var(--bg); }
@@ -137,7 +136,7 @@
   /* 고른 · 커서 표시가 이긴다 - 톤 다운 바탕이 덮으면 고른 줄이 안 보인 채 Enter로 덮어쓴다 */
   .tree-row[data-tone="ancestor"]:not([data-selected], [data-cursor]) { background: var(--sunken); }
   .tree-row[data-tone="ancestor"]:not([data-selected], [data-cursor]) :is(.tree-no, .tree-tx) { color: var(--ink-4); }
-  .tree-row[data-tone="ancestor"]:not([data-selected], [data-cursor]) .tree-rt { opacity: 0.5; }
+  .tree-row[data-tone="ancestor"]:not([data-selected], [data-cursor]) .tree-rt > :not(.tree-more) { opacity: 0.5; }
   .tree-row[data-tone="ancestor"]:not([data-selected], [data-cursor]):hover { background: var(--row-hover); }
   /* 고른 줄의 조상 줄(P5) - 고른 줄이 하위 항목이면 위 줄들은 한 단계 낮은 선택 톤(옅은 칠 + 흐린 막대). 고른 · 커서 줄은 제 칠 그대로 */
   .tree-row[data-ancestor-of-selected]:not([data-selected], [data-cursor], [data-picked]) { background: var(--sel-ancestor-bg); box-shadow: inset 3px 0 0 var(--sel-ancestor-bar); }

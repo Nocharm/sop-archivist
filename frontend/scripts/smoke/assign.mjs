@@ -33,6 +33,23 @@ const ORIGINAL_T = 60000;
 
 const json = async (response) => response.json();
 
+/**
+ * 문단 줄의 ⋯를 누른다 - ⋯는 줄에 잠깐 머문 뒤에야 보이고 누르기를 받으니(styles/tree-row.css .tree-more) 사람처럼 줄에 먼저 올린다.
+ * 화면을 연 직후 To-be Tree가 보낸 문단으로 굴러가는 중이면 올린 줄이 손 밑에서 빠져나가니 다시 올린다
+ */
+async function clickParagraphMenu(page, paragraphId) {
+  const menu = page.locator(`[data-testid="assign-para-${paragraphId}-menu"]`);
+  for (let attempt = 1; ; attempt++) {
+    await page.locator(`[data-testid="assign-para-${paragraphId}"]`).hover();
+    try {
+      await menu.click({ timeout: 3000 });
+      return;
+    } catch (error) {
+      if (attempt >= 5) throw error;
+    }
+  }
+}
+
 /** 한 쪽(asis | tobe)의 문서마다 문단 · 줄을 읽어 온다 - 문단에 그 줄(대표 줄 포함)을 붙이고, 열쇠(key)는 문단 라벨(번호 없는 문단은 "(front)")이다 */
 async function readSide(page, bundleId, side) {
   const documents = (await json(await callApi(page, "GET", `/bundles/${bundleId}/paragraphs?side=${side}`))).documents;
@@ -1482,7 +1499,7 @@ export async function run() {
       const [sent] = lines;
       // 머리 글 줄은 한 번만 - 묶음 행이 보이고 줄 목록에 다시 서지 않는다. 그 줄의 나누기는 묶음 행 메뉴로 옮겨 간다(1차 T1)
       check("the heading line is not repeated under the group row", group.head_line_id != null && (await page.locator(`[data-testid="assign-line-${group.head_line_id}"]`).count()) === 0, String(group.head_line_id));
-      await page.locator(`[data-testid="assign-para-${group.id}-menu"]`).click();
+      await clickParagraphMenu(page, group.id);
       const splitItem = page.locator(`[data-testid="assign-menu-paragraph-${group.id}-para-split_line"]`);
       check("the paragraph row menu splits the head line", (await splitItem.count()) === 1 && (await splitItem.isEnabled()));
       // 나누기 창은 열 때만 서버에 문장 경계를 묻고, 경계가 하나 이상이면 Split by sentence · n pieces를 보인다(C5)
@@ -3108,7 +3125,7 @@ export async function run() {
       const nMappings = mapped.rows.filter((row) => row.source_id === target.id).length;
       const row = page.locator(`[data-testid="assign-para-${target.id}"]`);
       const attach = async () => {
-        await page.locator(`[data-testid="assign-para-${target.id}-menu"]`).click();
+        await clickParagraphMenu(page, target.id);
         await page.locator(`[data-testid="assign-menu-paragraph-${target.id}-para-attach_up"]`).click();
         await wait(page, "assign-para-confirm");
       };
@@ -3375,7 +3392,7 @@ export async function run() {
         const row = page.locator(`[data-testid="assign-para-${targetId}"]`);
         const attach = async () => {
           await row.locator(".tree-tx").hover();
-          await page.locator(`[data-testid="assign-para-${targetId}-menu"]`).click();
+          await clickParagraphMenu(page, targetId);
           await page.locator(`[data-testid="assign-menu-paragraph-${targetId}-para-attach_up"]`).click();
           await wait(page, "assign-para-confirm");
         };
