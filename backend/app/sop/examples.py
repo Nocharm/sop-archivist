@@ -37,6 +37,7 @@ from app.sop.models import Bundle, DocLine, DocParagraph, Document, Mapping, Map
 from app.sop.paragraph_store import load_line_paragraphs
 from app.sop.paragraphs import build_paragraph_title, is_content_line, is_object_kind, pick_head_line, read_shown_lang
 from app.sop.section_rank import SectionEntry, SectionIndex, build_paragraph_score_text, build_section_index, score_sections
+from app.sop.tobe_marks import is_asis_row
 
 logger = logging.getLogger(__name__)
 
@@ -212,7 +213,7 @@ async def _plan_rows(session: AsyncSession, bundle_id: int, ids: Sequence[int]) 
         select(
             Mapping.id, Mapping.source_kind, Mapping.source_id, Mapping.target_kind, Mapping.target_paragraph_id,
             Mapping.target_line_id, Mapping.position,
-        ).where(Mapping.bundle_id == bundle_id)
+        ).where(Mapping.bundle_id == bundle_id, is_asis_row())
     )).all()
     by_source = index_rows(mapping_rows)
     line_paragraph = await load_line_paragraphs(session, (row.target_line_id for row in mapping_rows if row.target_line_id is not None))

@@ -28,7 +28,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 from app.sop.asis_lines import READ_HEADING, READ_PARAGRAPHS, READ_ROWS, find_opener
 from app.sop.asis_spans import Span, cut_spans, join_close_spans, locate_text_offset, place_tokens, to_spans
 from app.sop.constants import (
-    ASIS_SIDE, OBJECT_NAME_MAX, SOURCE_DOCUMENT, SOURCE_LINE, SOURCE_PARAGRAPH, STRUCTURE_EDIT_OPS, TOBE_SIDE,
+    ASIS_SIDE, MARK_KINDS, OBJECT_NAME_MAX, SOURCE_DOCUMENT, SOURCE_LINE, SOURCE_PARAGRAPH, STRUCTURE_EDIT_OPS, TOBE_SIDE,
 )
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
@@ -1920,7 +1920,7 @@ async def _restore_removed_mappings(state: _State, snapshots: Sequence[dict[str,
     paragraph_ids = {snapshot["target_paragraph_id"] for snapshot in snapshots if snapshot["target_paragraph_id"] is not None}
     paragraph_ids |= {snapshot["source_id"] for snapshot in snapshots if snapshot["source_kind"] == SOURCE_PARAGRAPH}
     line_ids = {snapshot["source_id"] for snapshot in snapshots if snapshot["source_kind"] == SOURCE_LINE}
-    document_ids = {snapshot["source_id"] for snapshot in snapshots if snapshot["source_kind"] not in (SOURCE_PARAGRAPH, SOURCE_LINE)}
+    document_ids = {snapshot["source_id"] for snapshot in snapshots if snapshot["source_kind"] == SOURCE_DOCUMENT}
     # 쪽까지 본다 — 대상은 To-be 문단, 원천은 As-is 문단 · 줄 · 문서여야 한다(쪽 바꾸기가 기록을 지우지만 한 번 더 막는다)
     paragraph_sides = dict((await session.execute(
         select(DocParagraph.id, Document.side).join(Document, Document.id == DocParagraph.document_id)
@@ -1936,7 +1936,8 @@ async def _restore_removed_mappings(state: _State, snapshots: Sequence[dict[str,
     alive_target_lines = set(await session.scalars(
         select(DocLine.id).join(Document, Document.id == DocLine.document_id).where(DocLine.id.in_(target_lines), Document.side == TOBE_SIDE)
     )) if target_lines else set()
-    alive = {SOURCE_PARAGRAPH: alive_paragraphs, SOURCE_LINE: alive_lines}
+    # 표시(MARK_KINDS)의 source_id는 열쇠로 쓰는 To-be 문단이라 보지 않는다 — 줄이 옮겨 간 뒤 그 문단이 없어져도 표시는 줄을 따라 산다
+    alive = {SOURCE_PARAGRAPH: alive_paragraphs, SOURCE_LINE: alive_lines, SOURCE_DOCUMENT: alive_documents}
     for snapshot in snapshots:
         target = snapshot["target_paragraph_id"]
         if target is not None and target not in alive_targets:
@@ -1944,7 +1945,7 @@ async def _restore_removed_mappings(state: _State, snapshots: Sequence[dict[str,
         target_line = snapshot.get("target_line_id")
         if target_line is not None and target_line not in alive_target_lines:
             continue
-        if snapshot["source_id"] not in alive.get(snapshot["source_kind"], alive_documents):
+        if snapshot["source_kind"] not in MARK_KINDS and snapshot["source_id"] not in alive[snapshot["source_kind"]]:
             continue
         session.add(restore_mapping(state.bundle.id, snapshot, actor=state.actor))
     await session.flush()

@@ -405,6 +405,9 @@ class Mapping(Base):
     (mappings.delete_document_mappings). To-be 대상은 문단(FK, 문단이 지워지면 함께) · 줄(FK, 0019 — 줄이 다른 문단으로 옮겨 가도 행은
     그대로라 줄을 따라간다) · Deleted. 줄이 무엇을 물려받는지는
     mapping_rules.resolve_targets가 정한다. 사람의 저장만 쓴다(G9) — 추천 · AI는 origin으로 무엇을 눌러 받았는지만 남는다.
+
+    source_kind가 added · no_row인 행은 As-is 대상이 아니라 To-be 문단(또는 그 새 줄)에 건 표시다(0023, tobe_marks) — source_id는 표시할 때의
+    To-be 문단 id이고 대상은 문단 · 줄이다.
     """
 
     __tablename__ = "mappings"
@@ -436,7 +439,7 @@ class Mapping(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     bundle_id: Mapped[int] = mapped_column(ForeignKey("bundles.id", ondelete="CASCADE"), index=True)
     source_kind: Mapped[str] = mapped_column(String(10))
-    source_id: Mapped[int] = mapped_column(Integer)  # documents.id · doc_paragraphs.id · doc_lines.id — FK 없음
+    source_id: Mapped[int] = mapped_column(Integer)  # documents.id · doc_paragraphs.id · doc_lines.id(표시면 To-be 문단) — FK 없음
     target_kind: Mapped[str] = mapped_column(String(10))
     target_paragraph_id: Mapped[int | None] = mapped_column(
         ForeignKey("doc_paragraphs.id", ondelete="CASCADE"), index=True, default=None

@@ -499,7 +499,8 @@ type MappingOp =
   | { op: "edit"; mapping_id: number; justification_extra?: string; unchanged_override?: "changed" | "unchanged" | null }
   | { op: "edit_row"; mapping_id: number; justification_extra?: string; justification_from?: "ai"; justification_base?: string; unchanged_override?: "changed" | "unchanged" | null;
       change_summary?: { source: "compare" | "ai" | "picklist" | "edited" | "manual"; text?: string; base?: string; style?: "brief" | "itemized" | "standard"; lang?: "ko" | "en" };
-      keep_change_summary?: boolean };
+      keep_change_summary?: boolean }
+  | { op: "mark"; mark: "added" | "no_row"; paragraph_ids: number[] };   // To-be 문단을 Excel에 싣기 · 빼기(새로 더함, 0023)
 ```
 
 - `set`: 그 대상의 대상 목록을 `targets`로 바꾼다. 목록에 없는 행은 지우고 새 대상은 더하며 차례(`position`)는 목록 차례다. **이미 있던 대상의 행은 남긴다**(그 행의 사유 · 요약이 그대로다 — 1:다에서 대상 하나를 뺄 때 쓴다). 남는 행의 `origin`은 이번 요청의 값으로 바뀐다(마지막으로 무엇을 눌러 골랐는지). `justification_extra`를 보내면 그 대상의 모든 행에 쓴다.
@@ -508,6 +509,8 @@ type MappingOp =
 - `remove`: 그 매핑 행들을 지운다 — 보낸 곳 카드의 ×(카드가 덮는 행 가운데 고른 As-is가 대상인 행만).
 - `edit`: 매핑 행 하나의 사유 · 뒤집은 값(Batch 사유 바꾸기가 안에서 쓴다). 화면의 카드는 `edit_row`를 쓴다. `change_summary`는 더는 받지 않는다(422).
 - `edit_row`(사용자 결정 2026-12-11): `mapping_id`가 든 **카드(= Excel 행)**를 서버가 찾아 그 행을 덮는 매핑 행 전부(문서째 매핑은 뺌)에 같은 글을 쓴다. 보낸 칸만 바뀌고, 두 칸을 함께 보내도 저장 한 번 = 되돌리기 한 번이다. 문서째 매핑뿐이면 422 `row_not_editable`. `change_summary.source`: `compare`는 글을 보내지 않는다 — 서버가 비교 글과 조각을 채운다(같은 글이면 422 `change_summary_same`). `ai`는 `text` · `style` · `lang`이 다 있어야 한다. 넣어 둔 비교 · AI 글을 `manual`로 고치면 서버가 `edited`로 적는다. 빈 글이면 지운다. `keep_change_summary`는 낡음 표시(⚠)의 **Keep as is** — 글은 두고 지금 글을 본 것으로 적는다. `justification_from: "ai"`는 AI 사유를 그대로 넣었다는 뜻(Pick list 후보로 모으지 않는다).
+- `mark`(새로 더함, 사용자 결정 2026-12-11): To-be에만 있는 문단을 Excel에 싣거나(`added`) 뺀다(`no_row`). 화면은 문단만 보내고, 문단째인지 어느 새 줄인지는 서버가 정한다 — As-is를 받지 않은 문단은 문단째, 받은 문단은 아직 표시하지 않은 새 줄 전부. 다시 보내면 그 사이 생긴 새 줄을 더하고, 다른 쪽으로 보내면 바꾼다(쓴 글은 물려받는다). 실으면 To-be 글(출력 언어)이 Change summary로 들어간다(출처 `compare`, 사람이 고치거나 고른 글이면 그대로 둔다). 되돌려 남은 것으로 보내는 것은 `remove`다. 실은 행의 글은 `edit_row`로 쓴다 — `unchanged_override`와 비교 보기는 422 `row_not_editable`.
+- `set` · `add`로 As-is가 **새로** 온 문단의 표시는 같은 저장에서 지운다(쓴 글도 함께 — Ctrl+Z 한 번에 모두 돌아온다). 응답 `marks_removed`가 지운 "실은 것"의 문단 수다.
 - op는 차례대로 적용된다 — 한 요청의 여러 op가 같은 As-is 대상을 건드려도 된다(뒤 op가 앞 op의 결과 위에서 돈다).
 - **바뀐 것이 없는 저장**(같은 대상을 또 보냄)은 `revision`을 올리지 않고 기록도 남기지 않는다 — 응답의 `changed`가 `false`이고 `revision`은 그대로다. 빈 저장이 되돌리기 한 번을 먹지 않는다.
 - 한계: `ops` 1~10개, op마다 `sources` 1~2,000개 · `targets` 1~20개, `justification_extra` 0~1,000자, `change_summary.text` 0~2,000자. 모르는 칸은 422.
@@ -528,10 +531,16 @@ interface Mappings {
   paragraphs: ParagraphState[];        // As-is 문서 · 문단 차례(숨은 문단도 싣는다)
   progress: { paragraphs: number; assigned: number; split: number; partial: number; unassigned: number };   // empty 문단 · 숨은 문단은 세지 않는다
   axis_undecided_asis: number;         // 공장을 정하지 않은 As-is 문서 수(N07) — 위쪽 알림
+  coverage: Coverage;                  // To-be 쪽 — 문서마다 받은 수와 문단 꼬리표(새로 더함)
   unnamed_icons: number;               // 이름 없는 아이콘 종류 수(N06 §3.1, 가벼운 셈) — 위쪽 알림. 판은 창을 열 때 GET /icons로
 }
 
-interface MappingRow {
+interface Coverage {                   // 판정은 backend tobe_coverage 한 곳 — 새 줄은 묶음 전체를 맺어야 해 여기서 세지 않는다
+  documents: { document_id: number; received: number; total: number }[];   // 세는 To-be 문단 가운데 As-is가 온 수
+  marks: { paragraph_id: number; mark: "added" | "no_row" }[];             // 정한 문단(줄 표시가 섞이면 added)
+}
+
+interface MappingRow {                 // As-is 행만 — 표시 행(source_kind added · no_row)은 rows · rows_changed · rows_deleted에 싣지 않는다
   id: number;
   source_kind: "document" | "paragraph" | "line";
   source_id: number;
@@ -608,6 +617,8 @@ interface MappingWrite {
   documents: { id: number; targets: Target[] }[];   // 문서째 쓴 문서만
   paragraphs: ParagraphState[];        // 그 쓰기가 닿은 문단만(문서째 쓰면 그 문서의 문단 전부, 줄에 쓰면 그 줄의 문단)
   unchanged: Record<number, Unchanged | null>;   // 그 쓰기가 닿은 문서 · 문단에 걸친 행마다 다시 계산한 바뀌지 않음(바뀌지 않은 행도 견줄 줄이 달라졌을 수 있다)
+  coverage: Coverage;                  // 저장 뒤의 To-be 쪽(늘 전부)
+  marks_removed: number;               // As-is를 받아 "새로 더함"이 지워진 To-be 문단 수(뺀 것은 세지 않는다)
 }
 
 interface Compare {
@@ -667,6 +678,8 @@ interface SummaryState {
 | 422 | `target_paragraph_not_in_bundle` | 대상 문단이 이 묶음의 읽은 To-be 문서 문단이 아님(As-is 문단 포함) — 화면은 문단을 다시 읽는다 | `paragraph_ids` |
 | 422 | `target_paragraph_required` | `paragraph` · `line`인데 `id`가 없거나 `deleted`인데 있음 | `kind` |
 | 422 | `target_line_not_in_bundle` | 대상 줄이 이 묶음의 읽은 To-be 문서 줄이 아님(As-is 줄 포함) — 화면은 문단을 다시 읽는다 | `line_ids` |
+| 422 | `mark_not_tobe` | `mark`의 문단이 이 묶음의 읽은 To-be 문단이 아니다 | `paragraph_ids` |
+| 422 | `mark_nothing` | 싣거나 뺄 것이 없는 문단 — 세지 않는 문단(WI 앞부분 · 제목만) · 새 줄이 없는 받은 문단 | `paragraph_ids` |
 | 422 | `target_line_hidden` | 대상 줄이 숨은 줄(숨기면 매핑을 지우므로 숨은 줄로는 보내지 않는다) | `line_ids` |
 | 422 | `target_line_not_pickable` | 대상 줄을 고를 수 없음 — 내용 줄도(`is_content`) 오브젝트 시작 줄도(`object.can_pick`) 아님(빈 줄 · 목차 등) | `line_ids` |
 | 422 | `source_not_in_bundle` | As-is 대상이 이 묶음의 읽힌 As-is 문서 것이 아님 | `kind`, `ids` |

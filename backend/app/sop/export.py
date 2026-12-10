@@ -47,6 +47,7 @@ from app.sop.models import Bundle, Document, Mapping
 from app.sop.paragraph_store import load_side
 from app.sop import sheet_model
 from app.sop.sheet_model import PreviewSheetOut, Sheet, WorkbookModel, build_preview_sheet
+from app.sop.tobe_marks import is_asis_row
 from app.sop.unchanged import judge_rows
 
 logger = logging.getLogger(__name__)
@@ -72,7 +73,7 @@ async def load_snapshot(session: AsyncSession, bundle: Bundle) -> BundleSnapshot
         ).where(Document.bundle_id == bundle.id).order_by(Document.id)
     ))
     axis_names = await load_axis_names(session)
-    rows = list(await session.scalars(select(Mapping).where(Mapping.bundle_id == bundle.id).order_by(Mapping.id)))
+    rows = list(await session.scalars(select(Mapping).where(Mapping.bundle_id == bundle.id, is_asis_row()).order_by(Mapping.id)))
     wanted_lines = {row.target_line_id for row in rows if row.target_kind == TARGET_LINE and row.target_line_id is not None}
     paragraphs_of: dict[int, tuple[SnapParagraph, ...]] = {}
     line_places: dict[int, SnapTargetLine] = {}

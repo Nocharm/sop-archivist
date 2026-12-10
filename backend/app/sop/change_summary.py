@@ -371,6 +371,19 @@ def build_change_segments(
     return join_change_paragraphs(build_change_paragraphs(asis_lines, tobe, output_lang=output_lang))
 
 
+def build_added_segments(lines: Sequence[CompareLine], *, output_lang: str) -> list[ChangeSegment]:
+    """To-be에만 있는 글(실은 문단 · 새 줄)의 조각 — 모두 더함이고 줄 사이는 줄바꿈. 출력 언어와 neutral 줄만 싣고, 출력 언어 줄이 하나도 없으면 있는
+    줄을 모두 싣는다. 글은 MAX_SUMMARY_UNITS에서 자른다."""
+    if any(line.lang == output_lang for line in lines):
+        lines = [line for line in lines if line.lang in (output_lang, NEUTRAL)]
+    pieces: list[ChangeSegment] = []
+    for text in filter(None, map(get_display_text, lines)):
+        if pieces:
+            pieces.append(_make(KIND_SAME, PARAGRAPH_BREAK))
+        pieces.append(_make(KIND_ADD, text))
+    return _cap(_merge(pieces))
+
+
 def hash_compare_lines(asis_lines: Sequence[CompareLine], tobe_lines: Sequence[CompareLine]) -> str:
     """두 쪽 글의 해시 — 넣은 글이 그 뒤 원문이 바뀐 것인지(⚠) 견준다. 번호와 아이콘 이름은 빼고 글만 본다 — 앞 문단이 늘어 번호만 밀리거나
     아이콘에 이름을 붙였다고 ⚠가 뜨지 않게. 줄 경계와 빈칸도 보지 않는다 — 줄을 나누거나 붙인 것은 글이 바뀐 것이 아니다."""
