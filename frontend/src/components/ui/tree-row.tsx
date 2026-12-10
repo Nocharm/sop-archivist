@@ -19,19 +19,23 @@ interface TreeRowProps extends Omit<HTMLAttributes<HTMLDivElement>, "children">,
   toggle: ReactNode;
   number: ReactNode;
   text: ReactNode;
+  /** 글 전체 - 2L · 1L로 잘렸을 때만 호버 · 포커스 툴팁으로 보인다(감싼 Tree의 useDelegatedTip, data-tip-clip) */
+  fullText?: string;
   /** 오른쪽 - As-is는 상태 칩, To-be는 받은 수 */
   right?: ReactNode;
   /** ⋯ 칸 - 줄에 올리거나 포커스일 때만 보이는 단추(.tree-menu) */
   more?: ReactNode;
 }
 
-export function TreeRow({ depth, toggle, number, text, right, more, className, style, ...rest }: TreeRowProps) {
+export function TreeRow({ depth, toggle, number, text, fullText, right, more, className, style, ...rest }: TreeRowProps) {
   return (
     <div {...rest} className={className ? `tree-row ${className}` : "tree-row"} style={{ ...style, "--d": depth } as CSSProperties}>
       <span aria-hidden />
       <span className="tree-tog">{toggle}</span>
       <span className="tree-no">{number}</span>
-      <span className="tree-tx">{text}</span>
+      <span className="tree-tx" data-tip={fullText || undefined} data-tip-clip={fullText ? "" : undefined}>
+        {text}
+      </span>
       <span className="tree-rt">{right}</span>
       <span className="tree-more">{more}</span>
     </div>

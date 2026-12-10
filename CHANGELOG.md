@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.3.37 — 2026-12-10: Assign: a paragraph title cut off by 2L · 1L shows its whole text in a tooltip on hover or focus, in both Trees — titles that fit show none — 잘린 문단 제목 툴팁
 - v2.3.36 — 2026-12-10: Assign: the title take-over shows what happened — the new title slides up into the paragraph row and the row flashes; its undo slides the old title down and the pushed-out line opens as a new paragraph with a flash. Also fixes the take-over not firing when a hidden line (an other-language twin title) sat above the visible title — 제목 대체 전환 효과 · 숨은 짝 제목 위에서도 대체
 - v2.3.35 — 2026-12-10: Paragraph edits: **New paragraph here** on the line right under a numbered paragraph's title takes over the title instead of splitting — the paragraph and its number stay, the title line is hidden and the picked line becomes the title (an English title over its Korean translation). It is kept as two records, so one `Ctrl+Z` leaves the plain split and another goes back to the start. The edit response carries `edits` — 제목 바로 아래 새 문단은 제목 대체
 - v2.3.34 — 2026-12-10: Assign: lines that go to **Deleted** — their own or inherited from the paragraph — are struck through like the paragraph row; before, only the row was — Deleted 줄 취소선

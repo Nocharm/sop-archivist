@@ -606,6 +606,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
           )
         }
         number={marks === null ? label : <TreeMarks pieces={marks[0]} />}
+        fullText={paragraph.title}
         text={
           marks === null ? (
             paragraph.title
