@@ -703,6 +703,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     if (rawPickedTargetId !== paragraphId) handlePickTarget(paragraphId, true);
     if (how?.isDirect === true || readLineClick(tobeArmed?.lineId ?? null, lineId, isPicked, mods, inLineMode) === "pick") {
       setTobeArmed(null);
+      // 줄을 고르면 보낼 곳은 그 줄들 - 여럿 고른 문단을 남겨 두면 칠은 그대로인데 보내기에서 빠진다(검토 지적)
+      setTobeMulti(EMPTY_PICK);
       setTobeLinePick((prev) => clickLine(prev, paragraphId, info === undefined ? [] : listPickableLines(info), lineId, mods));
       setTobeLineKeysPick(rawPick);
       return;
@@ -992,6 +994,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const handleShowTarget = useLatestCallback((paragraphId: number) => {
     setTobeFolds((prev) => revealInFolds(prev, tobeIndex, paragraphId));
     handlePickTarget(paragraphId);
+    // 다른 곳을 보낼 곳으로 골랐다 - 앞서 고른 To-be 줄이 보낼 곳으로 남지 않게(나무에서 문단을 누를 때와 같다)
+    setTobeLinePick(EMPTY_PICK);
+    setTobeArmed(null);
     setScrollTo({ selector: `[data-testid="assign-para-${paragraphId}"]`, block: "start" });
   });
 

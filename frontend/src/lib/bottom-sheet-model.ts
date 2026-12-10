@@ -215,7 +215,9 @@ function listBodyTexts(info: ParagraphInfo): string[] {
 
 function describeTarget(target: ResolvedTarget, index: ParagraphIndex): MatchTarget {
   const info = target.paragraph_id === null ? undefined : index.get(target.paragraph_id);
-  if (target.kind === "deleted" || info === undefined) return { kind: "deleted", targetId: target.paragraph_id, path: "", title: "", text: "" };
+  if (target.kind === "deleted") return { kind: "deleted", targetId: target.paragraph_id, path: "", title: "", text: "" };
+  // 문단 표를 다시 읽는 사이 아직 없는 대상 - 빈 경로(Deleted로 읽히지 않게)
+  if (info === undefined) return { kind: "paragraph", targetId: target.paragraph_id, path: "", title: "", text: "" };
   const id = info.paragraph.id;
   const line = target.kind === "line" && target.line_id != null ? info.lines.find((item) => item.id === target.line_id) : undefined;
   // 줄 대상 - 경로 끝에 그 줄 표지(`… › 2.1 · 1)`), 글은 그 줄(줄 단위 매핑 설계 §5.7)
