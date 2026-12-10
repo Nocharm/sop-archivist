@@ -98,7 +98,10 @@ export function useAssignQueue(bundleId: number, handlers: AssignQueueHandlers):
       return;
     }
     if (payload.type === "paragraph_edit" && outcome.result.applied) {
-      undoStack.current = pushUndo(undoStack.current, { kind: "paragraph", documentId: payload.input.document_id, side: payload.side });
+      // 기록마다 한 칸 - 제목 대체는 둘이라 Ctrl+Z 한 번이 나누기만 남긴다
+      for (let n = 0; n < Math.max(1, outcome.result.edits); n += 1) {
+        undoStack.current = pushUndo(undoStack.current, { kind: "paragraph", documentId: payload.input.document_id, side: payload.side });
+      }
     }
   }
 

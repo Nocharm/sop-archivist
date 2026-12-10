@@ -167,10 +167,11 @@ SHOWCASE_EDITS: tuple[tuple[str, str, str, str], ...] = (
 
 async def seed_showcase_edits(session: AsyncSession, bundle_id: int) -> int:
     """문단 조작 기록이 하나도 없을 때만 SHOWCASE_EDITS를 앱의 조작 함수(`paragraph_edit.apply_edit`)로 하나씩 적용한다(조작마다 revision이
-    하나 오른다). 적용한 조작 수. 매핑이 지워지는 조작은 쓰지 않는다 — 시연 매핑이 그대로여야 한다."""
+    하나 오른다). 남은 기록 수(제목 바로 아래의 새 문단은 나누기 · 제목 대체 둘). 매핑이 지워지는 조작은 쓰지 않는다 — 시연 매핑이 그대로여야 한다."""
     exists = select(StructureEdit.id).join(Document, Document.id == StructureEdit.document_id).where(Document.bundle_id == bundle_id)
     if await session.scalar(exists.limit(1)) is not None:
         return 0
+    count = 0
     for op, doc_no, label, text_head in SHOWCASE_EDITS:
         bundle = await session.get(Bundle, bundle_id, populate_existing=True)
         if bundle is None:
@@ -181,7 +182,8 @@ async def seed_showcase_edits(session: AsyncSession, bundle_id: int) -> int:
         if not result.applied:
             raise RuntimeError(f"showcase edit {op} {doc_no} {label!r} would remove {result.mappings_removed} mappings")
         await session.commit()
-    return len(SHOWCASE_EDITS)
+        count += result.edits
+    return count
 
 
 @dataclass(frozen=True)

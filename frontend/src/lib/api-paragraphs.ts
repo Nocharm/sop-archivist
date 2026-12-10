@@ -134,6 +134,8 @@ export interface ParagraphEditResult {
   edit_id: number | null;
   /** 지운(applied: false면 지울) 매핑 수 */
   mappings_removed: number;
+  /** 남긴 기록 수(되돌리기 횟수) - 제목 바로 아래의 새 문단은 2(나누기 → 제목 대체, 사용자 결정 2026-12-10) */
+  edits: number;
 }
 
 export function postParagraphEdit(bundleId: number, body: ParagraphEditInput & { base_revision: number }): Promise<ParagraphEditResult> {

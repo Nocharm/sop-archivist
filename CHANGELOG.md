@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.3.35 — 2026-12-10: Paragraph edits: **New paragraph here** on the line right under a numbered paragraph's title takes over the title instead of splitting — the paragraph and its number stay, the title line is hidden and the picked line becomes the title (an English title over its Korean translation). It is kept as two records, so one `Ctrl+Z` leaves the plain split and another goes back to the start. The edit response carries `edits` — 제목 바로 아래 새 문단은 제목 대체
 - v2.3.34 — 2026-12-10: Assign: lines that go to **Deleted** — their own or inherited from the paragraph — are struck through like the paragraph row; before, only the row was — Deleted 줄 취소선
 - v2.3.33 — 2026-12-10: Assign: paragraph edits move the eye — hidden lines and paragraphs fold away before the reload (a picked paragraph stays dimmed and fades instead), and paragraphs the edit creates (new paragraph, undo) open with one flash. Off with reduced motion — 숨기기 접힘 · 새 문단 반짝임
 - v2.3.32 — 2026-12-10: Reading: the unnumbered-translation pairing of v2.3.30 also covers numbered body sentences (`6.2 In case that …` with its Korean translation on the next line) and paragraphs that are bilingual throughout — before, only a short title was paired, so sub-paragraphs kept the English sentence as the title. A short other-language title followed only by bundle-language body text still shows. New uploads and **Re-read** — 번호 붙은 문장의 번역 짝도

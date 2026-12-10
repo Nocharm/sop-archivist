@@ -121,6 +121,7 @@ class EditResult(BaseModel):
     revision: int
     edit_id: int | None  # 쓴 기록의 id — 바뀐 것이 없거나 쓰지 않았으면 null
     mappings_removed: int  # 함께 지워지는(지워진) 매핑 행 수 — 지워지는 문단이 As-is 대상인 행 + To-be 대상인 행 + 사라지는 줄의 행
+    edits: int = 1  # 이 요청이 남긴 기록 수(되돌리기 횟수) — 제목 바로 아래의 새 문단은 2(나누기 → 제목 대체, _is_below_title)
 
 
 # --- 판정 (메뉴 켜짐과 쓰기 거절이 같은 함수) ---
@@ -465,6 +466,37 @@ async def _apply_new_paragraph(state: _State, request: EditRequest) -> None:
     state.reread.add(made.id)
     for line in members[start:]:
         state.move_line(line, made.id)
+
+
+def _is_below_title(state: _State, line_ids: Sequence[int]) -> bool:
+    """새 문단을 여는 줄이 번호 붙은 문단의 제목(보이는 여는 줄) 바로 아래 보이는 줄인가 — 그러면 나눈 뒤 그 줄이 제목을 대체한다
+    (사용자 결정 2026-12-10: 두 언어를 번갈아 쓴 문서에서 "6.2 <영어>" 아래 한글 번역 줄로 새 문단을 열면 번역이 6.2의 제목이 된다.
+    Ctrl+Z 한 번이면 나누기만 남는다). 사이에 숨은 줄은 건너뛴다."""
+    wanted = set(line_ids)
+    first = next((line for line in state.lines if line.id in wanted), None)
+    if first is None or not state.find_paragraph(first.paragraph_id).label:
+        return False
+    own = state.members(first.paragraph_id)
+    head = pick_head_line(own)
+    if head is None or head.hidden or head is not _read_opening(own):
+        return False
+    at, head_at = own.index(first), own.index(head)
+    return at > head_at and all(line.hidden for line in own[head_at + 1:at])
+
+
+async def _apply_take_title(state: _State, request: EditRequest) -> None:
+    """제목 대체(둘째 기록) — 방금 나눈 새 문단의 줄을 앞 문단으로 되돌리고 새 문단을 지운 뒤, 앞 문단에 남은 보이는 줄(제목)을 숨긴다.
+    여는 줄은 그대로라 label은 그대로이고, 대표 줄(보이는 첫 줄)이 고른 줄이 된다."""
+    first = pick_lines(state, request.line_ids)[0]
+    made = state.find_paragraph(first.paragraph_id)
+    above = state.paragraphs[state.paragraphs.index(made) - 1]
+    for line in state.members(above.id):
+        if not line.hidden:
+            state.touch_line(line)
+            line.hidden = True
+    for line in state.members(made.id):
+        state.move_line(line, above.id)
+    await _drop_paragraph(state, made)
 
 
 async def _apply_attach_up(state: _State, request: EditRequest) -> None:
@@ -1008,8 +1040,16 @@ async def apply_edit(session: AsyncSession, bundle_id: int, actor: str, request:
     document = await load_edit_document(session, bundle, request.document_id)
     check_revision("bundle", bundle.id, request.base_revision, bundle.revision)
     state = await load_state(session, bundle, document, actor)
+    takes_title = request.op == OP_NEW and _is_below_title(state, request.line_ids)
     await _APPLY[request.op](state, request)
-    return await _finish(state, request.op, confirm=request.confirm)
+    result = await _finish(state, request.op, confirm=request.confirm)
+    if not takes_title or result.edit_id is None:
+        return result
+    # 둘째 기록 — 나누기는 그대로 남아 되돌리기 한 번이 이것만 푼다. 지울 매핑은 방금 만든 빈 새 문단뿐이라 없다
+    state = await load_state(session, bundle, document, actor)
+    await _apply_take_title(state, request)
+    second = await _finish(state, OP_HIDE, confirm=True)
+    return second.model_copy(update={"edits": 2})
 
 
 # --- 되돌리기 (§6.3) ---

@@ -308,12 +308,13 @@ interface EditResult {
   revision: number;
   edit_id: number | null;    // 바뀐 것이 없으면 null(revision 그대로, 기록 없음)
   mappings_removed: number;
+  edits: number;             // 남긴 기록 수(되돌리기 횟수) — 제목 대체는 2, 그 밖은 1
 }
 // POST /paragraph-edits/undo
 interface UndoRequest { document_id: number; base_revision: number }   // 응답 EditResult(applied true)
 ```
 
-- **문단 조작 넷**: `new_paragraph`(고른 첫 줄부터 문단 끝을 바로 뒤 새 문단으로 — 새 문단은 매핑 없음) · `attach_up`(문단 첫 줄부터 고른 끝 줄까지를 앞 문단 끝으로 — 전부면 문단이 사라진다 = 위로 합침) · `send_down`(고른 첫 줄부터 문단 끝을 다음 문단 머리로 — 첫 줄부터면 문단이 사라진다 = 아래로 합침) · `hide` / `show`(고른 줄만, 여러 문단에 걸쳐도 된다 — 다 숨으면 문단이 숨고 매핑은 그대로). 앞 셋은 한 문단 안의 줄만(422 `paragraph_edit_span`), 첫 문단의 `attach_up`은 422 `paragraph_edit_first`, 끝 문단의 `send_down`은 422 `paragraph_edit_last`, 대표 줄(보이는 첫 줄)과 그 앞 줄의 `new_paragraph`는 422 `paragraph_edit_head`(앞 문단에 숨은 줄만 남지 않게) — 메뉴의 `can_*`와 같은 판정이다.
+- **문단 조작 넷**: `new_paragraph`(고른 첫 줄부터 문단 끝을 바로 뒤 새 문단으로 — 새 문단은 매핑 없음) · `attach_up`(문단 첫 줄부터 고른 끝 줄까지를 앞 문단 끝으로 — 전부면 문단이 사라진다 = 위로 합침) · `send_down`(고른 첫 줄부터 문단 끝을 다음 문단 머리로 — 첫 줄부터면 문단이 사라진다 = 아래로 합침) · `hide` / `show`(고른 줄만, 여러 문단에 걸쳐도 된다 — 다 숨으면 문단이 숨고 매핑은 그대로). 앞 셋은 한 문단 안의 줄만(422 `paragraph_edit_span`), 첫 문단의 `attach_up`은 422 `paragraph_edit_first`, 끝 문단의 `send_down`은 422 `paragraph_edit_last`, 대표 줄(보이는 첫 줄)과 그 앞 줄의 `new_paragraph`는 422 `paragraph_edit_head`(앞 문단에 숨은 줄만 남지 않게) — 메뉴의 `can_*`와 같은 판정이다. **제목 대체**(사용자 결정 2026-12-10): 번호 붙은 문단의 제목(보이는 여는 줄) 바로 아래 보이는 줄의 `new_paragraph`는 나누기(기록 1, op `new_paragraph`)에 이어 그 새 문단을 앞 문단으로 되돌리고 제목 줄을 숨긴다(기록 2, op `hide`) — 문단 · label은 그대로, 대표 줄이 고른 줄이 된다. revision이 둘 오르고 응답 `edits: 2`, 되돌리기 한 번이면 나누기만 남는다(판정 `paragraph_edit._is_below_title`).
 - **label**: 문단을 여는 줄(첫 줄, 표 자리 줄은 건너뜀)이 바뀐 문단만 파싱과 같은 판정으로 `label` · `label_kind` · `level`을 다시 읽는다(번호가 없으면 `""` · `none`). 숨기기 · 보이기는 label을 바꾸지 않는다.
 - **줄 손질**: `split_line`(한 줄 · 조각은 같은 문단, 번호는 첫 조각, 뒤 조각은 원래 줄의 줄 매핑을 물려받는다 — 글 끝 · 빈 조각 자리는 422 `split_at_edge`) · `join_next`(다음 같은 언어 글 줄과, 같은 문단 안에서만 — 422 `join_not_adjacent`(reason `paragraph`) · `join_language_differs`, 뒤 줄의 줄 매핑은 지워진다) · `read_table`(표 하나의 읽는 방식 — 띠 표는 heading ↔ paragraphs, 그 밖은 paragraphs ↔ rows, WI 틀 표는 없다: 422 `table_read_not_allowed`(reason `frame`), 없는 표 404 `line_not_found`). 행 줄 · 목차 · 그림 줄은 나누거나 붙일 수 없다(422 `line_not_editable`).
 - **매핑**: 사라지는 문단이 As-is 대상인 행과 To-be 대상인 행, 사라지는 줄의 줄 매핑이 지워진다. 그런 조작은 `confirm: true` 없이는 쓰지 않는다(`applied: false`, 수만). 매핑을 다른 문단으로 옮겨 주지 않는다.

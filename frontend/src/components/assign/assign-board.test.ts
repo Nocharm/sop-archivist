@@ -1895,8 +1895,8 @@ describe("assign board - paragraph edits (one menu on both Trees)", () => {
   /** 이 문단들에서 "위 문단에 붙이기"가 켜진 문서(켜짐은 서버 can_* 값이다 - 화면이 줄을 세어 정하지 않는다) */
   const withAttach = (documents: SideDocument[], ids: readonly number[]): SideDocument[] =>
     documents.map((document) => ({ ...document, paragraphs: document.paragraphs.map((paragraph) => (ids.includes(paragraph.id) ? { ...paragraph, can_attach_up: true } : paragraph)) }));
-  const wouldRemove = (count: number): ParagraphEditResult => ({ applied: false, revision: 5, edit_id: null, mappings_removed: count });
-  const applied = (revision: number): ParagraphEditResult => ({ applied: true, revision, edit_id: 11, mappings_removed: 0 });
+  const wouldRemove = (count: number): ParagraphEditResult => ({ applied: false, revision: 5, edit_id: null, mappings_removed: count, edits: 1 });
+  const applied = (revision: number): ParagraphEditResult => ({ applied: true, revision, edit_id: 11, mappings_removed: 0, edits: 1 });
   /** 문단 행 메뉴에서 항목 하나를 누른다 - 메뉴는 판 밖(포털)에 선다 */
   async function pickMenuItem(paragraphId: number, op: string) {
     await click(`assign-para-${paragraphId}-menu`);
@@ -1986,6 +1986,30 @@ describe("assign board - paragraph edits (one menu on both Trees)", () => {
     await press("KeyZ", "z", { ctrlKey: true });
     await flush();
     expect(api.undoMappings).toHaveBeenCalledWith(BUNDLE_ID, 7);
+  });
+
+  it("an edit the server kept as two records (title take-over) is undone by two Ctrl+Z before a mapping undo", async () => {
+    serveSides(withAttach(ASIS, [102]));
+    paraApi.postParagraphEdit.mockResolvedValue({ ...applied(7), edits: 2 });
+    paraApi.undoParagraphEdit.mockResolvedValueOnce(applied(8)).mockResolvedValueOnce(applied(9));
+    api.getBundleMappings.mockResolvedValueOnce(mappings(5)).mockResolvedValueOnce(mappings(7)).mockResolvedValueOnce(mappings(8)).mockResolvedValue(mappings(9));
+    await mount();
+    await pickMenuItem(102, "attach_up");
+    await flush();
+
+    await press("KeyZ", "z", { ctrlKey: true });
+    await flush();
+    await flush();
+    await press("KeyZ", "z", { ctrlKey: true });
+    await flush();
+    await flush();
+
+    expect(paraApi.undoParagraphEdit).toHaveBeenCalledTimes(2);
+    expect(api.undoMappings).not.toHaveBeenCalled();
+    api.undoMappings.mockResolvedValue({ revision: 10, changed: false, rows_changed: [], rows_deleted: [], documents: [], paragraphs: [], unchanged: {} });
+    await press("KeyZ", "z", { ctrlKey: true });
+    await flush();
+    expect(api.undoMappings).toHaveBeenCalledWith(BUNDLE_ID, 9);
   });
 
   it("a refused menu edit (409) is not sent again with a newer revision: it is dropped, told, and the three reads are taken again", async () => {

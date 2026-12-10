@@ -320,3 +320,32 @@ def test_moving_a_document_to_as_is_clears_its_edits(client: TestClient) -> None
     desk.sides[desk.docs[0]] = "asis"
     assert _code(desk.undo()) == (409, "nothing_to_undo", None)  # To-be 때의 조작이 As-is 문단을 가리키는 매핑을 되살리지 않는다
     assert desk.mappings() == []
+
+
+def test_a_new_paragraph_right_under_the_title_takes_the_title_and_undoes_in_two_steps(client: TestClient) -> None:
+    # 사용자 결정 2026-12-10 — 제목 바로 아래 줄로 새 문단을 열면 그 줄이 제목을 대체하고(같은 문단 · 같은 label, 제목 줄은 숨음),
+    # Ctrl+Z 한 번은 나누기만 남기고, 한 번 더면 처음으로
+    desk = _procedure(client)
+    start = _read_state(desk)
+    title, alpha = desk.line("2. Procedure"), desk.line("Alpha")
+
+    result = desk.edit("new_paragraph", [alpha])
+
+    assert result["edits"] == 2 and _count_edits(desk.docs[0]) == 2
+    assert desk.outline()[1] == ("2", ["2. Procedure", "Alpha step text.", "Beta step text.", "Gamma step text."])
+    lines = {line["id"]: line for line in desk.read()["lines"]}
+    assert lines[title]["hidden"] and not lines[alpha]["hidden"]
+    _undo_ok(desk)
+    assert desk.outline()[1:3] == [("2", ["2. Procedure"]), ("", ["Alpha step text.", "Beta step text.", "Gamma step text."])]
+    assert not {line["id"]: line for line in desk.read()["lines"]}[title]["hidden"]
+    _undo_ok(desk)
+    assert _read_state(desk) == start
+
+
+def test_a_new_paragraph_further_down_only_splits(client: TestClient) -> None:
+    desk = _procedure(client)
+
+    result = desk.edit("new_paragraph", [desk.line("Beta")])
+
+    assert result["edits"] == 1 and _count_edits(desk.docs[0]) == 1
+    assert desk.outline()[1:3] == [("2", ["2. Procedure", "Alpha step text."]), ("", ["Beta step text.", "Gamma step text."])]
