@@ -282,3 +282,77 @@ def test_justification_lists_include_marks(client: TestClient) -> None:
     response = client.post(f"/api/bundles/{desk.bundle_id}/justifications/replace", json=body, headers=OWNER)
     assert response.status_code == 200, response.text
     assert desk.mark_rows()[0]["justification_extra"] == "Better reason."
+
+
+# --- 문단 조작과 되돌리기 (Task 1.5, Review Focus 3) ---
+
+
+def _undo_edit(desk: MarkDesk) -> None:
+    response = desk.desk.undo(doc=desk.tobe)
+    assert response.status_code == 200, response.text
+
+
+def test_attaching_a_marked_paragraph_removes_the_mark_and_undo_returns_it(client: TestClient) -> None:
+    desk = MarkDesk(client)
+    desk.mark("added", "2")
+    desk.edit_mark(desk.mark_rows()[0]["id"], justification_extra="New step.")
+    before = desk.mark_rows()
+    lines = desk.desk.lines_of(desk.paragraph("2"), desk.tobe)
+
+    asked = desk.desk.edit("attach_up", lines, doc=desk.tobe)
+    assert (asked["applied"], asked["mappings_removed"]) == (False, 1)  # 쓴 글이 지워지니 묻는다
+    desk.desk.edit("attach_up", lines, doc=desk.tobe, confirm=True)
+    assert desk.marks() == []
+
+    _undo_edit(desk)
+    assert desk.mark_rows() == before
+
+
+def test_line_marks_follow_the_line_to_its_new_paragraph(client: TestClient) -> None:
+    desk = MarkDesk(client)
+    desk.send_line("1", "Alpha")
+    desk.mark("added", "2")
+    first, beta = desk.paragraph("2"), desk.line("Beta")
+    before = desk.mark_rows()
+
+    desk.desk.edit("new_paragraph", [beta], doc=desk.tobe)
+    assert desk.mark_rows() == before
+    # 처음 문단을 위에 붙여 없애도 옮겨 간 줄의 표시는 산다 — 확인을 물을 것도 없다
+    gone = desk.desk.edit("attach_up", desk.desk.lines_of(first, desk.tobe), doc=desk.tobe)
+    assert gone["applied"] and first not in {item["id"] for item in desk.desk.read(desk.tobe)["paragraphs"]}
+    assert desk.mark_rows() == before
+    desk.get("/mappings")  # 열쇠의 문단이 없어도 읽는다
+
+    _undo_edit(desk)
+    _undo_edit(desk)
+    assert desk.mark_rows() == before
+
+
+def test_hiding_a_marked_line_removes_its_mark_and_undo_returns_it(client: TestClient) -> None:
+    desk = MarkDesk(client)
+    desk.send_line("1", "Alpha")
+    desk.mark("added", "2")
+    before = desk.mark_rows()
+
+    desk.desk.edit("hide", [desk.line("Beta")], doc=desk.tobe, confirm=True)
+    assert desk.marks() == [("added", None, desk.line("Gamma"))]
+
+    _undo_edit(desk)
+    assert desk.mark_rows() == before
+
+
+def test_undo_returns_a_line_mark_whose_source_paragraph_went_earlier(client: TestClient) -> None:
+    """표시의 source_id는 열쇠일 뿐이다 — 그 문단이 이미 없어도 지운 표시는 되돌아온다."""
+    desk = MarkDesk(client)
+    desk.send_line("1", "Alpha")
+    desk.mark("added", "2")
+    first, beta = desk.paragraph("2"), desk.line("Beta")
+    desk.desk.edit("new_paragraph", [beta], doc=desk.tobe)
+    desk.desk.edit("attach_up", desk.desk.lines_of(first, desk.tobe), doc=desk.tobe, confirm=True)
+    before = desk.mark_rows()
+
+    desk.desk.edit("hide", [beta], doc=desk.tobe, confirm=True)
+    assert len(desk.marks()) == len(before) - 1
+
+    _undo_edit(desk)
+    assert desk.mark_rows() == before
