@@ -232,17 +232,32 @@ export interface TextDraft {
   picked: PickItem | null;
 }
 
+/** 이 묶음에서 쓴 글을 골라 고쳤으면 고르기 전의 글 - 그 글이 AI · 비교에서 왔으면 서버가 Pick list 후보로 모으지 않는다 */
+export function readPickedBase({ text, picked }: TextDraft): string | null {
+  return picked !== null && picked.section === "bundle" && picked.text !== text.trim() ? picked.text : null;
+}
+
+function buildTypedSummary(draft: TextDraft): SummaryInput {
+  const { picked } = draft;
+  const text = draft.text.trim();
+  if (text !== "" && picked?.section === "ai" && picked.style !== null && picked.lang !== null) return { source: "edited", text, style: picked.style, lang: picked.lang };
+  const base = readPickedBase(draft);
+  return { source: "manual", text, ...(text === "" || base === null ? {} : { base }) };
+}
+
 /** 창의 Save - 바뀐 칸만 싣는다. 둘 다 그대로면 null */
 export function buildDialogChange(card: RowCard, drafts: { summary: TextDraft | null; justification: TextDraft }): Omit<RowEditOp, "op" | "mapping_id"> | null {
   const change: Omit<RowEditOp, "op" | "mapping_id"> = {};
   if (drafts.summary !== null) {
     const { text, picked } = drafts.summary;
-    if (text.trim() !== (card.change_summary?.text ?? "")) change.change_summary = picked !== null && picked.text === text ? buildSummaryInput(picked) : { source: "manual", text: text.trim() };
+    if (text.trim() !== (card.change_summary?.text ?? "")) change.change_summary = picked !== null && picked.text === text ? buildSummaryInput(picked) : buildTypedSummary(drafts.summary);
   }
   const { text, picked } = drafts.justification;
   if (text.trim() !== card.justification) {
     change.justification_extra = text.trim();
     if (picked !== null && picked.section === "ai") change.justification_from = "ai"; // 고쳤어도 - 원문이 남아 있을 수 있어 Pick list 후보로 모으지 않는다
+    const base = readPickedBase(drafts.justification);
+    if (base !== null) change.justification_base = base;
   }
   return Object.keys(change).length === 0 ? null : change;
 }

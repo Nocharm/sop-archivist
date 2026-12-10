@@ -319,6 +319,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   // Get suggestions를 누른 문단(보낸 문단은 눌러야 추천을 받는다 - suggest-model.readSuggestAsked)
   const [suggestAsked, setSuggestAsked] = useState<number | null>(null);
   const [extraDraft, setExtraDraft] = useState("");
+  // 다음 사유 글 → 그 글이 나온 이 묶음의 글. 게이트가 칸을 비웠다 되돌려도 글로 다시 찾는다
+  const extraBases = useRef(new Map<string, string>());
   // 이 묶음의 사유 고유값(다시 쓰기 제안 · Batch 사유 갈래)을 다시 받는 차례 - revision이 그대로인 거절된 바꾸기(404) 뒤에 올린다. 쓰기 · 되돌리기 · 충돌 재읽기는 revision이 열쇠에 든다
   const [justVersion, setJustVersion] = useState(0);
   const justKey = `${view.revision}:${justVersion}`;
@@ -807,7 +809,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       asis: fromPick ? [...pick.lines] : to.flatMap((source) => (source.kind === "line" ? [source.id] : [])),
       tobe: targets.flatMap((target) => (target.kind === "line" && target.id !== undefined ? [target.id] : [])),
     };
-    const draft = { targets, mode, justificationExtra: extraDraft, origin };
+    const draft = { targets, mode, justificationExtra: extraDraft, justificationBase: extraBases.current.get(extraDraft), origin };
     if (shouldAskObjectGate([...listLinesById(asisIndex, picked.asis), ...listLinesById(tobeIndex, picked.tobe)])) {
       // 사유는 이 보내기에 실렸다 - 묻는 동안 칸을 비워 다른 보내기에 같은 사유가 실리지 않게
       if (extraDraft !== "") setExtraDraft("");
@@ -852,6 +854,13 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     queue.enqueue(command);
     if (plan.kind === "refused") showRefusedGate(plan.refusals);
     onSent?.();
+  }
+
+  /** 다음 사유를 쓴다 - 이 묶음의 글을 골라 고친 것이면(앞서 고른 글을 다시 고친 것도) 고른 글을 함께 기억한다 */
+  function writeNextText(text: string, picked: string | null) {
+    const base = picked ?? extraBases.current.get(extraDraft);
+    if (text !== "" && base !== undefined) extraBases.current.set(text, base);
+    setExtraDraft(text);
   }
 
   /** 보내지 않은 보내기의 사유를 칸에 되돌린다 - 그새 새로 쓴 글이 있으면 그것을 둔다 */
@@ -1243,7 +1252,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     justifications: ownJustifications.data?.items ?? [],
     canWrite,
     nextText: extraDraft,
-    onNextText: setExtraDraft,
+    onNextText: writeNextText,
     describePath: describeCardPath,
     onCommand: enqueue,
     onOpen: () => advanceMotion.cancel(),

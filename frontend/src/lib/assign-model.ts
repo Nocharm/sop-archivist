@@ -732,13 +732,15 @@ export interface SendInput {
   /** set = 바꾸기, add = 또 보내기(1:다) */
   mode: "set" | "add";
   justificationExtra: string;
+  /** 그 사유가 이 묶음에서 쓴 글을 골라 고친 것이면 고르기 전의 글 */
+  justificationBase?: string;
   origin: MappingOrigin;
 }
 
 /** 보내기 한 번 → 저장 명령 하나(여럿을 골랐어도 요청 하나, 되돌리기 한 번) */
-export function buildSendCommand({ sources, targets, mode, justificationExtra, origin }: SendInput): AssignCommand {
+export function buildSendCommand({ sources, targets, mode, justificationExtra, justificationBase, origin }: SendInput): AssignCommand {
   const extra = justificationExtra.trim();
-  const op: MappingOp = { op: mode, sources: [...sources], targets: [...targets], origin, ...(extra === "" ? {} : { justification_extra: extra }) };
+  const op: MappingOp = { op: mode, sources: [...sources], targets: [...targets], origin, ...(extra === "" ? {} : { justification_extra: extra, ...(justificationBase === undefined ? {} : { justification_base: justificationBase }) }) };
   return { type: "save", ops: [op], sources, pick: { mode, targets } };
 }
 

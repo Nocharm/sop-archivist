@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-11 — AI · 비교 글의 출처를 행에 남김(v2.3.63, `fix/pick-provenance`)
+
+- 푸시 뒤 자동 보안 검토가 찾았다: AI · 비교 글을 고치면 "사람이 쓴 글"이 되어 다른 묶음에도 보이는 Pick list 후보로 모였다. 사유의 출처가 저장 요청에만 있던 것이 뿌리라 `mappings.justification_derived`(0021)로 행에 남기고, 요약은 카드가 덮는 행 전부의 출처를 본다.
+- 이 묶음에서 다시 골라 고친 글은 화면이 고르기 전의 글(`base`)만 보내고 판정은 서버가 한다.
+
 ## 2026-12-11 — Change summary · 사유 두 칸(v2.3.62, `feat/ai-two-columns`)
 
 - 목적: 결과 Excel의 두 칸을 사람이 정한 글로(2차, 사용자 결정판 네 번 — 설계 `docs/superpowers/specs/2026-12-10-ai-two-columns-design.md`). Excel 행 = 보낸 곳 카드 하나(서버 `row_groups` 한 곳)이고 op `edit_row`가 카드째 쓴다. 기계 비교와 AI 글은 누를 때만 들어가는 제안 — 저절로 채우던 길과 `Revised`는 걷었다.

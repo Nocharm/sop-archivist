@@ -105,9 +105,17 @@ describe("what Save in the window sends", () => {
     expect(buildDialogChange(card, { summary: null, justification: { text: "", picked: null } })).toEqual({ justification_extra: "" });
   });
 
-  it("keeps where a picked text came from only while it is unedited", () => {
+  it("keeps where a picked text came from, also after it is edited", () => {
     const save = (text: string) => buildDialogChange(card, { summary: { text, picked }, justification: { text: "Old.", picked: null } });
     expect(save("Print is removed.")).toEqual({ change_summary: { source: "ai", text: "Print is removed.", style: "brief", lang: "en" } });
-    expect(save("Print is removed here.")).toEqual({ change_summary: { source: "manual", text: "Print is removed here." } });
+    expect(save("Print is removed here.")).toEqual({ change_summary: { source: "edited", text: "Print is removed here.", style: "brief", lang: "en" } });
+  });
+
+  it("sends the text of this bundle an edit started from, so the server can tell whether that one came from the AI", () => {
+    const own: PickItem = { ...picked, section: "bundle", text: "Split by task.", style: null, lang: null };
+    const save = (text: string) => buildDialogChange(card, { summary: { text: "Before.", picked: null }, justification: { text, picked: own } });
+    expect(save("Split by task.")).toEqual({ justification_extra: "Split by task." });
+    expect(save("Split by role.")).toEqual({ justification_extra: "Split by role.", justification_base: "Split by task." });
+    expect(buildDialogChange(card, { summary: { text: "Split here.", picked: own }, justification: { text: "Old.", picked: null } })).toEqual({ change_summary: { source: "manual", text: "Split here.", base: "Split by task." } });
   });
 });
