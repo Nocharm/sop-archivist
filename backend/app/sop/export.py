@@ -53,7 +53,6 @@ FAILED_STATUSES = ("rejected", "failed")
 EVENT_EXPORT = "export"
 FILE_NAME_TITLE = "Restructuring"  # 파일 이름 = 묶음 코드 · Restructuring · KST 시각(build_export_file_name)
 WARNING_TRACKED = "tracked_changes_accepted"
-WARNING_SECTION_NUMBER = "suspicious_section_number"
 
 
 # --- 한 번 읽기 ---
@@ -216,13 +215,6 @@ def _count_warned(ctx: UnresolvedContext, kind: str, side: str | None) -> int:
     )
 
 
-def check_section_numbers(ctx: UnresolvedContext) -> UnresolvedItem:
-    """본문 글의 숫자가 마디를 열었을 수 있는 To-be 문서(N04 suspicious_section_number)."""
-    return UnresolvedItem(
-        key="sectionNumbers", count=_count_warned(ctx, WARNING_SECTION_NUMBER, TOBE_SIDE), href=_documents_href(ctx),
-    )
-
-
 def check_failed_documents(ctx: UnresolvedContext) -> UnresolvedItem:
     count = sum(1 for document in ctx.snapshot.documents if document.status in FAILED_STATUSES)
     return UnresolvedItem(key="failedDocuments", count=count, href=_documents_href(ctx))
@@ -282,7 +274,6 @@ UNRESOLVED_CHECKS: tuple[Callable[[UnresolvedContext], UnresolvedItem], ...] = (
     check_unassigned_paragraphs,
     check_partial_paragraphs,
     check_order_breaks,
-    check_section_numbers,
     check_failed_documents,
     check_undecided_plants,
     check_changed_without_justification,

@@ -16,6 +16,7 @@ import {
   isSheetOpen,
   shouldMoveWindow,
   listDocumentParagraphIds,
+  pickSheetDocument,
   readDragHeight,
   stepSheet,
   type SheetEvent,
@@ -76,7 +77,7 @@ describe("stepSheet - Space and M", () => {
     expect(stepSheet(back, up(110)).phase).toBe("kept");
   });
 
-  it("Space on As-is paragraphs turns to the Result preview and M turns to Match", () => {
+  it("Space on Paragraphs turns to the Result preview and M turns to Match", () => {
     const paragraphs = run(down(0), up(10), { type: "tab", tab: "paragraphs" });
 
     expect(paragraphs).toMatchObject({ phase: "kept", tab: "paragraphs" });
@@ -84,7 +85,7 @@ describe("stepSheet - Space and M", () => {
     expect(stepSheet(paragraphs, M)).toMatchObject({ phase: "kept", tab: "match" });
   });
 
-  it("A opens As-is paragraphs, turns to it from another tab, and a second A closes it", () => {
+  it("A opens Paragraphs, turns to it from another tab, and a second A closes it", () => {
     const A: SheetEvent = { type: "paragraphs" };
     const opened = stepSheet(SHEET_CLOSED, A);
 
@@ -270,5 +271,17 @@ describe("buildMatchRows", () => {
   it("lists nothing for no document", () => {
     expect(buildMatchRows(INFOS, null, states, INDEX, new Set())).toEqual([]);
     expect(listDocumentParagraphIds(INFOS, 2)).toEqual(new Set([81]));
+  });
+});
+
+describe("pickSheetDocument", () => {
+  it("reads the focused paragraph's document by the same rule on both sides, else the first document of that side", () => {
+    const tobeInfos = listParagraphInfos([WI], INDEX);
+
+    expect(pickSheetDocument(81, ASIS_INDEX, INFOS)?.doc_no).toBe("SOP-2");
+    expect(pickSheetDocument(null, ASIS_INDEX, INFOS)?.doc_no).toBe("SOP-1");
+    expect(pickSheetDocument(999, ASIS_INDEX, INFOS)?.doc_no).toBe("SOP-1");
+    expect(pickSheetDocument(null, INDEX, tobeInfos)?.doc_no).toBe("WI-QA-0201");
+    expect(pickSheetDocument(null, INDEX, [])).toBeNull();
   });
 });

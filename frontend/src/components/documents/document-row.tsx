@@ -1,4 +1,4 @@
-// 문서 줄 하나 - 상태 칩 · 번호 · 판 · 종류(To-be만) · 줄 끝 단추(Assign에서 열기 · 원본 보기 · 문단 Excel · 다시 읽기(To-be) · 지우기), 제목, 파일 이름과 경고 칩 · 템플릿 점수(N05, To-be만) · 공장/기기 칸(N07).
+// 문서 줄 하나 - 상태 칩 · 번호 · 판 · 종류(To-be만) · 줄 끝 단추(두 쪽 같다 - lib/document-model.listRowActions), 제목, 파일 이름과 경고 칩 · 템플릿 점수(N05, To-be만) · 공장/기기 칸(N07).
 // 칸은 떠나거나 Enter를 누르면 저장한다(CommitInput). 고치지 않는 칸인 파일 이름은 그 문서를 연 Assign으로 가는 링크다.
 // 받지 않았거나 실패한 파일은 까닭과 지우기만 보인다(Assign에서 열기는 꺼진 채).
 // 틀(D27): 문서(.doc-main) | Plant | Instrument(.doc-axis, 열 폭 고정) | 줄 끝 단추(.doc-acts) - 좁은 칸에서는 Plant · Instrument가 아래 줄이다(components.css).
@@ -16,7 +16,7 @@ import { AxisCell } from "@/components/documents/axis-cell";
 import { TemplateCell } from "@/components/documents/template-cell";
 import type { AxisValue } from "@/lib/api-axis";
 import { DOC_KINDS, DOC_NO_MAX, DOC_TITLE_MAX, DOC_VERSION_MAX, type DocKind, type DocumentUpdateInput, type SopDocument } from "@/lib/api-documents";
-import { getReasonKey, getWarningChip } from "@/lib/document-model";
+import { getReasonKey, getWarningChip, listRowActions } from "@/lib/document-model";
 import { useI18n } from "@/lib/i18n";
 import { navigate } from "@/lib/nav-buffer";
 
@@ -36,12 +36,12 @@ interface DocumentRowProps {
   /** 저장이 거절되면 false - 칸이 저장된 값으로 돌아간다 */
   onSave: (change: Omit<DocumentUpdateInput, "revision">) => Promise<boolean>;
   onDelete: () => void;
-  /** 문단 Excel 받기 - 읽은 As-is 문서에만(줄마다 한 줄, Group 칸을 고쳐 배정 화면에서 되받는다) */
-  onParagraphExcel?: () => void;
-  /** 원본 보기(올린 파일을 종이 모양으로) - 읽은 문서에만, 구성원에게만(원문 파일이라 서버도 구성원이 아니면 404) */
-  onOriginal?: () => void;
-  /** 다시 읽기(1차 B4) - 읽은 To-be 문서에만, 고칠 수 있는 구성원에게만 */
-  onReread?: () => void;
+  /** 문단 Excel 받기(줄마다 한 줄, 문단 차례 - 두 쪽 같은 열) */
+  onParagraphExcel: () => void;
+  /** 원본 보기(올린 파일을 종이 모양으로) - 원문 파일이라 서버도 구성원이 아니면 404 */
+  onOriginal: () => void;
+  /** 다시 읽기(두 쪽) - 저장된 추출로 다시 파싱한다, 지워지는 수를 먼저 묻는다 */
+  onReread: () => void;
 }
 
 export function DocumentRow({ document, assignHref, canWrite, axisValues, canManageAxis, onSave, onDelete, onParagraphExcel, onOriginal, onReread }: DocumentRowProps) {
@@ -49,6 +49,7 @@ export function DocumentRow({ document, assignHref, canWrite, axisValues, canMan
   const id = document.id;
   const isReady = document.status === "ready";
   const reasonKey = getReasonKey(document);
+  const actions = new Set(listRowActions(document, canWrite));
   const chips = document.warnings.flatMap((warning, index) => {
     const chip = getWarningChip(warning, t);
     return chip ? [{ ...chip, key: `${warning.kind}-${index}`, kind: warning.kind }] : [];
@@ -136,15 +137,15 @@ export function DocumentRow({ document, assignHref, canWrite, axisValues, canMan
       </div>
       <div className="doc-acts">
         {/* 줄 끝 단추 - 문서로 가는 것(Assign에서 열기 · 원본 보기)이 앞, 받기 · 지우기가 뒤 */}
-        <MorphButton icon={ListTree} label={t("documents.openInAssign")} testId={`documents-row-${id}-open-assign`} disabled={!isReady} onClick={() => navigate(assignHref)} />
-        {isReady && onOriginal && <MorphButton icon={FileText} label={t("original.open")} testId={`documents-row-${id}-original`} onClick={onOriginal} />}
-        {isReady && document.side === "asis" && onParagraphExcel && (
+        {actions.has("open-assign") && (
+          <MorphButton icon={ListTree} label={t("documents.openInAssign")} testId={`documents-row-${id}-open-assign`} disabled={!isReady} onClick={() => navigate(assignHref)} />
+        )}
+        {actions.has("original") && <MorphButton icon={FileText} label={t("original.open")} testId={`documents-row-${id}-original`} onClick={onOriginal} />}
+        {actions.has("paragraph-excel") && (
           <MorphButton icon={FileSpreadsheet} label={t("documents.paragraphExcel")} testId={`documents-row-${id}-paragraph-excel`} onClick={onParagraphExcel} />
         )}
-        {isReady && document.side === "tobe" && canWrite && onReread && (
-          <MorphButton icon={RotateCw} label={t("documents.reread")} testId={`documents-row-${id}-reread`} onClick={onReread} />
-        )}
-        {canWrite && <MorphButton icon={Trash2} label={t("documents.delete")} tone="danger" testId={`documents-row-${id}-delete`} onClick={onDelete} />}
+        {actions.has("reread") && <MorphButton icon={RotateCw} label={t("documents.reread")} testId={`documents-row-${id}-reread`} onClick={onReread} />}
+        {actions.has("delete") && <MorphButton icon={Trash2} label={t("documents.delete")} tone="danger" testId={`documents-row-${id}-delete`} onClick={onDelete} />}
       </div>
       {isReady && <AxisCell document={document} values={axisValues} canWrite={canWrite} canManage={canManageAxis} onSave={(change) => onSave(change)} />}
     </li>

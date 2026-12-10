@@ -3,6 +3,12 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.0.69(2026-12-06 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-10 — 문서 단추 두 쪽 같게 · 남은 옛 말 걷기(v3 스텝 6)
+
+- 한 일: Documents 줄 끝 단추가 두 쪽 같다(`document-model.listRowActions` — Open in Assign · Original · Paragraph Excel · Re-read · Delete, 시험이 두 쪽 목록을 견준다). Re-read는 두 쪽 모두 `ConfirmModal`이 서버 `impact`(지울 매핑 · 문단 조작 수)를 보인 뒤 `POST /documents/{id}/reread` — 옛 To-be 전후 그림 창 · `reread-model`은 지웠다. 바닥 시트 문단 탭은 As-is · To-be 바꾸기로 같은 꼴. 옛 To-be 나무 경고 칩 셋 · 결과 Excel 남은 일 `sectionNumbers`(`check_section_numbers`)와 그 경고 말 · 안 쓰는 i18n 열쇠 · To-be 나무 CSS를 걷었다. 시연 시드의 구조 고침 장면은 문단 조작 다섯(`seed_showcase_edits`)으로.
+- 문서: 설명서 Documents(두 쪽 단추 · 문단 Excel 다섯 열 · 되받기 없음 · 다시 읽기 확인) · 바닥 시트 · Ctrl+Z · Export(문단 행 · Step No. 꼴), feature-map Documents · Assign 줄 다시 씀, api-contract · backend.md · frontend.md의 옛 말.
+- 스모크: `documents.mjs`의 옛 `/asis` · `/tobe` · `tobe-reread` 단계를 문단 API로 다시 씀 — "막 올린 문서는 바뀐 것 없음"과 전후 그림 확인은 기능이 없어져 뺐고, 두 쪽 확인 창의 수 · 닫으면 그대로 · 숨긴 줄 돌아옴 · Target removed를 더 본다. 바닥 시트 단계에 To-be 쪽을 더했다. 시험: pytest 1824 · ruff · vitest 1266 · lint · tsc · build 경고 0. 스모크는 돌리지 못했다(서버 금지).
+
 ## 2026-12-10 — Assign 두 기둥 한 문단 나무 · 한 메뉴(v3 스텝 5)
 
 - 한 일: As-is · To-be 기둥이 같은 부품 `paragraph-tree.tsx`(장식만 `AsisDecor` · `TobeDecor`)와 같은 메뉴 항목 `paragraph-menu.tsx`를 쓴다 — 자료는 `GET /paragraphs?side=`, 조작은 쓰기 줄의 `paragraph_edit`(`applied: false`면 "n mappings will be removed" 확인 창 하나 뒤 `confirm: true`), Ctrl+Z는 마지막 쓰기가 조작이면 `/paragraph-edits/undo`, ⚠ 번호 튐은 툴팁 표지만, 숨은 줄 보기는 화면 안에서만. 옛 나무 · 손질 도구 · 창 · `asis-notice`(띠의 번호 튐 알림 포함) · `api-asis-edit` · `api-tobe-edit` · 손질 모델 · `use-tobe-places`와 그 시험, 죽은 `rule.*` · i18n 열쇠를 걷었다.
@@ -32,7 +38,6 @@
 - 격자(스위치 하나씩 뒤집기 × max_depth 3/4/5 × auto_number_min_parts 1/2, 나아지지 않을 때까지 되풀이)가 고른 기본값은 `max_depth=5`만 바뀜 — 조작 합계 11 → 7. 남은 7: As-is 장비(깊이 3 정답과 To-be 5단 정답이 한 규칙으로 안 맞음) 2 · To-be 장비 SOP 번호 빠진 "폐기 기록" 2 · 한영 번갈이 표의 "10 min" · "5 min" 칸 2 · WI 영어 출력의 한영 섞인 칸 1.
 - 정답은 파서 결과를 줄마다 보고 사람이 다르게 할 곳만 고쳐 만들었다(파서도 같은 문서로 다듬어 기본값 점수는 낙관적). 실사례는 못 쟀다(맥에 문서 없음).
 - 검토 반영: 번역 짝 숨김을 줄 번호 대신 파싱이 막은 짝 줄로(번호 없는 "1 Purpose" · 다시 매긴 목록의 "2." 오판), 채점 열쇠를 "앞글#n"(문서에서 몇 번째 같은 글)으로 해 자리 바뀐 같은 글 "A"도 셈, 공개 `build_head_context`(파싱 · 조작이 같은 사정 계산)와 목차 · 이력 · 머리말 줄 열지 않음을 `read_paragraph_head` 안으로 — 기본값 · 합계(11 → 7)는 그대로.
-
 
 ## 2026-12-10 — Seed · 추천 점검 들어냄(v3 스텝 1)
 
@@ -156,26 +161,3 @@
 - To-be 줄은 칸 글 전체라 칸 안 `\n`이 화면에서 빈칸으로 붙었다(실사례 줄 14%). 화면만 고침(Q01-1): `.asg-tline-text` · Compare 칸 `pre-line`, 조각 아홉 이상은 여섯 + `+ n more`(`lib/tobe-line-fold.ts`, 찾기 걸린 줄은 접지 않음, 표 줄에서 펴기가 Preview를 옮기지 않게 `TreeLinesMore`가 이벤트를 넘김). 서버 `_cut_head`는 첫 조각만(값만 바뀜, API 모양 그대로).
 - 확인: pytest 전체 · vitest · lint · tsc · build, 스모크 72 · 배치 감사 A1~A3 · 겹침 감사(1080 · 1920). 시드에 줄바꿈 칸이 없어 펼친 글 응답을 열 조각 칸으로 바꿔 끼워 브라우저로 봄(꺾임 · 접힘 · 펴짐). 실사례(WI-00454 2.1 · SOP-00052 5)는 맥에서 못 봄 — :4444에서 사용자 확인.
 - A2(두 Tree 경계 끌기)는 사용자 결정(12-09)으로 뺌 — 지금처럼 반반.
-
-## 2026-12-09 — As-is 없이 To-be Preview가 고른 섹션을 짚음(v2.3.5, 1차 M)
-
-- Preview는 나무에서 고른 섹션을 "지금 As-is 고름의 것"일 때만 받아(`pickedForSubject`) To-be만 올린 묶음에서 늘 비었다. `assign-model.readPreviewPickedNodeId` 하나로 As-is 고름이 비었을 때도 넘기고, 보내기(`pickEnterTarget`)는 그대로 `pickedForSubject`라 막힌다(사용자 확인 2026-12-09 — README §7 M).
-- 확인: vitest · Preview 스모크 44, To-be 하나만 올린 묶음을 브라우저로 — 1.1을 누르면 판 `data-node`가 1.1이고 원본에 그 문단 다섯이 옅게 칠해짐, Enter 뒤 매핑 0행.
-
-## 2026-12-09 — To-be 섹션 글은 숨은 줄까지 한 요청에(v2.3.4, 1차 L3 · L4 건너뜀)
-
-- `/tobe-nodes/{id}/lines`가 늘 두 언어를 싣고 줄마다 `hidden`(판정은 `load_node_lines` 한 곳 — 보이는 언어는 출력 언어, 없으면 다른 언어 · `lang_fallback`). 화면 `NodeLines`는 요청 하나를 받아 숨은 줄 보기가 꺼졌으면 `hidden` 줄을 거르기만 한다. `all_langs` 질의는 바로 지웠다(FastAPI가 모르는 질의를 무시해 옛 탭도 그대로 돈다). `lang_fallback`은 LG에서 걷으니 남겼다.
-- 숫자(합성 최악 묶음의 가장 큰 문서, 마디 154 · 섹션 40, sqlite): 섹션 글 한 요청 중앙값 4.7ms(전후 같음, 최대 5.4 → 7.3ms), 응답 852 → 1,758바이트. **L4(문서 단위 메모)는 기준 50ms 아래라 건너뜀**. 사용자 시험 묶음(문서당 섹션 약 150)과 postgres 숫자는 맥에서 못 잼 — :4444에서 섹션 펼침 · H가 느리면 다시 본다.(v2.3.3, 1차 L2)
-
-- To-be `showHidden`을 섹션 줄(`NodeRow`, memo) prop에서 빼 context로 펼친 글(`NodeLines`)만 읽게 했다. H 차오름은 배정 판 상태에서 빼 작은 저장소(`useSyncExternalStore`)에 두고 단추(`ProgressStrip`)만 구독한다 — `data-filling`은 그대로(스모크가 본다). 이펙트 수 그대로.
-- 확인: vitest 전체 · 숨은 줄 스모크 초록. Profiler로 커밋 범위를 재지는 않았다(구조로만 확인) — :4444 사용자 묶음에서 눈 단추 · H 체감은 사용자 확인.
-
-## 2026-12-09 — 숨은 줄 단추는 As-is만 다시 받기(v2.3.2, 1차 L1)
-
-- 눈 단추가 `load()`로 As-is · To-be 나무 · 매핑 셋을 다시 받아 두 Tree가 통째로 다시 그려지던 것을, H 잠깐 보기와 같은 길(`switchHidden`)로 합쳐 As-is만 받게 했다. 끌 때는 켜기 전 As-is로 바로 돌리고(그사이 손질이 있었으면 As-is만), 받는 동안 단추에 도는 표시(`aria-busy`).
-- 숫자(로컬 데모 묶음, 사용자 시험 묶음 크기는 맥에서 못 잼): 켤 때 요청 3 → 1(`/asis?with_hidden=1` 11ms, 단추 풀릴 때까지 111ms), 끌 때 3 → 0. 사용자 묶음 크기 재기는 :4444에서.
-
-## 2026-12-09 — 1차 범위 계획(원칙 넷 · 25스텝)
-
-- 넘김 묶음 A~N(38브랜치)을 1차 범위로 다시 짬: D · E · F는 2차, 차례 1-c → 1-a → 1-b. 사진 피드백마다 장치를 붙이지 않고 원칙 넷(한 번만 · 문단 단위로 읽기 · 잘못 읽힌 것만 고침 · 언어는 숨김/보임만)으로 거름 — 사용자 결정. 정한 것과 부딪힌 B3 뺌 · B5 · G4 · N2 미룸 · C2는 "숨기기/보이기"로(사용자 답).
-- 새 스텝 T1(As-is 머리 줄 한 번) · LG(언어 꼬리표 걷기) · T2(To-be 제목 한 번). IMG_1991 몫과 소제목 아래로 묶기는 미룸. 계획 `docs/superpowers/plans/2026-12-09-scope1-tobe-paragraphs.md`.

@@ -19,11 +19,11 @@
 
 | 메서드 · 경로 | 누가 | 요청 | 응답 |
 |---|---|---|---|
-| `GET /bundles` | 로그인(활성 계정) | — | `BundleListItem[]` — 내가 구성원인 묶음, `bundle.admin`이면 전부. 최근에 고친 것부터. 씨앗 묶음(`is_seed`)은 `reference.manage`에게만 |
+| `GET /bundles` | 로그인(활성 계정) | — | `BundleListItem[]` — 내가 구성원인 묶음, `bundle.admin`이면 전부. 최근에 고친 것부터 |
 | `POST /bundles` | `bundle.create` | `{title, output_lang, default_justification?}` | 201 `Bundle` — 만든 사람이 `owner` |
 | `GET /bundles/{id}` | 구성원 · `bundle.admin` | — | `Bundle` |
 | `PATCH /bundles/{id}` | owner | `{revision, title?, default_justification?}` (둘 중 하나는 있어야 한다) | `Bundle` (값이 모두 같으면 revision · 기록 그대로) |
-| `DELETE /bundles/{id}?revision=N` | owner · `bundle.admin` | — | 204 — 묶음과 그 아래 전부(CASCADE: 문서 · 매핑 · AI 작업 · 제안 · 예시 · Seed 기록 · 점검 · 기록). 휴지통 없음. `revision`이 낡았으면 409 |
+| `DELETE /bundles/{id}?revision=N` | owner · `bundle.admin` | — | 204 — 묶음과 그 아래 전부(CASCADE: 문서 · 매핑 · AI 작업 · 제안 · 예시 · 기록). 휴지통 없음. `revision`이 낡았으면 409 |
 | `GET /bundles/{id}/members` | 구성원 · `bundle.admin` | — | `Member[]` |
 | `POST /bundles/{id}/members` | owner · `bundle.admin` | `{revision, login_id, role}` | `Bundle` — 없으면 더하고, 있으면 역할을 바꾼다(같은 역할이면 아무것도 바꾸지 않고 `revision`도 그대로) |
 | `DELETE /bundles/{id}/members/{login_id}?revision=N` | owner · `bundle.admin` | — | `Bundle` |
@@ -159,13 +159,10 @@ interface DocumentCounts {
 
 type DocumentWarning =
   | { kind: "tracked_changes_accepted"; detail: { insertions: number; deletions: number; moves: number; format_changes: number; total: number } }
-  | { kind: "no_output_language_lines"; detail: { output_lang: "ko" | "en"; shown_lang: "ko" | "en" } }
-  | { kind: "duplicate_path"; detail: { count: number; paths: string[] } }   // To-be: 같은 언어에 같은 경로가 또 나온 마디 수와 그 경로(다섯까지)
-  | { kind: "no_sections"; detail: {} }                                       // To-be: 조항 · Chapter 표가 없어 문서 전체가 마디 하나
-  | { kind: "suspicious_section_number"; detail: { count: number; paths: string[] } };   // To-be: 본문 글 앞의 숫자가 열었을 수 있는 마디 수와 그 경로(다섯까지, 글은 없다)
+  | { kind: "no_output_language_lines"; detail: { output_lang: "ko" | "en"; shown_lang: "ko" | "en" } };
 ```
 
-- `no_output_language_lines`: 문서에 묶음 출력 언어의 줄이 하나도 없다(`ingest.find_output_language_warning`) — 두 쪽 모두 파서 줄 가운데 본문 흐름 안 줄(목차 · 1장 앞 · 개정 이력 · 머리말 · 꼬리말 · 각주 밖)의 언어로 본다. 그 문서의 다른 언어 줄은 보임으로 시작한다(파서의 숨김 처음 값). To-be 나무 경고(`duplicate_path` · `no_sections` · `suspicious_section_number`)는 0016 뒤로 새로 달리지 않는다(나무가 없어졌다 — 스텝 6이 화면 꼬리표를 걷는다).
+- `no_output_language_lines`: 문서에 묶음 출력 언어의 줄이 하나도 없다(`ingest.find_output_language_warning`) — 두 쪽 모두 파서 줄 가운데 본문 흐름 안 줄(목차 · 1장 앞 · 개정 이력 · 머리말 · 꼬리말 · 각주 밖)의 언어로 본다. 그 문서의 다른 언어 줄은 보임으로 시작한다(파서의 숨김 처음 값). 옛 To-be 나무 경고(`duplicate_path` · `no_sections` · `suspicious_section_number`)는 나무와 함께 없어졌다 — 0016이 문서를 비웠고 화면 칩 · 결과 Excel의 경고 말 · 남은 일 `sectionNumbers`도 걷었다.
 - **템플릿 점수(N05)**: 업로드 때 추출 자식이 템플릿 사실(사용자 정의 스타일 · 문단 · 바깥 표 칸 · 작은 그림)을 읽어 문서에 저장하고(추출기 12) 점수를 매긴다(`template_rules.score_template` — 항목 판정 `check_template` 한 곳). 템플릿이 없어도 점수는 나온다(참고 값만 `null`). 활성 템플릿이나 아이콘 사전(§3.1)이 바뀌면 `GET /bundles/{id}/documents`가 업로드 때 점수와 함께 저장한 재료(비지 않은 문단의 스타일별 수 · 작은 그림 MD5 — 사실 전체는 읽지 않는다)로 참고 값(`style_share` · `odd_icons`)만 다시 매겨 저장한다(N5-R8, revision은 그대로) — 문서 행을 잠그고 지금 값을 다시 읽어 아직 옛 템플릿 기준일 때만 참고 값 칸만 바꾸므로, 그 사이 종류를 고쳐 다시 매긴 점수 · 항목 결과를 덮지 않는다. 템플릿 사실을 읽다 실패하면 문서는 그대로 `ready`이고 점수가 없다(`template: null`). 점수는 참고이고 아무것도 막지 않는다.
 - **옛 꼴 물음(N5-R6)**: `ask_side`가 참인 문서를 화면이 올린 직후 한 번 묻는다. `keep`은 `side_asked`만 켠다(이미 답한 문서에 다시 보내면 바뀐 것이 없어 revision · 기록 없음). `move`는 그 문서를 가리키는 매핑을 지우고 `side`만 `asis`로 바꾼다 — 두 쪽이 같은 파서 · 같은 표라 다시 파싱하지 않고 줄 · 문단은 그대로, 조작 기록은 지운다 — To-be 때의 조작을 되돌리면 To-be 대상 매핑이 As-is 문단을 가리키게 되살아나서다(한 문단 모델 §7, 화면은 지울 매핑 · 기록 수를 `impact`로 먼저 묻는다). 공장 · 기기는 As-is 규칙으로 다시 짐작하고(사람이 저장한 값은 그대로) 짐작한 종류는 파일 이름에서 다시 읽는다. 같은 파일이 이미 As-is에 있으면 409 `duplicate_document`. 기록은 `document.side_answer`(`{document_id, answer}`, `move`면 `mappings` · `edits` · `schema`와 지운 매핑이 있을 때 문서 지우기와 같은 꼴의 `removed_sources` · `document_name` — Target removed(5절)가 보인다).
 - `impact.mappings`는 그 문서를 가리키는 매핑 수다 — As-is 문서면 그 문서 · 그 문서의 문단 · 줄에서 나간 매핑, To-be 문서면 그 문서의 문단으로 간 매핑. 문서를 지우거나 다시 읽거나 쪽을 바꾸면 이 매핑도 함께 지워진다(되돌리기 없음). `impact.edits`는 그 문서의 구조 조작 기록 수 — 다시 읽기가 지운다.
@@ -412,24 +409,6 @@ interface IconDismissed {
 - **앱 안 보기**: 문서 하나의 문단 시트를 Export 미리보기 시트와 같은 꼴(`PreviewSheetOut` — `name` · `headers` · `rows[]`(`cells` · `meta` · `indents`) · `total` · `widths` · `bands` · `column_keys`)로 낸다. 칸은 `Paragraph` · `Section No.` · `Text` · `Lang`, 숨은 줄은 줄째 뺀다. 시트 짓기는 파일과 같은 `build_paragraph_sheet`. 행 `meta`는 `paragraph_id`(그 줄의 문단) · `mapping_id: null` · `shared_cols`(윗행과 같은 Paragraph · Section No. · Lang 칸 — 시트 전체에서), `indents`는 0이 아닌 칸의 들여쓰기 단계(`{"2": 1}`, Text 칸). 앞 500행, `around_paragraph_id`면 그 문단 첫 행을 가운데로 한 창. 숫자가 아니거나 0 이하면 422.
 - 같은 docx를 어느 쪽에 올려도 두 쪽의 파일 · 시트 행이 같다(시험 `test_the_same_docx_gives_the_same_sheet_on_both_sides`).
 
-- **거절**: 받은 뒤 그 문서를 손질했으면(파일 속성의 손질 id가 지금과 다르거나 Line ID가 없거나 남으면) 409 `excel_lines_changed` — 다시 내려받는다. 파일 속성을 잃은 사본은 Line ID로만 대조한다. 읽지 못하는 파일은 422 `excel_unreadable`(`reason`: `not_xlsx` · `no_columns` · `no_lines` · `bad_stamp` · `group_too_long` · `too_many_lines`), 20MiB를 넘으면 413 `too_large`. 풀면 부푸는 파일(풀린 크기 64MiB 초과 · 항목 2,000개 초과 · 압축 비율 200배 초과 — DOCX 업로드와 같은 검사 `open_safe_zip`)은 openpyxl에 넘기기 전에 422 `unsafe_zip`, DRM이 걸린 파일은 422 `drm_protected`. 읽는 양도 묶는다 — 묶음의 As-is 문서 수만큼의 앞 시트, 앞 여덟 열, 묶음의 줄 수 + 100개까지의 Line ID. 문서 하나라도 거절이면 아무것도 쓰지 않는다.
-
-```ts
-interface ParagraphImportOut {
-  applied: boolean;           // preview는 false
-  revision: number;
-  documents: {
-    document_id: number; doc_no: string; title: string;
-    changed_lines: number;    // 묶음 열쇠가 바뀌는 줄
-    noise_lines: number;      // 잡음 표시가 바뀌는 줄
-    new_groups: number;
-    vanishing_groups: number;
-    vanishing_with_mappings: number;   // 그 가운데 매핑이 있는 것 — moved_mappings의 길이
-    moved_mappings: MovedMapping[];    // 3.2와 같은 꼴
-  }[];
-}
-```
-
 ## 4. (없어짐) To-be 섹션 나무
 
 `/api/bundles/{id}/tobe` · `/tobe/lines` · `/tobe/edits` · `/tobe/undo` · `/api/tobe-nodes/{id}/lines` · `/api/documents/{id}/tobe-places` · `POST /api/documents/{id}/tobe-reread`는 v3 스텝 3.5에서 지웠다(404). To-be도 As-is와 같은 문단 모델이라 읽기는 2.2절 `GET /paragraphs?side=tobe`, 다시 읽기는 2절 `POST /documents/{id}/reread`가 대신한다. 구조 고침(경계 옮기기 · 새 섹션 · 합치기 · 번호 제목 · 묶음 열기 · 닫기)은 2.3절 문단 조작(`POST /bundles/{id}/paragraph-edits`)이 대신한다.
@@ -457,7 +436,7 @@ interface ParagraphImportOut {
 ```ts
 type Source = { kind: "document" | "paragraph" | "line"; id: number };   // paragraph · line은 As-is 문단 · 줄(GET /paragraphs?side=asis의 id)
 type TargetIn = { kind: "paragraph"; id: number } | { kind: "deleted" | "na" };   // id는 To-be 문단(어느 level이든, 숨은 문단도 된다)
-type Origin = "human" | "recommended" | "ai";   // 사람이 무엇을 눌러 받았는지(기본 human). 응답의 `origin`에는 쓰지 않는 옛 값 "seed"가 남은 행이 있을 수 있다
+type Origin = "human" | "recommended" | "ai";   // 사람이 무엇을 눌러 받았는지(기본 human). 옛 값 "seed"는 0016이 매핑과 함께 비웠다(CHECK에도 없다)
 
 type MappingOp =
   | { op: "set"; sources: Source[]; targets: TargetIn[]; justification_extra?: string; origin?: Origin }
@@ -637,7 +616,6 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
     {"key": "unassignedParagraphs", "count": 5, "href": "/bundles/4/assign?paragraph=812", "notice": false, "paragraphs_truncated": false,
      "paragraphs": [{"paragraph_id": 812, "position": 3, "label": "7.5", "doc_no": "SOP-QA-0101", "title": "Record the result."}]},
     {"key": "partialParagraphs", "count": 1, "href": "/bundles/4/assign?paragraph=815", "notice": false},
-    {"key": "sectionNumbers", "count": 0, "href": "/bundles/4", "notice": false},
     {"key": "failedDocuments", "count": 0, "href": "/bundles/4", "notice": false},
     {"key": "changedNoJustification", "count": 2, "href": "/bundles/4/assign?paragraph=820", "notice": false},
     {"key": "trackedChanges", "count": 1, "href": "/bundles/4", "notice": true}

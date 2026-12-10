@@ -1329,13 +1329,15 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       <BottomSheet
         bundleId={bundleId}
         revision={view.revision}
-        asisRevision={view.revision}
+        paragraphRevision={view.revision}
         asisInfos={asisInfos}
         asisIndex={asisIndex}
         pick={pick}
         states={view.paragraphs}
         noJustification={noJustificationParagraphs}
         tobeIndex={tobeIndex}
+        tobeInfos={tobeInfos}
+        pickedTargetId={pickedTargetId}
         onMoveTo={moveTo}
         onShowTarget={handleShowTarget}
         linked={hover.links.sheet}

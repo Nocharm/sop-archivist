@@ -1,4 +1,4 @@
-// 문서 줄의 원본 보기 단추 - 읽은 문서에, 처리기를 받았을 때(구성원)만 선다. 누르면 그 처리기를 부른다(창은 documents-board가 연다).
+// 문서 줄의 줄 끝 단추 - 두 쪽 같은 목록(Assign에서 열기 · 원본 · 문단 Excel · 다시 읽기 · 지우기), 구성원에게만 원본 · 쓰기, 누르면 그 처리기를 부른다(창은 documents-board가 연다).
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,18 +16,24 @@ const READY: SopDocument = {
 let root: Root;
 let host: HTMLElement;
 const find = (testId: string) => host.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+const listActions = () => [...host.querySelectorAll<HTMLElement>(".doc-acts [data-testid]")].map((button) => button.dataset.testid);
 
-function show(document: SopDocument, onOriginal?: () => void) {
+function show(document: SopDocument, canWrite: boolean, handlers: { onOriginal?: () => void; onReread?: () => void; onParagraphExcel?: () => void } = {}) {
   return act(async () => {
     root.render(
       createElement(
         LangProvider,
         null,
-        createElement(DocumentRow, { document, assignHref: `/bundles/1/assign?doc=${document.id}`, canWrite: onOriginal !== undefined, axisValues: null, canManageAxis: false, onSave: async () => true, onDelete: () => undefined, onOriginal }),
+        createElement(DocumentRow, {
+          document, assignHref: `/bundles/1/assign?doc=${document.id}`, canWrite, axisValues: null, canManageAxis: false, onSave: async () => true,
+          onDelete: () => undefined, onOriginal: handlers.onOriginal ?? vi.fn(), onReread: handlers.onReread ?? vi.fn(), onParagraphExcel: handlers.onParagraphExcel ?? vi.fn(),
+        }),
       ),
     );
   });
 }
+
+const click = (element: HTMLElement | null) => act(async () => element?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -41,60 +47,36 @@ afterEach(async () => {
   host.remove();
 });
 
-describe("DocumentRow original button", () => {
-  it("sits next to Open in Assign on a read document and calls the handler", async () => {
-    const onOriginal = vi.fn();
-    await show(READY, onOriginal);
+describe("DocumentRow row buttons", () => {
+  it("gives As-is and To-be rows the same buttons in the same order", async () => {
+    await show(READY, true);
+    const asis = listActions();
+    await show({ ...READY, side: "tobe", kind: "WI" }, true);
 
-    const button = find("documents-row-7-original");
-    expect(button?.getAttribute("aria-label")).toBe("Original");
-    expect(button?.previousElementSibling?.getAttribute("data-testid")).toBe("documents-row-7-open-assign");
-    await act(async () => button?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    expect(onOriginal).toHaveBeenCalledTimes(1);
+    expect(listActions()).toEqual(asis);
+    expect(asis).toEqual(["open-assign", "original", "paragraph-excel", "reread", "delete"].map((name) => `documents-row-7-${name}`));
   });
 
-  it("is on To-be rows too", async () => {
-    await show({ ...READY, side: "tobe", kind: "WI" }, vi.fn());
-    expect(find("documents-row-7-original")).not.toBeNull();
+  it("calls the handler of the pressed button on either side", async () => {
+    for (const side of ["asis", "tobe"] as const) {
+      const handlers = { onOriginal: vi.fn(), onReread: vi.fn(), onParagraphExcel: vi.fn() };
+      await show({ ...READY, side }, true, handlers);
+
+      await click(find("documents-row-7-original"));
+      await click(find("documents-row-7-paragraph-excel"));
+      await click(find("documents-row-7-reread"));
+
+      expect([handlers.onOriginal, handlers.onParagraphExcel, handlers.onReread].map((handler) => handler.mock.calls.length)).toEqual([1, 1, 1]);
+      expect(find("documents-row-7-reread")?.getAttribute("aria-label")).toBe("Re-read");
+    }
   });
 
-  it("is not there without a handler (not a member) or for a file that was not read", async () => {
-    await show(READY);
-    expect(find("documents-row-7-original")).toBeNull();
+  it("keeps the file and the writes to members, and a file that was not read has only delete", async () => {
+    await show(READY, false);
+    expect(listActions()).toEqual(["documents-row-7-open-assign"]);
 
-    await show({ ...READY, status: "rejected", reject_code: "unsupported_file_type" }, vi.fn());
-    expect(find("documents-row-7-original")).toBeNull();
+    await show({ ...READY, status: "rejected", reject_code: "unsupported_file_type" }, true);
+    expect(listActions()).toEqual(["documents-row-7-open-assign", "documents-row-7-delete"]);
     expect(find("documents-row-7-open-assign")?.hasAttribute("disabled")).toBe(true);
-  });
-});
-
-describe("DocumentRow re-read button", () => {
-  function showWithReread(document: SopDocument, onReread: () => void) {
-    return act(async () => {
-      root.render(
-        createElement(
-          LangProvider,
-          null,
-          createElement(DocumentRow, { document, assignHref: `/bundles/1/assign?doc=${document.id}`, canWrite: true, axisValues: null, canManageAxis: false, onSave: async () => true, onDelete: () => undefined, onOriginal: vi.fn(), onReread }),
-        ),
-      );
-    });
-  }
-
-  it("sits between Original and Delete on a read To-be document and calls the handler", async () => {
-    const onReread = vi.fn();
-    await showWithReread({ ...READY, side: "tobe", kind: "WI" }, onReread);
-
-    const button = find("documents-row-7-reread");
-    expect(button?.getAttribute("aria-label")).toBe("Re-read");
-    expect(button?.previousElementSibling?.getAttribute("data-testid")).toBe("documents-row-7-original");
-    expect(button?.nextElementSibling?.getAttribute("data-testid")).toBe("documents-row-7-delete");
-    await act(async () => button?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    expect(onReread).toHaveBeenCalledTimes(1);
-  });
-
-  it("is not on As-is rows", async () => {
-    await showWithReread(READY, vi.fn());
-    expect(find("documents-row-7-reread")).toBeNull();
   });
 });

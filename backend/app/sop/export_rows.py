@@ -80,9 +80,6 @@ AXIS_JOINER = "; "  # 공장 · 기기 이름 사이 — 이름 안에 쉼표가
 WARNING_TEXTS: dict[str, Callable[[Mapping[str, object]], str]] = {
     "tracked_changes_accepted": lambda detail: f"Tracked changes accepted ({detail.get('total', 0)})",
     "no_output_language_lines": lambda _: "Other language only",
-    "suspicious_section_number": lambda _: "Check section numbers",
-    "duplicate_path": lambda _: "Repeated section numbers",
-    "no_sections": lambda _: "No sections found",
 }
 OLD_FORMAT_TOBE_TEXT = "Old format kept as To-be"  # 옛 꼴 점수인데 To-be로 둔 문서(N05) — 저장된 경고가 아니라 점수로 붙인다
 

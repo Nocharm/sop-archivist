@@ -1,7 +1,7 @@
-// 배정 화면의 바닥 시트(사용자 결정 2026-12-05 D23, 시안 3-7) - 탭 Result preview(Space) · Match(M) · As-is 문단(A, 오른쪽에 그 문서의 문단 Excel 받기 - 사용자 요청 2026-12-07). Space 누르고 있기 = 보는 동안만, 탁 = 열어 둠, Esc 닫힘.
+// 배정 화면의 바닥 시트(사용자 결정 2026-12-05 D23, 시안 3-7) - 탭 Result preview(Space) · Match(M) · Paragraphs(A, 오른쪽에 그 문서의 문단 Excel 받기 - 사용자 요청 2026-12-07). Space 누르고 있기 = 보는 동안만, 탁 = 열어 둠, Esc 닫힘.
 // Result preview는 Export 미리보기 응답(GET …/export/preview)의 첫 시트를 Export와 같은 표(SheetPreview)로, 커서 문단이 든 As-is 문서의 행만 보인다 -
 // 행은 서버가 지은 그대로이고 문서로 거르기 · 고른 행 칠하기만 화면이 한다. Match는 서버가 푼 대상(ParagraphState)을 문단 차례로 편 표다(lib/bottom-sheet-model.ts).
-// As-is 문단은 커서 문단이 든 문서의 문단 시트(GET …/paragraph-sheet?side=asis)를 같은 표로 읽기만 한다.
+// Paragraphs는 두 쪽 같은 꼴(한 문단 모델 §7) - As-is | To-be를 고르면 짚은 문단(As-is 커서 · To-be 보낼 곳)이 든 문서의 문단 시트(GET …/paragraph-sheet?side=)를 같은 표로 읽기만 한다.
 // 열어 둔 채 배정 글쇠(Enter · 1/2/3 · J/K)와 줄 누르기가 그대로 듣는다 - 창(aria-modal)이 아니고, 시트는 커서를 따라간다. 글쇠는 lib/use-bottom-sheet.ts.
 // 호버 연결(hv5): 행은 `data-hv`로 짚히고(그 문단의 As-is 줄 · 원본 문단을 칠한다), As-is 줄에 올리면 그 문단의 행이 linked로 칠해진다.
 "use client";
@@ -18,7 +18,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import type { ParagraphState } from "@/lib/api-assign";
 import { humanizeApiError, type TFunc } from "@/lib/api-errors";
 import { downloadExport, getExportPreview } from "@/lib/api-export";
-import { downloadParagraphExcel, getParagraphSheet } from "@/lib/api-paragraphs";
+import { downloadParagraphExcel, getParagraphSheet, type Side } from "@/lib/api-paragraphs";
 import { formatAssignKey } from "@/lib/assign-keys";
 import type { Chip, ChipTone, PickState } from "@/lib/assign-model";
 import {
@@ -27,6 +27,7 @@ import {
   isSheetCut,
   isSheetOpen,
   listDocumentParagraphIds,
+  pickSheetDocument,
   readDragHeight,
   readRowParagraphId,
   readSheetHeight,
@@ -52,6 +53,7 @@ const TABS: readonly { id: SheetTab; labelKey: string; keyId: "sheet_result" | "
 ];
 
 const NO_IDS: ReadonlySet<number> = new Set();
+const PARAGRAPH_SIDES: readonly Side[] = ["asis", "tobe"];
 const chipOf = (tone: ChipTone): Chip => ({ tone, label: "", more: 0, inherited: null, isPending: false });
 
 /** 보낸 곳의 To-be 문서가 지워진 까닭(D25) - 줄의 Target removed 칩과 같은 서버 값, 어느 문서를 언제 누가는 툴팁 */
@@ -69,8 +71,8 @@ interface BottomSheetProps {
   bundleId: number;
   /** 매핑 판 - 바뀌면(저장 · 되돌리기) 열린 시트가 미리보기를 다시 받는다 */
   revision: number;
-  /** As-is 문단을 읽은 판(SideParagraphs.revision) - 문단 조작이 결과 · 문단 시트의 행을 바꾼다 */
-  asisRevision: number;
+  /** 문단을 읽은 판(SideParagraphs.revision) - 문단 조작이 결과 · 문단 시트의 행을 바꾼다 */
+  paragraphRevision: number;
   /** As-is 문단(문서 · 문단 차례 - listParagraphInfos)과 그 색인 */
   asisInfos: readonly ParagraphInfo[];
   asisIndex: ParagraphIndex;
@@ -79,6 +81,10 @@ interface BottomSheetProps {
   /** No justification 칩을 단 문단(서버 값 - listNoJustificationParagraphs) */
   noJustification: ReadonlySet<number>;
   tobeIndex: ParagraphIndex;
+  /** To-be 문단(문서 · 문단 차례) - Paragraphs 탭의 To-be 쪽 첫 문서 */
+  tobeInfos: readonly ParagraphInfo[];
+  /** To-be Tree에서 고른 보낼 곳 - Paragraphs 탭의 To-be 쪽이 그 문서를 보이고 그 문단을 진하게 */
+  pickedTargetId: number | null;
   /** Match 행 누르기 - 그 As-is 문단으로 커서를 옮긴다 */
   onMoveTo: (paragraphId: number) => void;
   /** Match 오른쪽 To-be 문단 누르기 - To-be Tree가 그 문단을 골라 보인다 */
@@ -87,7 +93,7 @@ interface BottomSheetProps {
   linked?: ReadonlySet<number>;
 }
 
-export function BottomSheet({ bundleId, revision, asisRevision, asisInfos, asisIndex, pick, states, noJustification, tobeIndex, onMoveTo, onShowTarget, linked = NO_IDS }: BottomSheetProps) {
+export function BottomSheet({ bundleId, revision, paragraphRevision, asisInfos, asisIndex, pick, states, noJustification, tobeIndex, tobeInfos, pickedTargetId, onMoveTo, onShowTarget, linked = NO_IDS }: BottomSheetProps) {
   const { t } = useI18n();
   const { sheet: state, dispatch } = useBottomSheet();
   const [height, setHeight] = useState(readSheetHeight);
@@ -95,7 +101,8 @@ export function BottomSheet({ bundleId, revision, asisRevision, asisInfos, asisI
   const [isDownloading, setDownloading] = useState(false);
   // 받은 창의 가운데 문단 - 처음 열 때의 커서, 그 뒤로는 창 밖 문단으로 옮겼을 때만 바꾼다(창 안에서 움직이면 다시 받지 않는다)
   const [around, setAround] = useState<number | null>(null);
-  // As-is 문단 창의 가운데 문단 - 결과 시트의 around와 같은 규칙(창 밖 문단으로 옮겼을 때만 바꾼다)
+  // Paragraphs 탭이 보는 쪽과 그 창의 가운데 문단 - 결과 시트의 around와 같은 규칙(창 밖 문단으로 옮겼을 때만 바꾼다, 쪽을 바꾸면 비운다)
+  const [paragraphSide, setParagraphSide] = useState<Side>("asis");
   const [paragraphAround, setParagraphAround] = useState<number | null>(null);
   const sheetRef = useRef<HTMLElement>(null);
   const isOpen = isSheetOpen(state);
@@ -103,23 +110,31 @@ export function BottomSheet({ bundleId, revision, asisRevision, asisInfos, asisI
   // 렌더 중 상태 맞추기 - 받기 이펙트는 맞춘 열쇠 하나만 본다
   if (isOpen && around === null && pick.cursor !== null) setAround(pick.cursor);
   const isParagraphs = isOpen && state.tab === "paragraphs";
-  if (isParagraphs && paragraphAround === null && pick.cursor !== null) setParagraphAround(pick.cursor);
-  const cursorInfo = pick.cursor === null ? undefined : asisIndex.get(pick.cursor);
-  const asisDocument = cursorInfo?.document ?? asisInfos[0]?.document ?? null;
+  // 두 쪽 같은 규칙 - 짚은 문단(As-is 커서 · To-be 보낼 곳)의 문서, 진하게 칠할 것도 그 쪽의 고름
+  const paragraphFocus = paragraphSide === "asis" ? pick.cursor : pickedTargetId;
+  if (isParagraphs && paragraphAround === null && paragraphFocus !== null) setParagraphAround(paragraphFocus);
+  const asisDocument = pickSheetDocument(pick.cursor, asisIndex, asisInfos);
   const documentId = asisDocument?.id ?? null;
+  const paragraphDocument = paragraphSide === "asis" ? asisDocument : pickSheetDocument(pickedTargetId, tobeIndex, tobeInfos);
 
-  // 문단 조작도 행을 바꾼다 - As-is 문단을 읽은 판을 열쇠에 함께 싣는다. 닫혀 있으면 받지 않는다(받아 둔 것은 남아 다시 열면 바로 보인다)
-  const loadKey = isOpen ? `${bundleId}|${revision}|${asisRevision}|${around ?? ""}` : null;
+  // 문단 조작도 행을 바꾼다 - 문단을 읽은 판을 열쇠에 함께 싣는다. 닫혀 있으면 받지 않는다(받아 둔 것은 남아 다시 열면 바로 보인다)
+  const loadKey = isOpen ? `${bundleId}|${revision}|${paragraphRevision}|${around ?? ""}` : null;
   const preview = useLoaded((signal) => getExportPreview(bundleId, signal, around ?? undefined), loadKey, { cacheSize: 2 });
   const loadedSheet = preview.isLoading ? undefined : preview.data?.sheets[0];
   if (isOpen && loadedSheet !== undefined && shouldMoveWindow(loadedSheet, pick.cursor, around)) setAround(pick.cursor);
   // 문단 시트는 문단 조작에 따라 바뀐다 - 매핑 판(revision)은 열쇠에 넣지 않는다
-  const paragraphKey = isParagraphs && asisDocument !== null ? `${bundleId}|${asisDocument.id}|${asisRevision}|${paragraphAround ?? ""}` : null;
-  const paragraphs = useLoaded((signal) => getParagraphSheet(bundleId, "asis", documentId ?? 0, signal, paragraphAround ?? undefined), paragraphKey, { cacheSize: 2 });
+  const paragraphKey = isParagraphs && paragraphDocument !== null ? `${bundleId}|${paragraphSide}|${paragraphDocument.id}|${paragraphRevision}|${paragraphAround ?? ""}` : null;
+  const paragraphs = useLoaded(
+    (signal) => getParagraphSheet(bundleId, paragraphSide, paragraphDocument?.id ?? 0, signal, paragraphAround ?? undefined),
+    paragraphKey,
+    { cacheSize: 2 },
+  );
   const paragraphSheet = paragraphs.isLoading ? null : paragraphs.data;
-  if (isParagraphs && paragraphSheet !== null && shouldMoveWindow(paragraphSheet, pick.cursor, paragraphAround)) setParagraphAround(pick.cursor);
+  if (isParagraphs && paragraphSheet !== null && shouldMoveWindow(paragraphSheet, paragraphFocus, paragraphAround)) setParagraphAround(paragraphFocus);
   const documentParagraphs = useMemo(() => listDocumentParagraphIds(asisInfos, documentId), [asisInfos, documentId]);
   const currentParagraphs = useMemo(() => new Set(pick.paragraphs.length > 0 ? pick.paragraphs : pick.cursor === null ? [] : [pick.cursor]), [pick.paragraphs, pick.cursor]);
+  const currentTargets = useMemo(() => new Set(pickedTargetId === null ? [] : [pickedTargetId]), [pickedTargetId]);
+  const paragraphCurrent = paragraphSide === "asis" ? currentParagraphs : currentTargets;
   const firstSheet = preview.data?.sheets[0];
   const shownSheet = useMemo(() => (firstSheet === undefined ? null : filterSheetToParagraphs(firstSheet, documentParagraphs)), [firstSheet, documentParagraphs]);
   const matchRows = useMemo(
@@ -132,9 +147,10 @@ export function BottomSheet({ bundleId, revision, asisRevision, asisInfos, asisI
     if (!isOpen) return null;
     if (state.tab === "match") return pick.cursor === null ? null : { selector: `[data-testid="assign-sheet-match-${pick.cursor}"]`, block: "nearest" };
     const sheet = state.tab === "paragraphs" ? paragraphSheet : shownSheet;
-    const at = sheet === null ? -1 : sheet.rows.findIndex((row) => currentParagraphs.has(readRowParagraphId(row) ?? -1));
+    const current = state.tab === "paragraphs" ? paragraphCurrent : currentParagraphs;
+    const at = sheet === null ? -1 : sheet.rows.findIndex((row) => current.has(readRowParagraphId(row) ?? -1));
     return at < 0 ? null : { selector: `[data-testid="assign-sheet-${state.tab}-row-${at}"]`, block: "nearest" };
-  }, [isOpen, state.tab, pick.cursor, shownSheet, paragraphSheet, currentParagraphs]);
+  }, [isOpen, state.tab, pick.cursor, shownSheet, paragraphSheet, currentParagraphs, paragraphCurrent]);
   useScrollIntoView(scrollTarget);
 
   if (!isOpen) return null;
@@ -154,12 +170,13 @@ export function BottomSheet({ bundleId, revision, asisRevision, asisInfos, asisI
     setResize(null);
   }
 
-  /** 받기 - Result preview면 결과 Excel, As-is 문단이면 그 문서의 문단 Excel(As-is 칸 머리 메뉴의 문서 받기와 같은 파일) */
+  /** 받기 - Result preview면 결과 Excel, Paragraphs면 그 문서의 문단 Excel(Documents 줄의 Paragraph Excel과 같은 파일) */
   async function handleDownload() {
-    if (state.tab === "result" ? preview.data === null : documentId === null) return;
+    if (state.tab === "result" ? preview.data === null : paragraphDocument === null) return;
     setDownloading(true);
     try {
-      const { blob, fileName } = state.tab === "result" ? await downloadExport(bundleId, preview.data?.file_name ?? "") : await downloadParagraphExcel(bundleId, "asis", documentId, "paragraphs.xlsx");
+      const { blob, fileName } =
+        state.tab === "result" ? await downloadExport(bundleId, preview.data?.file_name ?? "") : await downloadParagraphExcel(bundleId, paragraphSide, paragraphDocument?.id ?? null, "paragraphs.xlsx");
       saveBlob(blob, fileName);
     } catch (error) {
       showToast(humanizeApiError(error, t), "error");
@@ -210,16 +227,36 @@ export function BottomSheet({ bundleId, revision, asisRevision, asisInfos, asisI
         </div>
         <span className="bsh-scope" data-testid="assign-sheet-scope">
           {state.tab === "paragraphs"
-            ? t("assign.sheet.paragraphsScope", { doc: asisDocument === null ? "" : asisDocument.doc_no || asisDocument.title })
+            ? t("assign.sheet.paragraphsScope", { doc: paragraphDocument === null ? "" : paragraphDocument.doc_no || paragraphDocument.title })
             : t(state.tab === "result" ? "assign.sheet.resultScope" : "assign.sheet.matchScope")}
         </span>
+        {state.tab === "paragraphs" && (
+          <span className="asg-pvseg" role="group" aria-label={t("assign.sheet.paragraphsSide")} data-testid="assign-sheet-paragraphs-side">
+            {PARAGRAPH_SIDES.map((side) => (
+              <button
+                key={side}
+                type="button"
+                aria-pressed={paragraphSide === side}
+                data-testid={`assign-sheet-paragraphs-side-${side}`}
+                onPointerDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  if (side === paragraphSide) return;
+                  setParagraphSide(side);
+                  setParagraphAround(null);
+                }}
+              >
+                {t(`documents.side.${side}`)}
+              </button>
+            ))}
+          </span>
+        )}
         <span className="bsh-sp" />
         {state.tab !== "match" && (
           <button
             type="button"
             className="btn h-7 flex-none"
             data-testid={state.tab === "result" ? "assign-sheet-download" : "assign-sheet-paragraphs-download"}
-            disabled={isDownloading || (state.tab === "result" ? preview.data === null : documentId === null)}
+            disabled={isDownloading || (state.tab === "result" ? preview.data === null : paragraphDocument === null)}
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => void handleDownload()}
           >
@@ -250,12 +287,12 @@ export function BottomSheet({ bundleId, revision, asisRevision, asisInfos, asisI
           )
         ) : state.tab === "paragraphs" ? (
           paragraphSheet !== null ? (
-            <SheetPreview sheet={paragraphSheet} testId="assign-sheet-paragraphs" currentGroups={currentParagraphs} linkedGroups={linked} />
+            <SheetPreview sheet={paragraphSheet} testId="assign-sheet-paragraphs" currentGroups={paragraphCurrent} linkedGroups={paragraphSide === "asis" ? linked : NO_IDS} />
           ) : paragraphs.error !== null ? (
             <LoadError error={paragraphs.error} onRetry={paragraphs.reload} testId="assign-sheet-paragraphs" />
-          ) : asisDocument === null ? (
+          ) : paragraphDocument === null ? (
             <p className="bsh-note" data-testid="assign-sheet-paragraphs-empty">
-              {t("assign.sheet.empty")}
+              {t("assign.sheet.noDocument")}
             </p>
           ) : (
             <div className="grid gap-1.5" aria-busy="true" data-testid="assign-sheet-loading">

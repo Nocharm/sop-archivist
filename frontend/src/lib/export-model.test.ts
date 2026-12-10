@@ -33,7 +33,6 @@ describe("buildRemainingModel", () => {
       item("unassignedGroups", 2, { paragraphs: [grp(1, 0), grp(3, 2)] }),
       item("partialParagraphs", 1, { paragraphs: [grp(2, 1)] }),
       item("changedNoJustification", 2, { paragraphs: [grp(2, 1), grp(4, 3)] }),
-      item("sectionNumbers", 1),
       item("trackedChanges", 1, { notice: true }),
     ];
 

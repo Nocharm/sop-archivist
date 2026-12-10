@@ -11,7 +11,7 @@ export const SHEET_HEIGHT_MIN = 0.3; // 배정 화면 높이 대비 - 이보다 
 export const SHEET_HEIGHT_MAX = 0.9; // 위 한계 - 진행 띠가 조금은 보이게
 export const SHEET_HEIGHT_DEFAULT = 0.46; // 처음 높이 - 시안 3-7 그림의 46%
 
-/** paragraphs = As-is 문단(사용자 요청 2026-12-07) - A로 연다(M과 같은 여닫기) */
+/** paragraphs = 문단 시트(사용자 요청 2026-12-07, 두 쪽 같은 꼴 - 한 문단 모델 §7) - A로 연다(M과 같은 여닫기) */
 export type SheetTab = "result" | "match" | "paragraphs";
 /** closed · held(Space를 누르는 동안만) · kept(열어 둠) · keptHeld(열어 둔 채 Space를 다시 누르는 동안) */
 export type SheetPhase = "closed" | "held" | "kept" | "keptHeld";
@@ -119,6 +119,15 @@ export function writeSheetHeight(ratio: number): void {
   } catch (err) {
     console.warn("sheet height not saved", err);
   }
+}
+
+/**
+ * 시트가 보일 문서 - 두 쪽 같은 규칙: 짚은 문단(As-is는 커서, To-be는 고른 보낼 곳)의 문서, 짚은 것이 없거나 받은 문단에 없으면 그 쪽 첫 문서.
+ * 문단 탭은 고른 쪽에, Result preview · Match는 As-is에 쓴다
+ */
+export function pickSheetDocument(focus: number | null, index: ParagraphIndex, infos: readonly ParagraphInfo[]): ParagraphInfo["document"] | null {
+  const info = focus === null ? undefined : index.get(focus);
+  return info?.document ?? infos[0]?.document ?? null;
 }
 
 /** 그 As-is 문서의 문단 id들 - infos는 As-is 문단(문서 · 문단 차례) */

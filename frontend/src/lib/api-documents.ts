@@ -1,4 +1,4 @@
-// 문서 API - 목록 · 업로드(파일 하나에 요청 하나) · 정보 고치기 · 옛 꼴 물음의 답 · To-be 다시 읽기 · 지우기 영향 · 지우기 · 원본 파일 · 도형 흐름도 그림(docs/architecture/api-contract.md "문서").
+// 문서 API - 목록 · 업로드(파일 하나에 요청 하나) · 정보 고치기 · 옛 꼴 물음의 답 · 다시 읽기(두 쪽) · 지우기 영향 · 지우기 · 원본 파일 · 도형 흐름도 그림(docs/architecture/api-contract.md "문서").
 // 쓰기 응답은 묶음의 새 revision을 싣는다 - 화면은 bundle-store에 넣고 다음 쓰기에 싣는다. 업로드만 revision을 보내지 않는다.
 
 import { apiFetch, apiFetchBlob, apiFetchBlobWithName } from "./api";
@@ -16,13 +16,7 @@ export const DOC_TITLE_MAX = 500;
 
 export type DocumentWarning =
   | { kind: "tracked_changes_accepted"; detail: { insertions: number; deletions: number; moves: number; format_changes: number; total: number } }
-  | { kind: "no_output_language_lines"; detail: { output_lang: "ko" | "en"; shown_lang: "ko" | "en" } }
-  /** To-be 섹션 나무 - 같은 언어에 같은 경로가 또 나와 `#2`를 붙인 마디 수와 그 경로(다섯까지) */
-  | { kind: "duplicate_path"; detail: { count: number; paths: string[] } }
-  /** To-be 섹션 나무 - 조항 · Chapter 표가 없어 문서 전체가 마디 하나 */
-  | { kind: "no_sections"; detail: Record<string, never> }
-  /** To-be 섹션 나무 - 본문 글 앞의 숫자가 열었을 수 있는 마디 수와 그 경로(다섯까지). 마디는 그대로다 */
-  | { kind: "suspicious_section_number"; detail: { count: number; paths: string[] } };
+  | { kind: "no_output_language_lines"; detail: { output_lang: "ko" | "en"; shown_lang: "ko" | "en" } };
 
 /** 문서에 고른 공장 · 기기 - 서버가 이름까지 싣는다(N07). source: template(표) · title(제목) · both · human(사람이 저장), 못 읽었으면 null */
 export interface DocumentAxis {
@@ -115,75 +109,35 @@ export function updateDocument(documentId: number, body: DocumentUpdateInput): P
   return apiFetch<DocumentWrite>(`/documents/${documentId}`, { method: "PATCH", body: JSON.stringify(body) });
 }
 
-/** 옛 꼴 물음의 답 - keep은 To-be로 두고(창을 닫아도 keep), move는 As-is로 옮긴다(To-be 마디 · 매핑을 지우고 As-is 줄 · 묶음을 만든다) */
+/** 옛 꼴 물음의 답 - keep은 To-be로 두고(창을 닫아도 keep), move는 As-is로 옮긴다(그 문서를 가리키는 매핑 · 조작 기록을 지우고 쪽만 바꾼다 - 줄 · 문단은 두 쪽 같은 꼴이라 그대로) */
 export type SideAnswer = "keep" | "move";
 
 export function answerSideQuestion(documentId: number, body: { revision: number; answer: SideAnswer }): Promise<DocumentWrite> {
   return apiFetch<DocumentWrite>(`/documents/${documentId}/side-answer`, { method: "POST", body: JSON.stringify(body) });
 }
 
-/** 다시 읽기 미리 보기의 마디 칸 - label은 서버가 꾸민 번호 글(format_node_label), title은 묶음 출력 언어(없으면 다른 언어) */
-export interface RereadNodeBefore {
-  path: string;
-  label: string;
-  title: string;
-  /** 지금 이 마디로 간 매핑 수 */
+/** 다시 읽기 · 지우기 · 쪽 바꾸기로 함께 지워지는 것의 수 - mappings는 그 문서를 가리키는 매핑, edits는 그 문서의 문단 조작 기록(다시 읽기만 지운다) */
+export interface DocumentImpact {
   mappings: number;
-  /** 다른 섹션으로 옮겨 나가는 수 */
-  moved_out: number;
+  edits: number;
 }
 
-export interface RereadNodeAfter {
-  path: string;
-  label: string;
-  title: string;
-  /** 다시 읽은 뒤의 매핑 수(옮겨 온 것 포함) */
-  mappings: number;
-  /** 다른 마디에서 옮겨 오는 수 */
-  moved_in: number;
-}
-
-/** 바뀌는 마디 한 줄 - added는 before가, removed는 after가 null */
-export interface RereadRow {
-  change: "added" | "removed" | "changed";
-  before: RereadNodeBefore | null;
-  after: RereadNodeAfter | null;
-}
-
-/** 다시 읽기 숫자 - 섹션 수는 보이는 섹션 마디 */
-export interface RereadCounts {
-  sections_before: number;
-  sections_after: number;
-  mappings_kept: number;
-  mappings_moved: number;
-  mappings_merged: number;
+/** 다시 읽기를 썼다 - 지운 수 · 새 revision · 다시 읽은 문서 줄 */
+export interface RereadResult {
   mappings_removed: number;
   edits_removed: number;
-}
-
-export interface RereadResult {
-  /** 새 나무가 지금과 같고 구조 고침이 없으면 false - 아무것도 쓰지 않는다 */
-  changed: boolean;
-  /** 썼다(apply: true이고 바뀐 것이 있었다) */
-  applied: boolean;
   bundle_revision: number;
-  counts: RereadCounts;
-  /** 바뀌는 마디만, 새 나무 차례 - 앞 200행까지 */
-  rows: RereadRow[];
-  /** rows에 싣지 못하고 넘친 행 수 */
-  more_rows: number;
-  /** 쓴 뒤에만 - 문서 줄 */
-  document: SopDocument | null;
+  document: SopDocument;
 }
 
-/** To-be 다시 읽기(1차 B4) - 저장된 추출로 섹션 나무를 다시 짓는다. apply: false는 미리 보기(쓰지 않는다), true는 묶음 쓰기 */
-export function rereadTobe(documentId: number, body: { revision: number; apply: boolean }, signal?: AbortSignal): Promise<RereadResult> {
-  return apiFetch<RereadResult>(`/documents/${documentId}/tobe-reread`, { method: "POST", body: JSON.stringify(body), signal });
+/** 다시 읽기(두 쪽 같다, 한 문단 모델 §7) - 저장된 추출로 업로드와 같은 파서를 다시 돌려 그 문서의 매핑 · 줄 · 문단 · 조작 기록을 지우고 새로 짓는다. 지울 수는 getDocumentImpact가 먼저 낸다 */
+export function rereadDocument(documentId: number, body: { revision: number }): Promise<RereadResult> {
+  return apiFetch<RereadResult>(`/documents/${documentId}/reread`, { method: "POST", body: JSON.stringify(body) });
 }
 
-/** 지우면 함께 지워지는 매핑 수 - 0이 아니면 화면이 먼저 묻는다 */
-export function getDocumentImpact(documentId: number): Promise<{ mappings: number }> {
-  return apiFetch<{ mappings: number }>(`/documents/${documentId}/impact`);
+/** 지우거나 다시 읽으면 함께 지워지는 수 - 화면이 먼저 묻는다 */
+export function getDocumentImpact(documentId: number): Promise<DocumentImpact> {
+  return apiFetch<DocumentImpact>(`/documents/${documentId}/impact`);
 }
 
 export function deleteDocument(documentId: number, revision: number): Promise<{ bundle_revision: number }> {

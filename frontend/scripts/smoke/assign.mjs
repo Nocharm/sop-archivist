@@ -325,8 +325,9 @@ export async function run() {
     check("letting Space go after a hold closes it", (await sheet.count()) === 0);
   });
 
-  // As-is 문단 탭(사용자 요청 2026-12-07) - 커서 묶음이 든 문서의 문단 Excel 줄을 읽기만, 칸 넷 · 잡음 줄 없음 · 커서 묶음 진하게
-  await runStep("assign: the bottom sheet's As-is paragraphs tab shows the cursor document's lines without noise", {}, async ({ page, takeShot }) => {
+  // 문단 탭(사용자 요청 2026-12-07, 두 쪽 v3 스텝 6) - 커서 문단이 든 문서의 문단 Excel 줄을 읽기만, 칸 넷 · 숨은 줄 없음 · 커서 문단 진하게.
+  // As-is · To-be 바꾸기로 To-be 문서(고른 To-be 문단이 없으면 첫 문서)를 같은 칸으로 본다
+  await runStep("assign: the bottom sheet's Paragraphs tab shows the cursor document's lines without hidden ones, and the same columns for To-be", {}, async ({ page, takeShot }) => {
     await openAssign(page, enBundleId);
     const sheet = page.locator('[data-testid="assign-sheet"]');
     await page.keyboard.press("j");
@@ -353,11 +354,20 @@ export async function run() {
     // Download Excel - 그 문서의 문단 Excel 파일(사용자 요청 2026-12-07)
     const [download] = await Promise.all([page.waitForEvent("download", { timeout: T }), page.locator('[data-testid="assign-sheet-paragraphs-download"]').click()]);
     check("the paragraphs tab downloads that document's paragraph Excel", download.suggestedFilename().endsWith(".xlsx"), download.suggestedFilename());
+    // To-be 쪽 - 같은 칸 넷, 서버의 To-be 문단 시트 행 그대로
+    const [firstTobe] = await readSide(page, enBundleId, "tobe");
+    const tobeServed = await json(await callApi(page, "GET", `/bundles/${enBundleId}/paragraph-sheet?side=tobe&document_id=${firstTobe.id}`));
+    await page.locator('[data-testid="assign-sheet-paragraphs-side-tobe"]').click();
+    await page.waitForFunction((n) => document.querySelectorAll('[data-testid^="assign-sheet-paragraphs-row-"]').length === n, tobeServed.rows.length, { timeout: T });
+    const tobeHeaders = await page.locator('[data-testid="assign-sheet-paragraphs-headers"] th').allInnerTexts();
+    check("the To-be side has the same four columns and names the To-be document", tobeHeaders.join("|") === "Paragraph|Section No.|Text|Lang" && (await getText(page, "assign-sheet-scope")).includes(firstTobe.doc_no || firstTobe.title), `${tobeHeaders.join("|")} · ${await getText(page, "assign-sheet-scope")}`);
+    check("the side switch says To-be", (await page.locator('[data-testid="assign-sheet-paragraphs-side-tobe"]').getAttribute("aria-pressed")) === "true");
+    await page.locator('[data-testid="assign-sheet-paragraphs-side-asis"]').click();
     await page.keyboard.press("Space");
     check("Space on the paragraphs tab turns to the Result preview", (await sheet.getAttribute("data-tab")) === "result");
-    // A - 다른 탭에서는 As-is 문단으로, 보던 중이면 닫는다(M과 같은 여닫기)
+    // A - 다른 탭에서는 문단 탭으로, 보던 중이면 닫는다(M과 같은 여닫기)
     await page.keyboard.press("a");
-    check("A turns to the As-is paragraphs tab", (await sheet.getAttribute("data-tab")) === "paragraphs");
+    check("A turns to the Paragraphs tab", (await sheet.getAttribute("data-tab")) === "paragraphs");
     await page.keyboard.press("a");
     await sheet.waitFor({ state: "detached", timeout: T });
     check("A again closes the sheet", (await sheet.count()) === 0);
@@ -1065,8 +1075,8 @@ export async function run() {
           (await getText(page, "assign-preview-tobe-point")).trim() !== "" && (await getText(page, "assign-preview-tobe-doc")).trim() !== "",
         JSON.stringify({ sentNodeIds, node: await page.locator('[data-testid="assign-preview-tobe"]').getAttribute("data-node") }),
       );
-      // 보낸 섹션은 원본에서 찾아 진하게 칠한다(자리는 서버 /tobe-places) - 못 찾았으면 머리에 흐린 알림이 선다.
-      // 칠한 글이 보낸 마디의 제목이나 그 마디의 글(/tobe-nodes/{id}/lines)을 담는지 본다 - 끝 여덟 자로(앞은 자동 번호일 수 있다)
+      // 보낸 문단은 원본에서 찾아 진하게 칠한다(자리는 서버 줄의 xml_path) - 못 찾았으면 머리에 흐린 알림이 선다.
+      // 칠한 글이 보낸 문단의 제목이나 그 문단의 줄 글(GET /paragraphs?side=tobe)을 담는지 본다 - 끝 여덟 자로(앞은 자동 번호일 수 있다)
       const painted = squash(await page.locator('[data-testid="assign-preview-tobe-original"] .is-ov-picked').evaluateAll((els) => els.map((el) => el.textContent ?? "").join("|")));
       const nodes = new Map((await readSide(page, enBundleId, "tobe")).flatMap((document) => document.paragraphs.map((node) => [String(node.id), node])));
       const sentTexts = [];

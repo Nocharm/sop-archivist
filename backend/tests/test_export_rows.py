@@ -238,11 +238,11 @@ def test_documents_and_info_sheets() -> None:
         id=13, side="asis", status="ready", kind="SOP", doc_no="SOP-QA-0104", version="4", title="Warned", file_name="w.docx",
         warnings=({"kind": "tracked_changes_accepted", "detail": {"total": 7}}, {"kind": "no_output_language_lines", "detail": {}}),
     )
-    suspicious = SnapDocument(
+    old_format = SnapDocument(
         id=22, side="tobe", status="ready", kind="WI", doc_no="WI-QA-0202", version="1", title="Odd", file_name="o.docx",
-        warnings=({"kind": "suspicious_section_number", "detail": {"count": 1}},), template_score=33,
+        warnings=({"kind": "tracked_changes_accepted", "detail": {"total": 2}},), template_score=33,
     )
-    shot = snapshot(warned, ASIS, suspicious, WI, SOP)
+    shot = snapshot(warned, ASIS, old_format, WI, SOP)
 
     documents = texts(build_documents_sheet(shot).rows)
     info = info_of(shot)
@@ -252,7 +252,7 @@ def test_documents_and_info_sheets() -> None:
         ["As-is", "SOP-QA-0101"], ["As-is", "SOP-QA-0104"], ["To-be", "SOP-QA-0301"], ["To-be", "WI-QA-0201"], ["To-be", "WI-QA-0202"],
     ]
     assert documents[2][6] == "Tracked changes accepted (7) · Other language only"
-    assert documents[5][5:7] == ["33", "Check section numbers · Old format kept as To-be"]  # 옛 꼴 점수의 To-be(N05)
+    assert documents[5][5:7] == ["33", "Tracked changes accepted (2) · Old format kept as To-be"]  # 옛 꼴 점수의 To-be(N05)
     assert documents[1][5] == ""  # As-is에는 점수를 쓰지 않는다
     assert info["Bundle"] == "BND-0001" and info["Output language"] == "en" and info["Exported at (KST)"] == "2026-12-04 09:05"
     assert info["App version"] == "1.7.29" and info["Exported by"] == "qa.member"

@@ -78,15 +78,18 @@ const tapSpace = async () => {
   await key("keyup", "Space", " ", 1080);
 };
 
-async function mount(pick = pickParagraph(101)) {
+const TOBE_INDEX = buildParagraphIndex(TOBE);
+const TOBE_INFOS = listParagraphInfos(TOBE, TOBE_INDEX);
+
+async function mount(pick = pickParagraph(101), pickedTargetId: number | null = null) {
   await act(async () => {
     root.render(
       createElement(
         LangProvider,
         null,
         createElement(BottomSheet, {
-          bundleId: 7, revision: 3, asisRevision: 3, asisInfos: ASIS_INFOS, asisIndex: ASIS_INDEX, pick, states: STATES, noJustification: new Set([101]),
-          tobeIndex: buildParagraphIndex(TOBE), onMoveTo, onShowTarget,
+          bundleId: 7, revision: 3, paragraphRevision: 3, asisInfos: ASIS_INFOS, asisIndex: ASIS_INDEX, pick, states: STATES, noJustification: new Set([101]),
+          tobeIndex: TOBE_INDEX, tobeInfos: TOBE_INFOS, pickedTargetId, onMoveTo, onShowTarget,
         }),
       ),
     );
@@ -152,7 +155,7 @@ describe("BottomSheet keys", () => {
     expect(find("assign-sheet")?.dataset.state).toBe("kept");
   });
 
-  it("A opens the As-is paragraphs tab and its button downloads that document's paragraph Excel (사용자 요청 2026-12-07)", async () => {
+  it("A opens the Paragraphs tab and its button downloads that document's paragraph Excel (사용자 요청 2026-12-07)", async () => {
     asisApi.getParagraphSheet.mockResolvedValue(PREVIEW.sheets[0]);
     asisApi.downloadParagraphExcel.mockResolvedValue({ blob: new Blob(["x"]), fileName: "paragraphs-SOP-QA-0101.xlsx" });
     await mount();
@@ -168,6 +171,30 @@ describe("BottomSheet keys", () => {
 
     await key("keydown", "KeyA", "a");
     expect(find("assign-sheet")).toBeNull();
+  });
+
+  it("Paragraphs shows the To-be side in the same shape: the picked target's document, that paragraph strong, its Excel to download", async () => {
+    const tobeRow = (paragraphId: number, text: string): PreviewRow => ({ cells: ["WI-QA-0201", text], meta: { paragraph_id: paragraphId, mapping_id: null, shared_cols: [] } });
+    asisApi.getParagraphSheet.mockReset();
+    asisApi.getParagraphSheet.mockImplementation(async (_bundle: number, side: string) =>
+      side === "tobe" ? { ...PREVIEW.sheets[0], rows: [tobeRow(1, "Preparation"), tobeRow(2, "Zero the balance")], total: 2 } : PREVIEW.sheets[0],
+    );
+    asisApi.downloadParagraphExcel.mockClear();
+    asisApi.downloadParagraphExcel.mockResolvedValue({ blob: new Blob(["x"]), fileName: "paragraphs-WI-QA-0201.xlsx" });
+    await mount(pickParagraph(101), 2);
+    await key("keydown", "KeyA", "a");
+    await flush();
+    await act(async () => find("assign-sheet-paragraphs-side-tobe")?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    await flush();
+
+    expect(find("assign-sheet-paragraphs-side-tobe")?.getAttribute("aria-pressed")).toBe("true");
+    expect(asisApi.getParagraphSheet).toHaveBeenLastCalledWith(7, "tobe", 50, expect.anything(), 2);
+    expect(find("assign-sheet-scope")?.textContent).toContain("WI-QA-0201");
+    const rows = host.querySelectorAll<HTMLElement>('[data-testid^="assign-sheet-paragraphs-row-"]');
+    expect([...rows].map((row) => row.dataset.cur !== undefined)).toEqual([false, true]);
+    await act(async () => find("assign-sheet-paragraphs-download")?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    await flush();
+    expect(asisApi.downloadParagraphExcel).toHaveBeenCalledWith(7, "tobe", 50, "paragraphs.xlsx");
   });
 
   it("leaves Space and M to a text box", async () => {

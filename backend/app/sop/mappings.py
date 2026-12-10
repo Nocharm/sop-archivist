@@ -766,8 +766,6 @@ async def list_affected_paragraphs(session: AsyncSession, keys: Collection[Sourc
     return (await _find_affected(session, keys))[1]
 
 
-list_affected_groups = list_affected_paragraphs  # 옛 이름 — 옛 To-be 구조 고침(tobe_edit · tobe_reread)이 import만 한다, 3.5가 지운다
-
 
 async def _build_write_out(
     session: AsyncSession, bundle: Bundle, keys: Collection[SourceKey], before: Sequence[dict[str, Any]],
