@@ -6,7 +6,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.sop.models import Mapping
+from app.sop.models import Bundle, DocLine, Mapping
+from app.sop.tobe_coverage import RemainingItem, list_remaining
 from tests.access_helpers import run_in_session
 from tests.paragraph_edit_helpers import Desk, build_procedure
 from tests.sop_helpers import OWNER
@@ -27,7 +28,9 @@ class MarkDesk:
     # --- 이름으로 찾기 ---
 
     def paragraph(self, label: str, side: str = "tobe") -> int:
-        return self.desk.paragraph(label, self.tobe if side == "tobe" else self.asis)["id"]
+        """보이는 문단 — WI는 다른 언어 쪽에 같은 label의 숨은 문단이 있다."""
+        document = self.desk.read(self.tobe if side == "tobe" else self.asis)
+        return next(item["id"] for item in document["paragraphs"] if item["label"] == label and not item["hidden"])
 
     def line(self, start: str, side: str = "tobe") -> int:
         return self.desk.line(start, self.tobe if side == "tobe" else self.asis)
@@ -74,6 +77,20 @@ class MarkDesk:
         response = self.client.get(f"/api/bundles/{self.bundle_id}{path}", headers=headers)
         assert response.status_code == 200, response.text
         return response.json()
+
+    def remaining(self, side_doc: int | None = None) -> dict[str, tuple[str, list[str]]]:
+        """남은 것 — label → (종류, 그 줄들의 글), 목록 차례. label 없는 문단은 제목으로 부른다."""
+
+        async def _load(session: AsyncSession) -> tuple[list[RemainingItem], dict[int, str]]:
+            items = await list_remaining(session, await session.get_one(Bundle, self.bundle_id))
+            ids = [line_id for item in items for line_id in item.line_ids]
+            return items, dict((await session.execute(select(DocLine.id, DocLine.text).where(DocLine.id.in_(ids)))).tuples().all())
+
+        items, texts = run_in_session(_load)
+        return {
+            item.paragraph.label or item.paragraph.title: (item.kind, [texts[line_id] for line_id in item.line_ids])
+            for item in items if side_doc is None or item.paragraph.document_id == side_doc
+        }
 
     def marks(self) -> list[tuple[str, int | None, int | None]]:
         """(표시, To-be 문단, To-be 줄) — DB 그대로, id 차례."""

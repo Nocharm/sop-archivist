@@ -22,6 +22,7 @@ from app.sop.axis import count_undecided_asis
 from app.sop.change_summary import build_change_segments, dump_segments
 from app.sop.constants import (
     ASIS_SIDE,
+    MAPPING_SOURCE_KINDS,
     MAPPING_TARGET_KINDS,
     PICK_CHANGE_SUMMARY,
     PICK_JUSTIFICATION,
@@ -71,10 +72,11 @@ from app.sop.paragraph_store import LinePlace, load_line_places
 from app.sop.paragraphs import OBJECT_CONTENT_KINDS, is_content_line, is_object_kind
 from app.sop.pick_lists import note_pick
 from app.sop.row_cards import CardContext, RowCardOut, make_card_context
-from app.sop.row_groups import RowCard
+from app.sop.row_groups import RowCard, build_row_cards
 from app.sop.schemas import NO_NUL
+from app.sop.tobe_coverage import CoverageOut, load_coverage
 from app.sop.tobe_marks import is_asis_row
-from app.sop.unchanged import CompareOut, UnchangedOut, UnchangedState, build_compare, load_compare_inputs
+from app.sop.unchanged import CompareInputs, CompareOut, UnchangedOut, UnchangedState, build_compare, load_compare_inputs
 from app.sop.unchanged_rules import STATE_CHANGED
 
 READY_STATUS = "ready"
@@ -311,6 +313,7 @@ class MappingsOut(BaseModel):
     axis_undecided_asis: int = 0
     # 이름 없는 아이콘 종류 수(N6-R5) — 배정 화면 위쪽 알림(판은 열 때 따로 읽는다). 막지 않는다
     unnamed_icons: int = 0
+    coverage: CoverageOut  # To-be 문서마다 받은 문단 수와 표시한 문단(새로 더함 설계 §5) — 판정은 tobe_coverage
 
 
 class MappingWriteOut(BaseModel):
@@ -325,6 +328,7 @@ class MappingWriteOut(BaseModel):
     paragraphs: list[ParagraphStateOut]
     # 그 쓰기가 닿은 문서 · 문단의 행마다 다시 계산한 바뀌지 않음(바뀐 행이 아니어도 견줄 줄이 달라졌을 수 있다) — 열쇠는 매핑 id
     unchanged: dict[int, UnchangedOut | None] = Field(default_factory=dict)
+    coverage: CoverageOut
 
 
 class JustificationItemOut(BaseModel):
@@ -479,6 +483,17 @@ async def load_card_context(session: AsyncSession, bundle: Bundle, rows: Sequenc
     return make_card_context(rows, await load_target_line_places(session, rows), inputs, judged)
 
 
+async def load_row_cards(session: AsyncSession, bundle: Bundle) -> tuple[list[Mapping], list[RowCard], CompareInputs]:
+    """묶음의 (As-is 매핑 행, 카드 전부, 견줄 재료) — 바뀌지 않음은 판정하지 않는다(tobe_coverage.list_remaining이 카드마다 맺어 새 줄을 찾는다)."""
+    rows = await _load_rows(session, [bundle.id])
+    views = await _load_paragraph_views(session, [bundle.id], rows)
+    inputs = await load_compare_inputs(session, bundle.id, bundle.output_lang, rows, rows)
+    places = await load_target_line_places(session, rows)
+    source_kinds = {row.id: row.source_kind for row in rows}
+    cards = [card for view in views for card in build_row_cards(view.list_resolved(), places, source_kinds, head=view.targets)]
+    return rows, cards, inputs
+
+
 def _is_current_schema(payload: dict[str, Any]) -> bool:
     return payload.get("schema") == MAPPING_EVENT_SCHEMA
 
@@ -610,7 +625,7 @@ async def load_bundle_mappings(session: AsyncSession, bundle: Bundle) -> Mapping
         documents=await _load_document_targets(session, bundle.id, rows),
         paragraphs=[_build_paragraph_out(view, cards, removals.get(view.id)) for view in views], progress=_count_progress(views),
         axis_undecided_asis=await count_undecided_asis(session, bundle.id),
-        unnamed_icons=await count_unnamed_icons(session, bundle),
+        unnamed_icons=await count_unnamed_icons(session, bundle), coverage=await load_coverage(session, bundle.id, rows),
     )
 
 
@@ -936,9 +951,9 @@ class _Writer:
 async def _load_source_rows(
     session: AsyncSession, bundle_id: int, keys: Collection[SourceKey]
 ) -> dict[SourceKey, list[Mapping]]:
-    """그 As-is 대상들의 행(position 차례) — 행이 없는 대상도 빈 목록으로 싣는다."""
+    """그 As-is 대상들의 행(position 차례) — 행이 없는 대상도 빈 목록으로 싣는다. 표시의 열쇠(added · no_row, To-be 문단)도 같은 길이다."""
     found: list[Mapping] = []
-    for kind in (SOURCE_DOCUMENT, SOURCE_PARAGRAPH, SOURCE_LINE):
+    for kind in MAPPING_SOURCE_KINDS:
         ids = [source_id for source_kind, source_id in keys if source_kind == kind]
         if ids:
             found.extend(await session.scalars(
@@ -1015,6 +1030,7 @@ async def _build_write_out(
             row.id: state.to_out(row.unchanged_override, row.justification_extra) if (state := states.get(row.id)) is not None else None
             for row in judged
         },
+        coverage=await load_coverage(session, bundle.id, rows),
     )
 
 
