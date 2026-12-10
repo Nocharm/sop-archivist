@@ -273,7 +273,7 @@ interface Line {
 }
 ```
 
-### 2.3 문단 조작 · 줄 손질 — `POST /api/bundles/{id}/paragraph-edits`
+### 2.3 문단 조작 · 줄 손질 — `POST /api/bundles/{id}/paragraph-edits` · `POST /api/bundles/{id}/paragraph-edits/undo`
 
 두 쪽 같은 API다(한 문단 모델 §6). 구성원(owner · editor)만, 아니면 404. 응답 뒤 화면은 `GET /paragraphs`와 매핑을 다시 읽는다.
 
@@ -298,6 +298,8 @@ interface EditResult {
   edit_id: number | null;    // 바뀐 것이 없으면 null(revision 그대로, 기록 없음)
   mappings_removed: number;
 }
+// POST /paragraph-edits/undo
+interface UndoRequest { document_id: number; base_revision: number }   // 응답 EditResult(applied true)
 ```
 
 - **문단 조작 넷**: `new_paragraph`(고른 첫 줄부터 문단 끝을 바로 뒤 새 문단으로 — 새 문단은 매핑 없음) · `attach_up`(문단 첫 줄부터 고른 끝 줄까지를 앞 문단 끝으로 — 전부면 문단이 사라진다 = 위로 합침) · `send_down`(고른 첫 줄부터 문단 끝을 다음 문단 머리로 — 첫 줄부터면 문단이 사라진다 = 아래로 합침) · `hide` / `show`(고른 줄만, 여러 문단에 걸쳐도 된다 — 다 숨으면 문단이 숨고 매핑은 그대로). 앞 셋은 한 문단 안의 줄만(422 `paragraph_edit_span`), 첫 문단의 `attach_up`은 422 `paragraph_edit_first`, 끝 문단의 `send_down`은 422 `paragraph_edit_last`, 문단의 첫 줄 · 대표 줄의 `new_paragraph`는 422 `paragraph_edit_head` — 메뉴의 `can_*`와 같은 판정이다.
@@ -305,6 +307,7 @@ interface EditResult {
 - **줄 손질**: `split_line`(한 줄 · 조각은 같은 문단, 번호는 첫 조각, 뒤 조각은 원래 줄의 줄 매핑을 물려받는다 — 글 끝 · 빈 조각 자리는 422 `split_at_edge`) · `join_next`(다음 같은 언어 글 줄과, 같은 문단 안에서만 — 422 `join_not_adjacent`(reason `paragraph`) · `join_language_differs`, 뒤 줄의 줄 매핑은 지워진다) · `read_table`(표 하나의 읽는 방식 — 띠 표는 heading ↔ paragraphs, 그 밖은 paragraphs ↔ rows, WI 틀 표는 없다: 422 `table_read_not_allowed`(reason `frame`), 없는 표 404 `line_not_found`). 행 줄 · 목차 · 그림 줄은 나누거나 붙일 수 없다(422 `line_not_editable`).
 - **매핑**: 사라지는 문단이 As-is 대상인 행과 To-be 대상인 행, 사라지는 줄의 줄 매핑이 지워진다. 그런 조작은 `confirm: true` 없이는 쓰지 않는다(`applied: false`, 수만). 매핑을 다른 문단으로 옮겨 주지 않는다.
 - **쓰기**: 묶음 잠금 → 409 `revision_conflict` → 바꾸기 → `structure_edits` 한 줄(줄 · 문단 id와 앞 값, 지운 매핑 스냅숏 — 원문 글 없음) → revision + 1 → `bundle_events` `paragraph.edit` 한 줄 → AI 순위 예시 새로 고침. 이 문서의 줄이 아니면 404 `line_not_found`, 이 묶음의 읽은 문서가 아니면 404 `document_not_found`.
+- **되돌리기**: 그 문서의 마지막 조작 하나를 거꾸로 — 줄 · 문단 · 매핑을 제 id로 되살리고(사라진 To-be 문단 · As-is 대상을 가리키던 행만 건너뛴다) 조작 기록을 지운다(revision + 1, `paragraph.undo` 한 줄, 응답 `edit_id` null · `mappings_removed`는 지운 물려받은 행 수). 조작이 없으면 409 `nothing_to_undo`, 마지막 조작이 다른 사람의 것이면 409 `undo_conflict`(reason `other_editor` — revision보다 먼저 본다), 그 조작이 만든 줄 · 문단에 매핑이 생겼거나 물려준 매핑이 바뀌었으면 409 `undo_conflict`(reason `mappings`) — 다시 보내도 같으므로 화면은 알리기만 한다. 다시 읽기는 조작 기록을 지운다.
 
 ## 3. (없어짐) As-is 줄 · 번호 묶음 — `/api/bundles/{id}/asis`
 

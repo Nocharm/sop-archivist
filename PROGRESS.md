@@ -5,8 +5,9 @@
 
 ## 2026-12-10 — 문단 조작 넷 · 줄 손질 · 되돌리기(v3 스텝 4)
 
-- 한 일: `app/sop/paragraph_edit.py` + `POST /bundles/{id}/paragraph-edits` — 두 쪽 같은 문단 조작 넷(새 문단 · 위에 붙이기 · 다음으로 보내기 · 숨기기/보이기)과 줄 손질(나누기 한 자리 · 문장마다, 붙이기, 표 읽기 — 옛 `asis_edit.py` 범위 규칙을 옮김, WI 틀 표는 없음). 메뉴 `can_*`(줄 · 문단, `GET /paragraphs`)와 쓰기 거절이 같은 `EditLayout.read_refusal`. 쓰기는 K1(잠금 · revision · `structure_edits` 한 줄 — 원문 글 없음 · `paragraph.edit` 이벤트 · 예시 새로 고침).
-- 정한 것: label은 대표 줄(보이는 첫 줄)이 아니라 **여는 줄**(첫 줄, 표 자리 줄 건너뜀)이 바뀐 문단만 `read_paragraph_head`로 다시 읽는다 — 파싱이 숨은 여는 줄(번호뿐인 칸 · WI 글자 칸)에서 label을 읽어서다. 매핑이 하나라도 지워지는 조작(사라지는 문단의 As-is · To-be 행, 붙이기의 뒤 줄 · 표 읽기의 옛 줄 줄 매핑)은 `confirm` 없이 쓰지 않는다. 붙이기는 같은 문단 안만, 나눈 뒤 조각은 원래 줄의 줄 매핑을 물려받는다(새 행). 쓰이지 않던 `mappings.delete_source_mappings`는 지웠다.
+- `paragraph_edit.py` + `POST …/paragraph-edits`(· `/undo`): 두 쪽 같은 문단 조작 넷과 줄 손질(나누기 · 붙이기 · 표 읽기 — 옛 `asis_edit` 범위 규칙). 메뉴 `can_*`와 쓰기 거절이 같은 `EditLayout.read_refusal`. K1 쓰기, 기록에 원문 글 없음. 되돌리기는 문서마다 내 마지막 조작 하나를 제 id로(글은 블록 범위 · 다시 파싱에서).
+- 정한 것: label은 대표 줄이 아니라 여는 줄(첫 줄, 표 자리 줄 건너뜀)이 바뀐 문단만 `read_paragraph_head`로 다시 읽는다(숨은 번호 칸 · WI 글자 칸이 label을 줘서). 매핑이 지워지는 조작은 `confirm` 필수, 붙이기는 같은 문단 안만, 나눈 조각은 줄 매핑을 물려받는다. 안 쓰이던 `delete_source_mappings` 지움.
+- 시험: 조작 11가지 × 두 쪽을 되돌려 DB 행이 그대로인지 견준다. backend 1814 passed.
 
 ## 2026-12-10 — 새 표 · 업로드 · 매핑을 문단으로(v3 스텝 3)
 

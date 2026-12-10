@@ -32,7 +32,7 @@ from app.sop.events import record_event
 from app.sop.examples import refresh_document_examples, refresh_examples
 from app.sop.icon_rules import can_host_icon
 from app.sop.ingest import parse_extract_result
-from app.sop.mappings import MAX_IN_PARAMS, list_affected_paragraphs, snapshot_mapping
+from app.sop.mappings import MAX_IN_PARAMS, is_same_mapping, list_affected_paragraphs, restore_mapping, snapshot_mapping
 from app.sop.membership import lock_bundle
 from app.sop.models import Block, Bundle, DocLine, DocParagraph, Document, Extraction, LineTable, Mapping, StructureEdit
 from app.sop.numbering import NUMBER_PAIR, build_number_columns
@@ -49,6 +49,7 @@ if EDIT_OPS != STRUCTURE_EDIT_OPS:  # structure_edits.op CHECK와 같은 값이�
 OP_NEW, OP_ATTACH, OP_SEND, OP_HIDE, OP_SHOW, OP_SPLIT, OP_JOIN, OP_READ_TABLE = EDIT_OPS
 PARAGRAPH_OPS = (OP_NEW, OP_ATTACH, OP_SEND)  # 한 문단 안의 줄만 받는 조작 — 여러 문단에 걸친 범위는 숨기기 · 보이기만
 EVENT_EDIT = "paragraph.edit"
+EVENT_UNDO = "paragraph.undo"
 READY_STATUS = "ready"
 MAX_LINES = 20_000  # 한 조작이 받는 줄 id 수 — 최악 문서(7,000줄)의 문단을 통째로 숨길 수 있게
 MAX_CUTS = 1_000  # 나누기 한 번이 받는 자리 수 — 문장마다 나누기가 긴 표 칸 하나를 문장 수만큼 자르는 데 넉넉하다
@@ -996,3 +997,201 @@ async def apply_edit(session: AsyncSession, bundle_id: int, actor: str, request:
     state = await load_state(session, bundle, document, actor)
     await _APPLY[request.op](state, request)
     return await _finish(state, request.op, confirm=request.confirm)
+
+
+# --- 되돌리기 (§6.3) ---
+
+
+class UndoRequest(_StrictModel):
+    document_id: DbId
+    base_revision: Revision
+
+
+async def _check_undo_mappings(state: _State, payload: MappingType[str, Any]) -> None:
+    """조작 뒤에 그 조작이 만든 것에 매핑이 생겼거나 물려준 매핑이 바뀌었으면 되돌리지 않는다(409 undo_conflict, reason mappings) —
+    되돌리면 사람이 저장한 행이 말없이 사라진다. 다시 보내도 같으므로 화면은 알리기만 한다."""
+    session, bundle_id = state.session, state.bundle.id
+    added = {snapshot["id"]: snapshot for snapshot in payload["mappings"]["added"]}
+    ids = sorted(added)
+    current: dict[int, Mapping] = {}
+    for start in range(0, len(ids), MAX_IN_PARAMS):
+        current.update(
+            (row.id, row) for row in await session.scalars(select(Mapping).where(Mapping.id.in_(ids[start:start + MAX_IN_PARAMS])))
+        )
+    if any(mapping_id not in current or not is_same_mapping(snapshot_mapping(current[mapping_id]), snapshot)
+           for mapping_id, snapshot in added.items()):
+        raise_rule(409, "undo_conflict", reason="mappings")
+    line_ids, paragraph_ids = list(payload["lines"]["added"]), list(payload["paragraphs"]["added"])
+    conditions = [
+        and_(Mapping.source_kind == SOURCE_LINE, Mapping.source_id.in_(line_ids[start:start + MAX_IN_PARAMS]))
+        for start in range(0, len(line_ids), MAX_IN_PARAMS)
+    ]
+    if paragraph_ids:
+        conditions += [
+            and_(Mapping.source_kind == SOURCE_PARAGRAPH, Mapping.source_id.in_(paragraph_ids)), Mapping.target_paragraph_id.in_(paragraph_ids),
+        ]
+    for condition in conditions:
+        stray = await session.scalars(select(Mapping.id).where(Mapping.bundle_id == bundle_id, condition))
+        if any(mapping_id not in added for mapping_id in stray):
+            raise_rule(409, "undo_conflict", reason="mappings")
+
+
+def _read_parsed_key(line: Any) -> tuple[Any, ...]:  # noqa: ANN401 -- DocLine · ParsedLine
+    return (line.kind, line.lang, line.table_index, line.row_index, line.col_index, tuple(tuple(span) for span in line.spans))
+
+
+class _Reparse:
+    """되살리는 줄의 글 · 틀 표 행 글 — 원문이라 기록에 없어 저장된 추출을 지금 표 읽기로 다시 파싱해 같은 줄에서 읽는다(필요할 때 한 번)."""
+
+    def __init__(self, state: _State) -> None:
+        self.state = state
+        self.found: dict[tuple[Any, ...], list[ParsedLine]] | None = None
+
+    async def find(self, line: DocLine) -> ParsedLine | None:
+        if self.found is None:
+            read_as = {table.table_index: table.read_as for table in self.state.tables.values()}
+            self.found = {}
+            for parsed in await parse_with_tables(self.state, read_as):
+                self.found.setdefault(_read_parsed_key(parsed), []).append(parsed)
+        candidates = self.found.get(_read_parsed_key(line)) or []
+        return candidates.pop(0) if candidates else None
+
+
+async def _restore_frame_row(state: _State, line: DocLine, value: Any, reparse: _Reparse) -> None:  # noqa: ANN401 -- 기록 값
+    """기록의 frame_row(빈 값은 그대로, 있던 글은 True 표시) — 같은 틀 표 행의 다른 줄, 없으면 다시 파싱한 같은 줄에서 읽는다."""
+    if value is not True:
+        line.frame_row = value
+        return
+    same_row = next(
+        (other.frame_row for other in state.lines
+         if other is not line and other.frame_row and (other.table_index, other.row_index) == (line.table_index, line.row_index)),
+        None,
+    )
+    if same_row is None:
+        parsed = await reparse.find(line)
+        same_row = parsed.frame_row if parsed is not None else None
+    line.frame_row = same_row
+
+
+async def _reverse_edit(state: _State, payload: MappingType[str, Any]) -> int:
+    """기록을 거꾸로 — 더한 매핑 · 줄 지우기 → 뒤 줄 밀기 거꾸로 → 지운 문단 · 표 읽기 · 줄 앞 값 · 지운 줄 · 문단 앞 값 → 더한 문단
+    지우기 → 지운 매핑 되살리기(대상이 사라졌으면 건너뜀). 줄 · 문단 · 매핑은 제 id다. 지운 더한 매핑 수를 돌려준다."""
+    session, document = state.session, state.document
+    lines_record, paragraphs_record, mappings_record = payload["lines"], payload["paragraphs"], payload["mappings"]
+    added_mappings = [snapshot["id"] for snapshot in mappings_record["added"]]
+    for start in range(0, len(added_mappings), MAX_IN_PARAMS):
+        for row in await session.scalars(select(Mapping).where(Mapping.id.in_(added_mappings[start:start + MAX_IN_PARAMS]))):
+            await session.delete(row)
+    added_lines = set(lines_record["added"])
+    for line in [line for line in state.lines if line.id in added_lines]:
+        await session.delete(line)
+    state.lines = [line for line in state.lines if line.id not in added_lines]
+    await session.flush()
+    shift = payload["shift"]
+    if shift:
+        await _shift_tail(state, shift["after"] + shift["delta"], -shift["delta"])
+    for snapshot in paragraphs_record["removed"]:
+        session.add(DocParagraph(id=snapshot["id"], document_id=document.id, **{name: snapshot[name] for name in _PARAGRAPH_SNAPSHOT_FIELDS}))
+    await session.flush()
+    for change in payload["tables"]:
+        state.tables[change["table_index"]].read_as = change["before"]
+    reparse = _Reparse(state)
+    by_id = state.by_id
+    respanned: list[DocLine] = []
+    for record in lines_record["before"]:
+        line = by_id.get(record["id"])
+        if line is None:  # 기록 뒤에 줄이 사라졌다 — 마지막 조작만 되돌리므로 다시 읽기 · 지우기 말고는 없다
+            raise_rule(409, "undo_conflict", line_ids=[record["id"]])
+        for name, value in record.items():
+            if name not in ("id", "frame_row"):
+                setattr(line, name, _copy_json(value))
+        if "frame_row" in record:
+            await _restore_frame_row(state, line, record["frame_row"], reparse)
+        if "spans" in record:
+            respanned.append(line)
+    revived: list[tuple[DocLine, dict[str, Any]]] = []
+    for snapshot in lines_record["removed"]:
+        values = {name: _copy_json(snapshot[name]) for name in _LINE_SNAPSHOT_FIELDS}
+        revived.append((DocLine(id=snapshot["id"], document_id=document.id, text="", frame_row=None, **values), snapshot))
+    state.lines = sorted([*state.lines, *(line for line, _ in revived)], key=lambda line: (line.order_index, line.id))
+    await state.load_blocks({span[0] for line in [*respanned, *(line for line, _ in revived)] for span in line.spans})
+    for line in respanned:
+        line.text = build_unit_text(line.spans, state.texts)  # 나누거나 붙인 줄은 범위 글 그대로다(_ensure_editable)
+    for line, snapshot in revived:
+        if snapshot.get("row_line") or not line.spans:
+            parsed = await reparse.find(line)  # 행 줄(칸을 이은 글) · 표 자리 줄은 다시 파싱한 같은 줄의 글
+            line.text = parsed.text if parsed is not None else build_unit_text(line.spans, state.texts)
+        else:
+            line.text = build_unit_text(line.spans, state.texts)
+        await _restore_frame_row(state, line, snapshot["frame_row"], reparse)
+    session.add_all(line for line, _ in revived)
+    paragraphs = {paragraph.id: paragraph for paragraph in state.paragraphs}
+    for record in paragraphs_record["before"]:
+        for name, value in record.items():
+            if name != "id":
+                setattr(paragraphs[record["id"]], name, value)
+    await session.flush()
+    for paragraph_id in paragraphs_record["added"]:
+        if paragraph_id in paragraphs:
+            await session.delete(paragraphs[paragraph_id])
+    await session.flush()
+    await _restore_removed_mappings(state, mappings_record["removed"])
+    return len(added_mappings)
+
+
+async def _restore_removed_mappings(state: _State, snapshots: Sequence[dict[str, Any]]) -> None:
+    """조작이 지운 매핑을 제 id로 — 그사이 To-be 문단(문서째 지우기 · 다시 읽기)이나 As-is 대상이 사라졌으면 그 행만 건너뛴다."""
+    if not snapshots:
+        return
+    session = state.session
+    paragraph_ids = {snapshot["target_paragraph_id"] for snapshot in snapshots if snapshot["target_paragraph_id"] is not None}
+    paragraph_ids |= {snapshot["source_id"] for snapshot in snapshots if snapshot["source_kind"] == SOURCE_PARAGRAPH}
+    line_ids = {snapshot["source_id"] for snapshot in snapshots if snapshot["source_kind"] == SOURCE_LINE}
+    document_ids = {snapshot["source_id"] for snapshot in snapshots if snapshot["source_kind"] not in (SOURCE_PARAGRAPH, SOURCE_LINE)}
+    alive_paragraphs = set(await session.scalars(select(DocParagraph.id).where(DocParagraph.id.in_(paragraph_ids))))
+    alive_lines = set(await session.scalars(select(DocLine.id).where(DocLine.id.in_(line_ids))))
+    alive_documents = set(await session.scalars(select(Document.id).where(Document.id.in_(document_ids))))
+    alive = {SOURCE_PARAGRAPH: alive_paragraphs, SOURCE_LINE: alive_lines}
+    for snapshot in snapshots:
+        target = snapshot["target_paragraph_id"]
+        if target is not None and target not in alive_paragraphs:
+            continue
+        if snapshot["source_id"] not in alive.get(snapshot["source_kind"], alive_documents):
+            continue
+        session.add(restore_mapping(state.bundle.id, snapshot, actor=state.actor))
+    await session.flush()
+
+
+async def undo_edit(session: AsyncSession, bundle_id: int, actor: str, request: UndoRequest) -> EditResult:
+    """그 문서의 마지막 조작 하나를 되돌린다(§6.3) — 묶음 잠금 → 마지막 조작 · 부른 사람 확인 → revision 대조 → 거꾸로 → 기록 지우기.
+    부른 사람의 조작이 아니면 409 undo_conflict(other_editor) — 남의 조작은 되돌리지 않는다(revision보다 먼저 본다: 다시 읽어도 같다)."""
+    bundle = await session.get(Bundle, bundle_id)
+    if bundle is None:
+        raise_rule(404, "bundle_not_found")
+    await lock_bundle(session, bundle)
+    document = await load_edit_document(session, bundle, request.document_id)
+    edit = await session.scalar(
+        select(StructureEdit).where(StructureEdit.document_id == document.id).order_by(StructureEdit.id.desc()).limit(1)
+    )
+    if edit is None:
+        raise_rule(409, "nothing_to_undo", document_id=document.id)
+    if edit.actor != actor:
+        raise_rule(409, "undo_conflict", reason="other_editor", edit_id=edit.id)
+    check_revision("bundle", bundle.id, request.base_revision, bundle.revision)
+    payload = edit.payload
+    state = await load_state(session, bundle, document, actor)
+    await _check_undo_mappings(state, payload)
+    changed = {record["id"] for record in payload["lines"]["before"]}
+    touched = {line.paragraph_id for line in state.lines if line.id in changed}  # 조작 뒤 그 줄들이 있던 문단
+    removed = await _reverse_edit(state, payload)
+    touched |= list_touched_paragraphs(payload, state.lines)
+    await session.delete(edit)
+    bundle.revision += 1
+    await session.flush()
+    record_event(
+        session, bundle_id=bundle.id, actor=actor, kind=EVENT_UNDO,
+        payload={"document_id": document.id, "edit_id": edit.id, "op": edit.op, "mappings_removed": removed},
+    )
+    await session.flush()
+    await refresh_edit_examples(state, touched, [*payload["mappings"]["removed"], *payload["mappings"]["added"]])
+    return EditResult(applied=True, revision=bundle.revision, edit_id=None, mappings_removed=removed)

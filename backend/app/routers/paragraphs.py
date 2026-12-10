@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_session
 from app.sop.constants import EDITOR_ROLE, OWNER_ROLE
 from app.sop.membership import BundleContext, require_bundle_role
-from app.sop.paragraph_edit import EditRequest, EditResult, apply_edit, fill_menu_verdicts
+from app.sop.paragraph_edit import EditRequest, EditResult, UndoRequest, apply_edit, fill_menu_verdicts, undo_edit
 from app.sop.paragraph_excel import create_paragraph_file, load_paragraph_preview
 from app.sop.paragraph_store import ParagraphsOut, load_bundle_paragraphs, load_sentence_cuts
 from app.sop.sheet_model import PreviewSheetOut
@@ -43,6 +43,16 @@ async def post_paragraph_edit(
         await session.commit()
     else:
         await session.rollback()
+    return result
+
+
+@router.post("/{bundle_id}/paragraph-edits/undo", response_model=EditResult)
+async def post_paragraph_undo(
+    body: UndoRequest, ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+) -> EditResult:
+    """그 문서의 부른 사람의 마지막 조작 하나를 되돌린다 — 줄 · 문단 · 매핑을 제 id로."""
+    result = await undo_edit(session, ctx.bundle.id, ctx.login_id, body)
+    await session.commit()
     return result
 
 
