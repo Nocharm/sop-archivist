@@ -183,6 +183,28 @@ def test_call_embeddings_posts_inputs_and_orders_by_index(monkeypatch: pytest.Mo
     assert reply.prompt_tokens == 4
 
 
+@pytest.mark.parametrize("token", ["", "  "])
+def test_an_empty_token_sends_no_authorization_header(monkeypatch: pytest.MonkeyPatch, token: str) -> None:
+    """토큰을 요구하지 않는 서버는 .env의 토큰을 비워 둔다 — 빈 "Bearer "는 httpx가 보내기 전에 거절한다."""
+    enable_embed(monkeypatch)
+    enable_ai(monkeypatch)
+    monkeypatch.setattr(settings, "embed_api_token", token)
+    monkeypatch.setattr(settings, "ai_api_token", token)
+    seen: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        is_embed = request.url.path.endswith("/embeddings")
+        return httpx2.Response(200, json=SHUFFLED_EMBEDDINGS if is_embed else build_chat_body("{}"))
+
+    install_ai_transport(monkeypatch, handler)
+
+    asyncio.run(ai_client.call_embeddings(["a", "b"]))
+    asyncio.run(ai_client.call_ai(MESSAGES))
+
+    assert [("authorization" in request.headers) for request in seen] == [False, False]
+
+
 def test_call_embeddings_rejects_a_count_mismatch(monkeypatch: pytest.MonkeyPatch) -> None:
     enable_embed(monkeypatch)
     one_vector = {"data": [{"index": 0, "embedding": [1.0, 0.0]}]}
