@@ -154,6 +154,9 @@ const NO_FOLDS: TreeFolds = { paragraphs: NO_IDS, documents: NO_IDS };
 // 화면의 To-be 문단이 낡아 거절된 보내기(문단 조작으로 사라진 문단) - 최신 문단을 다시 읽는다
 const STALE_TARGET_CODES: ReadonlySet<string> = new Set(["target_paragraph_not_in_bundle"]);
 // 접힌 곳 안이어도 남는 As-is 줄 - 커서 문단(planParagraphRows keep). 접는 움직임이 이 줄은 닫지 않는다
+const PLAIN_CLICK: ClickMods = { shift: false, ctrl: false };
+const SHIFT_CLICK: ClickMods = { shift: true, ctrl: false }; // 표 머리로 고를 때 - 첫 줄을 닻으로 끝 줄까지
+
 const ASIS_KEPT_ROW = '.asg-para[data-side="asis"][data-cursor]';
 
 /** 그 문단 줄로 굴린다 - 이미 보이면 그대로 둔다. smooth - 보낸 뒤 넘어가기(가까우면 부드럽게 굴린다) */
@@ -722,6 +725,27 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     setTobeArmed({ paragraphId, lineId });
     setTobeLinePick(EMPTY_PICK);
     flashArmedLine(paragraphId, lineId);
+  });
+  // 표 상자 머리 누르기 - 그 표의 고를 줄 전부를 한 범위로 고른다(첫 줄 → Shift 끝 줄과 같다, 사용자 요청 2026-12-10). As-is는 보낼 줄, To-be는 보낼 곳 줄
+  const handlePickAsisLines = useLatestCallback((paragraphId: number, lineIds: readonly number[]) => {
+    const info = asisIndex.get(paragraphId);
+    if (info === undefined || lineIds.length === 0) return;
+    const order = listPickableLines(info);
+    advanceMotion.cancel();
+    setRepeating(false);
+    reclickFold.current = null;
+    setArmed(null);
+    setPick((prev) => clickLine(clickLine(prev, paragraphId, order, lineIds[0], PLAIN_CLICK), paragraphId, order, lineIds[lineIds.length - 1], SHIFT_CLICK));
+  });
+  const handlePickTobeLines = useLatestCallback((paragraphId: number, lineIds: readonly number[]) => {
+    const info = tobeIndex.get(paragraphId);
+    if (info === undefined || lineIds.length === 0) return;
+    const order = listPickableLines(info);
+    if (rawPickedTargetId !== paragraphId) handlePickTarget(paragraphId, true);
+    setTobeArmed(null);
+    setTobeMulti(EMPTY_PICK);
+    setTobeLinePick((prev) => clickLine(clickLine(prev, paragraphId, order, lineIds[0], PLAIN_CLICK), paragraphId, order, lineIds[lineIds.length - 1], SHIFT_CLICK));
+    setTobeLineKeysPick(rawPick);
   });
   // 화살표는 보이는 펼침(숨은 줄 보기가 더한 것 포함)을 뒤집는다 - Tree가 그리는 isOpen과 같은 집합
   const handleToggleAsisLines = useLatestCallback((paragraphId: number) => setLinesOpen("asis", paragraphId, !shownOpenAsis.has(paragraphId)));
@@ -1382,6 +1406,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               onParagraphClick={handleParagraphClick}
               onBlankClick={clearPicks}
               onLineClick={handleLineClick}
+              onPickLines={handlePickAsisLines}
               onOpenPreview={handleOpenAsisPreview}
               onJump={handleJump}
               onEdit={handleEdit}
@@ -1424,6 +1449,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               onParagraphClick={handleTargetClick}
               onBlankClick={clearPicks}
               onLineClick={handleTobeLineClick}
+              onPickLines={handlePickTobeLines}
               onOpenPreview={handleOpenTobePreview}
               onJump={handleJump}
               onEdit={handleEdit}
