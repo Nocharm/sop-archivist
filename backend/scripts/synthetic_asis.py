@@ -11,7 +11,10 @@
 
 As-is 손질(N16)을 보이는 다섯째 문서 `EDIT_DEMO_DOCUMENT`는 자동 묶기가 틀리는 꼴 셋을 한 문서에 담았다(영어만): 표지 표의 버전 칸
 `15.0`(뒤의 `1`이 ⚠), 사양표의 값 칸 `7.2 kg`(뒤의 `6.2`가 ⚠), 글머리표 줄 다섯(묶음 `4` 하나). 이것도 시드는 올리지 않고 손질 시험과
-배정 화면 스모크가 제 묶음에 올린다.
+배정 화면 스모크가 제 묶음에 올린다. 문단 파서(v3)는 15.0 · 7.2 kg을 번호로 읽지 않아 이 문서에는 ⚠가 없다.
+
+번호 튐 ⚠를 보이는 여섯째 문서 `JUMP_DEMO_DOCUMENT`(영어만)는 번호 차례가 정말로 튄다 — 2.2 다음 1.4, 3 다음 2.5가 ⚠다. 배정 화면
+스모크(Number jumps)가 제 묶음에 올린다.
 
 파일로 쓰기(배정 화면 스모크가 자기 묶음에 올린다): `python -m scripts.synthetic_asis <폴더>`.
 """
@@ -140,8 +143,30 @@ def build_messy_sop() -> bytes:
     return synthetic_docx.save_docx(document)
 
 
+def build_order_jump_sop() -> bytes:
+    """번호 차례가 정말로 튀는 꼴 — 1 · 2 · 2.1 · 2.2 다음에 1.4(2.2보다 작다), 3 다음에 2.5(3보다 작다). 문단 파서는 이 둘을 제목으로 읽고
+    번호 튐 ⚠(paragraphs.find_label_breaks)를 단다 — 배정 화면의 Number jumps 칩 · J 걷기 · ⚠ 툴팁 스모크가 쓴다."""
+    document = synthetic_docx.new_docx("SOP-QA-0116", "Order check")
+    add = synthetic_docx.add_paragraphs
+    add(document, "1. Purpose", style="Heading 1")
+    add(document, "This procedure defines the synthetic order check.")
+    add(document, "2. Procedure", style="Heading 1")
+    add(document, "2.1 Preparation", style="Heading 2")
+    add(document, "Prepare Instrument X.")
+    add(document, "2.2 Measurement", style="Heading 2")
+    add(document, "Measure the synthetic sample.")
+    add(document, "1.4 Cleaning", style="Heading 2")
+    add(document, "Clean Instrument X.")
+    add(document, "3. Records", style="Heading 1")
+    add(document, "Record the result.")
+    add(document, "2.5 Disposal", style="Heading 2")
+    add(document, "Discard the used sample.")
+    return synthetic_docx.save_docx(document)
+
+
 RECOMMEND_DEMO_DOCUMENT = DemoDocument("SYNTHETIC_asis_balance_check.docx", "asis", build_balance_check_sop)
 EDIT_DEMO_DOCUMENT = DemoDocument("SYNTHETIC_asis_messy_groups.docx", "asis", build_messy_sop)
+JUMP_DEMO_DOCUMENT = DemoDocument("SYNTHETIC_asis_order_jumps.docx", "asis", build_order_jump_sop)
 
 # 시드가 묶음마다 이 차례로 올린다(scripts.seed_v2_demo.seed_asis_documents)
 ASIS_DEMO_DOCUMENTS: tuple[DemoDocument, ...] = (
@@ -155,5 +180,5 @@ if __name__ == "__main__":
     if len(sys.argv) != 2:
         print("usage: python -m scripts.synthetic_asis <directory>", file=sys.stderr)
         sys.exit(2)
-    for written in write_demo_documents(Path(sys.argv[1]), (*ASIS_DEMO_DOCUMENTS, RECOMMEND_DEMO_DOCUMENT, EDIT_DEMO_DOCUMENT)):
+    for written in write_demo_documents(Path(sys.argv[1]), (*ASIS_DEMO_DOCUMENTS, RECOMMEND_DEMO_DOCUMENT, EDIT_DEMO_DOCUMENT, JUMP_DEMO_DOCUMENT)):
         print(written)

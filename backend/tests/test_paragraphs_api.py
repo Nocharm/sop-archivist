@@ -11,6 +11,7 @@ from app.sop.extract.types import ExtractLimits
 from tests.access_helpers import add_grant
 from tests.paragraph_edit_cases import CASES as EDIT_CASES
 from tests.golden.asis_cases import CASES
+from scripts.synthetic_asis import build_interleaved_sop, build_order_jump_sop
 from tests.sop_helpers import ADMIN, OUTSIDER, OWNER, create_bundle
 
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -101,6 +102,33 @@ def test_paragraphs_open_to_members_only_and_take_one_side(client: TestClient) -
     assert _read(client, bundle_id, "asis", ADMIN).status_code == 404
     assert _read(client, bundle_id, "both").status_code == 422
     assert client.get(f"/api/bundles/{bundle_id}/paragraphs", headers=OWNER).status_code == 422  # 쪽은 꼭 고른다
+
+
+@pytest.mark.parametrize("side", ["asis", "tobe"])
+def test_each_document_carries_its_tables_with_the_read_and_the_original_place(client: TestClient, side: str) -> None:
+    # 화면의 Read table as… 항목과 표 줄 짚기(원본의 그 표로)가 읽는다 — 줄의 table_index가 가리키는 표가 모두 있고 자리가 있다
+    bundle_id = create_bundle(client)["id"]
+    _upload(client, bundle_id, build_interleaved_sop(), "SYNTHETIC_asis_ko_en_interleaved.docx", side)
+
+    document = _read(client, bundle_id, side).json()["documents"][0]
+
+    tables = document["tables"]
+    assert tables, "the interleaved demo has a table"
+    used = {line["table_index"] for line in document["lines"] if line["table_index"] is not None}
+    assert used <= {table["index"] for table in tables}
+    assert all(table["xml_path"] and table["read_as"] in ("paragraphs", "rows", "heading") for table in tables)
+    assert set(tables[0]) == {"index", "parent_index", "n_rows", "n_cols", "read_as", "read_as_auto", "is_frame", "xml_path"}
+
+
+def test_order_breaks_mark_the_numbers_that_go_back(client: TestClient) -> None:
+    # 번호 튐 ⚠는 서버가 셈해 보낸다 — 2.2 뒤 1.4, 3 뒤 2.5(배정 화면 스모크 Number jumps가 쓰는 합성 문서)
+    bundle_id = create_bundle(client, output_lang="en")["id"]
+    _upload(client, bundle_id, build_order_jump_sop(), "SYNTHETIC_asis_order_jumps.docx", "asis")
+
+    paragraphs = _read(client, bundle_id, "asis").json()["documents"][0]["paragraphs"]
+
+    assert [p["label"] for p in paragraphs] == ["1", "2", "2.1", "2.2", "1.4", "3", "2.5"]
+    assert [p["label"] for p in paragraphs if p["order_break"]] == ["1.4", "2.5"]
 
 
 def _line_id(client: TestClient, bundle_id: int, side: str, start: str) -> int:

@@ -32,7 +32,7 @@ import { formatTargetPaths } from "@/lib/hover-links";
 import { useI18n } from "@/lib/i18n";
 import { planShownLines, readLineLimit } from "@/lib/lines-open";
 import { getAnchorKey, listSentTargetIds, type TobeLinkView } from "@/lib/link-lines";
-import { buildEditInput, hasLinesBelow, isContentLine, listBodyLines, readMenuLines, type MenuSubject, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
+import { buildEditInput, hasLinesBelow, isContentLine, listBodyLines, readJumpTable, readMenuLines, type MenuSubject, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
 import type { JumpRequest } from "@/lib/preview-jump-model";
 import type { FilterTone, TreePlan } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
@@ -151,9 +151,13 @@ function listTargetIds(targets: readonly ResolvedTarget[] | undefined): number[]
 }
 
 /** 줄의 원본 자리로 가는 요청 - 그림 · 표 줄만(서버가 보낸 xml_path) */
+/** 짚을 자리 - 그림 · 표 자리 줄은 제 xml_path, 표의 첫 보이는 줄은 그 표의 자리(서버 tables[].xml_path). 판정은 하지 않고 서버 값만 고른다 */
 function readJump(side: Side, info: ParagraphInfo, line: ParagraphLine): JumpRequest | null {
+  const nodeId = side === "tobe" ? info.paragraph.id : null;
+  const table = readJumpTable(info.document, line.id);
+  if (table?.xml_path) return { side, documentId: info.document.id, path: table.xml_path, nodeId };
   if ((line.kind !== "figure" && line.kind !== "table") || line.xml_path === "") return null;
-  return { side, documentId: info.document.id, path: line.xml_path, nodeId: side === "tobe" ? info.paragraph.id : null };
+  return { side, documentId: info.document.id, path: line.xml_path, nodeId };
 }
 
 export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreeProps) {
@@ -678,6 +682,7 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isAr
     const lines = isPickable ? readMenuLines(info, line, isSelected ? pickedLines : [line.id]) : [line];
     onMenu({ anchor, source: isPickable ? { kind: "line", id: line.id } : null, subject: { kind: "line", info, line, lines }, id });
   };
+  const isTableJump = jump !== null && line.kind !== "figure";
   const Icon = line.kind === "figure" ? ImageIcon : line.kind === "table" ? Table2 : null;
   return (
     <div
@@ -698,7 +703,8 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isAr
       onMouseDown={isPickable ? preventModifierSelect : undefined}
       onClick={(event) => {
         if (isPickable) onLineClick?.(info.paragraph.id, line.id, readMods(event), { isDirect: false });
-        else if (jump !== null) onJump(jump, false);
+        // 표의 첫 줄은 내용 줄이라 고르기도 한다 - 열린 Preview는 그 표로 따라간다(닫혀 있으면 열지 않는다, 앞 표지가 연다)
+        if (jump !== null) onJump(jump, false);
       }}
       onContextMenu={(event) => {
         if (!canWrite) return;
@@ -708,7 +714,7 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isAr
     >
       <span className="asg-line-text">
         {jump !== null ? (
-          <JumpMark kind={line.kind === "table" ? "table" : "figure"} label={t("assign.preview.showIn")} testId={`assign-line-${line.id}-jump`} onReveal={() => onJump(jump, true)} />
+          <JumpMark kind={isTableJump ? "table" : "figure"} label={t("assign.preview.showIn")} testId={`assign-line-${line.id}-jump`} onReveal={() => onJump(jump, true)} />
         ) : (
           Icon !== null && <Icon size={13} strokeWidth={1.5} className="mr-1 inline-block align-[-2px]" aria-hidden />
         )}

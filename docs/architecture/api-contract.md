@@ -229,6 +229,18 @@ interface SideDocument {
   title: string;
   paragraphs: Paragraph[];   // 문서 차례
   lines: Line[];             // 문서 차례 — paragraph_id로 문단에 든다
+  tables: Table[];           // 문서의 표(최근 읽기) — 줄의 table_index가 가리킨다. 화면의 Read table as… · 표 짚기(Preview가 원본의 그 표로)가 읽는다
+}
+
+interface Table {
+  index: number;             // 줄의 table_index
+  parent_index: number | null;   // 표 안 표면 바깥 표
+  n_rows: number;
+  n_cols: number;
+  read_as: "paragraphs" | "rows" | "heading";   // 지금 읽기(사람이 고쳤으면 그 값)
+  read_as_auto: "paragraphs" | "rows" | "heading";   // 파서가 고른 읽기
+  is_frame: boolean;         // WI 틀 표 — 읽기 항목 · 짚기를 두지 않는다
+  xml_path: string;          // 원본 보기의 그 표 자리
 }
 
 interface Paragraph {

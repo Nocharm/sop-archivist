@@ -14,10 +14,12 @@ import {
   popUndo,
   pushUndo,
   readConfirmCount,
+  readJumpTable,
   readLineTable,
   readMenuLines,
   type MenuSubject,
 } from "./paragraph-model";
+import { makeDocument } from "./paragraph-test-data";
 
 function para(id: number, level: number, label: string, extra: Partial<Paragraph> = {}): Paragraph {
   return {
@@ -57,6 +59,20 @@ describe("buildParagraphIndex", () => {
     expect(index.get(4)?.hasChildren).toBe(false);
     expect(index.get(2)?.lines.map((item) => item.id)).toEqual([20, 21, 22]);
     expect(index.get(2)?.head?.id).toBe(20);
+  });
+
+  it("keeps an unnumbered front paragraph from taking the numbered paragraphs under it", () => {
+    const front = makeDocument(9, "asis", "SOP-QA-0101", [
+      { id: 1, level: 1, label: "" },
+      { id: 2, level: 2, label: "7.2" },
+      { id: 3, level: 3, label: "7.2.1" },
+      { id: 4, level: 2, label: "7.3" },
+    ]);
+    const index = buildParagraphIndex([front]);
+    expect([1, 2, 3, 4].map((id) => index.get(id)?.depth)).toEqual([0, 0, 1, 0]);
+    expect(index.get(1)?.hasChildren).toBe(false);
+    expect(index.get(2)?.parentId).toBeNull();
+    expect(index.get(3)?.parentId).toBe(2);
   });
 });
 
@@ -116,6 +132,17 @@ describe("menuItemsFor", () => {
     const framed = doc("tobe");
     framed.tables = [{ ...framed.tables![0], is_frame: true }];
     expect(readLineTable(framed, 31)).toBeNull();
+  });
+
+  it("puts the table handle on the first visible line - the hidden table place line from the server does not hold it", () => {
+    const document = doc("asis");
+    document.tables = [{ ...document.tables![0], xml_path: "document/body/tbl[1]" }];
+    const [first, second] = document.lines.filter((line) => line.table_index === 0);
+    document.lines = document.lines.map((line) => (line.id === first.id ? { ...line, kind: "table", text: "", hidden: true } : line));
+    expect(readLineTable(document, first.id)).toBeNull();
+    expect(readLineTable(document, second.id)?.index).toBe(0);
+    expect(readJumpTable(document, second.id)?.xml_path).toBe("document/body/tbl[1]");
+    expect(readJumpTable({ ...document, tables: [{ ...document.tables![0], xml_path: "" }] }, second.id)).toBeNull();
   });
 
   it("reads the range end for Attach up and the range start for Send down", () => {

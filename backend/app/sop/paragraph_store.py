@@ -367,6 +367,19 @@ class ParagraphOut(BaseModel):
     can_start: bool = False
 
 
+class TableOut(BaseModel):
+    """표 하나를 읽는 방식(line_tables) — 화면의 Read table as… 항목과 표 줄 짚기(원본의 그 표로)가 읽는다."""
+
+    index: int  # 추출 안 표 순번 — 줄의 table_index
+    parent_index: int | None
+    n_rows: int
+    n_cols: int
+    read_as: str  # paragraphs | rows | heading
+    read_as_auto: str  # 처음 자동 값 — 고를 수 있는 방식의 기준(띠 표면 heading ↔ paragraphs, 아니면 paragraphs ↔ rows)
+    is_frame: bool  # WI 틀 표 — 표 읽기 메뉴가 없다
+    xml_path: str  # 원본의 그 표 자리(마지막 추출의 doc_tables) — 모르면 ""
+
+
 class SideDocumentOut(BaseModel):
     id: int
     side: str
@@ -374,6 +387,7 @@ class SideDocumentOut(BaseModel):
     title: str
     paragraphs: list[ParagraphOut]
     lines: list[LineOut]  # 문서의 줄 전부(숨은 줄 포함, 문서 차례) — 찾기는 화면이 한다
+    tables: list[TableOut] = []  # 문서의 표(표 순번 차례)
 
 
 class ParagraphsOut(BaseModel):
@@ -389,6 +403,32 @@ def _build_paragraph_out(view: ParagraphView) -> ParagraphOut:
     )
 
 
+async def load_side_tables(session: AsyncSession, document_ids: Sequence[int]) -> dict[int, list[TableOut]]:
+    """문서마다 표 읽기 값과 원본 자리 — 자리는 문서의 마지막 추출의 doc_tables(같은 table_index)."""
+    if not document_ids:
+        return {}
+    latest = (
+        select(Extraction.document_id, func.max(Extraction.id).label("extraction_id"))
+        .where(Extraction.document_id.in_(document_ids)).group_by(Extraction.document_id).subquery()
+    )
+    paths: dict[tuple[int, int], str] = {
+        (row.document_id, row.table_index): row.xml_path
+        for row in await session.execute(
+            select(latest.c.document_id, DocTable.table_index, DocTable.xml_path)
+            .join(latest, DocTable.extraction_id == latest.c.extraction_id)
+        )
+    }
+    tables: dict[int, list[TableOut]] = {}
+    for row in await session.scalars(
+        select(LineTable).where(LineTable.document_id.in_(document_ids)).order_by(LineTable.document_id, LineTable.table_index)
+    ):
+        tables.setdefault(row.document_id, []).append(TableOut(
+            index=row.table_index, parent_index=row.parent_index, n_rows=row.n_rows, n_cols=row.n_cols, read_as=row.read_as,
+            read_as_auto=row.read_as_auto, is_frame=row.is_frame, xml_path=paths.get((row.document_id, row.table_index), ""),
+        ))
+    return tables
+
+
 async def load_bundle_paragraphs(session: AsyncSession, bundle: Bundle, side: str) -> ParagraphsOut:
     """한 쪽의 읽은 문서마다 문단 · 줄 전부 — As-is · To-be 같은 꼴(한 문단 모델 §7)."""
     views = await load_side(session, bundle.id, side)
@@ -398,13 +438,14 @@ async def load_bundle_paragraphs(session: AsyncSession, bundle: Bundle, side: st
             select(Document.id, Document.doc_no, Document.title).where(Document.id.in_([view.document_id for view in views]))
         )
     } if views else {}
+    tables_of = await load_side_tables(session, [view.document_id for view in views])
     return ParagraphsOut(
         revision=bundle.revision,
         documents=[
             SideDocumentOut(
                 id=view.document_id, side=view.side, doc_no=documents[view.document_id].doc_no,
                 title=documents[view.document_id].title, paragraphs=[_build_paragraph_out(item) for item in view.paragraphs],
-                lines=[LineOut(**asdict(line)) for line in view.lines],
+                lines=[LineOut(**asdict(line)) for line in view.lines], tables=tables_of.get(view.document_id, []),
             )
             for view in views
         ],

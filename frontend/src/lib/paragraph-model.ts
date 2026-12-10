@@ -42,7 +42,11 @@ function groupLines(document: SideDocument): Map<number, ParagraphLine[]> {
   return byParagraph;
 }
 
-/** 받은 문서들 → 문단 색인(문서 · 문단 차례). 깊이는 level로만 - 번호 글을 다시 읽지 않는다 */
+/**
+ * 받은 문서들 → 문단 색인(문서 · 문단 차례). 깊이는 level로만 - 번호 글을 다시 읽지 않는다.
+ * 번호 없는 문단(label_kind none - 앞쪽 글 · 이어진 글)은 아래 문단을 품지 않는다: 문서 머리의 L1 앞쪽 글 아래로 7.1 · 7.2가 한 칸씩
+ * 밀려 들어가면 나무가 그 글을 제목처럼 보인다(스모크 "7.2.1 is indented one step under 7.2")
+ */
 export function buildParagraphIndex(documents: readonly SideDocument[]): Map<number, ParagraphInfo> {
   const index = new Map<number, ParagraphInfo>();
   for (const document of documents) {
@@ -68,7 +72,7 @@ export function buildParagraphIndex(documents: readonly SideDocument[]): Map<num
         searchLines,
       };
       index.set(paragraph.id, info);
-      stack.push(info);
+      if (paragraph.label_kind !== "none") stack.push(info);
     }
   }
   return index;
@@ -101,12 +105,15 @@ export function listPickableLines(info: Pick<ParagraphInfo, "lines" | "paragraph
   return listBodyLines(info, false).filter(isContentLine).map((line) => line.id);
 }
 
-/** 그 줄이 표의 첫 줄인가(표 읽기의 손잡이) - 표 차례만 보는 보이기 계산이다 */
-export function findTableHeads(lines: readonly Pick<ParagraphLine, "id" | "table_index">[]): Map<number, number> {
+/**
+ * 표마다 첫 줄(표 읽기 · 표 짚기의 손잡이) - 표 차례만 보는 보이기 계산이다. 숨은 줄은 건너뛴다: 표 자리 줄(kind table, 글 없음)은 서버가
+ * 숨겨 보내므로 그것을 손잡이로 두면 숨은 줄 보기 밖에서는 손잡이가 없다
+ */
+export function findTableHeads(lines: readonly Pick<ParagraphLine, "id" | "table_index" | "hidden">[]): Map<number, number> {
   const heads = new Map<number, number>();
   const seen = new Set<number>();
   for (const line of lines) {
-    if (line.table_index === null || seen.has(line.table_index)) continue;
+    if (line.table_index === null || line.hidden || seen.has(line.table_index)) continue;
     seen.add(line.table_index);
     heads.set(line.id, line.table_index);
   }
@@ -119,6 +126,24 @@ export function readLineTable(document: Pick<SideDocument, "lines" | "tables">, 
   if (tableIndex === undefined) return null;
   const table = document.tables?.find((item) => item.index === tableIndex);
   return table === undefined || table.is_frame ? null : table;
+}
+
+/** 문서마다 한 번 센 표 첫 줄 - 줄 행마다 문서 줄 전부를 다시 돌지 않게(받은 문서가 바뀌면 새 배열이라 다시 센다) */
+const TABLE_HEADS = new WeakMap<readonly ParagraphLine[], Map<number, number>>();
+
+/**
+ * 표 짚기(Preview가 원본의 그 표로) - 그 줄이 원본 자리를 아는 표의 첫 보이는 줄이면 그 표. WI 틀 표는 문서 뼈대라 짚지 않는다.
+ * 자리는 서버 값(tables[].xml_path)이다
+ */
+export function readJumpTable(document: Pick<SideDocument, "lines" | "tables">, lineId: number): LineTable | null {
+  let heads = TABLE_HEADS.get(document.lines);
+  if (heads === undefined) {
+    heads = findTableHeads(document.lines);
+    TABLE_HEADS.set(document.lines, heads);
+  }
+  const tableIndex = heads.get(lineId);
+  const table = tableIndex === undefined ? undefined : document.tables?.find((item) => item.index === tableIndex);
+  return table === undefined || table.is_frame || !table.xml_path ? null : table;
 }
 
 /** 표를 다르게 읽을 수 있는 방식 - 띠 표는 제목 줄 ↔ 칸 줄, 그 밖의 표는 칸 줄 ↔ 행 줄(서버가 같은 규칙으로 다시 본다) */

@@ -24,9 +24,9 @@ const ASIS_FILES = ["SYNTHETIC_asis_ko_en_interleaved.docx", "SYNTHETIC_asis_en_
 const TOBE_FILES = ["SYNTHETIC_tobe_WI-QA-0201.docx", "SYNTHETIC_tobe_SOP-QA-0101.docx"];
 // 합성 To-be WI의 단계 글을 옮겨 적은 As-is(7.1~7.5) - 추천이 무엇을 1순위로 낼지 정해져 있다(backend tests/test_recommend_api.py)
 const RECOMMEND_FILES = ["SYNTHETIC_asis_balance_check.docx"];
-// 자동 묶기가 틀리는 꼴의 As-is(표지 버전 칸 15.0 · 사양표 7.2 kg · 글머리표 다섯) - ⚠ 둘, 묶음 (front) · 15.0 · 1 · 4.1 · 6.1 · 7.2 · 6.2
-// (backend scripts/synthetic_asis.py EDIT_DEMO_DOCUMENT, tests/test_asis_order_breaks.py)
-const EDIT_FILES = ["SYNTHETIC_asis_messy_groups.docx"];
+// 번호 차례가 정말로 튀는 As-is(1 · 2 · 2.1 · 2.2 · 1.4 · 3 · 2.5) - ⚠ 둘(1.4 · 2.5). 옛 "자동 묶기가 틀리는 꼴"(messy_groups)은 문단 파서가 표지 버전 칸 15.0 ·
+// 사양표 7.2 kg을 번호로 읽지 않아 ⚠가 없다(v3 스텝 2) - backend scripts/synthetic_asis.py JUMP_DEMO_DOCUMENT, tests/test_paragraphs.py
+const JUMP_FILES = ["SYNTHETIC_asis_order_jumps.docx"];
 
 // 원본 보기는 그리개(docx-preview)를 처음 불러와 그린다 - 개발 서버에서는 그 묶음을 처음 짓느라 오래 걸린다
 const ORIGINAL_T = 60000;
@@ -59,7 +59,8 @@ function buildNodeIds(document) {
     const chapter = /^Chapter (\d+)$/.exec(paragraph.label);
     return chapter !== null ? `ch${chapter[1]}` : paragraph.label !== "" ? paragraph.label : paragraph.title;
   };
-  for (const paragraph of document.paragraphs) {
+  // 숨은 문단(다른 언어 반쪽의 짝 등)은 나무에 서지 않는다 - 보이는 문단만 열쇠를 갖는다
+  for (const paragraph of document.paragraphs.filter((item) => !item.hidden)) {
     while (stack.length > 0 && stack.at(-1).level >= paragraph.level) stack.pop();
     stack.push(paragraph);
     const path = stack.map(part).join("/");
@@ -81,6 +82,24 @@ async function readUntil(read, isDone) {
 const squash = (text) => text.replace(/\s+/g, "");
 /** 원본 칸의 종이에서 칠해진 문단 · 칸의 글(그림자 뿌리 안) */
 const readPainted = (page) => page.locator('[data-testid="assign-original"] .is-ov-picked').evaluateAll((painted) => painted.map((el) => el.textContent ?? "").join("|"));
+
+/**
+ * WI 글자 문단(A · B)을 위 단계 끝에 붙인다(Attach to paragraph above - 문단 조작 API, 매핑이 없어 확인 없이 쓰인다). 한 문단 모델에서 글자 행은
+ * 제 문단이라, 옛 "단계 글 = 단계 줄 + 글자 행 줄" 자료(바뀌지 않음 · Batch의 같은 글)를 만들려면 붙인다 - backend test_exact_match의 데모 대조와 같은 길
+ */
+async function attachLetterRows(page, bundleId, paths) {
+  for (const path of paths) {
+    const wi = (await readSide(page, bundleId, "tobe")).find((document) => document.doc_no === "WI-QA-0201");
+    const paragraph = wi.paragraphs.find((item) => item.id === buildNodeIds(wi)[path]);
+    const revision = (await json(await callApi(page, "GET", `/bundles/${bundleId}/paragraphs?side=tobe`))).revision;
+    // 갓 만든 묶음이라 지워질 매핑이 없다 - confirm은 그래도 싣는다(지울 것이 없으면 뜻이 없다)
+    const response = await callApi(page, "POST", `/bundles/${bundleId}/paragraph-edits`, {
+      devUser: "qa.member",
+      data: { op: "attach_up", document_id: wi.id, line_ids: [paragraph.lines.at(-1).id], base_revision: revision, confirm: true },
+    });
+    check(`WI ${path} is attached to the step above`, response.status() === 200 && (await response.json()).applied === true, String(response.status()));
+  }
+}
 
 /** 합성 문서 넷(As-is 둘 · To-be 둘)을 올린 영어 묶음을 만들어 run에 넘기고, 끝나면 지운다 - asisFiles로 As-is를 바꾼다 */
 async function withAssignBundle(page, run, { asisFiles = ASIS_FILES } = {}) {
@@ -111,7 +130,8 @@ async function withAssignBundle(page, run, { asisFiles = ASIS_FILES } = {}) {
       asis,
       tobe,
       // 한/영 연달아 문서의 문단 열쇠(라벨): (front) · 7.1 · 7.2 · 7.2.1 · 7.3 · 7.4 · 7.4.1 · 7.5(저울 점검 문서면 (front) · 7.1~7.5)
-      groups: Object.fromEntries(asis[0].paragraphs.map((paragraph) => [paragraph.key, paragraph])),
+      // 보이는 문단만, 같은 열쇠면 앞 것(숨은 다른 언어 짝은 나무에 서지 않는다)
+      groups: Object.fromEntries(asis[0].paragraphs.filter((paragraph) => !paragraph.hidden).reverse().map((paragraph) => [paragraph.key, paragraph])),
       order: asis.flatMap((document) => document.paragraphs.filter((paragraph) => !paragraph.hidden).map((paragraph) => paragraph.id)),
       nodes: buildNodeIds(wi),
     });
@@ -1089,9 +1109,10 @@ export async function run() {
     const waitLead = (testId, isWanted) => readUntil(() => readLead(testId), (lead) => lead !== null && lead.inView && isWanted(lead));
 
     const asis = await readSide(page, enBundleId, "asis");
-    // 표 머리 줄은 문단 안 줄이어야 줄 목록에 선다(문단의 대표 줄이면 문단 행이 그 자리) - 표 읽기가 heading이 아니고 원본 자리가 있는 표
+    // 표의 첫 보이는 줄이 짚기 손잡이다(표 자리 줄 kind table은 서버가 숨겨 보낸다 - lib/paragraph-model readJumpTable)
     const tableHit = asis
-      .flatMap((document) => (document.tables ?? []).filter((table) => table.read_as !== "heading" && !table.is_frame && table.xml_path).map((table) => ({ table, line: document.lines.find((line) => line.table_index === table.index && line.kind === "table" && !line.is_head && !line.hidden) })))
+      .flatMap((document) => (document.tables ?? []).filter((table) => !table.is_frame && table.xml_path).map((table) => ({ table, line: document.lines.find((line) => line.table_index === table.index && !line.hidden) })))
+      .filter((hit) => hit.line !== undefined && !hit.line.is_head)
       .map((hit) => ({ ...hit, group: asis.flatMap((document) => document.paragraphs).find((paragraph) => paragraph.id === hit.line?.paragraph_id) }))
       .find((hit) => hit.line !== undefined && hit.group !== undefined);
     const figureHit = asis.flatMap((document) => document.paragraphs.map((group) => ({ group, line: bodyLinesOf(group).find((line) => line.kind === "figure" && line.xml_path) }))).find((hit) => hit.line !== undefined);
@@ -1137,7 +1158,8 @@ export async function run() {
       const tobe = await readSide(page, enBundleId, "tobe");
       let tobeHit;
       for (const document of tobe) {
-        const line = document.lines.find((one) => one.kind === "table" && one.table_index !== null && !one.is_head && !one.hidden && (document.tables ?? []).some((table) => table.index === one.table_index && table.xml_path));
+        const heads = (document.tables ?? []).filter((table) => !table.is_frame && table.xml_path).map((table) => document.lines.find((one) => one.table_index === table.index && !one.hidden));
+        const line = heads.find((one) => one !== undefined && !one.is_head);
         if (line !== undefined) {
           tobeHit = { document, node: document.paragraphs.find((paragraph) => paragraph.id === line.paragraph_id), line };
           break;
@@ -1229,7 +1251,7 @@ export async function run() {
         (await page.locator('[data-testid="assign-tab-preview"]').getAttribute("aria-selected")) === "true" && (await page.locator('[data-testid="assign-rail"]').count()) === 0 && (await page.locator('[data-testid="assign-preview"]').getAttribute("data-mode")) === "asis",
       );
       await page.keyboard.press("s");
-      await page.locator('[data-testid^="assign-para-"] .tree-tx').filter({ hasText: /\S/ }).first().dblclick();
+      await page.locator('.asg-para[data-side="tobe"] .tree-tx').filter({ hasText: /\S/ }).first().dblclick();
       await page.locator('[data-testid="assign-preview-tobe"]').waitFor({ state: "visible", timeout: T });
       check(
         "a double-click on a To-be section opens Preview with only the To-be pane and nothing is saved",
@@ -1683,6 +1705,8 @@ export async function run() {
     await withAssignBundle(
       page,
       async ({ bundleId, groups, nodes }) => {
+        // 한 문단 모델: WI 2.1의 글자 행 A는 제 문단이라 2.1을 7.3과 같은 글로 만들려면 A를 2.1에 붙인다(옛 섹션 글 = 단계 + 글자 행)
+        await attachLetterRows(page, bundleId, ["ch2/2.1/A"]);
         await openAssign(page, bundleId);
         const [groupId, nodeId] = [groups["7.3"]?.id, nodes["ch2/2.1"]];
         check("the balance check As-is has 7.3 and the WI has 2.1", groupId !== undefined && nodeId !== undefined, Object.keys(groups).join(","));
@@ -2338,6 +2362,8 @@ export async function run() {
     await withAssignBundle(
       page,
       async ({ bundleId, groups, nodes }) => {
+        // 한 문단 모델: WI 1.1 · 1.2의 글자 행은 제 문단이라, 옛 섹션 글(단계 + 글자 행)이 되게 위 단계에 붙인 뒤 보낸다 - 7.1 = 1.1(같음), 7.2는 한 줄이 1.2의 A · B 둘로 나뉨(2/3)
+        await attachLetterRows(page, bundleId, ["ch1/1.1/A", "ch1/1.2/A", "ch1/1.2/B"]);
         const saved = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
           devUser: "qa.member",
           data: {
@@ -2413,12 +2439,12 @@ export async function run() {
   await runStep("assign: the Number jumps chip shows only the jump groups, J walks them, and the ⚠ is a tooltip only", {}, async ({ page }) => {
     await withAssignBundle(page, async ({ bundleId, groups }) => {
       await openAssign(page, bundleId);
-      const jumps = [groups["1"].id, groups["6.2"].id];
-      check("the server flags exactly those two paragraphs as order breaks and draws a ⚠ on each", groups["1"].order_break === true && groups["6.2"].order_break === true && (await page.locator('[data-testid^="assign-para-"][data-testid$="-break"]').count()) === 2);
+      const jumps = [groups["1.4"].id, groups["2.5"].id];
+      check("the server flags exactly those two paragraphs as order breaks and draws a ⚠ on each", groups["1.4"].order_break === true && groups["2.5"].order_break === true && Object.values(groups).filter((paragraph) => paragraph.order_break).length === 2 && (await page.locator('[data-testid^="assign-para-"][data-testid$="-break"]').count()) === 2);
       const chip = page.locator('[data-testid="assign-filter-breaks"]');
       const chipCount = (await chip.locator("b").innerText()).trim();
       check("the Number jumps chip counts the two order breaks", chipCount === "2", chipCount);
-      const tip = await page.locator(`[data-testid="assign-para-${groups["1"].id}-break"]`).getAttribute("data-tip");
+      const tip = await page.locator(`[data-testid="assign-para-${groups["1.4"].id}-break"]`).getAttribute("data-tip");
       check("the ⚠ is a tooltip that tells the number does not follow the one before", (tip ?? "").includes("The number does not follow the one before"), tip);
 
       /** 거름 보기의 줄 - 맞는 줄(match) id와, 맞지 않는데 그려진 줄의 톤 */
@@ -2441,9 +2467,9 @@ export async function run() {
       check("J goes from one jump group to the next", first === jumps[0] && second === jumps[1], `${first} → ${second}`);
 
       await page.locator('[data-testid="assign-filter-all"]').click();
-      await page.locator(`[data-testid="assign-para-${groups["1"].id}-break"]`).click();
+      await page.locator(`[data-testid="assign-para-${groups["1.4"].id}-break"]`).click();
       check("a ⚠ opens no dialog", (await page.locator('[role="dialog"]').count()) === 0);
-    }, { asisFiles: EDIT_FILES });
+    }, { asisFiles: JUMP_FILES });
   });
 
   // 공용 문단 도구(한 문단 모델) - 두 기둥의 줄 메뉴는 같은 문단 항목을 같은 차례로 낸다
