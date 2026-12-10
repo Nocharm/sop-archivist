@@ -102,7 +102,7 @@ const AUDIT_ENTRIES = [
     // A1: Assign 배치 B - As-is · To-be Tree와 오른쪽 칸이 겹치지 않고 나란하며 오른쪽 칸(판단 단추까지)이 창 안에 있다
     id: "A1", ds: "demo", user: MEMBER, views: VIEWS,
     path: (ids) => ids.bundles.map((id) => `/bundles/${id}/assign`),
-    open: (page) => page.locator('[data-testid^="assign-group-"]').first().waitFor({ timeout: T }),
+    open: (page) => page.locator('[data-testid^="assign-para-"]').first().waitFor({ timeout: T }),
     measure: (page) =>
       page.evaluate(() => {
         const box = (testId) => document.querySelector(`[data-testid="${testId}"]`)?.getBoundingClientRect();
@@ -121,7 +121,7 @@ const AUDIT_ENTRIES = [
     // A2: 진행 띠는 한 줄(40px)이다 - 좁은 창에서는 단추가 아이콘 + 숫자로 줄어 줄이 넘어가지 않는다
     id: "A2", ds: "demo", user: MEMBER, views: VIEWS,
     path: (ids) => ids.bundles.map((id) => `/bundles/${id}/assign`),
-    open: (page) => page.locator('[data-testid^="assign-group-"]').first().waitFor({ timeout: T }),
+    open: (page) => page.locator('[data-testid^="assign-para-"]').first().waitFor({ timeout: T }),
     measure: (page) => page.locator(".asg-strip").first().evaluate((strip) => Math.round(strip.getBoundingClientRect().height)),
     expect: (value) => value <= 48,
     note: "the Assign strip stays on one row",
@@ -131,7 +131,7 @@ const AUDIT_ENTRIES = [
     // 다섯 폭에서는 본문 자리(창 - 레일)가 2560px을 넘지 않아 "멈춘다"를 볼 수 없다 - 2880 창을 하나 더해 실제로 멈추고 양옆 여백이 같은지 본다
     id: "A3", ds: "demo", user: MEMBER, views: [...VIEWS, 2880],
     path: (ids) => ids.bundles.slice(0, 1).map((id) => `/bundles/${id}/assign`),
-    open: (page) => page.locator('[data-testid^="assign-group-"]').first().waitFor({ timeout: T }),
+    open: (page) => page.locator('[data-testid^="assign-para-"]').first().waitFor({ timeout: T }),
     measure: (page) =>
       page.evaluate(() => {
         const wrap = document.querySelector('.page-wrap[data-width="desk"]');

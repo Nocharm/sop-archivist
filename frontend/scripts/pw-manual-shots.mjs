@@ -58,13 +58,13 @@ async function getJson(path) {
   return response.json();
 }
 
-// 시연 묶음의 id와 그 안의 묶음 · 마디 · 문서 id - 스모크 runSetup처럼 목록에서 제목으로 찾는다. 장면이 처음 쓸 때 한 번 읽는다
+// 시연 묶음의 id와 그 안의 문단 · 문서 id - 스모크 runSetup처럼 목록에서 제목으로 찾는다. 장면이 처음 쓸 때 한 번 읽는다(두 쪽 같은 문단 읽기)
 let showcasePromise = null;
 function loadShowcase() {
   showcasePromise ??= (async () => {
     const row = (await getJson("/bundles")).find((bundle) => bundle.title === SHOWCASE_TITLE);
     if (!row) throw new Error(`showcase bundle "${SHOWCASE_TITLE}" not found - run scripts.seed_v2_showcase in backend/ with its venv python`);
-    const [{ documents: asis }, { documents: tobe }] = await Promise.all([getJson(`/bundles/${row.id}/asis`), getJson(`/bundles/${row.id}/tobe`)]);
+    const [{ documents: asis }, { documents: tobe }] = await Promise.all([getJson(`/bundles/${row.id}/paragraphs?side=asis`), getJson(`/bundles/${row.id}/paragraphs?side=tobe`)]);
     const pickDoc = (docNo) => {
       const found = [...asis, ...tobe].find((document) => document.doc_no === docNo);
       if (!found) throw new Error(`showcase document ${docNo} not found`);
@@ -73,14 +73,10 @@ function loadShowcase() {
     return {
       id: row.id,
       doc: (docNo) => pickDoc(docNo).id,
-      group: (docNo, key) => {
-        const found = pickDoc(docNo).groups?.find((group) => group.key === key);
-        if (!found) throw new Error(`showcase As-is group ${docNo} ${key} not found`);
-        return found.id;
-      },
-      node: (docNo, path) => {
-        const found = pickDoc(docNo).nodes?.find((node) => node.path === path);
-        if (!found) throw new Error(`showcase To-be node ${docNo} ${path} not found`);
+      // 문단 id - 번호(label)로, 숨은 문단(다른 언어 짝)은 건너뛴다. 두 쪽 같다
+      paragraph: (docNo, label) => {
+        const found = pickDoc(docNo).paragraphs.find((paragraph) => paragraph.label === label && !paragraph.hidden);
+        if (!found) throw new Error(`showcase paragraph ${docNo} ${label} not found`);
         return found.id;
       },
     };
@@ -88,10 +84,10 @@ function loadShowcase() {
   return showcasePromise;
 }
 
-// Assign을 그 묶음에 커서를 둔 채 연 뒤 - 판과 커서 줄이 설 때까지
-async function waitAssign(page, groupId) {
+// Assign을 그 As-is 문단에 커서를 둔 채 연 뒤 - 판과 커서 줄이 설 때까지
+async function waitAssign(page, paragraphId) {
   await page.locator(id("assign-board")).waitFor({ timeout: T });
-  if (groupId !== undefined) await page.locator(`${id(`assign-group-${groupId}`)}[data-cursor]`).waitFor({ timeout: T });
+  if (paragraphId !== undefined) await page.locator(`${id(`assign-para-${paragraphId}`)}[data-cursor]`).waitFor({ timeout: T });
 }
 
 // 추천 카드가 나타날 때까지(점 넷이 0.4초 움직인 뒤 페이드) - AI 순위가 켜져 있으면 20초까지 기다린다
@@ -100,12 +96,12 @@ async function waitSuggestions(page, count = 1) {
   await page.waitForTimeout(500);
 }
 
-const assignPath = (groupKey) => (s) => `/bundles/${s.id}/assign?group=${s.group(...groupKey)}`;
+const assignPath = (paragraphKey) => (s) => `/bundles/${s.id}/assign?paragraph=${s.paragraph(...paragraphKey)}`;
 
 // 장면 목록 - marks는 번호 순서대로 가리킬 요소(Playwright 선택자)다.
 // app: 앱 안 사용 설명서에도 쓰는 장면 - name(그림 이름, 비우면 장면 이름), clip(이 요소만), clipTo(요소들을 감싼 상자), height(화면 위쪽 이만큼만),
 //      width(세 칸 화면처럼 1120에서는 답답한 장면의 화면 폭). clipTo는 시연 묶음의 id가 필요하면 (s) => [선택자…] 함수로 둔다. appOnly는 앱 안 설명서에만 쓴다
-// path는 글이거나 (s) => 글 - s는 loadShowcase()의 시연 묶음({ id, doc(번호), group(번호, 열쇠), node(번호, 경로) }). prep(page, s)도 같은 s를 받는다.
+// path는 글이거나 (s) => 글 - s는 loadShowcase()의 시연 묶음({ id, doc(번호), paragraph(번호, 문단 번호) }). prep(page, s)도 같은 s를 받는다.
 // mouseAt: [x, y] - 찍기 전에 마우스를 둘 곳(없으면 오른쪽 아래 구석, keepMouse면 prep이 둔 자리 그대로)
 // 그림을 설명서에 넣는 것은 정식 업데이트 때다(장면을 더하면 설명서의 그림 줄도 같은 커밋에서)
 const SCENES = [
@@ -128,7 +124,7 @@ const SCENES = [
     },
   },
   {
-    // Template 점수 칩에 올린 풀이(항목마다 ✓ · ✗) - 잘못 읽힌 섹션 번호가 있는 SOP-QA-2001 줄(Check section numbers 칩도 함께 보인다)
+    // Template 점수 칩에 올린 풀이(항목마다 ✓ · ✗) - SOP-QA-2001 줄
     name: "documents-template", appOnly: true, app: { width: 1280, clipTo: (s) => [id(`documents-row-${s.doc("SOP-QA-2001")}`), '[role="tooltip"]'] },
     user: "qa.member", keepMouse: true,
     path: (s) => `/bundles/${s.id}`,
@@ -144,7 +140,7 @@ const SCENES = [
     name: "assign", appOnly: true, app: { width: ASSIGN_WIDTH }, user: "qa.member", mouseAt: TOP_LEFT,
     path: assignPath(["SOP-QA-1001", "7.2"]),
     prep: async (page, s) => {
-      await waitAssign(page, s.group("SOP-QA-1001", "7.2"));
+      await waitAssign(page, s.paragraph("SOP-QA-1001", "7.2"));
       await waitSuggestions(page);
     },
   },
@@ -153,7 +149,7 @@ const SCENES = [
     name: "assign-recommend", appOnly: true, app: { width: ASSIGN_WIDTH, clipTo: [id("assign-links"), id("assign-panel")] }, user: "qa.member", mouseAt: TOP_LEFT,
     path: assignPath(["SOP-QA-1001", "7.2"]),
     prep: async (page, s) => {
-      await waitAssign(page, s.group("SOP-QA-1001", "7.2"));
+      await waitAssign(page, s.paragraph("SOP-QA-1001", "7.2"));
       await waitSuggestions(page, 2);
       await page.keyboard.press("2");
       await page.locator(`${id("assign-recommend-2")}[data-pointed]`).waitFor({ timeout: T });
@@ -166,10 +162,10 @@ const SCENES = [
     user: "qa.member", mouseAt: TOP_LEFT,
     path: assignPath(["SOP-QA-1004", "3.5"]),
     prep: async (page, s) => {
-      await waitAssign(page, s.group("SOP-QA-1004", "3.5"));
+      await waitAssign(page, s.paragraph("SOP-QA-1004", "3.5"));
       await page.locator(id("assign-tree-search")).fill("에탄올 70%로 닦는다");
-      // To-be 섹션 글은 찾기를 시작할 때 받아 오니 Similar 줄 표지(≈)가 설 때까지
-      await page.locator('[data-testid^="assign-tobe-line-"][data-testid$="-similar"]').first().waitFor({ timeout: T });
+      // To-be 줄의 Similar 표지(≈)가 설 때까지
+      await page.locator('[data-testid="assign-tobe"] [data-testid^="assign-line-"][data-testid$="-similar"]').first().waitFor({ timeout: T });
       await page.waitForTimeout(800);
     },
   },
@@ -178,33 +174,34 @@ const SCENES = [
     name: "assign-batch", appOnly: true, app: { width: ASSIGN_WIDTH, clip: id("assign-panel") }, user: "qa.member", mouseAt: TOP_LEFT,
     path: assignPath(["SOP-QA-1001", "7.1"]),
     prep: async (page, s) => {
-      await waitAssign(page, s.group("SOP-QA-1001", "7.1"));
+      await waitAssign(page, s.paragraph("SOP-QA-1001", "7.1"));
       await click(page, id("assign-tab-batch"));
       await page.locator('[data-testid^="assign-batch-item-"]').first().waitFor({ timeout: T });
     },
   },
   {
-    // 보낸 묶음의 Send 탭 - 시드가 바뀐 글로 미리 보낸 SOP-QA-1001 7.7: Sent to 카드 · 바뀌지 않음 칩 · Compare · 사유 칸 · Get suggestions
+    // 보낸 문단의 Send 탭 - 시드가 바뀐 글로 미리 보낸 SOP-QA-1001 7.7: Sent to 카드 · 바뀌지 않음 칩 · Compare · 사유 칸 · Get suggestions
     name: "assign-sent", appOnly: true, app: { width: ASSIGN_WIDTH, clip: id("assign-panel") }, user: "qa.member", mouseAt: TOP_LEFT,
     path: assignPath(["SOP-QA-1001", "7.7"]),
     prep: async (page, s) => {
-      await waitAssign(page, s.group("SOP-QA-1001", "7.7"));
+      await waitAssign(page, s.paragraph("SOP-QA-1001", "7.7"));
       await page.locator('[data-testid^="assign-target-"][data-testid$="-unchanged"]').first().waitFor({ timeout: T });
     },
   },
   {
-    // To-be 구조 바로잡기 - 본문 문장 "0.5 M …"이 연 섹션 0.5(SOP-QA-2001)의 ⋯ 메뉴: Edit number · title… · Merge into previous section
-    name: "assign-tobe-fix", appOnly: true,
-    app: { width: ASSIGN_WIDTH, clipTo: [id("assign-tobe"), '[data-testid^="assign-tobe-menu-"]'] }, user: "qa.member", mouseAt: TOP_LEFT,
+    // 문단 조작 - To-be SOP-QA-2001 6.1.2 문단 행의 ⋯ 메뉴(두 쪽 같은 항목: New paragraph here · Attach to paragraph above · Send to paragraph below · Hide …)
+    name: "assign-paragraph-fix", appOnly: true,
+    app: { width: ASSIGN_WIDTH, clipTo: [id("assign-tobe"), '[data-testid^="assign-menu-paragraph-"]'] }, user: "qa.member", mouseAt: TOP_LEFT,
     path: (s) => `/bundles/${s.id}/assign?doc=${s.doc("SOP-QA-2001")}`,
     prep: async (page, s) => {
       await page.locator(id("assign-board")).waitFor({ timeout: T });
-      const row = page.locator(id(`assign-node-${s.node("SOP-QA-2001", "0.5")}`));
+      const paragraphId = s.paragraph("SOP-QA-2001", "6.1.2");
+      const row = page.locator(id(`assign-para-${paragraphId}`));
       await row.waitFor({ timeout: T });
       await row.scrollIntoViewIfNeeded();
       await row.locator(".tree-tx").first().hover();
-      await click(page, id(`assign-node-${s.node("SOP-QA-2001", "0.5")}-menu`));
-      await page.locator('[data-testid^="assign-tobe-menu-"]').first().waitFor({ timeout: T });
+      await click(page, id(`assign-para-${paragraphId}-menu`));
+      await page.locator('[data-testid^="assign-menu-paragraph-"][data-testid$="-para-new_paragraph"]').first().waitFor({ timeout: T });
     },
   },
   {
@@ -212,7 +209,7 @@ const SCENES = [
     name: "assign-preview", appOnly: true, app: { width: ASSIGN_WIDTH, clip: id("assign-panel") }, user: "qa.member", mouseAt: TOP_LEFT,
     path: assignPath(["SOP-QA-1001", "7.6"]),
     prep: async (page, s) => {
-      await waitAssign(page, s.group("SOP-QA-1001", "7.6"));
+      await waitAssign(page, s.paragraph("SOP-QA-1001", "7.6"));
       await click(page, id("assign-tab-preview"));
       await page.locator(`${id("assign-original")}[data-state="ready"]`).waitFor({ timeout: ORIGINAL_T });
       await page.locator(`${id("assign-preview-tobe-original")}[data-state="ready"]`).waitFor({ timeout: ORIGINAL_T });
@@ -224,7 +221,7 @@ const SCENES = [
     name: "assign-sheet", appOnly: true, app: { width: ASSIGN_WIDTH, clip: id("assign-sheet") }, user: "qa.member", mouseAt: TOP_LEFT,
     path: assignPath(["SOP-QA-1001", "7.7"]),
     prep: async (page, s) => {
-      await waitAssign(page, s.group("SOP-QA-1001", "7.7"));
+      await waitAssign(page, s.paragraph("SOP-QA-1001", "7.7"));
       await page.keyboard.press("Space");
       await page.locator(`${id("assign-sheet-result-sheet")} tbody tr`).first().waitFor({ timeout: T });
       await page.waitForTimeout(800); // 시트가 올라오고 고른 행으로 따라가기까지

@@ -1104,7 +1104,7 @@ export async function run() {
   });
 
   // 그림 · 표 줄 짚기(사용자 요청 2026-12-06) - As-is 표 머리 줄 · 그림 줄, To-be 펼친 글의 표 줄을 누르면 열린 Preview가 원본의 그 표 · 그림으로 굴러 가 번쩍이고,
-  // Preview가 닫혀 있으면 줄 앞 표지(Show in Preview)가 열고 간다. 자리는 서버 값(/asis tables[].xml_path · 줄 xml_path, /tobe-nodes/{id}/lines place). 읽기만 한다
+  // Preview가 닫혀 있으면 줄 앞 표지(Show in Preview)가 열고 간다. 자리는 서버 값(GET /paragraphs?side= 의 tables[].xml_path · 줄 xml_path - 두 쪽 같다). 읽기만 한다
   await runStep("assign: pressing a figure or table row takes the Preview to that figure or table in the original", {}, async ({ page, takeShot }) => {
     /** 판의 굴려 간 자리(그림자 뿌리 안 [data-ov-lead]) - 태그 · 그림이 들었나 · 판 안에 보이나 */
     const readLead = (testId) =>

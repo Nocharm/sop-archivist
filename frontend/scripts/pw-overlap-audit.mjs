@@ -153,7 +153,7 @@ const assignScene = {
   user: "qa.member",
   run: async (page, report) => {
     await page.goto(`${BASE}/bundles/${BUNDLE}/assign`);
-    await page.locator('[data-testid^="assign-group-"]').first().waitFor({ timeout: T });
+    await page.locator('[data-testid^="assign-para-"]').first().waitFor({ timeout: T });
     await page.keyboard.press("j");
     await page.waitForTimeout(300);
     const audit = async (selector, skip = null) => {

@@ -3,6 +3,10 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.0.69(2026-12-06 정식 업데이트)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-10 — 감사 · 설명서 그림 스크립트를 문단 id로
+
+- `pw-layout-audit` · `pw-overlap-audit`은 `assign-para-`를 기다리고, `pw-manual-shots`는 시연 묶음을 `GET /paragraphs?side=`에서 번호(label)로 찾아 `?paragraph=` · `assign-para-`로 연다. 옛 To-be 구조 바로잡기 장면은 문단 메뉴 장면(`assign-paragraph-fix`, SOP-QA-2001 6.1.2)으로 — 설명서에 그림 줄이 없던 장면이라 그림은 정식 업데이트 때. 시연 시드를 임시 DB에 지어 장면이 찾는 문단 여섯이 있는지 봤다(장면 실행은 하지 않음).
+
 ## 2026-12-10 — 문단 줄 아이콘 칩에 이름을 다시 싣기
 
 - 한 문단 모델의 `GET /paragraphs`가 날 토큰만 보내 배정 화면 칩이 이름을 보이지 못했다(옛 `/asis`는 서버가 이름을 실었다, 화면은 `token.name`을 그린다 — 이름표를 붙이는 화면 코드는 없었다). 아이콘 판에서 이름을 붙인 뒤 다시 읽어도 칩이 `?`로 남던 icons 스모크의 실패. 서버가 읽을 때 `load_icon_names` → `name_tokens`로 싣는다(G15 — 이름 고르기는 서버). 시험 `test_icons_api` ac2 · ac3이 응답의 이름을 그대로 본다.
