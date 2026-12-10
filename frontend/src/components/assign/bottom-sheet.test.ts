@@ -11,7 +11,7 @@ import type { ParagraphLine, SideDocument } from "@/lib/api-paragraphs";
 import { pickParagraph } from "@/lib/assign-model";
 import { LangProvider } from "@/lib/i18n";
 import { buildParagraphIndex, listParagraphInfos } from "@/lib/paragraph-model";
-import { makeDocument } from "@/lib/paragraph-test-data";
+import { makeCard, makeDocument } from "@/lib/paragraph-test-data";
 
 const api = vi.hoisted(() => ({ getExportPreview: vi.fn(), downloadExport: vi.fn() }));
 vi.mock("@/lib/api-export", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-export")>()), ...api }));
@@ -46,7 +46,7 @@ const TOBE = [
 const ASIS_INDEX = buildParagraphIndex(ASIS);
 const ASIS_INFOS = listParagraphInfos(ASIS, ASIS_INDEX);
 const STATES = new Map<number, ParagraphState>([
-  [101, { id: 101, document_id: 1, state: "assigned", hidden: false, targets: [{ kind: "paragraph", paragraph_id: 2, via: "paragraph", mapping_id: 9 }], line_targets: null, cards: [] }],
+  [101, { id: 101, document_id: 1, state: "assigned", hidden: false, targets: [{ kind: "paragraph", paragraph_id: 2, via: "paragraph", mapping_id: 9 }], line_targets: null, cards: [makeCard(9, { line_ids: [1010, 1011] })] }],
   [102, { id: 102, document_id: 1, state: "unassigned", hidden: false, targets: [], line_targets: null, cards: [] }],
 ]);
 const previewRow = (paragraphId: number, text: string): PreviewRow => ({ cells: ["SOP", "1.0", "7", text, "", "", "", "", ""], meta: { paragraph_id: paragraphId, mapping_id: null, shared_cols: [] } });
@@ -88,7 +88,7 @@ async function mount(pick = pickParagraph(101), pickedTargetId: number | null = 
         LangProvider,
         null,
         createElement(BottomSheet, {
-          bundleId: 7, revision: 3, paragraphRevision: 3, asisInfos: ASIS_INFOS, asisIndex: ASIS_INDEX, pick, states: STATES, noJustification: new Set([101]),
+          bundleId: 7, revision: 3, paragraphRevision: 3, asisInfos: ASIS_INFOS, asisIndex: ASIS_INDEX, pick, states: STATES,
           tobeIndex: TOBE_INDEX, tobeInfos: TOBE_INFOS, pickedTargetId, onMoveTo, onShowTarget,
         }),
       ),
@@ -337,15 +337,18 @@ describe("BottomSheet tabs", () => {
     expect(find("assign-sheet-result-headers")?.children).toHaveLength(9);
   });
 
-  it("Match lists where each paragraph went, with No justification and not assigned yet", async () => {
+  it("Match lists one row per card - where it went, its state, an orange dot for empty fields, and not assigned yet", async () => {
     await mount();
     await key("keydown", "KeyM", "m");
 
     const sent = find("assign-sheet-match-101");
     expect(sent?.dataset.cur).toBe("");
-    expect(find("assign-sheet-match-101-target-2")?.textContent).toContain("WI-QA-0201 › Chapter 1 › 1.2");
-    expect(find("assign-sheet-match-101-target-2")?.textContent).toContain("Zero the balance");
-    expect(find("assign-sheet-match-101-nojustification")).not.toBeNull();
+    expect(find("assign-sheet-match-101-card-9-target-2")?.textContent).toContain("WI-QA-0201 › Chapter 1 › 1.2");
+    expect(find("assign-sheet-match-101-card-9-target-2")?.textContent).toContain("Zero the balance");
+    expect(find("assign-sheet-match-101-card-9-state")?.dataset.state).toBe("changed");
+    const dot = find("assign-sheet-match-101-card-9-todo");
+    expect(dot?.dataset.todo).toBe("noSummary noJustification");
+    expect(dot?.getAttribute("aria-label")).toContain("no justification yet");
     expect(find("assign-sheet-match-102")?.textContent).toContain("— not assigned yet");
     expect(find("assign-sheet-match-201")).toBeNull();
   });
@@ -354,7 +357,7 @@ describe("BottomSheet tabs", () => {
     await mount();
     await key("keydown", "KeyM", "m");
     await act(async () => find("assign-sheet-match-102")?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    await act(async () => find("assign-sheet-match-101-target-2")?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    await act(async () => find("assign-sheet-match-101-card-9-target-2")?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
 
     expect(onMoveTo.mock.calls).toEqual([[102]]);
     expect(onShowTarget.mock.calls).toEqual([[2]]);

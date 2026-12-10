@@ -313,14 +313,24 @@ export async function run() {
     await wait(page, "assign-sheet-match");
     const doc = expectRows(await cursorId(page)).doc;
     check("M turns the open sheet to Match", (await sheet.getAttribute("data-tab")) === "match" && (await sheet.getAttribute("data-state")) === "kept");
-    check("Match has one row per group of the document", (await page.locator('[data-testid="assign-sheet-match"] td[rowspan]').count()) === doc.paragraphs.length, String(doc.paragraphs.length));
+    check("Match starts one row group per paragraph of the document", (await page.locator('[data-testid="assign-sheet-match"] tr[data-first]').count()) === doc.paragraphs.length, String(doc.paragraphs.length));
     const states = (await readMappings(page, enBundleId)).paragraphs;
+    // 행 = 서버 카드(= Excel 행) - 덜 보낸 줄이 있는 문단(Partial)은 그 줄 덩어리 행이 더 붙는다
+    const docStates = doc.paragraphs.map((group) => states.find((item) => stateId(item) === group.id));
+    const rowsOf = await page.locator('[data-testid="assign-sheet-match"] tbody tr').evaluateAll((rows) => rows.map((row) => row.getAttribute("data-hv")));
+    const wantRows = docStates.map((item) => (item === undefined || item.state === "partial" ? null : Math.max(1, item.cards.length)));
+    const gotRows = doc.paragraphs.map((group) => rowsOf.filter((hv) => hv === `g:${group.id}`).length);
+    check("Match has one row per card of each paragraph", wantRows.every((want, at) => (want === null ? gotRows[at] >= 1 : gotRows[at] === want)), JSON.stringify({ wantRows, gotRows }));
+    const ownCards = docStates.flatMap((item) => (item?.cards ?? []).filter((card) => card.editable));
+    const marks = (suffix) => page.locator(`[data-testid="assign-sheet-match"] [data-testid$="${suffix}"]`).count();
+    check("each own card shows its Same text · Changed", (await marks("-state")) === ownCards.filter((card) => card.state !== null).length, String(ownCards.length));
+    check("each card with an empty field has one orange dot", (await marks("-todo")) === ownCards.filter((card) => card.no_change_summary || card.no_justification).length);
     const unsent = doc.paragraphs.find((group) => states.find((state) => stateId(state) === group.id)?.state === "unassigned");
     if (unsent !== undefined) check("a group not sent says not assigned yet", (await getText(page, `assign-sheet-match-${unsent.id}`)).includes("— not assigned yet"), await getText(page, `assign-sheet-match-${unsent.id}`));
     await takeShot("assign-sheet-match.png");
 
     const target = doc.paragraphs[0].id;
-    await page.locator(`[data-testid="assign-sheet-match-${target}"] td[rowspan]`).click();
+    await page.locator(`[data-testid="assign-sheet-match-${target}"] td.bsh-mt-from`).click();
     check("a Match row moves the cursor", (await cursorId(page)) === target, String(await cursorId(page)));
     const section = page.locator('[data-testid^="assign-sheet-match-"][data-testid*="-target-"]').first();
     if ((await section.count()) > 0) {
@@ -2313,7 +2323,7 @@ export async function run() {
     await clickAsis(page, other.id);
     await page.keyboard.press("m");
     await wait(page, "assign-sheet-match");
-    await page.locator(`[data-testid="assign-sheet-match-${groupId}"] td[rowspan]`).hover();
+    await page.locator(`[data-testid="assign-sheet-match-${groupId}"] td.bsh-mt-from`).hover();
     await linkedOf(page, `assign-para-${groupId}`).waitFor({ state: "attached", timeout: T });
     check("hovering a Match row points at its As-is row", (await linkedOf(page, `assign-sheet-match-${groupId}`).count()) === 0);
     await page.keyboard.press("Space");

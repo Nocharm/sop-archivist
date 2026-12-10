@@ -15,6 +15,10 @@
 - 스텝 1 검토에서 고친 것: 되돌리기 뒤 받은 문단에 문단째 표시가 남으면 새 줄이 가려졌다 → 쓰는 길마다 막지 않고 읽을 때 힘 있는 표시를 가른다(`pick_live_marks`). 번호 문장인 첫 줄과, 보낸 줄이 모두 다른 곳으로 간 문단도 이제 남은 것에 나온다. 다시 실을 때 사람이 쓴 글을 먼저 물려준다. `mark`는 저장에 혼자 온다.
 - 스텝 2(`feat/tobe-only-2-excel`): 실은 문단은 Excel에서 As-is 네 칸이 `-`인 행이다 — To-be 차례로 바로 앞을 받은 As-is 묶음 다음. 새 줄만 실은 행도 자리는 문단 번호로 적는다. 남은 일에 `tobeOnly`를 더했고, 사유가 빈 실은 행은 있던 항목에 함께 센다.
 
+## 2026-12-11 — Match를 카드(= Excel 행) 한 행씩(v2.3.73, `feat/match-cards`)
+
+- 사용자 결정(결정 페이지 다섯, 모두 추천안 + 점에 툴팁): Match가 v2.3.62 카드 이전 꼴이라 같은 To-be 문단의 줄 대상이 하나로 접히고(`kind:paragraph_id` 열쇠), 어느 As-is 줄이 어디로 · 바뀜/같음 · Change summary 빈 칸 · 문서째 물려받음이 안 보였다 → 서버 `ParagraphState.cards`를 한 행씩 편다(판정 사본 없음). 빈 칸 점은 나무 칩과 같은 `listCardTodos`(`listParagraphTodos`가 그것을 합친다), 대상 없는 줄 덩어리는 서버 `line_targets`의 빈 목록에서. To-be 기준 보기는 두지 않는다 — 3차 New 탭이 맡는다.
+- 쓰는 곳이 없어진 `listNoJustificationParagraphs`를 걷었다.
 ## 2026-12-11 — 열린 작은 단추의 호버(v2.3.72, `fix/mini-button-hover`)
 
 - 보낸 곳 카드의 Pick list · Compare가 열린 채 마우스를 올리면 `.btn:hover`의 밝은 바탕이 이겨 흰 글이 묻혔다 → 열린 때의 호버 칠을 주 버튼과 같은 `--accent-hover`로. 같은 꼴(눌림 · 펼침 칠을 호버가 덮는 것)은 다른 화면에 없었다.
