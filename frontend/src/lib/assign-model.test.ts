@@ -22,6 +22,7 @@ import {
   buildRemoveTargetCommand,
   buildSendCommand,
   clickLine,
+  extendLines,
   clickParagraph,
   countChangedRows,
   countDocumentProgress,
@@ -186,6 +187,17 @@ describe("pick", () => {
     expect(pick.paragraphs).toEqual([102, 103]);
     pick = extendPick(extendPick(extendPick(pick, ORDER, -1), ORDER, -1), ORDER, -1);
     expect(pick).toMatchObject({ cursor: 101, anchor: 102, paragraphs: [101, 102] });
+  });
+
+  it("Shift+J/K on picked lines grows and shrinks the line range from the line anchor, inside the paragraph", () => {
+    const lines = [1, 2, 3, 4];
+    let pick = clickLine(EMPTY_PICK, 9, lines, 2, { shift: false, ctrl: false });
+    pick = extendLines(extendLines(pick, lines, 1), lines, 1);
+    expect(pick).toMatchObject({ cursor: 9, lines: [2, 3, 4], lineAnchor: 2 });
+    expect(extendLines(pick, lines, 1).lines).toEqual([2, 3, 4]); // 끝에서 멈춘다
+    pick = extendLines(extendLines(extendLines(pick, lines, -1), lines, -1), lines, -1);
+    expect(pick.lines).toEqual([1, 2]);
+    expect(extendLines(pickParagraph(9), lines, 1)).toEqual(pickParagraph(9)); // 고른 줄이 없으면 그대로
   });
 
   it("five paragraphs picked with Shift+J are five paragraph sources", () => {

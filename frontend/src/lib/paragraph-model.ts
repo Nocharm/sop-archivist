@@ -105,45 +105,21 @@ export function listPickableLines(info: Pick<ParagraphInfo, "lines" | "paragraph
   return listBodyLines(info, false).filter(isContentLine).map((line) => line.id);
 }
 
-/**
- * 표마다 첫 줄(표 읽기 · 표 짚기의 손잡이) - 표 차례만 보는 보이기 계산이다. 숨은 줄은 건너뛴다: 표 자리 줄(kind table, 글 없음)은 서버가
- * 숨겨 보내므로 그것을 손잡이로 두면 숨은 줄 보기 밖에서는 손잡이가 없다
- */
-export function findTableHeads(lines: readonly Pick<ParagraphLine, "id" | "table_index" | "hidden">[]): Map<number, number> {
-  const heads = new Map<number, number>();
-  const seen = new Set<number>();
-  for (const line of lines) {
-    if (line.table_index === null || line.hidden || seen.has(line.table_index)) continue;
-    seen.add(line.table_index);
-    heads.set(line.id, line.table_index);
-  }
-  return heads;
-}
-
-/** 표 읽기 항목을 둘 표 - 그 줄이 표의 첫 줄이고 서버가 표 읽기 값을 보냈으며 WI 틀 표가 아니다 */
-export function readLineTable(document: Pick<SideDocument, "lines" | "tables">, lineId: number): LineTable | null {
-  const tableIndex = findTableHeads(document.lines).get(lineId);
-  if (tableIndex === undefined) return null;
-  const table = document.tables?.find((item) => item.index === tableIndex);
+/** 그 줄이 손잡이인 표 - 손잡이 줄은 서버가 정해 보낸다(tables[].head_line_id - 표의 첫 보이는 줄, G15). WI 틀 표는 문서 뼈대라 없다 */
+function findHandleTable(document: Pick<SideDocument, "tables">, lineId: number): LineTable | null {
+  const table = document.tables?.find((item) => item.head_line_id === lineId);
   return table === undefined || table.is_frame ? null : table;
 }
 
-/** 문서마다 한 번 센 표 첫 줄 - 줄 행마다 문서 줄 전부를 다시 돌지 않게(받은 문서가 바뀌면 새 배열이라 다시 센다) */
-const TABLE_HEADS = new WeakMap<readonly ParagraphLine[], Map<number, number>>();
+/** 표 읽기 항목을 둘 표 - 그 줄이 서버가 정한 표 손잡이 줄이다 */
+export function readLineTable(document: Pick<SideDocument, "tables">, lineId: number): LineTable | null {
+  return findHandleTable(document, lineId);
+}
 
-/**
- * 표 짚기(Preview가 원본의 그 표로) - 그 줄이 원본 자리를 아는 표의 첫 보이는 줄이면 그 표. WI 틀 표는 문서 뼈대라 짚지 않는다.
- * 자리는 서버 값(tables[].xml_path)이다
- */
-export function readJumpTable(document: Pick<SideDocument, "lines" | "tables">, lineId: number): LineTable | null {
-  let heads = TABLE_HEADS.get(document.lines);
-  if (heads === undefined) {
-    heads = findTableHeads(document.lines);
-    TABLE_HEADS.set(document.lines, heads);
-  }
-  const tableIndex = heads.get(lineId);
-  const table = tableIndex === undefined ? undefined : document.tables?.find((item) => item.index === tableIndex);
-  return table === undefined || table.is_frame || !table.xml_path ? null : table;
+/** 표 짚기(Preview가 원본의 그 표로) - 손잡이 줄이고 서버가 원본 자리(tables[].xml_path)를 보낸 표 */
+export function readJumpTable(document: Pick<SideDocument, "tables">, lineId: number): LineTable | null {
+  const table = findHandleTable(document, lineId);
+  return table === null || !table.xml_path ? null : table;
 }
 
 /** 표를 다르게 읽을 수 있는 방식 - 띠 표는 제목 줄 ↔ 칸 줄, 그 밖의 표는 칸 줄 ↔ 행 줄(서버가 같은 규칙으로 다시 본다) */
@@ -193,8 +169,21 @@ export function readRowNumber(paragraph: Pick<Paragraph, "label">): string {
 
 /** 메뉴를 연 대상 - 문단 행(L = 대표 줄)이거나 펼친 줄 하나(고른 줄 위에서 열었으면 lines는 고른 줄 전부, 문서 차례) */
 export type MenuSubject =
-  | { kind: "paragraph"; info: ParagraphInfo }
+  /** selection - 고른 문단 여럿 위에서 열었으면 그 문단들(목록 차례, 연 문단 포함). 하나면 없다 */
+  | { kind: "paragraph"; info: ParagraphInfo; selection?: readonly ParagraphInfo[] }
   | { kind: "line"; info: ParagraphInfo; line: ParagraphLine; lines: readonly ParagraphLine[] };
+
+/** 고른 문단 여럿 위에서 연 메뉴의 문단들 - 연 문단이 고름 안이고 고름이 둘 이상일 때만(차례는 받은 infos 차례), 아니면 undefined */
+export function readMenuSelection(info: ParagraphInfo, selected: ReadonlySet<number>, infos: readonly ParagraphInfo[]): ParagraphInfo[] | undefined {
+  if (selected.size < 2 || !selected.has(info.paragraph.id)) return undefined;
+  const picked = infos.filter((item) => selected.has(item.paragraph.id));
+  return picked.length < 2 ? undefined : picked;
+}
+
+/** 여러 문단 고름이면 그 문단들 - 문단 조작(새 문단 · 붙이기 · 보내기) · 줄 손질은 꺼지고 숨기기 · 보이기만 그 문단들의 줄 전부에 닿는다(§6.1) */
+function readGroup(subject: MenuSubject): readonly ParagraphInfo[] | null {
+  return subject.kind === "paragraph" && subject.selection !== undefined && subject.selection.length > 1 ? subject.selection : null;
+}
 
 export type MenuItemId = ParagraphEditOp;
 
@@ -220,6 +209,22 @@ function readSubjectLines(subject: MenuSubject): readonly ParagraphLine[] {
  * 숨기기 · 보이기는 늘 켜진다(다 숨으면 문단이 숨는다 - §6.1). 나누기 · 붙이기는 줄 하나일 때, 표 읽기는 표 첫 줄에서 서버가 표 값을 보냈을 때만(틀 표 제외)
  */
 export function menuItemsFor(subject: MenuSubject): ParagraphMenuItem[] {
+  const group = readGroup(subject);
+  if (group !== null) {
+    // 숨기기 · 보이기는 한 문서 안에서만 보낸다(조작 하나 = 문서 하나 - 되돌리기도 문서마다)
+    const isOneDocument = group.every((item) => item.document.id === subject.info.document.id);
+    const isHidden = group.every((item) => item.paragraph.hidden);
+    return [
+      { id: "new_paragraph", labelKey: "assign.para.newHere", enabled: false, section: "paragraph" },
+      { id: "attach_up", labelKey: "assign.para.attachUp", enabled: false, section: "paragraph" },
+      { id: "send_down", labelKey: "assign.para.sendDown", enabled: false, section: "paragraph" },
+      isHidden
+        ? { id: "show", labelKey: "assign.para.showParagraph", enabled: isOneDocument, section: "paragraph" }
+        : { id: "hide", labelKey: "assign.para.hideParagraph", enabled: isOneDocument, section: "paragraph" },
+      { id: "split_line", labelKey: "assign.para.split", enabled: false, section: "line" },
+      { id: "join_next", labelKey: "assign.para.join", enabled: false, section: "line" },
+    ];
+  }
   const lines = readSubjectLines(subject);
   const first = lines[0];
   const last = lines[lines.length - 1];
@@ -247,8 +252,9 @@ export function menuItemsFor(subject: MenuSubject): ParagraphMenuItem[] {
 /** 조작이 닿을 줄 - 문단 행의 숨기기 · 보이기는 문단의 줄 전부, 그 밖의 문단 행 조작은 대표 줄, 줄은 메뉴를 연 줄(고른 줄 위면 고른 줄 전부) */
 export function buildEditInput(op: ParagraphEditOp, subject: MenuSubject, payload?: ParagraphEditInput["payload"]): ParagraphEditInput {
   const isWhole = subject.kind === "paragraph" && (op === "hide" || op === "show");
+  const group = readGroup(subject);
   // 표 읽기는 표 하나(payload.table_index)에 닿고 줄을 싣지 않는다(api-contract 2.3 "read_table은 비워 둔다")
-  const lines = op === "read_table" ? [] : isWhole ? subject.info.lines : readSubjectLines(subject);
+  const lines = op === "read_table" ? [] : isWhole ? (group ?? [subject.info]).flatMap((item) => item.lines) : readSubjectLines(subject);
   return { op, document_id: subject.info.document.id, line_ids: lines.map((line) => line.id), ...(payload === undefined ? {} : { payload }) };
 }
 
@@ -257,6 +263,30 @@ export function readMenuLines(info: ParagraphInfo, line: ParagraphLine, pickedLi
   if (!pickedLineIds.includes(line.id)) return [line];
   const picked = new Set(pickedLineIds);
   return info.lines.filter((candidate) => picked.has(candidate.id));
+}
+
+/**
+ * 조작이 지운 문단과 그 줄을 받은 문단 - 커서가 지워진 문단에 있었으면 받은 문단으로 옮긴다(맨 위로 튀지 않게). 조작 전의 차례로 센다:
+ * 위에 붙이기는 문단 첫 줄부터 고른 끝 줄까지가 앞 문단으로 가니 끝 줄이 문단의 마지막 줄이면 지워지고 받은 곳은 앞 문단, 다음으로 보내기는
+ * 고른 첫 줄부터 문단 끝이 다음 문단으로 가니 첫 줄이 문단의 첫 줄이면 지워지고 받은 곳은 다음 문단(api-contract 2.3). 지워지지 않으면 null
+ */
+export function planCursorAfterEdit(input: Pick<ParagraphEditInput, "op" | "document_id" | "line_ids">, index: ParagraphIndex): { removedId: number; receiverId: number } | null {
+  if ((input.op !== "attach_up" && input.op !== "send_down") || input.line_ids.length === 0) return null;
+  const lineId = input.op === "attach_up" ? input.line_ids[input.line_ids.length - 1] : input.line_ids[0];
+  let owner: ParagraphInfo | undefined;
+  for (const info of index.values()) {
+    if (info.document.id === input.document_id && info.lines.some((line) => line.id === lineId)) {
+      owner = info;
+      break;
+    }
+  }
+  if (owner === undefined) return null;
+  const edge = input.op === "attach_up" ? owner.lines[owner.lines.length - 1] : owner.lines[0];
+  if (edge?.id !== lineId) return null;
+  const order = owner.document.paragraphs;
+  const at = order.findIndex((paragraph) => paragraph.id === owner.paragraph.id);
+  const receiver = order[input.op === "attach_up" ? at - 1 : at + 1];
+  return receiver === undefined ? null : { removedId: owner.paragraph.id, receiverId: receiver.id };
 }
 
 /** 확인할 매핑 수 - 서버가 쓰지 않고(applied: false) 지울 매핑 수를 보냈을 때만, 아니면 null */

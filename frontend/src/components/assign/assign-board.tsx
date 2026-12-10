@@ -24,7 +24,7 @@ import { BottomSheet } from "@/components/assign/bottom-sheet";
 import { IconsNotice } from "@/components/assign/icons-notice";
 import { LinkGutter } from "@/components/assign/link-gutter";
 import { OriginalPane } from "@/components/assign/original-pane";
-import { ParagraphTree, type LineClickHow } from "@/components/assign/paragraph-tree";
+import { ParagraphTree, type AsisDecor, type LineClickHow, type TobeDecor } from "@/components/assign/paragraph-tree";
 import { PreviewFloat } from "@/components/assign/preview-float";
 import { PreviewModeSwitch } from "@/components/assign/preview-mode-switch";
 import { PreviewSide } from "@/components/assign/preview-side";
@@ -68,7 +68,9 @@ import {
   countSourcesByTarget,
   countProgress,
   countStateFilters,
+  extendLines,
   extendPick,
+  EMPTY_PICK,
   findNextUnassigned,
   findParagraphLineHits,
   readFindLineSeed,
@@ -102,7 +104,7 @@ import { useHiddenView } from "@/lib/use-hidden-view";
 import { useI18n } from "@/lib/i18n";
 import { countReplacedRows } from "@/lib/justification-model";
 import { navigate } from "@/lib/nav-buffer";
-import { buildParagraphIndex, hasLinesBelow, listParagraphInfos, listPickableLines, readConfirmCount, type ParagraphIndex } from "@/lib/paragraph-model";
+import { buildParagraphIndex, hasLinesBelow, listParagraphInfos, listPickableLines, planCursorAfterEdit, readConfirmCount, type ParagraphIndex } from "@/lib/paragraph-model";
 import { applyAsisJump, applyTobeJump, formatJumpBasis, pickActiveJump, type JumpRequest, type PreviewJump } from "@/lib/preview-jump-model";
 import { readTobePreviewTarget } from "@/lib/preview-model";
 import { readTobePaint } from "@/lib/tobe-original-model";
@@ -143,7 +145,6 @@ import { NO_LINES_OPEN, closeLinesByPerson, isLinesOpen, listOpenLines, openLine
 
 const NO_CANDIDATES: readonly RecommendCandidate[] = [];
 const NO_IDS: ReadonlySet<number> = new Set();
-const NO_LINES: readonly number[] = [];
 const NO_FOLDS: TreeFolds = { paragraphs: NO_IDS, documents: NO_IDS };
 // 화면의 To-be 문단이 낡아 거절된 보내기(문단 조작으로 사라진 문단) - 최신 문단을 다시 읽는다
 const STALE_TARGET_CODES: ReadonlySet<string> = new Set(["target_paragraph_not_in_bundle"]);
@@ -267,6 +268,10 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const [pickedFor, setPickedFor] = useState<number | null>(null);
   // To-be 문단을 누른 때의 As-is 고름 - 고름이 그대로인 동안 → · ←는 그 문단의 줄을 여닫는다. As-is를 고르거나 옮기면 다시 커서 문단의 줄
   const [targetKeysPick, setTargetKeysPick] = useState<PickState | null>(null);
+  // To-be 줄 고름(두 손질 도구는 같다 - 사용자 결정 2026-12-10): 문단 메뉴의 대상만 정하고 보낼 곳(pickedTargetId)은 바꾸지 않는다. 같은 PickState 꼴(clickLine · extendLines)
+  const [tobeLinePick, setTobeLinePick] = useState<PickState>(EMPTY_PICK);
+  // To-be 줄을 누른 때의 As-is 고름 - 그대로인 동안 Shift+J/K는 To-be 줄 범위를 넓힌다(→ · ←의 targetKeysPick과 같은 규칙)
+  const [tobeLineKeysPick, setTobeLineKeysPick] = useState<PickState | null>(null);
   // 겨눈 줄(사용자 요청 2026-12-07) - 첫 누르기로 문단을 고른 채 겨눈 문단 안 줄, 한 번 더 누르면 그 줄만 고른다. 고름이 그 문단 하나에서 벗어나면 푼다(아래 그리는 중 맞추기)
   const [armed, setArmed] = useState<{ paragraphId: number; lineId: number } | null>(null);
   // 마지막으로 본 As-is 고름(subjectKey) - 바뀌면 To-be Tree에서 고른 문단을 푼다(아래 그리는 중 맞추기)
@@ -650,6 +655,12 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     setPick((prev) => armLineParagraph(prev, paragraphId));
     flashArmedLine(paragraphId, lineId);
   });
+  // To-be 문단 안 줄 - 누르기 하나 · Shift 범위 · Ctrl 하나씩(As-is clickLine과 같은 규칙). 문단 메뉴가 고른 줄 전부에 닿는다
+  const handleTobeLineClick = useLatestCallback((paragraphId: number, lineId: number, mods: ClickMods) => {
+    const info = tobeIndex.get(paragraphId);
+    setTobeLinePick((prev) => clickLine(prev, paragraphId, info === undefined ? [] : listPickableLines(info), lineId, mods));
+    setTobeLineKeysPick(rawPick);
+  });
   const handleToggleAsisLines = useLatestCallback((paragraphId: number) => setLinesOpen("asis", paragraphId, !openAsis.has(paragraphId)));
   const handleToggleTobeLines = useLatestCallback((paragraphId: number) => setLinesOpen("tobe", paragraphId, !openTobe.has(paragraphId)));
   // 저절로 연 줄의 "+ n more" - 사람이 연 것으로 바꿔 모두 보인다
@@ -682,9 +693,15 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   /** 문단 조작 · 되돌리기의 응답 - 받아들여졌으면 그 쪽의 문단과 매핑을 다시 읽고(줄이 기다린다, 추천은 새 revision으로 다시 묻는다), 지울 매핑이 있어 멈췄으면 확인 창 */
   async function handleParagraphResult(result: ParagraphEditResult, command: ParagraphCommand) {
     if (result.applied) {
+      // 조작이 지운 문단에 있던 커서 · 고른 곳은 그 줄을 받은 문단으로(맨 위로 튀지 않게) - 받은 문단은 조작 전후 모두 있어 다시 읽기 전에 옮긴다.
+      // 판정은 조작 전 차례로(paragraph-model planCursorAfterEdit)
+      const moved = command.type === "paragraph_edit" ? planCursorAfterEdit(command.input, command.side === "asis" ? asisIndex : tobeIndex) : null;
+      if (moved !== null && command.side === "asis") setPick((prev) => (prev.cursor === moved.removedId || prev.paragraphs.includes(moved.removedId) ? pickParagraph(moved.receiverId) : prev));
+      if (moved !== null && command.side === "tobe") setPickedTargetId((prev) => (prev === moved.removedId ? moved.receiverId : prev));
       await store.applyParagraphEdit(command.side, result.revision);
       // 줄이 나뉘고 붙으면 고른 줄이 사라질 수 있다 - 줄 고름을 비운다(문단 고름은 그릴 때 거른다)
       if (command.side === "asis") setPick((prev) => (prev.lines.length === 0 ? prev : { ...prev, lines: [], lineAnchor: null }));
+      else setTobeLinePick(EMPTY_PICK);
       return;
     }
     const count = readConfirmCount(result);
@@ -762,7 +779,26 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   });
 
   // To-be Tree의 문단을 눌렀다 - 고른 문단을 그냥 다시 누르면 줄을 여닫는다(사용자 요청 2026-12-07), 아니면 보낼 곳으로 고른다
+  // 두 Tree의 장식 - 그릴 때마다 새 객체를 주면 memo된 Tree가 매번 다시 그려진다
+  const asisDecor = useMemo<AsisDecor>(
+    () => ({
+      states: view.paragraphs,
+      pending,
+      noJustification: noJustificationParagraphs,
+      documentTargets: view.documents,
+      documentProgress,
+      tobeIndex,
+      hasTarget: pickedTargetId !== null,
+      onMenuAction: handleMenuAction,
+      confirmed: confirmedParagraphs,
+    }),
+    [view.paragraphs, pending, noJustificationParagraphs, view.documents, documentProgress, tobeIndex, pickedTargetId, handleMenuAction, confirmedParagraphs],
+  );
+  const tobeDecor = useMemo<TobeDecor>(() => ({ counts: targetCounts, fromKeys: hover.fromKeys, links, pointedId: pointedTargetId }), [targetCounts, hover.fromKeys, links, pointedTargetId]);
+
   const handleTargetClick = useLatestCallback((paragraphId: number, mods: ClickMods) => {
+    // 문단을 누르면 그 전에 고른 To-be 줄은 푼다(As-is도 문단을 누르면 줄 고름이 빈다)
+    setTobeLinePick(EMPTY_PICK);
     if (paragraphId === rawPickedTargetId && !isDwelling) {
       // → · ←도 다시 이 문단의 줄 - 마지막으로 누른 Tree가 To-be다
       setTargetKeysPick(rawPick);
@@ -891,7 +927,14 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       }
       case "extend_next":
       case "extend_prev": {
-        const next = extendPick(pick, order, hit.id === "extend_next" ? 1 : -1);
+        const delta = hit.id === "extend_next" ? 1 : -1;
+        // 마지막으로 누른 것이 To-be 줄이면 그 문단 안 줄 범위를 넓힌다(문단 메뉴의 대상 - 보낼 곳은 그대로)
+        if (tobeLineKeysPick === rawPick && tobeLinePick.lines.length > 0) {
+          const lineInfo = tobeLinePick.cursor === null ? undefined : tobeIndex.get(tobeLinePick.cursor);
+          setTobeLinePick(extendLines(tobeLinePick, lineInfo === undefined ? [] : listPickableLines(lineInfo), delta));
+          break;
+        }
+        const next = extendPick(pick, order, delta);
         setPick(next);
         if (next.cursor !== null) setScrollTo(scrollToParagraph(next.cursor));
         break;
@@ -1100,6 +1143,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
             />
             <ParagraphTree
               side="asis"
+              documents={asis}
               bundleId={bundleId}
               plan={asisPlan}
               nDocuments={asis.length}
@@ -1124,17 +1168,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               pickedLines={pick.lines}
               armedLineId={armed?.lineId ?? null}
               linkedIds={hover.links.asis}
-              asis={{
-                states: view.paragraphs,
-                pending,
-                noJustification: noJustificationParagraphs,
-                documentTargets: view.documents,
-                documentProgress,
-                tobeIndex,
-                hasTarget: pickedTargetId !== null,
-                onMenuAction: handleMenuAction,
-                confirmed: confirmedParagraphs,
-              }}
+              asis={asisDecor}
               onParagraphClick={handleParagraphClick}
               onLineClick={handleLineClick}
               onOpenPreview={handleOpenAsisPreview}
@@ -1144,6 +1178,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
             <LinkGutter view={links} readHoverEnds={readHoverEnds} hoverParagraphId={hover.links.hoverParagraphId} humanPointedId={pointedCandidate?.paragraph_id ?? null} found={search.tobeHitIds} />
             <ParagraphTree
               side="tobe"
+              documents={tobe}
               bundleId={bundleId}
               plan={tobePlan}
               nDocuments={tobe.length}
@@ -1165,13 +1200,15 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
               cursorId={pickedTargetId}
               selected={pickedTargets}
               ancestors={tobeAncestors}
-              pickedLines={NO_LINES}
+              pickedLines={tobeLinePick.lines}
+              linePickParagraphId={tobeLinePick.cursor}
               armedLineId={null}
               focusDocumentId={startView.tobeDocumentId}
               focusParagraphId={tobeFocus}
               linkedAnchors={hover.anchors}
-              tobe={{ counts: targetCounts, fromKeys: hover.fromKeys, links, pointedId: pointedTargetId }}
+              tobe={tobeDecor}
               onParagraphClick={handleTargetClick}
+              onLineClick={handleTobeLineClick}
               onOpenPreview={handleOpenTobePreview}
               onJump={handleJump}
               onEdit={handleEdit}

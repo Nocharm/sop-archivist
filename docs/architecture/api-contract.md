@@ -241,6 +241,7 @@ interface Table {
   read_as_auto: "paragraphs" | "rows" | "heading";   // 파서가 고른 읽기
   is_frame: boolean;         // WI 틀 표 — 읽기 항목 · 짚기를 두지 않는다
   xml_path: string;          // 원본 보기의 그 표 자리
+  head_line_id: number | null;   // 표의 손잡이 줄 — 문서 차례로 그 표의 첫 보이는 줄(숨은 표 자리 줄은 건너뜀), 없으면 null. 화면의 Read table as… · 표 짚기가 이 줄에 선다
 }
 
 interface Paragraph {
@@ -253,6 +254,7 @@ interface Paragraph {
   head_line_id: number | null;
   hidden: boolean;           // 줄이 모두 숨었다 — 진행 수 · Excel · 추천 · Batch에서 빠진다
   order_break: boolean;      // 번호 튐 ⚠(툴팁만)
+  order_break_from: string;  // 번호 튐이면 바로 앞에 나온 번호(툴팁 "2.2 → 1.4"), 아니면 ""
   counts: { lines: number; hidden_lines: number };   // 보이는 줄(대표 줄 포함) · 숨은 줄 수
   can_attach_up: boolean;    // 문단 행 메뉴(대표 줄로 보내는 조작)를 켤지 — 서버 판정(paragraph_edit, 줄의 can_*와 같은 함수)
   can_send_down: boolean;

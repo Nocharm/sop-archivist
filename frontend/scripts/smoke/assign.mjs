@@ -1109,9 +1109,9 @@ export async function run() {
     const waitLead = (testId, isWanted) => readUntil(() => readLead(testId), (lead) => lead !== null && lead.inView && isWanted(lead));
 
     const asis = await readSide(page, enBundleId, "asis");
-    // 표의 첫 보이는 줄이 짚기 손잡이다(표 자리 줄 kind table은 서버가 숨겨 보낸다 - lib/paragraph-model readJumpTable)
+    // 표의 손잡이 줄은 서버가 정한다(tables[].head_line_id - 첫 보이는 줄, 숨은 표 자리 줄은 건너뛴다)
     const tableHit = asis
-      .flatMap((document) => (document.tables ?? []).filter((table) => !table.is_frame && table.xml_path).map((table) => ({ table, line: document.lines.find((line) => line.table_index === table.index && !line.hidden) })))
+      .flatMap((document) => (document.tables ?? []).filter((table) => !table.is_frame && table.xml_path).map((table) => ({ table, line: document.lines.find((line) => line.id === table.head_line_id) })))
       .filter((hit) => hit.line !== undefined && !hit.line.is_head)
       .map((hit) => ({ ...hit, group: asis.flatMap((document) => document.paragraphs).find((paragraph) => paragraph.id === hit.line?.paragraph_id) }))
       .find((hit) => hit.line !== undefined && hit.group !== undefined);
@@ -1158,7 +1158,7 @@ export async function run() {
       const tobe = await readSide(page, enBundleId, "tobe");
       let tobeHit;
       for (const document of tobe) {
-        const heads = (document.tables ?? []).filter((table) => !table.is_frame && table.xml_path).map((table) => document.lines.find((one) => one.table_index === table.index && !one.hidden));
+        const heads = (document.tables ?? []).filter((table) => !table.is_frame && table.xml_path).map((table) => document.lines.find((one) => one.id === table.head_line_id));
         const line = heads.find((one) => one !== undefined && !one.is_head);
         if (line !== undefined) {
           tobeHit = { document, node: document.paragraphs.find((paragraph) => paragraph.id === line.paragraph_id), line };
@@ -2454,6 +2454,8 @@ export async function run() {
       check("the Number jumps chip counts the two order breaks", chipCount === "2", chipCount);
       const tip = await page.locator(`[data-testid="assign-para-${groups["1.4"].id}-break"]`).getAttribute("data-tip");
       check("the ⚠ is a tooltip that tells the number does not follow the one before", (tip ?? "").includes("The number does not follow the one before"), tip);
+      // 서버가 견준 앞 번호 → 이 번호(order_break_from - 옛 "15.0 → 1"과 같은 꼴)
+      check("the ⚠ tells the jump the server found (earlier number → this number)", (tip ?? "").includes("2.2 → 1.4") && groups["1.4"].order_break_from === "2.2", tip);
 
       /** 거름 보기의 줄 - 맞는 줄(match) id와, 맞지 않는데 그려진 줄의 톤 */
       const readView = () =>
@@ -2527,8 +2529,11 @@ export async function run() {
       check("the As-is side has one more paragraph", after === before + 1, `${before} -> ${after}`);
       const made = (await readSide(page, bundleId, "asis")).flatMap((document) => document.paragraphs).find((paragraph) => paragraph.head_line_id === body[1].id);
       check("the line is the head of the new paragraph", made !== undefined && made.id !== group.id, JSON.stringify(made?.id));
-      await page.locator(`[data-testid="assign-para-${made.id}"][data-side="asis"]`).waitFor({ timeout: T });
-      check("the new paragraph is drawn as a row of its own", true);
+      const madeRow = page.locator(`[data-testid="assign-para-${made.id}"][data-side="asis"]`);
+      await madeRow.waitFor({ timeout: T });
+      const madeText = await madeRow.locator(".tree-tx").innerText();
+      // 새 문단의 행 글은 대표 줄(고른 줄)의 글이고, 그 줄은 원래 문단의 줄 목록에서 빠졌다
+      check("the new paragraph is drawn as a row of its own, titled by that line", madeText.trim() !== "" && body[1].text.includes(madeText.trim().slice(0, 12)) && (await page.locator(`[data-testid="assign-para-${group.id}-lines"] [data-testid="assign-line-${body[1].id}"]`).count()) === 0, madeText);
     });
   });
 
@@ -2590,6 +2595,135 @@ export async function run() {
       check("held H draws the hidden line dimmed (data-hidden)", shown === 1, String(shown));
       await page.keyboard.up("h");
       check("letting H go takes it out again", (await readUntil(() => line.count(), (n) => n === 0)) === 0);
+    });
+  });
+
+  // Shift 범위 줄 손질(옛 "a Shift range of lines moves to a new group"을 문단 조작으로) - 줄 둘을 Shift로 골라 숨기기 한 번이 그 둘만 숨기고, 이어 셋째 줄에서
+  // 새 문단, Ctrl+Z 두 번이 나무를 처음 모양으로 돌린다. 매핑 저장은 되돌리지도 만들지도 않는다(차례 기억 - 마지막 쓰기가 문단 조작이면 그 문서의 조작)
+  await runStep("assign: a Shift range of lines is hidden in one edit, a new paragraph after it, and two Ctrl+Z restore the tree without touching mappings", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, asis }) => {
+      const paragraph = asis.flatMap((document) => document.paragraphs).find((item) => !item.hidden && contentLinesOf(item).length >= 3 && contentLinesOf(item).every((line) => line.can_start));
+      if (paragraph === undefined) throw new Error("the As-is demo has no paragraph with three content lines below its head");
+      const body = contentLinesOf(paragraph);
+      /** 문단 · 줄의 모양(id · 라벨 · 숨김 · 어느 문단) - 되돌리기 뒤 처음과 같아야 한다 */
+      const readShape = async () => JSON.stringify((await readSide(page, bundleId, "asis")).map((document) => [document.paragraphs.map((item) => [item.id, item.label, item.hidden]), document.lines.map((line) => [line.id, line.paragraph_id, line.hidden])]));
+      const start = await readShape();
+      const startMappings = await readMappings(page, bundleId);
+      await openAssign(page, bundleId);
+      await clickAsis(page, paragraph.id);
+      const lineOf = (line) => page.locator(`[data-testid="assign-line-${line.id}"]`);
+      await lineOf(body[0]).click();
+      await lineOf(body[0]).click(); // 줄은 두 번 눌러야 따로 고른다(사용자 요청 2026-12-07)
+      await lineOf(body[1]).click({ modifiers: ["Shift"] });
+      check("Shift+click picks the two lines", (await page.locator('[data-testid="assign-asis"] .asg-line[data-selected]').count()) === 2);
+      await lineOf(body[1]).click({ button: "right" });
+      check("the menu opened on the picked range keeps the pick", (await page.locator('[data-testid="assign-asis"] .asg-line[data-selected]').count()) === 2);
+      // 줄 메뉴는 길다(보내기 다섯 + 문단 항목) - 줄 한가운데에서 열어도 화면 안에 다 들어와야 아래 항목을 누를 수 있다. 자리를 잡아 보인 뒤에 잰다
+      const lineMenu = page.locator(`[data-testid="assign-menu-line-${body[1].id}"]`);
+      await lineMenu.waitFor({ state: "visible", timeout: T });
+      const menuBox = await lineMenu.boundingBox();
+      check("the whole line menu is inside the window", menuBox !== null && menuBox.y >= 0 && menuBox.y + menuBox.height <= page.viewportSize().height, JSON.stringify(menuBox));
+      await page.locator(`[data-testid="assign-menu-line-${body[1].id}-para-hide"]`).click();
+      const readHidden = async () => (await readSide(page, bundleId, "asis")).flatMap((document) => document.lines).filter((line) => body.some((one) => one.id === line.id)).map((line) => line.hidden);
+      const hidden = await readUntil(readHidden, (value) => value[0] && value[1]);
+      check("one Hide sends only the picked range - the third line stays", hidden.join() === [true, true, ...body.slice(2).map(() => false)].join(), hidden.join());
+
+      // 새 문단 - 셋째 줄에서
+      await lineOf(body[2]).hover();
+      await page.locator(`[data-testid="assign-line-${body[2].id}-menu"]`).click();
+      await page.locator(`[data-testid="assign-menu-line-${body[2].id}-para-new_paragraph"]`).click();
+      const made = await readUntil(async () => (await readSide(page, bundleId, "asis")).flatMap((document) => document.paragraphs).find((item) => item.head_line_id === body[2].id && item.id !== paragraph.id), (item) => item !== undefined);
+      check("the third line heads a new paragraph", made !== undefined, JSON.stringify(made?.id));
+
+      // 되돌리기 둘 - 새 문단, 그다음 숨기기
+      await page.locator('[data-testid="assign-asis-list"]').focus();
+      await page.keyboard.press("Control+z");
+      await page.locator(`[data-testid="assign-para-${made?.id}"]`).waitFor({ state: "detached", timeout: T });
+      await page.keyboard.press("Control+z");
+      const back = await readUntil(readShape, (value) => value === start);
+      check("two undos restore the tree", back === start);
+      const endMappings = await readMappings(page, bundleId);
+      check("no mapping save was undone or made", endMappings.rows.length === startMappings.rows.length && endMappings.rows.length === 0);
+    });
+  });
+
+  // To-be 줄 고르기(두 손질 도구는 같다 - 사용자 결정 2026-12-10) - 누르기 · Shift+J · Shift+누르기로 고른 줄 범위가 문단 메뉴의 대상이고 보낼 곳은 그대로,
+  // 숨기기 한 번이 그 범위만 숨기고 Ctrl+Z가 To-be 조작을 되돌린다
+  await runStep("assign: To-be lines are picked like As-is lines for the menu, the send target stays, and Ctrl+Z undoes the To-be edit", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, tobe }) => {
+      // 표 칸이 아닌 글 줄이 넷 이상인 문단을 먼저(표 첫 줄은 짚기 손잡이라 누르면 Preview 짚기도 한다), 없으면 아무 넷
+      const candidates = tobe.flatMap((document) => document.paragraphs).filter((item) => !item.hidden && contentLinesOf(item).length >= 4);
+      const paragraph = candidates.find((item) => contentLinesOf(item).slice(0, 4).every((line) => line.table_index === null)) ?? candidates[0];
+      if (paragraph === undefined) throw new Error("the To-be demo has no paragraph with four content lines below its head");
+      const body = contentLinesOf(paragraph);
+      const readTobeHidden = async () => (await readSide(page, bundleId, "tobe")).flatMap((document) => document.lines).filter((line) => body.some((one) => one.id === line.id)).map((line) => line.hidden);
+      await openAssign(page, bundleId);
+      await clickTobe(page, paragraph.id);
+      await page.locator(`[data-testid="assign-para-${paragraph.id}"][data-picked]`).waitFor({ timeout: T });
+      const lineOf = (line) => page.locator(`[data-testid="assign-line-${line.id}"]`);
+      const picked = () => page.locator('[data-testid="assign-tobe"] .asg-line[data-selected]').count();
+      check("To-be content lines are not dimmed", (await lineOf(body[0]).getAttribute("data-dim")) === null);
+      await lineOf(body[0]).click();
+      check("one click picks a To-be line", (await readUntil(picked, (n) => n === 1)) === 1);
+      await page.keyboard.press("Shift+J");
+      check("Shift+J grows the To-be line range by one", (await readUntil(picked, (n) => n === 2)) === 2);
+      await lineOf(body[2]).click({ modifiers: ["Shift"] });
+      check("Shift+click makes it a range of three", (await readUntil(picked, (n) => n === 3)) === 3);
+      check("picking To-be lines keeps the send target", (await page.locator(`[data-testid="assign-para-${paragraph.id}"][data-picked]`).count()) === 1);
+      await lineOf(body[1]).click({ button: "right" });
+      await page.locator(`[data-testid="assign-menu-line-${body[1].id}-para-hide"]`).click();
+      const hidden = await readUntil(readTobeHidden, (value) => value[0] && value[1] && value[2]);
+      check("one Hide on the To-be range hides only those three lines", hidden.join() === [true, true, true, ...body.slice(3).map(() => false)].join(), hidden.join());
+      await page.locator('[data-testid="assign-tobe-list"]').focus();
+      await page.keyboard.press("Control+z");
+      const back = await readUntil(readTobeHidden, (value) => value.every((one) => !one));
+      check("Ctrl+Z undoes the To-be edit", back.every((one) => !one), back.join());
+      check("no mapping save was undone or made", (await readMappings(page, bundleId)).rows.length === 0);
+    });
+  });
+
+  // 검토 초점 3 - As-is가 보낸 To-be 문단을 위 문단에 붙여 지우면 그 매핑이 지워지니 먼저 묻는다: 취소는 그대로, 확인은 지우고, Ctrl+Z가 매핑까지 되살린다
+  await runStep("assign: attaching a To-be paragraph that As-is was sent to asks first, cancel keeps it, confirm removes it and Ctrl+Z brings the mapping back", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId, groups, nodes, tobe }) => {
+      const targetId = nodes["ch1/1.2/B"];
+      const target = tobe.flatMap((document) => document.paragraphs).find((item) => item.id === targetId);
+      // 대표 줄이 그 문단의 마지막 줄이어야 문단 행의 붙이기가 문단을 지운다(api-contract 2.3) - 글자 문단 B는 숨은 글자 칸 + 글 칸
+      check("WI 1.2/B is a letter paragraph whose head is its last line and can attach up", target !== undefined && target.head_line_id === target.lines.at(-1)?.id && target.can_attach_up, JSON.stringify(target?.lines.map((line) => line.id)));
+      const source = groups["7.2"];
+      const saved = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
+        devUser: "qa.member",
+        data: { revision: (await readMappings(page, bundleId)).revision, ops: [{ op: "set", sources: [{ kind: "paragraph", id: source.id }], targets: [{ kind: "paragraph", id: targetId }] }] },
+      });
+      check("7.2 is sent to 1.2/B first", saved.status() === 200, String(saved.status()));
+      await openAssign(page, bundleId);
+      const mapped = await readMappings(page, bundleId);
+      const row = page.locator(`[data-testid="assign-para-${targetId}"]`);
+      const attach = async () => {
+        await row.locator(".tree-tx").hover();
+        await page.locator(`[data-testid="assign-para-${targetId}-menu"]`).click();
+        await page.locator(`[data-testid="assign-menu-paragraph-${targetId}-para-attach_up"]`).click();
+        await wait(page, "assign-para-confirm");
+      };
+      await attach();
+      check("the confirm counts the As-is mapping that goes with it", (await getText(page, "assign-para-confirm")).includes("1 mappings will be removed"), await getText(page, "assign-para-confirm"));
+      await page.locator('[data-testid="assign-para-confirm-cancel"]').click();
+      await page.locator('[data-testid="assign-para-confirm"]').waitFor({ state: "detached", timeout: T });
+      const kept = await readMappings(page, bundleId);
+      check("cancel keeps the To-be row and the mapping", (await row.count()) === 1 && kept.revision === mapped.revision && kept.rows.some((item) => item.target_paragraph_id === targetId));
+
+      await attach();
+      await page.locator('[data-testid="assign-para-confirm-confirm"]').click();
+      await row.waitFor({ state: "detached", timeout: T });
+      const applied = await readMappings(page, bundleId);
+      check("confirm removes the To-be paragraph and the mapping to it", applied.rows.every((item) => item.target_paragraph_id !== targetId), JSON.stringify(applied.rows.map((item) => item.target_paragraph_id)));
+      await waitChip(page, source.id, "unassigned");
+
+      await page.locator('[data-testid="assign-tobe-list"]').focus();
+      await page.keyboard.press("Control+z");
+      await row.waitFor({ timeout: T });
+      const back = await readUntil(() => readMappings(page, bundleId), (value) => value.rows.some((item) => item.target_paragraph_id === targetId));
+      check("Ctrl+Z brings the To-be paragraph and the mapping back", back.rows.some((item) => item.source_id === source.id && item.target_paragraph_id === targetId), JSON.stringify(back.rows));
+      await waitChip(page, source.id, "node");
     });
   });
 }

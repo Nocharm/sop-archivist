@@ -962,12 +962,13 @@ class LabeledParagraph(Protocol):
     label_kind: str
 
 
-def find_label_breaks(paragraphs: Sequence[LabeledParagraph]) -> set[int]:
-    """번호 튐 ⚠(§5.2) — 문단 차례에서 처음 나온 번호 label이 바로 앞에 나온 번호 label보다 작은 문단의 자리. 이미 나온 label이
-    다시 나오는 것(한/영 반쪽의 둘째 반쪽)은 튐이 아니다. 짚기만 하고 고치지 않는다 — 고치기는 문단 조작이다."""
+def find_label_breaks(paragraphs: Sequence[LabeledParagraph]) -> dict[int, str]:
+    """번호 튐 ⚠(§5.2) — 문단 차례에서 처음 나온 번호 label이 바로 앞에 나온 번호 label보다 작은 문단의 자리 → 그 앞 label(⚠ 툴팁의
+    "2.2 → 1.4"). 이미 나온 label이 다시 나오는 것(한/영 반쪽의 둘째 반쪽)은 튐이 아니다. 짚기만 하고 고치지 않는다 — 고치기는 문단 조작이다."""
     seen: set[str] = set()
     last: tuple[int, ...] | None = None
-    breaks: set[int] = set()
+    last_label = ""
+    breaks: dict[int, str] = {}
     for index, paragraph in enumerate(paragraphs):
         if paragraph.label_kind not in _BREAK_KINDS:
             continue
@@ -975,7 +976,8 @@ def find_label_breaks(paragraphs: Sequence[LabeledParagraph]) -> set[int]:
         if value is None:
             continue
         if paragraph.label not in seen and last is not None and value < last:
-            breaks.add(index)
+            breaks[index] = last_label
         seen.add(paragraph.label)
         last = value
+        last_label = paragraph.label
     return breaks

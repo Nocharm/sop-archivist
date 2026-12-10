@@ -24,6 +24,7 @@ export function makeParagraph(spec: ParagraphSpec): Paragraph {
     head_line_id: lines[0] ?? null,
     hidden: false,
     order_break: false,
+    order_break_from: "",
     counts: { lines: lines.length, hidden_lines: 0 },
     can_attach_up: false,
     can_send_down: false,

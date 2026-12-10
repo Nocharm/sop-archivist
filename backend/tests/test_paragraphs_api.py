@@ -117,7 +117,16 @@ def test_each_document_carries_its_tables_with_the_read_and_the_original_place(c
     used = {line["table_index"] for line in document["lines"] if line["table_index"] is not None}
     assert used <= {table["index"] for table in tables}
     assert all(table["xml_path"] and table["read_as"] in ("paragraphs", "rows", "heading") for table in tables)
-    assert set(tables[0]) == {"index", "parent_index", "n_rows", "n_cols", "read_as", "read_as_auto", "is_frame", "xml_path"}
+    assert set(tables[0]) == {"index", "parent_index", "n_rows", "n_cols", "read_as", "read_as_auto", "is_frame", "xml_path", "head_line_id"}
+    # 손잡이 줄은 서버가 정한다 — 그 표의 첫 보이는 줄(숨은 표 자리 줄은 건너뛴다)
+    for table in tables:
+        own = [line for line in document["lines"] if line["table_index"] == table["index"]]
+        visible = [line for line in own if not line["hidden"]]
+        assert table["head_line_id"] == (visible[0]["id"] if visible else None)
+    # 데모 표의 첫 줄은 숨은 표 자리 줄이라 손잡이가 아니다 — 그 다음 보이는 줄이 손잡이
+    first_own = next(line for line in document["lines"] if line["table_index"] == tables[0]["index"])
+    assert first_own["hidden"]
+    assert tables[0]["head_line_id"] is not None and tables[0]["head_line_id"] != first_own["id"]
 
 
 def test_order_breaks_mark_the_numbers_that_go_back(client: TestClient) -> None:
@@ -129,6 +138,9 @@ def test_order_breaks_mark_the_numbers_that_go_back(client: TestClient) -> None:
 
     assert [p["label"] for p in paragraphs] == ["1", "2", "2.1", "2.2", "1.4", "3", "2.5"]
     assert [p["label"] for p in paragraphs if p["order_break"]] == ["1.4", "2.5"]
+    # ⚠ 툴팁이 말할 튐 — 바로 앞에 나온 번호(서버가 견준 것)
+    assert [(p["order_break_from"], p["label"]) for p in paragraphs if p["order_break"]] == [("2.2", "1.4"), ("3", "2.5")]
+    assert all(p["order_break_from"] == "" for p in paragraphs if not p["order_break"])
 
 
 def _line_id(client: TestClient, bundle_id: int, side: str, start: str) -> int:

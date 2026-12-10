@@ -7,9 +7,9 @@
 
 - 한 일: As-is · To-be 기둥이 같은 부품 `paragraph-tree.tsx`(장식만 `AsisDecor` · `TobeDecor`)와 같은 메뉴 항목 `paragraph-menu.tsx`를 쓴다 — 자료는 `GET /paragraphs?side=`, 조작은 쓰기 줄의 `paragraph_edit`(`applied: false`면 "n mappings will be removed" 확인 창 하나 뒤 `confirm: true`), Ctrl+Z는 마지막 쓰기가 조작이면 `/paragraph-edits/undo`, ⚠ 번호 튐은 툴팁 표지만, 숨은 줄 보기는 화면 안에서만. 옛 나무 · 손질 도구 · 창 · `asis-notice`(띠의 번호 튐 알림 포함) · `api-asis-edit` · `api-tobe-edit` · 손질 모델 · `use-tobe-places`와 그 시험, 죽은 `rule.*` · i18n 열쇠를 걷었다.
 - 검사: `source-rules` "paragraph edit verdicts"(`.can_*`는 `paragraph-model` 밖에서 읽지 않음) · "Assign columns"(`asis-tree` · `tobe-tree` · `*-edit-tools` 파일 금지). Export · 묶음 카드 · 바닥 시트의 API 이름도 backend(스텝 3)에 맞춤(`paragraphs` · `paragraph_id` · `around_paragraph` · `progress.paragraphs`). 시험: vitest 1258 · lint · tsc · build 경고 0. 스모크는 돌리지 못했다(서버 금지).
-- 스텝 4 계약 대조(리베이스 뒤): 표 읽기는 줄 없이 `table_index`만 보낸다. `GET /paragraphs`에 표 목록(`tables`)이 아직 없어 **Read table as…** 항목은 서버가 실을 때까지 나오지 않는다.
+- 검토 반영: 행 memo(안정 `onMenu` · 장식 `useMemo`, 그리기 수 시험), To-be 글 줄은 흐리지 않음, To-be 줄도 누르기 · Shift로 골라 메뉴 대상(보낼 곳 그대로), 여럿 고른 문단 메뉴는 숨기기 · 보이기만, 조작으로 지운 문단의 커서는 받은 문단으로, 자료가 바뀌면 메뉴 · 창 닫음, 표 손잡이 · ⚠ 앞 번호는 서버(`head_line_id` · `order_break_from`). 스모크: Shift 범위 · 두 번 되돌리기 · 메뉴 화면 안 · To-be 조작 · 검토 초점 3 되살림.
 - 남긴 것(스텝 6): 설명서 Documents 절의 문단 Excel · Re-read 글, `documents.mjs` · `icons.mjs` · `pw-manual-shots.mjs`의 옛 `/asis` 묶음 읽기, feature-map Assign 줄 다시 쓰기.
-- 스모크 맞춤: 열쇠 맵은 보이는 문단만(숨은 다른 언어 짝 제외). 모델이 바꾼 뜻만 고쳐 봄 — 글자 문단은 위 단계에 붙인 뒤 같은 글 · Batch, 번호 튐은 새 합성 `asis_order_jumps`(1.4 · 2.5), 찾기는 Chapter 3 제 글, 줄 열기는 자식 없는 Appendix 1, 앞 묶음 가산은 Prev 후보, 선 시작은 한 화면의 Chapter 2, Change summary는 결과 미리보기 칸. 앱: `GET /paragraphs` `tables`, 표 손잡이는 첫 보이는 줄, 번호 없는 문단은 자식을 받지 않음, 빈 판 문구 paragraph.
+- 스모크 맞춤: 열쇠 맵은 보이는 문단만(숨은 다른 언어 짝 제외). 모델이 바꾼 뜻만 고쳐 봄 — 글자 문단은 위 단계에 붙인 뒤 같은 글 · Batch, 번호 튐은 새 합성 `asis_order_jumps`(1.4 · 2.5), 찾기는 Chapter 3 제 글, 줄 열기는 자식 없는 Appendix 1, 앞 묶음 가산은 Prev 후보, 선 시작은 한 화면의 Chapter 2, Change summary는 결과 미리보기 칸. 앱: `GET /paragraphs` `tables`, 표 손잡이는 서버 값, 번호 없는 문단은 자식을 받지 않음, 빈 판 문구 paragraph.
 
 ## 2026-12-10 — 문단 조작 넷 · 줄 손질 · 되돌리기(v3 스텝 4)
 

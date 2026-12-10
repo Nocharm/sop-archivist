@@ -32,7 +32,7 @@ import { formatTargetPaths } from "@/lib/hover-links";
 import { useI18n } from "@/lib/i18n";
 import { planShownLines, readLineLimit } from "@/lib/lines-open";
 import { getAnchorKey, listSentTargetIds, type TobeLinkView } from "@/lib/link-lines";
-import { buildEditInput, hasLinesBelow, isContentLine, listBodyLines, readJumpTable, readMenuLines, type MenuSubject, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
+import { buildEditInput, hasLinesBelow, isContentLine, listBodyLines, readJumpTable, readMenuLines, readMenuSelection, type MenuSubject, type ParagraphIndex, type ParagraphInfo } from "@/lib/paragraph-model";
 import type { JumpRequest } from "@/lib/preview-jump-model";
 import type { FilterTone, TreePlan } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
@@ -81,6 +81,8 @@ export type LineClickHandler = (paragraphId: number, lineId: number, mods: Click
 
 export interface ParagraphTreeProps {
   side: Side;
+  /** 받은 문서들 - 바뀌면(조작 · 다시 읽기) 열린 메뉴 · 창을 닫는다(낡은 can_* · id로 보내지 않게) */
+  documents: readonly SideDocument[];
   plan: TreePlan;
   /** 판 머리의 수 - 문서 · 문단(거름 전) */
   nDocuments: number;
@@ -109,8 +111,9 @@ export interface ParagraphTreeProps {
   selected: ReadonlySet<number>;
   /** 커서(고른) 문단의 조상 - 한 단계 낮은 선택 톤(P5) */
   ancestors: ReadonlySet<number>;
-  /** 커서 문단 안에서 고른 줄 · 겨눈 줄(As-is) */
+  /** 고른 줄 · 겨눈 줄 - linePickParagraphId(없으면 커서 문단) 안의 것. As-is는 보낼 줄, To-be는 문단 메뉴의 대상만(보낼 곳은 바꾸지 않는다) */
   pickedLines: readonly number[];
+  linePickParagraphId?: number | null;
   armedLineId: number | null;
   /** 처음부터 그 줄까지 그려 둘 것(굴러 갈 자리) */
   focusDocumentId?: number | null;
@@ -121,7 +124,7 @@ export interface ParagraphTreeProps {
   asis?: AsisDecor;
   tobe?: TobeDecor;
   onParagraphClick: (paragraphId: number, mods: ClickMods) => void;
-  /** As-is 줄 고르기 - To-be 줄은 읽기만 한다 */
+  /** 줄 고르기(두 쪽 - 누르기 · Shift 범위 · Ctrl 하나씩). 없으면 줄은 읽기만 한다 */
   onLineClick?: LineClickHandler;
   /** 행을 두 번 눌렀다 - Preview를 연다(줄은 골라 둔 줄일 때만 크게 - 화면이 정한다) */
   onOpenPreview: (row: "paragraph" | "line") => void;
@@ -166,6 +169,13 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
   const { side, plan, canWrite } = props;
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  // 받은 문서가 바뀌면(조작 · 다시 읽기 · 남의 고침) 열린 메뉴 · 창은 낡은 can_* · 줄 id를 품는다 - 그리는 중에 닫는다
+  const [seenDocuments, setSeenDocuments] = useState(props.documents);
+  if (seenDocuments !== props.documents) {
+    setSeenDocuments(props.documents);
+    setMenu(null);
+    setDialog(null);
+  }
   const items = props.noResultText === null ? plan.items : [];
   const findRow = (id: number | null | undefined) => (id == null ? -1 : items.findIndex((item) => item.type === "paragraph" && item.info.paragraph.id === id));
   const focusDocument = props.focusDocumentId == null ? -1 : items.findIndex((item) => item.type === "document" && item.document.id === props.focusDocumentId);
@@ -177,8 +187,15 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
   const isGapLinked = (ids: readonly number[]) => (linkedAnchors === undefined ? ids.some((id) => linkedIds.has(id)) : linkedAnchors.has(getAnchorKey({ kind: "gap", id: ids[0] })));
   const nLinked = linkedAnchors?.size ?? items.reduce((n, item) => n + ((item.type === "paragraph" && linkedIds.has(item.info.paragraph.id)) || (item.type === "gap" && item.ids.some((id) => linkedIds.has(id))) ? 1 : 0), 0);
   const testIdBase = `assign-${side}`;
+  const linePickId = props.linePickParagraphId === undefined ? props.cursorId : props.linePickParagraphId;
+  // 메뉴가 열린 문단 - 그 행만 ⋯의 aria-expanded를 받는다(다른 행은 같은 값이라 다시 그리지 않는다)
+  const menuParagraphId = menu?.subject?.info.paragraph.id ?? null;
+  // 고른 문단 여럿 위에서 연 문단 메뉴는 그 문단들에 닿는다(숨기기 · 보이기만 - paragraph-model readMenuSelection)
+  const menuSubject: MenuSubject | null =
+    menu?.subject?.kind === "paragraph"
+      ? { ...menu.subject, selection: readMenuSelection(menu.subject.info, props.selected, items.flatMap((item) => (item.type === "paragraph" ? [item.info] : []))) }
+      : (menu?.subject ?? null);
 
-  const openMenu = (next: OpenMenu) => setMenu(next);
   const closeMenu = () => setMenu(null);
   const pickMenu = (subject: MenuSubject, pick: ParagraphMenuPick) => {
     setMenu(null);
@@ -251,7 +268,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               canWrite={canWrite}
               t={t}
               onFold={props.onFoldDocument}
-              onMenu={openMenu}
+              onMenu={setMenu}
             />
           ) : (
             <ParagraphRow
@@ -271,9 +288,9 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               isLinked={isParagraphLinked(item.info.paragraph.id)}
               isOpen={props.openLines.has(item.info.paragraph.id)}
               lineLimit={readLineLimit(props.fullLines, item.info.paragraph.id)}
-              pickedLines={props.cursorId === item.info.paragraph.id ? props.pickedLines : NO_LINES}
-              armedLineId={props.cursorId === item.info.paragraph.id ? props.armedLineId : null}
-              menuId={menu?.id ?? null}
+              pickedLines={linePickId === item.info.paragraph.id ? props.pickedLines : NO_LINES}
+              armedLineId={linePickId === item.info.paragraph.id ? props.armedLineId : null}
+              menuId={menu !== null && menuParagraphId === item.info.paragraph.id ? menu.id : null}
               asisState={props.asis?.states.get(item.info.paragraph.id)}
               asisPending={props.asis?.pending.get(`paragraph:${item.info.paragraph.id}`)}
               // 줄의 낙관 칩은 펼친 문단만 읽는다 - 접힌 행은 늘 같은 빈 표를 받아 보낼 때마다 다시 그려지지 않는다
@@ -294,7 +311,8 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               onToggle={props.onToggleLines}
               onFold={props.onFold}
               onShowAllLines={props.onShowAllLines}
-              onMenu={openMenu}
+              // 상태 setter를 그대로 - 렌더마다 새 함수를 주면 memo 행이 모두 다시 그려진다
+              onMenu={setMenu}
               onJump={props.onJump}
             />
           ),
@@ -307,6 +325,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
         <TreeMenu
           key={menu.id}
           menu={menu}
+          subject={menuSubject}
           asis={props.asis}
           t={t}
           onClose={closeMenu}
@@ -320,9 +339,8 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
 });
 
 /** 열린 메뉴 - 보낼 대상이 있으면(As-is) 보내기 항목 뒤에 문단 항목, 아니면 문단 항목만. 꺼진 항목의 까닭(data-tip)은 메뉴 안의 툴팁이 띄운다 */
-function TreeMenu({ menu, asis, t, onClose, onPick }: { menu: OpenMenu; asis: AsisDecor | undefined; t: TFunc; onClose: () => void; onPick: (subject: MenuSubject, pick: ParagraphMenuPick) => void }) {
+function TreeMenu({ menu, subject, asis, t, onClose, onPick }: { menu: OpenMenu; subject: MenuSubject | null; asis: AsisDecor | undefined; t: TFunc; onClose: () => void; onPick: (subject: MenuSubject, pick: ParagraphMenuPick) => void }) {
   const [anchorRef] = useState(() => ({ current: menu.anchor }));
-  const subject = menu.subject;
   const paragraphItems = subject === null ? null : <ParagraphMenuItems subject={subject} testId={menu.id} t={t} onPick={(pick) => onPick(subject, pick)} />;
   if (menu.source !== null && asis !== undefined) {
     return (
@@ -508,6 +526,8 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
   const lineHits = search === null || matchKind === null ? null : findParagraphLineHits(info, search);
   const bodyLines = isOpen || (lineHits?.revealed.length ?? 0) > 0 ? listBodyLines(info, showHidden) : [];
   const shown = planShownLines(bodyLines, (line) => line.id, { isOpen, lineLimit: props.lineLimit, revealed: lineHits?.revealed ?? NO_LINES });
+  // 번호 튐 툴팁은 서버가 견준 앞 번호와 이 번호(order_break_from → label)를 말한다
+  const breakTip = paragraph.order_break ? t("assign.para.breakTip", { from: paragraph.order_break_from, to: label }) : "";
   const lineSearch: LineSearch = lineHits === null || lineHits.hits.size === 0 || search === null ? null : { query: search, hits: lineHits.hits };
   const openRowMenu = (anchor: HTMLElement) => {
     // 고른 것 위에서 열면 고름을 그대로 둔다(As-is) - 보내기가 고른 문단 전부에 닿는다
@@ -572,7 +592,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
           <>
             {paragraph.order_break && (
               // 번호 튐은 툴팁만(창 · 끄기 없음, 한 문단 모델 §5.2) - 판정은 서버(find_order_breaks)
-              <span className="asg-break" role="img" aria-label={t("assign.para.breakTip")} data-tip={t("assign.para.breakTip")} data-testid={`assign-para-${paragraph.id}-break`}>
+              <span className="asg-break" role="img" aria-label={breakTip} data-tip={breakTip} data-testid={`assign-para-${paragraph.id}-break`}>
                 <TriangleAlert size={12} strokeWidth={1.5} aria-hidden />
               </span>
             )}
@@ -669,10 +689,14 @@ interface LineRowProps {
   onJump: (request: JumpRequest, reveal: boolean) => void;
 }
 
-/** 펼친 문단의 줄 하나 - As-is 내용 줄은 따로 고르고 칩을 단다, 숨은 줄은 흐리게, 그림 · 표 줄은 누르면 Preview가 원본의 그 자리로 간다. 메뉴는 두 쪽 같다 */
+/**
+ * 펼친 문단의 줄 하나 - 내용 줄은 두 쪽 모두 따로 고른다(As-is는 보낼 줄 · 칩, To-be는 문단 메뉴의 대상만). 숨은 줄 · 내용 아닌 줄(그림 · 캡션 · 표 자리)만 흐리게,
+ * 그림 · 표 줄은 누르면 Preview가 원본의 그 자리로 간다. 메뉴는 두 쪽 같다(보내기 항목만 As-is)
+ */
 function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isArmed, pickedLines, search, menuId, canWrite, t, onLineClick, onMenu, onJump }: LineRowProps) {
   const hit = search?.hits.get(line.id);
-  const isPickable = side === "asis" && !line.hidden && isContentLine(line) && onLineClick !== undefined;
+  const isContent = isContentLine(line);
+  const isPickable = !line.hidden && isContent && onLineClick !== undefined;
   const jump = readJump(side, info, line);
   const id = `assign-menu-line-${line.id}`;
   const chip = isPickable && tobeIndex !== undefined ? buildLineChip(state, line.id, pending, tobeIndex) : null;
@@ -680,7 +704,7 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isAr
     // 고른 줄 위에서 열면 고름을 그대로 둔다 - 조작이 고른 줄 전부에 닿는다
     if (isPickable && !isSelected) onLineClick?.(info.paragraph.id, line.id, { shift: false, ctrl: false }, { isDirect: true });
     const lines = isPickable ? readMenuLines(info, line, isSelected ? pickedLines : [line.id]) : [line];
-    onMenu({ anchor, source: isPickable ? { kind: "line", id: line.id } : null, subject: { kind: "line", info, line, lines }, id });
+    onMenu({ anchor, source: isPickable && side === "asis" ? { kind: "line", id: line.id } : null, subject: { kind: "line", info, line, lines }, id });
   };
   const isTableJump = jump !== null && line.kind !== "figure";
   const Icon = line.kind === "figure" ? ImageIcon : line.kind === "table" ? Table2 : null;
@@ -691,7 +715,7 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isAr
       aria-selected={isPickable ? isSelected : undefined}
       data-testid={`assign-line-${line.id}`}
       data-kind={line.kind}
-      data-dim={isPickable ? undefined : ""}
+      data-dim={line.hidden || !isContent ? "" : undefined}
       data-hidden={line.hidden ? "" : undefined}
       data-edited={line.edited ? "" : undefined}
       data-inherited={chip?.inherited ?? undefined}
@@ -699,7 +723,7 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isAr
       data-armed={isArmed ? "" : undefined}
       data-jump={jump === null ? undefined : ""}
       data-search-hit={hit}
-      data-search-miss={search !== null && hit === undefined && isContentLine(line) ? "" : undefined}
+      data-search-miss={search !== null && hit === undefined && isContent ? "" : undefined}
       onMouseDown={isPickable ? preventModifierSelect : undefined}
       onClick={(event) => {
         if (isPickable) onLineClick?.(info.paragraph.id, line.id, readMods(event), { isDirect: false });

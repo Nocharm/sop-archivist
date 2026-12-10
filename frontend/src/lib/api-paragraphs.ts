@@ -27,6 +27,8 @@ export interface Paragraph {
   hidden: boolean;
   /** 번호 튐 ⚠ - 툴팁만(창 · 끄기 없음) */
   order_break: boolean;
+  /** 번호 튐이면 바로 앞에 나온 번호(서버가 견준 것 - ⚠ 툴팁 "2.2 → 1.4"), 아니면 "" */
+  order_break_from: string;
   /** 보이는 줄(대표 줄 포함) · 숨은 줄 수 */
   counts: { lines: number; hidden_lines: number };
   /** 문단 행 메뉴(L = 대표 줄)의 켜짐 - 서버 판정(paragraph_edit.can_attach_up · can_send_down · can_start_paragraph) */
@@ -79,6 +81,8 @@ export interface LineTable {
   is_frame: boolean;
   /** 원본의 그 표 자리 - 모르면 "" */
   xml_path?: string;
+  /** 표의 손잡이 줄(서버 - 그 표의 첫 보이는 줄) - Read table as… · 표 짚기가 이 줄에 선다. 보이는 줄이 없으면 null */
+  head_line_id: number | null;
 }
 
 export interface SideDocument {

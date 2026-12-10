@@ -242,6 +242,7 @@ class ParagraphView:
     order_break: bool  # 번호 튐 ⚠(paragraphs.find_label_breaks)
     n_lines: int  # 보이는 줄 수(대표 줄 포함)
     n_hidden: int  # 숨은 줄 수
+    order_break_from: str = ""  # 번호 튐이면 바로 앞에 나온 번호(⚠ 툴팁 "2.2 → 1.4"), 아니면 ""
 
 
 @dataclass(frozen=True)
@@ -276,6 +277,7 @@ def build_document_view(document_id: int, side: str, paragraph_rows: Sequence[An
             label_kind=row.label_kind, title=build_paragraph_title(head, row.label) if head is not None else "",
             head_line_id=heads[row.id], hidden=all(line.hidden for line in lines), order_break=index in breaks,
             n_lines=sum(1 for line in lines if not line.hidden), n_hidden=sum(1 for line in lines if line.hidden),
+            order_break_from=breaks.get(index, ""),
         ))
     views = [
         LineView(
@@ -360,6 +362,7 @@ class ParagraphOut(BaseModel):
     head_line_id: int | None
     hidden: bool  # 줄이 모두 숨었다 — 진행 수 · Excel · 추천 · Batch에서 빠진다
     order_break: bool  # 번호 튐 ⚠
+    order_break_from: str = ""  # 번호 튐이면 바로 앞에 나온 번호(⚠ 툴팁 "2.2 → 1.4"), 아니면 ""
     counts: ParagraphCountsOut
     # 문단 행 메뉴(대표 줄로 보내는 조작)를 켤지 — 판정은 서버 한 곳(paragraph_edit.fill_menu_verdicts), 화면은 셈하지 않는다
     can_attach_up: bool = False
@@ -378,6 +381,7 @@ class TableOut(BaseModel):
     read_as_auto: str  # 처음 자동 값 — 고를 수 있는 방식의 기준(띠 표면 heading ↔ paragraphs, 아니면 paragraphs ↔ rows)
     is_frame: bool  # WI 틀 표 — 표 읽기 메뉴가 없다
     xml_path: str  # 원본의 그 표 자리(마지막 추출의 doc_tables) — 모르면 ""
+    head_line_id: int | None = None  # 표의 손잡이 줄(find_table_head_lines) — Read table as… · 표 짚기가 이 줄에 선다. 보이는 줄이 없으면 None
 
 
 class SideDocumentOut(BaseModel):
@@ -399,7 +403,7 @@ def _build_paragraph_out(view: ParagraphView) -> ParagraphOut:
     return ParagraphOut(
         id=view.id, order_index=view.order_index, level=view.level, label=view.label, label_kind=view.label_kind,
         title=view.title, head_line_id=view.head_line_id, hidden=view.hidden, order_break=view.order_break,
-        counts=ParagraphCountsOut(lines=view.n_lines, hidden_lines=view.n_hidden),
+        order_break_from=view.order_break_from, counts=ParagraphCountsOut(lines=view.n_lines, hidden_lines=view.n_hidden),
     )
 
 
@@ -429,6 +433,21 @@ async def load_side_tables(session: AsyncSession, document_ids: Sequence[int]) -
     return tables
 
 
+def find_table_head_lines(lines: Sequence[LineView]) -> dict[int, int]:
+    """표마다 손잡이 줄 — 문서 차례로 그 표의 첫 보이는 줄. 표 자리 줄(kind table, 글 없음)은 숨어 있어 건너뛴다(숨은 줄은 손잡이가 아니다).
+    화면은 이 값만 읽는다(G15 — 표 첫 줄을 화면이 세지 않는다)."""
+    heads: dict[int, int] = {}
+    for line in lines:
+        if line.table_index is not None and not line.hidden and line.table_index not in heads:
+            heads[line.table_index] = line.id
+    return heads
+
+
+def _attach_table_heads(tables: list[TableOut], lines: Sequence[LineView]) -> list[TableOut]:
+    heads = find_table_head_lines(lines)
+    return [table.model_copy(update={"head_line_id": heads.get(table.index)}) for table in tables]
+
+
 async def load_bundle_paragraphs(session: AsyncSession, bundle: Bundle, side: str) -> ParagraphsOut:
     """한 쪽의 읽은 문서마다 문단 · 줄 전부 — As-is · To-be 같은 꼴(한 문단 모델 §7)."""
     views = await load_side(session, bundle.id, side)
@@ -445,7 +464,8 @@ async def load_bundle_paragraphs(session: AsyncSession, bundle: Bundle, side: st
             SideDocumentOut(
                 id=view.document_id, side=view.side, doc_no=documents[view.document_id].doc_no,
                 title=documents[view.document_id].title, paragraphs=[_build_paragraph_out(item) for item in view.paragraphs],
-                lines=[LineOut(**asdict(line)) for line in view.lines], tables=tables_of.get(view.document_id, []),
+                lines=[LineOut(**asdict(line)) for line in view.lines],
+                tables=_attach_table_heads(tables_of.get(view.document_id, []), view.lines),
             )
             for view in views
         ],

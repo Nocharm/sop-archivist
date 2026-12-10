@@ -321,6 +321,21 @@ export function clickLine(pick: PickState, paragraphId: number, lineOrder: reado
   return { cursor: paragraphId, anchor: paragraphId, paragraphs: [paragraphId], lines: [lineId], lineAnchor: lineId };
 }
 
+/**
+ * 고른 줄 범위를 delta만큼 넓히거나 줄인다(To-be 줄의 Shift+J/K - 문단 메뉴의 대상만 정하고 보낼 곳은 바꾸지 않는다). 닻 줄은 그대로,
+ * 움직이는 끝은 닻의 반대쪽 끝이다. 그 문단의 고를 줄 차례(lineOrder) 밖으로는 가지 않는다. 고른 줄이 없으면 그대로
+ */
+export function extendLines(pick: PickState, lineOrder: readonly number[], delta: number): PickState {
+  if (pick.lineAnchor === null || pick.lines.length === 0) return pick;
+  const anchorAt = lineOrder.indexOf(pick.lineAnchor);
+  if (anchorAt < 0) return pick;
+  const firstAt = lineOrder.indexOf(pick.lines[0]);
+  const lastAt = lineOrder.indexOf(pick.lines[pick.lines.length - 1]);
+  const endAt = firstAt < anchorAt ? firstAt : lastAt;
+  const next = lineOrder[Math.min(lineOrder.length - 1, Math.max(0, endAt + delta))];
+  return { ...pick, lines: pickRange(lineOrder, pick.lineAnchor, next) };
+}
+
 /** 지금 고름이 보내는 As-is 대상 - 줄을 골랐으면 그 줄들, 아니면 고른 문단들 */
 export function listPickSources(pick: PickState): SourceRef[] {
   if (pick.lines.length > 0) return pick.lines.map((id) => ({ kind: "line", id }));

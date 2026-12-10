@@ -14,7 +14,9 @@ import {
   popUndo,
   pushUndo,
   readConfirmCount,
+  planCursorAfterEdit,
   readJumpTable,
+  readMenuSelection,
   readLineTable,
   readMenuLines,
   type MenuSubject,
@@ -24,7 +26,7 @@ import { makeDocument } from "./paragraph-test-data";
 function para(id: number, level: number, label: string, extra: Partial<Paragraph> = {}): Paragraph {
   return {
     id, order_index: id, level, label, label_kind: label.startsWith("Chapter") ? "chapter" : /^[A-Z]$/.test(label) ? "letter" : label.includes(".") ? "step" : "clause",
-    title: `Title ${id}`, head_line_id: id * 10, hidden: false, order_break: false, counts: { lines: 2, hidden_lines: 0 },
+    title: `Title ${id}`, head_line_id: id * 10, hidden: false, order_break: false, order_break_from: "", counts: { lines: 2, hidden_lines: 0 },
     can_attach_up: false, can_send_down: false, can_start: false, ...extra,
   };
 }
@@ -46,7 +48,7 @@ function doc(side: Side): SideDocument {
       line(30, 3), line(31, 3, { table_index: 0, can_start: true }), line(32, 3, { table_index: 0 }),
       line(40, 4),
     ],
-    tables: [{ index: 0, parent_index: null, n_rows: 1, n_cols: 2, read_as: "paragraphs", read_as_auto: "paragraphs", is_frame: false }],
+    tables: [{ index: 0, parent_index: null, n_rows: 1, n_cols: 2, read_as: "paragraphs", read_as_auto: "paragraphs", is_frame: false, head_line_id: 31 }],
   };
 }
 
@@ -134,11 +136,10 @@ describe("menuItemsFor", () => {
     expect(readLineTable(framed, 31)).toBeNull();
   });
 
-  it("puts the table handle on the first visible line - the hidden table place line from the server does not hold it", () => {
+  it("puts the table handle on the line the server names - not on the table's first line", () => {
     const document = doc("asis");
-    document.tables = [{ ...document.tables![0], xml_path: "document/body/tbl[1]" }];
     const [first, second] = document.lines.filter((line) => line.table_index === 0);
-    document.lines = document.lines.map((line) => (line.id === first.id ? { ...line, kind: "table", text: "", hidden: true } : line));
+    document.tables = [{ ...document.tables![0], xml_path: "document/body/tbl[1]", head_line_id: second.id }];
     expect(readLineTable(document, first.id)).toBeNull();
     expect(readLineTable(document, second.id)?.index).toBe(0);
     expect(readJumpTable(document, second.id)?.xml_path).toBe("document/body/tbl[1]");
@@ -173,6 +174,57 @@ describe("buildEditInput", () => {
     const info = buildParagraphIndex([doc("asis")]).get(3)!;
     const payload = { table_index: 0, read_as: "rows" as const };
     expect(buildEditInput("read_table", { kind: "line", info, line: info.lines[0], lines: [] }, payload)).toEqual({ op: "read_table", document_id: 1, line_ids: [], payload });
+  });
+});
+
+describe("menu on several picked paragraphs (§6.1)", () => {
+  const index = buildParagraphIndex([doc("asis")]);
+  const infos = [...index.values()];
+  const subject = (ids: number[]): MenuSubject => ({ kind: "paragraph", info: index.get(ids[0])!, selection: readMenuSelection(index.get(ids[0])!, new Set(ids), infos) });
+
+  it("keeps a single picked paragraph a plain paragraph menu", () => {
+    expect(readMenuSelection(index.get(2)!, new Set([2]), infos)).toBeUndefined();
+    expect(readMenuSelection(index.get(1)!, new Set([2, 3]), infos)).toBeUndefined();
+  });
+
+  it("turns the paragraph ops and line edits off and keeps Hide on", () => {
+    const items = menuItemsFor(subject([2, 3]));
+    expect(items.map((item) => `${item.id}:${item.enabled ? "on" : "off"}`)).toEqual(["new_paragraph:off", "attach_up:off", "send_down:off", "hide:on", "split_line:off", "join_next:off"]);
+  });
+
+  it("hides every line of every picked paragraph in one edit", () => {
+    expect(buildEditInput("hide", subject([3, 2]), undefined).line_ids).toEqual([20, 21, 22, 30, 31, 32]);
+  });
+
+  it("offers Show when all picked paragraphs are hidden", () => {
+    const hidden = buildParagraphIndex([{ ...doc("asis"), paragraphs: doc("asis").paragraphs.map((paragraph) => ({ ...paragraph, hidden: true })) }]);
+    const all = [...hidden.values()];
+    expect(menuItemsFor({ kind: "paragraph", info: hidden.get(2)!, selection: readMenuSelection(hidden.get(2)!, new Set([2, 3]), all) })[3].id).toBe("show");
+  });
+
+  it("turns Hide off across documents - one edit is one document", () => {
+    const other = { ...doc("tobe"), paragraphs: doc("tobe").paragraphs.map((paragraph) => ({ ...paragraph, id: paragraph.id + 100 })), lines: [] };
+    const both = buildParagraphIndex([doc("asis"), other]);
+    const all = [...both.values()];
+    expect(menuItemsFor({ kind: "paragraph", info: both.get(2)!, selection: readMenuSelection(both.get(2)!, new Set([2, 101]), all) })[3].enabled).toBe(false);
+  });
+});
+
+describe("planCursorAfterEdit", () => {
+  const index = buildParagraphIndex([doc("asis")]);
+
+  it("moves to the paragraph above when Attach up takes the whole paragraph", () => {
+    expect(planCursorAfterEdit({ op: "attach_up", document_id: 1, line_ids: [22] }, index)).toEqual({ removedId: 2, receiverId: 1 });
+  });
+
+  it("moves to the next paragraph when Send down starts at the first line", () => {
+    expect(planCursorAfterEdit({ op: "send_down", document_id: 1, line_ids: [30, 31] }, index)).toEqual({ removedId: 3, receiverId: 4 });
+  });
+
+  it("keeps the cursor when the paragraph keeps lines or the op removes nothing", () => {
+    expect(planCursorAfterEdit({ op: "attach_up", document_id: 1, line_ids: [20] }, index)).toBeNull();
+    expect(planCursorAfterEdit({ op: "send_down", document_id: 1, line_ids: [31] }, index)).toBeNull();
+    expect(planCursorAfterEdit({ op: "hide", document_id: 1, line_ids: [20, 21, 22] }, index)).toBeNull();
   });
 });
 

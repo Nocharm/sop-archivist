@@ -1,10 +1,11 @@
 // 두 기둥 공용 문단 나무(components/assign/paragraph-tree.tsx) - To-be 흐림 · 따라온 번호 · 추천 차례(D11), 줄 글로 찾은 문단의 줄(사용자 요청 2026-12-06),
 // 두 쪽 같은 문단 메뉴(한 문단 모델 §6 - 켜짐은 서버 can_*), 숨은 문단은 숨은 줄 보기에서만 흐리게, 번호 튐 ⚠는 툴팁만.
-import { act, createElement } from "react";
+import { act, createElement, useState, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ParagraphTree, type ParagraphTreeProps } from "@/components/assign/paragraph-tree";
+import * as treeRow from "@/components/ui/tree-row";
 import type { ParagraphState } from "@/lib/api-assign";
 import type { Side, SideDocument } from "@/lib/api-paragraphs";
 import { LangProvider } from "@/lib/i18n";
@@ -30,7 +31,7 @@ const ASIS: SideDocument = (() => {
   const doc = makeDocument(10, "asis", "SOP-QA-0101", [
     { id: 71, level: 1, label: "7.1", lines: [710, 711, 712], extra: { can_attach_up: true } },
     { id: 72, level: 1, label: "7.2", extra: { hidden: true } },
-    { id: 73, level: 1, label: "7.3", extra: { order_break: true } },
+    { id: 73, level: 1, label: "7.3", extra: { order_break: true, order_break_from: "8.1" } },
   ]);
   return { ...doc, lines: doc.lines.map((line) => (line.id === 711 ? { ...line, can_attach_up: true, can_send_down: false, can_start: true } : line)) };
 })();
@@ -40,6 +41,18 @@ const NO_FOLDS = { paragraphs: new Set<number>(), documents: new Set<number>() }
 const TOBE_PLAN = planParagraphRows([TOBE], TOBE_INDEX, { folds: NO_FOLDS, keep: null, showHidden: false });
 const SHOWN = buildTobeShown(TOBE_PLAN.items, false);
 const sent = (targetId: number): ParagraphState => ({ id: 71, document_id: 10, state: "assigned", hidden: false, targets: [{ kind: "paragraph", paragraph_id: targetId, via: "paragraph", mapping_id: 1 }], line_targets: null });
+
+// 문단 행이 다시 그려진 수(testid마다) - TreeRow는 ParagraphRow가 그릴 때마다 한 번 불린다. memo가 깨지면 상관없는 행도 센다
+const rowRenders = new Map<string, number>();
+vi.mock("@/components/ui/tree-row", async (importOriginal) => {
+  const actual = await importOriginal<typeof treeRow>();
+  const Counted = (props: ComponentProps<typeof actual.TreeRow>) => {
+    const testId = (props as { "data-testid"?: string })["data-testid"] ?? "";
+    rowRenders.set(testId, (rowRenders.get(testId) ?? 0) + 1);
+    return createElement(actual.TreeRow, props);
+  };
+  return { ...actual, TreeRow: Counted };
+});
 
 let root: Root;
 let host: HTMLElement;
@@ -53,6 +66,7 @@ function buildProps(side: Side, extra: Partial<ParagraphTreeProps>): ParagraphTr
   const index = side === "asis" ? ASIS_INDEX : TOBE_INDEX;
   return {
     side,
+    documents,
     bundleId: 1,
     plan: planParagraphRows(documents, index, { folds: NO_FOLDS, keep: null, showHidden: extra.showHidden ?? false }),
     nDocuments: 1,
@@ -205,6 +219,59 @@ describe("one paragraph menu for both columns", () => {
   });
 });
 
+describe("render cost and stale menus (step-5 review)", () => {
+  it("does not draw a row again when the cursor moves between two other rows", async () => {
+    const decor = { counts: new Map<number, number>(), fromKeys: new Map<number, string>(), links: NO_LINKS, pointedId: null };
+    // 언어 제공자는 화면처럼 한 번만 그린다(다시 그리면 t가 새 함수라 모든 행이 바뀐 것으로 보인다) - 나무만 새 props로
+    let setTreeProps: (props: ParagraphTreeProps) => void = noop;
+    const first = buildProps("tobe", { tobe: decor, cursorId: 2, selected: new Set([2]) });
+    function Harness() {
+      const [props, setProps] = useState(first);
+      setTreeProps = setProps;
+      return createElement(ParagraphTree, props);
+    }
+    await act(async () => root.render(createElement(LangProvider, null, createElement(Harness))));
+    const before = rowRenders.get("assign-para-4") ?? 0;
+    await act(async () => setTreeProps({ ...first, cursorId: 3, selected: new Set([3]) }));
+    expect(before).toBeGreaterThan(0);
+    expect(rowRenders.get("assign-para-4")).toBe(before);
+    expect(rowRenders.get("assign-para-3")).toBeGreaterThan(before - 1);
+  });
+
+  it("closes an open menu when the documents change under it", async () => {
+    const open = new Set([71]);
+    await render("asis", { openLines: open });
+    await act(async () => find("assign-line-711-menu")?.click());
+    await vi.waitFor(() => expect(find("assign-menu-line-711")).not.toBeNull());
+    await render("asis", { openLines: open, documents: [{ ...ASIS }] });
+    expect(find("assign-menu-line-711")).toBeNull();
+  });
+});
+
+describe("both columns pick lines and dim only what is not content (step-5 review)", () => {
+  it("lets a To-be content line be picked for the menu and dims only hidden or non-content lines", async () => {
+    const onLineClick = vi.fn();
+    const withFigure: SideDocument = { ...TOBE, lines: TOBE.lines.map((line) => (line.id === 203 ? { ...line, kind: "figure", text: "" } : line)) };
+    const index = buildParagraphIndex([withFigure]);
+    await render("tobe", { documents: [withFigure], plan: planParagraphRows([withFigure], index, { folds: NO_FOLDS, keep: null, showHidden: false }), openLines: new Set([2]), onLineClick, pickedLines: [201], linePickParagraphId: 2 });
+    expect(find("assign-line-201")?.dataset.dim).toBeUndefined();
+    expect(find("assign-line-201")?.dataset.selected).toBe("");
+    expect(find("assign-line-203")?.dataset.dim).toBe("");
+    await act(async () => find("assign-line-202")?.click());
+    expect(onLineClick).toHaveBeenCalledWith(2, 202, expect.objectContaining({ shift: false }), { isDirect: false });
+  });
+
+  it("opens one menu on several picked paragraphs - only Hide is on", async () => {
+    await render("asis", { cursorId: 71, selected: new Set([71, 73]) });
+    await act(async () => find("assign-para-71-menu")?.click());
+    const query = () => [...document.querySelectorAll<HTMLButtonElement>('[data-testid^="assign-menu-paragraph-71-para-"]')];
+    await vi.waitFor(() => expect(query().length).toBeGreaterThan(0));
+    expect(query().map((item) => `${item.dataset.testid?.replace("assign-menu-paragraph-71-para-", "")}:${item.disabled ? "off" : "on"}`)).toEqual([
+      "new_paragraph:off", "attach_up:off", "send_down:off", "hide:on", "split_line:off", "join_next:off",
+    ]);
+  });
+});
+
 describe("hidden paragraphs and order breaks", () => {
   it("draws a hidden paragraph only in the hidden view, dimmed", async () => {
     await render("asis");
@@ -219,7 +286,7 @@ describe("hidden paragraphs and order breaks", () => {
     await render("asis");
     const mark = find("assign-para-73-break");
 
-    expect(mark?.dataset.tip).toBeTruthy();
+    expect(mark?.dataset.tip).toContain("8.1 → 7.3"); // 서버가 견준 앞 번호 → 이 번호
     expect(mark?.tagName).toBe("SPAN");
     expect(find("assign-para-71-break")).toBeNull();
   });
