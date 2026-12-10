@@ -2714,6 +2714,16 @@ export async function run() {
       await clickTobe(page, table.paragraph.id);
       const boxMenu = page.locator(`[data-testid="assign-table-box-${table.paragraph.id}-${table.line.table_index}-menu"]`);
       await boxMenu.waitFor({ timeout: T });
+      // 머리 글 누르기 = 그 표의 줄 고르기(접지 않는다), 접기 · 펴기는 쉐브론만(사용자 요청 2026-12-10)
+      const tableBox = page.locator(`[data-testid="assign-table-box-${table.paragraph.id}-${table.line.table_index}"]`);
+      await page.locator(`[data-testid="assign-table-box-${table.paragraph.id}-${table.line.table_index}-head"]`).click();
+      await tableBox.and(page.locator("[data-picked]")).waitFor({ timeout: T });
+      check("clicking the table box head picks the table's lines and does not fold it", (await tableBox.getAttribute("data-folded")) === null && (await page.locator('[data-testid="assign-tobe"] .asg-line[data-selected]').count()) > 0);
+      const chevron = page.locator(`[data-testid="assign-table-box-${table.paragraph.id}-${table.line.table_index}-toggle"]`);
+      await chevron.click();
+      await tableBox.and(page.locator("[data-folded]")).waitFor({ timeout: T });
+      await chevron.click();
+      check("the chevron folds and unfolds the table box", (await readUntil(() => tableBox.getAttribute("data-folded"), (value) => value === null)) === null);
       // 상자 머리의 오른쪽 클릭도 ⋯과 같은 표 메뉴다(사용자 보고 2026-12-10)
       await page.locator(`[data-testid="assign-table-box-${table.paragraph.id}-${table.line.table_index}-toggle"]`).click({ button: "right" });
       const tableMake = page.locator(`[data-testid="assign-menu-line-${table.line.id}-para-make_object"]`);
@@ -2732,6 +2742,9 @@ export async function run() {
       const objectToggle = page.locator(`[data-testid="assign-para-${tobeObject.id}-toggle"]`);
       if ((await objectToggle.getAttribute("aria-expanded")) !== "true") await objectToggle.click();
       await page.locator(`[data-testid="assign-line-${rowsOf[0].id}"]`).waitFor({ timeout: T });
+      // 오브젝트 안 표는 머리 없이 칸만 - 행이 이미 이름을 그린다(제목이 겹쳐 보였다, 사용자 요청 2026-12-10)
+      const objectBox = page.locator(`[data-testid^="assign-table-box-${tobeObject.id}-"][data-bare]`);
+      check("the table inside the object has no head of its own", (await objectBox.count()) === 1 && (await page.locator(`[data-testid^="assign-table-box-${tobeObject.id}-"][data-testid$="-head"]`).count()) === 0);
 
       // Ctrl+Z 두 번 - 표, 그다음 그림이 원래 문단으로 돌아간다
       await page.keyboard.press("Control+z");

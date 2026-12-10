@@ -130,6 +130,8 @@ export interface ParagraphTreeProps {
   onBlankClick?: () => void;
   /** 줄 고르기(두 쪽 - 누르기 · Shift 범위 · Ctrl 하나씩). 없으면 줄은 읽기만 한다 */
   onLineClick?: LineClickHandler;
+  /** 표 상자 머리를 눌렀다 - 그 표의 고를 줄(문서 차례로 이어진 것) 전부를 한 범위로 고른다. 없으면 머리는 접기만 한다 */
+  onPickLines?: (paragraphId: number, lineIds: readonly number[]) => void;
   /** 행을 두 번 눌렀다 - Preview를 연다(줄은 골라 둔 줄일 때만 크게 - 화면이 정한다) */
   onOpenPreview: (row: "paragraph" | "line") => void;
   /** 그림 · 표 줄을 눌렀다(reveal: 앞 표지를 눌러 Preview를 열고 간다) */
@@ -354,6 +356,7 @@ export const ParagraphTree = memo(function ParagraphTree(props: ParagraphTreePro
               t={t}
               onParagraphClick={props.onParagraphClick}
               onLineClick={props.onLineClick}
+              onPickLines={props.onPickLines}
               onToggle={props.onToggleLines}
               onFold={props.onFold}
               onShowAllLines={props.onShowAllLines}
@@ -564,6 +567,7 @@ interface ParagraphRowProps {
   t: TFunc;
   onParagraphClick: (paragraphId: number, mods: ClickMods) => void;
   onLineClick: LineClickHandler | undefined;
+  onPickLines: ((paragraphId: number, lineIds: readonly number[]) => void) | undefined;
   onToggle: (paragraphId: number) => void;
   onFold: (paragraphId: number) => void;
   onShowAllLines: (paragraphId: number) => void;
@@ -846,12 +850,20 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
           {planLineChunks(shown.rows, info.document.tables).map((chunk) => {
             if (chunk.type === "line") return renderLine(chunk.line);
             const key = `${paragraph.id}:${chunk.box.tableIndex}`;
+            // 머리 누르기 = 그 표의 고를 줄 전부(문단 행 누르기와 같은 손놀림, 사용자 요청 2026-12-10), 두 번 = Preview의 그 표로
+            const pickIds = chunk.lines.filter((line) => !line.hidden && isPickableLine(line)).map((line) => line.id);
+            const headLineId = info.document.tables?.find((table) => table.index === chunk.box.tableIndex)?.head_line_id ?? null;
+            const headLine = headLineId === null ? undefined : info.lines.find((line) => line.id === headLineId);
+            const jump = headLine === undefined ? null : readJump(side, info, headLine);
             return (
               <TableBoxView
                 key={`b${chunk.lines[0].id}`}
                 box={chunk.box}
                 lines={chunk.lines}
-                name={isObject ? paragraph.name : undefined}
+                isBare={isObject}
+                isPicked={pickIds.length > 0 && pickIds.every((id) => props.pickedLines.includes(id))}
+                onPick={props.onPickLines === undefined || pickIds.length === 0 ? undefined : () => props.onPickLines?.(paragraph.id, pickIds)}
+                onReveal={jump === null ? undefined : () => props.onJump(jump, true)}
                 menu={renderBoxMenu(chunk.box.tableIndex)}
                 onContextMenu={readBoxContextMenu(chunk.box.tableIndex)}
                 testId={`assign-table-box-${paragraph.id}-${chunk.box.tableIndex}`}
@@ -872,8 +884,14 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
 interface TableBoxViewProps {
   box: TableBox;
   lines: readonly ParagraphLine[];
-  /** 오브젝트 안의 표 - 머리에 "Table · n rows" 대신 이름 */
-  name?: string;
+  /** 오브젝트 안의 표 - 행이 이미 이름을 그리니 머리 없이 칸만(사용자 요청 2026-12-10: 제목이 겹쳐 보였다) */
+  isBare: boolean;
+  /** 그 표의 고를 줄을 모두 골랐다 - 머리를 고른 톤으로 */
+  isPicked: boolean;
+  /** 머리 누르기 - 표의 줄 전부 고르기. 없으면(고를 줄이 없다) 머리 누르기는 접기 */
+  onPick?: () => void;
+  /** 머리 두 번 누르기 - Preview를 열고 그 표로 */
+  onReveal?: () => void;
   /** 머리 옆 ⋯(표 자리 줄의 메뉴) - 없으면 그리지 않는다 */
   menu?: ReactNode;
   /** 상자 위 오른쪽 클릭 - ⋯과 같은 메뉴를 그 단추 자리에 연다. 없으면 브라우저 메뉴 그대로 */
@@ -889,12 +907,45 @@ interface TableBoxViewProps {
  * 표 상자(설계 2026-12-10 T-range) - 같은 바깥 표의 이어진 줄을 얇은 중립 테로 감싸고 머리 "Table · n rows"(누르면 머리 한 줄로 접힌다).
  * 격자 표(서버 grid)는 칸 줄을 제 행 · 열 칸에, 행 줄은 서버 칸 글로 한 행을 그린다 - 칸 안의 줄은 여느 줄처럼 고르고 메뉴를 연다. 격자가 아니면 줄 목록
  */
-function TableBoxView({ box, lines, name, menu, onContextMenu, testId, isFolded, t, onToggle, renderLine }: TableBoxViewProps) {
+function TableBoxView({ box, lines, isBare, isPicked, onPick, onReveal, menu, onContextMenu, testId, isFolded, t, onToggle, renderLine }: TableBoxViewProps) {
   const byId = new Map(lines.map((line) => [line.id, line]));
   const draw = (id: number) => {
     const line = byId.get(id);
     return line === undefined ? null : renderLine(line);
   };
+  const body = (
+    <div className="asg-tbox-body">
+      {box.grid ? (
+        <>
+          {box.loose.map(draw)}
+          <div className="asg-tgrid" style={{ "--tbl-cols": formatGridColumns(box) } as CSSProperties} data-testid={`${testId}-grid`}>
+            {box.gridRows.map((row) =>
+              row.kind === "line" ? (
+                <div key={`l${row.lineId}`} className="asg-trow">
+                  {draw(row.lineId)}
+                </div>
+              ) : (
+                row.cells.map((ids, col) => (
+                  <div key={`c${row.row}-${col}`} className="asg-tcell" data-empty={ids.length === 0 ? "" : undefined}>
+                    {ids.map(draw)}
+                  </div>
+                ))
+              ),
+            )}
+          </div>
+        </>
+      ) : (
+        lines.map((line) => renderLine(line))
+      )}
+    </div>
+  );
+  if (isBare) {
+    return (
+      <div className="asg-tbox" data-testid={testId} data-table-index={box.tableIndex} data-grid={box.grid ? "" : undefined} data-bare="">
+        {body}
+      </div>
+    );
+  }
   return (
     <div
       className="asg-tbox"
@@ -902,6 +953,7 @@ function TableBoxView({ box, lines, name, menu, onContextMenu, testId, isFolded,
       data-table-index={box.tableIndex}
       data-folded={isFolded ? "" : undefined}
       data-grid={box.grid ? "" : undefined}
+      data-picked={isPicked ? "" : undefined}
       onContextMenu={
         onContextMenu === undefined
           ? undefined
@@ -913,39 +965,36 @@ function TableBoxView({ box, lines, name, menu, onContextMenu, testId, isFolded,
       }
     >
       <div className="asg-tbox-top">
-        <button type="button" className="asg-tbox-head" aria-expanded={!isFolded} data-testid={`${testId}-toggle`} onClick={onToggle} onDoubleClick={(event) => event.stopPropagation()}>
+        {/* 머리 글 = 고르기(두 번 = Preview의 그 표), 접기 · 펴기는 쉐브론만(문단 행과 같은 손놀림, 사용자 요청 2026-12-10) */}
+        <button
+          type="button"
+          className="asg-tbox-head"
+          data-testid={`${testId}-head`}
+          onMouseDown={preventModifierSelect}
+          onClick={onPick ?? onToggle}
+          onDoubleClick={(event) => {
+            event.stopPropagation();
+            onReveal?.();
+          }}
+        >
           <Table2 size={12} strokeWidth={1.5} aria-hidden />
-          <span>{name !== undefined && name !== "" ? name : t("assign.table.box", { n: box.rows })}</span>
+          <span>{t("assign.table.box", { n: box.rows })}</span>
+        </button>
+        <button
+          type="button"
+          className="asg-tbox-fold"
+          aria-expanded={!isFolded}
+          aria-label={t(isFolded ? "assign.table.unfold" : "assign.table.fold")}
+          data-tip={t(isFolded ? "assign.table.unfold" : "assign.table.fold")}
+          data-testid={`${testId}-toggle`}
+          onClick={onToggle}
+          onDoubleClick={(event) => event.stopPropagation()}
+        >
           <ChevronDown size={12} strokeWidth={1.5} className="asg-tbox-chev" aria-hidden />
         </button>
         {menu}
       </div>
-      <Collapse open={!isFolded}>
-        <div className="asg-tbox-body">
-          {box.grid ? (
-            <>
-              {box.loose.map(draw)}
-              <div className="asg-tgrid" style={{ "--tbl-cols": formatGridColumns(box) } as CSSProperties} data-testid={`${testId}-grid`}>
-                {box.gridRows.map((row) =>
-                  row.kind === "line" ? (
-                    <div key={`l${row.lineId}`} className="asg-trow">
-                      {draw(row.lineId)}
-                    </div>
-                  ) : (
-                    row.cells.map((ids, col) => (
-                      <div key={`c${row.row}-${col}`} className="asg-tcell" data-empty={ids.length === 0 ? "" : undefined}>
-                        {ids.map(draw)}
-                      </div>
-                    ))
-                  ),
-                )}
-              </div>
-            </>
-          ) : (
-            lines.map((line) => renderLine(line))
-          )}
-        </div>
-      </Collapse>
+      <Collapse open={!isFolded}>{body}</Collapse>
     </div>
   );
 }
