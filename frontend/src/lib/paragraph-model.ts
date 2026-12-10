@@ -152,8 +152,16 @@ export function addHiddenLinesOpen(open: ReadonlySet<number>, paragraphId: numbe
 }
 
 /** 그 문단에서 따로 고를 수 있는 줄의 차례 - 펼친 줄 가운데 숨지 않은 내용 줄 */
+/**
+ * 고를 수 있는 줄인가 - 내용 줄 또는 서버가 고를 수 있다고 한 오브젝트 시작 줄(캡션 · 표 밖 그림 · 표 자리, 줄 단위 매핑 설계 L-objline).
+ * 두 값 모두 서버 판정이다(can_pick은 응답 예산 때문에 시작 줄의 object에만 싣는다 - paragraph_store.LineObjectOut)
+ */
+export function isPickableLine(line: Pick<ParagraphLine, "is_content" | "object">): boolean {
+  return line.is_content || line.object?.can_pick === true;
+}
+
 export function listPickableLines(info: Pick<ParagraphInfo, "lines" | "paragraph">): number[] {
-  return listBodyLines(info, false).filter((line) => line.is_content).map((line) => line.id);
+  return listBodyLines(info, false).filter(isPickableLine).map((line) => line.id);
 }
 
 /** 그 줄이 손잡이인 표 - 손잡이 줄은 서버가 정해 보낸다(tables[].head_line_id - 표의 첫 보이는 줄, G15). WI 틀 표는 문서 뼈대라 없다 */

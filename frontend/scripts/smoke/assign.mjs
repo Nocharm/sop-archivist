@@ -1493,11 +1493,19 @@ export async function run() {
       );
       await page.locator('[data-testid="assign-filter-all"]').click();
 
-      // 그림 줄은 흐리게 보이기만 한다
+      // 그림 줄 - 오브젝트 시작 줄(표 밖 그림)이면 고를 수 있어 흐리지 않고, 아니면 흐리게 보이기만 한다(사용자 결정 2026-12-10 줄 단위 매핑 설계
+      // L-objline - 전에는 그림 줄을 늘 흐리게 봤다). 판정은 서버 object.can_pick
       const withFigure = groups["7.3"];
       const figure = bodyLinesOf(withFigure).find((line) => line.kind === "figure");
       await page.locator(`[data-testid="assign-para-${withFigure.id}-toggle"]`).click();
-      check("a figure line is shown dimmed and cannot be picked", figure !== undefined && (await page.locator(`[data-testid="assign-line-${figure.id}"][data-dim]`).count()) === 1);
+      const figureRow = page.locator(`[data-testid="assign-line-${figure?.id}"]`);
+      await figureRow.waitFor({ timeout: T });
+      const isPickable = figure?.object?.can_pick === true;
+      check(
+        "a figure line is dimmed only when the server does not let it be picked",
+        figure !== undefined && ((await figureRow.getAttribute("data-dim")) === null) === isPickable && ((await figureRow.getAttribute("role")) === "option") === isPickable,
+        JSON.stringify(figure?.object),
+      );
 
       // 문서째 보내기 - 모든 묶음이 흐린 물려받은 칩, 그 가운데 하나만 따로 보내면 그 묶음만 진한 칩(N9-AC2)
       const second = asis[1];
@@ -2614,6 +2622,31 @@ export async function run() {
     });
   });
 
+  // 오브젝트 시작 줄 고르기(줄 단위 매핑 설계 L-objline) - 표 밖 그림 줄은 흐리지 않고 두 번 눌러 고르며, Shift+N이 오브젝트 이름 창을 연다
+  await runStep("assign: an As-is figure line is pickable (not dimmed, no chip) and Shift+N on it opens the object name dialog", {}, async ({ page }) => {
+    await withAssignBundle(page, async ({ bundleId }) => {
+      await openAssign(page, bundleId);
+      const lines = (await readSide(page, bundleId, "asis")).flatMap((document) => document.paragraphs.filter((item) => !item.hidden).map((paragraph) => ({ paragraph, line: paragraph.lines.find((item) => item.kind === "figure" && !item.hidden && item.object?.can_pick === true) })));
+      const figure = lines.find((item) => item.line !== undefined);
+      check("the server marks an As-is figure line pickable", figure !== undefined);
+      await clickAsis(page, figure.paragraph.id);
+      const row = page.locator(`[data-testid="assign-line-${figure.line.id}"]`);
+      await row.waitFor({ timeout: T });
+      check("the figure line is not dimmed", (await row.getAttribute("data-dim")) === null);
+      await row.click();
+      await row.click();
+      await readUntil(() => row.getAttribute("aria-selected"), (value) => value === "true");
+      check("two clicks pick the figure line", (await row.getAttribute("aria-selected")) === "true");
+      check("a picked figure line shows no send chip", (await row.locator('[data-testid^="assign-line-"][data-testid$="-chip"]').count()) === 0);
+      await page.keyboard.press("Shift+N");
+      const dialog = page.locator('[data-testid="assign-object-dialog"]');
+      await dialog.waitFor({ timeout: T });
+      check("Shift+N on the picked figure line opens the object name dialog", await dialog.isVisible());
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached", timeout: T });
+    });
+  });
+
   // 표 · 그림 오브젝트(설계 2026-12-10) - As-is 그림 줄 ⋯, To-be 표 상자 머리 ⋯에서 New paragraph here → 이름 창(미리 채운 이름) → Create →
   // 원래 문단 아래 오브젝트 행, Export 미리보기에 "Figure 1 (7.3)" 행, Ctrl+Z 한 번이 되돌린다
   await runStep("assign: a figure (line menu) and a table (box head menu) become named object rows on both sides, Export reads them, Ctrl+Z undoes", {}, async ({ page, takeShot }) => {
@@ -2641,7 +2674,7 @@ export async function run() {
         return typed.trim();
       };
 
-      // As-is - 표 밖 그림 줄의 ⋯ → New paragraph here(그림 줄은 내용 줄이 아니라 고르지 못한다 - 메뉴로)
+      // As-is - 표 밖 그림 줄의 ⋯ → New paragraph here(고른 뒤 Shift+N도 같은 창 - 위 단계)
       const figure = await findStart("asis", "figure");
       check("an As-is figure outside tables can become an object", figure !== null);
       const asisBefore = await countSide("asis");

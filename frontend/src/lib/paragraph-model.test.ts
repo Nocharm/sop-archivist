@@ -32,6 +32,7 @@ import {
   readMenuLines,
   type MenuSubject,
   buildNameInput,
+  isPickableLine,
   canNameInPlace,
 } from "./paragraph-model";
 import { makeDocument } from "./paragraph-test-data";
@@ -481,5 +482,23 @@ describe("naming a paragraph (line-target design L-name)", () => {
 
     expect(buildNameInput(info, "  Sample prep ")).toEqual({ op: "rename", document_id: 10, line_ids: [30], payload: { name: "Sample prep" } });
     expect(buildNameInput(info, " ").payload).toEqual({ name: "" });
+  });
+});
+
+describe("pickable lines (line-target design L-objline)", () => {
+  it("picks content lines and object start lines the server allows, not hidden or other lines", () => {
+    const doc = makeDocument(10, "tobe", "WI-QA-0201", [{ id: 3, level: 2, label: "3", lines: [30, 31, 32, 33, 34] }]);
+    const lines = doc.lines.map((line) => {
+      if (line.id === 31) return { ...line, kind: "figure" as const, text: "", is_content: false, object: { kind: "figure" as const, can_make: true, refusal: null, can_pick: true } };
+      if (line.id === 32) return { ...line, kind: "caption" as const, is_content: false, object: { kind: "figure" as const, can_make: false, refusal: "already_object", can_pick: true } };
+      if (line.id === 33) return { ...line, kind: "caption" as const, is_content: false, object: null };
+      if (line.id === 34) return { ...line, kind: "table" as const, text: "", is_content: false, hidden: true, object: { kind: "table" as const, can_make: true, refusal: null, can_pick: false } };
+      return line;
+    });
+    const info = buildParagraphIndex([{ ...doc, lines }]).get(3);
+    if (info === undefined) throw new Error("no paragraph 3");
+
+    expect(lines.map(isPickableLine)).toEqual([true, true, true, false, false]);
+    expect(listPickableLines(info)).toEqual([31, 32]);
   });
 });

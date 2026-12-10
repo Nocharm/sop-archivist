@@ -291,7 +291,7 @@ interface Line {
   can_join: boolean;         // Join with next — 같은 문단 · 같은 칸에 붙일 같은 언어의 다음 줄이 있다(read_join_refusal, 쓰기 거절과 같은 함수)
   // 이 줄의 New paragraph here가 오브젝트 만들기가 되나(표 자리 줄 · 표 밖 그림 · 그 캡션) — null이면 can_start를 읽는다.
   // 판정은 paragraph_edit.find_object_range(쓰기와 같은 함수). 칸 셋을 줄마다 펼치지 않는다(최악 문서 응답 5MiB 예산)
-  object: { kind: "table" | "figure"; can_make: boolean; refusal: string | null } | null;   // refusal: frame_table · spans_paragraphs · already_object · whole_paragraph · includes_opening
+  object: { kind: "table" | "figure"; can_make: boolean; refusal: string | null; can_pick: boolean } | null;   // refusal: frame_table · spans_paragraphs · already_object · whole_paragraph · includes_opening. can_pick: 내용 줄이 아니어도 고를 수 있다(숨지 않은 오브젝트 시작 줄, 줄 단위 매핑 설계 L-objline) — 고를 수 있는 줄 = is_content 또는 object.can_pick(줄마다 칸을 두면 최악 응답이 5MiB 예산을 넘는다)
   is_content: boolean;       // 내용 줄(paragraphs.is_content_line — 그 줄 문단이 오브젝트면 캡션 · 그림 · 표 자리 줄도). 화면의 고를 수 있는 줄 · 흐림은 이 값만
   marker: string;            // 줄 머리 표지("1)" · "(a)" · "①" · "가." — paragraphs.read_line_marker, 글 먼저 · 없으면 자동 번호). 없으면 "". 줄 대상의 Step No. 재료(줄 단위 매핑 설계 §5.6)
 }
@@ -607,7 +607,7 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 | 422 | `target_paragraph_required` | `paragraph` · `line`인데 `id`가 없거나 `deleted`인데 있음 | `kind` |
 | 422 | `target_line_not_in_bundle` | 대상 줄이 이 묶음의 읽은 To-be 문서 줄이 아님(As-is 줄 포함) — 화면은 문단을 다시 읽는다 | `line_ids` |
 | 422 | `target_line_hidden` | 대상 줄이 숨은 줄(숨기면 매핑을 지우므로 숨은 줄로는 보내지 않는다) | `line_ids` |
-| 422 | `target_line_not_pickable` | 대상 줄이 내용 줄이 아님(`is_content` false — 빈 줄 · 목차 · 오브젝트 밖 그림 자리 등) | `line_ids` |
+| 422 | `target_line_not_pickable` | 대상 줄을 고를 수 없음 — 내용 줄도(`is_content`) 오브젝트 시작 줄도(`object.can_pick`) 아님(빈 줄 · 목차 등) | `line_ids` |
 | 422 | `source_not_in_bundle` | As-is 대상이 이 묶음의 읽힌 As-is 문서 것이 아님 | `kind`, `ids` |
 | 422 | `delete_with_target` | `deleted` · `na`가 다른 대상과 함께 있음(`set`의 목록, `add`로 섞임) | — |
 | 404 | `mapping_not_found` | `edit`의 행이 이 묶음에 없음 | `mapping_ids` |

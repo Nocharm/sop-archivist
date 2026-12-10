@@ -424,7 +424,10 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
 
   // 거름이 가린 문단은 고름에서 빠진다 - 상태를 고쳐 쓰지 않고 그릴 때 거른다
   const pick = keepVisiblePick(rawPick, order);
-  const sources = listPickSources(pick);
+  const cursorLines = pick.cursor === null ? undefined : asisIndex.get(pick.cursor)?.lines;
+  // 보낼 줄 - 고른 줄 가운데 내용 줄(그림 · 캡션 줄은 골라도 보내지 않는다, L-objline). 보내기 · 판 머리 수 · Enter 선이 같은 줄을 쓴다
+  const sentLineIds = useMemo(() => pick.lines.filter((lineId) => cursorLines?.find((line) => line.id === lineId)?.is_content !== false), [pick.lines, cursorLines]);
+  const sources = listPickSources(pick, (lineId) => sentLineIds.includes(lineId));
   const selectedAsis = useMemo(() => new Set(pick.paragraphs), [pick.paragraphs]);
   // 보낸 뒤 넘어가기(사용자 요청 2026-12-06) - 확정 표시를 잠깐 보인 뒤 다음 미배정으로. 그 사이 고름이 바뀌었으면(누르기 · 찾기 · J/K) 넘어가지 않는다
   const advanceMotion = useAdvanceMotion<AdvancePlan, PickState>((plan) => (isAdvanceLive(plan, rawPick) ? goNextUnassigned(plan.from, plan.justSent, true) : null));
@@ -502,7 +505,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     candidates: cursorCandidates,
     pickedTargetId,
     enterTargetId: enterTarget?.paragraphId ?? null,
-    enterLines: pick.lines,
+    enterLines: sentLineIds,
     index: tobeIndex,
     shown: tobeShown,
     isSearching,
@@ -1243,7 +1246,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       info: headInfo,
       state,
       nParagraphs: pick.paragraphs.length,
-      nLines: pick.lines.length,
+      nLines: sentLineIds.length,
       rows: source === null ? [] : (view.rowsBySource.get(getSourceKey(source)) ?? []),
       // 대상 자신의 행이 없을 때 보일 물려받은 대상 - 서버가 푼 값에서 자기 수준이 아닌 것만
       inherited: source === null ? [] : (source.kind === "line" ? readLineTargets(state, source.id) : (state?.targets ?? [])).filter((target) => target.via !== source.kind),

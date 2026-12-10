@@ -93,6 +93,8 @@ export interface LineObject {
   can_make: boolean;
   /** 못 만드는 사유 - rule.object_not_allowed.<사유> */
   refusal: string | null;
+  /** 내용 줄이 아니어도 고를 수 있다(숨지 않은 시작 줄 - 서버 can_pick_line, 줄 단위 매핑 설계 L-objline). 오지 않으면 꺼짐 */
+  can_pick?: boolean;
 }
 
 /** 행 줄의 칸 하나 - col은 격자 열(두 언어 표의 행 줄은 빈 열이 있다) */

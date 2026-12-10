@@ -329,13 +329,18 @@ async def load_line_paragraphs(session: AsyncSession, line_ids: Iterable[int]) -
     return found
 
 
-async def load_side(session: AsyncSession, bundle_id: int, side: str) -> list[DocumentParagraphs]:
-    """한 쪽의 읽은 문서마다 문단 · 줄 전부(올린 차례) — 두 쪽 같은 꼴이다."""
-    documents = list(await session.execute(
+async def load_side(
+    session: AsyncSession, bundle_id: int, side: str, document_ids: Collection[int] | None = None,
+) -> list[DocumentParagraphs]:
+    """한 쪽의 읽은 문서마다 문단 · 줄 전부(올린 차례) — 두 쪽 같은 꼴이다. document_ids를 주면 그 문서들만."""
+    query = (
         select(Document.id, Document.side)
         .where(Document.bundle_id == bundle_id, Document.side == side, Document.status == READY_STATUS)
         .order_by(Document.id)
-    ))
+    )
+    if document_ids is not None:
+        query = query.where(Document.id.in_(list(document_ids)))
+    documents = list(await session.execute(query))
     document_ids = [row.id for row in documents]
     if not document_ids:
         return []
@@ -369,6 +374,9 @@ class LineObjectOut(BaseModel):
     kind: str  # table | figure
     can_make: bool
     refusal: str | None = None  # 못 만드는 사유(rule.object_not_allowed.<사유>)
+    # 내용 줄이 아니어도 고를 수 있다(줄 단위 매핑 설계 L-objline, paragraph_edit.can_pick_line — 숨은 줄은 아니다). 줄마다 칸을 따로 두지 않는
+    # 까닭: 최악 문서(8천 줄) 응답이 5MiB 예산을 넘는다(test_paragraphs_scale). 화면의 고를 수 있는 줄 = is_content 또는 이 값
+    can_pick: bool = False
 
 
 class LineOut(BaseModel):

@@ -33,7 +33,7 @@ import { formatTargetPaths } from "@/lib/hover-links";
 import { useI18n } from "@/lib/i18n";
 import { planShownLines, readLineLimit } from "@/lib/lines-open";
 import { getAnchorKey, listSentTargetIds, type TobeLinkView } from "@/lib/link-lines";
-import { buildEditInput, buildNameInput, canNameInPlace, formatGridColumns, formatObjectRow, hasLinesBelow, isObjectParagraph, listBodyLines, planLineChunks, readJumpTable, readMenuLines, readMenuSelection, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
+import { buildEditInput, buildNameInput, canNameInPlace, isPickableLine, formatGridColumns, formatObjectRow, hasLinesBelow, isObjectParagraph, listBodyLines, planLineChunks, readJumpTable, readMenuLines, readMenuSelection, type MenuSubject, type ParagraphIndex, type ParagraphInfo, type TableBox } from "@/lib/paragraph-model";
 import type { JumpRequest } from "@/lib/preview-jump-model";
 import type { FilterTone, TreePlan } from "@/lib/tree-model";
 import { isMarked, markSearchFields, type MatchKind, type SearchQuery } from "@/lib/tree-search";
@@ -980,15 +980,16 @@ interface LineRowProps {
 function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isArmed, followKey, pickedLines, search, menuId, canWrite, t, onLineClick, onMenu, onJump }: LineRowProps) {
   const hit = search?.hits.get(line.id);
   const isContent = line.is_content;
-  const isPickable = !line.hidden && isContent && onLineClick !== undefined;
+  // 고르기는 내용 줄 · 오브젝트 시작 줄(L-objline), 보내기 칩 · As-is 보내기 항목은 내용 줄만(진행 수 · 상태가 내용 줄만 센다)
+  const isPickable = !line.hidden && isPickableLine(line) && onLineClick !== undefined;
   const jump = readJump(side, info, line);
   const id = `assign-menu-line-${line.id}`;
-  const chip = isPickable && tobeIndex !== undefined ? buildLineChip(state, line.id, pending, tobeIndex) : null;
+  const chip = isPickable && isContent && tobeIndex !== undefined ? buildLineChip(state, line.id, pending, tobeIndex) : null;
   const open = (anchor: HTMLElement) => {
     // 고른 줄 위에서 열면 고름을 그대로 둔다 - 조작이 고른 줄 전부에 닿는다
     if (isPickable && !isSelected) onLineClick?.(info.paragraph.id, line.id, { shift: false, ctrl: false }, { isDirect: true });
     const lines = isPickable ? readMenuLines(info, line, isSelected ? pickedLines : [line.id]) : [line];
-    onMenu({ anchor, source: isPickable && side === "asis" ? { kind: "line", id: line.id } : null, subject: { kind: "line", info, line, lines }, id });
+    onMenu({ anchor, source: isPickable && isContent && side === "asis" ? { kind: "line", id: line.id } : null, subject: { kind: "line", info, line, lines }, id });
   };
   const isTableJump = jump !== null && line.kind !== "figure";
   const Icon = line.kind === "figure" ? ImageIcon : line.kind === "table" ? Table2 : null;
@@ -1000,7 +1001,7 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isAr
       data-testid={`assign-line-${line.id}`}
       data-line-id={line.id}
       data-kind={line.kind}
-      data-dim={line.hidden || !isContent ? "" : undefined}
+      data-dim={line.hidden || !isPickableLine(line) ? "" : undefined}
       data-hidden={line.hidden ? "" : undefined}
       data-edited={line.edited ? "" : undefined}
       data-inherited={chip?.inherited ?? undefined}

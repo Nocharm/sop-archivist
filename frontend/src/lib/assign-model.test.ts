@@ -232,6 +232,9 @@ describe("pick", () => {
     let pick = clickLine(pickParagraph(101), 102, lines, 1002, { shift: false, ctrl: false });
     expect(pick).toMatchObject({ cursor: 102, paragraphs: [102], lines: [1002] });
     expect(listPickSources(pick)).toEqual([{ kind: "line", id: 1002 }]);
+    // 고를 수 있어도 내용 줄이 아닌 줄(그림 · 캡션)은 보내지 않는다(L-objline)
+    expect(listPickSources({ ...pick, lines: [1002, 1003] }, (id) => id !== 1003)).toEqual([{ kind: "line", id: 1002 }]);
+    expect(listPickSources({ ...pick, lines: [1003] }, (id) => id !== 1003)).toEqual([]);
     pick = clickLine(pick, 102, lines, 1003, { shift: true, ctrl: false });
     expect(pick.lines).toEqual([1002, 1003]);
     pick = clickLine(pick, 102, lines, 1002, { shift: false, ctrl: true });
@@ -1071,10 +1074,16 @@ describe("line targets (줄 단위 매핑 설계 §5.7)", () => {
   const lineTarget = (lineId: number, paragraphId = 11, mappingId = 1): ResolvedTarget => ({ kind: "line", paragraph_id: paragraphId, via: "paragraph", mapping_id: mappingId, line_id: lineId });
 
   it("labels a line by its marker, else by the first 12 characters of its text", () => {
-    expect(formatLineTargetLabel("2.1", [{ marker: "1)", text: "Check the drain valve." }])).toBe("2.1 · 1)");
-    expect(formatLineTargetLabel("2.1", [{ marker: "1)", text: "" }, { marker: "2)", text: "" }])).toBe("2.1 · 1), 2)");
-    expect(formatLineTargetLabel("2.1", [{ marker: "", text: "Check the drain valve." }])).toBe("2.1 · Check the dr…");
-    expect(formatLineTargetLabel("2.1", [{ marker: "", text: "Wait stable" }])).toBe("2.1 · Wait stable");
+    const s = "sentence" as const;
+    expect(formatLineTargetLabel("2.1", [{ marker: "1)", text: "Check the drain valve.", kind: s }])).toBe("2.1 · 1)");
+    expect(formatLineTargetLabel("2.1", [{ marker: "1)", text: "", kind: s }, { marker: "2)", text: "", kind: s }])).toBe("2.1 · 1), 2)");
+    expect(formatLineTargetLabel("2.1", [{ marker: "", text: "Check the drain valve.", kind: s }])).toBe("2.1 · Check the dr…");
+    expect(formatLineTargetLabel("2.1", [{ marker: "", text: "Wait stable", kind: s }])).toBe("2.1 · Wait stable");
+  });
+
+  it("labels a line without text (a figure or table start line) by its kind", () => {
+    expect(formatLineTargetLabel("2.1", [{ marker: "", text: "", kind: "figure" }])).toBe("2.1 · Figure");
+    expect(formatLineTargetLabel("2.1", [{ marker: "", text: "", kind: "figure" }, { marker: "", text: "", kind: "table" }])).toBe("2.1 · Figure, Table");
   });
 
   it("chips show the lines of one paragraph together and count other targets", () => {

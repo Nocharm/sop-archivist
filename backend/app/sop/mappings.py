@@ -662,7 +662,8 @@ async def _check_target_paragraphs(session: AsyncSession, bundle_id: int, paragr
 
 async def _check_target_lines(session: AsyncSession, bundle_id: int, line_ids: Collection[int]) -> None:
     """대상 줄이 이 묶음의 읽은 To-be 문서 줄이고(422 target_line_not_in_bundle) 보이며(target_line_hidden — 숨기면 매핑도 지우므로) 고를
-    수 있는 줄인지(target_line_not_pickable — 내용 줄, paragraphs.is_content_line 하나로) 본다(줄 단위 매핑 설계 §5.3)."""
+    수 있는 줄인지(target_line_not_pickable — 내용 줄이거나 오브젝트 시작 줄, 읽기 API의 can_pick과 같은 paragraph_edit.can_pick_line) 본다
+    (줄 단위 매핑 설계 §5.3 · §5.5)."""
     if not line_ids:
         return
     rows = {
@@ -683,8 +684,14 @@ async def _check_target_lines(session: AsyncSession, bundle_id: int, line_ids: C
     hidden = sorted(line_id for line_id, row in rows.items() if row.hidden)
     if hidden:
         raise_rule(422, "target_line_hidden", line_ids=hidden[:10])
+    from app.sop.paragraph_edit import can_pick_line, find_object_start_lines  # noqa: PLC0415 -- paragraph_edit가 mappings를 들여와 위에 두면 고리
+
+    others = [line_id for line_id, row in rows.items() if not is_content_line(row, object_paragraph=is_object_kind(row.label_kind))]
+    # 내용 줄이 아닌 줄(그림 · 캡션 · 표 자리)만 그 문서를 읽어 오브젝트 시작 줄인지 본다 — 보통 저장은 이 길을 타지 않는다
+    starts = await find_object_start_lines(session, bundle_id, TOBE_SIDE, others) if others else set()
     refused = sorted(
-        line_id for line_id, row in rows.items() if not is_content_line(row, object_paragraph=is_object_kind(row.label_kind))
+        line_id for line_id in others
+        if not can_pick_line(rows[line_id], is_content=False, object_kind="start" if line_id in starts else None)
     )
     if refused:
         raise_rule(422, "target_line_not_pickable", line_ids=refused[:10])
