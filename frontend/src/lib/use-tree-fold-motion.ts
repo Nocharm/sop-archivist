@@ -74,6 +74,32 @@ function playOpen(root: HTMLElement, before: ReadonlySet<Element>, motion: Motio
   return hasFresh;
 }
 
+/** 문단 줄의 제목 글 - 조작 앞뒤로 견준다 */
+function readTitles(root: HTMLElement): Map<Element, string> {
+  const titles = new Map<Element, string>();
+  for (const row of root.querySelectorAll(".tree-row[data-para-id]")) titles.set(row, row.querySelector(".tree-tx")?.textContent ?? "");
+  return titles;
+}
+
+/**
+ * 제목이 바뀐 문단 줄 - 새 제목이 아래(up: 아래 줄이 올라와 제목이 됐다)나 위(down: 위의 제목이 돌아와 밀어냈다)에서 미끄러져 들어오고 줄이 반짝인다
+ * (사용자 요청 2026-12-10 - 제목 대체와 그 되돌리기에서 무슨 일이 일어났는지 보이게). 한 번 움직인 줄은 done에 적는다
+ */
+function playRetitle(titles: ReadonlyMap<Element, string>, done: Set<Element>, direction: "up" | "down", motion: Motion): boolean {
+  let hasMoved = false;
+  for (const [row, before] of titles) {
+    if (done.has(row) || !row.isConnected) continue;
+    const text = row.querySelector(".tree-tx");
+    if (text === null || (text.textContent ?? "") === before) continue;
+    done.add(row);
+    hasMoved = true;
+    const from = direction === "up" ? "70%" : "-70%";
+    text.animate([{ transform: `translateY(${from})`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: motion.ms * 2, easing: motion.easing });
+    markArrived(row);
+  }
+  return hasMoved;
+}
+
 /** 반짝임 한 번 - CSS(.tree-row[data-arrived])가 그리고 끝나면 뗀다 */
 function markArrived(el: Element): void {
   el.setAttribute("data-arrived", "");
@@ -127,14 +153,23 @@ export interface TreeFoldMotion {
    * keep - 접힌 곳 안이어도 남는 줄의 선택자(As-is 커서 묶음). 같은 줄이 닫히는 중에 또 부르면 무시한다(두 번 눌러 접힘이 되돌지 않게)
    */
   close: (selector: string, scope: "subtree" | "block", change: () => void, keep?: string) => void;
-  /** 문단 조작의 응답 뒤(사용자 요청 2026-12-10 - 시선 유도): leaving(숨어 빠질 줄 · 글 덩이)이 접힌 뒤 change(다시 읽기)를 하고, 그 뒤 새로 생긴 Tree 줄은 열리며 반짝인다 */
-  playEdit: (leaving: readonly HTMLElement[], change: () => Promise<void>) => Promise<void>;
+  /** 문단 조작의 응답 뒤(사용자 요청 2026-12-10 - 시선 유도): leaving(숨어 빠질 줄 · 글 덩이)이 접힌 뒤 change(다시 읽기)를 하고, 그 뒤 새로 생긴 Tree 줄은
+   *  열리며 반짝이고, 제목이 바뀐 문단 줄은 새 제목이 retitle 쪽(up: 아래에서 올라옴 · down: 위에서 내려옴)에서 들어온다 */
+  playEdit: (leaving: readonly HTMLElement[], change: () => Promise<void>, retitle?: "up" | "down") => Promise<void>;
 }
 
 /** root - 두 Tree를 품은 판(.asg-board). 커밋마다 돌지만 열 것이 없으면 바로 끝난다 */
 export function useTreeFoldMotion(root: HTMLElement | null): TreeFoldMotion {
   // isEdit - 문단 조작의 다시 읽기를 기다린다: 새 줄이 나온 커밋에서 열고, 다시 읽기가 끝난 뒤 첫 커밋까지만 기다린다(isSettled)
-  const beforeRef = useRef<{ children: Set<Element>; motion: Motion; isEdit?: boolean; isSettled?: boolean } | null>(null);
+  const beforeRef = useRef<{
+    children: Set<Element>;
+    motion: Motion;
+    isEdit?: boolean;
+    isSettled?: boolean;
+    titles?: Map<Element, string>;
+    retitled?: Set<Element>;
+    retitle?: "up" | "down";
+  } | null>(null);
   // 닫히는 중인 줄(누른 줄)과 닫히는 줄들 - 같은 줄을 또 접거나, 윗줄을 이어 접어 이미 닫히는 줄을 다시 열었다 닫지 않게
   const closingRef = useRef(new WeakSet<Element>());
   const leavingRef = useRef(new WeakSet<Element>());
@@ -143,7 +178,8 @@ export function useTreeFoldMotion(root: HTMLElement | null): TreeFoldMotion {
     const pending = beforeRef.current;
     if (pending === null || root === null) return;
     const hasFresh = playOpen(root, pending.children, pending.motion, pending.isEdit === true);
-    if (pending.isEdit === true && !hasFresh && pending.isSettled !== true) return;
+    const hasRetitle = pending.titles !== undefined && pending.retitled !== undefined && playRetitle(pending.titles, pending.retitled, pending.retitle ?? "up", pending.motion);
+    if (pending.isEdit === true && !hasFresh && !hasRetitle && pending.isSettled !== true) return;
     if (beforeRef.current === pending) beforeRef.current = null;
   });
 
@@ -209,7 +245,7 @@ export function useTreeFoldMotion(root: HTMLElement | null): TreeFoldMotion {
     });
   }
 
-  async function playEdit(leaving: readonly HTMLElement[], change: () => Promise<void>): Promise<void> {
+  async function playEdit(leaving: readonly HTMLElement[], change: () => Promise<void>, retitle: "up" | "down" = "up"): Promise<void> {
     const motion = readMotion();
     if (root === null || motion === null) {
       await change();
@@ -219,7 +255,7 @@ export function useTreeFoldMotion(root: HTMLElement | null): TreeFoldMotion {
     await Promise.allSettled(animations.map((animation) => animation.finished));
     const children = new Set<Element>();
     for (const body of root.querySelectorAll(BODY_SELECTOR)) for (const child of body.children) children.add(child);
-    const pending = { children, motion, isEdit: true, isSettled: false };
+    const pending = { children, motion, isEdit: true, isSettled: false, titles: readTitles(root), retitled: new Set<Element>(), retitle };
     beforeRef.current = pending;
     try {
       await change();

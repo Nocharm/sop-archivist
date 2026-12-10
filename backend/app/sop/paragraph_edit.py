@@ -469,7 +469,7 @@ async def _apply_new_paragraph(state: _State, request: EditRequest) -> None:
 
 
 def _is_below_title(state: _State, line_ids: Sequence[int]) -> bool:
-    """새 문단을 여는 줄이 번호 붙은 문단의 제목(보이는 여는 줄) 바로 아래 보이는 줄인가 — 그러면 나눈 뒤 그 줄이 제목을 대체한다
+    """새 문단을 여는 줄이 번호 붙은 문단의 제목(보이는 첫 줄) 바로 아래 보이는 줄인가 — 그러면 나눈 뒤 그 줄이 제목을 대체한다
     (사용자 결정 2026-12-10: 두 언어를 번갈아 쓴 문서에서 "6.2 <영어>" 아래 한글 번역 줄로 새 문단을 열면 번역이 6.2의 제목이 된다.
     Ctrl+Z 한 번이면 나누기만 남는다). 사이에 숨은 줄은 건너뛴다."""
     wanted = set(line_ids)
@@ -478,7 +478,7 @@ def _is_below_title(state: _State, line_ids: Sequence[int]) -> bool:
         return False
     own = state.members(first.paragraph_id)
     head = pick_head_line(own)
-    if head is None or head.hidden or head is not _read_opening(own):
+    if head is None or head.hidden:  # 앞에 숨은 줄(숨은 번역 짝 제목 · 번호뿐인 칸)이 있어도 보이는 첫 줄이 제목이다
         return False
     at, head_at = own.index(first), own.index(head)
     return at > head_at and all(line.hidden for line in own[head_at + 1:at])

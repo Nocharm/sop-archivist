@@ -342,6 +342,16 @@ def test_a_new_paragraph_right_under_the_title_takes_the_title_and_undoes_in_two
     assert _read_state(desk) == start
 
 
+def test_the_title_take_over_skips_a_hidden_twin_title_above(client: TestClient) -> None:
+    # 숨은 번역 짝 제목이 여는 줄이고 보이는 제목이 그 아래여도(두 언어 문서) 보이는 제목 바로 아래 줄은 제목을 대체한다
+    desk = _procedure(client)
+    desk.edit("hide", [desk.line("2. Procedure")])
+    desk.edit("new_paragraph", [desk.line("Beta")])  # 보이는 첫 줄은 Alpha — Beta가 그 바로 아래
+
+    lines = {line["text"]: line for line in desk.read()["lines"]}
+    assert desk.outline()[1][0] == "2" and lines["Alpha step text."]["hidden"] and not lines["Beta step text."]["hidden"]
+
+
 def test_a_new_paragraph_further_down_only_splits(client: TestClient) -> None:
     desk = _procedure(client)
 

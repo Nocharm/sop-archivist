@@ -723,7 +723,8 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       const isHiding = command.type === "paragraph_edit" && command.input.op === "hide" && !showHidden;
       const index = command.side === "asis" ? asisIndex : tobeIndex;
       const leaving = isHiding ? listHidingElements(board, command.input.line_ids, [...index.values()].map((info) => [info.paragraph.id, info.lines.map((line) => line.id)] as const)) : [];
-      await foldMotion.playEdit(leaving, () => store.applyParagraphEdit(command.side, result.revision));
+      // 바뀐 제목은 조작이면 아래에서 올라오고(제목 대체 - 아래 줄이 제목이 됨), 되돌리기면 위에서 내려온다(돌아온 제목이 그 줄을 밀어냄)
+      await foldMotion.playEdit(leaving, () => store.applyParagraphEdit(command.side, result.revision), command.type === "paragraph_undo" ? "down" : "up");
       // 줄이 나뉘고 붙으면 고른 줄이 사라질 수 있다 - 줄 고름을 비운다(문단 고름은 그릴 때 거른다)
       if (command.side === "asis") setPick((prev) => (prev.lines.length === 0 ? prev : { ...prev, lines: [], lineAnchor: null }));
       else setTobeLinePick(EMPTY_PICK);
