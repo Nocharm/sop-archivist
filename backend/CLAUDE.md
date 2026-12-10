@@ -9,7 +9,7 @@ v2(섹션 매핑)는 모듈마다 표와 서비스를 더해 간다 — 지금 �
 
 ## 핵심 구조
 
-- `app/main.py` lifespan: 옛 v1 DB인지 확인(v1이면 한 줄 남기고 멈춤) → Alembic `upgrade head` → (dev만) dev 디렉터리 시드 → 끊긴 AI 작업 회수 → HR 스케줄러 → AI 작업 실행기(`AI_ENABLED`와 `AI_SECTION_RANK_ENABLED`가 함께 참일 때만). 라우터는 `app/routers/`(`auth`·`me`·`directory`·`access`·`admin`·`bundles`·`documents`·`asis`·`tobe`·`mappings`·`recommend`·`export`·`axis`·`templates`·`icons`·`ai_jobs`·`seeds`). → 1
+- `app/main.py` lifespan: 옛 v1 DB인지 확인(v1이면 한 줄 남기고 멈춤) → Alembic `upgrade head` → (dev만) dev 디렉터리 시드 → 끊긴 AI 작업 회수 → HR 스케줄러 → AI 작업 실행기(`AI_ENABLED`와 `AI_SECTION_RANK_ENABLED`가 함께 참일 때만). 라우터는 `app/routers/`(`auth`·`me`·`directory`·`access`·`admin`·`bundles`·`documents`·`paragraphs`·`mappings`·`recommend`·`export`·`axis`·`templates`·`icons`·`ai_jobs`). → 1
 - `app/auth.py`: Keycloak은 `azp == KEYCLOAK_CLIENT_ID`까지 검사(빈 값이면 전부 거부). dev는 `X-Dev-User` 헤더 신뢰(서버에서 쓰면 안 됨). → 2
 - **`app/access/` = 권한 판정 단일 소스.** `require_permission`·`/api/me`·관리 화면의 유효 권한 조회·묶음의 `bundle.admin` 판정이 모두 `resolve.get_effective_access` 하나를 부른다 — 판정을 다른 곳에 새로 쓰지 않는다. 부여는 더하기만, 대상은 FK 없이(`subject_missing`). → 3
 - `app/hr/`: 동기화 가드 3종, `source="hr"` 행만 지운다. `app/orgchart.py`: 부서 체인. → 4
@@ -62,7 +62,7 @@ v2(섹션 매핑)는 모듈마다 표와 서비스를 더해 간다 — 지금 �
   - 로그에는 ID·건수·상태 코드·예외 클래스 이름만(`logger.exception` 금지 — `test_invariants.py`, 트레이스백에 값이 실린다). 점수는 사용자 응답과 로그에 싣지 않는다.
   - 로깅: `app` 로거는 기동 때 INFO로 켜진다(`timing_log.py`) — `logger.info` 인자에도 SOP 원문 · 참고 매핑표 글 · AI 입출력 원문을 싣지 않는다.
   - AI와 임베딩이 꺼져도 모든 화면과 Excel이 돈다.
-- **시드는 로컬 전용**: `scripts/reset_db.py`(옛 v1 로컬 DB면 표를 모두 지우고 기준선부터) → `scripts/seed_v2_demo.py`(합성 묶음 둘 + owner의 `bundle.create` + 묶음마다 데모 문서 넷 `scripts/demo_docs.py`(To-be 둘은 템플릿 구조의 합성 WI · SOP `scripts/synthetic_tobe.py`) + 번호 문단 데모 As-is 셋 `scripts/synthetic_asis.py` + 영어 묶음의 데모 매핑(문단 id), `--worst`면 최악 합성 묶음도). 시연 묶음 `scripts/seed_v2_showcase.py`(Batch · 찾기 · 문단 수준 장면, 구조 고침 장면은 스텝 6이 문단 조작으로 다시 더한다, 문서 `scripts/showcase_docs.py` — 끝에 장면별 숫자, 시험 `tests/test_seed_v2_showcase.py`). 최악 합성 묶음 `scripts/synthetic_worst.py`(To-be 쪽은 `scripts/synthetic_worst_tobe.py`), 두 시드 모두 문서는 업로드 길(`ingest_upload`)로만 올리고 매핑은 문단 id로 쓴다. 모듈이 표를 더하면 시드에 문서 · 매핑을 더하고 `tests/test_seed_v2_demo.py`를 함께 고친다. 합성 DOCX 부품은 `scripts/synthetic_docx.py`(python-docx), 낮은 수준의 XML 팩토리는 `tests/docx_factory.py`. → 10
+- **시드는 로컬 전용**: `scripts/reset_db.py`(옛 v1 로컬 DB면 표를 모두 지우고 기준선부터) → `scripts/seed_v2_demo.py`(합성 묶음 둘 + owner의 `bundle.create` + 묶음마다 데모 문서 넷 `scripts/demo_docs.py`(To-be 둘은 템플릿 구조의 합성 WI · SOP `scripts/synthetic_tobe.py`) + 번호 문단 데모 As-is 셋 `scripts/synthetic_asis.py` + 영어 묶음의 데모 매핑(문단 id), `--worst`면 최악 합성 묶음도). 시연 묶음 `scripts/seed_v2_showcase.py`(Batch · 찾기 · 문단 수준 · 문단 조작 장면, 문서 `scripts/showcase_docs.py` — 끝에 장면별 숫자, 시험 `tests/test_seed_v2_showcase.py`). 최악 합성 묶음 `scripts/synthetic_worst.py`(To-be 쪽은 `scripts/synthetic_worst_tobe.py`), 두 시드 모두 문서는 업로드 길(`ingest_upload`)로만 올리고 매핑은 문단 id로 쓴다. 모듈이 표를 더하면 시드에 문서 · 매핑을 더하고 `tests/test_seed_v2_demo.py`를 함께 고친다. 합성 DOCX 부품은 `scripts/synthetic_docx.py`(python-docx), 낮은 수준의 XML 팩토리는 `tests/docx_factory.py`. → 10
 
 ## 규칙 — backend에서 불러오는 것
 
