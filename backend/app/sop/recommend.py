@@ -33,6 +33,7 @@ from app.sop.constants import AI_KIND_SECTION_RANK, ASIS_SIDE, SOURCE_LINE, TOBE
 from app.sop.examples import Example, find_examples, load_example_index_checked, wait_for_rebuild
 from app.sop.mapping_rules import MappingRow, SourceKey, SourceRef, index_rows, resolve_targets
 from app.sop.models import AiSuggestion, Bundle, DocLine, DocParagraph, Document, Extraction, Mapping, StructureEdit
+from app.sop.paragraph_store import load_line_paragraphs
 from app.sop.paragraphs import is_content_line, is_object_kind, read_shown_lang
 from app.sop.section_rank import (
     AI_CANDIDATE_LIMIT,
@@ -278,14 +279,16 @@ class _MappingRow:
     position: int
 
 
-async def _load_mapping_rows(session: AsyncSession, bundle_id: int) -> dict[SourceKey, list[MappingRow]]:
-    rows = await session.execute(
+async def _load_mapping_rows(session: AsyncSession, bundle_id: int) -> tuple[dict[SourceKey, list[MappingRow]], dict[int, int]]:
+    """(출처마다 행, 줄 대상의 To-be 줄 → 지금 문단) — 앞 문단의 대상이 줄이면 그 문단을 앞 대상으로 본다(find_prev_target)."""
+    rows = [_MappingRow(*row) for row in await session.execute(
         select(
             Mapping.id, Mapping.source_kind, Mapping.source_id, Mapping.target_kind, Mapping.target_paragraph_id,
             Mapping.target_line_id, Mapping.position,
         ).where(Mapping.bundle_id == bundle_id)
-    )
-    return index_rows(_MappingRow(*row) for row in rows)
+    )]
+    line_paragraph = await load_line_paragraphs(session, [row.target_line_id for row in rows if row.target_line_id is not None])
+    return index_rows(rows), line_paragraph
 
 
 async def _load_paragraphs(
@@ -367,7 +370,7 @@ async def _rank_paragraphs(
     cached = await _load_cached_index(session, bundle.id)
     picked, by_document = await _load_paragraphs(session, bundle.id, set(paragraph_ids))
     lines_of = await _load_paragraph_lines(session, [paragraph.id for paragraph in picked])
-    rows_by_source = await _load_mapping_rows(session, bundle.id)
+    rows_by_source, line_paragraph = await _load_mapping_rows(session, bundle.id)
     asis_axis, tobe_axis = await _load_axis_docs(session, bundle.id)
     # 이 묶음의 읽은 To-be 문서만 거름으로 — 후보 문단이 없는 문서를 골랐으면 그대로 두어 후보가 없다
     chosen = set(tobe_doc_ids) & {doc.id for doc in tobe_axis}
@@ -380,7 +383,7 @@ async def _rank_paragraphs(
             paragraph_id=paragraph.id,
             text=build_paragraph_score_text(lines_of.get(paragraph.id, []), object_paragraph=is_object_kind(paragraph.label_kind)),
             allowed=allowed,
-            prev_target=find_prev_target(paragraph.id, by_document.get(paragraph.document_id, []), rows_by_source),
+            prev_target=find_prev_target(paragraph.id, by_document.get(paragraph.document_id, []), rows_by_source, line_paragraph),
         ))
     found = await asyncio.to_thread(_rank_jobs, jobs, cached.index, limit)
     return _Ranked(

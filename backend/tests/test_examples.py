@@ -123,6 +123,19 @@ def test_unassigned_and_partial_paragraphs_give_nothing_and_deleted_has_no_tobe_
     ]
 
 
+def test_examples_count_line_target_as_paragraph(desk: Desk) -> None:
+    # 줄 단위 매핑(설계 §5.6) — 같은 To-be 문단의 줄 둘로 보내도 예시는 그 문단 하나(예시 표는 줄을 받지 않는다)
+    step = desk.tobe("Chapter 1/1.1")
+    documents = desk.client.get(f"/api/bundles/{desk.bundle_id}/paragraphs", params={"side": "tobe"}, headers=OWNER).json()["documents"]
+    picked = [line["id"] for document in documents for line in document["lines"] if line["paragraph_id"] == step and line["is_content"] and not line["hidden"]][:2]
+    assert len(picked) == 2
+    _save(desk, [{"kind": "paragraph", "id": desk.paragraphs["7.1"]}], [{"kind": "line", "id": line_id} for line_id in picked])
+
+    found = _examples(desk.bundle_id)
+
+    assert [(row.paragraph_id, row.target_kind, row.tobe_label) for row in found] == [(desk.paragraphs["7.1"], "paragraph", "Chapter 1, 1.1")]
+
+
 def test_clearing_and_undo_refresh_the_examples(desk: Desk) -> None:
     _save(desk, [{"kind": "paragraph", "id": desk.paragraphs["7.1"]}], [_target(desk, "Chapter 1/1.1")])
     assert len(_examples(desk.bundle_id)) == 1
