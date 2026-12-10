@@ -686,19 +686,29 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
     />
   );
   // 표 상자 머리의 ⋯ - 표 자리 줄(숨은 줄이라 펼친 줄에 없다)의 줄 메뉴. 그 줄의 New paragraph here가 오브젝트 만들기다(설계 T-start "표 머리 줄")
-  const renderBoxMenu = (tableIndex: number) => {
+  const readBoxPlaceholder = (tableIndex: number) => {
     const placeholder = info.lines.find((line) => line.kind === "table" && line.table_index === tableIndex);
-    if (!props.canWrite || isObject || placeholder?.object == null) return null;
-    const id = `assign-menu-line-${placeholder.id}`;
+    return !props.canWrite || isObject || placeholder?.object == null ? null : placeholder;
+  };
+  const openBoxMenu = (placeholder: ParagraphLine, anchor: HTMLElement) =>
+    props.onMenu({ anchor, source: null, subject: { kind: "line", info, line: placeholder, lines: [placeholder], tableBox: true }, id: `assign-menu-line-${placeholder.id}` });
+  const renderBoxMenu = (tableIndex: number) => {
+    const placeholder = readBoxPlaceholder(tableIndex);
+    if (placeholder === null) return null;
     return (
       <MoreButton
         className="asg-more"
         label={t("assign.para.lineMenu")}
         testId={`assign-table-box-${paragraph.id}-${tableIndex}-menu`}
-        isExpanded={props.menuId === id}
-        onOpen={(event) => props.onMenu({ anchor: event.currentTarget, source: null, subject: { kind: "line", info, line: placeholder, lines: [placeholder], tableBox: true }, id })}
+        isExpanded={props.menuId === `assign-menu-line-${placeholder.id}`}
+        onOpen={(event) => openBoxMenu(placeholder, event.currentTarget)}
       />
     );
+  };
+  // 상자 머리 · 테 · 빈 칸의 오른쪽 클릭도 ⋯과 같은 표 메뉴(사용자 보고 2026-12-10) - 상자 안 줄의 오른쪽 클릭은 그 줄의 메뉴다(LineRow가 먼저 막는다)
+  const readBoxContextMenu = (tableIndex: number) => {
+    const placeholder = readBoxPlaceholder(tableIndex);
+    return placeholder === null ? undefined : (anchor: HTMLElement) => openBoxMenu(placeholder, anchor);
   };
   const openRowMenu = (anchor: HTMLElement) => {
     // 고른 것 위에서 열면 고름을 그대로 둔다(As-is) - 보내기가 고른 문단 전부에 닿는다
@@ -843,6 +853,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
                 lines={chunk.lines}
                 name={isObject ? paragraph.name : undefined}
                 menu={renderBoxMenu(chunk.box.tableIndex)}
+                onContextMenu={readBoxContextMenu(chunk.box.tableIndex)}
                 testId={`assign-table-box-${paragraph.id}-${chunk.box.tableIndex}`}
                 isFolded={props.foldedBoxes.has(key)}
                 t={t}
@@ -865,6 +876,8 @@ interface TableBoxViewProps {
   name?: string;
   /** 머리 옆 ⋯(표 자리 줄의 메뉴) - 없으면 그리지 않는다 */
   menu?: ReactNode;
+  /** 상자 위 오른쪽 클릭 - ⋯과 같은 메뉴를 그 단추 자리에 연다. 없으면 브라우저 메뉴 그대로 */
+  onContextMenu?: (anchor: HTMLElement) => void;
   testId: string;
   isFolded: boolean;
   t: TFunc;
@@ -876,14 +889,29 @@ interface TableBoxViewProps {
  * 표 상자(설계 2026-12-10 T-range) - 같은 바깥 표의 이어진 줄을 얇은 중립 테로 감싸고 머리 "Table · n rows"(누르면 머리 한 줄로 접힌다).
  * 격자 표(서버 grid)는 칸 줄을 제 행 · 열 칸에, 행 줄은 서버 칸 글로 한 행을 그린다 - 칸 안의 줄은 여느 줄처럼 고르고 메뉴를 연다. 격자가 아니면 줄 목록
  */
-function TableBoxView({ box, lines, name, menu, testId, isFolded, t, onToggle, renderLine }: TableBoxViewProps) {
+function TableBoxView({ box, lines, name, menu, onContextMenu, testId, isFolded, t, onToggle, renderLine }: TableBoxViewProps) {
   const byId = new Map(lines.map((line) => [line.id, line]));
   const draw = (id: number) => {
     const line = byId.get(id);
     return line === undefined ? null : renderLine(line);
   };
   return (
-    <div className="asg-tbox" data-testid={testId} data-table-index={box.tableIndex} data-folded={isFolded ? "" : undefined} data-grid={box.grid ? "" : undefined}>
+    <div
+      className="asg-tbox"
+      data-testid={testId}
+      data-table-index={box.tableIndex}
+      data-folded={isFolded ? "" : undefined}
+      data-grid={box.grid ? "" : undefined}
+      onContextMenu={
+        onContextMenu === undefined
+          ? undefined
+          : (event) => {
+              if (event.defaultPrevented) return;
+              event.preventDefault();
+              onContextMenu(event.currentTarget.querySelector<HTMLElement>(".asg-tbox-top [data-menu-anchor]") ?? event.currentTarget);
+            }
+      }
+    >
       <div className="asg-tbox-top">
         <button type="button" className="asg-tbox-head" aria-expanded={!isFolded} data-testid={`${testId}-toggle`} onClick={onToggle} onDoubleClick={(event) => event.stopPropagation()}>
           <Table2 size={12} strokeWidth={1.5} aria-hidden />
@@ -923,11 +951,12 @@ function TableBoxView({ box, lines, name, menu, testId, isFolded, t, onToggle, r
 }
 
 /** 행 줄의 칸 - 서버가 나눈 칸 글을 상자의 열 틀(--tbl-cols)에 놓는다(화면은 " | "를 자르지 않는다) */
-function RowCells({ line }: { line: ParagraphLine }) {
+function RowCells({ line, lead }: { line: ParagraphLine; lead?: ReactNode }) {
   return (
     <span className="asg-rowcells" data-testid={`assign-line-${line.id}-cells`}>
-      {(line.cells ?? []).map((cell) => (
+      {(line.cells ?? []).map((cell, index) => (
         <span key={cell.col} className="asg-rowcell" style={{ gridColumn: cell.col + 1 }}>
+          {index === 0 && lead}
           {cell.text}
         </span>
       ))}
@@ -993,6 +1022,14 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isAr
   };
   const isTableJump = jump !== null && line.kind !== "figure";
   const Icon = line.kind === "figure" ? ImageIcon : line.kind === "table" ? Table2 : null;
+  const lead =
+    jump !== null ? (
+      <JumpMark kind={isTableJump ? "table" : "figure"} label={t("assign.preview.showIn")} testId={`assign-line-${line.id}-jump`} onReveal={() => onJump(jump, true)} />
+    ) : (
+      Icon !== null && <Icon size={13} strokeWidth={1.5} className="mr-1 inline-block align-[-2px]" aria-hidden />
+    );
+  // 격자 표의 행 줄은 칸을 상자의 열 틀에 놓는다 - 앞 표지는 첫 칸 안에(칸 밖에 두면 한 줄을 따로 차지해 칸이 아랫줄로 밀린다)
+  const isGridRow = line.cells != null && line.cells.length > 0 && readGridTable(info, line);
   return (
     <div
       className="asg-line"
@@ -1024,13 +1061,9 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isAr
       }}
     >
       <span className="asg-line-text">
-        {jump !== null ? (
-          <JumpMark kind={isTableJump ? "table" : "figure"} label={t("assign.preview.showIn")} testId={`assign-line-${line.id}-jump`} onReveal={() => onJump(jump, true)} />
-        ) : (
-          Icon !== null && <Icon size={13} strokeWidth={1.5} className="mr-1 inline-block align-[-2px]" aria-hidden />
-        )}
-        {line.cells != null && line.cells.length > 0 && readGridTable(info, line) ? (
-          <RowCells line={line} />
+        {!isGridRow && lead}
+        {isGridRow ? (
+          <RowCells line={line} lead={lead} />
         ) : (
           renderLineText(line, search, line.text === "" ? t(`assign.asis.kind.${line.kind === "figure" ? "figure" : "blank"}`) : <IconText text={line.text} tokens={line.icon_tokens} documentId={info.document.id} />)
         )}

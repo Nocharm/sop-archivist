@@ -10,6 +10,7 @@ from app.sop import ingest
 from app.sop.extract import worker
 from app.sop.extract.types import ExtractLimits
 from app.sop.paragraph_edit import ObjectRange, find_object_range, suggest_object_name
+from app.sop.paragraphs import pick_row_head_line
 from tests.access_helpers import add_grant
 from tests.docx_factory import build_docx, p
 from tests.golden.asis_cases import MEDIA, STEP_NUMBERING, STYLES, figure, h, table
@@ -492,6 +493,42 @@ def test_paragraph_after_an_object_keeps_its_label_when_reread(client: TestClien
 
 
 # --- 내용 줄 · 상태 (스텝 2) ---
+
+
+def test_row_head_skips_a_textless_line() -> None:
+    # Process Flow 틀 표: 제목 칸은 숨고 그림이 보이는 첫 줄 — 그림은 행에 그릴 글이 없어 대표 줄이 아니고 펼친 줄에 남는다
+    flow = [_Line(1, 1, "cell", "Process Flow", table_index=5, row_index=0, hidden=True), _Line(2, 1, "figure", table_index=5, row_index=1)]
+    assert pick_row_head_line("title", flow) is None
+    assert pick_row_head_line("clause", LINES[:2]) == LINES[0]
+
+
+@pytest.mark.usefixtures("api")
+def test_object_row_head_is_its_caption_or_none(client: TestClient) -> None:
+    # 오브젝트 행 글은 캡션(없으면 이름)이라 대표 줄도 그 캡션 — 캡션 없는 표의 첫 행 · 그림 줄은 펼친 줄에 남는다(사용자 보고 2026-12-10: 표를 오브젝트로 만들자 첫 행이 사라졌다)
+    body = (
+        h("6.1 Setup", 2) + p("Intro line.") + table(["Item", "Limit"], ["dP", "0.5 bar"]) + p("Between.") + figure()
+        + p("Table 3. Limits") + table(["Key", "Value"]) + h("6.2 Next", 2) + p("Next line.")
+    )
+    desk = Desk(client)
+    desk.upload(build_docx(body, styles=STYLES, numbering=STEP_NUMBERING, media=MEDIA))
+    tables = [line["id"] for line in desk.read()["lines"] if line["kind"] == "table"]
+    desk.edit("make_object", [tables[0]], name="Table 1")
+    desk.edit("make_object", [_kind_line(desk, "figure")], name="Figure 2")
+    desk.edit("make_object", [_kind_line(desk, "caption")], name="Table 3")
+
+    document = desk.read()
+    heads = {}
+    for paragraph in document["paragraphs"]:
+        if paragraph["label_kind"] in ("table", "figure"):
+            head = next((line for line in document["lines"] if line["id"] == paragraph["head_line_id"]), None)
+            heads[paragraph["name"]] = (paragraph["title"], head and (head["kind"], head["text"]))
+    assert heads == {
+        "Table 1": ("Table 1", None),
+        "Figure 2": ("Figure 2", None),
+        "Table 3": ("Table 3. Limits", ("caption", "Table 3. Limits")),
+    }
+    first_cell = next(line for line in document["lines"] if line["text"] == "Item")
+    assert first_cell["is_head"] is False
 
 
 @pytest.mark.usefixtures("api")

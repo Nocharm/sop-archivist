@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-10 — 로컬 시험 보고 고침(v2.3.49, `fix/object-rows-hidden-fold-box-menu`)
+
+- 사용자 로컬 시험(BND-0001) 보고 셋. 표 오브젝트의 첫 행이 사라짐: 행에 그리는 대표 줄을 판정 하나(`paragraphs.pick_row_head_line`)로 — 오브젝트는 캡션(없으면 없음), 보통 문단은 글 없는 그림 · 표 자리 줄이면 없음(Process Flow 그림이 보이지 않던 것도). 문단 조작의 대표 줄(`pick_head_line`)은 그대로라, 그 뜻으로 `head_line_id`를 읽던 시험 도우미는 보이는 첫 줄을 직접 읽게 고쳤다.
+- 숨은 줄 보기에서 고른 문단을 다시 누르면 접혔다 바로 펴짐: 보기가 고른 문단을 펴 더하는 것이 사람이 닫은 것을 덮었다 — `LinesOpen.closed`(`isClosedByPerson`)로 사람이 닫은 문단은 더하지 않고, 다시 누르기 · 화살표는 보이는 펼침을 뒤집는다. 표 상자 머리 · 테두리 오른쪽 클릭이 ⋯과 같은 표 메뉴(상자 안 줄은 그 줄 메뉴). 드러난 김에 격자 표 첫 행의 짚기 표지를 첫 칸 안으로(칸이 한 줄 밀리던 것).
+
 ## 2026-12-10 — 줄 단위 매핑 · 새 문단 이름 · 그림 줄 고르기(v2.3.48, 모음 `feat/line-target`)
 
 - 목적: To-be 문단 안의 `1)` 단계 하나만 받는 경우까지 매핑이 Excel에 그대로 나가게(설계 `docs/superpowers/specs/2026-12-10-line-target-mapping-design.md`, 계획 `docs/superpowers/plans/2026-12-10-line-target-mapping.md`, 스텝 다섯을 차례로 검토 뒤 합침).

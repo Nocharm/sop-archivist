@@ -2714,14 +2714,24 @@ export async function run() {
       await clickTobe(page, table.paragraph.id);
       const boxMenu = page.locator(`[data-testid="assign-table-box-${table.paragraph.id}-${table.line.table_index}-menu"]`);
       await boxMenu.waitFor({ timeout: T });
-      await boxMenu.click();
-      await page.locator(`[data-testid="assign-menu-line-${table.line.id}-para-make_object"]`).click();
+      // 상자 머리의 오른쪽 클릭도 ⋯과 같은 표 메뉴다(사용자 보고 2026-12-10)
+      await page.locator(`[data-testid="assign-table-box-${table.paragraph.id}-${table.line.table_index}-toggle"]`).click({ button: "right" });
+      const tableMake = page.locator(`[data-testid="assign-menu-line-${table.line.id}-para-make_object"]`);
+      await tableMake.waitFor({ timeout: T });
+      check("right-clicking the table box head opens the table menu", await tableMake.isEnabled());
+      await tableMake.click();
       const tableName = await create("tobe", null);
       const tobeAfter = await readUntil(() => countSide("tobe"), (n) => n === tobeBefore + 1);
       check("the To-be side has one more paragraph - the table object", tobeAfter === tobeBefore + 1, `${tobeBefore} -> ${tobeAfter}`);
       const tobeObject = (await readSide(page, bundleId, "tobe")).flatMap((document) => document.paragraphs).find((paragraph) => paragraph.name === tableName);
       check("the To-be object is a table paragraph", tobeObject?.label_kind === "table", JSON.stringify(tobeObject?.label_kind));
       await page.locator(`[data-testid="assign-para-${tobeObject.id}-object"]`).waitFor({ timeout: T });
+      // 오브젝트 행 글은 캡션(없으면 이름)이라 표 첫 행은 펼친 줄에 남는다 - 첫 행이 대표 줄로 빠져 사라졌다(사용자 보고 2026-12-10)
+      const rowsOf = tobeObject.lines.filter((line) => !line.hidden && line.kind !== "caption");
+      check("the table object keeps its first row as a line (the row head is a caption or none)", rowsOf.length > 0 && rowsOf.every((line) => !line.is_head), JSON.stringify(rowsOf.map((line) => [line.text, line.is_head])));
+      const objectToggle = page.locator(`[data-testid="assign-para-${tobeObject.id}-toggle"]`);
+      if ((await objectToggle.getAttribute("aria-expanded")) !== "true") await objectToggle.click();
+      await page.locator(`[data-testid="assign-line-${rowsOf[0].id}"]`).waitFor({ timeout: T });
 
       // Ctrl+Z 두 번 - 표, 그다음 그림이 원래 문단으로 돌아간다
       await page.keyboard.press("Control+z");
@@ -2789,6 +2799,15 @@ export async function run() {
       check("held H draws the hidden line dimmed (data-hidden)", shown === 1, String(shown));
       await page.keyboard.up("h");
       check("letting H go takes it out again", (await readUntil(() => line.count(), (n) => n === 0)) === 0);
+      // 숨은 줄 보기를 켠 채 고른 문단을 다시 누르면 접히고 접힌 채 남는다 - 보기가 고른 문단을 다시 펴 접혔다 바로 펴지며 튀었다(사용자 보고 2026-12-10)
+      await page.locator('[data-testid="assign-hidden"]').click();
+      const groupLines = page.locator(`[data-testid="assign-para-${group.id}-lines"]`);
+      await groupLines.waitFor({ timeout: T });
+      await page.locator(`[data-testid="assign-para-${group.id}"] .tree-tx`).click();
+      await groupLines.waitFor({ state: "detached", timeout: T });
+      await page.waitForTimeout(600);
+      check("with hidden lines shown, clicking the picked paragraph again folds it and it stays folded", (await groupLines.count()) === 0);
+      await page.locator('[data-testid="assign-hidden"]').click();
     });
   });
 
