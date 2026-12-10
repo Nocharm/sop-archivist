@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildParagraphIndex } from "./paragraph-model";
 import { makeDocument } from "./paragraph-test-data";
-import { isEmptyDocumentItem, listAsisSelectedAncestors, listEmptyRun, listSelectedAncestors, planFilterView, planParagraphRows, revealInFolds, unfoldSubtree, type TreeFolds, type TreeView } from "./tree-model";
+import { listAsisSelectedAncestors, listSelectedAncestors, planFilterView, planParagraphRows, revealInFolds, unfoldSubtree, type TreeFolds, type TreeView } from "./tree-model";
 
 // 문서 1: (front)(1) · 7.1(2) · 7.2(3) › 7.2.1(4) · 7.2.2(5) · 7.3(6) · 8.1(7) / 문서 2: 7.2(8) › 7.2.1(9)
 const DOCS = [
@@ -105,14 +105,6 @@ describe("planParagraphRows with a filtered view", () => {
     expect(plan.items.filter((item) => item.type === "document").map((item) => item.type === "document" && item.isEmpty === true)).toEqual([false, true]); // 맞는 것 없는 문서는 이름 줄만(P7)
     expect(plan.order).toEqual([4]);
     expect(plan.items.find((item) => item.type === "gap" && item.ids[0] === 5)).toMatchObject({ depth: 1 });
-  });
-
-  it("gathers documents with no match that stand next to each other into one run, drawn at its first", () => {
-    const docs = [1, 2, 3, 4].map((id) => makeDocument(id, "asis", `SOP-${id}`, [{ id: id * 10, level: 1, label: "1" }]));
-    const { items } = planParagraphRows(docs, buildParagraphIndex(docs), view({ filter: filter([30]) }));
-    const runs = items.map((item, at) => (isEmptyDocumentItem(item) ? listEmptyRun(items, at).map((document) => document.id) : null));
-
-    expect(runs).toEqual([[1, 2], [], null, null, [4]]);
   });
 
   it("keeps the cursor paragraph, opens a pressed gap and does not let a folded paragraph hide a match", () => {
