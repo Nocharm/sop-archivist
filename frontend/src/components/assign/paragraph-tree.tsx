@@ -585,6 +585,7 @@ const ParagraphRow = memo(function ParagraphRow(props: ParagraphRowProps) {
         data-dim={paragraph.hidden || decided !== undefined ? "" : undefined}
         data-struck={decided === "deleted" ? "" : undefined}
         data-hv={`${isAsis ? "g" : "n"}:${paragraph.id}`}
+        data-para-id={paragraph.id}
         data-state={isAsis ? (props.asisState?.state ?? "unassigned") : undefined}
         data-tone={tone}
         data-search-hit={matchKind ?? undefined}
@@ -742,6 +743,7 @@ function LineRow({ side, info, line, state, pending, tobeIndex, isSelected, isAr
       role={isPickable ? "option" : undefined}
       aria-selected={isPickable ? isSelected : undefined}
       data-testid={`assign-line-${line.id}`}
+      data-line-id={line.id}
       data-kind={line.kind}
       data-dim={line.hidden || !isContent ? "" : undefined}
       data-hidden={line.hidden ? "" : undefined}

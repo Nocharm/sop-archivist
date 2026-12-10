@@ -119,7 +119,7 @@ import { useKeyHandler } from "@/lib/use-key-handler";
 import { useLatestCallback } from "@/lib/use-latest-callback";
 import { useHoverLinks } from "@/lib/use-hover-links";
 import { useTobeLinks } from "@/lib/use-link-lines";
-import { useTreeFoldMotion } from "@/lib/use-tree-fold-motion";
+import { listHidingElements, useTreeFoldMotion } from "@/lib/use-tree-fold-motion";
 import { isSearchEmpty, stepSearchScope } from "@/lib/tree-search";
 import { useTreeSearch } from "@/lib/use-tree-search";
 import { useLeaveGuard } from "@/lib/leave-guard";
@@ -719,7 +719,11 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       const moved = command.type === "paragraph_edit" ? planCursorAfterEdit(command.input, command.side === "asis" ? asisIndex : tobeIndex) : null;
       if (moved !== null && command.side === "asis") setPick((prev) => (prev.cursor === moved.removedId || prev.paragraphs.includes(moved.removedId) ? pickParagraph(moved.receiverId) : prev));
       if (moved !== null && command.side === "tobe") setPickedTargetId((prev) => (prev === moved.removedId ? moved.receiverId : prev));
-      await store.applyParagraphEdit(command.side, result.revision);
+      // 숨기기는 빠질 줄이 접힌 뒤 다시 읽고, 조작이 새로 만든 문단 줄은 열리며 반짝인다(사용자 요청 2026-12-10 - 시선 유도). 숨은 줄 보기면 빠지지 않는다
+      const isHiding = command.type === "paragraph_edit" && command.input.op === "hide" && !showHidden;
+      const index = command.side === "asis" ? asisIndex : tobeIndex;
+      const leaving = isHiding ? listHidingElements(board, command.input.line_ids, [...index.values()].map((info) => [info.paragraph.id, info.lines.map((line) => line.id)] as const)) : [];
+      await foldMotion.playEdit(leaving, () => store.applyParagraphEdit(command.side, result.revision));
       // 줄이 나뉘고 붙으면 고른 줄이 사라질 수 있다 - 줄 고름을 비운다(문단 고름은 그릴 때 거른다)
       if (command.side === "asis") setPick((prev) => (prev.lines.length === 0 ? prev : { ...prev, lines: [], lineAnchor: null }));
       else setTobeLinePick(EMPTY_PICK);

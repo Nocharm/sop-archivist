@@ -53,11 +53,14 @@ function notifyMotion(body: HTMLElement, ms: number): void {
   body.dispatchEvent(new CustomEvent(TREE_MOTION_EVENT, { detail: { ms } }));
 }
 
-/** 줄 목록 칸에 새로 생긴 줄 · 글 덩이를 연다 - 보이는 것만, 상한까지 */
-function playOpen(root: HTMLElement, before: ReadonlySet<Element>, motion: Motion): void {
+/** 줄 목록 칸에 새로 생긴 줄 · 글 덩이를 연다 - 보이는 것만, 상한까지. isMarked면 새 Tree 줄에 data-arrived(반짝임 - 문단 조작이 만든 줄로 시선을 끈다) */
+function playOpen(root: HTMLElement, before: ReadonlySet<Element>, motion: Motion, isMarked = false): boolean {
+  let hasFresh = false;
   for (const body of root.querySelectorAll<HTMLElement>(BODY_SELECTOR)) {
     const fresh = [...body.children].filter((el): el is HTMLElement => el instanceof HTMLElement && !before.has(el) && readSibling(el).kind !== "stop");
     if (fresh.length === 0) continue;
+    hasFresh = true;
+    if (isMarked) for (const el of fresh) if (el.matches(".tree-row")) markArrived(el);
     const view = body.getBoundingClientRect();
     const heights = new Map<number, number>();
     const moving = pickMovingRows(fresh.length, (at) => {
@@ -68,6 +71,52 @@ function playOpen(root: HTMLElement, before: ReadonlySet<Element>, motion: Motio
     for (const at of moving) fresh[at].animate(buildOpenFrames(heights.get(at) ?? 0), { duration: motion.ms, easing: motion.easing });
     if (moving.length > 0) notifyMotion(body, motion.ms);
   }
+  return hasFresh;
+}
+
+/** 반짝임 한 번 - CSS(.tree-row[data-arrived])가 그리고 끝나면 뗀다 */
+function markArrived(el: Element): void {
+  el.setAttribute("data-arrived", "");
+  el.addEventListener("animationend", () => el.removeAttribute("data-arrived"), { once: true });
+}
+
+/** 줄 · 글 덩이를 닫힌 모양으로(높이가 접히며 빠진다) - 끝날 때까지 붙든다(fill). 상한은 칸 안에 보이는 것만 */
+function playLeave(elements: readonly HTMLElement[], motion: Motion): Animation[] {
+  const animations: Animation[] = [];
+  for (const el of elements) {
+    const box = el.getBoundingClientRect();
+    if (box.height === 0) continue;
+    animations.push(el.animate([...buildOpenFrames(box.height)].reverse(), { duration: motion.ms, easing: motion.easing, fill: "forwards" }));
+    const body = el.closest<HTMLElement>(BODY_SELECTOR);
+    if (body !== null) notifyMotion(body, motion.ms);
+  }
+  return animations;
+}
+
+/**
+ * 숨기기로 빠질 Tree 자리 - 줄이 모두 든 문단은 문단 줄과 그 글 덩이, 아니면 줄 하나씩. paragraphLines는 그 쪽 문단 id → 줄 id(조작 전 차례)
+ */
+export function listHidingElements(root: HTMLElement | null, lineIds: readonly number[], paragraphLines: Iterable<readonly [number, readonly number[]]>): HTMLElement[] {
+  if (root === null) return [];
+  const hiding = new Set(lineIds);
+  const covered = new Set<number>();
+  const found: HTMLElement[] = [];
+  for (const [paragraphId, lines] of paragraphLines) {
+    if (lines.length === 0 || !lines.every((id) => hiding.has(id))) continue;
+    for (const id of lines) covered.add(id);
+    const row = root.querySelector<HTMLElement>(`.tree-row[data-para-id="${paragraphId}"]`);
+    // 고른 문단은 숨어도 Tree에 흐리게 남는다 - 접었다 다시 나타나지 않게 건너뛴다
+    if (row === null || row.matches("[data-cursor], [data-picked]")) continue;
+    found.push(row);
+    const block = row.nextElementSibling;
+    if (block instanceof HTMLElement && block.hasAttribute("data-tree-block")) found.push(block);
+  }
+  for (const id of lineIds) {
+    if (covered.has(id)) continue;
+    const line = root.querySelector<HTMLElement>(`[data-line-id="${id}"]`);
+    if (line !== null) found.push(line);
+  }
+  return found;
 }
 
 export interface TreeFoldMotion {
@@ -78,19 +127,24 @@ export interface TreeFoldMotion {
    * keep - 접힌 곳 안이어도 남는 줄의 선택자(As-is 커서 묶음). 같은 줄이 닫히는 중에 또 부르면 무시한다(두 번 눌러 접힘이 되돌지 않게)
    */
   close: (selector: string, scope: "subtree" | "block", change: () => void, keep?: string) => void;
+  /** 문단 조작의 응답 뒤(사용자 요청 2026-12-10 - 시선 유도): leaving(숨어 빠질 줄 · 글 덩이)이 접힌 뒤 change(다시 읽기)를 하고, 그 뒤 새로 생긴 Tree 줄은 열리며 반짝인다 */
+  playEdit: (leaving: readonly HTMLElement[], change: () => Promise<void>) => Promise<void>;
 }
 
 /** root - 두 Tree를 품은 판(.asg-board). 커밋마다 돌지만 열 것이 없으면 바로 끝난다 */
 export function useTreeFoldMotion(root: HTMLElement | null): TreeFoldMotion {
-  const beforeRef = useRef<{ children: Set<Element>; motion: Motion } | null>(null);
+  // isEdit - 문단 조작의 다시 읽기를 기다린다: 새 줄이 나온 커밋에서 열고, 다시 읽기가 끝난 뒤 첫 커밋까지만 기다린다(isSettled)
+  const beforeRef = useRef<{ children: Set<Element>; motion: Motion; isEdit?: boolean; isSettled?: boolean } | null>(null);
   // 닫히는 중인 줄(누른 줄)과 닫히는 줄들 - 같은 줄을 또 접거나, 윗줄을 이어 접어 이미 닫히는 줄을 다시 열었다 닫지 않게
   const closingRef = useRef(new WeakSet<Element>());
   const leavingRef = useRef(new WeakSet<Element>());
 
   useLayoutEffect(() => {
     const pending = beforeRef.current;
-    beforeRef.current = null;
-    if (pending !== null && root !== null) playOpen(root, pending.children, pending.motion);
+    if (pending === null || root === null) return;
+    const hasFresh = playOpen(root, pending.children, pending.motion, pending.isEdit === true);
+    if (pending.isEdit === true && !hasFresh && pending.isSettled !== true) return;
+    if (beforeRef.current === pending) beforeRef.current = null;
   });
 
   function open(change: () => void): void {
@@ -155,5 +209,26 @@ export function useTreeFoldMotion(root: HTMLElement | null): TreeFoldMotion {
     });
   }
 
-  return { open, close };
+  async function playEdit(leaving: readonly HTMLElement[], change: () => Promise<void>): Promise<void> {
+    const motion = readMotion();
+    if (root === null || motion === null) {
+      await change();
+      return;
+    }
+    const animations = playLeave(leaving, motion);
+    await Promise.allSettled(animations.map((animation) => animation.finished));
+    const children = new Set<Element>();
+    for (const body of root.querySelectorAll(BODY_SELECTOR)) for (const child of body.children) children.add(child);
+    const pending = { children, motion, isEdit: true, isSettled: false };
+    beforeRef.current = pending;
+    try {
+      await change();
+    } finally {
+      pending.isSettled = true;
+      // 다시 읽은 뒤에도 남은 줄(숨은 줄 보기 · 실패)은 원래 모양으로
+      for (const animation of animations) animation.cancel();
+    }
+  }
+
+  return { open, close, playEdit };
 }
