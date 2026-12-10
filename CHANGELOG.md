@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.3.72 — 2026-12-11: Assign: an open **Pick list** · **Compare** button on the Sent to card keeps its theme fill under the pointer (its white label used to vanish on the light hover fill) — 열린 작은 단추 위에 올려도 글이 보임
 - v2.3.71 — 2026-12-11: Assign: a sent paragraph shows where it went as plain text `→ 7.2`; an empty Change summary or Justification is an orange dot in that chip, no longer a **No justification** chip in front of it. A To-be paragraph shows a faint `←2` only when As-is paragraphs were sent there (no more 0) — 칩 정리: 보낸 곳은 글, 빈 칸은 점, To-be 0 없음
 - v2.3.70 — 2026-12-11: The embedding and AI servers work with an empty token (`EMBED_API_TOKEN` · `AI_API_TOKEN`) when they ask for none — 토큰을 비워도 됨
 - v2.3.66 · v2.3.69 — 2026-12-11: Assign: paragraph-row chips sit at the right edge; resting on the row a moment (or focus) slides them aside (slow–fast–slow) for the ⋯ — 칩을 줄 끝에, ⋯는 머물 때 칩이 비키며

@@ -494,6 +494,8 @@
   /* ---- 보낸 곳 카드의 두 칸(text-block.tsx) - 읽는 글, 단추는 올리거나 초점이 가면(빈 칸은 늘) ---- */
   .asg-mini { height: 24px; gap: 5px; padding: 0 7px; font-size: var(--fs-cap); line-height: 18px; }
   .asg-mini[aria-expanded="true"] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+  /* 열린 단추 위에 올려도 테마 칠 - .btn:hover의 밝은 바탕이 이기면 흰 글이 묻힌다 */
+  .btn.asg-mini[aria-expanded="true"]:not(:disabled):hover { border-color: var(--accent-hover); background: var(--accent-hover); }
   .asg-mini[aria-expanded="true"] kbd { border-color: color-mix(in oklab, var(--on-accent) 45%, var(--accent)); background: transparent; color: var(--on-accent); }
   .asg-mini kbd { height: 16px; min-width: 16px; line-height: 14px; }
   .asg-tcard-from { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: var(--fs-cap); line-height: var(--lh-cap); color: var(--ink-2); }
