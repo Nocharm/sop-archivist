@@ -82,6 +82,10 @@ TABLE_1, FIGURE_3 = sp("", "table", 4, name="Table 1"), sp("", "figure", 3, name
         (sp("", "table", 1, name="Table 1"), [], "Table 1"),  # 위 번호 없음
         (sp("", "none", 3), [C611, TABLE_1], "6.1.1"),  # 오브젝트 뒤 번호 없는 문단은 오브젝트를 건너뛴다
         (sp("B", "letter", 5), [C611, TABLE_1], "B (6.1.1)"),  # 글자의 윗 문단도 오브젝트가 아니다
+        # 저장된 level은 만든 뒤 낡을 수 있다(원래 문단 "6"이 5.2.1.1에 합쳐짐) — 원래 문단은 level이 아니라 바로 앞 문단이다
+        (sp("", "figure", 2, name="Figure 1"), [sp("5", "clause", 1), sp("5.2.1.1", "clause", 4)], "Figure 1 (5.2.1.1)"),
+        (sp("", "table", 2, name="Table 2"), [CH2, S21, sp("B", "letter", 3), TABLE_1], "Table 2 (Chapter 2, 2.1)"),  # 글자 B 뒤 둘째 오브젝트
+        (sp("", "table", 3, name="Table 3"), [C611, sp("", "none", 3)], "Table 3 (6.1.1)"),  # 번호 없는 원래 문단은 그 위 번호 문단
     ],
 )
 def test_step_no_of_objects(paragraph: StepParagraph, preceding: list[StepParagraph], expected: str) -> None:

@@ -126,6 +126,20 @@ def _find_preceding(preceding: Sequence[StepParagraph], is_match: Callable[[Step
     return None
 
 
+def _find_object_holder(preceding: Sequence[StepParagraph]) -> tuple[StepParagraph, Sequence[StepParagraph]] | None:
+    """오브젝트 괄호의 번호 문단 — 오브젝트의 level은 만든 때의 원래 문단 + 1로 저장돼 원래 문단이 합쳐지면 낡는다. 그래서 level을 보지 않고
+    바로 앞의 오브젝트 아닌 · 번호 있는 문단(원래 문단, 번호 없으면 그 위)을 고르고, 그것이 글자 · 줄 앞 번호면 그 문단의 괄호 문단(같은 규칙)."""
+    for at in range(len(preceding) - 1, -1, -1):
+        item = preceding[at]
+        if item.label_kind == KIND_NONE or item.label_kind in _OBJECT_KINDS:
+            continue
+        if item.label_kind in _HOLDER_KINDS:
+            return item, _Prefix(preceding, at)
+        level = item.level
+        return _find_preceding(_Prefix(preceding, at), lambda above, level=level: above.label_kind in _HOLDER_KINDS and above.level < level)
+    return None
+
+
 def format_step_no(paragraph: StepParagraph, preceding: Sequence[StepParagraph]) -> str:
     """Excel To-be Step No. — 이 꼴은 여기 하나다(G15). 문서에 적힌 번호 그대로이고 `#2` 꼬리는 없다. preceding은 같은 문서에서 이 문단 앞의
     문단 전부(문서 차례).
@@ -138,7 +152,7 @@ def format_step_no(paragraph: StepParagraph, preceding: Sequence[StepParagraph])
     """
     kind, label = paragraph.label_kind, paragraph.label
     if kind in _OBJECT_KINDS:
-        holder = _find_preceding(preceding, lambda item: item.label_kind in _HOLDER_KINDS and item.level < paragraph.level)
+        holder = _find_object_holder(preceding)
         return f"{paragraph.name} ({format_step_no(*holder)})" if holder is not None else paragraph.name
     if kind == KIND_STEP:
         return f"Chapter {label.split('.')[0]}, {label}"
