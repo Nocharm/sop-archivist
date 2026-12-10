@@ -1,5 +1,5 @@
 // 단추 바로 아래에 붙는 플라이아웃의 자리와 글쇠 - 오른쪽 끝을 맞춰 아래로, 자리가 모자라면 위로 연다(ui/floating placeFlyout). 열 때 정한 쪽을 끝까지 지킨다
-// (AI 글이 와서 길어져도 뛰지 않는다 - 높이 상한이 그 쪽의 자리라 안에서 굴린다). Esc · 밖 누르기로 닫고 초점은 연 단추로 돌린다(고른 뒤에는 돌리지 않는다 - J가 바로 듣게).
+// (AI 글이 와서 길어져도 뛰지 않는다 - 높이 상한이 그 쪽의 자리라 안에서 굴린다). 단추가 안 보이면 먼저 굴려 보이고, 연 뒤 단추가 굴러 나가도 상자는 화면 안에 남는다. Esc · 밖 누르기로 닫고 초점은 연 단추로 돌린다(고른 뒤에는 돌리지 않는다 - J가 바로 듣게).
 // 1~9는 그 번호의 항목을 누르고, ↑ ↓는 항목 사이를 옮긴다(항목이 없으면 몸을 굴린다). 그 밖의 글쇠는 화면이 받는다.
 "use client";
 
@@ -38,6 +38,8 @@ export function useFlyout(anchor: string, width: number, onClose: () => void): F
       setPos(next);
     };
     const frame = requestAnimationFrame(() => {
+      // 글쇠로 열면 단추가 굴림 칸 밖에 있을 수 있다 - 이미 보이면 그대로다
+      findAnchor()?.scrollIntoView({ block: "nearest" });
       place();
       ref.current?.focus({ preventScroll: true });
     });

@@ -4,6 +4,7 @@ SOP Archivist 서비스 버전 기록. 단일 소스는 `frontend/package.json` 
 
 ## Unreleased (dev)
 
+- v2.3.65 — 2026-12-11: Assign: the **Compare** and **Pick list** boxes no longer leave the window — scrolling the card panel while one is open keeps it whole on the screen, and opening it with a key (`C` · `I` · `Shift+I`) first scrolls the card into view when it was out of sight — 비교 · 고르기 상자가 화면 밖으로 나가지 않음
 - v2.3.64 — 2026-12-11: Pick lists: a text picked from "Used in this bundle" is no longer gathered as a candidate when the card it came from was removed or rewritten in the meantime — its origin can no longer be checked, so it counts as AI or Compare text.
 - v2.3.63 — 2026-12-11: Pick lists: a Change summary or Justification that came from the AI or from Compare no longer turns into a candidate on Admin › Pick lists after someone edits it — in the card, in the dialog, with Batch replace or by reusing it on another paragraph (before, only the unedited text was kept out). Clear the field first to write a text of your own that can be gathered.
   - **배포 메모 — Alembic `0021`은 더하기만이다(`mappings.justification_derived`, 기본값 거짓). 있던 행을 지우거나 바꾸지 않는다.**
