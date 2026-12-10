@@ -415,3 +415,52 @@ def test_object_preview(client: TestClient) -> None:
     assert preview(10_000_000).status_code == 404
     other = Desk(client)
     assert client.get(f"/api/bundles/{other.bundle_id}/paragraphs/object-preview", params={"line_id": table_line}, headers=OWNER).status_code == 404
+
+
+
+# --- 검토 고침(스텝 1) ---
+
+
+@pytest.mark.usefixtures("api")
+def test_undo_restores_a_paragraph_recorded_before_names_existed(client: TestClient) -> None:
+    # 0018 전에 쌓인 기록의 지운 문단 스냅숏에는 name이 없다 — 되돌리기가 빈 이름으로 되살린다(KeyError 500이 아니라)
+    from sqlalchemy import select
+
+    from app.sop.models import StructureEdit
+    from tests.access_helpers import run_in_session
+
+    desk = _objects(client)
+    desk.edit("attach_up", desk.lines_of(desk.paragraph("6.2")["id"]))  # 6.2를 통째로 위로 — 문단이 지워진다
+
+    async def strip_names(session: Any) -> None:  # noqa: ANN401 -- AsyncSession
+        edit = await session.scalar(select(StructureEdit).order_by(StructureEdit.id.desc()).limit(1))
+        payload = dict(edit.payload)
+        removed = [{key: value for key, value in item.items() if key != "name"} for item in payload["paragraphs"]["removed"]]
+        payload["paragraphs"] = {**payload["paragraphs"], "removed": removed}
+        edit.payload = payload
+        await session.commit()
+
+    run_in_session(strip_names)
+
+    assert desk.undo().status_code == 200
+    assert desk.outline() == START and desk.paragraph("6.2")["name"] == ""
+
+
+@pytest.mark.usefixtures("api")
+def test_paragraph_after_an_object_keeps_its_label_when_reread(client: TestClient) -> None:
+    # 오브젝트 바로 뒤 줄 앞 번호 문단 "1"(6.1 아래)을 다시 읽어도(여는 줄을 나눔) 윗 섹션은 오브젝트가 아니라 6.1이다
+    body = (
+        h("6 Procedure") + h("6.1 Setup", 2) + h("6.1.2 Check", 3) + p("Intro line.") + p("Table 1. Login fields", "Caption")
+        + table(["Item", "Value"], ["A", "1"]) + p("1. Do the first synthetic thing carefully.") + p("2. Check the synthetic label.")
+    )
+    desk = Desk(client)
+    desk.upload(build_docx(body, styles=STYLES, numbering=STEP_NUMBERING, media=MEDIA))
+    front = next(item for item in desk.read()["paragraphs"] if item["label"] == "1")
+    assert (front["label_kind"], front["level"]) == ("front_number", 4)
+    desk.edit("make_object", [_kind_line(desk, "table")], name="Table 1")
+
+    line_id = desk.line("1. Do the first")
+    desk.edit("split_line", [line_id], at=len("1. Do the first synthetic "))
+
+    after = next(item for item in desk.read()["paragraphs"] if item["id"] == front["id"])
+    assert (after["label"], after["label_kind"], after["level"]) == ("1", "front_number", 4)

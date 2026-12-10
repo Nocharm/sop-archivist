@@ -1284,11 +1284,18 @@ def _relabel(state: _State) -> None:
             stale.append((index, at))
     if not stale:
         return
-    position = {paragraph.id: index for index, paragraph in enumerate(state.paragraphs)}
-    parsed_lines = [to_parsed_line(line, position[line.paragraph_id]) for line in state.lines]
+    # 판정 재료는 오브젝트가 없던 꼴로 — 오브젝트 줄은 바로 앞 보통 문단의 줄로 친다(파싱 때 그 문단 안에 있던 줄이다). 오브젝트를 열린
+    # 문단으로 보면 그 뒤 줄 앞 번호 문단이 윗 섹션을 잃는다(build_head_context의 열린 문단 · 섹션 종류)
+    normal = [paragraph for paragraph in state.paragraphs if not is_object_kind(paragraph.label_kind)]
+    position = {paragraph.id: index for index, paragraph in enumerate(normal)}
+    parsed_lines = []
+    running = 0
+    for line in state.lines:
+        running = position.get(line.paragraph_id, running)
+        parsed_lines.append(to_parsed_line(line, running))
     parsed_paragraphs = [
         ParsedParagraph(order_index=index, level=paragraph.level, label=paragraph.label, label_kind=paragraph.label_kind)
-        for index, paragraph in enumerate(state.paragraphs)
+        for index, paragraph in enumerate(normal)
     ]
     for index, at in stale:
         paragraph = state.paragraphs[index]
@@ -1297,7 +1304,8 @@ def _relabel(state: _State) -> None:
         if (paragraph.label, paragraph.label_kind, paragraph.level) != (label, kind, level):
             state.touch_paragraph(paragraph)
             paragraph.label, paragraph.label_kind, paragraph.level = label, kind, level
-            parsed_paragraphs[index] = ParsedParagraph(order_index=index, level=level, label=label, label_kind=kind)
+            at_normal = position[paragraph.id]
+            parsed_paragraphs[at_normal] = ParsedParagraph(order_index=at_normal, level=level, label=label, label_kind=kind)
 
 
 def _list_removed_sources(snapshots: Iterable[MappingType[str, Any]]) -> list[tuple[str, int]]:
@@ -1588,7 +1596,10 @@ async def _reverse_edit(state: _State, payload: MappingType[str, Any]) -> int:
     if shift:
         await _shift_tail(state, shift["after"] + shift["delta"], -shift["delta"])
     for snapshot in paragraphs_record["removed"]:
-        session.add(DocParagraph(id=snapshot["id"], document_id=document.id, **{name: snapshot[name] for name in _PARAGRAPH_SNAPSHOT_FIELDS}))
+        # 0018 전에 쌓인 기록의 스냅숏에는 name이 없다 — 빈 이름(오브젝트가 아니던 문단)으로
+        session.add(DocParagraph(
+            id=snapshot["id"], document_id=document.id, **{name: snapshot.get(name, "") for name in _PARAGRAPH_SNAPSHOT_FIELDS},
+        ))
     await session.flush()
     for change in payload["tables"]:
         state.tables[change["table_index"]].read_as = change["before"]
