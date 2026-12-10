@@ -24,7 +24,7 @@ import type {
 } from "./api-assign";
 import type { IconToken } from "./api-icons";
 import type { ObjectSendItem, Paragraph, ParagraphEditInput, ParagraphLine, Side, SideDocument } from "./api-paragraphs";
-import { findLineOwner, formatParagraphLabel, type ParagraphIndex, type ParagraphInfo } from "./paragraph-model";
+import { findLineOwner, formatParagraphLabel, type ParagraphIndex, type ParagraphInfo, type UndoEntry } from "./paragraph-model";
 import { clipSearchSeed, findSearchHits, matchSearch, pickSearchSeed, type MatchKind, type SearchItem, type SearchQuery } from "./tree-search";
 import type { ScrollTarget } from "./use-scroll-into-view";
 
@@ -710,8 +710,8 @@ export function countSourcesByTarget(states: Iterable<ParagraphState>): Map<numb
 export type AssignCommand =
   /** sources는 누른 때의 대상 - 칩의 낙관 표시와 "방금 보낸 것 건너뛰기"가 읽는다 */
   | { type: "save"; ops: MappingOp[]; sources: readonly SourceRef[]; pick: PendingPick | null }
-  /** 이 화면에서 마지막으로 한 쓰기를 되돌린다 - 매핑 저장이거나 문단 조작(lib/paragraph-model.ts peekUndo) */
-  | { type: "undo" }
+  /** 이 화면에서 마지막으로 한 쓰기를 되돌린다 - 매핑 저장이거나 문단 조작(lib/paragraph-model.ts peekUndo). expect가 있으면 그 칸이 아직 맨 위일 때만(알림의 Undo) */
+  | { type: "undo"; expect?: UndoEntry }
   /** 문단 조작 하나(두 쪽 같은 메뉴) - 같은 줄에 서서 차례대로 나간다(조작도 묶음 revision을 올린다). confirm은 지워질 매핑을 사람이 확인한 뒤 다시 보낸 것 */
   | { type: "paragraph_edit"; side: Side; input: ParagraphEditInput }
   /** Batch 탭의 후보를 한꺼번에(POST /exact-matches/send) - 저장 한 번이라 되돌리기도 한 번. 서버가 다시 판정해 그새 배정된 것은 건너뛴다 */

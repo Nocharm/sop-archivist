@@ -323,7 +323,7 @@ interface EditResult {
   revision: number;
   edit_id: number | null;    // 바뀐 것이 없으면 null(revision 그대로, 기록 없음)
   mappings_removed: number;  // 지워지는(지운) 행 — 사라지는 · 숨긴 줄의 두 쪽 행, 사라지는 · 보이는 줄이 0이 된 문단의 두 쪽 행
-  edits: number;             // 남긴 기록 수(되돌리기 횟수) — 제목 대체는 2, 그 밖은 1
+  edits: number;             // 남긴 기록 수(되돌리기 횟수) — 제목 대체는 2, 쓰지 않았으면(바뀐 것 없음 · applied false) 0, 그 밖은 1
   mappings_following: number; // 없어지는 To-be 문단의 줄로 보낸 행 가운데 줄을 따라 남는 수 — 확인 창 "{n} mappings to its lines follow them"
 }
 // POST /paragraph-edits/undo
@@ -469,7 +469,7 @@ interface IconDismissed {
 | `GET /bundles/{id}/mappings` | owner · editor | — | `Mappings` |
 | `GET /bundles/{id}/mappings/{mapping_id}/compare` | owner · editor | — | `Compare` — 그 행의 두 단 비교(바뀌지 않음, N10-R5). 이 묶음의 행이 아니면 404 `mapping_not_found` |
 | `POST /bundles/{id}/mappings/save` | owner · editor | `{revision, ops: MappingOp[]}` | `MappingWrite` — 한 요청이 한 트랜잭션이고 되돌리기 한 번 |
-| `POST /bundles/{id}/mappings/undo` | owner · editor | `{revision}` | `MappingWrite` — 부른 사람의 마지막 저장을 되돌린다 |
+| `POST /bundles/{id}/mappings/undo` | owner · editor | `{revision}` | `MappingWrite` — 부른 사람의 마지막 저장을 되돌린다. 그 저장이 아직 되돌리지 않은 게이트 보내기 안의 것이면 409 `undo_conflict`(reason `object_send`) — 화면은 `POST /object-sends/undo`로 넘긴다 |
 | `GET /bundles/{id}/exact-matches` | owner · editor | — | `ExactMatches` — Batch 탭: 보내지 않은 As-is 문단 가운데 To-be 문단 하나와 글자까지 같은 것(아래 "Batch") |
 | `POST /bundles/{id}/exact-matches/send` | owner · editor | `{revision, items: {paragraph_id, target_paragraph_id}[]}` | `ExactSend` — 고른 후보를 한 번의 저장으로(되돌리기 한 번) |
 | `GET /bundles/{id}/justifications` | owner · editor | — | `{items: {text, rows, paragraphs}[], revision}` — 이 묶음 행들의 Justification 고유값(아래 "Justification 고유값 · 일괄 바꾸기") |

@@ -2852,7 +2852,9 @@ export async function run() {
 
   // 게이트 고침(검토 G2 · G3 · G6) - As-is 그림 줄만 골라도 게이트가 열리고(보내는 출발인 내용 줄이 비어도), 창을 닫으면 덧붙일 사유가 칸에 돌아오며,
   // 이름 칸에서 Enter가 Send다. 보낸 매핑에는 그 사유가 실린다
-  await runStep("assign: an As-is figure alone opens the gate, closing it gives the note back, Enter in the name box sends", {}, async ({ page }) => {
+  // 다시 들어온 뒤의 Ctrl+Z는 매핑 되돌리기부터 묻는다 - 서버가 게이트 안 저장이라 409로 알리면 화면이 게이트 되돌리기로 넘긴다(그 거절 하나)
+  const gateSaveUndo = { method: "POST", path: /^\/api\/bundles\/\d+\/mappings\/undo$/, status: 409, count: 1 };
+  await runStep("assign: an As-is figure alone opens the gate, closing it gives the note back, Enter in the name box sends", { expectedFailedRequests: [gateSaveUndo] }, async ({ page }) => {
     await withAssignBundle(page, async ({ bundleId }) => {
       await openAssign(page, bundleId);
       const figure = (await readSide(page, bundleId, "asis"))
@@ -2896,6 +2898,17 @@ export async function run() {
       const rows = await readUntil(async () => (await readMappings(page, bundleId)).rows, (list) => list.some((row) => row.source_kind === "paragraph" && row.source_id === made?.id));
       const sent = rows.filter((row) => row.source_kind === "paragraph" && row.source_id === made.id);
       check("the figure object is sent with the note", sent.length === 1 && sent[0].target_paragraph_id === target.id && sent[0].justification_extra === note, JSON.stringify(sent));
+
+      // 검토 F5 - 다시 들어온 화면(차례 기억 없음)의 Ctrl+Z도 게이트를 통째로 되돌린다 - 매핑만 되돌려 오브젝트가 남지 않게
+      await openAssign(page, bundleId);
+      await clickAsis(page, figure.paragraph.id);
+      await page.keyboard.press("Control+z");
+      const objects = await readUntil(
+        async () => (await readSide(page, bundleId, "asis")).flatMap((document) => document.paragraphs).filter((item) => item.label_kind === "figure").length,
+        (n) => n === 0,
+      );
+      const left = (await readMappings(page, bundleId)).rows.filter((row) => row.source_id === made.id);
+      check("after reopening, Ctrl+Z takes the figure object and its mapping back together", objects === 0 && left.length === 0, JSON.stringify({ objects, left }));
     });
   });
 
@@ -3109,6 +3122,23 @@ export async function run() {
       check("the toast's Undo brings the mapping back", back.rows.length === 1 && back.rows[0].target_line_id === line.id, JSON.stringify(back.rows));
       const shown = (await readSide(page, bundleId, "tobe")).flatMap((document) => document.lines).find((one) => one.id === line.id);
       check("and the line is shown again", shown !== undefined && !shown.hidden);
+
+      // 검토 F2 - 알림의 Undo는 그 숨기기만 되돌린다: 숨긴 뒤 다른 보내기가 받아들여졌으면 그 보내기를 지우지 않고 알린다
+      await lineOf.click({ button: "right" });
+      await page.locator(`[data-testid="assign-menu-line-${line.id}-para-hide"]`).click();
+      const again = page.locator('[data-testid="toast-info"]').filter({ hasText: "1 mappings removed" }).last();
+      await again.waitFor({ timeout: T });
+      await readUntil(() => readMappings(page, bundleId), (value) => value.rows.length === 0);
+      await clickAsis(page, groups["7.1"].id);
+      await clickTobe(page, above.id);
+      await page.locator('[data-testid="assign-do-assign"]').click();
+      const later = await readUntil(() => readMappings(page, bundleId), (value) => value.rows.length === 1);
+      check("a later send is saved after the hide", later.rows.length === 1 && later.rows[0].source_id === groups["7.1"].id, JSON.stringify(later.rows));
+      await again.locator(".toast-action").click();
+      await page.locator('[data-testid="toast-info"]').filter({ hasText: "after this hide" }).waitFor({ timeout: T });
+      const kept = await readMappings(page, bundleId);
+      const still = (await readSide(page, bundleId, "tobe")).flatMap((document) => document.lines).find((one) => one.id === line.id);
+      check("the hide toast's Undo then undoes nothing - the later send stays, the line stays hidden", kept.rows.length === 1 && kept.rows[0].source_id === groups["7.1"].id && still?.hidden === true, JSON.stringify({ rows: kept.rows, hidden: still?.hidden }));
     });
   });
 

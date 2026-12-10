@@ -239,6 +239,23 @@ def test_undo_refuses_after_a_later_edit(client: TestClient) -> None:
 
 
 @pytest.mark.usefixtures("api")
+def test_mapping_undo_refuses_the_save_inside_a_gate_send(client: TestClient) -> None:
+    # 검토 F5 — 다시 들어온 화면(차례 기억 없음)의 Ctrl+Z는 매핑 되돌리기다. 게이트 안 저장만 되돌리면 오브젝트만 남으니 거절하고, 화면이 게이트 되돌리기로 넘긴다
+    desk, asis, _tobe = _two_sides(client)
+    picked = _table_pick(desk, asis)
+    ops = [{"op": "set", "sources": [{"kind": "line", "id": line_id} for line_id in picked], "targets": [{"kind": "deleted"}]}]
+    assert _send(desk, [{"side": "asis", "line_ids": picked, "name": "Table 1"}], ops).status_code == 200
+    mapped = desk.targets()
+
+    refused = desk.client.post(f"/api/bundles/{desk.bundle_id}/mappings/undo", json={"revision": desk.revision}, headers=OWNER)
+
+    assert _code(refused) == (409, "undo_conflict", "object_send")
+    assert desk.targets() == mapped
+    assert _undo(desk).status_code == 200  # 게이트 되돌리기는 그 저장까지 함께
+    assert desk.outline(asis) == START and desk.targets() == []
+
+
+@pytest.mark.usefixtures("api")
 def test_undo_names_another_editor(client: TestClient) -> None:
     desk, asis, _tobe = _two_sides(client)
     add_member(client, desk.bundle_id, "qa.lead")

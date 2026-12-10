@@ -384,6 +384,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       await reload();
       showToast(t("assign.reloaded"), "info");
     },
+    onStaleUndo() {
+      showToast(t("assign.hide.undoStale"), "info");
+    },
     async onRefused(error, command) {
       showToast(humanizeApiError(error, t), "error");
       // 그 글을 가진 행이 그새 없어졌다(404 justification_not_found) - revision이 그대로일 수 있어 사유 목록은 따로 다시 받는다
@@ -992,7 +995,9 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       if (command.side === "asis") setPick((prev) => (prev.lines.length === 0 ? prev : { ...prev, lines: [], lineAnchor: null }));
       else setTobeLinePick(EMPTY_PICK);
       const hidden = readHiddenRemoved(command.type === "paragraph_edit" ? command.input : null, result);
-      if (hidden !== null) showToast(t("assign.hide.removed", { n: hidden }), "info", { action: { label: t("assign.hide.undo"), run: () => enqueue({ type: "undo" }) } });
+      // 알림의 Undo는 이 숨기기만 - 그 뒤 다른 쓰기가 받아들여졌으면 되돌리지 않고 알린다(검토 F2 - 마지막 쓰기를 되돌리던 것)
+      const hide = queue.peekUndoEntry();
+      if (hidden !== null) showToast(t("assign.hide.removed", { n: hidden }), "info", { action: { label: t("assign.hide.undo"), run: () => enqueue({ type: "undo", expect: hide }) } });
       return;
     }
     const count = readConfirmCount(result);

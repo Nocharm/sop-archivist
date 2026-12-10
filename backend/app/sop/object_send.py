@@ -14,7 +14,7 @@ from app.sop.constants import ASIS_SIDE, SOURCE_LINE, SOURCE_PARAGRAPH, TARGET_L
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.mappings import (
-    EVENT_SAVE, MAX_OPS, MAX_UNDO_SCAN, AddOp, ClearOp, SetOp, SourceIn, TargetIn, apply_mapping_ops, find_last_save, undo_mappings,
+    EVENT_OBJECT_SEND, EVENT_SAVE, MAX_OPS, MAX_UNDO_SCAN, AddOp, ClearOp, SetOp, SourceIn, TargetIn, apply_mapping_ops, find_last_save, undo_mappings,
 )
 from app.sop.membership import lock_bundle
 from app.sop.models import Bundle, BundleEvent, DocLine, Document, Mapping, StructureEdit
@@ -23,7 +23,6 @@ from app.sop.paragraph_edit import (
     build_object_context, build_object_preview, load_edit_line_document, load_state, read_object_pick, undo_edit,
 )
 
-EVENT_OBJECT_SEND = "objects.send"
 EVENT_OBJECT_UNDO = "objects.undo"
 OBJECT_SEND_SCHEMA = 1  # objects.send 기록 꼴 — {edits: [{document_id, edit_id}], save_event_id, undone}
 GateLineIds = Annotated[list[DbId], Field(max_length=MAX_LINES)]
@@ -266,7 +265,7 @@ async def undo_object_send(session: AsyncSession, bundle: Bundle, body: ObjectUn
         if last_edit is None or last_edit.id != item["edit_id"]:
             raise_rule(409, "undo_conflict", reason="later_edits", event_id=event.id)
     if save_event_id is not None:
-        await undo_mappings(session, bundle, revision=bundle.revision, actor=actor)
+        await undo_mappings(session, bundle, revision=bundle.revision, actor=actor, inside_object_send=True)
     for item in reversed(payload["edits"]):
         await undo_edit(session, bundle.id, actor, UndoRequest(document_id=item["document_id"], base_revision=bundle.revision))
     event.payload = {**payload, "undone": True}
