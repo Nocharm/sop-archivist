@@ -383,7 +383,8 @@ def upgrade() -> None:
     sa.Column('label_kind', sa.String(length=14), nullable=False),
     sa.CheckConstraint("label_kind IN ('clause', 'chapter', 'step', 'letter', 'front_number', 'appendix', 'title', 'none')", name=op.f('ck_doc_paragraphs_label_kind')),
     sa.ForeignKeyConstraint(['document_id'], ['documents.id'], name=op.f('fk_doc_paragraphs_document_id_documents'), ondelete='CASCADE'),
-    sa.PrimaryKeyConstraint('id', name=op.f('pk_doc_paragraphs'))
+    sa.PrimaryKeyConstraint('id', name=op.f('pk_doc_paragraphs')),
+    sqlite_autoincrement=True  # sqlite가 지운 id를 다시 쓰지 않게 — 되돌리기 기록 · Target removed의 옛 id가 새 문단 · 줄을 가리키지 않는다
     )
     with op.batch_alter_table('doc_paragraphs', schema=None) as batch_op:
         batch_op.create_index(batch_op.f('ix_doc_paragraphs_document_id'), ['document_id'], unique=False)
@@ -459,7 +460,8 @@ def upgrade() -> None:
     sa.CheckConstraint("part IN ('body', 'header', 'footer', 'footnote', 'endnote', 'textbox')", name=op.f('ck_doc_lines_part')),
     sa.ForeignKeyConstraint(['document_id'], ['documents.id'], name=op.f('fk_doc_lines_document_id_documents'), ondelete='CASCADE'),
     sa.ForeignKeyConstraint(['paragraph_id'], ['doc_paragraphs.id'], name=op.f('fk_doc_lines_paragraph_id_doc_paragraphs')),
-    sa.PrimaryKeyConstraint('id', name=op.f('pk_doc_lines'))
+    sa.PrimaryKeyConstraint('id', name=op.f('pk_doc_lines')),
+    sqlite_autoincrement=True
     )
     with op.batch_alter_table('doc_lines', schema=None) as batch_op:
         batch_op.create_index('ix_doc_lines_document_id_order_index', ['document_id', 'order_index'], unique=False)

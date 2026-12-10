@@ -200,6 +200,31 @@ def test_reread_rebuilds_and_clears_mappings(client: TestClient) -> None:
     assert client.get(f"/api/documents/{document['id']}/impact", headers=OWNER).json() == {"mappings": 0, "edits": 0}
 
 
+def _read_ids(document_id: int) -> tuple[list[int], list[int]]:
+    async def _load(session: AsyncSession) -> tuple[list[int], list[int]]:
+        paragraphs = list(await session.scalars(select(DocParagraph.id).where(DocParagraph.document_id == document_id)))
+        lines = list(await session.scalars(select(DocLine.id).where(DocLine.document_id == document_id)))
+        return paragraphs, lines
+
+    return run_in_session(_load)
+
+
+def test_reread_never_reuses_paragraph_or_line_ids(client: TestClient) -> None:
+    # sqlite가 지운 문단 · 줄 id를 다시 쓰면 되돌리기 기록 · Target removed의 옛 id가 새 줄을 가리킨다 — 두 표는 sqlite_autoincrement
+    bundle = create_bundle(client)
+    document = _upload(client, bundle["id"], CASES["S_AC1"](), "asis", "SYNTHETIC_SOP-QA-0101 AC1.docx")
+    old_paragraphs, old_lines = _read_ids(document["id"])
+
+    out = client.post(
+        f"/api/documents/{document['id']}/reread", json={"revision": get_bundle(client, bundle["id"])["revision"]}, headers=OWNER,
+    )
+
+    assert out.status_code == 200, out.text
+    new_paragraphs, new_lines = _read_ids(document["id"])
+    assert new_paragraphs and new_lines
+    assert min(new_paragraphs) > max(old_paragraphs) and min(new_lines) > max(old_lines)
+
+
 def test_reread_refuses_an_old_extraction(client: TestClient) -> None:
     bundle = create_bundle(client)
     document = _upload(client, bundle["id"], CASES["S_AC1"](), "asis", "SYNTHETIC_SOP-QA-0101 AC1.docx")

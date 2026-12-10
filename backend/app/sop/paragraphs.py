@@ -891,16 +891,34 @@ def pick_head_line(lines: Sequence[HL]) -> HL | None:
     return next((line for line in lines if line.kind != _TABLE_KIND and has_visible_char(line.text)), lines[0] if lines else None)
 
 
+# 대표 줄이 제목인 문단 — 그 줄은 번호 + 제목이라 Batch는 빼고 견주고, 견줄 글은 번호를 뗀 제목이다(unchanged_rules.make_stored_compare_line).
+# 글자(WI 틀 A · A-1) · 줄 앞 번호 · 번호 없는 문단의 대표 줄은 내용 줄이다
+HEAD_TITLE_KINDS = (KIND_CLAUSE, KIND_CHAPTER, KIND_STEP, KIND_APPENDIX, KIND_TITLE)
+
+
+def find_title_start(line: HeadLine, label: str) -> int:
+    """대표 줄 글에서 제목이 시작하는 자리 — 번호 칸이 차지한 글자 뒤, 그래도 label로 시작하면(마침표 없는 "6 절차" · "Appendix 1. 제목" ·
+    "Chapter 2. 목적") label과 뒤따르는 점 · 쌍점 뒤. 제목(build_paragraph_title)과 견줄 글이 이 한 자리를 쓴다 — 원문 글의 자리라
+    아이콘 토큰 자리(at)가 그대로 맞는다."""
+    text, start = line.text, line.number_hidden_len
+    parts = _flatten(label).split(" ") if _flatten(label) else []
+    if not parts:
+        return start
+    # label 안의 빈 글자는 원문에서 빈 글자 여럿일 수 있다(_flatten과 같은 뜻)
+    found = re.compile(r"\s*" + r"\s+".join(re.escape(part) for part in parts), re.IGNORECASE).match(text, start)
+    if found is None:
+        return start
+    end = found.end()
+    if end < len(text) and text[end].isalnum():  # "6"이 "60일"을 떼지 않게 — 번호 뒤는 글자 · 숫자가 아니어야 한다
+        return start
+    while end < len(text) and text[end] in ".:":
+        end += 1
+    return end  # 뒤따르는 빈 글자는 읽는 쪽이 뗀다(_flatten · numbering.get_content_start)
+
+
 def build_paragraph_title(line: HeadLine, label: str) -> str:
-    """문단 제목 — 대표 줄 글에서 번호를 뺀 것(원칙 1 "제목은 한 번만"). 번호 칸이 차지한 글자를 떼고, 그래도 label로 시작하면
-    (마침표 없는 "6 절차" · "Appendix 1. 제목" · "Chapter 2. 목적") label과 뒤따르는 점 · 쌍점 · 빈 글자를 뗀다."""
-    rest = _flatten(line.text[line.number_hidden_len:])
-    flat_label = _flatten(label)
-    if flat_label and rest.casefold().startswith(flat_label.casefold()):
-        after = rest[len(flat_label):]
-        if not after or not after[0].isalnum():  # "6"이 "60일"을 떼지 않게 — 번호 뒤는 글자 · 숫자가 아니어야 한다
-            rest = after.lstrip(".:").strip()
-    return rest
+    """문단 제목 — 대표 줄 글에서 번호를 뺀 것(원칙 1 "제목은 한 번만", 자리는 find_title_start)."""
+    return _flatten(line.text[find_title_start(line, label):])
 
 
 CONTENT_KINDS = ("heading", "sentence", "cell")  # 배정 · 진행 수 · Excel이 세는 줄 종류 — 그림 · 캡션 · 표 자리 줄은 세지 않는다

@@ -149,8 +149,7 @@ def test_seed_maps_a_few_paragraphs_of_the_english_bundle_once(client: TestClien
     }
     assert mapped["progress"]["split"] == 1 and mapped["progress"]["assigned"] == 4
     unchanged = [row["unchanged"]["state"] for row in mapped["rows"] if row["unchanged"] is not None]
-    # 한 문단 모델은 대상 문단의 보이는 줄 전부를 견준다 — WI Chapter 1에는 제목 말고 Key Point 줄도 있어 7.1 ↔ Chapter 1은 더는 같은 글이 아니다
-    assert unchanged.count("changed") == 5
+    assert unchanged.count("same") == 1 and unchanged.count("changed") == 4
     assert [phrase["text"] for phrase in client.get("/api/justification-phrases", headers=OWNER).json()["phrases"]] == [
         "Synthetic: the retention rule moved to the SOP.",
     ]

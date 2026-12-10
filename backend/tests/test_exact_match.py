@@ -32,8 +32,11 @@ FIRST, SECOND, THIRD = "합성 노즐을 점검한다.", "점검 결과를 기�
 
 
 class _L:
+    _next = 0
+
     def __init__(self, kind: str, text: str = "x") -> None:
-        self.kind, self.text, self.hidden, self.lang = kind, text, False, "ko"
+        _L._next += 1
+        self.id, self.kind, self.text, self.hidden, self.lang = _L._next, kind, text, False, "ko"
 
 
 def _text(*lines: str) -> str:
@@ -90,20 +93,29 @@ def test_a_weak_text_is_neither_a_candidate_nor_ambiguous() -> None:
     assert (found.matches, found.ambiguous) == ({}, frozenset())
 
 
-def test_a_paragraph_of_heading_lines_only_compares_by_them_and_a_paragraph_with_body_does_not() -> None:
-    heading_only = [_L("heading", "합성 세척 준비")]
-    with_body = [_L("heading", "합성 세척 준비"), _L("sentence", "본문")]
+def test_a_title_paragraph_drops_only_its_head_line() -> None:
+    # 대표 줄 하나만 뺀다 — 줄 종류(heading)로 가르지 않아 두 쪽이 같다(To-be 조항 제목 칸 · As-is 제목 줄)
+    head, second, body = _L("heading", "7.4 합성 세척"), _L("heading", "합성 세척 준비"), _L("sentence", "본문")
 
-    assert [line.text for line in list_body_lines(heading_only)] == ["합성 세척 준비"]
-    assert [line.text for line in list_body_lines(with_body)] == ["본문"]
+    assert list_body_lines([head, second, body], head, "clause") == [second, body]
+    assert list_body_lines([head], head, "clause") == [head]  # 제목뿐이면 제목이 견줄 글
 
 
 def test_the_title_cell_of_a_wi_chapter_or_step_is_the_head() -> None:
     cells = [_L("cell", "1.1. 합성 세척 준비"), _L("cell", "본문")]
 
-    assert [line.text for line in list_body_lines(cells, "step")] == ["본문"]
-    assert [line.text for line in list_body_lines(cells[:1], "step")] == ["1.1. 합성 세척 준비"]  # 제목뿐이면 제목이 견줄 글
-    assert [line.text for line in list_body_lines(cells, "letter")] == ["1.1. 합성 세척 준비", "본문"]
+    assert list_body_lines(cells, cells[0], "step") == [cells[1]]
+    assert list_body_lines(cells[:1], cells[0], "chapter") == [cells[0]]
+
+
+def test_a_content_paragraph_keeps_its_head_line() -> None:
+    # 글자 · 줄 앞 번호 · 번호 없는 문단의 대표 줄은 내용이다
+    lines = [_L("cell", "A"), _L("sentence", "본문")]
+
+    for kind in ("letter", "front_number", "none"):
+        assert list_body_lines(lines, lines[0], kind) == lines
+    picture = _L("figure", "")
+    assert list_body_lines(lines, picture, "clause") == lines  # 대표 줄이 내용 줄이 아니면 뺄 것이 없다
 
 
 def test_title_only_paragraphs_follow_the_same_unique_and_ambiguous_rules() -> None:
@@ -146,8 +158,10 @@ def _build_wi(doc_no: str, lines: tuple[str, str, str]) -> bytes:
     return build_wi(replace(TOBE_WI_SPEC, doc_no=doc_no, chapters=(chapter, other), has_icons=False))
 
 
-SAME = (FIRST, SECOND, f"9.9 {THIRD}")  # 번호만 다른 줄은 같은 글이다
-ONE_LETTER = (FIRST, SECOND, "합성 노즐 마개를 열었다.")
+# A 줄은 As-is 7.4.1의 둘째 줄(SECOND)과 다른 글이다 — 7.4.1은 조항이라 대표 줄(FIRST)을 빼고 SECOND만 견주므로, 같으면 7.4.1도 후보다
+OTHER = "합성 점검표에 서명한다."
+SAME = (FIRST, OTHER, f"9.9 {THIRD}")  # 번호만 다른 줄은 같은 글이다
+ONE_LETTER = (FIRST, OTHER, "합성 노즐 마개를 열었다.")
 
 
 def _list_paths(document: dict) -> dict[str, int]:
@@ -236,6 +250,19 @@ def test_exact_match_paragraph_to_paragraph(client: TestClient) -> None:
     }]
     assert out["counts"] == {"candidates": 1, "ambiguous": 0}
     assert out["revision"] == desk.revision()
+
+
+def test_a_clause_paragraph_is_compared_without_its_head_line(client: TestClient) -> None:
+    # 조항 문단은 대표 줄(번호 문장이어도)을 빼고 견준다 — To-be 제목 칸 · As-is 제목 줄을 두 쪽 같게 빼는 규칙(줄 종류로 가르지 않는다)
+    desk = Desk(client)
+    wi = desk.add_wi("WI-QA-0301", (FIRST, SECOND, "합성 다른 줄이다."))
+
+    out = desk.matches().json()
+
+    paragraph = desk.paragraphs["7.4.1"]
+    assert [(item["paragraph_id"], item["target_paragraph_id"], item["n_lines"]) for item in out["items"]] == [
+        (paragraph["id"], wi["Chapter 1/1.1/A"], 1),
+    ]
 
 
 def test_one_letter_off_is_not_listed(client: TestClient) -> None:

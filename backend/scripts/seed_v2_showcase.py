@@ -62,10 +62,11 @@ class _MapOp:
 
 
 SHOWCASE_MAPPINGS: tuple[_MapOp, ...] = (
-    _MapOp(ASIS_BALANCE_FILE, "7.6", (("WI-QA-2101", "3.1"),)),  # 줄 하나가 다른 문단에 있어 문단 전체로는 바뀜(옛 모델에서는 같은 글이었다)
+    # 같은 글(바뀌지 않음) — To-be 문단에 줄이 더 있어 Batch 후보(글자까지 같음)는 아니다. 대표 줄은 두 쪽 모두 번호를 뗀 제목으로 견준다
+    _MapOp(ASIS_EQUIPMENT_FILE, "6.1.2", ((FIX_DOC_NO, "6.1.2"),)),
+    _MapOp(ASIS_EQUIPMENT_FILE, "6.3.2", ((FIX_DOC_NO, "6.3.2"),)),
     _MapOp(ASIS_BALANCE_FILE, "7.7", (("WI-QA-2101", "3.3"),)),  # 바뀐 글
     _MapOp(ASIS_PH_FILE, "7.5", (("WI-QA-2102", "2.3"),)),  # 바뀐 글
-    _MapOp(ASIS_PH_FILE, "7.6", (("WI-QA-2102", "Chapter 3"),)),  # 단계 없는 Chapter — 제목 줄까지 견주어 바뀜
     _MapOp(ASIS_EQUIPMENT_FILE, "6.2", ((FIX_DOC_NO, "6.2"),)),  # 바뀐 글(열 줄 가운데 한 줄)
     _MapOp(ASIS_CALIBRATION_FILE, "7.2", ((FIX_DOC_NO, "5"), ("WI-QA-2102", "2.3"))),  # 두 곳으로
     _MapOp(ASIS_CALIBRATION_FILE, "7.4", ()),  # Deleted

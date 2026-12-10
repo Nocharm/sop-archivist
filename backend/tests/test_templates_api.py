@@ -225,7 +225,11 @@ def test_move_to_asis_keeps_the_lines_and_drops_the_mappings(client: TestClient)
     assert _count_rows(Mapping, Mapping.bundle_id == bundle["id"]) == 0  # 그 문서의 문단으로 간 매핑은 함께 지운다
     assert old["id"] in {item["id"] for item in _read_side(client, bundle["id"], "asis")}
     events = run_in_session(lambda session: _last_event(session, bundle["id"]))
-    assert events == ("document.side_answer", {"document_id": old["id"], "answer": "move", "mappings": 1})
+    # 보낸 곳이 사라진 As-is 대상은 문서 지우기와 같은 꼴로 싣는다(Target removed, D25)
+    assert events == ("document.side_answer", {
+        "document_id": old["id"], "answer": "move", "mappings": 1, "schema": 3, "removed_sources": [["document", source["id"]]],
+        "document_name": old["doc_no"] or old["title"] or OLD_NAME,
+    })
 
     # 업로드 때 As-is로 올린 같은 파일과 같은 줄 · 문단이다(같은 함수)
     other = create_bundle(client, "SYNTHETIC other")

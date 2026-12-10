@@ -19,6 +19,7 @@ from app.sop.unchanged_rules import (
     align_with_judgement,
     judge_unchanged,
     make_compare_line,
+    make_stored_compare_line,
     is_changed_without_justification,
     read_effective_state,
 )
@@ -255,3 +256,36 @@ def test_an_icon_before_the_number_stays_after_the_number_range() -> None:
 
     assert asis.key == f"[Caution] {GLOVES[:-1]}"
     assert asis.text == "7.4.1 " + GLOVES  # 비교 보기는 줄 글 그대로
+
+
+@dataclass(frozen=True)
+class _Stored:
+    id: int
+    lang: str
+    text: str
+    number_hidden_len: int = 0
+    icon_tokens: tuple = ()
+
+
+def test_a_head_line_compares_by_its_title_on_both_sides() -> None:
+    # 대표 줄의 번호(조항 · Chapter · 단계)는 재구성으로 바뀐다 — 두 쪽이 같은 함수로 번호를 뗀 제목(build_paragraph_title)만 견준다
+    clause = make_stored_compare_line(_Stored(1, "ko", "7.6 시약 준비"), title_of=("7.6", "clause"))
+    chapter = make_stored_compare_line(_Stored(2, "ko", "Chapter 3. 시약 준비"), title_of=("Chapter 3", "chapter"))
+    auto = make_stored_compare_line(_Stored(3, "ko", "4.1시약 준비", number_hidden_len=3), title_of=("4.1", "clause"))
+    not_head = make_stored_compare_line(_Stored(4, "ko", "Chapter 3. 시약 준비"))
+    content_head = make_stored_compare_line(_Stored(5, "ko", "1) 시약 준비"), title_of=("1", "front_number"))
+
+    assert clause.key == chapter.key == auto.key == "시약 준비"
+    assert not_head.key != chapter.key  # 대표 줄이 아니면 번호째 견준다
+    assert content_head.key == "시약 준비"  # 내용 문단(글자 · 줄 앞 번호 · 번호 없음)의 대표 줄은 보통 줄처럼
+    assert chapter.text == "Chapter 3. 시약 준비"  # 비교 보기 · Change summary는 원문 줄을 그대로 받는다
+
+
+def test_a_head_line_icon_before_the_title_stays_with_the_title() -> None:
+    icon = ({"at": 0, "md5": "a" * 32},)
+    names = {"a" * 32: "Safety"}
+
+    head = make_stored_compare_line(_Stored(1, "ko", "Chapter 3. 시약 준비", icon_tokens=icon), title_of=("Chapter 3", "chapter"), names=names)
+    plain = make_stored_compare_line(_Stored(2, "ko", "시약 준비", icon_tokens=icon), names=names)
+
+    assert head.key == plain.key

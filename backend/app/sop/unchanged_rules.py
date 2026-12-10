@@ -19,6 +19,7 @@ from typing import Protocol
 from app.sop.icon_rules import build_compare_text, name_tokens
 from app.sop.identity_text import fold_blanks, is_identity_too_weak, normalize_identity, normalize_stop_phrase
 from app.sop.numbering import get_content_start
+from app.sop.paragraphs import HEAD_TITLE_KINDS, find_title_start
 from app.sop.segment import NEUTRAL
 
 STATE_SAME, STATE_CHANGED, STATE_EMPTY = "same", "changed", "empty"
@@ -109,6 +110,33 @@ def make_compare_line(
     return CompareLine(
         id=line_id, lang=lang, text=text, number_len=number_len, paragraph_id=paragraph_id, compare=compare,
         icon_tokens=tuple(name_tokens(icon_tokens, names or {})),
+    )
+
+
+
+class StoredLine(Protocol):
+    """저장된 줄(models.DocLine 행 · export_rows.SnapLine)의 견줄 칸."""
+
+    id: int
+    lang: str
+    text: str
+    number_hidden_len: int
+    icon_tokens: Sequence[Mapping[str, object]] | None
+
+
+def make_stored_compare_line(
+    line: StoredLine, *, title_of: tuple[str, str] | None = None, paragraph_id: int | None = None,
+    names: Mapping[str, str] | None = None,
+) -> CompareLine:
+    """저장된 줄 하나의 견줄 꼴 — 바뀌지 않음 · Change summary · Batch가 두 쪽 모두 이 함수 하나로 짓는다(G15). 그 줄이 문단의 대표 줄이면
+    title_of=(문단 label, label_kind)를 넘긴다: 제목 문단(paragraphs.HEAD_TITLE_KINDS)의 대표 줄은 번호를 뗀 제목(build_paragraph_title과 같은
+    자리, paragraphs.find_title_start)부터 견준다 — "7.6 시약 준비"와 "Chapter 3. 시약 준비"는 재구성으로 번호만 바뀐 같은 제목이다. 번호뿐인
+    줄은 남는 글이 없어 글 전체를 견준다(get_content_start). 원문 글은 그대로 두어 비교 보기 · Change summary가 줄을 그대로 보인다."""
+    number_len = line.number_hidden_len
+    if title_of is not None and title_of[1] in HEAD_TITLE_KINDS:
+        number_len = find_title_start(line, title_of[0])
+    return make_compare_line(
+        line.id, line.lang, line.text, number_len, paragraph_id=paragraph_id, icon_tokens=line.icon_tokens or (), names=names,
     )
 
 

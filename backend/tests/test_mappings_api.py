@@ -718,6 +718,25 @@ def test_deleting_a_tobe_document_marks_the_paragraphs_that_lost_their_target(cl
     assert sop["side"] == "tobe"
 
 
+def test_moving_a_tobe_document_to_asis_marks_the_paragraphs_that_lost_their_target(client: TestClient, desk: Desk) -> None:
+    desk.save(_set([desk.source("7.4")], [desk.target("Chapter 3")]))
+    name = _tobe_name(client, desk, desk.tobe_doc)
+
+    moved = client.post(
+        f"/api/documents/{desk.tobe_doc}/side-answer", json={"revision": desk.revision, "answer": "move"}, headers=OWNER,
+    )
+
+    assert moved.status_code == 200, moved.text
+    marks = _removed(desk)
+    # 쪽 바꾸기도 문서 지우기와 같은 꼴로 남긴다 — 보낸 곳이 사라진 묶음에 까닭이 보인다
+    assert marks["7.4"] is not None and (marks["7.4"]["document_name"], marks["7.4"]["actor"]) == (name, "qa.member")
+    assert marks["7.5"] is None
+    event = run_in_session(lambda session: session.scalar(
+        select(BundleEvent).where(BundleEvent.bundle_id == desk.bundle_id, BundleEvent.kind == "document.side_answer")
+    ))
+    assert event.payload["schema"] == 3 and event.payload["removed_sources"] == [["paragraph", desk.paragraphs["7.4"]]]
+
+
 def test_sending_the_paragraph_again_clears_the_mark(client: TestClient, desk: Desk) -> None:
     sop = _upload(client, desk.bundle_id, build_tobe_sop(), TOBE_SOP_FILE_NAME, "tobe")
     desk.save(_set([desk.source("7.4")], [desk.target("Chapter 3")]))

@@ -1,6 +1,5 @@
-"""scripts.seed_v2_showcase — 시연 묶음 하나에 한 글자 다름 문단, 찾기 낱말, 깊은 문단 수준, 미리 저장한 매핑이 든다(숫자는 시드가 찍는
-그대로), 다시 돌려도 그대로(멱등). Batch 후보 수는 단정하지 않는다 — 시연 To-be의 조항 제목 줄이 heading 종류가 아니라 견줄 글에 들어
-As-is 문단과 글이 갈린다(Batch 규칙 점검 · 문단 조작 장면은 스텝 4 · 6)."""
+"""scripts.seed_v2_showcase — 시연 묶음 하나에 Batch 후보, 한 글자 다름 문단, 찾기 낱말, 깊은 문단 수준, 미리 저장한 매핑이 든다(숫자는
+시드가 찍는 그대로), 다시 돌려도 그대로(멱등)."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -30,6 +29,9 @@ def test_showcase_seed_builds_every_scene_once(client: TestClient) -> None:
     assert detail["output_lang"] == "ko" and detail["title"].startswith("SYNTHETIC")
     assert [(member["login_id"], member["role"]) for member in detail["members"]] == [(SEED_OWNER, "owner"), (SEED_EDITOR, "editor")]
     assert (report.n_asis, report.n_tobe) == (5, 4)
+    # Batch — 대표 줄을 두 쪽 같게 빼고 견준다: 공통 SOP로 옮겨 간 1003의 조항 다섯이 후보, 애매는 없다
+    assert len(report.candidates) == 5 and {doc_no for doc_no, _ in report.candidates} == {"SOP-QA-1003"}
+    assert report.ambiguous == []
     # 한 글자만 달라 후보가 아닌 문단 3
     assert report.near_miss == [("SOP-QA-1001", "7.5"), ("SOP-QA-1002", "7.4"), ("SOP-QA-1004", "3.3")]
     # 찾기 낱말은 As-is 여러 문단 · To-be 여러 문단의 줄에만 있다(문단 제목에는 없다)
@@ -40,5 +42,5 @@ def test_showcase_seed_builds_every_scene_once(client: TestClient) -> None:
     assert report.asis_depth[0] == 5
     assert 8 <= report.longest_paragraph[0] <= 15 and 8 <= report.longest_asis[0] <= 15
     # 사람이 저장한 매핑 — 바뀐 글 · Deleted, 나머지는 미배정
-    assert sum(report.unchanged.values()) == 7 and report.deleted_rows == 1
+    assert report.unchanged == {"same": 2, "changed": 5} and report.deleted_rows == 1
     assert report.progress["assigned"] == 7 and report.progress["unassigned"] > 20

@@ -4,10 +4,12 @@
 같다는 것: As-is 문단의 견줄 글 == To-be 문단의 견줄 글, 같은 언어끼리. 견줄 글(`build_match_text`)은 줄마다 "바뀌지 않음"(N10)이 쓰는
 정규화 글(`CompareLine.key` — `normalize_identity`, 아이콘은 이름째)을 문서 차례로 빈칸 하나로 이은 것이다. 앞 번호 · 글머리 · 공백 · 따옴표 모양 ·
 줄 끝 마침표만 다른 글은 정규화가 같게 만든다(재구성으로 번호가 바뀐다) — 그 밖에는 한 글자라도, 줄 차례가 달라도 다르다.
-- 두 쪽 같은 읽기: 문단의 보이는 내용 줄(`paragraphs.is_content_line` — 숨은 줄 · 그림 · 캡션 · 표 자리 줄 제외) 가운데 머리 줄을 뺀 것.
-  머리 줄 = 보이는 내용 줄의 맨 앞에 이어진 제목(heading) 줄이고, WI 틀의 Chapter · 단계 문단이면 그 제목 칸(첫 내용 줄 — 칸 줄이라 heading이
-  아니다)이다(번호 · 제목). 번호가 붙은 문장 줄은 머리가 아니다(번호만 정규화가 뗀다).
-  머리 줄을 빼면 줄이 남지 않는 문단(제목 줄뿐인 문단)은 머리 줄들이 견줄 글이다(1차 I, Q08-4 (c)) — 그래서 제목만 있는 To-be 문단과 맞을 수 있다.
+- 두 쪽 같은 읽기: 문단의 보이는 내용 줄(`paragraphs.is_content_line` — 숨은 줄 · 그림 · 캡션 · 표 자리 줄 제외) 가운데, 제목 문단
+  (`paragraphs.HEAD_TITLE_KINDS` — 조항 · Chapter · 단계 · 부록 · 앞쪽 부분)이면 대표 줄(`paragraphs.pick_head_line`) 하나를 뺀 것. 줄 종류
+  (heading · cell)로 가르지 않는다 — 같은 제목이 한쪽은 제목 줄, 다른 쪽은 칸 줄이어도 두 쪽이 같게 뺀다. 글자 · 줄 앞 번호 · 번호 없는 문단의
+  대표 줄은 내용이라 그대로 둔다. 대표 줄을 빼면 줄이 남지 않는 문단(제목뿐인 문단)은 제목(번호를 뗀 대표 줄 글, `build_paragraph_title`)이
+  견줄 글이다(1차 I, Q08-4 (c)) — 그래서 제목만 있는 To-be 문단과 맞을 수 있다. 줄의 견줄 꼴은 바뀌지 않음과 같은 함수
+  (`unchanged_rules.make_stored_compare_line`)다.
   언어는 `paragraphs.read_shown_lang`(출력 언어, 출력 언어 줄이 없으면 보이는 다른 언어).
 - 후보: 자기 행도 물려받은 행도 없는 As-is 문단(`mapping_rules.resolve_targets` — 문단 머리 · 문서가 비고 그 안 줄 자신의 행도 없다), 내용 줄이
   있고, 견줄 글이 약하지 않다(`identity_text.is_identity_too_weak` — "N/A" 하나뿐인 문단이 어디에나 맞지 않게). 같은 글의 To-be 문단이 묶음 전체에서
@@ -25,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.sop.constants import ASIS_SIDE, SOURCE_LINE, SOURCE_PARAGRAPH, TOBE_SIDE
 from app.sop.errors import check_revision
-from app.sop.export_rows import KIND_CHAPTER, KIND_STEP, StepParagraph, format_step_no
+from app.sop.export_rows import StepParagraph, format_step_no
 from app.sop.icon_dictionary import load_icon_names
 from app.sop.identity_text import is_identity_too_weak
 from app.sop.mapping_rules import SourceRef, index_rows, resolve_targets
@@ -41,12 +43,10 @@ from app.sop.mappings import (
 )
 from app.sop.membership import lock_bundle
 from app.sop.models import Bundle, DocLine, DocParagraph, Document, Mapping
-from app.sop.paragraphs import build_paragraph_title, is_content_line, pick_head_line, read_shown_lang
-from app.sop.unchanged_rules import WEAK_PHRASES, CompareLine, make_compare_line
+from app.sop.paragraphs import HEAD_TITLE_KINDS, build_paragraph_title, is_content_line, pick_head_line, read_shown_lang
+from app.sop.unchanged_rules import WEAK_PHRASES, CompareLine, make_stored_compare_line
 
 READY_STATUS = "ready"
-HEADING_KIND = "heading"  # 머리 줄 — 문단 맨 앞에 이어진 제목 줄(번호 · 제목)
-TITLE_ROW_KINDS = (KIND_CHAPTER, KIND_STEP)  # WI 틀 문단 — 첫 칸이 "Chapter 1. 제목" · "1.1. 제목"이라 heading이 아니어도 머리다
 
 
 # --- 판정 (순수) ---
@@ -97,15 +97,13 @@ def match_exact_paragraphs(asis: Sequence[ParagraphText], tobe: Iterable[Paragra
     return ExactMatches(matches=matches, ambiguous=frozenset(ambiguous))
 
 
-def list_body_lines(content: Sequence[Any], label_kind: str = "") -> list[Any]:
-    """문단의 견줄 줄 — 보이는 내용 줄에서 머리(맨 앞에 이어진 제목 줄, WI 틀 Chapter · 단계 문단은 첫 칸)를 뺀 것. 머리를 빼면 비는 문단(제목뿐인
-    문단)은 머리 줄들이 견줄 줄이다(1차 I)."""
-    start = 0
-    while start < len(content) and content[start].kind == HEADING_KIND:
-        start += 1
-    if start == 0 and label_kind in TITLE_ROW_KINDS and content:
-        start = 1
-    return list(content[start:]) or list(content[:start])
+def list_body_lines(content: Sequence[Any], head: Any, label_kind: str) -> list[Any]:
+    """문단의 견줄 줄 — 제목 문단(HEAD_TITLE_KINDS)이면 보이는 내용 줄에서 대표 줄(head) 하나를 뺀 것, 아니면 내용 줄 전부. 빼면 비는 문단(제목뿐인
+    문단)은 대표 줄이 견줄 줄이다(1차 I — 견줄 글은 번호를 뗀 제목)."""
+    if head is None or label_kind not in HEAD_TITLE_KINDS:
+        return list(content)
+    body = [line for line in content if line.id != head.id]
+    return body or [line for line in content if line.id == head.id]
 
 
 # --- 응답 · 요청 ---
@@ -210,14 +208,15 @@ async def _read_side(
         lines = lines_of.get(paragraph.id, [])
         if not lines or (is_open is not None and not is_open(paragraph.id, paragraph.document_id, lines)):
             continue
-        body = list_body_lines([line for line in lines if is_content_line(line)], paragraph.label_kind)
+        head = pick_head_line(lines)  # 숨은 줄을 거른 줄이라 보이는 첫 줄 — 바뀌지 않음과 같은 대표 줄
+        body = list_body_lines([line for line in lines if is_content_line(line)], head, paragraph.label_kind)
         if not body:
             continue
+        title_of = (paragraph.label, paragraph.label_kind)
         compare = [
-            make_compare_line(line.id, line.lang, line.text, line.number_hidden_len, icon_tokens=line.icon_tokens or (), names=names)
+            make_stored_compare_line(line, title_of=title_of if head is not None and line.id == head.id else None, names=names)
             for line in body
         ]
-        head = pick_head_line(lines)
         result.texts.append(ParagraphText(
             paragraph_id=paragraph.id, lang=read_shown_lang(body, bundle.output_lang), text=build_match_text(compare),
         ))

@@ -277,7 +277,11 @@ class DocParagraph(Base):
     짓고, 그 뒤로는 문단 조작(스텝 4)만 고친다. 대표 줄 · 제목 · 숨김은 저장하지 않고 읽을 때 셈한다(paragraph_store)."""
 
     __tablename__ = "doc_paragraphs"
-    __table_args__ = (CheckConstraint(_build_in_check("label_kind", PARAGRAPH_LABEL_KINDS), name="label_kind"),)
+    # sqlite가 지운 id를 다시 쓰지 않게(postgres처럼) — 되돌리기 기록 · Target removed의 옛 문단 id가 다시 읽기 뒤 새 문단을 가리키지 않는다
+    __table_args__ = (
+        CheckConstraint(_build_in_check("label_kind", PARAGRAPH_LABEL_KINDS), name="label_kind"),
+        {"sqlite_autoincrement": True},
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
@@ -300,6 +304,7 @@ class DocLine(Base):
         CheckConstraint(_build_in_check("noise_kind", NOISE_KINDS), name="noise_kind"),
         CheckConstraint(_build_in_check("part", BLOCK_PARTS), name="part"),
         Index("ix_doc_lines_document_id_order_index", "document_id", "order_index"),
+        {"sqlite_autoincrement": True},  # 지운 줄 id를 다시 쓰지 않게(doc_paragraphs와 같은 까닭)
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

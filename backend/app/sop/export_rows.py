@@ -34,7 +34,7 @@ from app.sop.mapping_rules import (
     resolve_targets,
 )
 from app.sop.numbering import get_content_start
-from app.sop.paragraphs import is_content_line
+from app.sop.paragraphs import is_content_line, pick_head_line
 from app.sop.segment import trim_blank_range
 from app.sop.template_rules import is_old_format
 from app.sop.sheet_model import (
@@ -59,7 +59,7 @@ from app.sop.unchanged_rules import (
     CompareLine,
     TobeIndex,
     is_changed_without_justification,
-    make_compare_line,
+    make_stored_compare_line,
 )
 
 DELETED_TEXT, NA_TEXT = "Deleted", "N/A"  # 시스템 값 — 출력 언어와 상관없이 영어(D3)
@@ -411,18 +411,21 @@ def count_changed_rows(sources: Iterable[RowSource]) -> tuple[int, int]:
 
 
 class _ChangeContext:
-    """Change summary 재료를 행마다 다시 짜지 않게 — As-is 줄은 줄마다, To-be는 대상 문단마다 한 번(TobeIndex)."""
+    """Change summary 재료를 행마다 다시 짜지 않게 — As-is 줄은 줄마다, To-be는 대상 문단마다 한 번(TobeIndex). As-is 대표 줄은 판정
+    (unchanged._load_asis)과 같은 함수(make_stored_compare_line)로 번호를 뗀 제목을 견준다 — 판정과 조각이 갈리지 않게."""
 
     def __init__(self, snapshot: BundleSnapshot) -> None:
         self._snapshot = snapshot
         self._asis: dict[int, CompareLine] = {}
         self._tobe: dict[int, TobeIndex] = {}
 
-    def _get_asis(self, line: SnapLine) -> CompareLine:
+    def _get_asis(self, line: SnapLine, paragraph: SnapParagraph) -> CompareLine:
         found = self._asis.get(line.id)
         if found is None:
-            found = self._asis[line.id] = make_compare_line(
-                line.id, line.lang, line.text, line.number_hidden_len, icon_tokens=line.icon_tokens, names=self._snapshot.icon_names,
+            head = pick_head_line(paragraph.lines)
+            found = self._asis[line.id] = make_stored_compare_line(
+                line, title_of=(paragraph.label, paragraph.label_kind) if head is not None and head.id == line.id else None,
+                names=self._snapshot.icon_names,
             )
         return found
 
@@ -439,7 +442,8 @@ class _ChangeContext:
         if target is None or target.kind != TARGET_PARAGRAPH or target.paragraph_id is None or source.state != STATE_CHANGED:
             return []
         return build_change_segments(
-            [self._get_asis(line) for line in source.run.lines], self._get_tobe(target.paragraph_id), output_lang=self._snapshot.output_lang,
+            [self._get_asis(line, source.resolved.paragraph) for line in source.run.lines], self._get_tobe(target.paragraph_id),
+            output_lang=self._snapshot.output_lang,
         )
 
 

@@ -27,7 +27,7 @@ from app.sop.unchanged_rules import (
     align_with_judgement,
     is_changed_without_justification,
     judge_unchanged,
-    make_compare_line,
+    make_stored_compare_line,
     read_effective_state,
 )
 
@@ -101,6 +101,7 @@ class CompareOut(BaseModel):
 class _Place:
     document_id: int
     label: str
+    label_kind: str
 
 
 @dataclass(frozen=True)
@@ -201,27 +202,30 @@ async def _find_source_documents(session: AsyncSession, keys: Collection[SourceK
 async def _load_asis(
     session: AsyncSession, bundle_id: int, document_ids: Collection[int] | None, names: MappingOf[str, str]
 ) -> dict[int, list[_AsisRef]]:
-    """문서마다 보이는 내용 줄(문서 차례) — 숨은 줄은 이미 hidden이라 내용 줄 판정(is_content_line)만 건다."""
+    """문서마다 보이는 내용 줄(문서 차례) — 숨은 줄은 이미 hidden이라 내용 줄 판정(is_content_line)만 건다. 문단의 보이는 첫 줄(대표 줄,
+    paragraphs.pick_head_line)은 To-be와 같은 함수(make_stored_compare_line)로 번호를 뗀 제목을 견준다."""
     if document_ids is not None and not document_ids:
         return {}
     query = (
         select(
             DocLine.id, DocLine.document_id, DocLine.paragraph_id, DocLine.kind, DocLine.lang, DocLine.text, DocLine.hidden,
-            DocLine.number_hidden_len, DocLine.icon_tokens,
+            DocLine.number_hidden_len, DocLine.icon_tokens, DocParagraph.label, DocParagraph.label_kind,
         )
         .join(Document, Document.id == DocLine.document_id)
+        .join(DocParagraph, DocParagraph.id == DocLine.paragraph_id)
         .where(Document.bundle_id == bundle_id, Document.side == ASIS_SIDE, Document.status == READY_STATUS, DocLine.hidden.is_(False))
         .order_by(DocLine.document_id, DocLine.order_index, DocLine.id)
     )
     if document_ids is not None:
         query = query.where(DocLine.document_id.in_(list(document_ids)))
     by_doc: dict[int, list[_AsisRef]] = {}
+    seen: set[int] = set()
     for row in await session.execute(query):
+        is_head = row.paragraph_id not in seen  # 숨은 줄을 거른 문서 차례라 문단의 첫 행이 대표 줄이다
+        seen.add(row.paragraph_id)
         if is_content_line(row):
             by_doc.setdefault(row.document_id, []).append(_AsisRef(
-                line=make_compare_line(
-                    row.id, row.lang, row.text, row.number_hidden_len, icon_tokens=row.icon_tokens or (), names=names,
-                ),
+                line=make_stored_compare_line(row, title_of=(row.label, row.label_kind) if is_head else None, names=names),
                 paragraph_id=row.paragraph_id, document_id=row.document_id,
             ))
     return by_doc
@@ -230,16 +234,17 @@ async def _load_asis(
 async def _load_tobe(
     session: AsyncSession, paragraph_ids: Collection[int], names: MappingOf[str, str]
 ) -> tuple[dict[int, _Place], dict[int, list[CompareLine]]]:
-    """대상 To-be 문단의 자리와 견줄 줄(문서 차례) — 그 문단의 보이는 내용 줄만 읽는다."""
+    """대상 To-be 문단의 자리와 견줄 줄(문서 차례) — 그 문단의 보이는 내용 줄만 읽는다. 대표 줄은 As-is와 같은 함수로 번호를 뗀 제목을 견준다."""
     places: dict[int, _Place] = {}
     lines: dict[int, list[CompareLine]] = {}
+    seen: set[int] = set()
     wanted = sorted(paragraph_ids)
     for start in range(0, len(wanted), LOAD_CHUNK):
         chunk = wanted[start:start + LOAD_CHUNK]
         for row in await session.execute(
-            select(DocParagraph.id, DocParagraph.document_id, DocParagraph.label).where(DocParagraph.id.in_(chunk))
+            select(DocParagraph.id, DocParagraph.document_id, DocParagraph.label, DocParagraph.label_kind).where(DocParagraph.id.in_(chunk))
         ):
-            places[row.id] = _Place(document_id=row.document_id, label=row.label)
+            places[row.id] = _Place(document_id=row.document_id, label=row.label, label_kind=row.label_kind)
         for row in await session.execute(
             select(
                 DocLine.id, DocLine.paragraph_id, DocLine.kind, DocLine.lang, DocLine.text, DocLine.hidden, DocLine.number_hidden_len,
@@ -248,13 +253,13 @@ async def _load_tobe(
             .where(DocLine.paragraph_id.in_(chunk), DocLine.hidden.is_(False))
             .order_by(DocLine.document_id, DocLine.order_index, DocLine.id)
         ):
+            is_head = row.paragraph_id not in seen  # 숨은 줄을 거른 문서 차례라 문단의 첫 행이 대표 줄이다
+            seen.add(row.paragraph_id)
             if is_content_line(row):
-                lines.setdefault(row.paragraph_id, []).append(
-                    make_compare_line(
-                        row.id, row.lang, row.text, row.number_hidden_len, paragraph_id=row.paragraph_id, icon_tokens=row.icon_tokens or (),
-                        names=names,
-                    )
-                )
+                place = places[row.paragraph_id]
+                lines.setdefault(row.paragraph_id, []).append(make_stored_compare_line(
+                    row, title_of=(place.label, place.label_kind) if is_head else None, paragraph_id=row.paragraph_id, names=names,
+                ))
     return places, lines
 
 

@@ -14,14 +14,15 @@ from app.sop.documents import DocumentContext
 from app.sop.errors import check_revision, raise_rule
 from app.sop.events import record_event
 from app.sop.ingest import read_kind_from_file_name
-from app.sop.mappings import count_document_mappings, delete_document_mappings
+from app.sop.mappings import EVENT_DOCUMENT_SIDE_ANSWER, MAPPING_EVENT_SCHEMA, count_document_mappings, delete_document_mappings
 from app.sop.membership import lock_bundle
 from app.sop.models import Document
 from app.sop.templates import rescore_document
 
 
-async def _move_to_asis(session: AsyncSession, ctx: DocumentContext) -> int:
-    """To-be 문서를 As-is로 — 그 문서를 가리키는 매핑을 지우고 쪽만 바꾼다. 지운 매핑 수를 돌려준다."""
+async def _move_to_asis(session: AsyncSession, ctx: DocumentContext) -> dict[str, object]:
+    """To-be 문서를 As-is로 — 그 문서를 가리키는 매핑을 지우고 쪽만 바꾼다. 기록에 더할 칸을 돌려준다: 지운 매핑 수와, 지운 매핑의 As-is
+    대상 · 문서 이름(문서 지우기와 같은 꼴 — 보낸 곳이 사라진 묶음에 Target removed가 보인다, D25)."""
     bundle, document = ctx.bundle, ctx.document
     taken = await session.scalar(
         select(Document.id).where(
@@ -30,14 +31,17 @@ async def _move_to_asis(session: AsyncSession, ctx: DocumentContext) -> int:
     )
     if taken is not None:  # 같은 파일이 이미 As-is에 있다 — 같은 쪽에 같은 파일은 한 번만
         raise_rule(409, "duplicate_document", document_id=taken)
-    mappings = await count_document_mappings(session, document)
-    await delete_document_mappings(session, document)
+    payload: dict[str, object] = {"mappings": await count_document_mappings(session, document), "schema": MAPPING_EVENT_SCHEMA}
+    removed = await delete_document_mappings(session, document)
+    if removed:
+        payload["removed_sources"] = [list(key) for key in sorted(removed)]
+        payload["document_name"] = document.doc_no or document.title or document.file_name
     document.side = ASIS_SIDE
     await apply_auto_axis(session, document)  # As-is는 제목에서 짐작한다(사람이 고른 값은 덮지 않는다)
     if document.kind_source == "guess":  # 짐작한 종류는 As-is 업로드처럼 파일 이름에서 다시 읽고, 점수도 그 종류로 매겨 둔다
         document.kind = read_kind_from_file_name(document.file_name)
         await rescore_document(session, document)
-    return mappings
+    return payload
 
 
 async def answer_side_question(
@@ -56,7 +60,7 @@ async def answer_side_question(
         return
     payload: dict[str, object] = {"document_id": document.id, "answer": answer}
     if answer == "move":
-        payload["mappings"] = await _move_to_asis(session, ctx)
+        payload.update(await _move_to_asis(session, ctx))
     document.side_asked = True
     bundle.revision += 1
-    record_event(session, bundle_id=bundle.id, actor=actor, kind="document.side_answer", payload=payload)
+    record_event(session, bundle_id=bundle.id, actor=actor, kind=EVENT_DOCUMENT_SIDE_ANSWER, payload=payload)

@@ -103,7 +103,8 @@ _STATES_TO_DO = frozenset({STATE_UNASSIGNED, STATE_PARTIAL})
 
 @dataclass(frozen=True)
 class TargetRemoval:
-    """To-be 문서를 지우거나 다시 읽을 때 함께 지운 매핑의 As-is 대상들 — `document.delete` · `document.reread` 기록 한 줄(D25). event_id는 기록 차례(뒤의 쓰기와 견준다)."""
+    """To-be 문서를 지우거나 다시 읽거나 As-is로 옮길 때 함께 지운 매핑의 As-is 대상들 — `document.delete` · `document.reread` ·
+    `document.side_answer` 기록 한 줄(D25). event_id는 기록 차례(뒤의 쓰기와 견준다)."""
 
     event_id: int
     keys: frozenset[SourceKey]

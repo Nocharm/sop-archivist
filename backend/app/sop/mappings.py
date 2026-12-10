@@ -70,6 +70,8 @@ EVENT_UNDO = "mappings.undo"
 EVENT_DOCUMENT_DELETE = "document.delete"
 # 다시 읽기 기록(documents.reread_document) — To-be 문서면 지운 매핑의 As-is 대상을 문서 지우기와 같은 꼴(removed_sources)로 싣는다
 EVENT_DOCUMENT_REREAD = "document.reread"
+# 쪽 바꾸기 기록(side_question.answer_side_question, Move) — To-be 문서를 As-is로 옮기며 지운 매핑의 As-is 대상을 같은 꼴로 싣는다
+EVENT_DOCUMENT_SIDE_ANSWER = "document.side_answer"
 # 매핑 쓰기 · 문서 지우기 · 다시 읽기 기록의 payload["schema"] — 0016 앞의 기록(묶음 · 마디 id)은 이 값이 없어 되돌리기 · Target removed가
 # 읽지 않는다. 0016이 문서 이하를 비우며 줄 · 문서 id를 처음부터 다시 쓰므로, 옛 기록의 ("line", 7)이 새 줄 7로 읽히지 않게 한다
 MAPPING_EVENT_SCHEMA = 3
@@ -418,12 +420,12 @@ def _is_current_schema(payload: dict[str, Any]) -> bool:
 
 
 async def _load_target_removals(session: AsyncSession, bundle_id: int) -> tuple[list[TargetRemoval], dict[SourceKey, int]]:
-    """그 묶음에서 To-be 문서를 지우거나 다시 읽으며 매핑을 함께 지운 기록(오래된 것부터)과, 첫 지우기 뒤 매핑 쓰기(저장 · 되돌리기)가
+    """그 묶음에서 To-be 문서를 지우거나 다시 읽거나 As-is로 옮기며 매핑을 함께 지운 기록(오래된 것부터)과, 첫 지우기 뒤 매핑 쓰기(저장 · 되돌리기)가
     대상마다 남긴 마지막 기록 id — 묶음의 기록만 읽는다(bundle_id 색인). 지우기 기록이 없으면 매핑 쓰기 기록은 읽지 않는다.
     0016 앞의 기록(schema 없음)은 옛 id라 읽지 않는다."""
     events = await session.execute(
         select(BundleEvent.id, BundleEvent.at, BundleEvent.actor, BundleEvent.payload)
-        .where(BundleEvent.bundle_id == bundle_id, BundleEvent.kind.in_((EVENT_DOCUMENT_DELETE, EVENT_DOCUMENT_REREAD)))
+        .where(BundleEvent.bundle_id == bundle_id, BundleEvent.kind.in_((EVENT_DOCUMENT_DELETE, EVENT_DOCUMENT_REREAD, EVENT_DOCUMENT_SIDE_ANSWER)))
         .order_by(BundleEvent.id)
     )
     removals = [
