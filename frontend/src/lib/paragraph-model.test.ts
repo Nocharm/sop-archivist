@@ -157,10 +157,17 @@ describe("menuItemsFor", () => {
 });
 
 describe("buildEditInput", () => {
-  it("sends the representative line for a paragraph row and every line for Hide paragraph", () => {
+  it("sends every line of the paragraph for the row's attach, send and hide, so the whole paragraph moves (§6.1)", () => {
     const info = buildParagraphIndex([doc("asis")]).get(2)!;
-    expect(buildEditInput("attach_up", { kind: "paragraph", info })).toEqual({ op: "attach_up", document_id: 1, line_ids: [20] });
+    expect(buildEditInput("attach_up", { kind: "paragraph", info })).toEqual({ op: "attach_up", document_id: 1, line_ids: [20, 21, 22] });
+    expect(buildEditInput("send_down", { kind: "paragraph", info }).line_ids).toEqual([20, 21, 22]);
     expect(buildEditInput("hide", { kind: "paragraph", info }).line_ids).toEqual([20, 21, 22]);
+    // 행의 줄 손질은 대표 줄 하나
+    expect(buildEditInput("split_line", { kind: "paragraph", info }).line_ids).toEqual([20]);
+    // 그래서 행 조작은 늘 문단을 지우고 커서는 받은 문단으로
+    const index = buildParagraphIndex([doc("asis")]);
+    expect(planCursorAfterEdit(buildEditInput("attach_up", { kind: "paragraph", info }), index)).toEqual({ removedId: 2, receiverId: 1 });
+    expect(planCursorAfterEdit(buildEditInput("send_down", { kind: "paragraph", info }), index)).toEqual({ removedId: 2, receiverId: 3 });
   });
 
   it("sends the picked lines when the menu opened on one of them", () => {

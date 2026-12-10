@@ -196,7 +196,7 @@ export interface ParagraphMenuItem {
   section: "paragraph" | "line";
 }
 
-/** 메뉴를 연 대상의 줄 - 문단 행은 대표 줄(없으면 첫 줄) 하나 */
+/** 메뉴를 연 대상의 줄 - 문단 행은 대표 줄(없으면 첫 줄) 하나(행의 줄 손질 대상 - 문단 조작은 buildEditInput이 문단 줄 전부로 보낸다) */
 function readSubjectLines(subject: MenuSubject): readonly ParagraphLine[] {
   if (subject.kind === "line") return subject.lines.length > 0 ? subject.lines : [subject.line];
   const head = subject.info.head ?? subject.info.lines[0];
@@ -204,7 +204,7 @@ function readSubjectLines(subject: MenuSubject): readonly ParagraphLine[] {
 }
 
 /**
- * 메뉴 항목(두 쪽 같다) - 켜짐은 서버 can_* 값만 읽는다. 문단 행은 L = 대표 줄이라 여기서 새 문단은 꺼진다(이미 대표).
+ * 메뉴 항목(두 쪽 같다) - 켜짐은 서버 can_* 값만 읽는다. 문단 행은 문단 통째로 옮기니(서버가 같은 범위로 셈한 행 can_*) 새 문단은 꺼진다.
  * 여러 줄: 위에 붙이기는 범위 끝 줄, 다음으로 보내기 · 여기서 새 문단은 범위 첫 줄의 값을 읽는다(서버가 같은 줄로 다시 본다).
  * 숨기기 · 보이기는 늘 켜진다(다 숨으면 문단이 숨는다 - §6.1). 나누기 · 붙이기는 줄 하나일 때, 표 읽기는 표 첫 줄에서 서버가 표 값을 보냈을 때만(틀 표 제외)
  */
@@ -249,9 +249,15 @@ export function menuItemsFor(subject: MenuSubject): ParagraphMenuItem[] {
   return items;
 }
 
-/** 조작이 닿을 줄 - 문단 행의 숨기기 · 보이기는 문단의 줄 전부, 그 밖의 문단 행 조작은 대표 줄, 줄은 메뉴를 연 줄(고른 줄 위면 고른 줄 전부) */
+/** 문단 행에서 문단의 줄 전부를 보내는 조작 - 위에 붙이기는 범위 끝(= 끝 줄)까지라 문단 통째로 위, 다음으로 보내기는 범위 첫 줄(= 첫 줄)부터라 통째로 아래(§6.1) */
+const WHOLE_PARAGRAPH_OPS: ReadonlySet<ParagraphEditOp> = new Set(["attach_up", "send_down", "hide", "show"]);
+
+/**
+ * 조작이 닿을 줄 - 문단 행의 붙이기 · 보내기 · 숨기기 · 보이기는 문단의 줄 전부(서버의 행 can_*도 같은 범위로 셈한다), 행의 줄 손질은 대표 줄,
+ * 줄은 메뉴를 연 줄(고른 줄 위면 고른 줄 전부)
+ */
 export function buildEditInput(op: ParagraphEditOp, subject: MenuSubject, payload?: ParagraphEditInput["payload"]): ParagraphEditInput {
-  const isWhole = subject.kind === "paragraph" && (op === "hide" || op === "show");
+  const isWhole = subject.kind === "paragraph" && WHOLE_PARAGRAPH_OPS.has(op);
   const group = readGroup(subject);
   // 표 읽기는 표 하나(payload.table_index)에 닿고 줄을 싣지 않는다(api-contract 2.3 "read_table은 비워 둔다")
   const lines = op === "read_table" ? [] : isWhole ? (group ?? [subject.info]).flatMap((item) => item.lines) : readSubjectLines(subject);

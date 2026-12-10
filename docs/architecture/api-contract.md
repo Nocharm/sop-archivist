@@ -256,7 +256,7 @@ interface Paragraph {
   order_break: boolean;      // 번호 튐 ⚠(툴팁만)
   order_break_from: string;  // 번호 튐이면 바로 앞에 나온 번호(툴팁 "2.2 → 1.4"), 아니면 ""
   counts: { lines: number; hidden_lines: number };   // 보이는 줄(대표 줄 포함) · 숨은 줄 수
-  can_attach_up: boolean;    // 문단 행 메뉴(대표 줄로 보내는 조작)를 켤지 — 서버 판정(paragraph_edit, 줄의 can_*와 같은 함수)
+  can_attach_up: boolean;    // 문단 행 메뉴(문단의 줄 전부로 보내는 조작 — 문단 통째로 위 · 아래)를 켤지 — 서버 판정(paragraph_edit, 줄의 can_*와 같은 함수를 그 범위로)
   can_send_down: boolean;
   can_start: boolean;
 }
@@ -296,7 +296,7 @@ interface Line {
 interface EditRequest {
   op: "new_paragraph" | "attach_up" | "send_down" | "hide" | "show" | "split_line" | "join_next" | "read_table";
   document_id: number;
-  line_ids: number[];        // 고른 줄(Shift 범위면 전부, 최대 20,000). 문단 행 메뉴는 대표 줄 하나로 같은 op. read_table은 비워 둔다
+  line_ids: number[];        // 고른 줄(Shift 범위면 전부, 최대 20,000). 문단 행 메뉴의 붙이기 · 보내기 · 숨기기 · 보이기는 문단의 줄 전부(= 문단 통째로), 행의 줄 손질은 대표 줄 하나. read_table은 비워 둔다
   base_revision: number;
   confirm?: boolean;         // 매핑이 지워지는 조작을 확인하고 보낸다(기본 false)
   payload?: {

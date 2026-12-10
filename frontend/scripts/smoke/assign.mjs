@@ -2682,48 +2682,59 @@ export async function run() {
     });
   });
 
-  // 검토 초점 3 - As-is가 보낸 To-be 문단을 위 문단에 붙여 지우면 그 매핑이 지워지니 먼저 묻는다: 취소는 그대로, 확인은 지우고, Ctrl+Z가 매핑까지 되살린다
-  await runStep("assign: attaching a To-be paragraph that As-is was sent to asks first, cancel keeps it, confirm removes it and Ctrl+Z brings the mapping back", {}, async ({ page }) => {
+  // 검토 초점 3 - As-is가 보낸 To-be 문단을 행 메뉴로 위 문단에 붙이면 문단이 통째로 합쳐져(행 메뉴는 문단의 줄 전부를 보낸다 - §6.1) 그 매핑이
+  // 지워지니 먼저 묻는다: 취소는 그대로, 확인은 지우고, Ctrl+Z가 문단과 매핑을 되살린다. 대표 줄이 끝 줄인 글자 문단과 대표 줄 뒤에 줄이 더 있는 문단 둘 다
+  await runStep("assign: attaching a To-be paragraph that As-is was sent to merges the whole paragraph after a confirm, cancel keeps it and Ctrl+Z brings the mapping back", {}, async ({ page }) => {
     await withAssignBundle(page, async ({ bundleId, groups, nodes, tobe }) => {
-      const targetId = nodes["ch1/1.2/B"];
-      const target = tobe.flatMap((document) => document.paragraphs).find((item) => item.id === targetId);
-      // 대표 줄이 그 문단의 마지막 줄이어야 문단 행의 붙이기가 문단을 지운다(api-contract 2.3) - 글자 문단 B는 숨은 글자 칸 + 글 칸
-      check("WI 1.2/B is a letter paragraph whose head is its last line and can attach up", target !== undefined && target.head_line_id === target.lines.at(-1)?.id && target.can_attach_up, JSON.stringify(target?.lines.map((line) => line.id)));
+      const all = tobe.flatMap((document) => document.paragraphs.map((paragraph, at) => ({ paragraph, document, next: document.paragraphs[at + 1], prev: document.paragraphs[at - 1] })));
+      const letter = all.find((item) => item.paragraph.id === nodes["ch1/1.2/B"]);
+      check("WI 1.2/B is a letter paragraph whose head is its last line and can attach up", letter !== undefined && letter.paragraph.head_line_id === letter.paragraph.lines.at(-1)?.id && letter.paragraph.can_attach_up, JSON.stringify(letter?.paragraph.lines.map((line) => line.id)));
+      // 대표 줄 뒤에 보이는 내용 줄이 더 있는 문단 - 아래 문단이 없는 것을 먼저(행이 늘 보인다)
+      const longer = all.filter((item) => !item.paragraph.hidden && item.paragraph.can_attach_up && item.prev !== undefined && !item.prev.hidden && item.paragraph.head_line_id !== item.paragraph.lines.at(-1)?.id && contentLinesOf(item.paragraph).length >= 1);
+      const rest = longer.find((item) => item.next === undefined || item.next.level <= item.paragraph.level) ?? longer[0];
+      if (letter === undefined || rest === undefined) throw new Error("the To-be demo lacks a letter paragraph 1.2/B or a paragraph with lines after its representative");
       const source = groups["7.2"];
-      const saved = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
-        devUser: "qa.member",
-        data: { revision: (await readMappings(page, bundleId)).revision, ops: [{ op: "set", sources: [{ kind: "paragraph", id: source.id }], targets: [{ kind: "paragraph", id: targetId }] }] },
-      });
-      check("7.2 is sent to 1.2/B first", saved.status() === 200, String(saved.status()));
-      await openAssign(page, bundleId);
-      const mapped = await readMappings(page, bundleId);
-      const row = page.locator(`[data-testid="assign-para-${targetId}"]`);
-      const attach = async () => {
-        await row.locator(".tree-tx").hover();
-        await page.locator(`[data-testid="assign-para-${targetId}-menu"]`).click();
-        await page.locator(`[data-testid="assign-menu-paragraph-${targetId}-para-attach_up"]`).click();
-        await wait(page, "assign-para-confirm");
-      };
-      await attach();
-      check("the confirm counts the As-is mapping that goes with it", (await getText(page, "assign-para-confirm")).includes("1 mappings will be removed"), await getText(page, "assign-para-confirm"));
-      await page.locator('[data-testid="assign-para-confirm-cancel"]').click();
-      await page.locator('[data-testid="assign-para-confirm"]').waitFor({ state: "detached", timeout: T });
-      const kept = await readMappings(page, bundleId);
-      check("cancel keeps the To-be row and the mapping", (await row.count()) === 1 && kept.revision === mapped.revision && kept.rows.some((item) => item.target_paragraph_id === targetId));
+      for (const { paragraph: target, prev } of [letter, rest]) {
+        const targetId = target.id;
+        const lineIds = target.lines.map((line) => line.id);
+        const saved = await callApi(page, "POST", `/bundles/${bundleId}/mappings/save`, {
+          devUser: "qa.member",
+          data: { revision: (await readMappings(page, bundleId)).revision, ops: [{ op: "set", sources: [{ kind: "paragraph", id: source.id }], targets: [{ kind: "paragraph", id: targetId }] }] },
+        });
+        check(`7.2 is sent to To-be ${target.key} first`, saved.status() === 200, String(saved.status()));
+        await openAssign(page, bundleId);
+        const mapped = await readMappings(page, bundleId);
+        const row = page.locator(`[data-testid="assign-para-${targetId}"]`);
+        const attach = async () => {
+          await row.locator(".tree-tx").hover();
+          await page.locator(`[data-testid="assign-para-${targetId}-menu"]`).click();
+          await page.locator(`[data-testid="assign-menu-paragraph-${targetId}-para-attach_up"]`).click();
+          await wait(page, "assign-para-confirm");
+        };
+        await attach();
+        check(`the confirm for ${target.key} counts the As-is mapping that goes with it`, (await getText(page, "assign-para-confirm")).includes("1 mappings will be removed"), await getText(page, "assign-para-confirm"));
+        await page.locator('[data-testid="assign-para-confirm-cancel"]').click();
+        await page.locator('[data-testid="assign-para-confirm"]').waitFor({ state: "detached", timeout: T });
+        const kept = await readMappings(page, bundleId);
+        check(`cancel keeps the To-be row ${target.key} and the mapping`, (await row.count()) === 1 && kept.revision === mapped.revision && kept.rows.some((item) => item.target_paragraph_id === targetId));
 
-      await attach();
-      await page.locator('[data-testid="assign-para-confirm-confirm"]').click();
-      await row.waitFor({ state: "detached", timeout: T });
-      const applied = await readMappings(page, bundleId);
-      check("confirm removes the To-be paragraph and the mapping to it", applied.rows.every((item) => item.target_paragraph_id !== targetId), JSON.stringify(applied.rows.map((item) => item.target_paragraph_id)));
-      await waitChip(page, source.id, "unassigned");
+        await attach();
+        await page.locator('[data-testid="assign-para-confirm-confirm"]').click();
+        await row.waitFor({ state: "detached", timeout: T });
+        const owners = async () => (await readSide(page, bundleId, "tobe")).flatMap((document) => document.lines).filter((line) => lineIds.includes(line.id)).map((line) => line.paragraph_id);
+        const merged = await readUntil(owners, (value) => value.every((id) => id === prev.id));
+        check(`confirm merges every line of ${target.key} into the paragraph above`, merged.length === lineIds.length && merged.every((id) => id === prev.id), merged.join());
+        const applied = await readMappings(page, bundleId);
+        check(`confirm removes the mapping to ${target.key}`, applied.rows.every((item) => item.target_paragraph_id !== targetId), JSON.stringify(applied.rows.map((item) => item.target_paragraph_id)));
+        await waitChip(page, source.id, "unassigned");
 
-      await page.locator('[data-testid="assign-tobe-list"]').focus();
-      await page.keyboard.press("Control+z");
-      await row.waitFor({ timeout: T });
-      const back = await readUntil(() => readMappings(page, bundleId), (value) => value.rows.some((item) => item.target_paragraph_id === targetId));
-      check("Ctrl+Z brings the To-be paragraph and the mapping back", back.rows.some((item) => item.source_id === source.id && item.target_paragraph_id === targetId), JSON.stringify(back.rows));
-      await waitChip(page, source.id, "node");
+        await page.locator('[data-testid="assign-tobe-list"]').focus();
+        await page.keyboard.press("Control+z");
+        await row.waitFor({ timeout: T });
+        const back = await readUntil(() => readMappings(page, bundleId), (value) => value.rows.some((item) => item.target_paragraph_id === targetId));
+        check(`Ctrl+Z brings ${target.key} and the mapping back`, back.rows.some((item) => item.source_id === source.id && item.target_paragraph_id === targetId) && (await owners()).every((id) => id === targetId), JSON.stringify(back.rows));
+        await waitChip(page, source.id, "node");
+      }
     });
   });
 }

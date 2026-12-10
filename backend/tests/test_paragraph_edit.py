@@ -136,6 +136,25 @@ def test_attach_up_counts_incoming_as_is_mappings(client: TestClient) -> None:
     assert [label for label, _ in desk.outline(tobe)] == ["1", "3"]
 
 
+def test_row_menu_moves_the_whole_paragraph_up_or_down(client: TestClient) -> None:
+    # 문단 행의 위에 붙이기 · 다음으로 보내기는 문단의 줄 전부를 보낸다(§6.1) — 대표 줄이 첫 줄이어도 문단이 통째로 합쳐진다
+    desk = _procedure(client)
+    procedure = [line["id"] for line in desk.read()["lines"] if line["paragraph_id"] == desk.paragraph("2")["id"]]
+
+    desk.edit("attach_up", procedure)
+
+    assert desk.outline() == [("1", START[0][1] + START[1][1]), START[2]]
+
+    desk.undo()
+    records = [line["id"] for line in desk.read()["lines"] if line["paragraph_id"] == desk.paragraph("2")["id"]]
+    assert records == procedure and desk.outline() == START
+
+    desk.edit("send_down", procedure)
+
+    assert desk.outline() == [START[0], ("2", START[1][1] + START[2][1])]  # 다음 문단의 대표가 바뀌어 label을 다시 읽는다
+    assert desk.broken() == []
+
+
 def test_send_down_reheads_next(client: TestClient) -> None:
     desk = _procedure(client)
     gamma = desk.line("Gamma")
@@ -251,7 +270,7 @@ def test_same_ops_on_asis_and_tobe_documents(client: TestClient) -> None:
 
 
 def test_paragraphs_carry_the_menu_verdicts(client: TestClient) -> None:
-    # 판정은 서버 한 곳(paragraph_edit) — 문단 행은 대표 줄로, 줄은 그 줄 하나로 같은 함수를 부른 값이다
+    # 판정은 서버 한 곳(paragraph_edit) — 문단 행은 문단의 줄 전부(행 메뉴가 보내는 범위)로, 줄은 그 줄 하나로 같은 함수를 부른 값이다
     desk = _procedure(client)
 
     def flags(item: dict) -> tuple[bool, bool, bool]:
@@ -265,6 +284,8 @@ def test_paragraphs_carry_the_menu_verdicts(client: TestClient) -> None:
     assert flags(lines["Alpha step text."]) == (True, True, True)
     assert flags(lines["2. Procedure"]) == (False, True, True)
     assert flags(lines["Purpose line one."]) == (True, False, True)
+    # 행 메뉴는 문단 통째로 옮긴다 — 첫 줄이 든 범위라 행에서 새 문단은 늘 꺼진다
+    assert all(not paragraph["can_start"] for paragraph in document["paragraphs"])
 
     desk.edit("hide", [desk.line("2. Procedure")])
 

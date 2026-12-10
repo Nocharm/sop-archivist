@@ -1910,7 +1910,7 @@ describe("assign board - paragraph edits (one menu on both Trees)", () => {
 
     await pickMenuItem(102, "attach_up");
 
-    expect(editCalls()).toEqual([{ op: "attach_up", document_id: 1, line_ids: [1020], base_revision: 5 }]);
+    expect(editCalls()).toEqual([{ op: "attach_up", document_id: 1, line_ids: [1020, 1021], base_revision: 5 }]);
     expect(find("assign-para-confirm")?.textContent).toContain("2 mappings will be removed");
     expect([sideReads("asis"), sideReads("tobe"), api.getBundleMappings.mock.calls.length]).toEqual([1, 1, 1]); // 쓰지 않았으니 다시 읽지도 않는다
 
@@ -1938,8 +1938,8 @@ describe("assign board - paragraph edits (one menu on both Trees)", () => {
 
     expect(find("assign-para-confirm")).toBeNull();
     expect(editCalls()).toEqual([
-      { op: "attach_up", document_id: 1, line_ids: [1020], base_revision: 5 },
-      { op: "attach_up", document_id: 1, line_ids: [1020], base_revision: 5, confirm: true },
+      { op: "attach_up", document_id: 1, line_ids: [1020, 1021], base_revision: 5 },
+      { op: "attach_up", document_id: 1, line_ids: [1020, 1021], base_revision: 5, confirm: true },
     ]);
     // 받아들여지면 그 쪽(As-is)의 문단과 매핑만 다시 읽는다 - To-be Tree는 그대로
     expect([sideReads("asis"), sideReads("tobe"), api.getBundleMappings.mock.calls.length]).toEqual([2, 1, 2]);
@@ -1955,7 +1955,7 @@ describe("assign board - paragraph edits (one menu on both Trees)", () => {
     await pickMenuItem(2, "attach_up");
     await flush();
 
-    expect(editCalls()).toEqual([{ op: "attach_up", document_id: 50, line_ids: [20], base_revision: 5 }]);
+    expect(editCalls()).toEqual([{ op: "attach_up", document_id: 50, line_ids: [20, 21, 22], base_revision: 5 }]);
     expect(find("assign-para-confirm")).toBeNull();
     expect([sideReads("asis"), sideReads("tobe")]).toEqual([1, 2]);
   });

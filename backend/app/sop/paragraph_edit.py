@@ -203,14 +203,17 @@ def can_send_down(paragraphs: Sequence[ParagraphRef], lines: Sequence[LineRef], 
 
 
 def fill_menu_verdicts(out: ParagraphsOut) -> None:
-    """읽기 응답(GET /bundles/{id}/paragraphs)에 메뉴 판정을 싣는다 — 줄은 그 줄 하나로, 문단 행은 대표 줄로(§6.1). 화면은 셈하지 않는다."""
+    """읽기 응답(GET /bundles/{id}/paragraphs)에 메뉴 판정을 싣는다 — 줄은 그 줄 하나로, 문단 행은 문단의 줄 전부로(§6.1 — 행 메뉴가
+    보내는 범위와 같다: 위에 붙이기는 끝 줄까지 = 문단 통째로 위, 다음으로 보내기는 첫 줄부터 = 문단 통째로 아래). 화면은 셈하지 않는다."""
     for document in out.documents:
         layout = build_edit_layout(document.lines, [paragraph.id for paragraph in document.paragraphs])
+        members: dict[int, list[int]] = {}
         for line in document.lines:
             line.can_start, line.can_attach_up, line.can_send_down = _read_verdicts(layout, [line.id])
+            members.setdefault(line.paragraph_id, []).append(line.id)
         for paragraph in document.paragraphs:
-            if paragraph.head_line_id is not None:
-                paragraph.can_start, paragraph.can_attach_up, paragraph.can_send_down = _read_verdicts(layout, [paragraph.head_line_id])
+            if paragraph.id in members:
+                paragraph.can_start, paragraph.can_attach_up, paragraph.can_send_down = _read_verdicts(layout, members[paragraph.id])
 
 
 def _read_verdicts(layout: EditLayout, line_ids: Sequence[int]) -> tuple[bool, bool, bool]:
