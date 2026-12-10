@@ -3,6 +3,11 @@
 프로젝트 진행 현황 로그. 커밋 직전 갱신한다 (`rules/common/git.md` 규칙). v2.3.13(2026-12-09)까지의 항목은 [`docs/history/PROGRESS-archive.md`](docs/history/PROGRESS-archive.md)에 있다 — 이 파일이 크기 상한을 넘으면 최근 릴리스까지의 항목을 거기로 옮긴다(`docs/deploy/release.md` "문서 정리").
 
 
+## 2026-12-11 — 문단 줄 칩 정리(v2.3.71, `fix/row-chips`)
+
+- 사용자 결정(결정 페이지 넷, 모두 추천안): No justification 칩이 거의 모든 줄에 깔려(v2.3.62부터 사유는 나중에 채우는 칸) 보낸 곳을 +1 뒤로 숨겼다 → 할 일은 상태 칩 안 주황 점(`Chip.todos` · `listParagraphTodos`, Change summary도 함께), 차례는 고장 › 상태 › 할 일. 보낸 곳 칩은 테두리 없는 글. To-be 받은 수는 받은 문단에만 흐린 `←n`(0이 소음이었다).
+- 스모크는 첫 칩 `data-tones`에 점의 할 일까지 실어 그대로 읽는다. 수 툴팁 단계는 칩 칸이 비킨 뒤 올린다(v2.3.69의 비키기). 바닥 시트 Match · Export 남은 일의 칩은 그대로.
+
 ## 2026-12-11 — 문단 줄 ⋯가 뜰 때 칩이 비킴(v2.3.66 · v2.3.68 · v2.3.69, `fix/row-menu-overlay` · `fix/row-menu-slide`)
 
 - 사용자 요청: ⋯ 칸(18px + 간격)이 늘 비어 칩이 오른쪽 끝에서 떨어져 보였다. 칸을 없애고 칩을 끝에 붙인다(두 Tree 같은 부품 TreeRow). ⋯가 뜰 때 칩이 transform으로 24px 비키고 ⋯가 그 자리로 들어온다 — 사용자 요청으로 느리게-빠르게-느리게(`--ease-move`, 240ms). 올리면 250ms 머문 뒤에만, 누르기(pointer-events)도 같은 늦춤이라 빨리 누른 칩 자리가 메뉴를 열지 않는다. 커서 줄에 늘 보이던 것은 뺐다. 펼친 줄 · 머리의 흐린 ⋯(`.asg-more`)는 그대로.

@@ -83,6 +83,7 @@ import {
   keepVisiblePick,
   readTargetSelection,
   listNoJustificationParagraphs,
+  listParagraphTodos,
   listPendingParagraphIds,
   listPendingPicks,
   listPickSources,
@@ -419,6 +420,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
   const order = asisPlan.order;
   const filteredOrder = search.asisMatchOrder;
   const noJustificationParagraphs = useMemo(() => listNoJustificationParagraphs(view.paragraphs.values()), [view.paragraphs]);
+  const paragraphTodos = useMemo(() => listParagraphTodos(view.paragraphs.values()), [view.paragraphs]);
   const unsettled = queue.unsettled;
   const queueState = queue.state;
   const pending = useMemo(() => listPendingPicks([queueState.running, queueState.halted?.command ?? null, ...queueState.waiting].flatMap((command) => (command ? [command.payload] : []))), [queueState]);
@@ -1105,7 +1107,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
     () => ({
       states: view.paragraphs,
       pending,
-      noJustification: noJustificationParagraphs,
+      todos: paragraphTodos,
       documentTargets: view.documents,
       documentProgress,
       tobeIndex,
@@ -1113,7 +1115,7 @@ function AssignDesk({ bundleId, data, store, start }: AssignDeskProps) {
       onMenuAction: handleMenuAction,
       confirmed: confirmedParagraphs,
     }),
-    [view.paragraphs, pending, noJustificationParagraphs, view.documents, documentProgress, tobeIndex, pickedTargetId, handleMenuAction, confirmedParagraphs],
+    [view.paragraphs, pending, paragraphTodos, view.documents, documentProgress, tobeIndex, pickedTargetId, handleMenuAction, confirmedParagraphs],
   );
   const tobeDecor = useMemo<TobeDecor>(() => ({ counts: targetCounts, fromKeys: hover.fromKeys, links, pointedId: pointedTargetId }), [targetCounts, hover.fromKeys, links, pointedTargetId]);
 
