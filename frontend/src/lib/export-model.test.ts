@@ -15,12 +15,12 @@ const row = (groupId: number | null, shared: number[] = []): PreviewRow => ({
 
 describe("groupUnresolved", () => {
   it("keeps items with a count as rows, folds zeros and shows notices only when they have a count", () => {
-    const items = [item("unassignedGroups", 5), item("partialGroups", 0), item("failedDocuments", 0), item("trackedChanges", 1, { notice: true }), item("other", 0, { notice: true })];
+    const items = [item("unassignedGroups", 5), item("partialParagraphs", 0), item("failedDocuments", 0), item("trackedChanges", 1, { notice: true }), item("other", 0, { notice: true })];
 
     const groups = groupUnresolved(items);
 
     expect(groups.open.map((entry) => entry.key)).toEqual(["unassignedGroups"]);
-    expect(groups.done.map((entry) => entry.key)).toEqual(["partialGroups", "failedDocuments"]);
+    expect(groups.done.map((entry) => entry.key)).toEqual(["partialParagraphs", "failedDocuments"]);
     expect(groups.notices.map((entry) => entry.key)).toEqual(["trackedChanges"]);
     // Go는 서버가 보낸 주소 그대로 - 배정 화면의 그 묶음
     expect(groups.open[0].href).toBe("/bundles/4/assign?group=5");
@@ -31,7 +31,7 @@ describe("buildRemainingModel", () => {
   it("merges group items into one row per group in Excel order and gathers chips", () => {
     const items = [
       item("unassignedGroups", 2, { groups: [grp(1, 0), grp(3, 2)] }),
-      item("partialGroups", 1, { groups: [grp(2, 1)] }),
+      item("partialParagraphs", 1, { groups: [grp(2, 1)] }),
       item("changedNoJustification", 2, { groups: [grp(2, 1), grp(4, 3)] }),
       item("sectionNumbers", 1),
       item("trackedChanges", 1, { notice: true }),

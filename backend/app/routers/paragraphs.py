@@ -1,21 +1,26 @@
-"""문단 API — 묶음 한 쪽(As-is · To-be)의 문단과 줄 전부, 줄의 문장마다 나누기 자리(한 문단 모델 §7). 두 쪽 같은 꼴이다.
+"""문단 API — 묶음 한 쪽(As-is · To-be)의 문단과 줄 전부, 줄의 문장마다 나누기 자리, 문단 Excel 내려받기와 앱 안 문단 시트(한 문단 모델 §7). 두 쪽 같은 꼴이다.
 원문 글이라 묶음 구성원(owner · editor)만 연다 — 아니면 있는 묶음 · 줄도 404다."""
 
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query
+from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_session
 from app.sop.constants import EDITOR_ROLE, OWNER_ROLE
 from app.sop.membership import BundleContext, require_bundle_role
+from app.sop.paragraph_excel import create_paragraph_file, load_paragraph_preview
 from app.sop.paragraph_store import ParagraphsOut, load_bundle_paragraphs, load_sentence_cuts
+from app.sop.sheet_model import PreviewSheetOut
 
 router = APIRouter(prefix="/api/bundles", tags=["paragraphs"])
 
 _require_member = require_bundle_role(OWNER_ROLE, EDITOR_ROLE)
 Side = Annotated[Literal["asis", "tobe"], Query()]
+XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+DocumentIdQuery = Annotated[int, Query(ge=1, le=2_147_483_647)]
 
 
 @router.get("/{bundle_id}/paragraphs", response_model=ParagraphsOut)
@@ -37,3 +42,29 @@ async def get_sentence_cuts(
 ) -> SentenceCutsOut:
     """문장마다 나누기의 자리 — 나누기 창을 열 때만 읽는다(두 쪽 같다)."""
     return SentenceCutsOut(cuts=await load_sentence_cuts(session, ctx.bundle, line_id))
+
+
+@router.get("/{bundle_id}/paragraph-excel")
+async def get_paragraph_excel(
+    side: Side,
+    document_id: DocumentIdQuery | None = None,
+    ctx: BundleContext = Depends(_require_member),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    """문단 Excel — 문서 하나(document_id) 또는 그 쪽의 읽은 문서 전부(문서마다 시트 하나). 두 쪽 같다."""
+    file_name, data = await create_paragraph_file(session, ctx.bundle, side=side, document_id=document_id, actor=ctx.login_id)
+    await session.commit()
+    # 파일 이름은 묶음 코드 · Paragraphs · 시각뿐이라 ASCII다(build_export_file_name)
+    return Response(content=data, media_type=XLSX_TYPE, headers={"Content-Disposition": f'attachment; filename="{file_name}"'})
+
+
+@router.get("/{bundle_id}/paragraph-sheet", response_model=PreviewSheetOut)
+async def get_paragraph_sheet(
+    side: Side,
+    document_id: DocumentIdQuery,
+    around_paragraph_id: Annotated[int | None, Query(ge=1, le=2_147_483_647)] = None,
+    ctx: BundleContext = Depends(_require_member),
+    session: AsyncSession = Depends(get_session),
+) -> PreviewSheetOut:
+    """배정 바닥 시트 문단 탭 — 문서 하나의 문단 시트(Export 미리보기 꼴, 칸 Paragraph · Section No. · Text · Lang, 숨은 줄 없음). 읽기만."""
+    return await load_paragraph_preview(session, ctx.bundle, side, document_id, around_paragraph_id=around_paragraph_id)

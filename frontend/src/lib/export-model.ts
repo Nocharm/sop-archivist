@@ -6,7 +6,7 @@ import type { ChangeSegment, PreviewBand, PreviewRow, UnresolvedGroup, Unresolve
 import type { ChipTone } from "@/lib/assign-model";
 
 /** 항목이 묶음 줄에 붙이는 칩 - 미배정 · 번호 튐은 칩이 없다(할 일은 조용히, D7) */
-const ITEM_TONE: Readonly<Record<string, ChipTone>> = { partialGroups: "partial", changedNoJustification: "noJustification" };
+const ITEM_TONE: Readonly<Record<string, ChipTone>> = { partialParagraphs: "partial", changedNoJustification: "noJustification" };
 
 export interface RemainingRow {
   group: UnresolvedGroup;

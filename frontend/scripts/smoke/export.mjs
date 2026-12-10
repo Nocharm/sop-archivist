@@ -31,9 +31,9 @@ async function openExport(page) {
 export async function run() {
   await runStep("export: remaining items and Go to the group", {}, async ({ page, takeShot }) => {
     const preview = await json(await callApi(page, "GET", `/bundles/${enBundleId}/export/preview`));
-    const unassigned = preview.unresolved.find((item) => item.key === "unassignedGroups");
+    const unassigned = preview.unresolved.find((item) => item.key === "unassignedParagraphs");
     await openExport(page);
-    const row = page.locator('[data-testid="export-remaining-kind-unassignedGroups"]');
+    const row = page.locator('[data-testid="export-remaining-kind-unassignedParagraphs"]');
     check("the seed bundle has unassigned groups left", unassigned.count > 0 && Number(await row.getAttribute("data-count")) === unassigned.count, JSON.stringify(unassigned));
     check("remaining items do not block the download", await page.locator('[data-testid="export-download"]').isEnabled());
     check("the remaining count is in the card headline", (await getText(page, "export-remaining-hint")).includes(String(preview.remaining)), await getText(page, "export-remaining-hint"));

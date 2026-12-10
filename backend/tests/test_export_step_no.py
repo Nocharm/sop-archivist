@@ -1,83 +1,68 @@
-"""To-be Step No. 꼴 — format_step_no의 표 시험(N11-T2 · N11-AC3)과 한 행에 묶인 대상들의 꼴 format_step_nos(G1 · Q07-3). 이 꼴은 이
-함수들에서만 정한다(G15)."""
-
-from dataclasses import dataclass
+"""To-be Step No. 꼴 — format_step_no의 표 시험(N11-T2 · N11-AC3 · 한 문단 모델 §7). 이 꼴은 이 함수 하나에서만 정한다(G15)."""
 
 import pytest
 
-from app.sop.export_rows import format_step_no, format_step_nos
+from app.sop.export_rows import StepParagraph, format_step_no
 
 
-@dataclass(frozen=True)
-class Node:
-    id: int
-    parent_id: int | None
-    path: str
-    level: str
-    label: str
-    number_parts: tuple[int | str, ...]
+def sp(label: str, kind: str, level: int, title: str = "") -> StepParagraph:
+    return StepParagraph(label=label, label_kind=kind, level=level, title=title)
 
 
-WI_NODES = {
-    node.id: node
-    for node in (
-        Node(1, None, "ch2", "chapter", "Chapter 2", (2,)),
-        Node(2, 1, "ch2/2.1", "step", "2.1", (2, 1)),
-        Node(3, 2, "ch2/2.1/B", "line", "B", ("B",)),
-        Node(4, 3, "ch2/2.1/B/B-1", "line", "B-1", ("B", 1)),
-        Node(5, None, "ch3", "chapter", "Chapter 3", (3,)),
-        Node(6, 5, "ch3/B", "line", "B", ("B",)),
-        Node(7, 1, "ch2/A", "line", "A", ("A",)),  # 단계가 있는 Chapter에서 단계 앞의 줄
-        Node(8, None, "part:app1", "part", "Appendix 1", (1,)),
-        Node(9, None, "part:docinfo", "part", "Document Information", ()),
-        Node(10, None, "part:flow", "part", "Process Flow", ()),
-        Node(11, None, "part:rel", "part", "Document Relationships", ()),
-        Node(12, None, "part:doc", "part", "Document", ()),
-        Node(13, None, "6.1.2", "clause", "6.1.2", (6, 1, 2)),
-        Node(14, None, "6", "clause", "6", (6,)),
-        Node(15, None, "ch4/4.2#2", "step", "4.2", (4, 2)),
-    )
-}
-
-
-def _parent(node: Node) -> Node | None:
-    return WI_NODES.get(node.parent_id) if node.parent_id is not None else None
+CH2, S21, B, B1 = sp("Chapter 2", "chapter", 1), sp("2.1", "step", 2), sp("B", "letter", 3), sp("B-1", "letter", 4)
+CH3, B_OF_3 = sp("Chapter 3", "chapter", 1), sp("B", "letter", 2)  # 단계 없는 Chapter 아래 글자는 Chapter 바로 아래다
+C612, C632, ONE = sp("6.1.2", "clause", 3), sp("6.3.2", "clause", 3), sp("1", "front_number", 4)
+APP, DOCINFO = sp("Appendix 1", "appendix", 1), sp("Document Information", "title", 1)
 
 
 @pytest.mark.parametrize(
-    ("node_id", "expected"),
+    ("paragraph", "preceding", "expected"),
     [
-        (2, "Chapter 2, 2.1"),  # WI 단계
-        (5, "Chapter 3"),  # 단계 없는 Chapter
-        (1, "Chapter 2"),  # 단계가 있는 Chapter 자체(1단계는 줄 마디만 막는다)
-        (13, "6.1.2"),  # SOP 조항
-        (14, "6"),
-        (3, "B (Chapter 2, 2.1)"),  # 줄 마디(2단계)
-        (4, "B-1 (Chapter 2, 2.1)"),
-        (6, "B (Chapter 3)"),
-        (7, "A (Chapter 2)"),
-        (8, "Appendix 1"),  # 부분은 라벨 그대로
-        (9, "Document Information"),
-        (10, "Process Flow"),
-        (11, "Document Relationships"),
-        (12, "Document"),
-        (15, "Chapter 4, 4.2"),  # 같은 경로가 두 번 나온 마디도 문서에 적힌 번호 그대로(#2 꼬리는 화면 라벨만)
+        (S21, [CH2], "Chapter 2, 2.1"),  # WI 단계
+        (CH3, [CH2, S21], "Chapter 3"),  # 단계 없는 Chapter
+        (CH2, [], "Chapter 2"),  # 단계가 있는 Chapter 자체
+        (C612, [], "6.1.2"),  # SOP 조항
+        (B, [CH2, S21], "B (Chapter 2, 2.1)"),  # 글자
+        (B1, [CH2, S21, B], "B-1 (Chapter 2, 2.1)"),  # 글자 아래 글자도 가까운 번호 문단(단계)을 괄호에
+        (B_OF_3, [CH2, S21, CH3], "B (Chapter 3)"),
+        (ONE, [C612], "1 (6.1.2)"),  # 줄 앞 번호
+        (APP, [C612], "Appendix 1"),  # 부록 · 부분 제목은 label 그대로
+        (DOCINFO, [], "Document Information"),
     ],
 )
-def test_step_no_follows_the_answer_sheet_forms(node_id: int, expected: str) -> None:
-    assert format_step_no(WI_NODES[node_id], _parent) == expected
+def test_step_no_follows_the_answer_sheet_forms(paragraph: StepParagraph, preceding: list[StepParagraph], expected: str) -> None:
+    assert format_step_no(paragraph, preceding) == expected
 
 
-@pytest.mark.parametrize(
-    ("node_ids", "expected"),
-    [
-        ((3,), "B (Chapter 2, 2.1)"),  # 대상 하나면 format_step_no 그대로
-        ((3, 4), "B, B-1 (Chapter 2, 2.1)"),  # 같은 섹션의 묶음 둘 — 열쇠를 처음 나온 차례로 잇는다
-        ((4, 3, 4), "B-1, B (Chapter 2, 2.1)"),  # 겹치는 열쇠는 한 번
-        ((2, 3), "B (Chapter 2, 2.1)"),  # 섹션 자신이 섞이면 열쇠만 — 섹션 몫은 따로 쓰지 않는다
-        ((6, 5), "B (Chapter 3)"),
-        ((5,), "Chapter 3"),
-    ],
-)
-def test_one_row_joins_the_group_keys_of_one_section(node_ids: tuple[int, ...], expected: str) -> None:
-    assert format_step_nos([WI_NODES[node_id] for node_id in node_ids], _parent) == expected
+def test_step_no_letter_under_step() -> None:
+    assert format_step_no(B, [CH2, S21]) == "B (Chapter 2, 2.1)"
+
+
+def test_step_no_front_number() -> None:
+    assert format_step_no(ONE, [C612]) == "1 (6.1.2)"
+
+
+def test_step_no_unnumbered_uses_above() -> None:
+    none_p = sp("", "none", 3)
+
+    assert format_step_no(none_p, [C632]) == "6.3.2"
+    # 가까운 윗 번호 문단이 글자 문단이면 그 문단의 Step No.(괄호까지)
+    assert format_step_no(none_p, [CH2, S21, B]) == "B (Chapter 2, 2.1)"
+    # 번호 없는 문단이 줄지어 있어도 가장 가까운 윗 번호 문단까지 올라간다
+    assert format_step_no(none_p, [C632, sp("", "none", 3), sp("", "none", 3)]) == "6.3.2"
+
+
+def test_step_no_unnumbered_first_uses_title() -> None:
+    assert format_step_no(sp("", "none", 1, "폐기 기록"), []) == "폐기 기록"
+    # 위에 번호 없는 문단뿐이면 대표 줄 제목
+    assert format_step_no(sp("", "none", 1, "폐기 기록"), [sp("", "none", 1, "표지")]) == "폐기 기록"
+
+
+def test_step_no_ignores_a_letter_of_the_same_depth_when_looking_for_the_holder() -> None:
+    # 글자 B 다음의 글자 C는 B가 아니라 단계 아래다
+    assert format_step_no(sp("C", "letter", 3), [CH2, S21, B]) == "C (Chapter 2, 2.1)"
+
+
+def test_step_no_never_has_a_duplicate_tail() -> None:
+    # 같은 경로가 두 번 나온 문단도 문서에 적힌 번호 그대로(#2 꼬리는 화면 라벨만)
+    assert format_step_no(sp("4.2", "step", 2), [sp("Chapter 4", "chapter", 1)]) == "Chapter 4, 4.2"

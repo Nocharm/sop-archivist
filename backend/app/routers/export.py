@@ -17,18 +17,18 @@ _require_member = require_bundle_role(OWNER_ROLE, EDITOR_ROLE)
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 # 화면 빌드의 앱 버전(상단 바와 같은 값) — Info 시트에 적는다. backend는 앱 버전을 모르므로 화면이 싣는다
 AppVersion = Annotated[str, Query(max_length=20, pattern=r"^[0-9A-Za-z.+-]*$")]
-# 배정 화면 바닥 시트(D23)가 커서 묶음 둘레의 행을 받는다 — 없으면 시트마다 앞 500행(Export 화면 그대로)
-AroundGroup = Annotated[int | None, Query(ge=1)]
+# 배정 화면 바닥 시트(D23)가 커서 문단 둘레의 행을 받는다 — 없으면 시트마다 앞 500행(Export 화면 그대로)
+AroundParagraph = Annotated[int | None, Query(ge=1)]
 
 
 @router.get("/{bundle_id}/export/preview", response_model=ExportPreviewOut)
 async def get_export_preview(
     app_version: AppVersion = "",
-    around_group: AroundGroup = None,
+    around_paragraph: AroundParagraph = None,
     ctx: BundleContext = Depends(_require_member),
     session: AsyncSession = Depends(get_session),
 ) -> ExportPreviewOut:
-    return await load_export_preview(session, ctx.bundle, actor=ctx.login_id, app_version=app_version, around_group_id=around_group)
+    return await load_export_preview(session, ctx.bundle, actor=ctx.login_id, app_version=app_version, around_paragraph_id=around_paragraph)
 
 
 @router.get("/{bundle_id}/export.xlsx")

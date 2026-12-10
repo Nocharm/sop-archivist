@@ -103,14 +103,14 @@ def test_preview_limits_keep_the_total() -> None:
     assert [row.unit_id for row in window.rows[1:]] == [6, 7, 8, 9] and window.offset == 6
 
 
-def test_preview_window_centres_on_a_group_of_the_restructuring_rows() -> None:
+def test_preview_window_centres_on_a_paragraph_of_the_restructuring_rows() -> None:
     sheet = _build_sheet(10)
-    rows = [sheet.rows[0], *(row.model_copy(update={"meta": RowMeta(group_id=100 + index // 2, mapping_id=None)}) for index, row in enumerate(sheet.rows[1:]))]
+    rows = [sheet.rows[0], *(row.model_copy(update={"meta": RowMeta(paragraph_id=100 + index // 2, mapping_id=None)}) for index, row in enumerate(sheet.rows[1:]))]
     grouped = sheet.model_copy(update={"rows": rows})
 
-    window = limit_window(grouped, head_rows=1, around_unit_id=None, max_rows=5, around_group_id=102)
-    head = limit_window(grouped, head_rows=1, around_unit_id=None, max_rows=5, around_group_id=999)
+    window = limit_window(grouped, head_rows=1, around_unit_id=None, max_rows=5, around_paragraph_id=102)
+    head = limit_window(grouped, head_rows=1, around_unit_id=None, max_rows=5, around_paragraph_id=999)
 
     # 102의 첫 행(자료 4번째)을 가운데로 넷, 없는 묶음이면 앞에서부터
-    assert [row.meta.group_id for row in window.rows[1:]] == [101, 101, 102, 102]
-    assert [row.meta.group_id for row in head.rows[1:]] == [100, 100, 101, 101]
+    assert [row.meta.paragraph_id for row in window.rows[1:]] == [101, 101, 102, 102]
+    assert [row.meta.paragraph_id for row in head.rows[1:]] == [100, 100, 101, 101]

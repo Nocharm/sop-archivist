@@ -485,21 +485,19 @@ interface MovedMapping {
 - 숨기면 번호 묶음에 보이는 출력 언어 줄이 남지 않는 `lang`은 422 `asis_line_hide_last`(`line_ids`) — 묶음째 빼려면 N/A로 보낸다(화면 문구).
 - 기록(`asis_edits.payload`)에는 줄 id와 바꾸기 전 값, 매핑 이동만 담는다(원문 글 없음) — 되살릴 줄의 글은 범위로 블록에서 다시 읽는다.
 
-### 3.3 문단 Excel — `GET /bundles/{id}/asis/paragraph-excel` · `POST …/paragraph-excel/preview` · `POST …/paragraph-excel/apply`
+### 3.3 문단 Excel — `GET /bundles/{id}/paragraph-excel` · `GET /bundles/{id}/paragraph-sheet`
 
-As-is 문서의 줄을 한 줄씩 내려받고, 같은 파일의 **Group** · **Noise** 칸만 되받아 묶음 열쇠와 잡음 표시를 한꺼번에 고친다(수백 줄을 Excel 거름 · 채우기로). 글은 되읽지 않는다 — 줄은 Line ID로 찾는다.
+한 문서(또는 한 쪽의 읽은 문서 전부)의 줄을 문단 차례대로 내려받고, 같은 시트를 앱 안 바닥 시트 문단 탭이 읽는다. **As-is · To-be가 같은 길 · 같은 열**이다(한 문단 모델 §7). 되받기(`POST …/paragraph-excel/preview` · `apply`)는 없어졌다 — 문단은 앱 안 문단 조작으로만 고친다. 라우터는 `routers/paragraphs.py`(옛 `/asis/paragraph-excel` · `/asis/paragraph-sheet` 경로는 없다).
 
 | 경로 | 누가 | 입력 | 응답 |
 |---|---|---|---|
-| `GET /bundles/{id}/asis/paragraph-excel` | 구성원 | `?document_id=` 선택(없으면 묶음의 읽은 As-is 전부 — 문서마다 시트 하나, 시트 이름은 문서 번호) | `.xlsx` 파일(`BND-0004_Paragraphs_<KST 시각>.xlsx`). `bundle_events` `asis.paragraph_excel` 한 줄(revision은 그대로) |
-| `POST …/paragraph-excel/preview` | 구성원 | multipart `file` | `ParagraphImportOut` — 써 본 뒤 물린다(아무것도 바뀌지 않는다) |
-| `POST …/paragraph-excel/apply` | 구성원 | multipart `file` · `revision` | `ParagraphImportOut` — 바뀐 문서마다 손질 기록 한 줄(`op: "excel_import"`, 되돌리기 한 번) |
+| `GET /bundles/{id}/paragraph-excel` | 구성원 | `?side=asis\|tobe`(필수) · `document_id=` 선택(없으면 그 쪽의 읽은 문서 전부 — 문서마다 시트 하나, 시트 이름은 문서 번호) | `.xlsx` 파일(`BND-0004_Paragraphs_<KST 시각>.xlsx`). `bundle_events` `paragraph_excel` 한 줄(`{side, documents, lines}`, revision은 그대로). 그 쪽의 읽은 문서가 아니면 404 `document_not_found` |
+| `GET /bundles/{id}/paragraph-sheet` | 구성원 | `?side=` · `document_id=`(필수) · `around_paragraph_id=` 선택 | `PreviewSheetOut` — 읽기만(기록 없음) |
 
-- **시트(8열)**: `Line ID`(잠금) · `Group`(지금 묶음 열쇠, 글 서식) · `Noise`(`Y`/`N`) · `Section No.`(`numbering.build_section_numbers`, 점 기호 줄은 `5.1 •`) · `Text`(번호를 뺀 글) · `Lang`(`KO`/`EN`/빈칸) · `Number note`(글 앞 타자 번호를 번호로 읽었으면 `Read from text`) · `Remark`(잡음의 까닭, `Group start` · `Not a group start` · `Moved to group`, `Split or joined`). 잡음 줄은 회색 취소선이고 번호까지 글이다. 표 자리 줄(글 없음)과 머리말 · 꼬리말 · 각주 · 미주 줄은 싣지 않는다. 머리 줄 고정 · 자동 거름, Line ID 열만 잠근 시트 보호(거름 · 정렬 · 서식은 열어 둔다).
-- **숨긴 열**(사용자 결정 2026-12-07): `Line ID` · `Number note` · `Remark`는 파일에서 숨긴 열이다(값 · Line ID 잠금은 그대로, 되받기는 머리 글로 열을 찾아 영향이 없다).
-- **앱 안 보기** `GET /bundles/{id}/asis/paragraph-sheet?document_id=&around_group_id=`(구성원, 읽기만 — 기록 없음): 문서 하나의 문단 시트를 Export 미리보기 시트와 같은 꼴(`PreviewSheetOut` — `name` · `headers` · `rows[]`(`cells` · `meta` · `indents`) · `total` · `widths` · `bands` · `column_keys`)로 낸다. 칸은 `Group` · `Section No.` · `Text` · `Lang`, 잡음 줄은 줄째 뺀다. 시트 짓기는 파일과 같은 `build_paragraph_sheet`(줄 차례 · 들여쓰기 · 섹션 번호가 같다). 행 `meta`는 `group_id`(그 줄의 묶음) · `mapping_id: null` · `shared_cols`(윗행과 같은 Group · Section No. · Lang 칸 — 시트 전체에서), `indents`는 0이 아닌 칸의 들여쓰기 단계(`{"2": 1}`, Text 칸). 앞 500행, `around_group_id`면 그 묶음 첫 행을 가운데로 한 창. 다른 묶음의 문서는 404 `document_not_found`.
-- **파일 속성** `sopa.asis_edits`: `{"<문서 id>": 그 문서의 마지막 손질 id(없으면 0)}`.
-- **되받기**: 문서마다 잡음 표시를 먼저 고치고, 고정(`key_pin`)을 뺀 흐름 열쇠와 Group 칸을 견주어 다르면 그 값으로 고정하고 같으면(또는 칸이 비었으면) 고정을 푼다. `key_start` · 글은 건드리지 않는다. 머리 글(`Line ID` · `Group` · `Noise`)로 열을 찾고, Line ID가 없는 줄(이어 쓴 줄)은 건너뛴다.
+- **시트(5열)**: `Paragraph`(문서 안 문단 차례, 1부터) · `Section No.`(문단 label, 번호 없는 문단은 빈칸, 점 기호 줄은 `7 •`) · `Text`(번호를 뺀 글, 들여쓰기 = 문단 level - 1) · `Lang`(`KO`/`EN`/빈칸) · `Hidden`(`Y`/`N` — 숨은 줄은 회색 취소선). 표 자리 줄(글 없음)과 머리말 · 꼬리말 · 각주 · 미주 줄은 싣지 않는다. 머리 줄 고정 · 자동 거름, 잠금 · 숨긴 열 없음(되받지 않는다).
+- **앱 안 보기**: 문서 하나의 문단 시트를 Export 미리보기 시트와 같은 꼴(`PreviewSheetOut` — `name` · `headers` · `rows[]`(`cells` · `meta` · `indents`) · `total` · `widths` · `bands` · `column_keys`)로 낸다. 칸은 `Paragraph` · `Section No.` · `Text` · `Lang`, 숨은 줄은 줄째 뺀다. 시트 짓기는 파일과 같은 `build_paragraph_sheet`. 행 `meta`는 `paragraph_id`(그 줄의 문단) · `mapping_id: null` · `shared_cols`(윗행과 같은 Paragraph · Section No. · Lang 칸 — 시트 전체에서), `indents`는 0이 아닌 칸의 들여쓰기 단계(`{"2": 1}`, Text 칸). 앞 500행, `around_paragraph_id`면 그 문단 첫 행을 가운데로 한 창. 숫자가 아니거나 0 이하면 422.
+- 같은 docx를 어느 쪽에 올려도 두 쪽의 파일 · 시트 행이 같다(시험 `test_the_same_docx_gives_the_same_sheet_on_both_sides`).
+
 - **거절**: 받은 뒤 그 문서를 손질했으면(파일 속성의 손질 id가 지금과 다르거나 Line ID가 없거나 남으면) 409 `excel_lines_changed` — 다시 내려받는다. 파일 속성을 잃은 사본은 Line ID로만 대조한다. 읽지 못하는 파일은 422 `excel_unreadable`(`reason`: `not_xlsx` · `no_columns` · `no_lines` · `bad_stamp` · `group_too_long` · `too_many_lines`), 20MiB를 넘으면 413 `too_large`. 풀면 부푸는 파일(풀린 크기 64MiB 초과 · 항목 2,000개 초과 · 압축 비율 200배 초과 — DOCX 업로드와 같은 검사 `open_safe_zip`)은 openpyxl에 넘기기 전에 422 `unsafe_zip`, DRM이 걸린 파일은 422 `drm_protected`. 읽는 양도 묶는다 — 묶음의 As-is 문서 수만큼의 앞 시트, 앞 여덟 열, 묶음의 줄 수 + 100개까지의 Line ID. 문서 하나라도 거절이면 아무것도 쓰지 않는다.
 
 ```ts
@@ -799,7 +797,7 @@ interface Compare {
   matched: number;
   total: number;
   asis: { line_id: number; document_id: number; text: string; icon_tokens: IconToken[] }[];   // 견준 As-is 줄(문서 차례)
-  tobe: { line_id: number | null; node_id: number; node_label: string; document_id: number; text: string; icon_tokens: IconToken[] }[];   // 대상 마디 아래 전부(마디 제목이면 line_id null)
+  tobe: { line_id: number; paragraph_id: number; paragraph_label: string; document_id: number; text: string; icon_tokens: IconToken[] }[];   // 대상 To-be 문단의 보이는 내용 줄(아래 문단은 읽지 않는다 — 제목 줄도 그 문단의 줄이다)
   // icon_tokens는 판정이 견준 이름을 실은 토큰(§3.1) — 아이콘만 다른 줄이 같은 글로 보이지 않게 화면이 칩으로 그린다. document_id는 그림을 읽을 문서
   pairs: { asis_index: number | null; tobe_index: number | null; asis_line_id: number | null; tobe_line_id: number | null;
            basis: "same" | "contained" | "order" | "none" }[];   // 보일 차례 — 자리는 asis · tobe 목록의 차례(0부터)
@@ -864,24 +862,24 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 
 ## 6. 결과 Excel — `/api/bundles/{id}/export/preview` · `/api/bundles/{id}/export.xlsx`
 
-구성원(owner · editor)만 연다 — 아니면 있는 묶음도 404 `bundle_not_found`(`bundle.admin` 포함, 원문 글이 실린다). 시트는 셋이다: `Restructuring`(9열 — `sheet_model.R_HEADERS`) · `Documents` · `Info`. 행 짓기는 `app/sop/export_rows.py`(순수)이고 물려받기 · 묶음 상태는 매핑 판정(`resolve_targets` · `read_group_state`)을 그대로 쓴다.
+구성원(owner · editor)만 연다 — 아니면 있는 묶음도 404 `bundle_not_found`(`bundle.admin` 포함, 원문 글이 실린다). 시트는 셋이다: `Restructuring`(9열 — `sheet_model.R_HEADERS`) · `Documents` · `Info`. 행 짓기는 `app/sop/export_rows.py`(순수)이고 물려받기 · 문단 상태는 매핑 판정(`resolve_targets` · `read_paragraph_state`)을 그대로 쓴다.
 
-- **한 행 = As-is 번호 묶음 하나**: 묶음 안 내용 줄(출력 언어로 보이는 제목 · 문장 · 칸 줄)을 차례로 보며 풀이(대상 집합)가 같은 줄끼리 이어진 구간으로 나누고, 구간마다 **대상 섹션** 하나에 한 행(`position` 차례 — 같은 섹션의 줄 마디(To-be 묶음, G1)와 그 섹션 자신으로 간 대상은 처음 나온 자리의 한 행으로 묶인다, `group_row_targets`. 그 행의 Justification · Change summary는 묶인 대상 전부의 것). 대상이 없는 구간은 To-be 칸이 빈 한 행. 내용 줄이 없는 묶음(그림 · 캡션만)은 행이 없다. As-is 문서 차례는 문서 번호(없으면 파일 이름에서 확장자를 뗀 것)의 자연 차례, 같으면 올린 차례.
-- **칸**: `SOP No.` 문서 번호 · `Ver.` · `Step No.` 묶음 열쇠(`(front)`는 빈칸) · `Simple Description` 그 구간 첫 줄(번호 뗌, 글 속 아이콘 자리에 묶음 · 사전 이름 `[이름]`, 없으면 `[icon]`, 300자에서 `…`) · `Doc No.` To-be 문서 번호 · `Deleted` · `N/A` · `Title` To-be 문서 제목(삭제 · 범위 밖은 빈칸) · `Step No.` `format_step_no`(SOP `6.1.2`, WI 단계 `Chapter 2, 2.1`, WI Chapter `Chapter 3`, 부분은 라벨 그대로, 줄 마디 `B (Chapter 2, 2.1)` · `E (Chapter 3)`, 한 행에 같은 섹션의 줄 마디 여럿이면 `format_step_nos`가 열쇠를 처음 나온 차례로 이어 `I, J (Chapter 3)` — 섹션 자신이 섞여도 열쇠만) · `Deleted` · `N/A` · `Change summary` **기계가 계산한 서식 있는 글**(사용자 결정 2026-12-06 — `change_summary.build_change_segments` 하나, 같은 글은 바뀐 곳 앞뒤 두 낱말만 남기고 나머지는 `…`): 그 구간의 줄들에게 그 대상을 준 매핑 행(묶음 · 문서 행 + 줄 자신의 행) 가운데 하나라도 바뀌지 않음(N10)의 실효 상태가 바뀜이면, 구간의 As-is 줄(번호 뗌, 아이콘 `[이름]`)과 대상 섹션 글(마디와 그 아래 전부 — 바뀌지 않음과 같은 견줄 줄)을 N10의 줄 맞추기(`align_with_judgement`)로 문단끼리 맺고, 바뀐 문단 안은 낱말(한국어는 어절, 어간이 같은 어절 하나 ↔ 하나는 글자) 차이로 — 같은 글 그대로, 빠진 글은 빨강 취소선, 더한 글은 초록, 문단 사이는 줄바꿈. 실리는 To-be 줄은 그 행 As-is 줄과 맺어진 줄(같은 글 · 경계 관대로 든 줄 — 문단만 나뉘었으면 같음 · 내용어가 30% 이상 겹치는 차례 쌍)과 그 첫~끝 사이에 끼인 짝 없는 줄(더함)뿐이고, 범위 밖 줄(같은 섹션으로 간 다른 묶음 · 행의 글, 섹션 제목)은 싣지 않는다. 맺어진 줄이 없으면 As-is 줄 전부 빠짐. As-is 줄이 모두 글자 없는 줄이면 출력 언어 To-be 줄과만 견준다. 사람이 바뀜으로 뒤집었는데 조각이 없으면(글은 같다) 출력 언어로 `Revised` · `수정`(서식 없는 글). 같음이면 빈칸, Deleted · N/A · 미배정 행도 빈칸. 32,767자(UTF-16)에서 자르고 `…` · `Justification` 행의 사람 사유만 — 그 매핑 행들의 `justification_extra` 빈칸 아닌 글을 줄 차례로, 같은 글은 한 번, 줄바꿈으로 잇는다(묶음 사유는 넣지 않는다 — `Info`에만). As-is 문서 차례는 자연 차례(숫자 덩어리는 수로 — `SOP-9` < `SOP-10`)이고 `Documents` 시트도 같다. 시스템 값(머리 · `Deleted` · `N/A` · 경고 말)은 영어 한 벌, 내용 글만 출력 언어다.
+- **한 행 = As-is 문단 하나의 구간 하나 × 대상 문단 하나**: 문단 안 보이는 내용 줄(`paragraphs.is_content_line` — 숨은 줄 · 그림 · 캡션 · 표 자리 줄 제외)을 차례로 보며 풀이(대상 집합)가 같은 줄끼리 이어진 구간으로 나누고, 구간마다 **대상 문단** 하나에 한 행(`position` 차례 — 한 구간이 문단 둘로 가면 두 행이고, 1차 G1의 "같은 섹션의 묶음은 한 행 `I, J (Chapter 3)`"은 없어졌다). 대상이 없는 구간은 To-be 칸이 빈 한 행. 보이는 내용 줄이 없는 문단(숨은 문단 · 그림 · 캡션만)은 행이 없다. As-is 문서 차례는 문서 번호(없으면 파일 이름에서 확장자를 뗀 것)의 자연 차례, 같으면 올린 차례.
+- **칸**: `SOP No.` 문서 번호 · `Ver.` · `Step No.` As-is 문단 label(번호 없는 문단은 빈칸) · `Simple Description` 그 구간 첫 줄(번호 뗌, 글 속 아이콘 자리에 묶음 · 사전 이름 `[이름]`, 없으면 `[icon]`, 300자에서 `…`) · `Doc No.` To-be 문서 번호 · `Deleted` · `N/A` · `Title` To-be 문서 제목(삭제 · 범위 밖은 빈칸) · `Step No.` `export_rows.format_step_no(paragraph, preceding)`(조항 `6.1.2` · Chapter `Chapter 3` · 단계 `Chapter 2, 2.1` · 부록 · 부분 제목은 label 그대로, 글자 `B (Chapter 2, 2.1)` · 줄 앞 번호 `1 (6.1.2)`는 가장 가까운 윗 번호 문단을 괄호에, **번호 없는 To-be 문단은 가장 가까운 윗 번호 문단의 Step No.**(같은 번호가 두 행에 나올 수 있다 — 위에 번호 문단이 없으면 대표 줄 제목), 사용자 결정 2026-12-10) · `Deleted` · `N/A` · `Change summary` **기계가 계산한 서식 있는 글**(사용자 결정 2026-12-06 — `change_summary.build_change_segments` 하나, 같은 글은 바뀐 곳 앞뒤 두 낱말만 남기고 나머지는 `…`): 그 구간의 줄들에게 그 대상을 준 매핑 행(문서 · 문단 행 + 줄 자신의 행) 가운데 하나라도 바뀌지 않음(N10)의 실효 상태가 바뀜이면, 구간의 As-is 줄(번호 뗌, 아이콘 `[이름]`)과 대상 문단의 보이는 줄(아래 문단은 읽지 않는다 — 바뀌지 않음과 같은 견줄 줄)을 N10의 줄 맞추기(`align_with_judgement`)로 문단끼리 맺고, 바뀐 문단 안은 낱말(한국어는 어절, 어간이 같은 어절 하나 ↔ 하나는 글자) 차이로 — 같은 글 그대로, 빠진 글은 빨강 취소선, 더한 글은 초록, 문단 사이는 줄바꿈. 실리는 To-be 줄은 그 행 As-is 줄과 맺어진 줄(같은 글 · 경계 관대로 든 줄 — 문단만 나뉘었으면 같음 · 내용어가 30% 이상 겹치는 차례 쌍)과 그 첫~끝 사이에 끼인 짝 없는 줄(더함)뿐이고, 범위 밖 줄(대상 문단의 다른 줄 · 제목 줄)은 싣지 않는다. 맺어진 줄이 없으면 As-is 줄 전부 빠짐. As-is 줄이 모두 글자 없는 줄이면 출력 언어 To-be 줄과만 견준다. 사람이 바뀜으로 뒤집었는데 조각이 없으면(글은 같다) 출력 언어로 `Revised` · `수정`(서식 없는 글). 같음이면 빈칸, Deleted · N/A · 미배정 행도 빈칸. 32,767자(UTF-16)에서 자르고 `…` · `Justification` 행의 사람 사유만 — 그 매핑 행들의 `justification_extra` 빈칸 아닌 글을 줄 차례로, 같은 글은 한 번, 줄바꿈으로 잇는다(묶음 사유는 넣지 않는다 — `Info`에만). As-is 문서 차례는 자연 차례(숫자 덩어리는 수로 — `SOP-9` < `SOP-10`)이고 `Documents` 시트도 같다. 시스템 값(머리 · `Deleted` · `N/A` · 경고 말)은 영어 한 벌, 내용 글만 출력 언어다.
 
-`GET /api/bundles/{id}/export/preview?app_version=&around_group=` → 200
+`GET /api/bundles/{id}/export/preview?app_version=&around_paragraph=` → 200
 
 ```json
 {
   "file_name": "BND-0004_Restructuring_20261204-0930.xlsx",
   "remaining": 6,
   "unresolved": [
-    {"key": "unassignedGroups", "count": 5, "href": "/bundles/4/assign?group=812", "notice": false, "groups_truncated": false,
-     "groups": [{"group_id": 812, "position": 3, "key": "7.5", "doc_no": "SOP-QA-0101", "title": "Record the result."}]},
-    {"key": "partialGroups", "count": 1, "href": "/bundles/4/assign?group=815", "notice": false},
+    {"key": "unassignedParagraphs", "count": 5, "href": "/bundles/4/assign?paragraph=812", "notice": false, "paragraphs_truncated": false,
+     "paragraphs": [{"paragraph_id": 812, "position": 3, "label": "7.5", "doc_no": "SOP-QA-0101", "title": "Record the result."}]},
+    {"key": "partialParagraphs", "count": 1, "href": "/bundles/4/assign?paragraph=815", "notice": false},
     {"key": "sectionNumbers", "count": 0, "href": "/bundles/4", "notice": false},
     {"key": "failedDocuments", "count": 0, "href": "/bundles/4", "notice": false},
-    {"key": "changedNoJustification", "count": 2, "href": "/bundles/4/assign?group=820", "notice": false},
+    {"key": "changedNoJustification", "count": 2, "href": "/bundles/4/assign?paragraph=820", "notice": false},
     {"key": "trackedChanges", "count": 1, "href": "/bundles/4", "notice": true}
   ],
   "sheets": [
@@ -890,7 +888,7 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
       "headers": ["SOP No.", "Ver.", "Step No.", "Simple Description", "Doc No.", "Title", "Step No.", "Change summary", "Justification"],
       "rows": [
         {"cells": ["SOP-QA-0101", "3", "7.5", "Record the result.", "WI-QA-0201", "Balance", "Chapter 2, 2.1", "Record the result in the logbook.", "…"],
-         "meta": {"group_id": 812, "mapping_id": 40, "shared_cols": []},
+         "meta": {"paragraph_id": 812, "mapping_id": 40, "shared_cols": []},
          "segments": {"7": [{"kind": "same", "text": "Record the result "}, {"kind": "add", "text": "in the logbook"}, {"kind": "same", "text": "."}]}}
       ],
       "total": 1466,
@@ -903,16 +901,16 @@ interface AdminPhrase extends Phrase { last_used_at: string; created_by: string;
 ```
 
 - `segments`(서식 있는 칸이 있는 행만 — 없으면 키째 빠진다): 칸 자리(`cells` 0부터 — JSON 열쇠는 글) → `{kind: "same" | "del" | "add"; text: string}[]`. 지금은 Change summary 칸(7)만 싣는다. 같음 조각은 바뀐 곳 앞뒤 두 낱말만 싣고 나머지는 같음 조각 안의 `…`다(사용자 요청 2026-12-06 — `change_summary.shorten_segments`, 생략한 줄바꿈도 `…`에 묻힌다). 그 칸의 `cells` 글은 조각 글을 이은 것과 같고, 파일의 서식 있는 글(빠짐 빨강 취소선 `FFD93025` · 더함 초록 `FF188038`)과 같은 조각이다 — 화면은 계산하지 않고 이 조각을 같은 색으로 그린다(G15).
-- `rows`는 머리 줄 없이 시트마다 앞 500행(`MAX_PREVIEW_ROWS`), `total`은 파일의 자료 행 수다. `meta`(Restructuring 행만, 나머지 시트는 `null`)는 화면만 읽는다: `mapping_id`는 그 행의 대상을 준 매핑 행(미배정은 `null`), `shared_cols`는 같은 묶음의 윗행과 같은 칸(1 · 2 · 3 · 4 · 9번째 열 가운데, `cells` 자리 0부터) — 화면이 흐리게 그린다. 파일에는 값을 그대로 쓴다.
-- **남은 일(`unresolved`)**: 항목마다 수와 그 자리로 가는 앱 주소(`href`, 없으면 `null`)와 `groups`(묶음 단위 항목 — `unassignedGroups` · `partialGroups` · `orderBreaks` · `changedNoJustification` — 만 채운다. 그 묶음들을 Excel 차례로 앞 200개까지: `group_id` · `position`(Excel 차례 0부터 — 여러 항목에 든 묶음을 화면이 한 줄로 합친다) · `key` 묶음 열쇠 · `doc_no` · `title` Assign As-is Tree 줄과 같은 머리 글(번호를 뺀 글, `asis.build_heading_text`) 160자까지. 상한에서 잘렸으면 `groups_truncated: true`(화면은 이 값만 본다). `changedNoJustification`은 묶음 · 줄 자신의 매핑 행이 덮는 행의 묶음만 — 문서째 행만 덮는 행은 수에만 든다. 다른 항목은 `[]`). 화면은 Export 남은 일을 묶음마다 Tree 줄로 그린다(U13). 어느 것도 받기를 막지 않는다. 지금 항목은 미배정 묶음 · 일부만 배정한 묶음(Go = 배정 화면 `?group=<Excel 차례의 첫 묶음>`), 본문 숫자가 마디를 열었을 수 있는 To-be 문서(`suspicious_section_number`), 거절 · 실패 문서, 바뀐 행인데 Justification 칸이 빈 Restructuring 행(`changedNoJustification` — 사용자 결정 2026-12-06, 전 `changedNoSummary`. 칸과 같은 기준: 그 행을 덮는 매핑 행 가운데 하나라도 바뀜이고 그 행들의 사유를 모은 글이 비었나 — `export_rows.RowSource.lacks_justification`, 판정 `unchanged_rules.is_changed_without_justification`. 수는 Excel 행 수(문서째 행만 덮는 행까지), 묶음 줄 · Go는 묶음 · 줄 자신의 매핑 행이 덮는 행의 묶음이고 없으면 `null`), 변경 추적을 수락한 문서(`notice: true` — 알림만), 공장 없는 As-is(`undecidedPlants`, N07), 옛 꼴 점수인데 To-be로 둔 문서(`oldFormatTobe`, N05 — `template_rules.is_old_format`), 이름 없는 아이콘 종류(`unnamedIcons`, N06 — Go = 묶음 아이콘 판 `/bundles/{id}/icons`), 묶음 차례가 튄 자리(`orderBreaks`, N16 — `asis_groups.find_order_breaks`, 사람이 끈 것은 빠진다. Go = 배정 화면 `?group=<첫 자리의 묶음>`). 0인 항목도 싣는다(화면이 ✓로 접는다). `remaining`은 `notice`가 아닌 항목 수의 합이다.
-- `around_group`(선택, As-is 묶음 id ≥ 1 — 배정 화면 바닥 시트 D23)이면 시트마다 `rows`가 앞 500행 대신 그 묶음의 첫 행(`meta.group_id`)을 가운데로 한 500행 창이다(`sheet_model.limit_window`). `total`은 그대로 파일의 자료 행 수, 응답 꼴은 같다. 그 묶음의 행이 없는 시트(`Documents` · `Info`)와 이 묶음에 없는 id는 앞에서부터 — 인자 없는 응답과 같다. 숫자가 아니거나 0 이하면 422.
+- `rows`는 머리 줄 없이 시트마다 앞 500행(`MAX_PREVIEW_ROWS`), `total`은 파일의 자료 행 수다. `meta`(Restructuring 행만, 나머지 시트는 `null`)는 화면만 읽는다: `mapping_id`는 그 행의 대상을 준 매핑 행(미배정은 `null`), `shared_cols`는 같은 As-is 문단의 윗행과 같은 칸(1 · 2 · 3 · 4 · 9번째 열 가운데, `cells` 자리 0부터) — 화면이 흐리게 그린다. 파일에는 값을 그대로 쓴다.
+- **남은 일(`unresolved`)**: 항목마다 수와 그 자리로 가는 앱 주소(`href`, 없으면 `null`)와 `paragraphs`(문단 단위 항목 — `unassignedParagraphs` · `partialParagraphs` · `orderBreaks` · `changedNoJustification` — 만 채운다. 그 As-is 문단들을 Excel 차례로 앞 200개까지: `paragraph_id` · `position`(Excel 차례 0부터 — 여러 항목에 든 문단을 화면이 한 줄로 합친다) · `label` 문단 번호 글 · `doc_no` · `title` Assign 문단 행과 같은 대표 줄 글(번호를 뺀 글, `paragraph_store.ParagraphView.title`) 160자까지. 상한에서 잘렸으면 `paragraphs_truncated: true`(화면은 이 값만 본다). `changedNoJustification`은 문단 · 줄 자신의 매핑 행이 덮는 행의 문단만 — 문서째 행만 덮는 행은 수에만 든다. 다른 항목은 `[]`). 화면은 Export 남은 일을 문단마다 줄로 그린다(U13). 어느 것도 받기를 막지 않는다. 지금 항목은 미배정 문단 · 일부만 배정한 문단(Go = 배정 화면 `?paragraph=<Excel 차례의 첫 문단>`), 본문 숫자가 마디를 열었을 수 있는 To-be 문서(`suspicious_section_number`), 거절 · 실패 문서, 바뀐 행인데 Justification 칸이 빈 Restructuring 행(`changedNoJustification` — 사용자 결정 2026-12-06, 전 `changedNoSummary`. 칸과 같은 기준: 그 행을 덮는 매핑 행 가운데 하나라도 바뀜이고 그 행들의 사유를 모은 글이 비었나 — `export_rows.RowSource.lacks_justification`, 판정 `unchanged_rules.is_changed_without_justification`. 수는 Excel 행 수(문서째 행만 덮는 행까지), 문단 줄 · Go는 문단 · 줄 자신의 매핑 행이 덮는 행의 문단이고 없으면 `null`), 변경 추적을 수락한 문서(`notice: true` — 알림만), 공장 없는 As-is(`undecidedPlants`, N07), 옛 꼴 점수인데 To-be로 둔 문서(`oldFormatTobe`, N05 — `template_rules.is_old_format`), 이름 없는 아이콘 종류(`unnamedIcons`, N06 — Go = 묶음 아이콘 판 `/bundles/{id}/icons`), 번호가 튄 As-is 문단(`orderBreaks` — `paragraphs.find_label_breaks`, 짚기만 하고 끄는 길은 없다. 숨은 문단은 빠진다. Go = 배정 화면 `?paragraph=<첫 자리의 문단>`). 0인 항목도 싣는다(화면이 ✓로 접는다). `remaining`은 `notice`가 아닌 항목 수의 합이다.
+- `around_paragraph`(선택, As-is 문단 id ≥ 1 — 배정 화면 바닥 시트 D23)이면 시트마다 `rows`가 앞 500행 대신 그 문단의 첫 행(`meta.paragraph_id`)을 가운데로 한 500행 창이다(`sheet_model.limit_window`). `total`은 그대로 파일의 자료 행 수, 응답 꼴은 같다. 그 문단의 행이 없는 시트(`Documents` · `Info`)와 이 묶음에 없는 id는 앞에서부터 — 인자 없는 응답과 같다. 숫자가 아니거나 0 이하면 422.
 - `app_version`(선택, `^[0-9A-Za-z.+-]*$` 20자까지)은 화면 빌드의 앱 버전이다 — backend는 버전을 모르므로 화면이 실어 `Info`에 적는다. 다른 꼴이면 422.
 
 `GET /api/bundles/{id}/export.xlsx?app_version=` → 200 `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `Content-Disposition: attachment; filename="BND-0004_Restructuring_<KST yyyymmdd-HHmm>.xlsx"`.
 
 - 시트마다 머리 한 줄(굵게), 첫 행 고정(`A2`), `Restructuring` · `Documents`는 머리 줄에 자동 거름. 열 폭은 `R_COLUMN_WIDTHS`. 모든 글 칸은 `excel_export.write_text_cell`(`=` · `+` · `-` · `@`로 시작해도 글), Change summary 칸은 `write_rich_cell`(openpyxl `CellRichText` — 조각마다 글꼴, 같은 규칙).
 - `Documents`: `Side` · `Doc No.` · `Ver.` · `Title` · `Kind` · `Template score` · `Warnings` · `Plants` · `Instruments` — 읽은 문서를 As-is 다음 To-be로. 경고는 영어 짧은 말을 ` · `로(`Tracked changes accepted (7)` · `Other language only` · `Check section numbers` · `Repeated section numbers` · `No sections found` · `Old format kept as To-be` — 옛 꼴 점수의 To-be, 점수로 붙인다). `Template score`는 To-be에만(N05, 없으면 빈칸), 공장 · 기기(N07)는 값 이름을 `; `로.
-- `Info`: `Item` · `Value` — 묶음 코드 · 제목 · 출력 언어 · 묶음 사유 · 내보낸 시각(KST) · 내보낸 사람(loginId) · 앱 버전 · 묶음 · 상태별 묶음 수 · `Deleted` · `N/A` 행 수 · `Changed rows`(바뀐 Restructuring 행) · `Changed rows without justification`(그 가운데 Justification 칸이 빈 행 — 남은 일과 같은 수) · `Unnamed icons`(이름 없는 아이콘 종류 수, N06).
+- `Info`: `Item` · `Value` — 묶음 코드 · 제목 · 출력 언어 · 묶음 사유 · 내보낸 시각(KST) · 내보낸 사람(loginId) · 앱 버전 · `Paragraphs`(보이는 내용 줄이 있는 As-is 문단) · 상태별 문단 수 · `Deleted` · `N/A` 행 수 · `Changed rows`(바뀐 Restructuring 행) · `Changed rows without justification`(그 가운데 Justification 칸이 빈 행 — 남은 일과 같은 수) · `Unnamed icons`(이름 없는 아이콘 종류 수, N06).
 - 받기는 `bundle_events`에 `export` 한 줄(`{rows, file_name}`)을 남긴다. 묶음을 바꾸지 않으므로 `revision`은 그대로다.
 
 ## 7. 섹션 추천 — `POST /api/bundles/{id}/recommendations`

@@ -1,7 +1,7 @@
-"""최악 합성 묶음(G17 — As-is 약 8,000줄 · 번호 묶음 1,310개, To-be 40문서 · 섹션 1,500개)에서 결과 Excel — 미리보기 응답과
+"""최악 합성 묶음(G17 — As-is 약 8,000줄 · 문단 1,310개, To-be 40문서 · 섹션 1,500개)에서 결과 Excel — 미리보기 응답과
 .xlsx 만들기를 잰다(인계에 기준 숫자는 없다 — 보고에 적을 숫자만 찍는다). 미리보기는 시트마다 500행까지다.
 
-한 섹션(1,500줄)에 300구간이 간 경우는 순수 행 짓기로 시간 · 글 크기 상한을 본다 — 행마다 섹션 전부를 더함으로 싣던 때(검토 지적: 1.6초 ·
+한 문단(1,500줄)에 300구간이 간 경우는 순수 행 짓기로 시간 · 글 크기 상한을 본다 — 행마다 섹션 전부를 더함으로 싣던 때(검토 지적: 1.6초 ·
 980만 자)로 돌아가지 않게."""
 
 import time
@@ -16,10 +16,9 @@ from app.sop.sheet_model import build_preview_sheet
 from app.sop.export_rows import (
     BundleSnapshot,
     SnapDocument,
-    SnapGroup,
     SnapLine,
     SnapMapping,
-    SnapNode,
+    SnapParagraph,
     build_restructuring_rows,
     build_restructuring_sheet,
 )
@@ -34,9 +33,9 @@ from tests.perf_budget import scale_budget
 pytestmark = [pytest.mark.slow, pytest.mark.usefixtures("clean_bundles")]
 
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-MIN_GROUPS = 1_300
-CHUNKS = 9  # 번호 묶음을 나눠 보낼 섹션 수(한 저장의 op 상한 10 — 하나는 줄 갈라짐에 쓴다)
-SECTION_LINES, RUNS, RUN_LINES = 1_500, 300, 5  # 한 섹션의 줄 수 · 그 섹션으로 간 구간(묶음) 수 · 구간마다 줄 수
+MIN_PARAGRAPHS = 1_300
+CHUNKS = 9  # As-is 문단을 나눠 보낼 To-be 문단 수(한 저장의 op 상한 10 — 하나는 줄 갈라짐에 쓴다)
+SECTION_LINES, RUNS, RUN_LINES = 1_500, 300, 5  # 한 문단의 줄 수 · 그 문단으로 간 구간(As-is 문단) 수 · 구간마다 줄 수
 MAX_ROWS_SECONDS = scale_budget(1.5)  # 300행 짓기 상한(초) — 고친 뒤 직렬 약 0.5초(-n auto 부하에서 두 배쯤), 고치기 전 직렬 3.0초
 MAX_ROW_CHARS = 2_000  # 한 행 Change summary 글 상한 — 제 줄 다섯과 그 사이 줄만(고치기 전 한 행에 섹션 전부 약 3만 자)
 MAX_PREVIEW_BYTES = 1_000_000  # 미리보기 Restructuring JSON 상한(바이트) — 고치기 전 980만 자
@@ -60,24 +59,29 @@ def test_export_of_the_worst_bundle(client: TestClient) -> None:
             files={"file": (demo.file_name, demo.build(), DOCX_TYPE)}, headers=OWNER,
         )
         assert response.status_code == 201 and response.json()["document"]["status"] == "ready", response.text
-    asis = client.get(f"/api/bundles/{bundle_id}/asis", headers=OWNER).json()["documents"]
-    tobe = client.get(f"/api/bundles/{bundle_id}/tobe", headers=OWNER).json()["documents"]
-    groups = [group for document in asis for group in document["groups"]]
-    sections = [node["id"] for document in tobe for node in document["nodes"] if node["is_section"]]
-    assert len(groups) >= MIN_GROUPS
-    # 묶음을 섹션 아홉으로 나눠 보내고(첫 덩이는 1:다), 문서마다 줄 하나는 Deleted로 갈라 둔다
-    size = len(groups) // CHUNKS + 1
+    asis = client.get(f"/api/bundles/{bundle_id}/paragraphs", params={"side": "asis"}, headers=OWNER).json()["documents"]
+    tobe = client.get(f"/api/bundles/{bundle_id}/paragraphs", params={"side": "tobe"}, headers=OWNER).json()["documents"]
+    paragraphs = [paragraph for document in asis for paragraph in document["paragraphs"] if not paragraph["hidden"]]
+    sections = [paragraph["id"] for document in tobe for paragraph in document["paragraphs"] if not paragraph["hidden"]]
+    assert len(paragraphs) >= MIN_PARAGRAPHS
+    # 문단을 To-be 문단 아홉으로 나눠 보내고(첫 덩이는 1:다), 문서마다 줄 하나는 Deleted로 갈라 둔다
+    size = len(paragraphs) // CHUNKS + 1
     ops = [
         {
-            "op": "set", "sources": [{"kind": "group", "id": group["id"]} for group in groups[start:start + size]],
-            "targets": [{"kind": "node", "node_id": node_id} for node_id in sections[index * 7:index * 7 + (2 if index == 0 else 1)]],
+            "op": "set", "sources": [{"kind": "paragraph", "id": paragraph["id"]} for paragraph in paragraphs[start:start + size]],
+            "targets": [{"kind": "paragraph", "id": paragraph_id} for paragraph_id in sections[index * 7:index * 7 + (2 if index == 0 else 1)]],
         }
-        for index, start in enumerate(range(0, len(groups), size))
+        for index, start in enumerate(range(0, len(paragraphs), size))
     ]
-    lines = [
-        {"kind": "line", "id": next(group for group in document["groups"] if group["n_content_lines"] >= 2)["lines"][0]["id"]}
-        for document in asis
-    ]
+    lines = []
+    for document in asis:
+        visible = {paragraph["id"]: 0 for paragraph in document["paragraphs"] if not paragraph["hidden"]}
+        first: dict[int, int] = {}
+        for line in document["lines"]:
+            if not line["hidden"] and line["kind"] in ("heading", "sentence", "cell") and line["paragraph_id"] in visible:
+                visible[line["paragraph_id"]] += 1
+                first.setdefault(line["paragraph_id"], line["id"])
+        lines.append({"kind": "line", "id": first[next(key for key, count in visible.items() if count >= 2)]})
     ops.append({"op": "set", "sources": lines, "targets": [{"kind": "deleted"}]})
     saved = client.post(
         f"/api/bundles/{bundle_id}/mappings/save", headers=OWNER,
@@ -98,43 +102,49 @@ def test_export_of_the_worst_bundle(client: TestClient) -> None:
     restructuring = sheets["Restructuring"]
     book = load_workbook(BytesIO(download.content), read_only=True)
     print(  # noqa: T201 — 보고에 적을 숫자
-        f"export worst: groups={len(groups)} rows={restructuring['total']} preview={preview_seconds:.3f}s "
+        f"export worst: paragraphs={len(paragraphs)} rows={restructuring['total']} preview={preview_seconds:.3f}s "
         f"preview_bytes={len(preview.content)} xlsx={file_seconds:.3f}s xlsx_bytes={len(download.content)}"
     )
     assert len(restructuring["rows"]) == MAX_PREVIEW_ROWS < restructuring["total"]
-    assert restructuring["total"] >= len(groups) and book["Restructuring"].max_row == restructuring["total"] + 1
+    assert restructuring["total"] >= len(paragraphs) and book["Restructuring"].max_row == restructuring["total"] + 1
 
 
 def _section_line(index: int) -> str:
     return f"Step {index}: wipe the {NOUNS[index % len(NOUNS)]} unit {index} with a dry cloth and log reading {index * 7}."
 
 
-def test_many_runs_into_one_large_section_stay_small_and_fast() -> None:
-    # 한 To-be 섹션(마디 제목 + 1,500줄)에 묶음 300개(줄 다섯)가 바뀜으로 간다 — 넷에 하나는 줄 하나만, 다섯째마다 줄 전부를 고쳐 닻이 없다
-    node = SnapNode(900, 20, None, "chapter", "Chapter 9", (9,))
-    tobe = SnapDocument(id=20, side="tobe", status="ready", kind="WI", doc_no="WI-QA-0900", version="1", title="Big", file_name="SYNTHETIC_big.docx")
+def test_many_runs_into_one_large_paragraph_stay_small_and_fast() -> None:
+    # 한 To-be 문단(제목 줄 + 1,500줄)에 As-is 문단 300개(줄 다섯)가 바뀜으로 간다 — 넷에 하나는 줄 하나만, 다섯째마다 줄 전부를 고쳐 닻이 없다
+    target = SnapParagraph(id=900, label="Chapter 9", label_kind="chapter", level=1, title="Cleaning and logging")
+    tobe = SnapDocument(
+        id=20, side="tobe", status="ready", kind="WI", doc_no="WI-QA-0900", version="1", title="Big", file_name="SYNTHETIC_big.docx",
+        paragraphs=(target,),
+    )
     section = (
         make_compare_line(None, "en", "Cleaning and logging", node_id=900),
         *(make_compare_line(10_000 + index, "en", _section_line(index), node_id=900) for index in range(SECTION_LINES)),
     )
-    groups = []
+    paragraphs = []
     for run in range(RUNS):
         texts = [_section_line(run * RUN_LINES + offset) for offset in range(RUN_LINES)]
         edited = range(RUN_LINES) if run % 5 == 4 else (2,)
         texts = [text.replace("wipe", "clean") if offset in edited else text for offset, text in enumerate(texts)]
         lines = tuple(
-            SnapLine(id=run * 100 + offset + 1, kind="sentence", lang="en", text=text, number_hidden_len=0, is_noise=False)
+            SnapLine(id=run * 100 + offset + 1, kind="sentence", lang="en", text=text, number_hidden_len=0, hidden=False)
             for offset, text in enumerate(texts)
         )
-        groups.append(SnapGroup(id=100_000 + run, key=f"{run + 1}.1", lines=lines))
+        paragraphs.append(SnapParagraph(id=100_000 + run, label=f"{run + 1}.1", label_kind="clause", level=2, title="", lines=lines))
     asis = SnapDocument(
         id=10, side="asis", status="ready", kind="SOP", doc_no="SOP-QA-0900", version="1", title="", file_name="SYNTHETIC_asis.docx",
-        groups=tuple(groups),
+        paragraphs=tuple(paragraphs),
     )
     shot = BundleSnapshot(
         bundle_id=1, code="BND-0001", title="SYNTHETIC big section", output_lang="en", default_justification="", documents=(asis, tobe),
-        nodes={900: node}, tobe_lines={900: section},
-        mappings=tuple(SnapMapping(run + 1, "group", group.id, "node", 900, 0, unchanged_state="changed") for run, group in enumerate(groups)),
+        tobe_lines={900: section},
+        mappings=tuple(
+            SnapMapping(run + 1, "paragraph", paragraph.id, "paragraph", 900, 0, unchanged_state="changed")
+            for run, paragraph in enumerate(paragraphs)
+        ),
     )
 
     started = time.perf_counter()
@@ -143,10 +153,10 @@ def test_many_runs_into_one_large_section_stay_small_and_fast() -> None:
     sizes = [len(row.cells[7].text) for row in rows]
     preview_bytes = len(build_preview_sheet(build_restructuring_sheet(rows), MAX_PREVIEW_ROWS, None).model_dump_json())
     print(  # noqa: T201 — 보고에 적을 숫자
-        f"one section: rows={len(rows)} seconds={seconds:.3f} summary_chars={sum(sizes)} max_row_chars={max(sizes)} preview_bytes={preview_bytes}"
+        f"one paragraph: rows={len(rows)} seconds={seconds:.3f} summary_chars={sum(sizes)} max_row_chars={max(sizes)} preview_bytes={preview_bytes}"
     )
 
     assert len(rows) == RUNS and all(sizes)
     assert seconds < MAX_ROWS_SECONDS and max(sizes) < MAX_ROW_CHARS and preview_bytes < MAX_PREVIEW_BYTES
-    assert "Cleaning and logging" not in rows[0].cells[7].text  # 섹션 제목 · 다른 묶음의 줄은 싣지 않는다
+    assert "Cleaning and logging" not in rows[0].cells[7].text  # 문단 제목 줄 · 다른 문단의 줄은 싣지 않는다
     assert [piece.kind for piece in rows[0].cells[7].segments or ()] == ["same", "del", "add", "same"]
