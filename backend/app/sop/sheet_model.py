@@ -66,8 +66,9 @@ class RowMeta(BaseModel):
     """Restructuring 자료 줄의 화면 정보 — 미리보기에만 싣고 파일에는 쓰지 않는다(N11-R8). 화면은 칸 글을 읽지 않고 이 값으로
     같은 문단의 줄과 흐린 칸을 맞춘다."""
 
-    paragraph_id: int  # As-is 문단(doc_paragraphs.id)
+    paragraph_id: int | None  # As-is 문단(doc_paragraphs.id) — To-be에만 있는 행은 None
     mapping_id: int | None  # 그 행의 대상을 준 매핑 행, 미배정 행은 None
+    tobe_paragraph_id: int | None = None  # To-be에만 있는 행의 To-be 문단 — 눌러서 그 자리로 간다. As-is가 있는 행은 None
     shared_cols: list[int] = []  # 같은 묶음의 윗행과 같은 칸(cells 자리 0부터, R_SHARED_COLUMNS 가운데, find_shared_cols) — 화면이 병합된 듯 흐리게 그린다
 
 

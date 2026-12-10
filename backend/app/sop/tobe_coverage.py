@@ -73,6 +73,13 @@ class TobeParagraph:
         return tuple(line.id for line in self.lines if is_content_line(line, object_paragraph=is_object))
 
     @property
+    def lines_below_head(self) -> tuple[TobeLine, ...]:
+        """제목 아래의 내용 줄 — 화면이 제목을 따로 그리니 그 줄은 다시 보이지 않는다."""
+        wanted = set(self.line_ids)
+        head_id = self.head.id if self.head is not None else None
+        return tuple(line for line in self.lines if line.id in wanted and line.id != head_id)
+
+    @property
     def body_line_ids(self) -> tuple[int, ...]:
         """제목을 뺀 내용 줄 — 번호 문장이나 글자 단계처럼 대표 줄이 제목이 아니면 그 줄도 본문이다. 제목뿐이면 빈 목록."""
         head = self.head
@@ -245,13 +252,13 @@ async def load_coverage(session: AsyncSession, bundle_id: int, rows: Sequence[Ma
 
 
 async def list_paragraph_coverage(
-    session: AsyncSession, bundle: Bundle, paragraph_ids: Collection[int] | None = None
+    session: AsyncSession, bundle: Bundle, paragraph_ids: Collection[int] | None = None, *, shown: Sequence[TobeParagraph] | None = None,
 ) -> list[ParagraphCoverage]:
-    """세는 문단마다 받음 · 새 줄 · 표시(To-be 차례) — paragraph_ids를 주면 그 문단만 본다(맺기도 그 문단의 카드만)."""
+    """세는 문단마다 받음 · 새 줄 · 표시(To-be 차례) — paragraph_ids를 주면 그 문단만 본다(맺기도 그 문단의 카드만). shown은 이미 읽은 문단."""
     from app.sop.mappings import load_row_cards  # noqa: PLC0415 -- mappings가 load_coverage를 들여와 위에 두면 고리
 
     counted = [
-        paragraph for paragraph in list_counted(await load_shown_paragraphs(session, bundle.id))
+        paragraph for paragraph in list_counted(shown if shown is not None else await load_shown_paragraphs(session, bundle.id))
         if paragraph_ids is None or paragraph.id in paragraph_ids
     ]
     if not counted:

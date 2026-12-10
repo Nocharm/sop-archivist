@@ -1,4 +1,4 @@
-"""매핑 API — 묶음의 매핑 읽기 · 저장 · 되돌리기, 글자까지 같은 묶음 한꺼번에 보내기(Batch), 묶음의 Justification 고유값 · 일괄 바꾸기,
+"""매핑 API — 묶음의 매핑 읽기 · 저장 · 되돌리기, To-be에만 있는 내용 훑기, 글자까지 같은 묶음 한꺼번에 보내기(Batch), 묶음의 Justification 고유값 · 일괄 바꾸기,
 두 칸의 Pick list(고르는 목록 · 관리).
 
 매핑은 구성원(owner · editor)만 읽고 쓴다 — 아니면 있는 묶음도 404다(원문과 함께 보는 값이라 `bundle.admin`에게 열지 않는다).
@@ -44,6 +44,7 @@ from app.sop.pick_lists import (
     load_pick_lists,
     update_pick,
 )
+from app.sop.tobe_only import ToBeOnlyOut, load_to_be_only
 
 router = APIRouter(prefix="/api", tags=["mappings"])
 
@@ -119,6 +120,14 @@ async def post_mappings_undo(
     out = await undo_mappings(session, ctx.bundle, revision=body.revision, actor=ctx.login_id)
     await session.commit()
     return out
+
+
+@router.get("/bundles/{bundle_id}/to-be-only", response_model=ToBeOnlyOut)
+async def get_to_be_only(
+    ctx: BundleContext = Depends(_require_member), session: AsyncSession = Depends(get_session)
+) -> ToBeOnlyOut:
+    """New 탭 — To-be에만 있는 내용 가운데 남은 것 · Excel에 실을 것 · 뺀 것(사용자 결정 2026-12-11). 읽기만 한다."""
+    return await load_to_be_only(session, ctx.bundle)
 
 
 @router.get("/bundles/{bundle_id}/exact-matches", response_model=ExactMatchesOut)

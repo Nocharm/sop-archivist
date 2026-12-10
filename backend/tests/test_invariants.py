@@ -162,7 +162,7 @@ def test_no_side_specific_structure_modules() -> None:
     kept = {
         "asis_lines.py", "asis_spans.py",
         # mapping direction, not structure — To-be paragraphs no As-is came to (spec 2026-12-11 tobe-only rows); they read paragraph_store's views
-        "tobe_marks.py", "tobe_coverage.py",
+        "tobe_marks.py", "tobe_coverage.py", "tobe_only.py",
     }
     found = sorted(
         path.name for pattern in ("asis_*.py", "tobe_*.py") for path in (APP / "sop").glob(pattern) if path.name not in kept

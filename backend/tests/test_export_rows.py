@@ -5,6 +5,8 @@
 from dataclasses import replace
 from datetime import datetime
 
+import pytest
+
 from app.clock import KST
 from app.sop.export_rows import (
     BundleSnapshot,
@@ -12,6 +14,7 @@ from app.sop.export_rows import (
     SnapDocument,
     SnapLine,
     SnapMapping,
+    SnapMark,
     SnapParagraph,
     SnapTargetLine,
     build_documents_sheet,
@@ -528,3 +531,74 @@ def test_object_rows_read_name_and_holder_with_the_caption() -> None:
         ["Figure 2 (6.1.1)", "Figure 2", "WI-QA-0201", "Balance Operation", "Figure 3 (Chapter 2, 2.1)"],
         ["6.1.2", "Weigh the synthetic sample.", "", "", ""],
     ]
+
+
+# --- To-be에만 있는 행(새로 더함 설계 §9) ---
+
+# To-be 문서 하나의 문단 1 · 2 · 3 · 4와 다른 문서의 문단 하나 — As-is 문단 A · B · C가 시트 차례로 선다
+NEW_SOP = SnapDocument(
+    id=30, side="tobe", status="ready", kind="SOP", doc_no="SOP-QA-0400", version="1.0", title="Pump care", file_name="SYNTHETIC_new.docx",
+    paragraphs=(to_be(401, "1", "clause", 1), to_be(402, "2", "clause", 1), to_be(403, "3", "clause", 1), to_be(404, "4", "clause", 1)),
+)
+NEW_WI = SnapDocument(
+    id=31, side="tobe", status="ready", kind="WI", doc_no="WI-QA-0500", version="1.0", title="Pump steps", file_name="SYNTHETIC_new_wi.docx",
+    paragraphs=(to_be(501, "Chapter 1", "chapter", 1),),
+)
+A, B, C = (para(label, line(f"{label} Synthetic step {label}.", hidden_len=2)) for label in ("A", "B", "C"))
+PUMP_ASIS = replace(ASIS, paragraphs=(A, B, C))
+
+
+def mark(paragraph_id: int, mapping_id: int = 90, **fields: object) -> SnapMark:
+    return SnapMark(mapping_id=mapping_id, paragraph_id=paragraph_id, **fields)
+
+
+def list_places(sent: dict[str, list[int]], *marks: SnapMark) -> list[str]:
+    """시트 차례 — As-is 행은 그 label, To-be에만 있는 행은 "+<To-be 문단>"."""
+    sources = {"A": A, "B": B, "C": C}
+    mappings = tuple(
+        SnapMapping(at * 10 + offset, "paragraph", sources[label].id, "paragraph", target, offset)
+        for at, (label, targets) in enumerate(sent.items(), 1) for offset, target in enumerate(targets)
+    )
+    rows = build_restructuring_rows(replace(snapshot(PUMP_ASIS, NEW_SOP, NEW_WI, mappings=mappings), marks=marks))
+    return [f"+{row.meta.tobe_paragraph_id}" if row.meta.paragraph_id is None else row.cells[2].text for row in rows]
+
+
+@pytest.mark.parametrize(("sent", "marked", "expected"), [
+    ({"A": [401], "B": [403]}, [402], ["A", "+402", "B", "C"]),  # 바로 앞 To-be 문단을 받은 묶음 뒤
+    ({"A": [402]}, [401], ["A", "B", "C", "+401"]),  # 앞을 받은 행이 없다 — 시트 끝
+    ({"A": [401]}, [403, 402], ["A", "+402", "+403", "B", "C"]),  # 같은 닻이면 To-be 차례
+    ({"A": [501]}, [402], ["A", "B", "C", "+402"]),  # 다른 문서만 받았다
+    ({"A": [401, 404]}, [402], ["A", "A", "+402", "B", "C"]),  # As-is 한 문단이 두 곳으로 — 묶음을 가르지 않는다
+    ({"A": [402], "B": [402]}, [402], ["A", "B", "+402", "C"]),  # 새 줄 행 — 그 문단을 받은 마지막 묶음 뒤
+    ({"A": [403], "B": [401], "C": [402]}, [404], ["A", "+404", "B", "C"]),  # 시트 차례가 아니라 To-be 차례로 가장 가까운 곳
+    ({}, [501, 404, 401], ["A", "B", "C", "+401", "+404", "+501"]),  # 닻이 하나도 없으면 문서 · 문단 차례
+])
+def test_added_rows_follow_the_row_before_them(sent: dict[str, list[int]], marked: list[int], expected: list[str]) -> None:
+    assert list_places(sent, *(mark(paragraph_id, 90 + at) for at, paragraph_id in enumerate(marked))) == expected
+
+
+def test_added_row_cells() -> None:
+    pieces = (ChangeSegment(kind="add", text="Wipe the pump."),)
+    shot = replace(
+        snapshot(ASIS, WI, SOP),
+        marks=(mark(202, justification="New step.", change_summary="Wipe the pump.", change_summary_segments=pieces),),
+    )
+
+    row = next(row for row in build_restructuring_rows(shot) if row.meta.paragraph_id is None)
+
+    assert [cell.text for cell in row.cells] == [
+        "-", "-", "-", "-", "WI-QA-0201", "Balance Operation", "C (Chapter 1, 1.1)", "Wipe the pump.", "New step.",
+    ]
+    assert list(row.cells[7].segments) == list(pieces) and row.kind == "group_start"
+    assert row.meta.model_dump() == {"paragraph_id": None, "tobe_paragraph_id": 202, "mapping_id": 90, "shared_cols": []}
+
+
+def test_info_counts_added_rows() -> None:
+    shot = replace(snapshot(ASIS, WI, SOP), marks=(mark(202), mark(106, 91, justification="New step.", change_summary="Text.")))
+
+    info = info_of(shot)
+
+    assert info["To-be only rows"] == "2"
+    # 실은 행은 늘 바뀐 행이다 — 남은 일이 세는 것과 같은 수
+    assert (info["Changed rows"], info["Changed rows without justification"]) == ("2", "1")
+    assert info_of(snapshot(ASIS, WI, SOP))["To-be only rows"] == "0"

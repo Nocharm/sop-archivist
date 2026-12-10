@@ -54,7 +54,11 @@ def test_marks_are_not_asis_rows(client: TestClient) -> None:
     desk.insert_mark("added", desk.paragraph("2"))
     desk.insert_mark("no_row", desk.paragraph("3"))
 
-    assert read() == before
+    after = read()
+    # 실은 표시(added)만 첫 시트에 한 행 - 뺀 표시(no_row)는 어디에도 없다. 나머지 읽기는 표시를 모른다
+    first, *others = before.pop("excel_rows")
+    assert after.pop("excel_rows") == [first + 1, *others]
+    assert after == before
 
 
 # --- 싣기 · 빼기 (Task 1.3) ---
