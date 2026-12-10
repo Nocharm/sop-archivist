@@ -80,7 +80,7 @@ describe("the Pick list", () => {
     expect(buildPickChange("change_summary", ai)).toEqual({ change_summary: { source: "ai", text: "Print is removed.", style: "brief", lang: "en" } });
     expect(blank.isBlank).toBe(true);
     expect(buildPickChange("justification", listPickItems("justification", sources, "en")[0])).toEqual({ justification_extra: "Split by task.", justification_from: "ai" });
-    expect(buildPickChange("justification", listPickItems("justification", sources, "en")[1])).toEqual({ justification_extra: "Often." });
+    expect(buildPickChange("justification", listPickItems("justification", sources, "en")[1])).toEqual({ justification_extra: "Often.", justification_base: "Often." });
   });
 
   it("finds the blank to fill and splits the text around it", () => {
@@ -114,7 +114,7 @@ describe("what Save in the window sends", () => {
   it("sends the text of this bundle an edit started from, so the server can tell whether that one came from the AI", () => {
     const own: PickItem = { ...picked, section: "bundle", text: "Split by task.", style: null, lang: null };
     const save = (text: string) => buildDialogChange(card, { summary: { text: "Before.", picked: null }, justification: { text, picked: own } });
-    expect(save("Split by task.")).toEqual({ justification_extra: "Split by task." });
+    expect(save("Split by task.")).toEqual({ justification_extra: "Split by task.", justification_base: "Split by task." });
     expect(save("Split by role.")).toEqual({ justification_extra: "Split by role.", justification_base: "Split by task." });
     expect(buildDialogChange(card, { summary: { text: "Split here.", picked: own }, justification: { text: "Old.", picked: null } })).toEqual({ change_summary: { source: "manual", text: "Split here.", base: "Split by task." } });
   });

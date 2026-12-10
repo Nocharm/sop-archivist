@@ -12,7 +12,7 @@ import { PickFlyout, type PickAi } from "@/components/assign/pick-flyout";
 import { Modal } from "@/components/modal";
 import { CHANGE_SUMMARY_MAX, JUSTIFICATION_EXTRA_MAX, type PickField, type RowCard, type RowEditOp, type TextLang } from "@/lib/api-assign";
 import { useI18n } from "@/lib/i18n";
-import { buildDialogChange, findBlank, getFlyAnchor, type PickSources, type TextDraft } from "@/lib/row-card-model";
+import { buildDialogChange, findBlank, getFlyAnchor, type PickSources, type TextDraft, readPickedBase } from "@/lib/row-card-model";
 
 /** 창을 여는 때의 글 - Pick list의 빈칸 문구나 거절된 저장의 글이면 그 칸에 미리 넣는다 */
 export interface EditStart {
@@ -56,7 +56,7 @@ export function EditTextsDialog(props: EditTextsDialogProps) {
   }
 
   function save() {
-    if (card === null) props.onSaveNext(drafts.justification.text.trim(), drafts.justification.picked?.section === "bundle" ? drafts.justification.picked.text : null);
+    if (card === null) props.onSaveNext(drafts.justification.text.trim(), readPickedBase(drafts.justification.picked));
     else props.onSave(buildDialogChange(card, { summary: hasSummary ? drafts.change_summary : null, justification: drafts.justification }), drafts);
   }
 

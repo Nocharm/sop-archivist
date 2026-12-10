@@ -156,3 +156,16 @@ def test_every_row_under_the_card_is_checked_for_where_the_text_came_from(desk: 
     _edit(desk, change_summary={"source": "manual", "text": "Both, fixed."})
 
     assert _admin(client) == []
+
+
+def test_a_picked_text_whose_row_is_gone_is_treated_as_unknown(desk: Desk, client: TestClient) -> None:
+    """고른 사이에 AI 글이 든 카드가 지워지면 출처를 찾을 수 없다 — 모르면 후보로 모으지 않는다. 고르기만 한 글도, 고친 글도."""
+    _edit(desk, justification_extra="From AI.", justification_from="ai", change_summary={"source": "ai", "text": "AI text", "style": "brief", "lang": "en"})
+    desk.save({"op": "clear", "sources": [desk.source("7.4.1")]})
+    sent = {"op": "set", "targets": [desk.target("Chapter 1/1.1")], "origin": "human"}
+
+    desk.save({**sent, "sources": [desk.source("7.4.1")], "justification_extra": "From AI.", "justification_base": "From AI."})
+    desk.save({**sent, "sources": [desk.source("7.4.2")], "justification_extra": "From AI, fixed.", "justification_base": "Gone."})
+    _edit(desk, change_summary={"source": "manual", "text": "AI text, fixed.", "base": "AI text"})
+
+    assert _admin(client) == []

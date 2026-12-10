@@ -135,7 +135,7 @@ class SetOp(_StrictModel):
     sources: Sources
     targets: Targets
     justification_extra: ExtraText | None = None
-    justification_base: ExtraText | None = None  # 이 묶음에서 쓴 글을 골라 고쳤으면 고르기 전의 글 — AI에서 온 글이었는지는 서버가 본다
+    justification_base: ExtraText | None = None  # 이 묶음에서 쓴 글을 골랐으면(고친 것까지) 고르기 전의 글 — AI에서 온 글이었는지는 서버가 본다
     origin: Origin = "human"
 
 
@@ -146,7 +146,7 @@ class AddOp(_StrictModel):
     sources: Sources
     targets: Targets
     justification_extra: ExtraText | None = None
-    justification_base: ExtraText | None = None  # 이 묶음에서 쓴 글을 골라 고쳤으면 고르기 전의 글 — AI에서 온 글이었는지는 서버가 본다
+    justification_base: ExtraText | None = None  # 이 묶음에서 쓴 글을 골랐으면(고친 것까지) 고르기 전의 글 — AI에서 온 글이었는지는 서버가 본다
     origin: Origin = "human"
 
 
@@ -179,7 +179,7 @@ class SummaryIn(_StrictModel):
 
     source: Literal["compare", "ai", "picklist", "edited", "manual"]  # edited = AI 요약을 골라 고쳤다
     text: SummaryText = ""
-    base: SummaryText | None = None  # 이 묶음에서 쓴 글을 골라 고쳤으면 고르기 전의 글 — 비교 · AI에서 온 글이었는지는 서버가 본다
+    base: SummaryText | None = None  # 이 묶음에서 쓴 글을 골랐으면(고친 것까지) 고르기 전의 글 — 비교 · AI에서 온 글이었는지는 서버가 본다
     style: Literal["brief", "itemized", "standard"] | None = None
     lang: Literal["ko", "en"] | None = None
 
@@ -1103,26 +1103,31 @@ def _build_row_values(op: EditRowOp, found: FoundCard, derived: dict[str, set[st
 
 
 async def _find_derived_texts(session: AsyncSession, bundle_id: int, ops: Sequence[SaveOp]) -> dict[str, set[str]]:
-    """이 요청의 글(과 고르기 전의 글) 가운데 이 묶음에 AI · 비교에서 온 글로 든 것, 칸마다 — 쓰기 앞의 행으로."""
-    justifications = {
-        text for op in ops if not isinstance(op, RemoveOp | ClearOp)
-        for text in (op.justification_extra, getattr(op, "justification_base", None)) if text
+    """이 요청의 글(과 고르기 전의 글) 가운데 이 묶음에 AI · 비교에서 온 글로 든 것, 칸마다 — 쓰기 앞의 행으로. 고르기 전의 글을 사람이 쓴 글로
+    든 행이 없으면(그새 지우거나 고쳤다) 출처를 모르는 것이라 AI · 비교에서 온 것으로 친다."""
+    texts: dict[str, set[str]] = {PICK_JUSTIFICATION: set(), PICK_CHANGE_SUMMARY: set()}
+    bases: dict[str, set[str]] = {PICK_JUSTIFICATION: set(), PICK_CHANGE_SUMMARY: set()}
+    for op in ops:
+        if isinstance(op, RemoveOp | ClearOp):
+            continue
+        texts[PICK_JUSTIFICATION].add(op.justification_extra or "")
+        bases[PICK_JUSTIFICATION].add(getattr(op, "justification_base", None) or "")
+        if isinstance(op, EditRowOp) and op.change_summary is not None:
+            texts[PICK_CHANGE_SUMMARY].add(op.change_summary.text)
+            bases[PICK_CHANGE_SUMMARY].add(op.change_summary.base or "")
+    sources = {
+        PICK_JUSTIFICATION: (Mapping.justification_extra, Mapping.justification_derived.is_(True)),
+        PICK_CHANGE_SUMMARY: (Mapping.change_summary, Mapping.change_summary_source.in_((SUMMARY_COMPARE, SUMMARY_AI, SUMMARY_EDITED))),
     }
-    summaries = {
-        text for op in ops if isinstance(op, EditRowOp) and op.change_summary is not None
-        for text in (op.change_summary.text, op.change_summary.base) if text
-    }
-    found: dict[str, set[str]] = {PICK_JUSTIFICATION: set(), PICK_CHANGE_SUMMARY: set()}
-    if justifications:
-        found[PICK_JUSTIFICATION].update(await session.scalars(select(Mapping.justification_extra).where(
-            Mapping.bundle_id == bundle_id, Mapping.justification_derived.is_(True), Mapping.justification_extra.in_(justifications),
-        ).distinct()))
-    if summaries:
-        found[PICK_CHANGE_SUMMARY].update(await session.scalars(select(Mapping.change_summary).where(
-            Mapping.bundle_id == bundle_id, Mapping.change_summary_source.in_((SUMMARY_COMPARE, SUMMARY_AI, SUMMARY_EDITED)),
-            Mapping.change_summary.in_(summaries),
-        ).distinct()))
-    return found
+    derived: dict[str, set[str]] = {}
+    for field, (column, is_derived) in sources.items():
+        wanted = (texts[field] | bases[field]) - {""}
+        found = (await session.execute(
+            select(column, is_derived).where(Mapping.bundle_id == bundle_id, column.in_(wanted)).distinct()
+        )).all() if wanted else []
+        by_hand = {text for text, flag in found if not flag}
+        derived[field] = {text for text, flag in found if flag} | (bases[field] - by_hand - {""})
+    return derived
 
 
 def _list_written_texts(ops: Sequence[SaveOp], row_values: dict[int, dict[str, Any]], rows: Iterable[Mapping]) -> dict[tuple[str, str], bool]:

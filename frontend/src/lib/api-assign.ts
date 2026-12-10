@@ -204,7 +204,7 @@ export type MappingOp =
 export interface SummaryInput {
   source: "compare" | "ai" | "picklist" | "edited" | "manual";
   text?: string;
-  /** 이 묶음에서 쓴 글을 골라 고쳤으면 고르기 전의 글 - AI · 비교에서 온 글이었는지는 서버가 본다 */
+  /** 이 묶음에서 쓴 글을 골랐으면(고친 것까지) 고르기 전의 글 - AI · 비교에서 온 글이었는지는 서버가 본다 */
   base?: string;
   style?: SummaryStyle;
   lang?: TextLang;

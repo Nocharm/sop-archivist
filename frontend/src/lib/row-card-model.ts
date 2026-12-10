@@ -217,13 +217,17 @@ export function listPickItems(field: PickField, sources: PickSources, lang: Text
 
 /** 고른 항목을 저장할 꼴로 - AI 글은 쓰는 법 · 언어를 함께 적고, 나머지는 Pick list에서 고른 글이다 */
 export function buildPickChange(field: PickField, item: PickItem): Omit<RowEditOp, "op" | "mapping_id"> {
-  if (field === "justification") return { justification_extra: item.text, ...(item.section === "ai" ? { justification_from: "ai" as const } : {}) };
+  if (field === "justification") {
+    const base = readPickedBase(item);
+    return { justification_extra: item.text, ...(item.section === "ai" ? { justification_from: "ai" as const } : {}), ...(base === null ? {} : { justification_base: base }) };
+  }
   return { change_summary: buildSummaryInput(item) };
 }
 
 export function buildSummaryInput(item: PickItem): SummaryInput {
   if (item.section === "ai" && item.style !== null && item.lang !== null) return { source: "ai", text: item.text, style: item.style, lang: item.lang };
-  return { source: "picklist", text: item.text, ...(item.lang === null ? {} : { lang: item.lang }) };
+  const base = readPickedBase(item);
+  return { source: "picklist", text: item.text, ...(item.lang === null ? {} : { lang: item.lang }), ...(base === null ? {} : { base }) };
 }
 
 export interface TextDraft {
@@ -232,16 +236,16 @@ export interface TextDraft {
   picked: PickItem | null;
 }
 
-/** 이 묶음에서 쓴 글을 골라 고쳤으면 고르기 전의 글 - 그 글이 AI · 비교에서 왔으면 서버가 Pick list 후보로 모으지 않는다 */
-export function readPickedBase({ text, picked }: TextDraft): string | null {
-  return picked !== null && picked.section === "bundle" && picked.text !== text.trim() ? picked.text : null;
+/** 이 묶음에서 쓴 글을 골랐으면(고친 것까지) 고르기 전의 글 - 그 글이 AI · 비교에서 왔거나 그새 없어졌으면 서버가 Pick list 후보로 모으지 않는다 */
+export function readPickedBase(picked: PickItem | null): string | null {
+  return picked !== null && picked.section === "bundle" ? picked.text : null;
 }
 
 function buildTypedSummary(draft: TextDraft): SummaryInput {
   const { picked } = draft;
   const text = draft.text.trim();
   if (text !== "" && picked?.section === "ai" && picked.style !== null && picked.lang !== null) return { source: "edited", text, style: picked.style, lang: picked.lang };
-  const base = readPickedBase(draft);
+  const base = readPickedBase(picked);
   return { source: "manual", text, ...(text === "" || base === null ? {} : { base }) };
 }
 
@@ -256,7 +260,7 @@ export function buildDialogChange(card: RowCard, drafts: { summary: TextDraft | 
   if (text.trim() !== card.justification) {
     change.justification_extra = text.trim();
     if (picked !== null && picked.section === "ai") change.justification_from = "ai"; // 고쳤어도 - 원문이 남아 있을 수 있어 Pick list 후보로 모으지 않는다
-    const base = readPickedBase(drafts.justification);
+    const base = readPickedBase(picked);
     if (base !== null) change.justification_base = base;
   }
   return Object.keys(change).length === 0 ? null : change;
